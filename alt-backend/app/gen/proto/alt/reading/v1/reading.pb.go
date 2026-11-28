@@ -38,6 +38,14 @@ const (
 	// Any other surface that opens the article reader, such as a feed list or
 	// search result.
 	ReadingSurface_READING_SURFACE_OTHER ReadingSurface = 4
+	// "Revisit your takeaways" rows on the Today page.
+	ReadingSurface_READING_SURFACE_TODAY_REVISIT ReadingSurface = 5
+	// "Read today" queue rows on the Today page.
+	ReadingSurface_READING_SURFACE_TODAY_QUEUE ReadingSurface = 6
+	// Theme page sources and takeaways.
+	ReadingSurface_READING_SURFACE_THEME_PAGE ReadingSurface = 7
+	// Takeaway index page.
+	ReadingSurface_READING_SURFACE_TAKEAWAY_INDEX ReadingSurface = 8
 )
 
 // Enum value maps for ReadingSurface.
@@ -48,13 +56,21 @@ var (
 		2: "READING_SURFACE_SWIPE",
 		3: "READING_SURFACE_ARTICLE_PAGE",
 		4: "READING_SURFACE_OTHER",
+		5: "READING_SURFACE_TODAY_REVISIT",
+		6: "READING_SURFACE_TODAY_QUEUE",
+		7: "READING_SURFACE_THEME_PAGE",
+		8: "READING_SURFACE_TAKEAWAY_INDEX",
 	}
 	ReadingSurface_value = map[string]int32{
-		"READING_SURFACE_UNSPECIFIED":  0,
-		"READING_SURFACE_GALLERY":      1,
-		"READING_SURFACE_SWIPE":        2,
-		"READING_SURFACE_ARTICLE_PAGE": 3,
-		"READING_SURFACE_OTHER":        4,
+		"READING_SURFACE_UNSPECIFIED":    0,
+		"READING_SURFACE_GALLERY":        1,
+		"READING_SURFACE_SWIPE":          2,
+		"READING_SURFACE_ARTICLE_PAGE":   3,
+		"READING_SURFACE_OTHER":          4,
+		"READING_SURFACE_TODAY_REVISIT":  5,
+		"READING_SURFACE_TODAY_QUEUE":    6,
+		"READING_SURFACE_THEME_PAGE":     7,
+		"READING_SURFACE_TAKEAWAY_INDEX": 8,
 	}
 )
 
@@ -270,6 +286,116 @@ func (x ThemeCurationKind) Number() protoreflect.EnumNumber {
 // Deprecated: Use ThemeCurationKind.Descriptor instead.
 func (ThemeCurationKind) EnumDescriptor() ([]byte, []int) {
 	return file_alt_reading_v1_reading_proto_rawDescGZIP(), []int{3}
+}
+
+// RevisitReason explains why a takeaway was selected for revisiting.
+type RevisitReason int32
+
+const (
+	// Default value when the reason is unknown or omitted.
+	RevisitReason_REVISIT_REASON_UNSPECIFIED RevisitReason = 0
+	// The takeaway was saved several days ago.
+	RevisitReason_REVISIT_REASON_SAVED_DAYS_AGO RevisitReason = 1
+	// The takeaway is an unresolved question.
+	RevisitReason_REVISIT_REASON_OPEN_QUESTION RevisitReason = 2
+	// A recently read article relates to the takeaway's article.
+	RevisitReason_REVISIT_REASON_RELATED_RECENT_READ RevisitReason = 3
+)
+
+// Enum value maps for RevisitReason.
+var (
+	RevisitReason_name = map[int32]string{
+		0: "REVISIT_REASON_UNSPECIFIED",
+		1: "REVISIT_REASON_SAVED_DAYS_AGO",
+		2: "REVISIT_REASON_OPEN_QUESTION",
+		3: "REVISIT_REASON_RELATED_RECENT_READ",
+	}
+	RevisitReason_value = map[string]int32{
+		"REVISIT_REASON_UNSPECIFIED":         0,
+		"REVISIT_REASON_SAVED_DAYS_AGO":      1,
+		"REVISIT_REASON_OPEN_QUESTION":       2,
+		"REVISIT_REASON_RELATED_RECENT_READ": 3,
+	}
+)
+
+func (x RevisitReason) Enum() *RevisitReason {
+	p := new(RevisitReason)
+	*p = x
+	return p
+}
+
+func (x RevisitReason) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (RevisitReason) Descriptor() protoreflect.EnumDescriptor {
+	return file_alt_reading_v1_reading_proto_enumTypes[4].Descriptor()
+}
+
+func (RevisitReason) Type() protoreflect.EnumType {
+	return &file_alt_reading_v1_reading_proto_enumTypes[4]
+}
+
+func (x RevisitReason) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use RevisitReason.Descriptor instead.
+func (RevisitReason) EnumDescriptor() ([]byte, []int) {
+	return file_alt_reading_v1_reading_proto_rawDescGZIP(), []int{4}
+}
+
+// ConnectionJudgment is the user's verdict on a proposed article connection.
+type ConnectionJudgment int32
+
+const (
+	// Default value when no judgment has been made.
+	ConnectionJudgment_CONNECTION_JUDGMENT_UNSPECIFIED ConnectionJudgment = 0
+	// The user confirmed the articles are connected.
+	ConnectionJudgment_CONNECTION_JUDGMENT_CONNECTED ConnectionJudgment = 1
+	// The user rejected the proposed connection.
+	ConnectionJudgment_CONNECTION_JUDGMENT_NOT_CONNECTED ConnectionJudgment = 2
+)
+
+// Enum value maps for ConnectionJudgment.
+var (
+	ConnectionJudgment_name = map[int32]string{
+		0: "CONNECTION_JUDGMENT_UNSPECIFIED",
+		1: "CONNECTION_JUDGMENT_CONNECTED",
+		2: "CONNECTION_JUDGMENT_NOT_CONNECTED",
+	}
+	ConnectionJudgment_value = map[string]int32{
+		"CONNECTION_JUDGMENT_UNSPECIFIED":   0,
+		"CONNECTION_JUDGMENT_CONNECTED":     1,
+		"CONNECTION_JUDGMENT_NOT_CONNECTED": 2,
+	}
+)
+
+func (x ConnectionJudgment) Enum() *ConnectionJudgment {
+	p := new(ConnectionJudgment)
+	*p = x
+	return p
+}
+
+func (x ConnectionJudgment) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ConnectionJudgment) Descriptor() protoreflect.EnumDescriptor {
+	return file_alt_reading_v1_reading_proto_enumTypes[5].Descriptor()
+}
+
+func (ConnectionJudgment) Type() protoreflect.EnumType {
+	return &file_alt_reading_v1_reading_proto_enumTypes[5]
+}
+
+func (x ConnectionJudgment) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ConnectionJudgment.Descriptor instead.
+func (ConnectionJudgment) EnumDescriptor() ([]byte, []int) {
+	return file_alt_reading_v1_reading_proto_rawDescGZIP(), []int{5}
 }
 
 // SurfaceViewed records that the user viewed a reading surface.
@@ -2849,6 +2975,912 @@ func (x *ListThemeCurationsResponse) GetCurations() []*ThemeCuration {
 	return nil
 }
 
+// TakeawayItem is an article annotation enriched with article and theme context.
+type TakeawayItem struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The underlying annotation.
+	Annotation *ArticleAnnotation `protobuf:"bytes,1,opt,name=annotation,proto3" json:"annotation,omitempty"`
+	// Title of the annotated article.
+	ArticleTitle string `protobuf:"bytes,2,opt,name=article_title,json=articleTitle,proto3" json:"article_title,omitempty"`
+	// URL of the annotated article.
+	ArticleUrl string `protobuf:"bytes,3,opt,name=article_url,json=articleUrl,proto3" json:"article_url,omitempty"`
+	// Identifiers of the themes the article belongs to.
+	ThemeIds []string `protobuf:"bytes,4,rep,name=theme_ids,json=themeIds,proto3" json:"theme_ids,omitempty"`
+	// Timestamp when the user hid the takeaway from revisit, if hidden.
+	HiddenAt *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=hidden_at,json=hiddenAt,proto3,oneof" json:"hidden_at,omitempty"`
+	// Timestamp when the user resolved the question, if resolved.
+	ResolvedAt *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=resolved_at,json=resolvedAt,proto3,oneof" json:"resolved_at,omitempty"`
+	// Optional note written when the question was resolved.
+	ResolutionNote string `protobuf:"bytes,7,opt,name=resolution_note,json=resolutionNote,proto3" json:"resolution_note,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *TakeawayItem) Reset() {
+	*x = TakeawayItem{}
+	mi := &file_alt_reading_v1_reading_proto_msgTypes[39]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TakeawayItem) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TakeawayItem) ProtoMessage() {}
+
+func (x *TakeawayItem) ProtoReflect() protoreflect.Message {
+	mi := &file_alt_reading_v1_reading_proto_msgTypes[39]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TakeawayItem.ProtoReflect.Descriptor instead.
+func (*TakeawayItem) Descriptor() ([]byte, []int) {
+	return file_alt_reading_v1_reading_proto_rawDescGZIP(), []int{39}
+}
+
+func (x *TakeawayItem) GetAnnotation() *ArticleAnnotation {
+	if x != nil {
+		return x.Annotation
+	}
+	return nil
+}
+
+func (x *TakeawayItem) GetArticleTitle() string {
+	if x != nil {
+		return x.ArticleTitle
+	}
+	return ""
+}
+
+func (x *TakeawayItem) GetArticleUrl() string {
+	if x != nil {
+		return x.ArticleUrl
+	}
+	return ""
+}
+
+func (x *TakeawayItem) GetThemeIds() []string {
+	if x != nil {
+		return x.ThemeIds
+	}
+	return nil
+}
+
+func (x *TakeawayItem) GetHiddenAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.HiddenAt
+	}
+	return nil
+}
+
+func (x *TakeawayItem) GetResolvedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ResolvedAt
+	}
+	return nil
+}
+
+func (x *TakeawayItem) GetResolutionNote() string {
+	if x != nil {
+		return x.ResolutionNote
+	}
+	return ""
+}
+
+// RevisitTakeaway is a takeaway selected for revisiting with the reason.
+type RevisitTakeaway struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The selected takeaway.
+	Takeaway *TakeawayItem `protobuf:"bytes,1,opt,name=takeaway,proto3" json:"takeaway,omitempty"`
+	// Why the takeaway was selected.
+	Reason RevisitReason `protobuf:"varint,2,opt,name=reason,proto3,enum=alt.reading.v1.RevisitReason" json:"reason,omitempty"`
+	// Whole days elapsed since the takeaway was saved.
+	DaysSinceSaved int32 `protobuf:"varint,3,opt,name=days_since_saved,json=daysSinceSaved,proto3" json:"days_since_saved,omitempty"`
+	// Related article id; set only for REVISIT_REASON_RELATED_RECENT_READ.
+	RelatedArticleId string `protobuf:"bytes,4,opt,name=related_article_id,json=relatedArticleId,proto3" json:"related_article_id,omitempty"`
+	// Related article title; set only for REVISIT_REASON_RELATED_RECENT_READ.
+	RelatedArticleTitle string `protobuf:"bytes,5,opt,name=related_article_title,json=relatedArticleTitle,proto3" json:"related_article_title,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
+}
+
+func (x *RevisitTakeaway) Reset() {
+	*x = RevisitTakeaway{}
+	mi := &file_alt_reading_v1_reading_proto_msgTypes[40]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RevisitTakeaway) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RevisitTakeaway) ProtoMessage() {}
+
+func (x *RevisitTakeaway) ProtoReflect() protoreflect.Message {
+	mi := &file_alt_reading_v1_reading_proto_msgTypes[40]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RevisitTakeaway.ProtoReflect.Descriptor instead.
+func (*RevisitTakeaway) Descriptor() ([]byte, []int) {
+	return file_alt_reading_v1_reading_proto_rawDescGZIP(), []int{40}
+}
+
+func (x *RevisitTakeaway) GetTakeaway() *TakeawayItem {
+	if x != nil {
+		return x.Takeaway
+	}
+	return nil
+}
+
+func (x *RevisitTakeaway) GetReason() RevisitReason {
+	if x != nil {
+		return x.Reason
+	}
+	return RevisitReason_REVISIT_REASON_UNSPECIFIED
+}
+
+func (x *RevisitTakeaway) GetDaysSinceSaved() int32 {
+	if x != nil {
+		return x.DaysSinceSaved
+	}
+	return 0
+}
+
+func (x *RevisitTakeaway) GetRelatedArticleId() string {
+	if x != nil {
+		return x.RelatedArticleId
+	}
+	return ""
+}
+
+func (x *RevisitTakeaway) GetRelatedArticleTitle() string {
+	if x != nil {
+		return x.RelatedArticleTitle
+	}
+	return ""
+}
+
+// ListRevisitTakeawaysRequest requests today's revisit selection.
+type ListRevisitTakeawaysRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Client local date in YYYY-MM-DD form.
+	LocalDate string `protobuf:"bytes,1,opt,name=local_date,json=localDate,proto3" json:"local_date,omitempty"`
+	// Client's offset from UTC in minutes, e.g. +540 for JST. Valid range is -840..840.
+	UtcOffsetMinutes int32 `protobuf:"varint,2,opt,name=utc_offset_minutes,json=utcOffsetMinutes,proto3" json:"utc_offset_minutes,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *ListRevisitTakeawaysRequest) Reset() {
+	*x = ListRevisitTakeawaysRequest{}
+	mi := &file_alt_reading_v1_reading_proto_msgTypes[41]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListRevisitTakeawaysRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListRevisitTakeawaysRequest) ProtoMessage() {}
+
+func (x *ListRevisitTakeawaysRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_alt_reading_v1_reading_proto_msgTypes[41]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListRevisitTakeawaysRequest.ProtoReflect.Descriptor instead.
+func (*ListRevisitTakeawaysRequest) Descriptor() ([]byte, []int) {
+	return file_alt_reading_v1_reading_proto_rawDescGZIP(), []int{41}
+}
+
+func (x *ListRevisitTakeawaysRequest) GetLocalDate() string {
+	if x != nil {
+		return x.LocalDate
+	}
+	return ""
+}
+
+func (x *ListRevisitTakeawaysRequest) GetUtcOffsetMinutes() int32 {
+	if x != nil {
+		return x.UtcOffsetMinutes
+	}
+	return 0
+}
+
+// ListRevisitTakeawaysResponse returns the revisit selection.
+type ListRevisitTakeawaysResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Selected takeaways in display order.
+	Items []*RevisitTakeaway `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	// Version of the selection algorithm that produced the items.
+	SelectorVersion int32 `protobuf:"varint,2,opt,name=selector_version,json=selectorVersion,proto3" json:"selector_version,omitempty"`
+	// Number of non-deleted takeaways seen by the selector (at most 500).
+	TotalCount int32 `protobuf:"varint,3,opt,name=total_count,json=totalCount,proto3" json:"total_count,omitempty"`
+	// True when the 500 takeaway fetch cap was reached.
+	TotalCountCapped bool `protobuf:"varint,4,opt,name=total_count_capped,json=totalCountCapped,proto3" json:"total_count_capped,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *ListRevisitTakeawaysResponse) Reset() {
+	*x = ListRevisitTakeawaysResponse{}
+	mi := &file_alt_reading_v1_reading_proto_msgTypes[42]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListRevisitTakeawaysResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListRevisitTakeawaysResponse) ProtoMessage() {}
+
+func (x *ListRevisitTakeawaysResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_alt_reading_v1_reading_proto_msgTypes[42]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListRevisitTakeawaysResponse.ProtoReflect.Descriptor instead.
+func (*ListRevisitTakeawaysResponse) Descriptor() ([]byte, []int) {
+	return file_alt_reading_v1_reading_proto_rawDescGZIP(), []int{42}
+}
+
+func (x *ListRevisitTakeawaysResponse) GetItems() []*RevisitTakeaway {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+func (x *ListRevisitTakeawaysResponse) GetSelectorVersion() int32 {
+	if x != nil {
+		return x.SelectorVersion
+	}
+	return 0
+}
+
+func (x *ListRevisitTakeawaysResponse) GetTotalCount() int32 {
+	if x != nil {
+		return x.TotalCount
+	}
+	return 0
+}
+
+func (x *ListRevisitTakeawaysResponse) GetTotalCountCapped() bool {
+	if x != nil {
+		return x.TotalCountCapped
+	}
+	return false
+}
+
+// ListTakeawaysRequest requests one page of the takeaway index.
+type ListTakeawaysRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Page size; 0 uses the default of 30, maximum 50.
+	PageSize int32 `protobuf:"varint,1,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	// Opaque cursor; empty for the first page.
+	PageToken     string `protobuf:"bytes,2,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListTakeawaysRequest) Reset() {
+	*x = ListTakeawaysRequest{}
+	mi := &file_alt_reading_v1_reading_proto_msgTypes[43]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListTakeawaysRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListTakeawaysRequest) ProtoMessage() {}
+
+func (x *ListTakeawaysRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_alt_reading_v1_reading_proto_msgTypes[43]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListTakeawaysRequest.ProtoReflect.Descriptor instead.
+func (*ListTakeawaysRequest) Descriptor() ([]byte, []int) {
+	return file_alt_reading_v1_reading_proto_rawDescGZIP(), []int{43}
+}
+
+func (x *ListTakeawaysRequest) GetPageSize() int32 {
+	if x != nil {
+		return x.PageSize
+	}
+	return 0
+}
+
+func (x *ListTakeawaysRequest) GetPageToken() string {
+	if x != nil {
+		return x.PageToken
+	}
+	return ""
+}
+
+// ListTakeawaysResponse returns one page of takeaways.
+type ListTakeawaysResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Takeaways ordered by created_at descending, including hidden ones.
+	Items []*TakeawayItem `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	// Cursor for the next page; empty when there are no more pages.
+	NextPageToken string `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListTakeawaysResponse) Reset() {
+	*x = ListTakeawaysResponse{}
+	mi := &file_alt_reading_v1_reading_proto_msgTypes[44]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListTakeawaysResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListTakeawaysResponse) ProtoMessage() {}
+
+func (x *ListTakeawaysResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_alt_reading_v1_reading_proto_msgTypes[44]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListTakeawaysResponse.ProtoReflect.Descriptor instead.
+func (*ListTakeawaysResponse) Descriptor() ([]byte, []int) {
+	return file_alt_reading_v1_reading_proto_rawDescGZIP(), []int{44}
+}
+
+func (x *ListTakeawaysResponse) GetItems() []*TakeawayItem {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+func (x *ListTakeawaysResponse) GetNextPageToken() string {
+	if x != nil {
+		return x.NextPageToken
+	}
+	return ""
+}
+
+// HideTakeawayFromRevisitRequest hides a takeaway from the revisit selection.
+type HideTakeawayFromRevisitRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Identifier of the annotation to hide.
+	AnnotationId string `protobuf:"bytes,1,opt,name=annotation_id,json=annotationId,proto3" json:"annotation_id,omitempty"`
+	// Client-generated UUID used to deduplicate retried deliveries.
+	ClientEventId string `protobuf:"bytes,2,opt,name=client_event_id,json=clientEventId,proto3" json:"client_event_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *HideTakeawayFromRevisitRequest) Reset() {
+	*x = HideTakeawayFromRevisitRequest{}
+	mi := &file_alt_reading_v1_reading_proto_msgTypes[45]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *HideTakeawayFromRevisitRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*HideTakeawayFromRevisitRequest) ProtoMessage() {}
+
+func (x *HideTakeawayFromRevisitRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_alt_reading_v1_reading_proto_msgTypes[45]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use HideTakeawayFromRevisitRequest.ProtoReflect.Descriptor instead.
+func (*HideTakeawayFromRevisitRequest) Descriptor() ([]byte, []int) {
+	return file_alt_reading_v1_reading_proto_rawDescGZIP(), []int{45}
+}
+
+func (x *HideTakeawayFromRevisitRequest) GetAnnotationId() string {
+	if x != nil {
+		return x.AnnotationId
+	}
+	return ""
+}
+
+func (x *HideTakeawayFromRevisitRequest) GetClientEventId() string {
+	if x != nil {
+		return x.ClientEventId
+	}
+	return ""
+}
+
+// HideTakeawayFromRevisitResponse acknowledges the hide.
+type HideTakeawayFromRevisitResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *HideTakeawayFromRevisitResponse) Reset() {
+	*x = HideTakeawayFromRevisitResponse{}
+	mi := &file_alt_reading_v1_reading_proto_msgTypes[46]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *HideTakeawayFromRevisitResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*HideTakeawayFromRevisitResponse) ProtoMessage() {}
+
+func (x *HideTakeawayFromRevisitResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_alt_reading_v1_reading_proto_msgTypes[46]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use HideTakeawayFromRevisitResponse.ProtoReflect.Descriptor instead.
+func (*HideTakeawayFromRevisitResponse) Descriptor() ([]byte, []int) {
+	return file_alt_reading_v1_reading_proto_rawDescGZIP(), []int{46}
+}
+
+// ResolveTakeawayQuestionRequest marks a question takeaway as resolved.
+type ResolveTakeawayQuestionRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Identifier of a QUESTION stance annotation owned by the caller.
+	AnnotationId string `protobuf:"bytes,1,opt,name=annotation_id,json=annotationId,proto3" json:"annotation_id,omitempty"`
+	// Optional resolution note, at most 500 characters.
+	ResolutionNote string `protobuf:"bytes,2,opt,name=resolution_note,json=resolutionNote,proto3" json:"resolution_note,omitempty"`
+	// Client-generated UUID used to deduplicate retried deliveries.
+	ClientEventId string `protobuf:"bytes,3,opt,name=client_event_id,json=clientEventId,proto3" json:"client_event_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ResolveTakeawayQuestionRequest) Reset() {
+	*x = ResolveTakeawayQuestionRequest{}
+	mi := &file_alt_reading_v1_reading_proto_msgTypes[47]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResolveTakeawayQuestionRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResolveTakeawayQuestionRequest) ProtoMessage() {}
+
+func (x *ResolveTakeawayQuestionRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_alt_reading_v1_reading_proto_msgTypes[47]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ResolveTakeawayQuestionRequest.ProtoReflect.Descriptor instead.
+func (*ResolveTakeawayQuestionRequest) Descriptor() ([]byte, []int) {
+	return file_alt_reading_v1_reading_proto_rawDescGZIP(), []int{47}
+}
+
+func (x *ResolveTakeawayQuestionRequest) GetAnnotationId() string {
+	if x != nil {
+		return x.AnnotationId
+	}
+	return ""
+}
+
+func (x *ResolveTakeawayQuestionRequest) GetResolutionNote() string {
+	if x != nil {
+		return x.ResolutionNote
+	}
+	return ""
+}
+
+func (x *ResolveTakeawayQuestionRequest) GetClientEventId() string {
+	if x != nil {
+		return x.ClientEventId
+	}
+	return ""
+}
+
+// ResolveTakeawayQuestionResponse acknowledges the resolution.
+type ResolveTakeawayQuestionResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ResolveTakeawayQuestionResponse) Reset() {
+	*x = ResolveTakeawayQuestionResponse{}
+	mi := &file_alt_reading_v1_reading_proto_msgTypes[48]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResolveTakeawayQuestionResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResolveTakeawayQuestionResponse) ProtoMessage() {}
+
+func (x *ResolveTakeawayQuestionResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_alt_reading_v1_reading_proto_msgTypes[48]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ResolveTakeawayQuestionResponse.ProtoReflect.Descriptor instead.
+func (*ResolveTakeawayQuestionResponse) Descriptor() ([]byte, []int) {
+	return file_alt_reading_v1_reading_proto_rawDescGZIP(), []int{48}
+}
+
+// ArticleConnection is a previously read article connected to the current one.
+type ArticleConnection struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Identifier of the connected article.
+	TargetArticleId string `protobuf:"bytes,1,opt,name=target_article_id,json=targetArticleId,proto3" json:"target_article_id,omitempty"`
+	// Title of the connected article.
+	Title string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	// URL of the connected article.
+	Url string `protobuf:"bytes,3,opt,name=url,proto3" json:"url,omitempty"`
+	// First time the user read the connected article.
+	ReadAt *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=read_at,json=readAt,proto3" json:"read_at,omitempty"`
+	// Caller's non-hidden takeaways on the connected article, newest first, at most 2.
+	Takeaways []*ArticleAnnotation `protobuf:"bytes,5,rep,name=takeaways,proto3" json:"takeaways,omitempty"`
+	// Existing user judgment on this connection.
+	Judgment      ConnectionJudgment `protobuf:"varint,6,opt,name=judgment,proto3,enum=alt.reading.v1.ConnectionJudgment" json:"judgment,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ArticleConnection) Reset() {
+	*x = ArticleConnection{}
+	mi := &file_alt_reading_v1_reading_proto_msgTypes[49]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ArticleConnection) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ArticleConnection) ProtoMessage() {}
+
+func (x *ArticleConnection) ProtoReflect() protoreflect.Message {
+	mi := &file_alt_reading_v1_reading_proto_msgTypes[49]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ArticleConnection.ProtoReflect.Descriptor instead.
+func (*ArticleConnection) Descriptor() ([]byte, []int) {
+	return file_alt_reading_v1_reading_proto_rawDescGZIP(), []int{49}
+}
+
+func (x *ArticleConnection) GetTargetArticleId() string {
+	if x != nil {
+		return x.TargetArticleId
+	}
+	return ""
+}
+
+func (x *ArticleConnection) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *ArticleConnection) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+func (x *ArticleConnection) GetReadAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ReadAt
+	}
+	return nil
+}
+
+func (x *ArticleConnection) GetTakeaways() []*ArticleAnnotation {
+	if x != nil {
+		return x.Takeaways
+	}
+	return nil
+}
+
+func (x *ArticleConnection) GetJudgment() ConnectionJudgment {
+	if x != nil {
+		return x.Judgment
+	}
+	return ConnectionJudgment_CONNECTION_JUDGMENT_UNSPECIFIED
+}
+
+// ListArticleConnectionsRequest requests connections for an article.
+type ListArticleConnectionsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Identifier of the article being read.
+	ArticleId     string `protobuf:"bytes,1,opt,name=article_id,json=articleId,proto3" json:"article_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListArticleConnectionsRequest) Reset() {
+	*x = ListArticleConnectionsRequest{}
+	mi := &file_alt_reading_v1_reading_proto_msgTypes[50]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListArticleConnectionsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListArticleConnectionsRequest) ProtoMessage() {}
+
+func (x *ListArticleConnectionsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_alt_reading_v1_reading_proto_msgTypes[50]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListArticleConnectionsRequest.ProtoReflect.Descriptor instead.
+func (*ListArticleConnectionsRequest) Descriptor() ([]byte, []int) {
+	return file_alt_reading_v1_reading_proto_rawDescGZIP(), []int{50}
+}
+
+func (x *ListArticleConnectionsRequest) GetArticleId() string {
+	if x != nil {
+		return x.ArticleId
+	}
+	return ""
+}
+
+// ListArticleConnectionsResponse returns connections for an article.
+type ListArticleConnectionsResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// At most 3 connections in rank order; empty when disabled or none exist.
+	Connections   []*ArticleConnection `protobuf:"bytes,1,rep,name=connections,proto3" json:"connections,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListArticleConnectionsResponse) Reset() {
+	*x = ListArticleConnectionsResponse{}
+	mi := &file_alt_reading_v1_reading_proto_msgTypes[51]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListArticleConnectionsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListArticleConnectionsResponse) ProtoMessage() {}
+
+func (x *ListArticleConnectionsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_alt_reading_v1_reading_proto_msgTypes[51]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListArticleConnectionsResponse.ProtoReflect.Descriptor instead.
+func (*ListArticleConnectionsResponse) Descriptor() ([]byte, []int) {
+	return file_alt_reading_v1_reading_proto_rawDescGZIP(), []int{51}
+}
+
+func (x *ListArticleConnectionsResponse) GetConnections() []*ArticleConnection {
+	if x != nil {
+		return x.Connections
+	}
+	return nil
+}
+
+// JudgeArticleConnectionRequest records the user's verdict on a connection.
+type JudgeArticleConnectionRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Identifier of the article where the connection was shown.
+	OriginArticleId string `protobuf:"bytes,1,opt,name=origin_article_id,json=originArticleId,proto3" json:"origin_article_id,omitempty"`
+	// Identifier of the connected article.
+	TargetArticleId string `protobuf:"bytes,2,opt,name=target_article_id,json=targetArticleId,proto3" json:"target_article_id,omitempty"`
+	// Verdict; must be CONNECTED or NOT_CONNECTED.
+	Judgment ConnectionJudgment `protobuf:"varint,3,opt,name=judgment,proto3,enum=alt.reading.v1.ConnectionJudgment" json:"judgment,omitempty"`
+	// Client-generated UUID used to deduplicate retried deliveries.
+	ClientEventId string `protobuf:"bytes,4,opt,name=client_event_id,json=clientEventId,proto3" json:"client_event_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *JudgeArticleConnectionRequest) Reset() {
+	*x = JudgeArticleConnectionRequest{}
+	mi := &file_alt_reading_v1_reading_proto_msgTypes[52]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *JudgeArticleConnectionRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*JudgeArticleConnectionRequest) ProtoMessage() {}
+
+func (x *JudgeArticleConnectionRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_alt_reading_v1_reading_proto_msgTypes[52]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use JudgeArticleConnectionRequest.ProtoReflect.Descriptor instead.
+func (*JudgeArticleConnectionRequest) Descriptor() ([]byte, []int) {
+	return file_alt_reading_v1_reading_proto_rawDescGZIP(), []int{52}
+}
+
+func (x *JudgeArticleConnectionRequest) GetOriginArticleId() string {
+	if x != nil {
+		return x.OriginArticleId
+	}
+	return ""
+}
+
+func (x *JudgeArticleConnectionRequest) GetTargetArticleId() string {
+	if x != nil {
+		return x.TargetArticleId
+	}
+	return ""
+}
+
+func (x *JudgeArticleConnectionRequest) GetJudgment() ConnectionJudgment {
+	if x != nil {
+		return x.Judgment
+	}
+	return ConnectionJudgment_CONNECTION_JUDGMENT_UNSPECIFIED
+}
+
+func (x *JudgeArticleConnectionRequest) GetClientEventId() string {
+	if x != nil {
+		return x.ClientEventId
+	}
+	return ""
+}
+
+// JudgeArticleConnectionResponse acknowledges the judgment.
+type JudgeArticleConnectionResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *JudgeArticleConnectionResponse) Reset() {
+	*x = JudgeArticleConnectionResponse{}
+	mi := &file_alt_reading_v1_reading_proto_msgTypes[53]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *JudgeArticleConnectionResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*JudgeArticleConnectionResponse) ProtoMessage() {}
+
+func (x *JudgeArticleConnectionResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_alt_reading_v1_reading_proto_msgTypes[53]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use JudgeArticleConnectionResponse.ProtoReflect.Descriptor instead.
+func (*JudgeArticleConnectionResponse) Descriptor() ([]byte, []int) {
+	return file_alt_reading_v1_reading_proto_rawDescGZIP(), []int{53}
+}
+
 var File_alt_reading_v1_reading_proto protoreflect.FileDescriptor
 
 const file_alt_reading_v1_reading_proto_rawDesc = "" +
@@ -3057,13 +4089,82 @@ const file_alt_reading_v1_reading_proto_rawDesc = "" +
 	"\btheme_id\x18\x01 \x01(\tR\athemeId\x12\x14\n" +
 	"\x05limit\x18\x02 \x01(\x05R\x05limit\"Y\n" +
 	"\x1aListThemeCurationsResponse\x12;\n" +
-	"\tcurations\x18\x01 \x03(\v2\x1d.alt.reading.v1.ThemeCurationR\tcurations*\xa6\x01\n" +
+	"\tcurations\x18\x01 \x03(\v2\x1d.alt.reading.v1.ThemeCurationR\tcurations\"\xfb\x02\n" +
+	"\fTakeawayItem\x12A\n" +
+	"\n" +
+	"annotation\x18\x01 \x01(\v2!.alt.reading.v1.ArticleAnnotationR\n" +
+	"annotation\x12#\n" +
+	"\rarticle_title\x18\x02 \x01(\tR\farticleTitle\x12\x1f\n" +
+	"\varticle_url\x18\x03 \x01(\tR\n" +
+	"articleUrl\x12\x1b\n" +
+	"\ttheme_ids\x18\x04 \x03(\tR\bthemeIds\x12<\n" +
+	"\thidden_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampH\x00R\bhiddenAt\x88\x01\x01\x12@\n" +
+	"\vresolved_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampH\x01R\n" +
+	"resolvedAt\x88\x01\x01\x12'\n" +
+	"\x0fresolution_note\x18\a \x01(\tR\x0eresolutionNoteB\f\n" +
+	"\n" +
+	"_hidden_atB\x0e\n" +
+	"\f_resolved_at\"\x8e\x02\n" +
+	"\x0fRevisitTakeaway\x128\n" +
+	"\btakeaway\x18\x01 \x01(\v2\x1c.alt.reading.v1.TakeawayItemR\btakeaway\x125\n" +
+	"\x06reason\x18\x02 \x01(\x0e2\x1d.alt.reading.v1.RevisitReasonR\x06reason\x12(\n" +
+	"\x10days_since_saved\x18\x03 \x01(\x05R\x0edaysSinceSaved\x12,\n" +
+	"\x12related_article_id\x18\x04 \x01(\tR\x10relatedArticleId\x122\n" +
+	"\x15related_article_title\x18\x05 \x01(\tR\x13relatedArticleTitle\"j\n" +
+	"\x1bListRevisitTakeawaysRequest\x12\x1d\n" +
+	"\n" +
+	"local_date\x18\x01 \x01(\tR\tlocalDate\x12,\n" +
+	"\x12utc_offset_minutes\x18\x02 \x01(\x05R\x10utcOffsetMinutes\"\xcf\x01\n" +
+	"\x1cListRevisitTakeawaysResponse\x125\n" +
+	"\x05items\x18\x01 \x03(\v2\x1f.alt.reading.v1.RevisitTakeawayR\x05items\x12)\n" +
+	"\x10selector_version\x18\x02 \x01(\x05R\x0fselectorVersion\x12\x1f\n" +
+	"\vtotal_count\x18\x03 \x01(\x05R\n" +
+	"totalCount\x12,\n" +
+	"\x12total_count_capped\x18\x04 \x01(\bR\x10totalCountCapped\"R\n" +
+	"\x14ListTakeawaysRequest\x12\x1b\n" +
+	"\tpage_size\x18\x01 \x01(\x05R\bpageSize\x12\x1d\n" +
+	"\n" +
+	"page_token\x18\x02 \x01(\tR\tpageToken\"s\n" +
+	"\x15ListTakeawaysResponse\x122\n" +
+	"\x05items\x18\x01 \x03(\v2\x1c.alt.reading.v1.TakeawayItemR\x05items\x12&\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"m\n" +
+	"\x1eHideTakeawayFromRevisitRequest\x12#\n" +
+	"\rannotation_id\x18\x01 \x01(\tR\fannotationId\x12&\n" +
+	"\x0fclient_event_id\x18\x02 \x01(\tR\rclientEventId\"!\n" +
+	"\x1fHideTakeawayFromRevisitResponse\"\x96\x01\n" +
+	"\x1eResolveTakeawayQuestionRequest\x12#\n" +
+	"\rannotation_id\x18\x01 \x01(\tR\fannotationId\x12'\n" +
+	"\x0fresolution_note\x18\x02 \x01(\tR\x0eresolutionNote\x12&\n" +
+	"\x0fclient_event_id\x18\x03 \x01(\tR\rclientEventId\"!\n" +
+	"\x1fResolveTakeawayQuestionResponse\"\x9d\x02\n" +
+	"\x11ArticleConnection\x12*\n" +
+	"\x11target_article_id\x18\x01 \x01(\tR\x0ftargetArticleId\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12\x10\n" +
+	"\x03url\x18\x03 \x01(\tR\x03url\x123\n" +
+	"\aread_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\x06readAt\x12?\n" +
+	"\ttakeaways\x18\x05 \x03(\v2!.alt.reading.v1.ArticleAnnotationR\ttakeaways\x12>\n" +
+	"\bjudgment\x18\x06 \x01(\x0e2\".alt.reading.v1.ConnectionJudgmentR\bjudgment\">\n" +
+	"\x1dListArticleConnectionsRequest\x12\x1d\n" +
+	"\n" +
+	"article_id\x18\x01 \x01(\tR\tarticleId\"e\n" +
+	"\x1eListArticleConnectionsResponse\x12C\n" +
+	"\vconnections\x18\x01 \x03(\v2!.alt.reading.v1.ArticleConnectionR\vconnections\"\xdf\x01\n" +
+	"\x1dJudgeArticleConnectionRequest\x12*\n" +
+	"\x11origin_article_id\x18\x01 \x01(\tR\x0foriginArticleId\x12*\n" +
+	"\x11target_article_id\x18\x02 \x01(\tR\x0ftargetArticleId\x12>\n" +
+	"\bjudgment\x18\x03 \x01(\x0e2\".alt.reading.v1.ConnectionJudgmentR\bjudgment\x12&\n" +
+	"\x0fclient_event_id\x18\x04 \x01(\tR\rclientEventId\" \n" +
+	"\x1eJudgeArticleConnectionResponse*\xae\x02\n" +
 	"\x0eReadingSurface\x12\x1f\n" +
 	"\x1bREADING_SURFACE_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17READING_SURFACE_GALLERY\x10\x01\x12\x19\n" +
 	"\x15READING_SURFACE_SWIPE\x10\x02\x12 \n" +
 	"\x1cREADING_SURFACE_ARTICLE_PAGE\x10\x03\x12\x19\n" +
-	"\x15READING_SURFACE_OTHER\x10\x04*\xae\x01\n" +
+	"\x15READING_SURFACE_OTHER\x10\x04\x12!\n" +
+	"\x1dREADING_SURFACE_TODAY_REVISIT\x10\x05\x12\x1f\n" +
+	"\x1bREADING_SURFACE_TODAY_QUEUE\x10\x06\x12\x1e\n" +
+	"\x1aREADING_SURFACE_THEME_PAGE\x10\a\x12\"\n" +
+	"\x1eREADING_SURFACE_TAKEAWAY_INDEX\x10\b*\xae\x01\n" +
 	"\x13QueueArticleOutcome\x12%\n" +
 	"!QUEUE_ARTICLE_OUTCOME_UNSPECIFIED\x10\x00\x12 \n" +
 	"\x1cQUEUE_ARTICLE_OUTCOME_QUEUED\x10\x01\x12(\n" +
@@ -3082,8 +4183,16 @@ const file_alt_reading_v1_reading_proto_rawDesc = "" +
 	" THEME_CURATION_KIND_ADD_QUESTION\x10\x03\x12(\n" +
 	"$THEME_CURATION_KIND_RESOLVE_QUESTION\x10\x04\x12%\n" +
 	"!THEME_CURATION_KIND_ADD_SEED_NOTE\x10\x05\x12-\n" +
-	")THEME_CURATION_KIND_PROMOTE_AUGUR_INSIGHT\x10\x062\xe6\n" +
-	"\n" +
+	")THEME_CURATION_KIND_PROMOTE_AUGUR_INSIGHT\x10\x06*\x9c\x01\n" +
+	"\rRevisitReason\x12\x1e\n" +
+	"\x1aREVISIT_REASON_UNSPECIFIED\x10\x00\x12!\n" +
+	"\x1dREVISIT_REASON_SAVED_DAYS_AGO\x10\x01\x12 \n" +
+	"\x1cREVISIT_REASON_OPEN_QUESTION\x10\x02\x12&\n" +
+	"\"REVISIT_REASON_RELATED_RECENT_READ\x10\x03*\x83\x01\n" +
+	"\x12ConnectionJudgment\x12#\n" +
+	"\x1fCONNECTION_JUDGMENT_UNSPECIFIED\x10\x00\x12!\n" +
+	"\x1dCONNECTION_JUDGMENT_CONNECTED\x10\x01\x12%\n" +
+	"!CONNECTION_JUDGMENT_NOT_CONNECTED\x10\x022\xa1\x10\n" +
 	"\x0eReadingService\x12n\n" +
 	"\x13RecordReadingEvents\x12*.alt.reading.v1.RecordReadingEventsRequest\x1a+.alt.reading.v1.RecordReadingEventsResponse\x12Y\n" +
 	"\fQueueArticle\x12#.alt.reading.v1.QueueArticleRequest\x1a$.alt.reading.v1.QueueArticleResponse\x12_\n" +
@@ -3098,7 +4207,13 @@ const file_alt_reading_v1_reading_proto_rawDesc = "" +
 	"\x16ListArticleAnnotations\x12-.alt.reading.v1.ListArticleAnnotationsRequest\x1a..alt.reading.v1.ListArticleAnnotationsResponse\x12b\n" +
 	"\x0fCurateThemeItem\x12&.alt.reading.v1.CurateThemeItemRequest\x1a'.alt.reading.v1.CurateThemeItemResponse\x12n\n" +
 	"\x13RemoveThemeCuration\x12*.alt.reading.v1.RemoveThemeCurationRequest\x1a+.alt.reading.v1.RemoveThemeCurationResponse\x12k\n" +
-	"\x12ListThemeCurations\x12).alt.reading.v1.ListThemeCurationsRequest\x1a*.alt.reading.v1.ListThemeCurationsResponse\x1a\x04\x88\xb5\x18\x01B(Z&alt/gen/proto/alt/reading/v1;readingv1b\x06proto3"
+	"\x12ListThemeCurations\x12).alt.reading.v1.ListThemeCurationsRequest\x1a*.alt.reading.v1.ListThemeCurationsResponse\x12q\n" +
+	"\x14ListRevisitTakeaways\x12+.alt.reading.v1.ListRevisitTakeawaysRequest\x1a,.alt.reading.v1.ListRevisitTakeawaysResponse\x12\\\n" +
+	"\rListTakeaways\x12$.alt.reading.v1.ListTakeawaysRequest\x1a%.alt.reading.v1.ListTakeawaysResponse\x12z\n" +
+	"\x17HideTakeawayFromRevisit\x12..alt.reading.v1.HideTakeawayFromRevisitRequest\x1a/.alt.reading.v1.HideTakeawayFromRevisitResponse\x12z\n" +
+	"\x17ResolveTakeawayQuestion\x12..alt.reading.v1.ResolveTakeawayQuestionRequest\x1a/.alt.reading.v1.ResolveTakeawayQuestionResponse\x12w\n" +
+	"\x16ListArticleConnections\x12-.alt.reading.v1.ListArticleConnectionsRequest\x1a..alt.reading.v1.ListArticleConnectionsResponse\x12w\n" +
+	"\x16JudgeArticleConnection\x12-.alt.reading.v1.JudgeArticleConnectionRequest\x1a..alt.reading.v1.JudgeArticleConnectionResponse\x1a\x04\x88\xb5\x18\x01B(Z&alt/gen/proto/alt/reading/v1;readingv1b\x06proto3"
 
 var (
 	file_alt_reading_v1_reading_proto_rawDescOnce sync.Once
@@ -3112,131 +4227,172 @@ func file_alt_reading_v1_reading_proto_rawDescGZIP() []byte {
 	return file_alt_reading_v1_reading_proto_rawDescData
 }
 
-var file_alt_reading_v1_reading_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_alt_reading_v1_reading_proto_msgTypes = make([]protoimpl.MessageInfo, 39)
+var file_alt_reading_v1_reading_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
+var file_alt_reading_v1_reading_proto_msgTypes = make([]protoimpl.MessageInfo, 54)
 var file_alt_reading_v1_reading_proto_goTypes = []any{
 	(ReadingSurface)(0),                     // 0: alt.reading.v1.ReadingSurface
 	(QueueArticleOutcome)(0),                // 1: alt.reading.v1.QueueArticleOutcome
 	(AnnotationStance)(0),                   // 2: alt.reading.v1.AnnotationStance
 	(ThemeCurationKind)(0),                  // 3: alt.reading.v1.ThemeCurationKind
-	(*SurfaceViewed)(nil),                   // 4: alt.reading.v1.SurfaceViewed
-	(*ReachedEnd)(nil),                      // 5: alt.reading.v1.ReachedEnd
-	(*SessionEnded)(nil),                    // 6: alt.reading.v1.SessionEnded
-	(*Opened)(nil),                          // 7: alt.reading.v1.Opened
-	(*ReadingEvent)(nil),                    // 8: alt.reading.v1.ReadingEvent
-	(*RecordReadingEventsRequest)(nil),      // 9: alt.reading.v1.RecordReadingEventsRequest
-	(*RecordReadingEventsResponse)(nil),     // 10: alt.reading.v1.RecordReadingEventsResponse
-	(*ReadingQueueItem)(nil),                // 11: alt.reading.v1.ReadingQueueItem
-	(*QueueArticleRequest)(nil),             // 12: alt.reading.v1.QueueArticleRequest
-	(*QueueArticleResponse)(nil),            // 13: alt.reading.v1.QueueArticleResponse
-	(*UnqueueArticleRequest)(nil),           // 14: alt.reading.v1.UnqueueArticleRequest
-	(*UnqueueArticleResponse)(nil),          // 15: alt.reading.v1.UnqueueArticleResponse
-	(*GetReadTodayQueueRequest)(nil),        // 16: alt.reading.v1.GetReadTodayQueueRequest
-	(*GetReadTodayQueueResponse)(nil),       // 17: alt.reading.v1.GetReadTodayQueueResponse
-	(*ListThemesRequest)(nil),               // 18: alt.reading.v1.ListThemesRequest
-	(*ThemeSummary)(nil),                    // 19: alt.reading.v1.ThemeSummary
-	(*ListThemesResponse)(nil),              // 20: alt.reading.v1.ListThemesResponse
-	(*GetThemeRequest)(nil),                 // 21: alt.reading.v1.GetThemeRequest
-	(*ThemeSentence)(nil),                   // 22: alt.reading.v1.ThemeSentence
-	(*ThemeTimelineEntry)(nil),              // 23: alt.reading.v1.ThemeTimelineEntry
-	(*ThemeSource)(nil),                     // 24: alt.reading.v1.ThemeSource
-	(*ThemeVersionRef)(nil),                 // 25: alt.reading.v1.ThemeVersionRef
-	(*GetThemeResponse)(nil),                // 26: alt.reading.v1.GetThemeResponse
-	(*RecordThemeOpenedRequest)(nil),        // 27: alt.reading.v1.RecordThemeOpenedRequest
-	(*RecordThemeOpenedResponse)(nil),       // 28: alt.reading.v1.RecordThemeOpenedResponse
-	(*ArticleAnnotation)(nil),               // 29: alt.reading.v1.ArticleAnnotation
-	(*SaveArticleAnnotationRequest)(nil),    // 30: alt.reading.v1.SaveArticleAnnotationRequest
-	(*SaveArticleAnnotationResponse)(nil),   // 31: alt.reading.v1.SaveArticleAnnotationResponse
-	(*DeleteArticleAnnotationRequest)(nil),  // 32: alt.reading.v1.DeleteArticleAnnotationRequest
-	(*DeleteArticleAnnotationResponse)(nil), // 33: alt.reading.v1.DeleteArticleAnnotationResponse
-	(*ListArticleAnnotationsRequest)(nil),   // 34: alt.reading.v1.ListArticleAnnotationsRequest
-	(*ListArticleAnnotationsResponse)(nil),  // 35: alt.reading.v1.ListArticleAnnotationsResponse
-	(*ThemeCuration)(nil),                   // 36: alt.reading.v1.ThemeCuration
-	(*CurateThemeItemRequest)(nil),          // 37: alt.reading.v1.CurateThemeItemRequest
-	(*CurateThemeItemResponse)(nil),         // 38: alt.reading.v1.CurateThemeItemResponse
-	(*RemoveThemeCurationRequest)(nil),      // 39: alt.reading.v1.RemoveThemeCurationRequest
-	(*RemoveThemeCurationResponse)(nil),     // 40: alt.reading.v1.RemoveThemeCurationResponse
-	(*ListThemeCurationsRequest)(nil),       // 41: alt.reading.v1.ListThemeCurationsRequest
-	(*ListThemeCurationsResponse)(nil),      // 42: alt.reading.v1.ListThemeCurationsResponse
-	(*timestamppb.Timestamp)(nil),           // 43: google.protobuf.Timestamp
+	(RevisitReason)(0),                      // 4: alt.reading.v1.RevisitReason
+	(ConnectionJudgment)(0),                 // 5: alt.reading.v1.ConnectionJudgment
+	(*SurfaceViewed)(nil),                   // 6: alt.reading.v1.SurfaceViewed
+	(*ReachedEnd)(nil),                      // 7: alt.reading.v1.ReachedEnd
+	(*SessionEnded)(nil),                    // 8: alt.reading.v1.SessionEnded
+	(*Opened)(nil),                          // 9: alt.reading.v1.Opened
+	(*ReadingEvent)(nil),                    // 10: alt.reading.v1.ReadingEvent
+	(*RecordReadingEventsRequest)(nil),      // 11: alt.reading.v1.RecordReadingEventsRequest
+	(*RecordReadingEventsResponse)(nil),     // 12: alt.reading.v1.RecordReadingEventsResponse
+	(*ReadingQueueItem)(nil),                // 13: alt.reading.v1.ReadingQueueItem
+	(*QueueArticleRequest)(nil),             // 14: alt.reading.v1.QueueArticleRequest
+	(*QueueArticleResponse)(nil),            // 15: alt.reading.v1.QueueArticleResponse
+	(*UnqueueArticleRequest)(nil),           // 16: alt.reading.v1.UnqueueArticleRequest
+	(*UnqueueArticleResponse)(nil),          // 17: alt.reading.v1.UnqueueArticleResponse
+	(*GetReadTodayQueueRequest)(nil),        // 18: alt.reading.v1.GetReadTodayQueueRequest
+	(*GetReadTodayQueueResponse)(nil),       // 19: alt.reading.v1.GetReadTodayQueueResponse
+	(*ListThemesRequest)(nil),               // 20: alt.reading.v1.ListThemesRequest
+	(*ThemeSummary)(nil),                    // 21: alt.reading.v1.ThemeSummary
+	(*ListThemesResponse)(nil),              // 22: alt.reading.v1.ListThemesResponse
+	(*GetThemeRequest)(nil),                 // 23: alt.reading.v1.GetThemeRequest
+	(*ThemeSentence)(nil),                   // 24: alt.reading.v1.ThemeSentence
+	(*ThemeTimelineEntry)(nil),              // 25: alt.reading.v1.ThemeTimelineEntry
+	(*ThemeSource)(nil),                     // 26: alt.reading.v1.ThemeSource
+	(*ThemeVersionRef)(nil),                 // 27: alt.reading.v1.ThemeVersionRef
+	(*GetThemeResponse)(nil),                // 28: alt.reading.v1.GetThemeResponse
+	(*RecordThemeOpenedRequest)(nil),        // 29: alt.reading.v1.RecordThemeOpenedRequest
+	(*RecordThemeOpenedResponse)(nil),       // 30: alt.reading.v1.RecordThemeOpenedResponse
+	(*ArticleAnnotation)(nil),               // 31: alt.reading.v1.ArticleAnnotation
+	(*SaveArticleAnnotationRequest)(nil),    // 32: alt.reading.v1.SaveArticleAnnotationRequest
+	(*SaveArticleAnnotationResponse)(nil),   // 33: alt.reading.v1.SaveArticleAnnotationResponse
+	(*DeleteArticleAnnotationRequest)(nil),  // 34: alt.reading.v1.DeleteArticleAnnotationRequest
+	(*DeleteArticleAnnotationResponse)(nil), // 35: alt.reading.v1.DeleteArticleAnnotationResponse
+	(*ListArticleAnnotationsRequest)(nil),   // 36: alt.reading.v1.ListArticleAnnotationsRequest
+	(*ListArticleAnnotationsResponse)(nil),  // 37: alt.reading.v1.ListArticleAnnotationsResponse
+	(*ThemeCuration)(nil),                   // 38: alt.reading.v1.ThemeCuration
+	(*CurateThemeItemRequest)(nil),          // 39: alt.reading.v1.CurateThemeItemRequest
+	(*CurateThemeItemResponse)(nil),         // 40: alt.reading.v1.CurateThemeItemResponse
+	(*RemoveThemeCurationRequest)(nil),      // 41: alt.reading.v1.RemoveThemeCurationRequest
+	(*RemoveThemeCurationResponse)(nil),     // 42: alt.reading.v1.RemoveThemeCurationResponse
+	(*ListThemeCurationsRequest)(nil),       // 43: alt.reading.v1.ListThemeCurationsRequest
+	(*ListThemeCurationsResponse)(nil),      // 44: alt.reading.v1.ListThemeCurationsResponse
+	(*TakeawayItem)(nil),                    // 45: alt.reading.v1.TakeawayItem
+	(*RevisitTakeaway)(nil),                 // 46: alt.reading.v1.RevisitTakeaway
+	(*ListRevisitTakeawaysRequest)(nil),     // 47: alt.reading.v1.ListRevisitTakeawaysRequest
+	(*ListRevisitTakeawaysResponse)(nil),    // 48: alt.reading.v1.ListRevisitTakeawaysResponse
+	(*ListTakeawaysRequest)(nil),            // 49: alt.reading.v1.ListTakeawaysRequest
+	(*ListTakeawaysResponse)(nil),           // 50: alt.reading.v1.ListTakeawaysResponse
+	(*HideTakeawayFromRevisitRequest)(nil),  // 51: alt.reading.v1.HideTakeawayFromRevisitRequest
+	(*HideTakeawayFromRevisitResponse)(nil), // 52: alt.reading.v1.HideTakeawayFromRevisitResponse
+	(*ResolveTakeawayQuestionRequest)(nil),  // 53: alt.reading.v1.ResolveTakeawayQuestionRequest
+	(*ResolveTakeawayQuestionResponse)(nil), // 54: alt.reading.v1.ResolveTakeawayQuestionResponse
+	(*ArticleConnection)(nil),               // 55: alt.reading.v1.ArticleConnection
+	(*ListArticleConnectionsRequest)(nil),   // 56: alt.reading.v1.ListArticleConnectionsRequest
+	(*ListArticleConnectionsResponse)(nil),  // 57: alt.reading.v1.ListArticleConnectionsResponse
+	(*JudgeArticleConnectionRequest)(nil),   // 58: alt.reading.v1.JudgeArticleConnectionRequest
+	(*JudgeArticleConnectionResponse)(nil),  // 59: alt.reading.v1.JudgeArticleConnectionResponse
+	(*timestamppb.Timestamp)(nil),           // 60: google.protobuf.Timestamp
 }
 var file_alt_reading_v1_reading_proto_depIdxs = []int32{
 	0,  // 0: alt.reading.v1.SurfaceViewed.surface:type_name -> alt.reading.v1.ReadingSurface
 	0,  // 1: alt.reading.v1.ReachedEnd.surface:type_name -> alt.reading.v1.ReadingSurface
 	0,  // 2: alt.reading.v1.SessionEnded.surface:type_name -> alt.reading.v1.ReadingSurface
 	0,  // 3: alt.reading.v1.Opened.surface:type_name -> alt.reading.v1.ReadingSurface
-	43, // 4: alt.reading.v1.ReadingEvent.occurred_at:type_name -> google.protobuf.Timestamp
-	4,  // 5: alt.reading.v1.ReadingEvent.surface_viewed:type_name -> alt.reading.v1.SurfaceViewed
-	5,  // 6: alt.reading.v1.ReadingEvent.reached_end:type_name -> alt.reading.v1.ReachedEnd
-	6,  // 7: alt.reading.v1.ReadingEvent.session_ended:type_name -> alt.reading.v1.SessionEnded
-	7,  // 8: alt.reading.v1.ReadingEvent.opened:type_name -> alt.reading.v1.Opened
-	8,  // 9: alt.reading.v1.RecordReadingEventsRequest.events:type_name -> alt.reading.v1.ReadingEvent
-	43, // 10: alt.reading.v1.ReadingQueueItem.queued_at:type_name -> google.protobuf.Timestamp
-	43, // 11: alt.reading.v1.ReadingQueueItem.expires_at:type_name -> google.protobuf.Timestamp
-	43, // 12: alt.reading.v1.QueueArticleRequest.occurred_at:type_name -> google.protobuf.Timestamp
+	60, // 4: alt.reading.v1.ReadingEvent.occurred_at:type_name -> google.protobuf.Timestamp
+	6,  // 5: alt.reading.v1.ReadingEvent.surface_viewed:type_name -> alt.reading.v1.SurfaceViewed
+	7,  // 6: alt.reading.v1.ReadingEvent.reached_end:type_name -> alt.reading.v1.ReachedEnd
+	8,  // 7: alt.reading.v1.ReadingEvent.session_ended:type_name -> alt.reading.v1.SessionEnded
+	9,  // 8: alt.reading.v1.ReadingEvent.opened:type_name -> alt.reading.v1.Opened
+	10, // 9: alt.reading.v1.RecordReadingEventsRequest.events:type_name -> alt.reading.v1.ReadingEvent
+	60, // 10: alt.reading.v1.ReadingQueueItem.queued_at:type_name -> google.protobuf.Timestamp
+	60, // 11: alt.reading.v1.ReadingQueueItem.expires_at:type_name -> google.protobuf.Timestamp
+	60, // 12: alt.reading.v1.QueueArticleRequest.occurred_at:type_name -> google.protobuf.Timestamp
 	0,  // 13: alt.reading.v1.QueueArticleRequest.surface:type_name -> alt.reading.v1.ReadingSurface
 	1,  // 14: alt.reading.v1.QueueArticleResponse.outcome:type_name -> alt.reading.v1.QueueArticleOutcome
-	11, // 15: alt.reading.v1.QueueArticleResponse.items:type_name -> alt.reading.v1.ReadingQueueItem
-	43, // 16: alt.reading.v1.UnqueueArticleRequest.occurred_at:type_name -> google.protobuf.Timestamp
-	43, // 17: alt.reading.v1.GetReadTodayQueueRequest.read_since:type_name -> google.protobuf.Timestamp
-	11, // 18: alt.reading.v1.GetReadTodayQueueResponse.items:type_name -> alt.reading.v1.ReadingQueueItem
-	43, // 19: alt.reading.v1.ThemeSummary.updated_at:type_name -> google.protobuf.Timestamp
-	43, // 20: alt.reading.v1.ThemeSummary.last_opened_at:type_name -> google.protobuf.Timestamp
-	19, // 21: alt.reading.v1.ListThemesResponse.themes:type_name -> alt.reading.v1.ThemeSummary
-	43, // 22: alt.reading.v1.ThemeVersionRef.created_at:type_name -> google.protobuf.Timestamp
-	43, // 23: alt.reading.v1.GetThemeResponse.created_at:type_name -> google.protobuf.Timestamp
-	22, // 24: alt.reading.v1.GetThemeResponse.key_points:type_name -> alt.reading.v1.ThemeSentence
-	23, // 25: alt.reading.v1.GetThemeResponse.timeline:type_name -> alt.reading.v1.ThemeTimelineEntry
-	22, // 26: alt.reading.v1.GetThemeResponse.what_changed:type_name -> alt.reading.v1.ThemeSentence
-	22, // 27: alt.reading.v1.GetThemeResponse.open_questions:type_name -> alt.reading.v1.ThemeSentence
-	24, // 28: alt.reading.v1.GetThemeResponse.sources:type_name -> alt.reading.v1.ThemeSource
-	25, // 29: alt.reading.v1.GetThemeResponse.versions:type_name -> alt.reading.v1.ThemeVersionRef
-	43, // 30: alt.reading.v1.RecordThemeOpenedRequest.opened_at:type_name -> google.protobuf.Timestamp
+	13, // 15: alt.reading.v1.QueueArticleResponse.items:type_name -> alt.reading.v1.ReadingQueueItem
+	60, // 16: alt.reading.v1.UnqueueArticleRequest.occurred_at:type_name -> google.protobuf.Timestamp
+	60, // 17: alt.reading.v1.GetReadTodayQueueRequest.read_since:type_name -> google.protobuf.Timestamp
+	13, // 18: alt.reading.v1.GetReadTodayQueueResponse.items:type_name -> alt.reading.v1.ReadingQueueItem
+	60, // 19: alt.reading.v1.ThemeSummary.updated_at:type_name -> google.protobuf.Timestamp
+	60, // 20: alt.reading.v1.ThemeSummary.last_opened_at:type_name -> google.protobuf.Timestamp
+	21, // 21: alt.reading.v1.ListThemesResponse.themes:type_name -> alt.reading.v1.ThemeSummary
+	60, // 22: alt.reading.v1.ThemeVersionRef.created_at:type_name -> google.protobuf.Timestamp
+	60, // 23: alt.reading.v1.GetThemeResponse.created_at:type_name -> google.protobuf.Timestamp
+	24, // 24: alt.reading.v1.GetThemeResponse.key_points:type_name -> alt.reading.v1.ThemeSentence
+	25, // 25: alt.reading.v1.GetThemeResponse.timeline:type_name -> alt.reading.v1.ThemeTimelineEntry
+	24, // 26: alt.reading.v1.GetThemeResponse.what_changed:type_name -> alt.reading.v1.ThemeSentence
+	24, // 27: alt.reading.v1.GetThemeResponse.open_questions:type_name -> alt.reading.v1.ThemeSentence
+	26, // 28: alt.reading.v1.GetThemeResponse.sources:type_name -> alt.reading.v1.ThemeSource
+	27, // 29: alt.reading.v1.GetThemeResponse.versions:type_name -> alt.reading.v1.ThemeVersionRef
+	60, // 30: alt.reading.v1.RecordThemeOpenedRequest.opened_at:type_name -> google.protobuf.Timestamp
 	2,  // 31: alt.reading.v1.ArticleAnnotation.stance:type_name -> alt.reading.v1.AnnotationStance
-	43, // 32: alt.reading.v1.ArticleAnnotation.created_at:type_name -> google.protobuf.Timestamp
+	60, // 32: alt.reading.v1.ArticleAnnotation.created_at:type_name -> google.protobuf.Timestamp
 	2,  // 33: alt.reading.v1.SaveArticleAnnotationRequest.stance:type_name -> alt.reading.v1.AnnotationStance
-	43, // 34: alt.reading.v1.SaveArticleAnnotationRequest.created_at:type_name -> google.protobuf.Timestamp
-	29, // 35: alt.reading.v1.SaveArticleAnnotationResponse.annotation:type_name -> alt.reading.v1.ArticleAnnotation
-	43, // 36: alt.reading.v1.DeleteArticleAnnotationRequest.deleted_at:type_name -> google.protobuf.Timestamp
-	29, // 37: alt.reading.v1.ListArticleAnnotationsResponse.annotations:type_name -> alt.reading.v1.ArticleAnnotation
+	60, // 34: alt.reading.v1.SaveArticleAnnotationRequest.created_at:type_name -> google.protobuf.Timestamp
+	31, // 35: alt.reading.v1.SaveArticleAnnotationResponse.annotation:type_name -> alt.reading.v1.ArticleAnnotation
+	60, // 36: alt.reading.v1.DeleteArticleAnnotationRequest.deleted_at:type_name -> google.protobuf.Timestamp
+	31, // 37: alt.reading.v1.ListArticleAnnotationsResponse.annotations:type_name -> alt.reading.v1.ArticleAnnotation
 	3,  // 38: alt.reading.v1.ThemeCuration.kind:type_name -> alt.reading.v1.ThemeCurationKind
-	43, // 39: alt.reading.v1.ThemeCuration.created_at:type_name -> google.protobuf.Timestamp
+	60, // 39: alt.reading.v1.ThemeCuration.created_at:type_name -> google.protobuf.Timestamp
 	3,  // 40: alt.reading.v1.CurateThemeItemRequest.kind:type_name -> alt.reading.v1.ThemeCurationKind
-	43, // 41: alt.reading.v1.CurateThemeItemRequest.created_at:type_name -> google.protobuf.Timestamp
-	36, // 42: alt.reading.v1.CurateThemeItemResponse.curation:type_name -> alt.reading.v1.ThemeCuration
-	43, // 43: alt.reading.v1.RemoveThemeCurationRequest.removed_at:type_name -> google.protobuf.Timestamp
-	36, // 44: alt.reading.v1.ListThemeCurationsResponse.curations:type_name -> alt.reading.v1.ThemeCuration
-	9,  // 45: alt.reading.v1.ReadingService.RecordReadingEvents:input_type -> alt.reading.v1.RecordReadingEventsRequest
-	12, // 46: alt.reading.v1.ReadingService.QueueArticle:input_type -> alt.reading.v1.QueueArticleRequest
-	14, // 47: alt.reading.v1.ReadingService.UnqueueArticle:input_type -> alt.reading.v1.UnqueueArticleRequest
-	16, // 48: alt.reading.v1.ReadingService.GetReadTodayQueue:input_type -> alt.reading.v1.GetReadTodayQueueRequest
-	18, // 49: alt.reading.v1.ReadingService.ListThemes:input_type -> alt.reading.v1.ListThemesRequest
-	21, // 50: alt.reading.v1.ReadingService.GetTheme:input_type -> alt.reading.v1.GetThemeRequest
-	27, // 51: alt.reading.v1.ReadingService.RecordThemeOpened:input_type -> alt.reading.v1.RecordThemeOpenedRequest
-	30, // 52: alt.reading.v1.ReadingService.SaveArticleAnnotation:input_type -> alt.reading.v1.SaveArticleAnnotationRequest
-	32, // 53: alt.reading.v1.ReadingService.DeleteArticleAnnotation:input_type -> alt.reading.v1.DeleteArticleAnnotationRequest
-	34, // 54: alt.reading.v1.ReadingService.ListArticleAnnotations:input_type -> alt.reading.v1.ListArticleAnnotationsRequest
-	37, // 55: alt.reading.v1.ReadingService.CurateThemeItem:input_type -> alt.reading.v1.CurateThemeItemRequest
-	39, // 56: alt.reading.v1.ReadingService.RemoveThemeCuration:input_type -> alt.reading.v1.RemoveThemeCurationRequest
-	41, // 57: alt.reading.v1.ReadingService.ListThemeCurations:input_type -> alt.reading.v1.ListThemeCurationsRequest
-	10, // 58: alt.reading.v1.ReadingService.RecordReadingEvents:output_type -> alt.reading.v1.RecordReadingEventsResponse
-	13, // 59: alt.reading.v1.ReadingService.QueueArticle:output_type -> alt.reading.v1.QueueArticleResponse
-	15, // 60: alt.reading.v1.ReadingService.UnqueueArticle:output_type -> alt.reading.v1.UnqueueArticleResponse
-	17, // 61: alt.reading.v1.ReadingService.GetReadTodayQueue:output_type -> alt.reading.v1.GetReadTodayQueueResponse
-	20, // 62: alt.reading.v1.ReadingService.ListThemes:output_type -> alt.reading.v1.ListThemesResponse
-	26, // 63: alt.reading.v1.ReadingService.GetTheme:output_type -> alt.reading.v1.GetThemeResponse
-	28, // 64: alt.reading.v1.ReadingService.RecordThemeOpened:output_type -> alt.reading.v1.RecordThemeOpenedResponse
-	31, // 65: alt.reading.v1.ReadingService.SaveArticleAnnotation:output_type -> alt.reading.v1.SaveArticleAnnotationResponse
-	33, // 66: alt.reading.v1.ReadingService.DeleteArticleAnnotation:output_type -> alt.reading.v1.DeleteArticleAnnotationResponse
-	35, // 67: alt.reading.v1.ReadingService.ListArticleAnnotations:output_type -> alt.reading.v1.ListArticleAnnotationsResponse
-	38, // 68: alt.reading.v1.ReadingService.CurateThemeItem:output_type -> alt.reading.v1.CurateThemeItemResponse
-	40, // 69: alt.reading.v1.ReadingService.RemoveThemeCuration:output_type -> alt.reading.v1.RemoveThemeCurationResponse
-	42, // 70: alt.reading.v1.ReadingService.ListThemeCurations:output_type -> alt.reading.v1.ListThemeCurationsResponse
-	58, // [58:71] is the sub-list for method output_type
-	45, // [45:58] is the sub-list for method input_type
-	45, // [45:45] is the sub-list for extension type_name
-	45, // [45:45] is the sub-list for extension extendee
-	0,  // [0:45] is the sub-list for field type_name
+	60, // 41: alt.reading.v1.CurateThemeItemRequest.created_at:type_name -> google.protobuf.Timestamp
+	38, // 42: alt.reading.v1.CurateThemeItemResponse.curation:type_name -> alt.reading.v1.ThemeCuration
+	60, // 43: alt.reading.v1.RemoveThemeCurationRequest.removed_at:type_name -> google.protobuf.Timestamp
+	38, // 44: alt.reading.v1.ListThemeCurationsResponse.curations:type_name -> alt.reading.v1.ThemeCuration
+	31, // 45: alt.reading.v1.TakeawayItem.annotation:type_name -> alt.reading.v1.ArticleAnnotation
+	60, // 46: alt.reading.v1.TakeawayItem.hidden_at:type_name -> google.protobuf.Timestamp
+	60, // 47: alt.reading.v1.TakeawayItem.resolved_at:type_name -> google.protobuf.Timestamp
+	45, // 48: alt.reading.v1.RevisitTakeaway.takeaway:type_name -> alt.reading.v1.TakeawayItem
+	4,  // 49: alt.reading.v1.RevisitTakeaway.reason:type_name -> alt.reading.v1.RevisitReason
+	46, // 50: alt.reading.v1.ListRevisitTakeawaysResponse.items:type_name -> alt.reading.v1.RevisitTakeaway
+	45, // 51: alt.reading.v1.ListTakeawaysResponse.items:type_name -> alt.reading.v1.TakeawayItem
+	60, // 52: alt.reading.v1.ArticleConnection.read_at:type_name -> google.protobuf.Timestamp
+	31, // 53: alt.reading.v1.ArticleConnection.takeaways:type_name -> alt.reading.v1.ArticleAnnotation
+	5,  // 54: alt.reading.v1.ArticleConnection.judgment:type_name -> alt.reading.v1.ConnectionJudgment
+	55, // 55: alt.reading.v1.ListArticleConnectionsResponse.connections:type_name -> alt.reading.v1.ArticleConnection
+	5,  // 56: alt.reading.v1.JudgeArticleConnectionRequest.judgment:type_name -> alt.reading.v1.ConnectionJudgment
+	11, // 57: alt.reading.v1.ReadingService.RecordReadingEvents:input_type -> alt.reading.v1.RecordReadingEventsRequest
+	14, // 58: alt.reading.v1.ReadingService.QueueArticle:input_type -> alt.reading.v1.QueueArticleRequest
+	16, // 59: alt.reading.v1.ReadingService.UnqueueArticle:input_type -> alt.reading.v1.UnqueueArticleRequest
+	18, // 60: alt.reading.v1.ReadingService.GetReadTodayQueue:input_type -> alt.reading.v1.GetReadTodayQueueRequest
+	20, // 61: alt.reading.v1.ReadingService.ListThemes:input_type -> alt.reading.v1.ListThemesRequest
+	23, // 62: alt.reading.v1.ReadingService.GetTheme:input_type -> alt.reading.v1.GetThemeRequest
+	29, // 63: alt.reading.v1.ReadingService.RecordThemeOpened:input_type -> alt.reading.v1.RecordThemeOpenedRequest
+	32, // 64: alt.reading.v1.ReadingService.SaveArticleAnnotation:input_type -> alt.reading.v1.SaveArticleAnnotationRequest
+	34, // 65: alt.reading.v1.ReadingService.DeleteArticleAnnotation:input_type -> alt.reading.v1.DeleteArticleAnnotationRequest
+	36, // 66: alt.reading.v1.ReadingService.ListArticleAnnotations:input_type -> alt.reading.v1.ListArticleAnnotationsRequest
+	39, // 67: alt.reading.v1.ReadingService.CurateThemeItem:input_type -> alt.reading.v1.CurateThemeItemRequest
+	41, // 68: alt.reading.v1.ReadingService.RemoveThemeCuration:input_type -> alt.reading.v1.RemoveThemeCurationRequest
+	43, // 69: alt.reading.v1.ReadingService.ListThemeCurations:input_type -> alt.reading.v1.ListThemeCurationsRequest
+	47, // 70: alt.reading.v1.ReadingService.ListRevisitTakeaways:input_type -> alt.reading.v1.ListRevisitTakeawaysRequest
+	49, // 71: alt.reading.v1.ReadingService.ListTakeaways:input_type -> alt.reading.v1.ListTakeawaysRequest
+	51, // 72: alt.reading.v1.ReadingService.HideTakeawayFromRevisit:input_type -> alt.reading.v1.HideTakeawayFromRevisitRequest
+	53, // 73: alt.reading.v1.ReadingService.ResolveTakeawayQuestion:input_type -> alt.reading.v1.ResolveTakeawayQuestionRequest
+	56, // 74: alt.reading.v1.ReadingService.ListArticleConnections:input_type -> alt.reading.v1.ListArticleConnectionsRequest
+	58, // 75: alt.reading.v1.ReadingService.JudgeArticleConnection:input_type -> alt.reading.v1.JudgeArticleConnectionRequest
+	12, // 76: alt.reading.v1.ReadingService.RecordReadingEvents:output_type -> alt.reading.v1.RecordReadingEventsResponse
+	15, // 77: alt.reading.v1.ReadingService.QueueArticle:output_type -> alt.reading.v1.QueueArticleResponse
+	17, // 78: alt.reading.v1.ReadingService.UnqueueArticle:output_type -> alt.reading.v1.UnqueueArticleResponse
+	19, // 79: alt.reading.v1.ReadingService.GetReadTodayQueue:output_type -> alt.reading.v1.GetReadTodayQueueResponse
+	22, // 80: alt.reading.v1.ReadingService.ListThemes:output_type -> alt.reading.v1.ListThemesResponse
+	28, // 81: alt.reading.v1.ReadingService.GetTheme:output_type -> alt.reading.v1.GetThemeResponse
+	30, // 82: alt.reading.v1.ReadingService.RecordThemeOpened:output_type -> alt.reading.v1.RecordThemeOpenedResponse
+	33, // 83: alt.reading.v1.ReadingService.SaveArticleAnnotation:output_type -> alt.reading.v1.SaveArticleAnnotationResponse
+	35, // 84: alt.reading.v1.ReadingService.DeleteArticleAnnotation:output_type -> alt.reading.v1.DeleteArticleAnnotationResponse
+	37, // 85: alt.reading.v1.ReadingService.ListArticleAnnotations:output_type -> alt.reading.v1.ListArticleAnnotationsResponse
+	40, // 86: alt.reading.v1.ReadingService.CurateThemeItem:output_type -> alt.reading.v1.CurateThemeItemResponse
+	42, // 87: alt.reading.v1.ReadingService.RemoveThemeCuration:output_type -> alt.reading.v1.RemoveThemeCurationResponse
+	44, // 88: alt.reading.v1.ReadingService.ListThemeCurations:output_type -> alt.reading.v1.ListThemeCurationsResponse
+	48, // 89: alt.reading.v1.ReadingService.ListRevisitTakeaways:output_type -> alt.reading.v1.ListRevisitTakeawaysResponse
+	50, // 90: alt.reading.v1.ReadingService.ListTakeaways:output_type -> alt.reading.v1.ListTakeawaysResponse
+	52, // 91: alt.reading.v1.ReadingService.HideTakeawayFromRevisit:output_type -> alt.reading.v1.HideTakeawayFromRevisitResponse
+	54, // 92: alt.reading.v1.ReadingService.ResolveTakeawayQuestion:output_type -> alt.reading.v1.ResolveTakeawayQuestionResponse
+	57, // 93: alt.reading.v1.ReadingService.ListArticleConnections:output_type -> alt.reading.v1.ListArticleConnectionsResponse
+	59, // 94: alt.reading.v1.ReadingService.JudgeArticleConnection:output_type -> alt.reading.v1.JudgeArticleConnectionResponse
+	76, // [76:95] is the sub-list for method output_type
+	57, // [57:76] is the sub-list for method input_type
+	57, // [57:57] is the sub-list for extension type_name
+	57, // [57:57] is the sub-list for extension extendee
+	0,  // [0:57] is the sub-list for field type_name
 }
 
 func init() { file_alt_reading_v1_reading_proto_init() }
@@ -3252,13 +4408,14 @@ func file_alt_reading_v1_reading_proto_init() {
 	}
 	file_alt_reading_v1_reading_proto_msgTypes[15].OneofWrappers = []any{}
 	file_alt_reading_v1_reading_proto_msgTypes[17].OneofWrappers = []any{}
+	file_alt_reading_v1_reading_proto_msgTypes[39].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_alt_reading_v1_reading_proto_rawDesc), len(file_alt_reading_v1_reading_proto_rawDesc)),
-			NumEnums:      4,
-			NumMessages:   39,
+			NumEnums:      6,
+			NumMessages:   54,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

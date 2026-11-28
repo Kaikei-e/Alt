@@ -1,6 +1,7 @@
 package di
 
 import (
+	"alt/config"
 	"context"
 	"log/slog"
 	"net/http"
@@ -69,9 +70,10 @@ func newRagConnectHTTPClient(connectURL string) *http.Client {
 	return client
 }
 
-func newRAGModule(infra *InfraModule, feed *FeedModule) *RAGModule {
-	cfg := infra.Config
-
+// newRagClientOptions builds the rag-orchestrator REST client options shared by
+// every gateway that calls it: bearer token, per-request identity headers and
+// the mTLS-aware HTTP client.
+func newRagClientOptions(cfg *config.Config) []rag_gateway.ClientOption {
 	ragOpts := make([]rag_gateway.ClientOption, 0, 2)
 	if cfg.Rag.APIToken != "" {
 		ragOpts = append(ragOpts, rag_gateway.WithBearerToken(cfg.Rag.APIToken))
@@ -93,6 +95,13 @@ func newRAGModule(infra *InfraModule, feed *FeedModule) *RAGModule {
 	ragRESTHTTPClient := newRagConnectHTTPClient(cfg.Rag.OrchestratorURL)
 	ragOpts = append(ragOpts, rag_gateway.WithHTTPClient(ragRESTHTTPClient))
 
+	return ragOpts
+}
+
+func newRAGModule(infra *InfraModule, feed *FeedModule) *RAGModule {
+	cfg := infra.Config
+
+	ragOpts := newRagClientOptions(cfg)
 	ragClient, err := rag_gateway.NewClientWithResponses(cfg.Rag.OrchestratorURL, ragOpts...)
 	if err != nil {
 		panic("Failed to create RAG client: " + err.Error())

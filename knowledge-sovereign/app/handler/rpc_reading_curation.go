@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"knowledge-sovereign/driver/sovereign_db"
 	sovereignv1 "knowledge-sovereign/gen/proto/services/sovereign/v1"
 )
 
@@ -39,28 +40,63 @@ func (h *SovereignHandler) ListReadingAnnotations(
 		articleIDs = append(articleIDs, id)
 	}
 
-	limit := int(msg.GetLimit())
-	if limit <= 0 {
-		limit = defaultReadingAnnotationsLimit
-	} else if limit > maxReadingAnnotationsLimit {
-		limit = maxReadingAnnotationsLimit
+	annotationIDs := make([]uuid.UUID, 0, len(msg.GetAnnotationIds()))
+	for _, raw := range msg.GetAnnotationIds() {
+		id, parseErr := parseUUIDField("annotation_ids", raw)
+		if parseErr != nil {
+			return nil, connect.NewError(connect.CodeInvalidArgument, parseErr)
+		}
+		annotationIDs = append(annotationIDs, id)
 	}
 
-	rows, err := h.readDB.ListReadingAnnotations(ctx, userID, articleIDs, limit)
+	// The cursor is a pair: a half-set cursor would silently re-serve page one.
+	hasCursorTime := msg.GetCursorCreatedAt() != nil
+	hasCursorID := msg.GetCursorAnnotationId() != ""
+	if hasCursorTime != hasCursorID {
+		return nil, connect.NewError(connect.CodeInvalidArgument,
+			fmt.Errorf("cursor_created_at and cursor_annotation_id must be set together"))
+	}
+	params := sovereign_db.ListReadingAnnotationsParams{
+		ArticleIDs:    articleIDs,
+		AnnotationIDs: annotationIDs,
+		Limit:         int(msg.GetLimit()),
+	}
+	if hasCursorTime {
+		if !msg.GetCursorCreatedAt().IsValid() {
+			return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("invalid cursor_created_at"))
+		}
+		cursorID, parseErr := parseUUIDField("cursor_annotation_id", msg.GetCursorAnnotationId())
+		if parseErr != nil {
+			return nil, connect.NewError(connect.CodeInvalidArgument, parseErr)
+		}
+		ct := msg.GetCursorCreatedAt().AsTime()
+		params.CursorCreatedAt = &ct
+		params.CursorAnnotationID = &cursorID
+	}
+
+	rows, err := h.readDB.ListReadingAnnotations(ctx, userID, params)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("ListReadingAnnotations: %w", err))
 	}
 
 	entries := make([]*sovereignv1.ReadingAnnotationEntry, 0, len(rows))
 	for _, r := range rows {
-		entries = append(entries, &sovereignv1.ReadingAnnotationEntry{
-			AnnotationId: r.AnnotationID.String(),
-			ArticleId:    r.ArticleID.String(),
-			Stance:       r.Stance,
-			Excerpt:      r.Excerpt,
-			Note:         r.Note,
-			CreatedAt:    timestamppb.New(r.CreatedAt),
-		})
+		entry := &sovereignv1.ReadingAnnotationEntry{
+			AnnotationId:   r.AnnotationID.String(),
+			ArticleId:      r.ArticleID.String(),
+			Stance:         r.Stance,
+			Excerpt:        r.Excerpt,
+			Note:           r.Note,
+			CreatedAt:      timestamppb.New(r.CreatedAt),
+			ResolutionNote: r.ResolutionNote,
+		}
+		if r.HiddenAt != nil {
+			entry.HiddenAt = timestamppb.New(*r.HiddenAt)
+		}
+		if r.ResolvedAt != nil {
+			entry.ResolvedAt = timestamppb.New(*r.ResolvedAt)
+		}
+		entries = append(entries, entry)
 	}
 	return connect.NewResponse(&sovereignv1.ListReadingAnnotationsResponse{
 		Annotations: entries,

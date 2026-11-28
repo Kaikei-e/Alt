@@ -114,6 +114,11 @@ func ValidateBackendConfig(cfg *Config) error {
 	if cfg.ReadingQueue.TTLHours <= 0 {
 		return fmt.Errorf("backend config: READING_QUEUE_TTL_HOURS is required and must be a positive integer (got %d)", cfg.ReadingQueue.TTLHours)
 	}
+	rc, err := ParseReadingConnections(cfg.ReadingConnections)
+	if err != nil {
+		return fmt.Errorf("backend config: %w", err)
+	}
+	rc.LogStartup()
 	if len(cfg.Server.CORSAllowedOrigins) == 0 {
 		return fmt.Errorf("backend config: CORS_ALLOWED_ORIGINS must contain at least one origin")
 	}

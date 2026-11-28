@@ -166,16 +166,26 @@ WHERE user_id = $1
 }
 
 // ListReadingSourcesInWindow returns all reading_sources entries (all rule
-// versions) for a user whose first_read_at falls within [from, to].
-func (r *Repository) ListReadingSourcesInWindow(ctx context.Context, userID uuid.UUID, from, to time.Time) ([]ReadingSource, error) {
-	const q = `
+// versions) for a user whose first_read_at falls within [from, to]. limit <= 0
+// means no limit; newestFirst flips the order to first_read_at DESC.
+func (r *Repository) ListReadingSourcesInWindow(ctx context.Context, userID uuid.UUID, from, to time.Time, limit int, newestFirst bool) ([]ReadingSource, error) {
+	order := "ASC"
+	if newestFirst {
+		order = "DESC"
+	}
+	q := `
 SELECT user_id, tenant_id, article_id, first_read_at, read_rule_version
 FROM reading_sources
 WHERE user_id = $1
   AND first_read_at >= $2
   AND first_read_at <= $3
-ORDER BY first_read_at ASC, article_id ASC`
-	rows, err := r.pool.Query(ctx, q, userID, from, to)
+ORDER BY first_read_at ` + order + `, article_id ASC`
+	args := []any{userID, from, to}
+	if limit > 0 {
+		args = append(args, limit)
+		q += fmt.Sprintf("\nLIMIT $%d", len(args))
+	}
+	rows, err := r.pool.Query(ctx, q, args...)
 	if err != nil {
 		return nil, fmt.Errorf("ListReadingSourcesInWindow: %w", err)
 	}

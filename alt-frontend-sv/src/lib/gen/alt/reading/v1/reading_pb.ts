@@ -13,7 +13,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file alt/reading/v1/reading.proto.
  */
 export const file_alt_reading_v1_reading: GenFile = /*@__PURE__*/
-  fileDesc("ChxhbHQvcmVhZGluZy92MS9yZWFkaW5nLnByb3RvEg5hbHQucmVhZGluZy52MSJACg1TdXJmYWNlVmlld2VkEi8KB3N1cmZhY2UYASABKA4yHi5hbHQucmVhZGluZy52MS5SZWFkaW5nU3VyZmFjZSJRCgpSZWFjaGVkRW5kEhIKCmFydGljbGVfaWQYASABKAkSLwoHc3VyZmFjZRgCIAEoDjIeLmFsdC5yZWFkaW5nLnYxLlJlYWRpbmdTdXJmYWNlIrYBCgxTZXNzaW9uRW5kZWQSEgoKYXJ0aWNsZV9pZBgBIAEoCRIvCgdzdXJmYWNlGAIgASgOMh4uYWx0LnJlYWRpbmcudjEuUmVhZGluZ1N1cmZhY2USFwoPYWN0aXZlX2R3ZWxsX21zGAMgASgDEhgKEG1heF9zY3JvbGxfcmF0aW8YBCABKAESGQoRYm9keV9sZW5ndGhfY2hhcnMYBSABKAUSEwoLcmVhY2hlZF9lbmQYBiABKAgiTQoGT3BlbmVkEhIKCmFydGljbGVfaWQYASABKAkSLwoHc3VyZmFjZRgCIAEoDjIeLmFsdC5yZWFkaW5nLnYxLlJlYWRpbmdTdXJmYWNlIq4CCgxSZWFkaW5nRXZlbnQSFwoPY2xpZW50X2V2ZW50X2lkGAEgASgJEi8KC29jY3VycmVkX2F0GAIgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBI3Cg5zdXJmYWNlX3ZpZXdlZBgKIAEoCzIdLmFsdC5yZWFkaW5nLnYxLlN1cmZhY2VWaWV3ZWRIABIxCgtyZWFjaGVkX2VuZBgLIAEoCzIaLmFsdC5yZWFkaW5nLnYxLlJlYWNoZWRFbmRIABI1Cg1zZXNzaW9uX2VuZGVkGAwgASgLMhwuYWx0LnJlYWRpbmcudjEuU2Vzc2lvbkVuZGVkSAASKAoGb3BlbmVkGA0gASgLMhYuYWx0LnJlYWRpbmcudjEuT3BlbmVkSABCBwoFZXZlbnQiSgoaUmVjb3JkUmVhZGluZ0V2ZW50c1JlcXVlc3QSLAoGZXZlbnRzGAEgAygLMhwuYWx0LnJlYWRpbmcudjEuUmVhZGluZ0V2ZW50Il0KG1JlY29yZFJlYWRpbmdFdmVudHNSZXNwb25zZRIQCghhY2NlcHRlZBgBIAEoBRISCgpkdXBsaWNhdGVzGAIgASgFEhgKEHJlYWRfYXJ0aWNsZV9pZHMYAyADKAkiyQEKEFJlYWRpbmdRdWV1ZUl0ZW0SEgoKYXJ0aWNsZV9pZBgBIAEoCRINCgV0aXRsZRgCIAEoCRILCgN1cmwYAyABKAkSEwoLc291cmNlX25hbWUYBCABKAkSEQoJaW1hZ2VfdXJsGAUgASgJEi0KCXF1ZXVlZF9hdBgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLgoKZXhwaXJlc19hdBgHIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAipAEKE1F1ZXVlQXJ0aWNsZVJlcXVlc3QSEgoKYXJ0aWNsZV9pZBgBIAEoCRIXCg9jbGllbnRfZXZlbnRfaWQYAiABKAkSLwoLb2NjdXJyZWRfYXQYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi8KB3N1cmZhY2UYBCABKA4yHi5hbHQucmVhZGluZy52MS5SZWFkaW5nU3VyZmFjZSKKAQoUUXVldWVBcnRpY2xlUmVzcG9uc2USNAoHb3V0Y29tZRgBIAEoDjIjLmFsdC5yZWFkaW5nLnYxLlF1ZXVlQXJ0aWNsZU91dGNvbWUSLwoFaXRlbXMYAiADKAsyIC5hbHQucmVhZGluZy52MS5SZWFkaW5nUXVldWVJdGVtEgsKA2NhcBgDIAEoBSJ1ChVVbnF1ZXVlQXJ0aWNsZVJlcXVlc3QSEgoKYXJ0aWNsZV9pZBgBIAEoCRIXCg9jbGllbnRfZXZlbnRfaWQYAiABKAkSLwoLb2NjdXJyZWRfYXQYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIhgKFlVucXVldWVBcnRpY2xlUmVzcG9uc2UiSgoYR2V0UmVhZFRvZGF5UXVldWVSZXF1ZXN0Ei4KCnJlYWRfc2luY2UYASABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wInMKGUdldFJlYWRUb2RheVF1ZXVlUmVzcG9uc2USLwoFaXRlbXMYASADKAsyIC5hbHQucmVhZGluZy52MS5SZWFkaW5nUXVldWVJdGVtEgsKA2NhcBgCIAEoBRIYChByZWFkX2NvdW50X3NpbmNlGAMgASgFIhMKEUxpc3RUaGVtZXNSZXF1ZXN0IvcBCgxUaGVtZVN1bW1hcnkSEAoIdGhlbWVfaWQYASABKAkSDQoFdGl0bGUYAiABKAkSFgoObGF0ZXN0X3ZlcnNpb24YAyABKAUSFQoNYXJ0aWNsZV9jb3VudBgEIAEoBRIuCgp1cGRhdGVkX2F0GAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBI3Cg5sYXN0X29wZW5lZF9hdBgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBIAIgBARIbChNsYXN0X29wZW5lZF92ZXJzaW9uGAcgASgFQhEKD19sYXN0X29wZW5lZF9hdCJCChJMaXN0VGhlbWVzUmVzcG9uc2USLAoGdGhlbWVzGAEgAygLMhwuYWx0LnJlYWRpbmcudjEuVGhlbWVTdW1tYXJ5IkUKD0dldFRoZW1lUmVxdWVzdBIQCgh0aGVtZV9pZBgBIAEoCRIUCgd2ZXJzaW9uGAIgASgFSACIAQFCCgoIX3ZlcnNpb24iOQoNVGhlbWVTZW50ZW5jZRIMCgR0ZXh0GAEgASgJEhoKEnNvdXJjZV9hcnRpY2xlX2lkcxgCIAMoCSJMChJUaGVtZVRpbWVsaW5lRW50cnkSDAoEZGF0ZRgBIAEoCRIMCgR0ZXh0GAIgASgJEhoKEnNvdXJjZV9hcnRpY2xlX2lkcxgDIAMoCSI9CgtUaGVtZVNvdXJjZRISCgphcnRpY2xlX2lkGAEgASgJEg0KBXRpdGxlGAIgASgJEgsKA3VybBgDIAEoCSJpCg9UaGVtZVZlcnNpb25SZWYSDwoHdmVyc2lvbhgBIAEoBRIuCgpjcmVhdGVkX2F0GAIgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIVCg1hcnRpY2xlX2NvdW50GAMgASgFIsIDChBHZXRUaGVtZVJlc3BvbnNlEhAKCHRoZW1lX2lkGAEgASgJEg0KBXRpdGxlGAIgASgJEg8KB3ZlcnNpb24YAyABKAUSFgoObGF0ZXN0X3ZlcnNpb24YBCABKAUSLgoKY3JlYXRlZF9hdBgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASMQoKa2V5X3BvaW50cxgGIAMoCzIdLmFsdC5yZWFkaW5nLnYxLlRoZW1lU2VudGVuY2USNAoIdGltZWxpbmUYByADKAsyIi5hbHQucmVhZGluZy52MS5UaGVtZVRpbWVsaW5lRW50cnkSMwoMd2hhdF9jaGFuZ2VkGAggAygLMh0uYWx0LnJlYWRpbmcudjEuVGhlbWVTZW50ZW5jZRI1Cg5vcGVuX3F1ZXN0aW9ucxgJIAMoCzIdLmFsdC5yZWFkaW5nLnYxLlRoZW1lU2VudGVuY2USLAoHc291cmNlcxgKIAMoCzIbLmFsdC5yZWFkaW5nLnYxLlRoZW1lU291cmNlEjEKCHZlcnNpb25zGAsgAygLMh8uYWx0LnJlYWRpbmcudjEuVGhlbWVWZXJzaW9uUmVmIoUBChhSZWNvcmRUaGVtZU9wZW5lZFJlcXVlc3QSEAoIdGhlbWVfaWQYASABKAkSDwoHdmVyc2lvbhgCIAEoBRIXCg9jbGllbnRfZXZlbnRfaWQYAyABKAkSLQoJb3BlbmVkX2F0GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCIbChlSZWNvcmRUaGVtZU9wZW5lZFJlc3BvbnNlIr8BChFBcnRpY2xlQW5ub3RhdGlvbhIVCg1hbm5vdGF0aW9uX2lkGAEgASgJEhIKCmFydGljbGVfaWQYAiABKAkSMAoGc3RhbmNlGAMgASgOMiAuYWx0LnJlYWRpbmcudjEuQW5ub3RhdGlvblN0YW5jZRIPCgdleGNlcnB0GAQgASgJEgwKBG5vdGUYBSABKAkSLgoKY3JlYXRlZF9hdBgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAizAEKHFNhdmVBcnRpY2xlQW5ub3RhdGlvblJlcXVlc3QSEgoKYXJ0aWNsZV9pZBgBIAEoCRIwCgZzdGFuY2UYAiABKA4yIC5hbHQucmVhZGluZy52MS5Bbm5vdGF0aW9uU3RhbmNlEg8KB2V4Y2VycHQYAyABKAkSDAoEbm90ZRgEIAEoCRIXCg9jbGllbnRfZXZlbnRfaWQYBSABKAkSLgoKY3JlYXRlZF9hdBgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiVgodU2F2ZUFydGljbGVBbm5vdGF0aW9uUmVzcG9uc2USNQoKYW5ub3RhdGlvbhgBIAEoCzIhLmFsdC5yZWFkaW5nLnYxLkFydGljbGVBbm5vdGF0aW9uIoABCh5EZWxldGVBcnRpY2xlQW5ub3RhdGlvblJlcXVlc3QSFQoNYW5ub3RhdGlvbl9pZBgBIAEoCRIXCg9jbGllbnRfZXZlbnRfaWQYAiABKAkSLgoKZGVsZXRlZF9hdBgDIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiIQofRGVsZXRlQXJ0aWNsZUFubm90YXRpb25SZXNwb25zZSJDCh1MaXN0QXJ0aWNsZUFubm90YXRpb25zUmVxdWVzdBITCgthcnRpY2xlX2lkcxgBIAMoCRINCgVsaW1pdBgCIAEoBSJYCh5MaXN0QXJ0aWNsZUFubm90YXRpb25zUmVzcG9uc2USNgoLYW5ub3RhdGlvbnMYASADKAsyIS5hbHQucmVhZGluZy52MS5BcnRpY2xlQW5ub3RhdGlvbiLzAQoNVGhlbWVDdXJhdGlvbhITCgtjdXJhdGlvbl9pZBgBIAEoCRIQCgh0aGVtZV9pZBgCIAEoCRIvCgRraW5kGAMgASgOMiEuYWx0LnJlYWRpbmcudjEuVGhlbWVDdXJhdGlvbktpbmQSEwoLdGFyZ2V0X2hhc2gYBCABKAkSEwoLdGFyZ2V0X3RleHQYBSABKAkSEQoJdXNlcl9ub3RlGAYgASgJEh0KFWF1Z3VyX2NvbnZlcnNhdGlvbl9pZBgHIAEoCRIuCgpjcmVhdGVkX2F0GAggASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCKAAgoWQ3VyYXRlVGhlbWVJdGVtUmVxdWVzdBIQCgh0aGVtZV9pZBgBIAEoCRIvCgRraW5kGAIgASgOMiEuYWx0LnJlYWRpbmcudjEuVGhlbWVDdXJhdGlvbktpbmQSEwoLdGFyZ2V0X2hhc2gYAyABKAkSEwoLdGFyZ2V0X3RleHQYBCABKAkSEQoJdXNlcl9ub3RlGAUgASgJEh0KFWF1Z3VyX2NvbnZlcnNhdGlvbl9pZBgGIAEoCRIXCg9jbGllbnRfZXZlbnRfaWQYByABKAkSLgoKY3JlYXRlZF9hdBgIIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiSgoXQ3VyYXRlVGhlbWVJdGVtUmVzcG9uc2USLwoIY3VyYXRpb24YASABKAsyHS5hbHQucmVhZGluZy52MS5UaGVtZUN1cmF0aW9uInoKGlJlbW92ZVRoZW1lQ3VyYXRpb25SZXF1ZXN0EhMKC2N1cmF0aW9uX2lkGAEgASgJEhcKD2NsaWVudF9ldmVudF9pZBgCIAEoCRIuCgpyZW1vdmVkX2F0GAMgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCIdChtSZW1vdmVUaGVtZUN1cmF0aW9uUmVzcG9uc2UiPAoZTGlzdFRoZW1lQ3VyYXRpb25zUmVxdWVzdBIQCgh0aGVtZV9pZBgBIAEoCRINCgVsaW1pdBgCIAEoBSJOChpMaXN0VGhlbWVDdXJhdGlvbnNSZXNwb25zZRIwCgljdXJhdGlvbnMYASADKAsyHS5hbHQucmVhZGluZy52MS5UaGVtZUN1cmF0aW9uKqYBCg5SZWFkaW5nU3VyZmFjZRIfChtSRUFESU5HX1NVUkZBQ0VfVU5TUEVDSUZJRUQQABIbChdSRUFESU5HX1NVUkZBQ0VfR0FMTEVSWRABEhkKFVJFQURJTkdfU1VSRkFDRV9TV0lQRRACEiAKHFJFQURJTkdfU1VSRkFDRV9BUlRJQ0xFX1BBR0UQAxIZChVSRUFESU5HX1NVUkZBQ0VfT1RIRVIQBCquAQoTUXVldWVBcnRpY2xlT3V0Y29tZRIlCiFRVUVVRV9BUlRJQ0xFX09VVENPTUVfVU5TUEVDSUZJRUQQABIgChxRVUVVRV9BUlRJQ0xFX09VVENPTUVfUVVFVUVEEAESKAokUVVFVUVfQVJUSUNMRV9PVVRDT01FX0FMUkVBRFlfUVVFVUVEEAISJAogUVVFVUVfQVJUSUNMRV9PVVRDT01FX1FVRVVFX0ZVTEwQAyq5AQoQQW5ub3RhdGlvblN0YW5jZRIhCh1BTk5PVEFUSU9OX1NUQU5DRV9VTlNQRUNJRklFRBAAEh4KGkFOTk9UQVRJT05fU1RBTkNFX1NVUlBSSVNFEAESHgoaQU5OT1RBVElPTl9TVEFOQ0VfUVVFU1RJT04QAhIjCh9BTk5PVEFUSU9OX1NUQU5DRV9DT05UUkFESUNUSU9OEAMSHQoZQU5OT1RBVElPTl9TVEFOQ0VfSU5TSUdIVBAEKrACChFUaGVtZUN1cmF0aW9uS2luZBIjCh9USEVNRV9DVVJBVElPTl9LSU5EX1VOU1BFQ0lGSUVEEAASJQohVEhFTUVfQ1VSQVRJT05fS0lORF9QSU5fS0VZX1BPSU5UEAESKQolVEhFTUVfQ1VSQVRJT05fS0lORF9ESVNNSVNTX0tFWV9QT0lOVBACEiQKIFRIRU1FX0NVUkFUSU9OX0tJTkRfQUREX1FVRVNUSU9OEAMSKAokVEhFTUVfQ1VSQVRJT05fS0lORF9SRVNPTFZFX1FVRVNUSU9OEAQSJQohVEhFTUVfQ1VSQVRJT05fS0lORF9BRERfU0VFRF9OT1RFEAUSLQopVEhFTUVfQ1VSQVRJT05fS0lORF9QUk9NT1RFX0FVR1VSX0lOU0lHSFQQBjLmCgoOUmVhZGluZ1NlcnZpY2USbgoTUmVjb3JkUmVhZGluZ0V2ZW50cxIqLmFsdC5yZWFkaW5nLnYxLlJlY29yZFJlYWRpbmdFdmVudHNSZXF1ZXN0GisuYWx0LnJlYWRpbmcudjEuUmVjb3JkUmVhZGluZ0V2ZW50c1Jlc3BvbnNlElkKDFF1ZXVlQXJ0aWNsZRIjLmFsdC5yZWFkaW5nLnYxLlF1ZXVlQXJ0aWNsZVJlcXVlc3QaJC5hbHQucmVhZGluZy52MS5RdWV1ZUFydGljbGVSZXNwb25zZRJfCg5VbnF1ZXVlQXJ0aWNsZRIlLmFsdC5yZWFkaW5nLnYxLlVucXVldWVBcnRpY2xlUmVxdWVzdBomLmFsdC5yZWFkaW5nLnYxLlVucXVldWVBcnRpY2xlUmVzcG9uc2USaAoRR2V0UmVhZFRvZGF5UXVldWUSKC5hbHQucmVhZGluZy52MS5HZXRSZWFkVG9kYXlRdWV1ZVJlcXVlc3QaKS5hbHQucmVhZGluZy52MS5HZXRSZWFkVG9kYXlRdWV1ZVJlc3BvbnNlElMKCkxpc3RUaGVtZXMSIS5hbHQucmVhZGluZy52MS5MaXN0VGhlbWVzUmVxdWVzdBoiLmFsdC5yZWFkaW5nLnYxLkxpc3RUaGVtZXNSZXNwb25zZRJNCghHZXRUaGVtZRIfLmFsdC5yZWFkaW5nLnYxLkdldFRoZW1lUmVxdWVzdBogLmFsdC5yZWFkaW5nLnYxLkdldFRoZW1lUmVzcG9uc2USaAoRUmVjb3JkVGhlbWVPcGVuZWQSKC5hbHQucmVhZGluZy52MS5SZWNvcmRUaGVtZU9wZW5lZFJlcXVlc3QaKS5hbHQucmVhZGluZy52MS5SZWNvcmRUaGVtZU9wZW5lZFJlc3BvbnNlEnQKFVNhdmVBcnRpY2xlQW5ub3RhdGlvbhIsLmFsdC5yZWFkaW5nLnYxLlNhdmVBcnRpY2xlQW5ub3RhdGlvblJlcXVlc3QaLS5hbHQucmVhZGluZy52MS5TYXZlQXJ0aWNsZUFubm90YXRpb25SZXNwb25zZRJ6ChdEZWxldGVBcnRpY2xlQW5ub3RhdGlvbhIuLmFsdC5yZWFkaW5nLnYxLkRlbGV0ZUFydGljbGVBbm5vdGF0aW9uUmVxdWVzdBovLmFsdC5yZWFkaW5nLnYxLkRlbGV0ZUFydGljbGVBbm5vdGF0aW9uUmVzcG9uc2USdwoWTGlzdEFydGljbGVBbm5vdGF0aW9ucxItLmFsdC5yZWFkaW5nLnYxLkxpc3RBcnRpY2xlQW5ub3RhdGlvbnNSZXF1ZXN0Gi4uYWx0LnJlYWRpbmcudjEuTGlzdEFydGljbGVBbm5vdGF0aW9uc1Jlc3BvbnNlEmIKD0N1cmF0ZVRoZW1lSXRlbRImLmFsdC5yZWFkaW5nLnYxLkN1cmF0ZVRoZW1lSXRlbVJlcXVlc3QaJy5hbHQucmVhZGluZy52MS5DdXJhdGVUaGVtZUl0ZW1SZXNwb25zZRJuChNSZW1vdmVUaGVtZUN1cmF0aW9uEiouYWx0LnJlYWRpbmcudjEuUmVtb3ZlVGhlbWVDdXJhdGlvblJlcXVlc3QaKy5hbHQucmVhZGluZy52MS5SZW1vdmVUaGVtZUN1cmF0aW9uUmVzcG9uc2USawoSTGlzdFRoZW1lQ3VyYXRpb25zEikuYWx0LnJlYWRpbmcudjEuTGlzdFRoZW1lQ3VyYXRpb25zUmVxdWVzdBoqLmFsdC5yZWFkaW5nLnYxLkxpc3RUaGVtZUN1cmF0aW9uc1Jlc3BvbnNlGgSItRgBQihaJmFsdC9nZW4vcHJvdG8vYWx0L3JlYWRpbmcvdjE7cmVhZGluZ3YxYgZwcm90bzM", [file_alt_api_v1_visibility, file_google_protobuf_timestamp]);
+  fileDesc("ChxhbHQvcmVhZGluZy92MS9yZWFkaW5nLnByb3RvEg5hbHQucmVhZGluZy52MSJACg1TdXJmYWNlVmlld2VkEi8KB3N1cmZhY2UYASABKA4yHi5hbHQucmVhZGluZy52MS5SZWFkaW5nU3VyZmFjZSJRCgpSZWFjaGVkRW5kEhIKCmFydGljbGVfaWQYASABKAkSLwoHc3VyZmFjZRgCIAEoDjIeLmFsdC5yZWFkaW5nLnYxLlJlYWRpbmdTdXJmYWNlIrYBCgxTZXNzaW9uRW5kZWQSEgoKYXJ0aWNsZV9pZBgBIAEoCRIvCgdzdXJmYWNlGAIgASgOMh4uYWx0LnJlYWRpbmcudjEuUmVhZGluZ1N1cmZhY2USFwoPYWN0aXZlX2R3ZWxsX21zGAMgASgDEhgKEG1heF9zY3JvbGxfcmF0aW8YBCABKAESGQoRYm9keV9sZW5ndGhfY2hhcnMYBSABKAUSEwoLcmVhY2hlZF9lbmQYBiABKAgiTQoGT3BlbmVkEhIKCmFydGljbGVfaWQYASABKAkSLwoHc3VyZmFjZRgCIAEoDjIeLmFsdC5yZWFkaW5nLnYxLlJlYWRpbmdTdXJmYWNlIq4CCgxSZWFkaW5nRXZlbnQSFwoPY2xpZW50X2V2ZW50X2lkGAEgASgJEi8KC29jY3VycmVkX2F0GAIgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBI3Cg5zdXJmYWNlX3ZpZXdlZBgKIAEoCzIdLmFsdC5yZWFkaW5nLnYxLlN1cmZhY2VWaWV3ZWRIABIxCgtyZWFjaGVkX2VuZBgLIAEoCzIaLmFsdC5yZWFkaW5nLnYxLlJlYWNoZWRFbmRIABI1Cg1zZXNzaW9uX2VuZGVkGAwgASgLMhwuYWx0LnJlYWRpbmcudjEuU2Vzc2lvbkVuZGVkSAASKAoGb3BlbmVkGA0gASgLMhYuYWx0LnJlYWRpbmcudjEuT3BlbmVkSABCBwoFZXZlbnQiSgoaUmVjb3JkUmVhZGluZ0V2ZW50c1JlcXVlc3QSLAoGZXZlbnRzGAEgAygLMhwuYWx0LnJlYWRpbmcudjEuUmVhZGluZ0V2ZW50Il0KG1JlY29yZFJlYWRpbmdFdmVudHNSZXNwb25zZRIQCghhY2NlcHRlZBgBIAEoBRISCgpkdXBsaWNhdGVzGAIgASgFEhgKEHJlYWRfYXJ0aWNsZV9pZHMYAyADKAkiyQEKEFJlYWRpbmdRdWV1ZUl0ZW0SEgoKYXJ0aWNsZV9pZBgBIAEoCRINCgV0aXRsZRgCIAEoCRILCgN1cmwYAyABKAkSEwoLc291cmNlX25hbWUYBCABKAkSEQoJaW1hZ2VfdXJsGAUgASgJEi0KCXF1ZXVlZF9hdBgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLgoKZXhwaXJlc19hdBgHIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAipAEKE1F1ZXVlQXJ0aWNsZVJlcXVlc3QSEgoKYXJ0aWNsZV9pZBgBIAEoCRIXCg9jbGllbnRfZXZlbnRfaWQYAiABKAkSLwoLb2NjdXJyZWRfYXQYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi8KB3N1cmZhY2UYBCABKA4yHi5hbHQucmVhZGluZy52MS5SZWFkaW5nU3VyZmFjZSKKAQoUUXVldWVBcnRpY2xlUmVzcG9uc2USNAoHb3V0Y29tZRgBIAEoDjIjLmFsdC5yZWFkaW5nLnYxLlF1ZXVlQXJ0aWNsZU91dGNvbWUSLwoFaXRlbXMYAiADKAsyIC5hbHQucmVhZGluZy52MS5SZWFkaW5nUXVldWVJdGVtEgsKA2NhcBgDIAEoBSJ1ChVVbnF1ZXVlQXJ0aWNsZVJlcXVlc3QSEgoKYXJ0aWNsZV9pZBgBIAEoCRIXCg9jbGllbnRfZXZlbnRfaWQYAiABKAkSLwoLb2NjdXJyZWRfYXQYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIhgKFlVucXVldWVBcnRpY2xlUmVzcG9uc2UiSgoYR2V0UmVhZFRvZGF5UXVldWVSZXF1ZXN0Ei4KCnJlYWRfc2luY2UYASABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wInMKGUdldFJlYWRUb2RheVF1ZXVlUmVzcG9uc2USLwoFaXRlbXMYASADKAsyIC5hbHQucmVhZGluZy52MS5SZWFkaW5nUXVldWVJdGVtEgsKA2NhcBgCIAEoBRIYChByZWFkX2NvdW50X3NpbmNlGAMgASgFIhMKEUxpc3RUaGVtZXNSZXF1ZXN0IvcBCgxUaGVtZVN1bW1hcnkSEAoIdGhlbWVfaWQYASABKAkSDQoFdGl0bGUYAiABKAkSFgoObGF0ZXN0X3ZlcnNpb24YAyABKAUSFQoNYXJ0aWNsZV9jb3VudBgEIAEoBRIuCgp1cGRhdGVkX2F0GAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBI3Cg5sYXN0X29wZW5lZF9hdBgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBIAIgBARIbChNsYXN0X29wZW5lZF92ZXJzaW9uGAcgASgFQhEKD19sYXN0X29wZW5lZF9hdCJCChJMaXN0VGhlbWVzUmVzcG9uc2USLAoGdGhlbWVzGAEgAygLMhwuYWx0LnJlYWRpbmcudjEuVGhlbWVTdW1tYXJ5IkUKD0dldFRoZW1lUmVxdWVzdBIQCgh0aGVtZV9pZBgBIAEoCRIUCgd2ZXJzaW9uGAIgASgFSACIAQFCCgoIX3ZlcnNpb24iOQoNVGhlbWVTZW50ZW5jZRIMCgR0ZXh0GAEgASgJEhoKEnNvdXJjZV9hcnRpY2xlX2lkcxgCIAMoCSJMChJUaGVtZVRpbWVsaW5lRW50cnkSDAoEZGF0ZRgBIAEoCRIMCgR0ZXh0GAIgASgJEhoKEnNvdXJjZV9hcnRpY2xlX2lkcxgDIAMoCSI9CgtUaGVtZVNvdXJjZRISCgphcnRpY2xlX2lkGAEgASgJEg0KBXRpdGxlGAIgASgJEgsKA3VybBgDIAEoCSJpCg9UaGVtZVZlcnNpb25SZWYSDwoHdmVyc2lvbhgBIAEoBRIuCgpjcmVhdGVkX2F0GAIgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIVCg1hcnRpY2xlX2NvdW50GAMgASgFIsIDChBHZXRUaGVtZVJlc3BvbnNlEhAKCHRoZW1lX2lkGAEgASgJEg0KBXRpdGxlGAIgASgJEg8KB3ZlcnNpb24YAyABKAUSFgoObGF0ZXN0X3ZlcnNpb24YBCABKAUSLgoKY3JlYXRlZF9hdBgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASMQoKa2V5X3BvaW50cxgGIAMoCzIdLmFsdC5yZWFkaW5nLnYxLlRoZW1lU2VudGVuY2USNAoIdGltZWxpbmUYByADKAsyIi5hbHQucmVhZGluZy52MS5UaGVtZVRpbWVsaW5lRW50cnkSMwoMd2hhdF9jaGFuZ2VkGAggAygLMh0uYWx0LnJlYWRpbmcudjEuVGhlbWVTZW50ZW5jZRI1Cg5vcGVuX3F1ZXN0aW9ucxgJIAMoCzIdLmFsdC5yZWFkaW5nLnYxLlRoZW1lU2VudGVuY2USLAoHc291cmNlcxgKIAMoCzIbLmFsdC5yZWFkaW5nLnYxLlRoZW1lU291cmNlEjEKCHZlcnNpb25zGAsgAygLMh8uYWx0LnJlYWRpbmcudjEuVGhlbWVWZXJzaW9uUmVmIoUBChhSZWNvcmRUaGVtZU9wZW5lZFJlcXVlc3QSEAoIdGhlbWVfaWQYASABKAkSDwoHdmVyc2lvbhgCIAEoBRIXCg9jbGllbnRfZXZlbnRfaWQYAyABKAkSLQoJb3BlbmVkX2F0GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCIbChlSZWNvcmRUaGVtZU9wZW5lZFJlc3BvbnNlIr8BChFBcnRpY2xlQW5ub3RhdGlvbhIVCg1hbm5vdGF0aW9uX2lkGAEgASgJEhIKCmFydGljbGVfaWQYAiABKAkSMAoGc3RhbmNlGAMgASgOMiAuYWx0LnJlYWRpbmcudjEuQW5ub3RhdGlvblN0YW5jZRIPCgdleGNlcnB0GAQgASgJEgwKBG5vdGUYBSABKAkSLgoKY3JlYXRlZF9hdBgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAizAEKHFNhdmVBcnRpY2xlQW5ub3RhdGlvblJlcXVlc3QSEgoKYXJ0aWNsZV9pZBgBIAEoCRIwCgZzdGFuY2UYAiABKA4yIC5hbHQucmVhZGluZy52MS5Bbm5vdGF0aW9uU3RhbmNlEg8KB2V4Y2VycHQYAyABKAkSDAoEbm90ZRgEIAEoCRIXCg9jbGllbnRfZXZlbnRfaWQYBSABKAkSLgoKY3JlYXRlZF9hdBgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiVgodU2F2ZUFydGljbGVBbm5vdGF0aW9uUmVzcG9uc2USNQoKYW5ub3RhdGlvbhgBIAEoCzIhLmFsdC5yZWFkaW5nLnYxLkFydGljbGVBbm5vdGF0aW9uIoABCh5EZWxldGVBcnRpY2xlQW5ub3RhdGlvblJlcXVlc3QSFQoNYW5ub3RhdGlvbl9pZBgBIAEoCRIXCg9jbGllbnRfZXZlbnRfaWQYAiABKAkSLgoKZGVsZXRlZF9hdBgDIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiIQofRGVsZXRlQXJ0aWNsZUFubm90YXRpb25SZXNwb25zZSJDCh1MaXN0QXJ0aWNsZUFubm90YXRpb25zUmVxdWVzdBITCgthcnRpY2xlX2lkcxgBIAMoCRINCgVsaW1pdBgCIAEoBSJYCh5MaXN0QXJ0aWNsZUFubm90YXRpb25zUmVzcG9uc2USNgoLYW5ub3RhdGlvbnMYASADKAsyIS5hbHQucmVhZGluZy52MS5BcnRpY2xlQW5ub3RhdGlvbiLzAQoNVGhlbWVDdXJhdGlvbhITCgtjdXJhdGlvbl9pZBgBIAEoCRIQCgh0aGVtZV9pZBgCIAEoCRIvCgRraW5kGAMgASgOMiEuYWx0LnJlYWRpbmcudjEuVGhlbWVDdXJhdGlvbktpbmQSEwoLdGFyZ2V0X2hhc2gYBCABKAkSEwoLdGFyZ2V0X3RleHQYBSABKAkSEQoJdXNlcl9ub3RlGAYgASgJEh0KFWF1Z3VyX2NvbnZlcnNhdGlvbl9pZBgHIAEoCRIuCgpjcmVhdGVkX2F0GAggASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCKAAgoWQ3VyYXRlVGhlbWVJdGVtUmVxdWVzdBIQCgh0aGVtZV9pZBgBIAEoCRIvCgRraW5kGAIgASgOMiEuYWx0LnJlYWRpbmcudjEuVGhlbWVDdXJhdGlvbktpbmQSEwoLdGFyZ2V0X2hhc2gYAyABKAkSEwoLdGFyZ2V0X3RleHQYBCABKAkSEQoJdXNlcl9ub3RlGAUgASgJEh0KFWF1Z3VyX2NvbnZlcnNhdGlvbl9pZBgGIAEoCRIXCg9jbGllbnRfZXZlbnRfaWQYByABKAkSLgoKY3JlYXRlZF9hdBgIIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiSgoXQ3VyYXRlVGhlbWVJdGVtUmVzcG9uc2USLwoIY3VyYXRpb24YASABKAsyHS5hbHQucmVhZGluZy52MS5UaGVtZUN1cmF0aW9uInoKGlJlbW92ZVRoZW1lQ3VyYXRpb25SZXF1ZXN0EhMKC2N1cmF0aW9uX2lkGAEgASgJEhcKD2NsaWVudF9ldmVudF9pZBgCIAEoCRIuCgpyZW1vdmVkX2F0GAMgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCIdChtSZW1vdmVUaGVtZUN1cmF0aW9uUmVzcG9uc2UiPAoZTGlzdFRoZW1lQ3VyYXRpb25zUmVxdWVzdBIQCgh0aGVtZV9pZBgBIAEoCRINCgVsaW1pdBgCIAEoBSJOChpMaXN0VGhlbWVDdXJhdGlvbnNSZXNwb25zZRIwCgljdXJhdGlvbnMYASADKAsyHS5hbHQucmVhZGluZy52MS5UaGVtZUN1cmF0aW9uIqUCCgxUYWtlYXdheUl0ZW0SNQoKYW5ub3RhdGlvbhgBIAEoCzIhLmFsdC5yZWFkaW5nLnYxLkFydGljbGVBbm5vdGF0aW9uEhUKDWFydGljbGVfdGl0bGUYAiABKAkSEwoLYXJ0aWNsZV91cmwYAyABKAkSEQoJdGhlbWVfaWRzGAQgAygJEjIKCWhpZGRlbl9hdBgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBIAIgBARI0CgtyZXNvbHZlZF9hdBgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBIAYgBARIXCg9yZXNvbHV0aW9uX25vdGUYByABKAlCDAoKX2hpZGRlbl9hdEIOCgxfcmVzb2x2ZWRfYXQixQEKD1JldmlzaXRUYWtlYXdheRIuCgh0YWtlYXdheRgBIAEoCzIcLmFsdC5yZWFkaW5nLnYxLlRha2Vhd2F5SXRlbRItCgZyZWFzb24YAiABKA4yHS5hbHQucmVhZGluZy52MS5SZXZpc2l0UmVhc29uEhgKEGRheXNfc2luY2Vfc2F2ZWQYAyABKAUSGgoScmVsYXRlZF9hcnRpY2xlX2lkGAQgASgJEh0KFXJlbGF0ZWRfYXJ0aWNsZV90aXRsZRgFIAEoCSJNChtMaXN0UmV2aXNpdFRha2Vhd2F5c1JlcXVlc3QSEgoKbG9jYWxfZGF0ZRgBIAEoCRIaChJ1dGNfb2Zmc2V0X21pbnV0ZXMYAiABKAUimQEKHExpc3RSZXZpc2l0VGFrZWF3YXlzUmVzcG9uc2USLgoFaXRlbXMYASADKAsyHy5hbHQucmVhZGluZy52MS5SZXZpc2l0VGFrZWF3YXkSGAoQc2VsZWN0b3JfdmVyc2lvbhgCIAEoBRITCgt0b3RhbF9jb3VudBgDIAEoBRIaChJ0b3RhbF9jb3VudF9jYXBwZWQYBCABKAgiPQoUTGlzdFRha2Vhd2F5c1JlcXVlc3QSEQoJcGFnZV9zaXplGAEgASgFEhIKCnBhZ2VfdG9rZW4YAiABKAkiXQoVTGlzdFRha2Vhd2F5c1Jlc3BvbnNlEisKBWl0ZW1zGAEgAygLMhwuYWx0LnJlYWRpbmcudjEuVGFrZWF3YXlJdGVtEhcKD25leHRfcGFnZV90b2tlbhgCIAEoCSJQCh5IaWRlVGFrZWF3YXlGcm9tUmV2aXNpdFJlcXVlc3QSFQoNYW5ub3RhdGlvbl9pZBgBIAEoCRIXCg9jbGllbnRfZXZlbnRfaWQYAiABKAkiIQofSGlkZVRha2Vhd2F5RnJvbVJldmlzaXRSZXNwb25zZSJpCh5SZXNvbHZlVGFrZWF3YXlRdWVzdGlvblJlcXVlc3QSFQoNYW5ub3RhdGlvbl9pZBgBIAEoCRIXCg9yZXNvbHV0aW9uX25vdGUYAiABKAkSFwoPY2xpZW50X2V2ZW50X2lkGAMgASgJIiEKH1Jlc29sdmVUYWtlYXdheVF1ZXN0aW9uUmVzcG9uc2Ui4wEKEUFydGljbGVDb25uZWN0aW9uEhkKEXRhcmdldF9hcnRpY2xlX2lkGAEgASgJEg0KBXRpdGxlGAIgASgJEgsKA3VybBgDIAEoCRIrCgdyZWFkX2F0GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBI0Cgl0YWtlYXdheXMYBSADKAsyIS5hbHQucmVhZGluZy52MS5BcnRpY2xlQW5ub3RhdGlvbhI0CghqdWRnbWVudBgGIAEoDjIiLmFsdC5yZWFkaW5nLnYxLkNvbm5lY3Rpb25KdWRnbWVudCIzCh1MaXN0QXJ0aWNsZUNvbm5lY3Rpb25zUmVxdWVzdBISCgphcnRpY2xlX2lkGAEgASgJIlgKHkxpc3RBcnRpY2xlQ29ubmVjdGlvbnNSZXNwb25zZRI2Cgtjb25uZWN0aW9ucxgBIAMoCzIhLmFsdC5yZWFkaW5nLnYxLkFydGljbGVDb25uZWN0aW9uIqQBCh1KdWRnZUFydGljbGVDb25uZWN0aW9uUmVxdWVzdBIZChFvcmlnaW5fYXJ0aWNsZV9pZBgBIAEoCRIZChF0YXJnZXRfYXJ0aWNsZV9pZBgCIAEoCRI0CghqdWRnbWVudBgDIAEoDjIiLmFsdC5yZWFkaW5nLnYxLkNvbm5lY3Rpb25KdWRnbWVudBIXCg9jbGllbnRfZXZlbnRfaWQYBCABKAkiIAoeSnVkZ2VBcnRpY2xlQ29ubmVjdGlvblJlc3BvbnNlKq4CCg5SZWFkaW5nU3VyZmFjZRIfChtSRUFESU5HX1NVUkZBQ0VfVU5TUEVDSUZJRUQQABIbChdSRUFESU5HX1NVUkZBQ0VfR0FMTEVSWRABEhkKFVJFQURJTkdfU1VSRkFDRV9TV0lQRRACEiAKHFJFQURJTkdfU1VSRkFDRV9BUlRJQ0xFX1BBR0UQAxIZChVSRUFESU5HX1NVUkZBQ0VfT1RIRVIQBBIhCh1SRUFESU5HX1NVUkZBQ0VfVE9EQVlfUkVWSVNJVBAFEh8KG1JFQURJTkdfU1VSRkFDRV9UT0RBWV9RVUVVRRAGEh4KGlJFQURJTkdfU1VSRkFDRV9USEVNRV9QQUdFEAcSIgoeUkVBRElOR19TVVJGQUNFX1RBS0VBV0FZX0lOREVYEAgqrgEKE1F1ZXVlQXJ0aWNsZU91dGNvbWUSJQohUVVFVUVfQVJUSUNMRV9PVVRDT01FX1VOU1BFQ0lGSUVEEAASIAocUVVFVUVfQVJUSUNMRV9PVVRDT01FX1FVRVVFRBABEigKJFFVRVVFX0FSVElDTEVfT1VUQ09NRV9BTFJFQURZX1FVRVVFRBACEiQKIFFVRVVFX0FSVElDTEVfT1VUQ09NRV9RVUVVRV9GVUxMEAMquQEKEEFubm90YXRpb25TdGFuY2USIQodQU5OT1RBVElPTl9TVEFOQ0VfVU5TUEVDSUZJRUQQABIeChpBTk5PVEFUSU9OX1NUQU5DRV9TVVJQUklTRRABEh4KGkFOTk9UQVRJT05fU1RBTkNFX1FVRVNUSU9OEAISIwofQU5OT1RBVElPTl9TVEFOQ0VfQ09OVFJBRElDVElPThADEh0KGUFOTk9UQVRJT05fU1RBTkNFX0lOU0lHSFQQBCqwAgoRVGhlbWVDdXJhdGlvbktpbmQSIwofVEhFTUVfQ1VSQVRJT05fS0lORF9VTlNQRUNJRklFRBAAEiUKIVRIRU1FX0NVUkFUSU9OX0tJTkRfUElOX0tFWV9QT0lOVBABEikKJVRIRU1FX0NVUkFUSU9OX0tJTkRfRElTTUlTU19LRVlfUE9JTlQQAhIkCiBUSEVNRV9DVVJBVElPTl9LSU5EX0FERF9RVUVTVElPThADEigKJFRIRU1FX0NVUkFUSU9OX0tJTkRfUkVTT0xWRV9RVUVTVElPThAEEiUKIVRIRU1FX0NVUkFUSU9OX0tJTkRfQUREX1NFRURfTk9URRAFEi0KKVRIRU1FX0NVUkFUSU9OX0tJTkRfUFJPTU9URV9BVUdVUl9JTlNJR0hUEAYqnAEKDVJldmlzaXRSZWFzb24SHgoaUkVWSVNJVF9SRUFTT05fVU5TUEVDSUZJRUQQABIhCh1SRVZJU0lUX1JFQVNPTl9TQVZFRF9EQVlTX0FHTxABEiAKHFJFVklTSVRfUkVBU09OX09QRU5fUVVFU1RJT04QAhImCiJSRVZJU0lUX1JFQVNPTl9SRUxBVEVEX1JFQ0VOVF9SRUFEEAMqgwEKEkNvbm5lY3Rpb25KdWRnbWVudBIjCh9DT05ORUNUSU9OX0pVREdNRU5UX1VOU1BFQ0lGSUVEEAASIQodQ09OTkVDVElPTl9KVURHTUVOVF9DT05ORUNURUQQARIlCiFDT05ORUNUSU9OX0pVREdNRU5UX05PVF9DT05ORUNURUQQAjKhEAoOUmVhZGluZ1NlcnZpY2USbgoTUmVjb3JkUmVhZGluZ0V2ZW50cxIqLmFsdC5yZWFkaW5nLnYxLlJlY29yZFJlYWRpbmdFdmVudHNSZXF1ZXN0GisuYWx0LnJlYWRpbmcudjEuUmVjb3JkUmVhZGluZ0V2ZW50c1Jlc3BvbnNlElkKDFF1ZXVlQXJ0aWNsZRIjLmFsdC5yZWFkaW5nLnYxLlF1ZXVlQXJ0aWNsZVJlcXVlc3QaJC5hbHQucmVhZGluZy52MS5RdWV1ZUFydGljbGVSZXNwb25zZRJfCg5VbnF1ZXVlQXJ0aWNsZRIlLmFsdC5yZWFkaW5nLnYxLlVucXVldWVBcnRpY2xlUmVxdWVzdBomLmFsdC5yZWFkaW5nLnYxLlVucXVldWVBcnRpY2xlUmVzcG9uc2USaAoRR2V0UmVhZFRvZGF5UXVldWUSKC5hbHQucmVhZGluZy52MS5HZXRSZWFkVG9kYXlRdWV1ZVJlcXVlc3QaKS5hbHQucmVhZGluZy52MS5HZXRSZWFkVG9kYXlRdWV1ZVJlc3BvbnNlElMKCkxpc3RUaGVtZXMSIS5hbHQucmVhZGluZy52MS5MaXN0VGhlbWVzUmVxdWVzdBoiLmFsdC5yZWFkaW5nLnYxLkxpc3RUaGVtZXNSZXNwb25zZRJNCghHZXRUaGVtZRIfLmFsdC5yZWFkaW5nLnYxLkdldFRoZW1lUmVxdWVzdBogLmFsdC5yZWFkaW5nLnYxLkdldFRoZW1lUmVzcG9uc2USaAoRUmVjb3JkVGhlbWVPcGVuZWQSKC5hbHQucmVhZGluZy52MS5SZWNvcmRUaGVtZU9wZW5lZFJlcXVlc3QaKS5hbHQucmVhZGluZy52MS5SZWNvcmRUaGVtZU9wZW5lZFJlc3BvbnNlEnQKFVNhdmVBcnRpY2xlQW5ub3RhdGlvbhIsLmFsdC5yZWFkaW5nLnYxLlNhdmVBcnRpY2xlQW5ub3RhdGlvblJlcXVlc3QaLS5hbHQucmVhZGluZy52MS5TYXZlQXJ0aWNsZUFubm90YXRpb25SZXNwb25zZRJ6ChdEZWxldGVBcnRpY2xlQW5ub3RhdGlvbhIuLmFsdC5yZWFkaW5nLnYxLkRlbGV0ZUFydGljbGVBbm5vdGF0aW9uUmVxdWVzdBovLmFsdC5yZWFkaW5nLnYxLkRlbGV0ZUFydGljbGVBbm5vdGF0aW9uUmVzcG9uc2USdwoWTGlzdEFydGljbGVBbm5vdGF0aW9ucxItLmFsdC5yZWFkaW5nLnYxLkxpc3RBcnRpY2xlQW5ub3RhdGlvbnNSZXF1ZXN0Gi4uYWx0LnJlYWRpbmcudjEuTGlzdEFydGljbGVBbm5vdGF0aW9uc1Jlc3BvbnNlEmIKD0N1cmF0ZVRoZW1lSXRlbRImLmFsdC5yZWFkaW5nLnYxLkN1cmF0ZVRoZW1lSXRlbVJlcXVlc3QaJy5hbHQucmVhZGluZy52MS5DdXJhdGVUaGVtZUl0ZW1SZXNwb25zZRJuChNSZW1vdmVUaGVtZUN1cmF0aW9uEiouYWx0LnJlYWRpbmcudjEuUmVtb3ZlVGhlbWVDdXJhdGlvblJlcXVlc3QaKy5hbHQucmVhZGluZy52MS5SZW1vdmVUaGVtZUN1cmF0aW9uUmVzcG9uc2USawoSTGlzdFRoZW1lQ3VyYXRpb25zEikuYWx0LnJlYWRpbmcudjEuTGlzdFRoZW1lQ3VyYXRpb25zUmVxdWVzdBoqLmFsdC5yZWFkaW5nLnYxLkxpc3RUaGVtZUN1cmF0aW9uc1Jlc3BvbnNlEnEKFExpc3RSZXZpc2l0VGFrZWF3YXlzEisuYWx0LnJlYWRpbmcudjEuTGlzdFJldmlzaXRUYWtlYXdheXNSZXF1ZXN0GiwuYWx0LnJlYWRpbmcudjEuTGlzdFJldmlzaXRUYWtlYXdheXNSZXNwb25zZRJcCg1MaXN0VGFrZWF3YXlzEiQuYWx0LnJlYWRpbmcudjEuTGlzdFRha2Vhd2F5c1JlcXVlc3QaJS5hbHQucmVhZGluZy52MS5MaXN0VGFrZWF3YXlzUmVzcG9uc2USegoXSGlkZVRha2Vhd2F5RnJvbVJldmlzaXQSLi5hbHQucmVhZGluZy52MS5IaWRlVGFrZWF3YXlGcm9tUmV2aXNpdFJlcXVlc3QaLy5hbHQucmVhZGluZy52MS5IaWRlVGFrZWF3YXlGcm9tUmV2aXNpdFJlc3BvbnNlEnoKF1Jlc29sdmVUYWtlYXdheVF1ZXN0aW9uEi4uYWx0LnJlYWRpbmcudjEuUmVzb2x2ZVRha2Vhd2F5UXVlc3Rpb25SZXF1ZXN0Gi8uYWx0LnJlYWRpbmcudjEuUmVzb2x2ZVRha2Vhd2F5UXVlc3Rpb25SZXNwb25zZRJ3ChZMaXN0QXJ0aWNsZUNvbm5lY3Rpb25zEi0uYWx0LnJlYWRpbmcudjEuTGlzdEFydGljbGVDb25uZWN0aW9uc1JlcXVlc3QaLi5hbHQucmVhZGluZy52MS5MaXN0QXJ0aWNsZUNvbm5lY3Rpb25zUmVzcG9uc2USdwoWSnVkZ2VBcnRpY2xlQ29ubmVjdGlvbhItLmFsdC5yZWFkaW5nLnYxLkp1ZGdlQXJ0aWNsZUNvbm5lY3Rpb25SZXF1ZXN0Gi4uYWx0LnJlYWRpbmcudjEuSnVkZ2VBcnRpY2xlQ29ubmVjdGlvblJlc3BvbnNlGgSItRgBQihaJmFsdC9nZW4vcHJvdG8vYWx0L3JlYWRpbmcvdjE7cmVhZGluZ3YxYgZwcm90bzM", [file_alt_api_v1_visibility, file_google_protobuf_timestamp]);
 
 /**
  * SurfaceViewed records that the user viewed a reading surface.
@@ -1424,6 +1424,492 @@ export const ListThemeCurationsResponseSchema: GenMessage<ListThemeCurationsResp
   messageDesc(file_alt_reading_v1_reading, 38);
 
 /**
+ * TakeawayItem is an article annotation enriched with article and theme context.
+ *
+ * @generated from message alt.reading.v1.TakeawayItem
+ */
+export type TakeawayItem = Message<"alt.reading.v1.TakeawayItem"> & {
+  /**
+   * The underlying annotation.
+   *
+   * @generated from field: alt.reading.v1.ArticleAnnotation annotation = 1;
+   */
+  annotation?: ArticleAnnotation | undefined;
+
+  /**
+   * Title of the annotated article.
+   *
+   * @generated from field: string article_title = 2;
+   */
+  articleTitle: string;
+
+  /**
+   * URL of the annotated article.
+   *
+   * @generated from field: string article_url = 3;
+   */
+  articleUrl: string;
+
+  /**
+   * Identifiers of the themes the article belongs to.
+   *
+   * @generated from field: repeated string theme_ids = 4;
+   */
+  themeIds: string[];
+
+  /**
+   * Timestamp when the user hid the takeaway from revisit, if hidden.
+   *
+   * @generated from field: optional google.protobuf.Timestamp hidden_at = 5;
+   */
+  hiddenAt?: Timestamp | undefined;
+
+  /**
+   * Timestamp when the user resolved the question, if resolved.
+   *
+   * @generated from field: optional google.protobuf.Timestamp resolved_at = 6;
+   */
+  resolvedAt?: Timestamp | undefined;
+
+  /**
+   * Optional note written when the question was resolved.
+   *
+   * @generated from field: string resolution_note = 7;
+   */
+  resolutionNote: string;
+};
+
+/**
+ * Describes the message alt.reading.v1.TakeawayItem.
+ * Use `create(TakeawayItemSchema)` to create a new message.
+ */
+export const TakeawayItemSchema: GenMessage<TakeawayItem> = /*@__PURE__*/
+  messageDesc(file_alt_reading_v1_reading, 39);
+
+/**
+ * RevisitTakeaway is a takeaway selected for revisiting with the reason.
+ *
+ * @generated from message alt.reading.v1.RevisitTakeaway
+ */
+export type RevisitTakeaway = Message<"alt.reading.v1.RevisitTakeaway"> & {
+  /**
+   * The selected takeaway.
+   *
+   * @generated from field: alt.reading.v1.TakeawayItem takeaway = 1;
+   */
+  takeaway?: TakeawayItem | undefined;
+
+  /**
+   * Why the takeaway was selected.
+   *
+   * @generated from field: alt.reading.v1.RevisitReason reason = 2;
+   */
+  reason: RevisitReason;
+
+  /**
+   * Whole days elapsed since the takeaway was saved.
+   *
+   * @generated from field: int32 days_since_saved = 3;
+   */
+  daysSinceSaved: number;
+
+  /**
+   * Related article id; set only for REVISIT_REASON_RELATED_RECENT_READ.
+   *
+   * @generated from field: string related_article_id = 4;
+   */
+  relatedArticleId: string;
+
+  /**
+   * Related article title; set only for REVISIT_REASON_RELATED_RECENT_READ.
+   *
+   * @generated from field: string related_article_title = 5;
+   */
+  relatedArticleTitle: string;
+};
+
+/**
+ * Describes the message alt.reading.v1.RevisitTakeaway.
+ * Use `create(RevisitTakeawaySchema)` to create a new message.
+ */
+export const RevisitTakeawaySchema: GenMessage<RevisitTakeaway> = /*@__PURE__*/
+  messageDesc(file_alt_reading_v1_reading, 40);
+
+/**
+ * ListRevisitTakeawaysRequest requests today's revisit selection.
+ *
+ * @generated from message alt.reading.v1.ListRevisitTakeawaysRequest
+ */
+export type ListRevisitTakeawaysRequest = Message<"alt.reading.v1.ListRevisitTakeawaysRequest"> & {
+  /**
+   * Client local date in YYYY-MM-DD form.
+   *
+   * @generated from field: string local_date = 1;
+   */
+  localDate: string;
+
+  /**
+   * Client's offset from UTC in minutes, e.g. +540 for JST. Valid range is -840..840.
+   *
+   * @generated from field: int32 utc_offset_minutes = 2;
+   */
+  utcOffsetMinutes: number;
+};
+
+/**
+ * Describes the message alt.reading.v1.ListRevisitTakeawaysRequest.
+ * Use `create(ListRevisitTakeawaysRequestSchema)` to create a new message.
+ */
+export const ListRevisitTakeawaysRequestSchema: GenMessage<ListRevisitTakeawaysRequest> = /*@__PURE__*/
+  messageDesc(file_alt_reading_v1_reading, 41);
+
+/**
+ * ListRevisitTakeawaysResponse returns the revisit selection.
+ *
+ * @generated from message alt.reading.v1.ListRevisitTakeawaysResponse
+ */
+export type ListRevisitTakeawaysResponse = Message<"alt.reading.v1.ListRevisitTakeawaysResponse"> & {
+  /**
+   * Selected takeaways in display order.
+   *
+   * @generated from field: repeated alt.reading.v1.RevisitTakeaway items = 1;
+   */
+  items: RevisitTakeaway[];
+
+  /**
+   * Version of the selection algorithm that produced the items.
+   *
+   * @generated from field: int32 selector_version = 2;
+   */
+  selectorVersion: number;
+
+  /**
+   * Number of non-deleted takeaways seen by the selector (at most 500).
+   *
+   * @generated from field: int32 total_count = 3;
+   */
+  totalCount: number;
+
+  /**
+   * True when the 500 takeaway fetch cap was reached.
+   *
+   * @generated from field: bool total_count_capped = 4;
+   */
+  totalCountCapped: boolean;
+};
+
+/**
+ * Describes the message alt.reading.v1.ListRevisitTakeawaysResponse.
+ * Use `create(ListRevisitTakeawaysResponseSchema)` to create a new message.
+ */
+export const ListRevisitTakeawaysResponseSchema: GenMessage<ListRevisitTakeawaysResponse> = /*@__PURE__*/
+  messageDesc(file_alt_reading_v1_reading, 42);
+
+/**
+ * ListTakeawaysRequest requests one page of the takeaway index.
+ *
+ * @generated from message alt.reading.v1.ListTakeawaysRequest
+ */
+export type ListTakeawaysRequest = Message<"alt.reading.v1.ListTakeawaysRequest"> & {
+  /**
+   * Page size; 0 uses the default of 30, maximum 50.
+   *
+   * @generated from field: int32 page_size = 1;
+   */
+  pageSize: number;
+
+  /**
+   * Opaque cursor; empty for the first page.
+   *
+   * @generated from field: string page_token = 2;
+   */
+  pageToken: string;
+};
+
+/**
+ * Describes the message alt.reading.v1.ListTakeawaysRequest.
+ * Use `create(ListTakeawaysRequestSchema)` to create a new message.
+ */
+export const ListTakeawaysRequestSchema: GenMessage<ListTakeawaysRequest> = /*@__PURE__*/
+  messageDesc(file_alt_reading_v1_reading, 43);
+
+/**
+ * ListTakeawaysResponse returns one page of takeaways.
+ *
+ * @generated from message alt.reading.v1.ListTakeawaysResponse
+ */
+export type ListTakeawaysResponse = Message<"alt.reading.v1.ListTakeawaysResponse"> & {
+  /**
+   * Takeaways ordered by created_at descending, including hidden ones.
+   *
+   * @generated from field: repeated alt.reading.v1.TakeawayItem items = 1;
+   */
+  items: TakeawayItem[];
+
+  /**
+   * Cursor for the next page; empty when there are no more pages.
+   *
+   * @generated from field: string next_page_token = 2;
+   */
+  nextPageToken: string;
+};
+
+/**
+ * Describes the message alt.reading.v1.ListTakeawaysResponse.
+ * Use `create(ListTakeawaysResponseSchema)` to create a new message.
+ */
+export const ListTakeawaysResponseSchema: GenMessage<ListTakeawaysResponse> = /*@__PURE__*/
+  messageDesc(file_alt_reading_v1_reading, 44);
+
+/**
+ * HideTakeawayFromRevisitRequest hides a takeaway from the revisit selection.
+ *
+ * @generated from message alt.reading.v1.HideTakeawayFromRevisitRequest
+ */
+export type HideTakeawayFromRevisitRequest = Message<"alt.reading.v1.HideTakeawayFromRevisitRequest"> & {
+  /**
+   * Identifier of the annotation to hide.
+   *
+   * @generated from field: string annotation_id = 1;
+   */
+  annotationId: string;
+
+  /**
+   * Client-generated UUID used to deduplicate retried deliveries.
+   *
+   * @generated from field: string client_event_id = 2;
+   */
+  clientEventId: string;
+};
+
+/**
+ * Describes the message alt.reading.v1.HideTakeawayFromRevisitRequest.
+ * Use `create(HideTakeawayFromRevisitRequestSchema)` to create a new message.
+ */
+export const HideTakeawayFromRevisitRequestSchema: GenMessage<HideTakeawayFromRevisitRequest> = /*@__PURE__*/
+  messageDesc(file_alt_reading_v1_reading, 45);
+
+/**
+ * HideTakeawayFromRevisitResponse acknowledges the hide.
+ *
+ * @generated from message alt.reading.v1.HideTakeawayFromRevisitResponse
+ */
+export type HideTakeawayFromRevisitResponse = Message<"alt.reading.v1.HideTakeawayFromRevisitResponse"> & {
+};
+
+/**
+ * Describes the message alt.reading.v1.HideTakeawayFromRevisitResponse.
+ * Use `create(HideTakeawayFromRevisitResponseSchema)` to create a new message.
+ */
+export const HideTakeawayFromRevisitResponseSchema: GenMessage<HideTakeawayFromRevisitResponse> = /*@__PURE__*/
+  messageDesc(file_alt_reading_v1_reading, 46);
+
+/**
+ * ResolveTakeawayQuestionRequest marks a question takeaway as resolved.
+ *
+ * @generated from message alt.reading.v1.ResolveTakeawayQuestionRequest
+ */
+export type ResolveTakeawayQuestionRequest = Message<"alt.reading.v1.ResolveTakeawayQuestionRequest"> & {
+  /**
+   * Identifier of a QUESTION stance annotation owned by the caller.
+   *
+   * @generated from field: string annotation_id = 1;
+   */
+  annotationId: string;
+
+  /**
+   * Optional resolution note, at most 500 characters.
+   *
+   * @generated from field: string resolution_note = 2;
+   */
+  resolutionNote: string;
+
+  /**
+   * Client-generated UUID used to deduplicate retried deliveries.
+   *
+   * @generated from field: string client_event_id = 3;
+   */
+  clientEventId: string;
+};
+
+/**
+ * Describes the message alt.reading.v1.ResolveTakeawayQuestionRequest.
+ * Use `create(ResolveTakeawayQuestionRequestSchema)` to create a new message.
+ */
+export const ResolveTakeawayQuestionRequestSchema: GenMessage<ResolveTakeawayQuestionRequest> = /*@__PURE__*/
+  messageDesc(file_alt_reading_v1_reading, 47);
+
+/**
+ * ResolveTakeawayQuestionResponse acknowledges the resolution.
+ *
+ * @generated from message alt.reading.v1.ResolveTakeawayQuestionResponse
+ */
+export type ResolveTakeawayQuestionResponse = Message<"alt.reading.v1.ResolveTakeawayQuestionResponse"> & {
+};
+
+/**
+ * Describes the message alt.reading.v1.ResolveTakeawayQuestionResponse.
+ * Use `create(ResolveTakeawayQuestionResponseSchema)` to create a new message.
+ */
+export const ResolveTakeawayQuestionResponseSchema: GenMessage<ResolveTakeawayQuestionResponse> = /*@__PURE__*/
+  messageDesc(file_alt_reading_v1_reading, 48);
+
+/**
+ * ArticleConnection is a previously read article connected to the current one.
+ *
+ * @generated from message alt.reading.v1.ArticleConnection
+ */
+export type ArticleConnection = Message<"alt.reading.v1.ArticleConnection"> & {
+  /**
+   * Identifier of the connected article.
+   *
+   * @generated from field: string target_article_id = 1;
+   */
+  targetArticleId: string;
+
+  /**
+   * Title of the connected article.
+   *
+   * @generated from field: string title = 2;
+   */
+  title: string;
+
+  /**
+   * URL of the connected article.
+   *
+   * @generated from field: string url = 3;
+   */
+  url: string;
+
+  /**
+   * First time the user read the connected article.
+   *
+   * @generated from field: google.protobuf.Timestamp read_at = 4;
+   */
+  readAt?: Timestamp | undefined;
+
+  /**
+   * Caller's non-hidden takeaways on the connected article, newest first, at most 2.
+   *
+   * @generated from field: repeated alt.reading.v1.ArticleAnnotation takeaways = 5;
+   */
+  takeaways: ArticleAnnotation[];
+
+  /**
+   * Existing user judgment on this connection.
+   *
+   * @generated from field: alt.reading.v1.ConnectionJudgment judgment = 6;
+   */
+  judgment: ConnectionJudgment;
+};
+
+/**
+ * Describes the message alt.reading.v1.ArticleConnection.
+ * Use `create(ArticleConnectionSchema)` to create a new message.
+ */
+export const ArticleConnectionSchema: GenMessage<ArticleConnection> = /*@__PURE__*/
+  messageDesc(file_alt_reading_v1_reading, 49);
+
+/**
+ * ListArticleConnectionsRequest requests connections for an article.
+ *
+ * @generated from message alt.reading.v1.ListArticleConnectionsRequest
+ */
+export type ListArticleConnectionsRequest = Message<"alt.reading.v1.ListArticleConnectionsRequest"> & {
+  /**
+   * Identifier of the article being read.
+   *
+   * @generated from field: string article_id = 1;
+   */
+  articleId: string;
+};
+
+/**
+ * Describes the message alt.reading.v1.ListArticleConnectionsRequest.
+ * Use `create(ListArticleConnectionsRequestSchema)` to create a new message.
+ */
+export const ListArticleConnectionsRequestSchema: GenMessage<ListArticleConnectionsRequest> = /*@__PURE__*/
+  messageDesc(file_alt_reading_v1_reading, 50);
+
+/**
+ * ListArticleConnectionsResponse returns connections for an article.
+ *
+ * @generated from message alt.reading.v1.ListArticleConnectionsResponse
+ */
+export type ListArticleConnectionsResponse = Message<"alt.reading.v1.ListArticleConnectionsResponse"> & {
+  /**
+   * At most 3 connections in rank order; empty when disabled or none exist.
+   *
+   * @generated from field: repeated alt.reading.v1.ArticleConnection connections = 1;
+   */
+  connections: ArticleConnection[];
+};
+
+/**
+ * Describes the message alt.reading.v1.ListArticleConnectionsResponse.
+ * Use `create(ListArticleConnectionsResponseSchema)` to create a new message.
+ */
+export const ListArticleConnectionsResponseSchema: GenMessage<ListArticleConnectionsResponse> = /*@__PURE__*/
+  messageDesc(file_alt_reading_v1_reading, 51);
+
+/**
+ * JudgeArticleConnectionRequest records the user's verdict on a connection.
+ *
+ * @generated from message alt.reading.v1.JudgeArticleConnectionRequest
+ */
+export type JudgeArticleConnectionRequest = Message<"alt.reading.v1.JudgeArticleConnectionRequest"> & {
+  /**
+   * Identifier of the article where the connection was shown.
+   *
+   * @generated from field: string origin_article_id = 1;
+   */
+  originArticleId: string;
+
+  /**
+   * Identifier of the connected article.
+   *
+   * @generated from field: string target_article_id = 2;
+   */
+  targetArticleId: string;
+
+  /**
+   * Verdict; must be CONNECTED or NOT_CONNECTED.
+   *
+   * @generated from field: alt.reading.v1.ConnectionJudgment judgment = 3;
+   */
+  judgment: ConnectionJudgment;
+
+  /**
+   * Client-generated UUID used to deduplicate retried deliveries.
+   *
+   * @generated from field: string client_event_id = 4;
+   */
+  clientEventId: string;
+};
+
+/**
+ * Describes the message alt.reading.v1.JudgeArticleConnectionRequest.
+ * Use `create(JudgeArticleConnectionRequestSchema)` to create a new message.
+ */
+export const JudgeArticleConnectionRequestSchema: GenMessage<JudgeArticleConnectionRequest> = /*@__PURE__*/
+  messageDesc(file_alt_reading_v1_reading, 52);
+
+/**
+ * JudgeArticleConnectionResponse acknowledges the judgment.
+ *
+ * @generated from message alt.reading.v1.JudgeArticleConnectionResponse
+ */
+export type JudgeArticleConnectionResponse = Message<"alt.reading.v1.JudgeArticleConnectionResponse"> & {
+};
+
+/**
+ * Describes the message alt.reading.v1.JudgeArticleConnectionResponse.
+ * Use `create(JudgeArticleConnectionResponseSchema)` to create a new message.
+ */
+export const JudgeArticleConnectionResponseSchema: GenMessage<JudgeArticleConnectionResponse> = /*@__PURE__*/
+  messageDesc(file_alt_reading_v1_reading, 53);
+
+/**
  * ReadingSurface identifies the UI surface where reading activity occurred.
  *
  * @generated from enum alt.reading.v1.ReadingSurface
@@ -1464,6 +1950,34 @@ export enum ReadingSurface {
    * @generated from enum value: READING_SURFACE_OTHER = 4;
    */
   OTHER = 4,
+
+  /**
+   * "Revisit your takeaways" rows on the Today page.
+   *
+   * @generated from enum value: READING_SURFACE_TODAY_REVISIT = 5;
+   */
+  TODAY_REVISIT = 5,
+
+  /**
+   * "Read today" queue rows on the Today page.
+   *
+   * @generated from enum value: READING_SURFACE_TODAY_QUEUE = 6;
+   */
+  TODAY_QUEUE = 6,
+
+  /**
+   * Theme page sources and takeaways.
+   *
+   * @generated from enum value: READING_SURFACE_THEME_PAGE = 7;
+   */
+  THEME_PAGE = 7,
+
+  /**
+   * Takeaway index page.
+   *
+   * @generated from enum value: READING_SURFACE_TAKEAWAY_INDEX = 8;
+   */
+  TAKEAWAY_INDEX = 8,
 }
 
 /**
@@ -1624,6 +2138,81 @@ export const ThemeCurationKindSchema: GenEnum<ThemeCurationKind> = /*@__PURE__*/
   enumDesc(file_alt_reading_v1_reading, 3);
 
 /**
+ * RevisitReason explains why a takeaway was selected for revisiting.
+ *
+ * @generated from enum alt.reading.v1.RevisitReason
+ */
+export enum RevisitReason {
+  /**
+   * Default value when the reason is unknown or omitted.
+   *
+   * @generated from enum value: REVISIT_REASON_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The takeaway was saved several days ago.
+   *
+   * @generated from enum value: REVISIT_REASON_SAVED_DAYS_AGO = 1;
+   */
+  SAVED_DAYS_AGO = 1,
+
+  /**
+   * The takeaway is an unresolved question.
+   *
+   * @generated from enum value: REVISIT_REASON_OPEN_QUESTION = 2;
+   */
+  OPEN_QUESTION = 2,
+
+  /**
+   * A recently read article relates to the takeaway's article.
+   *
+   * @generated from enum value: REVISIT_REASON_RELATED_RECENT_READ = 3;
+   */
+  RELATED_RECENT_READ = 3,
+}
+
+/**
+ * Describes the enum alt.reading.v1.RevisitReason.
+ */
+export const RevisitReasonSchema: GenEnum<RevisitReason> = /*@__PURE__*/
+  enumDesc(file_alt_reading_v1_reading, 4);
+
+/**
+ * ConnectionJudgment is the user's verdict on a proposed article connection.
+ *
+ * @generated from enum alt.reading.v1.ConnectionJudgment
+ */
+export enum ConnectionJudgment {
+  /**
+   * Default value when no judgment has been made.
+   *
+   * @generated from enum value: CONNECTION_JUDGMENT_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The user confirmed the articles are connected.
+   *
+   * @generated from enum value: CONNECTION_JUDGMENT_CONNECTED = 1;
+   */
+  CONNECTED = 1,
+
+  /**
+   * The user rejected the proposed connection.
+   *
+   * @generated from enum value: CONNECTION_JUDGMENT_NOT_CONNECTED = 2;
+   */
+  NOT_CONNECTED = 2,
+}
+
+/**
+ * Describes the enum alt.reading.v1.ConnectionJudgment.
+ */
+export const ConnectionJudgmentSchema: GenEnum<ConnectionJudgment> = /*@__PURE__*/
+  enumDesc(file_alt_reading_v1_reading, 5);
+
+/**
  * ReadingService records client-observed reading events and manages the Read Today queue.
  *
  * @generated from service alt.reading.v1.ReadingService
@@ -1759,6 +2348,66 @@ export const ReadingService: GenService<{
     methodKind: "unary";
     input: typeof ListThemeCurationsRequestSchema;
     output: typeof ListThemeCurationsResponseSchema;
+  },
+  /**
+   * Lists takeaways selected for revisiting today.
+   *
+   * @generated from rpc alt.reading.v1.ReadingService.ListRevisitTakeaways
+   */
+  listRevisitTakeaways: {
+    methodKind: "unary";
+    input: typeof ListRevisitTakeawaysRequestSchema;
+    output: typeof ListRevisitTakeawaysResponseSchema;
+  },
+  /**
+   * Lists the takeaway index with keyset pagination, including hidden items.
+   *
+   * @generated from rpc alt.reading.v1.ReadingService.ListTakeaways
+   */
+  listTakeaways: {
+    methodKind: "unary";
+    input: typeof ListTakeawaysRequestSchema;
+    output: typeof ListTakeawaysResponseSchema;
+  },
+  /**
+   * Hides a takeaway from the revisit selection.
+   *
+   * @generated from rpc alt.reading.v1.ReadingService.HideTakeawayFromRevisit
+   */
+  hideTakeawayFromRevisit: {
+    methodKind: "unary";
+    input: typeof HideTakeawayFromRevisitRequestSchema;
+    output: typeof HideTakeawayFromRevisitResponseSchema;
+  },
+  /**
+   * Marks a question takeaway as resolved.
+   *
+   * @generated from rpc alt.reading.v1.ReadingService.ResolveTakeawayQuestion
+   */
+  resolveTakeawayQuestion: {
+    methodKind: "unary";
+    input: typeof ResolveTakeawayQuestionRequestSchema;
+    output: typeof ResolveTakeawayQuestionResponseSchema;
+  },
+  /**
+   * Lists previously read articles connected to the given article.
+   *
+   * @generated from rpc alt.reading.v1.ReadingService.ListArticleConnections
+   */
+  listArticleConnections: {
+    methodKind: "unary";
+    input: typeof ListArticleConnectionsRequestSchema;
+    output: typeof ListArticleConnectionsResponseSchema;
+  },
+  /**
+   * Records the user's verdict on a proposed article connection.
+   *
+   * @generated from rpc alt.reading.v1.ReadingService.JudgeArticleConnection
+   */
+  judgeArticleConnection: {
+    methodKind: "unary";
+    input: typeof JudgeArticleConnectionRequestSchema;
+    output: typeof JudgeArticleConnectionResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_alt_reading_v1_reading, 0);

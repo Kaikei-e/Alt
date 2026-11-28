@@ -378,6 +378,12 @@ services:
       - VAPID_PUBLIC_KEY_FILE=/run/secrets/vapid_public_key
       - READING_QUEUE_CAP=7
       - READING_QUEUE_TTL_HOURS=48
+      # Article-connection evaluation gate (ADR-001049 Decision 6). Ships
+      # disabled; the other three values are required only when enabled.
+      - READING_CONNECTIONS_MODE=${READING_CONNECTIONS_MODE:-disabled}
+      - READING_CONNECTIONS_REPRESENTATION=${READING_CONNECTIONS_REPRESENTATION:-}
+      - READING_CONNECTIONS_MIN_SIMILARITY=${READING_CONNECTIONS_MIN_SIMILARITY:-}
+      - READING_CONNECTIONS_THRESHOLD_VERSION=${READING_CONNECTIONS_THRESHOLD_VERSION:-}
       # Cross-process per-host rate limiting (CLAUDE.md rule 2). The interval
       # is a promise to the publisher's server, and this binary polls the same
       # hosts alt-harvester does — feed-registration validation vs the hourly

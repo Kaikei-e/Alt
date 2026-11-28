@@ -8,7 +8,6 @@
 import type { Client, Transport } from "@connectrpc/connect";
 import { createClient } from "@connectrpc/connect";
 import {
-	type GetItemBranchesResponse,
 	type GetTrailResponse,
 	KnowledgeTrailService,
 	type Branch as ProtoBranch,
@@ -198,7 +197,7 @@ export type BranchResolution = "taken" | "dismissed";
 
 /**
  * A branch resolution callback shared by every branch-rendering surface
- * (article read-end, episode-subordinate, and their internal BranchCard).
+ * (episode-subordinate and its internal BranchCard).
  * `dismissReason` is only meaningful when resolution is "dismissed"; a "Just
  * dismiss" pick omits it (D28).
  */
@@ -229,39 +228,6 @@ export async function resolveBranch(
 		clientResolutionId,
 		dismissReason: dismissReason ?? "",
 	});
-}
-
-/**
- * Fetches the open branches anchored on one item — the patch-exit surface
- * (D26): the article page shows at most 1-2 proposals anchored on the
- * article the user just finished reading.
- */
-export async function getItemBranches(
-	transport: Transport,
-	itemKey: string,
-	limit = 2,
-): Promise<BranchData[]> {
-	const client = createKnowledgeTrailClient(transport);
-	const response = (await client.getItemBranches({
-		itemKey,
-		limit,
-	})) as GetItemBranchesResponse;
-	return response.branches.map(convertBranch);
-}
-
-/**
- * Records the raw dwell observed after a taken branch. Idempotent per branch —
- * the server dedupes on the branch key (one outcome per proposal, first write
- * wins), so retries need no client-minted id.
- */
-export async function emitTrailOutcome(
-	transport: Transport,
-	branchKey: string,
-	itemKey: string,
-	dwellMs: bigint,
-): Promise<void> {
-	const client = createKnowledgeTrailClient(transport);
-	await client.emitTrailOutcome({ branchKey, itemKey, dwellMs });
 }
 
 function convertBranch(pb: ProtoBranch): BranchData {

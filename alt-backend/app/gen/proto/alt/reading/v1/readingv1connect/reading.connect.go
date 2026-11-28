@@ -71,6 +71,24 @@ const (
 	// ReadingServiceListThemeCurationsProcedure is the fully-qualified name of the ReadingService's
 	// ListThemeCurations RPC.
 	ReadingServiceListThemeCurationsProcedure = "/alt.reading.v1.ReadingService/ListThemeCurations"
+	// ReadingServiceListRevisitTakeawaysProcedure is the fully-qualified name of the ReadingService's
+	// ListRevisitTakeaways RPC.
+	ReadingServiceListRevisitTakeawaysProcedure = "/alt.reading.v1.ReadingService/ListRevisitTakeaways"
+	// ReadingServiceListTakeawaysProcedure is the fully-qualified name of the ReadingService's
+	// ListTakeaways RPC.
+	ReadingServiceListTakeawaysProcedure = "/alt.reading.v1.ReadingService/ListTakeaways"
+	// ReadingServiceHideTakeawayFromRevisitProcedure is the fully-qualified name of the
+	// ReadingService's HideTakeawayFromRevisit RPC.
+	ReadingServiceHideTakeawayFromRevisitProcedure = "/alt.reading.v1.ReadingService/HideTakeawayFromRevisit"
+	// ReadingServiceResolveTakeawayQuestionProcedure is the fully-qualified name of the
+	// ReadingService's ResolveTakeawayQuestion RPC.
+	ReadingServiceResolveTakeawayQuestionProcedure = "/alt.reading.v1.ReadingService/ResolveTakeawayQuestion"
+	// ReadingServiceListArticleConnectionsProcedure is the fully-qualified name of the ReadingService's
+	// ListArticleConnections RPC.
+	ReadingServiceListArticleConnectionsProcedure = "/alt.reading.v1.ReadingService/ListArticleConnections"
+	// ReadingServiceJudgeArticleConnectionProcedure is the fully-qualified name of the ReadingService's
+	// JudgeArticleConnection RPC.
+	ReadingServiceJudgeArticleConnectionProcedure = "/alt.reading.v1.ReadingService/JudgeArticleConnection"
 )
 
 // ReadingServiceClient is a client for the alt.reading.v1.ReadingService service.
@@ -102,6 +120,18 @@ type ReadingServiceClient interface {
 	RemoveThemeCuration(context.Context, *connect.Request[v1.RemoveThemeCurationRequest]) (*connect.Response[v1.RemoveThemeCurationResponse], error)
 	// Lists active user curations on a theme.
 	ListThemeCurations(context.Context, *connect.Request[v1.ListThemeCurationsRequest]) (*connect.Response[v1.ListThemeCurationsResponse], error)
+	// Lists takeaways selected for revisiting today.
+	ListRevisitTakeaways(context.Context, *connect.Request[v1.ListRevisitTakeawaysRequest]) (*connect.Response[v1.ListRevisitTakeawaysResponse], error)
+	// Lists the takeaway index with keyset pagination, including hidden items.
+	ListTakeaways(context.Context, *connect.Request[v1.ListTakeawaysRequest]) (*connect.Response[v1.ListTakeawaysResponse], error)
+	// Hides a takeaway from the revisit selection.
+	HideTakeawayFromRevisit(context.Context, *connect.Request[v1.HideTakeawayFromRevisitRequest]) (*connect.Response[v1.HideTakeawayFromRevisitResponse], error)
+	// Marks a question takeaway as resolved.
+	ResolveTakeawayQuestion(context.Context, *connect.Request[v1.ResolveTakeawayQuestionRequest]) (*connect.Response[v1.ResolveTakeawayQuestionResponse], error)
+	// Lists previously read articles connected to the given article.
+	ListArticleConnections(context.Context, *connect.Request[v1.ListArticleConnectionsRequest]) (*connect.Response[v1.ListArticleConnectionsResponse], error)
+	// Records the user's verdict on a proposed article connection.
+	JudgeArticleConnection(context.Context, *connect.Request[v1.JudgeArticleConnectionRequest]) (*connect.Response[v1.JudgeArticleConnectionResponse], error)
 }
 
 // NewReadingServiceClient constructs a client for the alt.reading.v1.ReadingService service. By
@@ -193,6 +223,42 @@ func NewReadingServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(readingServiceMethods.ByName("ListThemeCurations")),
 			connect.WithClientOptions(opts...),
 		),
+		listRevisitTakeaways: connect.NewClient[v1.ListRevisitTakeawaysRequest, v1.ListRevisitTakeawaysResponse](
+			httpClient,
+			baseURL+ReadingServiceListRevisitTakeawaysProcedure,
+			connect.WithSchema(readingServiceMethods.ByName("ListRevisitTakeaways")),
+			connect.WithClientOptions(opts...),
+		),
+		listTakeaways: connect.NewClient[v1.ListTakeawaysRequest, v1.ListTakeawaysResponse](
+			httpClient,
+			baseURL+ReadingServiceListTakeawaysProcedure,
+			connect.WithSchema(readingServiceMethods.ByName("ListTakeaways")),
+			connect.WithClientOptions(opts...),
+		),
+		hideTakeawayFromRevisit: connect.NewClient[v1.HideTakeawayFromRevisitRequest, v1.HideTakeawayFromRevisitResponse](
+			httpClient,
+			baseURL+ReadingServiceHideTakeawayFromRevisitProcedure,
+			connect.WithSchema(readingServiceMethods.ByName("HideTakeawayFromRevisit")),
+			connect.WithClientOptions(opts...),
+		),
+		resolveTakeawayQuestion: connect.NewClient[v1.ResolveTakeawayQuestionRequest, v1.ResolveTakeawayQuestionResponse](
+			httpClient,
+			baseURL+ReadingServiceResolveTakeawayQuestionProcedure,
+			connect.WithSchema(readingServiceMethods.ByName("ResolveTakeawayQuestion")),
+			connect.WithClientOptions(opts...),
+		),
+		listArticleConnections: connect.NewClient[v1.ListArticleConnectionsRequest, v1.ListArticleConnectionsResponse](
+			httpClient,
+			baseURL+ReadingServiceListArticleConnectionsProcedure,
+			connect.WithSchema(readingServiceMethods.ByName("ListArticleConnections")),
+			connect.WithClientOptions(opts...),
+		),
+		judgeArticleConnection: connect.NewClient[v1.JudgeArticleConnectionRequest, v1.JudgeArticleConnectionResponse](
+			httpClient,
+			baseURL+ReadingServiceJudgeArticleConnectionProcedure,
+			connect.WithSchema(readingServiceMethods.ByName("JudgeArticleConnection")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -211,6 +277,12 @@ type readingServiceClient struct {
 	curateThemeItem         *connect.Client[v1.CurateThemeItemRequest, v1.CurateThemeItemResponse]
 	removeThemeCuration     *connect.Client[v1.RemoveThemeCurationRequest, v1.RemoveThemeCurationResponse]
 	listThemeCurations      *connect.Client[v1.ListThemeCurationsRequest, v1.ListThemeCurationsResponse]
+	listRevisitTakeaways    *connect.Client[v1.ListRevisitTakeawaysRequest, v1.ListRevisitTakeawaysResponse]
+	listTakeaways           *connect.Client[v1.ListTakeawaysRequest, v1.ListTakeawaysResponse]
+	hideTakeawayFromRevisit *connect.Client[v1.HideTakeawayFromRevisitRequest, v1.HideTakeawayFromRevisitResponse]
+	resolveTakeawayQuestion *connect.Client[v1.ResolveTakeawayQuestionRequest, v1.ResolveTakeawayQuestionResponse]
+	listArticleConnections  *connect.Client[v1.ListArticleConnectionsRequest, v1.ListArticleConnectionsResponse]
+	judgeArticleConnection  *connect.Client[v1.JudgeArticleConnectionRequest, v1.JudgeArticleConnectionResponse]
 }
 
 // RecordReadingEvents calls alt.reading.v1.ReadingService.RecordReadingEvents.
@@ -278,6 +350,36 @@ func (c *readingServiceClient) ListThemeCurations(ctx context.Context, req *conn
 	return c.listThemeCurations.CallUnary(ctx, req)
 }
 
+// ListRevisitTakeaways calls alt.reading.v1.ReadingService.ListRevisitTakeaways.
+func (c *readingServiceClient) ListRevisitTakeaways(ctx context.Context, req *connect.Request[v1.ListRevisitTakeawaysRequest]) (*connect.Response[v1.ListRevisitTakeawaysResponse], error) {
+	return c.listRevisitTakeaways.CallUnary(ctx, req)
+}
+
+// ListTakeaways calls alt.reading.v1.ReadingService.ListTakeaways.
+func (c *readingServiceClient) ListTakeaways(ctx context.Context, req *connect.Request[v1.ListTakeawaysRequest]) (*connect.Response[v1.ListTakeawaysResponse], error) {
+	return c.listTakeaways.CallUnary(ctx, req)
+}
+
+// HideTakeawayFromRevisit calls alt.reading.v1.ReadingService.HideTakeawayFromRevisit.
+func (c *readingServiceClient) HideTakeawayFromRevisit(ctx context.Context, req *connect.Request[v1.HideTakeawayFromRevisitRequest]) (*connect.Response[v1.HideTakeawayFromRevisitResponse], error) {
+	return c.hideTakeawayFromRevisit.CallUnary(ctx, req)
+}
+
+// ResolveTakeawayQuestion calls alt.reading.v1.ReadingService.ResolveTakeawayQuestion.
+func (c *readingServiceClient) ResolveTakeawayQuestion(ctx context.Context, req *connect.Request[v1.ResolveTakeawayQuestionRequest]) (*connect.Response[v1.ResolveTakeawayQuestionResponse], error) {
+	return c.resolveTakeawayQuestion.CallUnary(ctx, req)
+}
+
+// ListArticleConnections calls alt.reading.v1.ReadingService.ListArticleConnections.
+func (c *readingServiceClient) ListArticleConnections(ctx context.Context, req *connect.Request[v1.ListArticleConnectionsRequest]) (*connect.Response[v1.ListArticleConnectionsResponse], error) {
+	return c.listArticleConnections.CallUnary(ctx, req)
+}
+
+// JudgeArticleConnection calls alt.reading.v1.ReadingService.JudgeArticleConnection.
+func (c *readingServiceClient) JudgeArticleConnection(ctx context.Context, req *connect.Request[v1.JudgeArticleConnectionRequest]) (*connect.Response[v1.JudgeArticleConnectionResponse], error) {
+	return c.judgeArticleConnection.CallUnary(ctx, req)
+}
+
 // ReadingServiceHandler is an implementation of the alt.reading.v1.ReadingService service.
 type ReadingServiceHandler interface {
 	// Appends a batch of at most 50 reading events, deduplicating retries by
@@ -307,6 +409,18 @@ type ReadingServiceHandler interface {
 	RemoveThemeCuration(context.Context, *connect.Request[v1.RemoveThemeCurationRequest]) (*connect.Response[v1.RemoveThemeCurationResponse], error)
 	// Lists active user curations on a theme.
 	ListThemeCurations(context.Context, *connect.Request[v1.ListThemeCurationsRequest]) (*connect.Response[v1.ListThemeCurationsResponse], error)
+	// Lists takeaways selected for revisiting today.
+	ListRevisitTakeaways(context.Context, *connect.Request[v1.ListRevisitTakeawaysRequest]) (*connect.Response[v1.ListRevisitTakeawaysResponse], error)
+	// Lists the takeaway index with keyset pagination, including hidden items.
+	ListTakeaways(context.Context, *connect.Request[v1.ListTakeawaysRequest]) (*connect.Response[v1.ListTakeawaysResponse], error)
+	// Hides a takeaway from the revisit selection.
+	HideTakeawayFromRevisit(context.Context, *connect.Request[v1.HideTakeawayFromRevisitRequest]) (*connect.Response[v1.HideTakeawayFromRevisitResponse], error)
+	// Marks a question takeaway as resolved.
+	ResolveTakeawayQuestion(context.Context, *connect.Request[v1.ResolveTakeawayQuestionRequest]) (*connect.Response[v1.ResolveTakeawayQuestionResponse], error)
+	// Lists previously read articles connected to the given article.
+	ListArticleConnections(context.Context, *connect.Request[v1.ListArticleConnectionsRequest]) (*connect.Response[v1.ListArticleConnectionsResponse], error)
+	// Records the user's verdict on a proposed article connection.
+	JudgeArticleConnection(context.Context, *connect.Request[v1.JudgeArticleConnectionRequest]) (*connect.Response[v1.JudgeArticleConnectionResponse], error)
 }
 
 // NewReadingServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -394,6 +508,42 @@ func NewReadingServiceHandler(svc ReadingServiceHandler, opts ...connect.Handler
 		connect.WithSchema(readingServiceMethods.ByName("ListThemeCurations")),
 		connect.WithHandlerOptions(opts...),
 	)
+	readingServiceListRevisitTakeawaysHandler := connect.NewUnaryHandler(
+		ReadingServiceListRevisitTakeawaysProcedure,
+		svc.ListRevisitTakeaways,
+		connect.WithSchema(readingServiceMethods.ByName("ListRevisitTakeaways")),
+		connect.WithHandlerOptions(opts...),
+	)
+	readingServiceListTakeawaysHandler := connect.NewUnaryHandler(
+		ReadingServiceListTakeawaysProcedure,
+		svc.ListTakeaways,
+		connect.WithSchema(readingServiceMethods.ByName("ListTakeaways")),
+		connect.WithHandlerOptions(opts...),
+	)
+	readingServiceHideTakeawayFromRevisitHandler := connect.NewUnaryHandler(
+		ReadingServiceHideTakeawayFromRevisitProcedure,
+		svc.HideTakeawayFromRevisit,
+		connect.WithSchema(readingServiceMethods.ByName("HideTakeawayFromRevisit")),
+		connect.WithHandlerOptions(opts...),
+	)
+	readingServiceResolveTakeawayQuestionHandler := connect.NewUnaryHandler(
+		ReadingServiceResolveTakeawayQuestionProcedure,
+		svc.ResolveTakeawayQuestion,
+		connect.WithSchema(readingServiceMethods.ByName("ResolveTakeawayQuestion")),
+		connect.WithHandlerOptions(opts...),
+	)
+	readingServiceListArticleConnectionsHandler := connect.NewUnaryHandler(
+		ReadingServiceListArticleConnectionsProcedure,
+		svc.ListArticleConnections,
+		connect.WithSchema(readingServiceMethods.ByName("ListArticleConnections")),
+		connect.WithHandlerOptions(opts...),
+	)
+	readingServiceJudgeArticleConnectionHandler := connect.NewUnaryHandler(
+		ReadingServiceJudgeArticleConnectionProcedure,
+		svc.JudgeArticleConnection,
+		connect.WithSchema(readingServiceMethods.ByName("JudgeArticleConnection")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/alt.reading.v1.ReadingService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ReadingServiceRecordReadingEventsProcedure:
@@ -422,6 +572,18 @@ func NewReadingServiceHandler(svc ReadingServiceHandler, opts ...connect.Handler
 			readingServiceRemoveThemeCurationHandler.ServeHTTP(w, r)
 		case ReadingServiceListThemeCurationsProcedure:
 			readingServiceListThemeCurationsHandler.ServeHTTP(w, r)
+		case ReadingServiceListRevisitTakeawaysProcedure:
+			readingServiceListRevisitTakeawaysHandler.ServeHTTP(w, r)
+		case ReadingServiceListTakeawaysProcedure:
+			readingServiceListTakeawaysHandler.ServeHTTP(w, r)
+		case ReadingServiceHideTakeawayFromRevisitProcedure:
+			readingServiceHideTakeawayFromRevisitHandler.ServeHTTP(w, r)
+		case ReadingServiceResolveTakeawayQuestionProcedure:
+			readingServiceResolveTakeawayQuestionHandler.ServeHTTP(w, r)
+		case ReadingServiceListArticleConnectionsProcedure:
+			readingServiceListArticleConnectionsHandler.ServeHTTP(w, r)
+		case ReadingServiceJudgeArticleConnectionProcedure:
+			readingServiceJudgeArticleConnectionHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -481,4 +643,28 @@ func (UnimplementedReadingServiceHandler) RemoveThemeCuration(context.Context, *
 
 func (UnimplementedReadingServiceHandler) ListThemeCurations(context.Context, *connect.Request[v1.ListThemeCurationsRequest]) (*connect.Response[v1.ListThemeCurationsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("alt.reading.v1.ReadingService.ListThemeCurations is not implemented"))
+}
+
+func (UnimplementedReadingServiceHandler) ListRevisitTakeaways(context.Context, *connect.Request[v1.ListRevisitTakeawaysRequest]) (*connect.Response[v1.ListRevisitTakeawaysResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("alt.reading.v1.ReadingService.ListRevisitTakeaways is not implemented"))
+}
+
+func (UnimplementedReadingServiceHandler) ListTakeaways(context.Context, *connect.Request[v1.ListTakeawaysRequest]) (*connect.Response[v1.ListTakeawaysResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("alt.reading.v1.ReadingService.ListTakeaways is not implemented"))
+}
+
+func (UnimplementedReadingServiceHandler) HideTakeawayFromRevisit(context.Context, *connect.Request[v1.HideTakeawayFromRevisitRequest]) (*connect.Response[v1.HideTakeawayFromRevisitResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("alt.reading.v1.ReadingService.HideTakeawayFromRevisit is not implemented"))
+}
+
+func (UnimplementedReadingServiceHandler) ResolveTakeawayQuestion(context.Context, *connect.Request[v1.ResolveTakeawayQuestionRequest]) (*connect.Response[v1.ResolveTakeawayQuestionResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("alt.reading.v1.ReadingService.ResolveTakeawayQuestion is not implemented"))
+}
+
+func (UnimplementedReadingServiceHandler) ListArticleConnections(context.Context, *connect.Request[v1.ListArticleConnectionsRequest]) (*connect.Response[v1.ListArticleConnectionsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("alt.reading.v1.ReadingService.ListArticleConnections is not implemented"))
+}
+
+func (UnimplementedReadingServiceHandler) JudgeArticleConnection(context.Context, *connect.Request[v1.JudgeArticleConnectionRequest]) (*connect.Response[v1.JudgeArticleConnectionResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("alt.reading.v1.ReadingService.JudgeArticleConnection is not implemented"))
 }

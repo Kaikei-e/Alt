@@ -6,6 +6,8 @@ import (
 	"alt/orchestrator/gateway/feature_flag_gateway"
 	"alt/orchestrator/gateway/knowledge_backfill_gateway"
 	"alt/orchestrator/gateway/knowledge_metrics_gateway"
+	"alt/orchestrator/gateway/rag_gateway"
+	"alt/orchestrator/gateway/reading_connections_read_gateway"
 	"alt/orchestrator/gateway/reading_curation_gateway"
 	"alt/orchestrator/gateway/reading_theme_gateway"
 	"alt/orchestrator/gateway/trail_thumbnail_gateway"
@@ -48,26 +50,35 @@ import (
 // KnowledgeModule holds all Knowledge Home domain components.
 type KnowledgeModule struct {
 	// Usecases
-	GetKnowledgeHomeUsecase          *get_knowledge_home_usecase.GetKnowledgeHomeUsecase
-	GetKnowledgeTrailUsecase         *get_knowledge_trail_usecase.GetKnowledgeTrailUsecase
-	ResolveTrailBranchUsecase        *resolve_trail_branch_usecase.ResolveTrailBranchUsecase
-	EmitTrailOutcomeUsecase          *emit_trail_outcome_usecase.EmitTrailOutcomeUsecase
-	SearchTrailUsecase               *search_trail_usecase.SearchTrailUsecase
-	GetItemBranchesUsecase           *get_item_branches_usecase.GetItemBranchesUsecase
-	TrackHomeSeenUsecase             *track_home_seen_usecase.TrackHomeSeenUsecase
-	TrackHomeActionUsecase           *track_home_action_usecase.TrackHomeActionUsecase
-	RecordReadingEventsUsecase       *record_reading_events_usecase.RecordReadingEventsUsecase
-	QueueArticleUsecase              *reading_queue_usecase.QueueArticleUsecase
-	UnqueueArticleUsecase            *reading_queue_usecase.UnqueueArticleUsecase
-	GetReadTodayQueueUsecase         *reading_queue_usecase.GetReadTodayQueueUsecase
-	ListThemesUsecase                *reading_theme_usecase.ListThemesUsecase
-	RecordThemeOpenedUsecase         *reading_theme_usecase.RecordThemeOpenedUsecase
-	SaveArticleAnnotationUsecase     *reading_curation_usecase.SaveArticleAnnotationUsecase
-	DeleteArticleAnnotationUsecase   *reading_curation_usecase.DeleteArticleAnnotationUsecase
-	ListArticleAnnotationsUsecase    *reading_curation_usecase.ListArticleAnnotationsUsecase
-	CurateThemeItemUsecase           *reading_curation_usecase.CurateThemeItemUsecase
-	RemoveThemeCurationUsecase       *reading_curation_usecase.RemoveThemeCurationUsecase
-	ListThemeCurationsUsecase        *reading_curation_usecase.ListThemeCurationsUsecase
+	GetKnowledgeHomeUsecase        *get_knowledge_home_usecase.GetKnowledgeHomeUsecase
+	GetKnowledgeTrailUsecase       *get_knowledge_trail_usecase.GetKnowledgeTrailUsecase
+	ResolveTrailBranchUsecase      *resolve_trail_branch_usecase.ResolveTrailBranchUsecase
+	EmitTrailOutcomeUsecase        *emit_trail_outcome_usecase.EmitTrailOutcomeUsecase
+	SearchTrailUsecase             *search_trail_usecase.SearchTrailUsecase
+	GetItemBranchesUsecase         *get_item_branches_usecase.GetItemBranchesUsecase
+	TrackHomeSeenUsecase           *track_home_seen_usecase.TrackHomeSeenUsecase
+	TrackHomeActionUsecase         *track_home_action_usecase.TrackHomeActionUsecase
+	RecordReadingEventsUsecase     *record_reading_events_usecase.RecordReadingEventsUsecase
+	QueueArticleUsecase            *reading_queue_usecase.QueueArticleUsecase
+	UnqueueArticleUsecase          *reading_queue_usecase.UnqueueArticleUsecase
+	GetReadTodayQueueUsecase       *reading_queue_usecase.GetReadTodayQueueUsecase
+	ListThemesUsecase              *reading_theme_usecase.ListThemesUsecase
+	RecordThemeOpenedUsecase       *reading_theme_usecase.RecordThemeOpenedUsecase
+	SaveArticleAnnotationUsecase   *reading_curation_usecase.SaveArticleAnnotationUsecase
+	DeleteArticleAnnotationUsecase *reading_curation_usecase.DeleteArticleAnnotationUsecase
+	ListArticleAnnotationsUsecase  *reading_curation_usecase.ListArticleAnnotationsUsecase
+	CurateThemeItemUsecase         *reading_curation_usecase.CurateThemeItemUsecase
+	RemoveThemeCurationUsecase     *reading_curation_usecase.RemoveThemeCurationUsecase
+	ListThemeCurationsUsecase      *reading_curation_usecase.ListThemeCurationsUsecase
+	ListRevisitTakeawaysUsecase    *reading_curation_usecase.ListRevisitTakeawaysUsecase
+	ListTakeawaysUsecase           *reading_curation_usecase.ListTakeawaysUsecase
+	HideTakeawayUsecase            *reading_curation_usecase.HideTakeawayUsecase
+	ResolveTakeawayQuestionUsecase *reading_curation_usecase.ResolveTakeawayQuestionUsecase
+	ListArticleConnectionsUsecase  *reading_curation_usecase.ListArticleConnectionsUsecase
+	JudgeArticleConnectionUsecase  *reading_curation_usecase.JudgeArticleConnectionUsecase
+	// ReadingConnections is the validated ADR-001049 evaluation gate, shared
+	// with every consumer of the article-connection feature.
+	ReadingConnections               config.ReadingConnections
 	AppendKnowledgeEventUsecase      *append_knowledge_event_usecase.AppendKnowledgeEventUsecase
 	CreateSummaryVersionUsecase      *create_summary_version_usecase.CreateSummaryVersionUsecase
 	KnowledgeBackfillUsecase         *knowledge_backfill_usecase.Usecase
@@ -190,6 +201,56 @@ func newKnowledgeModule(infra *InfraModule, article *ArticleModule) *KnowledgeMo
 	removeThemeCurationUC := reading_curation_usecase.NewRemoveThemeCurationUsecase(sovereignCli, time.Now)
 	listThemeCurationsUC := reading_curation_usecase.NewListThemeCurationsUsecase(readingCurationGw)
 	slog.Info("reading_curation_usecases_enabled")
+
+	readingConnections, err := config.ParseReadingConnections(cfg.ReadingConnections)
+	if err != nil {
+		panic("reading connections configuration invalid: " + err.Error())
+	}
+	revisitDeps := reading_curation_usecase.RevisitDeps{
+		Takeaways: readingCurationGw,
+		Themes:    readingCurationGw,
+		Articles:  articleURLLookupGw,
+		Now:       time.Now,
+		Lane: reading_curation_usecase.RevisitLaneConfig{
+			Enabled:          readingConnections.Enabled,
+			ThresholdVersion: readingConnections.ThresholdVersion,
+		},
+	}
+	connectionsDeps := reading_curation_usecase.ConnectionsDeps{
+		Gate: reading_curation_usecase.ConnectionsGate{
+			Enabled:          readingConnections.Enabled,
+			Representation:   readingConnections.Representation,
+			MinSimilarity:    readingConnections.MinSimilarity,
+			ThresholdVersion: readingConnections.ThresholdVersion,
+		},
+		Now: time.Now,
+	}
+	if readingConnections.Enabled {
+		readingConnectionsReadGw := reading_connections_read_gateway.NewGateway(sovereignCli)
+		revisitDeps.Connections = readingConnectionsReadGw
+		revisitDeps.Reads = readingConnectionsReadGw
+		candidateSimilarityGw, err := rag_gateway.NewCandidateSimilarityGateway(cfg.Rag.OrchestratorURL, newRagClientOptions(cfg)...)
+		if err != nil {
+			panic("reading connections enabled but the candidate similarity gateway could not be built: " + err.Error())
+		}
+		connectionsDeps.Reads = readingConnectionsReadGw
+		connectionsDeps.Connections = readingConnectionsReadGw
+		connectionsDeps.Similarity = candidateSimilarityGw
+		connectionsDeps.Append = sovereignCli
+		connectionsDeps.Takeaways = readingCurationGw
+		connectionsDeps.Articles = articleURLLookupGw
+	}
+	slog.Info("reading_connections_wiring",
+		"enabled", readingConnections.Enabled,
+		"representation", readingConnections.Representation,
+		"threshold_version", readingConnections.ThresholdVersion)
+	listArticleConnectionsUC := reading_curation_usecase.NewListArticleConnectionsUsecase(connectionsDeps)
+	judgeArticleConnectionUC := reading_curation_usecase.NewJudgeArticleConnectionUsecase(connectionsDeps)
+	listRevisitTakeawaysUC := reading_curation_usecase.NewListRevisitTakeawaysUsecase(revisitDeps)
+	listTakeawaysUC := reading_curation_usecase.NewListTakeawaysUsecase(readingCurationGw, readingCurationGw, articleURLLookupGw)
+	hideTakeawayUC := reading_curation_usecase.NewHideTakeawayUsecase(sovereignCli, readingCurationGw, time.Now)
+	resolveTakeawayQuestionUC := reading_curation_usecase.NewResolveTakeawayQuestionUsecase(sovereignCli, readingCurationGw, time.Now)
+	slog.Info("reading_takeaway_usecases_enabled", "revisit_connections_lane", readingConnections.Enabled)
 	appendKnowledgeEventUC := append_knowledge_event_usecase.NewAppendKnowledgeEventUsecase(sovereignCli)
 	createSummaryVersionUC := create_summary_version_usecase.NewCreateSummaryVersionUsecase(versionGw, sovereignCli, versionGw)
 	knowledgeBackfillUC := knowledge_backfill_usecase.NewUsecase(
@@ -306,6 +367,13 @@ func newKnowledgeModule(infra *InfraModule, article *ArticleModule) *KnowledgeMo
 		CurateThemeItemUsecase:           curateThemeItemUC,
 		RemoveThemeCurationUsecase:       removeThemeCurationUC,
 		ListThemeCurationsUsecase:        listThemeCurationsUC,
+		ListRevisitTakeawaysUsecase:      listRevisitTakeawaysUC,
+		ListTakeawaysUsecase:             listTakeawaysUC,
+		HideTakeawayUsecase:              hideTakeawayUC,
+		ResolveTakeawayQuestionUsecase:   resolveTakeawayQuestionUC,
+		ListArticleConnectionsUsecase:    listArticleConnectionsUC,
+		JudgeArticleConnectionUsecase:    judgeArticleConnectionUC,
+		ReadingConnections:               readingConnections,
 		AppendKnowledgeEventUsecase:      appendKnowledgeEventUC,
 		CreateSummaryVersionUsecase:      createSummaryVersionUC,
 		KnowledgeBackfillUsecase:         knowledgeBackfillUC,

@@ -19,15 +19,16 @@ import {
 	clampMicroText,
 	deriveThemeCurationView,
 	MAX_CURATION_TEXT_LENGTH,
-	stanceLabel,
 } from "#lib/reading/curation-helpers.js";
 import { ReadingSurface } from "#lib/reading/reading-events.js";
+import TakeawayEntry from "#lib/reading/TakeawayEntry.svelte";
 import {
 	formatCalendarDate,
 	formatThemePageMeta,
 	formatThemeVersionRow,
 	parseVersionParam,
 	resolveSourceMarkers,
+	sourceHostOf,
 	sourceTitleOf,
 	type ThemeSourceMarker,
 	toThemeReaderItems,
@@ -159,7 +160,7 @@ $effect(() => {
 function openSourceAt(sourceIndex: number) {
 	if (!theme || theme.sources.length === 0) return;
 	openReaderOverlay({
-		surface: ReadingSurface.OTHER,
+		surface: ReadingSurface.THEME_PAGE,
 		items: toThemeReaderItems(theme.sources),
 		currentIndex: sourceIndex,
 	});
@@ -848,28 +849,25 @@ async function handleResolveQuestion(text: string, hash: string) {
 				<ul class="sentence-list">
 					{#each sourceAnnotations as ann (ann.annotationId)}
 						{@const sourceIdx = sourceIndexById.get(ann.articleId)}
+						{@const src =
+							sourceIdx !== undefined ? theme.sources[sourceIdx] : undefined}
 						<li class="entry-row">
-							<span class="status-tag">{stanceLabel(ann.stance)}</span>
-							{#if ann.excerpt}
-								<blockquote class="takeaway-quote">{ann.excerpt}</blockquote>
-							{/if}
-							{#if ann.note}
-								<p class="entry-sentence">{ann.note}</p>
-							{/if}
-							{#if sourceIdx !== undefined}
-								{@const src = theme.sources[sourceIdx]}
-								<div class="entry-actions">
-									<button
-										type="button"
-										class="quiet-btn"
-										onclick={() => openSourceAt(sourceIdx)}
-									>
-										[{sourceIdx + 1}] {src
-											? sourceTitleOf(src.title, src.url)
-											: "Open source"}
-									</button>
-								</div>
-							{/if}
+							<TakeawayEntry
+								stance={ann.stance}
+								note={ann.note}
+								excerpt={ann.excerpt}
+								title={src ? sourceTitleOf(src.title, src.url) : null}
+								sourceLabel={src ? sourceHostOf(src.url) : null}
+								savedAt={ann.createdAt}
+							>
+								{#snippet actions()}
+									{#if sourceIdx !== undefined}
+										<button type="button" onclick={() => openSourceAt(sourceIdx)}>
+											Open source [{sourceIdx + 1}]
+										</button>
+									{/if}
+								{/snippet}
+							</TakeawayEntry>
 						</li>
 					{/each}
 				</ul>
@@ -1217,16 +1215,6 @@ async function handleResolveQuestion(text: string, hash: string) {
 		border-left: 2px solid var(--surface-border);
 		font-size: 0.9rem;
 		line-height: 1.45;
-		color: var(--alt-slate);
-		overflow-wrap: anywhere;
-	}
-
-	.takeaway-quote {
-		margin: 0.25rem 0 0.35rem;
-		padding-left: 0.65rem;
-		border-left: 2px solid var(--surface-border);
-		font-size: 0.9rem;
-		line-height: 1.5;
 		color: var(--alt-slate);
 		overflow-wrap: anywhere;
 	}

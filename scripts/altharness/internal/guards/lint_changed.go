@@ -212,7 +212,18 @@ func runChangedLint(ctx context.Context, repoRoot string) (int, string) {
 			pkgs = append(pkgs, pkg)
 		}
 		sort.Strings(pkgs)
+		relMod, relErr := filepath.Rel(repoRoot, modRoot)
+		if relErr != nil {
+			relMod = modRoot
+		}
+		pkgs, skipped := filterBuildableGoPackages(ctx, modRoot, pkgs)
+		if len(pkgs) == 0 {
+			continue
+		}
 		if out, failed := lintChangedGoPackages(ctx, repoRoot, modRoot, pkgs); failed {
+			if len(skipped) > 0 {
+				out += "\n" + skippedGoPackagesNote(filepath.ToSlash(relMod), skipped)
+			}
 			failures = append(failures, out)
 		}
 	}
@@ -396,6 +407,52 @@ func lintCacheBase() string {
 		return filepath.Join(home, ".cache")
 	}
 	return ""
+}
+
+// filterBuildableGoPackages drops packages that contain no Go file under the
+// default build constraints (for example only `//go:build contract` files),
+// because golangci-lint fails on them with "build constraints exclude all Go files".
+// If go list itself fails, every package is kept so real errors still surface.
+func filterBuildableGoPackages(ctx context.Context, modRoot string, pkgs []string) (kept, skipped []string) {
+	goBin, err := exec.LookPath("go")
+	if err != nil {
+		return pkgs, nil
+	}
+	args := append([]string{"list", "-e", "-f", "{{.Dir}}|{{len .GoFiles}}|{{len .TestGoFiles}}|{{len .XTestGoFiles}}"}, pkgs...)
+	cmd := exec.CommandContext(ctx, goBin, args...)
+	cmd.Dir = modRoot
+	cmd.Env = append(os.Environ(), "GOFLAGS=-buildvcs=false")
+	out, err := cmd.Output()
+	if err != nil {
+		return pkgs, nil
+	}
+	empty := map[string]bool{}
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		parts := strings.Split(strings.TrimSpace(line), "|")
+		if len(parts) != 4 || parts[0] == "" {
+			continue
+		}
+		if parts[1] == "0" && parts[2] == "0" && parts[3] == "0" {
+			empty[filepath.Clean(parts[0])] = true
+		}
+	}
+	absMod, err := filepath.EvalSymlinks(modRoot)
+	if err != nil {
+		absMod = modRoot
+	}
+	for _, pkg := range pkgs {
+		dir := filepath.Join(absMod, filepath.FromSlash(pkg))
+		if empty[dir] || empty[filepath.Join(modRoot, filepath.FromSlash(pkg))] {
+			skipped = append(skipped, pkg)
+			continue
+		}
+		kept = append(kept, pkg)
+	}
+	return kept, skipped
+}
+
+func skippedGoPackagesNote(relMod string, skipped []string) string {
+	return fmt.Sprintf("[%s] note: skipped packages with no Go files under default build constraints: %s", relMod, strings.Join(skipped, " "))
 }
 
 func lintChangedGoPackages(ctx context.Context, repoRoot, modRoot string, pkgs []string) (string, bool) {

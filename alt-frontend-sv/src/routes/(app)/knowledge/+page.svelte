@@ -43,6 +43,7 @@ onMount(() => {
 	<header class="themes-header">
 		<h1 class="themes-title">Themes</h1>
 		<p class="themes-help">Pages built only from articles you have read.</p>
+		<a href="/knowledge/takeaways" class="takeaways-link">All takeaways</a>
 		<div class="themes-rule" aria-hidden="true"></div>
 	</header>
 
@@ -130,6 +131,19 @@ onMount(() => {
 		font-size: 0.85rem;
 		line-height: 1.45;
 		color: var(--alt-slate);
+	}
+
+	.takeaways-link {
+		display: inline-flex;
+		align-items: center;
+		align-self: flex-start;
+		min-height: 44px;
+		font-family: var(--font-mono);
+		font-size: 0.75rem;
+		color: var(--alt-slate);
+		text-decoration: underline;
+		text-underline-offset: 0.2em;
+		touch-action: manipulation;
 	}
 
 	.themes-rule {

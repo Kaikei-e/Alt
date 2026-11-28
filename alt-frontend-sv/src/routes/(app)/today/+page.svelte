@@ -1,17 +1,21 @@
 <script lang="ts">
-import { onMount } from "svelte";
+import { onMount, tick } from "svelte";
 import {
-	type ArticleAnnotationItem,
-	listArticleAnnotations,
+	AnnotationStance,
+	hideTakeawayFromRevisit,
+	listRevisitTakeaways,
 	type ReadTodayQueueItem,
+	type RevisitTakeawayView,
+	resolveTakeawayQuestion,
 } from "#lib/connect/reading.js";
 import { getReadingTransport } from "#lib/connect/reading-transport.js";
 import { openReaderOverlay } from "#lib/reader/reader-overlay.svelte.js";
 import type { ReaderArticleItem } from "#lib/reader/types.js";
 import {
 	buildArticleAugurHref,
-	selectRecallAnnotations,
-	stanceLabel,
+	formatRevisitCount,
+	MAX_CURATION_TEXT_LENGTH,
+	revisitReasonLabel,
 } from "#lib/reading/curation-helpers.js";
 import {
 	formatTimeLeft,
@@ -19,20 +23,34 @@ import {
 } from "#lib/reading/read-today-format.js";
 import { readTodayQueue } from "#lib/reading/read-today-queue.svelte.js";
 import { ReadingSurface } from "#lib/reading/reading-events.js";
+import TakeawayEntry from "#lib/reading/TakeawayEntry.svelte";
+import { sourceTitleOf } from "#lib/reading/themes-format.js";
 import { page } from "$app/state";
 
 let removeError = $state<string | null>(null);
 let queueNotice = $state<string | null>(null);
 let liveMessage = $state("");
-let recentAnnotations = $state<ArticleAnnotationItem[]>([]);
+let revisitItems = $state<RevisitTakeawayView[]>([]);
+let revisitTotal = $state(0);
+let revisitCapped = $state(false);
+let revisitError = $state<string | null>(null);
+let resolvingId = $state<string | null>(null);
+let resolveNote = $state("");
+let isResolving = $state(false);
 let wasReaderOverlayOpen = false;
+let revisitSeq = 0;
+let revisitHeadingEl = $state<HTMLElement | null>(null);
+let revisitListEl = $state<HTMLElement | null>(null);
+let resolveInputEl = $state<HTMLInputElement | null>(null);
 
-const recallItems = $derived(selectRecallAnnotations(recentAnnotations, 3));
+const uid = $props.id();
+const readHeadingId = `${uid}-read-today`;
+const revisitHeadingId = `${uid}-revisit`;
 
 $effect(() => {
 	const isOpen = Boolean(page.state.reader);
 	if (wasReaderOverlayOpen && !isOpen) {
-		loadRecallAnnotations();
+		loadRevisit();
 	}
 	wasReaderOverlayOpen = isOpen;
 });
@@ -59,19 +77,26 @@ function loadQueue() {
 	});
 }
 
-function loadRecallAnnotations() {
-	void Promise.resolve(listArticleAnnotations(getReadingTransport(), [], 12))
-		.then((list) => {
-			recentAnnotations = Array.isArray(list) ? list : [];
+function loadRevisit() {
+	const seq = ++revisitSeq;
+	void Promise.resolve(listRevisitTakeaways(getReadingTransport(), new Date()))
+		.then((result) => {
+			if (seq !== revisitSeq) return;
+			revisitItems = result.items;
+			revisitTotal = result.totalCount;
+			revisitCapped = result.totalCountCapped;
 		})
 		.catch(() => {
-			recentAnnotations = [];
+			if (seq !== revisitSeq) return;
+			revisitItems = [];
+			revisitTotal = 0;
+			revisitCapped = false;
 		});
 }
 
 onMount(() => {
 	loadQueue();
-	loadRecallAnnotations();
+	loadRevisit();
 });
 
 function toReaderItem(item: ReadTodayQueueItem): ReaderArticleItem {
@@ -86,13 +111,104 @@ function toReaderItem(item: ReadTodayQueueItem): ReaderArticleItem {
 function handleOpenItem(index: number) {
 	if (readTodayQueue.items.length === 0) return;
 	openReaderOverlay({
-		surface: ReadingSurface.OTHER,
+		surface: ReadingSurface.TODAY_QUEUE,
 		items: readTodayQueue.items.map(toReaderItem),
 		currentIndex: index,
 		onArticlesRead: () => {
 			void readTodayQueue.refresh().catch(() => {});
 		},
 	});
+}
+
+function handleOpenRevisit(item: RevisitTakeawayView) {
+	openReaderOverlay({
+		surface: ReadingSurface.TODAY_REVISIT,
+		items: [
+			{
+				articleId: item.articleId,
+				url: item.articleUrl,
+				title: item.articleTitle,
+			},
+		],
+		currentIndex: 0,
+	});
+}
+
+async function removeRevisitRow(annotationId: string) {
+	// A load that started before this removal must not bring the row back.
+	revisitSeq++;
+	const index = revisitItems.findIndex((i) => i.annotationId === annotationId);
+	revisitItems = revisitItems.filter((i) => i.annotationId !== annotationId);
+	await tick();
+	const titles = revisitListEl?.querySelectorAll<HTMLElement>(
+		"[data-takeaway-open]",
+	);
+	const next =
+		titles && titles.length > 0
+			? titles[Math.min(index, titles.length - 1)]
+			: null;
+	(next ?? revisitHeadingEl)?.focus();
+}
+
+async function handleHide(item: RevisitTakeawayView) {
+	revisitError = null;
+	try {
+		await hideTakeawayFromRevisit(getReadingTransport(), item.annotationId);
+		liveMessage = "Hidden from revisit";
+		await removeRevisitRow(item.annotationId);
+	} catch {
+		revisitError = "Could not hide this takeaway.";
+	}
+}
+
+async function startResolve(item: RevisitTakeawayView) {
+	revisitError = null;
+	resolvingId = item.annotationId;
+	resolveNote = "";
+	await tick();
+	resolveInputEl?.focus();
+}
+
+function cancelResolve(returnFocusTo?: string) {
+	resolvingId = null;
+	resolveNote = "";
+	if (returnFocusTo) {
+		void tick().then(() => {
+			revisitListEl
+				?.querySelector<HTMLElement>(`[data-resolve-for="${returnFocusTo}"]`)
+				?.focus();
+		});
+	}
+}
+
+async function submitResolve(item: RevisitTakeawayView) {
+	if (isResolving) return;
+	isResolving = true;
+	revisitError = null;
+	try {
+		await resolveTakeawayQuestion(
+			getReadingTransport(),
+			item.annotationId,
+			resolveNote.trim(),
+		);
+		cancelResolve();
+		liveMessage = "Question marked as resolved";
+		await removeRevisitRow(item.annotationId);
+	} catch {
+		revisitError = "Could not resolve this question.";
+	} finally {
+		isResolving = false;
+	}
+}
+
+function revisitAugurHref(item: RevisitTakeawayView): string {
+	const themeId = item.themeIds[0];
+	const base = buildArticleAugurHref({
+		question: item.note || item.excerpt,
+		articleTitle: item.articleTitle,
+		articleId: item.articleId,
+	});
+	return themeId ? `${base}&themeId=${encodeURIComponent(themeId)}` : base;
 }
 
 async function handleRemove(item: ReadTodayQueueItem) {
@@ -122,9 +238,9 @@ async function handleRemove(item: ReadTodayQueueItem) {
 		<div class="today-rule" aria-hidden="true"></div>
 	</header>
 
-	<section class="today-section" aria-labelledby="read-today-heading">
+	<section class="today-section" aria-labelledby={readHeadingId}>
 		<div class="section-head">
-			<h2 id="read-today-heading" class="section-heading">Read today</h2>
+			<h2 id={readHeadingId} class="section-heading">Read today</h2>
 			<span class="section-count" data-testid="today-queue-count">
 				{readTodayQueue.items.length} / {readTodayQueue.cap}
 			</span>
@@ -207,48 +323,113 @@ async function handleRemove(item: ReadTodayQueueItem) {
 		{/if}
 	</section>
 
-	{#if recallItems.length > 0}
+	{#if revisitItems.length > 0 || revisitTotal > 0}
 		<section
 			class="today-section"
-			aria-labelledby="revisit-takeaways-heading"
+			aria-labelledby={revisitHeadingId}
 			data-testid="today-recall-section"
 		>
 			<div class="section-head">
-				<h2 id="revisit-takeaways-heading" class="section-heading">
+				<h2
+					id={revisitHeadingId}
+					class="section-heading"
+					tabindex="-1"
+					bind:this={revisitHeadingEl}
+				>
 					Revisit your takeaways
 				</h2>
-				<span class="section-count">{recallItems.length}</span>
+				<a
+					href="/knowledge/takeaways"
+					class="section-count section-count-link"
+					aria-label="All takeaways, {formatRevisitCount(revisitTotal, revisitCapped)}"
+					data-testid="today-recall-count"
+				>
+					{formatRevisitCount(revisitTotal, revisitCapped)}
+				</a>
 			</div>
-			<ul class="queue-list" data-testid="today-recall-list">
-				{#each recallItems as item (item.annotationId)}
-					<li class="recall-row" data-testid="today-recall-row">
-						<span class="row-kicker">{stanceLabel(item.stance)}</span>
-						{#if item.excerpt}
-							<blockquote class="recall-excerpt">{item.excerpt}</blockquote>
-						{/if}
-						{#if item.note}
-							<p class="recall-note">{item.note}</p>
-						{/if}
-						<div class="recall-actions">
-							<a
-								href={`/articles/${encodeURIComponent(item.articleId)}`}
-								class="recall-link"
+			{#if revisitError}
+				<p class="inline-error" role="alert" data-testid="today-recall-error">
+					{revisitError}
+				</p>
+			{/if}
+			{#if revisitItems.length === 0}
+				<p class="empty-sentence recall-empty" data-testid="today-recall-empty">
+					Nothing to revisit today.
+				</p>
+			{:else}
+				<ul class="queue-list" data-testid="today-recall-list" bind:this={revisitListEl}>
+					{#each revisitItems as item (item.annotationId)}
+						{@const title = sourceTitleOf(item.articleTitle, item.articleUrl)}
+						<li class="recall-row" data-testid="today-recall-row">
+							<TakeawayEntry
+								stance={item.stance}
+								note={item.note}
+								excerpt={item.excerpt}
+								{title}
+								sourceLabel={sourceLabelOf("", item.articleUrl)}
+								reason={revisitReasonLabel(item)}
+								onOpen={() => handleOpenRevisit(item)}
 							>
-								Open article
-							</a>
-							<a
-								href={buildArticleAugurHref({
-									question: item.note || item.excerpt,
-									articleId: item.articleId,
-								})}
-								class="recall-link"
-							>
-								Ask Augur
-							</a>
-						</div>
-					</li>
-				{/each}
-			</ul>
+								{#snippet actions()}
+									<a
+										href={revisitAugurHref(item)}
+										aria-label={`Ask Augur about "${title}"`}
+									>
+										Ask Augur
+									</a>
+									<button
+										type="button"
+										aria-label={`Hide "${title}" from revisit`}
+										onclick={() => void handleHide(item)}
+									>
+										Hide
+									</button>
+									{#if item.stance === AnnotationStance.QUESTION && !item.resolvedAt}
+										<button
+											type="button"
+											data-resolve-for={item.annotationId}
+											aria-label={`Resolve "${title}"`}
+											aria-expanded={resolvingId === item.annotationId}
+											onclick={() => void startResolve(item)}
+										>
+											Resolve
+										</button>
+									{/if}
+								{/snippet}
+							</TakeawayEntry>
+							{#if resolvingId === item.annotationId}
+								<form
+									class="resolve-form"
+									onsubmit={(e) => {
+										e.preventDefault();
+										void submitResolve(item);
+									}}
+								>
+									<input
+										type="text"
+										class="resolve-input"
+										aria-label="Resolution note"
+										placeholder="How was it answered?"
+										maxlength={MAX_CURATION_TEXT_LENGTH}
+										bind:value={resolveNote}
+										bind:this={resolveInputEl}
+									/>
+									<button type="submit" class="resolve-btn" disabled={isResolving}>
+										Save
+									</button>
+									<button
+										type="button"
+										class="resolve-btn"
+										onclick={() => cancelResolve(item.annotationId)}
+									>
+										Cancel
+									</button>
+								</form>
+							{/if}
+						</li>
+					{/each}
+				</ul>
+			{/if}
 		</section>
 	{/if}
 </div>
@@ -525,46 +706,65 @@ async function handleRemove(item: ReadTodayQueueItem) {
 	}
 
 	.recall-row {
-		padding: 0.75rem 0;
+		padding: 0.75rem 0 0;
 		border-bottom: 1px solid var(--surface-border);
-		display: flex;
-		flex-direction: column;
-		gap: 0.25rem;
 	}
 
-	.recall-excerpt {
-		margin: 0;
-		padding-left: 0.65rem;
-		border-left: 2px solid var(--surface-border);
-		font-size: 0.88rem;
-		line-height: 1.5;
-		color: var(--alt-slate);
-		overflow-wrap: anywhere;
+	.recall-empty {
+		padding: 1rem 0;
+		border-bottom: 1px solid var(--surface-border);
 	}
 
-	.recall-note {
-		margin: 0;
-		font-size: 0.95rem;
-		line-height: 1.45;
-		color: var(--alt-charcoal);
-		overflow-wrap: anywhere;
+	.section-heading:focus-visible {
+		outline: 2px solid var(--alt-primary);
+		outline-offset: 2px;
 	}
 
-	.recall-actions {
-		display: flex;
-		gap: 1rem;
-		flex-wrap: wrap;
-	}
-
-	.recall-link {
+	.section-count-link {
 		display: inline-flex;
 		align-items: center;
 		min-height: 44px;
-		font-family: var(--font-mono);
-		font-size: 0.72rem;
-		color: var(--alt-primary);
+		margin: -0.6rem 0 -0.5rem;
+		padding: 0 0.2rem;
 		text-decoration: underline;
 		text-underline-offset: 0.2em;
+	}
+
+	.resolve-form {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.5rem;
+		padding-bottom: 0.75rem;
+	}
+
+	.resolve-input {
+		flex: 1 1 14rem;
+		min-height: 44px;
+		padding: 0 0.6rem;
+		border: 1px solid var(--surface-border);
+		border-radius: 0;
+		background: transparent;
+		font-family: var(--font-body);
+		font-size: 0.9rem;
+		color: var(--alt-charcoal);
+	}
+
+	.resolve-btn {
+		min-height: 44px;
+		padding: 0 0.9rem;
+		border: 1px solid var(--alt-charcoal);
+		border-radius: 0;
+		background: transparent;
+		font-family: var(--font-mono);
+		font-size: 0.72rem;
+		color: var(--alt-charcoal);
+		cursor: pointer;
+		touch-action: manipulation;
+	}
+
+	.resolve-btn:disabled {
+		opacity: 0.5;
 	}
 
 	@keyframes pulse {

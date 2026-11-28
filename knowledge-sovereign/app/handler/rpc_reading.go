@@ -93,7 +93,7 @@ func (h *SovereignHandler) ListReadingSourcesInWindow(
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("to timestamp must not be before from"))
 	}
 
-	sources, err := h.readDB.ListReadingSourcesInWindow(ctx, userID, from, to)
+	sources, err := h.readDB.ListReadingSourcesInWindow(ctx, userID, from, to, int(msg.GetLimit()), msg.GetNewestFirst())
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("ListReadingSourcesInWindow: %w", err))
 	}

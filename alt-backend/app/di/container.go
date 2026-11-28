@@ -1,6 +1,7 @@
 package di
 
 import (
+	"alt/config"
 	connectmiddleware "alt/connect/v2/middleware"
 	"alt/orchestrator/connect/v2/articles"
 	"alt/orchestrator/driver/preprocessor_connect"
@@ -223,6 +224,13 @@ type ApplicationComponents struct {
 	CurateThemeItemUsecase           *reading_curation_usecase.CurateThemeItemUsecase
 	RemoveThemeCurationUsecase       *reading_curation_usecase.RemoveThemeCurationUsecase
 	ListThemeCurationsUsecase        *reading_curation_usecase.ListThemeCurationsUsecase
+	ListRevisitTakeawaysUsecase      *reading_curation_usecase.ListRevisitTakeawaysUsecase
+	ListTakeawaysUsecase             *reading_curation_usecase.ListTakeawaysUsecase
+	HideTakeawayUsecase              *reading_curation_usecase.HideTakeawayUsecase
+	ResolveTakeawayQuestionUsecase   *reading_curation_usecase.ResolveTakeawayQuestionUsecase
+	ListArticleConnectionsUsecase    *reading_curation_usecase.ListArticleConnectionsUsecase
+	JudgeArticleConnectionUsecase    *reading_curation_usecase.JudgeArticleConnectionUsecase
+	ReadingConnections               config.ReadingConnections
 	CreateSummaryVersionUsecase      *create_summary_version_usecase.CreateSummaryVersionUsecase
 	FeatureFlagGateway               *feature_flag_gateway.Gateway
 	KnowledgeBackfillUsecase         *knowledge_backfill_usecase.Usecase

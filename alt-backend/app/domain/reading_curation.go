@@ -25,6 +25,8 @@ const (
 var (
 	ErrInvalidAnnotationInput = errors.New("invalid annotation input")
 	ErrInvalidCurationInput   = errors.New("invalid theme curation input")
+	// ErrTakeawayNotFound covers missing, deleted and not-owned takeaways alike.
+	ErrTakeawayNotFound = errors.New("takeaway not found")
 )
 
 // AnnotationStance classifies the user's epistemic reaction to an article takeaway.
@@ -82,6 +84,12 @@ type ArticleAnnotation struct {
 	Excerpt      string
 	Note         string
 	CreatedAt    time.Time
+
+	// HiddenAt removes the takeaway from the revisit selection only.
+	HiddenAt *time.Time
+	// ResolvedAt marks a QUESTION takeaway as answered.
+	ResolvedAt     *time.Time
+	ResolutionNote string
 }
 
 // ThemeCuration is a pure domain representation of one user theme co-creation action.

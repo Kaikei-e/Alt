@@ -156,3 +156,48 @@ LIMIT $2`
 	}
 	return themes, nil
 }
+
+// ReadingArticleThemes lists the themes an article currently belongs to.
+type ReadingArticleThemes struct {
+	ArticleID uuid.UUID
+	ThemeIDs  []uuid.UUID
+}
+
+// ListReadingThemeIdsForArticles returns, per article, the themes whose
+// current version contains it. UpsertReadingThemeVersion prunes
+// reading_theme_members to each theme's latest version, so a membership row is
+// current by construction; the join on reading_themes drops orphans.
+func (r *Repository) ListReadingThemeIdsForArticles(ctx context.Context, userID uuid.UUID, articleIDs []uuid.UUID) ([]ReadingArticleThemes, error) {
+	if len(articleIDs) == 0 {
+		return nil, nil
+	}
+	const q = `
+SELECT m.article_id, m.theme_id
+FROM reading_theme_members m
+JOIN reading_themes t ON t.user_id = m.user_id AND t.theme_id = m.theme_id
+WHERE m.user_id = $1
+  AND m.article_id = ANY($2::uuid[])
+ORDER BY m.article_id ASC, m.theme_id ASC`
+	rows, err := r.pool.Query(ctx, q, userID, articleIDs)
+	if err != nil {
+		return nil, fmt.Errorf("ListReadingThemeIdsForArticles: %w", err)
+	}
+	defer rows.Close()
+
+	var result []ReadingArticleThemes
+	for rows.Next() {
+		var articleID, themeID uuid.UUID
+		if err := rows.Scan(&articleID, &themeID); err != nil {
+			return nil, fmt.Errorf("ListReadingThemeIdsForArticles scan: %w", err)
+		}
+		if n := len(result); n > 0 && result[n-1].ArticleID == articleID {
+			result[n-1].ThemeIDs = append(result[n-1].ThemeIDs, themeID)
+			continue
+		}
+		result = append(result, ReadingArticleThemes{ArticleID: articleID, ThemeIDs: []uuid.UUID{themeID}})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("ListReadingThemeIdsForArticles rows: %w", err)
+	}
+	return result, nil
+}

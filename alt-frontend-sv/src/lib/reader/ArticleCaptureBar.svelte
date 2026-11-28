@@ -12,9 +12,9 @@ import {
 	buildArticleAugurHref,
 	clampMicroText,
 	MAX_CURATION_TEXT_LENGTH,
-	stanceLabel,
 } from "#lib/reading/curation-helpers.js";
 import { isUuid } from "#lib/reading/reading-events.js";
+import TakeawayEntry from "#lib/reading/TakeawayEntry.svelte";
 
 interface Props {
 	articleId: string | null;
@@ -22,6 +22,10 @@ interface Props {
 }
 
 const { articleId, articleTitle = null }: Props = $props();
+
+const uid = $props.id();
+const excerptId = `${uid}-excerpt`;
+const noteId = `${uid}-note`;
 
 const validArticleId = $derived(isUuid(articleId) ? articleId : null);
 
@@ -161,13 +165,13 @@ function augurHrefFor(ann: ArticleAnnotationItem): string {
 		data-testid="article-capture-bar"
 	>
 		<div class="capture-header">
-			<span class="capture-kicker">Takeaway</span>
+			<h2 class="capture-heading">Add a takeaway</h2>
 			<div class="stance-row" role="group" aria-label="Capture stance">
 				{#each ANNOTATION_STANCE_OPTIONS as opt (opt.stance)}
 					<button
 						type="button"
-						class="stance-pill"
-						class:stance-pill--active={activeStance === opt.stance}
+						class="stance-segment"
+						class:stance-segment--active={activeStance === opt.stance}
 						aria-pressed={activeStance === opt.stance}
 						onclick={() => selectStance(opt.stance)}
 					>
@@ -188,7 +192,7 @@ function augurHrefFor(ann: ArticleAnnotationItem): string {
 			>
 				<div class="composer-field">
 					<div class="composer-field-head">
-						<label for="capture-excerpt" class="field-label">Quote (optional)</label>
+						<label for={excerptId} class="field-label">Quote (optional)</label>
 						<button
 							type="button"
 							class="quiet-action"
@@ -198,7 +202,7 @@ function augurHrefFor(ann: ArticleAnnotationItem): string {
 						</button>
 					</div>
 					<textarea
-						id="capture-excerpt"
+						id={excerptId}
 						class="field-input"
 						rows={2}
 						maxlength={MAX_CURATION_TEXT_LENGTH}
@@ -208,9 +212,9 @@ function augurHrefFor(ann: ArticleAnnotationItem): string {
 				</div>
 
 				<div class="composer-field">
-					<label for="capture-note" class="field-label">1-line note</label>
+					<label for={noteId} class="field-label">1-line note</label>
 					<input
-						id="capture-note"
+						id={noteId}
 						type="text"
 						class="field-input"
 						maxlength={MAX_CURATION_TEXT_LENGTH}
@@ -248,9 +252,12 @@ function augurHrefFor(ann: ArticleAnnotationItem): string {
 			<ul class="takeaway-list" data-testid="article-takeaway-list">
 				{#each annotations as ann (ann.annotationId)}
 					<li class="takeaway-item">
-						<div class="takeaway-head">
-							<span class="takeaway-stance">{stanceLabel(ann.stance)}</span>
-							<div class="takeaway-actions">
+						<TakeawayEntry
+							stance={ann.stance}
+							note={ann.note}
+							excerpt={ann.excerpt}
+						>
+							{#snippet actions()}
 								<a href={augurHrefFor(ann)} class="quiet-action">Ask Augur</a>
 								<button
 									type="button"
@@ -260,14 +267,8 @@ function augurHrefFor(ann: ArticleAnnotationItem): string {
 								>
 									Remove
 								</button>
-							</div>
-						</div>
-						{#if ann.excerpt}
-							<blockquote class="takeaway-excerpt">{ann.excerpt}</blockquote>
-						{/if}
-						{#if ann.note}
-							<p class="takeaway-note">{ann.note}</p>
-						{/if}
+							{/snippet}
+						</TakeawayEntry>
 					</li>
 				{/each}
 			</ul>
@@ -292,25 +293,27 @@ function augurHrefFor(ann: ArticleAnnotationItem): string {
 		gap: 0.5rem;
 	}
 
-	.capture-kicker {
-		font-family: var(--font-mono);
-		font-size: 0.72rem;
+	.capture-heading {
+		margin: 0;
+		font-family: var(--font-body);
+		font-size: 0.78rem;
 		font-weight: 600;
-		letter-spacing: 0.08em;
+		letter-spacing: 0.06em;
 		text-transform: uppercase;
-		color: var(--alt-slate, #666666);
+		color: var(--alt-charcoal, #1a1a1a);
 	}
 
 	.stance-row {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 0.35rem;
 	}
 
-	.stance-pill {
+	.stance-segment {
 		min-height: 44px;
 		padding: 0 0.75rem;
-		border: 1px solid var(--surface-border, #c8c8c8);
+		margin-left: -1px;
+		border: 1px solid var(--alt-charcoal, #1a1a1a);
+		border-radius: 0;
 		background: transparent;
 		font-family: var(--font-mono);
 		font-size: 0.72rem;
@@ -319,17 +322,17 @@ function augurHrefFor(ann: ArticleAnnotationItem): string {
 		touch-action: manipulation;
 	}
 
-	.stance-pill--active {
-		border-color: var(--alt-charcoal, #1a1a1a);
+	.stance-segment:first-child {
+		margin-left: 0;
+	}
+
+	.stance-segment--active {
 		background: var(--alt-charcoal, #1a1a1a);
 		color: var(--surface-bg, #faf9f7);
 	}
 
 	.capture-composer {
 		margin-top: 0.75rem;
-		padding: 0.75rem;
-		border: 1px solid var(--surface-border, #c8c8c8);
-		background: var(--surface-2, #f5f4f1);
 		display: flex;
 		flex-direction: column;
 		gap: 0.65rem;
@@ -428,47 +431,7 @@ function augurHrefFor(ann: ArticleAnnotationItem): string {
 	}
 
 	.takeaway-item {
-		padding: 0.65rem 0;
+		padding: 0.65rem 0 0;
 		border-top: 1px solid var(--surface-border, #c8c8c8);
-	}
-
-	.takeaway-head {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 0.5rem;
-	}
-
-	.takeaway-stance {
-		font-family: var(--font-mono);
-		font-size: 0.68rem;
-		font-weight: 600;
-		letter-spacing: 0.06em;
-		text-transform: uppercase;
-		color: var(--alt-primary, #2f4f4f);
-	}
-
-	.takeaway-actions {
-		display: flex;
-		align-items: center;
-		gap: 0.75rem;
-	}
-
-	.takeaway-excerpt {
-		margin: 0.25rem 0 0;
-		padding-left: 0.65rem;
-		border-left: 2px solid var(--surface-border, #c8c8c8);
-		font-size: 0.88rem;
-		line-height: 1.5;
-		color: var(--alt-slate, #666666);
-		overflow-wrap: anywhere;
-	}
-
-	.takeaway-note {
-		margin: 0.35rem 0 0;
-		font-size: 0.94rem;
-		line-height: 1.5;
-		color: var(--alt-charcoal, #1a1a1a);
-		overflow-wrap: anywhere;
 	}
 </style>
