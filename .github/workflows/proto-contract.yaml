@@ -859,6 +859,8 @@ jobs:
         # Consumer contract tests only import pytest, httpx, and pact-python;
         # pruning heavy ML/app deps avoids downloading PyTorch & Transformers
         # while keeping every package hash-pinned to uv.lock.
+        # --no-config prevents uv from merging unpinned [tool.uv]
+        # constraint-dependencies from pyproject.toml under --require-hashes.
         working-directory: recap-evaluator
         env:
           REQUIREMENTS: ${{ runner.temp }}/recap-evaluator-contract-reqs.txt
@@ -877,8 +879,8 @@ jobs:
             --prune ruff --prune pyrefly \
             --output-file "$REQUIREMENTS"
           uv venv --quiet --python 3.14 .venv
-          uv pip install --quiet --python .venv/bin/python \
-            --require-hashes --requirement "$REQUIREMENTS"
+          uv pip sync --no-config --quiet --python .venv/bin/python \
+            --require-hashes "$REQUIREMENTS"
 
       - name: Run recap-evaluator consumer tests
         working-directory: recap-evaluator
@@ -895,6 +897,8 @@ jobs:
         # Consumer contract tests only import pytest, httpx, and pact-python;
         # exporting --only-dev skips LangGraph, psycopg, and Starlette while
         # keeping every package hash-pinned to uv.lock.
+        # --no-config prevents uv from merging unpinned [tool.uv]
+        # constraint-dependencies from pyproject.toml under --require-hashes.
         working-directory: acolyte-orchestrator
         env:
           REQUIREMENTS: ${{ runner.temp }}/acolyte-orchestrator-contract-reqs.txt
@@ -903,8 +907,8 @@ jobs:
             --prune ruff --prune pyrefly --prune bandit --prune hypothesis \
             --output-file "$REQUIREMENTS"
           uv venv --quiet --python 3.14 .venv
-          uv pip install --quiet --python .venv/bin/python \
-            --require-hashes --requirement "$REQUIREMENTS"
+          uv pip sync --no-config --quiet --python .venv/bin/python \
+            --require-hashes "$REQUIREMENTS"
 
       - name: Run acolyte-orchestrator consumer tests
         working-directory: acolyte-orchestrator

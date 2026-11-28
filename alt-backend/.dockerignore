@@ -19,8 +19,12 @@ README.md
 **/pacts/
 **/mocks/
 **/_reports/
-coverage.*
-**/coverage.*
+coverage.out
+coverage.html
+coverage.txt
+**/coverage.out
+**/coverage.html
+**/coverage.txt
 
 # Historical sibling module (not copied by Dockerfile.backend)
 sidecar-proxy/

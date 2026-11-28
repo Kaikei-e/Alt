@@ -19,7 +19,9 @@ Thumbs.db
 .mypy_cache/
 **/.mypy_cache/
 .coverage
-coverage.*
+.coverage.*
+coverage.xml
+coverage.json
 htmlcov/
 
 # Tests & pacts

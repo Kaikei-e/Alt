@@ -20,6 +20,7 @@ src/test/
 **/*.test.js
 **/*.spec.js
 playwright.config.ts
+playwright.readme.config.ts
 playwright-report/
 test-results/
 

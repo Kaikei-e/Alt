@@ -20,8 +20,12 @@ README.md
 **/mocks/
 **/_reports/
 *.log
-coverage.*
-**/coverage.*
+coverage.out
+coverage.html
+coverage.txt
+**/coverage.out
+**/coverage.html
+**/coverage.txt
 
 # Local secrets & env
 .env

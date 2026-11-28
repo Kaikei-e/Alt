@@ -18,8 +18,12 @@ README.md
 **/testdata/
 **/pacts/
 **/mocks/
-coverage.*
-**/coverage.*
+coverage.out
+coverage.html
+coverage.txt
+**/coverage.out
+**/coverage.html
+**/coverage.txt
 
 # Local secrets & env
 .env

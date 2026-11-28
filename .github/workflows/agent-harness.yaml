@@ -125,8 +125,8 @@ jobs:
             --prune torch --prune sentence-transformers \
             --project news-creator/app --output-file "$REQUIREMENTS"
           "$uv" venv --quiet --python "$(command -v python)" news-creator/app/.venv
-          "$uv" pip install --quiet --python news-creator/app/.venv/bin/python \
-            --require-hashes --requirement "$REQUIREMENTS"
+          "$uv" pip sync --no-config --quiet --python news-creator/app/.venv/bin/python \
+            --require-hashes "$REQUIREMENTS"
 
       - name: Resolve lint base
         id: lint_base

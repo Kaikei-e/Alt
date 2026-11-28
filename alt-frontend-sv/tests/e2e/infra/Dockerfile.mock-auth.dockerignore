@@ -1,0 +1,11 @@
+*
+!package.json
+!bun.lock
+!tests/e2e/infra/mock-server.ts
+!tests/e2e/infra/data/
+!tests/e2e/infra/data/**
+!tests/e2e/infra/handlers/
+!tests/e2e/infra/handlers/**
+!tests/e2e/infra/types/
+!tests/e2e/infra/types/**
+**/*.test.ts

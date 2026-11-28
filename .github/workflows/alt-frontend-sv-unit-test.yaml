@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'alt-frontend-sv/**'
+      - 'nginx/conf.d/default.conf'
       - 'scripts/lint/frontend.sh'
       - 'scripts/altharness/internal/lang/frontend.go'
       - 'scripts/altharness/alt-harness'
@@ -16,6 +17,7 @@ on:
     branches: [main]
     paths:
       - 'alt-frontend-sv/**'
+      - 'nginx/conf.d/default.conf'
       - 'scripts/lint/frontend.sh'
       - 'scripts/altharness/internal/lang/frontend.go'
       - 'scripts/altharness/alt-harness'
@@ -48,8 +50,10 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 1
+          # nginx is included for src/lib/server/nginx-connect-streaming-config.test.ts.
           sparse-checkout: |
             alt-frontend-sv
+            nginx
             scripts/lint
             scripts/altharness
           sparse-checkout-cone-mode: true
