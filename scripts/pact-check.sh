@@ -371,10 +371,14 @@ STEPS_CONSUMER=(
   # publish block then picks the pact file whose .consumer.name is its own.
   "Go: alt-backend datahub consumer|go|alt-backend/app|CGO_ENABLED=1 go test -tags=contract ./shared/gateway/datahub_gateway/contract/ -v"
   "Go: alt-harvester datahub consumer|go|alt-backend/app|CGO_ENABLED=1 go test -tags=contract ./shared/gateway/datahub_gateway/contract/ -v"
-  "Go: pre-processor consumer|go|pre-processor/app|CGO_ENABLED=1 go test -tags=contract ./driver/contract/ -v"
-  "Go: rag-orchestrator consumer|go|rag-orchestrator|CGO_ENABLED=1 go test -tags=contract ./internal/adapter/contract/ -v"
-  "Go: search-indexer consumer|go|search-indexer/app|CGO_ENABLED=1 go test -tags=contract ./driver/contract/ -v"
-  "Go: mq-hub consumer|go|mq-hub/app|CGO_ENABLED=1 go test -tags=contract ./driver/contract/ -v"
+  # These four Go services keep consumer tests and TestVerify* provider
+  # verification tests in the same contract package. Skip TestVerify* here so
+  # Stage 1 (--role consumer) never executes provider verifications before all
+  # consumer pacts are published (ADR-001052).
+  "Go: pre-processor consumer|go|pre-processor/app|CGO_ENABLED=1 go test -tags=contract -skip '^TestVerify' ./driver/contract/ -v"
+  "Go: rag-orchestrator consumer|go|rag-orchestrator|CGO_ENABLED=1 go test -tags=contract -skip '^TestVerify' ./internal/adapter/contract/ -v"
+  "Go: search-indexer consumer|go|search-indexer/app|CGO_ENABLED=1 go test -tags=contract -skip '^TestVerify' ./driver/contract/ -v"
+  "Go: mq-hub consumer|go|mq-hub/app|CGO_ENABLED=1 go test -tags=contract -skip '^TestVerify' ./driver/contract/ -v"
   "Go: alt-butterfly-facade consumer|go|alt-butterfly-facade|CGO_ENABLED=1 go test -tags=contract ./internal/handler/contract/ -v"
   "Go: altctl sovereign consumer|go|altctl|CGO_ENABLED=1 go test -tags=contract ./internal/sovereignclient/contract/ -v"
   "Rust: recap-worker consumer|cargo|recap-worker/recap-worker|cargo test --lib contract -- --ignored"

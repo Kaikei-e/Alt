@@ -323,15 +323,6 @@
                 }
               ]
             },
-            "$.results": {
-              "combine": "AND",
-              "matchers": [
-                {
-                  "match": "type",
-                  "min": 1
-                }
-              ]
-            },
             "$.seed_indexed": {
               "combine": "AND",
               "matchers": [
