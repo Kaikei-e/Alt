@@ -187,6 +187,16 @@ func testDeps() (*di.ApplicationComponents, *config.Config, *slog.Logger) {
 	curateThemeUsecase := reading_curation_usecase.NewCurateThemeItemUsecase(readingPorts, fixedNow)
 	removeThemeCurationUsecase := reading_curation_usecase.NewRemoveThemeCurationUsecase(readingPorts, fixedNow)
 	listThemeCurationsUsecase := reading_curation_usecase.NewListThemeCurationsUsecase(readingPorts)
+	takeawayPorts := fakeTakeawayTestPorts{}
+	listRevisitUsecase := reading_curation_usecase.NewListRevisitTakeawaysUsecase(reading_curation_usecase.RevisitDeps{
+		Takeaways: takeawayPorts, Themes: takeawayPorts, Articles: takeawayPorts, Now: fixedNow,
+	})
+	listTakeawaysUsecase := reading_curation_usecase.NewListTakeawaysUsecase(takeawayPorts, takeawayPorts, takeawayPorts)
+	hideTakeawayUsecase := reading_curation_usecase.NewHideTakeawayUsecase(readingPorts, takeawayPorts, fixedNow)
+	resolveTakeawayUsecase := reading_curation_usecase.NewResolveTakeawayQuestionUsecase(readingPorts, takeawayPorts, fixedNow)
+	connectionDeps := reading_curation_usecase.ConnectionsDeps{Now: fixedNow} // gate disabled: no ports needed
+	listConnectionsUsecase := reading_curation_usecase.NewListArticleConnectionsUsecase(connectionDeps)
+	judgeConnectionUsecase := reading_curation_usecase.NewJudgeArticleConnectionUsecase(connectionDeps)
 	setCapUsecase := subscription_usecase.NewSetSubscriptionDailyCapUsecase(fakeSubscriptionTestPort{})
 	inflowUsecase := feed_inflow_stats_usecase.NewFeedInflowStatsUsecase(fakeFeedInflowTestPorts{}, fakeFeedInflowTestPorts{})
 
@@ -206,6 +216,12 @@ func testDeps() (*di.ApplicationComponents, *config.Config, *slog.Logger) {
 			CurateThemeItemUsecase:         curateThemeUsecase,
 			RemoveThemeCurationUsecase:     removeThemeCurationUsecase,
 			ListThemeCurationsUsecase:      listThemeCurationsUsecase,
+			ListRevisitTakeawaysUsecase:    listRevisitUsecase,
+			ListTakeawaysUsecase:           listTakeawaysUsecase,
+			HideTakeawayUsecase:            hideTakeawayUsecase,
+			ResolveTakeawayQuestionUsecase: resolveTakeawayUsecase,
+			ListArticleConnectionsUsecase:  listConnectionsUsecase,
+			JudgeArticleConnectionUsecase:  judgeConnectionUsecase,
 			SetSubscriptionDailyCapUsecase: setCapUsecase,
 			FeedInflowStatsUsecase:         inflowUsecase,
 			Search:                         &di.SearchModule{},

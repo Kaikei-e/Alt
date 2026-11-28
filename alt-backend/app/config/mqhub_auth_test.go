@@ -67,8 +67,9 @@ func TestMQHubAuth_EnabledRequiresToken(t *testing.T) {
 				URL:        "https://pre-processor:9443",
 				ConnectURL: "https://pre-processor:9443",
 			},
-			WebPush:      WebPushConfig{PublicKey: "vapid-key"},
-			ReadingQueue: ReadingQueueConfig{Cap: 7, TTLHours: 48},
+			WebPush:            WebPushConfig{PublicKey: "vapid-key"},
+			ReadingQueue:       ReadingQueueConfig{Cap: 7, TTLHours: 48},
+			ReadingConnections: ReadingConnectionsConfig{Mode: "disabled"},
 			MQHub: MQHubConfig{
 				Enabled:    true,
 				ConnectURL: "http://mq-hub:9500",

@@ -129,6 +129,14 @@ describe("/knowledge Themes list page", () => {
 			.not.toBeInTheDocument();
 	});
 
+	it("links to the takeaway index from the page header", async () => {
+		vi.mocked(listThemes).mockResolvedValue([]);
+		render(Page);
+		await expect
+			.element(page.getByRole("link", { name: "All takeaways" }))
+			.toHaveAttribute("href", "/knowledge/takeaways");
+	});
+
 	it("renders empty state when no themes exist", async () => {
 		vi.mocked(listThemes).mockResolvedValueOnce([]);
 

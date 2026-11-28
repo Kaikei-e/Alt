@@ -79,10 +79,12 @@ type ReadOperations interface {
 	// Reading
 	GetActiveReadingQueue(ctx context.Context, userID uuid.UUID, asOf time.Time) ([]sovereign_db.ReadingQueueItem, error)
 	CountReadingSourcesSince(ctx context.Context, userID uuid.UUID, since time.Time) (int, error)
-	ListReadingSourcesInWindow(ctx context.Context, userID uuid.UUID, from, to time.Time) ([]sovereign_db.ReadingSource, error)
+	ListReadingSourcesInWindow(ctx context.Context, userID uuid.UUID, from, to time.Time, limit int, newestFirst bool) ([]sovereign_db.ReadingSource, error)
 	ListReadingThemes(ctx context.Context, userID uuid.UUID, limit int) ([]sovereign_db.ReadingTheme, error)
-	ListReadingAnnotations(ctx context.Context, userID uuid.UUID, articleIDs []uuid.UUID, limit int) ([]sovereign_db.ReadingAnnotation, error)
+	ListReadingAnnotations(ctx context.Context, userID uuid.UUID, params sovereign_db.ListReadingAnnotationsParams) ([]sovereign_db.ReadingAnnotation, error)
 	ListReadingThemeCurations(ctx context.Context, userID, themeID uuid.UUID, limit int) ([]sovereign_db.ReadingThemeCuration, error)
+	ListReadingThemeIdsForArticles(ctx context.Context, userID uuid.UUID, articleIDs []uuid.UUID) ([]sovereign_db.ReadingArticleThemes, error)
+	ListReadingConnections(ctx context.Context, userID uuid.UUID, originIDs []uuid.UUID, thresholdVersion int) ([]sovereign_db.ReadingConnection, []uuid.UUID, error)
 }
 
 // Compile-time check.

@@ -185,6 +185,7 @@ services:
       - SOVEREIGN_EVENT_AUTH=disabled
       - READING_QUEUE_CAP=7
       - READING_QUEUE_TTL_HOURS=48
+      - READING_CONNECTIONS_MODE=disabled
     depends_on:
       dev-secret-init:
         condition: service_completed_successfully

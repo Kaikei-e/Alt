@@ -31,6 +31,8 @@ func baseConfig() *Config {
 		Sovereign:    SovereignConfig{URL: "http://knowledge-sovereign:9500"},
 		WebPush:      WebPushConfig{PublicKey: "a-vapid-public-key-value", PrivateKey: "a-vapid-private-key-value", Subject: "mailto:ops@alt.example"},
 		ReadingQueue: ReadingQueueConfig{Cap: 7, TTLHours: 48},
+
+		ReadingConnections: ReadingConnectionsConfig{Mode: "disabled"},
 	}
 }
 
@@ -396,6 +398,14 @@ func TestValidateBinaryConfig(t *testing.T) {
 			verifyKeyValue: new(string), mutate: func(*Config) {}, wantErr: "BACKEND_TOKEN_VERIFY_KEY_FILE"},
 		{name: "backend rejects unset verify key file even when key field is pre-populated", validate: ValidateBackendConfig,
 			verifyKeyValue: new(string), mutate: func(c *Config) { c.Auth.BackendTokenPublicKey = verifyPub }, wantErr: "BACKEND_TOKEN_VERIFY_KEY_FILE"},
+		{name: "backend needs reading connections mode", validate: ValidateBackendConfig,
+			mutate: func(c *Config) { c.ReadingConnections = ReadingConnectionsConfig{} }, wantErr: "READING_CONNECTIONS_MODE"},
+		{name: "backend rejects incomplete enabled reading connections", validate: ValidateBackendConfig,
+			mutate: func(c *Config) { c.ReadingConnections = ReadingConnectionsConfig{Mode: "enabled"} }, wantErr: "READING_CONNECTIONS_REPRESENTATION"},
+		{name: "backend accepts complete enabled reading connections", validate: ValidateBackendConfig,
+			mutate: func(c *Config) {
+				c.ReadingConnections = ReadingConnectionsConfig{Mode: "enabled", Representation: "first_chunk", MinSimilarity: "0.8", ThresholdVersion: "1"}
+			}},
 		{name: "backend needs sovereign", validate: ValidateBackendConfig,
 			mutate: func(c *Config) { c.Sovereign.URL = "" }, wantErr: "SOVEREIGN_URL"},
 		{name: "backend accepts disabled sovereign in dev", validate: ValidateBackendConfig,

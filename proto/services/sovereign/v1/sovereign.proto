@@ -89,6 +89,8 @@ service KnowledgeSovereignService {
   rpc ListReadingThemes(ListReadingThemesRequest) returns (ListReadingThemesResponse);
   rpc ListReadingAnnotations(ListReadingAnnotationsRequest) returns (ListReadingAnnotationsResponse);
   rpc ListReadingThemeCurations(ListReadingThemeCurationsRequest) returns (ListReadingThemeCurationsResponse);
+  rpc ListReadingThemeIdsForArticles(ListReadingThemeIdsForArticlesRequest) returns (ListReadingThemeIdsForArticlesResponse);
+  rpc ListReadingConnections(ListReadingConnectionsRequest) returns (ListReadingConnectionsResponse);
 }
 
 // =============================================================================
@@ -839,6 +841,10 @@ message ListReadingSourcesInWindowRequest {
   string user_id = 1;
   google.protobuf.Timestamp from = 2;
   google.protobuf.Timestamp to = 3;
+  // 0 means no limit.
+  int32 limit = 4;
+  // False orders by first_read_at ascending; true orders newest first.
+  bool newest_first = 5;
 }
 
 message ListReadingSourcesInWindowResponse {
@@ -871,6 +877,11 @@ message ListReadingAnnotationsRequest {
   repeated string article_ids = 2;
   // 0 uses the server default limit.
   int32 limit = 3;
+  // Keyset cursor for created_at DESC, annotation_id ASC ordering. Both cursor fields are set or both empty.
+  optional google.protobuf.Timestamp cursor_created_at = 4;
+  string cursor_annotation_id = 5;
+  // Optional filter restricting results to these annotation ids.
+  repeated string annotation_ids = 6;
 }
 
 message ReadingAnnotationEntry {
@@ -880,10 +891,52 @@ message ReadingAnnotationEntry {
   string excerpt = 4;
   string note = 5;
   google.protobuf.Timestamp created_at = 6;
+  optional google.protobuf.Timestamp hidden_at = 7;
+  optional google.protobuf.Timestamp resolved_at = 8;
+  string resolution_note = 9;
 }
 
 message ListReadingAnnotationsResponse {
   repeated ReadingAnnotationEntry annotations = 1;
+}
+
+message ListReadingThemeIdsForArticlesRequest {
+  string user_id = 1;
+  repeated string article_ids = 2;
+}
+
+message ArticleThemeIds {
+  string article_id = 1;
+  repeated string theme_ids = 2;
+}
+
+message ListReadingThemeIdsForArticlesResponse {
+  repeated ArticleThemeIds entries = 1;
+}
+
+message ReadingConnectionEntry {
+  string origin_article_id = 1;
+  string target_article_id = 2;
+  int32 threshold_version = 3;
+  double similarity = 4;
+  string representation = 5;
+  int32 rank = 6;
+  google.protobuf.Timestamp proposed_at = 7;
+  // One of "", "connected", "not_connected".
+  string judgment = 8;
+  optional google.protobuf.Timestamp judged_at = 9;
+}
+
+message ListReadingConnectionsRequest {
+  string user_id = 1;
+  repeated string origin_article_ids = 2;
+  int32 threshold_version = 3;
+}
+
+message ListReadingConnectionsResponse {
+  repeated ReadingConnectionEntry connections = 1;
+  // Origins that have a connections_evaluated record at this threshold version.
+  repeated string evaluated_origin_article_ids = 2;
 }
 
 message ListReadingThemeCurationsRequest {

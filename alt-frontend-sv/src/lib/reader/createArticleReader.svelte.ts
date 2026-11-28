@@ -7,7 +7,6 @@ import {
 	isQueueSuccessOutcome,
 	QueueArticleOutcome,
 } from "#lib/connect/reading.js";
-import { useArticleEndBranches } from "#lib/hooks/useArticleEndBranches.svelte.js";
 import { useSummarize } from "#lib/hooks/useSummarize.svelte.js";
 import { createSummarySpeech } from "#lib/hooks/useSummarySpeech.svelte.js";
 import {
@@ -70,7 +69,6 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 	let foregroundRetrySpent = false;
 	let contentRetryTimer: ReturnType<typeof setTimeout> | null = null;
 	let contentToken = 0;
-	let branchesLoadedFor: string | null = null;
 	let openedEmittedFor: string | null = null;
 	let queueRefreshAttempted = false;
 	let isTogglingQueue = $state(false);
@@ -78,7 +76,6 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 
 	const summarizer = useSummarize();
 	const speech = createSummarySpeech();
-	const endBranches = useArticleEndBranches();
 
 	const effectiveArticleId = $derived(
 		suppliedArticleId || fetchedArticleId || null,
@@ -510,18 +507,6 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 		}
 	});
 
-	// Load end branches once per resolved articleId.
-	$effect(() => {
-		const id = effectiveArticleId;
-		if (!id) {
-			branchesLoadedFor = null;
-			return;
-		}
-		if (branchesLoadedFor === id) return;
-		branchesLoadedFor = id;
-		void endBranches.load(`article:${id}`);
-	});
-
 	// Attach reading-session instrumentation once the body and sentinel are mounted.
 	$effect(() => {
 		if (
@@ -637,9 +622,6 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 		},
 		get speechStatusText() {
 			return speechStatusText;
-		},
-		get endBranches() {
-			return endBranches;
 		},
 		get articleBodyEl() {
 			return articleBodyEl;

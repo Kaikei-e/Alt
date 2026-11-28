@@ -30,6 +30,8 @@ type Config struct {
 	WebPush       WebPushConfig       `json:"web_push"`
 	ReadingQueue  ReadingQueueConfig  `json:"reading_queue"`
 
+	ReadingConnections ReadingConnectionsConfig `json:"reading_connections"`
+
 	// AppEnv drives the remaining environment-keyed checks (e.g. Knowledge
 	// Sovereign wiring, AUTH_HUB_URL scheme). It must be one of
 	// appEnvValues: an unrecognised value is rejected rather than degrading to

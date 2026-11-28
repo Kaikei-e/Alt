@@ -94,6 +94,12 @@ const (
 	EventReadingAnnotationDeleted   = "reading.annotation_deleted.v1"
 	EventReadingThemeItemCurated    = "reading.theme_item_curated.v1"
 	EventReadingThemeCurationRemove = "reading.theme_curation_removed.v1"
+
+	EventReadingAnnotationHidden     = "reading.annotation_hidden.v1"
+	EventReadingAnnotationResolved   = "reading.annotation_resolved.v1"
+	EventReadingConnectionProposed   = "reading.connection_proposed.v1"
+	EventReadingConnectionsEvaluated = "reading.connections_evaluated.v1"
+	EventReadingConnectionJudged     = "reading.connection_judged.v1"
 )
 
 // Dedupe key namespaces for AppendKnowledgeEvent. Each producer MUST use

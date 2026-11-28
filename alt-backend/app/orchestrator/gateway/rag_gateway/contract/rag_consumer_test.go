@@ -17,6 +17,7 @@ import (
 	"alt/adapter/augur_adapter"
 	"alt/orchestrator/gateway/rag_gateway"
 	"alt/orchestrator/port/rag_integration_port"
+	"alt/orchestrator/port/reading_connection_port"
 
 	"github.com/pact-foundation/pact-go/v2/consumer"
 	"github.com/pact-foundation/pact-go/v2/matchers"
@@ -213,4 +214,148 @@ func TestRetrieveContextContract(t *testing.T) {
 			return nil
 		})
 	require.NoError(t, err)
+}
+
+const (
+	similaritySeedID  = "6f1a2f7e-1f1e-4c2a-9a3e-5b6c7d8e9f01"
+	similarityCandID  = "7a2b3c4d-1f1e-4c2a-9a3e-5b6c7d8e9f02"
+	similarityUserID  = "11111111-2222-3333-4444-555555555555"
+	similarityPath    = "/internal/rag/candidate-similarity"
+	similarityRepFull = "chunk_mean"
+)
+
+func similarityRequest(userID string) consumer.Request {
+	return consumer.Request{
+		Method:  "POST",
+		Path:    matchers.String(similarityPath),
+		Headers: jsonRequestHeaders(),
+		Body: matchers.MapMatcher{
+			"seed_article_id":       matchers.Regex(similaritySeedID, uuidLikePattern),
+			"candidate_article_ids": matchers.EachLike(matchers.String(similarityCandID), 1),
+			"representation":        matchers.String(similarityRepFull),
+			"user_id":               matchers.String(userID),
+		},
+	}
+}
+
+func newSimilarityGateway(config consumer.MockServerConfig) (*rag_gateway.CandidateSimilarityGateway, error) {
+	return rag_gateway.NewCandidateSimilarityGateway(
+		fmt.Sprintf("http://%s:%d", config.Host, config.Port),
+		rag_gateway.WithBearerToken(testRagAPIToken),
+	)
+}
+
+func TestCandidateSimilarityContract_Scored(t *testing.T) {
+	mockProvider := newRagOrchestratorPact(t)
+
+	err := mockProvider.
+		AddInteraction().
+		Given("rag-orchestrator scores candidates for an indexed seed article").
+		UponReceiving("a CandidateSimilarity request from alt-backend for an indexed seed").
+		WithCompleteRequest(similarityRequest(similarityUserID)).
+		WithCompleteResponse(consumer.Response{
+			Status:  200,
+			Headers: jsonResponseHeaders(),
+			Body: matchers.MapMatcher{
+				"seed_indexed":                 matchers.Like(true),
+				"candidates_without_embedding": matchers.Like(1),
+				"results": matchers.EachLike(map[string]interface{}{
+					"article_id": matchers.Like(similarityCandID),
+					"similarity": matchers.Like(0.91),
+				}, 1),
+			},
+		}).
+		ExecuteTest(t, func(config consumer.MockServerConfig) error {
+			gw, err := newSimilarityGateway(config)
+			if err != nil {
+				return err
+			}
+			got, err := gw.FindSimilarAmong(context.Background(), similarityUserID, similaritySeedID, []string{similarityCandID}, similarityRepFull)
+			if err != nil {
+				return err
+			}
+			assert.True(t, got.SeedIndexed)
+			assert.Equal(t, 1, got.CandidatesWithoutEmbedding)
+			require.Len(t, got.Results, 1)
+			assert.NotEmpty(t, got.Results[0].ArticleID)
+			assert.InDelta(t, 0.91, got.Results[0].Similarity, 0.5)
+			return nil
+		})
+	require.NoError(t, err)
+}
+
+func TestCandidateSimilarityContract_SeedNotIndexed(t *testing.T) {
+	mockProvider := newRagOrchestratorPact(t)
+
+	err := mockProvider.
+		AddInteraction().
+		Given("rag-orchestrator has no embedding for the seed article").
+		UponReceiving("a CandidateSimilarity request from alt-backend for an unindexed seed").
+		WithCompleteRequest(similarityRequest(similarityUserID)).
+		WithCompleteResponse(consumer.Response{
+			Status:  200,
+			Headers: jsonResponseHeaders(),
+			Body: matchers.MapMatcher{
+				"seed_indexed":                 matchers.Like(false),
+				"candidates_without_embedding": matchers.Like(0),
+				"results":                      matchers.ArrayMinMaxLike(map[string]interface{}{"article_id": "x", "similarity": 0.0}, 0, 0),
+			},
+		}).
+		ExecuteTest(t, func(config consumer.MockServerConfig) error {
+			gw, err := newSimilarityGateway(config)
+			if err != nil {
+				return err
+			}
+			got, err := gw.FindSimilarAmong(context.Background(), similarityUserID, similaritySeedID, []string{similarityCandID}, similarityRepFull)
+			if err != nil {
+				return err
+			}
+			assert.False(t, got.SeedIndexed)
+			assert.Empty(t, got.Results)
+			return nil
+		})
+	require.NoError(t, err)
+}
+
+func TestCandidateSimilarityContract_BadRequest(t *testing.T) {
+	mockProvider := newRagOrchestratorPact(t)
+
+	// The gateway only rejects blank ids, so a non-UUID user_id reaches the
+	// provider, which answers 400.
+	err := mockProvider.
+		AddInteraction().
+		Given("rag-orchestrator rejects a malformed candidate similarity request").
+		UponReceiving("a CandidateSimilarity request from alt-backend with an invalid user_id").
+		WithCompleteRequest(similarityRequest("not-a-uuid")).
+		WithCompleteResponse(consumer.Response{
+			Status:  400,
+			Headers: jsonResponseHeaders(),
+			Body:    matchers.MapMatcher{"error": matchers.Like("invalid user_id")},
+		}).
+		ExecuteTest(t, func(config consumer.MockServerConfig) error {
+			gw, err := newSimilarityGateway(config)
+			if err != nil {
+				return err
+			}
+			_, err = gw.FindSimilarAmong(context.Background(), "not-a-uuid", similaritySeedID, []string{similarityCandID}, similarityRepFull)
+			assert.ErrorIs(t, err, reading_connection_port.ErrInvalidRequest)
+			return nil
+		})
+	require.NoError(t, err)
+}
+
+// Empty and oversized candidate sets are rejected before any HTTP call, so
+// there is no interaction to pin; the gateway is pointed at a closed port and
+// must neither dial it nor report a transport error.
+func TestCandidateSimilarityContract_NoCallCases(t *testing.T) {
+	gw, err := rag_gateway.NewCandidateSimilarityGateway("http://127.0.0.1:1")
+	require.NoError(t, err)
+
+	got, err := gw.FindSimilarAmong(context.Background(), similarityUserID, similaritySeedID, nil, similarityRepFull)
+	require.NoError(t, err)
+	assert.Empty(t, got.Results)
+
+	tooMany := make([]string, reading_connection_port.MaxCandidates+1)
+	_, err = gw.FindSimilarAmong(context.Background(), similarityUserID, similaritySeedID, tooMany, similarityRepFull)
+	assert.ErrorIs(t, err, reading_connection_port.ErrTooManyCandidates)
 }

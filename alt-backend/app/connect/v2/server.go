@@ -245,6 +245,14 @@ func SetupConnectHandlers(mux *http.ServeMux, container *di.ApplicationComponent
 		container.CurateThemeItemUsecase,
 		container.RemoveThemeCurationUsecase,
 		container.ListThemeCurationsUsecase,
+	).WithTakeawayUsecases(
+		container.ListRevisitTakeawaysUsecase,
+		container.ListTakeawaysUsecase,
+		container.HideTakeawayUsecase,
+		container.ResolveTakeawayQuestionUsecase,
+	).WithConnectionUsecases(
+		container.ListArticleConnectionsUsecase,
+		container.JudgeArticleConnectionUsecase,
 	)
 	readingPath, readingServiceHandler := readingv1connect.NewReadingServiceHandler(readingHandler, opts)
 	mux.Handle(readingPath, readingServiceHandler)

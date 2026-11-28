@@ -451,4 +451,123 @@ describe("E2E mock backend server", () => {
 			await new Promise<void>((resolve) => server.close(() => resolve()));
 		}
 	});
+
+	it("serves revisit, takeaway index and connection RPCs statefully", async () => {
+		const server = createBackendServer();
+		await new Promise<void>((resolve) => {
+			server.listen(0, "127.0.0.1", () => resolve());
+		});
+		const address = server.address();
+		if (!address || typeof address === "string") {
+			server.close();
+			throw new Error("Expected TCP server address");
+		}
+		const baseUrl = `http://127.0.0.1:${address.port}`;
+		const postRpc = async (method: string, body: Record<string, unknown>) => {
+			const res = await fetch(
+				`${baseUrl}/alt.reading.v1.ReadingService/${method}`,
+				{
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify(body),
+				},
+			);
+			return {
+				status: res.status,
+				json: (await res.json()) as {
+					items: Array<Record<string, unknown>>;
+					connections: Array<Record<string, unknown>>;
+					nextPageToken: string;
+					totalCount: number;
+					totalCountCapped: boolean;
+				},
+			};
+		};
+
+		try {
+			const revisit = await postRpc("ListRevisitTakeaways", {
+				localDate: "2026-11-28",
+				utcOffsetMinutes: 540,
+			});
+			expect(revisit.status).toBe(200);
+			expect(
+				(await postRpc("ListRevisitTakeaways", { localDate: "bad" })).status,
+			).toBe(400);
+			expect(revisit.json.items.map((i) => i.reason)).toEqual([
+				"REVISIT_REASON_SAVED_DAYS_AGO",
+				"REVISIT_REASON_OPEN_QUESTION",
+				"REVISIT_REASON_RELATED_RECENT_READ",
+			]);
+			expect(revisit.json.totalCount).toBe(34);
+			expect(revisit.json.totalCountCapped).toBe(false);
+
+			const pageOne = await postRpc("ListTakeaways", { pageSize: 30 });
+			expect(pageOne.json.items).toHaveLength(30);
+			expect(pageOne.json.nextPageToken).toBe("30");
+			const pageTwo = await postRpc("ListTakeaways", {
+				pageSize: 30,
+				pageToken: pageOne.json.nextPageToken,
+			});
+			expect(pageTwo.json.items).toHaveLength(4);
+			expect(pageTwo.json.nextPageToken).toBe("");
+
+			const insightId = "01938e82-7c00-7a7b-9b20-000000000001";
+			const questionId = "01938e82-7c00-7a7b-9b20-000000000002";
+			expect(
+				(await postRpc("HideTakeawayFromRevisit", { annotationId: insightId }))
+					.status,
+			).toBe(200);
+			expect(
+				(
+					await postRpc("ResolveTakeawayQuestion", {
+						annotationId: insightId,
+						resolutionNote: "x",
+					})
+				).status,
+			).toBe(400);
+			expect(
+				(
+					await postRpc("ResolveTakeawayQuestion", {
+						annotationId: questionId,
+						resolutionNote: "Answered",
+					})
+				).status,
+			).toBe(200);
+
+			const afterRevisit = await postRpc("ListRevisitTakeaways", {
+				localDate: "2026-11-28",
+			});
+			expect(afterRevisit.json.items).toHaveLength(1);
+			// hidden takeaways still count: the total is every non-deleted takeaway
+			expect(afterRevisit.json.totalCount).toBe(34);
+			const index = await postRpc("ListTakeaways", { pageSize: 5 });
+			expect(index.json.items[0]?.hiddenAt).toBeTruthy();
+			expect(index.json.items[1]?.resolutionNote).toBe("Answered");
+
+			const origin = "01938e82-7c00-7a7b-9b10-000000000001";
+			const target = "01938e82-7c00-7a7b-9b10-000000000101";
+			const empty = await postRpc("ListArticleConnections", {
+				articleId: "01938e82-7c00-7a7b-9b10-000000000999",
+			});
+			expect(empty.json.connections).toHaveLength(0);
+			const listed = await postRpc("ListArticleConnections", {
+				articleId: origin,
+			});
+			expect(listed.json.connections).toHaveLength(2);
+			await postRpc("JudgeArticleConnection", {
+				originArticleId: origin,
+				targetArticleId: target,
+				judgment: "CONNECTION_JUDGMENT_CONNECTED",
+			});
+			const judged = await postRpc("ListArticleConnections", {
+				articleId: origin,
+			});
+			expect(judged.json.connections[0]?.judgment).toBe(
+				"CONNECTION_JUDGMENT_CONNECTED",
+			);
+		} finally {
+			server.closeAllConnections();
+			await new Promise<void>((resolve) => server.close(() => resolve()));
+		}
+	});
 });

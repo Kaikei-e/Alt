@@ -78,6 +78,7 @@ func TestNewKnowledgeModule_OperatorWiring(t *testing.T) {
 				Cap:      7,
 				TTLHours: 48,
 			},
+			ReadingConnections: config.ReadingConnectionsConfig{Mode: "disabled"},
 		}
 		infra := &InfraModule{Config: cfg}
 		article := &ArticleModule{}
@@ -87,6 +88,41 @@ func TestNewKnowledgeModule_OperatorWiring(t *testing.T) {
 		assert.True(t, km.SovereignClient.Enabled())
 		assert.True(t, km.SovereignOperatorClient.Enabled())
 		assert.NotSame(t, km.SovereignClient, km.SovereignOperatorClient)
+	})
+}
+
+func TestNewKnowledgeModule_ReadingConnectionsWiring(t *testing.T) {
+	newCfg := func(rc config.ReadingConnectionsConfig) *config.Config {
+		return &config.Config{
+			Sovereign:          config.SovereignConfig{URL: "http://knowledge-sovereign:9500", EventToken: "valid-backend-token-long-enough-123456"},
+			ReadingQueue:       config.ReadingQueueConfig{Cap: 7, TTLHours: 48},
+			Rag:                config.RAGConfig{OrchestratorURL: "http://rag-orchestrator:9010"},
+			ReadingConnections: rc,
+		}
+	}
+	t.Setenv("SOVEREIGN_OPERATOR_TOKEN", "valid-operator-token-long-enough-12345")
+
+	t.Run("enabled wires connection usecases and logs the decision", func(t *testing.T) {
+		var buf bytes.Buffer
+		prev := slog.Default()
+		slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
+		t.Cleanup(func() { slog.SetDefault(prev) })
+
+		km := newKnowledgeModule(&InfraModule{Config: newCfg(config.ReadingConnectionsConfig{
+			Mode: "enabled", Representation: "first_chunk", MinSimilarity: "0.7", ThresholdVersion: "1",
+		})}, &ArticleModule{})
+		assert.NotNil(t, km.ListArticleConnectionsUsecase)
+		assert.NotNil(t, km.JudgeArticleConnectionUsecase)
+		assert.True(t, km.ReadingConnections.Enabled)
+		assert.Contains(t, buf.String(), `"msg":"reading_connections_wiring"`)
+	})
+
+	t.Run("disabled still wires usecases without the similarity gateway", func(t *testing.T) {
+		cfg := newCfg(config.ReadingConnectionsConfig{Mode: "disabled"})
+		cfg.Rag.OrchestratorURL = ""
+		km := newKnowledgeModule(&InfraModule{Config: cfg}, &ArticleModule{})
+		assert.NotNil(t, km.ListArticleConnectionsUsecase)
+		assert.False(t, km.ReadingConnections.Enabled)
 	})
 }
 

@@ -184,6 +184,18 @@ const (
 	// KnowledgeSovereignServiceListReadingThemesProcedure is the fully-qualified name of the
 	// KnowledgeSovereignService's ListReadingThemes RPC.
 	KnowledgeSovereignServiceListReadingThemesProcedure = "/services.sovereign.v1.KnowledgeSovereignService/ListReadingThemes"
+	// KnowledgeSovereignServiceListReadingAnnotationsProcedure is the fully-qualified name of the
+	// KnowledgeSovereignService's ListReadingAnnotations RPC.
+	KnowledgeSovereignServiceListReadingAnnotationsProcedure = "/services.sovereign.v1.KnowledgeSovereignService/ListReadingAnnotations"
+	// KnowledgeSovereignServiceListReadingThemeCurationsProcedure is the fully-qualified name of the
+	// KnowledgeSovereignService's ListReadingThemeCurations RPC.
+	KnowledgeSovereignServiceListReadingThemeCurationsProcedure = "/services.sovereign.v1.KnowledgeSovereignService/ListReadingThemeCurations"
+	// KnowledgeSovereignServiceListReadingThemeIdsForArticlesProcedure is the fully-qualified name of
+	// the KnowledgeSovereignService's ListReadingThemeIdsForArticles RPC.
+	KnowledgeSovereignServiceListReadingThemeIdsForArticlesProcedure = "/services.sovereign.v1.KnowledgeSovereignService/ListReadingThemeIdsForArticles"
+	// KnowledgeSovereignServiceListReadingConnectionsProcedure is the fully-qualified name of the
+	// KnowledgeSovereignService's ListReadingConnections RPC.
+	KnowledgeSovereignServiceListReadingConnectionsProcedure = "/services.sovereign.v1.KnowledgeSovereignService/ListReadingConnections"
 )
 
 // KnowledgeSovereignServiceClient is a client for the
@@ -251,11 +263,15 @@ type KnowledgeSovereignServiceClient interface {
 	// GetTrailBranchesForAnchor returns the user's open branches anchored on one
 	// item, newest first — the patch-exit read (D26).
 	GetTrailBranchesForAnchor(context.Context, *connect.Request[v1.GetTrailBranchesForAnchorRequest]) (*connect.Response[v1.GetTrailBranchesForAnchorResponse], error)
-	// === Reading (Read Today queue & reading sources) ===
+	// === Reading (Read Today queue, reading sources, themes, annotations, curations) ===
 	GetReadingQueue(context.Context, *connect.Request[v1.GetReadingQueueRequest]) (*connect.Response[v1.GetReadingQueueResponse], error)
 	CountReadingSourcesSince(context.Context, *connect.Request[v1.CountReadingSourcesSinceRequest]) (*connect.Response[v1.CountReadingSourcesSinceResponse], error)
 	ListReadingSourcesInWindow(context.Context, *connect.Request[v1.ListReadingSourcesInWindowRequest]) (*connect.Response[v1.ListReadingSourcesInWindowResponse], error)
 	ListReadingThemes(context.Context, *connect.Request[v1.ListReadingThemesRequest]) (*connect.Response[v1.ListReadingThemesResponse], error)
+	ListReadingAnnotations(context.Context, *connect.Request[v1.ListReadingAnnotationsRequest]) (*connect.Response[v1.ListReadingAnnotationsResponse], error)
+	ListReadingThemeCurations(context.Context, *connect.Request[v1.ListReadingThemeCurationsRequest]) (*connect.Response[v1.ListReadingThemeCurationsResponse], error)
+	ListReadingThemeIdsForArticles(context.Context, *connect.Request[v1.ListReadingThemeIdsForArticlesRequest]) (*connect.Response[v1.ListReadingThemeIdsForArticlesResponse], error)
+	ListReadingConnections(context.Context, *connect.Request[v1.ListReadingConnectionsRequest]) (*connect.Response[v1.ListReadingConnectionsResponse], error)
 }
 
 // NewKnowledgeSovereignServiceClient constructs a client for the
@@ -570,61 +586,89 @@ func NewKnowledgeSovereignServiceClient(httpClient connect.HTTPClient, baseURL s
 			connect.WithSchema(knowledgeSovereignServiceMethods.ByName("ListReadingThemes")),
 			connect.WithClientOptions(opts...),
 		),
+		listReadingAnnotations: connect.NewClient[v1.ListReadingAnnotationsRequest, v1.ListReadingAnnotationsResponse](
+			httpClient,
+			baseURL+KnowledgeSovereignServiceListReadingAnnotationsProcedure,
+			connect.WithSchema(knowledgeSovereignServiceMethods.ByName("ListReadingAnnotations")),
+			connect.WithClientOptions(opts...),
+		),
+		listReadingThemeCurations: connect.NewClient[v1.ListReadingThemeCurationsRequest, v1.ListReadingThemeCurationsResponse](
+			httpClient,
+			baseURL+KnowledgeSovereignServiceListReadingThemeCurationsProcedure,
+			connect.WithSchema(knowledgeSovereignServiceMethods.ByName("ListReadingThemeCurations")),
+			connect.WithClientOptions(opts...),
+		),
+		listReadingThemeIdsForArticles: connect.NewClient[v1.ListReadingThemeIdsForArticlesRequest, v1.ListReadingThemeIdsForArticlesResponse](
+			httpClient,
+			baseURL+KnowledgeSovereignServiceListReadingThemeIdsForArticlesProcedure,
+			connect.WithSchema(knowledgeSovereignServiceMethods.ByName("ListReadingThemeIdsForArticles")),
+			connect.WithClientOptions(opts...),
+		),
+		listReadingConnections: connect.NewClient[v1.ListReadingConnectionsRequest, v1.ListReadingConnectionsResponse](
+			httpClient,
+			baseURL+KnowledgeSovereignServiceListReadingConnectionsProcedure,
+			connect.WithSchema(knowledgeSovereignServiceMethods.ByName("ListReadingConnections")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // knowledgeSovereignServiceClient implements KnowledgeSovereignServiceClient.
 type knowledgeSovereignServiceClient struct {
-	applyProjectionMutation    *connect.Client[v1.ApplyProjectionMutationRequest, v1.ApplyProjectionMutationResponse]
-	applyRecallMutation        *connect.Client[v1.ApplyRecallMutationRequest, v1.ApplyRecallMutationResponse]
-	applyCurationMutation      *connect.Client[v1.ApplyCurationMutationRequest, v1.ApplyCurationMutationResponse]
-	getKnowledgeHomeItems      *connect.Client[v1.GetKnowledgeHomeItemsRequest, v1.GetKnowledgeHomeItemsResponse]
-	getTodayDigest             *connect.Client[v1.GetTodayDigestRequest, v1.GetTodayDigestResponse]
-	getRecallCandidates        *connect.Client[v1.GetRecallCandidatesRequest, v1.GetRecallCandidatesResponse]
-	listDistinctUserIDs        *connect.Client[v1.ListDistinctUserIDsRequest, v1.ListDistinctUserIDsResponse]
-	countNeedToKnowItems       *connect.Client[v1.CountNeedToKnowItemsRequest, v1.CountNeedToKnowItemsResponse]
-	listKnowledgeEvents        *connect.Client[v1.ListKnowledgeEventsRequest, v1.ListKnowledgeEventsResponse]
-	getLatestEventSeq          *connect.Client[v1.GetLatestEventSeqRequest, v1.GetLatestEventSeqResponse]
-	appendKnowledgeEvent       *connect.Client[v1.AppendKnowledgeEventRequest, v1.AppendKnowledgeEventResponse]
-	areArticlesVisibleInLens   *connect.Client[v1.AreArticlesVisibleInLensRequest, v1.AreArticlesVisibleInLensResponse]
-	getActiveProjectionVersion *connect.Client[v1.GetActiveProjectionVersionRequest, v1.GetActiveProjectionVersionResponse]
-	listProjectionVersions     *connect.Client[v1.ListProjectionVersionsRequest, v1.ListProjectionVersionsResponse]
-	createProjectionVersion    *connect.Client[v1.CreateProjectionVersionRequest, v1.CreateProjectionVersionResponse]
-	activateProjectionVersion  *connect.Client[v1.ActivateProjectionVersionRequest, v1.ActivateProjectionVersionResponse]
-	getProjectionCheckpoint    *connect.Client[v1.GetProjectionCheckpointRequest, v1.GetProjectionCheckpointResponse]
-	updateProjectionCheckpoint *connect.Client[v1.UpdateProjectionCheckpointRequest, v1.UpdateProjectionCheckpointResponse]
-	getProjectionFreshness     *connect.Client[v1.GetProjectionFreshnessRequest, v1.GetProjectionFreshnessResponse]
-	getProjectionLag           *connect.Client[v1.GetProjectionLagRequest, v1.GetProjectionLagResponse]
-	getReprojectRun            *connect.Client[v1.GetReprojectRunRequest, v1.GetReprojectRunResponse]
-	listReprojectRuns          *connect.Client[v1.ListReprojectRunsRequest, v1.ListReprojectRunsResponse]
-	createReprojectRun         *connect.Client[v1.CreateReprojectRunRequest, v1.CreateReprojectRunResponse]
-	updateReprojectRun         *connect.Client[v1.UpdateReprojectRunRequest, v1.UpdateReprojectRunResponse]
-	compareProjections         *connect.Client[v1.CompareProjectionsRequest, v1.CompareProjectionsResponse]
-	listProjectionAudits       *connect.Client[v1.ListProjectionAuditsRequest, v1.ListProjectionAuditsResponse]
-	createProjectionAudit      *connect.Client[v1.CreateProjectionAuditRequest, v1.CreateProjectionAuditResponse]
-	getBackfillJob             *connect.Client[v1.GetBackfillJobRequest, v1.GetBackfillJobResponse]
-	listBackfillJobs           *connect.Client[v1.ListBackfillJobsRequest, v1.ListBackfillJobsResponse]
-	createBackfillJob          *connect.Client[v1.CreateBackfillJobRequest, v1.CreateBackfillJobResponse]
-	updateBackfillJob          *connect.Client[v1.UpdateBackfillJobRequest, v1.UpdateBackfillJobResponse]
-	listLenses                 *connect.Client[v1.ListLensesRequest, v1.ListLensesResponse]
-	getLens                    *connect.Client[v1.GetLensRequest, v1.GetLensResponse]
-	getCurrentLensSelection    *connect.Client[v1.GetCurrentLensSelectionRequest, v1.GetCurrentLensSelectionResponse]
-	resolveLensFilter          *connect.Client[v1.ResolveLensFilterRequest, v1.ResolveLensFilterResponse]
-	createLens                 *connect.Client[v1.CreateLensRequest, v1.CreateLensResponse]
-	createLensVersion          *connect.Client[v1.CreateLensVersionRequest, v1.CreateLensVersionResponse]
-	selectCurrentLens          *connect.Client[v1.SelectCurrentLensRequest, v1.SelectCurrentLensResponse]
-	clearCurrentLens           *connect.Client[v1.ClearCurrentLensRequest, v1.ClearCurrentLensResponse]
-	archiveLens                *connect.Client[v1.ArchiveLensRequest, v1.ArchiveLensResponse]
-	listRecallSignals          *connect.Client[v1.ListRecallSignalsRequest, v1.ListRecallSignalsResponse]
-	appendRecallSignal         *connect.Client[v1.AppendRecallSignalRequest, v1.AppendRecallSignalResponse]
-	appendKnowledgeUserEvent   *connect.Client[v1.AppendKnowledgeUserEventRequest, v1.AppendKnowledgeUserEventResponse]
-	watchProjectorEvents       *connect.Client[v1.WatchProjectorEventsRequest, v1.WatchProjectorEventsResponse]
-	getTrailFootprints         *connect.Client[v1.GetTrailFootprintsRequest, v1.GetTrailFootprintsResponse]
-	getTrailBranchesForAnchor  *connect.Client[v1.GetTrailBranchesForAnchorRequest, v1.GetTrailBranchesForAnchorResponse]
-	getReadingQueue            *connect.Client[v1.GetReadingQueueRequest, v1.GetReadingQueueResponse]
-	countReadingSourcesSince   *connect.Client[v1.CountReadingSourcesSinceRequest, v1.CountReadingSourcesSinceResponse]
-	listReadingSourcesInWindow *connect.Client[v1.ListReadingSourcesInWindowRequest, v1.ListReadingSourcesInWindowResponse]
-	listReadingThemes          *connect.Client[v1.ListReadingThemesRequest, v1.ListReadingThemesResponse]
+	applyProjectionMutation        *connect.Client[v1.ApplyProjectionMutationRequest, v1.ApplyProjectionMutationResponse]
+	applyRecallMutation            *connect.Client[v1.ApplyRecallMutationRequest, v1.ApplyRecallMutationResponse]
+	applyCurationMutation          *connect.Client[v1.ApplyCurationMutationRequest, v1.ApplyCurationMutationResponse]
+	getKnowledgeHomeItems          *connect.Client[v1.GetKnowledgeHomeItemsRequest, v1.GetKnowledgeHomeItemsResponse]
+	getTodayDigest                 *connect.Client[v1.GetTodayDigestRequest, v1.GetTodayDigestResponse]
+	getRecallCandidates            *connect.Client[v1.GetRecallCandidatesRequest, v1.GetRecallCandidatesResponse]
+	listDistinctUserIDs            *connect.Client[v1.ListDistinctUserIDsRequest, v1.ListDistinctUserIDsResponse]
+	countNeedToKnowItems           *connect.Client[v1.CountNeedToKnowItemsRequest, v1.CountNeedToKnowItemsResponse]
+	listKnowledgeEvents            *connect.Client[v1.ListKnowledgeEventsRequest, v1.ListKnowledgeEventsResponse]
+	getLatestEventSeq              *connect.Client[v1.GetLatestEventSeqRequest, v1.GetLatestEventSeqResponse]
+	appendKnowledgeEvent           *connect.Client[v1.AppendKnowledgeEventRequest, v1.AppendKnowledgeEventResponse]
+	areArticlesVisibleInLens       *connect.Client[v1.AreArticlesVisibleInLensRequest, v1.AreArticlesVisibleInLensResponse]
+	getActiveProjectionVersion     *connect.Client[v1.GetActiveProjectionVersionRequest, v1.GetActiveProjectionVersionResponse]
+	listProjectionVersions         *connect.Client[v1.ListProjectionVersionsRequest, v1.ListProjectionVersionsResponse]
+	createProjectionVersion        *connect.Client[v1.CreateProjectionVersionRequest, v1.CreateProjectionVersionResponse]
+	activateProjectionVersion      *connect.Client[v1.ActivateProjectionVersionRequest, v1.ActivateProjectionVersionResponse]
+	getProjectionCheckpoint        *connect.Client[v1.GetProjectionCheckpointRequest, v1.GetProjectionCheckpointResponse]
+	updateProjectionCheckpoint     *connect.Client[v1.UpdateProjectionCheckpointRequest, v1.UpdateProjectionCheckpointResponse]
+	getProjectionFreshness         *connect.Client[v1.GetProjectionFreshnessRequest, v1.GetProjectionFreshnessResponse]
+	getProjectionLag               *connect.Client[v1.GetProjectionLagRequest, v1.GetProjectionLagResponse]
+	getReprojectRun                *connect.Client[v1.GetReprojectRunRequest, v1.GetReprojectRunResponse]
+	listReprojectRuns              *connect.Client[v1.ListReprojectRunsRequest, v1.ListReprojectRunsResponse]
+	createReprojectRun             *connect.Client[v1.CreateReprojectRunRequest, v1.CreateReprojectRunResponse]
+	updateReprojectRun             *connect.Client[v1.UpdateReprojectRunRequest, v1.UpdateReprojectRunResponse]
+	compareProjections             *connect.Client[v1.CompareProjectionsRequest, v1.CompareProjectionsResponse]
+	listProjectionAudits           *connect.Client[v1.ListProjectionAuditsRequest, v1.ListProjectionAuditsResponse]
+	createProjectionAudit          *connect.Client[v1.CreateProjectionAuditRequest, v1.CreateProjectionAuditResponse]
+	getBackfillJob                 *connect.Client[v1.GetBackfillJobRequest, v1.GetBackfillJobResponse]
+	listBackfillJobs               *connect.Client[v1.ListBackfillJobsRequest, v1.ListBackfillJobsResponse]
+	createBackfillJob              *connect.Client[v1.CreateBackfillJobRequest, v1.CreateBackfillJobResponse]
+	updateBackfillJob              *connect.Client[v1.UpdateBackfillJobRequest, v1.UpdateBackfillJobResponse]
+	listLenses                     *connect.Client[v1.ListLensesRequest, v1.ListLensesResponse]
+	getLens                        *connect.Client[v1.GetLensRequest, v1.GetLensResponse]
+	getCurrentLensSelection        *connect.Client[v1.GetCurrentLensSelectionRequest, v1.GetCurrentLensSelectionResponse]
+	resolveLensFilter              *connect.Client[v1.ResolveLensFilterRequest, v1.ResolveLensFilterResponse]
+	createLens                     *connect.Client[v1.CreateLensRequest, v1.CreateLensResponse]
+	createLensVersion              *connect.Client[v1.CreateLensVersionRequest, v1.CreateLensVersionResponse]
+	selectCurrentLens              *connect.Client[v1.SelectCurrentLensRequest, v1.SelectCurrentLensResponse]
+	clearCurrentLens               *connect.Client[v1.ClearCurrentLensRequest, v1.ClearCurrentLensResponse]
+	archiveLens                    *connect.Client[v1.ArchiveLensRequest, v1.ArchiveLensResponse]
+	listRecallSignals              *connect.Client[v1.ListRecallSignalsRequest, v1.ListRecallSignalsResponse]
+	appendRecallSignal             *connect.Client[v1.AppendRecallSignalRequest, v1.AppendRecallSignalResponse]
+	appendKnowledgeUserEvent       *connect.Client[v1.AppendKnowledgeUserEventRequest, v1.AppendKnowledgeUserEventResponse]
+	watchProjectorEvents           *connect.Client[v1.WatchProjectorEventsRequest, v1.WatchProjectorEventsResponse]
+	getTrailFootprints             *connect.Client[v1.GetTrailFootprintsRequest, v1.GetTrailFootprintsResponse]
+	getTrailBranchesForAnchor      *connect.Client[v1.GetTrailBranchesForAnchorRequest, v1.GetTrailBranchesForAnchorResponse]
+	getReadingQueue                *connect.Client[v1.GetReadingQueueRequest, v1.GetReadingQueueResponse]
+	countReadingSourcesSince       *connect.Client[v1.CountReadingSourcesSinceRequest, v1.CountReadingSourcesSinceResponse]
+	listReadingSourcesInWindow     *connect.Client[v1.ListReadingSourcesInWindowRequest, v1.ListReadingSourcesInWindowResponse]
+	listReadingThemes              *connect.Client[v1.ListReadingThemesRequest, v1.ListReadingThemesResponse]
+	listReadingAnnotations         *connect.Client[v1.ListReadingAnnotationsRequest, v1.ListReadingAnnotationsResponse]
+	listReadingThemeCurations      *connect.Client[v1.ListReadingThemeCurationsRequest, v1.ListReadingThemeCurationsResponse]
+	listReadingThemeIdsForArticles *connect.Client[v1.ListReadingThemeIdsForArticlesRequest, v1.ListReadingThemeIdsForArticlesResponse]
+	listReadingConnections         *connect.Client[v1.ListReadingConnectionsRequest, v1.ListReadingConnectionsResponse]
 }
 
 // ApplyProjectionMutation calls
@@ -894,6 +938,30 @@ func (c *knowledgeSovereignServiceClient) ListReadingThemes(ctx context.Context,
 	return c.listReadingThemes.CallUnary(ctx, req)
 }
 
+// ListReadingAnnotations calls
+// services.sovereign.v1.KnowledgeSovereignService.ListReadingAnnotations.
+func (c *knowledgeSovereignServiceClient) ListReadingAnnotations(ctx context.Context, req *connect.Request[v1.ListReadingAnnotationsRequest]) (*connect.Response[v1.ListReadingAnnotationsResponse], error) {
+	return c.listReadingAnnotations.CallUnary(ctx, req)
+}
+
+// ListReadingThemeCurations calls
+// services.sovereign.v1.KnowledgeSovereignService.ListReadingThemeCurations.
+func (c *knowledgeSovereignServiceClient) ListReadingThemeCurations(ctx context.Context, req *connect.Request[v1.ListReadingThemeCurationsRequest]) (*connect.Response[v1.ListReadingThemeCurationsResponse], error) {
+	return c.listReadingThemeCurations.CallUnary(ctx, req)
+}
+
+// ListReadingThemeIdsForArticles calls
+// services.sovereign.v1.KnowledgeSovereignService.ListReadingThemeIdsForArticles.
+func (c *knowledgeSovereignServiceClient) ListReadingThemeIdsForArticles(ctx context.Context, req *connect.Request[v1.ListReadingThemeIdsForArticlesRequest]) (*connect.Response[v1.ListReadingThemeIdsForArticlesResponse], error) {
+	return c.listReadingThemeIdsForArticles.CallUnary(ctx, req)
+}
+
+// ListReadingConnections calls
+// services.sovereign.v1.KnowledgeSovereignService.ListReadingConnections.
+func (c *knowledgeSovereignServiceClient) ListReadingConnections(ctx context.Context, req *connect.Request[v1.ListReadingConnectionsRequest]) (*connect.Response[v1.ListReadingConnectionsResponse], error) {
+	return c.listReadingConnections.CallUnary(ctx, req)
+}
+
 // KnowledgeSovereignServiceHandler is an implementation of the
 // services.sovereign.v1.KnowledgeSovereignService service.
 type KnowledgeSovereignServiceHandler interface {
@@ -959,11 +1027,15 @@ type KnowledgeSovereignServiceHandler interface {
 	// GetTrailBranchesForAnchor returns the user's open branches anchored on one
 	// item, newest first — the patch-exit read (D26).
 	GetTrailBranchesForAnchor(context.Context, *connect.Request[v1.GetTrailBranchesForAnchorRequest]) (*connect.Response[v1.GetTrailBranchesForAnchorResponse], error)
-	// === Reading (Read Today queue & reading sources) ===
+	// === Reading (Read Today queue, reading sources, themes, annotations, curations) ===
 	GetReadingQueue(context.Context, *connect.Request[v1.GetReadingQueueRequest]) (*connect.Response[v1.GetReadingQueueResponse], error)
 	CountReadingSourcesSince(context.Context, *connect.Request[v1.CountReadingSourcesSinceRequest]) (*connect.Response[v1.CountReadingSourcesSinceResponse], error)
 	ListReadingSourcesInWindow(context.Context, *connect.Request[v1.ListReadingSourcesInWindowRequest]) (*connect.Response[v1.ListReadingSourcesInWindowResponse], error)
 	ListReadingThemes(context.Context, *connect.Request[v1.ListReadingThemesRequest]) (*connect.Response[v1.ListReadingThemesResponse], error)
+	ListReadingAnnotations(context.Context, *connect.Request[v1.ListReadingAnnotationsRequest]) (*connect.Response[v1.ListReadingAnnotationsResponse], error)
+	ListReadingThemeCurations(context.Context, *connect.Request[v1.ListReadingThemeCurationsRequest]) (*connect.Response[v1.ListReadingThemeCurationsResponse], error)
+	ListReadingThemeIdsForArticles(context.Context, *connect.Request[v1.ListReadingThemeIdsForArticlesRequest]) (*connect.Response[v1.ListReadingThemeIdsForArticlesResponse], error)
+	ListReadingConnections(context.Context, *connect.Request[v1.ListReadingConnectionsRequest]) (*connect.Response[v1.ListReadingConnectionsResponse], error)
 }
 
 // NewKnowledgeSovereignServiceHandler builds an HTTP handler from the service implementation. It
@@ -1273,6 +1345,30 @@ func NewKnowledgeSovereignServiceHandler(svc KnowledgeSovereignServiceHandler, o
 		connect.WithSchema(knowledgeSovereignServiceMethods.ByName("ListReadingThemes")),
 		connect.WithHandlerOptions(opts...),
 	)
+	knowledgeSovereignServiceListReadingAnnotationsHandler := connect.NewUnaryHandler(
+		KnowledgeSovereignServiceListReadingAnnotationsProcedure,
+		svc.ListReadingAnnotations,
+		connect.WithSchema(knowledgeSovereignServiceMethods.ByName("ListReadingAnnotations")),
+		connect.WithHandlerOptions(opts...),
+	)
+	knowledgeSovereignServiceListReadingThemeCurationsHandler := connect.NewUnaryHandler(
+		KnowledgeSovereignServiceListReadingThemeCurationsProcedure,
+		svc.ListReadingThemeCurations,
+		connect.WithSchema(knowledgeSovereignServiceMethods.ByName("ListReadingThemeCurations")),
+		connect.WithHandlerOptions(opts...),
+	)
+	knowledgeSovereignServiceListReadingThemeIdsForArticlesHandler := connect.NewUnaryHandler(
+		KnowledgeSovereignServiceListReadingThemeIdsForArticlesProcedure,
+		svc.ListReadingThemeIdsForArticles,
+		connect.WithSchema(knowledgeSovereignServiceMethods.ByName("ListReadingThemeIdsForArticles")),
+		connect.WithHandlerOptions(opts...),
+	)
+	knowledgeSovereignServiceListReadingConnectionsHandler := connect.NewUnaryHandler(
+		KnowledgeSovereignServiceListReadingConnectionsProcedure,
+		svc.ListReadingConnections,
+		connect.WithSchema(knowledgeSovereignServiceMethods.ByName("ListReadingConnections")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/services.sovereign.v1.KnowledgeSovereignService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case KnowledgeSovereignServiceApplyProjectionMutationProcedure:
@@ -1375,6 +1471,14 @@ func NewKnowledgeSovereignServiceHandler(svc KnowledgeSovereignServiceHandler, o
 			knowledgeSovereignServiceListReadingSourcesInWindowHandler.ServeHTTP(w, r)
 		case KnowledgeSovereignServiceListReadingThemesProcedure:
 			knowledgeSovereignServiceListReadingThemesHandler.ServeHTTP(w, r)
+		case KnowledgeSovereignServiceListReadingAnnotationsProcedure:
+			knowledgeSovereignServiceListReadingAnnotationsHandler.ServeHTTP(w, r)
+		case KnowledgeSovereignServiceListReadingThemeCurationsProcedure:
+			knowledgeSovereignServiceListReadingThemeCurationsHandler.ServeHTTP(w, r)
+		case KnowledgeSovereignServiceListReadingThemeIdsForArticlesProcedure:
+			knowledgeSovereignServiceListReadingThemeIdsForArticlesHandler.ServeHTTP(w, r)
+		case KnowledgeSovereignServiceListReadingConnectionsProcedure:
+			knowledgeSovereignServiceListReadingConnectionsHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -1582,4 +1686,20 @@ func (UnimplementedKnowledgeSovereignServiceHandler) ListReadingSourcesInWindow(
 
 func (UnimplementedKnowledgeSovereignServiceHandler) ListReadingThemes(context.Context, *connect.Request[v1.ListReadingThemesRequest]) (*connect.Response[v1.ListReadingThemesResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("services.sovereign.v1.KnowledgeSovereignService.ListReadingThemes is not implemented"))
+}
+
+func (UnimplementedKnowledgeSovereignServiceHandler) ListReadingAnnotations(context.Context, *connect.Request[v1.ListReadingAnnotationsRequest]) (*connect.Response[v1.ListReadingAnnotationsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("services.sovereign.v1.KnowledgeSovereignService.ListReadingAnnotations is not implemented"))
+}
+
+func (UnimplementedKnowledgeSovereignServiceHandler) ListReadingThemeCurations(context.Context, *connect.Request[v1.ListReadingThemeCurationsRequest]) (*connect.Response[v1.ListReadingThemeCurationsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("services.sovereign.v1.KnowledgeSovereignService.ListReadingThemeCurations is not implemented"))
+}
+
+func (UnimplementedKnowledgeSovereignServiceHandler) ListReadingThemeIdsForArticles(context.Context, *connect.Request[v1.ListReadingThemeIdsForArticlesRequest]) (*connect.Response[v1.ListReadingThemeIdsForArticlesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("services.sovereign.v1.KnowledgeSovereignService.ListReadingThemeIdsForArticles is not implemented"))
+}
+
+func (UnimplementedKnowledgeSovereignServiceHandler) ListReadingConnections(context.Context, *connect.Request[v1.ListReadingConnectionsRequest]) (*connect.Response[v1.ListReadingConnectionsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("services.sovereign.v1.KnowledgeSovereignService.ListReadingConnections is not implemented"))
 }

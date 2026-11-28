@@ -1,6 +1,6 @@
 import {
 	AnnotationStance,
-	type ArticleAnnotationItem,
+	RevisitReason,
 	type ThemeCurationItem,
 	ThemeCurationKind,
 	type ThemeSentenceItem,
@@ -50,6 +50,27 @@ export function stanceLabel(stance: AnnotationStance): string {
 		default:
 			return "Note";
 	}
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function startOfLocalDay(d: Date): number {
+	return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+}
+
+export function formatSavedAgo(
+	savedAt: Date | string | null | undefined,
+	now: Date = new Date(),
+): string {
+	if (!savedAt) return "";
+	const saved = savedAt instanceof Date ? savedAt : new Date(savedAt);
+	if (Number.isNaN(saved.getTime())) return "";
+	const days = Math.max(
+		0,
+		Math.round((startOfLocalDay(now) - startOfLocalDay(saved)) / DAY_MS),
+	);
+	if (days === 0) return "Saved today";
+	return days === 1 ? "Saved 1 day ago" : `Saved ${days} days ago`;
 }
 
 /**
@@ -375,22 +396,72 @@ export function buildArticleAugurHref(params: {
 	return `/augur?${search.toString()}`;
 }
 
-const RECALL_PRIORITY_STANCES = new Set<AnnotationStance>([
-	AnnotationStance.QUESTION,
-	AnnotationStance.CONTRADICTION,
-	AnnotationStance.INSIGHT,
-]);
+export function revisitReasonLabel(item: {
+	reason: RevisitReason;
+	daysSinceSaved: number;
+	relatedArticleTitle: string;
+}): string {
+	switch (item.reason) {
+		case RevisitReason.SAVED_DAYS_AGO:
+			return item.daysSinceSaved === 1
+				? "Saved 1 day ago"
+				: `Saved ${item.daysSinceSaved} days ago`;
+		case RevisitReason.OPEN_QUESTION:
+			return "Open question";
+		case RevisitReason.RELATED_RECENT_READ:
+			return item.relatedArticleTitle
+				? `Related to "${item.relatedArticleTitle}"`
+				: "Related to a recent read";
+		default:
+			return "";
+	}
+}
 
-export function selectRecallAnnotations(
-	annotations: readonly ArticleAnnotationItem[],
-	limit = 3,
-): ArticleAnnotationItem[] {
-	if (limit <= 0 || annotations.length === 0) return [];
-	const prioritized = annotations.filter((a) =>
-		RECALL_PRIORITY_STANCES.has(a.stance),
-	);
-	const remainder = annotations.filter(
-		(a) => !RECALL_PRIORITY_STANCES.has(a.stance),
-	);
-	return [...prioritized, ...remainder].slice(0, limit);
+export function formatRevisitCount(total: number, capped: boolean): string {
+	return capped ? `${total}+` : String(total);
+}
+
+const READ_DATE_FORMAT = new Intl.DateTimeFormat("en-US", {
+	month: "short",
+	day: "numeric",
+});
+
+export function formatReadDate(readAt: Date | null | undefined): string {
+	if (!readAt || Number.isNaN(readAt.getTime())) return "";
+	return `Read ${READ_DATE_FORMAT.format(readAt)}`;
+}
+
+const MONTH_FORMAT = new Intl.DateTimeFormat("en-US", {
+	month: "long",
+	year: "numeric",
+});
+
+export interface MonthGroup<T> {
+	key: string;
+	label: string;
+	items: T[];
+}
+
+export function groupTakeawaysByMonth<T extends { createdAt: Date | null }>(
+	items: readonly T[],
+): MonthGroup<T>[] {
+	const groups: MonthGroup<T>[] = [];
+	for (const item of items) {
+		const date = item.createdAt;
+		const valid = date !== null && !Number.isNaN(date.getTime());
+		const key = valid
+			? `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`
+			: "undated";
+		const last = groups[groups.length - 1];
+		if (last && last.key === key) {
+			last.items.push(item);
+			continue;
+		}
+		groups.push({
+			key,
+			label: valid ? MONTH_FORMAT.format(date) : "Undated",
+			items: [item],
+		});
+	}
+	return groups;
 }

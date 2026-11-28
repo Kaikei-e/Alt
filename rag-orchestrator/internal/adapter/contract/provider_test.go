@@ -13,11 +13,13 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"rag-orchestrator/internal/adapter/rag_http"
 	"rag-orchestrator/internal/adapter/rag_http/openapi"
+	"rag-orchestrator/internal/domain"
 	"rag-orchestrator/internal/middleware"
 	"rag-orchestrator/internal/usecase"
 
@@ -66,9 +68,28 @@ func (f *providerFakeRetrieveUsecase) Execute(_ context.Context, _ usecase.Retri
 	}, nil
 }
 
+// providerFakeCandidateSimilarityUsecase answers by provider state: seedIndexed
+// is flipped by the state handlers before each interaction replays.
+type providerFakeCandidateSimilarityUsecase struct {
+	seedIndexed atomic.Bool
+}
+
+func (f *providerFakeCandidateSimilarityUsecase) Execute(_ context.Context, in usecase.CandidateSimilarityInput) (*usecase.CandidateSimilarityOutput, error) {
+	if !f.seedIndexed.Load() {
+		return &usecase.CandidateSimilarityOutput{SeedIndexed: false, Results: []domain.CandidateSimilarityItem{}}, nil
+	}
+	return &usecase.CandidateSimilarityOutput{
+		SeedIndexed:                true,
+		CandidatesWithoutEmbedding: 1,
+		Results: []domain.CandidateSimilarityItem{
+			{ArticleID: in.CandidateArticleIDs[0], Similarity: 0.91},
+		},
+	}, nil
+}
+
 const providerContractToken = "test-rag-api-token-minimum-24-characters-long"
 
-func startRagProviderServer(t *testing.T) int {
+func startRagProviderServer(t *testing.T, similarityUC usecase.CandidateSimilarityUsecase) int {
 	t.Helper()
 
 	e := echo.New()
@@ -80,7 +101,7 @@ func startRagProviderServer(t *testing.T) int {
 	indexUC := &providerFakeIndexUsecase{}
 	retrieveUC := &providerFakeRetrieveUsecase{}
 
-	handler := rag_http.NewHandler(retrieveUC, nil, indexUC, nil, nil, logger)
+	handler := rag_http.NewHandler(retrieveUC, nil, indexUC, nil, nil, logger, rag_http.WithCandidateSimilarity(similarityUC))
 	openapi.RegisterHandlers(e, handler)
 
 	l, err := net.Listen("tcp", "127.0.0.1:0")
@@ -128,7 +149,8 @@ func TestVerifyAltBackendRagProviderContracts(t *testing.T) {
 		t.Skipf("no broker URL set and local pact not found at %s or %s", altBackendRagPactCandidate1, altBackendRagPactCandidate2)
 	}
 
-	port := startRagProviderServer(t)
+	similarityUC := &providerFakeCandidateSimilarityUsecase{}
+	port := startRagProviderServer(t, similarityUC)
 
 	stateHandlers := models.StateHandlers{
 		"rag-orchestrator accepts article upserts with owner": func(setup bool, s models.ProviderState) (models.ProviderStateResponse, error) {
@@ -138,6 +160,17 @@ func TestVerifyAltBackendRagProviderContracts(t *testing.T) {
 			return nil, nil
 		},
 		"rag-orchestrator retrieves context for query with owner": func(setup bool, s models.ProviderState) (models.ProviderStateResponse, error) {
+			return nil, nil
+		},
+		"rag-orchestrator scores candidates for an indexed seed article": func(setup bool, s models.ProviderState) (models.ProviderStateResponse, error) {
+			similarityUC.seedIndexed.Store(true)
+			return nil, nil
+		},
+		"rag-orchestrator has no embedding for the seed article": func(setup bool, s models.ProviderState) (models.ProviderStateResponse, error) {
+			similarityUC.seedIndexed.Store(false)
+			return nil, nil
+		},
+		"rag-orchestrator rejects a malformed candidate similarity request": func(setup bool, s models.ProviderState) (models.ProviderStateResponse, error) {
 			return nil, nil
 		},
 	}

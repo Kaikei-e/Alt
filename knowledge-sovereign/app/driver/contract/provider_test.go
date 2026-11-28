@@ -146,6 +146,32 @@ func TestVerifyAltBackendConsumerContract(t *testing.T) {
 			"reading themes exist for the user": func(setup bool, s models.ProviderState) (models.ProviderStateResponse, error) {
 				return nil, nil
 			},
+			"a user has takeaways including a hidden and a resolved one": func(setup bool, s models.ProviderState) (models.ProviderStateResponse, error) {
+				return nil, nil
+			},
+			"a user has proposed reading connections at threshold version 1": func(setup bool, s models.ProviderState) (models.ProviderStateResponse, error) {
+				return nil, nil
+			},
+			"alt-backend may append annotation hidden events": func(setup bool, s models.ProviderState) (models.ProviderStateResponse, error) {
+				repo.appendSeq = appendSeqIf(setup, 124)
+				return nil, nil
+			},
+			"alt-backend may append annotation resolved events": func(setup bool, s models.ProviderState) (models.ProviderStateResponse, error) {
+				repo.appendSeq = appendSeqIf(setup, 124)
+				return nil, nil
+			},
+			"alt-backend may append connection proposed events": func(setup bool, s models.ProviderState) (models.ProviderStateResponse, error) {
+				repo.appendSeq = appendSeqIf(setup, 125)
+				return nil, nil
+			},
+			"alt-backend may append connections evaluated events": func(setup bool, s models.ProviderState) (models.ProviderStateResponse, error) {
+				repo.appendSeq = appendSeqIf(setup, 125)
+				return nil, nil
+			},
+			"alt-backend may append connection judged events": func(setup bool, s models.ProviderState) (models.ProviderStateResponse, error) {
+				repo.appendSeq = appendSeqIf(setup, 125)
+				return nil, nil
+			},
 			"alt-backend may append theme opened events": func(setup bool, s models.ProviderState) (models.ProviderStateResponse, error) {
 				return nil, nil
 			},
@@ -421,4 +447,13 @@ func TestVerifyAltctlConsumerContract(t *testing.T) {
 	verifier := provider.NewVerifier()
 	err := verifier.VerifyProvider(t, verifyRequest)
 	require.NoError(t, err)
+}
+
+// appendSeqIf returns seq while a provider state is being set up and 0 (the
+// default sequence) on teardown, so one state cannot leak into the next.
+func appendSeqIf(setup bool, seq int64) int64 {
+	if setup {
+		return seq
+	}
+	return 0
 }

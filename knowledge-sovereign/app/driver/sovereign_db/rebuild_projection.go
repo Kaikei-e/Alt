@@ -83,6 +83,8 @@ var (
 			"reading_theme_members",
 			"reading_annotations",
 			"reading_theme_curations",
+			"reading_connections",
+			"reading_connection_evaluations",
 		},
 		projectorName: "reading-projector",
 	}

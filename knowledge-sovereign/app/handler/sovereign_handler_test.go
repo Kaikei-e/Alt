@@ -48,6 +48,16 @@ type mockRepo struct {
 	gotThemesLimit         int
 	readingAnnotations     []sovereign_db.ReadingAnnotation
 	readingThemeCurations  []sovereign_db.ReadingThemeCuration
+	readingArticleThemes   []sovereign_db.ReadingArticleThemes
+	readingConnections     []sovereign_db.ReadingConnection
+	evaluatedOrigins       []uuid.UUID
+
+	gotSourcesLimit       int
+	gotSourcesNewestFirst bool
+	gotAnnotationParams   sovereign_db.ListReadingAnnotationsParams
+	gotThemeArticleIDs    []uuid.UUID
+	gotConnectionOrigins  []uuid.UUID
+	gotConnectionVersion  int
 }
 
 // --- MutationRepository ---
@@ -257,15 +267,25 @@ func (m *mockRepo) GetActiveReadingQueue(_ context.Context, _ uuid.UUID, _ time.
 func (m *mockRepo) CountReadingSourcesSince(_ context.Context, _ uuid.UUID, _ time.Time) (int, error) {
 	return m.readingSourcesCount, m.returnErr
 }
-func (m *mockRepo) ListReadingSourcesInWindow(_ context.Context, _ uuid.UUID, _, _ time.Time) ([]sovereign_db.ReadingSource, error) {
+func (m *mockRepo) ListReadingSourcesInWindow(_ context.Context, _ uuid.UUID, _, _ time.Time, limit int, newestFirst bool) ([]sovereign_db.ReadingSource, error) {
+	m.gotSourcesLimit, m.gotSourcesNewestFirst = limit, newestFirst
 	return m.readingSourcesInWindow, m.returnErr
 }
 func (m *mockRepo) ListReadingThemes(_ context.Context, _ uuid.UUID, limit int) ([]sovereign_db.ReadingTheme, error) {
 	m.gotThemesLimit = limit
 	return m.readingThemes, m.returnErr
 }
-func (m *mockRepo) ListReadingAnnotations(_ context.Context, _ uuid.UUID, _ []uuid.UUID, _ int) ([]sovereign_db.ReadingAnnotation, error) {
+func (m *mockRepo) ListReadingAnnotations(_ context.Context, _ uuid.UUID, params sovereign_db.ListReadingAnnotationsParams) ([]sovereign_db.ReadingAnnotation, error) {
+	m.gotAnnotationParams = params
 	return m.readingAnnotations, m.returnErr
+}
+func (m *mockRepo) ListReadingThemeIdsForArticles(_ context.Context, _ uuid.UUID, articleIDs []uuid.UUID) ([]sovereign_db.ReadingArticleThemes, error) {
+	m.gotThemeArticleIDs = articleIDs
+	return m.readingArticleThemes, m.returnErr
+}
+func (m *mockRepo) ListReadingConnections(_ context.Context, _ uuid.UUID, originIDs []uuid.UUID, version int) ([]sovereign_db.ReadingConnection, []uuid.UUID, error) {
+	m.gotConnectionOrigins, m.gotConnectionVersion = originIDs, version
+	return m.readingConnections, m.evaluatedOrigins, m.returnErr
 }
 func (m *mockRepo) ListReadingThemeCurations(_ context.Context, _, _ uuid.UUID, _ int) ([]sovereign_db.ReadingThemeCuration, error) {
 	return m.readingThemeCurations, m.returnErr

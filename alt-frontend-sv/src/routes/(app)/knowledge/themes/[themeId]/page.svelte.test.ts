@@ -79,7 +79,6 @@ vi.mock("#lib/connect/reading.js", async (importOriginal) => {
 	};
 });
 
-vi.mock("#lib/connect/knowledge_trail.js", { spy: true });
 vi.mock("#lib/api/client/articles.js", async (importOriginal) => {
 	const actual = await importOriginal<Record<string, unknown>>();
 	return {
@@ -94,7 +93,6 @@ vi.mock("#lib/api/client/articles.js", async (importOriginal) => {
 	};
 });
 
-import { getItemBranches } from "#lib/connect/knowledge_trail.js";
 import {
 	AnnotationStance,
 	curateThemeItem,
@@ -107,6 +105,7 @@ import {
 } from "#lib/connect/reading.js";
 import ArticleReaderOverlay from "#lib/reader/ArticleReaderOverlay.svelte";
 import { resetReaderOverlaySessions } from "#lib/reader/reader-overlay.svelte.js";
+import { ReadingSurface } from "#lib/reading/reading-events.js";
 import { formatCompactDate } from "#lib/reading/themes-format.js";
 import Page from "./+page.svelte";
 
@@ -212,7 +211,6 @@ describe("/knowledge/themes/[themeId] page", () => {
 		currentPageState = {};
 		currentPageURL = new URL(`http://localhost/knowledge/themes/${THEME_ID}`);
 		currentParams = { themeId: THEME_ID };
-		vi.mocked(getItemBranches).mockResolvedValue([]);
 		vi.mocked(listThemeCurations).mockResolvedValue([]);
 		vi.mocked(listArticleAnnotations).mockResolvedValue([]);
 		vi.mocked(removeThemeCuration).mockResolvedValue(undefined);
@@ -291,6 +289,7 @@ describe("/knowledge/themes/[themeId] page", () => {
 			.click();
 		await expect.element(page.getByTestId("reader-overlay")).toBeVisible();
 		expect(currentPageURL.pathname).toBe(`/articles/${SRC_2}`);
+		expect(currentPageState.reader?.surface).toBe(ReadingSurface.THEME_PAGE);
 		expect(recordThemeOpened).toHaveBeenCalledTimes(1);
 		expect(recordThemeOpened).toHaveBeenCalledWith(
 			"keepalive-transport",
@@ -482,6 +481,13 @@ describe("/knowledge/themes/[themeId] page", () => {
 			.toBeInTheDocument();
 		await expect
 			.element(page.getByText("Check our CI runner core count."))
+			.toBeInTheDocument();
+		await expect
+			.element(
+				page
+					.getByTestId("theme-section-takeaways")
+					.getByTestId("takeaway-source"),
+			)
 			.toBeInTheDocument();
 
 		// Open question includes Ask Augur link carrying themeId

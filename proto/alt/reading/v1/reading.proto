@@ -24,6 +24,14 @@ enum ReadingSurface {
   // Any other surface that opens the article reader, such as a feed list or
   // search result.
   READING_SURFACE_OTHER = 4;
+  // "Revisit your takeaways" rows on the Today page.
+  READING_SURFACE_TODAY_REVISIT = 5;
+  // "Read today" queue rows on the Today page.
+  READING_SURFACE_TODAY_QUEUE = 6;
+  // Theme page sources and takeaways.
+  READING_SURFACE_THEME_PAGE = 7;
+  // Takeaway index page.
+  READING_SURFACE_TAKEAWAY_INDEX = 8;
 }
 
 // SurfaceViewed records that the user viewed a reading surface.
@@ -471,6 +479,163 @@ message ListThemeCurationsResponse {
   repeated ThemeCuration curations = 1;
 }
 
+// RevisitReason explains why a takeaway was selected for revisiting.
+enum RevisitReason {
+  // Default value when the reason is unknown or omitted.
+  REVISIT_REASON_UNSPECIFIED = 0;
+  // The takeaway was saved several days ago.
+  REVISIT_REASON_SAVED_DAYS_AGO = 1;
+  // The takeaway is an unresolved question.
+  REVISIT_REASON_OPEN_QUESTION = 2;
+  // A recently read article relates to the takeaway's article.
+  REVISIT_REASON_RELATED_RECENT_READ = 3;
+}
+
+// ConnectionJudgment is the user's verdict on a proposed article connection.
+enum ConnectionJudgment {
+  // Default value when no judgment has been made.
+  CONNECTION_JUDGMENT_UNSPECIFIED = 0;
+  // The user confirmed the articles are connected.
+  CONNECTION_JUDGMENT_CONNECTED = 1;
+  // The user rejected the proposed connection.
+  CONNECTION_JUDGMENT_NOT_CONNECTED = 2;
+}
+
+// TakeawayItem is an article annotation enriched with article and theme context.
+message TakeawayItem {
+  // The underlying annotation.
+  ArticleAnnotation annotation = 1;
+  // Title of the annotated article.
+  string article_title = 2;
+  // URL of the annotated article.
+  string article_url = 3;
+  // Identifiers of the themes the article belongs to.
+  repeated string theme_ids = 4;
+  // Timestamp when the user hid the takeaway from revisit, if hidden.
+  optional google.protobuf.Timestamp hidden_at = 5;
+  // Timestamp when the user resolved the question, if resolved.
+  optional google.protobuf.Timestamp resolved_at = 6;
+  // Optional note written when the question was resolved.
+  string resolution_note = 7;
+}
+
+// RevisitTakeaway is a takeaway selected for revisiting with the reason.
+message RevisitTakeaway {
+  // The selected takeaway.
+  TakeawayItem takeaway = 1;
+  // Why the takeaway was selected.
+  RevisitReason reason = 2;
+  // Whole days elapsed since the takeaway was saved.
+  int32 days_since_saved = 3;
+  // Related article id; set only for REVISIT_REASON_RELATED_RECENT_READ.
+  string related_article_id = 4;
+  // Related article title; set only for REVISIT_REASON_RELATED_RECENT_READ.
+  string related_article_title = 5;
+}
+
+// ListRevisitTakeawaysRequest requests today's revisit selection.
+message ListRevisitTakeawaysRequest {
+  // Client local date in YYYY-MM-DD form.
+  string local_date = 1;
+  // Client's offset from UTC in minutes, e.g. +540 for JST. Valid range is -840..840.
+  int32 utc_offset_minutes = 2;
+}
+
+// ListRevisitTakeawaysResponse returns the revisit selection.
+message ListRevisitTakeawaysResponse {
+  // Selected takeaways in display order.
+  repeated RevisitTakeaway items = 1;
+  // Version of the selection algorithm that produced the items.
+  int32 selector_version = 2;
+  // Number of non-deleted takeaways seen by the selector (at most 500).
+  int32 total_count = 3;
+  // True when the 500 takeaway fetch cap was reached.
+  bool total_count_capped = 4;
+}
+
+// ListTakeawaysRequest requests one page of the takeaway index.
+message ListTakeawaysRequest {
+  // Page size; 0 uses the default of 30, maximum 50.
+  int32 page_size = 1;
+  // Opaque cursor; empty for the first page.
+  string page_token = 2;
+}
+
+// ListTakeawaysResponse returns one page of takeaways.
+message ListTakeawaysResponse {
+  // Takeaways ordered by created_at descending, including hidden ones.
+  repeated TakeawayItem items = 1;
+  // Cursor for the next page; empty when there are no more pages.
+  string next_page_token = 2;
+}
+
+// HideTakeawayFromRevisitRequest hides a takeaway from the revisit selection.
+message HideTakeawayFromRevisitRequest {
+  // Identifier of the annotation to hide.
+  string annotation_id = 1;
+  // Client-generated UUID used to deduplicate retried deliveries.
+  string client_event_id = 2;
+}
+
+// HideTakeawayFromRevisitResponse acknowledges the hide.
+message HideTakeawayFromRevisitResponse {}
+
+// ResolveTakeawayQuestionRequest marks a question takeaway as resolved.
+message ResolveTakeawayQuestionRequest {
+  // Identifier of a QUESTION stance annotation owned by the caller.
+  string annotation_id = 1;
+  // Optional resolution note, at most 500 characters.
+  string resolution_note = 2;
+  // Client-generated UUID used to deduplicate retried deliveries.
+  string client_event_id = 3;
+}
+
+// ResolveTakeawayQuestionResponse acknowledges the resolution.
+message ResolveTakeawayQuestionResponse {}
+
+// ArticleConnection is a previously read article connected to the current one.
+message ArticleConnection {
+  // Identifier of the connected article.
+  string target_article_id = 1;
+  // Title of the connected article.
+  string title = 2;
+  // URL of the connected article.
+  string url = 3;
+  // First time the user read the connected article.
+  google.protobuf.Timestamp read_at = 4;
+  // Caller's non-hidden takeaways on the connected article, newest first, at most 2.
+  repeated ArticleAnnotation takeaways = 5;
+  // Existing user judgment on this connection.
+  ConnectionJudgment judgment = 6;
+}
+
+// ListArticleConnectionsRequest requests connections for an article.
+message ListArticleConnectionsRequest {
+  // Identifier of the article being read.
+  string article_id = 1;
+}
+
+// ListArticleConnectionsResponse returns connections for an article.
+message ListArticleConnectionsResponse {
+  // At most 3 connections in rank order; empty when disabled or none exist.
+  repeated ArticleConnection connections = 1;
+}
+
+// JudgeArticleConnectionRequest records the user's verdict on a connection.
+message JudgeArticleConnectionRequest {
+  // Identifier of the article where the connection was shown.
+  string origin_article_id = 1;
+  // Identifier of the connected article.
+  string target_article_id = 2;
+  // Verdict; must be CONNECTED or NOT_CONNECTED.
+  ConnectionJudgment judgment = 3;
+  // Client-generated UUID used to deduplicate retried deliveries.
+  string client_event_id = 4;
+}
+
+// JudgeArticleConnectionResponse acknowledges the judgment.
+message JudgeArticleConnectionResponse {}
+
 // =============================================================================
 // Service
 // =============================================================================
@@ -506,4 +671,16 @@ service ReadingService {
   rpc RemoveThemeCuration(RemoveThemeCurationRequest) returns (RemoveThemeCurationResponse);
   // Lists active user curations on a theme.
   rpc ListThemeCurations(ListThemeCurationsRequest) returns (ListThemeCurationsResponse);
+  // Lists takeaways selected for revisiting today.
+  rpc ListRevisitTakeaways(ListRevisitTakeawaysRequest) returns (ListRevisitTakeawaysResponse);
+  // Lists the takeaway index with keyset pagination, including hidden items.
+  rpc ListTakeaways(ListTakeawaysRequest) returns (ListTakeawaysResponse);
+  // Hides a takeaway from the revisit selection.
+  rpc HideTakeawayFromRevisit(HideTakeawayFromRevisitRequest) returns (HideTakeawayFromRevisitResponse);
+  // Marks a question takeaway as resolved.
+  rpc ResolveTakeawayQuestion(ResolveTakeawayQuestionRequest) returns (ResolveTakeawayQuestionResponse);
+  // Lists previously read articles connected to the given article.
+  rpc ListArticleConnections(ListArticleConnectionsRequest) returns (ListArticleConnectionsResponse);
+  // Records the user's verdict on a proposed article connection.
+  rpc JudgeArticleConnection(JudgeArticleConnectionRequest) returns (JudgeArticleConnectionResponse);
 }

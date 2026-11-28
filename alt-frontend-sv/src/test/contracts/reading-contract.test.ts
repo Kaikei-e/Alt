@@ -12,12 +12,24 @@ import { createConnectTransport } from "@connectrpc/connect-web";
 import { describe, expect, it, vi } from "vitest";
 import {
 	getReadTodayQueue,
+	hideTakeawayFromRevisit,
+	judgeArticleConnection,
+	listArticleConnections,
+	listRevisitTakeaways,
+	listTakeaways,
 	queueArticle,
 	recordReadingEvents,
+	resolveTakeawayQuestion,
 	unqueueArticle,
 } from "#lib/connect/reading.js";
 import {
+	ConnectionJudgment,
 	GetReadTodayQueueRequestSchema,
+	HideTakeawayFromRevisitRequestSchema,
+	JudgeArticleConnectionRequestSchema,
+	ListArticleConnectionsRequestSchema,
+	ListRevisitTakeawaysRequestSchema,
+	ListTakeawaysRequestSchema,
 	OpenedSchema,
 	QueueArticleOutcome,
 	QueueArticleRequestSchema,
@@ -27,6 +39,8 @@ import {
 	ReadingSurfaceSchema,
 	RecordReadingEventsRequestSchema,
 	RecordReadingEventsResponseSchema,
+	ResolveTakeawayQuestionRequestSchema,
+	RevisitReason,
 	SessionEndedSchema,
 	SurfaceViewedSchema,
 	UnqueueArticleRequestSchema,
@@ -42,6 +56,10 @@ describe("Reading API Contract", () => {
 			expect(ReadingSurface.SWIPE).toBe(2);
 			expect(ReadingSurface.ARTICLE_PAGE).toBe(3);
 			expect(ReadingSurface.OTHER).toBe(4);
+			expect(ReadingSurface.TODAY_REVISIT).toBe(5);
+			expect(ReadingSurface.TODAY_QUEUE).toBe(6);
+			expect(ReadingSurface.THEME_PAGE).toBe(7);
+			expect(ReadingSurface.TAKEAWAY_INDEX).toBe(8);
 
 			expect(enumToJson(ReadingSurfaceSchema, ReadingSurface.UNSPECIFIED)).toBe(
 				"READING_SURFACE_UNSPECIFIED",
@@ -570,6 +588,260 @@ describe("Reading API Contract", () => {
 			expect(
 				GetReadTodayQueueRequestSchema.fields.map((f) => f.localName),
 			).toEqual(["readSince"]);
+		});
+	});
+
+	describe("Takeaway revisit and connection RPCs", () => {
+		function stub(responseBody: unknown) {
+			const captured = { url: "", body: "" };
+			const stubFetch = vi.fn(
+				async (input: RequestInfo | URL, init?: RequestInit) => {
+					captured.url = String(input);
+					if (typeof init?.body === "string") {
+						captured.body = init.body;
+					} else if (init?.body instanceof Uint8Array) {
+						captured.body = new TextDecoder().decode(init.body);
+					}
+					return new Response(JSON.stringify(responseBody), {
+						status: 200,
+						headers: { "Content-Type": "application/json" },
+					});
+				},
+			);
+			const transport = createConnectTransport({
+				baseUrl: "http://127.0.0.1/api/v2",
+				fetch: stubFetch,
+			});
+			return { captured, transport };
+		}
+		const base = "http://127.0.0.1/api/v2/alt.reading.v1.ReadingService/";
+
+		const takeawayJson = {
+			annotation: {
+				annotationId: "01938e82-7c00-7a7b-9b20-000000000001",
+				articleId: "01938e82-7c00-7a7b-9b10-000000000001",
+				stance: "ANNOTATION_STANCE_QUESTION",
+				excerpt: "an excerpt",
+				note: "a note",
+				createdAt: "2026-11-10T08:00:00Z",
+			},
+			articleTitle: "Source article",
+			articleUrl: "https://example.com/a",
+			themeIds: ["theme-1"],
+			resolvedAt: "2026-11-12T08:00:00Z",
+			resolutionNote: "answered",
+		};
+
+		it("ListRevisitTakeaways sends localDate and maps items, reasons and counts", async () => {
+			const { captured, transport } = stub({
+				items: [
+					{
+						takeaway: takeawayJson,
+						reason: "REVISIT_REASON_RELATED_RECENT_READ",
+						daysSinceSaved: 18,
+						relatedArticleId: "01938e82-7c00-7a7b-9b10-000000000002",
+						relatedArticleTitle: "Recent read",
+					},
+				],
+				selectorVersion: 1,
+				totalCount: 500,
+				totalCountCapped: true,
+			});
+			const offsetSpy = vi
+				.spyOn(Date.prototype, "getTimezoneOffset")
+				.mockReturnValue(-540);
+			let result: Awaited<ReturnType<typeof listRevisitTakeaways>>;
+			try {
+				// 15:30Z is already the next day in JST (+09:00).
+				result = await listRevisitTakeaways(
+					transport,
+					new Date("2026-11-28T15:30:00Z"),
+				);
+			} finally {
+				offsetSpy.mockRestore();
+			}
+			expect(captured.url).toBe(`${base}ListRevisitTakeaways`);
+			expect(JSON.parse(captured.body)).toEqual({
+				localDate: "2026-11-29",
+				utcOffsetMinutes: 540,
+			});
+			expect(result.totalCount).toBe(500);
+			expect(result.totalCountCapped).toBe(true);
+			expect(result.items).toHaveLength(1);
+			expect(result.items[0]).toMatchObject({
+				reason: RevisitReason.RELATED_RECENT_READ,
+				daysSinceSaved: 18,
+				relatedArticleId: "01938e82-7c00-7a7b-9b10-000000000002",
+				relatedArticleTitle: "Recent read",
+				annotationId: "01938e82-7c00-7a7b-9b20-000000000001",
+				articleTitle: "Source article",
+				articleUrl: "https://example.com/a",
+				themeIds: ["theme-1"],
+				note: "a note",
+				excerpt: "an excerpt",
+				resolutionNote: "answered",
+			});
+			expect(result.items[0]?.resolvedAt?.toISOString()).toBe(
+				"2026-11-12T08:00:00.000Z",
+			);
+			expect(result.items[0]?.hiddenAt).toBeNull();
+		});
+
+		it("ListTakeaways sends pageSize/pageToken and maps hidden and resolved state", async () => {
+			const { captured, transport } = stub({
+				items: [{ ...takeawayJson, hiddenAt: "2026-11-11T08:00:00Z" }],
+				nextPageToken: "tok-2",
+			});
+			const result = await listTakeaways(transport, {
+				pageSize: 30,
+				pageToken: "tok-1",
+			});
+			expect(captured.url).toBe(`${base}ListTakeaways`);
+			expect(JSON.parse(captured.body)).toEqual({
+				pageSize: 30,
+				pageToken: "tok-1",
+			});
+			expect(result.nextPageToken).toBe("tok-2");
+			expect(result.items[0]?.hiddenAt?.toISOString()).toBe(
+				"2026-11-11T08:00:00.000Z",
+			);
+			expect(result.items[0]?.articleTitle).toBe("Source article");
+		});
+
+		it("ListTakeaways and ListRevisitTakeaways drop items without an annotation id", async () => {
+			const orphan = {
+				articleTitle: "No annotation",
+				articleUrl: "https://example.com/x",
+			};
+			const list = stub({
+				items: [orphan, takeawayJson],
+				nextPageToken: "",
+			});
+			const page = await listTakeaways(list.transport);
+			expect(page.items).toHaveLength(1);
+			expect(page.items[0]?.annotationId).toBe(
+				"01938e82-7c00-7a7b-9b20-000000000001",
+			);
+
+			const revisit = stub({
+				items: [
+					{ takeaway: orphan, reason: "REVISIT_REASON_OPEN_QUESTION" },
+					{ takeaway: takeawayJson, reason: "REVISIT_REASON_OPEN_QUESTION" },
+				],
+				selectorVersion: 1,
+				totalCount: 2,
+				totalCountCapped: false,
+			});
+			const result = await listRevisitTakeaways(revisit.transport, new Date());
+			expect(result.items).toHaveLength(1);
+		});
+
+		it("HideTakeawayFromRevisit sends annotationId and a UUIDv7 clientEventId", async () => {
+			const { captured, transport } = stub({});
+			await hideTakeawayFromRevisit(
+				transport,
+				"01938e82-7c00-7a7b-9b20-000000000001",
+			);
+			expect(captured.url).toBe(`${base}HideTakeawayFromRevisit`);
+			const body = JSON.parse(captured.body);
+			expect(body.annotationId).toBe("01938e82-7c00-7a7b-9b20-000000000001");
+			expect(body.clientEventId).toMatch(
+				/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+			);
+		});
+
+		it("ResolveTakeawayQuestion sends annotationId, resolutionNote and clientEventId", async () => {
+			const { captured, transport } = stub({});
+			await resolveTakeawayQuestion(
+				transport,
+				"01938e82-7c00-7a7b-9b20-000000000001",
+				"Settled by the follow-up piece",
+				{ clientEventId: "01938e82-7c00-7a7b-9b10-000000000040" },
+			);
+			expect(captured.url).toBe(`${base}ResolveTakeawayQuestion`);
+			expect(JSON.parse(captured.body)).toEqual({
+				annotationId: "01938e82-7c00-7a7b-9b20-000000000001",
+				resolutionNote: "Settled by the follow-up piece",
+				clientEventId: "01938e82-7c00-7a7b-9b10-000000000040",
+			});
+		});
+
+		it("ListArticleConnections sends articleId and maps rows with takeaways and judgment", async () => {
+			const { captured, transport } = stub({
+				connections: [
+					{
+						targetArticleId: "01938e82-7c00-7a7b-9b10-000000000009",
+						title: "Earlier read",
+						url: "https://example.com/earlier",
+						readAt: "2026-11-03T08:00:00Z",
+						takeaways: [takeawayJson.annotation],
+						judgment: "CONNECTION_JUDGMENT_CONNECTED",
+					},
+				],
+			});
+			const result = await listArticleConnections(
+				transport,
+				"01938e82-7c00-7a7b-9b10-000000000001",
+			);
+			expect(captured.url).toBe(`${base}ListArticleConnections`);
+			expect(JSON.parse(captured.body)).toEqual({
+				articleId: "01938e82-7c00-7a7b-9b10-000000000001",
+			});
+			expect(result).toHaveLength(1);
+			expect(result[0]).toMatchObject({
+				targetArticleId: "01938e82-7c00-7a7b-9b10-000000000009",
+				title: "Earlier read",
+				url: "https://example.com/earlier",
+				judgment: ConnectionJudgment.CONNECTED,
+			});
+			expect(result[0]?.readAt?.toISOString()).toBe("2026-11-03T08:00:00.000Z");
+			expect(result[0]?.takeaways[0]?.note).toBe("a note");
+		});
+
+		it("JudgeArticleConnection sends origin, target, judgment and clientEventId", async () => {
+			const { captured, transport } = stub({});
+			await judgeArticleConnection(transport, {
+				originArticleId: "01938e82-7c00-7a7b-9b10-000000000001",
+				targetArticleId: "01938e82-7c00-7a7b-9b10-000000000009",
+				judgment: ConnectionJudgment.NOT_CONNECTED,
+				clientEventId: "01938e82-7c00-7a7b-9b10-000000000041",
+			});
+			expect(captured.url).toBe(`${base}JudgeArticleConnection`);
+			expect(JSON.parse(captured.body)).toEqual({
+				originArticleId: "01938e82-7c00-7a7b-9b10-000000000001",
+				targetArticleId: "01938e82-7c00-7a7b-9b10-000000000009",
+				judgment: "CONNECTION_JUDGMENT_NOT_CONNECTED",
+				clientEventId: "01938e82-7c00-7a7b-9b10-000000000041",
+			});
+		});
+
+		it("pins schema fields for the new request messages", () => {
+			const names = (s: { fields: { localName: string }[] }) =>
+				s.fields.map((f) => f.localName);
+			expect(names(ListRevisitTakeawaysRequestSchema)).toEqual([
+				"localDate",
+				"utcOffsetMinutes",
+			]);
+			expect(names(ListTakeawaysRequestSchema)).toEqual([
+				"pageSize",
+				"pageToken",
+			]);
+			expect(names(HideTakeawayFromRevisitRequestSchema)).toEqual([
+				"annotationId",
+				"clientEventId",
+			]);
+			expect(names(ResolveTakeawayQuestionRequestSchema)).toEqual([
+				"annotationId",
+				"resolutionNote",
+				"clientEventId",
+			]);
+			expect(names(ListArticleConnectionsRequestSchema)).toEqual(["articleId"]);
+			expect(names(JudgeArticleConnectionRequestSchema)).toEqual([
+				"originArticleId",
+				"targetArticleId",
+				"judgment",
+				"clientEventId",
+			]);
 		});
 	});
 });

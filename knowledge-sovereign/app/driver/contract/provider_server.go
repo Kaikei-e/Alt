@@ -44,6 +44,11 @@ type fakeRepo struct {
 
 	// rejectMutation is flipped by the "mutation is rejected" provider state.
 	rejectMutation bool
+
+	// appendSeq is the sequence AppendKnowledgeEvent returns; the per-event
+	// provider states set it so each pact pins the seq it saw. Zero means the
+	// default (123).
+	appendSeq int64
 }
 
 const (
@@ -51,6 +56,11 @@ const (
 	fixtureItemsSum     = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	fixtureDigestSum    = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 	fixtureRecallSum    = "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+	fixtureUserID       = "22222222-2222-2222-2222-222222222222"
+	fixtureArticleID    = "33333333-3333-3333-3333-333333333333"
+	fixtureThemeID      = "44444444-4444-4444-4444-444444444444"
+	fixtureAnnotationID = "55555555-5555-5555-5555-555555555555"
+	fixtureOriginID     = "66666666-6666-6666-6666-666666666666"
 	fixtureBuildRef     = "staging"
 	fixtureSchemaVer    = "00009"
 	fixtureEventSeq     = int64(1)
@@ -107,6 +117,9 @@ func (f *fakeRepo) PatchKnowledgeHomeItemURL(context.Context, json.RawMessage) e
 // SkippedDuplicate counter (ADR-000869) reads seq > 0 as "genuinely appended"
 // and seq == 0 as a dedupe-registry hit, so the pact pins the field.
 func (f *fakeRepo) AppendKnowledgeEvent(context.Context, sovereign_db.KnowledgeEvent) (int64, error) {
+	if f.appendSeq != 0 {
+		return f.appendSeq, nil
+	}
 	return 123, nil
 }
 
@@ -153,16 +166,68 @@ func (f *fakeRepo) CountReadingSourcesSince(context.Context, uuid.UUID, time.Tim
 	return 3, nil
 }
 
-func (f *fakeRepo) ListReadingSourcesInWindow(context.Context, uuid.UUID, time.Time, time.Time) ([]sovereign_db.ReadingSource, error) {
+func (f *fakeRepo) ListReadingSourcesInWindow(_ context.Context, _ uuid.UUID, _, _ time.Time, limit int, newestFirst bool) ([]sovereign_db.ReadingSource, error) {
+	// The limit/newest_first pact asks for the most recent reads; honoring the
+	// parameters (rather than ignoring them) makes the fixture fail loudly if
+	// the handler stops forwarding them.
+	firstReadAt := time.Date(2026, 11, 10, 8, 0, 0, 0, time.UTC)
+	if limit > 0 && newestFirst {
+		firstReadAt = time.Date(2026, 11, 27, 8, 0, 0, 0, time.UTC)
+	}
 	return []sovereign_db.ReadingSource{
 		{
-			UserID:          uuid.MustParse(fixtureSnapshotID),
-			TenantID:        uuid.MustParse(fixtureSnapshotID),
-			ArticleID:       uuid.MustParse(fixtureSnapshotID),
-			FirstReadAt:     fixtureTime(),
+			UserID:          uuid.MustParse(fixtureUserID),
+			TenantID:        uuid.MustParse(fixtureUserID),
+			ArticleID:       uuid.MustParse(fixtureArticleID),
+			FirstReadAt:     firstReadAt,
 			ReadRuleVersion: 1,
 		},
 	}, nil
+}
+
+// ListReadingAnnotations serves two shapes from one state: a lookup by
+// annotation id returns the bare takeaway, a keyset page returns the one that
+// carries hidden/resolved state.
+func (f *fakeRepo) ListReadingAnnotations(_ context.Context, userID uuid.UUID, p sovereign_db.ListReadingAnnotationsParams) ([]sovereign_db.ReadingAnnotation, error) {
+	ann := sovereign_db.ReadingAnnotation{
+		UserID:       userID,
+		AnnotationID: uuid.MustParse(fixtureAnnotationID),
+		ArticleID:    uuid.MustParse(fixtureArticleID),
+		Stance:       "question",
+		CreatedAt:    time.Date(2026, 11, 19, 8, 0, 0, 0, time.UTC),
+	}
+	if len(p.AnnotationIDs) > 0 {
+		return []sovereign_db.ReadingAnnotation{ann}, nil
+	}
+	hidden := time.Date(2026, 11, 21, 8, 0, 0, 0, time.UTC)
+	resolved := time.Date(2026, 11, 22, 8, 0, 0, 0, time.UTC)
+	ann.Excerpt, ann.Note = "excerpt", "note"
+	ann.HiddenAt, ann.ResolvedAt, ann.ResolutionNote = &hidden, &resolved, "answered"
+	return []sovereign_db.ReadingAnnotation{ann}, nil
+}
+
+func (f *fakeRepo) ListReadingThemeIdsForArticles(context.Context, uuid.UUID, []uuid.UUID) ([]sovereign_db.ReadingArticleThemes, error) {
+	return []sovereign_db.ReadingArticleThemes{{
+		ArticleID: uuid.MustParse(fixtureArticleID),
+		ThemeIDs:  []uuid.UUID{uuid.MustParse(fixtureThemeID)},
+	}}, nil
+}
+
+func (f *fakeRepo) ListReadingConnections(_ context.Context, _ uuid.UUID, originIDs []uuid.UUID, _ int) ([]sovereign_db.ReadingConnection, []uuid.UUID, error) {
+	proposed := time.Date(2026, 11, 27, 8, 0, 0, 0, time.UTC)
+	judged := time.Date(2026, 11, 27, 9, 0, 0, 0, time.UTC)
+	return []sovereign_db.ReadingConnection{{
+		OriginArticleID:  uuid.MustParse(fixtureOriginID),
+		TargetArticleID:  uuid.MustParse(fixtureArticleID),
+		ThresholdVersion: 1,
+		Similarity:       0.82,
+		Representation:   "first_chunk",
+		Rank:             1,
+		Proposed:         true,
+		ProposedAt:       &proposed,
+		Judgment:         "connected",
+		JudgedAt:         &judged,
+	}}, []uuid.UUID{uuid.MustParse(fixtureOriginID)}, nil
 }
 
 func (f *fakeRepo) ListReadingThemes(_ context.Context, userID uuid.UUID, _ int) ([]sovereign_db.ReadingTheme, error) {

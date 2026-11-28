@@ -5,6 +5,7 @@ import { MediaQuery } from "svelte/reactivity";
 import { Button } from "#lib/components/ui/button/index.js";
 import { ReadingSurface } from "#lib/reading/reading-events.js";
 import { articlePrefetcher } from "#lib/utils/articlePrefetcher.js";
+import ArticleConnections from "./ArticleConnections.svelte";
 import ArticleEditorialRail from "./ArticleEditorialRail.svelte";
 import ArticleReaderActions from "./ArticleReaderActions.svelte";
 import ArticleReaderBody from "./ArticleReaderBody.svelte";
@@ -208,7 +209,11 @@ async function handleMarkAsRead() {
 					{reader}
 					showInlineSummary={!hasRail}
 					fallbackDescription={overlayState.article.fallbackDescription}
-				/>
+				>
+					{#snippet connections({ articleId })}
+						<ArticleConnections {articleId} />
+					{/snippet}
+				</ArticleReaderBody>
 			</article>
 
 			{#if hasRail}

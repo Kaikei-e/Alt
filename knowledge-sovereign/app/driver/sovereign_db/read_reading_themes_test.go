@@ -360,5 +360,7 @@ func TestRebuildTargetReading_IncludesReadingThemesTables(t *testing.T) {
 		"reading_theme_members",
 		"reading_annotations",
 		"reading_theme_curations",
+		"reading_connections",
+		"reading_connection_evaluations",
 	}, target.Tables())
 }

@@ -103,7 +103,6 @@ vi.mock("#lib/api/client/knowledge_home.js", () => ({
 	trackHomeActionClient: vi.fn(() => Promise.resolve()),
 }));
 
-vi.mock("#lib/connect/knowledge_trail.js", { spy: true });
 vi.mock("#lib/connect/reading.js", { spy: true });
 vi.mock("#lib/connect/transport-client.js", { spy: true });
 
@@ -116,7 +115,6 @@ vi.mock("#lib/utils/ogImageResolver.js", () => ({
 }));
 
 import { trackHomeActionClient } from "#lib/api/client/knowledge_home.js";
-import { getItemBranches } from "#lib/connect/knowledge_trail.js";
 import {
 	getReadTodayQueue,
 	QueueArticleOutcome,
@@ -230,7 +228,6 @@ describe("SwipeFeedScreen", () => {
 		updateFeedReadStatusClientMock.mockResolvedValue(undefined);
 
 		vi.mocked(trackHomeActionClient).mockClear();
-		vi.mocked(getItemBranches).mockResolvedValue([]);
 		vi.mocked(createClientTransport).mockReturnValue(
 			{} as ReturnType<typeof createClientTransport>,
 		);

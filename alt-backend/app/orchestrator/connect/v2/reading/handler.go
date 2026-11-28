@@ -37,6 +37,12 @@ type Handler struct {
 	curateThemeUsecase         *reading_curation_usecase.CurateThemeItemUsecase
 	removeThemeCurationUsecase *reading_curation_usecase.RemoveThemeCurationUsecase
 	listThemeCurationsUsecase  *reading_curation_usecase.ListThemeCurationsUsecase
+	listRevisitUsecase         *reading_curation_usecase.ListRevisitTakeawaysUsecase
+	listTakeawaysUsecase       *reading_curation_usecase.ListTakeawaysUsecase
+	hideTakeawayUsecase        *reading_curation_usecase.HideTakeawayUsecase
+	resolveTakeawayUsecase     *reading_curation_usecase.ResolveTakeawayQuestionUsecase
+	listConnectionsUsecase     *reading_curation_usecase.ListArticleConnectionsUsecase
+	judgeConnectionUsecase     *reading_curation_usecase.JudgeArticleConnectionUsecase
 	imageProxy                 *image_proxy_usecase.ImageProxyUsecase
 	logger                     *slog.Logger
 }
@@ -345,6 +351,14 @@ func surfaceFromProto(s readingv1.ReadingSurface) domain.ReadingSurface {
 		return domain.ReadingSurfaceArticlePage
 	case readingv1.ReadingSurface_READING_SURFACE_OTHER:
 		return domain.ReadingSurfaceOther
+	case readingv1.ReadingSurface_READING_SURFACE_TODAY_REVISIT:
+		return domain.ReadingSurfaceTodayRevisit
+	case readingv1.ReadingSurface_READING_SURFACE_TODAY_QUEUE:
+		return domain.ReadingSurfaceTodayQueue
+	case readingv1.ReadingSurface_READING_SURFACE_THEME_PAGE:
+		return domain.ReadingSurfaceThemePage
+	case readingv1.ReadingSurface_READING_SURFACE_TAKEAWAY_INDEX:
+		return domain.ReadingSurfaceTakeawayIndex
 	default:
 		return ""
 	}

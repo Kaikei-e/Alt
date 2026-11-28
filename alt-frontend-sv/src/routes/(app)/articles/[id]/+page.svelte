@@ -3,6 +3,7 @@ import { ArrowLeft } from "@lucide/svelte";
 import { onMount } from "svelte";
 import { MediaQuery } from "svelte/reactivity";
 import { Button } from "#lib/components/ui/button/index.js";
+import ArticleConnections from "#lib/reader/ArticleConnections.svelte";
 import ArticleEditorialRail from "#lib/reader/ArticleEditorialRail.svelte";
 import ArticleReaderActions from "#lib/reader/ArticleReaderActions.svelte";
 import ArticleReaderBody from "#lib/reader/ArticleReaderBody.svelte";
@@ -79,6 +80,9 @@ beforeNavigate(({ shallow }) => {
 						>
 							Return to Today
 						</Button>
+					{/snippet}
+					{#snippet connections({ articleId })}
+						<ArticleConnections {articleId} />
 					{/snippet}
 				</ArticleReaderBody>
 			</article>

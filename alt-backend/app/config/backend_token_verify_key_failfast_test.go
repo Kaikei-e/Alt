@@ -127,6 +127,7 @@ func TestValidateBackendConfig_VerifyKeyFileFailsFast(t *testing.T) {
 				"VAPID_PUBLIC_KEY":              "a-vapid-public-key-value",
 				"READING_QUEUE_CAP":             "7",
 				"READING_QUEUE_TTL_HOURS":       "48",
+				"READING_CONNECTIONS_MODE":      "disabled",
 				"BACKEND_TOKEN_VERIFY_KEY":      "",
 				"BACKEND_TOKEN_VERIFY_KEY_FILE": "",
 			}

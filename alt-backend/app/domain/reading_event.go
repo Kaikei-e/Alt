@@ -61,11 +61,17 @@ const (
 	ReadingSurfaceSwipe       ReadingSurface = "swipe"
 	ReadingSurfaceArticlePage ReadingSurface = "article_page"
 	ReadingSurfaceOther       ReadingSurface = "other"
+
+	ReadingSurfaceTodayRevisit  ReadingSurface = "today_revisit"
+	ReadingSurfaceTodayQueue    ReadingSurface = "today_queue"
+	ReadingSurfaceThemePage     ReadingSurface = "theme_page"
+	ReadingSurfaceTakeawayIndex ReadingSurface = "takeaway_index"
 )
 
 func ParseReadingSurface(raw string) (ReadingSurface, error) {
 	switch ReadingSurface(raw) {
-	case ReadingSurfaceGallery, ReadingSurfaceSwipe, ReadingSurfaceArticlePage, ReadingSurfaceOther:
+	case ReadingSurfaceGallery, ReadingSurfaceSwipe, ReadingSurfaceArticlePage, ReadingSurfaceOther,
+		ReadingSurfaceTodayRevisit, ReadingSurfaceTodayQueue, ReadingSurfaceThemePage, ReadingSurfaceTakeawayIndex:
 		return ReadingSurface(raw), nil
 	default:
 		return "", fmt.Errorf("%w: invalid surface %q", ErrInvalidReadingEvent, raw)
@@ -74,7 +80,8 @@ func ParseReadingSurface(raw string) (ReadingSurface, error) {
 
 func (s ReadingSurface) IsValid() bool {
 	switch s {
-	case ReadingSurfaceGallery, ReadingSurfaceSwipe, ReadingSurfaceArticlePage, ReadingSurfaceOther:
+	case ReadingSurfaceGallery, ReadingSurfaceSwipe, ReadingSurfaceArticlePage, ReadingSurfaceOther,
+		ReadingSurfaceTodayRevisit, ReadingSurfaceTodayQueue, ReadingSurfaceThemePage, ReadingSurfaceTakeawayIndex:
 		return true
 	default:
 		return false

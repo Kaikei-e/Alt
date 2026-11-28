@@ -31,6 +31,11 @@ type Repository interface {
 	MarkReadingThemeOpened(ctx context.Context, userID, themeID uuid.UUID, openedAt time.Time, version int) error
 	UpsertReadingAnnotation(ctx context.Context, ann sovereign_db.ReadingAnnotation) error
 	DeleteReadingAnnotation(ctx context.Context, userID, annotationID uuid.UUID, deletedAt time.Time, eventSeq int64) error
+	HideReadingAnnotation(ctx context.Context, userID, annotationID uuid.UUID, hiddenAt time.Time) error
+	ResolveReadingAnnotation(ctx context.Context, userID, annotationID uuid.UUID, resolvedAt time.Time, note string) error
+	UpsertReadingConnectionProposed(ctx context.Context, c sovereign_db.ReadingConnection) error
+	UpsertReadingConnectionJudged(ctx context.Context, c sovereign_db.ReadingConnection) error
+	UpsertReadingConnectionEvaluation(ctx context.Context, e sovereign_db.ReadingConnectionEvaluation) error
 	UpsertReadingThemeCuration(ctx context.Context, cur sovereign_db.ReadingThemeCuration) error
 	DeleteReadingThemeCuration(ctx context.Context, userID, curationID uuid.UUID, deletedAt time.Time, eventSeq int64) error
 }

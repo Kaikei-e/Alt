@@ -14,16 +14,21 @@ import (
 )
 
 const (
-	eventSessionEnded               = "reading.session_ended.v1"
-	eventReadingQueued              = "reading.queued.v1"
-	eventReadingUnqueue             = "reading.unqueued.v1"
-	eventReadingThemeVersionCreated = "reading.theme_version_created.v1"
-	eventReadingThemeOpened         = "reading.theme_opened.v1"
-	eventReadingAnnotationCreated   = "reading.annotation_created.v1"
-	eventReadingAnnotationDeleted   = "reading.annotation_deleted.v1"
-	eventReadingThemeItemCurated    = "reading.theme_item_curated.v1"
-	eventReadingThemeCurationRemove = "reading.theme_curation_removed.v1"
-	eventHomeItemOpened             = "HomeItemOpened"
+	eventSessionEnded                = "reading.session_ended.v1"
+	eventReadingQueued               = "reading.queued.v1"
+	eventReadingUnqueue              = "reading.unqueued.v1"
+	eventReadingThemeVersionCreated  = "reading.theme_version_created.v1"
+	eventReadingThemeOpened          = "reading.theme_opened.v1"
+	eventReadingAnnotationCreated    = "reading.annotation_created.v1"
+	eventReadingAnnotationDeleted    = "reading.annotation_deleted.v1"
+	eventReadingAnnotationHidden     = "reading.annotation_hidden.v1"
+	eventReadingAnnotationResolved   = "reading.annotation_resolved.v1"
+	eventReadingConnectionProposed   = "reading.connection_proposed.v1"
+	eventReadingConnectionsEvaluated = "reading.connections_evaluated.v1"
+	eventReadingConnectionJudged     = "reading.connection_judged.v1"
+	eventReadingThemeItemCurated     = "reading.theme_item_curated.v1"
+	eventReadingThemeCurationRemove  = "reading.theme_curation_removed.v1"
+	eventHomeItemOpened              = "HomeItemOpened"
 
 	articlePrefix = "article:"
 )
@@ -83,6 +88,16 @@ func (p *Projector) foldEvent(ctx context.Context, evt sovereign_db.KnowledgeEve
 		return p.foldAnnotationCreated(ctx, evt)
 	case eventReadingAnnotationDeleted:
 		return p.foldAnnotationDeleted(ctx, evt)
+	case eventReadingAnnotationHidden:
+		return p.foldAnnotationHidden(ctx, evt)
+	case eventReadingAnnotationResolved:
+		return p.foldAnnotationResolved(ctx, evt)
+	case eventReadingConnectionProposed:
+		return p.foldConnectionProposed(ctx, evt)
+	case eventReadingConnectionsEvaluated:
+		return p.foldConnectionsEvaluated(ctx, evt)
+	case eventReadingConnectionJudged:
+		return p.foldConnectionJudged(ctx, evt)
 	case eventReadingThemeItemCurated:
 		return p.foldThemeItemCurated(ctx, evt)
 	case eventReadingThemeCurationRemove:

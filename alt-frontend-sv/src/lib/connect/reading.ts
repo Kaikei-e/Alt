@@ -5,10 +5,15 @@ import { createClient } from "@connectrpc/connect";
 import {
 	AnnotationStance,
 	type ArticleAnnotation,
+	type ArticleConnection,
+	ConnectionJudgment,
 	type CurateThemeItemResponse,
 	type GetReadTodayQueueResponse,
 	type GetThemeResponse,
 	type ListArticleAnnotationsResponse,
+	type ListArticleConnectionsResponse,
+	type ListRevisitTakeawaysResponse,
+	type ListTakeawaysResponse,
 	type ListThemeCurationsResponse,
 	type ListThemesResponse,
 	QueueArticleOutcome,
@@ -19,7 +24,10 @@ import {
 	ReadingService,
 	ReadingSurface,
 	type RecordReadingEventsResponse,
+	RevisitReason,
+	type RevisitTakeaway,
 	type SaveArticleAnnotationResponse,
+	type TakeawayItem,
 	type ThemeCuration,
 	ThemeCurationKind,
 	type ThemeSentence,
@@ -32,9 +40,11 @@ import { uuidv7 } from "#lib/utils/uuidv7.js";
 
 export {
 	AnnotationStance,
+	ConnectionJudgment,
 	QueueArticleOutcome,
 	type ReadingEvent,
 	ReadingSurface,
+	RevisitReason,
 	ThemeCurationKind,
 };
 
@@ -478,4 +488,196 @@ export async function listThemeCurations(
 		limit,
 	});
 	return response.curations.map(mapThemeCuration);
+}
+
+export interface TakeawayView {
+	annotationId: string;
+	articleId: string;
+	stance: AnnotationStance;
+	excerpt: string;
+	note: string;
+	createdAt: Date | null;
+	articleTitle: string;
+	articleUrl: string;
+	themeIds: string[];
+	hiddenAt: Date | null;
+	resolvedAt: Date | null;
+	resolutionNote: string;
+}
+
+export interface RevisitTakeawayView extends TakeawayView {
+	reason: RevisitReason;
+	daysSinceSaved: number;
+	relatedArticleId: string;
+	relatedArticleTitle: string;
+}
+
+export interface RevisitTakeawaysResult {
+	items: RevisitTakeawayView[];
+	selectorVersion: number;
+	totalCount: number;
+	totalCountCapped: boolean;
+}
+
+export interface ListTakeawaysParams {
+	pageSize?: number;
+	pageToken?: string;
+}
+
+export interface TakeawayPage {
+	items: TakeawayView[];
+	nextPageToken: string;
+}
+
+export interface ClientEventOptions {
+	clientEventId?: string;
+}
+
+export interface ArticleConnectionItem {
+	targetArticleId: string;
+	title: string;
+	url: string;
+	readAt: Date | null;
+	takeaways: ArticleAnnotationItem[];
+	judgment: ConnectionJudgment;
+}
+
+export interface JudgeArticleConnectionParams {
+	originArticleId: string;
+	targetArticleId: string;
+	judgment: ConnectionJudgment;
+	clientEventId?: string;
+}
+
+function mapTakeaway(item: TakeawayItem): TakeawayView | null {
+	const annotation = item.annotation;
+	if (!annotation?.annotationId) return null;
+	return {
+		annotationId: annotation.annotationId,
+		articleId: annotation.articleId,
+		stance: annotation.stance,
+		excerpt: annotation.excerpt,
+		note: annotation.note,
+		createdAt: annotation.createdAt
+			? timestampDate(annotation.createdAt)
+			: null,
+		articleTitle: item.articleTitle,
+		articleUrl: item.articleUrl,
+		themeIds: [...item.themeIds],
+		hiddenAt: item.hiddenAt ? timestampDate(item.hiddenAt) : null,
+		resolvedAt: item.resolvedAt ? timestampDate(item.resolvedAt) : null,
+		resolutionNote: item.resolutionNote,
+	};
+}
+
+function mapRevisitTakeaway(item: RevisitTakeaway): RevisitTakeawayView | null {
+	if (!item.takeaway) return null;
+	const takeaway = mapTakeaway(item.takeaway);
+	if (!takeaway) return null;
+	return {
+		...takeaway,
+		reason: item.reason,
+		daysSinceSaved: item.daysSinceSaved,
+		relatedArticleId: item.relatedArticleId,
+		relatedArticleTitle: item.relatedArticleTitle,
+	};
+}
+
+function mapArticleConnection(item: ArticleConnection): ArticleConnectionItem {
+	return {
+		targetArticleId: item.targetArticleId,
+		title: item.title,
+		url: item.url,
+		readAt: item.readAt ? timestampDate(item.readAt) : null,
+		takeaways: item.takeaways.map(mapArticleAnnotation),
+		judgment: item.judgment,
+	};
+}
+
+export async function listRevisitTakeaways(
+	transport: Transport,
+	now: Date = new Date(),
+): Promise<RevisitTakeawaysResult> {
+	const client = createReadingClient(transport);
+	// Date and offset come from one instance so the day band cannot straddle midnight.
+	const utcOffsetMinutes = -now.getTimezoneOffset();
+	const localDate = new Date(now.getTime() + utcOffsetMinutes * 60_000)
+		.toISOString()
+		.slice(0, 10);
+	const response: ListRevisitTakeawaysResponse =
+		await client.listRevisitTakeaways({ localDate, utcOffsetMinutes });
+	return {
+		items: response.items
+			.map(mapRevisitTakeaway)
+			.filter((item): item is RevisitTakeawayView => item !== null),
+		selectorVersion: response.selectorVersion,
+		totalCount: response.totalCount,
+		totalCountCapped: response.totalCountCapped,
+	};
+}
+
+export async function listTakeaways(
+	transport: Transport,
+	params: ListTakeawaysParams = {},
+): Promise<TakeawayPage> {
+	const client = createReadingClient(transport);
+	const response: ListTakeawaysResponse = await client.listTakeaways({
+		pageSize: params.pageSize ?? 0,
+		pageToken: params.pageToken ?? "",
+	});
+	return {
+		items: response.items
+			.map(mapTakeaway)
+			.filter((item): item is TakeawayView => item !== null),
+		nextPageToken: response.nextPageToken,
+	};
+}
+
+export async function hideTakeawayFromRevisit(
+	transport: Transport,
+	annotationId: string,
+	options?: ClientEventOptions,
+): Promise<void> {
+	const client = createReadingClient(transport);
+	await client.hideTakeawayFromRevisit({
+		annotationId,
+		clientEventId: options?.clientEventId ?? uuidv7(),
+	});
+}
+
+export async function resolveTakeawayQuestion(
+	transport: Transport,
+	annotationId: string,
+	resolutionNote: string,
+	options?: ClientEventOptions,
+): Promise<void> {
+	const client = createReadingClient(transport);
+	await client.resolveTakeawayQuestion({
+		annotationId,
+		resolutionNote,
+		clientEventId: options?.clientEventId ?? uuidv7(),
+	});
+}
+
+export async function listArticleConnections(
+	transport: Transport,
+	articleId: string,
+): Promise<ArticleConnectionItem[]> {
+	const client = createReadingClient(transport);
+	const response: ListArticleConnectionsResponse =
+		await client.listArticleConnections({ articleId });
+	return response.connections.map(mapArticleConnection);
+}
+
+export async function judgeArticleConnection(
+	transport: Transport,
+	params: JudgeArticleConnectionParams,
+): Promise<void> {
+	const client = createReadingClient(transport);
+	await client.judgeArticleConnection({
+		originArticleId: params.originArticleId,
+		targetArticleId: params.targetArticleId,
+		judgment: params.judgment,
+		clientEventId: params.clientEventId ?? uuidv7(),
+	});
 }

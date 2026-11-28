@@ -546,6 +546,17 @@ export const CONNECT_RPC_PATHS = {
 		"**/api/v2/alt.reading.v1.ReadingService/RemoveThemeCuration",
 	listThemeCurations:
 		"**/api/v2/alt.reading.v1.ReadingService/ListThemeCurations",
+	listRevisitTakeaways:
+		"**/api/v2/alt.reading.v1.ReadingService/ListRevisitTakeaways",
+	listTakeaways: "**/api/v2/alt.reading.v1.ReadingService/ListTakeaways",
+	hideTakeawayFromRevisit:
+		"**/api/v2/alt.reading.v1.ReadingService/HideTakeawayFromRevisit",
+	resolveTakeawayQuestion:
+		"**/api/v2/alt.reading.v1.ReadingService/ResolveTakeawayQuestion",
+	listArticleConnections:
+		"**/api/v2/alt.reading.v1.ReadingService/ListArticleConnections",
+	judgeArticleConnection:
+		"**/api/v2/alt.reading.v1.ReadingService/JudgeArticleConnection",
 	// TTS service
 	ttsSynthesizeStream: "**/alt.tts.v1.TTSService/SynthesizeStream",
 };

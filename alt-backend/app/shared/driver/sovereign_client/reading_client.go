@@ -72,6 +72,12 @@ func (c *Client) CountReadingSourcesSince(ctx context.Context, userID uuid.UUID,
 // versions) for userID whose first_read_at falls within [from, to].
 // Returns ErrSovereignDisabled when the client is not enabled (no silent fallback).
 func (c *Client) ListReadingSourcesInWindow(ctx context.Context, userID uuid.UUID, from, to time.Time) ([]domain.ReadingSourceEntry, error) {
+	return c.ListRecentReadingSources(ctx, userID, from, to, 0, false)
+}
+
+// ListRecentReadingSources is ListReadingSourcesInWindow with a result cap and
+// ordering. limit 0 means unbounded; newestFirst false keeps first_read_at ASC.
+func (c *Client) ListRecentReadingSources(ctx context.Context, userID uuid.UUID, from, to time.Time, limit int32, newestFirst bool) ([]domain.ReadingSourceEntry, error) {
 	if !c.enabled {
 		return nil, ErrSovereignDisabled
 	}
@@ -80,6 +86,9 @@ func (c *Client) ListReadingSourcesInWindow(ctx context.Context, userID uuid.UUI
 		UserId: userID.String(),
 		From:   timestamppb.New(from),
 		To:     timestamppb.New(to),
+
+		Limit:       limit,
+		NewestFirst: newestFirst,
 	}))
 	if err != nil {
 		return nil, fmt.Errorf("sovereign ListReadingSourcesInWindow: %w", err)

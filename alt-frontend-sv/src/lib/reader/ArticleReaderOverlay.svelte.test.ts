@@ -27,7 +27,6 @@ vi.mock("$app/state", () => ({
 	},
 }));
 
-vi.mock("#lib/connect/knowledge_trail.js", { spy: true });
 vi.mock("#lib/connect/reading.js", { spy: true });
 vi.mock("#lib/connect/transport-client.js", { spy: true });
 
@@ -56,7 +55,6 @@ vi.mock("#lib/api/client/articles.js", async (importOriginal) => {
 	};
 });
 
-import { getItemBranches } from "#lib/connect/knowledge_trail.js";
 import {
 	getReadTodayQueue,
 	QueueArticleOutcome,
@@ -125,7 +123,6 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 			cap: 7,
 		});
 		vi.mocked(unqueueArticle).mockResolvedValue(undefined);
-		vi.mocked(getItemBranches).mockResolvedValue([]);
 		vi.mocked(createClientTransport).mockReturnValue(
 			{} as ReturnType<typeof createClientTransport>,
 		);

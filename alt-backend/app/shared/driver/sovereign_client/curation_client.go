@@ -7,6 +7,7 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	sovereignv1 "alt/gen/proto/services/sovereign/v1"
 )
@@ -18,6 +19,20 @@ type ReadingAnnotationRow struct {
 	Excerpt      string
 	Note         string
 	CreatedAt    time.Time
+
+	HiddenAt       *time.Time
+	ResolvedAt     *time.Time
+	ResolutionNote string
+}
+
+// ReadingAnnotationsQuery is the full filter set of ListReadingAnnotations.
+// CursorCreatedAt and CursorAnnotationID are set together or not at all.
+type ReadingAnnotationsQuery struct {
+	ArticleIDs         []uuid.UUID
+	AnnotationIDs      []uuid.UUID
+	Limit              int32
+	CursorCreatedAt    *time.Time
+	CursorAnnotationID string
 }
 
 type ReadingThemeCurationRow struct {
@@ -32,20 +47,44 @@ type ReadingThemeCurationRow struct {
 }
 
 func (c *Client) ListReadingAnnotations(ctx context.Context, userID uuid.UUID, articleIDs []uuid.UUID, limit int32) ([]ReadingAnnotationRow, error) {
+	return c.QueryReadingAnnotations(ctx, userID, ReadingAnnotationsQuery{ArticleIDs: articleIDs, Limit: limit})
+}
+
+func uuidStrings(ids []uuid.UUID) []string {
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		out = append(out, id.String())
+	}
+	return out
+}
+
+func optionalTime(ts *timestamppb.Timestamp) *time.Time {
+	if ts == nil {
+		return nil
+	}
+	t := ts.AsTime()
+	return &t
+}
+
+// QueryReadingAnnotations lists a user's annotations (created_at DESC,
+// annotation_id ASC), optionally narrowed by article ids, annotation ids and a
+// keyset cursor. Hidden and resolved state is returned, not filtered.
+func (c *Client) QueryReadingAnnotations(ctx context.Context, userID uuid.UUID, q ReadingAnnotationsQuery) ([]ReadingAnnotationRow, error) {
 	if !c.enabled {
 		return nil, ErrSovereignDisabled
 	}
 
-	rawIDs := make([]string, 0, len(articleIDs))
-	for _, id := range articleIDs {
-		rawIDs = append(rawIDs, id.String())
+	req := &sovereignv1.ListReadingAnnotationsRequest{
+		UserId:             userID.String(),
+		ArticleIds:         uuidStrings(q.ArticleIDs),
+		AnnotationIds:      uuidStrings(q.AnnotationIDs),
+		Limit:              q.Limit,
+		CursorAnnotationId: q.CursorAnnotationID,
 	}
-
-	resp, err := c.client.ListReadingAnnotations(ctx, connect.NewRequest(&sovereignv1.ListReadingAnnotationsRequest{
-		UserId:     userID.String(),
-		ArticleIds: rawIDs,
-		Limit:      limit,
-	}))
+	if q.CursorCreatedAt != nil {
+		req.CursorCreatedAt = timestamppb.New(*q.CursorCreatedAt)
+	}
+	resp, err := c.client.ListReadingAnnotations(ctx, connect.NewRequest(req))
 	if err != nil {
 		return nil, fmt.Errorf("sovereign ListReadingAnnotations: %w", err)
 	}
@@ -65,12 +104,15 @@ func (c *Client) ListReadingAnnotations(ctx context.Context, userID uuid.UUID, a
 			createdAt = pb.GetCreatedAt().AsTime()
 		}
 		rows = append(rows, ReadingAnnotationRow{
-			AnnotationID: annID,
-			ArticleID:    artID,
-			Stance:       pb.GetStance(),
-			Excerpt:      pb.GetExcerpt(),
-			Note:         pb.GetNote(),
-			CreatedAt:    createdAt,
+			AnnotationID:   annID,
+			ArticleID:      artID,
+			Stance:         pb.GetStance(),
+			Excerpt:        pb.GetExcerpt(),
+			Note:           pb.GetNote(),
+			CreatedAt:      createdAt,
+			HiddenAt:       optionalTime(pb.GetHiddenAt()),
+			ResolvedAt:     optionalTime(pb.GetResolvedAt()),
+			ResolutionNote: pb.GetResolutionNote(),
 		})
 	}
 	return rows, nil

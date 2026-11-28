@@ -27,6 +27,20 @@ type ReadingAnnotation struct {
 	CreatedAt    time.Time
 	DeletedAt    *time.Time
 	LastEventSeq int64
+
+	HiddenAt       *time.Time
+	ResolvedAt     *time.Time
+	ResolutionNote string
+}
+
+// ListReadingAnnotationsParams scopes ListReadingAnnotations. Zero values mean
+// "no filter"; the cursor is applied only when both cursor fields are set.
+type ListReadingAnnotationsParams struct {
+	ArticleIDs         []uuid.UUID
+	AnnotationIDs      []uuid.UUID
+	Limit              int
+	CursorCreatedAt    *time.Time
+	CursorAnnotationID *uuid.UUID
 }
 
 // ReadingThemeCuration represents one row in the reading_theme_curations read model.
@@ -85,39 +99,69 @@ WHERE user_id = $1
 	return nil
 }
 
-// ListReadingAnnotations returns active annotations owned by userID, optionally
-// scoped to articleIDs, ordered newest first.
-func (r *Repository) ListReadingAnnotations(ctx context.Context, userID uuid.UUID, articleIDs []uuid.UUID, limit int) ([]ReadingAnnotation, error) {
+// HideReadingAnnotation folds reading.annotation_hidden.v1: the first hidden_at
+// wins. It deliberately leaves last_event_seq untouched so the created-upsert
+// guard keeps working under replay.
+func (r *Repository) HideReadingAnnotation(ctx context.Context, userID, annotationID uuid.UUID, hiddenAt time.Time) error {
+	const q = `
+UPDATE reading_annotations
+SET hidden_at = COALESCE(hidden_at, $3)
+WHERE user_id = $1
+  AND annotation_id = $2`
+	if _, err := r.pool.Exec(ctx, q, userID, annotationID, hiddenAt); err != nil {
+		return fmt.Errorf("HideReadingAnnotation: %w", err)
+	}
+	return nil
+}
+
+// ResolveReadingAnnotation folds reading.annotation_resolved.v1: the first
+// resolved_at wins and resolution_note is written only together with it.
+func (r *Repository) ResolveReadingAnnotation(ctx context.Context, userID, annotationID uuid.UUID, resolvedAt time.Time, note string) error {
+	const q = `
+UPDATE reading_annotations
+SET resolution_note = CASE WHEN resolved_at IS NULL THEN $4 ELSE resolution_note END,
+    resolved_at     = COALESCE(resolved_at, $3)
+WHERE user_id = $1
+  AND annotation_id = $2`
+	if _, err := r.pool.Exec(ctx, q, userID, annotationID, resolvedAt, note); err != nil {
+		return fmt.Errorf("ResolveReadingAnnotation: %w", err)
+	}
+	return nil
+}
+
+// ListReadingAnnotations returns non-deleted annotations (hidden ones included)
+// owned by userID ordered created_at DESC, annotation_id ASC, with optional
+// article / annotation id filters and a keyset cursor.
+func (r *Repository) ListReadingAnnotations(ctx context.Context, userID uuid.UUID, p ListReadingAnnotationsParams) ([]ReadingAnnotation, error) {
+	limit := p.Limit
 	if limit <= 0 {
 		limit = defaultReadingAnnotationsLimit
 	} else if limit > maxReadingAnnotationsLimit {
 		limit = maxReadingAnnotationsLimit
 	}
 
-	var (
-		query string
-		args  []any
-	)
-	if len(articleIDs) > 0 {
-		query = `
-SELECT user_id, tenant_id, annotation_id, article_id, stance, excerpt, note, created_at, last_event_seq
+	query := `
+SELECT user_id, tenant_id, annotation_id, article_id, stance, excerpt, note, created_at, last_event_seq,
+       hidden_at, resolved_at, resolution_note
 FROM reading_annotations
 WHERE user_id = $1
-  AND deleted_at IS NULL
-  AND article_id = ANY($2::uuid[])
-ORDER BY created_at DESC, annotation_id ASC
-LIMIT $3`
-		args = []any{userID, articleIDs, limit}
-	} else {
-		query = `
-SELECT user_id, tenant_id, annotation_id, article_id, stance, excerpt, note, created_at, last_event_seq
-FROM reading_annotations
-WHERE user_id = $1
-  AND deleted_at IS NULL
-ORDER BY created_at DESC, annotation_id ASC
-LIMIT $2`
-		args = []any{userID, limit}
+  AND deleted_at IS NULL`
+	args := []any{userID}
+	if len(p.ArticleIDs) > 0 {
+		args = append(args, p.ArticleIDs)
+		query += fmt.Sprintf("\n  AND article_id = ANY($%d::uuid[])", len(args))
 	}
+	if len(p.AnnotationIDs) > 0 {
+		args = append(args, p.AnnotationIDs)
+		query += fmt.Sprintf("\n  AND annotation_id = ANY($%d::uuid[])", len(args))
+	}
+	if p.CursorCreatedAt != nil && p.CursorAnnotationID != nil {
+		args = append(args, *p.CursorCreatedAt, *p.CursorAnnotationID)
+		query += fmt.Sprintf("\n  AND (created_at < $%d OR (created_at = $%d AND annotation_id > $%d))",
+			len(args)-1, len(args)-1, len(args))
+	}
+	args = append(args, limit)
+	query += fmt.Sprintf("\nORDER BY created_at DESC, annotation_id ASC\nLIMIT $%d", len(args))
 
 	rows, err := r.pool.Query(ctx, query, args...)
 	if err != nil {
@@ -131,6 +175,7 @@ LIMIT $2`
 		if err := rows.Scan(
 			&a.UserID, &a.TenantID, &a.AnnotationID, &a.ArticleID,
 			&a.Stance, &a.Excerpt, &a.Note, &a.CreatedAt, &a.LastEventSeq,
+			&a.HiddenAt, &a.ResolvedAt, &a.ResolutionNote,
 		); err != nil {
 			return nil, fmt.Errorf("ListReadingAnnotations scan: %w", err)
 		}

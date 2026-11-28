@@ -120,6 +120,332 @@
       }
     },
     {
+      "description": "a CandidateSimilarity request from alt-backend for an indexed seed",
+      "providerStates": [
+        {
+          "name": "rag-orchestrator scores candidates for an indexed seed article"
+        }
+      ],
+      "request": {
+        "body": {
+          "candidate_article_ids": [
+            "7a2b3c4d-1f1e-4c2a-9a3e-5b6c7d8e9f02"
+          ],
+          "representation": "chunk_mean",
+          "seed_article_id": "6f1a2f7e-1f1e-4c2a-9a3e-5b6c7d8e9f01",
+          "user_id": "11111111-2222-3333-4444-555555555555"
+        },
+        "headers": {
+          "Authorization": "Bearer test-rag-api-token-minimum-24-characters-long",
+          "Content-Type": "application/json"
+        },
+        "matchingRules": {
+          "body": {
+            "$.candidate_article_ids": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type",
+                  "min": 1
+                }
+              ]
+            },
+            "$.seed_article_id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+                }
+              ]
+            }
+          },
+          "header": {
+            "Authorization": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^Bearer .+$"
+                }
+              ]
+            }
+          }
+        },
+        "method": "POST",
+        "path": "/internal/rag/candidate-similarity"
+      },
+      "response": {
+        "body": {
+          "candidates_without_embedding": 1,
+          "results": [
+            {
+              "article_id": "7a2b3c4d-1f1e-4c2a-9a3e-5b6c7d8e9f02",
+              "similarity": 0.91
+            }
+          ],
+          "seed_indexed": true
+        },
+        "headers": {
+          "Content-Type": "application/json; charset=UTF-8"
+        },
+        "matchingRules": {
+          "body": {
+            "$.candidates_without_embedding": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.results": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type",
+                  "min": 1
+                }
+              ]
+            },
+            "$.results[*].article_id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.results[*].similarity": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.seed_indexed": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          },
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^application/json.*"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      }
+    },
+    {
+      "description": "a CandidateSimilarity request from alt-backend for an unindexed seed",
+      "providerStates": [
+        {
+          "name": "rag-orchestrator has no embedding for the seed article"
+        }
+      ],
+      "request": {
+        "body": {
+          "candidate_article_ids": [
+            "7a2b3c4d-1f1e-4c2a-9a3e-5b6c7d8e9f02"
+          ],
+          "representation": "chunk_mean",
+          "seed_article_id": "6f1a2f7e-1f1e-4c2a-9a3e-5b6c7d8e9f01",
+          "user_id": "11111111-2222-3333-4444-555555555555"
+        },
+        "headers": {
+          "Authorization": "Bearer test-rag-api-token-minimum-24-characters-long",
+          "Content-Type": "application/json"
+        },
+        "matchingRules": {
+          "body": {
+            "$.candidate_article_ids": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type",
+                  "min": 1
+                }
+              ]
+            },
+            "$.seed_article_id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+                }
+              ]
+            }
+          },
+          "header": {
+            "Authorization": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^Bearer .+$"
+                }
+              ]
+            }
+          }
+        },
+        "method": "POST",
+        "path": "/internal/rag/candidate-similarity"
+      },
+      "response": {
+        "body": {
+          "candidates_without_embedding": 0,
+          "results": [],
+          "seed_indexed": false
+        },
+        "headers": {
+          "Content-Type": "application/json; charset=UTF-8"
+        },
+        "matchingRules": {
+          "body": {
+            "$.candidates_without_embedding": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.results": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type",
+                  "min": 1
+                }
+              ]
+            },
+            "$.seed_indexed": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          },
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^application/json.*"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      }
+    },
+    {
+      "description": "a CandidateSimilarity request from alt-backend with an invalid user_id",
+      "providerStates": [
+        {
+          "name": "rag-orchestrator rejects a malformed candidate similarity request"
+        }
+      ],
+      "request": {
+        "body": {
+          "candidate_article_ids": [
+            "7a2b3c4d-1f1e-4c2a-9a3e-5b6c7d8e9f02"
+          ],
+          "representation": "chunk_mean",
+          "seed_article_id": "6f1a2f7e-1f1e-4c2a-9a3e-5b6c7d8e9f01",
+          "user_id": "not-a-uuid"
+        },
+        "headers": {
+          "Authorization": "Bearer test-rag-api-token-minimum-24-characters-long",
+          "Content-Type": "application/json"
+        },
+        "matchingRules": {
+          "body": {
+            "$.candidate_article_ids": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type",
+                  "min": 1
+                }
+              ]
+            },
+            "$.seed_article_id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+                }
+              ]
+            }
+          },
+          "header": {
+            "Authorization": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^Bearer .+$"
+                }
+              ]
+            }
+          }
+        },
+        "method": "POST",
+        "path": "/internal/rag/candidate-similarity"
+      },
+      "response": {
+        "body": {
+          "error": "invalid user_id"
+        },
+        "headers": {
+          "Content-Type": "application/json; charset=UTF-8"
+        },
+        "matchingRules": {
+          "body": {
+            "$.error": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          },
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^application/json.*"
+                }
+              ]
+            }
+          }
+        },
+        "status": 400
+      }
+    },
+    {
       "description": "a RetrieveContext request from alt-backend",
       "providerStates": [
         {
@@ -406,12 +732,12 @@
   ],
   "metadata": {
     "pact-go": {
-      "version": "2.5.1"
+      "version": "2.9.1"
     },
     "pactRust": {
-      "ffi": "0.4.28",
-      "mockserver": "1.2.16",
-      "models": "1.3.5"
+      "ffi": "0.5.12",
+      "mockserver": "2.2.6",
+      "models": "1.3.16"
     },
     "pactSpecification": {
       "version": "3.0.0"

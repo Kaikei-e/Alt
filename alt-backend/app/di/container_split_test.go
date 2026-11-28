@@ -148,10 +148,11 @@ func splitTestConfig() *config.Config {
 			Port: 9000, ConnectPort: 9101,
 			ReadTimeout: 300 * time.Second, WriteTimeout: 300 * time.Second, IdleTimeout: 120 * time.Second,
 		},
-		RateLimit:     config.RateLimitConfig{ExternalAPIInterval: 10 * time.Second, ExternalAPIBurst: 3, FeedFetchLimit: 100},
-		SearchIndexer: config.SearchIndexerConfig{ConnectURL: "http://search-indexer:9301"},
-		MQHub:         config.MQHubConfig{Enabled: false, ConnectURL: "http://mq-hub:9500"},
-		ReadingQueue:  config.ReadingQueueConfig{Cap: 7, TTLHours: 48},
+		RateLimit:          config.RateLimitConfig{ExternalAPIInterval: 10 * time.Second, ExternalAPIBurst: 3, FeedFetchLimit: 100},
+		SearchIndexer:      config.SearchIndexerConfig{ConnectURL: "http://search-indexer:9301"},
+		MQHub:              config.MQHubConfig{Enabled: false, ConnectURL: "http://mq-hub:9500"},
+		ReadingQueue:       config.ReadingQueueConfig{Cap: 7, TTLHours: 48},
+		ReadingConnections: config.ReadingConnectionsConfig{Mode: "disabled"},
 	}
 }
 

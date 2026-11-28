@@ -48,7 +48,6 @@ vi.mock("$app/state", () => ({
 	},
 }));
 
-vi.mock("#lib/connect/knowledge_trail.js", { spy: true });
 vi.mock("#lib/connect/reading.js", { spy: true });
 vi.mock("#lib/connect/transport-client.js", { spy: true });
 vi.mock("#lib/api/client/articles.js", async (importOriginal) => {
@@ -65,12 +64,16 @@ vi.mock("#lib/api/client/articles.js", async (importOriginal) => {
 	};
 });
 
-import { getItemBranches } from "#lib/connect/knowledge_trail.js";
 import {
 	AnnotationStance,
 	getReadTodayQueue,
+	hideTakeawayFromRevisit,
 	listArticleAnnotations,
+	listRevisitTakeaways,
+	RevisitReason,
+	type RevisitTakeawayView,
 	recordReadingEvents,
+	resolveTakeawayQuestion,
 	unqueueArticle,
 } from "#lib/connect/reading.js";
 import { createClientTransport } from "#lib/connect/transport-client.js";
@@ -78,6 +81,7 @@ import ArticleReaderOverlay from "#lib/reader/ArticleReaderOverlay.svelte";
 import { resetReaderOverlaySessions } from "#lib/reader/reader-overlay.svelte.js";
 import { flushReadingEvents } from "#lib/reading/instrumentation.js";
 import { readTodayQueue } from "#lib/reading/read-today-queue.svelte.js";
+import { ReadingSurface } from "#lib/reading/reading-events.js";
 import Page from "./+page.svelte";
 
 async function settle(ms = 120) {
@@ -106,13 +110,21 @@ describe("/today page", () => {
 			readArticleIds: [],
 		});
 
-		vi.mocked(getItemBranches).mockResolvedValue([]);
 		vi.mocked(createClientTransport).mockReturnValue(
 			{} as ReturnType<typeof createClientTransport>,
 		);
 		vi.mocked(getReadTodayQueue).mockReset();
 		vi.mocked(listArticleAnnotations).mockReset();
 		vi.mocked(listArticleAnnotations).mockResolvedValue([]);
+		vi.mocked(listRevisitTakeaways).mockReset();
+		vi.mocked(listRevisitTakeaways).mockResolvedValue({
+			items: [],
+			selectorVersion: 1,
+			totalCount: 0,
+			totalCountCapped: false,
+		});
+		vi.mocked(hideTakeawayFromRevisit).mockReset();
+		vi.mocked(resolveTakeawayQuestion).mockReset();
 		vi.mocked(unqueueArticle).mockReset();
 		vi.mocked(unqueueArticle).mockResolvedValue(undefined);
 	});
@@ -334,38 +346,419 @@ describe("/today page", () => {
 		expect(readTodayQueue.pendingNotice).toBeNull();
 	});
 
-	it("renders Revisit your takeaways recall section when annotations exist and hides it when empty", async () => {
+	function revisitFixture(
+		overrides: Partial<RevisitTakeawayView> = {},
+	): RevisitTakeawayView {
+		return {
+			annotationId: "01938e82-7c00-7a7b-9b20-000000000001",
+			articleId: "01938e82-7c00-7a7b-9b10-200000000001",
+			stance: AnnotationStance.INSIGHT,
+			excerpt: "Memory arenas avoid fragmentation.",
+			note: "Applies to projector batches",
+			createdAt: new Date("2026-11-16T02:00:00Z"),
+			articleTitle: "Arena allocators",
+			articleUrl: "https://example.com/arena",
+			themeIds: [],
+			hiddenAt: null,
+			resolvedAt: null,
+			resolutionNote: "",
+			reason: RevisitReason.SAVED_DAYS_AGO,
+			daysSinceSaved: 12,
+			relatedArticleId: "",
+			relatedArticleTitle: "",
+			...overrides,
+		};
+	}
+
+	function mockRevisit(items: RevisitTakeawayView[], total = items.length) {
 		vi.mocked(getReadTodayQueue).mockResolvedValue({
 			items: [],
 			cap: 7,
 			readCountSince: 0,
 		});
-		vi.mocked(listArticleAnnotations).mockResolvedValueOnce([
-			{
-				annotationId: "ann-q1",
-				articleId: "01938e82-7c00-7a7b-9b10-200000000001",
-				stance: AnnotationStance.QUESTION,
-				excerpt: "Memory arenas avoid fragmentation.",
-				note: "Can we apply this to projector batches?",
-				createdAt: new Date("2026-11-28T02:00:00Z"),
-			},
-		]);
+		vi.mocked(listRevisitTakeaways).mockResolvedValue({
+			items,
+			selectorVersion: 1,
+			totalCount: total,
+			totalCountCapped: false,
+		});
+	}
+
+	it("renders revisit rows with factual reason lines, title, and a count linking to the takeaway index", async () => {
+		mockRevisit(
+			[
+				revisitFixture(),
+				revisitFixture({
+					annotationId: "01938e82-7c00-7a7b-9b20-000000000002",
+					stance: AnnotationStance.QUESTION,
+					note: "Does it scale?",
+					reason: RevisitReason.OPEN_QUESTION,
+				}),
+				revisitFixture({
+					annotationId: "01938e82-7c00-7a7b-9b20-000000000003",
+					reason: RevisitReason.RELATED_RECENT_READ,
+					relatedArticleId: "01938e82-7c00-7a7b-9b10-200000000009",
+					relatedArticleTitle: "Chip supply",
+				}),
+			],
+			42,
+		);
 
 		render(Page);
 		await settle();
 
-		const recallSection = page.getByTestId("today-recall-section");
-		await expect.element(recallSection).toBeInTheDocument();
+		expect(listRevisitTakeaways).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.any(Date),
+		);
+		const section = page.getByTestId("today-recall-section");
+		await expect.element(section).toBeInTheDocument();
 		await expect
-			.element(
-				recallSection.getByText("Can we apply this to projector batches?"),
-			)
+			.element(section.getByText("Saved 12 days ago"))
 			.toBeInTheDocument();
 		await expect
-			.element(recallSection.getByRole("link", { name: "Open article" }))
-			.toHaveAttribute(
-				"href",
-				"/articles/01938e82-7c00-7a7b-9b10-200000000001",
+			.element(section.getByText("Open question"))
+			.toBeInTheDocument();
+		await expect
+			.element(section.getByText('Related to "Chip supply"'))
+			.toBeInTheDocument();
+		await expect
+			.element(section.getByText("Arena allocators").first())
+			.toBeInTheDocument();
+		const count = page.getByRole("link", { name: "42" });
+		await expect.element(count).toHaveAttribute("href", "/knowledge/takeaways");
+	});
+
+	it("shows the server days_since_saved once per row, with no second saved-ago line", async () => {
+		mockRevisit([
+			revisitFixture({
+				daysSinceSaved: 12,
+				createdAt: new Date(Date.now() - 3 * 24 * 3600_000),
+			}),
+		]);
+		render(Page);
+		await settle();
+		const section = page.getByTestId("today-recall-section");
+		await expect
+			.element(section.getByText("Saved 12 days ago"))
+			.toBeInTheDocument();
+		expect(
+			section.getByText(/Saved \d+ days? ago|Saved today/).elements(),
+		).toHaveLength(1);
+	});
+
+	it("shows 500+ when the revisit count is capped and hides the section when there are no items", async () => {
+		vi.mocked(getReadTodayQueue).mockResolvedValue({
+			items: [],
+			cap: 7,
+			readCountSince: 0,
+		});
+		vi.mocked(listRevisitTakeaways).mockResolvedValue({
+			items: [revisitFixture()],
+			selectorVersion: 1,
+			totalCount: 500,
+			totalCountCapped: true,
+		});
+		const view = render(Page);
+		await settle();
+		await expect
+			.element(page.getByRole("link", { name: "500+" }))
+			.toBeInTheDocument();
+		view.unmount();
+
+		mockRevisit([]);
+		render(Page);
+		await settle();
+		expect(page.getByTestId("today-recall-section").elements()).toHaveLength(0);
+	});
+
+	it("shows a quiet sentence and the count link when eligible takeaways exist but none are due", async () => {
+		mockRevisit([], 4);
+		render(Page);
+		await settle();
+		const section = page.getByTestId("today-recall-section");
+		await expect.element(section).toBeInTheDocument();
+		await expect
+			.element(section.getByText("Nothing to revisit today."))
+			.toBeInTheDocument();
+		await expect
+			.element(section.getByRole("link", { name: /4/ }))
+			.toHaveAttribute("href", "/knowledge/takeaways");
+		expect(page.getByTestId("today-recall-row").elements()).toHaveLength(0);
+	});
+
+	it("reloads revisit when the reader overlay closes", async () => {
+		mockRevisit([revisitFixture()]);
+		render(Page);
+		render(ArticleReaderOverlay);
+		await settle();
+		expect(listRevisitTakeaways).toHaveBeenCalledTimes(1);
+
+		await page
+			.getByTestId("today-recall-section")
+			.getByRole("button", { name: "Arena allocators", exact: true })
+			.click();
+		await expect.element(page.getByTestId("reader-overlay")).toBeVisible();
+		expect(listRevisitTakeaways).toHaveBeenCalledTimes(1);
+
+		currentPageState = {};
+		await settle();
+		expect(listRevisitTakeaways).toHaveBeenCalledTimes(2);
+	});
+
+	it("ignores a stale revisit response that arrives after a row was hidden", async () => {
+		const stale = revisitFixture();
+		let releaseSecond: (
+			v: Awaited<ReturnType<typeof listRevisitTakeaways>>,
+		) => void = () => {};
+		vi.mocked(getReadTodayQueue).mockResolvedValue({
+			items: [],
+			cap: 7,
+			readCountSince: 0,
+		});
+		vi.mocked(listRevisitTakeaways)
+			.mockResolvedValueOnce({
+				items: [
+					stale,
+					revisitFixture({
+						annotationId: "01938e82-7c00-7a7b-9b20-000000000002",
+						articleTitle: "Other",
+					}),
+				],
+				selectorVersion: 1,
+				totalCount: 2,
+				totalCountCapped: false,
+			})
+			.mockImplementationOnce(
+				() =>
+					new Promise<Awaited<ReturnType<typeof listRevisitTakeaways>>>(
+						(resolve) => {
+							releaseSecond = resolve;
+						},
+					),
 			);
+		vi.mocked(hideTakeawayFromRevisit).mockResolvedValue(undefined);
+		render(Page);
+		render(ArticleReaderOverlay);
+		await settle();
+
+		await page
+			.getByTestId("today-recall-section")
+			.getByRole("button", { name: "Arena allocators", exact: true })
+			.click();
+		currentPageState = {};
+		await settle();
+		await page
+			.getByRole("button", { name: 'Hide "Arena allocators" from revisit' })
+			.click();
+		await settle();
+		expect(page.getByTestId("today-recall-row").elements()).toHaveLength(1);
+
+		releaseSecond({
+			items: [stale],
+			selectorVersion: 1,
+			totalCount: 2,
+			totalCountCapped: false,
+		});
+		await settle();
+		expect(page.getByText("Arena allocators").elements()).toHaveLength(0);
+	});
+
+	it("opens a revisit row's article in the reader overlay with the revisit surface and item url/title", async () => {
+		mockRevisit([revisitFixture()]);
+
+		render(Page);
+		render(ArticleReaderOverlay);
+		await settle();
+
+		await page
+			.getByTestId("today-recall-section")
+			.getByRole("button", { name: "Arena allocators", exact: true })
+			.click();
+
+		await expect.element(page.getByTestId("reader-overlay")).toBeVisible();
+		expect(currentPageState.reader?.surface).toBe(ReadingSurface.TODAY_REVISIT);
+		expect(currentPageState.reader?.article.url).toBe(
+			"https://example.com/arena",
+		);
+		expect(currentPageState.reader?.article.title).toBe("Arena allocators");
+	});
+
+	it("opens queue rows with the today queue surface", async () => {
+		vi.mocked(getReadTodayQueue).mockResolvedValue({
+			items: [
+				{
+					articleId: "art-1",
+					title: "First Queued Story",
+					url: "https://news.example.com/first",
+					sourceName: "News Daily",
+					imageUrl: "",
+					queuedAt: new Date(),
+					expiresAt: new Date(Date.now() + 10 * 3600_000),
+				},
+			],
+			cap: 7,
+			readCountSince: 0,
+		});
+		render(Page);
+		render(ArticleReaderOverlay);
+		await settle();
+		await page.getByText("First Queued Story").click();
+		expect(currentPageState.reader?.surface).toBe(ReadingSurface.TODAY_QUEUE);
+	});
+
+	it("passes the first theme id to Ask Augur when the item has themes", async () => {
+		mockRevisit([revisitFixture({ themeIds: ["theme-1", "theme-2"] })]);
+		render(Page);
+		await settle();
+		const link = page
+			.getByTestId("today-recall-section")
+			.getByRole("link", { name: "Ask Augur" });
+		const href = link.element().getAttribute("href") ?? "";
+		const params = new URL(href, "http://localhost").searchParams;
+		expect(params.get("themeId")).toBe("theme-1");
+		expect(params.get("q")).toBe("Applies to projector batches");
+	});
+
+	it("keeps the row until Hide resolves, then removes it and announces it", async () => {
+		mockRevisit([revisitFixture()]);
+		let finish: () => void = () => {};
+		vi.mocked(hideTakeawayFromRevisit).mockImplementation(
+			() => new Promise<void>((resolve) => (finish = resolve)),
+		);
+		render(Page);
+		await settle();
+
+		await page
+			.getByTestId("today-recall-section")
+			.getByRole("button", { name: 'Hide "Arena allocators" from revisit' })
+			.click();
+		await settle();
+
+		expect(hideTakeawayFromRevisit).toHaveBeenCalledWith(
+			expect.anything(),
+			"01938e82-7c00-7a7b-9b20-000000000001",
+		);
+		expect(page.getByTestId("today-recall-row").elements()).toHaveLength(1);
+
+		finish();
+		await settle();
+		expect(page.getByTestId("today-recall-row").elements()).toHaveLength(0);
+		const live = document.querySelector('[aria-live="polite"]');
+		expect(live?.textContent?.trim()).toBe("Hidden from revisit");
+	});
+
+	it("moves focus to the next row's title after Hide, and to the heading when none is left", async () => {
+		mockRevisit([
+			revisitFixture(),
+			revisitFixture({
+				annotationId: "01938e82-7c00-7a7b-9b20-000000000002",
+				articleTitle: "Second takeaway article",
+			}),
+		]);
+		vi.mocked(hideTakeawayFromRevisit).mockResolvedValue(undefined);
+		render(Page);
+		await settle();
+		const section = page.getByTestId("today-recall-section");
+
+		await section
+			.getByRole("button", { name: 'Hide "Arena allocators" from revisit' })
+			.click();
+		await settle();
+		expect(document.activeElement?.textContent?.trim()).toBe(
+			"Second takeaway article",
+		);
+
+		await section
+			.getByRole("button", {
+				name: 'Hide "Second takeaway article" from revisit',
+			})
+			.click();
+		await settle();
+		expect(document.activeElement?.id).toBe(
+			section.getByRole("heading", { level: 2 }).element().id,
+		);
+	});
+
+	it("keeps the row and shows an error when Hide fails", async () => {
+		mockRevisit([revisitFixture()]);
+		vi.mocked(hideTakeawayFromRevisit).mockRejectedValue(new Error("boom"));
+		render(Page);
+		await settle();
+
+		await page
+			.getByTestId("today-recall-section")
+			.getByRole("button", { name: /^Hide / })
+			.click();
+		await settle();
+
+		expect(page.getByTestId("today-recall-row").elements()).toHaveLength(1);
+		await expect
+			.element(page.getByTestId("today-recall-error"))
+			.toBeInTheDocument();
+		expect(
+			page.getByText("Could not hide this takeaway.").elements(),
+		).toHaveLength(1);
+	});
+
+	it("offers Resolve only on unresolved questions and saves the note inline", async () => {
+		mockRevisit([
+			revisitFixture({
+				annotationId: "01938e82-7c00-7a7b-9b20-000000000002",
+				stance: AnnotationStance.QUESTION,
+				note: "Does it scale?",
+				reason: RevisitReason.OPEN_QUESTION,
+			}),
+			revisitFixture(),
+		]);
+		vi.mocked(resolveTakeawayQuestion).mockResolvedValue(undefined);
+		render(Page);
+		await settle();
+
+		const section = page.getByTestId("today-recall-section");
+		expect(
+			section.getByRole("button", { name: /^Resolve / }).elements(),
+		).toHaveLength(1);
+		const resolveBtn = section.getByRole("button", { name: /^Resolve / });
+		await expect.element(resolveBtn).toHaveAttribute("aria-expanded", "false");
+		await resolveBtn.click();
+		await expect.element(resolveBtn).toHaveAttribute("aria-expanded", "true");
+		const input = section.getByRole("textbox", { name: "Resolution note" });
+		expect(document.activeElement).toBe(input.element());
+		await expect.element(input).toHaveAttribute("maxlength", "500");
+		await input.fill("Yes, per the follow-up benchmark");
+		await section.getByRole("button", { name: "Save" }).click();
+		await settle();
+
+		expect(resolveTakeawayQuestion).toHaveBeenCalledWith(
+			expect.anything(),
+			"01938e82-7c00-7a7b-9b20-000000000002",
+			"Yes, per the follow-up benchmark",
+		);
+		expect(page.getByTestId("today-recall-row").elements()).toHaveLength(1);
+	});
+
+	it("cancels the inline Resolve input without calling the API", async () => {
+		mockRevisit([
+			revisitFixture({
+				stance: AnnotationStance.QUESTION,
+				reason: RevisitReason.OPEN_QUESTION,
+			}),
+		]);
+		render(Page);
+		await settle();
+		const section = page.getByTestId("today-recall-section");
+		await section.getByRole("button", { name: /^Resolve / }).click();
+		await section.getByRole("button", { name: "Cancel" }).click();
+		expect(section.getByRole("textbox").elements()).toHaveLength(0);
+		expect(resolveTakeawayQuestion).not.toHaveBeenCalled();
+	});
+
+	it("renders the stance label in the shared takeaway style, not the source kicker", async () => {
+		mockRevisit([revisitFixture()]);
+		render(Page);
+		await settle();
+		const stance = page.getByTestId("takeaway-stance").element();
+		expect(getComputedStyle(stance).textTransform).toBe("uppercase");
 	});
 });

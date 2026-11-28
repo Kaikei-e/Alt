@@ -1,7 +1,6 @@
 <script lang="ts">
 import { Loader2 } from "@lucide/svelte";
 import type { Snippet } from "svelte";
-import ArticleEndBranches from "#lib/components/knowledge-trail/ArticleEndBranches.svelte";
 import RenderFeedDetails from "#lib/components/mobile/RenderFeedDetails.svelte";
 import PageKicker from "#lib/components/recap/job-status/PageKicker.svelte";
 import { Button } from "#lib/components/ui/button/index.js";
@@ -118,10 +117,6 @@ const {
 	<ArticleCaptureBar
 		articleId={reader.effectiveArticleId}
 		articleTitle={reader.articleTitle}
-	/>
-	<ArticleEndBranches
-		branches={reader.endBranches.branches}
-		onResolve={reader.endBranches.resolve}
 	/>
 	{#if connections}
 		{@render connections({ articleId: reader.effectiveArticleId })}

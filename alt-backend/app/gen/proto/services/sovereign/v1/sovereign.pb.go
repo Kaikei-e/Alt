@@ -6892,10 +6892,14 @@ func (x *ReadingSourceEntry) GetReadRuleVersion() int32 {
 }
 
 type ListReadingSourcesInWindowRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	UserId        string                 `protobuf:"bytes,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
-	From          *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=from,proto3" json:"from,omitempty"`
-	To            *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=to,proto3" json:"to,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	UserId string                 `protobuf:"bytes,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
+	From   *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=from,proto3" json:"from,omitempty"`
+	To     *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=to,proto3" json:"to,omitempty"`
+	// 0 means no limit.
+	Limit int32 `protobuf:"varint,4,opt,name=limit,proto3" json:"limit,omitempty"`
+	// False orders by first_read_at ascending; true orders newest first.
+	NewestFirst   bool `protobuf:"varint,5,opt,name=newest_first,json=newestFirst,proto3" json:"newest_first,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -6949,6 +6953,20 @@ func (x *ListReadingSourcesInWindowRequest) GetTo() *timestamppb.Timestamp {
 		return x.To
 	}
 	return nil
+}
+
+func (x *ListReadingSourcesInWindowRequest) GetLimit() int32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+func (x *ListReadingSourcesInWindowRequest) GetNewestFirst() bool {
+	if x != nil {
+		return x.NewestFirst
+	}
+	return false
 }
 
 type ListReadingSourcesInWindowResponse struct {
@@ -7197,7 +7215,12 @@ type ListReadingAnnotationsRequest struct {
 	UserId     string                 `protobuf:"bytes,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
 	ArticleIds []string               `protobuf:"bytes,2,rep,name=article_ids,json=articleIds,proto3" json:"article_ids,omitempty"`
 	// 0 uses the server default limit.
-	Limit         int32 `protobuf:"varint,3,opt,name=limit,proto3" json:"limit,omitempty"`
+	Limit int32 `protobuf:"varint,3,opt,name=limit,proto3" json:"limit,omitempty"`
+	// Keyset cursor for created_at DESC, annotation_id ASC ordering. Both cursor fields are set or both empty.
+	CursorCreatedAt    *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=cursor_created_at,json=cursorCreatedAt,proto3,oneof" json:"cursor_created_at,omitempty"`
+	CursorAnnotationId string                 `protobuf:"bytes,5,opt,name=cursor_annotation_id,json=cursorAnnotationId,proto3" json:"cursor_annotation_id,omitempty"`
+	// Optional filter restricting results to these annotation ids.
+	AnnotationIds []string `protobuf:"bytes,6,rep,name=annotation_ids,json=annotationIds,proto3" json:"annotation_ids,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -7253,16 +7276,40 @@ func (x *ListReadingAnnotationsRequest) GetLimit() int32 {
 	return 0
 }
 
+func (x *ListReadingAnnotationsRequest) GetCursorCreatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CursorCreatedAt
+	}
+	return nil
+}
+
+func (x *ListReadingAnnotationsRequest) GetCursorAnnotationId() string {
+	if x != nil {
+		return x.CursorAnnotationId
+	}
+	return ""
+}
+
+func (x *ListReadingAnnotationsRequest) GetAnnotationIds() []string {
+	if x != nil {
+		return x.AnnotationIds
+	}
+	return nil
+}
+
 type ReadingAnnotationEntry struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	AnnotationId  string                 `protobuf:"bytes,1,opt,name=annotation_id,json=annotationId,proto3" json:"annotation_id,omitempty"`
-	ArticleId     string                 `protobuf:"bytes,2,opt,name=article_id,json=articleId,proto3" json:"article_id,omitempty"`
-	Stance        string                 `protobuf:"bytes,3,opt,name=stance,proto3" json:"stance,omitempty"`
-	Excerpt       string                 `protobuf:"bytes,4,opt,name=excerpt,proto3" json:"excerpt,omitempty"`
-	Note          string                 `protobuf:"bytes,5,opt,name=note,proto3" json:"note,omitempty"`
-	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	AnnotationId   string                 `protobuf:"bytes,1,opt,name=annotation_id,json=annotationId,proto3" json:"annotation_id,omitempty"`
+	ArticleId      string                 `protobuf:"bytes,2,opt,name=article_id,json=articleId,proto3" json:"article_id,omitempty"`
+	Stance         string                 `protobuf:"bytes,3,opt,name=stance,proto3" json:"stance,omitempty"`
+	Excerpt        string                 `protobuf:"bytes,4,opt,name=excerpt,proto3" json:"excerpt,omitempty"`
+	Note           string                 `protobuf:"bytes,5,opt,name=note,proto3" json:"note,omitempty"`
+	CreatedAt      *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	HiddenAt       *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=hidden_at,json=hiddenAt,proto3,oneof" json:"hidden_at,omitempty"`
+	ResolvedAt     *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=resolved_at,json=resolvedAt,proto3,oneof" json:"resolved_at,omitempty"`
+	ResolutionNote string                 `protobuf:"bytes,9,opt,name=resolution_note,json=resolutionNote,proto3" json:"resolution_note,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ReadingAnnotationEntry) Reset() {
@@ -7337,6 +7384,27 @@ func (x *ReadingAnnotationEntry) GetCreatedAt() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *ReadingAnnotationEntry) GetHiddenAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.HiddenAt
+	}
+	return nil
+}
+
+func (x *ReadingAnnotationEntry) GetResolvedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ResolvedAt
+	}
+	return nil
+}
+
+func (x *ReadingAnnotationEntry) GetResolutionNote() string {
+	if x != nil {
+		return x.ResolutionNote
+	}
+	return ""
+}
+
 type ListReadingAnnotationsResponse struct {
 	state         protoimpl.MessageState    `protogen:"open.v1"`
 	Annotations   []*ReadingAnnotationEntry `protobuf:"bytes,1,rep,name=annotations,proto3" json:"annotations,omitempty"`
@@ -7381,6 +7449,376 @@ func (x *ListReadingAnnotationsResponse) GetAnnotations() []*ReadingAnnotationEn
 	return nil
 }
 
+type ListReadingThemeIdsForArticlesRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	UserId        string                 `protobuf:"bytes,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
+	ArticleIds    []string               `protobuf:"bytes,2,rep,name=article_ids,json=articleIds,proto3" json:"article_ids,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListReadingThemeIdsForArticlesRequest) Reset() {
+	*x = ListReadingThemeIdsForArticlesRequest{}
+	mi := &file_services_sovereign_v1_sovereign_proto_msgTypes[127]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListReadingThemeIdsForArticlesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListReadingThemeIdsForArticlesRequest) ProtoMessage() {}
+
+func (x *ListReadingThemeIdsForArticlesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_services_sovereign_v1_sovereign_proto_msgTypes[127]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListReadingThemeIdsForArticlesRequest.ProtoReflect.Descriptor instead.
+func (*ListReadingThemeIdsForArticlesRequest) Descriptor() ([]byte, []int) {
+	return file_services_sovereign_v1_sovereign_proto_rawDescGZIP(), []int{127}
+}
+
+func (x *ListReadingThemeIdsForArticlesRequest) GetUserId() string {
+	if x != nil {
+		return x.UserId
+	}
+	return ""
+}
+
+func (x *ListReadingThemeIdsForArticlesRequest) GetArticleIds() []string {
+	if x != nil {
+		return x.ArticleIds
+	}
+	return nil
+}
+
+type ArticleThemeIds struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ArticleId     string                 `protobuf:"bytes,1,opt,name=article_id,json=articleId,proto3" json:"article_id,omitempty"`
+	ThemeIds      []string               `protobuf:"bytes,2,rep,name=theme_ids,json=themeIds,proto3" json:"theme_ids,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ArticleThemeIds) Reset() {
+	*x = ArticleThemeIds{}
+	mi := &file_services_sovereign_v1_sovereign_proto_msgTypes[128]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ArticleThemeIds) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ArticleThemeIds) ProtoMessage() {}
+
+func (x *ArticleThemeIds) ProtoReflect() protoreflect.Message {
+	mi := &file_services_sovereign_v1_sovereign_proto_msgTypes[128]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ArticleThemeIds.ProtoReflect.Descriptor instead.
+func (*ArticleThemeIds) Descriptor() ([]byte, []int) {
+	return file_services_sovereign_v1_sovereign_proto_rawDescGZIP(), []int{128}
+}
+
+func (x *ArticleThemeIds) GetArticleId() string {
+	if x != nil {
+		return x.ArticleId
+	}
+	return ""
+}
+
+func (x *ArticleThemeIds) GetThemeIds() []string {
+	if x != nil {
+		return x.ThemeIds
+	}
+	return nil
+}
+
+type ListReadingThemeIdsForArticlesResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Entries       []*ArticleThemeIds     `protobuf:"bytes,1,rep,name=entries,proto3" json:"entries,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListReadingThemeIdsForArticlesResponse) Reset() {
+	*x = ListReadingThemeIdsForArticlesResponse{}
+	mi := &file_services_sovereign_v1_sovereign_proto_msgTypes[129]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListReadingThemeIdsForArticlesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListReadingThemeIdsForArticlesResponse) ProtoMessage() {}
+
+func (x *ListReadingThemeIdsForArticlesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_services_sovereign_v1_sovereign_proto_msgTypes[129]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListReadingThemeIdsForArticlesResponse.ProtoReflect.Descriptor instead.
+func (*ListReadingThemeIdsForArticlesResponse) Descriptor() ([]byte, []int) {
+	return file_services_sovereign_v1_sovereign_proto_rawDescGZIP(), []int{129}
+}
+
+func (x *ListReadingThemeIdsForArticlesResponse) GetEntries() []*ArticleThemeIds {
+	if x != nil {
+		return x.Entries
+	}
+	return nil
+}
+
+type ReadingConnectionEntry struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	OriginArticleId  string                 `protobuf:"bytes,1,opt,name=origin_article_id,json=originArticleId,proto3" json:"origin_article_id,omitempty"`
+	TargetArticleId  string                 `protobuf:"bytes,2,opt,name=target_article_id,json=targetArticleId,proto3" json:"target_article_id,omitempty"`
+	ThresholdVersion int32                  `protobuf:"varint,3,opt,name=threshold_version,json=thresholdVersion,proto3" json:"threshold_version,omitempty"`
+	Similarity       float64                `protobuf:"fixed64,4,opt,name=similarity,proto3" json:"similarity,omitempty"`
+	Representation   string                 `protobuf:"bytes,5,opt,name=representation,proto3" json:"representation,omitempty"`
+	Rank             int32                  `protobuf:"varint,6,opt,name=rank,proto3" json:"rank,omitempty"`
+	ProposedAt       *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=proposed_at,json=proposedAt,proto3" json:"proposed_at,omitempty"`
+	// One of "", "connected", "not_connected".
+	Judgment      string                 `protobuf:"bytes,8,opt,name=judgment,proto3" json:"judgment,omitempty"`
+	JudgedAt      *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=judged_at,json=judgedAt,proto3,oneof" json:"judged_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReadingConnectionEntry) Reset() {
+	*x = ReadingConnectionEntry{}
+	mi := &file_services_sovereign_v1_sovereign_proto_msgTypes[130]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReadingConnectionEntry) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReadingConnectionEntry) ProtoMessage() {}
+
+func (x *ReadingConnectionEntry) ProtoReflect() protoreflect.Message {
+	mi := &file_services_sovereign_v1_sovereign_proto_msgTypes[130]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReadingConnectionEntry.ProtoReflect.Descriptor instead.
+func (*ReadingConnectionEntry) Descriptor() ([]byte, []int) {
+	return file_services_sovereign_v1_sovereign_proto_rawDescGZIP(), []int{130}
+}
+
+func (x *ReadingConnectionEntry) GetOriginArticleId() string {
+	if x != nil {
+		return x.OriginArticleId
+	}
+	return ""
+}
+
+func (x *ReadingConnectionEntry) GetTargetArticleId() string {
+	if x != nil {
+		return x.TargetArticleId
+	}
+	return ""
+}
+
+func (x *ReadingConnectionEntry) GetThresholdVersion() int32 {
+	if x != nil {
+		return x.ThresholdVersion
+	}
+	return 0
+}
+
+func (x *ReadingConnectionEntry) GetSimilarity() float64 {
+	if x != nil {
+		return x.Similarity
+	}
+	return 0
+}
+
+func (x *ReadingConnectionEntry) GetRepresentation() string {
+	if x != nil {
+		return x.Representation
+	}
+	return ""
+}
+
+func (x *ReadingConnectionEntry) GetRank() int32 {
+	if x != nil {
+		return x.Rank
+	}
+	return 0
+}
+
+func (x *ReadingConnectionEntry) GetProposedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ProposedAt
+	}
+	return nil
+}
+
+func (x *ReadingConnectionEntry) GetJudgment() string {
+	if x != nil {
+		return x.Judgment
+	}
+	return ""
+}
+
+func (x *ReadingConnectionEntry) GetJudgedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.JudgedAt
+	}
+	return nil
+}
+
+type ListReadingConnectionsRequest struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	UserId           string                 `protobuf:"bytes,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
+	OriginArticleIds []string               `protobuf:"bytes,2,rep,name=origin_article_ids,json=originArticleIds,proto3" json:"origin_article_ids,omitempty"`
+	ThresholdVersion int32                  `protobuf:"varint,3,opt,name=threshold_version,json=thresholdVersion,proto3" json:"threshold_version,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *ListReadingConnectionsRequest) Reset() {
+	*x = ListReadingConnectionsRequest{}
+	mi := &file_services_sovereign_v1_sovereign_proto_msgTypes[131]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListReadingConnectionsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListReadingConnectionsRequest) ProtoMessage() {}
+
+func (x *ListReadingConnectionsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_services_sovereign_v1_sovereign_proto_msgTypes[131]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListReadingConnectionsRequest.ProtoReflect.Descriptor instead.
+func (*ListReadingConnectionsRequest) Descriptor() ([]byte, []int) {
+	return file_services_sovereign_v1_sovereign_proto_rawDescGZIP(), []int{131}
+}
+
+func (x *ListReadingConnectionsRequest) GetUserId() string {
+	if x != nil {
+		return x.UserId
+	}
+	return ""
+}
+
+func (x *ListReadingConnectionsRequest) GetOriginArticleIds() []string {
+	if x != nil {
+		return x.OriginArticleIds
+	}
+	return nil
+}
+
+func (x *ListReadingConnectionsRequest) GetThresholdVersion() int32 {
+	if x != nil {
+		return x.ThresholdVersion
+	}
+	return 0
+}
+
+type ListReadingConnectionsResponse struct {
+	state       protoimpl.MessageState    `protogen:"open.v1"`
+	Connections []*ReadingConnectionEntry `protobuf:"bytes,1,rep,name=connections,proto3" json:"connections,omitempty"`
+	// Origins that have a connections_evaluated record at this threshold version.
+	EvaluatedOriginArticleIds []string `protobuf:"bytes,2,rep,name=evaluated_origin_article_ids,json=evaluatedOriginArticleIds,proto3" json:"evaluated_origin_article_ids,omitempty"`
+	unknownFields             protoimpl.UnknownFields
+	sizeCache                 protoimpl.SizeCache
+}
+
+func (x *ListReadingConnectionsResponse) Reset() {
+	*x = ListReadingConnectionsResponse{}
+	mi := &file_services_sovereign_v1_sovereign_proto_msgTypes[132]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListReadingConnectionsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListReadingConnectionsResponse) ProtoMessage() {}
+
+func (x *ListReadingConnectionsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_services_sovereign_v1_sovereign_proto_msgTypes[132]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListReadingConnectionsResponse.ProtoReflect.Descriptor instead.
+func (*ListReadingConnectionsResponse) Descriptor() ([]byte, []int) {
+	return file_services_sovereign_v1_sovereign_proto_rawDescGZIP(), []int{132}
+}
+
+func (x *ListReadingConnectionsResponse) GetConnections() []*ReadingConnectionEntry {
+	if x != nil {
+		return x.Connections
+	}
+	return nil
+}
+
+func (x *ListReadingConnectionsResponse) GetEvaluatedOriginArticleIds() []string {
+	if x != nil {
+		return x.EvaluatedOriginArticleIds
+	}
+	return nil
+}
+
 type ListReadingThemeCurationsRequest struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	UserId  string                 `protobuf:"bytes,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
@@ -7393,7 +7831,7 @@ type ListReadingThemeCurationsRequest struct {
 
 func (x *ListReadingThemeCurationsRequest) Reset() {
 	*x = ListReadingThemeCurationsRequest{}
-	mi := &file_services_sovereign_v1_sovereign_proto_msgTypes[127]
+	mi := &file_services_sovereign_v1_sovereign_proto_msgTypes[133]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7405,7 +7843,7 @@ func (x *ListReadingThemeCurationsRequest) String() string {
 func (*ListReadingThemeCurationsRequest) ProtoMessage() {}
 
 func (x *ListReadingThemeCurationsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_sovereign_v1_sovereign_proto_msgTypes[127]
+	mi := &file_services_sovereign_v1_sovereign_proto_msgTypes[133]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7418,7 +7856,7 @@ func (x *ListReadingThemeCurationsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListReadingThemeCurationsRequest.ProtoReflect.Descriptor instead.
 func (*ListReadingThemeCurationsRequest) Descriptor() ([]byte, []int) {
-	return file_services_sovereign_v1_sovereign_proto_rawDescGZIP(), []int{127}
+	return file_services_sovereign_v1_sovereign_proto_rawDescGZIP(), []int{133}
 }
 
 func (x *ListReadingThemeCurationsRequest) GetUserId() string {
@@ -7458,7 +7896,7 @@ type ReadingThemeCurationEntry struct {
 
 func (x *ReadingThemeCurationEntry) Reset() {
 	*x = ReadingThemeCurationEntry{}
-	mi := &file_services_sovereign_v1_sovereign_proto_msgTypes[128]
+	mi := &file_services_sovereign_v1_sovereign_proto_msgTypes[134]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7470,7 +7908,7 @@ func (x *ReadingThemeCurationEntry) String() string {
 func (*ReadingThemeCurationEntry) ProtoMessage() {}
 
 func (x *ReadingThemeCurationEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_services_sovereign_v1_sovereign_proto_msgTypes[128]
+	mi := &file_services_sovereign_v1_sovereign_proto_msgTypes[134]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7483,7 +7921,7 @@ func (x *ReadingThemeCurationEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadingThemeCurationEntry.ProtoReflect.Descriptor instead.
 func (*ReadingThemeCurationEntry) Descriptor() ([]byte, []int) {
-	return file_services_sovereign_v1_sovereign_proto_rawDescGZIP(), []int{128}
+	return file_services_sovereign_v1_sovereign_proto_rawDescGZIP(), []int{134}
 }
 
 func (x *ReadingThemeCurationEntry) GetCurationId() string {
@@ -7551,7 +7989,7 @@ type ListReadingThemeCurationsResponse struct {
 
 func (x *ListReadingThemeCurationsResponse) Reset() {
 	*x = ListReadingThemeCurationsResponse{}
-	mi := &file_services_sovereign_v1_sovereign_proto_msgTypes[129]
+	mi := &file_services_sovereign_v1_sovereign_proto_msgTypes[135]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7563,7 +8001,7 @@ func (x *ListReadingThemeCurationsResponse) String() string {
 func (*ListReadingThemeCurationsResponse) ProtoMessage() {}
 
 func (x *ListReadingThemeCurationsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_sovereign_v1_sovereign_proto_msgTypes[129]
+	mi := &file_services_sovereign_v1_sovereign_proto_msgTypes[135]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7576,7 +8014,7 @@ func (x *ListReadingThemeCurationsResponse) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use ListReadingThemeCurationsResponse.ProtoReflect.Descriptor instead.
 func (*ListReadingThemeCurationsResponse) Descriptor() ([]byte, []int) {
-	return file_services_sovereign_v1_sovereign_proto_rawDescGZIP(), []int{129}
+	return file_services_sovereign_v1_sovereign_proto_rawDescGZIP(), []int{135}
 }
 
 func (x *ListReadingThemeCurationsResponse) GetCurations() []*ReadingThemeCurationEntry {
@@ -8105,11 +8543,13 @@ const file_services_sovereign_v1_sovereign_proto_rawDesc = "" +
 	"\n" +
 	"article_id\x18\x01 \x01(\tR\tarticleId\x12>\n" +
 	"\rfirst_read_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\vfirstReadAt\x12*\n" +
-	"\x11read_rule_version\x18\x03 \x01(\x05R\x0freadRuleVersion\"\x98\x01\n" +
+	"\x11read_rule_version\x18\x03 \x01(\x05R\x0freadRuleVersion\"\xd1\x01\n" +
 	"!ListReadingSourcesInWindowRequest\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\x12.\n" +
 	"\x04from\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x04from\x12*\n" +
-	"\x02to\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\x02to\"i\n" +
+	"\x02to\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\x02to\x12\x14\n" +
+	"\x05limit\x18\x04 \x01(\x05R\x05limit\x12!\n" +
+	"\fnewest_first\x18\x05 \x01(\bR\vnewestFirst\"i\n" +
 	"\"ListReadingSourcesInWindowResponse\x12C\n" +
 	"\aentries\x18\x01 \x03(\v2).services.sovereign.v1.ReadingSourceEntryR\aentries\"I\n" +
 	"\x18ListReadingThemesRequest\x12\x17\n" +
@@ -8128,12 +8568,16 @@ const file_services_sovereign_v1_sovereign_proto_rawDesc = "" +
 	"\x13last_opened_version\x18\b \x01(\x05R\x11lastOpenedVersionB\x11\n" +
 	"\x0f_last_opened_at\"]\n" +
 	"\x19ListReadingThemesResponse\x12@\n" +
-	"\x06themes\x18\x01 \x03(\v2(.services.sovereign.v1.ReadingThemeEntryR\x06themes\"o\n" +
+	"\x06themes\x18\x01 \x03(\v2(.services.sovereign.v1.ReadingThemeEntryR\x06themes\"\xab\x02\n" +
 	"\x1dListReadingAnnotationsRequest\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x1f\n" +
 	"\varticle_ids\x18\x02 \x03(\tR\n" +
 	"articleIds\x12\x14\n" +
-	"\x05limit\x18\x03 \x01(\x05R\x05limit\"\xdd\x01\n" +
+	"\x05limit\x18\x03 \x01(\x05R\x05limit\x12K\n" +
+	"\x11cursor_created_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampH\x00R\x0fcursorCreatedAt\x88\x01\x01\x120\n" +
+	"\x14cursor_annotation_id\x18\x05 \x01(\tR\x12cursorAnnotationId\x12%\n" +
+	"\x0eannotation_ids\x18\x06 \x03(\tR\rannotationIdsB\x14\n" +
+	"\x12_cursor_created_at\"\xa4\x03\n" +
 	"\x16ReadingAnnotationEntry\x12#\n" +
 	"\rannotation_id\x18\x01 \x01(\tR\fannotationId\x12\x1d\n" +
 	"\n" +
@@ -8142,9 +8586,48 @@ const file_services_sovereign_v1_sovereign_proto_rawDesc = "" +
 	"\aexcerpt\x18\x04 \x01(\tR\aexcerpt\x12\x12\n" +
 	"\x04note\x18\x05 \x01(\tR\x04note\x129\n" +
 	"\n" +
-	"created_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"q\n" +
+	"created_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12<\n" +
+	"\thidden_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampH\x00R\bhiddenAt\x88\x01\x01\x12@\n" +
+	"\vresolved_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampH\x01R\n" +
+	"resolvedAt\x88\x01\x01\x12'\n" +
+	"\x0fresolution_note\x18\t \x01(\tR\x0eresolutionNoteB\f\n" +
+	"\n" +
+	"_hidden_atB\x0e\n" +
+	"\f_resolved_at\"q\n" +
 	"\x1eListReadingAnnotationsResponse\x12O\n" +
-	"\vannotations\x18\x01 \x03(\v2-.services.sovereign.v1.ReadingAnnotationEntryR\vannotations\"l\n" +
+	"\vannotations\x18\x01 \x03(\v2-.services.sovereign.v1.ReadingAnnotationEntryR\vannotations\"a\n" +
+	"%ListReadingThemeIdsForArticlesRequest\x12\x17\n" +
+	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x1f\n" +
+	"\varticle_ids\x18\x02 \x03(\tR\n" +
+	"articleIds\"M\n" +
+	"\x0fArticleThemeIds\x12\x1d\n" +
+	"\n" +
+	"article_id\x18\x01 \x01(\tR\tarticleId\x12\x1b\n" +
+	"\ttheme_ids\x18\x02 \x03(\tR\bthemeIds\"j\n" +
+	"&ListReadingThemeIdsForArticlesResponse\x12@\n" +
+	"\aentries\x18\x01 \x03(\v2&.services.sovereign.v1.ArticleThemeIdsR\aentries\"\x9e\x03\n" +
+	"\x16ReadingConnectionEntry\x12*\n" +
+	"\x11origin_article_id\x18\x01 \x01(\tR\x0foriginArticleId\x12*\n" +
+	"\x11target_article_id\x18\x02 \x01(\tR\x0ftargetArticleId\x12+\n" +
+	"\x11threshold_version\x18\x03 \x01(\x05R\x10thresholdVersion\x12\x1e\n" +
+	"\n" +
+	"similarity\x18\x04 \x01(\x01R\n" +
+	"similarity\x12&\n" +
+	"\x0erepresentation\x18\x05 \x01(\tR\x0erepresentation\x12\x12\n" +
+	"\x04rank\x18\x06 \x01(\x05R\x04rank\x12;\n" +
+	"\vproposed_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"proposedAt\x12\x1a\n" +
+	"\bjudgment\x18\b \x01(\tR\bjudgment\x12<\n" +
+	"\tjudged_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampH\x00R\bjudgedAt\x88\x01\x01B\f\n" +
+	"\n" +
+	"_judged_at\"\x93\x01\n" +
+	"\x1dListReadingConnectionsRequest\x12\x17\n" +
+	"\auser_id\x18\x01 \x01(\tR\x06userId\x12,\n" +
+	"\x12origin_article_ids\x18\x02 \x03(\tR\x10originArticleIds\x12+\n" +
+	"\x11threshold_version\x18\x03 \x01(\x05R\x10thresholdVersion\"\xb2\x01\n" +
+	"\x1eListReadingConnectionsResponse\x12O\n" +
+	"\vconnections\x18\x01 \x03(\v2-.services.sovereign.v1.ReadingConnectionEntryR\vconnections\x12?\n" +
+	"\x1cevaluated_origin_article_ids\x18\x02 \x03(\tR\x19evaluatedOriginArticleIds\"l\n" +
 	" ListReadingThemeCurationsRequest\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x19\n" +
 	"\btheme_id\x18\x02 \x01(\tR\athemeId\x12\x14\n" +
@@ -8164,7 +8647,7 @@ const file_services_sovereign_v1_sovereign_proto_rawDesc = "" +
 	"\n" +
 	"created_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"s\n" +
 	"!ListReadingThemeCurationsResponse\x12N\n" +
-	"\tcurations\x18\x01 \x03(\v20.services.sovereign.v1.ReadingThemeCurationEntryR\tcurations2\xcc3\n" +
+	"\tcurations\x18\x01 \x03(\v20.services.sovereign.v1.ReadingThemeCurationEntryR\tcurations2\xf45\n" +
 	"\x19KnowledgeSovereignService\x12\x88\x01\n" +
 	"\x17ApplyProjectionMutation\x125.services.sovereign.v1.ApplyProjectionMutationRequest\x1a6.services.sovereign.v1.ApplyProjectionMutationResponse\x12|\n" +
 	"\x13ApplyRecallMutation\x121.services.sovereign.v1.ApplyRecallMutationRequest\x1a2.services.sovereign.v1.ApplyRecallMutationResponse\x12\x82\x01\n" +
@@ -8219,7 +8702,9 @@ const file_services_sovereign_v1_sovereign_proto_rawDesc = "" +
 	"\x1aListReadingSourcesInWindow\x128.services.sovereign.v1.ListReadingSourcesInWindowRequest\x1a9.services.sovereign.v1.ListReadingSourcesInWindowResponse\x12v\n" +
 	"\x11ListReadingThemes\x12/.services.sovereign.v1.ListReadingThemesRequest\x1a0.services.sovereign.v1.ListReadingThemesResponse\x12\x85\x01\n" +
 	"\x16ListReadingAnnotations\x124.services.sovereign.v1.ListReadingAnnotationsRequest\x1a5.services.sovereign.v1.ListReadingAnnotationsResponse\x12\x8e\x01\n" +
-	"\x19ListReadingThemeCurations\x127.services.sovereign.v1.ListReadingThemeCurationsRequest\x1a8.services.sovereign.v1.ListReadingThemeCurationsResponseB\xd2\x01\n" +
+	"\x19ListReadingThemeCurations\x127.services.sovereign.v1.ListReadingThemeCurationsRequest\x1a8.services.sovereign.v1.ListReadingThemeCurationsResponse\x12\x9d\x01\n" +
+	"\x1eListReadingThemeIdsForArticles\x12<.services.sovereign.v1.ListReadingThemeIdsForArticlesRequest\x1a=.services.sovereign.v1.ListReadingThemeIdsForArticlesResponse\x12\x85\x01\n" +
+	"\x16ListReadingConnections\x124.services.sovereign.v1.ListReadingConnectionsRequest\x1a5.services.sovereign.v1.ListReadingConnectionsResponseB\xd2\x01\n" +
 	"\x19com.services.sovereign.v1B\x0eSovereignProtoP\x01Z/alt/gen/proto/services/sovereign/v1;sovereignv1\xa2\x02\x03SSX\xaa\x02\x15Services.Sovereign.V1\xca\x02\x15Services\\Sovereign\\V1\xe2\x02!Services\\Sovereign\\V1\\GPBMetadata\xea\x02\x17Services::Sovereign::V1b\x06proto3"
 
 var (
@@ -8234,190 +8719,196 @@ func file_services_sovereign_v1_sovereign_proto_rawDescGZIP() []byte {
 	return file_services_sovereign_v1_sovereign_proto_rawDescData
 }
 
-var file_services_sovereign_v1_sovereign_proto_msgTypes = make([]protoimpl.MessageInfo, 131)
+var file_services_sovereign_v1_sovereign_proto_msgTypes = make([]protoimpl.MessageInfo, 137)
 var file_services_sovereign_v1_sovereign_proto_goTypes = []any{
-	(*ApplyProjectionMutationRequest)(nil),     // 0: services.sovereign.v1.ApplyProjectionMutationRequest
-	(*ApplyProjectionMutationResponse)(nil),    // 1: services.sovereign.v1.ApplyProjectionMutationResponse
-	(*ApplyRecallMutationRequest)(nil),         // 2: services.sovereign.v1.ApplyRecallMutationRequest
-	(*ApplyRecallMutationResponse)(nil),        // 3: services.sovereign.v1.ApplyRecallMutationResponse
-	(*ApplyCurationMutationRequest)(nil),       // 4: services.sovereign.v1.ApplyCurationMutationRequest
-	(*ApplyCurationMutationResponse)(nil),      // 5: services.sovereign.v1.ApplyCurationMutationResponse
-	(*KnowledgeHomeItem)(nil),                  // 6: services.sovereign.v1.KnowledgeHomeItem
-	(*WhyReason)(nil),                          // 7: services.sovereign.v1.WhyReason
-	(*TodayDigest)(nil),                        // 8: services.sovereign.v1.TodayDigest
-	(*RecallCandidate)(nil),                    // 9: services.sovereign.v1.RecallCandidate
-	(*RecallReason)(nil),                       // 10: services.sovereign.v1.RecallReason
-	(*KnowledgeEvent)(nil),                     // 11: services.sovereign.v1.KnowledgeEvent
-	(*ProjectionVersion)(nil),                  // 12: services.sovereign.v1.ProjectionVersion
-	(*ReprojectRun)(nil),                       // 13: services.sovereign.v1.ReprojectRun
-	(*ProjectionAudit)(nil),                    // 14: services.sovereign.v1.ProjectionAudit
-	(*BackfillJob)(nil),                        // 15: services.sovereign.v1.BackfillJob
-	(*Lens)(nil),                               // 16: services.sovereign.v1.Lens
-	(*LensVersion)(nil),                        // 17: services.sovereign.v1.LensVersion
-	(*CurrentLensSelection)(nil),               // 18: services.sovereign.v1.CurrentLensSelection
-	(*LensFilter)(nil),                         // 19: services.sovereign.v1.LensFilter
-	(*RecallSignal)(nil),                       // 20: services.sovereign.v1.RecallSignal
-	(*ReprojectDiffSummary)(nil),               // 21: services.sovereign.v1.ReprojectDiffSummary
-	(*GetKnowledgeHomeItemsRequest)(nil),       // 22: services.sovereign.v1.GetKnowledgeHomeItemsRequest
-	(*GetKnowledgeHomeItemsResponse)(nil),      // 23: services.sovereign.v1.GetKnowledgeHomeItemsResponse
-	(*GetTodayDigestRequest)(nil),              // 24: services.sovereign.v1.GetTodayDigestRequest
-	(*GetTodayDigestResponse)(nil),             // 25: services.sovereign.v1.GetTodayDigestResponse
-	(*GetRecallCandidatesRequest)(nil),         // 26: services.sovereign.v1.GetRecallCandidatesRequest
-	(*GetRecallCandidatesResponse)(nil),        // 27: services.sovereign.v1.GetRecallCandidatesResponse
-	(*ListDistinctUserIDsRequest)(nil),         // 28: services.sovereign.v1.ListDistinctUserIDsRequest
-	(*ListDistinctUserIDsResponse)(nil),        // 29: services.sovereign.v1.ListDistinctUserIDsResponse
-	(*CountNeedToKnowItemsRequest)(nil),        // 30: services.sovereign.v1.CountNeedToKnowItemsRequest
-	(*CountNeedToKnowItemsResponse)(nil),       // 31: services.sovereign.v1.CountNeedToKnowItemsResponse
-	(*ListKnowledgeEventsRequest)(nil),         // 32: services.sovereign.v1.ListKnowledgeEventsRequest
-	(*ListKnowledgeEventsResponse)(nil),        // 33: services.sovereign.v1.ListKnowledgeEventsResponse
-	(*GetLatestEventSeqRequest)(nil),           // 34: services.sovereign.v1.GetLatestEventSeqRequest
-	(*GetLatestEventSeqResponse)(nil),          // 35: services.sovereign.v1.GetLatestEventSeqResponse
-	(*AreArticlesVisibleInLensRequest)(nil),    // 36: services.sovereign.v1.AreArticlesVisibleInLensRequest
-	(*AreArticlesVisibleInLensResponse)(nil),   // 37: services.sovereign.v1.AreArticlesVisibleInLensResponse
-	(*AppendKnowledgeEventRequest)(nil),        // 38: services.sovereign.v1.AppendKnowledgeEventRequest
-	(*AppendKnowledgeEventResponse)(nil),       // 39: services.sovereign.v1.AppendKnowledgeEventResponse
-	(*GetActiveProjectionVersionRequest)(nil),  // 40: services.sovereign.v1.GetActiveProjectionVersionRequest
-	(*GetActiveProjectionVersionResponse)(nil), // 41: services.sovereign.v1.GetActiveProjectionVersionResponse
-	(*ListProjectionVersionsRequest)(nil),      // 42: services.sovereign.v1.ListProjectionVersionsRequest
-	(*ListProjectionVersionsResponse)(nil),     // 43: services.sovereign.v1.ListProjectionVersionsResponse
-	(*CreateProjectionVersionRequest)(nil),     // 44: services.sovereign.v1.CreateProjectionVersionRequest
-	(*CreateProjectionVersionResponse)(nil),    // 45: services.sovereign.v1.CreateProjectionVersionResponse
-	(*ActivateProjectionVersionRequest)(nil),   // 46: services.sovereign.v1.ActivateProjectionVersionRequest
-	(*ActivateProjectionVersionResponse)(nil),  // 47: services.sovereign.v1.ActivateProjectionVersionResponse
-	(*GetProjectionCheckpointRequest)(nil),     // 48: services.sovereign.v1.GetProjectionCheckpointRequest
-	(*GetProjectionCheckpointResponse)(nil),    // 49: services.sovereign.v1.GetProjectionCheckpointResponse
-	(*UpdateProjectionCheckpointRequest)(nil),  // 50: services.sovereign.v1.UpdateProjectionCheckpointRequest
-	(*UpdateProjectionCheckpointResponse)(nil), // 51: services.sovereign.v1.UpdateProjectionCheckpointResponse
-	(*GetProjectionFreshnessRequest)(nil),      // 52: services.sovereign.v1.GetProjectionFreshnessRequest
-	(*GetProjectionFreshnessResponse)(nil),     // 53: services.sovereign.v1.GetProjectionFreshnessResponse
-	(*GetProjectionLagRequest)(nil),            // 54: services.sovereign.v1.GetProjectionLagRequest
-	(*GetProjectionLagResponse)(nil),           // 55: services.sovereign.v1.GetProjectionLagResponse
-	(*GetReprojectRunRequest)(nil),             // 56: services.sovereign.v1.GetReprojectRunRequest
-	(*GetReprojectRunResponse)(nil),            // 57: services.sovereign.v1.GetReprojectRunResponse
-	(*ListReprojectRunsRequest)(nil),           // 58: services.sovereign.v1.ListReprojectRunsRequest
-	(*ListReprojectRunsResponse)(nil),          // 59: services.sovereign.v1.ListReprojectRunsResponse
-	(*CreateReprojectRunRequest)(nil),          // 60: services.sovereign.v1.CreateReprojectRunRequest
-	(*CreateReprojectRunResponse)(nil),         // 61: services.sovereign.v1.CreateReprojectRunResponse
-	(*UpdateReprojectRunRequest)(nil),          // 62: services.sovereign.v1.UpdateReprojectRunRequest
-	(*UpdateReprojectRunResponse)(nil),         // 63: services.sovereign.v1.UpdateReprojectRunResponse
-	(*CompareProjectionsRequest)(nil),          // 64: services.sovereign.v1.CompareProjectionsRequest
-	(*CompareProjectionsResponse)(nil),         // 65: services.sovereign.v1.CompareProjectionsResponse
-	(*ListProjectionAuditsRequest)(nil),        // 66: services.sovereign.v1.ListProjectionAuditsRequest
-	(*ListProjectionAuditsResponse)(nil),       // 67: services.sovereign.v1.ListProjectionAuditsResponse
-	(*CreateProjectionAuditRequest)(nil),       // 68: services.sovereign.v1.CreateProjectionAuditRequest
-	(*CreateProjectionAuditResponse)(nil),      // 69: services.sovereign.v1.CreateProjectionAuditResponse
-	(*GetBackfillJobRequest)(nil),              // 70: services.sovereign.v1.GetBackfillJobRequest
-	(*GetBackfillJobResponse)(nil),             // 71: services.sovereign.v1.GetBackfillJobResponse
-	(*ListBackfillJobsRequest)(nil),            // 72: services.sovereign.v1.ListBackfillJobsRequest
-	(*ListBackfillJobsResponse)(nil),           // 73: services.sovereign.v1.ListBackfillJobsResponse
-	(*CreateBackfillJobRequest)(nil),           // 74: services.sovereign.v1.CreateBackfillJobRequest
-	(*CreateBackfillJobResponse)(nil),          // 75: services.sovereign.v1.CreateBackfillJobResponse
-	(*UpdateBackfillJobRequest)(nil),           // 76: services.sovereign.v1.UpdateBackfillJobRequest
-	(*UpdateBackfillJobResponse)(nil),          // 77: services.sovereign.v1.UpdateBackfillJobResponse
-	(*ListLensesRequest)(nil),                  // 78: services.sovereign.v1.ListLensesRequest
-	(*ListLensesResponse)(nil),                 // 79: services.sovereign.v1.ListLensesResponse
-	(*GetLensRequest)(nil),                     // 80: services.sovereign.v1.GetLensRequest
-	(*GetLensResponse)(nil),                    // 81: services.sovereign.v1.GetLensResponse
-	(*GetCurrentLensSelectionRequest)(nil),     // 82: services.sovereign.v1.GetCurrentLensSelectionRequest
-	(*GetCurrentLensSelectionResponse)(nil),    // 83: services.sovereign.v1.GetCurrentLensSelectionResponse
-	(*ResolveLensFilterRequest)(nil),           // 84: services.sovereign.v1.ResolveLensFilterRequest
-	(*ResolveLensFilterResponse)(nil),          // 85: services.sovereign.v1.ResolveLensFilterResponse
-	(*CreateLensRequest)(nil),                  // 86: services.sovereign.v1.CreateLensRequest
-	(*CreateLensResponse)(nil),                 // 87: services.sovereign.v1.CreateLensResponse
-	(*CreateLensVersionRequest)(nil),           // 88: services.sovereign.v1.CreateLensVersionRequest
-	(*CreateLensVersionResponse)(nil),          // 89: services.sovereign.v1.CreateLensVersionResponse
-	(*SelectCurrentLensRequest)(nil),           // 90: services.sovereign.v1.SelectCurrentLensRequest
-	(*SelectCurrentLensResponse)(nil),          // 91: services.sovereign.v1.SelectCurrentLensResponse
-	(*ClearCurrentLensRequest)(nil),            // 92: services.sovereign.v1.ClearCurrentLensRequest
-	(*ClearCurrentLensResponse)(nil),           // 93: services.sovereign.v1.ClearCurrentLensResponse
-	(*ArchiveLensRequest)(nil),                 // 94: services.sovereign.v1.ArchiveLensRequest
-	(*ArchiveLensResponse)(nil),                // 95: services.sovereign.v1.ArchiveLensResponse
-	(*ListRecallSignalsRequest)(nil),           // 96: services.sovereign.v1.ListRecallSignalsRequest
-	(*ListRecallSignalsResponse)(nil),          // 97: services.sovereign.v1.ListRecallSignalsResponse
-	(*AppendRecallSignalRequest)(nil),          // 98: services.sovereign.v1.AppendRecallSignalRequest
-	(*AppendRecallSignalResponse)(nil),         // 99: services.sovereign.v1.AppendRecallSignalResponse
-	(*KnowledgeUserEvent)(nil),                 // 100: services.sovereign.v1.KnowledgeUserEvent
-	(*AppendKnowledgeUserEventRequest)(nil),    // 101: services.sovereign.v1.AppendKnowledgeUserEventRequest
-	(*AppendKnowledgeUserEventResponse)(nil),   // 102: services.sovereign.v1.AppendKnowledgeUserEventResponse
-	(*WatchProjectorEventsRequest)(nil),        // 103: services.sovereign.v1.WatchProjectorEventsRequest
-	(*WatchProjectorEventsResponse)(nil),       // 104: services.sovereign.v1.WatchProjectorEventsResponse
-	(*GetTrailBranchesForAnchorRequest)(nil),   // 105: services.sovereign.v1.GetTrailBranchesForAnchorRequest
-	(*GetTrailBranchesForAnchorResponse)(nil),  // 106: services.sovereign.v1.GetTrailBranchesForAnchorResponse
-	(*GetTrailFootprintsRequest)(nil),          // 107: services.sovereign.v1.GetTrailFootprintsRequest
-	(*GetTrailFootprintsResponse)(nil),         // 108: services.sovereign.v1.GetTrailFootprintsResponse
-	(*TrailEpisode)(nil),                       // 109: services.sovereign.v1.TrailEpisode
-	(*TrailBranch)(nil),                        // 110: services.sovereign.v1.TrailBranch
-	(*TrailEvidenceRef)(nil),                   // 111: services.sovereign.v1.TrailEvidenceRef
-	(*TrailFootprint)(nil),                     // 112: services.sovereign.v1.TrailFootprint
-	(*ReadingQueueEntry)(nil),                  // 113: services.sovereign.v1.ReadingQueueEntry
-	(*GetReadingQueueRequest)(nil),             // 114: services.sovereign.v1.GetReadingQueueRequest
-	(*GetReadingQueueResponse)(nil),            // 115: services.sovereign.v1.GetReadingQueueResponse
-	(*CountReadingSourcesSinceRequest)(nil),    // 116: services.sovereign.v1.CountReadingSourcesSinceRequest
-	(*CountReadingSourcesSinceResponse)(nil),   // 117: services.sovereign.v1.CountReadingSourcesSinceResponse
-	(*ReadingSourceEntry)(nil),                 // 118: services.sovereign.v1.ReadingSourceEntry
-	(*ListReadingSourcesInWindowRequest)(nil),  // 119: services.sovereign.v1.ListReadingSourcesInWindowRequest
-	(*ListReadingSourcesInWindowResponse)(nil), // 120: services.sovereign.v1.ListReadingSourcesInWindowResponse
-	(*ListReadingThemesRequest)(nil),           // 121: services.sovereign.v1.ListReadingThemesRequest
-	(*ReadingThemeEntry)(nil),                  // 122: services.sovereign.v1.ReadingThemeEntry
-	(*ListReadingThemesResponse)(nil),          // 123: services.sovereign.v1.ListReadingThemesResponse
-	(*ListReadingAnnotationsRequest)(nil),      // 124: services.sovereign.v1.ListReadingAnnotationsRequest
-	(*ReadingAnnotationEntry)(nil),             // 125: services.sovereign.v1.ReadingAnnotationEntry
-	(*ListReadingAnnotationsResponse)(nil),     // 126: services.sovereign.v1.ListReadingAnnotationsResponse
-	(*ListReadingThemeCurationsRequest)(nil),   // 127: services.sovereign.v1.ListReadingThemeCurationsRequest
-	(*ReadingThemeCurationEntry)(nil),          // 128: services.sovereign.v1.ReadingThemeCurationEntry
-	(*ListReadingThemeCurationsResponse)(nil),  // 129: services.sovereign.v1.ListReadingThemeCurationsResponse
-	nil,                           // 130: services.sovereign.v1.AreArticlesVisibleInLensResponse.VisibilityEntry
-	(*timestamppb.Timestamp)(nil), // 131: google.protobuf.Timestamp
+	(*ApplyProjectionMutationRequest)(nil),         // 0: services.sovereign.v1.ApplyProjectionMutationRequest
+	(*ApplyProjectionMutationResponse)(nil),        // 1: services.sovereign.v1.ApplyProjectionMutationResponse
+	(*ApplyRecallMutationRequest)(nil),             // 2: services.sovereign.v1.ApplyRecallMutationRequest
+	(*ApplyRecallMutationResponse)(nil),            // 3: services.sovereign.v1.ApplyRecallMutationResponse
+	(*ApplyCurationMutationRequest)(nil),           // 4: services.sovereign.v1.ApplyCurationMutationRequest
+	(*ApplyCurationMutationResponse)(nil),          // 5: services.sovereign.v1.ApplyCurationMutationResponse
+	(*KnowledgeHomeItem)(nil),                      // 6: services.sovereign.v1.KnowledgeHomeItem
+	(*WhyReason)(nil),                              // 7: services.sovereign.v1.WhyReason
+	(*TodayDigest)(nil),                            // 8: services.sovereign.v1.TodayDigest
+	(*RecallCandidate)(nil),                        // 9: services.sovereign.v1.RecallCandidate
+	(*RecallReason)(nil),                           // 10: services.sovereign.v1.RecallReason
+	(*KnowledgeEvent)(nil),                         // 11: services.sovereign.v1.KnowledgeEvent
+	(*ProjectionVersion)(nil),                      // 12: services.sovereign.v1.ProjectionVersion
+	(*ReprojectRun)(nil),                           // 13: services.sovereign.v1.ReprojectRun
+	(*ProjectionAudit)(nil),                        // 14: services.sovereign.v1.ProjectionAudit
+	(*BackfillJob)(nil),                            // 15: services.sovereign.v1.BackfillJob
+	(*Lens)(nil),                                   // 16: services.sovereign.v1.Lens
+	(*LensVersion)(nil),                            // 17: services.sovereign.v1.LensVersion
+	(*CurrentLensSelection)(nil),                   // 18: services.sovereign.v1.CurrentLensSelection
+	(*LensFilter)(nil),                             // 19: services.sovereign.v1.LensFilter
+	(*RecallSignal)(nil),                           // 20: services.sovereign.v1.RecallSignal
+	(*ReprojectDiffSummary)(nil),                   // 21: services.sovereign.v1.ReprojectDiffSummary
+	(*GetKnowledgeHomeItemsRequest)(nil),           // 22: services.sovereign.v1.GetKnowledgeHomeItemsRequest
+	(*GetKnowledgeHomeItemsResponse)(nil),          // 23: services.sovereign.v1.GetKnowledgeHomeItemsResponse
+	(*GetTodayDigestRequest)(nil),                  // 24: services.sovereign.v1.GetTodayDigestRequest
+	(*GetTodayDigestResponse)(nil),                 // 25: services.sovereign.v1.GetTodayDigestResponse
+	(*GetRecallCandidatesRequest)(nil),             // 26: services.sovereign.v1.GetRecallCandidatesRequest
+	(*GetRecallCandidatesResponse)(nil),            // 27: services.sovereign.v1.GetRecallCandidatesResponse
+	(*ListDistinctUserIDsRequest)(nil),             // 28: services.sovereign.v1.ListDistinctUserIDsRequest
+	(*ListDistinctUserIDsResponse)(nil),            // 29: services.sovereign.v1.ListDistinctUserIDsResponse
+	(*CountNeedToKnowItemsRequest)(nil),            // 30: services.sovereign.v1.CountNeedToKnowItemsRequest
+	(*CountNeedToKnowItemsResponse)(nil),           // 31: services.sovereign.v1.CountNeedToKnowItemsResponse
+	(*ListKnowledgeEventsRequest)(nil),             // 32: services.sovereign.v1.ListKnowledgeEventsRequest
+	(*ListKnowledgeEventsResponse)(nil),            // 33: services.sovereign.v1.ListKnowledgeEventsResponse
+	(*GetLatestEventSeqRequest)(nil),               // 34: services.sovereign.v1.GetLatestEventSeqRequest
+	(*GetLatestEventSeqResponse)(nil),              // 35: services.sovereign.v1.GetLatestEventSeqResponse
+	(*AreArticlesVisibleInLensRequest)(nil),        // 36: services.sovereign.v1.AreArticlesVisibleInLensRequest
+	(*AreArticlesVisibleInLensResponse)(nil),       // 37: services.sovereign.v1.AreArticlesVisibleInLensResponse
+	(*AppendKnowledgeEventRequest)(nil),            // 38: services.sovereign.v1.AppendKnowledgeEventRequest
+	(*AppendKnowledgeEventResponse)(nil),           // 39: services.sovereign.v1.AppendKnowledgeEventResponse
+	(*GetActiveProjectionVersionRequest)(nil),      // 40: services.sovereign.v1.GetActiveProjectionVersionRequest
+	(*GetActiveProjectionVersionResponse)(nil),     // 41: services.sovereign.v1.GetActiveProjectionVersionResponse
+	(*ListProjectionVersionsRequest)(nil),          // 42: services.sovereign.v1.ListProjectionVersionsRequest
+	(*ListProjectionVersionsResponse)(nil),         // 43: services.sovereign.v1.ListProjectionVersionsResponse
+	(*CreateProjectionVersionRequest)(nil),         // 44: services.sovereign.v1.CreateProjectionVersionRequest
+	(*CreateProjectionVersionResponse)(nil),        // 45: services.sovereign.v1.CreateProjectionVersionResponse
+	(*ActivateProjectionVersionRequest)(nil),       // 46: services.sovereign.v1.ActivateProjectionVersionRequest
+	(*ActivateProjectionVersionResponse)(nil),      // 47: services.sovereign.v1.ActivateProjectionVersionResponse
+	(*GetProjectionCheckpointRequest)(nil),         // 48: services.sovereign.v1.GetProjectionCheckpointRequest
+	(*GetProjectionCheckpointResponse)(nil),        // 49: services.sovereign.v1.GetProjectionCheckpointResponse
+	(*UpdateProjectionCheckpointRequest)(nil),      // 50: services.sovereign.v1.UpdateProjectionCheckpointRequest
+	(*UpdateProjectionCheckpointResponse)(nil),     // 51: services.sovereign.v1.UpdateProjectionCheckpointResponse
+	(*GetProjectionFreshnessRequest)(nil),          // 52: services.sovereign.v1.GetProjectionFreshnessRequest
+	(*GetProjectionFreshnessResponse)(nil),         // 53: services.sovereign.v1.GetProjectionFreshnessResponse
+	(*GetProjectionLagRequest)(nil),                // 54: services.sovereign.v1.GetProjectionLagRequest
+	(*GetProjectionLagResponse)(nil),               // 55: services.sovereign.v1.GetProjectionLagResponse
+	(*GetReprojectRunRequest)(nil),                 // 56: services.sovereign.v1.GetReprojectRunRequest
+	(*GetReprojectRunResponse)(nil),                // 57: services.sovereign.v1.GetReprojectRunResponse
+	(*ListReprojectRunsRequest)(nil),               // 58: services.sovereign.v1.ListReprojectRunsRequest
+	(*ListReprojectRunsResponse)(nil),              // 59: services.sovereign.v1.ListReprojectRunsResponse
+	(*CreateReprojectRunRequest)(nil),              // 60: services.sovereign.v1.CreateReprojectRunRequest
+	(*CreateReprojectRunResponse)(nil),             // 61: services.sovereign.v1.CreateReprojectRunResponse
+	(*UpdateReprojectRunRequest)(nil),              // 62: services.sovereign.v1.UpdateReprojectRunRequest
+	(*UpdateReprojectRunResponse)(nil),             // 63: services.sovereign.v1.UpdateReprojectRunResponse
+	(*CompareProjectionsRequest)(nil),              // 64: services.sovereign.v1.CompareProjectionsRequest
+	(*CompareProjectionsResponse)(nil),             // 65: services.sovereign.v1.CompareProjectionsResponse
+	(*ListProjectionAuditsRequest)(nil),            // 66: services.sovereign.v1.ListProjectionAuditsRequest
+	(*ListProjectionAuditsResponse)(nil),           // 67: services.sovereign.v1.ListProjectionAuditsResponse
+	(*CreateProjectionAuditRequest)(nil),           // 68: services.sovereign.v1.CreateProjectionAuditRequest
+	(*CreateProjectionAuditResponse)(nil),          // 69: services.sovereign.v1.CreateProjectionAuditResponse
+	(*GetBackfillJobRequest)(nil),                  // 70: services.sovereign.v1.GetBackfillJobRequest
+	(*GetBackfillJobResponse)(nil),                 // 71: services.sovereign.v1.GetBackfillJobResponse
+	(*ListBackfillJobsRequest)(nil),                // 72: services.sovereign.v1.ListBackfillJobsRequest
+	(*ListBackfillJobsResponse)(nil),               // 73: services.sovereign.v1.ListBackfillJobsResponse
+	(*CreateBackfillJobRequest)(nil),               // 74: services.sovereign.v1.CreateBackfillJobRequest
+	(*CreateBackfillJobResponse)(nil),              // 75: services.sovereign.v1.CreateBackfillJobResponse
+	(*UpdateBackfillJobRequest)(nil),               // 76: services.sovereign.v1.UpdateBackfillJobRequest
+	(*UpdateBackfillJobResponse)(nil),              // 77: services.sovereign.v1.UpdateBackfillJobResponse
+	(*ListLensesRequest)(nil),                      // 78: services.sovereign.v1.ListLensesRequest
+	(*ListLensesResponse)(nil),                     // 79: services.sovereign.v1.ListLensesResponse
+	(*GetLensRequest)(nil),                         // 80: services.sovereign.v1.GetLensRequest
+	(*GetLensResponse)(nil),                        // 81: services.sovereign.v1.GetLensResponse
+	(*GetCurrentLensSelectionRequest)(nil),         // 82: services.sovereign.v1.GetCurrentLensSelectionRequest
+	(*GetCurrentLensSelectionResponse)(nil),        // 83: services.sovereign.v1.GetCurrentLensSelectionResponse
+	(*ResolveLensFilterRequest)(nil),               // 84: services.sovereign.v1.ResolveLensFilterRequest
+	(*ResolveLensFilterResponse)(nil),              // 85: services.sovereign.v1.ResolveLensFilterResponse
+	(*CreateLensRequest)(nil),                      // 86: services.sovereign.v1.CreateLensRequest
+	(*CreateLensResponse)(nil),                     // 87: services.sovereign.v1.CreateLensResponse
+	(*CreateLensVersionRequest)(nil),               // 88: services.sovereign.v1.CreateLensVersionRequest
+	(*CreateLensVersionResponse)(nil),              // 89: services.sovereign.v1.CreateLensVersionResponse
+	(*SelectCurrentLensRequest)(nil),               // 90: services.sovereign.v1.SelectCurrentLensRequest
+	(*SelectCurrentLensResponse)(nil),              // 91: services.sovereign.v1.SelectCurrentLensResponse
+	(*ClearCurrentLensRequest)(nil),                // 92: services.sovereign.v1.ClearCurrentLensRequest
+	(*ClearCurrentLensResponse)(nil),               // 93: services.sovereign.v1.ClearCurrentLensResponse
+	(*ArchiveLensRequest)(nil),                     // 94: services.sovereign.v1.ArchiveLensRequest
+	(*ArchiveLensResponse)(nil),                    // 95: services.sovereign.v1.ArchiveLensResponse
+	(*ListRecallSignalsRequest)(nil),               // 96: services.sovereign.v1.ListRecallSignalsRequest
+	(*ListRecallSignalsResponse)(nil),              // 97: services.sovereign.v1.ListRecallSignalsResponse
+	(*AppendRecallSignalRequest)(nil),              // 98: services.sovereign.v1.AppendRecallSignalRequest
+	(*AppendRecallSignalResponse)(nil),             // 99: services.sovereign.v1.AppendRecallSignalResponse
+	(*KnowledgeUserEvent)(nil),                     // 100: services.sovereign.v1.KnowledgeUserEvent
+	(*AppendKnowledgeUserEventRequest)(nil),        // 101: services.sovereign.v1.AppendKnowledgeUserEventRequest
+	(*AppendKnowledgeUserEventResponse)(nil),       // 102: services.sovereign.v1.AppendKnowledgeUserEventResponse
+	(*WatchProjectorEventsRequest)(nil),            // 103: services.sovereign.v1.WatchProjectorEventsRequest
+	(*WatchProjectorEventsResponse)(nil),           // 104: services.sovereign.v1.WatchProjectorEventsResponse
+	(*GetTrailBranchesForAnchorRequest)(nil),       // 105: services.sovereign.v1.GetTrailBranchesForAnchorRequest
+	(*GetTrailBranchesForAnchorResponse)(nil),      // 106: services.sovereign.v1.GetTrailBranchesForAnchorResponse
+	(*GetTrailFootprintsRequest)(nil),              // 107: services.sovereign.v1.GetTrailFootprintsRequest
+	(*GetTrailFootprintsResponse)(nil),             // 108: services.sovereign.v1.GetTrailFootprintsResponse
+	(*TrailEpisode)(nil),                           // 109: services.sovereign.v1.TrailEpisode
+	(*TrailBranch)(nil),                            // 110: services.sovereign.v1.TrailBranch
+	(*TrailEvidenceRef)(nil),                       // 111: services.sovereign.v1.TrailEvidenceRef
+	(*TrailFootprint)(nil),                         // 112: services.sovereign.v1.TrailFootprint
+	(*ReadingQueueEntry)(nil),                      // 113: services.sovereign.v1.ReadingQueueEntry
+	(*GetReadingQueueRequest)(nil),                 // 114: services.sovereign.v1.GetReadingQueueRequest
+	(*GetReadingQueueResponse)(nil),                // 115: services.sovereign.v1.GetReadingQueueResponse
+	(*CountReadingSourcesSinceRequest)(nil),        // 116: services.sovereign.v1.CountReadingSourcesSinceRequest
+	(*CountReadingSourcesSinceResponse)(nil),       // 117: services.sovereign.v1.CountReadingSourcesSinceResponse
+	(*ReadingSourceEntry)(nil),                     // 118: services.sovereign.v1.ReadingSourceEntry
+	(*ListReadingSourcesInWindowRequest)(nil),      // 119: services.sovereign.v1.ListReadingSourcesInWindowRequest
+	(*ListReadingSourcesInWindowResponse)(nil),     // 120: services.sovereign.v1.ListReadingSourcesInWindowResponse
+	(*ListReadingThemesRequest)(nil),               // 121: services.sovereign.v1.ListReadingThemesRequest
+	(*ReadingThemeEntry)(nil),                      // 122: services.sovereign.v1.ReadingThemeEntry
+	(*ListReadingThemesResponse)(nil),              // 123: services.sovereign.v1.ListReadingThemesResponse
+	(*ListReadingAnnotationsRequest)(nil),          // 124: services.sovereign.v1.ListReadingAnnotationsRequest
+	(*ReadingAnnotationEntry)(nil),                 // 125: services.sovereign.v1.ReadingAnnotationEntry
+	(*ListReadingAnnotationsResponse)(nil),         // 126: services.sovereign.v1.ListReadingAnnotationsResponse
+	(*ListReadingThemeIdsForArticlesRequest)(nil),  // 127: services.sovereign.v1.ListReadingThemeIdsForArticlesRequest
+	(*ArticleThemeIds)(nil),                        // 128: services.sovereign.v1.ArticleThemeIds
+	(*ListReadingThemeIdsForArticlesResponse)(nil), // 129: services.sovereign.v1.ListReadingThemeIdsForArticlesResponse
+	(*ReadingConnectionEntry)(nil),                 // 130: services.sovereign.v1.ReadingConnectionEntry
+	(*ListReadingConnectionsRequest)(nil),          // 131: services.sovereign.v1.ListReadingConnectionsRequest
+	(*ListReadingConnectionsResponse)(nil),         // 132: services.sovereign.v1.ListReadingConnectionsResponse
+	(*ListReadingThemeCurationsRequest)(nil),       // 133: services.sovereign.v1.ListReadingThemeCurationsRequest
+	(*ReadingThemeCurationEntry)(nil),              // 134: services.sovereign.v1.ReadingThemeCurationEntry
+	(*ListReadingThemeCurationsResponse)(nil),      // 135: services.sovereign.v1.ListReadingThemeCurationsResponse
+	nil,                           // 136: services.sovereign.v1.AreArticlesVisibleInLensResponse.VisibilityEntry
+	(*timestamppb.Timestamp)(nil), // 137: google.protobuf.Timestamp
 }
 var file_services_sovereign_v1_sovereign_proto_depIdxs = []int32{
 	7,   // 0: services.sovereign.v1.KnowledgeHomeItem.why_reasons:type_name -> services.sovereign.v1.WhyReason
-	131, // 1: services.sovereign.v1.KnowledgeHomeItem.freshness_at:type_name -> google.protobuf.Timestamp
-	131, // 2: services.sovereign.v1.KnowledgeHomeItem.published_at:type_name -> google.protobuf.Timestamp
-	131, // 3: services.sovereign.v1.KnowledgeHomeItem.last_interacted_at:type_name -> google.protobuf.Timestamp
-	131, // 4: services.sovereign.v1.KnowledgeHomeItem.generated_at:type_name -> google.protobuf.Timestamp
-	131, // 5: services.sovereign.v1.KnowledgeHomeItem.updated_at:type_name -> google.protobuf.Timestamp
-	131, // 6: services.sovereign.v1.KnowledgeHomeItem.dismissed_at:type_name -> google.protobuf.Timestamp
-	131, // 7: services.sovereign.v1.KnowledgeHomeItem.superseded_at:type_name -> google.protobuf.Timestamp
-	131, // 8: services.sovereign.v1.TodayDigest.updated_at:type_name -> google.protobuf.Timestamp
-	131, // 9: services.sovereign.v1.TodayDigest.last_projected_at:type_name -> google.protobuf.Timestamp
+	137, // 1: services.sovereign.v1.KnowledgeHomeItem.freshness_at:type_name -> google.protobuf.Timestamp
+	137, // 2: services.sovereign.v1.KnowledgeHomeItem.published_at:type_name -> google.protobuf.Timestamp
+	137, // 3: services.sovereign.v1.KnowledgeHomeItem.last_interacted_at:type_name -> google.protobuf.Timestamp
+	137, // 4: services.sovereign.v1.KnowledgeHomeItem.generated_at:type_name -> google.protobuf.Timestamp
+	137, // 5: services.sovereign.v1.KnowledgeHomeItem.updated_at:type_name -> google.protobuf.Timestamp
+	137, // 6: services.sovereign.v1.KnowledgeHomeItem.dismissed_at:type_name -> google.protobuf.Timestamp
+	137, // 7: services.sovereign.v1.KnowledgeHomeItem.superseded_at:type_name -> google.protobuf.Timestamp
+	137, // 8: services.sovereign.v1.TodayDigest.updated_at:type_name -> google.protobuf.Timestamp
+	137, // 9: services.sovereign.v1.TodayDigest.last_projected_at:type_name -> google.protobuf.Timestamp
 	10,  // 10: services.sovereign.v1.RecallCandidate.reasons:type_name -> services.sovereign.v1.RecallReason
-	131, // 11: services.sovereign.v1.RecallCandidate.next_suggest_at:type_name -> google.protobuf.Timestamp
-	131, // 12: services.sovereign.v1.RecallCandidate.first_eligible_at:type_name -> google.protobuf.Timestamp
-	131, // 13: services.sovereign.v1.RecallCandidate.snoozed_until:type_name -> google.protobuf.Timestamp
-	131, // 14: services.sovereign.v1.RecallCandidate.updated_at:type_name -> google.protobuf.Timestamp
+	137, // 11: services.sovereign.v1.RecallCandidate.next_suggest_at:type_name -> google.protobuf.Timestamp
+	137, // 12: services.sovereign.v1.RecallCandidate.first_eligible_at:type_name -> google.protobuf.Timestamp
+	137, // 13: services.sovereign.v1.RecallCandidate.snoozed_until:type_name -> google.protobuf.Timestamp
+	137, // 14: services.sovereign.v1.RecallCandidate.updated_at:type_name -> google.protobuf.Timestamp
 	6,   // 15: services.sovereign.v1.RecallCandidate.item:type_name -> services.sovereign.v1.KnowledgeHomeItem
-	131, // 16: services.sovereign.v1.KnowledgeEvent.occurred_at:type_name -> google.protobuf.Timestamp
-	131, // 17: services.sovereign.v1.ProjectionVersion.created_at:type_name -> google.protobuf.Timestamp
-	131, // 18: services.sovereign.v1.ProjectionVersion.activated_at:type_name -> google.protobuf.Timestamp
-	131, // 19: services.sovereign.v1.ReprojectRun.range_start:type_name -> google.protobuf.Timestamp
-	131, // 20: services.sovereign.v1.ReprojectRun.range_end:type_name -> google.protobuf.Timestamp
-	131, // 21: services.sovereign.v1.ReprojectRun.created_at:type_name -> google.protobuf.Timestamp
-	131, // 22: services.sovereign.v1.ReprojectRun.started_at:type_name -> google.protobuf.Timestamp
-	131, // 23: services.sovereign.v1.ReprojectRun.finished_at:type_name -> google.protobuf.Timestamp
-	131, // 24: services.sovereign.v1.ProjectionAudit.checked_at:type_name -> google.protobuf.Timestamp
-	131, // 25: services.sovereign.v1.BackfillJob.created_at:type_name -> google.protobuf.Timestamp
-	131, // 26: services.sovereign.v1.BackfillJob.started_at:type_name -> google.protobuf.Timestamp
-	131, // 27: services.sovereign.v1.BackfillJob.completed_at:type_name -> google.protobuf.Timestamp
-	131, // 28: services.sovereign.v1.BackfillJob.updated_at:type_name -> google.protobuf.Timestamp
-	131, // 29: services.sovereign.v1.Lens.created_at:type_name -> google.protobuf.Timestamp
-	131, // 30: services.sovereign.v1.Lens.updated_at:type_name -> google.protobuf.Timestamp
-	131, // 31: services.sovereign.v1.Lens.archived_at:type_name -> google.protobuf.Timestamp
+	137, // 16: services.sovereign.v1.KnowledgeEvent.occurred_at:type_name -> google.protobuf.Timestamp
+	137, // 17: services.sovereign.v1.ProjectionVersion.created_at:type_name -> google.protobuf.Timestamp
+	137, // 18: services.sovereign.v1.ProjectionVersion.activated_at:type_name -> google.protobuf.Timestamp
+	137, // 19: services.sovereign.v1.ReprojectRun.range_start:type_name -> google.protobuf.Timestamp
+	137, // 20: services.sovereign.v1.ReprojectRun.range_end:type_name -> google.protobuf.Timestamp
+	137, // 21: services.sovereign.v1.ReprojectRun.created_at:type_name -> google.protobuf.Timestamp
+	137, // 22: services.sovereign.v1.ReprojectRun.started_at:type_name -> google.protobuf.Timestamp
+	137, // 23: services.sovereign.v1.ReprojectRun.finished_at:type_name -> google.protobuf.Timestamp
+	137, // 24: services.sovereign.v1.ProjectionAudit.checked_at:type_name -> google.protobuf.Timestamp
+	137, // 25: services.sovereign.v1.BackfillJob.created_at:type_name -> google.protobuf.Timestamp
+	137, // 26: services.sovereign.v1.BackfillJob.started_at:type_name -> google.protobuf.Timestamp
+	137, // 27: services.sovereign.v1.BackfillJob.completed_at:type_name -> google.protobuf.Timestamp
+	137, // 28: services.sovereign.v1.BackfillJob.updated_at:type_name -> google.protobuf.Timestamp
+	137, // 29: services.sovereign.v1.Lens.created_at:type_name -> google.protobuf.Timestamp
+	137, // 30: services.sovereign.v1.Lens.updated_at:type_name -> google.protobuf.Timestamp
+	137, // 31: services.sovereign.v1.Lens.archived_at:type_name -> google.protobuf.Timestamp
 	17,  // 32: services.sovereign.v1.Lens.current_version:type_name -> services.sovereign.v1.LensVersion
-	131, // 33: services.sovereign.v1.LensVersion.created_at:type_name -> google.protobuf.Timestamp
-	131, // 34: services.sovereign.v1.CurrentLensSelection.selected_at:type_name -> google.protobuf.Timestamp
-	131, // 35: services.sovereign.v1.RecallSignal.occurred_at:type_name -> google.protobuf.Timestamp
+	137, // 33: services.sovereign.v1.LensVersion.created_at:type_name -> google.protobuf.Timestamp
+	137, // 34: services.sovereign.v1.CurrentLensSelection.selected_at:type_name -> google.protobuf.Timestamp
+	137, // 35: services.sovereign.v1.RecallSignal.occurred_at:type_name -> google.protobuf.Timestamp
 	19,  // 36: services.sovereign.v1.GetKnowledgeHomeItemsRequest.filter:type_name -> services.sovereign.v1.LensFilter
 	6,   // 37: services.sovereign.v1.GetKnowledgeHomeItemsResponse.items:type_name -> services.sovereign.v1.KnowledgeHomeItem
 	8,   // 38: services.sovereign.v1.GetTodayDigestResponse.digest:type_name -> services.sovereign.v1.TodayDigest
 	9,   // 39: services.sovereign.v1.GetRecallCandidatesResponse.candidates:type_name -> services.sovereign.v1.RecallCandidate
 	11,  // 40: services.sovereign.v1.ListKnowledgeEventsResponse.events:type_name -> services.sovereign.v1.KnowledgeEvent
 	19,  // 41: services.sovereign.v1.AreArticlesVisibleInLensRequest.filter:type_name -> services.sovereign.v1.LensFilter
-	130, // 42: services.sovereign.v1.AreArticlesVisibleInLensResponse.visibility:type_name -> services.sovereign.v1.AreArticlesVisibleInLensResponse.VisibilityEntry
+	136, // 42: services.sovereign.v1.AreArticlesVisibleInLensResponse.visibility:type_name -> services.sovereign.v1.AreArticlesVisibleInLensResponse.VisibilityEntry
 	11,  // 43: services.sovereign.v1.AppendKnowledgeEventRequest.event:type_name -> services.sovereign.v1.KnowledgeEvent
 	12,  // 44: services.sovereign.v1.GetActiveProjectionVersionResponse.version:type_name -> services.sovereign.v1.ProjectionVersion
 	12,  // 45: services.sovereign.v1.ListProjectionVersionsResponse.versions:type_name -> services.sovereign.v1.ProjectionVersion
 	12,  // 46: services.sovereign.v1.CreateProjectionVersionRequest.version:type_name -> services.sovereign.v1.ProjectionVersion
-	131, // 47: services.sovereign.v1.GetProjectionFreshnessResponse.updated_at:type_name -> google.protobuf.Timestamp
+	137, // 47: services.sovereign.v1.GetProjectionFreshnessResponse.updated_at:type_name -> google.protobuf.Timestamp
 	13,  // 48: services.sovereign.v1.GetReprojectRunResponse.run:type_name -> services.sovereign.v1.ReprojectRun
 	13,  // 49: services.sovereign.v1.ListReprojectRunsResponse.runs:type_name -> services.sovereign.v1.ReprojectRun
 	13,  // 50: services.sovereign.v1.CreateReprojectRunRequest.run:type_name -> services.sovereign.v1.ReprojectRun
@@ -8438,143 +8929,154 @@ var file_services_sovereign_v1_sovereign_proto_depIdxs = []int32{
 	18,  // 65: services.sovereign.v1.SelectCurrentLensRequest.selection:type_name -> services.sovereign.v1.CurrentLensSelection
 	20,  // 66: services.sovereign.v1.ListRecallSignalsResponse.signals:type_name -> services.sovereign.v1.RecallSignal
 	20,  // 67: services.sovereign.v1.AppendRecallSignalRequest.signal:type_name -> services.sovereign.v1.RecallSignal
-	131, // 68: services.sovereign.v1.KnowledgeUserEvent.occurred_at:type_name -> google.protobuf.Timestamp
+	137, // 68: services.sovereign.v1.KnowledgeUserEvent.occurred_at:type_name -> google.protobuf.Timestamp
 	100, // 69: services.sovereign.v1.AppendKnowledgeUserEventRequest.event:type_name -> services.sovereign.v1.KnowledgeUserEvent
-	131, // 70: services.sovereign.v1.WatchProjectorEventsResponse.occurred_at:type_name -> google.protobuf.Timestamp
+	137, // 70: services.sovereign.v1.WatchProjectorEventsResponse.occurred_at:type_name -> google.protobuf.Timestamp
 	110, // 71: services.sovereign.v1.GetTrailBranchesForAnchorResponse.branches:type_name -> services.sovereign.v1.TrailBranch
 	112, // 72: services.sovereign.v1.GetTrailFootprintsResponse.footprints:type_name -> services.sovereign.v1.TrailFootprint
 	110, // 73: services.sovereign.v1.GetTrailFootprintsResponse.branches:type_name -> services.sovereign.v1.TrailBranch
 	109, // 74: services.sovereign.v1.GetTrailFootprintsResponse.episodes:type_name -> services.sovereign.v1.TrailEpisode
 	112, // 75: services.sovereign.v1.TrailEpisode.footprints:type_name -> services.sovereign.v1.TrailFootprint
 	111, // 76: services.sovereign.v1.TrailBranch.evidence_refs:type_name -> services.sovereign.v1.TrailEvidenceRef
-	131, // 77: services.sovereign.v1.TrailFootprint.occurred_at:type_name -> google.protobuf.Timestamp
-	131, // 78: services.sovereign.v1.TrailFootprint.first_occurred_at:type_name -> google.protobuf.Timestamp
-	131, // 79: services.sovereign.v1.ReadingQueueEntry.queued_at:type_name -> google.protobuf.Timestamp
-	131, // 80: services.sovereign.v1.ReadingQueueEntry.expires_at:type_name -> google.protobuf.Timestamp
-	131, // 81: services.sovereign.v1.GetReadingQueueRequest.as_of:type_name -> google.protobuf.Timestamp
+	137, // 77: services.sovereign.v1.TrailFootprint.occurred_at:type_name -> google.protobuf.Timestamp
+	137, // 78: services.sovereign.v1.TrailFootprint.first_occurred_at:type_name -> google.protobuf.Timestamp
+	137, // 79: services.sovereign.v1.ReadingQueueEntry.queued_at:type_name -> google.protobuf.Timestamp
+	137, // 80: services.sovereign.v1.ReadingQueueEntry.expires_at:type_name -> google.protobuf.Timestamp
+	137, // 81: services.sovereign.v1.GetReadingQueueRequest.as_of:type_name -> google.protobuf.Timestamp
 	113, // 82: services.sovereign.v1.GetReadingQueueResponse.items:type_name -> services.sovereign.v1.ReadingQueueEntry
-	131, // 83: services.sovereign.v1.CountReadingSourcesSinceRequest.since:type_name -> google.protobuf.Timestamp
-	131, // 84: services.sovereign.v1.ReadingSourceEntry.first_read_at:type_name -> google.protobuf.Timestamp
-	131, // 85: services.sovereign.v1.ListReadingSourcesInWindowRequest.from:type_name -> google.protobuf.Timestamp
-	131, // 86: services.sovereign.v1.ListReadingSourcesInWindowRequest.to:type_name -> google.protobuf.Timestamp
+	137, // 83: services.sovereign.v1.CountReadingSourcesSinceRequest.since:type_name -> google.protobuf.Timestamp
+	137, // 84: services.sovereign.v1.ReadingSourceEntry.first_read_at:type_name -> google.protobuf.Timestamp
+	137, // 85: services.sovereign.v1.ListReadingSourcesInWindowRequest.from:type_name -> google.protobuf.Timestamp
+	137, // 86: services.sovereign.v1.ListReadingSourcesInWindowRequest.to:type_name -> google.protobuf.Timestamp
 	118, // 87: services.sovereign.v1.ListReadingSourcesInWindowResponse.entries:type_name -> services.sovereign.v1.ReadingSourceEntry
-	131, // 88: services.sovereign.v1.ReadingThemeEntry.created_at:type_name -> google.protobuf.Timestamp
-	131, // 89: services.sovereign.v1.ReadingThemeEntry.updated_at:type_name -> google.protobuf.Timestamp
-	131, // 90: services.sovereign.v1.ReadingThemeEntry.last_opened_at:type_name -> google.protobuf.Timestamp
+	137, // 88: services.sovereign.v1.ReadingThemeEntry.created_at:type_name -> google.protobuf.Timestamp
+	137, // 89: services.sovereign.v1.ReadingThemeEntry.updated_at:type_name -> google.protobuf.Timestamp
+	137, // 90: services.sovereign.v1.ReadingThemeEntry.last_opened_at:type_name -> google.protobuf.Timestamp
 	122, // 91: services.sovereign.v1.ListReadingThemesResponse.themes:type_name -> services.sovereign.v1.ReadingThemeEntry
-	131, // 92: services.sovereign.v1.ReadingAnnotationEntry.created_at:type_name -> google.protobuf.Timestamp
-	125, // 93: services.sovereign.v1.ListReadingAnnotationsResponse.annotations:type_name -> services.sovereign.v1.ReadingAnnotationEntry
-	131, // 94: services.sovereign.v1.ReadingThemeCurationEntry.created_at:type_name -> google.protobuf.Timestamp
-	128, // 95: services.sovereign.v1.ListReadingThemeCurationsResponse.curations:type_name -> services.sovereign.v1.ReadingThemeCurationEntry
-	0,   // 96: services.sovereign.v1.KnowledgeSovereignService.ApplyProjectionMutation:input_type -> services.sovereign.v1.ApplyProjectionMutationRequest
-	2,   // 97: services.sovereign.v1.KnowledgeSovereignService.ApplyRecallMutation:input_type -> services.sovereign.v1.ApplyRecallMutationRequest
-	4,   // 98: services.sovereign.v1.KnowledgeSovereignService.ApplyCurationMutation:input_type -> services.sovereign.v1.ApplyCurationMutationRequest
-	22,  // 99: services.sovereign.v1.KnowledgeSovereignService.GetKnowledgeHomeItems:input_type -> services.sovereign.v1.GetKnowledgeHomeItemsRequest
-	24,  // 100: services.sovereign.v1.KnowledgeSovereignService.GetTodayDigest:input_type -> services.sovereign.v1.GetTodayDigestRequest
-	26,  // 101: services.sovereign.v1.KnowledgeSovereignService.GetRecallCandidates:input_type -> services.sovereign.v1.GetRecallCandidatesRequest
-	28,  // 102: services.sovereign.v1.KnowledgeSovereignService.ListDistinctUserIDs:input_type -> services.sovereign.v1.ListDistinctUserIDsRequest
-	30,  // 103: services.sovereign.v1.KnowledgeSovereignService.CountNeedToKnowItems:input_type -> services.sovereign.v1.CountNeedToKnowItemsRequest
-	32,  // 104: services.sovereign.v1.KnowledgeSovereignService.ListKnowledgeEvents:input_type -> services.sovereign.v1.ListKnowledgeEventsRequest
-	34,  // 105: services.sovereign.v1.KnowledgeSovereignService.GetLatestEventSeq:input_type -> services.sovereign.v1.GetLatestEventSeqRequest
-	38,  // 106: services.sovereign.v1.KnowledgeSovereignService.AppendKnowledgeEvent:input_type -> services.sovereign.v1.AppendKnowledgeEventRequest
-	36,  // 107: services.sovereign.v1.KnowledgeSovereignService.AreArticlesVisibleInLens:input_type -> services.sovereign.v1.AreArticlesVisibleInLensRequest
-	40,  // 108: services.sovereign.v1.KnowledgeSovereignService.GetActiveProjectionVersion:input_type -> services.sovereign.v1.GetActiveProjectionVersionRequest
-	42,  // 109: services.sovereign.v1.KnowledgeSovereignService.ListProjectionVersions:input_type -> services.sovereign.v1.ListProjectionVersionsRequest
-	44,  // 110: services.sovereign.v1.KnowledgeSovereignService.CreateProjectionVersion:input_type -> services.sovereign.v1.CreateProjectionVersionRequest
-	46,  // 111: services.sovereign.v1.KnowledgeSovereignService.ActivateProjectionVersion:input_type -> services.sovereign.v1.ActivateProjectionVersionRequest
-	48,  // 112: services.sovereign.v1.KnowledgeSovereignService.GetProjectionCheckpoint:input_type -> services.sovereign.v1.GetProjectionCheckpointRequest
-	50,  // 113: services.sovereign.v1.KnowledgeSovereignService.UpdateProjectionCheckpoint:input_type -> services.sovereign.v1.UpdateProjectionCheckpointRequest
-	52,  // 114: services.sovereign.v1.KnowledgeSovereignService.GetProjectionFreshness:input_type -> services.sovereign.v1.GetProjectionFreshnessRequest
-	54,  // 115: services.sovereign.v1.KnowledgeSovereignService.GetProjectionLag:input_type -> services.sovereign.v1.GetProjectionLagRequest
-	56,  // 116: services.sovereign.v1.KnowledgeSovereignService.GetReprojectRun:input_type -> services.sovereign.v1.GetReprojectRunRequest
-	58,  // 117: services.sovereign.v1.KnowledgeSovereignService.ListReprojectRuns:input_type -> services.sovereign.v1.ListReprojectRunsRequest
-	60,  // 118: services.sovereign.v1.KnowledgeSovereignService.CreateReprojectRun:input_type -> services.sovereign.v1.CreateReprojectRunRequest
-	62,  // 119: services.sovereign.v1.KnowledgeSovereignService.UpdateReprojectRun:input_type -> services.sovereign.v1.UpdateReprojectRunRequest
-	64,  // 120: services.sovereign.v1.KnowledgeSovereignService.CompareProjections:input_type -> services.sovereign.v1.CompareProjectionsRequest
-	66,  // 121: services.sovereign.v1.KnowledgeSovereignService.ListProjectionAudits:input_type -> services.sovereign.v1.ListProjectionAuditsRequest
-	68,  // 122: services.sovereign.v1.KnowledgeSovereignService.CreateProjectionAudit:input_type -> services.sovereign.v1.CreateProjectionAuditRequest
-	70,  // 123: services.sovereign.v1.KnowledgeSovereignService.GetBackfillJob:input_type -> services.sovereign.v1.GetBackfillJobRequest
-	72,  // 124: services.sovereign.v1.KnowledgeSovereignService.ListBackfillJobs:input_type -> services.sovereign.v1.ListBackfillJobsRequest
-	74,  // 125: services.sovereign.v1.KnowledgeSovereignService.CreateBackfillJob:input_type -> services.sovereign.v1.CreateBackfillJobRequest
-	76,  // 126: services.sovereign.v1.KnowledgeSovereignService.UpdateBackfillJob:input_type -> services.sovereign.v1.UpdateBackfillJobRequest
-	78,  // 127: services.sovereign.v1.KnowledgeSovereignService.ListLenses:input_type -> services.sovereign.v1.ListLensesRequest
-	80,  // 128: services.sovereign.v1.KnowledgeSovereignService.GetLens:input_type -> services.sovereign.v1.GetLensRequest
-	82,  // 129: services.sovereign.v1.KnowledgeSovereignService.GetCurrentLensSelection:input_type -> services.sovereign.v1.GetCurrentLensSelectionRequest
-	84,  // 130: services.sovereign.v1.KnowledgeSovereignService.ResolveLensFilter:input_type -> services.sovereign.v1.ResolveLensFilterRequest
-	86,  // 131: services.sovereign.v1.KnowledgeSovereignService.CreateLens:input_type -> services.sovereign.v1.CreateLensRequest
-	88,  // 132: services.sovereign.v1.KnowledgeSovereignService.CreateLensVersion:input_type -> services.sovereign.v1.CreateLensVersionRequest
-	90,  // 133: services.sovereign.v1.KnowledgeSovereignService.SelectCurrentLens:input_type -> services.sovereign.v1.SelectCurrentLensRequest
-	92,  // 134: services.sovereign.v1.KnowledgeSovereignService.ClearCurrentLens:input_type -> services.sovereign.v1.ClearCurrentLensRequest
-	94,  // 135: services.sovereign.v1.KnowledgeSovereignService.ArchiveLens:input_type -> services.sovereign.v1.ArchiveLensRequest
-	96,  // 136: services.sovereign.v1.KnowledgeSovereignService.ListRecallSignals:input_type -> services.sovereign.v1.ListRecallSignalsRequest
-	98,  // 137: services.sovereign.v1.KnowledgeSovereignService.AppendRecallSignal:input_type -> services.sovereign.v1.AppendRecallSignalRequest
-	101, // 138: services.sovereign.v1.KnowledgeSovereignService.AppendKnowledgeUserEvent:input_type -> services.sovereign.v1.AppendKnowledgeUserEventRequest
-	103, // 139: services.sovereign.v1.KnowledgeSovereignService.WatchProjectorEvents:input_type -> services.sovereign.v1.WatchProjectorEventsRequest
-	107, // 140: services.sovereign.v1.KnowledgeSovereignService.GetTrailFootprints:input_type -> services.sovereign.v1.GetTrailFootprintsRequest
-	105, // 141: services.sovereign.v1.KnowledgeSovereignService.GetTrailBranchesForAnchor:input_type -> services.sovereign.v1.GetTrailBranchesForAnchorRequest
-	114, // 142: services.sovereign.v1.KnowledgeSovereignService.GetReadingQueue:input_type -> services.sovereign.v1.GetReadingQueueRequest
-	116, // 143: services.sovereign.v1.KnowledgeSovereignService.CountReadingSourcesSince:input_type -> services.sovereign.v1.CountReadingSourcesSinceRequest
-	119, // 144: services.sovereign.v1.KnowledgeSovereignService.ListReadingSourcesInWindow:input_type -> services.sovereign.v1.ListReadingSourcesInWindowRequest
-	121, // 145: services.sovereign.v1.KnowledgeSovereignService.ListReadingThemes:input_type -> services.sovereign.v1.ListReadingThemesRequest
-	124, // 146: services.sovereign.v1.KnowledgeSovereignService.ListReadingAnnotations:input_type -> services.sovereign.v1.ListReadingAnnotationsRequest
-	127, // 147: services.sovereign.v1.KnowledgeSovereignService.ListReadingThemeCurations:input_type -> services.sovereign.v1.ListReadingThemeCurationsRequest
-	1,   // 148: services.sovereign.v1.KnowledgeSovereignService.ApplyProjectionMutation:output_type -> services.sovereign.v1.ApplyProjectionMutationResponse
-	3,   // 149: services.sovereign.v1.KnowledgeSovereignService.ApplyRecallMutation:output_type -> services.sovereign.v1.ApplyRecallMutationResponse
-	5,   // 150: services.sovereign.v1.KnowledgeSovereignService.ApplyCurationMutation:output_type -> services.sovereign.v1.ApplyCurationMutationResponse
-	23,  // 151: services.sovereign.v1.KnowledgeSovereignService.GetKnowledgeHomeItems:output_type -> services.sovereign.v1.GetKnowledgeHomeItemsResponse
-	25,  // 152: services.sovereign.v1.KnowledgeSovereignService.GetTodayDigest:output_type -> services.sovereign.v1.GetTodayDigestResponse
-	27,  // 153: services.sovereign.v1.KnowledgeSovereignService.GetRecallCandidates:output_type -> services.sovereign.v1.GetRecallCandidatesResponse
-	29,  // 154: services.sovereign.v1.KnowledgeSovereignService.ListDistinctUserIDs:output_type -> services.sovereign.v1.ListDistinctUserIDsResponse
-	31,  // 155: services.sovereign.v1.KnowledgeSovereignService.CountNeedToKnowItems:output_type -> services.sovereign.v1.CountNeedToKnowItemsResponse
-	33,  // 156: services.sovereign.v1.KnowledgeSovereignService.ListKnowledgeEvents:output_type -> services.sovereign.v1.ListKnowledgeEventsResponse
-	35,  // 157: services.sovereign.v1.KnowledgeSovereignService.GetLatestEventSeq:output_type -> services.sovereign.v1.GetLatestEventSeqResponse
-	39,  // 158: services.sovereign.v1.KnowledgeSovereignService.AppendKnowledgeEvent:output_type -> services.sovereign.v1.AppendKnowledgeEventResponse
-	37,  // 159: services.sovereign.v1.KnowledgeSovereignService.AreArticlesVisibleInLens:output_type -> services.sovereign.v1.AreArticlesVisibleInLensResponse
-	41,  // 160: services.sovereign.v1.KnowledgeSovereignService.GetActiveProjectionVersion:output_type -> services.sovereign.v1.GetActiveProjectionVersionResponse
-	43,  // 161: services.sovereign.v1.KnowledgeSovereignService.ListProjectionVersions:output_type -> services.sovereign.v1.ListProjectionVersionsResponse
-	45,  // 162: services.sovereign.v1.KnowledgeSovereignService.CreateProjectionVersion:output_type -> services.sovereign.v1.CreateProjectionVersionResponse
-	47,  // 163: services.sovereign.v1.KnowledgeSovereignService.ActivateProjectionVersion:output_type -> services.sovereign.v1.ActivateProjectionVersionResponse
-	49,  // 164: services.sovereign.v1.KnowledgeSovereignService.GetProjectionCheckpoint:output_type -> services.sovereign.v1.GetProjectionCheckpointResponse
-	51,  // 165: services.sovereign.v1.KnowledgeSovereignService.UpdateProjectionCheckpoint:output_type -> services.sovereign.v1.UpdateProjectionCheckpointResponse
-	53,  // 166: services.sovereign.v1.KnowledgeSovereignService.GetProjectionFreshness:output_type -> services.sovereign.v1.GetProjectionFreshnessResponse
-	55,  // 167: services.sovereign.v1.KnowledgeSovereignService.GetProjectionLag:output_type -> services.sovereign.v1.GetProjectionLagResponse
-	57,  // 168: services.sovereign.v1.KnowledgeSovereignService.GetReprojectRun:output_type -> services.sovereign.v1.GetReprojectRunResponse
-	59,  // 169: services.sovereign.v1.KnowledgeSovereignService.ListReprojectRuns:output_type -> services.sovereign.v1.ListReprojectRunsResponse
-	61,  // 170: services.sovereign.v1.KnowledgeSovereignService.CreateReprojectRun:output_type -> services.sovereign.v1.CreateReprojectRunResponse
-	63,  // 171: services.sovereign.v1.KnowledgeSovereignService.UpdateReprojectRun:output_type -> services.sovereign.v1.UpdateReprojectRunResponse
-	65,  // 172: services.sovereign.v1.KnowledgeSovereignService.CompareProjections:output_type -> services.sovereign.v1.CompareProjectionsResponse
-	67,  // 173: services.sovereign.v1.KnowledgeSovereignService.ListProjectionAudits:output_type -> services.sovereign.v1.ListProjectionAuditsResponse
-	69,  // 174: services.sovereign.v1.KnowledgeSovereignService.CreateProjectionAudit:output_type -> services.sovereign.v1.CreateProjectionAuditResponse
-	71,  // 175: services.sovereign.v1.KnowledgeSovereignService.GetBackfillJob:output_type -> services.sovereign.v1.GetBackfillJobResponse
-	73,  // 176: services.sovereign.v1.KnowledgeSovereignService.ListBackfillJobs:output_type -> services.sovereign.v1.ListBackfillJobsResponse
-	75,  // 177: services.sovereign.v1.KnowledgeSovereignService.CreateBackfillJob:output_type -> services.sovereign.v1.CreateBackfillJobResponse
-	77,  // 178: services.sovereign.v1.KnowledgeSovereignService.UpdateBackfillJob:output_type -> services.sovereign.v1.UpdateBackfillJobResponse
-	79,  // 179: services.sovereign.v1.KnowledgeSovereignService.ListLenses:output_type -> services.sovereign.v1.ListLensesResponse
-	81,  // 180: services.sovereign.v1.KnowledgeSovereignService.GetLens:output_type -> services.sovereign.v1.GetLensResponse
-	83,  // 181: services.sovereign.v1.KnowledgeSovereignService.GetCurrentLensSelection:output_type -> services.sovereign.v1.GetCurrentLensSelectionResponse
-	85,  // 182: services.sovereign.v1.KnowledgeSovereignService.ResolveLensFilter:output_type -> services.sovereign.v1.ResolveLensFilterResponse
-	87,  // 183: services.sovereign.v1.KnowledgeSovereignService.CreateLens:output_type -> services.sovereign.v1.CreateLensResponse
-	89,  // 184: services.sovereign.v1.KnowledgeSovereignService.CreateLensVersion:output_type -> services.sovereign.v1.CreateLensVersionResponse
-	91,  // 185: services.sovereign.v1.KnowledgeSovereignService.SelectCurrentLens:output_type -> services.sovereign.v1.SelectCurrentLensResponse
-	93,  // 186: services.sovereign.v1.KnowledgeSovereignService.ClearCurrentLens:output_type -> services.sovereign.v1.ClearCurrentLensResponse
-	95,  // 187: services.sovereign.v1.KnowledgeSovereignService.ArchiveLens:output_type -> services.sovereign.v1.ArchiveLensResponse
-	97,  // 188: services.sovereign.v1.KnowledgeSovereignService.ListRecallSignals:output_type -> services.sovereign.v1.ListRecallSignalsResponse
-	99,  // 189: services.sovereign.v1.KnowledgeSovereignService.AppendRecallSignal:output_type -> services.sovereign.v1.AppendRecallSignalResponse
-	102, // 190: services.sovereign.v1.KnowledgeSovereignService.AppendKnowledgeUserEvent:output_type -> services.sovereign.v1.AppendKnowledgeUserEventResponse
-	104, // 191: services.sovereign.v1.KnowledgeSovereignService.WatchProjectorEvents:output_type -> services.sovereign.v1.WatchProjectorEventsResponse
-	108, // 192: services.sovereign.v1.KnowledgeSovereignService.GetTrailFootprints:output_type -> services.sovereign.v1.GetTrailFootprintsResponse
-	106, // 193: services.sovereign.v1.KnowledgeSovereignService.GetTrailBranchesForAnchor:output_type -> services.sovereign.v1.GetTrailBranchesForAnchorResponse
-	115, // 194: services.sovereign.v1.KnowledgeSovereignService.GetReadingQueue:output_type -> services.sovereign.v1.GetReadingQueueResponse
-	117, // 195: services.sovereign.v1.KnowledgeSovereignService.CountReadingSourcesSince:output_type -> services.sovereign.v1.CountReadingSourcesSinceResponse
-	120, // 196: services.sovereign.v1.KnowledgeSovereignService.ListReadingSourcesInWindow:output_type -> services.sovereign.v1.ListReadingSourcesInWindowResponse
-	123, // 197: services.sovereign.v1.KnowledgeSovereignService.ListReadingThemes:output_type -> services.sovereign.v1.ListReadingThemesResponse
-	126, // 198: services.sovereign.v1.KnowledgeSovereignService.ListReadingAnnotations:output_type -> services.sovereign.v1.ListReadingAnnotationsResponse
-	129, // 199: services.sovereign.v1.KnowledgeSovereignService.ListReadingThemeCurations:output_type -> services.sovereign.v1.ListReadingThemeCurationsResponse
-	148, // [148:200] is the sub-list for method output_type
-	96,  // [96:148] is the sub-list for method input_type
-	96,  // [96:96] is the sub-list for extension type_name
-	96,  // [96:96] is the sub-list for extension extendee
-	0,   // [0:96] is the sub-list for field type_name
+	137, // 92: services.sovereign.v1.ListReadingAnnotationsRequest.cursor_created_at:type_name -> google.protobuf.Timestamp
+	137, // 93: services.sovereign.v1.ReadingAnnotationEntry.created_at:type_name -> google.protobuf.Timestamp
+	137, // 94: services.sovereign.v1.ReadingAnnotationEntry.hidden_at:type_name -> google.protobuf.Timestamp
+	137, // 95: services.sovereign.v1.ReadingAnnotationEntry.resolved_at:type_name -> google.protobuf.Timestamp
+	125, // 96: services.sovereign.v1.ListReadingAnnotationsResponse.annotations:type_name -> services.sovereign.v1.ReadingAnnotationEntry
+	128, // 97: services.sovereign.v1.ListReadingThemeIdsForArticlesResponse.entries:type_name -> services.sovereign.v1.ArticleThemeIds
+	137, // 98: services.sovereign.v1.ReadingConnectionEntry.proposed_at:type_name -> google.protobuf.Timestamp
+	137, // 99: services.sovereign.v1.ReadingConnectionEntry.judged_at:type_name -> google.protobuf.Timestamp
+	130, // 100: services.sovereign.v1.ListReadingConnectionsResponse.connections:type_name -> services.sovereign.v1.ReadingConnectionEntry
+	137, // 101: services.sovereign.v1.ReadingThemeCurationEntry.created_at:type_name -> google.protobuf.Timestamp
+	134, // 102: services.sovereign.v1.ListReadingThemeCurationsResponse.curations:type_name -> services.sovereign.v1.ReadingThemeCurationEntry
+	0,   // 103: services.sovereign.v1.KnowledgeSovereignService.ApplyProjectionMutation:input_type -> services.sovereign.v1.ApplyProjectionMutationRequest
+	2,   // 104: services.sovereign.v1.KnowledgeSovereignService.ApplyRecallMutation:input_type -> services.sovereign.v1.ApplyRecallMutationRequest
+	4,   // 105: services.sovereign.v1.KnowledgeSovereignService.ApplyCurationMutation:input_type -> services.sovereign.v1.ApplyCurationMutationRequest
+	22,  // 106: services.sovereign.v1.KnowledgeSovereignService.GetKnowledgeHomeItems:input_type -> services.sovereign.v1.GetKnowledgeHomeItemsRequest
+	24,  // 107: services.sovereign.v1.KnowledgeSovereignService.GetTodayDigest:input_type -> services.sovereign.v1.GetTodayDigestRequest
+	26,  // 108: services.sovereign.v1.KnowledgeSovereignService.GetRecallCandidates:input_type -> services.sovereign.v1.GetRecallCandidatesRequest
+	28,  // 109: services.sovereign.v1.KnowledgeSovereignService.ListDistinctUserIDs:input_type -> services.sovereign.v1.ListDistinctUserIDsRequest
+	30,  // 110: services.sovereign.v1.KnowledgeSovereignService.CountNeedToKnowItems:input_type -> services.sovereign.v1.CountNeedToKnowItemsRequest
+	32,  // 111: services.sovereign.v1.KnowledgeSovereignService.ListKnowledgeEvents:input_type -> services.sovereign.v1.ListKnowledgeEventsRequest
+	34,  // 112: services.sovereign.v1.KnowledgeSovereignService.GetLatestEventSeq:input_type -> services.sovereign.v1.GetLatestEventSeqRequest
+	38,  // 113: services.sovereign.v1.KnowledgeSovereignService.AppendKnowledgeEvent:input_type -> services.sovereign.v1.AppendKnowledgeEventRequest
+	36,  // 114: services.sovereign.v1.KnowledgeSovereignService.AreArticlesVisibleInLens:input_type -> services.sovereign.v1.AreArticlesVisibleInLensRequest
+	40,  // 115: services.sovereign.v1.KnowledgeSovereignService.GetActiveProjectionVersion:input_type -> services.sovereign.v1.GetActiveProjectionVersionRequest
+	42,  // 116: services.sovereign.v1.KnowledgeSovereignService.ListProjectionVersions:input_type -> services.sovereign.v1.ListProjectionVersionsRequest
+	44,  // 117: services.sovereign.v1.KnowledgeSovereignService.CreateProjectionVersion:input_type -> services.sovereign.v1.CreateProjectionVersionRequest
+	46,  // 118: services.sovereign.v1.KnowledgeSovereignService.ActivateProjectionVersion:input_type -> services.sovereign.v1.ActivateProjectionVersionRequest
+	48,  // 119: services.sovereign.v1.KnowledgeSovereignService.GetProjectionCheckpoint:input_type -> services.sovereign.v1.GetProjectionCheckpointRequest
+	50,  // 120: services.sovereign.v1.KnowledgeSovereignService.UpdateProjectionCheckpoint:input_type -> services.sovereign.v1.UpdateProjectionCheckpointRequest
+	52,  // 121: services.sovereign.v1.KnowledgeSovereignService.GetProjectionFreshness:input_type -> services.sovereign.v1.GetProjectionFreshnessRequest
+	54,  // 122: services.sovereign.v1.KnowledgeSovereignService.GetProjectionLag:input_type -> services.sovereign.v1.GetProjectionLagRequest
+	56,  // 123: services.sovereign.v1.KnowledgeSovereignService.GetReprojectRun:input_type -> services.sovereign.v1.GetReprojectRunRequest
+	58,  // 124: services.sovereign.v1.KnowledgeSovereignService.ListReprojectRuns:input_type -> services.sovereign.v1.ListReprojectRunsRequest
+	60,  // 125: services.sovereign.v1.KnowledgeSovereignService.CreateReprojectRun:input_type -> services.sovereign.v1.CreateReprojectRunRequest
+	62,  // 126: services.sovereign.v1.KnowledgeSovereignService.UpdateReprojectRun:input_type -> services.sovereign.v1.UpdateReprojectRunRequest
+	64,  // 127: services.sovereign.v1.KnowledgeSovereignService.CompareProjections:input_type -> services.sovereign.v1.CompareProjectionsRequest
+	66,  // 128: services.sovereign.v1.KnowledgeSovereignService.ListProjectionAudits:input_type -> services.sovereign.v1.ListProjectionAuditsRequest
+	68,  // 129: services.sovereign.v1.KnowledgeSovereignService.CreateProjectionAudit:input_type -> services.sovereign.v1.CreateProjectionAuditRequest
+	70,  // 130: services.sovereign.v1.KnowledgeSovereignService.GetBackfillJob:input_type -> services.sovereign.v1.GetBackfillJobRequest
+	72,  // 131: services.sovereign.v1.KnowledgeSovereignService.ListBackfillJobs:input_type -> services.sovereign.v1.ListBackfillJobsRequest
+	74,  // 132: services.sovereign.v1.KnowledgeSovereignService.CreateBackfillJob:input_type -> services.sovereign.v1.CreateBackfillJobRequest
+	76,  // 133: services.sovereign.v1.KnowledgeSovereignService.UpdateBackfillJob:input_type -> services.sovereign.v1.UpdateBackfillJobRequest
+	78,  // 134: services.sovereign.v1.KnowledgeSovereignService.ListLenses:input_type -> services.sovereign.v1.ListLensesRequest
+	80,  // 135: services.sovereign.v1.KnowledgeSovereignService.GetLens:input_type -> services.sovereign.v1.GetLensRequest
+	82,  // 136: services.sovereign.v1.KnowledgeSovereignService.GetCurrentLensSelection:input_type -> services.sovereign.v1.GetCurrentLensSelectionRequest
+	84,  // 137: services.sovereign.v1.KnowledgeSovereignService.ResolveLensFilter:input_type -> services.sovereign.v1.ResolveLensFilterRequest
+	86,  // 138: services.sovereign.v1.KnowledgeSovereignService.CreateLens:input_type -> services.sovereign.v1.CreateLensRequest
+	88,  // 139: services.sovereign.v1.KnowledgeSovereignService.CreateLensVersion:input_type -> services.sovereign.v1.CreateLensVersionRequest
+	90,  // 140: services.sovereign.v1.KnowledgeSovereignService.SelectCurrentLens:input_type -> services.sovereign.v1.SelectCurrentLensRequest
+	92,  // 141: services.sovereign.v1.KnowledgeSovereignService.ClearCurrentLens:input_type -> services.sovereign.v1.ClearCurrentLensRequest
+	94,  // 142: services.sovereign.v1.KnowledgeSovereignService.ArchiveLens:input_type -> services.sovereign.v1.ArchiveLensRequest
+	96,  // 143: services.sovereign.v1.KnowledgeSovereignService.ListRecallSignals:input_type -> services.sovereign.v1.ListRecallSignalsRequest
+	98,  // 144: services.sovereign.v1.KnowledgeSovereignService.AppendRecallSignal:input_type -> services.sovereign.v1.AppendRecallSignalRequest
+	101, // 145: services.sovereign.v1.KnowledgeSovereignService.AppendKnowledgeUserEvent:input_type -> services.sovereign.v1.AppendKnowledgeUserEventRequest
+	103, // 146: services.sovereign.v1.KnowledgeSovereignService.WatchProjectorEvents:input_type -> services.sovereign.v1.WatchProjectorEventsRequest
+	107, // 147: services.sovereign.v1.KnowledgeSovereignService.GetTrailFootprints:input_type -> services.sovereign.v1.GetTrailFootprintsRequest
+	105, // 148: services.sovereign.v1.KnowledgeSovereignService.GetTrailBranchesForAnchor:input_type -> services.sovereign.v1.GetTrailBranchesForAnchorRequest
+	114, // 149: services.sovereign.v1.KnowledgeSovereignService.GetReadingQueue:input_type -> services.sovereign.v1.GetReadingQueueRequest
+	116, // 150: services.sovereign.v1.KnowledgeSovereignService.CountReadingSourcesSince:input_type -> services.sovereign.v1.CountReadingSourcesSinceRequest
+	119, // 151: services.sovereign.v1.KnowledgeSovereignService.ListReadingSourcesInWindow:input_type -> services.sovereign.v1.ListReadingSourcesInWindowRequest
+	121, // 152: services.sovereign.v1.KnowledgeSovereignService.ListReadingThemes:input_type -> services.sovereign.v1.ListReadingThemesRequest
+	124, // 153: services.sovereign.v1.KnowledgeSovereignService.ListReadingAnnotations:input_type -> services.sovereign.v1.ListReadingAnnotationsRequest
+	133, // 154: services.sovereign.v1.KnowledgeSovereignService.ListReadingThemeCurations:input_type -> services.sovereign.v1.ListReadingThemeCurationsRequest
+	127, // 155: services.sovereign.v1.KnowledgeSovereignService.ListReadingThemeIdsForArticles:input_type -> services.sovereign.v1.ListReadingThemeIdsForArticlesRequest
+	131, // 156: services.sovereign.v1.KnowledgeSovereignService.ListReadingConnections:input_type -> services.sovereign.v1.ListReadingConnectionsRequest
+	1,   // 157: services.sovereign.v1.KnowledgeSovereignService.ApplyProjectionMutation:output_type -> services.sovereign.v1.ApplyProjectionMutationResponse
+	3,   // 158: services.sovereign.v1.KnowledgeSovereignService.ApplyRecallMutation:output_type -> services.sovereign.v1.ApplyRecallMutationResponse
+	5,   // 159: services.sovereign.v1.KnowledgeSovereignService.ApplyCurationMutation:output_type -> services.sovereign.v1.ApplyCurationMutationResponse
+	23,  // 160: services.sovereign.v1.KnowledgeSovereignService.GetKnowledgeHomeItems:output_type -> services.sovereign.v1.GetKnowledgeHomeItemsResponse
+	25,  // 161: services.sovereign.v1.KnowledgeSovereignService.GetTodayDigest:output_type -> services.sovereign.v1.GetTodayDigestResponse
+	27,  // 162: services.sovereign.v1.KnowledgeSovereignService.GetRecallCandidates:output_type -> services.sovereign.v1.GetRecallCandidatesResponse
+	29,  // 163: services.sovereign.v1.KnowledgeSovereignService.ListDistinctUserIDs:output_type -> services.sovereign.v1.ListDistinctUserIDsResponse
+	31,  // 164: services.sovereign.v1.KnowledgeSovereignService.CountNeedToKnowItems:output_type -> services.sovereign.v1.CountNeedToKnowItemsResponse
+	33,  // 165: services.sovereign.v1.KnowledgeSovereignService.ListKnowledgeEvents:output_type -> services.sovereign.v1.ListKnowledgeEventsResponse
+	35,  // 166: services.sovereign.v1.KnowledgeSovereignService.GetLatestEventSeq:output_type -> services.sovereign.v1.GetLatestEventSeqResponse
+	39,  // 167: services.sovereign.v1.KnowledgeSovereignService.AppendKnowledgeEvent:output_type -> services.sovereign.v1.AppendKnowledgeEventResponse
+	37,  // 168: services.sovereign.v1.KnowledgeSovereignService.AreArticlesVisibleInLens:output_type -> services.sovereign.v1.AreArticlesVisibleInLensResponse
+	41,  // 169: services.sovereign.v1.KnowledgeSovereignService.GetActiveProjectionVersion:output_type -> services.sovereign.v1.GetActiveProjectionVersionResponse
+	43,  // 170: services.sovereign.v1.KnowledgeSovereignService.ListProjectionVersions:output_type -> services.sovereign.v1.ListProjectionVersionsResponse
+	45,  // 171: services.sovereign.v1.KnowledgeSovereignService.CreateProjectionVersion:output_type -> services.sovereign.v1.CreateProjectionVersionResponse
+	47,  // 172: services.sovereign.v1.KnowledgeSovereignService.ActivateProjectionVersion:output_type -> services.sovereign.v1.ActivateProjectionVersionResponse
+	49,  // 173: services.sovereign.v1.KnowledgeSovereignService.GetProjectionCheckpoint:output_type -> services.sovereign.v1.GetProjectionCheckpointResponse
+	51,  // 174: services.sovereign.v1.KnowledgeSovereignService.UpdateProjectionCheckpoint:output_type -> services.sovereign.v1.UpdateProjectionCheckpointResponse
+	53,  // 175: services.sovereign.v1.KnowledgeSovereignService.GetProjectionFreshness:output_type -> services.sovereign.v1.GetProjectionFreshnessResponse
+	55,  // 176: services.sovereign.v1.KnowledgeSovereignService.GetProjectionLag:output_type -> services.sovereign.v1.GetProjectionLagResponse
+	57,  // 177: services.sovereign.v1.KnowledgeSovereignService.GetReprojectRun:output_type -> services.sovereign.v1.GetReprojectRunResponse
+	59,  // 178: services.sovereign.v1.KnowledgeSovereignService.ListReprojectRuns:output_type -> services.sovereign.v1.ListReprojectRunsResponse
+	61,  // 179: services.sovereign.v1.KnowledgeSovereignService.CreateReprojectRun:output_type -> services.sovereign.v1.CreateReprojectRunResponse
+	63,  // 180: services.sovereign.v1.KnowledgeSovereignService.UpdateReprojectRun:output_type -> services.sovereign.v1.UpdateReprojectRunResponse
+	65,  // 181: services.sovereign.v1.KnowledgeSovereignService.CompareProjections:output_type -> services.sovereign.v1.CompareProjectionsResponse
+	67,  // 182: services.sovereign.v1.KnowledgeSovereignService.ListProjectionAudits:output_type -> services.sovereign.v1.ListProjectionAuditsResponse
+	69,  // 183: services.sovereign.v1.KnowledgeSovereignService.CreateProjectionAudit:output_type -> services.sovereign.v1.CreateProjectionAuditResponse
+	71,  // 184: services.sovereign.v1.KnowledgeSovereignService.GetBackfillJob:output_type -> services.sovereign.v1.GetBackfillJobResponse
+	73,  // 185: services.sovereign.v1.KnowledgeSovereignService.ListBackfillJobs:output_type -> services.sovereign.v1.ListBackfillJobsResponse
+	75,  // 186: services.sovereign.v1.KnowledgeSovereignService.CreateBackfillJob:output_type -> services.sovereign.v1.CreateBackfillJobResponse
+	77,  // 187: services.sovereign.v1.KnowledgeSovereignService.UpdateBackfillJob:output_type -> services.sovereign.v1.UpdateBackfillJobResponse
+	79,  // 188: services.sovereign.v1.KnowledgeSovereignService.ListLenses:output_type -> services.sovereign.v1.ListLensesResponse
+	81,  // 189: services.sovereign.v1.KnowledgeSovereignService.GetLens:output_type -> services.sovereign.v1.GetLensResponse
+	83,  // 190: services.sovereign.v1.KnowledgeSovereignService.GetCurrentLensSelection:output_type -> services.sovereign.v1.GetCurrentLensSelectionResponse
+	85,  // 191: services.sovereign.v1.KnowledgeSovereignService.ResolveLensFilter:output_type -> services.sovereign.v1.ResolveLensFilterResponse
+	87,  // 192: services.sovereign.v1.KnowledgeSovereignService.CreateLens:output_type -> services.sovereign.v1.CreateLensResponse
+	89,  // 193: services.sovereign.v1.KnowledgeSovereignService.CreateLensVersion:output_type -> services.sovereign.v1.CreateLensVersionResponse
+	91,  // 194: services.sovereign.v1.KnowledgeSovereignService.SelectCurrentLens:output_type -> services.sovereign.v1.SelectCurrentLensResponse
+	93,  // 195: services.sovereign.v1.KnowledgeSovereignService.ClearCurrentLens:output_type -> services.sovereign.v1.ClearCurrentLensResponse
+	95,  // 196: services.sovereign.v1.KnowledgeSovereignService.ArchiveLens:output_type -> services.sovereign.v1.ArchiveLensResponse
+	97,  // 197: services.sovereign.v1.KnowledgeSovereignService.ListRecallSignals:output_type -> services.sovereign.v1.ListRecallSignalsResponse
+	99,  // 198: services.sovereign.v1.KnowledgeSovereignService.AppendRecallSignal:output_type -> services.sovereign.v1.AppendRecallSignalResponse
+	102, // 199: services.sovereign.v1.KnowledgeSovereignService.AppendKnowledgeUserEvent:output_type -> services.sovereign.v1.AppendKnowledgeUserEventResponse
+	104, // 200: services.sovereign.v1.KnowledgeSovereignService.WatchProjectorEvents:output_type -> services.sovereign.v1.WatchProjectorEventsResponse
+	108, // 201: services.sovereign.v1.KnowledgeSovereignService.GetTrailFootprints:output_type -> services.sovereign.v1.GetTrailFootprintsResponse
+	106, // 202: services.sovereign.v1.KnowledgeSovereignService.GetTrailBranchesForAnchor:output_type -> services.sovereign.v1.GetTrailBranchesForAnchorResponse
+	115, // 203: services.sovereign.v1.KnowledgeSovereignService.GetReadingQueue:output_type -> services.sovereign.v1.GetReadingQueueResponse
+	117, // 204: services.sovereign.v1.KnowledgeSovereignService.CountReadingSourcesSince:output_type -> services.sovereign.v1.CountReadingSourcesSinceResponse
+	120, // 205: services.sovereign.v1.KnowledgeSovereignService.ListReadingSourcesInWindow:output_type -> services.sovereign.v1.ListReadingSourcesInWindowResponse
+	123, // 206: services.sovereign.v1.KnowledgeSovereignService.ListReadingThemes:output_type -> services.sovereign.v1.ListReadingThemesResponse
+	126, // 207: services.sovereign.v1.KnowledgeSovereignService.ListReadingAnnotations:output_type -> services.sovereign.v1.ListReadingAnnotationsResponse
+	135, // 208: services.sovereign.v1.KnowledgeSovereignService.ListReadingThemeCurations:output_type -> services.sovereign.v1.ListReadingThemeCurationsResponse
+	129, // 209: services.sovereign.v1.KnowledgeSovereignService.ListReadingThemeIdsForArticles:output_type -> services.sovereign.v1.ListReadingThemeIdsForArticlesResponse
+	132, // 210: services.sovereign.v1.KnowledgeSovereignService.ListReadingConnections:output_type -> services.sovereign.v1.ListReadingConnectionsResponse
+	157, // [157:211] is the sub-list for method output_type
+	103, // [103:157] is the sub-list for method input_type
+	103, // [103:103] is the sub-list for extension type_name
+	103, // [103:103] is the sub-list for extension extendee
+	0,   // [0:103] is the sub-list for field type_name
 }
 
 func init() { file_services_sovereign_v1_sovereign_proto_init() }
@@ -8583,13 +9085,16 @@ func file_services_sovereign_v1_sovereign_proto_init() {
 		return
 	}
 	file_services_sovereign_v1_sovereign_proto_msgTypes[122].OneofWrappers = []any{}
+	file_services_sovereign_v1_sovereign_proto_msgTypes[124].OneofWrappers = []any{}
+	file_services_sovereign_v1_sovereign_proto_msgTypes[125].OneofWrappers = []any{}
+	file_services_sovereign_v1_sovereign_proto_msgTypes[130].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_services_sovereign_v1_sovereign_proto_rawDesc), len(file_services_sovereign_v1_sovereign_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   131,
+			NumMessages:   137,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

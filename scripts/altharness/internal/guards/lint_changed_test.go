@@ -303,3 +303,46 @@ export const b = 2;
 		t.Fatalf("introducing new biome-ignore must fail ratchet: rc=%d output:\n%s", rc, combined)
 	}
 }
+
+func TestFilterBuildableGoPackages_DropsPackagesWithOnlyBuildTaggedFiles(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go not on PATH")
+	}
+	mod := t.TempDir()
+	write := func(rel, body string) {
+		t.Helper()
+		p := filepath.Join(mod, rel)
+		if err := os.MkdirAll(filepath.Dir(p), fsperm.Dir); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), fsperm.File); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("go.mod", "module example.com/m\n\ngo 1.22\n")
+	write("normal/a.go", "package normal\n")
+	write("contract/c_test.go", "//go:build contract\n\npackage contract\n")
+
+	kept, skipped := filterBuildableGoPackages(context.Background(), mod, []string{"./contract", "./normal"})
+	if strings.Join(kept, ",") != "./normal" {
+		t.Fatalf("kept = %v, want [./normal]", kept)
+	}
+	if strings.Join(skipped, ",") != "./contract" {
+		t.Fatalf("skipped = %v, want [./contract]", skipped)
+	}
+	note := skippedGoPackagesNote("svc", skipped)
+	if !strings.Contains(note, "./contract") || strings.Contains(note, "\n") {
+		t.Fatalf("note must be a single line naming the package, got %q", note)
+	}
+}
+
+func TestFilterBuildableGoPackages_FallsBackToAllPackagesWhenGoListFails(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go not on PATH")
+	}
+	dir := t.TempDir() // no go.mod: go list errors out
+	kept, skipped := filterBuildableGoPackages(context.Background(), dir, []string{"./a", "./b"})
+	if len(kept) != 2 || len(skipped) != 0 {
+		t.Fatalf("kept=%v skipped=%v, want all kept", kept, skipped)
+	}
+}
