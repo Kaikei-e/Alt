@@ -278,6 +278,70 @@ assert_not_contains "$backend_leg" " -run " \
 assert_not_contains "$backend_leg" " -skip " \
   "alt-backend provider leg must not narrow with -skip (drops alt-data-hub verifications)"
 
+# --- rag-orchestrator consumer/provider role isolation ---
+echo "== --services rag-orchestrator --role consumer (dry-run) =="
+out=$(run_script --dry-run --publish-only --services rag-orchestrator --role consumer --skip-manual-bridge)
+assert_contains "$out" "WOULD RUN: Go: rag-orchestrator consumer" \
+  "rag-orchestrator consumer leg runs its own consumer step"
+assert_not_contains "$out" "WOULD RUN: Go: rag-orchestrator provider" \
+  "rag-orchestrator consumer leg must not run its provider step"
+assert_contains "$out" "WOULD PUBLISH: consumer=rag-orchestrator" \
+  "rag-orchestrator consumer leg publishes its own pacts"
+assert_not_contains "$out" "WOULD PUBLISH: consumer=alt-backend" \
+  "rag-orchestrator consumer leg must not publish alt-backend pacts"
+
+echo "== --services rag-orchestrator --role provider (dry-run) =="
+out=$(run_script --dry-run --publish-only --services rag-orchestrator --role provider --skip-manual-bridge)
+assert_contains "$out" "WOULD RUN: Go: rag-orchestrator provider" \
+  "rag-orchestrator provider leg runs its own provider step"
+assert_not_contains "$out" "WOULD RUN: Go: rag-orchestrator consumer" \
+  "rag-orchestrator provider leg must not run its consumer step"
+assert_not_contains "$out" "WOULD PUBLISH:" \
+  "rag-orchestrator provider leg must publish 0 pact files"
+
+# --- shared-package Go consumer legs must exclude TestVerify* provider tests ---
+#
+# Four Go services keep consumer tests and TestVerify* provider verification
+# tests in the same contract package. Stage 1 (--role consumer) must pass
+# -skip '^TestVerify' so provider verification never executes during the
+# consumer publish stage.
+echo "== shared-package Go consumer legs skip TestVerify* =="
+for svc in pre-processor rag-orchestrator search-indexer mq-hub; do
+  consumer_leg=$(grep -F "\"Go: ${svc} consumer|go|" "$SCRIPT" || true)
+  TESTS=$((TESTS + 1))
+  if [[ -n "$consumer_leg" ]]; then
+    echo "  PASS: ${svc} consumer leg is present"
+  else
+    echo "  FAIL: ${svc} consumer leg is present"
+    FAILS=$((FAILS + 1))
+  fi
+  assert_contains "$consumer_leg" "-skip '^TestVerify'" \
+    "${svc} consumer leg skips TestVerify* provider tests in shared package"
+done
+
+# Guard against future Go consumer steps adding TestVerify* to a shared package
+# without also adding -skip '^TestVerify'.
+repo_root="$(cd "$(dirname "$SCRIPT")/.." && pwd)"
+while IFS= read -r line; do
+  spec="${line#*\"}"
+  spec="${spec%\"}"
+  IFS='|' read -r label tool wd cmd _ <<<"$spec"
+  [[ "$tool" == "go" ]] || continue
+  pkg=""
+  for tok in $cmd; do
+    if [[ "$tok" == ./* ]]; then
+      pkg="${tok#./}"
+      pkg="${pkg%/}"
+      break
+    fi
+  done
+  [[ -n "$pkg" && -d "${repo_root}/${wd}/${pkg}" ]] || continue
+  if grep -rq '^func TestVerify' "${repo_root}/${wd}/${pkg}"; then
+    assert_contains "$cmd" "-skip '^TestVerify'" \
+      "${label} shares package with TestVerify* and passes -skip '^TestVerify'"
+  fi
+done < <(sed -n '/^STEPS_CONSUMER=(/,/^)/p' "$SCRIPT" | grep -E '^[[:space:]]*"Go: ')
+
 if [[ $FAILS -gt 0 ]]; then
   echo ""
   echo "FAILED: $FAILS of $TESTS assertions failed"

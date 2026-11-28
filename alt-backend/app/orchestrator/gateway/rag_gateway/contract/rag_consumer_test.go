@@ -295,10 +295,10 @@ func TestCandidateSimilarityContract_SeedNotIndexed(t *testing.T) {
 		WithCompleteResponse(consumer.Response{
 			Status:  200,
 			Headers: jsonResponseHeaders(),
-			Body: matchers.MapMatcher{
+			Body: map[string]interface{}{
 				"seed_indexed":                 matchers.Like(false),
 				"candidates_without_embedding": matchers.Like(0),
-				"results":                      matchers.ArrayMinMaxLike(map[string]interface{}{"article_id": "x", "similarity": 0.0}, 0, 0),
+				"results":                      []interface{}{},
 			},
 		}).
 		ExecuteTest(t, func(config consumer.MockServerConfig) error {
