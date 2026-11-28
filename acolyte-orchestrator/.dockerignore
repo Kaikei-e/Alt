@@ -1,0 +1,42 @@
+# Git & editor
+.git/
+.gitignore
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Virtual environments & caches
+.venv/
+**/.venv/
+**/__pycache__/
+**/*.pyc
+**/*.pyo
+.pytest_cache/
+**/.pytest_cache/
+.ruff_cache/
+**/.ruff_cache/
+.mypy_cache/
+**/.mypy_cache/
+.coverage
+.coverage.*
+coverage.xml
+coverage.json
+htmlcov/
+
+# Tests & pacts
+tests/
+**/tests/
+pacts/
+**/pacts/
+
+# Documentation (keep README.md — referenced by pyproject.toml)
+CLAUDE.md
+AGENTS.md
+**/CLAUDE.md
+**/AGENTS.md
+
+# Local secrets & env
+.env
+.env.*
+!.env.example

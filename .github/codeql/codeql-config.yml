@@ -1,7 +1,27 @@
-name: "Alt Go CodeQL"
-# Local model pack (qlpack.yml: library + extensionTargets + dataExtensions).
-# GitHub code-scanning config lists it under packs so the CLI can inject
-# models into codeql/go-all. Go model-pack support on github.com is preview-uneven;
-# CanonicalRequestURL + regexp.MatchString is the stock-query-visible sanitizer.
+name: "Alt CodeQL"
+# Local Go model pack (qlpack.yml: library + extensionTargets + dataExtensions).
+# Scoped under `go:` so the shared config file works cleanly for Python and
+# TypeScript CodeQL workflows as well. Go model-pack support on github.com is
+# preview-uneven; CanonicalRequestURL + regexp.MatchString is the
+# stock-query-visible sanitizer.
 packs:
-  - ./.github/codeql
+  go:
+    - ./.github/codeql
+
+paths-ignore:
+  - stopped-using-k8s/**
+  - alt-backend/sidecar-proxy/**
+  - alt-perf/**
+  - "**/*_test.go"
+  - "**/mocks/**"
+  - "**/*_mock.go"
+  - "**/gen/**"
+  - "**/*.pb.go"
+  - "**/*.connect.go"
+  - "**/tests/**"
+  - "**/test/**"
+  - "**/*_test.py"
+  - "**/test_*.py"
+  - "**/*.test.ts"
+  - "**/*.spec.ts"
+  - e2e/**

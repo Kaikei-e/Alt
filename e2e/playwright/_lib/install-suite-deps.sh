@@ -44,6 +44,8 @@
 # ---
 #   NPM_CI_MAX_ATTEMPTS   default 3
 #   NPM_CI_BACKOFF_SECS   default 10  (linear, between attempts)
+#   NPM_CACHE_DIR         optional host directory mounted at /tmp/.npm so npm ci
+#                         reuses a restored Actions cache with --prefer-offline
 
 : "${NPM_CI_MAX_ATTEMPTS:=3}"
 : "${NPM_CI_BACKOFF_SECS:=10}"
@@ -51,12 +53,20 @@
 install_suite_deps() {
   local install_root="$ROOT/e2e/playwright"
   local attempt
+  local -a cache_mount_args=()
+  local -a npm_cache_args=()
+
+  if [[ -n "${NPM_CACHE_DIR:-}" ]]; then
+    cache_mount_args=(-v "$NPM_CACHE_DIR:/tmp/.npm")
+    npm_cache_args=(--cache /tmp/.npm --prefer-offline)
+  fi
 
   echo "==> installing Playwright dependencies (default bridge — the staging network has no egress)" >&2
 
   for attempt in $(seq 1 "$NPM_CI_MAX_ATTEMPTS"); do
     if docker run --rm \
          -v "$ROOT:$ROOT" \
+         ${cache_mount_args[@]+"${cache_mount_args[@]}"} \
          -w "$install_root" \
          -e PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 \
          -e npm_config_update_notifier=false \
@@ -64,7 +74,7 @@ install_suite_deps() {
          -e npm_config_fetch_retry_maxtimeout=120000 \
          -e npm_config_fetch_timeout=600000 \
          "$NODE_IMAGE" \
-         npm ci --no-audit --no-fund; then
+         npm ci --no-audit --no-fund ${npm_cache_args[@]+"${npm_cache_args[@]}"}; then
       return 0
     fi
 

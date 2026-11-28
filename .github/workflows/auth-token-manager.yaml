@@ -5,8 +5,9 @@ on:
     branches: [main]
     paths:
       - "auth-token-manager/**"
-      - "scripts/lint/**"
-      - "scripts/altharness/**"
+      - "scripts/lint/deno.sh"
+      - "scripts/altharness/internal/lang/deno.go"
+      - "scripts/altharness/alt-harness"
       - ".github/workflows/auth-token-manager.yaml"
       - ".github/workflows/reusable-test-deno.yaml"
       - "!**/CLAUDE.md"
@@ -16,8 +17,9 @@ on:
     branches: [main]
     paths:
       - "auth-token-manager/**"
-      - "scripts/lint/**"
-      - "scripts/altharness/**"
+      - "scripts/lint/deno.sh"
+      - "scripts/altharness/internal/lang/deno.go"
+      - "scripts/altharness/alt-harness"
       - ".github/workflows/auth-token-manager.yaml"
       - ".github/workflows/reusable-test-deno.yaml"
       - "!**/CLAUDE.md"

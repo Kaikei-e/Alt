@@ -18,8 +18,9 @@ on:
       - 'knowledge-sovereign/app/usecase/knowledge_home_projector/**'
       - 'knowledge-sovereign/app/usecase/knowledge_trail_projector/**'
       - 'knowledge-sovereign/app/usecase/reading_projector/**'
-      - 'scripts/lint/**'
-      - 'scripts/altharness/**'
+      - 'scripts/lint/tauto.sh'
+      - 'scripts/altharness/internal/lang/tauto.go'
+      - 'scripts/altharness/alt-harness'
       - 'Makefile'
       - '.github/workflows/formal-specs.yaml'
   pull_request:
@@ -35,8 +36,9 @@ on:
       - 'knowledge-sovereign/app/usecase/knowledge_home_projector/**'
       - 'knowledge-sovereign/app/usecase/knowledge_trail_projector/**'
       - 'knowledge-sovereign/app/usecase/reading_projector/**'
-      - 'scripts/lint/**'
-      - 'scripts/altharness/**'
+      - 'scripts/lint/tauto.sh'
+      - 'scripts/altharness/internal/lang/tauto.go'
+      - 'scripts/altharness/alt-harness'
       - 'Makefile'
       - '.github/workflows/formal-specs.yaml'
   schedule:
@@ -55,7 +57,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - name: Set up Go
+          sparse-checkout: |
+            specs/tauto
+            scripts/lint
+            scripts/altharness
+            knowledge-sovereign/app/usecase/projection_gap/testdata
+            news-creator/app/tests/gateway/testdata
+          sparse-checkout-cone-mode: true
+      - name: Restore alt-harness binary
+        id: cache-altharness
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            scripts/altharness/bin/alt-harness
+            scripts/altharness/bin/.alt-harness.stamp
+          key: alt-harness-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/altharness/**/*.go', 'scripts/altharness/go.mod', 'scripts/altharness/alt-harness') }}
+      - name: Set up Go (on alt-harness cache miss)
+        if: steps.cache-altharness.outputs.cache-hit != 'true'
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         with:
           go-version: "1.27.4"

@@ -7,6 +7,11 @@ on:
         description: "Target Go module directory (monorepo friendly)"
         required: true
         type: string
+      extra-working-directory:
+        description: "Optional additional Go module directory to lint and upload SARIF for in the same job"
+        required: false
+        type: string
+        default: ""
       go-version:
         description: "Go version (empty = derive from go.mod)"
         required: false
@@ -40,10 +45,11 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             ${{ inputs.working-directory }}
+            ${{ inputs.extra-working-directory }}
             scripts/lint
             scripts/altharness
           sparse-checkout-cone-mode: true
-          fetch-depth: 2 # 変更差分だけで十分 (workflow_dispatch での HEAD~1 参照にも対応)
+          fetch-depth: 1
 
       - name: Set up Go
         id: setup-go
@@ -62,10 +68,40 @@ jobs:
           path: ~/.cache/alt-lint
           key: alt-lint-go-${{ runner.os }}-go-${{ steps.setup-go.outputs.go-version }}-golangci-v2.14.0-govulncheck-v1.6.0
 
+      - name: Restore golangci-lint cache
+        id: cache-golangci-lint
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/golangci-lint
+          key: golangci-lint-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ inputs.working-directory }}-${{ github.sha }}
+          restore-keys: |
+            golangci-lint-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ inputs.working-directory }}-
+
+      - name: Restore alt-harness binary cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            scripts/altharness/bin/alt-harness
+            scripts/altharness/bin/.alt-harness.stamp
+          key: alt-harness-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/altharness/**/*.go', 'scripts/altharness/go.mod', 'scripts/altharness/alt-harness') }}
+
       - name: Run Go quality gates
         env:
           PROJECT_DIR: ${{ inputs.working-directory }}
         run: ./scripts/lint/run.sh "$PROJECT_DIR"
+
+      - name: Run Go quality gates (extra module)
+        if: ${{ !cancelled() && always() && inputs.extra-working-directory != '' }}
+        env:
+          PROJECT_DIR: ${{ inputs.extra-working-directory }}
+        run: ./scripts/lint/run.sh "$PROJECT_DIR"
+
+      - name: Save golangci-lint cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache-golangci-lint.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/golangci-lint
+          key: golangci-lint-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ inputs.working-directory }}-${{ github.sha }}
 
       - name: Upload SARIF (gosec)
         if: ${{ always() && inputs.upload-sarif && hashFiles(format('{0}/_reports/gosec.sarif', inputs.working-directory)) != '' }}
@@ -80,3 +116,17 @@ jobs:
         with:
           sarif_file: ${{ inputs.working-directory }}/_reports/govulncheck.sarif
           category: govulncheck
+
+      - name: Upload SARIF (gosec - extra module)
+        if: ${{ always() && inputs.upload-sarif && inputs.extra-working-directory != '' && hashFiles(format('{0}/_reports/gosec.sarif', inputs.extra-working-directory)) != '' }}
+        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea  # v4.39.4
+        with:
+          sarif_file: ${{ inputs.extra-working-directory }}/_reports/gosec.sarif
+          category: gosec-${{ inputs.extra-working-directory }}
+
+      - name: Upload SARIF (govulncheck - extra module)
+        if: ${{ always() && inputs.upload-sarif && inputs.extra-working-directory != '' && hashFiles(format('{0}/_reports/govulncheck.sarif', inputs.extra-working-directory)) != '' }}
+        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea  # v4.39.4
+        with:
+          sarif_file: ${{ inputs.extra-working-directory }}/_reports/govulncheck.sarif
+          category: govulncheck-${{ inputs.extra-working-directory }}

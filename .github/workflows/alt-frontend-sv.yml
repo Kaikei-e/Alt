@@ -4,15 +4,12 @@
 # Shape
 # -----
 #
-#   plan  ──┐
-#           ├──> sharded (matrix from suites.yaml: auth, desktop-chromium, mobile-chrome, a11y-desktop, a11y-mobile) ──> merge ──> verdict
-#   build ──┘
+#   build (emits shard matrix + builds image) ──> sharded (matrix from suites.yaml: auth, desktop-chromium, mobile-chrome, a11y-desktop, a11y-mobile) ──> merge (report merge + verdict)
 #
-# Builds the production alt-frontend-sv image once via build-images.py, exports
-# it as a zstd-compressed artifact, and runs e2e/playwright/alt-frontend-sv/run.sh
-# across the shards derived from e2e/playwright/suites.yaml with the
-# accessibility projects enabled alongside the default auth/desktop/mobile
-# projects.
+# Derives the shard matrix from e2e/playwright/suites.yaml, builds the
+# production alt-frontend-sv image once via build-images.py, exports it as a
+# zstd-compressed artifact, runs e2e/playwright/alt-frontend-sv/run.sh across
+# shards, and merges blob reports + evaluates the final verdict in one job.
 
 name: Alt Frontend SV Tests
 
@@ -60,37 +57,39 @@ env:
   SUITE: alt-frontend-sv
   IMAGE_TAG: ci
   GHCR_OWNER: kaikei-e
-  NODE_IMAGE: node:26-bookworm-slim
 
 jobs:
-  plan:
-    name: Plan matrices
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      shardedRun: ${{ steps.matrix.outputs.shardedRun }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Derive matrices from e2e/playwright/suites.yaml
-        id: matrix
-        run: python3 e2e/playwright/_lib/ci-matrix.py --workflow alt-frontend-sv.yml --github
-
   # ---------------------------------------------------------------------------
-  # Build the production alt-frontend-sv image once and hand it to all shards.
+  # Derive shard matrix and build the production alt-frontend-sv image once.
   # ---------------------------------------------------------------------------
   build:
     name: Build alt-frontend-sv image
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    outputs:
+      shardedRun: ${{ steps.matrix.outputs.shardedRun }}
     steps:
-      - name: Checkout
+      - name: Checkout (sparse)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 1
+          # Cone mode automatically includes root files (services.yaml).
+          # .github/workflows is read by ci-matrix.py; compose is read by
+          # audit-suite-wiring.py to enforce frontend E2E lockfile/config parity.
+          sparse-checkout: |
+            alt-frontend-sv
+            compose
+            e2e/playwright
+            .github/workflows
+          sparse-checkout-cone-mode: true
+
+      - name: Audit frontend E2E suite wiring parity
+        run: python3 e2e/playwright/_lib/audit-suite-wiring.py
+
+      - name: Derive matrices from e2e/playwright/suites.yaml
+        id: matrix
+        run: python3 e2e/playwright/_lib/ci-matrix.py --workflow alt-frontend-sv.yml --github
 
       - name: Build images
         run: python3 e2e/playwright/_lib/build-images.py "$SUITE"
@@ -116,13 +115,13 @@ jobs:
   # ---------------------------------------------------------------------------
   sharded:
     name: alt-frontend-sv shard ${{ matrix.shard }}
-    needs: [plan, build]
+    needs: [build]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.plan.outputs.shardedRun) }}
+        include: ${{ fromJSON(needs.build.outputs.shardedRun) }}
     env:
       PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-jammy@sha256:b3251f7ff1a9fa559a28d1c67eaa15fc1a9800f7845e82756caea7842967f615
       PW_BLOB: 1
@@ -131,10 +130,15 @@ jobs:
       RUN_ID: alt-frontend-sv-shard-${{ matrix.index }}
       REPORT_DIR: ${{ github.workspace }}/e2e/reports/alt-frontend-sv-shard-${{ matrix.index }}
     steps:
-      - name: Checkout
+      - name: Checkout (sparse)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 1
+          sparse-checkout: |
+            alt-frontend-sv
+            e2e/playwright
+          sparse-checkout-cone-mode: true
 
       - name: Download images
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
@@ -184,24 +188,33 @@ jobs:
           if-no-files-found: warn
 
   # ---------------------------------------------------------------------------
-  # Merge shard blob reports into one HTML + JUnit report.
+  # Merge shard blob reports natively (Node.js) and evaluate final verdict.
+  # Preserves ADR-001005 semantics: report merge issues are warning-only,
+  # while build or shard failure/cancellation fails the workflow.
   # ---------------------------------------------------------------------------
   merge:
-    name: Merge reports
+    name: Merge reports & verdict
     if: ${{ !cancelled() }}
-    needs: [sharded]
-    runs-on: ubuntu-latest
+    needs: [build, sharded]
+    runs-on: ubuntu-slim
     timeout-minutes: 10
     permissions:
       contents: read
       actions: read
     steps:
-      - name: Checkout
+      - name: Checkout (sparse)
+        if: ${{ !cancelled() && needs.sharded.result != 'skipped' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 1
+          sparse-checkout: |
+            e2e/playwright
+          sparse-checkout-cone-mode: true
 
       - name: Download every blob report
+        id: download-blobs
+        if: ${{ !cancelled() && needs.sharded.result != 'skipped' }}
         # Degrades to a warning on download error because a report-merge failure must not mask passing shards.
         env:
           GH_TOKEN: ${{ github.token }}
@@ -211,10 +224,35 @@ jobs:
           if ! gh run download "$GITHUB_RUN_ID" --pattern 'blob-*' --dir all-blob-reports-raw; then
             echo "::warning::Failed to download blob-* artifacts via gh run download; skipping HTML/JUnit report merge."
             echo "- :warning: **Report merge**: Failed to download \`blob-*\` artifacts; HTML/JUnit report was not generated." >> "$GITHUB_STEP_SUMMARY"
+            echo "status=warn" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          echo "status=ok" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Node.js
+        if: ${{ !cancelled() && needs.sharded.result != 'skipped' && steps.download-blobs.outputs.status == 'ok' }}
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: '26'
+
+      - name: Restore e2e npm cache
+        if: ${{ !cancelled() && needs.sharded.result != 'skipped' && steps.download-blobs.outputs.status == 'ok' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.npm
+          key: e2e-playwright-npm-${{ runner.os }}-${{ hashFiles('e2e/playwright/package-lock.json') }}
+          restore-keys: |
+            e2e-playwright-npm-${{ runner.os }}-
 
       - name: Merge into one HTML + JUnit report
+        id: merge-reports
+        if: ${{ !cancelled() && needs.sharded.result != 'skipped' && steps.download-blobs.outputs.status == 'ok' }}
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report
+          PLAYWRIGHT_HTML_OPEN: never
+          PLAYWRIGHT_JUNIT_OUTPUT_NAME: results.xml
+          PLAYWRIGHT_JUNIT_STRIP_ANSI: "1"
         run: |
           mkdir -p all-blob-reports
           if [ -d all-blob-reports-raw ]; then
@@ -234,43 +272,26 @@ jobs:
           if [ -z "$(ls -A all-blob-reports 2>/dev/null)" ]; then
             echo "::warning::No Playwright blob reports found to merge."
             echo "- :warning: **Report merge**: No Playwright blob reports found to merge." >> "$GITHUB_STEP_SUMMARY"
+            echo "status=warn" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          for attempt in 1 2 3; do
-            if docker pull "$NODE_IMAGE"; then
-              break
-            fi
-            if [ "$attempt" -lt 3 ]; then
-              echo "docker pull $NODE_IMAGE attempt ${attempt}/3 failed; retrying in $((attempt * 5))s" >&2
-              sleep "$((attempt * 5))"
-            else
-              echo "::warning::Failed to pull $NODE_IMAGE after 3 attempts; skipping HTML/JUnit report merge."
-              echo "- :warning: **Report merge**: Failed to pull \`$NODE_IMAGE\` after 3 attempts; HTML/JUnit report was not generated." >> "$GITHUB_STEP_SUMMARY"
-              exit 0
-            fi
-          done
-          if ! docker run --rm \
-            -v "$PWD:$PWD" -w "$PWD/e2e/playwright" \
-            -e PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 \
-            -e PLAYWRIGHT_HTML_OUTPUT_DIR=playwright-report \
-            -e PLAYWRIGHT_HTML_OPEN=never \
-            -e PLAYWRIGHT_JUNIT_OUTPUT_NAME=results.xml \
-            -e PLAYWRIGHT_JUNIT_STRIP_ANSI=1 \
-            "$NODE_IMAGE" \
-            sh -euc '
-              npm ci --no-audit --no-fund
-              npx playwright merge-reports \
-                -c merge.config.ts \
-                --reporter html,junit,github \
-                ../../all-blob-reports
-            '; then
+          if ! (
+            cd e2e/playwright &&
+            npm ci --no-audit --no-fund --prefer-offline &&
+            npx playwright merge-reports \
+              -c merge.config.ts \
+              --reporter html,junit,github \
+              ../../all-blob-reports
+          ); then
             echo "::warning::playwright merge-reports failed; HTML/JUnit report could not be built."
             echo "- :warning: **Report merge**: \`playwright merge-reports\` failed; HTML/JUnit report was not generated." >> "$GITHUB_STEP_SUMMARY"
+            echo "status=warn" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          echo "status=ok" >> "$GITHUB_OUTPUT"
 
       - name: Upload merged report
-        if: always()
+        if: ${{ !cancelled() && needs.sharded.result != 'skipped' && steps.merge-reports.outputs.status == 'ok' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: playwright-report
@@ -281,46 +302,25 @@ jobs:
           overwrite: true
           if-no-files-found: warn
 
-  # ---------------------------------------------------------------------------
-  # Final gate: fails the workflow if `plan`, `build`, or any shard failed or was cancelled.
-  # ---------------------------------------------------------------------------
-  verdict:
-    name: Verdict
-    if: ${{ !cancelled() }}
-    needs: [plan, build, sharded, merge]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    env:
-      PLAN_RESULT: ${{ needs.plan.result }}
-      BUILD_RESULT: ${{ needs.build.result }}
-      SHARDED_RESULT: ${{ needs.sharded.result }}
-      MERGE_RESULT: ${{ needs.merge.result }}
-    steps:
       - name: Evaluate build and shard results
+        if: always()
+        env:
+          BUILD_RESULT: ${{ needs.build.result }}
+          SHARDED_RESULT: ${{ needs.sharded.result }}
+          MERGE_STATUS: ${{ steps.merge-reports.outputs.status || steps.download-blobs.outputs.status || 'skipped' }}
         run: |
           {
             echo "### Alt Frontend SV E2E Verdict"
             echo ""
             echo "| Job | Result |"
             echo "| --- | --- |"
-            echo "| plan | \`${PLAN_RESULT}\` |"
             echo "| build | \`${BUILD_RESULT}\` |"
             echo "| sharded | \`${SHARDED_RESULT}\` |"
-            echo "| merge | \`${MERGE_RESULT}\` |"
+            echo "| report-merge | \`${MERGE_STATUS}\` |"
             echo ""
           } >> "$GITHUB_STEP_SUMMARY"
 
-          if [ "$MERGE_RESULT" != "success" ]; then
-            echo "::warning::Playwright report merge job ended with status '${MERGE_RESULT}'."
-            echo "- :warning: **Report merge (\`${MERGE_RESULT}\`)**: Merge job did not succeed." >> "$GITHUB_STEP_SUMMARY"
-          fi
-
           failed=0
-
-          if [ "$PLAN_RESULT" != "success" ]; then
-            echo "::error::plan job did not succeed (result: ${PLAN_RESULT})"
-            failed=1
-          fi
 
           if [ "$BUILD_RESULT" != "success" ]; then
             echo "::error::image build job did not succeed (result: ${BUILD_RESULT})"
@@ -333,7 +333,7 @@ jobs:
           fi
 
           if [ "$failed" -ne 0 ]; then
-            echo "- :x: **Verdict**: Plan, image build, or one or more E2E shards failed or were cancelled." >> "$GITHUB_STEP_SUMMARY"
+            echo "- :x: **Verdict**: Image build or one or more E2E shards failed or were cancelled." >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
 

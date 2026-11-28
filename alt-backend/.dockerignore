@@ -1,0 +1,35 @@
+# Git & editor
+.git/
+.gitignore
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Documentation
+CLAUDE.md
+AGENTS.md
+README.md
+*.md
+**/*.md
+
+# Tests, mocks, pacts, and reports
+**/*_test.go
+**/testdata/
+**/pacts/
+**/mocks/
+**/_reports/
+coverage.out
+coverage.html
+coverage.txt
+**/coverage.out
+**/coverage.html
+**/coverage.txt
+
+# Historical sibling module (not copied by Dockerfile.backend)
+sidecar-proxy/
+
+# Local secrets & env
+.env
+.env.*
+!.env.example

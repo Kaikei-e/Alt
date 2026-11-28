@@ -10,15 +10,26 @@ on:
       coverage-flags:
         required: false
         type: string
+      sparse-checkout:
+        required: false
+        type: string
+        default: ""
 
 jobs:
-  lint:
+  ci:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Checkout (sparse)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 1
+          sparse-checkout: |
+            ${{ inputs.sparse-checkout || inputs.working-directory }}
+            scripts/lint
+            scripts/altharness
+          sparse-checkout-cone-mode: true
 
       - name: Read Rust toolchain channel
         id: toolchain
@@ -60,7 +71,7 @@ jobs:
           rustc --version
           cargo --version
 
-      # GitHub-hosted runner: Swatinem/rust-cache を使用（推奨）
+      # GitHub-hosted runner: Swatinem/rust-cache を使用（単一ジョブなのでキャッシュ競合なし）
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
         with:
@@ -68,67 +79,19 @@ jobs:
           shared-key: ${{ inputs.coverage-flags }}
           cache-on-failure: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Restore alt-harness binary cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            scripts/altharness/bin/alt-harness
+            scripts/altharness/bin/.alt-harness.stamp
+          key: alt-harness-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/altharness/**/*.go', 'scripts/altharness/go.mod', 'scripts/altharness/alt-harness') }}
 
       - name: Lint and format check
         env:
           PROJECT_DIR: ${{ inputs.working-directory }}
         run: ./scripts/lint/run.sh "$PROJECT_DIR"
-
-  test:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Read Rust toolchain channel
-        id: toolchain
-        env:
-          WORKING_DIRECTORY: ${{ inputs.working-directory }}
-        run: |
-          dir="$WORKING_DIRECTORY"
-          toolchain_file=""
-          while [ -n "$dir" ] && [ "$dir" != "." ]; do
-            if [ -f "$dir/rust-toolchain.toml" ]; then
-              toolchain_file="$dir/rust-toolchain.toml"
-              break
-            fi
-            dir=$(dirname "$dir")
-          done
-          if [ -z "$toolchain_file" ] && [ -f "rust-toolchain.toml" ]; then
-            toolchain_file="rust-toolchain.toml"
-          fi
-          if [ -z "$toolchain_file" ]; then
-            echo "Failed to find rust-toolchain.toml for $WORKING_DIRECTORY" >&2
-            exit 1
-          fi
-          channel=$(sed -n 's/^[[:space:]]*channel[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$toolchain_file" | head -n 1)
-          if [ -z "$channel" ]; then
-            echo "Failed to read channel from $toolchain_file" >&2
-            exit 1
-          fi
-          echo "channel=$channel" >> "$GITHUB_OUTPUT"
-
-      # GitHub-hosted runner: dtolnay/rust-toolchain を使用
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4  # 2026-07-16
-        with:
-          toolchain: ${{ steps.toolchain.outputs.channel }}
-
-      - name: Rust version info
-        run: |
-          rustc --version
-          cargo --version
-
-      # GitHub-hosted runner: Swatinem/rust-cache を使用（推奨）
-      - name: Cache Rust dependencies
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
-        with:
-          workspaces: ${{ inputs.working-directory }}
-          shared-key: ${{ inputs.coverage-flags }}
-          cache-on-failure: true
-          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Ensure target directory exists
         working-directory: ${{ inputs.working-directory }}

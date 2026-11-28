@@ -12,8 +12,9 @@ on:
       - '.github/workflows/reusable-test-go.yaml'
       - '.github/workflows/reusable-go-quality-gates.yaml'
       - '.golangci.yml'
-      - 'scripts/lint/**'
-      - 'scripts/altharness/**'
+      - 'scripts/lint/go.sh'
+      - 'scripts/altharness/internal/lang/gosh.go'
+      - 'scripts/altharness/alt-harness'
       - '!**/CLAUDE.md'
       - '!**/AGENTS.md'
       - '!**/README.md'
@@ -27,8 +28,9 @@ on:
       - '.github/workflows/reusable-test-go.yaml'
       - '.github/workflows/reusable-go-quality-gates.yaml'
       - '.golangci.yml'
-      - 'scripts/lint/**'
-      - 'scripts/altharness/**'
+      - 'scripts/lint/go.sh'
+      - 'scripts/altharness/internal/lang/gosh.go'
+      - 'scripts/altharness/alt-harness'
       - '!**/CLAUDE.md'
       - '!**/AGENTS.md'
       - '!**/README.md'
@@ -69,18 +71,52 @@ jobs:
           sparse-checkout-cone-mode: true
 
       - name: Set up Go
+        id: setup-go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         with:
           go-version-file: 'knowledge-sovereign/app/go.mod'
           check-latest: true
-          cache: true
-          cache-dependency-path: 'knowledge-sovereign/app/go.sum'
+          # Disabled so integration does not collide with quality's non-race cache.
+          cache: false
+
+      - name: Go env
+        id: go-env
+        run: |
+          {
+            echo "gocache=$(go env GOCACHE)"
+            echo "gomodcache=$(go env GOMODCACHE)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Restore Go module cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ steps.go-env.outputs.gomodcache }}
+          key: go-mod-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-knowledge-sovereign-app-${{ hashFiles('knowledge-sovereign/app/go.sum', 'knowledge-sovereign/app/go.mod') }}
+          restore-keys: |
+            go-mod-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-knowledge-sovereign-app-
+
+      - name: Restore Go race build cache
+        id: cache-go-build-race
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ steps.go-env.outputs.gocache }}
+          key: go-build-race-integration-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-knowledge-sovereign-app-${{ github.sha }}
+          restore-keys: |
+            go-build-race-integration-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-knowledge-sovereign-app-
+            go-build-race-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-knowledge-sovereign-app-
 
       - name: Integration tests (real PostgreSQL + Atlas migrations)
         working-directory: knowledge-sovereign/app
         env:
           CGO_ENABLED: "1"
         run: go test -race -tags integration ./driver/... ./usecase/... ./test_utils/...
+
+      - name: Save Go race build cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache-go-build-race.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ steps.go-env.outputs.gocache }}
+          key: go-build-race-integration-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-knowledge-sovereign-app-${{ github.sha }}
 
   quality:
     permissions:

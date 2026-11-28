@@ -6,8 +6,9 @@ on:
       - main
     paths:
       - "monitors/utilizer/**"
-      - "scripts/lint/**"
-      - "scripts/altharness/**"
+      - "scripts/lint/python.sh"
+      - "scripts/altharness/internal/lang/python.go"
+      - "scripts/altharness/alt-harness"
       - ".github/workflows/monitors-utilizer.yml"
       - ".github/workflows/reusable-test-python.yaml"
       - "!**/CLAUDE.md"
@@ -18,8 +19,9 @@ on:
       - main
     paths:
       - "monitors/utilizer/**"
-      - "scripts/lint/**"
-      - "scripts/altharness/**"
+      - "scripts/lint/python.sh"
+      - "scripts/altharness/internal/lang/python.go"
+      - "scripts/altharness/alt-harness"
       - ".github/workflows/monitors-utilizer.yml"
       - ".github/workflows/reusable-test-python.yaml"
       - "!**/CLAUDE.md"
@@ -43,19 +45,3 @@ jobs:
       python-version: "3.14"
       sparse-checkout: monitors/utilizer
       job-type: lint
-
-  quality-gate:
-    name: Quality Gate
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    needs: [lint]
-    if: always()
-    steps:
-      - name: Check all jobs passed
-        run: |
-          if [[ "${{ needs.lint.result }}" != "success" ]]; then
-            echo "::error::Quality gate failed"
-            echo "Lint: ${{ needs.lint.result }}"
-            exit 1
-          fi
-          echo "All quality checks passed!"

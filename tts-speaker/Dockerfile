@@ -11,19 +11,16 @@ RUN apt-get update \
 
 COPY --from=ghcr.io/astral-sh/uv:0.11.0 /uv /uvx /bin/
 
-ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
+ENV UV_COMPILE_BYTECODE=0 UV_LINK_MODE=copy
 
 COPY pyproject.toml uv.lock ./
 
 RUN uv venv
 
+# Dep-only sync + site-packages slimming stay cached while tts_speaker/ churns;
+# runtime loads tts_speaker directly from /app via PYTHONPATH=/app.
 RUN --mount=type=cache,id=uv-tts-speaker,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-install-project --no-editable
-
-COPY tts_speaker ./tts_speaker
-
-RUN --mount=type=cache,id=uv-tts-speaker,target=/root/.cache/uv \
-    uv sync --frozen --no-dev --no-editable
 
 RUN set -eux; \
     SITE="/app/.venv/lib/python3.14/site-packages"; \
@@ -47,6 +44,7 @@ RUN apt-get update \
 
 ENV PATH="/app/.venv/bin:$PATH" \
     VIRTUAL_ENV=/app/.venv \
+    PYTHONPATH=/app \
     LOG_LEVEL=INFO
 
 COPY --from=builder --chown=appuser:appuser /app/.venv /app/.venv

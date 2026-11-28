@@ -13,17 +13,14 @@ RUN cargo chef prepare --recipe-path recipe.json
 # Stage 3: Dependency build (cached)
 FROM chef AS builder
 COPY --from=planner /app/recipe.json recipe.json
-RUN --mount=type=cache,id=recap-worker-registry,target=/usr/local/cargo/registry,sharing=locked \
-    --mount=type=cache,id=recap-worker-git,target=/usr/local/cargo/git,sharing=locked \
-    --mount=type=cache,id=recap-worker-target,target=/app/target,sharing=locked \
-    cargo chef cook --release --recipe-path recipe.json
+# Keep cargo registry/git/target inside the builder layer rather than
+# --mount=type=cache so GHCR type=registry,mode=max persists compiled --release
+# dependency artifacts across ephemeral CI runners.
+RUN cargo chef cook --release --recipe-path recipe.json
 
 # Stage 4: Application build
 COPY ./recap-worker/ .
-RUN --mount=type=cache,id=recap-worker-registry,target=/usr/local/cargo/registry,sharing=locked \
-    --mount=type=cache,id=recap-worker-git,target=/usr/local/cargo/git,sharing=locked \
-    --mount=type=cache,id=recap-worker-target,target=/app/target,sharing=locked \
-    cargo build --release --bin recap-worker && \
+RUN cargo build --release --bin recap-worker && \
     cp target/release/recap-worker /app/recap-worker
 
 # Stage 5: sentence-transformers model directory

@@ -37,6 +37,13 @@ on:
       - 'specs/**'
       - '.claude/**'
       - '.agents/**'
+      - '.codex/**'
+      - '.github/**'
+      - 'scripts/altharness/**'
+      - 'scripts/lint/**'
+      - 'scripts/tests/**'
+      - 'tests/**'
+      - 'altctl/**'
       - '**/CLAUDE.md'
       - '**/AGENTS.md'
       - '**/README.md'
@@ -51,7 +58,7 @@ concurrency:
 
 jobs:
   dispatch:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 10
     steps:
       - name: Check required dispatch secrets

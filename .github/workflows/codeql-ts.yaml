@@ -5,19 +5,29 @@ on:
   push:
     branches: [main, master]
     paths:
-      - "alt-frontend-sv/**"
+      - "alt-frontend-sv/src/**/*.ts"
+      - "alt-frontend-sv/src/**/*.js"
+      - "alt-frontend-sv/src/**/*.svelte"
+      - "alt-frontend-sv/package.json"
+      - "alt-frontend-sv/bun.lock"
       - ".github/workflows/codeql-ts.yaml"
-      - "!**/CLAUDE.md"
-      - "!**/AGENTS.md"
-      - "!**/README.md"
+      - ".github/codeql/codeql-config.yml"
+      - "!alt-frontend-sv/src/test/**"
+      - "!**/*.test.ts"
+      - "!**/*.spec.ts"
   pull_request:
     branches: [main, master]
     paths:
-      - "alt-frontend-sv/**"
+      - "alt-frontend-sv/src/**/*.ts"
+      - "alt-frontend-sv/src/**/*.js"
+      - "alt-frontend-sv/src/**/*.svelte"
+      - "alt-frontend-sv/package.json"
+      - "alt-frontend-sv/bun.lock"
       - ".github/workflows/codeql-ts.yaml"
-      - "!**/CLAUDE.md"
-      - "!**/AGENTS.md"
-      - "!**/README.md"
+      - ".github/codeql/codeql-config.yml"
+      - "!alt-frontend-sv/src/test/**"
+      - "!**/*.test.ts"
+      - "!**/*.spec.ts"
 
 permissions:
   actions: read
@@ -25,7 +35,7 @@ permissions:
   security-events: write
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'schedule' && github.run_id || (github.head_ref || github.ref) }}
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -67,12 +77,8 @@ jobs:
         uses: github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea  # v4.39.4
         with:
           languages: javascript
-          # 解析対象をさらに絞りたい場合は、以下を調整してください
-          # paths: alt-frontend,alt-frontend-sv
-          # paths-ignore: tmp,dist
-
-      - name: Autobuild
-        uses: github/codeql-action/autobuild@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea  # v4.39.4
+          build-mode: none
+          config-file: ./.github/codeql/codeql-config.yml
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea  # v4.39.4

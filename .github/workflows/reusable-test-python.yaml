@@ -16,7 +16,7 @@ on:
       test-command:
         required: false
         type: string
-        default: "pytest -v --cov=. --cov-report=xml --junit-xml=tests/results.xml"
+        default: "pytest -v"
       use-local-persistent-cache:
         required: false
         type: boolean
@@ -33,7 +33,7 @@ on:
         required: false
         type: string
         default: "test"
-        description: "Job type: test, lint"
+        description: "Job type: test, lint, all"
 
 jobs:
   python-job:
@@ -43,9 +43,6 @@ jobs:
     defaults:
       run:
         shell: bash
-
-    env:
-      UV_NO_CACHE_PRUNE: 1
 
     steps:
       - name: Checkout (sparse)
@@ -65,52 +62,60 @@ jobs:
         with:
           enable-cache: false
 
-      - name: Set up Python with uv
-        env:
-          PYTHON_VERSION: ${{ inputs.python-version }}
-        run: uv python install "$PYTHON_VERSION"
-
       # ===== キャッシュ戦略 =====
-      # 1) ローカル永続キャッシュ（sudo不要でHOME配下に固定）
-      # ジョブ固有のキャッシュディレクトリを使用して並行実行時の競合を回避
+      # Configure cache env vars and restore caches BEFORE `uv python install`
+      # so the Python interpreter and wheels hit cache on the first uv invocation.
       - name: Configure local persistent caches (HOME)
         if: ${{ inputs.use-local-persistent-cache }}
         env:
           JOB_TYPE: ${{ inputs.job-type }}
         run: |
           CACHE_BASE="$HOME/.cache/uv-${JOB_TYPE}-${GITHUB_RUN_ID}"
-          TOOL_BASE="$HOME/.local/share/uv-${JOB_TYPE}-${GITHUB_RUN_ID}"
-          mkdir -p "$CACHE_BASE" "$TOOL_BASE"
+          TOOL_BASE="$HOME/.local/share/uv-tools-${JOB_TYPE}-${GITHUB_RUN_ID}"
+          PYTHON_BASE="$HOME/.local/share/uv-python-${JOB_TYPE}-${GITHUB_RUN_ID}"
+          mkdir -p "$CACHE_BASE" "$TOOL_BASE" "$PYTHON_BASE"
           echo "UV_CACHE_DIR=$CACHE_BASE" >> "$GITHUB_ENV"
           echo "UV_TOOL_DIR=$TOOL_BASE" >> "$GITHUB_ENV"
+          echo "UV_PYTHON_INSTALL_DIR=$PYTHON_BASE" >> "$GITHUB_ENV"
 
-      # 2) ランナーがエフェメラル等でHOME永続化できない場合は、GitHub Cacheを併用
-      # Restore uv cache for both test and lint jobs (pyrefly runs with --all-extras).
-      - name: Restore uv cache (GitHub Cache)
-        if: ${{ !inputs.use-local-persistent-cache }}
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
-        with:
-          path: |
-            ~/.cache/uv
-            ~/.local/share/uv
-          key: uv-${{ runner.os }}-${{ hashFiles(format('{0}/uv.lock', inputs.working-directory)) }}
-          restore-keys: |
-            uv-${{ runner.os }}-
-
-      - name: Configure uv cache (GitHub Cache mode)
+      - name: Configure uv cache directories (GitHub Cache mode)
         if: ${{ !inputs.use-local-persistent-cache }}
         run: |
           echo "UV_CACHE_DIR=$HOME/.cache/uv" >> "$GITHUB_ENV"
-          echo "UV_TOOL_DIR=$HOME/.local/share/uv" >> "$GITHUB_ENV"
+          echo "UV_TOOL_DIR=$HOME/.local/share/uv/tools" >> "$GITHUB_ENV"
+          echo "UV_PYTHON_INSTALL_DIR=$HOME/.local/share/uv/python" >> "$GITHUB_ENV"
+
+      - name: Restore uv Python interpreter cache
+        id: cache-uv-python
+        if: ${{ !inputs.use-local-persistent-cache }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.local/share/uv/python
+          key: uv-python-${{ runner.os }}-${{ inputs.python-version }}
+
+      - name: Restore uv package cache
+        id: cache-uv-pkg
+        if: ${{ !inputs.use-local-persistent-cache }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/uv
+          key: uv-cache-${{ runner.os }}-${{ inputs.working-directory }}-${{ hashFiles(format('{0}/uv.lock', inputs.working-directory)) }}
+          restore-keys: |
+            uv-cache-${{ runner.os }}-${{ inputs.working-directory }}-
+
+      - name: Set up Python with uv
+        env:
+          PYTHON_VERSION: ${{ inputs.python-version }}
+        run: uv python install "$PYTHON_VERSION"
 
       - name: Sync project dependencies
-        if: ${{ inputs.job-type == 'test' }}
+        if: ${{ inputs.job-type == 'test' || inputs.job-type == 'all' }}
         working-directory: ${{ github.workspace }}/${{ inputs.working-directory }}
         run: |
-          uv sync --all-extras --dev
+          uv sync --frozen --all-extras --dev
 
       - name: Python env (diagnostics)
-        if: ${{ inputs.job-type == 'test' }}
+        if: ${{ inputs.job-type == 'test' || inputs.job-type == 'all' }}
         working-directory: ${{ github.workspace }}/${{ inputs.working-directory }}
         env:
           WORKING_DIRECTORY: ${{ inputs.working-directory }}
@@ -120,17 +125,46 @@ jobs:
           # swallow-ok: diagnostic directory listing must not fail the job
           ls -la "$GITHUB_WORKSPACE/$WORKING_DIRECTORY" || true
 
-      # Job-specific actions based on job type
+      # Run tests before static checks in `all` mode: `uv sync --all-extras --dev`
+      # populates the full venv for `--no-sync` pytest, whereas lint steps invoke
+      # `uv run --only-group dev` which trims non-dev packages from `.venv`.
       - name: Run tests
-        if: ${{ inputs.job-type == 'test' }}
+        if: ${{ inputs.job-type == 'test' || inputs.job-type == 'all' }}
         working-directory: ${{ github.workspace }}/${{ inputs.working-directory }}
         env:
           SERVICE_NAME: ${{ inputs.coverage-flags }}-test
           TEST_COMMAND: ${{ inputs.test-command }}
-        run: eval "uv run $TEST_COMMAND"
+        run: eval "uv run --no-sync $TEST_COMMAND"
+
+      - name: Restore alt-harness binary cache
+        if: ${{ inputs.job-type == 'lint' || inputs.job-type == 'all' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            scripts/altharness/bin/alt-harness
+            scripts/altharness/bin/.alt-harness.stamp
+          key: alt-harness-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/altharness/**/*.go', 'scripts/altharness/go.mod', 'scripts/altharness/alt-harness') }}
 
       - name: Run Python static checks
-        if: ${{ inputs.job-type == 'lint' }}
+        if: ${{ inputs.job-type == 'lint' || inputs.job-type == 'all' }}
         env:
           PROJECT_DIR: ${{ inputs.working-directory }}
         run: ./scripts/lint/run.sh "$PROJECT_DIR"
+
+      - name: Save uv Python interpreter cache
+        if: ${{ !inputs.use-local-persistent-cache && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache-uv-python.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.local/share/uv/python
+          key: uv-python-${{ runner.os }}-${{ inputs.python-version }}
+
+      - name: Prune uv cache before saving
+        if: ${{ !inputs.use-local-persistent-cache && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache-uv-pkg.outputs.cache-hit != 'true' }}
+        run: uv cache prune --ci
+
+      - name: Save uv package cache
+        if: ${{ !inputs.use-local-persistent-cache && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache-uv-pkg.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/uv
+          key: uv-cache-${{ runner.os }}-${{ inputs.working-directory }}-${{ hashFiles(format('{0}/uv.lock', inputs.working-directory)) }}

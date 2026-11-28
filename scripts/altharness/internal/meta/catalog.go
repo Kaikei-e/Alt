@@ -8,8 +8,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
+	"time"
 
 	"alt/scripts/altharness/internal/canary"
 	"alt/scripts/altharness/internal/codegen"
@@ -60,10 +62,55 @@ func Catalog(ctx context.Context, repo, name string) ([]Step, error) {
 	}
 }
 
+const (
+	actionlintModule  = "github.com/rhysd/actionlint/cmd/actionlint"
+	actionlintVersion = "v1.7.12"
+)
+
+func actionlintArgs(ctx context.Context) []string {
+	if pathBin := findPinnedActionlintOnPath(ctx, actionlintVersion); pathBin != "" {
+		return []string{pathBin, "-shellcheck="}
+	}
+	return []string{"go", "run", actionlintModule + "@" + actionlintVersion, "-shellcheck="}
+}
+
+func findPinnedActionlintOnPath(ctx context.Context, version string) string {
+	pathBin, err := exec.LookPath("actionlint")
+	if err != nil {
+		return ""
+	}
+	want := strings.TrimPrefix(strings.TrimSpace(version), "v")
+	if want == "" {
+		return ""
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(probeCtx, pathBin, "-version").CombinedOutput()
+	if err != nil {
+		return ""
+	}
+	firstLine := ""
+	for _, line := range strings.Split(string(out), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed != "" {
+			firstLine = trimmed
+			break
+		}
+	}
+	if firstLine == "" {
+		return ""
+	}
+	pat := regexp.MustCompile(`^v?` + regexp.QuoteMeta(want) + `$`)
+	if pat.MatchString(firstLine) {
+		return pathBin
+	}
+	return ""
+}
+
 func repoSteps(repo, base string) ([]Step, error) {
 	steps := []Step{
 		inProc("actionlint-canary", "canary:actionlint-canary", true, canary.RunAudit, "actionlint-canary"),
-		{Name: "actionlint", Parallel: true, Cache: true, Args: []string{"go", "run", "github.com/rhysd/actionlint/cmd/actionlint@v1.7.12", "-shellcheck="}},
+		{Name: "actionlint", Parallel: true, Cache: true, Args: actionlintArgs(context.Background())},
 		inProc("canary-ledger", "canary:verify-ledger:"+repo, true, canary.RunAudit, "verify-ledger", "--repo-root", repo),
 		{Name: "workflow-forbidden-triggers-grep", Key: "forbidden-triggers:" + repo, Parallel: true, Cache: true, Run: func(ctx context.Context) (string, int, error) {
 			return ForbiddenTriggers(ctx, repo)

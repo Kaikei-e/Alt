@@ -460,3 +460,76 @@ func TestResolveBaseScenarios(t *testing.T) {
 		t.Fatalf("orphan: err=%v, want cannot compute merge-base", err)
 	}
 }
+
+func TestActionlintArgsPrefersPinnedPathBinary(t *testing.T) {
+	wantFallback := []string{"go", "run", actionlintModule + "@" + actionlintVersion, "-shellcheck="}
+
+	t.Run("matching version on PATH", func(t *testing.T) {
+		binDir := t.TempDir()
+		stub := filepath.Join(binDir, "actionlint")
+		body := "#!/bin/sh\nprintf '1.7.12\\ninstalled by building from source\\nbuilt with go1.27.4\\n'\n"
+		if err := fsperm.WriteExecutable(stub, []byte(body)); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+		got := actionlintArgs(context.Background())
+		if len(got) != 2 || got[0] != stub || got[1] != "-shellcheck=" {
+			t.Fatalf("got=%v, want [%s -shellcheck=]", got, stub)
+		}
+	})
+
+	t.Run("matching v-prefixed version on PATH", func(t *testing.T) {
+		binDir := t.TempDir()
+		stub := filepath.Join(binDir, "actionlint")
+		body := "#!/bin/sh\nprintf 'v1.7.12\\n'\n"
+		if err := fsperm.WriteExecutable(stub, []byte(body)); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+		got := actionlintArgs(context.Background())
+		if len(got) != 2 || got[0] != stub || got[1] != "-shellcheck=" {
+			t.Fatalf("got=%v, want [%s -shellcheck=]", got, stub)
+		}
+	})
+
+	t.Run("mismatched version falls back to go run", func(t *testing.T) {
+		for _, ver := range []string{"1.7.11", "1.7.120", "11.7.12"} {
+			binDir := t.TempDir()
+			stub := filepath.Join(binDir, "actionlint")
+			body := "#!/bin/sh\nprintf '" + ver + "\\n'\n"
+			if err := fsperm.WriteExecutable(stub, []byte(body)); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+			got := actionlintArgs(context.Background())
+			if strings.Join(got, "\x00") != strings.Join(wantFallback, "\x00") {
+				t.Fatalf("version %s: got=%v, want fallback %v", ver, got, wantFallback)
+			}
+		}
+	})
+
+	t.Run("absent from PATH falls back to go run", func(t *testing.T) {
+		t.Setenv("PATH", t.TempDir())
+		got := actionlintArgs(context.Background())
+		if strings.Join(got, "\x00") != strings.Join(wantFallback, "\x00") {
+			t.Fatalf("got=%v, want fallback %v", got, wantFallback)
+		}
+	})
+
+	t.Run("failing -version falls back to go run", func(t *testing.T) {
+		binDir := t.TempDir()
+		stub := filepath.Join(binDir, "actionlint")
+		if err := fsperm.WriteExecutable(stub, []byte("#!/bin/sh\nexit 1\n")); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+		got := actionlintArgs(context.Background())
+		if strings.Join(got, "\x00") != strings.Join(wantFallback, "\x00") {
+			t.Fatalf("got=%v, want fallback %v", got, wantFallback)
+		}
+	})
+}

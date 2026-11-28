@@ -8,8 +8,9 @@ on:
       - ".github/workflows/reusable-test-go.yaml"
       - ".github/workflows/reusable-go-quality-gates.yaml"
       - ".golangci.yml"
-      - "scripts/lint/**"
-      - "scripts/altharness/**"
+      - "scripts/lint/go.sh"
+      - "scripts/altharness/internal/lang/gosh.go"
+      - "scripts/altharness/alt-harness"
       - "!**/CLAUDE.md"
       - "!**/AGENTS.md"
       - "!**/README.md"
@@ -21,8 +22,9 @@ on:
       - ".github/workflows/reusable-test-go.yaml"
       - ".github/workflows/reusable-go-quality-gates.yaml"
       - ".golangci.yml"
-      - "scripts/lint/**"
-      - "scripts/altharness/**"
+      - "scripts/lint/go.sh"
+      - "scripts/altharness/internal/lang/gosh.go"
+      - "scripts/altharness/alt-harness"
       - "!**/CLAUDE.md"
       - "!**/AGENTS.md"
       - "!**/README.md"
@@ -51,29 +53,5 @@ jobs:
     uses: ./.github/workflows/reusable-go-quality-gates.yaml
     with:
       working-directory: "pre-processor-sidecar/app"
+      extra-working-directory: "pre-processor-sidecar/cmd/credential-health-checker"
       upload-sarif: true
-
-  quality-credential-health-checker:
-    permissions:
-      contents: read
-      security-events: write
-    uses: ./.github/workflows/reusable-go-quality-gates.yaml
-    with:
-      working-directory: "pre-processor-sidecar/cmd/credential-health-checker"
-      upload-sarif: true
-
-  quality-gate:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    needs: [test, quality, quality-credential-health-checker]
-    if: always()
-    steps:
-      - name: Check all jobs passed
-        run: |
-          if [ "${{ needs.test.result }}" != "success" ] || \
-             [ "${{ needs.quality.result }}" != "success" ] || \
-             [ "${{ needs.quality-credential-health-checker.result }}" != "success" ]; then
-            echo "One or more quality gates failed"
-            exit 1
-          fi
-          echo "All quality gates passed"

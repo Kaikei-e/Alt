@@ -8,8 +8,9 @@ on:
     paths:
       - "recap-subworker/**"
       - "compose/recap.yaml"
-      - "scripts/lint/**"
-      - "scripts/altharness/**"
+      - "scripts/lint/python.sh"
+      - "scripts/altharness/internal/lang/python.go"
+      - "scripts/altharness/alt-harness"
       - ".github/workflows/recap-subworker.yml"
       - ".github/workflows/reusable-test-python.yaml"
       - "!**/CLAUDE.md"
@@ -19,8 +20,9 @@ on:
     paths:
       - "recap-subworker/**"
       - "compose/recap.yaml"
-      - "scripts/lint/**"
-      - "scripts/altharness/**"
+      - "scripts/lint/python.sh"
+      - "scripts/altharness/internal/lang/python.go"
+      - "scripts/altharness/alt-harness"
       - ".github/workflows/recap-subworker.yml"
       - ".github/workflows/reusable-test-python.yaml"
       - "!**/CLAUDE.md"
@@ -34,7 +36,7 @@ concurrency:
 jobs:
   # Scope: tests/unit + tests/services + non-slow tests/integration.
   # tests/contract is verified by proto-contract.yaml.
-  tests:
+  ci:
     uses: ./.github/workflows/reusable-test-python.yaml
     with:
       working-directory: "recap-subworker"
@@ -43,32 +45,7 @@ jobs:
         recap-subworker
         compose
       coverage-flags: "recap-subworker"
-      job-type: "test"
-      test-command: 'pytest -v tests/unit tests/services tests/integration -m "not slow" --cov=recap_subworker --cov-report=xml --junit-xml=tests/results.xml'
+      job-type: "all"
+      test-command: 'pytest -v tests/unit tests/services tests/integration -m "not slow"'
     permissions:
       contents: read
-
-  lint:
-    uses: ./.github/workflows/reusable-test-python.yaml
-    with:
-      working-directory: "recap-subworker"
-      python-version: "3.14"
-      sparse-checkout: "recap-subworker"
-      job-type: "lint"
-    permissions:
-      contents: read
-
-  quality-gate:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    needs: [tests, lint]
-    if: always()
-    steps:
-      - name: Check all jobs passed
-        run: |
-          if [ "${{ needs.tests.result }}" != "success" ] || \
-             [ "${{ needs.lint.result }}" != "success" ]; then
-            echo "One or more quality gates failed"
-            exit 1
-          fi
-          echo "All quality gates passed"

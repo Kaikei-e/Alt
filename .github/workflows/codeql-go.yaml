@@ -5,27 +5,45 @@ on:
   push:
     branches: [main, master]
     paths:
-      - "alt-backend/**"
-      - "pre-processor/**"
-      - "pre-processor-sidecar/**"
-      - "search-indexer/**"
-      - "auth-hub/**"
+      - "alt-backend/**/*.go"
+      - "alt-backend/**/go.mod"
+      - "alt-backend/**/go.sum"
+      - "pre-processor/**/*.go"
+      - "pre-processor/**/go.mod"
+      - "pre-processor/**/go.sum"
+      - "pre-processor-sidecar/**/*.go"
+      - "pre-processor-sidecar/**/go.mod"
+      - "pre-processor-sidecar/**/go.sum"
+      - "search-indexer/**/*.go"
+      - "search-indexer/**/go.mod"
+      - "search-indexer/**/go.sum"
+      - "auth-hub/**/*.go"
+      - "auth-hub/**/go.mod"
+      - "auth-hub/**/go.sum"
       - ".github/workflows/codeql-go.yaml"
-      - "!**/CLAUDE.md"
-      - "!**/AGENTS.md"
-      - "!**/README.md"
+      - ".github/codeql/**"
+      - "!**/*_test.go"
   pull_request:
     branches: [main, master]
     paths:
-      - "alt-backend/**"
-      - "pre-processor/**"
-      - "pre-processor-sidecar/**"
-      - "search-indexer/**"
-      - "auth-hub/**"
+      - "alt-backend/**/*.go"
+      - "alt-backend/**/go.mod"
+      - "alt-backend/**/go.sum"
+      - "pre-processor/**/*.go"
+      - "pre-processor/**/go.mod"
+      - "pre-processor/**/go.sum"
+      - "pre-processor-sidecar/**/*.go"
+      - "pre-processor-sidecar/**/go.mod"
+      - "pre-processor-sidecar/**/go.sum"
+      - "search-indexer/**/*.go"
+      - "search-indexer/**/go.mod"
+      - "search-indexer/**/go.sum"
+      - "auth-hub/**/*.go"
+      - "auth-hub/**/go.mod"
+      - "auth-hub/**/go.sum"
       - ".github/workflows/codeql-go.yaml"
-      - "!**/CLAUDE.md"
-      - "!**/AGENTS.md"
-      - "!**/README.md"
+      - ".github/codeql/**"
+      - "!**/*_test.go"
   schedule:
     - cron: "0 18 * * 5"
 
@@ -84,16 +102,13 @@ jobs:
           go-version-file: "alt-backend/app/go.mod"
           check-latest: true
           cache: true
-          cache-dependency-path: "alt-backend/app/go.sum"
+          cache-dependency-path: "**/go.sum"
 
       - name: Initialize CodeQL
         uses: github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea  # v4.39.4
         with:
           languages: ${{ matrix.language }}
           config-file: ./.github/codeql/codeql-config.yml
-          # 解析対象をさらに絞りたい場合は、以下を調整してください
-          # paths: alt-backend,pre-processor,pre-processor-sidecar,search-indexer,auth-hub
-          # paths-ignore: tmp,dist,vendor
 
       - name: Autobuild
         uses: github/codeql-action/autobuild@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea  # v4.39.4

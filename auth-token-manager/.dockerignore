@@ -1,0 +1,27 @@
+# Git & editor
+.git/
+.gitignore
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Documentation
+CLAUDE.md
+AGENTS.md
+README.md
+*.md
+**/*.md
+
+# Tests
+*_test.ts
+**/*_test.ts
+tests/
+**/tests/
+
+# Local artifacts & secrets
+node_modules/
+secrets/
+.env
+.env.*
+!.env.example

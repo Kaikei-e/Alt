@@ -5,8 +5,9 @@ on:
     branches: [main]
     paths:
       - 'rask-log-aggregator/**'
-      - 'scripts/lint/**'
-      - 'scripts/altharness/**'
+      - 'scripts/lint/rust.sh'
+      - 'scripts/altharness/internal/lang/rust.go'
+      - 'scripts/altharness/alt-harness'
       - '.github/workflows/rask-log-aggregator.yaml'
       - '.github/workflows/reusable-test-rust.yaml'
       - '!**/CLAUDE.md'
@@ -16,8 +17,9 @@ on:
     branches: [main]
     paths:
       - 'rask-log-aggregator/**'
-      - 'scripts/lint/**'
-      - 'scripts/altharness/**'
+      - 'scripts/lint/rust.sh'
+      - 'scripts/altharness/internal/lang/rust.go'
+      - 'scripts/altharness/alt-harness'
       - '.github/workflows/rask-log-aggregator.yaml'
       - '.github/workflows/reusable-test-rust.yaml'
       - '!**/CLAUDE.md'
@@ -37,3 +39,4 @@ jobs:
     with:
       working-directory: 'rask-log-aggregator/app'
       coverage-flags: 'rask-log-aggregator'
+      sparse-checkout: 'rask-log-aggregator'

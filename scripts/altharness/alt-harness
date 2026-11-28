@@ -59,15 +59,28 @@ fail_exit() {
 }
 
 compute_stamp() {
-  local listing=""
-  if listing="$(find "$mod" -maxdepth 4 -type f \( -name '*.go' -o -name 'go.mod' -o -name 'go.sum' \) -printf '%P %T@ %s\n' 2>/dev/null)"; then
-    printf '%s\n' "$listing" | LC_ALL=C sort | sha256sum | awk '{print $1}'
-    return 0
+  local hash_bin="sha256sum"
+  local use_shasum=0
+  if ! command -v sha256sum >/dev/null 2>&1 && command -v shasum >/dev/null 2>&1; then
+    hash_bin="shasum"
+    use_shasum=1
   fi
-  find "$mod" -maxdepth 4 -type f \( -name '*.go' -o -name 'go.mod' -o -name 'go.sum' \) -print \
-    | LC_ALL=C sort \
-    | xargs stat -c '%n %Y %s' 2>/dev/null \
-    | sha256sum | awk '{print $1}'
+  (
+    cd "$mod"
+    if [ "$use_shasum" -eq 1 ]; then
+      find . -path './bin' -prune -o -type f \( -name '*.go' -o -name 'go.mod' -o -name 'go.sum' -o -path './alt-harness' \) -print \
+        | LC_ALL=C sort \
+        | xargs "$hash_bin" -a 256 -- \
+        | "$hash_bin" -a 256 \
+        | awk '{print $1}'
+    else
+      find . -path './bin' -prune -o -type f \( -name '*.go' -o -name 'go.mod' -o -name 'go.sum' -o -path './alt-harness' \) -print \
+        | LC_ALL=C sort \
+        | xargs "$hash_bin" -- \
+        | "$hash_bin" \
+        | awk '{print $1}'
+    fi
+  )
 }
 
 is_fresh() {
@@ -105,10 +118,10 @@ do_build() {
   local tc="${GOTOOLCHAIN:-local}"
   local build_rc=0
   set +e
-  (cd "$mod" && GOTOOLCHAIN="$tc" go build -mod=readonly -o "$tmp" ./cmd/alt-harness)
+  (cd "$mod" && CGO_ENABLED=0 GOTOOLCHAIN="$tc" go build -mod=readonly -o "$tmp" ./cmd/alt-harness)
   build_rc=$?
   if [ "$build_rc" -ne 0 ] && [ -z "${GOTOOLCHAIN:-}" ]; then
-    (cd "$mod" && GOTOOLCHAIN=auto go build -mod=readonly -o "$tmp" ./cmd/alt-harness)
+    (cd "$mod" && CGO_ENABLED=0 GOTOOLCHAIN=auto go build -mod=readonly -o "$tmp" ./cmd/alt-harness)
     build_rc=$?
   fi
   set -e

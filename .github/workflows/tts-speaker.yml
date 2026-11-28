@@ -7,8 +7,9 @@ on:
     branches: [main, develop]
     paths:
       - "tts-speaker/**"
-      - "scripts/lint/**"
-      - "scripts/altharness/**"
+      - "scripts/lint/python.sh"
+      - "scripts/altharness/internal/lang/python.go"
+      - "scripts/altharness/alt-harness"
       - ".github/workflows/tts-speaker.yml"
       - ".github/workflows/reusable-test-python.yaml"
       - "!**/CLAUDE.md"
@@ -18,8 +19,9 @@ on:
     branches: [main, develop]
     paths:
       - "tts-speaker/**"
-      - "scripts/lint/**"
-      - "scripts/altharness/**"
+      - "scripts/lint/python.sh"
+      - "scripts/altharness/internal/lang/python.go"
+      - "scripts/altharness/alt-harness"
       - ".github/workflows/tts-speaker.yml"
       - ".github/workflows/reusable-test-python.yaml"
       - "!**/CLAUDE.md"
@@ -32,39 +34,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  tests:
+  ci:
     uses: ./.github/workflows/reusable-test-python.yaml
     with:
       working-directory: "tts-speaker"
       python-version: "3.14"
       sparse-checkout: "tts-speaker"
       coverage-flags: "tts-speaker"
-      job-type: "test"
-      test-command: "pytest -v --cov=tts_speaker --cov-report=xml --junit-xml=tests/results.xml"
+      job-type: "all"
+      test-command: "pytest -v"
     permissions:
       contents: read
-
-  lint:
-    uses: ./.github/workflows/reusable-test-python.yaml
-    with:
-      working-directory: "tts-speaker"
-      python-version: "3.14"
-      sparse-checkout: "tts-speaker"
-      job-type: "lint"
-    permissions:
-      contents: read
-
-  quality-gate:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    needs: [tests, lint]
-    if: always()
-    steps:
-      - name: Check all jobs passed
-        run: |
-          if [ "${{ needs.tests.result }}" != "success" ] || \
-             [ "${{ needs.lint.result }}" != "success" ]; then
-            echo "One or more quality gates failed"
-            exit 1
-          fi
-          echo "All quality gates passed"

@@ -29,9 +29,11 @@ FROM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb910
 WORKDIR /app
 
 # Dependency cache layer. Placed before ARG BINARY on purpose — see above.
+# Stored in the builder image layer (no --mount=type=cache on /go/pkg/mod) so
+# GHCR type=registry,mode=max persists downloaded modules across ephemeral CI
+# runners and shares the layer across alt-backend/harvester/data-hub/notifier.
 COPY ./app/go.mod ./app/go.sum ./
-RUN --mount=type=cache,target=/go/pkg/mod \
-    go mod download
+RUN go mod download
 
 COPY ./app .
 
@@ -44,8 +46,7 @@ RUN test -n "${BINARY}" || { echo "BINARY build-arg is required (backend | harve
 RUN test -d "./cmd/${BINARY}" || { echo "no such command: ./cmd/${BINARY}" >&2; echo "available:" >&2; ls ./cmd >&2; exit 1; }
 
 # Optimised build: symbols stripped, statically linked.
-RUN --mount=type=cache,target=/go/pkg/mod \
-    --mount=type=cache,target=/root/.cache/go-build \
+RUN --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 GOOS=linux go build \
       -ldflags="-s -w" \
       -o /out/app ./cmd/${BINARY}

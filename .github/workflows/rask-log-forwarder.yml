@@ -5,8 +5,9 @@ on:
     paths:
       - 'rask-log-forwarder/**'
       - 'compose/logging.yaml'
-      - 'scripts/lint/**'
-      - 'scripts/altharness/**'
+      - 'scripts/lint/rust.sh'
+      - 'scripts/altharness/internal/lang/rust.go'
+      - 'scripts/altharness/alt-harness'
       - '.github/workflows/rask-log-forwarder.yml'
       - '.github/workflows/reusable-test-rust.yaml'
       - '!**/CLAUDE.md'
@@ -17,8 +18,9 @@ on:
     paths:
       - 'rask-log-forwarder/**'
       - 'compose/logging.yaml'
-      - 'scripts/lint/**'
-      - 'scripts/altharness/**'
+      - 'scripts/lint/rust.sh'
+      - 'scripts/altharness/internal/lang/rust.go'
+      - 'scripts/altharness/alt-harness'
       - '.github/workflows/rask-log-forwarder.yml'
       - '.github/workflows/reusable-test-rust.yaml'
       - '!**/CLAUDE.md'
@@ -40,3 +42,7 @@ jobs:
     with:
       working-directory: 'rask-log-forwarder/app'
       coverage-flags: 'rask-log-forwarder'
+      # shutdown.rs tests read compose/logging.yaml to verify stop_grace_period.
+      sparse-checkout: |
+        rask-log-forwarder
+        compose

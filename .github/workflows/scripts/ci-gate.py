@@ -18,7 +18,7 @@ PENDING = "PENDING"
 SUCCESS = "SUCCESS"
 FAILURE = "FAILURE"
 
-DEFAULT_POLL_INTERVAL = 60.0
+DEFAULT_POLL_INTERVAL = 20.0
 DEFAULT_TIMEOUT_SECONDS = 85 * 60.0
 GATE_WORKFLOW_PATH = ".github/workflows/ci-gate.yaml"
 
@@ -378,7 +378,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--poll-interval",
         type=float,
         default=DEFAULT_POLL_INTERVAL,
-        help="Seconds between polls (default: 60).",
+        help="Seconds between polls (default: 20).",
     )
     parser.add_argument(
         "--timeout-seconds",

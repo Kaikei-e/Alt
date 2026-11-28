@@ -116,6 +116,19 @@ assert "does not attach the install container to a compose network" \
   bash -c "[[ '$INVOCATION' != *'--network'* ]]"
 assert "still runs npm ci" \
   bash -c "[[ '$INVOCATION' == *'npm ci'* ]]"
+assert "omits npm cache mount and flags when NPM_CACHE_DIR is unset" \
+  bash -c "[[ '$INVOCATION' != *'/tmp/.npm'* && '$INVOCATION' != *'--prefer-offline'* ]]"
+
+echo
+echo "[structural] mounts NPM_CACHE_DIR and passes offline cache flags when set"
+: > "$DOCKER_LOG"
+DOCKER_FAILURES=0
+NPM_CACHE_DIR="/tmp/fake-npm-cache" install_suite_deps
+CACHED_INVOCATION=$(cat "$DOCKER_LOG")
+assert "mounts NPM_CACHE_DIR at /tmp/.npm" \
+  bash -c "[[ '$CACHED_INVOCATION' == *'-v /tmp/fake-npm-cache:/tmp/.npm'* ]]"
+assert "passes --cache /tmp/.npm and --prefer-offline to npm ci" \
+  bash -c "[[ '$CACHED_INVOCATION' == *'npm ci --no-audit --no-fund --cache /tmp/.npm --prefer-offline'* ]]"
 
 echo
 echo "Total: PASS=$PASS FAIL=$FAIL"

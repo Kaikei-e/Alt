@@ -22,6 +22,14 @@ const (
 	govulnModule        = "golang.org/x/vuln/cmd/govulncheck"
 )
 
+var (
+	// Primary SARIF scan keeps default full symbol/VTA call-graph analysis.
+	govulnSARIFArgs = []string{"-format=sarif", "./..."}
+	// Secondary JSON metadata verification only inspects config (db, go_version)
+	// and SBOM (modules, roots), so -scan=package avoids repeating full VTA analysis.
+	govulnJSONArgs = []string{"-scan=package", "-format=json", "./..."}
+)
+
 // RunGo is scripts/lint/go.sh. The canary audit runs before gofmt, go vet,
 // golangci-lint, and govulncheck, and a canary failure returns before them.
 func RunGo(ctx context.Context, args []string, stdout, stderr io.Writer) int {
@@ -222,14 +230,14 @@ func RunGo(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		status["govulncheck"] = "SKIP (ALT_LINT_SKIP_GOVULNCHECK=1)"
 	} else {
 		fmt.Fprintf(stdout, "==> [%s] govulncheck (SARIF)\n", rel)
-		if rc := runGovuln(ctx, project, env, vulnBin, []string{"-format=sarif", "./..."}, filepath.Join(reports, "govulncheck.sarif"), filepath.Join(reports, "govulncheck.stderr"), stderr, "ERROR: govulncheck execution failed"); rc != 0 {
+		if rc := runGovuln(ctx, project, env, vulnBin, govulnSARIFArgs, filepath.Join(reports, "govulncheck.sarif"), filepath.Join(reports, "govulncheck.stderr"), stderr, "ERROR: govulncheck execution failed"); rc != 0 {
 			return rc
 		}
 		if info, err := os.Stat(filepath.Join(reports, "govulncheck.sarif")); err != nil || info.Size() == 0 {
 			fmt.Fprintln(stderr, "ERROR: govulncheck did not produce a non-empty ./_reports/govulncheck.sarif")
 			return 1
 		}
-		if rc := runGovuln(ctx, project, env, vulnBin, []string{"-format=json", "./..."}, govulnPath, filepath.Join(reports, "govulncheck.stderr"), stderr, "ERROR: govulncheck JSON coverage run failed"); rc != 0 {
+		if rc := runGovuln(ctx, project, env, vulnBin, govulnJSONArgs, govulnPath, filepath.Join(reports, "govulncheck.stderr"), stderr, "ERROR: govulncheck JSON coverage run failed"); rc != 0 {
 			return rc
 		}
 		if canary.RunAudit(ctx, []string{"go-verify-govulncheck",

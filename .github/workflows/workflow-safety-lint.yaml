@@ -93,6 +93,30 @@ jobs:
           check-latest: true
           cache: false
 
+      - name: Restore alt-harness binary
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            scripts/altharness/bin/alt-harness
+            scripts/altharness/bin/.alt-harness.stamp
+          key: alt-harness-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/altharness/**/*.go', 'scripts/altharness/go.mod', 'scripts/altharness/alt-harness') }}
+
+      - name: Cache actionlint binary
+        id: cache-actionlint
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/alt-lint/actionlint-v1.7.12
+          key: actionlint-${{ runner.os }}-${{ runner.arch }}-v1.7.12
+
+      - name: Install pinned actionlint
+        run: |
+          actionlint_dir="$HOME/.cache/alt-lint/actionlint-v1.7.12"
+          mkdir -p "$actionlint_dir"
+          if [ ! -x "$actionlint_dir/actionlint" ]; then
+            GOBIN="$actionlint_dir" go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          fi
+          echo "$actionlint_dir" >> "$GITHUB_PATH"
+
       - name: Read Buf version
         id: buf_version
         run: |
@@ -107,9 +131,18 @@ jobs:
           version: ${{ steps.buf_version.outputs.version }}
 
       - name: Set up Python
+        id: setup-python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.14"
+
+      - name: Cache pip downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: pip-workflow-safety-${{ runner.os }}-${{ runner.arch }}-py${{ steps.setup-python.outputs.python-version }}-ast-grep-0.42.1
+          restore-keys: |
+            pip-workflow-safety-${{ runner.os }}-${{ runner.arch }}-py${{ steps.setup-python.outputs.python-version }}-
 
       - name: Install ast-grep
         # Remove any adjacent `sg` shim installed by ast-grep-cli so /usr/bin/sg

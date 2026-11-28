@@ -17,9 +17,10 @@ RUN apt-get update \
 # uv を公式イメージからコピー
 COPY --from=ghcr.io/astral-sh/uv:0.11.0 /uv /uvx /bin/
 
-# UV_COMPILE_BYTECODE=1: uv 公式推奨。コールドスタート短縮のため .pyc を生成。
+# UV_COMPILE_BYTECODE=0: 後段の slim で __pycache__/*.pyc を削除するため、
+# ビルド時にコンパイルして捨てる無駄を避ける。
 # UV_LINK_MODE=copy: BuildKit cache mount とシンボリックリンクの相性問題を避ける。
-ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy \
+ENV UV_COMPILE_BYTECODE=0 UV_LINK_MODE=copy \
     PYO3_USE_ABI3_FORWARD_COMPATIBILITY=1
 
 # 【レイヤーキャッシュ最適化】依存関係ファイルのみを先にコピー
@@ -28,17 +29,11 @@ COPY pyproject.toml uv.lock README.md ./
 # 仮想環境を作成
 RUN uv venv
 
-# 依存関係をインストール。torch は pyproject.toml の [tool.uv.sources] で
-# PyTorch CPU index にルートされる (uv.lock 側で +cpu variant に固定済)。
+# 依存関係のみインストール + site-packages の slimming をアプリソースコピー前に完結させる。
+# torch は pyproject.toml の [tool.uv.sources] で PyTorch CPU index にルートされる
+# (uv.lock 側で +cpu variant に固定済)。runtime は PYTHONPATH=/app から recap_subworker を読み込む。
 RUN --mount=type=cache,id=uv-recap-subworker,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-install-project --no-editable
-
-# アプリケーションコードをコピー
-COPY recap_subworker ./recap_subworker
-
-# プロジェクトをインストール
-RUN --mount=type=cache,id=uv-recap-subworker,target=/root/.cache/uv \
-    uv sync --frozen --no-dev --no-editable
 
 # site-packages の tests/ / torch/include / *.pyi を刈る (runtime で不要)。
 # recap-evaluator / news-creator と同じ slim pattern (ADR-000812 / 000813 系列)。
@@ -72,6 +67,7 @@ RUN groupadd -r -g 999 recap && useradd -r -u 999 -g recap recap
 # 環境変数
 # HOME設定はdeepevalが~/.deepevalを作成するため必要
 ENV PATH="/app/.venv/bin:$PATH" \
+    PYTHONPATH=/app \
     LD_LIBRARY_PATH="/app/.venv/lib:${LD_LIBRARY_PATH}" \
     HOME=/app \
     OMP_NUM_THREADS=1 \

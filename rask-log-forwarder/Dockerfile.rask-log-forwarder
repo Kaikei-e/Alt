@@ -13,19 +13,16 @@ RUN cargo chef prepare --recipe-path recipe.json
 # Stage 3: Dependency build (cached)
 FROM chef AS builder
 COPY --from=planner /app/recipe.json recipe.json
-# Cook with OTLP feature for proper dependency caching
-RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
-    --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
-    --mount=type=cache,target=/app/target,sharing=locked \
-    cargo chef cook --release --features otlp --recipe-path recipe.json
+# Cook with OTLP feature for proper dependency caching.
+# Keep cargo registry/git/target inside the builder layer rather than
+# --mount=type=cache so GHCR type=registry,mode=max persists compiled --release
+# dependency artifacts across ephemeral CI runners.
+RUN cargo chef cook --release --features otlp --recipe-path recipe.json
 
 # Stage 4: Application build
 COPY app/ .
 # Build with OTLP feature enabled
-RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
-    --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
-    --mount=type=cache,target=/app/target,sharing=locked \
-    cargo build --release --features otlp --bin rask-log-forwarder && \
+RUN cargo build --release --features otlp --bin rask-log-forwarder && \
     cp target/release/rask-log-forwarder /app/rask-log-forwarder
 
 # Stage 5: Runtime (distroless + nonroot)

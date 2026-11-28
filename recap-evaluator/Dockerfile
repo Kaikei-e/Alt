@@ -25,13 +25,10 @@ COPY pyproject.toml uv.lock ./
 
 RUN uv venv
 
+# Dep-only sync + site-packages slimming stay cached while src/ churns;
+# runtime loads recap_evaluator directly from /app/src via PYTHONPATH="/app/src".
 RUN --mount=type=cache,id=uv-recap-evaluator,target=/root/.cache/uv \
-    uv sync --frozen --no-dev --no-install-project
-
-COPY src/ ./src/
-
-RUN --mount=type=cache,id=uv-recap-evaluator,target=/root/.cache/uv \
-    uv sync --frozen --no-dev --no-editable
+    uv sync --frozen --no-dev --no-install-project --no-editable
 
 # Post-install slim: drop vendored tests, torch headers, and .pyi stubs.
 # Keep __pycache__ (UV_COMPILE_BYTECODE output) and *.dist-info (importlib.metadata).
