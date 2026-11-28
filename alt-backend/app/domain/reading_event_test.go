@@ -20,6 +20,10 @@ func TestParseReadingSurface(t *testing.T) {
 		{name: "swipe", raw: "swipe", want: ReadingSurfaceSwipe},
 		{name: "article_page", raw: "article_page", want: ReadingSurfaceArticlePage},
 		{name: "other", raw: "other", want: ReadingSurfaceOther},
+		{name: "today_revisit", raw: "today_revisit", want: ReadingSurfaceTodayRevisit},
+		{name: "today_queue", raw: "today_queue", want: ReadingSurfaceTodayQueue},
+		{name: "theme_page", raw: "theme_page", want: ReadingSurfaceThemePage},
+		{name: "takeaway_index", raw: "takeaway_index", want: ReadingSurfaceTakeawayIndex},
 		{name: "empty", raw: "", wantErr: true},
 		{name: "unknown", raw: "home", wantErr: true},
 	}

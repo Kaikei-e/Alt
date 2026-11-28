@@ -17,6 +17,7 @@ import (
 	"alt/domain"
 	"alt/gen/proto/alt/reading/v1/readingv1connect"
 	"alt/orchestrator/connect/v2/reading"
+	"alt/orchestrator/usecase/reading_curation_usecase"
 	"alt/orchestrator/usecase/reading_queue_usecase"
 	"alt/orchestrator/usecase/reading_theme_usecase"
 	"alt/orchestrator/usecase/record_reading_events_usecase"
@@ -158,7 +159,43 @@ func mountReadingServiceProcedures(mux *http.ServeMux) {
 	listThemesUC := reading_theme_usecase.NewListThemesUsecase(readingStubState)
 	getThemeUC := reading_theme_usecase.NewGetThemeUsecase(readingStubState)
 	recordThemeOpenedUC := reading_theme_usecase.NewRecordThemeOpenedUsecase(readingStubState, fixedNow)
-	handler := reading.NewHandler(recordUC, queueUC, unqueueUC, getQueueUC, listThemesUC, getThemeUC, recordThemeOpenedUC, nil, slog.Default())
-	path, connectHandler := readingv1connect.NewReadingServiceHandler(handler)
-	mux.Handle(path, withPactUserContext(connectHandler))
+	takeawayNow := func() time.Time { return pactTakeawayClock }
+	newHandler := func(gate reading_curation_usecase.ConnectionsGate) *reading.Handler {
+		connDeps := reading_curation_usecase.ConnectionsDeps{Gate: gate, Now: takeawayNow}
+		if gate.Enabled {
+			connDeps.Reads = readingStubState
+			connDeps.Connections = readingStubState
+			connDeps.Similarity = readingStubState
+			connDeps.Append = readingStubState
+			connDeps.Takeaways = readingStubState
+			connDeps.Articles = readingStubState
+		}
+		return reading.NewHandler(recordUC, queueUC, unqueueUC, getQueueUC, listThemesUC, getThemeUC, recordThemeOpenedUC, nil, slog.Default()).
+			WithTakeawayUsecases(
+				reading_curation_usecase.NewListRevisitTakeawaysUsecase(reading_curation_usecase.RevisitDeps{
+					Takeaways: readingStubState, Themes: readingStubState, Articles: readingStubState, Now: takeawayNow,
+				}),
+				reading_curation_usecase.NewListTakeawaysUsecase(readingStubState, readingStubState, readingStubState),
+				reading_curation_usecase.NewHideTakeawayUsecase(readingStubState, readingStubState, takeawayNow),
+				reading_curation_usecase.NewResolveTakeawayQuestionUsecase(readingStubState, readingStubState, takeawayNow),
+			).
+			WithConnectionUsecases(
+				reading_curation_usecase.NewListArticleConnectionsUsecase(connDeps),
+				reading_curation_usecase.NewJudgeArticleConnectionUsecase(connDeps),
+			)
+	}
+	enabledGate := reading_curation_usecase.ConnectionsGate{
+		Enabled: true, Representation: "first_chunk", MinSimilarity: 0.7, ThresholdVersion: pactConnectionsThresholdVer,
+	}
+	path, enabledHandler := readingv1connect.NewReadingServiceHandler(newHandler(enabledGate))
+	_, disabledHandler := readingv1connect.NewReadingServiceHandler(newHandler(reading_curation_usecase.ConnectionsGate{}))
+	// The gate is a composition-root setting, so the "disabled" state selects a
+	// handler built with a closed gate rather than mutating one.
+	mux.Handle(path, withPactUserContext(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if readingStubState.getMode() == stateConnectionsDisabled {
+			disabledHandler.ServeHTTP(w, r)
+			return
+		}
+		enabledHandler.ServeHTTP(w, r)
+	})))
 }

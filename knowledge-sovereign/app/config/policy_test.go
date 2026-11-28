@@ -347,6 +347,47 @@ func TestProductionPolicy_AltBackendMayAppendReadingEvents(t *testing.T) {
 	assert.ElementsMatch(t, []string{"recap-worker"}, themeVersionCreators)
 }
 
+func TestProductionPolicy_TakeawayRevisitAndConnectionsAreAltBackendOnly(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "config", "event-auth-policy.json"))
+	require.NoError(t, err)
+
+	var pol AuthPolicy
+	require.NoError(t, json.Unmarshal(data, &pol))
+
+	events := []string{
+		"reading.annotation_hidden.v1",
+		"reading.annotation_resolved.v1",
+		"reading.connection_proposed.v1",
+		"reading.connections_evaluated.v1",
+		"reading.connection_judged.v1",
+	}
+	methods := []string{
+		"/services.sovereign.v1.KnowledgeSovereignService/ListReadingThemeIdsForArticles",
+		"/services.sovereign.v1.KnowledgeSovereignService/ListReadingConnections",
+	}
+
+	var backendFound bool
+	for _, svc := range pol.Services {
+		if svc.Name == "alt-backend" {
+			backendFound = true
+			for _, ev := range events {
+				assert.Contains(t, svc.RawAllowedEvents, ev)
+			}
+			for _, m := range methods {
+				assert.Contains(t, svc.RawAllowedMethods, m)
+			}
+			continue
+		}
+		for _, ev := range events {
+			assert.NotContains(t, svc.RawAllowedEvents, ev, "service %s must not append %s", svc.Name, ev)
+		}
+		for _, m := range methods {
+			assert.NotContains(t, svc.RawAllowedMethods, m, "service %s must not call %s", svc.Name, m)
+		}
+	}
+	require.True(t, backendFound)
+}
+
 func replaceSecretPath(content, oldPath, newPath string) string {
 	return strings.ReplaceAll(content, oldPath, newPath)
 }

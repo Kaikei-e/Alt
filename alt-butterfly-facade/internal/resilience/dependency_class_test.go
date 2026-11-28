@@ -75,6 +75,12 @@ func TestClassForEndpoint_UnclassifiedDefaultsNonCritical(t *testing.T) {
 		"/alt.reading.v1.ReadingService/GetReadTodayQueue",
 		"/alt.reading.v1.ReadingService/ListThemes",
 		"/alt.reading.v1.ReadingService/GetTheme",
+		"/alt.reading.v1.ReadingService/ListRevisitTakeaways",
+		"/alt.reading.v1.ReadingService/ListTakeaways",
+		"/alt.reading.v1.ReadingService/HideTakeawayFromRevisit",
+		"/alt.reading.v1.ReadingService/ResolveTakeawayQuestion",
+		"/alt.reading.v1.ReadingService/ListArticleConnections",
+		"/alt.reading.v1.ReadingService/JudgeArticleConnection",
 		"/unknown/rpc",
 	}
 	for _, ep := range nonCritical {

@@ -168,6 +168,42 @@ func TestVerifyAltButterflyFacadeContract(t *testing.T) {
 				readingStubState.setMode("active")
 				return nil, nil
 			},
+			"user has takeaways eligible for revisit": func(setup bool, s models.ProviderState) (models.ProviderStateResponse, error) {
+				readingStubState.setMode(stateTakeawaysEligible)
+				return nil, nil
+			},
+			"user has saved takeaways": func(setup bool, s models.ProviderState) (models.ProviderStateResponse, error) {
+				readingStubState.setMode(stateTakeawaysPaged)
+				return nil, nil
+			},
+			"user owns a takeaway annotation": func(setup bool, s models.ProviderState) (models.ProviderStateResponse, error) {
+				readingStubState.setMode(stateTakeawayOwnedQuestion)
+				return nil, nil
+			},
+			"user owns an open question takeaway": func(setup bool, s models.ProviderState) (models.ProviderStateResponse, error) {
+				readingStubState.setMode(stateTakeawayOwnedQuestion)
+				return nil, nil
+			},
+			"user owns a takeaway annotation that is not a question": func(setup bool, s models.ProviderState) (models.ProviderStateResponse, error) {
+				readingStubState.setMode(stateTakeawayOwnedInsight)
+				return nil, nil
+			},
+			"takeaway annotation is not owned by the user": func(setup bool, s models.ProviderState) (models.ProviderStateResponse, error) {
+				readingStubState.setMode(stateTakeawayNotOwned)
+				return nil, nil
+			},
+			"article has proposed connections": func(setup bool, s models.ProviderState) (models.ProviderStateResponse, error) {
+				readingStubState.setMode(stateConnectionsProposed)
+				return nil, nil
+			},
+			"article has a proposed connection to judge": func(setup bool, s models.ProviderState) (models.ProviderStateResponse, error) {
+				readingStubState.setMode(stateConnectionToJudge)
+				return nil, nil
+			},
+			"reading connections are disabled": func(setup bool, s models.ProviderState) (models.ProviderStateResponse, error) {
+				readingStubState.setMode(stateConnectionsDisabled)
+				return nil, nil
+			},
 			"feed subscription exists for user": func(setup bool, s models.ProviderState) (models.ProviderStateResponse, error) {
 				return nil, nil
 			},

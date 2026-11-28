@@ -56,6 +56,8 @@ type fakeReadingRepo struct {
 	themeMembers       map[themeKey]map[uuid.UUID]int
 	annotations        map[annotationKey]sovereign_db.ReadingAnnotation
 	themeCurations     map[curationKey]sovereign_db.ReadingThemeCuration
+	connections        map[connectionKey]sovereign_db.ReadingConnection
+	evaluations        map[evaluationKey]sovereign_db.ReadingConnectionEvaluation
 	nextXID            int64
 	runningWriterXID   int64
 	frontierReads      []frontierReadRecord
@@ -73,6 +75,8 @@ func newFakeReadingRepo(events []sovereign_db.KnowledgeEvent) *fakeReadingRepo {
 		themeMembers:   make(map[themeKey]map[uuid.UUID]int),
 		annotations:    make(map[annotationKey]sovereign_db.ReadingAnnotation),
 		themeCurations: make(map[curationKey]sovereign_db.ReadingThemeCuration),
+		connections:    make(map[connectionKey]sovereign_db.ReadingConnection),
+		evaluations:    make(map[evaluationKey]sovereign_db.ReadingConnectionEvaluation),
 		nextXID:        100,
 	}
 }
@@ -267,10 +271,13 @@ func (r *fakeReadingRepo) UpsertReadingThemeVersion(_ context.Context, theme sov
 
 func (r *fakeReadingRepo) UpsertReadingAnnotation(_ context.Context, ann sovereign_db.ReadingAnnotation) error {
 	k := annotationKey{userID: ann.UserID, annotationID: ann.AnnotationID}
-	if cur, ok := r.annotations[k]; ok && cur.LastEventSeq > ann.LastEventSeq {
+	cur, ok := r.annotations[k]
+	if ok && cur.LastEventSeq > ann.LastEventSeq {
 		return nil
 	}
 	ann.DeletedAt = nil
+	// The created upsert never writes hidden/resolved columns.
+	ann.HiddenAt, ann.ResolvedAt, ann.ResolutionNote = cur.HiddenAt, cur.ResolvedAt, cur.ResolutionNote
 	r.annotations[k] = ann
 	return nil
 }
@@ -795,4 +802,84 @@ func TestReadingProjector_BacklogDrainsAndLogsCatchupLifecycle(t *testing.T) {
 		assert.Equal(t, int64(20500), repo.checkpoint.LastEventSeq)
 		assert.Equal(t, 1, logs.count("reading_projector.catchup_completed"))
 	})
+}
+
+type connectionKey struct {
+	userID, origin, target uuid.UUID
+	version                int
+}
+
+type evaluationKey struct {
+	userID, origin uuid.UUID
+	version        int
+}
+
+// The fake mirrors the SQL contract of the driver methods (first-wins COALESCE
+// for hidden/resolved, judgment columns untouched by proposals, seq-guarded
+// judgments and evaluations); the real SQL is pinned in the driver tests.
+
+func (r *fakeReadingRepo) HideReadingAnnotation(_ context.Context, userID, annotationID uuid.UUID, hiddenAt time.Time) error {
+	k := annotationKey{userID: userID, annotationID: annotationID}
+	cur, ok := r.annotations[k]
+	if !ok {
+		return nil
+	}
+	if cur.HiddenAt == nil {
+		t := hiddenAt
+		cur.HiddenAt = &t
+	}
+	r.annotations[k] = cur
+	return nil
+}
+
+func (r *fakeReadingRepo) ResolveReadingAnnotation(_ context.Context, userID, annotationID uuid.UUID, resolvedAt time.Time, note string) error {
+	k := annotationKey{userID: userID, annotationID: annotationID}
+	cur, ok := r.annotations[k]
+	if !ok {
+		return nil
+	}
+	if cur.ResolvedAt == nil {
+		t := resolvedAt
+		cur.ResolvedAt = &t
+		cur.ResolutionNote = note
+	}
+	r.annotations[k] = cur
+	return nil
+}
+
+func (r *fakeReadingRepo) UpsertReadingConnectionProposed(_ context.Context, c sovereign_db.ReadingConnection) error {
+	k := connectionKey{c.UserID, c.OriginArticleID, c.TargetArticleID, c.ThresholdVersion}
+	cur := r.connections[k]
+	cur.UserID, cur.TenantID = c.UserID, c.TenantID
+	cur.OriginArticleID, cur.TargetArticleID, cur.ThresholdVersion = c.OriginArticleID, c.TargetArticleID, c.ThresholdVersion
+	cur.Similarity, cur.Representation, cur.Rank = c.Similarity, c.Representation, c.Rank
+	cur.Proposed, cur.ProposedAt = true, c.ProposedAt
+	r.connections[k] = cur
+	return nil
+}
+
+func (r *fakeReadingRepo) UpsertReadingConnectionJudged(_ context.Context, c sovereign_db.ReadingConnection) error {
+	k := connectionKey{c.UserID, c.OriginArticleID, c.TargetArticleID, c.ThresholdVersion}
+	cur, ok := r.connections[k]
+	if ok && cur.LastEventSeq > c.LastEventSeq {
+		return nil
+	}
+	if !ok {
+		cur = sovereign_db.ReadingConnection{
+			UserID: c.UserID, TenantID: c.TenantID, OriginArticleID: c.OriginArticleID,
+			TargetArticleID: c.TargetArticleID, ThresholdVersion: c.ThresholdVersion,
+		}
+	}
+	cur.Judgment, cur.JudgedAt, cur.LastEventSeq = c.Judgment, c.JudgedAt, c.LastEventSeq
+	r.connections[k] = cur
+	return nil
+}
+
+func (r *fakeReadingRepo) UpsertReadingConnectionEvaluation(_ context.Context, e sovereign_db.ReadingConnectionEvaluation) error {
+	k := evaluationKey{e.UserID, e.OriginArticleID, e.ThresholdVersion}
+	if cur, ok := r.evaluations[k]; ok && cur.LastEventSeq > e.LastEventSeq {
+		return nil
+	}
+	r.evaluations[k] = e
+	return nil
 }

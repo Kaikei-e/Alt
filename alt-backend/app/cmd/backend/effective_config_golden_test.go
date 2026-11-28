@@ -208,6 +208,7 @@ func loadCanonicalDefaultBackendConfig(t *testing.T) *config.Config {
 	cfg.WebPush.PublicKey = "test-vapid-public-key"
 	cfg.ReadingQueue.Cap = 7
 	cfg.ReadingQueue.TTLHours = 48
+	cfg.ReadingConnections.Mode = "disabled"
 
 	if err := config.ValidateBackendConfig(cfg); err != nil {
 		t.Fatalf("ValidateBackendConfig(default) unexpected error: %v", err)

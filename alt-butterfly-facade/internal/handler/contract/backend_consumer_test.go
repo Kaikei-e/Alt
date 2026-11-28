@@ -830,3 +830,249 @@ func TestBFFProxyGetFeedInflowStats(t *testing.T) {
 		})
 	require.NoError(t, err)
 }
+
+const (
+	takeawayAnnotationID = "22222222-2222-4222-8222-222222222222"
+	takeawayArticleID    = "33333333-3333-4333-8333-333333333333"
+	takeawayTargetID     = "44444444-4444-4444-8444-444444444444"
+	takeawayEventID      = "01960000-0000-7000-8000-000000000031"
+)
+
+// takeawayItemMatcher is the TakeawayItem shape shared by ListRevisitTakeaways
+// and ListTakeaways. hiddenAt / resolvedAt are optional and omitted when unset.
+func takeawayItemMatcher() matchers.Matcher {
+	return matchers.Like(map[string]interface{}{
+		"annotation": map[string]interface{}{
+			"annotationId": matchers.Regex(takeawayAnnotationID, uuidStringPattern),
+			"articleId":    matchers.Regex(takeawayArticleID, uuidStringPattern),
+			"stance":       matchers.Regex("ANNOTATION_STANCE_QUESTION", `^ANNOTATION_STANCE_[A-Z_]+$`),
+			"note":         matchers.Like("A takeaway worth revisiting"),
+			"createdAt":    matchers.Regex("2026-11-20T00:00:00Z", rfc3339TimestampPattern),
+		},
+		"articleTitle": matchers.Like("Example Article"),
+		"articleUrl":   matchers.Like("https://example.com/articles/1"),
+	})
+}
+
+// runReadingProxyPact drives one Reading RPC through the BFF against the mock
+// backend and hands the recorder to check.
+func runReadingProxyPact(t *testing.T, rpc, reqBody string, interaction func(p *consumer.V3HTTPMockProvider) *consumer.V3InteractionWithResponse, check func(*httptest.ResponseRecorder)) {
+	t.Helper()
+	mockProvider := newBackendPact(t)
+	err := interaction(mockProvider).ExecuteTest(t, func(config consumer.MockServerConfig) error {
+		handler := createBFFHandler(fmt.Sprintf("http://%s:%d", config.Host, config.Port))
+		req := httptest.NewRequest(http.MethodPost, "/alt.reading.v1.ReadingService/"+rpc, strings.NewReader(reqBody))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Alt-Backend-Token", createTestToken(t, "user"))
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, req)
+		check(recorder)
+		return nil
+	})
+	require.NoError(t, err)
+}
+
+func readingRequest(rpc string, body matchers.MapMatcher) consumer.Request {
+	return consumer.Request{
+		Method: "POST",
+		Path:   matchers.String("/alt.reading.v1.ReadingService/" + rpc),
+		Headers: matchers.MapMatcher{
+			"Content-Type":        matchers.String("application/json"),
+			"X-Alt-Backend-Token": matchers.Regex(jwtHeaderExample, jwtHeaderPattern),
+		},
+		Body: body,
+	}
+}
+
+func jsonResponse(status int, body interface{}) consumer.Response {
+	return consumer.Response{
+		Status:  status,
+		Headers: matchers.MapMatcher{"Content-Type": matchers.String("application/json")},
+		Body:    body,
+	}
+}
+
+func TestBFFProxyListRevisitTakeaways(t *testing.T) {
+	runReadingProxyPact(t, "ListRevisitTakeaways", `{"localDate":"2026-11-28","utcOffsetMinutes":540}`,
+		func(p *consumer.V3HTTPMockProvider) *consumer.V3InteractionWithResponse {
+			return p.AddInteraction().
+				Given("user has takeaways eligible for revisit").
+				UponReceiving("a ListRevisitTakeaways unary Connect-RPC request proxied by BFF").
+				WithCompleteRequest(readingRequest("ListRevisitTakeaways", matchers.MapMatcher{
+					"localDate":        matchers.Regex("2026-11-28", `^\d{4}-\d{2}-\d{2}$`),
+					"utcOffsetMinutes": matchers.Integer(540),
+				})).
+				WithCompleteResponse(jsonResponse(200, matchers.MapMatcher{
+					"items": matchers.EachLike(matchers.MapMatcher{
+						"takeaway":       takeawayItemMatcher(),
+						"reason":         matchers.Regex("REVISIT_REASON_SAVED_DAYS_AGO", `^REVISIT_REASON_[A-Z_]+$`),
+						"daysSinceSaved": matchers.Integer(8),
+					}, 1),
+					"selectorVersion": matchers.Integer(1),
+					"totalCount":      matchers.Integer(12),
+				}))
+		},
+		func(r *httptest.ResponseRecorder) {
+			assert.Equal(t, http.StatusOK, r.Code)
+			assert.Contains(t, r.Body.String(), "REVISIT_REASON_SAVED_DAYS_AGO")
+		})
+}
+
+func TestBFFProxyListTakeaways(t *testing.T) {
+	runReadingProxyPact(t, "ListTakeaways", `{"pageSize":30}`,
+		func(p *consumer.V3HTTPMockProvider) *consumer.V3InteractionWithResponse {
+			return p.AddInteraction().
+				Given("user has saved takeaways").
+				UponReceiving("a ListTakeaways unary Connect-RPC request proxied by BFF").
+				WithCompleteRequest(readingRequest("ListTakeaways", matchers.MapMatcher{
+					"pageSize": matchers.Integer(30),
+				})).
+				WithCompleteResponse(jsonResponse(200, matchers.MapMatcher{
+					"items":         matchers.EachLike(takeawayItemMatcher(), 1),
+					"nextPageToken": matchers.Like("opaque-cursor"),
+				}))
+		},
+		func(r *httptest.ResponseRecorder) {
+			assert.Equal(t, http.StatusOK, r.Code)
+			assert.Contains(t, r.Body.String(), "nextPageToken")
+		})
+}
+
+func TestBFFProxyHideTakeawayFromRevisit(t *testing.T) {
+	body := `{"annotationId":"` + takeawayAnnotationID + `","clientEventId":"` + takeawayEventID + `"}`
+	req := matchers.MapMatcher{
+		"annotationId":  matchers.Regex(takeawayAnnotationID, uuidStringPattern),
+		"clientEventId": matchers.Regex(takeawayEventID, uuidStringPattern),
+	}
+	t.Run("owned annotation", func(t *testing.T) {
+		runReadingProxyPact(t, "HideTakeawayFromRevisit", body,
+			func(p *consumer.V3HTTPMockProvider) *consumer.V3InteractionWithResponse {
+				return p.AddInteraction().
+					Given("user owns a takeaway annotation").
+					UponReceiving("a HideTakeawayFromRevisit unary Connect-RPC request proxied by BFF").
+					WithCompleteRequest(readingRequest("HideTakeawayFromRevisit", req)).
+					WithCompleteResponse(jsonResponse(200, map[string]interface{}{}))
+			},
+			func(r *httptest.ResponseRecorder) { assert.Equal(t, http.StatusOK, r.Code) })
+	})
+	t.Run("annotation not owned by user", func(t *testing.T) {
+		runReadingProxyPact(t, "HideTakeawayFromRevisit", body,
+			func(p *consumer.V3HTTPMockProvider) *consumer.V3InteractionWithResponse {
+				return p.AddInteraction().
+					Given("takeaway annotation is not owned by the user").
+					UponReceiving("a HideTakeawayFromRevisit request for an annotation the user does not own").
+					WithCompleteRequest(readingRequest("HideTakeawayFromRevisit", req)).
+					WithCompleteResponse(jsonResponse(404, matchers.MapMatcher{
+						"code":    matchers.String("not_found"),
+						"message": matchers.Like("annotation not found"),
+					}))
+			},
+			func(r *httptest.ResponseRecorder) {
+				assert.Equal(t, http.StatusNotFound, r.Code)
+				assert.Contains(t, r.Body.String(), "not_found")
+			})
+	})
+}
+
+func TestBFFProxyResolveTakeawayQuestion(t *testing.T) {
+	body := `{"annotationId":"` + takeawayAnnotationID + `","resolutionNote":"Answered in a later article","clientEventId":"` + takeawayEventID + `"}`
+	req := matchers.MapMatcher{
+		"annotationId":   matchers.Regex(takeawayAnnotationID, uuidStringPattern),
+		"resolutionNote": matchers.Like("Answered in a later article"),
+		"clientEventId":  matchers.Regex(takeawayEventID, uuidStringPattern),
+	}
+	t.Run("question annotation", func(t *testing.T) {
+		runReadingProxyPact(t, "ResolveTakeawayQuestion", body,
+			func(p *consumer.V3HTTPMockProvider) *consumer.V3InteractionWithResponse {
+				return p.AddInteraction().
+					Given("user owns an open question takeaway").
+					UponReceiving("a ResolveTakeawayQuestion unary Connect-RPC request proxied by BFF").
+					WithCompleteRequest(readingRequest("ResolveTakeawayQuestion", req)).
+					WithCompleteResponse(jsonResponse(200, map[string]interface{}{}))
+			},
+			func(r *httptest.ResponseRecorder) { assert.Equal(t, http.StatusOK, r.Code) })
+	})
+	t.Run("non-question annotation", func(t *testing.T) {
+		runReadingProxyPact(t, "ResolveTakeawayQuestion", body,
+			func(p *consumer.V3HTTPMockProvider) *consumer.V3InteractionWithResponse {
+				return p.AddInteraction().
+					Given("user owns a takeaway annotation that is not a question").
+					UponReceiving("a ResolveTakeawayQuestion request for a non-question annotation").
+					WithCompleteRequest(readingRequest("ResolveTakeawayQuestion", req)).
+					WithCompleteResponse(jsonResponse(400, matchers.MapMatcher{
+						"code":    matchers.String("invalid_argument"),
+						"message": matchers.Like("annotation is not a question"),
+					}))
+			},
+			func(r *httptest.ResponseRecorder) {
+				assert.Equal(t, http.StatusBadRequest, r.Code)
+				assert.Contains(t, r.Body.String(), "invalid_argument")
+			})
+	})
+}
+
+func TestBFFProxyListArticleConnections(t *testing.T) {
+	body := `{"articleId":"` + takeawayArticleID + `"}`
+	req := matchers.MapMatcher{"articleId": matchers.Regex(takeawayArticleID, uuidStringPattern)}
+	t.Run("connections available", func(t *testing.T) {
+		runReadingProxyPact(t, "ListArticleConnections", body,
+			func(p *consumer.V3HTTPMockProvider) *consumer.V3InteractionWithResponse {
+				return p.AddInteraction().
+					Given("article has proposed connections").
+					UponReceiving("a ListArticleConnections unary Connect-RPC request proxied by BFF").
+					WithCompleteRequest(readingRequest("ListArticleConnections", req)).
+					WithCompleteResponse(jsonResponse(200, matchers.MapMatcher{
+						"connections": matchers.EachLike(matchers.MapMatcher{
+							"targetArticleId": matchers.Regex(takeawayTargetID, uuidStringPattern),
+							"title":           matchers.Like("Related Article"),
+							"url":             matchers.Like("https://example.com/articles/2"),
+							"readAt":          matchers.Regex("2026-11-10T00:00:00Z", rfc3339TimestampPattern),
+							"takeaways": matchers.EachLike(matchers.MapMatcher{
+								"annotationId": matchers.Regex(takeawayAnnotationID, uuidStringPattern),
+								"articleId":    matchers.Regex(takeawayTargetID, uuidStringPattern),
+								"stance":       matchers.Regex("ANNOTATION_STANCE_AGREE", `^ANNOTATION_STANCE_[A-Z_]+$`),
+								"note":         matchers.Like("A related takeaway"),
+								"createdAt":    matchers.Regex("2026-11-10T00:00:00Z", rfc3339TimestampPattern),
+							}, 1),
+							"judgment": matchers.Regex("CONNECTION_JUDGMENT_CONNECTED", `^CONNECTION_JUDGMENT_[A-Z_]+$`),
+						}, 1),
+					}))
+			},
+			func(r *httptest.ResponseRecorder) {
+				assert.Equal(t, http.StatusOK, r.Code)
+				assert.Contains(t, r.Body.String(), "targetArticleId")
+			})
+	})
+	t.Run("connections gate disabled", func(t *testing.T) {
+		runReadingProxyPact(t, "ListArticleConnections", body,
+			func(p *consumer.V3HTTPMockProvider) *consumer.V3InteractionWithResponse {
+				return p.AddInteraction().
+					Given("reading connections are disabled").
+					UponReceiving("a ListArticleConnections request while the connections gate is disabled").
+					WithCompleteRequest(readingRequest("ListArticleConnections", req)).
+					WithCompleteResponse(jsonResponse(200, map[string]interface{}{}))
+			},
+			func(r *httptest.ResponseRecorder) {
+				assert.Equal(t, http.StatusOK, r.Code)
+				assert.NotContains(t, r.Body.String(), "connections\":[{")
+			})
+	})
+}
+
+func TestBFFProxyJudgeArticleConnection(t *testing.T) {
+	runReadingProxyPact(t, "JudgeArticleConnection",
+		`{"originArticleId":"`+takeawayArticleID+`","targetArticleId":"`+takeawayTargetID+`","judgment":"CONNECTION_JUDGMENT_CONNECTED","clientEventId":"`+takeawayEventID+`"}`,
+		func(p *consumer.V3HTTPMockProvider) *consumer.V3InteractionWithResponse {
+			return p.AddInteraction().
+				Given("article has a proposed connection to judge").
+				UponReceiving("a JudgeArticleConnection unary Connect-RPC request proxied by BFF").
+				WithCompleteRequest(readingRequest("JudgeArticleConnection", matchers.MapMatcher{
+					"originArticleId": matchers.Regex(takeawayArticleID, uuidStringPattern),
+					"targetArticleId": matchers.Regex(takeawayTargetID, uuidStringPattern),
+					"judgment":        matchers.String("CONNECTION_JUDGMENT_CONNECTED"),
+					"clientEventId":   matchers.Regex(takeawayEventID, uuidStringPattern),
+				})).
+				WithCompleteResponse(jsonResponse(200, map[string]interface{}{}))
+		},
+		func(r *httptest.ResponseRecorder) { assert.Equal(t, http.StatusOK, r.Code) })
+}

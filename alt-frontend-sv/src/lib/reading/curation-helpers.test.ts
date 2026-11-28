@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	AnnotationStance,
-	type ArticleAnnotationItem,
+	RevisitReason,
 	type ThemeCurationItem,
 	ThemeCurationKind,
 	type ThemeSentenceItem,
@@ -11,9 +11,13 @@ import {
 	buildThemeAugurHref,
 	clampMicroText,
 	deriveThemeCurationView,
+	formatReadDate,
+	formatRevisitCount,
+	formatSavedAgo,
+	groupTakeawaysByMonth,
 	hashTargetSentence,
 	MAX_CURATION_TEXT_LENGTH,
-	selectRecallAnnotations,
+	revisitReasonLabel,
 	stanceLabel,
 } from "./curation-helpers.js";
 
@@ -199,32 +203,116 @@ describe("curation-helpers", () => {
 		});
 	});
 
-	describe("selectRecallAnnotations", () => {
-		it("prioritizes question, contradiction, and insight takeaways up to limit", () => {
-			const make = (
-				id: string,
-				stance: AnnotationStance,
-				note: string,
-			): ArticleAnnotationItem => ({
-				annotationId: id,
-				articleId: `art-${id}`,
-				stance,
-				excerpt: "",
-				note,
-				createdAt: new Date("2026-11-20T00:00:00Z"),
-			});
+	describe("revisitReasonLabel", () => {
+		it("renders a factual line per reason", () => {
+			expect(
+				revisitReasonLabel({
+					reason: RevisitReason.SAVED_DAYS_AGO,
+					daysSinceSaved: 12,
+					relatedArticleTitle: "",
+				}),
+			).toBe("Saved 12 days ago");
+			expect(
+				revisitReasonLabel({
+					reason: RevisitReason.SAVED_DAYS_AGO,
+					daysSinceSaved: 1,
+					relatedArticleTitle: "",
+				}),
+			).toBe("Saved 1 day ago");
+			expect(
+				revisitReasonLabel({
+					reason: RevisitReason.OPEN_QUESTION,
+					daysSinceSaved: 4,
+					relatedArticleTitle: "",
+				}),
+			).toBe("Open question");
+			expect(
+				revisitReasonLabel({
+					reason: RevisitReason.RELATED_RECENT_READ,
+					daysSinceSaved: 4,
+					relatedArticleTitle: "Chip supply",
+				}),
+			).toBe('Related to "Chip supply"');
+			expect(
+				revisitReasonLabel({
+					reason: RevisitReason.UNSPECIFIED,
+					daysSinceSaved: 4,
+					relatedArticleTitle: "",
+				}),
+			).toBe("");
+		});
+	});
 
-			const selected = selectRecallAnnotations(
-				[
-					make("1", AnnotationStance.SURPRISE, "Surprising stat"),
-					make("2", AnnotationStance.QUESTION, "Open question 1"),
-					make("3", AnnotationStance.CONTRADICTION, "Counterpoint"),
-					make("4", AnnotationStance.INSIGHT, "Core takeaway"),
-					make("5", AnnotationStance.QUESTION, "Open question 2"),
-				],
-				3,
+	describe("formatRevisitCount", () => {
+		it("shows 500+ when capped", () => {
+			expect(formatRevisitCount(42, false)).toBe("42");
+			expect(formatRevisitCount(500, true)).toBe("500+");
+		});
+	});
+
+	describe("formatReadDate", () => {
+		it("renders 'Read Mon D' and empty for missing dates", () => {
+			expect(formatReadDate(new Date(2026, 10, 3, 12))).toBe("Read Nov 3");
+			expect(formatReadDate(null)).toBe("");
+		});
+	});
+
+	describe("groupTakeawaysByMonth", () => {
+		it("groups consecutive items by local month in order", () => {
+			const groups = groupTakeawaysByMonth([
+				{ id: "a", createdAt: new Date(2026, 10, 20) },
+				{ id: "b", createdAt: new Date(2026, 10, 2) },
+				{ id: "c", createdAt: new Date(2026, 9, 30) },
+				{ id: "d", createdAt: null },
+			]);
+			expect(groups.map((g) => g.label)).toEqual([
+				"November 2026",
+				"October 2026",
+				"Undated",
+			]);
+			expect(groups[0]?.items.map((i) => i.id)).toEqual(["a", "b"]);
+		});
+	});
+
+	describe("formatSavedAgo", () => {
+		const now = new Date("2026-11-28T12:00:00Z");
+
+		it("reports whole elapsed days relative to the injected now", () => {
+			expect(formatSavedAgo(new Date("2026-11-28T03:00:00Z"), now)).toBe(
+				"Saved today",
 			);
-			expect(selected.map((a) => a.annotationId)).toEqual(["2", "3", "4"]);
+			expect(formatSavedAgo(new Date("2026-11-27T11:00:00Z"), now)).toBe(
+				"Saved 1 day ago",
+			);
+			expect(formatSavedAgo(new Date("2026-11-21T12:00:00Z"), now)).toBe(
+				"Saved 7 days ago",
+			);
+		});
+
+		it("counts local calendar days, not 24-hour spans", () => {
+			expect(
+				formatSavedAgo(
+					new Date(2026, 10, 27, 23, 30),
+					new Date(2026, 10, 28, 0, 10),
+				),
+			).toBe("Saved 1 day ago");
+			expect(
+				formatSavedAgo(
+					new Date(2026, 10, 28, 0, 5),
+					new Date(2026, 10, 28, 23, 50),
+				),
+			).toBe("Saved today");
+		});
+
+		it("accepts ISO strings and treats future or invalid input safely", () => {
+			expect(formatSavedAgo("2026-11-25T12:00:00Z", now)).toBe(
+				"Saved 3 days ago",
+			);
+			expect(formatSavedAgo(new Date("2026-12-01T00:00:00Z"), now)).toBe(
+				"Saved today",
+			);
+			expect(formatSavedAgo("not-a-date", now)).toBe("");
+			expect(formatSavedAgo(null, now)).toBe("");
 		});
 	});
 });

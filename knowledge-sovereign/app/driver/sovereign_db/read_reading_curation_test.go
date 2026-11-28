@@ -61,21 +61,27 @@ func TestListReadingAnnotations_FiltersByArticleIDs(t *testing.T) {
 	artID := uuid.New()
 	createdAt := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
 
+	hiddenAt := createdAt.Add(time.Hour)
 	rows := pgxmock.NewRows([]string{
 		"user_id", "tenant_id", "annotation_id", "article_id",
 		"stance", "excerpt", "note", "created_at", "last_event_seq",
-	}).AddRow(userID, tenantID, annID, artID, "insight", "Key quote", "My synthesis", createdAt, int64(10))
+		"hidden_at", "resolved_at", "resolution_note",
+	}).AddRow(userID, tenantID, annID, artID, "insight", "Key quote", "My synthesis", createdAt, int64(10),
+		&hiddenAt, (*time.Time)(nil), "")
 
 	mock.ExpectQuery(regexp.QuoteMeta("SELECT user_id, tenant_id, annotation_id, article_id")).
 		WithArgs(userID, []uuid.UUID{artID}, 25).
 		WillReturnRows(rows)
 
-	got, err := repo.ListReadingAnnotations(context.Background(), userID, []uuid.UUID{artID}, 25)
+	got, err := repo.ListReadingAnnotations(context.Background(), userID, ListReadingAnnotationsParams{ArticleIDs: []uuid.UUID{artID}, Limit: 25})
 	require.NoError(t, err)
 	require.Len(t, got, 1)
 	assert.Equal(t, annID, got[0].AnnotationID)
 	assert.Equal(t, "insight", got[0].Stance)
 	assert.Equal(t, "My synthesis", got[0].Note)
+	require.NotNil(t, got[0].HiddenAt)
+	assert.True(t, hiddenAt.Equal(*got[0].HiddenAt))
+	assert.Nil(t, got[0].ResolvedAt)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 

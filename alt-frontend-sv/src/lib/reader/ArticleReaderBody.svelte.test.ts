@@ -3,11 +3,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page as testPage } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 
-vi.mock("#lib/connect/knowledge_trail.js", { spy: true });
 vi.mock("#lib/connect/reading.js", { spy: true });
 vi.mock("#lib/connect/transport-client.js", { spy: true });
 
-import { getItemBranches } from "#lib/connect/knowledge_trail.js";
 import { recordReadingEvents } from "#lib/connect/reading.js";
 import { createClientTransport } from "#lib/connect/transport-client.js";
 import {
@@ -85,7 +83,6 @@ describe("ArticleReaderBody + createArticleReader", () => {
 			duplicates: 0,
 			readArticleIds: [],
 		});
-		vi.mocked(getItemBranches).mockResolvedValue([]);
 		vi.mocked(createClientTransport).mockReturnValue(
 			{} as ReturnType<typeof createClientTransport>,
 		);

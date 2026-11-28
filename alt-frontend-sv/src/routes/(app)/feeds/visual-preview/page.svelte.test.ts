@@ -54,7 +54,6 @@ vi.mock("$app/state", () => ({
 vi.mock("#lib/api/client/feeds.js", { spy: true });
 vi.mock("#lib/api/client/articles.js", { spy: true });
 vi.mock("#lib/api/client/knowledge_home.js", { spy: true });
-vi.mock("#lib/connect/knowledge_trail.js", { spy: true });
 vi.mock("#lib/connect/reading.js", { spy: true });
 vi.mock("#lib/connect/transport-client.js", { spy: true });
 
@@ -75,7 +74,6 @@ import {
 	updateFeedReadStatusClient,
 } from "#lib/api/client/feeds.js";
 import { trackHomeActionClient } from "#lib/api/client/knowledge_home.js";
-import { getItemBranches } from "#lib/connect/knowledge_trail.js";
 import {
 	getReadTodayQueue,
 	recordReadingEvents,
@@ -199,8 +197,6 @@ describe("Visual Preview page continuity across a rotation", () => {
 
 		vi.mocked(trackHomeActionClient).mockReset();
 		vi.mocked(trackHomeActionClient).mockResolvedValue(undefined);
-		vi.mocked(getItemBranches).mockReset();
-		vi.mocked(getItemBranches).mockResolvedValue([]);
 		vi.mocked(createClientTransport).mockReturnValue(
 			{} as ReturnType<typeof createClientTransport>,
 		);

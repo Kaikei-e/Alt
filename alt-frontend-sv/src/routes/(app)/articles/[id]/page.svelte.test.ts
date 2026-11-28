@@ -24,7 +24,7 @@ vi.mock("$app/state", () => ({
 	},
 }));
 
-// +page.svelte imports `goto` and useTrailOutcome imports `beforeNavigate`
+// +page.svelte imports `goto` and the reader imports `beforeNavigate`
 // from `$app/navigation`. `$app/navigation` re-exports via `export *`, which
 // Vitest `{ spy: true }` automocking cannot wrap, so we provide an explicit
 // factory mock with both bindings (`goto` stubbed to prevent real browser
@@ -33,20 +33,18 @@ vi.mock("$app/state", () => ({
 vi.mock("$app/navigation", () => ({
 	goto: vi.fn(),
 	beforeNavigate: vi.fn(),
+	pushState: vi.fn(),
+	replaceState: vi.fn(),
 }));
 vi.mock("#lib/api/client/knowledge_home.js", { spy: true });
-vi.mock("#lib/connect/knowledge_trail.js", { spy: true });
 vi.mock("#lib/connect/reading.js", { spy: true });
 vi.mock("#lib/connect/transport-client.js", { spy: true });
 
 import { trackHomeActionClient } from "#lib/api/client/knowledge_home.js";
 import {
-	emitTrailOutcome,
-	getItemBranches,
-	resolveBranch,
-} from "#lib/connect/knowledge_trail.js";
-import {
+	ConnectionJudgment,
 	getReadTodayQueue,
+	listArticleConnections,
 	QueueArticleOutcome,
 	queueArticle,
 	recordReadingEvents,
@@ -75,9 +73,6 @@ vi.mock("#lib/api/client/articles.js", async (importOriginal) => {
 });
 
 const mockTrackHomeActionClient = vi.mocked(trackHomeActionClient);
-const mockGetItemBranches = vi.mocked(getItemBranches);
-const mockResolveBranch = vi.mocked(resolveBranch);
-const mockEmitTrailOutcome = vi.mocked(emitTrailOutcome);
 const mockRecordReadingEvents = vi.mocked(recordReadingEvents);
 
 beforeEach(async () => {
@@ -106,9 +101,6 @@ beforeEach(async () => {
 	});
 	vi.mocked(unqueueArticle).mockResolvedValue(undefined);
 	mockTrackHomeActionClient.mockResolvedValue(undefined);
-	mockGetItemBranches.mockResolvedValue([]);
-	mockResolveBranch.mockResolvedValue(undefined);
-	mockEmitTrailOutcome.mockResolvedValue(undefined);
 	vi.mocked(createClientTransport).mockReturnValue(
 		{} as ReturnType<typeof createClientTransport>,
 	);
@@ -178,6 +170,39 @@ describe("Article page fetch button", () => {
 		await expect.element(button).toBeInTheDocument();
 		await expect.element(button).toHaveTextContent("Fetching...");
 		await expect.element(button).toBeDisabled();
+	});
+
+	it("renders related reading after the capture bar when connections exist", async () => {
+		const id = "01938e82-7c00-7a7b-9b10-300000000001";
+		currentArticleId = id;
+		mockGetFeedContent.mockResolvedValueOnce({
+			content: "<p>Article content</p>",
+			article_id: id,
+		});
+		vi.mocked(listArticleConnections).mockResolvedValue([
+			{
+				targetArticleId: "01938e82-7c00-7a7b-9b10-300000000002",
+				title: "Earlier connected read",
+				url: "https://example.com/earlier",
+				readAt: new Date(2026, 10, 3, 12),
+				takeaways: [],
+				judgment: ConnectionJudgment.UNSPECIFIED,
+			},
+		]);
+
+		renderPage();
+
+		await expect
+			.element(testPage.getByRole("heading", { name: "Related reading" }))
+			.toBeInTheDocument();
+		expect(listArticleConnections).toHaveBeenCalledWith(expect.anything(), id);
+
+		const capture = testPage.getByTestId("article-capture-bar").element();
+		const related = testPage.getByTestId("article-end-connections").element();
+		expect(
+			capture.compareDocumentPosition(related) &
+				Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
 	});
 
 	it("shows Re-fetch button after successful fetch", async () => {
@@ -600,18 +625,18 @@ describe("Article page content states", () => {
 	});
 });
 
-describe("Article page branch walk and open tracking", () => {
+describe("Article page open tracking", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		vi.mocked(goto).mockImplementation(async () => {});
 		summarizerOverride = {};
 		currentArticleId = "art-a";
 		currentPageURL = new URL(
-			"http://localhost/articles/art-a?url=https%3A%2F%2Fexample.com%2Fa&title=Article+A&trail_proposal=prop-a",
+			"http://localhost/articles/art-a?url=https%3A%2F%2Fexample.com%2Fa&title=Article+A",
 		);
 	});
 
-	it("reloads content and end branches, records open once per article visit, and emits dwell outcomes for both branch walks", async () => {
+	it("reloads content and records open once per article visit", async () => {
 		mockGetFeedContent.mockImplementation((url: string) =>
 			Promise.resolve({
 				content:
@@ -625,29 +650,10 @@ describe("Article page branch walk and open tracking", () => {
 			url: "https://example.com/b",
 			title: "Article B",
 		});
-		mockGetItemBranches.mockImplementation(
-			(_transport: unknown, itemKey: string) =>
-				Promise.resolve([
-					{
-						branchKey: `cluster:u:${itemKey}`,
-						anchorItemKey: itemKey,
-						relationKind: "cluster",
-						why: `Branch from ${itemKey}`,
-						evidenceRefs: [{ refId: "rust", label: "rust", kind: "tag" }],
-						confidence: "plausible",
-						targetItemKey: "article:art-b",
-						targetTitle: `Target from ${itemKey}`,
-					},
-				]),
-		);
-
 		const { unmount } = renderPage();
 
 		await expect
 			.element(testPage.getByText("First walked article body."))
-			.toBeInTheDocument();
-		await expect
-			.element(testPage.getByText("Branch from article:art-a"))
 			.toBeInTheDocument();
 
 		expect(mockTrackHomeActionClient).toHaveBeenCalledTimes(1);
@@ -656,24 +662,12 @@ describe("Article page branch walk and open tracking", () => {
 			"article:art-a",
 			JSON.stringify({ source: "article_page" }),
 		);
-		expect(mockGetItemBranches).toHaveBeenCalledTimes(1);
-		expect(mockGetItemBranches).toHaveBeenCalledWith(
-			expect.anything(),
-			"article:art-a",
-			2,
-		);
 
-		// Walk a branch to /articles/art-b?trail_proposal=prop-b
 		currentArticleId = "art-b";
-		currentPageURL = new URL(
-			"http://localhost/articles/art-b?trail_proposal=prop-b",
-		);
+		currentPageURL = new URL("http://localhost/articles/art-b");
 
 		await expect
 			.element(testPage.getByText("Second walked article body."))
-			.toBeInTheDocument();
-		await expect
-			.element(testPage.getByText("Branch from article:art-b"))
 			.toBeInTheDocument();
 
 		expect(mockTrackHomeActionClient).toHaveBeenCalledTimes(2);
@@ -682,116 +676,8 @@ describe("Article page branch walk and open tracking", () => {
 			"article:art-b",
 			JSON.stringify({ source: "article_page" }),
 		);
-		expect(mockGetItemBranches).toHaveBeenCalledTimes(2);
-		expect(mockGetItemBranches).toHaveBeenLastCalledWith(
-			expect.anything(),
-			"article:art-b",
-			2,
-		);
-
-		// Leaving the first article flushed its dwell outcome; unmounting the
-		// second article flushes the second branch walk's dwell outcome too.
-		expect(mockEmitTrailOutcome).toHaveBeenCalledTimes(1);
-		expect(mockEmitTrailOutcome).toHaveBeenCalledWith(
-			expect.anything(),
-			"prop-a",
-			"article:art-a",
-			expect.any(BigInt),
-		);
 
 		unmount();
-
-		expect(mockEmitTrailOutcome).toHaveBeenCalledTimes(2);
-		expect(mockEmitTrailOutcome).toHaveBeenLastCalledWith(
-			expect.anything(),
-			"prop-b",
-			"article:art-b",
-			expect.any(BigInt),
-		);
-	});
-
-	it("ignores a late endBranches response whose anchor no longer matches the current article", async () => {
-		let resolveBranchesA!: (
-			value: Awaited<ReturnType<typeof getItemBranches>>,
-		) => void;
-		const slowBranchesAPromise = new Promise<
-			Awaited<ReturnType<typeof getItemBranches>>
-		>((resolve) => {
-			resolveBranchesA = resolve;
-		});
-
-		mockGetFeedContent.mockImplementation((url: string) =>
-			Promise.resolve({
-				content:
-					url === "https://example.com/b"
-						? "<p>Second walked article body.</p>"
-						: "<p>First walked article body.</p>",
-				article_id: url === "https://example.com/b" ? "art-b" : "art-a",
-			}),
-		);
-		mockGetArticleSourceURL.mockResolvedValue({
-			url: "https://example.com/b",
-			title: "Article B",
-		});
-		mockGetItemBranches.mockImplementation(
-			(_transport: unknown, itemKey: string) => {
-				if (itemKey === "article:art-a") {
-					return slowBranchesAPromise;
-				}
-				return Promise.resolve([
-					{
-						branchKey: `cluster:u:${itemKey}`,
-						anchorItemKey: itemKey,
-						relationKind: "cluster",
-						why: `Branch from ${itemKey}`,
-						evidenceRefs: [{ refId: "rust", label: "rust", kind: "tag" }],
-						confidence: "plausible",
-						targetItemKey: "article:art-c",
-						targetTitle: `Target from ${itemKey}`,
-					},
-				]);
-			},
-		);
-
-		renderPage();
-
-		await expect
-			.element(testPage.getByText("First walked article body."))
-			.toBeInTheDocument();
-
-		// Navigate to article B while article A's getItemBranches is still in flight
-		currentArticleId = "art-b";
-		currentPageURL = new URL("http://localhost/articles/art-b");
-
-		await expect
-			.element(testPage.getByText("Second walked article body."))
-			.toBeInTheDocument();
-		await expect
-			.element(testPage.getByText("Branch from article:art-b"))
-			.toBeInTheDocument();
-
-		// Late arrival of article A's branches must be ignored
-		resolveBranchesA([
-			{
-				branchKey: "cluster:u:article:art-a",
-				anchorItemKey: "article:art-a",
-				relationKind: "cluster",
-				why: "Stale branch from article:art-a",
-				evidenceRefs: [{ refId: "rust", label: "rust", kind: "tag" }],
-				confidence: "plausible",
-				targetItemKey: "article:art-b",
-				targetTitle: "Stale target from article:art-a",
-			},
-		]);
-		await slowBranchesAPromise;
-		await new Promise((r) => setTimeout(r, 50));
-
-		await expect
-			.element(testPage.getByText("Branch from article:art-b"))
-			.toBeInTheDocument();
-		await expect
-			.element(testPage.getByText("Stale branch from article:art-a"))
-			.not.toBeInTheDocument();
 	});
 });
 

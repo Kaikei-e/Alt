@@ -43,6 +43,16 @@ import {
 	CONNECT_RECAP_RESPONSE,
 	JOB_PROGRESS_RESPONSE,
 } from "../data/recap";
+import {
+	buildConnectionFixtures,
+	buildTakeawaySeed,
+	CONNECTIONS_ORIGIN_ARTICLE_ID,
+	type MockConnection,
+	type MockTakeaway,
+	REVISIT_INSIGHT_ID,
+	REVISIT_QUESTION_ID,
+	REVISIT_RELATED_ID,
+} from "../data/takeaways";
 import { createInitialThemesStore, type MockThemeRecord } from "../data/themes";
 
 export const BACKEND_PORT = 4003;
@@ -143,6 +153,32 @@ export function createBackendServer(): http.Server {
 		}
 	>();
 	let curationSeq = 0;
+	let takeawayStore: MockTakeaway[] = buildTakeawaySeed();
+	let connectionStore: MockConnection[] = buildConnectionFixtures();
+	const connectionJudgeCalls: Array<{
+		originArticleId: string;
+		targetArticleId: string;
+		judgment: string;
+	}> = [];
+
+	function takeawayWire(t: MockTakeaway) {
+		return {
+			annotation: {
+				annotationId: t.annotationId,
+				articleId: t.articleId,
+				stance: t.stance,
+				excerpt: t.excerpt,
+				note: t.note,
+				createdAt: t.createdAt,
+			},
+			articleTitle: t.articleTitle,
+			articleUrl: t.articleUrl,
+			themeIds: t.themeIds,
+			...(t.hiddenAt ? { hiddenAt: t.hiddenAt } : {}),
+			...(t.resolvedAt ? { resolvedAt: t.resolvedAt } : {}),
+			resolutionNote: t.resolutionNote,
+		};
+	}
 
 	// Feed Inflow Stats & Daily Cap stateful store (isolated block for clean merges)
 	const feedInflowStats = new Map<string, MockFeedInflowStat>(
@@ -1061,8 +1097,187 @@ export function createBackendServer(): http.Server {
 			return;
 		}
 
+		if (path === "/alt.reading.v1.ReadingService/ListRevisitTakeaways") {
+			if (
+				typeof body.localDate !== "string" ||
+				!/^\d{4}-\d{2}-\d{2}$/.test(body.localDate) ||
+				(body.utcOffsetMinutes !== undefined &&
+					!Number.isInteger(body.utcOffsetMinutes))
+			) {
+				res.setHeader("Content-Type", "application/json");
+				res.writeHead(400);
+				res.end(
+					JSON.stringify({
+						code: "invalid_argument",
+						message: "local_date must be YYYY-MM-DD",
+					}),
+				);
+				return;
+			}
+			const visible = takeawayStore.filter((t) => !t.hiddenAt);
+			const pick = (id: string) => visible.find((t) => t.annotationId === id);
+			const insight = pick(REVISIT_INSIGHT_ID);
+			const question = pick(REVISIT_QUESTION_ID);
+			const related = pick(REVISIT_RELATED_ID);
+			const items = [
+				insight && {
+					takeaway: takeawayWire(insight),
+					reason: "REVISIT_REASON_SAVED_DAYS_AGO",
+					daysSinceSaved: 10,
+				},
+				question &&
+					!question.resolvedAt && {
+						takeaway: takeawayWire(question),
+						reason: "REVISIT_REASON_OPEN_QUESTION",
+						daysSinceSaved: 12,
+					},
+				related && {
+					takeaway: takeawayWire(related),
+					reason: "REVISIT_REASON_RELATED_RECENT_READ",
+					daysSinceSaved: 14,
+					relatedArticleId: "01938e82-7c00-7a7b-9b10-000000000777",
+					relatedArticleTitle: "Chip supply chains",
+				},
+			].filter(Boolean);
+			res.setHeader("Content-Type", "application/json");
+			res.writeHead(200);
+			res.end(
+				JSON.stringify({
+					items,
+					selectorVersion: 1,
+					totalCount: takeawayStore.length,
+					totalCountCapped: false,
+				}),
+			);
+			return;
+		}
+
+		if (path === "/alt.reading.v1.ReadingService/ListTakeaways") {
+			const requested =
+				typeof body.pageSize === "number" && body.pageSize > 0
+					? body.pageSize
+					: 30;
+			const pageSize = Math.min(requested, 50);
+			const offset =
+				typeof body.pageToken === "string" && /^\d+$/.test(body.pageToken)
+					? Number(body.pageToken)
+					: 0;
+			const slice = takeawayStore.slice(offset, offset + pageSize);
+			const next = offset + pageSize;
+			res.setHeader("Content-Type", "application/json");
+			res.writeHead(200);
+			res.end(
+				JSON.stringify({
+					items: slice.map(takeawayWire),
+					nextPageToken: next < takeawayStore.length ? String(next) : "",
+				}),
+			);
+			return;
+		}
+
+		if (path === "/alt.reading.v1.ReadingService/HideTakeawayFromRevisit") {
+			const annotationId =
+				typeof body.annotationId === "string" ? body.annotationId.trim() : "";
+			res.setHeader("Content-Type", "application/json");
+			const target = takeawayStore.find((t) => t.annotationId === annotationId);
+			if (!target) {
+				res.writeHead(404);
+				res.end(
+					JSON.stringify({ code: "not_found", message: "takeaway not found" }),
+				);
+				return;
+			}
+			target.hiddenAt = target.hiddenAt ?? new Date().toISOString();
+			res.writeHead(200);
+			res.end(JSON.stringify({}));
+			return;
+		}
+
+		if (path === "/alt.reading.v1.ReadingService/ResolveTakeawayQuestion") {
+			const annotationId =
+				typeof body.annotationId === "string" ? body.annotationId.trim() : "";
+			res.setHeader("Content-Type", "application/json");
+			const target = takeawayStore.find((t) => t.annotationId === annotationId);
+			if (target?.stance !== "ANNOTATION_STANCE_QUESTION") {
+				res.writeHead(400);
+				res.end(
+					JSON.stringify({
+						code: "invalid_argument",
+						message: "annotation must be a question",
+					}),
+				);
+				return;
+			}
+			if (!target.resolvedAt) {
+				target.resolvedAt = new Date().toISOString();
+				target.resolutionNote =
+					typeof body.resolutionNote === "string" ? body.resolutionNote : "";
+			}
+			res.writeHead(200);
+			res.end(JSON.stringify({}));
+			return;
+		}
+
+		if (path === "/alt.reading.v1.ReadingService/ListArticleConnections") {
+			const articleId =
+				typeof body.articleId === "string" ? body.articleId.trim() : "";
+			res.setHeader("Content-Type", "application/json");
+			res.writeHead(200);
+			res.end(
+				JSON.stringify({
+					connections:
+						articleId === CONNECTIONS_ORIGIN_ARTICLE_ID ? connectionStore : [],
+				}),
+			);
+			return;
+		}
+
+		if (path === "/alt.reading.v1.ReadingService/JudgeArticleConnection") {
+			const origin =
+				typeof body.originArticleId === "string" ? body.originArticleId : "";
+			const target =
+				typeof body.targetArticleId === "string" ? body.targetArticleId : "";
+			const judgment = typeof body.judgment === "string" ? body.judgment : "";
+			res.setHeader("Content-Type", "application/json");
+			const row = connectionStore.find((c) => c.targetArticleId === target);
+			if (
+				origin !== CONNECTIONS_ORIGIN_ARTICLE_ID ||
+				!row ||
+				(judgment !== "CONNECTION_JUDGMENT_CONNECTED" &&
+					judgment !== "CONNECTION_JUDGMENT_NOT_CONNECTED")
+			) {
+				res.writeHead(400);
+				res.end(
+					JSON.stringify({
+						code: "invalid_argument",
+						message: "unknown connection or judgment",
+					}),
+				);
+				return;
+			}
+			row.judgment = judgment;
+			connectionJudgeCalls.push({
+				originArticleId: origin,
+				targetArticleId: target,
+				judgment,
+			});
+			res.writeHead(200);
+			res.end(JSON.stringify({}));
+			return;
+		}
+
+		if (path === "/__mock/connections/judgments") {
+			res.setHeader("Content-Type", "application/json");
+			res.writeHead(200);
+			res.end(JSON.stringify({ calls: [...connectionJudgeCalls] }));
+			return;
+		}
+
 		if (path === "/__mock/themes/reset") {
 			themesStore = createInitialThemesStore();
+			takeawayStore = buildTakeawaySeed();
+			connectionStore = buildConnectionFixtures();
+			connectionJudgeCalls.length = 0;
 			themeOpenedCalls.length = 0;
 			articleAnnotations.clear();
 			themeCurations.clear();

@@ -813,11 +813,13 @@ func TestPolicyAuth_ReadingThemesAndRecapSourcesAccess(t *testing.T) {
 				Name:  "alt-backend",
 				Token: backendToken,
 				AllowedMethods: map[string]bool{
-					"/services.sovereign.v1.KnowledgeSovereignService/ListReadingThemes":          true,
-					"/services.sovereign.v1.KnowledgeSovereignService/ListReadingSourcesInWindow": true,
-					"/services.sovereign.v1.KnowledgeSovereignService/ListReadingAnnotations":     true,
-					"/services.sovereign.v1.KnowledgeSovereignService/ListReadingThemeCurations":  true,
-					"/services.sovereign.v1.KnowledgeSovereignService/AppendKnowledgeEvent":       true,
+					"/services.sovereign.v1.KnowledgeSovereignService/ListReadingThemes":              true,
+					"/services.sovereign.v1.KnowledgeSovereignService/ListReadingSourcesInWindow":     true,
+					"/services.sovereign.v1.KnowledgeSovereignService/ListReadingAnnotations":         true,
+					"/services.sovereign.v1.KnowledgeSovereignService/ListReadingThemeCurations":      true,
+					"/services.sovereign.v1.KnowledgeSovereignService/ListReadingThemeIdsForArticles": true,
+					"/services.sovereign.v1.KnowledgeSovereignService/ListReadingConnections":         true,
+					"/services.sovereign.v1.KnowledgeSovereignService/AppendKnowledgeEvent":           true,
 				},
 				AllowedEvents: map[string]bool{
 					"reading.theme_opened.v1": true,
@@ -920,6 +922,56 @@ func TestPolicyAuth_ReadingThemesAndRecapSourcesAccess(t *testing.T) {
 		okCur.Header().Set("X-Alt-Backend-Token", validJWT)
 		_, err = client.ListReadingThemeCurations(context.Background(), okCur)
 		require.NoError(t, err)
+	})
+
+	t.Run("alt-backend ListReadingThemeIdsForArticles and ListReadingConnections enforce user JWT delegation", func(t *testing.T) {
+		wrongUserJWT := createTestBackendToken(t, jwtSigningKey, otherUserID, targetTenantID, jwtIssuer, jwtAudience, time.Hour)
+		validJWT := createTestBackendToken(t, jwtSigningKey, targetUserID, targetTenantID, jwtIssuer, jwtAudience, time.Hour)
+
+		noJWTThemes := connect.NewRequest(&sovereignv1.ListReadingThemeIdsForArticlesRequest{UserId: targetUserID})
+		noJWTThemes.Header().Set("Authorization", "Bearer "+backendToken)
+		_, err := client.ListReadingThemeIdsForArticles(context.Background(), noJWTThemes)
+		require.Error(t, err)
+		assert.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
+
+		wrongThemes := connect.NewRequest(&sovereignv1.ListReadingThemeIdsForArticlesRequest{UserId: targetUserID})
+		wrongThemes.Header().Set("Authorization", "Bearer "+backendToken)
+		wrongThemes.Header().Set("X-Alt-Backend-Token", wrongUserJWT)
+		_, err = client.ListReadingThemeIdsForArticles(context.Background(), wrongThemes)
+		require.Error(t, err)
+		assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+
+		okThemes := connect.NewRequest(&sovereignv1.ListReadingThemeIdsForArticlesRequest{UserId: targetUserID, ArticleIds: []string{uuid.NewString()}})
+		okThemes.Header().Set("Authorization", "Bearer "+backendToken)
+		okThemes.Header().Set("X-Alt-Backend-Token", validJWT)
+		_, err = client.ListReadingThemeIdsForArticles(context.Background(), okThemes)
+		require.NoError(t, err)
+
+		noJWTConn := connect.NewRequest(&sovereignv1.ListReadingConnectionsRequest{UserId: targetUserID, ThresholdVersion: 1})
+		noJWTConn.Header().Set("Authorization", "Bearer "+backendToken)
+		_, err = client.ListReadingConnections(context.Background(), noJWTConn)
+		require.Error(t, err)
+		assert.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
+
+		wrongConn := connect.NewRequest(&sovereignv1.ListReadingConnectionsRequest{UserId: targetUserID, ThresholdVersion: 1})
+		wrongConn.Header().Set("Authorization", "Bearer "+backendToken)
+		wrongConn.Header().Set("X-Alt-Backend-Token", wrongUserJWT)
+		_, err = client.ListReadingConnections(context.Background(), wrongConn)
+		require.Error(t, err)
+		assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+
+		okConn := connect.NewRequest(&sovereignv1.ListReadingConnectionsRequest{UserId: targetUserID, OriginArticleIds: []string{uuid.NewString()}, ThresholdVersion: 1})
+		okConn.Header().Set("Authorization", "Bearer "+backendToken)
+		okConn.Header().Set("X-Alt-Backend-Token", validJWT)
+		_, err = client.ListReadingConnections(context.Background(), okConn)
+		require.NoError(t, err)
+
+		// recap-worker is not granted the new methods.
+		recapConn := connect.NewRequest(&sovereignv1.ListReadingConnectionsRequest{UserId: targetUserID, ThresholdVersion: 1})
+		recapConn.Header().Set("Authorization", "Bearer "+recapToken)
+		_, err = client.ListReadingConnections(context.Background(), recapConn)
+		require.Error(t, err)
+		assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 	})
 
 	t.Run("alt-backend may append reading.theme_opened.v1 with user JWT", func(t *testing.T) {

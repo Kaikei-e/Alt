@@ -108,6 +108,60 @@ describe("ArticleCaptureBar", () => {
 			.not.toBeInTheDocument();
 	});
 
+	it("uses a ruled region with an 'Add a takeaway' heading and square stance segments, without a boxed composer", async () => {
+		render(ArticleCaptureBar, {
+			props: { articleId: ARTICLE_ID, articleTitle: "T" },
+		});
+		await settle();
+
+		await expect
+			.element(page.getByText("Add a takeaway", { exact: true }))
+			.toBeInTheDocument();
+		expect(page.getByText("Takeaway", { exact: true }).elements()).toHaveLength(
+			0,
+		);
+
+		await expect
+			.element(page.getByRole("heading", { level: 2, name: "Add a takeaway" }))
+			.toBeInTheDocument();
+
+		const bar = page.getByTestId("article-capture-bar").element();
+		expect(getComputedStyle(bar).borderTopWidth).toBe("1px");
+
+		const question = page.getByRole("button", { name: "Question" });
+		expect(question.element().getAttribute("aria-pressed")).toBe("false");
+		const rect = question.element().getBoundingClientRect();
+		expect(rect.height).toBeGreaterThanOrEqual(44);
+		expect(getComputedStyle(question.element()).borderRadius).toBe("0px");
+
+		await question.click();
+		expect(question.element().getAttribute("aria-pressed")).toBe("true");
+		expect(getComputedStyle(question.element()).backgroundColor).not.toBe(
+			"rgba(0, 0, 0, 0)",
+		);
+
+		const composer = page.getByTestId("article-capture-composer").element();
+		const quote = composer.querySelector("textarea");
+		const noteInput = composer.querySelector("input[type=text]");
+		expect(quote?.id).toBeTruthy();
+		expect(noteInput?.id).toBeTruthy();
+		expect(quote?.id).not.toBe("capture-excerpt");
+		expect(noteInput?.id).not.toBe("capture-note");
+		const cs = getComputedStyle(composer);
+		expect(cs.backgroundColor).toBe("rgba(0, 0, 0, 0)");
+		expect(cs.borderTopWidth).toBe("0px");
+	});
+
+	it("does not open the composer on its own", async () => {
+		render(ArticleCaptureBar, {
+			props: { articleId: ARTICLE_ID, articleTitle: "T" },
+		});
+		await settle();
+		expect(
+			page.getByTestId("article-capture-composer").elements(),
+		).toHaveLength(0);
+	});
+
 	it("renders nothing when articleId is not a valid UUID", async () => {
 		const { container } = render(ArticleCaptureBar, {
 			props: {
