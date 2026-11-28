@@ -11,21 +11,16 @@ RUN apt-get update \
 
 COPY --from=ghcr.io/astral-sh/uv:0.11.0 /uv /uvx /bin/
 
-ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
+ENV UV_COMPILE_BYTECODE=0 UV_LINK_MODE=copy
 
 COPY app/pyproject.toml app/uv.lock ./
 
 RUN uv venv
 
+# Dep-only sync + site-packages slimming stay cached while app source churns;
+# runtime loads app modules from /app via PYTHONPATH=/app.
 RUN --mount=type=cache,id=uv-news-creator,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-install-project --no-editable
-
-COPY app/main.py ./
-COPY app/news_creator ./news_creator
-COPY app/prompts ./prompts
-
-RUN --mount=type=cache,id=uv-news-creator,target=/root/.cache/uv \
-    uv sync --frozen --no-dev --no-editable
 
 RUN set -eux; \
     SITE="/app/.venv/lib/python3.14/site-packages"; \
@@ -55,6 +50,7 @@ RUN apt-get update \
 
 ENV PATH="/app/.venv/bin:$PATH" \
     VIRTUAL_ENV=/app/.venv \
+    PYTHONPATH=/app \
     LLM_SERVICE_URL=http://news-creator-backend:11435 \
     LOG_LEVEL=INFO \
     OMP_NUM_THREADS=1 \

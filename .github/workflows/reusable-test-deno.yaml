@@ -1,9 +1,7 @@
 name: Reusable Deno Test Workflow
 
-# Runs static checks (`lint` job via `./scripts/lint/run.sh`) and unit tests
-# (`test-deno` job via `deno test`) as independent jobs using the Deno version
-# pinned in each service's `.dvmrc`, so lint failures surface without blocking
-# unit test reporting.
+# Runs static checks (`./scripts/lint/run.sh`) and unit tests (`deno test`)
+# in a single job using the Deno version pinned in each service's `.dvmrc`.
 
 on:
   workflow_call:
@@ -25,9 +23,13 @@ permissions:
   contents: read
 
 jobs:
-  lint:
+  ci:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+
+    defaults:
+      run:
+        shell: bash
 
     steps:
       - name: Checkout (sparse)
@@ -46,41 +48,46 @@ jobs:
         with:
           deno-version-file: ${{ inputs.working-directory }}/.dvmrc
 
+      - name: Configure Deno cache directory
+        run: echo "DENO_DIR=$HOME/.cache/deno" >> "$GITHUB_ENV"
+
+      - name: Restore Deno cache
+        id: cache-deno
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/deno
+          key: deno-${{ runner.os }}-${{ inputs.working-directory }}-${{ hashFiles(format('{0}/deno.lock', inputs.working-directory), format('{0}/deno.json', inputs.working-directory)) }}
+          restore-keys: |
+            deno-${{ runner.os }}-${{ inputs.working-directory }}-
+
+      - name: Restore alt-harness binary cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            scripts/altharness/bin/alt-harness
+            scripts/altharness/bin/.alt-harness.stamp
+          key: alt-harness-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/altharness/**/*.go', 'scripts/altharness/go.mod', 'scripts/altharness/alt-harness') }}
+
+      - name: Deno env (diagnostics)
+        working-directory: ${{ inputs.working-directory }}
+        run: |
+          deno --version
+          ls -la
+
       - name: Lint
         env:
           PROJECT_DIR: ${{ inputs.working-directory }}
         run: ./scripts/lint/run.sh "$PROJECT_DIR"
 
-  test-deno:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-
-    defaults:
-      run:
-        shell: bash
-        working-directory: ${{ inputs.working-directory }}
-
-    steps:
-      - name: Checkout (sparse)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 1
-          persist-credentials: false
-          sparse-checkout: |
-            ${{ inputs.sparse-checkout }}
-          sparse-checkout-cone-mode: true
-
-      - name: Set up Deno
-        uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed  # v2.0.5
-        with:
-          deno-version-file: ${{ inputs.working-directory }}/.dvmrc
-
-      - name: Deno env (diagnostics)
-        run: |
-          deno --version
-          ls -la
-
       - name: Test
+        working-directory: ${{ inputs.working-directory }}
         env:
           TEST_COMMAND: ${{ inputs.test-command }}
         run: eval "$TEST_COMMAND"
+
+      - name: Save Deno cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache-deno.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/deno
+          key: deno-${{ runner.os }}-${{ inputs.working-directory }}-${{ hashFiles(format('{0}/deno.lock', inputs.working-directory), format('{0}/deno.json', inputs.working-directory)) }}

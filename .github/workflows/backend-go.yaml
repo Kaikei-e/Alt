@@ -29,8 +29,9 @@ on:
       - '.github/workflows/reusable-test-go.yaml'
       - '.github/workflows/reusable-go-quality-gates.yaml'
       - '.golangci.yml'
-      - 'scripts/lint/**'
-      - 'scripts/altharness/**'
+      - 'scripts/lint/go.sh'
+      - 'scripts/altharness/internal/lang/gosh.go'
+      - 'scripts/altharness/alt-harness'
       - '!**/CLAUDE.md'
       - '!**/AGENTS.md'
       - '!**/README.md'
@@ -46,8 +47,9 @@ on:
       - '.github/workflows/reusable-test-go.yaml'
       - '.github/workflows/reusable-go-quality-gates.yaml'
       - '.golangci.yml'
-      - 'scripts/lint/**'
-      - 'scripts/altharness/**'
+      - 'scripts/lint/go.sh'
+      - 'scripts/altharness/internal/lang/gosh.go'
+      - 'scripts/altharness/alt-harness'
       - '!**/CLAUDE.md'
       - '!**/AGENTS.md'
       - '!**/README.md'
@@ -117,12 +119,39 @@ jobs:
           sparse-checkout-cone-mode: true
 
       - name: Set up Go
+        id: setup-go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         with:
           go-version-file: 'alt-backend/app/go.mod'
           check-latest: true
-          cache: true
-          cache-dependency-path: 'alt-backend/app/go.sum'
+          # Disabled so integration does not collide with quality's non-race cache.
+          cache: false
+
+      - name: Go env
+        id: go-env
+        run: |
+          {
+            echo "gocache=$(go env GOCACHE)"
+            echo "gomodcache=$(go env GOMODCACHE)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Restore Go module cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ steps.go-env.outputs.gomodcache }}
+          key: go-mod-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-alt-backend-app-${{ hashFiles('alt-backend/app/go.sum', 'alt-backend/app/go.mod') }}
+          restore-keys: |
+            go-mod-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-alt-backend-app-
+
+      - name: Restore Go race build cache
+        id: cache-go-build-race
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ steps.go-env.outputs.gocache }}
+          key: go-build-race-integration-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-alt-backend-app-${{ github.sha }}
+          restore-keys: |
+            go-build-race-integration-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-alt-backend-app-
+            go-build-race-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-alt-backend-app-
 
       - name: Integration tests (real PostgreSQL + Atlas migrations)
         working-directory: alt-backend/app
@@ -135,6 +164,13 @@ jobs:
         # Naming the scope keeps that exclusion visible; reviving that package
         # is its own change, not a side effect of this one.
         run: go test -race -tags integration ./shared/driver/alt_db/... ./test_utils/pgtest/...
+
+      - name: Save Go race build cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache-go-build-race.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ steps.go-env.outputs.gocache }}
+          key: go-build-race-integration-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-alt-backend-app-${{ github.sha }}
 
   # M-001: govulncheck と gosec を SARIF として GitHub Code Scanning に
   # アップロードして PR 時点で依存 CVE / コードの脆弱性を検出する。

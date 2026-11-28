@@ -15,7 +15,7 @@ RUN apt-get update \
 # Pinned by digest per security-auditor F-001.
 COPY --from=ghcr.io/astral-sh/uv:0.11.0@sha256:e49fde5daf002023f0a2e2643861ce9ca8a8da5b73d0e6db83ef82ff99969baf /uv /uvx /bin/
 
-ENV UV_COMPILE_BYTECODE=1 \
+ENV UV_COMPILE_BYTECODE=0 \
     UV_LINK_MODE=copy \
     UV_NO_INSTALLER_METADATA=1 \
     UV_PYTHON_DOWNLOADS=0
@@ -24,15 +24,11 @@ COPY app/pyproject.toml app/uv.lock ./
 
 RUN uv venv
 
-# Dep-only layer: stays cached while source churns.
+# Dep-only + model + slim layers stay in builder depending solely on
+# pyproject.toml / uv.lock, so app source edits hit 100% cache on /app/.venv
+# and /opt/model-cache. Runtime imports app modules via WORKDIR/PYTHONPATH=/app.
 RUN --mount=type=cache,id=uv-tag-generator,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-install-project --no-editable --group ml
-
-# Source + project install.
-COPY app/ ./
-
-RUN --mount=type=cache,id=uv-tag-generator,target=/root/.cache/uv \
-    uv sync --frozen --no-dev --no-editable --group ml
 
 # unidic dictionary: the `unidic` pip package (pulled in by [ml]) ships
 # an empty dicdir/. fugashi.Tagger() prefers full `unidic` over the lite
@@ -109,6 +105,7 @@ RUN apt-get update \
 
 ENV PATH="/app/.venv/bin:$PATH" \
     VIRTUAL_ENV=/app/.venv \
+    PYTHONPATH=/app \
     NLTK_DATA=/home/appuser/nltk_data \
     HF_HOME=/home/appuser/.cache/huggingface \
     OMP_NUM_THREADS=1 \

@@ -12,11 +12,10 @@ on:
       - 'docker/otel-relay/**'
       - 'docker/inference-proxy/**'
       - '.github/workflows/sidecar-proxies-go.yaml'
-      - '.github/workflows/reusable-test-go.yaml'
-      - '.github/workflows/reusable-go-quality-gates.yaml'
       - '.golangci.yml'
-      - 'scripts/lint/**'
-      - 'scripts/altharness/**'
+      - 'scripts/lint/go.sh'
+      - 'scripts/altharness/internal/lang/gosh.go'
+      - 'scripts/altharness/alt-harness'
       - '!**/CLAUDE.md'
       - '!**/AGENTS.md'
       - '!**/README.md'
@@ -28,11 +27,10 @@ on:
       - 'docker/otel-relay/**'
       - 'docker/inference-proxy/**'
       - '.github/workflows/sidecar-proxies-go.yaml'
-      - '.github/workflows/reusable-test-go.yaml'
-      - '.github/workflows/reusable-go-quality-gates.yaml'
       - '.golangci.yml'
-      - 'scripts/lint/**'
-      - 'scripts/altharness/**'
+      - 'scripts/lint/go.sh'
+      - 'scripts/altharness/internal/lang/gosh.go'
+      - 'scripts/altharness/alt-harness'
       - '!**/CLAUDE.md'
       - '!**/AGENTS.md'
       - '!**/README.md'
@@ -43,109 +41,187 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  sidecar-proxy:
-    permissions:
-      contents: read
-    uses: ./.github/workflows/reusable-test-go.yaml
-    with:
-      working-directory: 'alt-backend/sidecar-proxy'
-      coverage-flags: 'sidecar-proxy'
-      use-local-persistent-cache: false
-      sparse-checkout: 'alt-backend/sidecar-proxy'
-
-  quality-sidecar-proxy:
-    permissions:
-      contents: read
-      security-events: write
-    uses: ./.github/workflows/reusable-go-quality-gates.yaml
-    with:
-      working-directory: 'alt-backend/sidecar-proxy'
-      upload-sarif: true
-
-  readonly-proxy:
-    permissions:
-      contents: read
-    uses: ./.github/workflows/reusable-test-go.yaml
-    with:
-      working-directory: 'docker/readonly-proxy'
-      coverage-flags: 'readonly-proxy'
-      use-local-persistent-cache: false
-      sparse-checkout: 'docker/readonly-proxy'
-
-  quality-readonly-proxy:
-    permissions:
-      contents: read
-      security-events: write
-    uses: ./.github/workflows/reusable-go-quality-gates.yaml
-    with:
-      working-directory: 'docker/readonly-proxy'
-      upload-sarif: true
-
-  otel-relay:
-    permissions:
-      contents: read
-    uses: ./.github/workflows/reusable-test-go.yaml
-    with:
-      working-directory: 'docker/otel-relay'
-      coverage-flags: 'otel-relay'
-      use-local-persistent-cache: false
-      sparse-checkout: 'docker/otel-relay'
-
-  quality-otel-relay:
-    permissions:
-      contents: read
-      security-events: write
-    uses: ./.github/workflows/reusable-go-quality-gates.yaml
-    with:
-      working-directory: 'docker/otel-relay'
-      # Explicit go-version retained alongside docker/otel-relay/go.mod.
-      go-version: '1.27.4'
-      upload-sarif: true
-
-  inference-proxy:
-    permissions:
-      contents: read
-    uses: ./.github/workflows/reusable-test-go.yaml
-    with:
-      working-directory: 'docker/inference-proxy'
-      coverage-flags: 'inference-proxy'
-      use-local-persistent-cache: false
-      sparse-checkout: 'docker/inference-proxy'
-
-  quality-inference-proxy:
-    permissions:
-      contents: read
-      security-events: write
-    uses: ./.github/workflows/reusable-go-quality-gates.yaml
-    with:
-      working-directory: 'docker/inference-proxy'
-      upload-sarif: true
-
-  quality-gate:
+  # Consolidates all 4 tiny proxy Go modules (38 Go files total, all pinned to
+  # the same Go toolchain) into one VM running both `go test -race ./...` and
+  # `./scripts/lint/run.sh` with a single checkout, Go setup, and tool cache.
+  ci:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    needs:
-      - sidecar-proxy
-      - quality-sidecar-proxy
-      - readonly-proxy
-      - quality-readonly-proxy
-      - otel-relay
-      - quality-otel-relay
-      - inference-proxy
-      - quality-inference-proxy
-    if: always()
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write
+    defaults:
+      run:
+        shell: bash
     steps:
-      - name: Check all jobs passed
+      - name: Checkout (sparse)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+          sparse-checkout: |
+            alt-backend/sidecar-proxy
+            docker/readonly-proxy
+            docker/otel-relay
+            docker/inference-proxy
+            scripts/lint
+            scripts/altharness
+          sparse-checkout-cone-mode: true
+
+      - name: Set up Go
+        id: setup-go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: 'alt-backend/sidecar-proxy/go.mod'
+          check-latest: true
+          cache: false
+
+      - name: Go env
+        id: go-env
         run: |
-          if [ "${{ needs.sidecar-proxy.result }}" != "success" ] || \
-             [ "${{ needs.quality-sidecar-proxy.result }}" != "success" ] || \
-             [ "${{ needs.readonly-proxy.result }}" != "success" ] || \
-             [ "${{ needs.quality-readonly-proxy.result }}" != "success" ] || \
-             [ "${{ needs.otel-relay.result }}" != "success" ] || \
-             [ "${{ needs.quality-otel-relay.result }}" != "success" ] || \
-             [ "${{ needs.inference-proxy.result }}" != "success" ] || \
-             [ "${{ needs.quality-inference-proxy.result }}" != "success" ]; then
-            echo "One or more quality gates failed"
-            exit 1
-          fi
-          echo "All quality gates passed"
+          {
+            echo "gocache=$(go env GOCACHE)"
+            echo "gomodcache=$(go env GOMODCACHE)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Restore Go module cache
+        id: cache-go-mod
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ steps.go-env.outputs.gomodcache }}
+          key: go-mod-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-sidecar-proxies-${{ hashFiles('alt-backend/sidecar-proxy/go.*', 'docker/readonly-proxy/go.*', 'docker/otel-relay/go.*', 'docker/inference-proxy/go.*') }}
+          restore-keys: |
+            go-mod-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-sidecar-proxies-
+
+      - name: Restore Go race build cache
+        id: cache-go-build-race
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ steps.go-env.outputs.gocache }}
+          key: go-build-race-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-sidecar-proxies-${{ github.sha }}
+          restore-keys: |
+            go-build-race-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-sidecar-proxies-
+
+      - name: Cache Go lint tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/alt-lint
+          key: alt-lint-go-${{ runner.os }}-go-${{ steps.setup-go.outputs.go-version }}-golangci-v2.14.0-govulncheck-v1.6.0
+
+      - name: Restore golangci-lint cache
+        id: cache-golangci-lint
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/golangci-lint
+          key: golangci-lint-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-sidecar-proxies-${{ github.sha }}
+          restore-keys: |
+            golangci-lint-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-sidecar-proxies-
+
+      - name: Restore alt-harness binary cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            scripts/altharness/bin/alt-harness
+            scripts/altharness/bin/.alt-harness.stamp
+          key: alt-harness-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/altharness/**/*.go', 'scripts/altharness/go.mod', 'scripts/altharness/alt-harness') }}
+
+      - name: Test all proxy modules
+        env:
+          CGO_ENABLED: "1"
+        run: |
+          for dir in \
+            alt-backend/sidecar-proxy \
+            docker/readonly-proxy \
+            docker/otel-relay \
+            docker/inference-proxy; do
+            echo "==> go test -race ./... (${dir})"
+            (cd "$dir" && go test -race ./...)
+          done
+
+      - name: Run Go quality gates for all proxy modules
+        run: |
+          for dir in \
+            alt-backend/sidecar-proxy \
+            docker/readonly-proxy \
+            docker/otel-relay \
+            docker/inference-proxy; do
+            echo "==> ./scripts/lint/run.sh ${dir}"
+            ./scripts/lint/run.sh "$dir"
+          done
+
+      - name: Save Go module cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache-go-mod.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ steps.go-env.outputs.gomodcache }}
+          key: go-mod-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-sidecar-proxies-${{ hashFiles('alt-backend/sidecar-proxy/go.*', 'docker/readonly-proxy/go.*', 'docker/otel-relay/go.*', 'docker/inference-proxy/go.*') }}
+
+      - name: Save Go race build cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache-go-build-race.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ steps.go-env.outputs.gocache }}
+          key: go-build-race-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-sidecar-proxies-${{ github.sha }}
+
+      - name: Save golangci-lint cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache-golangci-lint.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/golangci-lint
+          key: golangci-lint-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-sidecar-proxies-${{ github.sha }}
+
+      - name: Upload SARIF (gosec - sidecar-proxy)
+        if: ${{ always() && hashFiles('alt-backend/sidecar-proxy/_reports/gosec.sarif') != '' }}
+        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea  # v4.39.4
+        with:
+          sarif_file: alt-backend/sidecar-proxy/_reports/gosec.sarif
+          category: gosec-sidecar-proxy
+
+      - name: Upload SARIF (govulncheck - sidecar-proxy)
+        if: ${{ always() && hashFiles('alt-backend/sidecar-proxy/_reports/govulncheck.sarif') != '' }}
+        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea  # v4.39.4
+        with:
+          sarif_file: alt-backend/sidecar-proxy/_reports/govulncheck.sarif
+          category: govulncheck-sidecar-proxy
+
+      - name: Upload SARIF (gosec - readonly-proxy)
+        if: ${{ always() && hashFiles('docker/readonly-proxy/_reports/gosec.sarif') != '' }}
+        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea  # v4.39.4
+        with:
+          sarif_file: docker/readonly-proxy/_reports/gosec.sarif
+          category: gosec-readonly-proxy
+
+      - name: Upload SARIF (govulncheck - readonly-proxy)
+        if: ${{ always() && hashFiles('docker/readonly-proxy/_reports/govulncheck.sarif') != '' }}
+        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea  # v4.39.4
+        with:
+          sarif_file: docker/readonly-proxy/_reports/govulncheck.sarif
+          category: govulncheck-readonly-proxy
+
+      - name: Upload SARIF (gosec - otel-relay)
+        if: ${{ always() && hashFiles('docker/otel-relay/_reports/gosec.sarif') != '' }}
+        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea  # v4.39.4
+        with:
+          sarif_file: docker/otel-relay/_reports/gosec.sarif
+          category: gosec-otel-relay
+
+      - name: Upload SARIF (govulncheck - otel-relay)
+        if: ${{ always() && hashFiles('docker/otel-relay/_reports/govulncheck.sarif') != '' }}
+        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea  # v4.39.4
+        with:
+          sarif_file: docker/otel-relay/_reports/govulncheck.sarif
+          category: govulncheck-otel-relay
+
+      - name: Upload SARIF (gosec - inference-proxy)
+        if: ${{ always() && hashFiles('docker/inference-proxy/_reports/gosec.sarif') != '' }}
+        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea  # v4.39.4
+        with:
+          sarif_file: docker/inference-proxy/_reports/gosec.sarif
+          category: gosec-inference-proxy
+
+      - name: Upload SARIF (govulncheck - inference-proxy)
+        if: ${{ always() && hashFiles('docker/inference-proxy/_reports/govulncheck.sarif') != '' }}
+        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea  # v4.39.4
+        with:
+          sarif_file: docker/inference-proxy/_reports/govulncheck.sarif
+          category: govulncheck-inference-proxy

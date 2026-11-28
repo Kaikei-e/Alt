@@ -6,8 +6,9 @@ on:
       - main
     paths:
       - "metrics/**"
-      - "scripts/lint/**"
-      - "scripts/altharness/**"
+      - "scripts/lint/python.sh"
+      - "scripts/altharness/internal/lang/python.go"
+      - "scripts/altharness/alt-harness"
       - ".github/workflows/metrics-workflow.yaml"
       - ".github/workflows/reusable-test-python.yaml"
       - "!**/CLAUDE.md"
@@ -18,8 +19,9 @@ on:
       - main
     paths:
       - "metrics/**"
-      - "scripts/lint/**"
-      - "scripts/altharness/**"
+      - "scripts/lint/python.sh"
+      - "scripts/altharness/internal/lang/python.go"
+      - "scripts/altharness/alt-harness"
       - ".github/workflows/metrics-workflow.yaml"
       - ".github/workflows/reusable-test-python.yaml"
       - "!**/CLAUDE.md"
@@ -35,40 +37,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
-    name: Test
+  ci:
+    name: Test and Lint
     uses: ./.github/workflows/reusable-test-python.yaml
     with:
       working-directory: metrics
       python-version: "3.14"
       sparse-checkout: metrics
-      job-type: test
-      test-command: "pytest -v --cov=alt_metrics --cov-report=xml --cov-report=term-missing --junit-xml=tests/results.xml"
+      job-type: all
+      test-command: "pytest -v --no-cov"
       coverage-flags: "metrics"
-
-  lint:
-    name: Lint
-    uses: ./.github/workflows/reusable-test-python.yaml
-    with:
-      working-directory: metrics
-      python-version: "3.14"
-      sparse-checkout: metrics
-      job-type: lint
-
-  quality-gate:
-    name: Quality Gate
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    needs: [test, lint]
-    if: always()
-    steps:
-      - name: Check all jobs passed
-        run: |
-          if [[ "${{ needs.test.result }}" != "success" ]] || \
-             [[ "${{ needs.lint.result }}" != "success" ]]; then
-            echo "::error::Quality gate failed"
-            echo "Test: ${{ needs.test.result }}"
-            echo "Lint: ${{ needs.lint.result }}"
-            exit 1
-          fi
-          echo "All quality checks passed!"

@@ -26,12 +26,14 @@ RUN --mount=type=cache,id=bun-alt-frontend-sv,target=/root/.bun/install/cache \
 # status 0 before the adapter writes /app/build.
 FROM node:24.21.0-alpine@sha256:ebfe2f90462722a7a4de65e91990e97fe0d401c70e0e762c5b53302f905ec1c1 AS builder
 WORKDIR /app
-# Stable SvelteKit app version (see vite.config.ts). CI passes the commit SHA;
-# .git is dockerignored, so without this the build falls back to a timestamp.
-ARG GIT_COMMIT_SHA=""
-ENV GIT_COMMIT_SHA=${GIT_COMMIT_SHA}
 COPY --link --from=install /temp/dev/node_modules ./node_modules
 COPY --link . .
+# Stable SvelteKit app version (see vite.config.ts). Placed after COPY layers
+# so commit-SHA changes do not invalidate COPY cache across commits. CI passes
+# the commit SHA; .git is dockerignored, so without this the build falls back
+# to a timestamp.
+ARG GIT_COMMIT_SHA=""
+ENV GIT_COMMIT_SHA=${GIT_COMMIT_SHA}
 ENV NODE_ENV=production
 RUN --mount=type=cache,id=vite-alt-frontend-sv,target=/app/node_modules/.vite \
     --mount=type=cache,id=sveltekit-alt-frontend-sv,target=/app/.svelte-kit \

@@ -14,12 +14,21 @@ compose.yaml
 
 # Tests
 tests/
+src/test/
+**/*.test.ts
+**/*.spec.ts
+**/*.test.js
+**/*.spec.js
 playwright.config.ts
 playwright-report/
 test-results/
 
 # Documentation
 CLAUDE.md
+AGENTS.md
+**/CLAUDE.md
+**/AGENTS.md
+**/README.md
 
 # Logs & analysis
 *.log

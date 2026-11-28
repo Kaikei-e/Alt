@@ -30,9 +30,11 @@ the image name instead would give each of them a cold cache.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import yaml
@@ -40,6 +42,20 @@ import yaml
 ROOT = Path(__file__).resolve().parents[3]
 SUITES_YAML = ROOT / "e2e" / "playwright" / "suites.yaml"
 SERVICES_YAML = ROOT / "services.yaml"
+
+# Any change to these shared build-wiring files invalidates selective image
+# reuse and forces a full rebuild of every image in the workflow.
+GLOBAL_REBUILD_FILES = frozenset(
+    {
+        "services.yaml",
+        "e2e/playwright/suites.yaml",
+        "e2e/playwright/_lib/build-images.py",
+        ".github/workflows/e2e-playwright.yml",
+    }
+)
+
+PULL_MAX_ATTEMPTS = 3
+PULL_BACKOFF_SECS = 5
 
 
 class BuildError(RuntimeError):
@@ -56,6 +72,154 @@ def load(path: Path) -> dict:
 
 def service_index(registry: dict) -> dict[str, dict]:
     return {entry["name"]: entry for entry in registry.get("services", [])}
+
+
+def image_watch_paths(
+    image: str,
+    suites: dict,
+    services: dict[str, dict],
+) -> tuple[list[str], bool]:
+    """Return (repo-relative prefixes/files, is_stub) for an image.
+
+    Stubs are never published to GHCR `:main`, so callers must always build them
+    from the working tree (unless already preloaded via `--skip-images`).
+    """
+    stub = (suites.get("stubs") or {}).get(image)
+    if stub is not None:
+        return [str(stub["context"]).strip("/")], True
+    entry = services.get(image)
+    if entry is not None:
+        spec = entry.get("build") or {}
+        paths = [str(spec.get("dir", image)).strip("/")]
+        declared = spec.get("dockerfile")
+        if declared:
+            declared_clean = str(declared).strip("/")
+            if declared_clean not in paths:
+                paths.append(declared_clean)
+        return paths, False
+    raise BuildError(
+        f"image '{image}' is neither a service in services.yaml nor a stub in "
+        f"{SUITES_YAML.relative_to(ROOT)}. Add it to one of them."
+    )
+
+
+def resolve_changed_images(
+    changed_files: list[str] | None,
+    suites: dict,
+    services: dict[str, dict],
+    candidate_images: set[str] | None = None,
+) -> tuple[set[str], bool]:
+    """Resolve which candidate images must be built from the working tree.
+
+    Returns `(images_to_build, build_all)`. When `changed_files` is `None` (diff
+    unavailable, force-push, or `workflow_dispatch`) or touches a global
+    build-wiring file, fails safe with `build_all = True`.
+    """
+    if candidate_images is None:
+        candidate_images = {
+            img
+            for entry in (suites.get("suites") or {}).values()
+            for img in ((entry or {}).get("images") or [])
+        }
+    if changed_files is None:
+        return set(candidate_images), True
+
+    normalized = [f.strip().lstrip("./") for f in changed_files if f.strip()]
+    if any(f in GLOBAL_REBUILD_FILES for f in normalized):
+        return set(candidate_images), True
+
+    changed: set[str] = set()
+    for image in candidate_images:
+        watch_paths, is_stub = image_watch_paths(image, suites, services)
+        if is_stub:
+            changed.add(image)
+            continue
+        if any(
+            path == watch or path.startswith(f"{watch}/")
+            for path in normalized
+            for watch in watch_paths
+        ):
+            changed.add(image)
+    return changed, False
+
+
+def parse_image_list(raw: str | None) -> tuple[set[str], bool]:
+    """Parse a JSON array, comma-separated list, or '*' wildcard (raw or JSON-quoted)."""
+    if raw is None or not raw.strip():
+        return set(), False
+    text = raw.strip()
+    if text == "*":
+        return set(), True
+    if text.startswith('"'):
+        try:
+            parsed_str = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise BuildError(f"invalid JSON image list {raw!r}: {exc}") from exc
+        if parsed_str == "*":
+            return set(), True
+        if isinstance(parsed_str, str):
+            return {item.strip() for item in parsed_str.split(",") if item.strip()}, False
+        raise BuildError(f"expected JSON string or array for image list, got {type(parsed_str).__name__}")
+    if text.startswith("["):
+        try:
+            parsed = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise BuildError(f"invalid JSON image list {raw!r}: {exc}") from exc
+        if not isinstance(parsed, list):
+            raise BuildError(f"expected JSON array for image list, got {type(parsed).__name__}")
+        return {str(item).strip() for item in parsed if str(item).strip()}, False
+    return {item.strip() for item in text.split(",") if item.strip()}, False
+
+
+def pull_and_tag(image: str, tag: str, owner: str, dry_run: bool = False) -> bool:
+    """Pull an unchanged service image from GHCR `:main` and tag it as `:{tag}`.
+
+    Returns False on pull/tag failure so the caller can transparently fall back
+    to building from source.
+    """
+    source_ref = f"ghcr.io/{owner}/alt-{image}:main"
+    target_ref = f"ghcr.io/{owner}/alt-{image}:{tag}"
+    pull_cmd = ["docker", "pull", source_ref]
+    tag_cmd = ["docker", "tag", source_ref, target_ref]
+
+    if dry_run:
+        print(f"==> {' '.join(pull_cmd)}", file=sys.stderr)
+        print(f"==> {' '.join(tag_cmd)}", file=sys.stderr)
+        return True
+
+    pulled = False
+    for attempt in range(1, PULL_MAX_ATTEMPTS + 1):
+        print(f"==> {' '.join(pull_cmd)}", file=sys.stderr)
+        result = subprocess.run(pull_cmd, cwd=ROOT, check=False)
+        if result.returncode == 0:
+            pulled = True
+            break
+        if attempt < PULL_MAX_ATTEMPTS:
+            delay = attempt * PULL_BACKOFF_SECS
+            print(
+                f"docker pull {source_ref} attempt {attempt}/{PULL_MAX_ATTEMPTS} failed; "
+                f"retrying in {delay}s",
+                file=sys.stderr,
+            )
+            time.sleep(delay)
+
+    if not pulled:
+        print(
+            f"warning: could not pull {source_ref}; falling back to building '{image}' from source",
+            file=sys.stderr,
+        )
+        return False
+
+    print(f"==> {' '.join(tag_cmd)}", file=sys.stderr)
+    tag_result = subprocess.run(tag_cmd, cwd=ROOT, check=False)
+    if tag_result.returncode != 0:
+        print(
+            f"warning: could not tag {source_ref} -> {target_ref}; "
+            f"falling back to building '{image}' from source",
+            file=sys.stderr,
+        )
+        return False
+    return True
 
 
 def discover_dockerfile(directory: Path, name: str) -> Path:
@@ -145,7 +309,15 @@ def build_command(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("suite", help="a key under `suites:` in e2e/playwright/suites.yaml")
+    parser.add_argument(
+        "suite",
+        nargs="?",
+        help="a key under `suites:` in e2e/playwright/suites.yaml",
+    )
+    parser.add_argument(
+        "--images",
+        help="explicit comma-separated or JSON list of image names to build/print (instead of a suite)",
+    )
     parser.add_argument(
         "--dry-run",
         action="store_true",
@@ -161,7 +333,23 @@ def main() -> int:
             "that built them"
         ),
     )
+    parser.add_argument(
+        "--changed-files",
+        help="newline-separated file of changed repo paths ('-' for stdin); unchanged services pull :main",
+    )
+    parser.add_argument(
+        "--changed-images",
+        help="JSON array, comma-separated list, or '*' of images to build from source; others pull :main",
+    )
+    parser.add_argument(
+        "--skip-images",
+        help="JSON array or comma-separated list of images already loaded into the daemon to skip",
+    )
     args = parser.parse_args()
+
+    if bool(args.suite) == bool(args.images):
+        print("specify either <suite> or --images, not both/neither", file=sys.stderr)
+        return 2
 
     tag = os.environ.get("IMAGE_TAG", "ci")
     owner = os.environ.get("GHCR_OWNER", "kaikei-e")
@@ -170,22 +358,63 @@ def main() -> int:
     suites = load(SUITES_YAML)
     services = service_index(load(SERVICES_YAML))
 
-    entry = suites.get("suites", {}).get(args.suite)
-    if entry is None:
-        known = ", ".join(sorted(suites.get("suites", {})))
-        print(f"unknown suite '{args.suite}'. Known suites: {known}", file=sys.stderr)
-        return 2
+    if args.images:
+        raw_images = args.images.strip()
+        if raw_images.startswith("["):
+            parsed = json.loads(raw_images)
+            images = [str(item).strip() for item in parsed if str(item).strip()]
+        else:
+            images = [item.strip() for item in raw_images.split(",") if item.strip()]
+    else:
+        entry = suites.get("suites", {}).get(args.suite)
+        if entry is None:
+            known = ", ".join(sorted(suites.get("suites", {})))
+            print(f"unknown suite '{args.suite}'. Known suites: {known}", file=sys.stderr)
+            return 2
+        images = list(entry.get("images") or [])
 
-    images = entry.get("images", [])
     if not images:
-        print(f"suite '{args.suite}' declares no images to build", file=sys.stderr)
+        label = f"suite '{args.suite}'" if args.suite else "--images"
+        print(f"{label} declares no images to build", file=sys.stderr)
         return 0
 
     if args.print_images:
         print(" ".join(f"ghcr.io/{owner}/alt-{image}:{tag}" for image in images))
         return 0
 
+    skip_set, _ = parse_image_list(args.skip_images)
+
+    selective = args.changed_images is not None or args.changed_files is not None
+    build_all = not selective
+    changed_set: set[str] = set()
+    if args.changed_images is not None:
+        changed_set, build_all = parse_image_list(args.changed_images)
+    elif args.changed_files is not None:
+        if args.changed_files == "-":
+            changed_lines: list[str] | None = sys.stdin.read().splitlines()
+        else:
+            try:
+                changed_lines = Path(args.changed_files).read_text(encoding="utf-8").splitlines()
+            except OSError as exc:
+                print(
+                    f"warning: cannot read {args.changed_files} ({exc}); building all images",
+                    file=sys.stderr,
+                )
+                changed_lines = None
+        changed_set, build_all = resolve_changed_images(
+            changed_lines, suites, services, set(images)
+        )
+
     for image in images:
+        if image in skip_set:
+            print(f"==> skipping '{image}' (already loaded from shared artifact)", file=sys.stderr)
+            continue
+
+        _, is_stub = image_watch_paths(image, suites, services)
+        need_build = build_all or is_stub or (image in changed_set)
+        if not need_build and pull_and_tag(image, tag, owner, dry_run=args.dry_run):
+            continue
+
         command = build_command(image, suites, services, tag, owner, use_cache)
         print(f"==> {' '.join(command)}", file=sys.stderr)
         if args.dry_run:

@@ -9,6 +9,19 @@ on:
       - 'specs/**'
       - '.claude/**'
       - '.agents/**'
+      - '.codex/**'
+      - 'scripts/altharness/**'
+      - 'scripts/lint/**'
+      - 'scripts/tests/**'
+      - 'tests/**'
+      - 'e2e/**'
+      - 'observability/**'
+      - 'deploy/**'
+      - 'docdag.yaml'
+      - '.github/dependabot.yml'
+      - '.github/CODEOWNERS'
+      - '.github/codeql/**'
+      - '.github/workflows/scripts/**'
       - '**/CLAUDE.md'
       - '**/AGENTS.md'
       - '**/README.md'
@@ -19,6 +32,19 @@ on:
       - 'specs/**'
       - '.claude/**'
       - '.agents/**'
+      - '.codex/**'
+      - 'scripts/altharness/**'
+      - 'scripts/lint/**'
+      - 'scripts/tests/**'
+      - 'tests/**'
+      - 'e2e/**'
+      - 'observability/**'
+      - 'deploy/**'
+      - 'docdag.yaml'
+      - '.github/dependabot.yml'
+      - '.github/CODEOWNERS'
+      - '.github/codeql/**'
+      - '.github/workflows/scripts/**'
       - '**/CLAUDE.md'
       - '**/AGENTS.md'
       - '**/README.md'
@@ -34,8 +60,8 @@ permissions:
 
 jobs:
   changes:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
     outputs:
       matrix: ${{ steps.set-matrix.outputs.matrix }}
       has_changes: ${{ steps.set-matrix.outputs.has_changes }}
@@ -238,35 +264,55 @@ jobs:
             fi
           fi
 
-          # Shared-paths escape hatch: a change to any file outside a
-          # specific service directory can still affect every service.
-          # Examples: shared proto definitions, docker base images,
-          # docker-build.yaml itself, Go workspace pinning. Paths that
-          # are intentionally excluded:
-          #   - compose/compose.staging.yaml (E2E stack only; production
-          #     rebuild not required when staging profiles change)
-          #   - docs/, README, tests outside service dirs, etc.
+          # Shared-paths escape hatch: only changes to this workflow file
+          # itself force a full rebuild of every service.
+          # Intentionally excluded:
+          #   - compose/*, proto/*, go.work, go.work.sum: every build runs
+          #     with `context: ./<matrix.dir>` and never reads files
+          #     outside its service directory (regenerated proto stubs land
+          #     inside each affected service's BUILD_DIR directly).
+          #   - docker/*: infra images (docker/{inference-proxy,otel-relay,
+          #     readonly-proxy}) are matched individually via BUILD_DIR below.
           if [[ "$BUILD_ALL" != "true" && -n "$CHANGED_FILES" ]]; then
             while IFS= read -r file; do
               [[ -z "$file" ]] && continue
               case "$file" in
-                compose/compose.staging.yaml)
-                  ;;   # staging-only — not a production trigger
-                compose/*|docker/*|proto/*|go.work|go.work.sum|.github/workflows/docker-build.yaml)
+                .github/workflows/docker-build.yaml)
                   BUILD_ALL=true
                   break ;;
               esac
             done <<< "$CHANGED_FILES"
             if [[ "$BUILD_ALL" == "true" ]]; then
-              echo "Shared-path change detected — rebuilding all services."
+              echo "Workflow change detected — rebuilding all services."
             fi
           fi
 
+          # Non-runtime files under a service's BUILD_DIR that do not affect
+          # the container image on pull_request (push: false). Keep
+          # tests/data/golden_classification.json (baked by recap-worker) and
+          # build-input README.md files (recap-subworker, acolyte-orchestrator)
+          # treated as runtime.
+          is_non_runtime_file() {
+            local dir="$1"
+            local rel="$2"
+            case "$dir/$rel" in
+              recap-subworker/README.md|acolyte-orchestrator/README.md)
+                return 1 ;;
+            esac
+            case "$rel" in
+              tests/data/golden_classification.json|*/tests/data/golden_classification.json)
+                return 1 ;;
+              *_test.go|tests/*|*/tests/*|src/test/*|pacts/*|*/pacts/*|*.md|*.test.ts|*.spec.ts|*.test.js|*.spec.js)
+                return 0 ;;
+            esac
+            return 1
+          }
+
           # Matrix entries are objects, not bare names: the build job needs
           # the source directory and Dockerfile separately from the image
-          # name now that alt-backend/ produces three images. Change
+          # name now that alt-backend/ produces four images. Change
           # detection keys on BUILD_DIR for the same reason — a commit
-          # touching alt-backend/ must rebuild all three.
+          # touching alt-backend/ must rebuild all four.
           emit() {
             local svc="$1"
             local dir="${BUILD_DIR[$svc]:-$svc}"
@@ -279,10 +325,32 @@ jobs:
             for svc in "${SERVICES[@]}"; do
               emit "$svc"
             done
-          else
+          elif [[ -n "$CHANGED_FILES" ]]; then
             for svc in "${SERVICES[@]}"; do
-              if echo "$CHANGED_FILES" | grep -q "^${BUILD_DIR[$svc]:-$svc}/"; then
+              dir="${BUILD_DIR[$svc]:-$svc}"
+              has_dir_change=false
+              has_runtime_change=false
+              while IFS= read -r file; do
+                if [[ "$file" != "$dir/"* ]]; then
+                  continue
+                fi
+                has_dir_change=true
+                # On push (e.g. main), always emit any changed service so
+                # :sha-<sha> is guaranteed published on GHCR for deploy.
+                if [[ "$GITHUB_EVENT_NAME" != "pull_request" ]]; then
+                  has_runtime_change=true
+                  break
+                fi
+                rel="${file#"$dir/"}"
+                if ! is_non_runtime_file "$dir" "$rel"; then
+                  has_runtime_change=true
+                  break
+                fi
+              done <<< "$CHANGED_FILES"
+              if [[ "$has_runtime_change" == "true" ]]; then
                 emit "$svc"
+              elif [[ "$has_dir_change" == "true" ]]; then
+                echo "Skipping $svc on pull_request (only non-runtime test/doc/pact files changed under $dir/)"
               fi
             done
           fi
@@ -405,24 +473,22 @@ jobs:
           build-args: |
             GIT_COMMIT_SHA=${{ github.sha }}
             ${{ matrix.binary && format('BINARY={0}', matrix.binary) || '' }}
-          # Registry cache: 常時 read/write 可 (GHCR ACL で保護)。
-          # GHA cache: public repo だと fork PR から読める仕様のため、cache-from/to
-          # とも main branch への push イベント限定。PR ビルドは registry のみ参照。
-          # OWASP A08 / CWE-494 (cache poisoning) 対策。
+          # Registry cache: 常時 read 可 (GHCR ACL で保護)、write は main branch の
+          # push イベント限定。PR ビルドは registry からの read のみ行い、キャッシュ汚染
+          # (OWASP A08 / CWE-494) を防ぐ。
           #
           # 2 本目の registry ref は「1 ディレクトリ = 複数イメージ」用。
-          # alt-harvester / alt-data-hub は alt-backend と同一 Dockerfile を
-          # 使い、`go mod download` レイヤは ARG BINARY より前にあるので 3
-          # イメージで digest が一致する。dir と同名のサービス
-          # (= alt-backend) の buildcache を read しておくと、その依存レイヤ
-          # が確実に温まる。write は自分の ref にのみ行うので相互汚染はない。
+          # alt-harvester / alt-data-hub / alt-notifier は alt-backend と同一
+          # Dockerfile を使い、`go mod download` レイヤは ARG BINARY より前にあるので
+          # 全イメージで digest が一致する。dir と同名のサービス (= alt-backend) の
+          # buildcache を read しておくと、その依存レイヤが確実に温まる。write は
+          # 自分の ref にのみ行うので相互汚染はない。
           # Infra images under docker/<name> are skipped: their dir is not a
           # service name, so alt-<dir> would be a ref nothing ever writes.
           cache-from: |
             type=registry,ref=ghcr.io/${{ steps.repo.outputs.owner }}/alt-${{ matrix.service }}:buildcache
             ${{ (matrix.dir != matrix.service && !contains(matrix.dir, '/')) && format('type=registry,ref=ghcr.io/{0}/alt-{1}:buildcache', steps.repo.outputs.owner, matrix.dir) || '' }}
-            ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && format('type=gha,scope={0}', matrix.service) || '' }}
-          cache-to: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && format('type=registry,ref=ghcr.io/{0}/alt-{1}:buildcache,mode=max', steps.repo.outputs.owner, matrix.service) || '' }}
+          cache-to: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && format('type=registry,ref=ghcr.io/{0}/alt-{1}:buildcache,mode=max,compression=zstd,oci-mediatypes=true', steps.repo.outputs.owner, matrix.service) || '' }}
 
       - name: Enforce image-size budget and smoke-check core imports
         if: contains(fromJSON('["recap-subworker","news-creator","recap-evaluator","tag-generator","recap-worker","tts-speaker"]'), matrix.service) && github.event_name == 'push' && github.ref == 'refs/heads/main'

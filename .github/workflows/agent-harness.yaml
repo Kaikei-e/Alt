@@ -36,6 +36,26 @@ jobs:
           check-latest: true
           cache: false
 
+      - name: Restore Go build and module cache
+        id: cache-go
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-harness-${{ runner.os }}-${{ runner.arch }}-go1.27.4-${{ hashFiles('scripts/altharness/**/*.go', 'scripts/altharness/go.mod') }}
+          restore-keys: |
+            go-harness-${{ runner.os }}-${{ runner.arch }}-go1.27.4-
+
+      - name: Restore alt-harness binary
+        id: cache-altharness
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            scripts/altharness/bin/alt-harness
+            scripts/altharness/bin/.alt-harness.stamp
+          key: alt-harness-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/altharness/**/*.go', 'scripts/altharness/go.mod', 'scripts/altharness/alt-harness') }}
+
       - name: Resolve pinned buf version
         id: buf_version
         run: |
@@ -50,12 +70,21 @@ jobs:
           version: ${{ steps.buf_version.outputs.version }}
 
       - name: Set up Python
+        id: setup-python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.14"
 
+      - name: Cache pip downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: pip-agent-harness-${{ runner.os }}-${{ runner.arch }}-py${{ steps.setup-python.outputs.python-version }}-${{ hashFiles('.github/workflows/agent-harness.yaml') }}
+          restore-keys: |
+            pip-agent-harness-${{ runner.os }}-${{ runner.arch }}-py${{ steps.setup-python.outputs.python-version }}-
+
       - name: Install corpus and harness check tools
-        # The Go race tests below run the real corpus (ast-grep, pyrefly) and
+        # The harness checks below run the real corpus (ast-grep, pyrefly) and
         # the pytest-rand runner (pytest), so these must be installed first.
         # Remove any adjacent `sg` shim installed by ast-grep-cli so /usr/bin/sg
         # is never shadowed.
@@ -70,7 +99,15 @@ jobs:
             exit 1
           fi
 
+      - name: Cache news-creator runtime venv
+        id: cache-nc-venv
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: news-creator/app/.venv
+          key: news-creator-venv-${{ runner.os }}-${{ runner.arch }}-py${{ steps.setup-python.outputs.python-version }}-uv0.13.5-${{ hashFiles('news-creator/app/uv.lock') }}
+
       - name: Provision the news-creator runtime for the live SSE probe
+        if: steps.cache-nc-venv.outputs.cache-hit != 'true'
         # The verify-live SSE probe boots the real news-creator handler, whose
         # package init imports most of the service's runtime dependencies.
         # Versions come from news-creator's uv.lock; torch and
@@ -90,9 +127,6 @@ jobs:
           "$uv" venv --quiet --python "$(command -v python)" news-creator/app/.venv
           "$uv" pip install --quiet --python news-creator/app/.venv/bin/python \
             --require-hashes --requirement "$REQUIREMENTS"
-
-      - name: Run Go altharness race tests
-        run: go -C scripts/altharness test -race -count=1 ./...
 
       - name: Resolve lint base
         id: lint_base
@@ -114,3 +148,21 @@ jobs:
           TARGET: harness
           LINT_BASE: ${{ steps.lint_base.outputs.base }}
         run: ./scripts/lint/run.sh "$TARGET"
+
+      - name: Save alt-harness binary cache
+        if: github.ref == 'refs/heads/main' && steps.cache-altharness.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            scripts/altharness/bin/alt-harness
+            scripts/altharness/bin/.alt-harness.stamp
+          key: alt-harness-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/altharness/**/*.go', 'scripts/altharness/go.mod', 'scripts/altharness/alt-harness') }}
+
+      - name: Save Go build and module cache
+        if: github.ref == 'refs/heads/main' && steps.cache-go.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-harness-${{ runner.os }}-${{ runner.arch }}-go1.27.4-${{ hashFiles('scripts/altharness/**/*.go', 'scripts/altharness/go.mod') }}

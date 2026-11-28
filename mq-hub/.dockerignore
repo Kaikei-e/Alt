@@ -1,0 +1,27 @@
+# Git & editor
+.git/
+.gitignore
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Documentation
+CLAUDE.md
+AGENTS.md
+README.md
+*.md
+**/*.md
+
+# Tests, mocks, and pacts
+**/*_test.go
+**/testdata/
+**/pacts/
+**/mocks/
+coverage.*
+**/coverage.*
+
+# Local secrets & env
+.env
+.env.*
+!.env.example

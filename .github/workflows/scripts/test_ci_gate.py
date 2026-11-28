@@ -416,8 +416,8 @@ class TestPollingStabilityAndRateLimits(unittest.TestCase):
     def setUp(self) -> None:
         self.mod = load_ci_gate()
 
-    def test_default_poll_interval_is_60s_and_no_endpoint_url_subclass(self) -> None:
-        self.assertEqual(self.mod.DEFAULT_POLL_INTERVAL, 60.0)
+    def test_default_poll_interval_is_20s_and_no_endpoint_url_subclass(self) -> None:
+        self.assertEqual(self.mod.DEFAULT_POLL_INTERVAL, 20.0)
         self.assertFalse(hasattr(self.mod, "_EndpointUrl"))
 
     def test_requires_two_consecutive_identical_complete_sets_keyed_on_workflow_run_attempt(
@@ -500,7 +500,7 @@ class TestPollingStabilityAndRateLimits(unittest.TestCase):
         self.assertEqual(verdict, "SUCCESS")
         self.assertEqual(offending, [])
         self.assertEqual(idx, 3)
-        self.assertEqual(sleeps, [60.0, 60.0])
+        self.assertEqual(sleeps, [20.0, 20.0])
 
     def test_intervening_pending_poll_resets_stability(self) -> None:
         polls = [

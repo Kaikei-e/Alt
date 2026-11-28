@@ -68,8 +68,9 @@ on:
       - 'scripts/compose_include.py'
       - 'scripts/observability-drift-check.py'
       - 'scripts/tests/test-observability-drift-check.py'
-      - 'scripts/lint/**'
-      - 'scripts/altharness/**'
+      - 'scripts/lint/observability.sh'
+      - 'scripts/altharness/internal/lang/observability.go'
+      - 'scripts/altharness/alt-harness'
       - '.github/workflows/observability-validate.yaml'
   pull_request:
     branches: [main]
@@ -108,8 +109,9 @@ on:
       - 'scripts/compose_include.py'
       - 'scripts/observability-drift-check.py'
       - 'scripts/tests/test-observability-drift-check.py'
-      - 'scripts/lint/**'
-      - 'scripts/altharness/**'
+      - 'scripts/lint/observability.sh'
+      - 'scripts/altharness/internal/lang/observability.go'
+      - 'scripts/altharness/alt-harness'
       - '.github/workflows/observability-validate.yaml'
   workflow_dispatch:
 
@@ -128,6 +130,22 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Restore alt-harness binary
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            scripts/altharness/bin/alt-harness
+            scripts/altharness/bin/.alt-harness.stamp
+          key: alt-harness-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/altharness/**/*.go', 'scripts/altharness/go.mod', 'scripts/altharness/alt-harness') }}
+
+      - name: Cache pip downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: pip-observability-${{ runner.os }}-${{ runner.arch }}-pyyaml6
+          restore-keys: |
+            pip-observability-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Install PyYAML
         # ubuntu-latest ships python3 but not PyYAML. Same 6.x pin as
@@ -156,37 +174,3 @@ jobs:
 
       - name: Config-audit self-tests
         run: python3 scripts/tests/test-observability-config-audit.py
-
-  plecto-lint:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Read plecto Rust toolchain channel
-        id: toolchain
-        run: |
-          channel="$(sed -n 's/^[[:space:]]*channel[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' plecto/rust-toolchain.toml | head -n 1)"
-          test -n "$channel"
-          echo "channel=$channel" >> "$GITHUB_OUTPUT"
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4  # 2026-07-16
-        with:
-          toolchain: ${{ steps.toolchain.outputs.channel }}
-          components: clippy, rustfmt
-          targets: wasm32-unknown-unknown
-
-      - name: Cache Rust dependencies
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
-        with:
-          workspaces: plecto
-          cache-on-failure: true
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
-      - name: Lint plecto
-        env:
-          TARGET: plecto
-        run: ./scripts/lint/run.sh "$TARGET"

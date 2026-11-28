@@ -119,12 +119,12 @@ def extract_standalone(
     if not hasattr(tarfile, "data_filter"):
         sys.stdout.write("tarfile.data_filter unavailable; refusing extraction (fail-closed)\n")
         sys.exit(1)
-    with tarfile.open(tgz_path, "r:gz") as tar:
-        try:
+    try:
+        with tarfile.open(tgz_path, "r:gz") as tar:
             tar.extractall(path=dest_dir, filter="data")
-        except (tarfile.TarError, OSError) as e:
-            sys.stdout.write(f"Safe extraction failed: {e}\n")
-            sys.exit(1)
+    except (tarfile.TarError, OSError, EOFError, zlib.error) as e:
+        sys.stdout.write(f"Safe extraction failed: {e}\n")
+        sys.exit(1)
 
 
 def extract_ffi(gz_path: str | os.PathLike[str]) -> None:
@@ -177,19 +177,66 @@ def install_ffi() -> None:
     sys.stdout.write("Artifact 'ffi' downloaded and verified successfully.\n")
 
 
+def install_standalone(dest_dir: str | os.PathLike[str] = ".") -> None:
+    dest = Path(dest_dir)
+    dest.mkdir(parents=True, exist_ok=True)
+    broker_bin = dest / "pact" / "bin" / "pact-broker"
+    stamp_file = dest / "pact-standalone.sha256"
+
+    if broker_bin.is_file() and stamp_file.is_file():
+        current_stamp = stamp_file.read_text(encoding="utf-8", errors="replace").strip()
+        if current_stamp == PACT_STANDALONE_SHA256:
+            sys.stdout.write(
+                f"pact-standalone already at the pinned version ({PACT_STANDALONE_SHA256[:12]}...)\n"
+            )
+            return
+
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        standalone_tgz = Path(tmp_dir) / "pact-standalone.tar.gz"
+        download_and_verify(PACT_STANDALONE_URL, PACT_STANDALONE_SHA256, standalone_tgz)
+
+        staging_dir = Path(tempfile.mkdtemp(dir=dest, prefix=".pact-standalone."))
+        try:
+            extract_standalone(standalone_tgz, dest_dir=staging_dir)
+            extracted_pact = staging_dir / "pact"
+            target_pact = dest / "pact"
+            if not extracted_pact.is_dir():
+                sys.stdout.write(
+                    "Extracted pact-standalone archive did not contain expected 'pact/' directory\n"
+                )
+                sys.exit(1)
+            backup_pact = Path(tempfile.mkdtemp(dir=dest, prefix=".pact-backup.")) / "pact"
+            try:
+                if target_pact.exists():
+                    target_pact.rename(backup_pact)
+                extracted_pact.rename(target_pact)
+            except OSError:
+                if backup_pact.exists() and not target_pact.exists():
+                    backup_pact.rename(target_pact)
+                raise
+            finally:
+                shutil.rmtree(backup_pact.parent, ignore_errors=True)
+        finally:
+            shutil.rmtree(staging_dir, ignore_errors=True)
+
+    stamp_file.write_text(f"{PACT_STANDALONE_SHA256}\n", encoding="utf-8")
+    sys.stdout.write("Artifact 'standalone' downloaded and verified successfully.\n")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Download and verify Pact artifacts securely.")
     parser.add_argument(
         "--type", choices=["standalone", "ffi"], required=True, help="Artifact type to download"
     )
+    parser.add_argument(
+        "--dest-dir",
+        default=".",
+        help="Destination directory for pact-standalone (default: current working directory)",
+    )
     args = parser.parse_args()
 
     if args.type == "standalone":
-        Path("pact_download").mkdir(parents=True, exist_ok=True)
-        standalone_tgz = "pact_download/pact-standalone.tar.gz"
-        download_and_verify(PACT_STANDALONE_URL, PACT_STANDALONE_SHA256, standalone_tgz)
-        extract_standalone(standalone_tgz)
-        sys.stdout.write(f"Artifact '{args.type}' downloaded and verified successfully.\n")
+        install_standalone(args.dest_dir)
     elif args.type == "ffi":
         install_ffi()
 

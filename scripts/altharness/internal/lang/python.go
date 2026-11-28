@@ -5,12 +5,19 @@ import (
 	"alt/scripts/altharness/internal/fsperm"
 	"alt/scripts/altharness/internal/pyver"
 	"alt/scripts/altharness/internal/ratchet"
+	"alt/scripts/altharness/internal/tomlx"
 	"context"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
+)
+
+var (
+	pyDepNameSplitRE = regexp.MustCompile(`[\s\[<>=!~;@]`)
+	pyDepNormRE      = regexp.MustCompile(`[-_.]+`)
 )
 
 // RunPython is scripts/lint/python.sh. Dependency probes and the canary audit
@@ -33,6 +40,9 @@ func RunPython(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	if _, err := os.Stat(filepath.Join(target, "pyproject.toml")); err != nil {
 		fmt.Fprintf(stderr, "Error: %s/pyproject.toml not found\n", target)
 		return 2
+	}
+	if rc := requireCommands(stderr, "uv"); rc != 0 {
+		return rc
 	}
 	work, err := os.MkdirTemp("", "alt-py-canary-")
 	if err != nil {
@@ -64,7 +74,7 @@ func RunPython(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		record(name, fmt.Sprintf("fail (exit %d)", code), true)
 	}
 
-	banditState, banditRC := queryDevDep(ctx, target, "bandit", stderr)
+	banditState, banditRC := queryDevDep(target, "bandit", stderr)
 	if banditRC != 0 {
 		fmt.Fprintf(stderr, "error: failed to inspect pyproject.toml for bandit (exit %d)\n", banditRC)
 		return 1
@@ -73,7 +83,7 @@ func RunPython(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	if rc != 0 {
 		return rc
 	}
-	pyreflyState, pyreflyRC := queryDevDep(ctx, target, "pyrefly", stderr)
+	pyreflyState, pyreflyRC := queryDevDep(target, "pyrefly", stderr)
 	if pyreflyRC != 0 {
 		fmt.Fprintf(stderr, "error: failed to inspect pyproject.toml for pyrefly (exit %d)\n", pyreflyRC)
 		return 1
@@ -104,6 +114,30 @@ func RunPython(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		record("python versions", fmt.Sprintf("fail (exit %d)", pvCode), true)
 	}
 
+	// When pyrefly is declared, sync --all-extras --group dev once and run all
+	// subsequent tools with --no-sync so ruff/bandit never tear down runtime
+	// packages right before pyrefly reinstalls them. Lint-only projects keep
+	// --only-group dev.
+	uvRunBase := []string{"uv", "run", "--frozen", "--only-group", "dev"}
+	if pyreflyState == "declared" {
+		fmt.Fprintln(stdout, "==> uv sync (--all-extras --group dev)")
+		syncCode, syncErr := run(ctx, stdout, stderr, target, nil, "uv", "sync", "--frozen", "--all-extras", "--group", "dev")
+		if syncErr != nil {
+			fmt.Fprintln(stderr, "ERROR: Required command not found in PATH: uv")
+			return 1
+		}
+		if syncCode != 0 {
+			return syncCode
+		}
+		uvRunBase = []string{"uv", "run", "--no-sync"}
+	}
+	uvRunArgs := func(toolArgs ...string) []string {
+		out := make([]string, 0, len(uvRunBase)+len(toolArgs))
+		out = append(out, uvRunBase...)
+		out = append(out, toolArgs...)
+		return out
+	}
+
 	policy := effectivePolicy(ctx)
 	if policy == "block-new" {
 		ruffJSON := filepath.Join(work, "ruff.json")
@@ -113,7 +147,7 @@ func RunPython(ctx context.Context, args []string, stdout, stderr io.Writer) int
 			fmt.Fprintf(stderr, "error: %s\n", err.Error())
 			return 1
 		}
-		ruffCode, ruffErr := run(ctx, ruffOut, stderr, target, nil, "uv", "run", "--frozen", "--only-group", "dev", "ruff", "check", "--output-format", "json", ".")
+		ruffCode, ruffErr := run(ctx, ruffOut, stderr, target, nil, uvRunArgs("ruff", "check", "--output-format", "json", ".")...)
 		ruffOut.Close()
 		switch {
 		case ruffErr != nil:
@@ -136,9 +170,9 @@ func RunPython(ctx context.Context, args []string, stdout, stderr io.Writer) int
 			record("ruff check", fmt.Sprintf("fail (ruff exit %d)", ruffCode), true)
 		}
 	} else {
-		runStep("ruff check", "uv", "run", "--frozen", "--only-group", "dev", "ruff", "check", ".")
+		runStep("ruff check", uvRunArgs("ruff", "check", ".")...)
 	}
-	runStep("ruff format", "uv", "run", "--frozen", "--only-group", "dev", "ruff", "format", "--check", ".")
+	runStep("ruff format", uvRunArgs("ruff", "format", "--check", ".")...)
 
 	if banditState == "declared" {
 		fmt.Fprintln(stdout, "==> bandit")
@@ -146,8 +180,8 @@ func RunPython(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		var combined strings.Builder
 		captureBoth := &stringWriter{&combined}
 		banditCode, banditErr := run(ctx, ioMulti(stdout, captureBoth), ioMulti(stderr, captureBoth), target, nil,
-			"uv", "run", "--frozen", "--only-group", "dev", "bandit", "-r", ".", "-ll", "-ii",
-			"-x", "./.venv,./node_modules,./.mypy_cache,./.pytest_cache,./.ruff_cache,./build,./dist")
+			uvRunArgs("bandit", "-r", ".", "-ll", "-ii",
+				"-x", "./.venv,./node_modules,./.mypy_cache,./.pytest_cache,./.ruff_cache,./build,./dist")...)
 		_ = os.WriteFile(banditPath, []byte(combined.String()), fsperm.File)
 		if banditErr != nil {
 			fmt.Fprintln(stderr, "ERROR: Required command not found in PATH: uv")
@@ -167,7 +201,7 @@ func RunPython(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	}
 
 	if pyreflyState == "declared" {
-		runStep("pyrefly", "uv", "run", "--frozen", "--all-extras", "--group", "dev", "pyrefly", "check")
+		runStep("pyrefly", uvRunArgs("pyrefly", "check")...)
 	} else if pyreflyState == "not-declared" {
 		record("pyrefly", "not declared", false)
 	}
@@ -180,7 +214,7 @@ func RunPython(ctx context.Context, args []string, stdout, stderr io.Writer) int
 			record("scripts helper tests", "fail (none found)", true)
 		} else {
 			for _, testFile := range matches {
-				runStep(testFile, "uv", "run", "--frozen", "--only-group", "dev", "python", testFile)
+				runStep(testFile, uvRunArgs("python", testFile)...)
 			}
 		}
 	}
@@ -210,37 +244,47 @@ func depChoice(stderr io.Writer, pkg, state string) (string, string, int) {
 	}
 }
 
-func queryDevDep(ctx context.Context, dir, pkg string, stderr io.Writer) (string, int) {
-	out, errText, code, err := capture(ctx, dir, nil, "uv", "run", "--frozen", "--only-group", "dev", "python", "-c", devDepScript, pkg)
-	if err != nil {
-		fmt.Fprintln(stderr, "ERROR: Required command not found in PATH: uv")
-		return "", 127
-	}
-	if code != 0 {
-		if errText != "" {
-			fmt.Fprint(stderr, errText)
-		}
-		return "", code
-	}
-	return strings.TrimSpace(out), 0
+func normalizePyPkgName(name string) string {
+	return strings.ToLower(pyDepNormRE.ReplaceAllString(name, "-"))
 }
 
-const devDepScript = `
-import re, sys, tomllib
-
-with open("pyproject.toml", "rb") as f:
-    data = tomllib.load(f)
-
-dev = data.get("dependency-groups", {}).get("dev", [])
-target = re.sub(r"[-_.]+", "-", sys.argv[1]).lower()
-for entry in dev:
-    if isinstance(entry, str):
-        name = re.split(r"[\s\[<>=!~;@]", entry.strip(), maxsplit=1)[0]
-        if re.sub(r"[-_.]+", "-", name).lower() == target:
-            print("declared")
-            sys.exit(0)
-print("not-declared")
-`
+func queryDevDep(dir, pkg string, stderr io.Writer) (string, int) {
+	pyprojectPath := filepath.Join(dir, "pyproject.toml")
+	data, err := os.ReadFile(pyprojectPath)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: read %s: %s\n", pyprojectPath, err.Error())
+		return "", 1
+	}
+	var root map[string]any
+	if err := tomlx.Unmarshal(data, &root); err != nil {
+		fmt.Fprintf(stderr, "error: parse %s: %s\n", pyprojectPath, err.Error())
+		return "", 1
+	}
+	depGroups, ok := root["dependency-groups"].(map[string]any)
+	if !ok {
+		return "not-declared", 0
+	}
+	devRaw, ok := depGroups["dev"].([]any)
+	if !ok {
+		return "not-declared", 0
+	}
+	target := normalizePyPkgName(pkg)
+	for _, entry := range devRaw {
+		raw, ok := entry.(string)
+		if !ok {
+			continue
+		}
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" {
+			continue
+		}
+		name := pyDepNameSplitRE.Split(trimmed, 2)[0]
+		if normalizePyPkgName(name) == target {
+			return "declared", 0
+		}
+	}
+	return "not-declared", 0
+}
 
 func helperTests(target string) []string {
 	patterns := []string{

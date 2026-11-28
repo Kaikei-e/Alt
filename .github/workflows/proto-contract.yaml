@@ -64,10 +64,16 @@ on:
       # script and its filter tests are watched paths.
       - 'scripts/pact-check.sh'
       - 'scripts/publish-pact-bridge.py'
-      - 'scripts/tests/**'
+      - 'scripts/tests/test-pact-check-filter.sh'
+      - 'scripts/tests/test-pact-check-ffi.sh'
+      - 'scripts/tests/test-publish-pact-bridge.py'
+      - 'scripts/tests/test-pact-artifacts.py'
       - 'scripts/ci/**'
-      - 'scripts/lint/**'
-      - 'scripts/altharness/**'
+      - 'scripts/lint/proto.sh'
+      - 'scripts/lint/go.sh'
+      - 'scripts/altharness/internal/lang/proto.go'
+      - 'scripts/altharness/internal/lang/gosh.go'
+      - 'scripts/altharness/alt-harness'
       - '.golangci.yml'
       - 'playbooks/publish-manual-verifications.yml'
       - 'playbooks/_publish-bridge.yml'
@@ -111,10 +117,16 @@ on:
       # script and its filter tests are watched paths.
       - 'scripts/pact-check.sh'
       - 'scripts/publish-pact-bridge.py'
-      - 'scripts/tests/**'
+      - 'scripts/tests/test-pact-check-filter.sh'
+      - 'scripts/tests/test-pact-check-ffi.sh'
+      - 'scripts/tests/test-publish-pact-bridge.py'
+      - 'scripts/tests/test-pact-artifacts.py'
       - 'scripts/ci/**'
-      - 'scripts/lint/**'
-      - 'scripts/altharness/**'
+      - 'scripts/lint/proto.sh'
+      - 'scripts/lint/go.sh'
+      - 'scripts/altharness/internal/lang/proto.go'
+      - 'scripts/altharness/internal/lang/gosh.go'
+      - 'scripts/altharness/alt-harness'
       - '.golangci.yml'
       - 'playbooks/publish-manual-verifications.yml'
       - 'playbooks/_publish-bridge.yml'
@@ -122,11 +134,12 @@ on:
       - '!**/AGENTS.md'
       - '!**/README.md'
 
-# Superseded PR runs are cancelled; main-branch runs are not, because they
-# publish pacts and a half-cancelled publish leaves the broker inconsistent.
+# Superseded runs are cancelled on both PRs and pushes to main: this workflow
+# uses an ephemeral in-job Pact Broker container and never writes to the
+# production broker (which is published only from the deploy host).
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -140,6 +153,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Restore alt-harness binary cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            scripts/altharness/bin/alt-harness
+            scripts/altharness/bin/.alt-harness.stamp
+          key: alt-harness-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/altharness/**/*.go', 'scripts/altharness/go.mod', 'scripts/altharness/alt-harness') }}
 
       - name: Resolve pinned buf version
         id: buf_version
@@ -194,25 +215,31 @@ jobs:
   contract-conformance:
     name: Contract Conformance Tests (FE)
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
-        with:
-          node-version: "26"
+          sparse-checkout: |
+            alt-frontend-sv
+          sparse-checkout-cone-mode: true
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6  # v2.2.0
         with:
           bun-version: "1.3.12"
 
+      - name: Restore Bun cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-1.3.12-${{ hashFiles('alt-frontend-sv/bun.lock') }}
+          restore-keys: |
+            bun-${{ runner.os }}-1.3.12-
+
       - name: Install dependencies
         working-directory: alt-frontend-sv
-        run: bun install
+        run: bun install --frozen-lockfile
 
       - name: Run contract tests
         working-directory: alt-frontend-sv
@@ -223,65 +250,42 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
-      # One broken service should not cancel the other consumers' pact
-      # generation — the verify job needs every artifact that can be built.
+      # One broken leg should not cancel the other leg's pact generation — the
+      # verify job needs every artifact that can be built.
       fail-fast: false
       matrix:
         include:
-          # Two packages in one leg rather than two matrix entries: both write
-          # into alt-backend/pacts, and the upload step names its artifact after
-          # sparse-checkout, so a second alt-backend entry would collide on
-          # `pacts-alt-backend`. The datahub package is the in-family pair
-          # (alt-backend and alt-harvester against alt-data-hub) — without it
-          # the job uploads the committed snapshot of those two pact files and
-          # a consumer-side change to them never regenerates in CI.
-          - service: alt-backend/app
-            test-path: >-
-              ./orchestrator/driver/preprocessor_connect/contract/
-              ./orchestrator/driver/search_indexer_connect/contract/
-              ./shared/gateway/datahub_gateway/contract/
-              ./shared/driver/sovereign_client/contract/
-            sparse-checkout: alt-backend
-            pact-dir: alt-backend/pacts
-          - service: pre-processor/app
-            test-path: ./driver/contract/
-            sparse-checkout: pre-processor
-            pact-dir: pacts
-          - service: rag-orchestrator
-            test-path: ./internal/adapter/contract/
-            sparse-checkout: rag-orchestrator
-            pact-dir: rag-orchestrator/pacts
-          - service: search-indexer/app
-            test-path: ./driver/contract/
-            sparse-checkout: search-indexer
-            pact-dir: pacts
-          # mq-hub no longer emits consumer pacts (it only wire-format-checks
-          # here; provider verification runs in pact-verify-go), so it has no
-          # pact-dir and the upload step is skipped.
-          - service: mq-hub/app
-            test-path: ./driver/contract/
-            sparse-checkout: mq-hub
-            pact-dir: ""
-          - service: alt-butterfly-facade
-            test-path: ./internal/handler/contract/
-            sparse-checkout: alt-butterfly-facade
-            pact-dir: pacts
-          # altctl's operator surface against knowledge-sovereign. Its provider
-          # leg verifies with FailIfNoPactsFound, so a consumer absent from this
-          # matrix does not skip — the Broker holds nothing for it and the
-          # verification fails. Only the committed snapshot under altctl/pacts/
-          # existed, and nothing published it.
-          - service: altctl
-            test-path: ./internal/sovereignclient/contract/
-            sparse-checkout: altctl
-            pact-dir: altctl/pacts
+          # Leg 1: alt-backend (4 consumer contract packages writing to alt-backend/pacts).
+          - leg: alt-backend
+            sparse-checkout: |
+              alt-backend
+              scripts
+            cache-dependency-path: alt-backend/app/go.sum
+          # Leg 2: all 6 lightweight Go consumers batched onto one runner
+          # (pre-processor, rag-orchestrator, search-indexer, mq-hub,
+          # alt-butterfly-facade, altctl) — cuts 6 runners down to 1 with zero
+          # coverage loss.
+          - leg: consumers
+            sparse-checkout: |
+              pre-processor
+              rag-orchestrator
+              search-indexer
+              mq-hub
+              alt-butterfly-facade
+              altctl
+              scripts
+            cache-dependency-path: |
+              pre-processor/app/go.sum
+              rag-orchestrator/go.sum
+              search-indexer/app/go.sum
+              mq-hub/app/go.sum
+              alt-butterfly-facade/go.sum
+              altctl/go.sum
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: |
-            ${{ matrix.sparse-checkout }}
-            scripts
+          sparse-checkout: ${{ matrix.sparse-checkout }}
           sparse-checkout-cone-mode: true
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
@@ -292,9 +296,13 @@ jobs:
           # stale 1.27.x here fails every go.mod that already moved on.
           check-latest: true
           cache: true
-          # Sparse checkout leaves no go.mod at the repo root, so the default
-          # dependency-file lookup fails and the module cache never restores.
-          cache-dependency-path: ${{ matrix.service }}/go.sum
+          cache-dependency-path: ${{ matrix.cache-dependency-path }}
+
+      - name: Cache pact FFI library
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.pact/lib
+          key: pact-ffi-${{ runner.os }}-${{ hashFiles('scripts/ci/pact-artifacts.py') }}
 
       - name: Install pact FFI library
         run: |
@@ -302,22 +310,68 @@ jobs:
           echo "LD_LIBRARY_PATH=$HOME/.pact/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
           echo "CGO_LDFLAGS=-L$HOME/.pact/lib" >> "$GITHUB_ENV"
 
-      - name: Run Pact consumer tests
-        working-directory: ${{ matrix.service }}
+      - name: Run alt-backend Pact consumer tests
+        if: matrix.leg == 'alt-backend'
+        working-directory: alt-backend/app
         env:
           CGO_ENABLED: "1"
         # -count=1: the pact JSON is a side effect of executing the tests. With
         # the restored GOCACHE, an unchanged module replays yesterday's cached
         # output without running anything, no pact file is written, and the
         # upload step fails on an empty pact dir.
-        run: go test -tags=contract -count=1 ${{ matrix.test-path }} -v
+        run: >-
+          go test -tags=contract -count=1
+          ./orchestrator/driver/preprocessor_connect/contract/
+          ./orchestrator/driver/search_indexer_connect/contract/
+          ./shared/gateway/datahub_gateway/contract/
+          ./shared/driver/sovereign_client/contract/
+          -v
 
-      - name: Upload pact files
-        if: matrix.pact-dir != ''
+      - name: Upload alt-backend pact files
+        if: matrix.leg == 'alt-backend'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: pacts-${{ matrix.sparse-checkout }}
-          path: ${{ matrix.pact-dir }}/*.json
+          name: pacts-alt-backend
+          path: alt-backend/pacts/*.json
+          if-no-files-found: error
+
+      - name: Run Go consumer contract tests (6 modules)
+        if: matrix.leg == 'consumers'
+        env:
+          CGO_ENABLED: "1"
+        run: |
+          set -euo pipefail
+          (cd pre-processor/app && go test -tags=contract -count=1 ./driver/contract/ -v)
+          (cd rag-orchestrator && go test -tags=contract -count=1 ./internal/adapter/contract/ -v)
+          (cd search-indexer/app && go test -tags=contract -count=1 ./driver/contract/ -v)
+          # mq-hub no longer emits consumer pacts (wire-format check only).
+          (cd mq-hub/app && go test -tags=contract -count=1 ./driver/contract/ -v)
+          (cd alt-butterfly-facade && go test -tags=contract -count=1 ./internal/handler/contract/ -v)
+          # altctl's operator surface against knowledge-sovereign.
+          (cd altctl && go test -tags=contract -count=1 ./internal/sovereignclient/contract/ -v)
+
+      - name: Upload pre-processor, search-indexer, and alt-butterfly-facade pact files
+        if: matrix.leg == 'consumers'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: pacts-go-root
+          path: pacts/*.json
+          if-no-files-found: error
+
+      - name: Upload rag-orchestrator pact files
+        if: matrix.leg == 'consumers'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: pacts-rag-orchestrator
+          path: rag-orchestrator/pacts/*.json
+          if-no-files-found: error
+
+      - name: Upload altctl pact files
+        if: matrix.leg == 'consumers'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: pacts-altctl
+          path: altctl/pacts/*.json
           if-no-files-found: error
 
   pact-verify-go:
@@ -372,6 +426,12 @@ jobs:
         run: ./scripts/tests/test-pact-check-filter.sh
       - run: ./scripts/tests/test-pact-check-ffi.sh
 
+      - name: Cache pip packages for Pact helper tests
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: pip-pact-tests-${{ runner.os }}-pyyaml6-pytest8
+
       - name: Install PyYAML and pytest
         run: pip install --quiet 'pyyaml==6.*' 'pytest==8.*'
 
@@ -387,6 +447,12 @@ jobs:
           path: collected-pacts
           pattern: pacts-*
           merge-multiple: true
+
+      - name: Cache pact-standalone CLI
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/pact-standalone
+          key: pact-standalone-${{ runner.os }}-${{ hashFiles('scripts/ci/pact-artifacts.py') }}
 
       - name: Wait for Pact Broker database connection
         run: |
@@ -432,8 +498,8 @@ jobs:
           # is never reached from here.
           VERSION="${GITHUB_SHA}"
           BRANCH=main
-          python3 scripts/ci/pact-artifacts.py --type standalone
-          export PATH="${PATH}:${PWD}/pact/bin"
+          python3 scripts/ci/pact-artifacts.py --type standalone --dest-dir "$HOME/pact-standalone"
+          export PATH="${PATH}:${HOME}/pact-standalone/pact/bin"
           pact-broker publish collected-pacts \
             --consumer-app-version "${VERSION}" \
             --branch "${BRANCH}" \
@@ -449,8 +515,17 @@ jobs:
           # stale 1.27.x here fails every go.mod that already moved on.
           check-latest: true
           cache: true
-          # Monorepo: no root go.mod, so point the cache at the per-service sums.
-          cache-dependency-path: "**/go.sum"
+          cache-dependency-path: |
+            alt-backend/app/go.sum
+            knowledge-sovereign/app/go.sum
+            search-indexer/app/go.sum
+            mq-hub/app/go.sum
+
+      - name: Restore pact FFI library cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.pact/lib
+          key: pact-ffi-${{ runner.os }}-${{ hashFiles('scripts/ci/pact-artifacts.py') }}
 
       - name: Install pact FFI library
         run: |
@@ -571,6 +646,12 @@ jobs:
           pattern: pacts-*
           merge-multiple: true
 
+      - name: Restore pact-standalone CLI cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/pact-standalone
+          key: pact-standalone-${{ runner.os }}-${{ hashFiles('scripts/ci/pact-artifacts.py') }}
+
       - name: Wait for Pact Broker database connection
         run: |
           for i in {1..30}; do
@@ -597,8 +678,8 @@ jobs:
           # against a Broker that starts empty every run.
           VERSION="${GITHUB_SHA}"
           BRANCH=main
-          python3 scripts/ci/pact-artifacts.py --type standalone
-          export PATH="${PATH}:${PWD}/pact/bin"
+          python3 scripts/ci/pact-artifacts.py --type standalone --dest-dir "$HOME/pact-standalone"
+          export PATH="${PATH}:${HOME}/pact-standalone/pact/bin"
           pact-broker publish collected-pacts \
             --consumer-app-version "${VERSION}" \
             --branch "${BRANCH}" \
@@ -609,11 +690,29 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
         with:
-          enable-cache: true
-          # setup-uv v9 flipped the prune-cache default to false; keep pruning
-          # so GitHub cache entries stay small.
-          prune-cache: true
-          cache-dependency-glob: ${{ matrix.lock }}
+          enable-cache: false
+
+      - name: Configure uv cache directories
+        run: |
+          echo "UV_CACHE_DIR=$HOME/.cache/uv" >> "$GITHUB_ENV"
+          echo "UV_TOOL_DIR=$HOME/.local/share/uv/tools" >> "$GITHUB_ENV"
+          echo "UV_PYTHON_INSTALL_DIR=$HOME/.local/share/uv/python" >> "$GITHUB_ENV"
+
+      - name: Restore uv Python interpreter cache
+        id: uv-python-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.local/share/uv/python
+          key: uv-python-${{ runner.os }}-${{ matrix.python }}
+
+      - name: Restore uv package cache
+        id: uv-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/uv
+          key: uv-cache-${{ runner.os }}-${{ matrix.service }}-${{ hashFiles(matrix.lock) }}
+          restore-keys: |
+            uv-cache-${{ runner.os }}-${{ matrix.service }}-
 
       - name: Install Python
         run: uv python install ${{ matrix.python }}
@@ -624,7 +723,7 @@ jobs:
           if [[ -n "${{ matrix.extra-env }}" ]]; then
             export ${{ matrix.extra-env }}
           fi
-          uv sync --python "${{ matrix.python }}" --dev
+          uv sync --frozen --python "${{ matrix.python }}" --dev
 
       - name: Run ${{ matrix.service }} provider verification
         working-directory: ${{ matrix.service }}
@@ -634,15 +733,33 @@ jobs:
           PACT_BROKER_PASSWORD: pact
           PACT_PROVIDER_VERSION: ${{ github.sha }}
           PACT_PROVIDER_BRANCH: ${{ github.head_ref || github.ref_name }}
-        run: uv run --python "${{ matrix.python }}" pytest tests/contract/ -v
+        run: uv run --python "${{ matrix.python }}" pytest tests/contract/ -v --no-cov
+
+      - name: Save uv Python interpreter cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.uv-python-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.local/share/uv/python
+          key: uv-python-${{ runner.os }}-${{ matrix.python }}
+
+      - name: Prune uv cache before save
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.uv-cache.outputs.cache-hit != 'true'
+        run: uv cache prune --ci
+
+      - name: Save uv package cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.uv-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/uv
+          key: uv-cache-${{ runner.os }}-${{ matrix.service }}-${{ hashFiles(matrix.lock) }}
 
   pact-publish-and-verify:
     # Aggregator that preserves the existing required-status-check name.
     # Actual work happens in pact-verify-go and pact-verify-python (matrix);
     # if: always() ensures upstream failures fail this check instead of skipping it.
     name: Pact Publish & Provider Verification
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
     needs: [pact-verify-go, pact-verify-python]
     if: always()
     steps:
@@ -672,20 +789,17 @@ jobs:
             recap-migration-atlas
           sparse-checkout-cone-mode: true
 
-      # Keep toolchain and components in lockstep with recap-worker/rust-toolchain.toml.
+      # Keep toolchain in lockstep with recap-worker/rust-toolchain.toml.
       - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4  # 2026-07-16
         with:
           toolchain: "1.99.1"
-          components: rustfmt, clippy
 
       - name: Cache Rust build
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            recap-worker/recap-worker/target
-          key: ${{ runner.os }}-cargo-contract-${{ hashFiles('recap-worker/recap-worker/Cargo.lock') }}
+          workspaces: recap-worker/recap-worker
+          key: contract
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Run Pact consumer tests
         working-directory: recap-worker/recap-worker
@@ -701,31 +815,74 @@ jobs:
   pact-cdc-python-consumer:
     name: Pact CDC Consumer Tests (Python)
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+          sparse-checkout: |
+            recap-evaluator
+            acolyte-orchestrator
+          sparse-checkout-cone-mode: true
 
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
         with:
-          enable-cache: true
-          prune-cache: true
-          cache-dependency-glob: |
-            recap-evaluator/uv.lock
-            acolyte-orchestrator/uv.lock
+          enable-cache: false
+
+      - name: Configure uv cache directories
+        run: |
+          echo "UV_CACHE_DIR=$HOME/.cache/uv" >> "$GITHUB_ENV"
+          echo "UV_TOOL_DIR=$HOME/.local/share/uv/tools" >> "$GITHUB_ENV"
+          echo "UV_PYTHON_INSTALL_DIR=$HOME/.local/share/uv/python" >> "$GITHUB_ENV"
+
+      - name: Restore uv Python interpreter cache
+        id: uv-python-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.local/share/uv/python
+          key: uv-python-${{ runner.os }}-3.14
+
+      - name: Restore uv package cache
+        id: uv-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/uv
+          key: uv-pact-consumers-${{ runner.os }}-py3.14-${{ hashFiles('recap-evaluator/uv.lock', 'acolyte-orchestrator/uv.lock') }}
+          restore-keys: |
+            uv-pact-consumers-${{ runner.os }}-py3.14-
 
       - name: Install Python
         run: uv python install 3.14
 
-      - name: Install recap-evaluator dependencies
+      - name: Install recap-evaluator contract test dependencies
+        # Consumer contract tests only import pytest, httpx, and pact-python;
+        # pruning heavy ML/app deps avoids downloading PyTorch & Transformers
+        # while keeping every package hash-pinned to uv.lock.
         working-directory: recap-evaluator
-        run: uv sync --dev
+        env:
+          REQUIREMENTS: ${{ runner.temp }}/recap-evaluator-contract-reqs.txt
+        run: |
+          uv export --quiet --frozen --no-emit-project --group dev \
+            --prune torch --prune transformers --prune bert-score \
+            --prune scikit-learn --prune numpy --prune rouge-score \
+            --prune fastapi --prune uvicorn --prune asyncpg \
+            --prune apscheduler --prune jinja2 --prune structlog \
+            --prune opentelemetry-sdk \
+            --prune opentelemetry-exporter-otlp-proto-http \
+            --prune opentelemetry-instrumentation-logging \
+            --prune opentelemetry-instrumentation-fastapi \
+            --prune cryptography --prune jwcrypto --prune prometheus-client \
+            --prune pydantic --prune pydantic-settings \
+            --prune ruff --prune pyrefly \
+            --output-file "$REQUIREMENTS"
+          uv venv --quiet --python 3.14 .venv
+          uv pip install --quiet --python .venv/bin/python \
+            --require-hashes --requirement "$REQUIREMENTS"
 
       - name: Run recap-evaluator consumer tests
         working-directory: recap-evaluator
-        run: uv run pytest tests/contract/ -v --no-cov
+        run: .venv/bin/pytest --noconftest tests/contract/ -v --no-cov
 
       - name: Upload pact files (recap-evaluator)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
@@ -734,13 +891,24 @@ jobs:
           path: pacts/recap-evaluator-recap-worker.json
           if-no-files-found: error
 
-      - name: Install acolyte-orchestrator dependencies
+      - name: Install acolyte-orchestrator contract test dependencies
+        # Consumer contract tests only import pytest, httpx, and pact-python;
+        # exporting --only-dev skips LangGraph, psycopg, and Starlette while
+        # keeping every package hash-pinned to uv.lock.
         working-directory: acolyte-orchestrator
-        run: uv sync --dev
+        env:
+          REQUIREMENTS: ${{ runner.temp }}/acolyte-orchestrator-contract-reqs.txt
+        run: |
+          uv export --quiet --frozen --no-emit-project --only-dev \
+            --prune ruff --prune pyrefly --prune bandit --prune hypothesis \
+            --output-file "$REQUIREMENTS"
+          uv venv --quiet --python 3.14 .venv
+          uv pip install --quiet --python .venv/bin/python \
+            --require-hashes --requirement "$REQUIREMENTS"
 
       - name: Run acolyte-orchestrator consumer tests
         working-directory: acolyte-orchestrator
-        run: uv run pytest tests/contract/ -v --no-cov
+        run: .venv/bin/pytest --noconftest tests/contract/ -v --no-cov
 
       - name: Upload pact files (acolyte-orchestrator)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
@@ -748,3 +916,21 @@ jobs:
           name: pacts-acolyte-orchestrator
           path: pacts/acolyte-orchestrator-*.json
           if-no-files-found: error
+
+      - name: Save uv Python interpreter cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.uv-python-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.local/share/uv/python
+          key: uv-python-${{ runner.os }}-3.14
+
+      - name: Prune uv cache before save
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.uv-cache.outputs.cache-hit != 'true'
+        run: uv cache prune --ci
+
+      - name: Save uv package cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.uv-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/uv
+          key: uv-pact-consumers-${{ runner.os }}-py3.14-${{ hashFiles('recap-evaluator/uv.lock', 'acolyte-orchestrator/uv.lock') }}

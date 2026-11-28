@@ -10,16 +10,22 @@ on:
       - "docs/ADR/**"
       - "docdag.yaml"
       - ".claude/skills/adr-preflight/**"
-      - "scripts/lint/**"
-      - "scripts/altharness/**"
+      - "scripts/lint/adr.sh"
+      - "scripts/altharness/internal/lang/adr.go"
+      - "scripts/altharness/internal/ledgers/**"
+      - "scripts/altharness/internal/preflight/**"
+      - "scripts/altharness/alt-harness"
       - ".github/workflows/adr-graph.yml"
   pull_request:
     paths:
       - "docs/ADR/**"
       - "docdag.yaml"
       - ".claude/skills/adr-preflight/**"
-      - "scripts/lint/**"
-      - "scripts/altharness/**"
+      - "scripts/lint/adr.sh"
+      - "scripts/altharness/internal/lang/adr.go"
+      - "scripts/altharness/internal/ledgers/**"
+      - "scripts/altharness/internal/preflight/**"
+      - "scripts/altharness/alt-harness"
       - ".github/workflows/adr-graph.yml"
   workflow_dispatch:
 
@@ -29,24 +35,32 @@ concurrency:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           # The append-only check diffs against the merge base, so it needs history.
           fetch-depth: 0
           persist-credentials: false
+      - name: Restore alt-harness binary
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            scripts/altharness/bin/alt-harness
+            scripts/altharness/bin/.alt-harness.stamp
+          key: alt-harness-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/altharness/**/*.go', 'scripts/altharness/go.mod', 'scripts/altharness/alt-harness') }}
       - name: Cache DocDag binary
         id: cache-docdag
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: ~/go/bin/docdag
-          key: docdag-${{ runner.os }}-${{ hashFiles('scripts/lint/adr.sh') }}
+          key: docdag-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/lint/adr.sh') }}
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         with:
-          go-version: "1.27.4"  # DocDag v0.4.0+ declares go 1.27
-          cache: false
+          go-version: "1.27.4"  # DocDag v0.4.0+ declares go 1.27; lang/adr.go inspects docdag via `go version -m`
+          cache: true
+          cache-dependency-path: scripts/altharness/go.mod
       - name: Install DocDag
         run: |
           echo "$HOME/go/bin" >> "$GITHUB_PATH"
@@ -59,13 +73,8 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref || 'main' }}
         run: git fetch --no-tags origin "$BASE_REF"
-      - name: Run ADR graph checks
-        env:
-          TARGET: adr
-          LINT_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
-        run: ./scripts/lint/run.sh "$TARGET"
-      - name: Resolve ADR gate base
-        id: adr_base
+      - name: Resolve lint base
+        id: lint_base
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
@@ -78,9 +87,8 @@ jobs:
           else
             echo "base=HEAD~1" >> "$GITHUB_OUTPUT"
           fi
-      - name: Run ADR supersede gate
+      - name: Run ADR graph checks
         env:
-          ADR_BASE: ${{ steps.adr_base.outputs.base }}
-        run: ./scripts/altharness/alt-harness adr-gate --base "$ADR_BASE"
-      - name: ADR preflight and supersede gate Go tests
-        run: go -C scripts/altharness test -race -count=1 ./internal/preflight ./internal/ledgers
+          TARGET: adr
+          LINT_BASE: ${{ steps.lint_base.outputs.base }}
+        run: ./scripts/lint/run.sh "$TARGET"

@@ -5,29 +5,55 @@ on:
   push:
     branches: [main, master]
     paths:
-      - "tag-generator/**"
-      - "recap-subworker/**"
-      - "monitors/utilizer/**"
-      - "news-creator/**"
-      - "dashboard/**"
-      - "tts-speaker/**"
+      - "tag-generator/**/*.py"
+      - "tag-generator/**/pyproject.toml"
+      - "tag-generator/**/uv.lock"
+      - "recap-subworker/**/*.py"
+      - "recap-subworker/**/pyproject.toml"
+      - "recap-subworker/**/uv.lock"
+      - "monitors/utilizer/**/*.py"
+      - "monitors/utilizer/**/pyproject.toml"
+      - "monitors/utilizer/**/uv.lock"
+      - "news-creator/**/*.py"
+      - "news-creator/**/pyproject.toml"
+      - "news-creator/**/uv.lock"
+      - "dashboard/**/*.py"
+      - "dashboard/**/pyproject.toml"
+      - "dashboard/**/uv.lock"
+      - "tts-speaker/**/*.py"
+      - "tts-speaker/**/pyproject.toml"
+      - "tts-speaker/**/uv.lock"
       - ".github/workflows/codeql-python.yaml"
-      - "!**/CLAUDE.md"
-      - "!**/AGENTS.md"
-      - "!**/README.md"
+      - ".github/codeql/codeql-config.yml"
+      - "!**/*_test.py"
+      - "!**/test_*.py"
+      - "!**/tests/**"
   pull_request:
     branches: [main, master]
     paths:
-      - "tag-generator/**"
-      - "recap-subworker/**"
-      - "monitors/utilizer/**"
-      - "news-creator/**"
-      - "dashboard/**"
-      - "tts-speaker/**"
+      - "tag-generator/**/*.py"
+      - "tag-generator/**/pyproject.toml"
+      - "tag-generator/**/uv.lock"
+      - "recap-subworker/**/*.py"
+      - "recap-subworker/**/pyproject.toml"
+      - "recap-subworker/**/uv.lock"
+      - "monitors/utilizer/**/*.py"
+      - "monitors/utilizer/**/pyproject.toml"
+      - "monitors/utilizer/**/uv.lock"
+      - "news-creator/**/*.py"
+      - "news-creator/**/pyproject.toml"
+      - "news-creator/**/uv.lock"
+      - "dashboard/**/*.py"
+      - "dashboard/**/pyproject.toml"
+      - "dashboard/**/uv.lock"
+      - "tts-speaker/**/*.py"
+      - "tts-speaker/**/pyproject.toml"
+      - "tts-speaker/**/uv.lock"
       - ".github/workflows/codeql-python.yaml"
-      - "!**/CLAUDE.md"
-      - "!**/AGENTS.md"
-      - "!**/README.md"
+      - ".github/codeql/codeql-config.yml"
+      - "!**/*_test.py"
+      - "!**/test_*.py"
+      - "!**/tests/**"
 
 permissions:
   actions: read
@@ -35,7 +61,7 @@ permissions:
   security-events: write
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'schedule' && github.run_id || (github.head_ref || github.ref) }}
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -77,12 +103,8 @@ jobs:
         uses: github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea  # v4.39.4
         with:
           languages: python
-          # 解析対象をさらに絞りたい場合は、paths/paths-ignore を調整してください
-          # paths: tag-generator,recap-subworker,monitors/utilizer,news-creator,dashboard
-          # paths-ignore: tmp,dist,.venv
-
-      - name: Autobuild
-        uses: github/codeql-action/autobuild@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea  # v4.39.4
+          build-mode: none
+          config-file: ./.github/codeql/codeql-config.yml
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea  # v4.39.4

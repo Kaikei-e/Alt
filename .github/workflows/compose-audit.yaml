@@ -10,7 +10,8 @@ on:
       - 'compose/**.yaml'
       - 'compose/**.yml'
       - 'scripts/lint/**'
-      - 'scripts/altharness/**'
+      - 'scripts/altharness/internal/lang/compose.go'
+      - 'scripts/altharness/alt-harness'
       - 'scripts/compose-healthcheck-audit.py'
       - 'scripts/compose-port-audit.py'
       - 'scripts/compose-netns-cascade-audit.py'
@@ -114,7 +115,8 @@ on:
       - 'compose/**.yaml'
       - 'compose/**.yml'
       - 'scripts/lint/**'
-      - 'scripts/altharness/**'
+      - 'scripts/altharness/internal/lang/compose.go'
+      - 'scripts/altharness/alt-harness'
       - 'scripts/compose-healthcheck-audit.py'
       - 'scripts/compose-port-audit.py'
       - 'scripts/compose-netns-cascade-audit.py'
@@ -230,10 +232,27 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Restore alt-harness binary
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            scripts/altharness/bin/alt-harness
+            scripts/altharness/bin/.alt-harness.stamp
+          key: alt-harness-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/altharness/**/*.go', 'scripts/altharness/go.mod', 'scripts/altharness/alt-harness') }}
+
       - name: Set up Python
+        id: setup-python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.14"
+
+      - name: Cache pip downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: pip-compose-audit-${{ runner.os }}-${{ runner.arch }}-py${{ steps.setup-python.outputs.python-version }}-pyyaml6
+          restore-keys: |
+            pip-compose-audit-${{ runner.os }}-${{ runner.arch }}-py${{ steps.setup-python.outputs.python-version }}-
 
       - name: Install PyYAML
         run: pip install --quiet 'pyyaml==6.*'
@@ -245,15 +264,31 @@ jobs:
           check-latest: true
           cache: false
 
+      - name: Cache Compose, lkal, and kisage binaries
+        id: cache-compose-tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            ~/.local/bin/lkal
+            ~/.local/bin/kisage
+            ~/.docker/cli-plugins/docker-compose
+          key: compose-tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Makefile', 'scripts/ci-install-compose.sh') }}
+
       - name: Install the Compose build production renders with
+        if: steps.cache-compose-tools.outputs.cache-hit != 'true'
         run: ./scripts/ci-install-compose.sh
 
       - name: Provision pinned official lkal and kisage v0.1.2 binaries
+        env:
+          CACHE_HIT: ${{ steps.cache-compose-tools.outputs.cache-hit }}
         run: |
-          make install-lkal install-kisage
+          if [ "$CACHE_HIT" != "true" ] || [ ! -x "$HOME/.local/bin/lkal" ] || [ ! -x "$HOME/.local/bin/kisage" ]; then
+            make install-lkal install-kisage
+          fi
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           test -x "$HOME/.local/bin/lkal"
           test -x "$HOME/.local/bin/kisage"
+          test -x "$HOME/.docker/cli-plugins/docker-compose"
 
       - name: Run compose static checks
         env:

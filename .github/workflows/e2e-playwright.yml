@@ -8,51 +8,75 @@
 # Shape
 # -----
 #
-#   check ──────────────────────────────────────────────────────────────────┐
-#                                                                           ▼
-#   plan ──┬── single    (matrix over the unsharded suites: build + run) ──┬─> merge ──> verdict
-#          │                                                               │
-#          └── build ──> sharded (matrix over suite × shard)             ──┘
+#   check ────────────────────────────────────────────────────────────────────┐
+#                                                                             ▼
+#   plan ──> build (deduplicated shared/sharded changed images) ──┬─> single ──┬─> merge ──> verdict
+#                                                                 └─> sharded ─┘
 #
-# `plan` derives all three matrices from e2e/playwright/suites.yaml, so the
-# shard count lives next to the suite it describes rather than being duplicated
-# here where it would drift. `plan` runs in parallel with `check` so image
-# builds and suite execution do not wait on `npm ci` + static checks; `verdict`
-# gates the workflow on `check` alongside the suite results.
+# `plan` derives all matrices and selective build plans from
+# `e2e/playwright/suites.yaml` + `services.yaml` on `ubuntu-slim`. `check` runs
+# in parallel with `plan` + `build` + suite execution and gates `verdict`.
 #
-# A suite that fans out gets its images built once and handed to its shards as
-# an artifact; an unsharded suite builds in the job that runs it. Without that
-# split a four-shard suite repeats the same three image builds four times —
-# the dominant cost of the job, and one that does not parallelise away.
+# ADR-000931 & selective image building
+# -------------------------------------
+# Every cross-service suite owned by this workflow (all 13 staging suites;
+# `alt-frontend-sv` has its own workflow per ADR-001005) ALWAYS runs on every
+# qualifying PR and push to main. We never skip suites by path.
 #
-# No per-service path filtering, deliberately
-# -------------------------------------------
-# Every cross-service suite owned by this workflow (suites declaring a dedicated
-# `workflow:` in `suites.yaml`, such as `alt-frontend-sv`, run in their own
-# workflow) runs on every qualifying PR and push to main. Selective skipping by
-# touched service path lets a shared-wiring regression (compose.staging.yaml, a
-# fixture, an upstream Go package, proto) land green because it matched no
-# service path. The only exceptions in the `paths` list on the triggers below
-# are documentation/agent-config files and changes confined to
-# `.github/workflows/**` (including its scripts, with
-# `.github/workflows/e2e-playwright.yml` re-included), which never reach an
-# image, fixture or test.
+# Two orthogonal optimizations keep CI fast without losing coverage:
+#   1. Provably non-E2E-reachable paths (docs, agent/lint tooling, and services
+#      not present in compose.staging.yaml or suites.yaml) are excluded at the
+#      workflow trigger level (ADR-001004 / ADR-001005).
+#   2. Selective image builds: only images whose source context changed (plus
+#      in-tree stubs not published to GHCR) are built from the working tree.
+#      Shared/sharded changed images (`alt-data-hub`, `alt-backend-deps-stub`,
+#      `mq-hub`, etc.) are built ONCE in `build` and handed to consuming jobs;
+#      unchanged services pull `ghcr.io/kaikei-e/alt-<svc>:main` (falling back
+#      to building from source if pull or git diff fails).
 
 name: E2E Playwright
 
 on:
   pull_request:
+    branches: [main]
     paths:
       - '**'
       - '!docs/**'
       - '!specs/**'
       - '!.claude/**'
       - '!.agents/**'
+      - '!.codex/**'
       - '!**/CLAUDE.md'
       - '!**/AGENTS.md'
       - '!**/README.md'
       - '!.github/workflows/**'
       - '.github/workflows/e2e-playwright.yml'
+      - '!alt-frontend-sv/**'
+      - '!e2e/playwright/alt-frontend-sv/**'
+      - '!scripts/altharness/**'
+      - 'scripts/altharness/internal/lang/simple.go'
+      - 'scripts/altharness/alt-harness'
+      - '!scripts/lint/**'
+      - 'scripts/lint/e2e.sh'
+      - '!scripts/tests/**'
+      - 'scripts/tests/test-e2e-clean-worktree.py'
+      - '!observability/**'
+      - '!plecto/**'
+      - '!altctl/**'
+      - '!dashboard/**'
+      - '!metrics/**'
+      - '!monitors/**'
+      - '!rask-log-aggregator/**'
+      - '!rask-log-forwarder/**'
+      - '!pki-agent/**'
+      - '!recap-evaluator/**'
+      - '!recap-subworker/**'
+      - '!pre-processor/**'
+      - '!pre-processor-sidecar/**'
+      - '!auth-token-manager/**'
+      - '!rerank-server/**'
+      - '!deploy/**'
+      - '!tests/**'
   push:
     branches: [main]
     paths:
@@ -61,11 +85,38 @@ on:
       - '!specs/**'
       - '!.claude/**'
       - '!.agents/**'
+      - '!.codex/**'
       - '!**/CLAUDE.md'
       - '!**/AGENTS.md'
       - '!**/README.md'
       - '!.github/workflows/**'
       - '.github/workflows/e2e-playwright.yml'
+      - '!alt-frontend-sv/**'
+      - '!e2e/playwright/alt-frontend-sv/**'
+      - '!scripts/altharness/**'
+      - 'scripts/altharness/internal/lang/simple.go'
+      - 'scripts/altharness/alt-harness'
+      - '!scripts/lint/**'
+      - 'scripts/lint/e2e.sh'
+      - '!scripts/tests/**'
+      - 'scripts/tests/test-e2e-clean-worktree.py'
+      - '!observability/**'
+      - '!plecto/**'
+      - '!altctl/**'
+      - '!dashboard/**'
+      - '!metrics/**'
+      - '!monitors/**'
+      - '!rask-log-aggregator/**'
+      - '!rask-log-forwarder/**'
+      - '!pki-agent/**'
+      - '!recap-evaluator/**'
+      - '!recap-subworker/**'
+      - '!pre-processor/**'
+      - '!pre-processor-sidecar/**'
+      - '!auth-token-manager/**'
+      - '!rerank-server/**'
+      - '!deploy/**'
+      - '!tests/**'
   workflow_dispatch:
 
 permissions:
@@ -102,18 +153,44 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Restore alt-harness binary cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            scripts/altharness/bin/alt-harness
+            scripts/altharness/bin/.alt-harness.stamp
+          key: alt-harness-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/altharness/**/*.go', 'scripts/altharness/go.mod', 'scripts/altharness/alt-harness') }}
+
       - name: Set up Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with:
           node-version: 26
-          cache: npm
-          cache-dependency-path: e2e/playwright/package-lock.json
+
+      # Populates the shared `~/.npm` cache natively (owned by runner, not root)
+      # so `single`, `sharded`, and `merge` jobs can restore it read-only and
+      # run `npm ci --prefer-offline`. Saved on main pushes only to prevent PR
+      # cache churn.
+      - name: Restore e2e npm cache
+        id: cache-e2e-npm
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.npm
+          key: e2e-playwright-npm-${{ runner.os }}-${{ hashFiles('e2e/playwright/package-lock.json') }}
+          restore-keys: |
+            e2e-playwright-npm-${{ runner.os }}-
 
       - name: Install
         working-directory: e2e/playwright
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1
-        run: npm ci --no-audit --no-fund
+        run: npm ci --no-audit --no-fund --prefer-offline
+
+      - name: Save e2e npm cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache-e2e-npm.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.npm
+          key: e2e-playwright-npm-${{ runner.os }}-${{ hashFiles('e2e/playwright/package-lock.json') }}
 
       - name: Check
         env:
@@ -123,6 +200,7 @@ jobs:
       - name: Check staging authentication fixtures offline
         run: |
           python3 e2e/playwright/_lib/ci-matrix.test.py
+          python3 e2e/playwright/_lib/audit-suite-wiring.test.py
           python3 e2e/playwright/_lib/security-wiring.test.py
           python3 e2e/playwright/_lib/auth-introspection.test.py
           node e2e/playwright/_lib/search-auth.test.cjs
@@ -130,39 +208,138 @@ jobs:
 
   plan:
     name: Plan matrices
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
     outputs:
       single: ${{ steps.matrix.outputs.single }}
+      singlePlan: ${{ steps.matrix.outputs.singlePlan }}
       shardedBuild: ${{ steps.matrix.outputs.shardedBuild }}
       shardedRun: ${{ steps.matrix.outputs.shardedRun }}
       hasSingle: ${{ steps.matrix.outputs.hasSingle }}
       hasSharded: ${{ steps.matrix.outputs.hasSharded }}
+      buildAll: ${{ steps.matrix.outputs.buildAll }}
+      changedImages: ${{ steps.matrix.outputs.changedImages }}
+      sharedBuilds: ${{ steps.matrix.outputs.sharedBuilds }}
+      sharedImages: ${{ steps.matrix.outputs.sharedImages }}
+      hasSharedBuilds: ${{ steps.matrix.outputs.hasSharedBuilds }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up Python
+        id: setup-python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Cache pip downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: pip-e2e-plan-${{ runner.os }}-${{ runner.arch }}-py${{ steps.setup-python.outputs.python-version }}-pyyaml6
+          restore-keys: |
+            pip-e2e-plan-${{ runner.os }}-${{ runner.arch }}-py${{ steps.setup-python.outputs.python-version }}-
+
+      - name: Derive matrices and selective build plan
+        id: matrix
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          CHANGED_FILE: ${{ runner.temp }}/e2e-changed-files.txt
+        run: |
+          if ! python3 -c 'import yaml' 2>/dev/null; then
+            python3 -m pip install --quiet 'pyyaml==6.*'
+          fi
+
+          ZERO_SHA="0000000000000000000000000000000000000000"
+          PLAN_ARGS=(--github --plan-builds)
+
+          if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$PR_BASE_SHA" ] && [ -n "$PR_HEAD_SHA" ] && [ "$PR_BASE_SHA" != "$PR_HEAD_SHA" ]; then
+            if git diff --name-only "${PR_BASE_SHA}...${PR_HEAD_SHA}" > "$CHANGED_FILE" 2>/dev/null; then
+              PLAN_ARGS+=(--changed-files "$CHANGED_FILE")
+            else
+              echo "::warning::git diff failed for PR range; failing safe to full image builds."
+              PLAN_ARGS+=(--build-all)
+            fi
+          elif [ "$EVENT_NAME" = "push" ] && [ -n "$PUSH_BEFORE" ] && [ "$PUSH_BEFORE" != "$ZERO_SHA" ] && [ "$PUSH_BEFORE" != "$GITHUB_SHA" ]; then
+            if git diff --name-only "${PUSH_BEFORE}..${GITHUB_SHA}" > "$CHANGED_FILE" 2>/dev/null; then
+              PLAN_ARGS+=(--changed-files "$CHANGED_FILE")
+            else
+              echo "::warning::git diff failed for push range; failing safe to full image builds."
+              PLAN_ARGS+=(--build-all)
+            fi
+          else
+            PLAN_ARGS+=(--build-all)
+          fi
+
+          python3 e2e/playwright/_lib/ci-matrix.py "${PLAN_ARGS[@]}"
+
+  # ---------------------------------------------------------------------------
+  # Deduplicated shared & sharded changed images: built once, handed to every
+  # consuming suite/shard as an artifact.
+  # ---------------------------------------------------------------------------
+  build:
+    name: Build ${{ matrix.name }}
+    needs: plan
+    if: needs.plan.outputs.hasSharedBuilds == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.sharedBuilds) }}
+    env:
+      ARTIFACT_NAME: ${{ matrix.name }}
+      IMAGES: ${{ matrix.images }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Derive matrices from e2e/playwright/suites.yaml
-        id: matrix
-        run: python3 e2e/playwright/_lib/ci-matrix.py --github
+      - name: Build images
+        run: python3 e2e/playwright/_lib/build-images.py --images "$IMAGES"
+
+      - name: Export images
+        run: |
+          images="$(python3 e2e/playwright/_lib/build-images.py --images "$IMAGES" --print-images)"
+          echo "exporting: $images"
+          # shellcheck disable=SC2086  # splitting the list into args is the point
+          docker save $images | zstd -T0 -3 -o "/tmp/${ARTIFACT_NAME}.tar.zst"
+
+      - name: Upload images
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: ${{ matrix.name }}
+          path: /tmp/${{ matrix.name }}.tar.zst
+          retention-days: 1
+          compression-level: 0  # already zstd-compressed
+          overwrite: true
 
   # ---------------------------------------------------------------------------
-  # Unsharded suites: build the images and run the suite in one job.
+  # Unsharded suites: load any shared changed images, build unique changed
+  # images (pulling :main for unchanged services), and run the suite.
   # ---------------------------------------------------------------------------
   single:
     name: ${{ matrix.suite }}
-    needs: plan
-    if: needs.plan.outputs.hasSingle == 'true'
+    needs: [plan, build]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') && needs.plan.outputs.hasSingle == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(needs.plan.outputs.single) }}
+        include: ${{ fromJSON(needs.plan.outputs.singlePlan) }}
     env:
       SUITE: ${{ matrix.suite }}
+      SHARED_ARTIFACT: ${{ matrix.sharedArtifact }}
+      CHANGED_IMAGES: ${{ needs.plan.outputs.changedImages }}
+      SHARED_IMAGES: ${{ needs.plan.outputs.sharedImages }}
       # A distinct compose project per suite: the network is named after the
       # project, so this is what stops two jobs from fighting over a network
       # name if they ever share a daemon.
@@ -182,26 +359,33 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Build images
-        # Reads suites.yaml for which images, services.yaml for how to build
-        # each. The same command reproduces a CI build locally, which is the
-        # point of it being a script rather than a workflow step.
-        run: python3 e2e/playwright/_lib/build-images.py "$SUITE"
+      - name: Download shared images
+        if: matrix.sharedArtifact != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: ${{ matrix.sharedArtifact }}
+          path: /tmp
 
-      - name: Warm the rust-bert model cache
-        # recap-worker only. The staging stack runs on an `internal: true`
-        # network, so rust-bert cannot reach HuggingFace from inside it.
-        # Populate /opt/rustbert-cache on the runner host first; compose mounts
-        # the same path read-only. recap's uid/gid are pinned to 999 in the
-        # image, so the host directory must be chown'd to 999:999 for the
-        # warmup container to write to it.
-        if: matrix.suite == 'recap-worker'
-        run: |
-          sudo mkdir -p /opt/rustbert-cache
-          sudo chown -R 999:999 /opt/rustbert-cache
-          docker run --rm \
-            -v /opt/rustbert-cache:/opt/rustbert-cache \
-            "ghcr.io/${GHCR_OWNER}/alt-recap-worker:${IMAGE_TAG}" warmup
+      - name: Load shared images
+        if: matrix.sharedArtifact != ''
+        run: zstd -dc "/tmp/${SHARED_ARTIFACT}.tar.zst" | docker load
+
+      - name: Prepare suite images
+        # Builds only unique changed images (and stubs); skips images already
+        # loaded from `build`; pulls `:main` for unchanged services (falling
+        # back to building from source if pull fails).
+        run: >-
+          python3 e2e/playwright/_lib/build-images.py "$SUITE"
+          --changed-images "$CHANGED_IMAGES"
+          --skip-images "$SHARED_IMAGES"
+
+      - name: Restore e2e npm cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.npm
+          key: e2e-playwright-npm-${{ runner.os }}-${{ hashFiles('e2e/playwright/package-lock.json') }}
+          restore-keys: |
+            e2e-playwright-npm-${{ runner.os }}-
 
       - name: Pre-pull node image
         run: |
@@ -218,7 +402,9 @@ jobs:
           exit 1
 
       - name: Run suite
-        run: bash "e2e/playwright/${SUITE}/run.sh"
+        run: |
+          mkdir -p "$HOME/.npm"
+          NPM_CACHE_DIR="$HOME/.npm" bash "e2e/playwright/${SUITE}/run.sh"
 
       - name: Dump staging logs on failure
         if: failure()
@@ -253,52 +439,13 @@ jobs:
         run: bash e2e/_lib/teardown-project.sh "$STAGING_PROJECT_NAME"
 
   # ---------------------------------------------------------------------------
-  # Sharded suites: build once, hand the images to every shard.
+  # Sharded suites: load shared built images, pull `:main` for any unchanged
+  # service images, and run each shard.
   # ---------------------------------------------------------------------------
-  build:
-    name: Build ${{ matrix.suite }} images
-    needs: plan
-    if: needs.plan.outputs.hasSharded == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        suite: ${{ fromJSON(needs.plan.outputs.shardedBuild) }}
-    env:
-      SUITE: ${{ matrix.suite }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Build images
-        run: python3 e2e/playwright/_lib/build-images.py "$SUITE"
-
-      - name: Export images
-        run: |
-          # The image list comes back out of the same manifest that drove the
-          # build, so a suite that grows a fourth image needs no edit here for
-          # that image to reach its shards.
-          images="$(python3 e2e/playwright/_lib/build-images.py "$SUITE" --print-images)"
-          echo "exporting: $images"
-          # shellcheck disable=SC2086  # splitting the list into args is the point
-          docker save $images | zstd -T0 -3 -o "/tmp/${SUITE}-images.tar.zst"
-
-      - name: Upload images
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: images-${{ matrix.suite }}
-          path: /tmp/${{ matrix.suite }}-images.tar.zst
-          retention-days: 1
-          compression-level: 0  # already zstd-compressed
-          overwrite: true
-
   sharded:
     name: ${{ matrix.suite }} shard ${{ matrix.shard }}
     needs: [plan, build]
-    if: needs.plan.outputs.hasSharded == 'true'
+    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') && needs.plan.outputs.hasSharded == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
@@ -307,6 +454,9 @@ jobs:
         include: ${{ fromJSON(needs.plan.outputs.shardedRun) }}
     env:
       SUITE: ${{ matrix.suite }}
+      SHARED_ARTIFACT: ${{ matrix.sharedArtifact }}
+      CHANGED_IMAGES: ${{ needs.plan.outputs.changedImages }}
+      SHARED_IMAGES: ${{ needs.plan.outputs.sharedImages }}
       STAGING_PROJECT_NAME: alt-staging-${{ matrix.suite }}-${{ matrix.index }}
       KEEP_STACK: 1
       PW_BLOB: 1
@@ -319,14 +469,30 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Download images
+      - name: Download shared images
+        if: matrix.sharedArtifact != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
-          name: images-${{ matrix.suite }}
+          name: ${{ matrix.sharedArtifact }}
           path: /tmp
 
-      - name: Load images
-        run: zstd -dc "/tmp/${SUITE}-images.tar.zst" | docker load
+      - name: Load shared images
+        if: matrix.sharedArtifact != ''
+        run: zstd -dc "/tmp/${SHARED_ARTIFACT}.tar.zst" | docker load
+
+      - name: Prepare suite images
+        run: >-
+          python3 e2e/playwright/_lib/build-images.py "$SUITE"
+          --changed-images "$CHANGED_IMAGES"
+          --skip-images "$SHARED_IMAGES"
+
+      - name: Restore e2e npm cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.npm
+          key: e2e-playwright-npm-${{ runner.os }}-${{ hashFiles('e2e/playwright/package-lock.json') }}
+          restore-keys: |
+            e2e-playwright-npm-${{ runner.os }}-
 
       - name: Pre-pull node image
         run: |
@@ -343,7 +509,9 @@ jobs:
           exit 1
 
       - name: Run shard
-        run: bash "e2e/playwright/${SUITE}/run.sh"
+        run: |
+          mkdir -p "$HOME/.npm"
+          NPM_CACHE_DIR="$HOME/.npm" bash "e2e/playwright/${SUITE}/run.sh"
 
       - name: Dump staging logs on failure
         if: failure()
@@ -383,7 +551,7 @@ jobs:
     # the run is red — while cancelled runs do not spend time on `npm ci`.
     if: ${{ !cancelled() }}
     needs: [single, sharded]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 10
     permissions:
       contents: read
@@ -393,6 +561,19 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version: 26
+
+      - name: Restore e2e npm cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.npm
+          key: e2e-playwright-npm-${{ runner.os }}-${{ hashFiles('e2e/playwright/package-lock.json') }}
+          restore-keys: |
+            e2e-playwright-npm-${{ runner.os }}-
 
       - name: Download every blob report
         # Degrades to a warning on download error because a report-merge failure must not mask passing suites.
@@ -429,19 +610,6 @@ jobs:
             echo "- :warning: **Report merge**: No Playwright blob reports found to merge." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          for attempt in 1 2 3; do
-            if docker pull "$NODE_IMAGE"; then
-              break
-            fi
-            if [ "$attempt" -lt 3 ]; then
-              echo "docker pull $NODE_IMAGE attempt ${attempt}/3 failed; retrying in $((attempt * 5))s" >&2
-              sleep "$((attempt * 5))"
-            else
-              echo "::warning::Failed to pull $NODE_IMAGE after 3 attempts; skipping HTML/JUnit report merge."
-              echo "- :warning: **Report merge**: Failed to pull \`$NODE_IMAGE\` after 3 attempts; HTML/JUnit report was not generated." >> "$GITHUB_STEP_SUMMARY"
-              exit 0
-            fi
-          done
           # Two separate things make a fleet-wide merge work.
           #
           # `tag: '@<service>'` in each suite's config (Playwright 1.57+) plus
@@ -464,21 +632,18 @@ jobs:
           # Output locations go through the reporters' own env vars rather than
           # a config file: merge-reports does not load a config unless passed
           # `-c`, so relying on one here would silently write to the defaults.
-          if ! docker run --rm \
-            -v "$PWD:$PWD" -w "$PWD/e2e/playwright" \
-            -e PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 \
-            -e PLAYWRIGHT_HTML_OUTPUT_DIR=playwright-report \
-            -e PLAYWRIGHT_HTML_OPEN=never \
-            -e PLAYWRIGHT_JUNIT_OUTPUT_NAME=results.xml \
-            -e PLAYWRIGHT_JUNIT_STRIP_ANSI=1 \
-            "$NODE_IMAGE" \
-            sh -euc '
-              npm ci --no-audit --no-fund
-              npx playwright merge-reports \
-                -c merge.config.ts \
-                --reporter html,junit,github \
-                ../../all-blob-reports
-            '; then
+          if ! (
+            cd e2e/playwright &&
+            PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm ci --no-audit --no-fund --prefer-offline &&
+            PLAYWRIGHT_HTML_OUTPUT_DIR=playwright-report \
+            PLAYWRIGHT_HTML_OPEN=never \
+            PLAYWRIGHT_JUNIT_OUTPUT_NAME=results.xml \
+            PLAYWRIGHT_JUNIT_STRIP_ANSI=1 \
+            npx playwright merge-reports \
+              -c merge.config.ts \
+              --reporter html,junit,github \
+              ../../all-blob-reports
+          ); then
             echo "::warning::playwright merge-reports failed; HTML/JUnit report could not be built."
             echo "- :warning: **Report merge**: \`playwright merge-reports\` failed; HTML/JUnit report was not generated." >> "$GITHUB_STEP_SUMMARY"
             exit 0
@@ -497,15 +662,15 @@ jobs:
           if-no-files-found: warn
 
   # ---------------------------------------------------------------------------
-  # Final gate: fails the workflow if `check`, `plan`, or any suite/shard
-  # failed or was cancelled.
+  # Final gate: fails the workflow if `check`, `plan`, `build`, or any
+  # suite/shard failed or was cancelled.
   # ---------------------------------------------------------------------------
   verdict:
     name: Verdict
     if: ${{ !cancelled() }}
     needs: [check, plan, single, build, sharded, merge]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
     env:
       CHECK_RESULT: ${{ needs.check.result }}
       PLAN_RESULT: ${{ needs.plan.result }}
@@ -515,6 +680,7 @@ jobs:
       MERGE_RESULT: ${{ needs.merge.result }}
       HAS_SINGLE: ${{ needs.plan.outputs.hasSingle }}
       HAS_SHARDED: ${{ needs.plan.outputs.hasSharded }}
+      HAS_SHARED_BUILDS: ${{ needs.plan.outputs.hasSharedBuilds }}
     steps:
       - name: Evaluate suite and check results
         run: |
@@ -549,6 +715,16 @@ jobs:
             failed=1
           fi
 
+          if [ "$HAS_SHARED_BUILDS" = "true" ]; then
+            if [ "$BUILD_RESULT" != "success" ]; then
+              echo "::error::shared image build job did not succeed (result: ${BUILD_RESULT})"
+              failed=1
+            fi
+          elif [ "$BUILD_RESULT" != "skipped" ] && [ "$BUILD_RESULT" != "success" ]; then
+            echo "::error::shared image build job ended with unexpected result: ${BUILD_RESULT}"
+            failed=1
+          fi
+
           if [ "$HAS_SINGLE" = "true" ]; then
             if [ "$SINGLE_RESULT" != "success" ]; then
               echo "::error::single suites job did not succeed (result: ${SINGLE_RESULT})"
@@ -560,23 +736,13 @@ jobs:
           fi
 
           if [ "$HAS_SHARDED" = "true" ]; then
-            if [ "$BUILD_RESULT" != "success" ]; then
-              echo "::error::sharded image build job did not succeed (result: ${BUILD_RESULT})"
-              failed=1
-            fi
             if [ "$SHARDED_RESULT" != "success" ]; then
               echo "::error::sharded suites job did not succeed (result: ${SHARDED_RESULT})"
               failed=1
             fi
-          else
-            if [ "$BUILD_RESULT" != "skipped" ] && [ "$BUILD_RESULT" != "success" ]; then
-              echo "::error::sharded image build job ended with unexpected result: ${BUILD_RESULT}"
-              failed=1
-            fi
-            if [ "$SHARDED_RESULT" != "skipped" ] && [ "$SHARDED_RESULT" != "success" ]; then
-              echo "::error::sharded suites job ended with unexpected result: ${SHARDED_RESULT}"
-              failed=1
-            fi
+          elif [ "$SHARDED_RESULT" != "skipped" ] && [ "$SHARDED_RESULT" != "success" ]; then
+            echo "::error::sharded suites job ended with unexpected result: ${SHARDED_RESULT}"
+            failed=1
           fi
 
           if [ "$failed" -ne 0 ]; then

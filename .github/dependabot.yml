@@ -16,7 +16,6 @@ updates:
   - package-ecosystem: "gomod"
     directories:
       - "/alt-backend/app"
-      - "/alt-backend/sidecar-proxy"
       - "/alt-butterfly-facade"
       - "/alt-perf/k6/mock-rss-server"
       - "/altctl"
@@ -171,7 +170,6 @@ updates:
       - "/acolyte-migration-atlas/docker"
       - "/acolyte-orchestrator"
       - "/alt-backend"
-      - "/alt-backend/sidecar-proxy"
       - "/alt-butterfly-facade"
       - "/alt-frontend-sv"
       - "/alt-frontend-sv/tests/e2e/infra"

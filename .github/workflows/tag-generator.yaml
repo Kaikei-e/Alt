@@ -4,8 +4,9 @@ on:
     branches: [ main, master ]
     paths:
       - 'tag-generator/**'
-      - 'scripts/lint/**'
-      - 'scripts/altharness/**'
+      - 'scripts/lint/python.sh'
+      - 'scripts/altharness/internal/lang/python.go'
+      - 'scripts/altharness/alt-harness'
       - '.github/workflows/tag-generator.yaml'
       - '.github/workflows/reusable-test-python.yaml'
       - '!**/CLAUDE.md'
@@ -15,8 +16,9 @@ on:
     branches: [ main, master ]
     paths:
       - 'tag-generator/**'
-      - 'scripts/lint/**'
-      - 'scripts/altharness/**'
+      - 'scripts/lint/python.sh'
+      - 'scripts/altharness/internal/lang/python.go'
+      - 'scripts/altharness/alt-harness'
       - '.github/workflows/tag-generator.yaml'
       - '.github/workflows/reusable-test-python.yaml'
       - '!**/CLAUDE.md'
@@ -33,24 +35,14 @@ permissions:
   actions: read
 
 jobs:
-  test:
-    name: Tests
+  ci:
+    name: Tests & Static Checks
     uses: ./.github/workflows/reusable-test-python.yaml
     with:
       working-directory: 'tag-generator/app'
       python-version: '3.14'
-      test-command: 'pytest -v --cov=. --cov-report=xml --junit-xml=tests/results.xml'
-      job-type: 'test'
+      test-command: 'pytest -v --no-cov'
+      job-type: 'all'
       sparse-checkout: 'tag-generator'
       coverage-flags: 'tag-generator'
-      use-local-persistent-cache: false
-
-  lint:
-    name: Linting & Static Checks
-    uses: ./.github/workflows/reusable-test-python.yaml
-    with:
-      working-directory: 'tag-generator/app'
-      python-version: '3.14'
-      job-type: 'lint'
-      sparse-checkout: 'tag-generator'
       use-local-persistent-cache: false

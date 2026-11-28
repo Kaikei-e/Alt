@@ -37,6 +37,7 @@ does not parallelise away.
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import sys
@@ -46,8 +47,128 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[3]
 SUITES_YAML = ROOT / "e2e" / "playwright" / "suites.yaml"
+SERVICES_YAML = ROOT / "services.yaml"
 WORKFLOWS_DIR = ROOT / ".github" / "workflows"
 DEFAULT_WORKFLOW = "e2e-playwright.yml"
+
+
+def _load_build_images_module():
+    script_path = Path(__file__).with_name("build-images.py")
+    spec = importlib.util.spec_from_file_location("e2e_build_images", script_path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"cannot load {script_path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _service_build_dir(image: str, services: dict[str, dict]) -> str | None:
+    entry = services.get(image)
+    if entry is None:
+        return None
+    spec = entry.get("build") or {}
+    return str(spec.get("dir", image)).strip("/")
+
+
+def _plan_shared_builds(
+    suites_doc: dict,
+    services: dict[str, dict],
+    workflow_suites: dict[str, list[str]],
+    sharded_suites: set[str],
+    changed_files: list[str] | None,
+) -> dict[str, object]:
+    build_images = _load_build_images_module()
+    workflow_images = {img for imgs in workflow_suites.values() for img in imgs}
+    changed_images, build_all = build_images.resolve_changed_images(
+        changed_files, suites_doc, services, workflow_images
+    )
+
+    # An image benefits from a shared pre-build when >=2 suites use it or when
+    # a sharded suite uses it. Also pull in sibling images from the same
+    # services.yaml build.dir (e.g. alt-harvester alongside alt-backend and
+    # alt-data-hub) so all binaries from one module build once with warm cache.
+    usage: dict[str, list[str]] = {}
+    for suite_name, imgs in workflow_suites.items():
+        for img in imgs:
+            usage.setdefault(img, []).append(suite_name)
+
+    shared_candidates = {
+        img
+        for img, consumers in usage.items()
+        if len(consumers) >= 2 or any(s in sharded_suites for s in consumers)
+    }
+    shared_dirs = {
+        d for img in shared_candidates if (d := _service_build_dir(img, services)) is not None
+    }
+    for img in workflow_images:
+        d = _service_build_dir(img, services)
+        if d is not None and d in shared_dirs:
+            shared_candidates.add(img)
+
+    shared_to_build = sorted(shared_candidates & changed_images)
+
+    # Group shared_to_build into connected components over shared suites and
+    # shared build.dir so every suite consumes at most one shared artifact.
+    parent = {img: img for img in shared_to_build}
+
+    def find(x: str) -> str:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def union(a: str, b: str) -> None:
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            if ra < rb:
+                parent[rb] = ra
+            else:
+                parent[ra] = rb
+
+    shared_set = set(shared_to_build)
+    for imgs in workflow_suites.values():
+        present = [img for img in imgs if img in shared_set]
+        for other in present[1:]:
+            union(present[0], other)
+
+    by_dir: dict[str, list[str]] = {}
+    for img in shared_to_build:
+        d = _service_build_dir(img, services)
+        if d is not None:
+            by_dir.setdefault(d, []).append(img)
+    for imgs in by_dir.values():
+        for other in imgs[1:]:
+            union(imgs[0], other)
+
+    components: dict[str, list[str]] = {}
+    for img in shared_to_build:
+        components.setdefault(find(img), []).append(img)
+
+    shared_builds: list[dict[str, str]] = []
+    suite_artifact: dict[str, str] = {name: "" for name in workflow_suites}
+    for comp_images in sorted(components.values(), key=lambda items: items[0]):
+        comp_suites = sorted(
+            {suite for img in comp_images for suite in usage.get(img, ())}
+        )
+        artifact_name = f"shared-images-{comp_suites[0]}"
+        shared_builds.append(
+            {
+                "name": artifact_name,
+                "images": ",".join(sorted(comp_images)),
+            }
+        )
+        for suite in comp_suites:
+            suite_artifact[suite] = artifact_name
+
+    shared_builds.sort(key=lambda item: item["name"])
+    return {
+        "buildAll": build_all,
+        "changedImages": sorted(workflow_images) if build_all else sorted(changed_images),
+        "sharedBuilds": shared_builds,
+        "sharedImages": shared_to_build,
+        "hasSharedBuilds": bool(shared_builds),
+        "suiteArtifact": suite_artifact,
+    }
 
 
 def _validate_workflow_name(value: object, *, label: str) -> str | None:
@@ -85,6 +206,20 @@ def main() -> int:
         default=DEFAULT_WORKFLOW,
         help=f"emit matrices for suites owned by this workflow under .github/workflows/ (default: {DEFAULT_WORKFLOW})",
     )
+    parser.add_argument(
+        "--plan-builds",
+        action="store_true",
+        help="also emit selective image-build and shared-artifact plan outputs",
+    )
+    parser.add_argument(
+        "--changed-files",
+        help="file containing newline-separated changed repo paths for --plan-builds",
+    )
+    parser.add_argument(
+        "--build-all",
+        action="store_true",
+        help="force full image rebuilds when --plan-builds is set",
+    )
     args = parser.parse_args()
 
     target_workflow = _validate_workflow_name(args.workflow, label="--workflow")
@@ -92,7 +227,8 @@ def main() -> int:
         return 1
 
     with SUITES_YAML.open() as handle:
-        suites = (yaml.safe_load(handle) or {}).get("suites", {})
+        suites_doc = yaml.safe_load(handle) or {}
+    suites = suites_doc.get("suites", {})
 
     if not suites:
         print(f"{SUITES_YAML} declares no suites", file=sys.stderr)
@@ -101,6 +237,8 @@ def main() -> int:
     single: list[str] = []
     sharded_build: list[str] = []
     sharded_run: list[dict[str, str]] = []
+    workflow_suites: dict[str, list[str]] = {}
+    sharded_set: set[str] = set()
 
     for name in sorted(suites):
         entry = suites[name] or {}
@@ -116,10 +254,12 @@ def main() -> int:
                 file=sys.stderr,
             )
             continue
+        workflow_suites[name] = list(entry.get("images") or [])
         shards = entry.get("shards")
         if shards is None or int(shards) <= 1:
             single.append(name)
             continue
+        sharded_set.add(name)
         total = int(shards)
         sharded_build.append(name)
         sharded_run.extend(
@@ -137,6 +277,42 @@ def main() -> int:
         "hasSingle": json.dumps(bool(single)),
         "hasSharded": json.dumps(bool(sharded_build)),
     }
+
+    if args.plan_builds:
+        build_images = _load_build_images_module()
+        services = build_images.service_index(build_images.load(SERVICES_YAML))
+        changed_files: list[str] | None = None
+        if not args.build_all and args.changed_files:
+            try:
+                changed_files = (
+                    Path(args.changed_files).read_text(encoding="utf-8").splitlines()
+                )
+            except OSError as exc:
+                print(
+                    f"warning: cannot read {args.changed_files} ({exc}); failing safe to build-all",
+                    file=sys.stderr,
+                )
+                changed_files = None
+        plan = _plan_shared_builds(
+            suites_doc, services, workflow_suites, sharded_set, changed_files
+        )
+        suite_artifact = plan["suiteArtifact"]
+        assert isinstance(suite_artifact, dict)
+        sharded_run_planned = [
+            {**entry, "sharedArtifact": suite_artifact[entry["suite"]]}
+            for entry in sharded_run
+        ]
+        single_plan = [
+            {"suite": name, "sharedArtifact": suite_artifact[name]}
+            for name in single
+        ]
+        outputs["shardedRun"] = json.dumps(sharded_run_planned)
+        outputs["singlePlan"] = json.dumps(single_plan)
+        outputs["buildAll"] = json.dumps(plan["buildAll"])
+        outputs["changedImages"] = json.dumps(plan["changedImages"])
+        outputs["sharedBuilds"] = json.dumps(plan["sharedBuilds"])
+        outputs["sharedImages"] = json.dumps(plan["sharedImages"])
+        outputs["hasSharedBuilds"] = json.dumps(plan["hasSharedBuilds"])
 
     if args.github:
         target = os.environ.get("GITHUB_OUTPUT")

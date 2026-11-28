@@ -24,8 +24,9 @@ on:
       - 'c2quay.yml'
       - '.github/generated/alt-deploy-service-paths.js'
       - 'compose/**'
-      - 'scripts/lint/**'
-      - 'scripts/altharness/**'
+      - 'scripts/lint/registry.sh'
+      - 'scripts/altharness/internal/lang/simple.go'
+      - 'scripts/altharness/alt-harness'
   push:
     branches: [main]
     paths:
@@ -40,8 +41,9 @@ on:
       - 'c2quay.yml'
       - '.github/generated/alt-deploy-service-paths.js'
       - 'compose/**'
-      - 'scripts/lint/**'
-      - 'scripts/altharness/**'
+      - 'scripts/lint/registry.sh'
+      - 'scripts/altharness/internal/lang/simple.go'
+      - 'scripts/altharness/alt-harness'
 
 permissions:
   contents: read
@@ -52,20 +54,46 @@ concurrency:
 
 jobs:
   lint:
-    runs-on: ubuntu-latest
-    timeout-minutes: 3
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
 
+      - name: Restore alt-harness binary
+        id: cache-altharness
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            scripts/altharness/bin/alt-harness
+            scripts/altharness/bin/.alt-harness.stamp
+          key: alt-harness-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/altharness/**/*.go', 'scripts/altharness/go.mod', 'scripts/altharness/alt-harness') }}
+
+      - name: Set up Go (on alt-harness cache miss)
+        if: steps.cache-altharness.outputs.cache-hit != 'true'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version: "1.27.4"
+          check-latest: true
+          cache: false
+
       - name: Set up Python
+        id: setup-python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: '3.14'
 
+      - name: Cache pip downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: pip-registry-lint-${{ runner.os }}-${{ runner.arch }}-py${{ steps.setup-python.outputs.python-version }}-pyyaml6
+          restore-keys: |
+            pip-registry-lint-${{ runner.os }}-${{ runner.arch }}-py${{ steps.setup-python.outputs.python-version }}-
+
       - name: Install PyYAML
-        run: pip install --no-cache-dir pyyaml
+        run: pip install --quiet 'pyyaml==6.*'
 
       - name: Run registry lint
         env:

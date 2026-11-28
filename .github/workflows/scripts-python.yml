@@ -39,19 +39,3 @@ jobs:
       python-version: "3.14"
       sparse-checkout: scripts
       job-type: lint
-
-  quality-gate:
-    name: Quality Gate
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    needs: [lint]
-    if: always()
-    steps:
-      - name: Check all jobs passed
-        run: |
-          if [[ "${{ needs.lint.result }}" != "success" ]]; then
-            echo "::error::Quality gate failed"
-            echo "Lint: ${{ needs.lint.result }}"
-            exit 1
-          fi
-          echo "All quality checks passed!"

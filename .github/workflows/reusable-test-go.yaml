@@ -98,16 +98,25 @@ jobs:
           # swallow-ok: diagnostic directory listing must not fail the job
           ls -la "$GITHUB_WORKSPACE/$WORKING_DIRECTORY" || true
 
-      - name: Restore Go test cache
-        id: cache-go-test
+      # Split GOMODCACHE (exact go.sum/go.mod hash, shared with integration jobs)
+      # from -race GOCACHE (rolling prefix so incremental .go edits stay warm).
+      - name: Restore Go module cache
+        id: cache-go-mod
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
-          path: |
-            ${{ steps.go-env.outputs.gocache }}
-            ${{ steps.go-env.outputs.gomodcache }}
-          key: go-test-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ steps.go-env.outputs.workdir-slug }}-race-${{ hashFiles(format('{0}/go.mod', inputs.working-directory), format('{0}/go.sum', inputs.working-directory)) }}
+          path: ${{ steps.go-env.outputs.gomodcache }}
+          key: go-mod-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ steps.go-env.outputs.workdir-slug }}-${{ hashFiles(format('{0}/go.sum', inputs.working-directory), format('{0}/go.mod', inputs.working-directory)) }}
           restore-keys: |
-            go-test-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ steps.go-env.outputs.workdir-slug }}-race-
+            go-mod-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ steps.go-env.outputs.workdir-slug }}-
+
+      - name: Restore Go race build cache
+        id: cache-go-build-race
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ steps.go-env.outputs.gocache }}
+          key: go-build-race-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ steps.go-env.outputs.workdir-slug }}-${{ github.sha }}
+          restore-keys: |
+            go-build-race-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ steps.go-env.outputs.workdir-slug }}-
 
       # -race is what makes the repo's race-detection tests mean anything: the
       # detector is off by default, so a test written to catch a race passes
@@ -117,34 +126,18 @@ jobs:
         env:
           CGO_ENABLED: "1"
         run: |
-          go test -race ./... -coverprofile=coverage.out
+          go test -race ./...
 
-      - name: Save Go test cache
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      - name: Save Go module cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache-go-mod.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
-          path: |
-            ${{ steps.go-env.outputs.gocache }}
-            ${{ steps.go-env.outputs.gomodcache }}
-          key: go-test-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ steps.go-env.outputs.workdir-slug }}-race-${{ hashFiles(format('{0}/go.mod', inputs.working-directory), format('{0}/go.sum', inputs.working-directory)) }}
+          path: ${{ steps.go-env.outputs.gomodcache }}
+          key: go-mod-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ steps.go-env.outputs.workdir-slug }}-${{ hashFiles(format('{0}/go.sum', inputs.working-directory), format('{0}/go.mod', inputs.working-directory)) }}
 
-      # === Codecov: OIDC か token を選択 ===
-      # - name: Upload coverage to Codecov (OIDC)
-      #   if: ${{ always() && inputs.upload-coverage && inputs.use-oidc }}
-      #   uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f  # v7.0.0
-      #   with:
-      #     use_oidc: true
-      #     files: ${{ github.workspace }}/${{ inputs.working-directory }}/coverage.out
-      #     flags: ${{ inputs.coverage-flags }}
-      #     name: ${{ inputs.coverage-flags }}-coverage
-      #     verbose: false
-
-      # - name: Upload coverage to Codecov (token)
-      #   if: ${{ always() && inputs.upload-coverage && !inputs.use-oidc }}
-      #   uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f  # v7.0.0
-      #   with:
-      #     files: ${{ github.workspace }}/${{ inputs.working-directory }}/coverage.out
-      #     flags: ${{ inputs.coverage-flags }}
-      #     name: ${{ inputs.coverage-flags }}-coverage
-      #     token: ${{ secrets.CODECOV_TOKEN }}
-      #     verbose: false
+      - name: Save Go race build cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache-go-build-race.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ steps.go-env.outputs.gocache }}
+          key: go-build-race-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ steps.go-env.outputs.workdir-slug }}-${{ github.sha }}
