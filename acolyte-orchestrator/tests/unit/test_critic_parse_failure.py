@@ -1,4 +1,4 @@
-"""Unit tests for critic parse failure → revise fallback."""
+"""Unit tests for an unparseable LLM critic answer: recorded as such, never an accept, never a rewrite of everything."""
 
 from __future__ import annotations
 
@@ -16,8 +16,8 @@ class BadLLM:
 
 
 @pytest.mark.asyncio
-async def test_parse_failure_triggers_revise() -> None:
-    """Parse failure should trigger revision, NOT silent acceptance."""
+async def test_parse_failure_is_recorded_and_does_not_revise_everything() -> None:
+    """A parse failure is not an accept verdict and nothing consumes it as a send-back."""
     node = CriticNode(BadLLM())
     state = {
         "sections": {"summary": "Some content here."},
@@ -25,7 +25,10 @@ async def test_parse_failure_triggers_revise() -> None:
     }
     result = await node(state)
     critique = result["critique"]
-    assert critique["verdict"] == "revise"
+    assert critique["llm_critic"]["status"] == "parse_failed"
+    assert critique["llm_critic"]["verdict"] is None
+    assert critique["revise_sections"] == []
+    assert result["claim_feedbacks"] == {}
 
 
 class AcceptLLM:

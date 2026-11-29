@@ -19,6 +19,7 @@ from acolyte.domain.source_map import SourceMap
 from acolyte.port.llm_provider import LLMResponse
 from acolyte.usecase.graph.nodes.writer_node import WriterNode
 from acolyte.usecase.graph.state import PlannedClaimDict, ReportGenerationState
+from tests.unit.writer_markers import with_markers
 
 
 class SteppingLLM:
@@ -40,7 +41,7 @@ class SteppingLLM:
         self.calls.append(prompt)
         self._entered.setdefault(call_id, asyncio.Event()).set()
         await self._release.setdefault(call_id, asyncio.Event()).wait()
-        return LLMResponse(text=f"Paragraph {call_id}.", model="fake")
+        return LLMResponse(text=with_markers(prompt, f"Paragraph {call_id}."), model="fake")
 
     async def wait_entered(self, call_id: int) -> None:
         await self._entered.setdefault(call_id, asyncio.Event()).wait()

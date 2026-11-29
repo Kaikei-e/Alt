@@ -2,7 +2,11 @@
 
 import pytest
 
-from acolyte.domain.citation_format import validate_citation_format, validate_citation_grounding
+from acolyte.domain.citation_format import (
+    MISSING_CITATION_MARKER,
+    validate_citation_format,
+    validate_citation_grounding,
+)
 
 
 class TestValidateCitationFormat:
@@ -103,5 +107,23 @@ class TestValidateCitationGrounding:
         """[1] (no S-prefix) is not an [Sn] marker — grounding does not see it."""
         body = "旧式の引用 [1] は grounding の対象外。"
         ok, reason = validate_citation_grounding(body, {"S1"})
+        assert ok is True
+        assert reason == ""
+
+    def test_requiring_a_marker_rejects_a_body_without_one(self) -> None:
+        ok, reason = validate_citation_grounding(
+            "申し訳ありませんが、書くことができません。", {"S1"}, require_marker=True
+        )
+        assert ok is False
+        assert reason == MISSING_CITATION_MARKER
+
+    def test_requiring_a_marker_ignores_markers_inside_an_original_annotation(self) -> None:
+        body = '資料は（原文: "see [S1] for details"）と述べる。'
+        ok, reason = validate_citation_grounding(body, {"S1"}, require_marker=True)
+        assert ok is False
+        assert reason == MISSING_CITATION_MARKER
+
+    def test_requiring_a_marker_accepts_a_visible_marker(self) -> None:
+        ok, reason = validate_citation_grounding("根拠は示されている。[S1]", {"S1"}, require_marker=True)
         assert ok is True
         assert reason == ""

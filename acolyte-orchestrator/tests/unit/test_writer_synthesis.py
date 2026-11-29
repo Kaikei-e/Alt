@@ -12,6 +12,7 @@ from acolyte.port.llm_provider import LLMResponse
 from acolyte.usecase.graph.nodes.critic_node import _claim_synthesis_ratio
 from acolyte.usecase.graph.nodes.writer_node import WriterNode
 from acolyte.usecase.graph.state import PlannedClaimDict, ReportGenerationState
+from tests.unit.writer_markers import with_markers
 
 RAW_REQUEST = "海外の電池リサイクル政策の最新動向について教えてください"
 SUBJECT = "海外の電池リサイクル政策の最新動向"
@@ -28,7 +29,7 @@ class RecordingLLM:
 
     async def generate(self, prompt: str, **_: object) -> LLMResponse:
         self.prompts.append(prompt)
-        return LLMResponse(text=self._text, model="fake")
+        return LLMResponse(text=with_markers(prompt, self._text), model="fake")
 
 
 def _source_map(count: int, languages: dict[int, str] | None = None) -> SourceMap:
@@ -77,6 +78,10 @@ def _state(
 
 def _four_claims() -> list[dict]:
     return [_analysis_claim(i, [f"uuid-{i}"], [f"synthetic quote number {i}"]) for i in range(1, ANALYSIS_COUNT + 1)]
+
+
+def _send_back(claim_id: str) -> dict:
+    return {"claim_feedbacks": {"analysis": [{"claim_id": claim_id, "action": "regenerate", "reason": "retry"}]}}
 
 
 def _prompts_for(llm: RecordingLLM, marker: str) -> list[str]:
@@ -204,12 +209,24 @@ async def test_conclusion_prompt_gets_source_claim_sentences_and_markers_not_quo
 
 @pytest.mark.asyncio
 async def test_conclusion_paragraphs_cite_multiple_analysis_sources_for_fm8() -> None:
-    llm = RecordingLLM()
-    state = _state(_four_claims())
-    result = await WriterNode(llm)(state)
+    class CitingLLM(RecordingLLM):
+        """Cites, in a conclusion paragraph, every source marker its input claims carry."""
 
+        async def generate(self, prompt: str, **_: object) -> LLMResponse:
+            self.prompts.append(prompt)
+            if "<source_claims>" not in prompt:
+                return LLMResponse(text=with_markers(prompt, "段落本文である。"), model="fake")
+            block = prompt.split("<source_claims>")[1].split("</source_claims>", maxsplit=1)[0]
+            return LLMResponse(
+                text="知見を統合した含意である。" + "".join(re.findall(r"\[S\d+\]", block)), model="fake"
+            )
+
+    state = _state(_four_claims())
+    result = await WriterNode(CitingLLM())(state)
+
+    sm = SourceMap.from_dict(state["source_map"])
     analysis_sources = {c["source_id"] for p in result["section_paragraphs"]["analysis"] for c in p["citations"]}
-    ratio = _claim_synthesis_ratio(result["section_paragraphs"], {"conclusion"}, analysis_sources)
+    ratio = _claim_synthesis_ratio(result["section_paragraphs"], {"conclusion"}, analysis_sources, sm)
     assert ratio == pytest.approx(1.0)
 
 
@@ -453,6 +470,7 @@ async def test_planner_conclusion_plan_survives_a_pass_that_dropped_some_of_its_
             "claim_plans": first["claim_plans"],
             "section_paragraphs": first["section_paragraphs"],
             "sections": first["sections"],
+            "critique": _send_back("analysis-1"),
         },
     )
     second = await WriterNode(RecordingLLM())(second_state)
@@ -562,6 +580,7 @@ async def test_regenerated_paragraph_sees_the_claims_before_and_after_it() -> No
             "claim_plans": first["claim_plans"],
             "section_paragraphs": {**first["section_paragraphs"], "analysis": paragraphs},
             "sections": first["sections"],
+            "critique": _send_back("analysis-2"),
         },
     )
 

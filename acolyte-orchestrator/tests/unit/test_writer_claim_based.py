@@ -87,9 +87,9 @@ async def test_writer_empty_claims_produces_empty_body() -> None:
 
 
 @pytest.mark.asyncio
-async def test_writer_falls_back_to_evidence_without_claim_plans() -> None:
-    """Without claim_plans in state, writer uses legacy evidence path."""
-    llm = FakeLLM("Legacy evidence-based output.")
+async def test_writer_without_claim_plans_fails_instead_of_writing_from_evidence() -> None:
+    """No claim plans means the section planner never ran; the writer must not improvise a body."""
+    llm = FakeLLM("Output that must never be requested.")
     node = WriterNode(llm)
 
     state: ReportGenerationState = {
@@ -99,11 +99,9 @@ async def test_writer_falls_back_to_evidence_without_claim_plans() -> None:
         "sections": {},
     }
 
-    result = await node(state)
-    assert result["sections"]["summary"] == "Legacy evidence-based output."
-    # Legacy prompt contains evidence references
-    assert len(llm.prompts) == 1
-    assert "参考記事" in llm.prompts[0]
+    with pytest.raises(RuntimeError, match="claim_plans"):
+        await node(state)
+    assert llm.prompts == []
 
 
 @pytest.mark.asyncio
@@ -273,23 +271,6 @@ async def test_writer_multiple_evidence_ids_produce_multiple_citations() -> None
     assert len(citations) == EXPECTED_CLAIM_CITATION_COUNT
     assert citations[0]["source_id"] == "art-1"
     assert citations[1]["source_id"] == "art-2"
-
-
-@pytest.mark.asyncio
-async def test_writer_legacy_path_returns_empty_citations() -> None:
-    """Without claim_plans, section_citations should be empty dict."""
-    llm = FakeLLM("Legacy output.")
-    node = WriterNode(llm)
-
-    state: ReportGenerationState = {
-        "outline": [{"key": "summary", "title": "Summary"}],
-        "curated": [{"type": "article", "id": "art-1", "title": "Test", "score": 0.9}],
-        "brief": {"topic": "AI trends"},
-        "sections": {},
-    }
-
-    result = await node(state)
-    assert result.get("section_citations", {}) == {}
 
 
 @pytest.mark.asyncio

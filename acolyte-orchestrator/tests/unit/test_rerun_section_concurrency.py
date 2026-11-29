@@ -133,7 +133,7 @@ async def test_slot_is_freed_when_the_model_call_raises() -> None:
     service = _service(_LockingRepo(report_id), llm)
 
     with pytest.raises(ConnectError) as excinfo:
-        await service.rerun_section(_request(report_id), ctx=make_request_ctx("RerunSection"))
+        await service.rerun_section(_request(report_id, "analysis"), ctx=make_request_ctx("RerunSection"))
 
     assert excinfo.value.code == Code.INTERNAL
     assert llm.call_count == 1
