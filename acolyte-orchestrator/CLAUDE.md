@@ -39,7 +39,7 @@ uv run uvicorn main:create_app --factory --host 0.0.0.0 --port 8090
 **IMPORTANT**: Write failing tests BEFORE implementation.
 
 - **E2E**: Full service boot, health check, Connect-RPC round-trip
-- **CDC**: Pact consumer tests for acolyte → news-creator, acolyte → search-indexer
+- **CDC**: Pact consumer tests for acolyte → news-creator, acolyte → search-indexer, acolyte → alt-data-hub
 - **Unit**: Per-layer tests with mocked dependencies
 
 ## Architecture
@@ -71,11 +71,13 @@ PATH="$(go env GOPATH)/bin:$PATH" \
   buf generate --template buf.gen.datahub-acolyte.yaml              # DataHubService (client)
 ```
 
-## Notification Outbox
+## alt-data-hub client and Notification Outbox
+
+`DATAHUB_URL` and the `MTLS_CERT_FILE` / `MTLS_KEY_FILE` / `MTLS_CA_FILE` paths are always required: the Hydrator reads each curated article's full text from `DataHubService/GetArticleContentByID`, and the notification relay shares that client. The alt-data-hub client reads the certificate files in the lifespan, after in-process enrollment, and an unreadable file fails startup. This does not make an empty certificate volume bootable: `build_ssl_context()` still loads the leaf at import when `MTLS_ENFORCE=true`.
 
 `complete_run` writes a `notification_outbox` row inside the completion
 transaction; a relay task forwards it to `DataHubService/EnqueueNotification`
-over mTLS. One switch, fail-fast when half-configured:
+over mTLS. One switch, fail-fast when half-configured (`DATAHUB_URL` is required regardless of the switch):
 
 ```
 NOTIFICATIONS_ENABLED=true

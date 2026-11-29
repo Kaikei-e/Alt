@@ -16,6 +16,17 @@ from pydantic_settings import BaseSettings
 
 
 @dataclass(frozen=True, slots=True)
+class DataHubConfig:
+    """Connection material for the alt-data-hub client, validated once at startup."""
+
+    datahub_url: str
+    cert_file: str
+    key_file: str
+    ca_file: str
+    timeout_ms: int
+
+
+@dataclass(frozen=True, slots=True)
 class NotificationRelayConfig:
     """Everything the relay needs, validated once at startup."""
 
@@ -114,8 +125,24 @@ class Settings(BaseSettings):
     inbound_tls_key_file: str = ""
     inbound_tls_ca_file: str = ""
 
-    # Content store — bounded LRU cache for article bodies (process-global,
-    # shared across every run; see MemoryContentStore docstring).
+    # Article body read from alt-data-hub, per curated article.
+    article_body_max_chars: int = Field(default=12000, gt=0)
+    article_fetch_concurrency: int = Field(default=4, gt=0)
+
+    # Quote candidates: a sentence is quotable only if it fits max chars, is not
+    # symbol/markup heavy, and is not a short lead-in with no number or name.
+    quote_max_chars: int = Field(default=300, gt=0)
+    quote_max_symbol_ratio: float = Field(default=0.2, ge=0, le=1)
+    quote_preamble_max_chars: int = Field(default=40, gt=0)
+    # Lower bounds on non-punctuation characters: one for any quote, a stricter
+    # one for sentences chosen by position alone (no relevance to the query).
+    quote_min_chars: int = Field(default=8, gt=0)
+    quote_fallback_min_chars: int = Field(default=20, gt=0)
+
+    # Search-snippet store — bounded LRU (process-global, shared across every
+    # run; see MemoryContentStore docstring). Holds the cropped snippets the
+    # search service returns, kept as input for relevance scoring; article text
+    # is read from alt-data-hub instead.
     content_store_max_size: int = 2000
 
     # Language quota applied by Curator after LLM ranking.
@@ -141,6 +168,8 @@ class Settings(BaseSettings):
     # backlog, and a relay without a producer has nothing to forward.
     notifications_enabled: bool = False
     datahub_url: str = ""
+    # Per-call timeout of the alt-data-hub client (article text reads and notification enqueues).
+    datahub_timeout_ms: int = Field(default=30_000, gt=0)
     notification_relay_interval_seconds: float = 5.0
     notification_relay_batch_size: int = 20
     # A report-ready ping nobody delivered within a day is not worth waking a
@@ -284,6 +313,30 @@ class Settings(BaseSettings):
                 ) from exc
             mapping[k_uuid] = v_uuid
         return mapping
+
+    def resolve_datahub_config(self) -> DataHubConfig:
+        """Report generation reads article bodies from alt-data-hub, so this is never optional."""
+        if not self.datahub_url:
+            raise RuntimeError(  # noqa: TRY003 — startup config error, single call site
+                "DATAHUB_URL is required: report generation reads article bodies from alt-data-hub "
+                "(e.g. https://alt-data-hub:9443)"
+            )
+        for env_name, value in (
+            ("MTLS_CERT_FILE", self.mtls_cert_file),
+            ("MTLS_KEY_FILE", self.mtls_key_file),
+            ("MTLS_CA_FILE", self.mtls_ca_file),
+        ):
+            if not value:
+                raise RuntimeError(  # noqa: TRY003 — startup config error, single call site
+                    f"alt-data-hub client requires {env_name} to be set"
+                )
+        return DataHubConfig(
+            datahub_url=self.datahub_url.rstrip("/"),
+            cert_file=self.mtls_cert_file,
+            key_file=self.mtls_key_file,
+            ca_file=self.mtls_ca_file,
+            timeout_ms=self.datahub_timeout_ms,
+        )
 
     def resolve_notification_relay_config(self) -> NotificationRelayConfig | None:
         """Validate the relay configuration, or explain exactly what is missing.

@@ -109,6 +109,7 @@ class CuratorNode:
                 url=item.get("url", ""),
                 source_type=item.get("type", "article"),
                 language=item.get("language") or "und",
+                published_at=item.get("published_at"),
             )
 
         logger.info(

@@ -21,6 +21,7 @@ from acolyte.config.settings import Settings
 from acolyte.domain.fusion import RRFFusion
 from acolyte.driver.datahub_client import DataHubClientFactory
 from acolyte.gateway.checkpoint_factory import create_checkpointer
+from acolyte.gateway.datahub_article_content_gw import DataHubArticleContentGateway
 from acolyte.gateway.datahub_notification_gw import DataHubNotificationGateway
 from acolyte.gateway.memory_content_store import MemoryContentStore
 from acolyte.gateway.news_creator_hyde_gw import build_hyde_generator
@@ -62,6 +63,23 @@ _dsn = settings.resolve_db_dsn()
 _pool = AsyncConnectionPool(_dsn, min_size=settings.db_pool_min_size, max_size=settings.db_pool_max_size, open=False)
 _report_repo = PostgresReportGateway(_pool)
 
+# alt-data-hub client. Report generation reads every article's full text from
+# it, so this is not behind any switch: a missing URL or certificate path
+# raises here. This client reads the certificate files in the lifespan, after
+# in-process enrollment has written them, and an unreadable file fails startup
+# there. (build_ssl_context() below still loads the same leaf at import when
+# MTLS_ENFORCE=true, so an empty certificate volume is not tolerated overall.)
+_datahub_config = settings.resolve_datahub_config()
+_datahub_client_factory = DataHubClientFactory(
+    base_url=_datahub_config.datahub_url,
+    cert_file=_datahub_config.cert_file,
+    key_file=_datahub_config.key_file,
+    ca_file=_datahub_config.ca_file,
+    timeout_ms=_datahub_config.timeout_ms,
+)
+_article_content_gw = DataHubArticleContentGateway(_datahub_client_factory)
+logger.info("article_content_enabled", datahub_url=_datahub_config.datahub_url)
+
 # Notification outbox. One switch drives both halves: the producer writes the
 # row inside the run-completion transaction, the relay forwards it to
 # alt-data-hub. Missing configuration raises here, before the process serves
@@ -77,15 +95,7 @@ if _relay_config is None:
 else:
     _relay = RelayNotificationsUsecase(
         PostgresNotificationOutboxGateway(_pool),
-        DataHubNotificationGateway(
-            DataHubClientFactory(
-                base_url=_relay_config.datahub_url,
-                cert_file=_relay_config.cert_file,
-                key_file=_relay_config.key_file,
-                ca_file=_relay_config.ca_file,
-            ),
-            ttl_seconds=_relay_config.ttl_seconds,
-        ),
+        DataHubNotificationGateway(_datahub_client_factory, ttl_seconds=_relay_config.ttl_seconds),
         worker_id=settings.worker_id,
         batch_size=_relay_config.batch_size,
     )
@@ -163,9 +173,9 @@ if settings.llm_provider == "vllm":
 else:
     _llm_gw = OllamaGateway(_http_client, settings)
 
-# Process-global content store (article body cache for hydrator top-N fetch).
-# Bounded LRU — see MemoryContentStore docstring for why this cannot be a
-# plain unbounded dict.
+# Process-global store of search snippets, shared across runs. Bounded LRU — see
+# MemoryContentStore docstring for why this cannot be a plain unbounded dict.
+# Snippets are not article bodies; the hydrator reads those from alt-data-hub.
 _content_store = MemoryContentStore(max_size=settings.content_store_max_size)
 
 # Evidence gateway (search-indexer / Meilisearch)
@@ -188,7 +198,7 @@ def _compile_graph(*, checkpointer: object | None = None) -> CompiledStateGraph:
         _llm_gw,
         _search_gw,
         _report_repo,
-        content_store=_content_store,
+        article_content=_article_content_gw,
         fusion=_fusion,
         checkpointer=checkpointer,
         settings=settings,
@@ -345,6 +355,7 @@ def create_app() -> Starlette:  # noqa: PLR0915 — composition root wires pool,
         # consumes the leaf. Disabled is the dual-run default until compose
         # cutover sets PKI_ENROLLMENT=enabled.
         pki_handle = await start_enrollment("acolyte-orchestrator")
+        _datahub_client_factory.open()
         inbound_tls_runtime = await start_inbound_tls_listener(
             app,
             resolve_inbound_tls_bind(plaintext_host=settings.host, plaintext_port=settings.port),

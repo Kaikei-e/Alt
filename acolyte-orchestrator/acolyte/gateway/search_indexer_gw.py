@@ -20,7 +20,6 @@ import structlog
 
 from acolyte.port.evidence_provider import (
     ArticleHit,
-    ArticleMetadata,
     EvidenceProviderError,
     EvidenceStatusError,
     RecapHit,
@@ -137,19 +136,6 @@ class SearchIndexerGateway:
             hits=len(hits),
         )
         return hits
-
-    async def fetch_article_metadata(self, article_ids: list[str]) -> list[ArticleMetadata]:
-        """Fetch metadata — not available via search-indexer REST API."""
-        _warn_stub_once(
-            "fetch_article_metadata",
-            "not available via search-indexer REST; returning empty list",
-        )
-        return []
-
-    async def fetch_article_body(self, article_id: str) -> str:
-        """Fetch full article body from ContentStore."""
-        body = await self._content_store.fetch(article_id)
-        return body or ""
 
     async def search_recaps(self, query: str, *, limit: int = 10) -> list[RecapHit]:
         """Recap search — not available via REST. Use Connect v2 SearchRecaps for recap evidence."""

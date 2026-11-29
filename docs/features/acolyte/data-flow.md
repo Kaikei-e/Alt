@@ -13,11 +13,11 @@ This document traces how data moves through Acolyte: from report creation, throu
 
 ## Pipeline Nodes
 
-The pipeline has two modes depending on whether a `content_store` is configured:
+The pipeline has two modes depending on whether an article-content source (`article_content`, alt-data-hub) is configured:
 
 **Basic mode (6 nodes):** planner → gatherer → curator → writer → critic → finalizer
 
-**Full mode (11 nodes):** planner → gatherer → curator → hydrator → compressor → quote_selector → fact_normalizer → section_planner → writer → critic → finalizer
+**Full mode (12 nodes):** planner → gatherer → curator → hydrator → compressor → quote_selector → quote_guard → fact_normalizer → section_planner → writer → critic → finalizer
 
 | Node | Input | Output | LLM Call | Purpose |
 |------|-------|--------|----------|---------|
@@ -74,9 +74,9 @@ sequenceDiagram
 
 ## Pipeline Flow Modes
 
-### Basic Mode (No Content Store)
+### Basic Mode (No Article Content)
 
-When `content_store` is `None`, the pipeline skips evidence hydration and fact extraction:
+When `article_content` is `None` (logged as `article_content_pipeline_disabled`), the pipeline skips evidence hydration and fact extraction:
 
 ```
 planner → gatherer → curator → writer → critic → finalizer
@@ -86,9 +86,9 @@ planner → gatherer → curator → writer → critic → finalizer
 
 This mode is faster but produces less grounded reports (no explicit fact extraction).
 
-### Full Mode (With Content Store)
+### Full Mode (With Article Content)
 
-When `content_store` is provided, the pipeline performs full evidence grounding:
+When `article_content` is provided, the pipeline performs full evidence grounding:
 
 ```
 planner → gatherer → curator → hydrator → compressor →
@@ -157,7 +157,8 @@ sequenceDiagram
   participant Gatherer
   participant SI as search-indexer
   participant MS as Meilisearch
-  participant CS as ContentStore
+  participant Hydrator
+  participant DH as alt-data-hub
 
   Gatherer->>SI: GET /v1/search?q={query}
   SI->>MS: Search query
@@ -166,13 +167,13 @@ sequenceDiagram
 
   Note over Gatherer: Pass to Curator
 
-  Gatherer->>CS: Store metadata (optional)
+  Note over Gatherer: Search snippets are kept in an in-process store (relevance-scoring input only)
 
   Note over Curator: Filter to top-N
 
-  alt Full mode with ContentStore
-    Curator->>CS: Request full bodies
-    CS-->>Curator: hydrated_evidence
+  alt Full mode with article content
+    Hydrator->>DH: GetArticleContentByID (curated articles, acting user)
+    DH-->>Hydrator: HTML body, stripped to hydrated_evidence
   end
 ```
 
@@ -198,7 +199,7 @@ sequenceDiagram
 **Behavior:**
 - Queries search-indexer with multi-facet queries
 - Returns up to 20 articles per query
-- Optionally stores in ContentStore for later hydration
+- Keeps each hit's `published_at`; the cropped search snippet is not used as article text
 
 ### CuratorNode
 
@@ -218,7 +219,8 @@ sequenceDiagram
 **Output:** `hydrated_evidence` (article_id → body)
 
 **Behavior:**
-- Fetches full article bodies from ContentStore
+- Reads full article text from alt-data-hub (`GetArticleContentByID`, scoped to the acting user), strips HTML, caps each body at a sentence boundary
+- An article that cannot be read is removed from the evidence (`article_hydrate_failed`); if none can be read the run fails with `evidence_hydrate_failed`
 - Only hydrates curated articles (not all evidence)
 
 ### CompressorNode

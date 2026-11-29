@@ -57,17 +57,6 @@ class ArticleHit:
 
 
 @dataclass(frozen=True)
-class ArticleMetadata:
-    article_id: str
-    title: str
-    url: str
-    source_name: str | None = None
-    tags: list[str] | None = None
-    published_at: str | None = None
-    language: str = "und"
-
-
-@dataclass(frozen=True)
 class RecapHit:
     recap_id: str
     title: str
@@ -85,9 +74,5 @@ class EvidenceProviderPort(Protocol):
         published_after: datetime | None = None,
         published_before: datetime | None = None,
     ) -> list[ArticleHit]: ...
-
-    async def fetch_article_metadata(self, article_ids: list[str]) -> list[ArticleMetadata]: ...
-
-    async def fetch_article_body(self, article_id: str) -> str: ...
 
     async def search_recaps(self, query: str, *, limit: int = 10) -> list[RecapHit]: ...

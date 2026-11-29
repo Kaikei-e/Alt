@@ -20,6 +20,7 @@ class SourceEntry:
     url: str = ""
     source_type: str = "article"
     language: str = "und"
+    published_at: str | None = None
 
 
 class SourceMap:
@@ -38,6 +39,7 @@ class SourceMap:
         url: str = "",
         source_type: str = "article",
         language: str = "und",
+        published_at: str | None = None,
     ) -> str:
         """Register a source and return its short ID. Idempotent for same source_id."""
         if source_id in self._id_to_short:
@@ -53,6 +55,7 @@ class SourceMap:
             url=url,
             source_type=source_type,
             language=language or "und",
+            published_at=published_at,
         )
         self._entries[short_id] = entry
         self._id_to_short[source_id] = short_id
@@ -82,6 +85,7 @@ class SourceMap:
                     "url": e.url,
                     "source_type": e.source_type,
                     "language": e.language,
+                    "published_at": e.published_at,
                 }
                 for sid, e in self._entries.items()
             }
@@ -99,5 +103,6 @@ class SourceMap:
                 url=entry_data.get("url", ""),
                 source_type=entry_data.get("source_type", "article"),
                 language=entry_data.get("language", "und"),
+                published_at=entry_data.get("published_at"),
             )
         return sm

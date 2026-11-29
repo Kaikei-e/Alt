@@ -42,10 +42,21 @@ class DataHubClientFactory:
         self._timeout_ms = timeout_ms
         self._cert_mtime = 0.0
         self._key_mtime = 0.0
+        self._client: DataHubServiceClient | None = None
+
+    def open(self) -> None:
+        """Read the certificate material and build the client; raises when it is unreadable.
+
+        Construction reads nothing, because the leaf may not exist until
+        in-process enrollment has run.
+        """
         self._client = self._build()
         self._record_mtimes()
 
     def get(self) -> DataHubServiceClient:
+        if self._client is None:
+            msg = "DataHubClientFactory.get() called before open(); the lifespan must open it after enrollment"
+            raise RuntimeError(msg)
         self._maybe_rebuild()
         return self._client
 

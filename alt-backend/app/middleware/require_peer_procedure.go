@@ -171,7 +171,8 @@ var defaultPeerProcedures = map[string]map[string]struct{}{
 		"ListRecentArticles": {},
 	},
 	"acolyte-orchestrator": {
-		"EnqueueNotification": {},
+		"EnqueueNotification":   {},
+		"GetArticleContentByID": {},
 	},
 }
 

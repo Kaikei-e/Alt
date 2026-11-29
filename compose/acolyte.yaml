@@ -164,10 +164,14 @@ services:
       # and set ACOLYTE_LEGACY_REPORT_MAPPING_FILE to the in-container path.
       - ACOLYTE_LEGACY_REPORT_MAPPING_FILE=${ACOLYTE_LEGACY_REPORT_MAPPING_FILE:-}
 
+      # --- alt-data-hub -----------------------------------------------------
+      # Always required: the Hydrator reads full article text from it, and the
+      # notification relay (below) shares the same client.
+      - DATAHUB_URL=https://alt-data-hub:9443
+
       # --- notification outbox relay ---------------------------------------
       # Notifications go to the report's owner (reports.user_id).
       - NOTIFICATIONS_ENABLED=${ACOLYTE_NOTIFICATIONS_ENABLED:-false}
-      - DATAHUB_URL=https://alt-data-hub:9443
 
       # Wave 4: inbound TLS is in-process. Identity comes from the verified
       # client cert on :9443; never from a caller-supplied header.

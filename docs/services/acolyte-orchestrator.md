@@ -105,7 +105,7 @@ acolyte-orchestrator/
 │   │   ├── checkpoint_factory.py   # LangGraph checkpoint factory
 │   │   ├── memory_report_gw.py     # In-memory report repo (testing)
 │   │   ├── memory_job_gw.py        # In-memory job queue (testing)
-│   │   └── memory_content_store.py # In-memory content store
+│   │   └── memory_content_store.py # In-memory store of search snippets
 │   ├── handler/
 │   │   └── connect_service.py      # AcolyteConnectService implementation
 │   ├── usecase/
@@ -226,7 +226,7 @@ owner recorded on the completed report; reports without an owner are skipped.
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `NOTIFICATIONS_ENABLED` | `false` | Enable the outbox producer + relay |
-| `DATAHUB_URL` | - | `alt-data-hub` mTLS endpoint (e.g. `https://alt-data-hub:9443`); required when enabled |
+| `DATAHUB_URL` | - | `alt-data-hub` mTLS endpoint (e.g. `https://alt-data-hub:9443`); always required: the Hydrator reads full article text from it, and the notification relay shares the client |
 
 #### Legacy Report Ownership Backfill & Startup Gate
 
@@ -381,7 +381,7 @@ grpcurl -plaintext localhost:8090 alt.acolyte.v1.AcolyteService/HealthCheck
 | `news-creator` | Default LLM inference plane (local Ollama proxy); `LLM_PROVIDER=vllm` routes to a remote vLLM server instead |
 | `search-indexer` | Evidence retrieval (hybrid search) |
 | `alt-butterfly-facade` | BFF routing to Acolyte API (only allowed mTLS peer by default) |
-| `alt-data-hub` | Notification relay target (`EnqueueNotification`, mTLS) when `NOTIFICATIONS_ENABLED=true` |
+| `alt-data-hub` | Full article text for the Hydrator (`GetArticleContentByID`, mTLS, always); notification relay target (`EnqueueNotification`) when `NOTIFICATIONS_ENABLED=true` |
 
 ## Development
 

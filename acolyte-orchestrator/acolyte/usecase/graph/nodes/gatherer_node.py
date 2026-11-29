@@ -26,7 +26,6 @@ from acolyte.port.evidence_provider import ArticleHit, EvidenceProviderError, Ev
 
 if TYPE_CHECKING:
     from acolyte.domain.fusion import FusionStrategy
-    from acolyte.port.content_store import ContentStorePort
     from acolyte.port.evidence_provider import EvidenceProviderPort
     from acolyte.port.hyde_generator import HyDEGeneratorPort
     from acolyte.usecase.graph.state import ReportGenerationState
@@ -133,12 +132,10 @@ class GathererNode:
         self,
         evidence: EvidenceProviderPort,
         *,
-        content_store: ContentStorePort | None = None,
         fusion: FusionStrategy | None = None,
         hyde_generator: HyDEGeneratorPort | None = None,
     ) -> None:
         self._evidence = evidence
-        self._content_store = content_store
         self._fusion = fusion or RRFFusion()
         self._hyde = hyde_generator
 
@@ -293,6 +290,7 @@ class GathererNode:
                                 score=a.score,
                                 source=source_label,
                                 language=a.language,
+                                published_at=a.published_at,
                             )
                             for a in articles
                         ]
@@ -345,6 +343,7 @@ class GathererNode:
                             "title": hit.title,
                             "score": hit.score,
                             "language": hit.language,
+                            "published_at": hit.published_at,
                             "section_keys": [section_key],
                         }
 
@@ -396,6 +395,7 @@ class GathererNode:
                         "title": a.title,
                         "score": a.score,
                         "language": a.language,
+                        "published_at": a.published_at,
                         "section_keys": [section_key],
                     }
 

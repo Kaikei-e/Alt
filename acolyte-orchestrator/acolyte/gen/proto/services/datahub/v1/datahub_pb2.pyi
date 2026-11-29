@@ -527,10 +527,12 @@ class GetEmptyFeedIDResponse(_message.Message):
     def __init__(self, feed_id: _Optional[str] = ...) -> None: ...
 
 class FetchTagCloudRequest(_message.Message):
-    __slots__ = ("limit",)
+    __slots__ = ("limit", "user_id")
     LIMIT_FIELD_NUMBER: _ClassVar[int]
+    USER_ID_FIELD_NUMBER: _ClassVar[int]
     limit: int
-    def __init__(self, limit: _Optional[int] = ...) -> None: ...
+    user_id: str
+    def __init__(self, limit: _Optional[int] = ..., user_id: _Optional[str] = ...) -> None: ...
 
 class FetchTagCloudResponse(_message.Message):
     __slots__ = ("tags",)
@@ -547,12 +549,14 @@ class TagCloudItem(_message.Message):
     def __init__(self, tag_name: _Optional[str] = ..., article_count: _Optional[int] = ...) -> None: ...
 
 class FetchArticlesByTagRequest(_message.Message):
-    __slots__ = ("tag_name", "limit")
+    __slots__ = ("tag_name", "limit", "user_id")
     TAG_NAME_FIELD_NUMBER: _ClassVar[int]
     LIMIT_FIELD_NUMBER: _ClassVar[int]
+    USER_ID_FIELD_NUMBER: _ClassVar[int]
     tag_name: str
     limit: int
-    def __init__(self, tag_name: _Optional[str] = ..., limit: _Optional[int] = ...) -> None: ...
+    user_id: str
+    def __init__(self, tag_name: _Optional[str] = ..., limit: _Optional[int] = ..., user_id: _Optional[str] = ...) -> None: ...
 
 class FetchArticlesByTagResponse(_message.Message):
     __slots__ = ("articles",)
@@ -625,6 +629,31 @@ class ListRecapArticlesResponse(_message.Message):
     has_more: bool
     articles: _containers.RepeatedCompositeFieldContainer[RecapArticleItem]
     def __init__(self, range: _Optional[_Union[RecapArticleRange, _Mapping]] = ..., total: _Optional[int] = ..., page: _Optional[int] = ..., page_size: _Optional[int] = ..., has_more: _Optional[bool] = ..., articles: _Optional[_Iterable[_Union[RecapArticleItem, _Mapping]]] = ...) -> None: ...
+
+class ListFeedsInWindowRequest(_message.Message):
+    __slots__ = ("to", "page", "page_size")
+    FROM_FIELD_NUMBER: _ClassVar[int]
+    TO_FIELD_NUMBER: _ClassVar[int]
+    PAGE_FIELD_NUMBER: _ClassVar[int]
+    PAGE_SIZE_FIELD_NUMBER: _ClassVar[int]
+    to: str
+    page: int
+    page_size: int
+    def __init__(self, to: _Optional[str] = ..., page: _Optional[int] = ..., page_size: _Optional[int] = ..., **kwargs) -> None: ...
+
+class ListFeedsInWindowResponse(_message.Message):
+    __slots__ = ("feeds", "total", "page", "page_size", "has_more")
+    FEEDS_FIELD_NUMBER: _ClassVar[int]
+    TOTAL_FIELD_NUMBER: _ClassVar[int]
+    PAGE_FIELD_NUMBER: _ClassVar[int]
+    PAGE_SIZE_FIELD_NUMBER: _ClassVar[int]
+    HAS_MORE_FIELD_NUMBER: _ClassVar[int]
+    feeds: _containers.RepeatedCompositeFieldContainer[Feed]
+    total: int
+    page: int
+    page_size: int
+    has_more: bool
+    def __init__(self, feeds: _Optional[_Iterable[_Union[Feed, _Mapping]]] = ..., total: _Optional[int] = ..., page: _Optional[int] = ..., page_size: _Optional[int] = ..., has_more: _Optional[bool] = ...) -> None: ...
 
 class GetSystemUserRequest(_message.Message):
     __slots__ = ()
@@ -759,10 +788,12 @@ class GetArticleHeadResponse(_message.Message):
     def __init__(self, head: _Optional[_Union[ArticleHead, _Mapping]] = ...) -> None: ...
 
 class BatchGetOgImageURLsRequest(_message.Message):
-    __slots__ = ("article_ids",)
+    __slots__ = ("article_ids", "user_id")
     ARTICLE_IDS_FIELD_NUMBER: _ClassVar[int]
+    USER_ID_FIELD_NUMBER: _ClassVar[int]
     article_ids: _containers.RepeatedScalarFieldContainer[str]
-    def __init__(self, article_ids: _Optional[_Iterable[str]] = ...) -> None: ...
+    user_id: str
+    def __init__(self, article_ids: _Optional[_Iterable[str]] = ..., user_id: _Optional[str] = ...) -> None: ...
 
 class BatchGetOgImageURLsResponse(_message.Message):
     __slots__ = ("og_image_urls",)
@@ -796,6 +827,62 @@ class ListFeedsMissingOgImageResponse(_message.Message):
     CANDIDATES_FIELD_NUMBER: _ClassVar[int]
     candidates: _containers.RepeatedCompositeFieldContainer[OgImageBackfillCandidate]
     def __init__(self, candidates: _Optional[_Iterable[_Union[OgImageBackfillCandidate, _Mapping]]] = ...) -> None: ...
+
+class FeedOgImageTarget(_message.Message):
+    __slots__ = ("feed_id", "page_url", "og_image_url", "suppressed", "attempts", "retry_after_seconds")
+    FEED_ID_FIELD_NUMBER: _ClassVar[int]
+    PAGE_URL_FIELD_NUMBER: _ClassVar[int]
+    OG_IMAGE_URL_FIELD_NUMBER: _ClassVar[int]
+    SUPPRESSED_FIELD_NUMBER: _ClassVar[int]
+    ATTEMPTS_FIELD_NUMBER: _ClassVar[int]
+    RETRY_AFTER_SECONDS_FIELD_NUMBER: _ClassVar[int]
+    feed_id: str
+    page_url: str
+    og_image_url: str
+    suppressed: bool
+    attempts: int
+    retry_after_seconds: int
+    def __init__(self, feed_id: _Optional[str] = ..., page_url: _Optional[str] = ..., og_image_url: _Optional[str] = ..., suppressed: _Optional[bool] = ..., attempts: _Optional[int] = ..., retry_after_seconds: _Optional[int] = ...) -> None: ...
+
+class GetFeedOgImageTargetsRequest(_message.Message):
+    __slots__ = ("feed_ids",)
+    FEED_IDS_FIELD_NUMBER: _ClassVar[int]
+    feed_ids: _containers.RepeatedScalarFieldContainer[str]
+    def __init__(self, feed_ids: _Optional[_Iterable[str]] = ...) -> None: ...
+
+class GetFeedOgImageTargetsResponse(_message.Message):
+    __slots__ = ("targets",)
+    TARGETS_FIELD_NUMBER: _ClassVar[int]
+    targets: _containers.RepeatedCompositeFieldContainer[FeedOgImageTarget]
+    def __init__(self, targets: _Optional[_Iterable[_Union[FeedOgImageTarget, _Mapping]]] = ...) -> None: ...
+
+class SaveFeedOgImageRequest(_message.Message):
+    __slots__ = ("feed_id", "og_image_url", "reason", "retry_after_seconds")
+    FEED_ID_FIELD_NUMBER: _ClassVar[int]
+    OG_IMAGE_URL_FIELD_NUMBER: _ClassVar[int]
+    REASON_FIELD_NUMBER: _ClassVar[int]
+    RETRY_AFTER_SECONDS_FIELD_NUMBER: _ClassVar[int]
+    feed_id: str
+    og_image_url: str
+    reason: str
+    retry_after_seconds: int
+    def __init__(self, feed_id: _Optional[str] = ..., og_image_url: _Optional[str] = ..., reason: _Optional[str] = ..., retry_after_seconds: _Optional[int] = ...) -> None: ...
+
+class SaveFeedOgImageResponse(_message.Message):
+    __slots__ = ()
+    def __init__(self) -> None: ...
+
+class PurgeExpiredFeedOgImagesRequest(_message.Message):
+    __slots__ = ("ttl_seconds",)
+    TTL_SECONDS_FIELD_NUMBER: _ClassVar[int]
+    ttl_seconds: int
+    def __init__(self, ttl_seconds: _Optional[int] = ...) -> None: ...
+
+class PurgeExpiredFeedOgImagesResponse(_message.Message):
+    __slots__ = ("purged_count",)
+    PURGED_COUNT_FIELD_NUMBER: _ClassVar[int]
+    purged_count: int
+    def __init__(self, purged_count: _Optional[int] = ...) -> None: ...
 
 class ListUnwarmedOgImageURLsRequest(_message.Message):
     __slots__ = ("limit",)
@@ -1155,10 +1242,12 @@ class BatchGetArticlesByURLsResponse(_message.Message):
     def __init__(self, articles: _Optional[_Mapping[str, ArticleContent]] = ...) -> None: ...
 
 class GetArticleContentByIDRequest(_message.Message):
-    __slots__ = ("article_id",)
+    __slots__ = ("article_id", "user_id")
     ARTICLE_ID_FIELD_NUMBER: _ClassVar[int]
+    USER_ID_FIELD_NUMBER: _ClassVar[int]
     article_id: str
-    def __init__(self, article_id: _Optional[str] = ...) -> None: ...
+    user_id: str
+    def __init__(self, article_id: _Optional[str] = ..., user_id: _Optional[str] = ...) -> None: ...
 
 class GetArticleContentByIDResponse(_message.Message):
     __slots__ = ("article",)
@@ -1231,10 +1320,12 @@ class LookupArticleURLRequest(_message.Message):
     def __init__(self, article_id: _Optional[str] = ..., user_id: _Optional[str] = ...) -> None: ...
 
 class LookupArticleURLResponse(_message.Message):
-    __slots__ = ("url",)
+    __slots__ = ("url", "title")
     URL_FIELD_NUMBER: _ClassVar[int]
+    TITLE_FIELD_NUMBER: _ClassVar[int]
     url: str
-    def __init__(self, url: _Optional[str] = ...) -> None: ...
+    title: str
+    def __init__(self, url: _Optional[str] = ..., title: _Optional[str] = ...) -> None: ...
 
 class BackfillArticle(_message.Message):
     __slots__ = ("article_id", "user_id", "created_at", "published_at", "title", "url")
@@ -1367,7 +1458,7 @@ class FeedLinkExportEntry(_message.Message):
     def __init__(self, url: _Optional[str] = ..., title: _Optional[str] = ...) -> None: ...
 
 class Feed(_message.Message):
-    __slots__ = ("id", "title", "description", "website_url", "pub_date", "created_at", "updated_at", "article_id", "is_read", "feed_link_id", "og_image_url")
+    __slots__ = ("id", "title", "description", "website_url", "pub_date", "created_at", "updated_at", "article_id", "is_read", "feed_link_id", "og_image_url", "daily_rank", "daily_cap")
     ID_FIELD_NUMBER: _ClassVar[int]
     TITLE_FIELD_NUMBER: _ClassVar[int]
     DESCRIPTION_FIELD_NUMBER: _ClassVar[int]
@@ -1379,6 +1470,8 @@ class Feed(_message.Message):
     IS_READ_FIELD_NUMBER: _ClassVar[int]
     FEED_LINK_ID_FIELD_NUMBER: _ClassVar[int]
     OG_IMAGE_URL_FIELD_NUMBER: _ClassVar[int]
+    DAILY_RANK_FIELD_NUMBER: _ClassVar[int]
+    DAILY_CAP_FIELD_NUMBER: _ClassVar[int]
     id: str
     title: str
     description: str
@@ -1390,7 +1483,9 @@ class Feed(_message.Message):
     is_read: bool
     feed_link_id: str
     og_image_url: str
-    def __init__(self, id: _Optional[str] = ..., title: _Optional[str] = ..., description: _Optional[str] = ..., website_url: _Optional[str] = ..., pub_date: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., updated_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., article_id: _Optional[str] = ..., is_read: _Optional[bool] = ..., feed_link_id: _Optional[str] = ..., og_image_url: _Optional[str] = ...) -> None: ...
+    daily_rank: int
+    daily_cap: int
+    def __init__(self, id: _Optional[str] = ..., title: _Optional[str] = ..., description: _Optional[str] = ..., website_url: _Optional[str] = ..., pub_date: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., updated_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., article_id: _Optional[str] = ..., is_read: _Optional[bool] = ..., feed_link_id: _Optional[str] = ..., og_image_url: _Optional[str] = ..., daily_rank: _Optional[int] = ..., daily_cap: _Optional[int] = ...) -> None: ...
 
 class FeedRegistration(_message.Message):
     __slots__ = ("title", "description", "website_url", "pub_date", "created_at", "updated_at", "feed_link_id", "og_image_url")
@@ -1601,18 +1696,20 @@ class RegisterFeedsResponse(_message.Message):
     def __init__(self, results: _Optional[_Iterable[_Union[FeedRegistrationResult, _Mapping]]] = ...) -> None: ...
 
 class ListFeedsCursorRequest(_message.Message):
-    __slots__ = ("scope", "user_id", "cursor", "limit", "exclude_feed_link_ids")
+    __slots__ = ("scope", "user_id", "cursor", "limit", "exclude_feed_link_ids", "cursor_id")
     SCOPE_FIELD_NUMBER: _ClassVar[int]
     USER_ID_FIELD_NUMBER: _ClassVar[int]
     CURSOR_FIELD_NUMBER: _ClassVar[int]
     LIMIT_FIELD_NUMBER: _ClassVar[int]
     EXCLUDE_FEED_LINK_IDS_FIELD_NUMBER: _ClassVar[int]
+    CURSOR_ID_FIELD_NUMBER: _ClassVar[int]
     scope: FeedScope
     user_id: str
     cursor: _timestamp_pb2.Timestamp
     limit: int
     exclude_feed_link_ids: _containers.RepeatedScalarFieldContainer[str]
-    def __init__(self, scope: _Optional[_Union[FeedScope, str]] = ..., user_id: _Optional[str] = ..., cursor: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., limit: _Optional[int] = ..., exclude_feed_link_ids: _Optional[_Iterable[str]] = ...) -> None: ...
+    cursor_id: str
+    def __init__(self, scope: _Optional[_Union[FeedScope, str]] = ..., user_id: _Optional[str] = ..., cursor: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., limit: _Optional[int] = ..., exclude_feed_link_ids: _Optional[_Iterable[str]] = ..., cursor_id: _Optional[str] = ...) -> None: ...
 
 class ListFeedsCursorResponse(_message.Message):
     __slots__ = ("feeds",)
@@ -1766,16 +1863,18 @@ class GetInoreaderSummariesByURLsResponse(_message.Message):
     def __init__(self, summaries: _Optional[_Iterable[_Union[InoreaderSummary, _Mapping]]] = ...) -> None: ...
 
 class FeedSubscription(_message.Message):
-    __slots__ = ("feed_link_id", "url", "is_subscribed", "subscribed_at")
+    __slots__ = ("feed_link_id", "url", "is_subscribed", "subscribed_at", "daily_cap")
     FEED_LINK_ID_FIELD_NUMBER: _ClassVar[int]
     URL_FIELD_NUMBER: _ClassVar[int]
     IS_SUBSCRIBED_FIELD_NUMBER: _ClassVar[int]
     SUBSCRIBED_AT_FIELD_NUMBER: _ClassVar[int]
+    DAILY_CAP_FIELD_NUMBER: _ClassVar[int]
     feed_link_id: str
     url: str
     is_subscribed: bool
     subscribed_at: _timestamp_pb2.Timestamp
-    def __init__(self, feed_link_id: _Optional[str] = ..., url: _Optional[str] = ..., is_subscribed: _Optional[bool] = ..., subscribed_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
+    daily_cap: int
+    def __init__(self, feed_link_id: _Optional[str] = ..., url: _Optional[str] = ..., is_subscribed: _Optional[bool] = ..., subscribed_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., daily_cap: _Optional[int] = ...) -> None: ...
 
 class MarkFeedReadRequest(_message.Message):
     __slots__ = ("feed_url", "user_id")
@@ -1816,10 +1915,12 @@ class GetReadFeedIDsResponse(_message.Message):
     def __init__(self, read_feed_ids: _Optional[_Iterable[str]] = ...) -> None: ...
 
 class GetAllReadFeedIDsRequest(_message.Message):
-    __slots__ = ("user_id",)
+    __slots__ = ("user_id", "since")
     USER_ID_FIELD_NUMBER: _ClassVar[int]
+    SINCE_FIELD_NUMBER: _ClassVar[int]
     user_id: str
-    def __init__(self, user_id: _Optional[str] = ...) -> None: ...
+    since: str
+    def __init__(self, user_id: _Optional[str] = ..., since: _Optional[str] = ...) -> None: ...
 
 class GetAllReadFeedIDsResponse(_message.Message):
     __slots__ = ("read_feed_ids",)
@@ -1875,6 +1976,68 @@ class UnsubscribeResponse(_message.Message):
     __slots__ = ()
     def __init__(self) -> None: ...
 
+class SetSubscriptionDailyCapRequest(_message.Message):
+    __slots__ = ("user_id", "feed_link_id", "daily_cap")
+    USER_ID_FIELD_NUMBER: _ClassVar[int]
+    FEED_LINK_ID_FIELD_NUMBER: _ClassVar[int]
+    DAILY_CAP_FIELD_NUMBER: _ClassVar[int]
+    user_id: str
+    feed_link_id: str
+    daily_cap: int
+    def __init__(self, user_id: _Optional[str] = ..., feed_link_id: _Optional[str] = ..., daily_cap: _Optional[int] = ...) -> None: ...
+
+class SetSubscriptionDailyCapResponse(_message.Message):
+    __slots__ = ()
+    def __init__(self) -> None: ...
+
+class FeedInflowCount(_message.Message):
+    __slots__ = ("feed_link_id", "url", "daily_cap", "inflow_count")
+    FEED_LINK_ID_FIELD_NUMBER: _ClassVar[int]
+    URL_FIELD_NUMBER: _ClassVar[int]
+    DAILY_CAP_FIELD_NUMBER: _ClassVar[int]
+    INFLOW_COUNT_FIELD_NUMBER: _ClassVar[int]
+    feed_link_id: str
+    url: str
+    daily_cap: int
+    inflow_count: int
+    def __init__(self, feed_link_id: _Optional[str] = ..., url: _Optional[str] = ..., daily_cap: _Optional[int] = ..., inflow_count: _Optional[int] = ...) -> None: ...
+
+class GetFeedInflowByUserRequest(_message.Message):
+    __slots__ = ("user_id", "to")
+    USER_ID_FIELD_NUMBER: _ClassVar[int]
+    FROM_FIELD_NUMBER: _ClassVar[int]
+    TO_FIELD_NUMBER: _ClassVar[int]
+    user_id: str
+    to: _timestamp_pb2.Timestamp
+    def __init__(self, user_id: _Optional[str] = ..., to: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., **kwargs) -> None: ...
+
+class GetFeedInflowByUserResponse(_message.Message):
+    __slots__ = ("feeds",)
+    FEEDS_FIELD_NUMBER: _ClassVar[int]
+    feeds: _containers.RepeatedCompositeFieldContainer[FeedInflowCount]
+    def __init__(self, feeds: _Optional[_Iterable[_Union[FeedInflowCount, _Mapping]]] = ...) -> None: ...
+
+class BatchGetFeedLinkIDsByArticleIDsRequest(_message.Message):
+    __slots__ = ("user_id", "article_ids")
+    USER_ID_FIELD_NUMBER: _ClassVar[int]
+    ARTICLE_IDS_FIELD_NUMBER: _ClassVar[int]
+    user_id: str
+    article_ids: _containers.RepeatedScalarFieldContainer[str]
+    def __init__(self, user_id: _Optional[str] = ..., article_ids: _Optional[_Iterable[str]] = ...) -> None: ...
+
+class BatchGetFeedLinkIDsByArticleIDsResponse(_message.Message):
+    __slots__ = ("feed_link_ids",)
+    class FeedLinkIdsEntry(_message.Message):
+        __slots__ = ("key", "value")
+        KEY_FIELD_NUMBER: _ClassVar[int]
+        VALUE_FIELD_NUMBER: _ClassVar[int]
+        key: str
+        value: str
+        def __init__(self, key: _Optional[str] = ..., value: _Optional[str] = ...) -> None: ...
+    FEED_LINK_IDS_FIELD_NUMBER: _ClassVar[int]
+    feed_link_ids: _containers.ScalarMap[str, str]
+    def __init__(self, feed_link_ids: _Optional[_Mapping[str, str]] = ...) -> None: ...
+
 class AddFavoriteFeedRequest(_message.Message):
     __slots__ = ("feed_url", "user_id")
     FEED_URL_FIELD_NUMBER: _ClassVar[int]
@@ -1918,10 +2081,12 @@ class FeedTag(_message.Message):
     def __init__(self, id: _Optional[str] = ..., feed_id: _Optional[str] = ..., tag_name: _Optional[str] = ..., confidence: _Optional[float] = ..., tag_type: _Optional[str] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., updated_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
 
 class GetArticleTagsRequest(_message.Message):
-    __slots__ = ("article_id",)
+    __slots__ = ("article_id", "user_id")
     ARTICLE_ID_FIELD_NUMBER: _ClassVar[int]
+    USER_ID_FIELD_NUMBER: _ClassVar[int]
     article_id: str
-    def __init__(self, article_id: _Optional[str] = ...) -> None: ...
+    user_id: str
+    def __init__(self, article_id: _Optional[str] = ..., user_id: _Optional[str] = ...) -> None: ...
 
 class GetArticleTagsResponse(_message.Message):
     __slots__ = ("tags",)
@@ -1976,12 +2141,14 @@ class TagPrefixHit(_message.Message):
     def __init__(self, tag_name: _Optional[str] = ..., article_count: _Optional[int] = ...) -> None: ...
 
 class SearchTagsByPrefixRequest(_message.Message):
-    __slots__ = ("prefix", "limit")
+    __slots__ = ("prefix", "limit", "user_id")
     PREFIX_FIELD_NUMBER: _ClassVar[int]
     LIMIT_FIELD_NUMBER: _ClassVar[int]
+    USER_ID_FIELD_NUMBER: _ClassVar[int]
     prefix: str
     limit: int
-    def __init__(self, prefix: _Optional[str] = ..., limit: _Optional[int] = ...) -> None: ...
+    user_id: str
+    def __init__(self, prefix: _Optional[str] = ..., limit: _Optional[int] = ..., user_id: _Optional[str] = ...) -> None: ...
 
 class SearchTagsByPrefixResponse(_message.Message):
     __slots__ = ("hits",)
@@ -2028,14 +2195,16 @@ class TagTrailArticle(_message.Message):
     def __init__(self, id: _Optional[str] = ..., title: _Optional[str] = ..., url: _Optional[str] = ..., published_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., feed_id: _Optional[str] = ..., feed_title: _Optional[str] = ...) -> None: ...
 
 class ListArticlesByTagIDRequest(_message.Message):
-    __slots__ = ("tag_id", "cursor", "limit")
+    __slots__ = ("tag_id", "cursor", "limit", "user_id")
     TAG_ID_FIELD_NUMBER: _ClassVar[int]
     CURSOR_FIELD_NUMBER: _ClassVar[int]
     LIMIT_FIELD_NUMBER: _ClassVar[int]
+    USER_ID_FIELD_NUMBER: _ClassVar[int]
     tag_id: str
     cursor: _timestamp_pb2.Timestamp
     limit: int
-    def __init__(self, tag_id: _Optional[str] = ..., cursor: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., limit: _Optional[int] = ...) -> None: ...
+    user_id: str
+    def __init__(self, tag_id: _Optional[str] = ..., cursor: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., limit: _Optional[int] = ..., user_id: _Optional[str] = ...) -> None: ...
 
 class ListArticlesByTagIDResponse(_message.Message):
     __slots__ = ("articles",)
@@ -2044,14 +2213,16 @@ class ListArticlesByTagIDResponse(_message.Message):
     def __init__(self, articles: _Optional[_Iterable[_Union[TagTrailArticle, _Mapping]]] = ...) -> None: ...
 
 class ListArticlesByTagNameRequest(_message.Message):
-    __slots__ = ("tag_name", "cursor", "limit")
+    __slots__ = ("tag_name", "cursor", "limit", "user_id")
     TAG_NAME_FIELD_NUMBER: _ClassVar[int]
     CURSOR_FIELD_NUMBER: _ClassVar[int]
     LIMIT_FIELD_NUMBER: _ClassVar[int]
+    USER_ID_FIELD_NUMBER: _ClassVar[int]
     tag_name: str
     cursor: _timestamp_pb2.Timestamp
     limit: int
-    def __init__(self, tag_name: _Optional[str] = ..., cursor: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., limit: _Optional[int] = ...) -> None: ...
+    user_id: str
+    def __init__(self, tag_name: _Optional[str] = ..., cursor: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., limit: _Optional[int] = ..., user_id: _Optional[str] = ...) -> None: ...
 
 class ListArticlesByTagNameResponse(_message.Message):
     __slots__ = ("articles",)
@@ -2112,12 +2283,14 @@ class CreateSummaryVersionResponse(_message.Message):
     def __init__(self) -> None: ...
 
 class MarkSummaryVersionSupersededRequest(_message.Message):
-    __slots__ = ("article_id", "new_version_id")
+    __slots__ = ("article_id", "new_version_id", "user_id")
     ARTICLE_ID_FIELD_NUMBER: _ClassVar[int]
     NEW_VERSION_ID_FIELD_NUMBER: _ClassVar[int]
+    USER_ID_FIELD_NUMBER: _ClassVar[int]
     article_id: str
     new_version_id: str
-    def __init__(self, article_id: _Optional[str] = ..., new_version_id: _Optional[str] = ...) -> None: ...
+    user_id: str
+    def __init__(self, article_id: _Optional[str] = ..., new_version_id: _Optional[str] = ..., user_id: _Optional[str] = ...) -> None: ...
 
 class MarkSummaryVersionSupersededResponse(_message.Message):
     __slots__ = ("previous_version",)
@@ -2126,10 +2299,12 @@ class MarkSummaryVersionSupersededResponse(_message.Message):
     def __init__(self, previous_version: _Optional[_Union[SummaryVersion, _Mapping]] = ...) -> None: ...
 
 class GetSummaryVersionByIDRequest(_message.Message):
-    __slots__ = ("summary_version_id",)
+    __slots__ = ("summary_version_id", "user_id")
     SUMMARY_VERSION_ID_FIELD_NUMBER: _ClassVar[int]
+    USER_ID_FIELD_NUMBER: _ClassVar[int]
     summary_version_id: str
-    def __init__(self, summary_version_id: _Optional[str] = ...) -> None: ...
+    user_id: str
+    def __init__(self, summary_version_id: _Optional[str] = ..., user_id: _Optional[str] = ...) -> None: ...
 
 class GetSummaryVersionByIDResponse(_message.Message):
     __slots__ = ("version",)
@@ -2138,10 +2313,12 @@ class GetSummaryVersionByIDResponse(_message.Message):
     def __init__(self, version: _Optional[_Union[SummaryVersion, _Mapping]] = ...) -> None: ...
 
 class GetLatestSummaryVersionRequest(_message.Message):
-    __slots__ = ("article_id",)
+    __slots__ = ("article_id", "user_id")
     ARTICLE_ID_FIELD_NUMBER: _ClassVar[int]
+    USER_ID_FIELD_NUMBER: _ClassVar[int]
     article_id: str
-    def __init__(self, article_id: _Optional[str] = ...) -> None: ...
+    user_id: str
+    def __init__(self, article_id: _Optional[str] = ..., user_id: _Optional[str] = ...) -> None: ...
 
 class GetLatestSummaryVersionResponse(_message.Message):
     __slots__ = ("version",)
@@ -2520,3 +2697,17 @@ class MarkNotificationDeadRequest(_message.Message):
 class MarkNotificationDeadResponse(_message.Message):
     __slots__ = ()
     def __init__(self) -> None: ...
+
+class GetNotificationBacklogAgeRequest(_message.Message):
+    __slots__ = ()
+    def __init__(self) -> None: ...
+
+class GetNotificationBacklogAgeResponse(_message.Message):
+    __slots__ = ("oldest_pending_age_seconds", "pending_count", "active_subscription_count")
+    OLDEST_PENDING_AGE_SECONDS_FIELD_NUMBER: _ClassVar[int]
+    PENDING_COUNT_FIELD_NUMBER: _ClassVar[int]
+    ACTIVE_SUBSCRIPTION_COUNT_FIELD_NUMBER: _ClassVar[int]
+    oldest_pending_age_seconds: float
+    pending_count: int
+    active_subscription_count: int
+    def __init__(self, oldest_pending_age_seconds: _Optional[float] = ..., pending_count: _Optional[int] = ..., active_subscription_count: _Optional[int] = ...) -> None: ...

@@ -31,7 +31,7 @@ Direction reads `A → B` as "A consumes B" (so `A`'s `pacts/A-B.json` is the co
 | recap-worker → news-creator, recap-subworker, alt-backend, tag-generator, knowledge-sovereign, alt-data-hub | Rust | `recap-worker/recap-worker/src/clients/*_contract.rs`, `src/clients/<name>/contract.rs` (datahub, knowledge_sovereign, news_creator) |
 | recap-evaluator → recap-worker | Python | `recap-evaluator/tests/contract/` |
 | tag-generator → alt-backend, mq-hub | Python | `tag-generator/app/tests/contract/` |
-| acolyte-orchestrator → news-creator, search-indexer | Python | `acolyte-orchestrator/tests/contract/` |
+| acolyte-orchestrator → news-creator, search-indexer, alt-data-hub | Python | `acolyte-orchestrator/tests/contract/` |
 
 ## Providers and the consumers they verify
 
@@ -40,7 +40,7 @@ Use this for a **provider-side** change to confirm every consumer is under contr
 | Provider | Consumers whose pacts the provider verifies | Provider verification location |
 |----------|---------------------------------------------|--------------------------------|
 | alt-backend | recap-worker, tag-generator, search-indexer, alt-butterfly-facade, pre-processor | `alt-backend/app/dataplane/driver/contract/` |
-| alt-data-hub | alt-backend, alt-harvester, rag-orchestrator, recap-worker | `alt-backend/app/dataplane/driver/contract/` |
+| alt-data-hub | alt-backend, alt-harvester, rag-orchestrator, recap-worker, acolyte-orchestrator | `alt-backend/app/dataplane/driver/contract/` |
 | knowledge-sovereign | alt-backend, rag-orchestrator, recap-worker, altctl | `knowledge-sovereign/app/driver/contract/` |
 | search-indexer | rag-orchestrator, alt-backend, acolyte-orchestrator | `search-indexer/app/driver/contract/` |
 | news-creator | pre-processor, rag-orchestrator, recap-worker, acolyte-orchestrator | `news-creator/app/tests/contract/` |

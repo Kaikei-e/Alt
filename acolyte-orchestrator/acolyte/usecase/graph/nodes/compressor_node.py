@@ -17,6 +17,7 @@ from acolyte.domain.compressed_evidence import compress_article
 from acolyte.domain.query_facet import render_query_string
 
 if TYPE_CHECKING:
+    from acolyte.domain.quote_candidate import QuoteCandidatePolicy
     from acolyte.usecase.graph.state import ReportGenerationState
 
 logger = structlog.get_logger(__name__)
@@ -77,7 +78,8 @@ def _collect_queries_for_articles(
 
 
 class CompressorNode:
-    def __init__(self, *, char_budget: int = 1000) -> None:
+    def __init__(self, *, policy: QuoteCandidatePolicy, char_budget: int = 1000) -> None:
+        self._policy = policy
         self._char_budget = char_budget
 
     async def __call__(self, state: ReportGenerationState) -> dict:
@@ -94,7 +96,7 @@ class CompressorNode:
 
         for article_id, body in hydrated.items():
             queries = article_queries.get(article_id, [brief.get("topic", "")])
-            spans = compress_article(body, queries, char_budget=self._char_budget)
+            spans = compress_article(body, queries, policy=self._policy, char_budget=self._char_budget)
             compressed[article_id] = [asdict(s) for s in spans]
             total_original += len(body)
             total_compressed += sum(len(s.text) for s in spans)

@@ -117,9 +117,9 @@ QuoteSelector / FactNormalizer は checkpointer 有効時に incremental self-lo
 影響のある node:
 - **WriterNode** — 全 section x paragraph のループ
 
-### resume 先が gatherer より後だと content store が空
+### resume 時の記事本文は alt-data-hub から再取得される
 
-`resume_run.py` は新しいプロセスとして起動するため、article 本文をキャッシュする in-memory content store（`MemoryContentStore`）は空の状態から始まる。checkpoint が gatherer より後（hydrator 以降）まで進んでいた場合、`hydration_guard` が 0/N hydrate を検出して `CONTENT_STORE_MISS_FAILURE_CODE` で即 END に落ちる（silent fallback ではなく fail-closed）。この場合は resume ではなく新規 run（gatherer からやり直す）で対処する。`resume_run.py` はこの警告を起動時ログに出す。
+hydrator は記事本文を alt-data-hub の `GetArticleContentByID` から取得するため、`resume_run.py` も alt-data-hub への接続設定（`DATAHUB_URL` と mTLS 証明書）を必要とする。checkpoint が hydrator 以降まで進んでいても本文は再取得されない（state の `hydrated_evidence` を使う）。全記事の取得に失敗した run は `hydration_guard` が `evidence_hydrate_failed` で即 END に落ちる（silent fallback ではなく fail-closed）。
 
 ### resume は replay
 
