@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
@@ -653,10 +654,8 @@ def test_a_recency_cue_before_an_unresolvable_time_word_is_flagged(text: str) ->
     assert _resolution(text) == TimeWindowResolution(window=None, unresolved_wording=True)
 
 
-def test_a_recent_word_with_an_unresolvable_count_uses_the_recent_span_and_is_flagged() -> None:
-    resolution = _resolution("Example Corp の直近3四半期の動き")
-    assert resolution.window == TimeWindow(after=NOW.replace(month=10, day=31), before=None)
-    assert resolution.unresolved_wording
+def test_a_recent_word_with_an_unresolvable_count_is_no_window_and_is_flagged() -> None:
+    assert _resolution("Example Corp の直近3四半期の動き") == TimeWindowResolution(window=None, unresolved_wording=True)
 
 
 @pytest.mark.parametrize("text", ["Example Corp の過去最高益", "Example Corp のこの件について", "ここは Example Corp"])
@@ -664,9 +663,13 @@ def test_a_cue_word_without_a_time_word_is_not_flagged(text: str) -> None:
     assert _resolution(text) == TimeWindowResolution(window=None, unresolved_wording=False)
 
 
-def test_the_first_of_several_period_expressions_decides_the_span() -> None:
-    assert _resolve("過去2週間と過去3か月の Example Corp") == TimeWindow(after=NOW.replace(day=16), before=None)
-    assert _resolve("in the past 3 months and the past 2 weeks") == TimeWindow(after=NOW.replace(month=8), before=None)
+def test_several_spans_give_the_union_of_their_windows() -> None:
+    assert _resolve("過去2週間と過去3か月の Example Corp") == TimeWindow(
+        after=NOW.replace(month=8, day=30), before=None
+    )
+    assert _resolve("in the past 3 months and the past 2 weeks") == TimeWindow(
+        after=NOW.replace(month=8, day=30), before=None
+    )
 
 
 def test_a_bare_previous_period_is_a_trailing_span() -> None:
@@ -685,3 +688,221 @@ def test_a_now_anchor_word_is_removed_before_the_calendar_words_are_read() -> No
 def test_a_duration_just_over_a_century_of_leap_years_is_an_error(value: str) -> None:
     with pytest.raises(InvalidTimeRangeError):
         parse_iso_duration(value)
+
+
+TODAY_NEWS_NOUNS_JA = [
+    "ニュース", "報道", "発表", "動き", "動向", "出来事", "話題", "会見",
+    "市場", "相場", "株価", "為替", "決算", "記事", "速報",
+]  # fmt: skip
+TODAY_NEWS_NOUNS_EN = ["news", "headlines", "announcements", "events", "developments", "market", "markets"]
+
+
+@pytest.mark.parametrize("noun", TODAY_NEWS_NOUNS_JA)
+@pytest.mark.parametrize("word", ["今日", "本日"])
+def test_today_followed_by_a_news_noun_is_a_day_window(word: str, noun: str) -> None:
+    assert _resolution(f"Example Corp の{word}の{noun}") == TimeWindowResolution(
+        window=TimeWindow(after=NOW - timedelta(hours=MIN_HOURS), before=None), unresolved_wording=False, widened=True
+    )
+
+
+@pytest.mark.parametrize("noun", TODAY_NEWS_NOUNS_EN)
+def test_english_todays_followed_by_a_news_noun_is_a_day_window(noun: str) -> None:
+    assert _resolution(f"Example Corp today's {noun}") == TimeWindowResolution(
+        window=TimeWindow(after=NOW - timedelta(hours=MIN_HOURS), before=None), unresolved_wording=False, widened=True
+    )
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "今日の日本経済の課題",
+        "本日のテーマはAI規制の動向",
+        "Example Corp, today's world",
+        "今日の Example Corp の戦略",
+    ],
+)
+def test_present_day_today_is_no_window_and_not_flagged(text: str) -> None:
+    assert _resolution(text) == TimeWindowResolution(window=None, unresolved_wording=False)
+
+
+def test_today_as_a_point_in_time_falls_through_to_the_recent_default() -> None:
+    assert _resolution("今日の時点での最新動向") == TimeWindowResolution(
+        window=TimeWindow(after=NOW - timedelta(days=DEFAULT_RECENT_DAYS), before=None), unresolved_wording=False
+    )
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Example Corp の前年度比",
+        "Example Corp の昨年度比",
+        "昨年同期比の Example Corp",
+        "先月比の Example Corp",
+        "今月同日の Example Corp",
+        "昨年同月比",
+        "今年同週比",
+    ],
+)
+def test_a_comparison_form_is_not_a_period(text: str) -> None:
+    assert _resolution(text) == TimeWindowResolution(window=None, unresolved_wording=False)
+
+
+def test_a_comparison_form_beside_a_real_period_leaves_only_the_period() -> None:
+    assert _resolution("今年度の売上は前年度比5%増") == TimeWindowResolution(
+        window=TimeWindow(after=_day(2026, 4, 1), before=None), unresolved_wording=False
+    )
+
+
+@pytest.mark.parametrize(
+    ("text", "after", "before"),
+    [
+        ("先月と今月の比較", _day(2026, 10, 1), None),
+        ("昨年度と今年度の予算比較", _day(2025, 4, 1), None),
+        ("昨日と今日のニュースの比較", _day(2026, 11, 29), None),
+        ("今年と昨年の比較", _day(2025, 1, 1), None),
+        ("昨年以降の利上げと過去3か月の動き", _day(2025, 1, 1), None),
+        ("last month and this month", _day(2026, 10, 1), None),
+        ("昨日と先週の Example Corp", _day(2026, 11, 23), _day(2026, 11, 30)),
+        ("過去3か月と昨年", datetime(2025, 1, 1, tzinfo=UTC), None),
+    ],
+)
+def test_several_period_expressions_give_the_union_of_their_windows(
+    text: str, after: datetime, before: datetime | None
+) -> None:
+    assert _resolution(text) == TimeWindowResolution(
+        window=TimeWindow(after=after, before=before), unresolved_wording=False
+    )
+
+
+def test_the_same_period_named_twice_is_that_period() -> None:
+    resolution = _resolution("Example Corp 昨日と昨日")
+    assert resolution.window == TimeWindow(after=_day(2026, 11, 29), before=_day(2026, 11, 30))
+    assert not resolution.widened
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Example Corp ここ四日市では",
+        "Example Corp 最近四日市で",
+        "Example Corp この四日市の工場",
+        "Example Corp この三日月湖",
+        "Example Corp この十日町",
+        "Example Corp ここ五日市",
+        "Example Corp この八日市",
+        "Example Corp ここ二日市",
+    ],
+)
+def test_a_kanji_count_inside_a_place_name_is_not_a_day_count(text: str) -> None:
+    assert _resolution(text) == TimeWindowResolution(window=None, unresolved_wording=False)
+
+
+def test_a_kanji_day_count_not_followed_by_a_place_suffix_is_still_a_span() -> None:
+    assert _resolve("Example Corp この四日の動き") == TimeWindow(after=NOW - timedelta(days=4), before=None)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Example Corp 直近百年",
+        "Example Corp 直近1.5年",
+        "Example Corp 直近2四半期",
+        "Example Corp 直近四半期の決算",
+        "最近百年の Example Corp",
+    ],
+)
+def test_a_recent_word_before_an_unreadable_span_is_no_window_and_flagged(text: str) -> None:
+    assert _resolution(text) == TimeWindowResolution(window=None, unresolved_wording=True)
+
+
+@pytest.mark.parametrize("text", ["Example Corp の直近の動き", "Example Corp 最近の動向", "Example Corp の最新動向"])
+def test_a_bare_recent_word_keeps_the_recent_default(text: str) -> None:
+    assert _resolution(text) == TimeWindowResolution(
+        window=TimeWindow(after=NOW - timedelta(days=DEFAULT_RECENT_DAYS), before=None), unresolved_wording=False
+    )
+
+
+@pytest.mark.parametrize(
+    ("text", "after"),
+    [
+        ("Example Corp 過去3ヵ月の動向", datetime(2026, 8, 30, 9, 30, tzinfo=UTC)),
+        ("Example Corp 過去2週", NOW - timedelta(days=14)),
+        ("Example Corp 過去3カ年", datetime(2023, 11, 30, 9, 30, tzinfo=UTC)),
+        ("Example Corp 過去3ヵ年", datetime(2023, 11, 30, 9, 30, tzinfo=UTC)),
+        ("Example Corp 過去3箇年", datetime(2023, 11, 30, 9, 30, tzinfo=UTC)),
+        ("Example Corp 過去3か年", datetime(2023, 11, 30, 9, 30, tzinfo=UTC)),
+        ("Example Corp 過去3ヶ年", datetime(2023, 11, 30, 9, 30, tzinfo=UTC)),
+    ],
+)
+def test_alternative_unit_spellings_resolve_like_the_standard_ones(text: str, after: datetime) -> None:
+    assert _resolution(text) == TimeWindowResolution(
+        window=TimeWindow(after=after, before=None), unresolved_wording=False
+    )
+
+
+def test_a_span_beyond_the_maximum_does_not_raise_and_is_flagged() -> None:
+    resolution = _resolution("0999年1月1日時点で過去999年の動向")
+    assert resolution.window == TimeWindow(after=None, before=datetime(999, 1, 2, tzinfo=UTC))
+    assert resolution.unresolved_wording
+
+
+def test_a_span_beyond_the_maximum_is_unreadable_without_a_reference_date() -> None:
+    assert _resolution("Example Corp 過去999年の動向") == TimeWindowResolution(window=None, unresolved_wording=True)
+
+
+_FUZZ_TOKENS = [
+    "過去", "直近", "最近", "最新", "ここ", "この", "今日", "本日", "昨日", "今週", "先週", "今月", "先月", "今年", "昨年", "去年",
+    "今年度", "昨年度", "前年度", "本年度", "0", "1", "3", "10", "30", "999", "1.5", "０", "三", "九", "十", "百", "半", "数", "何",
+    "日", "日間", "週", "週間", "か月", "ヵ月", "ヶ月", "年", "年間", "カ年", "か年", "時間", "分間", "四半期", "半年", "市", "町", "月",
+    "の", "と", "は", "から", "以降", "以来", "まで", "までの", "比", "同期", "時点", "現在", " ", "（", "）", "(", ")", "ニュース", "発表", "動向",
+    "2026年11月15日", "0001年1月1日", "0999年1月1日", "9999年12月31日", "2026年2月30日", "0100年2月29日", "2026年11月30日時点", "9999年12月31日時点",
+    "0001年1月1日時点", "0999年1月1日時点で", "0101年1月1日時点", "過去999年", "過去100年", "過去101年", "今日（2026年11月30日）", "past", "last", "previous", "this", "since", "today", "today's", "yesterday",
+    "week", "weeks", "month", "months", "year", "years", "day", "days", "hour", "hours", "three", "twelve", "99", "in the", "recent", "latest", "several",
+]  # fmt: skip
+
+
+def _lcg(seed: int) -> Callable[[], int]:
+    state = seed
+
+    def draw() -> int:
+        nonlocal state
+        state = (state * 6364136223846793005 + 1442695040888963407) % 2**64
+        return state >> 33
+
+    return draw
+
+
+def test_no_wording_raises_or_yields_an_inverted_window() -> None:
+    draw = _lcg(20261130)
+    for _ in range(20000):
+        text = "".join(_FUZZ_TOKENS[draw() % len(_FUZZ_TOKENS)] + " " * (draw() % 2) for _ in range(1 + draw() % 9))
+        offset = (0, 9, -5, 14)[draw() % 4]
+        window = _resolution(text, offset=offset).window
+        if window is not None and window.after is not None and window.before is not None:
+            assert window.after <= window.before, text
+
+
+@pytest.mark.parametrize(
+    ("text", "after", "before"),
+    [
+        ("Example Corp 過去九日", NOW - timedelta(days=9), None),
+        ("Example Corp 過去100日", NOW - timedelta(days=100), None),
+        ("Example Corp 昨日 から続く", _day(2026, 11, 29), None),
+        ("Example Corp 今日までの 1週間", NOW - timedelta(days=7), None),
+    ],
+)
+def test_spacing_and_count_variants_resolve(text: str, after: datetime, before: datetime | None) -> None:
+    assert _resolution(text) == TimeWindowResolution(
+        window=TimeWindow(after=after, before=before), unresolved_wording=False
+    )
+
+
+def test_today_with_a_space_before_the_particle_is_still_a_day_window() -> None:
+    assert _resolution("Example Corp の今日 の発表") == TimeWindowResolution(
+        window=TimeWindow(after=NOW - timedelta(hours=MIN_HOURS), before=None), unresolved_wording=False, widened=True
+    )
+
+
+@pytest.mark.parametrize("text", ["2026年11月15日までの動向", "since the company was founded"])
+def test_an_until_date_without_a_span_and_an_open_since_are_flagged(text: str) -> None:
+    assert _resolution(text) == TimeWindowResolution(window=None, unresolved_wording=True)

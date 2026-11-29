@@ -352,3 +352,30 @@ async def test_a_paragraph_accepted_only_on_a_later_pass_is_never_cited_without_
     assert "[S2]" in _cited_sources(persisted["conclusion"])
     for section in ("conclusion", "executive_summary"):
         assert _cited_sources(persisted[section]) <= _cited_sources(persisted["analysis"]), section
+
+
+_POLITE_SENTENCE = "この点は注目されています。"
+_HEADING = "## 見出し\n"
+
+
+class ShrinkingDefectsLLM(ScriptedLLM):
+    """Writes the second analysis claim with three defect kinds, then with two on the rewrite."""
+
+    group_a_repeats_the_analysis = False
+
+    def _analysis_text(self, claim_no: int, cite: str) -> str:
+        if claim_no != LATE_CLAIM:
+            return super()._analysis_text(claim_no, cite)
+        self.analysis_calls[claim_no] = self.analysis_calls.get(claim_no, 0) + 1
+        body = _SENTENCES[claim_no] + cite + _POLITE_SENTENCE + _BOILERPLATE
+        return _HEADING + body if self.analysis_calls[claim_no] == 1 else body
+
+
+@pytest.mark.asyncio
+async def test_a_rewrite_that_removes_a_defect_kind_beats_the_body_it_replaced() -> None:
+    result, repo, report_id = await _run(ShrinkingDefectsLLM())
+
+    assert result["final_version_no"] == 1
+    persisted = await _persisted(repo, report_id)
+    assert _SENTENCES[LATE_CLAIM] in persisted["analysis"]
+    assert "## " not in persisted["analysis"]

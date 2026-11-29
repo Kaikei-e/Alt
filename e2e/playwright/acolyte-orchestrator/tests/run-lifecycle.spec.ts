@@ -181,8 +181,8 @@ test.describe("a run that succeeds", () => {
 		// The seed holds an article that matches the suite's topic but belongs to
 		// the secondary user. Retrieval filters on `user_id` and the hydrator
 		// refuses another owner's article, so its id must appear nowhere in what
-		// the run committed. The positive half (the run did cite something) is
-		// asserted by the test above; this one is only the negative.
+		// the run committed. The negative below only means something when the run
+		// cited at least one article, so that is asserted first.
 		const seeded: unknown = JSON.parse(readFileSync(env.meiliSeedDocs, "utf8"));
 		const foreignIds: string[] = [];
 		for (const doc of Array.isArray(seeded) ? (seeded as Record<string, unknown>[]) : []) {
@@ -195,6 +195,10 @@ test.describe("a run that succeeds", () => {
 		expect(foreignIds.length, "the seed has no article owned by another user").toBeGreaterThan(0);
 
 		const read = await fetchReport(acolyte, completedRun.reportId);
+		const cited = (read.sections ?? []).filter(
+			(s) => (JSON.parse(s.citationsJson) as unknown[]).length > 0,
+		);
+		expect(cited.length, "no committed section carries a citation").toBeGreaterThanOrEqual(1);
 		for (const section of read.sections ?? []) {
 			for (const id of foreignIds) {
 				expect(

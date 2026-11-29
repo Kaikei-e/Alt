@@ -220,3 +220,66 @@ def test_a_rotation_that_leaves_a_mismatched_pair_keeps_the_previous_client(tmp_
     os.utime(key, (2_000_000_000, 2_000_000_000))
 
     assert factory.get() is first
+
+
+def test_open_fails_at_once_for_an_encrypted_private_key(tmp_path: Path) -> None:
+    cert, key, ca, _ = _pki(tmp_path)
+    private = serialization.load_pem_private_key(key.read_bytes(), password=None)
+    key.write_bytes(
+        private.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.BestAvailableEncryption(b"example-passphrase"),
+        )
+    )
+    with pytest.raises(ssl.SSLError):
+        _real_factory(cert, key, ca).open()
+
+
+def test_the_material_that_is_verified_is_the_material_the_transport_receives(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cert, key, ca, other_key = _pki(tmp_path)
+    good_key = key.read_bytes()
+    key.write_bytes(other_key)
+    read_bytes = Path.read_bytes
+
+    def rotate_after_the_bytes_are_read(self: Path) -> bytes:
+        data = read_bytes(self)
+        if self == ca:
+            key.write_bytes(good_key)
+        return data
+
+    monkeypatch.setattr(Path, "read_bytes", rotate_after_the_bytes_are_read)
+    with pytest.raises(ssl.SSLError):
+        _real_factory(cert, key, ca).open()
+
+
+def test_a_leaf_rotated_while_the_material_is_being_read_is_picked_up_by_the_next_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cert, key, ca, _ = _pki(tmp_path)
+    read_bytes = Path.read_bytes
+
+    def rotate_after_the_bytes_are_read(self: Path) -> bytes:
+        data = read_bytes(self)
+        if self == ca:
+            os.utime(key, (2_000_000_000, 2_000_000_000))
+        return data
+
+    monkeypatch.setattr(Path, "read_bytes", rotate_after_the_bytes_are_read)
+
+    class _CountingFactory(DataHubClientFactory):
+        builds = 0
+
+        def _build(self) -> DataHubServiceClient:
+            self.builds += 1
+            return super()._build()
+
+    factory = _CountingFactory(
+        base_url="https://alt-data-hub:9443", cert_file=str(cert), key_file=str(key), ca_file=str(ca)
+    )
+    factory.open()
+    factory.get()
+
+    assert factory.builds == EXPECTED_REBUILT_CLIENT_COUNT

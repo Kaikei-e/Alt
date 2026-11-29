@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from types import SimpleNamespace
+from typing import TYPE_CHECKING, cast
 from unittest.mock import AsyncMock, MagicMock
 from uuid import UUID, uuid4
 
@@ -24,6 +25,10 @@ from acolyte.gateway.memory_job_gw import MemoryJobGateway
 from acolyte.handler.connect_service import AcolyteConnectService
 from tests.backend_token import sign_backend_token
 from tests.conftest import TEST_USER_ID
+
+if TYPE_CHECKING:
+    from acolyte.config.settings import Settings
+    from acolyte.port.job_queue import JobQueuePort
 
 
 class FakeJobQueue:
@@ -131,6 +136,24 @@ async def test_run_pipeline_falls_back_to_generic_failure_code_when_absent() -> 
 
 
 @pytest.mark.asyncio
+async def test_a_crashed_pipeline_stores_a_fixed_message_and_keeps_the_exception_in_the_log(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    settings = cast("Settings", SimpleNamespace(checkpoint_enabled=False, default_model="gemma4-e4b-12k"))
+    graph = MagicMock()
+    graph.ainvoke = AsyncMock(side_effect=RuntimeError("connection to db.internal.example:5432 refused"))
+    jobs = cast("JobQueuePort", FakeJobQueue())
+    service = AcolyteConnectService(settings, MagicMock(), job_queue=jobs, graph=graph)
+
+    await service._run_pipeline("report-1", str(uuid4()), {"topic": "AI"}, user_id=TEST_USER_ID)
+
+    _run_id, failure_code, failure_message = cast("FakeJobQueue", jobs).fail_run_calls[0]
+    assert failure_code == "pipeline_crashed"
+    assert failure_message == "The report pipeline stopped unexpectedly."
+    assert "db.internal.example" in capsys.readouterr().out
+
+
+@pytest.mark.asyncio
 async def test_run_pipeline_resumes_aborted_checkpoint_without_final_version() -> None:
     """A finalize_guard abort (failure_code set, no final_version_no) leaves a
     terminal checkpoint (next == ()) that must still be re-run on resume —
@@ -180,7 +203,7 @@ async def test_run_pipeline_fails_run_when_mark_running_raises() -> None:
     failed_run_id, failure_code, failure_message = jobs.fail_run_calls[0]
     assert failed_run_id == UUID(run_id)
     assert failure_code == "pipeline_crashed"
-    assert "psycopg pool timeout" in failure_message
+    assert "psycopg" not in failure_message
     graph.ainvoke.assert_not_awaited()
 
 
