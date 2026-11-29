@@ -292,7 +292,7 @@ docker compose -f compose/compose.yaml -p alt logs acolyte-orchestrator | \
 Typical timings:
 - Planner: 20-30s
 - Gatherer: <1s
-- Curator: seconds (cross-encoder scoring, no LLM)
+- Curator: about one second per candidate (cross-encoder rerank scoring on one CPU thread, no LLM), in up to two tranches of `RERANK_MAX_CANDIDATES` candidates, and one request at a time across all runs, so concurrent runs queue behind each other
 - Writer (×3 sections): 60-100s each
 - Critic: 25-30s
 - Total: 7-10 minutes

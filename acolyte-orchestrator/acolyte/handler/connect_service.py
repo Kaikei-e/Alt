@@ -497,6 +497,8 @@ class AcolyteConnectService:
                 report_id=str(run.report_id),
                 target_version_no=run.target_version_no,
                 run_status=run.run_status,
+                failure_code=run.failure_code,
+                failure_message=run.failure_message,
             ),
         )
 

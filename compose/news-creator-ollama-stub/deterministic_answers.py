@@ -26,6 +26,16 @@ _CONCLUSION_WRITER = "あなたはプロのレポートライターです。以�
 _SUMMARY_WRITER = "あなたはプロのレポートライターです。以下の確認済みの知見から"
 _QUOTE_SELECTOR = "Select 1-3 verbatim quotes from this article"
 _CRITIC = "You are a strict report quality critic."
+_HYDE_EN = "You are a retrieval query expander."
+_HYDE_JA = "あなたは検索クエリ拡張アシスタントです。"
+_HYDE_PASSAGE_EN = (
+    "Example Cloud announced a large expansion of its GPU clusters and the power and cooling capacity "
+    "behind them, as AI infrastructure demand keeps growing across regions and supply chains."
+)
+_HYDE_PASSAGE_JA = (
+    "サンプルクラウド社はGPUクラスタと電力設備の増設を進め、AIインフラへの投資を拡大すると発表した。"
+    "冷却方式の見直しや調達網の整備も並行して進める。"
+)
 
 
 def _tokens(text: str) -> set[str]:
@@ -57,6 +67,10 @@ def acolyte_answer(prompt: str) -> str | None:
         return _conclusion(prompt)
     if _SUMMARY_WRITER in prompt:
         return _summary(prompt)
+    if _HYDE_EN in prompt:
+        return _HYDE_PASSAGE_EN
+    if _HYDE_JA in prompt:
+        return _HYDE_PASSAGE_JA
     if _CRITIC in prompt:
         return "<critic><reasoning>The sections match the topic and cite their evidence.</reasoning><verdict>accept</verdict></critic>"
     return None

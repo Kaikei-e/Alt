@@ -934,12 +934,11 @@ services:
   # Starlette/Connect-RPC orchestrator. The migrator runs `atlas
   # migrate apply` once and exits; the orchestrator's
   # service_completed_successfully gate guarantees the schema is
-  # present before uvicorn binds. mTLS is off and peer-identity is
+  # present before uvicorn binds. The orchestrator enforces mTLS on its
+  # outbound clients with a throwaway CA and leaves peer-identity
   # unauthenticated, mirroring the news-creator / tag-generator
-  # staging conventions. CHECKPOINT_ENABLED=false keeps the
-  # langgraph-checkpoint-postgres schema out of scope for the CRUD
-  # slice; the run-lifecycle scenarios stay tolerant of either
-  # in-memory or DB-backed checkpointing.
+  # staging conventions. Checkpointing is on because RerunSection reads
+  # the latest run's checkpoint.
   acolyte-db:
     image: postgres:16.15-alpine
     container_name: alt-staging-acolyte-db
@@ -996,7 +995,7 @@ services:
     volumes:
       - ${STAGING_PKI_DIR:-../e2e/fixtures/acolyte-orchestrator/pki}:/certs:ro
       - ${STAGING_PKI_DIR:-../e2e/fixtures/acolyte-orchestrator/pki}:/trust:ro
-      - ../e2e/fixtures/acolyte-orchestrator/seed-docs.json:/seed/seed-docs.json:ro
+      - ${MEILI_SEED_DOCS:-../e2e/fixtures/acolyte-orchestrator/seed-docs.json}:/seed/seed-docs.json:ro
     networks:
       alt-staging:
         aliases:

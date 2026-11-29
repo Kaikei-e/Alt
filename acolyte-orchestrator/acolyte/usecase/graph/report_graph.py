@@ -381,6 +381,8 @@ def build_report_graph(  # noqa: PLR0913 — top-level graph factory wires every
                 recent_days=pipeline_settings.recent_window_days,
                 utc_offset_hours=pipeline_settings.time_window_utc_offset_hours,
                 min_hours=pipeline_settings.time_window_min_hours,
+                month_min_days=pipeline_settings.time_window_month_min_days,
+                year_min_days=pipeline_settings.time_window_year_min_days,
             ),
         ),
     )

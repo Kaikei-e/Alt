@@ -200,6 +200,10 @@ class Settings(BaseSettings):
     time_window_utc_offset_hours: int = Field(default=9, ge=-12, le=14)
     # A window taken from the request wording is never shorter than this ("今日" just after midnight).
     time_window_min_hours: int = Field(default=24, gt=0)
+    # "今月" / "this month" reaches back at least this many days, so the first days of a month do not leave an empty window.
+    time_window_month_min_days: int = Field(default=7, gt=0)
+    # Same for "今年" / "this year" and the fiscal year ("今年度").
+    time_window_year_min_days: int = Field(default=30, gt=0)
 
     # Language quota applied by Curator after LLM ranking.
     # Format: {"<bcp47_short>": <min_share_0_to_1>}; 0.0 disables enforcement.

@@ -108,8 +108,7 @@ is the response body plus the exact expected Connect code.
 
 - Pact CDC (acolyte-orchestrator → news-creator, → search-indexer) lives in
   `acolyte-orchestrator/tests/contract/`, run with `uv run pytest`.
-- mTLS-on and strict peer-identity paths. Staging runs `MTLS_ENFORCE=false` and
-  `PEER_IDENTITY_TRUSTED=off`; `tests/topology.spec.ts` asserts the consequences
+- Strict peer-identity paths. Staging runs `PEER_IDENTITY_TRUSTED=off`; `tests/topology.spec.ts` asserts the consequences
   of that configuration rather than pretending otherwise.
 - LangGraph checkpointer resume after a crash. Checkpointing is on only so
   that `RerunSection` finds the run's state.

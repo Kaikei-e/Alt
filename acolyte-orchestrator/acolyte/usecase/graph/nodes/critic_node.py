@@ -424,10 +424,10 @@ def should_revise(state: ReportGenerationState) -> str:
     return "revise" if critique.get("verdict") == "revise" else "accept"
 
 
-def _claim_set(key: str, claim_plans: dict[str, list[PlannedClaimDict]]) -> list[str]:
-    """Claims a section is built from: its own plan entries and the claims those integrate."""
-    plans = claim_plans.get(key, [])
-    return [*(c.get("claim_id", "") for c in plans), *(cid for c in plans for cid in c.get("source_claim_ids", []))]
+def _claim_set(paragraphs: list[SectionParagraphDict]) -> list[str]:
+    """Claims a section body is built from: its accepted paragraphs and the claims those integrate."""
+    written = [p for p in paragraphs if p.get("status") == "accepted" and p.get("body", "").strip()]
+    return [*(p.get("claim_id", "") for p in written), *(cid for p in written for cid in p.get("source_claim_ids", []))]
 
 
 def _writing_order(outline: list[dict]) -> list[str]:
@@ -630,7 +630,7 @@ class CriticNode:
                 view.sections.get(key, ""),
                 blocking,
                 view.section_citations.get(key, []),
-                _claim_set(key, view.claim_plans),
+                _claim_set(view.section_paragraphs.get(key, [])),
             )
         return best
 

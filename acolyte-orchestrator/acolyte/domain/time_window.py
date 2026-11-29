@@ -18,16 +18,28 @@ _MONTHS_PER_YEAR = 12
 _DAYS_PER_WEEK = 7
 _HALF_YEAR_MONTHS = 6
 
-_REFERENCE_DATE_RES = (
-    re.compile(r"(?:今日|本日)\s*[（(]\s*(\d{4})年\s*(\d{1,2})月\s*(\d{1,2})日\s*[）)]"),
-    re.compile(r"(\d{4})年\s*(\d{1,2})月\s*(\d{1,2})日\s*(?:時点|現在)"),
-)
+_JA_DATE = r"(\d{4})年\s*(\d{1,2})月\s*(\d{1,2})日"
 _JA_CUE = "過去|直近|最近|ここ|この"
-_JA_SPAN_RE = re.compile(
-    rf"(?<!\d)(?:{_JA_CUE})\s*(?P<n>\d{{1,3}})\s*(?P<unit>日間?|週間|か月|ヶ月|カ月|ケ月|箇月|年間?)"
-)
+_KANJI_DIGITS: dict[str, int] = {digit: value for value, digit in enumerate("一二三四五六七八九", start=1)}
+_JA_COUNT = r"\d{1,3}|[二三四五六七八九]?十[一二三四五六七八九]?|[一二三四五六七八九]"
+_JA_UNITS = r"日間?|週間|か月|ヶ月|カ月|ケ月|箇月|年間?|時間"
+_JA_SPAN_BODY = rf"(?P<n>{_JA_COUNT})\s*(?P<unit>{_JA_UNITS})"
+_JA_SPAN_RE = re.compile(rf"(?<!\d)(?:{_JA_CUE})\s*{_JA_SPAN_BODY}")
 _JA_HALF_YEAR_RE = re.compile(rf"(?:{_JA_CUE})\s*半年")
-_NOW_ANCHOR_RE = re.compile(r"(?:今日|本日)\s*(?:を起点|時点|現在|まで)")
+# A cue directly followed by a count and a time word that no span pattern understood.
+_JA_UNREADABLE_SPAN_RE = re.compile(
+    rf"(?:{_JA_CUE})\s*[\d０-９〇一二三四五六七八九十百千半数何]+(?:[.．]\d+)?\s*"
+    r"(?:日|週|月|か月|ヶ月|カ月|ケ月|箇月|年|時間|分間|秒間|四半期)"
+)
+_REFERENCE_DATE_RES = (
+    re.compile(rf"(?:今日|本日)\s*[（(]\s*{_JA_DATE}\s*[）)]"),
+    re.compile(rf"{_JA_DATE}\s*(?:時点|現在)"),
+    re.compile(rf"{_JA_DATE}\s*まで(?=\s*の\s*(?:{_JA_COUNT})\s*(?:{_JA_UNITS}))"),
+)
+# "今日までの1週間", "2026年11月15日までの3か月": the span counts back from the anchor.
+_ANCHORED_SPAN_RE = re.compile(
+    rf"(?:(?:今日|本日)\s*(?:[（(]\s*{_JA_DATE}\s*[）)])?|{_JA_DATE})\s*まで\s*の\s*(?=(?:{_JA_COUNT})\s*(?:{_JA_UNITS}))"
+)
 _WORD_NUMBERS = {
     "one": 1,
     "two": 2,
@@ -42,12 +54,13 @@ _WORD_NUMBERS = {
     "eleven": 11,
     "twelve": 12,
 }
+_EN_UNITS = "hour|day|week|month|year"
 _EN_SPAN_RE = re.compile(
-    rf"\b(?:past|last|previous)\s+(?P<n>\d{{1,3}}|{'|'.join(_WORD_NUMBERS)})\s+(?P<unit>day|week|month|year)s?\b",
+    rf"\b(?:past|last|previous)\s+(?P<n>\d{{1,3}}|{'|'.join(_WORD_NUMBERS)})\s+(?P<unit>{_EN_UNITS})s?\b",
     re.IGNORECASE,
 )
 _EN_PAST_UNIT_RE = re.compile(
-    r"\b(?:(?:in|over|during|within)\s+the\s+(?:past|last|previous)|past|previous)\s+(?P<unit>day|week|month|year)\b",
+    rf"\b(?:(?:in|over|during|within)\s+the\s+(?:past|last|previous)|past|previous)\s+(?P<unit>{_EN_UNITS})\b",
     re.IGNORECASE,
 )
 _RECENT_RE = re.compile(r"直近|最近|最新|\b(?:recent|recently|latest)\b", re.IGNORECASE)
@@ -55,14 +68,17 @@ _VAGUE_RE = re.compile(
     r"数(?:日|週間|か月|ヶ月|カ月|年)|\b(?:several|a\s+few|few|couple\s+of)\s+(?:days|weeks|months|years)\b",
     re.IGNORECASE,
 )
+# "今日" and "today" are a day window only as an attributive ("今日の…", "today's …").
 _CALENDAR_RE = re.compile(
-    r"(?P<ja>今日|本日|昨日|今週|先週|今月|先月|今年|昨年|去年)"
-    r"|\b(?P<en>today|yesterday|this\s+(?:week|month|year)|last\s+(?:week|month|year))\b",
+    r"(?P<ja>(?:今日|本日)(?=\s*の)|昨日|今週|先週|今月|先月|今年度|本年度|昨年度|前年度|今年|昨年|去年)"
+    r"(?P<ja_since>\s*(?:から|以降|以来|より))?"
+    r"|\b(?:(?P<since>since)\s+)?"
+    r"(?P<en>today(?=['\u2019]s\b)|yesterday|this\s+(?:week|month|year)|last\s+(?:week|month|year))\b",
     re.IGNORECASE,
 )
 _TIME_LIKE_RE = re.compile(
-    r"今日|本日|昨日|今週|先週|今月|先月|今年|昨年|去年|年初|四半期|\d{4}年|\d{1,2}月"
-    r"|\b(?:past|last|since|today|yesterday|quarter)\b|\bthis\s+(?:week|month|year|quarter)\b",
+    r"昨日|今週|先週|今月|先月|今年|昨年|去年|年初|四半期|\d{4}年|\d{1,2}月"
+    r"|\b(?:past|last|since|yesterday|quarter)\b|\bthis\s+(?:week|month|year|quarter)\b",
     re.IGNORECASE,
 )
 _JA_UNIT_FIELDS = {
@@ -74,8 +90,11 @@ _JA_UNIT_FIELDS = {
     "ケ": "months",
     "箇": "months",
     "年": "years",
+    "時": "hours",
 }
-_EN_UNIT_FIELDS = {"day": "days", "week": "weeks", "month": "months", "year": "years"}
+_EN_UNIT_FIELDS = {"hour": "hours", "day": "days", "week": "weeks", "month": "months", "year": "years"}
+_SECONDS_PER_HOUR = 3600
+_FISCAL_YEAR_START_MONTH = 4
 
 
 class InvalidTimeRangeError(ValueError):
@@ -135,6 +154,8 @@ class WindowRules:
     recent_days: int  # span of "直近" / "recent" when the request gives no number
     utc_offset_hours: int  # where a day, week, month or year starts
     min_hours: int  # a window derived from wording is never shorter than this
+    month_min_days: int  # "今月" / "this month" is never shorter than this
+    year_min_days: int  # "今年" / "this year" and the fiscal year are never shorter than this
 
 
 def _shift_months(instant: datetime, months: int) -> datetime:
@@ -164,16 +185,25 @@ def parse_iso_duration(value: str) -> Duration:
 def _duration_of(count: int, field: str) -> Duration:
     if field == "weeks":
         return Duration(days=count * _DAYS_PER_WEEK)
+    if field == "hours":
+        return Duration(seconds=count * _SECONDS_PER_HOUR)
     return Duration(**{field: count})
 
 
 def _count_of(raw: str) -> int:
-    return _WORD_NUMBERS.get(raw.lower()) or int(raw)
+    if raw.isdecimal():
+        return int(raw)
+    if raw.lower() in _WORD_NUMBERS:
+        return _WORD_NUMBERS[raw.lower()]
+    tens, ten, ones = raw.partition("十")
+    if not ten:
+        return _KANJI_DIGITS[raw]
+    return (_KANJI_DIGITS[tens] if tens else 1) * 10 + (_KANJI_DIGITS[ones] if ones else 0)
 
 
 def _counted_span(text: str) -> Duration | None:
     candidates = [
-        (match.start(), _duration_of(int(match.group("n")), _JA_UNIT_FIELDS[match.group("unit")[0]]))
+        (match.start(), _duration_of(_count_of(match.group("n")), _JA_UNIT_FIELDS[match.group("unit")[0]]))
         for match in _JA_SPAN_RE.finditer(text)
     ]
     candidates.extend((match.start(), Duration(months=_HALF_YEAR_MONTHS)) for match in _JA_HALF_YEAR_RE.finditer(text))
@@ -218,22 +248,39 @@ _CALENDAR_PERIODS = {
     **dict.fromkeys(("先月", "last month"), "last_month"),
     **dict.fromkeys(("今年", "this year"), "this_year"),
     **dict.fromkeys(("昨年", "去年", "last year"), "last_year"),
+    **dict.fromkeys(("今年度", "本年度"), "this_fiscal_year"),
+    **dict.fromkeys(("昨年度", "前年度"), "last_fiscal_year"),
 }
 
 
-def _calendar_window(word: str, today: datetime, upper: datetime | None) -> TimeWindow:
+def _calendar_window(
+    word: str, day: tuple[datetime, datetime], upper: datetime | None, rules: WindowRules
+) -> TimeWindow:
+    """The period a calendar word names; ``day`` is the start of today and the instant the wording counts back from.
+
+    The current week, month and year reach back to at least a week, ``month_min_days`` and ``year_min_days``,
+    so the first hours of a period do not leave a window with nothing in it.
+    """
+    today, base = day
     monday = today - timedelta(days=today.weekday())
     month_start = today.replace(day=1)
     year_start = today.replace(month=1, day=1)
+    fiscal_start = today.replace(
+        year=today.year - (today.month < _FISCAL_YEAR_START_MONTH), month=_FISCAL_YEAR_START_MONTH, day=1
+    )
     windows = {
         "today": TimeWindow(after=today, before=upper),
         "yesterday": TimeWindow(after=today - timedelta(days=1), before=today),
-        "this_week": TimeWindow(after=monday, before=upper),
+        "this_week": TimeWindow(after=Duration(days=_DAYS_PER_WEEK).before(base), before=upper),
         "last_week": TimeWindow(after=monday - timedelta(days=_DAYS_PER_WEEK), before=monday),
-        "this_month": TimeWindow(after=month_start, before=upper),
+        "this_month": TimeWindow(after=min(month_start, base - timedelta(days=rules.month_min_days)), before=upper),
         "last_month": TimeWindow(after=_shift_months(month_start, -1), before=month_start),
-        "this_year": TimeWindow(after=year_start, before=upper),
+        "this_year": TimeWindow(after=min(year_start, base - timedelta(days=rules.year_min_days)), before=upper),
         "last_year": TimeWindow(after=year_start.replace(year=year_start.year - 1), before=year_start),
+        "this_fiscal_year": TimeWindow(
+            after=min(fiscal_start, base - timedelta(days=rules.year_min_days)), before=upper
+        ),
+        "last_fiscal_year": TimeWindow(after=fiscal_start.replace(year=fiscal_start.year - 1), before=fiscal_start),
     }
     return windows[_CALENDAR_PERIODS[re.sub(r"\s+", " ", word.lower())]]
 
@@ -248,24 +295,23 @@ def resolve_time_window(
 ) -> TimeWindowResolution:
     """Bounds for a report; an explicit ``time_range`` beats the request wording, which beats the default span.
 
-    A reference date written in the request ("今日（2026年11月30日）", "2026年11月30日時点")
-    anchors the window to that day and closes it at the end of that day, even when the
-    request gives no span. Without one the window ends at ``now`` and has no upper bound.
-    "今日を起点に", "本日時点で" and the like anchor at ``now`` and leave the span to the rest of
-    the wording. Day, week, month and year boundaries are taken in the configured UTC offset.
-    A window taken from the wording is widened to at least ``rules.min_hours``; an explicit
-    ``time_range`` is not.
+    A reference date written in the request ("今日（2026年11月30日）", "2026年11月30日時点",
+    "2026年11月30日までの3か月") anchors the window to that day and closes it at the end of that day,
+    even when the request gives no span. Without one the window ends at ``now`` and has no upper bound.
+    "今日までの1週間" counts back from ``now``. Day, week, month and year boundaries are taken in the
+    configured UTC offset. A window taken from the wording is widened to at least ``rules.min_hours``;
+    an explicit ``time_range`` is not.
     """
     tz = timezone(timedelta(hours=rules.utc_offset_hours))
     anchor, bad_reference = _reference_day(request_text, tz)
     upper = anchor + timedelta(days=1) if anchor is not None else None
     today = anchor if anchor is not None else now.astimezone(tz).replace(hour=0, minute=0, second=0, microsecond=0)
     base = anchor if anchor is not None else now
-    text = _NOW_ANCHOR_RE.sub(" ", request_text)
+    text = _ANCHORED_SPAN_RE.sub("過去", request_text)
     for pattern in _REFERENCE_DATE_RES:
         text = pattern.sub(" ", text)
 
-    window = _window_from(time_range, text, base, (today, upper), rules.recent_days)
+    window, understood = _window_from(time_range, text, (today, base), upper, rules)
     from_wording = window is not None
     if window is None and default_time_range:
         window = TimeWindow(after=parse_iso_duration(default_time_range).before(base), before=upper)
@@ -277,28 +323,41 @@ def resolve_time_window(
         if window.after > earliest:
             window = replace(window, after=earliest)
             widened = True
-    unresolved = bad_reference or (not from_wording and bool(_TIME_LIKE_RE.search(text) or _VAGUE_RE.search(text)))
+    unresolved = (
+        bad_reference
+        or not understood
+        or (
+            not from_wording
+            and bool(_TIME_LIKE_RE.search(text) or _VAGUE_RE.search(text) or _JA_UNREADABLE_SPAN_RE.search(text))
+        )
+    )
     return TimeWindowResolution(window=window, unresolved_wording=unresolved, widened=widened)
 
 
 def _window_from(
     time_range: str | None,
     text: str,
-    base: datetime,
-    day: tuple[datetime, datetime | None],
-    recent_days: int,
-) -> TimeWindow | None:
-    today, upper = day
+    day: tuple[datetime, datetime],
+    upper: datetime | None,
+    rules: WindowRules,
+) -> tuple[TimeWindow | None, bool]:
+    """The window the wording gives and whether all of its time wording was understood."""
+    base = day[1]
     if time_range:
-        return TimeWindow(after=parse_iso_duration(time_range).before(base), before=upper)
+        return TimeWindow(after=parse_iso_duration(time_range).before(base), before=upper), True
     span = _counted_span(text)
     if span is not None:
-        return TimeWindow(after=span.before(base), before=upper)
+        return TimeWindow(after=span.before(base), before=upper), True
     calendar = _CALENDAR_RE.search(text)
     if calendar is not None:
-        return _calendar_window(calendar.group(0), today, upper)
+        window = _calendar_window(calendar.group("ja") or calendar.group("en"), day, upper, rules)
+        if calendar.group("ja_since") or calendar.group("since"):
+            window = replace(window, before=upper)
+        return window, True
     if _VAGUE_RE.search(text):
-        return None
+        return None, True
     if _RECENT_RE.search(text):
-        return TimeWindow(after=Duration(days=recent_days).before(base), before=upper)
-    return None
+        return TimeWindow(
+            after=Duration(days=rules.recent_days).before(base), before=upper
+        ), not _JA_UNREADABLE_SPAN_RE.search(text)
+    return None, True

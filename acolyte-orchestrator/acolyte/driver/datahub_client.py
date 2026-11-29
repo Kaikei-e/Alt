@@ -13,6 +13,7 @@ production.
 
 from __future__ import annotations
 
+import ssl
 from pathlib import Path
 
 import structlog
@@ -45,7 +46,11 @@ class DataHubClientFactory:
         self._client: DataHubServiceClient | None = None
 
     def open(self) -> None:
-        """Read the certificate material and build the client; raises when it is unreadable.
+        """Read the certificate material and build the client.
+
+        Raises ``OSError`` (``ssl.SSLError`` for a key that does not match the
+        certificate or a CA bundle without certificates) when the material is
+        unreadable or unusable.
 
         Construction reads nothing, because the leaf may not exist until
         in-process enrollment has run.
@@ -60,13 +65,17 @@ class DataHubClientFactory:
         self._maybe_rebuild()
         return self._client
 
+    def _verify_material(self) -> None:
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        context.load_cert_chain(certfile=self._cert_file, keyfile=self._key_file)
+        context.load_verify_locations(cafile=self._ca_file)
+
     def _build(self) -> DataHubServiceClient:
-        transport = HTTPTransport(
-            use_system_dns=True,
-            tls_cert=Path(self._cert_file).read_bytes(),
-            tls_key=Path(self._key_file).read_bytes(),
-            tls_ca_cert=Path(self._ca_file).read_bytes(),
-        )
+        tls_cert = Path(self._cert_file).read_bytes()
+        tls_key = Path(self._key_file).read_bytes()
+        tls_ca_cert = Path(self._ca_file).read_bytes()
+        self._verify_material()
+        transport = HTTPTransport(use_system_dns=True, tls_cert=tls_cert, tls_key=tls_key, tls_ca_cert=tls_ca_cert)
         return DataHubServiceClient(
             self._base_url,
             proto_json=True,
