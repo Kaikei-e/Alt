@@ -14,6 +14,8 @@ import pytest
 
 import main as main_module
 
+pytestmark = pytest.mark.usefixtures("datahub_client_material")
+
 CONFIGURED_RELAY_INTERVAL_S = 1.5
 
 

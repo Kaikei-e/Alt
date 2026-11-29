@@ -22,6 +22,7 @@ class _Article:
     tags: list[str]
     score: float
     language: str = "und"
+    published_at: str | None = None
 
 
 class _FakeEvidenceProvider:

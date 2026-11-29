@@ -50,8 +50,16 @@ def _factory(tmp_path: Path) -> _RecordingFactory:
     )
 
 
+def test_get_before_open_is_an_error(tmp_path: Path) -> None:
+    factory = _factory(tmp_path)
+    with pytest.raises(RuntimeError, match="open"):
+        factory.get()
+    assert factory.builds == 0
+
+
 def test_the_client_is_built_once_and_reused(tmp_path: Path) -> None:
     factory = _factory(tmp_path)
+    factory.open()
     first = factory.get()
     assert factory.get() is first
     assert factory.builds == 1
@@ -59,6 +67,7 @@ def test_the_client_is_built_once_and_reused(tmp_path: Path) -> None:
 
 def test_a_rotated_leaf_triggers_a_rebuild(tmp_path: Path) -> None:
     factory = _factory(tmp_path)
+    factory.open()
     first = factory.get()
 
     cert = tmp_path / "cert.pem"
@@ -81,6 +90,7 @@ def test_a_failed_rebuild_keeps_serving_the_previous_client(tmp_path: Path) -> N
 
     cert, key, ca = _material(tmp_path)
     factory = _BreakingFactory(base_url="https://alt-data-hub:9443", cert_file=cert, key_file=key, ca_file=ca)
+    factory.open()
     first = factory.get()
 
     Path(cert).write_text("half-written")
@@ -89,11 +99,30 @@ def test_a_failed_rebuild_keeps_serving_the_previous_client(tmp_path: Path) -> N
     assert factory.get() is first
 
 
-def test_missing_material_fails_loudly_at_construction(tmp_path: Path) -> None:
-    with pytest.raises(FileNotFoundError):
-        DataHubClientFactory(
-            base_url="https://alt-data-hub:9443",
-            cert_file=str(tmp_path / "nope.pem"),
-            key_file=str(tmp_path / "nope-key.pem"),
-            ca_file=str(tmp_path / "nope-ca.pem"),
-        )
+def test_construction_reads_no_certificate_files(tmp_path: Path) -> None:
+    factory = _RecordingFactory(
+        base_url="https://alt-data-hub:9443",
+        cert_file=str(tmp_path / "missing-cert.pem"),
+        key_file=str(tmp_path / "missing-key.pem"),
+        ca_file=str(tmp_path / "missing-ca.pem"),
+    )
+    assert factory.builds == 0
+
+
+def test_open_builds_the_client_and_get_reuses_it(tmp_path: Path) -> None:
+    factory = _factory(tmp_path)
+    factory.open()
+    assert factory.builds == 1
+    factory.get()
+    assert factory.builds == 1
+
+
+def test_open_fails_when_the_material_is_unreadable(tmp_path: Path) -> None:
+    factory = DataHubClientFactory(
+        base_url="https://alt-data-hub:9443",
+        cert_file=str(tmp_path / "missing-cert.pem"),
+        key_file=str(tmp_path / "missing-key.pem"),
+        ca_file=str(tmp_path / "missing-ca.pem"),
+    )
+    with pytest.raises(OSError, match="missing-cert"):
+        factory.open()

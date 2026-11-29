@@ -11,7 +11,7 @@ import pytest
 
 from acolyte.domain.brief import ReportBrief
 from acolyte.domain.report import ChangeItem, Report, ReportSection, ReportVersion, SectionVersion
-from acolyte.port.evidence_provider import ArticleHit, ArticleMetadata, RecapHit
+from acolyte.port.evidence_provider import ArticleHit, RecapHit
 from acolyte.port.llm_provider import LLMResponse
 from acolyte.usecase.graph.report_graph import build_report_graph
 from tests.conftest import TEST_USER_ID
@@ -55,12 +55,6 @@ class FakeEvidence:
         published_before: datetime | None = None,
     ) -> list[ArticleHit]:
         return [ArticleHit(article_id="art-1", title="Test", tags=["AI"], score=0.9)]
-
-    async def fetch_article_metadata(self, article_ids: list[str]) -> list[ArticleMetadata]:
-        return []
-
-    async def fetch_article_body(self, article_id: str) -> str:
-        return "Body."
 
     async def search_recaps(self, query: str, *, limit: int = 10) -> list[RecapHit]:
         return []

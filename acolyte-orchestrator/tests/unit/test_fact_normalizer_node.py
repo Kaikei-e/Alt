@@ -396,3 +396,45 @@ async def test_claim_missing_triggers_fallback() -> None:
     fact = result["extracted_facts"][0]
     assert fact["is_fallback"] is True
     assert fact["claim"] == "Original quote text"
+
+
+LEGACY_QUOTE_CAP = 120
+LONG_QUOTE = (
+    "Example Corp reported revenue of 120 million in 2026 " + "across all regions and segments " * 8 + "this year."
+)
+
+
+@pytest.mark.asyncio
+async def test_fact_keeps_the_whole_sentence_quote() -> None:
+    assert len(LONG_QUOTE) > LEGACY_QUOTE_CAP
+    node = FactNormalizerNode(FakeLLM(_normalize_response("Revenue was 120 million")), FakeSettings())
+
+    result = await node({"selected_quotes": [{"text": LONG_QUOTE, "source_id": "art-1", "source_title": "T"}]})
+
+    assert result["extracted_facts"][0]["quote"] == LONG_QUOTE
+
+
+@pytest.mark.asyncio
+async def test_fallback_fact_keeps_the_whole_sentence_quote() -> None:
+    node = FactNormalizerNode(FakeLLM("not xml"), FakeSettings())
+
+    result = await node({"selected_quotes": [{"text": LONG_QUOTE, "source_id": "art-1", "source_title": "T"}]})
+
+    fact = result["extracted_facts"][0]
+    assert fact["is_fallback"] is True
+    assert fact["quote"] == LONG_QUOTE
+    assert fact["claim"] == LONG_QUOTE
+
+
+@pytest.mark.asyncio
+async def test_exception_fallback_claim_is_the_whole_quote() -> None:
+    class Boom:
+        async def generate(self, prompt: str, **kwargs: object) -> LLMResponse:
+            msg = "llm down"
+            raise RuntimeError(msg)
+
+    node = FactNormalizerNode(Boom(), FakeSettings())  # type: ignore[arg-type]
+
+    result = await node({"selected_quotes": [{"text": LONG_QUOTE, "source_id": "art-1", "source_title": "T"}]})
+
+    assert result["extracted_facts"][0]["claim"] == LONG_QUOTE

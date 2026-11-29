@@ -6,7 +6,7 @@ FinalizerNode.bump_version — no hollow version may be persisted
 (CLAUDE.md Rule 8 — no silent fallback).
 
 Also covers run 2a4787e8: curated evidence existed (total_curated=10) but
-the content-store pipeline (hydrator→compressor→quote_selector→
+the article-text pipeline (hydrator→compressor→quote_selector→
 fact_normalizer) hydrated 0 of them, producing an empty report body that
 was persisted as a real version anyway. finalize_guard must abort that
 "curated but nothing groundable survived" case too.
@@ -20,9 +20,9 @@ from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
 import pytest
+from langgraph.checkpoint.memory import MemorySaver
 
 from acolyte.domain.report import ChangeItem, Report, ReportSection, ReportVersion, SectionVersion
-from acolyte.gateway.memory_content_store import MemoryContentStore
 from acolyte.port.evidence_provider import ArticleHit, EvidenceProviderError, RecapHit
 from acolyte.port.llm_provider import LLMResponse
 from acolyte.usecase.graph.report_graph import (
@@ -33,6 +33,7 @@ from acolyte.usecase.graph.report_graph import (
     build_report_graph,
 )
 from tests.conftest import TEST_USER_ID
+from tests.fake_article_content import FakeArticleContent
 
 if TYPE_CHECKING:
     from acolyte.domain.brief import ReportBrief
@@ -74,12 +75,12 @@ def test_route_finalize_guard_finalizes_without_failure_code() -> None:
     assert _route_finalize_guard({}) == "finalize"
 
 
-# --- content-store total wipeout (run 2a4787e8): curated non-empty but
+# --- article-text total wipeout (run 2a4787e8): curated non-empty but
 # hydrator→compressor→quote_selector→fact_normalizer produced nothing ---
 
 
 @pytest.mark.asyncio
-async def test_finalize_guard_aborts_with_no_content_when_content_store_pipeline_is_fully_hollow() -> None:
+async def test_finalize_guard_aborts_with_no_content_when_article_text_pipeline_is_fully_hollow() -> None:
     """Run 2a4787e8 regression: curated=10, hydrated=0/10, 0 chars, 0 facts."""
     state: ReportGenerationState = {
         "curated": [{"id": "art-1", "type": "article"}],
@@ -149,7 +150,7 @@ async def test_finalize_guard_passes_through_when_selected_quotes_present() -> N
 
 @pytest.mark.asyncio
 async def test_finalize_guard_ignores_no_content_check_for_simple_pipeline() -> None:
-    """No content_store wired (no 'hydrated_evidence' key at all) — the
+    """No article_content wired (no 'hydrated_evidence' key at all) — the
     simple planner→gatherer→curator→writer pipeline must be unaffected."""
     result = await _finalize_guard({"curated": [{"id": "art-1"}]})
     assert result == {}
@@ -191,12 +192,6 @@ class AllSearchesFailEvidence:
     ) -> list[ArticleHit]:
         raise EvidenceProviderError
 
-    async def fetch_article_metadata(self, article_ids: list[str]) -> list:
-        return []
-
-    async def fetch_article_body(self, article_id: str) -> str:
-        return ""
-
     async def search_recaps(self, query: str, *, limit: int = 10) -> list[RecapHit]:
         raise EvidenceProviderError
 
@@ -214,12 +209,6 @@ class ZeroHitEvidence:
         published_before: datetime | None = None,
     ) -> list[ArticleHit]:
         return []
-
-    async def fetch_article_metadata(self, article_ids: list[str]) -> list:
-        return []
-
-    async def fetch_article_body(self, article_id: str) -> str:
-        return ""
 
     async def search_recaps(self, query: str, *, limit: int = 10) -> list[RecapHit]:
         return []
@@ -374,7 +363,7 @@ async def test_full_pipeline_skips_finalizer_when_curated_evidence_empty() -> No
 
 
 class ArticlesFoundButUnhydratableEvidence:
-    """Search finds an article, but the content_store never cached its body —
+    """Search finds an article, but alt-data-hub returns no text for it —
     mirrors run 2a4787e8: total_curated=10, hydrated=0/10."""
 
     async def search_articles(
@@ -388,26 +377,20 @@ class ArticlesFoundButUnhydratableEvidence:
     ) -> list[ArticleHit]:
         return [ArticleHit(article_id="art-1", title="Article One", score=1.0, language="en")]
 
-    async def fetch_article_metadata(self, article_ids: list[str]) -> list:
-        return []
-
-    async def fetch_article_body(self, article_id: str) -> str:
-        return ""
-
     async def search_recaps(self, query: str, *, limit: int = 10) -> list[RecapHit]:
         return []
 
 
 @pytest.mark.asyncio
-async def test_full_pipeline_skips_finalizer_when_content_store_pipeline_is_hollow() -> None:
-    """Run 2a4787e8 regression: curated evidence exists but the content_store
-    (empty MemoryContentStore — nothing was ever cached for these IDs)
+async def test_full_pipeline_skips_finalizer_when_article_text_pipeline_is_hollow() -> None:
+    """Run 2a4787e8 regression: curated evidence exists but alt-data-hub
+    (alt-data-hub returns no text for these IDs)
     hydrates 0 articles, so compressor/quote_selector/fact_normalizer all
     produce nothing groundable. Must abort before the finalizer persists a
     hollow version.
 
-    The code is 'content_store_miss', not the finalize_guard's 'no_content':
-    hydration_guard now catches a total content-store miss at the hydration
+    The code is 'evidence_hydrate_failed', not the finalize_guard's 'no_content':
+    hydration_guard now catches a total hydration failure at the hydration
     boundary, which names the cause and skips the wasted LLM budget. The
     finalize_guard's no_content verdict is exercised directly above."""
     llm = FakeLLM()
@@ -415,7 +398,7 @@ async def test_full_pipeline_skips_finalizer_when_content_store_pipeline_is_holl
     repo = FakeReportRepo()
     report = await repo.create_report("Test Report", "weekly_briefing", user_id=TEST_USER_ID)
 
-    graph = build_report_graph(llm, evidence, repo, content_store=MemoryContentStore())
+    graph = build_report_graph(llm, evidence, repo, article_content=FakeArticleContent())
     result = await graph.ainvoke(
         {
             "report_id": str(report.report_id),
@@ -427,7 +410,7 @@ async def test_full_pipeline_skips_finalizer_when_content_store_pipeline_is_holl
     )
 
     assert result.get("final_version_no") is None
-    assert result.get("failure_code") == "content_store_miss"
+    assert result.get("failure_code") == "evidence_hydrate_failed"
     assert result.get("error")
     assert result.get("curated")  # curator did select evidence — the guard isn't just re-checking no_evidence
     assert repo.bump_version_calls == 0
@@ -436,18 +419,18 @@ async def test_full_pipeline_skips_finalizer_when_content_store_pipeline_is_holl
 
 
 @pytest.mark.asyncio
-async def test_full_pipeline_finalizes_when_content_store_pipeline_hydrates_successfully() -> None:
+async def test_full_pipeline_finalizes_when_article_text_pipeline_hydrates_successfully() -> None:
     """Sanity check: the new no_content guard must not block a healthy
-    content_store run where the article actually hydrates."""
+    article-text run where the article actually hydrates."""
     llm = FakeLLM()
     evidence = ArticlesFoundButUnhydratableEvidence()
     repo = FakeReportRepo()
     report = await repo.create_report("Test Report", "weekly_briefing", user_id=TEST_USER_ID)
 
-    content_store = MemoryContentStore()
-    await content_store.store("art-1", "Article One has a full body with plenty of relevant sentences to cite.")
+    article_text = FakeArticleContent()
+    article_text.bodies["art-1"] = "Article One has a full body with plenty of relevant sentences to cite."
 
-    graph = build_report_graph(llm, evidence, repo, content_store=content_store)
+    graph = build_report_graph(llm, evidence, repo, article_content=article_text)
     result = await graph.ainvoke(
         {
             "report_id": str(report.report_id),
@@ -461,3 +444,130 @@ async def test_full_pipeline_finalizes_when_content_store_pipeline_hydrates_succ
     assert result.get("failure_code") is None
     assert result.get("final_version_no") is not None
     assert repo.bump_version_calls == 1
+
+
+class _RecordingLLM(FakeLLM):
+    def __init__(self) -> None:
+        self.prompts: list[str] = []
+
+    async def generate(self, prompt: str, **kwargs: object) -> LLMResponse:
+        self.prompts.append(prompt)
+        return await super().generate(prompt, **kwargs)
+
+
+class _RecapOnlyEvidence(ArticlesFoundButUnhydratableEvidence):
+    async def search_articles(self, query: str, **_: object) -> list[ArticleHit]:
+        return []
+
+    async def search_recaps(self, query: str, *, limit: int = 10) -> list[RecapHit]:
+        return [RecapHit(recap_id="recap-1", title="Recap One", score=1.0, summary="Summary.")]
+
+
+@pytest.mark.asyncio
+async def test_quote_cleaning_that_drops_every_article_aborts_before_any_further_llm_call() -> None:
+    """Every hydrated article is a bare fragment, so no quote survives. The run
+    must stop at the quote_selector boundary, naming quote selection, and spend
+    no inference on fact normalisation, planning or writing."""
+    llm = _RecordingLLM()
+    repo = FakeReportRepo()
+    report = await repo.create_report("Test Report", "weekly_briefing", user_id=TEST_USER_ID)
+    content = FakeArticleContent({"art-1": "ツイート\nシェア\nプロフィール"})
+
+    graph = build_report_graph(llm, ArticlesFoundButUnhydratableEvidence(), repo, article_content=content)
+
+    result = await graph.ainvoke(
+        {
+            "report_id": str(report.report_id),
+            "run_id": str(uuid4()),
+            "brief": {"topic": "AI trends 2026"},
+            "revision_count": 0,
+            "user_id": TEST_USER_ID,
+        }
+    )
+
+    assert result.get("failure_code") == NO_CONTENT_FAILURE_CODE
+    assert "quote selection" in result["error"].lower()
+    assert not result.get("sections")
+    assert not result.get("critique")
+    assert not any("Normalize one quote" in p for p in llm.prompts)
+    assert repo.bump_version_calls == 0
+
+
+def _initial_state(report_id: object) -> dict:
+    return {
+        "report_id": str(report_id),
+        "run_id": str(uuid4()),
+        "brief": {"topic": "AI trends 2026"},
+        "revision_count": 0,
+        "user_id": TEST_USER_ID,
+    }
+
+
+@pytest.mark.asyncio
+async def test_run_with_no_quotes_stops_at_the_guard_even_without_articles() -> None:
+    """Recap-only evidence yields no quote either; the full-text pipeline has nothing to write from."""
+    llm = _RecordingLLM()
+    repo = FakeReportRepo()
+    report = await repo.create_report("Test Report", "weekly_briefing", user_id=TEST_USER_ID)
+
+    graph = build_report_graph(llm, _RecapOnlyEvidence(), repo, article_content=FakeArticleContent())
+    result = await graph.ainvoke(_initial_state(report.report_id))
+
+    assert result.get("failure_code") == NO_CONTENT_FAILURE_CODE
+    assert "quote selection" in result["error"].lower()
+    assert not result.get("sections")
+    assert not any("Normalize one quote" in p for p in llm.prompts)
+
+
+@pytest.mark.asyncio
+async def test_guard_aborts_in_incremental_mode_too() -> None:
+    llm = _RecordingLLM()
+    repo = FakeReportRepo()
+    report = await repo.create_report("Test Report", "weekly_briefing", user_id=TEST_USER_ID)
+    content = FakeArticleContent({"art-1": "ツイート\nシェア"})
+
+    graph = build_report_graph(
+        llm, ArticlesFoundButUnhydratableEvidence(), repo, article_content=content, checkpointer=MemorySaver()
+    )
+    result = await graph.ainvoke(_initial_state(report.report_id), {"configurable": {"thread_id": "t-incremental"}})
+
+    assert result.get("failure_code") == NO_CONTENT_FAILURE_CODE
+    assert "quote selection" in result["error"].lower()
+    assert not any("Normalize one quote" in p for p in llm.prompts)
+    assert repo.bump_version_calls == 0
+
+
+@pytest.mark.asyncio
+async def test_rerun_on_the_same_thread_after_a_guard_abort_can_succeed() -> None:
+    """The first attempt aborts at the quote guard; the upstream text is then
+    fixed and the same thread is re-run. Per-attempt quote progress must not
+    survive the entry-point re-run."""
+    llm = FakeLLM()
+    repo = FakeReportRepo()
+    report = await repo.create_report("Test Report", "weekly_briefing", user_id=TEST_USER_ID)
+    content = FakeArticleContent({"art-1": "ツイート\nシェア"})
+    graph = build_report_graph(
+        llm, ArticlesFoundButUnhydratableEvidence(), repo, article_content=content, checkpointer=MemorySaver()
+    )
+    config = {"configurable": {"thread_id": "t-rerun"}}
+
+    first = await graph.ainvoke(_initial_state(report.report_id), config)
+    assert first.get("failure_code") == NO_CONTENT_FAILURE_CODE
+
+    content.bodies["art-1"] = "Article One has a full body with plenty of relevant sentences to cite."
+    second = await graph.ainvoke(_initial_state(report.report_id), config)
+
+    assert second.get("failure_code") is None
+    assert second.get("final_version_no") is not None
+    assert repo.bump_version_calls == 1
+
+
+def test_graph_without_article_content_logs_the_disabled_pipeline() -> None:
+    from structlog.testing import capture_logs  # noqa: PLC0415
+
+    with capture_logs() as logs:
+        build_report_graph(FakeLLM(), ArticlesFoundButUnhydratableEvidence(), FakeReportRepo())
+
+    disabled = [e for e in logs if e["event"] == "article_content_pipeline_disabled"]
+    assert len(disabled) == 1
+    assert disabled[0]["log_level"] == "warning"

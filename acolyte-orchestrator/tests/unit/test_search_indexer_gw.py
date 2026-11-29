@@ -24,7 +24,7 @@ from tests.conftest import TEST_USER_ID
 EXPECTED_DEFAULT_HIT_COUNT = 2
 FIRST_HIT_SCORE = 0.85
 SECOND_HIT_SCORE = 0.42
-EXPECTED_STUB_WARNING_COUNT = 2
+EXPECTED_STUB_WARNING_COUNT = 1
 
 
 @pytest.fixture
@@ -228,13 +228,11 @@ async def test_stub_methods_emit_warning_once(
             gw = SearchIndexerGateway(client, settings, content_store)
             await gw.search_recaps("q")
             await gw.search_recaps("q2")
-            await gw.fetch_article_metadata(["a1"])
-            await gw.fetch_article_metadata(["a2"])
 
     # One warning per stub method, not per call
     assert warn.call_count == EXPECTED_STUB_WARNING_COUNT
     event_methods = {c.kwargs.get("method") for c in warn.call_args_list}
-    assert event_methods == {"search_recaps", "fetch_article_metadata"}
+    assert event_methods == {"search_recaps"}
 
 
 @pytest.mark.asyncio
