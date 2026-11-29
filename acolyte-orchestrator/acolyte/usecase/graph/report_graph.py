@@ -55,6 +55,12 @@ NO_CONTENT_FAILURE_CODE = "no_content"
 # the store from search.
 CONTENT_STORE_MISS_FAILURE_CODE = "content_store_miss"
 
+# The critic's content gate refused to persist a version: a section is empty or
+# only a refusal, or the analysis cites nothing. Like content_store_miss it is
+# absent from start_run_uc's circuit-breaker set — the writer is stochastic, so
+# an immediate retry may well succeed.
+QUALITY_GATE_FAILED_FAILURE_CODE = "quality_gate_failed"
+
 
 async def _reset_failure_state(state: ReportGenerationState) -> dict:
     """Clear the previous attempt's failure at the start of every re-run.
@@ -68,11 +74,39 @@ async def _reset_failure_state(state: ReportGenerationState) -> dict:
     gathered anything; that fresh no_evidence then trips start_run_uc's
     10-minute circuit breaker, blocking the ordinary retry as well.
 
+    The attempt's claim plans, written sections, critic ledger and pass count
+    are cleared for the same reason: they belong to the previous attempt's
+    evidence.
+
     Only entry-point re-runs pass through here. A mid-pipeline resume
     (ainvoke(None) with pending nodes) continues from where it stopped by
     design, and its channels are the ones that attempt actually produced.
     """
-    return {"error": None, "failure_code": None}
+    return {
+        "error": None,
+        "failure_code": None,
+        "quality_gate_failure": None,
+        "dropped_claim_ids": {},
+        "rewritten_claim_ids": {},
+        "retried_claim_ids": {},
+        "critic_warnings": [],
+        # Everything section_planner, writer and critic produced for the previous attempt, so a re-run on the
+        # same thread never reuses a paragraph whose [Sn] markers resolved against another attempt's sources.
+        "claim_plans": None,
+        "planned_synthesis_claims": {},
+        "accepted_claims_by_section": {},
+        "section_paragraphs": {},
+        "sections": {},
+        "section_citations": {},
+        "best_sections": {},
+        "best_section_metrics": {},
+        "best_section_citations": {},
+        "critique": None,
+        "claim_feedbacks": {},
+        "failure_modes": [],
+        "revision_count": 0,
+        "critic_revision_no": 0,
+    }
 
 
 async def _route_quote_selector(state: ReportGenerationState) -> str:
@@ -178,6 +212,9 @@ async def _finalize_guard(state: ReportGenerationState) -> dict:
                 ),
             }
 
+    if gate_failure := state.get("quality_gate_failure"):
+        return {"failure_code": QUALITY_GATE_FAILED_FAILURE_CODE, "error": gate_failure}
+
     return {}
 
 
@@ -207,7 +244,8 @@ def build_report_graph(  # noqa: PLR0913 — top-level graph factory wires every
     quote_selector + fact_normalizer replaced it with a two-phase approach.
 
     Revision loop: critic → writer (section_planner is NOT re-run on revision;
-    claim_plans persist in state and writer re-uses them with revision feedback).
+    claim_plans persist in state; the writer skips claims the critic dropped and
+    regenerates only the paragraphs the critic sent back, each at most once).
 
     reset_failure_state: clears the error / failure_code channels a failed
     checkpoint restores, so an operator re-run (scripts/resume_run.py) isn't
@@ -222,8 +260,8 @@ def build_report_graph(  # noqa: PLR0913 — top-level graph factory wires every
     persisting a version — when the gatherer reported an error, curated
     evidence is empty, or (content_store pipeline only) curated evidence
     existed but hydrator/compressor/quote_selector/fact_normalizer produced
-    zero groundable content (CLAUDE.md Rule 8: no silent fallback to a
-    hollow version).
+    zero groundable content, or the critic's content gate refused the final
+    sections (CLAUDE.md Rule 8: no silent fallback to a hollow version).
     """
     graph = StateGraph(ReportGenerationState)  # type: ignore[bad-specialization]
 
@@ -241,7 +279,7 @@ def build_report_graph(  # noqa: PLR0913 — top-level graph factory wires every
     graph.add_node("curator", CuratorNode(llm, settings=settings))
     writer = WriterNode(llm, settings=settings) if settings is not None else WriterNode(llm)
     graph.add_node("writer", writer)
-    graph.add_node("critic", CriticNode(llm))
+    graph.add_node("critic", CriticNode(llm, settings=settings))
     graph.add_node("finalize_guard", _finalize_guard)
     graph.add_node("finalizer", FinalizerNode(report_repo))
 

@@ -1,19 +1,16 @@
-"""Writer node — generates section bodies from curated evidence or claim plans.
+"""Writer node — generates section bodies from claim plans.
 
 Paragraph-level micro-generation: each claim produces exactly 1 paragraph via
-a single LLM call. Accepted paragraphs are immutable; only rejected ones are
-regenerated. The conclusion integrates accepted analysis claims, and the
+a single LLM call. Accepted paragraphs are immutable; only rejected ones and
+those the critic sent back are regenerated. Claims the critic dropped are not
+written at all. The conclusion integrates accepted analysis claims, and the
 executive summary is written last from the accepted claims in one call.
-best_sections tracks the best non-empty, non-blocking revision body.
-
-When claim_plans are present (from SectionPlannerNode), uses paragraph-based
-generation. Otherwise falls back to evidence-based generation for
-backward compatibility.
 """
 
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, cast
 
 import structlog
@@ -30,7 +27,11 @@ if TYPE_CHECKING:
     )
 
 from acolyte.config.settings import Settings
-from acolyte.domain.citation_format import validate_citation_format, validate_citation_grounding
+from acolyte.domain.citation_format import (
+    MISSING_CITATION_MARKER,
+    validate_citation_format,
+    validate_citation_grounding,
+)
 from acolyte.domain.claim_synthesis import build_synthesis_claims, select_summary_claims, summary_claim
 from acolyte.domain.executive_summary import ExecutiveSummaryRenderer
 from acolyte.domain.original_annotation import normalize_original_annotations
@@ -40,9 +41,10 @@ from acolyte.domain.prompt_safety import (
     neutralize_evidence_line,
     neutralize_evidence_text,
 )
+from acolyte.domain.report_quality import find_self_reference_markers
 from acolyte.domain.report_subject import derive_subject
+from acolyte.domain.retry_feedback import EMPTY_RESPONSE, FORMAT_VIOLATION, SELF_REFERENCE
 from acolyte.domain.source_map import SourceMap
-from acolyte.domain.writer_prompt import WRITER_PROMPT, format_evidence
 
 logger = structlog.get_logger(__name__)
 
@@ -54,6 +56,10 @@ _QUOTE_SEARCH_FRAGMENT_MAX_CHARS = 50
 _CITATION_RULE = (
     "- 出典は必ず [S1], [S2] の形式のみで本文中に記す。記事タイトル・URL・サイト名・タグを本文中に書いてはならない"
 )
+
+# The executive summary carries no markers by design; every other body paragraph whose evidence has a short id
+# must show one.
+_MARKER_REQUIRED_ROLES = frozenset({"analysis", "conclusion"})
 
 # Used in place of _CITATION_RULE when a claim carries no evidence_ids.
 # Telling the model to cite [Sn] for an unsupported claim invites fabricated
@@ -74,6 +80,7 @@ _PROMPT_MARKUP_RE = re.compile(
     r"|</?(?:claim|quote|subject|source_claims|prior_claims|accepted_claims|supporting_quotes"
     r"|evidence_ids|target_length|delta_feedback)>"
     r'|source="S\d+"'
+    r"|以下の分析ポイント|分析ポイント\d+件|分析ポイント(?:に基づ|について|を踏まえ|に従|は以下)|\bsupporting_quotes\b"
 )
 # Instruction wording of the 原文 rule, rejected only inside an annotation.
 _ANNOTATION_RE = re.compile(r"[（(]原文[:：][^）)]*[）)]")
@@ -123,6 +130,7 @@ ES_PROMPT = """あなたはプロのレポートライターです。以下の�
 {subject_block}<accepted_claims>
 {accepted_claims}
 </accepted_claims>
+{delta_feedback_block}
 ルール:
 - 1段落のみ、{max_sentences}文以内で出力すること
 - である調（常体）で書くこと
@@ -216,6 +224,10 @@ def _format_source_claims(claims: list[PlannedClaimDict], source_map: SourceMap 
     return "\n".join(lines)
 
 
+def _delta_feedback_block(delta_feedback: str) -> str:
+    return f"<delta_feedback>{escape_xml_delimiters(delta_feedback)}</delta_feedback>\n" if delta_feedback else ""
+
+
 def _subject_block(subject: str) -> str:
     return f"<subject>{neutralize_evidence_line(subject)}</subject>\n" if subject else ""
 
@@ -268,55 +280,30 @@ def _collect_accepted_claims(
     return accepted_by_section
 
 
-def _update_best_sections(  # noqa: PLR0913 — mirrors best-section state fields updated together
-    current_best: dict[str, str],
-    current_metrics: dict[str, dict],
-    current_best_citations: dict[str, list[SectionCitationDict]],
-    section_key: str,
-    body: str,
-    blocking_count: int,
-    citations: list[SectionCitationDict],
-) -> tuple[dict[str, str], dict[str, dict], dict[str, list[SectionCitationDict]]]:
-    """Update best_sections if this revision is better than the previous best.
-
-    Selection: blocking_count minimum → non-empty → char_len.
-    """
-    new_best = dict(current_best)
-    new_metrics = dict(current_metrics)
-    new_best_citations = dict(current_best_citations)
-
-    char_len = len(body)
-    existing = current_metrics.get(section_key)
-
-    if not existing:
-        # No previous best — accept if non-empty
-        if char_len > 0:
-            new_best[section_key] = body
-            new_metrics[section_key] = {"blocking_count": blocking_count, "char_len": char_len}
-            new_best_citations[section_key] = list(citations)
-    else:
-        # Compare: fewer blocking → non-empty → longer
-        prev_blocking = existing["blocking_count"]
-        prev_len = existing["char_len"]
-        is_better = False
-
-        if blocking_count < prev_blocking or (
-            blocking_count == prev_blocking and char_len > 0 and (prev_len == 0 or char_len > prev_len)
-        ):
-            is_better = True
-
-        if is_better:
-            new_best[section_key] = body
-            new_metrics[section_key] = {"blocking_count": blocking_count, "char_len": char_len}
-            new_best_citations[section_key] = list(citations)
-
-    return new_best, new_metrics, new_best_citations
-
-
 def _deterministic_fallback_body(sections: dict[str, str]) -> str:
     """Minimal deterministic executive-summary body from the section bodies already written."""
     snippets = [first for body in sections.values() if body.strip() and (first := body.split("。")[0])]
     return "。".join(snippets[:3]) + "。" if snippets else ""
+
+
+@dataclass
+class _PassContext:
+    """Everything one writer pass reads and fills; local to the pass so concurrent runs never share it."""
+
+    claim_plans: dict[str, list[PlannedClaimDict]]
+    dropped: dict[str, list[str]]
+    sections: dict[str, str]
+    section_citations: dict[str, list[SectionCitationDict]]
+    section_paragraphs: dict[str, list[SectionParagraphDict]]
+    existing_paragraphs: dict[str, list[SectionParagraphDict]]
+    feedbacks: dict[str, list[dict]]
+    subject: str
+    source_map: SourceMap | None
+    planned_synthesis: dict[str, list[PlannedClaimDict]]
+    roles: dict[str, str]
+    body_sections: list[dict]
+    summary_sections: list[dict]
+    accepted_claims_by_section: dict[str, list[PlannedClaimDict]] = field(default_factory=dict)
 
 
 class WriterNode:
@@ -346,14 +333,22 @@ class WriterNode:
             high = self._settings.analysis_chars_per_quote_max
         return f"{low * units}-{high * units}字"
 
-    def _validated_body(self, raw: str, claim_id: str, eids: list[str]) -> tuple[str, str]:
-        """Validate a generated paragraph, then normalise its 原文 annotations; ``("", reason)`` on rejection."""
+    def _validated_body(
+        self, raw: str, claim_id: str, eids: list[str], *, require_marker: bool = False
+    ) -> tuple[str, str]:
+        """Validate a generated paragraph, then normalise its 原文 annotations; ``("", reason)`` on rejection.
+
+        ``require_marker`` rejects a paragraph that shows no ``[Sn]`` marker at all.
+        """
         text = raw.strip()
         if not text:
-            return "", ""
+            return "", EMPTY_RESPONSE
         is_valid, reason = validate_citation_format(text)
+        if is_valid and (markers := find_self_reference_markers(text)):
+            logger.warning("Writer rejected paragraph", claim_id=claim_id, reason="self_reference", marker=markers[0])
+            return "", f"{SELF_REFERENCE}: {markers[0]}"
         if is_valid:
-            is_valid, reason = validate_citation_grounding(text, eids)
+            is_valid, reason = validate_citation_grounding(text, eids, require_marker=require_marker)
         if is_valid:
             found = _PROMPT_MARKUP_RE.search(text) or next(
                 (m for ann in _ANNOTATION_RE.findall(text) if (m := _ANNOTATION_LEAK_RE.search(ann))), None
@@ -362,7 +357,7 @@ class WriterNode:
                 is_valid, reason = False, f"prompt_structure_in_body: {found.group(0)}"
         if not is_valid:
             logger.warning("Writer rejected paragraph", claim_id=claim_id, reason=reason)
-            return "", f"citation_format_violation: {reason}"
+            return "", reason if reason == MISSING_CITATION_MARKER else f"{FORMAT_VIOLATION}: {reason}"
         return normalize_original_annotations(text, max_chars=self._settings.original_quote_max_chars), ""
 
     async def _generate_paragraph(  # noqa: PLR0913 — keyword-only params are independent optional overrides, not a cohesive group worth a dataclass
@@ -391,17 +386,13 @@ class WriterNode:
         eids = [_short_id(eid, source_map) for eid in raw_eids]
         numeric_facts = claim.get("numeric_facts", [])
 
-        delta_block = ""
-        if delta_feedback:
-            delta_block = f"<delta_feedback>{escape_xml_delimiters(delta_feedback)}</delta_feedback>\n"
-
         # A claim with no evidence_ids has nothing to cite — instructing
         # [Sn] usage anyway invites fabricated markers.
         citation_rule = _CITATION_RULE if raw_eids else _NO_CITATION_RULE
         common = {
             "subject_block": _subject_block(subject),
             "section_title": neutralize_evidence_line(section_title),
-            "delta_feedback_block": delta_block,
+            "delta_feedback_block": _delta_feedback_block(delta_feedback),
             "citation_rule": citation_rule,
         }
 
@@ -444,8 +435,13 @@ class WriterNode:
             prompt += f"\n数値データ: {', '.join(safe_numeric_facts)}"
 
         response = await self._llm.generate(prompt, num_predict=num_predict, mode=LLMMode.LONGFORM)
-        body, reason = self._validated_body(response.text, claim.get("claim_id", ""), eids)
-        feedback = reason or delta_feedback
+        body, reason = self._validated_body(
+            response.text,
+            claim.get("claim_id", ""),
+            eids,
+            require_marker=section_role in _MARKER_REQUIRED_ROLES
+            and any(e != r for e, r in zip(eids, raw_eids, strict=True)),
+        )
 
         citations = _assemble_paragraph_citations(claim, body) if body else []
         status = "accepted" if body else "rejected"
@@ -456,7 +452,7 @@ class WriterNode:
             "body": body,
             "status": status,
             "citations": citations,
-            "revision_feedback": feedback,
+            "revision_feedback": reason,
             "source_claim_ids": list(claim.get("source_claim_ids", [])),
         }
 
@@ -498,20 +494,17 @@ class WriterNode:
 
             if (
                 existing
-                and existing.get("status") == "accepted"
                 and claim_id not in feedback_by_id
                 and set(existing.get("source_claim_ids", [])) == set(claim.get("source_claim_ids", []))
             ):
-                # Accepted paragraph — keep immutable
+                # Accepted paragraphs are immutable; a rejected one is retried only when the critic sent it back
                 paragraphs.append(existing)
-                written[claim_id] = True
+                written[claim_id] = bool(existing.get("body")) and existing.get("status") == "accepted"
                 continue
             written[claim_id] = False
 
-            delta = ""
             fb = feedback_by_id.get(claim_id)
-            if fb:
-                delta = fb.get("reason", "")
+            delta = fb.get("reason", "") if fb else ""
 
             lookup = analysis_claims_by_id or {}
             source_claims = [lookup[cid] for cid in claim.get("source_claim_ids", []) if cid in lookup]
@@ -531,6 +524,13 @@ class WriterNode:
                 source_claims=source_claims,
                 source_map=source_map,
             )
+            if fb and existing and existing.get("status") == "accepted" and existing.get("body") and not para["body"]:
+                logger.warning(
+                    "Rewrite rejected, keeping the accepted paragraph",
+                    claim_id=claim_id,
+                    reason=para["revision_feedback"],
+                )
+                para = existing
             paragraphs.append(para)
             written[claim_id] = bool(para["body"])
 
@@ -542,6 +542,7 @@ class WriterNode:
         section_key: str,
         subject: str,
         *,
+        delta_feedback: str = "",
         source_map: SourceMap | None = None,
     ) -> tuple[PlannedClaimDict, str, list[SectionCitationDict], list[SectionParagraphDict], bool]:
         """Write the executive summary in one call, with a deterministic fallback.
@@ -557,6 +558,7 @@ class WriterNode:
         prompt = ES_PROMPT.format(
             subject_block=_subject_block(subject),
             accepted_claims=_format_source_claims(accepted, source_map),
+            delta_feedback_block=_delta_feedback_block(delta_feedback),
             max_sentences=self._settings.es_max_sentences,
             citation_rule=_CITATION_RULE if eids else _NO_CITATION_RULE,
         )
@@ -598,277 +600,205 @@ class WriterNode:
         body = _first_sentences(self._es_renderer.render(picked), self._settings.es_max_sentences)
         citations = [cite for c in claims for cite in _assemble_paragraph_citations(c, body)]
         summary = cast("PlannedClaimDict", summary_claim(picked, claim_id=f"{section_key}-summary"))
-        paragraphs: list[SectionParagraphDict] = [
-            {
-                "claim_id": c.get("claim_id", f"es-fallback-{i}"),
-                "claim_text": c.get("claim", ""),
-                "body": c.get("claim", ""),
+        paragraph: SectionParagraphDict = {
+            "claim_id": summary.get("claim_id", ""),
+            "claim_text": summary.get("claim", ""),
+            "body": body,
+            "status": "accepted",
+            "citations": citations,
+            "revision_feedback": "",
+            "source_claim_ids": list(summary.get("source_claim_ids", [])),
+        }
+        return summary, body, citations, [paragraph], True
+
+    async def __call__(self, state: ReportGenerationState) -> dict:
+        return await self.write_sections(state)
+
+    async def write_sections(self, state: ReportGenerationState, *, only_sections: set[str] | None = None) -> dict:
+        """Write every section, or only ``only_sections`` while keeping the others as the state has them."""
+        ctx = self._pass_context(state)
+        order = [*ctx.body_sections, *ctx.summary_sections]
+        for section in order:
+            if only_sections is None or section.get("key", "") in only_sections:
+                await self._write_section(ctx, section)
+
+        logger.info("Writer completed", section_count=len(ctx.sections))
+        return {
+            "sections": ctx.sections,
+            "revision_count": state.get("revision_count", 0) + 1,
+            "section_citations": ctx.section_citations,
+            "section_paragraphs": ctx.section_paragraphs,
+            "claim_plans": ctx.claim_plans,
+            "accepted_claims_by_section": ctx.accepted_claims_by_section,
+        }
+
+    def _pass_context(self, state: ReportGenerationState) -> _PassContext:
+        raw_claim_plans = state.get("claim_plans")
+        if raw_claim_plans is None:
+            msg = "claim_plans missing from state: the section planner must run before the writer"
+            raise RuntimeError(msg)
+        claim_plans = dict(raw_claim_plans)
+        dropped = state.get("dropped_claim_ids", {})
+        for key, dropped_ids in dropped.items():
+            if key in claim_plans:
+                claim_plans[key] = [c for c in claim_plans[key] if c.get("claim_id") not in dropped_ids]
+        outline = state.get("outline", [])
+        brief = state.get("brief") or state.get("scope") or {}
+        # The SourceMap stays a local of this pass (not an attribute) because this
+        # WriterNode instance is shared across all runs via the compiled graph.
+        source_map_data = state.get("source_map")
+        critique = state.get("critique")
+        return _PassContext(
+            claim_plans=claim_plans,
+            dropped=dropped,
+            sections=dict(state.get("sections", {})),
+            section_citations=dict(state.get("section_citations", {})),
+            section_paragraphs=dict(state.get("section_paragraphs", {})),
+            existing_paragraphs=state.get("section_paragraphs", {}),
+            feedbacks=critique.get("claim_feedbacks", {}) if critique else {},
+            subject=derive_subject(brief.get("topic", ""), max_chars=self._settings.subject_max_chars),
+            source_map=SourceMap.from_dict(source_map_data) if source_map_data else None,
+            planned_synthesis=state.get("planned_synthesis_claims", {}),
+            roles={s.get("key", ""): s.get("section_role", "general") for s in outline},
+            body_sections=[s for s in outline if s.get("section_role") != "executive_summary"],
+            summary_sections=[s for s in outline if s.get("section_role") == "executive_summary"],
+        )
+
+    async def _write_section(self, ctx: _PassContext, section: dict) -> None:
+        key = section.get("key", "")
+        role = section.get("section_role", "general")
+        claims, analysis_by_id = self._section_claims(ctx, section)
+        if not claims:
+            self._write_without_claims(ctx, key, role)
+        elif role == "executive_summary":
+            await self._write_summary(ctx, key, claims)
+        else:
+            await self._write_body(ctx, section, claims, analysis_by_id)
+
+    def _section_claims(
+        self, ctx: _PassContext, section: dict
+    ) -> tuple[list[PlannedClaimDict], dict[str, PlannedClaimDict]]:
+        """Claims to write for the section, and the analysis claims a conclusion integrates."""
+        key = section.get("key", "")
+        role = section.get("section_role", "general")
+        claims: list[PlannedClaimDict] = list(ctx.claim_plans.get(key, []))
+        if role == "conclusion":
+            accepted = _collect_accepted_claims(
+                ctx.section_paragraphs, ctx.claim_plans, ctx.body_sections, include_roles={"analysis"}
+            )
+            ctx.accepted_claims_by_section.update(accepted)
+            accepted_flat = [claim for in_section in accepted.values() for claim in in_section]
+            if not accepted_flat:
+                return ([] if "analysis" in ctx.roles.values() else claims), {}
+            built = build_synthesis_claims(
+                cast("list[dict]", list(ctx.planned_synthesis.get(key, []))),
+                cast("list[dict]", accepted_flat),
+                section_key=key,
+                max_claims=section.get("max_claims", 5),
+            )
+            claims = [
+                c for c in cast("list[PlannedClaimDict]", built) if c.get("claim_id") not in ctx.dropped.get(key, [])
+            ]
+            ctx.claim_plans[key] = claims
+            logger.info("Writer integrating accepted analysis claims", section_key=key, claim_count=len(claims))
+            return claims, {c.get("claim_id", ""): c for c in accepted_flat}
+        if role == "executive_summary":
+            accepted_body = _collect_accepted_claims(
+                ctx.section_paragraphs, ctx.claim_plans, ctx.body_sections, exclude_roles={"executive_summary"}
+            )
+            ctx.accepted_claims_by_section.update(accepted_body)
+            lists = [
+                [c for c in accepted if c.get("claim_origin") == "planned"]
+                if ctx.roles.get(section_key) == "conclusion"
+                else accepted
+                for section_key, accepted in accepted_body.items()
+            ]
+            picked = cast(
+                "list[PlannedClaimDict]",
+                select_summary_claims(
+                    [cast("list[dict]", lst) for lst in lists if lst], limit=self._settings.es_max_input_claims
+                ),
+            )
+            if picked:
+                logger.info("Writer summarising accepted section claims", section_key=key, claim_count=len(picked))
+                return picked, {}
+            return ([] if ctx.body_sections else claims), {}
+        return claims, {}
+
+    def _write_without_claims(self, ctx: _PassContext, key: str, role: str) -> None:
+        """No claims: the summary falls back to the first sentences written; every other section stays empty."""
+        fallback_body = _deterministic_fallback_body(ctx.sections) if role == "executive_summary" else ""
+        if fallback_body:
+            logger.info("Writer deterministic fallback", section_key=key, chars=len(fallback_body))
+            paragraph: SectionParagraphDict = {
+                "claim_id": f"{key}-fallback",
+                "claim_text": "",
+                "body": fallback_body,
                 "status": "accepted",
                 "citations": [],
                 "revision_feedback": "",
             }
-            for i, c in enumerate(claims, 1)
-        ]
-        return summary, body, citations, paragraphs, True
+            ctx.sections[key], ctx.section_citations[key], ctx.section_paragraphs[key] = fallback_body, [], [paragraph]
+            return
+        logger.warning("No claims for section, producing empty body", section_key=key)
+        ctx.sections[key], ctx.section_citations[key], ctx.section_paragraphs[key] = "", [], []
 
-    async def __call__(self, state: ReportGenerationState) -> dict:  # noqa: PLR0912, PLR0915 — LangGraph node orchestration, splitting would obscure the single control-flow narrative
-        outline = state.get("outline", [])
-        curated = state.get("curated", [])
-        curated_by_section = state.get("curated_by_section")
-        hydrated = state.get("hydrated_evidence")
-        brief = state.get("brief") or state.get("scope") or {}
-        critique = state.get("critique")
-        existing_sections = state.get("sections", {})
-        raw_claim_plans = state.get("claim_plans")
-        claim_plans = dict(raw_claim_plans) if raw_claim_plans is not None else None
-        existing_paragraphs: dict[str, list[SectionParagraphDict]] = state.get("section_paragraphs", {})
-        current_best = dict(state.get("best_sections", {}))
-        current_metrics = dict(state.get("best_section_metrics", {}))
-        current_best_citations: dict[str, list[SectionCitationDict]] = dict(state.get("best_section_citations", {}))
+    async def _write_summary(self, ctx: _PassContext, key: str, claims: list[PlannedClaimDict]) -> None:
+        """The summary is written once, after the body; the deterministic renderer is the failure-only fallback."""
+        summary_id = f"{key}-summary"
+        feedback = next(
+            (fb.get("reason", "") for fb in ctx.feedbacks.get(key, []) if fb.get("claim_id") == summary_id), ""
+        )
+        reusable = next(
+            (
+                p
+                for p in ctx.existing_paragraphs.get(key, [])
+                if p.get("claim_id") == summary_id
+                and p.get("status") == "accepted"
+                and p.get("body")
+                and list(p.get("source_claim_ids", [])) == [c.get("claim_id", "") for c in claims]
+                and not feedback
+            ),
+            None,
+        )
+        if reusable is not None:
+            claim = cast("PlannedClaimDict", summary_claim(cast("list[dict]", claims), claim_id=summary_id))
+            body, citations, paragraphs, fallback = (
+                reusable["body"],
+                list(reusable.get("citations", [])),
+                [reusable],
+                False,
+            )
+        else:
+            claim, body, citations, paragraphs, fallback = await self._generate_es_section(
+                claims, key, ctx.subject, delta_feedback=feedback, source_map=ctx.source_map
+            )
+        ctx.claim_plans[key] = [claim]
+        ctx.sections[key], ctx.section_citations[key], ctx.section_paragraphs[key] = body, citations, paragraphs
+        logger.info(
+            "Writer ES rendered", section_key=key, chars=len(body), via="deterministic_fallback" if fallback else "llm"
+        )
 
-        # Load SourceMap for short ID conversion (Phase 4). Kept as a local
-        # variable (not `self._source_map`) because this WriterNode instance
-        # is shared across all runs via the compiled LangGraph graph —
-        # storing it on `self` let concurrent runs race and read each
-        # other's SourceMap.
-        source_map_data = state.get("source_map")
-        source_map = SourceMap.from_dict(source_map_data) if source_map_data else None
-
-        sections: dict[str, str] = dict(existing_sections)
-        section_citations: dict[str, list[SectionCitationDict]] = {}
-        section_paragraphs: dict[str, list[SectionParagraphDict]] = dict(existing_paragraphs)
-        use_claims = claim_plans is not None
-        topic = brief.get("topic", "")
-        subject = derive_subject(topic, max_chars=self._settings.subject_max_chars)
-        accepted_claims_by_section: dict[str, list[PlannedClaimDict]] = {}
-        planned_synthesis: dict[str, list[PlannedClaimDict]] = state.get("planned_synthesis_claims", {})
-        section_roles = {s.get("key", ""): s.get("section_role", "general") for s in outline}
-        has_analysis = any(role == "analysis" for role in section_roles.values())
-
-        # Extract claim_feedbacks from critique
-        all_claim_feedbacks: dict[str, list[dict]] = {}
-        if critique:
-            all_claim_feedbacks = critique.get("claim_feedbacks", {})
-
-        # Process ES last so it uses accepted claims from all other sections
-        non_es = [s for s in outline if s.get("section_role") != "executive_summary"]
-        es_sections = [s for s in outline if s.get("section_role") == "executive_summary"]
-
-        for section in non_es + es_sections:
-            key = section.get("key", "")
-            title = section.get("title", key)
-            section_role = section.get("section_role", "general")
-
-            if use_claims and claim_plans is not None:
-                # Paragraph-based generation path
-                claims: list[PlannedClaimDict] = list(claim_plans.get(key, []))
-                analysis_by_id: dict[str, PlannedClaimDict] = {}
-                if section_role == "conclusion":
-                    accepted_analysis = _collect_accepted_claims(
-                        section_paragraphs,
-                        claim_plans,
-                        non_es,
-                        include_roles={"analysis"},
-                    )
-                    accepted_claims_by_section.update(accepted_analysis)
-                    accepted_flat = [
-                        claim for claims_in_section in accepted_analysis.values() for claim in claims_in_section
-                    ]
-                    if accepted_flat:
-                        planned = list(planned_synthesis.get(key, []))
-                        claims = cast(
-                            "list[PlannedClaimDict]",
-                            build_synthesis_claims(
-                                cast("list[dict]", planned),
-                                cast("list[dict]", accepted_flat),
-                                section_key=key,
-                                max_claims=section.get("max_claims", 5),
-                            ),
-                        )
-                        claim_plans[key] = claims
-                        analysis_by_id = {c.get("claim_id", ""): c for c in accepted_flat}
-                        logger.info(
-                            "Writer integrating accepted analysis claims", section_key=key, claim_count=len(claims)
-                        )
-                    elif has_analysis:
-                        claims = []
-                elif section_role == "executive_summary":
-                    accepted_non_es = _collect_accepted_claims(
-                        section_paragraphs,
-                        claim_plans,
-                        non_es,
-                        exclude_roles={"executive_summary"},
-                    )
-                    accepted_claims_by_section.update(accepted_non_es)
-                    summary_lists = [
-                        [c for c in accepted if c.get("claim_origin") == "planned"]
-                        if section_roles.get(section_key) == "conclusion"
-                        else accepted
-                        for section_key, accepted in accepted_non_es.items()
-                    ]
-                    summary_input = cast(
-                        "list[PlannedClaimDict]",
-                        select_summary_claims(
-                            [cast("list[dict]", lst) for lst in summary_lists if lst],
-                            limit=self._settings.es_max_input_claims,
-                        ),
-                    )
-                    if summary_input:
-                        claims = summary_input
-                        logger.info(
-                            "Writer summarising accepted section claims", section_key=key, claim_count=len(claims)
-                        )
-                    elif non_es:
-                        claims = []
-
-                if not claims:
-                    # ES: deterministic fallback to prevent an empty body
-                    if section_role == "executive_summary":
-                        fallback_body = _deterministic_fallback_body(sections)
-                        if fallback_body:
-                            logger.info("Writer deterministic fallback", section_key=key, chars=len(fallback_body))
-                            sections[key] = fallback_body
-                            section_citations[key] = []
-                            section_paragraphs[key] = [
-                                {
-                                    "claim_id": f"{key}-fallback",
-                                    "claim_text": "",
-                                    "body": fallback_body,
-                                    "status": "accepted",
-                                    "citations": [],
-                                    "revision_feedback": "",
-                                }
-                            ]
-                            continue
-                    logger.warning("No claims for section, producing empty body", section_key=key)
-                    sections[key] = ""
-                    section_citations[key] = []
-                    section_paragraphs[key] = []
-                    continue
-
-                # ES is written once, after the body, from the accepted claims;
-                # the deterministic renderer is the failure-only fallback.
-                if section_role == "executive_summary":
-                    input_ids = [c.get("claim_id", "") for c in claims]
-                    summary_id = f"{key}-summary"
-                    reusable = next(
-                        (
-                            p
-                            for p in existing_paragraphs.get(key, [])
-                            if p.get("claim_id") == summary_id
-                            and p.get("status") == "accepted"
-                            and p.get("body")
-                            and list(p.get("source_claim_ids", [])) == input_ids
-                            and not any(fb.get("claim_id") == summary_id for fb in all_claim_feedbacks.get(key, []))
-                        ),
-                        None,
-                    )
-                    if reusable is not None:
-                        es_claim = cast(
-                            "PlannedClaimDict", summary_claim(cast("list[dict]", claims), claim_id=summary_id)
-                        )
-                        es_body, es_cites, es_paragraphs, es_fallback_used = (
-                            reusable["body"],
-                            list(reusable.get("citations", [])),
-                            [reusable],
-                            False,
-                        )
-                    else:
-                        es_claim, es_body, es_cites, es_paragraphs, es_fallback_used = await self._generate_es_section(
-                            claims,
-                            key,
-                            subject,
-                            source_map=source_map,
-                        )
-                    claim_plans[key] = [es_claim]
-                    sections[key] = es_body
-                    section_citations[key] = es_cites
-                    section_paragraphs[key] = es_paragraphs
-                    current_best[key] = es_body
-                    current_metrics[key] = {"blocking_count": 0, "char_len": len(es_body)}
-                    current_best_citations[key] = list(es_cites)
-                    logger.info(
-                        "Writer ES rendered",
-                        section_key=key,
-                        chars=len(es_body),
-                        via="deterministic_fallback" if es_fallback_used else "llm",
-                    )
-                    continue
-
-                # Get existing paragraphs and feedbacks for this section
-                sect_existing = existing_paragraphs.get(key)
-                sect_feedbacks = all_claim_feedbacks.get(key)
-
-                paragraphs = await self._generate_section_paragraphs(
-                    claims,
-                    str(title or key),
-                    section_role,
-                    subject,
-                    existing_paragraphs=sect_existing,
-                    claim_feedbacks=sect_feedbacks,
-                    num_predict=self._role_num_predict(section_role),
-                    analysis_claims_by_id=analysis_by_id,
-                    source_map=source_map,
-                )
-
-                section_paragraphs[key] = paragraphs
-
-                # Assemble section body from accepted/generated paragraphs (in order)
-                accepted_bodies = [p["body"] for p in paragraphs if p["body"]]
-                section_body = "\n\n".join(accepted_bodies)
-                sections[key] = section_body
-
-                # Assemble all citations from paragraphs
-                all_cites: list[SectionCitationDict] = []
-                for p in paragraphs:
-                    all_cites.extend(p.get("citations", []))
-                section_citations[key] = all_cites
-
-                # Count blocking paragraphs (rejected/empty)
-                blocking_count = sum(1 for p in paragraphs if p["status"] == "rejected")
-                current_best, current_metrics, current_best_citations = _update_best_sections(
-                    current_best,
-                    current_metrics,
-                    current_best_citations,
-                    key,
-                    section_body,
-                    blocking_count,
-                    all_cites,
-                )
-            else:
-                # Legacy evidence-based path (backward compat)
-                revision_note = ""
-                if critique and key in critique.get("revise_sections", []):
-                    feedback = critique.get("feedback", {}).get(key, "")
-                    revision_note = f"Previous feedback: {feedback}\nPlease revise accordingly."
-
-                if curated_by_section and key in curated_by_section:
-                    section_evidence = curated_by_section[key]
-                else:
-                    section_evidence = curated
-
-                evidence_block = format_evidence(section_evidence, hydrated)
-                prompt = WRITER_PROMPT.format(
-                    title=neutralize_evidence_line(str(title)),
-                    topic=neutralize_evidence_line(str(topic)),
-                    evidence_block=evidence_block,
-                    revision_note=neutralize_evidence_text(revision_note),
-                )
-
-                response = await self._llm.generate(prompt, num_predict=2000, mode=LLMMode.LONGFORM)
-                sections[key] = response.text
-
-        logger.info("Writer completed", section_count=len(sections), claim_based=use_claims)
-        result: dict = {
-            "sections": sections,
-            "revision_count": state.get("revision_count", 0) + 1,
-        }
-        if use_claims:
-            result["section_citations"] = section_citations
-            result["section_paragraphs"] = section_paragraphs
-            result["best_sections"] = current_best
-            result["best_section_metrics"] = current_metrics
-            result["best_section_citations"] = current_best_citations
-            result["claim_plans"] = claim_plans
-            result["accepted_claims_by_section"] = accepted_claims_by_section
-        return result
+    async def _write_body(
+        self,
+        ctx: _PassContext,
+        section: dict,
+        claims: list[PlannedClaimDict],
+        analysis_by_id: dict[str, PlannedClaimDict],
+    ) -> None:
+        key = section.get("key", "")
+        role = section.get("section_role", "general")
+        paragraphs = await self._generate_section_paragraphs(
+            claims,
+            str(section.get("title", key) or key),
+            role,
+            ctx.subject,
+            existing_paragraphs=ctx.existing_paragraphs.get(key),
+            claim_feedbacks=ctx.feedbacks.get(key),
+            num_predict=self._role_num_predict(role),
+            analysis_claims_by_id=analysis_by_id,
+            source_map=ctx.source_map,
+        )
+        ctx.section_paragraphs[key] = paragraphs
+        ctx.sections[key] = "\n\n".join(p["body"] for p in paragraphs if p["body"])
+        ctx.section_citations[key] = [c for p in paragraphs for c in p.get("citations", [])]

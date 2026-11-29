@@ -66,6 +66,16 @@ MEASUREMENT_META_MARKERS: tuple[str, ...] = (
     "提供された情報",
 )
 
+SELF_REFERENCE_MARKERS: tuple[str, ...] = (
+    "執筆は不可能",
+    "執筆いたします",
+    "ご提供いただければ",
+    "トピックが明示されて",
+    "データを提供してください",
+    "As an AI",
+    "As a language model",
+)
+
 SentenceScope = Literal["cross_section", "intra_section"]
 CitationKind = Literal["short_id", "legacy"]
 BoilerplateOrigin = Literal["frequent", "reviewed"]
@@ -76,6 +86,7 @@ _MARKDOWN_HEADING_RE = re.compile(r"^[ \t]*(?:#{1,6}[ \t]+|#{2,6}(?=\S))")
 _BOLD_HEADING_LINE_RE = re.compile(r"^[ \t]*\*\*【[^\n]*】\*\*[ \t]*$")
 _HEADING_FLAG_RE = re.compile(r"^[ \t]*(?:#{1,6}[ \t]+|#{2,6}(?=\S)|\*\*【)", re.MULTILINE)
 _QUOTE_OPEN_RE = re.compile(r'（原文:[ \t　]*"')
+_BRACKET_QUOTE_RE = re.compile(r"「[^」]*」|『[^』]*』")
 _QUOTE_CLOSE_RE = re.compile(r'"[ \t　]*）')
 _CITATION_START_RE = re.compile(r"\[S\d")
 _BRACKET_RE = re.compile(r"\[([^\[\]\n]{1,200})\](?!\()")
@@ -541,6 +552,17 @@ def is_polite(sentence: str) -> bool:
 
 def find_refusal_markers(text: str) -> list[str]:
     return [m for m in REFUSAL_MARKERS if m in text]
+
+
+def own_words(text: str) -> str:
+    """The text without 「」 / 『』 interiors and 原文 annotations: what the writer says in its own voice."""
+    return _BRACKET_QUOTE_RE.sub("", strip_quotes(text))
+
+
+def find_self_reference_markers(text: str) -> list[str]:
+    """Wording in which the model talks about itself or the task, outside 「」 quotes and 原文 annotations."""
+    lowered = own_words(text).lower()
+    return [m for m in SELF_REFERENCE_MARKERS if m.lower() in lowered]
 
 
 def find_meta_markers(text: str) -> list[str]:

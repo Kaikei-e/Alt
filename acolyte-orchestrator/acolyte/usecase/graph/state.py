@@ -104,6 +104,11 @@ class ReportGenerationState(TypedDict, total=False):
     best_section_citations: dict[str, list[SectionCitationDict]]  # section_key → citations for best_sections
     claim_feedbacks: dict[str, list[dict]]  # section_key → [{"claim_id", "action", "reason"}]
     accepted_claims_by_section: dict[str, list[dict]]  # section_key → accepted claims used for synthesis/debug
+    dropped_claim_ids: dict[str, list[str]]  # section_key → claims the critic removed to resolve duplication
+    rewritten_claim_ids: dict[str, list[str]]  # section_key → claims already regenerated once on critic feedback
+    retried_claim_ids: dict[str, list[str]]  # section_key → writer-rejected claims already sent back once
+    critic_warnings: list[dict]  # findings left in the report after their one rewrite (or with no pass left)
+    quality_gate_failure: str | None  # set by the critic when the content gate refuses to persist a version
     final_version_no: int | None
     error: str | None
     failure_code: str | None  # set by finalize_guard when aborting without persisting a version

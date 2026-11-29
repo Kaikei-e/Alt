@@ -101,6 +101,8 @@ class Settings(BaseSettings):
     conclusion_chars_per_source_claim_max: int = 80
     es_max_sentences: int = 3
     es_max_input_claims: int = 8
+    # Critic: shortest acceptable section, as a share of the lower length targets of its claims
+    section_min_length_ratio: float = Field(default=0.5, gt=0, le=1)
 
     # Fact normalization
     fact_num_predict: int = 512
