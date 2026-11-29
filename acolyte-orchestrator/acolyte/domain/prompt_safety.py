@@ -38,6 +38,11 @@ _STRUCTURAL_TAGS = (
     "evidence_ids",
     "delta_feedback",
     "prior_analysis",
+    "prior_claims",
+    "source_claims",
+    "accepted_claims",
+    "subject",
+    "quote",
     "prior_sections",
     "target_length",
     "document",
@@ -56,7 +61,7 @@ _STRUCTURAL_TAGS = (
 )
 
 _STRUCTURAL_TAG_RE = re.compile(
-    r"<\s*/?\s*(?:" + "|".join(_STRUCTURAL_TAGS) + r")\s*/?\s*>",
+    r"<\s*/?\s*(?:" + "|".join(_STRUCTURAL_TAGS) + r")(?:\s[^<>]*)?/?\s*>",
     re.IGNORECASE,
 )
 

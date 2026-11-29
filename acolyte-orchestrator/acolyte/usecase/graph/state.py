@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TypedDict
+from typing import Literal, TypedDict
 
 # Runtime import, not TYPE_CHECKING: LangGraph resolves the annotations of this
 # TypedDict when a StateGraph is built, so a deferred name fails at graph build.
@@ -31,6 +31,9 @@ class PlannedClaimDict(TypedDict, total=False):
     numeric_facts: list[str]
     novelty_against: list[str]
     must_cite: bool
+    quote_source_ids: list[str]
+    source_claim_ids: list[str]
+    claim_origin: Literal["planned", "grouped"]  # conclusion claims: planner sentence vs. concatenated sources
 
 
 class SectionParagraphDict(TypedDict, total=False):
@@ -42,6 +45,7 @@ class SectionParagraphDict(TypedDict, total=False):
     status: str
     citations: list[SectionCitationDict]
     revision_feedback: str
+    source_claim_ids: list[str]  # claims a conclusion/summary paragraph integrates
 
 
 class FailureModeDict(TypedDict, total=False):
@@ -85,6 +89,7 @@ class ReportGenerationState(TypedDict, total=False):
     fact_normalizer_cursor: int  # current position in fact_normalizer_work_quotes
     extracted_facts: list[dict]  # ExtractedFact dicts from FactNormalizerNode
     claim_plans: dict[str, list[PlannedClaimDict]]  # section_key → PlannedClaim dicts
+    planned_synthesis_claims: dict[str, list[PlannedClaimDict]]  # conclusion key → the planner's own claims
     section_citations: dict[str, list[SectionCitationDict]]  # section_key → citation objects
     sections: dict[str, str]  # section_key → body
     critique: dict | None

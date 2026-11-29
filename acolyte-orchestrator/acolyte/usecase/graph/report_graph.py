@@ -263,7 +263,7 @@ def build_report_graph(  # noqa: PLR0913 — top-level graph factory wires every
             # Fallback: use default config for backward compat (tests without settings)
             fact_normalizer = FactNormalizerNode(llm, Settings(), incremental=incremental_extract)
         graph.add_node("fact_normalizer", fact_normalizer)
-        graph.add_node("section_planner", SectionPlannerNode(llm))
+        graph.add_node("section_planner", SectionPlannerNode(llm, settings=settings or Settings()))
         graph.add_edge("curator", "hydrator")
         graph.add_edge("hydrator", "hydration_guard")
         graph.add_conditional_edges(

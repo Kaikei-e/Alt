@@ -1,9 +1,9 @@
 """Executive Summary renderer — deterministic fallback for ES generation.
 
-WriterNode generates the ES via the LLM first (ES_PARAGRAPH_PROMPT) so it
+WriterNode generates the ES via the LLM first (ES_PROMPT) so it
 follows the report's working language. This renderer is only invoked when
 that LLM path fails, returns empty, or every paragraph is rejected by
-citation-grounding validation (see WriterNode._generate_es_section) — it
+citation validation (see WriterNode._generate_es_section) — it
 guarantees completion by rendering accepted claims into a structured
 Japanese summary without depending on the LLM being reachable.
 """
@@ -47,25 +47,3 @@ class ExecutiveSummaryRenderer:
             sentences.append(text)
 
         return "".join(sentences)
-
-    def build_citations(self, claims: list[dict]) -> list[dict]:
-        """Build citation list from claims' evidence_ids."""
-        citations: list[dict] = []
-        for claim in claims:
-            claim_id = claim.get("claim_id", "")
-            for eid in claim.get("evidence_ids", []):
-                quote = ""
-                quotes = claim.get("supporting_quotes", [])
-                if quotes:
-                    quote = quotes[0]
-                citations.append(
-                    {
-                        "claim_id": claim_id,
-                        "source_id": eid,
-                        "source_type": "article",
-                        "quote": quote,
-                        "offset_start": -1,
-                        "offset_end": -1,
-                    }
-                )
-        return citations
