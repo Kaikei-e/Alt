@@ -66,9 +66,9 @@ async def _resume(run_id: str, token: str) -> None:
 
     from acolyte.config.settings import Settings  # noqa: PLC0415
     from acolyte.domain.fusion import RRFFusion  # noqa: PLC0415
-    from acolyte.driver.datahub_client import DataHubClientFactory  # noqa: PLC0415
+    from acolyte.driver.datahub_client import DataHubClientFactory  # noqa: PLC0415 -- lazy load
     from acolyte.gateway.checkpoint_factory import create_checkpointer  # noqa: PLC0415
-    from acolyte.gateway.datahub_article_content_gw import DataHubArticleContentGateway  # noqa: PLC0415
+    from acolyte.gateway.datahub_article_content_gw import DataHubArticleContentGateway  # noqa: PLC0415 -- lazy load
     from acolyte.gateway.ollama_gw import OllamaGateway  # noqa: PLC0415
     from acolyte.gateway.postgres_job_gw import PostgresJobGateway  # noqa: PLC0415
     from acolyte.gateway.postgres_report_gw import PostgresReportGateway  # noqa: PLC0415
