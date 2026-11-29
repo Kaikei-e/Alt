@@ -71,6 +71,12 @@ PATH="$(go env GOPATH)/bin:$PATH" \
   buf generate --template buf.gen.datahub-acolyte.yaml              # DataHubService (client)
 ```
 
+## Relevance gate
+
+The Curator scores candidate articles (title + the search snippet the Gatherer keeps on each evidence item, cut to `RERANK_CANDIDATE_MAX_CHARS`) against the request subject, or, when no subject can be derived, against the query of the first facet that found each one (one query per candidate), through news-creator `POST /v1/rerank` at `RERANK_URL`. The endpoint runs one CPU thread, so requests hold `RERANK_BATCH_SIZE` candidates, run one at a time per process (`RERANK_MAX_CONCURRENCY`), and at most `RERANK_MAX_CANDIDATES` candidates are scored per tranche (chosen round-robin across facets), and a second tranche follows only when the first leaves fewer than `MIN_RELEVANT_EVIDENCE` survivors. Candidates under `RERANK_SCORE_FLOOR` are dropped and up to `CURATOR_MAX_EVIDENCE` per section are selected round-robin across facets. A run with fewer than `MIN_RELEVANT_EVIDENCE` survivors ends with `failure_code=insufficient_evidence` (circuit-breaker set) before anything is read or written; a rerank failure, or evidence checkpointed without snippets (start a new run), ends with `rerank_failed` (not in the breaker set).
+
+The window of a report comes from `time_range` (bounded ISO 8601 duration, months and years included; rejected at CreateReport and refused by StartReportRun when invalid), else the request wording, else the report type's default span, and reaches the search as `published_after` / `published_before`. "Recent" without a number spans `RECENT_WINDOW_DAYS`; a window taken from wording is never shorter than `TIME_WINDOW_MIN_HOURS`; day, week, month and year boundaries use `TIME_WINDOW_UTC_OFFSET_HOURS`.
+
 ## alt-data-hub client and Notification Outbox
 
 `DATAHUB_URL` and the `MTLS_CERT_FILE` / `MTLS_KEY_FILE` / `MTLS_CA_FILE` paths are always required: the Hydrator reads each curated article's full text from `DataHubService/GetArticleContentByID`, and the notification relay shares that client. The alt-data-hub client reads the certificate files in the lifespan, after in-process enrollment, and an unreadable file fails startup. This does not make an empty certificate volume bootable: `build_ssl_context()` still loads the leaf at import when `MTLS_ENFORCE=true`.

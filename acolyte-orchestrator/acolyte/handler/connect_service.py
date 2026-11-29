@@ -79,10 +79,15 @@ class AcolyteConnectService:
         user_id = get_acting_user_id(ctx)
         if user_id is None:
             raise ConnectError(Code.UNAUTHENTICATED, "acting user is required")
-        report = await CreateReportUsecase(self._repo).execute(request.title, request.report_type, user_id=user_id)
         scope = dict(request.scope) if request.scope else {}
+        brief: ReportBrief | None = None
         if scope.get("topic"):
-            brief = ReportBrief.from_scope(scope, request.report_type)
+            try:
+                brief = ReportBrief.from_scope(scope, request.report_type)
+            except ValueError as e:
+                raise ConnectError(Code.INVALID_ARGUMENT, str(e)) from e
+        report = await CreateReportUsecase(self._repo).execute(request.title, request.report_type, user_id=user_id)
+        if brief is not None:
             await self._repo.create_brief(report.report_id, brief)
         return acolyte_pb2.CreateReportResponse(report_id=str(report.report_id))
 

@@ -29,6 +29,10 @@ from uuid import UUID
 
 import structlog
 
+from acolyte.gateway.memory_content_store import MemoryContentStore
+from acolyte.gateway.news_creator_hyde_gw import build_hyde_generator
+from acolyte.gateway.news_creator_rerank_gw import NewsCreatorRerankGateway
+
 if TYPE_CHECKING:
     from acolyte.config.settings import Settings
     from acolyte.gateway.postgres_job_gw import PostgresJobGateway
@@ -48,11 +52,6 @@ def _build_pipeline_deps(settings: Settings, llm: LLMProviderPort) -> tuple[HyDE
     without a live Postgres pool, and so this script can't silently drift
     from main.py's composition root on either knob again.
     """
-    # Late import — mirrors this module's existing pattern of deferring heavy
-    # imports out of module scope so `--help` stays fast.
-    from acolyte.gateway.memory_content_store import MemoryContentStore  # noqa: PLC0415
-    from acolyte.gateway.news_creator_hyde_gw import build_hyde_generator  # noqa: PLC0415
-
     hyde_generator = build_hyde_generator(llm, settings)
     content_store = MemoryContentStore(max_size=settings.content_store_max_size)
     return hyde_generator, content_store
@@ -149,6 +148,7 @@ async def _resume(run_id: str, token: str) -> None:
                     llm,
                     evidence,
                     repo,
+                    relevance_scorer=NewsCreatorRerankGateway.from_settings(http_client, settings),
                     article_content=article_content,
                     fusion=fusion,
                     checkpointer=checkpointer,

@@ -128,6 +128,9 @@ services:
       # holds a valid leaf cert (CN=acolyte-orchestrator) and is in news-creator's
       # MTLS_ALLOWED_PEERS. Override ACOLYTE_LLM_URL in .env for dev/plaintext.
       - NEWS_CREATOR_URL=${ACOLYTE_LLM_URL:-https://news-creator:9443}
+      # A literal, and this service loads no env_file, so a .env entry cannot
+      # reroute relevance scoring; change it here (scripts/check-env-overrides.py).
+      - RERANK_URL=https://news-creator:9443
       - LLM_PROVIDER=${ACOLYTE_LLM_PROVIDER:-ollama}
       - VLLM_API_KEY=${ACOLYTE_VLLM_API_KEY:-}
       # search-indexer serves /v1/search on mTLS :9443 only (:9300 is

@@ -126,6 +126,7 @@ class SearchIndexerGateway:
                     score=float(hit.get("score", 0.0)),
                     language=str(hit.get("language") or "und"),
                     published_at=hit.get("published_at"),
+                    snippet=content,
                 )
             )
 

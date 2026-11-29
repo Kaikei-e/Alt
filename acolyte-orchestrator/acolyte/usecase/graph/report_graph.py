@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import structlog
@@ -10,9 +11,10 @@ from langgraph.graph.state import CompiledStateGraph
 
 from acolyte.config.settings import Settings
 from acolyte.domain.quote_candidate import QuoteCandidatePolicy
+from acolyte.domain.time_window import WindowRules
 from acolyte.usecase.graph.nodes.compressor_node import CompressorNode
 from acolyte.usecase.graph.nodes.critic_node import CriticNode, should_revise
-from acolyte.usecase.graph.nodes.curator_node import CuratorNode
+from acolyte.usecase.graph.nodes.curator_node import RERANK_FAILED_FAILURE_CODE, CuratorNode
 from acolyte.usecase.graph.nodes.fact_normalizer_node import FactNormalizerNode, should_continue_fact_normalization
 from acolyte.usecase.graph.nodes.finalizer_node import FinalizerNode
 from acolyte.usecase.graph.nodes.gatherer_node import GathererNode
@@ -24,10 +26,13 @@ from acolyte.usecase.graph.nodes.writer_node import WriterNode
 from acolyte.usecase.graph.state import ReportGenerationState
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from acolyte.domain.fusion import FusionStrategy
     from acolyte.port.article_content import ArticleContentPort
     from acolyte.port.evidence_provider import EvidenceProviderPort
     from acolyte.port.llm_provider import LLMProviderPort
+    from acolyte.port.relevance_scorer import RelevanceScorerPort
     from acolyte.port.report_repository import ReportRepositoryPort
 
 logger = structlog.get_logger(__name__)
@@ -51,6 +56,17 @@ NO_CONTENT_FAILURE_CODE = "no_content"
 # circuit-breaker set — unlike no_evidence / no_content this failure is
 # transient: it clears when alt-data-hub does.
 EVIDENCE_HYDRATE_FAILED_FAILURE_CODE = "evidence_hydrate_failed"
+
+# Fewer articles cleared the relevance floor than min_relevant_evidence. The request,
+# the corpus and the floor decide it far more than the planner's facets or the
+# scorer's availability do, so a retry within the breaker's cooldown rarely changes the
+# outcome and the code is in start_run_uc's circuit-breaker set (unlike
+# RERANK_FAILED_FAILURE_CODE, which clears when news-creator does).
+INSUFFICIENT_EVIDENCE_FAILURE_CODE = "insufficient_evidence"
+
+
+def _utc_now() -> datetime:
+    return datetime.now(UTC)
 
 
 async def _reset_failure_state(state: ReportGenerationState) -> dict:
@@ -83,6 +99,41 @@ async def _reset_failure_state(state: ReportGenerationState) -> dict:
         "fact_normalizer_cursor": 0,
         "extracted_facts": [],
     }
+
+
+class _RelevanceGuard:
+    """Abort at the curation boundary when too little relevant evidence was found.
+
+    The run ends before hydration, so no inference is spent and nothing is
+    persisted. A scoring failure already carries its own failure_code from
+    the curator; a gatherer failure keeps the no_evidence verdict it would
+    have reached at the end of the pipeline.
+    """
+
+    def __init__(self, min_relevant: int) -> None:
+        self._min_relevant = min_relevant
+
+    async def __call__(self, state: ReportGenerationState) -> dict:
+        if state.get("failure_code") == RERANK_FAILED_FAILURE_CODE:
+            return {}
+        relevant = state.get("relevant_evidence_count", 0)
+        if relevant >= self._min_relevant:
+            return {}
+        if state.get("error"):
+            return {"failure_code": NO_EVIDENCE_FAILURE_CODE}
+        return {
+            "failure_code": INSUFFICIENT_EVIDENCE_FAILURE_CODE,
+            "error": (
+                f"Only {relevant} relevant articles found (minimum {self._min_relevant}; "
+                f"scored {state.get('scored_evidence_count', 0)}, surviving {relevant}, "
+                f"unscored {state.get('unscored_evidence_count', 0)}) — "
+                "aborting before any text is read or written"
+            ),
+        }
+
+
+def _route_relevance_guard(state: ReportGenerationState) -> str:
+    return "abort" if state.get("failure_code") else "continue"
 
 
 async def _route_quote_selector(state: ReportGenerationState) -> str:
@@ -214,22 +265,49 @@ def _route_finalize_guard(state: ReportGenerationState) -> str:
     return "abort" if state.get("failure_code") else "finalize"
 
 
+def _quote_policy(settings: Settings) -> QuoteCandidatePolicy:
+    return QuoteCandidatePolicy(
+        max_chars=settings.quote_max_chars,
+        max_symbol_ratio=settings.quote_max_symbol_ratio,
+        preamble_max_chars=settings.quote_preamble_max_chars,
+        min_chars=settings.quote_min_chars,
+        fallback_min_chars=settings.quote_fallback_min_chars,
+    )
+
+
+def _add_review_edges(graph: StateGraph) -> None:
+    graph.add_edge("writer", "critic")
+    graph.add_conditional_edges(
+        "critic",
+        _route_critic,
+        {"revise": "writer", "accept": "finalize_guard"},
+    )
+    graph.add_conditional_edges(
+        "finalize_guard",
+        _route_finalize_guard,
+        {"finalize": "finalizer", "abort": END},
+    )
+    graph.add_edge("finalizer", END)
+
+
 def build_report_graph(  # noqa: PLR0913 — top-level graph factory wires every node's dependency, each param independently optional
     llm: LLMProviderPort,
     evidence: EvidenceProviderPort,
     report_repo: ReportRepositoryPort,
     *,
+    relevance_scorer: RelevanceScorerPort,
     article_content: ArticleContentPort | None = None,
     fusion: FusionStrategy | None = None,
     checkpointer: object | None = None,
     settings: Settings | None = None,
     hyde_generator: object | None = None,
+    clock: Callable[[], datetime] = _utc_now,
 ) -> CompiledStateGraph:
     """Build the report generation StateGraph.
 
     Pipeline:
-      Without article_content: reset_failure_state → planner → gatherer → curator → writer → critic → finalize_guard → finalizer
-      With article_content:  reset_failure_state → planner → gatherer → curator → hydrator → hydration_guard → compressor → quote_selector → fact_normalizer → section_planner → writer → critic → finalize_guard → finalizer
+      Without article_content: reset_failure_state → planner → gatherer → curator → relevance_guard → writer → critic → finalize_guard → finalizer
+      With article_content:  reset_failure_state → planner → gatherer → curator → relevance_guard → hydrator → hydration_guard → compressor → quote_selector → fact_normalizer → section_planner → writer → critic → finalize_guard → finalizer
 
     Note: ExtractorNode (usecase/graph/nodes/extractor_node.py) implements an
     older single-pass extraction strategy and is not wired into this graph —
@@ -241,6 +319,10 @@ def build_report_graph(  # noqa: PLR0913 — top-level graph factory wires every
     reset_failure_state: clears the error / failure_code channels a failed
     checkpoint restores, so an operator re-run (scripts/resume_run.py) isn't
     aborted by the previous attempt's failure.
+
+    relevance_guard: aborts straight to END when the curator's scorer failed or
+    fewer than min_relevant_evidence articles cleared the relevance floor, before
+    any text is read or any LLM call is made.
 
     hydration_guard: aborts straight to END when the curator selected articles
     but alt-data-hub returned the text of none of them, which otherwise burns
@@ -261,13 +343,7 @@ def build_report_graph(  # noqa: PLR0913 — top-level graph factory wires every
             reason="no ArticleContentPort wired — building the simple pipeline without hydration or quote selection",
         )
     pipeline_settings = settings if settings is not None else Settings()
-    quote_policy = QuoteCandidatePolicy(
-        max_chars=pipeline_settings.quote_max_chars,
-        max_symbol_ratio=pipeline_settings.quote_max_symbol_ratio,
-        preamble_max_chars=pipeline_settings.quote_preamble_max_chars,
-        min_chars=pipeline_settings.quote_min_chars,
-        fallback_min_chars=pipeline_settings.quote_fallback_min_chars,
-    )
+    quote_policy = _quote_policy(pipeline_settings)
 
     graph.add_node("reset_failure_state", _reset_failure_state)
     graph.add_node("planner", PlannerNode(llm))
@@ -277,9 +353,16 @@ def build_report_graph(  # noqa: PLR0913 — top-level graph factory wires every
             evidence,
             fusion=fusion,
             hyde_generator=hyde_generator,  # type: ignore[arg-type]
+            clock=clock,
+            window_rules=WindowRules(
+                recent_days=pipeline_settings.recent_window_days,
+                utc_offset_hours=pipeline_settings.time_window_utc_offset_hours,
+                min_hours=pipeline_settings.time_window_min_hours,
+            ),
         ),
     )
-    graph.add_node("curator", CuratorNode(llm, settings=settings))
+    graph.add_node("curator", CuratorNode(relevance_scorer, pipeline_settings))
+    graph.add_node("relevance_guard", _RelevanceGuard(pipeline_settings.min_relevant_evidence))
     writer = WriterNode(llm, settings=settings) if settings is not None else WriterNode(llm)
     graph.add_node("writer", writer)
     graph.add_node("critic", CriticNode(llm))
@@ -290,6 +373,7 @@ def build_report_graph(  # noqa: PLR0913 — top-level graph factory wires every
     graph.add_edge("reset_failure_state", "planner")
     graph.add_edge("planner", "gatherer")
     graph.add_edge("gatherer", "curator")
+    graph.add_edge("curator", "relevance_guard")
 
     if article_content is not None:
         graph.add_node(
@@ -307,7 +391,11 @@ def build_report_graph(  # noqa: PLR0913 — top-level graph factory wires every
         graph.add_node("quote_selector", QuoteSelectorNode(llm, policy=quote_policy, incremental=incremental_extract))
         graph.add_node("fact_normalizer", FactNormalizerNode(llm, pipeline_settings, incremental=incremental_extract))
         graph.add_node("section_planner", SectionPlannerNode(llm, settings=pipeline_settings))
-        graph.add_edge("curator", "hydrator")
+        graph.add_conditional_edges(
+            "relevance_guard",
+            _route_relevance_guard,
+            {"continue": "hydrator", "abort": END},
+        )
         graph.add_edge("hydrator", "hydration_guard")
         graph.add_conditional_edges(
             "hydration_guard",
@@ -336,20 +424,13 @@ def build_report_graph(  # noqa: PLR0913 — top-level graph factory wires every
             graph.add_edge("fact_normalizer", "section_planner")
         graph.add_edge("section_planner", "writer")
     else:
-        graph.add_edge("curator", "writer")
+        graph.add_conditional_edges(
+            "relevance_guard",
+            _route_relevance_guard,
+            {"continue": "writer", "abort": END},
+        )
 
-    graph.add_edge("writer", "critic")
-    graph.add_conditional_edges(
-        "critic",
-        _route_critic,
-        {"revise": "writer", "accept": "finalize_guard"},
-    )
-    graph.add_conditional_edges(
-        "finalize_guard",
-        _route_finalize_guard,
-        {"finalize": "finalizer", "abort": END},
-    )
-    graph.add_edge("finalizer", END)
+    _add_review_edges(graph)
 
     compile_kwargs: dict = {}
     if checkpointer is not None:

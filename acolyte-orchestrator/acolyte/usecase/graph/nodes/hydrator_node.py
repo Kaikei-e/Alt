@@ -64,7 +64,7 @@ class HydratorNode:
                 try:
                     content = await self._article_content.fetch_content(article_id, user_id)
                 except ArticleContentError as exc:
-                    logger.error("article_hydrate_failed", article_id=article_id, reason=str(exc))  # noqa: TRY400 — expected upstream failure, no traceback needed
+                    logger.warning("article_hydrate_failed", article_id=article_id, reason=str(exc))
                     return article_id, None
             full_text = html_to_text(content.body)
             if not full_text:

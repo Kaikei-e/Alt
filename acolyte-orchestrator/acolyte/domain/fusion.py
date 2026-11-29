@@ -23,6 +23,7 @@ class ScoredHit:
     source: str  # "primary", "broad", "narrow", etc.
     language: str = "und"
     published_at: str | None = None
+    snippet: str = ""
 
 
 class FusionStrategy(Protocol):
@@ -81,6 +82,7 @@ class RRFFusion:
                 source=best_hits[aid].source,
                 language=best_hits[aid].language,
                 published_at=best_hits[aid].published_at,
+                snippet=best_hits[aid].snippet,
             )
             for aid in sorted_ids
         ]

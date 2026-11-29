@@ -79,6 +79,9 @@ class ReportGenerationState(TypedDict, total=False):
     evidence: list[dict]
     curated: list[dict]
     curated_by_section: dict[str, list[dict]]  # section_key → curated evidence
+    relevant_evidence_count: int  # articles that cleared the relevance floor, before the per-section cap
+    scored_evidence_count: int  # articles the relevance scorer was asked about
+    unscored_evidence_count: int  # article candidates left unscored by the scoring cap
     source_map: dict  # SourceMap.to_dict() — UUID → short ID mapping
     hydrated_evidence: dict[str, str]  # article_id → body text
     compressed_evidence: dict[str, list[dict]]  # article_id → CompressedSpan dicts

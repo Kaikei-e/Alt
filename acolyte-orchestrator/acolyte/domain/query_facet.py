@@ -2,7 +2,7 @@
 
 Design (Issue 6 + resolve + ADR-666): LLM generates search_queries as plain
 strings. This module deterministically decomposes them into structured facets
-using ReportBrief metadata (entities, time_range, exclude_topics) and
+using ReportBrief metadata (entities, exclude_topics) and
 section_role. No LLM call involved.
 """
 
@@ -54,7 +54,6 @@ class QueryFacet(BaseModel):
     entities: list[str] = []  # From brief.entities + query extraction
     must_have_terms: list[str] = []  # Non-stopword significant tokens
     optional_terms: list[str] = []  # Topic tokens not in must_have
-    time_range: str | None = None  # From brief.time_range
     source_bias: str = "article"  # "article" | "recap" | "any"
 
 
@@ -87,7 +86,7 @@ def decompose_queries(
 
     Args:
         search_queries: Raw query strings from LLM planner output.
-        brief_dict: ReportBrief.to_dict() — contains topic, entities, time_range, etc.
+        brief_dict: ReportBrief.to_dict() — contains topic, entities, etc.
         section_dict: Section outline dict — contains section_role, synthesis_only, etc.
 
     Returns:
@@ -98,7 +97,6 @@ def decompose_queries(
 
     section_role = section_dict.get("section_role", "general")
     brief_entities = brief_dict.get("entities", [])
-    time_range = brief_dict.get("time_range")
     topic = brief_dict.get("topic", "")
 
     topic_tokens = _extract_significant_tokens(topic)
@@ -125,7 +123,6 @@ def decompose_queries(
                 entities=matched_entities,
                 must_have_terms=must_have,
                 optional_terms=optional,
-                time_range=time_range,
                 source_bias="article",
             )
         )
@@ -143,12 +140,10 @@ def render_query_string(facet: QueryFacet | dict) -> str:
     if isinstance(facet, dict):
         must_have = facet.get("must_have_terms", [])
         entities = facet.get("entities", [])
-        time_range = facet.get("time_range")
         raw_query = facet.get("raw_query", "")
     else:
         must_have = facet.must_have_terms
         entities = facet.entities
-        time_range = facet.time_range
         raw_query = facet.raw_query
 
     parts: list[str] = []
@@ -167,10 +162,6 @@ def render_query_string(facet: QueryFacet | dict) -> str:
         if low not in seen:
             parts.append(entity)
             seen.add(low)
-
-    # Time range if present
-    if time_range:
-        parts.append(time_range)
 
     result = raw_query if not parts else " ".join(parts)
 

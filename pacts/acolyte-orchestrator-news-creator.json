@@ -112,6 +112,206 @@
         "status": 200
       },
       "type": "Synchronous/HTTP"
+    },
+    {
+      "description": "a request to score report candidates against a subject",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "the rerank model is loaded"
+        }
+      ],
+      "request": {
+        "body": {
+          "content": {
+            "candidates": [
+              "Example Corp opens a plant\nExample Corp announced a new plant in 2026.",
+              "Weather outlook for the weekend"
+            ],
+            "query": "Example Corp"
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "method": "POST",
+        "path": "/v1/rerank"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "results": [
+              {
+                "index": 0,
+                "score": 0.93
+              },
+              {
+                "index": 1,
+                "score": 0.02
+              }
+            ]
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.results[0].index": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "integer"
+                }
+              ]
+            },
+            "$.results[0].score": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "decimal"
+                }
+              ]
+            },
+            "$.results[1].index": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "integer"
+                }
+              ]
+            },
+            "$.results[1].score": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "decimal"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "description": "a text generation request for report writing",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "news-creator is ready with a loaded model"
+        }
+      ],
+      "request": {
+        "body": {
+          "content": {
+            "article_id": "acolyte-gen",
+            "content": "Generate an executive summary for the weekly technology briefing. Cover AI research breakthroughs, notable infrastructure incidents, and security advisories. Highlight trends readers should watch next quarter.",
+            "priority": "low",
+            "stream": false
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "method": "POST",
+        "path": "/api/v1/summarize"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "article_id": "acolyte-gen",
+            "completion_tokens": 200,
+            "model": "gemma4-e4b-12k",
+            "prompt_tokens": 120,
+            "success": true,
+            "summary": "This week saw significant developments in AI...",
+            "total_duration_ms": 1234.5
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.article_id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.completion_tokens": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "integer"
+                }
+              ]
+            },
+            "$.model": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.prompt_tokens": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "integer"
+                }
+              ]
+            },
+            "$.success": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "boolean"
+                }
+              ]
+            },
+            "$.summary": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.total_duration_ms": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "decimal"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "type": "Synchronous/HTTP"
     }
   ],
   "metadata": {

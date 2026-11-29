@@ -54,6 +54,8 @@ class ArticleHit:
     score: float = 0.0
     language: str = "und"
     published_at: str | None = None
+    # The search service's crop of the article (title + ~120 tokens), not the body.
+    snippet: str = ""
 
 
 @dataclass(frozen=True)

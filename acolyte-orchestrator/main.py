@@ -25,6 +25,7 @@ from acolyte.gateway.datahub_article_content_gw import DataHubArticleContentGate
 from acolyte.gateway.datahub_notification_gw import DataHubNotificationGateway
 from acolyte.gateway.memory_content_store import MemoryContentStore
 from acolyte.gateway.news_creator_hyde_gw import build_hyde_generator
+from acolyte.gateway.news_creator_rerank_gw import NewsCreatorRerankGateway
 from acolyte.gateway.ollama_gw import OllamaGateway
 from acolyte.gateway.postgres_job_gw import PostgresJobGateway
 from acolyte.gateway.postgres_notification_outbox_gw import PostgresNotificationOutboxGateway
@@ -181,6 +182,16 @@ _content_store = MemoryContentStore(max_size=settings.content_store_max_size)
 # Evidence gateway (search-indexer / Meilisearch)
 _search_gw = SearchIndexerGateway(_http_client, settings, _content_store)
 
+# Relevance gate: news-creator's cross-encoder scores every candidate before curation. Required —
+# a run that cannot score its candidates fails instead of continuing unscored.
+_rerank_gw = NewsCreatorRerankGateway.from_settings(_http_client, settings)
+logger.info(
+    "relevance_scoring_enabled",
+    rerank_url=f"{settings.rerank_url}/v1/rerank",
+    score_floor=settings.rerank_score_floor,
+    min_relevant_evidence=settings.min_relevant_evidence,
+)
+
 # Fusion strategy for hybrid retrieval (Issue 7: RRF default, CC future)
 _fusion = RRFFusion(k=60)
 
@@ -198,6 +209,7 @@ def _compile_graph(*, checkpointer: object | None = None) -> CompiledStateGraph:
         _llm_gw,
         _search_gw,
         _report_repo,
+        relevance_scorer=_rerank_gw,
         article_content=_article_content_gw,
         fusion=_fusion,
         checkpointer=checkpointer,
