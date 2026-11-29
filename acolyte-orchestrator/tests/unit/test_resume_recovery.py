@@ -10,41 +10,35 @@ Two defects that only surface when a run is resumed rather than started:
   after the upstream that caused the original failure had recovered (and the
   10-minute circuit breaker then blocked the ordinary retry too).
 
-- Article bodies only ever live in the process-local MemoryContentStore LRU,
-  filled as a side effect of the gatherer's search. A run resumed in a fresh
-  process hydrates 0 of N curated articles; that used to be an INFO log plus
-  a generic end-of-pipeline "no_content", indistinguishable from articles
-  that genuinely carry no body.
+- A run whose hydrator reads 0 of N curated articles from alt-data-hub must
+  fail with its own code at the hydration boundary, not as a generic
+  end-of-pipeline "no_content".
 """
 
 from __future__ import annotations
 
 import json
 from types import SimpleNamespace
-from unittest.mock import MagicMock
 from uuid import UUID, uuid4
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from langgraph.checkpoint.memory import MemorySaver
-from structlog.testing import capture_logs
 
-from acolyte.config.settings import Settings
 from acolyte.domain.brief import ReportBrief
 from acolyte.domain.run import ReportRun
-from acolyte.gateway.memory_content_store import MemoryContentStore
 from acolyte.gateway.memory_job_gw import MemoryJobGateway
 from acolyte.gateway.memory_report_gw import MemoryReportGateway
 from acolyte.handler.connect_service import AcolyteConnectService
-from acolyte.port.evidence_provider import ArticleHit, EvidenceProviderError, RecapHit
+from acolyte.port.evidence_provider import ArticleHit, EvidenceProviderError
 from acolyte.port.llm_provider import LLMResponse
 from acolyte.usecase.graph.report_graph import build_report_graph
-from scripts.resume_run import _build_pipeline_deps
 from tests.backend_token import sign_backend_token
+from tests.curation_deps import curation_deps
+from tests.fake_article_content import FakeArticleContent
 
 _TOPIC = "AI trends 2026"
 _SIGNING_KEY = Ed25519PrivateKey.generate()
-CUSTOM_CONTENT_STORE_MAX_SIZE = 42
 
 
 class FakeLLM:
@@ -78,48 +72,19 @@ class RecoveringEvidence:
             raise EvidenceProviderError
         return [ArticleHit(article_id="art-1", title="Article One", score=1.0, language="en")]
 
-    async def fetch_article_metadata(self, article_ids: list[str]) -> list:
-        return []
-
-    async def fetch_article_body(self, article_id: str) -> str:
-        return ""
-
-    async def search_recaps(self, query: str, *, limit: int = 10) -> list[RecapHit]:
-        if not self.recovered:
-            raise EvidenceProviderError
-        return []
-
 
 class ArticleOnlyEvidence:
-    """Search always returns one article; bodies live only in the content store."""
+    """Search always returns one article; its text is read from alt-data-hub."""
 
     async def search_articles(self, query: str, **kwargs: object) -> list[ArticleHit]:
         return [ArticleHit(article_id="art-1", title="Article One", score=1.0, language="en")]
 
-    async def fetch_article_metadata(self, article_ids: list[str]) -> list:
-        return []
 
-    async def fetch_article_body(self, article_id: str) -> str:
-        return ""
-
-    async def search_recaps(self, query: str, *, limit: int = 10) -> list[RecapHit]:
-        return []
-
-
-class RecapOnlyEvidence:
+class NoArticlesEvidence:
     """No articles at all — nothing for the hydrator to request a body for."""
 
     async def search_articles(self, query: str, **kwargs: object) -> list[ArticleHit]:
         return []
-
-    async def fetch_article_metadata(self, article_ids: list[str]) -> list:
-        return []
-
-    async def fetch_article_body(self, article_id: str) -> str:
-        return ""
-
-    async def search_recaps(self, query: str, *, limit: int = 10) -> list[RecapHit]:
-        return [RecapHit(recap_id="recap-1", title="Recap One", score=1.0)]
 
 
 def _service(graph: object, repo: MemoryReportGateway, jobs: MemoryJobGateway) -> AcolyteConnectService:
@@ -150,9 +115,17 @@ async def test_resume_after_upstream_recovery_clears_the_previous_attempts_error
     user_id = uuid4()
     report = await repo.create_report("Test Report", "weekly_briefing", user_id=user_id)
     run = await jobs.create_run(report.report_id, 1)
-    content_store = MemoryContentStore()
-    await content_store.store("art-1", "Article One has a full body with plenty of relevant sentences to cite.")
-    graph = build_report_graph(llm, evidence, repo, content_store=content_store, checkpointer=MemorySaver())
+    graph = build_report_graph(
+        llm,
+        evidence,
+        repo,
+        checkpointer=MemorySaver(),
+        **curation_deps(
+            article_content=FakeArticleContent(
+                {"art-1": "Article One has a full body with plenty of relevant sentences to cite."}
+            )
+        ),
+    )
     service = _service(graph, repo, jobs)
 
     # Attempt 1: upstream is down — no_evidence, terminal checkpoint, no version.
@@ -180,24 +153,24 @@ async def test_resume_after_upstream_recovery_clears_the_previous_attempts_error
         token=_generate_test_token(report.user_id),
     )
 
-    # The stale no_evidence is gone. This fake LLM plans no claims, so the re-run
-    # now ends at the content gate instead of persisting a version of empty sections.
+    # The stale no_evidence is gone: the re-run reads the article, falls back to
+    # a deterministic claim plan, and persists a version.
     resumed = await jobs.get_run(run.run_id)
     assert resumed is not None
-    assert resumed.failure_code == "quality_gate_failed"
-    assert resumed.run_status == "failed"
+    assert resumed.failure_code is None
+    assert resumed.run_status == "succeeded"
     stored = await repo.get_report(report.report_id)
     assert stored is not None
-    assert stored.current_version == 0
+    assert stored.current_version == 1
 
 
-# --- Finding 039: an empty content store must be its own, explicit failure ---
+# --- Finding 039: an unreadable article set must be its own, explicit failure ---
 
 
 @pytest.mark.asyncio
-async def test_resume_with_empty_content_store_fails_with_content_store_miss() -> None:
-    """The gatherer's search populated the LRU in the *previous* process; the
-    resumed run hydrates 0/N and must say so, not report a generic
+async def test_resume_with_unreadable_articles_fails_with_evidence_hydrate_failed() -> None:
+    """alt-data-hub returns nothing for the curated article; the
+    run hydrates 0/N and must say so, not report a generic
     end-of-pipeline no_content."""
     llm = FakeLLM()
     repo = MemoryReportGateway()
@@ -209,8 +182,8 @@ async def test_resume_with_empty_content_store_fails_with_content_store_miss() -
         llm,
         ArticleOnlyEvidence(),
         repo,
-        content_store=MemoryContentStore(),  # fresh process — nothing cached
         checkpointer=MemorySaver(),
+        **curation_deps(),
     )
     service = _service(graph, repo, jobs)
 
@@ -227,19 +200,19 @@ async def test_resume_with_empty_content_store_fails_with_content_store_miss() -
     assert failed.run_status == "failed"
     # The literal is what an operator reads out of report_runs.failure_code,
     # and what start_run_uc's circuit breaker matches on — pin the string.
-    assert failed.failure_code == "content_store_miss"
+    assert failed.failure_code == "evidence_hydrate_failed"
     assert (await repo.get_report(report.report_id)).current_version == 0  # type: ignore[optional-member-access]
 
 
 @pytest.mark.asyncio
-async def test_content_store_miss_aborts_before_the_writer_runs() -> None:
+async def test_evidence_hydrate_failed_aborts_before_the_writer_runs() -> None:
     """Fail at the hydration boundary, not 70 minutes of LLM calls later."""
     llm = FakeLLM()
     repo = MemoryReportGateway()
     user_id = uuid4()
     report = await repo.create_report("Test Report", "weekly_briefing", user_id=user_id)
 
-    graph = build_report_graph(llm, ArticleOnlyEvidence(), repo, content_store=MemoryContentStore())
+    graph = build_report_graph(llm, ArticleOnlyEvidence(), repo, **curation_deps(article_content=FakeArticleContent()))
     result = await graph.ainvoke(
         {
             "report_id": str(report.report_id),
@@ -256,14 +229,14 @@ async def test_content_store_miss_aborts_before_the_writer_runs() -> None:
 
 
 @pytest.mark.asyncio
-async def test_recap_only_run_is_not_a_content_store_miss() -> None:
+async def test_a_run_that_found_no_article_is_not_an_evidence_hydrate_failure() -> None:
     """Zero articles requested means zero hydrated is correct, not a miss."""
     llm = FakeLLM()
     repo = MemoryReportGateway()
     user_id = uuid4()
     report = await repo.create_report("Test Report", "weekly_briefing", user_id=user_id)
 
-    graph = build_report_graph(llm, RecapOnlyEvidence(), repo, content_store=MemoryContentStore())
+    graph = build_report_graph(llm, NoArticlesEvidence(), repo, **curation_deps(article_content=FakeArticleContent()))
     result = await graph.ainvoke(
         {
             "report_id": str(report.report_id),
@@ -274,25 +247,42 @@ async def test_recap_only_run_is_not_a_content_store_miss() -> None:
         }
     )
 
-    assert result.get("failure_code") != "content_store_miss"
+    assert result.get("failure_code") != "evidence_hydrate_failed"
 
 
-def test_resume_run_announces_that_its_content_store_starts_empty() -> None:
-    """scripts/resume_run.py builds a brand-new LRU. Article bodies only enter
-    it as a side effect of the gatherer's search, so a resume past the gatherer
-    hydrates 0/N — the operator must be told that up front instead of inferring
-    it from the failure code much later."""
-    with capture_logs() as logs:
-        _hyde_generator, content_store = _build_pipeline_deps(
-            Settings(content_store_max_size=CUSTOM_CONTENT_STORE_MAX_SIZE), MagicMock()
-        )
+@pytest.mark.asyncio
+async def test_resume_in_a_fresh_process_rehydrates_through_the_hydrator_and_completes() -> None:
+    """A resume builds its graph from scratch: no snippet store, no cached text.
+    The curated article's text has to come back from alt-data-hub through the
+    hydrator, and the run has to finish and persist a version."""
+    llm = FakeLLM()
+    repo = MemoryReportGateway()
+    jobs = MemoryJobGateway()
+    user_id = uuid4()
+    report = await repo.create_report("Test Report", "weekly_briefing", user_id=user_id)
+    run = await jobs.create_run(report.report_id, 1)
+    article_text = FakeArticleContent(
+        {"art-1": "Article One has a full body with plenty of relevant sentences to cite."}
+    )
+    graph = build_report_graph(
+        llm, ArticleOnlyEvidence(), repo, checkpointer=MemorySaver(), **curation_deps(article_content=article_text)
+    )
+    service = _service(graph, repo, jobs)
 
-    assert isinstance(content_store, MemoryContentStore)
-    assert len(content_store) == 0
-    warnings = [e for e in logs if e.get("log_level") == "warning"]
-    assert warnings, "an empty content store on resume must be logged, not silent"
-    assert warnings[0].get("hydration_failure_code") == "content_store_miss"
-    assert warnings[0].get("max_size") == CUSTOM_CONTENT_STORE_MAX_SIZE
+    assert report.user_id is not None
+    await service.resume_pipeline(
+        str(report.report_id),
+        str(run.run_id),
+        {"topic": _TOPIC},
+        token=_generate_test_token(report.user_id),
+    )
+
+    completed = await jobs.get_run(run.run_id)
+    assert completed is not None
+    assert completed.run_status == "succeeded"
+    assert [aid for aid, uid in article_text.calls] == ["art-1"]
+    assert {uid for _, uid in article_text.calls} == {report.user_id}
+    assert (await repo.get_report(report.report_id)).current_version == 1  # type: ignore[optional-member-access]
 
 
 # --- Sanity: the brief round-trip resume_run.py performs stays intact ---
@@ -311,9 +301,11 @@ async def test_resume_pipeline_accepts_a_brief_dict_from_the_repository() -> Non
     await repo.create_brief(report.report_id, ReportBrief(topic=_TOPIC, report_type="weekly_briefing"))
     run = await jobs.create_run(report.report_id, 1)
 
-    content_store = MemoryContentStore()
-    await content_store.store("art-1", "Article One has a full body with plenty of relevant sentences to cite.")
-    graph = build_report_graph(llm, evidence, repo, content_store=content_store, checkpointer=MemorySaver())
+    article_text = FakeArticleContent()
+    article_text.bodies["art-1"] = "Article One has a full body with plenty of relevant sentences to cite."
+    graph = build_report_graph(
+        llm, evidence, repo, checkpointer=MemorySaver(), **curation_deps(article_content=article_text)
+    )
     service = _service(graph, repo, jobs)
 
     brief = await repo.get_brief(report.report_id)
@@ -331,6 +323,9 @@ async def test_resume_pipeline_accepts_a_brief_dict_from_the_repository() -> Non
     assert completed is not None
     assert completed.run_status == "succeeded"
     assert completed.run_id == UUID(str(run.run_id))
+    # A resume runs in a fresh process with no snippet store of its own; the
+    # article text must come back through the hydrator, not from process memory.
+    assert [aid for aid, _ in article_text.calls] == ["art-1"]
 
 
 @pytest.mark.asyncio

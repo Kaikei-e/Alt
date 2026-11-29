@@ -13,27 +13,57 @@ This document traces how data moves through Acolyte: from report creation, throu
 
 ## Pipeline Nodes
 
-The pipeline has two modes depending on whether a `content_store` is configured:
+The pipeline always runs the full chain: the article-text source (alt-data-hub), the relevance scorer (news-creator `POST /v1/rerank`) and the writer's claim plans are required, and the service refuses to start without them.
 
-**Basic mode (6 nodes):** planner → gatherer → curator → writer → critic → finalizer
-
-**Full mode (11 nodes):** planner → gatherer → curator → hydrator → compressor → quote_selector → fact_normalizer → section_planner → writer → critic → finalizer
+`reset_failure_state` → planner → gatherer → curator → relevance_guard → hydrator → hydration_guard → compressor → quote_selector → quote_guard → fact_normalizer → section_planner → writer → critic → finalize_guard → finalizer
 
 | Node | Input | Output | LLM Call | Purpose |
 |------|-------|--------|----------|---------|
-| **Planner** | brief/scope | sections[] | Yes | Generate section outline from input specification |
-| **Gatherer** | scope | evidence[] | No | Retrieve articles from search-indexer |
-| **Curator** | evidence[] | curated[] | Yes | Filter evidence to top-N relevant articles per section |
-| **Hydrator** | curated[] | hydrated_evidence | No | Fetch full article bodies for curated items |
-| **Compressor** | hydrated_evidence | compressed_evidence | No | Truncate bodies to fit context window limits |
-| **QuoteSelector** | compressed_evidence | selected_quotes[] | Yes* | Extract relevant quotes from each article |
+| **Planner** | brief/scope | sections[] | Yes | Generate search queries for the fixed section skeleton |
+| **Gatherer** | scope | evidence[] | No | Retrieve articles from search-indexer inside the request's time window; each item keeps the search snippet |
+| **Curator** | evidence[] | curated[] | No | Score title + snippet with the cross-encoder, drop candidates under the floor, pick up to N per section |
+| **relevance_guard** | curated[] | failure_code | No | Ends the run when too few articles are relevant |
+| **Hydrator** | curated[] | hydrated_evidence | No | Fetch full article text from alt-data-hub for curated items |
+| **hydration_guard** | hydrated_evidence | failure_code | No | Ends the run when no article text could be read |
+| **Compressor** | hydrated_evidence | compressed_evidence | No | Clean and truncate bodies to fit context window limits |
+| **QuoteSelector** | compressed_evidence | selected_quotes[] | Yes* | Extract relevant quotes from each article (heuristic first, LLM when it finds none) |
+| **quote_guard** | selected_quotes[] | failure_code | No | Ends the run when no quote survived cleaning |
 | **FactNormalizer** | selected_quotes[] | extracted_facts[] | Yes* | Normalize quotes into atomic facts with citations |
-| **SectionPlanner** | sections, facts | claim_plans | Yes | Plan claims per section with fact assignment |
-| **Writer** | claim_plans | sections | Yes | Generate section bodies with citations |
-| **Critic** | sections | critique | Yes | GroUSE failure mode detection, verdict |
+| **SectionPlanner** | sections, facts | claim_plans | Yes | Plan claims per section; each claim is an evidence bundle, conclusions synthesise two or more accepted findings |
+| **Writer** | claim_plans | sections | Yes | One paragraph per claim; analysis and conclusion paragraphs need a visible `[Sn]` marker; the summary is written last |
+| **Critic** | sections | critique | Yes (verdict is record-only) | Drops duplicate claims, sends a paragraph back at most once, applies the content gate |
+| **finalize_guard** | state | failure_code | No | Aborts instead of persisting a hollow version |
 | **Finalizer** | all | DB write | No | Persist version to PostgreSQL |
 
 *QuoteSelector and FactNormalizer use incremental self-loop when checkpointing is enabled.
+
+## Run failure codes
+
+A run that ends without a version is recorded with a `failure_code` (`GetRunStatus`).
+
+| Code | Meaning | Does a retry help? |
+|------|---------|--------------------|
+| `no_evidence` | The search failed or found no article, or nothing was curated | Only if the cause is transient (search-indexer); trips the 10-minute circuit breaker |
+| `insufficient_evidence` | Fewer than `MIN_RELEVANT_EVIDENCE` articles cleared `RERANK_SCORE_FLOOR`; nothing was read or written | Rarely: the request and the corpus decide it. Trips the circuit breaker; widen the request or the window instead |
+| `rerank_failed` | news-creator `/v1/rerank` errored, or checkpointed evidence has no snippets (start a new run) | Yes once news-creator is back; not in the breaker set |
+| `evidence_hydrate_failed` | alt-data-hub returned the text of none of the curated articles | Yes once alt-data-hub (or the peer certificate) is fixed; not in the breaker set |
+| `no_content` | Quote selection left no usable quote, or the article pipeline produced no groundable content | Rarely: the articles have no usable text. Trips the circuit breaker |
+| `quality_gate_failed` | The critic's content gate found an empty section (empty, refusal or malformed output) or an analysis/conclusion without a citation | Yes, the writer is stochastic; not in the breaker set |
+| `pipeline_error` | A node recorded an error without a more specific code | Trips the circuit breaker |
+| `pipeline_crashed` | An exception escaped the graph | Depends on the log; not in the breaker set |
+| `orphaned_after_restart` | The process restarted while the run was in flight | Yes |
+
+`StartReportRun` refuses (`failed_precondition`) a report whose stored `time_range` is not a bounded ISO 8601 duration; `CreateReport` rejects such a value, so this only concerns rows written before the check.
+
+## Section rerun
+
+`RerunSection` writes one section again through the pipeline's own paragraph writer, from the claims and sources of the report's latest successful run. It needs checkpointing (`CHECKPOINT_ENABLED=true`), because the run's final state is read from its checkpoint thread. It is refused with `failed_precondition` when:
+
+- a generation run is in progress for the report
+- checkpointing is disabled ("Checkpointing is disabled, so no run state is kept to regenerate a section from")
+- the report has no successful run ("has no successful run to regenerate a section from")
+- no checkpoint of that run remains ("No checkpoint of run ... is available to regenerate a section from") or the section was not in that run's outline
+- the regenerated text fails the content gate: empty, refusal, or no citation marker ("Section '...' was not regenerated: ..."); nothing is persisted
 
 ## Report Generation Lifecycle
 
@@ -72,32 +102,6 @@ sequenceDiagram
   Worker->>DB: UPDATE run_status = 'succeeded'
 ```
 
-## Pipeline Flow Modes
-
-### Basic Mode (No Content Store)
-
-When `content_store` is `None`, the pipeline skips evidence hydration and fact extraction:
-
-```
-planner → gatherer → curator → writer → critic → finalizer
-                                  ↑         |
-                                  └─ revise ┘
-```
-
-This mode is faster but produces less grounded reports (no explicit fact extraction).
-
-### Full Mode (With Content Store)
-
-When `content_store` is provided, the pipeline performs full evidence grounding:
-
-```
-planner → gatherer → curator → hydrator → compressor →
-    quote_selector → fact_normalizer → section_planner →
-    writer → critic → finalizer
-      ↑         |
-      └─ revise ┘
-```
-
 ## Revision Loop
 
 The Critic node can return `verdict: "revise"` with failure mode analysis. When this happens:
@@ -107,7 +111,7 @@ The Critic node can return `verdict: "revise"` with failure mode analysis. When 
 3. Writer receives `critique` from state and incorporates feedback
 4. **Important:** SectionPlanner is NOT re-run; `claim_plans` persist in state
 
-The revision loop has a maximum of 2 iterations (`MAX_REVISIONS`). After that, the pipeline accepts whatever content exists.
+The critic first removes claims whose sentences duplicate another claim's (once dropped they are not written again) and sends a paragraph back to the writer at most once. The revision loop has a maximum of `MAX_REVISIONS` iterations; after that the pipeline accepts what exists, and `finalize_guard` still refuses to persist a version the content gate rejected.
 
 ## Checkpoint Mechanics
 
@@ -119,8 +123,9 @@ LangGraph saves state at each node boundary:
 
 ```
 planner → [checkpoint] → gatherer → [checkpoint] → curator → [checkpoint] →
-hydrator → [checkpoint] → compressor → [checkpoint] →
-quote_selector → [checkpoint] → fact_normalizer → [checkpoint] →
+relevance_guard → [checkpoint] → hydrator → [checkpoint] → hydration_guard → [checkpoint] →
+compressor → [checkpoint] → quote_selector → [checkpoint] → quote_guard → [checkpoint] →
+fact_normalizer → [checkpoint] →
 section_planner → [checkpoint] → writer → [checkpoint] →
 critic → [checkpoint] → finalizer → [checkpoint] → END
 ```
@@ -157,7 +162,8 @@ sequenceDiagram
   participant Gatherer
   participant SI as search-indexer
   participant MS as Meilisearch
-  participant CS as ContentStore
+  participant Hydrator
+  participant DH as alt-data-hub
 
   Gatherer->>SI: GET /v1/search?q={query}
   SI->>MS: Search query
@@ -166,13 +172,13 @@ sequenceDiagram
 
   Note over Gatherer: Pass to Curator
 
-  Gatherer->>CS: Store metadata (optional)
+  Note over Gatherer: Search snippets are kept in an in-process store (relevance-scoring input only)
 
   Note over Curator: Filter to top-N
 
-  alt Full mode with ContentStore
-    Curator->>CS: Request full bodies
-    CS-->>Curator: hydrated_evidence
+  alt Full mode with article content
+    Hydrator->>DH: GetArticleContentByID (curated articles, acting user)
+    DH-->>Hydrator: HTML body, stripped to hydrated_evidence
   end
 ```
 
@@ -196,9 +202,9 @@ sequenceDiagram
 **Output:** `evidence` (list of article metadata)
 
 **Behavior:**
-- Queries search-indexer with multi-facet queries
+- Queries search-indexer with multi-facet queries, bounded by the report's time window (`time_range`, else the request wording, else the report type's default span) as `published_after` / `published_before`
 - Returns up to 20 articles per query
-- Optionally stores in ContentStore for later hydration
+- Keeps each hit's `published_at` and its cropped search snippet; the snippet feeds relevance scoring only and is never used as article text
 
 ### CuratorNode
 
@@ -207,9 +213,9 @@ sequenceDiagram
 **Output:** `curated`, `curated_by_section`
 
 **Behavior:**
-- Scores articles for relevance to each section
-- Filters to top-N (typically 10) per section
-- Uses LLM for semantic relevance scoring
+- Calls no LLM. Scores title + snippet of each candidate against the request subject (or the query of the first facet that found it) with news-creator `POST /v1/rerank`
+- Drops candidates under `RERANK_SCORE_FLOOR`; selects up to `CURATOR_MAX_EVIDENCE` per section round-robin across facets, honouring the language quota
+- A scoring failure sets `failure_code=rerank_failed`; `relevance_guard` then ends the run before any text is read, with `insufficient_evidence` when fewer than `MIN_RELEVANT_EVIDENCE` survive
 
 ### HydratorNode
 
@@ -218,7 +224,8 @@ sequenceDiagram
 **Output:** `hydrated_evidence` (article_id → body)
 
 **Behavior:**
-- Fetches full article bodies from ContentStore
+- Reads full article text from alt-data-hub (`GetArticleContentByID`, scoped to the acting user), strips HTML, caps each body at a sentence boundary
+- An article that cannot be read is removed from the evidence (`article_hydrate_failed`); if none can be read the run fails with `evidence_hydrate_failed`
 - Only hydrates curated articles (not all evidence)
 
 ### CompressorNode
@@ -322,3 +329,4 @@ sequenceDiagram
 | `revision_count` | int | Critic | Routing |
 | `final_version_no` | int | Finalizer | Response |
 | `error` | str | Any | Error handling |
+| `failure_code` | str | Guards, Curator | Run failure code |

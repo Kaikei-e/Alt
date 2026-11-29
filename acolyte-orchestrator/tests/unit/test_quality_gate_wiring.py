@@ -28,12 +28,17 @@ if TYPE_CHECKING:
     from acolyte.port.report_repository import ReportRepositoryPort
 
 _CURATED: list[dict] = [{"id": "uuid-1", "type": "article"}]
+_FACTS: list[dict] = [{"fact_id": "f1"}]
 
 
 @pytest.mark.asyncio
 async def test_guard_aborts_with_the_gate_failure_code_and_message() -> None:
     result = await _finalize_guard(
-        {"curated": _CURATED, "quality_gate_failure": "Quality gate failed — analysis: empty body"}
+        {
+            "curated": _CURATED,
+            "extracted_facts": _FACTS,
+            "quality_gate_failure": "Quality gate failed — analysis: empty body",
+        }
     )
 
     assert result == {
@@ -44,7 +49,7 @@ async def test_guard_aborts_with_the_gate_failure_code_and_message() -> None:
 
 @pytest.mark.asyncio
 async def test_guard_lets_a_passed_gate_through_and_keeps_evidence_failures_first() -> None:
-    assert await _finalize_guard({"curated": _CURATED, "quality_gate_failure": None}) == {}
+    assert await _finalize_guard({"curated": _CURATED, "extracted_facts": _FACTS, "quality_gate_failure": None}) == {}
 
     no_evidence = await _finalize_guard({"curated": [], "quality_gate_failure": "x"})
     assert no_evidence["failure_code"] == NO_EVIDENCE_FAILURE_CODE

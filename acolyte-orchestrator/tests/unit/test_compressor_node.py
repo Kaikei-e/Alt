@@ -18,6 +18,7 @@ from acolyte.domain.compressed_evidence import (
 from acolyte.port.llm_provider import LLMResponse
 from acolyte.usecase.graph.nodes.compressor_node import CompressorNode
 from acolyte.usecase.graph.nodes.extractor_node import ExtractorNode
+from tests.quote_policy import TEST_QUOTE_POLICY
 
 SAMPLE_RELEVANCE_SCORE = 0.9
 ENGLISH_SENTENCE_COUNT = 3
@@ -29,7 +30,6 @@ BULLET_SENTENCE_COUNT = 3
 MAX_TOKEN_LENGTH = 20
 CHAR_BUDGET_WITH_TOLERANCE = 250
 MAX_SELECTED_SENTENCES = 2
-MAX_SPAN_TEXT_LEN = 200
 QUOTE_ONLY_CONFIDENCE = 0.3
 
 # --- CompressedSpan ---
@@ -160,7 +160,7 @@ def test_extract_query_terms_mixed_language() -> None:
 
 def test_compress_article_selects_relevant_sentences() -> None:
     body = "AI adoption is growing rapidly. The weather is nice. AI spending hit $100B."
-    spans = compress_article(body, ["AI trends"], char_budget=80)
+    spans = compress_article(body, ["AI trends"], policy=TEST_QUOTE_POLICY, char_budget=80)
     texts = [s.text for s in spans]
     assert any("AI" in t for t in texts)
     assert not any("weather" in t.lower() for t in texts)
@@ -176,14 +176,14 @@ def test_compress_article_japanese_content_not_empty() -> None:
         "IntelはGaudi 3を2026年に投入し、AIアクセラレータ市場への本格参入を表明した。"
     )
     topic = "AIやLLMに用いられるチップに関して、各種メーカーや国家の動向から2026年のトレンドを分析して。"
-    spans = compress_article(body, [topic], char_budget=1000)
+    spans = compress_article(body, [topic], policy=TEST_QUOTE_POLICY, char_budget=1000)
     assert len(spans) > 0, "Japanese article must produce spans, got empty"
 
 
 def test_compress_article_preserves_score_descending_order() -> None:
     """Packing order: strongest evidence first (Lost-in-the-Middle mitigation)."""
     body = "Weak filler sentence here. Strong AI trend data point. AI spending hit $100B in 2026."
-    spans = compress_article(body, ["AI spending trends"], char_budget=200)
+    spans = compress_article(body, ["AI spending trends"], policy=TEST_QUOTE_POLICY, char_budget=200)
     # Assert the precondition explicitly instead of gating the real check
     # behind `if len(spans) > 1:` — a budget/scoring change that collapsed
     # this fixture to a single span would otherwise make the ordering
@@ -195,7 +195,7 @@ def test_compress_article_preserves_score_descending_order() -> None:
 
 def test_compress_article_passthrough_short_body() -> None:
     body = "Short article about AI."
-    spans = compress_article(body, ["AI"], char_budget=1000)
+    spans = compress_article(body, ["AI"], policy=TEST_QUOTE_POLICY, char_budget=1000)
     assert len(spans) == 1
     assert spans[0].text == body
 
@@ -203,18 +203,18 @@ def test_compress_article_passthrough_short_body() -> None:
 def test_compress_article_can_return_empty_when_nothing_is_relevant() -> None:
     """Selective augmentation: no relevant span → empty list."""
     body = "Weather is sunny today. Markets are calm."
-    spans = compress_article(body, ["AI chips"], char_budget=80)
+    spans = compress_article(body, ["AI chips"], policy=TEST_QUOTE_POLICY, char_budget=80)
     assert spans == []
 
 
 def test_compress_article_empty_body() -> None:
-    spans = compress_article("", ["AI"], char_budget=1000)
+    spans = compress_article("", ["AI"], policy=TEST_QUOTE_POLICY, char_budget=1000)
     assert spans == []
 
 
 def test_compress_article_respects_char_budget() -> None:
     body = "AI trend one. " * 100  # ~1400 chars
-    spans = compress_article(body, ["AI"], char_budget=200)
+    spans = compress_article(body, ["AI"], policy=TEST_QUOTE_POLICY, char_budget=200)
     total = sum(len(s.text) for s in spans)
     assert total <= CHAR_BUDGET_WITH_TOLERANCE  # budget + one sentence overflow tolerance
 
@@ -225,7 +225,7 @@ def test_compress_article_respects_char_budget() -> None:
 def test_select_top_sentences_returns_scored_spans() -> None:
     """select_top_sentences returns CompressedSpan list with relevance_score."""
     body = "AI chip market grew 20%. Weather is nice. NVIDIA leads the GPU race."
-    spans = select_top_sentences(body, ["AI chip market"])
+    spans = select_top_sentences(body, ["AI chip market"], policy=TEST_QUOTE_POLICY)
     assert len(spans) >= 1
     assert all(isinstance(s, CompressedSpan) for s in spans)
     assert spans[0].relevance_score > 0
@@ -234,15 +234,16 @@ def test_select_top_sentences_returns_scored_spans() -> None:
 def test_select_top_sentences_respects_max_sentences() -> None:
     """Never returns more than max_sentences."""
     body = "Sent one about AI. Sent two about AI. Sent three about AI. Sent four about AI."
-    spans = select_top_sentences(body, ["AI"], max_sentences=MAX_SELECTED_SENTENCES)
+    spans = select_top_sentences(body, ["AI"], policy=TEST_QUOTE_POLICY, max_sentences=MAX_SELECTED_SENTENCES)
     assert len(spans) <= MAX_SELECTED_SENTENCES
 
 
-def test_select_top_sentences_respects_max_len() -> None:
-    """Each returned span text is capped at max_len characters."""
-    body = "A" * 300 + " about AI chips. Short AI fact."
-    spans = select_top_sentences(body, ["AI"], max_len=MAX_SPAN_TEXT_LEN)
-    assert all(len(s.text) <= MAX_SPAN_TEXT_LEN for s in spans)
+def test_select_top_sentences_never_truncates_a_sentence() -> None:
+    """A sentence over the policy cap is not a candidate; the rest are returned whole."""
+    long_sentence = "Example Corp " + "a" * TEST_QUOTE_POLICY.max_chars + " about AI chips."
+    body = f"{long_sentence} Short AI fact in 2026."
+    spans = select_top_sentences(body, ["AI"], policy=TEST_QUOTE_POLICY)
+    assert [s.text for s in spans] == ["Short AI fact in 2026."]
 
 
 def test_select_top_sentences_japanese_article() -> None:
@@ -252,34 +253,50 @@ def test_select_top_sentences_japanese_article() -> None:
         "この新チップは推論性能が約3倍に向上している。\n"
         "天気は晴れです。\n"
     )
-    spans = select_top_sentences(body, ["NVIDIA チップ GPUの量産"])
+    spans = select_top_sentences(body, ["NVIDIA チップ GPUの量産"], policy=TEST_QUOTE_POLICY)
     assert len(spans) >= 1
     assert spans[0].relevance_score > 0
 
 
 def test_select_top_sentences_empty_body() -> None:
     """Empty body returns empty list."""
-    assert select_top_sentences("", ["AI"]) == []
+    assert select_top_sentences("", ["AI"], policy=TEST_QUOTE_POLICY) == []
 
 
 def test_select_top_sentences_returns_empty_without_position_fallback() -> None:
     """score=0 and position_fallback=False returns [] (for 3-tier degradation)."""
     body = "Completely unrelated sentence one. Another unrelated sentence."
-    spans = select_top_sentences(body, ["quantum computing blockchain"], position_fallback=False)
+    spans = select_top_sentences(
+        body, ["quantum computing blockchain"], policy=TEST_QUOTE_POLICY, position_fallback=False
+    )
     assert spans == []
 
 
 def test_select_top_sentences_position_fallback_returns_head_sentences() -> None:
     """score=0 and position_fallback=True returns first N sentences."""
     body = "Completely unrelated sentence one. Another unrelated sentence."
-    spans = select_top_sentences(body, ["quantum computing blockchain"], position_fallback=True)
+    spans = select_top_sentences(
+        body, ["quantum computing blockchain"], policy=TEST_QUOTE_POLICY, position_fallback=True
+    )
     assert len(spans) >= 1
+
+
+def test_position_fallback_skips_sentences_below_the_fallback_length() -> None:
+    body = "こんにちは。\nまずは背景から見ていこう。\nThe court rejected the appeal in 2026."
+    spans = select_top_sentences(body, ["quantum blockchain"], policy=TEST_QUOTE_POLICY, position_fallback=True)
+    assert [s.text for s in spans] == ["The court rejected the appeal in 2026."]
+
+
+def test_position_fallback_returns_nothing_when_only_greetings_remain() -> None:
+    body = "短い。\nそれでは見ていこう。"
+    spans = select_top_sentences(body, ["quantum blockchain"], policy=TEST_QUOTE_POLICY, position_fallback=True)
+    assert spans == []
 
 
 def test_select_top_sentences_offset_correct_against_raw_body() -> None:
     """Returned char_offset matches actual position of text in body."""
     body = "First sentence here. Second about AI chips. Third sentence."
-    spans = select_top_sentences(body, ["AI chips"], max_sentences=1)
+    spans = select_top_sentences(body, ["AI chips"], policy=TEST_QUOTE_POLICY, max_sentences=1)
     # An empty `spans` would make the loop below a silent no-op, so assert
     # the fixture actually produces something to check offsets against.
     assert len(spans) >= 1
@@ -292,7 +309,7 @@ def test_select_top_sentences_offset_correct_against_raw_body() -> None:
 
 @pytest.mark.asyncio
 async def test_compressor_node_produces_compressed_evidence() -> None:
-    node = CompressorNode(char_budget=80)
+    node = CompressorNode(policy=TEST_QUOTE_POLICY, char_budget=80)
     state = {
         "hydrated_evidence": {"art-1": "Important AI fact about trends. Irrelevant filler here. Another AI trend."},
         "curated_by_section": {"analysis": [{"id": "art-1"}]},
@@ -309,7 +326,7 @@ async def test_compressor_node_produces_compressed_evidence() -> None:
 @pytest.mark.asyncio
 async def test_compressor_node_uses_query_facets_over_search_queries() -> None:
     """query_facets (ADR-667/669) should be preferred over legacy search_queries."""
-    node = CompressorNode(char_budget=200)
+    node = CompressorNode(policy=TEST_QUOTE_POLICY, char_budget=200)
     state = {
         "hydrated_evidence": {
             "art-1": "Semiconductor chip exports grew 15%. Weather is nice today. AI chip market booming."
@@ -335,7 +352,7 @@ async def test_compressor_node_uses_query_facets_over_search_queries() -> None:
 
 @pytest.mark.asyncio
 async def test_compressor_node_merges_queries_from_multiple_sections() -> None:
-    node = CompressorNode()
+    node = CompressorNode(policy=TEST_QUOTE_POLICY)
     state = {
         "hydrated_evidence": {"art-1": "Text about markets and technology trends."},
         "curated_by_section": {
@@ -354,7 +371,7 @@ async def test_compressor_node_merges_queries_from_multiple_sections() -> None:
 
 @pytest.mark.asyncio
 async def test_compressor_node_empty_hydrated() -> None:
-    node = CompressorNode()
+    node = CompressorNode(policy=TEST_QUOTE_POLICY)
     state = {
         "hydrated_evidence": {},
         "curated_by_section": {"analysis": [{"id": "art-1"}]},

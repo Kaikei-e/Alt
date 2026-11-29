@@ -22,6 +22,8 @@ from psycopg_pool import PoolClosed
 import main as main_module
 from acolyte.domain.run import ReportRun
 
+pytestmark = pytest.mark.usefixtures("datahub_client_material")
+
 
 def _running_run(run_id: UUID) -> ReportRun:
     return ReportRun(run_id=run_id, report_id=uuid4(), target_version_no=3, run_status="running")

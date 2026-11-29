@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, cast
+from typing import cast
 from uuid import UUID
 
 import pytest
@@ -15,6 +15,7 @@ from structlog.testing import capture_logs
 from acolyte.usecase.graph.nodes.gatherer_node import GathererNode
 from acolyte.usecase.graph.state import ReportGenerationState
 from tests.conftest import TEST_USER_ID
+from tests.gatherer_deps import GATHERER_DEPS
 
 
 @dataclass
@@ -24,6 +25,8 @@ class _Article:
     tags: list[str]
     score: float
     language: str = "und"
+    published_at: str | None = None
+    snippet: str = ""
 
 
 class _FakeEvidenceProvider:
@@ -37,6 +40,7 @@ class _FakeEvidenceProvider:
         user_id: UUID,
         limit: int = 10,
         published_after: datetime | None = None,
+        published_before: datetime | None = None,
     ) -> list[_Article]:
         _ = (user_id, published_after)
         self.search_calls.append(query)
@@ -48,10 +52,6 @@ class _FakeEvidenceProvider:
                 score=1.0,
             )
         ]
-
-    async def search_recaps(self, query: str, limit: int = 10) -> list[Any]:
-        _ = (query, limit)
-        return []
 
 
 class _FakeHyDE:
@@ -80,7 +80,7 @@ async def test_gatherer_applies_hyde_on_legacy_path() -> None:
     hyde_doc = "English HyDE passage about Iran " * 5
     hyde = _FakeHyDE(doc=hyde_doc)
 
-    node = GathererNode(evidence, hyde_generator=hyde)  # type: ignore[arg-type]
+    node = GathererNode(evidence, **GATHERER_DEPS, hyde_generator=hyde)  # type: ignore[arg-type]
     state = cast(
         ReportGenerationState,
         {
@@ -102,7 +102,7 @@ async def test_gatherer_applies_hyde_on_legacy_path() -> None:
 @pytest.mark.asyncio
 async def test_gatherer_logs_warning_when_hyde_not_wired() -> None:
     evidence = _FakeEvidenceProvider()
-    node = GathererNode(evidence)  # type: ignore[arg-type]  # hyde_generator=None
+    node = GathererNode(evidence, **GATHERER_DEPS)  # type: ignore[arg-type]  # hyde_generator=None
     state = cast(
         ReportGenerationState,
         {
@@ -133,7 +133,7 @@ async def test_gatherer_logs_hyde_warning_once_per_call() -> None:
     """Two sections share the same GathererNode call — warning should only
     appear once, not per-facet, per-section, or per-variant."""
     evidence = _FakeEvidenceProvider()
-    node = GathererNode(evidence)  # type: ignore[arg-type]
+    node = GathererNode(evidence, **GATHERER_DEPS)  # type: ignore[arg-type]
     state = cast(
         ReportGenerationState,
         {

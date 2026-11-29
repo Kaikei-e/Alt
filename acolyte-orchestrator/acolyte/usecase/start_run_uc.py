@@ -6,6 +6,8 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 from uuid import UUID
 
+from acolyte.domain.time_window import InvalidTimeRangeError, parse_iso_duration
+
 if TYPE_CHECKING:
     from acolyte.domain.run import ReportRun
     from acolyte.port.job_queue import JobQueuePort
@@ -13,10 +15,11 @@ if TYPE_CHECKING:
 
 # failure_code values the circuit breaker treats as non-transient — a run
 # that failed this recently with one of these shouldn't be silently retried.
-# 'no_content' is report_graph._finalize_guard's content-store total-wipeout
+# 'no_content' is report_graph._finalize_guard's article-pipeline total-wipeout
 # code (hydrator/compressor/quote_selector/fact_normalizer all produced
-# nothing groundable despite curated evidence).
-_CIRCUIT_BREAKER_FAILURE_CODES = frozenset({"pipeline_error", "no_evidence", "no_content"})
+# nothing groundable despite curated evidence). 'insufficient_evidence' is the
+# relevance gate's verdict: a retry on the same request rarely changes it.
+_CIRCUIT_BREAKER_FAILURE_CODES = frozenset({"pipeline_error", "no_evidence", "no_content", "insufficient_evidence"})
 
 # Cooldown window default (10 minutes). The composition root can override
 # this per instance — e.g. from Settings — via the failure_cooldown param.
@@ -57,6 +60,16 @@ class StartRunUsecase:
         if report is None or report.user_id != user_id:
             msg = f"Report {report_id} not found"
             raise ValueError(msg)
+
+        # A stored window that cannot be computed would only fail the run after its
+        # first model call; refuse it before any run row exists.
+        brief = await self._report_repo.get_brief(report_id)
+        if brief is not None and brief.time_range:
+            try:
+                parse_iso_duration(brief.time_range)
+            except InvalidTimeRangeError as exc:
+                msg = f"Report {report_id} cannot run: brief field time_range is invalid. {exc}"
+                raise StartRunRejectedError(msg) from exc
 
         # The circuit breaker below only inspects the *most recent* run's
         # failure status — a pending/running run wouldn't trip it (its

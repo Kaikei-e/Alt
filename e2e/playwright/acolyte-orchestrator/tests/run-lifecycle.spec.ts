@@ -156,9 +156,9 @@ test.describe("a run that succeeds", () => {
 		// be a valid non-empty string and would break `JSON.parse` in the
 		// browser. Parsing it here is the only place that fails.
 		//
-		// Not asserted non-empty: the stub LLM returns generic text rather than
-		// acolyte's `<plan>` XML, so whether the writer emits citations depends
-		// on prompt behaviour the suite deliberately stays decoupled from.
+		// Citations are non-empty for at least one section: the stub's writer
+		// answers carry the [Sn] markers each prompt offers, and the content gate
+		// refuses to persist an analysis without one.
 		for (const section of sections) {
 			const citations: unknown = JSON.parse(section.citationsJson);
 			expect(
@@ -167,6 +167,8 @@ test.describe("a run that succeeds", () => {
 					`${section.citationsJson.slice(0, 200)}`,
 			).toBe(true);
 		}
+		const cited = sections.filter((s) => (JSON.parse(s.citationsJson) as unknown[]).length > 0);
+		expect(cited.length, "no committed section carries a citation").toBeGreaterThanOrEqual(1);
 	});
 
 	test("no active run is surfaced once the run is terminal @slow", async ({

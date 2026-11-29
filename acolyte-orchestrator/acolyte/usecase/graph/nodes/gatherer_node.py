@@ -12,21 +12,23 @@ for future CC (Convex Combination) migration.
 
 from __future__ import annotations
 
-import re
-from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 from uuid import UUID
 
 import structlog
 
+from acolyte.domain.brief import default_time_range
 from acolyte.domain.fusion import RRFFusion, ScoredHit
 from acolyte.domain.query_facet import WEAK_FACET_THRESHOLD
 from acolyte.domain.query_variant import generate_query_variants
+from acolyte.domain.time_window import TimeWindow, WindowRules, resolve_time_window
 from acolyte.port.evidence_provider import ArticleHit, EvidenceProviderError, EvidenceStatusError
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+    from datetime import datetime
+
     from acolyte.domain.fusion import FusionStrategy
-    from acolyte.port.content_store import ContentStorePort
     from acolyte.port.evidence_provider import EvidenceProviderPort
     from acolyte.port.hyde_generator import HyDEGeneratorPort
     from acolyte.usecase.graph.state import ReportGenerationState
@@ -43,38 +45,41 @@ _CJK_IDEOGRAPH_END = 0x9FFF
 _MIN_CJK_CHARS_FOR_JA = 2
 _MIN_LATIN_CHARS_FOR_EN = 3
 
-# ISO 8601 duration parser — days, hours, weeks. Minimal coverage because the
-# upstream default for weekly_briefing is ``P7D``; richer forms round-trip to
-# None so the Gatherer stays tolerant of free-text ``time_range`` values.
-_DURATION_RE = re.compile(r"^P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?)?$")
+_HYDE_FACET = "hyde"
 
 
-def _parse_duration_days(value: str | None) -> timedelta | None:
-    if not value:
-        return None
-    match = _DURATION_RE.match(value.strip())
-    if match is None:
-        return None
-    weeks = int(match.group(1) or 0)
-    days = int(match.group(2) or 0)
-    hours = int(match.group(3) or 0)
-    total = timedelta(weeks=weeks, days=days, hours=hours)
-    if total == timedelta(0):
-        return None
-    return total
+_HYDE_SECTION = "_hyde"
 
 
-def _published_after_from_brief(brief: dict, *, now: datetime | None = None) -> datetime | None:
-    """Convert ``brief.time_range`` (ISO 8601 duration) into ``now - duration``.
+def _new_entry(hit: ScoredHit | ArticleHit) -> dict:
+    return {
+        "type": "article",
+        "id": hit.article_id,
+        "title": hit.title,
+        "score": hit.score,
+        "language": hit.language,
+        "published_at": hit.published_at,
+        "snippet": hit.snippet,
+        "section_keys": [],
+        "facet_ids": [],
+    }
 
-    Returns ``None`` when the brief has no actionable duration, so
-    the gateway call skips the ``published_after`` parameter entirely.
-    """
-    duration = _parse_duration_days(brief.get("time_range"))
-    if duration is None:
-        return None
-    reference = now or datetime.now(UTC)
-    return reference - duration
+
+def _add_hit(
+    evidence_map: dict[str, dict], hit: ScoredHit | ArticleHit, section_keys: list[str], facet_id: str
+) -> None:
+    """Record a search hit, merging the sections and facet that found it into an existing entry."""
+    entry = evidence_map.get(hit.article_id)
+    if entry is None:
+        entry = _new_entry(hit)
+        evidence_map[hit.article_id] = entry
+    entry["section_keys"].extend(key for key in section_keys if key not in entry["section_keys"])
+    if facet_id not in entry["facet_ids"]:
+        entry["facet_ids"].append(facet_id)
+
+
+def _facet_id(section_key: str, index: int) -> str:
+    return f"{section_key}#{index}"
 
 
 def _detect_topic_language(topic: str) -> str:
@@ -123,7 +128,7 @@ def _build_query_pairs(
     # section key so the legacy path matches _search_by_facets' recall.
     if hyde_variant is not None:
         hyde_doc, _ = hyde_variant
-        query_pairs.append(("_hyde", hyde_doc))
+        query_pairs.append((_HYDE_SECTION, hyde_doc))
 
     return query_pairs
 
@@ -133,14 +138,16 @@ class GathererNode:
         self,
         evidence: EvidenceProviderPort,
         *,
-        content_store: ContentStorePort | None = None,
         fusion: FusionStrategy | None = None,
         hyde_generator: HyDEGeneratorPort | None = None,
+        clock: Callable[[], datetime],
+        window_rules: WindowRules,
     ) -> None:
         self._evidence = evidence
-        self._content_store = content_store
         self._fusion = fusion or RRFFusion()
         self._hyde = hyde_generator
+        self._clock = clock
+        self._window_rules = window_rules
 
     async def __call__(self, state: ReportGenerationState) -> dict:
         brief = state.get("brief") or state.get("scope") or {}
@@ -154,9 +161,19 @@ class GathererNode:
         # whichever retrieval path ends up running. ADR-000695 established
         # that Japanese→English (and vice versa) recall only works when an
         # explicit translated variant is queued alongside the original.
+        resolution = resolve_time_window(
+            time_range=brief.get("time_range"),
+            default_time_range=default_time_range(brief.get("report_type")),
+            request_text=topic,
+            now=self._clock(),
+            rules=self._window_rules,
+        )
+        if resolution.unresolved_wording:
+            logger.warning("time_window_unresolved", topic_chars=len(topic))
+        if resolution.widened:
+            logger.info("time_window_widened", min_hours=self._window_rules.min_hours)
         hyde_variant = await self._resolve_hyde_variant(topic)
-
-        published_after = _published_after_from_brief(brief)
+        window = resolution.window
         user_id = state.get("user_id")
         if not isinstance(user_id, UUID):
             return {"evidence": [], "error": "user_id UUID is required in pipeline state"}
@@ -166,33 +183,15 @@ class GathererNode:
 
         if has_facets:
             evidence_map, weak_facets, search_failed = await self._search_by_facets(
-                outline, topic, brief, hyde_variant, published_after, user_id=user_id
+                outline, topic, brief, hyde_variant, window, user_id=user_id
             )
         else:
             evidence_map, search_failed = await self._search_by_queries(
-                outline, topic, hyde_variant, published_after, user_id=user_id
+                outline, topic, hyde_variant, window, user_id=user_id
             )
             weak_facets = []
 
-        # Also search recaps with the main topic
-        recap_map: dict[str, dict] = {}
-        try:
-            recaps = await self._evidence.search_recaps(topic, limit=10)
-        except EvidenceProviderError as exc:
-            logger.warning("Gatherer: recap search failed", error=str(exc))
-            recaps = []
-
-        for r in recaps:
-            if r.recap_id not in recap_map:
-                recap_map[r.recap_id] = {
-                    "type": "recap",
-                    "id": r.recap_id,
-                    "title": r.title,
-                    "score": r.score,
-                    "section_keys": ["_global"],
-                }
-
-        evidence = list(evidence_map.values()) + list(recap_map.values())
+        evidence = list(evidence_map.values())
 
         logger.info("Gatherer completed", evidence_count=len(evidence), faceted=has_facets)
         result: dict = {"evidence": evidence, "weak_facets": weak_facets}
@@ -205,12 +204,16 @@ class GathererNode:
         query: str,
         *,
         limit: int,
-        published_after: datetime | None,
+        window: TimeWindow | None,
         user_id: UUID,
     ) -> list[ArticleHit]:
         """Call EvidenceProviderPort.search_articles with user_id and date bounds."""
         return await self._evidence.search_articles(
-            query, limit=limit, published_after=published_after, user_id=user_id
+            query,
+            limit=limit,
+            published_after=window.after if window else None,
+            published_before=window.before if window else None,
+            user_id=user_id,
         )
 
     async def _resolve_hyde_variant(self, topic: str) -> tuple[str, str] | None:
@@ -246,20 +249,58 @@ class GathererNode:
             return None
         return (hyde_doc, f"hyde_{target_lang}")
 
+    async def _search_variant(
+        self, query: str, source_label: str, window: TimeWindow | None, user_id: UUID
+    ) -> list[ScoredHit] | None:
+        """One variant search; ``None`` when the upstream rejected or failed it."""
+        try:
+            articles = await self._search_articles_bounded(query, limit=10, window=window, user_id=user_id)
+        except EvidenceStatusError as exc:
+            logger.exception(
+                "gatherer_variant_search_rejected",
+                query=query,
+                source=source_label,
+                status_code=exc.status_code,
+                response=exc.response_text,
+                error=str(exc),
+            )
+            return None
+        except EvidenceProviderError as exc:
+            logger.warning("Gatherer: variant search failed", query=query, source=source_label, error=str(exc))
+            return None
+        return [
+            ScoredHit(
+                article_id=a.article_id,
+                title=a.title,
+                tags=a.tags,
+                score=a.score,
+                source=source_label,
+                language=a.language,
+                published_at=a.published_at,
+                snippet=a.snippet,
+            )
+            for a in articles
+        ]
+
     async def _search_by_facets(  # noqa: PLR0913 — one retrieval pass: outline, topic context, query expansion and scope travel together
         self,
         outline: list[dict],
         topic: str,
         brief: dict,
         hyde_variant: tuple[str, str] | None,
-        published_after: datetime | None,
+        window: TimeWindow | None,
         user_id: UUID,
     ) -> tuple[dict[str, dict], list[dict], bool]:
-        """Search using structured QueryFacet objects from outline with multi-query RRF fusion."""
+        """Search using structured QueryFacet objects from outline with multi-query RRF fusion.
+
+        The HyDE passage does not depend on the facet, so it is searched once and its hits
+        join every faceted section as a lane of their own instead of being re-sent per facet.
+        """
         evidence_map: dict[str, dict] = {}
         weak_facets: list[dict] = []
         attempted = 0
         failed = 0
+        faceted_sections: list[str] = []
 
         for section in outline:
             section_key = section.get("key", "")
@@ -267,55 +308,21 @@ class GathererNode:
 
             if not facets:
                 continue
+            faceted_sections.append(section_key)
 
             for facet_idx, facet in enumerate(facets):
                 # Issue 7: Generate query variants for multi-query retrieval
                 variants = generate_query_variants(facet, topic, brief)
-                if hyde_variant is not None:
-                    variants = [*list(variants), hyde_variant]
 
                 ranked_lists: list[list[ScoredHit]] = []
-                total_hits = 0
 
                 for query, source_label in variants:
-                    effective_query = query or topic
-
                     attempted += 1
-                    try:
-                        articles = await self._search_articles_bounded(
-                            effective_query, limit=10, published_after=published_after, user_id=user_id
-                        )
-                        scored = [
-                            ScoredHit(
-                                article_id=a.article_id,
-                                title=a.title,
-                                tags=a.tags,
-                                score=a.score,
-                                source=source_label,
-                                language=a.language,
-                            )
-                            for a in articles
-                        ]
+                    scored = await self._search_variant(query or topic, source_label, window, user_id)
+                    if scored is None:
+                        failed += 1
+                    else:
                         ranked_lists.append(scored)
-                        total_hits += len(articles)
-                    except EvidenceStatusError as exc:
-                        failed += 1
-                        logger.exception(
-                            "gatherer_variant_search_rejected",
-                            query=effective_query,
-                            source=source_label,
-                            status_code=exc.status_code,
-                            response=exc.response_text,
-                            error=str(exc),
-                        )
-                    except EvidenceProviderError as exc:
-                        failed += 1
-                        logger.warning(
-                            "Gatherer: variant search failed",
-                            query=effective_query,
-                            source=source_label,
-                            error=str(exc),
-                        )
 
                 # Fuse results from all successful variants
                 fused = self._fusion.fuse(ranked_lists) if ranked_lists else []
@@ -334,19 +341,17 @@ class GathererNode:
                     )
 
                 for hit in fused:
-                    if hit.article_id in evidence_map:
-                        existing_keys = evidence_map[hit.article_id]["section_keys"]
-                        if section_key not in existing_keys:
-                            existing_keys.append(section_key)
-                    else:
-                        evidence_map[hit.article_id] = {
-                            "type": "article",
-                            "id": hit.article_id,
-                            "title": hit.title,
-                            "score": hit.score,
-                            "language": hit.language,
-                            "section_keys": [section_key],
-                        }
+                    _add_hit(evidence_map, hit, [section_key], _facet_id(section_key, facet_idx))
+
+        if hyde_variant is not None and faceted_sections:
+            hyde_doc, source_label = hyde_variant
+            attempted += 1
+            scored = await self._search_variant(hyde_doc, source_label, window, user_id)
+            if scored is None:
+                failed += 1
+            else:
+                for hit in self._fusion.fuse([scored]):
+                    _add_hit(evidence_map, hit, faceted_sections, _HYDE_FACET)
 
         return evidence_map, weak_facets, attempted > 0 and failed == attempted
 
@@ -355,7 +360,7 @@ class GathererNode:
         outline: list[dict],
         topic: str,
         hyde_variant: tuple[str, str] | None,
-        published_after: datetime | None,
+        window: TimeWindow | None,
         user_id: UUID,
     ) -> tuple[dict[str, dict], bool]:
         """Legacy search using plain search_queries strings."""
@@ -363,12 +368,16 @@ class GathererNode:
         attempted = 0
         failed = 0
 
+        next_facet: dict[str, int] = {}
         for section_key, query in _build_query_pairs(outline, topic, hyde_variant):
+            if section_key == _HYDE_SECTION:
+                facet_id = _HYDE_FACET
+            else:
+                facet_id = _facet_id(section_key, next_facet.get(section_key, 0))
+                next_facet[section_key] = next_facet.get(section_key, 0) + 1
             attempted += 1
             try:
-                articles = await self._search_articles_bounded(
-                    query, limit=5, published_after=published_after, user_id=user_id
-                )
+                articles = await self._search_articles_bounded(query, limit=5, window=window, user_id=user_id)
             except EvidenceStatusError as exc:
                 failed += 1
                 logger.exception(
@@ -385,18 +394,6 @@ class GathererNode:
                 articles = []
 
             for a in articles:
-                if a.article_id in evidence_map:
-                    existing_keys = evidence_map[a.article_id]["section_keys"]
-                    if section_key not in existing_keys:
-                        existing_keys.append(section_key)
-                else:
-                    evidence_map[a.article_id] = {
-                        "type": "article",
-                        "id": a.article_id,
-                        "title": a.title,
-                        "score": a.score,
-                        "language": a.language,
-                        "section_keys": [section_key],
-                    }
+                _add_hit(evidence_map, a, [section_key], facet_id)
 
         return evidence_map, attempted > 0 and failed == attempted

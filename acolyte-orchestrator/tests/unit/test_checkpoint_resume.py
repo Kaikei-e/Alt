@@ -18,6 +18,7 @@ from acolyte.port.llm_provider import LLMResponse
 from acolyte.usecase.graph.nodes.fact_normalizer_node import FactNormalizerNode, should_continue_fact_normalization
 from acolyte.usecase.graph.nodes.quote_selector_node import QuoteSelectorNode, should_continue_quote_selection
 from acolyte.usecase.graph.state import ReportGenerationState
+from tests.quote_policy import TEST_QUOTE_POLICY
 
 _fail_once_tracker: dict[str, int] = {"node_a": 0, "node_b": 0}
 EXPECTED_RETRY_CALL_COUNT = 2
@@ -157,7 +158,7 @@ async def test_incremental_quote_selector_resume_preserves_processed_articles() 
 
     class FlakyQuoteSelector(QuoteSelectorNode):
         def __init__(self) -> None:
-            super().__init__(_NoopLLM(), incremental=True)
+            super().__init__(_NoopLLM(), policy=TEST_QUOTE_POLICY, incremental=True)
             self.failed = False
             self.calls: list[str] = []
 

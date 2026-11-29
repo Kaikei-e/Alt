@@ -8,7 +8,7 @@ version = 1
 max_judgment_rules = 6
 
 [targets.acolyte-orchestrator]
-python_noqa = 215
+python_noqa = 209
 python_nosec = 30
 
 [targets."alt-backend/app"]

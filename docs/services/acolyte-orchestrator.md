@@ -35,11 +35,11 @@ flowchart TB
 
     subgraph Pipeline["LangGraph Nodes"]
         direction LR
-        Planner --> Gatherer --> Curator --> Hydrator
-        Hydrator --> Compressor --> QuoteSelector --> FactNormalizer
+        Planner --> Gatherer --> Curator --> RelevanceGuard --> Hydrator
+        Hydrator --> HydrationGuard --> Compressor --> QuoteSelector --> QuoteGuard --> FactNormalizer
         FactNormalizer --> SectionPlanner --> Writer --> Critic
         Critic -->|revise| Writer
-        Critic -->|accept| Finalizer
+        Critic -->|accept| FinalizeGuard --> Finalizer
     end
 
     subgraph External
@@ -89,7 +89,8 @@ acolyte-orchestrator/
 │   │   ├── llm_provider.py         # LLMProviderPort
 │   │   ├── evidence_provider.py    # EvidenceProviderPort
 │   │   ├── job_queue.py            # JobQueuePort
-│   │   ├── content_store.py        # ContentStorePort
+│   │   ├── article_content.py      # ArticleContentPort (full text from alt-data-hub)
+│   │   ├── relevance_scorer.py     # RelevanceScorerPort (cross-encoder scores)
 │   │   ├── hyde_generator.py       # HyDEGeneratorPort
 │   │   ├── notification_outbox.py  # NotificationOutboxPort
 │   │   └── report_evaluator.py     # ReportEvaluatorPort
@@ -102,10 +103,11 @@ acolyte-orchestrator/
 │   │   ├── vllm_gw.py              # vLLM client (LLM_PROVIDER=vllm, remote)
 │   │   ├── news_creator_hyde_gw.py # HyDE passage generation via news-creator
 │   │   ├── search_indexer_gw.py    # search-indexer gateway
+│   │   ├── datahub_article_content_gw.py # DataHubService/GetArticleContentByID (mTLS)
+│   │   ├── news_creator_rerank_gw.py # news-creator POST /v1/rerank
 │   │   ├── checkpoint_factory.py   # LangGraph checkpoint factory
 │   │   ├── memory_report_gw.py     # In-memory report repo (testing)
-│   │   ├── memory_job_gw.py        # In-memory job queue (testing)
-│   │   └── memory_content_store.py # In-memory content store
+│   │   └── memory_job_gw.py        # In-memory job queue (testing)
 │   ├── handler/
 │   │   └── connect_service.py      # AcolyteConnectService implementation
 │   ├── usecase/
@@ -124,7 +126,7 @@ acolyte-orchestrator/
 │   │   │   └── nodes/
 │   │   │       ├── planner_node.py         # Query expansion, facet extraction
 │   │   │       ├── gatherer_node.py        # Hybrid search (vector + BM25)
-│   │   │       ├── curator_node.py         # Evidence curation
+│   │   │       ├── curator_node.py         # Rerank-based curation (no LLM)
 │   │   │       ├── hydrator_node.py        # Full body fetch (top-N)
 │   │   │       ├── compressor_node.py      # Evidence compression
 │   │   │       ├── quote_selector_node.py  # Quote extraction
@@ -226,7 +228,40 @@ owner recorded on the completed report; reports without an owner are skipped.
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `NOTIFICATIONS_ENABLED` | `false` | Enable the outbox producer + relay |
-| `DATAHUB_URL` | - | `alt-data-hub` mTLS endpoint (e.g. `https://alt-data-hub:9443`); required when enabled |
+| `DATAHUB_URL` | - | `alt-data-hub` mTLS endpoint (e.g. `https://alt-data-hub:9443`); always required: the Hydrator reads full article text from it, and the notification relay shares the client |
+| `DATAHUB_TIMEOUT_MS` | `30000` | Per-call timeout of the alt-data-hub client |
+
+#### Relevance Gate and Evidence
+
+The Curator calls news-creator `POST /v1/rerank` (no LLM). The endpoint runs one CPU thread, so requests are small and sequential.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `RERANK_URL` | `https://news-creator:9443` | news-creator base URL (http or https); a malformed value fails startup |
+| `RERANK_SCORE_FLOOR` | `0.05` | Candidates scoring under this are dropped |
+| `MIN_RELEVANT_EVIDENCE` | `3` | Fewer survivors end the run as `insufficient_evidence` |
+| `CURATOR_MAX_EVIDENCE` | `10` | Articles selected per section |
+| `RERANK_BATCH_SIZE` | `8` | Candidates per request (1-16) |
+| `RERANK_MAX_CANDIDATES` | `60` | Candidates scored per tranche; a second tranche follows only when the first leaves too few survivors |
+| `RERANK_MAX_CONCURRENCY` | `1` | Concurrent rerank requests per process |
+| `RERANK_TIMEOUT_S` | `60.0` | Per-request timeout, started once the request holds its slot |
+| `RERANK_CANDIDATE_MAX_CHARS` | `300` | Title + snippet characters scored per candidate |
+| `RERANK_QUERY_MAX_CHARS` | `4096` | Query characters sent |
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `ARTICLE_BODY_MAX_CHARS` | `12000` | Article text kept per curated article |
+| `ARTICLE_FETCH_CONCURRENCY` | `4` | Concurrent alt-data-hub reads |
+| `QUOTE_MAX_CHARS` | `300` | Longest quotable sentence |
+| `QUOTE_MAX_SYMBOL_RATIO` | `0.2` | Highest share of symbols in a quotable sentence |
+| `QUOTE_PREAMBLE_MAX_CHARS` | `40` | A shorter lead-in with no number or name is not quotable |
+| `QUOTE_MIN_CHARS` / `QUOTE_FALLBACK_MIN_CHARS` | `8` / `20` | Shortest quote, and shortest sentence chosen by position alone |
+| `SECTION_MIN_LENGTH_RATIO` | `0.5` | Critic: shortest acceptable section as a share of its claims' lower length targets |
+| `RECENT_WINDOW_DAYS` | `30` | Span of "recent" without a number |
+| `TIME_WINDOW_UTC_OFFSET_HOURS` | `9` | Where a day, week, month or year starts |
+| `TIME_WINDOW_MIN_HOURS` | `24` | Shortest window taken from request wording |
+
+The window of a report comes from `time_range` (bounded ISO 8601 duration; invalid values are rejected at `CreateReport` and refused by `StartReportRun`), else the request wording, else the report type's default span.
 
 #### Legacy Report Ownership Backfill & Startup Gate
 
@@ -287,7 +322,7 @@ variable is configured (or if a mapping is incomplete), startup fails fast with
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `CHECKPOINT_ENABLED` | `false` | Enable LangGraph checkpointing |
+| `CHECKPOINT_ENABLED` | `false` | Enable LangGraph checkpointing; `RerunSection` needs it, because it reads the latest successful run's state from the checkpoint |
 
 ## API Endpoints
 
@@ -310,26 +345,26 @@ variable is configured (or if a mapping is incomplete), startup fails fast with
 | `StartReportRun` | Start generation pipeline |
 | `GetRunStatus` | Get run status and jobs |
 | `StreamRunProgress` | Stream run progress events (server-streaming) |
-| `RerunSection` | Regenerate a specific section |
+| `RerunSection` | Regenerate a section through the paragraph writer from the latest successful run's checkpoint; needs `CHECKPOINT_ENABLED=true`, refused (`failed_precondition`) while a run is active, without a successful run or checkpoint, or when the new text has no citation |
 | `DeleteReport` | Delete a report (rejected with `FAILED_PRECONDITION` while a run is active) |
 | `HealthCheck` | Health check |
 
 ## LangGraph Pipeline
 
-The report generation pipeline consists of 11 nodes:
+The report generation pipeline consists of 11 nodes and 4 guards (`relevance_guard`, `hydration_guard`, `quote_guard`, `finalize_guard`) that end a run with a failure code instead of spending inference on nothing. The run failure codes (`no_evidence`, `insufficient_evidence`, `rerank_failed`, `evidence_hydrate_failed`, `no_content`, `quality_gate_failed`, `pipeline_error`, `pipeline_crashed`) are described in `docs/features/acolyte/data-flow.md`.
 
 | Node | Role |
 |------|------|
 | **Planner** | Query expansion, facet extraction from brief |
 | **Gatherer** | Hybrid search (vector + BM25) with RRF fusion |
-| **Curator** | Evidence curation and ranking |
-| **Hydrator** | Fetch full article bodies (top-N) |
+| **Curator** | Cross-encoder relevance scoring of title + snippet; no LLM |
+| **Hydrator** | Read full article text from alt-data-hub (curated articles only) |
 | **Compressor** | Compress evidence to fit context window |
 | **QuoteSelector** | Extract key quotes with source tracking |
 | **FactNormalizer** | Normalize facts across sources |
 | **SectionPlanner** | Plan section structure with claim contracts |
 | **Writer** | Claim-based paragraph generation with citations |
-| **Critic** | Quality feedback, triggers revision loop (max 3) |
+| **Critic** | Drops duplicate claims, one rewrite per paragraph, content gate; triggers revision loop (max 3) |
 | **Finalizer** | Persist to database, bump version |
 
 ### Pipeline Checkpointing
@@ -348,9 +383,11 @@ to replay is a per-pipeline judgment call, not a safe default to guess at boot.
 An operator resumes a specific run with `scripts/resume_run.py --run-id <uuid>`,
 which reuses the deterministic thread_id so the checkpointer picks up from the
 last successful super-step. Resume always replays the current node from its
-start (checkpoints are saved only at node boundaries), and a resumed process's
-in-memory content-store cache starts empty, so a checkpoint that resumed past
-the gatherer will hydrate 0/N articles and abort at the hydration guard.
+start (checkpoints are saved only at node boundaries). Article text is read
+from alt-data-hub when the hydrator runs, so a resumed process needs
+`DATAHUB_URL` and the mTLS material, like the service. A checkpoint written
+before the Curator kept search snippets cannot be scored again and ends as
+`rerank_failed`: start a new run.
 
 ## Health Check
 
@@ -381,7 +418,7 @@ grpcurl -plaintext localhost:8090 alt.acolyte.v1.AcolyteService/HealthCheck
 | `news-creator` | Default LLM inference plane (local Ollama proxy); `LLM_PROVIDER=vllm` routes to a remote vLLM server instead |
 | `search-indexer` | Evidence retrieval (hybrid search) |
 | `alt-butterfly-facade` | BFF routing to Acolyte API (only allowed mTLS peer by default) |
-| `alt-data-hub` | Notification relay target (`EnqueueNotification`, mTLS) when `NOTIFICATIONS_ENABLED=true` |
+| `alt-data-hub` | Full article text for the Hydrator (`GetArticleContentByID`, mTLS, always); notification relay target (`EnqueueNotification`) when `NOTIFICATIONS_ENABLED=true` |
 
 ## Development
 

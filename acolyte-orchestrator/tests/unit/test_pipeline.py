@@ -11,8 +11,7 @@ import pytest
 from acolyte.domain.brief import ReportBrief
 from acolyte.domain.quote_selection import FactNormalizerOutput, QuoteSelectorOutput
 from acolyte.domain.report import ChangeItem, Report, ReportSection, ReportVersion, SectionVersion
-from acolyte.gateway.memory_content_store import MemoryContentStore
-from acolyte.port.evidence_provider import ArticleHit, RecapHit
+from acolyte.port.evidence_provider import ArticleHit
 from acolyte.port.llm_provider import LLMResponse
 from acolyte.usecase.graph.nodes.critic_node import should_revise
 from acolyte.usecase.graph.nodes.planner_node import PlannerNode
@@ -20,6 +19,9 @@ from acolyte.usecase.graph.nodes.quote_selector_node import QuoteSelectorNode
 from acolyte.usecase.graph.nodes.writer_node import WriterNode
 from acolyte.usecase.graph.report_graph import build_report_graph
 from tests.conftest import TEST_USER_ID
+from tests.curation_deps import curation_deps
+from tests.fake_article_content import FakeArticleContent
+from tests.quote_policy import TEST_QUOTE_POLICY
 
 PLANNER_NUM_PREDICT = 1024
 
@@ -200,15 +202,6 @@ class FakeEvidence:
             ArticleHit(article_id="art-1", title="Test Article", tags=["AI"], score=0.9),
         ]
 
-    async def fetch_article_metadata(self, article_ids: list[str]) -> list:
-        return []
-
-    async def fetch_article_body(self, article_id: str) -> str:
-        return "Article body text."
-
-    async def search_recaps(self, query: str, *, limit: int = 10) -> list[RecapHit]:
-        return [RecapHit(recap_id="recap-1", title="Test Recap", score=0.8)]
-
 
 class FakeReportRepo:
     def __init__(self) -> None:
@@ -387,10 +380,9 @@ async def test_full_pipeline_produces_version() -> None:
     repo = FakeReportRepo()
 
     report = await repo.create_report("Test Report", "weekly_briefing", user_id=TEST_USER_ID)
-    content_store = MemoryContentStore()
-    await content_store.store("art-1", "Full article body about AI trends.")
+    article_content = FakeArticleContent({"art-1": "Full article body about AI trends."})
 
-    graph = build_report_graph(llm, evidence, repo, content_store=content_store)
+    graph = build_report_graph(llm, evidence, repo, **curation_deps(article_content=article_content))
 
     result = await graph.ainvoke(
         {
@@ -408,19 +400,19 @@ async def test_full_pipeline_produces_version() -> None:
 
 
 @pytest.mark.asyncio
-async def test_full_pipeline_with_content_store_hydrates_evidence() -> None:
-    """Pipeline with content_store wires hydrator, extractor, and section_planner nodes."""
+async def test_full_pipeline_with_article_content_hydrates_evidence() -> None:
+    """Pipeline with article_content wires hydrator, extractor, and section_planner nodes."""
     llm = FakeLLM()
     evidence = FakeEvidence()
     repo = FakeReportRepo()
-    content_store = MemoryContentStore()
+    article_content = FakeArticleContent()
 
-    # Pre-populate content store (simulating search_indexer storing content)
-    await content_store.store("art-1", "Full article body about AI trends.")
+    # alt-data-hub serves this body
+    article_content.bodies["art-1"] = "Full article body about AI trends."
 
     report = await repo.create_report("Test Report", "weekly_briefing", user_id=TEST_USER_ID)
 
-    graph = build_report_graph(llm, evidence, repo, content_store=content_store)
+    graph = build_report_graph(llm, evidence, repo, **curation_deps(article_content=article_content))
 
     result = await graph.ainvoke(
         {
@@ -441,18 +433,18 @@ async def test_full_pipeline_with_content_store_hydrates_evidence() -> None:
 
 
 @pytest.mark.asyncio
-async def test_full_pipeline_with_content_store_produces_citations() -> None:
-    """Pipeline with content_store produces section_citations via claim_plans."""
+async def test_full_pipeline_with_article_content_produces_citations() -> None:
+    """Pipeline with article_content produces section_citations via claim_plans."""
     llm = FakeLLM()
     evidence = FakeEvidence()
     repo = FakeReportRepo()
-    content_store = MemoryContentStore()
+    article_content = FakeArticleContent()
 
-    await content_store.store("art-1", "Full article body about AI trends.")
+    article_content.bodies["art-1"] = "Full article body about AI trends."
 
     report = await repo.create_report("Test Report", "weekly_briefing", user_id=TEST_USER_ID)
 
-    graph = build_report_graph(llm, evidence, repo, content_store=content_store)
+    graph = build_report_graph(llm, evidence, repo, **curation_deps(article_content=article_content))
 
     result = await graph.ainvoke(
         {
@@ -483,43 +475,18 @@ async def test_full_pipeline_with_content_store_produces_citations() -> None:
 
 
 @pytest.mark.asyncio
-async def test_full_pipeline_without_content_store_fails_loudly_at_the_writer() -> None:
-    """Without a content store no claim plans exist; the writer must not invent a whole-section body."""
-    llm = FakeLLM()
-    evidence = FakeEvidence()
-    repo = FakeReportRepo()
-
-    report = await repo.create_report("Test Report", "weekly_briefing", user_id=TEST_USER_ID)
-
-    graph = build_report_graph(llm, evidence, repo)
-
-    with pytest.raises(RuntimeError, match="claim_plans"):
-        await graph.ainvoke(
-            {
-                "report_id": str(report.report_id),
-                "run_id": str(uuid4()),
-                "brief": {"topic": "AI trends 2026"},
-                "revision_count": 0,
-                "user_id": TEST_USER_ID,
-            }
-        )
-
-    assert repo.reports[report.report_id].current_version == 0
-
-
-@pytest.mark.asyncio
 async def test_full_pipeline_conclusion_uses_analysis_claims() -> None:
-    """With content_store, conclusion section_planner uses analysis claims, not raw facts."""
+    """With article_content, conclusion section_planner uses analysis claims, not raw facts."""
     llm = FakeLLM()
     evidence = FakeEvidence()
     repo = FakeReportRepo()
-    content_store = MemoryContentStore()
+    article_content = FakeArticleContent()
 
-    await content_store.store("art-1", "Full article body about AI trends.")
+    article_content.bodies["art-1"] = "Full article body about AI trends."
 
     report = await repo.create_report("Test Report", "weekly_briefing", user_id=TEST_USER_ID)
 
-    graph = build_report_graph(llm, evidence, repo, content_store=content_store)
+    graph = build_report_graph(llm, evidence, repo, **curation_deps(article_content=article_content))
 
     result = await graph.ainvoke(
         {
@@ -549,13 +516,13 @@ async def test_full_pipeline_es_uses_accepted_claims() -> None:
     llm = FakeLLM()
     evidence = FakeEvidence()
     repo = FakeReportRepo()
-    content_store = MemoryContentStore()
+    article_content = FakeArticleContent()
 
-    await content_store.store("art-1", "Full article body about AI trends.")
+    article_content.bodies["art-1"] = "Full article body about AI trends."
 
     report = await repo.create_report("Test Report", "weekly_briefing", user_id=TEST_USER_ID)
 
-    graph = build_report_graph(llm, evidence, repo, content_store=content_store)
+    graph = build_report_graph(llm, evidence, repo, **curation_deps(article_content=article_content))
 
     result = await graph.ainvoke(
         {
@@ -603,7 +570,7 @@ async def test_planner_uses_num_predict_1024() -> None:
 async def test_quote_selector_uses_heuristic_primary() -> None:
     """QuoteSelector uses heuristic primary and does NOT call LLM when body matches queries."""
     llm = FakeLLM()
-    node = QuoteSelectorNode(llm)
+    node = QuoteSelectorNode(llm, policy=TEST_QUOTE_POLICY)
 
     state = {
         "curated_by_section": {"analysis": [{"id": "art-1", "title": "Test Article"}]},
@@ -625,14 +592,14 @@ async def test_full_pipeline_compresses_evidence_before_extraction() -> None:
     llm = FakeLLM()
     evidence = FakeEvidence()
     repo = FakeReportRepo()
-    content_store = MemoryContentStore()
+    article_content = FakeArticleContent()
 
     # Long body with repeated relevant content — should be compressed
     long_body = "Important AI trend: spending hit $100B in 2026. " * 50  # ~2450 chars
-    await content_store.store("art-1", long_body)
+    article_content.bodies["art-1"] = long_body
 
     report = await repo.create_report("Test Report", "weekly_briefing", user_id=TEST_USER_ID)
-    graph = build_report_graph(llm, evidence, repo, content_store=content_store)
+    graph = build_report_graph(llm, evidence, repo, **curation_deps(article_content=article_content))
 
     result = await graph.ainvoke(
         {

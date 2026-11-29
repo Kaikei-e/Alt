@@ -1,0 +1,105 @@
+[
+  {
+    "id": "6f1a2f7e-1f1e-4c2a-9a3e-5b6c7d8e9f01",
+    "title": "AI infrastructure trends in GPU cluster scaling",
+    "content": "サンプルクラウド社は2026年度にGPUクラスタの増設投資を前年の2倍に拡大すると発表した。同社は新しい学習用クラスタで1拠点あたり3万基のアクセラレータを束ねる計画を示した。増設の主因は大規模言語モデルの学習需要であり、推論向けの専用クラスタも並行して整備する。調達部門は納期の長期化を見込み、2027年分の部材を早期に確保したと説明している。",
+    "tags": [
+      "ai",
+      "infrastructure",
+      "trends",
+      "gpu"
+    ],
+    "user_id": "00000000-0000-0000-0000-000000000001",
+    "language": "ja"
+  },
+  {
+    "id": "6f1a2f7e-1f1e-4c2a-9a3e-5b6c7d8e9f02",
+    "title": "Power and cooling trends shaping AI infrastructure",
+    "content": "高密度なAIクラスタでは、ラック当たりの電力が100キロワットを超える設計が標準になりつつある。エグザンプルデータ社は空冷から液冷への移行を進め、冷却に使う電力を約30%削減したと報告した。電力契約の確保が新規拠点の最大の制約となり、再生可能エネルギーとの長期契約が増えている。排熱を地域の暖房に再利用する取り組みも複数の都市で始まっている。",
+    "tags": [
+      "ai",
+      "infrastructure",
+      "trends",
+      "data-center",
+      "cooling"
+    ],
+    "user_id": "00000000-0000-0000-0000-000000000001",
+    "language": "ja"
+  },
+  {
+    "id": "6f1a2f7e-1f1e-4c2a-9a3e-5b6c7d8e9f03",
+    "title": "Network fabric trends inside modern AI infrastructure",
+    "content": "数万基のアクセラレータを結ぶネットワークでは、帯域よりも尾部遅延の抑制が課題になっている。サンプルネットワークス社は800ギガビット級のスイッチを投入し、輻輳制御を標準機能として組み込んだ。クラスタ内の通信を光配線に置き換える設計が増え、消費電力の低減にもつながっている。運用側は障害の切り分けを自動化するため、経路ごとの遅延を常時計測する仕組みを導入している。",
+    "tags": [
+      "ai",
+      "infrastructure",
+      "trends",
+      "networking"
+    ],
+    "user_id": "00000000-0000-0000-0000-000000000001",
+    "language": "ja"
+  },
+  {
+    "id": "6f1a2f7e-1f1e-4c2a-9a3e-5b6c7d8e9f04",
+    "title": "Supply chain trends behind the AI infrastructure buildout",
+    "content": "先端パッケージングの生産能力が不足し、アクセラレータの出荷は2026年も供給制約を受けている。エグザンプルセミコン社は高帯域メモリの専用ラインを増設し、年内に生産量を1.5倍にする計画である。部材の調達先を複数地域に分散させる動きが広がり、在庫を厚めに持つ契約が一般化している。供給の逼迫は価格にも表れており、一部の構成では納期が半年を超えている。",
+    "tags": [
+      "ai",
+      "infrastructure",
+      "trends",
+      "supply-chain"
+    ],
+    "user_id": "00000000-0000-0000-0000-000000000001",
+    "language": "ja"
+  },
+  {
+    "id": "6f1a2f7e-1f1e-4c2a-9a3e-5b6c7d8e9f05",
+    "title": "AI infrastructure trends in inference serving and utilization",
+    "content": "推論向けの基盤では、稼働率を高めるためにリクエストの動的なバッチ化が広く使われている。サンプルAI社は同一クラスタで学習と推論を切り替えて運用し、遊休時間を40%短縮したと述べた。小型モデルを前段に置いて難しい問い合わせだけを大型モデルへ回す構成が、費用対効果の面で支持を集めている。利用者の待ち時間を一定に保つため、容量計画を需要予測と連動させる企業が増えている。",
+    "tags": [
+      "ai",
+      "infrastructure",
+      "trends",
+      "inference"
+    ],
+    "user_id": "00000000-0000-0000-0000-000000000001",
+    "language": "ja"
+  },
+  {
+    "id": "6f1a2f7e-1f1e-4c2a-9a3e-5b6c7d8e9f06",
+    "title": "AI infrastructure trends in storage and data pipelines",
+    "content": "学習データの前処理を担うストレージ層が、GPUの待ち時間を左右する要因として注目されている。エグザンプルストレージ社は並列ファイルシステムを刷新し、読み出しの持続帯域を2倍に引き上げた。データの重複排除と品質フィルタを取り込み時に行い、学習に使うデータ量を3割減らす事例が報告されている。チェックポイントの保存間隔を短縮し、障害時の再計算コストを抑える運用が一般的になっている。",
+    "tags": [
+      "ai",
+      "infrastructure",
+      "trends",
+      "storage"
+    ],
+    "user_id": "00000000-0000-0000-0000-000000000001",
+    "language": "ja"
+  },
+  {
+    "id": "6f1a2f7e-1f1e-4c2a-9a3e-5b6c7d8e9f07",
+    "title": "AI infrastructure trends in regional capacity planning",
+    "content": "サンプル電力会社は地方の変電設備を増強し、AI向けの大口需要に対応する計画を公表した。拠点選定では電力の確保と冷却水の入手性が、通信の近接性より優先される傾向が強まっている。",
+    "tags": [
+      "ai",
+      "infrastructure",
+      "trends",
+      "capacity"
+    ],
+    "user_id": "00000000-0000-0000-0000-000000000002",
+    "language": "ja"
+  },
+  {
+    "id": "6f1a2f7e-1f1e-4c2a-9a3e-5b6c7d8e9f08",
+    "title": "Rust borrow checker in depth",
+    "content": "借用検査器は、可変参照が別名を持つプログラムをコンパイル時に拒否する。所有権の移動と借用の規則を理解すると、データ競合を型で防げる。",
+    "tags": [
+      "rust",
+      "ownership"
+    ],
+    "user_id": "00000000-0000-0000-0000-000000000002",
+    "language": "ja"
+  }
+]

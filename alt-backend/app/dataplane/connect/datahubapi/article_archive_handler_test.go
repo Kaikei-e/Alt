@@ -362,6 +362,21 @@ func TestGetArticleContentByID(t *testing.T) {
 	assert.Equal(t, userID, *f.read.gotUser)
 }
 
+// An article the user does not own is "not found", not a failure: the read port
+// answers (nil, nil) and the response carries no article, which is what
+// acolyte-orchestrator's gateway turns into a per-article error.
+func TestGetArticleContentByID_NotOwnedAnswersAnUnsetArticle(t *testing.T) {
+	userID := uuid.MustParse("33333333-3333-4333-8333-333333333333")
+	h, _ := newArticleHandler(articleFakes{read: &fakeArticleReadPort{content: nil}})
+
+	resp, err := h.GetArticleContentByID(context.Background(), connect.NewRequest(&datahubv1.GetArticleContentByIDRequest{
+		ArticleId: "someone-elses-article",
+		UserId:    userID.String(),
+	}))
+	require.NoError(t, err)
+	assert.Nil(t, resp.Msg.GetArticle())
+}
+
 func TestGetArticleContentByID_RequiresUser(t *testing.T) {
 	tests := []struct {
 		name   string

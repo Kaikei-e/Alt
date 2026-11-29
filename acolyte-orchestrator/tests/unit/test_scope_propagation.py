@@ -11,11 +11,12 @@ import pytest
 
 from acolyte.domain.brief import ReportBrief
 from acolyte.domain.report import ChangeItem, Report, ReportSection, ReportVersion, SectionVersion
-from acolyte.gateway.memory_content_store import MemoryContentStore
-from acolyte.port.evidence_provider import ArticleHit, ArticleMetadata, RecapHit
+from acolyte.port.evidence_provider import ArticleHit
 from acolyte.port.llm_provider import LLMResponse
 from acolyte.usecase.graph.report_graph import build_report_graph
 from tests.conftest import TEST_USER_ID
+from tests.curation_deps import curation_deps
+from tests.fake_article_content import FakeArticleContent
 
 
 class FakeLLM:
@@ -57,20 +58,9 @@ class FakeEvidence:
     ) -> list[ArticleHit]:
         return [ArticleHit(article_id="art-1", title="Test", tags=["AI"], score=0.9)]
 
-    async def fetch_article_metadata(self, article_ids: list[str]) -> list[ArticleMetadata]:
-        return []
 
-    async def fetch_article_body(self, article_id: str) -> str:
-        return "Body."
-
-    async def search_recaps(self, query: str, *, limit: int = 10) -> list[RecapHit]:
-        return []
-
-
-async def _store_with_article() -> MemoryContentStore:
-    store = MemoryContentStore()
-    await store.store("art-1", "Full article body about AI semiconductor supply chains.")
-    return store
+def _article_content() -> FakeArticleContent:
+    return FakeArticleContent({"art-1": "Full article body about AI semiconductor supply chains."})
 
 
 class FakeReportRepo:
@@ -190,7 +180,7 @@ async def test_pipeline_with_valid_brief_succeeds() -> None:
     brief = ReportBrief.from_scope({"topic": "AI semiconductor supply chain"}, "weekly_briefing")
     await repo.create_brief(report.report_id, brief)
 
-    graph = build_report_graph(FakeLLM(), FakeEvidence(), repo, content_store=await _store_with_article())
+    graph = build_report_graph(FakeLLM(), FakeEvidence(), repo, **curation_deps(article_content=_article_content()))
     result = await graph.ainvoke(
         {
             "report_id": str(report.report_id),
@@ -213,7 +203,7 @@ async def test_pipeline_scope_snapshot_preserved() -> None:
     brief = ReportBrief.from_scope({"topic": "AI semiconductor"}, "weekly_briefing")
     await repo.create_brief(report.report_id, brief)
 
-    graph = build_report_graph(FakeLLM(), FakeEvidence(), repo, content_store=await _store_with_article())
+    graph = build_report_graph(FakeLLM(), FakeEvidence(), repo, **curation_deps(article_content=_article_content()))
     await graph.ainvoke(
         {
             "report_id": str(report.report_id),

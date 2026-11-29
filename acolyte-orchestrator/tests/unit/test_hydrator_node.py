@@ -1,124 +1,189 @@
-"""Unit tests for hydrator node — top-N body fetch from ContentStore (Phase 2)."""
+"""Unit tests for the hydrator node: full article text from alt-data-hub."""
 
 from __future__ import annotations
 
+import asyncio
+from uuid import UUID, uuid4
+
 import pytest
+from structlog.testing import capture_logs
 
-from acolyte.gateway.memory_content_store import MemoryContentStore
+from acolyte.port.article_content import ArticleContent
 from acolyte.usecase.graph.nodes.hydrator_node import HydratorNode
+from tests.fake_article_content import FakeArticleContent
+
+MAX_BODY_CHARS = 100
+USER_ID = uuid4()
+MAX_CONCURRENCY = 3
+
+
+def _node(content: FakeArticleContent, *, max_body_chars: int = MAX_BODY_CHARS) -> HydratorNode:
+    return HydratorNode(content, max_body_chars=max_body_chars, concurrency=2)
+
+
+def _article(article_id: str) -> dict:
+    return {"type": "article", "id": article_id, "title": article_id, "score": 0.9}
 
 
 @pytest.mark.asyncio
-async def test_hydrator_fetches_curated_bodies() -> None:
-    """Hydrator should fetch body text for all curated article IDs."""
-    content_store = MemoryContentStore()
-    await content_store.store("art-1", "Full body of article 1.")
-    await content_store.store("art-2", "Full body of article 2.")
+async def test_fetches_bodies_for_the_acting_user_and_strips_html() -> None:
+    content = FakeArticleContent({"art-1": "<p>Body one.</p>", "art-2": "<div>Body two.</div>"})
 
-    node = HydratorNode(content_store)
-    result = await node(
+    result = await _node(content)(
+        {"user_id": USER_ID, "curated_by_section": {"s": [_article("art-1"), _article("art-2")]}}
+    )
+
+    assert result["hydrated_evidence"] == {"art-1": "Body one.", "art-2": "Body two."}
+    assert {uid for _, uid in content.calls} == {USER_ID}
+
+
+@pytest.mark.asyncio
+async def test_body_is_capped_after_html_is_stripped() -> None:
+    content = FakeArticleContent({"art-1": "<p>" + "a" * 1000 + "</p>"})
+
+    result = await _node(content)({"user_id": USER_ID, "curated_by_section": {"s": [_article("art-1")]}})
+
+    assert len(result["hydrated_evidence"]["art-1"]) == MAX_BODY_CHARS
+
+
+@pytest.mark.asyncio
+async def test_same_article_in_two_sections_is_fetched_once() -> None:
+    content = FakeArticleContent({"art-1": "Body."})
+
+    await _node(content)(
+        {"user_id": USER_ID, "curated_by_section": {"a": [_article("art-1")], "b": [_article("art-1")]}}
+    )
+
+    assert [aid for aid, _ in content.calls] == ["art-1"]
+
+
+@pytest.mark.asyncio
+async def test_recaps_are_not_fetched() -> None:
+    content = FakeArticleContent({"art-1": "Body."})
+
+    result = await _node(content)(
         {
-            "curated_by_section": {
-                "market": [
-                    {"type": "article", "id": "art-1", "title": "A1", "score": 0.9},
-                    {"type": "article", "id": "art-2", "title": "A2", "score": 0.8},
-                ],
-            },
+            "user_id": USER_ID,
+            "curated_by_section": {"s": [_article("art-1"), {"type": "recap", "id": "recap-1", "title": "R"}]},
         }
     )
 
-    assert "hydrated_evidence" in result
-    assert result["hydrated_evidence"]["art-1"] == "Full body of article 1."
-    assert result["hydrated_evidence"]["art-2"] == "Full body of article 2."
+    assert list(result["hydrated_evidence"]) == ["art-1"]
 
 
 @pytest.mark.asyncio
-async def test_hydrator_skips_missing_content() -> None:
-    """Hydrator should skip articles with no content in store."""
-    content_store = MemoryContentStore()
-    await content_store.store("art-1", "Has body.")
+async def test_failed_article_is_removed_from_evidence_and_logged() -> None:
+    content = FakeArticleContent({"art-1": "Body."}, failing={"art-2"})
+    state = {
+        "user_id": USER_ID,
+        "curated_by_section": {"s": [_article("art-1"), _article("art-2")]},
+        "curated": [_article("art-1"), _article("art-2")],
+    }
 
-    node = HydratorNode(content_store)
-    result = await node(
-        {
-            "curated_by_section": {
-                "market": [
-                    {"type": "article", "id": "art-1", "title": "A1", "score": 0.9},
-                    {"type": "article", "id": "art-missing", "title": "Missing", "score": 0.5},
-                ],
-            },
-        }
-    )
+    with capture_logs() as logs:
+        result = await _node(content)(state)
 
-    assert "art-1" in result["hydrated_evidence"]
-    assert "art-missing" not in result["hydrated_evidence"]
+    assert list(result["hydrated_evidence"]) == ["art-1"]
+    assert [i["id"] for i in result["curated_by_section"]["s"]] == ["art-1"]
+    assert [i["id"] for i in result["curated"]] == ["art-1"]
+    failed = [e for e in logs if e["event"] == "article_hydrate_failed"]
+    assert [e["article_id"] for e in failed] == ["art-2"]
+    assert failed[0]["log_level"] == "warning"
 
 
 @pytest.mark.asyncio
-async def test_hydrator_deduplicates_across_sections() -> None:
-    """Same article_id in multiple sections should only be fetched once."""
-    content_store = MemoryContentStore()
-    await content_store.store("art-shared", "Shared body.")
+async def test_article_with_empty_text_is_removed_and_logged() -> None:
+    content = FakeArticleContent({"art-1": "Body.", "art-2": "<p>  </p>"})
 
-    node = HydratorNode(content_store)
-    result = await node(
-        {
-            "curated_by_section": {
-                "market": [{"type": "article", "id": "art-shared", "title": "S", "score": 0.9}],
-                "tech": [{"type": "article", "id": "art-shared", "title": "S", "score": 0.9}],
-            },
-        }
-    )
+    with capture_logs() as logs:
+        result = await _node(content)(
+            {"user_id": USER_ID, "curated_by_section": {"s": [_article("art-1"), _article("art-2")]}}
+        )
 
-    assert result["hydrated_evidence"]["art-shared"] == "Shared body."
+    assert list(result["hydrated_evidence"]) == ["art-1"]
+    (failed,) = [e for e in logs if e["event"] == "article_hydrate_failed"]
+    assert failed["article_id"] == "art-2"
+    assert failed["raw_chars"] == len("<p>  </p>")
+    assert "empty" in failed["reason"]
 
 
 @pytest.mark.asyncio
-async def test_hydrator_skips_recap_type() -> None:
-    """Hydrator should only fetch articles, not recaps."""
-    content_store = MemoryContentStore()
-    await content_store.store("art-1", "Article body.")
+async def test_when_every_fetch_fails_the_evidence_is_left_for_the_guard() -> None:
+    content = FakeArticleContent(failing={"art-1", "art-2"})
+    state = {"user_id": USER_ID, "curated_by_section": {"s": [_article("art-1"), _article("art-2")]}}
 
-    node = HydratorNode(content_store)
-    result = await node(
-        {
-            "curated_by_section": {
-                "market": [
-                    {"type": "article", "id": "art-1", "title": "A1", "score": 0.9},
-                    {"type": "recap", "id": "recap-1", "title": "Recap", "score": 0.8},
-                ],
-            },
-        }
-    )
+    result = await _node(content)(state)
 
-    assert "art-1" in result["hydrated_evidence"]
-    assert "recap-1" not in result["hydrated_evidence"]
+    assert result == {"hydrated_evidence": {}}
 
 
 @pytest.mark.asyncio
-async def test_hydrator_empty_curated_returns_empty() -> None:
-    """When curated_by_section is empty, hydrated_evidence should be empty."""
-    content_store = MemoryContentStore()
-    node = HydratorNode(content_store)
+async def test_no_articles_means_no_fetch_and_no_user_requirement() -> None:
+    content = FakeArticleContent()
 
-    result = await node({"curated_by_section": {}})
-    assert result["hydrated_evidence"] == {}
+    result = await _node(content)({"curated_by_section": {}})
+
+    assert result == {"hydrated_evidence": {}}
+    assert content.calls == []
 
 
 @pytest.mark.asyncio
-async def test_hydrator_fallback_from_curated_key() -> None:
-    """When curated_by_section is absent, hydrator should use curated as fallback."""
-    content_store = MemoryContentStore()
-    await content_store.store("art-1", "Body from curated fallback.")
+async def test_missing_user_id_is_an_error_not_a_skip() -> None:
+    content = FakeArticleContent({"art-1": "Body."})
 
-    node = HydratorNode(content_store)
-    result = await node(
-        {
-            "curated": [
-                {"type": "article", "id": "art-1", "title": "A1", "score": 0.9},
-            ],
-        }
-    )
+    with pytest.raises(TypeError, match="user_id"):
+        await _node(content)({"curated_by_section": {"s": [_article("art-1")]}})
 
-    assert "art-1" in result["hydrated_evidence"]
-    assert result["hydrated_evidence"]["art-1"] == "Body from curated fallback."
+
+@pytest.mark.asyncio
+async def test_falls_back_to_flat_curated_list() -> None:
+    content = FakeArticleContent({"art-1": "Body."})
+
+    result = await _node(content)({"user_id": USER_ID, "curated": [_article("art-1")]})
+
+    assert result["hydrated_evidence"] == {"art-1": "Body."}
+
+
+@pytest.mark.asyncio
+async def test_body_over_the_cap_is_cut_at_a_sentence_and_the_cut_is_logged() -> None:
+    body = "<p>" + "First sentence here. " + "Second sentence here. " + "Third sentence goes on and on." + "</p>"
+    content = FakeArticleContent({"art-1": body})
+
+    with capture_logs() as logs:
+        result = await _node(content, max_body_chars=50)(
+            {"user_id": USER_ID, "curated_by_section": {"s": [_article("art-1")]}}
+        )
+
+    assert result["hydrated_evidence"]["art-1"] == "First sentence here. Second sentence here."
+    (cut,) = [e for e in logs if e["event"] == "article_body_truncated"]
+    assert cut["article_id"] == "art-1"
+    assert cut["kept_chars"] == len("First sentence here. Second sentence here.")
+    assert cut["original_chars"] > cut["kept_chars"]
+
+
+class _SlowContent(FakeArticleContent):
+    def __init__(self, bodies: dict[str, str]) -> None:
+        super().__init__(bodies)
+        self.in_flight = 0
+        self.max_in_flight = 0
+
+    async def fetch_content(self, article_id: str, user_id: UUID) -> ArticleContent:
+        self.in_flight += 1
+        self.max_in_flight = max(self.max_in_flight, self.in_flight)
+        try:
+            await asyncio.sleep(0.01)
+            return await super().fetch_content(article_id, user_id)
+        finally:
+            self.in_flight -= 1
+
+
+@pytest.mark.asyncio
+async def test_fetch_concurrency_is_bounded() -> None:
+    ids = [f"art-{i}" for i in range(8)]
+    content = _SlowContent(dict.fromkeys(ids, "Body."))
+    node = HydratorNode(content, max_body_chars=MAX_BODY_CHARS, concurrency=MAX_CONCURRENCY)
+
+    result = await node({"user_id": USER_ID, "curated_by_section": {"s": [_article(i) for i in ids]}})
+
+    assert len(result["hydrated_evidence"]) == len(ids)
+    assert content.max_in_flight == MAX_CONCURRENCY

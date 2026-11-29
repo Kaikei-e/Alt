@@ -23,8 +23,8 @@ def _language_of(item: dict) -> str:
     return str(value)
 
 
-def _score_of(item: dict) -> float:
-    raw = item.get("score", 0.0)
+def _score_of(item: dict, key: str = "score") -> float:
+    raw = item.get(key, 0.0)
     try:
         return float(raw)
     except TypeError, ValueError:
@@ -39,12 +39,15 @@ def rebalance_by_language(
     curated: list[dict],
     pool: Iterable[dict],
     quota: dict[str, float] | None,
+    *,
+    score_key: str = "score",
 ) -> list[dict]:
     """Swap under-represented language items in after the LLM ranking step.
 
     - ``curated``: list already selected by the curator (preserves order).
     - ``pool``: the full candidate set the curator chose from. May contain the
       curated items themselves.
+    - ``score_key``: the item field that ranks replacements and the items they displace.
     - ``quota``: ``{language_code: min_share}``; 0.0 disables enforcement for
       that code. ``None`` applies the default ``{"en": 0.2}`` — a *new* dict
       per call so callers never share a mutable default.
@@ -77,14 +80,14 @@ def rebalance_by_language(
 
         candidates = sorted(
             (item for item in pool if item.get("id") not in curated_ids and _language_of(item) == language),
-            key=_score_of,
+            key=lambda item: _score_of(item, score_key),
             reverse=True,
         )
         deficit = required - current
         for _ in range(deficit):
             if not candidates:
                 break
-            weakest_idx = _find_weakest_index_not_in_language(result, language)
+            weakest_idx = _find_weakest_index_not_in_language(result, language, score_key)
             if weakest_idx is None:
                 break
             replacement = candidates.pop(0)
@@ -98,7 +101,7 @@ def rebalance_by_language(
     return result
 
 
-def _find_weakest_index_not_in_language(items: list[dict], protected_language: str) -> int | None:
+def _find_weakest_index_not_in_language(items: list[dict], protected_language: str, score_key: str) -> int | None:
     """Return the index of the lowest-scored item *not* in ``protected_language``.
 
     Items with missing ``language`` (treated as ``und``) are preferred first to
@@ -110,7 +113,7 @@ def _find_weakest_index_not_in_language(items: list[dict], protected_language: s
         lang = _language_of(item)
         if lang == protected_language:
             continue
-        pair = (_score_of(item), idx)
+        pair = (_score_of(item, score_key), idx)
         if lang == _UND:
             und_candidates.append(pair)
         else:

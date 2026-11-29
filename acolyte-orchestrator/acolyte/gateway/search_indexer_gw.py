@@ -6,8 +6,8 @@ Response schema: {query: str, hits: [{id, title, content, tags, score, published
 Note: search-indexer does NOT return url.
 score is Meilisearch _rankingScore (0.0-1.0).
 
-Content from search results is stored in ContentStore (not in ArticleHit)
-to follow the 'Fetch metadata first, body only for top-N' rule.
+The cropped content of each hit travels on the ArticleHit as its snippet; the
+article text itself is read from alt-data-hub for the curated top-N.
 """
 
 from __future__ import annotations
@@ -20,17 +20,14 @@ import structlog
 
 from acolyte.port.evidence_provider import (
     ArticleHit,
-    ArticleMetadata,
     EvidenceProviderError,
     EvidenceStatusError,
-    RecapHit,
 )
 
 if TYPE_CHECKING:
     from datetime import datetime
 
     from acolyte.config.settings import Settings
-    from acolyte.port.content_store import ContentStorePort
 
 from acolyte.infra.user_identity import get_acting_user_jwt
 
@@ -41,25 +38,13 @@ logger = structlog.get_logger(__name__)
 # pipelines. Full query is still sent to the search-indexer over mTLS.
 _LOG_QUERY_MAX_CHARS = 120
 
-# Stub methods that return [] — warn once so "0 hits" is distinguishable from
-# "not implemented via REST" without spamming every gatherer call.
-_stub_warned: set[str] = set()
-
-
-def _warn_stub_once(method: str, detail: str) -> None:
-    if method in _stub_warned:
-        return
-    _stub_warned.add(method)
-    logger.warning("search_indexer_stub_empty", method=method, detail=detail)
-
 
 class SearchIndexerGateway:
     """Evidence retrieval via search-indexer REST API."""
 
-    def __init__(self, http_client: httpx.AsyncClient, settings: Settings, content_store: ContentStorePort) -> None:
+    def __init__(self, http_client: httpx.AsyncClient, settings: Settings) -> None:
         self._client = http_client
         self._base_url = settings.search_indexer_url
-        self._content_store = content_store
 
     async def search_articles(
         self,
@@ -72,7 +57,7 @@ class SearchIndexerGateway:
     ) -> list[ArticleHit]:
         """Search articles via GET /v1/search.
 
-        Stores content in ContentStore; returns metadata-only ArticleHit.
+        Returns ArticleHits carrying the search snippet.
         Authentication is established at the TLS transport layer (mTLS) and verified via JWT.
         """
         if not isinstance(user_id, UUID):
@@ -112,11 +97,8 @@ class SearchIndexerGateway:
         for hit in data.get("hits", []):
             article_id = str(hit.get("id", ""))
 
-            # Store content in ContentStore for later top-N hydration
             content = hit.get("content", "")
-            if content:
-                await self._content_store.store(article_id, content)
-            else:
+            if not content:
                 logger.warning("search_articles_empty_content", article_id=article_id)
 
             hits.append(
@@ -127,6 +109,7 @@ class SearchIndexerGateway:
                     score=float(hit.get("score", 0.0)),
                     language=str(hit.get("language") or "und"),
                     published_at=hit.get("published_at"),
+                    snippet=content,
                 )
             )
 
@@ -137,24 +120,3 @@ class SearchIndexerGateway:
             hits=len(hits),
         )
         return hits
-
-    async def fetch_article_metadata(self, article_ids: list[str]) -> list[ArticleMetadata]:
-        """Fetch metadata — not available via search-indexer REST API."""
-        _warn_stub_once(
-            "fetch_article_metadata",
-            "not available via search-indexer REST; returning empty list",
-        )
-        return []
-
-    async def fetch_article_body(self, article_id: str) -> str:
-        """Fetch full article body from ContentStore."""
-        body = await self._content_store.fetch(article_id)
-        return body or ""
-
-    async def search_recaps(self, query: str, *, limit: int = 10) -> list[RecapHit]:
-        """Recap search — not available via REST. Use Connect v2 SearchRecaps for recap evidence."""
-        _warn_stub_once(
-            "search_recaps",
-            "not available via REST; use Connect v2 SearchRecaps; returning empty list",
-        )
-        return []

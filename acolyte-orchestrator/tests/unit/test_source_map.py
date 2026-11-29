@@ -66,3 +66,31 @@ class TestSourceMap:
         assert entry is not None
         assert entry.title == "Title"
         assert entry.publisher == "Pub"
+
+
+class TestSourceMapPublishedAt:
+    def test_published_at_round_trips(self) -> None:
+        sm = SourceMap()
+        sm.register("a", "A", published_at="2026-11-01T00:00:00Z")
+        restored = SourceMap.from_dict(sm.to_dict())
+        entry = restored.resolve("S1")
+        assert entry is not None
+        assert entry.published_at == "2026-11-01T00:00:00Z"
+
+    def test_state_serialized_without_published_at_still_loads(self) -> None:
+        legacy = {
+            "entries": {
+                "S1": {
+                    "short_id": "S1",
+                    "source_id": "a",
+                    "title": "A",
+                    "publisher": "",
+                    "url": "",
+                    "source_type": "article",
+                    "language": "en",
+                }
+            }
+        }
+        entry = SourceMap.from_dict(legacy).resolve("S1")
+        assert entry is not None
+        assert entry.published_at is None

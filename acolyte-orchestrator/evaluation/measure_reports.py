@@ -26,15 +26,35 @@ import argparse
 import json
 import os
 import sys
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, TextIO
+from typing import Any, LiteralString, Protocol, TextIO
+
+import psycopg
 
 from acolyte.domain.report_quality import SectionText
 from evaluation.metrics import ReportQualityMetrics, report_quality_metrics
 from evaluation.run_eval import aggregate_quality
+
+
+class _Cursor(Protocol):
+    def execute(self, query: LiteralString) -> object: ...
+    def fetchall(self) -> Sequence[Any]: ...
+
+
+class ReadOnlyConnection(Protocol):
+    """The part of a psycopg connection the export read uses."""
+
+    @property
+    def read_only(self) -> bool | None: ...
+
+    @read_only.setter
+    def read_only(self, value: bool | None) -> None: ...
+
+    def cursor(self) -> AbstractContextManager[_Cursor]: ...
 
 
 @dataclass(frozen=True)
@@ -65,51 +85,42 @@ class VersionSelectionError(ValueError):
         return cls(f"report {report_id}: input has no section history, --version needs the --history export")
 
 
-def export_sql(*, history: bool = False) -> str:
+_EXPORT_SQL = (
+    "SELECT json_build_object('report_id', r.report_id::text, 'request', b.topic, 'version', "
+    "r.current_version, 'sections', (SELECT json_agg(json_build_object('section_key', s.section_key, "
+    "'body', v.body, 'citation_count', coalesce(jsonb_array_length(v.citations_jsonb), 0)) ORDER BY "
+    "s.display_order) FROM report_sections s JOIN report_section_versions v ON v.report_id = s.report_id "
+    "AND v.section_key = s.section_key AND v.version_no = s.current_version WHERE s.report_id = "
+    "r.report_id))::text FROM reports r LEFT JOIN report_briefs b ON b.report_id = r.report_id WHERE "
+    "r.current_version > 0 AND EXISTS (SELECT 1 FROM report_sections s WHERE s.report_id = r.report_id) "
+    "ORDER BY r.created_at"
+)
+
+_EXPORT_HISTORY_SQL = (
+    "SELECT json_build_object('report_id', r.report_id::text, 'request', b.topic, 'current_version', "
+    "r.current_version, 'sections', (SELECT coalesce(json_agg(json_build_object('section_key', "
+    "s.section_key, 'current_version', s.current_version, 'display_order', s.display_order) ORDER BY "
+    "s.display_order), '[]'::json) FROM report_sections s WHERE s.report_id = r.report_id), "
+    "'change_items', (SELECT coalesce(json_agg(json_build_object('version_no', c.version_no, "
+    "'field_name', c.field_name)), '[]'::json) FROM report_change_items c WHERE c.report_id = "
+    "r.report_id), 'section_versions', (SELECT coalesce(json_agg(json_build_object('section_key', "
+    "v.section_key, 'version_no', v.version_no, 'display_order', s.display_order, 'body', v.body, "
+    "'citation_count', coalesce(jsonb_array_length(v.citations_jsonb), 0)) ORDER BY s.display_order, "
+    "v.version_no), '[]'::json) FROM report_sections s JOIN report_section_versions v ON v.report_id = "
+    "s.report_id AND v.section_key = s.section_key WHERE s.report_id = r.report_id))::text FROM reports "
+    "r LEFT JOIN report_briefs b ON b.report_id = r.report_id WHERE r.current_version > 0 AND EXISTS "
+    "(SELECT 1 FROM report_sections s WHERE s.report_id = r.report_id) ORDER BY r.created_at"
+)
+
+
+def export_sql(*, history: bool = False) -> LiteralString:
     """One SELECT returning one JSON document per report.
 
     The default export carries only the bodies GetReport shows (each section at
     ``report_sections.current_version``). ``history=True`` adds every section
     version and the change items, which ``--version`` needs.
     """
-    if history:
-        sections = (
-            "(SELECT coalesce(json_agg(json_build_object("
-            "'section_key', s.section_key, 'current_version', s.current_version, "
-            "'display_order', s.display_order) ORDER BY s.display_order), '[]'::json) "
-            "FROM report_sections s WHERE s.report_id = r.report_id), "
-            "'change_items', (SELECT coalesce(json_agg(json_build_object("
-            "'version_no', c.version_no, 'field_name', c.field_name)), '[]'::json) "
-            "FROM report_change_items c WHERE c.report_id = r.report_id), "
-            "'section_versions', (SELECT coalesce(json_agg(json_build_object("
-            "'section_key', v.section_key, 'version_no', v.version_no, 'display_order', s.display_order, "
-            "'body', v.body, 'citation_count', coalesce(jsonb_array_length(v.citations_jsonb), 0)) "
-            "ORDER BY s.display_order, v.version_no), '[]'::json) "
-            "FROM report_sections s JOIN report_section_versions v "
-            "ON v.report_id = s.report_id AND v.section_key = s.section_key "
-            "WHERE s.report_id = r.report_id)"
-        )
-        version_key = "'current_version'"
-    else:
-        sections = (
-            "(SELECT json_agg(json_build_object("
-            "'section_key', s.section_key, 'body', v.body, "
-            "'citation_count', coalesce(jsonb_array_length(v.citations_jsonb), 0)) ORDER BY s.display_order) "
-            "FROM report_sections s JOIN report_section_versions v "
-            "ON v.report_id = s.report_id AND v.section_key = s.section_key AND v.version_no = s.current_version "
-            "WHERE s.report_id = r.report_id)"
-        )
-        version_key = "'version'"
-    return (
-        "SELECT json_build_object("  # noqa: S608 — fragments are constants selected above, nothing user supplied
-        "'report_id', r.report_id::text, "
-        "'request', b.topic, "
-        f"{version_key}, r.current_version, "
-        f"'sections', {sections})::text "
-        "FROM reports r LEFT JOIN report_briefs b ON b.report_id = r.report_id "
-        "WHERE r.current_version > 0 AND EXISTS (SELECT 1 FROM report_sections s WHERE s.report_id = r.report_id) "
-        "ORDER BY r.created_at"
-    )
+    return _EXPORT_HISTORY_SQL if history else _EXPORT_SQL
 
 
 def _section_text(entry: dict[str, Any], key: str) -> SectionText:
@@ -123,27 +134,34 @@ def _change_item_count(change_items: list[dict[str, Any]], section_key: str, up_
     return sum(1 for item in change_items if item["field_name"] == field and int(item["version_no"]) <= up_to_version)
 
 
-def _snapshot_from_history(raw: dict[str, Any], version: int | None) -> StoredReport | SkippedReport:  # noqa: PLR0911 — each early return is a distinct skip reason
+def _history_skip_reason(
+    current: int, sections_meta: list[dict[str, Any]], items: list[dict[str, Any]], version: int | None
+) -> str | None:
+    if not sections_meta:
+        return "no sections"
+    if current < 1:
+        return "no current version"
+    if version is None:
+        return None
+    if version < 1 or version > current:
+        return f"current version {current} cannot provide requested version {version}"
+    for meta in sections_meta:
+        key = str(meta["section_key"])
+        counted = _change_item_count(items, key, current)
+        if counted != int(meta["current_version"]):
+            return f"section {key}: {counted} change items but section version {meta['current_version']}"
+    return None
+
+
+def _snapshot_from_history(raw: dict[str, Any], version: int | None) -> StoredReport | SkippedReport:
     report_id = str(raw["report_id"])
     current = int(raw.get("current_version") or 0)
     sections_meta = sorted(raw.get("sections") or [], key=lambda m: int(m.get("display_order") or 0))
-    if not sections_meta:
-        return SkippedReport(report_id, "no sections")
-    if current < 1:
-        return SkippedReport(report_id, "no current version")
     items = raw.get("change_items") or []
+    reason = _history_skip_reason(current, sections_meta, items, version)
+    if reason is not None:
+        return SkippedReport(report_id, reason)
     versions = raw.get("section_versions") or []
-    if version is not None:
-        if version < 1 or version > current:
-            return SkippedReport(report_id, f"current version {current} cannot provide requested version {version}")
-        for meta in sections_meta:
-            key = str(meta["section_key"])
-            counted = _change_item_count(items, key, current)
-            if counted != int(meta["current_version"]):
-                return SkippedReport(
-                    report_id,
-                    f"section {key}: {counted} change items but section version {meta['current_version']}",
-                )
     target = current if version is None else version
     sections: list[SectionText] = []
     for meta in sections_meta:
@@ -190,7 +208,7 @@ def load_reports(lines: Iterable[str], version: int | None = None) -> LoadResult
     return LoadResult(reports, skipped)
 
 
-def fetch_reports(conn: Any, version: int | None) -> LoadResult:  # noqa: ANN401 — psycopg connection, no import-time dep
+def fetch_reports(conn: ReadOnlyConnection, version: int | None) -> LoadResult:
     conn.read_only = True
     with conn.cursor() as cur:
         cur.execute(export_sql(history=version is not None))
@@ -260,8 +278,6 @@ def main(argv: list[str] | None = None) -> int:
             loaded = _read_input(args.input, args.version)
             source = "jsonl"
         else:
-            import psycopg  # noqa: PLC0415 — only needed for direct DB reads
-
             with psycopg.connect(dsn) as conn:
                 loaded = fetch_reports(conn, args.version)
             source = "db"

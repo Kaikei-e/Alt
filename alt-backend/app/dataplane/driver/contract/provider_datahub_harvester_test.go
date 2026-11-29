@@ -76,3 +76,14 @@ func TestVerifyRecapWorkerDataHubContract(t *testing.T) {
 		filepath.Join(pactDir, recapWorkerDataHubPactFile),
 		withStates(noopStates("alt-data-hub accepts notification enqueues"), withStates(readStateStates(), articleBatchStates())), true)
 }
+
+// TestVerifyAcolyteOrchestratorDataHubContract verifies the article body read
+// that report generation hydrates its evidence from.
+//
+// The procedure is allowed to this peer by name in the peer allowlist; the
+// pact pins the wire shape, the allowlist test pins the permission.
+func TestVerifyAcolyteOrchestratorDataHubContract(t *testing.T) {
+	verifyConsumer(t, "acolyte-orchestrator", dataHubProviderName,
+		filepath.Join(pactDir, acolyteOrchestratorDataHubPactFile),
+		noopStates("alt-data-hub has the article for the user"), true)
+}

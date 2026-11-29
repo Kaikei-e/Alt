@@ -53,9 +53,9 @@ class _FactNormalizerConfig(Protocol):
 def _fallback_fact(quote: dict) -> dict:
     """Create a fallback fact from a quote when LLM fails."""
     return {
-        "claim": quote.get("text", "")[:200],
+        "claim": quote.get("text", ""),
         "source_id": quote.get("source_id", ""),
-        "quote": quote.get("text", "")[:120],
+        "quote": quote.get("text", ""),
         "confidence": "low",
         "data_type": "quote",
         "is_fallback": True,
@@ -190,7 +190,7 @@ class FactNormalizerNode:
                 source_title=neutralize_evidence_line(quote.get("source_title", "")),
             )
 
-            fallback_obj = FactNormalizerOutput(claim=quote.get("text", "")[:200], confidence="low", data_type="quote")
+            fallback_obj = FactNormalizerOutput(claim=quote.get("text", ""), confidence="low", data_type="quote")
             result = await generate_xml_validated(
                 self._llm,
                 prompt,
@@ -216,7 +216,7 @@ class FactNormalizerNode:
             return {
                 "claim": result.claim,
                 "source_id": quote.get("source_id", ""),
-                "quote": quote.get("text", "")[:120],
+                "quote": quote.get("text", ""),
                 "confidence": result.confidence,
                 "data_type": result.data_type,
                 "is_fallback": is_fallback,

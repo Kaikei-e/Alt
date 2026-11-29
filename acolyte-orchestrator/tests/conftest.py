@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import tempfile
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 from unittest.mock import MagicMock
@@ -12,7 +13,10 @@ from uuid import UUID
 import pytest
 from connectrpc.method import IdempotencyLevel, MethodInfo
 from connectrpc.request import Headers, RequestContext
+from cryptography import x509
+from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.x509.oid import NameOID
 from starlette.applications import Starlette
 from starlette.responses import JSONResponse
 from starlette.routing import Mount, Route
@@ -33,12 +37,53 @@ _TEST_ENV_KEYS = (
     "BACKEND_TOKEN_VERIFICATION",
     "USER_IDENTITY_DEV_USER_ID",
     "OTEL_ENABLED",
+    "DATAHUB_URL",
+    "MTLS_CERT_FILE",
+    "MTLS_KEY_FILE",
+    "MTLS_CA_FILE",
 )
 _ORIGINAL_TEST_ENV = {key: os.environ.get(key) for key in _TEST_ENV_KEYS}
 _TEST_KEY_DIRECTORY = tempfile.TemporaryDirectory(prefix="acolyte-test-key-")
 _TEST_VERIFY_KEY_FILE = Path(_TEST_KEY_DIRECTORY.name) / "backend-token-verify-key.pem"
 _TEST_VERIFY_KEY_FILE.write_bytes(public_key_pem(Ed25519PrivateKey.generate()))
 os.environ["BACKEND_TOKEN_VERIFY_KEY_FILE"] = str(_TEST_VERIFY_KEY_FILE)
+
+
+_TEST_CERT_FILE = Path(_TEST_KEY_DIRECTORY.name) / "client.pem"
+_TEST_KEY_FILE = Path(_TEST_KEY_DIRECTORY.name) / "client.key"
+# Only the configured paths exist at import; the files are written by the
+# datahub_client_material fixture for tests whose lifespan opens the real client.
+os.environ["DATAHUB_URL"] = "https://alt-data-hub.test:9443"
+os.environ["MTLS_CERT_FILE"] = str(_TEST_CERT_FILE)
+os.environ["MTLS_KEY_FILE"] = str(_TEST_KEY_FILE)
+os.environ["MTLS_CA_FILE"] = str(_TEST_CERT_FILE)
+
+
+@pytest.fixture
+def datahub_client_material() -> None:
+    """Write a throwaway self-signed leaf where the alt-data-hub client expects it."""
+    key = Ed25519PrivateKey.generate()
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "acolyte-orchestrator-test")])
+    now = datetime.now(UTC)
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - timedelta(days=1))
+        .not_valid_after(now + timedelta(days=1))
+        .sign(key, None)
+    )
+    _TEST_CERT_FILE.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+    _TEST_KEY_FILE.write_bytes(
+        key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+    )
+
 
 # Force (not setdefault) before any Settings()/main imports during collection,
 # so a CI-provided ACOLYTE_DB_DSN cannot leak into unit tests that import main.

@@ -10,6 +10,8 @@ import pytest
 
 import main as main_module
 
+pytestmark = pytest.mark.usefixtures("datahub_client_material")
+
 
 @pytest.mark.asyncio
 async def test_create_app_compiles_graph_with_checkpointer_on_startup(monkeypatch: pytest.MonkeyPatch) -> None:

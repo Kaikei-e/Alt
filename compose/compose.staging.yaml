@@ -35,11 +35,14 @@
 #     recap-worker's pipeline runs end-to-end without the real
 #     GPU-bound services)
 #   acolyte-orchestrator suite → profile `acolyte-orchestrator`
-#     acolyte-db, acolyte-db-migrator, acolyte-orchestrator
+#     acolyte-db, acolyte-db-migrator, acolyte-orchestrator,
+#     acolyte-datahub-stub, news-creator-ollama-stub, meilisearch,
+#     search-indexer
 #     (Postgres + Atlas migrator + Starlette/Connect-RPC service.
-#     CRUD scenarios run against the migrated DB only; the run-
-#     lifecycle scenarios additionally activate the news-creator and
-#     search-indexer profiles to drive the LangGraph pipeline.)
+#     The run-lifecycle scenarios drive the whole LangGraph pipeline:
+#     search-indexer evidence, the stub's deterministic rerank and
+#     prompt answers, and article text from acolyte-datahub-stub, an
+#     alt-data-hub stand-in speaking GetArticleContentByID over mTLS.)
 #   tts-speaker suite          → profile `tts-speaker`
 #     irodori-stub, tts-speaker
 #     (deterministic fake Irodori upstream + Python FastAPI / Connect-RPC service)
@@ -610,10 +613,11 @@ services:
 
   # news-creator suite — FastAPI Ollama-proxy service. The real backend
   # is Ollama on an RTX 4060 GPU; staging swaps it for a tiny FastAPI
-  # stub that answers `/api/tags` with a fixed model list. That's
-  # sufficient for OllamaGateway.list_models() (powering `/health`) and
-  # for `/queue/status` (HybridPrioritySemaphore, no Ollama call).
-  # Phase 2+ extends the stub with `/api/generate` & friends.
+  # stub: `/api/tags` with a fixed model list (OllamaGateway.list_models()
+  # behind `/health`), `/api/generate` and `/api/chat` with fixed answers,
+  # and `/v1/rerank` with deterministic scores. The acolyte-orchestrator
+  # profile also reaches it for its report prompts, which the stub
+  # recognises and answers step by step (deterministic_answers.py).
   news-creator-ollama-stub:
     build:
       context: ./news-creator-ollama-stub
@@ -972,6 +976,44 @@ services:
       - alt-staging
     restart: "no"
 
+  # alt-data-hub stand-in for the acolyte-orchestrator slice: the one
+  # procedure the hydrator calls (GetArticleContentByID, Connect JSON over
+  # mTLS, peer acolyte-orchestrator, per-user ownership), answered from the
+  # same seed file that fills Meilisearch so article ids line up. The real
+  # alt-data-hub would need alt-backend-db, its migrator, the deps stub and
+  # server-assigned article ids pushed back into the search seed.
+  acolyte-datahub-stub:
+    build:
+      context: ../e2e/stubs/acolyte-datahub-stub
+    image: alt-staging/acolyte-datahub-stub:local
+    container_name: alt-staging-acolyte-datahub-stub
+    profiles: [acolyte-orchestrator]
+    environment:
+      - SEED_DOCS_FILE=/seed/seed-docs.json
+      - TLS_CERT_FILE=/certs/alt-data-hub.pem
+      - TLS_KEY_FILE=/certs/alt-data-hub-key.pem
+      - TLS_CA_FILE=/trust/ca-bundle.pem
+    volumes:
+      - ${STAGING_PKI_DIR:-../e2e/fixtures/acolyte-orchestrator/pki}:/certs:ro
+      - ${STAGING_PKI_DIR:-../e2e/fixtures/acolyte-orchestrator/pki}:/trust:ro
+      - ../e2e/fixtures/acolyte-orchestrator/seed-docs.json:/seed/seed-docs.json:ro
+    networks:
+      alt-staging:
+        aliases:
+          - alt-data-hub
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9110/health').read()",
+        ]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+      start_period: 3s
+
   acolyte-orchestrator:
     build:
       context: ../acolyte-orchestrator
@@ -984,20 +1026,31 @@ services:
         condition: service_healthy
       acolyte-db-migrator:
         condition: service_completed_successfully
+      acolyte-datahub-stub:
+        condition: service_healthy
+      news-creator-ollama-stub:
+        condition: service_healthy
     environment:
       - ACOLYTE_DB_DSN=postgresql://acolyte:alt-staging-test-acolyte-password@acolyte-db:5432/acolyte
       # Acolyte's OllamaGateway calls /api/generate and /api/chat
       # directly. The real news-creator FastAPI only exposes
       # /api/v1/summarize, so the only thing serving Ollama-shaped
       # endpoints inside alt-staging is the news-creator-ollama-stub on
-      # :11435. Phase 2's run-lifecycle scenarios bring it up via the
-      # acolyte-orchestrator profile activation; Phase 1's CRUD slice
-      # never makes an LLM call, so the URL is unused there.
+      # :11435, which also answers the curator's cross-encoder scoring
+      # (`POST /v1/rerank`, RERANK_URL below) deterministically.
       - NEWS_CREATOR_URL=http://news-creator-ollama-stub:11435
+      - RERANK_URL=http://news-creator-ollama-stub:11435
       - SEARCH_INDEXER_URL=https://search-indexer:9443
+      # Required at startup: the hydrator reads each curated article's text
+      # from DataHubService/GetArticleContentByID over mTLS. The acolyte
+      # slice answers it with acolyte-datahub-stub, not the real service.
+      - DATAHUB_URL=https://alt-data-hub:9443
       - LLM_PROVIDER=ollama
       - DEFAULT_MODEL=gemma4-e4b-12k
-      - CHECKPOINT_ENABLED=false
+      # RerunSection regenerates a section from the latest successful run's
+      # checkpoint, so the run-lifecycle scenarios need checkpointing on. The
+      # LangGraph tables are created by the saver in acolyte-db at startup.
+      - CHECKPOINT_ENABLED=true
       - LOG_LEVEL=info
       - MTLS_ENFORCE=true
       - MTLS_CERT_FILE=/certs/acolyte-orchestrator.pem

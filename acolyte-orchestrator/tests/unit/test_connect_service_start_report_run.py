@@ -19,6 +19,7 @@ import pytest
 from connectrpc.code import Code
 from connectrpc.errors import ConnectError
 
+from acolyte.domain.brief import ReportBrief
 from acolyte.domain.report import ChangeItem, Report, ReportSection, ReportVersion, SectionVersion
 from acolyte.domain.run import ReportJob, ReportRun
 from acolyte.gen.proto.alt.acolyte.v1 import acolyte_pb2
@@ -32,6 +33,7 @@ if TYPE_CHECKING:
 class _FakeRepo:
     def __init__(self) -> None:
         self.reports: dict[UUID, Report] = {}
+        self.briefs: dict[UUID, ReportBrief] = {}
 
     async def get_report(self, report_id: UUID) -> Report | None:
         return self.reports.get(report_id)
@@ -44,7 +46,7 @@ class _FakeRepo:
         raise NotImplementedError
 
     async def get_brief(self, report_id: UUID) -> ReportBrief | None:
-        raise NotImplementedError
+        return self.briefs.get(report_id)
 
     async def list_reports(self, cursor: str | None, limit: int, user_id: UUID) -> tuple[list[Report], str | None]:
         raise NotImplementedError
@@ -238,3 +240,22 @@ async def test_start_report_run_succeeds_when_no_prior_failure() -> None:
     )
 
     assert response.run_id
+
+
+@pytest.mark.asyncio
+async def test_start_report_run_maps_an_invalid_stored_time_range_to_failed_precondition() -> None:
+    report_id = uuid4()
+    repo = _FakeRepo()
+    repo.reports[report_id] = _report(report_id)
+    repo.briefs[report_id] = ReportBrief(topic="Example Corp", report_type="custom", time_range="P9999Y")
+    jobs = _FakeJobQueue()
+    service = AcolyteConnectService(MagicMock(), repo, job_queue=jobs)
+
+    with pytest.raises(ConnectError) as exc_info:
+        await service.start_report_run(
+            acolyte_pb2.StartReportRunRequest(report_id=str(report_id)),
+            ctx=make_request_ctx("StartReportRun"),
+        )
+
+    assert exc_info.value.code == Code.FAILED_PRECONDITION
+    assert "time_range" in exc_info.value.message

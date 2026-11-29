@@ -15,6 +15,7 @@
 //	alt-backend         alt-data-hub
 //	alt-harvester       alt-data-hub
 //	recap-worker        alt-data-hub
+//	acolyte-orchestrator alt-data-hub
 //
 // Two provider names for one binary is a naming debt, not a second surface:
 // alt-data-hub is the deployment that serves DataHubService after the
@@ -69,6 +70,9 @@ const (
 	// enqueue names alt-data-hub. The Broker keys a pact on the (consumer,
 	// provider) pair, so they are two files rather than two interactions.
 	recapWorkerDataHubPactFile = "recap-worker-alt-data-hub.json"
+	// acolyte-orchestrator reads full article bodies; its pact is written by the
+	// Python consumer test into the repo-root pact directory.
+	acolyteOrchestratorDataHubPactFile = "acolyte-orchestrator-alt-data-hub.json"
 )
 
 // recapArticleResponse mirrors the Connect-RPC JSON shape produced by

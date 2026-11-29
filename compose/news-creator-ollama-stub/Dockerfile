@@ -1,14 +1,12 @@
-# Minimal Ollama-compatible stub used by the news-creator Hurl staging
-# slice. Exposes just enough of the Ollama HTTP surface for Phase 1 of the
-# news-creator E2E suite (`/api/tags` for OllamaGateway.list_models()).
-# Subsequent phases will extend it with `/api/generate`, `/api/chat`, and
-# an `/admin/*` control endpoint for queue-saturation scenarios.
+# Minimal Ollama-compatible stub used by the news-creator and
+# acolyte-orchestrator staging slices: `/api/tags`, `/api/generate`, `/api/chat`
+# and a deterministic `/v1/rerank`.
 FROM python:3.13-slim
 
 RUN pip install --no-cache-dir 'fastapi==0.118.0' 'uvicorn[standard]==0.30.6'
 
 WORKDIR /app
-COPY app.py /app/app.py
+COPY app.py deterministic_answers.py /app/
 
 EXPOSE 11435
 
