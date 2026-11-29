@@ -237,6 +237,7 @@ def normalize_section_plan_output(root: ET.Element) -> dict:
                 "supporting_quotes": _texts(claim_el, "supporting_quote"),
                 "numeric_facts": _texts(claim_el, "numeric_fact"),
                 "must_cite": _bool(must_cite_text),
+                "source_claim_ids": _texts(claim_el, "source_claim"),
             }
         )
 

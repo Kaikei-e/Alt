@@ -129,7 +129,7 @@ async def test_paragraph_prompt_includes_target_length_hint() -> None:
 
 @pytest.mark.asyncio
 async def test_paragraph_prompt_numbered_quote_mapping() -> None:
-    """Supporting quotes are formatted with numbered evidence-id mapping."""
+    """Each supporting quote carries its source as an attribute."""
     claim = _make_claim()
     claim["supporting_quotes"] = ["Quote A from source", "Quote B from source"]
     claim["evidence_ids"] = ["art-1", "art-2"]
@@ -140,9 +140,8 @@ async def test_paragraph_prompt_numbered_quote_mapping() -> None:
     await node(state)
 
     prompt = llm.calls[0]["prompt"]
-    # Should contain evidence ID references alongside quotes
-    assert "[art-1]" in prompt
-    assert "[art-2]" in prompt
+    assert '<quote source="art-1">Quote A from source</quote>' in prompt
+    assert '<quote source="art-2">Quote B from source</quote>' in prompt
 
 
 # --- Immutability preservation ---

@@ -411,7 +411,8 @@ async def test_writer_uses_conclusion_prompt_for_conclusion_role() -> None:
     # Conclusion prompt should contain synthesis-specific instructions
     assert len(llm.prompts) == 1
     prompt = llm.prompts[0]
-    assert "統合判断" in prompt or "意味づけ" in prompt
+    assert "含意・見通し・未解決点" in prompt
+    assert "<source_claims>" in prompt
     # Should NOT contain the standard claim-based instructions
     assert "計画済みクレーム" not in prompt
 
@@ -653,8 +654,9 @@ async def test_writer_conclusion_paragraph_contains_synthesis_language() -> None
     await node(state)
     prompt = llm.prompts[0]
     # Paragraph prompt uses XML tags and conclusion-specific language
-    assert "<claim>" in prompt
-    assert "意味づけ" in prompt or "統合" in prompt
+    assert "<source_claims>" in prompt
+    assert "Synthesis point" in prompt
+    assert "統合" in prompt
 
 
 @pytest.mark.asyncio
@@ -693,7 +695,8 @@ async def test_writer_paragraph_prompt_uses_xml_tags() -> None:
 
     await node(state)
     prompt = llm.prompts[0]
-    assert "<topic>" in prompt
+    assert "<subject>" in prompt
+    assert "<topic>" not in prompt
     assert "<section>" in prompt
     assert "<claim>" in prompt
     assert "<supporting_quotes>" in prompt

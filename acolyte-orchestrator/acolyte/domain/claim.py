@@ -6,7 +6,7 @@ only from planned claims, not from raw evidence.
 
 from __future__ import annotations
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class PlannedClaim(BaseModel):
@@ -20,6 +20,8 @@ class PlannedClaim(BaseModel):
     numeric_facts: list[str] = []
     novelty_against: list[str] = []
     must_cite: bool = True
+    quote_source_ids: list[str] = Field(default_factory=list)  # parallel to supporting_quotes; "" when unknown
+    source_claim_ids: list[str] = Field(default_factory=list)  # analysis claims a conclusion claim integrates
 
 
 class SectionCitation(BaseModel):
