@@ -17,6 +17,8 @@ DEFAULT_CANDIDATE_CHARS = 300
 DEFAULT_MAX_CANDIDATES = 60
 JST_OFFSET = 9
 DEFAULT_MIN_HOURS = 24
+DEFAULT_MONTH_MIN_DAYS = 7
+DEFAULT_YEAR_MIN_DAYS = 30
 
 
 def test_defaults_are_conservative() -> None:
@@ -34,6 +36,8 @@ def test_defaults_are_conservative() -> None:
     assert s.rerank_url == "https://news-creator:9443"
     assert s.time_window_utc_offset_hours == JST_OFFSET
     assert s.time_window_min_hours == DEFAULT_MIN_HOURS
+    assert s.time_window_month_min_days == DEFAULT_MONTH_MIN_DAYS
+    assert s.time_window_year_min_days == DEFAULT_YEAR_MIN_DAYS
 
 
 @pytest.mark.parametrize(
@@ -54,6 +58,8 @@ def test_defaults_are_conservative() -> None:
         ("rerank_query_max_chars", 4097),
         ("recent_window_days", 0),
         ("time_window_min_hours", 0),
+        ("time_window_month_min_days", 0),
+        ("time_window_year_min_days", 0),
     ],
 )
 def test_out_of_range_values_fail_at_startup(name: str, value: float) -> None:

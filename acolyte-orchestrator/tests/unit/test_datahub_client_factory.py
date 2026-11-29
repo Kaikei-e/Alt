@@ -8,11 +8,17 @@ once a day for a reason nothing logs.
 
 from __future__ import annotations
 
+import datetime
 import os
+import ssl
 from pathlib import Path
 from typing import cast
 
 import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
 
 from acolyte.driver.datahub_client import DataHubClientFactory
 from acolyte.gen.proto.services.datahub.v1.datahub_connect import DataHubServiceClient
@@ -126,3 +132,91 @@ def test_open_fails_when_the_material_is_unreadable(tmp_path: Path) -> None:
     )
     with pytest.raises(OSError, match="missing-cert"):
         factory.open()
+
+
+def _name(common_name: str) -> x509.Name:
+    return x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, common_name)])
+
+
+def _certificate(
+    subject: str, key: ec.EllipticCurvePrivateKey, issuer: str, signer: ec.EllipticCurvePrivateKey, *, ca: bool
+) -> bytes:
+    now = datetime.datetime.now(datetime.UTC)
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(_name(subject))
+        .issuer_name(_name(issuer))
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - datetime.timedelta(minutes=1))
+        .not_valid_after(now + datetime.timedelta(hours=1))
+        .add_extension(x509.BasicConstraints(ca=ca, path_length=None), critical=True)
+        .sign(signer, hashes.SHA256())
+    )
+    return cert.public_bytes(serialization.Encoding.PEM)
+
+
+def _key_pem(key: ec.EllipticCurvePrivateKey) -> bytes:
+    return key.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+    )
+
+
+def _pki(tmp_path: Path) -> tuple[Path, Path, Path, bytes]:
+    """A throwaway CA, a leaf it signed, and the PEM of a second key that matches no certificate."""
+    ca_key, leaf_key, other_key = (ec.generate_private_key(ec.SECP256R1()) for _ in range(3))
+    ca = tmp_path / "ca.pem"
+    cert = tmp_path / "cert.pem"
+    key = tmp_path / "key.pem"
+    ca.write_bytes(_certificate("Example Test CA", ca_key, "Example Test CA", ca_key, ca=True))
+    cert.write_bytes(_certificate("acolyte-orchestrator", leaf_key, "Example Test CA", ca_key, ca=False))
+    key.write_bytes(_key_pem(leaf_key))
+    return cert, key, ca, _key_pem(other_key)
+
+
+def _real_factory(cert: Path, key: Path, ca: Path) -> DataHubClientFactory:
+    return DataHubClientFactory(
+        base_url="https://alt-data-hub:9443", cert_file=str(cert), key_file=str(key), ca_file=str(ca)
+    )
+
+
+def test_open_accepts_a_leaf_with_its_key_and_the_ca_that_signed_it(tmp_path: Path) -> None:
+    cert, key, ca, _ = _pki(tmp_path)
+    factory = _real_factory(cert, key, ca)
+    factory.open()
+    assert factory.get() is not None
+
+
+def test_open_fails_when_the_key_does_not_match_the_certificate(tmp_path: Path) -> None:
+    cert, key, ca, other_key = _pki(tmp_path)
+    key.write_bytes(other_key)
+    with pytest.raises(ssl.SSLError):
+        _real_factory(cert, key, ca).open()
+
+
+def test_open_fails_when_the_certificate_and_the_key_are_swapped(tmp_path: Path) -> None:
+    cert, key, ca, _ = _pki(tmp_path)
+    cert_pem, key_pem = cert.read_bytes(), key.read_bytes()
+    cert.write_bytes(key_pem)
+    key.write_bytes(cert_pem)
+    with pytest.raises(ssl.SSLError):
+        _real_factory(cert, key, ca).open()
+
+
+def test_open_fails_when_the_ca_bundle_holds_no_certificate(tmp_path: Path) -> None:
+    cert, key, ca, _ = _pki(tmp_path)
+    ca.write_text("not a certificate")
+    with pytest.raises(ssl.SSLError):
+        _real_factory(cert, key, ca).open()
+
+
+def test_a_rotation_that_leaves_a_mismatched_pair_keeps_the_previous_client(tmp_path: Path) -> None:
+    cert, key, ca, other_key = _pki(tmp_path)
+    factory = _real_factory(cert, key, ca)
+    factory.open()
+    first = factory.get()
+
+    key.write_bytes(other_key)
+    os.utime(key, (2_000_000_000, 2_000_000_000))
+
+    assert factory.get() is first

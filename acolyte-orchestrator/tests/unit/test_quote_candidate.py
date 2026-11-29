@@ -41,7 +41,7 @@ def test_symbol_heavy_sentence_is_dropped() -> None:
         "ツイート",
         "シェア",
         "プロフィール",
-        "Share on Facebook",
+        "Share on Example Social",
         "Home > News > Politics",
     ],
 )
@@ -56,7 +56,7 @@ def test_short_boilerplate_in_brackets_without_terminator_is_dropped() -> None:
 @pytest.mark.parametrize(
     "sentence",
     [
-        "日銀は金利を据え置いた。",
+        "Example銀行は金利を据え置いた。",
         "政府は補正予算案を閣議決定した。",
         "首相は会見で辞任を否定した。",
         "The company cut its forecast.",
@@ -108,8 +108,8 @@ def test_fallback_threshold_is_stricter_and_separate() -> None:
 
 
 def test_known_limitation_unterminated_headlines_and_list_items_are_dropped() -> None:
-    assert not is_quotable("次期総裁に植田氏を指名", POLICY)
-    assert not is_quotable("Fed holds rates steady", POLICY)
+    assert not is_quotable("次期総裁にサンプル氏を指名", POLICY)
+    assert not is_quotable("Example Bank holds rates steady", POLICY)
 
 
 def test_long_unterminated_sentence_is_kept() -> None:

@@ -39,12 +39,16 @@ _SENTENCES = {
 _SUMMARY = "Example市Eは冬季の除雪体制を見直し、委託業者との契約を複数年の方式へ切り替えると説明した。"
 _CONCLUSION_B = "各地の取り組みを並べると、費用の負担先が自治体ごとに異なる点が未解決のまま残る。"
 _BOILERPLATE = "今後も一層の対策が求められる。"
+_LATE_TEXT = "Example市Cは港湾の再開発に着手し、あわせて補助金を設けて周辺企業の拠点新設を促す考えを明らかにしました。"
 _GROUP_A_MARKER = "分析の知見1"
 TWO_PASSES = 2
+LATE_CLAIM = 2
 FIRST_PASS_WRITER_CALLS = 4 + 2 + 1  # four analysis paragraphs, two conclusion paragraphs, the summary
 
 
 class ScriptedLLM:
+    group_a_repeats_the_analysis = True
+
     def __init__(
         self,
         *,
@@ -75,7 +79,7 @@ class ScriptedLLM:
         if "<source_claims>" in prompt:
             block = prompt.split("<source_claims>")[1].split("</source_claims>", maxsplit=1)[0]
             markers = "".join(re.findall(r"\[S\d+\]", block)) if self.cite_conclusion else ""
-            if _GROUP_A_MARKER in block:
+            if _GROUP_A_MARKER in block and self.group_a_repeats_the_analysis:
                 return LLMResponse(text=f"{_SENTENCES[1]}これは今後を左右する。{markers}", model="fake")
             return LLMResponse(text=f"{_CONCLUSION_B}{markers}", model="fake")
         number = re.search(r"<claim>分析の知見(\d)", prompt)
@@ -93,6 +97,20 @@ class ScriptedLLM:
             first = self.analysis_calls[claim_no] == 1
             return _SENTENCES[claim_no] + cite + (_BOILERPLATE if first else "[Title 2]")
         return _SENTENCES[claim_no] + cite
+
+
+class LateClaimLLM(ScriptedLLM):
+    """Refuses the second analysis claim on its first try, then writes it with two defects the critic flags."""
+
+    group_a_repeats_the_analysis = False
+
+    def _analysis_text(self, claim_no: int, cite: str) -> str:
+        if claim_no != LATE_CLAIM:
+            return super()._analysis_text(claim_no, cite)
+        self.analysis_calls[claim_no] = self.analysis_calls.get(claim_no, 0) + 1
+        if self.analysis_calls[claim_no] == 1:
+            return _REFUSAL
+        return _LATE_TEXT + cite + _BOILERPLATE
 
 
 def _claims(*, evidence: bool = True) -> list[PlannedClaimDict]:
@@ -317,3 +335,20 @@ async def test_a_rerun_on_the_same_thread_never_reuses_the_failed_attempts_parag
         fresh_map.resolve(f"S{n}") for n in set(re.findall(r"\[S(\d)\]", conclusion.split("---", maxsplit=1)[0]))
     ]
     assert {entry.title for entry in entries if entry is not None} == {"Title 3", "Title 4"}
+
+
+def _cited_sources(body: str) -> set[str]:
+    return set(re.findall(r"\[S\d+\]", body.split("\n\n---", maxsplit=1)[0]))
+
+
+@pytest.mark.asyncio
+async def test_a_paragraph_accepted_only_on_a_later_pass_is_never_cited_without_being_in_the_persisted_analysis() -> (
+    None
+):
+    result, repo, report_id = await _run(LateClaimLLM())
+
+    assert result["final_version_no"] == 1
+    persisted = await _persisted(repo, report_id)
+    assert "[S2]" in _cited_sources(persisted["conclusion"])
+    for section in ("conclusion", "executive_summary"):
+        assert _cited_sources(persisted[section]) <= _cited_sources(persisted["analysis"]), section

@@ -21,6 +21,7 @@ import pytest
 from langgraph.checkpoint.memory import MemorySaver
 
 from acolyte.config.settings import Settings
+from acolyte.domain.hyde import build_hyde_messages, sanitize_hyde_output
 from acolyte.gateway.memory_report_gw import MemoryReportGateway
 from acolyte.port.evidence_provider import ArticleHit
 from acolyte.port.llm_provider import LLMResponse
@@ -173,6 +174,16 @@ async def test_a_run_against_the_stub_answers_persists_a_version_and_a_section_c
 
 def test_a_prompt_that_is_not_acolytes_gets_no_acolyte_answer() -> None:
     assert _ANSWERS.acolyte_answer("Summarize this article in three bullets.") is None
+
+
+@pytest.mark.parametrize("target_lang", ["en", "ja"])
+def test_the_query_expansion_prompt_is_recognised_and_answered_with_a_usable_passage(target_lang: str) -> None:
+    system_prompt, user_prompt = build_hyde_messages(_TOPIC, target_lang)
+
+    answer = _ANSWERS.acolyte_answer(f"{system_prompt}\n{user_prompt}")
+
+    assert answer is not None
+    assert sanitize_hyde_output(answer, target_lang) is not None
 
 
 @pytest.mark.parametrize(

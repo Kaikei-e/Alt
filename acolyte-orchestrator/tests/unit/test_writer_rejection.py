@@ -49,6 +49,43 @@ async def test_self_reference_paragraph_is_rejected_and_its_claim_feeds_nothing_
 
 
 @pytest.mark.asyncio
+async def test_a_rejected_paragraph_is_not_listed_among_the_claims_the_section_already_made() -> None:
+    llm = ScriptedLLM(refuse={1})
+
+    await WriterNode(llm)(cast("ReportGenerationState", _state()))
+
+    for n in (2, 3, 4):
+        prompt = next(p for p in llm.prompts if f"<claim>分析の知見{n}" in p)
+        prior = prompt.split("<prior_claims>")[1].split("</prior_claims>")[0] if "<prior_claims>" in prompt else ""
+        assert "分析の知見1" not in prior, n
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("rejected_claim", [1, 4])
+async def test_a_kept_rejected_paragraph_is_not_listed_among_the_claims_the_section_already_made(
+    rejected_claim: int,
+) -> None:
+    llm = ScriptedLLM()
+    writer = WriterNode(llm)
+    state = _state()
+    state.update(await writer(cast("ReportGenerationState", state)))
+    kept = state["section_paragraphs"]["analysis"][rejected_claim - 1]
+    kept["status"] = "rejected"
+    kept["body"] = "stale text"
+    llm.prompts.clear()
+    state["critique"] = {
+        "claim_feedbacks": {"analysis": [{"claim_id": "analysis-3", "action": "regenerate", "reason": "retry"}]}
+    }
+
+    await writer(cast("ReportGenerationState", state))
+
+    prompt = next(p for p in llm.prompts if "<claim>分析の知見3" in p)
+    prior = prompt.split("<prior_claims>")[1].split("</prior_claims>")[0]
+    assert f"分析の知見{rejected_claim}" not in prior
+    assert "分析の知見2" in prior
+
+
+@pytest.mark.asyncio
 async def test_retry_of_a_rejected_paragraph_goes_through_the_critic_and_carries_a_concrete_reason() -> None:
     llm = ScriptedLLM(refuse={2})
     writer = WriterNode(llm)

@@ -101,7 +101,9 @@ async def test_recent_without_a_number_uses_the_configured_default_span() -> Non
     node = GathererNode(
         evidence,
         clock=lambda: FIXED_NOW,
-        window_rules=WindowRules(recent_days=10, utc_offset_hours=0, min_hours=MIN_HOURS),
+        window_rules=WindowRules(
+            recent_days=10, utc_offset_hours=0, min_hours=MIN_HOURS, month_min_days=7, year_min_days=30
+        ),
     )
 
     await node(_state({"topic": "Example Corp の最近の動向"}))

@@ -21,5 +21,7 @@ class GathererDeps(TypedDict):
 
 GATHERER_DEPS: GathererDeps = {
     "clock": lambda: FIXED_NOW,
-    "window_rules": WindowRules(recent_days=30, utc_offset_hours=0, min_hours=MIN_HOURS),
+    "window_rules": WindowRules(
+        recent_days=30, utc_offset_hours=0, min_hours=MIN_HOURS, month_min_days=7, year_min_days=30
+    ),
 }

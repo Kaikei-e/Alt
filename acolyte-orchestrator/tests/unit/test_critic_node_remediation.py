@@ -501,7 +501,7 @@ async def test_no_section_is_listed_as_not_computed_when_the_latest_bodies_are_p
 async def test_a_stale_summary_built_from_a_dropped_claim_does_not_win_over_the_regenerated_one() -> None:
     node = CriticNode(FakeLLM())
     first_state = _state(_clean_analysis())
-    first_state["claim_plans"]["executive_summary"] = [_plan("executive_summary-summary", sources=["a-1", "a-2"])]
+    first_state["section_paragraphs"]["executive_summary"][0]["source_claim_ids"] = ["a-1", "a-2"]
     first = await node(first_state)
     assert first["best_sections"]["executive_summary"] == _DELTA + "[S1]"
 
@@ -514,7 +514,40 @@ async def test_a_stale_summary_built_from_a_dropped_claim_does_not_win_over_the_
         best_section_metrics=first["best_section_metrics"],
         best_section_citations=first["best_section_citations"],
     )
-    second_state["claim_plans"]["executive_summary"] = [_plan("executive_summary-summary", sources=["a-1"])]
+    second_state["section_paragraphs"]["executive_summary"][0]["source_claim_ids"] = ["a-1"]
     second = await node(second_state)
 
     assert second["best_sections"]["executive_summary"] == regenerated
+
+
+@pytest.mark.asyncio
+async def test_a_paragraph_the_writer_rejected_counts_as_a_finding_of_the_best_revision() -> None:
+    state = _state(_clean_analysis(), revision_count=MAX_REVISIONS)
+    state["section_paragraphs"]["analysis"].append(_para("a-3", "", status="rejected", feedback="empty_response"))
+    state["claim_plans"]["analysis"].append(_plan("a-3"))
+
+    result = await CriticNode(FakeLLM())(state)
+
+    assert result["best_section_metrics"]["analysis"]["blocking_count"] == 1
+    assert result["best_section_metrics"]["analysis"]["claim_ids"] == ["a-1", "a-2"]
+
+
+@pytest.mark.asyncio
+async def test_a_later_body_without_the_rejection_replaces_one_that_had_it_at_equal_findings() -> None:
+    node = CriticNode(FakeLLM())
+    rejected_state = _state([("a-1", _ALPHA + "[S1]")], revision_count=1)
+    rejected_state["section_paragraphs"]["analysis"].append(_para("a-2", "", status="rejected", feedback="empty"))
+    first = await node(rejected_state)
+
+    second_state = _state(
+        [("a-1", _ALPHA + "[S1]"), ("a-2", _BRAVO + "[S1]")],
+        revision_count=2,
+        best_sections=first["best_sections"],
+        best_section_metrics=first["best_section_metrics"],
+        best_section_citations=first["best_section_citations"],
+    )
+    second_state["section_paragraphs"]["analysis"][1]["body"] = _ALPHA + "[S1]"
+    second = await node(second_state)
+
+    assert second["best_sections"]["analysis"] == second_state["sections"]["analysis"]
+    assert second["best_section_metrics"]["analysis"]["claim_ids"] == ["a-1", "a-2"]

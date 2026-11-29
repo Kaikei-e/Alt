@@ -219,6 +219,29 @@ async def test_get_run_status_scoped_to_owner() -> None:
 
 
 @pytest.mark.asyncio
+async def test_get_run_status_reports_why_a_run_failed() -> None:
+    repo = MemoryReportGateway()
+    jobs = MemoryJobGateway()
+    owner_id = uuid4()
+    report = await repo.create_report("Owner's Report", "weekly_briefing", user_id=owner_id)
+    run = await jobs.create_run(report.report_id, 1)
+    service = AcolyteConnectService(Settings(), repo, jobs)
+    ctx = make_request_ctx("GetRunStatus", user_id=owner_id)
+    request = acolyte_pb2.GetRunStatusRequest(run_id=str(run.run_id))
+
+    pending = await service.get_run_status(request, ctx=ctx)
+    assert not pending.run.HasField("failure_code")
+    assert not pending.run.HasField("failure_message")
+
+    await jobs.fail_run(run.run_id, "insufficient_evidence", "2 of 3 required articles cleared the floor")
+    failed = await service.get_run_status(request, ctx=ctx)
+
+    assert failed.run.run_status == "failed"
+    assert failed.run.failure_code == "insufficient_evidence"
+    assert failed.run.failure_message == "2 of 3 required articles cleared the floor"
+
+
+@pytest.mark.asyncio
 async def test_list_report_versions_scoped_to_owner() -> None:
     repo = MemoryReportGateway()
     jobs = MemoryJobGateway()
