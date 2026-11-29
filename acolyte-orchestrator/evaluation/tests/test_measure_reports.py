@@ -5,12 +5,14 @@ from __future__ import annotations
 import io
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, LiteralString
 
 import pytest
 
+from acolyte.domain.report_quality import SectionText
 from evaluation import compare, measure_reports, run_eval
 from evaluation.dataset import EvalCase
+from evaluation.metrics import ReportQualityMetrics
 
 FOOTER = "\n\n---\nSources:\n[S1] Example Source A\n"
 REQUEST = "半導体業界におけるサンプル社の新型チップ戦略について"
@@ -339,8 +341,8 @@ class _Cursor:
     def __exit__(self, *exc: object) -> None:
         return None
 
-    def execute(self, sql: str) -> None:
-        self._log.append(sql)
+    def execute(self, query: LiteralString) -> None:
+        self._log.append(query)
 
     def fetchall(self) -> list[tuple[str]]:
         return self._rows
@@ -388,7 +390,7 @@ def test_run_scores_the_body_under_the_requested_section_key(monkeypatch: pytest
     seen: list[str] = []
     real = run_eval.report_quality_metrics
 
-    def spy(sections: list[Any], request: str) -> Any:  # noqa: ANN401 — pass-through spy
+    def spy(sections: list[SectionText], request: str) -> ReportQualityMetrics:
         seen.extend(section.key for section in sections)
         return real(sections, request)
 

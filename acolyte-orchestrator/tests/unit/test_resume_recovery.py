@@ -34,6 +34,7 @@ from acolyte.port.evidence_provider import ArticleHit, EvidenceProviderError, Re
 from acolyte.port.llm_provider import LLMResponse
 from acolyte.usecase.graph.report_graph import build_report_graph
 from tests.backend_token import sign_backend_token
+from tests.curation_deps import curation_deps
 from tests.fake_article_content import FakeArticleContent
 
 _TOPIC = "AI trends 2026"
@@ -125,7 +126,7 @@ async def test_resume_after_upstream_recovery_clears_the_previous_attempts_error
     user_id = uuid4()
     report = await repo.create_report("Test Report", "weekly_briefing", user_id=user_id)
     run = await jobs.create_run(report.report_id, 1)
-    graph = build_report_graph(llm, evidence, repo, checkpointer=MemorySaver())
+    graph = build_report_graph(llm, evidence, repo, checkpointer=MemorySaver(), **curation_deps())
     service = _service(graph, repo, jobs)
 
     # Attempt 1: upstream is down — no_evidence, terminal checkpoint, no version.
@@ -180,6 +181,7 @@ async def test_resume_with_unreadable_articles_fails_with_evidence_hydrate_faile
         repo,
         article_content=FakeArticleContent(),  # alt-data-hub has no text for this article
         checkpointer=MemorySaver(),
+        **curation_deps(),
     )
     service = _service(graph, repo, jobs)
 
@@ -208,7 +210,9 @@ async def test_evidence_hydrate_failed_aborts_before_the_writer_runs() -> None:
     user_id = uuid4()
     report = await repo.create_report("Test Report", "weekly_briefing", user_id=user_id)
 
-    graph = build_report_graph(llm, ArticleOnlyEvidence(), repo, article_content=FakeArticleContent())
+    graph = build_report_graph(
+        llm, ArticleOnlyEvidence(), repo, article_content=FakeArticleContent(), **curation_deps()
+    )
     result = await graph.ainvoke(
         {
             "report_id": str(report.report_id),
@@ -232,7 +236,7 @@ async def test_recap_only_run_is_not_a_evidence_hydrate_failed() -> None:
     user_id = uuid4()
     report = await repo.create_report("Test Report", "weekly_briefing", user_id=user_id)
 
-    graph = build_report_graph(llm, RecapOnlyEvidence(), repo, article_content=FakeArticleContent())
+    graph = build_report_graph(llm, RecapOnlyEvidence(), repo, article_content=FakeArticleContent(), **curation_deps())
     result = await graph.ainvoke(
         {
             "report_id": str(report.report_id),
@@ -261,7 +265,7 @@ async def test_resume_in_a_fresh_process_rehydrates_through_the_hydrator_and_com
         {"art-1": "Article One has a full body with plenty of relevant sentences to cite."}
     )
     graph = build_report_graph(
-        llm, ArticleOnlyEvidence(), repo, article_content=article_text, checkpointer=MemorySaver()
+        llm, ArticleOnlyEvidence(), repo, article_content=article_text, checkpointer=MemorySaver(), **curation_deps()
     )
     service = _service(graph, repo, jobs)
 
@@ -299,7 +303,9 @@ async def test_resume_pipeline_accepts_a_brief_dict_from_the_repository() -> Non
 
     article_text = FakeArticleContent()
     article_text.bodies["art-1"] = "Article One has a full body with plenty of relevant sentences to cite."
-    graph = build_report_graph(llm, evidence, repo, article_content=article_text, checkpointer=MemorySaver())
+    graph = build_report_graph(
+        llm, evidence, repo, article_content=article_text, checkpointer=MemorySaver(), **curation_deps()
+    )
     service = _service(graph, repo, jobs)
 
     brief = await repo.get_brief(report.report_id)

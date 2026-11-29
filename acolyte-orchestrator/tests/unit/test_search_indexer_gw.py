@@ -262,3 +262,14 @@ async def test_search_articles_raises_evidence_provider_error_on_connection_fail
         gw = SearchIndexerGateway(client, settings, content_store)
         with pytest.raises(EvidenceProviderError, match="request failed"):
             await gw.search_articles("query", user_id=TEST_USER_ID)
+
+
+@pytest.mark.asyncio
+async def test_hit_carries_the_returned_content_as_its_snippet(
+    settings: Settings, content_store: MemoryContentStore, mock_transport: httpx.MockTransport
+) -> None:
+    gateway = SearchIndexerGateway(httpx.AsyncClient(transport=mock_transport), settings, content_store)
+
+    hits = await gateway.search_articles("AI", user_id=TEST_USER_ID)
+
+    assert hits[0].snippet == "Full article body text about artificial intelligence and market trends."

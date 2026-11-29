@@ -88,7 +88,7 @@ async def test_failed_article_is_removed_from_evidence_and_logged() -> None:
     assert [i["id"] for i in result["curated"]] == ["art-1"]
     failed = [e for e in logs if e["event"] == "article_hydrate_failed"]
     assert [e["article_id"] for e in failed] == ["art-2"]
-    assert failed[0]["log_level"] == "error"
+    assert failed[0]["log_level"] == "warning"
 
 
 @pytest.mark.asyncio

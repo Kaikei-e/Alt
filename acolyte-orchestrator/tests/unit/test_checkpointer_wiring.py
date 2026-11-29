@@ -14,6 +14,7 @@ from langgraph.checkpoint.memory import MemorySaver
 
 from acolyte.config.settings import Settings
 from acolyte.usecase.graph.report_graph import build_report_graph
+from tests.curation_deps import curation_deps
 
 
 def test_build_report_graph_accepts_checkpointer() -> None:
@@ -24,7 +25,7 @@ def test_build_report_graph_accepts_checkpointer() -> None:
     checkpointer = MemorySaver()
 
     # Should not raise
-    graph = build_report_graph(llm, evidence, repo, checkpointer=checkpointer)
+    graph = build_report_graph(llm, evidence, repo, checkpointer=checkpointer, **curation_deps())
     assert graph is not None
 
 
@@ -34,7 +35,7 @@ def test_build_report_graph_works_without_checkpointer() -> None:
     evidence = MagicMock()
     repo = MagicMock()
 
-    graph = build_report_graph(llm, evidence, repo)
+    graph = build_report_graph(llm, evidence, repo, **curation_deps())
     assert graph is not None
 
 

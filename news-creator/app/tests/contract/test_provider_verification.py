@@ -3,7 +3,7 @@
 Verifies that news-creator fulfills the contracts defined by its consumers:
 - pre-processor (via /api/v1/summarize)
 - rag-orchestrator (via /api/chat, /api/v1/plan-query)
-- acolyte-orchestrator (via /api/v1/summarize, non-streaming)
+- acolyte-orchestrator (via /api/v1/summarize, non-streaming, and /v1/rerank)
 - recap-worker (via /v1/summary/generate, /v1/summary/generate/batch)
 
 These tests start a real FastAPI app with mocked usecases/gateways
@@ -36,6 +36,7 @@ import news_creator.handler.morning_letter_handler as morning_letter_mod
 import news_creator.handler.plan_query_handler as plan_query_mod
 import news_creator.handler.recap_card_handler as recap_card_mod
 import news_creator.handler.recap_summary_handler as recap_summary_mod
+import news_creator.handler.rerank_handler as rerank_mod
 import news_creator.handler.summarize_handler as summarize_mod
 import news_creator.handler.theme_page_handler as theme_page_mod
 from news_creator.domain.errors import QueueFullError
@@ -396,6 +397,22 @@ def _register_plan_query_routes(app: FastAPI) -> None:
     app.include_router(plan_query_mod.create_plan_query_router(mock_plan_query_usecase))
 
 
+def _register_rerank_routes(app: FastAPI) -> None:
+    importlib.reload(rerank_mod)
+    mock_rerank_usecase = Mock()
+
+    async def _mock_rerank(
+        query: str, candidates: list[str], top_k: int | None = None
+    ) -> tuple[list[tuple[int, float]], str, float]:
+        results = [
+            (index, round(1.0 / (index + 1), 2)) for index in range(len(candidates))
+        ]
+        return results, "BAAI/bge-reranker-v2-m3", 12.5
+
+    mock_rerank_usecase.rerank = AsyncMock(side_effect=_mock_rerank)
+    app.include_router(rerank_mod.create_rerank_router(mock_rerank_usecase))
+
+
 def _create_provider_app() -> FastAPI:
     """Create a FastAPI app with mocked dependencies for provider verification."""
     app = FastAPI()
@@ -408,6 +425,7 @@ def _create_provider_app() -> FastAPI:
     _register_theme_page_routes(app, provider_state)
     _register_morning_letter_routes(app)
     _register_plan_query_routes(app)
+    _register_rerank_routes(app)
 
     # --- Provider state registry ---
     async def _set_default(_params: dict[str, Any]) -> None:
@@ -433,6 +451,8 @@ def _create_provider_app() -> FastAPI:
         "the LLM queue is full": _set_queue_full,
         # acolyte-orchestrator's provider state for /api/v1/summarize replay.
         "news-creator is ready": _set_default,
+        # acolyte-orchestrator's provider state for /v1/rerank replay.
+        "the rerank model is loaded": _set_default,
     }
 
     @app.post("/_pact/provider-states")

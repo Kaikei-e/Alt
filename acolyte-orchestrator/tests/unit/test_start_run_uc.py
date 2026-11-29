@@ -21,6 +21,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
+from acolyte.domain.brief import ReportBrief
 from acolyte.domain.report import ChangeItem, Report, ReportSection, ReportVersion, SectionVersion
 from acolyte.domain.run import ReportJob, ReportRun
 from acolyte.usecase.start_run_uc import StartRunRejectedError, StartRunUsecase
@@ -35,6 +36,7 @@ class _FakeReportRepo:
 
     def __init__(self) -> None:
         self.reports: dict[UUID, Report] = {}
+        self.briefs: dict[UUID, ReportBrief] = {}
 
     async def get_report(self, report_id: UUID) -> Report | None:
         return self.reports.get(report_id)
@@ -46,7 +48,7 @@ class _FakeReportRepo:
         raise NotImplementedError
 
     async def get_brief(self, report_id: UUID) -> ReportBrief | None:
-        raise NotImplementedError
+        return self.briefs.get(report_id)
 
     async def list_reports(self, cursor: str | None, limit: int, user_id: UUID) -> tuple[list[Report], str | None]:
         raise NotImplementedError
@@ -364,3 +366,64 @@ async def test_execute_respects_injected_failure_cooldown() -> None:
     run = await uc.execute(report_id, user_id=TEST_USER_ID, now=now)
 
     assert run.report_id == report_id
+
+
+@pytest.mark.asyncio
+async def test_execute_rejects_run_within_cooldown_after_insufficient_evidence_failure() -> None:
+    """The relevance gate's verdict is deterministic for a given request and corpus."""
+    report_id = uuid4()
+    repo = _FakeReportRepo()
+    repo.reports[report_id] = _report(report_id)
+    now = datetime(2026, 7, 23, 12, 0, tzinfo=UTC)
+    jobs = _FakeJobQueue()
+    jobs.latest_run = _failed_run(failure_code="insufficient_evidence", finished_at=now - timedelta(minutes=1))
+    uc = StartRunUsecase(repo, jobs)
+
+    with pytest.raises(StartRunRejectedError, match="cooldown"):
+        await uc.execute(report_id, user_id=TEST_USER_ID, now=now)
+
+
+@pytest.mark.asyncio
+async def test_execute_allows_an_immediate_retry_after_a_rerank_outage() -> None:
+    """A scoring outage is transient, so it must not lock the report for the cooldown."""
+    report_id = uuid4()
+    repo = _FakeReportRepo()
+    repo.reports[report_id] = _report(report_id)
+    now = datetime(2026, 7, 23, 12, 0, tzinfo=UTC)
+    jobs = _FakeJobQueue()
+    jobs.latest_run = _failed_run(failure_code="rerank_failed", finished_at=now - timedelta(minutes=1))
+    uc = StartRunUsecase(repo, jobs)
+
+    run = await uc.execute(report_id, user_id=TEST_USER_ID, now=now)
+
+    assert run.report_id == report_id
+
+
+@pytest.mark.asyncio
+async def test_execute_refuses_a_stored_time_range_that_is_not_a_duration_before_creating_a_run() -> None:
+    report_id = uuid4()
+    repo = _FakeReportRepo()
+    repo.reports[report_id] = _report(report_id)
+    repo.briefs[report_id] = ReportBrief(topic="Example Corp", report_type="custom", time_range="last week")
+    jobs = _FakeJobQueue()
+
+    with pytest.raises(StartRunRejectedError, match=r"time_range.*ISO 8601"):
+        await StartRunUsecase(repo, jobs).execute(report_id, user_id=TEST_USER_ID)
+
+    assert jobs.created == []
+
+
+@pytest.mark.asyncio
+async def test_execute_accepts_a_stored_duration_and_a_report_without_a_brief() -> None:
+    first, second = uuid4(), uuid4()
+    repo = _FakeReportRepo()
+    repo.reports[first] = _report(first)
+    repo.reports[second] = _report(second)
+    repo.briefs[first] = ReportBrief(topic="Example Corp", report_type="custom", time_range="P1M")
+    jobs = _FakeJobQueue()
+    usecase = StartRunUsecase(repo, jobs)
+
+    await usecase.execute(first, user_id=TEST_USER_ID)
+    await usecase.execute(second, user_id=TEST_USER_ID)
+
+    assert [report_id for report_id, _ in jobs.created] == [first, second]

@@ -66,3 +66,37 @@ def test_get_report_returns_details(client: TestClient) -> None:
     assert data["report"]["title"] == "Detail Test"
     # proto3: int default 0 is omitted from JSON, so currentVersion may be absent
     assert data["report"].get("currentVersion", 0) == 0
+
+
+def test_create_report_rejects_an_unparseable_time_range_before_creating_anything(client: TestClient) -> None:
+    """A time_range that is not an ISO 8601 duration is an invalid argument, not a silently unbounded report."""
+    resp = client.post(
+        "/alt.acolyte.v1.AcolyteService/CreateReport",
+        content=json.dumps(
+            {
+                "title": "Bad window",
+                "reportType": "custom",
+                "scope": {"topic": "Example Corp", "time_range": "recently"},
+            }
+        ),
+        headers={"Content-Type": "application/json"},
+    )
+    assert resp.status_code == HTTPStatus.BAD_REQUEST, resp.text
+    assert resp.json()["code"] == "invalid_argument"
+    listed = client.post(
+        "/alt.acolyte.v1.AcolyteService/ListReports",
+        content=json.dumps({}),
+        headers={"Content-Type": "application/json"},
+    )
+    assert "Bad window" not in listed.text
+
+
+def test_create_report_rejects_an_unbounded_duration_and_a_blank_topic(client: TestClient) -> None:
+    for scope in ({"topic": "Example Corp", "time_range": "P9999Y"}, {"topic": "   ", "time_range": "P7D"}):
+        resp = client.post(
+            "/alt.acolyte.v1.AcolyteService/CreateReport",
+            content=json.dumps({"title": "Rejected", "reportType": "custom", "scope": scope}),
+            headers={"Content-Type": "application/json"},
+        )
+        assert resp.status_code == HTTPStatus.BAD_REQUEST, resp.text
+        assert resp.json()["code"] == "invalid_argument"

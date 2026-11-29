@@ -11,6 +11,7 @@ import pytest
 
 from acolyte.usecase.graph.nodes.gatherer_node import GathererNode, _detect_topic_language
 from tests.conftest import TEST_USER_ID
+from tests.gatherer_deps import GATHERER_DEPS
 
 # ---- helpers ------------------------------------------------------------
 
@@ -23,6 +24,7 @@ class _Article:
     score: float
     language: str = "und"
     published_at: str | None = None
+    snippet: str = ""
 
 
 class _FakeEvidenceProvider:
@@ -36,6 +38,7 @@ class _FakeEvidenceProvider:
         user_id: UUID,
         limit: int = 10,
         published_after: datetime | None = None,
+        published_before: datetime | None = None,
     ) -> list[_Article]:
         _ = (user_id, published_after)
         self.search_calls.append(query)
@@ -92,7 +95,7 @@ def _minimal_outline() -> list[dict]:
 async def test_gatherer_requests_hyde_en_for_japanese_topic() -> None:
     evidence = _FakeEvidenceProvider()
     hyde = _FakeHyDE()
-    node = GathererNode(evidence, hyde_generator=hyde)  # type: ignore[arg-type]
+    node = GathererNode(evidence, **GATHERER_DEPS, hyde_generator=hyde)  # type: ignore[arg-type]
     state = {
         "user_id": TEST_USER_ID,
         "brief": {"topic": "イラン情勢 分析レポート 2026"},
@@ -107,7 +110,7 @@ async def test_gatherer_requests_hyde_en_for_japanese_topic() -> None:
 async def test_gatherer_requests_hyde_ja_for_english_topic() -> None:
     evidence = _FakeEvidenceProvider()
     hyde = _FakeHyDE(doc="日本語のHyDEパッセージです。" * 5)
-    node = GathererNode(evidence, hyde_generator=hyde)  # type: ignore[arg-type]
+    node = GathererNode(evidence, **GATHERER_DEPS, hyde_generator=hyde)  # type: ignore[arg-type]
     state = {
         "user_id": TEST_USER_ID,
         "brief": {"topic": "GPU shortage impact on AI training"},
@@ -121,7 +124,7 @@ async def test_gatherer_requests_hyde_ja_for_english_topic() -> None:
 @pytest.mark.asyncio
 async def test_gatherer_skips_hyde_when_generator_absent() -> None:
     evidence = _FakeEvidenceProvider()
-    node = GathererNode(evidence)  # type: ignore[arg-type]  # no hyde_generator
+    node = GathererNode(evidence, **GATHERER_DEPS)  # type: ignore[arg-type]  # no hyde_generator
     state = {
         "user_id": TEST_USER_ID,
         "brief": {"topic": "イラン情勢 2026"},
@@ -139,7 +142,7 @@ async def test_gatherer_adds_hyde_variant_to_search_calls() -> None:
     evidence = _FakeEvidenceProvider()
     hyde_doc = "English HyDE passage " * 10
     hyde = _FakeHyDE(doc=hyde_doc)
-    node = GathererNode(evidence, hyde_generator=hyde)  # type: ignore[arg-type]
+    node = GathererNode(evidence, **GATHERER_DEPS, hyde_generator=hyde)  # type: ignore[arg-type]
     state = {
         "user_id": TEST_USER_ID,
         "brief": {"topic": "イラン情勢 2026"},
@@ -154,7 +157,7 @@ async def test_gatherer_adds_hyde_variant_to_search_calls() -> None:
 async def test_gatherer_continues_when_hyde_returns_none() -> None:
     evidence = _FakeEvidenceProvider()
     hyde = _FakeHyDE(doc=None)
-    node = GathererNode(evidence, hyde_generator=hyde)  # type: ignore[arg-type]
+    node = GathererNode(evidence, **GATHERER_DEPS, hyde_generator=hyde)  # type: ignore[arg-type]
     state = {
         "user_id": TEST_USER_ID,
         "brief": {"topic": "イラン情勢 2026"},
@@ -170,7 +173,7 @@ async def test_gatherer_continues_when_hyde_returns_none() -> None:
 async def test_gatherer_does_not_request_hyde_for_und_topic() -> None:
     evidence = _FakeEvidenceProvider()
     hyde = _FakeHyDE()
-    node = GathererNode(evidence, hyde_generator=hyde)  # type: ignore[arg-type]
+    node = GathererNode(evidence, **GATHERER_DEPS, hyde_generator=hyde)  # type: ignore[arg-type]
     state = {
         "user_id": TEST_USER_ID,
         "brief": {"topic": "a b"},  # detector returns "und"

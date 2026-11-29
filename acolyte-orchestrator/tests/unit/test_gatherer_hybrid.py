@@ -15,6 +15,7 @@ from acolyte.domain.fusion import RRFFusion, ScoredHit
 from acolyte.port.evidence_provider import ArticleHit, EvidenceProviderError
 from acolyte.usecase.graph.nodes.gatherer_node import GathererNode
 from tests.conftest import TEST_USER_ID
+from tests.gatherer_deps import GATHERER_DEPS
 
 MIN_VARIANT_SEARCH_CALL_COUNT = 2
 
@@ -27,7 +28,7 @@ def _make_evidence(*, fusion: RRFFusion | None = None) -> tuple[AsyncMock, Gathe
     evidence = AsyncMock()
     evidence.search_articles = AsyncMock(return_value=[])
     evidence.search_recaps = AsyncMock(return_value=[])
-    node = GathererNode(evidence, fusion=fusion or RRFFusion())
+    node = GathererNode(evidence, **GATHERER_DEPS, fusion=fusion or RRFFusion())
     return evidence, node
 
 
@@ -79,6 +80,7 @@ async def test_fusion_applied_to_variant_results() -> None:
         user_id: UUID,
         limit: int = 20,
         published_after: datetime | None = None,
+        published_before: datetime | None = None,
     ) -> list[ArticleHit]:
         nonlocal call_count
         call_count += 1
@@ -128,6 +130,7 @@ async def test_variant_failure_degrades_to_primary() -> None:
         user_id: UUID,
         limit: int = 20,
         published_after: datetime | None = None,
+        published_before: datetime | None = None,
     ) -> list[ArticleHit]:
         nonlocal call_count
         call_count += 1
@@ -207,7 +210,7 @@ async def test_fusion_strategy_injectable() -> None:
     evidence.search_articles = AsyncMock(return_value=[_article_hit("a1", score=0.8)])
     evidence.search_recaps = AsyncMock(return_value=[])
 
-    node = GathererNode(evidence, fusion=mock_fusion)
+    node = GathererNode(evidence, **GATHERER_DEPS, fusion=mock_fusion)
 
     state = {
         "user_id": TEST_USER_ID,

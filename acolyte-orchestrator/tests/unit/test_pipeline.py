@@ -19,6 +19,7 @@ from acolyte.usecase.graph.nodes.quote_selector_node import QuoteSelectorNode
 from acolyte.usecase.graph.nodes.writer_node import WriterNode
 from acolyte.usecase.graph.report_graph import build_report_graph
 from tests.conftest import TEST_USER_ID
+from tests.curation_deps import curation_deps
 from tests.fake_article_content import FakeArticleContent
 from tests.quote_policy import TEST_QUOTE_POLICY
 
@@ -373,7 +374,7 @@ async def test_full_pipeline_produces_version() -> None:
 
     report = await repo.create_report("Test Report", "weekly_briefing", user_id=TEST_USER_ID)
 
-    graph = build_report_graph(llm, evidence, repo)
+    graph = build_report_graph(llm, evidence, repo, **curation_deps())
 
     result = await graph.ainvoke(
         {
@@ -403,7 +404,7 @@ async def test_full_pipeline_with_article_content_hydrates_evidence() -> None:
 
     report = await repo.create_report("Test Report", "weekly_briefing", user_id=TEST_USER_ID)
 
-    graph = build_report_graph(llm, evidence, repo, article_content=content_store)
+    graph = build_report_graph(llm, evidence, repo, article_content=content_store, **curation_deps())
 
     result = await graph.ainvoke(
         {
@@ -435,7 +436,7 @@ async def test_full_pipeline_with_article_content_produces_citations() -> None:
 
     report = await repo.create_report("Test Report", "weekly_briefing", user_id=TEST_USER_ID)
 
-    graph = build_report_graph(llm, evidence, repo, article_content=content_store)
+    graph = build_report_graph(llm, evidence, repo, article_content=content_store, **curation_deps())
 
     result = await graph.ainvoke(
         {
@@ -474,7 +475,7 @@ async def test_full_pipeline_without_article_content_still_works() -> None:
 
     report = await repo.create_report("Test Report", "weekly_briefing", user_id=TEST_USER_ID)
 
-    graph = build_report_graph(llm, evidence, repo)
+    graph = build_report_graph(llm, evidence, repo, **curation_deps())
 
     result = await graph.ainvoke(
         {
@@ -502,7 +503,7 @@ async def test_full_pipeline_conclusion_uses_analysis_claims() -> None:
 
     report = await repo.create_report("Test Report", "weekly_briefing", user_id=TEST_USER_ID)
 
-    graph = build_report_graph(llm, evidence, repo, article_content=content_store)
+    graph = build_report_graph(llm, evidence, repo, article_content=content_store, **curation_deps())
 
     result = await graph.ainvoke(
         {
@@ -538,7 +539,7 @@ async def test_full_pipeline_es_uses_accepted_claims() -> None:
 
     report = await repo.create_report("Test Report", "weekly_briefing", user_id=TEST_USER_ID)
 
-    graph = build_report_graph(llm, evidence, repo, article_content=content_store)
+    graph = build_report_graph(llm, evidence, repo, article_content=content_store, **curation_deps())
 
     result = await graph.ainvoke(
         {
@@ -615,7 +616,7 @@ async def test_full_pipeline_compresses_evidence_before_extraction() -> None:
     content_store.bodies["art-1"] = long_body
 
     report = await repo.create_report("Test Report", "weekly_briefing", user_id=TEST_USER_ID)
-    graph = build_report_graph(llm, evidence, repo, article_content=content_store)
+    graph = build_report_graph(llm, evidence, repo, article_content=content_store, **curation_deps())
 
     result = await graph.ainvoke(
         {
