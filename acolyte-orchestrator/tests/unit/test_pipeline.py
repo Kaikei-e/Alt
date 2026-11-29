@@ -183,7 +183,7 @@ class FakeLLM:
                 text=json.dumps(["art-1"]),
                 model="fake-model",
             )
-        return LLMResponse(text="Generated section content.", model="fake-model")
+        return LLMResponse(text="Generated section content.[S1]", model="fake-model")
 
 
 class FakeEvidence:
@@ -344,7 +344,17 @@ async def test_writer_node_generates_sections() -> None:
     result = await node(
         {
             "outline": [{"key": "summary", "title": "Summary"}],
-            "curated": [{"type": "article", "id": "art-1", "title": "Test", "score": 0.9}],
+            "claim_plans": {
+                "summary": [
+                    {
+                        "claim_id": "summary-1",
+                        "claim": "AI市場は拡大している。",
+                        "evidence_ids": ["art-1"],
+                        "supporting_quotes": ["AI market is expanding."],
+                        "must_cite": True,
+                    }
+                ]
+            },
             "brief": {"topic": "AI"},
             "sections": {},
         }
@@ -377,8 +387,10 @@ async def test_full_pipeline_produces_version() -> None:
     repo = FakeReportRepo()
 
     report = await repo.create_report("Test Report", "weekly_briefing", user_id=TEST_USER_ID)
+    content_store = MemoryContentStore()
+    await content_store.store("art-1", "Full article body about AI trends.")
 
-    graph = build_report_graph(llm, evidence, repo)
+    graph = build_report_graph(llm, evidence, repo, content_store=content_store)
 
     result = await graph.ainvoke(
         {
@@ -471,8 +483,8 @@ async def test_full_pipeline_with_content_store_produces_citations() -> None:
 
 
 @pytest.mark.asyncio
-async def test_full_pipeline_without_content_store_still_works() -> None:
-    """Pipeline without content_store should still work (backward compat)."""
+async def test_full_pipeline_without_content_store_fails_loudly_at_the_writer() -> None:
+    """Without a content store no claim plans exist; the writer must not invent a whole-section body."""
     llm = FakeLLM()
     evidence = FakeEvidence()
     repo = FakeReportRepo()
@@ -481,18 +493,18 @@ async def test_full_pipeline_without_content_store_still_works() -> None:
 
     graph = build_report_graph(llm, evidence, repo)
 
-    result = await graph.ainvoke(
-        {
-            "report_id": str(report.report_id),
-            "run_id": str(uuid4()),
-            "brief": {"topic": "AI trends 2026"},
-            "revision_count": 0,
-            "user_id": TEST_USER_ID,
-        }
-    )
+    with pytest.raises(RuntimeError, match="claim_plans"):
+        await graph.ainvoke(
+            {
+                "report_id": str(report.report_id),
+                "run_id": str(uuid4()),
+                "brief": {"topic": "AI trends 2026"},
+                "revision_count": 0,
+                "user_id": TEST_USER_ID,
+            }
+        )
 
-    assert result.get("final_version_no") == 1
-    assert result.get("error") is None
+    assert repo.reports[report.report_id].current_version == 0
 
 
 @pytest.mark.asyncio

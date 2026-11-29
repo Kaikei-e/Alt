@@ -9,7 +9,9 @@ from uuid import UUID, uuid4
 import pytest
 
 from acolyte.domain.report import ChangeItem, Report, ReportSection, ReportVersion, SectionVersion
+from acolyte.domain.source_map import SourceMap
 from acolyte.port.llm_provider import LLMResponse
+from acolyte.usecase.graph.nodes.critic_node import CriticNode
 from acolyte.usecase.graph.nodes.finalizer_node import FinalizerNode
 from acolyte.usecase.graph.nodes.writer_node import WriterNode
 
@@ -203,9 +205,16 @@ async def test_finalizer_old_checkpoint_without_best_citations_falls_back_only_w
     assert repo.saved_citations["analysis"] == latest_citations
 
 
+def _two_sources() -> SourceMap:
+    sm = SourceMap()
+    sm.register("art-1", "T1")
+    sm.register("art-2", "T2")
+    return sm
+
+
 @pytest.mark.asyncio
-async def test_writer_preserves_best_section_citations_when_later_revision_is_worse() -> None:
-    """WriterNode records best_section_citations alongside best_sections so
+async def test_critic_preserves_best_section_citations_when_later_revision_is_worse() -> None:
+    """CriticNode records best_section_citations alongside best_sections so
     FinalizerNode persists revision-1 citations with revision-1 body."""
 
     class ScriptedLLM:
@@ -215,10 +224,16 @@ async def test_writer_preserves_best_section_citations_when_later_revision_is_wo
         async def generate(self, prompt: str, **kwargs: object) -> LLMResponse:
             return LLMResponse(text=self._responses.pop(0), model="fake")
 
-    writer = WriterNode(ScriptedLLM(["Detailed revision one body with grounded evidence.", "Short rev2."]))
+    accept = "<critic><reasoning>ok</reasoning><verdict>accept</verdict></critic>"
+    llm = ScriptedLLM(
+        ["Detailed revision one body with grounded evidence.[S1]", accept, "## H\nShort rev2.[S2]", accept]
+    )
+    writer = WriterNode(llm)
+    critic = CriticNode(llm)
     state: dict = {
         "outline": [{"key": "analysis", "title": "Analysis", "section_role": "analysis"}],
         "brief": {"topic": "AI"},
+        "source_map": _two_sources().to_dict(),
         "claim_plans": {
             "analysis": [
                 {
@@ -238,6 +253,7 @@ async def test_writer_preserves_best_section_citations_when_later_revision_is_wo
     # Revision 1: accepted longer body citing art-1
     rev1 = await writer(cast("ReportGenerationState", state))
     state.update(rev1)
+    state.update(await critic(cast("ReportGenerationState", state)))
 
     # Revision 2: critic asks to regenerate analysis-1 with different evidence, producing a shorter body
     state["critique"] = {
@@ -261,9 +277,11 @@ async def test_writer_preserves_best_section_citations_when_later_revision_is_wo
     }
     rev2 = await writer(cast("ReportGenerationState", state))
     state.update(rev2)
+    state["rewritten_claim_ids"] = {"analysis": ["analysis-1"]}  # the one rewrite is spent, so the heading is a warning
+    state.update(await critic(cast("ReportGenerationState", state)))
 
-    assert state["sections"]["analysis"] == "Short rev2."
-    assert state["best_sections"]["analysis"] == "Detailed revision one body with grounded evidence."
+    assert state["sections"]["analysis"] == "## H\nShort rev2.[S2]"
+    assert state["best_sections"]["analysis"] == "Detailed revision one body with grounded evidence.[S1]"
     assert state["section_citations"]["analysis"][0]["source_id"] == "art-2"
     assert state["best_section_citations"]["analysis"][0]["source_id"] == "art-1"
 
@@ -271,6 +289,7 @@ async def test_writer_preserves_best_section_citations_when_later_revision_is_wo
     state["report_id"] = str(repo.report_id)
     await FinalizerNode(repo)(cast("ReportGenerationState", state))
 
-    assert repo.saved_bodies["analysis"] == "Detailed revision one body with grounded evidence."
+    assert repo.saved_bodies["analysis"].startswith("Detailed revision one body with grounded evidence.[S1]")
+    assert "- [S1] T1" in repo.saved_bodies["analysis"]
     assert repo.saved_citations["analysis"] is not None
     assert repo.saved_citations["analysis"][0]["source_id"] == "art-1"

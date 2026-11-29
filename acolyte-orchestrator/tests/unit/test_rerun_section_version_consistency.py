@@ -18,23 +18,25 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
-from unittest.mock import MagicMock
+from typing import TYPE_CHECKING, cast
 from uuid import UUID, uuid4
 
 import pytest
 from connectrpc.code import Code
 from connectrpc.errors import ConnectError
 
+from acolyte.config.settings import Settings
 from acolyte.domain.exceptions import StaleVersionError
 from acolyte.domain.report import ChangeItem, Report, ReportSection, ReportVersion, SectionVersion
 from acolyte.gen.proto.alt.acolyte.v1 import acolyte_pb2
 from acolyte.handler.connect_service import AcolyteConnectService
 from acolyte.port.llm_provider import LLMResponse
 from tests.conftest import TEST_USER_ID, make_request_ctx
+from tests.unit.test_rerun_section import RUN_ID, FakeRunState, make_run_state
 
 if TYPE_CHECKING:
     from acolyte.domain.brief import ReportBrief
+    from acolyte.port.report_repository import ReportRepositoryPort
 
 EXPECTED_RERUN_REPORT_VERSION = 2
 
@@ -53,7 +55,7 @@ class _LockingRepo:
             title="Weekly briefing",
             report_type="weekly_briefing",
             current_version=1,
-            latest_successful_run_id=None,
+            latest_successful_run_id=RUN_ID,
             created_at=datetime.now(UTC),
             user_id=TEST_USER_ID,
         )
@@ -268,7 +270,9 @@ class _SlowLLM:
 
 
 def _service(repo: _LockingRepo, llm: _SlowLLM) -> AcolyteConnectService:
-    return AcolyteConnectService(MagicMock(), repo, llm=llm)  # type: ignore[bad-argument-type]
+    service = AcolyteConnectService(Settings(acolyte_db_dsn="x"), cast("ReportRepositoryPort", repo), llm=llm)
+    service.set_run_state(FakeRunState({RUN_ID: make_run_state()}))
+    return service
 
 
 @pytest.mark.asyncio

@@ -21,6 +21,7 @@ from acolyte.gen.proto.alt.acolyte.v1 import acolyte_pb2
 from acolyte.handler.connect_service import AcolyteConnectService
 from acolyte.usecase.create_report_uc import CreateReportUsecase
 from acolyte.usecase.get_report_uc import GetReportUsecase
+from acolyte.usecase.graph.nodes.writer_node import WriterNode
 from acolyte.usecase.list_reports_uc import ListReportsUsecase
 from acolyte.usecase.rerun_section_uc import RerunSectionUsecase
 from acolyte.usecase.start_run_uc import StartRunUsecase
@@ -148,7 +149,7 @@ async def test_rerun_section_scoped_to_owner() -> None:
 
     report = await repo.create_report("Owner's Report", "weekly_briefing", user_id=owner_id)
     await repo.create_section(report.report_id, "sec1", 0)
-    uc = RerunSectionUsecase(repo, llm, generation_slot=nullcontext())
+    uc = RerunSectionUsecase(repo, WriterNode(llm), MagicMock(), generation_slot=nullcontext())
 
     # Other user gets ValueError (which maps to NotFound in handler)
     with pytest.raises(ValueError, match="not found"):

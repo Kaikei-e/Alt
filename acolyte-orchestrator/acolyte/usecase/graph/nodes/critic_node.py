@@ -1,25 +1,47 @@
-"""Critic node — GroUSE-based failure mode detection.
+"""Critic node — deterministic remediation, a content gate and a recorded LLM verdict.
 
-Multi-check evaluator:
-- FM2 (meta-statements): heuristic, no LLM
-- FM3 (incomplete info): heuristic, no LLM
-- FM1 (relevancy) + FM7 (unsupported claims): LLM structured output
+Guarantees, per pass over what the writer produced:
 
-Parse failure → revise (never silent accept).
+* A duplicated claim is dropped (the writer never writes it again); a defect a
+  rewrite can fix sends the paragraph back at most once per claim, with the
+  offending text quoted; after that it is only a warning.
+* A paragraph the writer rejected (unambiguous model self-reference, a prompt
+  leak, a citation-format violation, no visible ``[Sn]`` marker, an empty
+  response) is sent back at most once per claim with a fixed description of
+  the violation; a second rejection is final for the run and only a warning.
+  Its claim never counted as accepted, so nothing downstream was built on it.
+  A critic-requested rewrite that the writer then rejects leaves the previously
+  accepted paragraph in place; the unfixed finding becomes the warning.
+* The loop ends when nothing is left to send back or the pass limit is reached.
+  Then the content gate runs on the bodies that will be persisted: an empty
+  section, or an analysis without a visible ``[Sn]`` marker, fails the run. The
+  LLM critic judges those same bodies; its answer is recorded and never routes
+  another writer pass.
+* Best-revision selection prefers fewer findings, then the latest body, and
+  never keeps a body built from claims that have since been dropped.
+
+The remaining detectors (FM3/FM4/FM5/FM8/FM9/FM10/FM11/FM13) are recorded in
+``failure_modes`` only: no rewrite of a paragraph can fix a section-level score.
 """
 
 from __future__ import annotations
 
-import re
 import xml.etree.ElementTree as ET
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import structlog
 
+from acolyte.config.settings import Settings
+from acolyte.domain.critic_remediation import Assessment, ParagraphInput, assess_paragraphs
 from acolyte.domain.critic_taxonomy import FailureMode, FailureModeDetection
-from acolyte.domain.meta_patterns import META_PATTERNS
 from acolyte.domain.prompt_safety import escape_xml_delimiters, neutralize_evidence_line
+from acolyte.domain.quality_gate import evaluate_quality_gate, visible_citation_count
+from acolyte.domain.report_quality import extract_citations
+from acolyte.domain.retry_feedback import retry_instruction
+from acolyte.domain.source_map import SourceMap
 from acolyte.port.llm_provider import LLMMode
+from acolyte.usecase.graph.best_sections import BestSections, select_final_sections
 from acolyte.usecase.graph.state import (
     PlannedClaimDict,
     ReportGenerationState,
@@ -35,11 +57,7 @@ logger = structlog.get_logger(__name__)
 
 MAX_REVISIONS = 3
 
-MIN_SECTION_LENGTH = 100  # legacy default
-
-_MIN_SECTION_LENGTH_BY_ROLE = {
-    "analysis": 200,
-    "conclusion": 100,
+_FIXED_MIN_SECTION_LENGTH_BY_ROLE = {
     "executive_summary": 80,
     "general": 100,
 }
@@ -68,36 +86,17 @@ Output ONLY the <critic> block. No other text.
 Be STRICT. Reject reports with off-topic content, meta-commentary, or unsupported claims."""
 
 
-def detect_meta_statements(sections: dict[str, str]) -> list[FailureModeDetection]:
-    """FM2: Detect meta-statements using regex heuristics (no LLM)."""
-    detections: list[FailureModeDetection] = []
-    for key, body in sections.items():
-        for pattern in META_PATTERNS:
-            if re.search(re.escape(pattern), body, re.IGNORECASE):
-                detections.append(
-                    FailureModeDetection(
-                        mode=FailureMode.FM2_FAILURE_TO_REFRAIN,
-                        severity="blocking",
-                        section_key=key,
-                        description=f"Meta-statement detected: '{pattern}'",
-                        suggested_fix=f"Remove meta-commentary from section '{key}' and replace with substantive content.",
-                    )
-                )
-                break  # one detection per section is enough
-    return detections
-
-
 def detect_incomplete_sections(
     sections: dict[str, str],
     outline: list[dict],
+    minimum_lengths: dict[str, int],
 ) -> list[FailureModeDetection]:
-    """FM3: Detect sections that are too short or missing. Per-role thresholds."""
+    """FM3: Detect sections that are missing or shorter than the minimum their claims' evidence implies."""
     detections: list[FailureModeDetection] = []
     for section in outline:
         key = section.get("key", "")
         body = sections.get(key, "")
-        role = section.get("section_role", "general")
-        min_len = _MIN_SECTION_LENGTH_BY_ROLE.get(role, MIN_SECTION_LENGTH)
+        min_len = minimum_lengths.get(key, 0)
         if not body:
             detections.append(
                 FailureModeDetection(
@@ -123,7 +122,7 @@ def detect_empty_body(
     sections: dict[str, str],
     outline: list[dict],
 ) -> list[FailureModeDetection]:
-    """FM4: Detect sections with empty body → blocking."""
+    """FM4: Record sections with an empty body (the content gate decides whether that fails the run)."""
     detections: list[FailureModeDetection] = []
     for section in outline:
         key = section.get("key", "")
@@ -132,10 +131,9 @@ def detect_empty_body(
             detections.append(
                 FailureModeDetection(
                     mode=FailureMode.FM4_EMPTY_BODY,
-                    severity="blocking",
+                    severity="warning",
                     section_key=key,
                     description=f"Section '{key}' has empty body",
-                    suggested_fix=f"Regenerate section '{key}' — body is empty (thinking exhaustion or no claims).",
                 )
             )
     return detections
@@ -146,7 +144,7 @@ def detect_zero_claims(
     outline: list[dict],
     extracted_facts: list[dict] | None = None,
 ) -> list[FailureModeDetection]:
-    """FM5: Detect sections with zero claims when evidence exists → blocking."""
+    """FM5: Record sections with zero claims although evidence exists (nothing can regenerate a plan here)."""
     detections: list[FailureModeDetection] = []
     has_evidence = bool(extracted_facts)
 
@@ -157,10 +155,9 @@ def detect_zero_claims(
             detections.append(
                 FailureModeDetection(
                     mode=FailureMode.FM5_ZERO_CLAIMS,
-                    severity="blocking",
+                    severity="warning",
                     section_key=key,
                     description=f"Section '{key}' has zero claims despite available evidence",
-                    suggested_fix=f"Re-plan claims for section '{key}' using deterministic fallback.",
                 )
             )
     return detections
@@ -191,94 +188,7 @@ def detect_es_numeric_absence(
     return detections
 
 
-def _build_claim_feedbacks(  # noqa: PLR0912 — feedback-reason dispatch per failure mode, splitting would obscure the mapping
-    detections: list[FailureModeDetection],
-    section_paragraphs: dict[str, list[SectionParagraphDict]],
-) -> dict[str, list[dict]]:
-    """Build paragraph-level claim_feedbacks from heuristic detections.
-
-    Maps each detection to claim-level feedback with specific reason.
-    """
-    feedbacks: dict[str, list[dict]] = {}
-
-    # Index detections that target specific paragraphs
-    para_detections: dict[str, list[FailureModeDetection]] = {}
-    section_detections: dict[str, list[FailureModeDetection]] = {}
-    for d in detections:
-        if d.mode in (FailureMode.FM12_PARAGRAPH_DUPLICATION, FailureMode.FM13_PARAGRAPH_MISSING_CITATION):
-            para_detections.setdefault(d.section_key, []).append(d)
-        else:
-            section_detections.setdefault(d.section_key, []).append(d)
-
-    blocking_sections = {d.section_key for d in detections if d.severity == "blocking"}
-
-    for key in blocking_sections:
-        paras = section_paragraphs.get(key, [])
-        section_fbs: list[dict] = []
-        if paras:
-            for p in paras:
-                claim_id = p.get("claim_id", "")
-                body = p.get("body", "")
-
-                if not body:
-                    section_fbs.append(
-                        {
-                            "claim_id": claim_id,
-                            "action": "regenerate",
-                            "reason": "body empty — regenerate with claim evidence",
-                        }
-                    )
-                    continue
-
-                # Check paragraph-level detections
-                p_dets = [d for d in para_detections.get(key, []) if claim_id and claim_id in d.description]
-                if p_dets:
-                    for pd in p_dets:
-                        if pd.mode == FailureMode.FM12_PARAGRAPH_DUPLICATION:
-                            section_fbs.append(
-                                {
-                                    "claim_id": claim_id,
-                                    "action": "regenerate",
-                                    "reason": f"duplicate content — {pd.description}",
-                                }
-                            )
-                        elif pd.mode == FailureMode.FM13_PARAGRAPH_MISSING_CITATION:
-                            section_fbs.append(
-                                {
-                                    "claim_id": claim_id,
-                                    "action": "regenerate",
-                                    "reason": f"missing citation — {pd.suggested_fix}",
-                                }
-                            )
-                    continue
-
-                if p.get("status") == "rejected":
-                    section_fbs.append(
-                        {
-                            "claim_id": claim_id,
-                            "action": "regenerate",
-                            "reason": "paragraph rejected — regenerate with claim evidence",
-                        }
-                    )
-        else:
-            section_fbs.append(
-                {
-                    "claim_id": "",
-                    "action": "regenerate",
-                    "reason": "section has blocking issues — regenerate all paragraphs",
-                }
-            )
-        if section_fbs:
-            feedbacks[key] = section_fbs
-
-    return feedbacks
-
-
-WARNING_ACCUMULATION_THRESHOLD = 3
-
-
 CONCLUSION_DUPLICATION_THRESHOLD = 0.20  # Jaccard bigram overlap
-SYNTHESIS_RATIO_THRESHOLD = 0.5  # Minimum cross-claim synthesis ratio
 _MIN_BIGRAM_CHARS = 2
 _MIN_CROSS_CLAIM_SOURCE_REFS = 2
 
@@ -289,15 +199,23 @@ def _bigrams(text: str) -> set[tuple[str, str]]:
     return {(chars[i], chars[i + 1]) for i in range(len(chars) - 1)} if len(chars) >= _MIN_BIGRAM_CHARS else set()
 
 
-def _paragraph_source_ids(para: SectionParagraphDict) -> set[str]:
-    """Return the evidence source IDs a paragraph's citations point to."""
-    return {c.get("source_id", "") for c in para.get("citations", []) if c.get("source_id")}
+def _paragraph_source_ids(para: SectionParagraphDict, source_map: SourceMap | None) -> set[str]:
+    """Evidence source IDs of the ``[Sn]`` markers present in the paragraph body.
+
+    Persisted citations come from the claim's evidence, not from what the text
+    says, so only the markers in the body show which sources it integrates.
+    """
+    if source_map is None:
+        return set()
+    entries = (source_map.resolve(c.key) for c in extract_citations(para.get("body", "")) if c.kind == "short_id")
+    return {entry.source_id for entry in entries if entry is not None}
 
 
 def _claim_synthesis_ratio(
     section_paragraphs: dict[str, list[SectionParagraphDict]],
     conclusion_keys: set[str],
     analysis_source_ids: set[str],
+    source_map: SourceMap | None = None,
 ) -> float:
     """Calculate cross-claim synthesis ratio for conclusion paragraphs.
 
@@ -316,7 +234,7 @@ def _claim_synthesis_ratio(
     cross_claim_count = 0
     for para in conclusion_paras:
         # Check how many analysis-cited sources this paragraph references
-        source_refs = _paragraph_source_ids(para) & analysis_source_ids
+        source_refs = _paragraph_source_ids(para, source_map) & analysis_source_ids
         if len(source_refs) >= _MIN_CROSS_CLAIM_SOURCE_REFS:
             cross_claim_count += 1
 
@@ -328,15 +246,15 @@ def detect_conclusion_analysis_duplication(
     outline: list[dict],
     *,
     section_paragraphs: dict[str, list[SectionParagraphDict]] | None = None,
+    source_map: SourceMap | None = None,
 ) -> list[FailureModeDetection]:
-    """FM8: Detect conclusion-analysis duplication via compound judgment.
+    """FM8: Record conclusion-analysis overlap together with the cross-source synthesis ratio.
 
     Axis 1: Bigram Jaccard overlap (lexical similarity)
     Axis 2: Cross-claim synthesis ratio (semantic differentiation)
 
-    Compound: overlap > 0.20 AND synthesis_ratio < 0.5 → blocking
-              overlap > 0.20 AND synthesis_ratio >= 0.5 → warning
-              overlap <= 0.20 → pass
+    Always a warning: sentence-level duplicates are handled per paragraph by
+    the remediation step, and no section-level rewrite can fix this score.
     """
     analysis_keys = {s.get("key", "") for s in outline if s.get("section_role") == "analysis"}
     conclusion_keys = {s.get("key", "") for s in outline if s.get("section_role") == "conclusion"}
@@ -363,37 +281,27 @@ def detect_conclusion_analysis_duplication(
     if jaccard <= CONCLUSION_DUPLICATION_THRESHOLD:
         return []
 
-    # Axis 2: synthesis ratio (if paragraph data available)
-    synthesis_ratio = 0.0
-    if section_paragraphs:
+    # Axis 2: synthesis ratio, only when the paragraphs of every section it reads are at hand
+    synthesis_ratio: float | None = None
+    if section_paragraphs and (analysis_keys | conclusion_keys) <= section_paragraphs.keys():
         analysis_source_ids: set[str] = set()
         for key in analysis_keys:
             for para in section_paragraphs.get(key, []):
-                analysis_source_ids |= _paragraph_source_ids(para)
-        synthesis_ratio = _claim_synthesis_ratio(section_paragraphs, conclusion_keys, analysis_source_ids)
+                analysis_source_ids |= _paragraph_source_ids(para, source_map)
+        synthesis_ratio = _claim_synthesis_ratio(section_paragraphs, conclusion_keys, analysis_source_ids, source_map)
 
-    # Compound judgment
-    if synthesis_ratio >= SYNTHESIS_RATIO_THRESHOLD:
-        severity = "warning"
-        description = (
-            f"Conclusion-Analysis bigram Jaccard overlap {jaccard:.2f} exceeds threshold "
-            f"{CONCLUSION_DUPLICATION_THRESHOLD}, but synthesis ratio {synthesis_ratio:.2f} "
-            f"indicates cross-claim integration"
-        )
-    else:
-        severity = "blocking"
-        description = (
-            f"Conclusion-Analysis bigram Jaccard overlap {jaccard:.2f} exceeds threshold "
-            f"{CONCLUSION_DUPLICATION_THRESHOLD} with low synthesis ratio {synthesis_ratio:.2f}"
-        )
+    ratio_text = "not computed" if synthesis_ratio is None else f"{synthesis_ratio:.2f}"
+    description = (
+        f"Conclusion-Analysis bigram Jaccard overlap {jaccard:.2f} exceeds threshold "
+        f"{CONCLUSION_DUPLICATION_THRESHOLD} with synthesis ratio {ratio_text}"
+    )
 
     return [
         FailureModeDetection(
             mode=FailureMode.FM8_CONCLUSION_ANALYSIS_DUPLICATION,
-            severity=severity,
+            severity="warning",
             section_key=next(iter(conclusion_keys)),
             description=description,
-            suggested_fix="Conclusion should synthesize analysis findings, not repeat them. Rewrite to focus on implications, priorities, and recommendations.",
         )
     ]
 
@@ -462,98 +370,12 @@ def detect_novelty_violation(
                 detections.append(
                     FailureModeDetection(
                         mode=FailureMode.FM10_NOVELTY_VIOLATION,
-                        severity="blocking",
+                        severity="warning",
                         section_key=key,
                         description=f"Section '{key}' has {jaccard:.2f} bigram Jaccard overlap with '{against_key}' (threshold {NOVELTY_VIOLATION_THRESHOLD})",
-                        suggested_fix=f"Rewrite section '{key}' to avoid repeating content from '{against_key}'.",
                     )
                 )
                 break  # One detection per section is enough
-
-    return detections
-
-
-PARAGRAPH_DUPLICATION_THRESHOLD = 0.30
-
-
-def detect_paragraph_duplication(  # noqa: PLR0912 — intra-section + cross-section duplicate scan, splitting would obscure the single Jaccard-comparison narrative
-    section_paragraphs: dict[str, list[SectionParagraphDict]],
-    outline: list[dict],
-) -> list[FailureModeDetection]:
-    """FM12: Detect paragraph-level duplication within and across sections."""
-    detections: list[FailureModeDetection] = []
-
-    # Build novelty_against map from outline
-    novelty_map: dict[str, list[str]] = {}
-    for section_def in outline:
-        key = section_def.get("key", "")
-        novelty_map[key] = section_def.get("novelty_against", [])
-
-    for key, paras in section_paragraphs.items():
-        # Intra-section: compare paragraphs within same section
-        for i, p1 in enumerate(paras):
-            b1 = p1.get("body", "")
-            if not b1.strip():
-                continue
-            bg1 = _bigrams(b1)
-            if not bg1:
-                continue
-
-            for j, p2 in enumerate(paras):
-                if j <= i:
-                    continue
-                b2 = p2.get("body", "")
-                if not b2.strip():
-                    continue
-                bg2 = _bigrams(b2)
-                if not bg2:
-                    continue
-                intersection = bg1 & bg2
-                union = bg1 | bg2
-                jaccard = len(intersection) / len(union)
-                if jaccard > PARAGRAPH_DUPLICATION_THRESHOLD:
-                    detections.append(
-                        FailureModeDetection(
-                            mode=FailureMode.FM12_PARAGRAPH_DUPLICATION,
-                            severity="blocking",
-                            section_key=key,
-                            description=f"Paragraph '{p2.get('claim_id', '')}' duplicates '{p1.get('claim_id', '')}' (Jaccard {jaccard:.2f})",
-                            suggested_fix=f"Rephrase paragraph '{p2.get('claim_id', '')}' to differentiate from '{p1.get('claim_id', '')}'.",
-                        )
-                    )
-
-        # Cross-section: compare against novelty_against targets
-        against_keys = novelty_map.get(key, [])
-        for against_key in against_keys:
-            against_paras = section_paragraphs.get(against_key, [])
-            for p in paras:
-                body = p.get("body", "")
-                if not body.strip():
-                    continue
-                p_bg = _bigrams(body)
-                if not p_bg:
-                    continue
-                for ap in against_paras:
-                    a_body = ap.get("body", "")
-                    if not a_body.strip():
-                        continue
-                    a_bg = _bigrams(a_body)
-                    if not a_bg:
-                        continue
-                    intersection = p_bg & a_bg
-                    union = p_bg | a_bg
-                    jaccard = len(intersection) / len(union)
-                    if jaccard > PARAGRAPH_DUPLICATION_THRESHOLD:
-                        detections.append(
-                            FailureModeDetection(
-                                mode=FailureMode.FM12_PARAGRAPH_DUPLICATION,
-                                severity="blocking",
-                                section_key=key,
-                                description=f"Paragraph '{p.get('claim_id', '')}' overlaps with '{against_key}/{ap.get('claim_id', '')}' (Jaccard {jaccard:.2f})",
-                                suggested_fix=f"Rephrase paragraph '{p.get('claim_id', '')}' to avoid repeating '{against_key}' content.",
-                            )
-                        )
-                        break  # one detection per paragraph per against_key
 
     return detections
 
@@ -590,7 +412,7 @@ def detect_paragraph_missing_citation(
 
 
 def should_revise(state: ReportGenerationState) -> str:
-    """Conditional edge: should the writer revise or should we finalize?"""
+    """Conditional edge: send the writer back only while the critic has something left to send."""
     critique = state.get("critique")
     revision_count = state.get("revision_count", 0)
 
@@ -599,162 +421,335 @@ def should_revise(state: ReportGenerationState) -> str:
     if revision_count >= MAX_REVISIONS:
         logger.info("Max revisions reached, accepting", revision_count=revision_count)
         return "accept"
-    if critique.get("verdict") == "revise":
-        return "revise"
-    return "accept"
+    return "revise" if critique.get("verdict") == "revise" else "accept"
+
+
+def _claim_set(key: str, claim_plans: dict[str, list[PlannedClaimDict]]) -> list[str]:
+    """Claims a section is built from: its own plan entries and the claims those integrate."""
+    plans = claim_plans.get(key, [])
+    return [*(c.get("claim_id", "") for c in plans), *(cid for c in plans for cid in c.get("source_claim_ids", []))]
+
+
+def _writing_order(outline: list[dict]) -> list[str]:
+    """Section keys in the order the writer produces them: the executive summary last."""
+    body = [s.get("key", "") for s in outline if s.get("section_role") != "executive_summary"]
+    return body + [s.get("key", "") for s in outline if s.get("section_role") == "executive_summary"]
+
+
+@dataclass
+class _PassView:
+    """What one critic pass reads from the state."""
+
+    outline: list[dict]
+    roles: dict[str, str]
+    order: list[str]
+    sections: dict[str, str]
+    section_citations: dict[str, list[SectionCitationDict]]
+    section_paragraphs: dict[str, list[SectionParagraphDict]]
+    claim_plans: dict[str, list[PlannedClaimDict]]
+    source_map: SourceMap | None
+    revision_count: int
+    topic: str
+
+    @classmethod
+    def from_state(cls, state: ReportGenerationState) -> _PassView:
+        outline = state.get("outline", [])
+        source_map_data = state.get("source_map")
+        brief = state.get("brief") or state.get("scope") or {}
+        return cls(
+            outline=outline,
+            roles={s.get("key", ""): s.get("section_role", "general") for s in outline},
+            order=_writing_order(outline),
+            sections=dict(state.get("sections", {})),
+            section_citations=dict(state.get("section_citations", {})),
+            section_paragraphs=dict(state.get("section_paragraphs", {})),
+            claim_plans=state.get("claim_plans", {}),
+            source_map=SourceMap.from_dict(source_map_data) if source_map_data else None,
+            revision_count=state.get("revision_count", 0),
+            topic=brief.get("topic", ""),
+        )
+
+    @property
+    def can_revise(self) -> bool:
+        return self.revision_count < MAX_REVISIONS
+
+    def live_paragraphs(self) -> list[ParagraphInput]:
+        return [
+            ParagraphInput(section=key, claim_id=p.get("claim_id", ""), body=p["body"])
+            for key in self.order
+            for p in self.section_paragraphs.get(key, [])
+            if p.get("status") == "accepted" and p.get("body", "").strip()
+        ]
+
+    def writer_rejected(self) -> dict[str, list[SectionParagraphDict]]:
+        rejected: dict[str, list[SectionParagraphDict]] = {}
+        for key in self.order:
+            rejected_here = [p for p in self.section_paragraphs.get(key, []) if p.get("status") == "rejected"]
+            if rejected_here:
+                rejected[key] = rejected_here
+        return rejected
+
+
+@dataclass
+class _Outcome:
+    """What the pass writes back: the state update, the critique record and the warnings it carries."""
+
+    result: dict
+    critique: dict
+    warnings: list[dict]
 
 
 class CriticNode:
-    def __init__(self, llm: LLMProviderPort) -> None:
+    def __init__(self, llm: LLMProviderPort, *, settings: Settings | None = None) -> None:
         self._llm = llm
+        self._settings = settings or Settings()
 
-    async def __call__(self, state: ReportGenerationState) -> dict:  # noqa: PLR0915 — sequential FM detection + forced-accept stamping, splitting would obscure the single evaluation narrative
-        sections = state.get("sections", {})
-        brief = state.get("brief") or state.get("scope") or {}
-        outline = state.get("outline", [])
-        topic = brief.get("topic", "")
+    def _minimum_lengths(self, view: _PassView, sections: dict[str, str]) -> dict[str, int]:
+        """Shortest acceptable body per section, from the lower length targets of the claims actually written."""
+        cfg = self._settings
+        minimums: dict[str, int] = {}
+        for key in sections:
+            role = view.roles.get(key, "general")
+            if role not in ("analysis", "conclusion"):
+                minimums[key] = _FIXED_MIN_SECTION_LENGTH_BY_ROLE.get(
+                    role, _FIXED_MIN_SECTION_LENGTH_BY_ROLE["general"]
+                )
+                continue
+            plans = {c.get("claim_id", ""): c for c in view.claim_plans.get(key, [])}
+            total = 0
+            for para in view.section_paragraphs.get(key, []):
+                if para.get("status") != "accepted" or not para.get("body"):
+                    continue
+                plan = plans.get(para.get("claim_id", ""), {})
+                if role == "analysis":
+                    units, per_unit = len(plan.get("supporting_quotes", [])), cfg.analysis_chars_per_quote_min
+                else:
+                    units, per_unit = len(plan.get("source_claim_ids", [])), cfg.conclusion_chars_per_source_claim_min
+                total += max(1, min(units, cfg.claim_max_quotes)) * per_unit
+            minimums[key] = int(total * cfg.section_min_length_ratio)
+        return minimums
 
-        claim_plans = state.get("claim_plans", {})
-        extracted_facts = state.get("extracted_facts", [])
-        section_paragraphs = state.get("section_paragraphs", {})
+    def _detect(
+        self,
+        view: _PassView,
+        sections: dict[str, str],
+        citations: dict[str, list[SectionCitationDict]],
+        paragraphs: dict[str, list[SectionParagraphDict]],
+        extracted_facts: list[dict],
+    ) -> list[FailureModeDetection]:
+        """Informational detectors over the given bodies; recorded, never sent back."""
+        outline = view.outline
+        return [
+            *detect_empty_body(sections, outline),
+            *detect_zero_claims(view.claim_plans, outline, extracted_facts),
+            *detect_es_numeric_absence(view.claim_plans, outline),
+            *detect_incomplete_sections(sections, outline, self._minimum_lengths(view, sections)),
+            *detect_conclusion_analysis_duplication(
+                sections, outline, section_paragraphs=paragraphs, source_map=view.source_map
+            ),
+            *detect_insufficient_citations(outline, citations),
+            *detect_novelty_violation(sections, outline),
+            *detect_paragraph_missing_citation(paragraphs, view.claim_plans),
+        ]
 
-        all_detections: list[FailureModeDetection] = []
-
-        # FM4: Empty body (blocking)
-        all_detections.extend(detect_empty_body(sections, outline))
-
-        # FM5: Zero claims (blocking when evidence exists)
-        all_detections.extend(detect_zero_claims(claim_plans, outline, extracted_facts))
-
-        # FM11: ES numeric absence (warning)
-        all_detections.extend(detect_es_numeric_absence(claim_plans, outline))
-
-        # FM2: Meta-statement heuristic (no LLM)
-        all_detections.extend(detect_meta_statements(sections))
-
-        # FM3: Incomplete sections heuristic (no LLM) — per-role thresholds
-        all_detections.extend(detect_incomplete_sections(sections, outline))
-
-        # FM8: Conclusion-Analysis duplication heuristic (no LLM) with synthesis ratio
-        all_detections.extend(
-            detect_conclusion_analysis_duplication(sections, outline, section_paragraphs=section_paragraphs)
+    async def _run_llm_critic(self, topic: str, sections: dict[str, str]) -> dict:
+        """Ask the LLM critic about the final body; its answer is recorded, never routed."""
+        sections_text = "\n\n".join(
+            f"## {neutralize_evidence_line(str(k))}\n{escape_xml_delimiters(str(v))}" for k, v in sections.items()
         )
-
-        # FM9: Insufficient citations (contract-driven)
-        section_citations = state.get("section_citations", {})
-        all_detections.extend(detect_insufficient_citations(outline, section_citations))
-
-        # FM10: Novelty violation (contract-driven)
-        all_detections.extend(detect_novelty_violation(sections, outline))
-
-        # FM12: Paragraph-level duplication (within and cross-section)
-        all_detections.extend(detect_paragraph_duplication(section_paragraphs, outline))
-
-        # FM13: Paragraph-level missing citation
-        all_detections.extend(detect_paragraph_missing_citation(section_paragraphs, claim_plans))
-
-        # Warning accumulation: 3+ warnings on same section → promote to blocking
-        warning_counts: dict[str, int] = {}
-        for d in all_detections:
-            if d.severity == "warning":
-                warning_counts[d.section_key] = warning_counts.get(d.section_key, 0) + 1
-        for section_key, count in warning_counts.items():
-            if count >= WARNING_ACCUMULATION_THRESHOLD:
-                all_detections.append(
-                    FailureModeDetection(
-                        mode=FailureMode.FM3_INCOMPLETE_INFORMATION,
-                        severity="blocking",
-                        section_key=section_key,
-                        description=f"Section '{section_key}' has {count} warnings — promoted to blocking",
-                        suggested_fix=f"Address accumulated quality issues in section '{section_key}'.",
-                    )
-                )
-
-        blocking = [d for d in all_detections if d.severity == "blocking"]
-
-        if blocking:
-            # Skip LLM call — heuristic failures are sufficient to trigger revision
-            revise_sections = list({d.section_key for d in blocking})
-            feedback = {d.section_key: d.suggested_fix or d.description for d in blocking}
-            critique = {
-                "reasoning": "Heuristic checks detected blocking issues",
-                "verdict": "revise",
-                "failure_modes": [
-                    {"mode": d.mode.value, "section": d.section_key, "description": d.description}
-                    for d in all_detections
-                ],
-                "revise_sections": revise_sections,
-                "feedback": feedback,
-            }
-        else:
-            # FM1 + FM7: LLM-based relevancy and grounding check
-            sections_text = "\n\n".join(
-                f"## {neutralize_evidence_line(str(k))}\n{escape_xml_delimiters(str(v))}" for k, v in sections.items()
-            )
-            prompt = CRITIC_PROMPT.format(
-                topic=neutralize_evidence_line(str(topic)),
-                sections=sections_text,
-            )
-
-            response = await self._llm.generate(
-                prompt,
-                num_predict=512,
-                temperature=0,
-                mode=LLMMode.STRUCTURED,
-            )
-
-            try:
-                element = parse_xmlish_block(response.text, "critic")
-                critique = normalize_critic_output(element)
-            except (XmlParseError, ET.ParseError) as exc:
-                # Parse failure → revise, never silent accept
-                logger.warning("Critic output parse failed, requesting revision", error=str(exc), exc_info=True)
-                critique = {
-                    "reasoning": "Critic output malformed, requesting revision",
-                    "verdict": "revise",
-                    "failure_modes": [],
-                    "revise_sections": list(sections.keys()),
-                    "feedback": dict.fromkeys(sections, "Revision requested due to critic parse failure"),
-                }
-
-            # Merge heuristic detections into LLM response
-            if all_detections:
-                raw_fms = critique.get("failure_modes", [])
-                existing_fms: list[dict] = list(raw_fms) if isinstance(raw_fms, list) else []  # type: ignore[arg-type]
-                existing_fms.extend(
-                    {
-                        "mode": d.mode.value,
-                        "section": d.section_key,
-                        "description": d.description,
-                    }
-                    for d in all_detections
-                )
-                critique["failure_modes"] = existing_fms
-
-        # Build claim-level feedbacks from detections + paragraph status
-        claim_fbs: dict[str, list[dict]] = _build_claim_feedbacks(all_detections, section_paragraphs)
-        critique["claim_feedbacks"] = claim_fbs  # type: ignore[assignment]
-
-        # should_revise() force-accepts at MAX_REVISIONS regardless of this
-        # verdict. Stamp that here so finalizer can mark the persisted
-        # version instead of recording it identically to a genuine accept.
-        revision_count = state.get("revision_count", 0)
-        if revision_count >= MAX_REVISIONS and critique.get("verdict") == "revise":
-            critique["forced_accept"] = True  # type: ignore[unsupported-operation]
-            logger.warning(
-                "Critic forcing accept after max revisions despite unresolved verdict",
-                revision_count=revision_count,
-                max_revisions=MAX_REVISIONS,
-            )
-
-        logger.info("Critic completed", verdict=critique.get("verdict"), detections=len(all_detections))
+        prompt = CRITIC_PROMPT.format(topic=neutralize_evidence_line(str(topic)), sections=sections_text)
+        try:
+            response = await self._llm.generate(prompt, num_predict=512, temperature=0, mode=LLMMode.STRUCTURED)
+        except Exception as exc:
+            logger.exception("LLM critic call failed; its verdict is record-only so the run continues")
+            return {"status": "error", "error": type(exc).__name__, "verdict": None, "reasoning": "", "feedback": {}}
+        try:
+            parsed = normalize_critic_output(parse_xmlish_block(response.text, "critic"))
+        except (XmlParseError, ET.ParseError) as exc:
+            logger.warning("Critic output parse failed", error=str(exc), exc_info=True)
+            return {"status": "parse_failed", "verdict": None, "reasoning": "", "feedback": {}}
         return {
-            "critique": critique,
-            # Keep LangGraph's revision loop making progress even when
-            # the critic verdict/payload is identical across retries.
-            "critic_revision_no": state.get("revision_count", 0),
-            "claim_feedbacks": claim_fbs,
-            "failure_modes": [
-                {"mode": d.mode.value, "section": d.section_key, "description": d.description} for d in all_detections
-            ],
+            "status": "ran",
+            "verdict": parsed.get("verdict"),
+            "reasoning": parsed.get("reasoning", ""),
+            "feedback": parsed.get("feedback", {}),
         }
+
+    @staticmethod
+    def _claim_feedbacks(
+        assessment: Assessment, writer_rejected: dict[str, list[SectionParagraphDict]]
+    ) -> dict[str, list[dict]]:
+        feedbacks: dict[str, list[dict]] = {}
+        for key, paragraphs in writer_rejected.items():
+            feedbacks[key] = [
+                {
+                    "claim_id": p.get("claim_id", ""),
+                    "action": "regenerate",
+                    "reason": retry_instruction(p.get("revision_feedback", "")),
+                }
+                for p in paragraphs
+            ]
+        for rewrite in assessment.rewrites.values():
+            feedbacks.setdefault(rewrite.section, []).append(
+                {"claim_id": rewrite.claim_id, "action": "regenerate", "reason": rewrite.feedback}
+            )
+        return feedbacks
+
+    @staticmethod
+    def _split_retried(
+        writer_rejected: dict[str, list[SectionParagraphDict]], retried: dict[str, list[str]]
+    ) -> tuple[dict[str, list[SectionParagraphDict]], dict[str, list[SectionParagraphDict]]]:
+        """Rejected paragraphs still owed their one retry, and those already retried (final for this run)."""
+        retryable: dict[str, list[SectionParagraphDict]] = {}
+        exhausted: dict[str, list[SectionParagraphDict]] = {}
+        for key, paragraphs in writer_rejected.items():
+            for p in paragraphs:
+                spent = p.get("claim_id", "") in retried.get(key, [])
+                (exhausted if spent else retryable).setdefault(key, []).append(p)
+        return retryable, exhausted
+
+    @staticmethod
+    def _rejected_warnings(rejected: dict[str, list[SectionParagraphDict]]) -> list[dict]:
+        return [
+            {"section": key, "claim_id": p.get("claim_id", ""), "code": "rejected_paragraph"}
+            for key, paragraphs in rejected.items()
+            for p in paragraphs
+        ]
+
+    @staticmethod
+    def _update_best(
+        view: _PassView,
+        best: BestSections,
+        findings: dict[str, int],
+        writer_rejected: dict[str, list[SectionParagraphDict]],
+    ) -> BestSections:
+        for key in view.order:
+            blocking = findings.get(key, 0) + len(writer_rejected.get(key, []))
+            best = best.update(
+                key,
+                view.sections.get(key, ""),
+                blocking,
+                view.section_citations.get(key, []),
+                _claim_set(key, view.claim_plans),
+            )
+        return best
+
+    async def __call__(self, state: ReportGenerationState) -> dict:
+        view = _PassView.from_state(state)
+        rewritten = {k: list(v) for k, v in state.get("rewritten_claim_ids", {}).items()}
+        dropped = {k: list(v) for k, v in state.get("dropped_claim_ids", {}).items()}
+        retried = {k: list(v) for k, v in state.get("retried_claim_ids", {}).items()}
+        assessment = assess_paragraphs(
+            view.live_paragraphs(),
+            roles=view.roles,
+            rewritten=frozenset((section, cid) for section, cids in rewritten.items() for cid in cids),
+            can_rewrite=view.can_revise,
+        )
+        writer_rejected = view.writer_rejected()
+        retryable, exhausted = self._split_retried(writer_rejected, retried)
+        pending = bool(assessment.drops or assessment.rewrites or retryable)
+        send_back = pending and view.can_revise
+        claim_feedbacks = self._claim_feedbacks(assessment, retryable) if send_back else {}
+        warnings = [{"section": w.section, "claim_id": w.claim_id, "code": w.code} for w in assessment.warnings]
+        warnings += self._rejected_warnings(exhausted)
+        if pending and not view.can_revise:
+            warnings += [
+                {"section": d.section, "claim_id": d.claim_id, "code": "duplicate_sentence"} for d in assessment.drops
+            ]
+            warnings += self._rejected_warnings(retryable)
+
+        best = self._update_best(view, BestSections.from_state(state), assessment.findings_by_section, writer_rejected)
+        extracted_facts = state.get("extracted_facts", [])
+        result: dict = {
+            "critic_revision_no": view.revision_count,
+            "claim_feedbacks": claim_feedbacks,
+            "critic_warnings": warnings,
+            "rewritten_claim_ids": rewritten,
+            "dropped_claim_ids": dropped,
+            "retried_claim_ids": retried,
+            "quality_gate_failure": None,
+            **best.to_state(),
+        }
+        critique: dict = {
+            "reasoning": "",
+            "revise_sections": [],
+            "feedback": {},
+            "claim_feedbacks": claim_feedbacks,
+            "remediation": {
+                "dropped": [{"section": d.section, "claim_id": d.claim_id} for d in assessment.drops],
+                "rewritten": [{"section": r.section, "claim_id": r.claim_id} for r in assessment.rewrites.values()],
+                "warnings": warnings,
+            },
+        }
+
+        if send_back:
+            for drop in assessment.drops:
+                dropped.setdefault(drop.section, []).append(drop.claim_id)
+            for rewrite in assessment.rewrites.values():
+                rewritten.setdefault(rewrite.section, []).append(rewrite.claim_id)
+            for key, paragraphs in retryable.items():
+                retried.setdefault(key, []).extend(p.get("claim_id", "") for p in paragraphs)
+            failure_modes = self._detect(
+                view, view.sections, view.section_citations, view.section_paragraphs, extracted_facts
+            )
+            critique.update(
+                verdict="revise",
+                reasoning="Deterministic remediation is pending; the LLM critic runs on the final body",
+                revise_sections=sorted({d.section for d in assessment.drops} | set(claim_feedbacks)),
+                feedback={k: "; ".join(fb["reason"] for fb in v) for k, v in claim_feedbacks.items()},
+                llm_critic={"status": "skipped_pending_remediation", "verdict": None, "reasoning": "", "feedback": {}},
+            )
+        else:
+            failure_modes = await self._conclude(view, best, extracted_facts, _Outcome(result, critique, warnings))
+
+        critique["failure_modes"] = result["failure_modes"] = [
+            {"mode": d.mode.value, "section": d.section_key, "description": d.description} for d in failure_modes
+        ]
+        result["critique"] = critique
+        logger.info("Critic completed", verdict=critique["verdict"], detections=len(failure_modes))
+        return result
+
+    async def _conclude(
+        self,
+        view: _PassView,
+        best: BestSections,
+        extracted_facts: list[dict],
+        outcome: _Outcome,
+    ) -> list[FailureModeDetection]:
+        """Terminal pass: gate and diagnose the bodies that will be persisted, then record the LLM critic."""
+        final_sections, final_citations = select_final_sections(
+            view.sections, view.section_citations, best.sections, best.citations
+        )
+        same_as_latest = {
+            k: v for k, v in view.section_paragraphs.items() if final_sections.get(k) == view.sections.get(k)
+        }
+        not_computed = sorted(set(view.section_paragraphs) - set(same_as_latest))
+        failure_modes = self._detect(view, final_sections, final_citations, same_as_latest, extracted_facts)
+        gate = evaluate_quality_gate(
+            {key: final_sections.get(key, "") for key in view.roles},
+            {key: visible_citation_count(final_sections.get(key, "")) for key in view.roles},
+            view.roles,
+        )
+        critique, result = outcome.critique, outcome.result
+        critique["verdict"] = "accept"
+        if not_computed:
+            critique["paragraph_checks_not_computed"] = not_computed
+        if gate:
+            reason = "; ".join(f"{f.section}: {f.code.replace('_', ' ')}" for f in gate)
+            result["quality_gate_failure"] = f"Quality gate failed — {reason}"
+            critique["quality_gate"] = [{"section": f.section, "code": f.code} for f in gate]
+            critique["llm_critic"] = {"status": "skipped_gate_failed", "verdict": None, "reasoning": "", "feedback": {}}
+            critique["reasoning"] = "Content gate refused to persist a version"
+            logger.error("Critic content gate failed", failures=critique["quality_gate"])
+            return failure_modes
+        critique["llm_critic"] = await self._run_llm_critic(view.topic, final_sections)
+        critique["reasoning"] = critique["llm_critic"]["reasoning"]
+        if unresolved := [w for w in outcome.warnings if w["code"] != "suspect_phrase"]:
+            critique["forced_accept"] = True
+            logger.warning(
+                "Critic accepting with findings left in the report",
+                revision_count=view.revision_count,
+                max_revisions=MAX_REVISIONS,
+                findings=len(unresolved),
+            )
+        return failure_modes

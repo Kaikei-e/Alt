@@ -1,25 +1,37 @@
-"""RerunSection usecase — regenerate a single report section."""
+"""RerunSection usecase — regenerate a single report section through the pipeline's own writer."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 from uuid import UUID
 
 import structlog
 
-from acolyte.domain.prompt_safety import neutralize_evidence_line
+from acolyte.domain.quality_gate import evaluate_quality_gate, visible_citation_count
 from acolyte.domain.report import ChangeItem
-from acolyte.domain.writer_prompt import WRITER_PROMPT, format_evidence
-from acolyte.port.llm_provider import LLMMode
+from acolyte.domain.source_map import SourceMap
+from acolyte.port.run_state import CheckpointingDisabledError
+from acolyte.usecase.graph.nodes.finalizer_node import render_sources_footer
 
 if TYPE_CHECKING:
     from contextlib import AbstractAsyncContextManager
 
     from acolyte.domain.report import Report, ReportSection
-    from acolyte.port.llm_provider import LLMProviderPort
     from acolyte.port.report_repository import ReportRepositoryPort
+    from acolyte.port.run_state import RunStatePort
+    from acolyte.usecase.graph.nodes.writer_node import WriterNode
+    from acolyte.usecase.graph.state import ReportGenerationState, SectionCitationDict
 
 logger = structlog.get_logger(__name__)
+
+# A rerun cannot lean on the other sections to carry citations the way a whole report can.
+_CITATION_REQUIRED_ROLES = frozenset({"analysis", "conclusion"})
+
+
+_GATE_REASONS = {
+    "empty_body": "the model produced no usable text (empty, refusal or malformed output)",
+    "missing_citations": "the regenerated text has no citation marker",
+}
 
 
 class RerunRejectedError(RuntimeError):
@@ -32,19 +44,29 @@ class RerunRejectedError(RuntimeError):
     """
 
 
+class RerunStateUnavailableError(RuntimeError):
+    """Raised when the claims and sources of the report's latest successful run cannot be loaded."""
+
+
+class RerunQualityError(RuntimeError):
+    """Raised when the regenerated section fails the content gate; nothing is persisted."""
+
+
 class RerunSectionUsecase:
-    """Regenerate a single section using the existing brief and outline."""
+    """Regenerate one section from the claims and sources of the report's latest successful run."""
 
     def __init__(
         self,
         repo: ReportRepositoryPort,
-        llm: LLMProviderPort,
+        writer: WriterNode,
+        run_state: RunStatePort,
         generation_slot: AbstractAsyncContextManager[object],
     ) -> None:
         """*generation_slot* is required and brackets only the writer call, so
         ownership and active-run rejections are answered without queueing."""
         self._repo = repo
-        self._llm = llm
+        self._writer = writer
+        self._run_state = run_state
         self._generation_slot = generation_slot
 
     async def execute(self, report_id: UUID, section_key: str, user_id: UUID) -> int:
@@ -60,43 +82,45 @@ class RerunSectionUsecase:
             msg = f"Report {report_id} rerun rejected: a report generation run is in progress"
             raise RerunRejectedError(msg)
 
-        brief = await self._repo.get_brief(report_id)
-        topic = brief.topic if brief else report.title
+        state = await self._load_state(report)
+        roles = {s.get("key", ""): s.get("section_role", "general") for s in state.get("outline", [])}
+        if section_key not in roles:
+            msg = f"Section {section_key} was not part of the latest successful run's outline"
+            raise RerunStateUnavailableError(msg)
 
-        # Resolve section title from latest version's outline snapshot
-        section_title = section_key
-        latest_version = await self._repo.get_report_version(report_id, report.current_version)
-        outline_snapshot = latest_version.outline_snapshot if latest_version else None
-        if isinstance(outline_snapshot, list):
-            for entry in outline_snapshot:
-                if entry.get("key") == section_key:
-                    section_title = entry.get("title", section_key)
-                    break
-
-        # Reconstruct evidence from the section's existing citations so the
-        # rerun isn't forced into the evidence-free "no reference" branch.
-        evidence_items = await self._evidence_from_citations(report_id, section_key, target.current_version)
-
-        # Generate new section body (writer-only, no evidence re-retrieval)
-        prompt = WRITER_PROMPT.format(
-            title=neutralize_evidence_line(str(section_title)),
-            topic=neutralize_evidence_line(str(topic)),
-            evidence_block=format_evidence(evidence_items),
-            revision_note="",
-        )
         async with self._generation_slot:
-            response = await self._llm.generate(prompt, num_predict=2000, think=False, mode=LLMMode.LONGFORM)
+            body, citations = await self._write_section(state, section_key)
+
+        failures = evaluate_quality_gate(
+            {section_key: body},
+            {section_key: visible_citation_count(body)},
+            {section_key: roles[section_key]},
+            citation_required_roles=_CITATION_REQUIRED_ROLES,
+        )
+        if failures:
+            code = failures[0].code
+            logger.warning(
+                "Section rerun refused by the content gate",
+                report_id=str(report_id),
+                section_key=section_key,
+                gate=code,
+            )
+            msg = f"Section '{section_key}' was not regenerated: {_GATE_REASONS[code]}"
+            raise RerunQualityError(msg)
+
+        body = (
+            render_sources_footer(body, SourceMap.from_dict(state["source_map"])) if state.get("source_map") else body
+        )
 
         # The writer call above takes tens of seconds; the report version read
         # before it is what a concurrent writer has since moved, so re-read it
         # and let the bump below contend for the number the DB holds now.
         #
         # Only the report row. `target` deliberately keeps its pre-LLM version:
-        # that is the section this body was written against, and the evidence
-        # above came from its citations. Re-reading it too would make the
-        # section lock always match, turning a sibling rerun of the same
-        # section into last-writer-wins — our body, built from the older
-        # section's evidence, would silently replace theirs.
+        # that is the section this body was written against. Re-reading it too
+        # would make the section lock always match, turning a sibling rerun of
+        # the same section into last-writer-wins — our body would silently
+        # replace theirs.
         report, _ = await self._load_locked_rows(report_id, section_key, user_id=user_id)
 
         # Report version first. The port exposes no cross-call transaction,
@@ -126,13 +150,41 @@ class RerunSectionUsecase:
             report_id,
             section_key,
             target.current_version,
-            response.text,
+            body,
+            citations=[dict(c) for c in citations],
         )
 
         logger.info(
             "Section rerun completed", report_id=str(report_id), section_key=section_key, new_version=new_report_v
         )
         return new_report_v
+
+    async def _load_state(self, report: Report) -> ReportGenerationState:
+        run_id = report.latest_successful_run_id
+        if run_id is None:
+            msg = f"Report {report.report_id} has no successful run to regenerate a section from"
+            raise RerunStateUnavailableError(msg)
+        try:
+            state = await self._run_state.load_run_state(run_id)
+        except CheckpointingDisabledError as exc:
+            msg = "Checkpointing is disabled, so no run state is kept to regenerate a section from"
+            raise RerunStateUnavailableError(msg) from exc
+        if not state or not state.get("claim_plans") or not state.get("outline"):
+            msg = f"No checkpoint of run {run_id} is available to regenerate a section from"
+            raise RerunStateUnavailableError(msg)
+        return cast("ReportGenerationState", state)
+
+    async def _write_section(
+        self, state: ReportGenerationState, section_key: str
+    ) -> tuple[str, list[SectionCitationDict]]:
+        """Run the pipeline's paragraph writer for one section and take its body and citations as written."""
+        scoped: ReportGenerationState = {
+            **state,
+            "critique": None,
+            "section_paragraphs": {**state.get("section_paragraphs", {}), section_key: []},
+        }
+        result = await self._writer.write_sections(scoped, only_sections={section_key})
+        return result["sections"].get(section_key, ""), list(result["section_citations"].get(section_key, []))
 
     async def _load_locked_rows(self, report_id: UUID, section_key: str, user_id: UUID) -> tuple[Report, ReportSection]:
         """Read the two rows whose current_version guards the version bumps."""
@@ -148,26 +200,3 @@ class RerunSectionUsecase:
             raise ValueError(msg)
 
         return report, target
-
-    async def _evidence_from_citations(self, report_id: UUID, section_key: str, current_version: int) -> list[dict]:
-        """Rebuild evidence entries from the section's persisted citations."""
-        section_version = await self._repo.get_section_version(report_id, section_key, current_version)
-        if section_version is None or not section_version.citations:
-            return []
-
-        evidence_items: list[dict] = []
-        seen_source_ids: set[str] = set()
-        for citation in section_version.citations:
-            source_id = citation.get("source_id")
-            if not source_id or source_id in seen_source_ids:
-                continue
-            seen_source_ids.add(source_id)
-            evidence_items.append(
-                {
-                    "id": source_id,
-                    "type": citation.get("source_type", "article"),
-                    "title": source_id,
-                    "excerpt": citation.get("quote", ""),
-                }
-            )
-        return evidence_items

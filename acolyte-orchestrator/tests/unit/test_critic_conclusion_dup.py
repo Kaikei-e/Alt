@@ -1,8 +1,9 @@
-"""Unit tests for FM8 conclusion-analysis duplication detection in CriticNode."""
+"""Unit tests for FM8 conclusion-analysis overlap, recorded as a warning with the synthesis ratio."""
 
 from __future__ import annotations
 
 from acolyte.domain.critic_taxonomy import FailureMode
+from acolyte.domain.source_map import SourceMap
 from acolyte.usecase.graph.nodes.critic_node import (
     _claim_synthesis_ratio,
     detect_conclusion_analysis_duplication,
@@ -10,8 +11,15 @@ from acolyte.usecase.graph.nodes.critic_node import (
 from acolyte.usecase.graph.state import SectionParagraphDict
 
 
+def _source_map() -> SourceMap:
+    sm = SourceMap()
+    for n in range(1, 4):
+        sm.register(f"src{n}", f"Title {n}")
+    return sm
+
+
 def test_detect_conclusion_analysis_duplication_high_overlap() -> None:
-    """High bigram overlap between analysis and conclusion → FM8 blocking detection."""
+    """High bigram overlap between analysis and conclusion → FM8 detection, recorded as a warning."""
     analysis_text = (
         "AI市場は急速に成長している。半導体需要が増加し、GPUの供給が不足している。企業はAI投資を拡大している。"
     )
@@ -29,7 +37,7 @@ def test_detect_conclusion_analysis_duplication_high_overlap() -> None:
     detections = detect_conclusion_analysis_duplication(sections, outline)
     assert len(detections) >= 1
     assert detections[0].mode == FailureMode.FM8_CONCLUSION_ANALYSIS_DUPLICATION
-    assert detections[0].severity == "blocking"
+    assert detections[0].severity == "warning"
     assert detections[0].section_key == "conclusion"
 
 
@@ -76,8 +84,8 @@ def test_detect_conclusion_analysis_duplication_only_when_both_exist() -> None:
     assert len(detections3) == 0
 
 
-def test_fm8_high_overlap_low_synthesis_is_blocking() -> None:
-    """High overlap + low synthesis ratio → blocking."""
+def test_fm8_high_overlap_low_synthesis_reports_the_ratio() -> None:
+    """High overlap + a conclusion that restates one source → warning carrying a zero ratio."""
     analysis_text = (
         "AI市場は急速に成長している。半導体需要が増加し、GPUの供給が不足している。企業はAI投資を拡大している。"
     )
@@ -90,69 +98,74 @@ def test_fm8_high_overlap_low_synthesis_is_blocking() -> None:
         {"key": "analysis", "section_role": "analysis"},
         {"key": "conclusion", "section_role": "conclusion"},
     ]
-    # Paragraphs that reference only a single shared source (no synthesis)
+    # Only the one marker in the body counts, whatever the persisted citations say
     section_paragraphs: dict[str, list[SectionParagraphDict]] = {
-        "analysis": [{"claim_id": "a-1", "body": "text", "citations": [{"source_id": "src1"}]}],
-        "conclusion": [{"claim_id": "c-1", "body": "text", "citations": [{"source_id": "src1"}]}],
-    }
-
-    detections = detect_conclusion_analysis_duplication(sections, outline, section_paragraphs=section_paragraphs)
-    assert len(detections) >= 1
-    assert detections[0].severity == "blocking"
-
-
-def test_fm8_high_overlap_high_synthesis_is_warning() -> None:
-    """High overlap + high synthesis ratio → warning (overlap exists but synthesis happening)."""
-    analysis_text = (
-        "AI市場は急速に成長している。半導体需要が増加し、GPUの供給が不足している。企業はAI投資を拡大している。"
-    )
-    conclusion_text = (
-        "AI市場は急速に成長している。半導体需要が増加している。GPUの供給が不足しており、企業はAI投資を拡大している。"
-    )
-
-    sections = {"analysis": analysis_text, "conclusion": conclusion_text}
-    outline = [
-        {"key": "analysis", "section_role": "analysis"},
-        {"key": "conclusion", "section_role": "conclusion"},
-    ]
-    # Paragraphs that reference multiple analysis-cited sources (cross-source synthesis)
-    section_paragraphs: dict[str, list[SectionParagraphDict]] = {
-        "analysis": [
-            {"claim_id": "a-1", "body": "text", "citations": [{"source_id": "src1"}]},
-            {"claim_id": "a-2", "body": "text", "citations": [{"source_id": "src2"}]},
-        ],
+        "analysis": [{"claim_id": "a-1", "body": "text [S1]", "citations": [{"source_id": "src1"}]}],
         "conclusion": [
-            # references both analysis-cited sources
-            {"claim_id": "c-1", "body": "text", "citations": [{"source_id": "src1"}, {"source_id": "src2"}]},
+            {"claim_id": "c-1", "body": "text [S1]", "citations": [{"source_id": "src1"}, {"source_id": "src2"}]}
         ],
     }
 
-    detections = detect_conclusion_analysis_duplication(sections, outline, section_paragraphs=section_paragraphs)
+    detections = detect_conclusion_analysis_duplication(
+        sections, outline, section_paragraphs=section_paragraphs, source_map=_source_map()
+    )
     assert len(detections) >= 1
     assert detections[0].severity == "warning"
+    assert "synthesis ratio 0.00" in detections[0].description
+
+
+def test_fm8_high_overlap_high_synthesis_reports_the_ratio() -> None:
+    """High overlap + a conclusion whose body cites several analysis sources → ratio 1.0."""
+    analysis_text = (
+        "AI市場は急速に成長している。半導体需要が増加し、GPUの供給が不足している。企業はAI投資を拡大している。"
+    )
+    conclusion_text = (
+        "AI市場は急速に成長している。半導体需要が増加している。GPUの供給が不足しており、企業はAI投資を拡大している。"
+    )
+
+    sections = {"analysis": analysis_text, "conclusion": conclusion_text}
+    outline = [
+        {"key": "analysis", "section_role": "analysis"},
+        {"key": "conclusion", "section_role": "conclusion"},
+    ]
+    section_paragraphs: dict[str, list[SectionParagraphDict]] = {
+        "analysis": [
+            {"claim_id": "a-1", "body": "text [S1]", "citations": [{"source_id": "src1"}]},
+            {"claim_id": "a-2", "body": "text [S2]", "citations": [{"source_id": "src2"}]},
+        ],
+        # the body names both analysis-cited sources although its citations list only one
+        "conclusion": [{"claim_id": "c-1", "body": "text [S1][S2]", "citations": [{"source_id": "src1"}]}],
+    }
+
+    detections = detect_conclusion_analysis_duplication(
+        sections, outline, section_paragraphs=section_paragraphs, source_map=_source_map()
+    )
+    assert len(detections) >= 1
+    assert detections[0].severity == "warning"
+    assert "synthesis ratio 1.00" in detections[0].description
 
 
 def test_claim_synthesis_ratio_single_claim_is_zero() -> None:
-    """Paragraphs referencing a single analysis-cited source → synthesis ratio 0."""
+    """Bodies naming a single analysis-cited source → synthesis ratio 0."""
     section_paragraphs: dict[str, list[SectionParagraphDict]] = {
         "conclusion": [
-            {"claim_id": "c-1", "body": "text", "citations": [{"source_id": "a-1"}]},
-            {"claim_id": "c-2", "body": "text", "citations": [{"source_id": "a-2"}]},
+            {"claim_id": "c-1", "body": "text [S1]", "citations": [{"source_id": "src1"}]},
+            {"claim_id": "c-2", "body": "text [S2]", "citations": [{"source_id": "src2"}]},
         ],
     }
-    analysis_source_ids = {"a-1", "a-2", "a-3"}
-    ratio = _claim_synthesis_ratio(section_paragraphs, {"conclusion"}, analysis_source_ids)
+    analysis_source_ids = {"src1", "src2", "src3"}
+    ratio = _claim_synthesis_ratio(section_paragraphs, {"conclusion"}, analysis_source_ids, _source_map())
     assert ratio == 0.0
 
 
 def test_claim_synthesis_ratio_cross_claim_is_high() -> None:
-    """Paragraphs referencing multiple analysis-cited sources → high synthesis ratio."""
+    """Bodies naming several analysis-cited sources → high synthesis ratio."""
     section_paragraphs: dict[str, list[SectionParagraphDict]] = {
         "conclusion": [
-            {"claim_id": "c-1", "body": "text", "citations": [{"source_id": "a-1"}, {"source_id": "a-2"}]},
-            {"claim_id": "c-2", "body": "text", "citations": [{"source_id": "a-2"}, {"source_id": "a-3"}]},
+            {"claim_id": "c-1", "body": "text [S1][S2]", "citations": [{"source_id": "src1"}]},
+            {"claim_id": "c-2", "body": "text [S2, S3]", "citations": [{"source_id": "src2"}]},
         ],
     }
-    analysis_source_ids = {"a-1", "a-2", "a-3"}
-    ratio = _claim_synthesis_ratio(section_paragraphs, {"conclusion"}, analysis_source_ids)
+    analysis_source_ids = {"src1", "src2", "src3"}
+    ratio = _claim_synthesis_ratio(section_paragraphs, {"conclusion"}, analysis_source_ids, _source_map())
     assert ratio == 1.0

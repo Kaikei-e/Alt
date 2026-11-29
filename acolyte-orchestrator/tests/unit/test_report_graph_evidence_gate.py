@@ -174,7 +174,7 @@ class FakeLLM:
             )
         if "curator" in prompt.lower() or "select" in prompt.lower():
             return LLMResponse(text=json.dumps([]), model="fake-model")
-        return LLMResponse(text="Generated section content.", model="fake-model")
+        return LLMResponse(text="Generated section content.[S1]", model="fake-model")
 
 
 class AllSearchesFailEvidence:
@@ -329,7 +329,7 @@ async def test_full_pipeline_skips_finalizer_when_all_searches_fail() -> None:
     repo = FakeReportRepo()
     report = await repo.create_report("Test Report", "weekly_briefing", user_id=TEST_USER_ID)
 
-    graph = build_report_graph(llm, evidence, repo)
+    graph = build_report_graph(llm, evidence, repo, content_store=MemoryContentStore())
     result = await graph.ainvoke(
         {
             "report_id": str(report.report_id),
@@ -356,7 +356,7 @@ async def test_full_pipeline_skips_finalizer_when_curated_evidence_empty() -> No
     repo = FakeReportRepo()
     report = await repo.create_report("Test Report", "weekly_briefing", user_id=TEST_USER_ID)
 
-    graph = build_report_graph(llm, evidence, repo)
+    graph = build_report_graph(llm, evidence, repo, content_store=MemoryContentStore())
     result = await graph.ainvoke(
         {
             "report_id": str(report.report_id),

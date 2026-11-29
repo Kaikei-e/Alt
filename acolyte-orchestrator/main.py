@@ -22,6 +22,7 @@ from acolyte.domain.fusion import RRFFusion
 from acolyte.driver.datahub_client import DataHubClientFactory
 from acolyte.gateway.checkpoint_factory import create_checkpointer
 from acolyte.gateway.datahub_notification_gw import DataHubNotificationGateway
+from acolyte.gateway.langgraph_run_state_gw import LangGraphRunStateGateway
 from acolyte.gateway.memory_content_store import MemoryContentStore
 from acolyte.gateway.news_creator_hyde_gw import build_hyde_generator
 from acolyte.gateway.ollama_gw import OllamaGateway
@@ -314,10 +315,21 @@ async def _run_startup_backfill_gate(
         logger.info("Backfilled legacy report owners", count=backfilled)
 
 
+def _install_checkpointed_graph(
+    connect_service: AcolyteConnectService, run_state: LangGraphRunStateGateway, graph: CompiledStateGraph
+) -> None:
+    connect_service.set_graph(graph)
+    run_state.set_graph(graph)
+    logger.info("LangGraph checkpointing enabled")
+    logger.info("section_rerun_enabled", source="latest successful run checkpoint")
+
+
 def create_app() -> Starlette:  # noqa: PLR0915 — composition root wires pool, relay, TLS, graph
     """Create Starlette ASGI application instance."""
     initial_graph = None if settings.checkpoint_enabled else _compile_graph()
+    run_state = LangGraphRunStateGateway(checkpointing_enabled=settings.checkpoint_enabled)
     connect_service = AcolyteConnectService(settings, _report_repo, _job_queue, initial_graph, llm=_llm_gw)
+    connect_service.set_run_state(run_state)
 
     @asynccontextmanager
     async def lifespan(app: Starlette) -> AsyncGenerator[None]:
@@ -380,14 +392,18 @@ def create_app() -> Starlette:  # noqa: PLR0915 — composition root wires pool,
             async with aclosing(_http_client):
                 if settings.checkpoint_enabled:
                     async with create_checkpointer(_dsn) as checkpointer:
-                        connect_service.set_graph(_compile_graph(checkpointer=checkpointer))
-                        logger.info("LangGraph checkpointing enabled")
+                        _install_checkpointed_graph(
+                            connect_service, run_state, _compile_graph(checkpointer=checkpointer)
+                        )
                         try:
                             yield
                         finally:
                             await _drain()
                 else:
-                    logger.info("LangGraph checkpointing disabled")
+                    logger.warning(
+                        "section_rerun_disabled",
+                        reason="LangGraph checkpointing disabled (CHECKPOINT_ENABLED is false): no run state is kept",
+                    )
                     try:
                         yield
                     finally:

@@ -11,6 +11,7 @@ import pytest
 
 from acolyte.domain.brief import ReportBrief
 from acolyte.domain.report import ChangeItem, Report, ReportSection, ReportVersion, SectionVersion
+from acolyte.gateway.memory_content_store import MemoryContentStore
 from acolyte.port.evidence_provider import ArticleHit, ArticleMetadata, RecapHit
 from acolyte.port.llm_provider import LLMResponse
 from acolyte.usecase.graph.report_graph import build_report_graph
@@ -41,7 +42,7 @@ class FakeLLM:
                 ),
                 model="fake",
             )
-        return LLMResponse(text="Generated content about the topic.", model="fake")
+        return LLMResponse(text="Generated content about the topic.[S1]", model="fake")
 
 
 class FakeEvidence:
@@ -64,6 +65,12 @@ class FakeEvidence:
 
     async def search_recaps(self, query: str, *, limit: int = 10) -> list[RecapHit]:
         return []
+
+
+async def _store_with_article() -> MemoryContentStore:
+    store = MemoryContentStore()
+    await store.store("art-1", "Full article body about AI semiconductor supply chains.")
+    return store
 
 
 class FakeReportRepo:
@@ -183,7 +190,7 @@ async def test_pipeline_with_valid_brief_succeeds() -> None:
     brief = ReportBrief.from_scope({"topic": "AI semiconductor supply chain"}, "weekly_briefing")
     await repo.create_brief(report.report_id, brief)
 
-    graph = build_report_graph(FakeLLM(), FakeEvidence(), repo)
+    graph = build_report_graph(FakeLLM(), FakeEvidence(), repo, content_store=await _store_with_article())
     result = await graph.ainvoke(
         {
             "report_id": str(report.report_id),
@@ -206,7 +213,7 @@ async def test_pipeline_scope_snapshot_preserved() -> None:
     brief = ReportBrief.from_scope({"topic": "AI semiconductor"}, "weekly_briefing")
     await repo.create_brief(report.report_id, brief)
 
-    graph = build_report_graph(FakeLLM(), FakeEvidence(), repo)
+    graph = build_report_graph(FakeLLM(), FakeEvidence(), repo, content_store=await _store_with_article())
     await graph.ainvoke(
         {
             "report_id": str(report.report_id),

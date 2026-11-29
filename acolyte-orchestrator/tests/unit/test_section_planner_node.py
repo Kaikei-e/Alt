@@ -86,6 +86,14 @@ async def test_planner_produces_claim_plans() -> None:
         },
         "extracted_facts": [
             {
+                "claim": "NVIDIA dominates",
+                "source_id": "art-1",
+                "source_title": "AI Market Report",
+                "verbatim_quote": "controls 80%",
+                "confidence": 0.9,
+                "data_type": "quote",
+            },
+            {
                 "claim": "AI market grew 20%",
                 "source_id": "art-1",
                 "source_title": "AI Market Report",
@@ -346,8 +354,8 @@ async def test_planner_multiple_sections() -> None:
 async def test_planner_assigns_claim_ids() -> None:
     """Each claim gets a claim_id in '{section_key}-{N}' format."""
     claims = [
-        _make_claim("Claim one", "factual", ["art-1"]),
-        _make_claim("Claim two", "statistical", ["art-1"]),
+        _make_claim("Claim one", "factual", ["art-1"], ["q"]),
+        _make_claim("Claim two", "statistical", ["art-1"], ["q2"]),
     ]
     llm = FakeLLM(_make_planner_response(claims))
     node = SectionPlannerNode(llm)
@@ -358,6 +366,14 @@ async def test_planner_assigns_claim_ids() -> None:
             "analysis": [{"id": "art-1", "title": "Test"}],
         },
         "extracted_facts": [
+            {
+                "claim": "test two",
+                "source_id": "art-1",
+                "source_title": "Test",
+                "verbatim_quote": "q2",
+                "confidence": 0.9,
+                "data_type": "quote",
+            },
             {
                 "claim": "test",
                 "source_id": "art-1",
@@ -464,7 +480,7 @@ async def test_conclusion_planner_receives_analysis_claims_not_facts() -> None:
                 "claim": "Raw fact from extractor",
                 "source_id": "art-1",
                 "source_title": "Test",
-                "verbatim_quote": "raw quote",
+                "verbatim_quote": "grew by 40%",
                 "confidence": 0.9,
                 "data_type": "quote",
             },
@@ -530,7 +546,7 @@ async def test_conclusion_planner_uses_different_prompt() -> None:
 
 
 @pytest.mark.asyncio
-async def test_conclusion_planner_without_analysis_claims_uses_topic_fallback() -> None:
+async def test_conclusion_planner_without_analysis_claims_or_facts_stays_empty() -> None:
     """If analysis has no claims and no facts, conclusion gets topic-based fallback claim."""
     llm = FakeLLM(_make_planner_response([]))
     node = SectionPlannerNode(llm)
@@ -549,22 +565,15 @@ async def test_conclusion_planner_without_analysis_claims_uses_topic_fallback() 
     }
 
     result = await node(state)
-    conclusion_claims = result["claim_plans"]["conclusion"]
-    assert len(conclusion_claims) >= 1
-    assert conclusion_claims[0]["claim_type"] == "synthesis"
-    # Downstream citation suppression (WriterNode) keys off evidence_ids
-    # being empty and must_cite being False — the topic-overview fallback
-    # must carry both so the writer never asks the LLM to cite [Sn] for it.
-    assert conclusion_claims[0]["evidence_ids"] == []
-    assert conclusion_claims[0]["must_cite"] is False
+    assert result["claim_plans"]["conclusion"] == []
 
 
 # --- Executive Summary-specific tests ---
 
 
 @pytest.mark.asyncio
-async def test_es_planner_uses_all_section_claims() -> None:
-    """ES with section_role='executive_summary' uses claims from all sections, not raw facts."""
+async def test_es_claim_plan_is_built_from_section_claims_without_an_llm_call() -> None:
+    """The executive summary plan is deterministic: the writer rebuilds its input from accepted claims."""
 
     class SectionAwareLLM:
         def __init__(self) -> None:
@@ -572,27 +581,12 @@ async def test_es_planner_uses_all_section_claims() -> None:
 
         async def generate(self, prompt: str, **kwargs: object) -> LLMResponse:
             self.prompts.append(prompt)
-            if "claim planner" in prompt.lower():
-                return LLMResponse(
-                    text=_make_planner_response(
-                        [_make_claim("AI adoption is accelerating", "factual", ["art-1"], ["grew by 40%"])],
-                    ),
-                    model="fake",
-                )
-            if "synthesis planner" in prompt.lower():
-                return LLMResponse(
-                    text=_make_planner_response(
-                        [_make_claim("Overall consolidation", "synthesis", ["art-1"])],
-                    ),
-                    model="fake",
-                )
-            # ES planner — return summary claims
-            return LLMResponse(
-                text=_make_planner_response(
-                    [_make_claim("Key finding summary", "synthesis", ["art-1"])],
-                ),
-                model="fake",
+            claim = (
+                _make_claim("Overall consolidation", "synthesis", ["art-1"])
+                if "synthesis planner" in prompt.lower()
+                else _make_claim("AI adoption is accelerating", "factual", ["art-1"], ["grew by 40%"])
             )
+            return LLMResponse(text=_make_planner_response([claim]), model="fake")
 
     llm = SectionAwareLLM()
     node = SectionPlannerNode(llm)
@@ -613,7 +607,7 @@ async def test_es_planner_uses_all_section_claims() -> None:
                 "claim": "Raw fact from extractor",
                 "source_id": "art-1",
                 "source_title": "Test",
-                "verbatim_quote": "raw quote",
+                "verbatim_quote": "grew by 40%",
                 "confidence": 0.9,
                 "data_type": "quote",
             },
@@ -622,57 +616,30 @@ async def test_es_planner_uses_all_section_claims() -> None:
     }
 
     result = await node(state)
-    # ES prompt should reference accepted claims from analysis/conclusion, not raw facts
-    es_prompt = [p for p in llm.prompts if "summary planner" in p.lower() or "executive" in p.lower()]
-    assert len(es_prompt) == 1
-    assert "AI adoption is accelerating" in es_prompt[0]
-    assert "Raw fact from extractor" not in es_prompt[0]
-    # ES should have claims
+
+    assert len(llm.prompts) == ANALYSIS_AND_CONCLUSION_CALL_COUNT
+    assert not [p for p in llm.prompts if "summary planner" in p.lower()]
     assert len(result["claim_plans"]["executive_summary"]) > 0
 
 
 @pytest.mark.asyncio
-async def test_es_planner_deferred_after_all_sections() -> None:
-    """Even when ES is first in outline, it's processed last (after analysis+conclusion)."""
-
-    class OrderTrackingLLM:
-        def __init__(self) -> None:
-            self.call_order: list[str] = []
-
-        async def generate(self, prompt: str, **kwargs: object) -> LLMResponse:
-            if "summary planner" in prompt.lower() or "executive" in prompt.lower():
-                self.call_order.append("executive_summary")
-            elif "synthesis planner" in prompt.lower():
-                self.call_order.append("conclusion")
-            elif "claim planner" in prompt.lower():
-                self.call_order.append("analysis")
-            return LLMResponse(
-                text=_make_planner_response(
-                    [_make_claim("test claim", "factual", ["art-1"])],
-                ),
-                model="fake",
-            )
-
-    llm = OrderTrackingLLM()
+async def test_es_plan_is_built_after_all_other_sections_even_when_listed_first() -> None:
+    """ES is planned last, so its claims can come from analysis and conclusion."""
+    llm = FakeLLM()
     node = SectionPlannerNode(llm)
 
     state = {
         "outline": [
             {"key": "executive_summary", "title": "Executive Summary", "section_role": "executive_summary"},
             {"key": "analysis", "title": "Analysis", "section_role": "analysis"},
-            {"key": "conclusion", "title": "Conclusion", "section_role": "conclusion"},
         ],
-        "curated_by_section": {
-            "executive_summary": [{"id": "art-1", "title": "Test"}],
-            "analysis": [{"id": "art-1", "title": "Test"}],
-            "conclusion": [{"id": "art-1", "title": "Test"}],
-        },
+        "curated_by_section": {"analysis": [{"id": "art-1", "title": "Test"}]},
         "extracted_facts": [
             {
                 "claim": "test fact",
                 "source_id": "art-1",
                 "source_title": "Test",
-                "verbatim_quote": "q",
+                "verbatim_quote": "test quote",
                 "confidence": 0.9,
                 "data_type": "quote",
             },
@@ -680,11 +647,10 @@ async def test_es_planner_deferred_after_all_sections() -> None:
         "brief": {"topic": "AI trends"},
     }
 
-    await node(state)
-    # ES must be processed LAST, even though it's first in the outline
-    assert llm.call_order[-1] == "executive_summary"
-    assert "analysis" in llm.call_order
-    assert llm.call_order.index("analysis") < llm.call_order.index("executive_summary")
+    result = await node(state)
+
+    [es_claim] = result["claim_plans"]["executive_summary"]
+    assert es_claim["claim"] == result["claim_plans"]["analysis"][0]["claim"]
 
 
 # --- Contract field injection tests (Issue 5) ---
@@ -819,7 +785,7 @@ async def test_section_planner_injects_must_include_data_types() -> None:
 
 
 @pytest.mark.asyncio
-async def test_es_planner_uses_topic_fallback_when_no_other_claims() -> None:
+async def test_es_plan_stays_empty_when_no_claims_or_facts_exist() -> None:
     """ES-only outline (no other sections) → topic-based fallback claim, LLM not called."""
 
     class TrackingLLM:
@@ -845,11 +811,5 @@ async def test_es_planner_uses_topic_fallback_when_no_other_claims() -> None:
     }
 
     result = await node(state)
-    es_claims = result["claim_plans"]["executive_summary"]
-    assert len(es_claims) >= 1
-    assert es_claims[0]["claim_type"] == "synthesis"
-    # ES should skip LLM call when there are no accepted claims from other sections
+    assert result["claim_plans"]["executive_summary"] == []
     assert llm.call_count == 0
-    # Same downstream-suppression contract as the conclusion topic fallback.
-    assert es_claims[0]["evidence_ids"] == []
-    assert es_claims[0]["must_cite"] is False

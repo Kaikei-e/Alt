@@ -90,6 +90,20 @@ class Settings(BaseSettings):
     paragraph_num_predict_conclusion: int = 1500
     paragraph_num_predict_es: int = 600
 
+    # Claim bundles and paragraph prompts
+    claim_max_quotes: int = 3
+    claim_fact_min_overlap: float = 0.4
+    subject_max_chars: int = 40
+    original_quote_max_chars: int = 40
+    analysis_chars_per_quote_min: int = 100
+    analysis_chars_per_quote_max: int = 200
+    conclusion_chars_per_source_claim_min: int = 40
+    conclusion_chars_per_source_claim_max: int = 80
+    es_max_sentences: int = 3
+    es_max_input_claims: int = 8
+    # Critic: shortest acceptable section, as a share of the lower length targets of its claims
+    section_min_length_ratio: float = Field(default=0.5, gt=0, le=1)
+
     # Fact normalization
     fact_num_predict: int = 512
     max_facts_total: int = 20

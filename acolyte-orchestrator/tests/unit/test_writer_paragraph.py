@@ -12,6 +12,7 @@ import pytest
 
 from acolyte.domain.source_map import SourceMap
 from acolyte.port.llm_provider import LLMResponse
+from acolyte.usecase.graph.nodes.critic_node import CriticNode
 from acolyte.usecase.graph.nodes.writer_node import WriterNode
 from acolyte.usecase.graph.state import PlannedClaimDict, ReportGenerationState
 
@@ -246,8 +247,8 @@ async def test_writer_revision_only_regenerates_rejected() -> None:
 
 
 @pytest.mark.asyncio
-async def test_writer_best_sections_tracks_best_nonblocking_revision() -> None:
-    """best_sections tracks the best non-empty body, not just the latest."""
+async def test_best_revision_of_a_body_section_is_recorded_by_the_critic_not_the_writer() -> None:
+    """The writer cannot know a pass's findings; the critic records the best revision after assessing it."""
     claims = [
         {
             "claim_id": "analysis-1",
@@ -260,16 +261,25 @@ async def test_writer_best_sections_tracks_best_nonblocking_revision() -> None:
             "must_cite": True,
         },
     ]
-    # First call produces body, update best_sections
-    llm = FakeLLM(responses=["Good body from rev-1."])
-    node = WriterNode(llm)
+    accept = "<critic><reasoning>ok</reasoning><verdict>accept</verdict></critic>"
+    llm = FakeLLM(responses=["Good body from rev-1.[S1]", accept])
     state = _make_state(claims=claims)
+    sources = SourceMap()
+    sources.register("art-1", "Test")
+    state["source_map"] = sources.to_dict()
 
-    result = await node(state)
+    written = await WriterNode(llm)(state)
+    assert "best_sections" not in written
 
-    assert result["best_sections"]["analysis"] == "Good body from rev-1."
-    assert result["best_section_metrics"]["analysis"]["char_len"] > 0
-    assert result["best_section_metrics"]["analysis"]["blocking_count"] == 0
+    state.update(written)
+    assessed = await CriticNode(llm)(state)
+
+    assert assessed["best_sections"]["analysis"] == "Good body from rev-1.[S1]"
+    assert assessed["best_section_metrics"]["analysis"] == {
+        "blocking_count": 0,
+        "char_len": len("Good body from rev-1.[S1]"),
+        "claim_ids": ["analysis-1"],
+    }
 
 
 @pytest.mark.asyncio

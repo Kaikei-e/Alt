@@ -30,6 +30,24 @@ def _diff_mean(
     return b, a, a - b
 
 
+def _quality_lines(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
+    lines: list[str] = []
+    for name in sorted(set(before) | set(after)):
+        b_entry, a_entry = before.get(name, {}), after.get(name, {})
+        stats = ("median", "worst") if "worst" in b_entry or "worst" in a_entry else ("median", "min", "max")
+        parts = []
+        for stat in stats:
+            b, a = b_entry.get(stat), a_entry.get(stat)
+            delta = None if b is None or a is None else a - b
+            parts.append(f"{stat} before={b} after={a} delta={delta}")
+        n_before, n_after = b_entry.get("n"), a_entry.get("n")
+        note = f"; n before={n_before} after={n_after}"
+        if n_before != n_after:
+            note += " WARNING: sample sizes differ"
+        lines.append(f"{name}: " + "; ".join(parts) + note)
+    return lines
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Diff two eval run outputs")
     parser.add_argument("--before", required=True)
@@ -55,8 +73,11 @@ def main(argv: list[str] | None = None) -> int:
 
     lines: list[str] = []
     for key in ("citation_precision_mean", "faithfulness_mean", "lang_en_share_mean"):
+        if key not in before["summary"] and key not in after["summary"]:
+            continue
         b, a, delta = _diff_mean(before, after, key)
         lines.append(f"{key}: before={b} after={a} delta={delta}")
+    lines.extend(_quality_lines(before["summary"].get("quality", {}), after["summary"].get("quality", {})))
     sys.stdout.write("\n".join(lines) + "\n")
     return 0
 

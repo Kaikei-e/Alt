@@ -63,7 +63,7 @@ class FakeLLM:
             )
         if "curator" in prompt.lower() or "select" in prompt.lower():
             return LLMResponse(text=json.dumps([]), model="fake-model")
-        return LLMResponse(text="Generated section content.", model="fake-model")
+        return LLMResponse(text="Generated section content.[S1]", model="fake-model")
 
 
 class RecoveringEvidence:
@@ -150,7 +150,9 @@ async def test_resume_after_upstream_recovery_clears_the_previous_attempts_error
     user_id = uuid4()
     report = await repo.create_report("Test Report", "weekly_briefing", user_id=user_id)
     run = await jobs.create_run(report.report_id, 1)
-    graph = build_report_graph(llm, evidence, repo, checkpointer=MemorySaver())
+    content_store = MemoryContentStore()
+    await content_store.store("art-1", "Article One has a full body with plenty of relevant sentences to cite.")
+    graph = build_report_graph(llm, evidence, repo, content_store=content_store, checkpointer=MemorySaver())
     service = _service(graph, repo, jobs)
 
     # Attempt 1: upstream is down — no_evidence, terminal checkpoint, no version.
@@ -178,11 +180,15 @@ async def test_resume_after_upstream_recovery_clears_the_previous_attempts_error
         token=_generate_test_token(report.user_id),
     )
 
+    # The stale no_evidence is gone. This fake LLM plans no claims, so the re-run
+    # now ends at the content gate instead of persisting a version of empty sections.
     resumed = await jobs.get_run(run.run_id)
     assert resumed is not None
-    assert resumed.failure_code is None
-    assert resumed.run_status == "succeeded"
-    assert (await repo.get_report(report.report_id)).current_version == 1  # type: ignore[optional-member-access]
+    assert resumed.failure_code == "quality_gate_failed"
+    assert resumed.run_status == "failed"
+    stored = await repo.get_report(report.report_id)
+    assert stored is not None
+    assert stored.current_version == 0
 
 
 # --- Finding 039: an empty content store must be its own, explicit failure ---

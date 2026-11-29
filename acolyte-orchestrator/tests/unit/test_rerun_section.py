@@ -2,31 +2,116 @@
 
 from __future__ import annotations
 
+import importlib.util
+import re
 from contextlib import nullcontext
+from dataclasses import replace
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING, cast
 from uuid import UUID, uuid4
 
 import pytest
 
 from acolyte.domain.brief import ReportBrief
 from acolyte.domain.report import ChangeItem, Report, ReportSection, ReportVersion, SectionVersion
-from acolyte.port.llm_provider import LLMMode, LLMResponse
-from acolyte.usecase.rerun_section_uc import RerunSectionUsecase
+from acolyte.domain.source_map import SourceMap
+from acolyte.port.llm_provider import LLMResponse
+from acolyte.port.run_state import CheckpointingDisabledError
+from acolyte.usecase.graph.nodes.writer_node import WriterNode
+from acolyte.usecase.rerun_section_uc import (
+    RerunQualityError,
+    RerunSectionUsecase,
+    RerunStateUnavailableError,
+)
 from tests.conftest import TEST_USER_ID
 
+if TYPE_CHECKING:
+    from acolyte.port.report_repository import ReportRepositoryPort
+
 EXPECTED_BUMPED_REPORT_VERSION = 2
+RUN_ID = uuid4()
+ANALYSIS_CLAIM_COUNT = 2
 
 
-class FakeLLM:
-    def __init__(self, text: str = "Regenerated section content.") -> None:
+class ScriptedLLM:
+    """Answers each paragraph prompt with a body that cites the sources of its own claim."""
+
+    def __init__(self, text: str | None = None) -> None:
         self._text = text
-        self.call_count = 0
-        self.last_kwargs: dict[str, object] = {}
+        self.prompts: list[str] = []
 
     async def generate(self, prompt: str, **kwargs: object) -> LLMResponse:
-        self.call_count += 1
-        self.last_kwargs = dict(kwargs)
-        return LLMResponse(text=self._text, model="fake")
+        self.prompts.append(prompt)
+        if self._text is not None:
+            return LLMResponse(text=self._text, model="fake")
+        marker = re.search(r"<claim>分析の知見(\d)", prompt)
+        cite = f"[S{marker.group(1)}]" if marker and "<evidence_ids>S" in prompt else ""
+        return LLMResponse(text=f"再生成された段落の本文である。{cite}", model="fake")
+
+
+class FakeRunState:
+    def __init__(self, states: dict[UUID, dict] | None = None, *, disabled: bool = False) -> None:
+        self.states = states or {}
+        self.disabled = disabled
+        self.requested: list[UUID] = []
+
+    async def load_run_state(self, run_id: UUID) -> dict | None:
+        self.requested.append(run_id)
+        if self.disabled:
+            msg = "checkpointing is disabled"
+            raise CheckpointingDisabledError(msg)
+        return self.states.get(run_id)
+
+
+def _claim(n: int, *, evidence: bool = True) -> dict:
+    return {
+        "claim_id": f"analysis-{n}",
+        "claim": f"分析の知見{n}を述べる。",
+        "claim_type": "factual",
+        "evidence_ids": [f"uuid-{n}"] if evidence else [],
+        "supporting_quotes": [f"synthetic quote number {n}"] if evidence else [],
+        "quote_source_ids": [f"uuid-{n}"] if evidence else [],
+        "numeric_facts": [],
+        "novelty_against": [],
+        "must_cite": True,
+    }
+
+
+def make_run_state(*, evidence: bool = True) -> dict:
+    sm = SourceMap()
+    sm.register("uuid-1", "Title 1", publisher="Pub 1", url="https://example.com/1", language="ja")
+    sm.register("uuid-2", "Title 2", publisher="Pub 2", url="https://example.com/2", language="ja")
+    claims = [_claim(1, evidence=evidence), _claim(2, evidence=evidence)]
+    paragraphs = [
+        {
+            "claim_id": c["claim_id"],
+            "claim_text": c["claim"],
+            "body": f"元の段落{i}である。",
+            "status": "accepted",
+            "citations": [],
+            "revision_feedback": "",
+            "source_claim_ids": [],
+        }
+        for i, c in enumerate(claims, 1)
+    ]
+    return {
+        "report_id": "r",
+        "brief": {"topic": "海外の電池リサイクル政策の最新動向について教えてください"},
+        "outline": [
+            {"key": "summary", "title": "Executive Summary", "section_role": "executive_summary"},
+            {"key": "analysis", "title": "Analysis", "section_role": "analysis"},
+        ],
+        "claim_plans": {"analysis": claims, "summary": []},
+        "section_paragraphs": {"analysis": paragraphs},
+        "sections": {"analysis": "元の段落1である。\n\n元の段落2である。", "summary": "元の要約である。"},
+        "source_map": sm.to_dict(),
+    }
+
+
+def _usecase(repo: FakeRepo, llm: ScriptedLLM, run_state: FakeRunState) -> RerunSectionUsecase:
+    return RerunSectionUsecase(
+        cast("ReportRepositoryPort", repo), WriterNode(llm), run_state, generation_slot=nullcontext()
+    )
 
 
 class FakeRepo:
@@ -37,6 +122,7 @@ class FakeRepo:
         self.section_versions: dict[tuple[UUID, str, int], SectionVersion] = {}
         self.versions: dict[UUID, list[ReportVersion]] = {}
         self.bumped_sections: list[tuple[UUID, str, int, str]] = []
+        self.bumped_citations: list[list[dict] | None] = []
         self.bumped_versions: list[tuple[UUID, int, str]] = []
 
     async def create_report(self, title: str, report_type: str, user_id: UUID) -> Report:
@@ -81,6 +167,7 @@ class FakeRepo:
     ) -> int:
         new_v = expected_version + 1
         self.bumped_sections.append((report_id, section_key, new_v, body))
+        self.bumped_citations.append(citations)
         return new_v
 
     async def bump_version(
@@ -143,7 +230,7 @@ def _make_repo_with_report() -> tuple[FakeRepo, UUID]:
         title="Test Report",
         report_type="weekly_briefing",
         current_version=1,
-        latest_successful_run_id=None,
+        latest_successful_run_id=RUN_ID,
         created_at=datetime.now(UTC),
         user_id=TEST_USER_ID,
     )
@@ -169,69 +256,175 @@ def _make_repo_with_report() -> tuple[FakeRepo, UUID]:
 
 
 @pytest.mark.asyncio
-async def test_rerun_section_generates_new_body() -> None:
+async def test_rerun_analysis_uses_the_paragraph_writer_and_persists_citations_and_footer() -> None:
     repo, rid = _make_repo_with_report()
-    llm = FakeLLM("New summary content.")
-    uc = RerunSectionUsecase(repo, llm, generation_slot=nullcontext())
+    llm = ScriptedLLM()
+    run_state = FakeRunState({RUN_ID: make_run_state()})
 
-    await uc.execute(rid, "summary", user_id=TEST_USER_ID)
-
-    assert llm.call_count == 1
-    assert len(repo.bumped_sections) == 1
-    assert repo.bumped_sections[0][1] == "summary"
-    assert repo.bumped_sections[0][3] == "New summary content."
-
-
-@pytest.mark.asyncio
-async def test_rerun_section_bumps_report_version() -> None:
-    repo, rid = _make_repo_with_report()
-    llm = FakeLLM()
-    uc = RerunSectionUsecase(repo, llm, generation_slot=nullcontext())
-
-    new_v = await uc.execute(rid, "summary", user_id=TEST_USER_ID)
+    new_v = await _usecase(repo, llm, run_state).execute(rid, "analysis", user_id=TEST_USER_ID)
 
     assert new_v == EXPECTED_BUMPED_REPORT_VERSION
+    assert run_state.requested == [RUN_ID]
+    assert len(llm.prompts) == ANALYSIS_CLAIM_COUNT
+    assert all("<claim>分析の知見" in p and "<supporting_quotes>" in p for p in llm.prompts)
+    body = repo.bumped_sections[0][3]
+    assert body.startswith("再生成された段落の本文である。[S1]\n\n再生成された段落の本文である。[S2]")
+    assert "- [S1] Title 1 — Pub 1 (https://example.com/1)" in body
+    assert "- [S2] Title 2 — Pub 2 (https://example.com/2)" in body
+    citations = repo.bumped_citations[0]
+    assert citations is not None
+    assert [c["source_id"] for c in citations] == ["uuid-1", "uuid-2"]
+
+
+@pytest.mark.asyncio
+async def test_rerun_summary_is_written_from_the_accepted_claims_of_the_run() -> None:
+    repo, rid = _make_repo_with_report()
+    llm = ScriptedLLM()
+    run_state = FakeRunState({RUN_ID: make_run_state()})
+
+    await _usecase(repo, llm, run_state).execute(rid, "summary", user_id=TEST_USER_ID)
+
+    assert len(llm.prompts) == 1
+    assert "分析の知見1を述べる。" in llm.prompts[0]
+    assert repo.bumped_sections[0][1] == "summary"
+    assert repo.bumped_citations[0]
+
+
+@pytest.mark.asyncio
+async def test_rerun_bumps_report_version_with_a_change_item_for_the_section() -> None:
+    repo, rid = _make_repo_with_report()
+
+    await _usecase(repo, ScriptedLLM(), FakeRunState({RUN_ID: make_run_state()})).execute(
+        rid, "analysis", user_id=TEST_USER_ID
+    )
+
     assert len(repo.bumped_versions) == 1
-    assert "summary" in repo.bumped_versions[0][2]
+    assert "analysis" in repo.bumped_versions[0][2]
 
 
 @pytest.mark.asyncio
-async def test_rerun_section_pins_think_false_for_cjk_safety() -> None:
-    """Rerun can be triggered on Japanese sections. Gemma 4 silently enters
-    thinking mode on CJK prompts and returns an empty body, leaving the
-    rerun-bumped version with no content. Pin ``think=False`` to force
-    direct generation and guarantee a non-empty regenerated body.
-    """
+async def test_rerun_without_a_successful_run_fails_and_persists_nothing() -> None:
     repo, rid = _make_repo_with_report()
-    llm = FakeLLM()
-    uc = RerunSectionUsecase(repo, llm, generation_slot=nullcontext())
+    report = repo.reports[rid]
+    repo.reports[rid] = replace(report, latest_successful_run_id=None)
+    llm = ScriptedLLM()
 
-    await uc.execute(rid, "summary", user_id=TEST_USER_ID)
+    with pytest.raises(RerunStateUnavailableError, match="successful run"):
+        await _usecase(repo, llm, FakeRunState()).execute(rid, "analysis", user_id=TEST_USER_ID)
 
-    assert llm.last_kwargs.get("think") is False
+    assert llm.prompts == []
+    assert repo.bumped_versions == []
+    assert repo.bumped_sections == []
 
 
 @pytest.mark.asyncio
-async def test_rerun_section_uses_longform_mode() -> None:
-    """Without an explicit mode, OllamaGateway.generate() routes to
-    /api/generate instead of /api/chat, which ignores think=false for some
-    models (see ollama_gw.py). Every other section-body generation call
-    site (writer_node.py) pins mode=LLMMode.LONGFORM; rerun must match so
-    it hits the same, correctly-behaving endpoint.
-    """
+async def test_rerun_with_missing_checkpoint_fails_and_persists_nothing() -> None:
     repo, rid = _make_repo_with_report()
-    llm = FakeLLM()
-    uc = RerunSectionUsecase(repo, llm, generation_slot=nullcontext())
+    llm = ScriptedLLM()
 
-    await uc.execute(rid, "summary", user_id=TEST_USER_ID)
+    with pytest.raises(RerunStateUnavailableError, match="checkpoint"):
+        await _usecase(repo, llm, FakeRunState()).execute(rid, "analysis", user_id=TEST_USER_ID)
 
-    assert llm.last_kwargs.get("mode") is LLMMode.LONGFORM
+    assert llm.prompts == []
+    assert repo.bumped_versions == []
+    assert repo.bumped_sections == []
+
+
+@pytest.mark.asyncio
+async def test_rerun_of_a_section_the_run_never_planned_fails() -> None:
+    repo, rid = _make_repo_with_report()
+    state = make_run_state()
+    state["outline"] = [state["outline"][0]]
+
+    with pytest.raises(RerunStateUnavailableError, match="analysis"):
+        await _usecase(repo, ScriptedLLM(), FakeRunState({RUN_ID: state})).execute(
+            rid, "analysis", user_id=TEST_USER_ID
+        )
+
+    assert repo.bumped_sections == []
+
+
+@pytest.mark.asyncio
+async def test_rerun_that_would_end_with_zero_citations_fails_and_persists_nothing() -> None:
+    repo, rid = _make_repo_with_report()
+    run_state = FakeRunState({RUN_ID: make_run_state(evidence=False)})
+
+    with pytest.raises(RerunQualityError, match="citation"):
+        await _usecase(repo, ScriptedLLM(), run_state).execute(rid, "analysis", user_id=TEST_USER_ID)
+
+    assert repo.bumped_versions == []
+    assert repo.bumped_sections == []
+
+
+@pytest.mark.asyncio
+async def test_rerun_that_produces_only_refusal_text_fails_and_persists_nothing() -> None:
+    repo, rid = _make_repo_with_report()
+    llm = ScriptedLLM("提供された証拠に基づいた執筆は不可能です。")
+
+    with pytest.raises(RerunQualityError, match="no usable text"):
+        await _usecase(repo, llm, FakeRunState({RUN_ID: make_run_state()})).execute(
+            rid, "analysis", user_id=TEST_USER_ID
+        )
+
+    assert repo.bumped_versions == []
+    assert repo.bumped_sections == []
+
+
+@pytest.mark.asyncio
+async def test_rerun_whose_text_has_no_visible_citation_marker_is_rejected_by_the_writer_and_persists_nothing() -> None:
+    repo, rid = _make_repo_with_report()
+    llm = ScriptedLLM("引用の印を付けない段落の本文である。")
+
+    with pytest.raises(RerunQualityError, match="no usable text"):
+        await _usecase(repo, llm, FakeRunState({RUN_ID: make_run_state()})).execute(
+            rid, "analysis", user_id=TEST_USER_ID
+        )
+
+    assert repo.bumped_sections == []
+
+
+@pytest.mark.asyncio
+async def test_rerun_with_checkpointing_disabled_says_so() -> None:
+    repo, rid = _make_repo_with_report()
+
+    with pytest.raises(RerunStateUnavailableError, match="disabled"):
+        await _usecase(repo, ScriptedLLM(), FakeRunState(disabled=True)).execute(rid, "analysis", user_id=TEST_USER_ID)
+
+    assert repo.bumped_versions == []
+
+
+@pytest.mark.asyncio
+async def test_rerun_of_the_summary_persists_the_summary_paragraph_the_writer_produced() -> None:
+    repo, rid = _make_repo_with_report()
+
+    await _usecase(repo, ScriptedLLM("要約の本文である。"), FakeRunState({RUN_ID: make_run_state()})).execute(
+        rid, "summary", user_id=TEST_USER_ID
+    )
+
+    assert repo.bumped_sections[0][3] == "要約の本文である。"
+    assert repo.bumped_citations[0]
+
+
+@pytest.mark.asyncio
+async def test_rerun_of_a_summary_that_says_two_parties_are_unrelated_is_persisted() -> None:
+    repo, rid = _make_repo_with_report()
+    text = "市は両社の取引と今回の事故は全く無関係だと説明した。"
+
+    await _usecase(repo, ScriptedLLM(text), FakeRunState({RUN_ID: make_run_state()})).execute(
+        rid, "summary", user_id=TEST_USER_ID
+    )
+
+    assert repo.bumped_sections[0][3] == text
+
+
+def test_the_whole_section_legacy_prompt_is_gone() -> None:
+    assert importlib.util.find_spec("acolyte.domain.writer_prompt") is None
 
 
 @pytest.mark.asyncio
 async def test_rerun_section_not_found_raises() -> None:
     repo, rid = _make_repo_with_report()
-    uc = RerunSectionUsecase(repo, FakeLLM(), generation_slot=nullcontext())
+    uc = _usecase(repo, ScriptedLLM(), FakeRunState())
 
     with pytest.raises(ValueError, match="Section"):
         await uc.execute(rid, "nonexistent", user_id=TEST_USER_ID)
@@ -239,8 +432,7 @@ async def test_rerun_section_not_found_raises() -> None:
 
 @pytest.mark.asyncio
 async def test_rerun_section_report_not_found_raises() -> None:
-    repo = FakeRepo()
-    uc = RerunSectionUsecase(repo, FakeLLM(), generation_slot=nullcontext())
+    uc = _usecase(FakeRepo(), ScriptedLLM(), FakeRunState())
 
     with pytest.raises(ValueError, match="Report"):
         await uc.execute(uuid4(), "summary", user_id=TEST_USER_ID)

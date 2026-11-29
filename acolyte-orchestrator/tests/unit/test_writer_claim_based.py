@@ -87,9 +87,9 @@ async def test_writer_empty_claims_produces_empty_body() -> None:
 
 
 @pytest.mark.asyncio
-async def test_writer_falls_back_to_evidence_without_claim_plans() -> None:
-    """Without claim_plans in state, writer uses legacy evidence path."""
-    llm = FakeLLM("Legacy evidence-based output.")
+async def test_writer_without_claim_plans_fails_instead_of_writing_from_evidence() -> None:
+    """No claim plans means the section planner never ran; the writer must not improvise a body."""
+    llm = FakeLLM("Output that must never be requested.")
     node = WriterNode(llm)
 
     state: ReportGenerationState = {
@@ -99,11 +99,9 @@ async def test_writer_falls_back_to_evidence_without_claim_plans() -> None:
         "sections": {},
     }
 
-    result = await node(state)
-    assert result["sections"]["summary"] == "Legacy evidence-based output."
-    # Legacy prompt contains evidence references
-    assert len(llm.prompts) == 1
-    assert "参考記事" in llm.prompts[0]
+    with pytest.raises(RuntimeError, match="claim_plans"):
+        await node(state)
+    assert llm.prompts == []
 
 
 @pytest.mark.asyncio
@@ -276,23 +274,6 @@ async def test_writer_multiple_evidence_ids_produce_multiple_citations() -> None
 
 
 @pytest.mark.asyncio
-async def test_writer_legacy_path_returns_empty_citations() -> None:
-    """Without claim_plans, section_citations should be empty dict."""
-    llm = FakeLLM("Legacy output.")
-    node = WriterNode(llm)
-
-    state: ReportGenerationState = {
-        "outline": [{"key": "summary", "title": "Summary"}],
-        "curated": [{"type": "article", "id": "art-1", "title": "Test", "score": 0.9}],
-        "brief": {"topic": "AI trends"},
-        "sections": {},
-    }
-
-    result = await node(state)
-    assert result.get("section_citations", {}) == {}
-
-
-@pytest.mark.asyncio
 async def test_writer_paragraph_with_no_evidence_still_generates() -> None:
     """Paragraph with no evidence_ids still generates body (no section-level rejection)."""
     llm = FakeLLM("Generated despite no evidence.")
@@ -411,7 +392,8 @@ async def test_writer_uses_conclusion_prompt_for_conclusion_role() -> None:
     # Conclusion prompt should contain synthesis-specific instructions
     assert len(llm.prompts) == 1
     prompt = llm.prompts[0]
-    assert "統合判断" in prompt or "意味づけ" in prompt
+    assert "含意・見通し・未解決点" in prompt
+    assert "<source_claims>" in prompt
     # Should NOT contain the standard claim-based instructions
     assert "計画済みクレーム" not in prompt
 
@@ -653,8 +635,9 @@ async def test_writer_conclusion_paragraph_contains_synthesis_language() -> None
     await node(state)
     prompt = llm.prompts[0]
     # Paragraph prompt uses XML tags and conclusion-specific language
-    assert "<claim>" in prompt
-    assert "意味づけ" in prompt or "統合" in prompt
+    assert "<source_claims>" in prompt
+    assert "Synthesis point" in prompt
+    assert "統合" in prompt
 
 
 @pytest.mark.asyncio
@@ -693,7 +676,8 @@ async def test_writer_paragraph_prompt_uses_xml_tags() -> None:
 
     await node(state)
     prompt = llm.prompts[0]
-    assert "<topic>" in prompt
+    assert "<subject>" in prompt
+    assert "<topic>" not in prompt
     assert "<section>" in prompt
     assert "<claim>" in prompt
     assert "<supporting_quotes>" in prompt

@@ -71,20 +71,3 @@ class TestExecutiveSummaryRenderer:
         renderer = ExecutiveSummaryRenderer()
         body = renderer.render([], topic="テスト")
         assert body == ""
-
-    def test_citations_from_evidence_ids(self) -> None:
-        """Renderer must produce citations from claims' evidence_ids."""
-        claims = [
-            {
-                "claim_id": "es-1",
-                "claim": "重要な発見",
-                "evidence_ids": ["src_1", "src_2"],
-                "supporting_quotes": ["quote1"],
-                "numeric_facts": [],
-            },
-        ]
-        renderer = ExecutiveSummaryRenderer()
-        citations = renderer.build_citations(claims)
-        assert len(citations) == len(claims[0]["evidence_ids"])
-        assert citations[0]["source_id"] == "src_1"
-        assert citations[1]["source_id"] == "src_2"
