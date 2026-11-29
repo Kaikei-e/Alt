@@ -102,7 +102,7 @@ class Assessment:
         """Actionable findings per section; suspect phrases are recorded but never counted."""
         counts: Counter[str] = Counter()
         counts.update(d.section for d in self.drops)
-        counts.update(r.section for r in self.rewrites.values())
+        counts.update(r.section for r in self.rewrites.values() for _ in r.codes)
         counts.update(w.section for w in self.warnings if w.code != "suspect_phrase")
         return dict(counts)
 

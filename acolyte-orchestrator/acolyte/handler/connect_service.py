@@ -46,6 +46,7 @@ logger = structlog.get_logger(__name__)
 # settings-driven — this bounds in-process resource usage (LLM/DB
 # connections), not a business-tunable knob.
 _MAX_CONCURRENT_RUNS = 4
+_PIPELINE_CRASHED_MESSAGE = "The report pipeline stopped unexpectedly."
 
 
 class AcolyteConnectService:
@@ -464,7 +465,7 @@ class AcolyteConnectService:
             logger.exception("Pipeline crashed", report_id=report_id, run_id=run_id, error=str(exc))
             if self._jobs is not None:
                 try:
-                    await self._jobs.fail_run(UUID(run_id), "pipeline_crashed", str(exc))
+                    await self._jobs.fail_run(UUID(run_id), "pipeline_crashed", _PIPELINE_CRASHED_MESSAGE)
                 except Exception as mark_exc:
                     logger.exception(
                         "Failed to mark run failed after crash",

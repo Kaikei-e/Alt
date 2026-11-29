@@ -22,14 +22,14 @@ _JA_DATE = r"(\d{4})年\s*(\d{1,2})月\s*(\d{1,2})日"
 _JA_CUE = "過去|直近|最近|ここ|この"
 _KANJI_DIGITS: dict[str, int] = {digit: value for value, digit in enumerate("一二三四五六七八九", start=1)}
 _JA_COUNT = r"\d{1,3}|[二三四五六七八九]?十[一二三四五六七八九]?|[一二三四五六七八九]"
-_JA_UNITS = r"日間?|週間|か月|ヶ月|カ月|ケ月|箇月|年間?|時間"
+_JA_UNITS = r"日間?|週間?|[かヵカヶケ箇]月|[かヵカヶケ箇]年|年間?|時間"
 _JA_SPAN_BODY = rf"(?P<n>{_JA_COUNT})\s*(?P<unit>{_JA_UNITS})"
 _JA_SPAN_RE = re.compile(rf"(?<!\d)(?:{_JA_CUE})\s*{_JA_SPAN_BODY}")
 _JA_HALF_YEAR_RE = re.compile(rf"(?:{_JA_CUE})\s*半年")
-# A cue directly followed by a count and a time word that no span pattern understood.
+# A cue directly followed by a count and a time word that no span pattern understood, or by a bare quarter.
 _JA_UNREADABLE_SPAN_RE = re.compile(
-    rf"(?:{_JA_CUE})\s*[\d０-９〇一二三四五六七八九十百千半数何]+(?:[.．]\d+)?\s*"
-    r"(?:日|週|月|か月|ヶ月|カ月|ケ月|箇月|年|時間|分間|秒間|四半期)"
+    rf"(?:{_JA_CUE})\s*(?:[\d０-９〇一二三四五六七八九十百千半数何]+(?:[.．]\d+)?\s*"
+    r"(?:日|週|月|年|時間|分間|秒間|四半期)|四半期)"
 )
 _REFERENCE_DATE_RES = (
     re.compile(rf"(?:今日|本日)\s*[（(]\s*{_JA_DATE}\s*[）)]"),
@@ -68,30 +68,26 @@ _VAGUE_RE = re.compile(
     r"数(?:日|週間|か月|ヶ月|カ月|年)|\b(?:several|a\s+few|few|couple\s+of)\s+(?:days|weeks|months|years)\b",
     re.IGNORECASE,
 )
-# "今日" and "today" are a day window only as an attributive ("今日の…", "today's …").
+_TODAY_NEWS_NOUNS = "ニュース|報道|発表|動き|動向|出来事|話題|会見|市場|相場|株価|為替|決算|記事|速報"
+# "今日" and "today" are a day window only as an attributive on a news noun ("今日のニュース", "today's news").
 _CALENDAR_RE = re.compile(
-    r"(?P<ja>(?:今日|本日)(?=\s*の)|昨日|今週|先週|今月|先月|今年度|本年度|昨年度|前年度|今年|昨年|去年)"
+    rf"(?P<ja>(?:今日|本日)(?=\s*の\s*(?:{_TODAY_NEWS_NOUNS}))|昨日|今週|先週|今月|先月|今年度|本年度|昨年度|前年度|今年|昨年|去年)"
     r"(?P<ja_since>\s*(?:から|以降|以来|より))?"
     r"|\b(?:(?P<since>since)\s+)?"
-    r"(?P<en>today(?=['\u2019]s\b)|yesterday|this\s+(?:week|month|year)|last\s+(?:week|month|year))\b",
+    r"(?P<en>today(?=['\u2019]s\s+(?:news|headlines|announcements|events|developments|markets?)\b)|yesterday|this\s+(?:week|month|year)|last\s+(?:week|month|year))\b",
     re.IGNORECASE,
+)
+# "ここ四日市", "この三日月湖": a day count that is the start of a place name or a word.
+_PLACE_NAME_RE = re.compile(rf"(?:{_JA_CUE})\s*(?:{_JA_COUNT})日(?=[市町月])")
+# "前年度比", "昨年同期比", "先月比": the calendar word names what is compared with, not the period asked about.
+_COMPARISON_RE = re.compile(
+    r"(?:今日|本日|昨日|今週|先週|今月|先月|今年度|本年度|昨年度|前年度|今年|昨年|去年|前年)\s*(?:同期|同月|同週|同日|比(?!較))"
 )
 _TIME_LIKE_RE = re.compile(
     r"昨日|今週|先週|今月|先月|今年|昨年|去年|年初|四半期|\d{4}年|\d{1,2}月"
     r"|\b(?:past|last|since|yesterday|quarter)\b|\bthis\s+(?:week|month|year|quarter)\b",
     re.IGNORECASE,
 )
-_JA_UNIT_FIELDS = {
-    "日": "days",
-    "週": "weeks",
-    "か": "months",
-    "ヶ": "months",
-    "カ": "months",
-    "ケ": "months",
-    "箇": "months",
-    "年": "years",
-    "時": "hours",
-}
 _EN_UNIT_FIELDS = {"hour": "hours", "day": "days", "week": "weeks", "month": "months", "year": "years"}
 _SECONDS_PER_HOUR = 3600
 _FISCAL_YEAR_START_MONTH = 4
@@ -182,6 +178,13 @@ def parse_iso_duration(value: str) -> Duration:
     return duration
 
 
+def _ja_unit_field(unit: str) -> str:
+    for marker, field in (("月", "months"), ("年", "years"), ("週", "weeks"), ("時", "hours")):
+        if marker in unit:
+            return field
+    return "days"
+
+
 def _duration_of(count: int, field: str) -> Duration:
     if field == "weeks":
         return Duration(days=count * _DAYS_PER_WEEK)
@@ -201,21 +204,28 @@ def _count_of(raw: str) -> int:
     return (_KANJI_DIGITS[tens] if tens else 1) * 10 + (_KANJI_DIGITS[ones] if ones else 0)
 
 
-def _counted_span(text: str) -> Duration | None:
-    candidates = [
-        (match.start(), _duration_of(_count_of(match.group("n")), _JA_UNIT_FIELDS[match.group("unit")[0]]))
+def _counted_spans(text: str) -> list[tuple[int, int, Duration]]:
+    """Every counted span in ``text`` as (start, end, duration)."""
+    spans = [
+        (match.start(), match.end(), _duration_of(_count_of(match.group("n")), _ja_unit_field(match.group("unit"))))
         for match in _JA_SPAN_RE.finditer(text)
     ]
-    candidates.extend((match.start(), Duration(months=_HALF_YEAR_MONTHS)) for match in _JA_HALF_YEAR_RE.finditer(text))
-    candidates.extend(
-        (match.start(), _duration_of(_count_of(match.group("n")), _EN_UNIT_FIELDS[match.group("unit").lower()]))
+    spans.extend(
+        (match.start(), match.end(), Duration(months=_HALF_YEAR_MONTHS)) for match in _JA_HALF_YEAR_RE.finditer(text)
+    )
+    spans.extend(
+        (
+            match.start(),
+            match.end(),
+            _duration_of(_count_of(match.group("n")), _EN_UNIT_FIELDS[match.group("unit").lower()]),
+        )
         for match in _EN_SPAN_RE.finditer(text)
     )
-    candidates.extend(
-        (match.start(), _duration_of(1, _EN_UNIT_FIELDS[match.group("unit").lower()]))
+    spans.extend(
+        (match.start(), match.end(), _duration_of(1, _EN_UNIT_FIELDS[match.group("unit").lower()]))
         for match in _EN_PAST_UNIT_RE.finditer(text)
     )
-    return min(candidates, key=lambda candidate: candidate[0])[1] if candidates else None
+    return spans
 
 
 def _reference_day(text: str, tz: timezone) -> tuple[datetime | None, bool]:
@@ -307,7 +317,8 @@ def resolve_time_window(
     upper = anchor + timedelta(days=1) if anchor is not None else None
     today = anchor if anchor is not None else now.astimezone(tz).replace(hour=0, minute=0, second=0, microsecond=0)
     base = anchor if anchor is not None else now
-    text = _ANCHORED_SPAN_RE.sub("過去", request_text)
+    text = _PLACE_NAME_RE.sub(" ", _COMPARISON_RE.sub(" ", request_text))
+    text = _ANCHORED_SPAN_RE.sub("過去", text)
     for pattern in _REFERENCE_DATE_RES:
         text = pattern.sub(" ", text)
 
@@ -345,19 +356,39 @@ def _window_from(
     base = day[1]
     if time_range:
         return TimeWindow(after=parse_iso_duration(time_range).before(base), before=upper), True
-    span = _counted_span(text)
-    if span is not None:
-        return TimeWindow(after=span.before(base), before=upper), True
-    calendar = _CALENDAR_RE.search(text)
-    if calendar is not None:
+    spans = _counted_spans(text)
+    readable = [span for span in spans if span[2].upper_bound_days() <= _MAX_SPAN_DAYS]
+    windows = [TimeWindow(after=duration.before(base), before=upper) for _, _, duration in readable]
+    for calendar in _CALENDAR_RE.finditer(text):
+        if any(start < calendar.end() and calendar.start() < end for start, end, _ in spans):
+            continue
         window = _calendar_window(calendar.group("ja") or calendar.group("en"), day, upper, rules)
         if calendar.group("ja_since") or calendar.group("since"):
             window = replace(window, before=upper)
-        return window, True
-    if _VAGUE_RE.search(text):
+        windows.append(window)
+    if windows:
+        return _union(windows), len(readable) == len(spans)
+    if spans:
+        return None, False
+    return _recent_window(text, base, upper, rules)
+
+
+def _recent_window(
+    text: str, base: datetime, upper: datetime | None, rules: WindowRules
+) -> tuple[TimeWindow | None, bool]:
+    """The window of wording without any period: a bare recency word spans ``rules.recent_days``."""
+    if _VAGUE_RE.search(text) or not _RECENT_RE.search(text):
         return None, True
-    if _RECENT_RE.search(text):
-        return TimeWindow(
-            after=Duration(days=rules.recent_days).before(base), before=upper
-        ), not _JA_UNREADABLE_SPAN_RE.search(text)
-    return None, True
+    if _JA_UNREADABLE_SPAN_RE.search(text):
+        return None, False
+    return TimeWindow(after=Duration(days=rules.recent_days).before(base), before=upper), True
+
+
+def _union(windows: list[TimeWindow]) -> TimeWindow:
+    """The earliest lower bound and the latest upper bound; a missing bound on either side stays missing."""
+    afters = [window.after for window in windows]
+    befores = [window.before for window in windows]
+    return TimeWindow(
+        after=None if None in afters else min(after for after in afters if after is not None),
+        before=None if None in befores else max(before for before in befores if before is not None),
+    )
