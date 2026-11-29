@@ -67,22 +67,29 @@ GOLDEN_EXTRACTOR_PROMPT = (
 )
 
 GOLDEN_PARAGRAPH_PROMPT = (
-    "あなたはプロのレポートライターです。以下の分析ポイント1件について、1段落で日本語で執筆してください。\n"
+    "あなたはプロのレポートライターです。以下の分析ポイント1件について、日本語で1段落を執筆してください。\n"
     "\n"
-    "<topic>GPU</topic>\n"
+    "<subject>GPU</subject>\n"
     "<section>分析</section>\n"
     f"<claim>{BENIGN_CLAIM}</claim>\n"
-    f'<supporting_quotes>- [S1] "{BENIGN_QUOTE}"</supporting_quotes>\n'
+    "<supporting_quotes>\n"
+    f'<quote source="S1">{BENIGN_QUOTE}</quote>\n'
+    "</supporting_quotes>\n"
     "<evidence_ids>S1</evidence_ids>\n"
     "\n"
     "ルール:\n"
     "- 1段落のみ出力すること\n"
+    "- である調（常体）で書くこと\n"
+    "- 1文目は claim の具体的な事実（固有名詞・数値・日付）から始めること。"
+    "前の段落がある場合は、2文目以降でその内容との関係を述べること\n"
+    "- 引用が複数ある場合は、共通点・相違点・時系列のいずれかで関係づけて述べること\n"
     "- 出典は必ず [S1], [S2] の形式のみで本文中に記す。記事タイトル・URL・サイト名・タグを本文中に書いてはならない\n"
-    "- supporting_quotes の行末に [en] タグが付いている原文を使う場合は、本文中で"
-    '「原文の主旨を要約した日本語」を書き、続けて（原文: "…冒頭40字…"）[Sn] を付す\n'
+    "- lang が ja 以外の quote を使う場合は、本文中で原文の主旨を日本語で要約し、"
+    "その直後に全角括弧で「原文: 」に続けて原文の冒頭部分を半角ダブルクォートで囲んで書き、"
+    "閉じ括弧の後に [Sn] を付す。原文の部分は40字以内とする\n"
     "- 新事実を追加しないこと\n"
     "- numeric_facts がある場合は必ず本文に含めること\n"
-    "<target_length>200-400字</target_length>"
+    "<target_length>100-200字</target_length>"
 )
 
 GOLDEN_EVIDENCE_BLOCK = f"参考記事:\n1. [article] {BENIGN_TITLE}\n   {BENIGN_BODY}"
