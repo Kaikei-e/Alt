@@ -42,7 +42,7 @@ func TestHelpListsAllSubcommands(t *testing.T) {
 		"canary", "entrypoint-canary", "postmortem", "migration-gate", "adr-gate",
 		"guard-exec", "guard-scope", "guard-ops", "guard-protected", "guard-event-time", "guard-adr-read",
 		"harness-run", "agy-hook", "lint-changed", "preflight", "pytest-rand",
-		"verify-claims", "verify-diff", "verify-golden", "verify-live", "flaky-hunt",
+		"verify-claims", "verify-diff", "verify-golden", "verify-live", "frontend-e2e", "flaky-hunt",
 		"loop-review", "loop-eval", "loop-correct", "gate",
 	}
 	help := out.String()
@@ -74,6 +74,7 @@ func TestWiredSubcommandsHelpAndErrors(t *testing.T) {
 		{"verify-diff help", []string{"verify-diff", "--help"}, 0, "verify-diff", ""},
 		{"verify-golden help", []string{"verify-golden", "--help"}, 0, "verify-golden", ""},
 		{"verify-live help", []string{"verify-live", "--help"}, 0, "verify-live", ""},
+		{"frontend-e2e help", []string{"frontend-e2e", "--help"}, 0, "frontend-e2e", ""},
 		{"flaky-hunt help", []string{"flaky-hunt", "--help"}, 0, "flaky-hunt", ""},
 		{"loop-review help", []string{"loop-review", "--help"}, 0, "loop-04", ""},
 		{"loop-eval help", []string{"loop-eval", "--help"}, 0, "loop-05", ""},

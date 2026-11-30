@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"alt/scripts/altharness/internal/execx"
+	"alt/scripts/altharness/internal/frontende2e"
 	"alt/scripts/altharness/internal/fsperm"
 )
 
@@ -101,7 +102,39 @@ func RunDoctorWithOptions(ctx context.Context, repoRoot, evidenceDir, projectOve
 	report.Features = features
 	add(featCheck)
 
+	// 7. Frontend Playwright E2E impact map hygiene (when alt-frontend-sv/tests/e2e exists).
+	if feCheck, present := checkFrontendE2EImpactMap(repoRoot); present {
+		add(feCheck)
+	}
+
 	return report
+}
+
+func checkFrontendE2EImpactMap(repoRoot string) (CheckResult, bool) {
+	e2eDir := filepath.Join(repoRoot, "alt-frontend-sv", "tests", "e2e")
+	st, err := os.Stat(e2eDir)
+	if err != nil || !st.IsDir() {
+		return CheckResult{}, false
+	}
+	rep := frontende2e.RunDoctor(repoRoot)
+	if rep.OK {
+		return CheckResult{
+			Name:   "frontend-e2e-impact-map",
+			OK:     true,
+			Detail: fmt.Sprintf("%d managed Playwright specs covered across %d rules (0 orphans, 0 broken/stale refs)", rep.SpecCount, rep.RuleCount),
+		}, true
+	}
+	var failed []string
+	for _, c := range rep.Checks {
+		if !c.OK {
+			failed = append(failed, fmt.Sprintf("%s: %s", c.Name, c.Detail))
+		}
+	}
+	return CheckResult{
+		Name:   "frontend-e2e-impact-map",
+		OK:     false,
+		Detail: strings.Join(failed, "; "),
+	}, true
 }
 
 func checkIsolation(projectOverride string, envOverrides map[string]string) CheckResult {

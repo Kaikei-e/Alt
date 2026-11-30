@@ -78,6 +78,7 @@ var checkAltHarnessSubcommands = map[string]struct{}{
 	"postmortem":        {},
 	"loop-review":       {},
 	"loop-correct":      {},
+	"frontend-e2e":      {},
 }
 
 var verifyAltHarnessSubcommands = map[string]struct{}{
@@ -148,6 +149,7 @@ var validAltHarnessSubcommands = map[string]struct{}{
 	"verify-diff":       {},
 	"verify-golden":     {},
 	"verify-live":       {},
+	"frontend-e2e":      {},
 	"flaky-hunt":        {},
 	"loop-review":       {},
 	"loop-eval":         {},

@@ -994,7 +994,7 @@ func TestAgainstRealRepositoryAssets(t *testing.T) {
 		t.Fatalf("validate against real repo failed: code=%d stderr=%s out=%s", code, stderr, out)
 	}
 
-	// Dry-run scaffold-corpus against real repo must compute next unused ID (>= C-23) without modifying repo.
+	// Dry-run scaffold-corpus against real repo must compute next unused ID (>= C-24) without modifying repo.
 	code, out, stderr = runCLI(t, "scaffold-corpus",
 		"--class-id", "real-dry-run",
 		"--title", "Dry-run check against real corpus",
@@ -1006,7 +1006,7 @@ func TestAgainstRealRepositoryAssets(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("scaffold-corpus dry-run against real repo failed: code=%d stderr=%s out=%s", code, stderr, out)
 	}
-	if !strings.Contains(out, `"written": false`) || !strings.Contains(out, `"corpus_id": "C-23"`) {
+	if !strings.Contains(out, `"written": false`) || !strings.Contains(out, `"corpus_id": "C-24"`) {
 		t.Fatalf("unexpected real repo dry-run output:\n%s", out)
 	}
 }

@@ -1,0 +1,331 @@
+# Frontend Playwright E2E impact map (ADR-001058).
+#
+# Invariants enforced by `alt-harness frontend-e2e doctor` and `alt-harness verify-live doctor`:
+#   1. Every mock-runnable spec under tests/e2e/{auth,desktop,mobile,a11y}/**/*.spec.ts
+#      MUST appear in at least one [[rules]] entry (zero orphan specs).
+#   2. Every spec listed here MUST exist on disk (zero broken spec refs).
+#   3. Every route/path prefix MUST match at least one real file under alt-frontend-sv/src/
+#      (zero stale source refs).
+#
+# Suites excluded from local mock-backed runs:
+#   - integration: targets live stack via ALT_RUNTIME_URL.
+#   - visual: requires Linux Playwright container for font-pixel screenshot parity.
+
+[meta]
+frontend_dir = "alt-frontend-sv"
+managed_suites = ["auth", "desktop", "mobile", "a11y"]
+excluded_suites = ["integration", "visual"]
+max_fanout_specs = 12
+
+[fallback]
+# Executed when a global or unmapped production file under src/ changes, or when
+# reverse-import fan-out exceeds max_fanout_specs, so frontend edits never silently pass.
+specs = [
+  "tests/e2e/auth/route-guard.spec.ts",
+  "tests/e2e/desktop/navigation/sidebar.spec.ts",
+  "tests/e2e/desktop/articles/detail.spec.ts",
+  "tests/e2e/desktop/feeds/index.spec.ts",
+  "tests/e2e/mobile/today.spec.ts",
+]
+
+[[rules]]
+name = "auth-and-route-guard"
+routes = [
+  "src/routes/auth",
+  "src/routes/login",
+  "src/routes/register",
+  "src/routes/logout",
+]
+paths = [
+  "src/hooks.server.ts",
+  "src/hooks.server.cache-control.ts",
+  "src/lib/stores/auth.svelte.ts",
+]
+specs = [
+  "tests/e2e/auth/login.spec.ts",
+  "tests/e2e/auth/register.spec.ts",
+  "tests/e2e/auth/route-guard.spec.ts",
+]
+
+[[rules]]
+name = "navigation-and-errors"
+routes = [
+  "src/routes/error",
+  "src/routes/[...path]",
+  "src/routes/sv",
+  "src/routes/(app)/+layout.svelte",
+  "src/routes/(app)/menu",
+]
+paths = [
+  "src/lib/config/navigation.ts",
+  "src/lib/components/desktop/layout/Sidebar.svelte",
+]
+specs = [
+  "tests/e2e/desktop/navigation/error-pages.spec.ts",
+  "tests/e2e/desktop/navigation/legacy-redirects.spec.ts",
+  "tests/e2e/desktop/navigation/sidebar.spec.ts",
+]
+
+[[rules]]
+name = "pwa-and-bootstrap"
+routes = [
+  "src/routes/+layout.svelte",
+  "src/routes/+page.server.ts",
+  "src/routes/+page.svelte",
+  "src/routes/(app)/settings/notifications",
+]
+paths = [
+  "src/app.html",
+  "src/hooks.client.ts",
+  "src/service-worker",
+  "src/lib/safari-error-bootstrap.ts",
+  "src/lib/safari-error-utils.ts",
+]
+specs = [
+  "tests/e2e/mobile/pwa/installability.spec.ts",
+  "tests/e2e/mobile/pwa/notification-settings.spec.ts",
+  "tests/e2e/mobile/safari-chunk-recovery.spec.ts",
+]
+
+[[rules]]
+name = "articles-detail-and-reader"
+routes = [
+  "src/routes/(app)/articles/[id]",
+]
+paths = [
+  "src/lib/reader",
+  "src/lib/hooks/useTranslate.svelte.ts",
+  "src/lib/hooks/useSummarize.svelte.ts",
+]
+specs = [
+  "tests/e2e/desktop/articles/detail.spec.ts",
+  "tests/e2e/desktop/articles/detail-toolbar.spec.ts",
+  "tests/e2e/mobile/articles/masthead-title.spec.ts",
+]
+
+[[rules]]
+name = "articles-by-tag"
+routes = [
+  "src/routes/(app)/articles/by-tag",
+]
+paths = [
+  "src/routes/api/articles/by-tag",
+]
+specs = [
+  "tests/e2e/desktop/articles/by-tag.spec.ts",
+  "tests/e2e/mobile/articles/by-tag.spec.ts",
+]
+
+[[rules]]
+name = "acolyte"
+routes = [
+  "src/routes/(app)/acolyte",
+]
+paths = [
+  "src/lib/connect/acolyteAutostart.ts",
+]
+specs = [
+  "tests/e2e/desktop/acolyte/new-autostart.spec.ts",
+  "tests/e2e/desktop/acolyte/resume-on-mount.spec.ts",
+]
+
+[[rules]]
+name = "admin-knowledge-home-and-monitor"
+routes = [
+  "src/routes/(app)/admin/knowledge-home",
+  "src/routes/(app)/admin/monitor",
+  "src/routes/(app)/settings/knowledge-home-admin",
+]
+paths = [
+  "src/routes/api/admin/knowledge-home",
+  "src/routes/api/v2/alt.admin_monitor.v1.AdminMonitorService",
+]
+specs = [
+  "tests/e2e/desktop/admin/admin-emit-url-backfill.spec.ts",
+  "tests/e2e/desktop/admin/admin-monitor.spec.ts",
+  "tests/e2e/desktop/admin/knowledge-home.spec.ts",
+  "tests/e2e/mobile/admin/knowledge-home.spec.ts",
+]
+
+[[rules]]
+name = "augur"
+routes = [
+  "src/routes/(app)/augur",
+]
+paths = [
+  "src/lib/connect/augur.ts",
+]
+specs = [
+  "tests/e2e/desktop/augur/chat.spec.ts",
+  "tests/e2e/desktop/augur/citation-link.spec.ts",
+  "tests/e2e/desktop/augur/citation-no-uuid-exposure.spec.ts",
+  "tests/e2e/desktop/augur/citation-related-section.spec.ts",
+  "tests/e2e/desktop/augur/history.spec.ts",
+]
+
+[[rules]]
+name = "feeds-index-and-streaming"
+routes = [
+  "src/routes/(app)/feeds/+page.svelte",
+  "src/routes/(app)/feeds/+page.server.ts",
+]
+paths = [
+  "src/lib/connect/feeds.ts",
+  "src/lib/queries/feeds.ts",
+  "src/lib/feeds/mark-as-read-feedback.ts",
+]
+specs = [
+  "tests/e2e/desktop/feeds/index.spec.ts",
+  "tests/e2e/desktop/feeds/streaming-summary.spec.ts",
+  "tests/e2e/desktop/resilience/failure-modes.spec.ts",
+  "tests/e2e/mobile/feeds/index.spec.ts",
+  "tests/e2e/mobile/feeds/pagination.spec.ts",
+  "tests/e2e/mobile/feeds/reading-events.spec.ts",
+  "tests/e2e/mobile/feeds/feed-detail-summary-speech.spec.ts",
+]
+
+[[rules]]
+name = "feeds-favorites-and-viewed"
+routes = [
+  "src/routes/(app)/feeds/favorites",
+  "src/routes/(app)/feeds/viewed",
+]
+specs = [
+  "tests/e2e/desktop/feeds/favorites.spec.ts",
+  "tests/e2e/desktop/feeds/viewed.spec.ts",
+  "tests/e2e/mobile/feeds/viewed.spec.ts",
+]
+
+[[rules]]
+name = "feeds-search-and-global-search"
+routes = [
+  "src/routes/(app)/feeds/search",
+  "src/routes/(app)/search",
+]
+paths = [
+  "src/lib/schema/search.ts",
+]
+specs = [
+  "tests/e2e/desktop/feeds/search.spec.ts",
+  "tests/e2e/desktop/search/global-search.spec.ts",
+  "tests/e2e/mobile/feeds/search.spec.ts",
+]
+
+[[rules]]
+name = "feeds-tag-trail-and-tag-verse"
+routes = [
+  "src/routes/(app)/feeds/tag-trail",
+  "src/routes/(app)/feeds/tag-verse",
+]
+paths = [
+  "src/lib/queries/tag-trail.ts",
+  "src/lib/schema/tagTrail.ts",
+]
+specs = [
+  "tests/e2e/desktop/feeds/tag-trail.spec.ts",
+  "tests/e2e/desktop/feeds/tag-verse.spec.ts",
+  "tests/e2e/mobile/feeds/tag-trail.spec.ts",
+]
+
+[[rules]]
+name = "feeds-visual-preview-and-swipe"
+routes = [
+  "src/routes/(app)/feeds/visual-preview",
+  "src/routes/(app)/feeds/swipe",
+]
+paths = [
+  "src/lib/stores/ogImageOverlay.svelte.ts",
+]
+specs = [
+  "tests/e2e/desktop/feeds/visual-preview-image-resilience.spec.ts",
+  "tests/e2e/desktop/feeds/visual-preview-late-og-resolve.spec.ts",
+  "tests/e2e/desktop/feeds/visual-preview-ondemand-og-resolve.spec.ts",
+  "tests/e2e/desktop/feeds/visual-preview-unread-close.spec.ts",
+  "tests/e2e/mobile/feeds/rotation-continuity.spec.ts",
+  "tests/e2e/mobile/feeds/swipe-pom.spec.ts",
+  "tests/e2e/mobile/feeds/swipe.spec.ts",
+  "tests/e2e/mobile/feeds/visual-preview-fallback.spec.ts",
+  "tests/e2e/mobile/feeds/visual-preview-gallery.spec.ts",
+  "tests/e2e/mobile/feeds/visual-preview-ssr-await.spec.ts",
+  "tests/e2e/mobile/feeds/visual-preview-summary-speech.spec.ts",
+  "tests/e2e/mobile/feeds/visual-preview-swipe-og-image.spec.ts",
+]
+
+[[rules]]
+name = "morning-letter-and-recap"
+routes = [
+  "src/routes/(app)/recap",
+]
+paths = [
+  "src/lib/connect/morning_letter.ts",
+  "src/lib/queries/recap.ts",
+  "src/lib/schema/recap.ts",
+]
+specs = [
+  "tests/e2e/desktop/morning-letter/chat.spec.ts",
+  "tests/e2e/desktop/recap/cards.spec.ts",
+  "tests/e2e/desktop/recap/index.spec.ts",
+  "tests/e2e/desktop/recap/job-status.spec.ts",
+  "tests/e2e/desktop/system-loader/index.spec.ts",
+  "tests/e2e/mobile/recap/3days.spec.ts",
+  "tests/e2e/mobile/recap/cards.spec.ts",
+  "tests/e2e/mobile/recap/job-status.spec.ts",
+  "tests/e2e/mobile/recap/morning-letter.spec.ts",
+]
+
+[[rules]]
+name = "settings-feeds"
+routes = [
+  "src/routes/(app)/settings/feeds",
+]
+paths = [
+  "src/lib/queries/rss.ts",
+  "src/lib/schema/feedLink.ts",
+  "src/lib/schema/opml.ts",
+]
+specs = [
+  "tests/e2e/desktop/settings/feeds.spec.ts",
+  "tests/e2e/mobile/feeds/manage.spec.ts",
+  "tests/e2e/mobile/settings/feeds-inflow.spec.ts",
+]
+
+[[rules]]
+name = "stats-and-dashboard"
+routes = [
+  "src/routes/(app)/stats",
+  "src/routes/(app)/dashboard",
+]
+paths = [
+  "src/lib/schema/stats.ts",
+  "src/lib/schema/dashboard.ts",
+]
+specs = [
+  "tests/e2e/desktop/stats.spec.ts",
+  "tests/e2e/mobile/feeds/stats.spec.ts",
+]
+
+[[rules]]
+name = "knowledge-themes-takeaways-and-today"
+routes = [
+  "src/routes/(app)/knowledge",
+  "src/routes/(app)/home",
+  "src/routes/(app)/today",
+]
+specs = [
+  "tests/e2e/desktop/takeaways.spec.ts",
+  "tests/e2e/mobile/knowledge/themes.spec.ts",
+  "tests/e2e/mobile/takeaways.spec.ts",
+  "tests/e2e/mobile/today.spec.ts",
+]
+
+[[rules]]
+name = "a11y-global-styles"
+paths = [
+  "src/app.css",
+  "src/lib/stores/motion.svelte.ts",
+  "src/lib/stores/viewport.svelte.ts",
+]
+specs = [
+  "tests/e2e/a11y/desktop.a11y.spec.ts",
+  "tests/e2e/a11y/mobile.a11y.spec.ts",
+]

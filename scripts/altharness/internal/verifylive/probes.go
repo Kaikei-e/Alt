@@ -30,6 +30,8 @@ func executeProbe(ctx context.Context, repoRoot, name string, checkC07Mutation b
 		return runAuthHubProbe(ctx, repoRoot)
 	case "inference-proxy":
 		return runInferenceProxyProbe(ctx, repoRoot)
+	case "frontend-e2e":
+		return runFrontendE2EProbe(ctx, repoRoot)
 	default:
 		return ProbeResult{
 			Name:  name,

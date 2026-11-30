@@ -781,11 +781,13 @@ func formatExecBlock(rule, detail string) string {
 
 // RunExec is the EXEC-01 PreToolUse hook. Exit 2 blocks and exit 0 allows.
 func RunExec(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	_ = ctx
 	_ = args
 	_ = stdout
 	if stderr == nil {
 		stderr = io.Discard
+	}
+	if ctx == nil {
+		ctx = context.Background()
 	}
 	if stdin == nil {
 		fmt.Fprintln(stderr, "BLOCKED [EXEC-01]: hook payload could not be parsed (missing stdin).")
@@ -796,7 +798,7 @@ func RunExec(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 		fmt.Fprintf(stderr, "BLOCKED [EXEC-01]: hook payload could not be parsed (%v).\n", err)
 		return execBlockedRC
 	}
-	kind, cmdStr, cmdList, watchErr := parseExecHookResult(raw)
+	kind, cmdStr, cmdList, cwd, watchErr := parseExecHookResult(raw)
 	if watchErr != nil {
 		fmt.Fprintf(stderr, "BLOCKED [EXEC-01]: hook payload could not be parsed (%s).\n", watchErr.Error())
 		return execBlockedRC
@@ -819,7 +821,7 @@ func RunExec(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 		fmt.Fprintln(stderr, pushBlockMessage)
 		return execBlockedRC
 	}
-	repoRoot := ResolveRepoRoot("", "")
+	repoRoot := ResolveRepoRoot("", cwd)
 	packet, pktErr := LoadActivePacket(repoRoot, "")
 	if pktErr != "" {
 		fmt.Fprintf(stderr, "BLOCKED [EXEC-01]: %s.\n", pktErr)
@@ -843,6 +845,10 @@ func RunExec(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 		fmt.Fprint(stderr, formatExecBlock(verdict.rule, verdict.detail))
 		return execBlockedRC
 	}
+	if e2eBlock := evaluateFrontendE2ECommitGate(ctx, cmdStr, cmdList, cwd, repoRoot); e2eBlock != "" {
+		fmt.Fprint(stderr, e2eBlock)
+		return execBlockedRC
+	}
 	return 0
 }
 
@@ -853,25 +859,27 @@ const (
 	execWorker
 )
 
-func parseExecHookResult(raw []byte) (int, string, []string, error) {
+func parseExecHookResult(raw []byte) (int, string, []string, string, error) {
 	if !validUTF8(string(raw)) {
-		return 0, "", nil, fmt.Errorf("invalid UTF-8 stdin")
+		return 0, "", nil, "", fmt.Errorf("invalid UTF-8 stdin")
 	}
 	var payload map[string]any
 	if err := json.Unmarshal(raw, &payload); err != nil {
-		return 0, "", nil, fmt.Errorf("invalid JSON (%s)", jsonErrMsg(err))
+		return 0, "", nil, "", fmt.Errorf("invalid JSON (%s)", jsonErrMsg(err))
 	}
 	tool, _ := payload["tool_name"].(string)
 	if strings.TrimSpace(tool) == "" {
-		return 0, "", nil, fmt.Errorf("missing tool_name")
+		return 0, "", nil, "", fmt.Errorf("missing tool_name")
 	}
 	if tool != "Bash" && tool != "shell" {
-		return execIgnore, "", nil, nil
+		return execIgnore, "", nil, "", nil
 	}
 	input, ok := payload["tool_input"].(map[string]any)
 	if !ok {
-		return 0, "", nil, fmt.Errorf("missing tool_input for %s", tool)
+		return 0, "", nil, "", fmt.Errorf("missing tool_input for %s", tool)
 	}
+	cwd, _ := payload["cwd"].(string)
+	cwd = strings.TrimSpace(cwd)
 	worker := nonEmptyString(payload["agent_id"]) || nonEmptyString(payload["subagent_type"]) || strings.EqualFold(strings.TrimSpace(os.Getenv("ALT_HARNESS_ROLE")), "worker")
 	kind := execString
 	if worker {
@@ -879,19 +887,19 @@ func parseExecHookResult(raw []byte) (int, string, []string, error) {
 	}
 	switch cmd := input["command"].(type) {
 	case string:
-		return kind, cmd, nil, nil
+		return kind, cmd, nil, cwd, nil
 	case []any:
 		out := make([]string, 0, len(cmd))
 		for _, part := range cmd {
 			s, ok := part.(string)
 			if !ok {
-				return 0, "", nil, fmt.Errorf("missing or invalid command for %s", tool)
+				return 0, "", nil, "", fmt.Errorf("missing or invalid command for %s", tool)
 			}
 			out = append(out, s)
 		}
-		return kind, "", out, nil
+		return kind, "", out, cwd, nil
 	default:
-		return 0, "", nil, fmt.Errorf("missing or invalid command for %s", tool)
+		return 0, "", nil, "", fmt.Errorf("missing or invalid command for %s", tool)
 	}
 }
 

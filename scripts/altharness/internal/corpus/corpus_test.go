@@ -488,11 +488,11 @@ func TestRealCorpusParallelDeterministicOrder(t *testing.T) {
 	if code != ExitOK {
 		t.Fatalf("real corpus code=%d\nstdout:\n%s\nstderr:\n%s", code, out, errOut)
 	}
-	if !strings.Contains(out, "CORPUS CAPTURE RATE: 22/22 (100.0%)") {
+	if !strings.Contains(out, "CORPUS CAPTURE RATE: 23/23 (100.0%)") {
 		t.Fatalf("unexpected capture rate:\n%s", out)
 	}
 	prevPos := -1
-	for i := 1; i <= 22; i++ {
+	for i := 1; i <= 23; i++ {
 		id := "C-" + strconv.Itoa(i)
 		if i < 10 {
 			id = "C-0" + strconv.Itoa(i)

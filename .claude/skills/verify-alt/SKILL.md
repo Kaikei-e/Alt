@@ -30,7 +30,7 @@ allowed-tools:
 | `body-limit` | `pre-processor/app` | Echo v5 実 HTTP サーバー上で `/api/v1/summarize` が `1,000,000` bytes を受理（`!= 413`）し、`1,000,001` bytes を `413` で拒否すること（C-15） | [features/body-limit.md](features/body-limit.md) |
 | `auth-hub` | `auth-hub` | Echo v5 実 HTTP サーバー＋ローカル Kratos スタブ上で `/health` 200、未認証 `/validate` 401、認証済み `/validate` 200＋`X-Alt-User-Id`/`X-Alt-Tenant-Id`/`X-Alt-Backend-Token`、`/session` 200 を返すこと | [features/auth-hub-session.md](features/auth-hub-session.md) |
 | `inference-proxy` | `docker/inference-proxy` | 実 ReverseProxy が未認証 401・管理ルート 403・正当 Bearer 転送時の 6 ヘッダ/URL 不変条件（`Host`, `X-Forwarded-For` 追記, `X-Forwarded-Host`/`Proto` 非合成, path+query, カスタムヘッダ保持, `Authorization` 除去）を満たすこと（C-14） | [features/inference-proxy-headers.md](features/inference-proxy-headers.md) |
-| `frontend-surfaces` | `alt-frontend-sv` | ADR-001022 / ADR-001026 以降の現行ルート構成（`/` → `/today`、モバイル 5 タブ、メニュー、デスクトップ Sidebar） | [features/frontend-surfaces.md](features/frontend-surfaces.md) |
+| `frontend-e2e` | `alt-frontend-sv` | `tests/e2e/impact-map.toml` と静的逆 import グラフで特定したモック完結 Playwright E2E spec を非本番ポート＋`NO_PROXY` で実ブラウザ実行し、コミット前レシートを書き出すこと（C-23） | [features/frontend-surfaces.md](features/frontend-surfaces.md) |
 
 ## 2. Isolation Invariant (NON-NEGOTIABLE)
 
@@ -63,8 +63,10 @@ Alt の本番スタックは同一ホスト上で Docker Compose プロジェク
 # 2. 全ライブプローブ実行（Mode A: 127.0.0.1:0 隔離実行 + 証拠保存）
 ./scripts/verify/verify-live.sh run --task <task-id> --probe all
 
-# 3. 単一プローブ実行（sse | body-limit | auth-hub | inference-proxy）
+# 3. 単一プローブ実行（sse | body-limit | auth-hub | inference-proxy | frontend-e2e）
 ./scripts/verify/verify-live.sh run --task <task-id> --probe sse --check-c07-mutation
+./scripts/verify/verify-live.sh run --task <task-id> --probe frontend-e2e
+./scripts/altharness/alt-harness frontend-e2e run --staged
 
 # 4. C-07 コーパス（before=PASS / after=FAIL）のライブ SSE 検出検証
 ./scripts/verify/verify-live.sh check-c07-corpus \

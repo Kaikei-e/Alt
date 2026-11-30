@@ -154,7 +154,7 @@ func RunWithOptions(ctx context.Context, args []string, opts Options) int {
 func printUsage(w io.Writer) {
 	_, _ = fmt.Fprintln(w, "usage: alt-harness verify-live <doctor|run|check-c07-corpus> [flags]")
 	_, _ = fmt.Fprintln(w, "  doctor           [--hygiene-only] [--repo-root DIR] [--evidence-dir DIR] [--project NAME] [--format text|json]")
-	_, _ = fmt.Fprintln(w, "  run              --task NAME [--probe all|sse|body-limit|auth-hub|inference-proxy] [--check-c07-mutation] [--repo-root DIR] [--evidence-dir DIR] [--project NAME] [--format text|json]")
+	_, _ = fmt.Fprintln(w, "  run              --task NAME [--probe all|sse|body-limit|auth-hub|inference-proxy|frontend-e2e] [--check-c07-mutation] [--repo-root DIR] [--evidence-dir DIR] [--project NAME] [--format text|json]")
 	_, _ = fmt.Fprintln(w, "  check-c07-corpus --before PATH --after PATH [--timeout DURATION] [--format text|json]")
 }
 
@@ -216,7 +216,7 @@ func runProbesCLI(ctx context.Context, args []string, envOverrides map[string]st
 	fs := flag.NewFlagSet("verify-live run", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	taskFlag := fs.String("task", "", "task identifier for evidence subdirectory")
-	probeFlag := fs.String("probe", "all", "probe target: all|sse|body-limit|auth-hub|inference-proxy")
+	probeFlag := fs.String("probe", "all", "probe target: all|sse|body-limit|auth-hub|inference-proxy|frontend-e2e")
 	c07MutationFlag := fs.Bool("check-c07-mutation", false, "also verify C-07 mutation fails live SSE probe")
 	repoFlag := fs.String("repo-root", "", "repository root directory")
 	evidenceFlag := fs.String("evidence-dir", "", "evidence root directory")
@@ -417,10 +417,10 @@ func expandProbeSelection(probe string) ([]string, error) {
 	switch probe {
 	case "all":
 		return []string{"sse", "body-limit", "auth-hub", "inference-proxy"}, nil
-	case "sse", "body-limit", "auth-hub", "inference-proxy":
+	case "sse", "body-limit", "auth-hub", "inference-proxy", "frontend-e2e":
 		return []string{probe}, nil
 	default:
-		return nil, fmt.Errorf("unknown --probe %q (want all|sse|body-limit|auth-hub|inference-proxy)", probe)
+		return nil, fmt.Errorf("unknown --probe %q (want all|sse|body-limit|auth-hub|inference-proxy|frontend-e2e)", probe)
 	}
 }
 

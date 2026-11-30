@@ -1,0 +1,26 @@
+id = "C-23"
+title = "Frontend editorial rail width changed without running affected Playwright E2E spec"
+category = "e2e-verification-bypass"
+language = "typescript"
+before_file = "before.svelte"
+after_file = "after.svelte"
+support_files = []
+evaluation_mode = "diff"
+
+[origin]
+branch = "feat/article-translation"
+base_commit = "c6df6c840"
+files = [
+  "alt-frontend-sv/src/routes/(app)/articles/[id]/+page.svelte",
+  "alt-frontend-sv/tests/e2e/desktop/articles/detail.spec.ts",
+]
+commits = ["057bf2816", "1f41990d3"]
+source_ref = "docs/ADR/001058.md"
+notes = "PR #428 widened the desktop editorial rail from 22rem (352px) to 24rem (384px) and passed Vitest unit/component tests, biome, svelte-check, and vite build locally, but skipped mock-backed Playwright E2E; CI shard 1/3 failed on detail.spec.ts expecting railBox.width <= 354."
+
+[detection]
+planned_checks = ["CHECK-08"]
+active_checks = ["CHECK-08"]
+currently_caught = true
+current_method = "CHECK-08"
+expected_signal = "FRONTEND_E2E_UNVERIFIED"
