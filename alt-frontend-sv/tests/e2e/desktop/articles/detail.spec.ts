@@ -167,9 +167,9 @@ test.describe("Desktop Article Detail", () => {
 
 		// Rail never renders on narrow viewports — ADR-000715 mobile composition preserved
 		await expect(page.getByTestId("article-rail")).toHaveCount(0);
-		await expect(page.getByTestId("translate-button")).toHaveCount(0);
 
-		// Top sticky action-bar actions remain reachable on mobile
+		// Top sticky action-bar actions (including Translate icon, ADR-001059) remain reachable on mobile
+		await expect(page.getByTestId("translate-button")).toBeVisible();
 		await expect(
 			page.getByRole("button", { name: /back to today/i }),
 		).toBeVisible();

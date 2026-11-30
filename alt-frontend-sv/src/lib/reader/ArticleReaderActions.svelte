@@ -14,10 +14,9 @@ import type { ArticleReader } from "./createArticleReader.svelte.js";
 
 interface Props {
 	reader: ArticleReader;
-	showTranslate?: boolean;
 }
 
-const { reader, showTranslate = false }: Props = $props();
+const { reader }: Props = $props();
 </script>
 
 <div class="actions-cluster">
@@ -68,46 +67,44 @@ const { reader, showTranslate = false }: Props = $props();
 		{/if}
 	</Button>
 
-	{#if showTranslate}
-		<Button
-			data-testid="translate-button"
-			aria-label={reader.translateAriaLabel}
-			aria-pressed={reader.translator.showTranslation}
-			onclick={reader.handleTranslate}
-			disabled={reader.translator.buttonState === "loading" ||
-				(!reader.articleContent &&
-					reader.translator.buttonState !== "error" &&
-					reader.translator.buttonState !== "success")}
-			variant={reader.translator.buttonState === "error"
-				? "destructive"
-				: reader.translator.showTranslation
-					? "default"
-					: "outline"}
-			size="icon"
-			class={reader.translator.buttonState === "error"
-				? "action-btn action-btn--error"
-				: reader.translator.showTranslation
-					? "action-btn action-btn--primary"
-					: "action-btn"}
-		>
-			{#if reader.translator.buttonState === "loading"}
-				<Loader2 class="h-4 w-4 animate-spin" />
-				<span class="action-label">Translating...</span>
-			{:else if reader.translator.buttonState === "error"}
-				<RefreshCw class="h-4 w-4" />
-				<span class="action-label">Try again</span>
-			{:else if reader.translator.buttonState === "success" && reader.translator.showTranslation}
-				<Languages class="h-4 w-4" />
-				<span class="action-label">Show original</span>
-			{:else if reader.translator.buttonState === "success"}
-				<Languages class="h-4 w-4" />
-				<span class="action-label">Show translation</span>
-			{:else}
-				<Languages class="h-4 w-4" />
-				<span class="action-label">Translate</span>
-			{/if}
-		</Button>
-	{/if}
+	<Button
+		data-testid="translate-button"
+		aria-label={reader.translateAriaLabel}
+		aria-pressed={reader.translator.showTranslation}
+		onclick={reader.handleTranslate}
+		disabled={reader.translator.buttonState === "loading" ||
+			(!reader.articleContent &&
+				reader.translator.buttonState !== "error" &&
+				reader.translator.buttonState !== "success")}
+		variant={reader.translator.buttonState === "error"
+			? "destructive"
+			: reader.translator.showTranslation
+				? "default"
+				: "outline"}
+		size="icon"
+		class={reader.translator.buttonState === "error"
+			? "action-btn action-btn--error"
+			: reader.translator.showTranslation
+				? "action-btn action-btn--primary"
+				: "action-btn"}
+	>
+		{#if reader.translator.buttonState === "loading"}
+			<Loader2 class="h-4 w-4 animate-spin" />
+			<span class="action-label">Translating...</span>
+		{:else if reader.translator.buttonState === "error"}
+			<RefreshCw class="h-4 w-4" />
+			<span class="action-label">Try again</span>
+		{:else if reader.translator.buttonState === "success" && reader.translator.showTranslation}
+			<Languages class="h-4 w-4" />
+			<span class="action-label">Show original</span>
+		{:else if reader.translator.buttonState === "success"}
+			<Languages class="h-4 w-4" />
+			<span class="action-label">Show translation</span>
+		{:else}
+			<Languages class="h-4 w-4" />
+			<span class="action-label">Translate</span>
+		{/if}
+	</Button>
 
 	<Button
 		data-testid="summarize-button"
@@ -197,7 +194,7 @@ const { reader, showTranslate = false }: Props = $props();
 	@media (max-width: 639px) {
 		:global(.action-btn),
 		.action-link {
-			width: 40px;
+			width: 36px;
 			height: 44px;
 			padding: 0;
 			border: none;
@@ -219,13 +216,16 @@ const { reader, showTranslate = false }: Props = $props();
 			color: var(--alt-charcoal, #1a1a1a);
 		}
 
-		:global(.action-btn[data-testid="read-today-toggle-button"][aria-pressed="true"]) {
+		:global(.action-btn[data-testid="read-today-toggle-button"][aria-pressed="true"]),
+		:global(.action-btn[data-testid="translate-button"][aria-pressed="true"]) {
 			color: var(--alt-primary, #2f4f4f);
 			border-bottom: 2px solid var(--alt-primary, #2f4f4f);
 		}
 
 		:global(.action-btn[data-testid="read-today-toggle-button"][aria-pressed="true"]):hover:not(:disabled),
-		:global(.action-btn[data-testid="read-today-toggle-button"][aria-pressed="true"]):active:not(:disabled) {
+		:global(.action-btn[data-testid="read-today-toggle-button"][aria-pressed="true"]):active:not(:disabled),
+		:global(.action-btn[data-testid="translate-button"][aria-pressed="true"]):hover:not(:disabled),
+		:global(.action-btn[data-testid="translate-button"][aria-pressed="true"]):active:not(:disabled) {
 			color: var(--alt-primary, #2f4f4f);
 		}
 

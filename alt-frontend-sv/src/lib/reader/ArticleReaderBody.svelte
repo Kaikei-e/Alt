@@ -339,6 +339,13 @@ const translatedParagraphs = $derived.by(() => {
 		background: var(--surface-hover, #f3f1ed);
 	}
 
+	@media (max-width: 639px) {
+		.translation-ctrl-btn {
+			min-height: 36px;
+			padding: 0.35rem 0.65rem;
+		}
+	}
+
 	.article-translation p {
 		white-space: pre-line;
 	}

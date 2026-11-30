@@ -242,9 +242,9 @@ async function handleMarkAsRead() {
 	.overlay-bar {
 		display: flex;
 		align-items: center;
-		gap: 0.25rem;
+		gap: 0.125rem;
 		min-height: 56px;
-		padding: calc(env(safe-area-inset-top, 0px) + 0.5rem) 0.5rem 0.5rem;
+		padding: calc(env(safe-area-inset-top, 0px) + 0.5rem) 0.25rem 0.5rem;
 		background: var(--surface-bg, #faf9f7);
 		border-bottom: 1px solid var(--surface-border, #c8c8c8);
 		flex-shrink: 0;
