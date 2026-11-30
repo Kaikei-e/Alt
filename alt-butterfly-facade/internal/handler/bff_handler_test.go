@@ -660,6 +660,102 @@ func TestBFFHandler_SetSubscriptionDailyCap_InvalidatesUnreadProjectionCache(t *
 	assert.False(t, found)
 }
 
+func TestBFFHandler_RecordReadingEvents_InvalidatesUnreadProjectionCacheAndBumpsEpoch(t *testing.T) {
+	mockBackend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"accepted":1,"duplicates":0,"readArticleIds":["01938e82-7c00-7a7b-9b10-000000000111"]}`))
+	}))
+	defer mockBackend.Close()
+
+	config := BFFConfig{
+		EnableCache:          true,
+		CacheMaxSize:         100,
+		EnableCircuitBreaker: false,
+	}
+	handler := createTestBFFHandlerWithBackend(t, mockBackend.URL, testPublicKey, config)
+	token := createTestToken(t, testPrivateKey)
+	userID := "550e8400-e29b-41d4-a716-446655440000"
+	unread := "/alt.feeds.v2.FeedService/GetUnreadFeeds"
+	allFeeds := "/alt.feeds.v2.FeedService/GetAllFeeds"
+	unreadCount := "/alt.feeds.v2.FeedService/GetUnreadCount"
+
+	epochBefore := handler.responseCache.UserEpoch(userID)
+	handler.responseCache.Set(
+		cache.BuildCacheKey(userID, unread, []byte(`{"limit":20}`)),
+		&cache.CacheEntry{Response: []byte(`{"stale":"unread"}`), StatusCode: 200, CachedAt: time.Now(), TTL: 30 * time.Second},
+	)
+	handler.responseCache.Set(
+		cache.BuildCacheKey(userID, allFeeds, []byte(`{"limit":20}`)),
+		&cache.CacheEntry{Response: []byte(`{"stale":"all"}`), StatusCode: 200, CachedAt: time.Now(), TTL: 30 * time.Second},
+	)
+	handler.responseCache.Set(
+		cache.BuildCacheKey(userID, unreadCount, []byte(`{}`)),
+		&cache.CacheEntry{Response: []byte(`{"count":5}`), StatusCode: 200, CachedAt: time.Now(), TTL: 30 * time.Second},
+	)
+	handler.responseCache.Set(
+		cache.BuildCacheKey("other-user", unread, []byte(`{"limit":20}`)),
+		&cache.CacheEntry{Response: []byte(`{"other":1}`), StatusCode: 200, CachedAt: time.Now(), TTL: 30 * time.Second},
+	)
+
+	req := httptest.NewRequestWithContext(t.Context(), "POST", "/alt.reading.v1.ReadingService/RecordReadingEvents", bytes.NewReader([]byte(`{"events":[]}`)))
+	req.Header.Set("X-Alt-Backend-Token", token)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	_, found := handler.responseCache.Get(cache.BuildCacheKey(userID, unread, []byte(`{"limit":20}`)))
+	assert.False(t, found, "GetUnreadFeeds cache must be evicted after 2xx RecordReadingEvents")
+	_, found = handler.responseCache.Get(cache.BuildCacheKey(userID, allFeeds, []byte(`{"limit":20}`)))
+	assert.False(t, found, "GetAllFeeds cache must be evicted after 2xx RecordReadingEvents")
+	_, found = handler.responseCache.Get(cache.BuildCacheKey(userID, unreadCount, []byte(`{}`)))
+	assert.False(t, found, "GetUnreadCount cache must be evicted after 2xx RecordReadingEvents")
+	_, found = handler.responseCache.Get(cache.BuildCacheKey("other-user", unread, []byte(`{"limit":20}`)))
+	assert.True(t, found, "other user's cache must remain intact")
+	assert.Greater(t, handler.responseCache.UserEpoch(userID), epochBefore, "userEpoch must bump to fence in-flight unread reads")
+
+	// A stale in-flight GetUnreadFeeds snapshotted at epochBefore must be rejected by SetIfEpoch.
+	stored := handler.responseCache.SetIfEpoch(
+		userID,
+		cache.BuildCacheKey(userID, unread, []byte(`{"limit":20}`)),
+		&cache.CacheEntry{Response: []byte(`{"stale":"raced"}`), StatusCode: 200, CachedAt: time.Now(), TTL: 30 * time.Second},
+		epochBefore,
+	)
+	assert.False(t, stored)
+}
+
+func TestBFFHandler_RecordReadingEvents_Non2xxDoesNotInvalidateCache(t *testing.T) {
+	mockBackend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"code":"internal"}`))
+	}))
+	defer mockBackend.Close()
+
+	config := BFFConfig{
+		EnableCache:          true,
+		CacheMaxSize:         100,
+		EnableCircuitBreaker: false,
+	}
+	handler := createTestBFFHandlerWithBackend(t, mockBackend.URL, testPublicKey, config)
+	token := createTestToken(t, testPrivateKey)
+	userID := "550e8400-e29b-41d4-a716-446655440000"
+	unread := "/alt.feeds.v2.FeedService/GetUnreadFeeds"
+
+	handler.responseCache.Set(
+		cache.BuildCacheKey(userID, unread, []byte(`{"limit":20}`)),
+		&cache.CacheEntry{Response: []byte(`{"cached":1}`), StatusCode: 200, CachedAt: time.Now(), TTL: 30 * time.Second},
+	)
+
+	req := httptest.NewRequestWithContext(t.Context(), "POST", "/alt.reading.v1.ReadingService/RecordReadingEvents", bytes.NewReader([]byte(`{"events":[]}`)))
+	req.Header.Set("X-Alt-Backend-Token", token)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusInternalServerError, rec.Code)
+
+	_, found := handler.responseCache.Get(cache.BuildCacheKey(userID, unread, []byte(`{"limit":20}`)))
+	assert.True(t, found)
+}
+
 func TestBFFHandler_ApplyConnectTimeout_CappedAt5Minutes(t *testing.T) {
 	handler := createTestBFFHandler(t, BFFConfig{})
 

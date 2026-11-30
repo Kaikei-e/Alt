@@ -185,3 +185,238 @@ describe("FeedGrid pagination under hidden rows", () => {
 		expect(fetchFn).toHaveBeenCalledTimes(2);
 	});
 });
+
+describe("FeedGrid unreadOnly safety, request generation guards, and next-feed order", () => {
+	beforeEach(() => {
+		readTodayQueue.reset();
+		vi.mocked(getReadTodayQueue).mockReset();
+		vi.mocked(getReadTodayQueue).mockResolvedValue({
+			items: [],
+			cap: 7,
+			readCountSince: 0,
+		});
+	});
+
+	it("never renders feeds with isRead=true when unreadOnly is enabled", async () => {
+		const fetchFn = vi.fn().mockResolvedValueOnce({
+			data: [
+				makeFeed(1, { title: "Read Leakage", isRead: true }),
+				makeFeed(2, { title: "Still Unread", isRead: false }),
+			],
+			next_cursor: "",
+			has_more: false,
+		});
+
+		render(FeedGrid, {
+			props: {
+				unreadOnly: true,
+				fetchFn,
+				onSelectFeed: vi.fn(),
+			},
+		});
+
+		await expect
+			.element(page.getByText("Still Unread", { exact: true }))
+			.toBeInTheDocument();
+		expect(page.getByText("Read Leakage", { exact: true }).query()).toBeNull();
+	});
+
+	it("ignores stale fetchReplacementFeed responses that resolve after switching to unreadOnly", async () => {
+		type FeedPage = {
+			data: RenderFeed[];
+			next_cursor: string;
+			has_more: boolean;
+		};
+		const replacementDeferred = Promise.withResolvers<FeedPage>();
+		let replacementRequested = false;
+		let mode: "all" | "unread" = "all";
+		const onSelectFeed = vi.fn();
+		const fetchFn = vi.fn(async (cursor?: string, limit?: number) => {
+			if (cursor === "cursor-all-2" && limit === 1) {
+				replacementRequested = true;
+				return replacementDeferred.promise;
+			}
+			if (mode === "all") {
+				return {
+					data: Array.from({ length: 20 }, (_, i) =>
+						makeFeed(i + 1, { title: `All ${i + 1}`, isRead: i === 1 }),
+					),
+					next_cursor: "cursor-all-2",
+					has_more: true,
+				};
+			}
+			return {
+				data: [makeFeed(100, { title: "Unread Fresh", isRead: false })],
+				next_cursor: "",
+				has_more: false,
+			};
+		});
+
+		let gridApi: FeedGridApi | null = null;
+		const onReady = (api: FeedGridApi) => {
+			gridApi = api;
+		};
+		const { rerender } = render(FeedGrid, {
+			props: {
+				unreadOnly: false,
+				fetchFn,
+				onSelectFeed,
+				onReady,
+			},
+		});
+
+		await vi.waitFor(() => expect(gridApi).not.toBeNull());
+
+		// Trigger background replacement fetch in All mode, then toggle unreadOnly=true before it settles.
+		(gridApi as FeedGridApi | null)?.fetchReplacementFeed();
+		await vi.waitFor(() => expect(replacementRequested).toBe(true));
+
+		mode = "unread";
+		await rerender({
+			unreadOnly: true,
+			fetchFn,
+			onSelectFeed,
+			onReady,
+		});
+
+		await expect
+			.element(page.getByText("Unread Fresh", { exact: true }))
+			.toBeInTheDocument();
+
+		// Now resolve the stale All-mode replacement response.
+		replacementDeferred.resolve({
+			data: [makeFeed(300, { title: "Stale Replacement Item", isRead: false })],
+			next_cursor: "cursor-stale",
+			has_more: true,
+		});
+		await settle(250);
+
+		expect(
+			page.getByText("Stale Replacement Item", { exact: true }).query(),
+		).toBeNull();
+		await expect
+			.element(page.getByText("Unread Fresh", { exact: true }))
+			.toBeInTheDocument();
+	});
+
+	it("prevents fetchReplacementFeed and auto-refill loadMore from issuing duplicate concurrent fetches on the same cursor", async () => {
+		const page1 = Array.from({ length: 20 }, (_, i) => makeFeed(i + 1));
+		const cursors: Array<string | undefined> = [];
+		const replacementDeferred = Promise.withResolvers<{
+			data: RenderFeed[];
+			next_cursor: string;
+			has_more: boolean;
+		}>();
+
+		const fetchFn = vi
+			.fn()
+			.mockImplementationOnce(async (cursor?: string) => {
+				cursors.push(cursor);
+				return {
+					data: page1,
+					next_cursor: "cursor-2",
+					has_more: true,
+				};
+			})
+			.mockImplementationOnce((cursor?: string) => {
+				cursors.push(cursor);
+				return replacementDeferred.promise;
+			})
+			.mockImplementationOnce(async (cursor?: string) => {
+				cursors.push(cursor);
+				return {
+					data: [makeFeed(22)],
+					next_cursor: "",
+					has_more: false,
+				};
+			});
+
+		let gridApi: FeedGridApi | null = null;
+		render(FeedGrid, {
+			props: {
+				unreadOnly: true,
+				fetchFn,
+				onSelectFeed: vi.fn(),
+				onReady: (api: FeedGridApi) => {
+					gridApi = api;
+				},
+			},
+		});
+
+		await vi.waitFor(() => expect(gridApi).not.toBeNull());
+		expect(fetchFn).toHaveBeenCalledTimes(1);
+
+		const firstFeed = page1[0];
+		expect(firstFeed).toBeDefined();
+		if (!firstFeed) return;
+
+		const api = gridApi as FeedGridApi | null;
+		api?.removeFeedByUrl(firstFeed.normalizedUrl);
+		api?.fetchReplacementFeed();
+
+		await settle(150);
+		// Must not issue a second concurrent fetch on cursor-2 while replacement is in flight.
+		expect(fetchFn).toHaveBeenCalledTimes(2);
+		expect(cursors).toEqual([undefined, "cursor-2"]);
+
+		replacementDeferred.resolve({
+			data: [makeFeed(21)],
+			next_cursor: "cursor-3",
+			has_more: false,
+		});
+		await settle(150);
+	});
+
+	it("computes removeFeedByUrl nextFeedUrl from sorted and queued-filtered visibleFeeds", async () => {
+		const feeds = [
+			makeFeed(1, {
+				title: "Charlie",
+				created_at: "2026-11-18T12:03:00Z",
+			}),
+			makeFeed(2, {
+				title: "Alpha",
+				created_at: "2026-11-18T12:02:00Z",
+			}),
+			makeFeed(3, {
+				title: "Bravo",
+				created_at: "2026-11-18T12:01:00Z",
+			}),
+		];
+
+		const fetchFn = vi.fn().mockResolvedValueOnce({
+			data: feeds,
+			next_cursor: "",
+			has_more: false,
+		});
+
+		let gridApi: FeedGridApi | null = null;
+		render(FeedGrid, {
+			props: {
+				unreadOnly: true,
+				sortBy: "title_asc",
+				fetchFn,
+				onSelectFeed: vi.fn(),
+				onReady: (api: FeedGridApi) => {
+					gridApi = api;
+				},
+			},
+		});
+
+		await vi.waitFor(() => expect(gridApi).not.toBeNull());
+
+		const alphaFeed = feeds[1];
+		const bravoFeed = feeds[2];
+		expect(alphaFeed).toBeDefined();
+		expect(bravoFeed).toBeDefined();
+		if (!alphaFeed || !bravoFeed) return;
+
+		// Sorted order is Alpha (0), Bravo (1), Charlie (2). Removing Alpha should advance to Bravo.
+		const result = (gridApi as FeedGridApi | null)?.removeFeedByUrl(
+			alphaFeed.normalizedUrl,
+		);
+		expect(result).toEqual({
+			nextFeedUrl: bravoFeed.normalizedUrl,
+			totalCount: 2,
+		});
+	});
+});

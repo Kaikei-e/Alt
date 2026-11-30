@@ -51,8 +51,24 @@ export function resetReaderOverlaySessions(): void {
 	sessions.clear();
 }
 
+function syncCachedArticleIds(
+	rawItems: readonly ReaderArticleItem[],
+	plainItems: readonly ReaderArticleItem[],
+	onArticleIdResolved: ((url: string, articleId: string) => void) | undefined,
+): void {
+	if (!onArticleIdResolved) return;
+	for (let i = 0; i < rawItems.length; i++) {
+		const raw = rawItems[i];
+		const plain = plainItems[i];
+		if (!raw?.articleId?.trim() && plain?.articleId) {
+			onArticleIdResolved(plain.url, plain.articleId);
+		}
+	}
+}
+
 export function openReaderOverlay(context: ReaderOpenContext): void {
-	const items = (context.items ?? []).map(toPlainReaderItem);
+	const rawItems = context.items ?? [];
+	const items = rawItems.map(toPlainReaderItem);
 	const requestedIndex = context.currentIndex ?? 0;
 	const currentIndex =
 		items.length > 0
@@ -60,6 +76,8 @@ export function openReaderOverlay(context: ReaderOpenContext): void {
 			: 0;
 	const activeItem = items[currentIndex];
 	if (!activeItem) return;
+
+	syncCachedArticleIds(rawItems, items, context.onArticleIdResolved);
 
 	const sessionId = uuidv7();
 	sessions.set(sessionId, {
@@ -117,7 +135,12 @@ export function navigateReaderOverlay(index: number): void {
 	const nextRaw = session.items[index];
 	if (!nextRaw) return;
 
+	const hadArticleId = Boolean(nextRaw.articleId?.trim());
 	const nextArticle = toPlainReaderItem(nextRaw);
+	if (!hadArticleId && nextArticle.articleId) {
+		nextRaw.articleId = nextArticle.articleId;
+		session.onArticleIdResolved?.(nextArticle.url, nextArticle.articleId);
+	}
 	session.onSelectItem?.(nextArticle, index);
 
 	const updatedState: ReaderOverlayRouteState = {
@@ -141,6 +164,7 @@ export function replaceReaderOverlayItems(
 	const plainItems = items.map(toPlainReaderItem);
 	if (session) {
 		session.items = plainItems;
+		syncCachedArticleIds(items, plainItems, session.onArticleIdResolved);
 	}
 	const nextArticle = plainItems[nextIndex];
 	if (!nextArticle) {

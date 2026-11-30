@@ -88,6 +88,7 @@ import {
 } from "#lib/reading/instrumentation.js";
 import { readTodayQueue } from "#lib/reading/read-today-queue.svelte.js";
 import type { RenderFeed } from "#lib/schema/feed.js";
+import { articlePrefetcher } from "#lib/utils/articlePrefetcher.js";
 import { createRenderFeed } from "../../../../../tests/fixtures/feeds";
 import Page from "./+page.svelte";
 
@@ -440,5 +441,164 @@ describe("Visual Preview page continuity across a rotation", () => {
 		await expect
 			.element(page.getByRole("heading", { level: 1, name: "Visual Preview" }))
 			.toBeInTheDocument();
+	});
+
+	it("removes a prefetched card with no initial articleId under Unread Only when Next + close flushes readArticleIds", async () => {
+		const UUID_1 = "01938e82-7c00-7a7b-9b10-000000000201";
+		const UUID_2 = "01938e82-7c00-7a7b-9b10-000000000202";
+		const unreadFeeds: RenderFeed[] = [
+			{
+				...createRenderFeed("u-1", "https://example.com/u-1"),
+				title: "Unread Card One",
+				articleId: UUID_1,
+				isRead: false,
+			},
+			{
+				...createRenderFeed("u-2", "https://example.com/u-2"),
+				title: "Unread Prefetched Two",
+				articleId: undefined,
+				isRead: false,
+			},
+			{
+				...createRenderFeed("u-3", "https://example.com/u-3"),
+				title: "Unread Card Three",
+				articleId: undefined,
+				isRead: false,
+			},
+		];
+
+		vi.mocked(getAllFeedsWithCursorClient).mockResolvedValue({
+			data: [
+				{
+					...createRenderFeed("r-1", "https://example.com/r-1"),
+					title: "Already Read Card",
+					articleId: "01938e82-7c00-7a7b-9b10-000000000299",
+					isRead: true,
+				},
+				...unreadFeeds,
+			],
+			next_cursor: undefined,
+			has_more: false,
+		} as unknown as Awaited<ReturnType<typeof getAllFeedsWithCursorClient>>);
+
+		vi.mocked(getFeedsWithCursorClient).mockResolvedValue({
+			data: unreadFeeds,
+			next_cursor: undefined,
+			has_more: false,
+		} as unknown as Awaited<ReturnType<typeof getFeedsWithCursorClient>>);
+
+		vi.mocked(getFeedContentOnTheFlyClient).mockImplementation(async (url) => {
+			if (url === "https://example.com/u-2") {
+				return {
+					content: "<p>Prefetched second body</p>",
+					article_id: UUID_2,
+					og_image_url: "",
+					og_image_proxy_url: "",
+				};
+			}
+			return {
+				content: "<p>First body</p>",
+				article_id: UUID_1,
+				og_image_url: "",
+				og_image_proxy_url: "",
+			};
+		});
+
+		vi.mocked(recordReadingEvents).mockImplementation(async (_t, events) => {
+			const readIds = events
+				.filter((e) => e.event?.case === "sessionEnded")
+				.map((e) =>
+					e.event?.case === "sessionEnded" ? e.event.value.articleId : "",
+				)
+				.filter((id): id is string => Boolean(id));
+			return {
+				accepted: events.length,
+				duplicates: 0,
+				readArticleIds: readIds,
+			};
+		});
+
+		await page.viewport(1280, 800);
+		render(Page);
+		render(ArticleReaderOverlay);
+		await settle(300);
+
+		await page.getByLabelText("Unread Only").click();
+		await settle(300);
+
+		expect(cardLabels()).toEqual([
+			"Open Unread Card One",
+			"Open Unread Prefetched Two",
+			"Open Unread Card Three",
+		]);
+
+		// Simulate articlePrefetcher populating Card 2's cache before Next navigation
+		articlePrefetcher.seedCache(
+			"https://example.com/u-2",
+			"<p>Prefetched second body</p>",
+			UUID_2,
+			null,
+		);
+
+		await page.getByRole("button", { name: "Open Unread Card One" }).click();
+		await expect.element(page.getByText("First body")).toBeInTheDocument();
+
+		await page.getByTestId("reader-next-button").click();
+		await expect
+			.element(page.getByText("Prefetched second body"))
+			.toBeInTheDocument();
+
+		await page.getByTestId("reader-overlay-close").click();
+
+		await vi.waitFor(() => {
+			expect(cardLabels()).toEqual(["Open Unread Card Three"]);
+		});
+	});
+
+	it("discards a slow initial GetAllFeeds response that arrives after switching to Unread Only", async () => {
+		const allFeedsDeferred =
+			Promise.withResolvers<
+				Awaited<ReturnType<typeof getAllFeedsWithCursorClient>>
+			>();
+		vi.mocked(getAllFeedsWithCursorClient).mockImplementationOnce(
+			() => allFeedsDeferred.promise,
+		);
+
+		const unreadOnlyFeeds = [
+			{
+				...createRenderFeed("u-race-1", "https://example.com/u-race-1"),
+				title: "Fresh Unread",
+				isRead: false,
+			},
+		];
+		vi.mocked(getFeedsWithCursorClient).mockResolvedValue({
+			data: unreadOnlyFeeds,
+			next_cursor: undefined,
+			has_more: false,
+		} as unknown as Awaited<ReturnType<typeof getFeedsWithCursorClient>>);
+
+		await page.viewport(1280, 800);
+		render(Page);
+		await settle(100);
+
+		await page.getByLabelText("Unread Only").click();
+		await vi.waitFor(() => {
+			expect(cardLabels()).toEqual(["Open Fresh Unread"]);
+		});
+
+		allFeedsDeferred.resolve({
+			data: [
+				{
+					...createRenderFeed("r-race-1", "https://example.com/r-race-1"),
+					title: "Stale Read Card",
+					isRead: true,
+				},
+			],
+			next_cursor: null,
+			has_more: false,
+		});
+		await settle(250);
+
+		expect(cardLabels()).toEqual(["Open Fresh Unread"]);
 	});
 });

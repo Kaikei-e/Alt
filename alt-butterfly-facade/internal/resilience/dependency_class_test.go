@@ -94,6 +94,27 @@ func TestIsCriticalFeedMutation(t *testing.T) {
 	assert.False(t, IsCriticalFeedMutation("/alt.feeds.v2.FeedService/GetUnreadFeeds"))
 }
 
+func TestInvalidatesUnreadProjection(t *testing.T) {
+	for _, ep := range []string{
+		"/alt.feeds.v2.FeedService/MarkAsRead",
+		"/alt.feeds.v2.FeedService/MarkAsUnread",
+		"/alt.feeds.v2.FeedService/SetSubscriptionDailyCap",
+		"/alt.reading.v1.ReadingService/RecordReadingEvents",
+	} {
+		assert.True(t, InvalidatesUnreadProjection(ep), ep)
+	}
+	for _, ep := range []string{
+		"/alt.feeds.v2.FeedService/GetUnreadFeeds",
+		"/alt.feeds.v2.FeedService/GetAllFeeds",
+		"/alt.reading.v1.ReadingService/RecordThemeOpened",
+		"/alt.knowledge_home.v1.KnowledgeHomeService/TrackHomeAction",
+	} {
+		assert.False(t, InvalidatesUnreadProjection(ep), ep)
+	}
+	// RecordReadingEvents must remain telemetry-exempt from circuit breaker gating.
+	assert.Equal(t, ClassTelemetry, ClassForEndpoint("/alt.reading.v1.ReadingService/RecordReadingEvents"))
+}
+
 func TestUnreadProjectionEndpoints(t *testing.T) {
 	eps := UnreadProjectionEndpoints()
 	assert.Contains(t, eps, "/alt.feeds.v2.FeedService/GetUnreadFeeds")

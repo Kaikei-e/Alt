@@ -120,11 +120,12 @@ var externalContentEndpoints = map[string]struct{}{
 	"/alt.rss.v2.RSSService/RegisterRSSFeed": {},
 }
 
-// telemetryEndpoints are fire-and-forget analytics writes: the frontend
-// issues them and discards the result (.catch(() => {})), so their failures
-// carry no signal about backend health and must never be charged to — or
-// gated by — a shared breaker (postmortem: a burst of TrackHomeAction 500s
-// tripped the non-critical breaker and blacked out unrelated reads).
+// telemetryEndpoints are analytics/reading writes exempt from circuit breaker
+// gating so their failures never trip or get blocked by a shared breaker
+// (postmortem: a burst of TrackHomeAction 500s tripped the non-critical breaker
+// and blacked out unrelated reads). Note that RecordReadingEvents still
+// synchronizes read_status on qualifying reading sessions and therefore
+// participates in unread-projection cache invalidation separately below.
 var telemetryEndpoints = map[string]struct{}{
 	"/alt.knowledge_home.v1.KnowledgeHomeService/TrackHomeAction":    {},
 	"/alt.knowledge_home.v1.KnowledgeHomeService/TrackHomeItemsSeen": {},
@@ -200,9 +201,24 @@ func CriticalEndpointCount() int {
 	return CriticalMutationEndpointCount() + UnreadProjectionEndpointCount()
 }
 
+var unreadProjectionInvalidationEndpoints = map[string]struct{}{
+	"/alt.feeds.v2.FeedService/MarkAsRead":               {},
+	"/alt.feeds.v2.FeedService/MarkAsUnread":             {},
+	"/alt.feeds.v2.FeedService/SetSubscriptionDailyCap":  {},
+	"/alt.reading.v1.ReadingService/RecordReadingEvents": {},
+}
+
 // IsCriticalFeedMutation reports whether the endpoint is a Critical Feed Mutation.
 func IsCriticalFeedMutation(endpoint string) bool {
 	_, ok := criticalMutationEndpoints[endpoint]
+	return ok
+}
+
+// InvalidatesUnreadProjection reports whether a successful (2xx) call to endpoint
+// can change read state or unread-list visibility and therefore must evict cached
+// Unread Projection Reads and advance the user cache epoch (ADR-000950, ADR-001056).
+func InvalidatesUnreadProjection(endpoint string) bool {
+	_, ok := unreadProjectionInvalidationEndpoints[endpoint]
 	return ok
 }
 
