@@ -503,6 +503,7 @@ export const CONNECT_RPC_PATHS = {
 	getUnreadCount: "**/api/v2/alt.feeds.v2.FeedService/GetUnreadCount",
 	streamFeedStats: "**/api/v2/alt.feeds.v2.FeedService/StreamFeedStats",
 	streamSummarize: "**/api/v2/alt.feeds.v2.FeedService/StreamSummarize",
+	streamTranslate: "**/api/v2/alt.feeds.v2.FeedService/StreamTranslate",
 	resolveOgImages: "**/api/v2/alt.feeds.v2.FeedService/ResolveOgImages",
 	// Article service
 	fetchArticleContent:

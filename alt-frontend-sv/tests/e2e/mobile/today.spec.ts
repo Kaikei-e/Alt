@@ -6,7 +6,7 @@ import {
 } from "../fixtures/mockData";
 import { expect, test } from "../fixtures/pomFixtures";
 import { gotoMobileRoute } from "../helpers/navigation";
-import { fulfillJson } from "../utils/mockHelpers";
+import { fulfillConnectStream, fulfillJson } from "../utils/mockHelpers";
 
 function deckUuid(index: number): string {
 	return `01938e82-7c00-7a7b-9b10-${String(100 + index).padStart(12, "0")}`;
@@ -322,7 +322,7 @@ test.describe("Read today mobile flow", () => {
 			.toEqual(["https://example.com/svelte-5"]);
 	});
 
-	test("reader overlay top bar fits all eight controls at 360px width without overflow", async ({
+	test("reader overlay top bar fits all nine controls including translate at 360px width without overflow", async ({
 		page,
 	}) => {
 		await page.setViewportSize({ width: 360, height: 800 });
@@ -364,6 +364,7 @@ test.describe("Read today mobile flow", () => {
 			overlay.getByTestId("reader-mark-read-button"),
 			overlay.getByTestId("read-today-toggle-button"),
 			overlay.getByTestId("fetch-button"),
+			overlay.getByTestId("translate-button"),
 			overlay.getByTestId("summarize-button"),
 			overlay.getByRole("link", { name: "Open original" }),
 		];
@@ -373,10 +374,76 @@ test.describe("Read today mobile flow", () => {
 			const box = await control.boundingBox();
 			expect(box).not.toBeNull();
 			if (box) {
-				expect(box.width).toBeGreaterThanOrEqual(40);
+				expect(box.width).toBeGreaterThanOrEqual(36);
 				expect(box.height).toBeGreaterThanOrEqual(44);
+				expect(box.x + box.width).toBeLessThanOrEqual(360.5);
 			}
 		}
+	});
+
+	test("tapping top-right translate icon on mobile reader overlay streams inline translation and toggles original", async ({
+		page,
+	}) => {
+		await page.route(CONNECT_RPC_PATHS.getAllFeeds, (route) =>
+			fulfillJson(route, buildDeck(2)),
+		);
+		await page.route(CONNECT_RPC_PATHS.getUnreadFeeds, (route) =>
+			fulfillJson(route, buildDeck(2)),
+		);
+		await page.route(CONNECT_RPC_PATHS.getReadFeeds, (route) =>
+			fulfillJson(route, CONNECT_READ_FEEDS_EMPTY_RESPONSE),
+		);
+		await page.route(CONNECT_RPC_PATHS.getReadTodayQueue, (route) =>
+			fulfillJson(route, { items: [], cap: 7, readCountSince: 0 }),
+		);
+		await page.route(CONNECT_RPC_PATHS.fetchArticleContent, (route) =>
+			fulfillJson(route, {
+				url: "https://example.com/deck-1",
+				content: "<p>Original English mobile article body.</p>",
+				articleId: deckUuid(1),
+			}),
+		);
+		await page.route(CONNECT_RPC_PATHS.streamTranslate, (route) =>
+			fulfillConnectStream(route, [
+				{
+					chunk: "モバイル翻訳の第一段落です。\n\nモバイル翻訳の第二段落です。",
+					isFinal: true,
+					articleId: deckUuid(1),
+					targetLanguage: "ja",
+				},
+			]),
+		);
+
+		await gotoMobileRoute(page, "feeds/visual-preview");
+		await page.getByTestId("gallery-tile").first().click();
+
+		const overlay = page.getByTestId("reader-overlay");
+		await expect(overlay).toBeVisible();
+		await expect(
+			overlay.getByText("Original English mobile article body."),
+		).toBeVisible();
+
+		const translateBtn = overlay
+			.locator("header.overlay-bar")
+			.getByTestId("translate-button");
+		await expect(translateBtn).toBeVisible();
+		await expect(translateBtn).toBeEnabled();
+		await translateBtn.click();
+
+		await expect(
+			overlay.getByTestId("article-translation-banner"),
+		).toBeVisible();
+		const translationBody = overlay.getByTestId("article-translation-body");
+		await expect(translationBody).toContainText("モバイル翻訳の第一段落です。");
+		await expect(translationBody).toContainText("モバイル翻訳の第二段落です。");
+		await expect(translateBtn).toHaveAttribute("aria-pressed", "true");
+
+		// Tapping the top-right translate icon again returns to original text
+		await translateBtn.click();
+		await expect(
+			overlay.getByText("Original English mobile article body."),
+		).toBeVisible();
+		await expect(translateBtn).toHaveAttribute("aria-pressed", "false");
 	});
 
 	test("queued article opened from /today disappears and count drops once mock reports it read", async ({

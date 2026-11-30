@@ -420,7 +420,7 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 		});
 	});
 
-	it("fits all eight reader overlay controls in a 360px viewport without horizontal overflow and with >= 40x44 targets", async () => {
+	it("fits all nine reader overlay controls in a 360px viewport without horizontal overflow and with >= 36x44 targets", async () => {
 		await testPage.viewport(360, 800);
 		mockGetFeedContent.mockResolvedValueOnce({
 			content: "<p>Mobile bar layout test.</p>",
@@ -479,13 +479,14 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 			testPage.getByTestId("reader-mark-read-button").element(),
 			testPage.getByTestId("read-today-toggle-button").element(),
 			testPage.getByTestId("fetch-button").element(),
+			testPage.getByTestId("translate-button").element(),
 			testPage.getByTestId("summarize-button").element(),
 			testPage.getByRole("link", { name: "Open original" }).element(),
 		];
 
 		for (const el of controls) {
 			const rect = el.getBoundingClientRect();
-			expect(rect.width).toBeGreaterThanOrEqual(40);
+			expect(rect.width).toBeGreaterThanOrEqual(36);
 			expect(rect.height).toBeGreaterThanOrEqual(44);
 			expect(rect.right).toBeLessThanOrEqual(360);
 		}
@@ -885,7 +886,7 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 		currentPageState = {};
 	});
 
-	it("renders Translate directly below Re-fetch in the widened desktop rail, streams XSS-safe inline translation, toggles original/translation, and omits Translate on mobile", async () => {
+	it("renders Translate directly below Re-fetch in desktop rail and in top-right mobile header bar, streaming XSS-safe inline translation and toggling original/translation", async () => {
 		mockGetFeedContent.mockResolvedValue({
 			content: "<p>Original English article paragraph.</p>",
 			article_id: "art-tr-desktop",
@@ -990,11 +991,47 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 			expect.objectContaining({ forceRefresh: true, targetLanguage: "ja" }),
 		);
 
-		// Mobile viewport (< 1024px) omits Translate from the compact header bar for now
+		// Mobile viewport (< 1024px) shows Translate icon in the top-right header bar right after Re-fetch
 		await testPage.viewport(390, 844);
 		await expect
-			.element(testPage.getByTestId("translate-button"))
+			.element(testPage.getByTestId("article-rail"))
 			.not.toBeInTheDocument();
+
+		const mobileBar = document.querySelector<HTMLElement>("header.overlay-bar");
+		expect(mobileBar).not.toBeNull();
+		const mobileCluster = mobileBar?.querySelector(".actions-cluster");
+		expect(mobileCluster).not.toBeNull();
+		const mobileOrderedIds = Array.from(mobileCluster?.children ?? []).map(
+			(el) =>
+				el.getAttribute("data-testid") ??
+				el.getAttribute("aria-label") ??
+				el.tagName,
+		);
+		expect(mobileOrderedIds).toEqual([
+			"read-today-toggle-button",
+			"fetch-button",
+			"translate-button",
+			"summarize-button",
+			"Open original",
+		]);
+
+		const mobileTranslateBtn = testPage.getByTestId("translate-button");
+		await expect.element(mobileTranslateBtn).toBeVisible();
+		await expect
+			.element(mobileTranslateBtn)
+			.toHaveAttribute("aria-pressed", "true");
+		expect(
+			getComputedStyle(mobileTranslateBtn.element()).borderBottomWidth,
+		).toBe("2px");
+
+		// Tapping mobile top-right translate icon toggles back to original
+		await mobileTranslateBtn.click();
+		await expect
+			.element(mobileTranslateBtn)
+			.toHaveAttribute("aria-pressed", "false");
+		await expect
+			.element(testPage.getByText("Original English article paragraph."))
+			.toBeInTheDocument();
 
 		currentPageState = {};
 		unmount();
