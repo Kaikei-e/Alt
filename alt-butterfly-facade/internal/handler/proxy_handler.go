@@ -34,6 +34,7 @@ const maxResponseBodyBytes = 50 << 20
 var streamingProcedures = map[string]bool{
 	"/alt.feeds.v2.FeedService/StreamFeedStats":                              true,
 	"/alt.feeds.v2.FeedService/StreamSummarize":                              true,
+	"/alt.feeds.v2.FeedService/StreamTranslate":                              true,
 	"/alt.augur.v2.AugurService/StreamChat":                                  true,
 	"/alt.morning_letter.v2.MorningLetterService/StreamChat":                 true,
 	"/alt.knowledge_home.v1.KnowledgeHomeService/StreamKnowledgeHomeUpdates": true,

@@ -1,5 +1,5 @@
 <script lang="ts">
-import { Loader2 } from "@lucide/svelte";
+import { Languages, Loader2, RefreshCw } from "@lucide/svelte";
 import type { Snippet } from "svelte";
 import RenderFeedDetails from "#lib/components/mobile/RenderFeedDetails.svelte";
 import PageKicker from "#lib/components/recap/job-status/PageKicker.svelte";
@@ -27,6 +27,15 @@ const {
 	emptyAction,
 	connections,
 }: Props = $props();
+
+const translatedParagraphs = $derived.by(() => {
+	const raw = reader.translator.translation;
+	if (!raw) return [];
+	return raw
+		.split(/\n{2,}/)
+		.map((paragraph) => paragraph.trim())
+		.filter(Boolean);
+});
 </script>
 
 <PageKicker
@@ -99,15 +108,96 @@ const {
 		data-testid="article-content-surface"
 		bind:this={reader.articleBodyEl}
 	>
-		<RenderFeedDetails
-			feedDetails={{
-				content: reader.articleContent,
-				article_id: reader.fetchedArticleId ?? "",
-				og_image_url: "",
-				og_image_proxy_url: "",
-			}}
-			error={null}
-		/>
+		{#if reader.translator.showTranslation}
+			<section
+				class="translation-banner"
+				class:translation-banner--error={Boolean(
+					reader.translator.translationError && !reader.translator.translation,
+				)}
+				data-testid="article-translation-banner"
+				aria-label="Article translation controls"
+			>
+				<div class="translation-banner__status">
+					{#if reader.translator.isTranslating}
+						<Loader2 class="h-3.5 w-3.5 animate-spin" />
+						<span>TRANSLATING ({reader.translator.targetLanguage.toUpperCase()})…</span>
+					{:else if reader.translator.translationError && !reader.translator.translation}
+						<Languages class="h-3.5 w-3.5" />
+						<span>TRANSLATION ERROR</span>
+					{:else}
+						<Languages class="h-3.5 w-3.5" />
+						<span>TRANSLATED · {reader.translator.targetLanguage.toUpperCase()}</span>
+					{/if}
+				</div>
+				<div class="translation-banner__controls">
+					<button
+						type="button"
+						class="translation-ctrl-btn"
+						data-testid="translation-show-original"
+						onclick={reader.toggleTranslationView}
+					>
+						Show original
+					</button>
+					{#if !reader.translator.isTranslating}
+						<button
+							type="button"
+							class="translation-ctrl-btn"
+							data-testid="translation-retranslate"
+							onclick={reader.handleRetranslate}
+						>
+							<RefreshCw class="h-3 w-3" />
+							<span>Re-translate</span>
+						</button>
+					{/if}
+				</div>
+			</section>
+
+			{#if reader.translator.translationError && !reader.translator.translation}
+				<div
+					class="translation-error"
+					role="alert"
+					data-testid="article-translation-error"
+				>
+					<p>{reader.translator.translationError}</p>
+				</div>
+			{:else if reader.translator.isTranslating && translatedParagraphs.length === 0}
+				<div
+					class="placeholder placeholder--center"
+					data-testid="article-translation-pending"
+				>
+					<Loader2 class="h-5 w-5 animate-spin" />
+					<span>Translating article…</span>
+				</div>
+			{:else}
+				<div
+					class="article-content article-translation"
+					data-testid="article-translation-body"
+				>
+					{#each translatedParagraphs as paragraph, index (index)}
+						<p>{paragraph}</p>
+					{/each}
+					{#if reader.translator.translationError}
+						<p
+							class="translation-interrupted"
+							data-testid="translation-interrupted"
+							role="alert"
+						>
+							Stream interrupted. Translation may be incomplete.
+						</p>
+					{/if}
+				</div>
+			{/if}
+		{:else}
+			<RenderFeedDetails
+				feedDetails={{
+					content: reader.articleContent,
+					article_id: reader.fetchedArticleId ?? "",
+					og_image_url: "",
+					og_image_proxy_url: "",
+				}}
+				error={null}
+			/>
+		{/if}
 		<div
 			class="reading-end-sentinel"
 			bind:this={reader.endSentinelEl}
@@ -193,5 +283,86 @@ const {
 		color: var(--alt-error, #8c1d1d);
 		background: var(--surface-2, #f5f4f1);
 		border-left: 3px solid var(--alt-error, #8c1d1d);
+	}
+
+	.translation-banner {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.5rem 0.75rem;
+		margin-bottom: 1.25rem;
+		padding: 0.6rem 0.85rem;
+		background: var(--surface-2, #f5f4f1);
+		border: 1px solid var(--surface-border, #c8c8c8);
+		border-left: 3px solid var(--alt-primary, #2f4f4f);
+	}
+
+	.translation-banner--error {
+		border-left-color: var(--alt-error, #8c1d1d);
+	}
+
+	.translation-banner__status {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.4rem;
+		font-family: var(--font-mono);
+		font-size: 0.68rem;
+		font-weight: 600;
+		letter-spacing: 0.12em;
+		text-transform: uppercase;
+		color: var(--alt-slate, #555555);
+	}
+
+	.translation-banner__controls {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.4rem;
+	}
+
+	.translation-ctrl-btn {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.3rem;
+		font-family: var(--font-body);
+		font-size: 0.75rem;
+		font-weight: 600;
+		color: var(--alt-primary, #2f4f4f);
+		background: transparent;
+		border: 1px solid var(--surface-border, #c8c8c8);
+		padding: 0.25rem 0.6rem;
+		cursor: pointer;
+		transition: background 0.15s ease;
+	}
+
+	.translation-ctrl-btn:hover {
+		background: var(--surface-hover, #f3f1ed);
+	}
+
+	.article-translation p {
+		white-space: pre-line;
+	}
+
+	.translation-error {
+		padding: 0.9rem 1rem;
+		background: var(--surface-2, #f5f4f1);
+		border: 1px solid var(--surface-border, #c8c8c8);
+		border-left: 3px solid var(--alt-error, #8c1d1d);
+		color: var(--alt-error, #8c1d1d);
+		font-family: var(--font-body);
+		font-size: 0.92rem;
+	}
+
+	.translation-error p {
+		margin: 0;
+	}
+
+	.translation-interrupted {
+		margin: 1rem 0 0;
+		padding-left: 0.75rem;
+		border-left: 3px solid var(--alt-error, #8c1d1d);
+		font-family: var(--font-body);
+		font-size: 0.85rem;
+		color: var(--alt-error, #8c1d1d);
 	}
 </style>

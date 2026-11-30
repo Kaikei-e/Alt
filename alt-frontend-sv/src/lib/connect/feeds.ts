@@ -53,7 +53,11 @@ export {
 	type StreamSummarizeChunk,
 	type StreamSummarizeOptions,
 	type StreamSummarizeResult,
+	type StreamTranslateChunk,
+	type StreamTranslateOptions,
+	type StreamTranslateResult,
 	streamFeedStats,
 	streamSummarize,
 	streamSummarizeWithAbort,
+	streamTranslateWithAbort,
 } from "./feeds/streaming";

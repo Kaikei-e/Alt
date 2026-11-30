@@ -56,6 +56,33 @@ func ReleaseLock(articleID string) {
 	processingArticles.Delete(articleID)
 }
 
+// translatingArticles tracks in-flight translations keyed by articleID:targetLanguage,
+// kept separate from processingArticles so summarization and translation never block each other.
+var translatingArticles sync.Map
+
+// TryAcquireTranslateLock attempts to acquire the dedup lock for a translation key.
+func TryAcquireTranslateLock(key string) bool {
+	now := time.Now()
+	newLock := &processingLock{startTime: now}
+
+	if actual, loaded := translatingArticles.LoadOrStore(key, newLock); loaded {
+		existingLock := actual.(*processingLock)
+		if time.Since(existingLock.startTime) > processingLockTimeout {
+			if translatingArticles.CompareAndSwap(key, existingLock, newLock) {
+				return true
+			}
+			return TryAcquireTranslateLock(key)
+		}
+		return false
+	}
+	return true
+}
+
+// ReleaseTranslateLock releases the translation dedup lock for key.
+func ReleaseTranslateLock(key string) {
+	translatingArticles.Delete(key)
+}
+
 // OnDemandService handles on-demand article summarization.
 // It consolidates the common flow shared by REST, ConnectRPC, and queue worker:
 //   - Fetch article from DB (if needed)
@@ -137,6 +164,43 @@ func (s *OnDemandService) ResolveArticle(ctx context.Context, req SummarizeReque
 	// Zero Trust: Extract text from HTML
 	content = extractText(content, s.logger, ctx, req.ArticleID)
 
+	if content == "" {
+		return nil, domain.ErrEmptyContent
+	}
+
+	return &ResolvedArticle{
+		ArticleID: req.ArticleID,
+		Content:   content,
+		Title:     title,
+		UserID:    article.UserID,
+	}, nil
+}
+
+// ResolveArticleOrdered fetches the article from DB and extracts paragraphs in strict
+// DOM document order for translation, preserving paragraph boundaries.
+func (s *OnDemandService) ResolveArticleOrdered(ctx context.Context, req SummarizeRequest) (*ResolvedArticle, error) {
+	article, err := s.articleRepo.FindByID(ctx, req.ArticleID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to fetch article: %w", err)
+	}
+	if article == nil {
+		return nil, domain.ErrArticleNotFound
+	}
+
+	content := req.Content
+	title := req.Title
+
+	if content == "" {
+		if article.Content == "" {
+			return nil, domain.ErrArticleContentEmpty
+		}
+		content = article.Content
+	}
+	if title == "" {
+		title = article.Title
+	}
+
+	content = html_parser.ExtractArticleTextOrdered(content)
 	if content == "" {
 		return nil, domain.ErrEmptyContent
 	}

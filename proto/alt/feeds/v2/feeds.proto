@@ -265,6 +265,42 @@ message StreamSummarizeResponse {
 }
 
 // =============================================================================
+// Streaming Translate Messages
+// =============================================================================
+
+// StreamTranslateRequest is the request for streaming article translation
+message StreamTranslateRequest {
+  // Feed/article URL (required if article_id not provided)
+  optional string feed_url = 1;
+  // Existing article ID (required if feed_url not provided)
+  optional string article_id = 2;
+  // Pre-fetched content (optional, skips fetch if provided)
+  optional string content = 3;
+  // Article title (optional)
+  optional string title = 4;
+  // Target language ISO-639-1 code (default: "ja")
+  optional string target_language = 5;
+  // Force re-translate, bypassing upstream cache
+  optional bool force_refresh = 6;
+}
+
+// StreamTranslateResponse contains a chunk of the translation stream
+message StreamTranslateResponse {
+  // Text chunk from translation
+  string chunk = 1;
+  // Whether this is the final chunk
+  bool is_final = 2;
+  // Article ID (populated after first chunk or from cache)
+  string article_id = 3;
+  // Whether this response is from cache
+  bool is_cached = 4;
+  // Full translation (populated when is_cached=true or is_final=true)
+  optional string full_translation = 5;
+  // Target language ISO-639-1 code of the translation
+  string target_language = 6;
+}
+
+// =============================================================================
 // Mark As Read Messages (Phase 7)
 // =============================================================================
 
@@ -431,6 +467,9 @@ service FeedService {
   // StreamSummarize streams article summarization in real-time
   // Replaces POST /v1/feeds/summarize/stream (SSE)
   rpc StreamSummarize(StreamSummarizeRequest) returns (stream StreamSummarizeResponse);
+
+  // StreamTranslate streams article translation in real-time
+  rpc StreamTranslate(StreamTranslateRequest) returns (stream StreamTranslateResponse);
 
   // Mark As Read RPC (Phase 7)
 

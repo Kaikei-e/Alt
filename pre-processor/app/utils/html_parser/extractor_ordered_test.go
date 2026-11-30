@@ -1,0 +1,56 @@
+package html_parser
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestExtractArticleTextOrdered_PreservesDocumentOrder(t *testing.T) {
+	input := `<html><body>
+		<nav>Skip navigation</nav>
+		<script>alert('xss');</script>
+		<h2>First Section</h2>
+		<p>First paragraph text.</p>
+		<ul><li>Bullet one</li><li>Bullet two</li></ul>
+		<h2>Second Section</h2>
+		<p>Second paragraph text.</p>
+		<footer>Skip footer</footer>
+	</body></html>`
+
+	got := ExtractArticleTextOrdered(input)
+
+	firstHeading := strings.Index(got, "First Section")
+	firstPara := strings.Index(got, "First paragraph text.")
+	bulletOne := strings.Index(got, "Bullet one")
+	secondHeading := strings.Index(got, "Second Section")
+	secondPara := strings.Index(got, "Second paragraph text.")
+
+	if firstHeading < 0 || firstPara < 0 || bulletOne < 0 || secondHeading < 0 || secondPara < 0 {
+		t.Fatalf("missing expected segments in extracted output:\n%s", got)
+	}
+	if firstHeading >= firstPara || firstPara >= bulletOne || bulletOne >= secondHeading || secondHeading >= secondPara {
+		t.Fatalf("segments out of document order:\n%s", got)
+	}
+	if strings.Contains(got, "Skip navigation") || strings.Contains(got, "alert") || strings.Contains(got, "Skip footer") {
+		t.Fatalf("non-content elements leaked into extracted output:\n%s", got)
+	}
+}
+
+func TestExtractArticleTextOrdered_PreservesPlainTextParagraphBreaks(t *testing.T) {
+	input := "Paragraph one.\n\nParagraph two.\n\nParagraph three."
+	got := ExtractArticleTextOrdered(input)
+	if got != input {
+		t.Fatalf("expected plain text paragraphs preserved, got %q", got)
+	}
+}
+
+func TestExtractArticleTextOrdered_AvoidsNestedParagraphDuplication(t *testing.T) {
+	input := `<div><ul><li><p>Nested list paragraph</p></li></ul><pre><code>fmt.Println("hi")</code></pre></div>`
+	got := ExtractArticleTextOrdered(input)
+	if strings.Count(got, "Nested list paragraph") != 1 {
+		t.Fatalf("expected nested paragraph once, got %q", got)
+	}
+	if strings.Count(got, `fmt.Println("hi")`) != 1 {
+		t.Fatalf("expected pre code once, got %q", got)
+	}
+}

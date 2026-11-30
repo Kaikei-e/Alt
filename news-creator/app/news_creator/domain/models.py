@@ -72,6 +72,45 @@ class SummaryMetadata:
     strategy: str | None = None
 
 
+ALLOWED_TARGET_LANGUAGES: frozenset[str] = frozenset({"ja", "en"})
+
+
+class TranslateRequest(StrictFrozenModel):
+    """Request model for article translation."""
+
+    article_id: str = Field(min_length=1)
+    content: str = Field(min_length=1)
+    target_language: str = Field(default="ja", pattern="^(ja|en)$")
+    stream: bool = False
+    priority: str = Field(default="high", pattern="^(high|low)$")
+    force_refresh: bool = False
+
+
+class TranslateResponse(StrictFrozenModel):
+    """Response model for article translation."""
+
+    success: bool
+    article_id: str
+    translation: str
+    target_language: str
+    model: str
+    is_cached: bool = False
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
+    total_duration_ms: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class TranslationMetadata:
+    """Metadata about how a translation was produced."""
+
+    model: str
+    is_cached: bool = False
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
+    total_duration_ms: float | None = None
+
+
 class GenerateRequest(StrictFrozenModel):
     """Request model for generic LLM generation."""
 

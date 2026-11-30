@@ -39,6 +39,7 @@ import news_creator.handler.recap_summary_handler as recap_summary_mod
 import news_creator.handler.rerank_handler as rerank_mod
 import news_creator.handler.summarize_handler as summarize_mod
 import news_creator.handler.theme_page_handler as theme_page_mod
+import news_creator.handler.translate_handler as translate_mod
 from news_creator.domain.errors import QueueFullError
 from news_creator.domain.models import (
     BatchRecapSummaryRequest,
@@ -66,6 +67,7 @@ from news_creator.domain.models import (
     ThemeGenerateResponse,
     ThemeSentence,
     ThemeTimelineEntry,
+    TranslationMetadata,
 )
 
 from ._pact_state import StateRegistry, dispatch
@@ -140,6 +142,31 @@ def _register_summarize_routes(app: FastAPI, provider_state: dict[str, Any]) -> 
         side_effect=_dynamic_generate_summary
     )
     app.include_router(summarize_mod.create_summarize_router(mock_summarize_usecase))
+
+
+def _register_translate_routes(app: FastAPI, provider_state: dict[str, Any]) -> None:
+    importlib.reload(translate_mod)
+    mock_translate_usecase = Mock()
+
+    async def _dynamic_translate(
+        *_args: object, **_kwargs: object
+    ) -> tuple[str, TranslationMetadata]:
+        if provider_state["mode"] == "queue_full":
+            msg = "Queue depth 20 >= max 20"
+            raise QueueFullError(msg)
+        return (
+            "これは日本語へ翻訳された英語記事です。",
+            TranslationMetadata(
+                model="gemma4-e4b-12k",
+                is_cached=False,
+                prompt_tokens=90,
+                completion_tokens=40,
+                total_duration_ms=800.0,
+            ),
+        )
+
+    mock_translate_usecase.translate = AsyncMock(side_effect=_dynamic_translate)
+    app.include_router(translate_mod.create_translate_router(mock_translate_usecase))
 
 
 def _register_chat_routes(app: FastAPI) -> None:
@@ -419,6 +446,7 @@ def _create_provider_app() -> FastAPI:
     provider_state: dict[str, Any] = {"mode": "default"}
 
     _register_summarize_routes(app, provider_state)
+    _register_translate_routes(app, provider_state)
     _register_chat_routes(app)
     _register_recap_summary_routes(app, provider_state)
     _register_recap_card_routes(app, provider_state)

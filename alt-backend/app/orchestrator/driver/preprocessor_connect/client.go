@@ -166,6 +166,22 @@ func (c *ConnectPreProcessorClient) StreamSummarize(ctx context.Context, content
 	return &streamAdapter{stream: stream}, nil
 }
 
+// StreamTranslate performs streaming article translation via Connect-RPC.
+// Returns an io.ReadCloser that can be used to read the streaming response.
+func (c *ConnectPreProcessorClient) StreamTranslate(ctx context.Context, content, articleID, title, targetLanguage string, forceRefresh bool) (io.ReadCloser, error) {
+	stream, err := c.client.StreamTranslate(ctx, connect.NewRequest(&ppv2.StreamTranslateRequest{
+		ArticleId:      articleID,
+		Title:          title,
+		Content:        content,
+		TargetLanguage: targetLanguage,
+		ForceRefresh:   forceRefresh,
+	}))
+	if err != nil {
+		return nil, err
+	}
+	return &translateStreamAdapter{stream: stream}, nil
+}
+
 // QueueSummarize submits an article for async summarization via Connect-RPC.
 func (c *ConnectPreProcessorClient) QueueSummarize(ctx context.Context, articleID, title string, origin SummarizeOrigin) (string, error) {
 	protoOrigin, err := toProtoOrigin(origin)
@@ -237,5 +253,42 @@ func (a *streamAdapter) Read(p []byte) (n int, err error) {
 }
 
 func (a *streamAdapter) Close() error {
+	return a.stream.Close()
+}
+
+// translateStreamAdapter adapts the Connect-RPC translation server stream to io.ReadCloser.
+type translateStreamAdapter struct {
+	stream *connect.ServerStreamForClient[ppv2.StreamTranslateResponse]
+	buf    []byte
+}
+
+func (a *translateStreamAdapter) Read(p []byte) (n int, err error) {
+	if len(a.buf) > 0 {
+		n = copy(p, a.buf)
+		a.buf = a.buf[n:]
+		return n, nil
+	}
+
+	if !a.stream.Receive() {
+		if err := a.stream.Err(); err != nil {
+			return 0, err
+		}
+		return 0, io.EOF
+	}
+
+	msg := a.stream.Msg()
+	if msg.GetIsFinal() {
+		return 0, io.EOF
+	}
+
+	chunk := []byte(msg.GetChunk())
+	n = copy(p, chunk)
+	if n < len(chunk) {
+		a.buf = chunk[n:]
+	}
+	return n, nil
+}
+
+func (a *translateStreamAdapter) Close() error {
 	return a.stream.Close()
 }

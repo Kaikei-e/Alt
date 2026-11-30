@@ -9,6 +9,7 @@ import {
 } from "#lib/connect/reading.js";
 import { useSummarize } from "#lib/hooks/useSummarize.svelte.js";
 import { createSummarySpeech } from "#lib/hooks/useSummarySpeech.svelte.js";
+import { useTranslate } from "#lib/hooks/useTranslate.svelte.js";
 import {
 	attachElementReadingSession,
 	attachWindowReadingSession,
@@ -75,6 +76,7 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 	let queueError = $state<string | null>(null);
 
 	const summarizer = useSummarize();
+	const translator = useTranslate();
 	const speech = createSummarySpeech();
 
 	const effectiveArticleId = $derived(
@@ -192,6 +194,21 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 		}
 	});
 
+	const translateAriaLabel = $derived.by(() => {
+		switch (translator.buttonState) {
+			case "loading":
+				return "Translating";
+			case "error":
+				return "Retry translate";
+			case "success":
+				return translator.showTranslation
+					? "Show original"
+					: "Show translation";
+			default:
+				return "Translate";
+		}
+	});
+
 	function resetReaderState(seedInitial = false) {
 		contentToken++;
 		if (contentRetryTimer) {
@@ -200,6 +217,7 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 		}
 		speech.stop();
 		summarizer.reset();
+		translator.reset();
 		if (seedInitial) {
 			const initialSummary = untrack(
 				() => options.getInitialSummary?.()?.trim() || null,
@@ -227,6 +245,7 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 		}
 		speech.stop();
 		summarizer.abort();
+		translator.abort();
 		contentToken++;
 		if (contentRetryTimer) {
 			clearTimeout(contentRetryTimer);
@@ -396,9 +415,40 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 		if (isRefetch) {
 			speech.stop();
 			summarizer.reset();
+			translator.reset();
 		}
 		foregroundRetrySpent = false;
 		void fetchContent(isRefetch);
+	}
+
+	function handleTranslate() {
+		if (translator.buttonState === "success") {
+			translator.toggleView();
+			return;
+		}
+		if (!articleUrl) return;
+		translator.translate(
+			articleUrl,
+			fetchedArticleId ?? suppliedArticleId ?? undefined,
+			articleTitle ?? undefined,
+			"ja",
+			false,
+		);
+	}
+
+	function handleRetranslate() {
+		if (!articleUrl) return;
+		translator.translate(
+			articleUrl,
+			fetchedArticleId ?? suppliedArticleId ?? undefined,
+			articleTitle ?? undefined,
+			translator.targetLanguage,
+			true,
+		);
+	}
+
+	function toggleTranslationView() {
+		translator.toggleView();
 	}
 
 	function handleSummarize() {
@@ -587,6 +637,9 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 		get summarizeAriaLabel() {
 			return summarizeAriaLabel;
 		},
+		get translateAriaLabel() {
+			return translateAriaLabel;
+		},
 		get sourceHost() {
 			return sourceHost;
 		},
@@ -601,6 +654,9 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 		},
 		get summarizer() {
 			return summarizer;
+		},
+		get translator() {
+			return translator;
 		},
 		get speech() {
 			return speech;
@@ -636,6 +692,9 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 			endSentinelEl = el;
 		},
 		handleFetch,
+		handleTranslate,
+		handleRetranslate,
+		toggleTranslationView,
 		handleSummarize,
 		toggleSpeech,
 		toggleReadToday,

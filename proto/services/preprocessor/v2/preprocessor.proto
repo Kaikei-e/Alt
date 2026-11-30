@@ -51,6 +51,32 @@ message StreamSummarizeResponse {
 }
 
 // =============================================================================
+// Streaming Translate Messages
+// =============================================================================
+
+// StreamTranslateRequest is the request for streaming article translation
+message StreamTranslateRequest {
+  // Article ID (required)
+  string article_id = 1;
+  // Article title
+  string title = 2;
+  // Article content (optional, will fetch from DB if empty)
+  string content = 3;
+  // Target language ISO-639-1 code (default: "ja")
+  string target_language = 4;
+  // Force re-translate, bypassing upstream cache
+  bool force_refresh = 5;
+}
+
+// StreamTranslateResponse contains a streaming chunk of the translation
+message StreamTranslateResponse {
+  // Translation text chunk
+  string chunk = 1;
+  // Whether this is the final chunk
+  bool is_final = 2;
+}
+
+// =============================================================================
 // Async Queue Messages
 // =============================================================================
 
@@ -114,6 +140,9 @@ service PreProcessorService {
 
   // StreamSummarize performs streaming article summarization
   rpc StreamSummarize(StreamSummarizeRequest) returns (stream StreamSummarizeResponse);
+
+  // StreamTranslate performs streaming article translation
+  rpc StreamTranslate(StreamTranslateRequest) returns (stream StreamTranslateResponse);
 
   // QueueSummarize submits an article for async summarization
   rpc QueueSummarize(QueueSummarizeRequest) returns (QueueSummarizeResponse);

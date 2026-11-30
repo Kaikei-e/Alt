@@ -152,7 +152,7 @@ beforeNavigate(({ shallow }) => {
 
 		.article-layout {
 			display: grid;
-			grid-template-columns: minmax(0, 1fr) 22rem;
+			grid-template-columns: minmax(0, 1fr) 24rem;
 			column-gap: 2rem;
 			align-items: start;
 		}

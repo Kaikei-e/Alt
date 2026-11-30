@@ -83,6 +83,9 @@ func (s *stubAPIRepo) SummarizeArticle(_ context.Context, _ *domain.Article, _ s
 func (s *stubAPIRepo) StreamSummarizeArticle(_ context.Context, _ *domain.Article, _ string) (io.ReadCloser, error) {
 	return nil, nil
 }
+func (s *stubAPIRepo) StreamTranslateArticle(_ context.Context, _ *domain.Article, _ string, _ bool, _ string) (io.ReadCloser, error) {
+	return nil, nil
+}
 func (s *stubAPIRepo) CheckHealth(_ context.Context, _ string) error { return nil }
 
 func TestOnDemandService_ResolveArticle(t *testing.T) {

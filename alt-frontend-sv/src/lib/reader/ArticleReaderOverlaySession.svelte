@@ -301,7 +301,7 @@ async function handleMarkAsRead() {
 			max-width: min(100%, 96rem);
 			margin: 0 auto;
 			display: grid;
-			grid-template-columns: minmax(0, 1fr) 22rem;
+			grid-template-columns: minmax(0, 1fr) 24rem;
 			column-gap: 2rem;
 			align-items: start;
 		}

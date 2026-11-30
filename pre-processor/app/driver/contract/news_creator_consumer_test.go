@@ -239,3 +239,96 @@ func TestNewsCreatorSummarizeWithPriorityContract(t *testing.T) {
 		})
 	require.NoError(t, err)
 }
+
+// TranslateRequest mirrors driver.TranslateRequest
+type TranslateRequest struct {
+	ArticleID      string `json:"article_id"`
+	Content        string `json:"content"`
+	TargetLanguage string `json:"target_language"`
+	Stream         bool   `json:"stream"`
+	Priority       string `json:"priority,omitempty"`
+	ForceRefresh   bool   `json:"force_refresh,omitempty"`
+}
+
+// TranslateResponse mirrors news-creator TranslateResponse
+type TranslateResponse struct {
+	Success        bool   `json:"success"`
+	ArticleID      string `json:"article_id"`
+	Translation    string `json:"translation"`
+	TargetLanguage string `json:"target_language"`
+	Model          string `json:"model"`
+	IsCached       bool   `json:"is_cached"`
+}
+
+func TestNewsCreatorTranslateContract(t *testing.T) {
+	mockProvider := newNewsCreatorPact(t)
+
+	err := mockProvider.
+		AddInteraction().
+		Given("the LLM model is loaded and ready").
+		UponReceiving("a translate request for an English article").
+		WithCompleteRequest(consumer.Request{
+			Method: "POST",
+			Path:   matchers.String("/api/v1/translate"),
+			Headers: matchers.MapMatcher{
+				"Content-Type": matchers.String("application/json"),
+			},
+			Body: matchers.MapMatcher{
+				"article_id":      matchers.Like("article-tr-001"),
+				"content":         matchers.Like("This is an English article to translate into Japanese."),
+				"target_language": matchers.String("ja"),
+				"stream":          matchers.Like(false),
+				"priority":        matchers.String("high"),
+			},
+		}).
+		WithCompleteResponse(consumer.Response{
+			Status: 200,
+			Headers: matchers.MapMatcher{
+				"Content-Type": matchers.String("application/json"),
+			},
+			Body: matchers.MapMatcher{
+				"success":         matchers.Like(true),
+				"article_id":      matchers.Like("article-tr-001"),
+				"translation":     matchers.Like("これは日本語へ翻訳された英語記事です。"),
+				"target_language": matchers.String("ja"),
+				"model":           matchers.Like("gemma4-e4b-12k"),
+				"is_cached":       matchers.Like(false),
+			},
+		}).
+		ExecuteTest(t, func(config consumer.MockServerConfig) error {
+			apiURL := fmt.Sprintf("http://%s:%d/api/v1/translate", config.Host, config.Port)
+			payload := TranslateRequest{
+				ArticleID:      "article-tr-001",
+				Content:        "This is an English article to translate into Japanese.",
+				TargetLanguage: "ja",
+				Stream:         false,
+				Priority:       "high",
+			}
+			jsonData, _ := json.Marshal(payload)
+
+			req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, apiURL, strings.NewReader(string(jsonData)))
+			if err != nil {
+				return fmt.Errorf("failed to create translate request: %w", err)
+			}
+			req.Header.Set("Content-Type", "application/json")
+
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				return fmt.Errorf("translate request failed: %w", err)
+			}
+			defer resp.Body.Close()
+
+			body, _ := io.ReadAll(resp.Body)
+			var apiResp TranslateResponse
+			if err := json.Unmarshal(body, &apiResp); err != nil {
+				return fmt.Errorf("failed to parse translate response: %w", err)
+			}
+
+			assert.True(t, apiResp.Success)
+			assert.Equal(t, "article-tr-001", apiResp.ArticleID)
+			assert.Equal(t, "ja", apiResp.TargetLanguage)
+			assert.NotEmpty(t, apiResp.Translation)
+			return nil
+		})
+	require.NoError(t, err)
+}

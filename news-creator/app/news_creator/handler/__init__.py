@@ -7,6 +7,7 @@ from news_creator.handler.recap_card_handler import create_recap_card_router
 from news_creator.handler.recap_summary_handler import create_recap_summary_router
 from news_creator.handler.summarize_handler import create_summarize_router
 from news_creator.handler.theme_page_handler import create_theme_page_router
+from news_creator.handler.translate_handler import create_translate_router
 
 __all__ = [
     "create_expand_query_router",
@@ -16,4 +17,5 @@ __all__ = [
     "create_recap_summary_router",
     "create_summarize_router",
     "create_theme_page_router",
+    "create_translate_router",
 ]

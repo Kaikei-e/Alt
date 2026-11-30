@@ -88,6 +88,9 @@ export {
 	type StreamSummarizeChunk,
 	type StreamSummarizeOptions,
 	type StreamSummarizeResult,
+	type StreamTranslateChunk,
+	type StreamTranslateOptions,
+	type StreamTranslateResult,
 	// Phase 3: Search
 	searchFeeds,
 	setSubscriptionDailyCap,
@@ -95,6 +98,7 @@ export {
 	// Phase 6: Streaming Summarize
 	streamSummarize,
 	streamSummarizeWithAbort,
+	streamTranslateWithAbort,
 	type UnreadCount,
 } from "./feeds";
 // GlobalSearchService client
@@ -234,8 +238,11 @@ export {
 export {
 	type StreamSummarizeAdapterOptions,
 	type StreamSummarizeAdapterResult,
+	type StreamTranslateAdapterOptions,
+	type StreamTranslateAdapterResult,
 	streamSummarizeWithAbortAdapter,
 	streamSummarizeWithRenderer,
+	streamTranslateWithAbortAdapter,
 } from "./streamingAdapter";
 // Client-side transport (safe for browser)
 export { createClientTransport } from "./transport-client";

@@ -11,7 +11,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file alt/feeds/v2/feeds.proto.
  */
 export const file_alt_feeds_v2_feeds: GenFile = /*@__PURE__*/
-  fileDesc("ChhhbHQvZmVlZHMvdjIvZmVlZHMucHJvdG8SDGFsdC5mZWVkcy52MiIVChNHZXRGZWVkU3RhdHNSZXF1ZXN0IksKFEdldEZlZWRTdGF0c1Jlc3BvbnNlEhMKC2ZlZWRfYW1vdW50GAEgASgDEh4KFnN1bW1hcml6ZWRfZmVlZF9hbW91bnQYAiABKAMiHQobR2V0RGV0YWlsZWRGZWVkU3RhdHNSZXF1ZXN0Im0KHEdldERldGFpbGVkRmVlZFN0YXRzUmVzcG9uc2USEwoLZmVlZF9hbW91bnQYASABKAMSFgoOYXJ0aWNsZV9hbW91bnQYAiABKAMSIAoYdW5zdW1tYXJpemVkX2ZlZWRfYW1vdW50GAMgASgDIhcKFUdldFVucmVhZENvdW50UmVxdWVzdCInChZHZXRVbnJlYWRDb3VudFJlc3BvbnNlEg0KBWNvdW50GAEgASgDIhgKFlN0cmVhbUZlZWRTdGF0c1JlcXVlc3QimgEKF1N0cmVhbUZlZWRTdGF0c1Jlc3BvbnNlEhMKC2ZlZWRfYW1vdW50GAEgASgDEiAKGHVuc3VtbWFyaXplZF9mZWVkX2Ftb3VudBgCIAEoAxIWCg50b3RhbF9hcnRpY2xlcxgDIAEoAxIwCghtZXRhZGF0YRgEIAEoCzIeLmFsdC5mZWVkcy52Mi5SZXNwb25zZU1ldGFkYXRhIjsKEFJlc3BvbnNlTWV0YWRhdGESEQoJdGltZXN0YW1wGAEgASgDEhQKDGlzX2hlYXJ0YmVhdBgCIAEoCCL7AQoIRmVlZEl0ZW0SCgoCaWQYASABKAkSDQoFdGl0bGUYAiABKAkSEwoLZGVzY3JpcHRpb24YAyABKAkSDAoEbGluaxgEIAEoCRIRCglwdWJsaXNoZWQYBSABKAkSEgoKY3JlYXRlZF9hdBgGIAEoCRIOCgZhdXRob3IYByABKAkSFwoKYXJ0aWNsZV9pZBgIIAEoCUgAiAEBEg8KB2lzX3JlYWQYCSABKAgSFAoMb2dfaW1hZ2VfdXJsGAogASgJEhoKEm9nX2ltYWdlX3Byb3h5X3VybBgLIAEoCRIPCgdmZWVkX2lkGAwgASgJQg0KC19hcnRpY2xlX2lkIr0BChVHZXRVbnJlYWRGZWVkc1JlcXVlc3QSEwoGY3Vyc29yGAEgASgJSACIAQESDQoFbGltaXQYAiABKAUSEQoEdmlldxgDIAEoCUgBiAEBEiEKFGV4Y2x1ZGVfZmVlZF9saW5rX2lkGAQgASgJSAKIAQESHQoVZXhjbHVkZV9mZWVkX2xpbmtfaWRzGAUgAygJQgkKB19jdXJzb3JCBwoFX3ZpZXdCFwoVX2V4Y2x1ZGVfZmVlZF9saW5rX2lkInoKFkdldFVucmVhZEZlZWRzUmVzcG9uc2USJAoEZGF0YRgBIAMoCzIWLmFsdC5mZWVkcy52Mi5GZWVkSXRlbRIYCgtuZXh0X2N1cnNvchgCIAEoCUgAiAEBEhAKCGhhc19tb3JlGAMgASgIQg4KDF9uZXh0X2N1cnNvciKeAQoSR2V0QWxsRmVlZHNSZXF1ZXN0EhMKBmN1cnNvchgBIAEoCUgAiAEBEg0KBWxpbWl0GAIgASgFEiEKFGV4Y2x1ZGVfZmVlZF9saW5rX2lkGAMgASgJSAGIAQESHQoVZXhjbHVkZV9mZWVkX2xpbmtfaWRzGAQgAygJQgkKB19jdXJzb3JCFwoVX2V4Y2x1ZGVfZmVlZF9saW5rX2lkIncKE0dldEFsbEZlZWRzUmVzcG9uc2USJAoEZGF0YRgBIAMoCzIWLmFsdC5mZWVkcy52Mi5GZWVkSXRlbRIYCgtuZXh0X2N1cnNvchgCIAEoCUgAiAEBEhAKCGhhc19tb3JlGAMgASgIQg4KDF9uZXh0X2N1cnNvciJEChNHZXRSZWFkRmVlZHNSZXF1ZXN0EhMKBmN1cnNvchgBIAEoCUgAiAEBEg0KBWxpbWl0GAIgASgFQgkKB19jdXJzb3IieAoUR2V0UmVhZEZlZWRzUmVzcG9uc2USJAoEZGF0YRgBIAMoCzIWLmFsdC5mZWVkcy52Mi5GZWVkSXRlbRIYCgtuZXh0X2N1cnNvchgCIAEoCUgAiAEBEhAKCGhhc19tb3JlGAMgASgIQg4KDF9uZXh0X2N1cnNvciJIChdHZXRGYXZvcml0ZUZlZWRzUmVxdWVzdBITCgZjdXJzb3IYASABKAlIAIgBARINCgVsaW1pdBgCIAEoBUIJCgdfY3Vyc29yInwKGEdldEZhdm9yaXRlRmVlZHNSZXNwb25zZRIkCgRkYXRhGAEgAygLMhYuYWx0LmZlZWRzLnYyLkZlZWRJdGVtEhgKC25leHRfY3Vyc29yGAIgASgJSACIAQESEAoIaGFzX21vcmUYAyABKAhCDgoMX25leHRfY3Vyc29yImEKElNlYXJjaEZlZWRzUmVxdWVzdBINCgVxdWVyeRgBIAEoCRITCgZjdXJzb3IYAiABKAVIAIgBARISCgVsaW1pdBgDIAEoBUgBiAEBQgkKB19jdXJzb3JCCAoGX2xpbWl0IncKE1NlYXJjaEZlZWRzUmVzcG9uc2USJAoEZGF0YRgBIAMoCzIWLmFsdC5mZWVkcy52Mi5GZWVkSXRlbRIYCgtuZXh0X2N1cnNvchgCIAEoBUgAiAEBEhAKCGhhc19tb3JlGAMgASgIQg4KDF9uZXh0X2N1cnNvciLSAQoWU3RyZWFtU3VtbWFyaXplUmVxdWVzdBIVCghmZWVkX3VybBgBIAEoCUgAiAEBEhcKCmFydGljbGVfaWQYAiABKAlIAYgBARIUCgdjb250ZW50GAMgASgJSAKIAQESEgoFdGl0bGUYBCABKAlIA4gBARIaCg1mb3JjZV9yZWZyZXNoGAUgASgISASIAQFCCwoJX2ZlZWRfdXJsQg0KC19hcnRpY2xlX2lkQgoKCF9jb250ZW50QggKBl90aXRsZUIQCg5fZm9yY2VfcmVmcmVzaCKNAQoXU3RyZWFtU3VtbWFyaXplUmVzcG9uc2USDQoFY2h1bmsYASABKAkSEAoIaXNfZmluYWwYAiABKAgSEgoKYXJ0aWNsZV9pZBgDIAEoCRIRCglpc19jYWNoZWQYBCABKAgSGQoMZnVsbF9zdW1tYXJ5GAUgASgJSACIAQFCDwoNX2Z1bGxfc3VtbWFyeSIoChFNYXJrQXNSZWFkUmVxdWVzdBITCgthcnRpY2xlX3VybBgBIAEoCSIlChJNYXJrQXNSZWFkUmVzcG9uc2USDwoHbWVzc2FnZRgBIAEoCSKFAQoKRmVlZFNvdXJjZRIKCgJpZBgBIAEoCRILCgN1cmwYAiABKAkSDQoFdGl0bGUYAyABKAkSFQoNaXNfc3Vic2NyaWJlZBgEIAEoCBISCgpjcmVhdGVkX2F0GAUgASgJEhYKCWRhaWx5X2NhcBgGIAEoBUgAiAEBQgwKCl9kYWlseV9jYXAiGgoYTGlzdFN1YnNjcmlwdGlvbnNSZXF1ZXN0IkYKGUxpc3RTdWJzY3JpcHRpb25zUmVzcG9uc2USKQoHc291cmNlcxgBIAMoCzIYLmFsdC5mZWVkcy52Mi5GZWVkU291cmNlIigKEFN1YnNjcmliZVJlcXVlc3QSFAoMZmVlZF9saW5rX2lkGAEgASgJIiQKEVN1YnNjcmliZVJlc3BvbnNlEg8KB21lc3NhZ2UYASABKAkiKgoSVW5zdWJzY3JpYmVSZXF1ZXN0EhQKDGZlZWRfbGlua19pZBgBIAEoCSImChNVbnN1YnNjcmliZVJlc3BvbnNlEg8KB21lc3NhZ2UYASABKAkiXAoeU2V0U3Vic2NyaXB0aW9uRGFpbHlDYXBSZXF1ZXN0EhQKDGZlZWRfbGlua19pZBgBIAEoCRIWCglkYWlseV9jYXAYAiABKAVIAIgBAUIMCgpfZGFpbHlfY2FwIlgKH1NldFN1YnNjcmlwdGlvbkRhaWx5Q2FwUmVzcG9uc2USDwoHbWVzc2FnZRgBIAEoCRIWCglkYWlseV9jYXAYAiABKAVIAIgBAUIMCgpfZGFpbHlfY2FwIhsKGUdldEZlZWRJbmZsb3dTdGF0c1JlcXVlc3QiswEKDkZlZWRJbmZsb3dTdGF0EhQKDGZlZWRfbGlua19pZBgBIAEoCRILCgN1cmwYAiABKAkSFgoJZGFpbHlfY2FwGAMgASgFSACIAQESFAoMaW5mbG93X2NvdW50GAQgASgDEhIKCnJlYWRfY291bnQYBSABKAMSGwoTb3BlbmVkX2NvdW50X2xlZ2FjeRgGIAEoAxIRCglyZWFkX3JhdGUYByABKAFCDAoKX2RhaWx5X2NhcCJeChpHZXRGZWVkSW5mbG93U3RhdHNSZXNwb25zZRIrCgVzdGF0cxgBIAMoCzIcLmFsdC5mZWVkcy52Mi5GZWVkSW5mbG93U3RhdBITCgt3aW5kb3dfZGF5cxgCIAEoBSJEChJHZXRGZWVkVGFnc1JlcXVlc3QSDwoHZmVlZF9pZBgBIAEoCRIOCgZjdXJzb3IYAiABKAkSDQoFbGltaXQYAyABKAUiNwoHRmVlZFRhZxIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEhIKCmNyZWF0ZWRfYXQYAyABKAkiOgoTR2V0RmVlZFRhZ3NSZXNwb25zZRIjCgR0YWdzGAEgAygLMhUuYWx0LmZlZWRzLnYyLkZlZWRUYWciKgoWUmVzb2x2ZU9nSW1hZ2VzUmVxdWVzdBIQCghmZWVkX2lkcxgBIAMoCSI9Cg5SZXNvbHZlT2dJbWFnZRIPCgdmZWVkX2lkGAEgASgJEhoKEm9nX2ltYWdlX3Byb3h5X3VybBgCIAEoCSJBChFVbnJlc29sdmVkT2dJbWFnZRIPCgdmZWVkX2lkGAEgASgJEhsKE3JldHJ5X2FmdGVyX3NlY29uZHMYAiABKAMifAoXUmVzb2x2ZU9nSW1hZ2VzUmVzcG9uc2USLAoGaW1hZ2VzGAEgAygLMhwuYWx0LmZlZWRzLnYyLlJlc29sdmVPZ0ltYWdlEjMKCnVucmVzb2x2ZWQYAiADKAsyHy5hbHQuZmVlZHMudjIuVW5yZXNvbHZlZE9nSW1hZ2Uypw0KC0ZlZWRTZXJ2aWNlElUKDEdldEZlZWRTdGF0cxIhLmFsdC5mZWVkcy52Mi5HZXRGZWVkU3RhdHNSZXF1ZXN0GiIuYWx0LmZlZWRzLnYyLkdldEZlZWRTdGF0c1Jlc3BvbnNlEm0KFEdldERldGFpbGVkRmVlZFN0YXRzEikuYWx0LmZlZWRzLnYyLkdldERldGFpbGVkRmVlZFN0YXRzUmVxdWVzdBoqLmFsdC5mZWVkcy52Mi5HZXREZXRhaWxlZEZlZWRTdGF0c1Jlc3BvbnNlElsKDkdldFVucmVhZENvdW50EiMuYWx0LmZlZWRzLnYyLkdldFVucmVhZENvdW50UmVxdWVzdBokLmFsdC5mZWVkcy52Mi5HZXRVbnJlYWRDb3VudFJlc3BvbnNlEmAKD1N0cmVhbUZlZWRTdGF0cxIkLmFsdC5mZWVkcy52Mi5TdHJlYW1GZWVkU3RhdHNSZXF1ZXN0GiUuYWx0LmZlZWRzLnYyLlN0cmVhbUZlZWRTdGF0c1Jlc3BvbnNlMAESWwoOR2V0VW5yZWFkRmVlZHMSIy5hbHQuZmVlZHMudjIuR2V0VW5yZWFkRmVlZHNSZXF1ZXN0GiQuYWx0LmZlZWRzLnYyLkdldFVucmVhZEZlZWRzUmVzcG9uc2USUgoLR2V0QWxsRmVlZHMSIC5hbHQuZmVlZHMudjIuR2V0QWxsRmVlZHNSZXF1ZXN0GiEuYWx0LmZlZWRzLnYyLkdldEFsbEZlZWRzUmVzcG9uc2USVQoMR2V0UmVhZEZlZWRzEiEuYWx0LmZlZWRzLnYyLkdldFJlYWRGZWVkc1JlcXVlc3QaIi5hbHQuZmVlZHMudjIuR2V0UmVhZEZlZWRzUmVzcG9uc2USYQoQR2V0RmF2b3JpdGVGZWVkcxIlLmFsdC5mZWVkcy52Mi5HZXRGYXZvcml0ZUZlZWRzUmVxdWVzdBomLmFsdC5mZWVkcy52Mi5HZXRGYXZvcml0ZUZlZWRzUmVzcG9uc2USUgoLU2VhcmNoRmVlZHMSIC5hbHQuZmVlZHMudjIuU2VhcmNoRmVlZHNSZXF1ZXN0GiEuYWx0LmZlZWRzLnYyLlNlYXJjaEZlZWRzUmVzcG9uc2USYAoPU3RyZWFtU3VtbWFyaXplEiQuYWx0LmZlZWRzLnYyLlN0cmVhbVN1bW1hcml6ZVJlcXVlc3QaJS5hbHQuZmVlZHMudjIuU3RyZWFtU3VtbWFyaXplUmVzcG9uc2UwARJPCgpNYXJrQXNSZWFkEh8uYWx0LmZlZWRzLnYyLk1hcmtBc1JlYWRSZXF1ZXN0GiAuYWx0LmZlZWRzLnYyLk1hcmtBc1JlYWRSZXNwb25zZRJkChFMaXN0U3Vic2NyaXB0aW9ucxImLmFsdC5mZWVkcy52Mi5MaXN0U3Vic2NyaXB0aW9uc1JlcXVlc3QaJy5hbHQuZmVlZHMudjIuTGlzdFN1YnNjcmlwdGlvbnNSZXNwb25zZRJMCglTdWJzY3JpYmUSHi5hbHQuZmVlZHMudjIuU3Vic2NyaWJlUmVxdWVzdBofLmFsdC5mZWVkcy52Mi5TdWJzY3JpYmVSZXNwb25zZRJSCgtVbnN1YnNjcmliZRIgLmFsdC5mZWVkcy52Mi5VbnN1YnNjcmliZVJlcXVlc3QaIS5hbHQuZmVlZHMudjIuVW5zdWJzY3JpYmVSZXNwb25zZRJ2ChdTZXRTdWJzY3JpcHRpb25EYWlseUNhcBIsLmFsdC5mZWVkcy52Mi5TZXRTdWJzY3JpcHRpb25EYWlseUNhcFJlcXVlc3QaLS5hbHQuZmVlZHMudjIuU2V0U3Vic2NyaXB0aW9uRGFpbHlDYXBSZXNwb25zZRJnChJHZXRGZWVkSW5mbG93U3RhdHMSJy5hbHQuZmVlZHMudjIuR2V0RmVlZEluZmxvd1N0YXRzUmVxdWVzdBooLmFsdC5mZWVkcy52Mi5HZXRGZWVkSW5mbG93U3RhdHNSZXNwb25zZRJSCgtHZXRGZWVkVGFncxIgLmFsdC5mZWVkcy52Mi5HZXRGZWVkVGFnc1JlcXVlc3QaIS5hbHQuZmVlZHMudjIuR2V0RmVlZFRhZ3NSZXNwb25zZRJeCg9SZXNvbHZlT2dJbWFnZXMSJC5hbHQuZmVlZHMudjIuUmVzb2x2ZU9nSW1hZ2VzUmVxdWVzdBolLmFsdC5mZWVkcy52Mi5SZXNvbHZlT2dJbWFnZXNSZXNwb25zZRoEiLUYAUIkWiJhbHQvZ2VuL3Byb3RvL2FsdC9mZWVkcy92MjtmZWVkc3YyYgZwcm90bzM", [file_alt_api_v1_visibility]);
+  fileDesc("ChhhbHQvZmVlZHMvdjIvZmVlZHMucHJvdG8SDGFsdC5mZWVkcy52MiIVChNHZXRGZWVkU3RhdHNSZXF1ZXN0IksKFEdldEZlZWRTdGF0c1Jlc3BvbnNlEhMKC2ZlZWRfYW1vdW50GAEgASgDEh4KFnN1bW1hcml6ZWRfZmVlZF9hbW91bnQYAiABKAMiHQobR2V0RGV0YWlsZWRGZWVkU3RhdHNSZXF1ZXN0Im0KHEdldERldGFpbGVkRmVlZFN0YXRzUmVzcG9uc2USEwoLZmVlZF9hbW91bnQYASABKAMSFgoOYXJ0aWNsZV9hbW91bnQYAiABKAMSIAoYdW5zdW1tYXJpemVkX2ZlZWRfYW1vdW50GAMgASgDIhcKFUdldFVucmVhZENvdW50UmVxdWVzdCInChZHZXRVbnJlYWRDb3VudFJlc3BvbnNlEg0KBWNvdW50GAEgASgDIhgKFlN0cmVhbUZlZWRTdGF0c1JlcXVlc3QimgEKF1N0cmVhbUZlZWRTdGF0c1Jlc3BvbnNlEhMKC2ZlZWRfYW1vdW50GAEgASgDEiAKGHVuc3VtbWFyaXplZF9mZWVkX2Ftb3VudBgCIAEoAxIWCg50b3RhbF9hcnRpY2xlcxgDIAEoAxIwCghtZXRhZGF0YRgEIAEoCzIeLmFsdC5mZWVkcy52Mi5SZXNwb25zZU1ldGFkYXRhIjsKEFJlc3BvbnNlTWV0YWRhdGESEQoJdGltZXN0YW1wGAEgASgDEhQKDGlzX2hlYXJ0YmVhdBgCIAEoCCL7AQoIRmVlZEl0ZW0SCgoCaWQYASABKAkSDQoFdGl0bGUYAiABKAkSEwoLZGVzY3JpcHRpb24YAyABKAkSDAoEbGluaxgEIAEoCRIRCglwdWJsaXNoZWQYBSABKAkSEgoKY3JlYXRlZF9hdBgGIAEoCRIOCgZhdXRob3IYByABKAkSFwoKYXJ0aWNsZV9pZBgIIAEoCUgAiAEBEg8KB2lzX3JlYWQYCSABKAgSFAoMb2dfaW1hZ2VfdXJsGAogASgJEhoKEm9nX2ltYWdlX3Byb3h5X3VybBgLIAEoCRIPCgdmZWVkX2lkGAwgASgJQg0KC19hcnRpY2xlX2lkIr0BChVHZXRVbnJlYWRGZWVkc1JlcXVlc3QSEwoGY3Vyc29yGAEgASgJSACIAQESDQoFbGltaXQYAiABKAUSEQoEdmlldxgDIAEoCUgBiAEBEiEKFGV4Y2x1ZGVfZmVlZF9saW5rX2lkGAQgASgJSAKIAQESHQoVZXhjbHVkZV9mZWVkX2xpbmtfaWRzGAUgAygJQgkKB19jdXJzb3JCBwoFX3ZpZXdCFwoVX2V4Y2x1ZGVfZmVlZF9saW5rX2lkInoKFkdldFVucmVhZEZlZWRzUmVzcG9uc2USJAoEZGF0YRgBIAMoCzIWLmFsdC5mZWVkcy52Mi5GZWVkSXRlbRIYCgtuZXh0X2N1cnNvchgCIAEoCUgAiAEBEhAKCGhhc19tb3JlGAMgASgIQg4KDF9uZXh0X2N1cnNvciKeAQoSR2V0QWxsRmVlZHNSZXF1ZXN0EhMKBmN1cnNvchgBIAEoCUgAiAEBEg0KBWxpbWl0GAIgASgFEiEKFGV4Y2x1ZGVfZmVlZF9saW5rX2lkGAMgASgJSAGIAQESHQoVZXhjbHVkZV9mZWVkX2xpbmtfaWRzGAQgAygJQgkKB19jdXJzb3JCFwoVX2V4Y2x1ZGVfZmVlZF9saW5rX2lkIncKE0dldEFsbEZlZWRzUmVzcG9uc2USJAoEZGF0YRgBIAMoCzIWLmFsdC5mZWVkcy52Mi5GZWVkSXRlbRIYCgtuZXh0X2N1cnNvchgCIAEoCUgAiAEBEhAKCGhhc19tb3JlGAMgASgIQg4KDF9uZXh0X2N1cnNvciJEChNHZXRSZWFkRmVlZHNSZXF1ZXN0EhMKBmN1cnNvchgBIAEoCUgAiAEBEg0KBWxpbWl0GAIgASgFQgkKB19jdXJzb3IieAoUR2V0UmVhZEZlZWRzUmVzcG9uc2USJAoEZGF0YRgBIAMoCzIWLmFsdC5mZWVkcy52Mi5GZWVkSXRlbRIYCgtuZXh0X2N1cnNvchgCIAEoCUgAiAEBEhAKCGhhc19tb3JlGAMgASgIQg4KDF9uZXh0X2N1cnNvciJIChdHZXRGYXZvcml0ZUZlZWRzUmVxdWVzdBITCgZjdXJzb3IYASABKAlIAIgBARINCgVsaW1pdBgCIAEoBUIJCgdfY3Vyc29yInwKGEdldEZhdm9yaXRlRmVlZHNSZXNwb25zZRIkCgRkYXRhGAEgAygLMhYuYWx0LmZlZWRzLnYyLkZlZWRJdGVtEhgKC25leHRfY3Vyc29yGAIgASgJSACIAQESEAoIaGFzX21vcmUYAyABKAhCDgoMX25leHRfY3Vyc29yImEKElNlYXJjaEZlZWRzUmVxdWVzdBINCgVxdWVyeRgBIAEoCRITCgZjdXJzb3IYAiABKAVIAIgBARISCgVsaW1pdBgDIAEoBUgBiAEBQgkKB19jdXJzb3JCCAoGX2xpbWl0IncKE1NlYXJjaEZlZWRzUmVzcG9uc2USJAoEZGF0YRgBIAMoCzIWLmFsdC5mZWVkcy52Mi5GZWVkSXRlbRIYCgtuZXh0X2N1cnNvchgCIAEoBUgAiAEBEhAKCGhhc19tb3JlGAMgASgIQg4KDF9uZXh0X2N1cnNvciLSAQoWU3RyZWFtU3VtbWFyaXplUmVxdWVzdBIVCghmZWVkX3VybBgBIAEoCUgAiAEBEhcKCmFydGljbGVfaWQYAiABKAlIAYgBARIUCgdjb250ZW50GAMgASgJSAKIAQESEgoFdGl0bGUYBCABKAlIA4gBARIaCg1mb3JjZV9yZWZyZXNoGAUgASgISASIAQFCCwoJX2ZlZWRfdXJsQg0KC19hcnRpY2xlX2lkQgoKCF9jb250ZW50QggKBl90aXRsZUIQCg5fZm9yY2VfcmVmcmVzaCKNAQoXU3RyZWFtU3VtbWFyaXplUmVzcG9uc2USDQoFY2h1bmsYASABKAkSEAoIaXNfZmluYWwYAiABKAgSEgoKYXJ0aWNsZV9pZBgDIAEoCRIRCglpc19jYWNoZWQYBCABKAgSGQoMZnVsbF9zdW1tYXJ5GAUgASgJSACIAQFCDwoNX2Z1bGxfc3VtbWFyeSKEAgoWU3RyZWFtVHJhbnNsYXRlUmVxdWVzdBIVCghmZWVkX3VybBgBIAEoCUgAiAEBEhcKCmFydGljbGVfaWQYAiABKAlIAYgBARIUCgdjb250ZW50GAMgASgJSAKIAQESEgoFdGl0bGUYBCABKAlIA4gBARIcCg90YXJnZXRfbGFuZ3VhZ2UYBSABKAlIBIgBARIaCg1mb3JjZV9yZWZyZXNoGAYgASgISAWIAQFCCwoJX2ZlZWRfdXJsQg0KC19hcnRpY2xlX2lkQgoKCF9jb250ZW50QggKBl90aXRsZUISChBfdGFyZ2V0X2xhbmd1YWdlQhAKDl9mb3JjZV9yZWZyZXNoIq4BChdTdHJlYW1UcmFuc2xhdGVSZXNwb25zZRINCgVjaHVuaxgBIAEoCRIQCghpc19maW5hbBgCIAEoCBISCgphcnRpY2xlX2lkGAMgASgJEhEKCWlzX2NhY2hlZBgEIAEoCBIdChBmdWxsX3RyYW5zbGF0aW9uGAUgASgJSACIAQESFwoPdGFyZ2V0X2xhbmd1YWdlGAYgASgJQhMKEV9mdWxsX3RyYW5zbGF0aW9uIigKEU1hcmtBc1JlYWRSZXF1ZXN0EhMKC2FydGljbGVfdXJsGAEgASgJIiUKEk1hcmtBc1JlYWRSZXNwb25zZRIPCgdtZXNzYWdlGAEgASgJIoUBCgpGZWVkU291cmNlEgoKAmlkGAEgASgJEgsKA3VybBgCIAEoCRINCgV0aXRsZRgDIAEoCRIVCg1pc19zdWJzY3JpYmVkGAQgASgIEhIKCmNyZWF0ZWRfYXQYBSABKAkSFgoJZGFpbHlfY2FwGAYgASgFSACIAQFCDAoKX2RhaWx5X2NhcCIaChhMaXN0U3Vic2NyaXB0aW9uc1JlcXVlc3QiRgoZTGlzdFN1YnNjcmlwdGlvbnNSZXNwb25zZRIpCgdzb3VyY2VzGAEgAygLMhguYWx0LmZlZWRzLnYyLkZlZWRTb3VyY2UiKAoQU3Vic2NyaWJlUmVxdWVzdBIUCgxmZWVkX2xpbmtfaWQYASABKAkiJAoRU3Vic2NyaWJlUmVzcG9uc2USDwoHbWVzc2FnZRgBIAEoCSIqChJVbnN1YnNjcmliZVJlcXVlc3QSFAoMZmVlZF9saW5rX2lkGAEgASgJIiYKE1Vuc3Vic2NyaWJlUmVzcG9uc2USDwoHbWVzc2FnZRgBIAEoCSJcCh5TZXRTdWJzY3JpcHRpb25EYWlseUNhcFJlcXVlc3QSFAoMZmVlZF9saW5rX2lkGAEgASgJEhYKCWRhaWx5X2NhcBgCIAEoBUgAiAEBQgwKCl9kYWlseV9jYXAiWAofU2V0U3Vic2NyaXB0aW9uRGFpbHlDYXBSZXNwb25zZRIPCgdtZXNzYWdlGAEgASgJEhYKCWRhaWx5X2NhcBgCIAEoBUgAiAEBQgwKCl9kYWlseV9jYXAiGwoZR2V0RmVlZEluZmxvd1N0YXRzUmVxdWVzdCKzAQoORmVlZEluZmxvd1N0YXQSFAoMZmVlZF9saW5rX2lkGAEgASgJEgsKA3VybBgCIAEoCRIWCglkYWlseV9jYXAYAyABKAVIAIgBARIUCgxpbmZsb3dfY291bnQYBCABKAMSEgoKcmVhZF9jb3VudBgFIAEoAxIbChNvcGVuZWRfY291bnRfbGVnYWN5GAYgASgDEhEKCXJlYWRfcmF0ZRgHIAEoAUIMCgpfZGFpbHlfY2FwIl4KGkdldEZlZWRJbmZsb3dTdGF0c1Jlc3BvbnNlEisKBXN0YXRzGAEgAygLMhwuYWx0LmZlZWRzLnYyLkZlZWRJbmZsb3dTdGF0EhMKC3dpbmRvd19kYXlzGAIgASgFIkQKEkdldEZlZWRUYWdzUmVxdWVzdBIPCgdmZWVkX2lkGAEgASgJEg4KBmN1cnNvchgCIAEoCRINCgVsaW1pdBgDIAEoBSI3CgdGZWVkVGFnEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSEgoKY3JlYXRlZF9hdBgDIAEoCSI6ChNHZXRGZWVkVGFnc1Jlc3BvbnNlEiMKBHRhZ3MYASADKAsyFS5hbHQuZmVlZHMudjIuRmVlZFRhZyIqChZSZXNvbHZlT2dJbWFnZXNSZXF1ZXN0EhAKCGZlZWRfaWRzGAEgAygJIj0KDlJlc29sdmVPZ0ltYWdlEg8KB2ZlZWRfaWQYASABKAkSGgoSb2dfaW1hZ2VfcHJveHlfdXJsGAIgASgJIkEKEVVucmVzb2x2ZWRPZ0ltYWdlEg8KB2ZlZWRfaWQYASABKAkSGwoTcmV0cnlfYWZ0ZXJfc2Vjb25kcxgCIAEoAyJ8ChdSZXNvbHZlT2dJbWFnZXNSZXNwb25zZRIsCgZpbWFnZXMYASADKAsyHC5hbHQuZmVlZHMudjIuUmVzb2x2ZU9nSW1hZ2USMwoKdW5yZXNvbHZlZBgCIAMoCzIfLmFsdC5mZWVkcy52Mi5VbnJlc29sdmVkT2dJbWFnZTKJDgoLRmVlZFNlcnZpY2USVQoMR2V0RmVlZFN0YXRzEiEuYWx0LmZlZWRzLnYyLkdldEZlZWRTdGF0c1JlcXVlc3QaIi5hbHQuZmVlZHMudjIuR2V0RmVlZFN0YXRzUmVzcG9uc2USbQoUR2V0RGV0YWlsZWRGZWVkU3RhdHMSKS5hbHQuZmVlZHMudjIuR2V0RGV0YWlsZWRGZWVkU3RhdHNSZXF1ZXN0GiouYWx0LmZlZWRzLnYyLkdldERldGFpbGVkRmVlZFN0YXRzUmVzcG9uc2USWwoOR2V0VW5yZWFkQ291bnQSIy5hbHQuZmVlZHMudjIuR2V0VW5yZWFkQ291bnRSZXF1ZXN0GiQuYWx0LmZlZWRzLnYyLkdldFVucmVhZENvdW50UmVzcG9uc2USYAoPU3RyZWFtRmVlZFN0YXRzEiQuYWx0LmZlZWRzLnYyLlN0cmVhbUZlZWRTdGF0c1JlcXVlc3QaJS5hbHQuZmVlZHMudjIuU3RyZWFtRmVlZFN0YXRzUmVzcG9uc2UwARJbCg5HZXRVbnJlYWRGZWVkcxIjLmFsdC5mZWVkcy52Mi5HZXRVbnJlYWRGZWVkc1JlcXVlc3QaJC5hbHQuZmVlZHMudjIuR2V0VW5yZWFkRmVlZHNSZXNwb25zZRJSCgtHZXRBbGxGZWVkcxIgLmFsdC5mZWVkcy52Mi5HZXRBbGxGZWVkc1JlcXVlc3QaIS5hbHQuZmVlZHMudjIuR2V0QWxsRmVlZHNSZXNwb25zZRJVCgxHZXRSZWFkRmVlZHMSIS5hbHQuZmVlZHMudjIuR2V0UmVhZEZlZWRzUmVxdWVzdBoiLmFsdC5mZWVkcy52Mi5HZXRSZWFkRmVlZHNSZXNwb25zZRJhChBHZXRGYXZvcml0ZUZlZWRzEiUuYWx0LmZlZWRzLnYyLkdldEZhdm9yaXRlRmVlZHNSZXF1ZXN0GiYuYWx0LmZlZWRzLnYyLkdldEZhdm9yaXRlRmVlZHNSZXNwb25zZRJSCgtTZWFyY2hGZWVkcxIgLmFsdC5mZWVkcy52Mi5TZWFyY2hGZWVkc1JlcXVlc3QaIS5hbHQuZmVlZHMudjIuU2VhcmNoRmVlZHNSZXNwb25zZRJgCg9TdHJlYW1TdW1tYXJpemUSJC5hbHQuZmVlZHMudjIuU3RyZWFtU3VtbWFyaXplUmVxdWVzdBolLmFsdC5mZWVkcy52Mi5TdHJlYW1TdW1tYXJpemVSZXNwb25zZTABEmAKD1N0cmVhbVRyYW5zbGF0ZRIkLmFsdC5mZWVkcy52Mi5TdHJlYW1UcmFuc2xhdGVSZXF1ZXN0GiUuYWx0LmZlZWRzLnYyLlN0cmVhbVRyYW5zbGF0ZVJlc3BvbnNlMAESTwoKTWFya0FzUmVhZBIfLmFsdC5mZWVkcy52Mi5NYXJrQXNSZWFkUmVxdWVzdBogLmFsdC5mZWVkcy52Mi5NYXJrQXNSZWFkUmVzcG9uc2USZAoRTGlzdFN1YnNjcmlwdGlvbnMSJi5hbHQuZmVlZHMudjIuTGlzdFN1YnNjcmlwdGlvbnNSZXF1ZXN0GicuYWx0LmZlZWRzLnYyLkxpc3RTdWJzY3JpcHRpb25zUmVzcG9uc2USTAoJU3Vic2NyaWJlEh4uYWx0LmZlZWRzLnYyLlN1YnNjcmliZVJlcXVlc3QaHy5hbHQuZmVlZHMudjIuU3Vic2NyaWJlUmVzcG9uc2USUgoLVW5zdWJzY3JpYmUSIC5hbHQuZmVlZHMudjIuVW5zdWJzY3JpYmVSZXF1ZXN0GiEuYWx0LmZlZWRzLnYyLlVuc3Vic2NyaWJlUmVzcG9uc2USdgoXU2V0U3Vic2NyaXB0aW9uRGFpbHlDYXASLC5hbHQuZmVlZHMudjIuU2V0U3Vic2NyaXB0aW9uRGFpbHlDYXBSZXF1ZXN0Gi0uYWx0LmZlZWRzLnYyLlNldFN1YnNjcmlwdGlvbkRhaWx5Q2FwUmVzcG9uc2USZwoSR2V0RmVlZEluZmxvd1N0YXRzEicuYWx0LmZlZWRzLnYyLkdldEZlZWRJbmZsb3dTdGF0c1JlcXVlc3QaKC5hbHQuZmVlZHMudjIuR2V0RmVlZEluZmxvd1N0YXRzUmVzcG9uc2USUgoLR2V0RmVlZFRhZ3MSIC5hbHQuZmVlZHMudjIuR2V0RmVlZFRhZ3NSZXF1ZXN0GiEuYWx0LmZlZWRzLnYyLkdldEZlZWRUYWdzUmVzcG9uc2USXgoPUmVzb2x2ZU9nSW1hZ2VzEiQuYWx0LmZlZWRzLnYyLlJlc29sdmVPZ0ltYWdlc1JlcXVlc3QaJS5hbHQuZmVlZHMudjIuUmVzb2x2ZU9nSW1hZ2VzUmVzcG9uc2UaBIi1GAFCJFoiYWx0L2dlbi9wcm90by9hbHQvZmVlZHMvdjI7ZmVlZHN2MmIGcHJvdG8z", [file_alt_api_v1_visibility]);
 
 /**
  * GetFeedStatsRequest is the request for getting basic feed statistics
@@ -801,6 +801,118 @@ export const StreamSummarizeResponseSchema: GenMessage<StreamSummarizeResponse> 
   messageDesc(file_alt_feeds_v2_feeds, 21);
 
 /**
+ * StreamTranslateRequest is the request for streaming article translation
+ *
+ * @generated from message alt.feeds.v2.StreamTranslateRequest
+ */
+export type StreamTranslateRequest = Message<"alt.feeds.v2.StreamTranslateRequest"> & {
+  /**
+   * Feed/article URL (required if article_id not provided)
+   *
+   * @generated from field: optional string feed_url = 1;
+   */
+  feedUrl?: string | undefined;
+
+  /**
+   * Existing article ID (required if feed_url not provided)
+   *
+   * @generated from field: optional string article_id = 2;
+   */
+  articleId?: string | undefined;
+
+  /**
+   * Pre-fetched content (optional, skips fetch if provided)
+   *
+   * @generated from field: optional string content = 3;
+   */
+  content?: string | undefined;
+
+  /**
+   * Article title (optional)
+   *
+   * @generated from field: optional string title = 4;
+   */
+  title?: string | undefined;
+
+  /**
+   * Target language ISO-639-1 code (default: "ja")
+   *
+   * @generated from field: optional string target_language = 5;
+   */
+  targetLanguage?: string | undefined;
+
+  /**
+   * Force re-translate, bypassing upstream cache
+   *
+   * @generated from field: optional bool force_refresh = 6;
+   */
+  forceRefresh?: boolean | undefined;
+};
+
+/**
+ * Describes the message alt.feeds.v2.StreamTranslateRequest.
+ * Use `create(StreamTranslateRequestSchema)` to create a new message.
+ */
+export const StreamTranslateRequestSchema: GenMessage<StreamTranslateRequest> = /*@__PURE__*/
+  messageDesc(file_alt_feeds_v2_feeds, 22);
+
+/**
+ * StreamTranslateResponse contains a chunk of the translation stream
+ *
+ * @generated from message alt.feeds.v2.StreamTranslateResponse
+ */
+export type StreamTranslateResponse = Message<"alt.feeds.v2.StreamTranslateResponse"> & {
+  /**
+   * Text chunk from translation
+   *
+   * @generated from field: string chunk = 1;
+   */
+  chunk: string;
+
+  /**
+   * Whether this is the final chunk
+   *
+   * @generated from field: bool is_final = 2;
+   */
+  isFinal: boolean;
+
+  /**
+   * Article ID (populated after first chunk or from cache)
+   *
+   * @generated from field: string article_id = 3;
+   */
+  articleId: string;
+
+  /**
+   * Whether this response is from cache
+   *
+   * @generated from field: bool is_cached = 4;
+   */
+  isCached: boolean;
+
+  /**
+   * Full translation (populated when is_cached=true or is_final=true)
+   *
+   * @generated from field: optional string full_translation = 5;
+   */
+  fullTranslation?: string | undefined;
+
+  /**
+   * Target language ISO-639-1 code of the translation
+   *
+   * @generated from field: string target_language = 6;
+   */
+  targetLanguage: string;
+};
+
+/**
+ * Describes the message alt.feeds.v2.StreamTranslateResponse.
+ * Use `create(StreamTranslateResponseSchema)` to create a new message.
+ */
+export const StreamTranslateResponseSchema: GenMessage<StreamTranslateResponse> = /*@__PURE__*/
+  messageDesc(file_alt_feeds_v2_feeds, 23);
+
+/**
  * MarkAsReadRequest is the request for marking an article as read
  *
  * @generated from message alt.feeds.v2.MarkAsReadRequest
@@ -819,7 +931,7 @@ export type MarkAsReadRequest = Message<"alt.feeds.v2.MarkAsReadRequest"> & {
  * Use `create(MarkAsReadRequestSchema)` to create a new message.
  */
 export const MarkAsReadRequestSchema: GenMessage<MarkAsReadRequest> = /*@__PURE__*/
-  messageDesc(file_alt_feeds_v2_feeds, 22);
+  messageDesc(file_alt_feeds_v2_feeds, 24);
 
 /**
  * MarkAsReadResponse is the response after marking an article as read
@@ -840,7 +952,7 @@ export type MarkAsReadResponse = Message<"alt.feeds.v2.MarkAsReadResponse"> & {
  * Use `create(MarkAsReadResponseSchema)` to create a new message.
  */
 export const MarkAsReadResponseSchema: GenMessage<MarkAsReadResponse> = /*@__PURE__*/
-  messageDesc(file_alt_feeds_v2_feeds, 23);
+  messageDesc(file_alt_feeds_v2_feeds, 25);
 
 /**
  * FeedSource represents an RSS source with its subscription status
@@ -896,7 +1008,7 @@ export type FeedSource = Message<"alt.feeds.v2.FeedSource"> & {
  * Use `create(FeedSourceSchema)` to create a new message.
  */
 export const FeedSourceSchema: GenMessage<FeedSource> = /*@__PURE__*/
-  messageDesc(file_alt_feeds_v2_feeds, 24);
+  messageDesc(file_alt_feeds_v2_feeds, 26);
 
 /**
  * ListSubscriptionsRequest is the request for listing feed sources with subscription status
@@ -911,7 +1023,7 @@ export type ListSubscriptionsRequest = Message<"alt.feeds.v2.ListSubscriptionsRe
  * Use `create(ListSubscriptionsRequestSchema)` to create a new message.
  */
 export const ListSubscriptionsRequestSchema: GenMessage<ListSubscriptionsRequest> = /*@__PURE__*/
-  messageDesc(file_alt_feeds_v2_feeds, 25);
+  messageDesc(file_alt_feeds_v2_feeds, 27);
 
 /**
  * ListSubscriptionsResponse contains all feed sources with subscription status
@@ -932,7 +1044,7 @@ export type ListSubscriptionsResponse = Message<"alt.feeds.v2.ListSubscriptionsR
  * Use `create(ListSubscriptionsResponseSchema)` to create a new message.
  */
 export const ListSubscriptionsResponseSchema: GenMessage<ListSubscriptionsResponse> = /*@__PURE__*/
-  messageDesc(file_alt_feeds_v2_feeds, 26);
+  messageDesc(file_alt_feeds_v2_feeds, 28);
 
 /**
  * SubscribeRequest is the request for subscribing to a feed source
@@ -953,7 +1065,7 @@ export type SubscribeRequest = Message<"alt.feeds.v2.SubscribeRequest"> & {
  * Use `create(SubscribeRequestSchema)` to create a new message.
  */
 export const SubscribeRequestSchema: GenMessage<SubscribeRequest> = /*@__PURE__*/
-  messageDesc(file_alt_feeds_v2_feeds, 27);
+  messageDesc(file_alt_feeds_v2_feeds, 29);
 
 /**
  * SubscribeResponse is the response after subscribing
@@ -974,7 +1086,7 @@ export type SubscribeResponse = Message<"alt.feeds.v2.SubscribeResponse"> & {
  * Use `create(SubscribeResponseSchema)` to create a new message.
  */
 export const SubscribeResponseSchema: GenMessage<SubscribeResponse> = /*@__PURE__*/
-  messageDesc(file_alt_feeds_v2_feeds, 28);
+  messageDesc(file_alt_feeds_v2_feeds, 30);
 
 /**
  * UnsubscribeRequest is the request for unsubscribing from a feed source
@@ -995,7 +1107,7 @@ export type UnsubscribeRequest = Message<"alt.feeds.v2.UnsubscribeRequest"> & {
  * Use `create(UnsubscribeRequestSchema)` to create a new message.
  */
 export const UnsubscribeRequestSchema: GenMessage<UnsubscribeRequest> = /*@__PURE__*/
-  messageDesc(file_alt_feeds_v2_feeds, 29);
+  messageDesc(file_alt_feeds_v2_feeds, 31);
 
 /**
  * UnsubscribeResponse is the response after unsubscribing
@@ -1016,7 +1128,7 @@ export type UnsubscribeResponse = Message<"alt.feeds.v2.UnsubscribeResponse"> & 
  * Use `create(UnsubscribeResponseSchema)` to create a new message.
  */
 export const UnsubscribeResponseSchema: GenMessage<UnsubscribeResponse> = /*@__PURE__*/
-  messageDesc(file_alt_feeds_v2_feeds, 30);
+  messageDesc(file_alt_feeds_v2_feeds, 32);
 
 /**
  * SetSubscriptionDailyCapRequest sets or clears the daily unread cap for one subscription.
@@ -1044,7 +1156,7 @@ export type SetSubscriptionDailyCapRequest = Message<"alt.feeds.v2.SetSubscripti
  * Use `create(SetSubscriptionDailyCapRequestSchema)` to create a new message.
  */
 export const SetSubscriptionDailyCapRequestSchema: GenMessage<SetSubscriptionDailyCapRequest> = /*@__PURE__*/
-  messageDesc(file_alt_feeds_v2_feeds, 31);
+  messageDesc(file_alt_feeds_v2_feeds, 33);
 
 /**
  * SetSubscriptionDailyCapResponse is the response after updating the daily cap.
@@ -1072,7 +1184,7 @@ export type SetSubscriptionDailyCapResponse = Message<"alt.feeds.v2.SetSubscript
  * Use `create(SetSubscriptionDailyCapResponseSchema)` to create a new message.
  */
 export const SetSubscriptionDailyCapResponseSchema: GenMessage<SetSubscriptionDailyCapResponse> = /*@__PURE__*/
-  messageDesc(file_alt_feeds_v2_feeds, 32);
+  messageDesc(file_alt_feeds_v2_feeds, 34);
 
 /**
  * GetFeedInflowStatsRequest requests 30-day inflow and reading statistics per subscribed feed.
@@ -1087,7 +1199,7 @@ export type GetFeedInflowStatsRequest = Message<"alt.feeds.v2.GetFeedInflowStats
  * Use `create(GetFeedInflowStatsRequestSchema)` to create a new message.
  */
 export const GetFeedInflowStatsRequestSchema: GenMessage<GetFeedInflowStatsRequest> = /*@__PURE__*/
-  messageDesc(file_alt_feeds_v2_feeds, 33);
+  messageDesc(file_alt_feeds_v2_feeds, 35);
 
 /**
  * FeedInflowStat holds 30-day inflow and reading counts for one subscribed feed.
@@ -1150,7 +1262,7 @@ export type FeedInflowStat = Message<"alt.feeds.v2.FeedInflowStat"> & {
  * Use `create(FeedInflowStatSchema)` to create a new message.
  */
 export const FeedInflowStatSchema: GenMessage<FeedInflowStat> = /*@__PURE__*/
-  messageDesc(file_alt_feeds_v2_feeds, 34);
+  messageDesc(file_alt_feeds_v2_feeds, 36);
 
 /**
  * GetFeedInflowStatsResponse contains per-feed inflow and reading statistics.
@@ -1178,7 +1290,7 @@ export type GetFeedInflowStatsResponse = Message<"alt.feeds.v2.GetFeedInflowStat
  * Use `create(GetFeedInflowStatsResponseSchema)` to create a new message.
  */
 export const GetFeedInflowStatsResponseSchema: GenMessage<GetFeedInflowStatsResponse> = /*@__PURE__*/
-  messageDesc(file_alt_feeds_v2_feeds, 35);
+  messageDesc(file_alt_feeds_v2_feeds, 37);
 
 /**
  * GetFeedTagsRequest requests tags for a single feed by its ID.
@@ -1213,7 +1325,7 @@ export type GetFeedTagsRequest = Message<"alt.feeds.v2.GetFeedTagsRequest"> & {
  * Use `create(GetFeedTagsRequestSchema)` to create a new message.
  */
 export const GetFeedTagsRequestSchema: GenMessage<GetFeedTagsRequest> = /*@__PURE__*/
-  messageDesc(file_alt_feeds_v2_feeds, 36);
+  messageDesc(file_alt_feeds_v2_feeds, 38);
 
 /**
  * FeedTag represents a tag attached to a feed.
@@ -1248,7 +1360,7 @@ export type FeedTag = Message<"alt.feeds.v2.FeedTag"> & {
  * Use `create(FeedTagSchema)` to create a new message.
  */
 export const FeedTagSchema: GenMessage<FeedTag> = /*@__PURE__*/
-  messageDesc(file_alt_feeds_v2_feeds, 37);
+  messageDesc(file_alt_feeds_v2_feeds, 39);
 
 /**
  * GetFeedTagsResponse carries the tags associated with the requested feed.
@@ -1269,7 +1381,7 @@ export type GetFeedTagsResponse = Message<"alt.feeds.v2.GetFeedTagsResponse"> & 
  * Use `create(GetFeedTagsResponseSchema)` to create a new message.
  */
 export const GetFeedTagsResponseSchema: GenMessage<GetFeedTagsResponse> = /*@__PURE__*/
-  messageDesc(file_alt_feeds_v2_feeds, 38);
+  messageDesc(file_alt_feeds_v2_feeds, 40);
 
 /**
  * ResolveOgImagesRequest asks for og:image URLs for feeds that arrived without
@@ -1297,7 +1409,7 @@ export type ResolveOgImagesRequest = Message<"alt.feeds.v2.ResolveOgImagesReques
  * Use `create(ResolveOgImagesRequestSchema)` to create a new message.
  */
 export const ResolveOgImagesRequestSchema: GenMessage<ResolveOgImagesRequest> = /*@__PURE__*/
-  messageDesc(file_alt_feeds_v2_feeds, 39);
+  messageDesc(file_alt_feeds_v2_feeds, 41);
 
 /**
  * ResolveOgImage carries one feed that resolved.
@@ -1325,7 +1437,7 @@ export type ResolveOgImage = Message<"alt.feeds.v2.ResolveOgImage"> & {
  * Use `create(ResolveOgImageSchema)` to create a new message.
  */
 export const ResolveOgImageSchema: GenMessage<ResolveOgImage> = /*@__PURE__*/
-  messageDesc(file_alt_feeds_v2_feeds, 40);
+  messageDesc(file_alt_feeds_v2_feeds, 42);
 
 /**
  * UnresolvedOgImage carries one feed the server considered and could not
@@ -1358,7 +1470,7 @@ export type UnresolvedOgImage = Message<"alt.feeds.v2.UnresolvedOgImage"> & {
  * Use `create(UnresolvedOgImageSchema)` to create a new message.
  */
 export const UnresolvedOgImageSchema: GenMessage<UnresolvedOgImage> = /*@__PURE__*/
-  messageDesc(file_alt_feeds_v2_feeds, 41);
+  messageDesc(file_alt_feeds_v2_feeds, 43);
 
 /**
  * ResolveOgImagesResponse separates four outcomes across two parallel lists.
@@ -1419,7 +1531,7 @@ export type ResolveOgImagesResponse = Message<"alt.feeds.v2.ResolveOgImagesRespo
  * Use `create(ResolveOgImagesResponseSchema)` to create a new message.
  */
 export const ResolveOgImagesResponseSchema: GenMessage<ResolveOgImagesResponse> = /*@__PURE__*/
-  messageDesc(file_alt_feeds_v2_feeds, 42);
+  messageDesc(file_alt_feeds_v2_feeds, 44);
 
 /**
  * FeedService provides feed-related operations
@@ -1532,6 +1644,16 @@ export const FeedService: GenService<{
     methodKind: "server_streaming";
     input: typeof StreamSummarizeRequestSchema;
     output: typeof StreamSummarizeResponseSchema;
+  },
+  /**
+   * StreamTranslate streams article translation in real-time
+   *
+   * @generated from rpc alt.feeds.v2.FeedService.StreamTranslate
+   */
+  streamTranslate: {
+    methodKind: "server_streaming";
+    input: typeof StreamTranslateRequestSchema;
+    output: typeof StreamTranslateResponseSchema;
   },
   /**
    * MarkAsRead marks an article as read by its URL
