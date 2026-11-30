@@ -820,12 +820,13 @@ func (h *BFFHandler) logTelemetryHealth(o resilience.TelemetryOutcome) {
 }
 
 // invalidateUnreadProjectionOnMutation drops cached Unread Projection Reads
-// for the user after a successful Critical Feed Mutation or daily-cap update (read-your-writes).
+// for the user after a successful mutation or reading-event sync that can alter
+// unread visibility (read-your-writes, ADR-000950 / ADR-001056).
 func (h *BFFHandler) invalidateUnreadProjectionOnMutation(userID, endpoint string, statusCode int) {
 	if h.responseCache == nil {
 		return
 	}
-	if !resilience.IsCriticalFeedMutation(endpoint) && endpoint != "/alt.feeds.v2.FeedService/SetSubscriptionDailyCap" {
+	if !resilience.InvalidatesUnreadProjection(endpoint) {
 		return
 	}
 	if statusCode < 200 || statusCode >= 300 {

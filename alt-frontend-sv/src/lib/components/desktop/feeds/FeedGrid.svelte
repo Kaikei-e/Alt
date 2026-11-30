@@ -74,6 +74,11 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 	// Track removed feed URLs for optimistic updates
 	let removedUrls = $state<Set<string>>(new Set());
 
+	// Non-reactive generation counter bumped on every filter/query reset so
+	// late-arriving responses from an earlier query (e.g. initial GetAllFeeds
+	// or an in-flight replacement fetch) cannot overwrite the active list.
+	let requestGeneration = 0;
+
 	// Sort feeds client-side
 	function sortFeeds(items: RenderFeed[], sort: string): RenderFeed[] {
 		const sorted = [...items];
@@ -97,11 +102,12 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 		return sorted;
 	}
 
-	// Filter out removed feeds (and queued items when requested), then apply sort
+	// Filter out removed feeds (and read/queued items when requested), then apply sort
 	const visibleFeeds = $derived(
 		sortFeeds(
 			feeds.filter((feed) => {
 				if (removedUrls.has(feed.normalizedUrl)) return false;
+				if (unreadOnly && feed.isRead) return false;
 				if (
 					excludeQueued &&
 					(readTodayQueue.isQueued(feed.articleId) ||
@@ -169,11 +175,13 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 
 		const wasLastItem = currentIndex === visibleFeeds.length - 1;
 
+		// Calculate the remaining visible feeds in the active sorted/filtered order
+		// before mutating removedUrls so nextFeedUrl matches what the reader sees.
+		const newVisibleFeeds = visibleFeeds.filter((f) => f.normalizedUrl !== url);
+
 		// Synchronously update removed URLs
 		removedUrls = new Set(removedUrls).add(url);
 
-		// Calculate the new visible feeds (after removal)
-		const newVisibleFeeds = feeds.filter((f) => !removedUrls.has(f.normalizedUrl));
 		const totalCount = newVisibleFeeds.length;
 
 		if (totalCount === 0) {
@@ -224,9 +232,12 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 	function fetchReplacementFeed(): void {
 		if (!hasNextPage || !nextCursor || isFetchingNextPage) return;
 
+		const generation = requestGeneration;
+		isFetchingNextPage = true;
 		// Fire-and-forget: don't await, let it complete in the background
 		fetchFeedsApi(nextCursor, 1)
 			.then((result) => {
+				if (generation !== requestGeneration) return;
 				if (result.data?.length > 0) {
 					feeds = appendUniqueFeeds(feeds, result.data);
 					nextCursor = nextCursorOf(result);
@@ -234,7 +245,13 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 				}
 			})
 			.catch((err) => {
+				if (generation !== requestGeneration) return;
 				console.error("Failed to fetch replacement feed:", err);
+			})
+			.finally(() => {
+				if (generation === requestGeneration) {
+					isFetchingNextPage = false;
+				}
 			});
 	}
 
@@ -282,6 +299,7 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 	 * Used for Safari connection recovery after prolonged background.
 	 */
 	function refresh(): void {
+		const generation = ++requestGeneration;
 		seedFeeds = [];
 		feeds = [];
 		nextCursor = undefined;
@@ -290,9 +308,12 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 		removedUrls = new Set();
 		error = null;
 		isLoading = true;
+		isFetchingNextPage = false;
 
-		loadFeeds().finally(() => {
-			isLoading = false;
+		loadFeeds(undefined, generation).finally(() => {
+			if (generation === requestGeneration) {
+				isLoading = false;
+			}
 		});
 	}
 
@@ -322,9 +343,10 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 	let hasNextPage = $state(true);
 	let autoRefillStopped = $state(false);
 
-	async function loadFeeds(cursor?: string) {
+	async function loadFeeds(cursor?: string, generation = requestGeneration) {
 		try {
 			const result = await fetchFeedsApi(cursor, PAGE_SIZE);
+			if (generation !== requestGeneration) return;
 			const incomingRows = result.data ?? [];
 			if (incomingRows.length === 0) {
 				autoRefillStopped = true;
@@ -345,6 +367,7 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 			nextCursor = nextCursorOf(result);
 			hasNextPage = hasMorePages(result);
 		} catch (err) {
+			if (generation !== requestGeneration) return;
 			if (isNotFound(err)) {
 				if (!cursor) feeds = [...seedFeeds];
 				nextCursor = undefined;
@@ -359,11 +382,14 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 	async function loadMore() {
 		if (isFetchingNextPage || !hasNextPage) return;
 
+		const generation = requestGeneration;
 		isFetchingNextPage = true;
 		try {
-			await loadFeeds(nextCursor);
+			await loadFeeds(nextCursor, generation);
 		} finally {
-			isFetchingNextPage = false;
+			if (generation === requestGeneration) {
+				isFetchingNextPage = false;
+			}
 		}
 	}
 
@@ -396,18 +422,24 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 	async function retry() {
 		if (isRetrying) return;
 		isRetrying = true;
+		const generation = ++requestGeneration;
 		try {
 			error = null;
 			isLoading = true;
+			isFetchingNextPage = false;
 			seedFeeds = [];
 			feeds = [];
 			nextCursor = undefined;
 			hasNextPage = true;
 			autoRefillStopped = false;
-			await loadFeeds();
-			if (!error) announce("The list was reloaded.");
+			await loadFeeds(undefined, generation);
+			if (generation === requestGeneration && !error) {
+				announce("The list was reloaded.");
+			}
 		} finally {
-			isLoading = false;
+			if (generation === requestGeneration) {
+				isLoading = false;
+			}
 			isRetrying = false;
 		}
 	}
@@ -435,6 +467,7 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 
 			if (unreadOnlyChanged || excludeChanged) {
 				// Reset state and reload
+				const generation = ++requestGeneration;
 				seedFeeds = [];
 				feeds = [];
 				nextCursor = undefined;
@@ -443,9 +476,12 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 				removedUrls = new Set();
 				error = null;
 				isLoading = true;
+				isFetchingNextPage = false;
 
-				loadFeeds().finally(() => {
-					isLoading = false;
+				loadFeeds(undefined, generation).finally(() => {
+					if (generation === requestGeneration) {
+						isLoading = false;
+					}
 				});
 			}
 		}
@@ -476,13 +512,18 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 
 	// Initial data load
 	onMount(async () => {
+		const generation = requestGeneration;
 		try {
 			isLoading = true;
-			await loadFeeds();
+			await loadFeeds(undefined, generation);
 		} catch (err) {
-			error = err as Error;
+			if (generation === requestGeneration) {
+				error = err as Error;
+			}
 		} finally {
-			isLoading = false;
+			if (generation === requestGeneration) {
+				isLoading = false;
+			}
 			// Mark initial load done so subsequent infinite scroll items appear instantly
 			setTimeout(() => { initialLoadDone = true; }, 600);
 		}

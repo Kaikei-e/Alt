@@ -71,7 +71,9 @@ import { readTodayQueue } from "#lib/reading/read-today-queue.svelte.js";
 import { articlePrefetcher } from "#lib/utils/articlePrefetcher.js";
 import ArticleReaderOverlay from "./ArticleReaderOverlay.svelte";
 import {
+	navigateReaderOverlay,
 	openReaderOverlay,
+	replaceReaderOverlayItems,
 	resetReaderOverlaySessions,
 } from "./reader-overlay.svelte.js";
 
@@ -801,5 +803,82 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 
 		currentPageState = {};
 		unmount();
+	});
+
+	it("notifies onArticleIdResolved when open, navigate, or replace hydrates missing articleIds from articlePrefetcher", async () => {
+		const cachedOpenId = "01938e82-7c00-7a7b-9b10-000000000301";
+		const cachedNextId = "01938e82-7c00-7a7b-9b10-000000000302";
+		const cachedReplaceId = "01938e82-7c00-7a7b-9b10-000000000303";
+
+		const onArticleIdResolved = vi.fn();
+
+		articlePrefetcher.seedCache(
+			"https://example.com/cached-open",
+			"<p>Cached open body</p>",
+			cachedOpenId,
+			null,
+		);
+
+		openReaderOverlay({
+			surface: ReadingSurface.GALLERY,
+			items: [
+				{
+					articleId: null,
+					url: "https://example.com/cached-open",
+					title: "Cached Open",
+				},
+				{
+					articleId: null,
+					url: "https://example.com/cached-next",
+					title: "Cached Next",
+				},
+			],
+			currentIndex: 0,
+			onArticleIdResolved,
+		});
+
+		expect(onArticleIdResolved).toHaveBeenCalledWith(
+			"https://example.com/cached-open",
+			cachedOpenId,
+		);
+
+		// Simulate prefetch completing while overlay is open, then navigating Next
+		articlePrefetcher.seedCache(
+			"https://example.com/cached-next",
+			"<p>Cached next body</p>",
+			cachedNextId,
+			null,
+		);
+		navigateReaderOverlay(1);
+
+		expect(onArticleIdResolved).toHaveBeenCalledWith(
+			"https://example.com/cached-next",
+			cachedNextId,
+		);
+
+		// Simulate replaceReaderOverlayItems after Mark as Read with a prefetched item
+		articlePrefetcher.seedCache(
+			"https://example.com/cached-replace",
+			"<p>Cached replace body</p>",
+			cachedReplaceId,
+			null,
+		);
+		replaceReaderOverlayItems(
+			[
+				{
+					articleId: null,
+					url: "https://example.com/cached-replace",
+					title: "Cached Replace",
+				},
+			],
+			0,
+		);
+
+		expect(onArticleIdResolved).toHaveBeenCalledWith(
+			"https://example.com/cached-replace",
+			cachedReplaceId,
+		);
+
+		currentPageState = {};
 	});
 });
