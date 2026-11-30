@@ -50,12 +50,23 @@ Alt の ADR は **2 段階ライフサイクル（Phase 1 実装前ドラフト 
 ### 2.1 番号とテンプレート
 
 ```bash
+git ls-tree --name-only origin/main docs/ADR/ | tail -n 5
 docdag new "<ADR タイトル>" --dry-run --format json
 # → { "schema_version": 1, "id": "000991", "path": "docs/ADR/000991.md", "exists": false, "rewrites": [] }
 ```
 
 `--dry-run` は次の空き番号を計算するだけで何も書かない。返ってきた `id` / `path` をそのまま使う（ディレクトリを `ls` して数えない）。
+採番前および PR 作成前に `git rev-list --count HEAD..origin/main` と `origin/main` 側の最新 ADR 番号を確認し、`origin/main` が進んでいる（または古い可能性がある）場合は `git fetch origin main` で最新化してから採番する。
 ファイル本体は `docs/ADR/template.md` を Read で開き、そのセクション見出しをそのまま使って Write する（`docdag new` に実際にファイルを書かせない — 内蔵の Go template プレースホルダは Alt の `template.md` と形式が違う）。
+
+#### 未マージ PR で ADR 番号が `origin/main` と衝突した場合
+
+「既存 ADR を再採番しない」原則は `main` にマージ済みの ADR に対する制約である。未マージ PR の新規 ADR が先行マージされた `origin/main` の ADR と衝突した場合は、以下で **未マージ側の新規 ADR のみ**を空き番号へ移す:
+
+1. ブランチを最新の `origin/main` 上へ載せ替える（`origin/main` 側の既存 ADR は変更しない）。
+2. `docdag new "<ADR タイトル>" --dry-run --format json` で次の空き番号を取得し、未マージの新規 ADR ファイルだけを移動する。
+3. 移動した ADR 内の `aliases`・`# ADR-NNNNNN:` 見出し、および同一 PR 内のコードコメント・コミット文・PR タイトル／本文の参照 ID をすべて新番号へ揃える。
+4. `docdag validate --touching docs/ADR/<new>.md`、`docdag validate --immutable-since origin/main`、`./scripts/altharness/alt-harness adr-gate --base origin/main` がすべて 0 findings で通ることを確認する。
 
 ### 2.2 Frontmatter・許可タグ・`supersedes` の `status_drift` 規則
 
