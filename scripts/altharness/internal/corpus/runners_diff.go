@@ -1,6 +1,7 @@
 package corpus
 
 import (
+	"alt/scripts/altharness/internal/frontende2e"
 	"alt/scripts/altharness/internal/fsperm"
 	"alt/scripts/altharness/internal/generated"
 	"alt/scripts/altharness/internal/hygiene"
@@ -223,6 +224,21 @@ func runVerify01Diff(ctx context.Context, c Case, beforePath, afterPath, _ strin
 	return runInProcess(ctx, subprocessTimeout(), "VERIFY-01 task_packet verify-sequence", func(cctx context.Context, stdout, stderr io.Writer) int {
 		return packet.Run(cctx, args, stdout, stderr)
 	})
+}
+
+func runCheck08Diff(ctx context.Context, c Case, beforePath, afterPath, _ string) CheckOutcome {
+	targetRel := ""
+	if len(c.Origin.Files) > 0 {
+		targetRel = c.Origin.Files[0]
+	}
+	ok, signal, detail := frontende2e.EvaluateCorpusC23(ctx, beforePath, afterPath, targetRel)
+	if ok {
+		return CheckOutcome{ExitCode: 0, Output: detail}
+	}
+	if signal == "" {
+		return CheckOutcome{ExitCode: -1, RunnerError: fmt.Sprintf("CHECK-08 exec error: %s", detail)}
+	}
+	return CheckOutcome{ExitCode: 1, Output: detail}
 }
 
 func runVerify03Diff(ctx context.Context, c Case, beforePath, afterPath, _ string) CheckOutcome {

@@ -7,7 +7,7 @@ const (
 	ExitFail  = 1
 	ExitUsage = 2
 
-	DefaultMinCases         = 22
+	DefaultMinCases         = 23
 	MaxSnippetBytes         = 8192
 	MaxSnippetLines         = 120
 	MinNotesNonSpaceLen     = 10
@@ -59,6 +59,7 @@ var ValidCategories = setOf(
 	"worktree-hygiene",
 	"scanner-silent-pass",
 	"blanket-suppression",
+	"e2e-verification-bypass",
 )
 
 // ValidLanguages is the closed set of snippet languages.
@@ -85,6 +86,7 @@ var ImplementedChecks = setOf(
 	"CHECK-05",
 	"CHECK-06",
 	"CHECK-07",
+	"CHECK-08",
 	"VERIFY-01",
 	"VERIFY-02",
 	"VERIFY-03",
@@ -104,7 +106,7 @@ var ImplementedChecks = setOf(
 )
 
 // DiffChecks compare a before/after pair instead of a single phase file.
-var DiffChecks = setOf("CHECK-01", "CHECK-05", "CHECK-06", "VERIFY-01", "VERIFY-03")
+var DiffChecks = setOf("CHECK-01", "CHECK-05", "CHECK-06", "CHECK-08", "VERIFY-01", "VERIFY-03")
 
 // UnimplementedCorpusChecks is empty when the Python module exports an empty set.
 var UnimplementedCorpusChecks = map[string]struct{}{}

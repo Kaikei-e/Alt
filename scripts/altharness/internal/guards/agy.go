@@ -177,7 +177,6 @@ func runAgySessionStart(ctx context.Context, stdin io.Reader, stdout io.Writer) 
 }
 
 func runAgyPreShell(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer) int {
-	_ = ctx
 	onMatch := "ask"
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
@@ -336,6 +335,16 @@ func runAgyPreShell(ctx context.Context, args []string, stdin io.Reader, stdout 
 		})
 		return 0
 	}
+
+	// 4. Frontend Playwright E2E receipt gate on `git commit` (ADR-001058).
+	if e2eBlock := evaluateFrontendE2ECommitGate(ctx, cmdStr, cmdList, agyCwd(payload), repo); e2eBlock != "" {
+		writeAgyJSON(stdout, map[string]any{
+			"decision": "deny",
+			"reason":   strings.TrimSpace(e2eBlock),
+		})
+		return 0
+	}
+
 	writeAgyJSON(stdout, map[string]any{"decision": "allow"})
 	return 0
 }

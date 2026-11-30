@@ -49,7 +49,7 @@
 - **Frontend (SvelteKit / bun)**
   - Dev server: `cd alt-frontend-sv && bun dev`
   - Build: `cd alt-frontend-sv && bun run build`
-  - Tests: `cd alt-frontend-sv && bun run test` (unit), `bun run test:e2e` (requires stack), coverage via `test:coverage`
+  - Tests: `cd alt-frontend-sv && bun run test` (unit), `bun run test:client` (Vitest Browser component), `./scripts/altharness/alt-harness frontend-e2e run` (mock-backed Playwright E2E for affected specs, no Docker stack), `bun run test:e2e:integration` (live stack), coverage via `test:coverage`
   - Quality gates: `cd alt-frontend-sv && bun run format`, `bun run lint`, `bun run check`
 - **Backend & Go services**
   - Go tests: `cd <service> && go test ./...` (add `-race -cover` when appropriate)
@@ -135,9 +135,9 @@ These rules and the invariants below are the same text as root `CLAUDE.md`; `./s
 - Worktree hygiene (`./scripts/altharness/alt-harness hygiene`) and disk-space / policy guards (`scripts/lint/run.sh`) are enforced mechanically; prefer updating the ledger over duplicating prose rules here.
 
 ## Testing Matrix
-- Frontend unit/component – `cd alt-frontend-sv && bun run test`
+- Frontend unit/component – `cd alt-frontend-sv && bun run test` / `bun run test:client`
 - Frontend lint/format – `cd alt-frontend-sv && bun run lint`, `bun run format`
-- Frontend E2E – `cd alt-frontend-sv && bun run test:e2e` (requires stack)
+- Frontend E2E – `./scripts/altharness/alt-harness frontend-e2e run` (mock-backed Playwright for affected specs, no Docker stack; live stack only for `bun run test:e2e:integration`)
 - Backend & Go services – `go test ./...` in the module directory (add `-tags=integration` when noted)
 - Python services – `cd <service>/app && uv run pytest`, `uv run pyrefly check`, `uv run ruff check`
 - Rust / Deno services – `cargo test` / `deno test`

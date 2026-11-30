@@ -10,8 +10,10 @@ Primary frontend. **SvelteKit 3.x**, **Svelte 5 Runes**, **TailwindCSS v4**, **T
 
 ```bash
 # Test (TDD first)
-bun run test              # Unit/Component (vitest — DO NOT use `bun test`)
-bun run test:e2e          # E2E (requires stack)
+bun run test                                        # Server/unit (vitest — DO NOT use `bun test`)
+bun run test:client                                 # Component tests in Playwright Chromium (VITEST_BROWSER=true)
+../scripts/altharness/alt-harness frontend-e2e run  # Affected Playwright E2E (mock-backed, no Docker stack; commit-gated)
+bun run test:e2e:integration                        # Live-stack integration E2E (requires ALT_RUNTIME_URL)
 
 # Dev
 bun dev

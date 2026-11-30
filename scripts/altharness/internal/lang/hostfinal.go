@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"alt/scripts/altharness/internal/frontende2e"
 	"alt/scripts/altharness/internal/hygiene"
 	"alt/scripts/altharness/internal/packet"
 	"alt/scripts/altharness/internal/pytestrand"
@@ -146,8 +147,17 @@ func RunHostFinal(ctx context.Context, args []string, stdout, stderr io.Writer) 
 	} else {
 		fmt.Fprintln(stdout, "==> [host-final-check] 3/5 repo lint (skipped via --skip-repo-lint)")
 	}
+	hasFrontendTarget := opt.frontendE2E || opt.runFrontendE2E
+	if !hasFrontendTarget && !opt.skipFrontendE2E {
+		for _, t := range opt.targets {
+			if strings.TrimSuffix(strings.TrimPrefix(t, "./"), "/") == "alt-frontend-sv" {
+				hasFrontendTarget = true
+				break
+			}
+		}
+	}
 	hasRandTests := len(goDirs) > 0 || len(pyDirs) > 0
-	if opt.testCmd != "" || hasRandTests {
+	if opt.testCmd != "" || hasRandTests || hasFrontendTarget {
 		_, _ = fmt.Fprintln(stdout, "==> [host-final-check] 4/5 host test command")
 		if opt.testCmd != "" {
 			if code, err := run(ctx, stdout, stderr, root, nil, "bash", "-c", opt.testCmd); err != nil || code != 0 {
@@ -156,6 +166,27 @@ func RunHostFinal(ctx context.Context, args []string, stdout, stderr io.Writer) 
 					return 1
 				}
 				return code
+			}
+		}
+		if hasFrontendTarget {
+			if opt.runFrontendE2E {
+				_, _ = fmt.Fprintln(stdout, "--> alt-harness frontend-e2e run")
+				feRes := frontende2e.Execute(ctx, frontende2e.RunOptions{RepoRoot: root})
+				if !feRes.OK {
+					_, _ = fmt.Fprintf(stderr, "ERROR: frontend-e2e failed: %s\n", feRes.Error)
+					if strings.TrimSpace(feRes.Output) != "" {
+						_, _ = fmt.Fprintln(stderr, feRes.Output)
+					}
+					return 1
+				}
+			} else {
+				_, _ = fmt.Fprintln(stdout, "--> alt-harness frontend-e2e verify")
+				vr := frontende2e.VerifyGitCommitGate(ctx, root, true)
+				if !vr.OK {
+					_, _ = fmt.Fprint(stderr, frontende2e.FormatGateBlockMessage(vr))
+					return 1
+				}
+				_, _ = fmt.Fprintf(stdout, "OK: %s\n", vr.Reason)
 			}
 		}
 		if hasRandTests {
@@ -248,27 +279,33 @@ Options:
   --base-commit <rev>   Base git commit passed to verify-handoff
   --runs-dir <dir>      Runs directory for verify-handoff evidence JSON
   --no-rerun            Pass --no-rerun to verify-handoff
+  --frontend-e2e        Verify frontend Playwright E2E receipt for dirty alt-frontend-sv changes
+  --run-frontend-e2e    Execute resolved frontend Playwright E2E specs synchronously
+  --skip-frontend-e2e   Skip automatic frontend E2E receipt verification for --target alt-frontend-sv
   --skip-repo-lint      Skip ./scripts/lint/run.sh repo (e.g. for fast unit tests)
   --allow-dirty         Do not fail on non-empty git status --porcelain
   -h, --help            Show this help message
 `
 
 type hostOpts struct {
-	targets       []string
-	repo          string
-	testCmd       string
-	goTestDirs    []string
-	pyTestDirs    []string
-	randomSeed    int64
-	hasRandomSeed bool
-	handoff       string
-	packet        string
-	baseCommit    string
-	runsDir       string
-	noRerun       bool
-	skipRepo      bool
-	allowDirty    bool
-	help          bool
+	targets         []string
+	repo            string
+	testCmd         string
+	goTestDirs      []string
+	pyTestDirs      []string
+	randomSeed      int64
+	hasRandomSeed   bool
+	handoff         string
+	packet          string
+	baseCommit      string
+	runsDir         string
+	noRerun         bool
+	frontendE2E     bool
+	runFrontendE2E  bool
+	skipFrontendE2E bool
+	skipRepo        bool
+	allowDirty      bool
+	help            bool
 }
 
 func parseHostArgs(args []string) (hostOpts, string) {
@@ -364,6 +401,12 @@ func parseHostArgs(args []string) (hostOpts, string) {
 			opt.runsDir = val
 		case arg == "--no-rerun":
 			opt.noRerun = true
+		case arg == "--frontend-e2e":
+			opt.frontendE2E = true
+		case arg == "--run-frontend-e2e":
+			opt.runFrontendE2E = true
+		case arg == "--skip-frontend-e2e":
+			opt.skipFrontendE2E = true
 		case arg == "--skip-repo-lint":
 			opt.skipRepo = true
 		case arg == "--allow-dirty":

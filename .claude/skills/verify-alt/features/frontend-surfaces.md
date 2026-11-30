@@ -40,21 +40,26 @@
   - Desktop sidebar: `alt-frontend-sv/src/lib/components/desktop/layout/Sidebar.svelte`
   - Root redirect: `alt-frontend-sv/src/routes/+page.server.ts`
 - **Unit / Component tests**: `alt-frontend-sv/src/routes/**/page.*.test.ts`, `alt-frontend-sv/src/routes/page.server.test.ts`
-- **Governing ADRs**: `docs/ADR/001022.md`（`/today` 起動面と 5 タブ組み替え）、`docs/ADR/001026.md`（Evening Pulse / 7-day Recap 廃止）
+- **Playwright E2E impact map**: `alt-frontend-sv/tests/e2e/impact-map.toml`（モック完結 `auth` / `desktop` / `mobile` / `a11y` 全 spec を登録。`alt-harness frontend-e2e doctor` / `verify-live doctor` で孤児ゼロを強制）
+- **Governing ADRs**: `docs/ADR/001022.md`（`/today` 起動面と 5 タブ組み替え）、`docs/ADR/001026.md`（Evening Pulse / 7-day Recap 廃止）、`docs/ADR/001057.md`（デスクトップ記事リーダーのストリーミング翻訳と 24rem 右カラム）、`docs/ADR/001058.md`（変更 UI → 影響 Playwright E2E 自動解決とコミット前レシートゲート）
 
 ## Driving it with the harness
 
 ```bash
-# 1. Feature Map 整合と隔離状態を確認（Mode A）
+# 1. Feature Map 整合・impact-map.toml 孤児ゼロ・隔離状態を確認（Mode A）
 ./scripts/verify/verify-live.sh doctor
+./scripts/altharness/alt-harness frontend-e2e doctor
 
-# 2. ルート・ナビゲーション単体テスト（オフライン実行）
+# 2. ルート・ナビゲーション単体テストおよび Svelte ブラウザコンポーネントテスト（オフライン実行）
 cd alt-frontend-sv && bun run test -- src/routes/page.server.test.ts src/lib/config/navigation.test.ts
-
-# 2b. Svelte ブラウザコンポーネントテスト（Playwright Chromium 環境で実行）
 cd alt-frontend-sv && bun run test:client -- src/routes/\(app\)/today/page.svelte.test.ts src/routes/\(app\)/menu/page.svelte.test.ts
 
-# 3. 隔離 Compose スタックでのブラウザ E2E（Mode B: 明示オプトイン・本番 -p alt 禁止）
+# 3. 変更 UI に対するモック完結 Playwright E2E 実行＋レシート発行（Mode A: Docker スタック不要・非本番ポート自動割当・NO_PROXY 付与）
+./scripts/altharness/alt-harness frontend-e2e run
+# または verify-live 経由でタスク証拠ごと残す場合:
+./scripts/verify/verify-live.sh run --task <task-id> --probe frontend-e2e
+
+# 4. 実バックエンド結合 E2E が必要な場合のみ Mode B（integration プロジェクト）を使用
 # 必ず非本番プロジェクト名 (-p alt-verify-<run_id>) と非本番ポート帯 (19xxx) を使い、
 # 終了後は `docker compose -p alt-verify-<run_id> down -v` で隔離環境のみ解放する。
 ```

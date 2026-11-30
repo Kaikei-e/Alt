@@ -33,7 +33,7 @@ This ledger pairs every operational and engineering rule in `AGENTS.md`, `CLAUDE
 | R-18 | Compose include 構成および Go/Python 生成ヘルパの同期ズレを検出する | `scripts/lint/compose.sh`, `scripts/altharness/alt-harness sync-go`, `scripts/altharness/alt-harness pki` | AGENTS.md / CLAUDE.md |
 | R-19 | Go の構造ガードレール（正規 HTTP サーバ、定数化された FileMode / BodyLimit、安全な proto/Connect nil ガード）を遵守する | `ast-grep:go-no-raw-http-server`, `ast-grep:go-no-octal-filemode-literal`, `ast-grep:go-no-inline-body-limit`, `ast-grep:go-no-manual-connect-msg-nil-guard`, `ast-grep:go-no-unguarded-response-proto-getter` | C-04 / C-11 / C-12 / C-15 |
 | R-20 | Python・Rust の構造ガードレール（`finally` での手動 `aclose()` 禁止、`sys.modules` 直接破壊禁止、サイレント `Option<Regex>` 禁止）を遵守する | `ast-grep:python-no-manual-aclose-in-finally`, `ast-grep:python-no-direct-sys-modules-assign`, `ast-grep:rust-no-silent-option-regex` | C-07 / C-08 / C-17 |
-| R-21 | 失敗コーパス（`C-01`..`C-22`）による回帰検証を維持し捕捉率低下を防ぐ | `scripts/altharness/alt-harness corpus` | C-01 / C-09 / C-21 / C-22 |
+| R-21 | 失敗コーパス（`C-01`..`C-23`）による回帰検証を維持し捕捉率低下を防ぐ | `scripts/altharness/alt-harness corpus` | C-01 / C-09 / C-21 / C-22 / C-23 |
 | R-22 | 生成コード（`Code generated ... DO NOT EDIT`）の手編集・未ピン留めジェネレータ・再生成ドリフトを禁止する | `scripts/altharness/alt-harness generated`, `scripts/altharness/alt-harness packet` | C-16 |
 | R-23 | 構造 AST スクリーナで意図せぬ振る舞い変更候補を検出し、タスクハンドオフでの明示的承認を必須とする | `scripts/altharness/alt-harness screener`, `scripts/altharness/alt-harness packet` | C-01 / C-02 / C-03 / C-06 / C-10 / C-13 / C-14 |
 | R-24 | インライン抑制数の単調減少ラチェット・期限切れ検査・PR 差分サマリを強制する | `scripts/altharness/alt-harness ratchet`, `scripts/altharness/alt-harness lint-changed`, `scripts/altharness/alt-harness suppressions`, `scripts/altharness/alt-harness suppression-diff` | C-22 / ADR-001046 |
@@ -59,3 +59,4 @@ This ledger pairs every operational and engineering rule in `AGENTS.md`, `CLAUDE
 | R-44 | 区切りごとの `/correct` で 2 回以上再発した失敗クラスを抽出し、コーパス登録と `ARCH→CHECK→VERIFY→LEDGER` 上位段却下理由の記録を強制する | `scripts/altharness/alt-harness loop-correct` | ADR-001039 |
 | R-45 | Tauto 形式仕様のゼロ公理・ゼロ hole・カナリア監査および生成適合ベクタの手編集・ドリフト防止を強制する | `scripts/lint/tauto.sh`, `scripts/altharness/alt-harness canary`, `scripts/altharness/alt-harness generated` | ADR-001029 |
 | R-46 | 変更された Go / Python / TypeScript・Svelte ファイルの静的リント違反および抑制ラチェット不整合を残したままエージェント作業を終了しない | `scripts/altharness/alt-harness lint-changed`, `scripts/altharness/alt-harness agy-hook` | ADR-001045 / ADR-001046 |
+| R-47 | `alt-frontend-sv` の UI・ルート・E2E 変更は影響する Playwright E2E spec をローカルで実行・合格証明するまでコミットしない | `scripts/altharness/alt-harness frontend-e2e`, `scripts/altharness/alt-harness guard-exec`, `scripts/altharness/alt-harness verify-live` | C-23 / ADR-001058 |

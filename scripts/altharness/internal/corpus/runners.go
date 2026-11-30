@@ -35,6 +35,7 @@ var builtinRunners = map[string]runner{
 	"CHECK-01":  {mode: "diff", runDiff: runCheck01Diff},
 	"CHECK-05":  {mode: "diff", runDiff: runCheck05Diff},
 	"CHECK-06":  {mode: "diff", runDiff: runCheck06Diff},
+	"CHECK-08":  {mode: "diff", runDiff: runCheck08Diff},
 	"VERIFY-01": {mode: "diff", runDiff: runVerify01Diff},
 	"VERIFY-03": {mode: "diff", runDiff: runVerify03Diff},
 	"VERIFY-04": {mode: "after", runSingle: adaptSingle(runVerify04)},
