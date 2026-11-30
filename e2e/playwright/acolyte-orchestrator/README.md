@@ -45,7 +45,7 @@ another user, which the run must never read.
 |---|---|
 | `tests/health.spec.ts` | `GET /health` and the `HealthCheck` RPC; the peer-identity middleware's non-strict, untrusted-header behaviour. |
 | `tests/connect-surface.spec.ts` | Every unary procedure is registered and answers from its own handler; unknown paths do not resolve; the Connect error envelope is decodable by a generated client. |
-| `tests/reports-crud.spec.ts` | Create / read / delete, and the full `scope` ↔ `report_briefs` round-trip including the derived `P7D` window and CSV normalisation. |
+| `tests/reports-crud.spec.ts` | Create / read / delete, and the full `scope` ↔ `report_briefs` round-trip including CSV normalisation and that no default window is written into the stored brief. |
 | `tests/reports-list.spec.ts` | `ListReports` projection fields, `limit`, `hasMore`/`nextCursor`, cursor paging, and the default page size. |
 | `tests/run-lifecycle.spec.ts` | `StartReportRun` → pipeline → `succeeded`, the committed version and sections, `activeRun` absence, `latestRunStatus` propagation, `RerunSection`, and the active-run guard. |
 | `tests/errors.spec.ts` | Every `ConnectError` raised by `connect_service.py` — code *and* the HTTP status Connect pairs with it. |

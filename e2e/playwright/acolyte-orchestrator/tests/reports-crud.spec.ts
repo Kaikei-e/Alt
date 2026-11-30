@@ -123,8 +123,8 @@ test.describe("scope brief round-trip", () => {
 			topic: "AI infrastructure trends",
 			dateRange: "2026-04",
 		});
-		// market_analysis is not weekly_briefing, so no default window is
-		// synthesised — the contrast with the next test is the whole point.
+		// No report type writes a window into the stored brief; the next test
+		// pins the one type that has a default span.
 		expect(read.report.scope?.["time_range"]).toBeUndefined();
 
 		await expectJsonStatus(
@@ -134,18 +134,17 @@ test.describe("scope brief round-trip", () => {
 		);
 	});
 
-	test("weekly_briefing gains a P7D time_range the caller never sent @contract", async ({
+	test("weekly_briefing stores no time_range the caller never sent @contract", async ({
 		acolyte,
 	}, testInfo) => {
-		// New coverage. brief.py:48-49 injects `_WEEKLY_BRIEFING_DEFAULT_WINDOW`
-		// when a weekly_briefing arrives without a `time_range`, and the comment
-		// there says why: without it the Gatherer mixes months-old articles into
-		// a report titled "this week".
+		// A weekly_briefing has a seven-day default span (`default_time_range`
+		// in domain/brief.py), and a run applies it last: after an explicit
+		// `time_range` and after time wording in the request. Writing it into
+		// the stored brief would make it an explicit `time_range`, and a request
+		// that says "the past three months" would still search seven days.
 		//
-		// This is a *derived* value on a read path — the caller can never see it
-		// except by reading the report back — so it is exactly the kind of rule
-		// that decays silently. The assertion is on the literal `P7D` because the
-		// window length is the business fact, not merely "some time_range".
+		// So the brief comes back exactly as sent. The span itself is pinned
+		// where it is applied, in the gatherer's window tests.
 		const reportId = await createReport(acolyte, {
 			title: testToken(testInfo.workerIndex, "weekly-default-window"),
 			reportType: "weekly_briefing",
@@ -155,8 +154,8 @@ test.describe("scope brief round-trip", () => {
 		const read = await fetchReport(acolyte, reportId);
 		expect(read.report.scope).toMatchObject({
 			topic: "AI infrastructure trends",
-			time_range: "P7D",
 		});
+		expect(read.report.scope?.["time_range"]).toBeUndefined();
 	});
 
 	test("entities and exclude are normalised through their CSV encoding @contract", async ({
