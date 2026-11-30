@@ -7,6 +7,8 @@ on:
     branches: [main, develop]
     paths:
       - "acolyte-orchestrator/**"
+      - "compose/news-creator-ollama-stub/**"
+      - "e2e/fixtures/acolyte-orchestrator/**"
       - "scripts/lint/python.sh"
       - "scripts/altharness/internal/lang/python.go"
       - "scripts/altharness/alt-harness"
@@ -19,6 +21,8 @@ on:
     branches: [main, develop]
     paths:
       - "acolyte-orchestrator/**"
+      - "compose/news-creator-ollama-stub/**"
+      - "e2e/fixtures/acolyte-orchestrator/**"
       - "scripts/lint/python.sh"
       - "scripts/altharness/internal/lang/python.go"
       - "scripts/altharness/alt-harness"
@@ -42,7 +46,15 @@ jobs:
     with:
       working-directory: "acolyte-orchestrator"
       python-version: "3.14"
-      sparse-checkout: "acolyte-orchestrator"
+      # tests/integration/test_staging_slice_pipeline.py replays the staging
+      # slice in process: it loads the answers the LLM stub gives and the
+      # seeded corpus from their own directories, so a change to either is
+      # checked against the real graph. The test fails at collection - it does
+      # not skip - when they are absent.
+      sparse-checkout: |
+        acolyte-orchestrator
+        compose/news-creator-ollama-stub
+        e2e/fixtures/acolyte-orchestrator
       coverage-flags: "acolyte-orchestrator"
       job-type: "all"
       test-command: "pytest -v --no-cov"

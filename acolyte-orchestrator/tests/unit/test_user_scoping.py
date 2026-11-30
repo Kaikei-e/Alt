@@ -21,6 +21,7 @@ from acolyte.gen.proto.alt.acolyte.v1 import acolyte_pb2
 from acolyte.handler.connect_service import AcolyteConnectService
 from acolyte.usecase.create_report_uc import CreateReportUsecase
 from acolyte.usecase.get_report_uc import GetReportUsecase
+from acolyte.usecase.graph.nodes.writer_node import WriterNode
 from acolyte.usecase.list_reports_uc import ListReportsUsecase
 from acolyte.usecase.rerun_section_uc import RerunSectionUsecase
 from acolyte.usecase.start_run_uc import StartRunUsecase
@@ -148,7 +149,7 @@ async def test_rerun_section_scoped_to_owner() -> None:
 
     report = await repo.create_report("Owner's Report", "weekly_briefing", user_id=owner_id)
     await repo.create_section(report.report_id, "sec1", 0)
-    uc = RerunSectionUsecase(repo, llm, generation_slot=nullcontext())
+    uc = RerunSectionUsecase(repo, WriterNode(llm), MagicMock(), generation_slot=nullcontext())
 
     # Other user gets ValueError (which maps to NotFound in handler)
     with pytest.raises(ValueError, match="not found"):
@@ -215,6 +216,29 @@ async def test_get_run_status_scoped_to_owner() -> None:
             ctx=ctx_other,
         )
     assert exc_info.value.code == Code.NOT_FOUND
+
+
+@pytest.mark.asyncio
+async def test_get_run_status_reports_why_a_run_failed() -> None:
+    repo = MemoryReportGateway()
+    jobs = MemoryJobGateway()
+    owner_id = uuid4()
+    report = await repo.create_report("Owner's Report", "weekly_briefing", user_id=owner_id)
+    run = await jobs.create_run(report.report_id, 1)
+    service = AcolyteConnectService(Settings(), repo, jobs)
+    ctx = make_request_ctx("GetRunStatus", user_id=owner_id)
+    request = acolyte_pb2.GetRunStatusRequest(run_id=str(run.run_id))
+
+    pending = await service.get_run_status(request, ctx=ctx)
+    assert not pending.run.HasField("failure_code")
+    assert not pending.run.HasField("failure_message")
+
+    await jobs.fail_run(run.run_id, "insufficient_evidence", "2 of 3 required articles cleared the floor")
+    failed = await service.get_run_status(request, ctx=ctx)
+
+    assert failed.run.run_status == "failed"
+    assert failed.run.failure_code == "insufficient_evidence"
+    assert failed.run.failure_message == "2 of 3 required articles cleared the floor"
 
 
 @pytest.mark.asyncio

@@ -484,8 +484,9 @@ func TestRequirePeerProcedure_ExactPeerAllowlist(t *testing.T) {
 		"acolyte-orchestrator": {
 			allowed: []string{
 				"EnqueueNotification",
+				"GetArticleContentByID",
 			},
-			denied: []string{"ClaimNotificationBatch", "GetArticleContentByID"},
+			denied: []string{"ClaimNotificationBatch", "GetArticleContent"},
 		},
 	}
 

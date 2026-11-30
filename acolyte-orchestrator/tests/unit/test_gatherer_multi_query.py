@@ -7,10 +7,10 @@ from uuid import UUID
 
 import pytest
 
-from acolyte.gateway.memory_content_store import MemoryContentStore
-from acolyte.port.evidence_provider import ArticleHit, RecapHit
+from acolyte.port.evidence_provider import ArticleHit
 from acolyte.usecase.graph.nodes.gatherer_node import GathererNode
 from tests.conftest import TEST_USER_ID
+from tests.gatherer_deps import GATHERER_DEPS
 
 MIN_PER_SECTION_SEARCH_CALLS = 2
 
@@ -40,15 +40,6 @@ class FakeEvidence:
                 return hits
         return []
 
-    async def fetch_article_metadata(self, article_ids: list[str]) -> list:
-        return []
-
-    async def fetch_article_body(self, article_id: str) -> str:
-        return "Body."
-
-    async def search_recaps(self, query: str, *, limit: int = 10) -> list[RecapHit]:
-        return []
-
 
 @pytest.mark.asyncio
 async def test_gatherer_uses_per_section_queries() -> None:
@@ -58,8 +49,7 @@ async def test_gatherer_uses_per_section_queries() -> None:
         "chip": [ArticleHit(article_id="art-2", title="Chip Design", tags=["tech"], score=0.8)],
     }
     evidence = FakeEvidence(articles_by_query)
-    content_store = MemoryContentStore()
-    node = GathererNode(evidence, content_store=content_store)
+    node = GathererNode(evidence, **GATHERER_DEPS)
 
     state = {
         "user_id": TEST_USER_ID,
@@ -87,8 +77,7 @@ async def test_gatherer_tags_evidence_with_section_keys() -> None:
         "AI": [ArticleHit(article_id="art-1", title="AI Overview", tags=["AI"], score=0.9)],
     }
     evidence = FakeEvidence(articles_by_query)
-    content_store = MemoryContentStore()
-    node = GathererNode(evidence, content_store=content_store)
+    node = GathererNode(evidence, **GATHERER_DEPS)
 
     state = {
         "user_id": TEST_USER_ID,
@@ -118,8 +107,7 @@ async def test_gatherer_deduplicates_by_article_id() -> None:
         "tech": [shared],
     }
     evidence = FakeEvidence(articles_by_query)
-    content_store = MemoryContentStore()
-    node = GathererNode(evidence, content_store=content_store)
+    node = GathererNode(evidence, **GATHERER_DEPS)
 
     state = {
         "user_id": TEST_USER_ID,
@@ -145,8 +133,7 @@ async def test_gatherer_falls_back_to_topic_when_no_outline() -> None:
         "AI": [ArticleHit(article_id="art-1", title="AI Article", tags=["AI"], score=0.9)],
     }
     evidence = FakeEvidence(articles_by_query)
-    content_store = MemoryContentStore()
-    node = GathererNode(evidence, content_store=content_store)
+    node = GathererNode(evidence, **GATHERER_DEPS)
 
     state = {
         "user_id": TEST_USER_ID,
@@ -165,8 +152,7 @@ async def test_gatherer_falls_back_to_topic_when_no_outline() -> None:
 async def test_gatherer_empty_topic_returns_error() -> None:
     """No topic in brief should return error."""
     evidence = FakeEvidence()
-    content_store = MemoryContentStore()
-    node = GathererNode(evidence, content_store=content_store)
+    node = GathererNode(evidence, **GATHERER_DEPS)
 
     result = await node({"brief": {}})
 
@@ -184,8 +170,7 @@ async def test_gatherer_uses_faceted_queries_when_available() -> None:
         "AI": [ArticleHit(article_id="art-1", title="AI Article", tags=["AI"], score=0.9)],
     }
     evidence = FakeEvidence(articles_by_query)
-    content_store = MemoryContentStore()
-    node = GathererNode(evidence, content_store=content_store)
+    node = GathererNode(evidence, **GATHERER_DEPS)
 
     state = {
         "user_id": TEST_USER_ID,
@@ -223,8 +208,7 @@ async def test_gatherer_falls_back_to_search_queries_without_facets() -> None:
         "market": [ArticleHit(article_id="art-1", title="Market Report", tags=["market"], score=0.9)],
     }
     evidence = FakeEvidence(articles_by_query)
-    content_store = MemoryContentStore()
-    node = GathererNode(evidence, content_store=content_store)
+    node = GathererNode(evidence, **GATHERER_DEPS)
 
     state = {
         "user_id": TEST_USER_ID,
@@ -248,8 +232,7 @@ async def test_gatherer_flags_weak_facets() -> None:
         "niche": [ArticleHit(article_id="art-1", title="Niche Topic", tags=[], score=0.5)],
     }
     evidence = FakeEvidence(articles_by_query)
-    content_store = MemoryContentStore()
-    node = GathererNode(evidence, content_store=content_store)
+    node = GathererNode(evidence, **GATHERER_DEPS)
 
     state = {
         "user_id": TEST_USER_ID,
@@ -288,8 +271,7 @@ async def test_gatherer_deduplicates_across_facets() -> None:
         "GPU": [shared],
     }
     evidence = FakeEvidence(articles_by_query)
-    content_store = MemoryContentStore()
-    node = GathererNode(evidence, content_store=content_store)
+    node = GathererNode(evidence, **GATHERER_DEPS)
 
     state = {
         "user_id": TEST_USER_ID,
@@ -339,8 +321,7 @@ async def test_gatherer_propagates_language_via_facets() -> None:
         "AI": [ArticleHit(article_id="art-1", title="AI Article", tags=["AI"], score=0.9, language="ja")],
     }
     evidence = FakeEvidence(articles_by_query)
-    content_store = MemoryContentStore()
-    node = GathererNode(evidence, content_store=content_store)
+    node = GathererNode(evidence, **GATHERER_DEPS)
 
     state = {
         "user_id": TEST_USER_ID,
@@ -376,8 +357,7 @@ async def test_gatherer_propagates_language_via_legacy_queries() -> None:
         "market": [ArticleHit(article_id="art-1", title="Market Report", tags=["market"], score=0.9, language="en")],
     }
     evidence = FakeEvidence(articles_by_query)
-    content_store = MemoryContentStore()
-    node = GathererNode(evidence, content_store=content_store)
+    node = GathererNode(evidence, **GATHERER_DEPS)
 
     state = {
         "user_id": TEST_USER_ID,
@@ -396,8 +376,7 @@ async def test_gatherer_propagates_language_via_legacy_queries() -> None:
 async def test_gatherer_synthesis_only_sections_skip_search() -> None:
     """Sections with empty query_facets (synthesis_only) do not trigger search."""
     evidence = FakeEvidence()
-    content_store = MemoryContentStore()
-    node = GathererNode(evidence, content_store=content_store)
+    node = GathererNode(evidence, **GATHERER_DEPS)
 
     state = {
         "user_id": TEST_USER_ID,

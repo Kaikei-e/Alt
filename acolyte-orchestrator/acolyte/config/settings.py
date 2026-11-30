@@ -11,8 +11,41 @@ from uuid import UUID
 from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-from pydantic import AliasChoices, Field
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings
+
+
+class DataHubConfigError(RuntimeError):
+    """The alt-data-hub client cannot be configured; raised at startup."""
+
+    @classmethod
+    def url_missing(cls) -> DataHubConfigError:
+        return cls(
+            "DATAHUB_URL is required: report generation reads article bodies from alt-data-hub "
+            "(e.g. https://alt-data-hub:9443)"
+        )
+
+    @classmethod
+    def unset(cls, env_name: str) -> DataHubConfigError:
+        return cls(f"alt-data-hub client requires {env_name} to be set")
+
+
+class InvalidRerankUrlError(ValueError):
+    """RERANK_URL is not an http(s) URL."""
+
+    def __init__(self, value: str) -> None:
+        super().__init__(f"RERANK_URL must be an http(s) URL such as https://news-creator:9443, got {value!r}")
+
+
+@dataclass(frozen=True, slots=True)
+class DataHubConfig:
+    """Connection material for the alt-data-hub client, validated once at startup."""
+
+    datahub_url: str
+    cert_file: str
+    key_file: str
+    ca_file: str
+    timeout_ms: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,6 +123,20 @@ class Settings(BaseSettings):
     paragraph_num_predict_conclusion: int = 1500
     paragraph_num_predict_es: int = 600
 
+    # Claim bundles and paragraph prompts
+    claim_max_quotes: int = 3
+    claim_fact_min_overlap: float = 0.4
+    subject_max_chars: int = 40
+    original_quote_max_chars: int = 40
+    analysis_chars_per_quote_min: int = 100
+    analysis_chars_per_quote_max: int = 200
+    conclusion_chars_per_source_claim_min: int = 40
+    conclusion_chars_per_source_claim_max: int = 80
+    es_max_sentences: int = 3
+    es_max_input_claims: int = 8
+    # Critic: shortest acceptable section, as a share of the lower length targets of its claims
+    section_min_length_ratio: float = Field(default=0.5, gt=0, le=1)
+
     # Fact normalization
     fact_num_predict: int = 512
     max_facts_total: int = 20
@@ -114,9 +161,49 @@ class Settings(BaseSettings):
     inbound_tls_key_file: str = ""
     inbound_tls_ca_file: str = ""
 
-    # Content store — bounded LRU cache for article bodies (process-global,
-    # shared across every run; see MemoryContentStore docstring).
-    content_store_max_size: int = 2000
+    # Article body read from alt-data-hub, per curated article.
+    article_body_max_chars: int = Field(default=12000, gt=0)
+    article_fetch_concurrency: int = Field(default=4, gt=0)
+
+    # Quote candidates: a sentence is quotable only if it fits max chars, is not
+    # symbol/markup heavy, and is not a short lead-in with no number or name.
+    quote_max_chars: int = Field(default=300, gt=0)
+    quote_max_symbol_ratio: float = Field(default=0.2, ge=0, le=1)
+    quote_preamble_max_chars: int = Field(default=40, gt=0)
+    # Lower bounds on non-punctuation characters: one for any quote, a stricter
+    # one for sentences chosen by position alone (no relevance to the query).
+    quote_min_chars: int = Field(default=8, gt=0)
+    quote_fallback_min_chars: int = Field(default=20, gt=0)
+
+    # Relevance gate. The cross-encoder scores each candidate (title + search
+    # snippet) against the request subject on a 0..1 scale; a candidate under
+    # the floor is dropped, and a run with fewer survivors than the minimum is
+    # failed before anything is written. Defaults are unmeasured and low.
+    rerank_score_floor: float = Field(default=0.05, ge=0, le=1)
+    min_relevant_evidence: int = Field(default=3, gt=0)
+    curator_max_evidence: int = Field(default=10, gt=0)
+    # The rerank endpoint runs a CPU cross-encoder on one thread (about a second per
+    # 300-character candidate), so requests are small, sequential across runs and
+    # bounded in number. ``rerank_timeout_s`` is per request and starts once the
+    # request holds its slot.
+    rerank_url: str = "https://news-creator:9443"
+    rerank_timeout_s: float = Field(default=60.0, gt=0)
+    rerank_batch_size: int = Field(default=8, ge=1, le=16)
+    rerank_candidate_max_chars: int = Field(default=300, gt=0)
+    rerank_max_concurrency: int = Field(default=1, ge=1)
+    rerank_max_candidates: int = Field(default=60, gt=0)
+    rerank_query_max_chars: int = Field(default=4096, gt=0, le=4096)
+
+    # Span used for "直近" / "最近" / "recent" / "latest" when the request gives no number.
+    recent_window_days: int = Field(default=30, gt=0)
+    # Where a day, week, month or year starts when a request says "今日" or "先月".
+    time_window_utc_offset_hours: int = Field(default=9, ge=-12, le=14)
+    # A window taken from the request wording is never shorter than this ("今日" just after midnight).
+    time_window_min_hours: int = Field(default=24, gt=0)
+    # "今月" / "this month" reaches back at least this many days, so the first days of a month do not leave an empty window.
+    time_window_month_min_days: int = Field(default=7, gt=0)
+    # Same for "今年" / "this year" and the fiscal year ("今年度").
+    time_window_year_min_days: int = Field(default=30, gt=0)
 
     # Language quota applied by Curator after LLM ranking.
     # Format: {"<bcp47_short>": <min_share_0_to_1>}; 0.0 disables enforcement.
@@ -141,6 +228,8 @@ class Settings(BaseSettings):
     # backlog, and a relay without a producer has nothing to forward.
     notifications_enabled: bool = False
     datahub_url: str = ""
+    # Per-call timeout of the alt-data-hub client (article text reads and notification enqueues).
+    datahub_timeout_ms: int = Field(default=30_000, gt=0)
     notification_relay_interval_seconds: float = 5.0
     notification_relay_batch_size: int = 20
     # A report-ready ping nobody delivered within a day is not worth waking a
@@ -182,6 +271,14 @@ class Settings(BaseSettings):
     )
 
     model_config = {"env_prefix": "", "case_sensitive": False}
+
+    @field_validator("rerank_url")
+    @classmethod
+    def _rerank_url_is_http(cls, value: str) -> str:
+        parsed = urlparse(value)
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            raise InvalidRerankUrlError(value)
+        return value.rstrip("/")
 
     def resolve_backend_token_verify_key(self) -> Ed25519PublicKey | None:
         """Load the Ed25519 public key that verifies the backend token.
@@ -284,6 +381,25 @@ class Settings(BaseSettings):
                 ) from exc
             mapping[k_uuid] = v_uuid
         return mapping
+
+    def resolve_datahub_config(self) -> DataHubConfig:
+        """Report generation reads article bodies from alt-data-hub, so this is never optional."""
+        if not self.datahub_url:
+            raise DataHubConfigError.url_missing()
+        for env_name, value in (
+            ("MTLS_CERT_FILE", self.mtls_cert_file),
+            ("MTLS_KEY_FILE", self.mtls_key_file),
+            ("MTLS_CA_FILE", self.mtls_ca_file),
+        ):
+            if not value:
+                raise DataHubConfigError.unset(env_name)
+        return DataHubConfig(
+            datahub_url=self.datahub_url.rstrip("/"),
+            cert_file=self.mtls_cert_file,
+            key_file=self.mtls_key_file,
+            ca_file=self.mtls_ca_file,
+            timeout_ms=self.datahub_timeout_ms,
+        )
 
     def resolve_notification_relay_config(self) -> NotificationRelayConfig | None:
         """Validate the relay configuration, or explain exactly what is missing.

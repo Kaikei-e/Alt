@@ -46,10 +46,10 @@ export const P = {
 /**
  * The topic the seeded Meilisearch corpus actually answers to.
  *
- * `e2e/fixtures/search-indexer/seed-docs.json` carries four "AI infrastructure
- * trends…" documents; the gatherer node queries search-indexer with the brief's
- * topic, so using anything else here would silently exercise the empty-evidence
- * branch of the pipeline instead of the one production takes.
+ * `e2e/fixtures/acolyte-orchestrator/seed-docs.json` carries six "AI
+ * infrastructure trends…" articles of the test user; the gatherer node queries
+ * search-indexer with the brief's topic, so using anything else here would end
+ * the run as `insufficient_evidence` instead of exercising the pipeline.
  */
 export const EVIDENCE_TOPIC = "AI infrastructure trends";
 
@@ -223,12 +223,19 @@ export const test = base.extend<Record<never, never>, WorkerFixtures>({
 			if (terminal.run.runStatus !== "succeeded") {
 				// Fail here rather than letting five downstream assertions each
 				// report a missing `sections` array. The failure code is the
-				// only thing that says *which* node gave up, so it goes in the
-				// message: `no_evidence` means search-indexer returned nothing
-				// (check the Meilisearch seed in global setup), `no_content`
-				// means the hydrator/compressor chain produced nothing
-				// groundable, `pipeline_crashed` means an exception escaped
-				// (see report_graph and the orchestrator container log).
+				// only thing that says *which* step gave up, so it goes in the
+				// message: `no_evidence` means the search failed or found
+				// nothing (check the Meilisearch seed in global setup),
+				// `insufficient_evidence` means fewer than three seeded articles
+				// cleared the rerank floor (check the stub's /v1/rerank),
+				// `rerank_failed` means the stub's /v1/rerank errored,
+				// `evidence_hydrate_failed` means acolyte-datahub-stub returned
+				// no text (check its peer, mTLS and article ids), `no_content`
+				// means the quote pipeline produced nothing groundable,
+				// `quality_gate_failed` means the stub's answer for a writer
+				// prompt was empty or uncited (check deterministic_answers.py),
+				// `pipeline_crashed` means an exception escaped (see the
+				// orchestrator container log).
 				throw new Error(
 					`seeding a completed run failed: run ${runId} for report ${reportId} ` +
 						`ended as "${terminal.run.runStatus}" ` +

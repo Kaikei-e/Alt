@@ -18,8 +18,14 @@ from acolyte.gen.proto.alt.acolyte.v1 import acolyte_pb2
 from acolyte.infra.user_identity import current_user_id, current_user_jwt, get_acting_user_id
 from acolyte.usecase.create_report_uc import CreateReportUsecase
 from acolyte.usecase.get_report_uc import GetReportUsecase
+from acolyte.usecase.graph.nodes.writer_node import WriterNode
 from acolyte.usecase.list_reports_uc import ListReportsUsecase
-from acolyte.usecase.rerun_section_uc import RerunRejectedError, RerunSectionUsecase
+from acolyte.usecase.rerun_section_uc import (
+    RerunQualityError,
+    RerunRejectedError,
+    RerunSectionUsecase,
+    RerunStateUnavailableError,
+)
 from acolyte.usecase.start_run_uc import StartRunRejectedError, StartRunUsecase
 
 if TYPE_CHECKING:
@@ -32,6 +38,7 @@ if TYPE_CHECKING:
     from acolyte.port.job_queue import JobQueuePort
     from acolyte.port.llm_provider import LLMProviderPort
     from acolyte.port.report_repository import ReportRepositoryPort
+    from acolyte.port.run_state import RunStatePort
 
 logger = structlog.get_logger(__name__)
 
@@ -39,6 +46,7 @@ logger = structlog.get_logger(__name__)
 # settings-driven — this bounds in-process resource usage (LLM/DB
 # connections), not a business-tunable knob.
 _MAX_CONCURRENT_RUNS = 4
+_PIPELINE_CRASHED_MESSAGE = "The report pipeline stopped unexpectedly."
 
 
 class AcolyteConnectService:
@@ -57,8 +65,13 @@ class AcolyteConnectService:
         self._jobs = job_queue
         self._graph = graph
         self._llm = llm
+        self._run_state: RunStatePort | None = None
         self._background_tasks: set[asyncio.Task[None]] = set()
         self._run_semaphore = asyncio.Semaphore(_MAX_CONCURRENT_RUNS)
+
+    def set_run_state(self, run_state: RunStatePort) -> None:
+        """Inject the store a section rerun reads its claims and sources from."""
+        self._run_state = run_state
 
     def set_graph(self, graph: CompiledStateGraph) -> None:
         """Inject the compiled LangGraph at startup time."""
@@ -79,10 +92,15 @@ class AcolyteConnectService:
         user_id = get_acting_user_id(ctx)
         if user_id is None:
             raise ConnectError(Code.UNAUTHENTICATED, "acting user is required")
-        report = await CreateReportUsecase(self._repo).execute(request.title, request.report_type, user_id=user_id)
         scope = dict(request.scope) if request.scope else {}
+        brief: ReportBrief | None = None
         if scope.get("topic"):
-            brief = ReportBrief.from_scope(scope, request.report_type)
+            try:
+                brief = ReportBrief.from_scope(scope, request.report_type)
+            except ValueError as e:
+                raise ConnectError(Code.INVALID_ARGUMENT, str(e)) from e
+        report = await CreateReportUsecase(self._repo).execute(request.title, request.report_type, user_id=user_id)
+        if brief is not None:
             await self._repo.create_brief(report.report_id, brief)
         return acolyte_pb2.CreateReportResponse(report_id=str(report.report_id))
 
@@ -447,7 +465,7 @@ class AcolyteConnectService:
             logger.exception("Pipeline crashed", report_id=report_id, run_id=run_id, error=str(exc))
             if self._jobs is not None:
                 try:
-                    await self._jobs.fail_run(UUID(run_id), "pipeline_crashed", str(exc))
+                    await self._jobs.fail_run(UUID(run_id), "pipeline_crashed", _PIPELINE_CRASHED_MESSAGE)
                 except Exception as mark_exc:
                     logger.exception(
                         "Failed to mark run failed after crash",
@@ -480,6 +498,8 @@ class AcolyteConnectService:
                 report_id=str(run.report_id),
                 target_version_no=run.target_version_no,
                 run_status=run.run_status,
+                failure_code=run.failure_code,
+                failure_message=run.failure_message,
             ),
         )
 
@@ -509,6 +529,8 @@ class AcolyteConnectService:
     ) -> acolyte_pb2.RerunSectionResponse:
         if self._llm is None:
             raise ConnectError(Code.UNIMPLEMENTED, "LLM provider not configured")
+        if self._run_state is None:
+            raise ConnectError(Code.UNIMPLEMENTED, "Run state store not configured")
         if not request.section_key:
             raise ConnectError(Code.INVALID_ARGUMENT, "section_key is required")
 
@@ -520,7 +542,12 @@ class AcolyteConnectService:
         except ValueError as e:
             raise ConnectError(Code.INVALID_ARGUMENT, f"Invalid report_id: {e}") from e
 
-        uc = RerunSectionUsecase(self._repo, self._llm, generation_slot=self._run_semaphore)
+        uc = RerunSectionUsecase(
+            self._repo,
+            WriterNode(self._llm, settings=self._settings),
+            self._run_state,
+            generation_slot=self._run_semaphore,
+        )
         try:
             await uc.execute(rid, request.section_key, user_id=user_id)
         except ValueError as e:
@@ -535,6 +562,11 @@ class AcolyteConnectService:
             # to the handler below would return INTERNAL and log a traceback
             # into the error-rate SLI. delete_report answers the identical
             # has_active_run check the same way.
+            raise ConnectError(Code.FAILED_PRECONDITION, str(e)) from e
+        except (RerunStateUnavailableError, RerunQualityError) as e:
+            # Expected refusals, not faults: the latest successful run's state
+            # is gone, or the regenerated section failed the content gate and
+            # nothing was persisted. Surface the reason to the caller.
             raise ConnectError(Code.FAILED_PRECONDITION, str(e)) from e
         except Exception as exc:
             # Last-line visibility so a 500 still ships a traceback to

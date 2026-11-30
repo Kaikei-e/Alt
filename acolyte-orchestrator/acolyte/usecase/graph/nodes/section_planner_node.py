@@ -10,8 +10,12 @@ from typing import TYPE_CHECKING
 
 import structlog
 
+from acolyte.config.settings import Settings
 from acolyte.domain.claim import ClaimPlannerOutput
+from acolyte.domain.claim_assignment import assign_claim_evidence
+from acolyte.domain.claim_synthesis import derive_source_claim_ids, group_analysis_claims, select_summary_claims
 from acolyte.domain.prompt_safety import escape_xml_delimiters, neutralize_evidence_line
+from acolyte.domain.report_subject import derive_subject
 from acolyte.port.llm_provider import LLMMode
 from acolyte.usecase.graph.xml_parse import (
     confidence_to_score,
@@ -25,25 +29,37 @@ if TYPE_CHECKING:
 
 logger = structlog.get_logger(__name__)
 
-_MAX_SAME_SOURCE_SYNTHESIS_CLAIMS = 2
-
 SECTION_PLANNER_PROMPT = """You are a claim planner for report section "{title}".
 Topic: {topic}
 
 Available facts from evidence:
 {facts_block}
 
-Plan up to {max_claims} claims for this section. Each claim must be grounded in evidence.
+Plan up to {max_claims} claims for this section. Each claim is an evidence bundle: group the facts that
+make the same point into one claim, and cite every source that supports it.
+- Prefer points supported by more than one source over points supported by a single source.
+- Use each fact in exactly one claim: do not use the same quote (fact) in more than one claim.
+  The same article may support different claims with different facts.
+- Give a claim up to {max_quotes} supporting quotes, each copied verbatim from the facts above.
 {contract_instructions}
 Wrap your response in <section_plan> tags:
 <section_plan>
   <reasoning>your claim planning strategy</reasoning>
   <claim>
-    <text>specific claim grounded in evidence</text>
+    <text>one point stated across its sources, grounded in evidence</text>
     <claim_type>factual</claim_type>
     <evidence_id>src_1</evidence_id>
-    <supporting_quote>verbatim quote from evidence</supporting_quote>
+    <evidence_id>src_2</evidence_id>
+    <supporting_quote>verbatim quote from src_1</supporting_quote>
+    <supporting_quote>verbatim quote from src_2</supporting_quote>
     <numeric_fact>42%</numeric_fact>
+    <must_cite>true</must_cite>
+  </claim>
+  <claim>
+    <text>a different point supported by other facts</text>
+    <claim_type>factual</claim_type>
+    <evidence_id>src_3</evidence_id>
+    <supporting_quote>verbatim quote from src_3</supporting_quote>
     <must_cite>true</must_cite>
   </claim>
 </section_plan>
@@ -53,18 +69,17 @@ Output ONLY the <section_plan> block."""
 CONCLUSION_PLANNER_PROMPT = """You are a synthesis planner for the conclusion section "{title}".
 
 <data>
-<topic>{topic}</topic>
-<analysis_findings>
+{subject_block}<analysis_findings>
 {claims_block}
 </analysis_findings>
 </data>
 
 Steps:
-1. Review all analysis findings above
-2. Create 3-5 synthesis points that integrate 2+ findings each
+1. Review all analysis findings above; each has an id in square brackets
+2. Create 3-5 synthesis points that each integrate 2 or more findings, using every finding at most once
 3. Do NOT restate any single finding — combine and synthesize
-4. Focus on: implications, risks, priorities, and recommended actions
-5. Set claim_type to "synthesis" for every point
+4. Focus on implications, outlook, and open questions across the findings; add a recommendation only when the findings state one
+5. Set claim_type to "synthesis" for every point and name the integrated findings with <source_claim>
 
 Wrap your response in <section_plan> tags:
 <section_plan>
@@ -72,31 +87,8 @@ Wrap your response in <section_plan> tags:
   <claim>
     <text>synthesized conclusion point</text>
     <claim_type>synthesis</claim_type>
-    <evidence_id>src_1</evidence_id>
-    <must_cite>true</must_cite>
-  </claim>
-</section_plan>
-
-Output ONLY the <section_plan> block."""
-
-ES_PLANNER_PROMPT = """You are a summary planner for the executive summary "{title}".
-Topic: {topic}
-
-Key findings from all report sections:
-{claims_block}
-
-Select the 1-2 strongest claims from each section. Rules:
-- claim_type MUST be "synthesis" for every claim
-- Prefer claims with numeric_facts when available
-- Must include at least one claim with numeric data if available
-
-Wrap your response in <section_plan> tags:
-<section_plan>
-  <reasoning>your selection strategy</reasoning>
-  <claim>
-    <text>key finding summary</text>
-    <claim_type>synthesis</claim_type>
-    <evidence_id>src_1</evidence_id>
+    <source_claim>analysis-1</source_claim>
+    <source_claim>analysis-2</source_claim>
     <must_cite>true</must_cite>
   </claim>
 </section_plan>
@@ -155,7 +147,8 @@ def _format_analysis_claims(claims: list[dict]) -> str:
         return "No analysis claims available."
     lines = []
     for i, claim in enumerate(claims, 1):
-        line = f"{i}. [{claim.get('claim_type', 'factual')}] {escape_xml_delimiters(str(claim.get('claim', '')))}"
+        claim_ref = f"[{claim['claim_id']}] " if claim.get("claim_id") else ""
+        line = f"{i}. {claim_ref}[{claim.get('claim_type', 'factual')}] {escape_xml_delimiters(str(claim.get('claim', '')))}"
         for q in claim.get("supporting_quotes", []):
             line += f'\n   Quote: "{escape_xml_delimiters(str(q))}"'
         eids = claim.get("evidence_ids", [])
@@ -173,18 +166,6 @@ def _collect_analysis_claims(
     analysis_keys = {s.get("key", "") for s in outline if s.get("section_role") == "analysis"}
     claims: list[dict] = []
     for key in analysis_keys:
-        claims.extend(claim_plans.get(key, []))
-    return claims
-
-
-def _collect_all_accepted_claims(
-    claim_plans: dict[str, list[dict]],
-    outline: list[dict],
-) -> list[dict]:
-    """Collect claims from ALL non-ES sections for executive summary input."""
-    non_es_keys = {s.get("key", "") for s in outline if s.get("section_role") != "executive_summary"}
-    claims: list[dict] = []
-    for key in non_es_keys:
         claims.extend(claim_plans.get(key, []))
     return claims
 
@@ -213,20 +194,6 @@ def _rank_facts_for_synthesis(facts: list[dict]) -> list[dict]:
     return [f for _, f in scored]
 
 
-def _topic_overview_claim(topic: str, *, prefix: str) -> dict:
-    """Create a minimal topic-based claim as last-resort fallback."""
-    return {
-        "claim_id": f"{prefix}-topic-1",
-        "claim": f"{topic} の概要",
-        "claim_type": "synthesis",
-        "evidence_ids": [],
-        "supporting_quotes": [],
-        "numeric_facts": [],
-        "novelty_against": [],
-        "must_cite": False,
-    }
-
-
 def _fact_to_synthesis_claim(fact: dict, *, claim_id: str = "") -> dict:
     """Convert an extracted fact into a synthesis claim dict."""
     quote = fact.get("quote", fact.get("verbatim_quote", ""))
@@ -242,63 +209,31 @@ def _fact_to_synthesis_claim(fact: dict, *, claim_id: str = "") -> dict:
     }
 
 
-def _claims_to_synthesis(claims: list[dict], *, max_claims: int = 5, prefix: str = "") -> list[dict]:
-    """Convert existing claims into synthesis claims for conclusion/ES."""
-    result: list[dict] = []
-    seen_sources: set[str] = set()
-    # Prefer claims with numeric_facts and diverse sources
-    with_numeric = [c for c in claims if c.get("numeric_facts")]
-    without_numeric = [c for c in claims if not c.get("numeric_facts")]
+def _deterministic_analysis_claims(extracted_facts: list[dict], *, max_claims: int = 7) -> list[dict]:
+    """Deterministic fallback for the analysis section: one factual claim per fact.
 
-    for claim in with_numeric + without_numeric:
-        if len(result) >= max_claims:
-            break
-        eids = set(claim.get("evidence_ids", []))
-        # Prefer diverse sources
-        is_diverse = bool(eids - seen_sources)
-        if not is_diverse and len(result) >= _MAX_SAME_SOURCE_SYNTHESIS_CLAIMS:
-            continue
-        seen_sources.update(eids)
-        result.append(
-            {
-                "claim_id": f"{prefix}-synth-{len(result) + 1}" if prefix else claim.get("claim_id", ""),
-                "claim": claim.get("claim", ""),
-                "claim_type": "synthesis",
-                "evidence_ids": claim.get("evidence_ids", []),
-                "supporting_quotes": claim.get("supporting_quotes", []),
-                "numeric_facts": claim.get("numeric_facts", []),
-                "novelty_against": claim.get("novelty_against", []),
-                "must_cite": True,
-            }
-        )
-    return result
-
-
-def _deterministic_analysis_claims(
-    extracted_facts: list[dict],
-    *,
-    max_claims: int = 7,
-) -> list[dict]:
-    """Deterministic fallback for the analysis section.
-
-    The analysis section originally had no post-LLM safety net (unlike
-    ``conclusion`` / ``executive_summary``), so a malformed ``section_plan``
-    XML from Gemma 4 silently produced an empty analysis body downstream.
-    When extracted facts exist for the section, rank them (numeric first,
-    then source diversity, then confidence) and convert each into a factual
-    claim. Returns an empty list when there are no facts — invention is
-    not our job.
+    A malformed ``section_plan`` XML from Gemma 4 would otherwise leave the
+    analysis body empty. Facts are ranked (numeric first, then source
+    diversity, then confidence) and taken round-robin across sources up to
+    ``max_claims``, so no fact backs two claims. Returns an empty list when there
+    are no facts — invention is not our job.
     """
-    if not extracted_facts:
-        return []
+    by_source: dict[str, list[dict]] = {}
+    for fact in _rank_facts_for_synthesis(extracted_facts):
+        by_source.setdefault(str(fact.get("source_id", "")), []).append(fact)
+    queues = list(by_source.values())
 
-    ranked = _rank_facts_for_synthesis(extracted_facts)
+    picked: list[dict] = []
+    while len(picked) < max_claims and any(queues):
+        for queue in queues:
+            if queue and len(picked) < max_claims:
+                picked.append(queue.pop(0))
+
     result: list[dict] = []
-    for i, fact in enumerate(ranked[:max_claims], 1):
+    for i, fact in enumerate(picked, 1):
         claim = _fact_to_synthesis_claim(fact, claim_id=f"analysis-fallback-{i}")
-        # Analysis claims remain ``factual`` — synthesis is the
-        # conclusion's responsibility, not ours.
         claim["claim_type"] = "factual"
+        claim["quote_source_ids"] = [str(fact.get("source_id", ""))] * len(claim["supporting_quotes"])
         result.append(claim)
     return result
 
@@ -312,11 +247,11 @@ def _deterministic_conclusion_claims(
 ) -> list[dict]:
     """Deterministic fallback for conclusion: synthesis from analysis claims or facts.
 
-    Priority: analysis_claims → extracted_facts → topic overview.
+    Priority: analysis_claims → extracted_facts; empty when neither exists.
     Ranking: numeric_facts → source diversity → confidence.
     """
     if analysis_claims:
-        return _claims_to_synthesis(analysis_claims, max_claims=max_claims, prefix="conclusion")
+        return group_analysis_claims(analysis_claims, section_key="conclusion", max_claims=max_claims)
 
     if extracted_facts:
         ranked = _rank_facts_for_synthesis(extracted_facts)
@@ -324,9 +259,6 @@ def _deterministic_conclusion_claims(
             _fact_to_synthesis_claim(f, claim_id=f"conclusion-synth-{i + 1}") for i, f in enumerate(ranked[:max_claims])
         ]
 
-    # Last-resort: topic-based claim to prevent empty body
-    if topic:
-        return [_topic_overview_claim(topic, prefix="conclusion")]
     return []
 
 
@@ -337,32 +269,27 @@ def _deterministic_es_claims(
     max_claims: int = 3,
     topic: str = "",
 ) -> list[dict]:
-    """Deterministic fallback for ES: pick top claims from all sections or facts.
+    """Executive-summary claim plan: top claims from all sections, or facts.
 
-    Priority: existing claim_plans → extracted_facts → topic overview.
+    The writer rebuilds the summary input from accepted claims; this plan only
+    guarantees the section never has zero claims while evidence exists.
     Ranking: numeric_facts → source diversity.
     """
-    # Flatten all claims from all sections
-    flat_claims: list[dict] = []
-    for claims in all_claims.values():
-        flat_claims.extend(claims)
-
-    if flat_claims:
-        return _claims_to_synthesis(flat_claims, max_claims=max_claims, prefix="es")
+    flat = select_summary_claims([claims for claims in all_claims.values() if claims], limit=max_claims)
+    if flat:
+        return [{**c, "claim_type": "synthesis", "must_cite": True} for c in flat]
 
     if extracted_facts:
         ranked = _rank_facts_for_synthesis(extracted_facts)
         return [_fact_to_synthesis_claim(f, claim_id=f"es-synth-{i + 1}") for i, f in enumerate(ranked[:max_claims])]
 
-    # Last-resort: topic-based claim to prevent empty body
-    if topic:
-        return [_topic_overview_claim(topic, prefix="es")]
     return []
 
 
 class SectionPlannerNode:
-    def __init__(self, llm: LLMProviderPort) -> None:
+    def __init__(self, llm: LLMProviderPort, *, settings: Settings | None = None) -> None:
         self._llm = llm
+        self._settings = settings or Settings()
 
     async def __call__(self, state: ReportGenerationState) -> dict:  # noqa: PLR0912, PLR0915 — LangGraph node orchestration, splitting would obscure the single control-flow narrative
         outline = state.get("outline", [])
@@ -370,8 +297,10 @@ class SectionPlannerNode:
         extracted_facts = state.get("extracted_facts", [])
         brief = state.get("brief") or state.get("scope") or {}
         topic = brief.get("topic", "")
+        subject = derive_subject(topic, max_chars=self._settings.subject_max_chars)
 
         claim_plans: dict[str, list[dict]] = {}
+        planned_synthesis: dict[str, list[dict]] = {}
 
         # Process ES last so it can use accepted claims from all other sections
         non_es = [s for s in outline if s.get("section_role") != "executive_summary"]
@@ -383,36 +312,29 @@ class SectionPlannerNode:
             section_role = section.get("section_role", "general")
             safe_title = neutralize_evidence_line(str(title))
             safe_topic = neutralize_evidence_line(str(topic))
+            analysis_claims: list[dict] = []
+            section_facts: list[dict] = []
 
             if section_role == "executive_summary":
-                # ES uses accepted claims from ALL other sections
-                all_claims = _collect_all_accepted_claims(claim_plans, outline)
-                if not all_claims:
-                    # Deterministic fallback: use claim_plans or extracted_facts
-                    fallback_claims = _deterministic_es_claims(claim_plans, extracted_facts, topic=topic)
-                    if fallback_claims:
-                        logger.info("ES using deterministic fallback", claim_count=len(fallback_claims))
-                        claim_plans[key] = fallback_claims
-                    else:
-                        logger.warning("No claims or facts for ES", section_key=key)
-                        claim_plans[key] = []
-                    continue
-
-                claims_block = _format_analysis_claims(all_claims)
-                prompt = ES_PLANNER_PROMPT.format(
-                    title=safe_title,
-                    topic=safe_topic,
-                    claims_block=claims_block,
+                es_claims = _deterministic_es_claims(
+                    claim_plans,
+                    extracted_facts,
+                    max_claims=self._settings.es_max_input_claims,
+                    topic=subject,
                 )
-            elif section_role == "conclusion":
+                logger.info("ES claim plan built deterministically", claim_count=len(es_claims))
+                claim_plans[key] = es_claims
+                continue
+            if section_role == "conclusion":
                 # Conclusion uses analysis claims as input, not raw facts
                 analysis_claims = _collect_analysis_claims(claim_plans, outline)
                 if not analysis_claims:
                     # Deterministic fallback: use extracted_facts
-                    fallback_claims = _deterministic_conclusion_claims([], extracted_facts, topic=topic)
+                    fallback_claims = _deterministic_conclusion_claims([], extracted_facts, topic=subject)
                     if fallback_claims:
                         logger.info("Conclusion using deterministic fallback", claim_count=len(fallback_claims))
                         claim_plans[key] = fallback_claims
+                        planned_synthesis[key] = fallback_claims
                     else:
                         logger.warning("No analysis claims or facts for conclusion", section_key=key)
                         claim_plans[key] = []
@@ -421,7 +343,7 @@ class SectionPlannerNode:
                 claims_block = _format_analysis_claims(analysis_claims)
                 prompt = CONCLUSION_PLANNER_PROMPT.format(
                     title=safe_title,
-                    topic=safe_topic,
+                    subject_block=f"<subject>{neutralize_evidence_line(subject)}</subject>\n" if subject else "",
                     claims_block=claims_block,
                 )
             else:
@@ -444,6 +366,7 @@ class SectionPlannerNode:
                     topic=safe_topic,
                     facts_block=facts_block,
                     max_claims=max_claims,
+                    max_quotes=self._settings.claim_max_quotes,
                     contract_instructions=contract_instructions,
                 )
 
@@ -465,6 +388,16 @@ class SectionPlannerNode:
             )
 
             claim_dicts = [c.model_dump() for c in result.claims]
+            if section_role == "conclusion":
+                for cd in claim_dicts:
+                    cd["source_claim_ids"] = derive_source_claim_ids(cd, analysis_claims)
+            else:
+                claim_dicts = assign_claim_evidence(
+                    claim_dicts,
+                    section_facts,
+                    max_quotes=self._settings.claim_max_quotes,
+                    min_overlap=self._settings.claim_fact_min_overlap,
+                )
             for i, cd in enumerate(claim_dicts, 1):
                 cd["claim_id"] = f"{key}-{i}"
 
@@ -474,9 +407,7 @@ class SectionPlannerNode:
             if not claim_dicts:
                 if section_role == "conclusion":
                     analysis_claims = _collect_analysis_claims(claim_plans, outline)
-                    claim_dicts = _deterministic_conclusion_claims(analysis_claims, extracted_facts, topic=topic)
-                elif section_role == "executive_summary":
-                    claim_dicts = _deterministic_es_claims(claim_plans, extracted_facts, topic=topic)
+                    claim_dicts = _deterministic_conclusion_claims(analysis_claims, extracted_facts, topic=subject)
                 else:
                     section_evidence_for_fallback = curated_by_section.get(key, [])
                     fallback_evidence_ids = {item.get("id", "") for item in section_evidence_for_fallback}
@@ -487,10 +418,12 @@ class SectionPlannerNode:
                     logger.info("Post-LLM deterministic fallback", section_key=key, claim_count=len(claim_dicts))
 
             claim_plans[key] = claim_dicts
+            if section_role == "conclusion":
+                planned_synthesis[key] = claim_dicts
 
         logger.info(
             "Section planner completed",
             sections_planned=len(claim_plans),
             total_claims=sum(len(v) for v in claim_plans.values()),
         )
-        return {"claim_plans": claim_plans}
+        return {"claim_plans": claim_plans, "planned_synthesis_claims": planned_synthesis}

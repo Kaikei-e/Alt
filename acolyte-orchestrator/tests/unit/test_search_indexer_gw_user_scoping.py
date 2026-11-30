@@ -11,7 +11,6 @@ import jwt
 import pytest
 
 from acolyte.config.settings import Settings
-from acolyte.gateway.memory_content_store import MemoryContentStore
 from acolyte.gateway.search_indexer_gw import SearchIndexerGateway
 from acolyte.infra.user_identity import current_user_jwt
 from acolyte.port.evidence_provider import EvidenceStatusError
@@ -22,13 +21,8 @@ def settings() -> Settings:
     return Settings(search_indexer_url="http://fake:9300")
 
 
-@pytest.fixture
-def content_store() -> MemoryContentStore:
-    return MemoryContentStore()
-
-
 @pytest.mark.asyncio
-async def test_search_articles_passes_explicit_user_id(settings: Settings, content_store: MemoryContentStore) -> None:
+async def test_search_articles_passes_explicit_user_id(settings: Settings) -> None:
     target_user_id = uuid4()
     captured_request: httpx.Request | None = None
 
@@ -39,7 +33,7 @@ async def test_search_articles_passes_explicit_user_id(settings: Settings, conte
 
     transport = httpx.MockTransport(handler)
     async with httpx.AsyncClient(transport=transport, base_url="http://fake:9300") as client:
-        gw = SearchIndexerGateway(client, settings, content_store)
+        gw = SearchIndexerGateway(client, settings)
         await gw.search_articles("AI trends", limit=10, user_id=target_user_id)
 
     assert captured_request is not None
@@ -49,16 +43,16 @@ async def test_search_articles_passes_explicit_user_id(settings: Settings, conte
 
 
 @pytest.mark.asyncio
-async def test_search_articles_rejects_non_uuid_user_id(settings: Settings, content_store: MemoryContentStore) -> None:
+async def test_search_articles_rejects_non_uuid_user_id(settings: Settings) -> None:
     transport = httpx.MockTransport(lambda req: httpx.Response(200, json={"query": "AI", "hits": []}))
     async with httpx.AsyncClient(transport=transport, base_url="http://fake:9300") as client:
-        gw = SearchIndexerGateway(client, settings, content_store)
+        gw = SearchIndexerGateway(client, settings)
         with pytest.raises(TypeError, match="user_id must be a UUID for article search"):
             await gw.search_articles("AI trends", limit=10, user_id="not-a-uuid")  # type: ignore[arg-type]
 
 
 @pytest.mark.asyncio
-async def test_search_articles_passes_owner_jwt_to_upstream(content_store: MemoryContentStore) -> None:
+async def test_search_articles_passes_owner_jwt_to_upstream() -> None:
     """Verify SearchIndexerGateway forwards the caller's JWT for authorization."""
     target_user_id = uuid4()
     captured_request: httpx.Request | None = None
@@ -80,7 +74,7 @@ async def test_search_articles_passes_owner_jwt_to_upstream(content_store: Memor
 
     try:
         async with httpx.AsyncClient(transport=transport, base_url="https://search-indexer:9443") as client:
-            gw = SearchIndexerGateway(client, mtls_settings, content_store)
+            gw = SearchIndexerGateway(client, mtls_settings)
             await gw.search_articles("deep learning", limit=20, user_id=target_user_id)
     finally:
         current_user_jwt.reset(token_var)
@@ -96,7 +90,7 @@ async def test_search_articles_passes_owner_jwt_to_upstream(content_store: Memor
 
 
 @pytest.mark.asyncio
-async def test_search_articles_fails_without_owner_jwt(content_store: MemoryContentStore) -> None:
+async def test_search_articles_fails_without_owner_jwt() -> None:
     """Request carries NO owner token → concrete EvidenceStatusError with status 401.
 
     The MockTransport inspects the request and returns 401 only when no
@@ -119,7 +113,7 @@ async def test_search_articles_fails_without_owner_jwt(content_store: MemoryCont
     token_var = current_user_jwt.set(None)
     try:
         async with httpx.AsyncClient(transport=transport, base_url="https://search-indexer:9443") as client:
-            gw = SearchIndexerGateway(client, mtls_settings, content_store)
+            gw = SearchIndexerGateway(client, mtls_settings)
             with pytest.raises(EvidenceStatusError) as exc_info:
                 await gw.search_articles("query", limit=10, user_id=uuid4())
     finally:
@@ -129,7 +123,7 @@ async def test_search_articles_fails_without_owner_jwt(content_store: MemoryCont
 
 
 @pytest.mark.asyncio
-async def test_outgoing_request_with_valid_owner_jwt_returns_200(content_store: MemoryContentStore) -> None:
+async def test_outgoing_request_with_valid_owner_jwt_returns_200() -> None:
     """Request WITH valid owner JWT → 200; x-alt-backend-token header captured and equals the set token."""
     owner_id = uuid4()
     test_token = jwt.encode(
@@ -152,7 +146,7 @@ async def test_outgoing_request_with_valid_owner_jwt_returns_200(content_store: 
     token_var = current_user_jwt.set(test_token)
     try:
         async with httpx.AsyncClient(transport=transport, base_url="https://search-indexer:9443") as client:
-            gw = SearchIndexerGateway(client, mtls_settings, content_store)
+            gw = SearchIndexerGateway(client, mtls_settings)
             # Must NOT raise — valid token yields 200
             hits = await gw.search_articles("query", limit=5, user_id=owner_id)
     finally:
@@ -194,14 +188,12 @@ async def test_concurrent_2_owners_no_bleed() -> None:
     transport = httpx.MockTransport(handler)
 
     async def call_as(owner_id: uuid4, token: str) -> None:  # type: ignore[valid-type]
-        cs = MemoryContentStore()
         tok_var = current_user_jwt.set(token)
         try:
             async with httpx.AsyncClient(transport=transport, base_url="https://search-indexer:9443") as client:
                 gw = SearchIndexerGateway(
                     client,
                     Settings(search_indexer_url="https://search-indexer:9443"),
-                    cs,
                 )
                 await gw.search_articles("q", limit=5, user_id=owner_id)
         finally:

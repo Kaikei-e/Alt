@@ -18,7 +18,6 @@ def test_query_facet_defaults() -> None:
     assert facet.entities == []
     assert facet.must_have_terms == []
     assert facet.optional_terms == []
-    assert facet.time_range is None
     assert facet.source_bias == "article"
 
 
@@ -30,7 +29,6 @@ def test_query_facet_roundtrip() -> None:
         entities=["NVIDIA", "AMD"],
         must_have_terms=["NVIDIA", "AMD", "GPU"],
         optional_terms=["semiconductor"],
-        time_range="2026-Q1",
         source_bias="article",
     )
     dumped = original.model_dump()
@@ -61,15 +59,16 @@ def test_decompose_with_brief_entities() -> None:
     assert "NVIDIA" in facets[0].entities
 
 
-def test_decompose_with_time_range() -> None:
-    """Brief time_range propagated to facet."""
+def test_the_time_range_is_not_part_of_a_facet_or_its_query() -> None:
+    """The window travels as search bounds; the duration string must not leak into the query text."""
     section = {"section_role": "analysis", "synthesis_only": False}
-    brief = {"topic": "AI trends", "time_range": "2026-Q1"}
+    brief = {"topic": "AI trends", "time_range": "P7D"}
 
     facets = decompose_queries(["AI adoption rates"], brief, section)
 
-    assert len(facets) == 1
-    assert facets[0].time_range == "2026-Q1"
+    assert "time_range" not in facets[0].model_dump()
+    assert "P7D" not in render_query_string(facets[0])
+    assert "P7D" not in render_query_string({"raw_query": "x", "must_have_terms": ["AI"], "time_range": "P7D"})
 
 
 def test_decompose_synthesis_only_returns_empty() -> None:

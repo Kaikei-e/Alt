@@ -63,13 +63,14 @@ async def test_supporting_quotes_carry_language_label() -> None:
     await node(state)
 
     prompt = llm.prompts[0]
-    assert "[S1][ja]" in prompt
-    assert "[S2][en]" in prompt
+    assert '<quote source="S1" lang="ja">日本語原文</quote>' in prompt
+    assert '<quote source="S2" lang="en">English original snippet</quote>' in prompt
+    assert "[en]" not in prompt.split("ルール")[0]
 
 
 @pytest.mark.asyncio
 async def test_prompt_instructs_gloss_for_en_quotes() -> None:
-    """The prompt tells the writer to gloss [en] quotes in Japanese."""
+    """The prompt tells the writer to gloss non-Japanese quotes in Japanese."""
     llm = FakeLLM()
     node = WriterNode(llm)
     state = _state_with_lang_source_map()
@@ -77,7 +78,7 @@ async def test_prompt_instructs_gloss_for_en_quotes() -> None:
     await node(state)
 
     prompt = llm.prompts[0]
-    assert "[en]" in prompt
+    assert "lang が ja 以外" in prompt
     assert "原文" in prompt
     assert "要約" in prompt or "日本語" in prompt
 
@@ -115,4 +116,4 @@ async def test_ja_only_evidence_no_gloss_language_mix() -> None:
     await node(state)
 
     prompt = llm.prompts[0]
-    assert "[S1][ja]" in prompt
+    assert '<quote source="S1" lang="ja">日本語のみ</quote>' in prompt

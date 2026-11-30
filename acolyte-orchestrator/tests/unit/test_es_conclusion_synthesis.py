@@ -23,7 +23,6 @@ from acolyte.usecase.graph.nodes.writer_node import WriterNode
 from acolyte.usecase.graph.state import PlannedClaimDict, ReportGenerationState
 
 MAX_NUMERIC_CLAIM_INDEX = 2
-MAX_PRIOR_ANALYSIS_CONTEXT_CHARS = 500
 
 
 class FakeLLM:
@@ -59,20 +58,13 @@ def _make_analysis_claims(n: int = 3) -> list[dict]:
 # ---------------------------------------------------------------------------
 
 
-def test_conclusion_claims_never_empty_even_without_input() -> None:
-    """_deterministic_conclusion_claims with both inputs empty returns ≥1 claim."""
-    result = _deterministic_conclusion_claims([], [], topic="AI semiconductor market")
-    assert len(result) >= 1
-    assert result[0]["claim_type"] == "synthesis"
-    assert result[0]["claim"]  # non-empty string
+def test_conclusion_claims_stay_empty_without_input() -> None:
+    """Nothing to conclude from: no invented overview claim."""
+    assert _deterministic_conclusion_claims([], [], topic="AI semiconductor market") == []
 
 
-def test_es_claims_never_empty_even_without_input() -> None:
-    """_deterministic_es_claims with both inputs empty returns ≥1 claim."""
-    result = _deterministic_es_claims({}, [], topic="AI semiconductor market")
-    assert len(result) >= 1
-    assert result[0]["claim_type"] == "synthesis"
-    assert result[0]["claim"]
+def test_es_claims_stay_empty_without_input() -> None:
+    assert _deterministic_es_claims({}, [], topic="AI semiconductor market") == []
 
 
 @pytest.mark.asyncio
@@ -219,8 +211,9 @@ async def test_writer_conclusion_prompt_includes_analysis_context() -> None:
     conclusion_prompts = [p for p in llm.prompts if "統合クレーム" in p or "結論" in p]
     assert len(conclusion_prompts) >= 1
     conclusion_prompt = conclusion_prompts[0]
-    assert "<prior_analysis>" in conclusion_prompt, "Conclusion prompt should include prior analysis context"
-    assert "重複" in conclusion_prompt, "Conclusion prompt should include anti-duplication instruction"
+    assert "<source_claims>" in conclusion_prompt, "Conclusion prompt should include the integrated analysis claims"
+    assert "Analysis claim 1 about market trends" in conclusion_prompt
+    assert "再掲せず" in conclusion_prompt, "Conclusion prompt should forbid restating the findings"
 
 
 @pytest.mark.asyncio
@@ -266,7 +259,7 @@ async def test_writer_conclusion_prefers_accepted_analysis_claims_over_planner_c
 
 @pytest.mark.asyncio
 async def test_writer_es_uses_llm_paragraph_generation() -> None:
-    """ES is generated via the LLM paragraph path (ES_PARAGRAPH_PROMPT), like analysis/conclusion."""
+    """ES is generated via the LLM paragraph path (ES_PROMPT), once, after the body."""
     llm = FakeLLM("ES content.")
     node = WriterNode(llm)
 
@@ -297,7 +290,7 @@ async def test_writer_es_uses_llm_paragraph_generation() -> None:
     }
 
     result = await node(state)
-    # ES now calls the LLM via ES_PARAGRAPH_PROMPT (analysis also calls it)
+    # ES calls the LLM once via ES_PROMPT (analysis also calls it)
     es_prompts = [p for p in llm.prompts if "要旨" in p or "主要な発見" in p]
     assert len(es_prompts) == 1
     # Body comes from the LLM response, not the deterministic claim concat
@@ -349,8 +342,8 @@ async def test_writer_es_uses_accepted_claims_via_llm() -> None:
 
 
 @pytest.mark.asyncio
-async def test_writer_conclusion_context_is_truncated() -> None:
-    """Analysis body injected into conclusion prompt is truncated to 500 chars."""
+async def test_writer_conclusion_prompt_carries_claims_not_analysis_body() -> None:
+    """The conclusion prompt carries the integrated claim sentences, never the analysis body."""
     llm = FakeLLM("Conclusion.")
     node = WriterNode(llm)
 
@@ -384,14 +377,8 @@ async def test_writer_conclusion_context_is_truncated() -> None:
     conclusion_prompts = [p for p in llm.prompts if "統合クレーム" in p or "結論" in p]
     assert len(conclusion_prompts) >= 1
     prompt = conclusion_prompts[0]
-    # Extract the prior_analysis content
-    if "<prior_analysis>" in prompt:
-        start = prompt.index("<prior_analysis>") + len("<prior_analysis>")
-        end = prompt.index("</prior_analysis>")
-        analysis_context = prompt[start:end]
-        assert len(analysis_context) <= MAX_PRIOR_ANALYSIS_CONTEXT_CHARS, (
-            f"Analysis context should be ≤{MAX_PRIOR_ANALYSIS_CONTEXT_CHARS} chars, got {len(analysis_context)}"
-        )
+    assert "<prior_analysis>" not in prompt
+    assert "Analysis claim 1 about market trends" in prompt
 
 
 # ---------------------------------------------------------------------------

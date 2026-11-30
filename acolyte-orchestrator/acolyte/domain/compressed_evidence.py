@@ -16,6 +16,12 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from acolyte.domain.quote_candidate import is_quotable, is_quotable_as_fallback
+
+if TYPE_CHECKING:
+    from acolyte.domain.quote_candidate import QuoteCandidatePolicy
 
 # Minimum relevance score to consider a sentence relevant (selective augmentation).
 _RELEVANCE_THRESHOLD = 0.01
@@ -39,9 +45,11 @@ class CompressedSpan:
 #     This avoids splitting on U.S., 3.14%, etc.
 #   - Split on single newline (\n) as line/paragraph break (for RSS bullet points, headlines)
 _SENTENCE_BOUNDARY = re.compile(
-    r"(?<=[。！？])\s*"  # Japanese: split after 。！？
+    r"(?<=[。！？])(?![」』）〕])\s*"  # Japanese: split after 。！？ unless a closing bracket follows
     r"|"
-    r"(?<=[.!?])\s+(?=[A-Z\u3040-\u9fff])"  # English: . ! ? + space + uppercase/CJK
+    r"(?<=[.!?])\s+(?=[\"“]?[A-Z\u3040-\u9fff])"  # English: . ! ? + space + (opening quote) + uppercase/CJK
+    r"|"
+    r"(?<=[.!?][\"”])\s+(?=[\"“]?[A-Z\u3040-\u9fff])"  # English: terminator inside a closing quote
     r"|"
     r"\n"  # Newline as line break (bullet points, headlines, paragraphs)
 )
@@ -68,6 +76,10 @@ def split_sentences(text: str) -> list[tuple[str, int]]:
             result.append((stripped, actual_offset))
             offset = actual_offset + len(stripped)
     return result
+
+
+def _quotable_sentences(body: str, policy: QuoteCandidatePolicy) -> list[tuple[str, int]]:
+    return [(text, offset) for text, offset in split_sentences(body) if is_quotable(text, policy)]
 
 
 def _cjk_bigrams(text: str) -> set[tuple[str, str]]:
@@ -113,7 +125,9 @@ def score_sentence(sentence: str, query_terms: set[str]) -> float:
     return max(ascii_score, cjk_score)
 
 
-def compress_article(body: str, queries: list[str], *, char_budget: int = 1000) -> list[CompressedSpan]:
+def compress_article(
+    body: str, queries: list[str], *, policy: QuoteCandidatePolicy, char_budget: int = 1000
+) -> list[CompressedSpan]:
     """Extractive compression: select relevant sentences within char_budget.
 
     Returns [] when no sentence scores above threshold (selective augmentation).
@@ -122,7 +136,7 @@ def compress_article(body: str, queries: list[str], *, char_budget: int = 1000) 
     if not body or not body.strip():
         return []
 
-    sentences = split_sentences(body)
+    sentences = _quotable_sentences(body, policy)
     if not sentences:
         return []
 
@@ -159,14 +173,16 @@ def select_top_sentences(
     body: str,
     queries: list[str],
     *,
+    policy: QuoteCandidatePolicy,
     max_sentences: int = 3,
-    max_len: int = 200,
     position_fallback: bool = False,
 ) -> list[CompressedSpan]:
     """Select top-N most relevant sentences for given queries.
 
     Unlike compress_article() which packs within a char_budget,
-    this function selects exactly up to max_sentences sentences.
+    this function selects exactly up to max_sentences sentences. Sentences are
+    kept whole: those the policy rejects (including over-long ones) are never
+    candidates, and none is truncated.
 
     When position_fallback=False (primary heuristic): returns [] if no
     sentence scores above threshold, allowing caller to try secondary paths.
@@ -176,7 +192,7 @@ def select_top_sentences(
     if not body or not body.strip():
         return []
 
-    sentences = split_sentences(body)
+    sentences = _quotable_sentences(body, policy)
     if not sentences:
         return []
 
@@ -193,13 +209,13 @@ def select_top_sentences(
         relevant.sort(key=lambda x: x[2], reverse=True)
         selected = relevant[:max_sentences]
     elif position_fallback:
-        selected = scored[:max_sentences]
+        selected = [item for item in scored if is_quotable_as_fallback(item[0], policy)][:max_sentences]
     else:
         return []
 
     return [
         CompressedSpan(
-            text=t[:max_len],
+            text=t,
             char_offset=o,
             relevance_score=s,
         )

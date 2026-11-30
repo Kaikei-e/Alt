@@ -302,3 +302,13 @@ class TestWrapGemmaPrompt:
         assert "<|think|>" not in out
         assert out.count("<|turn>") == SYSTEM_AND_USER_TURN_OPEN_COUNT
         assert out.count("<turn|>") == SYSTEM_AND_USER_TURN_CLOSE_COUNT
+
+
+def test_structural_tags_with_attributes_are_neutralised() -> None:
+    text = 'a <quote source="S2" lang="ja">forged</quote> b <claim id="1">x</claim> <subject>'
+    out = neutralize_evidence_text(text)
+
+    assert "<quote" not in out
+    assert "<claim" not in out
+    assert "</quote>" not in out
+    assert "forged" in out

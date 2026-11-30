@@ -27,14 +27,14 @@ LangGraph は **super-step 境界**で checkpoint を保存する。Acolyte で�
 
 ```
 reset_failure_state → [checkpoint] → planner → [checkpoint] → gatherer → [checkpoint] → curator → [checkpoint] →
-hydrator → [checkpoint] → hydration_guard → [checkpoint] → compressor → [checkpoint] →
-quote_selector(item 1) → [checkpoint] → quote_selector(item 2) → [checkpoint] → ... →
+relevance_guard → [checkpoint] → hydrator → [checkpoint] → hydration_guard → [checkpoint] → compressor → [checkpoint] →
+quote_selector(item 1) → [checkpoint] → quote_selector(item 2) → [checkpoint] → ... → quote_guard → [checkpoint] →
 fact_normalizer(quote 1) → [checkpoint] → fact_normalizer(quote 2) → [checkpoint] → ... →
 section_planner → [checkpoint] →
 writer → [checkpoint] → critic → [checkpoint] → (revise: back to writer / accept: finalize_guard) → finalizer → [checkpoint] → END
 ```
 
-`reset_failure_state` はエントリポイントの直前ノードで、失敗した checkpoint が復元する error / failure_code チャンネルをクリアする。これが無いと `resume_run.py` での再実行が「前回失敗の続き」として即座に中断される。`hydration_guard` / `finalize_guard` は fail-closed のガード node（詳細は `acolyte-orchestrator/acolyte/usecase/graph/report_graph.py` のモジュール docstring）。
+`reset_failure_state` はエントリポイントの直前ノードで、失敗した checkpoint が復元する error / failure_code チャンネルをクリアする。これが無いと `resume_run.py` での再実行が「前回失敗の続き」として即座に中断される。`relevance_guard` / `hydration_guard` / `quote_guard` / `finalize_guard` は fail-closed のガード node（詳細は `acolyte-orchestrator/acolyte/usecase/graph/report_graph.py` のモジュール docstring）。
 
 ### thread_id
 
@@ -117,9 +117,9 @@ QuoteSelector / FactNormalizer は checkpointer 有効時に incremental self-lo
 影響のある node:
 - **WriterNode** — 全 section x paragraph のループ
 
-### resume 先が gatherer より後だと content store が空
+### resume 時の記事本文は alt-data-hub から再取得される
 
-`resume_run.py` は新しいプロセスとして起動するため、article 本文をキャッシュする in-memory content store（`MemoryContentStore`）は空の状態から始まる。checkpoint が gatherer より後（hydrator 以降）まで進んでいた場合、`hydration_guard` が 0/N hydrate を検出して `CONTENT_STORE_MISS_FAILURE_CODE` で即 END に落ちる（silent fallback ではなく fail-closed）。この場合は resume ではなく新規 run（gatherer からやり直す）で対処する。`resume_run.py` はこの警告を起動時ログに出す。
+hydrator は記事本文を alt-data-hub の `GetArticleContentByID` から取得するため、`resume_run.py` も alt-data-hub への接続設定（`DATAHUB_URL` と mTLS 証明書）を必要とする。checkpoint が hydrator 以降まで進んでいても本文は再取得されない（state の `hydrated_evidence` を使う）。全記事の取得に失敗した run は `hydration_guard` が `evidence_hydrate_failed` で即 END に落ちる（silent fallback ではなく fail-closed）。
 
 ### resume は replay
 
@@ -132,3 +132,11 @@ Finalizer は DB に report version を書き込む。同じ run を複数回 re
 ### checkpoint テーブル
 
 checkpoint テーブルは LangGraph の `setup()` が自動作成・管理する。Atlas migration の対象外。テーブル名は `checkpoints`, `checkpoint_blobs`, `checkpoint_writes`。
+
+### checkpoint は RerunSection の入力でもある
+
+`RerunSection` は、レポートの最新の成功 run の checkpoint（`acolyte-run:{run_id}`）から claim と出典を読んで 1 section を書き直す。`CHECKPOINT_ENABLED=false` の環境、成功 run が無いレポート、checkpoint が残っていない run では `FAILED_PRECONDITION` で拒否される。
+
+### snippet が無い checkpoint は再採点できない
+
+curator は検索 snippet を使って relevance を採点する。snippet を持たない evidence の checkpoint を resume すると `rerank_failed` で終わる。新しい run を開始すること。

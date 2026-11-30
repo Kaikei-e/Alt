@@ -29,46 +29,14 @@ from uuid import UUID
 
 import structlog
 
+from acolyte.gateway.news_creator_hyde_gw import build_hyde_generator
+from acolyte.gateway.news_creator_rerank_gw import NewsCreatorRerankGateway
+
 if TYPE_CHECKING:
-    from acolyte.config.settings import Settings
     from acolyte.gateway.postgres_job_gw import PostgresJobGateway
     from acolyte.gateway.postgres_report_gw import PostgresReportGateway
-    from acolyte.port.content_store import ContentStorePort
-    from acolyte.port.hyde_generator import HyDEGeneratorPort
-    from acolyte.port.llm_provider import LLMProviderPort
 
 logger = structlog.get_logger(__name__)
-
-
-def _build_pipeline_deps(settings: Settings, llm: LLMProviderPort) -> tuple[HyDEGeneratorPort | None, ContentStorePort]:
-    """Mirror main.py's per-run DI wiring (HyDE generator + content-store cap).
-
-    Kept as a pure function of (settings, llm) — no DB/checkpointer/httpx —
-    so resume_run's HyDE and content-store-size wiring can be unit tested
-    without a live Postgres pool, and so this script can't silently drift
-    from main.py's composition root on either knob again.
-    """
-    # Late import — mirrors this module's existing pattern of deferring heavy
-    # imports out of module scope so `--help` stays fast.
-    from acolyte.gateway.memory_content_store import MemoryContentStore  # noqa: PLC0415
-    from acolyte.gateway.news_creator_hyde_gw import build_hyde_generator  # noqa: PLC0415
-    from acolyte.usecase.graph.report_graph import CONTENT_STORE_MISS_FAILURE_CODE  # noqa: PLC0415
-
-    hyde_generator = build_hyde_generator(llm, settings)
-    content_store = MemoryContentStore(max_size=settings.content_store_max_size)
-    # Article bodies only enter this LRU as a side effect of the gatherer's
-    # search, and this is a brand-new process — the bodies the original run
-    # cached died with it. A checkpoint that resumes past the gatherer will
-    # therefore hydrate 0/N and abort at hydration_guard. Say so up front so the
-    # operator reads "the cached bodies are gone", not "these articles have no
-    # body" (CLAUDE.md Rule 8: no silent fallback).
-    logger.warning(
-        "Content store starts empty for this resume",
-        max_size=settings.content_store_max_size,
-        hydration_failure_code=CONTENT_STORE_MISS_FAILURE_CODE,
-        remedy="re-run the gatherer (start a fresh run) if the checkpoint is already past it",
-    )
-    return hyde_generator, content_store
 
 
 async def _resolve_run_brief(
@@ -98,7 +66,9 @@ async def _resume(run_id: str, token: str) -> None:
 
     from acolyte.config.settings import Settings  # noqa: PLC0415
     from acolyte.domain.fusion import RRFFusion  # noqa: PLC0415
+    from acolyte.driver.datahub_client import DataHubClientFactory  # noqa: PLC0415 -- lazy load
     from acolyte.gateway.checkpoint_factory import create_checkpointer  # noqa: PLC0415
+    from acolyte.gateway.datahub_article_content_gw import DataHubArticleContentGateway  # noqa: PLC0415 -- lazy load
     from acolyte.gateway.ollama_gw import OllamaGateway  # noqa: PLC0415
     from acolyte.gateway.postgres_job_gw import PostgresJobGateway  # noqa: PLC0415
     from acolyte.gateway.postgres_report_gw import PostgresReportGateway  # noqa: PLC0415
@@ -141,8 +111,18 @@ async def _resume(run_id: str, token: str) -> None:
                 if settings.llm_provider == "vllm"
                 else OllamaGateway(http_client, settings)
             )
-            hyde_generator, content_store = _build_pipeline_deps(settings, llm)
-            evidence = SearchIndexerGateway(http_client, settings, content_store)
+            hyde_generator = build_hyde_generator(llm, settings)
+            evidence = SearchIndexerGateway(http_client, settings)
+            datahub_config = settings.resolve_datahub_config()
+            datahub_factory = DataHubClientFactory(
+                base_url=datahub_config.datahub_url,
+                cert_file=datahub_config.cert_file,
+                key_file=datahub_config.key_file,
+                ca_file=datahub_config.ca_file,
+                timeout_ms=datahub_config.timeout_ms,
+            )
+            datahub_factory.open()
+            article_content = DataHubArticleContentGateway(datahub_factory)
             fusion = RRFFusion(k=60)
 
             async with create_checkpointer(dsn) as checkpointer:
@@ -150,7 +130,8 @@ async def _resume(run_id: str, token: str) -> None:
                     llm,
                     evidence,
                     repo,
-                    content_store=content_store,
+                    relevance_scorer=NewsCreatorRerankGateway.from_settings(http_client, settings),
+                    article_content=article_content,
                     fusion=fusion,
                     checkpointer=checkpointer,
                     settings=settings,

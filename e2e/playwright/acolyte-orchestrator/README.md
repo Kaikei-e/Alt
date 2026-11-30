@@ -30,9 +30,14 @@ Reports land in `e2e/reports/acolyte-orchestrator-<run_id>/`.
 |---|---|
 | `acolyte-db` | Postgres 16, ephemeral, fresh per run. |
 | `acolyte-db-migrator` | `atlas migrate apply`, then exits. The orchestrator's `service_completed_successfully` gate blocks uvicorn until it succeeds. |
-| `acolyte-orchestrator` | The service under test. `MTLS_ENFORCE=false`, `PEER_IDENTITY_TRUSTED=off`, `CHECKPOINT_ENABLED=false`. |
-| `news-creator-ollama-stub` | `NEWS_CREATOR_URL` points here. Acolyte's `OllamaGateway` calls `/api/generate` and `/api/chat`; the real news-creator FastAPI exposes neither. |
-| `meilisearch` + `stub-backend` + `search-indexer` | Evidence retrieval for the gatherer node. Seeded by `setup/global-setup.ts`. |
+| `acolyte-orchestrator` | The service under test. `MTLS_ENFORCE=true` towards search-indexer and alt-data-hub, `PEER_IDENTITY_TRUSTED=off`, `CHECKPOINT_ENABLED=true` (`RerunSection` regenerates from the latest successful run's checkpoint). |
+| `news-creator-ollama-stub` | `NEWS_CREATOR_URL` and `RERANK_URL` point here. It answers `/api/generate` and `/api/chat` (the real news-creator FastAPI exposes neither), gives each Acolyte pipeline prompt the deterministic answer its parser accepts (`compose/news-creator-ollama-stub/deterministic_answers.py`), and scores `POST /v1/rerank` deterministically above the floor. |
+| `acolyte-datahub-stub` | `DATAHUB_URL` points here (alias `alt-data-hub`). It speaks `DataHubService/GetArticleContentByID` over mTLS as Connect JSON, only to the peer `acolyte-orchestrator`, and only for the owner of an article; the articles are the seed corpus. A stand-in rather than the real alt-data-hub because the real one needs alt-backend-db, its migrator, the deps stub and server-assigned article ids that would have to flow back into the search seed. |
+| `meilisearch` + `stub-backend` + `search-indexer` | Evidence retrieval for the gatherer node. Seeded by `setup/global-setup.ts` from `e2e/fixtures/acolyte-orchestrator/seed-docs.json`. |
+
+The seed holds six Japanese articles of the test user about "AI infrastructure
+trends" (a run needs at least three that clear the rerank floor) and two of
+another user, which the run must never read.
 
 ## What the suite asserts
 
@@ -40,7 +45,7 @@ Reports land in `e2e/reports/acolyte-orchestrator-<run_id>/`.
 |---|---|
 | `tests/health.spec.ts` | `GET /health` and the `HealthCheck` RPC; the peer-identity middleware's non-strict, untrusted-header behaviour. |
 | `tests/connect-surface.spec.ts` | Every unary procedure is registered and answers from its own handler; unknown paths do not resolve; the Connect error envelope is decodable by a generated client. |
-| `tests/reports-crud.spec.ts` | Create / read / delete, and the full `scope` ↔ `report_briefs` round-trip including the derived `P7D` window and CSV normalisation. |
+| `tests/reports-crud.spec.ts` | Create / read / delete, and the full `scope` ↔ `report_briefs` round-trip including CSV normalisation and that no default window is written into the stored brief. |
 | `tests/reports-list.spec.ts` | `ListReports` projection fields, `limit`, `hasMore`/`nextCursor`, cursor paging, and the default page size. |
 | `tests/run-lifecycle.spec.ts` | `StartReportRun` → pipeline → `succeeded`, the committed version and sections, `activeRun` absence, `latestRunStatus` propagation, `RerunSection`, and the active-run guard. |
 | `tests/errors.spec.ts` | Every `ConnectError` raised by `connect_service.py` — code *and* the HTTP status Connect pairs with it. |
@@ -103,12 +108,15 @@ is the response body plus the exact expected Connect code.
 
 - Pact CDC (acolyte-orchestrator → news-creator, → search-indexer) lives in
   `acolyte-orchestrator/tests/contract/`, run with `uv run pytest`.
-- mTLS-on and strict peer-identity paths. Staging runs `MTLS_ENFORCE=false` and
-  `PEER_IDENTITY_TRUSTED=off`; `tests/topology.spec.ts` asserts the consequences
+- Strict peer-identity paths. Staging runs `PEER_IDENTITY_TRUSTED=off`; `tests/topology.spec.ts` asserts the consequences
   of that configuration rather than pretending otherwise.
-- LangGraph checkpointer resume (`CHECKPOINT_ENABLED=false` in the slice).
-- LLM output content. The stub returns generic JSON instead of acolyte's `<plan>`
-  XML and the pipeline reaches `succeeded` through its parser fallbacks, so
-  asserting section bodies would couple this suite to prompt changes. Structural
-  assertions (a section exists, `citationsJson` parses as an array) are made
-  instead.
+- LangGraph checkpointer resume after a crash. Checkpointing is on only so
+  that `RerunSection` finds the run's state.
+- LLM output wording. The stub answers every pipeline step with a valid
+  deterministic block, but asserting section bodies would couple this suite to
+  prompt changes. Structural assertions (a section exists, `citationsJson`
+  parses as an array and at least one section cites) are made instead.
+- Run failure codes. `no_evidence`, `insufficient_evidence`, `rerank_failed`,
+  `evidence_hydrate_failed`, `no_content` and `quality_gate_failed` are covered
+  by the unit tests; this suite only needs the success path, and its fixture
+  names the code when the run does not succeed.

@@ -67,7 +67,8 @@ docker compose -f compose/compose.yaml -p alt logs acolyte-orchestrator --tail=1
 
 Common timeout nodes:
 - **Planner**: Generates section outline
-- **Curator**: Scores evidence relevance
+- **Curator**: no LLM call; it scores relevance through news-creator `/v1/rerank` (a `rerank_failed` run is a news-creator problem, not an LLM timeout)
+- **QuoteSelector / FactNormalizer / SectionPlanner**: structured calls, one per article or section
 - **Writer**: Generates section bodies (most common)
 - **Critic**: Analyzes for failure modes
 
@@ -241,7 +242,7 @@ this procedure as a last resort and coordinate with whoever owns
 | Node | Recommended | Rationale |
 |------|-------------|-----------|
 | Planner | 512 | Short structured outline |
-| Curator | 2048 | Medium scoring responses |
+| Curator | - | No LLM call (cross-encoder scoring via `RERANK_URL`) |
 | QuoteSelector | 4096 | Multiple quotes per article |
 | FactNormalizer | 6000 | Long reasoning + facts |
 | SectionPlanner | 4096 | Claim planning |

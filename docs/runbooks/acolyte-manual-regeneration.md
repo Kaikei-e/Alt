@@ -30,10 +30,14 @@ This runbook covers procedures for manually regenerating reports or sections whe
 - User requested revision of one section
 
 `RerunSection` is implemented (`acolyte/usecase/rerun_section_uc.py`): it
-regenerates one section synchronously using the report's existing brief and
-outline snapshot, and bumps the report version. It refuses
-(`FAILED_PRECONDITION`) while a full generation run is active on the same
-report. See Procedure E below.
+regenerates one section synchronously through the pipeline's paragraph writer,
+from the claims and sources of the report's latest successful run (read from
+that run's checkpoint), and bumps the report version. It needs
+`CHECKPOINT_ENABLED=true` and refuses (`FAILED_PRECONDITION`) while a full
+generation run is active, when the report has no successful run or no
+checkpoint of it remains, when the section was not in that run's outline, and
+when the new text is empty or carries no citation marker (nothing is
+persisted). See Procedure E below.
 
 ## Procedures
 
@@ -203,7 +207,13 @@ For a targeted fix instead of a full report regeneration:
    ```
    `section_key` must match an existing `report_sections.section_key` for
    the report; the response's `run_id` field is currently always empty
-   (the rerun runs synchronously, not as a tracked background run).
+   (the rerun runs synchronously, not as a tracked background run). A
+   `FAILED_PRECONDITION` message names the cause: "Checkpointing is disabled,
+   so no run state is kept to regenerate a section from", "has no successful
+   run to regenerate a section from", "No checkpoint of run ... is available",
+   "was not part of the latest successful run's outline", or "Section '...'
+   was not regenerated: ..." (empty text or no citation). For a run that was
+   never successful, start a full run instead (Procedure C).
 
 2. **Verify the version bumped:**
    ```bash
@@ -282,7 +292,7 @@ docker compose -f compose/compose.yaml -p alt logs acolyte-orchestrator | \
 Typical timings:
 - Planner: 20-30s
 - Gatherer: <1s
-- Curator: 60-120s
+- Curator: about one second per candidate (cross-encoder rerank scoring on one CPU thread, no LLM), in up to two tranches of `RERANK_MAX_CANDIDATES` candidates, and one request at a time across all runs, so concurrent runs queue behind each other
 - Writer (×3 sections): 60-100s each
 - Critic: 25-30s
 - Total: 7-10 minutes
@@ -295,7 +305,7 @@ Typical timings:
    docker compose -f compose/compose.yaml -p alt logs acolyte-orchestrator | grep "Gatherer completed"
    ```
 
-2. Check curator filtered appropriately:
+2. Check the curator kept relevant articles (`relevant_evidence`, `scored_evidence`, `total_curated`):
    ```bash
    # sections_curated / total_curated fields
    docker compose -f compose/compose.yaml -p alt logs acolyte-orchestrator | grep "Curator completed"

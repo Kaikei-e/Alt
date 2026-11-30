@@ -157,9 +157,9 @@ export const getReportResponseSchema = z
 	.passthrough();
 
 /**
- * `GetRunStatus` fills only four fields of ReportRun
- * (connect_service.py:370-377) — no models, no timestamps. The full-fat
- * ReportRun only ever appears as `GetReportResponse.activeRun`.
+ * `GetRunStatus` fills the ids, the version, the status and, once a run has
+ * failed, `failureCode` and `failureMessage` — no models, no timestamps. The
+ * full-fat ReportRun only ever appears as `GetReportResponse.activeRun`.
  */
 export const getRunStatusResponseSchema = z
 	.object({

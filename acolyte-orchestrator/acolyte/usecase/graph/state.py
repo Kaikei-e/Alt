@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TypedDict
+from typing import Literal, TypedDict
 
 # Runtime import, not TYPE_CHECKING: LangGraph resolves the annotations of this
 # TypedDict when a StateGraph is built, so a deferred name fails at graph build.
@@ -31,6 +31,9 @@ class PlannedClaimDict(TypedDict, total=False):
     numeric_facts: list[str]
     novelty_against: list[str]
     must_cite: bool
+    quote_source_ids: list[str]
+    source_claim_ids: list[str]
+    claim_origin: Literal["planned", "grouped"]  # conclusion claims: planner sentence vs. concatenated sources
 
 
 class SectionParagraphDict(TypedDict, total=False):
@@ -42,6 +45,7 @@ class SectionParagraphDict(TypedDict, total=False):
     status: str
     citations: list[SectionCitationDict]
     revision_feedback: str
+    source_claim_ids: list[str]  # claims a conclusion/summary paragraph integrates
 
 
 class FailureModeDict(TypedDict, total=False):
@@ -75,6 +79,9 @@ class ReportGenerationState(TypedDict, total=False):
     evidence: list[dict]
     curated: list[dict]
     curated_by_section: dict[str, list[dict]]  # section_key → curated evidence
+    relevant_evidence_count: int  # articles that cleared the relevance floor, before the per-section cap
+    scored_evidence_count: int  # articles the relevance scorer was asked about
+    unscored_evidence_count: int  # article candidates left unscored by the scoring cap
     source_map: dict  # SourceMap.to_dict() — UUID → short ID mapping
     hydrated_evidence: dict[str, str]  # article_id → body text
     compressed_evidence: dict[str, list[dict]]  # article_id → CompressedSpan dicts
@@ -85,6 +92,7 @@ class ReportGenerationState(TypedDict, total=False):
     fact_normalizer_cursor: int  # current position in fact_normalizer_work_quotes
     extracted_facts: list[dict]  # ExtractedFact dicts from FactNormalizerNode
     claim_plans: dict[str, list[PlannedClaimDict]]  # section_key → PlannedClaim dicts
+    planned_synthesis_claims: dict[str, list[PlannedClaimDict]]  # conclusion key → the planner's own claims
     section_citations: dict[str, list[SectionCitationDict]]  # section_key → citation objects
     sections: dict[str, str]  # section_key → body
     critique: dict | None
@@ -99,6 +107,11 @@ class ReportGenerationState(TypedDict, total=False):
     best_section_citations: dict[str, list[SectionCitationDict]]  # section_key → citations for best_sections
     claim_feedbacks: dict[str, list[dict]]  # section_key → [{"claim_id", "action", "reason"}]
     accepted_claims_by_section: dict[str, list[dict]]  # section_key → accepted claims used for synthesis/debug
+    dropped_claim_ids: dict[str, list[str]]  # section_key → claims the critic removed to resolve duplication
+    rewritten_claim_ids: dict[str, list[str]]  # section_key → claims already regenerated once on critic feedback
+    retried_claim_ids: dict[str, list[str]]  # section_key → writer-rejected claims already sent back once
+    critic_warnings: list[dict]  # findings left in the report after their one rewrite (or with no pass left)
+    quality_gate_failure: str | None  # set by the critic when the content gate refuses to persist a version
     final_version_no: int | None
     error: str | None
     failure_code: str | None  # set by finalize_guard when aborting without persisting a version

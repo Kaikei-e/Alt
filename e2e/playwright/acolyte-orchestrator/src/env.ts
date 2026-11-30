@@ -30,6 +30,9 @@ export const env = {
 	 */
 	backendTokenSigningKey: requiredSecretFile("BACKEND_TOKEN_SIGNING_KEY_FILE"),
 
+	/** The corpus Meilisearch is seeded from and acolyte-datahub-stub serves text for. */
+	meiliSeedDocs: requiredEnv("MEILI_SEED_DOCS"),
+
 	/** Unique per dispatch; keeps seeded report titles apart across reruns. */
 	runId: runId(),
 } as const;
@@ -47,7 +50,7 @@ export function seedEnv() {
 	return {
 		meiliURL: requiredEnv("MEILI_URL"),
 		meiliMasterKey: requiredSecretFile("MEILI_MASTER_KEY_FILE"),
-		meiliSeedDocs: requiredEnv("MEILI_SEED_DOCS"),
+		meiliSeedDocs: env.meiliSeedDocs,
 		searchIndexerURL: requiredEnv("SEARCH_INDEXER_URL"),
 		clientCert: requiredEnv("TLS_CLIENT_CERT_FILE"),
 		clientKey: requiredEnv("TLS_CLIENT_KEY_FILE"),

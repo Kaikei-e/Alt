@@ -3,9 +3,11 @@
 #
 # Brings up the acolyte-orchestrator slice of the alt-staging stack (acolyte-db
 # Postgres + Atlas migrator + the Starlette/Connect orchestrator, plus the
-# Ollama stub and the Meilisearch/search-indexer pair the gatherer node reads
-# evidence from), runs the Playwright API suite inside the staging network so
-# the `acolyte-orchestrator` DNS name resolves, and tears the stack down.
+# Ollama/rerank stub, the Meilisearch/search-indexer pair the gatherer node
+# reads evidence from, and acolyte-datahub-stub, which answers the hydrator's
+# GetArticleContentByID over mTLS for the same seeded articles), runs the
+# Playwright API suite inside the staging network so the
+# `acolyte-orchestrator` DNS name resolves, and tears the stack down.
 #
 # ADR-000766 established the `e2e/<framework>/<svc>/run.sh` dispatch contract.
 # Everything generic about the lifecycle lives in `_lib/suite.sh` — see that
@@ -19,8 +21,9 @@
 #   SEARCH_INDEXER_URL    evidence retrieval backend for the gatherer node
 #   MEILI_URL             Meilisearch, seeded by setup/global-setup.ts
 #   MEILI_MASTER_KEY_FILE path to the master key (a path, never a value)
-#   MEILI_SEED_DOCS       fixture corpus pushed into the `articles` index
-#   OLLAMA_STUB_URL       what NEWS_CREATOR_URL points at in the slice
+#   MEILI_SEED_DOCS       fixture corpus pushed into the `articles` index and
+#                         served as article text by acolyte-datahub-stub
+#   OLLAMA_STUB_URL       what NEWS_CREATOR_URL and RERANK_URL point at in the slice
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
@@ -32,11 +35,14 @@ suite_init acolyte-orchestrator
 # Acolyte queries the business listener on :9443.
 suite_pki auth-hub search-indexer acolyte-orchestrator
 mint_staging_leaf "$SUITE_PKI_DIR" search-indexer serverAuth,clientAuth
+# The orchestrator reads article text from alt-data-hub over mTLS and verifies the
+# server name, so the stand-in serves a leaf named like the real service.
+mint_staging_leaf "$SUITE_PKI_DIR" alt-data-hub serverAuth
 chmod 0644 "$SUITE_PKI_DIR"/*.pem
 
 # No `suite_image_tags` on purpose, and this is a behavioural choice rather than
-# an omission: acolyte-orchestrator, acolyte-db-migrator and
-# news-creator-ollama-stub are all *local build contexts* in
+# an omission: acolyte-orchestrator, acolyte-db-migrator, acolyte-datahub-stub
+# and news-creator-ollama-stub are all *local build contexts* in
 # compose.staging.yaml (no GHCR image to tag), and the only pulled dependency —
 # search-indexer — resolves through `${SEARCH_INDEXER_IMAGE_TAG:-main}`. Forcing
 # this suite's IMAGE_TAG onto it would pin search-indexer to a tag that the
@@ -56,14 +62,15 @@ suite_endpoint OLLAMA_STUB_URL      "http://news-creator-ollama-stub:11435"
 # `docker inspect` output or a CI environment dump.
 suite_endpoint MEILI_MASTER_KEY_FILE "$ROOT/e2e/fixtures/staging-secrets/meili_master_key.txt"
 suite_endpoint BACKEND_TOKEN_SIGNING_KEY_FILE "$SUITE_TOKEN_KEY_DIR/backend_token_signing_key.txt"
-# The canonical search-indexer corpus. The `AI infrastructure trends` documents
-# in it are what the gatherer node retrieves for the run-lifecycle scenarios;
-# without them the pipeline still completes but with empty evidence, which is a
-# materially different code path from the one production takes.
-suite_endpoint MEILI_SEED_DOCS       "$ROOT/e2e/fixtures/search-indexer/seed-docs.json"
+# This slice's own corpus: Japanese articles whose ids are the ids
+# acolyte-datahub-stub serves text for. The `AI infrastructure trends` documents
+# of the test user are what the gatherer retrieves for the run-lifecycle
+# scenarios; a run needs at least MIN_RELEVANT_EVIDENCE of them, and without any
+# the run ends as insufficient_evidence instead of taking the path production does.
+suite_endpoint MEILI_SEED_DOCS       "$ROOT/e2e/fixtures/acolyte-orchestrator/seed-docs.json"
 
-# `--build` is required: acolyte-db-migrator, acolyte-orchestrator and
-# news-creator-ollama-stub have no GHCR image at all. The migrator's
+# `--build` is required: acolyte-db-migrator, acolyte-orchestrator,
+# acolyte-datahub-stub and news-creator-ollama-stub have no GHCR image at all. The migrator's
 # restart=no + the orchestrator's `service_completed_successfully` gate is what
 # guarantees `atlas migrate apply` finishes before uvicorn binds.
 suite_up --build \
@@ -71,6 +78,7 @@ suite_up --build \
   acolyte-db-migrator \
   acolyte-orchestrator \
   news-creator-ollama-stub \
+  acolyte-datahub-stub \
   meilisearch \
   stub-backend \
   auth-introspection \

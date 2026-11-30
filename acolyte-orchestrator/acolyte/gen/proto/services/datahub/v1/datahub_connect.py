@@ -89,6 +89,9 @@ class DataHubService(Protocol):
     async def list_recap_articles(self, request: services_dot_datahub_dot_v1_dot_datahub__pb2.ListRecapArticlesRequest, ctx: RequestContext) -> services_dot_datahub_dot_v1_dot_datahub__pb2.ListRecapArticlesResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
+    async def list_feeds_in_window(self, request: services_dot_datahub_dot_v1_dot_datahub__pb2.ListFeedsInWindowRequest, ctx: RequestContext) -> services_dot_datahub_dot_v1_dot_datahub__pb2.ListFeedsInWindowResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+
     async def get_system_user(self, request: services_dot_datahub_dot_v1_dot_datahub__pb2.GetSystemUserRequest, ctx: RequestContext) -> services_dot_datahub_dot_v1_dot_datahub__pb2.GetSystemUserResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
@@ -120,6 +123,15 @@ class DataHubService(Protocol):
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
     async def purge_expired_article_heads(self, request: services_dot_datahub_dot_v1_dot_datahub__pb2.PurgeExpiredArticleHeadsRequest, ctx: RequestContext) -> services_dot_datahub_dot_v1_dot_datahub__pb2.PurgeExpiredArticleHeadsResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+
+    async def get_feed_og_image_targets(self, request: services_dot_datahub_dot_v1_dot_datahub__pb2.GetFeedOgImageTargetsRequest, ctx: RequestContext) -> services_dot_datahub_dot_v1_dot_datahub__pb2.GetFeedOgImageTargetsResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+
+    async def save_feed_og_image(self, request: services_dot_datahub_dot_v1_dot_datahub__pb2.SaveFeedOgImageRequest, ctx: RequestContext) -> services_dot_datahub_dot_v1_dot_datahub__pb2.SaveFeedOgImageResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+
+    async def purge_expired_feed_og_images(self, request: services_dot_datahub_dot_v1_dot_datahub__pb2.PurgeExpiredFeedOgImagesRequest, ctx: RequestContext) -> services_dot_datahub_dot_v1_dot_datahub__pb2.PurgeExpiredFeedOgImagesResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
     async def get_image_proxy_cache(self, request: services_dot_datahub_dot_v1_dot_datahub__pb2.GetImageProxyCacheRequest, ctx: RequestContext) -> services_dot_datahub_dot_v1_dot_datahub__pb2.GetImageProxyCacheResponse:
@@ -299,6 +311,15 @@ class DataHubService(Protocol):
     async def unsubscribe(self, request: services_dot_datahub_dot_v1_dot_datahub__pb2.UnsubscribeRequest, ctx: RequestContext) -> services_dot_datahub_dot_v1_dot_datahub__pb2.UnsubscribeResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
+    async def set_subscription_daily_cap(self, request: services_dot_datahub_dot_v1_dot_datahub__pb2.SetSubscriptionDailyCapRequest, ctx: RequestContext) -> services_dot_datahub_dot_v1_dot_datahub__pb2.SetSubscriptionDailyCapResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+
+    async def get_feed_inflow_by_user(self, request: services_dot_datahub_dot_v1_dot_datahub__pb2.GetFeedInflowByUserRequest, ctx: RequestContext) -> services_dot_datahub_dot_v1_dot_datahub__pb2.GetFeedInflowByUserResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+
+    async def batch_get_feed_link_i_ds_by_article_i_ds(self, request: services_dot_datahub_dot_v1_dot_datahub__pb2.BatchGetFeedLinkIDsByArticleIDsRequest, ctx: RequestContext) -> services_dot_datahub_dot_v1_dot_datahub__pb2.BatchGetFeedLinkIDsByArticleIDsResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+
     async def add_favorite_feed(self, request: services_dot_datahub_dot_v1_dot_datahub__pb2.AddFavoriteFeedRequest, ctx: RequestContext) -> services_dot_datahub_dot_v1_dot_datahub__pb2.AddFavoriteFeedResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
@@ -399,6 +420,9 @@ class DataHubService(Protocol):
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
     async def mark_notification_dead(self, request: services_dot_datahub_dot_v1_dot_datahub__pb2.MarkNotificationDeadRequest, ctx: RequestContext) -> services_dot_datahub_dot_v1_dot_datahub__pb2.MarkNotificationDeadResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+
+    async def get_notification_backlog_age(self, request: services_dot_datahub_dot_v1_dot_datahub__pb2.GetNotificationBacklogAgeRequest, ctx: RequestContext) -> services_dot_datahub_dot_v1_dot_datahub__pb2.GetNotificationBacklogAgeResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
 
@@ -647,6 +671,16 @@ class DataHubServiceASGIApplication(ConnectASGIApplication[DataHubService]):
                     ),
                     function=svc.list_recap_articles,
                 ),
+                "/services.datahub.v1.DataHubService/ListFeedsInWindow": Endpoint.unary(
+                    method=MethodInfo(
+                        name="ListFeedsInWindow",
+                        service_name="services.datahub.v1.DataHubService",
+                        input=services_dot_datahub_dot_v1_dot_datahub__pb2.ListFeedsInWindowRequest,
+                        output=services_dot_datahub_dot_v1_dot_datahub__pb2.ListFeedsInWindowResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=svc.list_feeds_in_window,
+                ),
                 "/services.datahub.v1.DataHubService/GetSystemUser": Endpoint.unary(
                     method=MethodInfo(
                         name="GetSystemUser",
@@ -756,6 +790,36 @@ class DataHubServiceASGIApplication(ConnectASGIApplication[DataHubService]):
                         idempotency_level=IdempotencyLevel.UNKNOWN,
                     ),
                     function=svc.purge_expired_article_heads,
+                ),
+                "/services.datahub.v1.DataHubService/GetFeedOgImageTargets": Endpoint.unary(
+                    method=MethodInfo(
+                        name="GetFeedOgImageTargets",
+                        service_name="services.datahub.v1.DataHubService",
+                        input=services_dot_datahub_dot_v1_dot_datahub__pb2.GetFeedOgImageTargetsRequest,
+                        output=services_dot_datahub_dot_v1_dot_datahub__pb2.GetFeedOgImageTargetsResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=svc.get_feed_og_image_targets,
+                ),
+                "/services.datahub.v1.DataHubService/SaveFeedOgImage": Endpoint.unary(
+                    method=MethodInfo(
+                        name="SaveFeedOgImage",
+                        service_name="services.datahub.v1.DataHubService",
+                        input=services_dot_datahub_dot_v1_dot_datahub__pb2.SaveFeedOgImageRequest,
+                        output=services_dot_datahub_dot_v1_dot_datahub__pb2.SaveFeedOgImageResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=svc.save_feed_og_image,
+                ),
+                "/services.datahub.v1.DataHubService/PurgeExpiredFeedOgImages": Endpoint.unary(
+                    method=MethodInfo(
+                        name="PurgeExpiredFeedOgImages",
+                        service_name="services.datahub.v1.DataHubService",
+                        input=services_dot_datahub_dot_v1_dot_datahub__pb2.PurgeExpiredFeedOgImagesRequest,
+                        output=services_dot_datahub_dot_v1_dot_datahub__pb2.PurgeExpiredFeedOgImagesResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=svc.purge_expired_feed_og_images,
                 ),
                 "/services.datahub.v1.DataHubService/GetImageProxyCache": Endpoint.unary(
                     method=MethodInfo(
@@ -1347,6 +1411,36 @@ class DataHubServiceASGIApplication(ConnectASGIApplication[DataHubService]):
                     ),
                     function=svc.unsubscribe,
                 ),
+                "/services.datahub.v1.DataHubService/SetSubscriptionDailyCap": Endpoint.unary(
+                    method=MethodInfo(
+                        name="SetSubscriptionDailyCap",
+                        service_name="services.datahub.v1.DataHubService",
+                        input=services_dot_datahub_dot_v1_dot_datahub__pb2.SetSubscriptionDailyCapRequest,
+                        output=services_dot_datahub_dot_v1_dot_datahub__pb2.SetSubscriptionDailyCapResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=svc.set_subscription_daily_cap,
+                ),
+                "/services.datahub.v1.DataHubService/GetFeedInflowByUser": Endpoint.unary(
+                    method=MethodInfo(
+                        name="GetFeedInflowByUser",
+                        service_name="services.datahub.v1.DataHubService",
+                        input=services_dot_datahub_dot_v1_dot_datahub__pb2.GetFeedInflowByUserRequest,
+                        output=services_dot_datahub_dot_v1_dot_datahub__pb2.GetFeedInflowByUserResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=svc.get_feed_inflow_by_user,
+                ),
+                "/services.datahub.v1.DataHubService/BatchGetFeedLinkIDsByArticleIDs": Endpoint.unary(
+                    method=MethodInfo(
+                        name="BatchGetFeedLinkIDsByArticleIDs",
+                        service_name="services.datahub.v1.DataHubService",
+                        input=services_dot_datahub_dot_v1_dot_datahub__pb2.BatchGetFeedLinkIDsByArticleIDsRequest,
+                        output=services_dot_datahub_dot_v1_dot_datahub__pb2.BatchGetFeedLinkIDsByArticleIDsResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=svc.batch_get_feed_link_i_ds_by_article_i_ds,
+                ),
                 "/services.datahub.v1.DataHubService/AddFavoriteFeed": Endpoint.unary(
                     method=MethodInfo(
                         name="AddFavoriteFeed",
@@ -1686,6 +1780,16 @@ class DataHubServiceASGIApplication(ConnectASGIApplication[DataHubService]):
                         idempotency_level=IdempotencyLevel.UNKNOWN,
                     ),
                     function=svc.mark_notification_dead,
+                ),
+                "/services.datahub.v1.DataHubService/GetNotificationBacklogAge": Endpoint.unary(
+                    method=MethodInfo(
+                        name="GetNotificationBacklogAge",
+                        service_name="services.datahub.v1.DataHubService",
+                        input=services_dot_datahub_dot_v1_dot_datahub__pb2.GetNotificationBacklogAgeRequest,
+                        output=services_dot_datahub_dot_v1_dot_datahub__pb2.GetNotificationBacklogAgeResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=svc.get_notification_backlog_age,
                 ),
             },
             interceptors=interceptors,
@@ -2180,6 +2284,26 @@ class DataHubServiceClient(ConnectClient):
             timeout_ms=timeout_ms,
         )
 
+    async def list_feeds_in_window(
+        self,
+        request: services_dot_datahub_dot_v1_dot_datahub__pb2.ListFeedsInWindowRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> services_dot_datahub_dot_v1_dot_datahub__pb2.ListFeedsInWindowResponse:
+        return await self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="ListFeedsInWindow",
+                service_name="services.datahub.v1.DataHubService",
+                input=services_dot_datahub_dot_v1_dot_datahub__pb2.ListFeedsInWindowRequest,
+                output=services_dot_datahub_dot_v1_dot_datahub__pb2.ListFeedsInWindowResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
     async def get_system_user(
         self,
         request: services_dot_datahub_dot_v1_dot_datahub__pb2.GetSystemUserRequest,
@@ -2394,6 +2518,66 @@ class DataHubServiceClient(ConnectClient):
                 service_name="services.datahub.v1.DataHubService",
                 input=services_dot_datahub_dot_v1_dot_datahub__pb2.PurgeExpiredArticleHeadsRequest,
                 output=services_dot_datahub_dot_v1_dot_datahub__pb2.PurgeExpiredArticleHeadsResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
+    async def get_feed_og_image_targets(
+        self,
+        request: services_dot_datahub_dot_v1_dot_datahub__pb2.GetFeedOgImageTargetsRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> services_dot_datahub_dot_v1_dot_datahub__pb2.GetFeedOgImageTargetsResponse:
+        return await self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="GetFeedOgImageTargets",
+                service_name="services.datahub.v1.DataHubService",
+                input=services_dot_datahub_dot_v1_dot_datahub__pb2.GetFeedOgImageTargetsRequest,
+                output=services_dot_datahub_dot_v1_dot_datahub__pb2.GetFeedOgImageTargetsResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
+    async def save_feed_og_image(
+        self,
+        request: services_dot_datahub_dot_v1_dot_datahub__pb2.SaveFeedOgImageRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> services_dot_datahub_dot_v1_dot_datahub__pb2.SaveFeedOgImageResponse:
+        return await self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="SaveFeedOgImage",
+                service_name="services.datahub.v1.DataHubService",
+                input=services_dot_datahub_dot_v1_dot_datahub__pb2.SaveFeedOgImageRequest,
+                output=services_dot_datahub_dot_v1_dot_datahub__pb2.SaveFeedOgImageResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
+    async def purge_expired_feed_og_images(
+        self,
+        request: services_dot_datahub_dot_v1_dot_datahub__pb2.PurgeExpiredFeedOgImagesRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> services_dot_datahub_dot_v1_dot_datahub__pb2.PurgeExpiredFeedOgImagesResponse:
+        return await self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="PurgeExpiredFeedOgImages",
+                service_name="services.datahub.v1.DataHubService",
+                input=services_dot_datahub_dot_v1_dot_datahub__pb2.PurgeExpiredFeedOgImagesRequest,
+                output=services_dot_datahub_dot_v1_dot_datahub__pb2.PurgeExpiredFeedOgImagesResponse,
                 idempotency_level=IdempotencyLevel.UNKNOWN,
             ),
             headers=headers,
@@ -3580,6 +3764,66 @@ class DataHubServiceClient(ConnectClient):
             timeout_ms=timeout_ms,
         )
 
+    async def set_subscription_daily_cap(
+        self,
+        request: services_dot_datahub_dot_v1_dot_datahub__pb2.SetSubscriptionDailyCapRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> services_dot_datahub_dot_v1_dot_datahub__pb2.SetSubscriptionDailyCapResponse:
+        return await self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="SetSubscriptionDailyCap",
+                service_name="services.datahub.v1.DataHubService",
+                input=services_dot_datahub_dot_v1_dot_datahub__pb2.SetSubscriptionDailyCapRequest,
+                output=services_dot_datahub_dot_v1_dot_datahub__pb2.SetSubscriptionDailyCapResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
+    async def get_feed_inflow_by_user(
+        self,
+        request: services_dot_datahub_dot_v1_dot_datahub__pb2.GetFeedInflowByUserRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> services_dot_datahub_dot_v1_dot_datahub__pb2.GetFeedInflowByUserResponse:
+        return await self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="GetFeedInflowByUser",
+                service_name="services.datahub.v1.DataHubService",
+                input=services_dot_datahub_dot_v1_dot_datahub__pb2.GetFeedInflowByUserRequest,
+                output=services_dot_datahub_dot_v1_dot_datahub__pb2.GetFeedInflowByUserResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
+    async def batch_get_feed_link_i_ds_by_article_i_ds(
+        self,
+        request: services_dot_datahub_dot_v1_dot_datahub__pb2.BatchGetFeedLinkIDsByArticleIDsRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> services_dot_datahub_dot_v1_dot_datahub__pb2.BatchGetFeedLinkIDsByArticleIDsResponse:
+        return await self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="BatchGetFeedLinkIDsByArticleIDs",
+                service_name="services.datahub.v1.DataHubService",
+                input=services_dot_datahub_dot_v1_dot_datahub__pb2.BatchGetFeedLinkIDsByArticleIDsRequest,
+                output=services_dot_datahub_dot_v1_dot_datahub__pb2.BatchGetFeedLinkIDsByArticleIDsResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
     async def add_favorite_feed(
         self,
         request: services_dot_datahub_dot_v1_dot_datahub__pb2.AddFavoriteFeedRequest,
@@ -4260,6 +4504,26 @@ class DataHubServiceClient(ConnectClient):
             timeout_ms=timeout_ms,
         )
 
+    async def get_notification_backlog_age(
+        self,
+        request: services_dot_datahub_dot_v1_dot_datahub__pb2.GetNotificationBacklogAgeRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> services_dot_datahub_dot_v1_dot_datahub__pb2.GetNotificationBacklogAgeResponse:
+        return await self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="GetNotificationBacklogAge",
+                service_name="services.datahub.v1.DataHubService",
+                input=services_dot_datahub_dot_v1_dot_datahub__pb2.GetNotificationBacklogAgeRequest,
+                output=services_dot_datahub_dot_v1_dot_datahub__pb2.GetNotificationBacklogAgeResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
 
 class DataHubServiceSync(Protocol):
     def list_articles_with_tags(self, request: services_dot_datahub_dot_v1_dot_datahub__pb2.ListArticlesWithTagsRequest, ctx: RequestContext) -> services_dot_datahub_dot_v1_dot_datahub__pb2.ListArticlesWithTagsResponse:
@@ -4310,6 +4574,8 @@ class DataHubServiceSync(Protocol):
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
     def list_recap_articles(self, request: services_dot_datahub_dot_v1_dot_datahub__pb2.ListRecapArticlesRequest, ctx: RequestContext) -> services_dot_datahub_dot_v1_dot_datahub__pb2.ListRecapArticlesResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+    def list_feeds_in_window(self, request: services_dot_datahub_dot_v1_dot_datahub__pb2.ListFeedsInWindowRequest, ctx: RequestContext) -> services_dot_datahub_dot_v1_dot_datahub__pb2.ListFeedsInWindowResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
     def get_system_user(self, request: services_dot_datahub_dot_v1_dot_datahub__pb2.GetSystemUserRequest, ctx: RequestContext) -> services_dot_datahub_dot_v1_dot_datahub__pb2.GetSystemUserResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
     def list_recent_articles(self, request: services_dot_datahub_dot_v1_dot_datahub__pb2.ListRecentArticlesRequest, ctx: RequestContext) -> services_dot_datahub_dot_v1_dot_datahub__pb2.ListRecentArticlesResponse:
@@ -4331,6 +4597,12 @@ class DataHubServiceSync(Protocol):
     def list_unwarmed_og_image_u_r_ls(self, request: services_dot_datahub_dot_v1_dot_datahub__pb2.ListUnwarmedOgImageURLsRequest, ctx: RequestContext) -> services_dot_datahub_dot_v1_dot_datahub__pb2.ListUnwarmedOgImageURLsResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
     def purge_expired_article_heads(self, request: services_dot_datahub_dot_v1_dot_datahub__pb2.PurgeExpiredArticleHeadsRequest, ctx: RequestContext) -> services_dot_datahub_dot_v1_dot_datahub__pb2.PurgeExpiredArticleHeadsResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+    def get_feed_og_image_targets(self, request: services_dot_datahub_dot_v1_dot_datahub__pb2.GetFeedOgImageTargetsRequest, ctx: RequestContext) -> services_dot_datahub_dot_v1_dot_datahub__pb2.GetFeedOgImageTargetsResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+    def save_feed_og_image(self, request: services_dot_datahub_dot_v1_dot_datahub__pb2.SaveFeedOgImageRequest, ctx: RequestContext) -> services_dot_datahub_dot_v1_dot_datahub__pb2.SaveFeedOgImageResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+    def purge_expired_feed_og_images(self, request: services_dot_datahub_dot_v1_dot_datahub__pb2.PurgeExpiredFeedOgImagesRequest, ctx: RequestContext) -> services_dot_datahub_dot_v1_dot_datahub__pb2.PurgeExpiredFeedOgImagesResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
     def get_image_proxy_cache(self, request: services_dot_datahub_dot_v1_dot_datahub__pb2.GetImageProxyCacheRequest, ctx: RequestContext) -> services_dot_datahub_dot_v1_dot_datahub__pb2.GetImageProxyCacheResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
@@ -4450,6 +4722,12 @@ class DataHubServiceSync(Protocol):
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
     def unsubscribe(self, request: services_dot_datahub_dot_v1_dot_datahub__pb2.UnsubscribeRequest, ctx: RequestContext) -> services_dot_datahub_dot_v1_dot_datahub__pb2.UnsubscribeResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+    def set_subscription_daily_cap(self, request: services_dot_datahub_dot_v1_dot_datahub__pb2.SetSubscriptionDailyCapRequest, ctx: RequestContext) -> services_dot_datahub_dot_v1_dot_datahub__pb2.SetSubscriptionDailyCapResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+    def get_feed_inflow_by_user(self, request: services_dot_datahub_dot_v1_dot_datahub__pb2.GetFeedInflowByUserRequest, ctx: RequestContext) -> services_dot_datahub_dot_v1_dot_datahub__pb2.GetFeedInflowByUserResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+    def batch_get_feed_link_i_ds_by_article_i_ds(self, request: services_dot_datahub_dot_v1_dot_datahub__pb2.BatchGetFeedLinkIDsByArticleIDsRequest, ctx: RequestContext) -> services_dot_datahub_dot_v1_dot_datahub__pb2.BatchGetFeedLinkIDsByArticleIDsResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
     def add_favorite_feed(self, request: services_dot_datahub_dot_v1_dot_datahub__pb2.AddFavoriteFeedRequest, ctx: RequestContext) -> services_dot_datahub_dot_v1_dot_datahub__pb2.AddFavoriteFeedResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
     def remove_favorite_feed(self, request: services_dot_datahub_dot_v1_dot_datahub__pb2.RemoveFavoriteFeedRequest, ctx: RequestContext) -> services_dot_datahub_dot_v1_dot_datahub__pb2.RemoveFavoriteFeedResponse:
@@ -4517,6 +4795,8 @@ class DataHubServiceSync(Protocol):
     def release_notification(self, request: services_dot_datahub_dot_v1_dot_datahub__pb2.ReleaseNotificationRequest, ctx: RequestContext) -> services_dot_datahub_dot_v1_dot_datahub__pb2.ReleaseNotificationResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
     def mark_notification_dead(self, request: services_dot_datahub_dot_v1_dot_datahub__pb2.MarkNotificationDeadRequest, ctx: RequestContext) -> services_dot_datahub_dot_v1_dot_datahub__pb2.MarkNotificationDeadResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+    def get_notification_backlog_age(self, request: services_dot_datahub_dot_v1_dot_datahub__pb2.GetNotificationBacklogAgeRequest, ctx: RequestContext) -> services_dot_datahub_dot_v1_dot_datahub__pb2.GetNotificationBacklogAgeResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
 
@@ -4764,6 +5044,16 @@ class DataHubServiceWSGIApplication(ConnectWSGIApplication):
                     ),
                     function=service.list_recap_articles,
                 ),
+                "/services.datahub.v1.DataHubService/ListFeedsInWindow": EndpointSync.unary(
+                    method=MethodInfo(
+                        name="ListFeedsInWindow",
+                        service_name="services.datahub.v1.DataHubService",
+                        input=services_dot_datahub_dot_v1_dot_datahub__pb2.ListFeedsInWindowRequest,
+                        output=services_dot_datahub_dot_v1_dot_datahub__pb2.ListFeedsInWindowResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=service.list_feeds_in_window,
+                ),
                 "/services.datahub.v1.DataHubService/GetSystemUser": EndpointSync.unary(
                     method=MethodInfo(
                         name="GetSystemUser",
@@ -4873,6 +5163,36 @@ class DataHubServiceWSGIApplication(ConnectWSGIApplication):
                         idempotency_level=IdempotencyLevel.UNKNOWN,
                     ),
                     function=service.purge_expired_article_heads,
+                ),
+                "/services.datahub.v1.DataHubService/GetFeedOgImageTargets": EndpointSync.unary(
+                    method=MethodInfo(
+                        name="GetFeedOgImageTargets",
+                        service_name="services.datahub.v1.DataHubService",
+                        input=services_dot_datahub_dot_v1_dot_datahub__pb2.GetFeedOgImageTargetsRequest,
+                        output=services_dot_datahub_dot_v1_dot_datahub__pb2.GetFeedOgImageTargetsResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=service.get_feed_og_image_targets,
+                ),
+                "/services.datahub.v1.DataHubService/SaveFeedOgImage": EndpointSync.unary(
+                    method=MethodInfo(
+                        name="SaveFeedOgImage",
+                        service_name="services.datahub.v1.DataHubService",
+                        input=services_dot_datahub_dot_v1_dot_datahub__pb2.SaveFeedOgImageRequest,
+                        output=services_dot_datahub_dot_v1_dot_datahub__pb2.SaveFeedOgImageResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=service.save_feed_og_image,
+                ),
+                "/services.datahub.v1.DataHubService/PurgeExpiredFeedOgImages": EndpointSync.unary(
+                    method=MethodInfo(
+                        name="PurgeExpiredFeedOgImages",
+                        service_name="services.datahub.v1.DataHubService",
+                        input=services_dot_datahub_dot_v1_dot_datahub__pb2.PurgeExpiredFeedOgImagesRequest,
+                        output=services_dot_datahub_dot_v1_dot_datahub__pb2.PurgeExpiredFeedOgImagesResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=service.purge_expired_feed_og_images,
                 ),
                 "/services.datahub.v1.DataHubService/GetImageProxyCache": EndpointSync.unary(
                     method=MethodInfo(
@@ -5464,6 +5784,36 @@ class DataHubServiceWSGIApplication(ConnectWSGIApplication):
                     ),
                     function=service.unsubscribe,
                 ),
+                "/services.datahub.v1.DataHubService/SetSubscriptionDailyCap": EndpointSync.unary(
+                    method=MethodInfo(
+                        name="SetSubscriptionDailyCap",
+                        service_name="services.datahub.v1.DataHubService",
+                        input=services_dot_datahub_dot_v1_dot_datahub__pb2.SetSubscriptionDailyCapRequest,
+                        output=services_dot_datahub_dot_v1_dot_datahub__pb2.SetSubscriptionDailyCapResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=service.set_subscription_daily_cap,
+                ),
+                "/services.datahub.v1.DataHubService/GetFeedInflowByUser": EndpointSync.unary(
+                    method=MethodInfo(
+                        name="GetFeedInflowByUser",
+                        service_name="services.datahub.v1.DataHubService",
+                        input=services_dot_datahub_dot_v1_dot_datahub__pb2.GetFeedInflowByUserRequest,
+                        output=services_dot_datahub_dot_v1_dot_datahub__pb2.GetFeedInflowByUserResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=service.get_feed_inflow_by_user,
+                ),
+                "/services.datahub.v1.DataHubService/BatchGetFeedLinkIDsByArticleIDs": EndpointSync.unary(
+                    method=MethodInfo(
+                        name="BatchGetFeedLinkIDsByArticleIDs",
+                        service_name="services.datahub.v1.DataHubService",
+                        input=services_dot_datahub_dot_v1_dot_datahub__pb2.BatchGetFeedLinkIDsByArticleIDsRequest,
+                        output=services_dot_datahub_dot_v1_dot_datahub__pb2.BatchGetFeedLinkIDsByArticleIDsResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=service.batch_get_feed_link_i_ds_by_article_i_ds,
+                ),
                 "/services.datahub.v1.DataHubService/AddFavoriteFeed": EndpointSync.unary(
                     method=MethodInfo(
                         name="AddFavoriteFeed",
@@ -5803,6 +6153,16 @@ class DataHubServiceWSGIApplication(ConnectWSGIApplication):
                         idempotency_level=IdempotencyLevel.UNKNOWN,
                     ),
                     function=service.mark_notification_dead,
+                ),
+                "/services.datahub.v1.DataHubService/GetNotificationBacklogAge": EndpointSync.unary(
+                    method=MethodInfo(
+                        name="GetNotificationBacklogAge",
+                        service_name="services.datahub.v1.DataHubService",
+                        input=services_dot_datahub_dot_v1_dot_datahub__pb2.GetNotificationBacklogAgeRequest,
+                        output=services_dot_datahub_dot_v1_dot_datahub__pb2.GetNotificationBacklogAgeResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=service.get_notification_backlog_age,
                 ),
             },
             interceptors=interceptors,
@@ -6297,6 +6657,26 @@ class DataHubServiceClientSync(ConnectClientSync):
             timeout_ms=timeout_ms,
         )
 
+    def list_feeds_in_window(
+        self,
+        request: services_dot_datahub_dot_v1_dot_datahub__pb2.ListFeedsInWindowRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> services_dot_datahub_dot_v1_dot_datahub__pb2.ListFeedsInWindowResponse:
+        return self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="ListFeedsInWindow",
+                service_name="services.datahub.v1.DataHubService",
+                input=services_dot_datahub_dot_v1_dot_datahub__pb2.ListFeedsInWindowRequest,
+                output=services_dot_datahub_dot_v1_dot_datahub__pb2.ListFeedsInWindowResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
     def get_system_user(
         self,
         request: services_dot_datahub_dot_v1_dot_datahub__pb2.GetSystemUserRequest,
@@ -6511,6 +6891,66 @@ class DataHubServiceClientSync(ConnectClientSync):
                 service_name="services.datahub.v1.DataHubService",
                 input=services_dot_datahub_dot_v1_dot_datahub__pb2.PurgeExpiredArticleHeadsRequest,
                 output=services_dot_datahub_dot_v1_dot_datahub__pb2.PurgeExpiredArticleHeadsResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
+    def get_feed_og_image_targets(
+        self,
+        request: services_dot_datahub_dot_v1_dot_datahub__pb2.GetFeedOgImageTargetsRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> services_dot_datahub_dot_v1_dot_datahub__pb2.GetFeedOgImageTargetsResponse:
+        return self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="GetFeedOgImageTargets",
+                service_name="services.datahub.v1.DataHubService",
+                input=services_dot_datahub_dot_v1_dot_datahub__pb2.GetFeedOgImageTargetsRequest,
+                output=services_dot_datahub_dot_v1_dot_datahub__pb2.GetFeedOgImageTargetsResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
+    def save_feed_og_image(
+        self,
+        request: services_dot_datahub_dot_v1_dot_datahub__pb2.SaveFeedOgImageRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> services_dot_datahub_dot_v1_dot_datahub__pb2.SaveFeedOgImageResponse:
+        return self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="SaveFeedOgImage",
+                service_name="services.datahub.v1.DataHubService",
+                input=services_dot_datahub_dot_v1_dot_datahub__pb2.SaveFeedOgImageRequest,
+                output=services_dot_datahub_dot_v1_dot_datahub__pb2.SaveFeedOgImageResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
+    def purge_expired_feed_og_images(
+        self,
+        request: services_dot_datahub_dot_v1_dot_datahub__pb2.PurgeExpiredFeedOgImagesRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> services_dot_datahub_dot_v1_dot_datahub__pb2.PurgeExpiredFeedOgImagesResponse:
+        return self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="PurgeExpiredFeedOgImages",
+                service_name="services.datahub.v1.DataHubService",
+                input=services_dot_datahub_dot_v1_dot_datahub__pb2.PurgeExpiredFeedOgImagesRequest,
+                output=services_dot_datahub_dot_v1_dot_datahub__pb2.PurgeExpiredFeedOgImagesResponse,
                 idempotency_level=IdempotencyLevel.UNKNOWN,
             ),
             headers=headers,
@@ -7697,6 +8137,66 @@ class DataHubServiceClientSync(ConnectClientSync):
             timeout_ms=timeout_ms,
         )
 
+    def set_subscription_daily_cap(
+        self,
+        request: services_dot_datahub_dot_v1_dot_datahub__pb2.SetSubscriptionDailyCapRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> services_dot_datahub_dot_v1_dot_datahub__pb2.SetSubscriptionDailyCapResponse:
+        return self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="SetSubscriptionDailyCap",
+                service_name="services.datahub.v1.DataHubService",
+                input=services_dot_datahub_dot_v1_dot_datahub__pb2.SetSubscriptionDailyCapRequest,
+                output=services_dot_datahub_dot_v1_dot_datahub__pb2.SetSubscriptionDailyCapResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
+    def get_feed_inflow_by_user(
+        self,
+        request: services_dot_datahub_dot_v1_dot_datahub__pb2.GetFeedInflowByUserRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> services_dot_datahub_dot_v1_dot_datahub__pb2.GetFeedInflowByUserResponse:
+        return self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="GetFeedInflowByUser",
+                service_name="services.datahub.v1.DataHubService",
+                input=services_dot_datahub_dot_v1_dot_datahub__pb2.GetFeedInflowByUserRequest,
+                output=services_dot_datahub_dot_v1_dot_datahub__pb2.GetFeedInflowByUserResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
+    def batch_get_feed_link_i_ds_by_article_i_ds(
+        self,
+        request: services_dot_datahub_dot_v1_dot_datahub__pb2.BatchGetFeedLinkIDsByArticleIDsRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> services_dot_datahub_dot_v1_dot_datahub__pb2.BatchGetFeedLinkIDsByArticleIDsResponse:
+        return self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="BatchGetFeedLinkIDsByArticleIDs",
+                service_name="services.datahub.v1.DataHubService",
+                input=services_dot_datahub_dot_v1_dot_datahub__pb2.BatchGetFeedLinkIDsByArticleIDsRequest,
+                output=services_dot_datahub_dot_v1_dot_datahub__pb2.BatchGetFeedLinkIDsByArticleIDsResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
     def add_favorite_feed(
         self,
         request: services_dot_datahub_dot_v1_dot_datahub__pb2.AddFavoriteFeedRequest,
@@ -8371,6 +8871,26 @@ class DataHubServiceClientSync(ConnectClientSync):
                 service_name="services.datahub.v1.DataHubService",
                 input=services_dot_datahub_dot_v1_dot_datahub__pb2.MarkNotificationDeadRequest,
                 output=services_dot_datahub_dot_v1_dot_datahub__pb2.MarkNotificationDeadResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
+    def get_notification_backlog_age(
+        self,
+        request: services_dot_datahub_dot_v1_dot_datahub__pb2.GetNotificationBacklogAgeRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> services_dot_datahub_dot_v1_dot_datahub__pb2.GetNotificationBacklogAgeResponse:
+        return self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="GetNotificationBacklogAge",
+                service_name="services.datahub.v1.DataHubService",
+                input=services_dot_datahub_dot_v1_dot_datahub__pb2.GetNotificationBacklogAgeRequest,
+                output=services_dot_datahub_dot_v1_dot_datahub__pb2.GetNotificationBacklogAgeResponse,
                 idempotency_level=IdempotencyLevel.UNKNOWN,
             ),
             headers=headers,

@@ -122,9 +122,12 @@ async def test_revision_only_regenerates_rejected_paragraphs() -> None:
 
     # Only 1 LLM call (for rejected paragraph analysis-2)
     assert len(llm.prompts) == 1
-    # Prompt should contain Claim 2, not Claim 1
-    assert "Claim 2" in llm.prompts[0]
-    assert "Claim 1" not in llm.prompts[0]
+    prompt = llm.prompts[0]
+    assert "<claim>Claim 2</claim>" in prompt
+    assert "<claim>Claim 1" not in prompt
+    # The accepted paragraph reaches the prompt only as a claim sentence, never as a body
+    assert "<prior_claims>\n- Claim 1\n</prior_claims>" in prompt
+    assert "Accepted para." not in prompt
 
 
 @pytest.mark.asyncio

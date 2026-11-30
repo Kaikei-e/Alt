@@ -152,13 +152,17 @@ type Seed = ReturnType<typeof seedEnv>;
  */
 async function seedMeilisearch(seed: Seed): Promise<void> {
 	const rawDocuments: unknown = JSON.parse(readFileSync(seed.meiliSeedDocs, "utf8"));
+	// `published_at` is Unix seconds (the index declares it filterable), stamped
+	// relative to now so every seeded article stays inside a trailing window of
+	// a day or longer, which is what a report's wording or default span asks for.
+	const publishedBase = Math.floor(Date.now() / 1000);
 	const documents = Array.isArray(rawDocuments)
-		? rawDocuments.map((doc) => {
+		? rawDocuments.map((doc, index) => {
 				if (isRecord(doc)) {
 					const owner = doc["user_id"];
 					const mappedUserId =
 						owner === "alice" || owner === TEST_USER_ID ? TEST_USER_ID : SECONDARY_USER_ID;
-					return { ...doc, user_id: mappedUserId };
+					return { ...doc, user_id: mappedUserId, published_at: publishedBase - (index + 1) * 3600 };
 				}
 				return doc;
 			})

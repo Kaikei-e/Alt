@@ -141,6 +141,26 @@ test.describe("malformed arguments", () => {
 		);
 	});
 
+	test("CreateReport with a time_range that is not an ISO 8601 duration is invalid_argument @contract", async ({
+		acolyte,
+		workerTag,
+	}) => {
+		// The window of a run comes from `time_range`, so a value that cannot be
+		// parsed is refused when the report is created instead of surfacing as a
+		// failed run later. `dateRange`, the key the other specs send, is not a
+		// scope key and is not validated.
+		await expectUnaryError(
+			acolyte,
+			P.createReport,
+			{
+				title: `acolyte-e2e-${workerTag}-bad-time-range`,
+				reportType: "market_analysis",
+				scope: { topic: "AI infrastructure trends", time_range: "last spring" },
+			},
+			ConnectCode.invalidArgument,
+		);
+	});
+
 	test("GetReport with a non-UUID id never answers 200 or 404 @contract", async ({
 		acolyte,
 	}) => {

@@ -128,8 +128,8 @@ suites:
     unpinnedImages: [search-indexer]
     notes: >-
       Nothing to build here, and both halves of that are deliberate.
-      acolyte-orchestrator, acolyte-db-migrator and news-creator-ollama-stub
-      are local build contexts in compose.staging.yaml with no GHCR image, so
+      acolyte-orchestrator, acolyte-db-migrator, acolyte-datahub-stub and
+      news-creator-ollama-stub are local build contexts in compose.staging.yaml with no GHCR image, so
       run.sh passes `--build` and compose builds them from the working tree.
       search-indexer is a GHCR image, but it is a *dependency* of this flow
       rather than the system under test, and it is not co-versioned with

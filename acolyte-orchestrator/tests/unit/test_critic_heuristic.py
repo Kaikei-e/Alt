@@ -1,7 +1,6 @@
 """Unit tests for Critic heuristic-first redesign (Issue 5).
 
-New heuristics: FM4 (empty body → blocking), FM5 (zero claims → blocking),
-FM11 (ES numeric absence → warning). claim_feedbacks for paragraph-level feedback.
+Recorded detectors: FM4 (empty body), FM5 (zero claims) and FM11 (ES numeric absence), all warnings. claim_feedbacks for paragraph-level feedback.
 """
 
 from __future__ import annotations
@@ -32,7 +31,7 @@ class FakeLLM:
 # --- FM4: empty body ---
 
 
-def test_empty_body_is_blocking() -> None:
+def test_empty_body_is_recorded_as_a_warning() -> None:
     """body="" for a section → FM4 blocking."""
     sections = {"analysis": "", "conclusion": "Some content."}
     outline = [
@@ -42,7 +41,7 @@ def test_empty_body_is_blocking() -> None:
     detections = detect_empty_body(sections, outline)
     assert len(detections) == 1
     assert detections[0].mode == FailureMode.FM4_EMPTY_BODY
-    assert detections[0].severity == "blocking"
+    assert detections[0].severity == "warning"
     assert detections[0].section_key == "analysis"
 
 
@@ -57,7 +56,7 @@ def test_empty_body_not_triggered_for_nonempty() -> None:
 # --- FM5: zero claims ---
 
 
-def test_zero_claims_is_blocking() -> None:
+def test_zero_claims_is_recorded_as_a_warning() -> None:
     """claims=[] for a section with evidence → FM5 blocking."""
     claim_plans = {"analysis": []}
     outline = [{"key": "analysis", "title": "Analysis", "section_role": "analysis"}]
@@ -65,7 +64,7 @@ def test_zero_claims_is_blocking() -> None:
     detections = detect_zero_claims(claim_plans, outline, extracted_facts)
     assert len(detections) == 1
     assert detections[0].mode == FailureMode.FM5_ZERO_CLAIMS
-    assert detections[0].severity == "blocking"
+    assert detections[0].severity == "warning"
 
 
 def test_zero_claims_not_triggered_when_claims_exist() -> None:
@@ -149,8 +148,8 @@ async def test_claim_feedbacks_format() -> None:
 
 
 @pytest.mark.asyncio
-async def test_llm_critic_skipped_when_blocking_heuristic() -> None:
-    """When heuristic finds blocking issues, LLM critic is not called."""
+async def test_llm_critic_skipped_when_the_content_gate_fails() -> None:
+    """An empty section ends the loop at the content gate; the LLM critic has nothing to judge."""
     llm = FakeLLM()
     node = CriticNode(llm)
 
@@ -161,22 +160,22 @@ async def test_llm_critic_skipped_when_blocking_heuristic() -> None:
     }
 
     await node(state)
-    # LLM should NOT be called because heuristic found blocking issue
     assert llm.call_count == 0
 
 
 @pytest.mark.asyncio
-async def test_llm_critic_failure_falls_back_to_heuristic() -> None:
-    """When LLM returns unparseable JSON, heuristic results are used."""
+async def test_llm_critic_failure_is_recorded_without_overriding_the_heuristics() -> None:
+    """When the LLM answer is unparseable, the deterministic outcome stands and the failure is recorded."""
     llm = FakeLLM(text="INVALID JSON {{{{")
     node = CriticNode(llm)
 
     state: ReportGenerationState = {
-        "sections": {"analysis": "Some reasonable content about AI trends that is long enough." * 5},
+        "sections": {"analysis": "Some reasonable content about AI trends that is long enough.[S1]" * 5},
         "brief": {"topic": "AI trends"},
         "outline": [{"key": "analysis", "title": "Analysis", "section_role": "analysis"}],
+        "section_citations": {"analysis": [{"claim_id": "a-1", "source_id": "art-1"}]},
     }
 
     result = await node(state)
-    # Should not crash; verdict should be "revise" (parse failure → revise)
-    assert result["critique"]["verdict"] == "revise"
+    assert result["critique"]["llm_critic"]["status"] == "parse_failed"
+    assert result["critique"]["verdict"] == "accept"

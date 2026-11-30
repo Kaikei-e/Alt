@@ -31,14 +31,23 @@ import hashlib
 import json
 import math
 import os
+import statistics
 import sys
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from acolyte.domain.report_quality import SectionText
 from evaluation.dataset import EvalCase, load_cases
-from evaluation.metrics import citation_precision, faithfulness, lang_mix_ratio
+from evaluation.metrics import (
+    HIGHER_IS_BETTER_METRICS,
+    NEUTRAL_METRICS,
+    citation_precision,
+    faithfulness,
+    lang_mix_ratio,
+    report_quality_metrics,
+)
 
 GenerateFn = Callable[[EvalCase], tuple[str, dict[str, dict], dict[str, dict], dict[str, str]]]
 JudgeFn = Callable[[str], float | None]
@@ -48,6 +57,7 @@ def run(
     cases: list[EvalCase],
     generate: GenerateFn,
     judge: JudgeFn | None = None,
+    section_key: str = "analysis",
 ) -> list[dict[str, Any]]:
     """Apply ``generate`` and score each case. Returns one result dict per case."""
     results: list[dict[str, Any]] = []
@@ -64,9 +74,35 @@ def run(
                 "citation_precision": precision,
                 "lang_mix_ratio": mix,
                 "faithfulness": faith,
+                "quality": report_quality_metrics([SectionText(key=section_key, body=body)], case.topic).as_dict(),
             }
         )
     return results
+
+
+def aggregate_quality(items: list[dict[str, Any]]) -> dict[str, dict[str, float | int]]:
+    """Per-metric n / median / mean / worst over reports, skipping undefined (None) values.
+
+    ``worst`` is the minimum for metrics where higher is better and the maximum otherwise; neutral
+    metrics (sizes, style share) report ``min`` / ``max`` instead. Booleans aggregate as the share of true values.
+    """
+    summary: dict[str, dict[str, float | int]] = {}
+    for name in sorted({key for item in items for key in item}):
+        values = [float(item[name]) for item in items if item.get(name) is not None]
+        if not values:
+            continue
+        entry: dict[str, float | int] = {
+            "n": len(values),
+            "median": statistics.median(values),
+            "mean": sum(values) / len(values),
+        }
+        if name in NEUTRAL_METRICS:
+            entry["min"] = min(values)
+            entry["max"] = max(values)
+        else:
+            entry["worst"] = min(values) if name in HIGHER_IS_BETTER_METRICS else max(values)
+        summary[name] = entry
+    return summary
 
 
 def _aggregate(results: list[dict[str, Any]]) -> dict[str, Any]:
@@ -74,12 +110,16 @@ def _aggregate(results: list[dict[str, Any]]) -> dict[str, Any]:
     precisions = [r["citation_precision"] for r in results if r["citation_precision"] is not None]
     faiths = [r["faithfulness"] for r in results if r["faithfulness"] is not None and not math.isnan(r["faithfulness"])]
     en_share = [r["lang_mix_ratio"].get("en", 0.0) for r in results if r["lang_mix_ratio"]]
-    return {
+    summary: dict[str, Any] = {
         "cases": len(results),
         "citation_precision_mean": sum(precisions) / len(precisions) if precisions else None,
         "faithfulness_mean": sum(faiths) / len(faiths) if faiths else None,
         "lang_en_share_mean": sum(en_share) / len(en_share) if en_share else None,
     }
+    quality = [r["quality"] for r in results if "quality" in r]
+    if quality:
+        summary["quality"] = aggregate_quality(quality)
+    return summary
 
 
 def _dataset_digest(path: Path) -> str:
@@ -186,7 +226,7 @@ def main(argv: list[str] | None = None) -> int:
         generator = _build_generator(args, stack)
         judge = _build_judge(args)
 
-        results = run(cases, generator, judge)
+        results = run(cases, generator, judge, args.section_key)
 
     payload = {
         "metadata": {

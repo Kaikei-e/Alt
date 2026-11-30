@@ -5,6 +5,7 @@ Surface implemented (current = Phase 4):
 - `GET  /api/tags`     → fixed model list (Phase 1)
 - `POST /api/generate` → fixed Ollama-style response, `stream=true` emits NDJSON (Phase 2-4)
 - `POST /api/chat`     → fixed non-streaming response, `stream=true` emits NDJSON (Phase 2-4)
+- `POST /v1/rerank`    → deterministic cross-encoder scores in news-creator's response shape
 
 Response content selection:
 
@@ -12,6 +13,8 @@ Response content selection:
   - schema with `sections` + `lead`            → `MorningLetterContent` JSON
   - schema with `bullets` and no `sections`    → `RecapSummary` JSON
   - otherwise                                  → `RecapSummary` JSON (default)
+- any request whose prompt is one of the Acolyte report pipeline's (recognised by the fixed opening of
+  its template, see `deterministic_answers.py`) → the deterministic answer that step's parser accepts
 - `/api/chat` without `format`                 → `QueryPlan` JSON
 - `/api/generate` without `format`             → multi-line ASCII (works for
   both summarize and expand-query)
@@ -25,8 +28,6 @@ Streaming (`stream: true` in body):
 
 Out of scope of this Phase:
 
-- `/v1/rerank` cross-encoder model load (HuggingFace download blocked
-  by the staging network's `internal: true` flag).
 - Queue saturation control endpoint (`/admin/set-delay`). Triggering
   the HybridPrioritySemaphore's QueueFullError reliably from a serial
   E2E suite would need either parallel client orchestration or per-
@@ -40,10 +41,12 @@ import asyncio
 import json
 from typing import AsyncIterator
 
-from fastapi import FastAPI, Request
+from deterministic_answers import RERANK_MODEL, acolyte_answer, rerank_score
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, ConfigDict, Field
 
-app = FastAPI(title="news-creator-ollama-stub", version="0.4.0")
+app = FastAPI(title="news-creator-ollama-stub", version="0.5.0")
 
 STUB_MODEL_NAME = "gemma3:4b-it-qat"
 
@@ -135,7 +138,21 @@ def _structured_payload_for(format_value: object) -> dict:
     return RECAP_PAYLOAD
 
 
+def _chat_prompt(payload: dict) -> str:
+    messages = payload.get("messages")
+    if not isinstance(messages, list):
+        return ""
+    return "\n".join(
+        message["content"]
+        for message in messages
+        if isinstance(message, dict) and isinstance(message.get("content"), str)
+    )
+
+
 def _resolve_chat_content(payload: dict) -> str:
+    acolyte = acolyte_answer(_chat_prompt(payload))
+    if acolyte is not None:
+        return acolyte
     if _has_format(payload):
         return json.dumps(
             _structured_payload_for(payload.get("format")), ensure_ascii=False
@@ -144,11 +161,14 @@ def _resolve_chat_content(payload: dict) -> str:
 
 
 def _resolve_generate_content(payload: dict) -> str:
+    prompt = payload.get("prompt")
+    acolyte = acolyte_answer(prompt) if isinstance(prompt, str) else None
+    if acolyte is not None:
+        return acolyte
     if _has_format(payload):
         return json.dumps(
             _structured_payload_for(payload.get("format")), ensure_ascii=False
         )
-    prompt = payload.get("prompt")
     if isinstance(prompt, str) and "【見出し】" in prompt:
         return RECAP_CARD_RESPONSE
     return PLAIN_GENERATE_RESPONSE
@@ -291,4 +311,35 @@ async def chat(request: Request):
         "prompt_eval_duration": 200_000,
         "eval_count": 32,
         "eval_duration": 700_000,
+    }
+
+
+class RerankRequest(BaseModel):
+    """Same constraints as news-creator's RerankRequest: a non-empty query and 1-100 candidates."""
+
+    model_config = ConfigDict(strict=True, frozen=True)
+
+    query: str = Field(min_length=1, max_length=4096)
+    candidates: list[str] = Field(min_length=1, max_length=100)
+    model: str | None = None
+    top_k: int | None = Field(default=None, ge=1, le=100)
+
+
+@app.post("/v1/rerank")
+async def rerank(request: RerankRequest) -> dict:
+    if request.model is not None and request.model != RERANK_MODEL:
+        raise HTTPException(status_code=400, detail="Invalid request")
+    if not request.query.strip():
+        raise HTTPException(status_code=400, detail="Invalid request")
+    scored = sorted(
+        ((index, rerank_score(request.query, candidate)) for index, candidate in enumerate(request.candidates)),
+        key=lambda item: item[1],
+        reverse=True,
+    )
+    if request.top_k is not None:
+        scored = scored[: request.top_k]
+    return {
+        "results": [{"index": index, "score": score} for index, score in scored],
+        "model": RERANK_MODEL,
+        "processing_time_ms": 1.0,
     }

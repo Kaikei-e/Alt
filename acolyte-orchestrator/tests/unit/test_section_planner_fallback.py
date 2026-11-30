@@ -82,9 +82,8 @@ def test_conclusion_fallback_prefers_numeric_facts() -> None:
 
 
 def test_conclusion_fallback_empty_when_no_input() -> None:
-    """No analysis claims AND no extracted_facts → empty list."""
-    result = _deterministic_conclusion_claims([], [])
-    assert result == []
+    """No analysis claims AND no extracted_facts → nothing to conclude."""
+    assert _deterministic_conclusion_claims([], []) == []
 
 
 # --- ES fallback ---

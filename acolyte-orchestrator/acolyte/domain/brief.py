@@ -8,11 +8,17 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from acolyte.domain.time_window import parse_iso_duration
+
 KNOWN_SCOPE_KEYS = {"topic", "report_type", "time_range", "entities", "exclude"}
 
-# ISO 8601 duration used when ``weekly_briefing`` callers omit ``time_range``.
-# Keeps the Gatherer from mixing months-old articles into a "this week" report.
-_WEEKLY_BRIEFING_DEFAULT_WINDOW = "P7D"
+# ISO 8601 span a report type searches when neither ``time_range`` nor the
+# request wording gives one. Keeps a "this week" report free of months-old articles.
+_DEFAULT_SPAN_BY_REPORT_TYPE = {"weekly_briefing": "P7D"}
+
+
+def default_time_range(report_type: object) -> str | None:
+    return _DEFAULT_SPAN_BY_REPORT_TYPE.get(report_type) if isinstance(report_type, str) else None
 
 
 @dataclass(frozen=True)
@@ -45,8 +51,8 @@ class ReportBrief:
         constraints = {k: v for k, v in scope.items() if k not in KNOWN_SCOPE_KEYS}
 
         time_range = scope.get("time_range") or None
-        if time_range is None and report_type == "weekly_briefing":
-            time_range = _WEEKLY_BRIEFING_DEFAULT_WINDOW
+        if time_range is not None:
+            parse_iso_duration(time_range)
 
         return cls(
             topic=topic,

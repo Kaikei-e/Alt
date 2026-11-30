@@ -18,6 +18,7 @@ import structlog
 from acolyte.domain.compressed_evidence import CompressedSpan, select_top_sentences
 from acolyte.domain.prompt_safety import escape_xml_delimiters, neutralize_evidence_line
 from acolyte.domain.query_facet import render_query_string
+from acolyte.domain.quote_candidate import QuoteCandidatePolicy, is_quotable
 from acolyte.domain.quote_selection import QuoteSelectorOutput, SelectedQuote
 from acolyte.port.llm_provider import LLMMode
 from acolyte.usecase.graph.llm_parse import generate_validated
@@ -29,6 +30,7 @@ if TYPE_CHECKING:
 logger = structlog.get_logger(__name__)
 
 _MAX_FALLBACK_BODY_CHARS = 2000
+_MAX_QUOTES_PER_ARTICLE = 3
 
 _QUOTE_PROMPT = """Select 1-3 verbatim quotes from this article relevant to the section topic.
 Each quote must be an exact substring of the article text.
@@ -116,6 +118,26 @@ def _spans_to_quotes(
     return quotes
 
 
+def _drop_quoteless_articles(state: ReportGenerationState, quotes: list[dict]) -> dict:
+    """Remove hydrated articles that yielded no quote from every evidence list."""
+    hydrated = state.get("hydrated_evidence", {})
+    quoted = {q["source_id"] for q in quotes}
+    dropped = {aid for aid in hydrated if aid not in quoted}
+    if not dropped:
+        return {}
+    for article_id in sorted(dropped):
+        logger.warning("evidence_dropped_no_quote", article_id=article_id)
+
+    def keep(items: list[dict]) -> list[dict]:
+        return [i for i in items if i.get("id") not in dropped]
+
+    return {
+        "hydrated_evidence": {aid: body for aid, body in hydrated.items() if aid not in dropped},
+        "curated": keep(state.get("curated", [])),
+        "curated_by_section": {k: keep(v) for k, v in state.get("curated_by_section", {}).items()},
+    }
+
+
 def should_continue_quote_selection(state: ReportGenerationState) -> str:
     """Conditional edge for checkpoint-safe per-article quote selection."""
     work_items = state.get("quote_selector_work_items", [])
@@ -124,8 +146,9 @@ def should_continue_quote_selection(state: ReportGenerationState) -> str:
 
 
 class QuoteSelectorNode:
-    def __init__(self, llm: LLMProviderPort, *, incremental: bool = False) -> None:
+    def __init__(self, llm: LLMProviderPort, *, policy: QuoteCandidatePolicy, incremental: bool = False) -> None:
         self._llm = llm
+        self._policy = policy
         self._incremental = incremental
 
     async def __call__(self, state: ReportGenerationState) -> dict:
@@ -174,7 +197,7 @@ class QuoteSelectorNode:
             quote_count=len(all_quotes),
             sections=len(curated_by_section),
         )
-        return {"selected_quotes": all_quotes}
+        return {"selected_quotes": all_quotes, **_drop_quoteless_articles(state, all_quotes)}
 
     async def _process_incremental(self, state: ReportGenerationState) -> dict:
         """Checkpoint-safe path: process one section/article pair per invocation."""
@@ -193,6 +216,7 @@ class QuoteSelectorNode:
                 "selected_quotes": selected_quotes,
                 "quote_selector_work_items": work_items,
                 "quote_selector_cursor": cursor,
+                **_drop_quoteless_articles(state, selected_quotes),
             }
 
         item = work_items[cursor]
@@ -210,8 +234,10 @@ class QuoteSelectorNode:
             selected_quotes.extend(quotes)
 
         next_cursor = cursor + 1
+        update: dict = {}
         if next_cursor >= len(work_items):
             logger.info("QuoteSelector completed", quote_count=len(selected_quotes), sections=len(work_items))
+            update = _drop_quoteless_articles(state, selected_quotes)
         else:
             logger.info(
                 "QuoteSelector progress",
@@ -223,6 +249,7 @@ class QuoteSelectorNode:
             "selected_quotes": selected_quotes,
             "quote_selector_work_items": work_items,
             "quote_selector_cursor": next_cursor,
+            **update,
         }
 
     def _build_work_items(self, state: ReportGenerationState) -> list[dict]:
@@ -264,8 +291,8 @@ class QuoteSelectorNode:
             spans = select_top_sentences(
                 raw_body,
                 section_queries,
-                max_sentences=3,
-                max_len=200,
+                policy=self._policy,
+                max_sentences=_MAX_QUOTES_PER_ARTICLE,
                 position_fallback=False,
             )
             if spans:
@@ -308,6 +335,8 @@ class QuoteSelectorNode:
             if result.quotes:
                 quotes = []
                 for q in result.quotes:
+                    if not is_quotable(q.text, self._policy):
+                        continue
                     d = q.model_dump()
                     d["section_key"] = section_key
                     # Verify offsets against raw body
@@ -316,7 +345,8 @@ class QuoteSelectorNode:
                     d["start_offset"] = offset
                     d["end_offset"] = offset + len(text) if offset >= 0 else -1
                     quotes.append(d)
-                return quotes
+                if quotes:
+                    return quotes
 
             logger.warning(
                 "QuoteSelector LLM returned empty",
@@ -344,8 +374,8 @@ class QuoteSelectorNode:
         spans = select_top_sentences(
             raw_body,
             section_queries,
-            max_sentences=3,
-            max_len=200,
+            policy=self._policy,
+            max_sentences=_MAX_QUOTES_PER_ARTICLE,
             position_fallback=True,
         )
         return _spans_to_quotes(spans, raw_body, source_id, source_title, section_key)

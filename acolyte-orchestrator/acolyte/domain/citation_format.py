@@ -17,9 +17,13 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable
 
+from acolyte.domain.report_quality import extract_citations
+
 _BAD_BRACKET_RE = re.compile(r"\[(?!S\d+\])[^\[\]]+\]")
 _BARE_URL_RE = re.compile(r"https?://\S+")
 _SN_MARKER_RE = re.compile(r"\[(S\d+)\]")
+
+MISSING_CITATION_MARKER = "missing_citation_marker"
 
 
 def validate_citation_format(body: str) -> tuple[bool, str]:
@@ -47,7 +51,9 @@ def validate_citation_format(body: str) -> tuple[bool, str]:
     return True, ""
 
 
-def validate_citation_grounding(body: str, valid_source_ids: Iterable[str]) -> tuple[bool, str]:
+def validate_citation_grounding(
+    body: str, valid_source_ids: Iterable[str], *, require_marker: bool = False
+) -> tuple[bool, str]:
     """Return ``(True, "")`` when every ``[Sn]`` marker in body resolves to a real source.
 
     ``valid_source_ids`` is the set of short IDs (e.g. ``{"S1", "S2"}``) that
@@ -57,11 +63,13 @@ def validate_citation_grounding(body: str, valid_source_ids: Iterable[str]) -> t
     back it — and is rejected so the revision loop can regenerate the
     paragraph, mirroring ``validate_citation_format``.
 
-    A body with no ``[Sn]`` markers always passes, regardless of
-    ``valid_source_ids`` — this function only guards markers that exist.
+    A body with no ``[Sn]`` markers passes unless ``require_marker`` is set;
+    markers inside a 原文 annotation do not count towards that requirement.
     """
     valid = set(valid_source_ids)
     unknown = list(dict.fromkeys(m for m in _SN_MARKER_RE.findall(body) if m not in valid))
     if unknown:
         return False, f"unknown_citation_id: {', '.join(unknown)}"
+    if require_marker and not any(c.kind == "short_id" for c in extract_citations(body)):
+        return False, MISSING_CITATION_MARKER
     return True, ""

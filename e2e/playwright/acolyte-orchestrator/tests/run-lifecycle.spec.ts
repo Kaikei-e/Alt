@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { callUnary } from "../../_shared/connect.js";
 import { eventually } from "../../_shared/eventual.js";
 import { expectJsonStatus, expectStatusIn } from "../../_shared/http.js";
@@ -14,6 +15,8 @@ import {
 	test,
 	waitForTerminalRun,
 } from "../src/fixtures.js";
+import { TEST_USER_ID } from "../src/auth.js";
+import { env } from "../src/env.js";
 import {
 	getRunStatusResponseSchema,
 	listReportVersionsResponseSchema,
@@ -156,9 +159,9 @@ test.describe("a run that succeeds", () => {
 		// be a valid non-empty string and would break `JSON.parse` in the
 		// browser. Parsing it here is the only place that fails.
 		//
-		// Not asserted non-empty: the stub LLM returns generic text rather than
-		// acolyte's `<plan>` XML, so whether the writer emits citations depends
-		// on prompt behaviour the suite deliberately stays decoupled from.
+		// Citations are non-empty for at least one section: the stub's writer
+		// answers carry the [Sn] markers each prompt offers, and the content gate
+		// refuses to persist an analysis without one.
 		for (const section of sections) {
 			const citations: unknown = JSON.parse(section.citationsJson);
 			expect(
@@ -166,6 +169,43 @@ test.describe("a run that succeeds", () => {
 				`citationsJson for section "${section.sectionKey}" is not a JSON array: ` +
 					`${section.citationsJson.slice(0, 200)}`,
 			).toBe(true);
+		}
+		const cited = sections.filter((s) => (JSON.parse(s.citationsJson) as unknown[]).length > 0);
+		expect(cited.length, "no committed section carries a citation").toBeGreaterThanOrEqual(1);
+	});
+
+	test("a run never cites an article owned by another user @slow @authz", async ({
+		acolyte,
+		completedRun,
+	}) => {
+		// The seed holds an article that matches the suite's topic but belongs to
+		// the secondary user. Retrieval filters on `user_id` and the hydrator
+		// refuses another owner's article, so its id must appear nowhere in what
+		// the run committed. The negative below only means something when the run
+		// cited at least one article, so that is asserted first.
+		const seeded: unknown = JSON.parse(readFileSync(env.meiliSeedDocs, "utf8"));
+		const foreignIds: string[] = [];
+		for (const doc of Array.isArray(seeded) ? (seeded as Record<string, unknown>[]) : []) {
+			const owner = doc["user_id"];
+			const id = doc["id"];
+			if (typeof id === "string" && owner !== "alice" && owner !== TEST_USER_ID) {
+				foreignIds.push(id);
+			}
+		}
+		expect(foreignIds.length, "the seed has no article owned by another user").toBeGreaterThan(0);
+
+		const read = await fetchReport(acolyte, completedRun.reportId);
+		const cited = (read.sections ?? []).filter(
+			(s) => (JSON.parse(s.citationsJson) as unknown[]).length > 0,
+		);
+		expect(cited.length, "no committed section carries a citation").toBeGreaterThanOrEqual(1);
+		for (const section of read.sections ?? []) {
+			for (const id of foreignIds) {
+				expect(
+					section.citationsJson,
+					`section "${section.sectionKey}" cites article ${id}, which another user owns`,
+				).not.toContain(id);
+			}
 		}
 	});
 

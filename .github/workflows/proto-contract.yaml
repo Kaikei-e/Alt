@@ -59,6 +59,10 @@ on:
       - 'alt-butterfly-facade/internal/handler/contract/**'
       - 'altctl/internal/sovereignclient/contract/**'
       - 'acolyte-orchestrator/tests/contract/**'
+      - 'acolyte-orchestrator/acolyte/gateway/**'
+      - 'acolyte-orchestrator/acolyte/driver/**'
+      - 'acolyte-orchestrator/acolyte/port/**'
+      - 'acolyte-orchestrator/uv.lock'
       # The deploy host runs its provider legs out of pact-check.sh, not out
       # of this workflow, so a change there is invisible here unless the
       # script and its filter tests are watched paths.
@@ -112,6 +116,10 @@ on:
       - 'alt-butterfly-facade/internal/handler/contract/**'
       - 'altctl/internal/sovereignclient/contract/**'
       - 'acolyte-orchestrator/tests/contract/**'
+      - 'acolyte-orchestrator/acolyte/gateway/**'
+      - 'acolyte-orchestrator/acolyte/driver/**'
+      - 'acolyte-orchestrator/acolyte/port/**'
+      - 'acolyte-orchestrator/uv.lock'
       # The deploy host runs its provider legs out of pact-check.sh, not out
       # of this workflow, so a change there is invisible here unless the
       # script and its filter tests are watched paths.
@@ -894,16 +902,18 @@ jobs:
           if-no-files-found: error
 
       - name: Install acolyte-orchestrator contract test dependencies
-        # Consumer contract tests only import pytest, httpx, and pact-python;
-        # exporting --only-dev skips LangGraph, psycopg, and Starlette while
-        # keeping every package hash-pinned to uv.lock.
+        # The consumer tests drive the real gateways, so they import the
+        # service's runtime packages (pydantic, cryptography, pyqwest, ...) as
+        # well as pytest, httpx and pact-python. The export therefore carries
+        # the runtime dependencies and the dev group, every package hash-pinned
+        # to uv.lock; --no-emit-project leaves the service itself out.
         # --no-config prevents uv from merging unpinned [tool.uv]
         # constraint-dependencies from pyproject.toml under --require-hashes.
         working-directory: acolyte-orchestrator
         env:
           REQUIREMENTS: ${{ runner.temp }}/acolyte-orchestrator-contract-reqs.txt
         run: |
-          uv export --quiet --frozen --no-emit-project --only-dev \
+          uv export --quiet --frozen --no-emit-project \
             --prune ruff --prune pyrefly --prune bandit --prune hypothesis \
             --output-file "$REQUIREMENTS"
           uv venv --quiet --python 3.14 .venv
