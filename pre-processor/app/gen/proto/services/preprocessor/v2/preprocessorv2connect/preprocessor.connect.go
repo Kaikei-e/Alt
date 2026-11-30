@@ -39,6 +39,9 @@ const (
 	// PreProcessorServiceStreamSummarizeProcedure is the fully-qualified name of the
 	// PreProcessorService's StreamSummarize RPC.
 	PreProcessorServiceStreamSummarizeProcedure = "/services.preprocessor.v2.PreProcessorService/StreamSummarize"
+	// PreProcessorServiceStreamTranslateProcedure is the fully-qualified name of the
+	// PreProcessorService's StreamTranslate RPC.
+	PreProcessorServiceStreamTranslateProcedure = "/services.preprocessor.v2.PreProcessorService/StreamTranslate"
 	// PreProcessorServiceQueueSummarizeProcedure is the fully-qualified name of the
 	// PreProcessorService's QueueSummarize RPC.
 	PreProcessorServiceQueueSummarizeProcedure = "/services.preprocessor.v2.PreProcessorService/QueueSummarize"
@@ -54,6 +57,8 @@ type PreProcessorServiceClient interface {
 	Summarize(context.Context, *connect.Request[v2.SummarizeRequest]) (*connect.Response[v2.SummarizeResponse], error)
 	// StreamSummarize performs streaming article summarization
 	StreamSummarize(context.Context, *connect.Request[v2.StreamSummarizeRequest]) (*connect.ServerStreamForClient[v2.StreamSummarizeResponse], error)
+	// StreamTranslate performs streaming article translation
+	StreamTranslate(context.Context, *connect.Request[v2.StreamTranslateRequest]) (*connect.ServerStreamForClient[v2.StreamTranslateResponse], error)
 	// QueueSummarize submits an article for async summarization
 	QueueSummarize(context.Context, *connect.Request[v2.QueueSummarizeRequest]) (*connect.Response[v2.QueueSummarizeResponse], error)
 	// GetSummarizeStatus checks the status of a summarization job
@@ -84,6 +89,12 @@ func NewPreProcessorServiceClient(httpClient connect.HTTPClient, baseURL string,
 			connect.WithSchema(preProcessorServiceMethods.ByName("StreamSummarize")),
 			connect.WithClientOptions(opts...),
 		),
+		streamTranslate: connect.NewClient[v2.StreamTranslateRequest, v2.StreamTranslateResponse](
+			httpClient,
+			baseURL+PreProcessorServiceStreamTranslateProcedure,
+			connect.WithSchema(preProcessorServiceMethods.ByName("StreamTranslate")),
+			connect.WithClientOptions(opts...),
+		),
 		queueSummarize: connect.NewClient[v2.QueueSummarizeRequest, v2.QueueSummarizeResponse](
 			httpClient,
 			baseURL+PreProcessorServiceQueueSummarizeProcedure,
@@ -103,6 +114,7 @@ func NewPreProcessorServiceClient(httpClient connect.HTTPClient, baseURL string,
 type preProcessorServiceClient struct {
 	summarize          *connect.Client[v2.SummarizeRequest, v2.SummarizeResponse]
 	streamSummarize    *connect.Client[v2.StreamSummarizeRequest, v2.StreamSummarizeResponse]
+	streamTranslate    *connect.Client[v2.StreamTranslateRequest, v2.StreamTranslateResponse]
 	queueSummarize     *connect.Client[v2.QueueSummarizeRequest, v2.QueueSummarizeResponse]
 	getSummarizeStatus *connect.Client[v2.GetSummarizeStatusRequest, v2.GetSummarizeStatusResponse]
 }
@@ -115,6 +127,11 @@ func (c *preProcessorServiceClient) Summarize(ctx context.Context, req *connect.
 // StreamSummarize calls services.preprocessor.v2.PreProcessorService.StreamSummarize.
 func (c *preProcessorServiceClient) StreamSummarize(ctx context.Context, req *connect.Request[v2.StreamSummarizeRequest]) (*connect.ServerStreamForClient[v2.StreamSummarizeResponse], error) {
 	return c.streamSummarize.CallServerStream(ctx, req)
+}
+
+// StreamTranslate calls services.preprocessor.v2.PreProcessorService.StreamTranslate.
+func (c *preProcessorServiceClient) StreamTranslate(ctx context.Context, req *connect.Request[v2.StreamTranslateRequest]) (*connect.ServerStreamForClient[v2.StreamTranslateResponse], error) {
+	return c.streamTranslate.CallServerStream(ctx, req)
 }
 
 // QueueSummarize calls services.preprocessor.v2.PreProcessorService.QueueSummarize.
@@ -134,6 +151,8 @@ type PreProcessorServiceHandler interface {
 	Summarize(context.Context, *connect.Request[v2.SummarizeRequest]) (*connect.Response[v2.SummarizeResponse], error)
 	// StreamSummarize performs streaming article summarization
 	StreamSummarize(context.Context, *connect.Request[v2.StreamSummarizeRequest], *connect.ServerStream[v2.StreamSummarizeResponse]) error
+	// StreamTranslate performs streaming article translation
+	StreamTranslate(context.Context, *connect.Request[v2.StreamTranslateRequest], *connect.ServerStream[v2.StreamTranslateResponse]) error
 	// QueueSummarize submits an article for async summarization
 	QueueSummarize(context.Context, *connect.Request[v2.QueueSummarizeRequest]) (*connect.Response[v2.QueueSummarizeResponse], error)
 	// GetSummarizeStatus checks the status of a summarization job
@@ -159,6 +178,12 @@ func NewPreProcessorServiceHandler(svc PreProcessorServiceHandler, opts ...conne
 		connect.WithSchema(preProcessorServiceMethods.ByName("StreamSummarize")),
 		connect.WithHandlerOptions(opts...),
 	)
+	preProcessorServiceStreamTranslateHandler := connect.NewServerStreamHandler(
+		PreProcessorServiceStreamTranslateProcedure,
+		svc.StreamTranslate,
+		connect.WithSchema(preProcessorServiceMethods.ByName("StreamTranslate")),
+		connect.WithHandlerOptions(opts...),
+	)
 	preProcessorServiceQueueSummarizeHandler := connect.NewUnaryHandler(
 		PreProcessorServiceQueueSummarizeProcedure,
 		svc.QueueSummarize,
@@ -177,6 +202,8 @@ func NewPreProcessorServiceHandler(svc PreProcessorServiceHandler, opts ...conne
 			preProcessorServiceSummarizeHandler.ServeHTTP(w, r)
 		case PreProcessorServiceStreamSummarizeProcedure:
 			preProcessorServiceStreamSummarizeHandler.ServeHTTP(w, r)
+		case PreProcessorServiceStreamTranslateProcedure:
+			preProcessorServiceStreamTranslateHandler.ServeHTTP(w, r)
 		case PreProcessorServiceQueueSummarizeProcedure:
 			preProcessorServiceQueueSummarizeHandler.ServeHTTP(w, r)
 		case PreProcessorServiceGetSummarizeStatusProcedure:
@@ -196,6 +223,10 @@ func (UnimplementedPreProcessorServiceHandler) Summarize(context.Context, *conne
 
 func (UnimplementedPreProcessorServiceHandler) StreamSummarize(context.Context, *connect.Request[v2.StreamSummarizeRequest], *connect.ServerStream[v2.StreamSummarizeResponse]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("services.preprocessor.v2.PreProcessorService.StreamSummarize is not implemented"))
+}
+
+func (UnimplementedPreProcessorServiceHandler) StreamTranslate(context.Context, *connect.Request[v2.StreamTranslateRequest], *connect.ServerStream[v2.StreamTranslateResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("services.preprocessor.v2.PreProcessorService.StreamTranslate is not implemented"))
 }
 
 func (UnimplementedPreProcessorServiceHandler) QueueSummarize(context.Context, *connect.Request[v2.QueueSummarizeRequest]) (*connect.Response[v2.QueueSummarizeResponse], error) {

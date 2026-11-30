@@ -5,7 +5,10 @@
 
 import type { Transport } from "@connectrpc/connect";
 import { Code, ConnectError } from "@connectrpc/connect";
-import type { StreamSummarizeResponse } from "#lib/gen/alt/feeds/v2/feeds_pb.js";
+import type {
+	StreamSummarizeResponse,
+	StreamTranslateResponse,
+} from "#lib/gen/alt/feeds/v2/feeds_pb.js";
 import { createFeedClient } from "./client";
 
 // =============================================================================
@@ -401,6 +404,187 @@ export function streamSummarizeWithAbort(
 	};
 
 	// Start streaming in background
+	void performStream(0);
+
+	return abortController;
+}
+
+// =============================================================================
+// Streaming Translate
+// =============================================================================
+
+/**
+ * Request options for streaming article translation.
+ */
+export interface StreamTranslateOptions {
+	/** Feed/article URL (required if articleId not provided) */
+	feedUrl?: string;
+	/** Existing article ID (required if feedUrl not provided) */
+	articleId?: string;
+	/** Pre-fetched content (optional, skips fetch if provided) */
+	content?: string;
+	/** Article title (optional) */
+	title?: string;
+	/** Target language ISO-639-1 code (default: "ja") */
+	targetLanguage?: string;
+	/** Force re-translate, bypassing upstream cache */
+	forceRefresh?: boolean;
+	/** Enable automatic retry on 409 Conflict errors (default: true) */
+	retryOnConflict?: boolean;
+	/** Callback when waiting for retry due to 409 Conflict */
+	onConflictRetry?: (retryCount: number, maxRetries: number) => void;
+}
+
+/**
+ * Streaming translate chunk response.
+ */
+export interface StreamTranslateChunk {
+	chunk: string;
+	isFinal: boolean;
+	articleId: string;
+	isCached: boolean;
+	fullTranslation: string | null;
+	targetLanguage: string;
+}
+
+/**
+ * Result returned when translation streaming completes successfully.
+ */
+export interface StreamTranslateResult {
+	articleId: string;
+	translation: string;
+	wasCached: boolean;
+	targetLanguage: string;
+}
+
+interface TranslateAccumulator {
+	articleId: string;
+	fullTranslation: string;
+	wasCached: boolean;
+	targetLanguage: string;
+}
+
+function processTranslateStreamResponse(
+	response: StreamTranslateResponse,
+	acc: TranslateAccumulator,
+): void {
+	if (response.articleId) {
+		acc.articleId = response.articleId;
+	}
+	if (response.targetLanguage) {
+		acc.targetLanguage = response.targetLanguage;
+	}
+	if (response.isCached && response.fullTranslation) {
+		acc.wasCached = true;
+		acc.fullTranslation = response.fullTranslation;
+	}
+	if (!response.isCached && response.chunk) {
+		acc.fullTranslation += response.chunk;
+	}
+	if (response.isFinal && response.fullTranslation) {
+		acc.fullTranslation = response.fullTranslation;
+	}
+}
+
+function toTranslateChunk(
+	response: StreamTranslateResponse,
+): StreamTranslateChunk {
+	return {
+		chunk: response.chunk,
+		isFinal: response.isFinal,
+		articleId: response.articleId,
+		isCached: response.isCached,
+		fullTranslation: response.fullTranslation ?? null,
+		targetLanguage: response.targetLanguage || "ja",
+	};
+}
+
+/**
+ * Stream article translation with AbortController support.
+ */
+export function streamTranslateWithAbort(
+	transport: Transport,
+	options: StreamTranslateOptions,
+	onChunk: (chunk: StreamTranslateChunk) => void,
+	onComplete: (result: StreamTranslateResult) => void,
+	onError?: (error: Error) => void,
+): AbortController {
+	const abortController = new AbortController();
+	const retryOnConflict = options.retryOnConflict ?? true;
+
+	if (!options.feedUrl && !options.articleId) {
+		const error = new Error("Either feedUrl or articleId is required");
+		if (onError) {
+			onError(error);
+		}
+		return abortController;
+	}
+
+	const client = createFeedClient(transport);
+
+	const performStream = async (retryCount: number) => {
+		if (abortController.signal.aborted) {
+			return;
+		}
+
+		const acc: TranslateAccumulator = {
+			articleId: "",
+			fullTranslation: "",
+			wasCached: false,
+			targetLanguage: options.targetLanguage ?? "ja",
+		};
+
+		try {
+			const stream = client.streamTranslate(
+				{
+					feedUrl: options.feedUrl,
+					articleId: options.articleId,
+					content: options.content,
+					title: options.title,
+					targetLanguage: options.targetLanguage ?? "ja",
+					forceRefresh: options.forceRefresh,
+				},
+				{ signal: abortController.signal },
+			);
+
+			for await (const response of stream) {
+				processTranslateStreamResponse(response, acc);
+				onChunk(toTranslateChunk(response));
+			}
+
+			onComplete({
+				articleId: acc.articleId,
+				translation: acc.fullTranslation,
+				wasCached: acc.wasCached,
+				targetLanguage: acc.targetLanguage,
+			});
+		} catch (error) {
+			if (abortController.signal.aborted) {
+				return;
+			}
+
+			if (
+				retryOnConflict &&
+				isConflictError(error) &&
+				retryCount < CONFLICT_MAX_RETRIES
+			) {
+				const nextRetry = retryCount + 1;
+				if (options.onConflictRetry) {
+					options.onConflictRetry(nextRetry, CONFLICT_MAX_RETRIES);
+				}
+				await delay(conflictRetryDelay(nextRetry));
+				if (!abortController.signal.aborted) {
+					await performStream(nextRetry);
+				}
+				return;
+			}
+
+			if (onError && error instanceof Error) {
+				onError(error);
+			}
+		}
+	};
+
 	void performStream(0);
 
 	return abortController;

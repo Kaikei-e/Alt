@@ -48,6 +48,7 @@ type SummaryRepository interface {
 type ExternalAPIRepository interface {
 	SummarizeArticle(ctx context.Context, article *domain.Article, priority string) (*domain.SummarizedContent, error)
 	StreamSummarizeArticle(ctx context.Context, article *domain.Article, priority string) (io.ReadCloser, error)
+	StreamTranslateArticle(ctx context.Context, article *domain.Article, targetLanguage string, forceRefresh bool, priority string) (io.ReadCloser, error)
 	CheckHealth(ctx context.Context, serviceURL string) error
 }
 

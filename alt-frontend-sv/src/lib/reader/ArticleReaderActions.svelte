@@ -4,6 +4,7 @@ import {
 	BookmarkCheck,
 	Download,
 	ExternalLink,
+	Languages,
 	Loader2,
 	RefreshCw,
 	Sparkles,
@@ -13,9 +14,10 @@ import type { ArticleReader } from "./createArticleReader.svelte.js";
 
 interface Props {
 	reader: ArticleReader;
+	showTranslate?: boolean;
 }
 
-const { reader }: Props = $props();
+const { reader, showTranslate = false }: Props = $props();
 </script>
 
 <div class="actions-cluster">
@@ -65,6 +67,47 @@ const { reader }: Props = $props();
 			<span class="action-label">Fetch</span>
 		{/if}
 	</Button>
+
+	{#if showTranslate}
+		<Button
+			data-testid="translate-button"
+			aria-label={reader.translateAriaLabel}
+			aria-pressed={reader.translator.showTranslation}
+			onclick={reader.handleTranslate}
+			disabled={reader.translator.buttonState === "loading" ||
+				(!reader.articleContent &&
+					reader.translator.buttonState !== "error" &&
+					reader.translator.buttonState !== "success")}
+			variant={reader.translator.buttonState === "error"
+				? "destructive"
+				: reader.translator.showTranslation
+					? "default"
+					: "outline"}
+			size="icon"
+			class={reader.translator.buttonState === "error"
+				? "action-btn action-btn--error"
+				: reader.translator.showTranslation
+					? "action-btn action-btn--primary"
+					: "action-btn"}
+		>
+			{#if reader.translator.buttonState === "loading"}
+				<Loader2 class="h-4 w-4 animate-spin" />
+				<span class="action-label">Translating...</span>
+			{:else if reader.translator.buttonState === "error"}
+				<RefreshCw class="h-4 w-4" />
+				<span class="action-label">Try again</span>
+			{:else if reader.translator.buttonState === "success" && reader.translator.showTranslation}
+				<Languages class="h-4 w-4" />
+				<span class="action-label">Show original</span>
+			{:else if reader.translator.buttonState === "success"}
+				<Languages class="h-4 w-4" />
+				<span class="action-label">Show translation</span>
+			{:else}
+				<Languages class="h-4 w-4" />
+				<span class="action-label">Translate</span>
+			{/if}
+		</Button>
+	{/if}
 
 	<Button
 		data-testid="summarize-button"

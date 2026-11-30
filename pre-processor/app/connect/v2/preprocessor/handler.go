@@ -171,6 +171,94 @@ func (h *Handler) StreamSummarize(
 	return nil
 }
 
+// StreamTranslate performs streaming article translation.
+func (h *Handler) StreamTranslate(
+	ctx context.Context,
+	req *connect.Request[preprocessorv2.StreamTranslateRequest],
+	stream *connect.ServerStream[preprocessorv2.StreamTranslateResponse],
+) error {
+	articleID := req.Msg.GetArticleId()
+	if articleID == "" {
+		return connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("article_id is required"))
+	}
+
+	targetLanguage := req.Msg.GetTargetLanguage()
+	if targetLanguage == "" {
+		targetLanguage = "ja"
+	}
+	switch targetLanguage {
+	case "ja", "en":
+	default:
+		return connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("unsupported target_language: %s", targetLanguage))
+	}
+
+	lockKey := articleID + ":" + targetLanguage
+	if !summarizeuc.TryAcquireTranslateLock(lockKey) {
+		h.logger.WarnContext(ctx, "article translation already in progress, rejecting duplicate request",
+			"article_id", articleID,
+			"target_language", targetLanguage)
+		return connect.NewError(connect.CodeAlreadyExists, fmt.Errorf("article translation is already in progress"))
+	}
+	defer summarizeuc.ReleaseTranslateLock(lockKey)
+
+	resolved, err := h.onDemand.ResolveArticleOrdered(ctx, summarizeuc.SummarizeRequest{
+		ArticleID: articleID,
+		Content:   req.Msg.GetContent(),
+		Title:     req.Msg.GetTitle(),
+	})
+	if err != nil {
+		return mapDomainError(err, articleID)
+	}
+
+	h.logger.InfoContext(ctx, "processing streaming translation request",
+		"article_id", articleID,
+		"target_language", targetLanguage,
+		"force_refresh", req.Msg.GetForceRefresh(),
+		"content_length", len(resolved.Content))
+
+	article := &domain.Article{
+		ID:      articleID,
+		Title:   resolved.Title,
+		Content: resolved.Content,
+	}
+
+	ioStream, err := h.apiRepo.StreamTranslateArticle(ctx, article, targetLanguage, req.Msg.GetForceRefresh(), "high")
+	if err != nil {
+		return mapDomainError(err, articleID)
+	}
+	defer func() { _ = ioStream.Close() }()
+
+	buf := make([]byte, 256)
+	for {
+		n, readErr := ioStream.Read(buf)
+		if n > 0 {
+			if sendErr := stream.Send(&preprocessorv2.StreamTranslateResponse{
+				Chunk:   string(buf[:n]),
+				IsFinal: false,
+			}); sendErr != nil {
+				h.logger.ErrorContext(ctx, "error sending translate stream chunk", "error", sendErr, "article_id", articleID)
+				return sendErr
+			}
+		}
+		if readErr != nil {
+			if errors.Is(readErr, io.EOF) {
+				if sendErr := stream.Send(&preprocessorv2.StreamTranslateResponse{
+					Chunk:   "",
+					IsFinal: true,
+				}); sendErr != nil {
+					return sendErr
+				}
+				break
+			}
+			h.logger.ErrorContext(ctx, "error reading from translate stream", "error", readErr, "article_id", articleID)
+			return readErr
+		}
+	}
+
+	h.logger.InfoContext(ctx, "translate stream completed successfully", "article_id", articleID, "target_language", targetLanguage)
+	return nil
+}
+
 // mapDomainError converts domain errors to Connect-RPC errors.
 func mapDomainError(err error, articleID string) error {
 	switch {
@@ -182,6 +270,12 @@ func mapDomainError(err error, articleID string) error {
 		return connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("content too short"))
 	case errors.Is(err, domain.ErrContentTooLong):
 		return connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("content too long"))
+	case errors.Is(err, domain.ErrInvalidRequest):
+		return connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("invalid request"))
+	case errors.Is(err, domain.ErrServiceOverloaded):
+		return connect.NewError(connect.CodeResourceExhausted, fmt.Errorf("service overloaded"))
+	case errors.Is(err, domain.ErrUpstreamBusy):
+		return connect.NewError(connect.CodeUnavailable, fmt.Errorf("upstream service busy"))
 	default:
 		return connect.NewError(connect.CodeInternal, fmt.Errorf("failed to process article %s", articleID))
 	}

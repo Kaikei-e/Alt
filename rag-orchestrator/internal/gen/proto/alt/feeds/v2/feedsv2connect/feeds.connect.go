@@ -61,6 +61,9 @@ const (
 	// FeedServiceStreamSummarizeProcedure is the fully-qualified name of the FeedService's
 	// StreamSummarize RPC.
 	FeedServiceStreamSummarizeProcedure = "/alt.feeds.v2.FeedService/StreamSummarize"
+	// FeedServiceStreamTranslateProcedure is the fully-qualified name of the FeedService's
+	// StreamTranslate RPC.
+	FeedServiceStreamTranslateProcedure = "/alt.feeds.v2.FeedService/StreamTranslate"
 	// FeedServiceMarkAsReadProcedure is the fully-qualified name of the FeedService's MarkAsRead RPC.
 	FeedServiceMarkAsReadProcedure = "/alt.feeds.v2.FeedService/MarkAsRead"
 	// FeedServiceListSubscriptionsProcedure is the fully-qualified name of the FeedService's
@@ -111,6 +114,8 @@ type FeedServiceClient interface {
 	// StreamSummarize streams article summarization in real-time
 	// Replaces POST /v1/feeds/summarize/stream (SSE)
 	StreamSummarize(context.Context, *connect.Request[v2.StreamSummarizeRequest]) (*connect.ServerStreamForClient[v2.StreamSummarizeResponse], error)
+	// StreamTranslate streams article translation in real-time
+	StreamTranslate(context.Context, *connect.Request[v2.StreamTranslateRequest]) (*connect.ServerStreamForClient[v2.StreamTranslateResponse], error)
 	// MarkAsRead marks an article as read by its URL
 	// Replaces POST /v1/feeds/read
 	MarkAsRead(context.Context, *connect.Request[v2.MarkAsReadRequest]) (*connect.Response[v2.MarkAsReadResponse], error)
@@ -204,6 +209,12 @@ func NewFeedServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(feedServiceMethods.ByName("StreamSummarize")),
 			connect.WithClientOptions(opts...),
 		),
+		streamTranslate: connect.NewClient[v2.StreamTranslateRequest, v2.StreamTranslateResponse](
+			httpClient,
+			baseURL+FeedServiceStreamTranslateProcedure,
+			connect.WithSchema(feedServiceMethods.ByName("StreamTranslate")),
+			connect.WithClientOptions(opts...),
+		),
 		markAsRead: connect.NewClient[v2.MarkAsReadRequest, v2.MarkAsReadResponse](
 			httpClient,
 			baseURL+FeedServiceMarkAsReadProcedure,
@@ -267,6 +278,7 @@ type feedServiceClient struct {
 	getFavoriteFeeds        *connect.Client[v2.GetFavoriteFeedsRequest, v2.GetFavoriteFeedsResponse]
 	searchFeeds             *connect.Client[v2.SearchFeedsRequest, v2.SearchFeedsResponse]
 	streamSummarize         *connect.Client[v2.StreamSummarizeRequest, v2.StreamSummarizeResponse]
+	streamTranslate         *connect.Client[v2.StreamTranslateRequest, v2.StreamTranslateResponse]
 	markAsRead              *connect.Client[v2.MarkAsReadRequest, v2.MarkAsReadResponse]
 	listSubscriptions       *connect.Client[v2.ListSubscriptionsRequest, v2.ListSubscriptionsResponse]
 	subscribe               *connect.Client[v2.SubscribeRequest, v2.SubscribeResponse]
@@ -325,6 +337,11 @@ func (c *feedServiceClient) SearchFeeds(ctx context.Context, req *connect.Reques
 // StreamSummarize calls alt.feeds.v2.FeedService.StreamSummarize.
 func (c *feedServiceClient) StreamSummarize(ctx context.Context, req *connect.Request[v2.StreamSummarizeRequest]) (*connect.ServerStreamForClient[v2.StreamSummarizeResponse], error) {
 	return c.streamSummarize.CallServerStream(ctx, req)
+}
+
+// StreamTranslate calls alt.feeds.v2.FeedService.StreamTranslate.
+func (c *feedServiceClient) StreamTranslate(ctx context.Context, req *connect.Request[v2.StreamTranslateRequest]) (*connect.ServerStreamForClient[v2.StreamTranslateResponse], error) {
+	return c.streamTranslate.CallServerStream(ctx, req)
 }
 
 // MarkAsRead calls alt.feeds.v2.FeedService.MarkAsRead.
@@ -395,6 +412,8 @@ type FeedServiceHandler interface {
 	// StreamSummarize streams article summarization in real-time
 	// Replaces POST /v1/feeds/summarize/stream (SSE)
 	StreamSummarize(context.Context, *connect.Request[v2.StreamSummarizeRequest], *connect.ServerStream[v2.StreamSummarizeResponse]) error
+	// StreamTranslate streams article translation in real-time
+	StreamTranslate(context.Context, *connect.Request[v2.StreamTranslateRequest], *connect.ServerStream[v2.StreamTranslateResponse]) error
 	// MarkAsRead marks an article as read by its URL
 	// Replaces POST /v1/feeds/read
 	MarkAsRead(context.Context, *connect.Request[v2.MarkAsReadRequest]) (*connect.Response[v2.MarkAsReadResponse], error)
@@ -484,6 +503,12 @@ func NewFeedServiceHandler(svc FeedServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(feedServiceMethods.ByName("StreamSummarize")),
 		connect.WithHandlerOptions(opts...),
 	)
+	feedServiceStreamTranslateHandler := connect.NewServerStreamHandler(
+		FeedServiceStreamTranslateProcedure,
+		svc.StreamTranslate,
+		connect.WithSchema(feedServiceMethods.ByName("StreamTranslate")),
+		connect.WithHandlerOptions(opts...),
+	)
 	feedServiceMarkAsReadHandler := connect.NewUnaryHandler(
 		FeedServiceMarkAsReadProcedure,
 		svc.MarkAsRead,
@@ -554,6 +579,8 @@ func NewFeedServiceHandler(svc FeedServiceHandler, opts ...connect.HandlerOption
 			feedServiceSearchFeedsHandler.ServeHTTP(w, r)
 		case FeedServiceStreamSummarizeProcedure:
 			feedServiceStreamSummarizeHandler.ServeHTTP(w, r)
+		case FeedServiceStreamTranslateProcedure:
+			feedServiceStreamTranslateHandler.ServeHTTP(w, r)
 		case FeedServiceMarkAsReadProcedure:
 			feedServiceMarkAsReadHandler.ServeHTTP(w, r)
 		case FeedServiceListSubscriptionsProcedure:
@@ -617,6 +644,10 @@ func (UnimplementedFeedServiceHandler) SearchFeeds(context.Context, *connect.Req
 
 func (UnimplementedFeedServiceHandler) StreamSummarize(context.Context, *connect.Request[v2.StreamSummarizeRequest], *connect.ServerStream[v2.StreamSummarizeResponse]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("alt.feeds.v2.FeedService.StreamSummarize is not implemented"))
+}
+
+func (UnimplementedFeedServiceHandler) StreamTranslate(context.Context, *connect.Request[v2.StreamTranslateRequest], *connect.ServerStream[v2.StreamTranslateResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("alt.feeds.v2.FeedService.StreamTranslate is not implemented"))
 }
 
 func (UnimplementedFeedServiceHandler) MarkAsRead(context.Context, *connect.Request[v2.MarkAsReadRequest]) (*connect.Response[v2.MarkAsReadResponse], error) {

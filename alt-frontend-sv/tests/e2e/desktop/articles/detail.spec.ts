@@ -88,13 +88,17 @@ test.describe("Desktop Article Detail", () => {
 		await expect(
 			rail.getByRole("link", { name: /open original/i }),
 		).toBeVisible();
+		await expect(
+			rail.getByRole("button", { name: /translate/i }),
+		).toBeVisible();
 		await expect(rail.getByRole("button", { name: /summariz/i })).toBeVisible();
 
+		// Desktop editorial rail width is 24rem (384px at 16px root font-size).
 		const railBox = await rail.boundingBox();
 		expect(railBox).not.toBeNull();
 		if (!railBox) return;
-		expect(railBox.width).toBeGreaterThanOrEqual(350);
-		expect(railBox.width).toBeLessThanOrEqual(354);
+		expect(railBox.width).toBeGreaterThanOrEqual(382);
+		expect(railBox.width).toBeLessThanOrEqual(386);
 	});
 
 	test("article body uses centered reading measure, not pinned-left", async ({
@@ -163,6 +167,7 @@ test.describe("Desktop Article Detail", () => {
 
 		// Rail never renders on narrow viewports — ADR-000715 mobile composition preserved
 		await expect(page.getByTestId("article-rail")).toHaveCount(0);
+		await expect(page.getByTestId("translate-button")).toHaveCount(0);
 
 		// Top sticky action-bar actions remain reachable on mobile
 		await expect(

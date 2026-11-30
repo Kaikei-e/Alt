@@ -228,6 +228,7 @@ var defaultTTLs = map[string]time.Duration{
 var streamingEndpoints = map[string]bool{
 	"/alt.feeds.v2.FeedService/StreamFeedStats":              true,
 	"/alt.feeds.v2.FeedService/StreamSummarize":              true,
+	"/alt.feeds.v2.FeedService/StreamTranslate":              true,
 	"/alt.augur.v2.AugurService/StreamChat":                  true,
 	"/alt.morning_letter.v2.MorningLetterService/StreamChat": true,
 }

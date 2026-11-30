@@ -32,6 +32,7 @@ from news_creator.handler import (
     create_recap_summary_router,
     create_summarize_router,
     create_theme_page_router,
+    create_translate_router,
 )
 from news_creator.handler.chat_handler import create_chat_router
 from news_creator.handler.morning_letter_handler import create_morning_letter_router
@@ -54,6 +55,7 @@ from news_creator.usecase.recap_summary_usecase import RecapSummaryUsecase
 from news_creator.usecase.rerank_usecase import RerankUsecase
 from news_creator.usecase.summarize_usecase import SummarizeUsecase
 from news_creator.usecase.theme_page_usecase import ThemePageUsecase
+from news_creator.usecase.translate_usecase import TranslateUsecase
 from news_creator.utils.context_logger import (
     BusinessContextFilter,
     BusinessContextJSONFormatter,
@@ -165,6 +167,11 @@ class DependencyContainer:
         self.summarize_usecase = SummarizeUsecase(
             config=self.config,
             llm_provider=self.llm_provider,
+        )
+        self.translate_usecase = TranslateUsecase(
+            config=self.config,
+            llm_provider=self.ollama_gateway,
+            cache=self.cache_gateway,
         )
         self.recap_summary_usecase = RecapSummaryUsecase(
             config=self.config,
@@ -280,6 +287,9 @@ app.mount("/metrics", make_asgi_app())
 # Register routers with dependency injection
 app.include_router(
     create_summarize_router(container.summarize_usecase), tags=["summarization"]
+)
+app.include_router(
+    create_translate_router(container.translate_usecase), tags=["translation"]
 )
 app.include_router(create_generate_router(container.llm_provider), tags=["generation"])
 app.include_router(

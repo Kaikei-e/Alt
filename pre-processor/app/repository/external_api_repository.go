@@ -163,6 +163,53 @@ func (r *externalAPIRepository) StreamSummarizeArticle(ctx context.Context, arti
 	return streamBody, nil
 }
 
+// StreamTranslateArticle streams the translation for an article using news-creator.
+func (r *externalAPIRepository) StreamTranslateArticle(ctx context.Context, article *domain.Article, targetLanguage string, forceRefresh bool, priority string) (io.ReadCloser, error) {
+	if article == nil {
+		return nil, fmt.Errorf("article cannot be nil")
+	}
+	if article.ID == "" {
+		return nil, fmt.Errorf("article ID cannot be empty")
+	}
+	if article.Content == "" {
+		return nil, fmt.Errorf("article content cannot be empty")
+	}
+
+	r.logger.InfoContext(ctx, "streaming translation for article",
+		"article_id", article.ID,
+		"target_language", targetLanguage,
+		"force_refresh", forceRefresh)
+
+	payload := driver.ArticlePayload{
+		ID:      article.ID,
+		Title:   article.Title,
+		Content: article.Content,
+	}
+
+	streamBody, err := driver.StreamArticleTranslatorAPIClient(ctx, payload, targetLanguage, forceRefresh, r.config, r.logger, priority, r.client)
+	if err != nil {
+		switch {
+		case errors.Is(err, driver.ErrContentTooShort):
+			return nil, domain.ErrContentTooShort
+		case errors.Is(err, driver.ErrContentTooLong):
+			return nil, domain.ErrContentTooLong
+		case errors.Is(err, driver.ErrServiceOverloaded):
+			return nil, domain.ErrServiceOverloaded
+		case errors.Is(err, driver.ErrContentNotProcessable):
+			return nil, domain.ErrContentNotProcessable
+		case errors.Is(err, driver.ErrUpstreamBusy):
+			return nil, fmt.Errorf("%w: %w", domain.ErrUpstreamBusy, err)
+		case errors.Is(err, driver.ErrInvalidRequest):
+			return nil, fmt.Errorf("%w: %w", domain.ErrInvalidRequest, err)
+		default:
+			r.logger.ErrorContext(ctx, "failed to start streaming translation", "error", err, "article_id", article.ID)
+			return nil, fmt.Errorf("failed to start streaming translation: %w", err)
+		}
+	}
+
+	return streamBody, nil
+}
+
 // CheckHealth checks the health of an external service.
 func (r *externalAPIRepository) CheckHealth(ctx context.Context, serviceURL string) error {
 	// Input validation

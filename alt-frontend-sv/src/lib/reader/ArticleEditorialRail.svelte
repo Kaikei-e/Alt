@@ -51,7 +51,7 @@ const visibleExcerpt = $derived.by(() => {
 
 	<section class="rail-section rail-section--actions">
 		<h2 class="rail-kicker">Actions</h2>
-		<ArticleReaderActions {reader} />
+		<ArticleReaderActions {reader} showTranslate />
 	</section>
 
 	<ArticleSummaryBlock {reader} />

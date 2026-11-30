@@ -493,6 +493,7 @@ func TestIsStreamingProcedure_IncludesAllPublicServerStreamingRPCs(t *testing.T)
 	paths := []string{
 		"/alt.feeds.v2.FeedService/StreamFeedStats",
 		"/alt.feeds.v2.FeedService/StreamSummarize",
+		"/alt.feeds.v2.FeedService/StreamTranslate",
 		"/alt.augur.v2.AugurService/StreamChat",
 		"/alt.morning_letter.v2.MorningLetterService/StreamChat",
 		"/alt.knowledge_home.v1.KnowledgeHomeService/StreamKnowledgeHomeUpdates",

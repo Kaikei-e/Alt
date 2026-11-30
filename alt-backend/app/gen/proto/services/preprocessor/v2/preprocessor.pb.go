@@ -317,6 +317,143 @@ func (x *StreamSummarizeResponse) GetIsFinal() bool {
 	return false
 }
 
+// StreamTranslateRequest is the request for streaming article translation
+type StreamTranslateRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Article ID (required)
+	ArticleId string `protobuf:"bytes,1,opt,name=article_id,json=articleId,proto3" json:"article_id,omitempty"`
+	// Article title
+	Title string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	// Article content (optional, will fetch from DB if empty)
+	Content string `protobuf:"bytes,3,opt,name=content,proto3" json:"content,omitempty"`
+	// Target language ISO-639-1 code (default: "ja")
+	TargetLanguage string `protobuf:"bytes,4,opt,name=target_language,json=targetLanguage,proto3" json:"target_language,omitempty"`
+	// Force re-translate, bypassing upstream cache
+	ForceRefresh  bool `protobuf:"varint,5,opt,name=force_refresh,json=forceRefresh,proto3" json:"force_refresh,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StreamTranslateRequest) Reset() {
+	*x = StreamTranslateRequest{}
+	mi := &file_services_preprocessor_v2_preprocessor_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StreamTranslateRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StreamTranslateRequest) ProtoMessage() {}
+
+func (x *StreamTranslateRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_services_preprocessor_v2_preprocessor_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StreamTranslateRequest.ProtoReflect.Descriptor instead.
+func (*StreamTranslateRequest) Descriptor() ([]byte, []int) {
+	return file_services_preprocessor_v2_preprocessor_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *StreamTranslateRequest) GetArticleId() string {
+	if x != nil {
+		return x.ArticleId
+	}
+	return ""
+}
+
+func (x *StreamTranslateRequest) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *StreamTranslateRequest) GetContent() string {
+	if x != nil {
+		return x.Content
+	}
+	return ""
+}
+
+func (x *StreamTranslateRequest) GetTargetLanguage() string {
+	if x != nil {
+		return x.TargetLanguage
+	}
+	return ""
+}
+
+func (x *StreamTranslateRequest) GetForceRefresh() bool {
+	if x != nil {
+		return x.ForceRefresh
+	}
+	return false
+}
+
+// StreamTranslateResponse contains a streaming chunk of the translation
+type StreamTranslateResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Translation text chunk
+	Chunk string `protobuf:"bytes,1,opt,name=chunk,proto3" json:"chunk,omitempty"`
+	// Whether this is the final chunk
+	IsFinal       bool `protobuf:"varint,2,opt,name=is_final,json=isFinal,proto3" json:"is_final,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StreamTranslateResponse) Reset() {
+	*x = StreamTranslateResponse{}
+	mi := &file_services_preprocessor_v2_preprocessor_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StreamTranslateResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StreamTranslateResponse) ProtoMessage() {}
+
+func (x *StreamTranslateResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_services_preprocessor_v2_preprocessor_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StreamTranslateResponse.ProtoReflect.Descriptor instead.
+func (*StreamTranslateResponse) Descriptor() ([]byte, []int) {
+	return file_services_preprocessor_v2_preprocessor_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *StreamTranslateResponse) GetChunk() string {
+	if x != nil {
+		return x.Chunk
+	}
+	return ""
+}
+
+func (x *StreamTranslateResponse) GetIsFinal() bool {
+	if x != nil {
+		return x.IsFinal
+	}
+	return false
+}
+
 // QueueSummarizeRequest is the request for async queue submission
 type QueueSummarizeRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -331,7 +468,7 @@ type QueueSummarizeRequest struct {
 
 func (x *QueueSummarizeRequest) Reset() {
 	*x = QueueSummarizeRequest{}
-	mi := &file_services_preprocessor_v2_preprocessor_proto_msgTypes[4]
+	mi := &file_services_preprocessor_v2_preprocessor_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -343,7 +480,7 @@ func (x *QueueSummarizeRequest) String() string {
 func (*QueueSummarizeRequest) ProtoMessage() {}
 
 func (x *QueueSummarizeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_preprocessor_v2_preprocessor_proto_msgTypes[4]
+	mi := &file_services_preprocessor_v2_preprocessor_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -356,7 +493,7 @@ func (x *QueueSummarizeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QueueSummarizeRequest.ProtoReflect.Descriptor instead.
 func (*QueueSummarizeRequest) Descriptor() ([]byte, []int) {
-	return file_services_preprocessor_v2_preprocessor_proto_rawDescGZIP(), []int{4}
+	return file_services_preprocessor_v2_preprocessor_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *QueueSummarizeRequest) GetArticleId() string {
@@ -395,7 +532,7 @@ type QueueSummarizeResponse struct {
 
 func (x *QueueSummarizeResponse) Reset() {
 	*x = QueueSummarizeResponse{}
-	mi := &file_services_preprocessor_v2_preprocessor_proto_msgTypes[5]
+	mi := &file_services_preprocessor_v2_preprocessor_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -407,7 +544,7 @@ func (x *QueueSummarizeResponse) String() string {
 func (*QueueSummarizeResponse) ProtoMessage() {}
 
 func (x *QueueSummarizeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_preprocessor_v2_preprocessor_proto_msgTypes[5]
+	mi := &file_services_preprocessor_v2_preprocessor_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -420,7 +557,7 @@ func (x *QueueSummarizeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QueueSummarizeResponse.ProtoReflect.Descriptor instead.
 func (*QueueSummarizeResponse) Descriptor() ([]byte, []int) {
-	return file_services_preprocessor_v2_preprocessor_proto_rawDescGZIP(), []int{5}
+	return file_services_preprocessor_v2_preprocessor_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *QueueSummarizeResponse) GetJobId() string {
@@ -455,7 +592,7 @@ type GetSummarizeStatusRequest struct {
 
 func (x *GetSummarizeStatusRequest) Reset() {
 	*x = GetSummarizeStatusRequest{}
-	mi := &file_services_preprocessor_v2_preprocessor_proto_msgTypes[6]
+	mi := &file_services_preprocessor_v2_preprocessor_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -467,7 +604,7 @@ func (x *GetSummarizeStatusRequest) String() string {
 func (*GetSummarizeStatusRequest) ProtoMessage() {}
 
 func (x *GetSummarizeStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_services_preprocessor_v2_preprocessor_proto_msgTypes[6]
+	mi := &file_services_preprocessor_v2_preprocessor_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -480,7 +617,7 @@ func (x *GetSummarizeStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSummarizeStatusRequest.ProtoReflect.Descriptor instead.
 func (*GetSummarizeStatusRequest) Descriptor() ([]byte, []int) {
-	return file_services_preprocessor_v2_preprocessor_proto_rawDescGZIP(), []int{6}
+	return file_services_preprocessor_v2_preprocessor_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *GetSummarizeStatusRequest) GetJobId() string {
@@ -509,7 +646,7 @@ type GetSummarizeStatusResponse struct {
 
 func (x *GetSummarizeStatusResponse) Reset() {
 	*x = GetSummarizeStatusResponse{}
-	mi := &file_services_preprocessor_v2_preprocessor_proto_msgTypes[7]
+	mi := &file_services_preprocessor_v2_preprocessor_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -521,7 +658,7 @@ func (x *GetSummarizeStatusResponse) String() string {
 func (*GetSummarizeStatusResponse) ProtoMessage() {}
 
 func (x *GetSummarizeStatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_services_preprocessor_v2_preprocessor_proto_msgTypes[7]
+	mi := &file_services_preprocessor_v2_preprocessor_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -534,7 +671,7 @@ func (x *GetSummarizeStatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSummarizeStatusResponse.ProtoReflect.Descriptor instead.
 func (*GetSummarizeStatusResponse) Descriptor() ([]byte, []int) {
-	return file_services_preprocessor_v2_preprocessor_proto_rawDescGZIP(), []int{7}
+	return file_services_preprocessor_v2_preprocessor_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *GetSummarizeStatusResponse) GetJobId() string {
@@ -594,6 +731,16 @@ const file_services_preprocessor_v2_preprocessor_proto_rawDesc = "" +
 	"\acontent\x18\x03 \x01(\tR\acontent\"J\n" +
 	"\x17StreamSummarizeResponse\x12\x14\n" +
 	"\x05chunk\x18\x01 \x01(\tR\x05chunk\x12\x19\n" +
+	"\bis_final\x18\x02 \x01(\bR\aisFinal\"\xb5\x01\n" +
+	"\x16StreamTranslateRequest\x12\x1d\n" +
+	"\n" +
+	"article_id\x18\x01 \x01(\tR\tarticleId\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12\x18\n" +
+	"\acontent\x18\x03 \x01(\tR\acontent\x12'\n" +
+	"\x0ftarget_language\x18\x04 \x01(\tR\x0etargetLanguage\x12#\n" +
+	"\rforce_refresh\x18\x05 \x01(\bR\fforceRefresh\"J\n" +
+	"\x17StreamTranslateResponse\x12\x14\n" +
+	"\x05chunk\x18\x01 \x01(\tR\x05chunk\x12\x19\n" +
 	"\bis_final\x18\x02 \x01(\bR\aisFinal\"\x8f\x01\n" +
 	"\x15QueueSummarizeRequest\x12\x1d\n" +
 	"\n" +
@@ -616,10 +763,11 @@ const file_services_preprocessor_v2_preprocessor_proto_rawDesc = "" +
 	"\x0fSummarizeOrigin\x12 \n" +
 	"\x1cSUMMARIZE_ORIGIN_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15SUMMARIZE_ORIGIN_USER\x10\x01\x12\x1b\n" +
-	"\x17SUMMARIZE_ORIGIN_SYSTEM\x10\x022\xeb\x03\n" +
+	"\x17SUMMARIZE_ORIGIN_SYSTEM\x10\x022\xe5\x04\n" +
 	"\x13PreProcessorService\x12d\n" +
 	"\tSummarize\x12*.services.preprocessor.v2.SummarizeRequest\x1a+.services.preprocessor.v2.SummarizeResponse\x12x\n" +
-	"\x0fStreamSummarize\x120.services.preprocessor.v2.StreamSummarizeRequest\x1a1.services.preprocessor.v2.StreamSummarizeResponse0\x01\x12s\n" +
+	"\x0fStreamSummarize\x120.services.preprocessor.v2.StreamSummarizeRequest\x1a1.services.preprocessor.v2.StreamSummarizeResponse0\x01\x12x\n" +
+	"\x0fStreamTranslate\x120.services.preprocessor.v2.StreamTranslateRequest\x1a1.services.preprocessor.v2.StreamTranslateResponse0\x01\x12s\n" +
 	"\x0eQueueSummarize\x12/.services.preprocessor.v2.QueueSummarizeRequest\x1a0.services.preprocessor.v2.QueueSummarizeResponse\x12\x7f\n" +
 	"\x12GetSummarizeStatus\x123.services.preprocessor.v2.GetSummarizeStatusRequest\x1a4.services.preprocessor.v2.GetSummarizeStatusResponseB\xea\x01\n" +
 	"\x1ccom.services.preprocessor.v2B\x11PreprocessorProtoP\x01Z5alt/gen/proto/services/preprocessor/v2;preprocessorv2\xa2\x02\x03SPX\xaa\x02\x18Services.Preprocessor.V2\xca\x02\x18Services\\Preprocessor\\V2\xe2\x02$Services\\Preprocessor\\V2\\GPBMetadata\xea\x02\x1aServices::Preprocessor::V2b\x06proto3"
@@ -637,33 +785,37 @@ func file_services_preprocessor_v2_preprocessor_proto_rawDescGZIP() []byte {
 }
 
 var file_services_preprocessor_v2_preprocessor_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_services_preprocessor_v2_preprocessor_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
+var file_services_preprocessor_v2_preprocessor_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
 var file_services_preprocessor_v2_preprocessor_proto_goTypes = []any{
 	(SummarizeOrigin)(0),               // 0: services.preprocessor.v2.SummarizeOrigin
 	(*SummarizeRequest)(nil),           // 1: services.preprocessor.v2.SummarizeRequest
 	(*SummarizeResponse)(nil),          // 2: services.preprocessor.v2.SummarizeResponse
 	(*StreamSummarizeRequest)(nil),     // 3: services.preprocessor.v2.StreamSummarizeRequest
 	(*StreamSummarizeResponse)(nil),    // 4: services.preprocessor.v2.StreamSummarizeResponse
-	(*QueueSummarizeRequest)(nil),      // 5: services.preprocessor.v2.QueueSummarizeRequest
-	(*QueueSummarizeResponse)(nil),     // 6: services.preprocessor.v2.QueueSummarizeResponse
-	(*GetSummarizeStatusRequest)(nil),  // 7: services.preprocessor.v2.GetSummarizeStatusRequest
-	(*GetSummarizeStatusResponse)(nil), // 8: services.preprocessor.v2.GetSummarizeStatusResponse
+	(*StreamTranslateRequest)(nil),     // 5: services.preprocessor.v2.StreamTranslateRequest
+	(*StreamTranslateResponse)(nil),    // 6: services.preprocessor.v2.StreamTranslateResponse
+	(*QueueSummarizeRequest)(nil),      // 7: services.preprocessor.v2.QueueSummarizeRequest
+	(*QueueSummarizeResponse)(nil),     // 8: services.preprocessor.v2.QueueSummarizeResponse
+	(*GetSummarizeStatusRequest)(nil),  // 9: services.preprocessor.v2.GetSummarizeStatusRequest
+	(*GetSummarizeStatusResponse)(nil), // 10: services.preprocessor.v2.GetSummarizeStatusResponse
 }
 var file_services_preprocessor_v2_preprocessor_proto_depIdxs = []int32{
-	0, // 0: services.preprocessor.v2.QueueSummarizeRequest.origin:type_name -> services.preprocessor.v2.SummarizeOrigin
-	1, // 1: services.preprocessor.v2.PreProcessorService.Summarize:input_type -> services.preprocessor.v2.SummarizeRequest
-	3, // 2: services.preprocessor.v2.PreProcessorService.StreamSummarize:input_type -> services.preprocessor.v2.StreamSummarizeRequest
-	5, // 3: services.preprocessor.v2.PreProcessorService.QueueSummarize:input_type -> services.preprocessor.v2.QueueSummarizeRequest
-	7, // 4: services.preprocessor.v2.PreProcessorService.GetSummarizeStatus:input_type -> services.preprocessor.v2.GetSummarizeStatusRequest
-	2, // 5: services.preprocessor.v2.PreProcessorService.Summarize:output_type -> services.preprocessor.v2.SummarizeResponse
-	4, // 6: services.preprocessor.v2.PreProcessorService.StreamSummarize:output_type -> services.preprocessor.v2.StreamSummarizeResponse
-	6, // 7: services.preprocessor.v2.PreProcessorService.QueueSummarize:output_type -> services.preprocessor.v2.QueueSummarizeResponse
-	8, // 8: services.preprocessor.v2.PreProcessorService.GetSummarizeStatus:output_type -> services.preprocessor.v2.GetSummarizeStatusResponse
-	5, // [5:9] is the sub-list for method output_type
-	1, // [1:5] is the sub-list for method input_type
-	1, // [1:1] is the sub-list for extension type_name
-	1, // [1:1] is the sub-list for extension extendee
-	0, // [0:1] is the sub-list for field type_name
+	0,  // 0: services.preprocessor.v2.QueueSummarizeRequest.origin:type_name -> services.preprocessor.v2.SummarizeOrigin
+	1,  // 1: services.preprocessor.v2.PreProcessorService.Summarize:input_type -> services.preprocessor.v2.SummarizeRequest
+	3,  // 2: services.preprocessor.v2.PreProcessorService.StreamSummarize:input_type -> services.preprocessor.v2.StreamSummarizeRequest
+	5,  // 3: services.preprocessor.v2.PreProcessorService.StreamTranslate:input_type -> services.preprocessor.v2.StreamTranslateRequest
+	7,  // 4: services.preprocessor.v2.PreProcessorService.QueueSummarize:input_type -> services.preprocessor.v2.QueueSummarizeRequest
+	9,  // 5: services.preprocessor.v2.PreProcessorService.GetSummarizeStatus:input_type -> services.preprocessor.v2.GetSummarizeStatusRequest
+	2,  // 6: services.preprocessor.v2.PreProcessorService.Summarize:output_type -> services.preprocessor.v2.SummarizeResponse
+	4,  // 7: services.preprocessor.v2.PreProcessorService.StreamSummarize:output_type -> services.preprocessor.v2.StreamSummarizeResponse
+	6,  // 8: services.preprocessor.v2.PreProcessorService.StreamTranslate:output_type -> services.preprocessor.v2.StreamTranslateResponse
+	8,  // 9: services.preprocessor.v2.PreProcessorService.QueueSummarize:output_type -> services.preprocessor.v2.QueueSummarizeResponse
+	10, // 10: services.preprocessor.v2.PreProcessorService.GetSummarizeStatus:output_type -> services.preprocessor.v2.GetSummarizeStatusResponse
+	6,  // [6:11] is the sub-list for method output_type
+	1,  // [1:6] is the sub-list for method input_type
+	1,  // [1:1] is the sub-list for extension type_name
+	1,  // [1:1] is the sub-list for extension extendee
+	0,  // [0:1] is the sub-list for field type_name
 }
 
 func init() { file_services_preprocessor_v2_preprocessor_proto_init() }
@@ -677,7 +829,7 @@ func file_services_preprocessor_v2_preprocessor_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_services_preprocessor_v2_preprocessor_proto_rawDesc), len(file_services_preprocessor_v2_preprocessor_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   8,
+			NumMessages:   10,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

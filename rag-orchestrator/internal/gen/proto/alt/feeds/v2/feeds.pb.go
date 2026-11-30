@@ -1439,6 +1439,188 @@ func (x *StreamSummarizeResponse) GetFullSummary() string {
 	return ""
 }
 
+// StreamTranslateRequest is the request for streaming article translation
+type StreamTranslateRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Feed/article URL (required if article_id not provided)
+	FeedUrl *string `protobuf:"bytes,1,opt,name=feed_url,json=feedUrl,proto3,oneof" json:"feed_url,omitempty"`
+	// Existing article ID (required if feed_url not provided)
+	ArticleId *string `protobuf:"bytes,2,opt,name=article_id,json=articleId,proto3,oneof" json:"article_id,omitempty"`
+	// Pre-fetched content (optional, skips fetch if provided)
+	Content *string `protobuf:"bytes,3,opt,name=content,proto3,oneof" json:"content,omitempty"`
+	// Article title (optional)
+	Title *string `protobuf:"bytes,4,opt,name=title,proto3,oneof" json:"title,omitempty"`
+	// Target language ISO-639-1 code (default: "ja")
+	TargetLanguage *string `protobuf:"bytes,5,opt,name=target_language,json=targetLanguage,proto3,oneof" json:"target_language,omitempty"`
+	// Force re-translate, bypassing upstream cache
+	ForceRefresh  *bool `protobuf:"varint,6,opt,name=force_refresh,json=forceRefresh,proto3,oneof" json:"force_refresh,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StreamTranslateRequest) Reset() {
+	*x = StreamTranslateRequest{}
+	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StreamTranslateRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StreamTranslateRequest) ProtoMessage() {}
+
+func (x *StreamTranslateRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StreamTranslateRequest.ProtoReflect.Descriptor instead.
+func (*StreamTranslateRequest) Descriptor() ([]byte, []int) {
+	return file_alt_feeds_v2_feeds_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *StreamTranslateRequest) GetFeedUrl() string {
+	if x != nil && x.FeedUrl != nil {
+		return *x.FeedUrl
+	}
+	return ""
+}
+
+func (x *StreamTranslateRequest) GetArticleId() string {
+	if x != nil && x.ArticleId != nil {
+		return *x.ArticleId
+	}
+	return ""
+}
+
+func (x *StreamTranslateRequest) GetContent() string {
+	if x != nil && x.Content != nil {
+		return *x.Content
+	}
+	return ""
+}
+
+func (x *StreamTranslateRequest) GetTitle() string {
+	if x != nil && x.Title != nil {
+		return *x.Title
+	}
+	return ""
+}
+
+func (x *StreamTranslateRequest) GetTargetLanguage() string {
+	if x != nil && x.TargetLanguage != nil {
+		return *x.TargetLanguage
+	}
+	return ""
+}
+
+func (x *StreamTranslateRequest) GetForceRefresh() bool {
+	if x != nil && x.ForceRefresh != nil {
+		return *x.ForceRefresh
+	}
+	return false
+}
+
+// StreamTranslateResponse contains a chunk of the translation stream
+type StreamTranslateResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Text chunk from translation
+	Chunk string `protobuf:"bytes,1,opt,name=chunk,proto3" json:"chunk,omitempty"`
+	// Whether this is the final chunk
+	IsFinal bool `protobuf:"varint,2,opt,name=is_final,json=isFinal,proto3" json:"is_final,omitempty"`
+	// Article ID (populated after first chunk or from cache)
+	ArticleId string `protobuf:"bytes,3,opt,name=article_id,json=articleId,proto3" json:"article_id,omitempty"`
+	// Whether this response is from cache
+	IsCached bool `protobuf:"varint,4,opt,name=is_cached,json=isCached,proto3" json:"is_cached,omitempty"`
+	// Full translation (populated when is_cached=true or is_final=true)
+	FullTranslation *string `protobuf:"bytes,5,opt,name=full_translation,json=fullTranslation,proto3,oneof" json:"full_translation,omitempty"`
+	// Target language ISO-639-1 code of the translation
+	TargetLanguage string `protobuf:"bytes,6,opt,name=target_language,json=targetLanguage,proto3" json:"target_language,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *StreamTranslateResponse) Reset() {
+	*x = StreamTranslateResponse{}
+	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StreamTranslateResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StreamTranslateResponse) ProtoMessage() {}
+
+func (x *StreamTranslateResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StreamTranslateResponse.ProtoReflect.Descriptor instead.
+func (*StreamTranslateResponse) Descriptor() ([]byte, []int) {
+	return file_alt_feeds_v2_feeds_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *StreamTranslateResponse) GetChunk() string {
+	if x != nil {
+		return x.Chunk
+	}
+	return ""
+}
+
+func (x *StreamTranslateResponse) GetIsFinal() bool {
+	if x != nil {
+		return x.IsFinal
+	}
+	return false
+}
+
+func (x *StreamTranslateResponse) GetArticleId() string {
+	if x != nil {
+		return x.ArticleId
+	}
+	return ""
+}
+
+func (x *StreamTranslateResponse) GetIsCached() bool {
+	if x != nil {
+		return x.IsCached
+	}
+	return false
+}
+
+func (x *StreamTranslateResponse) GetFullTranslation() string {
+	if x != nil && x.FullTranslation != nil {
+		return *x.FullTranslation
+	}
+	return ""
+}
+
+func (x *StreamTranslateResponse) GetTargetLanguage() string {
+	if x != nil {
+		return x.TargetLanguage
+	}
+	return ""
+}
+
 // MarkAsReadRequest is the request for marking an article as read
 type MarkAsReadRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1450,7 +1632,7 @@ type MarkAsReadRequest struct {
 
 func (x *MarkAsReadRequest) Reset() {
 	*x = MarkAsReadRequest{}
-	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[22]
+	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1462,7 +1644,7 @@ func (x *MarkAsReadRequest) String() string {
 func (*MarkAsReadRequest) ProtoMessage() {}
 
 func (x *MarkAsReadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[22]
+	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1475,7 +1657,7 @@ func (x *MarkAsReadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MarkAsReadRequest.ProtoReflect.Descriptor instead.
 func (*MarkAsReadRequest) Descriptor() ([]byte, []int) {
-	return file_alt_feeds_v2_feeds_proto_rawDescGZIP(), []int{22}
+	return file_alt_feeds_v2_feeds_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *MarkAsReadRequest) GetArticleUrl() string {
@@ -1496,7 +1678,7 @@ type MarkAsReadResponse struct {
 
 func (x *MarkAsReadResponse) Reset() {
 	*x = MarkAsReadResponse{}
-	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[23]
+	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1508,7 +1690,7 @@ func (x *MarkAsReadResponse) String() string {
 func (*MarkAsReadResponse) ProtoMessage() {}
 
 func (x *MarkAsReadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[23]
+	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1521,7 +1703,7 @@ func (x *MarkAsReadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MarkAsReadResponse.ProtoReflect.Descriptor instead.
 func (*MarkAsReadResponse) Descriptor() ([]byte, []int) {
-	return file_alt_feeds_v2_feeds_proto_rawDescGZIP(), []int{23}
+	return file_alt_feeds_v2_feeds_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *MarkAsReadResponse) GetMessage() string {
@@ -1552,7 +1734,7 @@ type FeedSource struct {
 
 func (x *FeedSource) Reset() {
 	*x = FeedSource{}
-	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[24]
+	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1564,7 +1746,7 @@ func (x *FeedSource) String() string {
 func (*FeedSource) ProtoMessage() {}
 
 func (x *FeedSource) ProtoReflect() protoreflect.Message {
-	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[24]
+	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1577,7 +1759,7 @@ func (x *FeedSource) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FeedSource.ProtoReflect.Descriptor instead.
 func (*FeedSource) Descriptor() ([]byte, []int) {
-	return file_alt_feeds_v2_feeds_proto_rawDescGZIP(), []int{24}
+	return file_alt_feeds_v2_feeds_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *FeedSource) GetId() string {
@@ -1631,7 +1813,7 @@ type ListSubscriptionsRequest struct {
 
 func (x *ListSubscriptionsRequest) Reset() {
 	*x = ListSubscriptionsRequest{}
-	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[25]
+	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1643,7 +1825,7 @@ func (x *ListSubscriptionsRequest) String() string {
 func (*ListSubscriptionsRequest) ProtoMessage() {}
 
 func (x *ListSubscriptionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[25]
+	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1656,7 +1838,7 @@ func (x *ListSubscriptionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSubscriptionsRequest.ProtoReflect.Descriptor instead.
 func (*ListSubscriptionsRequest) Descriptor() ([]byte, []int) {
-	return file_alt_feeds_v2_feeds_proto_rawDescGZIP(), []int{25}
+	return file_alt_feeds_v2_feeds_proto_rawDescGZIP(), []int{27}
 }
 
 // ListSubscriptionsResponse contains all feed sources with subscription status
@@ -1670,7 +1852,7 @@ type ListSubscriptionsResponse struct {
 
 func (x *ListSubscriptionsResponse) Reset() {
 	*x = ListSubscriptionsResponse{}
-	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[26]
+	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1682,7 +1864,7 @@ func (x *ListSubscriptionsResponse) String() string {
 func (*ListSubscriptionsResponse) ProtoMessage() {}
 
 func (x *ListSubscriptionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[26]
+	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1695,7 +1877,7 @@ func (x *ListSubscriptionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSubscriptionsResponse.ProtoReflect.Descriptor instead.
 func (*ListSubscriptionsResponse) Descriptor() ([]byte, []int) {
-	return file_alt_feeds_v2_feeds_proto_rawDescGZIP(), []int{26}
+	return file_alt_feeds_v2_feeds_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *ListSubscriptionsResponse) GetSources() []*FeedSource {
@@ -1716,7 +1898,7 @@ type SubscribeRequest struct {
 
 func (x *SubscribeRequest) Reset() {
 	*x = SubscribeRequest{}
-	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[27]
+	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1728,7 +1910,7 @@ func (x *SubscribeRequest) String() string {
 func (*SubscribeRequest) ProtoMessage() {}
 
 func (x *SubscribeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[27]
+	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1741,7 +1923,7 @@ func (x *SubscribeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubscribeRequest.ProtoReflect.Descriptor instead.
 func (*SubscribeRequest) Descriptor() ([]byte, []int) {
-	return file_alt_feeds_v2_feeds_proto_rawDescGZIP(), []int{27}
+	return file_alt_feeds_v2_feeds_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *SubscribeRequest) GetFeedLinkId() string {
@@ -1762,7 +1944,7 @@ type SubscribeResponse struct {
 
 func (x *SubscribeResponse) Reset() {
 	*x = SubscribeResponse{}
-	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[28]
+	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1774,7 +1956,7 @@ func (x *SubscribeResponse) String() string {
 func (*SubscribeResponse) ProtoMessage() {}
 
 func (x *SubscribeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[28]
+	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1787,7 +1969,7 @@ func (x *SubscribeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubscribeResponse.ProtoReflect.Descriptor instead.
 func (*SubscribeResponse) Descriptor() ([]byte, []int) {
-	return file_alt_feeds_v2_feeds_proto_rawDescGZIP(), []int{28}
+	return file_alt_feeds_v2_feeds_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *SubscribeResponse) GetMessage() string {
@@ -1808,7 +1990,7 @@ type UnsubscribeRequest struct {
 
 func (x *UnsubscribeRequest) Reset() {
 	*x = UnsubscribeRequest{}
-	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[29]
+	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1820,7 +2002,7 @@ func (x *UnsubscribeRequest) String() string {
 func (*UnsubscribeRequest) ProtoMessage() {}
 
 func (x *UnsubscribeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[29]
+	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1833,7 +2015,7 @@ func (x *UnsubscribeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnsubscribeRequest.ProtoReflect.Descriptor instead.
 func (*UnsubscribeRequest) Descriptor() ([]byte, []int) {
-	return file_alt_feeds_v2_feeds_proto_rawDescGZIP(), []int{29}
+	return file_alt_feeds_v2_feeds_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *UnsubscribeRequest) GetFeedLinkId() string {
@@ -1854,7 +2036,7 @@ type UnsubscribeResponse struct {
 
 func (x *UnsubscribeResponse) Reset() {
 	*x = UnsubscribeResponse{}
-	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[30]
+	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1866,7 +2048,7 @@ func (x *UnsubscribeResponse) String() string {
 func (*UnsubscribeResponse) ProtoMessage() {}
 
 func (x *UnsubscribeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[30]
+	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1879,7 +2061,7 @@ func (x *UnsubscribeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnsubscribeResponse.ProtoReflect.Descriptor instead.
 func (*UnsubscribeResponse) Descriptor() ([]byte, []int) {
-	return file_alt_feeds_v2_feeds_proto_rawDescGZIP(), []int{30}
+	return file_alt_feeds_v2_feeds_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *UnsubscribeResponse) GetMessage() string {
@@ -1902,7 +2084,7 @@ type SetSubscriptionDailyCapRequest struct {
 
 func (x *SetSubscriptionDailyCapRequest) Reset() {
 	*x = SetSubscriptionDailyCapRequest{}
-	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[31]
+	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1914,7 +2096,7 @@ func (x *SetSubscriptionDailyCapRequest) String() string {
 func (*SetSubscriptionDailyCapRequest) ProtoMessage() {}
 
 func (x *SetSubscriptionDailyCapRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[31]
+	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1927,7 +2109,7 @@ func (x *SetSubscriptionDailyCapRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetSubscriptionDailyCapRequest.ProtoReflect.Descriptor instead.
 func (*SetSubscriptionDailyCapRequest) Descriptor() ([]byte, []int) {
-	return file_alt_feeds_v2_feeds_proto_rawDescGZIP(), []int{31}
+	return file_alt_feeds_v2_feeds_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *SetSubscriptionDailyCapRequest) GetFeedLinkId() string {
@@ -1957,7 +2139,7 @@ type SetSubscriptionDailyCapResponse struct {
 
 func (x *SetSubscriptionDailyCapResponse) Reset() {
 	*x = SetSubscriptionDailyCapResponse{}
-	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[32]
+	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1969,7 +2151,7 @@ func (x *SetSubscriptionDailyCapResponse) String() string {
 func (*SetSubscriptionDailyCapResponse) ProtoMessage() {}
 
 func (x *SetSubscriptionDailyCapResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[32]
+	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1982,7 +2164,7 @@ func (x *SetSubscriptionDailyCapResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetSubscriptionDailyCapResponse.ProtoReflect.Descriptor instead.
 func (*SetSubscriptionDailyCapResponse) Descriptor() ([]byte, []int) {
-	return file_alt_feeds_v2_feeds_proto_rawDescGZIP(), []int{32}
+	return file_alt_feeds_v2_feeds_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *SetSubscriptionDailyCapResponse) GetMessage() string {
@@ -2008,7 +2190,7 @@ type GetFeedInflowStatsRequest struct {
 
 func (x *GetFeedInflowStatsRequest) Reset() {
 	*x = GetFeedInflowStatsRequest{}
-	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[33]
+	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2020,7 +2202,7 @@ func (x *GetFeedInflowStatsRequest) String() string {
 func (*GetFeedInflowStatsRequest) ProtoMessage() {}
 
 func (x *GetFeedInflowStatsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[33]
+	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2033,7 +2215,7 @@ func (x *GetFeedInflowStatsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetFeedInflowStatsRequest.ProtoReflect.Descriptor instead.
 func (*GetFeedInflowStatsRequest) Descriptor() ([]byte, []int) {
-	return file_alt_feeds_v2_feeds_proto_rawDescGZIP(), []int{33}
+	return file_alt_feeds_v2_feeds_proto_rawDescGZIP(), []int{35}
 }
 
 // FeedInflowStat holds 30-day inflow and reading counts for one subscribed feed.
@@ -2059,7 +2241,7 @@ type FeedInflowStat struct {
 
 func (x *FeedInflowStat) Reset() {
 	*x = FeedInflowStat{}
-	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[34]
+	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2071,7 +2253,7 @@ func (x *FeedInflowStat) String() string {
 func (*FeedInflowStat) ProtoMessage() {}
 
 func (x *FeedInflowStat) ProtoReflect() protoreflect.Message {
-	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[34]
+	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2084,7 +2266,7 @@ func (x *FeedInflowStat) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FeedInflowStat.ProtoReflect.Descriptor instead.
 func (*FeedInflowStat) Descriptor() ([]byte, []int) {
-	return file_alt_feeds_v2_feeds_proto_rawDescGZIP(), []int{34}
+	return file_alt_feeds_v2_feeds_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *FeedInflowStat) GetFeedLinkId() string {
@@ -2149,7 +2331,7 @@ type GetFeedInflowStatsResponse struct {
 
 func (x *GetFeedInflowStatsResponse) Reset() {
 	*x = GetFeedInflowStatsResponse{}
-	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[35]
+	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2161,7 +2343,7 @@ func (x *GetFeedInflowStatsResponse) String() string {
 func (*GetFeedInflowStatsResponse) ProtoMessage() {}
 
 func (x *GetFeedInflowStatsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[35]
+	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2174,7 +2356,7 @@ func (x *GetFeedInflowStatsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetFeedInflowStatsResponse.ProtoReflect.Descriptor instead.
 func (*GetFeedInflowStatsResponse) Descriptor() ([]byte, []int) {
-	return file_alt_feeds_v2_feeds_proto_rawDescGZIP(), []int{35}
+	return file_alt_feeds_v2_feeds_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *GetFeedInflowStatsResponse) GetStats() []*FeedInflowStat {
@@ -2206,7 +2388,7 @@ type GetFeedTagsRequest struct {
 
 func (x *GetFeedTagsRequest) Reset() {
 	*x = GetFeedTagsRequest{}
-	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[36]
+	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2218,7 +2400,7 @@ func (x *GetFeedTagsRequest) String() string {
 func (*GetFeedTagsRequest) ProtoMessage() {}
 
 func (x *GetFeedTagsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[36]
+	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2231,7 +2413,7 @@ func (x *GetFeedTagsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetFeedTagsRequest.ProtoReflect.Descriptor instead.
 func (*GetFeedTagsRequest) Descriptor() ([]byte, []int) {
-	return file_alt_feeds_v2_feeds_proto_rawDescGZIP(), []int{36}
+	return file_alt_feeds_v2_feeds_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *GetFeedTagsRequest) GetFeedId() string {
@@ -2270,7 +2452,7 @@ type FeedTag struct {
 
 func (x *FeedTag) Reset() {
 	*x = FeedTag{}
-	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[37]
+	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2282,7 +2464,7 @@ func (x *FeedTag) String() string {
 func (*FeedTag) ProtoMessage() {}
 
 func (x *FeedTag) ProtoReflect() protoreflect.Message {
-	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[37]
+	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2295,7 +2477,7 @@ func (x *FeedTag) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FeedTag.ProtoReflect.Descriptor instead.
 func (*FeedTag) Descriptor() ([]byte, []int) {
-	return file_alt_feeds_v2_feeds_proto_rawDescGZIP(), []int{37}
+	return file_alt_feeds_v2_feeds_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *FeedTag) GetId() string {
@@ -2330,7 +2512,7 @@ type GetFeedTagsResponse struct {
 
 func (x *GetFeedTagsResponse) Reset() {
 	*x = GetFeedTagsResponse{}
-	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[38]
+	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2342,7 +2524,7 @@ func (x *GetFeedTagsResponse) String() string {
 func (*GetFeedTagsResponse) ProtoMessage() {}
 
 func (x *GetFeedTagsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[38]
+	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2355,7 +2537,7 @@ func (x *GetFeedTagsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetFeedTagsResponse.ProtoReflect.Descriptor instead.
 func (*GetFeedTagsResponse) Descriptor() ([]byte, []int) {
-	return file_alt_feeds_v2_feeds_proto_rawDescGZIP(), []int{38}
+	return file_alt_feeds_v2_feeds_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *GetFeedTagsResponse) GetTags() []*FeedTag {
@@ -2383,7 +2565,7 @@ type ResolveOgImagesRequest struct {
 
 func (x *ResolveOgImagesRequest) Reset() {
 	*x = ResolveOgImagesRequest{}
-	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[39]
+	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2395,7 +2577,7 @@ func (x *ResolveOgImagesRequest) String() string {
 func (*ResolveOgImagesRequest) ProtoMessage() {}
 
 func (x *ResolveOgImagesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[39]
+	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2408,7 +2590,7 @@ func (x *ResolveOgImagesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveOgImagesRequest.ProtoReflect.Descriptor instead.
 func (*ResolveOgImagesRequest) Descriptor() ([]byte, []int) {
-	return file_alt_feeds_v2_feeds_proto_rawDescGZIP(), []int{39}
+	return file_alt_feeds_v2_feeds_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *ResolveOgImagesRequest) GetFeedIds() []string {
@@ -2431,7 +2613,7 @@ type ResolveOgImage struct {
 
 func (x *ResolveOgImage) Reset() {
 	*x = ResolveOgImage{}
-	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[40]
+	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2443,7 +2625,7 @@ func (x *ResolveOgImage) String() string {
 func (*ResolveOgImage) ProtoMessage() {}
 
 func (x *ResolveOgImage) ProtoReflect() protoreflect.Message {
-	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[40]
+	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2456,7 +2638,7 @@ func (x *ResolveOgImage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveOgImage.ProtoReflect.Descriptor instead.
 func (*ResolveOgImage) Descriptor() ([]byte, []int) {
-	return file_alt_feeds_v2_feeds_proto_rawDescGZIP(), []int{40}
+	return file_alt_feeds_v2_feeds_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *ResolveOgImage) GetFeedId() string {
@@ -2491,7 +2673,7 @@ type UnresolvedOgImage struct {
 
 func (x *UnresolvedOgImage) Reset() {
 	*x = UnresolvedOgImage{}
-	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[41]
+	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2503,7 +2685,7 @@ func (x *UnresolvedOgImage) String() string {
 func (*UnresolvedOgImage) ProtoMessage() {}
 
 func (x *UnresolvedOgImage) ProtoReflect() protoreflect.Message {
-	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[41]
+	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2516,7 +2698,7 @@ func (x *UnresolvedOgImage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnresolvedOgImage.ProtoReflect.Descriptor instead.
 func (*UnresolvedOgImage) Descriptor() ([]byte, []int) {
-	return file_alt_feeds_v2_feeds_proto_rawDescGZIP(), []int{41}
+	return file_alt_feeds_v2_feeds_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *UnresolvedOgImage) GetFeedId() string {
@@ -2580,7 +2762,7 @@ type ResolveOgImagesResponse struct {
 
 func (x *ResolveOgImagesResponse) Reset() {
 	*x = ResolveOgImagesResponse{}
-	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[42]
+	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2592,7 +2774,7 @@ func (x *ResolveOgImagesResponse) String() string {
 func (*ResolveOgImagesResponse) ProtoMessage() {}
 
 func (x *ResolveOgImagesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[42]
+	mi := &file_alt_feeds_v2_feeds_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2605,7 +2787,7 @@ func (x *ResolveOgImagesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveOgImagesResponse.ProtoReflect.Descriptor instead.
 func (*ResolveOgImagesResponse) Descriptor() ([]byte, []int) {
-	return file_alt_feeds_v2_feeds_proto_rawDescGZIP(), []int{42}
+	return file_alt_feeds_v2_feeds_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *ResolveOgImagesResponse) GetImages() []*ResolveOgImage {
@@ -2749,7 +2931,31 @@ const file_alt_feeds_v2_feeds_proto_rawDesc = "" +
 	"article_id\x18\x03 \x01(\tR\tarticleId\x12\x1b\n" +
 	"\tis_cached\x18\x04 \x01(\bR\bisCached\x12&\n" +
 	"\ffull_summary\x18\x05 \x01(\tH\x00R\vfullSummary\x88\x01\x01B\x0f\n" +
-	"\r_full_summary\"4\n" +
+	"\r_full_summary\"\xc6\x02\n" +
+	"\x16StreamTranslateRequest\x12\x1e\n" +
+	"\bfeed_url\x18\x01 \x01(\tH\x00R\afeedUrl\x88\x01\x01\x12\"\n" +
+	"\n" +
+	"article_id\x18\x02 \x01(\tH\x01R\tarticleId\x88\x01\x01\x12\x1d\n" +
+	"\acontent\x18\x03 \x01(\tH\x02R\acontent\x88\x01\x01\x12\x19\n" +
+	"\x05title\x18\x04 \x01(\tH\x03R\x05title\x88\x01\x01\x12,\n" +
+	"\x0ftarget_language\x18\x05 \x01(\tH\x04R\x0etargetLanguage\x88\x01\x01\x12(\n" +
+	"\rforce_refresh\x18\x06 \x01(\bH\x05R\fforceRefresh\x88\x01\x01B\v\n" +
+	"\t_feed_urlB\r\n" +
+	"\v_article_idB\n" +
+	"\n" +
+	"\b_contentB\b\n" +
+	"\x06_titleB\x12\n" +
+	"\x10_target_languageB\x10\n" +
+	"\x0e_force_refresh\"\xf4\x01\n" +
+	"\x17StreamTranslateResponse\x12\x14\n" +
+	"\x05chunk\x18\x01 \x01(\tR\x05chunk\x12\x19\n" +
+	"\bis_final\x18\x02 \x01(\bR\aisFinal\x12\x1d\n" +
+	"\n" +
+	"article_id\x18\x03 \x01(\tR\tarticleId\x12\x1b\n" +
+	"\tis_cached\x18\x04 \x01(\bR\bisCached\x12.\n" +
+	"\x10full_translation\x18\x05 \x01(\tH\x00R\x0ffullTranslation\x88\x01\x01\x12'\n" +
+	"\x0ftarget_language\x18\x06 \x01(\tR\x0etargetLanguageB\x13\n" +
+	"\x11_full_translation\"4\n" +
 	"\x11MarkAsReadRequest\x12\x1f\n" +
 	"\varticle_url\x18\x01 \x01(\tR\n" +
 	"articleUrl\".\n" +
@@ -2830,7 +3036,7 @@ const file_alt_feeds_v2_feeds_proto_rawDesc = "" +
 	"\x06images\x18\x01 \x03(\v2\x1c.alt.feeds.v2.ResolveOgImageR\x06images\x12?\n" +
 	"\n" +
 	"unresolved\x18\x02 \x03(\v2\x1f.alt.feeds.v2.UnresolvedOgImageR\n" +
-	"unresolved2\xa7\r\n" +
+	"unresolved2\x89\x0e\n" +
 	"\vFeedService\x12U\n" +
 	"\fGetFeedStats\x12!.alt.feeds.v2.GetFeedStatsRequest\x1a\".alt.feeds.v2.GetFeedStatsResponse\x12m\n" +
 	"\x14GetDetailedFeedStats\x12).alt.feeds.v2.GetDetailedFeedStatsRequest\x1a*.alt.feeds.v2.GetDetailedFeedStatsResponse\x12[\n" +
@@ -2841,7 +3047,8 @@ const file_alt_feeds_v2_feeds_proto_rawDesc = "" +
 	"\fGetReadFeeds\x12!.alt.feeds.v2.GetReadFeedsRequest\x1a\".alt.feeds.v2.GetReadFeedsResponse\x12a\n" +
 	"\x10GetFavoriteFeeds\x12%.alt.feeds.v2.GetFavoriteFeedsRequest\x1a&.alt.feeds.v2.GetFavoriteFeedsResponse\x12R\n" +
 	"\vSearchFeeds\x12 .alt.feeds.v2.SearchFeedsRequest\x1a!.alt.feeds.v2.SearchFeedsResponse\x12`\n" +
-	"\x0fStreamSummarize\x12$.alt.feeds.v2.StreamSummarizeRequest\x1a%.alt.feeds.v2.StreamSummarizeResponse0\x01\x12O\n" +
+	"\x0fStreamSummarize\x12$.alt.feeds.v2.StreamSummarizeRequest\x1a%.alt.feeds.v2.StreamSummarizeResponse0\x01\x12`\n" +
+	"\x0fStreamTranslate\x12$.alt.feeds.v2.StreamTranslateRequest\x1a%.alt.feeds.v2.StreamTranslateResponse0\x01\x12O\n" +
 	"\n" +
 	"MarkAsRead\x12\x1f.alt.feeds.v2.MarkAsReadRequest\x1a .alt.feeds.v2.MarkAsReadResponse\x12d\n" +
 	"\x11ListSubscriptions\x12&.alt.feeds.v2.ListSubscriptionsRequest\x1a'.alt.feeds.v2.ListSubscriptionsResponse\x12L\n" +
@@ -2864,7 +3071,7 @@ func file_alt_feeds_v2_feeds_proto_rawDescGZIP() []byte {
 	return file_alt_feeds_v2_feeds_proto_rawDescData
 }
 
-var file_alt_feeds_v2_feeds_proto_msgTypes = make([]protoimpl.MessageInfo, 43)
+var file_alt_feeds_v2_feeds_proto_msgTypes = make([]protoimpl.MessageInfo, 45)
 var file_alt_feeds_v2_feeds_proto_goTypes = []any{
 	(*GetFeedStatsRequest)(nil),             // 0: alt.feeds.v2.GetFeedStatsRequest
 	(*GetFeedStatsResponse)(nil),            // 1: alt.feeds.v2.GetFeedStatsResponse
@@ -2888,27 +3095,29 @@ var file_alt_feeds_v2_feeds_proto_goTypes = []any{
 	(*SearchFeedsResponse)(nil),             // 19: alt.feeds.v2.SearchFeedsResponse
 	(*StreamSummarizeRequest)(nil),          // 20: alt.feeds.v2.StreamSummarizeRequest
 	(*StreamSummarizeResponse)(nil),         // 21: alt.feeds.v2.StreamSummarizeResponse
-	(*MarkAsReadRequest)(nil),               // 22: alt.feeds.v2.MarkAsReadRequest
-	(*MarkAsReadResponse)(nil),              // 23: alt.feeds.v2.MarkAsReadResponse
-	(*FeedSource)(nil),                      // 24: alt.feeds.v2.FeedSource
-	(*ListSubscriptionsRequest)(nil),        // 25: alt.feeds.v2.ListSubscriptionsRequest
-	(*ListSubscriptionsResponse)(nil),       // 26: alt.feeds.v2.ListSubscriptionsResponse
-	(*SubscribeRequest)(nil),                // 27: alt.feeds.v2.SubscribeRequest
-	(*SubscribeResponse)(nil),               // 28: alt.feeds.v2.SubscribeResponse
-	(*UnsubscribeRequest)(nil),              // 29: alt.feeds.v2.UnsubscribeRequest
-	(*UnsubscribeResponse)(nil),             // 30: alt.feeds.v2.UnsubscribeResponse
-	(*SetSubscriptionDailyCapRequest)(nil),  // 31: alt.feeds.v2.SetSubscriptionDailyCapRequest
-	(*SetSubscriptionDailyCapResponse)(nil), // 32: alt.feeds.v2.SetSubscriptionDailyCapResponse
-	(*GetFeedInflowStatsRequest)(nil),       // 33: alt.feeds.v2.GetFeedInflowStatsRequest
-	(*FeedInflowStat)(nil),                  // 34: alt.feeds.v2.FeedInflowStat
-	(*GetFeedInflowStatsResponse)(nil),      // 35: alt.feeds.v2.GetFeedInflowStatsResponse
-	(*GetFeedTagsRequest)(nil),              // 36: alt.feeds.v2.GetFeedTagsRequest
-	(*FeedTag)(nil),                         // 37: alt.feeds.v2.FeedTag
-	(*GetFeedTagsResponse)(nil),             // 38: alt.feeds.v2.GetFeedTagsResponse
-	(*ResolveOgImagesRequest)(nil),          // 39: alt.feeds.v2.ResolveOgImagesRequest
-	(*ResolveOgImage)(nil),                  // 40: alt.feeds.v2.ResolveOgImage
-	(*UnresolvedOgImage)(nil),               // 41: alt.feeds.v2.UnresolvedOgImage
-	(*ResolveOgImagesResponse)(nil),         // 42: alt.feeds.v2.ResolveOgImagesResponse
+	(*StreamTranslateRequest)(nil),          // 22: alt.feeds.v2.StreamTranslateRequest
+	(*StreamTranslateResponse)(nil),         // 23: alt.feeds.v2.StreamTranslateResponse
+	(*MarkAsReadRequest)(nil),               // 24: alt.feeds.v2.MarkAsReadRequest
+	(*MarkAsReadResponse)(nil),              // 25: alt.feeds.v2.MarkAsReadResponse
+	(*FeedSource)(nil),                      // 26: alt.feeds.v2.FeedSource
+	(*ListSubscriptionsRequest)(nil),        // 27: alt.feeds.v2.ListSubscriptionsRequest
+	(*ListSubscriptionsResponse)(nil),       // 28: alt.feeds.v2.ListSubscriptionsResponse
+	(*SubscribeRequest)(nil),                // 29: alt.feeds.v2.SubscribeRequest
+	(*SubscribeResponse)(nil),               // 30: alt.feeds.v2.SubscribeResponse
+	(*UnsubscribeRequest)(nil),              // 31: alt.feeds.v2.UnsubscribeRequest
+	(*UnsubscribeResponse)(nil),             // 32: alt.feeds.v2.UnsubscribeResponse
+	(*SetSubscriptionDailyCapRequest)(nil),  // 33: alt.feeds.v2.SetSubscriptionDailyCapRequest
+	(*SetSubscriptionDailyCapResponse)(nil), // 34: alt.feeds.v2.SetSubscriptionDailyCapResponse
+	(*GetFeedInflowStatsRequest)(nil),       // 35: alt.feeds.v2.GetFeedInflowStatsRequest
+	(*FeedInflowStat)(nil),                  // 36: alt.feeds.v2.FeedInflowStat
+	(*GetFeedInflowStatsResponse)(nil),      // 37: alt.feeds.v2.GetFeedInflowStatsResponse
+	(*GetFeedTagsRequest)(nil),              // 38: alt.feeds.v2.GetFeedTagsRequest
+	(*FeedTag)(nil),                         // 39: alt.feeds.v2.FeedTag
+	(*GetFeedTagsResponse)(nil),             // 40: alt.feeds.v2.GetFeedTagsResponse
+	(*ResolveOgImagesRequest)(nil),          // 41: alt.feeds.v2.ResolveOgImagesRequest
+	(*ResolveOgImage)(nil),                  // 42: alt.feeds.v2.ResolveOgImage
+	(*UnresolvedOgImage)(nil),               // 43: alt.feeds.v2.UnresolvedOgImage
+	(*ResolveOgImagesResponse)(nil),         // 44: alt.feeds.v2.ResolveOgImagesResponse
 }
 var file_alt_feeds_v2_feeds_proto_depIdxs = []int32{
 	8,  // 0: alt.feeds.v2.StreamFeedStatsResponse.metadata:type_name -> alt.feeds.v2.ResponseMetadata
@@ -2917,11 +3126,11 @@ var file_alt_feeds_v2_feeds_proto_depIdxs = []int32{
 	9,  // 3: alt.feeds.v2.GetReadFeedsResponse.data:type_name -> alt.feeds.v2.FeedItem
 	9,  // 4: alt.feeds.v2.GetFavoriteFeedsResponse.data:type_name -> alt.feeds.v2.FeedItem
 	9,  // 5: alt.feeds.v2.SearchFeedsResponse.data:type_name -> alt.feeds.v2.FeedItem
-	24, // 6: alt.feeds.v2.ListSubscriptionsResponse.sources:type_name -> alt.feeds.v2.FeedSource
-	34, // 7: alt.feeds.v2.GetFeedInflowStatsResponse.stats:type_name -> alt.feeds.v2.FeedInflowStat
-	37, // 8: alt.feeds.v2.GetFeedTagsResponse.tags:type_name -> alt.feeds.v2.FeedTag
-	40, // 9: alt.feeds.v2.ResolveOgImagesResponse.images:type_name -> alt.feeds.v2.ResolveOgImage
-	41, // 10: alt.feeds.v2.ResolveOgImagesResponse.unresolved:type_name -> alt.feeds.v2.UnresolvedOgImage
+	26, // 6: alt.feeds.v2.ListSubscriptionsResponse.sources:type_name -> alt.feeds.v2.FeedSource
+	36, // 7: alt.feeds.v2.GetFeedInflowStatsResponse.stats:type_name -> alt.feeds.v2.FeedInflowStat
+	39, // 8: alt.feeds.v2.GetFeedTagsResponse.tags:type_name -> alt.feeds.v2.FeedTag
+	42, // 9: alt.feeds.v2.ResolveOgImagesResponse.images:type_name -> alt.feeds.v2.ResolveOgImage
+	43, // 10: alt.feeds.v2.ResolveOgImagesResponse.unresolved:type_name -> alt.feeds.v2.UnresolvedOgImage
 	0,  // 11: alt.feeds.v2.FeedService.GetFeedStats:input_type -> alt.feeds.v2.GetFeedStatsRequest
 	2,  // 12: alt.feeds.v2.FeedService.GetDetailedFeedStats:input_type -> alt.feeds.v2.GetDetailedFeedStatsRequest
 	4,  // 13: alt.feeds.v2.FeedService.GetUnreadCount:input_type -> alt.feeds.v2.GetUnreadCountRequest
@@ -2932,34 +3141,36 @@ var file_alt_feeds_v2_feeds_proto_depIdxs = []int32{
 	16, // 18: alt.feeds.v2.FeedService.GetFavoriteFeeds:input_type -> alt.feeds.v2.GetFavoriteFeedsRequest
 	18, // 19: alt.feeds.v2.FeedService.SearchFeeds:input_type -> alt.feeds.v2.SearchFeedsRequest
 	20, // 20: alt.feeds.v2.FeedService.StreamSummarize:input_type -> alt.feeds.v2.StreamSummarizeRequest
-	22, // 21: alt.feeds.v2.FeedService.MarkAsRead:input_type -> alt.feeds.v2.MarkAsReadRequest
-	25, // 22: alt.feeds.v2.FeedService.ListSubscriptions:input_type -> alt.feeds.v2.ListSubscriptionsRequest
-	27, // 23: alt.feeds.v2.FeedService.Subscribe:input_type -> alt.feeds.v2.SubscribeRequest
-	29, // 24: alt.feeds.v2.FeedService.Unsubscribe:input_type -> alt.feeds.v2.UnsubscribeRequest
-	31, // 25: alt.feeds.v2.FeedService.SetSubscriptionDailyCap:input_type -> alt.feeds.v2.SetSubscriptionDailyCapRequest
-	33, // 26: alt.feeds.v2.FeedService.GetFeedInflowStats:input_type -> alt.feeds.v2.GetFeedInflowStatsRequest
-	36, // 27: alt.feeds.v2.FeedService.GetFeedTags:input_type -> alt.feeds.v2.GetFeedTagsRequest
-	39, // 28: alt.feeds.v2.FeedService.ResolveOgImages:input_type -> alt.feeds.v2.ResolveOgImagesRequest
-	1,  // 29: alt.feeds.v2.FeedService.GetFeedStats:output_type -> alt.feeds.v2.GetFeedStatsResponse
-	3,  // 30: alt.feeds.v2.FeedService.GetDetailedFeedStats:output_type -> alt.feeds.v2.GetDetailedFeedStatsResponse
-	5,  // 31: alt.feeds.v2.FeedService.GetUnreadCount:output_type -> alt.feeds.v2.GetUnreadCountResponse
-	7,  // 32: alt.feeds.v2.FeedService.StreamFeedStats:output_type -> alt.feeds.v2.StreamFeedStatsResponse
-	11, // 33: alt.feeds.v2.FeedService.GetUnreadFeeds:output_type -> alt.feeds.v2.GetUnreadFeedsResponse
-	13, // 34: alt.feeds.v2.FeedService.GetAllFeeds:output_type -> alt.feeds.v2.GetAllFeedsResponse
-	15, // 35: alt.feeds.v2.FeedService.GetReadFeeds:output_type -> alt.feeds.v2.GetReadFeedsResponse
-	17, // 36: alt.feeds.v2.FeedService.GetFavoriteFeeds:output_type -> alt.feeds.v2.GetFavoriteFeedsResponse
-	19, // 37: alt.feeds.v2.FeedService.SearchFeeds:output_type -> alt.feeds.v2.SearchFeedsResponse
-	21, // 38: alt.feeds.v2.FeedService.StreamSummarize:output_type -> alt.feeds.v2.StreamSummarizeResponse
-	23, // 39: alt.feeds.v2.FeedService.MarkAsRead:output_type -> alt.feeds.v2.MarkAsReadResponse
-	26, // 40: alt.feeds.v2.FeedService.ListSubscriptions:output_type -> alt.feeds.v2.ListSubscriptionsResponse
-	28, // 41: alt.feeds.v2.FeedService.Subscribe:output_type -> alt.feeds.v2.SubscribeResponse
-	30, // 42: alt.feeds.v2.FeedService.Unsubscribe:output_type -> alt.feeds.v2.UnsubscribeResponse
-	32, // 43: alt.feeds.v2.FeedService.SetSubscriptionDailyCap:output_type -> alt.feeds.v2.SetSubscriptionDailyCapResponse
-	35, // 44: alt.feeds.v2.FeedService.GetFeedInflowStats:output_type -> alt.feeds.v2.GetFeedInflowStatsResponse
-	38, // 45: alt.feeds.v2.FeedService.GetFeedTags:output_type -> alt.feeds.v2.GetFeedTagsResponse
-	42, // 46: alt.feeds.v2.FeedService.ResolveOgImages:output_type -> alt.feeds.v2.ResolveOgImagesResponse
-	29, // [29:47] is the sub-list for method output_type
-	11, // [11:29] is the sub-list for method input_type
+	22, // 21: alt.feeds.v2.FeedService.StreamTranslate:input_type -> alt.feeds.v2.StreamTranslateRequest
+	24, // 22: alt.feeds.v2.FeedService.MarkAsRead:input_type -> alt.feeds.v2.MarkAsReadRequest
+	27, // 23: alt.feeds.v2.FeedService.ListSubscriptions:input_type -> alt.feeds.v2.ListSubscriptionsRequest
+	29, // 24: alt.feeds.v2.FeedService.Subscribe:input_type -> alt.feeds.v2.SubscribeRequest
+	31, // 25: alt.feeds.v2.FeedService.Unsubscribe:input_type -> alt.feeds.v2.UnsubscribeRequest
+	33, // 26: alt.feeds.v2.FeedService.SetSubscriptionDailyCap:input_type -> alt.feeds.v2.SetSubscriptionDailyCapRequest
+	35, // 27: alt.feeds.v2.FeedService.GetFeedInflowStats:input_type -> alt.feeds.v2.GetFeedInflowStatsRequest
+	38, // 28: alt.feeds.v2.FeedService.GetFeedTags:input_type -> alt.feeds.v2.GetFeedTagsRequest
+	41, // 29: alt.feeds.v2.FeedService.ResolveOgImages:input_type -> alt.feeds.v2.ResolveOgImagesRequest
+	1,  // 30: alt.feeds.v2.FeedService.GetFeedStats:output_type -> alt.feeds.v2.GetFeedStatsResponse
+	3,  // 31: alt.feeds.v2.FeedService.GetDetailedFeedStats:output_type -> alt.feeds.v2.GetDetailedFeedStatsResponse
+	5,  // 32: alt.feeds.v2.FeedService.GetUnreadCount:output_type -> alt.feeds.v2.GetUnreadCountResponse
+	7,  // 33: alt.feeds.v2.FeedService.StreamFeedStats:output_type -> alt.feeds.v2.StreamFeedStatsResponse
+	11, // 34: alt.feeds.v2.FeedService.GetUnreadFeeds:output_type -> alt.feeds.v2.GetUnreadFeedsResponse
+	13, // 35: alt.feeds.v2.FeedService.GetAllFeeds:output_type -> alt.feeds.v2.GetAllFeedsResponse
+	15, // 36: alt.feeds.v2.FeedService.GetReadFeeds:output_type -> alt.feeds.v2.GetReadFeedsResponse
+	17, // 37: alt.feeds.v2.FeedService.GetFavoriteFeeds:output_type -> alt.feeds.v2.GetFavoriteFeedsResponse
+	19, // 38: alt.feeds.v2.FeedService.SearchFeeds:output_type -> alt.feeds.v2.SearchFeedsResponse
+	21, // 39: alt.feeds.v2.FeedService.StreamSummarize:output_type -> alt.feeds.v2.StreamSummarizeResponse
+	23, // 40: alt.feeds.v2.FeedService.StreamTranslate:output_type -> alt.feeds.v2.StreamTranslateResponse
+	25, // 41: alt.feeds.v2.FeedService.MarkAsRead:output_type -> alt.feeds.v2.MarkAsReadResponse
+	28, // 42: alt.feeds.v2.FeedService.ListSubscriptions:output_type -> alt.feeds.v2.ListSubscriptionsResponse
+	30, // 43: alt.feeds.v2.FeedService.Subscribe:output_type -> alt.feeds.v2.SubscribeResponse
+	32, // 44: alt.feeds.v2.FeedService.Unsubscribe:output_type -> alt.feeds.v2.UnsubscribeResponse
+	34, // 45: alt.feeds.v2.FeedService.SetSubscriptionDailyCap:output_type -> alt.feeds.v2.SetSubscriptionDailyCapResponse
+	37, // 46: alt.feeds.v2.FeedService.GetFeedInflowStats:output_type -> alt.feeds.v2.GetFeedInflowStatsResponse
+	40, // 47: alt.feeds.v2.FeedService.GetFeedTags:output_type -> alt.feeds.v2.GetFeedTagsResponse
+	44, // 48: alt.feeds.v2.FeedService.ResolveOgImages:output_type -> alt.feeds.v2.ResolveOgImagesResponse
+	30, // [30:49] is the sub-list for method output_type
+	11, // [11:30] is the sub-list for method input_type
 	11, // [11:11] is the sub-list for extension type_name
 	11, // [11:11] is the sub-list for extension extendee
 	0,  // [0:11] is the sub-list for field type_name
@@ -2983,17 +3194,19 @@ func file_alt_feeds_v2_feeds_proto_init() {
 	file_alt_feeds_v2_feeds_proto_msgTypes[19].OneofWrappers = []any{}
 	file_alt_feeds_v2_feeds_proto_msgTypes[20].OneofWrappers = []any{}
 	file_alt_feeds_v2_feeds_proto_msgTypes[21].OneofWrappers = []any{}
-	file_alt_feeds_v2_feeds_proto_msgTypes[24].OneofWrappers = []any{}
-	file_alt_feeds_v2_feeds_proto_msgTypes[31].OneofWrappers = []any{}
-	file_alt_feeds_v2_feeds_proto_msgTypes[32].OneofWrappers = []any{}
+	file_alt_feeds_v2_feeds_proto_msgTypes[22].OneofWrappers = []any{}
+	file_alt_feeds_v2_feeds_proto_msgTypes[23].OneofWrappers = []any{}
+	file_alt_feeds_v2_feeds_proto_msgTypes[26].OneofWrappers = []any{}
+	file_alt_feeds_v2_feeds_proto_msgTypes[33].OneofWrappers = []any{}
 	file_alt_feeds_v2_feeds_proto_msgTypes[34].OneofWrappers = []any{}
+	file_alt_feeds_v2_feeds_proto_msgTypes[36].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_alt_feeds_v2_feeds_proto_rawDesc), len(file_alt_feeds_v2_feeds_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   43,
+			NumMessages:   45,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

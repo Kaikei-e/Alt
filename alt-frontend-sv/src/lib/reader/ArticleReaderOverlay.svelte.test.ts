@@ -31,12 +31,15 @@ vi.mock("#lib/connect/reading.js", { spy: true });
 vi.mock("#lib/connect/transport-client.js", { spy: true });
 
 const mockStreamSummarize = vi.fn();
+const mockStreamTranslate = vi.fn();
 vi.mock("#lib/connect/index.js", async (importOriginal) => {
 	const actual = await importOriginal<Record<string, unknown>>();
 	return {
 		...actual,
 		streamSummarizeWithAbortAdapter: (...args: unknown[]) =>
 			mockStreamSummarize(...args),
+		streamTranslateWithAbortAdapter: (...args: unknown[]) =>
+			mockStreamTranslate(...args),
 	};
 });
 
@@ -880,5 +883,120 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 		);
 
 		currentPageState = {};
+	});
+
+	it("renders Translate directly below Re-fetch in the widened desktop rail, streams XSS-safe inline translation, toggles original/translation, and omits Translate on mobile", async () => {
+		mockGetFeedContent.mockResolvedValue({
+			content: "<p>Original English article paragraph.</p>",
+			article_id: "art-tr-desktop",
+		});
+
+		mockStreamTranslate.mockImplementation(
+			(
+				_transport: unknown,
+				_options: unknown,
+				updateState: (text: string) => void,
+				_rendererOptions: unknown,
+				onComplete?: (result: unknown) => void,
+			) => {
+				updateState(
+					"最初の翻訳段落です。<script>window.__xss=1</script>\n\n二番目の翻訳段落です。",
+				);
+				onComplete?.({
+					articleId: "art-tr-desktop",
+					wasCached: false,
+					targetLanguage: "ja",
+				});
+				return new AbortController();
+			},
+		);
+
+		await testPage.viewport(1440, 900);
+		const { unmount } = render(ArticleReaderOverlay);
+
+		openReaderOverlay({
+			surface: ReadingSurface.GALLERY,
+			items: [
+				{
+					articleId: "art-tr-desktop",
+					url: "https://example.com/tr-desktop",
+					title: "Desktop Translate Story",
+				},
+			],
+			currentIndex: 0,
+		});
+
+		await expect
+			.element(testPage.getByText("Original English article paragraph."))
+			.toBeInTheDocument();
+
+		const rail = testPage.getByTestId("article-rail");
+		await expect.element(rail).toBeVisible();
+
+		// Right column widened from 22rem (352px) -> 24rem (384px)
+		const railRect = rail.element().getBoundingClientRect();
+		expect(railRect.width).toBeGreaterThanOrEqual(380);
+
+		// Verify exact vertical action ordering: Read today -> Re-fetch -> Translate -> Summarize -> Open original
+		const actionCluster = rail.element().querySelector(".actions-cluster");
+		expect(actionCluster).not.toBeNull();
+		const orderedTestIds = Array.from(actionCluster?.children ?? []).map(
+			(el) =>
+				el.getAttribute("data-testid") ??
+				el.getAttribute("aria-label") ??
+				el.tagName,
+		);
+		expect(orderedTestIds).toEqual([
+			"read-today-toggle-button",
+			"fetch-button",
+			"translate-button",
+			"summarize-button",
+			"Open original",
+		]);
+
+		// Click Translate -> streams inline translation into article body
+		const translateBtn = rail.getByTestId("translate-button");
+		await expect.element(translateBtn).toHaveTextContent("Translate");
+		await translateBtn.click();
+
+		await expect
+			.element(testPage.getByTestId("article-translation-banner"))
+			.toBeVisible();
+		const translationBody = testPage.getByTestId("article-translation-body");
+		await expect.element(translationBody).toBeVisible();
+		await expect
+			.element(translationBody)
+			.toHaveTextContent("最初の翻訳段落です。");
+		await expect
+			.element(translationBody)
+			.toHaveTextContent("二番目の翻訳段落です。");
+		// XSS script tag must be rendered as literal text, never executed as <script> element
+		expect(translationBody.element().querySelector("script")).toBeNull();
+
+		// Clicking Show original toggles back to original without re-invoking stream
+		await expect.element(translateBtn).toHaveTextContent("Show original");
+		await translateBtn.click();
+		await expect
+			.element(testPage.getByText("Original English article paragraph."))
+			.toBeInTheDocument();
+		await expect.element(translateBtn).toHaveTextContent("Show translation");
+		expect(mockStreamTranslate).toHaveBeenCalledTimes(1);
+
+		// Clicking Show translation restores translated view, and Re-translate passes forceRefresh=true
+		await translateBtn.click();
+		await testPage.getByTestId("translation-retranslate").click();
+		expect(mockStreamTranslate).toHaveBeenCalledTimes(2);
+		expect(mockStreamTranslate.mock.calls[1]?.[1]).toEqual(
+			expect.objectContaining({ forceRefresh: true, targetLanguage: "ja" }),
+		);
+
+		// Mobile viewport (< 1024px) omits Translate from the compact header bar for now
+		await testPage.viewport(390, 844);
+		await expect
+			.element(testPage.getByTestId("translate-button"))
+			.not.toBeInTheDocument();
+
+		currentPageState = {};
+		unmount();
 	});
 });

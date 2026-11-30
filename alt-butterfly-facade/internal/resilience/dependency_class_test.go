@@ -69,6 +69,7 @@ func TestClassForEndpoint_UnclassifiedDefaultsNonCritical(t *testing.T) {
 	nonCritical := []string{
 		"/alt.feeds.v2.FeedService/GetFeedStats",
 		"/alt.feeds.v2.FeedService/StreamSummarize",
+		"/alt.feeds.v2.FeedService/StreamTranslate",
 		"/alt.augur.v2.AugurService/StreamChat",
 		"/alt.reading.v1.ReadingService/QueueArticle",
 		"/alt.reading.v1.ReadingService/UnqueueArticle",
