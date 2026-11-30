@@ -19,10 +19,21 @@ API suite under `e2e/playwright/<service>/`; ADR-000766's dispatch contract
 - Global setup (MSW, Kratos session): `alt-frontend-sv/tests/e2e/global-setup.ts`
 
 ```bash
-cd alt-frontend-sv && bun run test:e2e:integration   # integration project (default)
+./scripts/altharness/alt-harness frontend-e2e run    # affected mock-backed specs (no Docker stack; sets non-prod port & NO_PROXY)
+cd alt-frontend-sv && bun run test:e2e:integration   # live-stack integration project
 cd alt-frontend-sv && bun run test:e2e:ui            # UI mode for debugging one spec
 cd alt-frontend-sv && bun run test:e2e               # full suite (build + all projects)
 ```
+
+When running a single mock-backed spec directly inside a sandboxed environment (where `http_proxy` intercepts `127.0.0.1` and `npx`/`bunx` caches are read-only):
+
+```bash
+cd alt-frontend-sv && NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost \
+  ALT_E2E_PORT=4177 ./node_modules/.bin/playwright test --project=desktop-chromium <spec>
+```
+
+- Prefer `./scripts/altharness/alt-harness frontend-e2e run` whenever possible; register every new mock-backed spec in `alt-frontend-sv/tests/e2e/impact-map.toml`.
+- **Biome hard lint in E2E & Vitest tests**: `biome ci --error-on-warnings .` fails on `lint/nursery/noPlaywrightWaitForTimeout` and `lint/style/noNonNullAssertion`. Never call `page.waitForTimeout(...)`; wait on `page.waitForResponse(...)` + a `requestAnimationFrame` flush (or web-first `expect.poll(...)`) instead.
 
 Per [playwright.dev best practices](https://playwright.dev/docs/best-practices):
 

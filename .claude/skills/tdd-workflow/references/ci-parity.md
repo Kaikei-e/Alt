@@ -57,14 +57,16 @@ cargo test --lib contract -- --ignored        # if any CDC changed (recap-worker
 ## TypeScript / Svelte
 
 ```bash
+./scripts/lint/run.sh alt-frontend-sv         # canonical CI gate: canary + biome ci --error-on-warnings + svelte-check --fail-on-warnings + tsc
+./scripts/altharness/alt-harness frontend-e2e run  # affected mock-backed Playwright E2E + pre-commit receipt (ADR-001058)
+
 cd alt-frontend-sv
 bun install --frozen-lockfile                 # lockfile: bun.lock
 bun run check                                 # svelte-check + tsc
-bun run lint                                  # Biome lint (modifies files: runs `biome lint --write`; check-only: bunx biome lint .)
-bun run format                                # Biome format (modifies files: runs `biome format --write`; check-only: bunx biome format .)
-bun run test                                  # vitest unit tests (server project)
+bun run lint:check                            # Biome CI check (check-only, fails on warnings)
+bun run test                                  # vitest unit tests (server project; in sandboxed proxy envs, set NO_PROXY=127.0.0.1,localhost for loopback HTTPS tests)
 bun run test:client                           # vitest browser/component tests (run in CI: alt-frontend-sv-unit-test.yaml)
-bun run test:e2e:integration                  # Playwright, if UI was touched
+bun run test:e2e:integration                  # live-stack Playwright, only when backend integration is required
 ```
 
 ## Deno
