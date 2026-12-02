@@ -188,7 +188,7 @@ EOF
 cat <<'EOF' >"$tmp_bin/go"
 #!/usr/bin/env bash
 if [ "${1:-}" = "version" ] && [ "${2:-}" = "-m" ]; then
-  printf '%s: go1.27.4\n\tpath\tgithub.com/Kaikei-e/DocDag/cmd/docdag\n\tmod\tgithub.com/Kaikei-e/DocDag\tv0.6.0\th1:stub\n' "${3:-docdag}"
+  printf '%s: go1.27.4\n\tpath\tgithub.com/Kaikei-e/DocDag/cmd/docdag\n\tmod\tgithub.com/Kaikei-e/DocDag\tv0.9.0\th1:stub\n' "${3:-docdag}"
   exit 0
 fi
 exit 1

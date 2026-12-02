@@ -27,7 +27,7 @@ const (
 	maxBriefChars    = 6000
 	maxFindingLines  = 40
 	testReceiptScope = "__tests__"
-	workflowRelPath  = ".github/workflows/adr-graph.yml"
+	docdagPinRelPath = "scripts/lint/adr.sh"
 	selfServiceCmd   = "./scripts/altharness/alt-harness preflight"
 )
 
@@ -50,7 +50,7 @@ var patchLinePrefixes = []string{
 
 var (
 	sanitiseRe      = regexp.MustCompile(`[^A-Za-z0-9_.-]`)
-	docdagVersionRe = regexp.MustCompile(`(?m)^\s*DOCDAG_VERSION:\s*([^\s#]+)`)
+	docdagVersionRe = regexp.MustCompile(`(?m)^readonly DOCDAG_VERSION="([^"]+)"`)
 	adrFileRelRe    = regexp.MustCompile(`^docs/ADR/(\d{6})\.md$`)
 )
 
@@ -321,14 +321,6 @@ func isTestRelpath(relPath string) bool {
 		}
 	}
 	return false
-}
-
-func unquoteYAMLScalar(raw string) string {
-	val := strings.TrimSpace(raw)
-	if len(val) >= 2 && val[0] == val[len(val)-1] && (val[0] == '"' || val[0] == '\'') {
-		return strings.TrimSpace(val[1 : len(val)-1])
-	}
-	return val
 }
 
 func extractPatchPaths(commandText string) []string {
@@ -737,7 +729,7 @@ func readPinnedDocdagVersion(root string) string {
 	if root == "" {
 		return "<DOCDAG_VERSION>"
 	}
-	raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(workflowRelPath)))
+	raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(docdagPinRelPath)))
 	if err != nil {
 		return "<DOCDAG_VERSION>"
 	}
@@ -745,14 +737,18 @@ func readPinnedDocdagVersion(root string) string {
 	if len(m) < 2 {
 		return "<DOCDAG_VERSION>"
 	}
-	return unquoteYAMLScalar(string(m[1]))
+	v := strings.TrimSpace(string(m[1]))
+	if v == "" {
+		return "<DOCDAG_VERSION>"
+	}
+	return v
 }
 
 func formatMissingDocdagFix(root string) string {
 	version := readPinnedDocdagVersion(root)
 	return fmt.Sprintf(
 		"FIX: install docdag with `go install github.com/Kaikei-e/DocDag/cmd/docdag@%s` (pinned by DOCDAG_VERSION in %s), then retry the edit.",
-		version, workflowRelPath,
+		version, docdagPinRelPath,
 	)
 }
 
@@ -1034,7 +1030,7 @@ func formatValidateBlocked(root string, vres validateResult) string {
 	if vres.returncode == 3 {
 		lines = append(lines, fmt.Sprintf(
 			"FIX: the configuration (docdag.yaml) or the docdag binary is stale; update docdag to DOCDAG_VERSION in %s or repair the configuration, re-run `docdag validate`, then retry the edit.",
-			workflowRelPath,
+			docdagPinRelPath,
 		))
 	} else {
 		lines = append(lines, "FIX: repair the findings above, re-run `docdag validate`, then retry the edit.")
