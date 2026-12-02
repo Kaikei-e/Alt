@@ -121,9 +121,9 @@ func TestValidateAndBuildCitations_NineChunksSameArticle_ReconcilesOmittedAndOut
 	require.NoError(t, err)
 
 	assert.Equal(t,
-		"概要は前半に示されており[1, 2]、経緯[3]と要因[4, 5]が続く。さらに補足[7]、検証[8]、最終見解[9]があり、未検証の記述。",
+		"概要は前半に示されており[1, 2]、経緯[3]と要因[4, 5]が続く。さらに補足[6]、検証[7]、最終見解[8]があり、未検証の記述。",
 		parsed.Answer,
-		"out-of-range [12] must be removed cleanly while preserving [1..9] numbering",
+		"out-of-range [12] must be removed and the remaining markers numbered by citation position",
 	)
 
 	out := u.buildCitations(contexts, parsed.Citations)

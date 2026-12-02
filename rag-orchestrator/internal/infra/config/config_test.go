@@ -432,6 +432,24 @@ func TestLoad_MaxPromptTokens_FromEnv(t *testing.T) {
 	assert.Equal(t, 10000, cfg.RAG.MaxPromptTokens)
 }
 
+func TestLoad_ArticleContextTokens_Default(t *testing.T) {
+	t.Setenv("RERANK_ENABLED", "false")
+	_ = os.Unsetenv("RAG_ARTICLE_CONTEXT_TOKENS")
+
+	cfg := Load()
+
+	assert.Equal(t, 1800, cfg.RAG.ArticleContextTokens)
+}
+
+func TestLoad_ArticleContextTokens_FromEnv(t *testing.T) {
+	t.Setenv("RERANK_ENABLED", "false")
+	t.Setenv("RAG_ARTICLE_CONTEXT_TOKENS", "2400")
+
+	cfg := Load()
+
+	assert.Equal(t, 2400, cfg.RAG.ArticleContextTokens)
+}
+
 func TestLoad_CacheConfig_Defaults(t *testing.T) {
 	t.Setenv("RERANK_ENABLED", "false")
 	_ = os.Unsetenv("RAG_CACHE_SIZE")

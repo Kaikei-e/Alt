@@ -584,3 +584,39 @@ func TestStream_DetailAndSynthesisProfiles_UnchangedHybridSemantics(t *testing.T
 		assert.True(t, doneOut.Fallback)
 	})
 }
+
+// TestStream_DefaultProfile_DoneAnswerReconcilesMarkers pins that the streamed
+// answer goes through the same marker reconciliation as the validated one:
+// done.answer must not keep an out-of-range [n] or a number that points past
+// the citation list.
+func TestStream_DefaultProfile_DoneAnswerReconcilesMarkers(t *testing.T) {
+	_, mockLLM, uc, _, secondChunkID := setupHybridDefaultTest(t)
+
+	base := buildLongJapaneseAnswer()
+	streamed := strings.ReplaceAll(base, "[1]", "[9]")
+	expected := strings.ReplaceAll(strings.ReplaceAll(base, "[1]", ""), "[2]", "[1]")
+
+	jsonPayload := `{"answer":"` + strings.ReplaceAll(streamed, "\n", `\n`) + `","citations":[{"chunk_id":"` +
+		secondChunkID.String() + `","reason":"second"}],"fallback":false,"reason":""}`
+	chunks := splitIntoRuneChunks(jsonPayload, 6)
+	chunkCh, errCh, releaseTail := startGatedTokenStream(chunks, len(chunks))
+	close(releaseTail)
+	mockLLM.On("ChatStream", mock.Anything, mock.Anything, mock.Anything).Return(chunkCh, errCh, nil)
+
+	var doneOut *usecase.AnswerWithRAGOutput
+	for evt := range uc.Stream(context.Background(), usecase.AnswerWithRAGInput{
+		Query:  "ストリーミング配信の応答改善をまとめて",
+		UserID: testHybridDefaultUserID,
+	}) {
+		if evt.Kind == usecase.StreamEventKindDone {
+			doneOut, _ = evt.Payload.(*usecase.AnswerWithRAGOutput)
+		}
+	}
+
+	require.NotNil(t, doneOut)
+	require.False(t, doneOut.Fallback)
+	assert.NotContains(t, doneOut.Answer, "[9]", "out-of-range marker must not reach done.answer")
+	assert.Equal(t, expected, doneOut.Answer)
+	require.Len(t, doneOut.Citations, 1)
+	assert.Equal(t, secondChunkID.String(), doneOut.Citations[0].ChunkID, "[1] in done.answer must point at the first citation")
+}

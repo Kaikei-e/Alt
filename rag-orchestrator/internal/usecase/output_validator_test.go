@@ -599,7 +599,7 @@ func TestOutputValidator_Validate_InlineCitationReconciliation(t *testing.T) {
 			buildCitations: func(_ []usecase.ContextItem) []usecase.LLMCitation {
 				return []usecase.LLMCitation{{ChunkID: "1", Reason: "main"}}
 			},
-			expectedAnswer:  "この記事の要点は公開手順の見直しです[1]。さらに検証体制も更新されました[3]。",
+			expectedAnswer:  "この記事の要点は公開手順の見直しです[1]。さらに検証体制も更新されました[2]。",
 			expectedIndices: []int{1, 3},
 		},
 		{
@@ -623,13 +623,13 @@ func TestOutputValidator_Validate_InlineCitationReconciliation(t *testing.T) {
 			expectedIndices: []int{1, 2},
 		},
 		{
-			name:        "prunes out-of-range index from mixed bracket while keeping valid index and numbering",
+			name:        "prunes out-of-range index from mixed bracket and renumbers the valid ones",
 			numContexts: 5,
 			answer:      "根拠は複数あります[1, 12]。また別節でも言及されています[12, 4]。",
 			buildCitations: func(_ []usecase.ContextItem) []usecase.LLMCitation {
 				return []usecase.LLMCitation{{ChunkID: "1", Reason: "valid"}}
 			},
-			expectedAnswer:  "根拠は複数あります[1]。また別節でも言及されています[4]。",
+			expectedAnswer:  "根拠は複数あります[1]。また別節でも言及されています[2]。",
 			expectedIndices: []int{1, 4},
 		},
 		{
@@ -649,7 +649,7 @@ func TestOutputValidator_Validate_InlineCitationReconciliation(t *testing.T) {
 			buildCitations: func(_ []usecase.ContextItem) []usecase.LLMCitation {
 				return []usecase.LLMCitation{{ChunkID: "2", Reason: "valid"}}
 			},
-			expectedAnswer:  "The service restarted. Also, check [2]!",
+			expectedAnswer:  "The service restarted. Also, check [1]!",
 			expectedIndices: []int{2},
 		},
 		{
@@ -659,7 +659,7 @@ func TestOutputValidator_Validate_InlineCitationReconciliation(t *testing.T) {
 			buildCitations: func(_ []usecase.ContextItem) []usecase.LLMCitation {
 				return nil
 			},
-			expectedAnswer:  "確認結果。次の点 [2]。",
+			expectedAnswer:  "確認結果。次の点 [1]。",
 			expectedIndices: []int{2},
 		},
 		{
@@ -669,17 +669,17 @@ func TestOutputValidator_Validate_InlineCitationReconciliation(t *testing.T) {
 			buildCitations: func(_ []usecase.ContextItem) []usecase.LLMCitation {
 				return nil
 			},
-			expectedAnswer:  "注記[Note]と[TODO]および[詳細](https://example.test/doc)と[99](https://example.test/link)を残す。コード内の `items[12]` と `[99]` も残す。\n```go\nv := arr[12]\n```\n本文の有効な引用[2]と範囲外。",
+			expectedAnswer:  "注記[Note]と[TODO]および[詳細](https://example.test/doc)と[99](https://example.test/link)を残す。コード内の `items[12]` と `[99]` も残す。\n```go\nv := arr[12]\n```\n本文の有効な引用[1]と範囲外。",
 			expectedIndices: []int{2},
 		},
 		{
-			name:        "preserves original numbering when lower indices are absent",
+			name:        "renumbers markers to citation positions when lower indices are absent",
 			numContexts: 9,
 			answer:      "後半の要点[4, 7]と結論[9]。",
 			buildCitations: func(_ []usecase.ContextItem) []usecase.LLMCitation {
 				return []usecase.LLMCitation{{ChunkID: "4", Reason: "mid"}}
 			},
-			expectedAnswer:  "後半の要点[4, 7]と結論[9]。",
+			expectedAnswer:  "後半の要点[1, 2]と結論[3]。",
 			expectedIndices: []int{4, 7, 9},
 		},
 	}
@@ -724,10 +724,28 @@ func TestOutputValidator_Validate_TruncatedJSONReconcilesCitations(t *testing.T)
 	result, err := validator.Validate(raw, contexts)
 	require.NoError(t, err)
 	assert.Equal(t, "recovered_from_truncated_json", result.Reason)
-	assert.Equal(t, "冒頭の要点[1, 2]と詳細[4]、そして範囲外。", result.Answer)
+	assert.Equal(t, "冒頭の要点[1, 2]と詳細[3]、そして範囲外。", result.Answer)
 
 	gotIndices := resolveCitationIndices(t, result.Citations, contexts)
 	assert.Len(t, gotIndices, 3, "recovered citations must include 1, 2, 4 without duplicates or out-of-range 12: got %v", gotIndices)
 	sort.Ints(gotIndices)
 	assert.Equal(t, []int{1, 2, 4}, gotIndices)
+}
+
+// TestOutputValidator_Validate_MarkersPointAtCitationPositions pins that a
+// reader can map every [n] in the answer to the n-th entry of the citation
+// list: markers are renumbered by first appearance, and citations follow the
+// same order.
+func TestOutputValidator_Validate_MarkersPointAtCitationPositions(t *testing.T) {
+	validator := usecase.NewOutputValidator(0)
+	contexts := makeSyntheticContexts(9)
+
+	raw := `{"answer": "結論[7]と背景[2]、補足[7, 9]と範囲外[12]。", "citations": [{"chunk_id": "4", "reason": "json only"}], "fallback": false, "reason": ""}`
+
+	result, err := validator.Validate(raw, contexts)
+	require.NoError(t, err)
+	assert.Equal(t, "結論[1]と背景[2]、補足[1, 3]と範囲外。", result.Answer)
+
+	got := resolveCitationIndices(t, result.Citations, contexts)
+	assert.Equal(t, []int{7, 2, 9, 4}, got, "citation list order must match marker numbering, uncited JSON entries last")
 }
