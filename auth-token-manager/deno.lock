@@ -11,7 +11,7 @@
     "jsr:@std/io@~0.225.2": "0.225.3",
     "jsr:@std/log@~0.224.14": "0.224.14",
     "jsr:@std/testing@^1.0.21": "1.0.21",
-    "npm:@opentelemetry/api-logs@0.223.0": "0.223.0",
+    "npm:@opentelemetry/api-logs@0.223.2": "0.223.2",
     "npm:@opentelemetry/api@1.10.0": "1.10.0",
     "npm:@opentelemetry/exporter-logs-otlp-proto@0.301.2": "0.301.2_@opentelemetry+api@1.10.0",
     "npm:@opentelemetry/exporter-trace-otlp-proto@0.301.2": "0.301.2_@opentelemetry+api@1.10.0",
@@ -65,8 +65,8 @@
     }
   },
   "npm": {
-    "@opentelemetry/api-logs@0.223.0": {
-      "integrity": "sha512-Oepm6etVPFCn0VWB1t833iOTgz1eYBDUPxcrOR/XvwzD1+Ag9VzSPSrrKAFNJ/haatj+8CXbG47pZXvdNQKDJw==",
+    "@opentelemetry/api-logs@0.223.2": {
+      "integrity": "sha512-pKr/0bxkzNPhWKTqqSP2KtPVxqmC2oQrWjUjr4EDHrJCCiRkGIN52m2c7ILhCnQkYKmlTQBiESIEeyg0hlmotQ==",
       "dependencies": [
         "@opentelemetry/api"
       ]
@@ -163,7 +163,7 @@
       "jsr:@std/encoding@^1.0.11",
       "jsr:@std/log@~0.224.14",
       "jsr:@std/testing@^1.0.21",
-      "npm:@opentelemetry/api-logs@0.223.0",
+      "npm:@opentelemetry/api-logs@0.223.2",
       "npm:@opentelemetry/api@1.10.0",
       "npm:@opentelemetry/exporter-logs-otlp-proto@0.301.2",
       "npm:@opentelemetry/exporter-trace-otlp-proto@0.301.2",
