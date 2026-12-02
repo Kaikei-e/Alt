@@ -1,5 +1,5 @@
-import { page } from "@vitest/browser/context";
 import { describe, expect, it } from "vitest";
+import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import CitationRail, { type Citation } from "./CitationRail.svelte";
 
@@ -38,7 +38,7 @@ describe("CitationRail", () => {
 			},
 		];
 
-		render(CitationRail, { props: { citations } });
+		await render(CitationRail, { props: { citations } });
 
 		await expect.element(page.getByText("summary")).toBeInTheDocument();
 		await expect.element(page.getByText("article")).toBeInTheDocument();
@@ -60,7 +60,7 @@ describe("CitationRail", () => {
 			{ URL: "", Title: "Neighbor B", Kind: "ARTICLE", RefID: "" },
 		];
 
-		render(CitationRail, { props: { citations, relatedCitations } });
+		await render(CitationRail, { props: { citations, relatedCitations } });
 
 		await expect.element(page.getByText("Neighbor A")).toBeInTheDocument();
 		await expect.element(page.getByText("Neighbor B")).toBeInTheDocument();
@@ -90,7 +90,7 @@ describe("CitationRail", () => {
 			},
 		];
 
-		render(CitationRail, { props: { citations } });
+		await render(CitationRail, { props: { citations } });
 
 		await expect
 			.element(page.getByText("Shared chunk one"))
@@ -129,7 +129,7 @@ describe("CitationRail", () => {
 			},
 		];
 
-		render(CitationRail, { props: { citations, relatedCitations } });
+		await render(CitationRail, { props: { citations, relatedCitations } });
 
 		await expect
 			.element(page.getByText("Neighbor shared one"))

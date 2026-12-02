@@ -520,7 +520,7 @@ class SubworkerDAO:
             error_message=row.error_message,
         )
 
-    async def save_genre_evaluation(  # noqa: PLR0913 - one argument per persisted column; callers outside this module
+    async def save_genre_evaluation(  # noqa: PLR0913, PLR0917 - one argument per persisted column; callers outside this module
         self,
         dataset_path: str,
         total_items: int,

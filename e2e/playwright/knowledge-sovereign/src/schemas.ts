@@ -434,9 +434,10 @@ export const trailFootprintsSchema = z
 		 * Wave 8 superseded the flat `footprints` list with `episodes` and the
 		 * handler now always leaves it empty — so protojson always omits it.
 		 * Asserting it stays absent is the regression fence against a revert
-		 * that would double-render every act in the SPA.
+		 * that would double-render every act in the SPA. zod 4 needs
+		 * `.optional()` to accept the missing key.
 		 */
-		footprints: z.undefined(),
+		footprints: z.undefined().optional(),
 		episodes: z.array(trailEpisodeSchema).optional(),
 		branches: z.array(trailBranchSchema).optional(),
 		nextCursor: z.string().optional(),

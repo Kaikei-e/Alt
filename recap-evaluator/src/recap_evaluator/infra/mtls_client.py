@@ -104,7 +104,7 @@ class SslContextReloader:
             return False
         try:
             self._ctx.load_cert_chain(certfile=self._cert_path, keyfile=self._key_path)
-        except (ssl.SSLError, OSError):
+        except (ssl.SSLError, OSError):  # fmt: skip
             # Keep the previously loaded cert; try again next tick.
             return False
         self._cert_mtime = cm
@@ -129,7 +129,7 @@ async def watch_cert_rotation(
             reloader.maybe_reload()
         except asyncio.CancelledError:
             raise
-        except Exception:  # noqa: BLE001 — keep background cert-rotation watcher alive across transient errors
+        except Exception:  # keep background cert-rotation watcher alive across transient errors
             # Never let a transient error take the task down.
             logger.debug("mtls_cert_rotation_watch_error", exc_info=True)
             continue
@@ -153,8 +153,7 @@ def require_enrolled_leaf(handle: Handle | None) -> None:
     """Refuse a client leaf that the in-process enrollment does not renew."""
     if handle is None:
         msg = (
-            "MTLS_ENFORCE=true requires PKI_ENROLLMENT=enabled: nothing else "
-            "renews the client leaf"
+            "MTLS_ENFORCE=true requires PKI_ENROLLMENT=enabled: nothing else renews the client leaf"
         )
         raise RuntimeError(msg)
     for env_name, enrolled_name, enrolled in (

@@ -167,79 +167,79 @@ describe("evaluateSurfaceStatus", () => {
 		});
 	});
 
-	it.each([
-		"running",
-		"pending",
-	] as const)("prioritises stale warning over %s status even when generatedAt is empty", (status) => {
-		const generatedIso = "2026-09-20T12:00:00Z";
-		const expectedGenerated = expectedLocaleTimestamp(generatedIso);
+	it.each(["running", "pending"] as const)(
+		"prioritises stale warning over %s status even when generatedAt is empty",
+		(status) => {
+			const generatedIso = "2026-09-20T12:00:00Z";
+			const expectedGenerated = expectedLocaleTimestamp(generatedIso);
 
-		const withGenerated = evaluateSurfaceStatus({
-			generatedAt: generatedIso,
-			windowStart: "2026-09-17T12:00:00Z",
-			windowEnd: "2026-09-20T12:00:00Z",
-			isStale: true,
-			staleAfter: "2026-09-21T18:00:00Z",
-			latestRun: {
-				jobId: `run-stale-${status}`,
-				status,
-				kickedAt: "2026-09-22T19:00:00Z",
-				updatedAt: "2026-09-22T19:01:00Z",
-			},
-			degradationReasons: [],
-		});
+			const withGenerated = evaluateSurfaceStatus({
+				generatedAt: generatedIso,
+				windowStart: "2026-09-17T12:00:00Z",
+				windowEnd: "2026-09-20T12:00:00Z",
+				isStale: true,
+				staleAfter: "2026-09-21T18:00:00Z",
+				latestRun: {
+					jobId: `run-stale-${status}`,
+					status,
+					kickedAt: "2026-09-22T19:00:00Z",
+					updatedAt: "2026-09-22T19:01:00Z",
+				},
+				degradationReasons: [],
+			});
 
-		expect(withGenerated.statusNotice).toEqual({
-			tone: "warning",
-			text: `This was last updated ${expectedGenerated}; a newer update has not completed.`,
-		});
+			expect(withGenerated.statusNotice).toEqual({
+				tone: "warning",
+				text: `This was last updated ${expectedGenerated}; a newer update has not completed.`,
+			});
 
-		const withoutGenerated = evaluateSurfaceStatus({
-			generatedAt: "",
-			windowStart: "",
-			windowEnd: "",
-			isStale: true,
-			staleAfter: "",
-			latestRun: {
-				jobId: `run-stale-empty-${status}`,
-				status,
-				kickedAt: "2026-09-22T19:00:00Z",
-				updatedAt: "2026-09-22T19:01:00Z",
-			},
-			degradationReasons: [],
-		});
+			const withoutGenerated = evaluateSurfaceStatus({
+				generatedAt: "",
+				windowStart: "",
+				windowEnd: "",
+				isStale: true,
+				staleAfter: "",
+				latestRun: {
+					jobId: `run-stale-empty-${status}`,
+					status,
+					kickedAt: "2026-09-22T19:00:00Z",
+					updatedAt: "2026-09-22T19:01:00Z",
+				},
+				degradationReasons: [],
+			});
 
-		expect(withoutGenerated.statusNotice).toEqual({
-			tone: "warning",
-			text: "This edition is out of date; a newer update has not completed.",
-		});
-	});
+			expect(withoutGenerated.statusNotice).toEqual({
+				tone: "warning",
+				text: "This edition is out of date; a newer update has not completed.",
+			});
+		},
+	);
 
-	it.each([
-		"running",
-		"pending",
-	] as const)("returns info notice when latestRun.status is %s and surface is not stale", (status) => {
-		const result = evaluateSurfaceStatus({
-			generatedAt: "2026-09-22T17:00:00Z",
-			windowStart: "2026-09-19T17:00:00Z",
-			windowEnd: "2026-09-22T17:00:00Z",
-			isStale: false,
-			staleAfter: "2026-09-23T23:00:00Z",
-			latestRun: {
-				jobId: `run-${status}`,
-				status,
-				kickedAt: "2026-09-22T19:00:00Z",
-				updatedAt: "2026-09-22T19:01:00Z",
-			},
-			degradationReasons: [],
-		});
+	it.each(["running", "pending"] as const)(
+		"returns info notice when latestRun.status is %s and surface is not stale",
+		(status) => {
+			const result = evaluateSurfaceStatus({
+				generatedAt: "2026-09-22T17:00:00Z",
+				windowStart: "2026-09-19T17:00:00Z",
+				windowEnd: "2026-09-22T17:00:00Z",
+				isStale: false,
+				staleAfter: "2026-09-23T23:00:00Z",
+				latestRun: {
+					jobId: `run-${status}`,
+					status,
+					kickedAt: "2026-09-22T19:00:00Z",
+					updatedAt: "2026-09-22T19:01:00Z",
+				},
+				degradationReasons: [],
+			});
 
-		expect(result.isCurrent).toBe(true);
-		expect(result.statusNotice).toEqual({
-			tone: "info",
-			text: "Update in progress…",
-		});
-	});
+			expect(result.isCurrent).toBe(true);
+			expect(result.statusNotice).toEqual({
+				tone: "info",
+				text: "Update in progress…",
+			});
+		},
+	);
 
 	it("maps degradationReasons using detail alone for extractive_genres and per-code sentence with parenthesised detail for other codes", () => {
 		const result = evaluateSurfaceStatus({
@@ -298,9 +298,12 @@ describe("getDegradationNoticeText", () => {
 		],
 		["recap_unavailable", "Built without a 3-day recap."],
 		["generation_failed", "This edition was produced in degraded mode."],
-	] as const)("returns exact text for code %s when detail is empty", (code, expected) => {
-		expect(getDegradationNoticeText({ code, detail: "" })).toBe(expected);
-	});
+	] as const)(
+		"returns exact text for code %s when detail is empty",
+		(code, expected) => {
+			expect(getDegradationNoticeText({ code, detail: "" })).toBe(expected);
+		},
+	);
 
 	it("returns detail sentence alone with a trailing period for extractive_genres when detail is non-empty", () => {
 		expect(

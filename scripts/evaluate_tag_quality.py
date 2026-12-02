@@ -317,7 +317,7 @@ def create_extractor_fn(
     raise ValueError(msg)
 
 
-def create_dataset_from_db(  # noqa: PLR0913 - CLI entry point; one argument per command-line option
+def create_dataset_from_db(  # noqa: PLR0913, PLR0917 - CLI entry point; one argument per command-line option
     db_url: str,
     output_path: str,
     limit: int = 200,

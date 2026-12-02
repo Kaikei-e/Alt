@@ -203,6 +203,9 @@ export function streamMorningLetterChat(
 						completeCalled = true;
 						onError?.(new Error(payload.value || "Unknown stream error"));
 						break;
+
+					case undefined:
+						break;
 				}
 			}
 

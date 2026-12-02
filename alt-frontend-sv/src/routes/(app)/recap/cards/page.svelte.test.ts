@@ -27,7 +27,7 @@ describe("Topic Cards Page (+page.svelte)", () => {
 			() => new Promise(() => {}), // Never resolves
 		);
 
-		render(TopicCardsPage);
+		await render(TopicCardsPage);
 
 		await expect
 			.element(page.getByTestId("recap-cards-skeleton"))
@@ -37,7 +37,7 @@ describe("Topic Cards Page (+page.svelte)", () => {
 	it("renders empty state when job is null and no active run", async () => {
 		mockGetTopicCards.mockResolvedValueOnce(buildMockEmptyRecapCardsResponse());
 
-		render(TopicCardsPage);
+		await render(TopicCardsPage);
 
 		await expect
 			.element(page.getByTestId("recap-cards-empty"))
@@ -68,7 +68,7 @@ describe("Topic Cards Page (+page.svelte)", () => {
 			cards: [],
 		});
 
-		render(TopicCardsPage);
+		await render(TopicCardsPage);
 
 		await expect
 			.element(page.getByTestId("recap-cards-empty"))
@@ -103,7 +103,7 @@ describe("Topic Cards Page (+page.svelte)", () => {
 		};
 		mockGetTopicCards.mockResolvedValueOnce(mockData);
 
-		render(TopicCardsPage);
+		await render(TopicCardsPage);
 
 		await expect
 			.element(page.getByRole("status"))
@@ -130,7 +130,7 @@ describe("Topic Cards Page (+page.svelte)", () => {
 		};
 		mockGetTopicCards.mockResolvedValueOnce(mockData);
 
-		render(TopicCardsPage);
+		await render(TopicCardsPage);
 
 		await expect
 			.element(
@@ -139,7 +139,7 @@ describe("Topic Cards Page (+page.svelte)", () => {
 			.toBeInTheDocument();
 		await expect
 			.element(page.getByRole("alert"))
-			.toHaveTextContent("The latest update failed");
+			.toMatchTextContent("The latest update failed");
 	});
 
 	it("renders status banner and does not render empty state when job is null and surfaceStatus.latestRun is pending", async () => {
@@ -162,7 +162,7 @@ describe("Topic Cards Page (+page.svelte)", () => {
 			},
 		});
 
-		render(TopicCardsPage);
+		await render(TopicCardsPage);
 
 		await expect
 			.element(page.getByRole("status"))
@@ -177,7 +177,7 @@ describe("Topic Cards Page (+page.svelte)", () => {
 			buildMockDegradedRecapCardsResponse(),
 		);
 
-		render(TopicCardsPage);
+		await render(TopicCardsPage);
 
 		await expect
 			.element(page.getByTestId("recap-cards-degraded"))
@@ -197,7 +197,7 @@ describe("Topic Cards Page (+page.svelte)", () => {
 	it("renders error state when fetch fails", async () => {
 		mockGetTopicCards.mockRejectedValueOnce(new Error("BFF Connection Failed"));
 
-		render(TopicCardsPage);
+		await render(TopicCardsPage);
 
 		await expect
 			.element(page.getByTestId("recap-cards-error"))
@@ -216,7 +216,7 @@ describe("Topic Cards Page (+page.svelte)", () => {
 	it("renders populated topic cards in rank order with freshness line", async () => {
 		mockGetTopicCards.mockResolvedValueOnce(buildMockRecapCardsResponse());
 
-		render(TopicCardsPage);
+		await render(TopicCardsPage);
 
 		await expect
 			.element(page.getByTestId("recap-cards-window"))

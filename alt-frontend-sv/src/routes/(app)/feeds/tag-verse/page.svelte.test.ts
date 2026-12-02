@@ -33,7 +33,7 @@ describe("Tag Verse page", () => {
 
 	it("sends a phone-sized arrival to Today", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		render(Page);
+		await render(Page);
 		await settle();
 
 		expect(goto).toHaveBeenCalledWith("/today", { replace: true });
@@ -41,7 +41,7 @@ describe("Tag Verse page", () => {
 
 	it("gives the phone notice a way onward", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		render(Page);
+		await render(Page);
 
 		// The notice is what a reader sees when the redirect is not what
 		// happened — a rotation, or a redirect that did not land — so it has to
@@ -53,7 +53,7 @@ describe("Tag Verse page", () => {
 
 	it("does not navigate just because the window was narrowed", async () => {
 		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
-		render(Page);
+		await render(Page);
 		await settle();
 		expect(goto).not.toHaveBeenCalled();
 

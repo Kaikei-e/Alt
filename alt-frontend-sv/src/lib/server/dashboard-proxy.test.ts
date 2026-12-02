@@ -70,7 +70,9 @@ describe("proxyDashboardGet", () => {
 		const [calledUrl, init] = fetchMock.mock.calls[0] ?? [];
 		expect(calledUrl).toBe("http://backend-rest.test/v1/dashboard/overview");
 		expect(
-			(init?.headers as Record<string, string>)["X-Alt-Backend-Token"],
+			(init?.headers as Record<string, string> | undefined)?.[
+				"X-Alt-Backend-Token"
+			],
 		).toBe("locals-jwt");
 	});
 
@@ -106,7 +108,9 @@ describe("proxyDashboardGet", () => {
 			"http://recap-worker:9005/v1/dashboard/job-stats?window=3600",
 		);
 		expect(
-			(init?.headers as Record<string, string>)["X-Alt-Backend-Token"],
+			(init?.headers as Record<string, string> | undefined)?.[
+				"X-Alt-Backend-Token"
+			],
 		).toBe("valid-jwt");
 	});
 });

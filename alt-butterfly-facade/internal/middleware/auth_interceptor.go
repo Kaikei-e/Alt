@@ -10,7 +10,7 @@ import (
 	"net/http"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 
@@ -161,48 +161,24 @@ func (a *AuthInterceptor) GetRawToken(header http.Header) string {
 	return header.Get(BackendTokenHeader)
 }
 
-// Interceptor returns a connect.Interceptor for use with Connect handlers.
-func (a *AuthInterceptor) Interceptor() connect.Interceptor {
-	return &authInterceptorImpl{auth: a}
-}
+// Interceptor returns a connect.ServerInterceptor for use with Connect handlers.
+func (a *AuthInterceptor) Interceptor() connect.ServerInterceptor {
+	return func(next connect.ServerFunc) connect.ServerFunc {
+		return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
+			var rawToken string
+			if callInfo, ok := connect.CallInfoForServerContext(ctx); ok {
+				rawToken = callInfo.RequestHeader().Get(BackendTokenHeader)
+			}
 
-// authInterceptorImpl implements connect.Interceptor.
-type authInterceptorImpl struct {
-	auth *AuthInterceptor
-}
+			userCtx, err := a.ValidateToken(rawToken)
+			if err != nil {
+				a.logError("rpc auth failed", err)
+				return a.toConnectError(err)
+			}
 
-// WrapUnary implements connect.Interceptor for unary RPCs.
-func (i *authInterceptorImpl) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc {
-	return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
-		userCtx, err := i.auth.ValidateToken(req.Header().Get(BackendTokenHeader))
-		if err != nil {
-			i.auth.logError("unary auth failed", err)
-			return nil, i.auth.toConnectError(err)
+			ctx = domain.SetUserContext(ctx, userCtx)
+			return next(ctx, spec, stream)
 		}
-
-		ctx = domain.SetUserContext(ctx, userCtx)
-		return next(ctx, req)
-	}
-}
-
-// WrapStreamingClient implements connect.Interceptor for client streaming RPCs.
-func (i *authInterceptorImpl) WrapStreamingClient(next connect.StreamingClientFunc) connect.StreamingClientFunc {
-	return func(ctx context.Context, spec connect.Spec) connect.StreamingClientConn {
-		return next(ctx, spec)
-	}
-}
-
-// WrapStreamingHandler implements connect.Interceptor for server streaming RPCs.
-func (i *authInterceptorImpl) WrapStreamingHandler(next connect.StreamingHandlerFunc) connect.StreamingHandlerFunc {
-	return func(ctx context.Context, conn connect.StreamingHandlerConn) error {
-		userCtx, err := i.auth.ValidateToken(conn.RequestHeader().Get(BackendTokenHeader))
-		if err != nil {
-			i.auth.logError("streaming auth failed", err)
-			return i.auth.toConnectError(err)
-		}
-
-		ctx = domain.SetUserContext(ctx, userCtx)
-		return next(ctx, conn)
 	}
 }
 
@@ -210,13 +186,13 @@ func (i *authInterceptorImpl) WrapStreamingHandler(next connect.StreamingHandler
 func (a *AuthInterceptor) toConnectError(err error) *connect.Error {
 	switch {
 	case errors.Is(err, errMissingToken):
-		return connect.NewError(connect.CodeUnauthenticated, errors.New("missing backend token"))
+		return connect.NewError(connect.CodeUnauthenticated, "missing backend token")
 	case errors.Is(err, errInvalidToken), errors.Is(err, errInvalidClaims):
-		return connect.NewError(connect.CodeUnauthenticated, errors.New("invalid backend token"))
+		return connect.NewError(connect.CodeUnauthenticated, "invalid backend token")
 	case errors.Is(err, errInvalidIssuer), errors.Is(err, errInvalidAudience):
-		return connect.NewError(connect.CodeUnauthenticated, errors.New("invalid token issuer or audience"))
+		return connect.NewError(connect.CodeUnauthenticated, "invalid token issuer or audience")
 	default:
-		return connect.NewError(connect.CodeUnauthenticated, errors.New("authentication failed"))
+		return connect.NewError(connect.CodeUnauthenticated, "authentication failed")
 	}
 }
 

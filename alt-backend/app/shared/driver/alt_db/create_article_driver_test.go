@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	pgxmock "github.com/pashagolub/pgxmock/v5"
+	pgxmock "github.com/pashagolub/pgxmock/v6"
 	"github.com/stretchr/testify/require"
 )
 

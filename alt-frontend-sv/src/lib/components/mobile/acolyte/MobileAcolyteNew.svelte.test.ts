@@ -1,11 +1,11 @@
-import { page } from "@vitest/browser/context";
 import { describe, expect, it, vi } from "vitest";
+import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import MobileAcolyteNew from "./MobileAcolyteNew.svelte";
 
 describe("MobileAcolyteNew", () => {
 	it("renders form header", async () => {
-		render(MobileAcolyteNew, {
+		await render(MobileAcolyteNew, {
 			props: { onSubmit: vi.fn() },
 		});
 
@@ -15,7 +15,7 @@ describe("MobileAcolyteNew", () => {
 	});
 
 	it("renders back link to /acolyte", async () => {
-		render(MobileAcolyteNew, {
+		await render(MobileAcolyteNew, {
 			props: { onSubmit: vi.fn() },
 		});
 
@@ -25,7 +25,7 @@ describe("MobileAcolyteNew", () => {
 	});
 
 	it("renders title input", async () => {
-		render(MobileAcolyteNew, {
+		await render(MobileAcolyteNew, {
 			props: { onSubmit: vi.fn() },
 		});
 
@@ -34,7 +34,7 @@ describe("MobileAcolyteNew", () => {
 	});
 
 	it("renders all 4 report type options", async () => {
-		render(MobileAcolyteNew, {
+		await render(MobileAcolyteNew, {
 			props: { onSubmit: vi.fn() },
 		});
 
@@ -47,7 +47,7 @@ describe("MobileAcolyteNew", () => {
 	});
 
 	it("renders topic textarea", async () => {
-		render(MobileAcolyteNew, {
+		await render(MobileAcolyteNew, {
 			props: { onSubmit: vi.fn() },
 		});
 
@@ -61,7 +61,7 @@ describe("MobileAcolyteNew", () => {
 	});
 
 	it("submit button is disabled when title is empty", async () => {
-		render(MobileAcolyteNew, {
+		await render(MobileAcolyteNew, {
 			props: { onSubmit: vi.fn() },
 		});
 
@@ -70,7 +70,7 @@ describe("MobileAcolyteNew", () => {
 	});
 
 	it("renders cancel link", async () => {
-		render(MobileAcolyteNew, {
+		await render(MobileAcolyteNew, {
 			props: { onSubmit: vi.fn() },
 		});
 
@@ -79,7 +79,7 @@ describe("MobileAcolyteNew", () => {
 	});
 
 	it("shows error message when error prop is set", async () => {
-		render(MobileAcolyteNew, {
+		await render(MobileAcolyteNew, {
 			props: { onSubmit: vi.fn(), error: "Title is required" },
 		});
 
@@ -89,7 +89,7 @@ describe("MobileAcolyteNew", () => {
 	});
 
 	it("shows submitting state", async () => {
-		render(MobileAcolyteNew, {
+		await render(MobileAcolyteNew, {
 			props: { onSubmit: vi.fn(), submitting: true },
 		});
 

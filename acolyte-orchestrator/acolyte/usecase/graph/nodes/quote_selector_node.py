@@ -275,7 +275,7 @@ class QuoteSelectorNode:
             )
         return work_items
 
-    async def _select_quotes(  # noqa: PLR0913 — each param is a distinct data source for the heuristic→LLM→fallback chain, not a cohesive group
+    async def _select_quotes(  # noqa: PLR0913, PLR0917 — each param is a distinct data source for the heuristic→LLM→fallback chain, not a cohesive group
         self,
         source_id: str,
         source_title: str,

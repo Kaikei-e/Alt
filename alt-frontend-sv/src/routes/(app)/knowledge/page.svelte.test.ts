@@ -35,7 +35,7 @@ describe("/knowledge Themes list page", () => {
 	it("renders loading state initially", async () => {
 		vi.mocked(listThemes).mockImplementation(() => new Promise(() => {}));
 
-		render(Page);
+		await render(Page);
 
 		await expect
 			.element(page.getByTestId("themes-loading"))
@@ -83,7 +83,7 @@ describe("/knowledge Themes list page", () => {
 			},
 		]);
 
-		render(Page);
+		await render(Page);
 		await settle();
 
 		const rows = page.getByTestId("theme-row");
@@ -98,7 +98,7 @@ describe("/knowledge Themes list page", () => {
 			);
 		await expect
 			.element(firstLink)
-			.toHaveTextContent(
+			.toMatchTextContent(
 				`3 articles · updated ${formatCompactDate(date1)} · new`,
 			);
 
@@ -111,18 +111,18 @@ describe("/knowledge Themes list page", () => {
 			);
 		await expect
 			.element(secondLink)
-			.toHaveTextContent(
+			.toMatchTextContent(
 				`5 articles · updated ${formatCompactDate(date2)} · updated since you read it`,
 			);
 
 		const thirdLink = page.getByRole("link", { name: /Storage Engines/i });
 		await expect
 			.element(thirdLink)
-			.toHaveTextContent(`2 articles · updated ${formatCompactDate(date3)}`);
-		await expect.element(thirdLink).not.toHaveTextContent("· new");
+			.toMatchTextContent(`2 articles · updated ${formatCompactDate(date3)}`);
+		await expect.element(thirdLink).not.toMatchTextContent("· new");
 		await expect
 			.element(thirdLink)
-			.not.toHaveTextContent("updated since you read it");
+			.not.toMatchTextContent("updated since you read it");
 
 		await expect
 			.element(page.getByRole("link", { name: "Knowledge Trail" }))
@@ -131,7 +131,7 @@ describe("/knowledge Themes list page", () => {
 
 	it("links to the takeaway index from the page header", async () => {
 		vi.mocked(listThemes).mockResolvedValue([]);
-		render(Page);
+		await render(Page);
 		await expect
 			.element(page.getByRole("link", { name: "All takeaways" }))
 			.toHaveAttribute("href", "/knowledge/takeaways");
@@ -140,7 +140,7 @@ describe("/knowledge Themes list page", () => {
 	it("renders empty state when no themes exist", async () => {
 		vi.mocked(listThemes).mockResolvedValueOnce([]);
 
-		render(Page);
+		await render(Page);
 		await settle();
 
 		expect(listThemes).toHaveBeenCalledWith("client-transport");
@@ -169,7 +169,7 @@ describe("/knowledge Themes list page", () => {
 				},
 			]);
 
-		render(Page);
+		await render(Page);
 		await settle();
 
 		await expect.element(page.getByTestId("themes-error")).toBeInTheDocument();

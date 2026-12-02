@@ -37,8 +37,8 @@ function makeMetric(
 }
 
 describe("PipelinesPanel", () => {
-	it("shows NO DATA reasons when publish rate or backlog metrics are missing and empty text only when healthy", () => {
-		const missingScreen = render(PipelinesPanel, {
+	it("shows NO DATA reasons when publish rate or backlog metrics are missing and empty text only when healthy", async () => {
+		const missingScreen = await render(PipelinesPanel, {
 			props: { pipelines: buildPipelines(indexMetrics([])) },
 		});
 		expect(missingScreen.container.textContent).toContain(
@@ -54,7 +54,7 @@ describe("PipelinesPanel", () => {
 			"No queue backlogs reported.",
 		);
 
-		const healthyEmptyScreen = render(PipelinesPanel, {
+		const healthyEmptyScreen = await render(PipelinesPanel, {
 			props: {
 				pipelines: buildPipelines(
 					indexMetrics([

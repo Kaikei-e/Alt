@@ -6,15 +6,15 @@ Reference architecture, state management, and configuration are documented in [d
 
 ## Tech Stack
 
-| Component | Technology |
-|-----------|------------|
-| Framework | SvelteKit 3.0 + Svelte 5.57 |
-| Runtime | Bun 1.x |
-| Styling | TailwindCSS v4 + bits-ui |
-| API | Connect-RPC + REST |
-| Auth | Ory Kratos via auth-hub |
-| Testing | Vitest (unit) + Playwright (E2E) |
-| Lint/Format | Biome |
+| Component   | Technology                       |
+| ----------- | -------------------------------- |
+| Framework   | SvelteKit 3.4 + Svelte 5.59      |
+| Runtime     | Bun 1.x                          |
+| Styling     | TailwindCSS v4 + bits-ui         |
+| API         | Connect-RPC + REST               |
+| Auth        | Ory Kratos via auth-hub          |
+| Testing     | Vitest (unit) + Playwright (E2E) |
+| Lint/Format | Biome                            |
 
 ## Quick Start
 

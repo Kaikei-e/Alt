@@ -193,5 +193,5 @@ def instrument_fastapi(app: FastAPI) -> None:
             excluded_urls="health,metrics",
             exclude_spans=["receive", "send"],
         )
-    except Exception:  # noqa: BLE001 — optional FastAPI OTel instrumentation must not block app creation
+    except Exception:  # optional FastAPI OTel instrumentation must not block app creation
         logger.warning("FastAPI OpenTelemetry instrumentation failed", exc_info=True)

@@ -112,7 +112,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if bad > 0 {
 		return 1
 	}
-	fmt.Fprintln(stdout, "OK: no forbidden triggers, GitHub-hosted labels only, permissions declared, checkouts credential-free, no untrusted context in run bodies, every action SHA-pinned, path filters resolve (rule 8) and match own and called reusable workflows (rule 11), every container/service image digest-pinned, job timeouts declared, and swallowed failures carry reasons (rule 12).")
+	fmt.Fprintln(stdout, "OK: no forbidden triggers, GitHub-hosted labels only, permissions declared, checkouts credential-free, no untrusted context in run bodies, every action SHA-pinned, path filters resolve (rule 8) and match own and called reusable workflows (rule 11), every container/service image digest-pinned, job timeouts declared, swallowed failures carry reasons (rule 12), and repo self-tests run through lint targets (rule 13).")
 	sort.Strings(runners)
 	fmt.Fprintf(stdout, "OK: client vitest project is run by %s.\n", strings.Join(runners, ", "))
 	return 0

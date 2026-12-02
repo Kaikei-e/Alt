@@ -51,7 +51,7 @@ def mock_faithfulness_evaluator() -> MagicMock:
 
 
 @pytest.fixture
-def summary_evaluator(  # noqa: PLR0913 — pytest fixture dependency injection
+def summary_evaluator(  # noqa: PLR0913, PLR0917 — pytest fixture dependency injection
     mock_db: AsyncMock,
     mock_ollama: AsyncMock,
     mock_settings: Settings,

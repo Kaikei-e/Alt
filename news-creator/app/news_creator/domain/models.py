@@ -696,7 +696,7 @@ class CardGenerate422Response(StrictFrozenModel):
 class CardGenerationRejectedError(Exception):
     """Exception raised when card generation fails all validation/parsing attempts."""
 
-    def __init__(  # noqa: PLR0913 - public exception payload fields constructed directly in existing tests
+    def __init__(  # noqa: PLR0913, PLR0917 - public exception payload fields constructed directly in existing tests
         self,
         reason: Card422Reason,
         attempts: int,

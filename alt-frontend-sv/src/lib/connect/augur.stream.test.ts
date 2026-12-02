@@ -69,7 +69,9 @@ describe("streamAugurChat terminal events", () => {
 
 		expect(onError).toHaveBeenCalledTimes(1);
 		expect(onError.mock.calls[0]?.[0]).toBeInstanceOf(Error);
-		expect((onError.mock.calls[0]?.[0] as Error).message).not.toBe("");
+		expect((onError.mock.calls[0]?.[0] as Error | undefined)?.message).not.toBe(
+			"",
+		);
 	});
 
 	it("still passes a non-empty fallback code through unchanged", async () => {

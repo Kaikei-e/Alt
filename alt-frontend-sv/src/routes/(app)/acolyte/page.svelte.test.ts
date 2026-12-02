@@ -52,7 +52,7 @@ describe("Desktop /acolyte/+page.svelte", () => {
 	});
 
 	it("renders .report-card list rows and does NOT render any play or run button on the list view", async () => {
-		const { container } = render(Page);
+		const { container } = await render(Page);
 		await settle(250);
 
 		const cards = container.querySelectorAll(".report-card");
@@ -78,7 +78,7 @@ describe("Desktop /acolyte/+page.svelte", () => {
 			"http://localhost/acolyte?deleted=Q2+Market+Outlook",
 		);
 
-		const { container } = render(Page);
+		const { container } = await render(Page);
 		await settle(250);
 
 		const banner = container.querySelector(".deleted-banner");

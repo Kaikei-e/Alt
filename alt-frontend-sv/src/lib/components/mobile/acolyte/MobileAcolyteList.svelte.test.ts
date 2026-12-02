@@ -1,5 +1,5 @@
-import { page } from "@vitest/browser/context";
 import { describe, expect, it } from "vitest";
+import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import { assertDefined } from "#lib/test-utils/assert.js";
 import { MOCK_REPORT_SUMMARIES } from "./acolyte-fixtures";
@@ -7,7 +7,7 @@ import MobileAcolyteList from "./MobileAcolyteList.svelte";
 
 describe("MobileAcolyteList", () => {
 	it("renders masthead with title Acolyte", async () => {
-		render(MobileAcolyteList, {
+		await render(MobileAcolyteList, {
 			props: {
 				reports: MOCK_REPORT_SUMMARIES,
 				loading: false,
@@ -19,7 +19,7 @@ describe("MobileAcolyteList", () => {
 	});
 
 	it("renders report count", async () => {
-		render(MobileAcolyteList, {
+		await render(MobileAcolyteList, {
 			props: {
 				reports: MOCK_REPORT_SUMMARIES,
 				loading: false,
@@ -31,7 +31,7 @@ describe("MobileAcolyteList", () => {
 	});
 
 	it("renders all report cards", async () => {
-		render(MobileAcolyteList, {
+		await render(MobileAcolyteList, {
 			props: {
 				reports: MOCK_REPORT_SUMMARIES,
 				loading: false,
@@ -54,7 +54,7 @@ describe("MobileAcolyteList", () => {
 	});
 
 	it("renders New Report link", async () => {
-		render(MobileAcolyteList, {
+		await render(MobileAcolyteList, {
 			props: {
 				reports: MOCK_REPORT_SUMMARIES,
 				loading: false,
@@ -68,7 +68,7 @@ describe("MobileAcolyteList", () => {
 	});
 
 	it("shows loading state", async () => {
-		render(MobileAcolyteList, {
+		await render(MobileAcolyteList, {
 			props: {
 				reports: [],
 				loading: true,
@@ -82,7 +82,7 @@ describe("MobileAcolyteList", () => {
 	});
 
 	it("shows empty state when no reports", async () => {
-		render(MobileAcolyteList, {
+		await render(MobileAcolyteList, {
 			props: {
 				reports: [],
 				loading: false,
@@ -96,7 +96,7 @@ describe("MobileAcolyteList", () => {
 	});
 
 	it("shows error message", async () => {
-		render(MobileAcolyteList, {
+		await render(MobileAcolyteList, {
 			props: {
 				reports: [],
 				loading: false,
@@ -108,7 +108,7 @@ describe("MobileAcolyteList", () => {
 	});
 
 	it("renders singular report count for 1 report", async () => {
-		render(MobileAcolyteList, {
+		await render(MobileAcolyteList, {
 			props: {
 				reports: [assertDefined(MOCK_REPORT_SUMMARIES[0])],
 				loading: false,

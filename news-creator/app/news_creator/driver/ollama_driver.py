@@ -202,7 +202,7 @@ class OllamaDriver:
         is_timeout = isinstance(err, (aiohttp.ServerTimeoutError, asyncio.TimeoutError))
         error_msg = f"Ollama API request failed: {err}"
 
-        logger.exception(
+        logger.error(
             error_msg,
             extra={
                 "error": str(err),
@@ -218,6 +218,7 @@ class OllamaDriver:
                 "total_timeout_seconds": self.config.llm_timeout_seconds
                 * (meta.max_retries + 1),
             },
+            exc_info=err,
         )
 
         if attempt < meta.max_retries:
@@ -252,7 +253,7 @@ class OllamaDriver:
             f"Model: {meta.model}, Prompt length: {meta.prompt_length} chars, "
             f"Payload size: ~{meta.payload_size_estimate} bytes"
         )
-        logger.exception(
+        logger.error(
             "Ollama API failed after all retries",
             extra={
                 "error": str(err),
@@ -267,6 +268,7 @@ class OllamaDriver:
                 "total_timeout_seconds": self.config.llm_timeout_seconds
                 * (meta.max_retries + 1),
             },
+            exc_info=err,
         )
         raise RuntimeError(final_error_msg) from err
 

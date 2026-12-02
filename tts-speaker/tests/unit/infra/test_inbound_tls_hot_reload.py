@@ -117,10 +117,11 @@ class _TLSServer:
             except TimeoutError:
                 continue
             try:
-                with self._ctx.wrap_socket(conn, server_side=True) as ssock:
+                with (
+                    contextlib.suppress(ssl.SSLError, OSError, TimeoutError),
+                    self._ctx.wrap_socket(conn, server_side=True) as ssock,
+                ):
                     ssock.read(1)
-            except (ssl.SSLError, OSError, TimeoutError):
-                pass
             finally:
                 conn.close()
 
@@ -175,10 +176,9 @@ def test_inbound_listener_rejects_plaintext(tmp_path: Path) -> None:
         with socket.create_connection(("127.0.0.1", server.port), timeout=5) as sock:
             sock.sendall(b"GET /health HTTP/1.1\r\nHost: localhost\r\n\r\n")
             sock.settimeout(2)
-            try:
+            data = b""
+            with contextlib.suppress(TimeoutError, ConnectionResetError, BrokenPipeError):
                 data = sock.recv(64)
-            except (TimeoutError, ConnectionResetError, BrokenPipeError):
-                data = b""
         assert not data.startswith(b"HTTP/"), (
             "plaintext HTTP on the inbound TLS port is forbidden; Wave 4 must not add an http fallback next to mTLS"
         )
@@ -242,14 +242,15 @@ def _start_delayed_tls_server(
         except TimeoutError:
             return
         try:
-            with ctx.wrap_socket(conn, server_side=True) as ssock:
+            with (
+                contextlib.suppress(ssl.SSLError, OSError, TimeoutError),
+                ctx.wrap_socket(conn, server_side=True) as ssock,
+            ):
                 ssock.settimeout(5)
                 with contextlib.suppress(ssl.SSLError, TimeoutError, OSError):
                     ssock.read(1)
                 time.sleep(delay)
                 ssock.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
-        except (ssl.SSLError, OSError, TimeoutError):
-            pass
         finally:
             conn.close()
             stop.set()

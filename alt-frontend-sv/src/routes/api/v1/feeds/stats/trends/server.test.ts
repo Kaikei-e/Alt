@@ -43,7 +43,9 @@ describe("GET /api/v1/feeds/stats/trends", () => {
 			"http://backend-rest.test/v1/feeds/stats/trends?window=24h",
 		);
 		expect(
-			(init?.headers as Record<string, string>)["X-Alt-Backend-Token"],
+			(init?.headers as Record<string, string> | undefined)?.[
+				"X-Alt-Backend-Token"
+			],
 		).toBe("locals-token");
 	});
 

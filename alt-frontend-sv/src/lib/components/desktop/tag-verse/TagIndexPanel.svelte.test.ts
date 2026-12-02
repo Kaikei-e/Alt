@@ -34,7 +34,7 @@ const TAGS: TagCloudItem[] = [
 describe("TagIndexPanel", () => {
 	it("renders tag buttons inside ul/li with accessible names including article count and filters via search box", async () => {
 		const onSelectTag = vi.fn();
-		const { container } = render(TagIndexPanel, {
+		const { container } = await render(TagIndexPanel, {
 			props: {
 				tags: TAGS,
 				selectedTag: "rust",
@@ -66,7 +66,7 @@ describe("TagIndexPanel", () => {
 	});
 
 	it("shows 'No matching tags.' only when a non-empty search filters everything out, not when tags list is empty", async () => {
-		const { container, rerender } = render(TagIndexPanel, {
+		const { container, rerender } = await render(TagIndexPanel, {
 			props: {
 				tags: [],
 				selectedTag: null,
@@ -88,7 +88,7 @@ describe("TagIndexPanel", () => {
 	});
 
 	it("toggles index visibility with Hide index / Show index button carrying aria-expanded and matching aria-controls", async () => {
-		const { container } = render(TagIndexPanel, {
+		const { container } = await render(TagIndexPanel, {
 			props: {
 				tags: TAGS,
 				selectedTag: null,

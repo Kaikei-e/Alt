@@ -89,7 +89,7 @@ describe("/knowledge/takeaways page", () => {
 			items: [takeaway(1), takeaway(2, { createdAt: new Date(2026, 9, 5) })],
 			nextPageToken: "",
 		});
-		render(Page);
+		await render(Page);
 		await settle();
 
 		await expect
@@ -115,7 +115,7 @@ describe("/knowledge/takeaways page", () => {
 		vi.mocked(listTakeaways)
 			.mockResolvedValueOnce({ items: [takeaway(1)], nextPageToken: "tok-2" })
 			.mockResolvedValueOnce({ items: [takeaway(2)], nextPageToken: "" });
-		render(Page);
+		await render(Page);
 		await settle();
 
 		await page.getByRole("button", { name: "Load more" }).click();
@@ -144,7 +144,7 @@ describe("/knowledge/takeaways page", () => {
 			],
 			nextPageToken: "",
 		});
-		render(Page);
+		await render(Page);
 		await settle();
 
 		await expect
@@ -165,7 +165,7 @@ describe("/knowledge/takeaways page", () => {
 	});
 
 	it("does not nest a main landmark inside the layout main", async () => {
-		render(Page);
+		await render(Page);
 		await settle();
 		expect(document.querySelectorAll("main")).toHaveLength(0);
 	});
@@ -175,7 +175,7 @@ describe("/knowledge/takeaways page", () => {
 			items: [takeaway(1)],
 			nextPageToken: "",
 		});
-		render(Page);
+		await render(Page);
 		await settle();
 
 		await page.getByRole("button", { name: "Article 1" }).click();
@@ -192,7 +192,7 @@ describe("/knowledge/takeaways page", () => {
 			items: [],
 			nextPageToken: "",
 		});
-		render(Page);
+		await render(Page);
 		await settle();
 		await expect
 			.element(page.getByTestId("takeaways-empty"))
@@ -203,7 +203,7 @@ describe("/knowledge/takeaways page", () => {
 		vi.mocked(listTakeaways)
 			.mockRejectedValueOnce(new Error("boom"))
 			.mockResolvedValueOnce({ items: [takeaway(1)], nextPageToken: "" });
-		render(Page);
+		await render(Page);
 		await settle();
 		await expect
 			.element(page.getByTestId("takeaways-error"))

@@ -164,7 +164,7 @@ describe("Article page fetch button", () => {
 	it("shows disabled Fetching... button while loading", async () => {
 		mockGetFeedContent.mockReturnValue(new Promise(() => {}));
 
-		renderPage();
+		await renderPage();
 
 		const button = testPage.getByTestId("fetch-button");
 		await expect.element(button).toBeInTheDocument();
@@ -190,7 +190,7 @@ describe("Article page fetch button", () => {
 			},
 		]);
 
-		renderPage();
+		await renderPage();
 
 		await expect
 			.element(testPage.getByRole("heading", { name: "Related reading" }))
@@ -211,7 +211,7 @@ describe("Article page fetch button", () => {
 			article_id: "a1",
 		});
 
-		renderPage();
+		await renderPage();
 
 		const button = testPage.getByTestId("fetch-button");
 		await expect.element(button).toHaveTextContent("Re-fetch");
@@ -220,7 +220,7 @@ describe("Article page fetch button", () => {
 	it("shows destructive Try again button on fetch error", async () => {
 		mockGetFeedContent.mockRejectedValueOnce(new Error("Network error"));
 
-		renderPage();
+		await renderPage();
 
 		const button = testPage.getByTestId("fetch-button");
 		await expect.element(button).toHaveTextContent("Try again");
@@ -236,7 +236,7 @@ describe("Article page fetch button", () => {
 			article_id: "a1",
 		});
 
-		renderPage();
+		await renderPage();
 
 		const button = testPage.getByTestId("fetch-button");
 		await expect.element(button).toHaveTextContent("Re-fetch");
@@ -260,7 +260,7 @@ describe("Article page fetch button", () => {
 			article_id: "a1",
 		});
 
-		renderPage();
+		await renderPage();
 
 		const button = testPage.getByTestId("fetch-button");
 		await expect.element(button).toHaveTextContent("Re-fetch");
@@ -286,12 +286,12 @@ describe("Article page Alt-Paper mobile layout", () => {
 			article_id: "a1",
 		});
 
-		renderPage();
+		await renderPage();
 
 		const masthead = testPage.getByTestId("article-masthead");
 		await expect.element(masthead).toBeInTheDocument();
 		await expect.element(masthead).toHaveAttribute("data-role", "page-kicker");
-		await expect.element(masthead).toHaveTextContent("Test Article");
+		await expect.element(masthead).toMatchTextContent("Test Article");
 	});
 
 	it("uses Alt-Paper surface tokens without rounded-lg/bg-white violations", async () => {
@@ -300,7 +300,7 @@ describe("Article page Alt-Paper mobile layout", () => {
 			article_id: "a1",
 		});
 
-		const { container } = renderPage();
+		const { container } = await renderPage();
 
 		await expect
 			.element(testPage.getByTestId("article-content-surface"))
@@ -322,12 +322,12 @@ describe("Article page Alt-Paper mobile layout", () => {
 			article_id: "a1",
 		});
 
-		renderPage();
+		await renderPage();
 
 		const summary = testPage.getByTestId("ai-summary");
 		await expect.element(summary).toBeInTheDocument();
-		await expect.element(summary).toHaveTextContent("AI SUMMARY");
-		await expect.element(summary).toHaveTextContent("Condensed bullet list");
+		await expect.element(summary).toMatchTextContent("AI SUMMARY");
+		await expect.element(summary).toMatchTextContent("Condensed bullet list");
 	});
 
 	it("flags an interrupted stream alongside the partial summary", async () => {
@@ -343,14 +343,14 @@ describe("Article page Alt-Paper mobile layout", () => {
 			article_id: "a1",
 		});
 
-		renderPage();
+		await renderPage();
 
 		await expect
 			.element(testPage.getByTestId("ai-summary"))
-			.toHaveTextContent("Half a sentence before the stream");
+			.toMatchTextContent("Half a sentence before the stream");
 		await expect
 			.element(testPage.getByTestId("summary-interrupted"))
-			.toHaveTextContent("Stream interrupted. Summary may be incomplete.");
+			.toMatchTextContent("Stream interrupted. Summary may be incomplete.");
 	});
 
 	it("shows the summarize error on its own when no text arrived", async () => {
@@ -364,11 +364,13 @@ describe("Article page Alt-Paper mobile layout", () => {
 			article_id: "a1",
 		});
 
-		renderPage();
+		await renderPage();
 
 		const alert = testPage.getByRole("alert");
-		await expect.element(alert).toHaveTextContent("SUMMARIZE ERROR");
-		await expect.element(alert).toHaveTextContent("Failed to generate summary");
+		await expect.element(alert).toMatchTextContent("SUMMARIZE ERROR");
+		await expect
+			.element(alert)
+			.toMatchTextContent("Failed to generate summary");
 	});
 
 	it("shows no interruption notice for a summary that completed", async () => {
@@ -382,7 +384,7 @@ describe("Article page Alt-Paper mobile layout", () => {
 			article_id: "a1",
 		});
 
-		const { container } = renderPage();
+		const { container } = await renderPage();
 
 		await expect
 			.element(testPage.getByTestId("ai-summary"))
@@ -398,7 +400,7 @@ describe("Article page Alt-Paper mobile layout", () => {
 			article_id: "a1",
 		});
 
-		renderPage();
+		await renderPage();
 
 		await expect
 			.element(testPage.getByRole("button", { name: /back to today/i }))
@@ -426,14 +428,14 @@ describe("Article page Alt-Paper mobile layout", () => {
 			article_id: "a1",
 		});
 
-		const { unmount } = renderPage();
+		const { unmount } = await renderPage();
 
 		const speechBtn = testPage.getByTestId("summary-speech-button");
 		await expect.element(speechBtn).toBeInTheDocument();
 		await speechBtn.click();
 		expect(mockSpeechPlay).toHaveBeenCalledWith("Read aloud summary text.");
 
-		unmount();
+		await unmount();
 		expect(mockSpeechStop).toHaveBeenCalled();
 	});
 });
@@ -449,7 +451,7 @@ describe("Article page masthead", () => {
 	});
 
 	it("uses the ?title= handoff when the calling surface supplied one", async () => {
-		renderPage();
+		await renderPage();
 
 		await expect
 			.element(testPage.getByRole("heading", { level: 1 }))
@@ -467,7 +469,7 @@ describe("Article page masthead", () => {
 			title: "Working at a toy store was my teen feminist awakening",
 		});
 
-		renderPage();
+		await renderPage();
 
 		await expect
 			.element(testPage.getByRole("heading", { level: 1 }))
@@ -488,7 +490,7 @@ describe("Article page masthead", () => {
 			title: "Working at a toy store was my teen feminist awakening",
 		});
 
-		renderPage();
+		await renderPage();
 
 		await expect
 			.element(testPage.getByRole("heading", { level: 1 }))
@@ -504,11 +506,11 @@ describe("Article page masthead", () => {
 			title: "",
 		});
 
-		renderPage();
+		await renderPage();
 
 		const heading = testPage.getByRole("heading", { level: 1 });
 		await expect.element(heading).toBeInTheDocument();
-		await expect.element(heading).not.toHaveTextContent("www.theguardian.com");
+		await expect.element(heading).not.toMatchTextContent("www.theguardian.com");
 	});
 });
 
@@ -529,7 +531,7 @@ describe("Article page content states", () => {
 		// modal — it was still open here.
 		mockGetFeedContent.mockResolvedValue({ content: "", article_id: "" });
 
-		renderPage();
+		await renderPage();
 
 		await expect
 			.element(testPage.getByTestId("article-content-failed"))
@@ -541,11 +543,11 @@ describe("Article page content states", () => {
 	it("says what it is doing while the body is in flight", async () => {
 		mockGetFeedContent.mockReturnValue(new Promise(() => {}));
 
-		renderPage();
+		await renderPage();
 
 		await expect
 			.element(testPage.getByTestId("article-content-pending"))
-			.toHaveTextContent("Fetching the full article");
+			.toMatchTextContent("Fetching the full article");
 		await expect
 			.element(testPage.getByTestId("article-content-failed"))
 			.not.toBeInTheDocument();
@@ -554,16 +556,16 @@ describe("Article page content states", () => {
 	it("offers both remedies, and never the upstream prose, when it is terminal", async () => {
 		mockGetFeedContent.mockRejectedValue(connectError(Code.Unavailable));
 
-		renderPage();
+		await renderPage();
 
 		const failed = testPage.getByTestId("article-content-failed");
 		await expect
 			.element(failed)
-			.toHaveTextContent(
+			.toMatchTextContent(
 				"Source content is temporarily unavailable. Please try again shortly.",
 			);
 		// ADR-000959 §6: the backend's prose must not reach the reader.
-		await expect.element(failed).not.toHaveTextContent("circuit breaker");
+		await expect.element(failed).not.toMatchTextContent("circuit breaker");
 		await expect
 			.element(testPage.getByTestId("read-original-link"))
 			.toHaveAttribute("href", "https://example.com/article");
@@ -582,11 +584,11 @@ describe("Article page content states", () => {
 				article_id: "a1",
 			});
 
-		renderPage();
+		await renderPage();
 
 		await expect
 			.element(testPage.getByTestId("article-content-pending"))
-			.toHaveTextContent("Retrying");
+			.toMatchTextContent("Retrying");
 		await expect
 			.element(testPage.getByText("Arrived on the second attempt."))
 			.toBeInTheDocument();
@@ -598,7 +600,7 @@ describe("Article page content states", () => {
 			connectError(Code.Unavailable, { "Retry-After": "0" }),
 		);
 
-		renderPage();
+		await renderPage();
 
 		await expect
 			.element(testPage.getByTestId("article-content-failed"))
@@ -615,7 +617,7 @@ describe("Article page content states", () => {
 			}),
 		);
 
-		renderPage();
+		await renderPage();
 
 		await expect
 			.element(testPage.getByTestId("article-content-failed"))
@@ -650,7 +652,7 @@ describe("Article page open tracking", () => {
 			url: "https://example.com/b",
 			title: "Article B",
 		});
-		const { unmount } = renderPage();
+		const { unmount } = await renderPage();
 
 		await expect
 			.element(testPage.getByText("First walked article body."))
@@ -677,7 +679,7 @@ describe("Article page open tracking", () => {
 			JSON.stringify({ source: "article_page" }),
 		);
 
-		unmount();
+		await unmount();
 	});
 });
 
@@ -705,7 +707,7 @@ describe("Article page reading session recording", () => {
 			article_id: "different-fetched-id",
 		});
 
-		const { unmount } = renderPage();
+		const { unmount } = await renderPage();
 
 		await expect
 			.element(testPage.getByText("Standalone article page body text."))
@@ -713,7 +715,7 @@ describe("Article page reading session recording", () => {
 
 		expect(mockRecordReadingEvents).not.toHaveBeenCalled();
 
-		unmount();
+		await unmount();
 
 		await vi.waitFor(() =>
 			expect(mockRecordReadingEvents).toHaveBeenCalledTimes(1),
@@ -753,13 +755,13 @@ describe("Article page reading session recording", () => {
 			article_id: "also-not-a-uuid",
 		});
 
-		const { unmount } = renderPage();
+		const { unmount } = await renderPage();
 
 		await expect
 			.element(testPage.getByText("Non-UUID article page body."))
 			.toBeInTheDocument();
 
-		unmount();
+		await unmount();
 		await flushReadingEvents();
 
 		const events = mockRecordReadingEvents.mock.calls.flatMap(
@@ -773,13 +775,13 @@ describe("Article page reading session recording", () => {
 	it("records surface_viewed and opened without session_ended when content fetch fails", async () => {
 		mockGetFeedContent.mockRejectedValueOnce(connectError(Code.Unavailable));
 
-		const { unmount } = renderPage();
+		const { unmount } = await renderPage();
 
 		await expect
 			.element(testPage.getByTestId("article-content-failed"))
 			.toBeInTheDocument();
 
-		unmount();
+		await unmount();
 		await flushReadingEvents();
 
 		const events = mockRecordReadingEvents.mock.calls.flatMap(
@@ -811,7 +813,7 @@ describe("Article page reading session recording", () => {
 			cap: 7,
 		});
 
-		renderPage();
+		await renderPage();
 
 		await expect
 			.element(testPage.getByText("Standalone queue toggle."))

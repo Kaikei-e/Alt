@@ -289,6 +289,10 @@ func checkWorkflowDocDetailsIn(path string, doc any, repoRoot string) ([]string,
 						errors = append(errors, fmt.Sprintf("::error file=%s::job %s invokes %s directly in a `run:` block; invoke ./scripts/lint/run.sh instead so CI and local development run the same command.", path, pyReprString(jobName), pyReprString(tool)))
 						bad++
 					}
+					for _, test := range findDirectSelfTestInvocations(run) {
+						errors = append(errors, fmt.Sprintf("::error file=%s::job %s runs the repo self-test %s directly in a `run:` block; register it in a ./scripts/lint/run.sh target and run that target here, so local development runs it too (ADR-001061).", path, pyReprString(jobName), pyReprString(test)))
+						bad++
+					}
 				}
 			}
 		}

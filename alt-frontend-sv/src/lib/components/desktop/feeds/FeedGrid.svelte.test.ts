@@ -79,7 +79,7 @@ describe("FeedGrid pagination under hidden rows", () => {
 				has_more: false,
 			});
 
-		render(FeedGrid, {
+		await render(FeedGrid, {
 			props: {
 				unreadOnly: true,
 				excludeQueued: true,
@@ -117,7 +117,7 @@ describe("FeedGrid pagination under hidden rows", () => {
 		const onReady = (api: FeedGridApi) => {
 			gridApi = api;
 		};
-		render(FeedGrid, {
+		await render(FeedGrid, {
 			props: {
 				unreadOnly: true,
 				excludeQueued: true,
@@ -172,7 +172,7 @@ describe("FeedGrid pagination under hidden rows", () => {
 				has_more: true,
 			});
 
-		render(FeedGrid, {
+		await render(FeedGrid, {
 			props: {
 				unreadOnly: true,
 				excludeQueued: true,
@@ -207,7 +207,7 @@ describe("FeedGrid unreadOnly safety, request generation guards, and next-feed o
 			has_more: false,
 		});
 
-		render(FeedGrid, {
+		await render(FeedGrid, {
 			props: {
 				unreadOnly: true,
 				fetchFn,
@@ -256,7 +256,7 @@ describe("FeedGrid unreadOnly safety, request generation guards, and next-feed o
 		const onReady = (api: FeedGridApi) => {
 			gridApi = api;
 		};
-		const { rerender } = render(FeedGrid, {
+		const { rerender } = await render(FeedGrid, {
 			props: {
 				unreadOnly: false,
 				fetchFn,
@@ -332,7 +332,7 @@ describe("FeedGrid unreadOnly safety, request generation guards, and next-feed o
 			});
 
 		let gridApi: FeedGridApi | null = null;
-		render(FeedGrid, {
+		await render(FeedGrid, {
 			props: {
 				unreadOnly: true,
 				fetchFn,
@@ -390,7 +390,7 @@ describe("FeedGrid unreadOnly safety, request generation guards, and next-feed o
 		});
 
 		let gridApi: FeedGridApi | null = null;
-		render(FeedGrid, {
+		await render(FeedGrid, {
 			props: {
 				unreadOnly: true,
 				sortBy: "title_asc",

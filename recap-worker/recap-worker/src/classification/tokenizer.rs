@@ -1,5 +1,9 @@
 //! 言語別のトークナイズと正規化処理。
-use lindera::tokenizer::{Tokenizer as LinderaTokenizer, TokenizerConfig as LinderaConfig};
+use std::borrow::Cow;
+
+use lindera::dictionary::load_dictionary;
+use lindera::mode::Mode;
+use lindera::segmenter::Segmenter as LinderaSegmenter;
 use regex::Regex;
 use unicode_normalization::UnicodeNormalization;
 use unicode_segmentation::UnicodeSegmentation;
@@ -215,22 +219,21 @@ impl JapaneseTokenizer {
 // }
 
 struct LinderaAdapter {
-    tokenizer: LinderaTokenizer,
+    segmenter: LinderaSegmenter,
 }
 
 impl LinderaAdapter {
     fn new() -> Option<Self> {
-        let config = LinderaConfig::default();
-        LinderaTokenizer::from_config(config)
-            .ok()
-            .map(|tokenizer| Self { tokenizer })
+        let dictionary = load_dictionary("embedded://ipadic").ok()?;
+        let segmenter = LinderaSegmenter::new(Mode::Normal, dictionary, None);
+        Some(Self { segmenter })
     }
 
     fn tokenize(&self, text: &str) -> Option<Vec<String>> {
-        let tokens = self.tokenizer.tokenize(text).ok()?;
+        let tokens = self.segmenter.segment(Cow::Borrowed(text)).ok()?;
         let mut results: Vec<String> = Vec::with_capacity(tokens.len());
         for token in tokens {
-            let surface = token.get_text().trim();
+            let surface = token.surface.trim();
             if !surface.is_empty() {
                 results.push(surface.to_string());
             }

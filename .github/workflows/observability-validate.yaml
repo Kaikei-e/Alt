@@ -164,13 +164,3 @@ jobs:
         env:
           TARGET: observability
         run: ./scripts/lint/run.sh "$TARGET"
-
-      # The drift checker only runs against a live host, so nothing here can
-      # exercise it end to end. Its comparison logic is pure, though, and it
-      # was wrong in a way no host-side run could reveal: it reported drift
-      # unconditionally, so "drift" and "no drift" looked identical.
-      - name: Drift-check self-tests
-        run: python3 scripts/tests/test-observability-drift-check.py
-
-      - name: Config-audit self-tests
-        run: python3 scripts/tests/test-observability-config-audit.py

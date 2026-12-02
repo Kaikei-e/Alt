@@ -62,7 +62,7 @@ class SummarizationMetrics(BaseModel):
 
 
 class EvaluationService:
-    def __init__(  # noqa: PLR0913 - constructor injection of model paths and evaluation config; callers outside services/
+    def __init__(  # noqa: PLR0913, PLR0917 - constructor injection of model paths and evaluation config; callers outside services/
         self,
         weights_path: str | None = None,
         weights_ja_path: str | None = None,

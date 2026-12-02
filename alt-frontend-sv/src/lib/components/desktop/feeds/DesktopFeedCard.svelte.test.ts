@@ -1,12 +1,12 @@
-import { page } from "@vitest/browser/context";
 import { describe, expect, it, vi } from "vitest";
+import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import { renderFeedFixture } from "../../../../../tests/fixtures/feeds";
 import DesktopFeedCard from "./DesktopFeedCard.svelte";
 
 describe("DesktopFeedCard", () => {
 	it("renders feed title", async () => {
-		render(DesktopFeedCard, {
+		await render(DesktopFeedCard, {
 			props: { feed: renderFeedFixture, onSelect: vi.fn() },
 		});
 
@@ -14,7 +14,7 @@ describe("DesktopFeedCard", () => {
 	});
 
 	it("renders dateline with date and author", async () => {
-		render(DesktopFeedCard, {
+		await render(DesktopFeedCard, {
 			props: { feed: renderFeedFixture, onSelect: vi.fn() },
 		});
 
@@ -23,7 +23,7 @@ describe("DesktopFeedCard", () => {
 	});
 
 	it("renders excerpt", async () => {
-		render(DesktopFeedCard, {
+		await render(DesktopFeedCard, {
 			props: { feed: renderFeedFixture, onSelect: vi.fn() },
 		});
 
@@ -33,7 +33,7 @@ describe("DesktopFeedCard", () => {
 	});
 
 	it("renders tags as inline text", async () => {
-		render(DesktopFeedCard, {
+		await render(DesktopFeedCard, {
 			props: { feed: renderFeedFixture, onSelect: vi.fn() },
 		});
 
@@ -44,7 +44,7 @@ describe("DesktopFeedCard", () => {
 	});
 
 	it("shows unread stripe for unread items", async () => {
-		render(DesktopFeedCard, {
+		await render(DesktopFeedCard, {
 			props: { feed: renderFeedFixture, isRead: false, onSelect: vi.fn() },
 		});
 
@@ -54,7 +54,7 @@ describe("DesktopFeedCard", () => {
 
 	it("calls onSelect when clicked", async () => {
 		const onSelect = vi.fn();
-		render(DesktopFeedCard, {
+		await render(DesktopFeedCard, {
 			props: { feed: renderFeedFixture, onSelect },
 		});
 

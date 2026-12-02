@@ -4,14 +4,14 @@ import { render } from "vitest-browser-svelte";
 import SurfaceStatusBanner from "./SurfaceStatusBanner.svelte";
 
 describe("SurfaceStatusBanner", () => {
-	it("renders nothing when surfaceStatus is null or fresh without degradation", () => {
-		const empty = render(SurfaceStatusBanner, {
+	it("renders nothing when surfaceStatus is null or fresh without degradation", async () => {
+		const empty = await render(SurfaceStatusBanner, {
 			props: { surfaceStatus: null },
 		});
 		expect(empty.container.textContent?.trim()).toBe("");
-		empty.unmount();
+		await empty.unmount();
 
-		const fresh = render(SurfaceStatusBanner, {
+		const fresh = await render(SurfaceStatusBanner, {
 			props: {
 				surfaceStatus: {
 					generatedAt: "2026-09-22T17:00:00Z",
@@ -33,7 +33,7 @@ describe("SurfaceStatusBanner", () => {
 	});
 
 	it("renders role=status info banner when latestRun is running", async () => {
-		render(SurfaceStatusBanner, {
+		await render(SurfaceStatusBanner, {
 			props: {
 				surfaceStatus: {
 					generatedAt: "2026-09-22T17:00:00Z",
@@ -58,7 +58,7 @@ describe("SurfaceStatusBanner", () => {
 	});
 
 	it("renders role=alert error banner when latestRun is failed", async () => {
-		render(SurfaceStatusBanner, {
+		await render(SurfaceStatusBanner, {
 			props: {
 				surfaceStatus: {
 					generatedAt: "2026-09-22T12:00:00Z",
@@ -80,12 +80,12 @@ describe("SurfaceStatusBanner", () => {
 		const alertEl = page.getByRole("alert");
 		await expect
 			.element(alertEl)
-			.toHaveTextContent("The latest update failed at");
-		await expect.element(alertEl).toHaveTextContent("Showing results from");
+			.toMatchTextContent("The latest update failed at");
+		await expect.element(alertEl).toMatchTextContent("Showing results from");
 	});
 
 	it("renders role=alert stale banner when isStale is true and not failed", async () => {
-		render(SurfaceStatusBanner, {
+		await render(SurfaceStatusBanner, {
 			props: {
 				surfaceStatus: {
 					generatedAt: "2026-09-20T12:00:00Z",
@@ -105,14 +105,14 @@ describe("SurfaceStatusBanner", () => {
 		});
 
 		const alertEl = page.getByRole("alert");
-		await expect.element(alertEl).toHaveTextContent("This was last updated");
+		await expect.element(alertEl).toMatchTextContent("This was last updated");
 		await expect
 			.element(alertEl)
-			.toHaveTextContent("a newer update has not completed.");
+			.toMatchTextContent("a newer update has not completed.");
 	});
 
 	it("renders degradation notices with role=alert", async () => {
-		render(SurfaceStatusBanner, {
+		await render(SurfaceStatusBanner, {
 			props: {
 				surfaceStatus: {
 					generatedAt: "2026-09-22T17:00:00Z",

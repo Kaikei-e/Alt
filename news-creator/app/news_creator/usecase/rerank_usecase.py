@@ -102,7 +102,9 @@ class RerankUsecase:
             logger.info(
                 "Cross-encoder warmup complete", extra={"model": self.model_name}
             )
-        except Exception as e:  # noqa: BLE001 - best-effort startup warmup; falls back to lazy load on first request
+        except (
+            Exception
+        ) as e:  # best-effort startup warmup; falls back to lazy load on first request
             logger.warning(
                 "Cross-encoder warmup failed, will load lazily on first use: %s",
                 e,

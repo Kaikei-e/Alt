@@ -749,7 +749,8 @@ mod tests {
                 let len = u32::try_from(line.len()).unwrap_or(u32::MAX);
                 frame.extend_from_slice(&len.to_be_bytes());
                 frame.extend_from_slice(line);
-                ResponseTemplate::new(200).set_body_bytes(frame)
+                ResponseTemplate::new(200)
+                    .set_body_raw(frame, "application/vnd.docker.multiplexed-stream")
             }
         }
 

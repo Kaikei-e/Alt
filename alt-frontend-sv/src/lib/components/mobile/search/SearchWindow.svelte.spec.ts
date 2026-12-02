@@ -1,5 +1,5 @@
-import { page } from "@vitest/browser/context";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 
 import type { SearchFeedItem, SearchQuery } from "#lib/schema/search.js";
@@ -38,7 +38,7 @@ describe("SearchWindow", () => {
 
 	it("shows validation error when query is too short", async () => {
 		const props = baseProps();
-		const { rerender } = render(SearchWindow, { props });
+		const { rerender } = await render(SearchWindow, { props });
 
 		const input = page.getByRole("textbox", { name: /search query/i });
 		await input.fill("a");
@@ -70,7 +70,7 @@ describe("SearchWindow", () => {
 			has_more: true,
 		});
 
-		const { rerender } = render(SearchWindow, { props });
+		const { rerender } = await render(SearchWindow, { props });
 
 		const input = page.getByRole("textbox", { name: /search query/i });
 		await input.fill("Svelte");

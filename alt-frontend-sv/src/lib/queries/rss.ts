@@ -54,9 +54,9 @@ export function createRegisterRSSMutation() {
 		mutationFn: (url: string) => registerRSSFeed(transport, url),
 		onSuccess: () => {
 			// Invalidate RSS links list
-			queryClient.invalidateQueries({ queryKey: rssKeys.links() });
+			void queryClient.invalidateQueries({ queryKey: rssKeys.links() });
 			// Also invalidate feed stats since new feed was added
-			queryClient.invalidateQueries({ queryKey: feedKeys.stats() });
+			void queryClient.invalidateQueries({ queryKey: feedKeys.stats() });
 		},
 	}));
 }
@@ -107,8 +107,8 @@ export function createDeleteRSSMutation() {
 		},
 		onSettled: () => {
 			// Refetch to ensure consistency
-			queryClient.invalidateQueries({ queryKey: rssKeys.links() });
-			queryClient.invalidateQueries({ queryKey: feedKeys.stats() });
+			void queryClient.invalidateQueries({ queryKey: rssKeys.links() });
+			void queryClient.invalidateQueries({ queryKey: feedKeys.stats() });
 		},
 	}));
 }
@@ -128,7 +128,7 @@ export function createRegisterFavoriteMutation() {
 		mutationFn: (url: string) => registerFavoriteFeed(transport, url),
 		onSuccess: () => {
 			// Invalidate favorites list
-			queryClient.invalidateQueries({ queryKey: feedKeys.favorites() });
+			void queryClient.invalidateQueries({ queryKey: feedKeys.favorites() });
 		},
 	}));
 }

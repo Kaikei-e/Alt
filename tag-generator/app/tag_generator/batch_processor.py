@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 class BatchProcessor:
     """Handles batch processing of articles for tag generation."""
 
-    def __init__(  # noqa: PLR0913 - dependency-injected collaborators
+    def __init__(  # noqa: PLR0913, PLR0917 - dependency-injected collaborators
         self,
         config: TagGeneratorConfig,
         article_fetcher: ArticleFetcherPort,

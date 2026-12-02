@@ -219,8 +219,8 @@ describe("/knowledge/themes/[themeId] page", () => {
 	it("renders all sections in order, maps markers to sources, omits missing source ids, and opens reader overlay", async () => {
 		vi.mocked(getTheme).mockResolvedValueOnce(VERSION_2_DATA);
 
-		render(Page);
-		render(ArticleReaderOverlay);
+		await render(Page);
+		await render(ArticleReaderOverlay);
 		await settle();
 
 		const backLink = page.getByRole("link", { name: "Themes" });
@@ -308,14 +308,14 @@ describe("/knowledge/themes/[themeId] page", () => {
 			versions: singleVersion,
 		});
 
-		render(Page);
+		await render(Page);
 		await settle();
 
 		const notice = page.getByTestId("theme-older-notice");
 		await expect.element(notice).toBeInTheDocument();
 		await expect
 			.element(notice)
-			.toHaveTextContent("You are reading an older version.");
+			.toMatchTextContent("You are reading an older version.");
 		await expect
 			.element(notice.getByRole("link", { name: "Latest" }))
 			.toHaveAttribute("href", `/knowledge/themes/${THEME_ID}`);
@@ -342,7 +342,7 @@ describe("/knowledge/themes/[themeId] page", () => {
 			.mockResolvedValueOnce(VERSION_2_DATA)
 			.mockResolvedValueOnce(VERSION_1_DATA);
 
-		render(Page);
+		await render(Page);
 		await settle();
 
 		expect(recordThemeOpened).toHaveBeenCalledTimes(1);
@@ -379,7 +379,7 @@ describe("/knowledge/themes/[themeId] page", () => {
 			new ConnectError("theme not found", Code.NotFound),
 		);
 
-		render(Page);
+		await render(Page);
 		await settle();
 
 		await expect
@@ -399,7 +399,7 @@ describe("/knowledge/themes/[themeId] page", () => {
 			.mockRejectedValueOnce(new Error("Temporary error"))
 			.mockResolvedValueOnce(VERSION_2_DATA);
 
-		render(Page);
+		await render(Page);
 		await settle();
 
 		await expect.element(page.getByTestId("theme-error")).toBeInTheDocument();
@@ -458,7 +458,7 @@ describe("/knowledge/themes/[themeId] page", () => {
 			createdAt: new Date("2026-11-20T01:00:00Z"),
 		});
 
-		render(Page);
+		await render(Page);
 		await settle();
 
 		// Promoted Augur insight & user source takeaways render

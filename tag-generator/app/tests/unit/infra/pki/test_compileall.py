@@ -108,7 +108,7 @@ async def test_disabled_mode_imports_and_starts(monkeypatch: pytest.MonkeyPatch)
 
 def test_pki_direct_deps_are_capped() -> None:
     text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert "jwcrypto>=1.5.8,<2" in text
-    assert "cryptography>=50.0.0,<51" in text
+    assert "jwcrypto>=1.6.2,<2" in text
+    assert "cryptography>=51.0.0,<52" in text
     assert "prometheus-client>=0.26.0,<1" in text
-    assert "httpx>=0.28.1,<0.29" in text
+    assert "httpx>=0.29.0,<0.30" in text

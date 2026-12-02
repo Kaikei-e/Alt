@@ -1,5 +1,5 @@
-import { page } from "@vitest/browser/context";
 import { describe, expect, it, vi } from "vitest";
+import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import type { ArticleSectionData } from "#lib/connect/global_search.js";
 import ArticleSearchSection from "./ArticleSearchSection.svelte";
@@ -33,7 +33,7 @@ const sectionFixture: ArticleSectionData = {
 
 describe("ArticleSearchSection Alt-Paper compliance", () => {
 	it("renders section with data-role attribute", async () => {
-		render(ArticleSearchSection, {
+		await render(ArticleSearchSection, {
 			props: { section: sectionFixture, query: "AI" },
 		});
 
@@ -44,7 +44,7 @@ describe("ArticleSearchSection Alt-Paper compliance", () => {
 	});
 
 	it("renders ARTICLES section label in uppercase", async () => {
-		render(ArticleSearchSection, {
+		await render(ArticleSearchSection, {
 			props: { section: sectionFixture, query: "AI" },
 		});
 
@@ -53,7 +53,7 @@ describe("ArticleSearchSection Alt-Paper compliance", () => {
 	});
 
 	it("renders see all button with text character instead of icon", async () => {
-		render(ArticleSearchSection, {
+		await render(ArticleSearchSection, {
 			props: { section: sectionFixture, query: "AI" },
 		});
 
@@ -61,7 +61,7 @@ describe("ArticleSearchSection Alt-Paper compliance", () => {
 	});
 
 	it("renders article hit cards", async () => {
-		render(ArticleSearchSection, {
+		await render(ArticleSearchSection, {
 			props: { section: sectionFixture, query: "AI" },
 		});
 
@@ -74,7 +74,7 @@ describe("ArticleSearchSection Alt-Paper compliance", () => {
 	});
 
 	it("renders field badges and tag tokens", async () => {
-		render(ArticleSearchSection, {
+		await render(ArticleSearchSection, {
 			props: { section: sectionFixture, query: "AI" },
 		});
 
@@ -100,7 +100,7 @@ describe("ArticleSearchSection Alt-Paper compliance", () => {
 			hasMore: false,
 		};
 
-		render(ArticleSearchSection, {
+		await render(ArticleSearchSection, {
 			props: { section: maliciousSection, query: "AI" },
 		});
 
@@ -119,7 +119,7 @@ describe("ArticleSearchSection Alt-Paper compliance", () => {
 			hasMore: false,
 		};
 
-		render(ArticleSearchSection, {
+		await render(ArticleSearchSection, {
 			props: { section: emptySection, query: "AI" },
 		});
 

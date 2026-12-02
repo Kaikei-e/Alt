@@ -1,4 +1,4 @@
-# 46-target scanner canary coverage ledger (CHECK-04).
+# 47-target scanner canary coverage ledger (CHECK-04).
 # Verified by: scripts/altharness/alt-harness canary verify-ledger --repo-root .
 #
 # Every target enumerated by `./scripts/lint/run.sh --list` MUST appear under
@@ -563,7 +563,7 @@ status = "exempt"
 reason = "Deterministic protovis regeneration diff check against committed allowlists"
 
 # ---------------------------------------------------------------------------
-# Named repository targets (9) — scripts/lint/<name>.sh
+# Named repository targets (10) — scripts/lint/<name>.sh
 # ---------------------------------------------------------------------------
 
 [targets."adr"]
@@ -607,6 +607,12 @@ kind = "named"
 [targets."observability".scanners.promtool-amtool]
 status = "exempt"
 reason = "SHA256-verified promtool and amtool validate Prometheus and Alertmanager rule fixtures directly"
+
+[targets."pact"]
+kind = "named"
+[targets."pact".scanners.pact-helper-tests]
+status = "exempt"
+reason = "Offline self-tests of pact-check.sh, the verification bridge and the pact artifact helpers"
 
 [targets."registry"]
 kind = "named"

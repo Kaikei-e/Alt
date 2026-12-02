@@ -36,7 +36,7 @@ describe("getCSRFToken", () => {
 		const [url, init] = fetchMock.mock.calls[0] ?? [];
 		expect(url).toBe("http://auth-hub:8888/csrf");
 		expect(init?.method).toBe("POST");
-		expect((init?.headers as Record<string, string>).Cookie).toBe(
+		expect((init?.headers as Record<string, string> | undefined)?.Cookie).toBe(
 			"ory_kratos_session=abc",
 		);
 	});

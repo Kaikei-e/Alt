@@ -182,7 +182,7 @@ def test_ops_listener_health_endpoint() -> None:
     handle = start_ops("tts-speaker", None, listen="127.0.0.1:0")
     try:
         url = f"http://{handle.addr}/health"
-        with urllib.request.urlopen(url, timeout=2.0) as resp:  # noqa: S310 # nosec B310
+        with urllib.request.urlopen(url, timeout=2.0) as resp:  # nosec B310 -- loopback URL of the test's own listener
             assert resp.status == _HTTP_OK
             body = resp.read().decode("utf-8")
             assert '"status": "healthy"' in body

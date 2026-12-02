@@ -5,7 +5,7 @@ import StreamUpdateBar from "./StreamUpdateBar.svelte";
 
 describe("StreamUpdateBar", () => {
 	it("shows pending update count and apply button", async () => {
-		render(StreamUpdateBar, {
+		await render(StreamUpdateBar, {
 			props: {
 				pendingCount: 3,
 				isConnected: true,
@@ -18,7 +18,7 @@ describe("StreamUpdateBar", () => {
 	});
 
 	it("shows singular for 1 item", async () => {
-		render(StreamUpdateBar, {
+		await render(StreamUpdateBar, {
 			props: {
 				pendingCount: 1,
 				isConnected: true,
@@ -31,7 +31,7 @@ describe("StreamUpdateBar", () => {
 	});
 
 	it("does not flash Reconnecting before first connection, then shows Reconnecting after losing connection", async () => {
-		const { container, rerender } = render(StreamUpdateBar, {
+		const { container, rerender } = await render(StreamUpdateBar, {
 			props: {
 				pendingCount: 0,
 				isConnected: false,
@@ -59,7 +59,7 @@ describe("StreamUpdateBar", () => {
 	});
 
 	it("shows fallback status", async () => {
-		render(StreamUpdateBar, {
+		await render(StreamUpdateBar, {
 			props: {
 				pendingCount: 0,
 				isConnected: false,
@@ -74,7 +74,7 @@ describe("StreamUpdateBar", () => {
 	});
 
 	it("renders nothing when connected with no pending updates", async () => {
-		const { container } = render(StreamUpdateBar, {
+		const { container } = await render(StreamUpdateBar, {
 			props: {
 				pendingCount: 0,
 				isConnected: true,

@@ -104,7 +104,7 @@ class GeneratePayload:
 class PayloadBuilderProtocol(Protocol):
     """Protocol for payload building strategies."""
 
-    def build(  # noqa: PLR0913 - public PayloadBuilderProtocol interface tested directly across test suite
+    def build(  # noqa: PLR0913, PLR0917 - public PayloadBuilderProtocol interface tested directly across test suite
         self,
         prompt: str,
         model: str,
@@ -129,7 +129,7 @@ class PayloadBuilder:
     This class extracts lines 196-211 from OllamaGateway.generate().
     """
 
-    def build(  # noqa: PLR0913 - implements PayloadBuilderProtocol interface
+    def build(  # noqa: PLR0913, PLR0917 - implements PayloadBuilderProtocol interface
         self,
         prompt: str,
         model: str,

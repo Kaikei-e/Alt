@@ -528,7 +528,7 @@ export class ArticlePrefetcher {
 		if (cached) return Promise.resolve(cached);
 
 		const pending = this.inflight.get(feedUrl);
-		if (pending) return pending;
+		if (pending !== undefined) return pending;
 
 		const host = hostOf(feedUrl);
 		if (host === null) return Promise.resolve(null);
@@ -549,7 +549,7 @@ export class ArticlePrefetcher {
 			() => undefined,
 		);
 		const previous = this.hostInflight.get(host);
-		const chained = previous ? previous.then(() => gate) : gate;
+		const chained = previous !== undefined ? previous.then(() => gate) : gate;
 		this.hostInflight.set(host, chained);
 		void chained.finally(() => {
 			if (this.hostInflight.get(host) === chained) {
@@ -575,7 +575,7 @@ export class ArticlePrefetcher {
 		priority: AltFetchPriority = "low",
 	): Promise<string | null> {
 		const pending = this.inflight.get(cacheKey);
-		if (pending) return pending;
+		if (pending !== undefined) return pending;
 
 		const run = this.runFetch(cacheKey, host, crossCooldown, priority);
 		this.inflight.set(cacheKey, run);

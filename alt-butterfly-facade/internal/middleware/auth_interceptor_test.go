@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/connect"
+	"connectrpc.com/connect/v2"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -191,11 +191,38 @@ func TestAuthInterceptor_Interceptor(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	interceptor := NewAuthInterceptor(logger, testPublicKey, "auth-hub", "alt-backend")
 
-	i := interceptor.Interceptor()
+	serverInterceptor := interceptor.Interceptor()
+	require.NotNil(t, serverInterceptor)
 
-	assert.NotNil(t, i)
-	// Verify it implements connect.Interceptor interface
-	var _ connect.Interceptor = (*authInterceptorImpl)(nil)
+	var capturedUser *domain.UserContext
+	srv := connect.NewServer(serverInterceptor)
+	srv.Register(connect.Method{
+		Spec: connect.Spec{Procedure: "/test.v1.Service/Echo"},
+		Handler: func(ctx context.Context, _ connect.Spec, _ connect.ServerStream) error {
+			uc, err := domain.GetUserContext(ctx)
+			if err != nil {
+				return err
+			}
+			capturedUser = uc
+			return nil
+		},
+	})
+
+	// Missing token -> unauthenticated
+	err := srv.Call(context.Background(), "/test.v1.Service/Echo", &connect.CallInfo{}, nil)
+	require.Error(t, err)
+	assert.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
+
+	// Valid token -> user context propagated
+	userID := uuid.New()
+	token := createTestToken(t, testPrivateKey, userID, "test@example.com", "user", "auth-hub", "alt-backend", time.Now().Add(time.Hour))
+	info := &connect.CallInfo{}
+	info.RequestHeader().Set(BackendTokenHeader, token)
+
+	err = srv.Call(context.Background(), "/test.v1.Service/Echo", info, nil)
+	require.NoError(t, err)
+	require.NotNil(t, capturedUser)
+	assert.Equal(t, userID, capturedUser.UserID)
 }
 
 // Helper function to create test JWT tokens

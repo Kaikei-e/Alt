@@ -61,7 +61,7 @@ export function createArchiveArticleMutation() {
 			archiveArticle(transport, url, title),
 		onSuccess: () => {
 			// Invalidate article list to include newly archived article
-			queryClient.invalidateQueries({ queryKey: articleKeys.list() });
+			void queryClient.invalidateQueries({ queryKey: articleKeys.list() });
 		},
 	}));
 }

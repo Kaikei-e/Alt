@@ -1,5 +1,5 @@
-import { page } from "@vitest/browser/context";
 import { describe, expect, it, vi } from "vitest";
+import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 
 import { renderFeedFixture } from "../../../../tests/fixtures/feeds";
@@ -7,7 +7,7 @@ import FeedCard from "./FeedCard.svelte";
 
 describe("FeedCard", () => {
 	it("renders feed metadata and button when unread", async () => {
-		render(FeedCard, {
+		await render(FeedCard, {
 			props: {
 				feed: renderFeedFixture,
 				isReadStatus: false,
@@ -28,7 +28,7 @@ describe("FeedCard", () => {
 
 	it("calls setIsReadStatus with normalized URL when Mark as read is clicked", async () => {
 		const setIsReadStatus = vi.fn();
-		render(FeedCard, {
+		await render(FeedCard, {
 			props: {
 				feed: renderFeedFixture,
 				isReadStatus: false,
@@ -48,7 +48,7 @@ describe("FeedCard", () => {
 
 	it("calls onSelect with the feed when Show Details is clicked", async () => {
 		const onSelect = vi.fn();
-		render(FeedCard, {
+		await render(FeedCard, {
 			props: {
 				feed: renderFeedFixture,
 				isReadStatus: false,
@@ -66,7 +66,7 @@ describe("FeedCard", () => {
 	});
 
 	it("renders nothing when feed is already read", async () => {
-		render(FeedCard, {
+		await render(FeedCard, {
 			props: {
 				feed: renderFeedFixture,
 				isReadStatus: true,

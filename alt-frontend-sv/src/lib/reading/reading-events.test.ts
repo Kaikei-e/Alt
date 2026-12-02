@@ -305,62 +305,68 @@ describe("createReadingEventQueue", () => {
 		Code.FailedPrecondition,
 		Code.Unimplemented,
 		Code.NotFound,
-	])("drops failed batch on permanent Connect error %s without blocking later batches", async (code) => {
-		const send = vi
-			.fn<SendFn>()
-			.mockRejectedValueOnce(new ConnectError("permanent failure", code))
-			.mockResolvedValueOnce(undefined);
-		let seq = 0;
-		const queue = createReadingEventQueue({
-			generateId: () => `id-${++seq}`,
-			send,
-		});
+	])(
+		"drops failed batch on permanent Connect error %s without blocking later batches",
+		async (code) => {
+			const send = vi
+				.fn<SendFn>()
+				.mockRejectedValueOnce(new ConnectError("permanent failure", code))
+				.mockResolvedValueOnce(undefined);
+			let seq = 0;
+			const queue = createReadingEventQueue({
+				generateId: () => `id-${++seq}`,
+				send,
+			});
 
-		for (let i = 0; i < MAX_FLUSH_BATCH_SIZE + 2; i++) {
-			queue.enqueueReachedEnd(testArticleUuid(i + 1), ReadingSurface.GALLERY);
-		}
+			for (let i = 0; i < MAX_FLUSH_BATCH_SIZE + 2; i++) {
+				queue.enqueueReachedEnd(testArticleUuid(i + 1), ReadingSurface.GALLERY);
+			}
 
-		await expect(queue.flush({ keepalive: false })).resolves.toBeUndefined();
+			await expect(queue.flush({ keepalive: false })).resolves.toBeUndefined();
 
-		expect(send).toHaveBeenCalledTimes(2);
-		expect(send.mock.calls[0]?.[0]).toHaveLength(MAX_FLUSH_BATCH_SIZE);
-		expect(send.mock.calls[1]?.[0]).toHaveLength(2);
-		expect(send.mock.calls[1]?.[0]?.map((e) => e.clientEventId)).toEqual([
-			`id-${MAX_FLUSH_BATCH_SIZE + 1}`,
-			`id-${MAX_FLUSH_BATCH_SIZE + 2}`,
-		]);
-		expect(queue.size).toBe(0);
-	});
+			expect(send).toHaveBeenCalledTimes(2);
+			expect(send.mock.calls[0]?.[0]).toHaveLength(MAX_FLUSH_BATCH_SIZE);
+			expect(send.mock.calls[1]?.[0]).toHaveLength(2);
+			expect(send.mock.calls[1]?.[0]?.map((e) => e.clientEventId)).toEqual([
+				`id-${MAX_FLUSH_BATCH_SIZE + 1}`,
+				`id-${MAX_FLUSH_BATCH_SIZE + 2}`,
+			]);
+			expect(queue.size).toBe(0);
+		},
+	);
 
 	it.each([
 		Code.Unavailable,
 		Code.ResourceExhausted,
 		Code.Internal,
 		Code.DeadlineExceeded,
-	])("retains failed batch at the head on transient Connect error %s", async (code) => {
-		const send = vi
-			.fn<SendFn>()
-			.mockRejectedValueOnce(new ConnectError("transient failure", code))
-			.mockResolvedValueOnce(undefined);
-		let seq = 0;
-		const queue = createReadingEventQueue({
-			generateId: () => `id-${++seq}`,
-			send,
-		});
+	])(
+		"retains failed batch at the head on transient Connect error %s",
+		async (code) => {
+			const send = vi
+				.fn<SendFn>()
+				.mockRejectedValueOnce(new ConnectError("transient failure", code))
+				.mockResolvedValueOnce(undefined);
+			let seq = 0;
+			const queue = createReadingEventQueue({
+				generateId: () => `id-${++seq}`,
+				send,
+			});
 
-		queue.enqueueReachedEnd(testArticleUuid(1), ReadingSurface.SWIPE);
-		queue.enqueueReachedEnd(testArticleUuid(2), ReadingSurface.SWIPE);
+			queue.enqueueReachedEnd(testArticleUuid(1), ReadingSurface.SWIPE);
+			queue.enqueueReachedEnd(testArticleUuid(2), ReadingSurface.SWIPE);
 
-		await queue.flush({ keepalive: false });
-		expect(queue.size).toBe(2);
+			await queue.flush({ keepalive: false });
+			expect(queue.size).toBe(2);
 
-		await queue.flush({ keepalive: false });
-		expect(queue.size).toBe(0);
-		expect(send.mock.calls[1]?.[0]?.map((e) => e.clientEventId)).toEqual([
-			"id-1",
-			"id-2",
-		]);
-	});
+			await queue.flush({ keepalive: false });
+			expect(queue.size).toBe(0);
+			expect(send.mock.calls[1]?.[0]?.map((e) => e.clientEventId)).toEqual([
+				"id-1",
+				"id-2",
+			]);
+		},
+	);
 
 	it("caps pending events at 200 by dropping the oldest events", async () => {
 		const send = vi.fn<SendFn>().mockResolvedValue(undefined);
@@ -539,63 +545,62 @@ describe("createReadingEventQueue", () => {
 		expect(queue.size).toBe(2);
 	});
 
-	it.each([
-		Code.Internal,
-		Code.ResourceExhausted,
-		Code.DataLoss,
-	])("drops a batch failing with %s after MAX_RETRY_ATTEMPTS (3) and warns once with event count only", async (code) => {
-		const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-		try {
-			const send = vi
-				.fn<SendFn>()
-				.mockRejectedValue(new ConnectError("server error", code));
-			let seq = 0;
-			const queue = createReadingEventQueue({
-				generateId: () => `evt-${++seq}`,
-				send,
-			});
+	it.each([Code.Internal, Code.ResourceExhausted, Code.DataLoss])(
+		"drops a batch failing with %s after MAX_RETRY_ATTEMPTS (3) and warns once with event count only",
+		async (code) => {
+			const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+			try {
+				const send = vi
+					.fn<SendFn>()
+					.mockRejectedValue(new ConnectError("server error", code));
+				let seq = 0;
+				const queue = createReadingEventQueue({
+					generateId: () => `evt-${++seq}`,
+					send,
+				});
 
-			expect(MAX_RETRY_ATTEMPTS).toBe(3);
+				expect(MAX_RETRY_ATTEMPTS).toBe(3);
 
-			queue.enqueueOpened(
-				"01938e82-7c00-7a7b-9b10-000000000001",
-				ReadingSurface.ARTICLE_PAGE,
-			);
-			queue.enqueueSessionEnded({
-				articleId: "01938e82-7c00-7a7b-9b10-000000000001",
-				surface: ReadingSurface.ARTICLE_PAGE,
-				activeDwellMs: 4000,
-				maxScrollRatio: 0.8,
-				bodyLengthChars: 1200,
-				reachedEnd: true,
-			});
+				queue.enqueueOpened(
+					"01938e82-7c00-7a7b-9b10-000000000001",
+					ReadingSurface.ARTICLE_PAGE,
+				);
+				queue.enqueueSessionEnded({
+					articleId: "01938e82-7c00-7a7b-9b10-000000000001",
+					surface: ReadingSurface.ARTICLE_PAGE,
+					activeDwellMs: 4000,
+					maxScrollRatio: 0.8,
+					bodyLengthChars: 1200,
+					reachedEnd: true,
+				});
 
-			await queue.flush({ keepalive: false });
-			expect(send).toHaveBeenCalledTimes(1);
-			expect(queue.size).toBe(2);
-			expect(warnSpy).not.toHaveBeenCalled();
+				await queue.flush({ keepalive: false });
+				expect(send).toHaveBeenCalledTimes(1);
+				expect(queue.size).toBe(2);
+				expect(warnSpy).not.toHaveBeenCalled();
 
-			await queue.flush({ keepalive: false });
-			expect(send).toHaveBeenCalledTimes(2);
-			expect(queue.size).toBe(2);
-			expect(warnSpy).not.toHaveBeenCalled();
+				await queue.flush({ keepalive: false });
+				expect(send).toHaveBeenCalledTimes(2);
+				expect(queue.size).toBe(2);
+				expect(warnSpy).not.toHaveBeenCalled();
 
-			await queue.flush({ keepalive: false });
-			expect(send).toHaveBeenCalledTimes(3);
-			expect(queue.size).toBe(0);
-			expect(warnSpy).toHaveBeenCalledTimes(1);
-			const warnText = warnSpy.mock.calls[0]?.map(String).join(" ") ?? "";
-			expect(warnText).toContain("2");
-			expect(warnText).not.toContain("01938e82-7c00-7a7b-9b10-000000000001");
-			expect(warnText).not.toContain("evt-");
+				await queue.flush({ keepalive: false });
+				expect(send).toHaveBeenCalledTimes(3);
+				expect(queue.size).toBe(0);
+				expect(warnSpy).toHaveBeenCalledTimes(1);
+				const warnText = warnSpy.mock.calls[0]?.map(String).join(" ") ?? "";
+				expect(warnText).toContain("2");
+				expect(warnText).not.toContain("01938e82-7c00-7a7b-9b10-000000000001");
+				expect(warnText).not.toContain("evt-");
 
-			await queue.flush({ keepalive: false });
-			expect(send).toHaveBeenCalledTimes(3);
-			expect(warnSpy).toHaveBeenCalledTimes(1);
-		} finally {
-			warnSpy.mockRestore();
-		}
-	});
+				await queue.flush({ keepalive: false });
+				expect(send).toHaveBeenCalledTimes(3);
+				expect(warnSpy).toHaveBeenCalledTimes(1);
+			} finally {
+				warnSpy.mockRestore();
+			}
+		},
+	);
 
 	it.each([
 		["Unavailable", new ConnectError("offline", Code.Unavailable)],
@@ -603,61 +608,64 @@ describe("createReadingEventQueue", () => {
 		["Canceled", new ConnectError("canceled", Code.Canceled)],
 		["Aborted", new ConnectError("aborted", Code.Aborted)],
 		["TypeError Failed to fetch", new TypeError("Failed to fetch")],
-	])("retains %s across 3+ offline flushes without consuming retry attempts and delivers all events in order on recovery", async (_label, offlineErr) => {
-		let online = false;
-		const deliveredIds: string[] = [];
-		const send = vi.fn<SendFn>(async (events) => {
-			if (!online) {
-				throw offlineErr;
-			}
-			for (const evt of events) {
-				deliveredIds.push(evt.clientEventId);
-			}
-		});
-		let seq = 0;
-		const queue = createReadingEventQueue({
-			generateId: () => `evt-${++seq}`,
-			send,
-		});
+	])(
+		"retains %s across 3+ offline flushes without consuming retry attempts and delivers all events in order on recovery",
+		async (_label, offlineErr) => {
+			let online = false;
+			const deliveredIds: string[] = [];
+			const send = vi.fn<SendFn>(async (events) => {
+				if (!online) {
+					throw offlineErr;
+				}
+				for (const evt of events) {
+					deliveredIds.push(evt.clientEventId);
+				}
+			});
+			let seq = 0;
+			const queue = createReadingEventQueue({
+				generateId: () => `evt-${++seq}`,
+				send,
+			});
 
-		queue.enqueueSessionEnded({
-			articleId: testArticleUuid(1),
-			surface: ReadingSurface.ARTICLE_PAGE,
-			activeDwellMs: 6000,
-			maxScrollRatio: 1,
-			bodyLengthChars: 1200,
-			reachedEnd: true,
-		});
-		await queue.flush({ keepalive: false });
+			queue.enqueueSessionEnded({
+				articleId: testArticleUuid(1),
+				surface: ReadingSurface.ARTICLE_PAGE,
+				activeDwellMs: 6000,
+				maxScrollRatio: 1,
+				bodyLengthChars: 1200,
+				reachedEnd: true,
+			});
+			await queue.flush({ keepalive: false });
 
-		queue.enqueueSessionEnded({
-			articleId: testArticleUuid(2),
-			surface: ReadingSurface.ARTICLE_PAGE,
-			activeDwellMs: 6000,
-			maxScrollRatio: 1,
-			bodyLengthChars: 1200,
-			reachedEnd: true,
-		});
-		await queue.flush({ keepalive: false });
+			queue.enqueueSessionEnded({
+				articleId: testArticleUuid(2),
+				surface: ReadingSurface.ARTICLE_PAGE,
+				activeDwellMs: 6000,
+				maxScrollRatio: 1,
+				bodyLengthChars: 1200,
+				reachedEnd: true,
+			});
+			await queue.flush({ keepalive: false });
 
-		queue.enqueueSessionEnded({
-			articleId: testArticleUuid(3),
-			surface: ReadingSurface.ARTICLE_PAGE,
-			activeDwellMs: 6000,
-			maxScrollRatio: 1,
-			bodyLengthChars: 1200,
-			reachedEnd: true,
-		});
-		await queue.flush({ keepalive: false });
+			queue.enqueueSessionEnded({
+				articleId: testArticleUuid(3),
+				surface: ReadingSurface.ARTICLE_PAGE,
+				activeDwellMs: 6000,
+				maxScrollRatio: 1,
+				bodyLengthChars: 1200,
+				reachedEnd: true,
+			});
+			await queue.flush({ keepalive: false });
 
-		expect(queue.size).toBe(3);
+			expect(queue.size).toBe(3);
 
-		online = true;
-		await queue.flush({ keepalive: false });
+			online = true;
+			await queue.flush({ keepalive: false });
 
-		expect(queue.size).toBe(0);
-		expect(deliveredIds).toEqual(["evt-1", "evt-2", "evt-3"]);
-	});
+			expect(queue.size).toBe(0);
+			expect(deliveredIds).toEqual(["evt-1", "evt-2", "evt-3"]);
+		},
+	);
 
 	it("treats createConnectTransport TypeError: Failed to fetch (Code.Unknown with TypeError cause) as unreachable and keeps events across 3+ flushes", async () => {
 		let online = false;

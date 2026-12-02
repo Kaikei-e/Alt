@@ -32,7 +32,7 @@ def _extract_generation_overrides(
         raw_num_predict = options_override.pop("num_predict")
         try:
             num_predict_override = int(raw_num_predict)
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             logger.warning(
                 "Invalid num_predict override provided; falling back to heuristic",
                 extra={"value": raw_num_predict},

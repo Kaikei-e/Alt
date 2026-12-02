@@ -169,7 +169,7 @@ function handleMarkAsRead(feedUrl: string) {
 		);
 		replaceReaderOverlayItems(
 			remainingFeeds.map(renderFeedToReaderItem),
-			nextIdx >= 0 ? nextIdx : 0,
+			Math.max(nextIdx, 0),
 		);
 	}
 

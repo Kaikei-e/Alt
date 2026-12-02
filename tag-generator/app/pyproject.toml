@@ -17,113 +17,115 @@ readme = "README.md"
 requires-python = ">=3.14,<3.15"
 dependencies = [
     # Japanese Text Processing (self-contained)
-    "fugashi[unidic-lite]>=1.5.1", # includes unidic-lite, no external MecAB needed
+    "fugashi[unidic-lite]>=1.5.2", # includes unidic-lite, no external MecAB needed
     # Language Processing (minimal)
     # >=3.10.4: CVE-2026-109956 WekaClassifier model path bypass, on top of
     # CVE-2026-79675 Stanford JVM argument injection and the 3.10.x batch.
     "nltk>=3.10.4",
     "langdetect>=1.0.9",
     # Database
-    "psycopg2-binary>=2.9.0",
-    "psycopg[binary]>=3.2.0",
-    "psycopg-pool>=3.2.0",
+    "psycopg2-binary>=2.9.13",
+    "psycopg[binary]>=3.3.9",
+    "psycopg-pool>=3.3.3",
     # Logging and Data Validation
-    "structlog>=25.4.0",
-    "pydantic>=2.10.0",
-    "pydantic-settings>=2.7.0",
+    "structlog>=26.1.0",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.3",
     # Security
-    "nh3>=0.2.18",
+    "nh3>=0.3.8",
     # HTML readability extraction
-    "readability-lxml>=0.8.4.1",
-    "lxml>=5.3.0",
+    "readability-lxml>=0.9",
+    "lxml>=6.2.1",
     # Connect-RPC (typed backend API client)
     "connect-python>=0.9.0",
-    "protobuf>=6.33.5,<7.0",
+    "protobuf>=7.36.2,<8.0",
     # Authentication and API
-    "fastapi>=0.100.0",
-    "uvicorn>=0.20.0",
+    "fastapi>=0.165.0",
+    "uvicorn>=0.55.0",
     "aiohttp>=3.14.5",
-    "redis>=5.0.0",  # Redis Streams consumer
+    "redis>=8.2.0",  # Redis Streams consumer
     "PyJWT>=2.15.1",
-    "python-multipart>=0.0.27",
+    "python-multipart>=0.0.34",
     # OpenTelemetry
-    "opentelemetry-sdk>=1.45.2",
-    "opentelemetry-exporter-otlp-proto-http>=1.45.2",
-    "opentelemetry-instrumentation-logging>=0.66b2",
+    "opentelemetry-sdk>=1.45.3",
+    "opentelemetry-exporter-otlp-proto-http>=1.45.3",
+    "opentelemetry-instrumentation-logging>=0.66b3",
     # NOTE: Heavy ML packages removed for ultra-minimal build
     # keybert, sentence-transformers, transformers must be installed in external models
     # or use runtime installation with lazy loading
-    "cryptography>=50.0.0,<51",
-    "jwcrypto>=1.5.8,<2",
+    "cryptography>=51.0.0,<52",
+    "jwcrypto>=1.6.2,<2",
     "prometheus-client>=0.26.0,<1",
-    "httpx>=0.28.1,<0.29",
+    "httpx>=0.29.0,<0.30",
 ]
 
 [dependency-groups]
 dev = [
     # Testing Framework
-    "pytest>=9.0.3",
-    "pytest-cov>=6.0.0",
-    "pytest-mock>=3.14.1",
+    "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
+    "pytest-mock>=3.17.0",
     "pytest-timeout>=2.4.0",
     # Code Quality Tools
-    "ruff>=0.12.1",
-    "bandit>=1.8.0",
-    "pytest-asyncio>=0.24.0",
+    "ruff>=0.17.6",
+    "bandit>=1.9.4",
+    "pytest-asyncio>=1.5.0",
     # Property-based testing
-    "hypothesis>=6.100.0",
+    "hypothesis>=6.170.27",
     # Type Checking
-    "pyrefly>=0.42.0",
-    "types-psycopg2>=2.9.21.20250516",
+    "pyrefly>=1.5.1",
+    "types-psycopg2>=2.9.21.20261122",
     # Additional test dependencies for CI
     "langdetect>=1.0.9",
-    "psutil>=5.9.0",
-    "httpx>=0.28.1",
+    "psutil>=7.2.2",
+    "httpx>=0.29.0",
+    # starlette>=1.9 TestClient deprecates httpx in favor of httpx2
+    "httpx2>=2.17.0",
     # Contract testing
-    "pact-python>=3.2.1",
+    "pact-python>=4.2.0",
 ]
 
 # ML dependencies. Installed via `uv sync --group ml` in Dockerfile.
 # torch is pinned to the CPU-only wheel index via [tool.uv.sources] below
 # so transitive installs stay CPU-only (ADR-000762 / ADR-000812 pattern).
 ml = [
-    "torch>=2.1.0",
-    "sentence-transformers>=5.0.0",
-    "keybert>=0.8.5",
-    "transformers>=5.8.2",
-    "scikit-learn>=1.5.2",
-    "numpy>=1.26.0",
-    "onnxruntime>=1.21.0",
-    "unidic",
+    "torch>=2.15.0",
+    "sentence-transformers>=6.3.0",
+    "keybert>=0.9.0",
+    "transformers>=5.25.0",
+    "scikit-learn>=1.9.1",
+    "numpy>=2.5.5",
+    "onnxruntime>=1.32.0",
+    "unidic>=1.1.0",
 ]
 
 # Extended ML dependencies including GiNZA for improved Japanese NLP.
 # Install with: uv sync --group ml-extended
 ml-extended = [
-    "torch>=2.1.0",
-    "sentence-transformers>=5.0.0",
-    "keybert>=0.8.5",
-    "transformers>=5.8.2",
-    "scikit-learn>=1.5.2",
-    "numpy>=1.26.0",
-    "onnxruntime>=1.21.0",
-    "unidic",
-    "ginza>=5.2.0",
-    "ja-ginza>=5.2.0",
-    "spacy>=3.8.0",
+    "torch>=2.15.0",
+    "sentence-transformers>=6.3.0",
+    "keybert>=0.9.0",
+    "transformers>=5.25.0",
+    "scikit-learn>=1.9.1",
+    "numpy>=2.5.5",
+    "onnxruntime>=1.32.0",
+    "unidic>=1.1.0",
+    "ginza>=5.3.1",
+    "ja-ginza>=5.3.0",
+    "spacy>=3.8.18",
 ]
 
 [tool.uv]
 constraint-dependencies = [
-    "certifi>=2026.10.19",
-    "protobuf>=6.33.5,<7.0",
-    "Pygments>=2.20.0",
-    "cryptography>=50.0.0,<51",
-    "jwcrypto>=1.5.8,<2",
+    "certifi>=2026.11.20",
+    "protobuf>=7.36.2,<8.0",
+    "Pygments>=2.21.0",
+    "cryptography>=51.0.0,<52",
+    "jwcrypto>=1.6.2,<2",
     "prometheus-client>=0.26.0,<1",
-    "httpx>=0.28.1,<0.29",
+    "httpx>=0.29.0,<0.30",
     "urllib3>=2.8.0",
-    "multidict>=6.9.1",
+    "multidict>=7.2.1",
 ]
 
 [tool.uv.sources]

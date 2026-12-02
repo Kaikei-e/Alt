@@ -4,32 +4,29 @@ version = "0.1.0"
 description = "Alt Platform Dashboard"
 requires-python = ">=3.14"
 dependencies = [
-    "streamlit==1.59.0",
-    "pandas==3.0.3",
-    "sqlalchemy==2.0.51",
-    "psycopg2-binary==2.9.12",
-    "psutil>=5.9.0",
+    "streamlit==1.68.0",
+    "pandas==3.1.2",
+    "sqlalchemy==2.1.9",
+    "psycopg2-binary==2.9.13",
+    "psutil>=7.2.2",
 ]
 
 [dependency-groups]
 dev = [
-    "pyrefly>=1.1.1",
-    "pytest>=9.1.1",
-    "ruff>=0.15.20,<0.16",
+    "pyrefly>=1.5.1",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
 ]
 
 [tool.uv]
 # Security floors for transitive dependencies (not directly imported by dashboard).
-# gitpython: pulled in by streamlit; <=3.1.57 has RCE via crafted clone/submodule
+# gitpython: previously pulled in by streamlit; <=3.1.57 has RCE via crafted clone/submodule
 # URLs (GHSA-wvpp-8hx9-p66j) plus earlier command-injection / arbitrary-file-write
 # / env-var-exfiltration advisories (GHSA-2f96-g7mh-g2hx, GHSA-956x-8gvw-wg5v,
 # GHSA-v396-v7q4-x2qj, GHSA-rwj8-pgh3-r573, GHSA-3rp5-jjmw-4wv2,
 # GHSA-6p8h-3wgx-97gf, GHSA-fjr4-x663-mwxc, GHSA-r9mr-m37c-5fr3,
 # GHSA-94p4-4cq8-9g67).
 constraint-dependencies = ["certifi>=2026.10.19", "Pillow>=13.0.0", "gitpython>=3.2.1", "urllib3>=2.8.0"]
-# streamlit==1.59.0 metadata caps pillow<13; upstream streamlit widened this to
-# pillow<14 without code changes for Pillow 13.0.0.
-override-dependencies = ["Pillow>=13.0.0"]
 
 [tool.pyrefly]
 project-includes = ["."]

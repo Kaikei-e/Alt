@@ -113,7 +113,7 @@ describe("ArticleReaderBody + createArticleReader", () => {
 			});
 		});
 
-		const { unmount } = render(ArticleReaderBody, {
+		const { unmount } = await render(ArticleReaderBody, {
 			props: { reader },
 		});
 
@@ -122,7 +122,7 @@ describe("ArticleReaderBody + createArticleReader", () => {
 			.toBeInTheDocument();
 		expect(mockGetFeedContent).toHaveBeenCalledTimes(2);
 
-		unmount();
+		await unmount();
 		cleanup();
 
 		await vi.waitFor(() =>
@@ -154,7 +154,7 @@ describe("ArticleReaderBody + createArticleReader", () => {
 			});
 		});
 
-		const { unmount } = render(ArticleReaderBody, {
+		const { unmount } = await render(ArticleReaderBody, {
 			props: { reader },
 		});
 
@@ -168,7 +168,7 @@ describe("ArticleReaderBody + createArticleReader", () => {
 		await speechBtn.click();
 		expect(mockSpeechStop).toHaveBeenCalled();
 
-		unmount();
+		await unmount();
 		cleanup();
 		expect(mockSpeechStop).toHaveBeenCalled();
 	});
@@ -189,7 +189,7 @@ describe("ArticleReaderBody + createArticleReader", () => {
 			});
 		});
 
-		const { container, unmount } = render(ArticleReaderBody, {
+		const { container, unmount } = await render(ArticleReaderBody, {
 			props: { reader },
 		});
 
@@ -204,7 +204,7 @@ describe("ArticleReaderBody + createArticleReader", () => {
 			container.querySelector('[data-testid="article-end-branches"]'),
 		).toBeNull();
 
-		unmount();
+		await unmount();
 		cleanup();
 	});
 });

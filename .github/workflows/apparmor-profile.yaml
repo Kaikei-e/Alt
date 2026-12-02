@@ -69,16 +69,7 @@ jobs:
           check-latest: true
           cache: false
 
-      - name: Check shell script syntax
+      - name: Check AppArmor scripts and run their offline tests
         env:
           TARGET: apparmor
         run: ./scripts/lint/run.sh "$TARGET"
-
-      - name: Run offline AppArmor profile unit tests
-        run: python3 -m unittest discover -s tests/scripts -p 'test_apparmor_profile.py' -v
-
-      - name: Check Kratos migration template environment
-        run: python3 -m unittest discover -s tests/scripts -p 'test_kratos_migrate_env.py' -v
-
-      - name: Check deployment preflight ordering and failures
-        run: bash tests/scripts/test_deploy.sh

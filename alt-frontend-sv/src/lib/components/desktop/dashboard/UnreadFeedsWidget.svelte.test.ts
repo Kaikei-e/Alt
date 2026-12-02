@@ -1,12 +1,12 @@
-import { page } from "@vitest/browser/context";
 import { describe, expect, it } from "vitest";
+import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import { MOCK_FEEDS } from "./dashboard-fixtures";
 import UnreadFeedsWidget from "./UnreadFeedsWidget.svelte";
 
 describe("UnreadFeedsWidget", () => {
 	it("renders LATEST DISPATCHES heading", async () => {
-		render(UnreadFeedsWidget, {
+		await render(UnreadFeedsWidget, {
 			props: { feeds: MOCK_FEEDS, isLoading: false, error: null },
 		});
 
@@ -16,7 +16,7 @@ describe("UnreadFeedsWidget", () => {
 	});
 
 	it("renders feed titles when loaded", async () => {
-		render(UnreadFeedsWidget, {
+		await render(UnreadFeedsWidget, {
 			props: { feeds: MOCK_FEEDS, isLoading: false, error: null },
 		});
 
@@ -31,7 +31,7 @@ describe("UnreadFeedsWidget", () => {
 	});
 
 	it("renders feed excerpts", async () => {
-		render(UnreadFeedsWidget, {
+		await render(UnreadFeedsWidget, {
 			props: { feeds: MOCK_FEEDS, isLoading: false, error: null },
 		});
 
@@ -43,7 +43,7 @@ describe("UnreadFeedsWidget", () => {
 	});
 
 	it("shows loading state with pulsing dot text", async () => {
-		render(UnreadFeedsWidget, {
+		await render(UnreadFeedsWidget, {
 			props: { feeds: [], isLoading: true, error: null },
 		});
 
@@ -53,7 +53,7 @@ describe("UnreadFeedsWidget", () => {
 	});
 
 	it("shows empty state", async () => {
-		render(UnreadFeedsWidget, {
+		await render(UnreadFeedsWidget, {
 			props: { feeds: [], isLoading: false, error: null },
 		});
 
@@ -61,7 +61,7 @@ describe("UnreadFeedsWidget", () => {
 	});
 
 	it("shows error state", async () => {
-		render(UnreadFeedsWidget, {
+		await render(UnreadFeedsWidget, {
 			props: {
 				feeds: [],
 				isLoading: false,
@@ -73,7 +73,7 @@ describe("UnreadFeedsWidget", () => {
 	});
 
 	it("renders View All link", async () => {
-		render(UnreadFeedsWidget, {
+		await render(UnreadFeedsWidget, {
 			props: { feeds: MOCK_FEEDS, isLoading: false, error: null },
 		});
 

@@ -4,8 +4,8 @@ import { render } from "vitest-browser-svelte";
 import AttentionSummary from "./AttentionSummary.svelte";
 
 describe("AttentionSummary", () => {
-	it("renders NO DATA target availability message when serviceRows is empty after snapshot", () => {
-		const screen = render(AttentionSummary, {
+	it("renders NO DATA target availability message when serviceRows is empty after snapshot", async () => {
+		const screen = await render(AttentionSummary, {
 			props: {
 				items: [],
 				serviceRows: [],

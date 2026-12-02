@@ -50,7 +50,7 @@ mint_staging_leaf() {
   openssl x509 -req -days 1 -sha256 \
     -in "$dir/$name.csr" \
     -CA "$dir/ca.pem" -CAkey "$dir/ca-key.pem" -CAcreateserial \
-    -extfile <(printf 'subjectAltName=DNS:%s\nextendedKeyUsage=%s\nbasicConstraints=CA:FALSE\n' "$name" "$eku") \
+    -extfile <(printf 'subjectAltName=DNS:%s\nextendedKeyUsage=%s\nbasicConstraints=CA:FALSE\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid\n' "$name" "$eku") \
     -out "$dir/$name.pem" >/dev/null 2>&1
   rm -f "$dir/$name.csr"
 }

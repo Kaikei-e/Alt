@@ -33,7 +33,7 @@ function allowsMidTokenBreak(el: HTMLElement): boolean {
 
 describe("BranchCard long URL wrapping", () => {
 	it("wraps a long URL in the title, why, and evidence without truncating", async () => {
-		render(BranchCard, {
+		await render(BranchCard, {
 			props: {
 				branch: makeBranch({
 					targetTitle: LONG_URL,

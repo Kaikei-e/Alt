@@ -1,12 +1,12 @@
-import { page } from "@vitest/browser/context";
 import { describe, expect, it, vi } from "vitest";
+import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import { MOCK_SECTIONS } from "./acolyte-fixtures";
 import MobileAcolyteSectionTabs from "./MobileAcolyteSectionTabs.svelte";
 
 describe("MobileAcolyteSectionTabs", () => {
 	it("renders all section tabs", async () => {
-		render(MobileAcolyteSectionTabs, {
+		await render(MobileAcolyteSectionTabs, {
 			props: {
 				sections: MOCK_SECTIONS,
 				activeSection: "overview",
@@ -22,7 +22,7 @@ describe("MobileAcolyteSectionTabs", () => {
 	});
 
 	it("renders version badge for each tab", async () => {
-		render(MobileAcolyteSectionTabs, {
+		await render(MobileAcolyteSectionTabs, {
 			props: {
 				sections: MOCK_SECTIONS,
 				activeSection: "overview",
@@ -34,7 +34,7 @@ describe("MobileAcolyteSectionTabs", () => {
 	});
 
 	it("marks active tab", async () => {
-		render(MobileAcolyteSectionTabs, {
+		await render(MobileAcolyteSectionTabs, {
 			props: {
 				sections: MOCK_SECTIONS,
 				activeSection: "overview",
@@ -48,7 +48,7 @@ describe("MobileAcolyteSectionTabs", () => {
 
 	it("calls onSelect when tab is clicked", async () => {
 		const onSelect = vi.fn();
-		render(MobileAcolyteSectionTabs, {
+		await render(MobileAcolyteSectionTabs, {
 			props: {
 				sections: MOCK_SECTIONS,
 				activeSection: "overview",

@@ -24,7 +24,7 @@ function makeItem(
 
 describe("KnowledgeStream", () => {
 	it("renders items as cards", async () => {
-		render(KnowledgeStream, {
+		await render(KnowledgeStream, {
 			props: {
 				items: [makeItem()],
 				loading: false,
@@ -39,7 +39,7 @@ describe("KnowledgeStream", () => {
 	});
 
 	it("shows skeleton when loading with no items", async () => {
-		const { container } = render(KnowledgeStream, {
+		const { container } = await render(KnowledgeStream, {
 			props: {
 				items: [],
 				loading: true,
@@ -62,7 +62,7 @@ describe("KnowledgeStream", () => {
 	});
 
 	it("shows empty state with correct reason", async () => {
-		render(KnowledgeStream, {
+		await render(KnowledgeStream, {
 			props: {
 				items: [],
 				loading: false,
@@ -78,7 +78,7 @@ describe("KnowledgeStream", () => {
 	});
 
 	it("shows lens empty state", async () => {
-		render(KnowledgeStream, {
+		await render(KnowledgeStream, {
 			props: {
 				items: [],
 				loading: false,
@@ -97,7 +97,7 @@ describe("KnowledgeStream", () => {
 	});
 
 	it("shows degraded note when streamMode is provided and degraded", async () => {
-		render(KnowledgeStream, {
+		await render(KnowledgeStream, {
 			props: {
 				items: [makeItem()],
 				loading: false,

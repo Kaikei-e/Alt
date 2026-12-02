@@ -67,7 +67,7 @@ describe("/settings/feeds page inflow integration", () => {
 				dailyCap: undefined,
 			});
 
-		render(Page, {
+		await render(Page, {
 			data: {
 				feedLinks: FEED_LINKS,
 			},

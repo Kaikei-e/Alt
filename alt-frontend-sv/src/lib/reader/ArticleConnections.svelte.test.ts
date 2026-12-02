@@ -91,7 +91,7 @@ describe("ArticleConnections", () => {
 
 	it("renders nothing when the list is empty", async () => {
 		vi.mocked(listArticleConnections).mockResolvedValue([]);
-		const { container } = render(ArticleConnections, {
+		const { container } = await render(ArticleConnections, {
 			props: { articleId: ORIGIN },
 		});
 		await settle();
@@ -107,7 +107,7 @@ describe("ArticleConnections", () => {
 
 	it("renders nothing when the call fails", async () => {
 		vi.mocked(listArticleConnections).mockRejectedValue(new Error("boom"));
-		const { container } = render(ArticleConnections, {
+		const { container } = await render(ArticleConnections, {
 			props: { articleId: ORIGIN },
 		});
 		await settle();
@@ -115,7 +115,7 @@ describe("ArticleConnections", () => {
 	});
 
 	it("does not call the API for a non-UUID article id", async () => {
-		render(ArticleConnections, { props: { articleId: "art-1" } });
+		await render(ArticleConnections, { props: { articleId: "art-1" } });
 		await settle();
 		expect(listArticleConnections).not.toHaveBeenCalled();
 	});
@@ -128,7 +128,7 @@ describe("ArticleConnections", () => {
 				}),
 			),
 		);
-		render(ArticleConnections, { props: { articleId: ORIGIN } });
+		await render(ArticleConnections, { props: { articleId: ORIGIN } });
 		await settle();
 		expect(page.getByTestId("article-connection-row").elements()).toHaveLength(
 			3,
@@ -162,7 +162,7 @@ describe("ArticleConnections", () => {
 				],
 			}),
 		]);
-		const { container } = render(ArticleConnections, {
+		const { container } = await render(ArticleConnections, {
 			props: { articleId: ORIGIN },
 		});
 		await settle();
@@ -194,7 +194,7 @@ describe("ArticleConnections", () => {
 
 	it("uses a generated heading id so two instances never collide", async () => {
 		vi.mocked(listArticleConnections).mockResolvedValue([connection(TARGET_1)]);
-		const { container } = render(ArticleConnections, {
+		const { container } = await render(ArticleConnections, {
 			props: { articleId: ORIGIN },
 		});
 		await settle();
@@ -212,7 +212,7 @@ describe("ArticleConnections", () => {
 		vi.mocked(judgeArticleConnection).mockImplementation(
 			() => new Promise<void>((resolve) => (release = resolve)),
 		);
-		render(ArticleConnections, { props: { articleId: ORIGIN } });
+		await render(ArticleConnections, { props: { articleId: ORIGIN } });
 		await settle();
 
 		const connected = page.getByRole("button", {
@@ -235,7 +235,7 @@ describe("ArticleConnections", () => {
 
 	it("opens the target article in the reader overlay", async () => {
 		vi.mocked(listArticleConnections).mockResolvedValue([connection(TARGET_1)]);
-		render(ArticleConnections, { props: { articleId: ORIGIN } });
+		await render(ArticleConnections, { props: { articleId: ORIGIN } });
 		await settle();
 
 		await page.getByRole("button", { name: "Earlier read 12" }).click();
@@ -247,7 +247,7 @@ describe("ArticleConnections", () => {
 	it("judges Connected and reflects it with aria-pressed, then allows a correction", async () => {
 		vi.mocked(listArticleConnections).mockResolvedValue([connection(TARGET_1)]);
 		vi.mocked(judgeArticleConnection).mockResolvedValue(undefined);
-		render(ArticleConnections, { props: { articleId: ORIGIN } });
+		await render(ArticleConnections, { props: { articleId: ORIGIN } });
 		await settle();
 
 		const connected = page.getByRole("button", {
@@ -283,7 +283,7 @@ describe("ArticleConnections", () => {
 			connection(TARGET_1, { judgment: ConnectionJudgment.CONNECTED }),
 		]);
 		vi.mocked(judgeArticleConnection).mockRejectedValue(new Error("boom"));
-		render(ArticleConnections, { props: { articleId: ORIGIN } });
+		await render(ArticleConnections, { props: { articleId: ORIGIN } });
 		await settle();
 
 		const connected = page.getByRole("button", {
@@ -301,7 +301,9 @@ describe("ArticleConnections", () => {
 
 	it("loads connections once per article id", async () => {
 		vi.mocked(listArticleConnections).mockResolvedValue([connection(TARGET_1)]);
-		const view = render(ArticleConnections, { props: { articleId: ORIGIN } });
+		const view = await render(ArticleConnections, {
+			props: { articleId: ORIGIN },
+		});
 		await settle();
 		await view.rerender({ articleId: ORIGIN });
 		await settle();

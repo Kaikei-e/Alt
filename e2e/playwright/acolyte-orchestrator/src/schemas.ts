@@ -107,7 +107,7 @@ export const reportSchema = z
 		 * empty — when the report was created without a `topic`, because
 		 * connect_service.py:79 only inserts a brief in that case.
 		 */
-		scope: z.record(z.string()).optional(),
+		scope: z.record(z.string(), z.string()).optional(),
 	})
 	.passthrough();
 
@@ -164,7 +164,7 @@ export const getReportResponseSchema = z
 export const getRunStatusResponseSchema = z
 	.object({
 		run: reportRunSchema,
-		jobs: z.array(z.record(z.unknown())).optional(),
+		jobs: z.array(z.record(z.string(), z.unknown())).optional(),
 	})
 	.passthrough();
 

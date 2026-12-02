@@ -37,7 +37,7 @@ function expectPulsingSkeleton(container: HTMLElement): void {
 
 describe("KnowledgeCard", () => {
 	it("labels overflow tags explicitly", async () => {
-		render(KnowledgeCard, {
+		await render(KnowledgeCard, {
 			props: {
 				item: makeItem(),
 				onAction: vi.fn(),
@@ -48,7 +48,7 @@ describe("KnowledgeCard", () => {
 	});
 
 	it("renders title and summary when ready", async () => {
-		render(KnowledgeCard, {
+		await render(KnowledgeCard, {
 			props: {
 				item: makeItem({
 					title: "My Article",
@@ -66,7 +66,7 @@ describe("KnowledgeCard", () => {
 	});
 
 	it("shows skeleton lines when summary_state is pending", async () => {
-		const { container } = render(KnowledgeCard, {
+		const { container } = await render(KnowledgeCard, {
 			props: {
 				item: makeItem({
 					summaryState: "pending",
@@ -85,7 +85,7 @@ describe("KnowledgeCard", () => {
 	});
 
 	it("shows skeleton lines when summary_state is missing", async () => {
-		const { container } = render(KnowledgeCard, {
+		const { container } = await render(KnowledgeCard, {
 			props: {
 				item: makeItem({
 					summaryState: "missing",
@@ -100,7 +100,7 @@ describe("KnowledgeCard", () => {
 	});
 
 	it("renders supersede badge when supersedeInfo is present", async () => {
-		render(KnowledgeCard, {
+		await render(KnowledgeCard, {
 			props: {
 				item: makeItem({
 					supersedeInfo: {
@@ -119,7 +119,7 @@ describe("KnowledgeCard", () => {
 	});
 
 	it("renders high-signal why badges and suppresses zero-entropy new_unread / summary_completed", async () => {
-		const { container } = render(KnowledgeCard, {
+		const { container } = await render(KnowledgeCard, {
 			props: {
 				item: makeItem({
 					why: [
@@ -142,7 +142,7 @@ describe("KnowledgeCard", () => {
 			title: "Clickable Headline",
 			url: "https://www.example.com/posts/123",
 		});
-		render(KnowledgeCard, {
+		await render(KnowledgeCard, {
 			props: {
 				item,
 				onAction,
@@ -157,7 +157,7 @@ describe("KnowledgeCard", () => {
 	});
 
 	it("marks the card link-unavailable when item.url is empty", async () => {
-		render(KnowledgeCard, {
+		await render(KnowledgeCard, {
 			props: {
 				item: makeItem({ url: undefined }),
 				onAction: vi.fn(),
@@ -173,7 +173,7 @@ describe("KnowledgeCard", () => {
 	});
 
 	it("does not mark the card link-unavailable when item.url is present", async () => {
-		const { container } = render(KnowledgeCard, {
+		const { container } = await render(KnowledgeCard, {
 			props: {
 				item: makeItem({ url: "https://example.com/article" }),
 				onAction: vi.fn(),

@@ -1,5 +1,5 @@
-import { page } from "@vitest/browser/context";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import type { RecapSectionData } from "#lib/connect/global_search.js";
 
@@ -36,7 +36,7 @@ describe("RecapSearchSection", () => {
 	});
 
 	it("renders recap hits with genre, window badge, summary, and top terms", async () => {
-		render(RecapSearchSection, {
+		await render(RecapSearchSection, {
 			props: {
 				section: sectionFixture,
 				query: "quantization",
@@ -62,7 +62,7 @@ describe("RecapSearchSection", () => {
 	});
 
 	it("navigates to /recap?q=... when See all > is clicked", async () => {
-		render(RecapSearchSection, {
+		await render(RecapSearchSection, {
 			props: {
 				section: sectionFixture,
 				query: "distributed systems",

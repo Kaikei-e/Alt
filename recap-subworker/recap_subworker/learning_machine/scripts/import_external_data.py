@@ -72,7 +72,7 @@ def import_livedoor(output_path: Path) -> None:
         logger.info("Downloading from %s...", url)
         try:
             _ensure_http_scheme(url)
-            urllib.request.urlretrieve(url, tar_path)  # noqa: S310  # scheme validated to http/https
+            urllib.request.urlretrieve(url, tar_path)  # scheme validated to http/https
         except Exception:  # CLI script logs download failure and exits cleanly
             logger.exception("Download failed")
             return

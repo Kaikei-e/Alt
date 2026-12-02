@@ -286,6 +286,9 @@ export function streamAugurChat(
 							);
 						}
 						break;
+
+					case undefined:
+						break;
 				}
 			}
 

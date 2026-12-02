@@ -139,7 +139,7 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 			article_id: "resolved-art-99",
 		});
 
-		render(ArticleReaderOverlay);
+		await render(ArticleReaderOverlay);
 
 		openReaderOverlay({
 			surface: ReadingSurface.GALLERY,
@@ -187,7 +187,7 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 			article_id: overlayArtId,
 		});
 
-		render(ArticleReaderOverlay);
+		await render(ArticleReaderOverlay);
 
 		openReaderOverlay({
 			surface: ReadingSurface.SWIPE,
@@ -237,7 +237,7 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 				article_id: "art-2",
 			});
 
-		render(ArticleReaderOverlay);
+		await render(ArticleReaderOverlay);
 
 		openReaderOverlay({
 			surface: ReadingSurface.GALLERY,
@@ -321,7 +321,7 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 		});
 
 		const onArticlesRead = vi.fn();
-		render(ArticleReaderOverlay);
+		await render(ArticleReaderOverlay);
 
 		openReaderOverlay({
 			surface: ReadingSurface.GALLERY,
@@ -380,7 +380,7 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 			cap: 7,
 		});
 
-		render(ArticleReaderOverlay);
+		await render(ArticleReaderOverlay);
 
 		openReaderOverlay({
 			surface: ReadingSurface.OTHER,
@@ -442,7 +442,7 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 			cap: 7,
 		});
 
-		render(ArticleReaderOverlay);
+		await render(ArticleReaderOverlay);
 
 		openReaderOverlay({
 			surface: ReadingSurface.GALLERY,
@@ -521,7 +521,7 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 			article_id: targetId,
 		});
 
-		render(ArticleReaderOverlay);
+		await render(ArticleReaderOverlay);
 
 		openReaderOverlay({
 			surface: ReadingSurface.GALLERY,
@@ -564,7 +564,7 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 			article_id: targetId,
 		});
 
-		render(ArticleReaderOverlay);
+		await render(ArticleReaderOverlay);
 
 		openReaderOverlay({
 			surface: ReadingSurface.GALLERY,
@@ -598,7 +598,7 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 		});
 
 		await testPage.viewport(1440, 900);
-		const { unmount } = render(ArticleReaderOverlay);
+		const { unmount } = await render(ArticleReaderOverlay);
 
 		openReaderOverlay({
 			surface: ReadingSurface.OTHER,
@@ -624,7 +624,7 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 		await expect.element(rail).not.toBeInTheDocument();
 
 		currentPageState = {};
-		unmount();
+		await unmount();
 	});
 
 	it("triggers prefetch for the next 2 articles when opened on a list", async () => {
@@ -634,7 +634,7 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 			article_id: "art-1",
 		});
 
-		const { unmount } = render(ArticleReaderOverlay);
+		const { unmount } = await render(ArticleReaderOverlay);
 
 		openReaderOverlay({
 			surface: ReadingSurface.OTHER,
@@ -670,7 +670,7 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 		);
 
 		currentPageState = {};
-		unmount();
+		await unmount();
 		triggerSpy.mockRestore();
 	});
 
@@ -690,7 +690,7 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 			});
 
 		await testPage.viewport(1440, 900);
-		const { unmount } = render(ArticleReaderOverlay);
+		const { unmount } = await render(ArticleReaderOverlay);
 
 		openReaderOverlay({
 			surface: ReadingSurface.OTHER,
@@ -719,7 +719,7 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 		await expect.element(rail).toBeVisible();
 		await expect
 			.element(rail.getByTestId("ai-summary"))
-			.toHaveTextContent("既存の日本語要約が最初から表示されます。");
+			.toMatchTextContent("既存の日本語要約が最初から表示されます。");
 		await expect
 			.element(rail.getByRole("heading", { name: /^excerpt$/i }))
 			.not.toBeInTheDocument();
@@ -750,7 +750,7 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 			.not.toBeInTheDocument();
 
 		currentPageState = {};
-		unmount();
+		await unmount();
 	});
 
 	it("keeps distinct RSS Excerpt alongside AI SUMMARY, but hides Excerpt when it duplicates AI SUMMARY", async () => {
@@ -760,7 +760,7 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 		});
 
 		await testPage.viewport(1440, 900);
-		const { unmount } = render(ArticleReaderOverlay);
+		const { unmount } = await render(ArticleReaderOverlay);
 
 		// Case 1: distinct English RSS excerpt + Japanese AI summary -> both visible
 		openReaderOverlay({
@@ -794,19 +794,19 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 			.toBeVisible();
 		await expect
 			.element(rail.getByTestId("ai-summary"))
-			.toHaveTextContent("日本語の AI 要約テキスト。");
+			.toMatchTextContent("日本語の AI 要約テキスト。");
 
 		// Case 2: Excerpt duplicates AI SUMMARY (modulo whitespace) -> Excerpt hidden
 		await testPage.getByTestId("reader-next-button").click();
 		await expect
 			.element(rail.getByTestId("ai-summary"))
-			.toHaveTextContent("同じ日本語要約テキスト。 二文目です。");
+			.toMatchTextContent("同じ日本語要約テキスト。 二文目です。");
 		await expect
 			.element(rail.getByRole("heading", { name: /^excerpt$/i }))
 			.not.toBeInTheDocument();
 
 		currentPageState = {};
-		unmount();
+		await unmount();
 	});
 
 	it("notifies onArticleIdResolved when open, navigate, or replace hydrates missing articleIds from articlePrefetcher", async () => {
@@ -913,7 +913,7 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 		);
 
 		await testPage.viewport(1440, 900);
-		const { unmount } = render(ArticleReaderOverlay);
+		const { unmount } = await render(ArticleReaderOverlay);
 
 		openReaderOverlay({
 			surface: ReadingSurface.GALLERY,
@@ -967,10 +967,10 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 		await expect.element(translationBody).toBeVisible();
 		await expect
 			.element(translationBody)
-			.toHaveTextContent("最初の翻訳段落です。");
+			.toMatchTextContent("最初の翻訳段落です。");
 		await expect
 			.element(translationBody)
-			.toHaveTextContent("二番目の翻訳段落です。");
+			.toMatchTextContent("二番目の翻訳段落です。");
 		// XSS script tag must be rendered as literal text, never executed as <script> element
 		expect(translationBody.element().querySelector("script")).toBeNull();
 
@@ -1034,6 +1034,6 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 			.toBeInTheDocument();
 
 		currentPageState = {};
-		unmount();
+		await unmount();
 	});
 });

@@ -155,7 +155,7 @@ describe("/today page", () => {
 			readCountSince: 4,
 		});
 
-		render(Page);
+		await render(Page);
 		await settle();
 
 		await expect
@@ -192,7 +192,7 @@ describe("/today page", () => {
 			readCountSince: 0,
 		});
 
-		render(Page);
+		await render(Page);
 		await settle();
 
 		await expect.element(page.getByText("Nothing queued.")).toBeInTheDocument();
@@ -233,8 +233,8 @@ describe("/today page", () => {
 			readCountSince: 0,
 		});
 
-		render(Page);
-		render(ArticleReaderOverlay);
+		await render(Page);
+		await render(ArticleReaderOverlay);
 		await settle();
 
 		await page.getByText("First Queued Story").click();
@@ -263,7 +263,7 @@ describe("/today page", () => {
 			readCountSince: 0,
 		});
 
-		render(Page);
+		await render(Page);
 		await settle();
 
 		const removeBtn = page.getByRole("button", {
@@ -299,7 +299,7 @@ describe("/today page", () => {
 				readCountSince: 1,
 			});
 
-		render(Page);
+		await render(Page);
 		await settle();
 
 		await expect.element(page.getByTestId("today-error")).toBeInTheDocument();
@@ -336,7 +336,7 @@ describe("/today page", () => {
 			'Could not add "Deferred Story" to Read today.',
 		);
 
-		render(Page);
+		await render(Page);
 		await settle();
 
 		const notice = page.getByRole("status").filter({
@@ -404,7 +404,7 @@ describe("/today page", () => {
 			42,
 		);
 
-		render(Page);
+		await render(Page);
 		await settle();
 
 		expect(listRevisitTakeaways).toHaveBeenCalledWith(
@@ -436,7 +436,7 @@ describe("/today page", () => {
 				createdAt: new Date(Date.now() - 3 * 24 * 3600_000),
 			}),
 		]);
-		render(Page);
+		await render(Page);
 		await settle();
 		const section = page.getByTestId("today-recall-section");
 		await expect
@@ -459,22 +459,22 @@ describe("/today page", () => {
 			totalCount: 500,
 			totalCountCapped: true,
 		});
-		const view = render(Page);
+		const view = await render(Page);
 		await settle();
 		await expect
 			.element(page.getByRole("link", { name: "500+" }))
 			.toBeInTheDocument();
-		view.unmount();
+		await view.unmount();
 
 		mockRevisit([]);
-		render(Page);
+		await render(Page);
 		await settle();
 		expect(page.getByTestId("today-recall-section").elements()).toHaveLength(0);
 	});
 
 	it("shows a quiet sentence and the count link when eligible takeaways exist but none are due", async () => {
 		mockRevisit([], 4);
-		render(Page);
+		await render(Page);
 		await settle();
 		const section = page.getByTestId("today-recall-section");
 		await expect.element(section).toBeInTheDocument();
@@ -489,8 +489,8 @@ describe("/today page", () => {
 
 	it("reloads revisit when the reader overlay closes", async () => {
 		mockRevisit([revisitFixture()]);
-		render(Page);
-		render(ArticleReaderOverlay);
+		await render(Page);
+		await render(ArticleReaderOverlay);
 		await settle();
 		expect(listRevisitTakeaways).toHaveBeenCalledTimes(1);
 
@@ -538,8 +538,8 @@ describe("/today page", () => {
 					),
 			);
 		vi.mocked(hideTakeawayFromRevisit).mockResolvedValue(undefined);
-		render(Page);
-		render(ArticleReaderOverlay);
+		await render(Page);
+		await render(ArticleReaderOverlay);
 		await settle();
 
 		await page
@@ -567,8 +567,8 @@ describe("/today page", () => {
 	it("opens a revisit row's article in the reader overlay with the revisit surface and item url/title", async () => {
 		mockRevisit([revisitFixture()]);
 
-		render(Page);
-		render(ArticleReaderOverlay);
+		await render(Page);
+		await render(ArticleReaderOverlay);
 		await settle();
 
 		await page
@@ -600,8 +600,8 @@ describe("/today page", () => {
 			cap: 7,
 			readCountSince: 0,
 		});
-		render(Page);
-		render(ArticleReaderOverlay);
+		await render(Page);
+		await render(ArticleReaderOverlay);
 		await settle();
 		await page.getByText("First Queued Story").click();
 		expect(currentPageState.reader?.surface).toBe(ReadingSurface.TODAY_QUEUE);
@@ -609,7 +609,7 @@ describe("/today page", () => {
 
 	it("passes the first theme id to Ask Augur when the item has themes", async () => {
 		mockRevisit([revisitFixture({ themeIds: ["theme-1", "theme-2"] })]);
-		render(Page);
+		await render(Page);
 		await settle();
 		const link = page
 			.getByTestId("today-recall-section")
@@ -626,7 +626,7 @@ describe("/today page", () => {
 		vi.mocked(hideTakeawayFromRevisit).mockImplementation(
 			() => new Promise<void>((resolve) => (finish = resolve)),
 		);
-		render(Page);
+		await render(Page);
 		await settle();
 
 		await page
@@ -657,7 +657,7 @@ describe("/today page", () => {
 			}),
 		]);
 		vi.mocked(hideTakeawayFromRevisit).mockResolvedValue(undefined);
-		render(Page);
+		await render(Page);
 		await settle();
 		const section = page.getByTestId("today-recall-section");
 
@@ -683,7 +683,7 @@ describe("/today page", () => {
 	it("keeps the row and shows an error when Hide fails", async () => {
 		mockRevisit([revisitFixture()]);
 		vi.mocked(hideTakeawayFromRevisit).mockRejectedValue(new Error("boom"));
-		render(Page);
+		await render(Page);
 		await settle();
 
 		await page
@@ -712,7 +712,7 @@ describe("/today page", () => {
 			revisitFixture(),
 		]);
 		vi.mocked(resolveTakeawayQuestion).mockResolvedValue(undefined);
-		render(Page);
+		await render(Page);
 		await settle();
 
 		const section = page.getByTestId("today-recall-section");
@@ -745,7 +745,7 @@ describe("/today page", () => {
 				reason: RevisitReason.OPEN_QUESTION,
 			}),
 		]);
-		render(Page);
+		await render(Page);
 		await settle();
 		const section = page.getByTestId("today-recall-section");
 		await section.getByRole("button", { name: /^Resolve / }).click();
@@ -756,7 +756,7 @@ describe("/today page", () => {
 
 	it("renders the stance label in the shared takeaway style, not the source kicker", async () => {
 		mockRevisit([revisitFixture()]);
-		render(Page);
+		await render(Page);
 		await settle();
 		const stance = page.getByTestId("takeaway-stance").element();
 		expect(getComputedStyle(stance).textTransform).toBe("uppercase");

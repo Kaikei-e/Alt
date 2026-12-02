@@ -41,7 +41,7 @@ function makeCard(overrides: Partial<RecapCard> = {}): RecapCard {
 describe("RecapTopicCard", () => {
 	it("renders rank, headline, what, why, genre, and sources", async () => {
 		const card = makeCard();
-		render(RecapTopicCard, { props: { card } });
+		await render(RecapTopicCard, { props: { card } });
 
 		await expect
 			.element(page.getByText("大規模推論モデルの国内展開が加速"))
@@ -71,28 +71,28 @@ describe("RecapTopicCard", () => {
 
 	it("omits why when whyJa is undefined or null", async () => {
 		const card = makeCard({ whyJa: undefined });
-		const { container } = render(RecapTopicCard, { props: { card } });
+		const { container } = await render(RecapTopicCard, { props: { card } });
 
 		expect(container.querySelector('[data-testid="card-why"]')).toBeNull();
 	});
 
 	it("omits genre badge when genre is undefined or null", async () => {
 		const card = makeCard({ genre: undefined });
-		const { container } = render(RecapTopicCard, { props: { card } });
+		const { container } = await render(RecapTopicCard, { props: { card } });
 
 		expect(container.querySelector('[data-testid="card-genre"]')).toBeNull();
 	});
 
 	it("renders Continues marker when continuesCardId is set", async () => {
 		const card = makeCard({ continuesCardId: "card-prev-999" });
-		render(RecapTopicCard, { props: { card } });
+		await render(RecapTopicCard, { props: { card } });
 
 		await expect.element(page.getByText("Continues")).toBeInTheDocument();
 	});
 
 	it("omits Continues marker when continuesCardId is not set", async () => {
 		const card = makeCard({ continuesCardId: undefined });
-		const { container } = render(RecapTopicCard, { props: { card } });
+		const { container } = await render(RecapTopicCard, { props: { card } });
 
 		expect(
 			container.querySelector('[data-testid="card-continues"]'),
@@ -101,7 +101,7 @@ describe("RecapTopicCard", () => {
 
 	it("renders sources with accessible list semantics and host name", async () => {
 		const card = makeCard();
-		render(RecapTopicCard, { props: { card } });
+		await render(RecapTopicCard, { props: { card } });
 
 		await expect.element(page.getByText("example.com")).toBeInTheDocument();
 		await expect.element(page.getByText("example.jp")).toBeInTheDocument();
@@ -119,7 +119,7 @@ describe("RecapTopicCard", () => {
 				},
 			],
 		});
-		render(RecapTopicCard, { props: { card } });
+		await render(RecapTopicCard, { props: { card } });
 
 		const link = page.getByRole("link", {
 			name: /Safe Article Link/i,
@@ -144,7 +144,7 @@ describe("RecapTopicCard", () => {
 				},
 			],
 		});
-		const { container } = render(RecapTopicCard, { props: { card } });
+		const { container } = await render(RecapTopicCard, { props: { card } });
 
 		// Assert no anchor exists with the title or javascript href
 		expect(container.querySelector('a[href*="javascript"]')).toBeNull();
@@ -183,7 +183,7 @@ describe("RecapTopicCard", () => {
 				},
 			],
 		});
-		const { container } = render(RecapTopicCard, { props: { card } });
+		const { container } = await render(RecapTopicCard, { props: { card } });
 
 		const sourceElements = container.querySelectorAll(
 			'[data-testid="card-source"]',

@@ -1,5 +1,5 @@
-import { page } from "@vitest/browser/context";
 import { describe, expect, it, vi } from "vitest";
+import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import { assertDefined } from "#lib/test-utils/assert.js";
 import { MOCK_REPORT_SUMMARIES } from "./acolyte-fixtures";
@@ -12,7 +12,7 @@ describe("MobileAcolyteReportCard", () => {
 	const draftReport = assertDefined(MOCK_REPORT_SUMMARIES[3]); // draft
 
 	it("renders report title", async () => {
-		render(MobileAcolyteReportCard, {
+		await render(MobileAcolyteReportCard, {
 			props: {
 				report: succeededReport,
 				onClick: vi.fn(),
@@ -25,7 +25,7 @@ describe("MobileAcolyteReportCard", () => {
 	});
 
 	it("renders report type in uppercase", async () => {
-		render(MobileAcolyteReportCard, {
+		await render(MobileAcolyteReportCard, {
 			props: {
 				report: succeededReport,
 				onClick: vi.fn(),
@@ -36,7 +36,7 @@ describe("MobileAcolyteReportCard", () => {
 	});
 
 	it("renders version badge", async () => {
-		render(MobileAcolyteReportCard, {
+		await render(MobileAcolyteReportCard, {
 			props: {
 				report: succeededReport,
 				onClick: vi.fn(),
@@ -47,7 +47,7 @@ describe("MobileAcolyteReportCard", () => {
 	});
 
 	it("renders status label for succeeded", async () => {
-		render(MobileAcolyteReportCard, {
+		await render(MobileAcolyteReportCard, {
 			props: {
 				report: succeededReport,
 				onClick: vi.fn(),
@@ -58,7 +58,7 @@ describe("MobileAcolyteReportCard", () => {
 	});
 
 	it("renders status label for running", async () => {
-		render(MobileAcolyteReportCard, {
+		await render(MobileAcolyteReportCard, {
 			props: {
 				report: runningReport,
 				onClick: vi.fn(),
@@ -69,7 +69,7 @@ describe("MobileAcolyteReportCard", () => {
 	});
 
 	it("renders status label for failed", async () => {
-		render(MobileAcolyteReportCard, {
+		await render(MobileAcolyteReportCard, {
 			props: {
 				report: failedReport,
 				onClick: vi.fn(),
@@ -80,7 +80,7 @@ describe("MobileAcolyteReportCard", () => {
 	});
 
 	it("renders status label for draft", async () => {
-		render(MobileAcolyteReportCard, {
+		await render(MobileAcolyteReportCard, {
 			props: {
 				report: draftReport,
 				onClick: vi.fn(),
@@ -91,7 +91,7 @@ describe("MobileAcolyteReportCard", () => {
 	});
 
 	it("has data-testid attribute", async () => {
-		render(MobileAcolyteReportCard, {
+		await render(MobileAcolyteReportCard, {
 			props: {
 				report: succeededReport,
 				onClick: vi.fn(),
@@ -105,7 +105,7 @@ describe("MobileAcolyteReportCard", () => {
 
 	it("calls onClick when card is tapped", async () => {
 		const onClick = vi.fn();
-		render(MobileAcolyteReportCard, {
+		await render(MobileAcolyteReportCard, {
 			props: {
 				report: succeededReport,
 				onClick,
@@ -117,7 +117,7 @@ describe("MobileAcolyteReportCard", () => {
 	});
 
 	it("does not render a run button", async () => {
-		render(MobileAcolyteReportCard, {
+		await render(MobileAcolyteReportCard, {
 			props: {
 				report: succeededReport,
 				onClick: vi.fn(),
@@ -129,7 +129,7 @@ describe("MobileAcolyteReportCard", () => {
 	});
 
 	it("applies status stripe color class", async () => {
-		render(MobileAcolyteReportCard, {
+		await render(MobileAcolyteReportCard, {
 			props: {
 				report: succeededReport,
 				onClick: vi.fn(),

@@ -13,8 +13,9 @@
  * must not collapse the card to the fallback gradient the way the old sticky
  * `onerror` handler did. That is asserted explicitly below.
  */
-import { page } from "@vitest/browser/context";
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 
 import type { RenderFeed } from "#lib/schema/feed.js";
@@ -60,7 +61,7 @@ describe("VisualFeedCard", () => {
 
 	describe("content", () => {
 		it("renders the feed title", async () => {
-			render(VisualFeedCard, {
+			await render(VisualFeedCard, {
 				props: { feed: renderFeedFixture, onSelect: vi.fn() },
 			});
 
@@ -70,7 +71,7 @@ describe("VisualFeedCard", () => {
 		});
 
 		it("renders the excerpt", async () => {
-			render(VisualFeedCard, {
+			await render(VisualFeedCard, {
 				props: { feed: renderFeedFixture, onSelect: vi.fn() },
 			});
 
@@ -80,7 +81,7 @@ describe("VisualFeedCard", () => {
 		});
 
 		it("renders the author and the formatted publish date", async () => {
-			render(VisualFeedCard, {
+			await render(VisualFeedCard, {
 				props: { feed: renderFeedFixture, onSelect: vi.fn() },
 			});
 
@@ -89,7 +90,7 @@ describe("VisualFeedCard", () => {
 		});
 
 		it("omits the excerpt paragraph when the feed has none", async () => {
-			render(VisualFeedCard, {
+			await render(VisualFeedCard, {
 				props: {
 					feed: { ...renderFeedFixture, excerpt: "" },
 					onSelect: vi.fn(),
@@ -107,7 +108,7 @@ describe("VisualFeedCard", () => {
 
 	describe("tags", () => {
 		it("renders at most the first two tags of mergedTagsLabel", async () => {
-			render(VisualFeedCard, {
+			await render(VisualFeedCard, {
 				props: {
 					feed: {
 						...renderFeedFixture,
@@ -133,7 +134,7 @@ describe("VisualFeedCard", () => {
 		});
 
 		it("omits the tag container when the feed has no tags", async () => {
-			render(VisualFeedCard, {
+			await render(VisualFeedCard, {
 				props: {
 					feed: { ...renderFeedFixture, mergedTagsLabel: "" },
 					onSelect: vi.fn(),
@@ -151,7 +152,7 @@ describe("VisualFeedCard", () => {
 
 	describe("read state", () => {
 		it("shows the read indicator when the feed is read", async () => {
-			render(VisualFeedCard, {
+			await render(VisualFeedCard, {
 				props: { feed: renderFeedFixture, isRead: true, onSelect: vi.fn() },
 			});
 
@@ -159,7 +160,7 @@ describe("VisualFeedCard", () => {
 		});
 
 		it("hides the read indicator when the feed is unread", async () => {
-			render(VisualFeedCard, {
+			await render(VisualFeedCard, {
 				props: { feed: renderFeedFixture, isRead: false, onSelect: vi.fn() },
 			});
 
@@ -170,7 +171,7 @@ describe("VisualFeedCard", () => {
 		});
 
 		it("defaults to unread when isRead is omitted", async () => {
-			render(VisualFeedCard, {
+			await render(VisualFeedCard, {
 				props: { feed: renderFeedFixture, onSelect: vi.fn() },
 			});
 
@@ -183,7 +184,7 @@ describe("VisualFeedCard", () => {
 
 	describe("selection", () => {
 		it("exposes the card as a button labelled with the feed title", async () => {
-			render(VisualFeedCard, {
+			await render(VisualFeedCard, {
 				props: { feed: renderFeedFixture, onSelect: vi.fn() },
 			});
 
@@ -194,7 +195,7 @@ describe("VisualFeedCard", () => {
 
 		it("calls onSelect with the feed when clicked", async () => {
 			const onSelect = vi.fn();
-			render(VisualFeedCard, {
+			await render(VisualFeedCard, {
 				props: { feed: renderFeedFixture, onSelect },
 			});
 
@@ -207,7 +208,7 @@ describe("VisualFeedCard", () => {
 
 	describe("image pipeline", () => {
 		it("shows the fallback gradient and never loads when the feed has no image", async () => {
-			render(VisualFeedCard, {
+			await render(VisualFeedCard, {
 				props: { feed: renderFeedFixture, onSelect: vi.fn() },
 			});
 
@@ -223,7 +224,7 @@ describe("VisualFeedCard", () => {
 		it("renders the image once the proxy load resolves", async () => {
 			loadProxyImageDefault.mockResolvedValue({ status: "loaded" });
 
-			render(VisualFeedCard, {
+			await render(VisualFeedCard, {
 				props: { feed: feedWithImage, onSelect: vi.fn() },
 			});
 
@@ -243,7 +244,7 @@ describe("VisualFeedCard", () => {
 		it("falls back to the gradient when the proxy load resolves absent", async () => {
 			loadProxyImageDefault.mockResolvedValue({ status: "absent" });
 
-			render(VisualFeedCard, {
+			await render(VisualFeedCard, {
 				props: { feed: feedWithImage, onSelect: vi.fn() },
 			});
 
@@ -275,7 +276,7 @@ describe("VisualFeedCard", () => {
 			// fallback here, which is the regression this pins down.
 			loadProxyImageDefault.mockReturnValue(new Promise<never>(() => {}));
 
-			render(VisualFeedCard, {
+			await render(VisualFeedCard, {
 				props: { feed: feedWithImage, onSelect: vi.fn() },
 			});
 
@@ -296,7 +297,7 @@ describe("VisualFeedCard", () => {
 		it("restarts the load when the feed's proxy URL changes", async () => {
 			loadProxyImageDefault.mockReturnValue(new Promise<never>(() => {}));
 
-			const { rerender } = render(VisualFeedCard, {
+			const { rerender } = await render(VisualFeedCard, {
 				props: { feed: feedWithImage, onSelect: vi.fn() },
 			});
 
@@ -321,7 +322,7 @@ describe("VisualFeedCard", () => {
 		it("aborts the superseded load when the feed's proxy URL changes", async () => {
 			loadProxyImageDefault.mockReturnValue(new Promise<never>(() => {}));
 
-			const { rerender } = render(VisualFeedCard, {
+			const { rerender } = await render(VisualFeedCard, {
 				props: { feed: feedWithImage, onSelect: vi.fn() },
 			});
 
@@ -356,7 +357,7 @@ describe("VisualFeedCard", () => {
 			});
 			loadProxyImageDefault.mockResolvedValue({ status: "loaded" });
 
-			render(VisualFeedCard, {
+			await render(VisualFeedCard, {
 				props: { feed: renderFeedFixture, onSelect: vi.fn() },
 			});
 
@@ -387,7 +388,7 @@ describe("VisualFeedCard", () => {
 				});
 			loadProxyImageDefault.mockResolvedValue({ status: "loaded" });
 
-			render(VisualFeedCard, {
+			await render(VisualFeedCard, {
 				props: { feed: renderFeedFixture, onSelect: vi.fn() },
 			});
 
@@ -407,7 +408,7 @@ describe("VisualFeedCard", () => {
 				.mockResolvedValueOnce({ status: "unavailable", retryAfterMs: null })
 				.mockReturnValue(new Promise(() => {}));
 
-			render(VisualFeedCard, {
+			await render(VisualFeedCard, {
 				props: { feed: renderFeedFixture, onSelect: vi.fn() },
 			});
 
@@ -441,7 +442,7 @@ describe("VisualFeedCard", () => {
 			});
 			loadProxyImageDefault.mockResolvedValue({ status: "loaded" });
 
-			render(VisualFeedCard, {
+			await render(VisualFeedCard, {
 				props: { feed: renderFeedFixture, onSelect: vi.fn() },
 			});
 
@@ -466,7 +467,7 @@ describe("VisualFeedCard", () => {
 				retryAfterMs: null,
 			});
 
-			render(VisualFeedCard, {
+			await render(VisualFeedCard, {
 				props: { feed: renderFeedFixture, onSelect: vi.fn() },
 			});
 
@@ -479,7 +480,7 @@ describe("VisualFeedCard", () => {
 		it("does not re-ask a feed the server answered about", async () => {
 			resolveOgImage.mockResolvedValue({ status: "absent" });
 
-			render(VisualFeedCard, {
+			await render(VisualFeedCard, {
 				props: { feed: renderFeedFixture, onSelect: vi.fn() },
 			});
 
@@ -502,7 +503,7 @@ describe("VisualFeedCard", () => {
 			});
 			loadProxyImageDefault.mockResolvedValue({ status: "loaded" });
 
-			const { rerender } = render(VisualFeedCard, {
+			const { rerender } = await render(VisualFeedCard, {
 				props: { feed: renderFeedFixture, onSelect: vi.fn() },
 			});
 
@@ -527,7 +528,7 @@ describe("VisualFeedCard", () => {
 		it("aborts an in-flight image load when destroyed", async () => {
 			loadProxyImageDefault.mockReturnValue(new Promise<never>(() => {}));
 
-			const { unmount } = render(VisualFeedCard, {
+			const { unmount } = await render(VisualFeedCard, {
 				props: { feed: feedWithImage, onSelect: vi.fn() },
 			});
 
@@ -537,7 +538,7 @@ describe("VisualFeedCard", () => {
 			const signal = loadProxyImageDefault.mock.calls[0]?.[1] as AbortSignal;
 			expect(signal.aborted).toBe(false);
 
-			unmount();
+			await unmount();
 
 			expect(signal.aborted).toBe(true);
 		});

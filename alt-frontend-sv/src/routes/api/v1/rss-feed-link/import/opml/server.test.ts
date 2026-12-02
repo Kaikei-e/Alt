@@ -76,7 +76,9 @@ describe("POST /api/v1/rss-feed-link/import/opml", () => {
 			"http://backend-rest.test/v1/rss-feed-link/import/opml",
 		);
 		expect(
-			(init?.headers as Record<string, string>)["X-Alt-Backend-Token"],
+			(init?.headers as Record<string, string> | undefined)?.[
+				"X-Alt-Backend-Token"
+			],
 		).toBe("locals-jwt");
 	});
 });

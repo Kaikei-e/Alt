@@ -1,13 +1,13 @@
-import { page } from "@vitest/browser/context";
 import { createRawSnippet } from "svelte";
 import { describe, expect, it } from "vitest";
+import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 
 import Card from "./card.svelte";
 
 describe("Card", () => {
 	it("renders default slot content", async () => {
-		render(Card, {
+		await render(Card, {
 			props: {
 				children: createRawSnippet(() => ({
 					render: () => "<p>Card body</p>",
@@ -19,7 +19,7 @@ describe("Card", () => {
 	});
 
 	it("accepts additional class names", async () => {
-		render(Card, {
+		await render(Card, {
 			props: {
 				class: "shadow-lg",
 				children: createRawSnippet(() => ({

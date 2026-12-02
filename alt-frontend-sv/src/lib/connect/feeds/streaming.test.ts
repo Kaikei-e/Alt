@@ -225,7 +225,7 @@ describe("connect/feeds/streaming", () => {
 			const onError = vi.fn();
 			streamSummarizeWithAbort(mockTransport, {}, vi.fn(), vi.fn(), onError);
 			expect(onError).toHaveBeenCalledTimes(1);
-			expect((onError.mock.calls[0]?.[0] as Error).message).toBe(
+			expect((onError.mock.calls[0]?.[0] as Error | undefined)?.message).toBe(
 				"Either feedUrl or articleId is required",
 			);
 		});

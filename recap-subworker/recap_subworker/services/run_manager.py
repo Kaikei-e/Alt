@@ -104,7 +104,7 @@ class ClassificationRunSubmission:
 class RunManager:
     """Coordinates run creation, idempotency checks, and background execution."""
 
-    def __init__(  # noqa: PLR0913 - constructor injection of collaborators
+    def __init__(  # noqa: PLR0913, PLR0917 - constructor injection of collaborators
         self,
         settings: Settings,
         session_factory: SessionFactory,

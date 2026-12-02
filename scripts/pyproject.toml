@@ -5,11 +5,11 @@ description = "Utility scripts for Alt project analytics and data processing"
 requires-python = ">=3.13"
 dependencies = [
   # Database connectivity
-  "psycopg2-binary>=2.9.12",
-  "clickhouse-connect>=1.4.2",
+  "psycopg2-binary>=2.9.13",
+  "clickhouse-connect>=1.14.0",
   # Data processing and Parquet output
-  "pandas>=3.0.3",
-  "pyarrow>=24.0.0",
+  "pandas>=3.1.2",
+  "pyarrow>=26.0.1",
 ]
 
 [build-system]
@@ -22,7 +22,7 @@ include = ["*.py"]
 
 [dependency-groups]
 dev = [
-  "ruff>=0.15.20,<0.16",
+  "ruff>=0.17.6",
 ]
 
 [tool.uv]

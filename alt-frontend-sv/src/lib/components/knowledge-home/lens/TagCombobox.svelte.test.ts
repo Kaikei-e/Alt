@@ -25,14 +25,14 @@ function renderCombobox(overrides: Record<string, unknown> = {}) {
 
 describe("TagCombobox", () => {
 	it("renders input with placeholder", async () => {
-		renderCombobox({ placeholder: "Search or add tags..." });
+		await renderCombobox({ placeholder: "Search or add tags..." });
 		await expect
 			.element(page.getByPlaceholder("Search or add tags..."))
 			.toBeInTheDocument();
 	});
 
 	it("shows suggestions when input is focused", async () => {
-		renderCombobox();
+		await renderCombobox();
 		const input = page.getByRole("combobox");
 		await input.click();
 		await expect.element(page.getByText("AI")).toBeInTheDocument();
@@ -40,7 +40,7 @@ describe("TagCombobox", () => {
 	});
 
 	it("filters suggestions by input text", async () => {
-		renderCombobox();
+		await renderCombobox();
 		const input = page.getByRole("combobox");
 		await input.fill("ru");
 		await expect.element(page.getByText("Rust")).toBeInTheDocument();
@@ -49,7 +49,7 @@ describe("TagCombobox", () => {
 
 	it("adds tag on suggestion click and calls onTagsChange", async () => {
 		const onTagsChange = vi.fn();
-		renderCombobox({ onTagsChange });
+		await renderCombobox({ onTagsChange });
 		const input = page.getByRole("combobox");
 		await input.click();
 		await page.getByRole("option", { name: /AI/ }).click();
@@ -57,21 +57,21 @@ describe("TagCombobox", () => {
 	});
 
 	it("renders selected tags as chips", async () => {
-		renderCombobox({ selectedTags: ["AI", "Rust"] });
+		await renderCombobox({ selectedTags: ["AI", "Rust"] });
 		await expect.element(page.getByText("AI")).toBeInTheDocument();
 		await expect.element(page.getByText("Rust")).toBeInTheDocument();
 	});
 
 	it("removes tag when chip delete button is clicked", async () => {
 		const onTagsChange = vi.fn();
-		renderCombobox({ selectedTags: ["AI", "Rust"], onTagsChange });
+		await renderCombobox({ selectedTags: ["AI", "Rust"], onTagsChange });
 		const deleteButtons = page.getByRole("button", { name: /remove/i });
 		await deleteButtons.first().click();
 		expect(onTagsChange).toHaveBeenCalledWith(["Rust"]);
 	});
 
 	it("excludes already selected tags from suggestions", async () => {
-		renderCombobox({ selectedTags: ["AI"] });
+		await renderCombobox({ selectedTags: ["AI"] });
 		const input = page.getByRole("combobox");
 		await input.click();
 		await expect
@@ -83,7 +83,7 @@ describe("TagCombobox", () => {
 	});
 
 	it("shows 'Create' option for unmatched input", async () => {
-		renderCombobox();
+		await renderCombobox();
 		const input = page.getByRole("combobox");
 		await input.fill("NewTag");
 		await expect
@@ -92,7 +92,7 @@ describe("TagCombobox", () => {
 	});
 
 	it("displays article count next to suggestion", async () => {
-		renderCombobox();
+		await renderCombobox();
 		const input = page.getByRole("combobox");
 		await input.click();
 		await expect.element(page.getByText("×42")).toBeInTheDocument();
@@ -103,7 +103,7 @@ describe("TagCombobox", () => {
 			name: `Tag${i}`,
 			count: 30 - i,
 		}));
-		renderCombobox({ availableTags: manyTags });
+		await renderCombobox({ availableTags: manyTags });
 		const input = page.getByRole("combobox");
 		await input.click();
 		const options = page.getByRole("option");

@@ -1,13 +1,13 @@
-import { page } from "@vitest/browser/context";
 import { createRawSnippet } from "svelte";
 import { describe, expect, it, vi } from "vitest";
+import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 
 import Button from "./button.svelte";
 
 describe("Button", () => {
 	it("renders a button element with accessible name and enabled state", async () => {
-		render(Button, {
+		await render(Button, {
 			props: {
 				children: createRawSnippet(() => ({
 					render: () => "<span>Confirm</span>",
@@ -21,7 +21,7 @@ describe("Button", () => {
 	});
 
 	it("renders an anchor when href is provided", async () => {
-		render(Button, {
+		await render(Button, {
 			props: {
 				href: "https://alt.ai",
 				children: createRawSnippet(() => ({
@@ -35,7 +35,7 @@ describe("Button", () => {
 	});
 
 	it("prevents navigation when disabled on an anchor", async () => {
-		render(Button, {
+		await render(Button, {
 			props: {
 				href: "https://alt.ai",
 				disabled: true,
@@ -53,7 +53,7 @@ describe("Button", () => {
 
 	it("emits a click event when clicked", async () => {
 		const clickHandler = vi.fn();
-		render(Button, {
+		await render(Button, {
 			props: {
 				onclick: clickHandler,
 				children: createRawSnippet(() => ({

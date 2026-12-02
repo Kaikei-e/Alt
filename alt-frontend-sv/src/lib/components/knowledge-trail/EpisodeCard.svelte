@@ -89,17 +89,18 @@ function formatDate(iso: string): string {
 
 const newestLabel = $derived(
 	formatDate(
-		episode.footprints.reduce(
-			(latest, fp) => (fp.occurredAt > latest ? fp.occurredAt : latest),
-			representative.occurredAt,
-		),
+		episode.footprints.reduce((latest, fp) => {
+			if (fp.occurredAt > latest) return fp.occurredAt;
+			return latest;
+		}, representative.occurredAt),
 	),
 );
 const oldestLabel = $derived(
 	formatDate(
 		episode.footprints.reduce((earliest, fp) => {
 			const first = fp.firstOccurredAt || fp.occurredAt;
-			return first < earliest ? first : earliest;
+			if (first < earliest) return first;
+			return earliest;
 		}, representative.firstOccurredAt || representative.occurredAt),
 	),
 );

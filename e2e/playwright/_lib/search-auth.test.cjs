@@ -1,25 +1,17 @@
 // Exercise the actual TypeScript fixture helper offline with request spies.
+require("./ts-resolve.cjs");
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { readFileSync, mkdtempSync, writeFileSync } = require("node:fs");
+const { mkdtempSync, writeFileSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const { generateKeyPairSync, verify } = require("node:crypto");
-const { resolve, dirname } = require("node:path");
-const vm = require("node:vm");
-const ts = require("typescript");
+const { resolve } = require("node:path");
 
-function load(path) {
-  const code = ts.transpileModule(readFileSync(path, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
-  const exports = {};
-  const localRequire = (name) => name.startsWith(".") ? load(resolve(dirname(path), name.replace(/\.js$/, ".ts"))) : require(name);
-  vm.runInThisContext(`(function(exports, require, process, Buffer) {${code}\n})`, { filename: path })(exports, localRequire, process, Buffer);
-  return exports;
-}
 const keyPair = generateKeyPairSync("ed25519");
 const signingKeyFile = resolve(mkdtempSync(resolve(tmpdir(), "search-auth-")), "signing-key.pem");
 writeFileSync(signingKeyFile, keyPair.privateKey.export({ type: "pkcs8", format: "pem" }));
 process.env.BACKEND_TOKEN_SIGNING_KEY_FILE = signingKeyFile;
-const { fixtureUserId, withSearchFixtureAuth } = load(resolve(__dirname, "../search-indexer/src/auth.ts"));
+const { fixtureUserId, withSearchFixtureAuth } = require("../search-indexer/src/auth.ts");
 const owner = fixtureUserId("offline-owner");
 const origin = "http://search-indexer:9300";
 function spy() {

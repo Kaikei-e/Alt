@@ -250,7 +250,7 @@ describe("SwipeFeedScreen", () => {
 			new Error("Upstream unavailable"),
 		);
 
-		render(SwipeFeedScreen, {
+		await render(SwipeFeedScreen, {
 			props: {
 				initialFeeds: [],
 			},
@@ -276,7 +276,7 @@ describe("SwipeFeedScreen", () => {
 	});
 
 	it("triggers visual-preview prefetchAhead=4 and batch image prefetch on articleId cache", async () => {
-		render(SwipeFeedScreen, {
+		await render(SwipeFeedScreen, {
 			props: {
 				initialFeeds: [makeFeed()],
 				initialNextCursor: null,
@@ -305,7 +305,7 @@ describe("SwipeFeedScreen", () => {
 	});
 
 	it("opens the reader overlay on card tap without marking read and restores the same top card on close", async () => {
-		render(SwipeFeedScreen, {
+		await render(SwipeFeedScreen, {
 			props: {
 				initialFeeds: [
 					makeFeed({ id: "feed-1", articleId: "art-1", title: "Top Card" }),
@@ -321,7 +321,7 @@ describe("SwipeFeedScreen", () => {
 				mode: "visual-preview",
 			},
 		});
-		render(ArticleReaderOverlay);
+		await render(ArticleReaderOverlay);
 		await settle(200);
 
 		await page.getByText("Consensus and replication notes").click();
@@ -342,7 +342,7 @@ describe("SwipeFeedScreen", () => {
 	});
 
 	it("renders Pass and Read today buttons under the card that mirror left/right swipes and support UNDO", async () => {
-		render(SwipeFeedScreen, {
+		await render(SwipeFeedScreen, {
 			props: {
 				initialFeeds: [
 					makeFeed({ id: "feed-1", articleId: "art-1", title: "Card One" }),
@@ -432,7 +432,7 @@ describe("SwipeFeedScreen", () => {
 			readCountSince: 0,
 		});
 
-		render(SwipeFeedScreen, {
+		await render(SwipeFeedScreen, {
 			props: {
 				initialFeeds: [
 					makeFeed({
@@ -474,7 +474,7 @@ describe("SwipeFeedScreen", () => {
 			cap: 7,
 		});
 
-		render(SwipeFeedScreen, {
+		await render(SwipeFeedScreen, {
 			props: {
 				initialFeeds: [
 					makeFeed({
@@ -540,7 +540,7 @@ describe("SwipeFeedScreen", () => {
 			readCountSince: 0,
 		});
 
-		render(SwipeFeedScreen, {
+		await render(SwipeFeedScreen, {
 			props: {
 				initialFeeds: [
 					makeFeed({
@@ -577,7 +577,7 @@ describe("SwipeFeedScreen", () => {
 	});
 
 	it("ignores Pass/Read today button presses while a swipe exit animation is in flight", async () => {
-		render(SwipeFeedScreen, {
+		await render(SwipeFeedScreen, {
 			props: {
 				initialFeeds: [
 					makeFeed({ id: "feed-1", articleId: "art-1", title: "Card One" }),
@@ -638,7 +638,7 @@ describe("SwipeFeedScreen", () => {
 	it("ignores a delayed swipe onDismiss when the swiped card is no longer active", async () => {
 		const artOneId = "01938e82-7c00-7a7b-9b10-000000000401";
 		const artTwoId = "01938e82-7c00-7a7b-9b10-000000000402";
-		render(SwipeFeedScreen, {
+		await render(SwipeFeedScreen, {
 			props: {
 				initialFeeds: [
 					makeFeed({ id: "feed-1", articleId: artOneId, title: "Card One" }),
@@ -700,7 +700,7 @@ describe("SwipeFeedScreen", () => {
 			og_image_proxy_url: "",
 		});
 
-		render(SwipeFeedScreen, {
+		await render(SwipeFeedScreen, {
 			props: {
 				initialFeeds: [
 					makeFeed({
@@ -746,7 +746,7 @@ describe("SwipeFeedScreen", () => {
 			.spyOn(document, "visibilityState", "get")
 			.mockReturnValue("hidden");
 		try {
-			render(SwipeFeedScreen, {
+			await render(SwipeFeedScreen, {
 				props: {
 					initialFeeds: [
 						makeFeed({
@@ -805,7 +805,7 @@ describe("SwipeFeedScreen", () => {
 			cap: 7,
 		});
 
-		const { unmount } = render(SwipeFeedScreen, {
+		const { unmount } = await render(SwipeFeedScreen, {
 			props: {
 				initialFeeds: [
 					makeFeed({
@@ -848,7 +848,7 @@ describe("SwipeFeedScreen", () => {
 		// Now queue and unmount immediately before commit rejects -> sets readTodayQueue.pendingNotice
 		vi.mocked(queueArticle).mockRejectedValueOnce(new Error("network down"));
 		await page.getByTestId("swipe-queue-button").click();
-		unmount();
+		await unmount();
 
 		await vi.waitFor(() =>
 			expect(readTodayQueue.pendingNotice).toContain("Unspecified Card"),

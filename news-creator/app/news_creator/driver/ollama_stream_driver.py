@@ -185,7 +185,7 @@ def _handle_inner_connection_error(
         )
         progress.connection_closed_gracefully = True
         return
-    logger.exception(
+    logger.error(
         "Connection closed before any data was received",
         extra={
             "error": str(conn_err),
@@ -193,6 +193,7 @@ def _handle_inner_connection_error(
             "url": progress.url,
             "model": progress.model,
         },
+        exc_info=conn_err,
     )
     raise conn_err
 
@@ -201,7 +202,7 @@ def _handle_outer_connection_error(
     conn_err: aiohttp.ClientConnectionError, progress: _StreamProgress
 ) -> None:
     if not progress.has_data:
-        logger.exception(
+        logger.error(
             "Connection error during streaming with no data received",
             extra={
                 "error": str(conn_err),
@@ -211,6 +212,7 @@ def _handle_outer_connection_error(
                 "url": progress.url,
                 "model": progress.model,
             },
+            exc_info=conn_err,
         )
         raise conn_err
     logger.warning(

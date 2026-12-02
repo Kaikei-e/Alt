@@ -52,14 +52,14 @@ describe("(app) +layout.svelte navigation loader", () => {
 
 	it("does not render SystemLoader when navigating is shallow", async () => {
 		mockNavigating.shallow = true;
-		const { container } = render(Layout, { props: { children } });
+		const { container } = await render(Layout, { props: { children } });
 
 		expect(container.querySelector('[data-testid="system-loader"]')).toBeNull();
 	});
 
 	it("renders SystemLoader when navigating is not shallow", async () => {
 		mockNavigating.shallow = false;
-		const { container } = render(Layout, { props: { children } });
+		const { container } = await render(Layout, { props: { children } });
 
 		expect(
 			container.querySelector('[data-testid="system-loader"]'),

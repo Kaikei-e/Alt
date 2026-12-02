@@ -401,6 +401,7 @@ export const activeJobInfoSchema = z
 		stage_index: z.number().int(),
 		stages_completed: z.array(z.string()),
 		genre_progress: z.record(
+			z.string(),
 			z
 				.object({
 					status: z.enum(["pending", "running", "succeeded", "failed"]),

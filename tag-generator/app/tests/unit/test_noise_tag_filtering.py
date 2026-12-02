@@ -199,7 +199,7 @@ NOISE_JAPANESE_TAGS = {
 class _CandidateGeneratingKeyBERT:
     """Deterministic KeyBERT test double matching KeyBERT v0.9.0 vectorizer/candidate precedence."""
 
-    def extract_keywords(  # noqa: PLR0913 - mirrors KeyBERT.extract_keywords signature
+    def extract_keywords(  # noqa: PLR0913, PLR0917 - mirrors KeyBERT.extract_keywords signature
         self,
         docs: str | list[str],
         candidates: list[str] | None = None,

@@ -6,8 +6,9 @@
  * (query_intent.go), so the wire text keeps it and this component is the one
  * place that decides what a person sees.
  */
-import { page } from "@vitest/browser/context";
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 
 import { parseMarkdown } from "#lib/utils/simpleMarkdown.js";
@@ -37,7 +38,7 @@ describe("ThreadEntry", () => {
 	});
 
 	it("shows the question alone and never the article id", async () => {
-		render(ThreadEntry, {
+		await render(ThreadEntry, {
 			props: { message: SCOPED_MESSAGE, role: "user" },
 		});
 
@@ -50,7 +51,7 @@ describe("ThreadEntry", () => {
 	});
 
 	it("keeps the article visible as its own scope card", async () => {
-		render(ThreadEntry, {
+		await render(ThreadEntry, {
 			props: { message: SCOPED_MESSAGE, role: "user" },
 		});
 
@@ -64,7 +65,7 @@ describe("ThreadEntry", () => {
 		resolveThumbnail.mockResolvedValue(PROXY_URL);
 		loadProxyImageDefault.mockResolvedValue({ status: "loaded" });
 
-		render(ThreadEntry, {
+		await render(ThreadEntry, {
 			props: { message: SCOPED_MESSAGE, role: "user" },
 		});
 
@@ -76,7 +77,7 @@ describe("ThreadEntry", () => {
 	});
 
 	it("keeps the card readable when no image can be had", async () => {
-		render(ThreadEntry, {
+		await render(ThreadEntry, {
 			props: { message: SCOPED_MESSAGE, role: "user" },
 		});
 
@@ -87,7 +88,7 @@ describe("ThreadEntry", () => {
 	});
 
 	it("leaves an unscoped question exactly as written", async () => {
-		render(ThreadEntry, {
+		await render(ThreadEntry, {
 			props: { message: "What changed today?", role: "user" },
 		});
 
@@ -103,7 +104,7 @@ describe("ThreadEntry", () => {
 	// The footer is the citation surface below 1280px — the width every phone
 	// reads at — so it is the one that meets an unsanitized url first.
 	it("never binds a javascript: citation url to an href", async () => {
-		render(ThreadEntry, {
+		await render(ThreadEntry, {
 			props: {
 				message: "answer",
 				role: "assistant",
@@ -118,7 +119,7 @@ describe("ThreadEntry", () => {
 	});
 
 	it("sends an article citation to the article, not to a dead relative url", async () => {
-		render(ThreadEntry, {
+		await render(ThreadEntry, {
 			props: {
 				message: "answer",
 				role: "assistant",
@@ -140,7 +141,7 @@ describe("ThreadEntry", () => {
 	});
 
 	it("still links a legacy citation that carries only a url", async () => {
-		render(ThreadEntry, {
+		await render(ThreadEntry, {
 			props: {
 				message: "answer",
 				role: "assistant",
@@ -154,7 +155,7 @@ describe("ThreadEntry", () => {
 	});
 
 	it("renders an assistant turn as prose with its byline", async () => {
-		render(ThreadEntry, {
+		await render(ThreadEntry, {
 			props: {
 				message: "**Bold** answer",
 				role: "assistant",
@@ -175,7 +176,7 @@ describe("ThreadEntry", () => {
 		// output of one parseMarkdown pass over the whole message.
 		const message =
 			"# Heading\n\nFirst paragraph with **bold** text.\n\n```\nconst a = 1;\n```\n\n- item one\n- item two";
-		render(ThreadEntry, {
+		await render(ThreadEntry, {
 			props: { message, role: "assistant" },
 		});
 
@@ -193,7 +194,7 @@ describe("ThreadEntry", () => {
 	// that are already finished. `{@html}` rebuilds its whole subtree whenever
 	// its string changes, so the settled prefix has to be its own island.
 	it("does not re-create the settled blocks when the tail grows", async () => {
-		const { rerender } = render(ThreadEntry, {
+		const { rerender } = await render(ThreadEntry, {
 			props: {
 				message: "First paragraph, fully settled.\n\nSecond para str",
 				role: "assistant",
@@ -217,7 +218,7 @@ describe("ThreadEntry", () => {
 	});
 
 	it("marks the prose aria-busy while streaming and clears it when done", async () => {
-		const { rerender } = render(ThreadEntry, {
+		const { rerender } = await render(ThreadEntry, {
 			props: {
 				message: "Still being written",
 				role: "assistant",

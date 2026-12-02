@@ -116,13 +116,14 @@ export const fullCursorPageSchema = z
  * The viewed / favorites form. `has_more` is asserted absent rather than
  * merely optional: making it optional would let the two shapes silently
  * converge or diverge without the suite noticing, which is the whole thing
- * this pair of schemas exists to prevent.
+ * this pair of schemas exists to prevent. zod 4 needs `.optional()` to accept
+ * the missing key; `z.undefined()` still rejects every value it could carry.
  */
 export const dataOnlyCursorPageSchema = z
 	.object({
 		data: z.array(z.unknown()).nullable(),
 		next_cursor: z.string().nullable().optional(),
-		has_more: z.undefined(),
+		has_more: z.undefined().optional(),
 	})
 	.passthrough();
 

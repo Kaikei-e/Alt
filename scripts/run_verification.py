@@ -8,7 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).absolute().parent))
 
 # 検証スクリプトをインポートして実行
-from compute_recap_coverage import main  # noqa: I001 -- sys.path updated above to locate sibling module
+from compute_recap_coverage import main  # sys.path updated above to locate sibling module
 
 if __name__ == "__main__":
     # Prepend --verify while preserving any user-supplied args.

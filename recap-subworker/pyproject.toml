@@ -6,21 +6,21 @@ requires-python = ">=3.14"
 readme = "README.md"
 authors = [{ name = "Alt Engineering" }]
 dependencies = [
-  "fastapi>=0.115.12",
-  "uvicorn[standard]>=0.32.0",
-  "gunicorn>=22.0.0",
-  "pydantic>=2.9.0",
-  "pydantic-settings>=2.3.0",
-  "orjson>=3.11.6",
-  "prometheus-fastapi-instrumentator>=8.0.0",
-  "opentelemetry-sdk>=1.45.2",
-  "opentelemetry-exporter-otlp-proto-http>=1.45.2",
-  "opentelemetry-instrumentation-logging>=0.66b2",
-  "fastjsonschema==2.21.2",
-  "sentence-transformers>=5.3.0",
-  "pyyaml>=6.0.1",
-  "sentencepiece>=0.2.0",
-  "numpy>=2.0.0",
+  "fastapi>=0.165.0",
+  "uvicorn[standard]>=0.55.0",
+  "gunicorn>=27.0.1",
+  "pydantic>=2.14.4",
+  "pydantic-settings>=2.16.3",
+  "orjson>=3.13.0",
+  "prometheus-fastapi-instrumentator>=8.1.0",
+  "opentelemetry-sdk>=1.45.3",
+  "opentelemetry-exporter-otlp-proto-http>=1.45.3",
+  "opentelemetry-instrumentation-logging>=0.66b3",
+  "fastjsonschema>=2.22.3",
+  "sentence-transformers>=6.3.0",
+  "pyyaml>=6.0.4",
+  "sentencepiece>=0.2.3",
+  "numpy>=2.5.5",
   # Pinned to the trained minor of the shipped genre_classifier joblib
   # artefacts (data/genre_classifier_ja.meta.json: sklearn_version 1.8.0).
   # recap_subworker.services.classifier._guard_metadata_against_runtime
@@ -28,51 +28,54 @@ dependencies = [
   # bump this only together with retraining the artefacts.
   "scikit-learn>=1.8.0,<1.9.0",
   "scikit-optimize>=0.10.2",
-  "pandas>=2.2.2",
-  "umap-learn>=0.5.6",
-  "scipy>=1.13.1",
-  "hdbscan>=0.8.41",
-  "optuna>=3.6.0",
-  "structlog>=24.2.0",
-  "sqlalchemy>=2.0.30",
-  "asyncpg>=0.29.0",
-  "httpx>=0.27.0",
+  "pandas>=3.1.2",
+  "umap-learn>=0.6.0",
+  "scipy>=1.18.1",
+  "hdbscan>=0.8.44",
+  "optuna>=5.1.0",
+  "structlog>=26.1.0",
+  "sqlalchemy[asyncio]>=2.1.9",
+  "asyncpg>=0.32.0",
+  "httpx>=0.29.0",
   # In-process step-ca enrollment (Wave 4): JWE unwrap of the subject JWK + CSR.
-  "cryptography>=44.0.0,<51",
-  "jwcrypto>=1.5.6,<2",
+  "cryptography>=51.0.0,<52",
+  "jwcrypto>=1.6.2,<2",
   # >=3.10.4: CVE-2026-109956 WekaClassifier model path bypass, on top of
   # CVE-2026-79675 Stanford JVM argument injection and the 3.10.x batch.
   "nltk>=3.10.4",
-  "spacy>=3.7.5",
-  "janome>=0.5.0",
-  "xxhash>=3.4.1",
-  "statsmodels>=0.14.2",
-  "trafilatura>=1.10.0",
+  "spacy>=3.8.18",
+  "janome>=0.5.2",
+  "xxhash>=4.1.0",
+  "statsmodels>=0.15.0",
+  "trafilatura>=2.4.0",
   # 0.6.11 is the first release with pyo3 0.27 + Python 3.14 wheels.
   # 0.6.10 caps at cp310 and its source build pulls pyo3 0.23, which
   # rejects interpreters >= 3.14. Keep the floor here so uv can't
   # drift back down to 0.6.10 on a lock refresh.
-  "sudachipy>=0.6.11",
-  "sudachidict-core>=20240409",
-  "transformers>=5.0.0",
-  "torch>=2.3.0",
-  "fugashi>=1.3.2",
+  # The shipped TF-IDF vectorizer was fitted on Sudachi Mode C tokens from this
+  # analyzer + dictionary pair and the startup guard does not check them, so a
+  # bump silently shifts features; move them only together with retraining.
+  "sudachipy>=0.6.11,<0.7",
+  "sudachidict-core==20260428",
+  "transformers>=5.17.0",
+  "torch>=2.15.0",
+  "fugashi>=1.5.2",
   "unidic-lite>=1.0.8",
-  "deepeval>=0.21.0",
+  "deepeval>=4.3.7",
   # gensim 4.4.0 has C extensions incompatible with Python 3.14 (PyLongObject ABI change)
   # Usage is optional (try/except in services/coherence.py) — re-add when gensim releases 3.14 wheels
   # "gensim>=4.3.0",
-  "faiss-cpu>=1.7.4",
-  "tbb>=2022.0",
+  "faiss-cpu>=1.16.0",
+  "tbb>=2023.2.0",
 ]
 
 [project.optional-dependencies]
-distill = ["sentence-transformers>=5.3.0"]
-onnx = ["onnxruntime>=1.19.0", "onnxruntime-tools>=1.7.0"]
+distill = ["sentence-transformers>=6.3.0"]
+onnx = ["onnxruntime>=1.32.0", "onnxruntime-tools>=1.7.0"]
 train = [
-  "cleanlab>=2.6.6",
-  "datasets>=3.0.0",
-  "imbalanced-learn>=0.12.3",
+  "cleanlab>=2.9.0",
+  "datasets>=5.0.1",
+  "imbalanced-learn>=0.14.2",
 ]
 eval = [
   "bert-score>=0.3.13",
@@ -104,13 +107,13 @@ packages = ["recap_subworker"]
 
 [dependency-groups]
 dev = [
-  "pytest>=9.0.3",
-  "pytest-asyncio>=0.24.0",
-  "pytest-cov>=5.0.0",
-  "pyrefly>=0.42.0",
-  "ruff>=0.6.0",
-  "pact-python>=3.2.1",
-  "uvicorn>=0.32.0",
+  "pytest>=9.2.0",
+  "pytest-asyncio>=1.5.0",
+  "pytest-cov>=7.1.0",
+  "pyrefly>=1.5.1",
+  "ruff>=0.17.6",
+  "pact-python>=4.2.0",
+  "uvicorn>=0.55.0",
 ]
 
 [tool.ruff]

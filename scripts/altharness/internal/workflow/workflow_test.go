@@ -253,8 +253,6 @@ func TestDirectLintAndAllowed(t *testing.T) {
       - run: cargo test --locked
       - run: deno test --allow-all tests/
       - run: buf build --exclude-source-info -o out.binpb
-      - run: python3 scripts/tests/test-compose-image-audit.py
-      - run: python3 scripts/tests/test-kisage-env.py
       - uses: actions/cache@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
         with:
           path: ~/.cache
@@ -288,6 +286,50 @@ func TestDirectLintAndAllowed(t *testing.T) {
 		if !containsAll(checkWorkflowDoc("sample.yaml", doc), "scripts/lint/run.sh") {
 			t.Fatalf("expected lint-action error for %s", uses)
 		}
+	}
+}
+
+func TestDirectSelfTestInvocations(t *testing.T) {
+	t.Parallel()
+	forbidden := []string{
+		"python3 e2e/playwright/_lib/ci-matrix.test.py",
+		"node e2e/playwright/_lib/search-auth.test.cjs",
+		"python3 -m unittest discover -s tests/scripts -p 'test_apparmor_profile.py' -v",
+		"bash tests/scripts/test_deploy.sh",
+		"./scripts/tests/test-pact-check-filter.sh",
+		"python3 -m pytest -q scripts/tests/test-pact-artifacts.py",
+		"python3 scripts/tests/test-observability-drift-check.py",
+		"python3 scripts/tests/test-compose-image-audit.py",
+		"uv run python scripts/tests/test-kisage-env.py",
+		"env FOO=1 python3 -W error scripts/tests/test-kisage-env.py",
+		".venv/bin/pytest tests/contract/test_consumer.py",
+	}
+	for _, cmd := range forbidden {
+		doc, err := parseYAML(baseWorkflowYAML("      - run: " + yamlQuote(cmd) + "\n"))
+		if err != nil {
+			t.Fatalf("parse %q: %v", cmd, err)
+		}
+		if !containsAll(checkWorkflowDoc("sample.yaml", doc), "self-test", "scripts/lint/run.sh") {
+			t.Fatalf("expected self-test error for %q", cmd)
+		}
+	}
+	allowed := baseWorkflowYAML(`      - run: go test ./...
+      - run: cargo test --locked
+      - run: deno test --allow-all tests/
+      - run: bun test src/test/contracts/
+      - run: .venv/bin/pytest --noconftest tests/contract/ -v --no-cov
+      - run: uv run --python "3.14" pytest tests/contract/ -v --no-cov
+      - run: npx playwright test --project=auth
+      - run: bash "e2e/playwright/${SUITE}/run.sh"
+      - run: python3 e2e/playwright/_lib/build-images.py --images "$IMAGES"
+      - run: echo "python3 scripts/tests/test-kisage-env.py failed"
+`)
+	doc, err := parseYAML(allowed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if errs := checkWorkflowDoc("sample.yaml", doc); len(errs) != 0 {
+		t.Fatalf("allowed: %#v", errs)
 	}
 }
 
@@ -501,7 +543,7 @@ func TestRepoMatchesCleanContract(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("run code %d\nstderr:\n%s", code, stderr.String())
 	}
-	want := "OK: no forbidden triggers, GitHub-hosted labels only, permissions declared, checkouts credential-free, no untrusted context in run bodies, every action SHA-pinned, path filters resolve (rule 8) and match own and called reusable workflows (rule 11), every container/service image digest-pinned, job timeouts declared, and swallowed failures carry reasons (rule 12).\nOK: client vitest project is run by .github/workflows/alt-frontend-sv-unit-test.yaml::component-test.\n"
+	want := "OK: no forbidden triggers, GitHub-hosted labels only, permissions declared, checkouts credential-free, no untrusted context in run bodies, every action SHA-pinned, path filters resolve (rule 8) and match own and called reusable workflows (rule 11), every container/service image digest-pinned, job timeouts declared, swallowed failures carry reasons (rule 12), and repo self-tests run through lint targets (rule 13).\nOK: client vitest project is run by .github/workflows/alt-frontend-sv-unit-test.yaml::component-test.\n"
 	if stdout.String() != want {
 		t.Fatalf("stdout:\n%s", stdout.String())
 	}

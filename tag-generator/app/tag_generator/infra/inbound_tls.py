@@ -378,7 +378,7 @@ async def watch_inbound_cert_rotation(
             reloader.maybe_reload()
         except asyncio.CancelledError:
             raise
-        except Exception:  # noqa: BLE001 — watcher must survive transient filesystem hiccups
+        except Exception:  # watcher must survive transient filesystem hiccups
             _logger.warning("inbound_tls_cert_rotation_iteration_failed", exc_info=True)
             continue
 

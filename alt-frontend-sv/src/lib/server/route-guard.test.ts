@@ -22,14 +22,12 @@ describe("route-guard", () => {
 			expect(isPublicRoute(pathname)).toBe(true);
 		});
 
-		it.each([
-			"/feeds",
-			"/desktop/feeds",
-			"/api/articles",
-			"/mobile/recap",
-		])("should return false for protected route: %s", (pathname) => {
-			expect(isPublicRoute(pathname)).toBe(false);
-		});
+		it.each(["/feeds", "/desktop/feeds", "/api/articles", "/mobile/recap"])(
+			"should return false for protected route: %s",
+			(pathname) => {
+				expect(isPublicRoute(pathname)).toBe(false);
+			},
+		);
 
 		it.each([
 			// These protected API paths share a trailing path segment with a
@@ -40,9 +38,12 @@ describe("route-guard", () => {
 			"/api/admin/knowledge-home/health",
 			"/api/admin/knowledge-home/error",
 			"/api/v1/dashboard/test",
-		])("should return false for protected route sharing a path segment with a public route: %s", (pathname) => {
-			expect(isPublicRoute(pathname)).toBe(false);
-		});
+		])(
+			"should return false for protected route sharing a path segment with a public route: %s",
+			(pathname) => {
+				expect(isPublicRoute(pathname)).toBe(false);
+			},
+		);
 	});
 
 	describe("isApiRoute", () => {

@@ -141,7 +141,7 @@ export const openApiSchema = z
 		info: z
 			.object({ title: z.string().min(1), version: z.string().min(1) })
 			.passthrough(),
-		paths: z.record(z.record(z.unknown())),
+		paths: z.record(z.string(), z.record(z.string(), z.unknown())),
 	})
 	.passthrough();
 

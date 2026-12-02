@@ -151,7 +151,7 @@ export class BrowserManager {
     const gotoPromise = page.goto(url, { waitUntil: "networkidle2" });
     gotoPromise.catch(() => {});
 
-    let navigationTimer: number | undefined;
+    let navigationTimer: ReturnType<typeof setTimeout> | undefined;
     const timeoutPromise = new Promise<never>((_, reject) => {
       navigationTimer = setTimeout(() => {
         reject(new Error(`Navigation timeout after ${timeout}ms: ${url}`));
@@ -171,7 +171,7 @@ export class BrowserManager {
       });
       selectorPromise.catch(() => {});
 
-      let selectorTimer: number | undefined;
+      let selectorTimer: ReturnType<typeof setTimeout> | undefined;
       const selectorTimeoutPromise = new Promise<never>((_, reject) => {
         selectorTimer = setTimeout(
           () => reject(new Error(`Selector timeout: ${options.waitFor}`)),

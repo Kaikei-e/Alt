@@ -509,7 +509,7 @@ def provider_url() -> tuple[str, int]:
         try:
             urllib.request.urlopen(f"{base_url}/openapi.json")  # nosec B310  # noqa: S310 - local test provider health poll over http://127.0.0.1
             break
-        except (urllib.error.URLError, OSError, http.client.HTTPException):
+        except urllib.error.URLError, OSError, http.client.HTTPException:
             time.sleep(0.05)
     else:
         pytest.fail("Provider server did not start")

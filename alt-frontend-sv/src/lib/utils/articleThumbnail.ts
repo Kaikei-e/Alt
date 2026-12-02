@@ -69,7 +69,7 @@ export function createArticleThumbnailResolver(
 			return Promise.resolve(settled.get(articleId) ?? null);
 		}
 		const pending = inFlight.get(articleId);
-		if (pending) return pending;
+		if (pending !== undefined) return pending;
 
 		const promise = lookup(articleId, sourceUrl)
 			.then((url) => {

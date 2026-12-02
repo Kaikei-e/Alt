@@ -109,7 +109,7 @@ describe("/feeds/tag-trail page", () => {
 		});
 
 		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
-		const { container } = render(Page, {
+		const { container } = await render(Page, {
 			props: {
 				data: {
 					initialFeed: {
@@ -134,7 +134,7 @@ describe("/feeds/tag-trail page", () => {
 
 	it("preserves trail hops and loaded articles across 393x851 <-> 851x393 viewport rotation", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		render(Page, { props: { data: { initialFeed: INITIAL_FEED } } });
+		await render(Page, { props: { data: { initialFeed: INITIAL_FEED } } });
 		await settle(300);
 
 		await page.getByRole("button", { name: "AI" }).click();
@@ -175,7 +175,7 @@ describe("/feeds/tag-trail page", () => {
 		fetchRandomFeedMock.mockRejectedValueOnce(new Error("RPC error"));
 
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		render(Page, { props: { data: { initialFeed: INITIAL_FEED } } });
+		await render(Page, { props: { data: { initialFeed: INITIAL_FEED } } });
 		await settle(250);
 
 		await page
@@ -192,7 +192,7 @@ describe("/feeds/tag-trail page", () => {
 		vi.useFakeTimers();
 
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		render(Page, {
+		await render(Page, {
 			props: {
 				data: {
 					initialFeed: {
@@ -215,7 +215,7 @@ describe("/feeds/tag-trail page", () => {
 
 	it("opens the unified reader overlay from desktop and mobile tag-trail article cards", async () => {
 		await page.viewport(1280, 800);
-		render(Page, { props: { data: { initialFeed: INITIAL_FEED } } });
+		await render(Page, { props: { data: { initialFeed: INITIAL_FEED } } });
 		await settle(250);
 
 		await page.getByRole("button", { name: "AI" }).click();

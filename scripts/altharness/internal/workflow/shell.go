@@ -10,7 +10,13 @@ var (
 	pythonBinRE    = regexp.MustCompile(`^python(?:\d+(?:\.\d+)*)?$`)
 	envAssignRE    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=.*$`)
 	composeAuditRE = regexp.MustCompile(`^compose-.*-audit\.py$`)
+	selfTestRE     = regexp.MustCompile(`^(?:test[-_][A-Za-z0-9_.-]*\.(?:py|sh)|[A-Za-z0-9_.-]+(?:\.test\.(?:py|sh|js|cjs|mjs|ts)|_test\.(?:py|sh)))$`)
 )
+
+var nodeValueFlags = map[string]struct{}{
+	"-r": {}, "--require": {}, "--import": {}, "--loader": {}, "--experimental-loader": {},
+	"-C": {}, "--conditions": {}, "--env-file": {},
+}
 
 var shellLeadPrefixes = map[string]struct{}{
 	"if": {}, "then": {}, "elif": {}, "else": {}, "do": {}, "while": {}, "until": {},
@@ -72,6 +78,124 @@ func findDirectLintInvocations(runBody string) []string {
 		found = append(found, hit)
 	}
 	return found
+}
+
+// findDirectSelfTestInvocations returns the repository self-test files a run
+// body executes itself. Directory-level suite runners (go test ./..., pytest
+// tests/contract/) are not self-tests: developers run those same commands.
+func findDirectSelfTestInvocations(runBody string) []string {
+	normalized := strings.ReplaceAll(runBody, "\\\n", " ")
+	var found []string
+	seen := map[string]struct{}{}
+	for _, seg := range extractShellSegments(normalized) {
+		if detectDirectLintCommand(seg) != "" {
+			continue
+		}
+		hit := detectDirectSelfTest(seg)
+		if hit == "" {
+			continue
+		}
+		if _, ok := seen[hit]; ok {
+			continue
+		}
+		seen[hit] = struct{}{}
+		found = append(found, hit)
+	}
+	return found
+}
+
+func isSelfTestFile(target string) bool {
+	return selfTestRE.MatchString(path.Base(target))
+}
+
+func firstSelfTestArg(args []string) string {
+	for _, arg := range args {
+		if !strings.HasPrefix(arg, "-") && isSelfTestFile(arg) {
+			return arg
+		}
+	}
+	return ""
+}
+
+func selfTestIfFile(target string, ok bool) string {
+	if ok && isSelfTestFile(target) {
+		return target
+	}
+	return ""
+}
+
+func detectDirectSelfTest(tokens []string) string {
+	core := stripShellPrefixes(tokens)
+	if len(core) == 0 {
+		return ""
+	}
+	cmd, args := core[0], core[1:]
+	if strings.Contains(cmd, "/") && isSelfTestFile(cmd) {
+		return cmd
+	}
+	base := path.Base(cmd)
+	switch {
+	case base == "uv":
+		sub, rest, ok := firstPositional(args, nil)
+		if ok && sub == "run" {
+			if inner, innerRest, ok := firstPositional(rest, uvRunValueFlags); ok && inner != "" {
+				return detectDirectSelfTest(append([]string{inner}, innerRest...))
+			}
+		}
+		return ""
+	case base == "pytest":
+		return firstSelfTestArg(args)
+	case pythonBinRE.MatchString(base):
+		return pythonSelfTest(args)
+	case base == "bash" || base == "sh":
+		for i := 0; i < len(args); i++ {
+			switch arg := args[i]; {
+			case arg == "-c":
+				return ""
+			case arg == "-o" || arg == "+o":
+				i++
+			case strings.HasPrefix(arg, "-") || strings.HasPrefix(arg, "+"):
+			default:
+				return selfTestIfFile(arg, true)
+			}
+		}
+		return ""
+	case base == "node":
+		for _, arg := range args {
+			if arg == "-e" || arg == "--eval" || arg == "-p" || arg == "--print" {
+				return ""
+			}
+		}
+		script, _, ok := firstPositional(args, nodeValueFlags)
+		return selfTestIfFile(script, ok)
+	case base == "deno" || base == "bun":
+		sub, rest, ok := firstPositional(args, nil)
+		if ok && (sub == "run" || sub == "test") {
+			sub, _, ok = firstPositional(rest, nil)
+		}
+		return selfTestIfFile(sub, ok)
+	}
+	return ""
+}
+
+func pythonSelfTest(args []string) string {
+	for i := 0; i < len(args); i++ {
+		switch arg := args[i]; {
+		case arg == "-c":
+			return ""
+		case arg == "-m":
+			if i+1 < len(args) && (args[i+1] == "pytest" || args[i+1] == "unittest") {
+				return firstSelfTestArg(args[i+2:])
+			}
+			return ""
+		case arg == "-W" || arg == "-X" || arg == "-Q":
+			i++
+		case strings.HasPrefix(arg, "-"):
+		default:
+			return selfTestIfFile(arg, true)
+		}
+	}
+	return ""
 }
 
 func extractShellSegments(script string) [][]string {

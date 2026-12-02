@@ -206,7 +206,7 @@ class ClassificationRunner:
                     "classification process pool shutdown complete",
                     elapsed_seconds=elapsed,
                 )
-        except Exception as exc:  # noqa: BLE001 - best-effort pool shutdown; must not raise
+        except Exception as exc:  # best-effort pool shutdown; must not raise
             logger.warning(
                 "error during classification process pool shutdown",
                 error=str(exc),

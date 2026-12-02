@@ -44,7 +44,7 @@ function renderModal(overrides: Record<string, unknown> = {}) {
 
 describe("LensModal", () => {
 	it("renders sources instead of feed UUID input", async () => {
-		renderModal();
+		await renderModal();
 
 		await expect
 			.element(page.getByText("Save current view"))
@@ -54,24 +54,24 @@ describe("LensModal", () => {
 	});
 
 	it("displays required asterisk on Name field", async () => {
-		renderModal();
+		await renderModal();
 		await expect.element(page.getByText("*")).toBeInTheDocument();
 	});
 
 	it("displays (optional) labels on non-required fields", async () => {
-		renderModal();
+		await renderModal();
 		const optionalLabels = page.getByText("(optional)");
 		// Description, Search query, Tags, Sources, Recent window = 5 optional fields
 		await expect.element(optionalLabels.first()).toBeInTheDocument();
 	});
 
 	it("renders filter criteria section separator", async () => {
-		renderModal();
+		await renderModal();
 		await expect.element(page.getByText(/Filter criteria/)).toBeInTheDocument();
 	});
 
 	it("renders TagCombobox for tag selection", async () => {
-		renderModal();
+		await renderModal();
 		await expect
 			.element(page.getByPlaceholder("Search or add tags..."))
 			.toBeInTheDocument();
