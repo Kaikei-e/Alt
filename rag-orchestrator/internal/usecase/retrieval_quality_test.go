@@ -479,3 +479,42 @@ func TestAssess_RerankScoreKind_IsStillJudged(t *testing.T) {
 	}
 	assert.Equal(t, QualityInsufficient, assessor.Assess(contexts))
 }
+
+// TestAssess_ScoreKindUnknown_DoesNotReturnGood pins that
+// ScoreKindUnknown (such as the uniform 1.0 placeholder assigned to unranked
+// article chunks) is an uncalibrated space and must never return QualityGood,
+// which previously suppressed article_plus_global augmentation.
+func TestAssess_ScoreKindUnknown_DoesNotReturnGood(t *testing.T) {
+	assessor := NewRetrievalQualityAssessor(0.5, 0.25, 1)
+	contexts := []ContextItem{
+		{ChunkID: uuid.New(), Score: 1.0, ScoreKind: domain.ScoreKindUnknown, Title: "Example Strait Liveblog", ChunkText: "Placeholder chunk 0."},
+		{ChunkID: uuid.New(), Score: 1.0, ScoreKind: domain.ScoreKindUnknown, Title: "Example Strait Liveblog", ChunkText: "Placeholder chunk 1."},
+		{ChunkID: uuid.New(), Score: 1.0, ScoreKind: domain.ScoreKindUnknown, Title: "Example Strait Liveblog", ChunkText: "Placeholder chunk 2."},
+	}
+	verdict := assessor.Assess(contexts)
+	assert.NotEqual(t, QualityGood, verdict, "ScoreKindUnknown must not be averaged into QualityGood")
+	assert.Equal(t, QualityMarginal, verdict)
+
+	intentVerdict := assessor.AssessWithIntent(contexts, IntentArticleScoped, "第12条の通行料上限は？")
+	assert.NotEqual(t, QualityGood, intentVerdict, "AssessWithIntent on ScoreKindUnknown must not return QualityGood")
+	assert.Equal(t, QualityMarginal, intentVerdict)
+}
+
+// TestAssess_ScoreKindVector_DoesNotReturnGood pins that
+// cosine similarity from embedding lookup is uncalibrated for cross-encoder
+// thresholds and must not return QualityGood.
+func TestAssess_ScoreKindVector_DoesNotReturnGood(t *testing.T) {
+	assessor := NewRetrievalQualityAssessor(0.5, 0.25, 1)
+	contexts := []ContextItem{
+		{ChunkID: uuid.New(), Score: 0.95, ScoreKind: domain.ScoreKindVector, Title: "Example Strait Liveblog", ChunkText: "Vector chunk 0."},
+		{ChunkID: uuid.New(), Score: 0.92, ScoreKind: domain.ScoreKindVector, Title: "Example Strait Liveblog", ChunkText: "Vector chunk 1."},
+		{ChunkID: uuid.New(), Score: 0.89, ScoreKind: domain.ScoreKindVector, Title: "Example Strait Liveblog", ChunkText: "Vector chunk 2."},
+	}
+	verdict := assessor.Assess(contexts)
+	assert.NotEqual(t, QualityGood, verdict, "ScoreKindVector must not return QualityGood")
+	assert.Equal(t, QualityMarginal, verdict)
+
+	intentVerdict := assessor.AssessWithIntent(contexts, IntentArticleScoped, "第12条の通行料上限は？")
+	assert.NotEqual(t, QualityGood, intentVerdict)
+	assert.Equal(t, QualityMarginal, intentVerdict)
+}
