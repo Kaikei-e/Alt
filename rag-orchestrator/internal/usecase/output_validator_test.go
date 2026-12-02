@@ -1,6 +1,10 @@
 package usecase_test
 
 import (
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -533,4 +537,197 @@ func TestAssessAnswerQuality_ContextInsufficiencyDisclaimer_FlagsDisclaimer(t *t
 		[]string{"物流 混乱 原因"},
 	)
 	assert.Contains(t, flags, "context_insufficiency_disclaimer")
+}
+
+// --- Inline citation reconciliation ---
+
+func makeSyntheticContexts(n int) []usecase.ContextItem {
+	articleID := uuid.New().String()
+	contexts := make([]usecase.ContextItem, n)
+	for i := 0; i < n; i++ {
+		contexts[i] = usecase.ContextItem{
+			ChunkID:     uuid.New(),
+			ChunkText:   fmt.Sprintf("Synthetic chunk %d body.", i+1),
+			URL:         "https://example.test/articles/synthetic-report",
+			Title:       "Synthetic Report",
+			ArticleID:   articleID,
+			PublishedAt: "2026-05-26T10:00:00Z",
+		}
+	}
+	return contexts
+}
+
+// resolveCitationIndices maps each returned LLMCitation.ChunkID to its 1-based
+// context index (accepting either a 1-based integer string or a ChunkID UUID).
+func resolveCitationIndices(t *testing.T, citations []usecase.LLMCitation, contexts []usecase.ContextItem) []int {
+	t.Helper()
+	uuidToIdx := make(map[string]int, len(contexts))
+	for i, ctx := range contexts {
+		uuidToIdx[ctx.ChunkID.String()] = i + 1
+	}
+
+	indices := make([]int, 0, len(citations))
+	for _, cite := range citations {
+		if idx, ok := uuidToIdx[cite.ChunkID]; ok {
+			indices = append(indices, idx)
+			continue
+		}
+		idx, err := strconv.Atoi(cite.ChunkID)
+		require.NoError(t, err, "citation chunk_id %q must be a valid context UUID or 1-based index", cite.ChunkID)
+		require.GreaterOrEqual(t, idx, 1, "citation index must be >= 1")
+		require.LessOrEqual(t, idx, len(contexts), "citation index must be <= len(contexts)")
+		indices = append(indices, idx)
+	}
+	return indices
+}
+
+func TestOutputValidator_Validate_InlineCitationReconciliation(t *testing.T) {
+	validator := usecase.NewOutputValidator(0)
+
+	tests := []struct {
+		name            string
+		numContexts     int
+		answer          string
+		buildCitations  func(contexts []usecase.ContextItem) []usecase.LLMCitation
+		expectedAnswer  string
+		expectedIndices []int
+	}{
+		{
+			name:        "adds missing valid single inline marker in Japanese prose",
+			numContexts: 3,
+			answer:      "この記事の要点は公開手順の見直しです[1]。さらに検証体制も更新されました[3]。",
+			buildCitations: func(_ []usecase.ContextItem) []usecase.LLMCitation {
+				return []usecase.LLMCitation{{ChunkID: "1", Reason: "main"}}
+			},
+			expectedAnswer:  "この記事の要点は公開手順の見直しです[1]。さらに検証体制も更新されました[3]。",
+			expectedIndices: []int{1, 3},
+		},
+		{
+			name:        "expands comma-separated markers with and without spaces and adjacent brackets",
+			numContexts: 5,
+			answer:      "前段の議論[1, 2]と補足[3,4]に加え、最終結論[4][5]が示されています。",
+			buildCitations: func(_ []usecase.ContextItem) []usecase.LLMCitation {
+				return nil
+			},
+			expectedAnswer:  "前段の議論[1, 2]と補足[3,4]に加え、最終結論[4][5]が示されています。",
+			expectedIndices: []int{1, 2, 3, 4, 5},
+		},
+		{
+			name:        "does not duplicate chunk already cited by UUID ChunkID",
+			numContexts: 3,
+			answer:      "導入部[1]と後半の分析[2]を参照した[1]。",
+			buildCitations: func(contexts []usecase.ContextItem) []usecase.LLMCitation {
+				return []usecase.LLMCitation{{ChunkID: contexts[0].ChunkID.String(), Reason: "uuid cite"}}
+			},
+			expectedAnswer:  "導入部[1]と後半の分析[2]を参照した[1]。",
+			expectedIndices: []int{1, 2},
+		},
+		{
+			name:        "prunes out-of-range index from mixed bracket while keeping valid index and numbering",
+			numContexts: 5,
+			answer:      "根拠は複数あります[1, 12]。また別節でも言及されています[12, 4]。",
+			buildCitations: func(_ []usecase.ContextItem) []usecase.LLMCitation {
+				return []usecase.LLMCitation{{ChunkID: "1", Reason: "valid"}}
+			},
+			expectedAnswer:  "根拠は複数あります[1]。また別節でも言及されています[4]。",
+			expectedIndices: []int{1, 4},
+		},
+		{
+			name:        "removes all-invalid markers before Japanese punctuation without extra space",
+			numContexts: 3,
+			answer:      "第1の主張 [12]。第2の主張 [99]、さらに第3の主張[0]と根拠[1]。",
+			buildCitations: func(_ []usecase.ContextItem) []usecase.LLMCitation {
+				return []usecase.LLMCitation{{ChunkID: "1", Reason: "valid"}}
+			},
+			expectedAnswer:  "第1の主張。第2の主張、さらに第3の主張と根拠[1]。",
+			expectedIndices: []int{1},
+		},
+		{
+			name:        "removes all-invalid markers in ASCII prose without double spaces or space before punctuation",
+			numContexts: 3,
+			answer:      "The service [12] restarted [99]. Also [12, 13], check [2]!",
+			buildCitations: func(_ []usecase.ContextItem) []usecase.LLMCitation {
+				return []usecase.LLMCitation{{ChunkID: "2", Reason: "valid"}}
+			},
+			expectedAnswer:  "The service restarted. Also, check [2]!",
+			expectedIndices: []int{2},
+		},
+		{
+			name:        "removes adjacent all-invalid markers cleanly",
+			numContexts: 3,
+			answer:      "確認結果 [12][13]。次の点 [2]。",
+			buildCitations: func(_ []usecase.ContextItem) []usecase.LLMCitation {
+				return nil
+			},
+			expectedAnswer:  "確認結果。次の点 [2]。",
+			expectedIndices: []int{2},
+		},
+		{
+			name:        "preserves non-citation brackets, markdown links, inline code, and fenced code blocks",
+			numContexts: 3,
+			answer:      "注記[Note]と[TODO]および[詳細](https://example.test/doc)と[99](https://example.test/link)を残す。コード内の `items[12]` と `[99]` も残す。\n```go\nv := arr[12]\n```\n本文の有効な引用[2]と範囲外 [12]。",
+			buildCitations: func(_ []usecase.ContextItem) []usecase.LLMCitation {
+				return nil
+			},
+			expectedAnswer:  "注記[Note]と[TODO]および[詳細](https://example.test/doc)と[99](https://example.test/link)を残す。コード内の `items[12]` と `[99]` も残す。\n```go\nv := arr[12]\n```\n本文の有効な引用[2]と範囲外。",
+			expectedIndices: []int{2},
+		},
+		{
+			name:        "preserves original numbering when lower indices are absent",
+			numContexts: 9,
+			answer:      "後半の要点[4, 7]と結論[9]。",
+			buildCitations: func(_ []usecase.ContextItem) []usecase.LLMCitation {
+				return []usecase.LLMCitation{{ChunkID: "4", Reason: "mid"}}
+			},
+			expectedAnswer:  "後半の要点[4, 7]と結論[9]。",
+			expectedIndices: []int{4, 7, 9},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			contexts := makeSyntheticContexts(tt.numContexts)
+			payload := struct {
+				Answer    string                `json:"answer"`
+				Citations []usecase.LLMCitation `json:"citations"`
+				Fallback  bool                  `json:"fallback"`
+				Reason    string                `json:"reason"`
+			}{
+				Answer:    tt.answer,
+				Citations: tt.buildCitations(contexts),
+				Fallback:  false,
+				Reason:    "",
+			}
+			rawBytes, err := json.Marshal(payload)
+			require.NoError(t, err)
+
+			result, err := validator.Validate(string(rawBytes), contexts)
+			require.NoError(t, err)
+			assert.Equal(t, tt.expectedAnswer, result.Answer)
+
+			gotIndices := resolveCitationIndices(t, result.Citations, contexts)
+			assert.Len(t, gotIndices, len(tt.expectedIndices), "should have no missing or duplicate citations: got %v", gotIndices)
+			sort.Ints(gotIndices)
+			assert.Equal(t, tt.expectedIndices, gotIndices)
+		})
+	}
+}
+
+func TestOutputValidator_Validate_TruncatedJSONReconcilesCitations(t *testing.T) {
+	validator := usecase.NewOutputValidator(0)
+	contexts := makeSyntheticContexts(5)
+
+	// Truncated mid-citations array so neither json.Unmarshal nor repairJSON
+	// succeeds, forcing the extractAnswerOnly/extractCitationsOnly recovery path.
+	raw := `{"answer": "冒頭の要点[1, 2]と詳細[4]、そして範囲外 [12]。", "citations": [{"chunk_id": "1", "reason": "first"}, {"chunk_id": "12", "reason": "out of range"}, {"chunk_id": "2"`
+
+	result, err := validator.Validate(raw, contexts)
+	require.NoError(t, err)
+	assert.Equal(t, "recovered_from_truncated_json", result.Reason)
+	assert.Equal(t, "冒頭の要点[1, 2]と詳細[4]、そして範囲外。", result.Answer)
+
+	gotIndices := resolveCitationIndices(t, result.Citations, contexts)
+	assert.Len(t, gotIndices, 3, "recovered citations must include 1, 2, 4 without duplicates or out-of-range 12: got %v", gotIndices)
+	sort.Ints(gotIndices)
+	assert.Equal(t, []int{1, 2, 4}, gotIndices)
 }
