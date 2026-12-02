@@ -95,6 +95,7 @@ All module and repository static checks run through a single entry point (identi
 9. **Fail-fast startup config** — Missing required config (secrets, upstream URLs, auth tokens) = exit non-zero at startup. Never warn-and-limp. "Disabled" must be an explicit config value with a startup log, never inferred from an unset variable.
 10. **Stream consumers: ACK after durable write + reclaim loop** — XACK only after the side effect is durable (not on buffer-in). Every XREADGROUP consumer MUST run an XAUTOCLAIM reclaim loop, or crashed-consumer messages are lost forever and DLQ conditions never fire. Details: `.claude/rules/event-stream-consumer.md`.
 11. **IMPORTANT: ADR First** — Before editing production code, check binding ADRs and draft `docs/ADR/NNNNNN.md` (`status: proposed`) via `docdag new "<title>" --dry-run --format json` + `docs/ADR/template.md`, then promote to `accepted` after tests pass (tests and `docs/` are exempt; enforced by `alt-harness preflight`, [[001032]]).
+12. **IMPORTANT: Deploy via CI** — Production deployments go through the CI pipeline on merge/push to `main` (`docs/runbooks/deploy.md`, [[000763]]). Never deploy directly or suggest manual `docker compose up` / `scripts/deploy.sh` as the standard rollout path (manual local deploy is emergency fallback only, and container lifecycle ops require explicit user confirmation per `.agents/rules/deployment.md`).
 <!-- shared:critical-rules:end -->
 
 ## Planning
