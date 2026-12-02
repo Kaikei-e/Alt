@@ -20,6 +20,31 @@ func TestLoadProfiles_ValidFile(t *testing.T) {
 	assert.NotEmpty(t, baseline.AugurAddr)
 }
 
+func TestLoadProfiles_CurrentRerankerModel(t *testing.T) {
+	const (
+		currentReranker = "cl-nagoya/ruri-v3-reranker-310m"
+		retiredReranker = "bge-reranker-v2-m3"
+	)
+
+	profiles, err := LoadProfiles("testdata/profiles.json")
+	require.NoError(t, err)
+
+	baseline, err := profiles.Select("baseline")
+	require.NoError(t, err)
+	require.True(t, baseline.Rerank.Enabled, "baseline profile must have reranking enabled")
+	assert.Equal(t, currentReranker, baseline.Rerank.Model,
+		"baseline profile must name the current reranker")
+
+	for _, p := range profiles {
+		assert.NotEqual(t, retiredReranker, p.Rerank.Model,
+			"profile %q must not reference the retired reranker %q", p.Name, retiredReranker)
+		if p.Rerank.Enabled {
+			assert.Equal(t, currentReranker, p.Rerank.Model,
+				"rerank-enabled profile %q must name the current reranker", p.Name)
+		}
+	}
+}
+
 func TestLoadProfiles_MissingFile(t *testing.T) {
 	_, err := LoadProfiles(filepath.Join(t.TempDir(), "nope.json"))
 	assert.Error(t, err)
