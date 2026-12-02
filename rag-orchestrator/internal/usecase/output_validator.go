@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -497,16 +498,15 @@ func isASCIILetter(c byte) bool {
 }
 
 // reconcileCitations aligns the answer's inline [n] markers with the returned
-// citations list against contexts:
-//   - Valid citations in the JSON array (by ChunkID UUID or 1-based index) are
-//     kept and recorded by canonical context index.
-//   - Every inline [n] referring to 1..len(contexts) is ensured to appear in
-//     the returned citations without duplicating an already-cited context.
-//   - Out-of-range inline numbers are stripped cleanly (pruning mixed lists
-//     like [1, 12] -> [1] and removing all-invalid markers without leaving
-//     double spaces or a space before Japanese/ASCII punctuation).
-//   - Existing numbering never changes, and code spans, fenced code blocks,
-//     Markdown links, and non-numeric brackets are left untouched.
+// citations so a reader can map every [n] to the n-th citation:
+//   - markers pointing outside 1..len(contexts) are removed (mixed lists such as
+//     [1, 12] keep their valid part) without leaving stray spaces;
+//   - the remaining markers are renumbered by first appearance, and the
+//     citation list follows that order, with JSON citations the prose never
+//     marks appended after them and repeated JSON entries for the same context
+//     kept at the very end (acceptance counts citations, so they stay);
+//   - code spans, fenced code blocks, Markdown links and non-numeric brackets
+//     are left untouched.
 func reconcileCitations(answer string, citations []LLMCitation, contexts []ContextItem) (string, []LLMCitation) {
 	if len(contexts) == 0 {
 		return answer, citations
@@ -518,26 +518,68 @@ func reconcileCitations(answer string, citations []LLMCitation, contexts []Conte
 		idToIndex[ctx.ChunkID.String()] = idx
 		idToIndex[strconv.Itoa(idx)] = idx
 	}
+	inRange := func(num int) bool { return num >= 1 && num <= len(contexts) }
 
-	seenIndices := make(map[int]struct{}, len(citations))
-	validCitations := make([]LLMCitation, 0, len(citations))
+	var order []int
+	position := make(map[int]int, len(contexts))
+	walkCitationMarkers(answer, func(nums []int) []int {
+		for _, num := range nums {
+			if _, seen := position[num]; inRange(num) && !seen {
+				order = append(order, num)
+				position[num] = len(order)
+			}
+		}
+		return nums
+	})
+
+	jsonByIndex := make(map[int]LLMCitation, len(citations))
+	var repeated []LLMCitation
 	for _, cite := range citations {
-		if cite.ChunkID == "" {
+		idx, ok := idToIndex[cite.ChunkID]
+		if !ok {
 			continue
 		}
-		idx, exists := idToIndex[cite.ChunkID]
-		if !exists {
+		if _, dup := jsonByIndex[idx]; dup {
+			repeated = append(repeated, cite)
 			continue
 		}
-		seenIndices[idx] = struct{}{}
-		validCitations = append(validCitations, cite)
+		jsonByIndex[idx] = cite
+		if _, marked := position[idx]; !marked {
+			order = append(order, idx)
+			position[idx] = len(order)
+		}
 	}
 
+	reconciled := make([]LLMCitation, 0, len(order)+len(repeated))
+	for _, idx := range order {
+		if cite, ok := jsonByIndex[idx]; ok {
+			reconciled = append(reconciled, cite)
+			continue
+		}
+		reconciled = append(reconciled, LLMCitation{ChunkID: strconv.Itoa(idx)})
+	}
+	reconciled = append(reconciled, repeated...)
+
+	renumbered := walkCitationMarkers(answer, func(nums []int) []int {
+		mapped := make([]int, 0, len(nums))
+		for _, num := range nums {
+			if inRange(num) {
+				mapped = append(mapped, position[num])
+			}
+		}
+		return mapped
+	})
+	return renumbered, reconciled
+}
+
+// walkCitationMarkers rewrites every numeric citation marker outside code and
+// links through fn. A marker whose numbers fn returns unchanged keeps its
+// original spelling; an empty result removes the marker and its spacing.
+func walkCitationMarkers(answer string, fn func(nums []int) []int) string {
 	out := make([]byte, 0, len(answer))
 	n := len(answer)
 	i := 0
 	for i < n {
-		// 1. Preserve fenced code blocks (``` or ~~~) verbatim.
 		if i == 0 || answer[i-1] == '\n' {
 			if fenceByte, fenceLen, ok := matchCodeFenceOpen(answer, i); ok {
 				end := advancePastCodeFence(answer, i, fenceByte, fenceLen)
@@ -547,7 +589,6 @@ func reconcileCitations(answer string, citations []LLMCitation, contexts []Conte
 			}
 		}
 
-		// 2. Preserve inline code spans (`...`) verbatim.
 		if answer[i] == '`' {
 			end := advancePastInlineCode(answer, i)
 			out = append(out, answer[i:end]...)
@@ -555,10 +596,8 @@ func reconcileCitations(answer string, citations []LLMCitation, contexts []Conte
 			continue
 		}
 
-		// 3. Inspect bracketed expressions for numeric citation markers.
 		if answer[i] == '[' {
 			if closeIdx := findCitationBracketClose(answer, i); closeIdx != -1 {
-				// Markdown link [label](url) is never a citation marker.
 				if closeIdx+1 < n && answer[closeIdx+1] == '(' {
 					out = append(out, answer[i:closeIdx+1]...)
 					i = closeIdx + 1
@@ -566,32 +605,14 @@ func reconcileCitations(answer string, citations []LLMCitation, contexts []Conte
 				}
 
 				if nums, ok := parseCitationIndices(answer[i+1 : closeIdx]); ok {
-					kept := make([]int, 0, len(nums))
-					hasInvalid := false
-					for _, num := range nums {
-						if num >= 1 && num <= len(contexts) {
-							kept = append(kept, num)
-						} else {
-							hasInvalid = true
-						}
-					}
-
-					for _, num := range kept {
-						if _, dup := seenIndices[num]; !dup {
-							seenIndices[num] = struct{}{}
-							validCitations = append(validCitations, LLMCitation{
-								ChunkID: strconv.Itoa(num),
-							})
-						}
-					}
-
+					mapped := fn(nums)
 					switch {
-					case !hasInvalid:
+					case slices.Equal(mapped, nums):
 						out = append(out, answer[i:closeIdx+1]...)
 						i = closeIdx + 1
-					case len(kept) > 0:
+					case len(mapped) > 0:
 						out = append(out, '[')
-						for k, num := range kept {
+						for k, num := range mapped {
 							if k > 0 {
 								out = append(out, ',', ' ')
 							}
@@ -600,11 +621,7 @@ func reconcileCitations(answer string, citations []LLMCitation, contexts []Conte
 						out = append(out, ']')
 						i = closeIdx + 1
 					default:
-						// All numbers in this bracket were out of range: remove it
-						// and normalize adjacent spacing/punctuation.
-						nextPos := closeIdx + 1
-						out, nextPos = cleanRemovedMarkerSpacing(out, answer, nextPos)
-						i = nextPos
+						out, i = cleanRemovedMarkerSpacing(out, answer, closeIdx+1)
 					}
 					continue
 				}
@@ -614,8 +631,7 @@ func reconcileCitations(answer string, citations []LLMCitation, contexts []Conte
 		out = append(out, answer[i])
 		i++
 	}
-
-	return string(out), validCitations
+	return string(out)
 }
 
 func matchCodeFenceOpen(s string, pos int) (byte, int, bool) {

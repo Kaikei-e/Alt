@@ -340,6 +340,11 @@ func NewApplicationComponents(cfg *config.Config, pool *pgxpool.Pool, log *slog.
 		slog.String("vector_arm", "pgvector"),
 		slog.String("embedder_model", cfg.Embedder.Model))
 
+	answerOpts = append(answerOpts, usecase.WithArticleContextTokens(cfg.RAG.ArticleContextTokens))
+	log.Info("article_context_budget",
+		slog.Int("article_context_tokens", cfg.RAG.ArticleContextTokens),
+		slog.Int("max_prompt_tokens", cfg.RAG.MaxPromptTokens))
+
 	answerUsecase := usecase.NewAnswerWithRAGUsecase(
 		retrieveUsecase, promptBuilder, generator, usecase.NewOutputValidator(cfg.RAG.MinAnswerLength),
 		cfg.RAG.MaxChunks, cfg.RAG.MaxTokens, cfg.RAG.MaxPromptTokens,

@@ -213,7 +213,11 @@ waitHybridChatStream:
 	}
 
 	if answerBuilder.Len() > 0 {
-		parsedAnswer.Answer = strings.TrimSpace(answerBuilder.String())
+		// The streamed text keeps the escape form the client already shows, so
+		// it replaces the validator's copy; it still needs the same marker
+		// reconciliation or an out-of-range [n] reaches done.answer.
+		parsedAnswer.Answer, parsedAnswer.Citations = reconcileCitations(
+			strings.TrimSpace(answerBuilder.String()), parsedAnswer.Citations, promptData.contexts)
 	}
 
 	// Mirror retryValidatedAnswer's entry guard so accepted answers (e.g. a
