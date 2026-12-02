@@ -371,7 +371,7 @@ func TestAdrRunsWithoutPython3(t *testing.T) {
 	if err := fsperm.WriteExecutable(filepath.Join(stubBin, "docdag"), []byte("#!/bin/sh\necho stub-docdag \"$@\"\n")); err != nil {
 		t.Fatal(err)
 	}
-	if err := fsperm.WriteExecutable(filepath.Join(stubBin, "go"), []byte("#!/bin/sh\nprintf '%s: go1.27.4\\n\\tpath\\tgithub.com/Kaikei-e/DocDag/cmd/docdag\\n\\tmod\\tgithub.com/Kaikei-e/DocDag\\tv0.6.0\\th1:stub\\n' \"$3\"\n")); err != nil {
+	if err := fsperm.WriteExecutable(filepath.Join(stubBin, "go"), []byte("#!/bin/sh\nprintf '%s: go1.27.4\\n\\tpath\\tgithub.com/Kaikei-e/DocDag/cmd/docdag\\n\\tmod\\tgithub.com/Kaikei-e/DocDag\\tv0.9.0\\th1:stub\\n' \"$3\"\n")); err != nil {
 		t.Fatal(err)
 	}
 	// Restricted PATH has git, docdag, go — deliberately NO python3!

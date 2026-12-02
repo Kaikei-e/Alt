@@ -700,7 +700,7 @@ func Test07ValidateExit3FixMentionsStaleConfigOrBinary(t *testing.T) {
 func Test08MissingDocdagOnPathExits2WithInstallFix(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	mustWriteFile(t, filepath.Join(f.repo, ".github/workflows/adr-graph.yml"), "env:\n  DOCDAG_VERSION: v9.9.9\n")
+	mustWriteFile(t, filepath.Join(f.repo, "scripts/lint/adr.sh"), "#!/usr/bin/env bash\nreadonly DOCDAG_VERSION=\"v9.9.9\"\n")
 	res := f.run([]string{"--hook"}, runOpts{
 		stdin:     f.makePretoolPayload(filepath.Join(f.repo, "alt-backend/app/x.go"), "", "", ""),
 		pathValue: f.buildPathWithoutDocdag(),
@@ -715,7 +715,7 @@ func Test08MissingDocdagOnPathExits2WithInstallFix(t *testing.T) {
 	if len(fixLines) == 0 ||
 		!strings.Contains(fixLines[0], "go install github.com/Kaikei-e/DocDag/cmd/docdag@v9.9.9") ||
 		!strings.Contains(fixLines[0], "DOCDAG_VERSION") ||
-		!strings.Contains(fixLines[0], ".github/workflows/adr-graph.yml") {
+		!strings.Contains(fixLines[0], "scripts/lint/adr.sh") {
 		t.Fatalf("unexpected FIX line: %v", fixLines)
 	}
 }
@@ -1422,7 +1422,7 @@ func Test36PretooluseQueryFailureBlocksWithoutWritingReceipt(t *testing.T) {
 func Test37SessionStartMissingDocdagExits0AndCarriesFix(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	mustWriteFile(t, filepath.Join(f.repo, ".github/workflows/adr-graph.yml"), "env:\n  DOCDAG_VERSION: v9.9.9\n")
+	mustWriteFile(t, filepath.Join(f.repo, "scripts/lint/adr.sh"), "#!/usr/bin/env bash\nreadonly DOCDAG_VERSION=\"v9.9.9\"\n")
 	res := f.run([]string{"--hook"}, runOpts{
 		stdin:     f.makeSessionStartPayload(""),
 		pathValue: f.buildPathWithoutDocdag(),

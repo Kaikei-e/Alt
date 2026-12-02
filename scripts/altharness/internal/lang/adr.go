@@ -12,7 +12,7 @@ import (
 	"alt/scripts/altharness/internal/ledgers"
 )
 
-const docdagVersion = "v0.6.0"
+const docdagVersion = "v0.9.0"
 
 // RunAdr is scripts/lint/adr.sh. docdag validate, the supersede gate, and
 // docdag lint all run; a failure in one does not skip the others.
