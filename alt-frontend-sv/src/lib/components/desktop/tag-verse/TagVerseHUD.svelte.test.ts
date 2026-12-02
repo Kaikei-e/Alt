@@ -37,7 +37,7 @@ describe("TagVerseHUD and HUDArticlesTab", () => {
 	});
 
 	it("exposes tablist/tab with aria-selected and switches tabs with Left/Right arrow keys without unmounting inactive tab", async () => {
-		render(TagVerseHUD, {
+		await render(TagVerseHUD, {
 			props: {
 				tagName: "svelte",
 				articleCount: 1,
@@ -87,7 +87,7 @@ describe("TagVerseHUD and HUDArticlesTab", () => {
 		opener.focus();
 
 		const onClose = vi.fn();
-		const view = render(TagVerseHUD, {
+		const view = await render(TagVerseHUD, {
 			props: {
 				tagName: "svelte",
 				articleCount: 12,
@@ -143,7 +143,7 @@ describe("TagVerseHUD and HUDArticlesTab", () => {
 			);
 
 			expect(onClose).toHaveBeenCalledTimes(1);
-			view.unmount();
+			await view.unmount();
 		} finally {
 			opener.remove();
 			externalInput.remove();
@@ -175,7 +175,7 @@ describe("TagVerseHUD and HUDArticlesTab", () => {
 			},
 		);
 
-		const view = render(HUDArticlesTab, {
+		const view = await render(HUDArticlesTab, {
 			props: {
 				tagName: "svelte",
 			},

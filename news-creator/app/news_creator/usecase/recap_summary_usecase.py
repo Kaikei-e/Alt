@@ -385,7 +385,9 @@ class RecapSummaryUsecase:
         """
         try:
             return await self.generate_summary(request)
-        except Exception as e:  # noqa: BLE001 - batch item error boundary returning BatchRecapSummaryError
+        except (
+            Exception
+        ) as e:  # batch item error boundary returning BatchRecapSummaryError
             logger.warning(
                 "Failed to generate summary in batch",
                 extra={
@@ -2023,7 +2025,7 @@ class RecapSummaryUsecase:
                 try:
                     repaired_json = json_repair.repair_json(content)
                     parsed = json.loads(repaired_json)
-                except (ValueError, TypeError, RuntimeError):
+                except ValueError, TypeError, RuntimeError:
                     # If repair fails, we can't do much without heuristics,
                     # but let's assume Structured Outputs generally work.
                     # We could re-introduce heuristics if strictly necessary,
@@ -2277,7 +2279,7 @@ class RecapSummaryUsecase:
             return None
         try:
             return int(value / 1_000_000)
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             return None
 
     # ============================================================================

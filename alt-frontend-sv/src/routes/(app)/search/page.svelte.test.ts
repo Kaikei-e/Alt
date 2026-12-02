@@ -84,7 +84,7 @@ describe("/search/+page.svelte", () => {
 	});
 
 	it("auto-searches ?q= on mount and clears results when CLEAR is clicked", async () => {
-		render(Page);
+		await render(Page);
 		await settle(250);
 
 		expect(searchEverythingMock).toHaveBeenCalledWith(
@@ -116,14 +116,14 @@ describe("/search/+page.svelte", () => {
 			degradedSections: ["recaps", "tags"],
 		});
 
-		render(Page);
+		await render(Page);
 		await settle(250);
 
 		const banner = page.getByRole("status");
 		await expect.element(banner).toBeInTheDocument();
 		await expect
 			.element(banner)
-			.toHaveTextContent(
+			.toMatchTextContent(
 				/Some sections are unavailable: recaps, tags\.\s*Results may be incomplete\./,
 			);
 	});

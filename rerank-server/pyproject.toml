@@ -7,31 +7,32 @@ dependencies = [
     # 6.x is unreachable: it requires transformers>=5.0.0, which the onnx
     # group's optimum-onnx 0.1.0 caps at <4.58.0.
     "sentence-transformers>=5.7.0,<6.0.0",
-    "fastapi>=0.133.0",
-    "uvicorn>=0.41.0",
-    "torch>=2.0.0",
-    "sentencepiece>=0.2.2",
+    "fastapi>=0.165.0",
+    "uvicorn>=0.55.0",
+    "torch>=2.15.0",
+    "sentencepiece>=0.2.3",
 ]
 
 [dependency-groups]
 dev = [
-    "pyrefly>=0.42.0",
-    "pytest>=8.0.0",
+    "pyrefly>=1.5.1",
+    "pytest>=9.2.0",
     # starlette's TestClient imports httpx2; without it the whole suite fails
     # to collect.
-    "httpx2>=2.12.0",
-    "ruff>=0.15.20,<0.16",
+    "httpx2>=2.17.0",
+    "ruff>=0.17.6",
 ]
 # CPU int8 ONNX backend, used only by the Docker container (RERANK_BACKEND=onnx).
 # Not needed on the Mac deploy target, which stays on requirements.txt + torch/MPS.
 onnx = [
-    "onnxruntime==1.27.0",
+    "onnxruntime==1.32.0",
+    # optimum-onnx 0.1.0 (latest) requires optimum~=2.1.0 and transformers<4.58.0.
     "optimum[onnxruntime]==2.1.0",
     "optimum-onnx==0.1.0",
 ]
 
 [tool.uv]
-constraint-dependencies = ["certifi>=2026.10.19", "Pygments>=2.20.0", "urllib3>=2.8.0"]
+constraint-dependencies = ["certifi>=2026.11.20", "Pygments>=2.21.0", "urllib3>=2.8.0"]
 
 # CPU-only index for torch: avoids pulling ~5GB of unused CUDA/nvidia/triton
 # packages into local `uv sync` on non-GPU Linux dev machines (this service

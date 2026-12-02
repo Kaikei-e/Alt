@@ -37,9 +37,9 @@ function makeMetric(
 }
 
 describe("CertificatesPanel", () => {
-	it("shows NO DATA reason when certificate metrics are missing and empty text only when healthy", () => {
+	it("shows NO DATA reason when certificate metrics are missing and empty text only when healthy", async () => {
 		const missingMap = indexMetrics([]);
-		const missingScreen = render(CertificatesPanel, {
+		const missingScreen = await render(CertificatesPanel, {
 			props: {
 				rows: buildCertRows(missingMap),
 				availability: certsAvailability(missingMap),
@@ -56,7 +56,7 @@ describe("CertificatesPanel", () => {
 			makeMetric("cert_remaining", [], "seconds"),
 			makeMetric("cert_healthy", [], "bool"),
 		]);
-		const healthyEmptyScreen = render(CertificatesPanel, {
+		const healthyEmptyScreen = await render(CertificatesPanel, {
 			props: {
 				rows: buildCertRows(healthyEmptyMap),
 				availability: certsAvailability(healthyEmptyMap),

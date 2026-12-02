@@ -123,7 +123,7 @@ function handleSelectResult(result: SearchFeedItem) {
 	openReaderOverlay({
 		surface: ReadingSurface.OTHER,
 		items: readable.map(searchFeedItemToReaderItem),
-		currentIndex: currentIndex >= 0 ? currentIndex : 0,
+		currentIndex: Math.max(currentIndex, 0),
 	});
 }
 </script>

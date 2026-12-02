@@ -5,27 +5,40 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConnectionRecoveryStore } from "./connection-recovery.svelte";
 
-vi.mock("#lib/hooks/safari-connection-recovery.js", () => {
-	let onRecoveryCallback: ((info: { reason: string }) => void) | null = null;
+const { triggerRecovery, setRecoveryCallback } = vi.hoisted(() => {
+	let onRecoveryCallback:
+		| ((info: { reason: string; hiddenDurationMs?: number }) => void)
+		| null = null;
 	return {
-		createSafariConnectionRecovery: vi.fn((opts) => {
-			onRecoveryCallback = opts.onRecoveryNeeded;
-			return {
-				dispose: vi.fn(),
-			};
-		}),
-		__triggerRecovery: (info: { reason: string }) => {
+		triggerRecovery: (info: { reason: string; hiddenDurationMs?: number }) => {
 			if (onRecoveryCallback) {
 				onRecoveryCallback(info);
 			}
 		},
+		setRecoveryCallback: (
+			cb:
+				| ((info: { reason: string; hiddenDurationMs?: number }) => void)
+				| null,
+		) => {
+			onRecoveryCallback = cb;
+		},
 	};
 });
+
+vi.mock("#lib/hooks/safari-connection-recovery.js", () => ({
+	createSafariConnectionRecovery: vi.fn((opts) => {
+		setRecoveryCallback(opts.onRecoveryNeeded);
+		return {
+			dispose: vi.fn(),
+		};
+	}),
+}));
 
 describe("createConnectionRecoveryStore", () => {
 	let store: ConnectionRecoveryStore;
 
 	beforeEach(() => {
+		setRecoveryCallback(null);
 		vi.resetModules();
 	});
 
@@ -53,17 +66,12 @@ describe("createConnectionRecoveryStore", () => {
 
 	it("notifies subscribers on recovery", async () => {
 		const mod = await import("./connection-recovery.svelte");
-		const mockMod = await import("#lib/hooks/safari-connection-recovery.js");
 		store = mod.createConnectionRecoveryStore();
 
 		const callback = vi.fn();
 		store.subscribe(callback);
 
-		(
-			mockMod as unknown as {
-				__triggerRecovery: (info: { reason: string }) => void;
-			}
-		).__triggerRecovery({
+		triggerRecovery({
 			reason: "visibility",
 		});
 
@@ -73,26 +81,17 @@ describe("createConnectionRecoveryStore", () => {
 
 	it("increments recoveryCount on each recovery", async () => {
 		const mod = await import("./connection-recovery.svelte");
-		const mockMod = await import("#lib/hooks/safari-connection-recovery.js");
 		store = mod.createConnectionRecoveryStore();
 
 		expect(store.recoveryCount).toBe(0);
 
-		(
-			mockMod as unknown as {
-				__triggerRecovery: (info: { reason: string }) => void;
-			}
-		).__triggerRecovery({
+		triggerRecovery({
 			reason: "visibility",
 		});
 
 		expect(store.recoveryCount).toBe(1);
 
-		(
-			mockMod as unknown as {
-				__triggerRecovery: (info: { reason: string }) => void;
-			}
-		).__triggerRecovery({
+		triggerRecovery({
 			reason: "online",
 		});
 
@@ -101,19 +100,11 @@ describe("createConnectionRecoveryStore", () => {
 
 	it("updates lastRecoveryInfo", async () => {
 		const mod = await import("./connection-recovery.svelte");
-		const mockMod = await import("#lib/hooks/safari-connection-recovery.js");
 		store = mod.createConnectionRecoveryStore();
 
 		expect(store.lastRecoveryInfo).toBeNull();
 
-		(
-			mockMod as unknown as {
-				__triggerRecovery: (info: {
-					reason: string;
-					hiddenDurationMs?: number;
-				}) => void;
-			}
-		).__triggerRecovery({
+		triggerRecovery({
 			reason: "bfcache",
 			hiddenDurationMs: undefined,
 		});
@@ -127,7 +118,6 @@ describe("createConnectionRecoveryStore", () => {
 	it("handles callback errors gracefully", async () => {
 		const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 		const mod = await import("./connection-recovery.svelte");
-		const mockMod = await import("#lib/hooks/safari-connection-recovery.js");
 		store = mod.createConnectionRecoveryStore();
 
 		const errorCallback = vi.fn(() => {
@@ -138,11 +128,7 @@ describe("createConnectionRecoveryStore", () => {
 		store.subscribe(errorCallback);
 		store.subscribe(goodCallback);
 
-		(
-			mockMod as unknown as {
-				__triggerRecovery: (info: { reason: string }) => void;
-			}
-		).__triggerRecovery({
+		triggerRecovery({
 			reason: "visibility",
 		});
 

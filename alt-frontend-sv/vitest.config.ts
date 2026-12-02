@@ -162,6 +162,11 @@ export default mergeConfig(
 									browser: {
 										enabled: true,
 										headless: true,
+										// Vitest 5 changed browser.locators.exact default from false to true;
+										// keep substring matching aligned with Playwright E2E and Vitest 4 specs.
+										locators: {
+											exact: false,
+										},
 										provider: playwright({
 											launchOptions: {
 												...(cachedChromiumExecutable

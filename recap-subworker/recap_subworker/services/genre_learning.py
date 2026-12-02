@@ -495,7 +495,7 @@ def build_learning_payload(result: GenreLearningResult, *, now: datetime) -> dic
 
 
 class GenreLearningService:
-    def __init__(  # noqa: PLR0913 - constructor injection of session and config; callers outside services/
+    def __init__(  # noqa: PLR0913, PLR0917 - constructor injection of session and config; callers outside services/
         self,
         session: AsyncSession,
         graph_margin: float = DEFAULT_GRAPH_MARGIN,
@@ -862,7 +862,9 @@ class GenreLearningService:
                 "no genres found in database, falling back to default genres",
                 default_genres=DEFAULT_CLUSTER_GENRES,
             )
-        except Exception as exc:  # noqa: BLE001 - auto-detect genre query failure falls back to DEFAULT_CLUSTER_GENRES
+        except (
+            Exception
+        ) as exc:  # auto-detect genre query failure falls back to DEFAULT_CLUSTER_GENRES
             logger.warning(
                 "failed to auto-detect genres, falling back to default genres",
                 error=str(exc),

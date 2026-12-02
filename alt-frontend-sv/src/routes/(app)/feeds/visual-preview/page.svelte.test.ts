@@ -209,8 +209,8 @@ describe("Visual Preview page continuity across a rotation", () => {
 
 	it("opens the reader overlay via shallow routing without marking read on open", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		render(Page);
-		render(ArticleReaderOverlay);
+		await render(Page);
+		await render(ArticleReaderOverlay);
 		await settle(400);
 
 		await page.getByRole("button", { name: openLabel(FIRST) }).click();
@@ -226,8 +226,8 @@ describe("Visual Preview page continuity across a rotation", () => {
 
 	it("keeps an article the reader marked read out of the grid after a rotation", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		render(Page);
-		render(ArticleReaderOverlay);
+		await render(Page);
+		await render(ArticleReaderOverlay);
 		await settle(400);
 
 		expect(cardLabels()).toHaveLength(FEEDS.length);
@@ -255,7 +255,7 @@ describe("Visual Preview page continuity across a rotation", () => {
 
 	it("keeps the same grid element across a 851 -> 393 -> 851 round trip", async () => {
 		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
-		render(Page);
+		await render(Page);
 		await settle(400);
 
 		const before = gridRoot();
@@ -274,7 +274,7 @@ describe("Visual Preview page continuity across a rotation", () => {
 
 	it("does not re-fetch the wire, or lose cards, when the phone is rotated", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		render(Page);
+		await render(Page);
 		await settle(400);
 
 		const fetchesBefore = feedFetches();
@@ -300,8 +300,8 @@ describe("Visual Preview page continuity across a rotation", () => {
 		);
 
 		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
-		render(Page);
-		render(ArticleReaderOverlay);
+		await render(Page);
+		await render(ArticleReaderOverlay);
 		await settle(400);
 
 		expect(cardLabels()).toContain(openLabel(FIRST));
@@ -321,7 +321,7 @@ describe("Visual Preview page continuity across a rotation", () => {
 
 	it("enqueues one gallery surface_viewed event on mount", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		render(Page);
+		await render(Page);
 		await settle(100);
 
 		expect(recordReadingEvents).not.toHaveBeenCalled();
@@ -357,7 +357,7 @@ describe("Visual Preview page continuity across a rotation", () => {
 		});
 
 		await page.viewport(1024, 800);
-		render(Page);
+		await render(Page);
 		await settle(400);
 
 		// Default (all feeds, unreadOnly=false) keeps queued articles visible
@@ -393,8 +393,8 @@ describe("Visual Preview page continuity across a rotation", () => {
 		});
 
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		render(Page);
-		render(ArticleReaderOverlay);
+		await render(Page);
+		await render(ArticleReaderOverlay);
 		await settle(400);
 
 		const tile = page.getByRole("button", { name: openLabel(FIRST) });
@@ -415,7 +415,7 @@ describe("Visual Preview page continuity across a rotation", () => {
 
 	it("shows Gallery mobile heading with edge padding at 393px and preserves desktop Visual Preview header", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		render(Page);
+		await render(Page);
 		await settle(400);
 
 		const mobileHeading = page.getByRole("heading", {
@@ -519,8 +519,8 @@ describe("Visual Preview page continuity across a rotation", () => {
 		});
 
 		await page.viewport(1280, 800);
-		render(Page);
-		render(ArticleReaderOverlay);
+		await render(Page);
+		await render(ArticleReaderOverlay);
 		await settle(300);
 
 		await page.getByLabelText("Unread Only").click();
@@ -578,7 +578,7 @@ describe("Visual Preview page continuity across a rotation", () => {
 		} as unknown as Awaited<ReturnType<typeof getFeedsWithCursorClient>>);
 
 		await page.viewport(1280, 800);
-		render(Page);
+		await render(Page);
 		await settle(100);
 
 		await page.getByLabelText("Unread Only").click();

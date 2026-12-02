@@ -54,7 +54,7 @@ describe("AugurChat with prefers-reduced-motion", () => {
 	});
 
 	it("shows each delta whole, without ever scheduling an animation frame", async () => {
-		render(AugurChat);
+		await render(AugurChat);
 
 		await input().fill("No motion please");
 		await submit().click();

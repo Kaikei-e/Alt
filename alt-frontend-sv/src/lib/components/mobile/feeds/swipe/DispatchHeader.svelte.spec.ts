@@ -21,28 +21,34 @@ const baseProps = {
 
 describe("DispatchHeader", () => {
 	it("shows the PHOTO WIRE kicker in visual-preview mode", async () => {
-		const screen = render(DispatchHeader, { ...baseProps });
+		const screen = await render(DispatchHeader, { ...baseProps });
 		await expect
 			.element(screen.getByTestId("dispatch-kicker"))
 			.toHaveTextContent("Photo Wire");
 	});
 
 	it("shows the WIRE DISPATCH kicker in default mode", async () => {
-		const screen = render(DispatchHeader, { ...baseProps, mode: "default" });
+		const screen = await render(DispatchHeader, {
+			...baseProps,
+			mode: "default",
+		});
 		await expect
 			.element(screen.getByTestId("dispatch-kicker"))
 			.toHaveTextContent("Wire Dispatch");
 	});
 
 	it("shows the session counter", async () => {
-		const screen = render(DispatchHeader, { ...baseProps, readCount: 14 });
+		const screen = await render(DispatchHeader, {
+			...baseProps,
+			readCount: 14,
+		});
 		await expect
 			.element(screen.getByTestId("dispatch-counter"))
 			.toHaveTextContent("№ 14");
 	});
 
 	it("exits to the Today page", async () => {
-		const screen = render(DispatchHeader, { ...baseProps });
+		const screen = await render(DispatchHeader, { ...baseProps });
 		const back = screen.getByTestId("dispatch-back");
 		await expect.element(back).toHaveAttribute("href", "/today");
 		await expect.element(back).toHaveAttribute("aria-label", "Back to Today");
@@ -50,13 +56,16 @@ describe("DispatchHeader", () => {
 	});
 
 	it("disables undo when there is nothing to undo", async () => {
-		const screen = render(DispatchHeader, { ...baseProps, canUndo: false });
+		const screen = await render(DispatchHeader, {
+			...baseProps,
+			canUndo: false,
+		});
 		await expect.element(screen.getByTestId("dispatch-undo")).toBeDisabled();
 	});
 
 	it("calls onUndo when undo is tapped", async () => {
 		const onUndo = vi.fn();
-		const screen = render(DispatchHeader, {
+		const screen = await render(DispatchHeader, {
 			...baseProps,
 			canUndo: true,
 			onUndo,
@@ -67,13 +76,16 @@ describe("DispatchHeader", () => {
 
 	it("opens the filter sheet from the header trigger", async () => {
 		const onOpenFilter = vi.fn();
-		const screen = render(DispatchHeader, { ...baseProps, onOpenFilter });
+		const screen = await render(DispatchHeader, { ...baseProps, onOpenFilter });
 		await screen.getByTestId("swipe-filter-trigger").click();
 		expect(onOpenFilter).toHaveBeenCalledOnce();
 	});
 
 	it("marks the filter trigger when a filter is active", async () => {
-		const screen = render(DispatchHeader, { ...baseProps, filterActive: true });
+		const screen = await render(DispatchHeader, {
+			...baseProps,
+			filterActive: true,
+		});
 		await expect
 			.element(screen.getByTestId("filter-active-badge"))
 			.toBeInTheDocument();

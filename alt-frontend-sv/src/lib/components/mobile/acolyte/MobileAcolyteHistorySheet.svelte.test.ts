@@ -1,12 +1,12 @@
-import { page } from "@vitest/browser/context";
 import { describe, expect, it, vi } from "vitest";
+import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import { MOCK_VERSIONS } from "./acolyte-fixtures";
 import MobileAcolyteHistorySheet from "./MobileAcolyteHistorySheet.svelte";
 
 describe("MobileAcolyteHistorySheet", () => {
 	it("renders Editions heading when open", async () => {
-		render(MobileAcolyteHistorySheet, {
+		await render(MobileAcolyteHistorySheet, {
 			props: {
 				open: true,
 				versions: MOCK_VERSIONS,
@@ -18,7 +18,7 @@ describe("MobileAcolyteHistorySheet", () => {
 	});
 
 	it("renders version items with edition number", async () => {
-		render(MobileAcolyteHistorySheet, {
+		await render(MobileAcolyteHistorySheet, {
 			props: {
 				open: true,
 				versions: MOCK_VERSIONS,
@@ -31,7 +31,7 @@ describe("MobileAcolyteHistorySheet", () => {
 	});
 
 	it("renders change reason", async () => {
-		render(MobileAcolyteHistorySheet, {
+		await render(MobileAcolyteHistorySheet, {
 			props: {
 				open: true,
 				versions: MOCK_VERSIONS,
@@ -48,7 +48,7 @@ describe("MobileAcolyteHistorySheet", () => {
 	});
 
 	it("renders change tags with field names", async () => {
-		render(MobileAcolyteHistorySheet, {
+		await render(MobileAcolyteHistorySheet, {
 			props: {
 				open: true,
 				versions: MOCK_VERSIONS,
@@ -67,7 +67,7 @@ describe("MobileAcolyteHistorySheet", () => {
 	});
 
 	it("shows empty state when no versions", async () => {
-		render(MobileAcolyteHistorySheet, {
+		await render(MobileAcolyteHistorySheet, {
 			props: {
 				open: true,
 				versions: [],

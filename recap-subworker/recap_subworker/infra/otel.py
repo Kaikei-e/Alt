@@ -66,7 +66,8 @@ class _NoRedirectSession(_requests.Session):
             kwargs["timeout"] = _DEFAULT_TIMEOUT_S
         else:
             kwargs["timeout"] = _cap_timeout(t)
-        return super().request(method, url, **cast("dict[str, Any]", kwargs))
+        method_str = method.decode("ascii") if isinstance(method, bytes) else method
+        return super().request(method_str, url, **cast("dict[str, Any]", kwargs))
 
 
 def load_rask_ingest_token() -> str:

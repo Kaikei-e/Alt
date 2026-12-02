@@ -127,7 +127,7 @@ describe("Morning Letter page freshness and wording", () => {
 			},
 		});
 
-		const { container } = render(Page);
+		const { container } = await render(Page);
 
 		const dateline = container.querySelector(".edition-dateline");
 		expect(dateline?.textContent?.trim()).toBe("Today's Edition · 2026-4-7");
@@ -159,7 +159,7 @@ describe("Morning Letter page freshness and wording", () => {
 			},
 		});
 
-		const { container } = render(Page);
+		const { container } = await render(Page);
 
 		const dateline = container.querySelector(".edition-dateline");
 		expect(dateline?.textContent?.trim()).toBe("2026-4-7");
@@ -167,13 +167,13 @@ describe("Morning Letter page freshness and wording", () => {
 		expect(container.querySelector(".edition-badge--stale")).toBeNull();
 
 		const alertEl = page.getByRole("alert");
-		await expect.element(alertEl).toHaveTextContent("This was last updated");
+		await expect.element(alertEl).toMatchTextContent("This was last updated");
 		await expect
 			.element(alertEl)
-			.toHaveTextContent("a newer update has not completed.");
+			.toMatchTextContent("a newer update has not completed.");
 		await expect
 			.element(alertEl)
-			.toHaveTextContent(
+			.toMatchTextContent(
 				"The AI draft had empty or placeholder sections, so this letter shows extracted excerpts instead.",
 			);
 	});

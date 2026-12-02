@@ -12,8 +12,8 @@ function isBefore(a: Element | null, b: Element | null): boolean {
 }
 
 describe("TakeawayEntry", () => {
-	it("renders stance, note and excerpt in that order without a source line when no title is given", () => {
-		const { container } = render(TakeawayEntry, {
+	it("renders stance, note and excerpt in that order without a source line when no title is given", async () => {
+		const { container } = await render(TakeawayEntry, {
 			props: {
 				stance: AnnotationStance.QUESTION,
 				note: "Does this hold under backpressure?",
@@ -34,8 +34,8 @@ describe("TakeawayEntry", () => {
 		).toBeNull();
 	});
 
-	it("omits an empty note element", () => {
-		const { container } = render(TakeawayEntry, {
+	it("omits an empty note element", async () => {
+		const { container } = await render(TakeawayEntry, {
 			props: {
 				stance: AnnotationStance.INSIGHT,
 				note: "",
@@ -48,8 +48,8 @@ describe("TakeawayEntry", () => {
 		).not.toBeNull();
 	});
 
-	it("renders title, source label and relative saved age when a title is given", () => {
-		const { container } = render(TakeawayEntry, {
+	it("renders title, source label and relative saved age when a title is given", async () => {
+		const { container } = await render(TakeawayEntry, {
 			props: {
 				stance: AnnotationStance.INSIGHT,
 				note: "Note",
@@ -66,8 +66,8 @@ describe("TakeawayEntry", () => {
 		expect(source?.textContent).toContain("Saved 3 days ago");
 	});
 
-	it("does not style the excerpt with italic or a display serif face", () => {
-		const { container } = render(TakeawayEntry, {
+	it("does not style the excerpt with italic or a display serif face", async () => {
+		const { container } = await render(TakeawayEntry, {
 			props: { stance: AnnotationStance.SURPRISE, note: "n", excerpt: "quote" },
 		});
 		const excerpt = container.querySelector(
@@ -78,8 +78,8 @@ describe("TakeawayEntry", () => {
 		expect(style.fontFamily.toLowerCase()).not.toContain("playfair");
 	});
 
-	it("puts the reason on the same meta line as the stance, in the body face", () => {
-		const { container } = render(TakeawayEntry, {
+	it("puts the reason on the same meta line as the stance, in the body face", async () => {
+		const { container } = await render(TakeawayEntry, {
 			props: {
 				stance: AnnotationStance.QUESTION,
 				note: "n",
@@ -101,7 +101,7 @@ describe("TakeawayEntry", () => {
 
 	it("renders the title as a button that calls onOpen when given", async () => {
 		const onOpen = vi.fn();
-		render(TakeawayEntry, {
+		await render(TakeawayEntry, {
 			props: {
 				stance: AnnotationStance.INSIGHT,
 				note: "n",
@@ -114,8 +114,8 @@ describe("TakeawayEntry", () => {
 		expect(onOpen).toHaveBeenCalledTimes(1);
 	});
 
-	it("keeps the title as plain text without onOpen", () => {
-		const { container } = render(TakeawayEntry, {
+	it("keeps the title as plain text without onOpen", async () => {
+		const { container } = await render(TakeawayEntry, {
 			props: {
 				stance: AnnotationStance.INSIGHT,
 				note: "n",
@@ -126,8 +126,8 @@ describe("TakeawayEntry", () => {
 		expect(container.querySelector("button")).toBeNull();
 	});
 
-	it("does not repeat the host as the source label when the title is that host", () => {
-		const { container } = render(TakeawayEntry, {
+	it("does not repeat the host as the source label when the title is that host", async () => {
+		const { container } = await render(TakeawayEntry, {
 			props: {
 				stance: AnnotationStance.INSIGHT,
 				note: "n",

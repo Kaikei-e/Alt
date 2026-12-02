@@ -8,10 +8,7 @@ import {
   BatchLogRecordProcessor,
   LoggerProvider,
 } from "@opentelemetry/sdk-logs";
-import {
-  BasicTracerProvider,
-  BatchSpanProcessor,
-} from "@opentelemetry/sdk-trace-base";
+import { BatchSpanProcessor, TracerProvider } from "@opentelemetry/sdk-trace";
 import { OTLPLogExporter } from "@opentelemetry/exporter-logs-otlp-proto";
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-proto";
 import { resourceFromAttributes } from "@opentelemetry/resources";
@@ -77,7 +74,7 @@ export function getOTelConfig(): OTelConfig {
 }
 
 let loggerProvider: LoggerProvider | null = null;
-let tracerProvider: BasicTracerProvider | null = null;
+let tracerProvider: TracerProvider | null = null;
 let otelLogger: ReturnType<typeof logs.getLogger> | null = null;
 
 export function initOTelProvider(config?: OTelConfig): () => Promise<void> {
@@ -114,9 +111,9 @@ export function initOTelProvider(config?: OTelConfig): () => Promise<void> {
     processors: [new BatchLogRecordProcessor({ exporter: logExporter })],
   });
 
-  tracerProvider = new BasicTracerProvider({
+  tracerProvider = new TracerProvider({
     resource,
-    spanProcessors: [new BatchSpanProcessor(traceExporter)],
+    spanProcessors: [new BatchSpanProcessor({ exporter: traceExporter })],
   });
 
   logs.setGlobalLoggerProvider(loggerProvider);

@@ -59,7 +59,7 @@ describe("VisualPreviewCard", () => {
 
 	describe("rendering and removed in-card reader controls", () => {
 		it("renders card title and description without Keep stamp, Article button, or Summary button", async () => {
-			render(VisualPreviewCard, {
+			await render(VisualPreviewCard, {
 				props: defaultProps,
 			});
 
@@ -91,7 +91,7 @@ describe("VisualPreviewCard", () => {
 		});
 
 		it("formats the dateline compactly without time of day", async () => {
-			render(VisualPreviewCard, {
+			await render(VisualPreviewCard, {
 				props: defaultProps,
 			});
 
@@ -101,7 +101,7 @@ describe("VisualPreviewCard", () => {
 
 	describe("drag direction labels", () => {
 		it("shows Pass while dragging left and Read today while dragging right", async () => {
-			render(VisualPreviewCard, {
+			await render(VisualPreviewCard, {
 				props: defaultProps,
 			});
 
@@ -139,7 +139,7 @@ describe("VisualPreviewCard", () => {
 	describe("opening the reader overlay", () => {
 		it("calls onOpenArticle when the card surface is tapped", async () => {
 			const onOpenArticle = vi.fn();
-			render(VisualPreviewCard, {
+			await render(VisualPreviewCard, {
 				props: { ...defaultProps, onOpenArticle },
 			});
 
@@ -149,7 +149,7 @@ describe("VisualPreviewCard", () => {
 
 		it("does not call onOpenArticle when the external title link is clicked", async () => {
 			const onOpenArticle = vi.fn();
-			render(VisualPreviewCard, {
+			await render(VisualPreviewCard, {
 				props: { ...defaultProps, onOpenArticle },
 			});
 
@@ -165,7 +165,7 @@ describe("VisualPreviewCard", () => {
 
 	describe("thumbnail pipeline", () => {
 		it("renders the thumbnail once the proxy load resolves", async () => {
-			render(VisualPreviewCard, {
+			await render(VisualPreviewCard, {
 				props: defaultProps,
 			});
 
@@ -180,7 +180,7 @@ describe("VisualPreviewCard", () => {
 		it("renders the fallback when there is no image to be had", async () => {
 			resolveOgImage.mockResolvedValue({ status: "absent" });
 
-			render(VisualPreviewCard, {
+			await render(VisualPreviewCard, {
 				props: {
 					...defaultProps,
 					thumbnailProxyUrl: null,
@@ -196,7 +196,7 @@ describe("VisualPreviewCard", () => {
 		});
 
 		it("renders exactly the proxy URL the load probed, never a publisher URL", async () => {
-			render(VisualPreviewCard, {
+			await render(VisualPreviewCard, {
 				props: defaultProps,
 			});
 
@@ -214,7 +214,7 @@ describe("VisualPreviewCard", () => {
 		it("keeps the shimmer while a transient failure is retried inside the loader", async () => {
 			loadProxyImageDefault.mockReturnValue(new Promise<never>(() => {}));
 
-			render(VisualPreviewCard, {
+			await render(VisualPreviewCard, {
 				props: defaultProps,
 			});
 
@@ -236,7 +236,7 @@ describe("VisualPreviewCard", () => {
 		it("settles on the fallback once the loader gives up for good", async () => {
 			loadProxyImageDefault.mockResolvedValue({ status: "absent" });
 
-			render(VisualPreviewCard, {
+			await render(VisualPreviewCard, {
 				props: defaultProps,
 			});
 
@@ -253,7 +253,7 @@ describe("VisualPreviewCard", () => {
 		});
 
 		it("carries the LCP hints on the first card only", async () => {
-			render(VisualPreviewCard, {
+			await render(VisualPreviewCard, {
 				props: { ...defaultProps, isLcp: true },
 			});
 
@@ -263,7 +263,7 @@ describe("VisualPreviewCard", () => {
 		});
 
 		it("leaves later cards lazy and unprioritised", async () => {
-			render(VisualPreviewCard, {
+			await render(VisualPreviewCard, {
 				props: defaultProps,
 			});
 
@@ -277,7 +277,7 @@ describe("VisualPreviewCard", () => {
 		it("asks on feeds.id, never on the render key", async () => {
 			resolveOgImage.mockResolvedValue({ status: "resolved", url: PROXY_URL });
 
-			render(VisualPreviewCard, {
+			await render(VisualPreviewCard, {
 				props: { ...defaultProps, thumbnailProxyUrl: null },
 			});
 
@@ -291,7 +291,7 @@ describe("VisualPreviewCard", () => {
 		});
 
 		it("does not resolve when the card already has a proxy URL", async () => {
-			render(VisualPreviewCard, {
+			await render(VisualPreviewCard, {
 				props: defaultProps,
 			});
 
@@ -304,7 +304,7 @@ describe("VisualPreviewCard", () => {
 		it("aborts an in-flight image load when the card is destroyed", async () => {
 			loadProxyImageDefault.mockReturnValue(new Promise<never>(() => {}));
 
-			const { unmount } = render(VisualPreviewCard, {
+			const { unmount } = await render(VisualPreviewCard, {
 				props: defaultProps,
 			});
 
@@ -314,7 +314,7 @@ describe("VisualPreviewCard", () => {
 			const signal = loadProxyImageDefault.mock.calls[0]?.[1] as AbortSignal;
 			expect(signal.aborted).toBe(false);
 
-			unmount();
+			await unmount();
 
 			expect(signal.aborted).toBe(true);
 		});
@@ -322,7 +322,7 @@ describe("VisualPreviewCard", () => {
 
 	describe("accessibility", () => {
 		it("has correct aria-label for external link", async () => {
-			render(VisualPreviewCard, {
+			await render(VisualPreviewCard, {
 				props: defaultProps,
 			});
 
@@ -332,7 +332,7 @@ describe("VisualPreviewCard", () => {
 		});
 
 		it("sets aria-busy when component is busy", async () => {
-			render(VisualPreviewCard, {
+			await render(VisualPreviewCard, {
 				props: {
 					...defaultProps,
 					isBusy: true,
@@ -345,7 +345,7 @@ describe("VisualPreviewCard", () => {
 		it("carries feed.id in onDismiss and reports dismissing state during swipe animation", async () => {
 			const onDismiss = vi.fn().mockResolvedValue(true);
 			const onDismissingChange = vi.fn();
-			render(VisualPreviewCard, {
+			await render(VisualPreviewCard, {
 				props: { ...defaultProps, onDismiss, onDismissingChange },
 			});
 

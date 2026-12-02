@@ -39,7 +39,7 @@ function makeMetric(
 describe("AlertsPanel", () => {
 	const t1 = "2026-11-06T12:00:30Z";
 
-	it("formats activeSince unix seconds against millisecond now and renders NO DATA when availability is false", () => {
+	it("formats activeSince unix seconds against millisecond now and renders NO DATA when availability is false", async () => {
 		const alertMap = indexMetrics([
 			makeMetric(
 				"alerts_firing",
@@ -72,7 +72,7 @@ describe("AlertsPanel", () => {
 				"unix_seconds",
 			),
 		]);
-		const alertScreen = render(AlertsPanel, {
+		const alertScreen = await render(AlertsPanel, {
 			props: {
 				rows: buildAlertRows(alertMap),
 				now: 1_700_000_120_000,
@@ -82,7 +82,7 @@ describe("AlertsPanel", () => {
 		expect(alertScreen.container.textContent).toContain("2m ago");
 
 		const emptyMap = indexMetrics([]);
-		const unavailableScreen = render(AlertsPanel, {
+		const unavailableScreen = await render(AlertsPanel, {
 			props: {
 				rows: [],
 				now: 1_700_000_120_000,

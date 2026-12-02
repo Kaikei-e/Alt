@@ -33,7 +33,7 @@ async function settle() {
 describe("ResponsiveLayout", () => {
 	it("shows the mobile bottom nav on a portrait phone", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		render(ResponsiveLayout, { props: { children: body } });
+		await render(ResponsiveLayout, { props: { children: body } });
 
 		await expect
 			.element(page.getByRole("navigation", { name: "Main navigation" }))
@@ -42,14 +42,14 @@ describe("ResponsiveLayout", () => {
 
 	it("shows the desktop sidebar when the app opens at a desktop width", async () => {
 		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
-		render(ResponsiveLayout, { props: { children: body } });
+		await render(ResponsiveLayout, { props: { children: body } });
 
 		await expect.element(page.getByText("Alt Reader")).toBeInTheDocument();
 	});
 
 	it("swaps to the desktop layout when the phone is rotated into landscape", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		render(ResponsiveLayout, { props: { children: body } });
+		await render(ResponsiveLayout, { props: { children: body } });
 		await expect
 			.element(page.getByRole("navigation", { name: "Main navigation" }))
 			.toBeInTheDocument();
@@ -62,7 +62,7 @@ describe("ResponsiveLayout", () => {
 
 	it("swaps back to the mobile layout when the phone is rotated upright again", async () => {
 		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
-		render(ResponsiveLayout, { props: { children: body } });
+		await render(ResponsiveLayout, { props: { children: body } });
 		await expect.element(page.getByText("Alt Reader")).toBeInTheDocument();
 
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
@@ -90,7 +90,7 @@ describe("ResponsiveLayout page continuity across a rotation", () => {
 
 	it("keeps the same <main> element when the phone is rotated into landscape", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		const { container } = render(ResponsiveLayout, {
+		const { container } = await render(ResponsiveLayout, {
 			props: { children: body },
 		});
 		const before = probe(container.querySelector("main"), "portrait");
@@ -105,7 +105,7 @@ describe("ResponsiveLayout page continuity across a rotation", () => {
 
 	it("keeps the same <main> element when the phone is rotated upright again", async () => {
 		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
-		const { container } = render(ResponsiveLayout, {
+		const { container } = await render(ResponsiveLayout, {
 			props: { children: body },
 		});
 		const before = probe(container.querySelector("main"), "landscape");
@@ -120,7 +120,7 @@ describe("ResponsiveLayout page continuity across a rotation", () => {
 
 	it("keeps the rendered page body mounted across a round trip", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		const { container } = render(ResponsiveLayout, {
+		const { container } = await render(ResponsiveLayout, {
 			props: { children: body },
 		});
 		const before = probe(
@@ -140,7 +140,7 @@ describe("ResponsiveLayout page continuity across a rotation", () => {
 
 	it("exposes exactly one skip-link target at either width", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		const { container } = render(ResponsiveLayout, {
+		const { container } = await render(ResponsiveLayout, {
 			props: { children: body },
 		});
 
@@ -166,7 +166,7 @@ describe("ResponsiveLayout page continuity across a rotation", () => {
 
 describe("ResponsiveLayout afterNavigate focus management", () => {
 	it("does not focus <main> on shallow navigation, but focuses on non-shallow navigation", async () => {
-		const { container } = render(ResponsiveLayout, {
+		const { container } = await render(ResponsiveLayout, {
 			props: { children: body },
 		});
 		const main = container.querySelector("main");

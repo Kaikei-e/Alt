@@ -21,12 +21,17 @@ use crate::store::dao::cards::{PreviousCardSummary, RecapCardCandidate};
 
 /// Compute cluster fingerprint: lowercase hex sha256 of sorted member feed ids joined by `","`.
 pub fn compute_cluster_fingerprint(member_ids: &[Uuid]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut id_strings: Vec<String> = member_ids.iter().map(ToString::to_string).collect();
     id_strings.sort();
     let joined = id_strings.join(",");
-    let mut hasher = Sha256::new();
-    hasher.update(joined.as_bytes());
-    format!("{:x}", hasher.finalize())
+    let digest = Sha256::digest(joined.as_bytes());
+    let mut out = String::with_capacity(digest.len() * 2);
+    for byte in digest {
+        out.push(HEX[(byte >> 4) as usize] as char);
+        out.push(HEX[(byte & 0x0f) as usize] as char);
+    }
+    out
 }
 
 /// Intermediate scored cluster candidate before truncation and ranking.

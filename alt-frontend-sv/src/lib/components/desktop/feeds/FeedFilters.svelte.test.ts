@@ -1,11 +1,11 @@
-import { page } from "@vitest/browser/context";
 import { describe, expect, it, vi } from "vitest";
+import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import FeedFilters from "./FeedFilters.svelte";
 
 describe("FeedFilters", () => {
 	it("renders Unread Only checkbox label", async () => {
-		render(FeedFilters, {
+		await render(FeedFilters, {
 			props: { onFilterChange: vi.fn() },
 		});
 
@@ -13,7 +13,7 @@ describe("FeedFilters", () => {
 	});
 
 	it("renders sort dropdown", async () => {
-		render(FeedFilters, {
+		await render(FeedFilters, {
 			props: { onFilterChange: vi.fn() },
 		});
 

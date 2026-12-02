@@ -2135,7 +2135,7 @@ async def test_degraded_llm_failure_response_is_not_cached() -> None:
 
     store: dict[str, str] = {}
     cache = AsyncMock()
-    cache.get.side_effect = lambda key: store.get(key)
+    cache.get.side_effect = store.get
 
     def _cache_set(key: str, value: str, ttl: int | None = None) -> bool:
         store[key] = value

@@ -60,7 +60,7 @@ describe("Clippings File page", () => {
 
 	it("lists the clippings when the app opens on a phone", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		render(Page);
+		await render(Page);
 
 		await expect
 			.element(page.getByText("A Clipped Dispatch"))
@@ -69,7 +69,7 @@ describe("Clippings File page", () => {
 
 	it("lists the clippings after a landscape start is rotated upright", async () => {
 		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
-		render(Page);
+		await render(Page);
 		await settle();
 
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
@@ -86,7 +86,7 @@ describe("Clippings File page", () => {
 
 	it("keeps the phone list across a round trip instead of dropping back to loading", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		render(Page);
+		await render(Page);
 		await expect
 			.element(page.getByText("A Clipped Dispatch"))
 			.toBeInTheDocument();
@@ -159,7 +159,7 @@ describe("Clippings File continuity across a rotation", () => {
 
 	it("keeps the same list element across a 851 -> 393 -> 851 round trip", async () => {
 		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
-		render(Page);
+		await render(Page);
 		await settle(400);
 
 		const before = gridRoot();
@@ -177,7 +177,7 @@ describe("Clippings File continuity across a rotation", () => {
 
 	it("does not re-fetch the clippings, or lose any, when the phone is rotated", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		render(Page);
+		await render(Page);
 		await settle(400);
 
 		const fetchesBefore = vi.mocked(getFavoriteFeedsWithCursorClient).mock.calls
@@ -201,7 +201,7 @@ describe("Clippings File continuity across a rotation", () => {
 
 	it("keeps a removed clipping out of the list after a rotation", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		render(Page);
+		await render(Page);
 		await settle(400);
 		expect(cardCount()).toBe(MANY.length);
 
@@ -223,7 +223,7 @@ describe("Clippings File continuity across a rotation", () => {
 
 	it("opens the unified reader overlay on mobile Details and desktop card click", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		render(Page);
+		await render(Page);
 		await settle(400);
 
 		const firstFeed = assertDefined(MANY[0]);

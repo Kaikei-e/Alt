@@ -52,7 +52,7 @@ describe("Stats page", () => {
 
 	it("fetches only the figures the opening viewport actually shows", async () => {
 		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
-		render(Page);
+		await render(Page);
 		await settle();
 
 		expect(getTrendStats).toHaveBeenCalledTimes(1);
@@ -61,7 +61,7 @@ describe("Stats page", () => {
 
 	it("fills in the phone ledger when the phone is rotated upright", async () => {
 		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
-		render(Page);
+		await render(Page);
 		await settle();
 
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
@@ -72,15 +72,15 @@ describe("Stats page", () => {
 		// ledger that stayed on "Loading…" for good.
 		await expect
 			.element(page.getByTestId("stat-total-articles"))
-			.toHaveTextContent("345");
+			.toMatchTextContent("345");
 		await expect
 			.element(page.getByTestId("stat-unread-count"))
-			.toHaveTextContent("7");
+			.toMatchTextContent("7");
 	});
 
 	it("fills in the trend charts when a phone ledger is rotated into landscape", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		render(Page);
+		await render(Page);
 		await settle();
 		expect(getTrendStats).not.toHaveBeenCalled();
 
@@ -92,7 +92,7 @@ describe("Stats page", () => {
 
 	it("does not re-fetch a side it has already loaded", async () => {
 		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
-		render(Page);
+		await render(Page);
 		await settle();
 
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);

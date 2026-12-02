@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import ctypes
 import hashlib
 import os
+import sys
 import tempfile
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
@@ -49,6 +51,16 @@ def pytest_configure() -> None:
     os.environ["RASK_INGEST_TOKEN_FILE"] = str(token_path)
     # Wire tests explicitly enable the real SDK in isolated child processes.
     os.environ["OTEL_ENABLED"] = "false"
+    _preload_venv_tbb()
+
+
+def _preload_venv_tbb() -> None:
+    # umap-learn >= 0.6 compiles a parallel Numba function on import, which loads
+    # libtbb.so.12 via the TBB threading layer. The image puts <venv>/lib on
+    # LD_LIBRARY_PATH; a bare pytest run does not, so load it by path here.
+    libtbb = Path(sys.prefix) / "lib" / "libtbb.so.12"
+    if sys.platform == "linux" and libtbb.is_file():
+        ctypes.CDLL(str(libtbb), mode=ctypes.RTLD_GLOBAL)
 
 
 def pytest_unconfigure() -> None:

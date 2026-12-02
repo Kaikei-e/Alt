@@ -17,13 +17,13 @@ path = "src/main.rs"
 tokio = { version = "1.52.3", features = ["full"] }
 
 # Docker API client (ssl feature uses rustls, not OpenSSL)
-bollard = { version = "0.21.0", features = ["time", "ssl"] }
+bollard = { version = "0.22.0", features = ["time", "ssl"] }
 
 # Zero-copy bytes
 bytes = "1.12.0"
 
 # SIMD JSON parsing
-simd-json = { version = "0.17.1", features = ["serde_impl"] }
+simd-json = { version = "0.19.0", features = ["serde_impl"] }
 
 # HTTP client (using rustls for portability)
 hyper = { version = "1.10.1", features = ["client", "http1"] }
@@ -33,7 +33,7 @@ reqwest = { version = "0.13.4", default-features = false, features = ["json", "g
 url = "2.5.8"
 
 # Async utilities
-parking_lot = "0.12.5"
+parking_lot = "0.13.0"
 
 # CLI parsing
 clap = { version = "4.6.1", features = ["derive", "env"] }
@@ -85,7 +85,7 @@ tonic = { version = "0.14.6", optional = true }
 prost = { version = "0.14.4", optional = true }
 
 # OTLP (optional)
-opentelemetry-proto = { version = "0.32", features = ["gen-tonic", "logs"], optional = true }
+opentelemetry-proto = { version = "0.33", features = ["gen-tonic", "logs"], optional = true }
 prost-types = { version = "0.14.4", optional = true }
 hex = { version = "0.4", optional = true }
 
@@ -95,9 +95,9 @@ tokio-test = "0.4.5"
 tempfile = "3.27.0"
 mockall = "0.15.0"
 wiremock = "0.6"
-httpmock = "0.8.3"
+httpmock = "0.9.0"
 chrono = { version = "0.4.45", features = ["serde"] }
-serial_test = "3.5.0"
+serial_test = "4.0.1"
 temp-env = { version = "0.3", features = ["async_closure"] }
 
 [build-dependencies]

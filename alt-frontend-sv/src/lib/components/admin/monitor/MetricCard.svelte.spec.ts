@@ -39,9 +39,9 @@ function makeMetric(opts: {
 }
 
 describe("MetricCard", () => {
-	it("renders the lead value in the configured unit and threshold display", () => {
+	it("renders the lead value in the configured unit and threshold display", async () => {
 		const metric = makeMetric({ unit: "seconds", values: [0.1, 0.2, 0.34] });
-		const screen = render(MetricCard, {
+		const screen = await render(MetricCard, {
 			props: {
 				label: "Edge p95 latency",
 				metric,
@@ -54,9 +54,9 @@ describe("MetricCard", () => {
 		expect(threshold?.textContent).toBe("warn ≥ 1.00 s · crit ≥ 2.50 s");
 	});
 
-	it("encodes state with text + glyph, not color alone (WCAG 1.4.1)", () => {
+	it("encodes state with text + glyph, not color alone (WCAG 1.4.1)", async () => {
 		const metric = makeMetric({ unit: "seconds", values: [0.5, 0.6, 1.5] });
-		const screen = render(MetricCard, {
+		const screen = await render(MetricCard, {
 			props: {
 				label: "Edge p95 latency",
 				metric,
@@ -71,14 +71,14 @@ describe("MetricCard", () => {
 		expect(stateText?.textContent?.trim()).toBe("WARN");
 	});
 
-	it("shows degraded reason when the metric source is degraded", () => {
+	it("shows degraded reason when the metric source is degraded", async () => {
 		const metric = makeMetric({
 			unit: "ratio",
 			values: [0.01],
 			degraded: true,
 			reason: "prometheus query timeout",
 		});
-		const screen = render(MetricCard, {
+		const screen = await render(MetricCard, {
 			props: { label: "Edge 5xx", metric },
 		});
 		const reason = screen.container.querySelector(".reason");
@@ -87,8 +87,8 @@ describe("MetricCard", () => {
 		expect(card?.classList.contains("degraded")).toBe(true);
 	});
 
-	it("falls back to NO DATA badge and emptyText for missing series (never 'warn' on missing data)", () => {
-		const screen = render(MetricCard, {
+	it("falls back to NO DATA badge and emptyText for missing series (never 'warn' on missing data)", async () => {
+		const screen = await render(MetricCard, {
 			props: {
 				label: "Edge p95",
 				metric: undefined,
@@ -101,7 +101,7 @@ describe("MetricCard", () => {
 		expect(num?.textContent?.trim()).toBe("no traffic");
 	});
 
-	it("uses only the first matching series without concatenating multiple series", () => {
+	it("uses only the first matching series without concatenating multiple series", async () => {
 		const series1 = create(SeriesSchema, {
 			labels: { job: "alt-backend" },
 			points: [
@@ -121,7 +121,7 @@ describe("MetricCard", () => {
 			unit: "req/s",
 			series: [series1, series2],
 		});
-		const screen = render(MetricCard, {
+		const screen = await render(MetricCard, {
 			props: { label: "Traffic", metric },
 		});
 		const num = screen.container.querySelector(".num");

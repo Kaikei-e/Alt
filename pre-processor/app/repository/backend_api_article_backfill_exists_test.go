@@ -304,7 +304,7 @@ func TestFetchInoreaderArticlesForEmptyFeeds_GetEmptyFeedIDTransientErrorAbortsB
 		articles, scannedThrough, err := repo.FetchInoreaderArticlesForEmptyFeeds(context.Background(), time.Time{}, 100)
 		require.NoError(t, err)
 		assert.Empty(t, articles)
-		assert.Equal(t, fetchedAt, scannedThrough)
+		assert.Equal(t, fetchedAt, scannedThrough.UTC())
 	})
 }
 

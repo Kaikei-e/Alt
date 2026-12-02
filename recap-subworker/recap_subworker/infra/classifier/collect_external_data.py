@@ -58,7 +58,7 @@ def download_livedoor() -> None:
         if urlparse(LIVEDOOR_URL).scheme not in {"http", "https"}:
             msg = f"Unsupported URL scheme for {LIVEDOOR_URL}"
             raise ValueError(msg)
-        urllib.request.urlretrieve(LIVEDOOR_URL, tar_path)  # noqa: S310  # scheme validated to http/https
+        urllib.request.urlretrieve(LIVEDOOR_URL, tar_path)  # scheme validated to http/https
         logger.info("Extracting...")
         extract_tar_under_dir(tar_path, DATA_DIR)
         tar_path.unlink()

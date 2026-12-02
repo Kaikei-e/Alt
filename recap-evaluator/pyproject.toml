@@ -6,68 +6,68 @@ readme = "README.md"
 requires-python = ">=3.14,<3.15"
 dependencies = [
     # Web Framework
-    "fastapi>=0.115.0",
-    "uvicorn[standard]>=0.32.0",
+    "fastapi>=0.165.0",
+    "uvicorn[standard]>=0.55.0",
 
     # Database
-    "asyncpg>=0.30.0",
+    "asyncpg>=0.32.0",
 
     # HTTP Client (Ollama連携)
-    "httpx>=0.28.0",
+    "httpx>=0.29.0",
 
     # Data Validation & Settings
-    "pydantic>=2.10.0",
-    "pydantic-settings>=2.7.0",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.3",
 
     # Evaluation Libraries
     # NOTE: torch is declared directly so [tool.uv.sources] routes it to the
     # CPU wheel index. Without a direct declaration the pin does not apply to
     # transitive requests (bert-score -> torch) and uv falls back to PyPI,
     # pulling the full CUDA stack into the image.
-    "torch>=2.11.0",
-    "scikit-learn>=1.6.0",
-    "numpy>=2.2.0",
+    "torch>=2.15.0",
+    "scikit-learn>=1.9.1",
+    "numpy>=2.5.5",
     "rouge-score>=0.1.2",
     "bert-score>=0.3.13",
-    "transformers>=4.40.0",
+    "transformers>=5.25.0",
 
     # Report Generation
-    "jinja2>=3.1.0",
+    "jinja2>=3.1.6",
 
     # Logging
-    "structlog>=25.1.0",
+    "structlog>=26.1.0",
 
     # OpenTelemetry
-    "opentelemetry-sdk>=1.45.2",
-    "opentelemetry-exporter-otlp-proto-http>=1.45.2",
-    "opentelemetry-instrumentation-logging>=0.66b2",
-    "opentelemetry-instrumentation-fastapi>=0.66b2",
+    "opentelemetry-sdk>=1.45.3",
+    "opentelemetry-exporter-otlp-proto-http>=1.45.3",
+    "opentelemetry-instrumentation-logging>=0.66b3",
+    "opentelemetry-instrumentation-fastapi>=0.66b3",
 
     # Scheduling
-    "apscheduler>=3.10.0",
+    "apscheduler>=3.11.3",
 
     # In-process step-ca enrollment + outbound mTLS
-    "cryptography>=44.0.0,<51",
-    "jwcrypto>=1.5.6,<2",
-    "prometheus-client>=0.21.0",
+    "cryptography>=51.0.0,<52",
+    "jwcrypto>=1.6.2,<2",
+    "prometheus-client>=0.26.0",
 ]
 
 [dependency-groups]
 dev = [
     # Testing
-    "pytest>=9.0.3",
-    "pytest-asyncio>=0.25.0",
-    "pytest-cov>=6.0.0",
-    "pytest-mock>=3.14.0",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "pytest-cov>=7.1.0",
+    "pytest-mock>=3.17.0",
 
     # Contract Testing (Pact CDC)
-    "pact-python>=3.2.1",
+    "pact-python>=4.2.0",
 
     # Code Quality
-    "ruff>=0.8.0",
+    "ruff>=0.17.6",
 
     # Type Checking
-    "pyrefly>=0.42.0",
+    "pyrefly>=1.5.1",
 ]
 
 [tool.uv]

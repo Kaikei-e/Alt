@@ -22,7 +22,7 @@ describe("Knowledge Home Admin mobile layout (375px)", () => {
 	it("AdminTabNavigation stays within 375px width and scrolls horizontally to reach Observability", async () => {
 		await page.viewport(MOBILE_VIEWPORT.width, MOBILE_VIEWPORT.height);
 		const onTabChange = vi.fn();
-		const { container } = render(AdminTabNavigation, {
+		const { container } = await render(AdminTabNavigation, {
 			props: { activeTab: "overview", onTabChange },
 		});
 
@@ -44,7 +44,7 @@ describe("Knowledge Home Admin mobile layout (375px)", () => {
 
 	it("AdminMetricCard wraps long table names and values inside narrow mobile columns", async () => {
 		await page.viewport(MOBILE_VIEWPORT.width, MOBILE_VIEWPORT.height);
-		const { container } = render(AdminMetricCard, {
+		const { container } = await render(AdminMetricCard, {
 			props: {
 				label: "recall_candidate_view_partitioned_long_name",
 				value: "knowledge_home v2",
@@ -64,7 +64,7 @@ describe("Knowledge Home Admin mobile layout (375px)", () => {
 
 	it("ReprojectActions fits inside 375px and keeps mobile inputs >= 16px", async () => {
 		await page.viewport(MOBILE_VIEWPORT.width, MOBILE_VIEWPORT.height);
-		const { container } = render(ReprojectActions, {
+		const { container } = await render(ReprojectActions, {
 			props: { onStart: vi.fn(), inFlight: false },
 		});
 
@@ -84,7 +84,7 @@ describe("Knowledge Home Admin mobile layout (375px)", () => {
 
 	it("RetentionStatusPanel wraps header actions and contains wide tables inside 375px", async () => {
 		await page.viewport(MOBILE_VIEWPORT.width, MOBILE_VIEWPORT.height);
-		const { container } = render(RetentionStatusPanel, {
+		const { container } = await render(RetentionStatusPanel, {
 			props: {
 				eligiblePartitions: [
 					{
@@ -135,7 +135,7 @@ describe("Knowledge Home Admin mobile layout (375px)", () => {
 
 	it("DiffSummaryPanel stacks why-distribution columns cleanly on 375px", async () => {
 		await page.viewport(MOBILE_VIEWPORT.width, MOBILE_VIEWPORT.height);
-		const { container } = render(DiffSummaryPanel, {
+		const { container } = await render(DiffSummaryPanel, {
 			props: {
 				diff: {
 					fromItemCount: 14820,
@@ -203,8 +203,8 @@ describe("Knowledge Home Admin mobile layout (375px)", () => {
 			],
 		});
 
-		render(ServiceHealthTable, { props: { availability } });
-		render(MetricRow, {
+		await render(ServiceHealthTable, { props: { availability } });
+		await render(MetricRow, {
 			props: { metric: latency, label: "HTTP p95 latency" },
 		});
 

@@ -41,7 +41,7 @@ def _record_to_response(record: RunRecord) -> ClusterJobResponse:
 
 
 @router.post("/runs", response_model=ClusterJobResponse, status_code=status.HTTP_202_ACCEPTED)
-async def create_run(  # noqa: PLR0913 - FastAPI route; parameters are injected dependencies
+async def create_run(  # noqa: PLR0913, PLR0917 - FastAPI route; parameters are injected dependencies
     payload: ClusterJobPayload,
     job_id_header: Annotated[str, Header(alias="X-Alt-Job-Id")],
     genre: Annotated[str, Header(alias="X-Alt-Genre")],

@@ -52,7 +52,7 @@ describe("TagVerseScreen", () => {
 				edges: [],
 			});
 
-		render(TagVerseScreen);
+		await render(TagVerseScreen);
 
 		await expect
 			.element(page.getByRole("heading", { name: "Tag Verse", level: 1 }))
@@ -61,7 +61,7 @@ describe("TagVerseScreen", () => {
 		const alertRegion = page.getByRole("alert");
 		await expect
 			.element(alertRegion, { timeout: 1000 })
-			.toHaveTextContent("Network failure");
+			.toMatchTextContent("Network failure");
 
 		const retryButton = page.getByRole("button", { name: "Retry" });
 		await retryButton.click();
@@ -80,7 +80,7 @@ describe("TagVerseScreen", () => {
 			}),
 		);
 
-		const view = render(TagVerseScreen);
+		const view = await render(TagVerseScreen);
 
 		const statusRegion = page.getByRole("status");
 		await expect
@@ -96,10 +96,10 @@ describe("TagVerseScreen", () => {
 				{ timeout: 1000 },
 			)
 			.toBeInTheDocument();
-		view.unmount();
+		await view.unmount();
 
 		mockIsWebGL2Available.mockReturnValue(false);
-		render(TagVerseScreen);
+		await render(TagVerseScreen);
 		await expect
 			.element(
 				page.getByText(
@@ -133,7 +133,7 @@ describe("TagVerseScreen", () => {
 			edges: [],
 		});
 
-		render(TagVerseScreen);
+		await render(TagVerseScreen);
 
 		const svelteBtn = page.getByRole("button", {
 			name: "svelte, 10 articles",
@@ -185,7 +185,7 @@ describe("TagVerseScreen", () => {
 			edges: [],
 		});
 
-		const { container } = render(TagVerseScreen);
+		const { container } = await render(TagVerseScreen);
 
 		const rustBtn = page.getByRole("button", { name: "rust, 50 articles" });
 		await expect.element(rustBtn, { timeout: 1000 }).toBeInTheDocument();
@@ -248,7 +248,7 @@ describe("TagVerseScreen", () => {
 			edges: [{ sourceIndex: 0, targetIndex: 1, weight: 0.9 }],
 		});
 
-		render(TagVerseScreen);
+		await render(TagVerseScreen);
 
 		const topicsRegion = page.getByRole("region", { name: /topics/i });
 		await expect.element(topicsRegion, { timeout: 1000 }).toBeInTheDocument();

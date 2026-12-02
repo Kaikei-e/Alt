@@ -83,6 +83,6 @@ class RelayNotificationsUsecase:
                 await self.tick()
             except asyncio.CancelledError:
                 raise
-            except Exception:  # noqa: BLE001 — the loop outlives any single tick failure (DB blip, DataHub outage)
+            except Exception:  # the loop outlives any single tick failure (DB blip, DataHub outage)
                 logger.warning("notification_relay_tick_failed", exc_info=True)
             await asyncio.sleep(interval_seconds)

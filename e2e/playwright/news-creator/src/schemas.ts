@@ -383,6 +383,6 @@ export const openApiSchema = z
 	.object({
 		openapi: z.string().regex(/^3\./),
 		info: z.object({ title: z.string(), version: z.string() }).passthrough(),
-		paths: z.record(z.record(z.unknown())),
+		paths: z.record(z.string(), z.record(z.string(), z.unknown())),
 	})
 	.passthrough();

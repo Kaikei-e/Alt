@@ -25,5 +25,5 @@ export function parseRetryAfter(
 	const dateMs = Date.parse(trimmed);
 	if (Number.isNaN(dateMs)) return null;
 	const delta = dateMs - Date.now();
-	return delta > 0 ? delta : 0;
+	return Math.max(delta, 0);
 }

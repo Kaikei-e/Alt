@@ -52,7 +52,7 @@ describe("Dashboard page", () => {
 
 	it("sends a phone-sized arrival to Today", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		render(Page);
+		await render(Page);
 		await settle();
 
 		expect(goto).toHaveBeenCalledWith("/today", { replace: true });
@@ -60,7 +60,7 @@ describe("Dashboard page", () => {
 
 	it("renders the brief when the app opens at a desktop width", async () => {
 		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
-		render(Page);
+		await render(Page);
 
 		await expect
 			.element(page.getByRole("heading", { name: "Editorial Brief" }))
@@ -70,7 +70,7 @@ describe("Dashboard page", () => {
 
 	it("offers a way out instead of stalling when the phone is rotated upright", async () => {
 		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
-		render(Page);
+		await render(Page);
 		await expect
 			.element(page.getByRole("heading", { name: "Editorial Brief" }))
 			.toBeInTheDocument();
@@ -89,7 +89,7 @@ describe("Dashboard page", () => {
 
 	it("does not navigate just because the phone was rotated", async () => {
 		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
-		render(Page);
+		await render(Page);
 		await settle();
 		expect(goto).not.toHaveBeenCalled();
 

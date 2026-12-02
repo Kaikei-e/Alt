@@ -116,7 +116,7 @@ describe("Augur page overflow lock", () => {
 
 	it("locks <html> scrolling on a phone", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		render(Page);
+		await render(Page);
 		await settle();
 
 		expect(hasAugurClass()).toBe(true);
@@ -124,7 +124,7 @@ describe("Augur page overflow lock", () => {
 
 	it("leaves <html> alone at a desktop width", async () => {
 		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
-		render(Page);
+		await render(Page);
 		await settle();
 
 		expect(hasAugurClass()).toBe(false);
@@ -132,7 +132,7 @@ describe("Augur page overflow lock", () => {
 
 	it("releases the lock when the phone is rotated into landscape", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		render(Page);
+		await render(Page);
 		await settle();
 		expect(hasAugurClass()).toBe(true);
 
@@ -147,7 +147,7 @@ describe("Augur page overflow lock", () => {
 
 	it("takes the lock when a desktop session is rotated onto a phone", async () => {
 		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
-		render(Page);
+		await render(Page);
 		await settle();
 		expect(hasAugurClass()).toBe(false);
 
@@ -161,7 +161,7 @@ describe("Augur page overflow lock", () => {
 
 	it("releases the lock when the page goes away", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		const { unmount } = render(Page);
+		const { unmount } = await render(Page);
 		await settle();
 		expect(hasAugurClass()).toBe(true);
 
@@ -189,7 +189,7 @@ describe("Augur page, question arriving in the URL", () => {
 
 	it("asks the model once, however the phone is turned", async () => {
 		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
-		render(Page);
+		await render(Page);
 		await settle();
 		expect(calls()).toHaveLength(1);
 
@@ -204,7 +204,7 @@ describe("Augur page, question arriving in the URL", () => {
 
 	it("keeps streaming the answer it started when the phone is turned", async () => {
 		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
-		render(Page);
+		await render(Page);
 		await settle();
 
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
@@ -216,7 +216,7 @@ describe("Augur page, question arriving in the URL", () => {
 
 	it("keeps the answered thread through a rotation", async () => {
 		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
-		render(Page);
+		await render(Page);
 		await settle();
 
 		calls()[0]?.onComplete?.({
@@ -244,7 +244,7 @@ describe("Augur page, question arriving in the URL", () => {
 
 	it("abandons the stream when the page itself goes away", async () => {
 		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
-		const { unmount } = render(Page);
+		const { unmount } = await render(Page);
 		await settle();
 		expect(calls()).toHaveLength(1);
 
@@ -255,7 +255,7 @@ describe("Augur page, question arriving in the URL", () => {
 
 	it("puts the persisted conversation id in the URL through the router", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		render(Page);
+		await render(Page);
 		await settle();
 
 		calls()[0]?.onConversationId?.("conv-42");
@@ -285,12 +285,12 @@ describe("Augur page, question arriving in the URL", () => {
 		);
 
 		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
-		render(Page);
+		await render(Page);
 		await settle();
 
 		const banner = page.getByTestId("augur-theme-banner");
 		await expect.element(banner).toBeInTheDocument();
-		await expect.element(banner).toHaveTextContent("Theme: AI Chips");
+		await expect.element(banner).toMatchTextContent("Theme: AI Chips");
 		await expect
 			.element(banner.getByRole("link", { name: "Back to theme" }))
 			.toHaveAttribute("href", `/knowledge/themes/${themeId}`);

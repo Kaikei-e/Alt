@@ -66,7 +66,7 @@ describe("Archive Desk search continuity across a rotation", () => {
 
 	it("keeps the phone's results and its query across a rotation round trip", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		render(Page);
+		await render(Page);
 		await settle(300);
 
 		await page.getByTestId("search-input").fill("runes");
@@ -91,7 +91,7 @@ describe("Archive Desk search continuity across a rotation", () => {
 
 	it("carries a query typed on the phone into the desk's search box", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		render(Page);
+		await render(Page);
 		await settle(300);
 
 		await page.getByTestId("search-input").fill("runes");
@@ -107,7 +107,7 @@ describe("Archive Desk search continuity across a rotation", () => {
 
 	it("opens the unified reader overlay on desktop search result click", async () => {
 		await page.viewport(1280, 800);
-		render(Page);
+		await render(Page);
 		await settle(300);
 
 		await page.getByRole("searchbox").fill("runes");

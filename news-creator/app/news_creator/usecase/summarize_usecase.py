@@ -426,7 +426,7 @@ def _raise_stream_connection_error(
         # drop mid-stream means no done=true chunk was ever received --
         # this is truncated, not a completed summary. Raise instead of
         # returning silently so the SSE handler can surface an error.
-        logger.exception(
+        logger.error(
             "Connection error during streaming after partial summary was generated; response is truncated",
             extra={
                 "article_id": article_id,
@@ -436,6 +436,7 @@ def _raise_stream_connection_error(
                 "bytes_yielded": metrics.bytes_yielded,
                 "chunks_received": metrics.chunks_received,
             },
+            exc_info=conn_err,
         )
         msg = (
             f"Streaming summary generation for article {article_id} failed: "
@@ -443,7 +444,7 @@ def _raise_stream_connection_error(
         )
         raise RuntimeError(msg) from conn_err
 
-    logger.exception(
+    logger.error(
         "Connection error during streaming with no data received",
         extra={
             "article_id": article_id,
@@ -451,6 +452,7 @@ def _raise_stream_connection_error(
             "error_type": type(conn_err).__name__,
             "chunks_received": metrics.chunks_received,
         },
+        exc_info=conn_err,
     )
     msg = "Streaming summary generation failed: connection closed before any data was received"
     raise RuntimeError(msg) from conn_err

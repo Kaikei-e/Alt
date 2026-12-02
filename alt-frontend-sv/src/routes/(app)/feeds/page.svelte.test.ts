@@ -115,7 +115,7 @@ describe("Feeds page continuity across a rotation", () => {
 
 	it("keeps an article the reader marked read off the wire after a rotation", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		renderPage();
+		await renderPage();
 		await settle(400);
 
 		expect(cardTitles()).toHaveLength(WIRE.length);
@@ -144,7 +144,7 @@ describe("Feeds page continuity across a rotation", () => {
 
 	it("announces a mark-as-read to a screen reader", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		renderPage();
+		await renderPage();
 		await settle(400);
 
 		await page
@@ -164,7 +164,7 @@ describe("Feeds page continuity across a rotation", () => {
 
 	it("keeps the same list element across a 851 -> 393 -> 851 round trip", async () => {
 		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
-		renderPage();
+		await renderPage();
 		await settle(400);
 
 		const before = gridRoot();
@@ -182,7 +182,7 @@ describe("Feeds page continuity across a rotation", () => {
 
 	it("does not re-fetch the wire, or lose dispatches, when the phone is rotated", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		renderPage();
+		await renderPage();
 		await settle(400);
 
 		const fetchesBefore = vi.mocked(getFeedsWithCursorClient).mock.calls.length;
@@ -219,7 +219,7 @@ describe("Feeds page continuity across a rotation", () => {
 		}
 
 		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
-		renderPage();
+		await renderPage();
 		await settle(400);
 
 		// The phone arm shipped a labelled empty region with a link to add a
@@ -235,7 +235,7 @@ describe("Feeds page continuity across a rotation", () => {
 
 	it("opens the unified reader overlay on mobile Show Details without rendering FeedDetails", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		renderPage();
+		await renderPage();
 		await settle(400);
 
 		await page
@@ -252,7 +252,7 @@ describe("Feeds page continuity across a rotation", () => {
 
 	it("opens the unified reader overlay on desktop card click and advances overlay items on Mark as Read", async () => {
 		await page.viewport(1280, 800);
-		renderPage();
+		await renderPage();
 		await settle(400);
 
 		await page.getByRole("button", { name: `Open ${FIRST.title}` }).click();
@@ -299,7 +299,7 @@ describe("Feeds page continuity across a rotation", () => {
 		});
 
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		renderPage();
+		await renderPage();
 		await settle(400);
 
 		expect(cardTitles()).not.toContain(FIRST.title);

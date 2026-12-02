@@ -299,7 +299,7 @@ def make_japanese_analyzer(ja_tagger: JapaneseTaggerLike | None) -> Callable[[st
     return analyzer
 
 
-def score_japanese_candidates_with_keybert(  # noqa: PLR0913 - language-specific scoring pipeline inputs
+def score_japanese_candidates_with_keybert(  # noqa: PLR0913, PLR0917 - language-specific scoring pipeline inputs
     text: str,
     candidates: list[str],
     freq_counter: Counter[str],

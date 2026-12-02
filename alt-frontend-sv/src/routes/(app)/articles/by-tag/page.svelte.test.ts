@@ -91,7 +91,7 @@ describe("/articles/by-tag page", () => {
 	it("shows no-tag guidance when ?tag= query param is missing", async () => {
 		pageState.url = new URL("http://localhost/articles/by-tag");
 		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
-		render(Page);
+		await render(Page);
 		await settle(150);
 
 		await expect
@@ -130,7 +130,7 @@ describe("/articles/by-tag page", () => {
 		});
 
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		const { container } = render(Page);
+		const { container } = await render(Page);
 		await settle(300);
 
 		expect(container.querySelector('a[href^="javascript:"]')).toBeNull();
@@ -145,7 +145,7 @@ describe("/articles/by-tag page", () => {
 
 	it("preserves loaded articles without re-fetching across 393x851 <-> 851x393 viewport rotation", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		render(Page);
+		await render(Page);
 		await settle(350);
 
 		await expect
@@ -181,7 +181,7 @@ describe("/articles/by-tag page", () => {
 
 	it("opens the unified reader overlay on desktop article click without rendering ArticleDetailPanel", async () => {
 		await page.viewport(1280, 800);
-		render(Page);
+		await render(Page);
 		await settle(350);
 
 		await page.getByTestId("tag-article-art-2").click();
@@ -199,7 +199,7 @@ describe("/articles/by-tag page", () => {
 
 	it("opens the unified reader overlay on mobile Details click", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		render(Page);
+		await render(Page);
 		await settle(350);
 
 		await page

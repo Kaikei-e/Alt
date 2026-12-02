@@ -300,7 +300,7 @@ where
     S: Send + 'static,
 {
     type Stream = tokio_rustls::server::TlsStream<I>;
-    type Service = PeerCertExtensionService<S>;
+    type Service = PeerCertExtensionService<axum_server::tls::TlsService<S>>;
     type Future = futures::future::BoxFuture<'static, io::Result<(Self::Stream, Self::Service)>>;
 
     fn accept(&self, stream: I, service: S) -> Self::Future {

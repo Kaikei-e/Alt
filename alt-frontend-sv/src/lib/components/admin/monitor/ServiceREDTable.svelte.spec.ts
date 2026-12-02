@@ -81,9 +81,9 @@ describe("ServiceREDTable", () => {
 		),
 	];
 
-	it("renders group headers, merged targets, accessible state reasons, and uninstrumented RED cells", () => {
+	it("renders group headers, merged targets, accessible state reasons, and uninstrumented RED cells", async () => {
 		const metricMap = indexMetrics(metrics);
-		const screen = render(ServiceREDTable, {
+		const screen = await render(ServiceREDTable, {
 			props: { metrics: metricMap, rows: buildServiceRows(metricMap) },
 		});
 
@@ -118,7 +118,7 @@ describe("ServiceREDTable", () => {
 		expect(recapRow?.textContent).toContain("no request metrics");
 	});
 
-	it("renders 'no data' instead of 'no request metrics' when http_* keys are absent", () => {
+	it("renders 'no data' instead of 'no request metrics' when http_* keys are absent", async () => {
 		const onlyUp = [
 			makeMetric(
 				"availability_services",
@@ -127,7 +127,7 @@ describe("ServiceREDTable", () => {
 			),
 		];
 		const metricMap = indexMetrics(onlyUp);
-		const screen = render(ServiceREDTable, {
+		const screen = await render(ServiceREDTable, {
 			props: { metrics: metricMap, rows: buildServiceRows(metricMap) },
 		});
 		const recapRow = screen.container.querySelector(
@@ -137,8 +137,8 @@ describe("ServiceREDTable", () => {
 		expect(recapRow?.textContent).not.toContain("no request metrics");
 	});
 
-	it("distinguishes pre-snapshot waiting text from post-snapshot missing target availability", () => {
-		const preSnapshot = render(ServiceREDTable, {
+	it("distinguishes pre-snapshot waiting text from post-snapshot missing target availability", async () => {
+		const preSnapshot = await render(ServiceREDTable, {
 			props: { metrics: indexMetrics([]), rows: [] },
 		});
 		expect(preSnapshot.container.textContent).toContain(
@@ -148,7 +148,7 @@ describe("ServiceREDTable", () => {
 		const postSnapshotMap = indexMetrics([
 			makeMetric("availability_services", [], "bool"),
 		]);
-		const postSnapshot = render(ServiceREDTable, {
+		const postSnapshot = await render(ServiceREDTable, {
 			props: {
 				metrics: postSnapshotMap,
 				rows: buildServiceRows(postSnapshotMap),

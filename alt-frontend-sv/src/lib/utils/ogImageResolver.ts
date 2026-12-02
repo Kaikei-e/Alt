@@ -195,7 +195,7 @@ export function createOgImageResolver(
 		if (known) return Promise.resolve(known);
 
 		const pending = inFlight.get(feedId);
-		if (pending) return pending;
+		if (pending !== undefined) return pending;
 
 		let settle!: (outcome: OgImageOutcome) => void;
 		let fail!: (err: unknown) => void;

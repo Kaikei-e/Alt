@@ -203,7 +203,8 @@ function executeRespReset(
 		});
 
 		socket.on("data", (chunk) => {
-			buffer = Buffer.concat([buffer, chunk]);
+			const bytes = typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk;
+			buffer = Buffer.concat([buffer, bytes]);
 			while (true) {
 				const crlf = buffer.indexOf("\r\n");
 				if (crlf === -1) break;

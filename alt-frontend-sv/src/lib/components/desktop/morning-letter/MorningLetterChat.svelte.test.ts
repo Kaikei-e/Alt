@@ -13,7 +13,7 @@ describe("Desktop MorningLetterChat scroll timer cleanup", () => {
 	});
 
 	it("clears the 100ms scroll timer on unmount so advancing timers past 100ms does not throw or scroll after unmount", async () => {
-		const { container, unmount } = render(MorningLetterChat);
+		const { container, unmount } = await render(MorningLetterChat);
 		const threadEl = container.querySelector(".letter-thread");
 		expect(threadEl).not.toBeNull();
 
@@ -27,7 +27,7 @@ describe("Desktop MorningLetterChat scroll timer cleanup", () => {
 		}
 
 		await tick();
-		unmount();
+		await unmount();
 
 		expect(() => {
 			vi.advanceTimersByTime(150);

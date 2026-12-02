@@ -23,7 +23,7 @@ function makeFootprint(overrides: Partial<FootprintData> = {}): FootprintData {
 
 describe("Footprint", () => {
 	it("links the title to the in-app article reader by id only (no url)", async () => {
-		render(Footprint, { props: { footprint: makeFootprint() } });
+		await render(Footprint, { props: { footprint: makeFootprint() } });
 		const link = page.getByTestId("footprint-link");
 		await expect.element(link).toBeInTheDocument();
 		// id-only: the article id (after the `article:` prefix), no `?url=`.
@@ -36,7 +36,7 @@ describe("Footprint", () => {
 	});
 
 	it("renders a plain title (no link) for non-article items", async () => {
-		render(Footprint, {
+		await render(Footprint, {
 			props: { footprint: makeFootprint({ itemKey: "digest:2026-06-11" }) },
 		});
 		expect(page.getByTestId("footprint-link").elements()).toHaveLength(0);
@@ -44,7 +44,7 @@ describe("Footprint", () => {
 
 	// D24: repeated contacts collapse server-side into one row with a count.
 	it("shows a visit count when contacts are collapsed", async () => {
-		render(Footprint, {
+		await render(Footprint, {
 			props: {
 				footprint: makeFootprint({
 					contactCount: 3,
@@ -54,11 +54,11 @@ describe("Footprint", () => {
 		});
 		const count = page.getByTestId("footprint-count");
 		await expect.element(count).toBeInTheDocument();
-		await expect.element(count).toHaveTextContent("3");
+		await expect.element(count).toMatchTextContent("3");
 	});
 
 	it("shows no visit count for a single contact", async () => {
-		render(Footprint, { props: { footprint: makeFootprint() } });
+		await render(Footprint, { props: { footprint: makeFootprint() } });
 		expect(page.getByTestId("footprint-count").elements()).toHaveLength(0);
 	});
 });
@@ -101,7 +101,7 @@ describe("Footprint long URL wrapping", () => {
 	}
 
 	it("wraps a long unbroken title URL inside the article link", async () => {
-		render(Footprint, {
+		await render(Footprint, {
 			props: { footprint: makeFootprint({ title: LONG_URL, excerpt: "" }) },
 		});
 		const locator = page.getByTestId("footprint-link");
@@ -113,7 +113,7 @@ describe("Footprint long URL wrapping", () => {
 	});
 
 	it("wraps a long URL in the excerpt without truncating it", async () => {
-		render(Footprint, {
+		await render(Footprint, {
 			props: {
 				footprint: makeFootprint({ title: "Short title", excerpt: LONG_URL }),
 			},
@@ -127,7 +127,7 @@ describe("Footprint long URL wrapping", () => {
 	});
 
 	it("wraps a long item key shown as text when the row is not an article link", async () => {
-		render(Footprint, {
+		await render(Footprint, {
 			props: {
 				footprint: makeFootprint({
 					itemKey: LONG_URL,

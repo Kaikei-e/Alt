@@ -6,7 +6,7 @@ import MobileBottomNav from "./MobileBottomNav.svelte";
 
 describe("MobileBottomNav", () => {
 	it("renders one labelled tab per NAV_TABS entry", async () => {
-		render(MobileBottomNav, { props: { pathname: "/today" } });
+		await render(MobileBottomNav, { props: { pathname: "/today" } });
 
 		const nav = page.getByRole("navigation");
 		await expect.element(nav).toBeInTheDocument();
@@ -18,7 +18,7 @@ describe("MobileBottomNav", () => {
 	});
 
 	it("renders the tab links in NAV_TABS order with their declared hrefs", async () => {
-		render(MobileBottomNav, { props: { pathname: "/today" } });
+		await render(MobileBottomNav, { props: { pathname: "/today" } });
 
 		const links = page.getByRole("navigation").getByRole("link");
 		for (const [i, tab] of NAV_TABS.entries()) {
@@ -27,7 +27,7 @@ describe("MobileBottomNav", () => {
 	});
 
 	it("marks the Today tab with aria-current=page on /today", async () => {
-		render(MobileBottomNav, { props: { pathname: "/today" } });
+		await render(MobileBottomNav, { props: { pathname: "/today" } });
 
 		const nav = page.getByRole("navigation");
 		const links = nav.getByRole("link");
@@ -36,7 +36,9 @@ describe("MobileBottomNav", () => {
 	});
 
 	it("activates Gallery tab for /feeds/visual-preview", async () => {
-		render(MobileBottomNav, { props: { pathname: "/feeds/visual-preview" } });
+		await render(MobileBottomNav, {
+			props: { pathname: "/feeds/visual-preview" },
+		});
 
 		const nav = page.getByRole("navigation");
 		const links = nav.getByRole("link");
@@ -44,7 +46,7 @@ describe("MobileBottomNav", () => {
 	});
 
 	it("activates Themes tab for /knowledge", async () => {
-		render(MobileBottomNav, { props: { pathname: "/knowledge" } });
+		await render(MobileBottomNav, { props: { pathname: "/knowledge" } });
 
 		const nav = page.getByRole("navigation");
 		const links = nav.getByRole("link");
@@ -52,7 +54,7 @@ describe("MobileBottomNav", () => {
 	});
 
 	it("activates Menu tab for secondary destinations (/search, /recap, /augur)", async () => {
-		render(MobileBottomNav, { props: { pathname: "/recap" } });
+		await render(MobileBottomNav, { props: { pathname: "/recap" } });
 
 		const nav = page.getByRole("navigation");
 		const links = nav.getByRole("link");
@@ -60,24 +62,24 @@ describe("MobileBottomNav", () => {
 	});
 
 	it("renders unconditionally (hiding is ResponsiveLayout's job)", async () => {
-		render(MobileBottomNav, { props: { pathname: "/today" } });
+		await render(MobileBottomNav, { props: { pathname: "/today" } });
 		await expect.element(page.getByRole("navigation")).toBeInTheDocument();
 	});
 
 	it("renders on /feeds/search (bottom nav is persistent)", async () => {
-		render(MobileBottomNav, { props: { pathname: "/feeds/search" } });
+		await render(MobileBottomNav, { props: { pathname: "/feeds/search" } });
 		await expect.element(page.getByRole("navigation")).toBeInTheDocument();
 	});
 
 	it("has aria-label Main navigation on the nav element", async () => {
-		render(MobileBottomNav, { props: { pathname: "/today" } });
+		await render(MobileBottomNav, { props: { pathname: "/today" } });
 		await expect
 			.element(page.getByRole("navigation"))
 			.toHaveAttribute("aria-label", "Main navigation");
 	});
 
 	it("does not use role=tab on links (ARIA nav pattern, not tablist)", async () => {
-		render(MobileBottomNav, { props: { pathname: "/today" } });
+		await render(MobileBottomNav, { props: { pathname: "/today" } });
 		const nav = page.getByRole("navigation");
 		const links = nav.getByRole("link");
 		await expect.element(links.nth(0)).not.toHaveAttribute("role");

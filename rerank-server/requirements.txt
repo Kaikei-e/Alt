@@ -6,8 +6,9 @@
 # release), so it cannot take the transformers 5.x fixes yet. This manifest
 # never installs optimum-onnx, so it can — and therefore must — take them.
 sentence-transformers>=5.7.0,<6.0.0
-fastapi>=0.133.0
-uvicorn>=0.41.0
+fastapi>=0.165.0
+uvicorn>=0.55.0
+sentencepiece>=0.2.3
 
 # Security floors. Do not lower without re-checking the advisories below.
 #   torch        >=2.13.0  CVE-2025-32434 (RCE via torch.load even with
@@ -27,8 +28,8 @@ uvicorn>=0.41.0
 #                          (unbounded chunk buffer), CVE-2026-97688 (deflate loop)
 #   certifi      >=2026.10.19 GHSA-6q48-6c7w-9gw2 (removes emSign root CAs with
 #                          compromised eMudhra intermediate CA keys)
-torch>=2.13.0
-transformers>=5.8.2
-setuptools>=83.0.0
+torch>=2.15.0
+transformers>=5.25.0
+setuptools>=84.2.1
 urllib3>=2.8.0
-certifi>=2026.10.19
+certifi>=2026.11.20

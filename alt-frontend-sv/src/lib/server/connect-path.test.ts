@@ -3,15 +3,12 @@ import { describe, expect, it } from "vitest";
 import { isConnectMethodName, parseConnectPath } from "./connect-path";
 
 describe("isConnectMethodName", () => {
-	it.each([
-		"Watch",
-		"GetFeedStats",
-		"Get_v2",
-		"a",
-		"Stream2",
-	])("accepts the proto identifier %s", (value) => {
-		expect(isConnectMethodName(value)).toBe(true);
-	});
+	it.each(["Watch", "GetFeedStats", "Get_v2", "a", "Stream2"])(
+		"accepts the proto identifier %s",
+		(value) => {
+			expect(isConnectMethodName(value)).toBe(true);
+		},
+	);
 
 	// The separators below are what SvelteKit hands us after decoding `%5C`,
 	// `%2F` and `%2E`, and what `fetch` would then resolve away.

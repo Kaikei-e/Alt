@@ -73,7 +73,7 @@ describe("Morgue Desk page continuity across a rotation", () => {
 
 	it("keeps the same list element across a 851 -> 393 -> 851 round trip", async () => {
 		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
-		render(Page);
+		await render(Page);
 		await settle(400);
 
 		const before = gridRoot();
@@ -91,7 +91,7 @@ describe("Morgue Desk page continuity across a rotation", () => {
 
 	it("does not re-fetch the filings, or lose clippings, when the phone is rotated", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		render(Page);
+		await render(Page);
 		await settle(400);
 
 		const fetchesBefore = fetches();
@@ -116,7 +116,7 @@ describe("Morgue Desk page continuity across a rotation", () => {
 		} as unknown as Awaited<ReturnType<typeof getReadFeedsWithCursorClient>>);
 
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		render(Page);
+		await render(Page);
 		await settle(400);
 
 		// The phone list shipped a labelled region with a heading and a sentence
@@ -137,7 +137,7 @@ describe("Morgue Desk page continuity across a rotation", () => {
 
 	it("opens the unified reader overlay on mobile Details and desktop card click", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		render(Page);
+		await render(Page);
 		await settle(400);
 
 		const firstFiled = assertDefined(FILED[0]);

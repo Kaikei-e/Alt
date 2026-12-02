@@ -1,5 +1,5 @@
-import { page } from "@vitest/browser/context";
 import { describe, expect, it } from "vitest";
+import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import type { MorningLetterBulletEnrichment } from "#lib/gen/alt/morning_letter/v2/morning_letter_pb.js";
 import ArticleDeckCard from "./ArticleDeckCard.svelte";
@@ -25,7 +25,7 @@ function makeEnrichment(
 
 describe("ArticleDeckCard", () => {
 	it("caps displayed tags at 4 and renders +N overflow badge", async () => {
-		const { container } = render(ArticleDeckCard, {
+		const { container } = await render(ArticleDeckCard, {
 			props: {
 				enrichment: makeEnrichment({
 					tags: ["tag1", "tag2", "tag3", "tag4", "tag5", "tag6"],
@@ -46,7 +46,7 @@ describe("ArticleDeckCard", () => {
 	});
 
 	it("renders internal /articles/<id> link when articleAltHref is provided", async () => {
-		render(ArticleDeckCard, {
+		await render(ArticleDeckCard, {
 			props: {
 				enrichment: makeEnrichment({
 					articleTitle: "Internal Reader Target",
@@ -61,7 +61,7 @@ describe("ArticleDeckCard", () => {
 	});
 
 	it("renders safe https external Original link", async () => {
-		render(ArticleDeckCard, {
+		await render(ArticleDeckCard, {
 			props: {
 				enrichment: makeEnrichment({
 					articleUrl: "https://example.com/safe-article",
@@ -77,7 +77,7 @@ describe("ArticleDeckCard", () => {
 	});
 
 	it("rejects javascript: and data: URLs in enrichment.articleUrl", async () => {
-		const { container, unmount } = render(ArticleDeckCard, {
+		const { container, unmount } = await render(ArticleDeckCard, {
 			props: {
 				enrichment: makeEnrichment({
 					articleUrl: "javascript:alert(1)",
@@ -87,9 +87,9 @@ describe("ArticleDeckCard", () => {
 
 		expect(container.querySelector('a[href^="javascript:"]')).toBeNull();
 		expect(container.textContent).not.toContain("Original ↗");
-		unmount();
+		await unmount();
 
-		const { container: dataContainer } = render(ArticleDeckCard, {
+		const { container: dataContainer } = await render(ArticleDeckCard, {
 			props: {
 				enrichment: makeEnrichment({
 					articleUrl: "data:text/html,<script>alert(1)</script>",

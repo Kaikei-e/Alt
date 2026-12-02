@@ -2413,7 +2413,10 @@ mod tests {
             assert_eq!(config.llm_prompt_version(), "recap-ja-v2");
             assert!((config.recap_summary_temperature() - 0.0).abs() < f64::EPSILON);
             assert_eq!(config.llm_max_concurrency().get(), 1);
-            assert_eq!(config.http_bind(), "0.0.0.0:9005".parse().unwrap());
+            assert_eq!(
+                config.http_bind(),
+                "0.0.0.0:9005".parse::<SocketAddr>().unwrap()
+            );
             assert_eq!(config.news_creator_base_url(), "http://localhost:8001/");
             assert_eq!(config.subworker_base_url(), "http://localhost:8002/");
             assert_eq!(config.alt_backend_base_url(), "http://localhost:9000/");
@@ -2500,7 +2503,10 @@ mod tests {
             assert_eq!(config.llm_prompt_version(), "recap-ja-v3");
             assert!((config.recap_summary_temperature() - 0.15).abs() < f64::EPSILON);
             assert_eq!(config.llm_max_concurrency().get(), 2);
-            assert_eq!(config.http_bind(), "127.0.0.1:8088".parse().unwrap());
+            assert_eq!(
+                config.http_bind(),
+                "127.0.0.1:8088".parse::<SocketAddr>().unwrap()
+            );
             assert_eq!(config.news_creator_base_url(), "https://news.example.com/");
             assert_eq!(
                 config.subworker_base_url(),

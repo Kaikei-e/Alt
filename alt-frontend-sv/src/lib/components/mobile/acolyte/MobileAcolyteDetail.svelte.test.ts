@@ -1,5 +1,5 @@
-import { page } from "@vitest/browser/context";
 import { describe, expect, it, vi } from "vitest";
+import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import type { AcolyteSection } from "#lib/connect/acolyte.js";
 import { MOCK_REPORT, MOCK_SECTIONS, MOCK_VERSIONS } from "./acolyte-fixtures";
@@ -27,7 +27,7 @@ describe("MobileAcolyteDetail", () => {
 	};
 
 	it("renders report title", async () => {
-		render(MobileAcolyteDetail, { props: baseProps });
+		await render(MobileAcolyteDetail, { props: baseProps });
 
 		await expect
 			.element(page.getByText("AI Semiconductor Supply Chain Analysis"))
@@ -35,7 +35,7 @@ describe("MobileAcolyteDetail", () => {
 	});
 
 	it("renders report type and date", async () => {
-		render(MobileAcolyteDetail, { props: baseProps });
+		await render(MobileAcolyteDetail, { props: baseProps });
 
 		await expect
 			.element(page.getByText(/weekly briefing/i))
@@ -43,20 +43,20 @@ describe("MobileAcolyteDetail", () => {
 	});
 
 	it("renders edition badge", async () => {
-		render(MobileAcolyteDetail, { props: baseProps });
+		await render(MobileAcolyteDetail, { props: baseProps });
 
 		await expect.element(page.getByText("Edition 2")).toBeInTheDocument();
 	});
 
 	it("renders back link to /acolyte", async () => {
-		render(MobileAcolyteDetail, { props: baseProps });
+		await render(MobileAcolyteDetail, { props: baseProps });
 
 		const link = page.getByRole("link", { name: /all reports/i });
 		await expect.element(link).toHaveAttribute("href", "/acolyte");
 	});
 
 	it("renders section tabs", async () => {
-		render(MobileAcolyteDetail, { props: baseProps });
+		await render(MobileAcolyteDetail, { props: baseProps });
 
 		// Scope to the tab itself. An unscoped getByText("overview") resolves to
 		// three elements — the tab label, the active section's <h2>, and the
@@ -76,7 +76,7 @@ describe("MobileAcolyteDetail", () => {
 	});
 
 	it("renders Generate button", async () => {
-		render(MobileAcolyteDetail, { props: baseProps });
+		await render(MobileAcolyteDetail, { props: baseProps });
 
 		await expect
 			.element(page.getByRole("button", { name: /generate/i }))
@@ -84,7 +84,7 @@ describe("MobileAcolyteDetail", () => {
 	});
 
 	it("renders History button", async () => {
-		render(MobileAcolyteDetail, { props: baseProps });
+		await render(MobileAcolyteDetail, { props: baseProps });
 
 		await expect
 			.element(page.getByRole("button", { name: /history/i }))
@@ -92,7 +92,7 @@ describe("MobileAcolyteDetail", () => {
 	});
 
 	it("shows loading state", async () => {
-		render(MobileAcolyteDetail, {
+		await render(MobileAcolyteDetail, {
 			props: { ...baseProps, report: null, loading: true },
 		});
 
@@ -102,7 +102,7 @@ describe("MobileAcolyteDetail", () => {
 	});
 
 	it("shows error state", async () => {
-		render(MobileAcolyteDetail, {
+		await render(MobileAcolyteDetail, {
 			props: { ...baseProps, report: null, error: "Not found" },
 		});
 
@@ -110,7 +110,7 @@ describe("MobileAcolyteDetail", () => {
 	});
 
 	it("shows empty body when no sections", async () => {
-		render(MobileAcolyteDetail, {
+		await render(MobileAcolyteDetail, {
 			props: { ...baseProps, sections: [] },
 		});
 
@@ -118,7 +118,7 @@ describe("MobileAcolyteDetail", () => {
 	});
 
 	it("renders Rerun button for active section", async () => {
-		render(MobileAcolyteDetail, { props: baseProps });
+		await render(MobileAcolyteDetail, { props: baseProps });
 
 		await expect
 			.element(page.getByRole("button", { name: /rerun/i }))
@@ -126,7 +126,7 @@ describe("MobileAcolyteDetail", () => {
 	});
 
 	it("Generate button is disabled when generating is true", async () => {
-		render(MobileAcolyteDetail, {
+		await render(MobileAcolyteDetail, {
 			props: { ...baseProps, generating: true },
 		});
 
@@ -135,7 +135,7 @@ describe("MobileAcolyteDetail", () => {
 	});
 
 	it("Generate button is enabled when generating is false", async () => {
-		render(MobileAcolyteDetail, {
+		await render(MobileAcolyteDetail, {
 			props: { ...baseProps, generating: false },
 		});
 
@@ -144,7 +144,7 @@ describe("MobileAcolyteDetail", () => {
 	});
 
 	it("Generate button shows 'Generating…' text when generating", async () => {
-		render(MobileAcolyteDetail, {
+		await render(MobileAcolyteDetail, {
 			props: { ...baseProps, generating: true },
 		});
 
@@ -173,7 +173,7 @@ describe("MobileAcolyteDetail", () => {
 		];
 
 		it("wraps long UUID source ids instead of overflowing horizontally", async () => {
-			render(MobileAcolyteDetail, {
+			await render(MobileAcolyteDetail, {
 				props: { ...baseProps, sections: LONG_CITATION_SECTIONS },
 			});
 
@@ -191,7 +191,7 @@ describe("MobileAcolyteDetail", () => {
 		});
 
 		it("wraps long quote strings that contain raw URLs without breaks", async () => {
-			render(MobileAcolyteDetail, {
+			await render(MobileAcolyteDetail, {
 				props: { ...baseProps, sections: LONG_CITATION_SECTIONS },
 			});
 
@@ -207,7 +207,7 @@ describe("MobileAcolyteDetail", () => {
 		});
 
 		it("constrains each source list item to the viewport width", async () => {
-			render(MobileAcolyteDetail, {
+			await render(MobileAcolyteDetail, {
 				props: { ...baseProps, sections: LONG_CITATION_SECTIONS },
 			});
 
@@ -251,7 +251,7 @@ describe("MobileAcolyteDetail", () => {
 			},
 		];
 
-		render(MobileAcolyteDetail, {
+		await render(MobileAcolyteDetail, {
 			props: { ...baseProps, sections: duplicateKeySections },
 		});
 

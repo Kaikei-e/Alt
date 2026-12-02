@@ -216,7 +216,7 @@ export function createMarkAsReadMutation() {
 		},
 		onSettled: () => {
 			// Only refetch read list if actively displayed
-			queryClient.invalidateQueries({
+			void queryClient.invalidateQueries({
 				queryKey: feedKeys.read(),
 				refetchType: "active",
 			});

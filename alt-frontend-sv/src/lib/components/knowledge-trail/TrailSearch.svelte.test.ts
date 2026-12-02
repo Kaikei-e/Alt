@@ -8,7 +8,7 @@ import TrailSearch from "./TrailSearch.svelte";
 describe("TrailSearch", () => {
 	it("submitting the form calls onSearch with the trimmed query", async () => {
 		const onSearch = vi.fn();
-		render(TrailSearch, {
+		await render(TrailSearch, {
 			props: { active: false, searching: false, onSearch, onClear: vi.fn() },
 		});
 		const input = page.getByTestId("trail-search");
@@ -19,7 +19,7 @@ describe("TrailSearch", () => {
 
 	it("submitting an empty query is a no-op", async () => {
 		const onSearch = vi.fn();
-		render(TrailSearch, {
+		await render(TrailSearch, {
 			props: { active: false, searching: false, onSearch, onClear: vi.fn() },
 		});
 		const input = page.getByTestId("trail-search");
@@ -30,7 +30,7 @@ describe("TrailSearch", () => {
 
 	it("submitting a whitespace-only query is a no-op", async () => {
 		const onSearch = vi.fn();
-		render(TrailSearch, {
+		await render(TrailSearch, {
 			props: { active: false, searching: false, onSearch, onClear: vi.fn() },
 		});
 		const input = page.getByTestId("trail-search");
@@ -40,7 +40,7 @@ describe("TrailSearch", () => {
 	});
 
 	it("does not render the clear affordance while inactive", async () => {
-		render(TrailSearch, {
+		await render(TrailSearch, {
 			props: {
 				active: false,
 				searching: false,
@@ -53,7 +53,7 @@ describe("TrailSearch", () => {
 
 	it("renders the clear affordance once a search is active, and clicking it calls onClear", async () => {
 		const onClear = vi.fn();
-		render(TrailSearch, {
+		await render(TrailSearch, {
 			props: { active: true, searching: false, onSearch: vi.fn(), onClear },
 		});
 		await expect
@@ -64,7 +64,7 @@ describe("TrailSearch", () => {
 	});
 
 	it("carries the Wave 9 placeholder copy", async () => {
-		render(TrailSearch, {
+		await render(TrailSearch, {
 			props: {
 				active: false,
 				searching: false,

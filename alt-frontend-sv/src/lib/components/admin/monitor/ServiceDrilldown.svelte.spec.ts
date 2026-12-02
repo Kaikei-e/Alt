@@ -39,7 +39,7 @@ function makeMetric(
 describe("ServiceDrilldown", () => {
 	const t1 = "2026-11-06T12:00:30Z";
 
-	it("shows 'Targets up · RED unknown' when row is ok but redMetricsAvailable is false", () => {
+	it("shows 'Targets up · RED unknown' when row is ok but redMetricsAvailable is false", async () => {
 		const onlyUpMap = indexMetrics([
 			makeMetric(
 				"availability_services",
@@ -51,7 +51,7 @@ describe("ServiceDrilldown", () => {
 		const row = rows[0];
 		expect(row).toBeDefined();
 		if (!row) throw new Error("expected service row");
-		const screen = render(ServiceDrilldown, {
+		const screen = await render(ServiceDrilldown, {
 			props: { row, metrics: onlyUpMap },
 		});
 		expect(screen.container.textContent).toContain("Targets up · RED unknown");

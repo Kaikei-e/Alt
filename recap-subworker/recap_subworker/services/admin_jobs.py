@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import builtins
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
@@ -90,7 +91,7 @@ class AdminJobManager:
             return None
         return job.to_dict()
 
-    def list(self, limit: int = 50) -> list[dict]:
+    def list(self, limit: int = 50) -> builtins.list[dict]:
         # Return recent jobs sorted by created_at desc
         return [
             j.to_dict()

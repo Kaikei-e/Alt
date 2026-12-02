@@ -48,7 +48,7 @@ describe("Swipe visual preview page reading telemetry", () => {
 
 	it("enqueues one swipe surface_viewed event on mount", async () => {
 		await page.viewport(393, 851);
-		render(Page, {
+		await render(Page, {
 			props: {
 				data: {
 					initialFeeds: [],

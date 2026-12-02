@@ -255,7 +255,7 @@ async def test_shutdown_drains_pipelines_before_the_checkpointer_closes(
     app = main_module.create_app()
     async with app.router.lifespan_context(app):
         task = asyncio.create_task(_pipeline(), name="report-pipeline")
-        main_module._job_queue.get_run.side_effect = _running_run
+        monkeypatch.setattr(main_module._job_queue, "get_run", AsyncMock(side_effect=_running_run))
         app.state.connect_service._background_tasks.add(task)
         await started.wait()
 

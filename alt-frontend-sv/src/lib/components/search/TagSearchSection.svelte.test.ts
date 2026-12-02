@@ -1,5 +1,5 @@
-import { page } from "@vitest/browser/context";
 import { describe, expect, it, vi } from "vitest";
+import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import type { TagSectionData } from "#lib/connect/global_search.js";
 import TagSearchSection from "./TagSearchSection.svelte";
@@ -19,7 +19,7 @@ const sectionFixture: TagSectionData = {
 
 describe("TagSearchSection Alt-Paper compliance", () => {
 	it("renders section with data-role attribute", async () => {
-		render(TagSearchSection, {
+		await render(TagSearchSection, {
 			props: { section: sectionFixture, query: "AI" },
 		});
 
@@ -30,7 +30,7 @@ describe("TagSearchSection Alt-Paper compliance", () => {
 	});
 
 	it("renders TAGS section label", async () => {
-		render(TagSearchSection, {
+		await render(TagSearchSection, {
 			props: { section: sectionFixture, query: "AI" },
 		});
 
@@ -39,7 +39,7 @@ describe("TagSearchSection Alt-Paper compliance", () => {
 	});
 
 	it("renders tag buttons with name and count", async () => {
-		render(TagSearchSection, {
+		await render(TagSearchSection, {
 			props: { section: sectionFixture, query: "AI" },
 		});
 
@@ -53,7 +53,7 @@ describe("TagSearchSection Alt-Paper compliance", () => {
 	it("shows empty state for no tags", async () => {
 		const empty: TagSectionData = { hits: [], total: 0 };
 
-		render(TagSearchSection, {
+		await render(TagSearchSection, {
 			props: { section: empty, query: "AI" },
 		});
 

@@ -282,7 +282,7 @@ class GathererNode:
             for a in articles
         ]
 
-    async def _search_by_facets(  # noqa: PLR0913 — one retrieval pass: outline, topic context, query expansion and scope travel together
+    async def _search_by_facets(  # noqa: PLR0913, PLR0917 — one retrieval pass: outline, topic context, query expansion and scope travel together
         self,
         outline: list[dict],
         topic: str,

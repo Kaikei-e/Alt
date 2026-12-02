@@ -1,5 +1,5 @@
-import { page } from "@vitest/browser/context";
 import { describe, expect, it, vi } from "vitest";
+import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import SearchFeedsClient from "./SearchFeedsClient.svelte";
 import { createMobileSearchSession } from "./search-session";
@@ -46,13 +46,13 @@ const props = () => ({
 
 describe("SearchFeedsClient Alt-Paper compliance", () => {
 	it("renders archive desk title", async () => {
-		render(SearchFeedsClient, { props: props() });
+		await render(SearchFeedsClient, { props: props() });
 
 		await expect.element(page.getByText("Search Feeds")).toBeInTheDocument();
 	});
 
 	it("renders subtitle", async () => {
-		render(SearchFeedsClient, { props: props() });
+		await render(SearchFeedsClient, { props: props() });
 
 		await expect
 			.element(page.getByText(/Search across your RSS feeds/))
@@ -60,14 +60,14 @@ describe("SearchFeedsClient Alt-Paper compliance", () => {
 	});
 
 	it("renders search input area", async () => {
-		render(SearchFeedsClient, { props: props() });
+		await render(SearchFeedsClient, { props: props() });
 
 		const input = page.getByRole("textbox", { name: /search query/i });
 		await expect.element(input).toBeInTheDocument();
 	});
 
 	it("renders tip text without emoji", async () => {
-		render(SearchFeedsClient, { props: props() });
+		await render(SearchFeedsClient, { props: props() });
 
 		await expect
 			.element(page.getByText(/Try searching for topics/))

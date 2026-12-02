@@ -88,7 +88,7 @@ class HybridPrioritySemaphore:
             wall-clock so starvation guarantees hold under low traffic too
     """
 
-    def __init__(  # noqa: PLR0913 - constructor injection of semaphore scheduling parameters
+    def __init__(  # noqa: PLR0913, PLR0917 - constructor injection of semaphore scheduling parameters
         self,
         total_slots: int = 2,
         rt_reserved_slots: int = 1,

@@ -80,7 +80,8 @@ class _NoRedirectSession(_requests.Session):
             kwargs["timeout"] = _DEFAULT_TIMEOUT_S
         else:
             kwargs["timeout"] = _cap_timeout(t)
-        return super().request(method, url, **kwargs)
+        method_str = method.decode("ascii") if isinstance(method, bytes) else method
+        return super().request(method_str, url, **kwargs)
 
 
 def load_rask_ingest_token() -> str:
@@ -190,9 +191,7 @@ def init_otel_provider(config: OTelConfig | None = None) -> Callable[[], None]:
 
     # Instrument logging to add trace context
 
-    LoggingInstrumentor().instrument(
-        set_logging_format=False
-    )  # pyrefly: ignore[missing-attribute]
+    LoggingInstrumentor().instrument(set_logging_format=False)  # pyrefly: ignore[missing-attribute]
 
     # Add OTel handler to root logger
     otel_handler = LoggingHandler(logger_provider=logger_provider)

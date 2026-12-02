@@ -77,7 +77,8 @@ def test_gate_failure_is_transient_so_the_circuit_breaker_does_not_hold_the_retr
 
 def test_minimum_length_ratio_is_validated() -> None:
     assert Settings(acolyte_db_dsn="x").section_min_length_ratio == pytest.approx(0.5)
-    for bad in (0, -0.1, 1.5):
+    bad_values: tuple[float, ...] = (0, -0.1, 1.5)
+    for bad in bad_values:
         with pytest.raises(ValidationError):
             Settings(acolyte_db_dsn="x", section_min_length_ratio=bad)
 

@@ -275,7 +275,7 @@ describe("morning_letter read service client", () => {
 			});
 
 			expect(onError.mock.calls[0]?.[0]).toBeInstanceOf(Error);
-			expect((onError.mock.calls[0]?.[0] as Error).message).toBe(
+			expect((onError.mock.calls[0]?.[0] as Error | undefined)?.message).toBe(
 				"Unknown stream error",
 			);
 			expect(onComplete).not.toHaveBeenCalled();

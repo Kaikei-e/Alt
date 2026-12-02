@@ -1,11 +1,11 @@
-import { page } from "@vitest/browser/context";
 import { describe, expect, it } from "vitest";
+import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import StatsBarWidget from "./StatsBarWidget.svelte";
 
 describe("StatsBarWidget", () => {
 	it("renders feed count", async () => {
-		render(StatsBarWidget, {
+		await render(StatsBarWidget, {
 			props: {
 				feedAmount: 127,
 				totalArticlesAmount: 4231,
@@ -18,7 +18,7 @@ describe("StatsBarWidget", () => {
 	});
 
 	it("renders total articles count formatted", async () => {
-		render(StatsBarWidget, {
+		await render(StatsBarWidget, {
 			props: {
 				feedAmount: 127,
 				totalArticlesAmount: 4231,
@@ -31,7 +31,7 @@ describe("StatsBarWidget", () => {
 	});
 
 	it("renders summarized count", async () => {
-		render(StatsBarWidget, {
+		await render(StatsBarWidget, {
 			props: {
 				feedAmount: 127,
 				totalArticlesAmount: 4231,
@@ -44,7 +44,7 @@ describe("StatsBarWidget", () => {
 	});
 
 	it("shows Live when connected", async () => {
-		render(StatsBarWidget, {
+		await render(StatsBarWidget, {
 			props: {
 				feedAmount: 127,
 				totalArticlesAmount: 4231,
@@ -57,7 +57,7 @@ describe("StatsBarWidget", () => {
 	});
 
 	it("shows Offline when disconnected", async () => {
-		render(StatsBarWidget, {
+		await render(StatsBarWidget, {
 			props: {
 				feedAmount: 0,
 				totalArticlesAmount: 0,
@@ -70,7 +70,7 @@ describe("StatsBarWidget", () => {
 	});
 
 	it("renders FEEDS label", async () => {
-		render(StatsBarWidget, {
+		await render(StatsBarWidget, {
 			props: {
 				feedAmount: 127,
 				totalArticlesAmount: 4231,
@@ -83,7 +83,7 @@ describe("StatsBarWidget", () => {
 	});
 
 	it("renders ARTICLES label", async () => {
-		render(StatsBarWidget, {
+		await render(StatsBarWidget, {
 			props: {
 				feedAmount: 127,
 				totalArticlesAmount: 4231,
@@ -96,7 +96,7 @@ describe("StatsBarWidget", () => {
 	});
 
 	it("renders SUMMARIZED label", async () => {
-		render(StatsBarWidget, {
+		await render(StatsBarWidget, {
 			props: {
 				feedAmount: 127,
 				totalArticlesAmount: 4231,

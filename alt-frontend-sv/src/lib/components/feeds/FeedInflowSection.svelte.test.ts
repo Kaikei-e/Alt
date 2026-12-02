@@ -66,7 +66,7 @@ function makeStats(): FeedInflowStatItem[] {
 
 describe("FeedInflowSection", () => {
 	it("renders heading, help text, figures, en-dash for zero inflow, and legacy opened count only when > 0", async () => {
-		render(FeedInflowSection, {
+		await render(FeedInflowSection, {
 			stats: makeStats(),
 			feedLinks: FEED_LINKS,
 			isLoading: false,
@@ -118,7 +118,7 @@ describe("FeedInflowSection", () => {
 	});
 
 	it("sorts client-side by Most inflow, Lowest read rate (zero inflow last), and Name", async () => {
-		render(FeedInflowSection, {
+		await render(FeedInflowSection, {
 			stats: makeStats(),
 			feedLinks: FEED_LINKS,
 			isLoading: false,
@@ -155,7 +155,7 @@ describe("FeedInflowSection", () => {
 				}),
 		);
 
-		render(FeedInflowSection, {
+		await render(FeedInflowSection, {
 			stats: makeStats(),
 			feedLinks: FEED_LINKS,
 			isLoading: false,
@@ -198,7 +198,7 @@ describe("FeedInflowSection", () => {
 	it("validates cap range (1..500 integer) before calling onSaveCap", async () => {
 		const onSaveCap = vi.fn();
 
-		render(FeedInflowSection, {
+		await render(FeedInflowSection, {
 			stats: makeStats(),
 			feedLinks: FEED_LINKS,
 			isLoading: false,
@@ -218,7 +218,7 @@ describe("FeedInflowSection", () => {
 
 	it("renders loading, error with Retry, and empty states", async () => {
 		const onRetry = vi.fn();
-		const { rerender } = render(FeedInflowSection, {
+		const { rerender } = await render(FeedInflowSection, {
 			stats: [],
 			feedLinks: [],
 			isLoading: true,

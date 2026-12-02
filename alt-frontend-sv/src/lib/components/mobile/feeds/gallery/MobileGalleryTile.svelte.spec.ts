@@ -12,8 +12,9 @@
  * here: a transient 429 is retried *inside* the loader and must keep the
  * shimmer rather than collapsing to the fallback.
  */
-import { page } from "@vitest/browser/context";
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 
 import type { RenderFeed } from "#lib/schema/feed.js";
@@ -46,7 +47,7 @@ describe("MobileGalleryTile", () => {
 
 	describe("content", () => {
 		it("renders the feed title", async () => {
-			render(MobileGalleryTile, {
+			await render(MobileGalleryTile, {
 				props: { feed: renderFeedFixture, onSelect: vi.fn() },
 			});
 
@@ -56,7 +57,7 @@ describe("MobileGalleryTile", () => {
 		});
 
 		it("renders the formatted publish date", async () => {
-			render(MobileGalleryTile, {
+			await render(MobileGalleryTile, {
 				props: { feed: renderFeedFixture, onSelect: vi.fn() },
 			});
 
@@ -67,7 +68,7 @@ describe("MobileGalleryTile", () => {
 			// Half-width tiles: an excerpt here costs image height, which is the
 			// one thing the gallery exists to show. This is a design constraint,
 			// not an oversight, so it is pinned.
-			render(MobileGalleryTile, {
+			await render(MobileGalleryTile, {
 				props: { feed: renderFeedFixture, onSelect: vi.fn() },
 			});
 
@@ -80,7 +81,7 @@ describe("MobileGalleryTile", () => {
 
 	describe("read state", () => {
 		it("marks the tile as read", async () => {
-			render(MobileGalleryTile, {
+			await render(MobileGalleryTile, {
 				props: { feed: renderFeedFixture, isRead: true, onSelect: vi.fn() },
 			});
 
@@ -93,7 +94,7 @@ describe("MobileGalleryTile", () => {
 		});
 
 		it("shows the unread marker when the feed is unread", async () => {
-			render(MobileGalleryTile, {
+			await render(MobileGalleryTile, {
 				props: { feed: renderFeedFixture, isRead: false, onSelect: vi.fn() },
 			});
 
@@ -106,7 +107,7 @@ describe("MobileGalleryTile", () => {
 		});
 
 		it("defaults to unread when isRead is omitted", async () => {
-			render(MobileGalleryTile, {
+			await render(MobileGalleryTile, {
 				props: { feed: renderFeedFixture, onSelect: vi.fn() },
 			});
 
@@ -121,7 +122,7 @@ describe("MobileGalleryTile", () => {
 			// The image carries no alt text — it is decorative next to the title —
 			// so the tile's own label is the only accessible name a screen-reader
 			// user gets for the target.
-			render(MobileGalleryTile, {
+			await render(MobileGalleryTile, {
 				props: { feed: renderFeedFixture, onSelect: vi.fn() },
 			});
 
@@ -132,7 +133,7 @@ describe("MobileGalleryTile", () => {
 
 		it("calls onSelect with the feed when tapped", async () => {
 			const onSelect = vi.fn();
-			render(MobileGalleryTile, {
+			await render(MobileGalleryTile, {
 				props: { feed: renderFeedFixture, onSelect },
 			});
 
@@ -145,7 +146,7 @@ describe("MobileGalleryTile", () => {
 
 	describe("image pipeline", () => {
 		it("shows the fallback and never loads when the feed has no image", async () => {
-			render(MobileGalleryTile, {
+			await render(MobileGalleryTile, {
 				props: { feed: renderFeedFixture, onSelect: vi.fn() },
 			});
 
@@ -160,7 +161,7 @@ describe("MobileGalleryTile", () => {
 		it("renders the image once the proxy load resolves", async () => {
 			loadProxyImageDefault.mockResolvedValue({ status: "loaded" });
 
-			render(MobileGalleryTile, {
+			await render(MobileGalleryTile, {
 				props: { feed: feedWithImage, onSelect: vi.fn() },
 			});
 
@@ -180,7 +181,7 @@ describe("MobileGalleryTile", () => {
 		it("falls back when the proxy load resolves absent", async () => {
 			loadProxyImageDefault.mockResolvedValue({ status: "absent" });
 
-			render(MobileGalleryTile, {
+			await render(MobileGalleryTile, {
 				props: { feed: feedWithImage, onSelect: vi.fn() },
 			});
 
@@ -208,7 +209,7 @@ describe("MobileGalleryTile", () => {
 			// PM-era sticky onerror handling caused on the desktop card.
 			loadProxyImageDefault.mockReturnValue(new Promise<never>(() => {}));
 
-			render(MobileGalleryTile, {
+			await render(MobileGalleryTile, {
 				props: { feed: feedWithImage, onSelect: vi.fn() },
 			});
 
@@ -227,7 +228,7 @@ describe("MobileGalleryTile", () => {
 		it("aborts the superseded load when the feed's proxy URL changes", async () => {
 			loadProxyImageDefault.mockReturnValue(new Promise<never>(() => {}));
 
-			const { rerender } = render(MobileGalleryTile, {
+			const { rerender } = await render(MobileGalleryTile, {
 				props: { feed: feedWithImage, onSelect: vi.fn() },
 			});
 
@@ -259,7 +260,7 @@ describe("MobileGalleryTile", () => {
 		it("aborts an in-flight image load when destroyed", async () => {
 			loadProxyImageDefault.mockReturnValue(new Promise<never>(() => {}));
 
-			const { unmount } = render(MobileGalleryTile, {
+			const { unmount } = await render(MobileGalleryTile, {
 				props: { feed: feedWithImage, onSelect: vi.fn() },
 			});
 
@@ -269,7 +270,7 @@ describe("MobileGalleryTile", () => {
 			const signal = loadProxyImageDefault.mock.calls[0]?.[1] as AbortSignal;
 			expect(signal.aborted).toBe(false);
 
-			unmount();
+			await unmount();
 
 			expect(signal.aborted).toBe(true);
 		});

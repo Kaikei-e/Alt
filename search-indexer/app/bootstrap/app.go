@@ -23,7 +23,7 @@ import (
 	"search-indexer/usecase"
 	appOtel "search-indexer/utils/otel"
 
-	"github.com/cenkalti/backoff/v6"
+	"github.com/cenkalti/backoff/v7"
 	"github.com/prometheus/client_golang/prometheus"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"

@@ -97,7 +97,8 @@ test.describe("Redis reset safety guard and protocol", () => {
 			let buffer = Buffer.alloc(0);
 
 			socket.on("data", (chunk) => {
-				buffer = Buffer.concat([buffer, chunk]);
+				const bytes = typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk;
+				buffer = Buffer.concat([buffer, bytes]);
 
 				// Minimal RESP parser for array of bulk strings (*N\r\n$M\r\n...)
 				while (buffer.length > 0) {
@@ -355,7 +356,8 @@ test.describe("Redis reset safety guard and protocol", () => {
 		const server = net.createServer((socket) => {
 			let buffer = Buffer.alloc(0);
 			socket.on("data", (chunk) => {
-				buffer = Buffer.concat([buffer, chunk]);
+				const bytes = typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk;
+				buffer = Buffer.concat([buffer, bytes]);
 				while (buffer.length > 0) {
 					if (buffer[0] !== 42) break;
 					const crlf = buffer.indexOf("\r\n");

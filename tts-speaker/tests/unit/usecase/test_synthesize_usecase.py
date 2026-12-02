@@ -181,7 +181,7 @@ async def test_concurrent_streams_do_not_interleave(sample_wav_bytes: bytes) -> 
 
     class SlowSynthesizer(SpeechSynthesizerPort):
         async def synthesize_chunk(self, text: str, speed: float) -> bytes:
-            req_id = text.split(":")[0]
+            req_id = text.split(":", maxsplit=1)[0]
             call_log.append(f"{req_id}-start")
             await asyncio.sleep(0.01)
             call_log.append(f"{req_id}-end")

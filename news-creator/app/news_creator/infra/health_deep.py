@@ -231,7 +231,7 @@ class DeepHealthRunner:
             reason = "timeout"
         except asyncio.CancelledError:
             raise
-        except (RuntimeError, OSError, ConnectionError, ValueError, LookupError):
+        except RuntimeError, OSError, ConnectionError, ValueError, LookupError:
             status = STATUS_FAIL if check.critical else STATUS_WARN
             reason = "unavailable"
         return CheckResult(

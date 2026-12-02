@@ -1,5 +1,5 @@
-import { page } from "@vitest/browser/context";
 import { describe, expect, it, vi } from "vitest";
+import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 
 import { renderFeedFixture } from "../../../../tests/fixtures/feeds";
@@ -10,7 +10,7 @@ const unreadFeed = { ...renderFeedFixture, isRead: false };
 
 describe("ClippingsEntry", () => {
 	it("renders feed title, excerpt, and author", async () => {
-		render(ClippingsEntry, { props: { feed: unreadFeed } });
+		await render(ClippingsEntry, { props: { feed: unreadFeed } });
 
 		await expect
 			.element(page.getByText(renderFeedFixture.title))
@@ -28,7 +28,7 @@ describe("ClippingsEntry", () => {
 	});
 
 	it("has data-role clippings-entry attribute", async () => {
-		render(ClippingsEntry, { props: { feed: unreadFeed } });
+		await render(ClippingsEntry, { props: { feed: unreadFeed } });
 
 		await expect
 			.element(page.getByRole("article"))
@@ -36,20 +36,20 @@ describe("ClippingsEntry", () => {
 	});
 
 	it("shows Read label when feed.isRead is true", async () => {
-		render(ClippingsEntry, { props: { feed: readFeed } });
+		await render(ClippingsEntry, { props: { feed: readFeed } });
 
 		await expect.element(page.getByText("Read")).toBeInTheDocument();
 	});
 
 	it("does not show Read label when feed.isRead is false", async () => {
-		render(ClippingsEntry, { props: { feed: unreadFeed } });
+		await render(ClippingsEntry, { props: { feed: unreadFeed } });
 
 		await expect.element(page.getByText("Read")).not.toBeInTheDocument();
 	});
 
 	it("has a Details button and calls onSelect when clicked", async () => {
 		const onSelect = vi.fn();
-		render(ClippingsEntry, { props: { feed: unreadFeed, onSelect } });
+		await render(ClippingsEntry, { props: { feed: unreadFeed, onSelect } });
 
 		const detailsBtn = page.getByRole("button", { name: /details/i });
 		await expect.element(detailsBtn).toBeInTheDocument();
@@ -59,7 +59,7 @@ describe("ClippingsEntry", () => {
 	});
 
 	it("has an Open link pointing to normalizedUrl", async () => {
-		render(ClippingsEntry, { props: { feed: unreadFeed } });
+		await render(ClippingsEntry, { props: { feed: unreadFeed } });
 
 		const openLink = page.getByRole("link", { name: /open/i });
 		await expect.element(openLink).toBeInTheDocument();
@@ -71,7 +71,7 @@ describe("ClippingsEntry", () => {
 
 	it("shows Remove button and calls onRemove when clicked", async () => {
 		const onRemove = vi.fn();
-		render(ClippingsEntry, {
+		await render(ClippingsEntry, {
 			props: { feed: unreadFeed, onRemove },
 		});
 
@@ -83,7 +83,7 @@ describe("ClippingsEntry", () => {
 	});
 
 	it("hides Remove button when onRemove is not provided", async () => {
-		render(ClippingsEntry, { props: { feed: unreadFeed } });
+		await render(ClippingsEntry, { props: { feed: unreadFeed } });
 
 		await expect
 			.element(page.getByRole("button", { name: /remove/i }))
@@ -91,7 +91,7 @@ describe("ClippingsEntry", () => {
 	});
 
 	it("does not use glassmorphism styling", async () => {
-		render(ClippingsEntry, { props: { feed: unreadFeed } });
+		await render(ClippingsEntry, { props: { feed: unreadFeed } });
 
 		const article = page.getByRole("article");
 		await expect.element(article).toBeInTheDocument();

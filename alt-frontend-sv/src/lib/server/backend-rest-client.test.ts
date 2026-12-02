@@ -44,7 +44,9 @@ describe("backend-rest-client", () => {
 			const [url, init] = fetchMock.mock.calls[0] ?? [];
 			expect(url).toBe("http://backend-rest.test/v1/test");
 			expect(
-				(init?.headers as Record<string, string>)["X-Alt-Backend-Token"],
+				(init?.headers as Record<string, string> | undefined)?.[
+					"X-Alt-Backend-Token"
+				],
 			).toBe("pre-fetched-token");
 		});
 
@@ -64,7 +66,9 @@ describe("backend-rest-client", () => {
 			expect(getBackendToken).not.toHaveBeenCalled();
 			const [, init] = fetchMock.mock.calls[0] ?? [];
 			expect(
-				(init?.headers as Record<string, string>)["X-Alt-Backend-Token"],
+				(init?.headers as Record<string, string> | undefined)?.[
+					"X-Alt-Backend-Token"
+				],
 			).toBeUndefined();
 		});
 
@@ -87,7 +91,9 @@ describe("backend-rest-client", () => {
 			expect(getBackendToken).toHaveBeenCalledWith("ory_kratos_session=xyz");
 			const [, init] = fetchMock.mock.calls[0] ?? [];
 			expect(
-				(init?.headers as Record<string, string>)["X-Alt-Backend-Token"],
+				(init?.headers as Record<string, string> | undefined)?.[
+					"X-Alt-Backend-Token"
+				],
 			).toBe("fetched-from-auth-hub");
 		});
 	});
@@ -118,7 +124,9 @@ describe("backend-rest-client", () => {
 				JSON.stringify({ feed_url: "https://example.com/rss" }),
 			);
 			expect(
-				(init?.headers as Record<string, string>)["X-Alt-Backend-Token"],
+				(init?.headers as Record<string, string> | undefined)?.[
+					"X-Alt-Backend-Token"
+				],
 			).toBe("cached-token");
 		});
 
@@ -139,7 +147,9 @@ describe("backend-rest-client", () => {
 			expect(getBackendToken).toHaveBeenCalledWith("ory_kratos_session=abc");
 			const [, init] = fetchMock.mock.calls[0] ?? [];
 			expect(
-				(init?.headers as Record<string, string>)["X-Alt-Backend-Token"],
+				(init?.headers as Record<string, string> | undefined)?.[
+					"X-Alt-Backend-Token"
+				],
 			).toBe("token-from-cookie");
 		});
 	});

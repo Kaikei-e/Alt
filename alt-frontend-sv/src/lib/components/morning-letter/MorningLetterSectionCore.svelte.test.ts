@@ -1,5 +1,5 @@
-import { page } from "@vitest/browser/context";
 import { describe, expect, it } from "vitest";
+import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import type {
 	MorningLetterSection,
@@ -58,7 +58,7 @@ function makeSources(): MorningLetterSourceProto[] {
 
 describe("MorningLetterSectionCore", () => {
 	it("renders WhySurfacedBadge when whyReasons length matches bullets 1:1 and omits when mismatched", async () => {
-		const { container, unmount } = render(MorningLetterSectionCore, {
+		const { container, unmount } = await render(MorningLetterSectionCore, {
 			props: {
 				section: makeSection(),
 				sources: [],
@@ -67,9 +67,9 @@ describe("MorningLetterSectionCore", () => {
 		});
 
 		expect(container.querySelectorAll(".section-bullet-why")).toHaveLength(2);
-		unmount();
+		await unmount();
 
-		const { container: mismatchedContainer } = render(
+		const { container: mismatchedContainer } = await render(
 			MorningLetterSectionCore,
 			{
 				props: {
@@ -96,7 +96,7 @@ describe("MorningLetterSectionCore", () => {
 	});
 
 	it("renders section narrative and recap vs overnight source badges", async () => {
-		const { container } = render(MorningLetterSectionCore, {
+		const { container } = await render(MorningLetterSectionCore, {
 			props: {
 				section: makeSection({
 					narrative: "Editorial synthesis of the morning wire.",

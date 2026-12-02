@@ -37,7 +37,7 @@ describe("Desktop Sidebar", () => {
 
 	it("renders unified primary navigation links (Today, Themes, Gallery, Search) and omits retired Home/Trail", async () => {
 		pageState.url = new URL("http://localhost/dashboard");
-		render(Sidebar);
+		await render(Sidebar);
 
 		const todayLink = page.getByRole("link", { name: "Today" });
 		await expect.element(todayLink).toBeInTheDocument();
@@ -77,7 +77,7 @@ describe("Desktop Sidebar", () => {
 
 	it("marks Today active on /today", async () => {
 		pageState.url = new URL("http://localhost/today");
-		render(Sidebar);
+		await render(Sidebar);
 
 		await expect
 			.element(page.getByRole("link", { name: "Today" }))
@@ -91,7 +91,7 @@ describe("Desktop Sidebar", () => {
 		pageState.url = new URL(
 			"http://localhost/knowledge/themes/01938e82-7c00-7a7b-9b10-000000000001",
 		);
-		render(Sidebar);
+		await render(Sidebar);
 
 		await expect
 			.element(page.getByRole("link", { name: "Themes" }))
@@ -102,7 +102,7 @@ describe("Desktop Sidebar", () => {
 	});
 
 	it("surfaces /settings/notifications inside the Settings section", async () => {
-		render(Sidebar);
+		await render(Sidebar);
 
 		const settingsToggle = page.getByRole("button", { name: "Settings" });
 		await expect.element(settingsToggle).toBeInTheDocument();
@@ -120,7 +120,7 @@ describe("Desktop Sidebar", () => {
 	});
 
 	it("hides admin-gated links when isAdmin is false", async () => {
-		render(Sidebar, { props: { isAdmin: false } });
+		await render(Sidebar, { props: { isAdmin: false } });
 
 		await expect
 			.element(page.getByRole("button", { name: "Admin" }))
@@ -128,7 +128,7 @@ describe("Desktop Sidebar", () => {
 	});
 
 	it("shows admin-gated links when isAdmin is true", async () => {
-		render(Sidebar, { props: { isAdmin: true } });
+		await render(Sidebar, { props: { isAdmin: true } });
 
 		const adminToggle = page.getByRole("button", { name: "Admin" });
 		await expect.element(adminToggle).toBeInTheDocument();

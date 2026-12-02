@@ -93,14 +93,14 @@ describe.each([
 	});
 
 	it("opens on the invitation with somewhere to type", async () => {
-		render(AugurChat);
+		await render(AugurChat);
 
 		await expect.element(page.getByText("Ask Augur")).toBeInTheDocument();
 		await expect.element(input()).toBeInTheDocument();
 	});
 
 	it("sends what was typed and shows it in the thread", async () => {
-		render(AugurChat);
+		await render(AugurChat);
 
 		await input().fill("Hello Augur");
 		await submit().click();
@@ -111,7 +111,7 @@ describe.each([
 	});
 
 	it("asks the question the URL arrived with, exactly once", async () => {
-		render(AugurChat, {
+		await render(AugurChat, {
 			props: {
 				initialQuestion:
 					"Context:\nAI chip summary\n\nQuestion:\nWhat changed?",
@@ -124,7 +124,7 @@ describe.each([
 	});
 
 	it("hydrates a stored conversation instead of the empty state", async () => {
-		render(AugurChat, {
+		await render(AugurChat, {
 			props: {
 				initialMessages: [
 					{
@@ -154,7 +154,7 @@ describe.each([
 	});
 
 	it("threads a follow-up onto the conversation it was given", async () => {
-		render(AugurChat, {
+		await render(AugurChat, {
 			props: {
 				initialMessages: [
 					{
@@ -176,7 +176,7 @@ describe.each([
 
 	it("hands the persisted conversation id back to the page", async () => {
 		const onConversationIdChange = vi.fn();
-		render(AugurChat, { props: { onConversationIdChange } });
+		await render(AugurChat, { props: { onConversationIdChange } });
 
 		await input().fill("What changed today?");
 		await submit().click();
@@ -187,7 +187,7 @@ describe.each([
 	});
 
 	it("does not send on Enter while an IME is composing", async () => {
-		render(AugurChat);
+		await render(AugurChat);
 
 		await input().fill("こんにちは");
 		const textarea =
@@ -210,7 +210,7 @@ describe.each([
 	});
 
 	it("closes the input while the answer is being written", async () => {
-		render(AugurChat);
+		await render(AugurChat);
 
 		await input().fill("Test question");
 		await submit().click();
@@ -219,7 +219,7 @@ describe.each([
 	});
 
 	it("says what went wrong when the stream fails", async () => {
-		render(AugurChat);
+		await render(AugurChat);
 
 		await input().fill("Test question");
 		await submit().click();
@@ -234,7 +234,7 @@ describe.each([
 	// The stream is billed for as long as it runs. Nothing keeps paying for an
 	// answer with nowhere to land.
 	it("stops the stream when it is destroyed", async () => {
-		const { unmount } = render(AugurChat);
+		const { unmount } = await render(AugurChat);
 
 		await input().fill("Test question");
 		await submit().click();
@@ -248,7 +248,7 @@ describe.each([
 	// ===== Typewriter reveal (ADR-000985 restoration) =====
 
 	it("reveals the answer progressively rather than in one jump", async () => {
-		render(AugurChat);
+		await render(AugurChat);
 
 		await input().fill("Stream please");
 		await submit().click();
@@ -281,7 +281,7 @@ describe.each([
 	// loading pulse clears; the full answer must be there at that moment, not
 	// after the crawl would have finished on its own.
 	it("shows the whole answer as soon as the stream completes", async () => {
-		render(AugurChat);
+		await render(AugurChat);
 
 		await input().fill("Complete quickly");
 		await submit().click();
@@ -312,7 +312,7 @@ describe.each([
 		const rafSpy = vi.spyOn(window, "requestAnimationFrame");
 		const cafSpy = vi.spyOn(window, "cancelAnimationFrame");
 		try {
-			const { unmount } = render(AugurChat);
+			const { unmount } = await render(AugurChat);
 
 			await input().fill("Doomed question");
 			await submit().click();

@@ -41,7 +41,7 @@ _MIN_BREACHES_FOR_ALERT: Final[int] = 2
 class SummaryEvaluator:
     """Multi-dimensional summary quality evaluator."""
 
-    def __init__(  # noqa: PLR0913 — composition root DI constructor with optional test overrides
+    def __init__(  # noqa: PLR0913, PLR0917 — composition root DI constructor with optional test overrides
         self,
         ollama: LLMPort,
         db: DatabasePort,

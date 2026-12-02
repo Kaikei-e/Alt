@@ -25,7 +25,7 @@ const sampleConversations: AugurConversationSummary[] = [
 
 describe("ConversationList", () => {
 	it("renders empty state when conversations list is empty and not loading", async () => {
-		render(ConversationList, {
+		await render(ConversationList, {
 			props: {
 				conversations: [],
 				isLoading: false,
@@ -47,7 +47,7 @@ describe("ConversationList", () => {
 	});
 
 	it("renders conversations with proper singular/plural turn counts", async () => {
-		render(ConversationList, {
+		await render(ConversationList, {
 			props: {
 				conversations: sampleConversations,
 				isLoading: false,
@@ -81,7 +81,7 @@ describe("ConversationList", () => {
 		const onOpen = vi.fn();
 		const onDelete = vi.fn();
 
-		render(ConversationList, {
+		await render(ConversationList, {
 			props: {
 				conversations: sampleConversations,
 				isLoading: false,
@@ -104,7 +104,7 @@ describe("ConversationList", () => {
 		const onOpen = vi.fn();
 		const onDelete = vi.fn();
 
-		render(ConversationList, {
+		await render(ConversationList, {
 			props: {
 				conversations: sampleConversations.slice(0, 1),
 				isLoading: false,

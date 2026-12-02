@@ -227,8 +227,13 @@ async function commitQueue(
 			articlePrefetcher.getCachedArticleId(targetUrl)?.trim() ||
 			"";
 
-		if (!articleId && prepared?.articleIdPromise) {
-			articleId = await prepared.articleIdPromise;
+		const articleIdPromise = prepared?.articleIdPromise;
+		if (
+			!articleId &&
+			articleIdPromise !== null &&
+			articleIdPromise !== undefined
+		) {
+			articleId = await articleIdPromise;
 		}
 
 		if (!articleId) {

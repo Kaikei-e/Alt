@@ -113,6 +113,6 @@ async def watch_cert_rotation(
             reloader.maybe_reload()
         except asyncio.CancelledError:
             raise
-        except Exception:  # noqa: BLE001 — background watcher must survive any transient filesystem hiccup (see docstring)
+        except Exception:  # background watcher must survive any transient filesystem hiccup (see docstring)
             _logger.warning("cert_rotation_iteration_failed", exc_info=True)
             continue

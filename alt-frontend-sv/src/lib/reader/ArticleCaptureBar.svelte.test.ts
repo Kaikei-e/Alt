@@ -52,7 +52,7 @@ describe("ArticleCaptureBar", () => {
 		vi.mocked(saveArticleAnnotation).mockResolvedValueOnce(saved);
 		vi.mocked(deleteArticleAnnotation).mockResolvedValueOnce(undefined);
 
-		render(ArticleCaptureBar, {
+		await render(ArticleCaptureBar, {
 			props: {
 				articleId: ARTICLE_ID,
 				articleTitle: "Zero-Copy Log Ingestion",
@@ -109,7 +109,7 @@ describe("ArticleCaptureBar", () => {
 	});
 
 	it("uses a ruled region with an 'Add a takeaway' heading and square stance segments, without a boxed composer", async () => {
-		render(ArticleCaptureBar, {
+		await render(ArticleCaptureBar, {
 			props: { articleId: ARTICLE_ID, articleTitle: "T" },
 		});
 		await settle();
@@ -153,7 +153,7 @@ describe("ArticleCaptureBar", () => {
 	});
 
 	it("does not open the composer on its own", async () => {
-		render(ArticleCaptureBar, {
+		await render(ArticleCaptureBar, {
 			props: { articleId: ARTICLE_ID, articleTitle: "T" },
 		});
 		await settle();
@@ -163,7 +163,7 @@ describe("ArticleCaptureBar", () => {
 	});
 
 	it("renders nothing when articleId is not a valid UUID", async () => {
-		const { container } = render(ArticleCaptureBar, {
+		const { container } = await render(ArticleCaptureBar, {
 			props: {
 				articleId: "not-a-uuid",
 				articleTitle: "Test",

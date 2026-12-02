@@ -23,7 +23,7 @@ reqwest = { version = "0.13", default-features = false, features = [
   "blocking",
 ] }
 # axum-server with rustls for mTLS receiving side.
-axum-server = { version = "0.8", features = ["tls-rustls"] }
+axum-server = { version = "0.9", features = ["tls-rustls"] }
 rustls = { version = "0.23", features = ["aws_lc_rs"] }
 rustls-pemfile = "2.2"
 tokio-rustls = "0.26"
@@ -51,17 +51,17 @@ tracing-subscriber = { version = "0.3", features = [
   "fmt",
   "json",
 ] }
-tracing-opentelemetry = "0.33"
-opentelemetry = { version = "0.32", features = ["trace"] }
-opentelemetry_sdk = { version = "0.32", features = ["rt-tokio"] }
-opentelemetry-otlp = { version = "0.32", features = [
+tracing-opentelemetry = "0.34"
+opentelemetry = { version = "0.33", features = ["trace"] }
+opentelemetry_sdk = { version = "0.33", features = ["rt-tokio"] }
+opentelemetry-otlp = { version = "0.33", features = [
   "grpc-tonic",
   "http-proto",
 ] }
 uuid = { version = "1.23", features = ["v4", "v5", "v7", "serde"] }
 # base64 is needed by the knowledge_sovereign client to encode the
 # protojson `bytes` payload field (Wave 4-B, ADR-000853 §6.4.1).
-base64 = "0.22"
+base64 = "0.23"
 chrono = { version = "0.4", features = ["clock", "std", "serde"] }
 futures = "0.3"
 unicode-normalization = "0.1"
@@ -70,7 +70,7 @@ lingua = { version = "1.8", default-features = false, features = [
   "english",
   "japanese",
 ] }
-lindera = { version = "0.21", features = ["ipadic"] }
+lindera = { version = "7.2", default-features = false, features = ["embed-ipadic"] }
 # sudachi = { version = "0.7", optional = true }  # Not available on crates.io
 ammonia = "4.1"
 html2text = "0.17"
@@ -82,7 +82,7 @@ sqlx = { version = "0.9", default-features = false, features = [
   "uuid",
   "chrono",
 ] }
-jsonschema = "0.46"
+jsonschema = "0.64"
 rand = "0.10"
 md5 = "0.8"
 num_cpus = "1.17"
@@ -91,11 +91,11 @@ prometheus = { version = "0.14", default-features = false }
 # via rcgen; chain verify via rustls (pinned root, never skip). Do not add a
 # `step` CLI wrapper — NativeStepCAIssuer in alt-backend/app/internal/pki is
 # the contract this module ports.
-josekit = "=0.10.3"
+josekit = "0.11"
 rustix = { version = "1", features = ["fs"] }
 rcgen = { version = "0.14", features = ["crypto", "pem", "x509-parser"] }
-x509-parser = { version = "0.17", features = ["verify"] }
-sha2 = "0.10"
+x509-parser = { version = "0.18", features = ["verify"] }
+sha2 = "0.11"
 zeroize = { version = "1.8", features = ["alloc"] }
 rayon = "1.12"
 rustc-hash = "2.1"
@@ -126,11 +126,11 @@ hyper-util = { version = "0.1", features = [
   "server",
 ] }
 http-body-util = "0.1"
-rstest = "0.26"
+rstest = "0.29"
 tokio = { version = "1.52", features = ["rt", "macros"] }
 wiremock = "0.6"
 criterion = { version = "0.8", features = ["html_reports"] }
-testcontainers = "0.27"
+testcontainers = "0.28"
 temp-env = { version = "0.3", features = ["async_closure"] }
 tempfile = "3.27"
 time = { version = "0.3", features = ["std"] }
@@ -140,7 +140,7 @@ pact_consumer = { version = "1.4.11", default-features = false, features = ["dat
 pact_models = "1.3.17"
 unicode-width = "0.2"
 prost = "0.14"
-opentelemetry-proto = { version = "0.32", features = ["gen-tonic-messages"] }
+opentelemetry-proto = { version = "0.33", features = ["gen-tonic-messages"] }
 
 
 [[bench]]
@@ -224,9 +224,3 @@ explicit_iter_loop = "allow"
 double_must_use = "allow"
 # `assert!(x.is_empty())` / `assert!(!x.is_empty())` is clearer than `assert_eq!(x, [] as [T; 0])`
 assert_is_empty = "allow"
-
-# Upstream pact-plugin-driver 1.2.7 (unreleased on crates.io; 1.2.6 still pins
-# yanked zip 8.6.0) bumps zip to 9.x, eliminating zip 8.6.0 from Cargo.lock
-# (CVE-2026-115907 / CVE-2026-115908 / CVE-2026-115909).
-[patch.crates-io]
-pact-plugin-driver = { git = "https://github.com/pact-foundation/pact-plugins", rev = "7a290b6b165b839abf897f77fad9cce31db728c0" }

@@ -19,7 +19,7 @@ describe("Mobile MorningLetterChat scroll timer cleanup", () => {
 	});
 
 	it("clears the 100ms scroll timer on unmount so advancing timers past 100ms does not throw or scroll after unmount", async () => {
-		const { container, unmount } = render(MorningLetterChat);
+		const { container, unmount } = await render(MorningLetterChat);
 		const toggleButton =
 			container.querySelector<HTMLButtonElement>(".disclosure-toggle");
 		expect(toggleButton).not.toBeNull();
@@ -52,7 +52,7 @@ describe("Mobile MorningLetterChat scroll timer cleanup", () => {
 		sendButton?.click();
 		await tick();
 
-		unmount();
+		await unmount();
 
 		expect(() => {
 			vi.advanceTimersByTime(150);

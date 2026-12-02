@@ -8,7 +8,7 @@ version = 1
 max_judgment_rules = 6
 
 [targets.acolyte-orchestrator]
-python_noqa = 209
+python_noqa = 206
 python_nosec = 30
 
 [targets."alt-backend/app"]
@@ -58,7 +58,7 @@ python_noqa = 2
 go_nosec = 2
 
 [targets."news-creator/app"]
-python_noqa = 138
+python_noqa = 136
 python_nosec = 7
 
 [targets.pki-agent]
@@ -89,10 +89,10 @@ rust_allow = 6
 rust_allow = 30
 
 [targets.recap-evaluator]
-python_noqa = 36
+python_noqa = 34
 
 [targets.recap-subworker]
-python_noqa = 251
+python_noqa = 246
 
 [targets."recap-worker/recap-worker"]
 rust_allow = 360
@@ -101,16 +101,16 @@ rust_allow = 360
 python_noqa = 3
 
 [targets.scripts]
-python_noqa = 222
+python_noqa = 221
 
 [targets."search-indexer/app"]
 go_nolint = 1
 go_nosec = 22
 
 [targets."tag-generator/app"]
-python_noqa = 105
+python_noqa = 104
 python_nosec = 8
 
 [targets.tts-speaker]
-python_noqa = 41
+python_noqa = 40
 python_nosec = 4

@@ -43,13 +43,13 @@ describe("SearchResults Alt-Paper compliance", () => {
 	});
 
 	it("renders result count in monospace style", async () => {
-		render(SearchResults, { props: baseProps() });
+		await render(SearchResults, { props: baseProps() });
 
 		await expect.element(page.getByText(/Search Results/)).toBeInTheDocument();
 	});
 
 	it("renders search time", async () => {
-		render(SearchResults, { props: baseProps() });
+		await render(SearchResults, { props: baseProps() });
 
 		await expect.element(page.getByText(/150ms/)).toBeInTheDocument();
 	});
@@ -59,7 +59,7 @@ describe("SearchResults Alt-Paper compliance", () => {
 		props.results = [];
 		props.isLoading = true;
 
-		render(SearchResults, { props });
+		await render(SearchResults, { props });
 
 		// Should have pulsing dot indicator
 		await expect.element(page.getByText(/Searching/i)).toBeInTheDocument();
@@ -70,7 +70,7 @@ describe("SearchResults Alt-Paper compliance", () => {
 		props.results = [];
 		props.isLoading = false;
 
-		render(SearchResults, { props });
+		await render(SearchResults, { props });
 
 		await expect
 			.element(page.getByText(/No results found/i))
@@ -78,7 +78,7 @@ describe("SearchResults Alt-Paper compliance", () => {
 	});
 
 	it("renders result list items", async () => {
-		render(SearchResults, { props: baseProps() });
+		await render(SearchResults, { props: baseProps() });
 
 		await expect
 			.element(page.getByRole("link", { name: "First Article" }))
@@ -89,7 +89,7 @@ describe("SearchResults Alt-Paper compliance", () => {
 	});
 
 	it("shows end marker when no more results", async () => {
-		render(SearchResults, { props: baseProps() });
+		await render(SearchResults, { props: baseProps() });
 
 		await expect
 			.element(page.getByText(/No more results/i))
@@ -97,7 +97,7 @@ describe("SearchResults Alt-Paper compliance", () => {
 	});
 
 	it("opens the unified reader overlay when a result DETAILS button is clicked", async () => {
-		render(SearchResults, { props: baseProps() });
+		await render(SearchResults, { props: baseProps() });
 
 		await page
 			.getByRole("button", { name: /^details$/i })

@@ -46,7 +46,7 @@ describe("TopicsKey", () => {
 			buildPalette(),
 		);
 
-		const view = render(TopicsKey, {
+		const view = await render(TopicsKey, {
 			props: {
 				clusters,
 				focusedClusterId: null,
@@ -85,8 +85,8 @@ describe("TopicsKey", () => {
 		expect(onFocusCluster).toHaveBeenLastCalledWith(null);
 	});
 
-	it("is absent when there are no clusters", () => {
-		const { container } = render(TopicsKey, {
+	it("is absent when there are no clusters", async () => {
+		const { container } = await render(TopicsKey, {
 			props: {
 				clusters: [],
 				focusedClusterId: null,

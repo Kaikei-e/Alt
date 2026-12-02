@@ -28,19 +28,19 @@ function renderModal(overrides: Partial<RecapModalData> | null = {}) {
 
 describe("RecapPreviewModal", () => {
 	it("renders genre title when open", async () => {
-		renderModal();
+		await renderModal();
 		await expect.element(page.getByText("Technology")).toBeInTheDocument();
 	});
 
 	it("renders summary text", async () => {
-		renderModal();
+		await renderModal();
 		await expect
 			.element(page.getByText("AI advances including LLM breakthroughs"))
 			.toBeInTheDocument();
 	});
 
 	it("renders bullet points when present", async () => {
-		renderModal();
+		await renderModal();
 		await expect
 			.element(page.getByText("Models improved significantly"))
 			.toBeInTheDocument();
@@ -50,12 +50,12 @@ describe("RecapPreviewModal", () => {
 	});
 
 	it("does not render Key Points section when bullets is undefined", async () => {
-		renderModal({ bullets: undefined });
+		await renderModal({ bullets: undefined });
 		await expect.element(page.getByText("Key Points")).not.toBeInTheDocument();
 	});
 
 	it("does not render Key Points section when bullets is empty", async () => {
-		renderModal({ bullets: [] });
+		await renderModal({ bullets: [] });
 		await expect.element(page.getByText("Key Points")).not.toBeInTheDocument();
 	});
 
@@ -66,7 +66,7 @@ describe("RecapPreviewModal", () => {
 	// title, which is a strict-mode violation rather than a passing assertion.
 	// Exact matching is the stricter locator: it can only resolve to the badge.
 	it("renders top terms as badges", async () => {
-		renderModal();
+		await renderModal();
 		await expect
 			.element(page.getByText("LLM", { exact: true }))
 			.toBeInTheDocument();
@@ -79,7 +79,7 @@ describe("RecapPreviewModal", () => {
 	});
 
 	it("renders tags when present", async () => {
-		renderModal();
+		await renderModal();
 		await expect
 			.element(page.getByText("ai", { exact: true }))
 			.toBeInTheDocument();
@@ -89,17 +89,17 @@ describe("RecapPreviewModal", () => {
 	});
 
 	it("does not render Tags section when tags is undefined", async () => {
-		renderModal({ tags: undefined });
+		await renderModal({ tags: undefined });
 		await expect.element(page.getByText("Tags")).not.toBeInTheDocument();
 	});
 
 	it("renders window days badge", async () => {
-		renderModal();
+		await renderModal();
 		await expect.element(page.getByText("3-day")).toBeInTheDocument();
 	});
 
 	it("does not render content when data is null", async () => {
-		renderModal(null);
+		await renderModal(null);
 		await expect.element(page.getByText("Technology")).not.toBeInTheDocument();
 	});
 });

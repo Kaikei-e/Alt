@@ -6,29 +6,29 @@ readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
     # Web framework (ASGI)
-    "starlette>=0.46.0",
-    "uvicorn[standard]>=0.34.0",
+    "starlette>=1.10.0",
+    "uvicorn[standard]>=0.55.0",
     # Data validation & configuration
-    "pydantic>=2.12.0",
-    "pydantic-settings>=2.7.0",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.3",
     # Logging
-    "structlog>=25.4.0",
+    "structlog>=26.1.0",
     # Connect-RPC (typed service boundary)
     "connect-python>=0.9.0",
-    "protobuf>=6.33.5,<7.0",
+    "protobuf>=7.36.2",
     # Database
-    "psycopg[binary]>=3.2.0",
-    "psycopg-pool>=3.2.0",
+    "psycopg[binary]>=3.3.9",
+    "psycopg-pool>=3.3.3",
     # HTTP client (for news-creator, search-indexer)
-    "httpx>=0.28.0,<0.29",
+    "httpx>=0.29.0,<0.30",
     # LangGraph orchestration
-    "langgraph>=1.2.14",
-    "langgraph-checkpoint-postgres>=3.1.3,<3.2",
+    "langgraph>=1.2.25",
+    "langgraph-checkpoint-postgres>=3.2.1,<3.3",
     # OpenTelemetry
-    "opentelemetry-sdk>=1.45.2",
-    "opentelemetry-exporter-otlp-proto-http>=1.45.2",
-    "cryptography>=50.0.0,<51",
-    "jwcrypto>=1.5.8,<2",
+    "opentelemetry-sdk>=1.45.3",
+    "opentelemetry-exporter-otlp-proto-http>=1.45.3",
+    "cryptography>=51.0.0,<52",
+    "jwcrypto>=1.6.2,<2",
     "pyjwt>=2.15.1",
     "prometheus-client>=0.26.0,<1",
     "requests>=2.34.2",
@@ -37,34 +37,34 @@ dependencies = [
 [dependency-groups]
 dev = [
     # Testing
-    "pytest>=8.4.0",
-    "pytest-asyncio>=0.24.0",
-    "pytest-cov>=6.0.0",
-    "pytest-mock>=3.14.0",
-    "hypothesis>=6.100.0",
-    "httpx>=0.28.0,<0.29",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "pytest-cov>=7.1.0",
+    "pytest-mock>=3.17.0",
+    "hypothesis>=6.170.27",
+    "httpx>=0.29.0,<0.30",
 
     # Code Quality
-    "ruff>=0.12.0",
-    "pyrefly>=0.42.0",
-    "bandit>=1.9.0",
+    "ruff>=0.17.6",
+    "pyrefly>=1.5.1",
+    "bandit>=1.9.4",
 
     # Contract testing (Pact CDC)
-    "pact-python>=3.2.1",
+    "pact-python>=4.2.0",
 ]
 
 [tool.uv]
 constraint-dependencies = [
-    "certifi>=2026.10.19",
-    "protobuf>=6.33.5,<7.0",
-    "cryptography>=50.0.0,<51",
-    "jwcrypto>=1.5.8,<2",
+    "certifi>=2026.11.20",
+    "protobuf>=7.36.2",
+    "cryptography>=51.0.0,<52",
+    "jwcrypto>=1.6.2,<2",
     "prometheus-client>=0.26.0,<1",
-    "httpx>=0.28.0,<0.29",
-    "langgraph-checkpoint-postgres>=3.1.3,<3.2",
+    "httpx>=0.29.0,<0.30",
+    "langgraph-checkpoint-postgres>=3.2.1,<3.3",
     "urllib3>=2.8.0",
-    "langgraph-sdk>=0.4.6",
-    "multidict>=6.9.1",
+    "langgraph-sdk>=0.4.14",
+    "multidict>=7.2.1",
 ]
 
 [tool.pytest.ini_options]

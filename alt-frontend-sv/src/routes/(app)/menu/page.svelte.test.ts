@@ -47,7 +47,7 @@ describe("Menu page", () => {
 
 	it("hands a desktop arrival over to /feeds, where the sidebar carries the same links", async () => {
 		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
-		render(Page);
+		await render(Page);
 		await settle();
 
 		expect(goto).toHaveBeenCalledWith("/feeds", { replace: true });
@@ -55,7 +55,7 @@ describe("Menu page", () => {
 
 	it("keeps the menu readable when the phone is rotated into landscape", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		render(Page);
+		await render(Page);
 		await expect
 			.element(page.getByRole("heading", { name: "Menu" }))
 			.toBeInTheDocument();
@@ -73,7 +73,7 @@ describe("Menu page", () => {
 
 	it("does not navigate just because the phone was rotated", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		render(Page);
+		await render(Page);
 		await settle();
 		expect(goto).not.toHaveBeenCalled();
 
@@ -89,7 +89,7 @@ describe("Menu page", () => {
 	it("hides the Admin section when userRole is not admin", async () => {
 		pageState.data = { userRole: "user" };
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		render(Page);
+		await render(Page);
 
 		await expect
 			.element(page.getByRole("heading", { name: "Menu" }))
@@ -108,7 +108,7 @@ describe("Menu page", () => {
 	it("renders the Admin section when userRole is admin", async () => {
 		pageState.data = { userRole: "admin" };
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		render(Page);
+		await render(Page);
 
 		await expect
 			.element(page.getByRole("heading", { name: "Admin" }))

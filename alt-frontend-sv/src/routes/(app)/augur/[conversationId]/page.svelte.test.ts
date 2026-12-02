@@ -101,7 +101,7 @@ describe("Augur conversation page", () => {
 
 	it("keeps a turn taken since the load through a rotation", async () => {
 		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
-		render(Page);
+		await render(Page);
 
 		const input = page.getByPlaceholder("What would you like to know?");
 		await expect.element(input).toBeInTheDocument();
@@ -146,7 +146,7 @@ describe("Augur conversation page", () => {
 
 	it("threads a follow-up onto the conversation that was loaded", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
-		render(Page);
+		await render(Page);
 
 		const input = page.getByPlaceholder("What would you like to know?");
 		await expect.element(input).toBeInTheDocument();

@@ -37,9 +37,9 @@ function makeMetric(
 }
 
 describe("HostResources", () => {
-	it("shows NO DATA reason when host_filesystem_utilization is missing and empty text only when healthy", () => {
+	it("shows NO DATA reason when host_filesystem_utilization is missing and empty text only when healthy", async () => {
 		const missingMap = indexMetrics([]);
-		const missingScreen = render(HostResources, {
+		const missingScreen = await render(HostResources, {
 			props: { metrics: missingMap, resources: buildHostResources(missingMap) },
 		});
 		expect(missingScreen.container.textContent).toContain(
@@ -52,7 +52,7 @@ describe("HostResources", () => {
 		const healthyEmptyMap = indexMetrics([
 			makeMetric("host_filesystem_utilization", [], "ratio"),
 		]);
-		const healthyEmptyScreen = render(HostResources, {
+		const healthyEmptyScreen = await render(HostResources, {
 			props: {
 				metrics: healthyEmptyMap,
 				resources: buildHostResources(healthyEmptyMap),
