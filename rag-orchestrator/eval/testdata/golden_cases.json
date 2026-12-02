@@ -1696,5 +1696,121 @@
       "min_answer_length": 500,
       "requires_citations": true
     }
+  },
+  {
+    "id": "article-probe-late-latency-study",
+    "query": "この記事の後半のベンチマークで報告された末尾レイテンシは？",
+    "category": "article-scoped",
+    "language": {
+      "query": "ja",
+      "corpus": "en"
+    },
+    "article_id": "00000000-0000-4000-8000-00000000005e",
+    "expected_substring": "Example Tail Latency 14ms",
+    "article_scope": {
+      "article_id": "00000000-0000-4000-8000-00000000005e",
+      "title": "Long-Form Storage Benchmark Notes | Example Engineering"
+    },
+    "note": "長い合成記事の後半チャンクにのみ置いた計測値を記事指定検索で取得できるか測る。",
+    "tags": [
+      "article-scoped",
+      "article-probe",
+      "cjk",
+      "synthetic"
+    ],
+    "expected": {
+      "expected_topic_keywords": [
+        "latency",
+        "benchmark"
+      ],
+      "retrieval_scope": "article_only",
+      "relevant_article_ids": [
+        "00000000-0000-4000-8000-00000000005e"
+      ],
+      "expected_citation_article_ids": [
+        "00000000-0000-4000-8000-00000000005e"
+      ],
+      "min_expected_recall": 1.0,
+      "should_clarify": false,
+      "min_answer_length": 100,
+      "requires_citations": true
+    }
+  },
+  {
+    "id": "article-probe-late-migration-rollback",
+    "query": "この記事の最終節に記載されたロールバックの発動閾値は？",
+    "category": "article-scoped",
+    "language": {
+      "query": "ja",
+      "corpus": "ja"
+    },
+    "article_id": "00000000-0000-4000-8000-00000000005f",
+    "expected_substring": "Example ロールバック閾値 3.5%",
+    "article_scope": {
+      "article_id": "00000000-0000-4000-8000-00000000005f",
+      "title": "大規模データベース移行の長文記録 | Synthetic Operations"
+    },
+    "note": "日本語の長文合成記事で末尾の運用閾値チャンクが落ちないか測る。",
+    "tags": [
+      "article-scoped",
+      "article-probe",
+      "cjk",
+      "synthetic"
+    ],
+    "expected": {
+      "expected_topic_keywords": [
+        "ロールバック",
+        "移行"
+      ],
+      "retrieval_scope": "article_only",
+      "relevant_article_ids": [
+        "00000000-0000-4000-8000-00000000005f"
+      ],
+      "expected_citation_article_ids": [
+        "00000000-0000-4000-8000-00000000005f"
+      ],
+      "min_expected_recall": 1.0,
+      "should_clarify": false,
+      "min_answer_length": 100,
+      "requires_citations": true
+    }
+  },
+  {
+    "id": "article-probe-late-protocol-caveat",
+    "query": "What retry ceiling does the closing section specify for the mesh transport?",
+    "category": "article-scoped",
+    "language": {
+      "query": "en",
+      "corpus": "en"
+    },
+    "article_id": "00000000-0000-4000-8000-000000000060",
+    "expected_substring": "Example Retry Cap 7 Attempts",
+    "article_scope": {
+      "article_id": "00000000-0000-4000-8000-000000000060",
+      "title": "Deep Dive into Example Mesh Transport | Synthetic Systems"
+    },
+    "note": "英語の長文合成記事の終盤に置いた制約値を取得できるか測る。",
+    "tags": [
+      "article-scoped",
+      "article-probe",
+      "synthetic"
+    ],
+    "expected": {
+      "expected_topic_keywords": [
+        "retry",
+        "mesh"
+      ],
+      "retrieval_scope": "article_only",
+      "relevant_article_ids": [
+        "00000000-0000-4000-8000-000000000060"
+      ],
+      "expected_citation_article_ids": [
+        "00000000-0000-4000-8000-000000000060"
+      ],
+      "min_expected_recall": 1.0,
+      "should_clarify": false,
+      "min_answer_length": 100,
+      "requires_citations": true
+    }
   }
 ]

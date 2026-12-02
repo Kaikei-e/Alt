@@ -197,7 +197,7 @@ func TestRun_ArticleProbeSendsFrontendScopedQueryAndAuthHeaders(t *testing.T) {
 			}, nil
 		}))
 
-		require.NoError(t, run(opts, slog.New(slog.NewTextHandler(io.Discard, nil))))
+		require.NoError(t, run(opts, slog.New(slog.DiscardHandler)))
 		assert.False(t, hasAuth, "Authorization header must be omitted when RAG API token is unset")
 		assert.False(t, hasBackend, "X-Alt-Backend-Token header must be omitted when backend token is unset")
 	})
@@ -229,6 +229,14 @@ func TestRun_ArticleProbeCancelsStreamImmediatelyAfterMeta(t *testing.T) {
 	})
 	require.Empty(t, parseErr, "parseFlags must accept -mode article-probe")
 
+	metaSSE := mustMarshalMetaSSE(t, usecase.StreamMeta{
+		Contexts: []usecase.ContextItem{
+			{ChunkText: "Section 1: Background"},
+			{ChunkText: "Section 5: Peak throughput reached 42,000 req/s."},
+			{ChunkText: "Section 6: Acknowledgements"},
+		},
+	})
+
 	reqCanceled := make(chan struct{})
 	installRoundTripper(t, roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		pr, pw := io.Pipe()
@@ -237,13 +245,7 @@ func TestRun_ArticleProbeCancelsStreamImmediatelyAfterMeta(t *testing.T) {
 			defer func() { _ = pw.Close() }()
 			_, _ = io.WriteString(pw, ":\n\n")
 			_, _ = io.WriteString(pw, "event: progress\ndata: \"searching\"\n\n")
-			_, _ = io.WriteString(pw, mustMarshalMetaSSE(t, usecase.StreamMeta{
-				Contexts: []usecase.ContextItem{
-					{ChunkText: "Section 1: Background"},
-					{ChunkText: "Section 5: Peak throughput reached 42,000 req/s."},
-					{ChunkText: "Section 6: Acknowledgements"},
-				},
-			}))
+			_, _ = io.WriteString(pw, metaSSE)
 
 			// Simulate a slow LLM generation phase: do not emit delta/done or EOF.
 			// The probe must cancel the request context immediately after event: meta.
@@ -260,7 +262,7 @@ func TestRun_ArticleProbeCancelsStreamImmediatelyAfterMeta(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		done <- run(opts, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		done <- run(opts, slog.New(slog.DiscardHandler))
 	}()
 
 	select {
@@ -343,7 +345,7 @@ func TestRun_ArticleProbeHandlesLargeMetaPayload(t *testing.T) {
 		}, nil
 	}))
 
-	require.NoError(t, run(opts, slog.New(slog.NewTextHandler(io.Discard, nil))))
+	require.NoError(t, run(opts, slog.New(slog.DiscardHandler)))
 
 	report := readJSONReportFromDir(t, tmp, "report.json")
 	require.Len(t, report.Results, 1)
