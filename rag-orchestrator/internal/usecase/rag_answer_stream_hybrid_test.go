@@ -200,6 +200,7 @@ func assertDefaultHybridInvariants(
 			if out, ok := evt.Payload.(*usecase.AnswerWithRAGOutput); ok {
 				doneOut = out
 			}
+		default:
 		}
 	}
 
@@ -330,6 +331,7 @@ func TestStream_DefaultProfile_PreservesAcceptanceSemantics_NoSpuriousRefining(t
 				if evt.Payload == "refining" && refiningIdx == -1 {
 					refiningIdx = i
 				}
+			default:
 			}
 		}
 
@@ -454,6 +456,7 @@ func TestStream_DefaultProfile_CorrectiveRetry_EmitsRefiningAndReplacesViaDone(t
 			doneCount++
 			doneIdx = i
 			doneOut = evt.Payload.(*usecase.AnswerWithRAGOutput)
+		default:
 		}
 	}
 

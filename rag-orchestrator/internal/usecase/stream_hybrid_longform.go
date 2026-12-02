@@ -10,23 +10,16 @@ import (
 	"rag-orchestrator/internal/domain"
 )
 
-// streamHybridLongForm implements the hybrid streaming path for detail/synthesis
-// intents. It uses ChatStream for real-time token consumption, ParagraphFlusher
-// for paragraph-level provisional preview deltas, and retains corrective retry
-// with the "refining" progress stage.
+// streamHybridLongForm implements the profile-driven hybrid streaming path
+// used by every acceptance profile (default, detail, synthesis). It consumes
+// ChatStream tokens incrementally, emits paragraph/sentence-level provisional
+// deltas via ParagraphFlusher, and runs profile-governed corrective retries
+// under the "refining" progress stage before returning the authoritative final
+// output for Stream's deferred Done emit.
 //
-// Flow:
-//  1. Send progress=drafting
-//  2. ChatStream → incremental answer parser → ParagraphFlusher → provisional delta events
-//  3. Validate raw response
-//  4. If retry needed: send progress=refining, run retry (no new deltas)
-//  5. done.answer = authoritative final text (replaces all previews)
-//
-// streamHybridLongForm runs the long-form ChatStream path. It returns a
-// non-nil *AnswerWithRAGOutput so the caller (Stream) can forward it to its
-// deferred Done emit. Non-fallback empty Answer means nothing to persist
-// (e.g. ctx cancellation); fallback returns set Fallback=true, FallbackCategory,
-// and Reason so the handler can persist the fallback turn.
+// Non-fallback empty Answer means nothing to persist (e.g. ctx cancellation);
+// fallback returns set Fallback=true, FallbackCategory, and Reason so the
+// handler can persist the fallback turn.
 func (u *answerWithRAGUsecase) streamHybridLongForm(
 	ctx context.Context,
 	events chan<- StreamEvent,
@@ -108,10 +101,13 @@ waitHybridChatStream:
 				continue
 			}
 			if chunk.Thinking != "" {
-				u.sendStreamEvent(ctx, events, StreamEvent{
+				if !u.sendStreamEvent(ctx, events, StreamEvent{
 					Kind:    StreamEventKindThinking,
 					Payload: chunk.Thinking,
-				})
+				}) {
+					drainLLMStream(chunkStream, errStream)
+					return out
+				}
 			}
 			if chunk.Response != "" {
 				hasData = true
@@ -119,12 +115,14 @@ waitHybridChatStream:
 
 				if strToStream := answerParser.Feed(chunk.Response); strToStream != "" {
 					answerBuilder.WriteString(strToStream)
-					// Feed to flusher for paragraph-level preview
 					if flush, ok := flusher.Feed(strToStream); ok {
-						u.sendStreamEvent(ctx, events, StreamEvent{
+						if !u.sendStreamEvent(ctx, events, StreamEvent{
 							Kind:    StreamEventKindDelta,
 							Payload: flush,
-						})
+						}) {
+							drainLLMStream(chunkStream, errStream)
+							return out
+						}
 					}
 				}
 			}
@@ -187,11 +185,20 @@ waitHybridChatStream:
 	parsedAnswer, err := u.validator.Validate(rawResponse, promptData.contexts)
 	if err != nil {
 		reason := fmt.Sprintf("validation failed: %v", err)
+		u.logger.Warn("stream_answer_validation_failed",
+			slog.String("retrieval_set_id", promptData.retrievalSetID),
+			slog.String("error", err.Error()),
+			slog.String("llm_raw_response", truncate(rawResponse, 500)))
 		u.emitFallback(ctx, events, out, FallbackCodeValidationFailed, reason, strings.TrimSpace(answerBuilder.String()))
 		return out
 	}
 
 	if parsedAnswer.Fallback {
+		u.logger.Warn("stream_answer_fallback_triggered",
+			slog.String("retrieval_set_id", promptData.retrievalSetID),
+			slog.String("reason", parsedAnswer.Reason),
+			slog.Int("contexts_available", len(promptData.contexts)),
+			slog.String("llm_raw_response", truncate(rawResponse, 500)))
 		u.emitFallback(ctx, events, out, FallbackCodeAnswerDeclined, parsedAnswer.Reason, strings.TrimSpace(answerBuilder.String()))
 		return out
 	}
@@ -199,12 +206,21 @@ waitHybridChatStream:
 	qualityFlags := AssessAnswerQuality(
 		parsedAnswer.Answer, input.Query, parsedAnswer.Citations, promptData.intentType, promptData.expandedQueries,
 	)
+	if len(qualityFlags) > 0 {
+		u.logger.Info("stream_answer_quality_flags",
+			slog.String("retrieval_set_id", promptData.retrievalSetID),
+			slog.Any("flags", qualityFlags))
+	}
 
 	if answerBuilder.Len() > 0 {
 		parsedAnswer.Answer = strings.TrimSpace(answerBuilder.String())
 	}
 
-	willRetry := profile.maxRetries > 0 &&
+	// Mirror retryValidatedAnswer's entry guard so accepted answers (e.g. a
+	// zero-citation default-profile reply) do not emit a spurious refining stage.
+	needsRetry := !u.answerAccepted(profile, parsedAnswer, qualityFlags) || parsedAnswer.ShortAnswer
+	willRetry := needsRetry &&
+		profile.maxRetries > 0 &&
 		u.shouldRetryGeneratedAnswer(input.Query, parsedAnswer, promptData, qualityFlags, profile)
 	if willRetry {
 		u.sendStreamEvent(ctx, events, StreamEvent{
@@ -228,11 +244,13 @@ waitHybridChatStream:
 	}
 
 	if !accepted {
-		fallbackReason := selectFallbackReason(finalPromptData.intentType, finalFlags)
+		// Classify rejection against the original query's intent so internal
+		// retry hints cannot reclassify a non-causal query as causal.
+		fallbackReason := selectFallbackReason(promptData.intentType, finalFlags)
 		if finalAnswer != nil && finalAnswer.Fallback {
 			fallbackReason = finalAnswer.Reason
 		}
-		u.emitFallback(ctx, events, out, rejectedFallbackCode(finalPromptData), fallbackReason, strings.TrimSpace(answerBuilder.String()))
+		u.emitFallback(ctx, events, out, rejectedFallbackCode(promptData), fallbackReason, strings.TrimSpace(answerBuilder.String()))
 		return out
 	}
 

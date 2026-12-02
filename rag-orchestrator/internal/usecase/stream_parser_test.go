@@ -149,6 +149,7 @@ func TestStreamParser_JSONChunkedAcrossMultipleTokens(t *testing.T) {
 			}
 		case usecase.StreamEventKindDone:
 			doneIdx = i
+		default:
 		}
 	}
 

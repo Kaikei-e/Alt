@@ -1339,10 +1339,11 @@ func TestStream_ShortAnswer_TriggersCorrectiveRetry(t *testing.T) {
 	var doneSeen bool
 	for event := range events {
 		switch event.Kind {
-		case usecase.StreamEventKindDelta:
-			gotAnswer = event.Payload.(string)
 		case usecase.StreamEventKindDone:
 			doneSeen = true
+			if out, ok := event.Payload.(*usecase.AnswerWithRAGOutput); ok {
+				gotAnswer = out.Answer
+			}
 		default:
 		}
 	}
@@ -1439,8 +1440,10 @@ func TestStream_ShortAnswer_RetryStillShortButGroundedReturnsAnswer(t *testing.T
 	var fallbackSeen bool
 	for event := range events {
 		switch event.Kind {
-		case usecase.StreamEventKindDelta:
-			gotAnswer = event.Payload.(string)
+		case usecase.StreamEventKindDone:
+			if out, ok := event.Payload.(*usecase.AnswerWithRAGOutput); ok {
+				gotAnswer = out.Answer
+			}
 		case usecase.StreamEventKindFallback:
 			fallbackSeen = true
 		default:

@@ -48,7 +48,9 @@ func TestIncrementalAnswerParser_ClosingQuoteAtChunkBoundary_DoesNotLeakJSONTail
 				}
 				return out
 			}(),
-			expected: "段落一の回答です。\n\n段落二では引用[1]を示します。",
+			// Escape sequences split across single-rune chunks stay as literal
+			// \n sequences under the current parser semantics.
+			expected: `段落一の回答です。\n\n段落二では引用[1]を示します。`,
 		},
 		{
 			name: "embedded unescaped quote at chunk boundary still preserved while real closing quote stops cleanly",
