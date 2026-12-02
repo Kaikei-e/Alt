@@ -62,9 +62,51 @@ function formatDomain(url: string): string {
 	}
 }
 
-function pad2(n: number): string {
-	return String(n).padStart(2, "0");
+type GroupedCitation = {
+	key: string;
+	citation: Citation;
+	indices: number[];
+};
+
+function citationGroupKey(c: Citation, index: number): string {
+	const refId = c.RefID?.trim();
+	if (refId) return `ref:${refId}`;
+	const url = c.URL?.trim();
+	if (url) return `url:${url}`;
+	return `idx:${index}`;
 }
+
+let groupedCitations = $derived.by<GroupedCitation[]>(() => {
+	const groups: GroupedCitation[] = [];
+	const byKey = new Map<string, GroupedCitation>();
+	for (let i = 0; i < citations.length; i++) {
+		const cite = citations[i];
+		if (!cite) continue;
+		const key = citationGroupKey(cite, i);
+		const existing = byKey.get(key);
+		if (existing) {
+			existing.indices.push(i);
+			if (!existing.citation.Title && cite.Title) {
+				existing.citation = { ...existing.citation, Title: cite.Title };
+			}
+			if (!existing.citation.PublishedAt && cite.PublishedAt) {
+				existing.citation = {
+					...existing.citation,
+					PublishedAt: cite.PublishedAt,
+				};
+			}
+		} else {
+			const entry: GroupedCitation = {
+				key,
+				citation: cite,
+				indices: [i],
+			};
+			byKey.set(key, entry);
+			groups.push(entry);
+		}
+	}
+	return groups;
+});
 
 function handleSelect(i: number) {
 	onSelect?.(i);
@@ -109,7 +151,7 @@ function displayTitle(c: Citation): string {
 		<ol class="rail-list rail-skeleton" aria-hidden="true">
 			{#each [0, 1, 2] as i (i)}
 				<li class="rail-item is-skeleton">
-					<span class="item-num">{pad2(i + 1)}</span>
+					<span class="item-num">[{i + 1}]</span>
 					<div class="item-body">
 						<div class="skeleton-line skeleton-line-title"></div>
 						<div class="skeleton-line skeleton-line-meta"></div>
@@ -117,26 +159,33 @@ function displayTitle(c: Citation): string {
 				</li>
 			{/each}
 		</ol>
-	{:else if citations.length === 0}
+	{:else if groupedCitations.length === 0}
 		<p class="rail-empty">No citations yet</p>
 	{:else}
 		<ol class="rail-list" aria-labelledby="rail-citations-heading">
-			{#each citations as cite, i (i)}
+			{#each groupedCitations as group (group.key)}
+				{@const cite = group.citation}
 				{@const href = hrefFor(cite)}
 				{@const external = isExternal(cite)}
+				{@const isGroupActive = group.indices.includes(activeIndex)}
 				<li class="rail-item-wrap">
 					<div
 						class="rail-item"
-						class:is-active={i === activeIndex}
+						class:is-active={isGroupActive}
 					>
-						<button
-							type="button"
-							class="item-select"
-							aria-label="Select citation {i + 1}"
-							onclick={() => handleSelect(i)}
-						>
-							<span class="item-num">{pad2(i + 1)}</span>
-						</button>
+						<div class="item-nums" role="group" aria-label="Citation numbers">
+							{#each group.indices as idx (idx)}
+								<button
+									type="button"
+									class="item-select"
+									class:is-active={idx === activeIndex}
+									aria-label="Select citation {idx + 1}"
+									onclick={() => handleSelect(idx)}
+								>
+									<span class="item-num">[{idx + 1}]</span>
+								</button>
+							{/each}
+						</div>
 						<div class="item-body">
 							{#if href}
 								<a
@@ -151,7 +200,7 @@ function displayTitle(c: Citation): string {
 								<button
 									type="button"
 									class="item-title item-title-disabled"
-									onclick={() => handleSelect(i)}
+									onclick={() => handleSelect(group.indices[0] ?? 0)}
 								>
 									{displayTitle(cite)}
 								</button>
@@ -296,6 +345,15 @@ function displayTitle(c: Citation): string {
 		border-left-color: var(--accent-primary, #2f4f4f);
 	}
 
+	.item-nums {
+		display: flex;
+		flex-wrap: wrap;
+		align-content: flex-start;
+		gap: 0.15rem 0.25rem;
+		max-width: 4.8rem;
+		flex-shrink: 0;
+	}
+
 	.item-select {
 		background: transparent;
 		border: none;
@@ -315,9 +373,13 @@ function displayTitle(c: Citation): string {
 		font-size: 0.7rem;
 		font-weight: 600;
 		color: var(--text-muted, #999);
-		min-width: 1.8rem;
 		padding-top: 0.05rem;
 		display: block;
+	}
+
+	.item-select:hover .item-num,
+	.item-select.is-active .item-num {
+		color: var(--accent-primary, #2f4f4f);
 	}
 
 	.item-body {
