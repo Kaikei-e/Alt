@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"rag-orchestrator/internal/domain"
+	"rag-orchestrator/internal/port"
 	"rag-orchestrator/internal/usecase"
 
 	"github.com/google/uuid"
@@ -27,25 +28,13 @@ const (
 	exampleAnswerOrdinal = 53
 )
 
-// rankedVersionChunk and versionChunkRanker define the narrow port contract
-// that moves to internal/port/version_chunk_ranker.go during implementation,
-// keeping domain.RagChunkRepository and its mocks untouched.
-type rankedVersionChunk struct {
-	Chunk domain.RagChunk
-	Score float32
-}
-
-type versionChunkRanker interface {
-	RankChunksByVersion(ctx context.Context, versionID uuid.UUID, queryVector []float32) ([]rankedVersionChunk, error)
-}
-
 type fakeVersionChunkRanker struct {
-	ranked []rankedVersionChunk
+	ranked []port.RankedVersionChunk
 	err    error
 	calls  int
 }
 
-func (f *fakeVersionChunkRanker) RankChunksByVersion(_ context.Context, _ uuid.UUID, _ []float32) ([]rankedVersionChunk, error) {
+func (f *fakeVersionChunkRanker) RankChunksByVersion(_ context.Context, _ uuid.UUID, _ []float32) ([]port.RankedVersionChunk, error) {
 	f.calls++
 	if f.err != nil {
 		return nil, f.err
@@ -53,7 +42,7 @@ func (f *fakeVersionChunkRanker) RankChunksByVersion(_ context.Context, _ uuid.U
 	return f.ranked, nil
 }
 
-var _ versionChunkRanker = (*fakeVersionChunkRanker)(nil)
+var _ port.VersionChunkRanker = (*fakeVersionChunkRanker)(nil)
 
 type fakeArticleVectorEncoder struct {
 	vec   []float32
@@ -160,8 +149,8 @@ func TestArticleScopeSelection_Turn1RanksChunksAndPresentsInOrdinalOrder(t *test
 	// Return chunks sorted by similarity descending, with chunk 53 first and
 	// remaining chunks in reverse-ordinal order so ordinal sorting must happen
 	// explicitly before prompt construction.
-	ranked := make([]rankedVersionChunk, 0, len(chunks))
-	ranked = append(ranked, rankedVersionChunk{
+	ranked := make([]port.RankedVersionChunk, 0, len(chunks))
+	ranked = append(ranked, port.RankedVersionChunk{
 		Chunk: chunks[exampleAnswerOrdinal],
 		Score: 0.97,
 	})
@@ -170,7 +159,7 @@ func TestArticleScopeSelection_Turn1RanksChunksAndPresentsInOrdinalOrder(t *test
 		if i == exampleAnswerOrdinal {
 			continue
 		}
-		ranked = append(ranked, rankedVersionChunk{
+		ranked = append(ranked, port.RankedVersionChunk{
 			Chunk: chunks[i],
 			Score: 0.50 - float32(step)*0.005,
 		})
@@ -197,12 +186,13 @@ func TestArticleScopeSelection_Turn1RanksChunksAndPresentsInOrdinalOrder(t *test
 	fakeEncoder := &fakeArticleVectorEncoder{vec: []float32{1.0, 0.0, 0.0}}
 	fakeRanker := &fakeVersionChunkRanker{ranked: ranked}
 
-	// Wire fakeEncoder and fakeRanker via NewArticleScopedStrategyWithRanker
-	// once the VersionChunkRanker port is added.
-	articleStrategy := usecase.NewArticleScopedStrategy(
+	articleStrategy := usecase.NewArticleScopedStrategyWithRanker(
 		docRepo,
 		chunkRepo,
 		slog.New(slog.DiscardHandler),
+		nil,
+		fakeEncoder,
+		fakeRanker,
 	)
 
 	mockRetrieve := new(mockRetrieveContextUsecase)
@@ -241,8 +231,8 @@ func TestArticleScopeSelection_Turn1RanksChunksAndPresentsInOrdinalOrder(t *test
 	})
 	require.NoError(t, err)
 
-	assert.Greater(t, fakeEncoder.calls, 0, "embedder must be called on turn 1")
-	assert.Greater(t, fakeRanker.calls, 0, "version chunk ranker must be called on turn 1")
+	assert.Positive(t, fakeEncoder.calls, "embedder must be called on turn 1")
+	assert.Positive(t, fakeRanker.calls, "version chunk ranker must be called on turn 1")
 
 	selected := promptBuilder.last.Contexts
 	assert.Greater(t, len(selected), 10, "more than 10 article chunks must be allowed when token budget permits")
@@ -451,8 +441,8 @@ func TestArticleScopeSelection_ArticlePlusGlobal_RunsGeneralAfterArticleCappedAt
 		}
 	}
 
-	assert.Greater(t, articleCount, 0, "article chunks must be present")
-	assert.Greater(t, generalCount, 0, "general hits must be merged")
+	assert.Positive(t, articleCount, "article chunks must be present")
+	assert.Positive(t, generalCount, "general hits must be merged")
 	assert.LessOrEqual(t, generalCount, 3, "general hits must be capped at 3")
 	assert.True(t, foundAnswer, "chunk 53 must survive when merging general hits")
 }
@@ -530,7 +520,7 @@ func TestArticleScopeSelection_AnalyticalSubIntent_ArticleFirstGeneralCappedAtTh
 	}
 
 	assert.Equal(t, len(articleContexts), articleCount, "all article chunks should precede general hits")
-	assert.Greater(t, generalCount, 0, "general hits should be merged on analytical sub-intent path")
+	assert.Positive(t, generalCount, "general hits should be merged on analytical sub-intent path")
 	assert.LessOrEqual(t, generalCount, 3, "general hits must be capped at 3 on analytical sub-intent path")
 }
 
@@ -590,13 +580,13 @@ func TestArticleScopeSelection_RankerOrEmbedderFailure_FallsBackToBM25AndLogsWar
 			}
 
 			logHandler := &capturedSlogHandler{}
-			// Wire fakeEncoder and fakeRanker via NewArticleScopedStrategyWithRanker
-			// once the VersionChunkRanker port is added.
-			strategy := usecase.NewArticleScopedStrategy(
+			strategy := usecase.NewArticleScopedStrategyWithRanker(
 				docRepo,
 				chunkRepo,
 				slog.New(logHandler),
 				mockExpander,
+				fakeEncoder,
+				fakeRanker,
 			)
 
 			output, err := strategy.Retrieve(
@@ -614,9 +604,9 @@ func TestArticleScopeSelection_RankerOrEmbedderFailure_FallsBackToBM25AndLogsWar
 			require.NoError(t, err)
 			require.Len(t, output.Contexts, 4)
 
-			assert.Greater(t, fakeEncoder.calls, 0, "embedder must be attempted before falling back to BM25")
+			assert.Positive(t, fakeEncoder.calls, "embedder must be attempted before falling back to BM25")
 			if tc.encoderErr == nil {
-				assert.Greater(t, fakeRanker.calls, 0, "ranker must be attempted when embedder succeeds")
+				assert.Positive(t, fakeRanker.calls, "ranker must be attempted when embedder succeeds")
 			}
 			assert.Contains(t, output.Contexts[0].ChunkText, "Article 12 toll cap",
 				"BM25 fallback must rank the matching chunk first")
