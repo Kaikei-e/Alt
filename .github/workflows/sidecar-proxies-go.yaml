@@ -172,56 +172,56 @@ jobs:
 
       - name: Upload SARIF (gosec - sidecar-proxy)
         if: ${{ always() && hashFiles('alt-backend/sidecar-proxy/_reports/gosec.sarif') != '' }}
-        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea  # v4.39.4
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934  # v4.39.5
         with:
           sarif_file: alt-backend/sidecar-proxy/_reports/gosec.sarif
           category: gosec-sidecar-proxy
 
       - name: Upload SARIF (govulncheck - sidecar-proxy)
         if: ${{ always() && hashFiles('alt-backend/sidecar-proxy/_reports/govulncheck.sarif') != '' }}
-        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea  # v4.39.4
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934  # v4.39.5
         with:
           sarif_file: alt-backend/sidecar-proxy/_reports/govulncheck.sarif
           category: govulncheck-sidecar-proxy
 
       - name: Upload SARIF (gosec - readonly-proxy)
         if: ${{ always() && hashFiles('docker/readonly-proxy/_reports/gosec.sarif') != '' }}
-        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea  # v4.39.4
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934  # v4.39.5
         with:
           sarif_file: docker/readonly-proxy/_reports/gosec.sarif
           category: gosec-readonly-proxy
 
       - name: Upload SARIF (govulncheck - readonly-proxy)
         if: ${{ always() && hashFiles('docker/readonly-proxy/_reports/govulncheck.sarif') != '' }}
-        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea  # v4.39.4
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934  # v4.39.5
         with:
           sarif_file: docker/readonly-proxy/_reports/govulncheck.sarif
           category: govulncheck-readonly-proxy
 
       - name: Upload SARIF (gosec - otel-relay)
         if: ${{ always() && hashFiles('docker/otel-relay/_reports/gosec.sarif') != '' }}
-        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea  # v4.39.4
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934  # v4.39.5
         with:
           sarif_file: docker/otel-relay/_reports/gosec.sarif
           category: gosec-otel-relay
 
       - name: Upload SARIF (govulncheck - otel-relay)
         if: ${{ always() && hashFiles('docker/otel-relay/_reports/govulncheck.sarif') != '' }}
-        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea  # v4.39.4
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934  # v4.39.5
         with:
           sarif_file: docker/otel-relay/_reports/govulncheck.sarif
           category: govulncheck-otel-relay
 
       - name: Upload SARIF (gosec - inference-proxy)
         if: ${{ always() && hashFiles('docker/inference-proxy/_reports/gosec.sarif') != '' }}
-        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea  # v4.39.4
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934  # v4.39.5
         with:
           sarif_file: docker/inference-proxy/_reports/gosec.sarif
           category: gosec-inference-proxy
 
       - name: Upload SARIF (govulncheck - inference-proxy)
         if: ${{ always() && hashFiles('docker/inference-proxy/_reports/govulncheck.sarif') != '' }}
-        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea  # v4.39.4
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934  # v4.39.5
         with:
           sarif_file: docker/inference-proxy/_reports/govulncheck.sarif
           category: govulncheck-inference-proxy
