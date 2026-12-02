@@ -19,7 +19,7 @@
     "@std/testing/bdd": "jsr:@std/testing@^1.0.21/bdd",
     "@std/testing/mock": "jsr:@std/testing@^1.0.21/mock",
     "@opentelemetry/api": "npm:@opentelemetry/api@1.10.0",
-    "@opentelemetry/api-logs": "npm:@opentelemetry/api-logs@0.223.0",
+    "@opentelemetry/api-logs": "npm:@opentelemetry/api-logs@0.223.2",
     "@opentelemetry/sdk-logs": "npm:@opentelemetry/sdk-logs@3.1.1",
     "@opentelemetry/exporter-logs-otlp-proto": "npm:@opentelemetry/exporter-logs-otlp-proto@0.301.2",
     "@opentelemetry/exporter-trace-otlp-proto": "npm:@opentelemetry/exporter-trace-otlp-proto@0.301.2",
