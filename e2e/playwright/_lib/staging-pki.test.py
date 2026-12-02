@@ -170,6 +170,8 @@ class StagingPkiRegressionTests(unittest.TestCase):
                 f"subjectAltName=DNS:{name}\n"
                 f"extendedKeyUsage={eku}\n"
                 f"basicConstraints=CA:FALSE\n"
+                f"subjectKeyIdentifier=hash\n"
+                f"authorityKeyIdentifier=keyid\n"
             )
             ext_file = f"{target_dir}/{name}.ext"
             Path(ext_file).write_text(ext_content)
