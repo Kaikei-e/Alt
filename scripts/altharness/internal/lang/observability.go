@@ -74,10 +74,12 @@ func RunObservability(ctx context.Context, args []string, stdout, stderr io.Writ
 	if rc := ensurePromTool(ctx, stderr, "amtool", "prometheus/alertmanager", am, amDir, osName, arch); rc != 0 {
 		return rc
 	}
-	labels := []string{"compose-tool-images", "observability-validate"}
+	labels := []string{"compose-tool-images", "observability-validate", "test-observability-drift-check", "test-observability-config-audit"}
 	codes := []int{
 		stepCode(ctx, stdout, stderr, root, nil, "python3", "scripts/observability-compose-tool-images.py", "--compose", "compose/observability.yaml"),
 		stepCode(ctx, stdout, stderr, root, []string{"PROMTOOL=" + filepath.Join(promDir, "promtool"), "AMTOOL=" + filepath.Join(amDir, "amtool")}, "bash", "scripts/observability-validate.sh"),
+		stepCode(ctx, stdout, stderr, root, nil, "python3", "scripts/tests/test-observability-drift-check.py"),
+		stepCode(ctx, stdout, stderr, root, nil, "python3", "scripts/tests/test-observability-config-audit.py"),
 	}
 	fail := 0
 	for i, label := range labels {

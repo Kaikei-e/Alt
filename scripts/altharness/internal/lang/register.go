@@ -36,6 +36,8 @@ func dispatchKind(ctx context.Context, kind, target string, stdout, stderr io.Wr
 		return RunApparmor(ctx, args, stdout, stderr), true
 	case "e2e":
 		return RunE2E(ctx, args, stdout, stderr), true
+	case "pact":
+		return RunPact(ctx, args, stdout, stderr), true
 	case "registry":
 		return RunRegistry(ctx, args, stdout, stderr), true
 	case "tauto":

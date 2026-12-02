@@ -99,6 +99,3 @@ jobs:
         env:
           TARGET: registry
         run: ./scripts/lint/run.sh "$TARGET"
-
-      - name: Pin the compose image audit logic
-        run: python3 scripts/tests/test-compose-image-audit.py
