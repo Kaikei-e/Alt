@@ -100,7 +100,7 @@ fi
 # LLAMA_PARALLEL to give each slot exactly LLM_NUM_CTX tokens.
 TOTAL_CTX_SIZE=$((LLM_NUM_CTX * LLAMA_PARALLEL))
 
-# Fixed flags match the production Ollama baseline: f16 KV, flash-attn auto, batch 1024,
+# Fixed flags match the production Ollama baseline: f16 KV, flash-attn auto, batch and ubatch 1024,
 # draft-mtp n-max 4 (ADR-000981), and host-RAM slot cache capped at 2048 MiB.
 argv=(
   "$LLAMA_SERVER_BIN"
@@ -111,6 +111,7 @@ argv=(
   --spec-draft-n-max 4
   --ctx-size "$TOTAL_CTX_SIZE"
   --batch-size 1024
+  --ubatch-size 1024
   --parallel "$LLAMA_PARALLEL"
   --no-kv-unified
   --cache-type-k f16
