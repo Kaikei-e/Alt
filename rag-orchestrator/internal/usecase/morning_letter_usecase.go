@@ -194,14 +194,13 @@ func (u *morningLetterUsecase) Execute(ctx context.Context, input MorningLetterI
 	// 5. Apply temporal boost to context scores
 	boostedContexts := u.applyTemporalBoost(retrieveOutput.Contexts, publishedAtByArticleID, now)
 
-	// 5.5 Dynamic token-based context limiting (same pattern as answer_with_rag_usecase)
-	// Prevents prompt from exceeding LLM context window.
-	// Japanese text averages ~3 characters per token.
+	// 5.5 Dynamic token-based context limiting: count actual prompt overhead,
+	// query, and per-context envelopes instead of a fixed 600-token constant.
 	maxMorningLetterPromptTokens := u.maxPromptTokens
-	estimatedTokens := 600 // morning letter system prompt overhead (larger than augur)
+	estimatedTokens := estimateMorningLetterBaseTokens(input.Query)
 	var limitedContexts []ContextItem
 	for _, ctx := range boostedContexts {
-		chunkTokens := estimateTokens(ctx.ChunkText)
+		chunkTokens := estimateContextTokens(ctx)
 		if estimatedTokens+chunkTokens > maxMorningLetterPromptTokens && len(limitedContexts) > 0 {
 			break
 		}
@@ -417,4 +416,29 @@ func enrichArticleRefs(refs []int, contexts []ContextItem) []domain.ArticleRef {
 		})
 	}
 	return enriched
+}
+
+// morningLetterTemplateOverhead measures the fixed system prompt, headings,
+// and instruction sandwich rendered by xmlMorningLetterPromptBuilder once so
+// context limiting tracks actual template size rather than a magic constant.
+var morningLetterTemplateOverhead = func() int {
+	msgs, err := (&xmlMorningLetterPromptBuilder{}).Build(MorningLetterPromptInput{
+		Contexts:   []ContextItem{{}},
+		Since:      time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+		Until:      time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC),
+		TopicLimit: 10,
+		Locale:     "ja",
+	})
+	if err != nil || len(msgs) == 0 {
+		return 350
+	}
+	total := 2 * messageFramingTokens
+	for _, m := range msgs {
+		total += estimateTokens(m.Content)
+	}
+	return max(0, total-contextEnvelopeTokens)
+}()
+
+func estimateMorningLetterBaseTokens(query string) int {
+	return morningLetterTemplateOverhead + estimateTokens(query)
 }

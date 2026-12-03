@@ -491,6 +491,7 @@ services:
       - RERANK_TIMEOUT=12
       - RAG_PROMPT_VERSION=alpha-v2
       - LLM_BACKEND=ollama
+      - LLM_NUM_CTX=12288
       - LOG_LEVEL=info
       # Explicit opt-out for the *inbound* listener: this suite speaks plain
       # h2c to :9011, so no client certificate is demanded of the test client.

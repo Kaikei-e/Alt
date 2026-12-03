@@ -76,6 +76,7 @@ func TestBuildPrompt_ArticleScopedSurvivesPlannerIntent(t *testing.T) {
 		7, 512, 6000,
 		"v1", "ja",
 		testLogger,
+		testPromptBudgetOpt(),
 		usecase.WithQueryPlanner(mockQP),
 		usecase.WithStrategy(usecase.IntentArticleScoped, articleStrategy),
 	)
@@ -139,6 +140,7 @@ func TestBuildPrompt_ArticleScopedPassesCandidateArticleID(t *testing.T) {
 		7, 512, 6000,
 		"v1", "ja",
 		testLogger,
+		testPromptBudgetOpt(),
 		usecase.WithQueryPlanner(mockQP),
 		usecase.WithStrategy(usecase.IntentArticleScoped, articleStrategy),
 	)
@@ -194,6 +196,7 @@ func TestBuildPrompt_ArticleScopedNotIndexed_FallsBackToConstrainedGeneral(t *te
 		7, 512, 6000,
 		"v1", "ja",
 		testLogger,
+		testPromptBudgetOpt(),
 		usecase.WithQueryPlanner(mockQP),
 		usecase.WithStrategy(usecase.IntentArticleScoped, articleStrategy),
 	)
@@ -273,6 +276,7 @@ func TestBuildPrompt_ArticleScopedFollowUp_InheritsScopeAndSetsArticleContext(t 
 		7, 512, 6000,
 		"v1", "ja",
 		testLogger,
+		testPromptBudgetOpt(),
 		usecase.WithQueryPlanner(mockQP),
 		usecase.WithStrategy(usecase.IntentArticleScoped, articleStrategy),
 	)
@@ -360,6 +364,7 @@ func TestBuildPromptWithQueryPlanner_PreservesVerbatimUserQuestion(t *testing.T)
 			7, 512, 6000,
 			"alpha-v2", "ja",
 			testLogger,
+			testPromptBudgetOpt(),
 			usecase.WithQueryPlanner(mockQP),
 			usecase.WithStrategy(usecase.IntentArticleScoped, articleStrategy),
 		)
@@ -428,6 +433,7 @@ func TestBuildPromptWithQueryPlanner_PreservesVerbatimUserQuestion(t *testing.T)
 			7, 512, 6000,
 			"alpha-v2", "ja",
 			testLogger,
+			testPromptBudgetOpt(),
 			usecase.WithQueryPlanner(mockQP),
 		)
 
@@ -519,6 +525,7 @@ func TestArticleScoped_DirectJapaneseAnswerEndingWithCitation_DoesNotRetry(t *te
 			7, 512, 6000,
 			"alpha-v2", "ja",
 			slog.New(slog.DiscardHandler),
+			testPromptBudgetOpt(),
 			usecase.WithHeartbeatInterval(10*time.Millisecond),
 			usecase.WithQueryPlanner(mockQP),
 			usecase.WithStrategy(usecase.IntentArticleScoped, articleStrategy),

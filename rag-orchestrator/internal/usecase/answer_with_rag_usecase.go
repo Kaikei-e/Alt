@@ -36,6 +36,7 @@ type answerWithRAGUsecase struct {
 	maxChunks         int
 	maxTokens         int
 	maxPromptTokens   int
+	promptBudget      PromptBudgetConfig
 	// articleContextTokens caps the article chunks of an article-scoped
 	// prompt. A small model answers worse when the whole article is in front
 	// of it, so this is usually far below maxPromptTokens.
@@ -83,6 +84,9 @@ func NewAnswerWithRAGUsecase(
 	for _, opt := range opts {
 		opt(&cfg)
 	}
+	if !cfg.promptBudgetSet || cfg.promptBudget.ContextWindow <= 0 {
+		panic(fmt.Sprintf("answer_with_rag_usecase: WithPromptBudget with positive ContextWindow is required (got %d)", cfg.promptBudget.ContextWindow))
+	}
 	generalStrat := NewGeneralStrategy(retrieve)
 	var tmplRegistry *TemplateRegistry
 	if promptVersion == "alpha-v2" {
@@ -116,6 +120,7 @@ func NewAnswerWithRAGUsecase(
 		maxChunks:            maxChunks,
 		maxTokens:            maxTokens,
 		maxPromptTokens:      maxPromptTokens,
+		promptBudget:         cfg.promptBudget,
 		articleContextTokens: articleContextTokens,
 		promptVersion:        promptVersion,
 		defaultLocale:        defaultLocale,
@@ -136,6 +141,8 @@ type AnswerUsecaseOption func(cfg *answerUsecaseConfig)
 
 type answerUsecaseConfig struct {
 	articleContextTokens int
+	promptBudget         PromptBudgetConfig
+	promptBudgetSet      bool
 	cacheSize            int
 	cacheTTL             time.Duration
 	heartbeatInterval    time.Duration
@@ -173,6 +180,15 @@ func WithHeartbeatInterval(d time.Duration) AnswerUsecaseOption {
 func WithArticleContextTokens(n int) AnswerUsecaseOption {
 	return func(cfg *answerUsecaseConfig) {
 		cfg.articleContextTokens = n
+	}
+}
+
+// WithPromptBudget caps upfront chunk selection against
+// ContextWindow - maxTokens - PromptBudgetSafetyMargin.
+func WithPromptBudget(budget PromptBudgetConfig) AnswerUsecaseOption {
+	return func(cfg *answerUsecaseConfig) {
+		cfg.promptBudget = budget
+		cfg.promptBudgetSet = true
 	}
 }
 
@@ -764,7 +780,7 @@ func (u *answerWithRAGUsecase) buildCorrectiveRetryInput(
 	if baseTokens <= 0 {
 		baseTokens = u.maxTokens
 	}
-	retryInput.MaxTokens = baseTokens + max(256, baseTokens/2)
+	retryInput.MaxTokens = domain.CorrectiveRetryMaxTokens(baseTokens)
 
 	retryHint := "より詳しく、直接原因、背景要因、影響、未確定点を分けて説明してください。"
 	if promptData.intentType == IntentCausalExplanation {
@@ -1331,27 +1347,76 @@ func (u *answerWithRAGUsecase) buildPrompt(ctx context.Context, input AnswerWith
 	contexts := retrieved.Contexts
 	originalContextCount := len(contexts)
 
-	// Dynamic token-based limiting: prevent prompt from exceeding LLM context window.
-	maxPromptTokens := u.maxPromptTokens
-	baseTokens := EstimateSystemPromptTokens(u.promptVersion, intent.IntentType, u.templateRegistry)
+	// Allow empty contexts when tool results are the primary content or
+	// when the planner determined no retrieval is needed (clarification, tool-only).
+	allowEmpty := intent.SubIntentType == SubIntentRelatedArticles
+	if plan != nil && (plan.RetrievalPolicy == domain.PolicyToolOnly || plan.RetrievalPolicy == domain.PolicyNoRetrieval) {
+		allowEmpty = true
+	}
+	if len(contexts) == 0 && !allowEmpty {
+		if retrieved.ExpandedQueries != nil {
+			result.expandedQueries = retrieved.ExpandedQueries
+		}
+		return result, ErrNoContextRetrieved
+	}
+
+	// Phase 3: Tool dispatch (intent-driven, no LLM). Collected before chunk
+	// selection so supplementary info counts against the upfront prompt budget.
+	var supplementary []string
+	if len(retrieved.SupplementaryInfo) > 0 {
+		supplementary = append(supplementary, retrieved.SupplementaryInfo...)
+	}
+	if len(retrieved.ToolsUsed) > 0 {
+		result.toolsUsed = append(result.toolsUsed, retrieved.ToolsUsed...)
+	}
+	if u.toolDispatcher != nil && intent.IntentType != IntentSynthesis {
+		toolResults := u.toolDispatcher.Dispatch(ctx, intent, intent.UserQuestion)
+		for _, tr := range toolResults {
+			supplementary = append(supplementary, tr.Data)
+			result.toolsUsed = append(result.toolsUsed, tr.ToolName)
+		}
+	}
+
+	locale := strings.TrimSpace(input.Locale)
+	if locale == "" {
+		locale = u.defaultLocale
+	}
+
+	basePromptInput := PromptInput{
+		Query:               intent.UserQuestion,
+		Locale:              locale,
+		PromptVersion:       u.promptVersion,
+		ConversationHistory: input.ConversationHistory,
+		IntentType:          intent.IntentType,
+		SubIntentType:       intent.SubIntentType,
+		SupplementaryInfo:   supplementary,
+		LowConfidence:       result.lowConfidence,
+	}
+	if intent.IntentType == IntentArticleScoped {
+		basePromptInput.ArticleContext = &ArticleContext{
+			ArticleID: intent.ArticleID,
+			Title:     intent.ArticleTitle,
+		}
+	}
+
+	// Dynamic token-based limiting: enforce both the soft prompt cap
+	// (estimateTokens units) and the conservative hard context-window cap
+	// matching BudgetedLLMClient.
+	softMaxPromptTokens := u.maxPromptTokens
+	baseTokens := u.estimateUpfrontBaseTokens(intent.IntentType, intent.UserQuestion, input.ConversationHistory, supplementary)
+	hardBudget := u.newConservativePromptBudget(result.maxTokens, basePromptInput)
 	var limitedContexts []ContextItem
 	var estimatedTokens int
 	var articleTruncated bool
 	if intent.IntentType == IntentArticleScoped {
-		limitedContexts, estimatedTokens, articleTruncated = selectArticleScopedContexts(contexts, intent.ArticleID, baseTokens, maxPromptTokens, u.articleContextTokens)
+		limitedContexts, estimatedTokens, articleTruncated = selectArticleScopedContextsWithHardBudget(
+			contexts, intent.ArticleID, baseTokens, softMaxPromptTokens, u.articleContextTokens, hardBudget,
+		)
 	} else {
 		if len(contexts) > maxChunks {
 			contexts = contexts[:maxChunks]
 		}
-		estimatedTokens = baseTokens
-		for _, ctx := range contexts {
-			chunkTokens := estimateTokens(ctx.ChunkText)
-			if estimatedTokens+chunkTokens > maxPromptTokens && len(limitedContexts) > 0 {
-				break
-			}
-			estimatedTokens += chunkTokens
-			limitedContexts = append(limitedContexts, ctx)
-		}
+		limitedContexts, estimatedTokens = selectContextsWithDualBudget(contexts, baseTokens, softMaxPromptTokens, hardBudget)
 	}
 	if len(limitedContexts) < len(contexts) {
 		u.logger.Info("context_chunks_limited_by_tokens",
@@ -1383,55 +1448,11 @@ func (u *answerWithRAGUsecase) buildPrompt(ctx context.Context, input AnswerWith
 		result.expandedQueries = retrieved.ExpandedQueries
 	}
 
-	// Allow empty contexts when tool results are the primary content or
-	// when the planner determined no retrieval is needed (clarification, tool-only).
-	allowEmpty := intent.SubIntentType == SubIntentRelatedArticles
-	if plan != nil && (plan.RetrievalPolicy == domain.PolicyToolOnly || plan.RetrievalPolicy == domain.PolicyNoRetrieval) {
-		allowEmpty = true
-	}
-	if len(contexts) == 0 && !allowEmpty {
-		return result, ErrNoContextRetrieved
-	}
-
 	promptContexts := u.toPromptContexts(contexts)
 
-	locale := strings.TrimSpace(input.Locale)
-	if locale == "" {
-		locale = u.defaultLocale
-	}
-
-	// Phase 3: Tool dispatch (intent-driven, no LLM)
-	var supplementary []string
-
-	// For synthesis strategy, tool results are already in the retrieval output
-	if retrieved != nil && len(retrieved.SupplementaryInfo) > 0 {
-		supplementary = append(supplementary, retrieved.SupplementaryInfo...)
-	}
-	if retrieved != nil && len(retrieved.ToolsUsed) > 0 {
-		result.toolsUsed = append(result.toolsUsed, retrieved.ToolsUsed...)
-	}
-
-	// Additional tool dispatch for non-synthesis intents
-	if u.toolDispatcher != nil && intent.IntentType != IntentSynthesis {
-		toolResults := u.toolDispatcher.Dispatch(ctx, intent, intent.UserQuestion)
-		for _, tr := range toolResults {
-			supplementary = append(supplementary, tr.Data)
-			result.toolsUsed = append(result.toolsUsed, tr.ToolName)
-		}
-	}
-
-	promptInput := PromptInput{
-		Query:               intent.UserQuestion,
-		Locale:              locale,
-		PromptVersion:       u.promptVersion,
-		Contexts:            promptContexts,
-		ConversationHistory: input.ConversationHistory,
-		ArticleContext:      artCtx,
-		IntentType:          intent.IntentType,
-		SubIntentType:       intent.SubIntentType,
-		SupplementaryInfo:   supplementary,
-		LowConfidence:       result.lowConfidence,
-	}
+	promptInput := basePromptInput
+	promptInput.Contexts = promptContexts
+	promptInput.ArticleContext = artCtx
 
 	messages, err := u.promptBuilder.Build(promptInput)
 	if err != nil {
@@ -1812,33 +1833,72 @@ func (u *answerWithRAGUsecase) buildPromptWithQueryPlanner(
 	contexts := retrieved.Contexts
 	originalContextCount := len(contexts)
 
+	if len(contexts) == 0 && qPlan.RetrievalPolicy != "tool_only" && qPlan.RetrievalPolicy != "no_retrieval" {
+		if retrieved.ExpandedQueries != nil {
+			result.expandedQueries = retrieved.ExpandedQueries
+		}
+		return result, ErrNoContextRetrieved
+	}
+
+	// Tool dispatch (supplementary info) runs before chunk selection so its
+	// tokens are counted against the upfront prompt budget.
+	var supplementary []string
+	if len(retrieved.SupplementaryInfo) > 0 {
+		supplementary = append(supplementary, retrieved.SupplementaryInfo...)
+	}
+	if len(retrieved.ToolsUsed) > 0 {
+		result.toolsUsed = append(result.toolsUsed, retrieved.ToolsUsed...)
+	}
+	if u.toolDispatcher != nil {
+		toolResults := u.toolDispatcher.Dispatch(ctx, plannerIntent, qPlan.ResolvedQuery)
+		for _, tr := range toolResults {
+			supplementary = append(supplementary, tr.Data)
+			result.toolsUsed = append(result.toolsUsed, tr.ToolName)
+		}
+	}
+
+	locale := strings.TrimSpace(input.Locale)
+	if locale == "" {
+		locale = u.defaultLocale
+	}
+
+	basePromptInput := PromptInput{
+		Query:               parsedIntent.UserQuestion,
+		Locale:              locale,
+		PromptVersion:       u.promptVersion,
+		ConversationHistory: input.ConversationHistory,
+		IntentType:          result.intentType,
+		SupplementaryInfo:   supplementary,
+		PlannerOutput:       plannerOut,
+	}
+	if parsedIntent.IntentType == IntentArticleScoped {
+		basePromptInput.ArticleContext = &ArticleContext{
+			ArticleID: parsedIntent.ArticleID,
+			Title:     parsedIntent.ArticleTitle,
+		}
+	}
+
 	// Token-based limiting. The budget has to cover everything that reaches the
-	// model, not just the system prompt and the chunks: the query and the
-	// replayed conversation turns are sent too, and omitting them is how a
-	// prompt that "fits" still overflows num_ctx — at which point Ollama
-	// truncates rather than rejects, and the tail it drops is the question.
-	maxPromptTokens := u.maxPromptTokens
-	baseTokens := EstimateSystemPromptTokens(u.promptVersion, result.intentType, u.templateRegistry) +
-		estimateTokens(input.Query) +
-		estimateConversationTokens(input.ConversationHistory)
+	// model, not just the system prompt and the chunks: the query, supplementary
+	// info, and replayed conversation turns are sent too, and omitting them is
+	// how a prompt that "fits" still overflows num_ctx. Enforce both the soft cap
+	// (estimateTokens units) and the conservative hard window cap matching
+	// BudgetedLLMClient.
+	softMaxPromptTokens := u.maxPromptTokens
+	baseTokens := u.estimateUpfrontBaseTokens(result.intentType, parsedIntent.UserQuestion, input.ConversationHistory, supplementary)
+	hardBudget := u.newConservativePromptBudget(result.maxTokens, basePromptInput)
 	var limitedContexts []ContextItem
 	var estimatedTokens int
 	var articleTruncated bool
 	if parsedIntent.IntentType == IntentArticleScoped {
-		limitedContexts, estimatedTokens, articleTruncated = selectArticleScopedContexts(contexts, parsedIntent.ArticleID, baseTokens, maxPromptTokens, u.articleContextTokens)
+		limitedContexts, estimatedTokens, articleTruncated = selectArticleScopedContextsWithHardBudget(
+			contexts, parsedIntent.ArticleID, baseTokens, softMaxPromptTokens, u.articleContextTokens, hardBudget,
+		)
 	} else {
 		if len(contexts) > maxChunks {
 			contexts = contexts[:maxChunks]
 		}
-		estimatedTokens = baseTokens
-		for _, ctx := range contexts {
-			chunkTokens := estimateTokens(ctx.ChunkText)
-			if estimatedTokens+chunkTokens > maxPromptTokens && len(limitedContexts) > 0 {
-				break
-			}
-			estimatedTokens += chunkTokens
-			limitedContexts = append(limitedContexts, ctx)
-		}
+		limitedContexts, estimatedTokens = selectContextsWithDualBudget(contexts, baseTokens, softMaxPromptTokens, hardBudget)
 	}
 	if len(limitedContexts) < len(contexts) {
 		u.logger.Info("context_chunks_limited_by_tokens",
@@ -1868,45 +1928,12 @@ func (u *answerWithRAGUsecase) buildPromptWithQueryPlanner(
 		result.expandedQueries = retrieved.ExpandedQueries
 	}
 
-	if len(contexts) == 0 && qPlan.RetrievalPolicy != "tool_only" && qPlan.RetrievalPolicy != "no_retrieval" {
-		return result, ErrNoContextRetrieved
-	}
-
 	// Build prompt messages
 	promptContexts := u.toPromptContexts(contexts)
 
-	locale := strings.TrimSpace(input.Locale)
-	if locale == "" {
-		locale = u.defaultLocale
-	}
-
-	// Tool dispatch (supplementary info)
-	var supplementary []string
-	if retrieved != nil && len(retrieved.SupplementaryInfo) > 0 {
-		supplementary = append(supplementary, retrieved.SupplementaryInfo...)
-	}
-	if retrieved != nil && len(retrieved.ToolsUsed) > 0 {
-		result.toolsUsed = append(result.toolsUsed, retrieved.ToolsUsed...)
-	}
-	if u.toolDispatcher != nil {
-		toolResults := u.toolDispatcher.Dispatch(ctx, plannerIntent, qPlan.ResolvedQuery)
-		for _, tr := range toolResults {
-			supplementary = append(supplementary, tr.Data)
-			result.toolsUsed = append(result.toolsUsed, tr.ToolName)
-		}
-	}
-
-	promptInput := PromptInput{
-		Query:               parsedIntent.UserQuestion,
-		Locale:              locale,
-		PromptVersion:       u.promptVersion,
-		Contexts:            promptContexts,
-		ConversationHistory: input.ConversationHistory,
-		ArticleContext:      artCtx,
-		IntentType:          result.intentType,
-		SupplementaryInfo:   supplementary,
-		PlannerOutput:       plannerOut,
-	}
+	promptInput := basePromptInput
+	promptInput.Contexts = promptContexts
+	promptInput.ArticleContext = artCtx
 
 	messages, err := u.promptBuilder.Build(promptInput)
 	if err != nil {
@@ -2045,7 +2072,93 @@ type indexedContextItem struct {
 
 // contextEnvelopeTokens covers the <context index="" title="" published="">
 // wrapper and its closing tag that the prompt builder adds around every chunk.
-const contextEnvelopeTokens = 14
+const (
+	contextEnvelopeTokens       = 14
+	supplementaryEnvelopeTokens = 10
+)
+
+type conservativePromptBudget struct {
+	enabled    bool
+	baseTokens int
+	maxTokens  int
+}
+
+func (u *answerWithRAGUsecase) hardPromptBudget(maxTokens int) int {
+	numPredict := maxTokens
+	if numPredict <= 0 {
+		numPredict = u.promptBudget.DefaultNumPredict
+	}
+	budget := u.promptBudget.ContextWindow - numPredict - domain.PromptBudgetSafetyMargin
+	if budget < 0 {
+		return 0
+	}
+	return budget
+}
+
+func (u *answerWithRAGUsecase) newConservativePromptBudget(maxTokens int, baseInput PromptInput) conservativePromptBudget {
+	if u.promptBudget.ContextWindow <= 0 {
+		return conservativePromptBudget{}
+	}
+	return conservativePromptBudget{
+		enabled:    true,
+		baseTokens: u.estimateUpfrontConservativeBaseTokens(baseInput),
+		maxTokens:  u.hardPromptBudget(maxTokens),
+	}
+}
+
+func (u *answerWithRAGUsecase) estimateUpfrontConservativeBaseTokens(baseInput PromptInput) int {
+	baseInput.Contexts = nil
+	measure := func(in PromptInput) int {
+		var msgs []domain.Message
+		var err error
+		if u.promptVersion == "alpha-v2" && u.templateRegistry != nil {
+			msgs, err = u.templateRegistry.Build(in)
+		} else {
+			xb, ok := u.promptBuilder.(*XMLPromptBuilder)
+			if !ok {
+				xb = &XMLPromptBuilder{}
+			}
+			if len(in.ConversationHistory) > 0 {
+				msgs, err = xb.buildMultiTurn(in)
+			} else {
+				msgs, err = xb.buildSingleTurn(in)
+			}
+		}
+		if err == nil && len(msgs) > 0 {
+			return estimateMessagesConservativeTokens(msgs)
+		}
+		return 0
+	}
+
+	tokens := measure(baseInput)
+	if baseInput.ArticleContext != nil {
+		alt := *baseInput.ArticleContext
+		alt.Truncated = !alt.Truncated
+		altInput := baseInput
+		altInput.ArticleContext = &alt
+		if altTokens := measure(altInput); altTokens > tokens {
+			tokens = altTokens
+		}
+	}
+	return tokens
+}
+
+func (u *answerWithRAGUsecase) estimateUpfrontBaseTokens(
+	intentType IntentType,
+	query string,
+	history []domain.Message,
+	supplementary []string,
+) int {
+	base := EstimateSystemPromptTokens(u.promptVersion, intentType, u.templateRegistry)
+	base += 2 * messageFramingTokens
+	base += estimateConservativeTokens(query)
+	recentHistory := recentConversationTurns(history)
+	base += len(recentHistory)*messageFramingTokens + estimateConversationTokens(history)
+	for _, item := range supplementary {
+		base += estimateConservativeTokens(item) + supplementaryEnvelopeTokens
+	}
+	return base
+}
 
 // estimateContextTokens estimates what one context costs in the prompt,
 // wrapper and title included.
@@ -2054,6 +2167,50 @@ func estimateContextTokens(c ContextItem) int {
 		estimateTokens(runeTruncate(c.Title, retrievedTitleRuneLimit)) +
 		estimateTokens(c.PublishedAt) +
 		contextEnvelopeTokens
+}
+
+// estimateContextConservativeTokens computes the conservative token cost of a
+// single context chunk rendered with its <context ...> envelope, using the
+// same estimator as BudgetedLLMClient.
+func estimateContextConservativeTokens(c ContextItem, index int) int {
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "<context index=\"%d\" title=%q", index,
+		escapeContextTags(runeTruncate(c.Title, retrievedTitleRuneLimit)))
+	if c.PublishedAt != "" {
+		fmt.Fprintf(&sb, " published=%q", escapeContextTags(c.PublishedAt))
+	}
+	sb.WriteString(">\n")
+	sb.WriteString(escapeContextTags(c.ChunkText))
+	sb.WriteString("\n</context>\n\n")
+	return estimateConservativeTokens(sb.String())
+}
+
+func selectContextsWithDualBudget(
+	contexts []ContextItem,
+	softBaseTokens int,
+	softMaxTokens int,
+	hard conservativePromptBudget,
+) ([]ContextItem, int) {
+	var limited []ContextItem
+	softTokens := softBaseTokens
+	hardTokens := hard.baseTokens
+	for _, c := range contexts {
+		chunkSoftTokens := estimateContextTokens(c)
+		overSoft := softTokens+chunkSoftTokens > softMaxTokens
+		overHard := false
+		chunkHardTokens := 0
+		if hard.enabled {
+			chunkHardTokens = estimateContextConservativeTokens(c, len(limited)+1)
+			overHard = hardTokens+chunkHardTokens > hard.maxTokens
+		}
+		if (overSoft || overHard) && len(limited) > 0 {
+			break
+		}
+		softTokens += chunkSoftTokens
+		hardTokens += chunkHardTokens
+		limited = append(limited, c)
+	}
+	return limited, softTokens
 }
 
 // selectArticleScopedContexts picks article chunks by descending relevance
@@ -2066,6 +2223,19 @@ func selectArticleScopedContexts(
 	baseTokens int,
 	maxPromptTokens int,
 	articleBudget int,
+) ([]ContextItem, int, bool) {
+	return selectArticleScopedContextsWithHardBudget(
+		contexts, articleID, baseTokens, maxPromptTokens, articleBudget, conservativePromptBudget{},
+	)
+}
+
+func selectArticleScopedContextsWithHardBudget(
+	contexts []ContextItem,
+	articleID string,
+	baseTokens int,
+	maxPromptTokens int,
+	articleBudget int,
+	hard conservativePromptBudget,
 ) ([]ContextItem, int, bool) {
 	if len(contexts) == 0 {
 		return nil, baseTokens, false
@@ -2101,27 +2271,41 @@ func selectArticleScopedContexts(
 		return articleItems[i].item.Score > articleItems[j].item.Score
 	})
 
+	maxIndex := max(1, len(contexts))
+
 	// A long article fills any budget on its own, which would silently drop the
 	// global supplement. Reserve room for it up front; the article gives up only
 	// its least relevant chunks.
 	reserved := 0
+	hardReserved := 0
 	for _, entry := range generalItems {
 		reserved += estimateContextTokens(entry.item)
+		if hard.enabled {
+			hardReserved += estimateContextConservativeTokens(entry.item, maxIndex)
+		}
 	}
 
 	estimatedTokens := baseTokens
+	hardEstimatedTokens := hard.baseTokens
 	articleTokens := 0
 	selectedArticle := make([]indexedContextItem, 0, len(articleItems))
 	for _, entry := range articleItems {
 		chunkTokens := estimateContextTokens(entry.item)
 		overPrompt := estimatedTokens+chunkTokens+reserved > maxPromptTokens
 		overArticle := articleTokens+chunkTokens > articleBudget
-		if (overPrompt || overArticle) && len(selectedArticle) > 0 {
+		overHard := false
+		chunkHardTokens := 0
+		if hard.enabled {
+			chunkHardTokens = estimateContextConservativeTokens(entry.item, maxIndex)
+			overHard = hardEstimatedTokens+chunkHardTokens+hardReserved > hard.maxTokens
+		}
+		if (overPrompt || overArticle || overHard) && len(selectedArticle) > 0 {
 			// Stop at the first overflow so lower-scoring shorter chunks cannot
 			// leapfrog higher-scoring chunks that did not fit.
 			break
 		}
 		estimatedTokens += chunkTokens
+		hardEstimatedTokens += chunkHardTokens
 		articleTokens += chunkTokens
 		selectedArticle = append(selectedArticle, entry)
 	}
@@ -2142,10 +2326,18 @@ func selectArticleScopedContexts(
 
 	for _, entry := range generalItems {
 		chunkTokens := estimateContextTokens(entry.item)
-		if estimatedTokens+chunkTokens > maxPromptTokens && len(limited) > 0 {
+		overPrompt := estimatedTokens+chunkTokens > maxPromptTokens
+		overHard := false
+		chunkHardTokens := 0
+		if hard.enabled {
+			chunkHardTokens = estimateContextConservativeTokens(entry.item, maxIndex)
+			overHard = hardEstimatedTokens+chunkHardTokens > hard.maxTokens
+		}
+		if (overPrompt || overHard) && len(limited) > 0 {
 			break
 		}
 		estimatedTokens += chunkTokens
+		hardEstimatedTokens += chunkHardTokens
 		limited = append(limited, entry.item)
 	}
 

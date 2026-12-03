@@ -237,6 +237,7 @@ func TestArticleScopeSelection_Turn1RanksChunksAndPresentsInOrdinalOrder(t *test
 		10, 512, 12000,
 		"v1", "ja",
 		slog.New(slog.DiscardHandler),
+		testPromptBudgetOpt(),
 		usecase.WithQueryPlanner(mockQP),
 		usecase.WithStrategy(usecase.IntentArticleScoped, articleStrategy),
 	)
@@ -330,6 +331,7 @@ func TestArticleScopeSelection_TokenBudgetDropsLeastRelevantAndKeepsAnswerChunk(
 		10, 512, 1100,
 		"v1", "ja",
 		slog.New(slog.DiscardHandler),
+		testPromptBudgetOpt(),
 		usecase.WithQueryPlanner(mockQP),
 		usecase.WithStrategy(usecase.IntentArticleScoped, articleStrategy),
 	)
@@ -425,6 +427,7 @@ func TestArticleScopeSelection_ArticlePlusGlobal_RunsGeneralAfterArticleCappedAt
 		10, 512, 12000,
 		"v1", "ja",
 		slog.New(slog.DiscardHandler),
+		testPromptBudgetOpt(),
 		usecase.WithQueryPlanner(mockQP),
 		usecase.WithQualityAssessor(assessor, nil),
 		usecase.WithStrategy(usecase.IntentArticleScoped, articleStrategy),
@@ -503,6 +506,7 @@ func TestArticleScopeSelection_AnalyticalSubIntent_ArticleFirstGeneralCappedAtTh
 		10, 512, 6000,
 		"v1", "ja",
 		slog.New(slog.DiscardHandler),
+		testPromptBudgetOpt(),
 		usecase.WithQueryClassifier(classifier),
 		usecase.WithQualityAssessor(assessor, nil),
 		usecase.WithStrategy(usecase.IntentArticleScoped, articleStrategy),
@@ -717,6 +721,7 @@ func TestArticleScopeSelection_RankingUsesVerbatimUserQuestion(t *testing.T) {
 		10, 512, 12000,
 		"alpha-v2", "ja",
 		slog.New(slog.DiscardHandler),
+		testPromptBudgetOpt(),
 		usecase.WithQueryPlanner(mockQP),
 		usecase.WithStrategy(usecase.IntentArticleScoped, articleStrategy),
 	)
@@ -928,4 +933,443 @@ func TestArticleScopeSelection_RanksByMaxOfQuestionAndResolvedSimilarity(t *test
 		assert.InDelta(t, float32(0.50), output.Contexts[1].Score, 1e-6)
 		assert.InDelta(t, float32(0.20), output.Contexts[2].Score, 1e-6)
 	})
+}
+
+func buildUpfrontBudgetTestContexts(count int, title, chunkText string) []usecase.ContextItem {
+	items := make([]usecase.ContextItem, count)
+	for i := range count {
+		items[i] = usecase.ContextItem{
+			ChunkID:         uuid.New(),
+			ChunkText:       fmt.Sprintf("%s #%d", chunkText, i+1),
+			URL:             fmt.Sprintf("https://example.com/budget-article-%d", i+1),
+			Title:           title,
+			PublishedAt:     "2026-04-01T09:00:00Z",
+			Score:           0.95 - float32(i)*0.02,
+			ScoreKind:       domain.ScoreKindRerank,
+			RerankScore:     0.95 - float32(i)*0.02,
+			RerankApplied:   true,
+			ArticleID:       fmt.Sprintf("budget-article-%d", i+1),
+			DocumentVersion: 1,
+		}
+	}
+	return items
+}
+
+func TestBuildPrompt_UpfrontCounting_LegacyPath(t *testing.T) {
+	runLegacySelection := func(
+		t *testing.T,
+		maxPromptTokens int,
+		contextWindow int,
+		contexts []usecase.ContextItem,
+		supplementary []string,
+		input usecase.AnswerWithRAGInput,
+	) int {
+		t.Helper()
+		mockRetrieve := new(mockRetrieveContextUsecase)
+		mockLLM := new(mockLLMClient)
+		promptBuilder := &recordingPromptBuilder{inner: usecase.NewXMLPromptBuilder()}
+
+		mockRetrieve.On("Execute", mock.Anything, mock.Anything).
+			Return(&usecase.RetrieveContextOutput{
+				Contexts:          contexts,
+				SupplementaryInfo: supplementary,
+			}, nil)
+		mockLLM.On("Chat", mock.Anything, mock.Anything, mock.Anything).
+			Return(&domain.LLMResponse{Text: answerJSON("回答です。[1]")}, nil)
+
+		var opts []usecase.AnswerUsecaseOption
+		if contextWindow > 0 {
+			opts = append(opts, usecase.WithPromptBudget(usecase.PromptBudgetConfig{
+				ContextWindow:     contextWindow,
+				DefaultNumPredict: 512,
+			}))
+		} else {
+			opts = append(opts, testPromptBudgetOpt())
+		}
+
+		uc := usecase.NewAnswerWithRAGUsecase(
+			mockRetrieve,
+			promptBuilder,
+			mockLLM,
+			usecase.NewOutputValidator(5),
+			10, 512, maxPromptTokens,
+			"v1", "ja",
+			slog.New(slog.DiscardHandler),
+			opts...,
+		)
+
+		_, err := uc.Execute(context.Background(), input)
+		require.NoError(t, err)
+		return len(promptBuilder.last.Contexts)
+	}
+
+	standardContexts := buildUpfrontBudgetTestContexts(
+		10,
+		"通商条約レポート",
+		strings.Repeat("国際貿易協定の関税条項の解説。", 15), // ~137 estimated tokens each
+	)
+
+	t.Run("history_reduces_selected_chunks", func(t *testing.T) {
+		baseline := runLegacySelection(t, 3000, 0, standardContexts, nil, usecase.AnswerWithRAGInput{
+			Query:     "第12条の概要は？",
+			UserID:    testScopeUserID,
+			MaxTokens: 512,
+		})
+		require.Greater(t, baseline, 5)
+
+		longHistory := []domain.Message{
+			{Role: "user", Content: strings.Repeat("過去の質問内容の詳細。", 50)},
+			{Role: "assistant", Content: strings.Repeat("過去の回答内容の詳細。", 50)},
+			{Role: "user", Content: strings.Repeat("追加の質問内容の詳細。", 50)},
+			{Role: "assistant", Content: strings.Repeat("追加の回答内容の詳細。", 50)},
+		}
+		withHistory := runLegacySelection(t, 3000, 0, standardContexts, nil, usecase.AnswerWithRAGInput{
+			Query:               "第12条の概要は？",
+			UserID:              testScopeUserID,
+			ConversationHistory: longHistory,
+			MaxTokens:           512,
+		})
+
+		assert.Less(t, withHistory, baseline,
+			"legacy buildPrompt must count conversation history against the chunk selection budget")
+	})
+
+	t.Run("long_query_reduces_selected_chunks", func(t *testing.T) {
+		baseline := runLegacySelection(t, 3000, 0, standardContexts, nil, usecase.AnswerWithRAGInput{
+			Query:     "第12条の概要は？",
+			UserID:    testScopeUserID,
+			MaxTokens: 512,
+		})
+		require.Greater(t, baseline, 5)
+
+		longQuery := strings.Repeat("国際貿易協定における例外条項の適用条件について詳細に分析してください。", 40)
+		withLongQuery := runLegacySelection(t, 3000, 0, standardContexts, nil, usecase.AnswerWithRAGInput{
+			Query:     longQuery,
+			UserID:    testScopeUserID,
+			MaxTokens: 512,
+		})
+
+		assert.Less(t, withLongQuery, baseline,
+			"legacy buildPrompt must count the user query against the chunk selection budget")
+	})
+
+	t.Run("supplementary_info_reduces_selected_chunks", func(t *testing.T) {
+		baseline := runLegacySelection(t, 3000, 0, standardContexts, nil, usecase.AnswerWithRAGInput{
+			Query:     "第12条の概要は？",
+			UserID:    testScopeUserID,
+			MaxTokens: 512,
+		})
+		require.Greater(t, baseline, 5)
+
+		largeSupplementary := []string{
+			strings.Repeat("補足ツール結果の詳細データ。", 80),
+			strings.Repeat("追加の補足ツール結果データ。", 80),
+		}
+		withSupplementary := runLegacySelection(t, 3000, 0, standardContexts, largeSupplementary, usecase.AnswerWithRAGInput{
+			Query:     "第12条の概要は？",
+			UserID:    testScopeUserID,
+			MaxTokens: 512,
+		})
+
+		assert.Less(t, withSupplementary, baseline,
+			"legacy buildPrompt must count supplementary info against the chunk selection budget")
+	})
+
+	t.Run("chunk_envelope_title_and_tags_counted", func(t *testing.T) {
+		// Short body (~10 tokens) but long Japanese title (~110 tokens) + tags/publishedAt:
+		// text-only counting fits all 10 chunks easily inside 1600 tokens, whereas
+		// counting chunk envelopes must trim below 10.
+		envelopeHeavy := buildUpfrontBudgetTestContexts(
+			10,
+			strings.Repeat("通", 180),
+			"Short maritime bulletin note for daily shipping.",
+		)
+		selected := runLegacySelection(t, 1600, 0, envelopeHeavy, nil, usecase.AnswerWithRAGInput{
+			Query:     "要点は？",
+			UserID:    testScopeUserID,
+			MaxTokens: 256,
+		})
+
+		assert.Less(t, selected, len(envelopeHeavy),
+			"legacy general chunk selection must count title, published_at, and XML wrapper per chunk")
+	})
+
+	t.Run("output_limit_reduces_selected_chunks", func(t *testing.T) {
+		mediumContexts := buildUpfrontBudgetTestContexts(
+			10,
+			"通商条約レポート",
+			strings.Repeat("国際貿易協定の関税条項および適用除外規定の解説。", 16), // ~220 tokens each
+		)
+		smallOutputSelected := runLegacySelection(t, 4000, 5000, mediumContexts, nil, usecase.AnswerWithRAGInput{
+			Query:     "要点は？",
+			UserID:    testScopeUserID,
+			MaxTokens: 512,
+		})
+		largeOutputSelected := runLegacySelection(t, 4000, 5000, mediumContexts, nil, usecase.AnswerWithRAGInput{
+			Query:     "要点は？",
+			UserID:    testScopeUserID,
+			MaxTokens: 2800,
+		})
+
+		assert.Less(t, largeOutputSelected, smallOutputSelected,
+			"a larger output max_tokens limit must leave a smaller chunk selection budget")
+	})
+}
+
+func TestBuildPrompt_UpfrontCounting_QueryPlannerPath(t *testing.T) {
+	runPlannerSelection := func(
+		t *testing.T,
+		maxPromptTokens int,
+		contextWindow int,
+		contexts []usecase.ContextItem,
+		supplementary []string,
+		input usecase.AnswerWithRAGInput,
+	) int {
+		t.Helper()
+		mockRetrieve := new(mockRetrieveContextUsecase)
+		mockLLM := new(mockLLMClient)
+		mockQP := new(mockQueryPlannerPort)
+		promptBuilder := &recordingPromptBuilder{inner: usecase.NewXMLPromptBuilder()}
+
+		mockQP.On("PlanQuery", mock.Anything, mock.Anything).Return(&domain.QueryPlan{
+			ResolvedQuery:   input.Query,
+			SearchQueries:   []string{input.Query},
+			Intent:          "general",
+			RetrievalPolicy: "global_only",
+			AnswerFormat:    "summary",
+		}, nil)
+		mockRetrieve.On("Execute", mock.Anything, mock.Anything).
+			Return(&usecase.RetrieveContextOutput{
+				Contexts:          contexts,
+				SupplementaryInfo: supplementary,
+			}, nil)
+		mockLLM.On("Chat", mock.Anything, mock.Anything, mock.Anything).
+			Return(&domain.LLMResponse{Text: answerJSON("回答です。[1]")}, nil)
+
+		opts := []usecase.AnswerUsecaseOption{
+			usecase.WithQueryPlanner(mockQP),
+		}
+		if contextWindow > 0 {
+			opts = append(opts, usecase.WithPromptBudget(usecase.PromptBudgetConfig{
+				ContextWindow:     contextWindow,
+				DefaultNumPredict: 512,
+			}))
+		} else {
+			opts = append(opts, testPromptBudgetOpt())
+		}
+
+		uc := usecase.NewAnswerWithRAGUsecase(
+			mockRetrieve,
+			promptBuilder,
+			mockLLM,
+			usecase.NewOutputValidator(5),
+			10, 512, maxPromptTokens,
+			"v1", "ja",
+			slog.New(slog.DiscardHandler),
+			opts...,
+		)
+
+		_, err := uc.Execute(context.Background(), input)
+		require.NoError(t, err)
+		return len(promptBuilder.last.Contexts)
+	}
+
+	standardContexts := buildUpfrontBudgetTestContexts(
+		10,
+		"通商条約レポート",
+		strings.Repeat("国際貿易協定の関税条項の解説。", 15),
+	)
+
+	t.Run("supplementary_info_reduces_selected_chunks", func(t *testing.T) {
+		baseline := runPlannerSelection(t, 3000, 0, standardContexts, nil, usecase.AnswerWithRAGInput{
+			Query:     "第12条の概要は？",
+			UserID:    testScopeUserID,
+			MaxTokens: 512,
+		})
+		require.Greater(t, baseline, 5)
+
+		largeSupplementary := []string{
+			strings.Repeat("補足ツール結果の詳細データ。", 80),
+			strings.Repeat("追加の補足ツール結果データ。", 80),
+		}
+		withSupplementary := runPlannerSelection(t, 3000, 0, standardContexts, largeSupplementary, usecase.AnswerWithRAGInput{
+			Query:     "第12条の概要は？",
+			UserID:    testScopeUserID,
+			MaxTokens: 512,
+		})
+
+		assert.Less(t, withSupplementary, baseline,
+			"query-planner buildPrompt must count supplementary info against the chunk selection budget")
+	})
+
+	t.Run("chunk_envelope_title_and_tags_counted", func(t *testing.T) {
+		envelopeHeavy := buildUpfrontBudgetTestContexts(
+			10,
+			strings.Repeat("通", 180),
+			"Short maritime bulletin note for daily shipping.",
+		)
+		selected := runPlannerSelection(t, 1600, 0, envelopeHeavy, nil, usecase.AnswerWithRAGInput{
+			Query:     "要点は？",
+			UserID:    testScopeUserID,
+			MaxTokens: 256,
+		})
+
+		assert.Less(t, selected, len(envelopeHeavy),
+			"query-planner general chunk selection must count title, published_at, and XML wrapper per chunk")
+	})
+
+	t.Run("output_limit_reduces_selected_chunks", func(t *testing.T) {
+		mediumContexts := buildUpfrontBudgetTestContexts(
+			10,
+			"通商条約レポート",
+			strings.Repeat("国際貿易協定の関税条項および適用除外規定の解説。", 16),
+		)
+		smallOutputSelected := runPlannerSelection(t, 4000, 5000, mediumContexts, nil, usecase.AnswerWithRAGInput{
+			Query:     "要点は？",
+			UserID:    testScopeUserID,
+			MaxTokens: 512,
+		})
+		largeOutputSelected := runPlannerSelection(t, 4000, 5000, mediumContexts, nil, usecase.AnswerWithRAGInput{
+			Query:     "要点は？",
+			UserID:    testScopeUserID,
+			MaxTokens: 2800,
+		})
+
+		assert.Less(t, largeOutputSelected, smallOutputSelected,
+			"query-planner buildPrompt must count the output max_tokens limit against the chunk selection budget")
+	})
+}
+
+func TestArticleScopeSelection_UpfrontCounting_SupplementaryAndOutputLimitTightenArticleBudget(t *testing.T) {
+	articleID := uuid.New().String()
+	versionID := uuid.New()
+	chunks := buildExampleArticleChunks(versionID, true)
+
+	articleContexts := make([]usecase.ContextItem, len(chunks))
+	ordinalByChunkID := make(map[string]int, len(chunks))
+	scoreByChunkID := make(map[string]float32, len(chunks))
+	for i, c := range chunks {
+		var score float32
+		switch {
+		case i == exampleAnswerOrdinal:
+			score = 0.98
+		case i >= 40:
+			score = 0.60 + float32(i-40)*0.01
+		default:
+			score = 0.05 + float32(i)*0.01
+		}
+		articleContexts[i] = usecase.ContextItem{
+			ChunkID:         c.ID,
+			ChunkOrdinal:    c.Ordinal,
+			ChunkText:       c.Content,
+			URL:             exampleArticleURL,
+			Title:           exampleArticleTitle,
+			PublishedAt:     "2026-04-01T09:00:00Z",
+			Score:           score,
+			ScoreKind:       domain.ScoreKindVector,
+			ArticleID:       articleID,
+			DocumentVersion: 1,
+		}
+		ordinalByChunkID[c.ID.String()] = c.Ordinal
+		scoreByChunkID[c.ID.String()] = score
+	}
+
+	runArticleScoped := func(
+		t *testing.T,
+		supplementary []string,
+		history []domain.Message,
+		maxTokens int,
+	) []usecase.PromptContext {
+		t.Helper()
+		mockRetrieve := new(mockRetrieveContextUsecase)
+		mockLLM := new(mockLLMClient)
+		mockQP := new(mockQueryPlannerPort)
+		articleStrategy := &mockRetrievalStrategy{name: "article_scoped"}
+		promptBuilder := &recordingPromptBuilder{inner: usecase.NewXMLPromptBuilder()}
+
+		mockQP.On("PlanQuery", mock.Anything, mock.Anything).Return(&domain.QueryPlan{
+			ResolvedQuery:   "第12条の通行料上限はいくらですか？",
+			SearchQueries:   []string{"Article 12 transit toll cap"},
+			Intent:          "general",
+			RetrievalPolicy: "article_only",
+			AnswerFormat:    "detail",
+		}, nil)
+		articleStrategy.On("Retrieve", mock.Anything, mock.Anything, mock.Anything).
+			Return(&usecase.RetrieveContextOutput{
+				Contexts:          articleContexts,
+				SupplementaryInfo: supplementary,
+			}, nil)
+		mockRetrieve.On("Execute", mock.Anything, mock.Anything).
+			Return(&usecase.RetrieveContextOutput{}, nil)
+		mockLLM.On("Chat", mock.Anything, mock.Anything, mock.Anything).
+			Return(&domain.LLMResponse{Text: answerJSON("通行料の上限は420クレジットです。[1]")}, nil)
+
+		uc := usecase.NewAnswerWithRAGUsecase(
+			mockRetrieve,
+			promptBuilder,
+			mockLLM,
+			usecase.NewOutputValidator(5),
+			10, 512, 4800,
+			"v1", "ja",
+			slog.New(slog.DiscardHandler),
+			usecase.WithArticleContextTokens(4800),
+			usecase.WithPromptBudget(usecase.PromptBudgetConfig{
+				ContextWindow:     6000,
+				DefaultNumPredict: 512,
+			}),
+			usecase.WithQueryPlanner(mockQP),
+			usecase.WithStrategy(usecase.IntentArticleScoped, articleStrategy),
+		)
+
+		_, err := uc.Execute(context.Background(), usecase.AnswerWithRAGInput{
+			Query:               articleScopedQuery(articleID, exampleArticleTitle, "第12条の通行料上限はいくらですか？"),
+			UserID:              testScopeUserID,
+			ConversationHistory: history,
+			MaxTokens:           maxTokens,
+		})
+		require.NoError(t, err)
+		return promptBuilder.last.Contexts
+	}
+
+	baseline := runArticleScoped(t, nil, nil, 512)
+	require.Greater(t, len(baseline), 10)
+
+	longHistory := []domain.Message{
+		{Role: "user", Content: strings.Repeat("過去の質問内容の詳細。", 50)},
+		{Role: "assistant", Content: strings.Repeat("過去の回答内容の詳細。", 50)},
+	}
+	largeSupplementary := []string{
+		strings.Repeat("補足ツール結果の詳細データ。", 90),
+	}
+	tight := runArticleScoped(t, largeSupplementary, longHistory, 2400)
+	require.NotEmpty(t, tight)
+	assert.Less(t, len(tight), len(baseline),
+		"conversation history, supplementary info, and a larger output limit must tighten the remaining budget passed to article chunk selection")
+
+	selectedIDs := make(map[string]bool, len(tight))
+	var minSelectedScore float32 = 2.0
+	foundAnswer := false
+	prevOrdinal := -1
+	for _, pc := range tight {
+		selectedIDs[pc.ChunkID] = true
+		if strings.Contains(pc.ChunkText, exampleAnswerText) {
+			foundAnswer = true
+		}
+		if s := scoreByChunkID[pc.ChunkID]; s < minSelectedScore {
+			minSelectedScore = s
+		}
+		ord := ordinalByChunkID[pc.ChunkID]
+		assert.Greater(t, ord, prevOrdinal, "surviving article chunks must stay in ascending ordinal order")
+		prevOrdinal = ord
+	}
+	assert.True(t, foundAnswer, "highest-relevance answer chunk must survive tightened article budget")
+
+	var maxDroppedScore float32 = -1.0
+	for id, score := range scoreByChunkID {
+		if !selectedIDs[id] && score > maxDroppedScore {
+			maxDroppedScore = score
+		}
+	}
+	assert.GreaterOrEqual(t, minSelectedScore, maxDroppedScore,
+		"least relevant article chunks must be dropped before higher-relevance chunks")
 }

@@ -19,6 +19,13 @@ import (
 
 const defaultTestUserID = "11111111-1111-4111-8111-111111111111"
 
+func testPromptBudgetOpt() usecase.AnswerUsecaseOption {
+	return usecase.WithPromptBudget(usecase.PromptBudgetConfig{
+		ContextWindow:     1 << 20,
+		DefaultNumPredict: 3072,
+	})
+}
+
 type mockRetrieveContextUsecase struct {
 	mock.Mock
 }
@@ -137,7 +144,7 @@ func TestAnswerWithRAG_Success(t *testing.T) {
 	builder := usecase.NewXMLPromptBuilder()
 	testLogger := slog.New(slog.DiscardHandler)
 
-	uc := usecase.NewAnswerWithRAGUsecase(mockRetrieve, builder, mockLLM, usecase.NewOutputValidator(0), 10, 512, 6000, "alpha-v1", "ja", testLogger)
+	uc := usecase.NewAnswerWithRAGUsecase(mockRetrieve, builder, mockLLM, usecase.NewOutputValidator(0), 10, 512, 6000, "alpha-v1", "ja", testLogger, testPromptBudgetOpt())
 
 	chunkID := uuid.New()
 	mockRetrieve.On("Execute", mock.Anything, mock.Anything).Return(&usecase.RetrieveContextOutput{
@@ -187,7 +194,7 @@ func TestAnswerWithRAG_Fallback(t *testing.T) {
 	builder := usecase.NewXMLPromptBuilder()
 	testLogger := slog.New(slog.DiscardHandler)
 
-	uc := usecase.NewAnswerWithRAGUsecase(mockRetrieve, builder, mockLLM, usecase.NewOutputValidator(0), 7, 512, 6000, "alpha-v1", "ja", testLogger)
+	uc := usecase.NewAnswerWithRAGUsecase(mockRetrieve, builder, mockLLM, usecase.NewOutputValidator(0), 7, 512, 6000, "alpha-v1", "ja", testLogger, testPromptBudgetOpt())
 
 	chunkID := uuid.New()
 	mockRetrieve.On("Execute", mock.Anything, mock.Anything).Return(&usecase.RetrieveContextOutput{
@@ -244,7 +251,7 @@ func TestStream_SendsThinkingEventFirst(t *testing.T) {
 	builder := usecase.NewXMLPromptBuilder()
 	testLogger := slog.New(slog.DiscardHandler)
 
-	uc := usecase.NewAnswerWithRAGUsecase(mockRetrieve, builder, mockLLM, usecase.NewOutputValidator(0), 10, 512, 6000, "alpha-v1", "ja", testLogger)
+	uc := usecase.NewAnswerWithRAGUsecase(mockRetrieve, builder, mockLLM, usecase.NewOutputValidator(0), 10, 512, 6000, "alpha-v1", "ja", testLogger, testPromptBudgetOpt())
 
 	chunkID := uuid.New()
 	mockRetrieve.On("Execute", mock.Anything, mock.Anything).Return(&usecase.RetrieveContextOutput{
@@ -313,6 +320,7 @@ func TestStream_HeartbeatDuringSlowBuildPrompt(t *testing.T) {
 	uc := usecase.NewAnswerWithRAGUsecase(
 		mockRetrieve, builder, mockLLM, usecase.NewOutputValidator(0),
 		10, 512, 6000, "alpha-v1", "ja", testLogger,
+		testPromptBudgetOpt(),
 		usecase.WithHeartbeatInterval(100*time.Millisecond),
 	)
 
@@ -395,6 +403,7 @@ func TestStream_NoHeartbeatWhenBuildPromptFast(t *testing.T) {
 	uc := usecase.NewAnswerWithRAGUsecase(
 		mockRetrieve, builder, mockLLM, usecase.NewOutputValidator(0),
 		10, 512, 6000, "alpha-v1", "ja", testLogger,
+		testPromptBudgetOpt(),
 		usecase.WithHeartbeatInterval(10*time.Second),
 	)
 
@@ -457,6 +466,7 @@ func TestStream_HeartbeatDuringChatStreamSetup(t *testing.T) {
 	uc := usecase.NewAnswerWithRAGUsecase(
 		mockRetrieve, builder, mockLLM, usecase.NewOutputValidator(0),
 		10, 512, 6000, "alpha-v1", "ja", testLogger,
+		testPromptBudgetOpt(),
 		usecase.WithHeartbeatInterval(100*time.Millisecond),
 	)
 
@@ -529,6 +539,7 @@ func TestStream_HeartbeatDuringLLMStreaming(t *testing.T) {
 	uc := usecase.NewAnswerWithRAGUsecase(
 		mockRetrieve, builder, mockLLM, usecase.NewOutputValidator(0),
 		10, 512, 6000, "alpha-v1", "ja", testLogger,
+		testPromptBudgetOpt(),
 		usecase.WithHeartbeatInterval(100*time.Millisecond),
 	)
 
@@ -688,7 +699,7 @@ func TestExecute_ArticleScopedQuery_UsesNormalizedQuery(t *testing.T) {
 	builder := usecase.NewXMLPromptBuilder()
 	testLogger := slog.New(slog.DiscardHandler)
 
-	uc := usecase.NewAnswerWithRAGUsecase(mockRetrieve, builder, mockLLM, usecase.NewOutputValidator(0), 10, 512, 6000, "alpha-v1", "ja", testLogger)
+	uc := usecase.NewAnswerWithRAGUsecase(mockRetrieve, builder, mockLLM, usecase.NewOutputValidator(0), 10, 512, 6000, "alpha-v1", "ja", testLogger, testPromptBudgetOpt())
 
 	chunkID := uuid.New()
 
@@ -730,7 +741,7 @@ func TestExecute_DebugIncludesStrategy(t *testing.T) {
 	builder := usecase.NewXMLPromptBuilder()
 	testLogger := slog.New(slog.DiscardHandler)
 
-	uc := usecase.NewAnswerWithRAGUsecase(mockRetrieve, builder, mockLLM, usecase.NewOutputValidator(0), 10, 512, 6000, "alpha-v1", "ja", testLogger)
+	uc := usecase.NewAnswerWithRAGUsecase(mockRetrieve, builder, mockLLM, usecase.NewOutputValidator(0), 10, 512, 6000, "alpha-v1", "ja", testLogger, testPromptBudgetOpt())
 
 	chunkID := uuid.New()
 	mockRetrieve.On("Execute", mock.Anything, mock.Anything).Return(&usecase.RetrieveContextOutput{
@@ -754,7 +765,7 @@ func TestStream_DebugIncludesStrategy(t *testing.T) {
 	builder := usecase.NewXMLPromptBuilder()
 	testLogger := slog.New(slog.DiscardHandler)
 
-	uc := usecase.NewAnswerWithRAGUsecase(mockRetrieve, builder, mockLLM, usecase.NewOutputValidator(0), 10, 512, 6000, "alpha-v1", "ja", testLogger)
+	uc := usecase.NewAnswerWithRAGUsecase(mockRetrieve, builder, mockLLM, usecase.NewOutputValidator(0), 10, 512, 6000, "alpha-v1", "ja", testLogger, testPromptBudgetOpt())
 
 	chunkID := uuid.New()
 	mockRetrieve.On("Execute", mock.Anything, mock.Anything).Return(&usecase.RetrieveContextOutput{
@@ -796,6 +807,7 @@ func TestExecute_ArticleScopedFollowUp_InheritsScopeFromHistory(t *testing.T) {
 
 	uc := usecase.NewAnswerWithRAGUsecase(
 		mockRetrieve, builder, mockLLM, usecase.NewOutputValidator(0), 10, 512, 6000, "alpha-v1", "ja", testLogger,
+		testPromptBudgetOpt(),
 		usecase.WithStrategy(usecase.IntentArticleScoped, articleStrategy),
 	)
 
@@ -867,6 +879,7 @@ func TestExecute_ArticleScopedFollowUp_FromHistory_ClassifiesCritiqueAndPreserve
 
 	uc := usecase.NewAnswerWithRAGUsecase(
 		mockRetrieve, builder, mockLLM, usecase.NewOutputValidator(0), 10, 512, 6000, "alpha-v1", "ja", testLogger,
+		testPromptBudgetOpt(),
 		usecase.WithStrategy(usecase.IntentArticleScoped, articleStrategy),
 		usecase.WithQueryClassifier(classifier),
 	)
@@ -936,6 +949,7 @@ func TestExecute_ArticleScopedFollowUp_ReRetrievesFromGlobalIndex(t *testing.T) 
 
 	uc := usecase.NewAnswerWithRAGUsecase(
 		mockRetrieve, builder, mockLLM, usecase.NewOutputValidator(0), 10, 512, 6000, "alpha-v1", "ja", testLogger,
+		testPromptBudgetOpt(),
 		usecase.WithStrategy(usecase.IntentArticleScoped, articleStrategy),
 	)
 
@@ -988,7 +1002,7 @@ func TestExecute_FallbackDebugPreservesStrategyUsed(t *testing.T) {
 	builder := usecase.NewXMLPromptBuilder()
 	testLogger := slog.New(slog.DiscardHandler)
 
-	uc := usecase.NewAnswerWithRAGUsecase(mockRetrieve, builder, mockLLM, usecase.NewOutputValidator(0), 10, 512, 6000, "alpha-v1", "ja", testLogger)
+	uc := usecase.NewAnswerWithRAGUsecase(mockRetrieve, builder, mockLLM, usecase.NewOutputValidator(0), 10, 512, 6000, "alpha-v1", "ja", testLogger, testPromptBudgetOpt())
 
 	chunkID := uuid.New()
 	mockRetrieve.On("Execute", mock.Anything, mock.Anything).Return(&usecase.RetrieveContextOutput{
@@ -1015,6 +1029,7 @@ func TestExecute_ArticleScopedMaxChunksMarksPromptAsTruncated(t *testing.T) {
 
 	uc := usecase.NewAnswerWithRAGUsecase(
 		mockRetrieve, builder, mockLLM, usecase.NewOutputValidator(0), 10, 512, 500, "alpha-v1", "ja", testLogger,
+		testPromptBudgetOpt(),
 		usecase.WithStrategy(usecase.IntentArticleScoped, articleStrategy),
 	)
 
@@ -1062,6 +1077,7 @@ func TestExecute_LegacyPath_NilRetrievalReturnsFallbackInsteadOfPanic(t *testing
 
 	uc := usecase.NewAnswerWithRAGUsecase(
 		mockRetrieve, builder, mockLLM, usecase.NewOutputValidator(0), 10, 512, 6000, "alpha-v1", "ja", testLogger,
+		testPromptBudgetOpt(),
 		usecase.WithQueryClassifier(usecase.NewQueryClassifier(nil, 0)),
 		usecase.WithStrategy(usecase.IntentCausalExplanation, causalStrategy),
 	)
@@ -1145,6 +1161,7 @@ func TestQualityGate_GoodQuality_NoRetry(t *testing.T) {
 	uc := usecase.NewAnswerWithRAGUsecase(
 		mockRetrieve, builder, mockLLM, usecase.NewOutputValidator(0),
 		10, 512, 6000, "alpha-v1", "ja", testLogger,
+		testPromptBudgetOpt(),
 		usecase.WithQualityAssessor(assessor, nil),
 	)
 
@@ -1178,6 +1195,7 @@ func TestQualityGate_InsufficientQuality_GeneratesWithLowConfidence(t *testing.T
 	uc := usecase.NewAnswerWithRAGUsecase(
 		mockRetrieve, builder, mockLLM, usecase.NewOutputValidator(0),
 		10, 512, 6000, "alpha-v1", "ja", testLogger,
+		testPromptBudgetOpt(),
 		usecase.WithQualityAssessor(assessor, nil),
 	)
 
@@ -1215,6 +1233,7 @@ func TestQualityGate_MarginalQuality_TriggersRetry(t *testing.T) {
 	uc := usecase.NewAnswerWithRAGUsecase(
 		mockRetrieve, builder, mockLLM, usecase.NewOutputValidator(0),
 		10, 512, 6000, "alpha-v1", "ja", testLogger,
+		testPromptBudgetOpt(),
 		usecase.WithQualityAssessor(assessor, mockExpander),
 	)
 
@@ -1261,6 +1280,7 @@ func TestExecute_ShortAnswer_TriggersCorrectiveRetry(t *testing.T) {
 	uc := usecase.NewAnswerWithRAGUsecase(
 		mockRetrieve, builder, mockLLM, usecase.NewOutputValidator(20),
 		10, 512, 6000, "alpha-v1", "ja", testLogger,
+		testPromptBudgetOpt(),
 	)
 
 	firstChunkID := uuid.New()
@@ -1301,6 +1321,7 @@ func TestStream_ShortAnswer_TriggersCorrectiveRetry(t *testing.T) {
 	uc := usecase.NewAnswerWithRAGUsecase(
 		mockRetrieve, builder, mockLLM, usecase.NewOutputValidator(20),
 		10, 512, 6000, "alpha-v1", "ja", testLogger,
+		testPromptBudgetOpt(),
 		usecase.WithHeartbeatInterval(10*time.Millisecond),
 	)
 
@@ -1362,6 +1383,7 @@ func TestExecute_ShortAnswer_RetryStillShortButGroundedReturnsAnswer(t *testing.
 	uc := usecase.NewAnswerWithRAGUsecase(
 		mockRetrieve, builder, mockLLM, usecase.NewOutputValidator(80),
 		10, 512, 6000, "alpha-v1", "ja", testLogger,
+		testPromptBudgetOpt(),
 	)
 
 	firstChunkID := uuid.New()
@@ -1402,6 +1424,7 @@ func TestStream_ShortAnswer_RetryStillShortButGroundedReturnsAnswer(t *testing.T
 	uc := usecase.NewAnswerWithRAGUsecase(
 		mockRetrieve, builder, mockLLM, usecase.NewOutputValidator(80),
 		10, 512, 6000, "alpha-v1", "ja", testLogger,
+		testPromptBudgetOpt(),
 		usecase.WithHeartbeatInterval(10*time.Millisecond),
 	)
 
@@ -1464,6 +1487,7 @@ func TestExecute_CausalShortGroundedAnswer_DoesNotRetry(t *testing.T) {
 	uc := usecase.NewAnswerWithRAGUsecase(
 		mockRetrieve, builder, mockLLM, usecase.NewOutputValidator(500),
 		10, 512, 6000, "alpha-v1", "ja", testLogger,
+		testPromptBudgetOpt(),
 	)
 
 	chunkID := uuid.New()
@@ -1495,6 +1519,7 @@ func TestStream_CausalShortGroundedAnswer_DoesNotRetry(t *testing.T) {
 	uc := usecase.NewAnswerWithRAGUsecase(
 		mockRetrieve, builder, mockLLM, usecase.NewOutputValidator(500),
 		10, 512, 6000, "alpha-v1", "ja", testLogger,
+		testPromptBudgetOpt(),
 		usecase.WithHeartbeatInterval(10*time.Millisecond),
 	)
 
@@ -1539,6 +1564,7 @@ func TestExecute_DetailedCausalShortGroundedAnswer_TriggersRetry(t *testing.T) {
 	uc := usecase.NewAnswerWithRAGUsecase(
 		mockRetrieve, builder, mockLLM, usecase.NewOutputValidator(500),
 		10, 512, 6000, "alpha-v1", "ja", testLogger,
+		testPromptBudgetOpt(),
 	)
 
 	firstChunkID := uuid.New()
@@ -1580,6 +1606,7 @@ func TestStream_DetailedCausalShortGroundedAnswer_TriggersRetry(t *testing.T) {
 	uc := usecase.NewAnswerWithRAGUsecase(
 		mockRetrieve, builder, mockLLM, usecase.NewOutputValidator(500),
 		10, 512, 6000, "alpha-v1", "ja", testLogger,
+		testPromptBudgetOpt(),
 		usecase.WithHeartbeatInterval(10*time.Millisecond),
 	)
 
@@ -1657,6 +1684,7 @@ func TestStream_DetailedQuery_EmitsRefiningBeforeRetryStarts(t *testing.T) {
 	uc := usecase.NewAnswerWithRAGUsecase(
 		mockRetrieve, builder, llm, usecase.NewOutputValidator(80),
 		10, 512, 6000, "alpha-v1", "ja", testLogger,
+		testPromptBudgetOpt(),
 		usecase.WithHeartbeatInterval(10*time.Millisecond),
 	)
 
@@ -1723,6 +1751,7 @@ func TestExecute_CorrectiveRetryContextDisclaimer_KeepsOriginalAnswer(t *testing
 	uc := usecase.NewAnswerWithRAGUsecase(
 		mockRetrieve, builder, mockLLM, usecase.NewOutputValidator(220),
 		10, 512, 6000, "alpha-v1", "ja", testLogger,
+		testPromptBudgetOpt(),
 	)
 
 	firstChunkID := uuid.New()
@@ -1763,6 +1792,7 @@ func TestExecute_ShortAnswer_RetryStillShortAndUngroundedFallsBack(t *testing.T)
 	uc := usecase.NewAnswerWithRAGUsecase(
 		mockRetrieve, builder, mockLLM, usecase.NewOutputValidator(80),
 		10, 512, 6000, "alpha-v1", "ja", testLogger,
+		testPromptBudgetOpt(),
 	)
 
 	firstChunkID := uuid.New()
@@ -1970,6 +2000,7 @@ func TestExecute_ArticleScopedFollowUp_DetailSubIntent_SkipsGeneralReRetrieval(t
 
 	uc := usecase.NewAnswerWithRAGUsecase(
 		mockRetrieve, builder, mockLLM, usecase.NewOutputValidator(0), 10, 512, 6000, "alpha-v1", "ja", testLogger,
+		testPromptBudgetOpt(),
 		usecase.WithStrategy(usecase.IntentArticleScoped, articleStrategy),
 		usecase.WithQueryClassifier(usecase.NewQueryClassifier(nil, 0)),
 	)
@@ -2010,6 +2041,7 @@ func TestExecute_ArticleScopedFollowUp_NoneSubIntent_KeepsGeneralReRetrieval(t *
 
 	uc := usecase.NewAnswerWithRAGUsecase(
 		mockRetrieve, builder, mockLLM, usecase.NewOutputValidator(0), 10, 512, 6000, "alpha-v1", "ja", testLogger,
+		testPromptBudgetOpt(),
 		usecase.WithStrategy(usecase.IntentArticleScoped, articleStrategy),
 		usecase.WithQueryClassifier(usecase.NewQueryClassifier(nil, 0)),
 	)
@@ -2063,7 +2095,7 @@ func TestExecute_CacheKey_DiffersByConversationHistory(t *testing.T) {
 	builder := usecase.NewXMLPromptBuilder()
 	testLogger := slog.New(slog.DiscardHandler)
 
-	uc := usecase.NewAnswerWithRAGUsecase(mockRetrieve, builder, mockLLM, usecase.NewOutputValidator(0), 10, 512, 6000, "alpha-v1", "ja", testLogger)
+	uc := usecase.NewAnswerWithRAGUsecase(mockRetrieve, builder, mockLLM, usecase.NewOutputValidator(0), 10, 512, 6000, "alpha-v1", "ja", testLogger, testPromptBudgetOpt())
 
 	chunkA := uuid.New()
 	chunkB := uuid.New()
@@ -2122,7 +2154,7 @@ func TestExecute_CacheKey_DiffersByUserID(t *testing.T) {
 	builder := usecase.NewXMLPromptBuilder()
 	testLogger := slog.New(slog.DiscardHandler)
 
-	uc := usecase.NewAnswerWithRAGUsecase(mockRetrieve, builder, mockLLM, usecase.NewOutputValidator(0), 10, 512, 6000, "alpha-v1", "ja", testLogger)
+	uc := usecase.NewAnswerWithRAGUsecase(mockRetrieve, builder, mockLLM, usecase.NewOutputValidator(0), 10, 512, 6000, "alpha-v1", "ja", testLogger, testPromptBudgetOpt())
 
 	chunkID := uuid.New()
 	mockRetrieve.On("Execute", mock.Anything, mock.Anything).Return(&usecase.RetrieveContextOutput{
@@ -2165,6 +2197,7 @@ func TestExecute_CausalSkeletonAnswer_TriggersCorrectiveRetry(t *testing.T) {
 	uc := usecase.NewAnswerWithRAGUsecase(
 		mockRetrieve, builder, mockLLM, usecase.NewOutputValidator(800),
 		10, 512, 6000, "alpha-v2", "ja", testLogger,
+		testPromptBudgetOpt(),
 		usecase.WithQueryPlanner(mockQP),
 	)
 
@@ -2221,6 +2254,7 @@ func TestExecute_CausalAnswerAboveRetryFloor_DoesNotRetry(t *testing.T) {
 	uc := usecase.NewAnswerWithRAGUsecase(
 		mockRetrieve, builder, mockLLM, usecase.NewOutputValidator(800),
 		10, 512, 6000, "alpha-v2", "ja", testLogger,
+		testPromptBudgetOpt(),
 		usecase.WithQueryPlanner(mockQP),
 	)
 
@@ -2257,6 +2291,7 @@ func TestExecute_CorrectiveRetryPromptBuildFails_KeepsOriginalAnswer(t *testing.
 	uc := usecase.NewAnswerWithRAGUsecase(
 		mockRetrieve, builder, mockLLM, usecase.NewOutputValidator(20),
 		10, 512, 6000, "alpha-v1", "ja", testLogger,
+		testPromptBudgetOpt(),
 	)
 
 	chunkID := uuid.New()
@@ -2282,7 +2317,7 @@ func TestExecute_CorrectiveRetryPromptBuildFails_KeepsOriginalAnswer(t *testing.
 }
 
 func TestAnswerWithRAG_EmptyUserID_ReturnsError(t *testing.T) {
-	uc := usecase.NewAnswerWithRAGUsecase(nil, nil, nil, usecase.NewOutputValidator(0), 10, 512, 6000, "alpha-v1", "ja", slog.New(slog.DiscardHandler))
+	uc := usecase.NewAnswerWithRAGUsecase(nil, nil, nil, usecase.NewOutputValidator(0), 10, 512, 6000, "alpha-v1", "ja", slog.New(slog.DiscardHandler), testPromptBudgetOpt())
 	_, err := uc.Execute(context.Background(), usecase.AnswerWithRAGInput{Query: "test", UserID: ""})
 	require.ErrorIs(t, err, usecase.ErrEmptyUserID)
 
@@ -2303,7 +2338,7 @@ func TestAnswerWithRAG_EmptyUserID_ReturnsError(t *testing.T) {
 }
 
 func TestAnswerWithRAG_InvalidUserID_ReturnsError(t *testing.T) {
-	uc := usecase.NewAnswerWithRAGUsecase(nil, nil, nil, usecase.NewOutputValidator(0), 10, 512, 6000, "alpha-v1", "ja", slog.New(slog.DiscardHandler))
+	uc := usecase.NewAnswerWithRAGUsecase(nil, nil, nil, usecase.NewOutputValidator(0), 10, 512, 6000, "alpha-v1", "ja", slog.New(slog.DiscardHandler), testPromptBudgetOpt())
 	_, err := uc.Execute(context.Background(), usecase.AnswerWithRAGInput{Query: "test", UserID: "invalid-uuid"})
 	require.ErrorIs(t, err, usecase.ErrInvalidUserID)
 

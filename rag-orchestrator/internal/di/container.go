@@ -133,6 +133,21 @@ func NewApplicationComponents(cfg *config.Config, pool *pgxpool.Pool, log *slog.
 		log.Info("llm_backend_selected", slog.String("backend", "ollama"), slog.String("purpose", cfg.Augur.EndpointPurpose))
 	}
 
+	promptBudgetCfg := usecase.PromptBudgetConfig{
+		ContextWindow:     cfg.RAG.LLMNumCtx,
+		DefaultNumPredict: cfg.RAG.MaxTokens,
+	}
+	generator = usecase.NewBudgetedLLMClient(generator, promptBudgetCfg, log)
+	log.Info("prompt_budget_guard_enabled",
+		slog.Int("context_window", promptBudgetCfg.ContextWindow),
+		slog.Int("safety_margin", usecase.PromptBudgetSafetyMargin),
+		slog.Int("default_num_predict", promptBudgetCfg.DefaultNumPredict),
+		slog.Int("rag_max_tokens", cfg.RAG.MaxTokens),
+		slog.Int("morning_letter_max_tokens", cfg.RAG.MorningLetterMaxTokens),
+		slog.Int("rag_prompt_budget", promptBudgetCfg.ContextWindow-cfg.RAG.MaxTokens-usecase.PromptBudgetSafetyMargin),
+		slog.Int("morning_letter_prompt_budget", promptBudgetCfg.ContextWindow-cfg.RAG.MorningLetterMaxTokens-usecase.PromptBudgetSafetyMargin),
+		slog.Int("corrective_retry_prompt_budget", promptBudgetCfg.ContextWindow-domain.CorrectiveRetryMaxTokens(cfg.RAG.MaxTokens)-usecase.PromptBudgetSafetyMargin))
+
 	// Domain services
 	hasher := domain.NewSourceHashPolicy()
 	chunker := domain.NewChunker()
@@ -340,7 +355,10 @@ func NewApplicationComponents(cfg *config.Config, pool *pgxpool.Pool, log *slog.
 		slog.String("vector_arm", "pgvector"),
 		slog.String("embedder_model", cfg.Embedder.Model))
 
-	answerOpts = append(answerOpts, usecase.WithArticleContextTokens(cfg.RAG.ArticleContextTokens))
+	answerOpts = append(answerOpts,
+		usecase.WithArticleContextTokens(cfg.RAG.ArticleContextTokens),
+		usecase.WithPromptBudget(promptBudgetCfg),
+	)
 	log.Info("article_context_budget",
 		slog.Int("article_context_tokens", cfg.RAG.ArticleContextTokens),
 		slog.Int("max_prompt_tokens", cfg.RAG.MaxPromptTokens))

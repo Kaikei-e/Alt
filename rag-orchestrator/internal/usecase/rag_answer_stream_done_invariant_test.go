@@ -35,6 +35,7 @@ func newDoneInvariantUsecase(retrieve *mockRetrieveContextUsecase, llm *mockLLMC
 	return usecase.NewAnswerWithRAGUsecase(
 		retrieve, usecase.NewXMLPromptBuilder(), llm, usecase.NewOutputValidator(0),
 		10, 512, 6000, "alpha-v1", "ja", logger,
+		testPromptBudgetOpt(),
 		usecase.WithQueryClassifier(usecase.NewQueryClassifier(nil, 0)),
 	)
 }

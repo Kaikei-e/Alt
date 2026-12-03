@@ -2,7 +2,10 @@ package config
 
 import (
 	"os"
+	"strconv"
 	"testing"
+
+	"rag-orchestrator/internal/domain"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -29,6 +32,7 @@ func TestMain(m *testing.M) {
 		"MTLS_CERT_FILE":   "/certs/svc-cert.pem",
 		"MTLS_KEY_FILE":    "/certs/svc-key.pem",
 		"MTLS_CA_FILE":     "/trust/ca-bundle.pem",
+		"LLM_NUM_CTX":      "12288",
 	} {
 		if err := os.Setenv(k, v); err != nil {
 			panic(err)
@@ -837,5 +841,126 @@ func TestLoadEmbedderConfig_FailFastAndLoadsServerEnv(t *testing.T) {
 		assert.Equal(t, "http://localhost:11436", emb.URL)
 		assert.Equal(t, "bge-m3", emb.Model)
 		assert.Equal(t, 45, emb.Timeout)
+	})
+}
+
+func TestLoad_LLMNumCtx_UnsetPanics(t *testing.T) {
+	t.Setenv("RERANK_ENABLED", "false")
+	unsetEnv(t, "LLM_NUM_CTX")
+
+	assert.Panics(t, func() { Load() },
+		"unset LLM_NUM_CTX must fail startup rather than guessing a context window")
+}
+
+func TestLoad_LLMNumCtx_EmptyOrInvalidPanics(t *testing.T) {
+	cases := []struct {
+		name  string
+		value string
+	}{
+		{name: "empty", value: ""},
+		{name: "whitespace", value: "   "},
+		{name: "non_numeric", value: "twelve-k"},
+		{name: "float", value: "12288.5"},
+		{name: "zero", value: "0"},
+		{name: "negative", value: "-4096"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("RERANK_ENABLED", "false")
+			t.Setenv("LLM_NUM_CTX", tc.value)
+
+			assert.Panics(t, func() { Load() },
+				"LLM_NUM_CTX=%q must fail startup", tc.value)
+		})
+	}
+}
+
+func TestLoad_LLMNumCtx_MustExceedMaxOutputLimitPlusSafetyMargin(t *testing.T) {
+	t.Run("defaults_corrective_retry_4608_plus_safety_margin", func(t *testing.T) {
+		t.Setenv("RERANK_ENABLED", "false")
+		unsetEnv(t, "RAG_DEFAULT_MAX_TOKENS")
+		unsetEnv(t, "MORNING_LETTER_MAX_TOKENS")
+
+		// Defaults: RAG_DEFAULT_MAX_TOKENS=3072 -> corrective retry 4608 (> MORNING_LETTER_MAX_TOKENS=4096).
+		// Floor = max(4608, 4096) + 1024 = 5632.
+		limit := max(domain.CorrectiveRetryMaxTokens(3072), 4096) + domain.PromptBudgetSafetyMargin
+		require.Equal(t, 5632, limit)
+
+		t.Setenv("LLM_NUM_CTX", "5121")
+		assert.Panics(t, func() { Load() }, "LLM_NUM_CTX above morning letter floor but below corrective retry floor must panic")
+
+		t.Setenv("LLM_NUM_CTX", strconv.Itoa(limit-1))
+		assert.Panics(t, func() { Load() }, "LLM_NUM_CTX below max output + safety margin must panic")
+
+		t.Setenv("LLM_NUM_CTX", strconv.Itoa(limit))
+		assert.Panics(t, func() { Load() }, "LLM_NUM_CTX equal to max output + safety margin leaves zero prompt budget and must panic")
+
+		t.Setenv("LLM_NUM_CTX", strconv.Itoa(limit+1))
+		assert.NotPanics(t, func() {
+			cfg := Load()
+			require.NotNil(t, cfg)
+			assert.Equal(t, limit+1, cfg.RAG.LLMNumCtx)
+		}, "LLM_NUM_CTX one above max output + safety margin must succeed")
+	})
+
+	t.Run("custom_larger_default_max_tokens_retry_governs_minimum", func(t *testing.T) {
+		t.Setenv("RERANK_ENABLED", "false")
+		t.Setenv("RAG_DEFAULT_MAX_TOKENS", "6000")
+		t.Setenv("MORNING_LETTER_MAX_TOKENS", "4096")
+
+		// CorrectiveRetryMaxTokens(6000) = 9000; max(9000, 4096) + 1024 = 10024.
+		limit := max(domain.CorrectiveRetryMaxTokens(6000), 4096) + domain.PromptBudgetSafetyMargin
+		require.Equal(t, 10024, limit)
+
+		t.Setenv("LLM_NUM_CTX", strconv.Itoa(limit))
+		assert.Panics(t, func() { Load() })
+
+		t.Setenv("LLM_NUM_CTX", strconv.Itoa(limit+1))
+		assert.NotPanics(t, func() {
+			cfg := Load()
+			require.NotNil(t, cfg)
+			assert.Equal(t, limit+1, cfg.RAG.LLMNumCtx)
+		})
+	})
+
+	t.Run("custom_larger_morning_letter_max_tokens_governs_minimum", func(t *testing.T) {
+		t.Setenv("RERANK_ENABLED", "false")
+		t.Setenv("RAG_DEFAULT_MAX_TOKENS", "3072")
+		t.Setenv("MORNING_LETTER_MAX_TOKENS", "8192")
+
+		// max(CorrectiveRetryMaxTokens(3072)=4608, 8192) + 1024 = 9216.
+		limit := max(domain.CorrectiveRetryMaxTokens(3072), 8192) + domain.PromptBudgetSafetyMargin
+		require.Equal(t, 9216, limit)
+
+		t.Setenv("LLM_NUM_CTX", strconv.Itoa(limit))
+		assert.Panics(t, func() { Load() })
+
+		t.Setenv("LLM_NUM_CTX", strconv.Itoa(limit+1))
+		assert.NotPanics(t, func() {
+			cfg := Load()
+			require.NotNil(t, cfg)
+			assert.Equal(t, limit+1, cfg.RAG.LLMNumCtx)
+		})
+	})
+
+	t.Run("small_rag_max_tokens_uses_retry_floor_above_morning_letter", func(t *testing.T) {
+		t.Setenv("RERANK_ENABLED", "false")
+		t.Setenv("RAG_DEFAULT_MAX_TOKENS", "256")
+		t.Setenv("MORNING_LETTER_MAX_TOKENS", "400")
+
+		// CorrectiveRetryMaxTokens(256) = 512 (> 400); 512 + 1024 = 1536.
+		limit := max(domain.CorrectiveRetryMaxTokens(256), 400) + domain.PromptBudgetSafetyMargin
+		require.Equal(t, 1536, limit)
+
+		t.Setenv("LLM_NUM_CTX", strconv.Itoa(limit))
+		assert.Panics(t, func() { Load() })
+
+		t.Setenv("LLM_NUM_CTX", strconv.Itoa(limit+1))
+		assert.NotPanics(t, func() {
+			cfg := Load()
+			require.NotNil(t, cfg)
+			assert.Equal(t, limit+1, cfg.RAG.LLMNumCtx)
+		})
 	})
 }
