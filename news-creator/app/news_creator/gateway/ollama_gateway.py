@@ -12,6 +12,8 @@ from typing import Any
 from news_creator.config.config import NewsCreatorConfig
 from news_creator.domain.errors import PreemptedException
 from news_creator.domain.models import LLMGenerateResponse
+from news_creator.driver.llamacpp_driver import LlamaCppDriver
+from news_creator.driver.llamacpp_stream_driver import LlamaCppStreamDriver
 from news_creator.driver.ollama_driver import OllamaDriver
 from news_creator.driver.ollama_stream_driver import (
     _RUNNER_STARTUP_PARAMS,
@@ -60,8 +62,14 @@ class OllamaGateway(LLMProviderPort):
     def __init__(self, config: NewsCreatorConfig) -> None:
         """Initialize Ollama gateway."""
         self.config = config
-        self.driver = OllamaDriver(config)
-        self.stream_driver = OllamaStreamDriver(config)
+        self.driver: OllamaDriver | LlamaCppDriver
+        self.stream_driver: OllamaStreamDriver | LlamaCppStreamDriver
+        if config.llm_backend == "llamacpp":
+            self.driver = LlamaCppDriver(config)
+            self.stream_driver = LlamaCppStreamDriver(config)
+        else:
+            self.driver = OllamaDriver(config)
+            self.stream_driver = OllamaStreamDriver(config)
         # Hybrid RT/BE semaphore for controlling concurrent requests to Ollama
         # RT (streaming) requests get reserved slots; BE (batch) uses remaining slots
         # Aging mechanism prevents starvation of low-priority batch requests
@@ -82,7 +90,15 @@ class OllamaGateway(LLMProviderPort):
             aging_sweep_interval_releases=config.scheduling_aging_sweep_interval_releases,
         )
         # OOM detector and model router
-        self.oom_detector = OOMDetector(enabled=config.oom_detection_enabled)
+        if config.llm_backend == "llamacpp":
+            # llama-server fixes context size at startup; 2-model OOM fallback does not apply.
+            self.oom_detector = OOMDetector(enabled=False)
+            logger.info(
+                "OOM 2-model fallback disabled for llm_backend=llamacpp",
+                extra={"llm_backend": config.llm_backend},
+            )
+        else:
+            self.oom_detector = OOMDetector(enabled=config.oom_detection_enabled)
         self.model_router = ModelRouter(config, self.oom_detector)
 
     async def initialize(self) -> None:

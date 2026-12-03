@@ -101,10 +101,12 @@ class NewsCreatorConfig:
         self.event_loop_lag_warn_ms = self._get_int("EVENT_LOOP_LAG_WARN_MS", 500)
 
         logger.info(
-            "News creator configuration initialized",
+            "News creator configuration initialized: llm_backend=%s",
+            self.llm.backend,
             extra={
                 "auth_service_url": self.auth_service_url,
                 "service_name": self.service_name,
+                "llm_backend": self.llm.backend,
                 "llm_service_url": self.llm.service_url,
                 "model": self.llm.model_name,
                 "ollama_request_concurrency": self.scheduling.request_concurrency,
@@ -125,6 +127,11 @@ class NewsCreatorConfig:
     # =========================================================================
     # Backward Compatibility Properties - LLM Config
     # =========================================================================
+
+    @property
+    def llm_backend(self) -> str:
+        """Selected LLM inference backend ('ollama' or 'llamacpp')."""
+        return self.llm.backend
 
     @property
     def llm_service_url(self) -> str:

@@ -4,6 +4,7 @@ import asyncio
 import logging
 
 from news_creator.config.config import NewsCreatorConfig
+from news_creator.driver.llamacpp_driver import LlamaCppDriver
 from news_creator.driver.ollama_driver import OllamaDriver
 
 logger = logging.getLogger(__name__)
@@ -12,7 +13,11 @@ logger = logging.getLogger(__name__)
 class ModelWarmupService:
     """Service for warming up Ollama models with keep_alive."""
 
-    def __init__(self, config: NewsCreatorConfig, driver: OllamaDriver) -> None:
+    def __init__(
+        self,
+        config: NewsCreatorConfig,
+        driver: OllamaDriver | LlamaCppDriver,
+    ) -> None:
         """
         Initialize model warmup service.
 
@@ -30,6 +35,14 @@ class ModelWarmupService:
         - 2-model mode: Warm up the primary bucket model only (60K is loaded on-demand)
         - Single model mode: Warm up default model
         """
+        if self.config.llm_backend == "llamacpp":
+            # llama-server preloads the GGUF model at process startup; keep_alive warmup is a no-op.
+            logger.info(
+                "Model warmup disabled for llm_backend=llamacpp",
+                extra={"llm_backend": self.config.llm_backend},
+            )
+            return
+
         if not self.config.warmup_enabled:
             logger.info("Model warmup is disabled")
             return

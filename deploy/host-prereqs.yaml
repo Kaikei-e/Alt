@@ -330,6 +330,9 @@ required_env:
   # `${KRATOS_COOKIE_DOMAIN?...}`: compose refuses to render when it is unset;
   # an empty value is valid and means host-only session cookies.
   - KRATOS_COOKIE_DOMAIN
+  # `${LLM_BACKEND:?...}`: compose refuses to render when it is unset or empty;
+  # declared in deploy/desired-env.lkal ("ollama" by default).
+  - LLM_BACKEND
   - MEILISEARCH_HOST
   - POSTGRES_DB
   - POSTGRES_USER

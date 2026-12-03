@@ -691,6 +691,7 @@ services:
       - SERVICE_SECRET=alt-staging-test-service-secret
       # The Ollama driver reaches the stub only through generation-proxy, and
       # sends this token as its bearer — the production wiring.
+      - LLM_BACKEND=ollama
       - LLM_SERVICE_URL=http://generation-proxy:11436
       - INFERENCE_SERVICE_TOKEN_FILE=/run/secrets/inference_service_token
       - LLM_MODEL=gemma3:4b-it-qat
