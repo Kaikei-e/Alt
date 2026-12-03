@@ -279,7 +279,7 @@ async def test_gateway_generate_and_health_deep_work_against_llamacpp_server(
             health_resp = await client.get("/health/deep")
 
         assert health_resp.status_code == int(HTTPStatus.OK)
-        assert health_resp.json()["status"] == "healthy"
+        assert health_resp.json()["status"] == "pass"
     finally:
         await gateway.cleanup()
         await server.close()
