@@ -4,6 +4,7 @@ import { daysAgo, fulfillJson, hoursAgo } from "../helpers";
 export const SWIPE_RPCS = {
 	swipeData: "**/feeds/swipe/visual-preview/__data.json*",
 	getUnreadFeeds: "**/api/v2/alt.feeds.v2.FeedService/GetUnreadFeeds",
+	getAllFeeds: "**/api/v2/alt.feeds.v2.FeedService/GetAllFeeds",
 	getReadFeeds: "**/api/v2/alt.feeds.v2.FeedService/GetReadFeeds",
 	markAsRead: "**/api/v2/alt.feeds.v2.FeedService/MarkAsRead",
 	listSubscriptions: "**/api/v2/alt.feeds.v2.FeedService/ListSubscriptions",
@@ -123,19 +124,75 @@ export const SWIPE_EXPECTED_TITLES = SWIPE_DECK_ITEMS[1]
  * Generates an edge-to-edge abstract geometric SVG cover in the Alt-Paper palette:
  * #faf9f7 paper, #2f4f4f slate, #8b2e2e oxblood accent, and warm greys.
  */
-function buildGeometricCoverSvg(variant: number): string {
-	const accentShift = (variant % 3) * 44;
+const COVER_INK = "#2f4f4f";
+const COVER_WINE = "#8b2e2e";
+const COVER_PAPER = "#faf9f7";
+const COVER_SAND = "#ebe7df";
+const COVER_TAUPE = "#8a8273";
+
+function svgCover(body: string, background = COVER_SAND): string {
 	return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 480" width="800" height="480" preserveAspectRatio="xMidYMid slice">
-  <rect width="800" height="480" fill="#ebe7df"/>
-  <rect x="0" y="0" width="276" height="480" fill="#2f4f4f"/>
-  <rect x="276" y="0" width="524" height="22" fill="#d0c8bb"/>
-  <circle cx="${505 + accentShift}" cy="240" r="168" fill="#8b2e2e" opacity="0.92"/>
-  <circle cx="348" cy="184" r="102" fill="#faf9f7" opacity="0.88"/>
-  <rect x="276" y="318" width="440" height="14" fill="#8a8273"/>
-  <rect x="276" y="350" width="310" height="7" fill="#2f4f4f" opacity="0.78"/>
-  <line x1="64" y1="60" x2="220" y2="420" stroke="#faf9f7" stroke-width="3" opacity="0.5"/>
-  <circle cx="144" cy="176" r="42" fill="none" stroke="#faf9f7" stroke-width="3"/>
+  <rect width="800" height="480" fill="${background}"/>
+${body}
 </svg>`;
+}
+
+function columnsCover(accentShift: number): string {
+	return svgCover(`  <rect x="0" y="0" width="276" height="480" fill="${COVER_INK}"/>
+  <rect x="276" y="0" width="524" height="22" fill="#d0c8bb"/>
+  <circle cx="${505 + accentShift}" cy="240" r="168" fill="${COVER_WINE}" opacity="0.92"/>
+  <circle cx="348" cy="184" r="102" fill="${COVER_PAPER}" opacity="0.88"/>
+  <rect x="276" y="318" width="440" height="14" fill="${COVER_TAUPE}"/>
+  <rect x="276" y="350" width="310" height="7" fill="${COVER_INK}" opacity="0.78"/>
+  <line x1="64" y1="60" x2="220" y2="420" stroke="${COVER_PAPER}" stroke-width="3" opacity="0.5"/>
+  <circle cx="144" cy="176" r="42" fill="none" stroke="${COVER_PAPER}" stroke-width="3"/>`);
+}
+
+function horizonCover(): string {
+	return svgCover(`  <rect x="0" y="0" width="800" height="200" fill="${COVER_INK}"/>
+  <circle cx="560" cy="200" r="150" fill="${COVER_WINE}" opacity="0.92"/>
+  <rect x="0" y="200" width="800" height="280" fill="${COVER_SAND}" opacity="0.9"/>
+  <circle cx="560" cy="200" r="150" fill="none" stroke="${COVER_INK}" stroke-width="3"/>
+  <rect x="64" y="250" width="320" height="12" fill="${COVER_TAUPE}"/>
+  <rect x="64" y="282" width="240" height="7" fill="${COVER_INK}" opacity="0.78"/>
+  <rect x="64" y="304" width="280" height="7" fill="${COVER_INK}" opacity="0.5"/>
+  <circle cx="180" cy="96" r="34" fill="${COVER_PAPER}" opacity="0.9"/>`);
+}
+
+function barsCover(): string {
+	return svgCover(
+		`  <rect x="90" y="150" width="96" height="330" fill="${COVER_INK}"/>
+  <rect x="214" y="70" width="96" height="410" fill="${COVER_TAUPE}"/>
+  <rect x="338" y="220" width="96" height="260" fill="${COVER_WINE}" opacity="0.92"/>
+  <rect x="462" y="120" width="96" height="360" fill="${COVER_INK}" opacity="0.82"/>
+  <circle cx="650" cy="150" r="80" fill="none" stroke="${COVER_INK}" stroke-width="4"/>
+  <circle cx="650" cy="150" r="30" fill="${COVER_WINE}"/>
+  <rect x="60" y="40" width="680" height="6" fill="${COVER_INK}"/>`,
+		"#e4ded3",
+	);
+}
+
+function diagonalCover(): string {
+	return svgCover(`  <polygon points="0,0 520,0 280,480 0,480" fill="${COVER_INK}"/>
+  <circle cx="400" cy="240" r="132" fill="${COVER_WINE}" opacity="0.92"/>
+  <circle cx="400" cy="240" r="62" fill="${COVER_PAPER}" opacity="0.9"/>
+  <rect x="560" y="96" width="180" height="10" fill="${COVER_TAUPE}"/>
+  <rect x="560" y="124" width="130" height="10" fill="${COVER_TAUPE}" opacity="0.7"/>
+  <rect x="560" y="152" width="160" height="10" fill="${COVER_TAUPE}" opacity="0.5"/>
+  <line x1="60" y1="420" x2="200" y2="60" stroke="${COVER_PAPER}" stroke-width="3" opacity="0.5"/>`);
+}
+
+function buildGeometricCoverSvg(variant: number): string {
+	switch (variant % 4) {
+		case 0:
+			return horizonCover();
+		case 2:
+			return barsCover();
+		case 3:
+			return diagonalCover();
+		default:
+			return columnsCover((variant % 3) * 44);
+	}
 }
 
 export async function mockSwipeRoutes(page: Page): Promise<void> {
@@ -167,6 +224,13 @@ export async function mockSwipeRoutes(page: Page): Promise<void> {
 			await route.fulfill({ response: res, json });
 		}),
 		page.route(SWIPE_RPCS.getUnreadFeeds, (route) =>
+			fulfillJson(route, {
+				data: SWIPE_DECK_ITEMS,
+				nextCursor: "",
+				hasMore: false,
+			}),
+		),
+		page.route(SWIPE_RPCS.getAllFeeds, (route) =>
 			fulfillJson(route, {
 				data: SWIPE_DECK_ITEMS,
 				nextCursor: "",

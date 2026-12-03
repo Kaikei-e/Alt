@@ -18,7 +18,7 @@ rediscoverable knowledge, using models that run on your own machine.
 </p>
 
 <p align="center">
-  <img src="docs/images/readme/hero.webp" alt="Alt: Knowledge Home on desktop and the Today queue on a phone" width="100%" />
+  <img src="docs/images/readme/hero.webp" alt="Alt: a Themes page on desktop and the Today queue on a phone" width="100%" />
 </p>
 
 <p align="center">
@@ -40,17 +40,23 @@ Storage, search and the language models all run on your machine under Docker Com
 | Stage | What you get | Where in the app |
 | :--- | :--- | :--- |
 | **Collect** | Subscribe by RSS link or OPML import. Feeds are polled every hour, with daily inflow caps. | Manage Feed Links |
-| **Read** | A short Today queue, swipe triage on your phone, a visual gallery and a quiet reader. Favorites and history keep what you finished. | Today · Swipe · Visual Preview · Feeds · Favorites · Read History |
-| **Digest** | A summary and tags for each article, a 3-Day Recap by genre, cross-source Topic Cards, a daily Morning Letter, and Themes that grow from what you read. | 3-Day Recap · Topic Cards · Morning Letter · Themes |
-| **Ask** | Search across articles, recaps and tags. **Ask Augur** answers questions from your own articles, with citations. **Acolyte** writes long, versioned reports with sources. | Search · Ask Augur · Acolyte Reports |
-| **Revisit** | **Knowledge Home** resurfaces items and says why. **Your Trail** traces what you read and proposes next steps. **Tag Verse** maps your tags in 3D. | Knowledge Home · Your Trail · Tag Trail · Tag Verse |
+| **Read** | A short Today queue, swipe triage on your phone, a Gallery of covers and one quiet reader with a summary at hand. Favorites and history keep what you finished. | Today · Swipe · Gallery · Reader · Favorites · Read History |
+| **Digest** | A summary and tags for each article, a 3-Day Recap by genre, cross-source Topic Cards and a daily Morning Letter. | 3-Day Recap · Topic Cards · Morning Letter |
+| **Ask** | Search across articles, recaps and tags. **Ask Augur** answers questions from your own articles, with citations; ask from a theme and the answer can be saved back to it. **Acolyte** writes long, versioned reports with sources. | Search · Ask Augur · Acolyte Reports |
+| **Keep** | Save a **takeaway** as you finish an article: a surprise, a question, a counterpoint or an insight. **Themes** turn the articles you have read into versioned pages where every key point links to its sources, next to your own questions and notes. Today brings takeaways back when they are worth a second look. **Tag Verse** maps your tags in 3D. | Reader · Themes · Takeaways · Today · Tag Trail · Tag Verse |
 | **Operate** | Web Push notifications, statistics, recap job status, and admin consoles for projections and system health. | Notifications · Dashboard · Statistics · Job Status · Admin |
 
 ## Screens
 
+On a phone the main tabs are **Today**, **Swipe**, **Gallery** and **Themes**; on a desktop the sidebar leads with Today, Themes, Gallery and Search. Everything else, from Ask Augur to the Morning Letter, sits one level down in the menu.
+
 <table>
   <tr>
-    <td width="50%" align="center"><img src="docs/images/readme/trail-desktop.webp" alt="Your Trail: a timeline of reading footprints with a suggested next step" /><br /><sub><b>Your Trail</b> · what you read, and where it could lead</sub></td>
+    <td width="50%" align="center"><img src="docs/images/readme/today-desktop.webp" alt="Today: a Read today queue and a list of takeaways to revisit" /><br /><sub><b>Today</b> · what to read now, and what to think about again</sub></td>
+    <td width="50%" align="center"><img src="docs/images/readme/reader-desktop.webp" alt="Reader: an article with an AI summary in the side rail and saved takeaways below the text" /><br /><sub><b>Reader</b> · one reader, with a takeaway kept at the end</sub></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><img src="docs/images/readme/gallery-desktop.webp" alt="Gallery: a grid of article cards with cover images" /><br /><sub><b>Gallery</b> · browse what arrived by its cover</sub></td>
     <td width="50%" align="center"><img src="docs/images/readme/augur-desktop.webp" alt="Ask Augur: an answer with numbered citations and a rail of cited articles" /><br /><sub><b>Ask Augur</b> · answers from your own articles, with citations</sub></td>
   </tr>
   <tr>
@@ -61,9 +67,9 @@ Storage, search and the language models all run on your machine under Docker Com
 
 <table>
   <tr>
-    <td width="33%" align="center"><img src="docs/images/readme/today-phone.webp" alt="Today on a phone: a short reading queue" /><br /><sub><b>Today</b> · a short queue, not a backlog</sub></td>
+    <td width="33%" align="center"><img src="docs/images/readme/today-phone.webp" alt="Today on a phone: a short reading queue above the bottom navigation" /><br /><sub><b>Today</b> · a short queue, not a backlog</sub></td>
     <td width="33%" align="center"><img src="docs/images/readme/swipe-phone.webp" alt="Swipe on a phone: one article card with Pass and Read today actions" /><br /><sub><b>Swipe</b> · triage one card at a time</sub></td>
-    <td width="33%" align="center"><img src="docs/images/readme/trail-phone.webp" alt="Your Trail on a phone" /><br /><sub><b>Your Trail</b> · the same trail in your pocket</sub></td>
+    <td width="33%" align="center"><img src="docs/images/readme/themes-phone.webp" alt="Themes on a phone: a list of themes with article counts and update dates" /><br /><sub><b>Themes</b> · one page per subject you keep reading about</sub></td>
   </tr>
 </table>
 
@@ -144,7 +150,7 @@ flowchart TB
 The map leaves out connection poolers, the internal certificate authority, database migrators and per-service log forwarders. Four ideas hold it together:
 
 - **Local-first inference.** Summaries, embeddings, reranking and search run on your hardware through `news-creator` and Ollama.
-- **Append-first knowledge.** What happens is appended to an event log in `knowledge-sovereign`. Screens such as Knowledge Home and Your Trail are read models that can be dropped and rebuilt from that log.
+- **Append-first knowledge.** What happens is appended to an event log in `knowledge-sovereign`. The Today queue, your takeaways and the list of Themes are read models that can be dropped and rebuilt from that log, and each theme page is kept as a new version instead of being rewritten.
 - **Typed contracts.** Services follow Clean Architecture (`Handler → Usecase → Port → Gateway → Driver`) and talk over Connect-RPC and Protobuf, checked by Pact contract tests.
 - **Isolated by default.** Services authenticate each other with mutual TLS, each domain keeps its own database, and the article database is reached only through `alt-data-hub`.
 
@@ -160,14 +166,18 @@ flowchart LR
     s4c["<b>4 Index</b><br/>search-indexer<br/>into Meilisearch"]
     s4d["<b>4 Embed</b><br/>rag-orchestrator<br/>into pgvector"]
     s5["<b>5 Record</b><br/>alt-data-hub saves it,<br/>then appends an event<br/>to knowledge-sovereign"]
-    s6["<b>6 Project</b><br/>projectors fold the event log<br/>into disposable read models"]
-    s7(["Knowledge Home<br/>Your Trail · Today"])
-    s8(["Search<br/>Ask Augur"])
+    s6["<b>6 Read</b><br/>you finish it and keep<br/>a takeaway; alt-backend<br/>appends reading events"]
+    s7["<b>7 Weave</b><br/>recap-worker writes a new<br/>version of a theme page<br/>from what you have read"]
+    s8["<b>8 Project</b><br/>projectors fold the event log<br/>into disposable read models"]
+    s9(["Today · Themes<br/>Takeaways"])
+    s10(["Search<br/>Ask Augur"])
     s1 --> s2 --> s3
     s3 --> s4a & s4b & s4c
     s2 --> s4d
-    s4a & s4b --> s5 --> s6 --> s7
-    s4c & s4d --> s8
+    s2 --> s6 --> s7
+    s4a & s4b --> s5
+    s5 & s6 & s7 --> s8 --> s9
+    s4c & s4d --> s10
 ```
 
 ### Asking a question
@@ -290,7 +300,7 @@ Each service has its own `CLAUDE.md` with service-specific commands and rules. R
 | :--- | :--- |
 | Look up a service, its ports and its dependencies | [docs/services/MICROSERVICES.md](docs/services/MICROSERVICES.md) |
 | Learn the project vocabulary | [docs/glossary/ubiquitous-language.md](docs/glossary/ubiquitous-language.md) |
-| Understand a feature in depth | [Knowledge Home](docs/features/knowledge-home/README.md) · [Acolyte](docs/features/acolyte/README.md) |
+| Understand a feature in depth | [Acolyte](docs/features/acolyte/README.md) · [Knowledge projections](docs/features/knowledge-home/README.md) |
 | Know why something was built this way | [docs/ADR/](docs/ADR) |
 | Operate or recover a running system | [docs/runbooks/README.md](docs/runbooks/README.md) |
 | Use the CLI | [altctl/README.md](altctl/README.md) |

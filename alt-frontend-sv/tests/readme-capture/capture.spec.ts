@@ -12,16 +12,33 @@ import {
 	mockAugurRoutes,
 } from "./fixtures/augur";
 import {
-	KNOWLEDGE_HOME_TITLES,
-	mockKnowledgeHomeRoutes,
-} from "./fixtures/knowledgeHome";
-import { mockTrailRoutes, TRAIL_TITLES } from "./fixtures/knowledgeTrail";
-import {
 	MORNING_LETTER_EXPECTED_TEXTS,
 	mockMorningLetterRoutes,
 } from "./fixtures/morningLetter";
-import { mockSwipeRoutes, SWIPE_EXPECTED_TITLES } from "./fixtures/swipeDeck";
-import { mockTodayRoutes, TODAY_QUEUE_TITLES } from "./fixtures/todayQueue";
+import {
+	mockReaderRoutes,
+	READER_ARTICLE,
+	READER_EXPECTED_TEXTS,
+	READER_PATH,
+	READER_SUMMARY,
+} from "./fixtures/reader";
+import {
+	mockSwipeRoutes,
+	SWIPE_DECK_ITEMS,
+	SWIPE_EXPECTED_TITLES,
+} from "./fixtures/swipeDeck";
+import {
+	mockThemeRoutes,
+	THEME_EXPECTED_TEXTS,
+	THEME_ID,
+	THEME_LIST_TITLES,
+	THEME_PAGE,
+} from "./fixtures/themes";
+import {
+	mockTodayRoutes,
+	TODAY_QUEUE_TITLES,
+	TODAY_REVISIT_ITEMS,
+} from "./fixtures/todayQueue";
 import { browserFrame, frameDocument, phoneFrame } from "./frames";
 import {
 	CAPTURE_OUTPUT_DIR,
@@ -96,7 +113,15 @@ body {
 }`;
 
 const DESKTOP_FRAMES = [
-	{ filename: "trail-desktop.png", address: "localhost/knowledge/trail" },
+	{ filename: "today-desktop.png", address: "localhost/today" },
+	{
+		filename: "reader-desktop.png",
+		address: `localhost/articles/${READER_ARTICLE.articleId}`,
+	},
+	{
+		filename: "gallery-desktop.png",
+		address: "localhost/feeds/visual-preview",
+	},
 	{ filename: "augur-desktop.png", address: "localhost/augur" },
 	{
 		filename: "morning-letter-desktop.png",
@@ -108,39 +133,61 @@ const DESKTOP_FRAMES = [
 const PHONE_FRAMES = [
 	"today-phone.png",
 	"swipe-phone.png",
-	"trail-phone.png",
+	"themes-phone.png",
 ] as const;
 
 test.describe("README Screenshot Captures", () => {
-	test.describe("Knowledge Home (desktop)", () => {
+	test.describe("Theme page (desktop)", () => {
 		test.use(DESKTOP_CONTEXT);
 
-		test("Knowledge Home on desktop", async ({ page }) => {
+		test("Theme page on desktop", async ({ page }) => {
 			await prepareCapturePage(page);
-			const releaseStream = await mockKnowledgeHomeRoutes(page);
+			await mockThemeRoutes(page);
 
-			try {
-				await page.goto("/home");
+			await page.goto(`/knowledge/themes/${THEME_ID}`);
 
-				await expect(
-					page.getByRole("heading", { level: 1, name: "Knowledge Home" }),
-				).toBeVisible();
-				await expect(page.getByText("Systems & Rust")).toBeVisible();
-				await expect(page.getByText("AI Research")).toBeVisible();
-				await expect(
-					page.getByText(
-						"Deterministic replay testing for Kubernetes controllers",
-					),
-				).toBeVisible();
+			await expect(
+				page.getByRole("heading", { level: 1, name: THEME_PAGE.title }),
+			).toBeVisible();
+			await expect(page.getByTestId("theme-keypoint-row")).toHaveCount(
+				THEME_PAGE.keyPoints.length,
+			);
+			await expect(
+				page.getByTestId("theme-section-promoted-insights"),
+			).toBeAttached();
 
-				await captureSurface(page, {
-					filename: "home-desktop.png",
-					contentLocator: page.locator("article[data-item-key]").first(),
-					expectedTitles: KNOWLEDGE_HOME_TITLES,
-				});
-			} finally {
-				await releaseStream();
-			}
+			await captureSurface(page, {
+				filename: "theme-desktop.png",
+				contentLocator: page.getByTestId("theme-section-key-points"),
+				expectedTitles: THEME_EXPECTED_TEXTS,
+			});
+		});
+	});
+
+	test.describe("Today (desktop)", () => {
+		test.use(DESKTOP_CONTEXT);
+
+		test("Today on desktop", async ({ page }) => {
+			await prepareCapturePage(page);
+			await mockTodayRoutes(page);
+
+			await page.goto("/today");
+
+			await expect(
+				page.getByRole("heading", { level: 1, name: "Today" }),
+			).toBeVisible();
+			await expect(page.getByTestId("today-queue-count")).toContainText(
+				"5 / 7",
+			);
+			await expect(page.getByTestId("today-recall-row")).toHaveCount(
+				TODAY_REVISIT_ITEMS.length,
+			);
+
+			await captureSurface(page, {
+				filename: "today-desktop.png",
+				contentLocator: page.getByTestId("today-recall-list"),
+				expectedTitles: TODAY_QUEUE_TITLES,
+			});
 		});
 	});
 
@@ -171,49 +218,86 @@ test.describe("README Screenshot Captures", () => {
 		});
 	});
 
-	test.describe("Knowledge Trail (desktop)", () => {
-		test.use(DESKTOP_CONTEXT);
+	test.describe("Themes (phone)", () => {
+		test.use(PHONE_CONTEXT);
 
-		test("Knowledge Trail on desktop", async ({ page }) => {
+		test("Themes on phone", async ({ page }) => {
 			await prepareCapturePage(page);
-			await mockTrailRoutes(page);
+			await mockThemeRoutes(page);
 
-			await page.goto("/knowledge/trail");
+			await page.goto("/knowledge");
 
 			await expect(
-				page.getByRole("heading", { level: 1, name: "Your Trail" }),
+				page.getByRole("heading", { level: 1, name: "Themes" }),
 			).toBeVisible();
-			await expect(page.getByTestId("episode-branch")).toBeVisible();
 			await expect(
-				page.getByText("Tuning PostgreSQL vacuum workers for heavy writes"),
+				page.getByRole("navigation", { name: "Main navigation" }),
 			).toBeVisible();
+			await expect(page.getByTestId("theme-row")).toHaveCount(
+				THEME_LIST_TITLES.length,
+			);
 
 			await captureSurface(page, {
-				filename: "trail-desktop.png",
-				contentLocator: page.getByTestId("trail-episode").first(),
-				expectedTitles: TRAIL_TITLES,
+				filename: "themes-phone.png",
+				contentLocator: page.getByTestId("themes-list"),
+				expectedTitles: THEME_LIST_TITLES,
 			});
 		});
 	});
 
-	test.describe("Knowledge Trail (phone)", () => {
-		test.use(PHONE_CONTEXT);
+	test.describe("Reader (desktop)", () => {
+		test.use(DESKTOP_CONTEXT);
 
-		test("Knowledge Trail on phone", async ({ page }) => {
+		test("Reader with takeaways on desktop", async ({ page }) => {
 			await prepareCapturePage(page);
-			await mockTrailRoutes(page);
+			await mockReaderRoutes(page);
 
-			await page.goto("/knowledge/trail");
+			await page.goto(READER_PATH);
 
-			await expect(
-				page.getByRole("heading", { level: 1, name: "Your Trail" }),
-			).toBeVisible();
-			await expect(page.getByTestId("episode-branch")).toBeVisible();
+			await expect(page.getByTestId("article-rail")).toBeVisible();
+			await expect(page.getByTestId("article-takeaway-list")).toBeVisible();
+
+			await page.getByTestId("summarize-button").click();
+			await expect(page.getByTestId("ai-summary")).toContainText(
+				READER_SUMMARY,
+			);
 
 			await captureSurface(page, {
-				filename: "trail-phone.png",
-				contentLocator: page.getByTestId("trail-episode").first(),
-				expectedTitles: TRAIL_TITLES,
+				filename: "reader-desktop.png",
+				contentLocator: page.getByTestId("article-capture-bar"),
+				expectedTitles: READER_EXPECTED_TEXTS,
+			});
+		});
+	});
+
+	test.describe("Gallery (desktop)", () => {
+		test.use(DESKTOP_CONTEXT);
+
+		test("Gallery on desktop", async ({ page }) => {
+			await prepareCapturePage(page);
+			await mockSwipeRoutes(page);
+
+			await page.goto("/feeds/visual-preview");
+
+			const images = page.getByTestId("card-image");
+			await expect(images.first()).toBeVisible();
+			await expect
+				.poll(() =>
+					images.evaluateAll((els) =>
+						els.every(
+							(el) =>
+								el instanceof HTMLImageElement &&
+								el.complete &&
+								el.naturalWidth > 0,
+						),
+					),
+				)
+				.toBe(true);
+
+			await captureSurface(page, {
+				filename: "gallery-desktop.png",
+				contentLocator: images.first(),
+				expectedTitles: SWIPE_DECK_ITEMS.map((item) => item.title),
 			});
 		});
 	});
@@ -416,13 +500,13 @@ test.describe("README Screenshot Captures", () => {
 		}) => {
 			await installCaptureNetworkGuard(page);
 
-			const homeDataUri = readRawDataUri("home-desktop.png");
+			const themeDataUri = readRawDataUri("theme-desktop.png");
 			const todayDataUri = readRawDataUri("today-phone.png");
 
 			const html = frameDocument({
 				body: `${browserFrame({
-					src: homeDataUri,
-					address: "localhost/home",
+					src: themeDataUri,
+					address: `localhost/knowledge/themes/${THEME_ID}`,
 					width: 1250,
 					className: "hero-browser",
 				})}
