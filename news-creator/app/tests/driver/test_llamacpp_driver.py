@@ -8,12 +8,12 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestServer
+
+from news_creator.config.config import NewsCreatorConfig
 from news_creator.driver.llamacpp_driver import (
     ContextLengthExceededError,
     LlamaCppDriver,
 )
-
-from news_creator.config.config import NewsCreatorConfig
 
 pytestmark = pytest.mark.usefixtures("dummy_redis_password_file")
 
@@ -666,6 +666,192 @@ async def test_list_tags_raises_runtime_error_on_non_200_response() -> None:
     try:
         with pytest.raises(RuntimeError):
             await driver.list_tags()
+    finally:
+        await driver.cleanup()
+        await server.close()
+
+
+@pytest.mark.asyncio
+async def test_verify_upstream_kind_passes_for_llamacpp_and_sends_bearer_token(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """verify_upstream_kind() succeeds when /v1/models has non-empty data all owned_by llamacpp."""
+    captured_paths: list[str] = []
+    captured_auth: list[str | None] = []
+
+    token_file = tmp_path / "inference.token"
+    token_file.write_text("verify-llamacpp-token\n", encoding="utf-8")
+    monkeypatch.delenv("INFERENCE_AUTH", raising=False)
+    monkeypatch.setenv("INFERENCE_SERVICE_TOKEN_FILE", str(token_file))
+
+    async def models_handler(request: web.Request) -> web.Response:
+        captured_paths.append(request.path)
+        captured_auth.append(request.headers.get("Authorization"))
+        return web.json_response(
+            {
+                "object": "list",
+                "data": [
+                    {
+                        "id": "gemma4-e4b-q4km",
+                        "object": "model",
+                        "owned_by": "llamacpp",
+                    }
+                ],
+            }
+        )
+
+    app = web.Application()
+    app.router.add_get("/v1/models", models_handler)
+    server = TestServer(app)
+    await server.start_server()
+
+    driver = LlamaCppDriver(_make_config(f"http://{server.host}:{server.port}"))
+    await driver.initialize()
+    try:
+        result = await driver.verify_upstream_kind()
+        assert result is None
+        assert captured_paths == ["/v1/models"]
+        assert captured_auth == ["Bearer verify-llamacpp-token"]
+    finally:
+        await driver.cleanup()
+        await server.close()
+
+
+@pytest.mark.asyncio
+async def test_verify_upstream_kind_does_not_follow_redirects() -> None:
+    """verify_upstream_kind() must send allow_redirects=False and reject 3xx responses."""
+    redirect_target_hits: list[str] = []
+
+    async def redirect_handler(request: web.Request) -> web.Response:
+        return web.Response(
+            status=int(HTTPStatus.FOUND),
+            headers={"Location": "/redirected-models"},
+        )
+
+    async def redirected_handler(request: web.Request) -> web.Response:
+        redirect_target_hits.append(request.path)
+        return web.json_response(
+            {
+                "object": "list",
+                "data": [{"id": "gemma4-e4b-q4km", "owned_by": "llamacpp"}],
+            }
+        )
+
+    app = web.Application()
+    app.router.add_get("/v1/models", redirect_handler)
+    app.router.add_get("/redirected-models", redirected_handler)
+    server = TestServer(app)
+    await server.start_server()
+
+    driver = LlamaCppDriver(_make_config(f"http://{server.host}:{server.port}"))
+    await driver.initialize()
+    try:
+        with pytest.raises(RuntimeError, match=str(int(HTTPStatus.FOUND))):
+            await driver.verify_upstream_kind()
+        assert redirect_target_hits == []
+    finally:
+        await driver.cleanup()
+        await server.close()
+
+
+@pytest.mark.parametrize(
+    ("entries", "unexpected_owner"),
+    [
+        (
+            [{"id": "gemma4:latest", "object": "model", "owned_by": "library"}],
+            "library",
+        ),
+        (
+            [
+                {"id": "gemma4-e4b-q4km", "object": "model", "owned_by": "llamacpp"},
+                {"id": "gemma4:latest", "object": "model", "owned_by": "library"},
+            ],
+            "library",
+        ),
+    ],
+)
+@pytest.mark.asyncio
+async def test_verify_upstream_kind_raises_when_owned_by_is_not_llamacpp(
+    entries: list[dict[str, Any]],
+    unexpected_owner: str,
+) -> None:
+    """Any /v1/models entry with owned_by != 'llamacpp' fails naming backend, URL, and owners."""
+
+    async def models_handler(request: web.Request) -> web.Response:
+        return web.json_response({"object": "list", "data": entries})
+
+    app = web.Application()
+    app.router.add_get("/v1/models", models_handler)
+    server = TestServer(app)
+    await server.start_server()
+
+    service_url = f"http://{server.host}:{server.port}"
+    driver = LlamaCppDriver(_make_config(service_url))
+    await driver.initialize()
+    try:
+        with pytest.raises(RuntimeError) as exc_info:
+            await driver.verify_upstream_kind()
+        message = str(exc_info.value)
+        assert "LLM_BACKEND=llamacpp" in message
+        assert service_url in message
+        assert unexpected_owner in message
+    finally:
+        await driver.cleanup()
+        await server.close()
+
+
+@pytest.mark.asyncio
+async def test_verify_upstream_kind_raises_on_empty_data_list() -> None:
+    """An empty /v1/models data list cannot prove llama-server identity and must fail."""
+
+    async def empty_models_handler(request: web.Request) -> web.Response:
+        return web.json_response({"object": "list", "data": []})
+
+    app = web.Application()
+    app.router.add_get("/v1/models", empty_models_handler)
+    server = TestServer(app)
+    await server.start_server()
+
+    driver = LlamaCppDriver(_make_config(f"http://{server.host}:{server.port}"))
+    await driver.initialize()
+    try:
+        with pytest.raises(RuntimeError):
+            await driver.verify_upstream_kind()
+    finally:
+        await driver.cleanup()
+        await server.close()
+
+
+@pytest.mark.parametrize(
+    "status",
+    [
+        HTTPStatus.NOT_FOUND,
+        HTTPStatus.SERVICE_UNAVAILABLE,
+    ],
+)
+@pytest.mark.asyncio
+async def test_verify_upstream_kind_raises_on_non_2xx_status(
+    status: HTTPStatus,
+) -> None:
+    """Non-2xx /v1/models status raises RuntimeError including the HTTP status code."""
+
+    async def error_handler(request: web.Request) -> web.Response:
+        return web.json_response(
+            {"error": {"message": "upstream error"}},
+            status=int(status),
+        )
+
+    app = web.Application()
+    app.router.add_get("/v1/models", error_handler)
+    server = TestServer(app)
+    await server.start_server()
+
+    driver = LlamaCppDriver(_make_config(f"http://{server.host}:{server.port}"))
+    await driver.initialize()
+    try:
+        with pytest.raises(RuntimeError, match=str(int(status))):
+            await driver.verify_upstream_kind()
     finally:
         await driver.cleanup()
         await server.close()

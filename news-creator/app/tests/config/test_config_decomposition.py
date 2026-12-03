@@ -27,6 +27,7 @@ class TestLLMConfig:
         config = LLMConfig(
             service_url="http://localhost:11435",
             model_name="gemma4-e4b-q4km",
+            backend="ollama",
             timeout_seconds=300,
         )
 
@@ -44,6 +45,7 @@ class TestLLMConfig:
         config = LLMConfig(
             service_url="http://localhost:11435",
             model_name="gemma4-e4b-q4km",
+            backend="ollama",
             timeout_seconds=timeout_seconds,
             keep_alive="24h",
             keep_alive_8k="24h",
@@ -75,6 +77,7 @@ class TestLLMConfig:
         config = LLMConfig(
             service_url="http://localhost:11435",
             model_name="gemma4-e4b-q4km",
+            backend="ollama",
             timeout_seconds=300,
             keep_alive="24h",
             keep_alive_8k="24h",
@@ -110,6 +113,7 @@ class TestLLMConfig:
         config = LLMConfig(
             service_url="http://localhost:11435",
             model_name="gemma4-e4b-q4km",
+            backend="ollama",
         )
 
         assert config.get_options()["num_gpu"] == default_num_gpu

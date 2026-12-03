@@ -676,6 +676,9 @@ async def test_dependency_container_drivers_send_resolved_inference_token(
 
     container = main_module.DependencyContainer()
     gateway = container.ollama_gateway
+    monkeypatch.setattr(
+        gateway.driver, "verify_upstream_kind", AsyncMock(), raising=False
+    )
     await gateway.initialize()
     try:
         expected = "Bearer container-wired-token"

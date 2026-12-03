@@ -83,6 +83,9 @@ async def test_gateway_disables_oom_fallback_and_logs_for_llamacpp(
 
     with caplog.at_level(logging.INFO):
         gateway = OllamaGateway(config)
+        monkeypatch.setattr(
+            gateway.driver, "verify_upstream_kind", AsyncMock(), raising=False
+        )
         await gateway.initialize()
         await gateway.cleanup()
 
@@ -305,8 +308,23 @@ async def test_gateway_propagates_context_length_exceeded_without_swallowing(
             status=int(HTTPStatus.BAD_REQUEST),
         )
 
+    async def models_handler(request: web.Request) -> web.Response:
+        return web.json_response(
+            {
+                "object": "list",
+                "data": [
+                    {
+                        "id": "gemma4-e4b-q4km",
+                        "object": "model",
+                        "owned_by": "llamacpp",
+                    }
+                ],
+            }
+        )
+
     stub_app = web.Application()
     stub_app.router.add_post("/v1/completions", overflow_handler)
+    stub_app.router.add_get("/v1/models", models_handler)
     server = TestServer(stub_app)
     await server.start_server()
 
@@ -321,6 +339,254 @@ async def test_gateway_propagates_context_length_exceeded_without_swallowing(
     try:
         with pytest.raises(llamacpp_driver_mod.ContextLengthExceededError):
             await gateway.generate(RAW_GEMMA_PROMPT)
+    finally:
+        await gateway.cleanup()
+        await server.close()
+
+
+async def _start_ollama_shaped_stub() -> tuple[TestServer, list[str]]:
+    """Start a stub matching Ollama (/v1/models owned_by 'library', /api/tags 200)."""
+    hits: list[str] = []
+
+    async def models_handler(request: web.Request) -> web.Response:
+        hits.append(request.path)
+        return web.json_response(
+            {
+                "object": "list",
+                "data": [
+                    {
+                        "id": "gemma4-e4b-q4km:latest",
+                        "object": "model",
+                        "owned_by": "library",
+                    }
+                ],
+            }
+        )
+
+    async def tags_handler(request: web.Request) -> web.Response:
+        hits.append(request.path)
+        return web.json_response({"models": [{"name": "gemma4-e4b-q4km:latest"}]})
+
+    stub_app = web.Application()
+    stub_app.router.add_get("/v1/models", models_handler)
+    stub_app.router.add_get("/api/tags", tags_handler)
+    server = TestServer(stub_app)
+    await server.start_server()
+    return server, hits
+
+
+async def _start_llamacpp_shaped_stub() -> tuple[TestServer, list[str]]:
+    """Start a stub matching llama-server (/v1/models owned_by 'llamacpp', /api/tags 404)."""
+    hits: list[str] = []
+
+    async def models_handler(request: web.Request) -> web.Response:
+        hits.append(request.path)
+        return web.json_response(
+            {
+                "object": "list",
+                "data": [
+                    {
+                        "id": "gemma4-e4b-q4km",
+                        "object": "model",
+                        "owned_by": "llamacpp",
+                    }
+                ],
+            }
+        )
+
+    async def tags_handler(request: web.Request) -> web.Response:
+        hits.append(request.path)
+        return web.json_response(
+            {"error": {"code": 404, "message": "File Not Found"}},
+            status=int(HTTPStatus.NOT_FOUND),
+        )
+
+    stub_app = web.Application()
+    stub_app.router.add_get("/v1/models", models_handler)
+    stub_app.router.add_get("/api/tags", tags_handler)
+    server = TestServer(stub_app)
+    await server.start_server()
+    return server, hits
+
+
+@pytest.mark.parametrize("backend", ["ollama", "llamacpp"])
+@pytest.mark.asyncio
+async def test_gateway_initialize_verifies_upstream_once_after_drivers_and_logs(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    backend: str,
+) -> None:
+    """initialize() runs verify_upstream_kind() once after both drivers init and logs INFO."""
+    config = _build_config(monkeypatch, backend=backend)
+    gateway = OllamaGateway(config)
+
+    events: list[str] = []
+
+    async def fake_driver_init() -> None:
+        events.append("driver.initialize")
+
+    async def fake_stream_init() -> None:
+        events.append("stream_driver.initialize")
+
+    async def fake_verify() -> None:
+        events.append("driver.verify_upstream_kind")
+
+    monkeypatch.setattr(gateway.driver, "initialize", fake_driver_init)
+    monkeypatch.setattr(gateway.stream_driver, "initialize", fake_stream_init)
+    monkeypatch.setattr(
+        gateway.driver, "verify_upstream_kind", fake_verify, raising=False
+    )
+
+    with caplog.at_level(logging.INFO):
+        await gateway.initialize()
+
+    assert events.count("driver.verify_upstream_kind") == 1
+    assert set(events[:2]) == {"driver.initialize", "stream_driver.initialize"}
+    assert events[2] == "driver.verify_upstream_kind"
+
+    info_messages = [
+        record.getMessage().lower()
+        for record in caplog.records
+        if record.levelno == logging.INFO
+    ]
+    assert any("upstream" in msg and backend in msg for msg in info_messages), (
+        f"Expected INFO log containing 'upstream' and {backend!r}, got: {info_messages}"
+    )
+
+
+@pytest.mark.parametrize("backend", ["ollama", "llamacpp"])
+@pytest.mark.asyncio
+async def test_gateway_initialize_propagates_verify_error_unchanged_without_retry(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    backend: str,
+) -> None:
+    """initialize() propagates verify_upstream_kind() exceptions unchanged and does not retry."""
+    config = _build_config(monkeypatch, backend=backend)
+    gateway = OllamaGateway(config)
+
+    sentinel = RuntimeError("upstream kind mismatch sentinel")
+    verify_mock = AsyncMock(side_effect=sentinel)
+    monkeypatch.setattr(
+        gateway.driver, "verify_upstream_kind", verify_mock, raising=False
+    )
+
+    try:
+        with (
+            caplog.at_level(logging.INFO),
+            pytest.raises(RuntimeError) as exc_info,
+        ):
+            await gateway.initialize()
+
+        assert exc_info.value is sentinel
+        assert verify_mock.await_count == 1
+        info_messages = [
+            record.getMessage().lower()
+            for record in caplog.records
+            if record.levelno == logging.INFO
+        ]
+        assert not any("upstream" in msg and backend in msg for msg in info_messages)
+    finally:
+        await gateway.cleanup()
+
+
+@pytest.mark.asyncio
+async def test_gateway_initialize_fails_in_llamacpp_mode_against_ollama_stub(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """End-to-end: LLM_BACKEND=llamacpp against an Ollama-shaped stub fails initialize()."""
+    server, _hits = await _start_ollama_shaped_stub()
+    config = _build_config(
+        monkeypatch,
+        backend="llamacpp",
+        service_url=f"http://{server.host}:{server.port}",
+    )
+    gateway = OllamaGateway(config)
+    try:
+        with pytest.raises(RuntimeError) as exc_info:
+            await gateway.initialize()
+        message = str(exc_info.value)
+        assert "LLM_BACKEND=llamacpp" in message
+        assert "library" in message
+    finally:
+        await gateway.cleanup()
+        await server.close()
+
+
+@pytest.mark.asyncio
+async def test_gateway_initialize_fails_in_ollama_mode_against_llamacpp_stub(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """End-to-end: LLM_BACKEND=ollama against a llama-server-shaped stub fails initialize()."""
+    server, _hits = await _start_llamacpp_shaped_stub()
+    config = _build_config(
+        monkeypatch,
+        backend="ollama",
+        service_url=f"http://{server.host}:{server.port}",
+    )
+    gateway = OllamaGateway(config)
+    try:
+        with pytest.raises(RuntimeError) as exc_info:
+            await gateway.initialize()
+        message = str(exc_info.value)
+        assert "LLM_BACKEND=ollama" in message
+        assert "/api/tags" in message
+    finally:
+        await gateway.cleanup()
+        await server.close()
+
+
+@pytest.mark.asyncio
+async def test_gateway_initialize_succeeds_in_llamacpp_mode_against_llamacpp_stub(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """End-to-end: LLM_BACKEND=llamacpp against a llama-server-shaped stub succeeds."""
+    server, hits = await _start_llamacpp_shaped_stub()
+    config = _build_config(
+        monkeypatch,
+        backend="llamacpp",
+        service_url=f"http://{server.host}:{server.port}",
+    )
+    gateway = OllamaGateway(config)
+    try:
+        with caplog.at_level(logging.INFO):
+            await gateway.initialize()
+        assert hits == ["/v1/models"]
+        info_messages = [
+            record.getMessage().lower()
+            for record in caplog.records
+            if record.levelno == logging.INFO
+        ]
+        assert any("upstream" in msg and "llamacpp" in msg for msg in info_messages)
+    finally:
+        await gateway.cleanup()
+        await server.close()
+
+
+@pytest.mark.asyncio
+async def test_gateway_initialize_succeeds_in_ollama_mode_against_ollama_stub(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """End-to-end: LLM_BACKEND=ollama against an Ollama-shaped stub succeeds."""
+    server, hits = await _start_ollama_shaped_stub()
+    config = _build_config(
+        monkeypatch,
+        backend="ollama",
+        service_url=f"http://{server.host}:{server.port}",
+    )
+    gateway = OllamaGateway(config)
+    try:
+        with caplog.at_level(logging.INFO):
+            await gateway.initialize()
+        assert hits == ["/api/tags"]
+        info_messages = [
+            record.getMessage().lower()
+            for record in caplog.records
+            if record.levelno == logging.INFO
+        ]
+        assert any("upstream" in msg and "ollama" in msg for msg in info_messages)
     finally:
         await gateway.cleanup()
         await server.close()

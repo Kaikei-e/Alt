@@ -1,6 +1,7 @@
 """Tests for LLM_BACKEND configuration validation and startup logging (ADR-001066)."""
 
 import logging
+from typing import Any
 
 import pytest
 
@@ -10,18 +11,40 @@ from news_creator.config.llm_config import LLMConfig
 pytestmark = pytest.mark.usefixtures("dummy_redis_password_file")
 
 
-def test_llm_backend_defaults_to_ollama_when_unset(
+def test_llm_backend_raises_when_unset(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """When LLM_BACKEND is unset, both LLMConfig and NewsCreatorConfig default to 'ollama'."""
+    """Unset LLM_BACKEND must fail fast with ValueError naming LLM_BACKEND."""
     monkeypatch.delenv("LLM_BACKEND", raising=False)
 
-    llm_config = LLMConfig.from_env()
-    config = NewsCreatorConfig()
+    with pytest.raises(ValueError, match="LLM_BACKEND"):
+        LLMConfig.from_env()
 
-    assert llm_config.backend == "ollama"
-    assert config.llm.backend == "ollama"
-    assert config.llm_backend == "ollama"
+    with pytest.raises(ValueError, match="LLM_BACKEND"):
+        NewsCreatorConfig()
+
+
+def test_llm_backend_raises_when_empty(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Empty LLM_BACKEND must fail fast with ValueError naming LLM_BACKEND."""
+    monkeypatch.setenv("LLM_BACKEND", "")
+
+    with pytest.raises(ValueError, match="LLM_BACKEND"):
+        LLMConfig.from_env()
+
+    with pytest.raises(ValueError, match="LLM_BACKEND"):
+        NewsCreatorConfig()
+
+
+def test_llm_config_requires_explicit_backend_argument() -> None:
+    """LLMConfig must not carry an implicit dataclass default for backend."""
+    llm_config_cls: Any = LLMConfig
+    with pytest.raises(TypeError, match="backend"):
+        llm_config_cls(
+            service_url="http://localhost:11435",
+            model_name="gemma4-e4b-q4km",
+        )
 
 
 @pytest.mark.parametrize("backend", ["ollama", "llamacpp"])
@@ -68,7 +91,6 @@ def test_llm_backend_rejects_invalid_values_at_config_load(
 @pytest.mark.parametrize(
     ("env_value", "expected_backend"),
     [
-        (None, "ollama"),
         ("ollama", "ollama"),
         ("llamacpp", "llamacpp"),
     ],
@@ -76,14 +98,11 @@ def test_llm_backend_rejects_invalid_values_at_config_load(
 def test_llm_backend_logs_selected_backend_at_startup(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
-    env_value: str | None,
+    env_value: str,
     expected_backend: str,
 ) -> None:
     """Startup config initialization must log llm_backend=<value> at INFO level."""
-    if env_value is None:
-        monkeypatch.delenv("LLM_BACKEND", raising=False)
-    else:
-        monkeypatch.setenv("LLM_BACKEND", env_value)
+    monkeypatch.setenv("LLM_BACKEND", env_value)
 
     with caplog.at_level(logging.INFO):
         NewsCreatorConfig()

@@ -16,10 +16,10 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import aiohttp
 import pytest
-from news_creator.driver.llamacpp_driver import ContextLengthExceededError
-from news_creator.driver.llamacpp_stream_driver import LlamaCppStreamDriver
 
 from news_creator.config.config import NewsCreatorConfig
+from news_creator.driver.llamacpp_driver import ContextLengthExceededError
+from news_creator.driver.llamacpp_stream_driver import LlamaCppStreamDriver
 
 pytestmark = pytest.mark.usefixtures("dummy_redis_password_file")
 
@@ -863,6 +863,12 @@ class TestChatGenerate:
             "enable_thinking": think_value
         }
         assert "think" not in captured["json"]
+        # Gemma 4 grammars on llama.cpp still open a thought channel unless the
+        # reasoning budget is zero, so disabling thinking must also zero it.
+        if think_value:
+            assert "thinking_budget_tokens" not in captured["json"]
+        else:
+            assert captured["json"]["thinking_budget_tokens"] == 0
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("think_override", [None, True])
@@ -907,6 +913,7 @@ class TestChatGenerate:
         assert response_format["json_schema"]["name"]
         assert response_format["json_schema"]["schema"] == schema
         assert sent["chat_template_kwargs"] == {"enable_thinking": False}
+        assert sent["thinking_budget_tokens"] == 0
 
     @pytest.mark.asyncio
     async def test_maps_reasoning_content_to_message_thinking(
@@ -1196,6 +1203,7 @@ class TestChatStream:
         assert sent["stream"] is True
         assert sent["stream_options"] == {"include_usage": True}
         assert sent["chat_template_kwargs"] == {"enable_thinking": False}
+        assert sent["thinking_budget_tokens"] == 0
         assert "think" not in sent
         assert "prompt" not in sent
         assert "raw" not in sent
@@ -1251,6 +1259,7 @@ class TestChatStream:
         ]
 
         assert captured["json"]["chat_template_kwargs"] == {"enable_thinking": False}
+        assert captured["json"]["thinking_budget_tokens"] == 0
         assert "think" not in captured["json"]
 
     @pytest.mark.asyncio
@@ -1485,6 +1494,7 @@ class TestChatStream:
         assert sent["response_format"]["json_schema"]["name"]
         assert sent["response_format"]["json_schema"]["schema"] == schema
         assert sent["chat_template_kwargs"] == {"enable_thinking": False}
+        assert sent["thinking_budget_tokens"] == 0
         assert "format" not in sent
         assert FORBIDDEN_OLLAMA_KEYS.isdisjoint(sent.keys())
 
