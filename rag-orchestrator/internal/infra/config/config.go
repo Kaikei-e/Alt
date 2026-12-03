@@ -102,10 +102,14 @@ const (
 	// the whole article.
 	defaultArticleContextTokens = 1800
 
-	// promptBudgetSafetyMargin must match usecase.PromptBudgetSafetyMargin so
-	// startup validation refuses context windows that leave zero prompt budget.
+	// promptBudgetSafetyMargin and correctiveRetryMaxTokens mirror internal/domain
+	// (infra cannot import domain); config_test pins them against drift.
 	promptBudgetSafetyMargin = 1024
 )
+
+func correctiveRetryMaxTokens(base int) int {
+	return base + max(256, base/2)
+}
 
 // Cache defaults.
 const (
@@ -677,11 +681,12 @@ func loadLLMNumCtx(ragMaxTokens, morningLetterMaxTokens int) int {
 	if err != nil || numCtx <= 0 {
 		panic(fmt.Sprintf("config: LLM_NUM_CTX must be a positive integer, got %q", raw))
 	}
-	maxOutput := max(ragMaxTokens, morningLetterMaxTokens)
+	retryMax := correctiveRetryMaxTokens(ragMaxTokens)
+	maxOutput := max(retryMax, morningLetterMaxTokens)
 	minCtx := maxOutput + promptBudgetSafetyMargin
 	if numCtx <= minCtx {
-		panic(fmt.Sprintf("config: LLM_NUM_CTX (%d) must exceed max output tokens (%d) + safety margin (%d) = %d",
-			numCtx, maxOutput, promptBudgetSafetyMargin, minCtx))
+		panic(fmt.Sprintf("config: LLM_NUM_CTX (%d) must exceed max(correctiveRetryMaxTokens(RAG_DEFAULT_MAX_TOKENS=%d)=%d, MORNING_LETTER_MAX_TOKENS=%d) + safety margin (%d) = %d",
+			numCtx, ragMaxTokens, retryMax, morningLetterMaxTokens, promptBudgetSafetyMargin, minCtx))
 	}
 	return numCtx
 }

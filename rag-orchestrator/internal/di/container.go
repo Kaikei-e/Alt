@@ -145,7 +145,8 @@ func NewApplicationComponents(cfg *config.Config, pool *pgxpool.Pool, log *slog.
 		slog.Int("rag_max_tokens", cfg.RAG.MaxTokens),
 		slog.Int("morning_letter_max_tokens", cfg.RAG.MorningLetterMaxTokens),
 		slog.Int("rag_prompt_budget", promptBudgetCfg.ContextWindow-cfg.RAG.MaxTokens-usecase.PromptBudgetSafetyMargin),
-		slog.Int("morning_letter_prompt_budget", promptBudgetCfg.ContextWindow-cfg.RAG.MorningLetterMaxTokens-usecase.PromptBudgetSafetyMargin))
+		slog.Int("morning_letter_prompt_budget", promptBudgetCfg.ContextWindow-cfg.RAG.MorningLetterMaxTokens-usecase.PromptBudgetSafetyMargin),
+		slog.Int("corrective_retry_prompt_budget", promptBudgetCfg.ContextWindow-domain.CorrectiveRetryMaxTokens(cfg.RAG.MaxTokens)-usecase.PromptBudgetSafetyMargin))
 
 	// Domain services
 	hasher := domain.NewSourceHashPolicy()

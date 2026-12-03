@@ -13,9 +13,9 @@ import (
 )
 
 const (
-	// PromptBudgetSafetyMargin reserves headroom for tokenizer variance
-	// between the conservative estimator and the model's real BPE tokenizer.
-	PromptBudgetSafetyMargin = 1024
+	// PromptBudgetSafetyMargin aliases domain.PromptBudgetSafetyMargin for
+	// package-local callers and tests.
+	PromptBudgetSafetyMargin = domain.PromptBudgetSafetyMargin
 
 	// messageFramingTokens approximates per-message chat template overhead.
 	messageFramingTokens = 12
@@ -125,10 +125,10 @@ func (c *BudgetedLLMClient) enforceBudget(
 	if numPredict <= 0 {
 		numPredict = c.cfg.DefaultNumPredict
 	}
-	budget := c.cfg.ContextWindow - numPredict - PromptBudgetSafetyMargin
+	budget := c.cfg.ContextWindow - numPredict - domain.PromptBudgetSafetyMargin
 	if budget <= 0 {
 		return nil, fmt.Errorf("%w: budget=%d context_window=%d num_predict=%d safety_margin=%d",
-			ErrPromptBudgetExceeded, budget, c.cfg.ContextWindow, numPredict, PromptBudgetSafetyMargin)
+			ErrPromptBudgetExceeded, budget, c.cfg.ContextWindow, numPredict, domain.PromptBudgetSafetyMargin)
 	}
 
 	toolTokens := estimateToolDefinitionsTokens(tools)
@@ -238,7 +238,7 @@ func (c *BudgetedLLMClient) enforceBudget(
 		slog.Int("budget_tokens", budget),
 		slog.Int("num_predict", numPredict),
 		slog.Int("context_window", c.cfg.ContextWindow),
-		slog.Int("safety_margin", PromptBudgetSafetyMargin),
+		slog.Int("safety_margin", domain.PromptBudgetSafetyMargin),
 		slog.Int("history_dropped", stats.historyDropped),
 		slog.Int("tool_results_truncated", stats.toolResultsTruncated),
 		slog.Int("tool_groups_dropped", stats.toolGroupsDropped),
