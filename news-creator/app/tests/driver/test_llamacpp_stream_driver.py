@@ -808,10 +808,17 @@ class TestChatGenerate:
         assert result["total_duration"] == expected_total_ns
 
     @pytest.mark.asyncio
-    async def test_omits_chat_template_kwargs_when_think_absent(
-        self, driver: LlamaCppStreamDriver
+    @pytest.mark.parametrize(
+        "think_fields",
+        [
+            pytest.param({}, id="absent"),
+            pytest.param({"think": None}, id="none"),
+        ],
+    )
+    async def test_omits_thinking_fields_when_think_absent_or_none(
+        self, driver: LlamaCppStreamDriver, think_fields: dict[str, Any]
     ) -> None:
-        """When think is absent (and no schema), chat_template_kwargs is omitted."""
+        """Non-streaming chat without think (or think=None) omits thinking fields."""
         upstream_body = {
             "model": TEST_MODEL,
             "choices": [
@@ -825,12 +832,17 @@ class TestChatGenerate:
         session, captured = _make_mock_session(json_body=upstream_body)
         driver.session = session
 
-        await driver.chat_generate(
-            {"model": TEST_MODEL, "messages": [{"role": "user", "content": "hi"}]}
-        )
+        payload: dict[str, Any] = {
+            "model": TEST_MODEL,
+            "messages": [{"role": "user", "content": "hi"}],
+            **think_fields,
+        }
+        await driver.chat_generate(payload)
 
-        assert "chat_template_kwargs" not in captured["json"]
-        assert "think" not in captured["json"]
+        sent = captured["json"]
+        assert "chat_template_kwargs" not in sent
+        assert "thinking_budget_tokens" not in sent
+        assert "think" not in sent
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("think_value", [False, True])
@@ -871,11 +883,17 @@ class TestChatGenerate:
             assert captured["json"]["thinking_budget_tokens"] == 0
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("think_override", [None, True])
-    async def test_maps_format_json_schema_to_response_format_and_disables_thinking(
-        self, driver: LlamaCppStreamDriver, think_override: bool | None
+    @pytest.mark.parametrize(
+        "think_fields",
+        [
+            pytest.param({}, id="absent"),
+            pytest.param({"think": None}, id="none"),
+        ],
+    )
+    async def test_maps_format_json_schema_without_forcing_thinking_off(
+        self, driver: LlamaCppStreamDriver, think_fields: dict[str, Any]
     ) -> None:
-        """JSON schema format maps to response_format and forces enable_thinking=False."""
+        """JSON schema format maps to response_format without forcing thinking off."""
         schema = {
             "type": "object",
             "properties": {"intent": {"type": "string"}},
@@ -898,9 +916,8 @@ class TestChatGenerate:
             "model": TEST_MODEL,
             "messages": [{"role": "user", "content": "classify"}],
             "format": schema,
+            **think_fields,
         }
-        if think_override is not None:
-            payload["think"] = think_override
 
         await driver.chat_generate(payload)
 
@@ -912,8 +929,84 @@ class TestChatGenerate:
         assert isinstance(response_format["json_schema"]["name"], str)
         assert response_format["json_schema"]["name"]
         assert response_format["json_schema"]["schema"] == schema
-        assert sent["chat_template_kwargs"] == {"enable_thinking": False}
-        assert sent["thinking_budget_tokens"] == 0
+        assert "chat_template_kwargs" not in sent
+        assert "thinking_budget_tokens" not in sent
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("think_value", [False, True])
+    async def test_maps_format_json_schema_and_respects_explicit_think(
+        self, driver: LlamaCppStreamDriver, think_value: bool
+    ) -> None:
+        """JSON schema format forwards explicit think=True/False like plain chat."""
+        schema = {
+            "type": "object",
+            "properties": {"intent": {"type": "string"}},
+            "required": ["intent"],
+        }
+        upstream_body = {
+            "model": TEST_MODEL,
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {"role": "assistant", "content": '{"intent":"summary"}'},
+                    "finish_reason": "stop",
+                }
+            ],
+        }
+        session, captured = _make_mock_session(json_body=upstream_body)
+        driver.session = session
+
+        await driver.chat_generate(
+            {
+                "model": TEST_MODEL,
+                "messages": [{"role": "user", "content": "classify"}],
+                "format": schema,
+                "think": think_value,
+            }
+        )
+
+        sent = captured["json"]
+        assert "format" not in sent
+        assert "think" not in sent
+        assert sent["response_format"]["type"] == "json_schema"
+        assert sent["response_format"]["json_schema"]["schema"] == schema
+        assert sent["chat_template_kwargs"] == {"enable_thinking": think_value}
+        if think_value:
+            assert "thinking_budget_tokens" not in sent
+        else:
+            assert sent["thinking_budget_tokens"] == 0
+
+    @pytest.mark.asyncio
+    async def test_maps_format_json_object_without_forcing_thinking_off(
+        self, driver: LlamaCppStreamDriver
+    ) -> None:
+        """String format='json' maps to json_object without forcing thinking off."""
+        upstream_body = {
+            "model": TEST_MODEL,
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {"role": "assistant", "content": '{"ok":true}'},
+                    "finish_reason": "stop",
+                }
+            ],
+        }
+        session, captured = _make_mock_session(json_body=upstream_body)
+        driver.session = session
+
+        await driver.chat_generate(
+            {
+                "model": TEST_MODEL,
+                "messages": [{"role": "user", "content": "return json"}],
+                "format": "json",
+            }
+        )
+
+        sent = captured["json"]
+        assert "format" not in sent
+        assert sent["response_format"] == {"type": "json_object"}
+        assert "chat_template_kwargs" not in sent
+        assert "thinking_budget_tokens" not in sent
 
     @pytest.mark.asyncio
     async def test_maps_reasoning_content_to_message_thinking(
@@ -1225,10 +1318,19 @@ class TestChatStream:
         assert final["total_duration"] == expected_total_ns
 
     @pytest.mark.asyncio
-    async def test_forces_thinking_off_even_if_payload_sets_think_true(
-        self, driver: LlamaCppStreamDriver
+    @pytest.mark.parametrize(
+        "think_fields",
+        [
+            pytest.param({}, id="absent"),
+            pytest.param({"think": None}, id="none"),
+            pytest.param({"think": False}, id="false"),
+            pytest.param({"think": True}, id="true"),
+        ],
+    )
+    async def test_forces_thinking_off_regardless_of_think_value(
+        self, driver: LlamaCppStreamDriver, think_fields: dict[str, Any]
     ) -> None:
-        """chat_stream preserves OllamaStreamDriver's forced thinking-off policy."""
+        """chat_stream always disables thinking regardless of payload think value."""
         sse_lines: list[bytes | Exception] = [
             _sse_data(
                 {
@@ -1247,16 +1349,12 @@ class TestChatStream:
         session, captured = _make_mock_session(stream_items=sse_lines)
         driver.session = session
 
-        _ = [
-            chunk
-            async for chunk in driver.chat_stream(
-                {
-                    "model": TEST_MODEL,
-                    "messages": [{"role": "user", "content": "hi"}],
-                    "think": True,
-                }
-            )
-        ]
+        payload: dict[str, Any] = {
+            "model": TEST_MODEL,
+            "messages": [{"role": "user", "content": "hi"}],
+            **think_fields,
+        }
+        _ = [chunk async for chunk in driver.chat_stream(payload)]
 
         assert captured["json"]["chat_template_kwargs"] == {"enable_thinking": False}
         assert captured["json"]["thinking_budget_tokens"] == 0
