@@ -83,7 +83,7 @@ const STAGE_CSS = `html, body {
 	background: transparent;
 }
 .browser-window, .phone-frame {
-	box-shadow: 0 18px 36px -18px rgba(46, 40, 31, 0.35);
+	box-shadow: 0 18px 36px -18px rgba(0, 0, 0, 0.22);
 }`;
 
 const HERO_CSS = `html, body {
@@ -95,21 +95,21 @@ const HERO_CSS = `html, body {
 }
 body {
 	position: relative;
-	background: radial-gradient(120% 90% at 28% 12%, #f4f1ea 0%, #e8e3d9 55%, #ddd6ca 100%);
+	background: #faf9f7;
 }
 .hero-browser {
 	position: absolute;
 	left: 70px;
 	top: 80px;
 	box-shadow:
-		0 34px 70px -24px rgba(46, 40, 31, 0.40),
-		0 14px 28px -14px rgba(46, 40, 31, 0.28);
+		0 34px 70px -24px rgba(0, 0, 0, 0.26),
+		0 14px 28px -14px rgba(0, 0, 0, 0.18);
 }
 .hero-phone {
 	position: absolute;
 	right: 90px;
 	bottom: 60px;
-	box-shadow: 0 30px 60px -20px rgba(46, 40, 31, 0.55);
+	box-shadow: 0 30px 60px -20px rgba(0, 0, 0, 0.36);
 }`;
 
 const DESKTOP_FRAMES = [

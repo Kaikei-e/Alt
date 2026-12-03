@@ -2,15 +2,15 @@ const FRAME_BASE_CSS = `* { box-sizing: border-box; }
 .browser-window {
 	display: inline-block;
 	border-radius: 12px;
-	border: 1px solid rgba(40, 35, 28, 0.16);
+	border: 1px solid #c8c8c8;
 	overflow: hidden;
 	background: #faf9f7;
 }
 .title-bar {
 	position: relative;
 	height: 40px;
-	background: linear-gradient(180deg, #efedea 0%, #e7e4de 100%);
-	border-bottom: 1px solid #d6d2cb;
+	background: #f5f4f1;
+	border-bottom: 1px solid #c8c8c8;
 	display: flex;
 	align-items: center;
 	padding: 0 16px;
@@ -24,19 +24,19 @@ const FRAME_BASE_CSS = `* { box-sizing: border-box; }
 	width: 11px;
 	height: 11px;
 	border-radius: 50%;
-	background: #cfcac1;
+	background: #c8c8c8;
 }
 .address-pill {
 	position: absolute;
 	left: 50%;
 	transform: translateX(-50%);
 	background: #faf9f7;
-	border: 1px solid #d6d2cb;
+	border: 1px solid #c8c8c8;
 	border-radius: 7px;
 	font-family: "IBM Plex Mono", monospace;
 	font-size: 12px;
 	line-height: 1.4;
-	color: #5a564f;
+	color: #666666;
 	padding: 3px 28px;
 	letter-spacing: 0.01em;
 	white-space: nowrap;
@@ -47,7 +47,7 @@ const FRAME_BASE_CSS = `* { box-sizing: border-box; }
 }
 .phone-frame {
 	display: inline-block;
-	background: #26231f;
+	background: #1a1a1a;
 }
 .phone-frame img {
 	display: block;
