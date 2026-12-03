@@ -122,15 +122,20 @@ export const SWIPE_EXPECTED_TITLES = SWIPE_DECK_ITEMS[1]
 
 /**
  * Generates an edge-to-edge abstract geometric SVG cover in the Alt-Paper palette:
- * #faf9f7 paper, #2f4f4f slate, #8b2e2e oxblood accent, and warm greys.
+ * #faf9f7 paper, #2f4f4f slate, #8c1d1d oxblood accent, and neutral greys.
  */
 const COVER_INK = "#2f4f4f";
-const COVER_WINE = "#8b2e2e";
+const COVER_NAVY = "#1e3a5f";
+const COVER_CHARCOAL = "#333333";
+const COVER_WINE = "#8c1d1d";
 const COVER_PAPER = "#faf9f7";
-const COVER_SAND = "#ebe7df";
-const COVER_TAUPE = "#8a8273";
+const COVER_SURFACE = "#f5f4f1";
+const COVER_BORDER = "#c8c8c8";
+const COVER_GREY = "#696969";
+const COVER_TERTIARY = "#808080";
+const COVER_ASH = "#999999";
 
-function svgCover(body: string, background = COVER_SAND): string {
+function svgCover(body: string, background = COVER_SURFACE): string {
 	return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 480" width="800" height="480" preserveAspectRatio="xMidYMid slice">
   <rect width="800" height="480" fill="${background}"/>
 ${body}
@@ -139,59 +144,59 @@ ${body}
 
 function columnsCover(accentShift: number): string {
 	return svgCover(`  <rect x="0" y="0" width="276" height="480" fill="${COVER_INK}"/>
-  <rect x="276" y="0" width="524" height="22" fill="#d0c8bb"/>
-  <circle cx="${505 + accentShift}" cy="240" r="168" fill="${COVER_WINE}" opacity="0.92"/>
-  <circle cx="348" cy="184" r="102" fill="${COVER_PAPER}" opacity="0.88"/>
-  <rect x="276" y="318" width="440" height="14" fill="${COVER_TAUPE}"/>
-  <rect x="276" y="350" width="310" height="7" fill="${COVER_INK}" opacity="0.78"/>
-  <line x1="64" y1="60" x2="220" y2="420" stroke="${COVER_PAPER}" stroke-width="3" opacity="0.5"/>
+  <rect x="276" y="0" width="524" height="22" fill="${COVER_BORDER}"/>
+  <circle cx="${505 + accentShift}" cy="240" r="168" fill="${COVER_WINE}"/>
+  <circle cx="348" cy="184" r="102" fill="${COVER_PAPER}"/>
+  <rect x="276" y="318" width="440" height="14" fill="${COVER_GREY}"/>
+  <rect x="276" y="350" width="310" height="7" fill="${COVER_CHARCOAL}"/>
+  <line x1="64" y1="60" x2="220" y2="420" stroke="${COVER_ASH}" stroke-width="3"/>
   <circle cx="144" cy="176" r="42" fill="none" stroke="${COVER_PAPER}" stroke-width="3"/>`);
 }
 
 function horizonCover(): string {
 	return svgCover(`  <rect x="0" y="0" width="800" height="200" fill="${COVER_INK}"/>
-  <circle cx="560" cy="200" r="150" fill="${COVER_WINE}" opacity="0.92"/>
-  <rect x="0" y="200" width="800" height="280" fill="${COVER_SAND}" opacity="0.9"/>
+  <circle cx="560" cy="200" r="150" fill="${COVER_WINE}"/>
+  <rect x="0" y="200" width="800" height="280" fill="${COVER_SURFACE}"/>
   <circle cx="560" cy="200" r="150" fill="none" stroke="${COVER_INK}" stroke-width="3"/>
-  <rect x="64" y="250" width="320" height="12" fill="${COVER_TAUPE}"/>
-  <rect x="64" y="282" width="240" height="7" fill="${COVER_INK}" opacity="0.78"/>
-  <rect x="64" y="304" width="280" height="7" fill="${COVER_INK}" opacity="0.5"/>
-  <circle cx="180" cy="96" r="34" fill="${COVER_PAPER}" opacity="0.9"/>`);
+  <rect x="64" y="250" width="320" height="12" fill="${COVER_GREY}"/>
+  <rect x="64" y="282" width="240" height="7" fill="${COVER_CHARCOAL}"/>
+  <rect x="64" y="304" width="280" height="7" fill="${COVER_TERTIARY}"/>
+  <circle cx="180" cy="96" r="34" fill="${COVER_PAPER}"/>`);
 }
 
 function barsCover(): string {
 	return svgCover(
 		`  <rect x="90" y="150" width="96" height="330" fill="${COVER_INK}"/>
-  <rect x="214" y="70" width="96" height="410" fill="${COVER_TAUPE}"/>
-  <rect x="338" y="220" width="96" height="260" fill="${COVER_WINE}" opacity="0.92"/>
-  <rect x="462" y="120" width="96" height="360" fill="${COVER_INK}" opacity="0.82"/>
+  <rect x="214" y="70" width="96" height="410" fill="${COVER_GREY}"/>
+  <rect x="338" y="220" width="96" height="260" fill="${COVER_WINE}"/>
+  <rect x="462" y="120" width="96" height="360" fill="${COVER_NAVY}"/>
   <circle cx="650" cy="150" r="80" fill="none" stroke="${COVER_INK}" stroke-width="4"/>
   <circle cx="650" cy="150" r="30" fill="${COVER_WINE}"/>
   <rect x="60" y="40" width="680" height="6" fill="${COVER_INK}"/>`,
-		"#e4ded3",
+		COVER_PAPER,
 	);
 }
 
 function diagonalCover(): string {
 	return svgCover(`  <polygon points="0,0 520,0 280,480 0,480" fill="${COVER_INK}"/>
-  <circle cx="400" cy="240" r="132" fill="${COVER_WINE}" opacity="0.92"/>
-  <circle cx="400" cy="240" r="62" fill="${COVER_PAPER}" opacity="0.9"/>
-  <rect x="560" y="96" width="180" height="10" fill="${COVER_TAUPE}"/>
-  <rect x="560" y="124" width="130" height="10" fill="${COVER_TAUPE}" opacity="0.7"/>
-  <rect x="560" y="152" width="160" height="10" fill="${COVER_TAUPE}" opacity="0.5"/>
-  <line x1="60" y1="420" x2="200" y2="60" stroke="${COVER_PAPER}" stroke-width="3" opacity="0.5"/>`);
+  <circle cx="400" cy="240" r="132" fill="${COVER_WINE}"/>
+  <circle cx="400" cy="240" r="62" fill="${COVER_PAPER}"/>
+  <rect x="560" y="96" width="180" height="10" fill="${COVER_GREY}"/>
+  <rect x="560" y="124" width="130" height="10" fill="${COVER_TERTIARY}"/>
+  <rect x="560" y="152" width="160" height="10" fill="${COVER_ASH}"/>
+  <line x1="60" y1="420" x2="200" y2="60" stroke="${COVER_ASH}" stroke-width="3"/>`);
 }
 
 function buildGeometricCoverSvg(variant: number): string {
 	switch (variant % 4) {
 		case 0:
-			return horizonCover();
+			return columnsCover((variant % 3) * 44);
 		case 2:
 			return barsCover();
 		case 3:
 			return diagonalCover();
 		default:
-			return columnsCover((variant % 3) * 44);
+			return horizonCover();
 	}
 }
 
