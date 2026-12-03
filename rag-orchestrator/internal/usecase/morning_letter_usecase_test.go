@@ -3,9 +3,11 @@ package usecase_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"rag-orchestrator/internal/domain"
 	"rag-orchestrator/internal/usecase"
+	"strings"
 	"testing"
 	"time"
 
@@ -621,4 +623,135 @@ func TestMorningLetterUsecase_Execute_UserScoping(t *testing.T) {
 	// Invalid UserID
 	_, err = uc.Execute(ctx, usecase.MorningLetterInput{Query: "test", UserID: "not-a-uuid"})
 	assert.ErrorIs(t, err, usecase.ErrInvalidUserID)
+}
+
+func TestMorningLetterUsecase_Execute_ContextLimitingCountsActualLength(t *testing.T) {
+	runMorningLetter := func(
+		t *testing.T,
+		maxTokens int,
+		maxPromptTokens int,
+		query string,
+		contexts []usecase.ContextItem,
+	) int {
+		t.Helper()
+		mockArticleClient := new(MockArticleClient)
+		mockRetrieveUC := new(mockRetrieveContextUsecase)
+		mockPromptBuilder := new(MockMorningLetterPromptBuilder)
+		mockLLM := new(mockLLMClient)
+
+		now := time.Now()
+		articles := make([]domain.ArticleMetadata, len(contexts))
+		for i := range contexts {
+			id := uuid.New()
+			contexts[i].ArticleID = id.String()
+			articles[i] = domain.ArticleMetadata{
+				ID:          id,
+				Title:       contexts[i].Title,
+				URL:         contexts[i].URL,
+				PublishedAt: now.Add(-time.Duration(i+1) * time.Hour),
+				FeedID:      uuid.New(),
+			}
+		}
+
+		mockArticleClient.On("GetRecentArticles", mock.Anything, 24, 0).Return(articles, nil)
+		mockRetrieveUC.On("Execute", mock.Anything, mock.Anything).Return(&usecase.RetrieveContextOutput{
+			Contexts: contexts,
+		}, nil)
+
+		var selectedCount int
+		mockPromptBuilder.On("Build", mock.AnythingOfType("usecase.MorningLetterPromptInput")).
+			Run(func(args mock.Arguments) {
+				in := args.Get(0).(usecase.MorningLetterPromptInput)
+				selectedCount = len(in.Contexts)
+			}).
+			Return([]domain.Message{
+				{Role: "system", Content: "analyst"},
+				{Role: "user", Content: "analyze"},
+			}, nil)
+
+		mockLLM.On("Chat", mock.Anything, mock.AnythingOfType("[]domain.Message"), maxTokens).Return(&domain.LLMResponse{
+			Text: `{"topics": [], "meta": {"topics_found": 0, "coverage_assessment": "ok"}}`,
+			Done: true,
+		}, nil)
+
+		uc := usecase.NewMorningLetterUsecase(
+			mockArticleClient,
+			mockRetrieveUC,
+			mockPromptBuilder,
+			mockLLM,
+			maxTokens,
+			maxPromptTokens,
+			usecase.DefaultTemporalBoostConfig(),
+			slog.New(slog.DiscardHandler),
+		)
+
+		_, err := uc.Execute(context.Background(), usecase.MorningLetterInput{
+			Query:       query,
+			UserID:      uuid.NewString(),
+			WithinHours: 24,
+			TopicLimit:  5,
+			Locale:      "ja",
+		})
+		require.NoError(t, err)
+		return selectedCount
+	}
+
+	t.Run("counts_title_and_context_envelope_not_only_chunk_text", func(t *testing.T) {
+		contexts := make([]usecase.ContextItem, 10)
+		longTitle := strings.Repeat("朝", 180) // ~110 estimated tokens per title
+		for i := range contexts {
+			contexts[i] = usecase.ContextItem{
+				ChunkText: "Short daily news summary line.", // ~6 tokens text-only
+				URL:       fmt.Sprintf("https://example.com/ml-env-%d", i+1),
+				Title:     longTitle,
+				Score:     0.95 - float32(i)*0.02,
+			}
+		}
+
+		// Text-only counting (600 + 10*6 = 660) fits all 10 inside 1200 tokens,
+		// but counting actual titles and <context> envelopes (~135+ tokens each)
+		// must trim strictly below 10.
+		selected := runMorningLetter(t, 512, 1200, "重要ニュースは？", contexts)
+		assert.Less(t, selected, len(contexts),
+			"morning letter context limiting must count title, published_at, and XML wrapper per context")
+	})
+
+	t.Run("counts_actual_query_and_prompt_overhead_not_fixed_600", func(t *testing.T) {
+		makeContexts := func() []usecase.ContextItem {
+			out := make([]usecase.ContextItem, 10)
+			body := strings.Repeat("国内外の主要経済指標と政策発表の要点まとめ。", 12) // ~150 tokens each
+			for i := range out {
+				out[i] = usecase.ContextItem{
+					ChunkText: body,
+					URL:       fmt.Sprintf("https://example.com/ml-q-%d", i+1),
+					Title:     fmt.Sprintf("主要ニュース %d", i+1),
+					Score:     0.95 - float32(i)*0.02,
+				}
+			}
+			return out
+		}
+
+		shortQueryCount := runMorningLetter(t, 512, 2200, "重要ニュース", makeContexts())
+		longQuery := strings.Repeat("昨日の国際経済およびテクノロジー分野における重要ニュースの背景と影響を整理してください。", 30)
+		longQueryCount := runMorningLetter(t, 512, 2200, longQuery, makeContexts())
+
+		assert.Less(t, longQueryCount, shortQueryCount,
+			"morning letter context limiting must count actual query length instead of a fixed 600-token overhead")
+	})
+
+	t.Run("short_contexts_are_not_charged_fixed_600_each", func(t *testing.T) {
+		contexts := make([]usecase.ContextItem, 5)
+		for i := range contexts {
+			contexts[i] = usecase.ContextItem{
+				ChunkText: "Concise update on semiconductor supply chain.",
+				URL:       fmt.Sprintf("https://example.com/ml-short-%d", i+1),
+				Title:     fmt.Sprintf("Brief %d", i+1),
+				Score:     0.95 - float32(i)*0.02,
+			}
+		}
+
+		selected := runMorningLetter(t, 512, 2000, "重要ニュースは？", contexts)
+		assert.Equal(t, len(contexts), selected,
+			"short contexts must be measured by actual length rather than a fixed 600 tokens each")
+	})
 }

@@ -29,6 +29,7 @@ func TestMain(m *testing.M) {
 		"MTLS_CERT_FILE":   "/certs/svc-cert.pem",
 		"MTLS_KEY_FILE":    "/certs/svc-key.pem",
 		"MTLS_CA_FILE":     "/trust/ca-bundle.pem",
+		"LLM_NUM_CTX":      "12288",
 	} {
 		if err := os.Setenv(k, v); err != nil {
 			panic(err)
@@ -837,5 +838,90 @@ func TestLoadEmbedderConfig_FailFastAndLoadsServerEnv(t *testing.T) {
 		assert.Equal(t, "http://localhost:11436", emb.URL)
 		assert.Equal(t, "bge-m3", emb.Model)
 		assert.Equal(t, 45, emb.Timeout)
+	})
+}
+
+func TestLoad_LLMNumCtx_UnsetPanics(t *testing.T) {
+	t.Setenv("RERANK_ENABLED", "false")
+	unsetEnv(t, "LLM_NUM_CTX")
+
+	assert.Panics(t, func() { Load() },
+		"unset LLM_NUM_CTX must fail startup rather than guessing a context window")
+}
+
+func TestLoad_LLMNumCtx_EmptyOrInvalidPanics(t *testing.T) {
+	cases := []struct {
+		name  string
+		value string
+	}{
+		{name: "empty", value: ""},
+		{name: "whitespace", value: "   "},
+		{name: "non_numeric", value: "twelve-k"},
+		{name: "float", value: "12288.5"},
+		{name: "zero", value: "0"},
+		{name: "negative", value: "-4096"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("RERANK_ENABLED", "false")
+			t.Setenv("LLM_NUM_CTX", tc.value)
+
+			assert.Panics(t, func() { Load() },
+				"LLM_NUM_CTX=%q must fail startup", tc.value)
+		})
+	}
+}
+
+func TestLoad_LLMNumCtx_MustExceedMaxOutputLimitPlusSafetyMargin(t *testing.T) {
+	t.Run("defaults_4096_morning_letter_plus_1024_margin", func(t *testing.T) {
+		t.Setenv("RERANK_ENABLED", "false")
+		unsetEnv(t, "RAG_DEFAULT_MAX_TOKENS")
+		unsetEnv(t, "MORNING_LETTER_MAX_TOKENS")
+
+		// Default max(3072, 4096) + 1024 = 5120.
+		t.Setenv("LLM_NUM_CTX", "5119")
+		assert.Panics(t, func() { Load() }, "LLM_NUM_CTX below max output + safety margin must panic")
+
+		t.Setenv("LLM_NUM_CTX", "5120")
+		assert.Panics(t, func() { Load() }, "LLM_NUM_CTX equal to max output + safety margin leaves zero prompt budget and must panic")
+
+		t.Setenv("LLM_NUM_CTX", "5121")
+		assert.NotPanics(t, func() {
+			cfg := Load()
+			require.NotNil(t, cfg)
+		}, "LLM_NUM_CTX one above max output + safety margin must succeed")
+	})
+
+	t.Run("custom_larger_default_max_tokens_governs_minimum", func(t *testing.T) {
+		t.Setenv("RERANK_ENABLED", "false")
+		t.Setenv("RAG_DEFAULT_MAX_TOKENS", "6000")
+		t.Setenv("MORNING_LETTER_MAX_TOKENS", "4096")
+
+		// max(6000, 4096) + 1024 = 7024.
+		t.Setenv("LLM_NUM_CTX", "7024")
+		assert.Panics(t, func() { Load() })
+
+		t.Setenv("LLM_NUM_CTX", "7025")
+		assert.NotPanics(t, func() {
+			cfg := Load()
+			require.NotNil(t, cfg)
+		})
+	})
+
+	t.Run("custom_larger_morning_letter_max_tokens_governs_minimum", func(t *testing.T) {
+		t.Setenv("RERANK_ENABLED", "false")
+		t.Setenv("RAG_DEFAULT_MAX_TOKENS", "3072")
+		t.Setenv("MORNING_LETTER_MAX_TOKENS", "8192")
+
+		// max(3072, 8192) + 1024 = 9216.
+		t.Setenv("LLM_NUM_CTX", "9216")
+		assert.Panics(t, func() { Load() })
+
+		t.Setenv("LLM_NUM_CTX", "9217")
+		assert.NotPanics(t, func() {
+			cfg := Load()
+			require.NotNil(t, cfg)
+		})
 	})
 }
