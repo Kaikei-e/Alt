@@ -223,7 +223,7 @@ services:
       context: ../news-creator
       dockerfile: Dockerfile
     environment:
-      - LLM_BACKEND=${LLM_BACKEND:?LLM_BACKEND must be set to ollama or llamacpp (declared in deploy/desired-env.lkal)}
+      - LLM_BACKEND=${NEWS_CREATOR_LLM_BACKEND:?NEWS_CREATOR_LLM_BACKEND must be set to ollama or llamacpp (declared in deploy/desired-env.lkal)}
       - LLM_SERVICE_URL=http://generation-proxy:11436
       - INFERENCE_SERVICE_TOKEN_FILE=/run/secrets/inference_service_token
       - LLM_MODEL=gemma4-e4b-12k

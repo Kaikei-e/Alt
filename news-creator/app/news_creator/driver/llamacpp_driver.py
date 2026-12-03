@@ -269,3 +269,61 @@ class LlamaCppDriver:
                 return {"models": models}
         msg = "Invalid llama.cpp models response: missing 'data' list"
         raise RuntimeError(msg)
+
+    async def verify_upstream_kind(self) -> None:
+        """Verify that the configured upstream serves llama-server's /v1/models signature."""
+        if self.session is None or self.session.closed:
+            await self.initialize()
+        if self.session is None:
+            msg = "Session not initialized. Call initialize() first."
+            raise RuntimeError(msg)
+
+        url = f"{self.config.llm_service_url.rstrip('/')}/v1/models"
+        try:
+            async with self.session.get(url, allow_redirects=False) as response:
+                text_body = await response.text()
+                status = response.status
+        except aiohttp.ClientError as err:
+            msg = (
+                f"Upstream verification failed for LLM_BACKEND=llamacpp at "
+                f"{self.config.llm_service_url} (GET /v1/models): {err}"
+            )
+            raise RuntimeError(msg) from err
+
+        if not (HTTPStatus.OK <= status < HTTPStatus.MULTIPLE_CHOICES):
+            msg = (
+                f"Upstream verification failed for LLM_BACKEND=llamacpp at "
+                f"{self.config.llm_service_url}: GET /v1/models returned HTTP {status}"
+            )
+            raise RuntimeError(msg)
+
+        try:
+            parsed = json.loads(text_body)
+        except json.JSONDecodeError as err:
+            msg = (
+                f"Upstream verification failed for LLM_BACKEND=llamacpp at "
+                f"{self.config.llm_service_url}: invalid JSON from GET /v1/models"
+            )
+            raise RuntimeError(msg) from err
+
+        entries = parsed.get("data") if isinstance(parsed, dict) else None
+        if not isinstance(entries, list) or not entries:
+            msg = (
+                f"Upstream verification failed for LLM_BACKEND=llamacpp at "
+                f"{self.config.llm_service_url}: GET /v1/models returned empty or "
+                f"missing 'data' list"
+            )
+            raise RuntimeError(msg)
+
+        unexpected_owners = [
+            entry.get("owned_by") if isinstance(entry, dict) else None
+            for entry in entries
+            if not isinstance(entry, dict) or entry.get("owned_by") != "llamacpp"
+        ]
+        if unexpected_owners:
+            msg = (
+                f"Upstream at {self.config.llm_service_url} does not match "
+                f"LLM_BACKEND=llamacpp: GET /v1/models returned unexpected "
+                f"owned_by={unexpected_owners!r} (expected 'llamacpp')"
+            )
+            raise RuntimeError(msg)

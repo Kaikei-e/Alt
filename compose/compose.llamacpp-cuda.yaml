@@ -22,7 +22,7 @@ services:
     volumes: !override
       - news_creator_llamacpp_models:/models
     # Drop Ollama's non-root chown hook; llama-server keeps its base image user model and /models volume.
-    pre_start: !reset []
+    pre_start: !override []
     healthcheck: !override
       test: ["CMD", "curl", "-f", "http://localhost:11435/health"]
       interval: 30s

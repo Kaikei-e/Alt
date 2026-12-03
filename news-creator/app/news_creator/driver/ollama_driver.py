@@ -394,3 +394,56 @@ class OllamaDriver:
             )
             msg = f"Ollama tags API request failed: {err}"
             raise RuntimeError(msg) from err
+
+    async def verify_upstream_kind(self) -> None:
+        """Verify that the configured upstream serves Ollama's /api/tags signature."""
+        if self.session is None or self.session.closed:
+            await self.initialize()
+        if self.session is None:
+            msg = "Session not initialized. Call initialize() first."
+            raise RuntimeError(msg)
+
+        url = f"{self.config.llm_service_url.rstrip('/')}/api/tags"
+        try:
+            async with self.session.get(url, allow_redirects=False) as response:
+                text_body = await response.text()
+                status = response.status
+        except aiohttp.ClientError as err:
+            msg = (
+                f"Upstream verification failed for LLM_BACKEND=ollama at "
+                f"{self.config.llm_service_url} (GET /api/tags): {err}"
+            )
+            raise RuntimeError(msg) from err
+
+        if status == HTTPStatus.NOT_FOUND:
+            msg = (
+                f"Upstream at {self.config.llm_service_url} does not match "
+                f"LLM_BACKEND=ollama: GET /api/tags returned HTTP 404 "
+                f"(missing /api/tags endpoint)"
+            )
+            raise RuntimeError(msg)
+
+        if status != HTTPStatus.OK:
+            msg = (
+                f"Upstream verification failed for LLM_BACKEND=ollama at "
+                f"{self.config.llm_service_url}: GET /api/tags returned HTTP {status}"
+            )
+            raise RuntimeError(msg)
+
+        try:
+            parsed = json.loads(text_body)
+        except json.JSONDecodeError as err:
+            msg = (
+                f"Upstream verification failed for LLM_BACKEND=ollama at "
+                f"{self.config.llm_service_url}: invalid JSON from GET /api/tags"
+            )
+            raise RuntimeError(msg) from err
+
+        if isinstance(parsed, dict) and isinstance(parsed.get("models"), list):
+            return
+        msg = (
+            f"Upstream verification failed for LLM_BACKEND=ollama at "
+            f"{self.config.llm_service_url}: GET /api/tags response missing "
+            f"'models' list"
+        )
+        raise RuntimeError(msg)

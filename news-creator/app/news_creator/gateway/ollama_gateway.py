@@ -102,9 +102,18 @@ class OllamaGateway(LLMProviderPort):
         self.model_router = ModelRouter(config, self.oom_detector)
 
     async def initialize(self) -> None:
-        """Initialize the Ollama drivers."""
+        """Initialize the LLM drivers and verify the upstream matches LLM_BACKEND."""
         await self.driver.initialize()
         await self.stream_driver.initialize()
+        await self.driver.verify_upstream_kind()
+        logger.info(
+            "Verified LLM upstream matches llm_backend=%s",
+            self.config.llm_backend,
+            extra={
+                "llm_backend": self.config.llm_backend,
+                "url": self.config.llm_service_url,
+            },
+        )
         logger.info("Ollama gateway initialized")
 
     async def cleanup(self) -> None:

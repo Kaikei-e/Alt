@@ -19,10 +19,14 @@ _SUPPORTED_LLM_BACKENDS = frozenset({"ollama", "llamacpp"})
 
 
 def _parse_llm_backend() -> str:
-    """Parse and validate LLM_BACKEND from environment (defaults to 'ollama')."""
+    """Parse and validate required LLM_BACKEND from environment."""
     raw = os.getenv("LLM_BACKEND")
     if raw is None:
-        return "ollama"
+        msg = (
+            "LLM_BACKEND environment variable is required. "
+            f"Supported values: {', '.join(sorted(_SUPPORTED_LLM_BACKENDS))}"
+        )
+        raise ValueError(msg)
     if raw in _SUPPORTED_LLM_BACKENDS:
         return raw
     msg = (
@@ -38,7 +42,7 @@ class LLMConfig:
 
     service_url: str
     model_name: str
-    backend: str = "ollama"
+    backend: str
     timeout_seconds: int = 300
     keep_alive: str = "24h"
     keep_alive_8k: str = "24h"
