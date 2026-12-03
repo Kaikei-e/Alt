@@ -481,7 +481,7 @@ func deriveAcceptanceProfile(input AnswerWithRAGInput, promptData *promptBuildRe
 		return profile
 	}
 
-	isDetailed := queryRequestsDetailedAnswer(input.Query) ||
+	isDetailed := queryRequestsDetailedAnswer(ParseQueryIntent(input.Query).UserQuestion) ||
 		promptData.intentType == IntentTopicDeepDive ||
 		promptData.subIntentType == SubIntentDetail ||
 		(promptData.plannerOutput != nil && promptData.plannerOutput.Operation == domain.OpDetail)
@@ -727,7 +727,7 @@ func (u *answerWithRAGUsecase) shouldRetryGeneratedAnswer(
 	if profile.strictLongForm && answerLen < profile.acceptMinRunes {
 		return true
 	}
-	return queryRequestsDetailedAnswer(query) && answerLen < profile.acceptMinRunes
+	return queryRequestsDetailedAnswer(ParseQueryIntent(query).UserQuestion) && answerLen < profile.acceptMinRunes
 }
 
 func (u *answerWithRAGUsecase) answerAccepted(profile answerAcceptanceProfile, parsedAnswer *LLMAnswer, qualityFlags []string) bool {
@@ -769,6 +769,8 @@ func (u *answerWithRAGUsecase) buildCorrectiveRetryInput(
 	retryHint := "より詳しく、直接原因、背景要因、影響、未確定点を分けて説明してください。"
 	if promptData.intentType == IntentCausalExplanation {
 		retryHint = "因果関係をより詳しく、直接原因、背景要因、構造要因、影響を分けて説明してください。"
+	} else if promptData.intentType == IntentArticleScoped && profile.name == "default" {
+		retryHint = "最初の文で質問に直接答え、続けてその根拠となる記述を引用[番号]付きで示してください。"
 	}
 	if profile.name == "detail" {
 		if promptData.intentType == IntentCausalExplanation {
@@ -788,7 +790,7 @@ func (u *answerWithRAGUsecase) buildCorrectiveRetryInput(
 		} else {
 			retryHint = "最低4段落で、相互関係・現状・展望・不確実性を分けて詳しく説明してください。"
 		}
-	} else if queryRequestsDetailedAnswer(input.Query) {
+	} else if queryRequestsDetailedAnswer(ParseQueryIntent(input.Query).UserQuestion) {
 		retryHint += " 短くまとめず、複数段落で具体的な事実と引用を交えて説明してください。"
 	}
 	if strings.TrimSpace(retryInput.Query) != "" && !strings.Contains(retryInput.Query, retryHint) {
@@ -1498,8 +1500,12 @@ func (u *answerWithRAGUsecase) retrieveWithPolicy(
 		return strategy.Retrieve(ctx, retrieveInput, intent)
 	}
 
+	generalQuery := retrieveInput.Query
+	if strings.TrimSpace(generalQuery) == "" {
+		generalQuery = intent.UserQuestion
+	}
 	generalInput := RetrieveContextInput{
-		Query:               intent.UserQuestion,
+		Query:               generalQuery,
 		UserID:              input.UserID,
 		ConversationHistory: input.ConversationHistory,
 	}
@@ -1711,9 +1717,6 @@ func (u *answerWithRAGUsecase) buildPromptWithQueryPlanner(
 	plannerIntent := parsedIntent
 	plannerIntent.IntentType = result.intentType
 	plannerIntent.SearchQueries = result.expandedQueries
-	if strings.TrimSpace(qPlan.ResolvedQuery) != "" {
-		plannerIntent.UserQuestion = qPlan.ResolvedQuery
-	}
 
 	// Map to PlannerOutput for compatibility with stream clarification
 	plannerOut := &domain.PlannerOutput{
@@ -1894,7 +1897,7 @@ func (u *answerWithRAGUsecase) buildPromptWithQueryPlanner(
 	}
 
 	promptInput := PromptInput{
-		Query:               qPlan.ResolvedQuery,
+		Query:               parsedIntent.UserQuestion,
 		Locale:              locale,
 		PromptVersion:       u.promptVersion,
 		Contexts:            promptContexts,

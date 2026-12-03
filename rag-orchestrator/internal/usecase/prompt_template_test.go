@@ -350,7 +350,7 @@ func TestTemplateRegistry_ArticleScoped_DetailSubIntent(t *testing.T) {
 func TestTemplateRegistry_ArticleScoped_DefaultSubIntent(t *testing.T) {
 	reg := NewTemplateRegistry()
 	input := PromptInput{
-		Query:         "この記事について教えて",
+		Query:         "第5条が具体的に何を指しているか教えて。",
 		PromptVersion: "alpha-v2",
 		IntentType:    IntentArticleScoped,
 		SubIntentType: SubIntentNone,
@@ -364,11 +364,68 @@ func TestTemplateRegistry_ArticleScoped_DefaultSubIntent(t *testing.T) {
 	require.Len(t, msgs, 2, "should produce system + user messages")
 
 	system := msgs[0].Content
-	// Default article-scoped should have summary structure
-	assert.Contains(t, system, "要点")
-	assert.Contains(t, system, "記事")
+	assert.NotContains(t, system, "記事の要点と重要な情報を整理して回答すること")
+	assert.Contains(t, system, "最初の1〜2文で質問に直接答える")
+	assert.Contains(t, system, "記事全体を要約しない")
+	assert.Contains(t, system, "要約や概要を求めている場合に限り")
+	assert.Contains(t, system, "文脈が質問の一部にしか答えていない場合も、答えられる範囲で答え、足りない点を明記すること。")
+	assert.Contains(t, system, "fallback にしない")
 	// Should NOT use generic 回答構造 section header
 	assert.NotContains(t, system, "## 回答構造")
+
+	assert.GreaterOrEqual(t, strings.Count(system, "<example>"), 2,
+		"default article-scoped template must include at least 2 few-shot examples")
+
+	var exampleAnswers []string
+	rest := system
+	for {
+		start := strings.Index(rest, "<answer>")
+		if start < 0 {
+			break
+		}
+		rest = rest[start+len("<answer>"):]
+		end := strings.Index(rest, "</answer>")
+		require.GreaterOrEqual(t, end, 0, "unclosed <answer> tag in system prompt")
+		exampleAnswers = append(exampleAnswers, strings.TrimSpace(rest[:end]))
+		rest = rest[end+len("</answer>"):]
+	}
+	require.GreaterOrEqual(t, len(exampleAnswers), 2, "expected at least 2 <answer> blocks")
+
+	hasDirectAnswerExample := false
+	for _, ans := range exampleAnswers {
+		if !strings.HasPrefix(ans, `{"answer":"**要点**`) {
+			hasDirectAnswerExample = true
+			break
+		}
+	}
+	assert.True(t, hasDirectAnswerExample,
+		"at least one few-shot <answer> must not start with {\"answer\":\"**要点**")
+}
+
+func TestTemplateRegistry_ArticleScoped_DefaultSubIntent_MultiTurn(t *testing.T) {
+	reg := NewTemplateRegistry()
+	input := PromptInput{
+		Query:         "その第5条の発動条件は？",
+		PromptVersion: "alpha-v2",
+		IntentType:    IntentArticleScoped,
+		SubIntentType: SubIntentNone,
+		ConversationHistory: []domain.Message{
+			{Role: "user", Content: "第5条が具体的に何を指しているか教えて。"},
+			{Role: "assistant", Content: "第5条は集団防衛の条項を指します。[1]"},
+		},
+		Contexts: []PromptContext{
+			{ChunkID: "1", Title: "Test Article", ChunkText: "content"},
+		},
+	}
+
+	msgs, err := reg.Build(input)
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, len(msgs), 4, "should produce system + history + user messages")
+	assert.Equal(t, "system", msgs[0].Role)
+
+	system := msgs[0].Content
+	assert.NotContains(t, system, "記事の要点と重要な情報を整理して回答すること")
+	assert.Contains(t, system, "最初の1〜2文で質問に直接答える")
 }
 
 func TestEstimateTokens_DoesNotUnderestimateJapanese(t *testing.T) {

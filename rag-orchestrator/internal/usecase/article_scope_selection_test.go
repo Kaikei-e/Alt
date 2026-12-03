@@ -29,15 +29,25 @@ const (
 )
 
 type fakeVersionChunkRanker struct {
-	ranked []port.RankedVersionChunk
-	err    error
-	calls  int
+	mu        sync.Mutex
+	ranked    []port.RankedVersionChunk
+	rankByVec func([]float32) []port.RankedVersionChunk
+	err       error
+	calls     int
+	seenVecs  [][]float32
 }
 
-func (f *fakeVersionChunkRanker) RankChunksByVersion(_ context.Context, _ uuid.UUID, _ []float32) ([]port.RankedVersionChunk, error) {
+func (f *fakeVersionChunkRanker) RankChunksByVersion(_ context.Context, _ uuid.UUID, queryEmbedding []float32) ([]port.RankedVersionChunk, error) {
+	f.mu.Lock()
 	f.calls++
+	vecCopy := append([]float32(nil), queryEmbedding...)
+	f.seenVecs = append(f.seenVecs, vecCopy)
+	f.mu.Unlock()
 	if f.err != nil {
 		return nil, f.err
+	}
+	if f.rankByVec != nil {
+		return f.rankByVec(vecCopy), nil
 	}
 	return f.ranked, nil
 }
@@ -45,19 +55,26 @@ func (f *fakeVersionChunkRanker) RankChunksByVersion(_ context.Context, _ uuid.U
 var _ port.VersionChunkRanker = (*fakeVersionChunkRanker)(nil)
 
 type fakeArticleVectorEncoder struct {
-	vec   []float32
-	err   error
-	calls int
+	vec        []float32
+	vecsByText map[string][]float32
+	err        error
+	calls      int
+	seenTexts  []string
 }
 
 func (f *fakeArticleVectorEncoder) Encode(_ context.Context, texts []string) ([][]float32, error) {
 	f.calls++
+	f.seenTexts = append(f.seenTexts, texts...)
 	if f.err != nil {
 		return nil, f.err
 	}
 	out := make([][]float32, len(texts))
-	for i := range texts {
-		out[i] = f.vec
+	for i, text := range texts {
+		if v, ok := f.vecsByText[text]; ok {
+			out[i] = v
+		} else {
+			out[i] = f.vec
+		}
 	}
 	return out, nil
 }
@@ -616,4 +633,299 @@ func TestArticleScopeSelection_RankerOrEmbedderFailure_FallsBackToBM25AndLogsWar
 				"vector ranking fallback must emit a WARN log")
 		})
 	}
+}
+
+func TestArticleScopeSelection_RankingUsesVerbatimUserQuestion(t *testing.T) {
+	const (
+		articleID     = "40f6e415-0ce1-4506-b598-70e866029920"
+		articleTitle  = "Risk of war spreading, Rubio says"
+		userQuestion  = "第5条が具体的に何を指しているか教えて。"
+		resolvedQuery = "ウクライナ戦争の拡大リスクに関連する国際的な枠組みにおける第5条の定義"
+	)
+
+	versionID := uuid.New()
+	ownerUUID := uuid.MustParse(testScopeUserID)
+	chunks := []domain.RagChunk{
+		{
+			ID:        uuid.New(),
+			VersionID: versionID,
+			Ordinal:   0,
+			Content:   "Rubio warned of the risk of the conflict spreading to neighboring countries.",
+		},
+		{
+			ID:        uuid.New(),
+			VersionID: versionID,
+			Ordinal:   1,
+			Content:   "NATO's Article 5 commits allies to collective defense if a member is attacked.",
+		},
+	}
+	ranked := []port.RankedVersionChunk{
+		{Chunk: chunks[1], Score: 0.95},
+		{Chunk: chunks[0], Score: 0.60},
+	}
+
+	docRepo := new(MockRagDocumentRepository)
+	chunkRepo := new(MockRagChunkRepository)
+	docRepo.On("GetByArticleID", mock.Anything, articleID).Return(&domain.RagDocument{
+		ID:               uuid.New(),
+		ArticleID:        articleID,
+		UserID:           &ownerUUID,
+		CurrentVersionID: &versionID,
+	}, nil)
+	docRepo.On("GetVersionByID", mock.Anything, versionID).Return(&domain.RagDocumentVersion{
+		ID:            versionID,
+		VersionNumber: 1,
+		Title:         articleTitle,
+		URL:           "https://example.com/rubio-article",
+		CreatedAt:     time.Date(2026, 4, 1, 9, 0, 0, 0, time.UTC),
+	}, nil)
+	chunkRepo.On("GetChunksByVersionID", mock.Anything, versionID).Return(chunks, nil).Maybe()
+
+	fakeEncoder := &fakeArticleVectorEncoder{vec: []float32{1.0, 0.0, 0.0}}
+	fakeRanker := &fakeVersionChunkRanker{ranked: ranked}
+
+	articleStrategy := usecase.NewArticleScopedStrategyWithRanker(
+		docRepo,
+		chunkRepo,
+		slog.New(slog.DiscardHandler),
+		nil,
+		fakeEncoder,
+		fakeRanker,
+	)
+
+	mockRetrieve := new(mockRetrieveContextUsecase)
+	mockLLM := new(mockLLMClient)
+	mockQP := new(mockQueryPlannerPort)
+
+	mockQP.On("PlanQuery", mock.Anything, mock.Anything).Return(&domain.QueryPlan{
+		ResolvedQuery:   resolvedQuery,
+		SearchQueries:   []string{"Article 5 NATO"},
+		Intent:          "synthesis",
+		RetrievalPolicy: "article_only",
+		AnswerFormat:    "summary",
+	}, nil)
+	mockRetrieve.On("Execute", mock.Anything, mock.Anything).
+		Return(&usecase.RetrieveContextOutput{}, nil)
+	mockLLM.On("Chat", mock.Anything, mock.Anything, mock.Anything).
+		Return(&domain.LLMResponse{Text: answerJSON("第5条はNATOの集団防衛条項を指します。[1]")}, nil)
+
+	uc := usecase.NewAnswerWithRAGUsecase(
+		mockRetrieve,
+		usecase.NewXMLPromptBuilder(),
+		mockLLM,
+		usecase.NewOutputValidator(5),
+		10, 512, 12000,
+		"alpha-v2", "ja",
+		slog.New(slog.DiscardHandler),
+		usecase.WithQueryPlanner(mockQP),
+		usecase.WithStrategy(usecase.IntentArticleScoped, articleStrategy),
+	)
+
+	_, err := uc.Execute(context.Background(), usecase.AnswerWithRAGInput{
+		Query:  articleScopedQuery(articleID, articleTitle, userQuestion),
+		UserID: testScopeUserID,
+	})
+	require.NoError(t, err)
+
+	require.NotEmpty(t, fakeEncoder.seenTexts, "embedder must be called to rank article chunks")
+	assert.Contains(t, fakeEncoder.seenTexts[0], userQuestion,
+		"text embedded to rank article chunks must contain the user's verbatim question")
+}
+
+func TestArticleScopeSelection_RanksByMaxOfQuestionAndResolvedSimilarity(t *testing.T) {
+	const (
+		question = "Amazon Linux や RHEL で修正済みカーネルを適用するコマンドは？"
+		resolved = "CVE-2026-99288 NoisyTCP の修正カーネル適用手順"
+	)
+
+	questionVec := []float32{1.0, 0.0, 0.0}
+	resolvedVec := []float32{0.0, 1.0, 0.0}
+	fallbackVec := []float32{0.0, 0.0, 1.0}
+
+	newFixtures := func() (string, uuid.UUID, domain.RagChunk, domain.RagChunk, domain.RagChunk, *MockRagDocumentRepository, *MockRagChunkRepository) {
+		articleID := uuid.New().String()
+		versionID := uuid.New()
+		chunkA := domain.RagChunk{
+			ID:        uuid.New(),
+			VersionID: versionID,
+			Ordinal:   66,
+			Content:   "Run dnf update kernel on Amazon Linux or RHEL to install the patched kernel.",
+		}
+		chunkB := domain.RagChunk{
+			ID:        uuid.New(),
+			VersionID: versionID,
+			Ordinal:   3,
+			Content:   "CVE-2026-99288 NoisyTCP mitigation requires upgrading to a fixed kernel.",
+		}
+		chunkC := domain.RagChunk{
+			ID:        uuid.New(),
+			VersionID: versionID,
+			Ordinal:   10,
+			Content:   "General advisory timeline and reboot verification notes.",
+		}
+
+		docRepo := new(MockRagDocumentRepository)
+		chunkRepo := new(MockRagChunkRepository)
+		docRepo.On("GetByArticleID", mock.Anything, articleID).Return(&domain.RagDocument{
+			ID:               uuid.New(),
+			ArticleID:        articleID,
+			UserID:           &testOwnerUUID,
+			CurrentVersionID: &versionID,
+		}, nil)
+		docRepo.On("GetVersionByID", mock.Anything, versionID).Return(&domain.RagDocumentVersion{
+			ID:            versionID,
+			VersionNumber: 1,
+			Title:         "CVE-2026-99288 NoisyTCP Advisory",
+			URL:           "https://example.com/cve-2026-99288",
+			CreatedAt:     time.Date(2026, 4, 1, 9, 0, 0, 0, time.UTC),
+		}, nil)
+		chunkRepo.On("GetChunksByVersionID", mock.Anything, versionID).
+			Return([]domain.RagChunk{chunkB, chunkC, chunkA}, nil).Maybe()
+
+		return articleID, versionID, chunkA, chunkB, chunkC, docRepo, chunkRepo
+	}
+
+	t.Run("distinct_question_and_resolved_scores_by_max", func(t *testing.T) {
+		articleID, _, chunkA, chunkB, chunkC, docRepo, chunkRepo := newFixtures()
+
+		fakeEncoder := &fakeArticleVectorEncoder{
+			vec: fallbackVec,
+			vecsByText: map[string][]float32{
+				question: questionVec,
+				resolved: resolvedVec,
+			},
+		}
+		fakeRanker := &fakeVersionChunkRanker{
+			rankByVec: func(vec []float32) []port.RankedVersionChunk {
+				switch {
+				case len(vec) == 3 && vec[0] == 1.0:
+					return []port.RankedVersionChunk{
+						{Chunk: chunkA, Score: 0.65},
+						{Chunk: chunkC, Score: 0.50},
+						{Chunk: chunkB, Score: 0.20},
+					}
+				case len(vec) == 3 && vec[1] == 1.0:
+					return []port.RankedVersionChunk{
+						{Chunk: chunkB, Score: 0.60},
+						{Chunk: chunkC, Score: 0.50},
+						{Chunk: chunkA, Score: 0.30},
+					}
+				default:
+					return []port.RankedVersionChunk{
+						{Chunk: chunkC, Score: 0.40},
+						{Chunk: chunkB, Score: 0.35},
+						{Chunk: chunkA, Score: 0.25},
+					}
+				}
+			},
+		}
+
+		strategy := usecase.NewArticleScopedStrategyWithRanker(
+			docRepo,
+			chunkRepo,
+			slog.New(slog.DiscardHandler),
+			nil,
+			fakeEncoder,
+			fakeRanker,
+		)
+
+		output, err := strategy.Retrieve(
+			context.Background(),
+			usecase.RetrieveContextInput{
+				Query:  resolved,
+				UserID: testOwnerIDStr,
+			},
+			usecase.QueryIntent{
+				IntentType:   usecase.IntentArticleScoped,
+				ArticleID:    articleID,
+				UserQuestion: question,
+			},
+		)
+		require.NoError(t, err)
+		require.Len(t, output.Contexts, 3)
+
+		assert.Equal(t, 1, fakeEncoder.calls, "embedder must be called once for both texts")
+		assert.Equal(t, []string{question, resolved}, fakeEncoder.seenTexts,
+			"embedder must receive [question, resolved] in order without concatenation")
+		assert.Equal(t, 2, fakeRanker.calls, "ranker must be queried once per query vector")
+		assert.ElementsMatch(t, [][]float32{questionVec, resolvedVec}, fakeRanker.seenVecs,
+			"ranker must receive both question and resolved vectors")
+
+		gotIDs := []uuid.UUID{
+			output.Contexts[0].ChunkID,
+			output.Contexts[1].ChunkID,
+			output.Contexts[2].ChunkID,
+		}
+		assert.Equal(t, []uuid.UUID{chunkA.ID, chunkB.ID, chunkC.ID}, gotIDs,
+			"chunks must be ordered by max(question, resolved) similarity: A (0.65), B (0.60), C (0.50)")
+		assert.InDelta(t, float32(0.65), output.Contexts[0].Score, 1e-6, "chunk A score must be max(0.65, 0.30)")
+		assert.InDelta(t, float32(0.60), output.Contexts[1].Score, 1e-6, "chunk B score must be max(0.20, 0.60)")
+		assert.InDelta(t, float32(0.50), output.Contexts[2].Score, 1e-6, "chunk C score must be max(0.50, 0.50)")
+		for _, item := range output.Contexts {
+			assert.Equal(t, domain.ScoreKindVector, item.ScoreKind)
+		}
+	})
+
+	t.Run("resolved_equals_question_embeds_and_ranks_once", func(t *testing.T) {
+		articleID, _, chunkA, chunkB, chunkC, docRepo, chunkRepo := newFixtures()
+
+		fakeEncoder := &fakeArticleVectorEncoder{
+			vec: fallbackVec,
+			vecsByText: map[string][]float32{
+				question: questionVec,
+			},
+		}
+		fakeRanker := &fakeVersionChunkRanker{
+			rankByVec: func(vec []float32) []port.RankedVersionChunk {
+				if len(vec) == 3 && vec[0] == 1.0 {
+					return []port.RankedVersionChunk{
+						{Chunk: chunkA, Score: 0.65},
+						{Chunk: chunkC, Score: 0.50},
+						{Chunk: chunkB, Score: 0.20},
+					}
+				}
+				return nil
+			},
+		}
+
+		strategy := usecase.NewArticleScopedStrategyWithRanker(
+			docRepo,
+			chunkRepo,
+			slog.New(slog.DiscardHandler),
+			nil,
+			fakeEncoder,
+			fakeRanker,
+		)
+
+		output, err := strategy.Retrieve(
+			context.Background(),
+			usecase.RetrieveContextInput{
+				Query:  question,
+				UserID: testOwnerIDStr,
+			},
+			usecase.QueryIntent{
+				IntentType:   usecase.IntentArticleScoped,
+				ArticleID:    articleID,
+				UserQuestion: question,
+			},
+		)
+		require.NoError(t, err)
+		require.Len(t, output.Contexts, 3)
+
+		assert.Equal(t, 1, fakeEncoder.calls, "embedder must be called once")
+		assert.Equal(t, []string{question}, fakeEncoder.seenTexts,
+			"when resolved equals question, only the question must be embedded")
+		assert.Equal(t, 1, fakeRanker.calls, "ranker must be queried once")
+		assert.Equal(t, [][]float32{questionVec}, fakeRanker.seenVecs)
+
+		gotIDs := []uuid.UUID{
+			output.Contexts[0].ChunkID,
+			output.Contexts[1].ChunkID,
+			output.Contexts[2].ChunkID,
+		}
+		assert.Equal(t, []uuid.UUID{chunkA.ID, chunkC.ID, chunkB.ID}, gotIDs)
+		assert.InDelta(t, float32(0.65), output.Contexts[0].Score, 1e-6)
+		assert.InDelta(t, float32(0.50), output.Contexts[1].Score, 1e-6)
+		assert.InDelta(t, float32(0.20), output.Contexts[2].Score, 1e-6)
+	})
 }
