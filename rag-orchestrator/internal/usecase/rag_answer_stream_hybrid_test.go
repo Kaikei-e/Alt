@@ -59,6 +59,7 @@ func setupHybridDefaultTest(t *testing.T) (*mockRetrieveContextUsecase, *mockLLM
 		10, 512, 6000,
 		"alpha-v1", "ja",
 		testLogger,
+		testPromptBudgetOpt(),
 		usecase.WithHeartbeatInterval(10*time.Millisecond),
 		usecase.WithQueryClassifier(usecase.NewQueryClassifier(nil, 0)),
 	)

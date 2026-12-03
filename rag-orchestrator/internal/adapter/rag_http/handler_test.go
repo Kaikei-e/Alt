@@ -64,6 +64,13 @@ func (s *stubStreamUsecase) Stream(ctx context.Context, input usecase.AnswerWith
 	return s.events
 }
 
+func testPromptBudgetOpt() usecase.AnswerUsecaseOption {
+	return usecase.WithPromptBudget(usecase.PromptBudgetConfig{
+		ContextWindow:     1 << 20,
+		DefaultNumPredict: 3072,
+	})
+}
+
 func TestHandler_AnswerWithRAG_TPU(t *testing.T) {
 	e := echo.New()
 
@@ -107,6 +114,7 @@ func TestHandler_AnswerWithRAG_TPU(t *testing.T) {
 		"alpha-v1",
 		"ja",
 		testLogger,
+		testPromptBudgetOpt(),
 	)
 
 	handler := rag_http.NewHandler(retrieve, answerUC, nil, nil, nil, testLogger)

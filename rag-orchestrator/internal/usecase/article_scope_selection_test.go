@@ -237,6 +237,7 @@ func TestArticleScopeSelection_Turn1RanksChunksAndPresentsInOrdinalOrder(t *test
 		10, 512, 12000,
 		"v1", "ja",
 		slog.New(slog.DiscardHandler),
+		testPromptBudgetOpt(),
 		usecase.WithQueryPlanner(mockQP),
 		usecase.WithStrategy(usecase.IntentArticleScoped, articleStrategy),
 	)
@@ -330,6 +331,7 @@ func TestArticleScopeSelection_TokenBudgetDropsLeastRelevantAndKeepsAnswerChunk(
 		10, 512, 1100,
 		"v1", "ja",
 		slog.New(slog.DiscardHandler),
+		testPromptBudgetOpt(),
 		usecase.WithQueryPlanner(mockQP),
 		usecase.WithStrategy(usecase.IntentArticleScoped, articleStrategy),
 	)
@@ -425,6 +427,7 @@ func TestArticleScopeSelection_ArticlePlusGlobal_RunsGeneralAfterArticleCappedAt
 		10, 512, 12000,
 		"v1", "ja",
 		slog.New(slog.DiscardHandler),
+		testPromptBudgetOpt(),
 		usecase.WithQueryPlanner(mockQP),
 		usecase.WithQualityAssessor(assessor, nil),
 		usecase.WithStrategy(usecase.IntentArticleScoped, articleStrategy),
@@ -503,6 +506,7 @@ func TestArticleScopeSelection_AnalyticalSubIntent_ArticleFirstGeneralCappedAtTh
 		10, 512, 6000,
 		"v1", "ja",
 		slog.New(slog.DiscardHandler),
+		testPromptBudgetOpt(),
 		usecase.WithQueryClassifier(classifier),
 		usecase.WithQualityAssessor(assessor, nil),
 		usecase.WithStrategy(usecase.IntentArticleScoped, articleStrategy),
@@ -717,6 +721,7 @@ func TestArticleScopeSelection_RankingUsesVerbatimUserQuestion(t *testing.T) {
 		10, 512, 12000,
 		"alpha-v2", "ja",
 		slog.New(slog.DiscardHandler),
+		testPromptBudgetOpt(),
 		usecase.WithQueryPlanner(mockQP),
 		usecase.WithStrategy(usecase.IntentArticleScoped, articleStrategy),
 	)
@@ -978,6 +983,8 @@ func TestBuildPrompt_UpfrontCounting_LegacyPath(t *testing.T) {
 				ContextWindow:     contextWindow,
 				DefaultNumPredict: 512,
 			}))
+		} else {
+			opts = append(opts, testPromptBudgetOpt())
 		}
 
 		uc := usecase.NewAnswerWithRAGUsecase(
@@ -1147,6 +1154,8 @@ func TestBuildPrompt_UpfrontCounting_QueryPlannerPath(t *testing.T) {
 				ContextWindow:     contextWindow,
 				DefaultNumPredict: 512,
 			}))
+		} else {
+			opts = append(opts, testPromptBudgetOpt())
 		}
 
 		uc := usecase.NewAnswerWithRAGUsecase(

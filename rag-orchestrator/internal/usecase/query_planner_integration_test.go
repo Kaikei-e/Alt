@@ -93,6 +93,7 @@ func TestExecute_WithQueryPlanner_UsesResolvedQuery(t *testing.T) {
 		7, 512, 6000,
 		"v1", "ja",
 		testLogger,
+		testPromptBudgetOpt(),
 		usecase.WithQueryPlanner(mockQP),
 	)
 
@@ -164,6 +165,7 @@ func TestExecute_WithQueryPlanner_PropagatesPlannedIntentToStrategy(t *testing.T
 		7, 512, 6000,
 		"v1", "ja",
 		testLogger,
+		testPromptBudgetOpt(),
 		usecase.WithQueryPlanner(mockQP),
 		usecase.WithStrategy(usecase.IntentCausalExplanation, mockStrategy),
 	)
@@ -205,6 +207,7 @@ func TestExecute_WithQueryPlanner_ClarificationSkipsRetrieval(t *testing.T) {
 		7, 512, 6000,
 		"v1", "ja",
 		testLogger,
+		testPromptBudgetOpt(),
 		usecase.WithQueryPlanner(mockQP),
 	)
 
@@ -268,6 +271,7 @@ func TestExecute_WithQueryPlanner_ClarificationSkipsRetrieval_NonStreaming(t *te
 		7, 512, 6000,
 		"v1", "ja",
 		testLogger,
+		testPromptBudgetOpt(),
 		usecase.WithQueryPlanner(mockQP),
 	)
 
@@ -316,6 +320,7 @@ func TestExecute_WithQueryPlanner_NilRetrievalReturnsFallbackInsteadOfPanic(t *t
 		7, 512, 6000,
 		"v1", "ja",
 		testLogger,
+		testPromptBudgetOpt(),
 		usecase.WithQueryPlanner(mockQP),
 		usecase.WithStrategy(usecase.IntentCausalExplanation, mockStrategy),
 	)
@@ -390,6 +395,7 @@ func TestExecute_WithQueryPlanner_TemporalIntentDispatchesDateRangeFilterTool(t 
 		7, 512, 6000,
 		"v1", "ja",
 		testLogger,
+		testPromptBudgetOpt(),
 		usecase.WithQueryPlanner(mockQP),
 		usecase.WithToolDispatcher(dispatcher),
 	)
