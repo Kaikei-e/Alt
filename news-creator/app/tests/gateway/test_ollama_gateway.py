@@ -1279,7 +1279,10 @@ async def test_caller_cancellation_cancels_children_in_generate_with_cancellatio
     ],
 )
 async def test_generate_streaming_prompt_handling(
-    mock_config: Mock, input_prompt: str, expected_prompt: str
+    mock_config: Mock,
+    monkeypatch: pytest.MonkeyPatch,
+    input_prompt: str,
+    expected_prompt: str,
 ) -> None:
     """Test that streaming generate payload preserves model-turn newline."""
     captured_payloads = []
@@ -1289,6 +1292,9 @@ async def test_generate_streaming_prompt_handling(
         yield {"response": "test", "done": True, "model": "test-model"}
 
     gateway = OllamaGateway(mock_config)
+    monkeypatch.setattr(
+        gateway.driver, "verify_upstream_kind", AsyncMock(), raising=False
+    )
     await gateway.initialize()
     gateway.stream_driver.generate_stream = mock_stream
 
@@ -1320,7 +1326,10 @@ async def test_generate_streaming_prompt_handling(
     ],
 )
 async def test_generate_raw_prompt_handling(
-    mock_config: Mock, input_prompt: str, expected_prompt: str
+    mock_config: Mock,
+    monkeypatch: pytest.MonkeyPatch,
+    input_prompt: str,
+    expected_prompt: str,
 ) -> None:
     """Test that generate_raw payload preserves model-turn newline."""
     captured_payloads = []
@@ -1332,6 +1341,9 @@ async def test_generate_raw_prompt_handling(
         return {"response": "test", "done": True, "model": "test-model"}
 
     gateway = OllamaGateway(mock_config)
+    monkeypatch.setattr(
+        gateway.driver, "verify_upstream_kind", AsyncMock(), raising=False
+    )
     await gateway.initialize()
     gateway.driver.generate = mock_generate
 

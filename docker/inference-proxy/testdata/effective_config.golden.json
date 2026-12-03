@@ -12,11 +12,15 @@
     "GET /api/tags": 200,
     "GET /api/tags (unauth)": 401,
     "GET /health (unauth)": 200,
+    "GET /v1/models": 200,
     "POST /api/chat": 200,
     "POST /api/embed": 200,
     "POST /api/embeddings": 200,
     "POST /api/generate": 200,
-    "POST /api/pull": 403
+    "POST /api/pull": 403,
+    "POST /v1/chat/completions": 200,
+    "POST /v1/completions": 200,
+    "POST /v1/embeddings": 403
   },
   "server": {
     "addr": ":11436",

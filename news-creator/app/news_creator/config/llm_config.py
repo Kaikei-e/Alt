@@ -15,6 +15,26 @@ from news_creator.config.inference_token import resolve_inference_token
 
 logger = logging.getLogger(__name__)
 
+_SUPPORTED_LLM_BACKENDS = frozenset({"ollama", "llamacpp"})
+
+
+def _parse_llm_backend() -> str:
+    """Parse and validate required LLM_BACKEND from environment."""
+    raw = os.getenv("LLM_BACKEND")
+    if raw is None:
+        msg = (
+            "LLM_BACKEND environment variable is required. "
+            f"Supported values: {', '.join(sorted(_SUPPORTED_LLM_BACKENDS))}"
+        )
+        raise ValueError(msg)
+    if raw in _SUPPORTED_LLM_BACKENDS:
+        return raw
+    msg = (
+        f"Invalid LLM_BACKEND value: {raw!r}. "
+        f"Supported values: {', '.join(sorted(_SUPPORTED_LLM_BACKENDS))}"
+    )
+    raise ValueError(msg)
+
 
 @dataclass(frozen=True)
 class LLMConfig:
@@ -22,6 +42,7 @@ class LLMConfig:
 
     service_url: str
     model_name: str
+    backend: str
     timeout_seconds: int = 300
     keep_alive: str = "24h"
     keep_alive_8k: str = "24h"
@@ -108,6 +129,7 @@ class LLMConfig:
         return cls(
             service_url=os.getenv("LLM_SERVICE_URL", "http://localhost:11435"),
             model_name=os.getenv("LLM_MODEL", "gemma4-e4b-q4km"),
+            backend=_parse_llm_backend(),
             timeout_seconds=_get_int("LLM_TIMEOUT_SECONDS", 300),
             keep_alive=os.getenv("LLM_KEEP_ALIVE_SECONDS", "24h"),
             keep_alive_8k=os.getenv("LLM_KEEP_ALIVE_8K", "24h"),

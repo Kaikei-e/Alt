@@ -1,782 +1,986 @@
 #!/usr/bin/env python3
-"""
-Benchmark script for news-creator Summary performance using real articles.
-
-Fetches real articles from alt-db and measures TTFT, decode speed, and latency.
+"""Benchmark Ollama and llama.cpp backends through news-creator's own pipeline.
 
 Usage:
     cd news-creator/app
 
-    # Set environment variables (when running outside Docker)
-    export DB_HOST=localhost
-    export DB_PORT=5432
-    export DB_USER=alt_appuser
-    export DB_PASSWORD=<from .env>
-    export DB_NAME=alt
+    # From an exported articles JSON file:
+    uv run python scripts/benchmark_real_articles.py \\
+      --backend llamacpp \\
+      --url http://<host>:<port> \\
+      --articles-file /path/to/articles.json \\
+      --concurrency 1 \\
+      --warmup 1 \\
+      --out /path/to/results.json
 
-    # Run benchmark
-    uv run python scripts/benchmark_real_articles.py --iterations 10
-
-    # With custom Ollama URL
-    uv run python scripts/benchmark_real_articles.py \
-      --iterations 10 \
-      --ollama-url http://localhost:11435 \
-      --model gemma4-e4b-12k
+    # From the database (requires DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME):
+    uv run python scripts/benchmark_real_articles.py \\
+      --backend ollama \\
+      --url http://<host>:<port> \\
+      --from-db \\
+      --out /path/to/results.json
 """
+
+from __future__ import annotations
 
 import argparse
 import asyncio
+import importlib
 import json
+import logging
 import os
-import statistics
+import shutil
 import sys
+import tempfile
+import time
+from contextlib import aclosing, suppress
 from dataclasses import asdict, dataclass
-from datetime import datetime
-from http import HTTPStatus
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 import aiohttp
-import psycopg2
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator, Callable
+
+logger = logging.getLogger("benchmark_real_articles")
+
+_SUPPORTED_BACKENDS = ("ollama", "llamacpp")
+# Ollama rebuilds its runner when any of these differ from the loaded one; on a
+# busy single GPU that rebuild can fail and orphan the running runner.
+_RUNNER_PARAMS = ("num_ctx", "num_batch", "num_keep", "num_gpu")
+_REQUIRED_RUNTIME_KEYS = ("LLM_MODEL", "LLM_NUM_CTX", "SUMMARY_NUM_PREDICT")
+_DEFAULT_CONCURRENCY = 1
+_DEFAULT_WARMUP = 1
+_DEFAULT_GPU_SAMPLE_MS = 200
+_DEFAULT_SMALL_COUNT = 3
+_DEFAULT_MEDIUM_COUNT = 4
+_DEFAULT_LARGE_COUNT = 3
+_SIZE_SMALL_MAX = 3000
+_SIZE_MEDIUM_MAX = 10000
+_WARMUP_MAX_TOKENS = 16
+_WARMUP_USER_PROMPT = "Reply with the single word OK."
+_NS_PER_SECOND = 1_000_000_000.0
+_MS_PER_SECOND = 1000.0
+_PERCENT_SCALE = 100.0
+_P50 = 50.0
+_P95 = 95.0
+_DB_CONNECT_TIMEOUT_S = 30
+
+_REQUEST_ERRORS = (
+    aiohttp.ClientError,
+    TimeoutError,
+    OSError,
+    RuntimeError,
+    ValueError,
+    TypeError,
+    KeyError,
+    AssertionError,
+)
 
 
-@dataclass
+class _StreamDriverProtocol(Protocol):
+    async def initialize(self) -> None: ...
+    async def cleanup(self) -> None: ...
+    def generate_stream(
+        self, payload: dict[str, Any]
+    ) -> AsyncIterator[dict[str, Any]]: ...
+
+
+@dataclass(frozen=True)
 class Article:
-    """Article fetched from database."""
+    """Single article input for benchmarking."""
 
     id: str
     title: str
     content: str
-    content_length: int
-    size_category: str  # small, medium, large
+    chars: int
+    bucket: str
 
 
-@dataclass
-class BenchmarkResult:
-    """Result of a single benchmark run."""
+@dataclass(frozen=True)
+class RunConfig:
+    """CLI-resolved benchmark run settings."""
+
+    backend: str
+    url: str
+    runtime_env: dict[str, str]
+    print_runner_params: bool
+    articles_file: Path | None
+    from_db: bool
+    concurrency: int
+    warmup: int
+    max_tokens: int | None
+    out: Path | None
+    gpu_sample_ms: int
+    limit: int | None
+    small_count: int
+    medium_count: int
+    large_count: int
+
+
+@dataclass(frozen=True)
+class RequestRecord:
+    """Per-request measured timing, token counts, and error status."""
 
     article_id: str
-    title: str
-    content_chars: int
-    size_category: str
-    iteration: int
-    prompt_tokens: int
-    completion_tokens: int
-
-    # Timing metrics (in seconds)
-    total_duration_s: float
-    load_duration_s: float
-    prompt_eval_duration_s: float
-    eval_duration_s: float
-
-    # Calculated metrics
-    ttft_s: float  # load_duration + prompt_eval_duration
-    prefill_tok_per_sec: float
-    decode_tok_per_sec: float
-
-    # Status
-    success: bool
-    error: str | None = None
-    model: str = ""
-    timestamp: str = ""
+    bucket: str
+    chars: int
+    ttft_s: float | None
+    wall_s: float
+    prompt_eval_count: int | None
+    eval_count: int | None
+    prompt_eval_duration: int | None
+    eval_duration: int | None
+    prefill_tok_per_sec: float | None
+    decode_tok_per_sec: float | None
+    output_chars: int
+    done_reason: str | None
+    error: str | None
 
 
-@dataclass
-class BenchmarkStats:
-    """Statistical summary for benchmark results."""
+@dataclass(frozen=True)
+class GroupStats:
+    """Aggregated summary metrics for a bucket or overall run."""
 
-    total_iterations: int
-    success_count: int
-    error_count: int
-
-    # By size category
-    by_category: dict[str, dict[str, float]]
-
-    # Overall stats
-    ttft_mean: float
-    ttft_p50: float
-    ttft_p95: float
-    ttft_min: float
-    ttft_max: float
-
-    decode_mean: float
-    decode_p50: float
-    decode_p95: float
-    decode_min: float
-    decode_max: float
-
-    prefill_mean: float
-    prefill_p50: float
-    prefill_p95: float
-
-    latency_mean: float
-    latency_p50: float
-    latency_p95: float
+    count: int
+    errors: int
+    ttft_median_s: float | None
+    ttft_p95_s: float | None
+    wall_median_s: float | None
+    wall_p95_s: float | None
+    prefill_tok_s_median: float | None
+    prefill_tok_s_p95: float | None
+    decode_tok_s_median: float | None
+    decode_tok_s_p95: float | None
 
 
-@dataclass
-class BenchmarkConfig:
-    """Configuration for benchmark run."""
+@dataclass(frozen=True)
+class BenchmarkSummary:
+    """Overall and per-bucket benchmark summary with wall time and GPU stats."""
 
-    ollama_url: str = "http://localhost:11434"
-    model: str = "gemma4-e4b-12k"
-    num_ctx: int = 12288
-    timeout_seconds: int = 300
-    warmup_iterations: int = 1
-    output_dir: str = "benchmark_results"
-
-    # Article selection
-    small_count: int = 3  # < 3,000 chars
-    medium_count: int = 4  # 3,000-10,000 chars
-    large_count: int = 3  # > 10,000 chars
+    overall: GroupStats
+    by_bucket: dict[str, GroupStats]
+    measured_wall_s: float
+    gpu_memory_baseline_mib: float | None
+    gpu_memory_peak_mib: float | None
 
 
-# Size thresholds (characters)
-SIZE_SMALL_MAX = 3000
-SIZE_MEDIUM_MAX = 10000
-TITLE_PREVIEW_MAX_CHARS = 50
+@dataclass(frozen=True)
+class NewsCreatorRuntime:
+    """Production news-creator components loaded after environment configuration."""
+
+    config: Any
+    driver: _StreamDriverProtocol
+    payload_builder: Any
+    prepare_stream_prompt: Callable[[str, str], str]
+    build_attempt_options: Callable[[str, int, str | None, int], dict[str, float]]
+    wrap_gemma_prompt: Callable[[str], str]
 
 
-def get_db_connection() -> psycopg2.extensions.connection:
-    """Create database connection from environment variables."""
-    host = os.getenv("DB_HOST", "localhost")
-    port = os.getenv("DB_PORT", "5432")
-    user = os.getenv("DB_USER", "alt_appuser")
-    password = os.getenv("DB_PASSWORD", "")
-    dbname = os.getenv("DB_NAME", "alt")
-
-    return psycopg2.connect(
-        host=host,
-        port=port,
-        user=user,
-        password=password,
-        dbname=dbname,
-        connect_timeout=30,
+def _configure_logging() -> None:
+    """Configure script logging to stderr while keeping driver info logs quiet."""
+    logging.basicConfig(
+        level=logging.WARNING,
+        format="%(levelname)s %(name)s: %(message)s",
+        stream=sys.stderr,
     )
+    logger.setLevel(logging.INFO)
 
 
-def fetch_articles_by_size(
-    conn: psycopg2.extensions.connection,
-    config: BenchmarkConfig,
-) -> list[Article]:
-    """
-    Fetch articles with size distribution.
-
-    Returns articles in three categories:
-    - small: < 3,000 chars
-    - medium: 3,000-10,000 chars
-    - large: > 10,000 chars
-    """
-    articles: list[Article] = []
-
-    with conn.cursor() as cur:
-        # Fetch small articles
-        cur.execute(
-            """
-            SELECT id, title, content, LENGTH(content) as content_length
-            FROM articles
-            WHERE deleted_at IS NULL
-              AND LENGTH(content) >= 100
-              AND LENGTH(content) < %s
-            ORDER BY created_at DESC
-            LIMIT %s
-            """,
-            (SIZE_SMALL_MAX, config.small_count),
-        )
-        articles.extend(
-            Article(
-                id=str(row[0]),
-                title=row[1],
-                content=row[2],
-                content_length=row[3],
-                size_category="small",
-            )
-            for row in cur.fetchall()
-        )
-
-        # Fetch medium articles
-        cur.execute(
-            """
-            SELECT id, title, content, LENGTH(content) as content_length
-            FROM articles
-            WHERE deleted_at IS NULL
-              AND LENGTH(content) >= %s
-              AND LENGTH(content) < %s
-            ORDER BY created_at DESC
-            LIMIT %s
-            """,
-            (SIZE_SMALL_MAX, SIZE_MEDIUM_MAX, config.medium_count),
-        )
-        articles.extend(
-            Article(
-                id=str(row[0]),
-                title=row[1],
-                content=row[2],
-                content_length=row[3],
-                size_category="medium",
-            )
-            for row in cur.fetchall()
-        )
-
-        # Fetch large articles
-        cur.execute(
-            """
-            SELECT id, title, content, LENGTH(content) as content_length
-            FROM articles
-            WHERE deleted_at IS NULL
-              AND LENGTH(content) >= %s
-            ORDER BY created_at DESC
-            LIMIT %s
-            """,
-            (SIZE_MEDIUM_MAX, config.large_count),
-        )
-        articles.extend(
-            Article(
-                id=str(row[0]),
-                title=row[1],
-                content=row[2],
-                content_length=row[3],
-                size_category="large",
-            )
-            for row in cur.fetchall()
-        )
-
-    return articles
+def _positive_int(raw: str) -> int:
+    value = int(raw)
+    if value < 1:
+        msg = f"must be >= 1, got {value}"
+        raise argparse.ArgumentTypeError(msg)
+    return value
 
 
-def build_summary_prompt(content: str) -> str:
-    """Build summary prompt for article content."""
-    return f"""あなたは熟練したニュース編集者です。
-以下の記事を読み、重要なポイントを日本語で要約してください。
-
-### 出力仕様
-- 3〜5個の箇条書きで要約
-- 各箇条書きは60〜120文字程度
-- 事実のみを記載し、推測や意見は含めない
-- 出力は日本語のみ
-
-### 記事内容
-\"\"\"
-{content}
-\"\"\"
-
-### 要約
-"""
+def _non_negative_int(raw: str) -> int:
+    value = int(raw)
+    if value < 0:
+        msg = f"must be >= 0, got {value}"
+        raise argparse.ArgumentTypeError(msg)
+    return value
 
 
-async def call_ollama(
-    session: aiohttp.ClientSession,
-    config: BenchmarkConfig,
-    prompt: str,
-) -> dict[str, Any]:
-    """Call Ollama API and return full response with metrics."""
-    url = f"{config.ollama_url}/api/generate"
-    payload = {
-        "model": config.model,
-        "prompt": prompt,
-        "stream": False,
-        "options": {
-            "num_ctx": config.num_ctx,
-            "num_predict": 1200,
-            "num_batch": 1024,
-            "temperature": 0.15,
-            "top_p": 0.85,
-            "top_k": 40,
-            "repeat_penalty": 1.15,
-            "stop": ["<turn|>"],
-        },
-        "keep_alive": "30m",
-    }
-
-    try:
-        async with session.post(
-            url,
-            json=payload,
-            timeout=aiohttp.ClientTimeout(total=config.timeout_seconds),
-        ) as response:
-            if response.status != HTTPStatus.OK:
-                error_text = await response.text()
-                msg = f"Ollama API error: {response.status} - {error_text}"
-                raise RuntimeError(msg)
-            return await response.json()
-    except aiohttp.ClientError as e:
-        msg = f"Connection error: {type(e).__name__}: {e}"
-        raise RuntimeError(msg) from e
-    except TimeoutError as e:
-        msg = f"Request timeout after {config.timeout_seconds}s"
-        raise RuntimeError(msg) from e
-
-
-def extract_metrics(
-    response: dict[str, Any],
-    article: Article,
-    iteration: int,
-) -> BenchmarkResult:
-    """Extract and calculate metrics from Ollama response."""
-    # Extract raw durations (nanoseconds to seconds)
-    total_ns = response.get("total_duration", 0)
-    load_ns = response.get("load_duration", 0)
-    prompt_eval_ns = response.get("prompt_eval_duration", 0)
-    eval_ns = response.get("eval_duration", 0)
-
-    total_s = total_ns / 1e9
-    load_s = load_ns / 1e9
-    prompt_eval_s = prompt_eval_ns / 1e9
-    eval_s = eval_ns / 1e9
-
-    # Extract token counts
-    prompt_tokens = response.get("prompt_eval_count", 0)
-    completion_tokens = response.get("eval_count", 0)
-
-    # Calculate derived metrics
-    ttft_s = load_s + prompt_eval_s
-    prefill_tok_per_sec = prompt_tokens / prompt_eval_s if prompt_eval_s > 0 else 0
-    decode_tok_per_sec = completion_tokens / eval_s if eval_s > 0 else 0
-
-    return BenchmarkResult(
-        article_id=article.id,
-        title=(
-            article.title[:TITLE_PREVIEW_MAX_CHARS] + "..."
-            if len(article.title) > TITLE_PREVIEW_MAX_CHARS
-            else article.title
-        ),
-        content_chars=article.content_length,
-        size_category=article.size_category,
-        iteration=iteration,
-        prompt_tokens=prompt_tokens,
-        completion_tokens=completion_tokens,
-        total_duration_s=total_s,
-        load_duration_s=load_s,
-        prompt_eval_duration_s=prompt_eval_s,
-        eval_duration_s=eval_s,
-        ttft_s=ttft_s,
-        prefill_tok_per_sec=prefill_tok_per_sec,
-        decode_tok_per_sec=decode_tok_per_sec,
-        success=True,
-        model=response.get("model", ""),
-        timestamp=datetime.now().astimezone().isoformat(),
-    )
-
-
-def percentile(data: list[float], p: float) -> float:
-    """Calculate percentile value."""
-    if not data:
-        return 0
-    sorted_data = sorted(data)
-    k = (len(sorted_data) - 1) * p / 100
-    f = int(k)
-    c = f + 1 if f + 1 < len(sorted_data) else f
-    return sorted_data[f] + (sorted_data[c] - sorted_data[f]) * (k - f)
-
-
-def calculate_stats(results: list[BenchmarkResult]) -> BenchmarkStats:
-    """Calculate statistical summary from benchmark results."""
-    successful = [r for r in results if r.success]
-    errors = [r for r in results if not r.success]
-
-    if not successful:
-        return BenchmarkStats(
-            total_iterations=len(results),
-            success_count=0,
-            error_count=len(errors),
-            by_category={},
-            ttft_mean=0,
-            ttft_p50=0,
-            ttft_p95=0,
-            ttft_min=0,
-            ttft_max=0,
-            decode_mean=0,
-            decode_p50=0,
-            decode_p95=0,
-            decode_min=0,
-            decode_max=0,
-            prefill_mean=0,
-            prefill_p50=0,
-            prefill_p95=0,
-            latency_mean=0,
-            latency_p50=0,
-            latency_p95=0,
-        )
-
-    # Overall stats
-    ttft_values = [r.ttft_s for r in successful]
-    decode_values = [r.decode_tok_per_sec for r in successful]
-    prefill_values = [r.prefill_tok_per_sec for r in successful]
-    latency_values = [r.total_duration_s for r in successful]
-
-    # Stats by category
-    by_category: dict[str, dict[str, float]] = {}
-    for category in ["small", "medium", "large"]:
-        cat_results = [r for r in successful if r.size_category == category]
-        if cat_results:
-            cat_ttft = [r.ttft_s for r in cat_results]
-            cat_decode = [r.decode_tok_per_sec for r in cat_results]
-            cat_latency = [r.total_duration_s for r in cat_results]
-            by_category[category] = {
-                "count": len(cat_results),
-                "ttft_p50": percentile(cat_ttft, 50),
-                "decode_p50": percentile(cat_decode, 50),
-                "latency_p50": percentile(cat_latency, 50),
-            }
-
-    return BenchmarkStats(
-        total_iterations=len(results),
-        success_count=len(successful),
-        error_count=len(errors),
-        by_category=by_category,
-        ttft_mean=statistics.mean(ttft_values),
-        ttft_p50=percentile(ttft_values, 50),
-        ttft_p95=percentile(ttft_values, 95),
-        ttft_min=min(ttft_values),
-        ttft_max=max(ttft_values),
-        decode_mean=statistics.mean(decode_values),
-        decode_p50=percentile(decode_values, 50),
-        decode_p95=percentile(decode_values, 95),
-        decode_min=min(decode_values),
-        decode_max=max(decode_values),
-        prefill_mean=statistics.mean(prefill_values),
-        prefill_p50=percentile(prefill_values, 50),
-        prefill_p95=percentile(prefill_values, 95),
-        latency_mean=statistics.mean(latency_values),
-        latency_p50=percentile(latency_values, 50),
-        latency_p95=percentile(latency_values, 95),
-    )
-
-
-async def run_benchmark(
-    config: BenchmarkConfig,
-    articles: list[Article],
-    iterations: int,
-) -> tuple[list[BenchmarkResult], BenchmarkStats]:
-    """Run benchmark for all articles."""
-    sys.stdout.write(f"\n{'=' * 60}\n")
-    sys.stdout.write("Benchmark Configuration\n")
-    sys.stdout.write(f"{'=' * 60}\n")
-    sys.stdout.write(f"Model: {config.model}\n")
-    sys.stdout.write(f"Context: {config.num_ctx}\n")
-    sys.stdout.write(f"Ollama URL: {config.ollama_url}\n")
-    sys.stdout.write(f"Articles: {len(articles)}\n")
-    sys.stdout.write(f"Iterations per article: {iterations}\n")
-    sys.stdout.write(f"Total runs: {len(articles) * iterations}\n")
-    sys.stdout.write(f"{'=' * 60}\n")
-
-    # Show article distribution
-    sys.stdout.write("\nArticle Distribution:\n")
-    for category in ["small", "medium", "large"]:
-        cat_articles = [a for a in articles if a.size_category == category]
-        if cat_articles:
-            avg_len = sum(a.content_length for a in cat_articles) // len(cat_articles)
-            sys.stdout.write(
-                f"  {category}: {len(cat_articles)} articles (avg {avg_len:,} chars)\n"
-            )
-
-    results: list[BenchmarkResult] = []
-
-    async with aiohttp.ClientSession() as session:
-        # Warmup
-        if config.warmup_iterations > 0 and articles:
-            sys.stdout.write(f"\nWarmup ({config.warmup_iterations} iteration(s))...\n")
-            warmup_article = articles[0]
-            prompt = build_summary_prompt(warmup_article.content)
-            for i in range(config.warmup_iterations):
-                try:
-                    await call_ollama(session, config, prompt)
-                    sys.stdout.write(f"  Warmup {i + 1} complete\n")
-                except (
-                    aiohttp.ClientError,
-                    TimeoutError,
-                    OSError,
-                    ValueError,
-                    KeyError,
-                ) as e:
-                    sys.stdout.write(f"  Warmup {i + 1} failed: {e}\n")
-
-        # Benchmark iterations
-        sys.stdout.write("\nRunning benchmark...\n")
-        total_runs = len(articles) * iterations
-        run_count = 0
-
-        for iteration in range(1, iterations + 1):
-            sys.stdout.write(f"\n--- Iteration {iteration}/{iterations} ---\n")
-            for article in articles:
-                run_count += 1
-                prompt = build_summary_prompt(article.content)
-
-                try:
-                    response = await call_ollama(session, config, prompt)
-                    result = extract_metrics(response, article, iteration)
-                    results.append(result)
-
-                    sys.stdout.write(
-                        f"  [{run_count}/{total_runs}] "
-                        f"[{article.size_category}] "
-                        f"TTFT: {result.ttft_s:.2f}s, "
-                        f"Decode: {result.decode_tok_per_sec:.1f} tok/s, "
-                        f"Total: {result.total_duration_s:.2f}s\n"
-                    )
-
-                except (
-                    aiohttp.ClientError,
-                    TimeoutError,
-                    OSError,
-                    ValueError,
-                    KeyError,
-                ) as e:
-                    error_result = BenchmarkResult(
-                        article_id=article.id,
-                        title=article.title[:50],
-                        content_chars=article.content_length,
-                        size_category=article.size_category,
-                        iteration=iteration,
-                        prompt_tokens=0,
-                        completion_tokens=0,
-                        total_duration_s=0,
-                        load_duration_s=0,
-                        prompt_eval_duration_s=0,
-                        eval_duration_s=0,
-                        ttft_s=0,
-                        prefill_tok_per_sec=0,
-                        decode_tok_per_sec=0,
-                        success=False,
-                        error=str(e),
-                        timestamp=datetime.now().astimezone().isoformat(),
-                    )
-                    results.append(error_result)
-                    sys.stdout.write(f"  [{run_count}/{total_runs}] ERROR: {e}\n")
-
-    stats = calculate_stats(results)
-    return results, stats
-
-
-def print_stats(stats: BenchmarkStats) -> None:
-    """Print formatted statistics."""
-    sys.stdout.write(f"\n{'=' * 60}\n")
-    sys.stdout.write("RESULTS SUMMARY\n")
-    sys.stdout.write(f"{'=' * 60}\n")
-    sys.stdout.write(
-        f"Total: {stats.total_iterations} "
-        f"(Success: {stats.success_count}, Errors: {stats.error_count})\n"
-    )
-
-    sys.stdout.write("\n--- By Size Category ---\n")
-    sys.stdout.write(
-        f"{'Category':<10} {'Count':>6} {'TTFT P50':>10} {'Decode P50':>12} {'Latency P50':>12}\n"
-    )
-    sys.stdout.write(f"{'-' * 52}\n")
-    for category, cat_stats in stats.by_category.items():
-        sys.stdout.write(
-            f"{category:<10} "
-            f"{int(cat_stats['count']):>6} "
-            f"{cat_stats['ttft_p50']:>9.2f}s "
-            f"{cat_stats['decode_p50']:>10.1f} tok/s "
-            f"{cat_stats['latency_p50']:>10.2f}s\n"
-        )
-
-    sys.stdout.write("\n--- Overall Statistics ---\n")
-    sys.stdout.write("\nTTFT (Time To First Token):\n")
-    sys.stdout.write(
-        f"  Mean: {stats.ttft_mean:.2f}s, P50: {stats.ttft_p50:.2f}s, P95: {stats.ttft_p95:.2f}s\n"
-    )
-    sys.stdout.write(f"  Min: {stats.ttft_min:.2f}s, Max: {stats.ttft_max:.2f}s\n")
-
-    sys.stdout.write("\nDecode Speed (tokens/sec):\n")
-    sys.stdout.write(
-        f"  Mean: {stats.decode_mean:.1f}, P50: {stats.decode_p50:.1f}, P95: {stats.decode_p95:.1f}\n"
-    )
-    sys.stdout.write(f"  Min: {stats.decode_min:.1f}, Max: {stats.decode_max:.1f}\n")
-
-    sys.stdout.write("\nPrefill Speed (tokens/sec):\n")
-    sys.stdout.write(
-        f"  Mean: {stats.prefill_mean:.1f}, P50: {stats.prefill_p50:.1f}, P95: {stats.prefill_p95:.1f}\n"
-    )
-
-    sys.stdout.write("\nTotal Latency:\n")
-    sys.stdout.write(
-        f"  Mean: {stats.latency_mean:.2f}s, P50: {stats.latency_p50:.2f}s, P95: {stats.latency_p95:.2f}s\n"
-    )
-
-    # Evaluation against targets
-    sys.stdout.write(f"\n{'=' * 60}\n")
-    sys.stdout.write("EVALUATION vs TARGETS\n")
-    sys.stdout.write(f"{'=' * 60}\n")
-    targets = {
-        "ttft": 2.0,  # < 2 seconds
-        "decode": 40.0,  # > 40 tok/s
-    }
-    ttft_ok = "✅ PASS" if stats.ttft_p50 < targets["ttft"] else "❌ FAIL"
-    decode_ok = "✅ PASS" if stats.decode_p50 > targets["decode"] else "❌ FAIL"
-    sys.stdout.write(f"  TTFT < 2s: {ttft_ok} ({stats.ttft_p50:.2f}s)\n")
-    sys.stdout.write(
-        f"  Decode > 40 tok/s: {decode_ok} ({stats.decode_p50:.1f} tok/s)\n"
-    )
-
-
-def save_results(
-    config: BenchmarkConfig,
-    articles: list[Article],
-    results: list[BenchmarkResult],
-    stats: BenchmarkStats,
-    output_dir: str,
-) -> str:
-    """Save results to JSON file."""
-    output_path = Path(output_dir)
-    output_path.mkdir(parents=True, exist_ok=True)
-
-    timestamp = datetime.now().astimezone().strftime("%Y%m%d_%H%M%S")
-    output_file = output_path / f"benchmark_real_articles_{timestamp}.json"
-
-    output_data = {
-        "timestamp": datetime.now().astimezone().isoformat(),
-        "config": {
-            "model": config.model,
-            "num_ctx": config.num_ctx,
-            "ollama_url": config.ollama_url,
-            "iterations": len(results) // len(articles) if articles else 0,
-            "article_count": len(articles),
-        },
-        "articles": [
-            {
-                "id": a.id,
-                "title": a.title,
-                "content_chars": a.content_length,
-                "size_category": a.size_category,
-            }
-            for a in articles
-        ],
-        "results": [asdict(r) for r in results],
-        "summary": {
-            "total_iterations": stats.total_iterations,
-            "success_count": stats.success_count,
-            "error_count": stats.error_count,
-            "by_category": stats.by_category,
-            "ttft_p50": round(stats.ttft_p50, 3),
-            "ttft_p95": round(stats.ttft_p95, 3),
-            "decode_p50": round(stats.decode_p50, 1),
-            "decode_p95": round(stats.decode_p95, 1),
-            "latency_p50": round(stats.latency_p50, 2),
-            "latency_p95": round(stats.latency_p95, 2),
-        },
-    }
-
-    with output_file.open("w", encoding="utf-8") as f:
-        json.dump(output_data, f, indent=2, ensure_ascii=False)
-
-    sys.stdout.write(f"\nResults saved to: {output_file}\n")
-    return str(output_file)
-
-
-async def main() -> None:
-    """Main entry point."""
+def parse_args(argv: list[str] | None = None) -> RunConfig:
+    """Parse and validate CLI arguments."""
     parser = argparse.ArgumentParser(
-        description="Benchmark news-creator Summary performance with real articles"
+        description=(
+            "Benchmark Ollama and llama.cpp inference backends through "
+            "news-creator's prompt preparation and streaming drivers."
+        )
     )
     parser.add_argument(
-        "--iterations",
-        type=int,
-        default=10,
-        help="Number of iterations per article (default: 10)",
+        "--backend",
+        choices=_SUPPORTED_BACKENDS,
+        required=True,
+        help="Target inference backend (ollama or llamacpp)",
+    )
+    parser.add_argument(
+        "--url",
+        required=True,
+        help="Upstream backend base URL",
+    )
+    parser.add_argument(
+        "--runtime-env",
+        type=Path,
+        required=True,
+        help=(
+            "KEY=VALUE file with the news-creator LLM settings to reproduce "
+            f"(must define {', '.join(_REQUIRED_RUNTIME_KEYS)})"
+        ),
+    )
+    parser.add_argument(
+        "--print-runner-params",
+        action="store_true",
+        help="Print the model, keep_alive and runner params that would be sent, then exit",
+    )
+    source_group = parser.add_mutually_exclusive_group(required=True)
+    source_group.add_argument(
+        "--articles-file",
+        type=Path,
+        default=None,
+        help="Path to JSON list of articles ({id, title, content, chars, bucket})",
+    )
+    source_group.add_argument(
+        "--from-db",
+        action="store_true",
+        help="Fetch articles from the database using DB_* environment variables",
+    )
+    parser.add_argument(
+        "--concurrency",
+        type=_positive_int,
+        default=_DEFAULT_CONCURRENCY,
+        help=f"Maximum in-flight requests (default: {_DEFAULT_CONCURRENCY})",
     )
     parser.add_argument(
         "--warmup",
-        type=int,
-        default=1,
-        help="Number of warmup iterations (default: 1)",
+        type=_non_negative_int,
+        default=_DEFAULT_WARMUP,
+        help=(
+            "Number of short templated warmup requests discarded before measuring "
+            f"(default: {_DEFAULT_WARMUP})"
+        ),
     )
     parser.add_argument(
-        "--ollama-url",
-        default="http://localhost:11434",
-        help="Ollama API URL (default: http://localhost:11434)",
+        "--max-tokens",
+        type=_positive_int,
+        default=None,
+        help="Optional override for num_predict (smoke runs only)",
     )
     parser.add_argument(
-        "--model",
-        default="gemma4-e4b-12k",
-        help="Model name (default: gemma4-e4b-12k)",
+        "--out",
+        type=Path,
+        default=None,
+        help="Output path for JSON benchmark results",
     )
     parser.add_argument(
-        "--num-ctx",
-        type=int,
-        default=12288,
-        help="Context window size (default: 12288)",
+        "--gpu-sample-ms",
+        type=_non_negative_int,
+        default=_DEFAULT_GPU_SAMPLE_MS,
+        help=(
+            "GPU memory sampling interval in ms via nvidia-smi; 0 disables "
+            f"(default: {_DEFAULT_GPU_SAMPLE_MS})"
+        ),
     )
     parser.add_argument(
-        "--output-dir",
-        default="benchmark_results",
-        help="Output directory for results (default: benchmark_results)",
-    )
-    parser.add_argument(
-        "--timeout",
-        type=int,
-        default=300,
-        help="Timeout in seconds (default: 300)",
+        "--limit",
+        type=_positive_int,
+        default=None,
+        help="Run only the first N loaded articles",
     )
     parser.add_argument(
         "--small-count",
-        type=int,
-        default=3,
-        help="Number of small articles (<3K chars) (default: 3)",
+        type=_non_negative_int,
+        default=_DEFAULT_SMALL_COUNT,
+        help=f"DB mode: small articles (<3K chars) to fetch (default: {_DEFAULT_SMALL_COUNT})",
     )
     parser.add_argument(
         "--medium-count",
-        type=int,
-        default=4,
-        help="Number of medium articles (3K-10K chars) (default: 4)",
+        type=_non_negative_int,
+        default=_DEFAULT_MEDIUM_COUNT,
+        help=f"DB mode: medium articles (3K-10K chars) to fetch (default: {_DEFAULT_MEDIUM_COUNT})",
     )
     parser.add_argument(
         "--large-count",
-        type=int,
-        default=3,
-        help="Number of large articles (>10K chars) (default: 3)",
+        type=_non_negative_int,
+        default=_DEFAULT_LARGE_COUNT,
+        help=f"DB mode: large articles (>=10K chars) to fetch (default: {_DEFAULT_LARGE_COUNT})",
     )
 
-    args = parser.parse_args()
-
-    config = BenchmarkConfig(
-        ollama_url=args.ollama_url,
-        model=args.model,
-        num_ctx=args.num_ctx,
-        timeout_seconds=args.timeout,
-        warmup_iterations=args.warmup,
-        output_dir=args.output_dir,
+    args = parser.parse_args(argv)
+    runtime_env = _read_runtime_env(args.runtime_env)
+    missing = [key for key in _REQUIRED_RUNTIME_KEYS if not runtime_env.get(key)]
+    if missing:
+        parser.error(f"--runtime-env is missing {', '.join(missing)}")
+    return RunConfig(
+        backend=args.backend,
+        url=args.url,
+        runtime_env=runtime_env,
+        print_runner_params=args.print_runner_params,
+        articles_file=args.articles_file,
+        from_db=args.from_db,
+        concurrency=args.concurrency,
+        warmup=args.warmup,
+        max_tokens=args.max_tokens,
+        out=args.out,
+        gpu_sample_ms=args.gpu_sample_ms,
+        limit=args.limit,
         small_count=args.small_count,
         medium_count=args.medium_count,
         large_count=args.large_count,
     )
 
-    # Connect to database
-    sys.stdout.write("Connecting to database...\n")
-    try:
-        conn = get_db_connection()
-    except (psycopg2.Error, OSError) as e:
-        sys.stderr.write(f"Error: Failed to connect to database: {e}\n")
-        sys.stderr.write("\nMake sure to set environment variables:\n")
-        sys.stderr.write("  DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME\n")
-        sys.exit(1)
 
-    # Fetch articles
-    sys.stdout.write("Fetching articles...\n")
+def _read_runtime_env(path: Path) -> dict[str, str]:
+    values: dict[str, str] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        key, sep, value = stripped.partition("=")
+        if not sep:
+            msg = f"invalid line in {path}: {stripped!r}"
+            raise SystemExit(msg)
+        values[key.strip()] = value.strip()
+    return values
+
+
+def configure_runtime_env(run_config: RunConfig, temp_dir: Path) -> dict[str, str]:
+    """Set explicit environment variables before importing news_creator config."""
+    redis_password_file = temp_dir / "redis_password"
+    # NewsCreatorConfig resolves REDIS_PASSWORD_FILE eagerly even when caching is off.
+    redis_password_file.write_text("benchmark-placeholder\n", encoding="utf-8")
+
+    # Clear REDIS_AUTH so NewsCreatorConfig exercises the explicit password file path.
+    os.environ.pop("REDIS_AUTH", None)
+    env_values = {
+        **run_config.runtime_env,
+        "LLM_BACKEND": run_config.backend,
+        "LLM_SERVICE_URL": run_config.url,
+        "INFERENCE_AUTH": "disabled",
+        "REDIS_PASSWORD_FILE": str(redis_password_file),
+        "MODEL_ROUTING_ENABLED": "false",
+    }
+    os.environ.update(env_values)
+    logger.info(
+        "Configured news-creator env: %s",
+        ", ".join(f"{key}={value}" for key, value in env_values.items()),
+    )
+    return env_values
+
+
+def load_news_creator_runtime(backend: str) -> NewsCreatorRuntime:
+    """Import news_creator modules after env setup and build the stream driver."""
+    app_root = str(Path(__file__).resolve().parent.parent)
+    if app_root not in sys.path:
+        sys.path.insert(0, app_root)
+
+    config_mod = importlib.import_module("news_creator.config.config")
+    prompts_mod = importlib.import_module("news_creator.domain.prompts")
+    payload_mod = importlib.import_module("news_creator.gateway.payload_builder")
+    usecase_mod = importlib.import_module("news_creator.usecase.summarize_usecase")
+
+    config = config_mod.NewsCreatorConfig()
+    if backend == "llamacpp":
+        driver_mod = importlib.import_module(
+            "news_creator.driver.llamacpp_stream_driver"
+        )
+        driver: _StreamDriverProtocol = driver_mod.LlamaCppStreamDriver(config)
+    else:
+        driver_mod = importlib.import_module("news_creator.driver.ollama_stream_driver")
+        driver = driver_mod.OllamaStreamDriver(config)
+
+    # SummarizeUsecase._build_attempt_options only reads self.config; passing None
+    # avoids constructing an unused gateway or semaphore.
+    usecase = usecase_mod.SummarizeUsecase(config, None)
+    return NewsCreatorRuntime(
+        config=config,
+        driver=driver,
+        payload_builder=payload_mod.PayloadBuilder(),
+        prepare_stream_prompt=usecase_mod._prepare_stream_prompt,
+        build_attempt_options=usecase._build_attempt_options,
+        wrap_gemma_prompt=prompts_mod.wrap_gemma_prompt,
+    )
+
+
+def load_articles_from_file(path: Path) -> list[Article]:
+    """Load articles from a JSON list of {id, title, content, chars, bucket} objects."""
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(raw, list):
+        msg = f"Expected JSON list in {path}, got {type(raw).__name__}"
+        raise TypeError(msg)
+
+    articles: list[Article] = []
+    for index, item in enumerate(raw):
+        if not isinstance(item, dict):
+            msg = f"Expected object at index {index} in {path}"
+            raise TypeError(msg)
+        content = str(item["content"])
+        raw_chars = item.get("chars")
+        chars = int(raw_chars) if raw_chars is not None else len(content)
+        articles.append(
+            Article(
+                id=str(item["id"]),
+                title=str(item.get("title", "")),
+                content=content,
+                chars=chars,
+                bucket=str(item["bucket"]),
+            )
+        )
+    return articles
+
+
+def fetch_articles_from_db(run_config: RunConfig) -> list[Article]:
+    """Fetch small, medium, and large articles from the database."""
+    psycopg2 = importlib.import_module("psycopg2")
+    conn = psycopg2.connect(
+        host=os.getenv("DB_HOST") or None,
+        port=os.getenv("DB_PORT", "5432"),
+        user=os.getenv("DB_USER", "alt_appuser"),
+        password=os.getenv("DB_PASSWORD", ""),
+        dbname=os.getenv("DB_NAME", "alt"),
+        connect_timeout=_DB_CONNECT_TIMEOUT_S,
+    )
+    articles: list[Article] = []
     try:
-        articles = fetch_articles_by_size(conn, config)
-    except (psycopg2.Error, OSError) as e:
-        sys.stderr.write(f"Error: Failed to fetch articles: {e}\n")
-        conn.close()
-        sys.exit(1)
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT id, title, content, LENGTH(content) as content_length
+                FROM articles
+                WHERE deleted_at IS NULL
+                  AND LENGTH(content) >= 100
+                  AND LENGTH(content) < %s
+                ORDER BY created_at DESC
+                LIMIT %s
+                """,
+                (_SIZE_SMALL_MAX, run_config.small_count),
+            )
+            articles.extend(
+                Article(
+                    id=str(row[0]),
+                    title=str(row[1] or ""),
+                    content=str(row[2]),
+                    chars=int(row[3]),
+                    bucket="small",
+                )
+                for row in cur.fetchall()
+            )
+
+            cur.execute(
+                """
+                SELECT id, title, content, LENGTH(content) as content_length
+                FROM articles
+                WHERE deleted_at IS NULL
+                  AND LENGTH(content) >= %s
+                  AND LENGTH(content) < %s
+                ORDER BY created_at DESC
+                LIMIT %s
+                """,
+                (_SIZE_SMALL_MAX, _SIZE_MEDIUM_MAX, run_config.medium_count),
+            )
+            articles.extend(
+                Article(
+                    id=str(row[0]),
+                    title=str(row[1] or ""),
+                    content=str(row[2]),
+                    chars=int(row[3]),
+                    bucket="medium",
+                )
+                for row in cur.fetchall()
+            )
+
+            cur.execute(
+                """
+                SELECT id, title, content, LENGTH(content) as content_length
+                FROM articles
+                WHERE deleted_at IS NULL
+                  AND LENGTH(content) >= %s
+                ORDER BY created_at DESC
+                LIMIT %s
+                """,
+                (_SIZE_MEDIUM_MAX, run_config.large_count),
+            )
+            articles.extend(
+                Article(
+                    id=str(row[0]),
+                    title=str(row[1] or ""),
+                    content=str(row[2]),
+                    chars=int(row[3]),
+                    bucket="large",
+                )
+                for row in cur.fetchall()
+            )
     finally:
         conn.close()
+    return articles
 
+
+def build_generation_options(
+    runtime: NewsCreatorRuntime,
+    article_id: str,
+    max_tokens: int | None,
+) -> dict[str, Any]:
+    """Build first-attempt production summary options, then pin temperature=0 and seed=0."""
+    options: dict[str, Any] = runtime.config.get_llm_options()
+    attempt_options = runtime.build_attempt_options(article_id, 0, None, 0)
+    options.update(attempt_options)
+    options["num_predict"] = (
+        max_tokens if max_tokens is not None else runtime.config.summary_num_predict
+    )
+    options["temperature"] = 0
+    options["seed"] = 0
+    return options
+
+
+def print_runner_params(runtime: NewsCreatorRuntime) -> None:
+    """Print what decides whether Ollama reuses the loaded runner."""
+    base = runtime.config.get_llm_options()
+    model = runtime.config.model_name
+    report = {
+        "model": model,
+        "keep_alive": runtime.config.get_keep_alive_for_model(model),
+        "runner_params": {key: base[key] for key in _RUNNER_PARAMS if key in base},
+    }
+    sys.stdout.write(json.dumps(report, indent=2) + "\n")
+
+
+def build_stream_payload(
+    runtime: NewsCreatorRuntime,
+    prompt: str,
+    options: dict[str, Any],
+) -> dict[str, Any]:
+    """Build raw=True, stream=True generation payload through PayloadBuilder."""
+    model = runtime.config.model_name
+    keep_alive = runtime.config.get_keep_alive_for_model(model)
+    built = runtime.payload_builder.build(
+        prompt=prompt,
+        model=model,
+        options=options,
+        keep_alive=keep_alive,
+        stream=True,
+        raw=True,
+    )
+    return built.to_dict()
+
+
+async def sample_gpu_memory_mib(nvidia_smi_path: str) -> float | None:
+    """Return total GPU memory used in MiB across all visible GPUs."""
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            nvidia_smi_path,
+            "--query-gpu=memory.used",
+            "--format=csv,noheader,nounits",
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        stdout, _ = await proc.communicate()
+    except OSError:
+        return None
+
+    if proc.returncode != 0:
+        return None
+
+    total = 0.0
+    parsed_any = False
+    for raw_line in stdout.decode("utf-8", errors="replace").splitlines():
+        stripped = raw_line.strip()
+        if not stripped:
+            continue
+        try:
+            total += float(stripped)
+            parsed_any = True
+        except ValueError:
+            return None
+    return total if parsed_any else None
+
+
+class GpuMemoryMonitor:
+    """Background GPU memory sampler recording peak MiB during measured requests."""
+
+    def __init__(self, sample_ms: int) -> None:
+        self._sample_ms = sample_ms
+        self._nvidia_smi = shutil.which("nvidia-smi") if sample_ms > 0 else None
+        self.baseline_mib: float | None = None
+        self.peak_mib: float | None = None
+        self._stop_event = asyncio.Event()
+        self._task: asyncio.Task[None] | None = None
+        if sample_ms > 0 and self._nvidia_smi is None:
+            logger.warning("nvidia-smi not found on PATH; GPU sampling disabled")
+
+    async def capture_baseline(self) -> None:
+        """Capture baseline GPU memory right before warmup."""
+        if self._nvidia_smi is None:
+            return
+        self.baseline_mib = await sample_gpu_memory_mib(self._nvidia_smi)
+
+    async def start_measured_sampling(self) -> None:
+        """Start periodic sampling during the measured phase."""
+        if self._nvidia_smi is None:
+            return
+        initial = await sample_gpu_memory_mib(self._nvidia_smi)
+        if initial is not None:
+            self.peak_mib = initial
+        self._stop_event.clear()
+        self._task = asyncio.create_task(self._sample_loop())
+
+    async def stop_measured_sampling(self) -> None:
+        """Stop background sampling and wait for the sampler task to finish."""
+        if self._task is None:
+            return
+        self._stop_event.set()
+        await self._task
+        self._task = None
+
+    async def _sample_loop(self) -> None:
+        if self._nvidia_smi is None:
+            return
+        interval_s = self._sample_ms / _MS_PER_SECOND
+        while not self._stop_event.is_set():
+            with suppress(TimeoutError):
+                await asyncio.wait_for(self._stop_event.wait(), timeout=interval_s)
+            if self._stop_event.is_set():
+                break
+            sample = await sample_gpu_memory_mib(self._nvidia_smi)
+            if sample is not None:
+                self.peak_mib = (
+                    sample if self.peak_mib is None else max(self.peak_mib, sample)
+                )
+
+
+def _optional_int(value: object) -> int | None:
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    return None
+
+
+def _tokens_per_second(count: int | None, duration_ns: int | None) -> float | None:
+    if count is None or duration_ns is None or duration_ns <= 0:
+        return None
+    return count / (duration_ns / _NS_PER_SECOND)
+
+
+async def _run_warmup(
+    runtime: NewsCreatorRuntime,
+    run_config: RunConfig,
+) -> None:
+    if run_config.warmup <= 0:
+        return
+    warmup_prompt = runtime.wrap_gemma_prompt(_WARMUP_USER_PROMPT)
+    effective_cap = (
+        min(run_config.max_tokens, _WARMUP_MAX_TOKENS)
+        if run_config.max_tokens is not None
+        else _WARMUP_MAX_TOKENS
+    )
+    options = build_generation_options(runtime, "warmup", effective_cap)
+    payload = build_stream_payload(runtime, warmup_prompt, options)
+
+    for index in range(1, run_config.warmup + 1):
+        try:
+            stream = runtime.driver.generate_stream(payload)
+            async with aclosing(stream):
+                async for _ in stream:
+                    pass
+            logger.info("Warmup %s/%s complete", index, run_config.warmup)
+        except _REQUEST_ERRORS as exc:
+            logger.warning(
+                "Warmup %s/%s failed: %s: %s",
+                index,
+                run_config.warmup,
+                type(exc).__name__,
+                exc,
+            )
+
+
+async def _measure_single_article(
+    runtime: NewsCreatorRuntime,
+    article: Article,
+    max_tokens: int | None,
+    semaphore: asyncio.Semaphore,
+) -> RequestRecord:
+    async with semaphore:
+        start = time.perf_counter()
+        ttft_s: float | None = None
+        output_chars = 0
+        final_chunk: dict[str, Any] | None = None
+        try:
+            prompt = runtime.prepare_stream_prompt(article.id, article.content)
+            options = build_generation_options(runtime, article.id, max_tokens)
+            payload = build_stream_payload(runtime, prompt, options)
+            start = time.perf_counter()
+            stream = runtime.driver.generate_stream(payload)
+            async with aclosing(stream):
+                async for chunk in stream:
+                    text = chunk.get("response")
+                    if isinstance(text, str) and text:
+                        if ttft_s is None:
+                            ttft_s = time.perf_counter() - start
+                        output_chars += len(text)
+                    if chunk.get("done"):
+                        final_chunk = chunk
+            wall_s = time.perf_counter() - start
+        except _REQUEST_ERRORS as exc:
+            wall_s = time.perf_counter() - start
+            return RequestRecord(
+                article_id=article.id,
+                bucket=article.bucket,
+                chars=article.chars,
+                ttft_s=ttft_s,
+                wall_s=wall_s,
+                prompt_eval_count=None,
+                eval_count=None,
+                prompt_eval_duration=None,
+                eval_duration=None,
+                prefill_tok_per_sec=None,
+                decode_tok_per_sec=None,
+                output_chars=output_chars,
+                done_reason=None,
+                error=f"{type(exc).__name__}: {exc}",
+            )
+
+    prompt_eval_count = (
+        _optional_int(final_chunk.get("prompt_eval_count")) if final_chunk else None
+    )
+    eval_count = _optional_int(final_chunk.get("eval_count")) if final_chunk else None
+    prompt_eval_duration = (
+        _optional_int(final_chunk.get("prompt_eval_duration")) if final_chunk else None
+    )
+    eval_duration = (
+        _optional_int(final_chunk.get("eval_duration")) if final_chunk else None
+    )
+    raw_done_reason = final_chunk.get("done_reason") if final_chunk else None
+    done_reason = str(raw_done_reason) if raw_done_reason is not None else None
+
+    return RequestRecord(
+        article_id=article.id,
+        bucket=article.bucket,
+        chars=article.chars,
+        ttft_s=ttft_s,
+        wall_s=wall_s,
+        prompt_eval_count=prompt_eval_count,
+        eval_count=eval_count,
+        prompt_eval_duration=prompt_eval_duration,
+        eval_duration=eval_duration,
+        prefill_tok_per_sec=_tokens_per_second(prompt_eval_count, prompt_eval_duration),
+        decode_tok_per_sec=_tokens_per_second(eval_count, eval_duration),
+        output_chars=output_chars,
+        done_reason=done_reason,
+        error=None,
+    )
+
+
+def percentile(values: list[float], pct: float) -> float | None:
+    """Calculate linearly interpolated percentile; return None when empty."""
+    if not values:
+        return None
+    sorted_vals = sorted(values)
+    rank = (len(sorted_vals) - 1) * pct / _PERCENT_SCALE
+    low = int(rank)
+    high = min(low + 1, len(sorted_vals) - 1)
+    return sorted_vals[low] + (sorted_vals[high] - sorted_vals[low]) * (rank - low)
+
+
+def compute_group_stats(records: list[RequestRecord]) -> GroupStats:
+    """Compute count, errors, median and p95 metrics for a list of request records."""
+    ok = [r for r in records if r.error is None]
+    ttft_vals = [r.ttft_s for r in ok if r.ttft_s is not None]
+    wall_vals = [r.wall_s for r in ok]
+    prefill_vals = [
+        r.prefill_tok_per_sec for r in ok if r.prefill_tok_per_sec is not None
+    ]
+    decode_vals = [r.decode_tok_per_sec for r in ok if r.decode_tok_per_sec is not None]
+
+    return GroupStats(
+        count=len(records),
+        errors=len(records) - len(ok),
+        ttft_median_s=percentile(ttft_vals, _P50),
+        ttft_p95_s=percentile(ttft_vals, _P95),
+        wall_median_s=percentile(wall_vals, _P50),
+        wall_p95_s=percentile(wall_vals, _P95),
+        prefill_tok_s_median=percentile(prefill_vals, _P50),
+        prefill_tok_s_p95=percentile(prefill_vals, _P95),
+        decode_tok_s_median=percentile(decode_vals, _P50),
+        decode_tok_s_p95=percentile(decode_vals, _P95),
+    )
+
+
+def build_summary(
+    records: list[RequestRecord],
+    measured_wall_s: float,
+    gpu_monitor: GpuMemoryMonitor,
+) -> BenchmarkSummary:
+    """Aggregate overall and per-bucket summary statistics."""
+    buckets: dict[str, list[RequestRecord]] = {}
+    for record in records:
+        buckets.setdefault(record.bucket, []).append(record)
+
+    by_bucket = {
+        bucket: compute_group_stats(group) for bucket, group in buckets.items()
+    }
+    return BenchmarkSummary(
+        overall=compute_group_stats(records),
+        by_bucket=by_bucket,
+        measured_wall_s=measured_wall_s,
+        gpu_memory_baseline_mib=gpu_monitor.baseline_mib,
+        gpu_memory_peak_mib=gpu_monitor.peak_mib,
+    )
+
+
+def _fmt_pair(p50: float | None, p95: float | None, precision: int) -> str:
+    left = f"{p50:.{precision}f}" if p50 is not None else "n/a"
+    right = f"{p95:.{precision}f}" if p95 is not None else "n/a"
+    return f"{left} / {right}"
+
+
+def _fmt_mib(value: float | None) -> str:
+    return f"{value:.0f}" if value is not None else "n/a"
+
+
+def print_summary_table(
+    run_config: RunConfig,
+    summary: BenchmarkSummary,
+) -> None:
+    """Print a compact human-readable benchmark summary table."""
+    header = (
+        f"{'Bucket':<10} {'Count':>5} {'Err':>4} "
+        f"{'TTFT p50/p95 (s)':>18} {'Wall p50/p95 (s)':>18} "
+        f"{'Prefill p50/p95':>19} {'Decode p50/p95':>18}"
+    )
+    sys.stdout.write(
+        f"\nBackend: {run_config.backend} | Concurrency: {run_config.concurrency} | "
+        f"Warmup: {run_config.warmup} | Max tokens: {run_config.max_tokens or 'default'}\n"
+    )
+    sys.stdout.write(f"{header}\n")
+    sys.stdout.write(f"{'-' * len(header)}\n")
+
+    rows: list[tuple[str, GroupStats]] = [
+        *list(summary.by_bucket.items()),
+        ("overall", summary.overall),
+    ]
+    for label, stats in rows:
+        sys.stdout.write(
+            f"{label:<10} {stats.count:>5} {stats.errors:>4} "
+            f"{_fmt_pair(stats.ttft_median_s, stats.ttft_p95_s, 3):>18} "
+            f"{_fmt_pair(stats.wall_median_s, stats.wall_p95_s, 3):>18} "
+            f"{_fmt_pair(stats.prefill_tok_s_median, stats.prefill_tok_s_p95, 1):>19} "
+            f"{_fmt_pair(stats.decode_tok_s_median, stats.decode_tok_s_p95, 1):>18}\n"
+        )
+
+    sys.stdout.write(
+        f"\nMeasured wall: {summary.measured_wall_s:.3f}s | "
+        f"GPU MiB baseline={_fmt_mib(summary.gpu_memory_baseline_mib)} "
+        f"peak={_fmt_mib(summary.gpu_memory_peak_mib)}\n"
+    )
+
+
+def save_results_json(
+    run_config: RunConfig,
+    articles: list[Article],
+    records: list[RequestRecord],
+    summary: BenchmarkSummary,
+) -> None:
+    """Write run config, per-request rows, and summary statistics to JSON."""
+    if run_config.out is None:
+        return
+    run_config.out.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "timestamp": datetime.now(UTC).isoformat(),
+        "config": {
+            "backend": run_config.backend,
+            "model": run_config.runtime_env["LLM_MODEL"],
+            "concurrency": run_config.concurrency,
+            "warmup": run_config.warmup,
+            "max_tokens": run_config.max_tokens,
+            "gpu_sample_ms": run_config.gpu_sample_ms,
+            "article_ids": [article.id for article in articles],
+        },
+        "results": [asdict(record) for record in records],
+        "summary": {
+            "overall": asdict(summary.overall),
+            "by_bucket": {
+                bucket: asdict(stats) for bucket, stats in summary.by_bucket.items()
+            },
+            "measured_wall_s": summary.measured_wall_s,
+            "gpu_memory_baseline_mib": summary.gpu_memory_baseline_mib,
+            "gpu_memory_peak_mib": summary.gpu_memory_peak_mib,
+        },
+    }
+    run_config.out.write_text(
+        json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    sys.stdout.write(f"Results saved to: {run_config.out}\n")
+
+
+async def run_benchmark(
+    run_config: RunConfig,
+    runtime: NewsCreatorRuntime,
+    articles: list[Article],
+) -> tuple[list[RequestRecord], BenchmarkSummary]:
+    """Execute baseline GPU probe, warmup, measured requests, and summary."""
+    gpu_monitor = GpuMemoryMonitor(run_config.gpu_sample_ms)
+    await runtime.driver.initialize()
+    try:
+        await gpu_monitor.capture_baseline()
+        await _run_warmup(runtime, run_config)
+
+        semaphore = asyncio.Semaphore(run_config.concurrency)
+        await gpu_monitor.start_measured_sampling()
+        measured_start = time.perf_counter()
+        try:
+            tasks = [
+                asyncio.create_task(
+                    _measure_single_article(
+                        runtime, article, run_config.max_tokens, semaphore
+                    )
+                )
+                for article in articles
+            ]
+            records = list(await asyncio.gather(*tasks))
+        finally:
+            measured_wall_s = time.perf_counter() - measured_start
+            await gpu_monitor.stop_measured_sampling()
+    finally:
+        await runtime.driver.cleanup()
+
+    summary = build_summary(records, measured_wall_s, gpu_monitor)
+    return records, summary
+
+
+def _load_articles(run_config: RunConfig) -> list[Article]:
+    if run_config.articles_file is not None:
+        articles = load_articles_from_file(run_config.articles_file)
+    else:
+        articles = fetch_articles_from_db(run_config)
+
+    if run_config.limit is not None:
+        articles = articles[: run_config.limit]
+    return articles
+
+
+async def main(argv: list[str] | None = None) -> None:
+    """CLI entry point."""
+    _configure_logging()
+    run_config = parse_args(argv)
+    articles = _load_articles(run_config)
     if not articles:
-        sys.stderr.write("Error: No articles found in database\n")
+        sys.stderr.write("Error: No articles loaded for benchmark\n")
         sys.exit(1)
 
-    sys.stdout.write(f"Fetched {len(articles)} articles\n")
+    with tempfile.TemporaryDirectory(prefix="bench_news_creator_") as tmp_dir:
+        configure_runtime_env(run_config, Path(tmp_dir))
+        runtime = load_news_creator_runtime(run_config.backend)
+        if run_config.print_runner_params:
+            print_runner_params(runtime)
+            return
+        records, summary = await run_benchmark(run_config, runtime, articles)
 
-    # Run benchmark
-    results, stats = await run_benchmark(config, articles, args.iterations)
-
-    # Print results
-    print_stats(stats)
-
-    # Save results
-    save_results(config, articles, results, stats, config.output_dir)
+    print_summary_table(run_config, summary)
+    save_results_json(run_config, articles, records, summary)
 
 
 if __name__ == "__main__":

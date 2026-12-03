@@ -30,13 +30,15 @@ from news_creator.port.llm_provider_port import LLMProviderPort
 
 @pytest.fixture(autouse=True)
 def _inference_auth_disabled_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Let tests build NewsCreatorConfig without a generation-proxy token file.
+    """Let tests build NewsCreatorConfig without production-only required env vars.
 
     LLMConfig.from_env() fails startup unless INFERENCE_SERVICE_TOKEN_FILE is
-    set or INFERENCE_AUTH=disabled. Tests that exercise the token contract
-    delete this variable via monkeypatch.
+    set or INFERENCE_AUTH=disabled, and requires explicit LLM_BACKEND. Tests
+    that exercise those contracts delete or override these variables via
+    monkeypatch.
     """
     monkeypatch.setenv("INFERENCE_AUTH", "disabled")
+    monkeypatch.setenv("LLM_BACKEND", "ollama")
 
 
 @pytest.fixture

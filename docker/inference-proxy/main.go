@@ -147,19 +147,23 @@ func NewProxyHandler(targetURL *url.URL, expectedToken string, responseHeaderTim
 	return mux
 }
 
-// isAllowedRoute returns true only for the explicit Ollama inference and read
-// endpoints required by internal callers. Administrative/mutation endpoints
-// (/api/pull, /api/create, /api/delete, /api/push, /api/copy, etc.) are denied.
+// isAllowedRoute returns true only for the explicit Ollama and OpenAI-compatible
+// inference/read endpoints required by internal callers (upstream liveness for
+// OpenAI-compatible backends is probed via GET /v1/models; /health is handled
+// locally by the proxy). Administrative/mutation endpoints (/api/pull,
+// /api/create, /api/delete, /api/push, /api/copy, etc.) and out-of-scope
+// endpoints (/v1/embeddings) are denied.
 func isAllowedRoute(method, path string) bool {
 	switch method {
 	case http.MethodPost:
 		switch path {
-		case "/api/generate", "/api/chat", "/api/embed", "/api/embeddings":
+		case "/api/generate", "/api/chat", "/api/embed", "/api/embeddings",
+			"/v1/completions", "/v1/chat/completions":
 			return true
 		}
 	case http.MethodGet:
 		switch path {
-		case "/api/tags", "/api/ps":
+		case "/api/tags", "/api/ps", "/v1/models":
 			return true
 		}
 	}

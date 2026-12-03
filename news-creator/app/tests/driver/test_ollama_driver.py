@@ -7,6 +7,8 @@ calling coroutine (and its semaphore slot) forever.
 """
 
 import asyncio
+from http import HTTPStatus
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -130,6 +132,165 @@ async def test_generate_does_not_reserialize_full_payload_for_logging() -> None:
             "generate() should not call json.dumps(payload) to compute a "
             "log-only size estimate"
         )
+    finally:
+        await driver.cleanup()
+        await server.close()
+
+
+@pytest.mark.asyncio
+async def test_verify_upstream_kind_passes_for_ollama_tags_and_sends_bearer_token(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """verify_upstream_kind() succeeds on 200 /api/tags with a models list and sends bearer auth."""
+    captured_paths: list[str] = []
+    captured_auth: list[str | None] = []
+
+    token_file = tmp_path / "inference.token"
+    token_file.write_text("verify-ollama-token\n", encoding="utf-8")
+    monkeypatch.delenv("INFERENCE_AUTH", raising=False)
+    monkeypatch.setenv("INFERENCE_SERVICE_TOKEN_FILE", str(token_file))
+
+    async def tags_handler(request: web.Request) -> web.Response:
+        captured_paths.append(request.path)
+        captured_auth.append(request.headers.get("Authorization"))
+        return web.json_response({"models": [{"name": "gemma4-e4b-q4km"}]})
+
+    app = web.Application()
+    app.router.add_get("/api/tags", tags_handler)
+    server = TestServer(app)
+    await server.start_server()
+
+    driver = OllamaDriver(
+        _make_config(f"http://{server.host}:{server.port}", timeout_seconds=5)
+    )
+    await driver.initialize()
+    try:
+        result = await driver.verify_upstream_kind()
+        assert result is None
+        assert captured_paths == ["/api/tags"]
+        assert captured_auth == ["Bearer verify-ollama-token"]
+    finally:
+        await driver.cleanup()
+        await server.close()
+
+
+@pytest.mark.asyncio
+async def test_verify_upstream_kind_does_not_follow_redirects() -> None:
+    """verify_upstream_kind() must send allow_redirects=False and reject 3xx responses."""
+    redirect_target_hits: list[str] = []
+
+    async def redirect_handler(request: web.Request) -> web.Response:
+        return web.Response(
+            status=int(HTTPStatus.FOUND),
+            headers={"Location": "/redirected-tags"},
+        )
+
+    async def redirected_handler(request: web.Request) -> web.Response:
+        redirect_target_hits.append(request.path)
+        return web.json_response({"models": []})
+
+    app = web.Application()
+    app.router.add_get("/api/tags", redirect_handler)
+    app.router.add_get("/redirected-tags", redirected_handler)
+    server = TestServer(app)
+    await server.start_server()
+
+    driver = OllamaDriver(
+        _make_config(f"http://{server.host}:{server.port}", timeout_seconds=5)
+    )
+    await driver.initialize()
+    try:
+        with pytest.raises(RuntimeError, match=str(int(HTTPStatus.FOUND))):
+            await driver.verify_upstream_kind()
+        assert redirect_target_hits == []
+    finally:
+        await driver.cleanup()
+        await server.close()
+
+
+@pytest.mark.asyncio
+async def test_verify_upstream_kind_raises_on_404_missing_api_tags() -> None:
+    """404 on /api/tags (llama-server signature) raises RuntimeError naming backend, URL, and /api/tags."""
+
+    async def not_found_handler(request: web.Request) -> web.Response:
+        return web.json_response(
+            {"error": {"code": 404, "message": "File Not Found"}},
+            status=int(HTTPStatus.NOT_FOUND),
+        )
+
+    app = web.Application()
+    app.router.add_get("/api/tags", not_found_handler)
+    server = TestServer(app)
+    await server.start_server()
+
+    service_url = f"http://{server.host}:{server.port}"
+    driver = OllamaDriver(_make_config(service_url, timeout_seconds=5))
+    await driver.initialize()
+    try:
+        with pytest.raises(RuntimeError) as exc_info:
+            await driver.verify_upstream_kind()
+        message = str(exc_info.value)
+        assert "LLM_BACKEND=ollama" in message
+        assert service_url in message
+        assert "/api/tags" in message
+    finally:
+        await driver.cleanup()
+        await server.close()
+
+
+@pytest.mark.parametrize(
+    "status",
+    [
+        HTTPStatus.INTERNAL_SERVER_ERROR,
+        HTTPStatus.SERVICE_UNAVAILABLE,
+    ],
+)
+@pytest.mark.asyncio
+async def test_verify_upstream_kind_raises_on_other_non_2xx_status(
+    status: HTTPStatus,
+) -> None:
+    """Non-404 non-2xx responses on /api/tags raise RuntimeError including the status."""
+
+    async def error_handler(request: web.Request) -> web.Response:
+        return web.Response(text="backend error", status=int(status))
+
+    app = web.Application()
+    app.router.add_get("/api/tags", error_handler)
+    server = TestServer(app)
+    await server.start_server()
+
+    driver = OllamaDriver(
+        _make_config(f"http://{server.host}:{server.port}", timeout_seconds=5)
+    )
+    await driver.initialize()
+    try:
+        with pytest.raises(RuntimeError, match=str(int(status))):
+            await driver.verify_upstream_kind()
+    finally:
+        await driver.cleanup()
+        await server.close()
+
+
+@pytest.mark.asyncio
+async def test_verify_upstream_kind_raises_when_body_lacks_models_list() -> None:
+    """200 /api/tags without a JSON 'models' list must fail upstream verification."""
+
+    async def wrong_shape_handler(request: web.Request) -> web.Response:
+        return web.json_response({"object": "list", "data": []})
+
+    app = web.Application()
+    app.router.add_get("/api/tags", wrong_shape_handler)
+    server = TestServer(app)
+    await server.start_server()
+
+    driver = OllamaDriver(
+        _make_config(f"http://{server.host}:{server.port}", timeout_seconds=5)
+    )
+    await driver.initialize()
+    try:
+        with pytest.raises(RuntimeError):
+            await driver.verify_upstream_kind()
     finally:
         await driver.cleanup()
         await server.close()
