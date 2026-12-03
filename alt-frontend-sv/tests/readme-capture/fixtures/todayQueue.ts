@@ -1,11 +1,18 @@
 import type { Page } from "@playwright/test";
-import { fulfillJson, hoursAgo, hoursFromNow } from "../helpers";
+import { daysAgo, fulfillJson, hoursAgo, hoursFromNow } from "../helpers";
+import {
+	IDEMPOTENCY_QUESTION_ANNOTATION,
+	THEME_ID,
+	THEME_SOURCES,
+} from "./themes";
 
 export const TODAY_RPCS = {
 	getReadTodayQueue:
 		"**/api/v2/alt.reading.v1.ReadingService/GetReadTodayQueue",
 	recordReadingEvents:
 		"**/api/v2/alt.reading.v1.ReadingService/RecordReadingEvents",
+	listRevisitTakeaways:
+		"**/api/v2/alt.reading.v1.ReadingService/ListRevisitTakeaways",
 } as const;
 
 export const TODAY_QUEUE_ITEMS = [
@@ -64,6 +71,63 @@ export const TODAY_QUEUE_RESPONSE = {
 	readCountSince: 2,
 };
 
+const IDEMPOTENCY_SOURCE = THEME_SOURCES.find(
+	(source) => source.articleId === IDEMPOTENCY_QUESTION_ANNOTATION.articleId,
+);
+
+export const TODAY_REVISIT_ITEMS = [
+	{
+		takeaway: {
+			annotation: {
+				annotationId: "019a9f00-6300-7000-8000-000000000011",
+				articleId: "019a9f00-6100-7000-8000-000000000011",
+				stance: "ANNOTATION_STANCE_INSIGHT",
+				excerpt:
+					"Allocating per request from an arena and dropping it whole removed most allocator time from the hot path.",
+				note: "Arenas beat per-object frees on hot request paths.",
+				createdAt: daysAgo(9),
+			},
+			articleTitle: "Memory arenas for short-lived request data",
+			articleUrl: "https://example.com/systems/memory-arenas",
+			themeIds: [],
+			resolutionNote: "",
+		},
+		reason: "REVISIT_REASON_SAVED_DAYS_AGO",
+		daysSinceSaved: 9,
+	},
+	{
+		takeaway: {
+			annotation: IDEMPOTENCY_QUESTION_ANNOTATION,
+			articleTitle: IDEMPOTENCY_SOURCE?.title ?? "",
+			articleUrl: IDEMPOTENCY_SOURCE?.url ?? "",
+			themeIds: [THEME_ID],
+			resolutionNote: "",
+		},
+		reason: "REVISIT_REASON_OPEN_QUESTION",
+		daysSinceSaved: 12,
+	},
+	{
+		takeaway: {
+			annotation: {
+				annotationId: "019a9f00-6300-7000-8000-000000000012",
+				articleId: "019a9f00-6100-7000-8000-000000000012",
+				stance: "ANNOTATION_STANCE_CONTRADICTION",
+				excerpt: "",
+				note: "This says a rebuild needs a write freeze; shadow projections say it does not.",
+				createdAt: daysAgo(14),
+			},
+			articleTitle: "Planning maintenance windows for schema changes",
+			articleUrl: "https://example.org/databases/maintenance-windows",
+			themeIds: [THEME_ID],
+			resolutionNote: "",
+		},
+		reason: "REVISIT_REASON_RELATED_RECENT_READ",
+		daysSinceSaved: 14,
+		relatedArticleId: THEME_SOURCES[0]?.articleId ?? "",
+		relatedArticleTitle: THEME_SOURCES[0]?.title ?? "",
+	},
+];
+
 export async function mockTodayRoutes(page: Page): Promise<void> {
 	await Promise.all([
 		page.route(TODAY_RPCS.getReadTodayQueue, (route) =>
@@ -74,6 +138,14 @@ export async function mockTodayRoutes(page: Page): Promise<void> {
 				accepted: 1,
 				duplicates: 0,
 				readArticleIds: [],
+			}),
+		),
+		page.route(TODAY_RPCS.listRevisitTakeaways, (route) =>
+			fulfillJson(route, {
+				items: TODAY_REVISIT_ITEMS,
+				selectorVersion: 1,
+				totalCount: 23,
+				totalCountCapped: false,
 			}),
 		),
 	]);
