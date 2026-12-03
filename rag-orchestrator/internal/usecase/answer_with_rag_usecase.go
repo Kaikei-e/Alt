@@ -36,6 +36,7 @@ type answerWithRAGUsecase struct {
 	maxChunks         int
 	maxTokens         int
 	maxPromptTokens   int
+	promptBudget      PromptBudgetConfig
 	// articleContextTokens caps the article chunks of an article-scoped
 	// prompt. A small model answers worse when the whole article is in front
 	// of it, so this is usually far below maxPromptTokens.
@@ -116,6 +117,7 @@ func NewAnswerWithRAGUsecase(
 		maxChunks:            maxChunks,
 		maxTokens:            maxTokens,
 		maxPromptTokens:      maxPromptTokens,
+		promptBudget:         cfg.promptBudget,
 		articleContextTokens: articleContextTokens,
 		promptVersion:        promptVersion,
 		defaultLocale:        defaultLocale,
@@ -136,6 +138,7 @@ type AnswerUsecaseOption func(cfg *answerUsecaseConfig)
 
 type answerUsecaseConfig struct {
 	articleContextTokens int
+	promptBudget         PromptBudgetConfig
 	cacheSize            int
 	cacheTTL             time.Duration
 	heartbeatInterval    time.Duration
@@ -173,6 +176,14 @@ func WithHeartbeatInterval(d time.Duration) AnswerUsecaseOption {
 func WithArticleContextTokens(n int) AnswerUsecaseOption {
 	return func(cfg *answerUsecaseConfig) {
 		cfg.articleContextTokens = n
+	}
+}
+
+// WithPromptBudget caps upfront chunk selection against
+// ContextWindow - maxTokens - PromptBudgetSafetyMargin.
+func WithPromptBudget(budget PromptBudgetConfig) AnswerUsecaseOption {
+	return func(cfg *answerUsecaseConfig) {
+		cfg.promptBudget = budget
 	}
 }
 
@@ -1331,9 +1342,39 @@ func (u *answerWithRAGUsecase) buildPrompt(ctx context.Context, input AnswerWith
 	contexts := retrieved.Contexts
 	originalContextCount := len(contexts)
 
+	// Allow empty contexts when tool results are the primary content or
+	// when the planner determined no retrieval is needed (clarification, tool-only).
+	allowEmpty := intent.SubIntentType == SubIntentRelatedArticles
+	if plan != nil && (plan.RetrievalPolicy == domain.PolicyToolOnly || plan.RetrievalPolicy == domain.PolicyNoRetrieval) {
+		allowEmpty = true
+	}
+	if len(contexts) == 0 && !allowEmpty {
+		if retrieved.ExpandedQueries != nil {
+			result.expandedQueries = retrieved.ExpandedQueries
+		}
+		return result, ErrNoContextRetrieved
+	}
+
+	// Phase 3: Tool dispatch (intent-driven, no LLM). Collected before chunk
+	// selection so supplementary info counts against the upfront prompt budget.
+	var supplementary []string
+	if len(retrieved.SupplementaryInfo) > 0 {
+		supplementary = append(supplementary, retrieved.SupplementaryInfo...)
+	}
+	if len(retrieved.ToolsUsed) > 0 {
+		result.toolsUsed = append(result.toolsUsed, retrieved.ToolsUsed...)
+	}
+	if u.toolDispatcher != nil && intent.IntentType != IntentSynthesis {
+		toolResults := u.toolDispatcher.Dispatch(ctx, intent, intent.UserQuestion)
+		for _, tr := range toolResults {
+			supplementary = append(supplementary, tr.Data)
+			result.toolsUsed = append(result.toolsUsed, tr.ToolName)
+		}
+	}
+
 	// Dynamic token-based limiting: prevent prompt from exceeding LLM context window.
-	maxPromptTokens := u.maxPromptTokens
-	baseTokens := EstimateSystemPromptTokens(u.promptVersion, intent.IntentType, u.templateRegistry)
+	maxPromptTokens := u.effectivePromptBudget(result.maxTokens)
+	baseTokens := u.estimateUpfrontBaseTokens(intent.IntentType, intent.UserQuestion, input.ConversationHistory, supplementary)
 	var limitedContexts []ContextItem
 	var estimatedTokens int
 	var articleTruncated bool
@@ -1345,7 +1386,7 @@ func (u *answerWithRAGUsecase) buildPrompt(ctx context.Context, input AnswerWith
 		}
 		estimatedTokens = baseTokens
 		for _, ctx := range contexts {
-			chunkTokens := estimateTokens(ctx.ChunkText)
+			chunkTokens := estimateContextTokens(ctx)
 			if estimatedTokens+chunkTokens > maxPromptTokens && len(limitedContexts) > 0 {
 				break
 			}
@@ -1383,41 +1424,11 @@ func (u *answerWithRAGUsecase) buildPrompt(ctx context.Context, input AnswerWith
 		result.expandedQueries = retrieved.ExpandedQueries
 	}
 
-	// Allow empty contexts when tool results are the primary content or
-	// when the planner determined no retrieval is needed (clarification, tool-only).
-	allowEmpty := intent.SubIntentType == SubIntentRelatedArticles
-	if plan != nil && (plan.RetrievalPolicy == domain.PolicyToolOnly || plan.RetrievalPolicy == domain.PolicyNoRetrieval) {
-		allowEmpty = true
-	}
-	if len(contexts) == 0 && !allowEmpty {
-		return result, ErrNoContextRetrieved
-	}
-
 	promptContexts := u.toPromptContexts(contexts)
 
 	locale := strings.TrimSpace(input.Locale)
 	if locale == "" {
 		locale = u.defaultLocale
-	}
-
-	// Phase 3: Tool dispatch (intent-driven, no LLM)
-	var supplementary []string
-
-	// For synthesis strategy, tool results are already in the retrieval output
-	if retrieved != nil && len(retrieved.SupplementaryInfo) > 0 {
-		supplementary = append(supplementary, retrieved.SupplementaryInfo...)
-	}
-	if retrieved != nil && len(retrieved.ToolsUsed) > 0 {
-		result.toolsUsed = append(result.toolsUsed, retrieved.ToolsUsed...)
-	}
-
-	// Additional tool dispatch for non-synthesis intents
-	if u.toolDispatcher != nil && intent.IntentType != IntentSynthesis {
-		toolResults := u.toolDispatcher.Dispatch(ctx, intent, intent.UserQuestion)
-		for _, tr := range toolResults {
-			supplementary = append(supplementary, tr.Data)
-			result.toolsUsed = append(result.toolsUsed, tr.ToolName)
-		}
 	}
 
 	promptInput := PromptInput{
@@ -1812,15 +1823,36 @@ func (u *answerWithRAGUsecase) buildPromptWithQueryPlanner(
 	contexts := retrieved.Contexts
 	originalContextCount := len(contexts)
 
+	if len(contexts) == 0 && qPlan.RetrievalPolicy != "tool_only" && qPlan.RetrievalPolicy != "no_retrieval" {
+		if retrieved.ExpandedQueries != nil {
+			result.expandedQueries = retrieved.ExpandedQueries
+		}
+		return result, ErrNoContextRetrieved
+	}
+
+	// Tool dispatch (supplementary info) runs before chunk selection so its
+	// tokens are counted against the upfront prompt budget.
+	var supplementary []string
+	if len(retrieved.SupplementaryInfo) > 0 {
+		supplementary = append(supplementary, retrieved.SupplementaryInfo...)
+	}
+	if len(retrieved.ToolsUsed) > 0 {
+		result.toolsUsed = append(result.toolsUsed, retrieved.ToolsUsed...)
+	}
+	if u.toolDispatcher != nil {
+		toolResults := u.toolDispatcher.Dispatch(ctx, plannerIntent, qPlan.ResolvedQuery)
+		for _, tr := range toolResults {
+			supplementary = append(supplementary, tr.Data)
+			result.toolsUsed = append(result.toolsUsed, tr.ToolName)
+		}
+	}
+
 	// Token-based limiting. The budget has to cover everything that reaches the
-	// model, not just the system prompt and the chunks: the query and the
-	// replayed conversation turns are sent too, and omitting them is how a
-	// prompt that "fits" still overflows num_ctx — at which point Ollama
-	// truncates rather than rejects, and the tail it drops is the question.
-	maxPromptTokens := u.maxPromptTokens
-	baseTokens := EstimateSystemPromptTokens(u.promptVersion, result.intentType, u.templateRegistry) +
-		estimateTokens(input.Query) +
-		estimateConversationTokens(input.ConversationHistory)
+	// model, not just the system prompt and the chunks: the query, supplementary
+	// info, and replayed conversation turns are sent too, and omitting them is
+	// how a prompt that "fits" still overflows num_ctx.
+	maxPromptTokens := u.effectivePromptBudget(result.maxTokens)
+	baseTokens := u.estimateUpfrontBaseTokens(result.intentType, parsedIntent.UserQuestion, input.ConversationHistory, supplementary)
 	var limitedContexts []ContextItem
 	var estimatedTokens int
 	var articleTruncated bool
@@ -1832,7 +1864,7 @@ func (u *answerWithRAGUsecase) buildPromptWithQueryPlanner(
 		}
 		estimatedTokens = baseTokens
 		for _, ctx := range contexts {
-			chunkTokens := estimateTokens(ctx.ChunkText)
+			chunkTokens := estimateContextTokens(ctx)
 			if estimatedTokens+chunkTokens > maxPromptTokens && len(limitedContexts) > 0 {
 				break
 			}
@@ -1868,32 +1900,12 @@ func (u *answerWithRAGUsecase) buildPromptWithQueryPlanner(
 		result.expandedQueries = retrieved.ExpandedQueries
 	}
 
-	if len(contexts) == 0 && qPlan.RetrievalPolicy != "tool_only" && qPlan.RetrievalPolicy != "no_retrieval" {
-		return result, ErrNoContextRetrieved
-	}
-
 	// Build prompt messages
 	promptContexts := u.toPromptContexts(contexts)
 
 	locale := strings.TrimSpace(input.Locale)
 	if locale == "" {
 		locale = u.defaultLocale
-	}
-
-	// Tool dispatch (supplementary info)
-	var supplementary []string
-	if retrieved != nil && len(retrieved.SupplementaryInfo) > 0 {
-		supplementary = append(supplementary, retrieved.SupplementaryInfo...)
-	}
-	if retrieved != nil && len(retrieved.ToolsUsed) > 0 {
-		result.toolsUsed = append(result.toolsUsed, retrieved.ToolsUsed...)
-	}
-	if u.toolDispatcher != nil {
-		toolResults := u.toolDispatcher.Dispatch(ctx, plannerIntent, qPlan.ResolvedQuery)
-		for _, tr := range toolResults {
-			supplementary = append(supplementary, tr.Data)
-			result.toolsUsed = append(result.toolsUsed, tr.ToolName)
-		}
 	}
 
 	promptInput := PromptInput{
@@ -2045,7 +2057,45 @@ type indexedContextItem struct {
 
 // contextEnvelopeTokens covers the <context index="" title="" published="">
 // wrapper and its closing tag that the prompt builder adds around every chunk.
-const contextEnvelopeTokens = 14
+const (
+	contextEnvelopeTokens       = 14
+	supplementaryEnvelopeTokens = 10
+)
+
+func (u *answerWithRAGUsecase) effectivePromptBudget(maxTokens int) int {
+	limit := u.maxPromptTokens
+	if u.promptBudget.ContextWindow > 0 {
+		numPredict := maxTokens
+		if numPredict <= 0 {
+			numPredict = u.promptBudget.DefaultNumPredict
+		}
+		windowBudget := u.promptBudget.ContextWindow - numPredict - PromptBudgetSafetyMargin
+		if windowBudget < 0 {
+			windowBudget = 0
+		}
+		if windowBudget < limit {
+			limit = windowBudget
+		}
+	}
+	return limit
+}
+
+func (u *answerWithRAGUsecase) estimateUpfrontBaseTokens(
+	intentType IntentType,
+	query string,
+	history []domain.Message,
+	supplementary []string,
+) int {
+	base := EstimateSystemPromptTokens(u.promptVersion, intentType, u.templateRegistry)
+	base += 2 * messageFramingTokens
+	base += estimateConservativeTokens(query)
+	recentHistory := recentConversationTurns(history)
+	base += len(recentHistory)*messageFramingTokens + estimateConversationTokens(history)
+	for _, item := range supplementary {
+		base += estimateConservativeTokens(item) + supplementaryEnvelopeTokens
+	}
+	return base
+}
 
 // estimateContextTokens estimates what one context costs in the prompt,
 // wrapper and title included.

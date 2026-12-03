@@ -101,6 +101,10 @@ const (
 	// questions: about twenty relevance-selected chunks answered better than
 	// the whole article.
 	defaultArticleContextTokens = 1800
+
+	// promptBudgetSafetyMargin must match usecase.PromptBudgetSafetyMargin so
+	// startup validation refuses context windows that leave zero prompt budget.
+	promptBudgetSafetyMargin = 1024
 )
 
 // Cache defaults.
@@ -252,6 +256,7 @@ type RAGConfig struct {
 	MaxTokens                        int
 	MorningLetterMaxTokens           int
 	MaxPromptTokens                  int
+	LLMNumCtx                        int
 	ArticleContextTokens             int
 	Locale                           string
 	PromptVersion                    string
@@ -571,6 +576,10 @@ func Load() *Config {
 		panic(err.Error())
 	}
 
+	ragMaxTokens := getEnvInt("RAG_DEFAULT_MAX_TOKENS", 3072)
+	morningLetterMaxTokens := getEnvInt("MORNING_LETTER_MAX_TOKENS", 4096)
+	llmNumCtx := loadLLMNumCtx(ragMaxTokens, morningLetterMaxTokens)
+
 	return &Config{
 		Env:        getEnv("ENV", "development"),
 		LLMBackend: getEnv("LLM_BACKEND", "ollama"),
@@ -599,9 +608,10 @@ func Load() *Config {
 			QuotaExpanded:                    getEnvInt("RAG_QUOTA_EXPANDED", defaultRAGQuotaExpanded),
 			RRFK:                             getEnvFloat64("RAG_RRF_K", defaultRAGRRFK),
 			MaxChunks:                        getEnvInt("RAG_DEFAULT_MAX_CHUNKS", defaultRerankTopK),
-			MaxTokens:                        getEnvInt("RAG_DEFAULT_MAX_TOKENS", 3072),
-			MorningLetterMaxTokens:           getEnvInt("MORNING_LETTER_MAX_TOKENS", 4096),
+			MaxTokens:                        ragMaxTokens,
+			MorningLetterMaxTokens:           morningLetterMaxTokens,
 			MaxPromptTokens:                  getEnvInt("RAG_MAX_PROMPT_TOKENS", 6000),
+			LLMNumCtx:                        llmNumCtx,
 			ArticleContextTokens:             getEnvInt("RAG_ARTICLE_CONTEXT_TOKENS", defaultArticleContextTokens),
 			Locale:                           getEnv("RAG_DEFAULT_LOCALE", "ja"),
 			PromptVersion:                    getEnv("RAG_PROMPT_VERSION", "alpha-v1"),
@@ -652,6 +662,28 @@ func Load() *Config {
 		SovereignEventTokenFile: getEnv("SOVEREIGN_EVENT_TOKEN_FILE", ""),
 		SovereignEventAuth:      getEnv("SOVEREIGN_EVENT_AUTH", ""),
 	}
+}
+
+func loadLLMNumCtx(ragMaxTokens, morningLetterMaxTokens int) int {
+	raw, ok := os.LookupEnv("LLM_NUM_CTX")
+	if !ok {
+		panic("config: LLM_NUM_CTX must be set to the shared LLM context window (no fallback permitted)")
+	}
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		panic("config: LLM_NUM_CTX must be a positive integer, got empty value")
+	}
+	numCtx, err := strconv.Atoi(trimmed)
+	if err != nil || numCtx <= 0 {
+		panic(fmt.Sprintf("config: LLM_NUM_CTX must be a positive integer, got %q", raw))
+	}
+	maxOutput := max(ragMaxTokens, morningLetterMaxTokens)
+	minCtx := maxOutput + promptBudgetSafetyMargin
+	if numCtx <= minCtx {
+		panic(fmt.Sprintf("config: LLM_NUM_CTX (%d) must exceed max output tokens (%d) + safety margin (%d) = %d",
+			numCtx, maxOutput, promptBudgetSafetyMargin, minCtx))
+	}
+	return numCtx
 }
 
 func getEnv(key, fallback string) string {
