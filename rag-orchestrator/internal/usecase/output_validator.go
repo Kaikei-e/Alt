@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -39,6 +41,9 @@ func (v OutputValidator) Validate(raw string, contexts []ContextItem) (*LLMAnswe
 				extractedAnswer = strings.TrimSpace(extractedAnswer)
 				extractedAnswer = convertLiteralEscapes(extractedAnswer)
 				citations := extractCitationsOnly(trimmed)
+				if len(contexts) > 0 {
+					extractedAnswer, citations = reconcileCitations(extractedAnswer, citations, contexts)
+				}
 				return &LLMAnswer{
 					Answer:    extractedAnswer,
 					Citations: citations,
@@ -50,34 +55,16 @@ func (v OutputValidator) Validate(raw string, contexts []ContextItem) (*LLMAnswe
 		}
 	}
 
-	// Validate Citations if present
-	if len(contexts) > 0 {
-		allowed := make(map[string]struct{}, len(contexts)*2)
-		for i, ctx := range contexts {
-			allowed[ctx.ChunkID.String()] = struct{}{}
-			// Also allow 1-based index citations (e.g., "1", "2", "3")
-			// which the prompt instructs the LLM to use
-			allowed[fmt.Sprintf("%d", i+1)] = struct{}{}
-		}
-		// Validate citations - filter out invalid ones
-		validCitations := make([]LLMCitation, 0, len(answer.Citations))
-		for _, cite := range answer.Citations {
-			if cite.ChunkID == "" {
-				continue // Skip empty citations
-			}
-			if _, exists := allowed[cite.ChunkID]; exists {
-				validCitations = append(validCitations, cite)
-			}
-			// Invalid citations (not in allowed set) are silently dropped
-		}
-		answer.Citations = validCitations
-	}
-
 	// Sanitize output
 	answer.Answer = strings.TrimSpace(answer.Answer)
 	// Convert any remaining literal escape sequences (for GPT-OSS model quirks)
 	// The model sometimes outputs literal \n instead of proper JSON escapes
 	answer.Answer = convertLiteralEscapes(answer.Answer)
+
+	// Reconcile citations and inline [n] markers against retrieved contexts
+	if len(contexts) > 0 {
+		answer.Answer, answer.Citations = reconcileCitations(answer.Answer, answer.Citations, contexts)
+	}
 
 	// Reject empty answer when model didn't flag as fallback.
 	// This catches the 8B model "headers-only" failure where the model outputs
@@ -508,4 +495,317 @@ func convertLiteralEscapes(s string) string {
 
 func isASCIILetter(c byte) bool {
 	return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
+}
+
+// reconcileCitations aligns the answer's inline [n] markers with the returned
+// citations so a reader can map every [n] to the n-th citation:
+//   - markers pointing outside 1..len(contexts) are removed (mixed lists such as
+//     [1, 12] keep their valid part) without leaving stray spaces;
+//   - the remaining markers are renumbered by first appearance, and the
+//     citation list follows that order, with JSON citations the prose never
+//     marks appended after them and repeated JSON entries for the same context
+//     kept at the very end (acceptance counts citations, so they stay);
+//   - code spans, fenced code blocks, Markdown links and non-numeric brackets
+//     are left untouched.
+func reconcileCitations(answer string, citations []LLMCitation, contexts []ContextItem) (string, []LLMCitation) {
+	if len(contexts) == 0 {
+		return answer, citations
+	}
+
+	idToIndex := make(map[string]int, len(contexts)*2)
+	for i, ctx := range contexts {
+		idx := i + 1
+		idToIndex[ctx.ChunkID.String()] = idx
+		idToIndex[strconv.Itoa(idx)] = idx
+	}
+	inRange := func(num int) bool { return num >= 1 && num <= len(contexts) }
+
+	var order []int
+	position := make(map[int]int, len(contexts))
+	walkCitationMarkers(answer, func(nums []int) []int {
+		for _, num := range nums {
+			if _, seen := position[num]; inRange(num) && !seen {
+				order = append(order, num)
+				position[num] = len(order)
+			}
+		}
+		return nums
+	})
+
+	jsonByIndex := make(map[int]LLMCitation, len(citations))
+	var repeated []LLMCitation
+	for _, cite := range citations {
+		idx, ok := idToIndex[cite.ChunkID]
+		if !ok {
+			continue
+		}
+		if _, dup := jsonByIndex[idx]; dup {
+			repeated = append(repeated, cite)
+			continue
+		}
+		jsonByIndex[idx] = cite
+		if _, marked := position[idx]; !marked {
+			order = append(order, idx)
+			position[idx] = len(order)
+		}
+	}
+
+	reconciled := make([]LLMCitation, 0, len(order)+len(repeated))
+	for _, idx := range order {
+		if cite, ok := jsonByIndex[idx]; ok {
+			reconciled = append(reconciled, cite)
+			continue
+		}
+		reconciled = append(reconciled, LLMCitation{ChunkID: strconv.Itoa(idx)})
+	}
+	reconciled = append(reconciled, repeated...)
+
+	renumbered := walkCitationMarkers(answer, func(nums []int) []int {
+		mapped := make([]int, 0, len(nums))
+		for _, num := range nums {
+			if inRange(num) {
+				mapped = append(mapped, position[num])
+			}
+		}
+		return mapped
+	})
+	return renumbered, reconciled
+}
+
+// walkCitationMarkers rewrites every numeric citation marker outside code and
+// links through fn. A marker whose numbers fn returns unchanged keeps its
+// original spelling; an empty result removes the marker and its spacing.
+func walkCitationMarkers(answer string, fn func(nums []int) []int) string {
+	out := make([]byte, 0, len(answer))
+	n := len(answer)
+	i := 0
+	for i < n {
+		if i == 0 || answer[i-1] == '\n' {
+			if fenceByte, fenceLen, ok := matchCodeFenceOpen(answer, i); ok {
+				end := advancePastCodeFence(answer, i, fenceByte, fenceLen)
+				out = append(out, answer[i:end]...)
+				i = end
+				continue
+			}
+		}
+
+		if answer[i] == '`' {
+			end := advancePastInlineCode(answer, i)
+			out = append(out, answer[i:end]...)
+			i = end
+			continue
+		}
+
+		if answer[i] == '[' {
+			if closeIdx := findCitationBracketClose(answer, i); closeIdx != -1 {
+				if closeIdx+1 < n && answer[closeIdx+1] == '(' {
+					out = append(out, answer[i:closeIdx+1]...)
+					i = closeIdx + 1
+					continue
+				}
+
+				if nums, ok := parseCitationIndices(answer[i+1 : closeIdx]); ok {
+					mapped := fn(nums)
+					switch {
+					case slices.Equal(mapped, nums):
+						out = append(out, answer[i:closeIdx+1]...)
+						i = closeIdx + 1
+					case len(mapped) > 0:
+						out = append(out, '[')
+						for k, num := range mapped {
+							if k > 0 {
+								out = append(out, ',', ' ')
+							}
+							out = strconv.AppendInt(out, int64(num), 10)
+						}
+						out = append(out, ']')
+						i = closeIdx + 1
+					default:
+						out, i = cleanRemovedMarkerSpacing(out, answer, closeIdx+1)
+					}
+					continue
+				}
+			}
+		}
+
+		out = append(out, answer[i])
+		i++
+	}
+	return string(out)
+}
+
+func matchCodeFenceOpen(s string, pos int) (byte, int, bool) {
+	n := len(s)
+	p := pos
+	for spaces := 0; spaces < 3 && p < n && s[p] == ' '; spaces++ {
+		p++
+	}
+	if p >= n || (s[p] != '`' && s[p] != '~') {
+		return 0, 0, false
+	}
+	fenceByte := s[p]
+	start := p
+	for p < n && s[p] == fenceByte {
+		p++
+	}
+	fenceLen := p - start
+	if fenceLen < 3 {
+		return 0, 0, false
+	}
+	// Backtick fence info strings cannot contain backticks (prevents matching
+	// single-line triple-backtick inline code spans as fenced blocks).
+	if fenceByte == '`' {
+		for q := p; q < n && s[q] != '\n'; q++ {
+			if s[q] == '`' {
+				return 0, 0, false
+			}
+		}
+	}
+	return fenceByte, fenceLen, true
+}
+
+func matchCodeFenceClose(s string, pos int, fenceByte byte, fenceLen int) bool {
+	n := len(s)
+	p := pos
+	for spaces := 0; spaces < 3 && p < n && s[p] == ' '; spaces++ {
+		p++
+	}
+	start := p
+	for p < n && s[p] == fenceByte {
+		p++
+	}
+	if p-start < fenceLen {
+		return false
+	}
+	for p < n && (s[p] == ' ' || s[p] == '\t' || s[p] == '\r') {
+		p++
+	}
+	return p == n || s[p] == '\n'
+}
+
+func advancePastCodeFence(s string, pos int, fenceByte byte, fenceLen int) int {
+	n := len(s)
+	// Advance past opening fence line.
+	p := pos
+	for p < n && s[p] != '\n' {
+		p++
+	}
+	if p < n {
+		p++
+	}
+	for p < n {
+		lineStart := p
+		for p < n && s[p] != '\n' {
+			p++
+		}
+		if p < n {
+			p++
+		}
+		if matchCodeFenceClose(s, lineStart, fenceByte, fenceLen) {
+			return p
+		}
+	}
+	return n
+}
+
+func advancePastInlineCode(s string, pos int) int {
+	n := len(s)
+	tickEnd := pos
+	for tickEnd < n && s[tickEnd] == '`' {
+		tickEnd++
+	}
+	tickLen := tickEnd - pos
+	p := tickEnd
+	for p < n {
+		if s[p] == '`' {
+			closeStart := p
+			for p < n && s[p] == '`' {
+				p++
+			}
+			if p-closeStart == tickLen {
+				return p
+			}
+			continue
+		}
+		p++
+	}
+	// Unclosed backtick run: consume just the opening run so following prose is scanned.
+	return tickEnd
+}
+
+func findCitationBracketClose(s string, openIdx int) int {
+	for i := openIdx + 1; i < len(s); i++ {
+		switch s[i] {
+		case ']':
+			return i
+		case '[', '\n', '\r':
+			return -1
+		}
+	}
+	return -1
+}
+
+// parseCitationIndices parses a comma-separated list of non-negative decimal
+// integers inside [...] (e.g. "3", "1, 2", "1,2"). Non-numeric or malformed
+// contents return ok=false so non-citation brackets remain untouched.
+func parseCitationIndices(inner string) ([]int, bool) {
+	if strings.TrimSpace(inner) == "" {
+		return nil, false
+	}
+	parts := strings.Split(inner, ",")
+	nums := make([]int, 0, len(parts))
+	for _, part := range parts {
+		tok := strings.Trim(part, " \t")
+		if tok == "" {
+			return nil, false
+		}
+		for i := 0; i < len(tok); i++ {
+			if tok[i] < '0' || tok[i] > '9' {
+				return nil, false
+			}
+		}
+		val, err := strconv.Atoi(tok)
+		if err != nil {
+			// Overflowing integer is still a numeric marker, just out of range.
+			val = -1
+		}
+		nums = append(nums, val)
+	}
+	return nums, true
+}
+
+func cleanRemovedMarkerSpacing(out []byte, answer string, nextPos int) ([]byte, int) {
+	n := len(answer)
+	outEndsWithSpace := len(out) > 0 && (out[len(out)-1] == ' ' || out[len(out)-1] == '\t')
+
+	if outEndsWithSpace {
+		if nextPos >= n || answer[nextPos] == '\n' || answer[nextPos] == '\r' || answer[nextPos] == ' ' || answer[nextPos] == '\t' {
+			out = trimTrailingHorizontalSpaces(out)
+		} else if r, _ := utf8.DecodeRuneInString(answer[nextPos:]); isCleanupPunctuation(r) {
+			out = trimTrailingHorizontalSpaces(out)
+		}
+	} else if len(out) == 0 || out[len(out)-1] == '\n' {
+		for nextPos < n && (answer[nextPos] == ' ' || answer[nextPos] == '\t') {
+			nextPos++
+		}
+	}
+
+	return out, nextPos
+}
+
+func trimTrailingHorizontalSpaces(b []byte) []byte {
+	for len(b) > 0 && (b[len(b)-1] == ' ' || b[len(b)-1] == '\t') {
+		b = b[:len(b)-1]
+	}
+	return b
+}
+
+func isCleanupPunctuation(r rune) bool {
+	switch r {
+	case '.', ',', '!', '?', ';', ':', ')',
+		'。', '、', '！', '？', '」', '』', '）', '】', '》', '・', '：', '；':
+		return true
+	default:
+		return false
+	}
 }

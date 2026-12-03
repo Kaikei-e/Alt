@@ -22,6 +22,7 @@ type StreamCall = {
 		relatedCitations: never[];
 	}) => void;
 	onError?: (error: Error) => void;
+	onProgress?: (stage: string) => void;
 	onConversationId?: (id: string) => void;
 };
 
@@ -39,7 +40,7 @@ const { streamCalls, streamAugurChat } = vi.hoisted(() => {
 				onComplete?: unknown,
 				_onFallback?: unknown,
 				onError?: unknown,
-				_onProgress?: unknown,
+				onProgress?: unknown,
 				onConversationId?: unknown,
 			) => {
 				const controller = new AbortController();
@@ -49,6 +50,7 @@ const { streamCalls, streamAugurChat } = vi.hoisted(() => {
 					onDelta,
 					onComplete,
 					onError,
+					onProgress,
 					onConversationId,
 				});
 				return controller;
@@ -304,6 +306,35 @@ describe.each([
 		}
 
 		expect(text).toBe(answer);
+	});
+
+	it("replaces multiple provisional deltas with a differing done.answer and clears the refining indicator", async () => {
+		await render(AugurChat);
+
+		await input().fill("Summarize streaming improvements");
+		await submit().click();
+
+		calls()[0]?.onDelta?.("Provisional first sentence. ");
+		calls()[0]?.onDelta?.("Provisional second sentence.");
+		calls()[0]?.onProgress?.("refining");
+
+		await expect
+			.element(page.getByText("Refining answer…"))
+			.toBeInTheDocument();
+
+		const refined = "Authoritative refined answer.";
+		calls()[0]?.onComplete?.({
+			answer: refined,
+			citations: [],
+			relatedCitations: [],
+		});
+
+		await expect.element(page.getByText(refined)).toBeInTheDocument();
+		await expect
+			.element(page.getByText("Refining answer…"))
+			.not.toBeInTheDocument();
+		expect(assistantProse()).toBe(refined);
+		expect(document.querySelector(".stage-hint")).toBeNull();
 	});
 
 	// The regression ADR-000985 records: the old ChatWindow's typewriter was

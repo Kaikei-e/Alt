@@ -82,6 +82,7 @@ func NewApplicationComponents(cfg *config.Config, pool *pgxpool.Pool, log *slog.
 	jobRepo := repository.NewRagJobRepository(pool)
 	augurConvRepo := repository.NewAugurConversationRepository(pool)
 	candidateSimilarityRepo := repository.NewCandidateSimilarityRepository(pool)
+	versionChunkRanker := repository.NewVersionChunkRankerRepository(pool)
 	txManager := repository.NewPostgresTransactionManager(pool)
 
 	// Preflight mTLS cert loading so any cert/key/CA misconfiguration surfaces
@@ -213,7 +214,11 @@ func NewApplicationComponents(cfg *config.Config, pool *pgxpool.Pool, log *slog.
 
 	// Answer usecase
 	promptBuilder := usecase.NewXMLPromptBuilder("Answer in Japanese.")
-	articleScopedStrategy := usecase.NewArticleScopedStrategy(docRepo, chunkRepo, log, queryExpander)
+	articleScopedStrategy := usecase.NewArticleScopedStrategyWithRanker(
+		docRepo, chunkRepo, log, queryExpander, embedder, versionChunkRanker,
+	)
+	log.Info("article_scoped_vector_ranking_enabled",
+		slog.String("embedder_model", cfg.Embedder.Model))
 	var causalAssessor *usecase.RetrievalQualityAssessor
 
 	// Agentic RAG options (ADR-000568)
@@ -334,6 +339,11 @@ func NewApplicationComponents(cfg *config.Config, pool *pgxpool.Pool, log *slog.
 		slog.String("bm25_source", cfg.Hybrid.BM25Source),
 		slog.String("vector_arm", "pgvector"),
 		slog.String("embedder_model", cfg.Embedder.Model))
+
+	answerOpts = append(answerOpts, usecase.WithArticleContextTokens(cfg.RAG.ArticleContextTokens))
+	log.Info("article_context_budget",
+		slog.Int("article_context_tokens", cfg.RAG.ArticleContextTokens),
+		slog.Int("max_prompt_tokens", cfg.RAG.MaxPromptTokens))
 
 	answerUsecase := usecase.NewAnswerWithRAGUsecase(
 		retrieveUsecase, promptBuilder, generator, usecase.NewOutputValidator(cfg.RAG.MinAnswerLength),

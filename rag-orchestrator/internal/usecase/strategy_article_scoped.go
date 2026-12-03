@@ -11,15 +11,19 @@ import (
 	"unicode"
 
 	"rag-orchestrator/internal/domain"
+	"rag-orchestrator/internal/port"
 
 	"github.com/google/uuid"
 )
 
 type articleScopedStrategy struct {
-	docRepo       domain.RagDocumentRepository
-	chunkRepo     domain.RagChunkRepository
-	queryExpander domain.QueryExpander
-	logger        *slog.Logger
+	docRepo              domain.RagDocumentRepository
+	chunkRepo            domain.RagChunkRepository
+	queryExpander        domain.QueryExpander
+	encoder              domain.VectorEncoder
+	ranker               port.VersionChunkRanker
+	vectorRankingEnabled bool
+	logger               *slog.Logger
 }
 
 // NewArticleScopedStrategy creates a strategy that retrieves all chunks for a specific article.
@@ -40,6 +44,34 @@ func NewArticleScopedStrategy(
 		chunkRepo:     chunkRepo,
 		queryExpander: qe,
 		logger:        logger,
+	}
+}
+
+// NewArticleScopedStrategyWithRanker creates an article-scoped strategy that ranks
+// every turn's chunks by multilingual embedding similarity against the question,
+// falling back to GetChunksByVersionID + BM25 only on runtime embedder/ranker failure.
+func NewArticleScopedStrategyWithRanker(
+	docRepo domain.RagDocumentRepository,
+	chunkRepo domain.RagChunkRepository,
+	logger *slog.Logger,
+	queryExpander domain.QueryExpander,
+	encoder domain.VectorEncoder,
+	ranker port.VersionChunkRanker,
+) RetrievalStrategy {
+	if encoder == nil {
+		panic("NewArticleScopedStrategyWithRanker: encoder must not be nil")
+	}
+	if ranker == nil {
+		panic("NewArticleScopedStrategyWithRanker: ranker must not be nil")
+	}
+	return &articleScopedStrategy{
+		docRepo:              docRepo,
+		chunkRepo:            chunkRepo,
+		queryExpander:        queryExpander,
+		encoder:              encoder,
+		ranker:               ranker,
+		vectorRankingEnabled: true,
+		logger:               logger,
 	}
 }
 
@@ -73,6 +105,23 @@ func (s *articleScopedStrategy) Retrieve(ctx context.Context, input RetrieveCont
 		return nil, ErrArticleNotIndexed
 	}
 
+	rankQuery := articleRankingQuery(input, intent)
+	fallbackFromVector := false
+	if s.vectorRankingEnabled {
+		if s.encoder == nil || s.ranker == nil {
+			panic("articleScopedStrategy: vector ranking enabled without encoder or ranker")
+		}
+		if contexts, ok := s.rankChunksByVector(ctx, *doc.CurrentVersionID, version, intent.ArticleID, rankQuery); ok {
+			s.logger.Info("article_scoped_retrieval",
+				slog.String("article_id", intent.ArticleID),
+				slog.Int("chunks", len(contexts)),
+				slog.String("version_id", doc.CurrentVersionID.String()),
+				slog.String("ranking", "vector"))
+			return &RetrieveContextOutput{Contexts: contexts}, nil
+		}
+		fallbackFromVector = true
+	}
+
 	chunks, err := s.chunkRepo.GetChunksByVersionID(ctx, *doc.CurrentVersionID)
 	if err != nil {
 		return nil, fmt.Errorf("get chunks for version %s: %w", doc.CurrentVersionID.String(), err)
@@ -89,11 +138,12 @@ func (s *articleScopedStrategy) Retrieve(ctx context.Context, input RetrieveCont
 	contexts := make([]ContextItem, len(chunks))
 	for i, chunk := range chunks {
 		contexts[i] = ContextItem{
-			ChunkID:     chunk.ID,
-			ChunkText:   chunk.Content,
-			URL:         version.URL,
-			Title:       version.Title,
-			PublishedAt: version.CreatedAt.UTC().Format(time.RFC3339),
+			ChunkID:      chunk.ID,
+			ChunkOrdinal: chunk.Ordinal,
+			ChunkText:    chunk.Content,
+			URL:          version.URL,
+			Title:        version.Title,
+			PublishedAt:  version.CreatedAt.UTC().Format(time.RFC3339),
 			// A uniform placeholder, not a measurement: the caller already
 			// chose this article, so nothing ranked these chunks. ScoreKind
 			// says so rather than letting 1.0 pass for a relevance score.
@@ -104,10 +154,14 @@ func (s *articleScopedStrategy) Retrieve(ctx context.Context, input RetrieveCont
 		}
 	}
 
-	// Follow-up turns: rerank chunks by BM25 relevance to the current query.
-	// First turn (no history) keeps original ordinal order with uniform score.
-	if len(input.ConversationHistory) > 0 && intent.UserQuestion != "" {
-		rerankQuery := s.translateQueryForBM25(ctx, intent.UserQuestion, input.ConversationHistory)
+	// Run BM25 when falling back from vector ranking (including turn 1) or on
+	// follow-up turns in the legacy non-vector path.
+	bm25Query := intent.UserQuestion
+	if fallbackFromVector && rankQuery != "" {
+		bm25Query = rankQuery
+	}
+	if (fallbackFromVector || len(input.ConversationHistory) > 0) && bm25Query != "" {
+		rerankQuery := s.translateQueryForBM25(ctx, bm25Query, input.ConversationHistory)
 		scored := bm25RerankContexts(contexts, rerankQuery)
 		if scored {
 			// Now these really are lexical scores, so they must not be read as
@@ -118,13 +172,96 @@ func (s *articleScopedStrategy) Retrieve(ctx context.Context, input RetrieveCont
 		}
 		s.logger.Info("article_scoped_reranked",
 			slog.String("article_id", intent.ArticleID),
-			slog.String("query_preview", queryLogPreview(intent.UserQuestion)),
+			slog.String("query_preview", queryLogPreview(bm25Query)),
 			slog.String("rerank_query", rerankQuery),
 			slog.Bool("bm25_scored", scored),
 			slog.Int("chunks", len(contexts)))
 	}
 
 	return &RetrieveContextOutput{Contexts: contexts}, nil
+}
+
+// articleRankingQuery embeds the user's question together with the planner's
+// resolved query. The raw "Regarding the article: <title>" envelope is never
+// embedded: its title is equally similar to every chunk and drowns the question.
+func articleRankingQuery(input RetrieveContextInput, intent QueryIntent) string {
+	question := strings.TrimSpace(intent.UserQuestion)
+	resolved := strings.TrimSpace(input.Query)
+	if resolved == "" || resolved == question || ParseQueryIntent(resolved).IntentType == IntentArticleScoped {
+		return question
+	}
+	if question == "" {
+		return resolved
+	}
+	return question + "\n" + resolved
+}
+
+func (s *articleScopedStrategy) rankChunksByVector(
+	ctx context.Context,
+	versionID uuid.UUID,
+	version *domain.RagDocumentVersion,
+	articleID string,
+	query string,
+) ([]ContextItem, bool) {
+	if query == "" {
+		s.logger.Warn("article_scoped_vector_ranking_fallback",
+			slog.String("article_id", articleID),
+			slog.String("version_id", versionID.String()),
+			slog.String("reason", "empty_query"))
+		return nil, false
+	}
+
+	vectors, err := s.encoder.Encode(ctx, []string{query})
+	if err != nil {
+		s.logger.Warn("article_scoped_vector_ranking_fallback",
+			slog.String("article_id", articleID),
+			slog.String("version_id", versionID.String()),
+			slog.String("reason", "embedder_failed"),
+			slog.String("error", err.Error()))
+		return nil, false
+	}
+	if len(vectors) == 0 || len(vectors[0]) == 0 {
+		s.logger.Warn("article_scoped_vector_ranking_fallback",
+			slog.String("article_id", articleID),
+			slog.String("version_id", versionID.String()),
+			slog.String("reason", "embedder_returned_empty"))
+		return nil, false
+	}
+
+	ranked, err := s.ranker.RankChunksByVersion(ctx, versionID, vectors[0])
+	if err != nil {
+		s.logger.Warn("article_scoped_vector_ranking_fallback",
+			slog.String("article_id", articleID),
+			slog.String("version_id", versionID.String()),
+			slog.String("reason", "ranker_failed"),
+			slog.String("error", err.Error()))
+		return nil, false
+	}
+	if len(ranked) == 0 {
+		s.logger.Warn("article_scoped_vector_ranking_fallback",
+			slog.String("article_id", articleID),
+			slog.String("version_id", versionID.String()),
+			slog.String("reason", "ranker_returned_empty"))
+		return nil, false
+	}
+
+	publishedAt := version.CreatedAt.UTC().Format(time.RFC3339)
+	contexts := make([]ContextItem, len(ranked))
+	for i, rc := range ranked {
+		contexts[i] = ContextItem{
+			ChunkID:         rc.Chunk.ID,
+			ChunkOrdinal:    rc.Chunk.Ordinal,
+			ChunkText:       rc.Chunk.Content,
+			URL:             version.URL,
+			Title:           version.Title,
+			PublishedAt:     publishedAt,
+			Score:           rc.Score,
+			ScoreKind:       domain.ScoreKindVector,
+			ArticleID:       articleID,
+			DocumentVersion: version.VersionNumber,
+		}
+	}
+	return contexts, true
 }
 
 // translateQueryForBM25 converts a non-English query to English for BM25 matching

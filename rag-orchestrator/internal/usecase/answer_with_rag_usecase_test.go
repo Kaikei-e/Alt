@@ -1014,7 +1014,7 @@ func TestExecute_ArticleScopedMaxChunksMarksPromptAsTruncated(t *testing.T) {
 	articleStrategy := &mockRetrievalStrategy{name: "article_scoped"}
 
 	uc := usecase.NewAnswerWithRAGUsecase(
-		mockRetrieve, builder, mockLLM, usecase.NewOutputValidator(0), 1, 512, 6000, "alpha-v1", "ja", testLogger,
+		mockRetrieve, builder, mockLLM, usecase.NewOutputValidator(0), 10, 512, 500, "alpha-v1", "ja", testLogger,
 		usecase.WithStrategy(usecase.IntentArticleScoped, articleStrategy),
 	)
 
@@ -1151,7 +1151,7 @@ func TestQualityGate_GoodQuality_NoRetry(t *testing.T) {
 	chunkID := uuid.New()
 	mockRetrieve.On("Execute", mock.Anything, mock.Anything).Return(&usecase.RetrieveContextOutput{
 		Contexts: []usecase.ContextItem{
-			{ChunkID: chunkID, ChunkText: "Good chunk", Score: 0.9, RerankScore: 0.9, Title: "T", URL: "http://x.com", PublishedAt: "2025-01-01T00:00:00Z", DocumentVersion: 1},
+			{ChunkID: chunkID, ChunkText: "Good chunk", Score: 0.9, RerankScore: 0.9, ScoreKind: domain.ScoreKindRerank, Title: "T", URL: "http://x.com", PublishedAt: "2025-01-01T00:00:00Z", DocumentVersion: 1},
 		},
 	}, nil)
 
@@ -1184,7 +1184,7 @@ func TestQualityGate_InsufficientQuality_GeneratesWithLowConfidence(t *testing.T
 	chunkID := uuid.New()
 	mockRetrieve.On("Execute", mock.Anything, mock.Anything).Return(&usecase.RetrieveContextOutput{
 		Contexts: []usecase.ContextItem{
-			{ChunkID: chunkID, ChunkText: "Low quality test chunk", Score: 0.05, RerankScore: 0.05, Title: "Test", URL: "http://x.com", PublishedAt: "2025-01-01T00:00:00Z", DocumentVersion: 1},
+			{ChunkID: chunkID, ChunkText: "Low quality test chunk", Score: 0.05, RerankScore: 0.05, ScoreKind: domain.ScoreKindRerank, Title: "Test", URL: "http://x.com", PublishedAt: "2025-01-01T00:00:00Z", DocumentVersion: 1},
 		},
 	}, nil)
 
@@ -1222,7 +1222,7 @@ func TestQualityGate_MarginalQuality_TriggersRetry(t *testing.T) {
 	// First retrieval returns marginal quality
 	mockRetrieve.On("Execute", mock.Anything, mock.Anything).Return(&usecase.RetrieveContextOutput{
 		Contexts: []usecase.ContextItem{
-			{ChunkID: chunkID, ChunkText: "This is a test about marginal quality", Score: 0.3, RerankScore: 0.3, Title: "Test Topic", URL: "http://x.com", PublishedAt: "2025-01-01T00:00:00Z", DocumentVersion: 1},
+			{ChunkID: chunkID, ChunkText: "This is a test about marginal quality", Score: 0.3, RerankScore: 0.3, ScoreKind: domain.ScoreKindRerank, Title: "Test Topic", URL: "http://x.com", PublishedAt: "2025-01-01T00:00:00Z", DocumentVersion: 1},
 		},
 	}, nil).Once()
 
@@ -1235,7 +1235,7 @@ func TestQualityGate_MarginalQuality_TriggersRetry(t *testing.T) {
 	// Note: the retry calls generalStrategy which internally calls RetrieveContextUsecase.Execute
 	mockRetrieve.On("Execute", mock.Anything, mock.Anything).Return(&usecase.RetrieveContextOutput{
 		Contexts: []usecase.ContextItem{
-			{ChunkID: chunkID2, ChunkText: "Good chunk", Score: 0.8, RerankScore: 0.8, Title: "T2", URL: "http://y.com", PublishedAt: "2025-01-01T00:00:00Z", DocumentVersion: 1},
+			{ChunkID: chunkID2, ChunkText: "Good chunk", Score: 0.8, RerankScore: 0.8, ScoreKind: domain.ScoreKindRerank, Title: "T2", URL: "http://y.com", PublishedAt: "2025-01-01T00:00:00Z", DocumentVersion: 1},
 		},
 	}, nil).Once()
 
@@ -1339,10 +1339,11 @@ func TestStream_ShortAnswer_TriggersCorrectiveRetry(t *testing.T) {
 	var doneSeen bool
 	for event := range events {
 		switch event.Kind {
-		case usecase.StreamEventKindDelta:
-			gotAnswer = event.Payload.(string)
 		case usecase.StreamEventKindDone:
 			doneSeen = true
+			if out, ok := event.Payload.(*usecase.AnswerWithRAGOutput); ok {
+				gotAnswer = out.Answer
+			}
 		default:
 		}
 	}
@@ -1439,8 +1440,10 @@ func TestStream_ShortAnswer_RetryStillShortButGroundedReturnsAnswer(t *testing.T
 	var fallbackSeen bool
 	for event := range events {
 		switch event.Kind {
-		case usecase.StreamEventKindDelta:
-			gotAnswer = event.Payload.(string)
+		case usecase.StreamEventKindDone:
+			if out, ok := event.Payload.(*usecase.AnswerWithRAGOutput); ok {
+				gotAnswer = out.Answer
+			}
 		case usecase.StreamEventKindFallback:
 			fallbackSeen = true
 		default:

@@ -36,14 +36,18 @@ type answerWithRAGUsecase struct {
 	maxChunks         int
 	maxTokens         int
 	maxPromptTokens   int
-	promptVersion     string
-	defaultLocale     string
-	heartbeatInterval time.Duration
-	cache             *expirable.LRU[string, *AnswerWithRAGOutput]
-	logger            *slog.Logger
-	strategies        map[IntentType]RetrievalStrategy
-	generalStrategy   RetrievalStrategy
-	templateRegistry  *TemplateRegistry
+	// articleContextTokens caps the article chunks of an article-scoped
+	// prompt. A small model answers worse when the whole article is in front
+	// of it, so this is usually far below maxPromptTokens.
+	articleContextTokens int
+	promptVersion        string
+	defaultLocale        string
+	heartbeatInterval    time.Duration
+	cache                *expirable.LRU[string, *AnswerWithRAGOutput]
+	logger               *slog.Logger
+	strategies           map[IntentType]RetrievalStrategy
+	generalStrategy      RetrievalStrategy
+	templateRegistry     *TemplateRegistry
 	// neighborSearcher computes the inline-projected related citations once
 	// per assistant turn. Optional: nil leaves RelatedCitations empty, which
 	// the FE renders as the "Related" section being hidden.
@@ -92,33 +96,38 @@ func NewAnswerWithRAGUsecase(
 	if neighborLimit <= 0 {
 		neighborLimit = 3
 	}
+	articleContextTokens := cfg.articleContextTokens
+	if articleContextTokens <= 0 {
+		articleContextTokens = maxPromptTokens
+	}
 	return &answerWithRAGUsecase{
-		retrieve:          retrieve,
-		promptBuilder:     promptBuilder,
-		llmClient:         llmClient,
-		validator:         validator,
-		qualityAssessor:   cfg.qualityAssessor,
-		queryExpander:     cfg.queryExpander,
-		queryClassifier:   cfg.queryClassifier,
-		toolDispatcher:    cfg.toolDispatcher,
-		planner:           cfg.planner,
-		conversationStore: cfg.conversationStore,
-		queryPlanner:      cfg.queryPlanner,
-		relevanceGate:     cfg.relevanceGate,
-		maxChunks:         maxChunks,
-		maxTokens:         maxTokens,
-		maxPromptTokens:   maxPromptTokens,
-		promptVersion:     promptVersion,
-		defaultLocale:     defaultLocale,
-		heartbeatInterval: cfg.heartbeatInterval,
-		cache:             expirable.NewLRU[string, *AnswerWithRAGOutput](cfg.cacheSize, nil, cfg.cacheTTL),
-		logger:            logger,
-		strategies:        strategies,
-		generalStrategy:   generalStrat,
-		templateRegistry:  tmplRegistry,
-		neighborSearcher:  cfg.neighborSearcher,
-		neighborEncoder:   cfg.neighborEncoder,
-		neighborLimit:     neighborLimit,
+		retrieve:             retrieve,
+		promptBuilder:        promptBuilder,
+		llmClient:            llmClient,
+		validator:            validator,
+		qualityAssessor:      cfg.qualityAssessor,
+		queryExpander:        cfg.queryExpander,
+		queryClassifier:      cfg.queryClassifier,
+		toolDispatcher:       cfg.toolDispatcher,
+		planner:              cfg.planner,
+		conversationStore:    cfg.conversationStore,
+		queryPlanner:         cfg.queryPlanner,
+		relevanceGate:        cfg.relevanceGate,
+		maxChunks:            maxChunks,
+		maxTokens:            maxTokens,
+		maxPromptTokens:      maxPromptTokens,
+		articleContextTokens: articleContextTokens,
+		promptVersion:        promptVersion,
+		defaultLocale:        defaultLocale,
+		heartbeatInterval:    cfg.heartbeatInterval,
+		cache:                expirable.NewLRU[string, *AnswerWithRAGOutput](cfg.cacheSize, nil, cfg.cacheTTL),
+		logger:               logger,
+		strategies:           strategies,
+		generalStrategy:      generalStrat,
+		templateRegistry:     tmplRegistry,
+		neighborSearcher:     cfg.neighborSearcher,
+		neighborEncoder:      cfg.neighborEncoder,
+		neighborLimit:        neighborLimit,
 	}
 }
 
@@ -126,21 +135,22 @@ func NewAnswerWithRAGUsecase(
 type AnswerUsecaseOption func(cfg *answerUsecaseConfig)
 
 type answerUsecaseConfig struct {
-	cacheSize         int
-	cacheTTL          time.Duration
-	heartbeatInterval time.Duration
-	strategies        map[IntentType]RetrievalStrategy
-	qualityAssessor   *RetrievalQualityAssessor
-	queryExpander     domain.QueryExpander
-	queryClassifier   *QueryClassifier
-	toolDispatcher    *ToolDispatcher
-	planner           *ConversationPlanner
-	conversationStore *ConversationStore
-	queryPlanner      domain.QueryPlannerPort
-	relevanceGate     *RelevanceGate
-	neighborSearcher  domain.HybridSearcher
-	neighborEncoder   domain.VectorEncoder
-	neighborLimit     int
+	articleContextTokens int
+	cacheSize            int
+	cacheTTL             time.Duration
+	heartbeatInterval    time.Duration
+	strategies           map[IntentType]RetrievalStrategy
+	qualityAssessor      *RetrievalQualityAssessor
+	queryExpander        domain.QueryExpander
+	queryClassifier      *QueryClassifier
+	toolDispatcher       *ToolDispatcher
+	planner              *ConversationPlanner
+	conversationStore    *ConversationStore
+	queryPlanner         domain.QueryPlannerPort
+	relevanceGate        *RelevanceGate
+	neighborSearcher     domain.HybridSearcher
+	neighborEncoder      domain.VectorEncoder
+	neighborLimit        int
 }
 
 // WithCacheConfig sets the cache size and TTL.
@@ -156,6 +166,13 @@ func WithCacheConfig(size int, ttl time.Duration) AnswerUsecaseOption {
 func WithHeartbeatInterval(d time.Duration) AnswerUsecaseOption {
 	return func(cfg *answerUsecaseConfig) {
 		cfg.heartbeatInterval = d
+	}
+}
+
+// WithArticleContextTokens caps the article chunks of an article-scoped prompt.
+func WithArticleContextTokens(n int) AnswerUsecaseOption {
+	return func(cfg *answerUsecaseConfig) {
+		cfg.articleContextTokens = n
 	}
 }
 
@@ -359,7 +376,9 @@ func (u *answerWithRAGUsecase) Execute(ctx context.Context, input AnswerWithRAGI
 	}
 
 	if !accepted {
-		fallbackReason := selectFallbackReason(finalPromptData.intentType, qualityFlags)
+		// Classify rejection against the original query's intent so internal
+		// retry hints cannot reclassify a non-causal query as causal.
+		fallbackReason := selectFallbackReason(promptData.intentType, qualityFlags)
 		u.logger.Warn("answer_fallback_triggered",
 			slog.String("request_id", requestID),
 			slog.String("retrieval_set_id", finalPromptData.retrievalSetID),
@@ -1310,23 +1329,27 @@ func (u *answerWithRAGUsecase) buildPrompt(ctx context.Context, input AnswerWith
 	contexts := retrieved.Contexts
 	originalContextCount := len(contexts)
 
-	// Limit to maxChunks
-	if len(contexts) > maxChunks {
-		contexts = contexts[:maxChunks]
-	}
-
 	// Dynamic token-based limiting: prevent prompt from exceeding LLM context window.
-	// Japanese text averages ~3 characters per token.
 	maxPromptTokens := u.maxPromptTokens
-	estimatedTokens := EstimateSystemPromptTokens(u.promptVersion, intent.IntentType, u.templateRegistry)
+	baseTokens := EstimateSystemPromptTokens(u.promptVersion, intent.IntentType, u.templateRegistry)
 	var limitedContexts []ContextItem
-	for _, ctx := range contexts {
-		chunkTokens := estimateTokens(ctx.ChunkText)
-		if estimatedTokens+chunkTokens > maxPromptTokens && len(limitedContexts) > 0 {
-			break
+	var estimatedTokens int
+	var articleTruncated bool
+	if intent.IntentType == IntentArticleScoped {
+		limitedContexts, estimatedTokens, articleTruncated = selectArticleScopedContexts(contexts, intent.ArticleID, baseTokens, maxPromptTokens, u.articleContextTokens)
+	} else {
+		if len(contexts) > maxChunks {
+			contexts = contexts[:maxChunks]
 		}
-		estimatedTokens += chunkTokens
-		limitedContexts = append(limitedContexts, ctx)
+		estimatedTokens = baseTokens
+		for _, ctx := range contexts {
+			chunkTokens := estimateTokens(ctx.ChunkText)
+			if estimatedTokens+chunkTokens > maxPromptTokens && len(limitedContexts) > 0 {
+				break
+			}
+			estimatedTokens += chunkTokens
+			limitedContexts = append(limitedContexts, ctx)
+		}
 	}
 	if len(limitedContexts) < len(contexts) {
 		u.logger.Info("context_chunks_limited_by_tokens",
@@ -1338,8 +1361,7 @@ func (u *answerWithRAGUsecase) buildPrompt(ctx context.Context, input AnswerWith
 	// Detect truncation for article-scoped context
 	var artCtx *ArticleContext
 	if intent.IntentType == IntentArticleScoped {
-		truncated := len(limitedContexts) < len(contexts) || len(contexts) < originalContextCount
-		if truncated {
+		if articleTruncated {
 			u.logger.Info("article_scoped_truncated",
 				slog.String("article_id", intent.ArticleID),
 				slog.Int("total_chunks", originalContextCount),
@@ -1348,7 +1370,7 @@ func (u *answerWithRAGUsecase) buildPrompt(ctx context.Context, input AnswerWith
 		artCtx = &ArticleContext{
 			ArticleID: intent.ArticleID,
 			Title:     intent.ArticleTitle,
-			Truncated: truncated,
+			Truncated: articleTruncated,
 		}
 		result.articleContext = artCtx
 	}
@@ -1786,9 +1808,6 @@ func (u *answerWithRAGUsecase) buildPromptWithQueryPlanner(
 
 	contexts := retrieved.Contexts
 	originalContextCount := len(contexts)
-	if len(contexts) > maxChunks {
-		contexts = contexts[:maxChunks]
-	}
 
 	// Token-based limiting. The budget has to cover everything that reaches the
 	// model, not just the system prompt and the chunks: the query and the
@@ -1796,22 +1815,37 @@ func (u *answerWithRAGUsecase) buildPromptWithQueryPlanner(
 	// prompt that "fits" still overflows num_ctx — at which point Ollama
 	// truncates rather than rejects, and the tail it drops is the question.
 	maxPromptTokens := u.maxPromptTokens
-	estimatedTokens := EstimateSystemPromptTokens(u.promptVersion, result.intentType, u.templateRegistry) +
+	baseTokens := EstimateSystemPromptTokens(u.promptVersion, result.intentType, u.templateRegistry) +
 		estimateTokens(input.Query) +
 		estimateConversationTokens(input.ConversationHistory)
 	var limitedContexts []ContextItem
-	for _, ctx := range contexts {
-		chunkTokens := estimateTokens(ctx.ChunkText)
-		if estimatedTokens+chunkTokens > maxPromptTokens && len(limitedContexts) > 0 {
-			break
+	var estimatedTokens int
+	var articleTruncated bool
+	if parsedIntent.IntentType == IntentArticleScoped {
+		limitedContexts, estimatedTokens, articleTruncated = selectArticleScopedContexts(contexts, parsedIntent.ArticleID, baseTokens, maxPromptTokens, u.articleContextTokens)
+	} else {
+		if len(contexts) > maxChunks {
+			contexts = contexts[:maxChunks]
 		}
-		estimatedTokens += chunkTokens
-		limitedContexts = append(limitedContexts, ctx)
+		estimatedTokens = baseTokens
+		for _, ctx := range contexts {
+			chunkTokens := estimateTokens(ctx.ChunkText)
+			if estimatedTokens+chunkTokens > maxPromptTokens && len(limitedContexts) > 0 {
+				break
+			}
+			estimatedTokens += chunkTokens
+			limitedContexts = append(limitedContexts, ctx)
+		}
+	}
+	if len(limitedContexts) < len(contexts) {
+		u.logger.Info("context_chunks_limited_by_tokens",
+			slog.Int("original_count", len(contexts)),
+			slog.Int("limited_count", len(limitedContexts)),
+			slog.Int("estimated_tokens", estimatedTokens))
 	}
 	var artCtx *ArticleContext
 	if parsedIntent.IntentType == IntentArticleScoped {
-		truncated := len(limitedContexts) < len(contexts) || len(contexts) < originalContextCount
-		if truncated {
+		if articleTruncated {
 			u.logger.Info("article_scoped_truncated",
 				slog.String("article_id", parsedIntent.ArticleID),
 				slog.Int("total_chunks", originalContextCount),
@@ -1820,7 +1854,7 @@ func (u *answerWithRAGUsecase) buildPromptWithQueryPlanner(
 		artCtx = &ArticleContext{
 			ArticleID: parsedIntent.ArticleID,
 			Title:     parsedIntent.ArticleTitle,
-			Truncated: truncated,
+			Truncated: articleTruncated,
 		}
 		result.articleContext = artCtx
 	}
@@ -1999,29 +2033,155 @@ func cloneAnswerOutput(src *AnswerWithRAGOutput) *AnswerWithRAGOutput {
 	return &dst
 }
 
-// mergeContexts combines article-scoped chunks with general retrieval results.
-// For follow-up re-retrieval, general results are placed FIRST because the
-// follow-up question seeks NEW information beyond the article's own content.
-// Article chunks are appended after as supplementary context.
-// Deduplicates by chunk text prefix to avoid sending the same content twice.
-func mergeContexts(article, general *RetrieveContextOutput) *RetrieveContextOutput {
-	seen := make(map[string]bool, len(article.Contexts)+len(general.Contexts))
-	merged := make([]ContextItem, 0, len(article.Contexts)+len(general.Contexts))
+const maxGeneralSupplementHits = 3
 
-	// General results first — these are the NEW information from re-retrieval
-	for _, ctx := range general.Contexts {
+type indexedContextItem struct {
+	item    ContextItem
+	origIdx int
+}
+
+// contextEnvelopeTokens covers the <context index="" title="" published="">
+// wrapper and its closing tag that the prompt builder adds around every chunk.
+const contextEnvelopeTokens = 14
+
+// estimateContextTokens estimates what one context costs in the prompt,
+// wrapper and title included.
+func estimateContextTokens(c ContextItem) int {
+	return estimateTokens(c.ChunkText) +
+		estimateTokens(runeTruncate(c.Title, retrievedTitleRuneLimit)) +
+		estimateTokens(c.PublishedAt) +
+		contextEnvelopeTokens
+}
+
+// selectArticleScopedContexts picks article chunks by descending relevance
+// until either articleBudget (article chunks only) or the whole prompt budget
+// runs out, restores the survivors to document order, and appends the
+// supplementary general hits after them.
+func selectArticleScopedContexts(
+	contexts []ContextItem,
+	articleID string,
+	baseTokens int,
+	maxPromptTokens int,
+	articleBudget int,
+) ([]ContextItem, int, bool) {
+	if len(contexts) == 0 {
+		return nil, baseTokens, false
+	}
+
+	hasMatchingArticleID := false
+	if articleID != "" {
+		for _, c := range contexts {
+			if c.ArticleID == articleID {
+				hasMatchingArticleID = true
+				break
+			}
+		}
+	}
+
+	var articleItems []indexedContextItem
+	var generalItems []indexedContextItem
+	for i, c := range contexts {
+		isArticle := c.ArticleID == articleID
+		if !hasMatchingArticleID {
+			// Fall back to empty ArticleID only when no item carries the scoped ID
+			// (such as lightweight unit-test fixtures).
+			isArticle = c.ArticleID == ""
+		}
+		if isArticle {
+			articleItems = append(articleItems, indexedContextItem{item: c, origIdx: i})
+		} else {
+			generalItems = append(generalItems, indexedContextItem{item: c, origIdx: i})
+		}
+	}
+
+	sort.SliceStable(articleItems, func(i, j int) bool {
+		return articleItems[i].item.Score > articleItems[j].item.Score
+	})
+
+	// A long article fills any budget on its own, which would silently drop the
+	// global supplement. Reserve room for it up front; the article gives up only
+	// its least relevant chunks.
+	reserved := 0
+	for _, entry := range generalItems {
+		reserved += estimateContextTokens(entry.item)
+	}
+
+	estimatedTokens := baseTokens
+	articleTokens := 0
+	selectedArticle := make([]indexedContextItem, 0, len(articleItems))
+	for _, entry := range articleItems {
+		chunkTokens := estimateContextTokens(entry.item)
+		overPrompt := estimatedTokens+chunkTokens+reserved > maxPromptTokens
+		overArticle := articleTokens+chunkTokens > articleBudget
+		if (overPrompt || overArticle) && len(selectedArticle) > 0 {
+			// Stop at the first overflow so lower-scoring shorter chunks cannot
+			// leapfrog higher-scoring chunks that did not fit.
+			break
+		}
+		estimatedTokens += chunkTokens
+		articleTokens += chunkTokens
+		selectedArticle = append(selectedArticle, entry)
+	}
+
+	// Restore reading order for the prompt; tie-break by original slice index
+	// when ChunkOrdinal is zero across mock fixtures.
+	sort.Slice(selectedArticle, func(i, j int) bool {
+		if selectedArticle[i].item.ChunkOrdinal != selectedArticle[j].item.ChunkOrdinal {
+			return selectedArticle[i].item.ChunkOrdinal < selectedArticle[j].item.ChunkOrdinal
+		}
+		return selectedArticle[i].origIdx < selectedArticle[j].origIdx
+	})
+
+	limited := make([]ContextItem, 0, len(selectedArticle)+len(generalItems))
+	for _, entry := range selectedArticle {
+		limited = append(limited, entry.item)
+	}
+
+	for _, entry := range generalItems {
+		chunkTokens := estimateContextTokens(entry.item)
+		if estimatedTokens+chunkTokens > maxPromptTokens && len(limited) > 0 {
+			break
+		}
+		estimatedTokens += chunkTokens
+		limited = append(limited, entry.item)
+	}
+
+	var articleTruncated bool
+	if len(articleItems) > 0 {
+		articleTruncated = len(selectedArticle) < len(articleItems)
+	} else {
+		articleTruncated = len(limited) < len(contexts)
+	}
+	return limited, estimatedTokens, articleTruncated
+}
+
+// mergeContexts combines article-scoped chunks with supplementary global retrieval
+// results. Article chunks stay primary and come first so global hits cannot crowd
+// them out; deduplicated global hits are appended after, capped at
+// maxGeneralSupplementHits.
+func mergeContexts(article, general *RetrieveContextOutput) *RetrieveContextOutput {
+	generalCap := min(len(general.Contexts), maxGeneralSupplementHits)
+	seen := make(map[string]bool, len(article.Contexts)+generalCap)
+	merged := make([]ContextItem, 0, len(article.Contexts)+generalCap)
+
+	for _, ctx := range article.Contexts {
 		key := dedupeKey(ctx)
 		if !seen[key] {
 			seen[key] = true
 			merged = append(merged, ctx)
 		}
 	}
-	// Article chunks after — supplementary context from the original article
-	for _, ctx := range article.Contexts {
+
+	generalAdded := 0
+	for _, ctx := range general.Contexts {
+		if generalAdded >= maxGeneralSupplementHits {
+			break
+		}
 		key := dedupeKey(ctx)
 		if !seen[key] {
 			seen[key] = true
 			merged = append(merged, ctx)
+			generalAdded++
 		}
 	}
 

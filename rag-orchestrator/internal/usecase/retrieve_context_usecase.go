@@ -65,6 +65,7 @@ type ContextItem struct {
 	RerankApplied   bool    // true when RerankScore was produced by the cross-encoder
 	DocumentVersion int
 	ChunkID         uuid.UUID
+	ChunkOrdinal    int
 	// ArticleID is the stable alt-db articles.id for this chunk's owning
 	// document. Required downstream by Augur to emit kind=ARTICLE citations
 	// instead of falling back to UNSPECIFIED / disabled links.

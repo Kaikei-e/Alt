@@ -117,11 +117,14 @@ func TestStreamParser_FullJSONInSingleChunk(t *testing.T) {
 func TestStreamParser_JSONChunkedAcrossMultipleTokens(t *testing.T) {
 	_, mockLLM, uc, chunkID := setupStreamTest(t)
 
-	// Simulate token-by-token streaming of JSON
+	// Simulate token-by-token streaming of a multi-sentence JSON answer long
+	// enough to flush multiple provisional deltas before validation.
+	expectedAnswer := "AI research advances through iterative benchmarks and careful evaluation of model outputs. Streaming provisional sentences early lets readers start reading without waiting for the entire response to finish."
 	chunks := []domain.LLMStreamChunk{
-		{Response: `{"answer": "Hel`},
-		{Response: `lo wor`},
-		{Response: `ld", "citations`},
+		{Response: `{"answer": "AI research advances through `},
+		{Response: `iterative benchmarks and careful evaluation of model outputs. `},
+		{Response: `Streaming provisional sentences early lets readers start reading `},
+		{Response: `without waiting for the entire response to finish.", "citations`},
 		{Response: `": [{"chunk_id":"` + chunkID.String() + `"}], "fall`},
 		{Response: `back": false, "reason": ""}`},
 		{Done: true},
@@ -129,16 +132,73 @@ func TestStreamParser_JSONChunkedAcrossMultipleTokens(t *testing.T) {
 	chunkCh, errCh := makeLLMStream(chunks)
 	mockLLM.On("ChatStream", mock.Anything, mock.Anything, mock.Anything).Return(chunkCh, errCh, nil)
 
-	events := collectStreamEvents(uc.Stream(context.Background(), usecase.AnswerWithRAGInput{Query: "hello", UserID: testStreamUserID}))
+	events := collectStreamEvents(uc.Stream(context.Background(), usecase.AnswerWithRAGInput{Query: "AI research", UserID: testStreamUserID}))
+
+	validatingIdx := -1
+	doneIdx := -1
+	var deltaIndices []int
+	var fullAnswer string
+	for i, evt := range events {
+		switch evt.Kind {
+		case usecase.StreamEventKindDelta:
+			deltaIndices = append(deltaIndices, i)
+			fullAnswer += evt.Payload.(string)
+		case usecase.StreamEventKindProgress:
+			if evt.Payload == "validating" && validatingIdx == -1 {
+				validatingIdx = i
+			}
+		case usecase.StreamEventKindDone:
+			doneIdx = i
+		default:
+		}
+	}
+
+	assert.GreaterOrEqual(t, len(deltaIndices), 2, "should progressively emit multiple provisional delta events")
+	require.NotEqual(t, -1, validatingIdx, "should emit progress=validating")
+	for _, idx := range deltaIndices {
+		assert.Less(t, idx, validatingIdx, "provisional deltas must arrive before progress=validating")
+		assert.Less(t, idx, doneIdx, "no delta may arrive after done")
+	}
+	assert.Equal(t, expectedAnswer, fullAnswer)
+
+	doneEvt := findEvent(events, usecase.StreamEventKindDone)
+	require.NotNil(t, doneEvt, "should have done event")
+	doneOut := doneEvt.Payload.(*usecase.AnswerWithRAGOutput)
+	assert.Equal(t, expectedAnswer, doneOut.Answer)
+}
+
+func TestStreamParser_ClosingQuoteAtChunkBoundary_NoJSONTailLeak(t *testing.T) {
+	_, mockLLM, uc, chunkID := setupStreamTest(t)
+
+	expectedAnswer := "AI research systems stream answers incrementally without leaking trailing JSON metadata."
+	// Closing quote of "answer" lands at the exact end of chunk 2.
+	chunks := []domain.LLMStreamChunk{
+		{Response: `{"answer":"AI research systems stream answers incrementally `},
+		{Response: `without leaking trailing JSON metadata."`},
+		{Response: `,"citations":[{"chunk_id":"` + chunkID.String() + `","reason":"relevant"}],"fallback":false,"reason":""}`},
+		{Done: true},
+	}
+	chunkCh, errCh := makeLLMStream(chunks)
+	mockLLM.On("ChatStream", mock.Anything, mock.Anything, mock.Anything).Return(chunkCh, errCh, nil)
+
+	events := collectStreamEvents(uc.Stream(context.Background(), usecase.AnswerWithRAGInput{Query: "AI research", UserID: testStreamUserID}))
 
 	deltas := findEvents(events, usecase.StreamEventKindDelta)
-	assert.NotEmpty(t, deltas, "should progressively emit delta events")
-
+	require.NotEmpty(t, deltas)
 	var fullAnswer string
 	for _, d := range deltas {
 		fullAnswer += d.Payload.(string)
 	}
-	assert.Equal(t, "Hello world", fullAnswer)
+
+	assert.NotContains(t, fullAnswer, `"citations"`, "JSON tail must not leak into streamed deltas")
+	assert.NotContains(t, fullAnswer, `"fallback"`, "JSON tail must not leak into streamed deltas")
+	assert.Equal(t, expectedAnswer, fullAnswer)
+
+	doneEvt := findEvent(events, usecase.StreamEventKindDone)
+	require.NotNil(t, doneEvt)
+	doneOut := doneEvt.Payload.(*usecase.AnswerWithRAGOutput)
+	assert.False(t, doneOut.Fallback)
+	assert.Equal(t, expectedAnswer, doneOut.Answer)
 }
 
 func TestStreamParser_EscapedCharactersInAnswer(t *testing.T) {

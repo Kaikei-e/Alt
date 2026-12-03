@@ -225,6 +225,7 @@ Loads configuration from environment variables. Secrets support both env vars an
 | `RAG_DEFAULT_MAX_TOKENS` | Max generation tokens (answer) | `3072` in code; compose sets the same |
 | `MORNING_LETTER_MAX_TOKENS` | Max generation tokens (morning letter) | `4096` |
 | `RAG_MAX_PROMPT_TOKENS` | Max prompt tokens for context limiting | `6000` |
+| `RAG_ARTICLE_CONTEXT_TOKENS` | Token budget for the article chunks of an article-scoped question, counted with each chunk's title and `<context>` wrapper; chunks are picked by query similarity, then shown in document order ([[001064]]) | `1800` (code default; not passed through compose) |
 | `RAG_DEFAULT_LOCALE` | Default response locale | `ja` |
 | `RAG_PROMPT_VERSION` | Prompt version tag | `alpha-v1` in code; compose sets `alpha-v2` (per-intent templates with an explicit length floor — see "Answer length and retry" below) |
 | `RAG_DYNAMIC_LANGUAGE_ALLOCATION` | Dynamic score-based language allocation | `true` |

@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"testing"
 
+	"rag-orchestrator/internal/domain"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -36,13 +38,13 @@ func TestCausalStrategy_Retrieve_UsesPlannerSearchQueries(t *testing.T) {
 	stub := &causalStubRetrieve{
 		outputs: map[string]*RetrieveContextOutput{
 			baseQuery: {
-				Contexts: []ContextItem{{ChunkText: "base", Title: "Base", Score: 0.20, RerankScore: 0.20}},
+				Contexts: []ContextItem{{ChunkText: "base", Title: "Base", Score: 0.20, RerankScore: 0.20, ScoreKind: domain.ScoreKindRerank}},
 			},
 			plannerQuery1: {
-				Contexts: []ContextItem{{ChunkText: "supply", Title: "Supply", Score: 0.25, RerankScore: 0.25}},
+				Contexts: []ContextItem{{ChunkText: "supply", Title: "Supply", Score: 0.25, RerankScore: 0.25, ScoreKind: domain.ScoreKindRerank}},
 			},
 			plannerQuery2: {
-				Contexts: []ContextItem{{ChunkText: "geo", Title: "Geo", Score: 0.85, RerankScore: 0.85}},
+				Contexts: []ContextItem{{ChunkText: "geo", Title: "Geo", Score: 0.85, RerankScore: 0.85, ScoreKind: domain.ScoreKindRerank}},
 			},
 		},
 	}
@@ -68,7 +70,7 @@ func TestCausalStrategy_Retrieve_FallbackWithoutPlannerQueries(t *testing.T) {
 	stub := &causalStubRetrieve{
 		outputs: map[string]*RetrieveContextOutput{
 			baseQuery: {
-				Contexts: []ContextItem{{ChunkText: "base", Title: "Base", Score: 0.85, RerankScore: 0.85}},
+				Contexts: []ContextItem{{ChunkText: "base", Title: "Base", Score: 0.85, RerankScore: 0.85, ScoreKind: domain.ScoreKindRerank}},
 			},
 		},
 	}
@@ -91,7 +93,7 @@ func TestCausalStrategy_Retrieve_EarlyExitOnGoodBaseResult(t *testing.T) {
 	stub := &causalStubRetrieve{
 		outputs: map[string]*RetrieveContextOutput{
 			baseQuery: {
-				Contexts: []ContextItem{{ChunkText: "base", Title: "Base", Score: 0.9, RerankScore: 0.9}},
+				Contexts: []ContextItem{{ChunkText: "base", Title: "Base", Score: 0.9, RerankScore: 0.9, ScoreKind: domain.ScoreKindRerank}},
 			},
 		},
 	}
@@ -115,7 +117,7 @@ func TestCausalStrategy_Retrieve_DetailedQueryRequiresGoodVerdict(t *testing.T) 
 	stub := &causalStubRetrieve{
 		outputs: map[string]*RetrieveContextOutput{
 			baseQuery: {
-				Contexts: []ContextItem{{ChunkText: "base", Title: "Base", Score: 0.20, RerankScore: 0.20}},
+				Contexts: []ContextItem{{ChunkText: "base", Title: "Base", Score: 0.20, RerankScore: 0.20, ScoreKind: domain.ScoreKindRerank}},
 			},
 		},
 	}

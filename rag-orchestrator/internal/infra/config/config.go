@@ -96,6 +96,11 @@ const (
 // RAG answer quality defaults.
 const (
 	defaultRAGMinAnswerLength = 800 // Minimum rune count for quality answers
+	// defaultArticleContextTokens is the article chunk budget of an
+	// article-scoped prompt, wrapper included. Measured against real late-chunk
+	// questions: about twenty relevance-selected chunks answered better than
+	// the whole article.
+	defaultArticleContextTokens = 1800
 )
 
 // Cache defaults.
@@ -247,6 +252,7 @@ type RAGConfig struct {
 	MaxTokens                        int
 	MorningLetterMaxTokens           int
 	MaxPromptTokens                  int
+	ArticleContextTokens             int
 	Locale                           string
 	PromptVersion                    string
 	DynamicLanguageAllocationEnabled bool
@@ -596,6 +602,7 @@ func Load() *Config {
 			MaxTokens:                        getEnvInt("RAG_DEFAULT_MAX_TOKENS", 3072),
 			MorningLetterMaxTokens:           getEnvInt("MORNING_LETTER_MAX_TOKENS", 4096),
 			MaxPromptTokens:                  getEnvInt("RAG_MAX_PROMPT_TOKENS", 6000),
+			ArticleContextTokens:             getEnvInt("RAG_ARTICLE_CONTEXT_TOKENS", defaultArticleContextTokens),
 			Locale:                           getEnv("RAG_DEFAULT_LOCALE", "ja"),
 			PromptVersion:                    getEnv("RAG_PROMPT_VERSION", "alpha-v1"),
 			DynamicLanguageAllocationEnabled: getEnvBool("RAG_DYNAMIC_LANGUAGE_ALLOCATION", defaultDynamicLanguageAllocationEnabled),

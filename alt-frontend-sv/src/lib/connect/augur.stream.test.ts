@@ -96,4 +96,63 @@ describe("streamAugurChat terminal events", () => {
 
 		expect(onFallback).toHaveBeenCalledWith("no context returned");
 	});
+
+	it("replaces provisional deltas with a differing done.answer after refining", async () => {
+		emits([
+			{
+				kind: "delta",
+				payload: { case: "delta", value: "Provisional first sentence. " },
+			},
+			{
+				kind: "delta",
+				payload: { case: "delta", value: "Provisional second sentence." },
+			},
+			{
+				kind: "progress",
+				payload: { case: "delta", value: "validating" },
+			},
+			{
+				kind: "progress",
+				payload: { case: "delta", value: "refining" },
+			},
+			{
+				kind: "done",
+				payload: {
+					case: "done",
+					value: {
+						answer: "Authoritative refined answer.",
+						citations: [],
+						relatedCitations: [],
+					},
+				},
+			},
+		]);
+
+		const onDelta = vi.fn();
+		const onComplete = vi.fn();
+		const onProgress = vi.fn();
+		streamAugurChat(
+			transport,
+			options,
+			onDelta,
+			undefined,
+			undefined,
+			onComplete,
+			undefined,
+			undefined,
+			onProgress,
+		);
+		await settle();
+
+		expect(onDelta).toHaveBeenCalledTimes(2);
+		expect(onDelta).toHaveBeenNthCalledWith(1, "Provisional first sentence. ");
+		expect(onDelta).toHaveBeenNthCalledWith(2, "Provisional second sentence.");
+		expect(onProgress.mock.calls).toEqual([["validating"], ["refining"]]);
+		expect(onComplete).toHaveBeenCalledTimes(1);
+		expect(onComplete).toHaveBeenCalledWith({
+			answer: "Authoritative refined answer.",
+			citations: [],
+			relatedCitations: [],
+		});
+	});
 });

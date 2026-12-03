@@ -1,18 +1,25 @@
 package eval
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 
 	"rag-orchestrator/internal/fsperm"
+	"rag-orchestrator/internal/usecase"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-var uuidPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+var (
+	uuidPattern          = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	syntheticUUIDPattern = regexp.MustCompile(`^00000000-0000-4000-8000-[0-9a-f]{12}$`)
+)
 
 // The committed golden file is fully synthetic: this repository is public, so
 // no production query, title or article id may live in it. Cases mined from the
@@ -86,6 +93,64 @@ func TestGoldenSet_ArticleIDsAreWellFormed(t *testing.T) {
 			assert.Regexp(t, uuidPattern, id, "case %q references a malformed article id", c.ID)
 		}
 	}
+}
+
+func TestGoldenSet_ArticleProbeCases(t *testing.T) {
+	// Ensure committed golden_cases.json loads cleanly via the standard loader.
+	_ = loadSyntheticCases(t)
+
+	root, err := os.OpenRoot("testdata")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = root.Close() })
+
+	data, err := root.ReadFile("golden_cases.json")
+	require.NoError(t, err)
+
+	type rawArticleProbeCase struct {
+		ID                string            `json:"id"`
+		Query             string            `json:"query"`
+		ArticleID         string            `json:"article_id"`
+		ExpectedSubstring string            `json:"expected_substring"`
+		ArticleScope      *ArticleScopeInfo `json:"article_scope"`
+		Tags              []string          `json:"tags"`
+	}
+	var rawCases []rawArticleProbeCase
+	require.NoError(t, json.Unmarshal(data, &rawCases))
+
+	probeCount := 0
+	for _, c := range rawCases {
+		if c.ArticleID == "" && c.ExpectedSubstring == "" {
+			continue
+		}
+		probeCount++
+
+		assert.NotEmpty(t, c.ArticleID, "article-probe case %q must declare article_id", c.ID)
+		assert.Regexp(t, syntheticUUIDPattern, c.ArticleID,
+			"committed article-probe case %q must use a placeholder synthetic UUID", c.ID)
+		assert.NotEmpty(t, c.ExpectedSubstring, "article-probe case %q must declare expected_substring", c.ID)
+		assert.NotEmpty(t, c.Query, "article-probe case %q must declare query", c.ID)
+		assert.Contains(t, c.Tags, "synthetic", "committed article-probe case %q must be tagged synthetic", c.ID)
+
+		var formatted string
+		if c.ArticleScope != nil && strings.TrimSpace(c.ArticleScope.Title) != "" {
+			assert.Equal(t, c.ArticleID, c.ArticleScope.ArticleID,
+				"case %q article_scope.article_id must match article_id", c.ID)
+			formatted = fmt.Sprintf("Regarding the article: %s [articleId: %s]\n\nQuestion:\n%s",
+				strings.TrimSpace(c.ArticleScope.Title), c.ArticleID, strings.TrimSpace(c.Query))
+		} else {
+			formatted = fmt.Sprintf("Regarding the article: [articleId: %s]\n\nQuestion:\n%s",
+				c.ArticleID, strings.TrimSpace(c.Query))
+		}
+
+		parsed := usecase.ParseQueryIntent(formatted)
+		assert.Equal(t, usecase.IntentArticleScoped, parsed.IntentType,
+			"article-probe case %q query envelope must parse as IntentArticleScoped", c.ID)
+		assert.Equal(t, c.ArticleID, parsed.ArticleID,
+			"article-probe case %q parsed ArticleID must match", c.ID)
+	}
+
+	assert.GreaterOrEqual(t, probeCount, 3,
+		"committed golden_cases.json must contain at least 3 synthetic article-probe cases")
 }
 
 func TestGoldenSet_CitationTargetsAreAlsoRelevant(t *testing.T) {

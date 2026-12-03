@@ -1,5 +1,7 @@
 package eval
 
+import "strings"
+
 // Case categories. A case belongs to exactly one; the aggregate report breaks
 // pass rates down by category so a regression can be attributed to a stage
 // rather than to "the eval got worse".
@@ -57,6 +59,8 @@ type GoldenCase struct {
 	Category            string            `json:"category"`
 	Language            LanguagePair      `json:"language,omitempty"`
 	ConversationHistory []HistoryMessage  `json:"conversation_history,omitempty"`
+	ArticleID           string            `json:"article_id,omitempty"`
+	ExpectedSubstring   string            `json:"expected_substring,omitempty"`
 	ArticleScope        *ArticleScopeInfo `json:"article_scope,omitempty"`
 	Expected            ExpectedBehavior  `json:"expected"`
 	Tags                []string          `json:"tags,omitempty"` // e.g. "causal", "follow-up", "cjk"
@@ -74,6 +78,24 @@ func (gc GoldenCase) IsCrossLingual() bool {
 		return false
 	}
 	return gc.Language.Query != gc.Language.Corpus
+}
+
+// EffectiveArticleID returns the scoped article ID from article_id, falling
+// back to article_scope.article_id when the top-level field is unset.
+func (gc GoldenCase) EffectiveArticleID() string {
+	if id := strings.TrimSpace(gc.ArticleID); id != "" {
+		return id
+	}
+	if gc.ArticleScope != nil {
+		return strings.TrimSpace(gc.ArticleScope.ArticleID)
+	}
+	return ""
+}
+
+// IsArticleProbe reports whether the case is configured for article-scoped
+// retrieval probing (both an article ID and an expected chunk substring).
+func (gc GoldenCase) IsArticleProbe() bool {
+	return gc.EffectiveArticleID() != "" && strings.TrimSpace(gc.ExpectedSubstring) != ""
 }
 
 // HistoryMessage represents a single message in the conversation history.

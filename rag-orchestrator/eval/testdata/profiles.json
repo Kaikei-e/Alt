@@ -1,7 +1,7 @@
 [
   {
     "name": "baseline",
-    "description": "Current production stack: bge-m3 embeddings at 1024d with the bge cross-encoder on top of RRF hybrid fusion.",
+    "description": "Current production stack: bge-m3 embeddings at 1024d with the ruri-v3 cross-encoder on top of RRF hybrid fusion.",
     "augur_addr": "http://localhost:9011",
     "embedder": {
       "endpoint": "http://localhost:11435",
@@ -11,7 +11,7 @@
     "rerank": {
       "enabled": true,
       "endpoint": "http://localhost:11435",
-      "model": "bge-reranker-v2-m3",
+      "model": "cl-nagoya/ruri-v3-reranker-310m",
       "top_k": 10
     },
     "retrieval": {
@@ -52,7 +52,7 @@
     "rerank": {
       "enabled": true,
       "endpoint": "http://localhost:11435",
-      "model": "bge-reranker-v2-m3",
+      "model": "cl-nagoya/ruri-v3-reranker-310m",
       "top_k": 10
     },
     "retrieval": {
@@ -74,7 +74,7 @@
     "rerank": {
       "enabled": true,
       "endpoint": "http://localhost:11435",
-      "model": "bge-reranker-v2-m3",
+      "model": "cl-nagoya/ruri-v3-reranker-310m",
       "top_k": 10
     },
     "retrieval": {

@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -31,6 +32,14 @@ const evalUserID = "00000000-0000-0000-0000-000000000001"
 const ragDBDSNEnv = "EVAL_RAG_DB_DSN"
 
 const (
+	modeStreamChat   = "stream-chat"
+	modeArticleProbe = "article-probe"
+
+	envEvalBackend     = "EVAL_BACKEND_TOKEN"
+	envEvalBackendFile = "EVAL_BACKEND_TOKEN_FILE"
+	envRAGAPI          = "RAG_API_TOKEN"
+	envRAGAPIFile      = "RAG_API_TOKEN_FILE"
+
 	defaultGoldenPath   = "eval/testdata/golden_cases.json"
 	defaultProfilesPath = "eval/testdata/profiles.json"
 	defaultGeneratePath = "eval/testdata/golden_cases.local.json"
@@ -38,17 +47,21 @@ const (
 )
 
 type options struct {
-	profileName  string
-	profilesPath string
-	goldenPath   string
-	addr         string
-	reportPath   string
-	baselinePath string
-	diffPath     string
-	generate     bool
-	generateOut  string
-	generateFrom string
-	generateMax  int
+	mode             string
+	userID           string
+	backendTokenFile string
+	ragAPITokenFile  string
+	profileName      string
+	profilesPath     string
+	goldenPath       string
+	addr             string
+	reportPath       string
+	baselinePath     string
+	diffPath         string
+	generate         bool
+	generateOut      string
+	generateFrom     string
+	generateMax      int
 }
 
 func main() {
@@ -84,6 +97,12 @@ func main() {
 
 func parseFlags() options {
 	var opts options
+	flag.StringVar(&opts.mode, "mode", modeStreamChat, "evaluation mode: stream-chat or article-probe")
+	flag.StringVar(&opts.userID, "user-id", evalUserID, "caller user ID sent as X-Alt-User-Id (stream-chat persists conversations under this user)")
+	flag.StringVar(&opts.backendTokenFile, "backend-token-file", "",
+		"path to a file containing the X-Alt-Backend-Token JWT (overrides "+envEvalBackendFile+" and "+envEvalBackend+")")
+	flag.StringVar(&opts.ragAPITokenFile, "rag-api-token-file", "",
+		"path to a file containing the RAG API bearer token for article-probe mode (overrides "+envRAGAPIFile+" and "+envRAGAPI+")")
 	flag.StringVar(&opts.profileName, "profile", "baseline", "profile name to run, from the profiles file")
 	flag.StringVar(&opts.profilesPath, "profiles", defaultProfilesPath, "path to the A/B profile definitions")
 	flag.StringVar(&opts.goldenPath, "golden", defaultGoldenPath,
@@ -102,6 +121,27 @@ func parseFlags() options {
 }
 
 func run(opts options, logger *slog.Logger) error {
+	mode := strings.TrimSpace(opts.mode)
+	if mode == "" {
+		mode = modeStreamChat
+	}
+
+	switch mode {
+	case modeStreamChat:
+		return runStreamChat(opts, logger)
+	case modeArticleProbe:
+		return runArticleProbe(opts, logger)
+	default:
+		return fmt.Errorf("unknown mode %q: expected %q or %q", mode, modeStreamChat, modeArticleProbe)
+	}
+}
+
+func runStreamChat(opts options, logger *slog.Logger) error {
+	backendToken, err := resolveToken(opts.backendTokenFile, envEvalBackendFile, envEvalBackend)
+	if err != nil {
+		return err
+	}
+
 	profiles, err := eval.LoadProfiles(opts.profilesPath)
 	if err != nil {
 		return err
@@ -120,6 +160,13 @@ func run(opts options, logger *slog.Logger) error {
 		return err
 	}
 
+	userID := effectiveUserID(opts.userID)
+	if userID != evalUserID {
+		logger.Warn("stream_chat_persists_conversations",
+			"user_id", userID,
+			"detail", "StreamChat persists conversations under this user_id; use -mode article-probe for non-persisting retrieval checks")
+	}
+
 	logger.Info("eval_started",
 		"profile", profile.Name,
 		"embedder_model", profile.Embedder.Model,
@@ -134,7 +181,7 @@ func run(opts options, logger *slog.Logger) error {
 
 	results := make(map[string]eval.EvalResult, len(cases))
 	for _, gc := range cases {
-		result := runCase(client, gc, logger)
+		result := runCase(client, gc, userID, backendToken, logger)
 		results[gc.ID] = result
 
 		logger.Info("case_completed",
@@ -175,7 +222,7 @@ func run(opts options, logger *slog.Logger) error {
 	return nil
 }
 
-func runCase(client augurv2connect.AugurServiceClient, gc eval.GoldenCase, logger *slog.Logger) eval.EvalResult {
+func runCase(client augurv2connect.AugurServiceClient, gc eval.GoldenCase, userID, backendToken string, logger *slog.Logger) eval.EvalResult {
 	result := eval.EvalResult{CaseID: gc.ID}
 
 	ctx, cancel := context.WithTimeout(context.Background(), caseTimeout)
@@ -191,9 +238,12 @@ func runCase(client augurv2connect.AugurServiceClient, gc eval.GoldenCase, logge
 	}
 
 	query := gc.Query
-	if gc.ArticleScope != nil {
-		query = fmt.Sprintf("Regarding the article: %s [articleId: %s]\n\nQuestion:\n%s",
-			gc.ArticleScope.Title, gc.ArticleScope.ArticleID, gc.Query)
+	if articleID := gc.EffectiveArticleID(); articleID != "" {
+		var title string
+		if gc.ArticleScope != nil {
+			title = gc.ArticleScope.Title
+		}
+		query = eval.FormatArticleScopedQuery(articleID, title, gc.Query)
 	}
 	msgs = append(msgs, &augurv2.ChatMessage{
 		Role:    "user",
@@ -204,9 +254,10 @@ func runCase(client augurv2connect.AugurServiceClient, gc eval.GoldenCase, logge
 		Messages: msgs,
 	})
 	// The handler rejects unauthenticated StreamChat calls (extractUserID).
-	// A fixed eval user id keeps every golden-case run attributable to the
-	// same synthetic account without minting one per case.
-	req.Header().Set("X-Alt-User-Id", evalUserID)
+	req.Header().Set("X-Alt-User-Id", userID)
+	if backendToken != "" {
+		req.Header().Set("X-Alt-Backend-Token", backendToken)
+	}
 
 	stream, err := client.StreamChat(ctx, req)
 	if err != nil {

@@ -456,6 +456,36 @@ describe("useAugurPane", () => {
 			capturedCallbacks.onFallback?.("insufficient_context");
 			expect(pane.isProvisional).toBe(false);
 		});
+
+		it("replaces multiple provisional deltas with a differing done.answer and clears refining state", () => {
+			const pane = useAugurPane();
+			pane.sendMessage("Summarize streaming improvements");
+
+			capturedCallbacks.onDelta?.("Provisional first sentence. ");
+			capturedCallbacks.onDelta?.("Provisional second sentence.");
+			expect(assertDefined(pane.messages[1]).message).toBe(
+				"Provisional first sentence. Provisional second sentence.",
+			);
+			expect(pane.isProvisional).toBe(true);
+
+			capturedCallbacks.onProgress?.("validating");
+			capturedCallbacks.onProgress?.("refining");
+			expect(pane.progressStage).toBe("refining");
+			expect(pane.statusText).toBe("Refining answer...");
+
+			capturedCallbacks.onComplete?.({
+				answer: "Authoritative refined answer.",
+				citations: [],
+			});
+
+			expect(assertDefined(pane.messages[1]).message).toBe(
+				"Authoritative refined answer.",
+			);
+			expect(pane.isProvisional).toBe(false);
+			expect(pane.progressStage).toBe("");
+			expect(pane.statusText).toBe("");
+			expect(pane.isLoading).toBe(false);
+		});
 	});
 
 	describe("statusText from thinking", () => {
