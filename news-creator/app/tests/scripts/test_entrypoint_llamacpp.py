@@ -257,6 +257,8 @@ def test_downloads_verifies_and_execs_expected_argv(harness: EntrypointHarness) 
     _assert_flag_pair(argv, "--spec-draft-n-max", "4")
     _assert_flag_pair(argv, "--ctx-size", "12288")
     _assert_flag_pair(argv, "--batch-size", "1024")
+    # Ollama runs its runner with -ub 1024; llama-server defaults to 512.
+    _assert_flag_pair(argv, "--ubatch-size", "1024")
     _assert_flag_pair(argv, "--parallel", "1")
     assert "--no-kv-unified" in argv
     _assert_flag_pair(argv, "--cache-type-k", "f16")
@@ -347,6 +349,7 @@ def test_fixed_constants_ignore_env_overrides(harness: EntrypointHarness) -> Non
     _assert_flag_pair(argv, "--parallel", "1")
     _assert_flag_pair(argv, "--ctx-size", "12288")
     _assert_flag_pair(argv, "--batch-size", "1024")
+    _assert_flag_pair(argv, "--ubatch-size", "1024")
     _assert_flag_pair(argv, "--cache-type-k", "f16")
     _assert_flag_pair(argv, "--cache-type-v", "f16")
     _assert_flag_pair(argv, "--flash-attn", "auto")
