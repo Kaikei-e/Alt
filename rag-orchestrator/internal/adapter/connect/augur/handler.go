@@ -264,7 +264,7 @@ func (h *Handler) StreamChat(
 	threadID := deriveThreadID(userID, req.Msg.GetMessages())
 
 	// Build input for AnswerWithRAGUsecase
-	locale := detectLocale(query)
+	locale := detectLocale(usecase.ParseQueryIntent(query).UserQuestion)
 	input := usecase.AnswerWithRAGInput{
 		Query:               query,
 		UserID:              userID.String(),

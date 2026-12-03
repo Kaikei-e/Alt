@@ -111,11 +111,12 @@ func (t *articleScopedTemplate) writeSummaryRefresh(sb *strings.Builder) {
 }
 
 func (t *articleScopedTemplate) writeDefault(sb *strings.Builder) {
-	sb.WriteString("## 記事分析\n")
-	sb.WriteString("記事の要点と重要な情報を整理して回答すること。\n")
-	sb.WriteString("1. **要点**: 記事の主要な主張・発見を簡潔に提示 [引用付き]\n")
-	sb.WriteString("2. **背景**: 関連する文脈情報 [引用付き]\n")
-	sb.WriteString("3. **注目点**: 特に重要な示唆や今後の展望\n\n")
+	sb.WriteString("## 回答方針\n")
+	sb.WriteString("最初の1〜2文で質問に直接答えること。続けて、その答えの根拠となる記事の記述を引用[番号]付きで示すこと。\n")
+	sb.WriteString("記事全体を要約しないこと。質問と関係の薄い記事の内容は書かないこと。\n")
+	sb.WriteString("記事に答えがなく、補足情報や他の文脈に答えがある場合は、その文脈から答え、記事には記述がないことを添えること。\n")
+	sb.WriteString("文脈が質問の一部にしか答えていない場合も、答えられる範囲で答え、足りない点を明記すること。この場合は fallback にしない。\n")
+	sb.WriteString("質問が記事の要約や概要を求めている場合に限り、**要点**・**背景**・**注目点**の見出しで整理してよい。\n\n")
 }
 
 // --- Few-shot examples ---
@@ -151,8 +152,11 @@ func (t *articleScopedTemplate) writeFewShot(sb *strings.Builder, subIntent SubI
 		sb.WriteString("<answer>{\"answer\":\"**要点**\\n1. ...[1]\\n2. ...[2]\\n3. ...\",")
 		sb.WriteString("\"citations\":[{\"chunk_id\":\"1\",\"reason\":\"要点\"}],\"fallback\":false,\"reason\":\"\"}</answer>\n</example>\n\n")
 	default:
+		sb.WriteString("<example>\n<query>この記事で紹介されているツールのインストール方法は？</query>\n")
+		sb.WriteString("<answer>{\"answer\":\"記事によると、example-cli は pkgtool install example-cli でインストールします[1]。動作にはランタイム v2.4 以上が必要で、公式リリースからバイナリを直接配置する手順も案内されています[2]。\",")
+		sb.WriteString("\"citations\":[{\"chunk_id\":\"1\",\"reason\":\"インストールコマンドの記述\"},{\"chunk_id\":\"2\",\"reason\":\"動作要件とバイナリ手順\"}],\"fallback\":false,\"reason\":\"\"}</answer>\n</example>\n\n")
 		sb.WriteString("<example>\n<query>この記事について教えて</query>\n")
-		sb.WriteString("<answer>{\"answer\":\"**要点**\\n記事は...[1]\\n\\n**背景**\\n...[2]\\n\\n**注目点**\\n...\",")
-		sb.WriteString("\"citations\":[{\"chunk_id\":\"1\",\"reason\":\"記事要点\"}],\"fallback\":false,\"reason\":\"\"}</answer>\n</example>\n\n")
+		sb.WriteString("<answer>{\"answer\":\"**要点**\\n本記事は、軽量CLIツール example-cli の新版における処理高速化と設定簡素化を紹介しています[1]。\\n\\n**背景**\\n従来版では設定ファイルが複雑化し、大規模プロジェクトでの初期化時間が課題となっていました[2]。\\n\\n**注目点**\\n既存設定との後方互換性を保ちつつ移行できるため、チーム単位での導入障壁が低い点が注目されます[2]。\",")
+		sb.WriteString("\"citations\":[{\"chunk_id\":\"1\",\"reason\":\"記事の主な内容\"},{\"chunk_id\":\"2\",\"reason\":\"背景と導入上の利点\"}],\"fallback\":false,\"reason\":\"\"}</answer>\n</example>\n\n")
 	}
 }

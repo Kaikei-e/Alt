@@ -71,24 +71,25 @@ func TestSelectArticleScopedContexts_ArticleThatFitsKeepsEveryChunk(t *testing.T
 	}
 }
 
-func TestArticleRankingQuery_DoesNotEmbedTheArticleEnvelope(t *testing.T) {
+func TestArticleRankingTexts_DoesNotEmbedTheArticleEnvelope(t *testing.T) {
 	envelope := "Regarding the article: Example Strait Liveblog [articleId: 00000000-0000-4000-8000-000000000053]\n\nQuestion:\n第12条は何を定めている？"
 	intent := ParseQueryIntent(envelope)
 	require.Equal(t, IntentArticleScoped, intent.IntentType)
 
-	got := articleRankingQuery(RetrieveContextInput{Query: envelope}, intent)
+	got := articleRankingTexts(RetrieveContextInput{Query: envelope}, intent)
 
-	assert.Equal(t, "第12条は何を定めている？", got)
-	assert.NotContains(t, got, "Example Strait Liveblog", "the title matches every chunk equally and drowns the question")
+	assert.Equal(t, []string{"第12条は何を定めている？"}, got)
+	for _, text := range got {
+		assert.NotContains(t, text, "Example Strait Liveblog", "the title matches every chunk equally and drowns the question")
+	}
 }
 
-func TestArticleRankingQuery_CombinesQuestionWithResolvedQuery(t *testing.T) {
+func TestArticleRankingTexts_RanksWithQuestionAndResolvedQuery(t *testing.T) {
 	intent := QueryIntent{IntentType: IntentArticleScoped, UserQuestion: "それは何条？"}
 
-	got := articleRankingQuery(RetrieveContextInput{Query: "Example Strait treaty article about transit tolls"}, intent)
+	got := articleRankingTexts(RetrieveContextInput{Query: "Example Strait treaty article about transit tolls"}, intent)
 
-	assert.Contains(t, got, "それは何条？")
-	assert.Contains(t, got, "Example Strait treaty article about transit tolls")
+	assert.Equal(t, []string{"それは何条？", "Example Strait treaty article about transit tolls"}, got)
 }
 
 func TestSelectArticleScopedContexts_CountsContextEnvelope(t *testing.T) {

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -382,11 +383,14 @@ func checkCitationDensity(answer string, citations []LLMCitation) bool {
 	return len(citations) >= minCitations
 }
 
+var trailingCitationRe = regexp.MustCompile(`(?:\s*\[\d+(?:\s*,\s*\d+)*\])+\s*$`)
+
 func checkCoherentEnding(answer string) bool {
 	trimmed := strings.TrimSpace(answer)
 	if len(trimmed) == 0 {
 		return true
 	}
+	trimmed = trailingCitationRe.ReplaceAllString(trimmed, "")
 	// Check if answer ends with sentence-ending punctuation
 	endings := []string{"。", ".", "！", "!", "？", "?", "）", ")", "」", "\"", "\n"}
 	for _, e := range endings {

@@ -105,18 +105,19 @@ func (s *articleScopedStrategy) Retrieve(ctx context.Context, input RetrieveCont
 		return nil, ErrArticleNotIndexed
 	}
 
-	rankQuery := articleRankingQuery(input, intent)
+	rankTexts := articleRankingTexts(input, intent)
 	fallbackFromVector := false
 	if s.vectorRankingEnabled {
 		if s.encoder == nil || s.ranker == nil {
 			panic("articleScopedStrategy: vector ranking enabled without encoder or ranker")
 		}
-		if contexts, ok := s.rankChunksByVector(ctx, *doc.CurrentVersionID, version, intent.ArticleID, rankQuery); ok {
+		if contexts, ok := s.rankChunksByVector(ctx, *doc.CurrentVersionID, version, intent.ArticleID, rankTexts); ok {
 			s.logger.Info("article_scoped_retrieval",
 				slog.String("article_id", intent.ArticleID),
 				slog.Int("chunks", len(contexts)),
 				slog.String("version_id", doc.CurrentVersionID.String()),
-				slog.String("ranking", "vector"))
+				slog.String("ranking", "vector"),
+				slog.Int("ranking_texts", len(rankTexts)))
 			return &RetrieveContextOutput{Contexts: contexts}, nil
 		}
 		fallbackFromVector = true
@@ -157,8 +158,8 @@ func (s *articleScopedStrategy) Retrieve(ctx context.Context, input RetrieveCont
 	// Run BM25 when falling back from vector ranking (including turn 1) or on
 	// follow-up turns in the legacy non-vector path.
 	bm25Query := intent.UserQuestion
-	if fallbackFromVector && rankQuery != "" {
-		bm25Query = rankQuery
+	if fallbackFromVector && len(rankTexts) > 0 {
+		bm25Query = strings.Join(rankTexts, "\n")
 	}
 	if (fallbackFromVector || len(input.ConversationHistory) > 0) && bm25Query != "" {
 		rerankQuery := s.translateQueryForBM25(ctx, bm25Query, input.ConversationHistory)
@@ -181,19 +182,24 @@ func (s *articleScopedStrategy) Retrieve(ctx context.Context, input RetrieveCont
 	return &RetrieveContextOutput{Contexts: contexts}, nil
 }
 
-// articleRankingQuery embeds the user's question together with the planner's
-// resolved query. The raw "Regarding the article: <title>" envelope is never
-// embedded: its title is equally similar to every chunk and drowns the question.
-func articleRankingQuery(input RetrieveContextInput, intent QueryIntent) string {
+// articleRankingTexts returns the distinct texts used to rank an article's
+// chunks: the user's verbatim question and, when distinct and not an article
+// envelope, the planner's resolved query. The raw "Regarding the article: <title>"
+// envelope is never embedded: its title is equally similar to every chunk and
+// drowns the question.
+func articleRankingTexts(input RetrieveContextInput, intent QueryIntent) []string {
 	question := strings.TrimSpace(intent.UserQuestion)
 	resolved := strings.TrimSpace(input.Query)
 	if resolved == "" || resolved == question || ParseQueryIntent(resolved).IntentType == IntentArticleScoped {
-		return question
+		if question == "" {
+			return nil
+		}
+		return []string{question}
 	}
 	if question == "" {
-		return resolved
+		return []string{resolved}
 	}
-	return question + "\n" + resolved
+	return []string{question, resolved}
 }
 
 func (s *articleScopedStrategy) rankChunksByVector(
@@ -201,9 +207,9 @@ func (s *articleScopedStrategy) rankChunksByVector(
 	versionID uuid.UUID,
 	version *domain.RagDocumentVersion,
 	articleID string,
-	query string,
+	texts []string,
 ) ([]ContextItem, bool) {
-	if query == "" {
+	if len(texts) == 0 {
 		s.logger.Warn("article_scoped_vector_ranking_fallback",
 			slog.String("article_id", articleID),
 			slog.String("version_id", versionID.String()),
@@ -211,7 +217,7 @@ func (s *articleScopedStrategy) rankChunksByVector(
 		return nil, false
 	}
 
-	vectors, err := s.encoder.Encode(ctx, []string{query})
+	vectors, err := s.encoder.Encode(ctx, texts)
 	if err != nil {
 		s.logger.Warn("article_scoped_vector_ranking_fallback",
 			slog.String("article_id", articleID),
@@ -220,34 +226,75 @@ func (s *articleScopedStrategy) rankChunksByVector(
 			slog.String("error", err.Error()))
 		return nil, false
 	}
-	if len(vectors) == 0 || len(vectors[0]) == 0 {
+	if len(vectors) != len(texts) {
 		s.logger.Warn("article_scoped_vector_ranking_fallback",
 			slog.String("article_id", articleID),
 			slog.String("version_id", versionID.String()),
 			slog.String("reason", "embedder_returned_empty"))
 		return nil, false
 	}
+	for _, vec := range vectors {
+		if len(vec) == 0 {
+			s.logger.Warn("article_scoped_vector_ranking_fallback",
+				slog.String("article_id", articleID),
+				slog.String("version_id", versionID.String()),
+				slog.String("reason", "embedder_returned_empty"))
+			return nil, false
+		}
+	}
 
-	ranked, err := s.ranker.RankChunksByVersion(ctx, versionID, vectors[0])
-	if err != nil {
-		s.logger.Warn("article_scoped_vector_ranking_fallback",
-			slog.String("article_id", articleID),
-			slog.String("version_id", versionID.String()),
-			slog.String("reason", "ranker_failed"),
-			slog.String("error", err.Error()))
-		return nil, false
+	var merged []port.RankedVersionChunk
+	var byID map[uuid.UUID]int
+	for i, vec := range vectors {
+		ranked, err := s.ranker.RankChunksByVersion(ctx, versionID, vec)
+		if err != nil {
+			s.logger.Warn("article_scoped_vector_ranking_fallback",
+				slog.String("article_id", articleID),
+				slog.String("version_id", versionID.String()),
+				slog.String("reason", "ranker_failed"),
+				slog.String("error", err.Error()))
+			return nil, false
+		}
+		if len(ranked) == 0 {
+			s.logger.Warn("article_scoped_vector_ranking_fallback",
+				slog.String("article_id", articleID),
+				slog.String("version_id", versionID.String()),
+				slog.String("reason", "ranker_returned_empty"))
+			return nil, false
+		}
+		if i == 0 {
+			merged = make([]port.RankedVersionChunk, len(ranked))
+			copy(merged, ranked)
+			if len(vectors) > 1 {
+				byID = make(map[uuid.UUID]int, len(ranked))
+				for idx, rc := range merged {
+					byID[rc.Chunk.ID] = idx
+				}
+			}
+			continue
+		}
+		for _, rc := range ranked {
+			if idx, ok := byID[rc.Chunk.ID]; ok {
+				if rc.Score > merged[idx].Score {
+					merged[idx].Score = rc.Score
+				}
+			} else {
+				byID[rc.Chunk.ID] = len(merged)
+				merged = append(merged, rc)
+			}
+		}
 	}
-	if len(ranked) == 0 {
-		s.logger.Warn("article_scoped_vector_ranking_fallback",
-			slog.String("article_id", articleID),
-			slog.String("version_id", versionID.String()),
-			slog.String("reason", "ranker_returned_empty"))
-		return nil, false
-	}
+
+	sort.Slice(merged, func(i, j int) bool {
+		if merged[i].Score != merged[j].Score {
+			return merged[i].Score > merged[j].Score
+		}
+		return merged[i].Chunk.Ordinal < merged[j].Chunk.Ordinal
+	})
 
 	publishedAt := version.CreatedAt.UTC().Format(time.RFC3339)
-	contexts := make([]ContextItem, len(ranked))
-	for i, rc := range ranked {
+	contexts := make([]ContextItem, len(merged))
+	for i, rc := range merged {
 		contexts[i] = ContextItem{
 			ChunkID:         rc.Chunk.ID,
 			ChunkOrdinal:    rc.Chunk.Ordinal,
