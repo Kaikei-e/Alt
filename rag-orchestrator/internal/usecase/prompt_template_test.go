@@ -368,6 +368,8 @@ func TestTemplateRegistry_ArticleScoped_DefaultSubIntent(t *testing.T) {
 	assert.Contains(t, system, "最初の1〜2文で質問に直接答える")
 	assert.Contains(t, system, "記事全体を要約しない")
 	assert.Contains(t, system, "要約や概要を求めている場合に限り")
+	assert.Contains(t, system, "文脈が質問の一部にしか答えていない場合も、答えられる範囲で答え、足りない点を明記すること。")
+	assert.Contains(t, system, "fallback にしない")
 	// Should NOT use generic 回答構造 section header
 	assert.NotContains(t, system, "## 回答構造")
 
