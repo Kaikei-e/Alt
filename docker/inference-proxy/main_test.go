@@ -111,10 +111,10 @@ func TestProxy_StripAuth_And_Forwarding(t *testing.T) {
 	}
 }
 
-// TestProxy_AllowedAndDisallowedRoutes verifies that only explicit Ollama
-// inference/read endpoints are forwarded and administrative/mutation endpoints
-// (/api/pull, /api/create, /api/delete, /api/push, /api/copy, etc.) are rejected
-// with 403 Forbidden before hitting upstream.
+// TestProxy_AllowedAndDisallowedRoutes verifies that only explicit Ollama and
+// OpenAI-compatible inference/read endpoints are forwarded and administrative,
+// out-of-scope, or wrong-method endpoints are rejected with 403 Forbidden
+// before hitting upstream.
 func TestProxy_AllowedAndDisallowedRoutes(t *testing.T) {
 	expectedToken := "test-secret-token"
 	var upstreamHits int64
@@ -140,23 +140,28 @@ func TestProxy_AllowedAndDisallowedRoutes(t *testing.T) {
 		{http.MethodPost, "/api/embeddings"},
 		{http.MethodGet, "/api/tags"},
 		{http.MethodGet, "/api/ps"},
+		{http.MethodPost, "/v1/completions"},
+		{http.MethodPost, "/v1/chat/completions"},
+		{http.MethodGet, "/v1/models"},
 	}
 
 	for _, tc := range allowed {
-		atomic.StoreInt64(&upstreamHits, 0)
-		req, _ := http.NewRequestWithContext(t.Context(), tc.method, proxyServer.URL+tc.path, bytes.NewReader([]byte(`{}`)))
-		req.Header.Set("Authorization", "Bearer "+expectedToken)
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatalf("%s %s request failed: %v", tc.method, tc.path, err)
-		}
-		_ = resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			t.Errorf("Allowed route %s %s expected 200, got %d", tc.method, tc.path, resp.StatusCode)
-		}
-		if h := atomic.LoadInt64(&upstreamHits); h != 1 {
-			t.Errorf("Allowed route %s %s expected 1 upstream hit, got %d", tc.method, tc.path, h)
-		}
+		t.Run("allowed_"+tc.method+"_"+tc.path, func(t *testing.T) {
+			atomic.StoreInt64(&upstreamHits, 0)
+			req, _ := http.NewRequestWithContext(t.Context(), tc.method, proxyServer.URL+tc.path, bytes.NewReader([]byte(`{}`)))
+			req.Header.Set("Authorization", "Bearer "+expectedToken)
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatalf("%s %s request failed: %v", tc.method, tc.path, err)
+			}
+			_ = resp.Body.Close()
+			if resp.StatusCode != http.StatusOK {
+				t.Errorf("Allowed route %s %s expected 200, got %d", tc.method, tc.path, resp.StatusCode)
+			}
+			if h := atomic.LoadInt64(&upstreamHits); h != 1 {
+				t.Errorf("Allowed route %s %s expected 1 upstream hit, got %d", tc.method, tc.path, h)
+			}
+		})
 	}
 
 	disallowed := []struct {
@@ -172,23 +177,32 @@ func TestProxy_AllowedAndDisallowedRoutes(t *testing.T) {
 		{http.MethodGet, "/api/generate"},
 		{http.MethodPost, "/api/tags"},
 		{http.MethodGet, "/"},
+		{http.MethodGet, "/v1/completions"},
+		{http.MethodGet, "/v1/chat/completions"},
+		{http.MethodPost, "/v1/models"},
+		{http.MethodPost, "/v1/embeddings"},
+		{http.MethodPost, "/v1/completions/x"},
+		{http.MethodPost, "/v1/chat/completions/x"},
+		{http.MethodGet, "/v1/models/x"},
 	}
 
 	for _, tc := range disallowed {
-		atomic.StoreInt64(&upstreamHits, 0)
-		req, _ := http.NewRequestWithContext(t.Context(), tc.method, proxyServer.URL+tc.path, bytes.NewReader([]byte(`{}`)))
-		req.Header.Set("Authorization", "Bearer "+expectedToken)
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatalf("%s %s request failed: %v", tc.method, tc.path, err)
-		}
-		_ = resp.Body.Close()
-		if resp.StatusCode != http.StatusForbidden {
-			t.Errorf("Disallowed route %s %s expected 403 Forbidden, got %d", tc.method, tc.path, resp.StatusCode)
-		}
-		if h := atomic.LoadInt64(&upstreamHits); h != 0 {
-			t.Errorf("Disallowed route %s %s must not hit upstream, got %d hit(s)", tc.method, tc.path, h)
-		}
+		t.Run("disallowed_"+tc.method+"_"+tc.path, func(t *testing.T) {
+			atomic.StoreInt64(&upstreamHits, 0)
+			req, _ := http.NewRequestWithContext(t.Context(), tc.method, proxyServer.URL+tc.path, bytes.NewReader([]byte(`{}`)))
+			req.Header.Set("Authorization", "Bearer "+expectedToken)
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatalf("%s %s request failed: %v", tc.method, tc.path, err)
+			}
+			_ = resp.Body.Close()
+			if resp.StatusCode != http.StatusForbidden {
+				t.Errorf("Disallowed route %s %s expected 403 Forbidden, got %d", tc.method, tc.path, resp.StatusCode)
+			}
+			if h := atomic.LoadInt64(&upstreamHits); h != 0 {
+				t.Errorf("Disallowed route %s %s must not hit upstream, got %d hit(s)", tc.method, tc.path, h)
+			}
+		})
 	}
 }
 
