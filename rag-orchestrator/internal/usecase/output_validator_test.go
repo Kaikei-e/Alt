@@ -418,6 +418,57 @@ func TestAssessAnswerQuality_CoherentEnding(t *testing.T) {
 	assert.NotContains(t, flags, "incoherent_ending")
 }
 
+func TestAssessAnswerQuality_CoherentEnding_TrailingCitations(t *testing.T) {
+	tests := []struct {
+		name           string
+		answer         string
+		wantIncoherent bool
+	}{
+		{
+			name:           "period followed by single citation marker",
+			answer:         "第5条は集団防衛条項を指します。[1]",
+			wantIncoherent: false,
+		},
+		{
+			name:           "period followed by multi-citation marker",
+			answer:         "第5条は集団防衛条項を指します。[1, 2]",
+			wantIncoherent: false,
+		},
+		{
+			name:           "citation marker followed by period",
+			answer:         "第5条は集団防衛条項を指します[1]。",
+			wantIncoherent: false,
+		},
+		{
+			name:           "truncated inside citation bracket",
+			answer:         "第5条は集団防衛条項を指しま[1",
+			wantIncoherent: true,
+		},
+		{
+			name:           "truncated mid-sentence",
+			answer:         "第5条は集団防衛条項を指し",
+			wantIncoherent: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			flags := usecase.AssessAnswerQuality(
+				tt.answer,
+				"第5条が具体的に何を指しているか教えて。",
+				[]usecase.LLMCitation{{ChunkID: "1"}, {ChunkID: "2"}},
+				usecase.IntentArticleScoped,
+				[]string{"dummy"},
+			)
+			if tt.wantIncoherent {
+				assert.Contains(t, flags, "incoherent_ending")
+			} else {
+				assert.NotContains(t, flags, "incoherent_ending")
+			}
+		})
+	}
+}
+
 func TestAssessAnswerQuality_FactCheckNeedsEvidence(t *testing.T) {
 	flags := usecase.AssessAnswerQuality(
 		"Yes, that is true。",

@@ -45,13 +45,15 @@ func (f *fakeVersionChunkRanker) RankChunksByVersion(_ context.Context, _ uuid.U
 var _ port.VersionChunkRanker = (*fakeVersionChunkRanker)(nil)
 
 type fakeArticleVectorEncoder struct {
-	vec   []float32
-	err   error
-	calls int
+	vec       []float32
+	err       error
+	calls     int
+	seenTexts []string
 }
 
 func (f *fakeArticleVectorEncoder) Encode(_ context.Context, texts []string) ([][]float32, error) {
 	f.calls++
+	f.seenTexts = append(f.seenTexts, texts...)
 	if f.err != nil {
 		return nil, f.err
 	}
@@ -616,4 +618,101 @@ func TestArticleScopeSelection_RankerOrEmbedderFailure_FallsBackToBM25AndLogsWar
 				"vector ranking fallback must emit a WARN log")
 		})
 	}
+}
+
+func TestArticleScopeSelection_RankingUsesVerbatimUserQuestion(t *testing.T) {
+	const (
+		articleID     = "40f6e415-0ce1-4506-b598-70e866029920"
+		articleTitle  = "Risk of war spreading, Rubio says"
+		userQuestion  = "第5条が具体的に何を指しているか教えて。"
+		resolvedQuery = "ウクライナ戦争の拡大リスクに関連する国際的な枠組みにおける第5条の定義"
+	)
+
+	versionID := uuid.New()
+	ownerUUID := uuid.MustParse(testScopeUserID)
+	chunks := []domain.RagChunk{
+		{
+			ID:        uuid.New(),
+			VersionID: versionID,
+			Ordinal:   0,
+			Content:   "Rubio warned of the risk of the conflict spreading to neighboring countries.",
+		},
+		{
+			ID:        uuid.New(),
+			VersionID: versionID,
+			Ordinal:   1,
+			Content:   "NATO's Article 5 commits allies to collective defense if a member is attacked.",
+		},
+	}
+	ranked := []port.RankedVersionChunk{
+		{Chunk: chunks[1], Score: 0.95},
+		{Chunk: chunks[0], Score: 0.60},
+	}
+
+	docRepo := new(MockRagDocumentRepository)
+	chunkRepo := new(MockRagChunkRepository)
+	docRepo.On("GetByArticleID", mock.Anything, articleID).Return(&domain.RagDocument{
+		ID:               uuid.New(),
+		ArticleID:        articleID,
+		UserID:           &ownerUUID,
+		CurrentVersionID: &versionID,
+	}, nil)
+	docRepo.On("GetVersionByID", mock.Anything, versionID).Return(&domain.RagDocumentVersion{
+		ID:            versionID,
+		VersionNumber: 1,
+		Title:         articleTitle,
+		URL:           "https://example.com/rubio-article",
+		CreatedAt:     time.Date(2026, 4, 1, 9, 0, 0, 0, time.UTC),
+	}, nil)
+	chunkRepo.On("GetChunksByVersionID", mock.Anything, versionID).Return(chunks, nil).Maybe()
+
+	fakeEncoder := &fakeArticleVectorEncoder{vec: []float32{1.0, 0.0, 0.0}}
+	fakeRanker := &fakeVersionChunkRanker{ranked: ranked}
+
+	articleStrategy := usecase.NewArticleScopedStrategyWithRanker(
+		docRepo,
+		chunkRepo,
+		slog.New(slog.DiscardHandler),
+		nil,
+		fakeEncoder,
+		fakeRanker,
+	)
+
+	mockRetrieve := new(mockRetrieveContextUsecase)
+	mockLLM := new(mockLLMClient)
+	mockQP := new(mockQueryPlannerPort)
+
+	mockQP.On("PlanQuery", mock.Anything, mock.Anything).Return(&domain.QueryPlan{
+		ResolvedQuery:   resolvedQuery,
+		SearchQueries:   []string{"Article 5 NATO"},
+		Intent:          "synthesis",
+		RetrievalPolicy: "article_only",
+		AnswerFormat:    "summary",
+	}, nil)
+	mockRetrieve.On("Execute", mock.Anything, mock.Anything).
+		Return(&usecase.RetrieveContextOutput{}, nil)
+	mockLLM.On("Chat", mock.Anything, mock.Anything, mock.Anything).
+		Return(&domain.LLMResponse{Text: answerJSON("第5条はNATOの集団防衛条項を指します。[1]")}, nil)
+
+	uc := usecase.NewAnswerWithRAGUsecase(
+		mockRetrieve,
+		usecase.NewXMLPromptBuilder(),
+		mockLLM,
+		usecase.NewOutputValidator(5),
+		10, 512, 12000,
+		"alpha-v2", "ja",
+		slog.New(slog.DiscardHandler),
+		usecase.WithQueryPlanner(mockQP),
+		usecase.WithStrategy(usecase.IntentArticleScoped, articleStrategy),
+	)
+
+	_, err := uc.Execute(context.Background(), usecase.AnswerWithRAGInput{
+		Query:  articleScopedQuery(articleID, articleTitle, userQuestion),
+		UserID: testScopeUserID,
+	})
+	require.NoError(t, err)
+
+	require.NotEmpty(t, fakeEncoder.seenTexts, "embedder must be called to rank article chunks")
+	assert.Contains(t, fakeEncoder.seenTexts[0], userQuestion,
+		"text embedded to rank article chunks must contain the user's verbatim question")
 }

@@ -1041,3 +1041,63 @@ func TestStreamChat_WindowsLastSixNormalTurnsAfterExcludingFallbacks(t *testing.
 	}, capturedInput.ConversationHistory, "history window must keep the last 6 normal turns after excluding fallback turns")
 	mockConv.AssertNotCalled(t, "GetConversation", mock.Anything, mock.Anything, mock.Anything)
 }
+
+func TestStreamChat_ArticleScopedEnglishTitleJapaneseQuestion_DetectsJapaneseLocale(t *testing.T) {
+	mockAnswer := new(MockAnswerWithRAGUsecase)
+	mockRetrieve := new(MockRetrieveContextUsecase)
+	mockConv := new(MockAugurConversationUsecase)
+	logger := slog.New(slog.DiscardHandler)
+
+	userID := uuid.New()
+	convID := uuid.New()
+	conv := &domain.AugurConversation{
+		ID:        convID,
+		UserID:    userID,
+		Title:     "article chat",
+		CreatedAt: time.Now().UTC(),
+	}
+
+	query := "Regarding the article: Risk of war spreading, Rubio says [articleId: 40f6e415-0ce1-4506-b598-70e866029920]\n\nQuestion:\n第5条が具体的に何を指しているか教えて。"
+
+	events := make(chan usecase.StreamEvent, 2)
+	var capturedInput usecase.AnswerWithRAGInput
+	mockConv.On("EnsureConversation", mock.Anything, userID, uuid.Nil, query).Return(conv, nil)
+	mockConv.On("AppendUserTurn", mock.Anything, convID, query).Return(nil)
+	mockConv.On("AppendAssistantTurn", mock.Anything, convID, mock.AnythingOfType("string"), mock.Anything, mock.Anything).Return(nil)
+	mockAnswer.On("Stream", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+		capturedInput = args.Get(1).(usecase.AnswerWithRAGInput)
+	}).Return((<-chan usecase.StreamEvent)(events))
+
+	handler := augur.NewHandler(mockAnswer, mockRetrieve, mockConv, nil, logger)
+	mux := http.NewServeMux()
+	path, connectHandler := augurv2connect.NewAugurServiceHandler(handler)
+	mux.Handle(path, connectHandler)
+	server := httptest.NewServer(mux)
+	defer server.Close()
+
+	client := augurv2connect.NewAugurServiceClient(server.Client(), server.URL)
+	req := connect.NewRequest(&augurv2.StreamChatRequest{
+		Messages: []*augurv2.ChatMessage{
+			{Role: "user", Content: query},
+		},
+	})
+	req.Header().Set("X-Alt-User-Id", userID.String())
+
+	stream, err := client.StreamChat(context.Background(), req)
+	require.NoError(t, err)
+
+	events <- usecase.StreamEvent{
+		Kind: usecase.StreamEventKindDone,
+		Payload: &usecase.AnswerWithRAGOutput{
+			Answer: "第5条はNATOの集団防衛条項を指します。[1]",
+		},
+	}
+	close(events)
+
+	for stream.Receive() {
+	}
+	require.NoError(t, stream.Err())
+
+	assert.Equal(t, "ja", capturedInput.Locale,
+		"locale detection must inspect the user question after stripping the article envelope")
+}
