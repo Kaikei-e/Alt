@@ -291,8 +291,10 @@ check(
     "llama-server context, slots and alias come from the same knobs news-creator uses",
     lambda: (
         inference_env.get("LLM_NUM_CTX") == env_map(services["news-creator"]).get("LLM_NUM_CTX")
-        and inference_env.get("LLAMA_PARALLEL") == env_map(services["news-creator"]).get("OLLAMA_NUM_PARALLEL")
-        and inference_env.get("LLAMA_MODEL_ALIAS") == env_map(services["news-creator"]).get("LLM_MODEL")
+        and inference_env.get("LLAMA_PARALLEL")
+        == env_map(services["news-creator"]).get("OLLAMA_NUM_PARALLEL")
+        and inference_env.get("LLAMA_MODEL_ALIAS")
+        == env_map(services["news-creator"]).get("LLM_MODEL")
     ),
 )
 check(
@@ -329,7 +331,8 @@ if ollama_overlay_path.is_file():
         "the Ollama overlay restores the Ollama model volume and its chown hook",
         lambda: (
             ollama_backend["volumes"] == ["news_creator_models:/home/ollama-user/.ollama"]
-            and "chown -R 2000:2000 /home/ollama-user/.ollama" in " ".join(ollama_backend["pre_start"][0]["command"])
+            and "chown -R 2000:2000 /home/ollama-user/.ollama"
+            in " ".join(ollama_backend["pre_start"][0]["command"])
         ),
     )
     check(
@@ -372,6 +375,10 @@ seed_script = ROOT / "scripts" / "seed-llamacpp-models.sh"
 entrypoint_text = (ROOT / "news-creator" / "entrypoint-llamacpp.sh").read_text(encoding="utf-8")
 
 
+# Two GGUF URLs (model and MTP draft) and their two sha256 values.
+PINNED_MODEL_REFS = 4
+
+
 def pinned(text: str) -> set[str]:
     return set(re.findall(r"\b[0-9a-f]{64}\b", text)) | set(
         re.findall(r"https://huggingface\.co/\S+?\.gguf", text)
@@ -385,8 +392,10 @@ check(
 check("scripts/seed-llamacpp-models.sh exists", seed_script.is_file)
 check(
     "the seed script pins the same GGUF URLs and sha256 as the llama-server entrypoint",
-    lambda: pinned(seed_script.read_text(encoding="utf-8")) == pinned(entrypoint_text)
-    and len(pinned(entrypoint_text)) == 4,
+    lambda: (
+        pinned(seed_script.read_text(encoding="utf-8")) == pinned(entrypoint_text)
+        and len(pinned(entrypoint_text)) == PINNED_MODEL_REFS
+    ),
 )
 
 sys.stdout.write(f"\n{RESULTS.passed} passed, {RESULTS.failed} failed\n")
