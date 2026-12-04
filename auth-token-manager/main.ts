@@ -19,7 +19,7 @@ import { MonitorTokenUsecase } from "./src/usecase/monitor_token.ts";
 import { AuthorizeUsecase } from "./src/usecase/authorize.ts";
 import { GetTokenUsecase } from "./src/usecase/get_token.ts";
 import { OAuthServer } from "./src/handler/oauth_server.ts";
-import { DaemonLoop } from "./src/handler/daemon.ts";
+import { DaemonLoop, runDisabledDaemon } from "./src/handler/daemon.ts";
 import { CliHandler } from "./src/handler/cli.ts";
 
 // StructuredLogger constructor is now pure (no OTel side-effects at import time).
@@ -42,17 +42,24 @@ async function main() {
   // no --allow-net to the OTLP collector.  The shared `logger` singleton from
   // each imported module is still available – it just won't emit OTel spans.
   if (command === "health") {
-    const configOptions = await config.loadConfig();
-    const secretManager = new EnvFileSecretManager(
-      configOptions.token_storage_path,
-    );
-    const healthUsecase = new HealthCheckUsecase(secretManager);
-    const result = await healthUsecase.execute();
-    if (result.status === "unhealthy") {
-      emergencyLog("Health check failed - service is unhealthy", {});
+    try {
+      const configOptions = await config.loadConfig();
+      const secretManager = new EnvFileSecretManager(
+        configOptions.token_storage_path,
+      );
+      const healthUsecase = new HealthCheckUsecase(secretManager);
+      const result = await healthUsecase.execute();
+      if (result.status === "unhealthy") {
+        emergencyLog("Health check failed - service is unhealthy", {});
+        Deno.exit(1);
+      }
+      return;
+    } catch (error) {
+      emergencyLog("Health check failed", {
+        error: error instanceof Error ? error.message : String(error),
+      });
       Deno.exit(1);
     }
-    return;
   }
 
   // All other commands: initialise OTel BEFORE constructing the rest of the DI
@@ -64,6 +71,27 @@ async function main() {
 
   try {
     const configOptions = await config.loadConfig();
+    const syncMode = config.getInoreaderSyncMode();
+
+    if (syncMode === "disabled") {
+      switch (command) {
+        case "daemon":
+          await runDisabledDaemon();
+          await shutdownOTel();
+          return;
+        case "validate":
+          logger.warn("inoreader_sync_disabled", {
+            reason: "INOREADER_SYNC=disabled",
+            detail: "configuration valid in disabled mode",
+          });
+          await shutdownOTel();
+          return;
+        default:
+          throw new Error(
+            `Cannot run "${command}" while INOREADER_SYNC=disabled`,
+          );
+      }
+    }
 
     if (!config.validateConfig()) {
       logger.error("Configuration validation failed");
