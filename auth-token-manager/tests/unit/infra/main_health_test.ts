@@ -410,6 +410,11 @@ describe("main.ts child-process boot behavior", {
         0,
         `expected exit 0 on SIGTERM, stderr: ${stderr}`,
       );
+      assertEquals(
+        stdout.includes("\x1b["),
+        false,
+        "JSON log lines must not carry ANSI color codes",
+      );
       const startupLines = stdout
         .trim()
         .split("\n")
