@@ -16,6 +16,7 @@ secrets
 # Go
 # ============================================
 # Binary output (anchored to each Go module root so directories of the same name are never matched)
+/bin/
 /scripts/altharness/bin/
 /alt-backend/app/alt
 /alt-backend/app/alt-backend
@@ -112,6 +113,7 @@ rask-log-aggregator/logs/
 # ============================================
 # Data & backups
 # ============================================
+/.alt-data/
 backup.sql
 backups/
 pv-data/
