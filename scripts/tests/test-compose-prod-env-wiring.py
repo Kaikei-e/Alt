@@ -300,6 +300,18 @@ check(
     lambda: not [k for k in inference_env if k.startswith("OLLAMA_")],
 )
 check(
+    "news-creator-backend does not receive the host .env (llama-server needs only its own settings)",
+    lambda: not inference.get("env_file"),
+)
+check(
+    "news-creator's driver is pinned to llamacpp in the same render that picks the container kind",
+    lambda: env_map(services["news-creator"]).get("LLM_BACKEND") == "llamacpp",
+)
+check(
+    "production compose no longer reads NEWS_CREATOR_LLM_BACKEND from the host env",
+    lambda: "NEWS_CREATOR_LLM_BACKEND" not in compose_text,
+)
+check(
     "the CUDA llama-server overlay is gone now that it is the default",
     lambda: not (ROOT / "compose" / "compose.llamacpp-cuda.yaml").exists(),
 )
@@ -335,17 +347,47 @@ if ollama_overlay_path.is_file():
 
 lkal_text = (ROOT / "deploy" / "desired-env.lkal").read_text(encoding="utf-8")
 check(
-    "deploy/desired-env.lkal declares NEWS_CREATOR_LLM_BACKEND = llamacpp",
-    lambda: re.search(r'^\s*NEWS_CREATOR_LLM_BACKEND\s*=\s*"llamacpp"\s*$', lkal_text, re.M) is not None,
+    "deploy/desired-env.lkal no longer declares NEWS_CREATOR_LLM_BACKEND",
+    lambda: "NEWS_CREATOR_LLM_BACKEND" not in lkal_text,
+)
+check(
+    "deploy/host-prereqs.yaml no longer requires NEWS_CREATOR_LLM_BACKEND",
+    lambda: "NEWS_CREATOR_LLM_BACKEND" not in required_env,
+)
+check(
+    "deploy/host-prereqs.yaml retires NEWS_CREATOR_LLM_BACKEND so a leftover host value is flagged",
+    lambda: "NEWS_CREATOR_LLM_BACKEND" in rules.retired_keys(),
 )
 for template in (".env.template", ".env.example"):
     check(
-        f"{template} declares NEWS_CREATOR_LLM_BACKEND=llamacpp",
+        f"{template} no longer declares NEWS_CREATOR_LLM_BACKEND",
         lambda template=template: (
-            overrides.parse_env_file((ROOT / template).read_text(encoding="utf-8")).get("NEWS_CREATOR_LLM_BACKEND")
-            == "llamacpp"
+            "NEWS_CREATOR_LLM_BACKEND"
+            not in overrides.parse_env_file((ROOT / template).read_text(encoding="utf-8"))
         ),
     )
+
+sys.stdout.write("llama-server model volume is seeded from outside the internal network\n")
+seed_script = ROOT / "scripts" / "seed-llamacpp-models.sh"
+entrypoint_text = (ROOT / "news-creator" / "entrypoint-llamacpp.sh").read_text(encoding="utf-8")
+
+
+def pinned(text: str) -> set[str]:
+    return set(re.findall(r"\b[0-9a-f]{64}\b", text)) | set(
+        re.findall(r"https://huggingface\.co/\S+?\.gguf", text)
+    )
+
+
+check(
+    "news-creator-backend sits only on the internal generation-raw-network, so it cannot download models itself",
+    lambda: list(inference["networks"]) == ["generation-raw-network"],
+)
+check("scripts/seed-llamacpp-models.sh exists", seed_script.is_file)
+check(
+    "the seed script pins the same GGUF URLs and sha256 as the llama-server entrypoint",
+    lambda: pinned(seed_script.read_text(encoding="utf-8")) == pinned(entrypoint_text)
+    and len(pinned(entrypoint_text)) == 4,
+)
 
 sys.stdout.write(f"\n{RESULTS.passed} passed, {RESULTS.failed} failed\n")
 sys.exit(1 if RESULTS.failed else 0)
