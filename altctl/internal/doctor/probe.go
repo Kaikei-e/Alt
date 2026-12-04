@@ -83,7 +83,7 @@ func filePath(composeDir, name string) string {
 func composeArgs(composeDir, projectDir string, files []string, sub string, extra ...string) []string {
 	args := []string{"compose"}
 	args = append(args, envFileArgs(projectDir)...)
-	for _, f := range files {
+	for _, f := range compose.ApplyEnvOverlays(projectDir, files) {
 		args = append(args, "-f", filePath(composeDir, f))
 	}
 	args = append(args, sub)

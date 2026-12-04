@@ -1,8 +1,12 @@
 package setup
 
 import (
+	"bytes"
+	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/pem"
 	"os"
 	"os/exec"
@@ -89,10 +93,6 @@ func TestDefaultSecretSpecs_ContainsAllRequired(t *testing.T) {
 		"k6_api_token.txt":            true,
 		"pushover_user_key.txt":       true,
 		"pushover_token.txt":          true,
-		// A P-256 keypair whose halves must match; random bytes in either
-		// file would invalidate every browser subscription.
-		"vapid_private_key.txt": true,
-		"vapid_public_key.txt":  true,
 	}
 
 	for _, name := range required {
@@ -107,6 +107,10 @@ func TestDefaultSecretSpecs_ContainsAllRequired(t *testing.T) {
 			want = SecretClassEd25519SigningKey
 		case name == backendTokenVerifyKeyFile:
 			want = SecretClassEd25519VerifyKey
+		case name == vapidPrivateKeyFile:
+			want = SecretClassVAPIDPrivateKey
+		case name == vapidPublicKeyFile:
+			want = SecretClassVAPIDPublicKey
 		case operatorProvided[name]:
 			want = SecretClassOperatorProvided
 		case strings.HasPrefix(name, "pki-agent-") && strings.HasSuffix(name, "-jwk.txt"):
@@ -1217,4 +1221,141 @@ func TestGenerateSecrets_RejectsNonRegularTargetsAndEscapingFilenames(t *testing
 		_, statErr := os.Stat(filepath.Join(parentDir, "escape_pub.txt"))
 		require.ErrorIs(t, statErr, os.ErrNotExist)
 	})
+}
+
+const (
+	vapidPrivateKeyFile = "vapid_private_key.txt"
+	vapidPublicKeyFile  = "vapid_public_key.txt"
+)
+
+func vapidKeyPairSpecs() []SecretSpec {
+	return []SecretSpec{
+		{Filename: vapidPrivateKeyFile, Class: SecretClassVAPIDPrivateKey, Partner: vapidPublicKeyFile},
+		{Filename: vapidPublicKeyFile, Class: SecretClassVAPIDPublicKey, Partner: vapidPrivateKeyFile},
+	}
+}
+
+func assertValidVAPIDKeyPair(t *testing.T, dir string) (string, string) {
+	t.Helper()
+	privB64 := string(readFileIn(t, dir, vapidPrivateKeyFile))
+	pubB64 := string(readFileIn(t, dir, vapidPublicKeyFile))
+
+	rawPriv, err := base64.RawURLEncoding.DecodeString(privB64)
+	if err != nil {
+		t.Fatalf("decode VAPID private key (%q): %v", privB64, err)
+	}
+	if len(rawPriv) != 32 {
+		t.Fatalf("VAPID private key length = %d, want 32", len(rawPriv))
+	}
+
+	rawPub, err := base64.RawURLEncoding.DecodeString(pubB64)
+	if err != nil {
+		t.Fatalf("decode VAPID public key (%q): %v", pubB64, err)
+	}
+	if len(rawPub) != 65 {
+		t.Fatalf("VAPID public key length = %d, want 65", len(rawPub))
+	}
+
+	ecdsaPriv, err := ecdsa.ParseRawPrivateKey(elliptic.P256(), rawPriv)
+	if err != nil {
+		t.Fatalf("ecdsa.ParseRawPrivateKey(P256): %v", err)
+	}
+	derivedPub, err := ecdsaPriv.PublicKey.Bytes()
+	if err != nil {
+		t.Fatalf("ecdsaPriv.PublicKey.Bytes(): %v", err)
+	}
+	if !bytes.Equal(rawPub, derivedPub) {
+		t.Fatalf("VAPID public key bytes do not match private key's public point")
+	}
+	return privB64, pubB64
+}
+
+func TestGenerateSecrets_WritesMatchingVAPIDKeyPair(t *testing.T) {
+	old := syscall.Umask(0o077)
+	t.Cleanup(func() { syscall.Umask(old) })
+
+	dir := t.TempDir()
+	result, err := GenerateSecrets(dir, vapidKeyPairSpecs(), false)
+	if err != nil {
+		t.Fatalf("GenerateSecrets: %v", err)
+	}
+	if len(result.Created) != 2 {
+		t.Errorf("Created = %v, want both VAPID key files", result.Created)
+	}
+
+	assertValidVAPIDKeyPair(t, dir)
+
+	for _, name := range []string{vapidPrivateKeyFile, vapidPublicKeyFile} {
+		info, err := os.Stat(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := info.Mode().Perm(); got != 0o644 {
+			t.Errorf("%s mode = %#o, want 0644", name, got)
+		}
+	}
+}
+
+func TestGenerateSecrets_PopulatesEmptyVAPIDPlaceholders(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, vapidPrivateKeyFile), nil, fsperm.SecretFile))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, vapidPublicKeyFile), nil, fsperm.SecretFile))
+
+	result, err := GenerateSecrets(dir, vapidKeyPairSpecs(), false)
+	if err != nil {
+		t.Fatalf("GenerateSecrets: %v", err)
+	}
+	if len(result.Created) != 2 {
+		t.Errorf("Created = %v, want both VAPID key files populated", result.Created)
+	}
+	assertValidVAPIDKeyPair(t, dir)
+}
+
+func TestGenerateSecrets_KeepsExistingVAPIDKeyPair(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := GenerateSecrets(dir, vapidKeyPairSpecs(), false); err != nil {
+		t.Fatal(err)
+	}
+	beforePriv, beforePub := assertValidVAPIDKeyPair(t, dir)
+
+	for _, force := range []bool{false, true} {
+		result, err := GenerateSecrets(dir, vapidKeyPairSpecs(), force)
+		if err != nil {
+			t.Fatalf("GenerateSecrets(force=%v): %v", force, err)
+		}
+		if len(result.Created) != 0 || len(result.Skipped) != 2 {
+			t.Errorf("force=%v: Created=%v Skipped=%v, want 0 created and 2 skipped", force, result.Created, result.Skipped)
+		}
+		afterPriv, afterPub := assertValidVAPIDKeyPair(t, dir)
+		if afterPriv != beforePriv || afterPub != beforePub {
+			t.Errorf("force=%v: VAPID key pair was overwritten", force)
+		}
+	}
+}
+
+func TestGenerateSecrets_HalfPopulatedVAPIDKeyPairIsAnError(t *testing.T) {
+	for _, present := range []string{vapidPrivateKeyFile, vapidPublicKeyFile} {
+		t.Run(present, func(t *testing.T) {
+			dir := t.TempDir()
+			require.NoError(t, os.WriteFile(filepath.Join(dir, present), []byte("existing-value"), fsperm.SecretFile))
+
+			if _, err := GenerateSecrets(dir, vapidKeyPairSpecs(), false); err == nil {
+				t.Fatal("GenerateSecrets succeeded with half-populated VAPID pair")
+			}
+			got := readFileIn(t, dir, present)
+			if string(got) != "existing-value" {
+				t.Errorf("existing VAPID file was modified: %q", got)
+			}
+		})
+	}
+}
+
+func TestFindPendingSecrets_IgnoresVAPIDKeyPair(t *testing.T) {
+	pending, err := FindPendingSecrets(t.TempDir(), vapidKeyPairSpecs())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pending.OperatorProvided) != 0 || len(pending.PKIProvisioner) != 0 {
+		t.Errorf("VAPID key pair reported as pending: %+v", pending)
+	}
 }

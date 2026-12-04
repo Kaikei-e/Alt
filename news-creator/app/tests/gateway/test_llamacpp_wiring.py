@@ -274,7 +274,7 @@ async def test_gateway_generate_and_health_deep_work_against_llamacpp_server(
         assert result.total_duration == expected_total_ns
 
         api_app = FastAPI()
-        api_app.include_router(create_health_router(gateway))
+        api_app.include_router(create_health_router(gateway, is_ready=lambda: True))
         transport = httpx.ASGITransport(app=api_app)
         async with httpx.AsyncClient(
             transport=transport, base_url="http://test"

@@ -10,6 +10,7 @@ import (
 
 	"github.com/alt-project/altctl/internal/compose"
 	"github.com/alt-project/altctl/internal/config"
+	"github.com/alt-project/altctl/internal/fsperm"
 	"github.com/stretchr/testify/require"
 )
 
@@ -21,6 +22,10 @@ func readFileIn(t *testing.T, dir, name string) []byte {
 	b, err := root.ReadFile(name)
 	require.NoError(t, err)
 	return b
+}
+
+func writeTestEnv(dir, content string) error {
+	return os.WriteFile(filepath.Join(dir, ".env"), []byte(content), fsperm.SecretFile)
 }
 
 // repoRootForTest locates the Alt monorepo root (the directory containing
@@ -79,20 +84,24 @@ func testConfig(t *testing.T, defaultStacks []string) *config.Config {
 // an error" under --dry-run/--dry-run's log-text path.
 type fakeComposeExecutor struct {
 	calls [][]string
+	ctxs  []context.Context
 }
 
 func (f *fakeComposeExecutor) Run(ctx context.Context, cmd string, args []string) error {
 	f.calls = append(f.calls, append([]string{cmd}, args...))
+	f.ctxs = append(f.ctxs, ctx)
 	return nil
 }
 
 func (f *fakeComposeExecutor) RunWithOutput(ctx context.Context, cmd string, args []string) ([]byte, error) {
 	f.calls = append(f.calls, append([]string{cmd}, args...))
+	f.ctxs = append(f.ctxs, ctx)
 	return nil, nil
 }
 
 func (f *fakeComposeExecutor) RunWithPipes(ctx context.Context, cmd string, args []string, stdout, stderr io.Writer) error {
 	f.calls = append(f.calls, append([]string{cmd}, args...))
+	f.ctxs = append(f.ctxs, ctx)
 	return nil
 }
 
@@ -112,7 +121,14 @@ func (f *fakeComposeExecutor) argvs() []string {
 // or "" (and false) if none matches -- used to pick out e.g. "the up call"
 // among a build+up sequence without depending on call order/count.
 func (f *fakeComposeExecutor) findArgv(want ...string) (string, bool) {
-	for _, argv := range f.argvs() {
+	argv, _, ok := f.findCall(want...)
+	return argv, ok
+}
+
+// findCall returns the first recorded call's joined argv and its context
+// containing every want substring.
+func (f *fakeComposeExecutor) findCall(want ...string) (string, context.Context, bool) {
+	for i, argv := range f.argvs() {
 		ok := true
 		for _, w := range want {
 			if !strings.Contains(argv, w) {
@@ -121,10 +137,14 @@ func (f *fakeComposeExecutor) findArgv(want ...string) (string, bool) {
 			}
 		}
 		if ok {
-			return argv, true
+			var ctx context.Context
+			if i < len(f.ctxs) {
+				ctx = f.ctxs[i]
+			}
+			return argv, ctx, true
 		}
 	}
-	return "", false
+	return "", nil, false
 }
 
 // installFakeComposeClient points newComposeClient at a Client backed by a

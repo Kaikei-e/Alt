@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, it } from "@std/testing/bdd";
-import { assertEquals } from "@std/testing/asserts";
-import { ConfigManager } from "../../../src/infra/config.ts";
+import { assertEquals, assertThrows } from "@std/testing/asserts";
+import {
+  ConfigManager,
+  parseInoreaderSyncMode,
+} from "../../../src/infra/config.ts";
 
 describe(
   "ConfigManager",
@@ -10,6 +13,7 @@ describe(
 
     beforeEach(() => {
       originalEnv = {
+        INOREADER_SYNC: Deno.env.get("INOREADER_SYNC"),
         INOREADER_CLIENT_ID: Deno.env.get("INOREADER_CLIENT_ID"),
         INOREADER_CLIENT_SECRET: Deno.env.get("INOREADER_CLIENT_SECRET"),
         INOREADER_REDIRECT_URI: Deno.env.get("INOREADER_REDIRECT_URI"),
@@ -33,7 +37,8 @@ describe(
       ConfigManager.getInstance().resetCache();
     });
 
-    it("should validate config when required env vars are set", () => {
+    it("should validate config when INOREADER_SYNC=enabled and required env vars are set", () => {
+      Deno.env.set("INOREADER_SYNC", "enabled");
       Deno.env.set("INOREADER_CLIENT_ID", "valid-client-id-12345");
       Deno.env.set("INOREADER_CLIENT_SECRET", "valid-client-secret-12345");
 
@@ -41,7 +46,42 @@ describe(
       assertEquals(config.validateConfig(), true);
     });
 
-    it("should fail validation when env vars are missing", () => {
+    it("should validate config when INOREADER_SYNC=disabled without Inoreader credentials", () => {
+      Deno.env.set("INOREADER_SYNC", "disabled");
+      Deno.env.delete("INOREADER_CLIENT_ID");
+      Deno.env.delete("INOREADER_CLIENT_SECRET");
+
+      const config = ConfigManager.getInstance();
+      assertEquals(config.validateConfig(), true);
+      assertEquals(config.getInoreaderSyncMode(), "disabled");
+    });
+
+    it("should fail fast when INOREADER_SYNC is unset or invalid", () => {
+      Deno.env.delete("INOREADER_SYNC");
+      Deno.env.set("INOREADER_CLIENT_ID", "valid-client-id-12345");
+      Deno.env.set("INOREADER_CLIENT_SECRET", "valid-client-secret-12345");
+
+      const config = ConfigManager.getInstance();
+      assertThrows(
+        () => config.getInoreaderSyncMode(),
+        Error,
+        "INOREADER_SYNC",
+      );
+      assertEquals(config.validateConfig(), false);
+
+      for (const bad of ["", "false", "true", "off", "ENABLED", "DISABLED"]) {
+        assertThrows(
+          () => parseInoreaderSyncMode(bad),
+          Error,
+          "INOREADER_SYNC",
+        );
+        Deno.env.set("INOREADER_SYNC", bad);
+        assertEquals(config.validateConfig(), false);
+      }
+    });
+
+    it("should fail validation when env vars are missing in enabled mode", () => {
+      Deno.env.set("INOREADER_SYNC", "enabled");
       Deno.env.delete("INOREADER_CLIENT_ID");
       Deno.env.delete("INOREADER_CLIENT_SECRET");
 
@@ -49,7 +89,8 @@ describe(
       assertEquals(config.validateConfig(), false);
     });
 
-    it("should reject placeholder values", () => {
+    it("should reject placeholder values in enabled mode", () => {
+      Deno.env.set("INOREADER_SYNC", "enabled");
       Deno.env.set("INOREADER_CLIENT_ID", "demo-client-id");
       Deno.env.set("INOREADER_CLIENT_SECRET", "valid-client-secret-12345");
 
@@ -57,7 +98,8 @@ describe(
       assertEquals(config.validateConfig(), false);
     });
 
-    it("should reject too-short values", () => {
+    it("should reject too-short values in enabled mode", () => {
+      Deno.env.set("INOREADER_SYNC", "enabled");
       Deno.env.set("INOREADER_CLIENT_ID", "ab");
       Deno.env.set("INOREADER_CLIENT_SECRET", "valid-client-secret-12345");
 
@@ -84,6 +126,7 @@ describe(
     it("should fall back to the _FILE variant (Docker/Compose secrets) when the plain env var is unset", async () => {
       const tmpFile = await Deno.makeTempFile();
       await Deno.writeTextFile(tmpFile, "secret-from-file-12345\n");
+      Deno.env.set("INOREADER_SYNC", "enabled");
       Deno.env.delete("INOREADER_CLIENT_SECRET");
       Deno.env.set("INOREADER_CLIENT_SECRET_FILE", tmpFile);
       Deno.env.set("INOREADER_CLIENT_ID", "test-client-id-12345");

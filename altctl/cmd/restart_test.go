@@ -2,8 +2,14 @@ package cmd
 
 import (
 	"bytes"
+	"context"
 	"testing"
+	"time"
 
+	"github.com/alt-project/altctl/internal/compose"
+	"github.com/alt-project/altctl/internal/health"
+	"github.com/alt-project/altctl/internal/output"
+	"github.com/alt-project/altctl/internal/stack"
 	"github.com/stretchr/testify/require"
 )
 
@@ -13,6 +19,8 @@ func setupRestartTest(t *testing.T) {
 	dryRun = true
 	quiet = false
 	require.NoError(t, restartCmd.Flags().Set("build", "false"))
+	require.NoError(t, restartCmd.Flags().Set("timeout", (5*time.Minute).String()))
+	restartCmd.Flags().Lookup("timeout").Changed = false
 }
 
 func TestRestart_DefaultStacks(t *testing.T) {
@@ -66,5 +74,75 @@ func TestRestart_DryRun_SkipsReadyWait(t *testing.T) {
 
 	if err := rootCmd.Execute(); err != nil {
 		t.Fatalf("restart core --dry-run failed: %v", err)
+	}
+}
+
+func TestRestart_TimeoutBoundsOnlyReadinessWait_NotPullBuildUp(t *testing.T) {
+	setupRestartTest(t)
+	dryRun = false
+	fake := installFakeComposeClient(t)
+
+	var gotWaitTimeout time.Duration
+	origWait := waitForReadyFunc
+	waitForReadyFunc = func(ctx context.Context, printer *output.Printer, client *compose.Client, files []string, stacks []*stack.Stack, timeout time.Duration) (*health.Result, error) {
+		gotWaitTimeout = timeout
+		return &health.Result{Ready: true}, nil
+	}
+	t.Cleanup(func() { waitForReadyFunc = origWait })
+
+	rootCmd.SetArgs([]string{"restart", "core", "--build", "--timeout", "33s"})
+	if err := rootCmd.Execute(); err != nil {
+		t.Fatalf("restart core --build --timeout 33s failed: %v", err)
+	}
+
+	pullArgv, pullCtx, ok := fake.findCall(" pull ", "--ignore-buildable")
+	if !ok {
+		t.Fatalf("expected a 'pull --ignore-buildable' invocation, got calls: %v", fake.argvs())
+	}
+	if _, hasDeadline := pullCtx.Deadline(); hasDeadline {
+		t.Errorf("pull invocation (%q) must not have a deadline", pullArgv)
+	}
+
+	buildArgv, buildCtx, ok := fake.findCall(" build ")
+	if !ok {
+		t.Fatalf("expected a 'build' invocation, got calls: %v", fake.argvs())
+	}
+	if _, hasDeadline := buildCtx.Deadline(); hasDeadline {
+		t.Errorf("build invocation (%q) must not have a deadline", buildArgv)
+	}
+
+	upArgv, upCtx, ok := fake.findCall(" up ", "-d")
+	if !ok {
+		t.Fatalf("expected an 'up -d' invocation, got calls: %v", fake.argvs())
+	}
+	if _, hasDeadline := upCtx.Deadline(); hasDeadline {
+		t.Errorf("up invocation (%q) must not have a deadline", upArgv)
+	}
+
+	if gotWaitTimeout != 33*time.Second {
+		t.Errorf("readiness wait timeout = %v, want 33s", gotWaitTimeout)
+	}
+}
+
+func TestRestart_UnsetTimeoutUsesMaxStartupTimeout(t *testing.T) {
+	setupRestartTest(t)
+	dryRun = false
+	_ = installFakeComposeClient(t)
+
+	var gotWaitTimeout time.Duration
+	origWait := waitForReadyFunc
+	waitForReadyFunc = func(ctx context.Context, printer *output.Printer, client *compose.Client, files []string, stacks []*stack.Stack, timeout time.Duration) (*health.Result, error) {
+		gotWaitTimeout = timeout
+		return &health.Result{Ready: true}, nil
+	}
+	t.Cleanup(func() { waitForReadyFunc = origWait })
+
+	rootCmd.SetArgs([]string{"restart", "ai"})
+	if err := rootCmd.Execute(); err != nil {
+		t.Fatalf("restart ai failed: %v", err)
+	}
+
+	if gotWaitTimeout != 1200*time.Second {
+		t.Errorf("readiness wait timeout = %v, want 1200s (ai stack maxStartupTimeout)", gotWaitTimeout)
 	}
 }

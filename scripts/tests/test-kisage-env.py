@@ -322,6 +322,12 @@ class _LockstepFixture:
         self.allowlist_compose_lines = [
             f"      - {k}=${{{k}:-{','.join(peers)}}}" for k, peers in sorted(allowlists.items())
         ]
+        host_paths = sections["host_paths"]
+        host_paths_lkal_lines = [f"  {k} = {json.dumps(v)}" for k, v in sorted(host_paths.items())]
+        self.host_paths_compose_volumes = [
+            f"      - ${{{k}:-{v}}}:/mnt/{idx}:ro"
+            for idx, (k, v) in enumerate(sorted(host_paths.items()))
+        ]
         compose_dir = tmp / "compose"
         compose_dir.mkdir()
         self.compose_root = compose_dir / "compose.yaml"
@@ -340,7 +346,8 @@ class _LockstepFixture:
             "}\n"
             "feature_flags {\n"
             "  KNOWLEDGE_HOME_ENABLE_PAGE = true\n"
-            "}\n",
+            "}\n"
+            "host_paths {\n" + "\n".join(host_paths_lkal_lines) + "\n}\n",
             encoding="utf-8",
         )
         self.template = tmp / ".env.template"
@@ -406,6 +413,7 @@ class _LockstepFixture:
             "services:\n"
             "  app:\n"
             "    image: example/app:latest\n"
+            "    volumes:\n" + "\n".join(self.host_paths_compose_volumes) + "\n"
             "    environment:\n"
             f"      - AUTH_HUB_INTERNAL_URL=${{AUTH_HUB_INTERNAL_URL:-{auth_default}}}\n"
             f"      - SEARCH_INDEXER_CONNECT_URL={pinned_search}\n"
@@ -436,6 +444,7 @@ def _check_compose_lockstep_variants(fx: _LockstepFixture) -> None:
     check(
         "verify_declaration fails on differing compose default naming the key without leaking values",
         bool(errs_diff_default)
+        and "compose-default-mismatch" in joined_diff_default
         and "AUTH_HUB_INTERNAL_URL" in joined_diff_default
         and diff_default_sentinel not in joined_diff_default
         and "https://auth-hub:8443" not in joined_diff_default,
@@ -822,6 +831,12 @@ def _check_mtls_policy_fixtures(
         allowlist_compose_lines = [
             f"      - {k}=${{{k}:-{','.join(peers)}}}" for k, peers in sorted(allowlists.items())
         ]
+        host_paths = sections["host_paths"]
+        host_paths_lkal_lines = [f"  {k} = {json.dumps(v)}" for k, v in sorted(host_paths.items())]
+        host_paths_compose_volumes = [
+            f"      - ${{{k}:-{v}}}:/mnt/{idx}:ro"
+            for idx, (k, v) in enumerate(sorted(host_paths.items()))
+        ]
         fx_compose_dir = tmp / "compose"
         fx_compose_dir.mkdir()
         fx_compose_root = fx_compose_dir / "compose.yaml"
@@ -832,6 +847,7 @@ def _check_mtls_policy_fixtures(
             "services:\n"
             "  app:\n"
             "    image: example/app:latest\n"
+            "    volumes:\n" + "\n".join(host_paths_compose_volumes) + "\n"
             "    environment:\n"
             "      - RATE_LIMIT_EXTERNAL_API_INTERVAL=${RATE_LIMIT_EXTERNAL_API_INTERVAL:-7.5s}\n"
             f"      - ACOLYTE_ORCHESTRATOR_MTLS_ENFORCE=${{ACOLYTE_ORCHESTRATOR_MTLS_ENFORCE:-{mtls_policy_sentinel}}}\n"
@@ -848,7 +864,8 @@ def _check_mtls_policy_fixtures(
             "}\n"
             "mtls_policy {\n"
             "  ACOLYTE_ORCHESTRATOR_MTLS_ENFORCE = true\n"
-            "}\n",
+            "}\n"
+            "host_paths {\n" + "\n".join(host_paths_lkal_lines) + "\n}\n",
             encoding="utf-8",
         )
         fx_template = tmp / ".env.template"
@@ -866,6 +883,7 @@ def _check_mtls_policy_fixtures(
         check(
             "fixture verify_declaration fails when an mtls_policy compose default differs from declaration, naming the key without leaking values",
             bool(errs_mtls_diff)
+            and "compose-default-mismatch" in joined_mtls_diff
             and "ACOLYTE_ORCHESTRATOR_MTLS_ENFORCE" in joined_mtls_diff
             and mtls_policy_sentinel not in joined_mtls_diff
             and "true" not in joined_mtls_diff,
@@ -876,6 +894,7 @@ def _check_mtls_policy_fixtures(
             "services:\n"
             "  app:\n"
             "    image: example/app:latest\n"
+            "    volumes:\n" + "\n".join(host_paths_compose_volumes) + "\n"
             "    environment:\n"
             "      - RATE_LIMIT_EXTERNAL_API_INTERVAL=${RATE_LIMIT_EXTERNAL_API_INTERVAL:-7.5s}\n"
             "      - MTLS_LISTEN=${MTLS_LISTEN:-true}\n"
@@ -892,7 +911,8 @@ def _check_mtls_policy_fixtures(
             "}\n"
             "mtls_policy {\n"
             "  MTLS_LISTEN = true\n"
-            "}\n",
+            "}\n"
+            "host_paths {\n" + "\n".join(host_paths_lkal_lines) + "\n}\n",
             encoding="utf-8",
         )
         errs_forbidden = kisage_env.verify_declaration(
@@ -911,6 +931,18 @@ def _check_mtls_policy_fixtures(
             and "true" not in joined_forbidden,
             repr(errs_forbidden),
         )
+
+
+def _run_kisage_apply(
+    kisage_bin: str, decl_copy: pathlib.Path, env: dict[str, str]
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(  # noqa: S603 - fixed argv built in this test
+        [kisage_bin, "apply", str(decl_copy), "-json"],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
 
 
 def _check_mtls_policy_sandbox_convergence(
@@ -955,13 +987,7 @@ def _check_mtls_policy_sandbox_convergence(
             env=env,
             check=False,
         )
-        apply_res = subprocess.run(  # noqa: S603 - fixed argv built in this test
-            [kisage_bin, "apply", str(decl_copy), "-json"],
-            capture_output=True,
-            text=True,
-            env=env,
-            check=False,
-        )
+        apply_res = _run_kisage_apply(kisage_bin, decl_copy, env)
         apply_doc = json.loads(apply_res.stdout) if apply_res.stdout.strip() else {}
         plan_post = subprocess.run(  # noqa: S603 - fixed argv built in this test
             [kisage_bin, "plan", str(decl_copy), "-detailed-exitcode", "-json"],
@@ -1046,6 +1072,352 @@ def run_mtls_policy_and_llm_budgets_checks(
     _check_mtls_policy_sandbox_convergence(
         kisage_env, kisage_bin, expected_mtls_policy, expected_llm_budgets, expected_str_map
     )
+
+
+def _check_host_paths_override_fixtures(
+    kisage_env: types.ModuleType, expected_host_paths: dict[str, str]
+) -> None:
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp = pathlib.Path(tmp_dir)
+        compose_dir = tmp / "compose"
+        compose_dir.mkdir()
+        root_yaml = compose_dir / "compose.yaml"
+        root_yaml.write_text("include:\n  - sub.yaml\n", encoding="utf-8")
+
+        sections_real = kisage_env.parse_lkal_sections(DECL_PATH.read_text(encoding="utf-8"))
+        allowlists_real = sections_real["mtls_allowlists"]
+        allowlist_lkal = [
+            f"  {k} = [{', '.join(json.dumps(p) for p in peers)}]"
+            for k, peers in sorted(allowlists_real.items())
+        ]
+        allowlist_compose = [
+            f"      - {k}=${{{k}:-{','.join(peers)}}}"
+            for k, peers in sorted(allowlists_real.items())
+        ]
+        host_paths_lkal = [
+            f"  {k} = {json.dumps(v)}" for k, v in sorted(expected_host_paths.items())
+        ]
+        qs_host_path_sentinel = "../.alt-data/QUICKSTART_OVERRIDE_SENTINEL"
+        host_paths_volumes = [
+            f"      - ${{{k}:-{qs_host_path_sentinel}/{idx}}}:/mnt/{idx}:ro"
+            for idx, k in enumerate(sorted(expected_host_paths))
+        ]
+        fx_manifest = tmp / "host-prereqs.yaml"
+        fx_manifest.write_text(MANIFEST_PATH.read_text(encoding="utf-8"), encoding="utf-8")
+        fx_tpl = tmp / ".env.template"
+        fx_tpl.write_text("", encoding="utf-8")
+        fx_ex = tmp / ".env.example"
+        fx_ex.write_text("", encoding="utf-8")
+        fx_decl = tmp / "desired-env.lkal"
+        fx_decl.write_text(
+            '@lkal "0.1"\n'
+            "mtls_allowlists {\n" + "\n".join(allowlist_lkal) + "\n}\n"
+            "rate_limits {\n"
+            "  RATE_LIMIT_EXTERNAL_API_INTERVAL = 7.5s\n"
+            "}\n"
+            "feature_flags {\n"
+            "  KRATOS_REGISTRATION_ENABLED = false\n"
+            "}\n"
+            "host_paths {\n" + "\n".join(host_paths_lkal) + "\n}\n",
+            encoding="utf-8",
+        )
+
+        def write_sub(kratos_default: str = "false") -> None:
+            (compose_dir / "sub.yaml").write_text(
+                "services:\n"
+                "  app:\n"
+                "    image: example/app:latest\n"
+                "    volumes:\n" + "\n".join(host_paths_volumes) + "\n"
+                "    environment:\n"
+                "      - RATE_LIMIT_EXTERNAL_API_INTERVAL=${RATE_LIMIT_EXTERNAL_API_INTERVAL:-7.5s}\n"
+                f"      - SELFSERVICE_FLOWS_REGISTRATION_ENABLED=${{KRATOS_REGISTRATION_ENABLED:-{kratos_default}}}\n"
+                + "\n".join(allowlist_compose)
+                + "\n",
+                encoding="utf-8",
+            )
+
+        def run_verify(decl: pathlib.Path) -> list[str]:
+            return kisage_env.verify_declaration(
+                decl,
+                fx_manifest,
+                compose_root=root_yaml,
+                env_template_path=fx_tpl,
+                env_example_path=fx_ex,
+            )
+
+        write_sub()
+        errs_hp_ok = run_verify(fx_decl)
+        fx_dotenv = tmp / "host-paths.env"
+        fx_dotenv.write_text("", encoding="utf-8")
+        pf_hp_absent = kisage_env.preflight_dotenv(
+            fx_dotenv,
+            fx_decl,
+            fx_manifest,
+            compose_root=root_yaml,
+            env_template_path=fx_tpl,
+            env_example_path=fx_ex,
+        )
+        fx_dotenv.write_text(
+            "\n".join(f"{k}={v}" for k, v in sorted(expected_host_paths.items())) + "\n",
+            encoding="utf-8",
+        )
+        pf_hp_ok = kisage_env.preflight_dotenv(
+            fx_dotenv,
+            fx_decl,
+            fx_manifest,
+            compose_root=root_yaml,
+            env_template_path=fx_tpl,
+            env_example_path=fx_ex,
+        )
+        joined_hp_absent = "\n".join(pf_hp_absent)
+        check(
+            "fixture differing compose default in host_paths is accepted by verify and required by preflight without leaking values",
+            errs_hp_ok == []
+            and all(k in joined_hp_absent for k in expected_host_paths)
+            and qs_host_path_sentinel not in joined_hp_absent
+            and "/var/lib/alt-" not in joined_hp_absent
+            and pf_hp_ok == [],
+            repr((errs_hp_ok, pf_hp_absent, pf_hp_ok)),
+        )
+
+        # Non-host_paths section (feature_flags) differing compose default must fail verify
+        feature_diff_sentinel = "FEATURE_FLAG_DIFF_SENTINEL"
+        write_sub(kratos_default=feature_diff_sentinel)
+        errs_non_hp = run_verify(fx_decl)
+        joined_non_hp = "\n".join(errs_non_hp)
+        check(
+            "fixture differing compose default in non-host_paths section (feature_flags) fails verify with compose-default-mismatch",
+            bool(errs_non_hp)
+            and "compose-default-mismatch: KRATOS_REGISTRATION_ENABLED compose default differs from declaration"
+            in joined_non_hp
+            and feature_diff_sentinel not in joined_non_hp,
+            repr(errs_non_hp),
+        )
+
+        # Lockstep between LKAL host_paths and deploy/host-prereqs.yaml required_env_overrides
+        write_sub()
+        fx_decl_missing_hp = tmp / "missing-host-path.lkal"
+        fx_decl_missing_hp.write_text(
+            fx_decl.read_text(encoding="utf-8").replace(
+                '  TAG_GENERATOR_ONNX_HOST_PATH = "/var/lib/alt-tag-generator-onnx"\n',
+                "",
+            ),
+            encoding="utf-8",
+        )
+        errs_hp_missing = run_verify(fx_decl_missing_hp)
+        fx_decl_extra_hp = tmp / "extra-host-path.lkal"
+        fx_decl_extra_hp.write_text(
+            fx_decl.read_text(encoding="utf-8").replace(
+                '  TAG_GENERATOR_ONNX_HOST_PATH = "/var/lib/alt-tag-generator-onnx"\n',
+                '  TAG_GENERATOR_ONNX_HOST_PATH = "/var/lib/alt-tag-generator-onnx"\n'
+                '  EXTRA_HOST_PATH = "/var/lib/alt-extra"\n',
+            ),
+            encoding="utf-8",
+        )
+        errs_hp_extra = run_verify(fx_decl_extra_hp)
+        check(
+            "fixture verify_declaration fails when LKAL host_paths differs from deploy/host-prereqs.yaml required_env_overrides",
+            any("TAG_GENERATOR_ONNX_HOST_PATH" in e and "host_paths" in e for e in errs_hp_missing)
+            and any("EXTRA_HOST_PATH" in e and "host_paths" in e for e in errs_hp_extra),
+            repr((errs_hp_missing, errs_hp_extra)),
+        )
+
+
+def _check_host_paths_real_repo_and_sandbox(
+    kisage_env: types.ModuleType,
+    kisage_bin: str,
+    expected_host_paths: dict[str, str],
+) -> None:
+    expected_override_keys = set(expected_host_paths.keys())
+    # 2. Real repository declaration: host_paths + feature_flags + no Kratos URLs / VAPID_SUBJECT
+    sections = kisage_env.parse_lkal_sections(DECL_PATH.read_text(encoding="utf-8"))
+    host_paths_sec = sections.get("host_paths") or {}
+    feature_flags_sec = sections.get("feature_flags") or {}
+    all_decl_keys = {k for sec in sections.values() for k in sec}
+    forbidden_public_domain_keys = {
+        "VAPID_SUBJECT",
+        "KRATOS_PUBLIC_URL",
+        "KRATOS_LOGIN_UI_URL",
+        "KRATOS_REGISTRATION_UI_URL",
+        "KRATOS_DEFAULT_BROWSER_RETURN_URL",
+        "KRATOS_CORS_ALLOWED_ORIGIN_1",
+        "ORIGIN",
+    }
+    check(
+        "deploy/desired-env.lkal declares host_paths (5 keys), KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK, and INOREADER_SYNC without Kratos URLs or VAPID_SUBJECT",
+        host_paths_sec == expected_host_paths
+        and feature_flags_sec.get("KRATOS_REGISTRATION_ENABLED") is False
+        and feature_flags_sec.get("KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK")
+        == "show_verification_ui"
+        and feature_flags_sec.get("INOREADER_SYNC") == "disabled"
+        and not (all_decl_keys & forbidden_public_domain_keys),
+        repr(
+            (
+                host_paths_sec,
+                feature_flags_sec,
+                sorted(all_decl_keys & forbidden_public_domain_keys),
+            )
+        ),
+    )
+
+    # 3. Real repository classification + preflight enforcement for host_paths overrides
+    managed_env = kisage_env._collect_section_env(
+        {k: v for k, v in sections.items() if k in kisage_env.MANAGED_SECTIONS},
+        kisage_env.MANAGED_SECTIONS,
+        quote_for_file=False,
+    )
+    real_bindings, real_bind_errs = kisage_env.resolve_compose_bindings(set(managed_env))
+    try:
+        effective = kisage_env.classify_managed_bindings(
+            managed_env,
+            real_bindings or {},
+            sections.get("mtls_allowlists") or {},
+            override_allowed_keys=set(host_paths_sec),
+        )
+    except TypeError:
+        effective = kisage_env.classify_managed_bindings(
+            managed_env,
+            real_bindings or {},
+            sections.get("mtls_allowlists") or {},
+        )
+    actual_override_keys = {
+        k for k, v in effective.items() if v.get("class") == "override" and v.get("must_be_present")
+    }
+    check(
+        "real repo classify_managed_bindings marks only the 5 host_paths keys as must-be-present overrides and Kratos/INOREADER_SYNC as defaulted",
+        real_bind_errs == []
+        and actual_override_keys == expected_override_keys
+        and effective.get("INOREADER_SYNC", {}).get("class") == "defaulted"
+        and effective.get("INOREADER_SYNC", {}).get("must_be_present") is False
+        and effective.get("KRATOS_REGISTRATION_ENABLED", {}).get("class") == "defaulted"
+        and effective.get("KRATOS_REGISTRATION_ENABLED", {}).get("must_be_present") is False
+        and effective.get("KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK", {}).get("class") == "defaulted"
+        and effective.get("KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK", {}).get("must_be_present")
+        is False,
+        repr(
+            (
+                actual_override_keys,
+                effective.get("INOREADER_SYNC"),
+                effective.get("KRATOS_REGISTRATION_ENABLED"),
+                effective.get("KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK"),
+            )
+        ),
+    )
+
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp = pathlib.Path(tmp_dir)
+        tmp.chmod(PRIVATE_DIR_MODE)
+        minimal_missing = tmp / "missing-overrides.env"
+        minimal_missing.write_text("KNOWLEDGE_HOME_ENABLE_PAGE=true\n", encoding="utf-8")
+        pf_missing = kisage_env.preflight_dotenv(minimal_missing)
+        joined_missing = "\n".join(pf_missing)
+        check(
+            "real repo preflight rejects dotenv missing any of the 5 host_paths override keys without requiring Kratos or INOREADER_SYNC",
+            all(k in joined_missing for k in expected_override_keys)
+            and "INOREADER_SYNC" not in joined_missing
+            and "KRATOS_REGISTRATION_ENABLED" not in joined_missing
+            and "KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK" not in joined_missing,
+            repr(pf_missing),
+        )
+
+        minimal_present = tmp / "present-overrides.env"
+        minimal_present.write_text(
+            "\n".join(
+                [
+                    "KNOWLEDGE_HOME_ENABLE_PAGE=true",
+                    "KNOWLEDGE_HOME_ENABLE_TRACKING=true",
+                    "KNOWLEDGE_HOME_ENABLE_PROJECTION_V2=true",
+                    "KNOWLEDGE_HOME_ROLLOUT_PERCENTAGE=100",
+                    "KNOWLEDGE_HOME_ENABLE_LENS=true",
+                    "KNOWLEDGE_HOME_ENABLE_STREAM_UPDATES=true",
+                    "KNOWLEDGE_HOME_ENABLE_SUPERSEDE_UX=true",
+                    *[f"{k}={v}" for k, v in sorted(expected_host_paths.items())],
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        pf_present = kisage_env.preflight_dotenv(minimal_present)
+        check(
+            "real repo preflight passes when passthrough and all 5 host_paths override keys match LKAL",
+            pf_present == [],
+            repr(pf_present),
+        )
+
+        # 4. Sandbox init grants /host_paths scope and render-dotenv emits # [host_paths]
+        sandbox_dir = tmp / ".kisage"
+        decl_copy = tmp / "desired-env.lkal"
+        shutil.copyfile(DECL_PATH, decl_copy)
+        decl_copy.chmod(PRIVATE_FILE_MODE)
+        rc_init = kisage_env.init_sandbox(sandbox_dir, decl_copy, kisage_bin)
+        host_cfg = json.loads((sandbox_dir / "host.json").read_text(encoding="utf-8"))
+        scope_paths = [s["path"] for s in host_cfg["resources"][0]["scope"]]
+        env_run = {**os.environ, "KISAGE_HOST_CONFIG": str(sandbox_dir / "host.json")}
+        apply_proc = _run_kisage_apply(kisage_bin, decl_copy, env_run)
+        dotenv_lines = kisage_env.render_dotenv(sandbox_dir / "host-env.lkal").splitlines()
+        check(
+            "sandbox init grants /host_paths scope and render-dotenv emits # [host_paths] with all 5 prod paths",
+            rc_init == 0
+            and "/host_paths" in scope_paths
+            and apply_proc.returncode == 0
+            and "# [host_paths]" in dotenv_lines
+            and all(f"{k}={v}" in dotenv_lines for k, v in expected_host_paths.items()),
+            repr((rc_init, scope_paths, apply_proc.returncode, apply_proc.stderr)),
+        )
+
+
+def run_quickstart_override_and_host_paths_checks(
+    kisage_env: types.ModuleType, kisage_bin: str
+) -> None:
+    sys.stdout.write("11. Host Paths Section & Differing-Default Override Contract (ADR-001070)\n")
+
+    expected_host_paths: dict[str, str] = {
+        "PLECTO_PUBLIC_KEY_HOST_PATH": "/var/lib/alt-plecto/dev-key.pub",
+        "PLECTO_ARTIFACTS_HOST_PATH": "/var/lib/alt-plecto/artifacts/stale-chunk-heal",
+        "CLICKHOUSE_BACKUP_HOST_PATH": "/var/lib/alt-clickhouse-backups",
+        "KNOWLEDGE_SOVEREIGN_SNAPSHOTS_HOST_PATH": "/var/lib/alt-knowledge-sovereign-snapshots",
+        "TAG_GENERATOR_ONNX_HOST_PATH": "/var/lib/alt-tag-generator-onnx",
+    }
+
+    # 1. Fixture: resolve_compose_bindings discovers ${VAR:-default} in service volumes
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp = pathlib.Path(tmp_dir)
+        compose_dir = tmp / "compose"
+        compose_dir.mkdir()
+        (compose_dir / "sub.yaml").write_text(
+            "services:\n"
+            "  proxy:\n"
+            "    image: example/proxy:latest\n"
+            "    volumes:\n"
+            "      - type: bind\n"
+            "        source: ${PLECTO_PUBLIC_KEY_HOST_PATH:-../plecto/.plecto/dev-key.pub}\n"
+            "        target: /etc/plecto/.plecto/dev-key.pub\n"
+            "        read_only: true\n"
+            "        bind:\n"
+            "          create_host_path: false\n"
+            "      - ${SHORT_HOST_PATH:-../.alt-data/short}:/data:ro\n",
+            encoding="utf-8",
+        )
+        root_yaml = compose_dir / "compose.yaml"
+        root_yaml.write_text("include:\n  - sub.yaml\n", encoding="utf-8")
+        vol_bindings, vol_errs = kisage_env.resolve_compose_bindings(
+            {"PLECTO_PUBLIC_KEY_HOST_PATH", "SHORT_HOST_PATH"},
+            compose_root=root_yaml,
+        )
+        check(
+            "resolve_compose_bindings extracts ${VAR:-default} from long and short volume binds",
+            vol_errs == []
+            and vol_bindings is not None
+            and vol_bindings.get("PLECTO_PUBLIC_KEY_HOST_PATH", {}).get("class") == "defaulted"
+            and vol_bindings.get("PLECTO_PUBLIC_KEY_HOST_PATH", {}).get("defaults")
+            == ["../plecto/.plecto/dev-key.pub"]
+            and vol_bindings.get("SHORT_HOST_PATH", {}).get("class") == "defaulted"
+            and vol_bindings.get("SHORT_HOST_PATH", {}).get("defaults") == ["../.alt-data/short"],
+            repr((vol_bindings, vol_errs)),
+        )
+
+    _check_host_paths_override_fixtures(kisage_env, expected_host_paths)
+    _check_host_paths_real_repo_and_sandbox(kisage_env, kisage_bin, expected_host_paths)
 
 
 def _check_binaries_and_presence() -> tuple[str, str] | None:
@@ -2476,6 +2848,7 @@ def main(argv: list[str] | None = None) -> int:
 
     run_compose_lockstep_and_preflight_checks(kisage_env)
     run_mtls_policy_and_llm_budgets_checks(kisage_env, overrides, kisage_bin)
+    run_quickstart_override_and_host_paths_checks(kisage_env, kisage_bin)
 
     sys.stdout.write(f"\n{RESULTS.passed} passed, {RESULTS.failed} failed\n")
     return 1 if RESULTS.failed else 0

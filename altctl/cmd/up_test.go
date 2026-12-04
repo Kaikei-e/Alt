@@ -30,6 +30,9 @@ func setupUpTest(t *testing.T) {
 	require.NoError(t, upCmd.Flags().Set("remove-orphans", "false"))
 	require.NoError(t, upCmd.Flags().Set("progress", "auto"))
 	require.NoError(t, upCmd.Flags().Set("detach", "false"))
+	require.NoError(t, upCmd.Flags().Set("timeout", (5*time.Minute).String()))
+	upCmd.Flags().Lookup("timeout").Changed = false
+	upCmd.Flags().Lookup("progress").Changed = false
 }
 
 func TestUp_DefaultStacks(t *testing.T) {
@@ -565,4 +568,216 @@ func TestWaitForReady_MatchesComposeServiceName(t *testing.T) {
 	if !result.Ready {
 		t.Fatalf("expected Ready for a healthy running container of the target service, got states %+v", result.States)
 	}
+}
+
+func TestUp_TimeoutBoundsOnlyReadinessWait_NotPullBuildUp(t *testing.T) {
+	setupUpTest(t)
+	dryRun = false
+	fake := installFakeComposeClient(t)
+
+	var gotWaitTimeout time.Duration
+	origWait := waitForReadyFunc
+	waitForReadyFunc = func(ctx context.Context, printer *output.Printer, client *compose.Client, files []string, stacks []*stack.Stack, timeout time.Duration) (*health.Result, error) {
+		gotWaitTimeout = timeout
+		return &health.Result{Ready: true}, nil
+	}
+	t.Cleanup(func() { waitForReadyFunc = origWait })
+
+	rootCmd.SetArgs([]string{"up", "core", "--build", "--timeout", "42s"})
+	if err := rootCmd.Execute(); err != nil {
+		t.Fatalf("up core --build --timeout 42s failed: %v", err)
+	}
+
+	pullArgv, pullCtx, ok := fake.findCall(" pull ", "--ignore-buildable")
+	if !ok {
+		t.Fatalf("expected a 'pull --ignore-buildable' invocation, got calls: %v", fake.argvs())
+	}
+	if _, hasDeadline := pullCtx.Deadline(); hasDeadline {
+		t.Errorf("pull invocation (%q) must not have a deadline", pullArgv)
+	}
+
+	buildArgv, buildCtx, ok := fake.findCall(" build ")
+	if !ok {
+		t.Fatalf("expected a 'build' invocation, got calls: %v", fake.argvs())
+	}
+	if _, hasDeadline := buildCtx.Deadline(); hasDeadline {
+		t.Errorf("build invocation (%q) must not have a deadline", buildArgv)
+	}
+
+	upArgv, upCtx, ok := fake.findCall(" up ", "-d")
+	if !ok {
+		t.Fatalf("expected an 'up -d' invocation, got calls: %v", fake.argvs())
+	}
+	if _, hasDeadline := upCtx.Deadline(); hasDeadline {
+		t.Errorf("up invocation (%q) must not have a deadline", upArgv)
+	}
+
+	if gotWaitTimeout != 42*time.Second {
+		t.Errorf("readiness wait timeout = %v, want 42s", gotWaitTimeout)
+	}
+}
+
+func TestUp_UnsetTimeoutUsesMaxStartupTimeout(t *testing.T) {
+	setupUpTest(t)
+	dryRun = false
+	_ = installFakeComposeClient(t)
+
+	var gotWaitTimeout time.Duration
+	origWait := waitForReadyFunc
+	waitForReadyFunc = func(ctx context.Context, printer *output.Printer, client *compose.Client, files []string, stacks []*stack.Stack, timeout time.Duration) (*health.Result, error) {
+		gotWaitTimeout = timeout
+		return &health.Result{Ready: true}, nil
+	}
+	t.Cleanup(func() { waitForReadyFunc = origWait })
+
+	rootCmd.SetArgs([]string{"up", "ai"})
+	if err := rootCmd.Execute(); err != nil {
+		t.Fatalf("up ai failed: %v", err)
+	}
+
+	if gotWaitTimeout != 1200*time.Second {
+		t.Errorf("readiness wait timeout = %v, want 1200s (ai stack maxStartupTimeout)", gotWaitTimeout)
+	}
+}
+
+func TestClassifyServices_RespectsStateHealthExitCode(t *testing.T) {
+	stacks := []*stack.Stack{
+		{
+			Name: "core",
+			Services: []string{
+				"svc-created",
+				"svc-restarting",
+				"svc-exited-1",
+				"svc-dead",
+				"svc-paused",
+				"svc-starting",
+				"svc-unhealthy",
+				"svc-healthy",
+				"svc-exited-0",
+				"svc-missing",
+			},
+		},
+	}
+	statuses := []compose.ServiceStatus{
+		{Name: "alt-svc-created-1", Service: "svc-created", State: "created"},
+		{Name: "alt-svc-restarting-1", Service: "svc-restarting", State: "restarting"},
+		{Name: "alt-svc-exited-1-1", Service: "svc-exited-1", State: "exited", ExitCode: 1},
+		{Name: "alt-svc-dead-1", Service: "svc-dead", State: "dead"},
+		{Name: "alt-svc-paused-1", Service: "svc-paused", State: "paused"},
+		{Name: "alt-svc-starting-1", Service: "svc-starting", State: "running", Health: "starting"},
+		{Name: "alt-svc-unhealthy-1", Service: "svc-unhealthy", State: "running", Health: "unhealthy"},
+		{Name: "alt-svc-healthy-1", Service: "svc-healthy", State: "running", Health: "healthy"},
+		{Name: "alt-svc-exited-0-1", Service: "svc-exited-0", State: "exited", ExitCode: 0},
+	}
+
+	diag := classifyServices(stacks, statuses)
+
+	wantRunning := []string{"svc-exited-0", "svc-healthy"}
+	if !slices.Equal(diag.running, wantRunning) {
+		t.Errorf("running = %v, want %v", diag.running, wantRunning)
+	}
+	wantUnhealthy := []string{
+		"svc-created",
+		"svc-dead",
+		"svc-exited-1",
+		"svc-paused",
+		"svc-restarting",
+		"svc-starting",
+		"svc-unhealthy",
+	}
+	if !slices.Equal(diag.unhealthy, wantUnhealthy) {
+		t.Errorf("unhealthy = %v, want %v", diag.unhealthy, wantUnhealthy)
+	}
+	wantMissing := []string{"svc-missing"}
+	if !slices.Equal(diag.missing, wantMissing) {
+		t.Errorf("missing = %v, want %v", diag.missing, wantMissing)
+	}
+
+	cliErr := buildPartialStartupError(diag, fmt.Errorf("exit status 1"))
+	if cliErr == nil {
+		t.Fatal("expected non-nil CLIError")
+	}
+	if !strings.Contains(cliErr.Summary, "2 of 10 services started") {
+		t.Errorf("summary = %q, want '2 of 10 services started'", cliErr.Summary)
+	}
+
+	printer := output.NewPrinter(false)
+	out := captureStdout(t, func() {
+		printDiagnostic(printer, diag)
+	})
+
+	lineFor := func(svc string) string {
+		for _, line := range strings.Split(out, "\n") {
+			if strings.Contains(line, svc) {
+				return line
+			}
+		}
+		return ""
+	}
+
+	mustNotPrintRunning := map[string]string{
+		"svc-created":    "created",
+		"svc-restarting": "restarting",
+		"svc-exited-1":   "exited(1)",
+		"svc-dead":       "dead",
+		"svc-paused":     "paused",
+		"svc-starting":   "starting",
+		"svc-unhealthy":  "unhealthy",
+		"svc-exited-0":   "exited(0)",
+		"svc-missing":    "not started",
+	}
+	for svc, wantLabel := range mustNotPrintRunning {
+		line := lineFor(svc)
+		if line == "" {
+			t.Errorf("missing row for %s in diagnostic output:\n%s", svc, out)
+			continue
+		}
+		if !strings.Contains(line, wantLabel) {
+			t.Errorf("row for %s = %q, want label %q", svc, line, wantLabel)
+		}
+		if strings.Contains(line, "running") {
+			t.Errorf("row for %s must not print 'running': %q", svc, line)
+		}
+	}
+
+	healthyLine := lineFor("svc-healthy")
+	if !strings.Contains(healthyLine, "running") {
+		t.Errorf("row for svc-healthy = %q, want 'running'", healthyLine)
+	}
+}
+
+func TestBuildStackInvocation_VulkanOverlayFromDotEnv(t *testing.T) {
+	stacks := []*stack.Stack{
+		{Name: "ai", ComposeFile: "ai.yaml", Services: []string{"news-creator"}, AggregateCovered: true},
+	}
+
+	t.Run("vulkan appends overlay after compose.yaml", func(t *testing.T) {
+		tmp := t.TempDir()
+		require.NoError(t, writeTestEnv(tmp, "ALT_INFERENCE_GPU=vulkan\n"))
+		origCfg := cfg
+		cfg = testConfig(t, nil)
+		cfg.Project.Root = tmp
+		t.Cleanup(func() { cfg = origCfg })
+
+		inv := buildStackInvocation(stacks)
+		want := []string{stack.AggregateComposeFile, compose.VulkanOverlayFile}
+		if !slices.Equal(inv.Files, want) {
+			t.Errorf("inv.Files = %v, want %v", inv.Files, want)
+		}
+	})
+
+	t.Run("cuda keeps compose.yaml only", func(t *testing.T) {
+		tmp := t.TempDir()
+		require.NoError(t, writeTestEnv(tmp, "ALT_INFERENCE_GPU=cuda\n"))
+		origCfg := cfg
+		cfg = testConfig(t, nil)
+		cfg.Project.Root = tmp
+		t.Cleanup(func() { cfg = origCfg })
+
+		inv := buildStackInvocation(stacks)
+		want := []string{stack.AggregateComposeFile}
+		if !slices.Equal(inv.Files, want) {
+			t.Errorf("inv.Files = %v, want %v", inv.Files, want)
+		}
+	})
 }

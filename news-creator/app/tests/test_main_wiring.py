@@ -10,6 +10,7 @@ from types import ModuleType, SimpleNamespace
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, MagicMock
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -758,3 +759,148 @@ def test_instrument_fastapi_excludes_health_metrics_and_asgi_send_receive_spans(
         excluded_urls="health,metrics,api/tags",
         exclude_spans=["receive", "send"],
     )
+
+
+@pytest.mark.asyncio
+async def test_dependency_container_readiness_flag_set_only_after_rerank_warmup_completes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """container.ready stays False until rerank_usecase.warmup() finishes and resets on cleanup."""
+    main_module = sys.modules["main"]
+
+    warmup_started = asyncio.Event()
+    release_warmup = asyncio.Event()
+
+    class _BlockingRerankUsecase:
+        async def warmup(self) -> None:
+            warmup_started.set()
+            await release_warmup.wait()
+
+    monkeypatch.setattr(
+        main_module,
+        "NewsCreatorConfig",
+        lambda: _DummyCacheConfig(cache_enabled=False),
+    )
+    monkeypatch.setattr(main_module, "OllamaGateway", _DummyGateway)
+    monkeypatch.setattr(main_module, "ModelWarmupService", _DummyWarmupService)
+    monkeypatch.setattr(main_module, "RerankUsecase", _BlockingRerankUsecase)
+
+    container = main_module.DependencyContainer()
+    assert container.ready is False
+
+    init_task = asyncio.create_task(container.initialize())
+    await asyncio.wait_for(warmup_started.wait(), timeout=1.0)
+    assert container.ready is False
+
+    release_warmup.set()
+    await asyncio.wait_for(init_task, timeout=1.0)
+    assert container.ready is True
+
+    await container.cleanup()
+    assert container.ready is False
+
+
+@pytest.mark.asyncio
+async def test_dependency_container_stays_not_ready_when_initialize_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """If initialize() raises, container.ready remains False."""
+    main_module = sys.modules["main"]
+
+    class _FailingCacheGateway(_SpyCacheGateway):
+        async def initialize(self) -> None:
+            msg = "Connection refused"
+            raise ConnectionError(msg)
+
+    monkeypatch.setattr(
+        main_module,
+        "NewsCreatorConfig",
+        lambda: _DummyCacheConfig(cache_enabled=True),
+    )
+    monkeypatch.setattr(main_module, "OllamaGateway", _DummyGateway)
+    monkeypatch.setattr(main_module, "ModelWarmupService", _DummyWarmupService)
+    monkeypatch.setattr(main_module, "RerankUsecase", _DummyRerankUsecase)
+    monkeypatch.setattr(main_module, "RedisCacheGateway", _FailingCacheGateway)
+
+    container = main_module.DependencyContainer()
+    assert container.ready is False
+    with pytest.raises(ConnectionError, match="Connection refused"):
+        await container.initialize()
+    assert container.ready is False
+
+
+@pytest.mark.asyncio
+async def test_app_health_deep_returns_503_not_ready_until_lifespan_initialize_finishes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """main.app (shared by mTLS lifespan='off') serves 503 not_ready until lifespan finishes."""
+    main_module = sys.modules["main"]
+
+    warmup_started = asyncio.Event()
+    release_warmup = asyncio.Event()
+
+    async def _blocking_warmup() -> None:
+        warmup_started.set()
+        await release_warmup.wait()
+
+    monkeypatch.setattr(main_module.container, "_ready", False, raising=False)
+    monkeypatch.setattr(
+        main_module.container.llm_provider, "initialize", AsyncMock(), raising=False
+    )
+    monkeypatch.setattr(
+        main_module.container.llm_provider, "cleanup", AsyncMock(), raising=False
+    )
+    monkeypatch.setattr(
+        main_module.container.llm_provider,
+        "list_models",
+        AsyncMock(return_value=[{"name": "gemma4-e4b-12k"}]),
+        raising=False,
+    )
+    monkeypatch.setattr(
+        main_module.container.cache_gateway, "initialize", AsyncMock(), raising=False
+    )
+    monkeypatch.setattr(
+        main_module.container.cache_gateway, "cleanup", AsyncMock(), raising=False
+    )
+    monkeypatch.setattr(
+        main_module.container.model_warmup_service,
+        "warmup_models",
+        AsyncMock(),
+        raising=False,
+    )
+    monkeypatch.setattr(
+        main_module.container.rerank_usecase, "warmup", _blocking_warmup, raising=False
+    )
+    monkeypatch.setattr(main_module, "otel_shutdown", lambda: None)
+
+    async def _noop_lag_probe(*, warn_threshold_ms: float) -> None:
+        del warn_threshold_ms
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(main_module, "run_event_loop_lag_probe", _noop_lag_probe)
+
+    transport = httpx.ASGITransport(app=main_module.app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        # Before lifespan runs (mTLS server with lifespan="off" serving concurrently)
+        before_resp = await client.get("/health/deep")
+        assert before_resp.status_code == HTTPStatus.SERVICE_UNAVAILABLE
+        assert before_resp.json()["checks"][0]["reason"] == "not_ready"
+
+        # Start plaintext lifespan; while rerank warmup is in progress, still 503 not_ready
+        lifespan_cm = main_module.lifespan(main_module.app)
+        enter_task = asyncio.create_task(lifespan_cm.__aenter__())
+        await asyncio.wait_for(warmup_started.wait(), timeout=1.0)
+
+        during_resp = await client.get("/health/deep")
+        assert during_resp.status_code == HTTPStatus.SERVICE_UNAVAILABLE
+        assert during_resp.json()["checks"][0]["reason"] == "not_ready"
+
+        # Complete warmup -> initialize finishes -> /health/deep returns 200 pass
+        release_warmup.set()
+        await asyncio.wait_for(enter_task, timeout=1.0)
+        try:
+            ready_resp = await client.get("/health/deep")
+            assert ready_resp.status_code == HTTPStatus.OK
+            assert ready_resp.json()["status"] == "pass"
+        finally:
+            await lifespan_cm.__aexit__(None, None, None)

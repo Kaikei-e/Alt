@@ -20,6 +20,7 @@ func TestLoadConfig(t *testing.T) {
 	}{
 		"valid_full_config": {
 			envVars: map[string]string{
+				"INOREADER_SYNC":                    "enabled",
 				"SERVICE_NAME":                      "test-sidecar",
 				"LOG_LEVEL":                         "debug",
 				"PRE_PROCESSOR_SIDECAR_DB_PASSWORD": "test_password",
@@ -33,6 +34,7 @@ func TestLoadConfig(t *testing.T) {
 			},
 			expectError: false,
 			validate: func(t *testing.T, cfg *Config) {
+				assert.Equal(t, SyncEnabled, cfg.InoreaderSync)
 				assert.Equal(t, "test-sidecar", cfg.ServiceName)
 				assert.Equal(t, "debug", cfg.LogLevel)
 				assert.Equal(t, "test_password", cfg.Database.Password)
@@ -44,8 +46,45 @@ func TestLoadConfig(t *testing.T) {
 				assert.Equal(t, 5*time.Minute, cfg.Inoreader.TokenRefreshBuffer)
 			},
 		},
+		"disabled_mode_without_inoreader_credentials": {
+			envVars: map[string]string{
+				"INOREADER_SYNC":                    "disabled",
+				"PRE_PROCESSOR_SIDECAR_DB_PASSWORD": "test_password",
+				"INTERNAL_AUTH_TOKEN":               "test_internal_auth_token",
+				"INOREADER_CLIENT_ID":               "",
+				"INOREADER_CLIENT_SECRET":           "",
+				"INOREADER_CLIENT_ID_FILE":          "",
+				"INOREADER_CLIENT_SECRET_FILE":      "",
+			},
+			expectError: false,
+			validate: func(t *testing.T, cfg *Config) {
+				assert.Equal(t, SyncDisabled, cfg.InoreaderSync)
+				assert.Empty(t, cfg.Inoreader.ClientID)
+				assert.Empty(t, cfg.Inoreader.ClientSecret)
+			},
+		},
+		"missing_inoreader_sync_fails_fast": {
+			envVars: map[string]string{
+				"PRE_PROCESSOR_SIDECAR_DB_PASSWORD": "test_password",
+				"INOREADER_CLIENT_ID":               "test_client_id",
+				"INOREADER_CLIENT_SECRET":           "test_client_secret",
+				"INTERNAL_AUTH_TOKEN":               "test_internal_auth_token",
+			},
+			expectError: true,
+		},
+		"invalid_inoreader_sync_fails_fast": {
+			envVars: map[string]string{
+				"INOREADER_SYNC":                    "false",
+				"PRE_PROCESSOR_SIDECAR_DB_PASSWORD": "test_password",
+				"INOREADER_CLIENT_ID":               "test_client_id",
+				"INOREADER_CLIENT_SECRET":           "test_client_secret",
+				"INTERNAL_AUTH_TOKEN":               "test_internal_auth_token",
+			},
+			expectError: true,
+		},
 		"missing_required_db_password": {
 			envVars: map[string]string{
+				"INOREADER_SYNC":          "enabled",
 				"INOREADER_CLIENT_ID":     "test_client_id",
 				"INOREADER_CLIENT_SECRET": "test_client_secret",
 				"INOREADER_REFRESH_TOKEN": "test_refresh_token",
@@ -54,12 +93,15 @@ func TestLoadConfig(t *testing.T) {
 		},
 		"missing_required_oauth_credentials": {
 			envVars: map[string]string{
+				"INOREADER_SYNC":                    "enabled",
 				"PRE_PROCESSOR_SIDECAR_DB_PASSWORD": "test_password",
+				"INTERNAL_AUTH_TOKEN":               "test_internal_auth_token",
 			},
 			expectError: true,
 		},
 		"default_values": {
 			envVars: map[string]string{
+				"INOREADER_SYNC":                    "enabled",
 				"PRE_PROCESSOR_SIDECAR_DB_PASSWORD": "test_password",
 				"INOREADER_CLIENT_ID":               "test_client_id",
 				"INOREADER_CLIENT_SECRET":           "test_client_secret",
@@ -70,6 +112,7 @@ func TestLoadConfig(t *testing.T) {
 			},
 			expectError: false,
 			validate: func(t *testing.T, cfg *Config) {
+				assert.Equal(t, SyncEnabled, cfg.InoreaderSync)
 				assert.Equal(t, "pre-processor-sidecar", cfg.ServiceName)
 				assert.Equal(t, "info", cfg.LogLevel)
 				assert.Equal(t, 100, cfg.Inoreader.MaxArticlesPerRequest)
@@ -81,6 +124,7 @@ func TestLoadConfig(t *testing.T) {
 		},
 		"invalid_integer_parsing": {
 			envVars: map[string]string{
+				"INOREADER_SYNC":                    "enabled",
 				"PRE_PROCESSOR_SIDECAR_DB_PASSWORD": "test_password",
 				"INOREADER_CLIENT_ID":               "test_client_id",
 				"INOREADER_CLIENT_SECRET":           "test_client_secret",
@@ -98,6 +142,7 @@ func TestLoadConfig(t *testing.T) {
 		},
 		"invalid_duration_parsing": {
 			envVars: map[string]string{
+				"INOREADER_SYNC":                    "enabled",
 				"PRE_PROCESSOR_SIDECAR_DB_PASSWORD": "test_password",
 				"INOREADER_CLIENT_ID":               "test_client_id",
 				"INOREADER_CLIENT_SECRET":           "test_client_secret",
@@ -115,6 +160,10 @@ func TestLoadConfig(t *testing.T) {
 
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
+			// Ensure INOREADER_SYNC is unset unless explicitly specified in tc.envVars
+			t.Setenv("INOREADER_SYNC", "placeholder")
+			require.NoError(t, os.Unsetenv("INOREADER_SYNC"))
+
 			// Set test environment variables (t.Setenv restores original values on cleanup)
 			for key, value := range tc.envVars {
 				t.Setenv(key, value)
@@ -144,6 +193,7 @@ func createValidConfig() *Config {
 		ServiceVersion: "1.0.0",
 		Environment:    "development",
 		LogLevel:       "info",
+		InoreaderSync:  SyncEnabled,
 
 		// HTTP Server configuration - required by validation
 		HTTPPort:    8080,
@@ -300,6 +350,28 @@ func TestConfig_Validate(t *testing.T) {
 			expectError: true,
 			errorMsg:    "INTERNAL_AUTH_TOKEN is required",
 		},
+		"missing_inoreader_sync_mode": {
+			config: func() *Config {
+				cfg := createValidConfig()
+				cfg.InoreaderSync = ""
+				return cfg
+			}(),
+			expectError: true,
+			errorMsg:    "INOREADER_SYNC",
+		},
+		"disabled_mode_skips_inoreader_credentials": {
+			config: func() *Config {
+				cfg := createValidConfig()
+				cfg.InoreaderSync = SyncDisabled
+				cfg.Inoreader.ClientID = ""
+				cfg.Inoreader.ClientSecret = ""
+				cfg.OAuth2.ClientID = ""
+				cfg.OAuth2.ClientSecret = ""
+				cfg.InternalAuthToken = ""
+				return cfg
+			}(),
+			expectError: false,
+		},
 	}
 
 	for name, tc := range tests {
@@ -361,6 +433,7 @@ func TestEnhancedConfigurationManagement(t *testing.T) {
 	}{
 		"enhanced_config_with_all_features": {
 			envVars: map[string]string{
+				"INOREADER_SYNC":                    "enabled",
 				"SERVICE_NAME":                      "test-sidecar",
 				"SERVICE_VERSION":                   "2.0.0",
 				"ENVIRONMENT":                       "production",
@@ -417,6 +490,10 @@ func TestEnhancedConfigurationManagement(t *testing.T) {
 
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
+			// Ensure INOREADER_SYNC is unset unless explicitly specified in tc.envVars
+			t.Setenv("INOREADER_SYNC", "placeholder")
+			require.NoError(t, os.Unsetenv("INOREADER_SYNC"))
+
 			// Set test environment variables (t.Setenv restores original values on cleanup)
 			for key, value := range tc.envVars {
 				t.Setenv(key, value)
@@ -524,4 +601,25 @@ func TestConfigDatabaseConnectionString(t *testing.T) {
 	actual := cfg.GetDatabaseConnectionString()
 
 	assert.Equal(t, expected, actual)
+}
+
+func TestParseSyncMode(t *testing.T) {
+	t.Run("accepts enabled and disabled", func(t *testing.T) {
+		mode, err := ParseSyncMode("enabled")
+		require.NoError(t, err)
+		assert.Equal(t, SyncEnabled, mode)
+
+		mode, err = ParseSyncMode("disabled")
+		require.NoError(t, err)
+		assert.Equal(t, SyncDisabled, mode)
+	})
+
+	t.Run("rejects empty and unknown values", func(t *testing.T) {
+		for _, raw := range []string{"", " ", "true", "false", "1", "0", "off", "on", "ENABLED", "DISABLED"} {
+			mode, err := ParseSyncMode(raw)
+			require.Error(t, err, "expected error for %q", raw)
+			assert.Empty(t, mode)
+			assert.Contains(t, err.Error(), "INOREADER_SYNC")
+		}
+	})
 }

@@ -2,8 +2,28 @@
  * Configuration management for auth-token-manager
  */
 
-import type { ConfigOptions, InoreaderCredentials } from "../domain/types.ts";
+import type {
+  ConfigOptions,
+  InoreaderCredentials,
+  InoreaderSyncMode,
+} from "../domain/types.ts";
 import { logger } from "./logger.ts";
+
+export function parseInoreaderSyncMode(
+  raw: string | undefined,
+): InoreaderSyncMode {
+  if (raw === undefined) {
+    throw new Error(
+      'INOREADER_SYNC is required and must be "enabled" or "disabled"',
+    );
+  }
+  if (raw === "enabled" || raw === "disabled") {
+    return raw;
+  }
+  throw new Error(
+    `INOREADER_SYNC must be "enabled" or "disabled", got "${raw}"`,
+  );
+}
 
 function parseIntEnv(envVar: string, fallback: number, min = 0): number {
   const raw = Deno.env.get(envVar);
@@ -81,7 +101,25 @@ class ConfigManager {
     return Promise.resolve(this.configCache);
   }
 
+  getInoreaderSyncMode(): InoreaderSyncMode {
+    return parseInoreaderSyncMode(Deno.env.get("INOREADER_SYNC"));
+  }
+
   validateConfig(): boolean {
+    let syncMode: InoreaderSyncMode;
+    try {
+      syncMode = this.getInoreaderSyncMode();
+    } catch (error) {
+      logger.error("Configuration validation failed", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return false;
+    }
+
+    if (syncMode === "disabled") {
+      return true;
+    }
+
     const required = [
       "INOREADER_CLIENT_ID",
       "INOREADER_CLIENT_SECRET",

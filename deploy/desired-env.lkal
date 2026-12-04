@@ -69,6 +69,8 @@ rate_limits {
 
 feature_flags {
   KRATOS_REGISTRATION_ENABLED = false
+  KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK = "show_verification_ui"
+  INOREADER_SYNC = "disabled"
   KNOWLEDGE_HOME_ENABLE_PAGE = true
   KNOWLEDGE_HOME_ENABLE_TRACKING = true
   KNOWLEDGE_HOME_ENABLE_PROJECTION_V2 = true
@@ -105,4 +107,13 @@ llm_budgets {
   LLM_NUM_CTX = 12288
   LLM_NUM_PREDICT = 1200
   SUMMARY_NUM_PREDICT = 1200
+}
+
+host_paths {
+  ### Production absolute host bind paths (ADR-001070); compose defaults use repo-relative quickstart paths.
+  CLICKHOUSE_BACKUP_HOST_PATH = "/var/lib/alt-clickhouse-backups"
+  KNOWLEDGE_SOVEREIGN_SNAPSHOTS_HOST_PATH = "/var/lib/alt-knowledge-sovereign-snapshots"
+  PLECTO_ARTIFACTS_HOST_PATH = "/var/lib/alt-plecto/artifacts/stale-chunk-heal"
+  PLECTO_PUBLIC_KEY_HOST_PATH = "/var/lib/alt-plecto/dev-key.pub"
+  TAG_GENERATOR_ONNX_HOST_PATH = "/var/lib/alt-tag-generator-onnx"
 }

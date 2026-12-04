@@ -25,6 +25,61 @@ function delay(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+/**
+ * Keeps the process up idle while INOREADER_SYNC=disabled without wiring any
+ * Inoreader client, OAuth server, or refresh loop. Emits one loud structured
+ * startup log line and waits for SIGINT/SIGTERM (or an external AbortSignal).
+ */
+export async function runDisabledDaemon(
+  signal?: AbortSignal,
+): Promise<void> {
+  logger.warn("inoreader_sync_disabled", {
+    reason: "INOREADER_SYNC=disabled",
+    detail:
+      "Inoreader client, refresh loop, and OAuth server are not wired; staying idle",
+    how_to_enable:
+      "set INOREADER_SYNC=enabled and provide INOREADER_CLIENT_ID and INOREADER_CLIENT_SECRET",
+  });
+
+  if (signal?.aborted) {
+    return;
+  }
+
+  const ac = new AbortController();
+  const onExternalAbort = () => ac.abort();
+  signal?.addEventListener("abort", onExternalAbort, { once: true });
+
+  const signalHandlers: Array<{ sig: Deno.Signal; handler: () => void }> = [];
+  if (!signal) {
+    const signals: Deno.Signal[] = ["SIGINT", "SIGTERM"];
+    for (const sig of signals) {
+      const handler = () => {
+        logger.info("Received termination signal, shutting down gracefully", {
+          signal: sig,
+        });
+        ac.abort();
+      };
+      Deno.addSignalListener(sig, handler);
+      signalHandlers.push({ sig, handler });
+    }
+  }
+
+  try {
+    await new Promise<void>((resolve) => {
+      if (ac.signal.aborted) {
+        resolve();
+        return;
+      }
+      ac.signal.addEventListener("abort", () => resolve(), { once: true });
+    });
+  } finally {
+    signal?.removeEventListener("abort", onExternalAbort);
+    for (const { sig, handler } of signalHandlers) {
+      Deno.removeSignalListener(sig, handler);
+    }
+  }
+}
+
 export class DaemonLoop {
   constructor(
     private refreshUsecase: RefreshTokenUsecase,

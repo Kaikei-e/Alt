@@ -100,7 +100,7 @@ services:
     stop_grace_period: 12s
     ports:
       - "80:8443"
-      - "127.0.0.1:8080:8080"  # admin: /metrics /healthz /readyz (replaces nginx-exporter's job)
+      - "127.0.0.1:${PLECTO_ADMIN_HOST_PORT:-8080}:8080"  # admin: /metrics /healthz /readyz (replaces nginx-exporter's job)
     volumes:
       - type: bind
         source: ../plecto/manifest.toml
@@ -108,17 +108,17 @@ services:
         read_only: true
         bind:
           create_host_path: false
-      # Generated public payloads live outside the deploy checkout. Stage the
-      # public key and signed filter directory before starting Plecto, or set
-      # these paths to existing absolute operator paths. No private key mount.
+      # Quickstart defaults point at the tracked signed filter and public key;
+      # production overrides both via deploy/desired-env.lkal (/var/lib/alt-plecto/*).
+      # Never mount a private key directory.
       - type: bind
-        source: ${PLECTO_PUBLIC_KEY_HOST_PATH:-/var/lib/alt-plecto/dev-key.pub}
+        source: ${PLECTO_PUBLIC_KEY_HOST_PATH:-../plecto/.plecto/dev-key.pub}
         target: /etc/plecto/.plecto/dev-key.pub
         read_only: true
         bind:
           create_host_path: false
       - type: bind
-        source: ${PLECTO_ARTIFACTS_HOST_PATH:-/var/lib/alt-plecto/artifacts/stale-chunk-heal}
+        source: ${PLECTO_ARTIFACTS_HOST_PATH:-../plecto/artifacts/stale-chunk-heal}
         target: /etc/plecto/artifacts/stale-chunk-heal
         read_only: true
         bind:
@@ -172,7 +172,7 @@ services:
         GIT_COMMIT_SHA: ${GIT_COMMIT_SHA:-}
     environment:
       - PORT=4173
-      - ORIGIN=${ORIGIN:-http://localhost:4173}
+      - ORIGIN=${ORIGIN:-http://localhost}
       # The nginx cutover took `client_max_body_size 32m` with it, and that
       # directive was the authoritative limit precisely because this value was
       # Infinity. plecto's manifest declares no body limit, so adapter-node is
@@ -698,7 +698,7 @@ services:
       # service can reach the operator. Apple rejects a `sub` that is neither a
       # mailto: nor an https: URI, and does so only on its own endpoints — the
       # kind of partial failure that looks like "iOS stopped working".
-      VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:ops@localhost}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:ops@example.com}
       VAPID_PRIVATE_KEY_FILE: /run/secrets/vapid_private_key
       # Same line, same reason, as alt-data-hub above: IMAGE_PROXY_ENABLED
       # defaults to true, env_file pulls it in from the shared .env, and

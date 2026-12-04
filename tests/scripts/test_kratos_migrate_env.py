@@ -22,13 +22,23 @@ class TestKratosMigrationEnvironment(unittest.TestCase):
         urls = {
             key: value
             for key, value in server.items()
-            if ("URL" in key or "CORS" in key) and key != "KRATOS_ADMIN_URL"
+            if (
+                "URL" in key
+                or "CORS" in key
+                or key == "KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK"
+            )
+            and key != "KRATOS_ADMIN_URL"
         }
         self.assertIn("KRATOS_ALLOWED_RETURN_URL_1", urls)
+        self.assertEqual(
+            urls.get("KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK"),
+            "${KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK:-show_verification_ui}",
+        )
         self.assertNotIn("KRATOS_ADMIN_URL", migration)
         for key, value in urls.items():
             with self.subTest(variable=key):
                 self.assertEqual(migration.get(key), value)
+                self.assertNotIn(":4173/sv", value)
 
 
 if __name__ == "__main__":

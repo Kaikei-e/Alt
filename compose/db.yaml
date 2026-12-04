@@ -118,7 +118,7 @@ services:
       # Same native BACKUP disk as restic-backup. Use an existing absolute
       # directory when retaining historical backups; never silently create it.
       - type: bind
-        source: ${CLICKHOUSE_BACKUP_HOST_PATH:-/var/lib/alt-clickhouse-backups}
+        source: ${CLICKHOUSE_BACKUP_HOST_PATH:-../.alt-data/clickhouse-backups}
         target: /backups/clickhouse
         bind:
           create_host_path: false

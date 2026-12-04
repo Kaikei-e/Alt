@@ -67,7 +67,7 @@ services:
       # uses this host directory. Restic's retention removes old CH payloads,
       # so both containers need write access to this dedicated directory.
       - type: bind
-        source: ${CLICKHOUSE_BACKUP_HOST_PATH:-/var/lib/alt-clickhouse-backups}
+        source: ${CLICKHOUSE_BACKUP_HOST_PATH:-../.alt-data/clickhouse-backups}
         target: /backups/clickhouse
         bind:
           create_host_path: false

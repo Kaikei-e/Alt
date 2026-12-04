@@ -7,6 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/alt-project/altctl/internal/compose"
 	"github.com/alt-project/altctl/internal/output"
 	"github.com/alt-project/altctl/internal/setup"
 )
@@ -44,17 +45,36 @@ func init() {
 
 	initCmd.Flags().Bool("force", false, "overwrite .env and regenerate random secrets (operator-provided secrets are kept)")
 	initCmd.Flags().Bool("skip-secrets", false, "skip secret file generation")
+	initCmd.Flags().String("gpu", "", "inference GPU backend to record in .env (cuda or vulkan)")
+	initCmd.Flags().Bool("open-registration", false, "enable Kratos self-service registration with immediate session in .env (for local quickstart)")
 }
+
+var (
+	checkPrerequisitesFunc = setup.CheckPrerequisites
+	newSetupRunner         = func(root string) setup.CommandRunner { return compose.NewExecutor(root, logger, false) }
+)
 
 func runInit(cmd *cobra.Command, args []string) error {
 	printer := newPrinter()
 	root := getProjectRoot()
 	force, _ := cmd.Flags().GetBool("force")
 	skipSecrets, _ := cmd.Flags().GetBool("skip-secrets")
+	gpu, _ := cmd.Flags().GetString("gpu")
+	openRegistration, _ := cmd.Flags().GetBool("open-registration")
+
+	if gpu != "" {
+		if err := setup.ValidateGPU(gpu); err != nil {
+			return &output.CLIError{
+				Summary:    err.Error(),
+				Suggestion: "Pass --gpu cuda or --gpu vulkan",
+				ExitCode:   output.ExitUsageError,
+			}
+		}
+	}
 
 	// Phase 1: Prerequisites
 	printer.Header("Prerequisites")
-	checks := setup.CheckPrerequisites(cmd.Context())
+	checks := checkPrerequisitesFunc(cmd.Context())
 	allOK := true
 	for _, c := range checks {
 		if c.OK {
@@ -82,6 +102,13 @@ func runInit(cmd *cobra.Command, args []string) error {
 	printer.Header("Environment File")
 	if dryRun {
 		printer.Info("[dry-run] Would copy .env.example → .env")
+		if gpu != "" {
+			printer.Info("[dry-run] Would set %s=%s in .env", setup.InferenceGPUEnvKey, gpu)
+		}
+		if openRegistration {
+			printer.Info("[dry-run] Would set %s=true in .env", setup.KratosRegistrationEnabledEnvKey)
+			printer.Info("[dry-run] Would set %s=session in .env", setup.KratosRegistrationHookEnvKey)
+		}
 	} else {
 		created, err := setup.CreateEnvFile(root, force)
 		if err != nil {
@@ -96,6 +123,33 @@ func runInit(cmd *cobra.Command, args []string) error {
 			printer.Success("Created .env from .env.example")
 		} else {
 			printer.Info("Skipped .env (already exists, use --force to overwrite)")
+		}
+		if gpu != "" {
+			if err := setup.SetEnvKey(root, setup.InferenceGPUEnvKey, gpu); err != nil {
+				return &output.CLIError{
+					Summary:    fmt.Sprintf("failed to set %s in .env", setup.InferenceGPUEnvKey),
+					Detail:     err.Error(),
+					Suggestion: "Check permissions on .env in project root",
+					ExitCode:   output.ExitConfigError,
+				}
+			}
+			printer.Success("Set %s=%s in .env", setup.InferenceGPUEnvKey, gpu)
+		}
+		if openRegistration {
+			for _, kv := range [][2]string{
+				{setup.KratosRegistrationEnabledEnvKey, "true"},
+				{setup.KratosRegistrationHookEnvKey, "session"},
+			} {
+				if err := setup.SetEnvKey(root, kv[0], kv[1]); err != nil {
+					return &output.CLIError{
+						Summary:    fmt.Sprintf("failed to set %s in .env", kv[0]),
+						Detail:     err.Error(),
+						Suggestion: "Check permissions on .env in project root",
+						ExitCode:   output.ExitConfigError,
+					}
+				}
+				printer.Success("Set %s=%s in .env", kv[0], kv[1])
+			}
 		}
 	}
 	fmt.Println()
@@ -125,6 +179,7 @@ func runInit(cmd *cobra.Command, args []string) error {
 			}
 			printer.Info("[dry-run] Would generate %d random secret files in secrets/", counts[setup.SecretClassRandom])
 			printer.Info("[dry-run] Would generate %d Ed25519 key files in secrets/", counts[setup.SecretClassEd25519SigningKey]+counts[setup.SecretClassEd25519VerifyKey])
+			printer.Info("[dry-run] Would generate %d VAPID key files in secrets/", counts[setup.SecretClassVAPIDPrivateKey]+counts[setup.SecretClassVAPIDPublicKey])
 			printer.Info("[dry-run] Would create %d operator-provided placeholder files", counts[setup.SecretClassOperatorProvided])
 			printer.Info("[dry-run] Would leave %d step-ca provisioner secrets to %s", counts[setup.SecretClassPKIProvisioner], setup.PKIBootstrapScript)
 		} else {
@@ -148,7 +203,38 @@ func runInit(cmd *cobra.Command, args []string) error {
 		fmt.Println()
 	}
 
-	// Phase 4: Atlas migration checksums
+	// Phase 4: Host Data Directories
+	printer.Header("Host Data Directories")
+	dataDirs := setup.DefaultDataDirs()
+	if dryRun {
+		for _, d := range dataDirs {
+			target := filepath.Join(root, setup.DataRootDirName, d.Name)
+			if _, err := os.Lstat(target); err == nil {
+				printer.Info("[dry-run] Would skip %s/%s (already exists)", setup.DataRootDirName, d.Name)
+			} else {
+				printer.Info("[dry-run] Would create %s/%s (owner %s, mode %s)", setup.DataRootDirName, d.Name, d.Owner, d.Mode)
+			}
+		}
+	} else {
+		dataResult, err := setup.EnsureDataDirs(cmd.Context(), root, dataDirs, newSetupRunner(root))
+		if err != nil {
+			return &output.CLIError{
+				Summary:    "failed to create host data directories",
+				Detail:     err.Error(),
+				Suggestion: "Ensure the Docker daemon is running and the project root is writable",
+				ExitCode:   output.ExitConfigError,
+			}
+		}
+		if len(dataResult.Created) > 0 {
+			printer.Success("Created %d host data directories in %s/", len(dataResult.Created), setup.DataRootDirName)
+		}
+		if len(dataResult.Skipped) > 0 {
+			printer.Info("Skipped %d existing host data directories in %s/", len(dataResult.Skipped), setup.DataRootDirName)
+		}
+	}
+	fmt.Println()
+
+	// Phase 5: Atlas migration checksums
 	printer.Header("Migration Checksums")
 	migrationDirs := setup.DefaultMigrationDirs()
 	if dryRun {
@@ -187,7 +273,11 @@ func runInit(cmd *cobra.Command, args []string) error {
 	}
 	missing := 0
 	for _, spec := range specs {
-		if spec.Class == setup.SecretClassRandom || spec.Class == setup.SecretClassEd25519SigningKey || spec.Class == setup.SecretClassEd25519VerifyKey {
+		if spec.Class == setup.SecretClassRandom ||
+			spec.Class == setup.SecretClassEd25519SigningKey ||
+			spec.Class == setup.SecretClassEd25519VerifyKey ||
+			spec.Class == setup.SecretClassVAPIDPrivateKey ||
+			spec.Class == setup.SecretClassVAPIDPublicKey {
 			path := filepath.Join(secretsDir, spec.Filename)
 			if _, err := os.Stat(path); err != nil {
 				printer.Error("Missing: secrets/%s", spec.Filename)

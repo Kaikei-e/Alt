@@ -14,7 +14,7 @@
 #
 # Usage: bash pki-agent/scripts/bootstrap-pki-provisioner.sh
 #
-# Secret files (gitignored under secrets/, created 0600):
+# Secret files (gitignored under secrets/ [0750], created 0644 for nonroot containers):
 #   secrets/pki-agent-<subject>-jwk.txt
 # In-container (compose cutover):
 #   /run/secrets/pki-agent-<subject>-jwk
@@ -79,21 +79,28 @@ build_subjects_json() {
   printf ']'
 }
 
-# Created with umask 0077 / chmod 0600 so provisioner passwords are never
-# world-readable on the host. An existing file's mode is the operator's to set,
-# so it is left alone.
+# Created with umask 0022 / chmod 0644 so nonroot containers (uid 65532/1000/
+# 999/65533) can read the bind-mounted /run/secrets file; when creating the
+# secret directory, set it to 0750 so other host users cannot traverse it
+# (same contract as altctl init and docs/runbooks/pki-agent-recovery.md).
+# Existing files and directories keep their operator-set modes.
 ensure_host_password_file() {
   local path="$1"
+  local dir
   if [ -s "$path" ]; then
     return 0
   fi
-  mkdir -p "$(dirname "$path")"
+  dir="$(dirname "$path")"
+  if [ ! -d "$dir" ]; then
+    mkdir -p "$dir"
+    chmod 0750 "$dir"
+  fi
   # Do not print the bytes. /dev/urandom keeps this off openssl's CLI args.
   (
-    umask 0077
+    umask 0022
     head -c 32 /dev/urandom | base64 > "$path"
   )
-  chmod 0600 "$path"
+  chmod 0644 "$path"
 }
 
 copy_password_into_ca() {
@@ -231,7 +238,10 @@ check_certificate_database
 
 echo "==> adding per-subject JWK provisioners (offline, --ca-config)..."
 PROVISIONER_ADDED=0
-mkdir -p "$SECRET_DIR"
+if [ ! -d "$SECRET_DIR" ]; then
+  mkdir -p "$SECRET_DIR"
+  chmod 0750 "$SECRET_DIR"
+fi
 for subject in "${SUBJECTS[@]}"; do
   if [ "$subject" = "localhost" ]; then
     echo "==> skip provisioner for allowlist-only name localhost"

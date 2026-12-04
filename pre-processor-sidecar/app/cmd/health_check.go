@@ -53,6 +53,14 @@ func (hcs *HealthCheckService) PerformHealthCheck(ctx context.Context) map[strin
 
 	// Check token manager if config is available
 	if hcs.config != nil {
+		if hcs.config.InoreaderSync == config.SyncDisabled {
+			result["inoreader_sync"] = string(config.SyncDisabled)
+			result["monitoring_status"] = "disabled"
+			return result
+		}
+
+		result["inoreader_sync"] = string(config.SyncEnabled)
+
 		// Check OAuth2 client configuration
 		oauth2Configured, err := hcs.oauth2HealthCheck(hcs.config)
 		result["oauth2_client_configured"] = oauth2Configured
@@ -138,16 +146,17 @@ func getServiceVersion() string {
 
 // performComprehensiveHealthCheck performs a comprehensive health check for command line use
 func performComprehensiveHealthCheck() map[string]interface{} {
-	// Load configuration if available
 	cfg, err := config.LoadConfig()
-	var healthService *HealthCheckService
-
 	if err != nil {
-		// Create without config if loading fails
-		healthService = NewHealthCheckService()
-	} else {
-		healthService = NewHealthCheckServiceWithConfig(cfg)
+		return map[string]interface{}{
+			"status":    "unhealthy",
+			"error":     err.Error(),
+			"timestamp": time.Now().UTC().Format(time.RFC3339),
+			"version":   getServiceVersion(),
+		}
 	}
+
+	healthService := NewHealthCheckServiceWithConfig(cfg)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

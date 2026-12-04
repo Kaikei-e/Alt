@@ -3,7 +3,11 @@
  */
 
 import type { SecretManager } from "../port/secret_manager.ts";
-import type { HealthChecks, HealthStatus } from "../domain/types.ts";
+import type {
+  HealthChecks,
+  HealthStatus,
+  InoreaderSyncMode,
+} from "../domain/types.ts";
 import { config } from "../infra/config.ts";
 import { logger } from "../infra/logger.ts";
 
@@ -12,6 +16,7 @@ export interface HealthCheckResult {
   checks: HealthChecks;
   passing: number;
   total: number;
+  inoreader_sync?: InoreaderSyncMode;
 }
 
 export class HealthCheckUsecase {
@@ -27,6 +32,39 @@ export class HealthCheckUsecase {
       refresh_token_available: false,
       token_expiry_status: false,
     };
+
+    let syncMode: InoreaderSyncMode;
+    try {
+      syncMode = config.getInoreaderSyncMode();
+    } catch (error) {
+      logger.error("Health check failed - invalid INOREADER_SYNC", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return {
+        status: "unhealthy",
+        checks,
+        passing: 0,
+        total: Object.keys(checks).length,
+      };
+    }
+
+    if (syncMode === "disabled") {
+      checks.config_valid = true;
+      logger.info("Health check completed", {
+        status: "healthy",
+        inoreader_sync: "disabled",
+        passing: 1,
+        total: 1,
+        checks,
+      });
+      return {
+        status: "healthy",
+        inoreader_sync: "disabled",
+        checks,
+        passing: 1,
+        total: 1,
+      };
+    }
 
     checks.config_valid = config.validateConfig();
 
@@ -69,11 +107,18 @@ export class HealthCheckUsecase {
 
     logger.info("Health check completed", {
       status,
+      inoreader_sync: syncMode,
       passing: healthyChecks,
       total: totalChecks,
       checks,
     });
 
-    return { status, checks, passing: healthyChecks, total: totalChecks };
+    return {
+      status,
+      inoreader_sync: syncMode,
+      checks,
+      passing: healthyChecks,
+      total: totalChecks,
+    };
   }
 }

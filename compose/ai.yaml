@@ -1,5 +1,5 @@
 # compose/ai.yaml - AI/LLM services
-# news-creator (FastAPI app), news-creator-backend (Ollama), pre-processor, redis-cache
+# news-creator (FastAPI app), news-creator-backend (llama-server by default; Ollama via compose/compose.ollama.yaml), pre-processor, redis-cache
 # Enrollment is in-process (PKI_ENROLLMENT=enabled). No pki-agent sidecar.
 
 include:
@@ -102,7 +102,7 @@ services:
       - LLAMA_PARALLEL=${OLLAMA_NUM_PARALLEL:-1}
       - LLAMA_MODEL_ALIAS=gemma4-e4b-12k
     volumes:
-      # The entrypoint downloads the GGUF and MTP draft here and verifies their sha256.
+      # Seeded by scripts/seed-llamacpp-models.sh (generation-raw-network is internal); the entrypoint verifies their sha256.
       - news_creator_llamacpp_models:/models
     restart: unless-stopped
     # No host-port publish: news-creator-backend is a private upstream on
@@ -256,6 +256,7 @@ services:
     volumes:
       - news_creator_certs:/certs
       - pki_trust_bundle:/trust:ro
+      - news_creator_hf_cache:/home/appuser/.cache/huggingface
     pre_start:
       - <<: *pki-cert-volume-chown-appuser
     depends_on:

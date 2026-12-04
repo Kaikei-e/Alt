@@ -111,8 +111,12 @@ service is **Ready**:
 - no healthcheck -> `State=running`
 - one-shot container (migrator/init job) -> `State=exited` with `ExitCode=0`
 
-Timeout = max `startup_timeout` across the resolved stacks (`.altctl.yaml`;
-`ai`/`recap` are 1200s), not the `--timeout` flag. On timeout or a not-Ready
+`up` first runs `docker compose pull --ignore-buildable` and (with `--build`)
+`docker compose build` with no deadline, then `up -d`, also with no deadline:
+a first run that downloads or builds images is never killed. The Ready-wait
+timeout is `--timeout` when the flag is passed, otherwise the max
+`startup_timeout` across the resolved stacks (`.altctl.yaml`; `ai`/`recap`
+are 1200s). On timeout or a not-Ready
 service: diagnostic table + `docker compose logs --tail 20` per not-Ready
 service, exit code **5** (timeout) or **3** (compose itself failed). A
 timeout's suggestion also points at `altctl doctor`: the Ready-wait target
@@ -170,11 +174,21 @@ fails `altctl init` and `TestKnownSecretMeta_CoversEveryComposeSecret`.
 | random | writes 32 random bytes, URL-safe base64 | regenerates |
 | operator-provided | empty placeholder, warns until filled | never touches an existing file |
 | ed25519-signing-key / ed25519-verify-key | writes the PKCS#8 private and SPKI public PEM together; one file without the other is an error | never touches an existing pair |
+| vapid-private-key / vapid-public-key | writes a P-256 pair (raw 32-byte scalar, 65-byte uncompressed point, base64url) together; one file without the other is an error | never touches an existing pair |
 | pki-provisioner | never writes; tells the operator to start step-ca and run `pki-agent/scripts/bootstrap-pki-provisioner.sh` | never touches |
 
 Files are 0644 and a newly created `secrets/` is 0750: the canonical store is
 read by the deploy runner over a shared group, and nonroot containers read the
 bind-mounted files.
+
+`init` also creates the quickstart bind-mount directories under `.alt-data/`
+(owned by each container's uid through one throwaway `docker run`, skipped
+when present), and `init --gpu cuda|vulkan` records `ALT_INFERENCE_GPU` in
+`.env`. With `ALT_INFERENCE_GPU=vulkan`, every compose invocation adds
+`compose/compose.llamacpp-vulkan.yaml` after `compose/compose.yaml`.
+`init --open-registration` explicitly writes `KRATOS_REGISTRATION_ENABLED=true`
+and `KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK=session` to `.env` (without it
+both keys remain fail-closed).
 
 ## Backup Profiles
 

@@ -25,13 +25,12 @@ const (
 // instead of a silent no-op.
 var ErrSyncDisabled = errors.New("inoreader sync is disabled by configuration")
 
-// ParseSyncMode maps the INOREADER_SYNC environment value onto a SyncMode. An
-// unset variable keeps the historical behaviour (enabled); switching sync off
-// has to be spelled out, so a missing variable can never be mistaken for a
-// deliberate shutdown. Anything else is an error rather than a guess.
+// ParseSyncMode maps the INOREADER_SYNC environment value onto a SyncMode.
+// Only explicit "enabled" and "disabled" values are accepted; an empty or
+// unknown value fails fast rather than guessing.
 func ParseSyncMode(raw string) (SyncMode, error) {
 	switch SyncMode(raw) {
-	case "", SyncEnabled:
+	case SyncEnabled:
 		return SyncEnabled, nil
 	case SyncDisabled:
 		return SyncDisabled, nil

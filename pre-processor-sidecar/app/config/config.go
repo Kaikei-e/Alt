@@ -13,6 +13,28 @@ import (
 	"time"
 )
 
+// SyncMode specifies whether Inoreader synchronization is active.
+type SyncMode string
+
+const (
+	SyncEnabled  SyncMode = "enabled"
+	SyncDisabled SyncMode = "disabled"
+)
+
+// ParseSyncMode maps INOREADER_SYNC onto a SyncMode. Only explicit "enabled"
+// and "disabled" values are accepted; empty or unknown values fail fast so an
+// unset variable is never mistaken for an intentional setting.
+func ParseSyncMode(raw string) (SyncMode, error) {
+	switch SyncMode(raw) {
+	case SyncEnabled:
+		return SyncEnabled, nil
+	case SyncDisabled:
+		return SyncDisabled, nil
+	default:
+		return "", fmt.Errorf("INOREADER_SYNC must be %q or %q, got %q", SyncEnabled, SyncDisabled, raw)
+	}
+}
+
 // Config holds all configuration for the pre-processor-sidecar service
 type Config struct {
 	// Service configuration
@@ -20,6 +42,9 @@ type Config struct {
 	ServiceVersion string
 	Environment    string
 	LogLevel       string
+
+	// InoreaderSync gates all Inoreader wiring ("enabled" or "disabled").
+	InoreaderSync SyncMode
 
 	// HTTP Server configuration
 	HTTPPort    int
@@ -196,11 +221,21 @@ type ContentConfig struct {
 
 // LoadConfig loads configuration from environment variables
 func LoadConfig() (*Config, error) {
+	rawSyncMode, syncModeSet := os.LookupEnv("INOREADER_SYNC")
+	if !syncModeSet {
+		return nil, fmt.Errorf("configuration validation failed: INOREADER_SYNC is required and must be %q or %q", SyncEnabled, SyncDisabled)
+	}
+	syncMode, err := ParseSyncMode(rawSyncMode)
+	if err != nil {
+		return nil, fmt.Errorf("configuration validation failed: %w", err)
+	}
+
 	cfg := &Config{
 		ServiceName:    getEnvOrDefault("SERVICE_NAME", "pre-processor-sidecar"),
 		ServiceVersion: getEnvOrDefault("SERVICE_VERSION", "1.0.0"),
 		Environment:    getEnvOrDefault("ENVIRONMENT", "development"),
 		LogLevel:       getEnvOrDefault("LOG_LEVEL", "info"),
+		InoreaderSync:  syncMode,
 
 		// TDD Phase 3 - REFACTOR: HTTP Server Configuration
 		HTTPPort:    getEnvOrDefaultInt("HTTP_PORT", 8080),
@@ -357,32 +392,36 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("SERVICE_VERSION is required")
 	}
 
-	// Validate database configuration
-	if c.Database.Password == "" {
-		return fmt.Errorf("PRE_PROCESSOR_SIDECAR_DB_PASSWORD is required")
+	// Validate explicit INOREADER_SYNC mode
+	if _, err := ParseSyncMode(string(c.InoreaderSync)); err != nil {
+		return err
 	}
 
-	// Validate Inoreader configuration
-	if c.Inoreader.ClientID == "" {
-		return fmt.Errorf("INOREADER_CLIENT_ID is required")
-	}
-	if c.Inoreader.ClientSecret == "" {
-		return fmt.Errorf("INOREADER_CLIENT_SECRET is required")
-	}
-	// OAuth2 refresh token now optional - managed by auth-token-manager via OAuth2 Secret
-	// if c.Inoreader.RefreshToken == "" {
-	//     return fmt.Errorf("INOREADER_REFRESH_TOKEN is required")
-	// }
+	if c.InoreaderSync == SyncEnabled {
+		// Validate database configuration
+		if c.Database.Password == "" {
+			return fmt.Errorf("PRE_PROCESSOR_SIDECAR_DB_PASSWORD is required")
+		}
 
-	// Without this, auth-token-manager's fail-closed /api/token check rejects every
-	// request (401), starving the token source silently instead of failing fast here.
-	if c.InternalAuthToken == "" {
-		return fmt.Errorf("INTERNAL_AUTH_TOKEN is required")
-	}
+		// Validate Inoreader configuration
+		if c.Inoreader.ClientID == "" {
+			return fmt.Errorf("INOREADER_CLIENT_ID is required")
+		}
+		if c.Inoreader.ClientSecret == "" {
+			return fmt.Errorf("INOREADER_CLIENT_SECRET is required")
+		}
+		// OAuth2 refresh token now optional - managed by auth-token-manager via OAuth2 Secret
 
-	// Validate proxy configuration
-	if c.Proxy.HTTPSProxy == "" {
-		return fmt.Errorf("HTTPS_PROXY is required for Envoy integration")
+		// Without this, auth-token-manager's fail-closed /api/token check rejects every
+		// request (401), starving the token source silently instead of failing fast here.
+		if c.InternalAuthToken == "" {
+			return fmt.Errorf("INTERNAL_AUTH_TOKEN is required")
+		}
+
+		// Validate proxy configuration
+		if c.Proxy.HTTPSProxy == "" {
+			return fmt.Errorf("HTTPS_PROXY is required for Envoy integration")
+		}
 	}
 
 	// TDD Phase 3 - REFACTOR: Enhanced Validation

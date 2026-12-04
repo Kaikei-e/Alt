@@ -107,7 +107,7 @@ selfservice:
         default_browser_return_url: ${KRATOS_DEFAULT_BROWSER_RETURN_URL}
         password:
           hooks:
-            - hook: show_verification_ui
+            - hook: ${KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK}
 
 log:
   level: info

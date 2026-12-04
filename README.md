@@ -79,39 +79,40 @@ Every screenshot is the real UI rendered with synthetic fixtures and composed in
 
 You need:
 
-- Docker with the Compose v2 plugin
-- Go 1.27 or newer, to build the `altctl` CLI
-- Optional: an NVIDIA GPU for the `ai`, `rag`, `recap` and `tts` stacks
-- On Linux hosts with AppArmor: load the `alt-docker-postgres` profile before the first start, as described in [docs/runbooks/postgres-apparmor.md](docs/runbooks/postgres-apparmor.md)
+- Docker with Compose v5.4 or newer
+- A GPU: an NVIDIA GPU with the NVIDIA Container Toolkit (`--gpu cuda`) or a Vulkan-capable GPU with `/dev/dri` (`--gpu vulkan`)
+- On Linux hosts with AppArmor: load the `alt-docker-postgres` profile once before the first start with `sudo ./scripts/install-apparmor-profile.sh` (see [docs/runbooks/postgres-apparmor.md](docs/runbooks/postgres-apparmor.md))
 
 ```bash
 git clone https://github.com/Kaikei-e/Alt.git && cd Alt
-
-# 1. Build the CLI and put it on your PATH
-(cd altctl && go build -o altctl . && sudo mv altctl /usr/local/bin/)
-
-# 2. Create .env and secrets/ (keeps anything that already exists)
-altctl init
-
-# 3. Start the reader; dependencies such as db and auth start automatically
-altctl up core workers bff
+./quickstart.sh --gpu vulkan   # or --gpu cuda
 ```
+
+The script is idempotent and safe to re-run after any failure. It:
+
+- Checks Docker, Compose (>= 5.4), GPU readiness and AppArmor confinement.
+- Builds `./bin/altctl` inside a container (no host Go toolchain or `sudo` needed).
+- Initializes `.env`, `secrets/` and `.alt-data/` via `./bin/altctl init --gpu <gpu> --open-registration` (enables local registration in `.env`; defaults stay closed).
+- Starts the internal PKI (`step-ca`) and provisions per-service mTLS credentials.
+- Starts Redis Streams and creates the `search-indexer` consumer group.
+- Seeds the local LLM and reranker models into their Docker volumes.
+- Starts the `core`, `workers`, `bff` and `ai` stacks.
 
 Open <http://localhost/> and create an account. To check the stack from a terminal:
 
 ```bash
-altctl status
-curl -fsS http://localhost:8080/readyz     # plecto-proxy (edge)
-curl -fsS http://localhost:9000/v1/health  # alt-backend
-curl -fsS http://localhost:9250/health     # alt-butterfly-facade
-curl -fsS http://localhost:7700/health     # Meilisearch
+./bin/altctl status
+curl -fsS "http://localhost:${PLECTO_ADMIN_HOST_PORT:-8080}/readyz"  # plecto-proxy (edge)
+curl -fsS http://localhost:9000/v1/health                            # alt-backend
+curl -fsS http://localhost:9250/health                               # alt-butterfly-facade
+curl -fsS http://localhost:7700/health                               # Meilisearch
 ```
 
-Add capabilities one stack at a time with `altctl up <stack>`:
+The quick start already runs `ai`. Add more capabilities one stack at a time with `./bin/altctl up <stack>`:
 
 | Stack | Adds | GPU |
 | :--- | :--- | :--- |
-| `ai` | Article summaries: `pre-processor`, `news-creator` and a local Ollama runtime | Yes |
+| `ai` | Article summaries: `pre-processor`, `news-creator` and a local llama-server runtime | Yes |
 | `rag` | Ask Augur: `rag-orchestrator`, pgvector, a local embedder and reranker | Yes |
 | `recap` | 3-Day Recap, Topic Cards, Morning Letter and Themes | Yes |
 | `acolyte` | Acolyte reports (uses the `ai` stack for generation) | No |
@@ -119,7 +120,7 @@ Add capabilities one stack at a time with `altctl up <stack>`:
 | `observability` | Prometheus, Alertmanager, Grafana and cAdvisor | No |
 | `tts` | Japanese text-to-speech for listening to articles | Yes |
 
-`altctl list` shows every stack, `altctl down` stops them, and `altctl down --volumes` also deletes the data. The full CLI is described in [altctl/README.md](altctl/README.md).
+`./bin/altctl list` shows every stack, `./bin/altctl down` stops them, and `./bin/altctl down --volumes` also deletes the data. The full CLI is described in [altctl/README.md](altctl/README.md).
 
 ## How it works
 

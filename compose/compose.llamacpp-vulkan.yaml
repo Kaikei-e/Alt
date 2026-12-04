@@ -1,0 +1,23 @@
+# Opt-in Vulkan Compose overlay switching news-creator-backend from CUDA to Vulkan llama-server (ADR-001070).
+# Runs on any GPU with a Vulkan driver exposed through /dev/dri (AMD, Intel, including integrated GPUs).
+# Usage: docker compose -f compose/compose.yaml -f compose/compose.llamacpp-vulkan.yaml ...
+
+services:
+  news-creator-backend:
+    image: alt-news-creator-backend-llamacpp:vulkan-b12808
+    build: !override
+      context: ../news-creator
+      dockerfile: Dockerfile.llamacpp
+      args:
+        LLAMACPP_FLAVOR: vulkan
+    # Drop the NVIDIA runtime and GPU reservation inherited from compose/ai.yaml.
+    runtime: runc
+    deploy: !override {}
+    devices:
+      - /dev/dri:/dev/dri
+    environment: !override
+      # Same expression as news-creator's LLM_NUM_CTX (LKAL llm_budgets) so the server window and the client budget never diverge.
+      - LLM_NUM_CTX=${LLM_NUM_CTX:-12288}
+      # Same expression as news-creator's concurrency so slots and news-creator concurrency can never diverge.
+      - LLAMA_PARALLEL=${OLLAMA_NUM_PARALLEL:-1}
+      - LLAMA_MODEL_ALIAS=gemma4-e4b-12k

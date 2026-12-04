@@ -13,7 +13,6 @@ DECLARE
     role_list text[] := ARRAY[
         'alt_appuser',
         'alt_db_user',
-        'db_owner',
         'pre_processor_user',
         'pre_processor_sidecar_user',
         'search_indexer_user',

@@ -1,3 +1,5 @@
-.plecto/
-artifacts/
+.plecto/*
+!.plecto/dev-key.pub
+artifacts/*
+!artifacts/stale-chunk-heal/
 target/

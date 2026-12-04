@@ -440,7 +440,10 @@ func TestX509TemplateConstraintsLocalhost(t *testing.T) {
 	executeTemplateCases(t, tests)
 }
 
-func TestBootstrapScript_UsesRestrictivePasswordPermissions(t *testing.T) {
+// The host copy of a provisioner password must be readable by the nonroot
+// containers that bind-mount it, so the guard against other host users is
+// the 0750 secrets directory; only the copy inside step-ca is 0400.
+func TestBootstrapScript_ProvisionerPasswordModes(t *testing.T) {
 	repoRoot, err := findRepoRoot()
 	if err != nil {
 		t.Fatalf("cannot find repo root: %v", err)
@@ -452,10 +455,14 @@ func TestBootstrapScript_UsesRestrictivePasswordPermissions(t *testing.T) {
 		t.Fatalf("cannot read bootstrap script %s: %v", scriptPath, err)
 	}
 	content := string(data)
-	if strings.Contains(content, "chmod 0644") {
-		t.Fatal("bootstrap-pki-provisioner.sh must not use chmod 0644 for provisioner password files")
+	for _, want := range []string{"umask 0022", "chmod 0644 \"$path\"", "chmod 0750 \"$dir\"", "chmod 0750 \"$SECRET_DIR\"", "chmod 400"} {
+		if !strings.Contains(content, want) {
+			t.Fatalf("bootstrap-pki-provisioner.sh must contain %q (0644 host files inside a 0750 directory, 0400 inside step-ca)", want)
+		}
 	}
-	if !strings.Contains(content, "umask 0077") || !strings.Contains(content, "chmod 0600") {
-		t.Fatal("bootstrap-pki-provisioner.sh must use umask 0077 and chmod 0600 for provisioner password files")
+	for _, banned := range []string{"chmod 0755", "chmod 0777", "chmod 0666", "chmod o+", "chmod a+"} {
+		if strings.Contains(content, banned) {
+			t.Fatalf("bootstrap-pki-provisioner.sh must not open secrets to other host users (%q)", banned)
+		}
 	}
 }

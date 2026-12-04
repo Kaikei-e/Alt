@@ -5,14 +5,15 @@
 # Deploy path (c2quay is the ONLY sanctioned deploy path — PM-2026-031
 # forbids bypassing the Pact gate; `altctl deploy` has been removed):
 #   1. git fetch/pull --ff-only
-#   2. docker compose build     (c2quay itself is deliberately build-free,
+#   2. python3 scripts/check-env-overrides.py --env-file .env
+#   3. docker compose build     (c2quay itself is deliberately build-free,
 #                                 pull:never — image builds stay here)
-#   3. c2quay deploy --env production --config c2quay.yml
+#   4. c2quay deploy --env production --config c2quay.yml
 #        -> Pact can-i-deploy gate (all_or_nothing, incl. gate_only services)
 #        -> docker compose up -d --wait --remove-orphans
 #        -> scripts/smoke.sh (deploy.smoke in c2quay.yml)
 #        -> record-deployment for every gated pacticipant
-#   4. deploy-system/smoke-test.sh — supplementary checks c2quay's smoke
+#   5. deploy-system/smoke-test.sh — supplementary checks c2quay's smoke
 #      does not cover (see header comment in that script)
 set -euo pipefail
 
@@ -24,9 +25,11 @@ LOG_FILE="${PROJECT_ROOT}/deploy-system/deploy.log"
 COMPOSE_FILE="${PROJECT_ROOT}/compose/compose.yaml"
 C2QUAY_CONFIG="${PROJECT_ROOT}/c2quay.yml"
 C2QUAY_BIN="${C2QUAY_BIN:-c2quay}"
+ENV_FILE="${ENV_FILE:-${PROJECT_ROOT}/.env}"
 
 log() {
-    local msg="[$(date '+%Y-%m-%d %H:%M:%S')] $1"
+    local msg
+    msg="[$(date '+%Y-%m-%d %H:%M:%S')] $1"
     echo "$msg"
     echo "$msg" >> "$LOG_FILE"
 }
@@ -81,6 +84,12 @@ fi
 
 NEW_HEAD=$(git rev-parse HEAD)
 log "Updated to $(echo "$NEW_HEAD" | head -c 8)"
+
+log "Checking host .env overrides and required keys..."
+if ! python3 "${PROJECT_ROOT}/scripts/check-env-overrides.py" --env-file "$ENV_FILE"; then
+    log "ERROR: host .env check failed (scripts/check-env-overrides.py). Fix .env before deploying."
+    exit 1
+fi
 
 log "Building images..."
 if [ "${#BUILD_ARGS[@]}" -eq 0 ]; then

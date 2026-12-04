@@ -5,7 +5,7 @@ import {
   assertThrows,
 } from "@std/testing/asserts";
 import { stub } from "@std/testing/mock";
-import { DaemonLoop } from "../../../src/handler/daemon.ts";
+import { DaemonLoop, runDisabledDaemon } from "../../../src/handler/daemon.ts";
 import type { RefreshTokenUsecase } from "../../../src/usecase/refresh_token.ts";
 import type { GetTokenUsecase } from "../../../src/usecase/get_token.ts";
 import type { OAuthServer } from "../../../src/handler/oauth_server.ts";
@@ -178,5 +178,20 @@ describe("DaemonLoop", {
       addSigStub.restore();
       removeSigStub.restore();
     }
+  });
+
+  it("runDisabledDaemon stays idle until aborted", async () => {
+    const ac = new AbortController();
+    let settled = false;
+    const done = runDisabledDaemon(ac.signal).then(() => {
+      settled = true;
+    });
+
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assertEquals(settled, false);
+
+    ac.abort();
+    await done;
+    assertEquals(settled, true);
   });
 });

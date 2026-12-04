@@ -88,16 +88,28 @@ func main() {
 		os.Exit(1)
 	}
 
+	// SIGTERM/SIGINT cancel ctx so <-ctx.Done() actually returns on shutdown and
+	// the deferred cleanups (admin server shutdown, scheduler stop, pool close,
+	// token rotation stop) run instead of being killed outright.
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	if cfg.InoreaderSync == config.SyncDisabled {
+		if *oauth2Init {
+			logInoreaderSyncDisabled(cfg, logger)
+			return
+		}
+		if err := runDisabledMode(ctx, cfg, logger); err != nil {
+			logger.Error("Disabled mode failed", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	if *oauth2Init {
 		performOAuth2Initialization(cfg, logger)
 		return
 	}
-
-	// SIGTERM/SIGINT cancel ctx so <-ctx.Done() actually returns on shutdown and
-	// the deferred cleanups in runScheduleMode (admin server shutdown, scheduler
-	// stop, pool close, token rotation stop) run instead of being killed outright.
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
 
 	logger.Info("Pre-processor-sidecar Scheduler starting with Simple Token System",
 		"service", cfg.ServiceName,
@@ -264,8 +276,29 @@ func performOAuth2Initialization(cfg *config.Config, logger *slog.Logger) {
 	// OAuth2 initialization completed
 }
 
+func logInoreaderSyncDisabled(cfg *config.Config, logger *slog.Logger) {
+	logger.Warn("inoreader_sync_disabled",
+		"service", cfg.ServiceName,
+		"reason", "INOREADER_SYNC=disabled",
+		"detail", "Inoreader client, token manager, and scheduler are not wired; staying idle",
+		"how_to_enable", "set INOREADER_SYNC=enabled and provide INOREADER_CLIENT_ID and INOREADER_CLIENT_SECRET",
+	)
+}
+
+// runDisabledMode keeps the process up idle without wiring any Inoreader,
+// token-manager, or database code paths.
+func runDisabledMode(ctx context.Context, cfg *config.Config, logger *slog.Logger) error {
+	logInoreaderSyncDisabled(cfg, logger)
+	<-ctx.Done()
+	return nil
+}
+
 // runScheduleMode は新しい統合トークンシステムでスケジュールモードを実行
 func runScheduleMode(ctx context.Context, cfg *config.Config, logger *slog.Logger, tokenProvider service.TokenProvider, tokenManagerAdapter handler.TokenManager, tokenRepo repository.OAuth2TokenRepository) error {
+	if cfg.InoreaderSync != config.SyncEnabled {
+		panic(fmt.Sprintf("runScheduleMode called with InoreaderSync=%q (must be %q)", cfg.InoreaderSync, config.SyncEnabled))
+	}
+
 	logger.Info("Initializing dual schedule processing system")
 
 	// Wait for Linkerd proxy initialization
@@ -502,15 +535,9 @@ func runScheduleMode(ctx context.Context, cfg *config.Config, logger *slog.Logge
 	// actually runs with, so they are not repeated here.
 	logger.Info("Starting dual schedule processing", "admin_api_address", ":8080")
 
-	syncMode, err := scheduler.ParseSyncMode(os.Getenv("INOREADER_SYNC"))
-	if err != nil {
-		logger.Error("Invalid Inoreader sync configuration", "error", err)
-		os.Exit(1)
-	}
-
-	// Use Default Config (16m fetch, 24h refresh)
+	// Use Default Config (16m fetch, 24h refresh) with explicit SyncEnabled.
 	schedulerConfig := scheduler.DefaultConfig()
-	schedulerConfig.SyncMode = syncMode
+	schedulerConfig.SyncMode = scheduler.SyncEnabled
 	inoreaderScheduler.Start(schedulerConfig)
 
 	// Register shutdown hook for scheduler
