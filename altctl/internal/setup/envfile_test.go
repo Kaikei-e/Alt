@@ -208,3 +208,62 @@ func TestCreateEnvFile_RejectsEscapingExampleSymlink(t *testing.T) {
 	_, statErr := os.Lstat(filepath.Join(proj, ".env"))
 	require.ErrorIs(t, statErr, os.ErrNotExist)
 }
+
+func TestValidateGPU(t *testing.T) {
+	require.NoError(t, ValidateGPU("cuda"))
+	require.NoError(t, ValidateGPU("vulkan"))
+	for _, bad := range []string{"", "rocm", "metal", "CUDA", "VULKAN", "cpu"} {
+		require.Error(t, ValidateGPU(bad), "expected error for %q", bad)
+	}
+}
+
+func TestSetEnvKey_AppendsNewKeyAndPreservesMode0600(t *testing.T) {
+	oldUmask := syscall.Umask(0)
+	t.Cleanup(func() { syscall.Umask(oldUmask) })
+
+	proj := t.TempDir()
+	envPath := filepath.Join(proj, ".env")
+	require.NoError(t, os.WriteFile(envPath, []byte("POSTGRES_DB=alt\n"), fsperm.SecretFile))
+
+	require.NoError(t, SetEnvKey(proj, "ALT_INFERENCE_GPU", "vulkan"))
+
+	got := string(readFileIn(t, proj, ".env"))
+	require.Equal(t, "POSTGRES_DB=alt\nALT_INFERENCE_GPU=vulkan\n", got)
+
+	info, err := os.Lstat(envPath)
+	require.NoError(t, err)
+	require.Equal(t, fsperm.SecretFile, info.Mode().Perm())
+}
+
+func TestSetEnvKey_ReplacesExistingLineAndKeepsMode0600(t *testing.T) {
+	oldUmask := syscall.Umask(0)
+	t.Cleanup(func() { syscall.Umask(oldUmask) })
+
+	proj := t.TempDir()
+	envPath := filepath.Join(proj, ".env")
+	initial := "# header\nALT_INFERENCE_GPU=cuda\nOTHER=1\n"
+	require.NoError(t, os.WriteFile(envPath, []byte(initial), fsperm.GeneratedFile))
+	require.NoError(t, os.Chmod(envPath, fsperm.GeneratedFile))
+
+	require.NoError(t, SetEnvKey(proj, "ALT_INFERENCE_GPU", "vulkan"))
+
+	got := string(readFileIn(t, proj, ".env"))
+	require.Equal(t, "# header\nALT_INFERENCE_GPU=vulkan\nOTHER=1\n", got)
+
+	info, err := os.Lstat(envPath)
+	require.NoError(t, err)
+	require.Equal(t, fsperm.SecretFile, info.Mode().Perm())
+}
+
+func TestSetEnvKey_RejectsSymlink(t *testing.T) {
+	outside := t.TempDir()
+	victim := filepath.Join(outside, "victim.env")
+	require.NoError(t, os.WriteFile(victim, []byte("KEEP=1\n"), fsperm.SecretFile))
+
+	proj := t.TempDir()
+	require.NoError(t, os.Symlink(victim, filepath.Join(proj, ".env")))
+
+	err := SetEnvKey(proj, "ALT_INFERENCE_GPU", "vulkan")
+	require.Error(t, err)
+	require.Equal(t, "KEEP=1\n", string(readFileIn(t, outside, "victim.env")))
+}

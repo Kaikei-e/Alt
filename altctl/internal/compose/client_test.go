@@ -385,3 +385,148 @@ func TestClient_PS_ListsExitedContainers(t *testing.T) {
 		t.Errorf("expected ps argv to include --all (exited one-shots must be listed), got %q", argv)
 	}
 }
+
+func TestClient_Pull_ComposesIgnoreBuildableProfileAndServices(t *testing.T) {
+	fake := &fakeExecutor{}
+	client := NewClientWithExecutor(fake, "/proj", "/proj/compose", nil)
+
+	err := client.Pull(context.Background(), PullOptions{
+		Files:           []string{"compose.yaml"},
+		Services:        []string{"db", "alt-backend"},
+		Profiles:        []string{"perf"},
+		IgnoreBuildable: true,
+	})
+	if err != nil {
+		t.Fatalf("Pull failed: %v", err)
+	}
+
+	got := fake.lastCall()
+	joined := strings.Join(got, " ")
+	for _, want := range []string{
+		"-f " + filepath.Join("/proj/compose", "compose.yaml"),
+		"--profile perf",
+		"pull",
+		"--ignore-buildable",
+		"db alt-backend",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("Pull argv %q missing %q", joined, want)
+		}
+	}
+	profileIdx := indexOfArg(got, "--profile")
+	pullIdx := indexOfArg(got, "pull")
+	if profileIdx == -1 || pullIdx == -1 || profileIdx > pullIdx {
+		t.Errorf("expected --profile before 'pull' subcommand, got argv %v", got)
+	}
+}
+
+func TestBuildFileArgs_VulkanOverlay(t *testing.T) {
+	cases := []struct {
+		name       string
+		envContent string
+		writeEnv   bool
+		files      []string
+		wantFiles  []string
+	}{
+		{
+			name:       "vulkan_appends_overlay_after_compose_yaml",
+			envContent: "POSTGRES_DB=alt\nALT_INFERENCE_GPU=vulkan\n",
+			writeEnv:   true,
+			files:      []string{"compose.yaml"},
+			wantFiles:  []string{"compose.yaml", "compose.llamacpp-vulkan.yaml"},
+		},
+		{
+			name:       "vulkan_inserts_immediately_after_compose_yaml_before_extra_files",
+			envContent: "ALT_INFERENCE_GPU=vulkan\n",
+			writeEnv:   true,
+			files:      []string{"compose.yaml", "load-test.yaml"},
+			wantFiles:  []string{"compose.yaml", "compose.llamacpp-vulkan.yaml", "load-test.yaml"},
+		},
+		{
+			name:       "vulkan_does_not_duplicate_existing_overlay",
+			envContent: "ALT_INFERENCE_GPU=vulkan\n",
+			writeEnv:   true,
+			files:      []string{"compose.yaml", "compose.llamacpp-vulkan.yaml"},
+			wantFiles:  []string{"compose.yaml", "compose.llamacpp-vulkan.yaml"},
+		},
+		{
+			name:       "vulkan_quoted_value_supported",
+			envContent: "ALT_INFERENCE_GPU=\"vulkan\"\n",
+			writeEnv:   true,
+			files:      []string{"compose.yaml"},
+			wantFiles:  []string{"compose.yaml", "compose.llamacpp-vulkan.yaml"},
+		},
+		{
+			name:       "cuda_adds_nothing",
+			envContent: "ALT_INFERENCE_GPU=cuda\n",
+			writeEnv:   true,
+			files:      []string{"compose.yaml"},
+			wantFiles:  []string{"compose.yaml"},
+		},
+		{
+			name:       "unset_adds_nothing",
+			envContent: "POSTGRES_DB=alt\n",
+			writeEnv:   true,
+			files:      []string{"compose.yaml"},
+			wantFiles:  []string{"compose.yaml"},
+		},
+		{
+			name:       "commented_out_vulkan_ignored",
+			envContent: "# ALT_INFERENCE_GPU=vulkan\n",
+			writeEnv:   true,
+			files:      []string{"compose.yaml"},
+			wantFiles:  []string{"compose.yaml"},
+		},
+		{
+			name:       "shell_command_substitution_not_evaluated",
+			envContent: "ALT_INFERENCE_GPU=$(echo vulkan)\n",
+			writeEnv:   true,
+			files:      []string{"compose.yaml"},
+			wantFiles:  []string{"compose.yaml"},
+		},
+		{
+			name:      "no_env_file_adds_nothing",
+			writeEnv:  false,
+			files:     []string{"compose.yaml"},
+			wantFiles: []string{"compose.yaml"},
+		},
+		{
+			name:       "isolated_file_without_compose_yaml_unchanged",
+			envContent: "ALT_INFERENCE_GPU=vulkan\n",
+			writeEnv:   true,
+			files:      []string{"dev.yaml"},
+			wantFiles:  []string{"dev.yaml"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			projectDir := t.TempDir()
+			composeDir := filepath.Join(projectDir, "compose")
+			if err := os.MkdirAll(composeDir, fsperm.PrivateDir); err != nil {
+				t.Fatal(err)
+			}
+			if tc.writeEnv {
+				envFile := filepath.Join(projectDir, ".env")
+				if err := os.WriteFile(envFile, []byte(tc.envContent), fsperm.SecretFile); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			client := NewClient(projectDir, composeDir, slog.Default(), true)
+			got := client.buildFileArgs(tc.files)
+
+			var want []string
+			if tc.writeEnv {
+				want = append(want, "--env-file", filepath.Join(projectDir, ".env"))
+			}
+			for _, f := range tc.wantFiles {
+				want = append(want, "-f", filepath.Join(composeDir, f))
+			}
+
+			if strings.Join(got, "|") != strings.Join(want, "|") {
+				t.Errorf("buildFileArgs(%v) =\n  %v\nwant:\n  %v", tc.files, got, want)
+			}
+		})
+	}
+}

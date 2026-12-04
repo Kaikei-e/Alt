@@ -619,3 +619,51 @@ func writeEnvAndSecrets(t *testing.T, projectDir string) {
 		t.Fatal(err)
 	}
 }
+
+func TestDiagnose_AppendsVulkanOverlayWhenEnvRequestsVulkan(t *testing.T) {
+	reg, dir := buildTestRegistry(t)
+	writeEnvAndSecrets(t, dir)
+	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte("ALT_INFERENCE_GPU=vulkan\n"), fsperm.SecretFile); err != nil {
+		t.Fatal(err)
+	}
+
+	exec := &fakeExecutor{handler: func(cmd string, args []string) ([]byte, error) {
+		switch {
+		case containsAll(args, "info"):
+			return []byte("ok"), nil
+		case containsAll(args, "ps"):
+			return []byte(psLine(t, psEntry{Service: "db", State: "running"}) + "\n" +
+				psLine(t, psEntry{Service: "web", State: "running"})), nil
+		case containsAll(args, "config"):
+			return configJSON(t, map[string]composeServiceConfig{}), nil
+		default:
+			return nil, nil
+		}
+	}}
+
+	_, err := Diagnose(context.Background(), Options{
+		Registry:   reg,
+		Executor:   exec,
+		ProjectDir: dir,
+		ComposeDir: filepath.Join(dir, "compose"),
+	})
+	if err != nil {
+		t.Fatalf("Diagnose failed: %v", err)
+	}
+
+	composeDir := filepath.Join(dir, "compose")
+	wantPair := "-f " + filepath.Join(composeDir, "compose.yaml") + " -f " + filepath.Join(composeDir, "compose.llamacpp-vulkan.yaml")
+	checked := 0
+	for _, call := range exec.calls {
+		joined := strings.Join(call, " ")
+		if strings.Contains(joined, " ps ") || strings.Contains(joined, " config ") {
+			checked++
+			if !strings.Contains(joined, wantPair) {
+				t.Errorf("doctor compose call %q missing %q", joined, wantPair)
+			}
+		}
+	}
+	if checked < 2 {
+		t.Fatalf("expected at least 2 compose calls (ps + config), checked %d: %v", checked, exec.calls)
+	}
+}

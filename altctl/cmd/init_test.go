@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"github.com/alt-project/altctl/internal/config"
 	"github.com/alt-project/altctl/internal/fsperm"
 	"github.com/alt-project/altctl/internal/output"
+	"github.com/alt-project/altctl/internal/setup"
 	"github.com/stretchr/testify/require"
 )
 
@@ -37,6 +39,12 @@ func setupInitTest(t *testing.T) string {
 	// Reset flags to defaults
 	require.NoError(t, initCmd.Flags().Set("force", "false"))
 	require.NoError(t, initCmd.Flags().Set("skip-secrets", "false"))
+	require.NoError(t, initCmd.Flags().Set("gpu", ""))
+	initCmd.Flags().Lookup("gpu").Changed = false
+	require.NoError(t, rootCmd.PersistentFlags().Set("project-dir", ""))
+	t.Cleanup(func() {
+		_ = rootCmd.PersistentFlags().Set("project-dir", "")
+	})
 
 	return tmpDir
 }
@@ -166,4 +174,112 @@ func TestInit_MissingFilesSuggestsPlainInit(t *testing.T) {
 	if err.ExitCode != output.ExitConfigError {
 		t.Errorf("exit code = %d", err.ExitCode)
 	}
+}
+
+func TestInit_GPUFlag_RejectsInvalidValue(t *testing.T) {
+	setupInitTest(t)
+
+	buf := new(bytes.Buffer)
+	rootCmd.SetOut(buf)
+	rootCmd.SetArgs([]string{"init", "--gpu", "rocm", "--dry-run"})
+
+	err := rootCmd.Execute()
+	require.Error(t, err)
+	var cliErr *output.CLIError
+	require.ErrorAs(t, err, &cliErr)
+	require.Equal(t, output.ExitUsageError, cliErr.ExitCode)
+}
+
+type fakeInitRunner struct {
+	calls [][]string
+}
+
+func (f *fakeInitRunner) Run(ctx context.Context, name string, args ...string) error {
+	f.calls = append(f.calls, append([]string{name}, args...))
+	return nil
+}
+
+func installPassingInitSeams(t *testing.T) *fakeInitRunner {
+	t.Helper()
+	origPrereq := checkPrerequisitesFunc
+	checkPrerequisitesFunc = func(ctx context.Context) []setup.CheckResult {
+		return []setup.CheckResult{{Name: "Docker", OK: true, Version: "28.0.0"}}
+	}
+	runner := &fakeInitRunner{}
+	origRunner := newSetupRunner
+	newSetupRunner = func() setup.CommandRunner { return runner }
+	t.Cleanup(func() {
+		checkPrerequisitesFunc = origPrereq
+		newSetupRunner = origRunner
+	})
+	return runner
+}
+
+func TestInit_DryRun_PrintsDataDirsAndGPU(t *testing.T) {
+	tmpDir := setupInitTest(t)
+	runner := installPassingInitSeams(t)
+
+	rootCmd.SetArgs([]string{"init", "--project-dir", tmpDir, "--gpu", "vulkan", "--skip-secrets", "--dry-run"})
+	var err error
+	out := captureStdout(t, func() {
+		err = rootCmd.Execute()
+	})
+	require.NoError(t, err)
+	require.Empty(t, runner.calls)
+
+	for _, want := range []string{
+		"ALT_INFERENCE_GPU=vulkan",
+		".alt-data/clickhouse-backups",
+		".alt-data/knowledge-sovereign-snapshots",
+		".alt-data/tag-generator-onnx",
+	} {
+		require.Contains(t, out, want)
+	}
+	_, statErr := os.Stat(filepath.Join(tmpDir, ".env"))
+	require.ErrorIs(t, statErr, os.ErrNotExist)
+	_, statErr = os.Stat(filepath.Join(tmpDir, ".alt-data"))
+	require.ErrorIs(t, statErr, os.ErrNotExist)
+}
+
+func TestInit_WritesGPUAndCreatesDataDirs(t *testing.T) {
+	tmpDir := setupInitTest(t)
+	dryRun = false
+	runner := installPassingInitSeams(t)
+
+	rootCmd.SetArgs([]string{"init", "--project-dir", tmpDir, "--gpu", "vulkan", "--skip-secrets"})
+	var err error
+	captureStdout(t, func() {
+		err = rootCmd.Execute()
+	})
+	require.NoError(t, err)
+
+	envContent := string(readFileIn(t, tmpDir, ".env"))
+	require.Contains(t, envContent, "ALT_INFERENCE_GPU=vulkan\n")
+	info, statErr := os.Lstat(filepath.Join(tmpDir, ".env"))
+	require.NoError(t, statErr)
+	require.Equal(t, fsperm.SecretFile, info.Mode().Perm())
+
+	require.Len(t, runner.calls, 1)
+	argv := strings.Join(runner.calls[0], " ")
+	require.Contains(t, argv, "docker run --rm -v "+filepath.Join(tmpDir, ".alt-data")+":/d alpine:3.21 sh -c ")
+	require.Contains(t, argv, "chown 101:101 /d/clickhouse-backups")
+	require.Contains(t, argv, "chown 65532:65532 /d/knowledge-sovereign-snapshots")
+	require.Contains(t, argv, "chown 1000:1000 /d/tag-generator-onnx")
+}
+
+func TestInit_WithoutGPU_LeavesKeyAlone(t *testing.T) {
+	tmpDir := setupInitTest(t)
+	dryRun = false
+	_ = installPassingInitSeams(t)
+
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, ".env"), []byte("ALT_INFERENCE_GPU=vulkan\n"), fsperm.SecretFile))
+
+	rootCmd.SetArgs([]string{"init", "--project-dir", tmpDir, "--skip-secrets"})
+	var err error
+	captureStdout(t, func() {
+		err = rootCmd.Execute()
+	})
+	require.NoError(t, err)
+
+	require.Equal(t, "ALT_INFERENCE_GPU=vulkan\n", string(readFileIn(t, tmpDir, ".env")))
 }
