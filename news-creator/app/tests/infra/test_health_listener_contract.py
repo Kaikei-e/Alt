@@ -72,7 +72,7 @@ def test_deep_health_never_returns_429_and_exports_app_metrics() -> None:
     mock.list_models = AsyncMock(return_value=[{"name": "gemma4-e4b-q4km"}])
     mock.queue_status.return_value = {}
     app = FastAPI()
-    app.include_router(create_health_router(mock))
+    app.include_router(create_health_router(mock, is_ready=lambda: True))
     client = TestClient(app)
     statuses = [client.get("/health/deep").status_code for _ in range(12)]
     assert HTTPStatus.TOO_MANY_REQUESTS not in statuses

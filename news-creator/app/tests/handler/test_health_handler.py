@@ -34,7 +34,7 @@ def mock_ollama_gateway() -> Mock:
 def client(mock_ollama_gateway: Mock) -> TestClient:
     """Create a test client with the health router."""
     app = FastAPI()
-    app.include_router(create_health_router(mock_ollama_gateway))
+    app.include_router(create_health_router(mock_ollama_gateway, is_ready=lambda: True))
     return TestClient(app)
 
 
@@ -77,7 +77,7 @@ async def test_cheap_health_is_timing_independent_of_hung_upstream(
 
     mock_ollama_gateway.list_models.side_effect = hang
     app = FastAPI()
-    app.include_router(create_health_router(mock_ollama_gateway))
+    app.include_router(create_health_router(mock_ollama_gateway, is_ready=lambda: True))
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as ac:
         try:
@@ -207,7 +207,7 @@ async def test_deep_health_singleflight_under_concurrent_requests(
 
     mock_ollama_gateway.list_models.side_effect = slow_list
     app = FastAPI()
-    app.include_router(create_health_router(mock_ollama_gateway))
+    app.include_router(create_health_router(mock_ollama_gateway, is_ready=lambda: True))
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as ac:
         first = asyncio.create_task(ac.get("/health/deep"))
@@ -221,3 +221,65 @@ async def test_deep_health_singleflight_under_concurrent_requests(
     assert all(r.json()["status"] == "pass" for r in responses)
     assert cached.status_code == HTTPStatus.OK
     assert cached.json()["cached"] is True
+
+
+def test_deep_health_returns_503_not_ready_before_initialization_completes(
+    mock_ollama_gateway: Mock,
+) -> None:
+    """Before lifespan initialization finishes, /health/deep returns 503 with not_ready."""
+    mock_ollama_gateway.list_models.return_value = [{"name": "gemma4-e4b-q4km"}]
+    app = FastAPI()
+    app.include_router(
+        create_health_router(mock_ollama_gateway, is_ready=lambda: False)
+    )
+    client = TestClient(app)
+
+    response = client.get("/health/deep")
+
+    assert response.status_code == HTTPStatus.SERVICE_UNAVAILABLE
+    data = response.json()
+    assert data["status"] == "fail"
+    assert data["service"] == "news-creator"
+    assert data["cached"] is False
+    assert data["checks"] == [
+        {
+            "name": "startup",
+            "status": "fail",
+            "critical": True,
+            "latency_ms": 0,
+            "reason": "not_ready",
+        }
+    ]
+    mock_ollama_gateway.list_models.assert_not_called()
+
+
+def test_deep_health_transitions_from_not_ready_to_pass_without_stale_cache(
+    mock_ollama_gateway: Mock,
+) -> None:
+    """Flipping readiness from False to True immediately serves 200 without a cached 503."""
+    mock_ollama_gateway.list_models.return_value = [{"name": "gemma4-e4b-q4km"}]
+    ready = False
+    app = FastAPI()
+    app.include_router(
+        create_health_router(mock_ollama_gateway, is_ready=lambda: ready)
+    )
+    client = TestClient(app)
+
+    before = client.get("/health/deep")
+    assert before.status_code == HTTPStatus.SERVICE_UNAVAILABLE
+    assert before.json()["checks"][0]["reason"] == "not_ready"
+    mock_ollama_gateway.list_models.assert_not_called()
+
+    ready = True
+    after = client.get("/health/deep")
+    assert after.status_code == HTTPStatus.OK
+    assert after.json()["status"] == "pass"
+    mock_ollama_gateway.list_models.assert_called_once()
+
+
+def test_create_health_router_requires_explicit_is_ready(
+    mock_ollama_gateway: Mock,
+) -> None:
+    """create_health_router must not have a silent always-ready default."""
+    with pytest.raises(TypeError, match="is_ready"):
+        create_health_router(mock_ollama_gateway)  # type: ignore[call-arg]
