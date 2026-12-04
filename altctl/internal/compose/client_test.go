@@ -530,3 +530,50 @@ func TestBuildFileArgs_VulkanOverlay(t *testing.T) {
 		})
 	}
 }
+
+func TestClient_ConfigJSON_IncludesFilesAndProfiles(t *testing.T) {
+	projectDir := t.TempDir()
+	composeDir := filepath.Join(projectDir, "compose")
+	if err := os.MkdirAll(composeDir, fsperm.PrivateDir); err != nil {
+		t.Fatal(err)
+	}
+
+	fake := &fakeExecutor{output: []byte(`{"name":"alt","services":{}}`)}
+	client := NewClientWithExecutor(fake, projectDir, composeDir, slog.Default())
+
+	out, err := client.ConfigJSON(context.Background(), []string{"compose.yaml"}, []string{"perf"})
+	if err != nil {
+		t.Fatalf("ConfigJSON failed: %v", err)
+	}
+	if string(out) != `{"name":"alt","services":{}}` {
+		t.Fatalf("unexpected output: %q", string(out))
+	}
+	argv := strings.Join(fake.lastCall(), " ")
+	for _, want := range []string{
+		"docker compose",
+		"-f " + filepath.Join(composeDir, "compose.yaml"),
+		"--profile perf",
+		"config --format json",
+	} {
+		if !strings.Contains(argv, want) {
+			t.Errorf("argv %q missing %q", argv, want)
+		}
+	}
+}
+
+func TestClient_ProjectPublishedPorts_FiltersByProjectLabel(t *testing.T) {
+	fake := &fakeExecutor{output: []byte("127.0.0.1:8080->8080/tcp\n")}
+	client := NewClientWithExecutor(fake, t.TempDir(), t.TempDir(), slog.Default())
+
+	out, err := client.ProjectPublishedPorts(context.Background(), "alt")
+	if err != nil {
+		t.Fatalf("ProjectPublishedPorts failed: %v", err)
+	}
+	if string(out) != "127.0.0.1:8080->8080/tcp\n" {
+		t.Fatalf("unexpected output: %q", string(out))
+	}
+	want := "docker ps --filter label=com.docker.compose.project=alt --format {{.Ports}}"
+	if got := strings.Join(fake.lastCall(), " "); got != want {
+		t.Errorf("argv = %q, want %q", got, want)
+	}
+}

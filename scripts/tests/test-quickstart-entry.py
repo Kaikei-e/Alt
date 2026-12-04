@@ -11,6 +11,7 @@ Run:
 
 from __future__ import annotations
 
+import asyncio
 import os
 import pathlib
 import re
@@ -27,6 +28,9 @@ safe_log.reset()
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 EXIT_USAGE = 2
 MIN_STEP_COUNT = 7
+PULL_MAX_ATTEMPTS = 3
+PULL_EXPECTED_WAITS = ["10", "30"]
+BASH_BIN = "/bin/bash"
 
 QUICKSTART = ROOT / "quickstart.sh"
 README = ROOT / "README.md"
@@ -316,6 +320,257 @@ check(
     "${PLECTO_ADMIN_HOST_PORT:-8080}" in readme_qs
     and "http://localhost:8080/readyz" not in readme_qs,
 )
+
+sys.stdout.write("news-creator pull bounded retry and dry-run isolation\n")
+
+
+async def _exec_bash_script(
+    script_body: str, cwd: pathlib.Path, env: dict[str, str]
+) -> tuple[int, str, str]:
+    proc = await asyncio.create_subprocess_exec(
+        BASH_BIN,
+        "-euo",
+        "pipefail",
+        "-c",
+        script_body,
+        cwd=str(cwd),
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+        env=env,
+    )
+    stdout_bytes, stderr_bytes = await proc.communicate()
+    return (
+        proc.returncode if proc.returncode is not None else -1,
+        stdout_bytes.decode("utf-8"),
+        stderr_bytes.decode("utf-8"),
+    )
+
+
+def _setup_pull_stubs(
+    tmp: pathlib.Path, fail_pull_count: int
+) -> tuple[pathlib.Path, pathlib.Path, pathlib.Path, pathlib.Path]:
+    bin_dir = tmp / "bin"
+    bin_dir.mkdir()
+    scripts_dir = tmp / "scripts"
+    scripts_dir.mkdir()
+
+    docker_log = tmp / "docker.log"
+    sleep_log = tmp / "sleep.log"
+    pull_counter = tmp / "pull-count"
+    reranker_marker = tmp / "reranker-ran"
+
+    stub_docker = bin_dir / "docker"
+    stub_docker.write_text(
+        "#!/bin/sh\n"
+        f'printf "%s\\0" "$@" >> "{docker_log}"\n'
+        f'printf "\\n" >> "{docker_log}"\n'
+        'case " $* " in\n'
+        '  *" pull news-creator "*)\n'
+        f'    count=0; [ -f "{pull_counter}" ] && count="$(cat "{pull_counter}")"\n'
+        "    count=$((count + 1))\n"
+        f'    printf "%s" "$count" > "{pull_counter}"\n'
+        f'    if [ "$count" -le {fail_pull_count} ]; then\n'
+        '      echo "failed to copy: read: network is unreachable" >&2\n'
+        "      exit 1\n"
+        "    fi\n"
+        "    exit 0\n"
+        "    ;;\n"
+        '  *" --images news-creator "*)\n'
+        '    echo "ghcr.io/kaikei-e/alt-news-creator:main"\n'
+        "    exit 0\n"
+        "    ;;\n"
+        "esac\n"
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    stub_docker.chmod(0o755)
+
+    stub_sleep = bin_dir / "sleep"
+    stub_sleep.write_text(
+        f'#!/bin/sh\nprintf "%s\\n" "$1" >> "{sleep_log}"\nexit 0\n',
+        encoding="utf-8",
+    )
+    stub_sleep.chmod(0o755)
+
+    stub_llama = scripts_dir / "seed-llamacpp-models.sh"
+    stub_llama.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    stub_llama.chmod(0o755)
+
+    stub_reranker = scripts_dir / "seed-reranker-model.sh"
+    stub_reranker.write_text(
+        f'#!/bin/sh\ntouch "{reranker_marker}"\nexit 0\n',
+        encoding="utf-8",
+    )
+    stub_reranker.chmod(0o755)
+
+    return bin_dir, docker_log, sleep_log, reranker_marker
+
+
+def _run_seed_models_with_stubs(
+    *, fail_pull_count: int, dry_run: bool = False
+) -> tuple[int, str, str, list[list[str]], list[str], bool]:
+    fn_names = (
+        "print_cmd",
+        "run_cmd",
+        "run_cmd_with_retry",
+        "resolve_news_creator_image",
+        "seed_models",
+    )
+    extracted = "\n".join(
+        body for name in fn_names if (body := extract_shell_function(qs_text, name))
+    )
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp = pathlib.Path(tmpdir)
+        bin_dir, docker_log, sleep_log, reranker_marker = _setup_pull_stubs(tmp, fail_pull_count)
+
+        env = dict(os.environ)
+        env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
+        dry_val = "1" if dry_run else "0"
+        harness = f'PROJECT="alt"\nDRY_RUN={dry_val}\n{extracted}\nseed_models\n'
+        rc, stdout, stderr = asyncio.run(_exec_bash_script(harness, tmp, env))
+
+        docker_calls: list[list[str]] = []
+        if docker_log.is_file():
+            for raw_line in docker_log.read_bytes().splitlines():
+                parts = [p.decode("utf-8") for p in raw_line.split(b"\x00") if p]
+                if parts:
+                    docker_calls.append(parts)
+        sleep_calls = (
+            [line for line in sleep_log.read_text(encoding="utf-8").splitlines() if line]
+            if sleep_log.is_file()
+            else []
+        )
+        return rc, stdout, stderr, docker_calls, sleep_calls, reranker_marker.exists()
+
+
+if qs_exists:
+    rc_ok, _out_ok, err_ok, calls_ok, sleeps_ok, reranker_ok = _run_seed_models_with_stubs(
+        fail_pull_count=2
+    )
+    pull_calls_ok = [c for c in calls_ok if c[-2:] == ["pull", "news-creator"]]
+    check(
+        "news-creator pull recovers after 2 transient failures (3rd attempt succeeds)",
+        rc_ok == 0 and len(pull_calls_ok) == PULL_MAX_ATTEMPTS and reranker_ok,
+    )
+    check(
+        "news-creator pull waits 10s then 30s between attempts",
+        sleeps_ok == PULL_EXPECTED_WAITS,
+    )
+    check(
+        "news-creator pull prints each failed attempt to stderr",
+        "1/3" in err_ok and "2/3" in err_ok,
+    )
+
+    rc_first, _out_first, _err_first, calls_first, sleeps_first, reranker_first = (
+        _run_seed_models_with_stubs(fail_pull_count=0)
+    )
+    pull_calls_first = [c for c in calls_first if c[-2:] == ["pull", "news-creator"]]
+    check(
+        "news-creator pull succeeding on attempt 1 makes 1 pull call and 0 sleeps",
+        rc_first == 0 and len(pull_calls_first) == 1 and sleeps_first == [] and reranker_first,
+    )
+
+    rc_fail, _out_fail, err_fail, calls_fail, sleeps_fail, reranker_fail = (
+        _run_seed_models_with_stubs(fail_pull_count=PULL_MAX_ATTEMPTS)
+    )
+    pull_calls_fail = [c for c in calls_fail if c[-2:] == ["pull", "news-creator"]]
+    check(
+        "news-creator pull failing all 3 attempts exits non-zero after 10s and 30s waits",
+        rc_fail != 0
+        and len(pull_calls_fail) == PULL_MAX_ATTEMPTS
+        and sleeps_fail == PULL_EXPECTED_WAITS
+        and not reranker_fail,
+    )
+    check(
+        "final pull failure reports attempt count on stderr",
+        "3" in err_fail and "1/3" in err_fail and "2/3" in err_fail,
+    )
+
+    rc_dry, out_dry, _err_dry, calls_dry, sleeps_dry, reranker_dry = _run_seed_models_with_stubs(
+        fail_pull_count=PULL_MAX_ATTEMPTS, dry_run=True
+    )
+    check(
+        "dry-run seed_models prints pull once with zero docker or sleep calls",
+        rc_dry == 0
+        and calls_dry == []
+        and sleeps_dry == []
+        and not reranker_dry
+        and out_dry.count("pull news-creator") == 1,
+    )
+else:
+    for _ in range(7):
+        check("pull retry check skipped (quickstart.sh missing)", False)
+
+sys.stdout.write("ready summary effective PLECTO_ADMIN_HOST_PORT and README note\n")
+
+if qs_exists:
+    summary_fns = "\n".join(
+        body
+        for name in ("effective_plecto_admin_port", "print_ready_summary")
+        if (body := extract_shell_function(qs_text, name))
+    )
+    check(
+        "print_ready_summary helper is defined in quickstart.sh",
+        bool(extract_shell_function(qs_text, "print_ready_summary")),
+    )
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp = pathlib.Path(tmpdir)
+        clean_env = {k: v for k, v in os.environ.items() if k != "PLECTO_ADMIN_HOST_PORT"}
+
+        # Case 1: .env sets PLECTO_ADMIN_HOST_PORT=18080 -> prints concrete 18080 URL
+        (tmp / ".env").write_text(
+            "POSTGRES_DB=alt\nPLECTO_ADMIN_HOST_PORT=18080\n",
+            encoding="utf-8",
+        )
+        rc_set, out_set, _ = asyncio.run(
+            _exec_bash_script(f"{summary_fns}\nprint_ready_summary\n", tmp, clean_env)
+        )
+        check(
+            "print_ready_summary prints effective port 18080 from .env",
+            rc_set == 0
+            and "http://localhost:18080/readyz" in out_set
+            and "${PLECTO_ADMIN_HOST_PORT:-8080}" not in out_set,
+        )
+
+        # Case 2: .env lacks PLECTO_ADMIN_HOST_PORT -> falls back to default expression
+        (tmp / ".env").write_text("POSTGRES_DB=alt\n", encoding="utf-8")
+        rc_unset, out_unset, _ = asyncio.run(
+            _exec_bash_script(f"{summary_fns}\nprint_ready_summary\n", tmp, clean_env)
+        )
+        check(
+            "print_ready_summary falls back when .env omits PLECTO_ADMIN_HOST_PORT",
+            rc_unset == 0
+            and "${PLECTO_ADMIN_HOST_PORT:-8080}" in out_unset
+            and "/readyz" in out_unset,
+        )
+
+        # Case 3: process environment overrides .env
+        (tmp / ".env").write_text(
+            "POSTGRES_DB=alt\nPLECTO_ADMIN_HOST_PORT=18080\n",
+            encoding="utf-8",
+        )
+        override_env = dict(clean_env)
+        override_env["PLECTO_ADMIN_HOST_PORT"] = "19090"
+        rc_env, out_env, _ = asyncio.run(
+            _exec_bash_script(f"{summary_fns}\nprint_ready_summary\n", tmp, override_env)
+        )
+        check(
+            "print_ready_summary prefers process env PLECTO_ADMIN_HOST_PORT over .env",
+            rc_env == 0 and "http://localhost:19090/readyz" in out_env and "18080" not in out_env,
+        )
+
+    check(
+        "README quickstart verify section notes init may choose another admin port in .env",
+        "8080" in readme_qs
+        and "altctl init" in readme_qs
+        and ".env" in readme_qs
+        and "PLECTO_ADMIN_HOST_PORT" in readme_qs
+        and ("another" in readme_qs.lower() or "free port" in readme_qs.lower()),
+    )
+else:
+    for _ in range(5):
+        check("ready summary check skipped (quickstart.sh missing)", False)
 
 sys.stdout.write(f"\n{safe_log.PASS} passed, {safe_log.FAIL} failed\n")
 sys.exit(1 if safe_log.FAIL else 0)

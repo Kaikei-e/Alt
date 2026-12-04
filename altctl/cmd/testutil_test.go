@@ -83,19 +83,31 @@ func testConfig(t *testing.T, defaultStacks []string) *config.Config {
 // the previous tests, which only ever checked "did rootCmd.Execute() return
 // an error" under --dry-run/--dry-run's log-text path.
 type fakeComposeExecutor struct {
-	calls [][]string
-	ctxs  []context.Context
+	calls           [][]string
+	ctxs            []context.Context
+	runFn           func(ctx context.Context, cmd string, args []string) error
+	runWithOutputFn func(ctx context.Context, cmd string, args []string) ([]byte, error)
 }
 
 func (f *fakeComposeExecutor) Run(ctx context.Context, cmd string, args []string) error {
 	f.calls = append(f.calls, append([]string{cmd}, args...))
 	f.ctxs = append(f.ctxs, ctx)
+	if f.runFn != nil {
+		return f.runFn(ctx, cmd, args)
+	}
 	return nil
 }
 
 func (f *fakeComposeExecutor) RunWithOutput(ctx context.Context, cmd string, args []string) ([]byte, error) {
 	f.calls = append(f.calls, append([]string{cmd}, args...))
 	f.ctxs = append(f.ctxs, ctx)
+	if f.runWithOutputFn != nil {
+		return f.runWithOutputFn(ctx, cmd, args)
+	}
+	// Provide a valid empty compose config so unrelated `altctl up` tests pass port preflight.
+	if strings.Contains(strings.Join(args, " "), "config --format json") {
+		return []byte(`{"name":"alt","services":{}}`), nil
+	}
 	return nil, nil
 }
 
