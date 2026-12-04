@@ -258,5 +258,94 @@ for template in (".env.template", ".env.example", "compose/.env.example"):
         lambda values=values: not [key for key in required_env if key not in values],
     )
 
+sys.stdout.write("news-creator-backend runs llama-server by default; Ollama is an opt-in overlay\n")
+inference = services["news-creator-backend"]
+inference_env = env_map(inference)
+check(
+    "news-creator-backend builds the CUDA llama-server image",
+    lambda: (
+        inference["build"]["dockerfile"] == "Dockerfile.llamacpp"
+        and inference["build"]["args"]["LLAMACPP_FLAVOR"] == "cuda"
+    ),
+)
+check(
+    "news-creator-backend keeps the GPU runtime and reservation",
+    lambda: (
+        inference.get("runtime") == "nvidia"
+        and inference["deploy"]["resources"]["reservations"]["devices"][0]["driver"] == "nvidia"
+    ),
+)
+check(
+    "news-creator-backend serves the llama-server model volume, not the Ollama one",
+    lambda: inference["volumes"] == ["news_creator_llamacpp_models:/models"],
+)
+check(
+    "news-creator-backend has no Ollama chown hook",
+    lambda: not inference.get("pre_start"),
+)
+check(
+    "news-creator-backend health is llama-server's /health",
+    lambda: "http://localhost:11435/health" in inference["healthcheck"]["test"],
+)
+check(
+    "llama-server context, slots and alias come from the same knobs news-creator uses",
+    lambda: (
+        inference_env.get("LLM_NUM_CTX") == env_map(services["news-creator"]).get("LLM_NUM_CTX")
+        and inference_env.get("LLAMA_PARALLEL") == env_map(services["news-creator"]).get("OLLAMA_NUM_PARALLEL")
+        and inference_env.get("LLAMA_MODEL_ALIAS") == env_map(services["news-creator"]).get("LLM_MODEL")
+    ),
+)
+check(
+    "no Ollama setting is left on the llama-server container",
+    lambda: not [k for k in inference_env if k.startswith("OLLAMA_")],
+)
+check(
+    "the CUDA llama-server overlay is gone now that it is the default",
+    lambda: not (ROOT / "compose" / "compose.llamacpp-cuda.yaml").exists(),
+)
+
+ollama_overlay_path = ROOT / "compose" / "compose.ollama.yaml"
+check("compose/compose.ollama.yaml exists", ollama_overlay_path.is_file)
+if ollama_overlay_path.is_file():
+    ollama_overlay = load_yaml(ollama_overlay_path)["services"]
+    ollama_backend = ollama_overlay.get("news-creator-backend", {})
+    check(
+        "the Ollama overlay builds the Ollama image",
+        lambda: ollama_backend["build"]["dockerfile"] == "Dockerfile.backend",
+    )
+    check(
+        "the Ollama overlay restores the Ollama model volume and its chown hook",
+        lambda: (
+            ollama_backend["volumes"] == ["news_creator_models:/home/ollama-user/.ollama"]
+            and "chown -R 2000:2000 /home/ollama-user/.ollama" in " ".join(ollama_backend["pre_start"][0]["command"])
+        ),
+    )
+    check(
+        "the Ollama overlay restores Ollama's health endpoint",
+        lambda: "http://localhost:11435/api/tags" in ollama_backend["healthcheck"]["test"],
+    )
+    check(
+        "the Ollama overlay serves on the port generation-proxy targets",
+        lambda: env_map(ollama_backend).get("OLLAMA_HOST") == "0.0.0.0:11435",
+    )
+    check(
+        "the Ollama overlay switches news-creator's driver to ollama",
+        lambda: env_map(ollama_overlay["news-creator"]).get("LLM_BACKEND") == "ollama",
+    )
+
+lkal_text = (ROOT / "deploy" / "desired-env.lkal").read_text(encoding="utf-8")
+check(
+    "deploy/desired-env.lkal declares NEWS_CREATOR_LLM_BACKEND = llamacpp",
+    lambda: re.search(r'^\s*NEWS_CREATOR_LLM_BACKEND\s*=\s*"llamacpp"\s*$', lkal_text, re.M) is not None,
+)
+for template in (".env.template", ".env.example"):
+    check(
+        f"{template} declares NEWS_CREATOR_LLM_BACKEND=llamacpp",
+        lambda template=template: (
+            overrides.parse_env_file((ROOT / template).read_text(encoding="utf-8")).get("NEWS_CREATOR_LLM_BACKEND")
+            == "llamacpp"
+        ),
+    )
+
 sys.stdout.write(f"\n{RESULTS.passed} passed, {RESULTS.failed} failed\n")
 sys.exit(1 if RESULTS.failed else 0)
