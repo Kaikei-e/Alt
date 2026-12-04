@@ -168,7 +168,8 @@ describe("main.ts child-process boot behavior", {
     "LOG_INCLUDE_TIMESTAMP,LOG_INCLUDE_STACK_TRACE,OAUTH_BIND_HOST," +
     // Health usecase reads these for environment_ready check (legitimate deps):
     "INOREADER_CLIENT_ID,INOREADER_CLIENT_SECRET,INOREADER_REDIRECT_URI," +
-    "INOREADER_CLIENT_ID_FILE,INOREADER_CLIENT_SECRET_FILE,INTERNAL_AUTH_TOKEN,INTERNAL_AUTH_TOKEN_FILE";
+    "INOREADER_CLIENT_ID_FILE,INOREADER_CLIENT_SECRET_FILE,INOREADER_SYNC," +
+    "INTERNAL_AUTH_TOKEN,INTERNAL_AUTH_TOKEN_FILE";
 
   it("health with OTEL_ENABLED=true and no RASK: exits 0 or 1, never permission crash", async () => {
     const dir = await Deno.makeTempDir({ dir: "/tmp" });
@@ -190,6 +191,7 @@ describe("main.ts child-process boot behavior", {
           TOKEN_STORAGE_PATH: file,
           LOG_LEVEL: "ERROR",
           CONNECTIVITY_CHECK: "false",
+          INOREADER_SYNC: "enabled",
           INOREADER_CLIENT_ID: "test-client-id",
           INOREADER_CLIENT_SECRET: "test-client-secret",
           INOREADER_REDIRECT_URI: "http://localhost:9201/callback",
@@ -244,6 +246,7 @@ describe("main.ts child-process boot behavior", {
           OTEL_ENABLED: "true",
           OTEL_EXPORTER_OTLP_ENDPOINT: `http://127.0.0.1:${port}`,
           TOKEN_STORAGE_PATH: file,
+          INOREADER_SYNC: "enabled",
           INOREADER_CLIENT_ID: "test-client-id",
           INOREADER_CLIENT_SECRET: "test-client-secret",
           INOREADER_REDIRECT_URI: "http://localhost:9201/callback",
@@ -265,6 +268,186 @@ describe("main.ts child-process boot behavior", {
       console.log(`daemon absent RASK: exit=${code}, outbound=0 ✓`);
     } finally {
       await captureServer.shutdown();
+      await Deno.remove(dir, { recursive: true });
+    }
+  });
+
+  it("health with INOREADER_SYNC=disabled and no credentials exits 0", async () => {
+    const dir = await Deno.makeTempDir({ dir: "/tmp" });
+    const file = dir + "/oauth2_token.env";
+
+    try {
+      const { code, stdout, stderr } = await childRun(
+        [
+          `--allow-env=${ALL_CONFIG_ENVS}`,
+          `--allow-read=${dir}`,
+          `--allow-write=${dir}`,
+        ],
+        ["health"],
+        {
+          OTEL_ENABLED: "false",
+          TOKEN_STORAGE_PATH: file,
+          LOG_LEVEL: "INFO",
+          INOREADER_SYNC: "disabled",
+        },
+      );
+
+      assertEquals(code, 0, `expected exit 0, stderr: ${stderr}`);
+      assertStringIncludes(stdout, "disabled");
+    } finally {
+      await Deno.remove(dir, { recursive: true });
+    }
+  });
+
+  it("health with unset INOREADER_SYNC exits non-zero", async () => {
+    const dir = await Deno.makeTempDir({ dir: "/tmp" });
+    const file = dir + "/oauth2_token.env";
+
+    try {
+      const { code } = await childRun(
+        [
+          `--allow-env=${ALL_CONFIG_ENVS}`,
+          `--allow-read=${dir}`,
+          `--allow-write=${dir}`,
+        ],
+        ["health"],
+        {
+          OTEL_ENABLED: "false",
+          TOKEN_STORAGE_PATH: file,
+          LOG_LEVEL: "ERROR",
+        },
+      );
+
+      assertEquals(code, 1);
+    } finally {
+      await Deno.remove(dir, { recursive: true });
+    }
+  });
+
+  it("daemon with unset or invalid INOREADER_SYNC fails fast non-zero", async () => {
+    const dir = await Deno.makeTempDir({ dir: "/tmp" });
+    const file = dir + "/oauth2_token.env";
+
+    try {
+      const envs: Array<Record<string, string>> = [
+        {
+          OTEL_ENABLED: "false",
+          TOKEN_STORAGE_PATH: file,
+          LOG_LEVEL: "ERROR",
+          INOREADER_CLIENT_ID: "test-client-id-12345",
+          INOREADER_CLIENT_SECRET: "test-client-secret-12345",
+        },
+        {
+          OTEL_ENABLED: "false",
+          TOKEN_STORAGE_PATH: file,
+          LOG_LEVEL: "ERROR",
+          INOREADER_SYNC: "invalid",
+          INOREADER_CLIENT_ID: "test-client-id-12345",
+          INOREADER_CLIENT_SECRET: "test-client-secret-12345",
+        },
+      ];
+      for (const env of envs) {
+        const { code } = await childRun(
+          [
+            `--allow-env=${ALL_CONFIG_ENVS}`,
+            `--allow-read=${dir}`,
+            `--allow-write=${dir}`,
+          ],
+          ["daemon"],
+          env,
+        );
+        assertEquals(code, 1);
+      }
+    } finally {
+      await Deno.remove(dir, { recursive: true });
+    }
+  });
+
+  it("daemon with INOREADER_SYNC=disabled logs inoreader_sync_disabled, stays up idle with no credentials or net, and exits cleanly on SIGTERM", async () => {
+    const dir = await Deno.makeTempDir({ dir: "/tmp" });
+    const file = dir + "/oauth2_token.env";
+
+    try {
+      const cmd = new Deno.Command("deno", {
+        args: [
+          "run",
+          "--cached-only",
+          "--no-prompt",
+          `--allow-env=${ALL_CONFIG_ENVS}`,
+          `--allow-read=${dir}`,
+          `--allow-write=${dir}`,
+          // Intentionally NO --allow-net: disabled mode must make zero network calls
+          MAIN,
+          "daemon",
+        ],
+        env: {
+          OTEL_ENABLED: "false",
+          TOKEN_STORAGE_PATH: file,
+          LOG_LEVEL: "INFO",
+          INOREADER_SYNC: "disabled",
+        },
+        stdout: "piped",
+        stderr: "piped",
+      });
+
+      const child = cmd.spawn();
+      // Give the process time to boot and stay idle without exiting prematurely.
+      const raced = await Promise.race([
+        child.status.then((s) => ({ exited: true as const, code: s.code })),
+        new Promise<{ exited: false }>((resolve) =>
+          setTimeout(() => resolve({ exited: false }), 600)
+        ),
+      ]);
+      assertEquals(raced.exited, false, "disabled daemon exited prematurely");
+
+      child.kill("SIGTERM");
+      const out = await child.output();
+      const stdout = new TextDecoder().decode(out.stdout);
+      const stderr = new TextDecoder().decode(out.stderr);
+
+      assertEquals(
+        out.code,
+        0,
+        `expected exit 0 on SIGTERM, stderr: ${stderr}`,
+      );
+      const startupLines = stdout
+        .trim()
+        .split("\n")
+        .filter((line) => line.includes("inoreader_sync_disabled"));
+      assertEquals(
+        startupLines.length,
+        1,
+        `expected 1 startup line, got: ${stdout}`,
+      );
+      const parsed = JSON.parse(startupLines[0]!);
+      assertEquals(parsed.msg, "inoreader_sync_disabled");
+      assertEquals(parsed.level, "warn");
+    } finally {
+      await Deno.remove(dir, { recursive: true });
+    }
+  });
+
+  it("refresh command fails fast when INOREADER_SYNC=disabled", async () => {
+    const dir = await Deno.makeTempDir({ dir: "/tmp" });
+    const file = dir + "/oauth2_token.env";
+
+    try {
+      const { code } = await childRun(
+        [
+          `--allow-env=${ALL_CONFIG_ENVS}`,
+          `--allow-read=${dir}`,
+          `--allow-write=${dir}`,
+        ],
+        ["refresh"],
+        {
+          OTEL_ENABLED: "false",
+          TOKEN_STORAGE_PATH: file,
+          LOG_LEVEL: "ERROR",
+          INOREADER_SYNC: "disabled",
+        },
+      );
+      assertEquals(code, 1);
+    } finally {
       await Deno.remove(dir, { recursive: true });
     }
   });

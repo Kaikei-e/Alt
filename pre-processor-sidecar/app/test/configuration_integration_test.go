@@ -14,6 +14,7 @@ import (
 // TestConfigurationIntegration tests the complete configuration management system
 func TestConfigurationIntegration(t *testing.T) {
 	testEnvVars := map[string]string{
+		"INOREADER_SYNC":                    "enabled",
 		"SERVICE_NAME":                      "pre-processor-sidecar",
 		"SERVICE_VERSION":                   "2.0.0",
 		"ENVIRONMENT":                       "production",
@@ -147,6 +148,7 @@ func TestConfigurationValidationEdgeCases(t *testing.T) {
 			cfg := &config.Config{
 				ServiceName:    "test-service",
 				ServiceVersion: "1.0.0",
+				InoreaderSync:  config.SyncEnabled,
 				HTTPPort:       8080,
 				HTTPClient: config.HTTPClientConfig{
 					Timeout: 30 * time.Second,

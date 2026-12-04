@@ -22,4 +22,15 @@ describe("container permission flags", () => {
       assertEquals(permission(entrypoint, flag), permission(start, flag));
     });
   }
+
+  it("permits INOREADER_SYNC in both ENTRYPOINT and start task", () => {
+    assertEquals(
+      permission(entrypoint, "allow-env").includes("INOREADER_SYNC"),
+      true,
+    );
+    assertEquals(
+      permission(start, "allow-env").includes("INOREADER_SYNC"),
+      true,
+    );
+  });
 });

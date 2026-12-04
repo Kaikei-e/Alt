@@ -250,3 +250,75 @@ func TestPerformHealthCheckCommand(t *testing.T) {
 	assert.Contains(t, result, "status")
 	assert.Contains(t, result, "timestamp")
 }
+
+func TestHealthCheckService_DisabledModeHealthyWithoutCredentials(t *testing.T) {
+	t.Setenv("INOREADER_CLIENT_ID", "")
+	t.Setenv("INOREADER_CLIENT_SECRET", "")
+	require.NoError(t, os.Unsetenv("INOREADER_CLIENT_ID"))
+	require.NoError(t, os.Unsetenv("INOREADER_CLIENT_SECRET"))
+
+	cfg := &config.Config{
+		InoreaderSync: config.SyncDisabled,
+		Database: config.DatabaseConfig{
+			Host: "pre-processor-db",
+			Port: "5432",
+		},
+	}
+
+	healthService := NewHealthCheckServiceWithConfig(cfg)
+	result := healthService.PerformHealthCheck(context.Background())
+
+	assert.Equal(t, "healthy", result["status"])
+	assert.Equal(t, "disabled", result["inoreader_sync"])
+	assert.Equal(t, "disabled", result["monitoring_status"])
+	assert.NotContains(t, result, "error_details")
+}
+
+func TestPerformComprehensiveHealthCheck_DisabledWithEmptySecretFiles(t *testing.T) {
+	dir := t.TempDir()
+	emptyID := dir + "/inoreader_client_id"
+	emptySecret := dir + "/inoreader_client_secret"
+	require.NoError(t, os.WriteFile(emptyID, []byte(""), 0o600))
+	require.NoError(t, os.WriteFile(emptySecret, []byte(""), 0o600))
+
+	t.Setenv("INOREADER_SYNC", "disabled")
+	t.Setenv("INOREADER_CLIENT_ID_FILE", emptyID)
+	t.Setenv("INOREADER_CLIENT_SECRET_FILE", emptySecret)
+	t.Setenv("INOREADER_CLIENT_ID", "")
+	t.Setenv("INOREADER_CLIENT_SECRET", "")
+	require.NoError(t, os.Unsetenv("INOREADER_CLIENT_ID"))
+	require.NoError(t, os.Unsetenv("INOREADER_CLIENT_SECRET"))
+	t.Setenv("PRE_PROCESSOR_SIDECAR_DB_PASSWORD", "test-db-pass")
+	t.Setenv("INTERNAL_AUTH_TOKEN", "test-internal-token")
+
+	result := performComprehensiveHealthCheck()
+
+	assert.Equal(t, "healthy", result["status"])
+	assert.Equal(t, "disabled", result["inoreader_sync"])
+	assert.NotContains(t, result, "error_details")
+}
+
+func TestPerformComprehensiveHealthCheck_UnsetSyncModeUnhealthy(t *testing.T) {
+	t.Setenv("INOREADER_SYNC", "placeholder")
+	require.NoError(t, os.Unsetenv("INOREADER_SYNC"))
+
+	result := performComprehensiveHealthCheck()
+
+	assert.Equal(t, "unhealthy", result["status"])
+	assert.Contains(t, result["error"], "INOREADER_SYNC")
+}
+
+func TestPerformComprehensiveHealthCheck_EnabledMissingCredentialsUnhealthy(t *testing.T) {
+	t.Setenv("INOREADER_SYNC", "enabled")
+	t.Setenv("INOREADER_CLIENT_ID", "")
+	t.Setenv("INOREADER_CLIENT_SECRET", "")
+	require.NoError(t, os.Unsetenv("INOREADER_CLIENT_ID"))
+	require.NoError(t, os.Unsetenv("INOREADER_CLIENT_SECRET"))
+	t.Setenv("PRE_PROCESSOR_SIDECAR_DB_PASSWORD", "test-db-pass")
+	t.Setenv("INTERNAL_AUTH_TOKEN", "test-internal-token")
+
+	result := performComprehensiveHealthCheck()
+
+	assert.Equal(t, "unhealthy", result["status"])
+	assert.Contains(t, result["error"], "INOREADER_CLIENT_ID")
+}

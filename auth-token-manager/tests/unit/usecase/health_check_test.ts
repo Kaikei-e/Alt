@@ -26,6 +26,7 @@ describe(
 
     beforeEach(() => {
       originalEnv = {
+        INOREADER_SYNC: Deno.env.get("INOREADER_SYNC"),
         INOREADER_CLIENT_ID: Deno.env.get("INOREADER_CLIENT_ID"),
         INOREADER_CLIENT_SECRET: Deno.env.get("INOREADER_CLIENT_SECRET"),
       };
@@ -42,6 +43,7 @@ describe(
     });
 
     it("should return healthy when all checks pass", async () => {
+      Deno.env.set("INOREADER_SYNC", "enabled");
       Deno.env.set("INOREADER_CLIENT_ID", "test-client-id-12345");
       Deno.env.set("INOREADER_CLIENT_SECRET", "test-client-secret-12345");
 
@@ -59,11 +61,52 @@ describe(
       const result = await usecase.execute();
 
       assertEquals(result.status, "healthy");
+      assertEquals(result.inoreader_sync, "enabled");
       assertEquals(result.passing, 5);
       assertEquals(result.total, 5);
     });
 
+    it("should return healthy-but-disabled when INOREADER_SYNC=disabled without credentials or storage", async () => {
+      Deno.env.set("INOREADER_SYNC", "disabled");
+      Deno.env.delete("INOREADER_CLIENT_ID");
+      Deno.env.delete("INOREADER_CLIENT_SECRET");
+
+      let storageCalled = false;
+      const secretManager: SecretManager = {
+        getTokenSecret: () => {
+          storageCalled = true;
+          return Promise.reject(
+            new Error("must not touch storage when disabled"),
+          );
+        },
+        updateTokenSecret: () => Promise.resolve(),
+        checkSecretExists: () => Promise.resolve(false),
+      };
+
+      const usecase = new HealthCheckUsecase(secretManager);
+      const result = await usecase.execute();
+
+      assertEquals(result.status, "healthy");
+      assertEquals(result.inoreader_sync, "disabled");
+      assertEquals(result.checks.config_valid, true);
+      assertEquals(storageCalled, false);
+    });
+
+    it("should return unhealthy when INOREADER_SYNC is unset or invalid", async () => {
+      Deno.env.delete("INOREADER_SYNC");
+      Deno.env.set("INOREADER_CLIENT_ID", "test-client-id-12345");
+      Deno.env.set("INOREADER_CLIENT_SECRET", "test-client-secret-12345");
+
+      const secretManager = createMockSecretManager(null);
+      const usecase = new HealthCheckUsecase(secretManager);
+      assertEquals((await usecase.execute()).status, "unhealthy");
+
+      Deno.env.set("INOREADER_SYNC", "off");
+      assertEquals((await usecase.execute()).status, "unhealthy");
+    });
+
     it("should return unhealthy when no tokens exist", async () => {
+      Deno.env.set("INOREADER_SYNC", "enabled");
       Deno.env.delete("INOREADER_CLIENT_ID");
       Deno.env.delete("INOREADER_CLIENT_SECRET");
 
@@ -75,6 +118,7 @@ describe(
     });
 
     it("should return degraded when storage is accessible but token is expiring", async () => {
+      Deno.env.set("INOREADER_SYNC", "enabled");
       Deno.env.set("INOREADER_CLIENT_ID", "test-client-id-12345");
       Deno.env.set("INOREADER_CLIENT_SECRET", "test-client-secret-12345");
 
@@ -96,6 +140,7 @@ describe(
     });
 
     it("should handle storage errors gracefully", async () => {
+      Deno.env.set("INOREADER_SYNC", "enabled");
       Deno.env.set("INOREADER_CLIENT_ID", "test-client-id-12345");
       Deno.env.set("INOREADER_CLIENT_SECRET", "test-client-secret-12345");
 

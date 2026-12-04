@@ -14,7 +14,7 @@ func TestParseSyncMode(t *testing.T) {
 		want    SyncMode
 		wantErr bool
 	}{
-		{name: "unset keeps the historical enabled behaviour", raw: "", want: SyncEnabled},
+		{name: "empty value fails fast rather than inferring enabled", raw: "", wantErr: true},
 		{name: "explicit enabled", raw: "enabled", want: SyncEnabled},
 		{name: "explicit disabled", raw: "disabled", want: SyncDisabled},
 		{name: "a boolean-ish value is rejected rather than guessed", raw: "false", wantErr: true},

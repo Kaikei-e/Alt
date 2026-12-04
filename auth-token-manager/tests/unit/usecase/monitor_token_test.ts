@@ -22,9 +22,11 @@ describe("MonitorTokenUsecase", {
 
   beforeEach(() => {
     originalEnv = {
+      INOREADER_SYNC: Deno.env.get("INOREADER_SYNC"),
       INOREADER_CLIENT_ID: Deno.env.get("INOREADER_CLIENT_ID"),
       INOREADER_CLIENT_SECRET: Deno.env.get("INOREADER_CLIENT_SECRET"),
     };
+    Deno.env.set("INOREADER_SYNC", "enabled");
     Deno.env.set("INOREADER_CLIENT_ID", "test-client-id-12345");
     Deno.env.set("INOREADER_CLIENT_SECRET", "test-client-secret-12345");
   });
