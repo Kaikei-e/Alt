@@ -266,7 +266,7 @@ def test_downloads_verifies_and_execs_expected_argv(harness: EntrypointHarness) 
     _assert_flag_pair(argv, "--flash-attn", "on")
     _assert_flag_pair(argv, "-ngl", "all")
     _assert_flag_pair(argv, "--cache-ram", "2048")
-    _assert_flag_pair(argv, "--reasoning", "off")
+    _assert_flag_pair(argv, "--reasoning", "on")
     assert "--jinja" in argv
     assert "--metrics" in argv
     _assert_flag_pair(argv, "--host", EXPECTED_BIND_HOST)
@@ -333,7 +333,7 @@ def test_fixed_constants_ignore_env_overrides(harness: EntrypointHarness) -> Non
             "LLAMA_ARG_CACHE_RAM": "0",
             "LLAMA_SPEC_TYPE": "none",
             "LLAMA_SPEC_DRAFT_N_MAX": "2",
-            "LLAMA_REASONING": "on",
+            "LLAMA_REASONING": "off",
             "LLAMA_HOST": "localhost",
             "LLAMA_PORT": "12345",
             "LLAMACPP_MODEL_DIR": "/nonexistent-override",
@@ -357,7 +357,7 @@ def test_fixed_constants_ignore_env_overrides(harness: EntrypointHarness) -> Non
     _assert_flag_pair(argv, "--cache-ram", "2048")
     _assert_flag_pair(argv, "--spec-type", "draft-mtp")
     _assert_flag_pair(argv, "--spec-draft-n-max", "4")
-    _assert_flag_pair(argv, "--reasoning", "off")
+    _assert_flag_pair(argv, "--reasoning", "on")
     _assert_flag_pair(argv, "--host", EXPECTED_BIND_HOST)
     _assert_flag_pair(argv, "--port", "11435")
 

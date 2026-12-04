@@ -64,7 +64,7 @@ SKIP_FRAGMENTS = {
 
 # Long-running services that stay host-local builds on purpose.
 BUILD_ONLY_ALLOWLIST: dict[str, str] = {
-    "news-creator-backend": "Ollama GPU runtime; model weights live in a host volume",
+    "news-creator-backend": "llama-server GPU runtime; model weights live in a host volume",
     "knowledge-embedder-local": "Ollama embedding runtime; model weights live in a host volume",
     "rerank-local": "ONNX reranker; the quantized model is produced into a host volume at first boot",
     "rag-db": "stateful PostgreSQL extended with pgvector",

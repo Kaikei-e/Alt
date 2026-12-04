@@ -32,6 +32,8 @@ logger = logging.getLogger(__name__)
 _APP_TARGET = "main:app"
 DEFAULT_HOST = "0.0.0.0"  # nosec B104  # noqa: S104 - container server intentionally binds all interfaces
 DEFAULT_PORT = 11434
+# Same exit code uvicorn.run uses when startup fails, so the restart policy retries.
+_STARTUP_FAILURE = 3
 
 
 def serve_app(
@@ -102,8 +104,19 @@ async def _serve_dual(cfg: _DualServeConfig) -> None:
         inbound_listener_timeouts().response_header_timeout,
     )
     reload_task = asyncio.create_task(watch_inbound_cert_rotation(cfg.reloader))
+    mtls_task = asyncio.create_task(mtls.serve())
     try:
-        await asyncio.gather(plain.serve(), mtls.serve())
+        await plain.serve()
+        if not plain.started:
+            # The lifespan (upstream check, DI) runs only on the plaintext listener. Serving
+            # :9443 without it would leave a half-initialised process that never restarts.
+            logger.error(
+                "plaintext listener failed startup; stopping the mTLS listener and exiting"
+            )
+            mtls.should_exit = True
+            await mtls_task
+            raise SystemExit(_STARTUP_FAILURE)
+        await mtls_task
     finally:
         reload_task.cancel()
         with contextlib.suppress(asyncio.CancelledError):

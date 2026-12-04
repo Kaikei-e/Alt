@@ -101,7 +101,8 @@ fi
 TOTAL_CTX_SIZE=$((LLM_NUM_CTX * LLAMA_PARALLEL))
 
 # Fixed flags match the production Ollama baseline: f16 KV, flash-attn on, batch and ubatch 1024,
-# draft-mtp n-max 4 (ADR-000981), and host-RAM slot cache capped at 2048 MiB.
+# draft-mtp n-max 4 (ADR-000981), host-RAM slot cache capped at 2048 MiB, and --reasoning on so
+# thinking follows each request and defaults on, matching Ollama for Gemma 4.
 argv=(
   "$LLAMA_SERVER_BIN"
   --model "$GGUF_FILE"
@@ -119,7 +120,7 @@ argv=(
   --flash-attn on
   -ngl all
   --cache-ram 2048
-  --reasoning off
+  --reasoning on
   --jinja
   --metrics
   --host 0.0.0.0

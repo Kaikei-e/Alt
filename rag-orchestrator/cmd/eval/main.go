@@ -7,6 +7,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -22,6 +23,7 @@ import (
 	augurv2 "alt/gen/proto/alt/augur/v2"
 	"alt/gen/proto/alt/augur/v2/augurv2connect"
 	"rag-orchestrator/eval"
+	"rag-orchestrator/internal/fsperm"
 )
 
 // evalUserID is the synthetic caller identity for eval runs against
@@ -56,6 +58,7 @@ type options struct {
 	goldenPath       string
 	addr             string
 	reportPath       string
+	dumpResultsPath  string
 	baselinePath     string
 	diffPath         string
 	generate         bool
@@ -110,6 +113,8 @@ func parseFlags() options {
 	flag.StringVar(&opts.addr, "addr", "", "Augur address; defaults to the profile's augur_addr")
 	flag.StringVar(&opts.reportPath, "report", "",
 		"write the JSON report here; empty prints only, because a report over the real corpus carries article titles and answers")
+	flag.StringVar(&opts.dumpResultsPath, "dump-results", "",
+		"write per-case stream-chat results as JSON here; empty writes nothing")
 	flag.StringVar(&opts.baselinePath, "baseline", "", "report to diff this run against")
 	flag.StringVar(&opts.diffPath, "diff", "", "write the A/B diff JSON here")
 	flag.BoolVar(&opts.generate, "generate", false, "mine the live corpus into a local golden case file instead of running the eval")
@@ -180,17 +185,19 @@ func runStreamChat(opts options, logger *slog.Logger) error {
 	client := augurv2connect.NewAugurServiceClient(&http.Client{}, profile.AugurAddr)
 
 	results := make(map[string]eval.EvalResult, len(cases))
+	runs := make([]caseRun, 0, len(cases))
 	for _, gc := range cases {
-		result := runCase(client, gc, userID, backendToken, logger)
-		results[gc.ID] = result
+		cr := runCase(client, gc, userID, backendToken, logger)
+		results[gc.ID] = cr.result
+		runs = append(runs, cr)
 
 		logger.Info("case_completed",
 			"case_id", gc.ID,
 			"category", gc.Category,
-			"fallback", result.IsFallback,
-			"fallback_reason", result.FallbackReason,
-			"answer_runes", result.AnswerLength,
-			"citations", result.CitationCount)
+			"fallback", cr.result.IsFallback,
+			"fallback_reason", cr.result.FallbackReason,
+			"answer_runes", cr.result.AnswerLength,
+			"citations", cr.result.CitationCount)
 	}
 
 	report := eval.RunOfflineEval(cases, results)
@@ -202,6 +209,14 @@ func runStreamChat(opts options, logger *slog.Logger) error {
 			return err
 		}
 		logger.Info("report_saved", "path", opts.reportPath)
+	}
+
+	if opts.dumpResultsPath != "" {
+		dumped := buildDumpedCases(cases, runs, report.Verdicts)
+		if err := saveDumpResults(dumped, opts.dumpResultsPath); err != nil {
+			return err
+		}
+		logger.Info("results_dumped", "path", opts.dumpResultsPath, "cases", len(dumped))
 	}
 
 	if opts.baselinePath != "" {
@@ -222,7 +237,92 @@ func runStreamChat(opts options, logger *slog.Logger) error {
 	return nil
 }
 
-func runCase(client augurv2connect.AugurServiceClient, gc eval.GoldenCase, userID, backendToken string, logger *slog.Logger) eval.EvalResult {
+type caseRun struct {
+	result      eval.EvalResult
+	wallSeconds float64
+	ttftSeconds *float64
+	errMsg      string
+}
+
+type dumpedCitation struct {
+	Index     int    `json:"index"`
+	ArticleID string `json:"article_id"`
+}
+
+type dumpedCase struct {
+	CaseID              string           `json:"case_id"`
+	Category            string           `json:"category"`
+	Query               string           `json:"query"`
+	Answer              string           `json:"answer"`
+	Citations           []dumpedCitation `json:"citations"`
+	RetrievedArticleIDs []string         `json:"retrieved_article_ids"`
+	IntentClassified    string           `json:"intent_classified"`
+	Fallback            bool             `json:"fallback"`
+	Passed              bool             `json:"passed"`
+	FailureReasons      []string         `json:"failure_reasons"`
+	WallSeconds         float64          `json:"wall_seconds"`
+	TTFTSeconds         *float64         `json:"ttft_seconds"`
+	Error               string           `json:"error"`
+}
+
+func buildDumpedCases(cases []eval.GoldenCase, runs []caseRun, verdicts []eval.CaseVerdict) []dumpedCase {
+	out := make([]dumpedCase, 0, len(cases))
+	for i, gc := range cases {
+		cr := runs[i]
+		citations := make([]dumpedCitation, 0, len(cr.result.CitedArticleIDs))
+		for idx, articleID := range cr.result.CitedArticleIDs {
+			citations = append(citations, dumpedCitation{
+				Index:     idx + 1,
+				ArticleID: articleID,
+			})
+		}
+		retrieved := cr.result.RetrievedArticleIDs
+		if retrieved == nil {
+			retrieved = []string{}
+		}
+		var (
+			passed   bool
+			failures = []string{}
+		)
+		if i < len(verdicts) {
+			passed = verdicts[i].Passed
+			if verdicts[i].Failures != nil {
+				failures = verdicts[i].Failures
+			}
+		}
+		out = append(out, dumpedCase{
+			CaseID:              gc.ID,
+			Category:            gc.Category,
+			Query:               gc.Query,
+			Answer:              cr.result.Answer,
+			Citations:           citations,
+			RetrievedArticleIDs: retrieved,
+			IntentClassified:    cr.result.IntentClassified,
+			Fallback:            cr.result.IsFallback,
+			Passed:              passed,
+			FailureReasons:      failures,
+			WallSeconds:         cr.wallSeconds,
+			TTFTSeconds:         cr.ttftSeconds,
+			Error:               cr.errMsg,
+		})
+	}
+	return out
+}
+
+func saveDumpResults(cases []dumpedCase, path string) error {
+	data, err := json.MarshalIndent(cases, "", "  ")
+	if err != nil {
+		return fmt.Errorf("marshal dumped results: %w", err)
+	}
+	// Per-case dumps over the real corpus carry queries and generated answers,
+	// so they are written owner-only.
+	if err := os.WriteFile(path, append(data, '\n'), fsperm.SecretFile); err != nil {
+		return fmt.Errorf("write dumped results %s: %w", path, err)
+	}
+	return nil
+}
+
+func runCase(client augurv2connect.AugurServiceClient, gc eval.GoldenCase, userID, backendToken string, logger *slog.Logger) caseRun {
 	result := eval.EvalResult{CaseID: gc.ID}
 
 	ctx, cancel := context.WithTimeout(context.Background(), caseTimeout)
@@ -259,11 +359,17 @@ func runCase(client augurv2connect.AugurServiceClient, gc eval.GoldenCase, userI
 		req.Header().Set("X-Alt-Backend-Token", backendToken)
 	}
 
+	start := time.Now()
 	stream, err := client.StreamChat(ctx, req)
 	if err != nil {
+		errMsg := redactSecrets(fmt.Sprintf("stream error: %v", err), backendToken)
 		result.IsFallback = true
-		result.FallbackReason = fmt.Sprintf("stream error: %v", err)
-		return result
+		result.FallbackReason = errMsg
+		return caseRun{
+			result:      result,
+			wallSeconds: time.Since(start).Seconds(),
+			errMsg:      errMsg,
+		}
 	}
 	defer func() {
 		if closeErr := stream.Close(); closeErr != nil {
@@ -271,13 +377,22 @@ func runCase(client augurv2connect.AugurServiceClient, gc eval.GoldenCase, userI
 		}
 	}()
 
-	var fullAnswer string
+	var (
+		fullAnswer  string
+		ttftSeconds *float64
+		errMsg      string
+	)
 	for stream.Receive() {
 		resp := stream.Msg()
 		switch resp.GetKind() {
 		case "delta":
 			delta := resp.GetDelta()
 			if delta != "" {
+				// Record TTFT on the first non-empty content delta; thinking events do not count.
+				if ttftSeconds == nil {
+					v := time.Since(start).Seconds()
+					ttftSeconds = &v
+				}
 				fullAnswer += delta
 			}
 		case "done":
@@ -310,6 +425,7 @@ func runCase(client augurv2connect.AugurServiceClient, gc eval.GoldenCase, userI
 			if msg != "" {
 				result.IsFallback = true
 				result.FallbackReason = msg
+				errMsg = redactSecrets(msg, backendToken)
 			}
 		case "clarification":
 			result.ClarificationAsked = true
@@ -317,9 +433,13 @@ func runCase(client augurv2connect.AugurServiceClient, gc eval.GoldenCase, userI
 	}
 
 	if err := stream.Err(); err != nil && !errors.Is(err, context.Canceled) {
+		readErr := redactSecrets(fmt.Sprintf("stream read: %v", err), backendToken)
 		if !result.IsFallback {
 			result.IsFallback = true
-			result.FallbackReason = fmt.Sprintf("stream read: %v", err)
+			result.FallbackReason = readErr
+		}
+		if errMsg == "" {
+			errMsg = readErr
 		}
 	}
 
@@ -331,5 +451,10 @@ func runCase(client augurv2connect.AugurServiceClient, gc eval.GoldenCase, userI
 	// in-process PipelineAdapter rather than this replay path.
 	result.PreRerankArticleIDs = nil
 
-	return result
+	return caseRun{
+		result:      result,
+		wallSeconds: time.Since(start).Seconds(),
+		ttftSeconds: ttftSeconds,
+		errMsg:      errMsg,
+	}
 }

@@ -201,15 +201,19 @@ legacy = {
 legacy_found = audit.audit_migrated_chown_hooks(legacy)
 check(
     "sibling init service is a violation",
-    any("news-creator-volume-init" in v and "sibling" in v for v in legacy_found),
+    any("knowledge-embedder-local-volume-init" in v and "sibling" in v for v in legacy_found),
 )
 check(
     "missing pre_start on the consumer is a violation",
-    any("news-creator-backend" in v and "pre_start" in v for v in legacy_found),
+    any("knowledge-embedder-local" in v and "pre_start" in v for v in legacy_found),
 )
 check(
     "stale depends_on the init service is a violation",
-    any("depends_on" in v and "news-creator-volume-init" in v for v in legacy_found),
+    any("depends_on" in v and "knowledge-embedder-local-volume-init" in v for v in legacy_found),
+)
+check(
+    "news-creator-backend runs llama-server by default, so its Ollama chown hook lives in the Ollama overlay",
+    "news-creator-backend" not in audit.MIGRATED_CHOWN_HOOKS,
 )
 
 sys.stdout.write("production pin\n")

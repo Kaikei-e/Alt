@@ -258,5 +258,145 @@ for template in (".env.template", ".env.example", "compose/.env.example"):
         lambda values=values: not [key for key in required_env if key not in values],
     )
 
+sys.stdout.write("news-creator-backend runs llama-server by default; Ollama is an opt-in overlay\n")
+inference = services["news-creator-backend"]
+inference_env = env_map(inference)
+check(
+    "news-creator-backend builds the CUDA llama-server image",
+    lambda: (
+        inference["build"]["dockerfile"] == "Dockerfile.llamacpp"
+        and inference["build"]["args"]["LLAMACPP_FLAVOR"] == "cuda"
+    ),
+)
+check(
+    "news-creator-backend keeps the GPU runtime and reservation",
+    lambda: (
+        inference.get("runtime") == "nvidia"
+        and inference["deploy"]["resources"]["reservations"]["devices"][0]["driver"] == "nvidia"
+    ),
+)
+check(
+    "news-creator-backend serves the llama-server model volume, not the Ollama one",
+    lambda: inference["volumes"] == ["news_creator_llamacpp_models:/models"],
+)
+check(
+    "news-creator-backend has no Ollama chown hook",
+    lambda: not inference.get("pre_start"),
+)
+check(
+    "news-creator-backend health is llama-server's /health",
+    lambda: "http://localhost:11435/health" in inference["healthcheck"]["test"],
+)
+check(
+    "llama-server context, slots and alias come from the same knobs news-creator uses",
+    lambda: (
+        inference_env.get("LLM_NUM_CTX") == env_map(services["news-creator"]).get("LLM_NUM_CTX")
+        and inference_env.get("LLAMA_PARALLEL")
+        == env_map(services["news-creator"]).get("OLLAMA_NUM_PARALLEL")
+        and inference_env.get("LLAMA_MODEL_ALIAS")
+        == env_map(services["news-creator"]).get("LLM_MODEL")
+    ),
+)
+check(
+    "no Ollama setting is left on the llama-server container",
+    lambda: not [k for k in inference_env if k.startswith("OLLAMA_")],
+)
+check(
+    "news-creator-backend does not receive the host .env (llama-server needs only its own settings)",
+    lambda: not inference.get("env_file"),
+)
+check(
+    "news-creator's driver is pinned to llamacpp in the same render that picks the container kind",
+    lambda: env_map(services["news-creator"]).get("LLM_BACKEND") == "llamacpp",
+)
+check(
+    "production compose no longer reads NEWS_CREATOR_LLM_BACKEND from the host env",
+    lambda: "NEWS_CREATOR_LLM_BACKEND" not in compose_text,
+)
+check(
+    "the CUDA llama-server overlay is gone now that it is the default",
+    lambda: not (ROOT / "compose" / "compose.llamacpp-cuda.yaml").exists(),
+)
+
+ollama_overlay_path = ROOT / "compose" / "compose.ollama.yaml"
+check("compose/compose.ollama.yaml exists", ollama_overlay_path.is_file)
+if ollama_overlay_path.is_file():
+    ollama_overlay = load_yaml(ollama_overlay_path)["services"]
+    ollama_backend = ollama_overlay.get("news-creator-backend", {})
+    check(
+        "the Ollama overlay builds the Ollama image",
+        lambda: ollama_backend["build"]["dockerfile"] == "Dockerfile.backend",
+    )
+    check(
+        "the Ollama overlay restores the Ollama model volume and its chown hook",
+        lambda: (
+            ollama_backend["volumes"] == ["news_creator_models:/home/ollama-user/.ollama"]
+            and "chown -R 2000:2000 /home/ollama-user/.ollama"
+            in " ".join(ollama_backend["pre_start"][0]["command"])
+        ),
+    )
+    check(
+        "the Ollama overlay restores Ollama's health endpoint",
+        lambda: "http://localhost:11435/api/tags" in ollama_backend["healthcheck"]["test"],
+    )
+    check(
+        "the Ollama overlay serves on the port generation-proxy targets",
+        lambda: env_map(ollama_backend).get("OLLAMA_HOST") == "0.0.0.0:11435",
+    )
+    check(
+        "the Ollama overlay switches news-creator's driver to ollama",
+        lambda: env_map(ollama_overlay["news-creator"]).get("LLM_BACKEND") == "ollama",
+    )
+
+lkal_text = (ROOT / "deploy" / "desired-env.lkal").read_text(encoding="utf-8")
+check(
+    "deploy/desired-env.lkal no longer declares NEWS_CREATOR_LLM_BACKEND",
+    lambda: "NEWS_CREATOR_LLM_BACKEND" not in lkal_text,
+)
+check(
+    "deploy/host-prereqs.yaml no longer requires NEWS_CREATOR_LLM_BACKEND",
+    lambda: "NEWS_CREATOR_LLM_BACKEND" not in required_env,
+)
+check(
+    "deploy/host-prereqs.yaml retires NEWS_CREATOR_LLM_BACKEND so a leftover host value is flagged",
+    lambda: "NEWS_CREATOR_LLM_BACKEND" in rules.retired_keys(),
+)
+for template in (".env.template", ".env.example"):
+    check(
+        f"{template} no longer declares NEWS_CREATOR_LLM_BACKEND",
+        lambda template=template: (
+            "NEWS_CREATOR_LLM_BACKEND"
+            not in overrides.parse_env_file((ROOT / template).read_text(encoding="utf-8"))
+        ),
+    )
+
+sys.stdout.write("llama-server model volume is seeded from outside the internal network\n")
+seed_script = ROOT / "scripts" / "seed-llamacpp-models.sh"
+entrypoint_text = (ROOT / "news-creator" / "entrypoint-llamacpp.sh").read_text(encoding="utf-8")
+
+
+# Two GGUF URLs (model and MTP draft) and their two sha256 values.
+PINNED_MODEL_REFS = 4
+
+
+def pinned(text: str) -> set[str]:
+    return set(re.findall(r"\b[0-9a-f]{64}\b", text)) | set(
+        re.findall(r"https://huggingface\.co/\S+?\.gguf", text)
+    )
+
+
+check(
+    "news-creator-backend sits only on the internal generation-raw-network, so it cannot download models itself",
+    lambda: list(inference["networks"]) == ["generation-raw-network"],
+)
+check("scripts/seed-llamacpp-models.sh exists", seed_script.is_file)
+check(
+    "the seed script pins the same GGUF URLs and sha256 as the llama-server entrypoint",
+    lambda: (
+        pinned(seed_script.read_text(encoding="utf-8")) == pinned(entrypoint_text)
+        and len(pinned(entrypoint_text)) == PINNED_MODEL_REFS
+    ),
+)
+
 sys.stdout.write(f"\n{RESULTS.passed} passed, {RESULTS.failed} failed\n")
 sys.exit(1 if RESULTS.failed else 0)

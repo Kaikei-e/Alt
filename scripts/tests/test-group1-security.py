@@ -1400,7 +1400,7 @@ class TestGroup1Security(unittest.TestCase):
         "dashboard": "GPU device reservation, not verifiable without starting it",
         "recap-subworker": "GPU device reservation",
         "knowledge-embedder-local": "image runs as root and drops privilege with gosu; nvidia runtime",
-        "news-creator-backend": "entrypoint re-execs from root with chown/setpriv; nvidia runtime",
+        "news-creator-backend": "llama-server base image user model, kept for both CUDA and Vulkan; nvidia runtime",
         "rag-db": "upstream postgres entrypoint (gosu) with AppArmor profile",
         "recap-db": "upstream postgres entrypoint (gosu) with AppArmor profile",
         "restic-backup": "image has no USER directive and reads host data as root",

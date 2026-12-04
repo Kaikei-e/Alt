@@ -6,9 +6,12 @@ P2-13 / PM-2026-037: `news-creator-volume-init` and
 chown-only one-shots. They must live as `pre_start` on the consumer so
 `up --no-deps --force-recreate` still runs the chown. Sibling init
 services and `service_completed_successfully` edges onto them are debt.
+news-creator-backend runs llama-server by default (ADR-001067); its Ollama
+chown hook moved with the Ollama definition to compose/compose.ollama.yaml,
+which the production audit does not read.
 
 Usage: python3 scripts/compose-pre-start-audit.py
-Exit 0 when the two consumers carry alpine chown hooks and the sibling
+Exit 0 when the migrated consumers carry alpine chown hooks and the sibling
 init services are gone; 1 otherwise.
 """
 
@@ -27,11 +30,6 @@ from compose_include import production_services  # noqa: E402
 # Wave 1b scope. Do not add Atlas/DB migrators, step-ca-bootstrap,
 # oauth-token-init, clickhouse-migrator, or recap artefacts here.
 MIGRATED_CHOWN_HOOKS = {
-    "news-creator-backend": {
-        "path": "/home/ollama-user/.ollama",
-        "uid_gid": "2000:2000",
-        "removed_init": "news-creator-volume-init",
-    },
     "knowledge-embedder-local": {
         "path": "/home/ollama-user/.ollama",
         "uid_gid": "2000:2000",

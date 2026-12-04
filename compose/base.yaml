@@ -226,7 +226,9 @@ volumes:
   meili_data:
   rask_log_aggregator_data:
   clickhouse_data:
+  # Ollama models for the opt-in compose/compose.ollama.yaml overlay; kept so switching back needs no re-download.
   news_creator_models:
+  news_creator_llamacpp_models:
   recap_db_data:
   rag_db_data:
   oauth_token_data:

@@ -1,0 +1,92 @@
+# Opt-in Compose overlay that runs news-creator-backend on Ollama instead of llama-server (ADR-001067).
+# Usage: docker compose -f compose/compose.yaml -f compose/compose.ollama.yaml ...
+# It also pins news-creator to its Ollama driver, so the driver and the container kind come from one render.
+
+services:
+  news-creator-backend:
+    image: alt-news-creator-backend:latest
+    build: !override
+      context: ../news-creator
+      dockerfile: Dockerfile.backend
+    environment: !override
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=compute,utility
+      # /usr/lib/ollama must come first: libggml-cuda.so (in cuda_v12/cuda_v13) links
+      # against libggml-base.so.0, which lives in /usr/lib/ollama itself. Without it on
+      # the path, the CUDA backend fails to dlopen and Ollama silently falls back to CPU.
+      - LD_LIBRARY_PATH=/usr/lib/ollama:/usr/lib/ollama/cuda_v12:/usr/lib/ollama/cuda_v13:/usr/local/nvidia/lib:/usr/local/nvidia/lib64
+      - OLLAMA_HOME=/home/ollama-user/.ollama
+      - OLLAMA_MODELS=/home/ollama-user/.ollama
+      - OLLAMA_HOST=0.0.0.0:11435
+      # Gemma4:E4B — 4.5B effective, Google QAT Q4_0 (~5.15GB), 128K context
+      # Set OLLAMA_BASE_MODEL=gemma3:4b-it-qat for rollback to Gemma3
+      # FORCE_MODEL_REFRESH=1 is a destructive one-shot (ollama rm + re-download).
+      # Always return to 0 after a successful refresh — leaving it at 1 wipes models on every restart.
+      - OLLAMA_BASE_MODEL=${OLLAMA_BASE_MODEL:-gemma4-e4b-q4km}
+      - FORCE_MODEL_REFRESH=${FORCE_MODEL_REFRESH:-0}
+      # Optional: pin expected GGUF digest (Google QAT Q4_0). Empty = log-only verify.
+      - GGUF_SHA256_EXPECTED=${GGUF_SHA256_EXPECTED:-676c35070db6dbe52f93e9c864ee0fba4eddea94b9c875d9cb10daff453fbaee}
+      # Same pin for the ggml-org MTP draft head that drives speculative decoding.
+      - MTP_SHA256_EXPECTED=${MTP_SHA256_EXPECTED:-d19a11e4fd5019967d9296f77f4d3e139c8903909f70c3a9cf009c9af4b9b88d}
+      # KV cache precision. q8_0 saves only 134 MiB here — Gemma 4 E4B keeps KV on
+      # just 24 of 42 layers and sizes 20 of those by the 512-token sliding window
+      # — and measured 21% SLOWER generation on CUDA (108 -> 131 tok/s switching to
+      # f16), because the dequantization cost outweighs the bandwidth saved at this
+      # cache size. f16 also keeps the MTP draft cache unquantized, which llama.cpp
+      # #25725 reports as an acceptance-rate hazard.
+      - OLLAMA_KV_CACHE_TYPE=${OLLAMA_KV_CACHE_TYPE:-f16}
+      # RAG-dedicated mode: favor a single larger context slot over dual-slot concurrency
+      - OLLAMA_NUM_PARALLEL=${OLLAMA_NUM_PARALLEL:-1}
+      # Allow the RAG generation model and the Meilisearch hybrid-search embedding
+      # model to stay resident at the same time. The prior limit of 1 forced an
+      # evict-and-reload cycle every time /search embedded the query, adding
+      # several seconds of latency. Operators with tight GPU headroom can override
+      # back to 1 via the .env value if the combined footprint does not fit.
+      - OLLAMA_MAX_LOADED_MODELS=${OLLAMA_MAX_LOADED_MODELS:-2}
+      # Hold loaded models in VRAM until eviction, instead of unloading on idle.
+      # With MAX_LOADED_MODELS=2 the qwen3-embedding model can stay co-resident
+      # with the generation model, preventing the ~1.1s cold-start every time a
+      # global search after a quiet period hits the embedder.
+      - OLLAMA_KEEP_ALIVE=${OLLAMA_KEEP_ALIVE:-24h}
+      # OLLAMA_FLASH_ATTENTION is deliberately left unset. On 0.32.14 an unset
+      # value makes the runner pass `--flash-attn auto` whenever every GPU
+      # supports it (CUDA compute >= 6.0, which this host's GPU satisfies) and lets
+      # llama.cpp decide per model; setting it to 1 only replaces that check
+      # with a forced "on".
+      # llama-server's prompt/slot cache (distinct from -c/num_ctx and the GPU
+      # KV cache: it serialises evicted slot state to HOST RAM so a later
+      # request sharing a prefix can restore it) defaults to llama.cpp's
+      # --cache-ram of 8192 MiB with no independent cap, which is exactly this
+      # container's mem_limit — under sustained multi-prompt traffic it grows
+      # until the kernel OOM-kills llama-server. Ollama exposes no
+      # OLLAMA_*-level knob for this and passes no --cache-ram flag, but it
+      # does pass its own environment through to the llama-server child
+      # process, and llama.cpp's argument parser honours LLAMA_ARG_CACHE_RAM
+      # when no CLI flag is given. See ggml-org/llama.cpp tools/server/README.md
+      # and ollama/ollama#18264 (same failure mode: fully GPU-offloaded model,
+      # unbounded host-RAM prompt cache, fixed via this exact env var).
+      - LLAMA_ARG_CACHE_RAM=${LLAMA_ARG_CACHE_RAM:-2048}
+    volumes: !override
+      - news_creator_models:/home/ollama-user/.ollama
+    # Wave 1b / P2-13: chown the named volume before the non-root
+    # ollama-user (uid 2000) starts. alpine runs as root; idempotent.
+    # Shares the service mounts, so rolling `up --no-deps --force-recreate`
+    # still runs the hook (PM-2026-037).
+    pre_start:
+      - image: alpine:3.21
+        user: "0:0"
+        cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+        command:
+          - sh
+          - -c
+          - mkdir -p /home/ollama-user/.ollama && chown -R 2000:2000 /home/ollama-user/.ollama
+    healthcheck: !override
+      test: ["CMD", "curl", "-f", "http://localhost:11435/api/tags"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
+
+  news-creator:
+    environment:
+      - LLM_BACKEND=ollama

@@ -69,12 +69,11 @@ def _build_chat_payload(
         merged_options.update(caller_options)
     apply_sampling_options(body, merged_options)
 
-    has_format = _apply_chat_response_format(body, payload.get("format"))
+    _apply_chat_response_format(body, payload.get("format"))
 
     enable_thinking: bool | None = None
-    # Streaming chat and structured JSON schema responses force thinking off so
-    # reasoning tokens never leak into streamed UX or conflict with JSON grammar.
-    if stream or has_format:
+    # Streaming chat forces thinking off for parity with OllamaStreamDriver.
+    if stream:
         enable_thinking = False
     elif "think" in payload and payload["think"] is not None:
         enable_thinking = bool(payload["think"])
@@ -82,9 +81,8 @@ def _build_chat_payload(
     if enable_thinking is not None:
         body["chat_template_kwargs"] = {"enable_thinking": enable_thinking}
         if not enable_thinking:
-            # With json_schema response_format on Gemma 4, enable_thinking=false alone
-            # still lets llama-server open a thought channel and exhaust max_tokens with
-            # empty content; zeroing thinking_budget_tokens returns the JSON directly.
+            # enable_thinking=false alone can still open a Gemma 4 thought channel (seen with
+            # json_schema) that exhausts max_tokens with empty content; a zero budget prevents it.
             body["thinking_budget_tokens"] = 0
 
     tools = payload.get("tools")
@@ -96,8 +94,8 @@ def _build_chat_payload(
     return body
 
 
-def _apply_chat_response_format(body: dict[str, Any], fmt: object) -> bool:
-    """Map Ollama's format field to OpenAI response_format; return True if set."""
+def _apply_chat_response_format(body: dict[str, Any], fmt: object) -> None:
+    """Map Ollama's format field to OpenAI response_format."""
     if isinstance(fmt, dict):
         body["response_format"] = {
             "type": "json_schema",
@@ -106,11 +104,8 @@ def _apply_chat_response_format(body: dict[str, Any], fmt: object) -> bool:
                 "schema": fmt,
             },
         }
-        return True
-    if fmt == "json":
+    elif fmt == "json":
         body["response_format"] = {"type": "json_object"}
-        return True
-    return False
 
 
 def _decode_tool_arguments(raw_args: object) -> dict[str, Any]:
