@@ -183,6 +183,7 @@ function ensureLoggerSetup(): void {
   setupLogger({
     handlers: {
       console: new ConsoleHandler("DEBUG", {
+        useColors: false,
         formatter: (logRecord) => new JsonFormatter().format(logRecord),
       }),
     },
