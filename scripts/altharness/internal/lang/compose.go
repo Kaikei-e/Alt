@@ -179,6 +179,7 @@ func composeSteps(root, stage, dummy string) []composeStep {
 		py("kisage-env-verify", "scripts/kisage-env.py", "verify"),
 		py("test-kisage-env", "scripts/tests/test-kisage-env.py"),
 		py("test-rag-orchestrator-callers", "scripts/tests/test-rag-orchestrator-callers.py"),
+		py("test-db-migration-role-parity", "scripts/tests/test-db-migration-role-parity.py"),
 		py("test_kisage_clean_checkout", "-m", "unittest", "discover", "-s", "tests/scripts", "-p", "test_kisage_clean_checkout.py"),
 	}
 }

@@ -23,10 +23,6 @@ TARGET_DB="${DB_NAME:-$PRIMARY_DB}"
 APP_DB_USER="${DB_USER:-}"
 APP_DB_PASSWORD="$(read_secret DB_PASSWORD)"
 
-PREPROCESSOR_USER="${PRE_PROCESSOR_DB_USER:-pre_processor_user}"
-PREPROCESSOR_PASSWORD="$(read_secret PRE_PROCESSOR_DB_PASSWORD)"
-
-
 PRE_PROCESSOR_SIDECAR_USER="${PRE_PROCESSOR_SIDECAR_DB_USER:-pre_processor_sidecar_user}"
 PRE_PROCESSOR_SIDECAR_PASSWORD="$(read_secret PRE_PROCESSOR_SIDECAR_DB_PASSWORD)"
 
@@ -138,9 +134,10 @@ EOSQL
 fi
 
 # Create migration-referenced roles that are legacy names from earlier schema versions.
-# Migrations contain "OWNER TO alt_db_user" and "GRANT ... TO alt_appuser" statements
-# that require these roles to exist. They are NOLOGIN roles — no password needed.
-for alias_role in alt_db_user alt_appuser; do
+# Migrations contain "OWNER TO alt_db_user", "GRANT ... TO alt_appuser", and
+# "GRANT/REVOKE ... tag_generator" statements that require these roles to exist.
+# They are NOLOGIN roles — no password needed.
+for alias_role in alt_db_user alt_appuser tag_generator; do
     echo "Ensuring migration-referenced role '${alias_role}' exists..."
     create_or_update_role "$alias_role"
     grant_basic_access "$alias_role"
