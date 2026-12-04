@@ -457,6 +457,41 @@ check(
     "every host-path bind declared with matching mounts is clean",
     path_violations(HOST_SERVICES, [host_entry(), CH_ENTRY]) == [],
 )
+QS_PLECTO_KEY_BIND = dict(
+    PLECTO_KEY_BIND,
+    source="${PLECTO_PUBLIC_KEY_HOST_PATH:-../plecto/.plecto/dev-key.pub}",
+)
+QS_HOST_SERVICES = {
+    "plecto-proxy": {"volumes": [QS_PLECTO_KEY_BIND]},
+}
+check(
+    "repo-relative compose_default in manifest matches quickstart compose default while preserving prod path",
+    path_violations(
+        QS_HOST_SERVICES,
+        [host_entry(compose_default="../plecto/.plecto/dev-key.pub")],
+    )
+    == [],
+)
+check(
+    "mismatched compose_default in manifest is reported as a violation",
+    any(
+        "PLECTO_PUBLIC_KEY_HOST_PATH" in v
+        for v in path_violations(
+            QS_HOST_SERVICES,
+            [host_entry(compose_default="../plecto/.plecto/other.pub")],
+        )
+    ),
+)
+check(
+    "compose_default without an env key fails manifest schema validation",
+    any(
+        "compose_default" in v
+        for v in path_violations(
+            {},
+            [host_entry(env=None, compose_default="../plecto/.plecto/dev-key.pub")],
+        )
+    ),
+)
 found = path_violations(HOST_SERVICES, [CH_ENTRY])
 check(
     "a guarded host-path bind with no manifest entry is a violation",

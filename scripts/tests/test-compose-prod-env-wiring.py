@@ -398,5 +398,108 @@ check(
     ),
 )
 
+sys.stdout.write("quickstart defaults, Vulkan overlay, and news-creator HF cache (ADR-001070)\n")
+check(
+    "plecto-proxy admin port is loopback-bound and configurable via PLECTO_ADMIN_HOST_PORT",
+    lambda: (
+        "127.0.0.1:${PLECTO_ADMIN_HOST_PORT:-8080}:8080"
+        in (services["plecto-proxy"].get("ports") or [])
+    ),
+)
+check(
+    "alt-frontend-sv ORIGIN defaults to http://localhost",
+    lambda: effective(env_map(services["alt-frontend-sv"]).get("ORIGIN", "")) == "http://localhost",
+)
+check(
+    "VAPID_SUBJECT defaults to mailto:ops@example.com in production compose",
+    lambda: (
+        defaults.get("VAPID_SUBJECT") == {"mailto:ops@example.com"}
+        and effective(env_map(services["alt-notifier"]).get("VAPID_SUBJECT", ""))
+        == "mailto:ops@example.com"
+    ),
+)
+for template in (".env.template", ".env.example"):
+    check(
+        f"{template} documents VAPID_SUBJECT=mailto:ops@example.com",
+        lambda template=template: (
+            overrides.parse_env_file((ROOT / template).read_text(encoding="utf-8")).get(
+                "VAPID_SUBJECT"
+            )
+            == "mailto:ops@example.com"
+        ),
+    )
+
+base_yaml = load_yaml(ROOT / "compose" / "base.yaml")
+check(
+    "compose/base.yaml declares news_creator_hf_cache and news-creator mounts it at /home/appuser/.cache/huggingface",
+    lambda: (
+        "news_creator_hf_cache" in (base_yaml.get("volumes") or {})
+        and "news_creator_hf_cache:/home/appuser/.cache/huggingface"
+        in (services["news-creator"].get("volumes") or [])
+    ),
+)
+
+ai_yaml_text = (ROOT / "compose" / "ai.yaml").read_text(encoding="utf-8")
+check(
+    "compose/ai.yaml has no stale Ollama/auto-download comments on llama-server",
+    lambda: (
+        "news-creator-backend (Ollama)" not in ai_yaml_text
+        and "The entrypoint downloads the GGUF" not in ai_yaml_text
+    ),
+)
+
+vulkan_overlay_path = ROOT / "compose" / "compose.llamacpp-vulkan.yaml"
+check("compose/compose.llamacpp-vulkan.yaml exists", vulkan_overlay_path.is_file)
+if vulkan_overlay_path.is_file():
+    vulkan_raw = vulkan_overlay_path.read_text(encoding="utf-8")
+    # Strip Compose YAML tags (!override) before safe_load for structural checks.
+    vulkan_overlay = load_yaml(vulkan_overlay_path) if "!override" not in vulkan_raw else None
+    if vulkan_overlay is None:
+        import yaml as _yaml
+
+        vulkan_overlay = _yaml.safe_load(vulkan_raw.replace("!override", ""))
+    vulkan_backend = (vulkan_overlay.get("services") or {}).get("news-creator-backend", {})
+    vulkan_env = env_map(vulkan_backend)
+    check(
+        "the Vulkan overlay switches news-creator-backend to vulkan-b12808 with /dev/dri and no NVIDIA env",
+        lambda: (
+            vulkan_backend.get("image") == "alt-news-creator-backend-llamacpp:vulkan-b12808"
+            and vulkan_backend.get("build", {}).get("args", {}).get("LLAMACPP_FLAVOR") == "vulkan"
+            and vulkan_backend.get("runtime") == "runc"
+            and vulkan_backend.get("deploy") == {}
+            and "/dev/dri:/dev/dri" in (vulkan_backend.get("devices") or [])
+            and not any(k.startswith("NVIDIA_") for k in vulkan_env)
+            and vulkan_env.get("LLM_NUM_CTX") == "${LLM_NUM_CTX:-12288}"
+            and vulkan_env.get("LLAMA_PARALLEL") == "${OLLAMA_NUM_PARALLEL:-1}"
+            and vulkan_env.get("LLAMA_MODEL_ALIAS") == "gemma4-e4b-12k"
+            and "build: !override" in vulkan_raw
+            and "deploy: !override {}" in vulkan_raw
+            and "environment: !override" in vulkan_raw
+        ),
+    )
+
+altctl_cfg = load_yaml(ROOT / ".altctl.yaml")
+overlays = altctl_cfg.get("overlays") or []
+check(
+    ".altctl.yaml registers compose.llamacpp-vulkan.yaml and compose.ollama.yaml in overlays",
+    lambda: "compose.llamacpp-vulkan.yaml" in overlays and "compose.ollama.yaml" in overlays,
+)
+
+auth_token_manager = services["auth-token-manager"]
+auth_token_manager_env = env_map(auth_token_manager)
+auth_token_manager_allow_env = {
+    entry
+    for arg in (auth_token_manager.get("healthcheck", {}).get("test") or [])
+    if isinstance(arg, str) and arg.startswith("--allow-env=")
+    for entry in arg.removeprefix("--allow-env=").split(",")
+}
+check(
+    "auth-token-manager sets INOREADER_SYNC=${INOREADER_SYNC:-disabled} and allow-lists it in healthcheck",
+    lambda: (
+        auth_token_manager_env.get("INOREADER_SYNC") == "${INOREADER_SYNC:-disabled}"
+        and "INOREADER_SYNC" in auth_token_manager_allow_env
+    ),
+)
+
 sys.stdout.write(f"\n{RESULTS.passed} passed, {RESULTS.failed} failed\n")
 sys.exit(1 if RESULTS.failed else 0)

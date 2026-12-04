@@ -12,6 +12,7 @@ Covers:
 """
 
 import hashlib
+import json
 import os
 import re
 import stat
@@ -106,7 +107,7 @@ class TestGroup1Security(unittest.TestCase):
             assert key_mount.get("type") == "bind", key_mount
             assert (
                 key_mount.get("source")
-                == "${PLECTO_PUBLIC_KEY_HOST_PATH:-/var/lib/alt-plecto/dev-key.pub}"
+                == "${PLECTO_PUBLIC_KEY_HOST_PATH:-../plecto/.plecto/dev-key.pub}"
             ), key_mount
             assert key_mount.get("read_only") is True, key_mount
             assert not key_mount.get("bind", {}).get("create_host_path", True), key_mount
@@ -133,7 +134,7 @@ class TestGroup1Security(unittest.TestCase):
             assert artifacts_mount.get("type") == "bind", artifacts_mount
             assert (
                 artifacts_mount.get("source")
-                == "${PLECTO_ARTIFACTS_HOST_PATH:-/var/lib/alt-plecto/artifacts/stale-chunk-heal}"
+                == "${PLECTO_ARTIFACTS_HOST_PATH:-../plecto/artifacts/stale-chunk-heal}"
             ), artifacts_mount
             assert artifacts_mount.get("read_only") is True, artifacts_mount
             assert not artifacts_mount.get("bind", {}).get("create_host_path", True), (
@@ -144,21 +145,20 @@ class TestGroup1Security(unittest.TestCase):
             "Expected volume mount pki_trust_bundle:/trust:ro in plecto-proxy"
         )
 
-        # Verify artifacts directory structure on disk if staged in checkout or operator path
-        artifacts_source = Path(
-            os.environ.get(
-                "PLECTO_ARTIFACTS_HOST_PATH", "/var/lib/alt-plecto/artifacts/stale-chunk-heal"
-            )
-        )
-        for candidate in [
-            REPO_ROOT / "plecto" / "artifacts" / "stale-chunk-heal",
-            artifacts_source,
-        ]:
-            if candidate.is_dir():
-                assert (candidate / "blobs").is_dir(), f"{candidate}/blobs directory missing"
-                assert (candidate / "index.json").is_file(), f"{candidate}/index.json missing"
-                assert (candidate / "oci-layout").is_file(), f"{candidate}/oci-layout missing"
-                break
+        # Tracked quickstart public key and signed OCI artifact must be present in the checkout
+        # and match the digest pinned in plecto/manifest.toml (ADR-001070).
+        repo_pub_key = REPO_ROOT / "plecto" / ".plecto" / "dev-key.pub"
+        repo_artifacts = REPO_ROOT / "plecto" / "artifacts" / "stale-chunk-heal"
+        assert repo_pub_key.is_file(), f"Missing tracked Plecto public key: {repo_pub_key}"
+        assert (repo_artifacts / "blobs").is_dir(), f"{repo_artifacts}/blobs directory missing"
+        assert (repo_artifacts / "index.json").is_file(), f"{repo_artifacts}/index.json missing"
+        assert (repo_artifacts / "oci-layout").is_file(), f"{repo_artifacts}/oci-layout missing"
+        index_doc = json.loads((repo_artifacts / "index.json").read_text(encoding="utf-8"))
+        manifest_toml = (REPO_ROOT / "plecto" / "manifest.toml").read_text(encoding="utf-8")
+        pinned_match = re.search(r'digest\s*=\s*"(sha256:[0-9a-f]{64})"', manifest_toml)
+        assert pinned_match is not None, manifest_toml
+        artifact_digests = [m.get("digest") for m in index_doc.get("manifests", [])]
+        assert pinned_match.group(1) in artifact_digests, (pinned_match.group(1), artifact_digests)
 
     # -------------------------------------------------------------------------
     # A03: Kratos Entrypoint & Canonical Template
@@ -464,6 +464,74 @@ class TestGroup1Security(unittest.TestCase):
             self._assert_kratos_secret_encodings(cmd, sec_dir, tmp, env)
             self._assert_kratos_template_and_cookie_domain(cmd, template, tmp, env)
 
+    def _run_kratos_cmd(
+        self,
+        cmd: list[str],
+        env: dict[str, str],
+        *,
+        check: bool = True,
+    ) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(  # noqa: S603 - fixed argv built in this test
+            cmd, env=env, capture_output=True, text=True, check=check
+        )
+
+    def _assert_kratos_dedup_and_registration_hook(
+        self,
+        cmd: list[str],
+        base_env: dict[str, str],
+        tmp: Path,
+    ) -> None:
+        hook_key = "KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK"
+        # (b2) duplicate CORS origins and return URLs are deduplicated preserving order
+        with self.subTest("(b2) render_url_flow_sequence deduplicates preserving order"):
+            env_dedup = base_env.copy()
+            env_dedup["KRATOS_ALLOWED_RETURN_URL_1"] = "http://localhost/"
+            env_dedup["KRATOS_ALLOWED_RETURN_URL_2"] = "http://localhost/home"
+            env_dedup["KRATOS_ALLOWED_RETURN_URL_3"] = "http://localhost/"
+            env_dedup["KRATOS_CORS_ALLOWED_ORIGIN_1"] = "http://localhost"
+            env_dedup["KRATOS_CORS_ALLOWED_ORIGIN_2"] = "http://localhost"
+            env_dedup["KRATOS_CORS_ALLOWED_ORIGIN_3"] = "https://alt.example"
+            env_dedup["KRATOS_CORS_ALLOWED_ORIGIN_4"] = "http://localhost"
+            self._run_kratos_cmd(cmd, env_dedup)
+            out_yaml_dedup = yaml.safe_load((tmp / "out_kratos.yml").read_text())
+            assert out_yaml_dedup["serve"]["public"]["cors"]["allowed_origins"] == [
+                "http://localhost",
+                "https://alt.example",
+            ], out_yaml_dedup["serve"]["public"]["cors"]["allowed_origins"]
+            assert out_yaml_dedup["selfservice"]["allowed_return_urls"] == [
+                "http://localhost/",
+                "http://localhost/home",
+            ], out_yaml_dedup["selfservice"]["allowed_return_urls"]
+
+        # (b3) KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK allowlist & default
+        with self.subTest("(b3) KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK defaults and allowlist"):
+            env_hook_default = base_env.copy()
+            env_hook_default["KRATOS_ALLOWED_RETURN_URL_1"] = "http://localhost/"
+            env_hook_default.pop(hook_key, None)
+            self._run_kratos_cmd(cmd, env_hook_default)
+            out_hook_default = yaml.safe_load((tmp / "out_kratos.yml").read_text())
+            assert out_hook_default["selfservice"]["flows"]["registration"]["after"]["password"][
+                "hooks"
+            ] == [{"hook": "session"}], out_hook_default["selfservice"]["flows"]["registration"]
+
+            env_hook_verify = base_env.copy()
+            env_hook_verify["KRATOS_ALLOWED_RETURN_URL_1"] = "http://localhost/"
+            env_hook_verify[hook_key] = "show_verification_ui"
+            self._run_kratos_cmd(cmd, env_hook_verify)
+            out_hook_verify = yaml.safe_load((tmp / "out_kratos.yml").read_text())
+            assert out_hook_verify["selfservice"]["flows"]["registration"]["after"]["password"][
+                "hooks"
+            ] == [{"hook": "show_verification_ui"}], out_hook_verify["selfservice"]["flows"][
+                "registration"
+            ]
+
+            env_hook_bad = base_env.copy()
+            env_hook_bad["KRATOS_ALLOWED_RETURN_URL_1"] = "http://localhost/"
+            env_hook_bad[hook_key] = "unexpected_hook"
+            res_hook_bad = self._run_kratos_cmd(cmd, env_hook_bad, check=False)
+            assert res_hook_bad.returncode != 0, res_hook_bad.stdout
+            assert hook_key in res_hook_bad.stderr, res_hook_bad.stderr
+
     def _assert_kratos_return_urls_and_cors_valid(
         self,
         cmd: list[str],
@@ -531,7 +599,7 @@ class TestGroup1Security(unittest.TestCase):
             env_b3 = base_env.copy()
             env_b3["KRATOS_ALLOWED_RETURN_URL_1"] = "https://example.com/custom/return1"
             env_b3["KRATOS_CORS_ALLOWED_ORIGIN_1"] = ""
-            subprocess.run(cmd, env=env_b3, capture_output=True, text=True, check=True)  # noqa: S603 - fixed argv built in this test
+            self._run_kratos_cmd(cmd, env_b3)
             out_yaml_b3 = yaml.safe_load((tmp / "out_kratos.yml").read_text())
             assert out_yaml_b3["serve"]["public"]["cors"]["allowed_origins"] == [], out_yaml_b3[
                 "serve"
@@ -664,6 +732,7 @@ class TestGroup1Security(unittest.TestCase):
             ]
 
             self._assert_kratos_return_urls_and_cors_valid(cmd, base_env, tmp)
+            self._assert_kratos_dedup_and_registration_hook(cmd, base_env, tmp)
             self._assert_kratos_return_urls_and_cors_invalid(cmd, base_env)
             self._assert_kratos_return_urls_escaping_and_contiguous(cmd, base_env, tmp)
 
@@ -1173,7 +1242,7 @@ class TestGroup1Security(unittest.TestCase):
             assert backup_mount.get("type") == "bind", backup_mount
             assert (
                 backup_mount.get("source")
-                == "${CLICKHOUSE_BACKUP_HOST_PATH:-/var/lib/alt-clickhouse-backups}"
+                == "${CLICKHOUSE_BACKUP_HOST_PATH:-../.alt-data/clickhouse-backups}"
             ), backup_mount
             # Writable backup directory
             assert not backup_mount.get("read_only", False), backup_mount
@@ -1467,10 +1536,27 @@ class TestGroup1Security(unittest.TestCase):
         m = re.search(r"^    registration:\n      enabled: (\w+)", text, re.M)
         assert m is not None, text
         assert m.group(1) == "false", m.group(1)
+        assert "${KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK}" in text, text
         kratos = self.compose_auth["services"]["kratos"]["environment"]
         assert (
-            "SELFSERVICE_FLOWS_REGISTRATION_ENABLED=${KRATOS_REGISTRATION_ENABLED:-false}" in kratos
+            "SELFSERVICE_FLOWS_REGISTRATION_ENABLED=${KRATOS_REGISTRATION_ENABLED:-true}" in kratos
         ), kratos
+        assert (
+            "KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK=${KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK:-session}"
+            in kratos
+        ), kratos
+        assert (
+            "KRATOS_CORS_ALLOWED_ORIGIN_1=${KRATOS_CORS_ALLOWED_ORIGIN_1:-http://localhost}"
+            in kratos
+        ), kratos
+        assert (
+            "KRATOS_LOGIN_UI_URL=${KRATOS_LOGIN_UI_URL:-http://localhost/auth/login}" in kratos
+        ), kratos
+        assert (
+            "KRATOS_REGISTRATION_UI_URL=${KRATOS_REGISTRATION_UI_URL:-http://localhost/register}"
+            in kratos
+        ), kratos
+        assert all(":4173/sv" not in str(entry) for entry in kratos), kratos
 
     def test_base_yaml_secrets_declarations(self) -> None:
         """compose/base.yaml declares new named role passwords and tokens."""
