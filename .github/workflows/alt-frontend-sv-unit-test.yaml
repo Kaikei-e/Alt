@@ -6,6 +6,7 @@ on:
     paths:
       - 'alt-frontend-sv/**'
       - 'nginx/conf.d/default.conf'
+      - 'plecto/manifest.toml'
       - 'scripts/lint/frontend.sh'
       - 'scripts/altharness/internal/lang/frontend.go'
       - 'scripts/altharness/alt-harness'
@@ -18,6 +19,7 @@ on:
     paths:
       - 'alt-frontend-sv/**'
       - 'nginx/conf.d/default.conf'
+      - 'plecto/manifest.toml'
       - 'scripts/lint/frontend.sh'
       - 'scripts/altharness/internal/lang/frontend.go'
       - 'scripts/altharness/alt-harness'
@@ -50,10 +52,12 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 1
-          # nginx is included for src/lib/server/nginx-connect-streaming-config.test.ts.
+          # nginx and plecto are included for nginx-connect-streaming-config.test.ts
+          # and src/params/frontendPath.manifest.test.ts.
           sparse-checkout: |
             alt-frontend-sv
             nginx
+            plecto
             scripts/lint
             scripts/altharness
           sparse-checkout-cone-mode: true

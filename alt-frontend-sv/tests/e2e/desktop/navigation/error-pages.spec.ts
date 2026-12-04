@@ -5,7 +5,7 @@ import { expect, test } from "../../fixtures/pomFixtures";
  * coverage, and both are the kind of page that quietly rots: nobody visits them
  * on purpose, so a broken recovery link survives indefinitely.
  *
- *  - `[...path]` catches anything outside the route tree and throws 404. It has
+ *  - `[...path=frontendPath]` catches anything outside the route tree (except edge-routed prefixes) and throws 404. It has
  *    to stay a 404: an unknown path that renders 200 is invisible to monitoring
  *    and tells a crawler the page exists.
  *  - `/error` is where the Kratos flows dump the user on an auth failure. It is
