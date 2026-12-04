@@ -11,7 +11,8 @@ import (
 
 // Registry holds all available stack definitions
 type Registry struct {
-	stacks map[string]*Stack
+	stacks         map[string]*Stack
+	autoRegistered []string
 }
 
 // NewRegistry builds a stack registry by deriving stacks from compose/*.yaml
@@ -110,6 +111,7 @@ func newRegistry(composeDir string, semantics *SemanticsConfig) (*Registry, erro
 			st.DependsOn = []string{"base"}
 		}
 		r.stacks[cs.Stem] = st
+		r.autoRegistered = append(r.autoRegistered, cs.Stem)
 	}
 
 	// Mark every stack (declared and auto-registered alike) with whether
@@ -171,6 +173,14 @@ func (r *Registry) Names() []string {
 	}
 	sort.Strings(names)
 	return names
+}
+
+// AutoRegistered returns the sorted names of stacks that were auto-registered
+// from compose files without declared semantics in the altctl config.
+func (r *Registry) AutoRegistered() []string {
+	out := make([]string, len(r.autoRegistered))
+	copy(out, r.autoRegistered)
+	return out
 }
 
 // DefaultStacks returns stacks that should be started by default

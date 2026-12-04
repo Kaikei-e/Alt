@@ -359,6 +359,27 @@ func (c *Client) Config(ctx context.Context, files []string) ([]byte, error) {
 	return c.executor.RunWithOutput(ctx, "docker", append([]string{"compose"}, args...))
 }
 
+// ConfigJSON returns the resolved compose configuration as JSON for the given
+// files and profiles.
+func (c *Client) ConfigJSON(ctx context.Context, files, profiles []string) ([]byte, error) {
+	args := c.buildFileArgs(files)
+	args = append(args, c.buildProfileArgs(profiles)...)
+	args = append(args, "config", "--format", "json")
+
+	return c.executor.RunWithOutput(ctx, "docker", append([]string{"compose"}, args...))
+}
+
+// ProjectPublishedPorts returns raw `docker ps --format {{.Ports}}` output for
+// running containers carrying the compose project label.
+func (c *Client) ProjectPublishedPorts(ctx context.Context, project string) ([]byte, error) {
+	args := []string{
+		"ps",
+		"--filter", "label=com.docker.compose.project=" + project,
+		"--format", "{{.Ports}}",
+	}
+	return c.executor.RunWithOutput(ctx, "docker", args)
+}
+
 // Exec runs a command in a running container.
 //
 // files is the -f argument list (H2 fix: this used to be omitted entirely,

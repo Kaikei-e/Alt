@@ -181,6 +181,10 @@ func composeSteps(root, stage, dummy string) []composeStep {
 		py("test-rag-orchestrator-callers", "scripts/tests/test-rag-orchestrator-callers.py"),
 		py("test-db-migration-role-parity", "scripts/tests/test-db-migration-role-parity.py"),
 		py("test_kisage_clean_checkout", "-m", "unittest", "discover", "-s", "tests/scripts", "-p", "test_kisage_clean_checkout.py"),
+		py("test-quickstart-entry", "scripts/tests/test-quickstart-entry.py"),
+		py("test-seed-reranker-model", "scripts/tests/test-seed-reranker-model.py"),
+		py("test-seed-llamacpp-models", "scripts/tests/test-seed-llamacpp-models.py"),
+		py("test-clickhouse-entrypoint-wrapper", "scripts/tests/test-clickhouse-entrypoint-wrapper.py"),
 	}
 }
 

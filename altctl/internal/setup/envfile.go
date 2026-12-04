@@ -22,6 +22,9 @@ const (
 
 	// KratosRegistrationHookEnvKey is the .env variable selecting the Kratos after-password registration hook.
 	KratosRegistrationHookEnvKey = "KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK"
+
+	// PlectoAdminHostPortEnvKey is the .env variable configuring the host port for plecto-proxy's admin listener.
+	PlectoAdminHostPortEnvKey = "PLECTO_ADMIN_HOST_PORT"
 )
 
 // ValidateGPU validates the --gpu flag value for `altctl init`.

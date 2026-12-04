@@ -108,6 +108,8 @@ curl -fsS http://localhost:9250/health                               # alt-butte
 curl -fsS http://localhost:7700/health                               # Meilisearch
 ```
 
+If port 8080 is already in use, `altctl init` selects another free port for `PLECTO_ADMIN_HOST_PORT` and writes it to `.env`.
+
 The quick start already runs `ai`. Add more capabilities one stack at a time with `./bin/altctl up <stack>`:
 
 | Stack | Adds | GPU |

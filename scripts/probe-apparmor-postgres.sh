@@ -24,7 +24,6 @@ cleanup_container() {
   fi
   exit "$exit_code"
 }
-trap cleanup_container EXIT
 
 INNER_SCRIPT=$(cat <<'EOS'
 set -eu
@@ -98,6 +97,17 @@ rm -rf "$work_dir"
 echo "PASS: runtime AppArmor label '${label}' verified and inter-process SIGUSR1 delivered."
 EOS
 )
+
+# Pull outside the probe timeout so slow networks are never misdiagnosed
+# as a confined container startup hang.
+if ! "$DOCKER_BIN" image inspect "$PROBE_IMAGE" >/dev/null 2>&1; then
+  if ! "$DOCKER_BIN" pull "$PROBE_IMAGE"; then
+    echo "FAIL: could not pull probe image '${PROBE_IMAGE}'; this is not an AppArmor profile failure." >&2
+    exit 1
+  fi
+fi
+
+trap cleanup_container EXIT
 
 "$TIMEOUT_BIN" "$PROBE_TIMEOUT_SECONDS" "$DOCKER_BIN" run --rm \
   --name "$CONTAINER_NAME" \

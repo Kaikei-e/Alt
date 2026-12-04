@@ -168,11 +168,15 @@ func runUp(cmd *cobra.Command, args []string) error {
 	// Create compose client
 	client := newComposeClient()
 
+	if err := runPortPreflight(cmd.Context(), printer, client, files, inv.Profiles, inv.Services); err != nil {
+		return err
+	}
+
 	// Pull prebuilt images first on cmd.Context() with no deadline (Ctrl-C
 	// still cancels). Running pull and build separately from --timeout keeps
 	// first-run image downloads and builds from being SIGKILLed.
 	printer.Header("Pulling Images")
-	if err := client.Pull(cmd.Context(), compose.PullOptions{
+	if err := pullImagesWithRetry(cmd.Context(), printer, client, compose.PullOptions{
 		Files:           files,
 		Services:        inv.Services,
 		Profiles:        inv.Profiles,
