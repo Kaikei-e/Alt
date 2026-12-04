@@ -29,8 +29,10 @@ safe_log.reset()
 BASH = shutil.which("bash")
 assert BASH is not None, "bash executable not found in PATH"
 
-MODE_OWNER_RW = 0o600
+MODE_WORLD_R = 0o644
 MODE_OWNER_RW_GROUP_R = 0o640
+MODE_DIR_OWNER_RWX_GROUP_RX = 0o750
+MODE_DIR_OWNER_RWX = 0o700
 EXPECTED_WORKLOAD_COUNT = 16
 EXPECTED_CLEANUP_CALLS = 2
 
@@ -115,7 +117,7 @@ check(
     "localhost" in bootstrap and "skip provisioner for allowlist-only name localhost" in bootstrap,
 )
 
-sys.stdout.write("bootstrap host password files stay readable by the deploy runner\n")
+sys.stdout.write("bootstrap host password files stay readable by nonroot containers\n")
 ensure_pw = shell_function(bootstrap, "ensure_host_password_file")
 with tempfile.TemporaryDirectory() as tmp:
     new_file = pathlib.Path(tmp) / "store" / "pki-agent-example-jwk.txt"
@@ -124,12 +126,33 @@ with tempfile.TemporaryDirectory() as tmp:
         ensure_pw, 'umask 077; ensure_host_password_file "$1"', str(new_file)
     )
     check(
-        "a new host password file is created non-empty with mode 0600",
+        "a new host password file is created non-empty with mode 0644",
         created.returncode == 0
         and new_file.is_file()
         and new_file.stat().st_size > 0
-        and stat.S_IMODE(new_file.stat().st_mode) == MODE_OWNER_RW,
+        and stat.S_IMODE(new_file.stat().st_mode) == MODE_WORLD_R,
         f"rc={created.returncode}",
+    )
+    check(
+        "a newly created secret directory has mode 0750",
+        new_file.parent.is_dir()
+        and stat.S_IMODE(new_file.parent.stat().st_mode) == MODE_DIR_OWNER_RWX_GROUP_RX,
+        f"mode={oct(stat.S_IMODE(new_file.parent.stat().st_mode)) if new_file.parent.is_dir() else 'missing'}",
+    )
+    preexisting_dir = pathlib.Path(tmp) / "preexisting"
+    preexisting_dir.mkdir()
+    preexisting_dir.chmod(MODE_DIR_OWNER_RWX)
+    file_in_existing_dir = preexisting_dir / "pki-agent-existing-dir-jwk.txt"
+    in_existing = run_shell_function(
+        ensure_pw, 'umask 077; ensure_host_password_file "$1"', str(file_in_existing_dir)
+    )
+    check(
+        "an existing secret directory keeps its mode while new files inside it get 0644",
+        in_existing.returncode == 0
+        and file_in_existing_dir.is_file()
+        and stat.S_IMODE(file_in_existing_dir.stat().st_mode) == MODE_WORLD_R
+        and stat.S_IMODE(preexisting_dir.stat().st_mode) == MODE_DIR_OWNER_RWX,
+        f"rc={in_existing.returncode}",
     )
     existing = pathlib.Path(tmp) / "pki-agent-existing-jwk.txt"
     existing.write_bytes(b"existing-placeholder\n")
