@@ -46,7 +46,9 @@ RUN apt-get update \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd -g 1000 appuser \
-    && useradd  -u 1000 -g 1000 -m -s /bin/bash appuser
+    && useradd  -u 1000 -g 1000 -m -s /bin/bash appuser \
+    && mkdir -p /home/appuser/.cache/huggingface \
+    && chown -R appuser:appuser /home/appuser/.cache
 
 ENV PATH="/app/.venv/bin:$PATH" \
     VIRTUAL_ENV=/app/.venv \

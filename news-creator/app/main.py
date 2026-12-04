@@ -96,6 +96,9 @@ class DependencyContainer:
 
     def __init__(self) -> None:
         """Initialize all dependencies with proper layering."""
+        # The mTLS listener runs with lifespan="off", so /health/deep reads this flag.
+        self._ready: bool = False
+
         # Config layer
         self.config = NewsCreatorConfig()
 
@@ -204,6 +207,11 @@ class DependencyContainer:
             llm_provider=self.ollama_gateway,
         )
 
+    @property
+    def ready(self) -> bool:
+        """Whether initialize() has completed and cleanup() has not started."""
+        return self._ready
+
     async def initialize(self) -> None:
         """Initialize all async resources."""
         await self.llm_provider.initialize()
@@ -216,10 +224,12 @@ class DependencyContainer:
         # Warm up models if enabled
         await self.model_warmup_service.warmup_models()
         await self.rerank_usecase.warmup()
+        self._ready = True
         logger.info("All dependencies initialized")
 
     async def cleanup(self) -> None:
         """Cleanup all async resources."""
+        self._ready = False
         await self.llm_provider.cleanup()
         await self.cache_gateway.cleanup()
         logger.info("All dependencies cleaned up")
@@ -311,7 +321,10 @@ app.include_router(create_rerank_router(container.rerank_usecase), tags=["rerank
 app.include_router(
     create_chat_router(container.ollama_gateway, container.config), tags=["chat-proxy"]
 )
-app.include_router(create_health_router(container.llm_provider), tags=["health"])
+app.include_router(
+    create_health_router(container.llm_provider, is_ready=lambda: container.ready),
+    tags=["health"],
+)
 app.include_router(
     create_morning_letter_router(container.morning_letter_usecase),
     tags=["morning-letter"],
