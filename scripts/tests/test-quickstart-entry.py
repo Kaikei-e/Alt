@@ -178,8 +178,8 @@ if qs_exists:
             not sentinel.exists(),
         )
         check(
-            "--dry-run --gpu cuda passes --gpu cuda to altctl init",
-            "altctl init --gpu cuda" in dry_cuda_out,
+            "--dry-run --gpu cuda passes --gpu cuda --open-registration to altctl init",
+            "altctl init --gpu cuda --open-registration" in dry_cuda_out,
         )
 else:
     for _ in range(5):
@@ -195,7 +195,7 @@ check(
 )
 
 ordered_markers = [
-    ("init", "./bin/altctl init --gpu vulkan"),
+    ("init", "./bin/altctl init --gpu vulkan --open-registration"),
     ("pki", "./bin/altctl up pki"),
     ("bootstrap", "pki-agent/scripts/bootstrap-pki-provisioner.sh"),
     ("mq", "./bin/altctl up mq"),

@@ -41,6 +41,10 @@ func setupInitTest(t *testing.T) string {
 	require.NoError(t, initCmd.Flags().Set("skip-secrets", "false"))
 	require.NoError(t, initCmd.Flags().Set("gpu", ""))
 	initCmd.Flags().Lookup("gpu").Changed = false
+	if f := initCmd.Flags().Lookup("open-registration"); f != nil {
+		require.NoError(t, initCmd.Flags().Set("open-registration", "false"))
+		f.Changed = false
+	}
 	require.NoError(t, rootCmd.PersistentFlags().Set("project-dir", ""))
 	t.Cleanup(func() {
 		_ = rootCmd.PersistentFlags().Set("project-dir", "")
@@ -282,4 +286,66 @@ func TestInit_WithoutGPU_LeavesKeyAlone(t *testing.T) {
 	require.NoError(t, err)
 
 	require.Equal(t, "ALT_INFERENCE_GPU=vulkan\n", string(readFileIn(t, tmpDir, ".env")))
+}
+
+func TestInit_OpenRegistration_WritesKeysAndPreservesMode0600(t *testing.T) {
+	tmpDir := setupInitTest(t)
+	dryRun = false
+	_ = installPassingInitSeams(t)
+
+	example := "POSTGRES_DB=alt\nKRATOS_REGISTRATION_ENABLED=false\nKRATOS_REGISTRATION_AFTER_PASSWORD_HOOK=show_verification_ui\n"
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, ".env.example"), []byte(example), fsperm.SecretFile))
+
+	rootCmd.SetArgs([]string{"init", "--project-dir", tmpDir, "--open-registration", "--skip-secrets"})
+	var err error
+	captureStdout(t, func() {
+		err = rootCmd.Execute()
+	})
+	require.NoError(t, err)
+
+	envContent := string(readFileIn(t, tmpDir, ".env"))
+	require.Contains(t, envContent, "KRATOS_REGISTRATION_ENABLED=true\n")
+	require.Contains(t, envContent, "KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK=session\n")
+	require.NotContains(t, envContent, "KRATOS_REGISTRATION_ENABLED=false")
+	require.NotContains(t, envContent, "KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK=show_verification_ui")
+
+	info, statErr := os.Lstat(filepath.Join(tmpDir, ".env"))
+	require.NoError(t, statErr)
+	require.Equal(t, fsperm.SecretFile, info.Mode().Perm())
+}
+
+func TestInit_WithoutOpenRegistration_LeavesKeysAlone(t *testing.T) {
+	tmpDir := setupInitTest(t)
+	dryRun = false
+	_ = installPassingInitSeams(t)
+
+	initial := "KRATOS_REGISTRATION_ENABLED=false\nKRATOS_REGISTRATION_AFTER_PASSWORD_HOOK=show_verification_ui\n"
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, ".env"), []byte(initial), fsperm.SecretFile))
+
+	rootCmd.SetArgs([]string{"init", "--project-dir", tmpDir, "--skip-secrets"})
+	var err error
+	captureStdout(t, func() {
+		err = rootCmd.Execute()
+	})
+	require.NoError(t, err)
+
+	require.Equal(t, initial, string(readFileIn(t, tmpDir, ".env")))
+}
+
+func TestInit_DryRun_OpenRegistration_PrintsKeys(t *testing.T) {
+	tmpDir := setupInitTest(t)
+	runner := installPassingInitSeams(t)
+
+	rootCmd.SetArgs([]string{"init", "--project-dir", tmpDir, "--open-registration", "--skip-secrets", "--dry-run"})
+	var err error
+	out := captureStdout(t, func() {
+		err = rootCmd.Execute()
+	})
+	require.NoError(t, err)
+	require.Empty(t, runner.calls)
+
+	require.Contains(t, out, "KRATOS_REGISTRATION_ENABLED=true")
+	require.Contains(t, out, "KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK=session")
+	_, statErr := os.Stat(filepath.Join(tmpDir, ".env"))
+	require.ErrorIs(t, statErr, os.ErrNotExist)
 }

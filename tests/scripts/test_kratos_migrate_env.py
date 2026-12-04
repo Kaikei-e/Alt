@@ -32,7 +32,7 @@ class TestKratosMigrationEnvironment(unittest.TestCase):
         self.assertIn("KRATOS_ALLOWED_RETURN_URL_1", urls)
         self.assertEqual(
             urls.get("KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK"),
-            "${KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK:-session}",
+            "${KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK:-show_verification_ui}",
         )
         self.assertNotIn("KRATOS_ADMIN_URL", migration)
         for key, value in urls.items():

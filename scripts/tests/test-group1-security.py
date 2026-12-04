@@ -503,27 +503,37 @@ class TestGroup1Security(unittest.TestCase):
                 "http://localhost/home",
             ], out_yaml_dedup["selfservice"]["allowed_return_urls"]
 
-        # (b3) KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK allowlist & default
+        # (b3) KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK allowlist, default & startup log
         with self.subTest("(b3) KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK defaults and allowlist"):
             env_hook_default = base_env.copy()
             env_hook_default["KRATOS_ALLOWED_RETURN_URL_1"] = "http://localhost/"
             env_hook_default.pop(hook_key, None)
-            self._run_kratos_cmd(cmd, env_hook_default)
+            env_hook_default.pop("SELFSERVICE_FLOWS_REGISTRATION_ENABLED", None)
+            res_hook_default = self._run_kratos_cmd(cmd, env_hook_default)
             out_hook_default = yaml.safe_load((tmp / "out_kratos.yml").read_text())
             assert out_hook_default["selfservice"]["flows"]["registration"]["after"]["password"][
                 "hooks"
-            ] == [{"hook": "session"}], out_hook_default["selfservice"]["flows"]["registration"]
-
-            env_hook_verify = base_env.copy()
-            env_hook_verify["KRATOS_ALLOWED_RETURN_URL_1"] = "http://localhost/"
-            env_hook_verify[hook_key] = "show_verification_ui"
-            self._run_kratos_cmd(cmd, env_hook_verify)
-            out_hook_verify = yaml.safe_load((tmp / "out_kratos.yml").read_text())
-            assert out_hook_verify["selfservice"]["flows"]["registration"]["after"]["password"][
-                "hooks"
-            ] == [{"hook": "show_verification_ui"}], out_hook_verify["selfservice"]["flows"][
+            ] == [{"hook": "show_verification_ui"}], out_hook_default["selfservice"]["flows"][
                 "registration"
             ]
+            assert (
+                "kratos_registration enabled=false after_password_hook=show_verification_ui"
+                in res_hook_default.stderr
+            ), res_hook_default.stderr
+
+            env_hook_session = base_env.copy()
+            env_hook_session["KRATOS_ALLOWED_RETURN_URL_1"] = "http://localhost/"
+            env_hook_session["SELFSERVICE_FLOWS_REGISTRATION_ENABLED"] = "true"
+            env_hook_session[hook_key] = "session"
+            res_hook_session = self._run_kratos_cmd(cmd, env_hook_session)
+            out_hook_session = yaml.safe_load((tmp / "out_kratos.yml").read_text())
+            assert out_hook_session["selfservice"]["flows"]["registration"]["after"]["password"][
+                "hooks"
+            ] == [{"hook": "session"}], out_hook_session["selfservice"]["flows"]["registration"]
+            assert (
+                "kratos_registration enabled=true after_password_hook=session"
+                in res_hook_session.stderr
+            ), res_hook_session.stderr
 
             env_hook_bad = base_env.copy()
             env_hook_bad["KRATOS_ALLOWED_RETURN_URL_1"] = "http://localhost/"
@@ -1539,12 +1549,17 @@ class TestGroup1Security(unittest.TestCase):
         assert "${KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK}" in text, text
         kratos = self.compose_auth["services"]["kratos"]["environment"]
         assert (
-            "SELFSERVICE_FLOWS_REGISTRATION_ENABLED=${KRATOS_REGISTRATION_ENABLED:-true}" in kratos
+            "SELFSERVICE_FLOWS_REGISTRATION_ENABLED=${KRATOS_REGISTRATION_ENABLED:-false}" in kratos
         ), kratos
         assert (
-            "KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK=${KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK:-session}"
+            "KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK=${KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK:-show_verification_ui}"
             in kratos
         ), kratos
+        kratos_migrate = self.compose_auth["services"]["kratos-migrate"]["environment"]
+        assert (
+            "KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK=${KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK:-show_verification_ui}"
+            in kratos_migrate
+        ), kratos_migrate
         assert (
             "KRATOS_CORS_ALLOWED_ORIGIN_1=${KRATOS_CORS_ALLOWED_ORIGIN_1:-http://localhost}"
             in kratos
@@ -1557,6 +1572,62 @@ class TestGroup1Security(unittest.TestCase):
             in kratos
         ), kratos
         assert all(":4173/sv" not in str(entry) for entry in kratos), kratos
+
+        # Verify entrypoint fail-closed default, startup mode line, and allowlist enforcement
+        entrypoint_path = REPO_ROOT / "kratos" / "entrypoint.sh"
+        canonical_template = REPO_ROOT / "kratos" / "kratos_template.yml"
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            sec_dir = tmp / "secrets"
+            sec_dir.mkdir()
+            (sec_dir / "db_pass").write_text("db_secret_pass\n")
+            (sec_dir / "cookie_sec").write_text("cookie_secret_1234567890_abcdefghij\n")
+            (sec_dir / "cipher_sec").write_text("cipher_secret_4567890123_abcdefghij\n")
+            fake_kratos = tmp / "fake_kratos"
+            fake_kratos.write_text("#!/bin/sh\nexit 0\n")
+            fake_kratos.chmod(0o755)
+            base_env = {
+                "PATH": f"{tmp}:" + os.environ.get("PATH", ""),
+                "KRATOS_DB_PASSWORD_FILE": str(sec_dir / "db_pass"),
+                "KRATOS_COOKIE_SECRET_FILE": str(sec_dir / "cookie_sec"),
+                "KRATOS_CIPHER_SECRET_FILE": str(sec_dir / "cipher_sec"),
+                "KRATOS_TEMPLATE_FILE": str(canonical_template),
+                "KRATOS_CONFIG_FILE": str(tmp / "out_kratos.yml"),
+                "KRATOS_COOKIE_DOMAIN": "",
+                "KRATOS_ALLOWED_RETURN_URL_1": "http://localhost/",
+            }
+            cmd = ["/bin/sh", str(entrypoint_path), str(fake_kratos), "serve"]
+
+            res_default = self._run_kratos_cmd(cmd, base_env)
+            rendered = yaml.safe_load((tmp / "out_kratos.yml").read_text())
+            assert rendered["selfservice"]["flows"]["registration"]["after"]["password"][
+                "hooks"
+            ] == [{"hook": "show_verification_ui"}], rendered["selfservice"]["flows"][
+                "registration"
+            ]
+            assert (
+                "kratos_registration enabled=false after_password_hook=show_verification_ui"
+                in res_default.stderr
+            ), res_default.stderr
+
+            hook_key = "KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK"
+            env_open = base_env.copy()
+            env_open["SELFSERVICE_FLOWS_REGISTRATION_ENABLED"] = "true"
+            env_open[hook_key] = "session"
+            res_open = self._run_kratos_cmd(cmd, env_open)
+            rendered_open = yaml.safe_load((tmp / "out_kratos.yml").read_text())
+            assert rendered_open["selfservice"]["flows"]["registration"]["after"]["password"][
+                "hooks"
+            ] == [{"hook": "session"}], rendered_open["selfservice"]["flows"]["registration"]
+            assert (
+                "kratos_registration enabled=true after_password_hook=session" in res_open.stderr
+            ), res_open.stderr
+
+            env_invalid = base_env.copy()
+            env_invalid[hook_key] = "invalid_hook"
+            res_invalid = self._run_kratos_cmd(cmd, env_invalid, check=False)
+            assert res_invalid.returncode != 0, res_invalid.stdout
+            assert hook_key in res_invalid.stderr, res_invalid.stderr
 
     def test_base_yaml_secrets_declarations(self) -> None:
         """compose/base.yaml declares new named role passwords and tokens."""
