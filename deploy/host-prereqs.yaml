@@ -47,6 +47,7 @@ host_paths:
   - id: plecto-public-key
     env: PLECTO_PUBLIC_KEY_HOST_PATH
     path: /var/lib/alt-plecto/dev-key.pub
+    compose_default: ../plecto/.plecto/dev-key.pub
     kind: file
     owner: "0:0"
     mode: "0644"
@@ -63,6 +64,7 @@ host_paths:
   - id: plecto-stale-chunk-heal
     env: PLECTO_ARTIFACTS_HOST_PATH
     path: /var/lib/alt-plecto/artifacts/stale-chunk-heal
+    compose_default: ../plecto/artifacts/stale-chunk-heal
     kind: dir
     owner: "0:0"
     mode: "0755"
@@ -81,6 +83,7 @@ host_paths:
   - id: clickhouse-backups
     env: CLICKHOUSE_BACKUP_HOST_PATH
     path: /var/lib/alt-clickhouse-backups
+    compose_default: ../.alt-data/clickhouse-backups
     kind: dir
     owner: "101:101"
     mode: "0700"
@@ -163,6 +166,7 @@ host_paths:
   - id: tag-generator-onnx
     env: TAG_GENERATOR_ONNX_HOST_PATH
     path: /var/lib/alt-tag-generator-onnx
+    compose_default: ../.alt-data/tag-generator-onnx
     kind: dir
     owner: "1000:1000"
     mode: "0700"
@@ -181,6 +185,7 @@ host_paths:
   - id: knowledge-sovereign-snapshots
     env: KNOWLEDGE_SOVEREIGN_SNAPSHOTS_HOST_PATH
     path: /var/lib/alt-knowledge-sovereign-snapshots
+    compose_default: ../.alt-data/knowledge-sovereign-snapshots
     kind: dir
     owner: "65532:65532"
     mode: "0700"

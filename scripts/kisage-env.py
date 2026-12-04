@@ -8,13 +8,14 @@ and host-local settings (`/local/*` in `.kisage/host-env.lkal`) with the officia
   * `init`: Provisions a protected `.kisage/` sandbox (`0700` directories,
     `0600` `host.json` and `host-env.lkal`), binds the target file's physical
     `deviceId`, grants `Scope` only to `/upstreams`, `/mtls_allowlists`,
-    `/rate_limits`, `/feature_flags`, `/mtls_policy`, and `/llm_budgets`
-    (preserving `/local/*` as undeclared unowned siblings), and initializes
-    the `kisage` ownership store.
+    `/rate_limits`, `/feature_flags`, `/mtls_policy`, `/llm_budgets`, and
+    `/host_paths` (preserving `/local/*` as undeclared unowned siblings), and
+    initializes the `kisage` ownership store.
   * `verify`: Checks that `deploy/desired-env.lkal` parses via official `lkal`,
     is in canonical `lkal fmt` format, and stays in lockstep with
-    `deploy/host-prereqs.yaml`, production Compose bindings, `.env.template` /
-    `.env.example`, and ADR-000982's 5s rate-limit floor.
+    `deploy/host-prereqs.yaml`, production Compose bindings (accepting
+    consistent differing defaults as must-be-present overrides), `.env.template`
+    / `.env.example`, and ADR-000982's 5s rate-limit floor.
   * `render-dotenv`: Projects a converged `host-env.lkal` into deterministic,
     escaped `KEY=VALUE` dotenv lines (rejecting unrepresentable values)
     validated against `scripts/check-env-overrides.py`.
@@ -73,6 +74,7 @@ MANAGED_SECTIONS = (
     "feature_flags",
     "mtls_policy",
     "llm_budgets",
+    "host_paths",
 )
 # alt-backend receives the host dotenv via env_file and exits at startup when any of these variables is set.
 DOTENV_FORBIDDEN_KEYS = (
@@ -457,7 +459,7 @@ def render_dotenv(lkal_path: pathlib.Path, *, lkal_bin: str | None = None) -> st
 
     out_lines = [
         "# Generated from kisage-reconciled LKAL configuration.",
-        "# Managed sections: upstreams, mtls_allowlists, rate_limits, feature_flags, mtls_policy, llm_budgets.",
+        f"# Managed sections: {', '.join(MANAGED_SECTIONS)}.",
         "# Preserved sibling section: local.",
     ]
     for sec in ALL_SECTIONS:
@@ -503,6 +505,21 @@ def _iter_service_env_entries(svc: dict[str, Any]) -> list[tuple[str, str]]:
     return out
 
 
+def _iter_service_volume_sources(svc: dict[str, Any]) -> list[str]:
+    volumes = svc.get("volumes")
+    if not isinstance(volumes, list):
+        return []
+    out: list[str] = []
+    for item in volumes:
+        if isinstance(item, str):
+            out.append(item)
+        elif isinstance(item, dict):
+            src = item.get("source")
+            if isinstance(src, str):
+                out.append(src)
+    return out
+
+
 class _BindingAccumulator(NamedTuple):
     managed_set: set[str]
     defaults_by_key: dict[str, list[str]]
@@ -529,7 +546,7 @@ def _load_production_compose_services(
     return services, []
 
 
-def _record_compose_env_entry(acc: _BindingAccumulator, var_name: str, raw_val: str) -> None:
+def _record_compose_interpolations(acc: _BindingAccumulator, raw_val: str) -> set[str]:
     interpolated_in_val: set[str] = set()
     for match in _COMPOSE_DEFAULTED_INTERP_RE.finditer(raw_val):
         ref_key, default_val = match.group(1), match.group(2)
@@ -542,7 +559,11 @@ def _record_compose_env_entry(acc: _BindingAccumulator, var_name: str, raw_val: 
             interpolated_in_val.add(ref_key)
             if ref_key in acc.managed_set:
                 acc.required_by_key[ref_key] = True
+    return interpolated_in_val
 
+
+def _record_compose_env_entry(acc: _BindingAccumulator, var_name: str, raw_val: str) -> None:
+    interpolated_in_val = _record_compose_interpolations(acc, raw_val)
     if var_name in acc.managed_set and var_name not in interpolated_in_val:
         acc.literals_by_key[var_name].append(raw_val)
 
@@ -563,7 +584,7 @@ def resolve_compose_bindings(
     managed_keys: set[str] | list[str] | tuple[str, ...],
     compose_root: pathlib.Path = DEFAULT_COMPOSE_ROOT,
 ) -> tuple[dict[str, dict[str, Any]] | None, list[str]]:
-    """Classify each managed key from production compose services' environment entries."""
+    """Classify each managed key from production compose services' environment and volume entries."""
     services, load_errors = _load_production_compose_services(compose_root)
     if load_errors or services is None:
         return None, load_errors
@@ -581,6 +602,8 @@ def resolve_compose_bindings(
             continue
         for var_name, raw_val in _iter_service_env_entries(svc):
             _record_compose_env_entry(acc, var_name, raw_val)
+        for vol_source in _iter_service_volume_sources(svc):
+            _record_compose_interpolations(acc, vol_source)
 
     bindings = {
         key: _classify_compose_binding(
@@ -592,6 +615,67 @@ def resolve_compose_bindings(
     }
 
     return bindings, []
+
+
+def classify_managed_bindings(
+    env_map: dict[str, str],
+    bindings: dict[str, dict[str, Any]],
+    decl_allowlists: dict[str, Any] | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Combine Compose bindings with declared LKAL values to determine effective classes.
+
+    A Compose `defaulted` key whose consistent default equals the declaration
+    stays `defaulted` (`must_be_present: False`); when the declared value differs
+    from the Compose default, it is classified as `override`
+    (`must_be_present: True`) so `preflight` requires the production `.env` to
+    set it explicitly.
+    """
+    allowlists = decl_allowlists or {}
+    classified: dict[str, dict[str, Any]] = {}
+    for key in sorted(env_map):
+        b = bindings.get(key) or {"class": "passthrough", "defaults": [], "literals": []}
+        b_class = b["class"]
+        defaults = list(b.get("defaults") or [])
+        literals = list(b.get("literals") or [])
+        if b_class == "defaulted":
+            if len(set(defaults)) == 1 and _value_matches_declaration(
+                key, defaults[0], env_map, allowlists
+            ):
+                classified[key] = {
+                    "class": "defaulted",
+                    "must_be_present": False,
+                    "defaults": defaults,
+                    "literals": [],
+                }
+            else:
+                classified[key] = {
+                    "class": "override",
+                    "must_be_present": True,
+                    "defaults": defaults,
+                    "literals": [],
+                }
+        elif b_class == "pinned":
+            classified[key] = {
+                "class": "pinned",
+                "must_be_present": False,
+                "defaults": [],
+                "literals": literals,
+            }
+        elif b_class == "required":
+            classified[key] = {
+                "class": "required",
+                "must_be_present": True,
+                "defaults": [],
+                "literals": [],
+            }
+        else:
+            classified[key] = {
+                "class": "passthrough",
+                "must_be_present": True,
+                "defaults": [],
+                "literals": [],
+            }
+    return classified
 
 
 def _value_matches_declaration(
@@ -697,10 +781,6 @@ def _check_compose_template_lockstep(
             if len(set(defaults)) > 1:
                 errors.append(
                     f"compose-default-inconsistent: {key} has conflicting defaults across production compose services"
-                )
-            elif not _value_matches_declaration(key, defaults[0], env_map, decl_allowlists):
-                errors.append(
-                    f"compose-default-mismatch: {key} compose default differs from declaration"
                 )
         elif b_class == "pinned":
             literals = b["literals"]
@@ -1007,9 +1087,9 @@ def preflight_dotenv(  # noqa: PLR0913 — public API and argparse-forwarded opt
     """Read-only comparison of repository-managed keys against an actual dotenv file.
 
     Preserves local/unmanaged keys in `env_file`, accepts absent `defaulted` and
-    `pinned` keys, fails closed on absent `passthrough` or `required` keys, value
-    mismatches, duplicate keys, or malformed dotenv syntax, and reports KEY names
-    only (never actual values or secrets).
+    `pinned` keys, fails closed on absent `override`, `passthrough`, or `required`
+    keys, value mismatches, duplicate keys, or malformed dotenv syntax, and
+    reports KEY names only (never actual values or secrets).
     """
     decl_errors = verify_declaration(
         decl_path,
@@ -1047,12 +1127,18 @@ def preflight_dotenv(  # noqa: PLR0913 — public API and argparse-forwarded opt
     )
     errors = list(parse_errors)
     decl_allowlists = sections.get("mtls_allowlists") or {}
+    effective_bindings = classify_managed_bindings(expected_managed, bindings, decl_allowlists)
 
     for key in sorted(expected_managed):
-        b_class = bindings[key]["class"]
+        eff = effective_bindings[key]
         if key not in actual_env:
-            if b_class in ("passthrough", "required"):
-                errors.append(f"missing managed key in dotenv: {key}")
+            if eff["must_be_present"]:
+                if eff["class"] == "override":
+                    errors.append(
+                        f"missing managed override key in dotenv (differs from compose default): {key}"
+                    )
+                else:
+                    errors.append(f"missing managed key in dotenv: {key}")
         elif not _value_matches_declaration(
             key, actual_env[key], expected_managed, decl_allowlists
         ):

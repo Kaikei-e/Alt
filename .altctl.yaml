@@ -31,6 +31,8 @@ defaults:
 # auto-registered as bogus stacks the moment they gained a services: key.
 overlays:
   - compose.dev.yaml
+  - compose.llamacpp-vulkan.yaml
+  - compose.ollama.yaml
   - compose.staging.yaml
 
 # Stack semantics: everything the registry cannot derive purely from

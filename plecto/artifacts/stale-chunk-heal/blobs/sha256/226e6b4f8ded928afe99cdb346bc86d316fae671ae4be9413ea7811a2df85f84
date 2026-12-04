@@ -1,0 +1,1 @@
+{"_type":"https://in-toto.io/Statement/v1","subject":[{"name":"filter","digest":{"sha256":"b8c81d12a62f71c25d99ba1e51d48ee44ea6ab41b8c055ea530099a15550fddb"}}],"predicateType":"https://cyclonedx.org/bom","predicate":{}}

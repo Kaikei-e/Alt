@@ -404,6 +404,12 @@ def _entry_schema_violations(entry: dict) -> list[str]:
         found.append(f"host_paths entry {label}: missing id")
     if entry.get("env") is None and not entry.get("path"):
         found.append(f"host_paths entry {label}: needs env, path, or both")
+    if "compose_default" in entry:
+        cd = entry.get("compose_default")
+        if entry.get("env") is None:
+            found.append(f"host_paths entry {label}: compose_default requires env")
+        if not isinstance(cd, str) or not cd.strip():
+            found.append(f"host_paths entry {label}: compose_default must be a non-empty string")
     if entry.get("kind") not in HOST_PATH_KINDS:
         found.append(f"host_paths entry {label}: kind must be one of {sorted(HOST_PATH_KINDS)}")
     owner = entry.get("owner")
@@ -434,7 +440,8 @@ def host_path_violations(
     declared: dict[HostKey, dict] = {}
     for entry in manifest.get("host_paths") or []:
         found.extend(_entry_schema_violations(entry))
-        key = (entry.get("env"), entry.get("path"))
+        compose_path = entry["compose_default"] if "compose_default" in entry else entry.get("path")
+        key = (entry.get("env"), compose_path)
         if key in declared:
             found.append(
                 f"host_paths entry {entry.get('id')}: duplicates {declared[key].get('id')}"

@@ -181,7 +181,7 @@ services:
       # because the image's /tmp/snapshots is root:root 0755 while the
       # process runs as nonroot ([[000585]] / [[000765]]).
       - type: bind
-        source: ${KNOWLEDGE_SOVEREIGN_SNAPSHOTS_HOST_PATH:-/var/lib/alt-knowledge-sovereign-snapshots}
+        source: ${KNOWLEDGE_SOVEREIGN_SNAPSHOTS_HOST_PATH:-../.alt-data/knowledge-sovereign-snapshots}
         target: /tmp/snapshots
         bind:
           create_host_path: false

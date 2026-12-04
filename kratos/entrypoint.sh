@@ -72,6 +72,7 @@ render_url_flow_sequence() {
     prefix=$1
     required=$2
     items=""
+    seen=""
     i=1
     while :; do
         var_name="${prefix}_${i}"
@@ -93,6 +94,17 @@ render_url_flow_sequence() {
                 ;;
         esac
         json_val=$(to_json_scalar "$val")
+        # Deduplicate preserving order (Kratos schema sets uniqueItems on CORS origins)
+        if [ -n "$seen" ] && printf '%s\n' "$seen" | grep -Fxq -- "$json_val"; then
+            i=$((i + 1))
+            continue
+        fi
+        if [ -z "$seen" ]; then
+            seen="$json_val"
+        else
+            seen="${seen}
+${json_val}"
+        fi
         if [ -z "$items" ]; then
             items="$json_val"
         else
@@ -148,15 +160,26 @@ ENC_USER=$(uri_encode "$DB_USER")
 ENC_PASS=$(uri_encode "$KRATOS_DB_PASSWORD")
 export DSN="postgres://${ENC_USER}:${ENC_PASS}@${DB_HOST}:${DB_PORT}/${DB_NAME}?${DSN_PARAMS}"
 
-# Public and UI URLs parameterization with production defaults
-KRATOS_PUBLIC_URL=${KRATOS_PUBLIC_URL:-https://example.com/ory}
-KRATOS_DEFAULT_BROWSER_RETURN_URL=${KRATOS_DEFAULT_BROWSER_RETURN_URL:-https://example.com/}
-KRATOS_LOGIN_UI_URL=${KRATOS_LOGIN_UI_URL:-https://example.com/auth/login}
-KRATOS_REGISTRATION_UI_URL=${KRATOS_REGISTRATION_UI_URL:-https://example.com/auth/register}
-KRATOS_ERROR_UI_URL=${KRATOS_ERROR_UI_URL:-https://example.com/auth/error}
-KRATOS_SETTINGS_UI_URL=${KRATOS_SETTINGS_UI_URL:-https://example.com/auth/settings}
-KRATOS_RECOVERY_UI_URL=${KRATOS_RECOVERY_UI_URL:-https://example.com/auth/recovery}
-KRATOS_VERIFICATION_UI_URL=${KRATOS_VERIFICATION_UI_URL:-https://example.com/auth/verification}
+# Public and UI URLs parameterization with quickstart localhost defaults
+KRATOS_PUBLIC_URL=${KRATOS_PUBLIC_URL:-http://localhost/ory}
+KRATOS_DEFAULT_BROWSER_RETURN_URL=${KRATOS_DEFAULT_BROWSER_RETURN_URL:-http://localhost/}
+KRATOS_LOGIN_UI_URL=${KRATOS_LOGIN_UI_URL:-http://localhost/auth/login}
+KRATOS_REGISTRATION_UI_URL=${KRATOS_REGISTRATION_UI_URL:-http://localhost/register}
+KRATOS_ERROR_UI_URL=${KRATOS_ERROR_UI_URL:-http://localhost/error}
+KRATOS_SETTINGS_UI_URL=${KRATOS_SETTINGS_UI_URL:-http://localhost/settings}
+KRATOS_RECOVERY_UI_URL=${KRATOS_RECOVERY_UI_URL:-http://localhost/recovery}
+KRATOS_VERIFICATION_UI_URL=${KRATOS_VERIFICATION_UI_URL:-http://localhost/verification}
+
+# Registration after-password hook: allowlisted to session (quickstart) or show_verification_ui (production)
+KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK=${KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK:-session}
+case "$KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK" in
+    session|show_verification_ui)
+        ;;
+    *)
+        echo "Error: KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK must be 'session' or 'show_verification_ui'" >&2
+        exit 1
+        ;;
+esac
 
 TEMPLATE_FILE=${KRATOS_TEMPLATE_FILE:-/etc/config/kratos/kratos_template.yml}
 if [ ! -f "$TEMPLATE_FILE" ]; then
@@ -200,6 +223,7 @@ ESC_SETT_URL=$(escape_sed "$(to_json_scalar "$KRATOS_SETTINGS_UI_URL")")
 ESC_REC_URL=$(escape_sed "$(to_json_scalar "$KRATOS_RECOVERY_UI_URL")")
 ESC_VER_URL=$(escape_sed "$(to_json_scalar "$KRATOS_VERIFICATION_UI_URL")")
 ESC_COOKIE_DOMAIN=$(escape_sed "$(to_json_scalar "$KRATOS_COOKIE_DOMAIN")")
+ESC_REG_HOOK=$(escape_sed "$KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK")
 
 CONFIG_DIR=$(dirname "$KRATOS_CONFIG_FILE")
 TMP_CONFIG=$(mktemp "${CONFIG_DIR}/.kratos.yml.tmp.XXXXXX")
@@ -219,6 +243,7 @@ sed -e "s|\${KRATOS_COOKIE_SECRET}|${ESC_COOKIE}|g" \
     -e "s|\${KRATOS_RECOVERY_UI_URL}|${ESC_REC_URL}|g" \
     -e "s|\${KRATOS_VERIFICATION_UI_URL}|${ESC_VER_URL}|g" \
     -e "s|\${KRATOS_COOKIE_DOMAIN}|${ESC_COOKIE_DOMAIN}|g" \
+    -e "s|\${KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK}|${ESC_REG_HOOK}|g" \
     "$TEMPLATE_FILE" > "$TMP_CONFIG"
 
 chmod 0600 "$TMP_CONFIG"

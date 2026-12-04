@@ -229,6 +229,8 @@ volumes:
   # Ollama models for the opt-in compose/compose.ollama.yaml overlay; kept so switching back needs no re-download.
   news_creator_models:
   news_creator_llamacpp_models:
+  # Hugging Face cache for news-creator's reranker model (seeded by scripts/seed-reranker-model.sh or fetched on first boot).
+  news_creator_hf_cache:
   recap_db_data:
   rag_db_data:
   oauth_token_data:
