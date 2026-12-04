@@ -23,7 +23,7 @@ type fakeCommandRunner struct {
 	err   error
 }
 
-func (f *fakeCommandRunner) Run(ctx context.Context, name string, args ...string) error {
+func (f *fakeCommandRunner) Run(ctx context.Context, name string, args []string) error {
 	f.calls = append(f.calls, fakeCommandCall{name: name, args: append([]string(nil), args...)})
 	return f.err
 }

@@ -7,6 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/alt-project/altctl/internal/compose"
 	"github.com/alt-project/altctl/internal/output"
 	"github.com/alt-project/altctl/internal/setup"
 )
@@ -49,7 +50,7 @@ func init() {
 
 var (
 	checkPrerequisitesFunc = setup.CheckPrerequisites
-	newSetupRunner         = func() setup.CommandRunner { return setup.ExecCommandRunner{} }
+	newSetupRunner         = func(root string) setup.CommandRunner { return compose.NewExecutor(root, logger, false) }
 )
 
 func runInit(cmd *cobra.Command, args []string) error {
@@ -193,7 +194,7 @@ func runInit(cmd *cobra.Command, args []string) error {
 			}
 		}
 	} else {
-		dataResult, err := setup.EnsureDataDirs(cmd.Context(), root, dataDirs, newSetupRunner())
+		dataResult, err := setup.EnsureDataDirs(cmd.Context(), root, dataDirs, newSetupRunner(root))
 		if err != nil {
 			return &output.CLIError{
 				Summary:    "failed to create host data directories",

@@ -46,12 +46,10 @@ const (
 	// SecretClassVAPIDPrivateKey is the raw 32-byte P-256 scalar (base64url,
 	// no padding) private half of a Web Push VAPID key pair; altctl writes it
 	// together with its Partner.
-	// #nosec G101 -- secret class identifier, not a credential
 	SecretClassVAPIDPrivateKey SecretClass = "vapid-private-key"
 	// SecretClassVAPIDPublicKey is the 65-byte uncompressed P-256 point
 	// (base64url, no padding) public half, written by the same step as its
 	// private key Partner.
-	// #nosec G101 -- secret class identifier, not a credential
 	SecretClassVAPIDPublicKey SecretClass = "vapid-public-key"
 )
 

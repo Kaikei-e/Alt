@@ -194,7 +194,7 @@ type fakeInitRunner struct {
 	calls [][]string
 }
 
-func (f *fakeInitRunner) Run(ctx context.Context, name string, args ...string) error {
+func (f *fakeInitRunner) Run(ctx context.Context, name string, args []string) error {
 	f.calls = append(f.calls, append([]string{name}, args...))
 	return nil
 }
@@ -207,7 +207,7 @@ func installPassingInitSeams(t *testing.T) *fakeInitRunner {
 	}
 	runner := &fakeInitRunner{}
 	origRunner := newSetupRunner
-	newSetupRunner = func() setup.CommandRunner { return runner }
+	newSetupRunner = func(string) setup.CommandRunner { return runner }
 	t.Cleanup(func() {
 		checkPrerequisitesFunc = origPrereq
 		newSetupRunner = origRunner

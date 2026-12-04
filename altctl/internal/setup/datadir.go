@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -27,23 +26,11 @@ var (
 	validDataDirMode  = regexp.MustCompile(`^[0-7]{3,4}$`)
 )
 
-// CommandRunner executes an external command (e.g. docker). Abstracted as an
-// interface so setup phases that shell out to Docker are unit-testable without
-// a live Docker daemon.
+// CommandRunner executes an external command (e.g. docker). It matches
+// compose.Executor's Run so the CLI passes its shared executor, and tests pass
+// a fake without a live Docker daemon.
 type CommandRunner interface {
-	Run(ctx context.Context, name string, args ...string) error
-}
-
-// ExecCommandRunner runs commands directly via os/exec.
-type ExecCommandRunner struct{}
-
-// Run executes name with args attached to standard output/error.
-func (ExecCommandRunner) Run(ctx context.Context, name string, args ...string) error {
-	// #nosec G204 -- caller passes constant binary ("docker") with explicit argv elements
-	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	return cmd.Run()
+	Run(ctx context.Context, cmd string, args []string) error
 }
 
 // DataDirSpec defines a quickstart host data directory under .alt-data/.
@@ -74,7 +61,7 @@ func DefaultDataDirs() []DataDirSpec {
 // single throwaway alpine container. Directories that already exist are skipped.
 func EnsureDataDirs(ctx context.Context, projectRoot string, dirs []DataDirSpec, runner CommandRunner) (*DataDirsResult, error) {
 	if runner == nil {
-		runner = ExecCommandRunner{}
+		return nil, errors.New("EnsureDataDirs: runner is not wired")
 	}
 
 	absDataRoot, err := filepath.Abs(filepath.Join(projectRoot, DataRootDirName))
@@ -112,12 +99,12 @@ func EnsureDataDirs(ctx context.Context, projectRoot string, dirs []DataDirSpec,
 	}
 
 	script := buildDataDirScript(missing)
-	if err := runner.Run(ctx, "docker",
+	if err := runner.Run(ctx, "docker", []string{
 		"run", "--rm",
-		"-v", absDataRoot+":/d",
+		"-v", absDataRoot + ":/d",
 		dataInitImage,
 		"sh", "-c", script,
-	); err != nil {
+	}); err != nil {
 		return nil, fmt.Errorf("initializing %s directories via %s: %w", DataRootDirName, dataInitImage, err)
 	}
 

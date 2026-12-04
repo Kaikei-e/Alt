@@ -10,6 +10,7 @@ import (
 
 	"github.com/alt-project/altctl/internal/compose"
 	"github.com/alt-project/altctl/internal/config"
+	"github.com/alt-project/altctl/internal/fsperm"
 	"github.com/stretchr/testify/require"
 )
 
@@ -24,7 +25,7 @@ func readFileIn(t *testing.T, dir, name string) []byte {
 }
 
 func writeTestEnv(dir, content string) error {
-	return os.WriteFile(filepath.Join(dir, ".env"), []byte(content), 0o600)
+	return os.WriteFile(filepath.Join(dir, ".env"), []byte(content), fsperm.SecretFile)
 }
 
 // repoRootForTest locates the Alt monorepo root (the directory containing

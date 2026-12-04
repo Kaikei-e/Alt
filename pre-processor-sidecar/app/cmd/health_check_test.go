@@ -278,8 +278,9 @@ func TestPerformComprehensiveHealthCheck_DisabledWithEmptySecretFiles(t *testing
 	dir := t.TempDir()
 	emptyID := dir + "/inoreader_client_id"
 	emptySecret := dir + "/inoreader_client_secret"
-	require.NoError(t, os.WriteFile(emptyID, []byte(""), 0o600))
-	require.NoError(t, os.WriteFile(emptySecret, []byte(""), 0o600))
+	const secretFileMode os.FileMode = 0o600
+	require.NoError(t, os.WriteFile(emptyID, []byte(""), secretFileMode))
+	require.NoError(t, os.WriteFile(emptySecret, []byte(""), secretFileMode))
 
 	t.Setenv("INOREADER_SYNC", "disabled")
 	t.Setenv("INOREADER_CLIENT_ID_FILE", emptyID)
