@@ -13,9 +13,10 @@ and host-local settings (`/local/*` in `.kisage/host-env.lkal`) with the officia
     initializes the `kisage` ownership store.
   * `verify`: Checks that `deploy/desired-env.lkal` parses via official `lkal`,
     is in canonical `lkal fmt` format, and stays in lockstep with
-    `deploy/host-prereqs.yaml`, production Compose bindings (accepting
-    consistent differing defaults as must-be-present overrides), `.env.template`
-    / `.env.example`, and ADR-000982's 5s rate-limit floor.
+    `deploy/host-prereqs.yaml` (`env_allowlists` and `required_env_overrides`),
+    production Compose bindings (accepting differing defaults as must-be-present
+    overrides ONLY for `host_paths`), `.env.template` / `.env.example`, and
+    ADR-000982's 5s rate-limit floor.
   * `render-dotenv`: Projects a converged `host-env.lkal` into deterministic,
     escaped `KEY=VALUE` dotenv lines (rejecting unrepresentable values)
     validated against `scripts/check-env-overrides.py`.
@@ -76,6 +77,9 @@ MANAGED_SECTIONS = (
     "llm_budgets",
     "host_paths",
 )
+# Only keys declared in these sections may differ from their production Compose defaults
+# (classified as must-be-present `override`); all other sections must match Compose defaults.
+OVERRIDE_ALLOWED_SECTIONS = ("host_paths",)
 # alt-backend receives the host dotenv via env_file and exits at startup when any of these variables is set.
 DOTENV_FORBIDDEN_KEYS = (
     "MTLS_LISTEN",
@@ -621,16 +625,18 @@ def classify_managed_bindings(
     env_map: dict[str, str],
     bindings: dict[str, dict[str, Any]],
     decl_allowlists: dict[str, Any] | None = None,
+    override_allowed_keys: set[str] | frozenset[str] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Combine Compose bindings with declared LKAL values to determine effective classes.
 
     A Compose `defaulted` key whose consistent default equals the declaration
-    stays `defaulted` (`must_be_present: False`); when the declared value differs
-    from the Compose default, it is classified as `override`
-    (`must_be_present: True`) so `preflight` requires the production `.env` to
-    set it explicitly.
+    stays `defaulted` (`must_be_present: False`). A differing Compose default is
+    classified as `override` (`must_be_present: True`) ONLY when the key is in
+    `override_allowed_keys` (i.e. `host_paths`); any other differing default is
+    classified as `mismatch` (`must_be_present: True`) and rejected by `verify`.
     """
     allowlists = decl_allowlists or {}
+    allowed_overrides = override_allowed_keys or frozenset()
     classified: dict[str, dict[str, Any]] = {}
     for key in sorted(env_map):
         b = bindings.get(key) or {"class": "passthrough", "defaults": [], "literals": []}
@@ -647,9 +653,16 @@ def classify_managed_bindings(
                     "defaults": defaults,
                     "literals": [],
                 }
-            else:
+            elif key in allowed_overrides:
                 classified[key] = {
                     "class": "override",
+                    "must_be_present": True,
+                    "defaults": defaults,
+                    "literals": [],
+                }
+            else:
+                classified[key] = {
+                    "class": "mismatch",
                     "must_be_present": True,
                     "defaults": defaults,
                     "literals": [],
@@ -736,6 +749,24 @@ def _check_declaration_allowlists(
     return errors
 
 
+def _check_declaration_host_paths(
+    sections: dict[str, dict[str, Any]], required_override_keys: list[str]
+) -> list[str]:
+    decl_host_paths = sections.get("host_paths") or {}
+    decl_keys = set(decl_host_paths.keys())
+    rule_keys = set(required_override_keys)
+    errors: list[str] = []
+    if len(required_override_keys) != len(rule_keys):
+        errors.append("required_env_overrides in deploy/host-prereqs.yaml contains duplicate keys")
+    if decl_keys != rule_keys:
+        missing = sorted(rule_keys - decl_keys)
+        extra = sorted(k for k in (decl_keys - rule_keys) if _ENV_KEY_RE.fullmatch(k))
+        errors.append(
+            f"host_paths keys differ from deploy/host-prereqs.yaml required_env_overrides: missing={missing} extra={extra}"
+        )
+    return errors
+
+
 def _check_rate_limit_floor(sections: dict[str, dict[str, Any]]) -> list[str]:
     rate_limits = sections.get("rate_limits") or {}
     interval_raw = rate_limits.get("RATE_LIMIT_EXTERNAL_API_INTERVAL")
@@ -770,8 +801,12 @@ def _check_compose_template_lockstep(
     bindings: dict[str, dict[str, Any]],
     tpl: _EnvFileSnapshot,
     example: _EnvFileSnapshot,
-    decl_allowlists: dict[str, Any],
+    sections: dict[str, dict[str, Any]],
 ) -> list[str]:
+    decl_allowlists = sections.get("mtls_allowlists") or {}
+    override_allowed_keys = {
+        k for sec in OVERRIDE_ALLOWED_SECTIONS for k in (sections.get(sec) or {})
+    }
     errors: list[str] = []
     for key in sorted(env_map):
         b = bindings[key]
@@ -781,6 +816,12 @@ def _check_compose_template_lockstep(
             if len(set(defaults)) > 1:
                 errors.append(
                     f"compose-default-inconsistent: {key} has conflicting defaults across production compose services"
+                )
+            elif key not in override_allowed_keys and not _value_matches_declaration(
+                key, defaults[0], env_map, decl_allowlists
+            ):
+                errors.append(
+                    f"compose-default-mismatch: {key} compose default differs from declaration"
                 )
         elif b_class == "pinned":
             literals = b["literals"]
@@ -841,6 +882,7 @@ def verify_declaration(  # noqa: PLR0913 — public API and argparse-forwarded o
     overrides = _load_overrides_module()
     rules = overrides.load_rules(manifest_path)
     errors.extend(_check_declaration_allowlists(sections, rules.allowlists))
+    errors.extend(_check_declaration_host_paths(sections, rules.required_override_keys()))
     errors.extend(_check_rate_limit_floor(sections))
 
     try:
@@ -877,10 +919,9 @@ def verify_declaration(  # noqa: PLR0913 — public API and argparse-forwarded o
         errors.append(ex_err or f"env-example-unreadable: cannot read {env_example_path.name}")
         return errors
 
-    decl_allowlists = sections.get("mtls_allowlists") or {}
     errors.extend(
         _check_compose_template_lockstep(
-            env_map, bindings, tpl_snapshot, example_snapshot, decl_allowlists
+            env_map, bindings, tpl_snapshot, example_snapshot, sections
         )
     )
     return errors
@@ -1127,7 +1168,12 @@ def preflight_dotenv(  # noqa: PLR0913 — public API and argparse-forwarded opt
     )
     errors = list(parse_errors)
     decl_allowlists = sections.get("mtls_allowlists") or {}
-    effective_bindings = classify_managed_bindings(expected_managed, bindings, decl_allowlists)
+    override_allowed_keys = {
+        k for sec in OVERRIDE_ALLOWED_SECTIONS for k in (sections.get(sec) or {})
+    }
+    effective_bindings = classify_managed_bindings(
+        expected_managed, bindings, decl_allowlists, override_allowed_keys
+    )
 
     for key in sorted(expected_managed):
         eff = effective_bindings[key]

@@ -4,8 +4,8 @@
 compose resolves `${VAR:-default}` from the host's .env, so a value that was
 right before a compose change keeps beating the fixed default afterwards and
 nothing in compose notices. This applies the env rules in
-deploy/host-prereqs.yaml (retired_env, dead_env_values, env_allowlists) to
-one or more env files.
+deploy/host-prereqs.yaml (retired_env, dead_env_values, env_allowlists,
+required_env_overrides) to one or more env files.
 
 Only key names and rule ids are printed: the files this reads are the
 production ones, and their values include credentials.
@@ -61,20 +61,30 @@ class Rules(NamedTuple):
     retired: tuple[dict, ...]
     dead: tuple[dict, ...]
     allowlists: dict[str, tuple[str, ...]]
+    required_overrides: tuple[dict, ...] = ()
 
     def rule_ids(self) -> list[str]:
-        ids = [r["id"] for r in self.retired] + [r["id"] for r in self.dead]
+        ids = (
+            [r["id"] for r in self.retired]
+            + [r["id"] for r in self.dead]
+            + [r["id"] for r in self.required_overrides]
+        )
         return ids + ([ALLOWLIST_MISSING, ALLOWLIST_EXTRA] if self.allowlists else [])
 
     def reason(self, rule_id: str) -> str:
-        for rule in (*self.retired, *self.dead):
+        for rule in (*self.retired, *self.dead, *self.required_overrides):
             if rule["id"] == rule_id:
                 return rule["reason"]
         return ALLOWLIST_REASONS.get(rule_id, "")
 
     def keys_for(self, rule_id: str) -> list[str]:
         return next(
-            (list(r["keys"]) for r in (*self.retired, *self.dead) if r["id"] == rule_id), []
+            (
+                list(r["keys"])
+                for r in (*self.retired, *self.dead, *self.required_overrides)
+                if r["id"] == rule_id
+            ),
+            [],
         )
 
     def retired_keys(self) -> list[str]:
@@ -82,6 +92,9 @@ class Rules(NamedTuple):
 
     def named_dead_value_keys(self) -> set[str]:
         return {key for rule in self.dead for key in rule["keys"] if key != ANY_KEY}
+
+    def required_override_keys(self) -> list[str]:
+        return [key for rule in self.required_overrides for key in rule["keys"]]
 
 
 def _str_list(value: object) -> bool:
@@ -93,7 +106,8 @@ def load_rules(manifest_path: Path = MANIFEST_PATH) -> Rules:
     manifest = yaml.safe_load(manifest_path.read_text(encoding="utf-8")) or {}
     retired = manifest.get("retired_env") or []
     dead = manifest.get("dead_env_values") or []
-    for rule in (*retired, *dead):
+    required_overrides = manifest.get("required_env_overrides") or []
+    for rule in (*retired, *dead, *required_overrides):
         label = rule.get("id") if isinstance(rule, dict) else rule
         if not isinstance(rule, dict) or not isinstance(rule.get("id"), str):
             msg = f"env rule {label!r}: needs a string id"
@@ -109,6 +123,10 @@ def load_rules(manifest_path: Path = MANIFEST_PATH) -> Rules:
         if len(matchers) != 1 or not _str_list(rule[matchers[0]]):
             msg = f"dead_env_values {rule['id']}: needs exactly one of {', '.join(MATCHERS)} as a list"
             raise ValueError(msg)
+    for rule in required_overrides:
+        if ANY_KEY in rule["keys"]:
+            msg = f"required_env_overrides {rule['id']}: wildcard '*' is not allowed"
+            raise ValueError(msg)
     allowlists: dict[str, tuple[str, ...]] = {}
     for entry in manifest.get("env_allowlists") or []:
         if (
@@ -119,7 +137,7 @@ def load_rules(manifest_path: Path = MANIFEST_PATH) -> Rules:
             msg = f"env_allowlists entry {entry!r}: needs key and a non-empty required list"
             raise ValueError(msg)
         allowlists[entry["key"]] = tuple(entry["required"])
-    return Rules(tuple(retired), tuple(dead), allowlists)
+    return Rules(tuple(retired), tuple(dead), allowlists, tuple(required_overrides))
 
 
 def parse_env_file(text: str) -> dict[str, str]:
@@ -171,7 +189,7 @@ def _is_dead(value: str, rule: dict) -> bool:
     return not endpoints or any(scheme not in allowed for scheme, _, _ in endpoints)
 
 
-def evaluate(env: dict[str, str], rules: Rules) -> list[Finding]:
+def evaluate(env: dict[str, str], rules: Rules, *, check_required: bool = False) -> list[Finding]:
     found: list[Finding] = []
     for key, value in env.items():
         found.extend(Finding("warning", key, r["id"]) for r in rules.retired if key in r["keys"])
@@ -190,6 +208,13 @@ def evaluate(env: dict[str, str], rules: Rules) -> list[Finding]:
                 found.append(Finding("error", key, ALLOWLIST_MISSING))
             if peers - set(required):
                 found.append(Finding("warning", key, ALLOWLIST_EXTRA))
+    if check_required:
+        found.extend(
+            Finding("error", key, rule["id"])
+            for rule in rules.required_overrides
+            for key in rule["keys"]
+            if not env.get(key, "").strip()
+        )
     return sorted(found)
 
 
@@ -220,7 +245,7 @@ def main(argv: list[str] | None = None) -> int:
         except UnicodeDecodeError:
             sys.stderr.write(f"check-env-overrides: {path} is not UTF-8 text\n")
             return 2
-        findings = evaluate(env, rules)
+        findings = evaluate(env, rules, check_required=True)
         sys.stdout.write(f"{path}: {len(env)} keys checked\n")
         for finding in findings:
             sys.stdout.write(f"  {finding.severity:<7}  {finding.key}  {finding.rule}\n")
@@ -233,7 +258,7 @@ def main(argv: list[str] | None = None) -> int:
         for rule_id in sorted(triggered):
             sys.stdout.write(f"  {rule_id}: {' '.join(rules.reason(rule_id).split())}\n")
         sys.stdout.write(
-            "\nDelete each listed key so compose's own value applies, or correct it deliberately.\n"
+            "\nDelete retired/stale keys so compose's own value applies, or set required/corrected keys deliberately.\n"
         )
     sys.stdout.write(f"\n{errors} error(s), {warnings} warning(s)\n")
     return 1 if errors else 0

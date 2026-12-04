@@ -379,6 +379,12 @@ env_files:
 #                   compose default; an override must keep every required peer
 #                   (allowlist-missing-peer, error) and should add none
 #                   (allowlist-extra-peer, warning).
+# required_env_overrides
+#                   keys whose compose default is a repo-relative quickstart
+#                   path (ADR-001070) rather than the provisioned production
+#                   host path; production .env must set each to a non-empty
+#                   value (error). Kept in lockstep with deploy/desired-env.lkal
+#                   host_paths by scripts/kisage-env.py verify.
 retired_env:
   - id: rag-orchestrator-pinned-upstreams
     keys: [AUGUR_EXTERNAL, QUERY_EXPANSION_URL, QUERY_EXPANSION_TIMEOUT, RERANK_URL]
@@ -458,3 +464,16 @@ env_allowlists:
     required: [alt-butterfly-facade, alt-backend, search-indexer, recap-worker]
   - key: TTS_SPEAKER_MTLS_ALLOWED_PEERS
     required: [alt-butterfly-facade]
+
+required_env_overrides:
+  - id: host-paths-must-override-quickstart-defaults
+    keys:
+      - CLICKHOUSE_BACKUP_HOST_PATH
+      - KNOWLEDGE_SOVEREIGN_SNAPSHOTS_HOST_PATH
+      - PLECTO_ARTIFACTS_HOST_PATH
+      - PLECTO_PUBLIC_KEY_HOST_PATH
+      - TAG_GENERATOR_ONNX_HOST_PATH
+    reason: >-
+      compose defaults these bind sources to repo-relative quickstart paths
+      (ADR-001070); production .env must set each to its provisioned absolute
+      host path so deploys never mount inside the runner checkout.
