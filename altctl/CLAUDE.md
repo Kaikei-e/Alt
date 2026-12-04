@@ -186,6 +186,9 @@ bind-mounted files.
 when present), and `init --gpu cuda|vulkan` records `ALT_INFERENCE_GPU` in
 `.env`. With `ALT_INFERENCE_GPU=vulkan`, every compose invocation adds
 `compose/compose.llamacpp-vulkan.yaml` after `compose/compose.yaml`.
+`init --open-registration` explicitly writes `KRATOS_REGISTRATION_ENABLED=true`
+and `KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK=session` to `.env` (without it
+both keys remain fail-closed).
 
 ## Backup Profiles
 

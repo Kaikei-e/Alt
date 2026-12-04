@@ -277,8 +277,8 @@ main() {
   step 2 "Build ./bin/altctl in container (${GOLANG_IMAGE})"
   build_altctl
 
-  step 3 "Initialize .env, secrets/, and .alt-data/ (--gpu ${GPU})"
-  run_cmd ./bin/altctl init --gpu "$GPU"
+  step 3 "Initialize .env, secrets/, and .alt-data/ (--gpu ${GPU}, --open-registration)"
+  run_cmd ./bin/altctl init --gpu "$GPU" --open-registration
 
   step 4 "Start internal PKI and bootstrap per-service provisioners"
   run_cmd ./bin/altctl up pki

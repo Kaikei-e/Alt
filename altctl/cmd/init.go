@@ -46,6 +46,7 @@ func init() {
 	initCmd.Flags().Bool("force", false, "overwrite .env and regenerate random secrets (operator-provided secrets are kept)")
 	initCmd.Flags().Bool("skip-secrets", false, "skip secret file generation")
 	initCmd.Flags().String("gpu", "", "inference GPU backend to record in .env (cuda or vulkan)")
+	initCmd.Flags().Bool("open-registration", false, "enable Kratos self-service registration with immediate session in .env (for local quickstart)")
 }
 
 var (
@@ -59,6 +60,7 @@ func runInit(cmd *cobra.Command, args []string) error {
 	force, _ := cmd.Flags().GetBool("force")
 	skipSecrets, _ := cmd.Flags().GetBool("skip-secrets")
 	gpu, _ := cmd.Flags().GetString("gpu")
+	openRegistration, _ := cmd.Flags().GetBool("open-registration")
 
 	if gpu != "" {
 		if err := setup.ValidateGPU(gpu); err != nil {
@@ -103,6 +105,10 @@ func runInit(cmd *cobra.Command, args []string) error {
 		if gpu != "" {
 			printer.Info("[dry-run] Would set %s=%s in .env", setup.InferenceGPUEnvKey, gpu)
 		}
+		if openRegistration {
+			printer.Info("[dry-run] Would set %s=true in .env", setup.KratosRegistrationEnabledEnvKey)
+			printer.Info("[dry-run] Would set %s=session in .env", setup.KratosRegistrationHookEnvKey)
+		}
 	} else {
 		created, err := setup.CreateEnvFile(root, force)
 		if err != nil {
@@ -128,6 +134,22 @@ func runInit(cmd *cobra.Command, args []string) error {
 				}
 			}
 			printer.Success("Set %s=%s in .env", setup.InferenceGPUEnvKey, gpu)
+		}
+		if openRegistration {
+			for _, kv := range [][2]string{
+				{setup.KratosRegistrationEnabledEnvKey, "true"},
+				{setup.KratosRegistrationHookEnvKey, "session"},
+			} {
+				if err := setup.SetEnvKey(root, kv[0], kv[1]); err != nil {
+					return &output.CLIError{
+						Summary:    fmt.Sprintf("failed to set %s in .env", kv[0]),
+						Detail:     err.Error(),
+						Suggestion: "Check permissions on .env in project root",
+						ExitCode:   output.ExitConfigError,
+					}
+				}
+				printer.Success("Set %s=%s in .env", kv[0], kv[1])
+			}
 		}
 	}
 	fmt.Println()

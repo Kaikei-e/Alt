@@ -16,6 +16,12 @@ const (
 
 	// InferenceGPUEnvKey is the .env variable selecting the inference GPU backend.
 	InferenceGPUEnvKey = "ALT_INFERENCE_GPU"
+
+	// KratosRegistrationEnabledEnvKey is the .env variable enabling Kratos self-service registration.
+	KratosRegistrationEnabledEnvKey = "KRATOS_REGISTRATION_ENABLED"
+
+	// KratosRegistrationHookEnvKey is the .env variable selecting the Kratos after-password registration hook.
+	KratosRegistrationHookEnvKey = "KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK"
 )
 
 // ValidateGPU validates the --gpu flag value for `altctl init`.

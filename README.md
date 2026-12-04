@@ -92,7 +92,7 @@ The script is idempotent and safe to re-run after any failure. It:
 
 - Checks Docker, Compose (>= 5.4), GPU readiness and AppArmor confinement.
 - Builds `./bin/altctl` inside a container (no host Go toolchain or `sudo` needed).
-- Initializes `.env`, `secrets/` and `.alt-data/` via `./bin/altctl init --gpu <gpu>`.
+- Initializes `.env`, `secrets/` and `.alt-data/` via `./bin/altctl init --gpu <gpu> --open-registration` (enables local registration in `.env`; defaults stay closed).
 - Starts the internal PKI (`step-ca`) and provisions per-service mTLS credentials.
 - Starts Redis Streams and creates the `search-indexer` consumer group.
 - Seeds the local LLM and reranker models into their Docker volumes.

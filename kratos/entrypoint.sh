@@ -170,8 +170,8 @@ KRATOS_SETTINGS_UI_URL=${KRATOS_SETTINGS_UI_URL:-http://localhost/settings}
 KRATOS_RECOVERY_UI_URL=${KRATOS_RECOVERY_UI_URL:-http://localhost/recovery}
 KRATOS_VERIFICATION_UI_URL=${KRATOS_VERIFICATION_UI_URL:-http://localhost/verification}
 
-# Registration after-password hook: allowlisted to session (quickstart) or show_verification_ui (production)
-KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK=${KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK:-session}
+# Registration after-password hook: fail closed to show_verification_ui; allowlisted to session or show_verification_ui
+KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK=${KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK:-show_verification_ui}
 case "$KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK" in
     session|show_verification_ui)
         ;;
@@ -281,5 +281,16 @@ if [ "$replace_next" -eq 1 ]; then
     echo "Error: missing argument for --config" >&2
     exit 1
 fi
+
+case "${SELFSERVICE_FLOWS_REGISTRATION_ENABLED:-false}" in
+    true|TRUE|True|1)
+        KRATOS_REG_ENABLED_LOG="true"
+        ;;
+    *)
+        KRATOS_REG_ENABLED_LOG="false"
+        ;;
+esac
+printf 'kratos_registration enabled=%s after_password_hook=%s\n' \
+    "$KRATOS_REG_ENABLED_LOG" "$KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK" >&2
 
 exec "$@"
