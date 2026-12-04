@@ -332,7 +332,7 @@ required_env:
   - KRATOS_COOKIE_DOMAIN
   - MEILISEARCH_HOST
   # `${NEWS_CREATOR_LLM_BACKEND:?...}`: compose refuses to render when it is
-  # unset or empty; declared in deploy/desired-env.lkal ("ollama" by default).
+  # unset or empty; declared in deploy/desired-env.lkal ("llamacpp" by default).
   - NEWS_CREATOR_LLM_BACKEND
   - POSTGRES_DB
   - POSTGRES_USER
