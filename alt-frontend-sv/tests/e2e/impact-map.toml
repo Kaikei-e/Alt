@@ -37,6 +37,7 @@ routes = [
   "src/routes/logout",
 ]
 paths = [
+  "src/params",
   "src/hooks.server.ts",
   "src/hooks.server.cache-control.ts",
   "src/lib/stores/auth.svelte.ts",
@@ -51,12 +52,13 @@ specs = [
 name = "navigation-and-errors"
 routes = [
   "src/routes/error",
-  "src/routes/[...path]",
+  "src/routes/[...path=frontendPath]",
   "src/routes/sv",
   "src/routes/(app)/+layout.svelte",
   "src/routes/(app)/menu",
 ]
 paths = [
+  "src/params",
   "src/lib/config/navigation.ts",
   "src/lib/components/desktop/layout/Sidebar.svelte",
 ]

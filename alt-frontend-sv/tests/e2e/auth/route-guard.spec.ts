@@ -127,12 +127,113 @@ test.describe("route guard — rejected session cookie", () => {
 
 test.describe("route guard — unknown paths", () => {
 	test("returns 404 for a path outside the route tree", async ({ page }) => {
-		// The `[...path]` catch-all throws error(404); without it an unknown path
+		// The `[...path=frontendPath]` catch-all throws error(404); without it an unknown path
 		// falls into the guard and looks like an auth problem instead.
 		const response = await page.request.get("/no-such-page", {
 			maxRedirects: 0,
 		});
 
 		expect(response.status()).toBe(404);
+	});
+});
+
+test.describe("same-origin /ory native navigation from landing page", () => {
+	const MOCK_KRATOS_ORIGIN = "http://127.0.0.1:4001";
+
+	async function setupSameOriginOryProxy(
+		page: import("@playwright/test").Page,
+		origin: string,
+	) {
+		const oryRequests: Array<{
+			pathname: string;
+			isNavigation: boolean;
+			resourceType: string;
+		}> = [];
+
+		// Mirror the edge proxy topology where KRATOS_PUBLIC_URL is same-origin
+		// (`${origin}/ory`) instead of the direct cross-origin mock port (`:4001`).
+		await page.route(
+			/\/(register|auth\/login)\/__data\.json/,
+			async (route) => {
+				const response = await route.fetch();
+				const body = await response.text();
+				const rewritten = body.replaceAll(MOCK_KRATOS_ORIGIN, `${origin}/ory`);
+				await route.fulfill({
+					response,
+					body: rewritten,
+				});
+			},
+		);
+
+		await page.route(`${origin}/ory/**`, async (route) => {
+			const request = route.request();
+			const url = new URL(request.url());
+			oryRequests.push({
+				pathname: url.pathname,
+				isNavigation: request.isNavigationRequest(),
+				resourceType: request.resourceType(),
+			});
+
+			// Kratos answers 404 to SvelteKit __data.json probes.
+			if (url.pathname.endsWith("/__data.json")) {
+				await route.fulfill({ status: 404, body: "Not Found" });
+				return;
+			}
+
+			const kratosPath = url.pathname.replace(/^\/ory/, "") || "/";
+			const upstreamResponse = await route.fetch({
+				url: `${MOCK_KRATOS_ORIGIN}${kratosPath}${url.search}`,
+				maxRedirects: 0,
+			});
+			await route.fulfill({ response: upstreamResponse });
+		});
+
+		return oryRequests;
+	}
+
+	test("clicking Register performs a full document navigation to /ory/self-service/registration/browser", async ({
+		page,
+		baseURL,
+	}) => {
+		const origin = new URL(
+			baseURL ?? `http://127.0.0.1:${process.env.ALT_E2E_PORT || "4174"}`,
+		).origin;
+		const oryRequests = await setupSameOriginOryProxy(page, origin);
+
+		await page.goto("./");
+		await page.getByRole("link", { name: "Register" }).click();
+
+		await expect(page).toHaveURL(/\/register\?flow=/);
+		expect(
+			oryRequests.filter((r) => r.pathname.endsWith("/__data.json")),
+		).toEqual([]);
+		expect(oryRequests).toContainEqual({
+			pathname: "/ory/self-service/registration/browser",
+			isNavigation: true,
+			resourceType: "document",
+		});
+	});
+
+	test("clicking Login performs a full document navigation to /ory/self-service/login/browser", async ({
+		page,
+		baseURL,
+	}) => {
+		const origin = new URL(
+			baseURL ?? `http://127.0.0.1:${process.env.ALT_E2E_PORT || "4174"}`,
+		).origin;
+		const oryRequests = await setupSameOriginOryProxy(page, origin);
+
+		await page.goto("./");
+		await page.getByRole("link", { name: "Login" }).click();
+
+		await expect(page).toHaveURL(/\/auth\/login\?flow=/);
+		expect(
+			oryRequests.filter((r) => r.pathname.endsWith("/__data.json")),
+		).toEqual([]);
+		expect(oryRequests).toContainEqual({
+			pathname: "/ory/self-service/login/browser",
+			isNavigation: true,
+			resourceType: "document",
+		});
 	});
 });
