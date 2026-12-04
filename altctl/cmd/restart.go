@@ -126,7 +126,7 @@ func runRestart(cmd *cobra.Command, args []string) error {
 	// Phase 2: Pull, optional Build, and Up — all on cmd.Context() with no
 	// kill deadline (Ctrl-C still cancels); --timeout bounds only the Ready-wait.
 	printer.Header("Pulling Images")
-	if err := client.Pull(cmd.Context(), compose.PullOptions{
+	if err := pullImagesWithRetry(cmd.Context(), printer, client, compose.PullOptions{
 		Files:           files,
 		Services:        inv.Services,
 		Profiles:        inv.Profiles,

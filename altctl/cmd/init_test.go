@@ -12,6 +12,7 @@ import (
 	"github.com/alt-project/altctl/internal/config"
 	"github.com/alt-project/altctl/internal/fsperm"
 	"github.com/alt-project/altctl/internal/output"
+	"github.com/alt-project/altctl/internal/portcheck"
 	"github.com/alt-project/altctl/internal/setup"
 	"github.com/stretchr/testify/require"
 )
@@ -216,6 +217,7 @@ func installPassingInitSeams(t *testing.T) *fakeInitRunner {
 		checkPrerequisitesFunc = origPrereq
 		newSetupRunner = origRunner
 	})
+	installInitPortCheckSeams(t, emptyProcTCPHeader, emptyProcTCPHeader, nil)
 	return runner
 }
 
@@ -348,4 +350,188 @@ func TestInit_DryRun_OpenRegistration_PrintsKeys(t *testing.T) {
 	require.Contains(t, out, "KRATOS_REGISTRATION_AFTER_PASSWORD_HOOK=session")
 	_, statErr := os.Stat(filepath.Join(tmpDir, ".env"))
 	require.ErrorIs(t, statErr, os.ErrNotExist)
+}
+
+func installInitPortCheckSeams(t *testing.T, tcpContent, tcp6Content string, owned []portcheck.Listener) {
+	t.Helper()
+	installProcNetFixtures(t, tcpContent, tcp6Content)
+	orig := initProjectPortsFunc
+	initProjectPortsFunc = func(ctx context.Context, projectRoot, project string) ([]portcheck.Listener, error) {
+		return owned, nil
+	}
+	t.Cleanup(func() { initProjectPortsFunc = orig })
+}
+
+const emptyProcTCPHeader = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
+
+// 127.0.0.1:8080 (0100007F:1F90) listening
+const procTCP8080Taken = emptyProcTCPHeader +
+	"   0: 0100007F:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000 1000 0 1 1 0 100 0 0 10 0\n"
+
+// 127.0.0.1:8080 (1F90) and 127.0.0.1:18080 (46A0) listening
+const procTCP8080And18080Taken = procTCP8080Taken +
+	"   1: 0100007F:46A0 00000000:0000 0A 00000000:00000000 00:00000000 00000000 1000 0 2 1 0 100 0 0 10 0\n"
+
+func TestInit_AdminPort_Chooses18080When8080Taken(t *testing.T) {
+	tmpDir := setupInitTest(t)
+	dryRun = false
+	_ = installPassingInitSeams(t)
+	installInitPortCheckSeams(t, procTCP8080Taken, emptyProcTCPHeader, nil)
+	t.Setenv("PLECTO_ADMIN_HOST_PORT", "")
+
+	rootCmd.SetArgs([]string{"init", "--project-dir", tmpDir, "--skip-secrets"})
+	var err error
+	out := captureStdout(t, func() {
+		err = rootCmd.Execute()
+	})
+	require.NoError(t, err)
+
+	envContent := string(readFileIn(t, tmpDir, ".env"))
+	require.Contains(t, envContent, "PLECTO_ADMIN_HOST_PORT=18080\n")
+	require.Contains(t, out, "18080")
+	require.Contains(t, out, "8080")
+
+	info, statErr := os.Lstat(filepath.Join(tmpDir, ".env"))
+	require.NoError(t, statErr)
+	require.Equal(t, fsperm.SecretFile, info.Mode().Perm())
+}
+
+func TestInit_AdminPort_Chooses18081When8080And18080Taken(t *testing.T) {
+	tmpDir := setupInitTest(t)
+	dryRun = false
+	_ = installPassingInitSeams(t)
+	installInitPortCheckSeams(t, procTCP8080And18080Taken, emptyProcTCPHeader, nil)
+	t.Setenv("PLECTO_ADMIN_HOST_PORT", "")
+
+	rootCmd.SetArgs([]string{"init", "--project-dir", tmpDir, "--skip-secrets"})
+	var err error
+	out := captureStdout(t, func() {
+		err = rootCmd.Execute()
+	})
+	require.NoError(t, err)
+
+	envContent := string(readFileIn(t, tmpDir, ".env"))
+	require.Contains(t, envContent, "PLECTO_ADMIN_HOST_PORT=18081\n")
+	require.Contains(t, out, "18081")
+}
+
+func TestInit_AdminPort_ExistingEnvMissingKeyStillSelects(t *testing.T) {
+	tmpDir := setupInitTest(t)
+	dryRun = false
+	_ = installPassingInitSeams(t)
+	installInitPortCheckSeams(t, procTCP8080Taken, emptyProcTCPHeader, nil)
+	t.Setenv("PLECTO_ADMIN_HOST_PORT", "")
+
+	initial := "POSTGRES_DB=custom_db\n"
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, ".env"), []byte(initial), fsperm.SecretFile))
+
+	rootCmd.SetArgs([]string{"init", "--project-dir", tmpDir, "--skip-secrets"})
+	var err error
+	captureStdout(t, func() {
+		err = rootCmd.Execute()
+	})
+	require.NoError(t, err)
+
+	envContent := string(readFileIn(t, tmpDir, ".env"))
+	require.Contains(t, envContent, "POSTGRES_DB=custom_db\n")
+	require.Contains(t, envContent, "PLECTO_ADMIN_HOST_PORT=18080\n")
+}
+
+func TestInit_AdminPort_WritesNothingWhenAlreadySetInDotEnv(t *testing.T) {
+	tmpDir := setupInitTest(t)
+	dryRun = false
+	_ = installPassingInitSeams(t)
+	installInitPortCheckSeams(t, procTCP8080Taken, emptyProcTCPHeader, nil)
+	t.Setenv("PLECTO_ADMIN_HOST_PORT", "")
+
+	initial := "POSTGRES_DB=alt\nPLECTO_ADMIN_HOST_PORT=19000\n"
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, ".env"), []byte(initial), fsperm.SecretFile))
+
+	rootCmd.SetArgs([]string{"init", "--project-dir", tmpDir, "--skip-secrets"})
+	var err error
+	captureStdout(t, func() {
+		err = rootCmd.Execute()
+	})
+	require.NoError(t, err)
+
+	require.Equal(t, initial, string(readFileIn(t, tmpDir, ".env")))
+}
+
+func TestInit_AdminPort_WritesNothingWhenSetInProcessEnv(t *testing.T) {
+	tmpDir := setupInitTest(t)
+	dryRun = false
+	_ = installPassingInitSeams(t)
+	installInitPortCheckSeams(t, procTCP8080Taken, emptyProcTCPHeader, nil)
+	t.Setenv("PLECTO_ADMIN_HOST_PORT", "19001")
+
+	rootCmd.SetArgs([]string{"init", "--project-dir", tmpDir, "--skip-secrets"})
+	var err error
+	captureStdout(t, func() {
+		err = rootCmd.Execute()
+	})
+	require.NoError(t, err)
+
+	envContent := string(readFileIn(t, tmpDir, ".env"))
+	require.NotContains(t, envContent, "PLECTO_ADMIN_HOST_PORT")
+}
+
+func TestInit_AdminPort_WritesNothingWhen8080Free(t *testing.T) {
+	tmpDir := setupInitTest(t)
+	dryRun = false
+	_ = installPassingInitSeams(t)
+	installInitPortCheckSeams(t, emptyProcTCPHeader, emptyProcTCPHeader, nil)
+	t.Setenv("PLECTO_ADMIN_HOST_PORT", "")
+
+	rootCmd.SetArgs([]string{"init", "--project-dir", tmpDir, "--skip-secrets"})
+	var err error
+	captureStdout(t, func() {
+		err = rootCmd.Execute()
+	})
+	require.NoError(t, err)
+
+	envContent := string(readFileIn(t, tmpDir, ".env"))
+	require.NotContains(t, envContent, "PLECTO_ADMIN_HOST_PORT")
+}
+
+func TestInit_AdminPort_WritesNothingWhen8080OwnedByProject(t *testing.T) {
+	tmpDir := setupInitTest(t)
+	dryRun = false
+	_ = installPassingInitSeams(t)
+	owned := portcheck.ParseDockerPSPorts([]byte("127.0.0.1:8080->8080/tcp\n"))
+	installInitPortCheckSeams(t, procTCP8080Taken, emptyProcTCPHeader, owned)
+	t.Setenv("PLECTO_ADMIN_HOST_PORT", "")
+
+	rootCmd.SetArgs([]string{"init", "--project-dir", tmpDir, "--skip-secrets"})
+	var err error
+	captureStdout(t, func() {
+		err = rootCmd.Execute()
+	})
+	require.NoError(t, err)
+
+	envContent := string(readFileIn(t, tmpDir, ".env"))
+	require.NotContains(t, envContent, "PLECTO_ADMIN_HOST_PORT")
+}
+
+func TestInit_AdminPort_UnreadableProcWarnsAndWritesNothing(t *testing.T) {
+	tmpDir := setupInitTest(t)
+	dryRun = false
+	_ = installPassingInitSeams(t)
+	t.Setenv("PLECTO_ADMIN_HOST_PORT", "")
+
+	origTCP, origTCP6 := procNetTCPPath, procNetTCP6Path
+	procNetTCPPath = filepath.Join(t.TempDir(), "missing-tcp")
+	procNetTCP6Path = filepath.Join(t.TempDir(), "missing-tcp6")
+	t.Cleanup(func() {
+		procNetTCPPath = origTCP
+		procNetTCP6Path = origTCP6
+	})
+
+	rootCmd.SetArgs([]string{"init", "--project-dir", tmpDir, "--skip-secrets"})
+	var err error
+	out := captureStdout(t, func() {
+		err = rootCmd.Execute()
+	})
+	require.NoError(t, err)
+	require.Contains(t, strings.ToLower(out), "skip")
+	require.NotContains(t, string(readFileIn(t, tmpDir, ".env")), "PLECTO_ADMIN_HOST_PORT")
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/alt-project/altctl/internal/compose"
+	"github.com/alt-project/altctl/internal/fsperm"
 	"github.com/alt-project/altctl/internal/health"
 	"github.com/alt-project/altctl/internal/output"
 	"github.com/alt-project/altctl/internal/stack"
@@ -780,4 +782,222 @@ func TestBuildStackInvocation_VulkanOverlayFromDotEnv(t *testing.T) {
 			t.Errorf("inv.Files = %v, want %v", inv.Files, want)
 		}
 	})
+}
+
+func installProcNetFixtures(t *testing.T, tcpContent, tcp6Content string) {
+	t.Helper()
+	dir := t.TempDir()
+	tcpPath := filepath.Join(dir, "tcp")
+	tcp6Path := filepath.Join(dir, "tcp6")
+	require.NoError(t, os.WriteFile(tcpPath, []byte(tcpContent), fsperm.GeneratedFile))
+	require.NoError(t, os.WriteFile(tcp6Path, []byte(tcp6Content), fsperm.GeneratedFile))
+
+	origTCP, origTCP6 := procNetTCPPath, procNetTCP6Path
+	procNetTCPPath = tcpPath
+	procNetTCP6Path = tcp6Path
+	t.Cleanup(func() {
+		procNetTCPPath = origTCP
+		procNetTCP6Path = origTCP6
+	})
+}
+
+func TestUp_PortPreflight_MultipleConflictsReportedBeforePull(t *testing.T) {
+	setupUpTest(t)
+	dryRun = false
+	fake := installFakeComposeClient(t)
+
+	// Listeners: 0.0.0.0:80, 127.0.0.1:8080, 127.0.0.1:5432, 127.0.0.1:3000 (grafana, outside core)
+	tcpFixture := strings.Join([]string{
+		"  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode",
+		"   0: 00000000:0050 00000000:0000 0A 00000000:00000000 00:00000000 00000000 0 0 1 1 0 100 0 0 10 0",
+		"   1: 0100007F:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000 1000 0 2 1 0 100 0 0 10 0",
+		"   2: 0100007F:1538 00000000:0000 0A 00000000:00000000 00:00000000 00000000 1000 0 3 1 0 100 0 0 10 0",
+		"   3: 0100007F:0BB8 00000000:0000 0A 00000000:00000000 00:00000000 00000000 1000 0 4 1 0 100 0 0 10 0",
+		"",
+	}, "\n")
+	installProcNetFixtures(t, tcpFixture, "  sl local_address remote_address st\n")
+
+	composeConfig := `{
+		"name": "alt",
+		"services": {
+			"plecto-proxy": {
+				"ports": [
+					{"target": 8443, "published": "80", "protocol": "tcp"},
+					{"host_ip": "127.0.0.1", "target": 8080, "published": "8080", "protocol": "tcp"}
+				]
+			},
+			"db": {
+				"ports": [
+					{"host_ip": "127.0.0.1", "target": 5432, "published": "5432", "protocol": "tcp"}
+				]
+			},
+			"grafana": {
+				"ports": [
+					{"host_ip": "127.0.0.1", "target": 3000, "published": "3000", "protocol": "tcp"}
+				]
+			}
+		}
+	}`
+	fake.runWithOutputFn = func(ctx context.Context, cmd string, args []string) ([]byte, error) {
+		joined := strings.Join(args, " ")
+		if strings.Contains(joined, "config --format json") {
+			return []byte(composeConfig), nil
+		}
+		if len(args) > 0 && args[0] == "ps" {
+			return nil, nil
+		}
+		return nil, nil
+	}
+
+	origWait := waitForReadyFunc
+	waitForReadyFunc = func(ctx context.Context, printer *output.Printer, client *compose.Client, files []string, stacks []*stack.Stack, timeout time.Duration) (*health.Result, error) {
+		return &health.Result{Ready: true}, nil
+	}
+	t.Cleanup(func() { waitForReadyFunc = origWait })
+
+	var err error
+	out := captureStdout(t, func() {
+		rootCmd.SetArgs([]string{"up", "core"})
+		err = rootCmd.Execute()
+	})
+
+	require.Error(t, err)
+	var cliErr *output.CLIError
+	require.ErrorAs(t, err, &cliErr)
+	require.NotEqual(t, 0, cliErr.ExitCode)
+
+	require.Contains(t, out, "plecto-proxy")
+	require.Contains(t, out, "0.0.0.0:80")
+	require.Contains(t, out, "127.0.0.1:8080")
+	require.Contains(t, out, "PLECTO_ADMIN_HOST_PORT")
+	require.Contains(t, out, "db")
+	require.Contains(t, out, "127.0.0.1:5432")
+	require.NotContains(t, out, "grafana")
+	require.NotContains(t, out, "Pulling Images")
+
+	_, pulled := fake.findArgv(" pull ")
+	require.False(t, pulled, "must not run docker compose pull when port conflicts exist")
+	_, started := fake.findArgv(" up ")
+	require.False(t, started, "must not run docker compose up when port conflicts exist")
+}
+
+func TestUp_PortPreflight_ProjectOwnedPortsExcluded(t *testing.T) {
+	setupUpTest(t)
+	dryRun = false
+	fake := installFakeComposeClient(t)
+
+	tcpFixture := strings.Join([]string{
+		"  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode",
+		"   0: 00000000:0050 00000000:0000 0A 00000000:00000000 00:00000000 00000000 0 0 1 1 0 100 0 0 10 0",
+		"   1: 0100007F:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000 1000 0 2 1 0 100 0 0 10 0",
+		"",
+	}, "\n")
+	installProcNetFixtures(t, tcpFixture, "  sl local_address remote_address st\n")
+
+	composeConfig := `{
+		"name": "alt",
+		"services": {
+			"plecto-proxy": {
+				"ports": [
+					{"target": 8443, "published": "80", "protocol": "tcp"},
+					{"host_ip": "127.0.0.1", "target": 8080, "published": "8080", "protocol": "tcp"}
+				]
+			}
+		}
+	}`
+	fake.runWithOutputFn = func(ctx context.Context, cmd string, args []string) ([]byte, error) {
+		joined := strings.Join(args, " ")
+		if strings.Contains(joined, "config --format json") {
+			return []byte(composeConfig), nil
+		}
+		if len(args) > 0 && args[0] == "ps" {
+			return []byte("0.0.0.0:80->8443/tcp, [::]:80->8443/tcp, 127.0.0.1:8080->8080/tcp\n"), nil
+		}
+		return nil, nil
+	}
+
+	origWait := waitForReadyFunc
+	waitForReadyFunc = func(ctx context.Context, printer *output.Printer, client *compose.Client, files []string, stacks []*stack.Stack, timeout time.Duration) (*health.Result, error) {
+		return &health.Result{Ready: true}, nil
+	}
+	t.Cleanup(func() { waitForReadyFunc = origWait })
+
+	rootCmd.SetArgs([]string{"up", "core"})
+	require.NoError(t, rootCmd.Execute())
+
+	_, pulled := fake.findArgv(" pull ")
+	require.True(t, pulled, "should proceed to pull when all listeners belong to this compose project")
+	_, started := fake.findArgv(" up ")
+	require.True(t, started, "should proceed to up when all listeners belong to this compose project")
+}
+
+func TestUp_PortPreflight_UnreadableProcWarnsAndContinues(t *testing.T) {
+	setupUpTest(t)
+	dryRun = false
+	fake := installFakeComposeClient(t)
+
+	origTCP, origTCP6 := procNetTCPPath, procNetTCP6Path
+	procNetTCPPath = filepath.Join(t.TempDir(), "missing-tcp")
+	procNetTCP6Path = filepath.Join(t.TempDir(), "missing-tcp6")
+	t.Cleanup(func() {
+		procNetTCPPath = origTCP
+		procNetTCP6Path = origTCP6
+	})
+
+	origWait := waitForReadyFunc
+	waitForReadyFunc = func(ctx context.Context, printer *output.Printer, client *compose.Client, files []string, stacks []*stack.Stack, timeout time.Duration) (*health.Result, error) {
+		return &health.Result{Ready: true}, nil
+	}
+	t.Cleanup(func() { waitForReadyFunc = origWait })
+
+	var err error
+	out := captureStdout(t, func() {
+		rootCmd.SetArgs([]string{"up", "core"})
+		err = rootCmd.Execute()
+	})
+	require.NoError(t, err)
+	require.Contains(t, strings.ToLower(out), "skip")
+	require.Contains(t, strings.ToLower(out), "port")
+
+	_, started := fake.findArgv(" up ")
+	require.True(t, started, "should proceed to up after warning when /proc/net/tcp is unreadable")
+}
+
+func TestUp_PortPreflight_EmptyConfigOutputReturnsError(t *testing.T) {
+	setupUpTest(t)
+	dryRun = false
+	fake := installFakeComposeClient(t)
+
+	installProcNetFixtures(t, "  sl local_address remote_address st\n", "  sl local_address remote_address st\n")
+
+	fake.runWithOutputFn = func(ctx context.Context, cmd string, args []string) ([]byte, error) {
+		joined := strings.Join(args, " ")
+		if strings.Contains(joined, "config --format json") {
+			return []byte("   \n"), nil
+		}
+		return nil, nil
+	}
+
+	origWait := waitForReadyFunc
+	waitForReadyFunc = func(ctx context.Context, printer *output.Printer, client *compose.Client, files []string, stacks []*stack.Stack, timeout time.Duration) (*health.Result, error) {
+		return &health.Result{Ready: true}, nil
+	}
+	t.Cleanup(func() { waitForReadyFunc = origWait })
+
+	var err error
+	captureStdout(t, func() {
+		rootCmd.SetArgs([]string{"up", "core"})
+		err = rootCmd.Execute()
+	})
+
+	require.Error(t, err)
+	var cliErr *output.CLIError
+	require.ErrorAs(t, err, &cliErr)
+	require.Equal(t, output.ExitComposeError, cliErr.ExitCode)
+	require.Contains(t, strings.ToLower(cliErr.Summary), "no output")
+
+	_, pulled := fake.findArgv(" pull ")
+	require.False(t, pulled, "must not run docker compose pull when compose config produces no output")
+	_, started := fake.findArgv(" up ")
+	require.False(t, started, "must not run docker compose up when compose config produces no output")
 }

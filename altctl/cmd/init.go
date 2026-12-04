@@ -151,6 +151,9 @@ func runInit(cmd *cobra.Command, args []string) error {
 				printer.Success("Set %s=%s in .env", kv[0], kv[1])
 			}
 		}
+		if err := autoSelectPlectoAdminPort(cmd.Context(), printer, root); err != nil {
+			return err
+		}
 	}
 	fmt.Println()
 

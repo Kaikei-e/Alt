@@ -340,8 +340,18 @@ class TestAppArmorRuntimeProbeScript(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmpdir_obj.cleanup()
 
-    def _make_executing_docker_stub(self, extra_shell_prefix: str = "") -> Path:
+    def _make_executing_docker_stub(
+        self,
+        extra_shell_prefix: str = "",
+        image_present: bool = True,
+        pull_exit_code: int = 0,
+    ) -> Path:
         """Create a stub `docker` that validates flags and executes the probe's `sh -c` script."""
+        state_file = self.tmpdir / "image_present"
+        if image_present:
+            state_file.write_text("present\n", encoding="utf-8")
+        elif state_file.exists():
+            state_file.unlink()
         return _write_executable(
             self.bin_dir / "docker",
             "#!/usr/bin/env bash\n"
@@ -350,9 +360,29 @@ class TestAppArmorRuntimeProbeScript(unittest.TestCase):
             'if [[ "${1:-}" == "rm" ]]; then\n'
             "  exit 0\n"
             "fi\n"
+            'if [[ "${1:-}" == "image" && "${2:-}" == "inspect" ]]; then\n'
+            f'  if [[ -f "{state_file}" ]]; then\n'
+            '    echo \'[{"Id":"sha256:stub"}]\'\n'
+            "    exit 0\n"
+            "  fi\n"
+            '  echo "Error: No such image: ${3:-}" >&2\n'
+            "  exit 1\n"
+            "fi\n"
+            'if [[ "${1:-}" == "pull" ]]; then\n'
+            f"  if [[ {pull_exit_code} -ne 0 ]]; then\n"
+            '    echo "Error response from daemon: pull failed for ${2:-}" >&2\n'
+            f"    exit {pull_exit_code}\n"
+            "  fi\n"
+            f'  echo "pulled" > "{state_file}"\n'
+            "  exit 0\n"
+            "fi\n"
             'if [[ "${1:-}" != "run" ]]; then\n'
             '  echo "expected docker run, got: $*" >&2\n'
             "  exit 2\n"
+            "fi\n"
+            f'if [[ ! -f "{state_file}" ]]; then\n'
+            '  echo "docker: Error response from daemon: No such image: postgres:17.11-alpine" >&2\n'
+            "  exit 125\n"
             "fi\n"
             'while [[ $# -gt 0 ]]; do\n'
             '  if [[ "$1" == "-c" ]]; then\n'
@@ -369,6 +399,19 @@ class TestAppArmorRuntimeProbeScript(unittest.TestCase):
             'echo "missing -c in docker run invocation" >&2\n'
             "exit 2\n",
         )
+
+    def _path_only_env(self) -> dict[str, str]:
+        env = {
+            **os.environ,
+            "PATH": f"{self.bin_dir}:{os.environ.get('PATH', '')}",
+            "APPARMOR_PROFILE_NAME": "alt-docker-postgres",
+            "PROBE_IMAGE": "postgres:17.11-alpine",
+            "PROBE_TIMEOUT_SECONDS": "10",
+            "APPARMOR_ATTR_PATH": str(self.attr_file),
+        }
+        env.pop("DOCKER_BIN", None)
+        env.pop("TIMEOUT_BIN", None)
+        return env
 
     def _base_env(self) -> dict[str, str]:
         return {
@@ -501,6 +544,119 @@ class TestAppArmorRuntimeProbeScript(unittest.TestCase):
             proc.returncode,
             0,
             "Probe must fail when child process never receives USR1 (even if kill exits 0)",
+        )
+
+    def test_probe_pulls_absent_image_outside_timeout_before_timed_run(self) -> None:
+        self._make_executing_docker_stub(image_present=False, pull_exit_code=0)
+        proc = subprocess.run(
+            ["bash", str(PROBE_SCRIPT)],
+            env=self._path_only_env(),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(
+            proc.returncode,
+            0,
+            f"Probe failed when image was absent and pull succeeded:\nstdout={proc.stdout}\nstderr={proc.stderr}",
+        )
+        log_lines = self.log_file.read_text(encoding="utf-8").splitlines()
+        inspect_idx = next(
+            (i for i, line in enumerate(log_lines) if line == "docker image inspect postgres:17.11-alpine"),
+            None,
+        )
+        pull_idx = next(
+            (i for i, line in enumerate(log_lines) if line == "docker pull postgres:17.11-alpine"),
+            None,
+        )
+        timeout_idx = next(
+            (i for i, line in enumerate(log_lines) if line.startswith("timeout 10 docker run ")),
+            None,
+        )
+        run_idx = next(
+            (i for i, line in enumerate(log_lines) if line.startswith("docker run ")),
+            None,
+        )
+        self.assertIsNotNone(inspect_idx, f"Expected docker image inspect in log: {log_lines}")
+        self.assertIsNotNone(pull_idx, f"Expected docker pull in log: {log_lines}")
+        self.assertIsNotNone(timeout_idx, f"Expected timeout wrapping docker run in log: {log_lines}")
+        self.assertIsNotNone(run_idx, f"Expected docker run in log: {log_lines}")
+        assert inspect_idx is not None and pull_idx is not None and timeout_idx is not None and run_idx is not None
+        self.assertLess(inspect_idx, pull_idx, f"inspect must precede pull: {log_lines}")
+        self.assertLess(pull_idx, timeout_idx, f"pull must precede timed run: {log_lines}")
+        self.assertLess(timeout_idx, run_idx, f"timeout must wrap docker run: {log_lines}")
+        for line in log_lines:
+            if line.startswith("timeout "):
+                self.assertNotIn(" pull ", line, f"docker pull must not be wrapped by timeout: {line}")
+                self.assertNotIn(" image inspect ", line, f"docker image inspect must not be wrapped by timeout: {line}")
+        self.assertIn("--pull=never", log_lines[run_idx])
+        self.assertIn("--network=none", log_lines[run_idx])
+
+    def test_probe_skips_pull_when_image_is_present_locally(self) -> None:
+        self._make_executing_docker_stub(image_present=True)
+        proc = subprocess.run(
+            ["bash", str(PROBE_SCRIPT)],
+            env=self._path_only_env(),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(
+            proc.returncode,
+            0,
+            f"Probe failed when image was already present:\nstdout={proc.stdout}\nstderr={proc.stderr}",
+        )
+        log_lines = self.log_file.read_text(encoding="utf-8").splitlines()
+        self.assertIn(
+            "docker image inspect postgres:17.11-alpine",
+            log_lines,
+            f"Expected docker image inspect check in log: {log_lines}",
+        )
+        self.assertFalse(
+            any(line.startswith("docker pull") for line in log_lines),
+            f"Probe must not pull when image is already present: {log_lines}",
+        )
+        self.assertTrue(
+            any(line.startswith("timeout 10 docker run ") and "--pull=never" in line for line in log_lines),
+            f"Expected timed docker run with --pull=never: {log_lines}",
+        )
+
+    def test_probe_fails_distinctly_without_docker_run_when_pull_fails(self) -> None:
+        self._make_executing_docker_stub(image_present=False, pull_exit_code=1)
+        proc = subprocess.run(
+            ["bash", str(PROBE_SCRIPT)],
+            env=self._path_only_env(),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertNotEqual(proc.returncode, 0, "Probe must exit non-zero when docker pull fails")
+        log_lines = self.log_file.read_text(encoding="utf-8").splitlines()
+        self.assertIn(
+            "docker image inspect postgres:17.11-alpine",
+            log_lines,
+            f"Expected docker image inspect in log: {log_lines}",
+        )
+        self.assertIn(
+            "docker pull postgres:17.11-alpine",
+            log_lines,
+            f"Expected docker pull attempt in log: {log_lines}",
+        )
+        self.assertFalse(
+            any(line.startswith("docker run") for line in log_lines),
+            f"Probe must never call docker run when pull fails: {log_lines}",
+        )
+        self.assertFalse(
+            any(line.startswith("timeout ") for line in log_lines),
+            f"Probe must never invoke timeout when pull fails: {log_lines}",
+        )
+        stderr_lower = proc.stderr.lower()
+        self.assertIn("pull", stderr_lower, f"Expected pull failure explanation in stderr: {proc.stderr}")
+        self.assertIn("postgres:17.11-alpine", proc.stderr, f"Expected image name in stderr: {proc.stderr}")
+        self.assertIn(
+            "not an apparmor profile failure",
+            stderr_lower,
+            f"Expected distinct non-AppArmor failure message in stderr: {proc.stderr}",
         )
 
 
@@ -814,6 +970,58 @@ class TestInstallAppArmorProfileScript(unittest.TestCase):
         )
         self.assertNotEqual(proc.returncode, 0)
         self.assertNotIn("check", self.log_file.read_text(encoding="utf-8"))
+
+    def test_installer_and_checker_preserve_probe_pull_failure_message_truthfully(self) -> None:
+        docker_log = self.tmpdir / "docker.log"
+        _write_executable(
+            self.bin_dir / "timeout",
+            "#!/usr/bin/env bash\n"
+            f'echo "timeout $*" >> "{docker_log}"\n'
+            "shift\n"
+            'exec "$@"\n',
+        )
+        _write_executable(
+            self.bin_dir / "docker",
+            "#!/usr/bin/env bash\n"
+            "set -euo pipefail\n"
+            f'echo "docker $*" >> "{docker_log}"\n'
+            'if [[ "${1:-}" == "image" && "${2:-}" == "inspect" ]]; then\n'
+            "  exit 1\n"
+            "fi\n"
+            'if [[ "${1:-}" == "pull" ]]; then\n'
+            '  echo "Error response from daemon: network unreachable" >&2\n'
+            "  exit 1\n"
+            "fi\n"
+            "exit 2\n",
+        )
+        env = {
+            **self._env(),
+            "CHECK_SCRIPT": str(CHECK_SCRIPT),
+            "PROBE_SCRIPT": str(PROBE_SCRIPT),
+            "PROBE_IMAGE": "postgres:17.11-alpine",
+        }
+        env.pop("DOCKER_BIN", None)
+        env.pop("TIMEOUT_BIN", None)
+        proc = subprocess.run(
+            ["bash", str(INSTALL_SCRIPT)],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertTrue(
+            self.host_profile.is_file(),
+            "Host profile should remain installed when only the post-install probe image pull fails",
+        )
+        stderr_lower = proc.stderr.lower()
+        self.assertIn("not an apparmor profile failure", stderr_lower, proc.stderr)
+        self.assertIn("postgres:17.11-alpine", proc.stderr, proc.stderr)
+        log_lines = docker_log.read_text(encoding="utf-8").splitlines()
+        self.assertFalse(
+            any(line.startswith("docker run") for line in log_lines),
+            f"docker run must not be reached when pull fails: {log_lines}",
+        )
 
 
 class TestOptInComposeOverridesAndRunbook(unittest.TestCase):

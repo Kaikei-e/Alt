@@ -64,6 +64,33 @@ run_cmd() {
   "$@"
 }
 
+run_cmd_with_retry() {
+  local -a waits=(10 30)
+  local max_attempts=$(( ${#waits[@]} + 1 ))
+  local attempt=1
+  local rc=0
+
+  while true; do
+    if run_cmd "$@"; then
+      return 0
+    else
+      rc=$?
+    fi
+
+    if (( attempt >= max_attempts )); then
+      printf 'Error: command failed after %d attempts (exit %d): %s\n' \
+        "$max_attempts" "$rc" "$*" >&2
+      return "$rc"
+    fi
+
+    local wait_sec="${waits[attempt - 1]}"
+    printf 'Warning: command failed (attempt %d/%d, exit %d); retrying in %ds...\n' \
+      "$attempt" "$max_attempts" "$rc" "$wait_sec" >&2
+    sleep "$wait_sec"
+    attempt=$((attempt + 1))
+  done
+}
+
 compose_version_ok() {
   local raw="$1"
   local min_major="${MIN_COMPOSE_MAJOR:-5}"
@@ -238,7 +265,7 @@ provision_streams_group() {
 
 seed_models() {
   run_cmd bash scripts/seed-llamacpp-models.sh --project "$PROJECT"
-  run_cmd docker compose --env-file .env -f compose/compose.yaml pull news-creator
+  run_cmd_with_retry docker compose --env-file .env -f compose/compose.yaml pull news-creator
 
   local news_creator_image
   if [[ "$DRY_RUN" -eq 1 ]]; then
@@ -254,18 +281,46 @@ seed_models() {
   run_cmd bash scripts/seed-reranker-model.sh --project "$PROJECT" --image "$news_creator_image"
 }
 
+effective_plecto_admin_port() {
+  if [[ -n "${PLECTO_ADMIN_HOST_PORT:-}" ]]; then
+    printf '%s\n' "$PLECTO_ADMIN_HOST_PORT"
+    return 0
+  fi
+  if [[ ! -r .env ]]; then
+    return 0
+  fi
+
+  local line found=""
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    if [[ "$line" == PLECTO_ADMIN_HOST_PORT=* ]]; then
+      found="${line#PLECTO_ADMIN_HOST_PORT=}"
+    fi
+  done < .env
+
+  if [[ -n "$found" ]]; then
+    printf '%s\n' "$found"
+  fi
+}
+
 print_ready_summary() {
-  cat <<'EOF'
+  local admin_port
+  admin_port="$(effective_plecto_admin_port)"
 
-Alt is ready at: http://localhost/
-
-Verify the stack:
-  ./bin/altctl status
+  printf '\nAlt is ready at: http://localhost/\n\n'
+  printf 'Verify the stack:\n'
+  printf '  ./bin/altctl status\n'
+  if [[ -n "$admin_port" ]]; then
+    printf '  curl -fsS "http://localhost:%s/readyz"  # plecto-proxy (edge, PLECTO_ADMIN_HOST_PORT=%s)\n' \
+      "$admin_port" "$admin_port"
+  else
+    cat <<'EOF'
   curl -fsS "http://localhost:${PLECTO_ADMIN_HOST_PORT:-8080}/readyz"  # plecto-proxy (edge)
-  curl -fsS http://localhost:9000/v1/health                            # alt-backend
-  curl -fsS http://localhost:9250/health                               # alt-butterfly-facade
-  curl -fsS http://localhost:7700/health                               # Meilisearch
 EOF
+  fi
+  printf '  curl -fsS http://localhost:9000/v1/health                            # alt-backend\n'
+  printf '  curl -fsS http://localhost:9250/health                               # alt-butterfly-facade\n'
+  printf '  curl -fsS http://localhost:7700/health                               # Meilisearch\n'
 }
 
 main() {

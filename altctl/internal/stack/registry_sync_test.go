@@ -151,6 +151,9 @@ func TestNewRegistryFromSemantics_UnknownFileWithServicesAutoRegistered(t *testi
 	if !equalStrings(ns.Services, []string{"fooservice"}) {
 		t.Errorf("newstack.Services = %v, want [fooservice]", ns.Services)
 	}
+	if !equalStrings(registry.AutoRegistered(), []string{"newstack"}) {
+		t.Errorf("AutoRegistered() = %v, want [newstack]", registry.AutoRegistered())
+	}
 }
 
 func TestNewRegistryFromSemantics_DeclaredStackWithoutComposeFileIsHardError(t *testing.T) {
@@ -266,7 +269,7 @@ func TestRealRepo_KnownStacksPresent(t *testing.T) {
 	for _, name := range []string{
 		"base", "db", "pgbouncer", "auth", "sovereign", "core", "mq", "workers",
 		"ai", "recap", "logging", "rag", "perf", "observability", "bff",
-		"dev", "frontend-dev", "backup", "load-test", "pact", "acolyte", "pki",
+		"dev", "frontend-dev", "backup", "load-test", "pact", "acolyte", "pki", "tts",
 	} {
 		if _, ok := registry.Get(name); !ok {
 			t.Errorf("expected stack %q to be present", name)
@@ -279,9 +282,50 @@ func TestRealRepo_KnownStacksPresent(t *testing.T) {
 // services: key.
 func TestRealRepo_OverlaysAreNotStacks(t *testing.T) {
 	registry := realRegistry(t)
-	for _, name := range []string{"compose.dev", "compose.staging", "compose"} {
+	for _, name := range []string{
+		"compose.apparmor",
+		"compose.dev",
+		"compose.staging",
+		"compose.staging.apparmor",
+		"compose",
+	} {
 		if _, ok := registry.Get(name); ok {
 			t.Errorf("expected %q to not be registered as a stack", name)
+		}
+	}
+}
+
+func TestRealRepo_NoAutoRegisteredStacks(t *testing.T) {
+	registry := realRegistry(t)
+	if got := registry.AutoRegistered(); len(got) != 0 {
+		t.Errorf("expected zero auto-registered stacks, got %v (declare them under stacks: or overlays: in .altctl.yaml)", got)
+	}
+}
+
+func TestRealRepo_TTSStackDeclaredSemantics(t *testing.T) {
+	registry := realRegistry(t)
+	tts, ok := registry.Get("tts")
+	if !ok {
+		t.Fatal("expected tts stack to exist")
+	}
+	if !tts.Optional {
+		t.Error("expected tts stack to be optional")
+	}
+	if !tts.RequiresGPU {
+		t.Error("expected tts stack to require GPU")
+	}
+	if tts.Profile != "tts" {
+		t.Errorf("tts.Profile = %q, want %q", tts.Profile, "tts")
+	}
+	if !equalStrings(tts.DependsOn, []string{"base", "pki"}) {
+		t.Errorf("tts.DependsOn = %v, want [base pki]", tts.DependsOn)
+	}
+	if !tts.AggregateCovered {
+		t.Error("expected tts stack to be AggregateCovered")
+	}
+	for _, svc := range []string{"irodori-tts", "tts-speaker"} {
+		if !contains(tts.Services, svc) {
+			t.Errorf("expected tts.Services to include %q, got %v", svc, tts.Services)
 		}
 	}
 }

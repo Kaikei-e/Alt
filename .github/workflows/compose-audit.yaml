@@ -113,6 +113,15 @@ on:
       - 'docs/runbooks/kisage-env.md'
       - 'Makefile'
       - '.github/workflows/compose-audit.yaml'
+      - 'quickstart.sh'
+      - 'scripts/seed-llamacpp-models.sh'
+      - 'scripts/seed-llamacpp-models-inner.sh'
+      - 'scripts/seed-reranker-model.sh'
+      - 'clickhouse/entrypoint-wrapper.sh'
+      - 'scripts/tests/test-quickstart-entry.py'
+      - 'scripts/tests/test-seed-reranker-model.py'
+      - 'scripts/tests/test-seed-llamacpp-models.py'
+      - 'scripts/tests/test-clickhouse-entrypoint-wrapper.py'
   pull_request:
     branches: [main]
     paths:
@@ -222,6 +231,15 @@ on:
       - 'docs/runbooks/kisage-env.md'
       - 'Makefile'
       - '.github/workflows/compose-audit.yaml'
+      - 'quickstart.sh'
+      - 'scripts/seed-llamacpp-models.sh'
+      - 'scripts/seed-llamacpp-models-inner.sh'
+      - 'scripts/seed-reranker-model.sh'
+      - 'clickhouse/entrypoint-wrapper.sh'
+      - 'scripts/tests/test-quickstart-entry.py'
+      - 'scripts/tests/test-seed-reranker-model.py'
+      - 'scripts/tests/test-seed-llamacpp-models.py'
+      - 'scripts/tests/test-clickhouse-entrypoint-wrapper.py'
   workflow_dispatch:
 
 permissions:

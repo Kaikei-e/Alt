@@ -36,6 +36,7 @@ set -e
 CH_HOST="${CLICKHOUSE_MIGRATE_HOST:-localhost}"
 CH_PASSWORD_FILE="${CLICKHOUSE_PASSWORD_FILE:-/run/secrets/clickhouse_password}"
 MIGRATIONS_DIR="${CLICKHOUSE_MIGRATIONS_DIR:-/migrations}"
+UPSTREAM_ENTRYPOINT="${CLICKHOUSE_UPSTREAM_ENTRYPOINT:-/entrypoint.sh}"
 
 # Required config, checked before anything connects: an unset user or database
 # would otherwise reach clickhouse-client as an empty string and fail as an
@@ -189,8 +190,13 @@ if [ "$mode" = apply ]; then
     exit 0
 fi
 
-# Start ClickHouse in background
-/entrypoint.sh "$@" &
+# Strip CLICKHOUSE_DB from the upstream entrypoint so an empty data dir skips
+# its temporary localhost init server; apply_schema creates the database once
+# the real server is accepting queries.
+(
+    unset CLICKHOUSE_DB
+    exec "$UPSTREAM_ENTRYPOINT" "$@"
+) &
 CLICKHOUSE_PID=$!
 
 wait_for_clickhouse 0
@@ -198,4 +204,4 @@ apply_schema
 rebuild_legacy_logs_table
 
 # Wait for ClickHouse process
-wait $CLICKHOUSE_PID
+wait "$CLICKHOUSE_PID"

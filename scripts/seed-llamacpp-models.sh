@@ -47,37 +47,14 @@ if [ -n "$FROM_VOLUME" ]; then
   source_mount=(-v "${FROM_VOLUME}:/source:ro")
 fi
 
-# shellcheck disable=SC2016 # expanded inside the container
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+INNER_SCRIPT="$(<"${SCRIPT_DIR}/seed-llamacpp-models-inner.sh")"
+
 docker run --rm "${source_mount[@]}" -v "${VOLUME}:/models" \
   -e GGUF_URL="$GGUF_URL" -e MTP_GGUF_URL="$MTP_GGUF_URL" \
   -e GGUF_SHA256_EXPECTED="$GGUF_SHA256_EXPECTED" -e MTP_SHA256_EXPECTED="$MTP_SHA256_EXPECTED" \
-  "$IMAGE" sh -euc '
-seed() {
-  name="$1" url="$2" expected="$3"
-  dest="/models/${name}"
-  if [ -f "$dest" ] && [ "$(sha256sum "$dest" | cut -d" " -f1)" = "$expected" ]; then
-    echo "${name}: already present with matching sha256"
-    return 0
-  fi
-  part="${dest}.part"
-  rm -f "$part"
-  if [ -f "/source/${name}" ]; then
-    echo "${name}: copying from the source volume"
-    cp "/source/${name}" "$part"
-  else
-    echo "${name}: downloading"
-    wget -q -O "$part" "$url"
-  fi
-  actual="$(sha256sum "$part" | cut -d" " -f1)"
-  if [ "$actual" != "$expected" ]; then
-    echo "Error: ${name} sha256 mismatch (expected ${expected}, got ${actual})" >&2
-    rm -f "$part"
-    return 1
-  fi
-  mv -f "$part" "$dest"
-  echo "${name}: sha256 verified"
-}
-seed gemma-4-E4B_q4_0-it.gguf "$GGUF_URL" "$GGUF_SHA256_EXPECTED"
-seed mtp-gemma-4-E4B-it-Q4_0.gguf "$MTP_GGUF_URL" "$MTP_SHA256_EXPECTED"
-'
+  -e SEED_MAX_ATTEMPTS="${SEED_MAX_ATTEMPTS:-5}" \
+  -e SEED_RETRY_BASE_WAIT="${SEED_RETRY_BASE_WAIT:-5}" \
+  -e SEED_WGET_TIMEOUT="${SEED_WGET_TIMEOUT:-60}" \
+  "$IMAGE" sh -euc "$INNER_SCRIPT"
 echo "volume ${VOLUME} is ready for news-creator-backend"
