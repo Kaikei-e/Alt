@@ -331,9 +331,6 @@ required_env:
   # an empty value is valid and means host-only session cookies.
   - KRATOS_COOKIE_DOMAIN
   - MEILISEARCH_HOST
-  # `${NEWS_CREATOR_LLM_BACKEND:?...}`: compose refuses to render when it is
-  # unset or empty; declared in deploy/desired-env.lkal ("llamacpp" by default).
-  - NEWS_CREATOR_LLM_BACKEND
   - POSTGRES_DB
   - POSTGRES_USER
   - PRE_PROCESSOR_SIDECAR_DB_USER
@@ -387,6 +384,12 @@ retired_env:
     keys: [DISTRIBUTED_BE_REMOTES, DISTRIBUTED_BE_REMOTE_MODEL, DISTRIBUTED_BE_MODEL_OVERRIDES]
     reason: >-
       news-creator now reads DISTRIBUTED_BE_TARGETS; compose no longer passes these.
+  - id: news-creator-backend-kind-in-compose
+    keys: [NEWS_CREATOR_LLM_BACKEND]
+    reason: >-
+      compose/ai.yaml pins news-creator's LLM_BACKEND in the same render that
+      picks news-creator-backend's kind (compose/compose.ollama.yaml pins
+      ollama), so the host value no longer reaches news-creator.
 
 dead_env_values:
   - id: auth-hub-health-only-port

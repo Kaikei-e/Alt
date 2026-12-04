@@ -1,6 +1,6 @@
 # Opt-in Compose overlay that runs news-creator-backend on Ollama instead of llama-server (ADR-001067).
 # Usage: docker compose -f compose/compose.yaml -f compose/compose.ollama.yaml ...
-# It also pins news-creator to its Ollama driver; set NEWS_CREATOR_LLM_BACKEND=ollama in the env to keep the declared value in step.
+# It also pins news-creator to its Ollama driver, so the driver and the container kind come from one render.
 
 services:
   news-creator-backend:

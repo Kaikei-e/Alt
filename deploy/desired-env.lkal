@@ -80,8 +80,6 @@ feature_flags {
   READING_CONNECTIONS_REPRESENTATION = ""
   READING_CONNECTIONS_MIN_SIMILARITY = ""
   READING_CONNECTIONS_THRESHOLD_VERSION = ""
-  ### Must match the news-creator-backend container kind (llama-server by default, Ollama only via the opt-in compose/compose.ollama.yaml overlay).
-  NEWS_CREATOR_LLM_BACKEND = "llamacpp"
 }
 
 mtls_policy {

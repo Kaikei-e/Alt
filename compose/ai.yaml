@@ -74,8 +74,6 @@ services:
   news-creator-backend:
     container_name: news-creator-backend
     mem_limit: 8g
-    env_file:
-      - ../.env
     image: alt-news-creator-backend-llamacpp:cuda-b12808
     build:
       context: ../news-creator
@@ -169,7 +167,9 @@ services:
       context: ../news-creator
       dockerfile: Dockerfile
     environment:
-      - LLM_BACKEND=${NEWS_CREATOR_LLM_BACKEND:?NEWS_CREATOR_LLM_BACKEND must be set to ollama or llamacpp (declared in deploy/desired-env.lkal)}
+      # Pinned here, in the same render that picks news-creator-backend's kind;
+      # compose/compose.ollama.yaml pins ollama when it swaps the container.
+      - LLM_BACKEND=llamacpp
       - LLM_SERVICE_URL=http://generation-proxy:11436
       - INFERENCE_SERVICE_TOKEN_FILE=/run/secrets/inference_service_token
       - LLM_MODEL=gemma4-e4b-12k
