@@ -33,7 +33,7 @@ func init() {
 	rootCmd.AddCommand(restartCmd)
 
 	restartCmd.Flags().BoolP("build", "b", false, "rebuild images before starting")
-	restartCmd.Flags().Duration("timeout", 5*time.Minute, "timeout for container startup")
+	restartCmd.Flags().Duration("timeout", 5*time.Minute, "timeout for waiting for services to become ready (overrides stack startup_timeout)")
 }
 
 func runRestart(cmd *cobra.Command, args []string) error {
@@ -88,7 +88,6 @@ func runRestart(cmd *cobra.Command, args []string) error {
 	// Create compose client
 	client := newComposeClient()
 
-	timeout, _ := cmd.Flags().GetDuration("timeout")
 	build, _ := cmd.Flags().GetBool("build")
 
 	// Phase 1: Down -- stop + remove scoped to just the resolved stacks'
@@ -124,23 +123,44 @@ func runRestart(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	// Phase 2: Up
+	// Phase 2: Pull, optional Build, and Up — all on cmd.Context() with no
+	// kill deadline (Ctrl-C still cancels); --timeout bounds only the Ready-wait.
+	printer.Header("Pulling Images")
+	if err := client.Pull(cmd.Context(), compose.PullOptions{
+		Files:           files,
+		Services:        inv.Services,
+		Profiles:        inv.Profiles,
+		IgnoreBuildable: true,
+	}); err != nil {
+		printer.Error("Failed to pull images: %v", err)
+		return err
+	}
+
+	if build {
+		printer.Header("Building Stacks")
+		if err := client.Build(cmd.Context(), compose.BuildOptions{
+			Files:    files,
+			Services: inv.Services,
+			Profiles: inv.Profiles,
+		}); err != nil {
+			printer.Error("Failed to build stacks: %v", err)
+			return err
+		}
+		build = false
+	}
+
 	printer.Header("Starting Stacks")
 	for _, s := range stacks {
 		printer.Info("  • %s: %s", printer.Bold(s.Name), s.Description)
 	}
 	fmt.Println()
 
-	upCtx, upCancel := context.WithTimeout(cmd.Context(), timeout)
-	defer upCancel()
-
-	err = client.Up(upCtx, compose.UpOptions{
+	err = client.Up(cmd.Context(), compose.UpOptions{
 		Files:    files,
 		Services: inv.Services,
 		Profiles: inv.Profiles,
 		Detach:   true,
 		Build:    build,
-		Timeout:  timeout,
 	})
 	if err != nil {
 		printer.Error("Failed to start stacks: %v", err)
@@ -173,8 +193,8 @@ func runRestart(cmd *cobra.Command, args []string) error {
 	// so `restart` doesn't report success until every target service is
 	// actually usable either.
 	printer.Header("Waiting for Services to Become Ready")
-	waitTimeout := maxStartupTimeout(stacks)
-	result, waitErr := waitForReady(cmd.Context(), printer, client, files, stacks, waitTimeout)
+	waitTimeout := resolveWaitTimeout(cmd, stacks)
+	result, waitErr := waitForReadyFunc(cmd.Context(), printer, client, files, stacks, waitTimeout)
 	if waitErr != nil {
 		return waitErr
 	}

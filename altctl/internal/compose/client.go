@@ -100,6 +100,14 @@ type BuildOptions struct {
 	Profiles []string
 }
 
+// PullOptions configures the pull command
+type PullOptions struct {
+	Files           []string
+	Services        []string
+	Profiles        []string
+	IgnoreBuildable bool
+}
+
 // LogsOptions configures the logs command
 type LogsOptions struct {
 	Follow     bool
@@ -237,6 +245,20 @@ func (c *Client) Remove(ctx context.Context, opts RemoveOptions) error {
 	return c.executor.Run(ctx, "docker", append([]string{"compose"}, args...))
 }
 
+// Pull pulls service images
+func (c *Client) Pull(ctx context.Context, opts PullOptions) error {
+	args := c.buildFileArgs(opts.Files)
+	args = append(args, c.buildProfileArgs(opts.Profiles)...)
+	args = append(args, "pull")
+
+	if opts.IgnoreBuildable {
+		args = append(args, "--ignore-buildable")
+	}
+	args = append(args, opts.Services...)
+
+	return c.executor.Run(ctx, "docker", append([]string{"compose"}, args...))
+}
+
 // Build builds service images
 func (c *Client) Build(ctx context.Context, opts BuildOptions) error {
 	args := c.buildFileArgs(opts.Files)
@@ -352,6 +374,92 @@ func (c *Client) Exec(ctx context.Context, files []string, service string, comma
 	return c.executor.RunWithPipes(ctx, "docker", args, stdout, stderr)
 }
 
+const (
+	// VulkanOverlayFile is the compose overlay layered on top of
+	// compose/compose.yaml when the project .env declares
+	// ALT_INFERENCE_GPU=vulkan.
+	VulkanOverlayFile = "compose.llamacpp-vulkan.yaml"
+
+	// InferenceGPUEnvKey is the .env variable selecting the inference GPU backend.
+	InferenceGPUEnvKey = "ALT_INFERENCE_GPU"
+)
+
+// ReadDotEnvValue parses projectDir/.env line by line (without shell
+// evaluation) and returns the value of key, or "" if the file or key is absent.
+func ReadDotEnvValue(projectDir, key string) string {
+	if projectDir == "" || key == "" {
+		return ""
+	}
+	root, err := os.OpenRoot(projectDir)
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = root.Close() }()
+
+	info, err := root.Stat(".env")
+	if err != nil || !info.Mode().IsRegular() {
+		return ""
+	}
+	data, err := root.ReadFile(".env")
+	if err != nil {
+		return ""
+	}
+
+	var value string
+	for _, rawLine := range strings.Split(string(data), "\n") {
+		line := strings.TrimSpace(strings.TrimSuffix(rawLine, "\r"))
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if rest, ok := strings.CutPrefix(line, "export "); ok {
+			line = strings.TrimSpace(rest)
+		}
+		k, v, ok := strings.Cut(line, "=")
+		if !ok || strings.TrimSpace(k) != key {
+			continue
+		}
+		v = strings.TrimSpace(v)
+		if len(v) >= 2 && ((v[0] == '"' && v[len(v)-1] == '"') || (v[0] == '\'' && v[len(v)-1] == '\'')) {
+			v = v[1 : len(v)-1]
+		} else if idx := strings.Index(v, " #"); idx >= 0 {
+			v = strings.TrimSpace(v[:idx])
+		}
+		value = v
+	}
+	return value
+}
+
+// UseVulkanOverlay reports whether projectDir/.env sets ALT_INFERENCE_GPU=vulkan.
+func UseVulkanOverlay(projectDir string) bool {
+	return ReadDotEnvValue(projectDir, InferenceGPUEnvKey) == "vulkan"
+}
+
+// ApplyEnvOverlays returns files with VulkanOverlayFile inserted immediately
+// after compose.yaml whenever projectDir/.env sets ALT_INFERENCE_GPU=vulkan
+// and the overlay is not already present.
+func ApplyEnvOverlays(projectDir string, files []string) []string {
+	if !UseVulkanOverlay(projectDir) {
+		return files
+	}
+	for _, f := range files {
+		if filepath.Base(f) == VulkanOverlayFile {
+			return files
+		}
+	}
+	out := make([]string, 0, len(files)+1)
+	for _, f := range files {
+		out = append(out, f)
+		if filepath.Base(f) == "compose.yaml" {
+			overlay := VulkanOverlayFile
+			if filepath.IsAbs(f) {
+				overlay = filepath.Join(filepath.Dir(f), VulkanOverlayFile)
+			}
+			out = append(out, overlay)
+		}
+	}
+	return out
+}
+
 // buildFileArgs constructs the -f arguments for compose files.
 // When .env exists in the project root, --env-file is prepended so that
 // variable interpolation works regardless of the compose file location.
@@ -366,7 +474,7 @@ func (c *Client) buildFileArgs(files []string) []string {
 		args = append(args, "--env-file", envFile)
 	}
 
-	for _, file := range files {
+	for _, file := range ApplyEnvOverlays(c.projectDir, files) {
 		if !filepath.IsAbs(file) {
 			file = filepath.Join(c.composeDir, file)
 		}

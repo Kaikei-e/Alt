@@ -1,6 +1,8 @@
 package setup
 
 import (
+	"bytes"
+	"crypto/ecdh"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/x509"
@@ -41,6 +43,16 @@ const (
 	// the same step as its signing key Partner.
 	// #nosec G101 -- secret class identifier, not a credential
 	SecretClassEd25519VerifyKey SecretClass = "ed25519-verify-key"
+	// SecretClassVAPIDPrivateKey is the raw 32-byte P-256 scalar (base64url,
+	// no padding) private half of a Web Push VAPID key pair; altctl writes it
+	// together with its Partner.
+	// #nosec G101 -- secret class identifier, not a credential
+	SecretClassVAPIDPrivateKey SecretClass = "vapid-private-key"
+	// SecretClassVAPIDPublicKey is the 65-byte uncompressed P-256 point
+	// (base64url, no padding) public half, written by the same step as its
+	// private key Partner.
+	// #nosec G101 -- secret class identifier, not a credential
+	SecretClassVAPIDPublicKey SecretClass = "vapid-public-key"
 )
 
 // PKIBootstrapScript is the repo-relative script that provisions every
@@ -156,8 +168,8 @@ var knownSecretMeta = map[string]secretMeta{
 	"k6_api_token.txt":                    operatorSecret("k6 load test API token (issued AuthHub JWT)"),
 	"pushover_user_key.txt":               operatorSecret("Pushover user key for Alertmanager notifications"),
 	"pushover_token.txt":                  operatorSecret("Pushover application token for Alertmanager notifications"),
-	"vapid_private_key.txt":               operatorSecret("Web Push VAPID private key: raw P-256 scalar, base64url; generate together with vapid_public_key.txt (e.g. `npx web-push generate-vapid-keys`)"),
-	"vapid_public_key.txt":                operatorSecret("Web Push VAPID public key: base64url uncompressed P-256 point matching vapid_private_key.txt"),
+	"vapid_private_key.txt":               {Description: "Web Push VAPID private key (raw P-256 scalar, base64url)", Class: SecretClassVAPIDPrivateKey, Partner: "vapid_public_key.txt"},
+	"vapid_public_key.txt":                {Description: "Web Push VAPID public key (uncompressed P-256 point, base64url)", Class: SecretClassVAPIDPublicKey, Partner: "vapid_private_key.txt"},
 }
 
 // pkiProvisionerSecret matches the per-subject provisioner password files
@@ -366,7 +378,7 @@ func GenerateSecrets(dir string, specs []SecretSpec, force bool) (*SecretsResult
 		if spec.Class == SecretClassPKIProvisioner {
 			continue
 		}
-		if spec.Class == SecretClassEd25519VerifyKey {
+		if spec.Class == SecretClassEd25519VerifyKey || spec.Class == SecretClassVAPIDPublicKey {
 			continue
 		}
 		if spec.Class == SecretClassEd25519SigningKey {
@@ -376,6 +388,21 @@ func GenerateSecrets(dir string, specs []SecretSpec, force bool) (*SecretsResult
 			created, err := ensureEd25519KeyPair(root, spec.Filename, spec.Partner)
 			if err != nil {
 				return nil, fmt.Errorf("provisioning key pair %s / %s: %w", spec.Filename, spec.Partner, err)
+			}
+			if created {
+				result.Created = append(result.Created, spec.Filename, spec.Partner)
+			} else {
+				result.Skipped = append(result.Skipped, spec.Filename, spec.Partner)
+			}
+			continue
+		}
+		if spec.Class == SecretClassVAPIDPrivateKey {
+			if spec.Partner == "" {
+				return nil, fmt.Errorf("secret %s missing partner public key filename", spec.Filename)
+			}
+			created, err := ensureVAPIDKeyPair(root, spec.Filename, spec.Partner)
+			if err != nil {
+				return nil, fmt.Errorf("provisioning VAPID key pair %s / %s: %w", spec.Filename, spec.Partner, err)
 			}
 			if created {
 				result.Created = append(result.Created, spec.Filename, spec.Partner)
@@ -499,6 +526,66 @@ func ensureEd25519KeyPair(root *os.Root, privName, pubName string) (bool, error)
 	return true, nil
 }
 
+// ensureVAPIDKeyPair writes a matched P-256 VAPID key pair inside root
+// (private = 32-byte raw scalar, public = 65-byte uncompressed point, both
+// base64.RawURLEncoding) when both files are missing or empty. Non-empty
+// existing pairs are never overwritten (even with --force). Exactly one
+// populated half is an error. Symlinks and non-regular files are rejected.
+func ensureVAPIDKeyPair(root *os.Root, privName, pubName string) (bool, error) {
+	privExists, err := inspectSecretTarget(root, privName)
+	if err != nil {
+		return false, err
+	}
+	pubExists, err := inspectSecretTarget(root, pubName)
+	if err != nil {
+		return false, err
+	}
+
+	privPopulated := false
+	if privExists {
+		data, err := root.ReadFile(privName)
+		if err != nil {
+			return false, fmt.Errorf("reading %s: %w", privName, err)
+		}
+		privPopulated = len(bytes.TrimSpace(data)) > 0
+	}
+	pubPopulated := false
+	if pubExists {
+		data, err := root.ReadFile(pubName)
+		if err != nil {
+			return false, fmt.Errorf("reading %s: %w", pubName, err)
+		}
+		pubPopulated = len(bytes.TrimSpace(data)) > 0
+	}
+
+	switch {
+	case privPopulated && pubPopulated:
+		return false, nil
+	case privPopulated != pubPopulated:
+		return false, fmt.Errorf("only one of %s and %s is populated; remove it or restore the other", privName, pubName)
+	}
+
+	priv, err := ecdh.P256().GenerateKey(rand.Reader)
+	if err != nil {
+		return false, fmt.Errorf("generating VAPID P-256 key: %w", err)
+	}
+	privEncoded := base64.RawURLEncoding.EncodeToString(priv.Bytes())
+	pubEncoded := base64.RawURLEncoding.EncodeToString(priv.PublicKey().Bytes())
+
+	if err := writeSecretFileInRoot(root, privName, []byte(privEncoded), privExists); err != nil {
+		return false, err
+	}
+	if err := writeSecretFileInRoot(root, pubName, []byte(pubEncoded), pubExists); err != nil {
+		if !privExists {
+			_ = root.Remove(privName)
+		} else {
+			_ = writeSecretFileInRoot(root, privName, nil, true)
+		}
+		return false, err
+	}
+	return true, nil
+}
+
 // writeSecretFileInRoot writes content to name strictly inside root, enforcing
 // regular-file target semantics and setting secretFileMode on the open file
 // descriptor (avoiding umask narrowing and path-based chmod races).
@@ -560,7 +647,11 @@ func ensureSecretsDir(dir string) error {
 func FindPendingSecrets(dir string, specs []SecretSpec) (PendingSecrets, error) {
 	var pending PendingSecrets
 	for _, spec := range specs {
-		if spec.Class == SecretClassRandom || spec.Class == SecretClassEd25519SigningKey || spec.Class == SecretClassEd25519VerifyKey {
+		if spec.Class == SecretClassRandom ||
+			spec.Class == SecretClassEd25519SigningKey ||
+			spec.Class == SecretClassEd25519VerifyKey ||
+			spec.Class == SecretClassVAPIDPrivateKey ||
+			spec.Class == SecretClassVAPIDPublicKey {
 			continue
 		}
 		info, err := os.Stat(filepath.Join(dir, spec.Filename))

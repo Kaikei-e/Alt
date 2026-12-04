@@ -43,7 +43,7 @@ func init() {
 	upCmd.Flags().BoolP("detach", "d", false, "start stacks without waiting for services to become Ready (fire-and-forget)")
 	upCmd.Flags().Bool("no-deps", false, "don't start dependent stacks")
 	upCmd.Flags().Bool("all", false, "start all stacks including optional ones")
-	upCmd.Flags().Duration("timeout", 5*time.Minute, "timeout for container startup")
+	upCmd.Flags().Duration("timeout", 5*time.Minute, "timeout for waiting for services to become ready (overrides stack startup_timeout)")
 	upCmd.Flags().Bool("remove-orphans", false, "remove orphan containers")
 	upCmd.Flags().String("progress", "auto", "set type of progress output (auto, tty, plain, quiet) (implies --build)")
 }
@@ -156,7 +156,6 @@ func runUp(cmd *cobra.Command, args []string) error {
 	// Get flags
 	build, _ := cmd.Flags().GetBool("build")
 	detachFlag, _ := cmd.Flags().GetBool("detach")
-	timeout, _ := cmd.Flags().GetDuration("timeout")
 	removeOrphans, _ := cmd.Flags().GetBool("remove-orphans")
 	progress, _ := cmd.Flags().GetString("progress")
 
@@ -169,21 +168,33 @@ func runUp(cmd *cobra.Command, args []string) error {
 	// Create compose client
 	client := newComposeClient()
 
-	// If progress is specified or build is requested with progress, run build first
-	// We do this because 'docker compose up --build' doesn't support --progress flag directly in all versions/wrappers
-	// and it gives us better control.
-	if progress != "auto" || (build && cmd.Flags().Changed("progress")) {
+	// Pull prebuilt images first on cmd.Context() with no deadline (Ctrl-C
+	// still cancels). Running pull and build separately from --timeout keeps
+	// first-run image downloads and builds from being SIGKILLed.
+	printer.Header("Pulling Images")
+	if err := client.Pull(cmd.Context(), compose.PullOptions{
+		Files:           files,
+		Services:        inv.Services,
+		Profiles:        inv.Profiles,
+		IgnoreBuildable: true,
+	}); err != nil {
+		printer.Error("Failed to pull images: %v", err)
+		return err
+	}
+
+	// Run build as an explicit phase with no deadline when requested.
+	if build || progress != "auto" {
 		printer.Header("Building Stacks")
 
-		buildCtx, buildCancel := context.WithTimeout(cmd.Context(), 30*time.Minute)
-		defer buildCancel()
-
-		err = client.Build(buildCtx, compose.BuildOptions{
+		buildOpts := compose.BuildOptions{
 			Files:    files,
 			Services: inv.Services,
 			Profiles: inv.Profiles,
-			Progress: progress,
-		})
+		}
+		if progress != "auto" || cmd.Flags().Changed("progress") {
+			buildOpts.Progress = progress
+		}
+		err = client.Build(cmd.Context(), buildOpts)
 		if err != nil {
 			printer.Error("Failed to build stacks: %v", err)
 			return err
@@ -193,11 +204,9 @@ func runUp(cmd *cobra.Command, args []string) error {
 		build = false
 	}
 
-	// Start services
-	ctx, cancel := context.WithTimeout(cmd.Context(), timeout)
-	defer cancel()
-
-	err = client.Up(ctx, compose.UpOptions{
+	// Start services on cmd.Context() with no kill deadline (Ctrl-C still
+	// cancels); --timeout bounds only the readiness wait below.
+	err = client.Up(cmd.Context(), compose.UpOptions{
 		Files: files,
 		// Services scopes this invocation to exactly the resolved stacks'
 		// own services -- required now that Files may be just the aggregate
@@ -213,7 +222,6 @@ func runUp(cmd *cobra.Command, args []string) error {
 		Detach:        true,
 		Build:         build,
 		NoDeps:        false, // We've already resolved deps; compose auto-starts each named service's transitive depends_on (see M4 in altctl/CLAUDE.md's Ready-wait scope note)
-		Timeout:       timeout,
 		RemoveOrphans: removeOrphans,
 	})
 
@@ -248,13 +256,12 @@ func runUp(cmd *cobra.Command, args []string) error {
 	}
 
 	// Trustworthy success: don't report "started" until every target
-	// service is actually Ready (see internal/health). Timeout is the max
-	// startup_timeout declared across the resolved stacks, not the
-	// --timeout flag above (which only bounds the `docker compose up`
-	// invocation itself).
+	// service is actually Ready (see internal/health). When --timeout is
+	// explicitly passed, it bounds the Ready-wait; otherwise we use the max
+	// startup_timeout declared across the resolved stacks.
 	printer.Header("Waiting for Services to Become Ready")
-	waitTimeout := maxStartupTimeout(stacks)
-	result, waitErr := waitForReady(cmd.Context(), printer, client, files, stacks, waitTimeout)
+	waitTimeout := resolveWaitTimeout(cmd, stacks)
+	result, waitErr := waitForReadyFunc(cmd.Context(), printer, client, files, stacks, waitTimeout)
 	if waitErr != nil {
 		return waitErr
 	}
@@ -297,10 +304,69 @@ type serviceDiag struct {
 	unhealthy []string
 	missing   []string
 	expected  map[string]string // service name → stack name
+	labels    map[string]string // service name → actual state label
+	badges    map[string]string // service name → StatusBadge key
+}
+
+// classifyServiceStatus maps a single `docker compose ps` entry to its display
+// label, StatusBadge key, and whether it counts as started/ready. Mirrors
+// internal/doctor/classify.go's fail-closed polarity: only `running` (with
+// empty or "healthy" health) and clean one-shot `exited` (ExitCode == 0) count
+// as running/ready.
+func classifyServiceStatus(status compose.ServiceStatus) (label, badge string, isRunning bool) {
+	state := strings.ToLower(strings.TrimSpace(status.State))
+	health := strings.ToLower(strings.TrimSpace(status.Health))
+
+	switch {
+	case health == "unhealthy":
+		return "unhealthy", "restarting", false
+	case strings.Contains(state, "restart"):
+		return "restarting", "restarting", false
+	case state == "paused":
+		return "paused", "paused", false
+	case state == "dead":
+		return "dead", "exited", false
+	case state == "exited" && status.ExitCode != 0:
+		return fmt.Sprintf("exited(%d)", status.ExitCode), "exited", false
+	case state == "exited":
+		return "exited(0)", "healthy", true
+	case state == "created":
+		return "created", "starting", false
+	case health == "starting":
+		return "starting", "starting", false
+	case state == "running" && health == "healthy":
+		return "running (healthy)", "healthy", true
+	case state == "running" && health == "":
+		return "running", "running", true
+	case state == "running":
+		return "health: " + health, "starting", false
+	default:
+		if state == "" {
+			state = "unknown"
+		}
+		return state, "exited", false
+	}
+}
+
+func badgeForDiagLabel(label string) string {
+	switch label {
+	case "running":
+		return "running"
+	case "healthy", "running (healthy)", "exited(0)":
+		return "healthy"
+	case "restarting", "unhealthy", "health: unhealthy":
+		return "restarting"
+	case "created", "starting", "health: starting":
+		return "starting"
+	case "paused":
+		return "paused"
+	default:
+		return "exited"
+	}
 }
 
 // classifyServices compares expected services from stacks against actual statuses
-// and classifies each as running, unhealthy, or missing.
+// and classifies each using State, Health, and ExitCode.
 func classifyServices(stacks []*stack.Stack, statuses []compose.ServiceStatus) serviceDiag {
 	expected := make(map[string]string)
 	for _, s := range stacks {
@@ -317,17 +383,25 @@ func classifyServices(stacks []*stack.Stack, statuses []compose.ServiceStatus) s
 		actual[s.Service] = s
 	}
 
-	var diag serviceDiag
-	diag.expected = expected
+	diag := serviceDiag{
+		expected: expected,
+		labels:   make(map[string]string, len(expected)),
+		badges:   make(map[string]string, len(expected)),
+	}
 	for svc := range expected {
 		if status, ok := actual[svc]; ok {
-			if status.Health == "unhealthy" {
-				diag.unhealthy = append(diag.unhealthy, svc)
-			} else {
+			label, badge, isRunning := classifyServiceStatus(status)
+			diag.labels[svc] = label
+			diag.badges[svc] = badge
+			if isRunning {
 				diag.running = append(diag.running, svc)
+			} else {
+				diag.unhealthy = append(diag.unhealthy, svc)
 			}
 		} else {
 			diag.missing = append(diag.missing, svc)
+			diag.labels[svc] = "not started"
+			diag.badges[svc] = "exited"
 		}
 	}
 	sort.Strings(diag.running)
@@ -340,17 +414,28 @@ func classifyServices(stacks []*stack.Stack, statuses []compose.ServiceStatus) s
 func printDiagnostic(printer *output.Printer, diag serviceDiag) {
 	printer.Header("Service Status After Failure")
 	table := output.NewTable([]string{"SERVICE", "STACK", "STATUS"})
+	renderRow := func(svc, defaultLabel, defaultBadge string) {
+		label := diag.labels[svc]
+		if label == "" {
+			label = defaultLabel
+		}
+		badge := diag.badges[svc]
+		if badge == "" {
+			badge = defaultBadge
+		}
+		table.AddRow([]string{svc, diag.expected[svc], printer.StatusBadge(badge) + " " + label})
+	}
 	for _, svc := range diag.running {
-		table.AddRow([]string{svc, diag.expected[svc], printer.StatusBadge("running") + " running"})
+		renderRow(svc, "running", "running")
 	}
 	for _, svc := range diag.unhealthy {
-		table.AddRow([]string{svc, diag.expected[svc], printer.StatusBadge("restarting") + " unhealthy"})
+		renderRow(svc, "unhealthy", "restarting")
 	}
 	for _, svc := range diag.missing {
-		table.AddRow([]string{svc, diag.expected[svc], printer.StatusBadge("exited") + " not started"})
+		renderRow(svc, "not started", "exited")
 	}
 	table.Render()
-	printer.Info("Running: %d | Unhealthy: %d | Not started: %d",
+	printer.Info("Running: %d | Not ready: %d | Not started: %d",
 		len(diag.running), len(diag.unhealthy), len(diag.missing))
 }
 
@@ -392,6 +477,21 @@ func buildPartialStartupError(diag serviceDiag, cause error) *output.CLIError {
 // --- Ready-wait: shared by `up` and `restart` so neither reports success
 // until every target service is actually usable (see internal/health and
 // altctl/CLAUDE.md's "trustworthy success" design). ---
+
+// waitForReadyFunc is a package-level seam so tests can inspect the readiness
+// wait timeout without running a real poll loop.
+var waitForReadyFunc = waitForReady
+
+// resolveWaitTimeout returns the explicit --timeout flag value when set on cmd,
+// falling back to maxStartupTimeout(stacks) otherwise.
+func resolveWaitTimeout(cmd *cobra.Command, stacks []*stack.Stack) time.Duration {
+	if cmd != nil && cmd.Flags().Changed("timeout") {
+		if t, err := cmd.Flags().GetDuration("timeout"); err == nil {
+			return t
+		}
+	}
+	return maxStartupTimeout(stacks)
+}
 
 // maxStartupTimeout returns the largest per-stack startup timeout across
 // stacks (stack.Stack.GetTimeout, which itself falls back to a 5-minute
@@ -490,16 +590,25 @@ func diagnosticFromStates(stacks []*stack.Stack, states []health.State) serviceD
 		}
 	}
 
-	var diag serviceDiag
-	diag.expected = expected
+	diag := serviceDiag{
+		expected: expected,
+		labels:   make(map[string]string, len(states)),
+		badges:   make(map[string]string, len(states)),
+	}
 	for _, st := range states {
 		switch {
 		case st.Ready:
 			diag.running = append(diag.running, st.Service)
+			diag.labels[st.Service] = st.Reason
+			diag.badges[st.Service] = badgeForDiagLabel(st.Reason)
 		case st.Reason == "missing":
 			diag.missing = append(diag.missing, st.Service)
+			diag.labels[st.Service] = "not started"
+			diag.badges[st.Service] = "exited"
 		default:
 			diag.unhealthy = append(diag.unhealthy, st.Service)
+			diag.labels[st.Service] = st.Reason
+			diag.badges[st.Service] = badgeForDiagLabel(st.Reason)
 		}
 	}
 	sort.Strings(diag.running)

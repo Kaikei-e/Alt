@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/alt-project/altctl/internal/fsperm"
 )
@@ -12,7 +13,20 @@ import (
 const (
 	envExampleFilename = ".env.example"
 	envFilename        = ".env"
+
+	// InferenceGPUEnvKey is the .env variable selecting the inference GPU backend.
+	InferenceGPUEnvKey = "ALT_INFERENCE_GPU"
 )
+
+// ValidateGPU validates the --gpu flag value for `altctl init`.
+func ValidateGPU(gpu string) error {
+	switch gpu {
+	case "cuda", "vulkan":
+		return nil
+	default:
+		return fmt.Errorf("invalid GPU backend %q: must be \"cuda\" or \"vulkan\"", gpu)
+	}
+}
 
 // CreateEnvFile copies .env.example to .env in the given project root.
 // Returns true if the file was created or overwritten. Existing regular .env
@@ -102,4 +116,95 @@ func readEnvExample(root *os.Root, projectRoot string) ([]byte, error) {
 	}
 
 	return content, nil
+}
+
+// SetEnvKey sets or replaces key=value in projectRoot/.env while preserving
+// unrelated lines, rejecting symlinks or non-regular targets, and enforcing
+// fsperm.SecretFile (0600) permissions.
+func SetEnvKey(projectRoot, key, value string) error {
+	if key == "" || strings.ContainsAny(key, "=\r\n") {
+		return fmt.Errorf("invalid env key %q", key)
+	}
+	if strings.ContainsAny(value, "\r\n") {
+		return fmt.Errorf("invalid env value for %s", key)
+	}
+
+	root, err := os.OpenRoot(projectRoot)
+	if err != nil {
+		return fmt.Errorf("opening project root %s: %w", projectRoot, err)
+	}
+	defer func() { _ = root.Close() }()
+
+	var existing []byte
+	info, err := root.Lstat(envFilename)
+	if err == nil {
+		if info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("refusing to write %s: symlink is not allowed", envFilename)
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("refusing to write %s: existing path is not a regular file", envFilename)
+		}
+		existing, err = root.ReadFile(envFilename)
+		if err != nil {
+			return fmt.Errorf("reading %s: %w", envFilename, err)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("inspecting %s: %w", envFilename, err)
+	}
+
+	updated := upsertEnvLine(string(existing), key, value)
+
+	f, err := root.OpenFile(envFilename, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, fsperm.SecretFile)
+	if err != nil {
+		return fmt.Errorf("opening %s: %w", envFilename, err)
+	}
+	openInfo, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		return fmt.Errorf("stat %s: %w", envFilename, err)
+	}
+	if !openInfo.Mode().IsRegular() {
+		_ = f.Close()
+		return fmt.Errorf("refusing to write %s: opened path is not a regular file", envFilename)
+	}
+	if err := f.Chmod(fsperm.SecretFile); err != nil {
+		_ = f.Close()
+		return fmt.Errorf("setting %s permissions: %w", envFilename, err)
+	}
+	if _, err := f.Write([]byte(updated)); err != nil {
+		_ = f.Close()
+		return fmt.Errorf("writing %s: %w", envFilename, err)
+	}
+	if err := f.Close(); err != nil {
+		return fmt.Errorf("closing %s: %w", envFilename, err)
+	}
+	return nil
+}
+
+func upsertEnvLine(content, key, value string) string {
+	targetLine := key + "=" + value
+	if content == "" {
+		return targetLine + "\n"
+	}
+
+	rawLines := strings.Split(strings.TrimSuffix(content, "\n"), "\n")
+	out := make([]string, 0, len(rawLines)+1)
+	replaced := false
+	for _, line := range rawLines {
+		trimmed := strings.TrimSpace(line)
+		if !strings.HasPrefix(trimmed, "#") {
+			if k, _, ok := strings.Cut(trimmed, "="); ok && strings.TrimSpace(k) == key {
+				if !replaced {
+					out = append(out, targetLine)
+					replaced = true
+				}
+				continue
+			}
+		}
+		out = append(out, line)
+	}
+	if !replaced {
+		out = append(out, targetLine)
+	}
+	return strings.Join(out, "\n") + "\n"
 }

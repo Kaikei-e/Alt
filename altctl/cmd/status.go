@@ -57,20 +57,11 @@ func showStatus(ctx context.Context, jsonOutput bool) error {
 	}
 
 	// Create compose client
-	client := compose.NewClient(
-		getProjectRoot(),
-		getComposeDir(),
-		logger,
-		dryRun,
-	)
+	client := newComposeClient()
 
-	// Get all compose files
-	var files []string
-	for _, s := range registry.All() {
-		if s.ComposeFile != "" {
-			files = append(files, s.ComposeFile)
-		}
-	}
+	// Query via the aggregate compose file so cross-stack includes stay valid
+	// and env-selected overlays (e.g. Vulkan) are layered consistently.
+	files := []string{stack.AggregateComposeFile}
 
 	// Get service status
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)

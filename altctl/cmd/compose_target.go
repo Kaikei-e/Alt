@@ -3,6 +3,7 @@ package cmd
 import (
 	"sort"
 
+	"github.com/alt-project/altctl/internal/compose"
 	"github.com/alt-project/altctl/internal/stack"
 )
 
@@ -122,6 +123,7 @@ func buildStackInvocation(stacks []*stack.Stack) stackInvocation {
 	if len(isolatedFiles) == 0 || nonBaseAggregateMember {
 		inv.Aggregate = true
 		inv.Files = append([]string{stack.AggregateComposeFile}, isolatedFiles...)
+		inv.Files = compose.ApplyEnvOverlays(getProjectRoot(), inv.Files)
 	} else {
 		inv.Aggregate = false
 		inv.Files = isolatedFiles
