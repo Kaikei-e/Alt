@@ -123,7 +123,7 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.build.outputs.shardedRun) }}
     env:
-      PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-jammy@sha256:b3251f7ff1a9fa559a28d1c67eaa15fc1a9800f7845e82756caea7842967f615
+      PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.66.0-jammy@sha256:41b22a30d6840075a1293dca2774c05b79d3fa3449459b3797c655e1c72f8904
       PW_BLOB: 1
       SHARD: ${{ matrix.shard }}
       PROJECTS: "--project=auth --project=desktop-chromium --project=mobile-chrome --project=a11y-desktop --project=a11y-mobile"
