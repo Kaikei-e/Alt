@@ -20,12 +20,7 @@ type KnowledgeTrailClient = Client<typeof KnowledgeTrailService>;
 
 /** The user-facing action a footprint represents. */
 export type FootprintVerb =
-	| "read"
-	| "asked"
-	| "returned"
-	| "listened"
-	| "dismissed"
-	| string;
+	"read" | "asked" | "returned" | "listened" | "dismissed" | string;
 
 /** Derived path-wear band — never a number. */
 export type FootprintWear = "thin" | "worn" | "deep" | string;
@@ -50,11 +45,7 @@ export interface FootprintData {
 
 /** The typed relation a branch expresses. */
 export type BranchRelationKind =
-	| "continuation"
-	| "cluster"
-	| "contradiction"
-	| "inquiry"
-	| string;
+	"continuation" | "cluster" | "contradiction" | "inquiry" | string;
 
 /** One piece of evidence backing a branch. */
 export interface EvidenceRefData {

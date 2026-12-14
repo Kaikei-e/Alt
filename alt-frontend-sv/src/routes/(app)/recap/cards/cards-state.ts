@@ -5,11 +5,7 @@ import type {
 } from "#lib/connect/index.js";
 
 export type CardsPageState =
-	| "loading"
-	| "error"
-	| "empty"
-	| "degraded"
-	| "populated";
+	"loading" | "error" | "empty" | "degraded" | "populated";
 
 export interface CardsPageStateInput {
 	isLoading: boolean;
