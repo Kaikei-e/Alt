@@ -25,11 +25,7 @@ import {
 } from "#lib/gen/alt/admin_monitor/v1/admin_monitor_pb.js";
 
 export type StreamState =
-	| "idle"
-	| "connecting"
-	| "live"
-	| "degraded"
-	| "closed";
+	"idle" | "connecting" | "live" | "degraded" | "closed";
 
 export interface UseConnectAdminMetricsOptions {
 	keys?: string[];

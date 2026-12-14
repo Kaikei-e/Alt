@@ -100,9 +100,7 @@ export interface RecallReasonData {
 
 /** Recall weight set version (string form for storage stability). */
 export type RecallWeightSetVersionData =
-	| "unspecified"
-	| "v1_fixed"
-	| "v2_heavy_ranker";
+	"unspecified" | "v1_fixed" | "v2_heavy_ranker";
 
 /** One row of the recall score breakdown. */
 export interface RecallScoreContributionData {

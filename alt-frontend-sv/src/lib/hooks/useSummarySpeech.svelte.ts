@@ -19,11 +19,7 @@ import {
 } from "#lib/utils/seamlessAudioPlayer.js";
 
 export type SummarySpeechState =
-	| "idle"
-	| "loading"
-	| "playing"
-	| "error"
-	| "unavailable";
+	"idle" | "loading" | "playing" | "error" | "unavailable";
 
 export interface SummarySpeechDeps {
 	transport?: Transport;

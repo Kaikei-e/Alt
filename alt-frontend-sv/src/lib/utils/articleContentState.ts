@@ -14,11 +14,7 @@ import { parseRetryAfter } from "./retryAfter";
  * a verdict before there was one.
  */
 export type ArticleContentPhase =
-	| "idle"
-	| "pending"
-	| "retrying"
-	| "ready"
-	| "failed";
+	"idle" | "pending" | "retrying" | "ready" | "failed";
 
 /** Shown while the first request is in flight. */
 export const CONTENT_PENDING_LABEL = "Fetching the full article…";

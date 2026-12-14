@@ -9,8 +9,7 @@ import type {
 } from "#lib/types/sovereign-admin.js";
 
 export type SovereignAdminActionRequest =
-	| { action: "create_snapshot" }
-	| { action: "run_retention"; dry_run: boolean };
+	{ action: "create_snapshot" } | { action: "run_retention"; dry_run: boolean };
 
 export function useSovereignAdmin(
 	fetcher: () => Promise<SovereignAdminSnapshot>,

@@ -1,9 +1,5 @@
 export type FeedHealthStatus =
-	| "healthy"
-	| "warning"
-	| "error"
-	| "inactive"
-	| "unknown";
+	"healthy" | "warning" | "error" | "inactive" | "unknown";
 
 export interface FeedLink {
 	id: string;

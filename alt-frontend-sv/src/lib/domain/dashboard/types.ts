@@ -58,10 +58,7 @@ export type JobStatus =
 export type TriggerSource = "system" | "user" | "morning";
 export type GenreStatusType = "pending" | "running" | "succeeded" | "failed";
 export type StatusTransitionActor =
-	| "system"
-	| "scheduler"
-	| "manual_repair"
-	| "migration_backfill";
+	"system" | "scheduler" | "manual_repair" | "migration_backfill";
 
 export const PIPELINE_STAGES = [
 	"fetch",
@@ -83,9 +80,7 @@ export interface GenreProgressInfo {
 }
 
 export type SubStagePhase =
-	| "evidence_building"
-	| "clustering"
-	| "summarization";
+	"evidence_building" | "clustering" | "summarization";
 
 export interface SubStageProgress {
 	phase: SubStagePhase;

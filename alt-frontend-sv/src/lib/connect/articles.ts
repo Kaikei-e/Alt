@@ -522,10 +522,7 @@ export async function fetchRandomFeed(
  * Event types for article tag streaming
  */
 export type StreamArticleTagsResponseType =
-	| "cached"
-	| "generating"
-	| "completed"
-	| "error";
+	"cached" | "generating" | "completed" | "error";
 
 /**
  * Streaming tag event payload

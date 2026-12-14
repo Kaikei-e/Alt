@@ -8,23 +8,14 @@
 
 /** Raw backend run status as delivered by AcolyteService.GetRunStatus. */
 export type RunStatus =
-	| "pending"
-	| "running"
-	| "succeeded"
-	| "failed"
-	| "cancelled";
+	"pending" | "running" | "succeeded" | "failed" | "cancelled";
 
 /**
  * Display-layer kind. Driven from runStatus + pendingUpdate + whether the
  * report already has any version. The pill renders labels/colors from this.
  */
 export type RunStatusKind =
-	| "idle"
-	| "ready"
-	| "generating"
-	| "completed"
-	| "failed"
-	| "cancelled";
+	"idle" | "ready" | "generating" | "completed" | "failed" | "cancelled";
 
 export interface DeriveRunStatusKindInput {
 	runStatus: RunStatus | null;
