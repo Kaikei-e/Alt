@@ -242,12 +242,12 @@ check(
 sys.stdout.write("image digest pinning, AppArmor, and Compose semver floor\n")
 
 ref_df = REF_DOCKERFILE.read_text(encoding="utf-8")
-digest_match = re.search(r"golang:1\.27\.4-alpine@sha256:[0-9a-f]{64}", ref_df)
-check("reference Dockerfile has digest-pinned golang:1.27.4-alpine", digest_match is not None)
+digest_match = re.search(r"golang:1\.27\.5-alpine@sha256:[0-9a-f]{64}", ref_df)
+check("reference Dockerfile has digest-pinned golang:1.27.5-alpine", digest_match is not None)
 expected_golang_image = digest_match.group(0) if digest_match else ""
 
 check(
-    "quickstart.sh pins golang:1.27.4-alpine to repo Dockerfile digest",
+    "quickstart.sh pins golang:1.27.5-alpine to repo Dockerfile digest",
     bool(expected_golang_image) and expected_golang_image in qs_text,
 )
 check(
