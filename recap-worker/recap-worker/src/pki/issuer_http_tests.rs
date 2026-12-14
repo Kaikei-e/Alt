@@ -113,10 +113,13 @@ impl FakeCa {
         let key_der = self.server_key.serialize_der();
         let mut roots = rustls::RootCertStore::empty();
         roots.add(CertificateDer::from(ca_der)).unwrap();
-        let verifier = WebPkiClientVerifier::builder(Arc::new(roots))
-            .allow_unauthenticated()
-            .build()
-            .unwrap();
+        let verifier = WebPkiClientVerifier::builder_with_provider(
+            Arc::new(roots),
+            crate::clients::mtls::aws_lc_provider(),
+        )
+        .allow_unauthenticated()
+        .build()
+        .unwrap();
         let mut server = ServerConfig::builder_with_provider(Arc::new(
             rustls::crypto::aws_lc_rs::default_provider(),
         ))

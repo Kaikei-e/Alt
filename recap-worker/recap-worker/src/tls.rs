@@ -220,8 +220,11 @@ pub fn load_server_tls_config(
         trust_store.add(cert).context("add CA to trust store")?;
     }
 
-    let webpki_verifier =
-        rustls::server::WebPkiClientVerifier::builder(Arc::new(trust_store)).build()?;
+    let webpki_verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(
+        Arc::new(trust_store),
+        crate::clients::mtls::aws_lc_provider(),
+    )
+    .build()?;
     let client_verifier: Arc<dyn ClientCertVerifier> = match peer_identity {
         crate::config::PeerIdentityConfig::Disabled => webpki_verifier,
         crate::config::PeerIdentityConfig::Enabled { allowed_peers } => {
@@ -243,9 +246,12 @@ pub fn load_server_tls_config(
 
     let resolver = crate::clients::mtls::server_cert_resolver(&cert_file, &key_file)?;
 
-    let server_config = ServerConfig::builder()
-        .with_client_cert_verifier(client_verifier)
-        .with_cert_resolver(resolver);
+    let server_config =
+        ServerConfig::builder_with_provider(crate::clients::mtls::aws_lc_provider())
+            .with_safe_default_protocol_versions()
+            .context("rustls default protocol versions are unsupported by aws-lc-rs")?
+            .with_client_cert_verifier(client_verifier)
+            .with_cert_resolver(resolver);
 
     Ok(Some(Arc::new(server_config)))
 }
@@ -467,9 +473,12 @@ mod tests {
 
         let mut store = RootCertStore::empty();
         store.add(ca_cert.der().clone()).unwrap();
-        let inner = rustls::server::WebPkiClientVerifier::builder(Arc::new(store))
-            .build()
-            .unwrap();
+        let inner = rustls::server::WebPkiClientVerifier::builder_with_provider(
+            Arc::new(store),
+            crate::clients::mtls::aws_lc_provider(),
+        )
+        .build()
+        .unwrap();
 
         let verifier = AllowedNamesVerifier::new(inner, vec!["alt-backend".to_string()]);
 
@@ -575,9 +584,12 @@ mod tests {
 
         let mut store = RootCertStore::empty();
         store.add(ca_cert.der().clone()).unwrap();
-        let inner = rustls::server::WebPkiClientVerifier::builder(Arc::new(store))
-            .build()
-            .unwrap();
+        let inner = rustls::server::WebPkiClientVerifier::builder_with_provider(
+            Arc::new(store),
+            crate::clients::mtls::aws_lc_provider(),
+        )
+        .build()
+        .unwrap();
         let verifier = AllowedNamesVerifier::new(inner, vec!["alt-backend".to_string()]);
 
         let mut leaf_params =

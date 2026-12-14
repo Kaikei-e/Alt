@@ -172,8 +172,7 @@ impl HealthMonitor {
         let components = self.components.read().await;
         components
             .get(component)
-            .map(|state| state.recent_checks.iter().copied().collect())
-            .unwrap_or_default()
+            .map_or_default(|state| state.recent_checks.iter().copied().collect())
     }
 
     pub async fn get_all_component_status(&self) -> HashMap<String, ComponentHealth> {

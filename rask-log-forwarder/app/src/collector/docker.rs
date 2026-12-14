@@ -58,10 +58,7 @@ pub fn validate_docker_endpoint(raw: &str) -> Result<&str, DockerEndpointError> 
     {
         return Err(DockerEndpointError::UnsupportedScheme(trimmed.to_string()));
     }
-    let after_scheme = trimmed
-        .split_once("://")
-        .map(|(_, rest)| rest)
-        .unwrap_or_default();
+    let after_scheme = trimmed.split_once("://").map_or_default(|(_, rest)| rest);
     if after_scheme.trim().is_empty() || after_scheme.starts_with(':') {
         return Err(DockerEndpointError::InvalidUrl(
             trimmed.to_string(),
