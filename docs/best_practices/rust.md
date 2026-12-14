@@ -986,7 +986,7 @@ for chunk in cve_ids.chunks(CHUNK_SIZE) {
 ```dockerfile
 # ✅ 3-stage cargo-chef build
 # Stage 1: Chef + planner
-FROM rust:1.99.1-bookworm AS chef
+FROM rust:1.100.1-bookworm AS chef
 RUN cargo install cargo-chef --locked
 WORKDIR /app
 

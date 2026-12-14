@@ -22,6 +22,12 @@ use rustls::pki_types::PrivateKeyDer;
 use rustls::server::{ClientHello, ResolvesServerCert};
 use rustls::sign::CertifiedKey;
 
+/// Explicit aws-lc-rs provider. rustls 0.23.49 deprecates `builder()`, which
+/// installed the process-default provider implicitly.
+pub(crate) fn aws_lc_provider() -> Arc<rustls::crypto::CryptoProvider> {
+    Arc::new(rustls::crypto::aws_lc_rs::default_provider())
+}
+
 /// Paths the builder reads from disk. All three files are required.
 #[derive(Debug, Clone)]
 pub(crate) struct MtlsPaths {
@@ -247,7 +253,9 @@ pub(crate) fn build_mtls_client_builder(
 
     let resolver = ReloadingCertResolver::new(&paths.cert, &paths.key)?;
 
-    let tls_config = rustls::ClientConfig::builder()
+    let tls_config = rustls::ClientConfig::builder_with_provider(aws_lc_provider())
+        .with_safe_default_protocol_versions()
+        .context("rustls default protocol versions are unsupported by aws-lc-rs")?
         .with_root_certificates(roots)
         .with_client_cert_resolver(resolver);
 

@@ -32,7 +32,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           check-latest: true
           cache: false
 
@@ -43,9 +43,9 @@ jobs:
           path: |
             ~/.cache/go-build
             ~/go/pkg/mod
-          key: go-harness-${{ runner.os }}-${{ runner.arch }}-go1.27.4-${{ hashFiles('scripts/altharness/**/*.go', 'scripts/altharness/go.mod') }}
+          key: go-harness-${{ runner.os }}-${{ runner.arch }}-go1.27.5-${{ hashFiles('scripts/altharness/**/*.go', 'scripts/altharness/go.mod') }}
           restore-keys: |
-            go-harness-${{ runner.os }}-${{ runner.arch }}-go1.27.4-
+            go-harness-${{ runner.os }}-${{ runner.arch }}-go1.27.5-
 
       - name: Restore alt-harness binary
         id: cache-altharness
@@ -165,4 +165,4 @@ jobs:
           path: |
             ~/.cache/go-build
             ~/go/pkg/mod
-          key: go-harness-${{ runner.os }}-${{ runner.arch }}-go1.27.4-${{ hashFiles('scripts/altharness/**/*.go', 'scripts/altharness/go.mod') }}
+          key: go-harness-${{ runner.os }}-${{ runner.arch }}-go1.27.5-${{ hashFiles('scripts/altharness/**/*.go', 'scripts/altharness/go.mod') }}

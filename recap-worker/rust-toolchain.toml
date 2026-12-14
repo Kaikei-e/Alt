@@ -1,12 +1,9 @@
 # Pin the Rust toolchain so `cargo` / `rustup` resolve a concrete version
-# without depending on a machine-wide `rustup default`. 1.99.1 matches
-# the channel installed on the self-hosted deploy runner so rustup reuses
-# the on-box toolchain instead of downloading a duplicate. This file
-# unblocks the Pact CDC pipeline (scripts/pact-check.sh → cargo test
-# --lib contract) which failed when the runner had rustup but no default
-# toolchain configured. Dockerfile.recap-worker pins
-# `rust:1.99.1-bookworm` for the production image in lock step.
+# without depending on a machine-wide `rustup default`. The channel matches
+# `rust:1.100.1-bookworm` in Dockerfile.recap-worker. This file unblocks the
+# Pact CDC pipeline (scripts/pact-check.sh → cargo test --lib contract) which
+# failed when the runner had rustup but no default toolchain configured.
 [toolchain]
-channel = "1.99.1"
+channel = "1.100.1"
 components = ["rustfmt", "clippy"]
 profile = "minimal"

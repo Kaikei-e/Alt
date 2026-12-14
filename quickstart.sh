@@ -11,7 +11,7 @@ cd "$REPO_ROOT"
 readonly TOTAL_STEPS=8
 readonly PROJECT="alt"
 readonly ALPINE_IMAGE="alpine:3.21"
-readonly GOLANG_IMAGE="golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280"
+readonly GOLANG_IMAGE="golang:1.27.5-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1"
 readonly MIN_COMPOSE_MAJOR=5
 readonly MIN_COMPOSE_MINOR=4
 

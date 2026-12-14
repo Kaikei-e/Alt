@@ -21,22 +21,16 @@ pub fn convert_log_records(request: &ExportLogsServiceRequest) -> Vec<OTelLog> {
         // Shared across every log record under this resource/scope - `Arc`
         // so `convert_single_log` clones a refcount, not the whole map, per
         // record (a resource commonly fans out into thousands of records).
-        let resource_attrs: Arc<HashMap<String, String>> = Arc::new(
-            resource
-                .map(|r| convert_attributes(&r.attributes))
-                .unwrap_or_default(),
-        );
+        let resource_attrs: Arc<HashMap<String, String>> =
+            Arc::new(resource.map_or_default(|r| convert_attributes(&r.attributes)));
         let resource_schema_url = resource_logs.schema_url.clone();
 
         for scope_logs in &resource_logs.scope_logs {
             let scope = scope_logs.scope.as_ref();
-            let scope_name = scope.map(|s| s.name.clone()).unwrap_or_default();
-            let scope_version = scope.map(|s| s.version.clone()).unwrap_or_default();
-            let scope_attrs: Arc<HashMap<String, String>> = Arc::new(
-                scope
-                    .map(|s| convert_attributes(&s.attributes))
-                    .unwrap_or_default(),
-            );
+            let scope_name = scope.map_or_default(|s| s.name.clone());
+            let scope_version = scope.map_or_default(|s| s.version.clone());
+            let scope_attrs: Arc<HashMap<String, String>> =
+                Arc::new(scope.map_or_default(|s| convert_attributes(&s.attributes)));
             let scope_schema_url = scope_logs.schema_url.clone();
 
             for log_record in &scope_logs.log_records {
@@ -119,9 +113,7 @@ pub fn convert_spans(request: &ExportTraceServiceRequest) -> Vec<OTelTrace> {
 
     for resource_spans in &request.resource_spans {
         let resource = resource_spans.resource.as_ref();
-        let resource_attrs = resource
-            .map(|r| convert_attributes(&r.attributes))
-            .unwrap_or_default();
+        let resource_attrs = resource.map_or_default(|r| convert_attributes(&r.attributes));
 
         let service_name = resource_attrs
             .get("service.name")
@@ -186,11 +178,7 @@ fn convert_single_span(
             .status
             .as_ref()
             .map_or(StatusCode::Unset, |s| StatusCode::from(s.code)),
-        status_message: span
-            .status
-            .as_ref()
-            .map(|s| s.message.clone())
-            .unwrap_or_default(),
+        status_message: span.status.as_ref().map_or_default(|s| s.message.clone()),
         // Nested arrays for Grafana compatibility
         events_nested,
         links_nested,

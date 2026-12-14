@@ -783,10 +783,13 @@ mod tests {
 
         let mut root_store = rustls::RootCertStore::empty();
         root_store.add(pki.ca_der).expect("add ca");
-        let client_tls = rustls::ClientConfig::builder()
-            .with_root_certificates(root_store)
-            .with_client_auth_cert(vec![pki.client_cert_der], pki.client_key_der)
-            .expect("client auth cert");
+        let client_tls =
+            rustls::ClientConfig::builder_with_provider(crate::clients::mtls::aws_lc_provider())
+                .with_safe_default_protocol_versions()
+                .expect("rustls default protocol versions")
+                .with_root_certificates(root_store)
+                .with_client_auth_cert(vec![pki.client_cert_der], pki.client_key_der)
+                .expect("client auth cert");
         let mtls_client = reqwest::Client::builder()
             .use_preconfigured_tls(client_tls)
             .no_proxy()
