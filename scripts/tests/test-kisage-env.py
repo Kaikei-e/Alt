@@ -85,11 +85,10 @@ def find_kisage_bin() -> str:
         os.environ.get("KISAGE_BIN"),
         shutil.which("kisage"),
         str(pathlib.Path.home() / ".local" / "bin" / "kisage"),
-        "/tmp/kisage",  # noqa: S108 - test fixture value
     ):
         if candidate and pathlib.Path(candidate).is_file():
             return candidate
-    msg = "kisage binary not found in KISAGE_BIN, PATH, ~/.local/bin/kisage, or /tmp/kisage"
+    msg = "kisage binary not found in KISAGE_BIN, PATH, or ~/.local/bin/kisage"
     raise FileNotFoundError(msg)
 
 
@@ -98,11 +97,10 @@ def find_lkal_bin() -> str:
         os.environ.get("LKAL_BIN"),
         shutil.which("lkal"),
         str(pathlib.Path.home() / ".local" / "bin" / "lkal"),
-        "/tmp/lkal",  # noqa: S108 - test fixture value
     ):
         if candidate and pathlib.Path(candidate).is_file():
             return candidate
-    msg = "lkal binary not found in LKAL_BIN, PATH, ~/.local/bin/lkal, or /tmp/lkal"
+    msg = "lkal binary not found in LKAL_BIN, PATH, or ~/.local/bin/lkal"
     raise FileNotFoundError(msg)
 
 
@@ -1459,8 +1457,8 @@ def _check_binaries_and_presence() -> tuple[str, str] | None:
 
 
 def _check_no_tmp_binary_fallbacks(kisage_env: types.ModuleType) -> None:
-    tmp_kisage = "/tmp/" + "kisage"
-    tmp_lkal = "/tmp/" + "lkal"
+    tmp_kisage = "/tmp/" + "kisage"  # noqa: S108 - test fixture value
+    tmp_lkal = "/tmp/" + "lkal"  # noqa: S108 - test fixture value
     fake_ver = subprocess.CompletedProcess(
         args=[tmp_kisage, "--version"],
         returncode=0,

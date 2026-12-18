@@ -13,10 +13,15 @@ import importlib.util
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import tempfile
 import textwrap
 import unittest
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 PACT_CHECK_SH = REPO_ROOT / "scripts" / "pact-check.sh"
@@ -26,7 +31,7 @@ ENV_EXAMPLE = REPO_ROOT / ".env.example"
 CHECK_OVERRIDES = REPO_ROOT / "scripts" / "check-env-overrides.py"
 
 
-def _load_env_parser():
+def _load_env_parser() -> Callable[[str], dict[str, str]]:
     spec = importlib.util.spec_from_file_location("check_env_overrides", CHECK_OVERRIDES)
     if spec is None or spec.loader is None:
         msg = f"cannot load {CHECK_OVERRIDES}"
@@ -44,6 +49,12 @@ def _extract_sh_function(text: str, name: str) -> str:
     return match.group(0)
 
 
+def _require_executable(name: str) -> str:
+    path = shutil.which(name)
+    assert path is not None, f"{name} executable not found on PATH"
+    return path
+
+
 class TestPactCheckPasswordEnv(unittest.TestCase):
     def test_pact_check_does_not_pass_broker_password_on_argv(self) -> None:
         text = PACT_CHECK_SH.read_text(encoding="utf-8")
@@ -52,18 +63,14 @@ class TestPactCheckPasswordEnv(unittest.TestCase):
             text,
             re.DOTALL,
         )
-        self.assertIsNotNone(publish_match, "publish_args block not found in scripts/pact-check.sh")
+        assert publish_match is not None, "publish_args block not found in scripts/pact-check.sh"
         publish_block = publish_match.group(0)
 
-        self.assertNotIn(
-            "--broker-password",
-            publish_block,
-            "scripts/pact-check.sh must not pass --broker-password on argv; rely on PACT_BROKER_PASSWORD env var",
+        assert "--broker-password" not in publish_block, (
+            "scripts/pact-check.sh must not pass --broker-password on argv; rely on PACT_BROKER_PASSWORD env var"
         )
-        self.assertIn(
-            "export PACT_BROKER_BASE_URL PACT_BROKER_USERNAME PACT_BROKER_PASSWORD",
-            text,
-            "scripts/pact-check.sh must export PACT_BROKER_PASSWORD for pact-broker-cli",
+        assert "export PACT_BROKER_BASE_URL PACT_BROKER_USERNAME PACT_BROKER_PASSWORD" in text, (
+            "scripts/pact-check.sh must export PACT_BROKER_PASSWORD for pact-broker-cli"
         )
 
     def test_pact_check_publish_block_sends_password_via_env_only(self) -> None:
@@ -73,7 +80,7 @@ class TestPactCheckPasswordEnv(unittest.TestCase):
             text,
             re.DOTALL,
         )
-        self.assertIsNotNone(publish_match, "publish_args block not found in scripts/pact-check.sh")
+        assert publish_match is not None, "publish_args block not found in scripts/pact-check.sh"
         publish_block = publish_match.group(1)
 
         sentinel = "sentinel-broker-pw-98765"
@@ -106,24 +113,25 @@ class TestPactCheckPasswordEnv(unittest.TestCase):
                 {publish_block}
                 """
             )
-            proc = subprocess.run(
-                ["bash", "-c", driver],
+            bash_bin = _require_executable("bash")
+            proc = subprocess.run(  # noqa: S603 - fixed argv built in this test
+                [bash_bin, "-c", driver],
                 env=env,
                 capture_output=True,
                 text=True,
                 check=True,
             )
-        self.assertNotIn(
-            sentinel,
-            proc.stdout,
-            f"pact-broker-cli received broker password on argv: {proc.stdout!r}",
+        assert sentinel not in proc.stdout, (
+            f"pact-broker-cli received broker password on argv: {proc.stdout!r}"
         )
-        self.assertNotIn("--broker-password", proc.stdout)
-        self.assertIn("ENV_PW_SET=yes", proc.stdout)
+        assert "--broker-password" not in proc.stdout
+        assert "ENV_PW_SET=yes" in proc.stdout
 
 
 class TestMigrateStatusMasking(unittest.TestCase):
-    def _run_migration_status(self, *, exit_code: int, sentinel: str) -> subprocess.CompletedProcess[str]:
+    def _run_migration_status(
+        self, *, exit_code: int, sentinel: str
+    ) -> subprocess.CompletedProcess[str]:
         script_text = MIGRATE_SH.read_text(encoding="utf-8")
         mask_fn = _extract_sh_function(script_text, "mask_secrets")
         status_fn = _extract_sh_function(script_text, "migration_status")
@@ -160,9 +168,10 @@ class TestMigrateStatusMasking(unittest.TestCase):
                 migration_status
                 """
             )
+            sh_bin = _require_executable("sh")
             env = {"PATH": f"{bin_dir}:{os.environ.get('PATH', '')}"}
-            return subprocess.run(
-                ["sh", "-c", harness],
+            return subprocess.run(  # noqa: S603 - fixed argv built in this test
+                [sh_bin, "-c", harness],
                 env=env,
                 capture_output=True,
                 text=True,
@@ -173,25 +182,21 @@ class TestMigrateStatusMasking(unittest.TestCase):
         sentinel = "s3cr3t-err-pw-42"
         proc = self._run_migration_status(exit_code=1, sentinel=sentinel)
         combined = proc.stdout + proc.stderr
-        self.assertEqual(proc.returncode, 1)
-        self.assertNotIn(
-            sentinel,
-            combined,
-            f"migration_status leaked password on failure: {combined!r}",
+        assert proc.returncode == 1
+        assert sentinel not in combined, (
+            f"migration_status leaked password on failure: {combined!r}"
         )
-        self.assertIn("****@", combined)
+        assert "****@" in combined
 
     def test_migration_status_masks_url_password_on_success(self) -> None:
         sentinel = "s3cr3t-ok-pw-42"
         proc = self._run_migration_status(exit_code=0, sentinel=sentinel)
         combined = proc.stdout + proc.stderr
-        self.assertEqual(proc.returncode, 0)
-        self.assertNotIn(
-            sentinel,
-            combined,
-            f"migration_status leaked password on success: {combined!r}",
+        assert proc.returncode == 0
+        assert sentinel not in combined, (
+            f"migration_status leaked password on success: {combined!r}"
         )
-        self.assertIn("****@", combined)
+        assert "****@" in combined
 
 
 class TestEnvTemplateDbUserParity(unittest.TestCase):
@@ -200,20 +205,14 @@ class TestEnvTemplateDbUserParity(unittest.TestCase):
         tpl = parse_env_file(ENV_TEMPLATE.read_text(encoding="utf-8"))
         example = parse_env_file(ENV_EXAMPLE.read_text(encoding="utf-8"))
 
-        self.assertEqual(
-            tpl.get("DB_USER"),
-            tpl.get("POSTGRES_USER"),
-            f".env.template violates ADR-000371: DB_USER={tpl.get('DB_USER')!r} != POSTGRES_USER={tpl.get('POSTGRES_USER')!r}",
+        assert tpl.get("DB_USER") == tpl.get("POSTGRES_USER"), (
+            f".env.template violates ADR-000371: DB_USER={tpl.get('DB_USER')!r} != POSTGRES_USER={tpl.get('POSTGRES_USER')!r}"
         )
-        self.assertEqual(
-            tpl.get("POSTGRES_USER"),
-            example.get("POSTGRES_USER"),
-            f".env.template POSTGRES_USER={tpl.get('POSTGRES_USER')!r} differs from .env.example={example.get('POSTGRES_USER')!r}",
+        assert tpl.get("POSTGRES_USER") == example.get("POSTGRES_USER"), (
+            f".env.template POSTGRES_USER={tpl.get('POSTGRES_USER')!r} differs from .env.example={example.get('POSTGRES_USER')!r}"
         )
-        self.assertEqual(
-            tpl.get("DB_USER"),
-            example.get("DB_USER"),
-            f".env.template DB_USER={tpl.get('DB_USER')!r} differs from .env.example={example.get('DB_USER')!r}",
+        assert tpl.get("DB_USER") == example.get("DB_USER"), (
+            f".env.template DB_USER={tpl.get('DB_USER')!r} differs from .env.example={example.get('DB_USER')!r}"
         )
 
 
