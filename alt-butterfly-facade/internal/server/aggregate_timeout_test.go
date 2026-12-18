@@ -71,7 +71,7 @@ func TestServer_Aggregate_FanOutHonoursRequestTimeout(t *testing.T) {
 
 	for query, result := range resp.Results {
 		assert.Equal(t, http.StatusBadGateway, result.StatusCode, "query %q", query)
-		assert.Contains(t, result.Error, "context deadline exceeded",
+		assert.Equal(t, "upstream request timed out", result.Error,
 			"query %q must fail on the request deadline, not on something else", query)
 	}
 }

@@ -145,6 +145,8 @@ describe("MetricRow", () => {
 			props: { metric, label: "Traffic" },
 		});
 		const link = screen.container.querySelector(".grafana");
-		expect(link?.getAttribute("href")).toBe("https://grafana.example.com/d/test");
+		expect(link?.getAttribute("href")).toBe(
+			"https://grafana.example.com/d/test",
+		);
 	});
 });

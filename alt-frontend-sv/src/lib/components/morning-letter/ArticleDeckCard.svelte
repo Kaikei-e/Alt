@@ -1,6 +1,6 @@
 <script lang="ts">
 import type { MorningLetterBulletEnrichment } from "#lib/gen/alt/morning_letter/v2/morning_letter_pb.js";
-import { sanitizeHrefUrl } from "#lib/utils/urlSafety.js";
+import { sanitizeHrefUrl, sanitizeRelativePath } from "#lib/utils/urlSafety.js";
 
 type Props = {
 	enrichment: MorningLetterBulletEnrichment;
@@ -9,11 +9,11 @@ type Props = {
 let { enrichment }: Props = $props();
 
 const title = $derived(enrichment.articleTitle || "Untitled article");
-const altHref = $derived(enrichment.articleAltHref || "");
+const altHref = $derived(sanitizeRelativePath(enrichment.articleAltHref));
 const hasExcerpt = $derived(Boolean(enrichment.summaryExcerpt));
 const hasTags = $derived(enrichment.tags.length > 0);
 const hasRelated = $derived(enrichment.relatedArticles.length > 0);
-const hasChat = $derived(Boolean(enrichment.chatHref));
+const safeChatHref = $derived(sanitizeRelativePath(enrichment.chatHref));
 const safeArticleUrl = $derived(sanitizeHrefUrl(enrichment.articleUrl));
 </script>
 
@@ -51,8 +51,13 @@ const safeArticleUrl = $derived(sanitizeHrefUrl(enrichment.articleUrl));
 			<span class="deck-related-label">Threads nearby</span>
 			<ul>
 				{#each enrichment.relatedArticles as rel (rel.articleId)}
+					{@const safeRelHref = sanitizeRelativePath(rel.articleAltHref)}
 					<li>
-						<a href={rel.articleAltHref}>{rel.title}</a>
+						{#if safeRelHref}
+							<a href={safeRelHref}>{rel.title}</a>
+						{:else}
+							<span>{rel.title}</span>
+						{/if}
 					</li>
 				{/each}
 			</ul>
@@ -60,10 +65,10 @@ const safeArticleUrl = $derived(sanitizeHrefUrl(enrichment.articleUrl));
 	{/if}
 
 	<footer class="deck-actions">
-		{#if hasChat}
+		{#if safeChatHref}
 			<a
 				class="deck-cta deck-cta--primary"
-				href={enrichment.chatHref}
+				href={safeChatHref}
 				data-role="deck-chat-cta"
 			>
 				Chat with Augur →

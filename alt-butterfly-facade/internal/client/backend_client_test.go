@@ -395,9 +395,9 @@ func TestCopyRESTHeaders_DropsSpoofableForwardedHeaders(t *testing.T) {
 	assert.Empty(t, dst.Get("Forwarded"))
 }
 
-func TestBackendClient_ForwardRESTRequest_DerivesXFFFromRemoteAddrOnly(t *testing.T) {
+func TestBackendClient_ForwardRESTRequest_AppendsRemoteAddrToXFF(t *testing.T) {
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, []string{"198.51.100.10"}, r.Header.Values("X-Forwarded-For"))
+		assert.Equal(t, []string{"203.0.113.99, 198.51.100.10"}, r.Header.Values("X-Forwarded-For"))
 		assert.Empty(t, r.Header.Get("X-Real-IP"))
 		assert.Empty(t, r.Header.Get("Forwarded"))
 		w.WriteHeader(http.StatusOK)
