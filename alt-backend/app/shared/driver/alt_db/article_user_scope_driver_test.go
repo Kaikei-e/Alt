@@ -236,3 +236,55 @@ func TestFetchArticlesWithCursorForUser_PassesCursorAndLimit(t *testing.T) {
 	assert.Equal(t, []string{"go"}, articles[0].Tags)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
+
+func TestFetchArticleByURLForUser_RejectsMissingUser(t *testing.T) {
+	nilUUID := uuid.Nil
+	tests := []struct {
+		name   string
+		userID *uuid.UUID
+	}{
+		{name: "nil pointer", userID: nil},
+		{name: "nil uuid", userID: &nilUUID},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mock, err := pgxmock.NewPool()
+			require.NoError(t, err)
+			defer mock.Close()
+
+			repo := &ArticleRepository{pool: mock}
+			article, err := repo.FetchArticleByURLForUser(context.Background(), "https://example.com/a", tt.userID)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "user id")
+			assert.Nil(t, article)
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+}
+
+func TestFetchArticlesByURLsForUser_RejectsMissingUser(t *testing.T) {
+	nilUUID := uuid.Nil
+	tests := []struct {
+		name   string
+		userID *uuid.UUID
+	}{
+		{name: "nil pointer", userID: nil},
+		{name: "nil uuid", userID: &nilUUID},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mock, err := pgxmock.NewPool()
+			require.NoError(t, err)
+			defer mock.Close()
+
+			repo := &ArticleRepository{pool: mock}
+			articles, err := repo.FetchArticlesByURLsForUser(context.Background(), []string{"https://example.com/a"}, tt.userID)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "user id")
+			assert.Nil(t, articles)
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+}

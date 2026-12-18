@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"alt/orchestrator/gateway/fetch_feed_gateway"
 	"alt/orchestrator/usecase/cached_feed_list_usecase"
 	"alt/orchestrator/usecase/fetch_feed_tags_by_id_usecase"
+	"alt/orchestrator/usecase/fetch_feed_tags_usecase"
 	"alt/orchestrator/usecase/fetch_feed_usecase"
 	"alt/utils/logger"
 
@@ -525,4 +527,75 @@ func TestRestHandleFetchFeedTagsByID_CursorRoundTripKeepsSubSecondPrecision(t *t
 	require.Equal(t, http.StatusOK, rec3.Code)
 	require.NotNil(t, stub.lastCursor)
 	assert.True(t, stub.lastCursor.Equal(wholeSec))
+}
+
+type stubFeedURLToIDPort struct {
+	feedID string
+}
+
+func (s *stubFeedURLToIDPort) GetFeedIDByURL(_ context.Context, _ string) (string, error) {
+	return s.feedID, nil
+}
+
+func TestRestHandleFetchFeedTags_SetsPrivateCacheControl(t *testing.T) {
+	t.Setenv("FEED_ALLOWED_HOSTS", "example.com")
+	logger.InitLogger()
+
+	feedID := uuid.MustParse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa").String()
+	tagsStub := &stubFetchFeedTagsPort{
+		tags: []*domain.FeedTag{
+			{
+				ID:        uuid.MustParse("11111111-1111-1111-1111-111111111111").String(),
+				TagName:   "golang",
+				CreatedAt: time.Date(2026, time.December, 19, 0, 0, 0, 0, time.UTC),
+			},
+		},
+	}
+	container := &di.ApplicationComponents{
+		FetchFeedTagsUsecase: fetch_feed_tags_usecase.NewFetchFeedTagsUsecase(
+			&stubFeedURLToIDPort{feedID: feedID},
+			tagsStub,
+		),
+	}
+	handler := RestHandleFetchFeedTags(container)
+	e := echo.New()
+
+	body := `{"feed_url":"https://example.com/feed.xml","limit":10}`
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/feeds/tags", strings.NewReader(body))
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+
+	require.NoError(t, handler(c))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "private, max-age=3600", rec.Header().Get("Cache-Control"))
+}
+
+func TestRestHandleFetchFeedTagsByID_SetsPrivateCacheControl(t *testing.T) {
+	logger.InitLogger()
+
+	feedID := uuid.MustParse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa").String()
+	tagsStub := &stubFetchFeedTagsPort{
+		tags: []*domain.FeedTag{
+			{
+				ID:        uuid.MustParse("11111111-1111-1111-1111-111111111111").String(),
+				TagName:   "golang",
+				CreatedAt: time.Date(2026, time.December, 19, 0, 0, 0, 0, time.UTC),
+			},
+		},
+	}
+	container := &di.ApplicationComponents{
+		FetchFeedTagsByIDUsecase: fetch_feed_tags_by_id_usecase.NewFetchFeedTagsByIDUsecase(tagsStub),
+	}
+	handler := RestHandleFetchFeedTagsByID(container)
+	e := echo.New()
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/feeds/"+feedID+"/tags", nil)
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+	c.SetPathValues(echo.PathValues{{Name: "id", Value: feedID}})
+
+	require.NoError(t, handler(c))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "private, max-age=3600", rec.Header().Get("Cache-Control"))
 }

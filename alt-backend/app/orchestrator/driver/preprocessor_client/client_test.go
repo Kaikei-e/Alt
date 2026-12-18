@@ -9,6 +9,7 @@ import (
 
 	"alt/utils/authcontext"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -243,4 +244,36 @@ func TestClient_GetSummarizeStatus_NotFound(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Nil(t, status)
+}
+
+func TestClient_GetSummarizeStatus_RejectsInvalidOrNonUUIDJobID(t *testing.T) {
+	tests := []struct {
+		name  string
+		jobID string
+	}{
+		{name: "non-uuid", jobID: "job-123"},
+		{name: "path traversal", jobID: "../../admin/secrets"},
+		{name: "encoded slash", jobID: "a%2fb"},
+		{name: "query injection", jobID: "job?foo=bar"},
+		{name: "nil uuid", jobID: uuid.Nil.String()},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			called := false
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				called = true
+				w.WriteHeader(http.StatusOK)
+			}))
+			defer server.Close()
+
+			client := NewClientWithTransport(server.URL, server.Client().Transport)
+			ctx := authcontext.WithJWT(context.Background(), "caller-token")
+
+			status, err := client.GetSummarizeStatus(ctx, tc.jobID)
+			require.Error(t, err)
+			assert.Nil(t, status)
+			assert.False(t, called, "must not send HTTP request or caller token for invalid job_id %q", tc.jobID)
+		})
+	}
 }
