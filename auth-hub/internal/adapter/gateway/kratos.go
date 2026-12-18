@@ -72,12 +72,16 @@ func (g *KratosGateway) ValidateSession(ctx context.Context, cookie string) (*do
 		return nil, fmt.Errorf("%w: %w", domain.ErrKratosUnavailable, err)
 	}
 
-	if session.Active != nil && !*session.Active {
+	if session.Active == nil || !*session.Active {
 		return nil, domain.ErrSessionInactive
 	}
 
 	if session.Identity == nil {
 		return nil, domain.ErrMissingIdentity
+	}
+
+	if session.ExpiresAt == nil || !session.ExpiresAt.After(time.Now()) {
+		return nil, domain.ErrSessionExpired
 	}
 
 	email := ""
@@ -123,6 +127,7 @@ func (g *KratosGateway) ValidateSession(ctx context.Context, cookie string) (*do
 		Role:      role,
 		SessionID: session.Id,
 		CreatedAt: createdAt,
+		ExpiresAt: *session.ExpiresAt,
 	}, nil
 }
 

@@ -9,6 +9,7 @@ import {
 } from "../domain/types.ts";
 import type { SecretManager } from "../port/secret_manager.ts";
 import { logger } from "../infra/logger.ts";
+import { AsyncMutex } from "../infra/async_mutex.ts";
 
 const UNSAFE_ENV_VALUE_RE = /[\r\n\0]/;
 
@@ -21,9 +22,19 @@ function assertSafeEnvValue(fieldName: string, value: string): void {
 }
 
 export class EnvFileSecretManager implements SecretManager {
+  private readonly writeMutex = new AsyncMutex();
+
   constructor(private filePath: string) {}
 
   async updateTokenSecret(tokens: TokenResponse): Promise<void> {
+    await this.writeMutex.runExclusive(async () => {
+      await this.updateTokenSecretUnlocked(tokens);
+    });
+  }
+
+  private async updateTokenSecretUnlocked(
+    tokens: TokenResponse,
+  ): Promise<void> {
     try {
       logger.info("Updating token file");
 
@@ -109,6 +120,12 @@ export class EnvFileSecretManager implements SecretManager {
           mode: 0o640,
         });
         await Deno.chmod(tmpPath, 0o640);
+        const file = await Deno.open(tmpPath, { write: true });
+        try {
+          await file.sync();
+        } finally {
+          file.close();
+        }
         await Deno.rename(tmpPath, this.filePath);
       } catch (err) {
         try {

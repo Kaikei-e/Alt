@@ -214,9 +214,10 @@ func TestKratosGateway_ValidateSession_RoleParsing(t *testing.T) {
 		},
 	}
 
+	future := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			body := `{"id":"sess-1","active":true,"identity":{"id":"user-1","schema_id":"default","schema_url":"http://x/schema","traits":` + tc.traitsJSON + `}}`
+			body := `{"id":"sess-1","active":true,"expires_at":"` + future + `","identity":{"id":"user-1","schema_id":"default","schema_url":"http://x/schema","traits":` + tc.traitsJSON + `}}`
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
 				if _, err := w.Write([]byte(body)); err != nil {
@@ -240,9 +241,10 @@ func TestKratosGateway_ValidateSession_RoleParsing(t *testing.T) {
 }
 
 func TestKratosGateway_ValidateSession_Success_PopulatesCreatedAt(t *testing.T) {
+	future := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		if _, err := w.Write([]byte(`{"id":"sess-1","active":true,"identity":{"id":"user-1","schema_id":"default","schema_url":"http://x/schema","traits":{"email":"a@example.com"},"created_at":"2024-06-15T12:00:00Z"}}`)); err != nil {
+		if _, err := w.Write([]byte(`{"id":"sess-1","active":true,"expires_at":"` + future + `","identity":{"id":"user-1","schema_id":"default","schema_url":"http://x/schema","traits":{"email":"a@example.com"},"created_at":"2024-06-15T12:00:00Z"}}`)); err != nil {
 			t.Errorf("write response: %v", err)
 		}
 	}))

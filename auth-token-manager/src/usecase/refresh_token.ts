@@ -14,6 +14,7 @@ import {
 import type { HttpClient } from "../port/http_client.ts";
 import { logger } from "../infra/logger.ts";
 import { retryWithBackoff } from "../infra/retry.ts";
+import { getSecretManagerMutex } from "../infra/async_mutex.ts";
 
 export class RefreshTokenUsecase {
   constructor(
@@ -34,80 +35,81 @@ export class RefreshTokenUsecase {
         await this.checkNetworkConnectivity();
       }
 
-      // Retry boundary: only the read + precondition checks are retried
-      // here. They are pure reads, so retrying them is safe.
-      const readResult = await retryWithBackoff(
-        () => this.readExistingToken(),
-        this.retryConfig,
-        "read existing token",
-      );
+      // Serialize read -> rotate -> persist against concurrent refreshes and
+      // OAuth callbacks sharing the same SecretManager.
+      const outcome = await getSecretManagerMutex(this.secretManager)
+        .runExclusive(async () => {
+          // Retry boundary: only the read + precondition checks are retried
+          // here. They are pure reads, so retrying them is safe.
+          const readResult = await retryWithBackoff(
+            () => this.readExistingToken(),
+            this.retryConfig,
+            "read existing token",
+          );
 
-      if (readResult.type === "still_valid") {
-        return {
-          success: true,
-          tokens: readResult.tokens,
-          metadata: {
-            duration: Date.now() - startTime,
-            method: "refresh_token",
-            session_id: crypto.randomUUID(),
-          },
-        };
-      }
+          if (readResult.type === "still_valid") {
+            return { kind: "still_valid" as const, tokens: readResult.tokens };
+          }
 
-      // tokenClient.refreshToken() rotates the refresh_token server-side and
-      // is therefore non-idempotent. It must NOT sit inside retryWithBackoff:
-      // if the rotation succeeds but the subsequent write fails, a retry here
-      // would resend the already-consumed refresh_token and fail with
-      // invalid_grant, permanently losing the newly-rotated token.
-      const tokens = await this.tokenClient.refreshToken(
-        readResult.refreshToken,
-      );
+          // tokenClient.refreshToken() rotates the refresh_token server-side and
+          // is therefore non-idempotent. It must NOT sit inside retryWithBackoff:
+          // if the rotation succeeds but the subsequent write fails, a retry here
+          // would resend the already-consumed refresh_token and fail with
+          // invalid_grant, permanently losing the newly-rotated token.
+          const tokens = await this.tokenClient.refreshToken(
+            readResult.refreshToken,
+          );
 
-      // Only the (idempotent) persistence step is retried, using the
-      // already-rotated token held in memory.
-      try {
-        await retryWithBackoff(
-          () => this.secretManager.updateTokenSecret(tokens),
-          this.retryConfig,
-          "persist refreshed token",
-        );
-      } catch (persistError) {
-        const persistErrorMessage = persistError instanceof Error
-          ? persistError.message
-          : String(persistError);
+          // Only the (idempotent) persistence step is retried, using the
+          // already-rotated token held in memory.
+          try {
+            await retryWithBackoff(
+              () => this.secretManager.updateTokenSecret(tokens),
+              this.retryConfig,
+              "persist refreshed token",
+            );
+          } catch (persistError) {
+            const persistErrorMessage = persistError instanceof Error
+              ? persistError.message
+              : String(persistError);
 
-        // Inoreader already invalidated the old refresh_token server-side
-        // once tokenClient.refreshToken() returned above. If we cannot
-        // persist the new one, `tokens` is lost when this function returns,
-        // and every future refresh attempt will resend the now-dead old
-        // refresh_token and fail with invalid_grant forever until a human
-        // re-runs OAuth. Log this distinctly from a generic persistence
-        // error so operators can alert on it instead of it collapsing into
-        // the routine "Token refresh failed" path below.
-        logger.error(
-          "refresh_token rotated but persistence failed after all " +
-            "retries - the new refresh_token only exists in memory and " +
-            "will be lost, manual OAuth re-authorization will be required",
-          // Kept short (<30 chars): the sanitizer redacts any value that
-          // merely looks token-shaped (long alnum/underscore run), which
-          // would otherwise hide this alert marker from log-based search.
-          { alert: "rotation_persist_failed" },
-        );
+            // Inoreader already invalidated the old refresh_token server-side
+            // once tokenClient.refreshToken() returned above. If we cannot
+            // persist the new one, `tokens` is lost when this function returns,
+            // and every future refresh attempt will resend the now-dead old
+            // refresh_token and fail with invalid_grant forever until a human
+            // re-runs OAuth. Log this distinctly from a generic persistence
+            // error so operators can alert on it instead of it collapsing into
+            // the routine "Token refresh failed" path below.
+            logger.error(
+              "refresh_token rotated but persistence failed after all " +
+                "retries - the new refresh_token only exists in memory and " +
+                "will be lost, manual OAuth re-authorization will be required",
+              // Kept short (<30 chars): the sanitizer redacts any value that
+              // merely looks token-shaped (long alnum/underscore run), which
+              // would otherwise hide this alert marker from log-based search.
+              { alert: "rotation_persist_failed" },
+            );
 
-        throw new Error(
-          `refresh_token rotation succeeded but persistence failed ` +
-            `(new token will be lost): ${persistErrorMessage}`,
-        );
-      }
+            throw new Error(
+              `refresh_token rotation succeeded but persistence failed ` +
+                `(new token will be lost): ${persistErrorMessage}`,
+            );
+          }
+
+          return { kind: "refreshed" as const, tokens };
+        });
 
       const duration = Date.now() - startTime;
-      logger.info("Token refresh completed successfully", {
-        duration_ms: duration,
-      });
+      if (outcome.kind === "refreshed") {
+        logger.info("Token refresh completed successfully", {
+          duration_ms: duration,
+        });
+      }
 
       return {
         success: true,
-        tokens,
+        tokens: outcome.tokens,
         metadata: {
           duration,
           method: "refresh_token",
