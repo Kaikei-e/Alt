@@ -113,7 +113,15 @@ func Load() (*Config, error) {
 	c.ProxyListen = getEnv("PROXY_LISTEN", "")
 	c.ProxyUpstream = getEnv("PROXY_UPSTREAM", "")
 	c.ProxyCAPath = getEnv("PROXY_CA_FILE", c.RootFile)
-	c.ProxyVerifyClient = strings.EqualFold(getEnv("PROXY_VERIFY_CLIENT", "off"), "on")
+	rawVerifyClient := getEnv("PROXY_VERIFY_CLIENT", "on")
+	switch strings.ToLower(rawVerifyClient) {
+	case "on":
+		c.ProxyVerifyClient = true
+	case "off":
+		c.ProxyVerifyClient = false
+	default:
+		return nil, fmt.Errorf("PROXY_VERIFY_CLIENT must be \"on\" or \"off\", got %q", rawVerifyClient)
+	}
 	respHeaderTimeout, err := time.ParseDuration(getEnv("PROXY_RESPONSE_HEADER_TIMEOUT", "15s"))
 	if err != nil {
 		return nil, fmt.Errorf("PROXY_RESPONSE_HEADER_TIMEOUT: %w", err)
