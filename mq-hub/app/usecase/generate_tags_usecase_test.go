@@ -381,4 +381,99 @@ func TestGenerateTagsUsecase_GenerateTagsForArticle(t *testing.T) {
 		require.Error(t, err)
 		mockPort.AssertExpectations(t)
 	})
+
+	t.Run("rejects reply with mismatched correlation id", func(t *testing.T) {
+		mockPort := new(MockStreamPort)
+		uc := NewGenerateTagsUsecase(mockPort)
+
+		ctx := context.Background()
+		req := &GenerateTagsRequest{
+			ArticleID: "article-123",
+			Title:     "Test Article",
+			Content:   "Content",
+			FeedID:    "feed-456",
+			TimeoutMs: 5000,
+		}
+
+		var publishedCorrID string
+		mockPort.On("Publish", ctx, domain.StreamKeyTags, mock.AnythingOfType("*domain.Event")).
+			Run(func(args mock.Arguments) {
+				ev := args.Get(2).(*domain.Event)
+				publishedCorrID = ev.Metadata["correlation_id"]
+			}).
+			Return("123-0", nil)
+
+		replyPayload, _ := json.Marshal(map[string]interface{}{
+			"success":    true,
+			"article_id": "article-123",
+			"tags": []map[string]interface{}{
+				{"id": "tag-1", "name": "wrong-tag", "confidence": 0.9},
+			},
+		})
+		replyEvent := &domain.Event{
+			EventID:   "reply-mismatch",
+			EventType: domain.EventTypeTagGenerationCompleted,
+			Payload:   replyPayload,
+			Metadata:  map[string]string{"correlation_id": "different-correlation-id"},
+		}
+
+		mockPort.On("SubscribeWithTimeout", ctx, mock.AnythingOfType("domain.StreamKey"), 5*time.Second).
+			Return(replyEvent, nil)
+		mockPort.On("Expire", mock.Anything, mock.AnythingOfType("domain.StreamKey"), replyStreamTTL).Return(nil)
+		mockPort.On("DeleteStream", mock.Anything, mock.AnythingOfType("domain.StreamKey")).Return(nil)
+
+		resp, err := uc.GenerateTagsForArticle(ctx, req)
+
+		require.NotEmpty(t, publishedCorrID)
+		if resp != nil {
+			assert.False(t, resp.Success)
+			assert.Empty(t, resp.Tags)
+		}
+		require.Error(t, err)
+		mockPort.AssertExpectations(t)
+	})
+
+	t.Run("rejects reply with missing correlation id", func(t *testing.T) {
+		mockPort := new(MockStreamPort)
+		uc := NewGenerateTagsUsecase(mockPort)
+
+		ctx := context.Background()
+		req := &GenerateTagsRequest{
+			ArticleID: "article-123",
+			Title:     "Test Article",
+			Content:   "Content",
+			FeedID:    "feed-456",
+			TimeoutMs: 5000,
+		}
+
+		mockPort.On("Publish", ctx, domain.StreamKeyTags, mock.AnythingOfType("*domain.Event")).
+			Return("123-0", nil)
+
+		replyPayload, _ := json.Marshal(map[string]interface{}{
+			"success":    true,
+			"article_id": "article-123",
+			"tags": []map[string]interface{}{
+				{"id": "tag-1", "name": "unverified-tag", "confidence": 0.9},
+			},
+		})
+		replyEvent := &domain.Event{
+			EventID:   "reply-no-corr",
+			EventType: domain.EventTypeTagGenerationCompleted,
+			Payload:   replyPayload,
+		}
+
+		mockPort.On("SubscribeWithTimeout", ctx, mock.AnythingOfType("domain.StreamKey"), 5*time.Second).
+			Return(replyEvent, nil)
+		mockPort.On("Expire", mock.Anything, mock.AnythingOfType("domain.StreamKey"), replyStreamTTL).Return(nil)
+		mockPort.On("DeleteStream", mock.Anything, mock.AnythingOfType("domain.StreamKey")).Return(nil)
+
+		resp, err := uc.GenerateTagsForArticle(ctx, req)
+
+		if resp != nil {
+			assert.False(t, resp.Success)
+			assert.Empty(t, resp.Tags)
+		}
+		require.Error(t, err)
+		mockPort.AssertExpectations(t)
+	})
 }

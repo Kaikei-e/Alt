@@ -617,3 +617,92 @@ func TestAppendKnowledgeEvent_UnresolvedDedupeOwner_ReturnsUnavailable(t *testin
 	assert.Equal(t, "ArticleCreated", rec["event_type"])
 	assert.Equal(t, wantPrefix, rec["dedupe_key_sha256"])
 }
+
+func TestEventsRPCs_InternalErrorDoesNotLeakRepositoryDetails(t *testing.T) {
+	const (
+		secretDSN = "postgres://svc:super-secret@internal-db:5432/sovereign"
+		secretSQL = "SELECT * FROM private_events"
+	)
+	repoErr := fmt.Errorf("connect %s failed running %s", secretDSN, secretSQL)
+	fixedTime := timestamppb.New(time.Date(2026, 9, 25, 12, 0, 0, 0, time.UTC))
+	userID := uuid.NewString()
+	tenantID := uuid.NewString()
+
+	cases := []struct {
+		name string
+		call func(h *SovereignHandler) error
+	}{
+		{
+			name: "ListKnowledgeEvents",
+			call: func(h *SovereignHandler) error {
+				_, err := h.ListKnowledgeEvents(context.Background(), connect.NewRequest(&sovereignv1.ListKnowledgeEventsRequest{
+					UserId:   userID,
+					TenantId: tenantID,
+				}))
+				return err
+			},
+		},
+		{
+			name: "GetLatestEventSeq",
+			call: func(h *SovereignHandler) error {
+				_, err := h.GetLatestEventSeq(context.Background(), connect.NewRequest(&sovereignv1.GetLatestEventSeqRequest{
+					UserId:   userID,
+					TenantId: tenantID,
+				}))
+				return err
+			},
+		},
+		{
+			name: "AppendKnowledgeEvent",
+			call: func(h *SovereignHandler) error {
+				_, err := h.AppendKnowledgeEvent(context.Background(), connect.NewRequest(&sovereignv1.AppendKnowledgeEventRequest{
+					Event: &sovereignv1.KnowledgeEvent{
+						EventId:    uuid.NewString(),
+						TenantId:   tenantID,
+						EventType:  "ArticleCreated",
+						DedupeKey:  "dedupe-internal-err",
+						Payload:    []byte(`{}`),
+						OccurredAt: fixedTime,
+					},
+				}))
+				return err
+			},
+		},
+		{
+			name: "AppendKnowledgeUserEvent",
+			call: func(h *SovereignHandler) error {
+				_, err := h.AppendKnowledgeUserEvent(context.Background(), connect.NewRequest(&sovereignv1.AppendKnowledgeUserEventRequest{
+					Event: &sovereignv1.KnowledgeUserEvent{
+						UserEventId: uuid.NewString(),
+						UserId:      userID,
+						TenantId:    tenantID,
+						EventType:   "ItemOpened",
+						ItemKey:     "item:1",
+						DedupeKey:   "dedupe-user-internal-err",
+						Payload:     []byte(`{}`),
+						OccurredAt:  fixedTime,
+					},
+				}))
+				return err
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			prev := slog.Default()
+			slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelError})))
+			t.Cleanup(func() { slog.SetDefault(prev) })
+
+			h := NewSovereignHandler(&mockRepo{returnErr: repoErr})
+			err := tc.call(h)
+
+			require.Error(t, err)
+			assert.Equal(t, connect.CodeInternal, connect.CodeOf(err))
+			assert.NotContains(t, err.Error(), secretDSN)
+			assert.NotContains(t, err.Error(), secretSQL)
+			assert.Contains(t, buf.String(), secretDSN, "error detail must be logged server-side")
+		})
+	}
+}

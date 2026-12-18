@@ -388,6 +388,60 @@ func TestProductionPolicy_TakeawayRevisitAndConnectionsAreAltBackendOnly(t *test
 	require.True(t, backendFound)
 }
 
+func TestProductionPolicy_RecapWorkerDoesNotHaveUnusedReadingMethods(t *testing.T) {
+	policyFiles := []struct {
+		name string
+		read func() ([]byte, error)
+	}{
+		{
+			name: "config/event-auth-policy.json",
+			read: func() ([]byte, error) {
+				return os.ReadFile(filepath.Join("..", "..", "config", "event-auth-policy.json"))
+			},
+		},
+		{
+			name: "fixtures/event_auth_policy.example.json",
+			read: func() ([]byte, error) {
+				return os.ReadFile(filepath.Join("fixtures", "event_auth_policy.example.json"))
+			},
+		},
+	}
+	unusedMethods := []string{
+		"/services.sovereign.v1.KnowledgeSovereignService/ListReadingAnnotations",
+		"/services.sovereign.v1.KnowledgeSovereignService/ListReadingThemeCurations",
+	}
+	requiredMethods := []string{
+		"/services.sovereign.v1.KnowledgeSovereignService/AppendKnowledgeEvent",
+		"/services.sovereign.v1.KnowledgeSovereignService/ListReadingSourcesInWindow",
+	}
+
+	for _, pf := range policyFiles {
+		t.Run(pf.name, func(t *testing.T) {
+			data, err := pf.read()
+			require.NoError(t, err)
+
+			var pol AuthPolicy
+			require.NoError(t, json.Unmarshal(data, &pol))
+
+			var recapFound bool
+			for _, svc := range pol.Services {
+				if svc.Name != "recap-worker" {
+					continue
+				}
+				recapFound = true
+				for _, m := range unusedMethods {
+					assert.NotContains(t, svc.RawAllowedMethods, m,
+						"recap-worker must not be granted unused reading RPC %s", m)
+				}
+				for _, m := range requiredMethods {
+					assert.Contains(t, svc.RawAllowedMethods, m)
+				}
+			}
+			require.True(t, recapFound, "recap-worker service entry must exist")
+		})
+	}
+}
+
 func replaceSecretPath(content, oldPath, newPath string) string {
 	return strings.ReplaceAll(content, oldPath, newPath)
 }

@@ -440,6 +440,27 @@ func TestHandler_HealthCheck(t *testing.T) {
 		assert.Equal(t, "connection refused", resp.Msg.GetRedisStatus())
 		mockPort.AssertExpectations(t)
 	})
+
+	t.Run("does not leak redis error details when unhealthy", func(t *testing.T) {
+		mockPort := new(MockStreamPort)
+		uc := usecase.NewPublishUsecase(mockPort)
+		handler := NewHandler(uc)
+
+		ctx := context.Background()
+
+		mockPort.On("Ping", ctx).Return(errors.New("dial tcp 10.0.0.5:6379: WRONGPASS invalid password"))
+
+		req := connect.NewRequest(&mqhubv1.HealthCheckRequest{})
+
+		resp, err := handler.HealthCheck(ctx, req)
+
+		require.NoError(t, err)
+		assert.False(t, resp.Msg.GetHealthy())
+		assert.Equal(t, "disconnected", resp.Msg.GetRedisStatus())
+		assert.NotContains(t, resp.Msg.GetRedisStatus(), "10.0.0.5")
+		assert.NotContains(t, resp.Msg.GetRedisStatus(), "WRONGPASS")
+		mockPort.AssertExpectations(t)
+	})
 }
 
 func TestHandler_GenerateTagsForArticle(t *testing.T) {
