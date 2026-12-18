@@ -378,3 +378,42 @@ func TestBackendClient_ForwardRESTRequest_StripsSpoofedHeadersAndSetsVerifiedTok
 	defer func() { _ = resp.Body.Close() }()
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
 }
+
+func TestCopyRESTHeaders_DropsSpoofableForwardedHeaders(t *testing.T) {
+	src := http.Header{}
+	src.Set("Accept", "application/json")
+	src.Set("X-Forwarded-For", "203.0.113.99")
+	src.Set("X-Real-IP", "203.0.113.88")
+	src.Set("Forwarded", "for=203.0.113.77")
+
+	dst := http.Header{}
+	copyRESTHeaders(src, dst)
+
+	assert.Equal(t, "application/json", dst.Get("Accept"))
+	assert.Empty(t, dst.Get("X-Forwarded-For"))
+	assert.Empty(t, dst.Get("X-Real-IP"))
+	assert.Empty(t, dst.Get("Forwarded"))
+}
+
+func TestBackendClient_ForwardRESTRequest_DerivesXFFFromRemoteAddrOnly(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, []string{"198.51.100.10"}, r.Header.Values("X-Forwarded-For"))
+		assert.Empty(t, r.Header.Get("X-Real-IP"))
+		assert.Empty(t, r.Header.Get("Forwarded"))
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer backend.Close()
+
+	client := newTestClient(backend.URL)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, backend.URL+"/v1/feeds", nil)
+	require.NoError(t, err)
+	req.RemoteAddr = "198.51.100.10:54321"
+	req.Header.Set("X-Forwarded-For", "203.0.113.99")
+	req.Header.Set("X-Real-IP", "203.0.113.88")
+	req.Header.Set("Forwarded", "for=203.0.113.77")
+
+	resp, err := client.ForwardRESTRequest(req, "verified-backend-token")
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+}

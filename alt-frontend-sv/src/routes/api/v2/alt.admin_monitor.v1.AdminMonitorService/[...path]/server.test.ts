@@ -60,4 +60,34 @@ describe("POST /api/v2/alt.admin_monitor.v1.AdminMonitorService/[...path]", () =
 		expect(res.status).toBe(401);
 		expect(globalThis.fetch).not.toHaveBeenCalled();
 	});
+
+	it("keeps no-store and sets private, no-store, no-transform when upstream sets no-store", async () => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(
+				async () =>
+					new Response("{}", {
+						status: 200,
+						headers: { "Cache-Control": "no-store" },
+					}),
+			),
+		);
+
+		const res = await fallback(makeEvent("Watch"));
+
+		expect(res.status).toBe(200);
+		expect(res.headers.get("x-accel-buffering")).toBe("no");
+		expect(res.headers.get("cache-control")).toBe(
+			"private, no-store, no-transform",
+		);
+	});
+
+	it("sets private, no-store, no-transform when upstream omits Cache-Control", async () => {
+		const res = await fallback(makeEvent("Watch"));
+
+		expect(res.status).toBe(200);
+		expect(res.headers.get("cache-control")).toBe(
+			"private, no-store, no-transform",
+		);
+	});
 });
