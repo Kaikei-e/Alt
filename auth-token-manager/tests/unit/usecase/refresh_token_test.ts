@@ -1,7 +1,9 @@
 import { describe, it } from "@std/testing/bdd";
 import { assertEquals } from "@std/testing/asserts";
+import { AuthorizeUsecase } from "../../../src/usecase/authorize.ts";
 import { RefreshTokenUsecase } from "../../../src/usecase/refresh_token.ts";
 import type {
+  InoreaderCredentials,
   NetworkConfig,
   RetryConfig,
   SecretData,
@@ -356,6 +358,93 @@ describe("RefreshTokenUsecase", {
         "rotation succeeded but persistence failed",
       ),
       true,
+    );
+  });
+
+  it("should serialize concurrent refresh and OAuth callback token writes sharing a secret manager", async () => {
+    const nearExpiryTokenData: SecretData = {
+      access_token: "old-access-token-1234567890",
+      refresh_token: "valid-refresh-token-1234567890",
+      expires_at: new Date(Date.now() + 60 * 1000).toISOString(),
+      updated_at: new Date().toISOString(),
+      token_type: "Bearer",
+      scope: "read write",
+    };
+
+    let inFlight = 0;
+    let maxConcurrent = 0;
+    const enterCriticalSection = () => {
+      inFlight++;
+      if (inFlight > maxConcurrent) {
+        maxConcurrent = inFlight;
+      }
+    };
+    const leaveCriticalSection = () => {
+      inFlight--;
+    };
+
+    const secretManager = createMockSecretManager(nearExpiryTokenData);
+    const tokenClient: TokenClient = {
+      refreshToken: async () => {
+        enterCriticalSection();
+        try {
+          await new Promise((resolve) => setTimeout(resolve, 30));
+          return {
+            access_token: "refreshed-access-token-1234567890",
+            refresh_token: "refreshed-refresh-token-1234567890",
+            expires_at: new Date(Date.now() + 3600 * 1000),
+            token_type: "Bearer",
+            scope: "read write",
+          };
+        } finally {
+          leaveCriticalSection();
+        }
+      },
+      exchangeCode: async () => {
+        enterCriticalSection();
+        try {
+          await new Promise((resolve) => setTimeout(resolve, 30));
+          return {
+            access_token: "callback-access-token-1234567890",
+            refresh_token: "callback-refresh-token-1234567890",
+            expires_at: new Date(Date.now() + 3600 * 1000),
+            token_type: "Bearer",
+            scope: "read write",
+          };
+        } finally {
+          leaveCriticalSection();
+        }
+      },
+    };
+
+    const credentials: InoreaderCredentials = {
+      client_id: "test-client-id",
+      client_secret: "test-client-secret",
+      redirect_uri: "http://127.0.0.1:9201/callback",
+    };
+
+    const refreshUsecase = new RefreshTokenUsecase(
+      tokenClient,
+      secretManager,
+      createMockHttpClient(),
+      defaultNetworkConfig,
+      defaultRetryConfig,
+    );
+    const authorizeUsecase = new AuthorizeUsecase(
+      tokenClient,
+      secretManager,
+      credentials,
+    );
+
+    await Promise.all([
+      refreshUsecase.execute(),
+      authorizeUsecase.exchangeCodeAndStore("auth-code-123"),
+    ]);
+
+    assertEquals(
+      maxConcurrent,
+      1,
+      "refresh and OAuth callback must not execute token rotation/write concurrently",
     );
   });
 });

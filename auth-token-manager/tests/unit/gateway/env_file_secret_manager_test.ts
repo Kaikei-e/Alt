@@ -343,4 +343,103 @@ describe("EnvFileSecretManager", {
     }
     assertEquals(entriesAfterChmodFail, []);
   });
+
+  it("should fsync the temp file before renaming it into place", async () => {
+    await Deno.mkdir(TEST_DIR, { recursive: true });
+    const filePath = `${TEST_DIR}/tokens.env`;
+    const manager = new EnvFileSecretManager(filePath);
+
+    const tokens: TokenResponse = {
+      access_token: "test-access-token-1234567890",
+      refresh_token: "test-refresh-token-1234567890",
+      expires_at: new Date(Date.now() + 3600 * 1000),
+    };
+
+    const events: string[] = [];
+    const origSync = Deno.FsFile.prototype.sync;
+    const origRename = Deno.rename.bind(Deno);
+
+    const syncStub = stub(
+      Deno.FsFile.prototype,
+      "sync",
+      function (this: Deno.FsFile) {
+        events.push("sync");
+        return origSync.call(this);
+      },
+    );
+    const renameStub = stub(Deno, "rename", async (oldPath, newPath) => {
+      events.push("rename");
+      await origRename(oldPath, newPath);
+    });
+
+    try {
+      await manager.updateTokenSecret(tokens);
+    } finally {
+      syncStub.restore();
+      renameStub.restore();
+    }
+
+    const syncIdx = events.indexOf("sync");
+    const renameIdx = events.indexOf("rename");
+    assertEquals(renameIdx >= 0, true, "rename must be called");
+    assertEquals(
+      syncIdx >= 0 && syncIdx < renameIdx,
+      true,
+      "temp file must be fsynced before rename replaces the token file",
+    );
+  });
+
+  it("should serialize concurrent updateTokenSecret calls without overlapping writes", async () => {
+    await Deno.mkdir(TEST_DIR, { recursive: true });
+    const filePath = `${TEST_DIR}/tokens.env`;
+    const manager = new EnvFileSecretManager(filePath);
+
+    const origWriteTextFile = Deno.writeTextFile.bind(Deno);
+    let inFlight = 0;
+    let maxConcurrent = 0;
+
+    const writeStub = stub(
+      Deno,
+      "writeTextFile",
+      async (
+        path: string | URL,
+        data: string | ReadableStream<string>,
+        options?: Deno.WriteFileOptions,
+      ) => {
+        inFlight++;
+        if (inFlight > maxConcurrent) {
+          maxConcurrent = inFlight;
+        }
+        try {
+          await new Promise((resolve) => setTimeout(resolve, 25));
+          await origWriteTextFile(path, data, options);
+        } finally {
+          inFlight--;
+        }
+      },
+    );
+
+    try {
+      await Promise.all([
+        manager.updateTokenSecret({
+          access_token: "first-access-token-1234567890",
+          refresh_token: "first-refresh-token-1234567890",
+          expires_at: new Date(Date.now() + 3600 * 1000),
+        }),
+        manager.updateTokenSecret({
+          access_token: "second-access-token-1234567890",
+          refresh_token: "second-refresh-token-1234567890",
+          expires_at: new Date(Date.now() + 3600 * 1000),
+        }),
+      ]);
+    } finally {
+      writeStub.restore();
+    }
+
+    assertEquals(
+      maxConcurrent,
+      1,
+      "concurrent updateTokenSecret calls must be serialized",
+    );
+  });
 });
