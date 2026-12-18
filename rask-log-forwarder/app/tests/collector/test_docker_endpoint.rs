@@ -333,3 +333,34 @@ fn test_collector_and_discovery_succeed_construction_with_valid_unix() {
         discovery_result.err()
     );
 }
+
+#[test]
+fn test_validate_docker_endpoint_rejects_raw_unix_socket() {
+    let res = validate_docker_endpoint("unix:///var/run/docker.sock");
+    assert!(
+        res.is_err(),
+        "raw docker unix socket must be rejected in favor of read-only socket proxy, got: {res:?}"
+    );
+}
+
+#[test]
+fn test_validate_docker_endpoint_rejects_arbitrary_plaintext_tcp() {
+    for endpoint in ["tcp://other-host:2375", "tcp://127.0.0.1:2375"] {
+        let res = validate_docker_endpoint(endpoint);
+        assert!(
+            res.is_err(),
+            "plaintext tcp endpoint '{endpoint}' not pinned to docker-socket-proxy-ro must be rejected, got: {res:?}"
+        );
+    }
+}
+
+#[test]
+fn test_validate_docker_endpoint_rejects_arbitrary_plaintext_http() {
+    for endpoint in ["http://other-host:2375", "http://127.0.0.1:2375"] {
+        let res = validate_docker_endpoint(endpoint);
+        assert!(
+            res.is_err(),
+            "plaintext http endpoint '{endpoint}' not pinned to docker-socket-proxy-ro must be rejected, got: {res:?}"
+        );
+    }
+}

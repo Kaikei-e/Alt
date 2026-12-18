@@ -463,6 +463,216 @@ mod tests {
         assert_eq!(log.span_id, "0000000000000000");
     }
 
+    fn kv_str(key: &str, value: &str) -> KeyValue {
+        KeyValue {
+            key: key.to_string(),
+            value: Some(AnyValue {
+                value: Some(any_value::Value::StringValue(value.to_string())),
+            }),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn test_convert_log_records_redacts_secrets_in_body_and_attributes() {
+        use opentelemetry_proto::tonic::common::v1::InstrumentationScope;
+        use opentelemetry_proto::tonic::logs::v1::{ResourceLogs, ScopeLogs};
+        use opentelemetry_proto::tonic::resource::v1::Resource;
+
+        let request = ExportLogsServiceRequest {
+            resource_logs: vec![ResourceLogs {
+                resource: Some(Resource {
+                    attributes: vec![kv_str("api_key", "rk-secret-1")],
+                    ..Default::default()
+                }),
+                scope_logs: vec![ScopeLogs {
+                    scope: Some(InstrumentationScope {
+                        name: "scope".to_string(),
+                        attributes: vec![kv_str("x-alt-backend-token", "sk-secret-2")],
+                        ..Default::default()
+                    }),
+                    log_records: vec![LogRecord {
+                        body: Some(AnyValue {
+                            value: Some(any_value::Value::StringValue(
+                                "GET /cb?access_token=body-tok-3 Authorization: Bearer body-bearer-4"
+                                    .to_string(),
+                            )),
+                        }),
+                        attributes: vec![
+                            kv_str("client_secret", "pw-secret-5"),
+                            kv_str(
+                                "url",
+                                "https://alice:urlpw-6@example.test/x?token=qtok-7",
+                            ),
+                        ],
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+        };
+
+        let logs = convert_log_records(&request);
+        assert_eq!(logs.len(), 1);
+        let log = &logs[0];
+        assert!(
+            !log.resource_attributes["api_key"].contains("rk-secret-1"),
+            "resource attribute leaked: {:?}",
+            log.resource_attributes["api_key"]
+        );
+        assert!(
+            !log.scope_attributes["x-alt-backend-token"].contains("sk-secret-2"),
+            "scope attribute leaked: {:?}",
+            log.scope_attributes["x-alt-backend-token"]
+        );
+        for secret in ["body-tok-3", "body-bearer-4"] {
+            assert!(
+                !log.body.contains(secret),
+                "body leaked {secret:?}: {:?}",
+                log.body
+            );
+        }
+        assert!(
+            !log.log_attributes["client_secret"].contains("pw-secret-5"),
+            "log attribute client_secret leaked: {:?}",
+            log.log_attributes["client_secret"]
+        );
+        for secret in ["urlpw-6", "qtok-7"] {
+            assert!(
+                !log.log_attributes["url"].contains(secret),
+                "log attribute url leaked {secret:?}: {:?}",
+                log.log_attributes["url"]
+            );
+        }
+    }
+
+    #[test]
+    fn test_convert_spans_redacts_secrets_in_attributes_events_links_and_status() {
+        use opentelemetry_proto::tonic::resource::v1::Resource;
+        use opentelemetry_proto::tonic::trace::v1::{
+            ResourceSpans, ScopeSpans, Span, Status, span,
+        };
+
+        let request = ExportTraceServiceRequest {
+            resource_spans: vec![ResourceSpans {
+                resource: Some(Resource {
+                    attributes: vec![kv_str("private_key", "sp-rk-1")],
+                    ..Default::default()
+                }),
+                scope_spans: vec![ScopeSpans {
+                    spans: vec![Span {
+                        name: "req".to_string(),
+                        attributes: vec![kv_str("authorization", "Bearer sp-auth-2")],
+                        status: Some(Status {
+                            code: 2,
+                            message: "failed with client_secret=sp-pw-3".to_string(),
+                        }),
+                        events: vec![span::Event {
+                            name: "ev".to_string(),
+                            attributes: vec![kv_str("token", "sp-ev-4")],
+                            ..Default::default()
+                        }],
+                        links: vec![span::Link {
+                            attributes: vec![kv_str("secret_key", "sp-lk-5")],
+                            ..Default::default()
+                        }],
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+        };
+
+        let spans = convert_spans(&request);
+        assert_eq!(spans.len(), 1);
+        let s = &spans[0];
+        assert!(
+            !s.resource_attributes["private_key"].contains("sp-rk-1"),
+            "span resource attr leaked: {:?}",
+            s.resource_attributes["private_key"]
+        );
+        assert!(
+            !s.span_attributes["authorization"].contains("sp-auth-2"),
+            "span attr leaked: {:?}",
+            s.span_attributes["authorization"]
+        );
+        assert!(
+            !s.status_message.contains("sp-pw-3"),
+            "status_message leaked: {:?}",
+            s.status_message
+        );
+        assert!(
+            !s.events_nested[0].attributes["token"].contains("sp-ev-4"),
+            "event attr leaked: {:?}",
+            s.events_nested[0].attributes["token"]
+        );
+        assert!(
+            !s.links_nested[0].attributes["secret_key"].contains("sp-lk-5"),
+            "link attr leaked: {:?}",
+            s.links_nested[0].attributes["secret_key"]
+        );
+    }
+
+    #[test]
+    fn test_extract_string_value_limits_array_nesting_depth() {
+        use opentelemetry_proto::tonic::common::v1::ArrayValue;
+
+        const DEPTH: usize = 64;
+        const MAX_EXPECTED_DEPTH: usize = 32;
+
+        let mut val = AnyValue {
+            value: Some(any_value::Value::StringValue("leaf".to_string())),
+        };
+        for _ in 0..DEPTH {
+            val = AnyValue {
+                value: Some(any_value::Value::ArrayValue(ArrayValue {
+                    values: vec![val],
+                })),
+            };
+        }
+
+        if let Some(rendered) = extract_string_value(&val) {
+            let open_brackets = rendered.chars().filter(|&c| c == '[').count();
+            assert!(
+                open_brackets <= MAX_EXPECTED_DEPTH,
+                "array nesting expanded without depth limit: {open_brackets} brackets > {MAX_EXPECTED_DEPTH}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_extract_string_value_limits_kvlist_nesting_depth() {
+        use opentelemetry_proto::tonic::common::v1::KeyValueList;
+
+        const DEPTH: usize = 64;
+        const MAX_EXPECTED_DEPTH: usize = 32;
+
+        let mut val = AnyValue {
+            value: Some(any_value::Value::StringValue("leaf".to_string())),
+        };
+        for _ in 0..DEPTH {
+            val = AnyValue {
+                value: Some(any_value::Value::KvlistValue(KeyValueList {
+                    values: vec![KeyValue {
+                        key: "k".to_string(),
+                        value: Some(val),
+                        ..Default::default()
+                    }],
+                })),
+            };
+        }
+
+        if let Some(rendered) = extract_string_value(&val) {
+            let open_braces = rendered.chars().filter(|&c| c == '{').count();
+            assert!(
+                open_braces <= MAX_EXPECTED_DEPTH,
+                "kvlist nesting expanded without depth limit: {open_braces} braces > {MAX_EXPECTED_DEPTH}"
+            );
+        }
+    }
+
     // =========================================================================
     // Property-based tests
     // =========================================================================

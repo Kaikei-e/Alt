@@ -472,4 +472,142 @@ mod tests {
         e.redact_sensitive(&p);
         assert_eq!(e.fields["next_page_token"], "[REDACTED]");
     }
+
+    #[test]
+    fn additional_sensitive_key_names_are_redacted() {
+        let p = patterns();
+        for (key, secret) in [
+            ("secret_key", "sk-val-1"),
+            ("private_key", "pk-val-2"),
+            ("access_key", "ak-val-3"),
+            ("aws_secret_access_key", "aws-val-4"),
+            ("service_credentials", "cred-val-5"),
+            ("client_secret", "cs-val-6"),
+            ("api_key", "api-val-7"),
+        ] {
+            let mut e = entry(
+                &format!(r#"{key}={secret} {{"{key}":"{secret}"}} other=keep"#),
+                None,
+            );
+            e.fields.insert(key.to_string(), secret.to_string());
+            e.redact_sensitive(&p);
+            assert_eq!(e.fields[key], "[REDACTED]", "field {key} was not redacted");
+            assert!(
+                !e.message.contains(secret),
+                "key {key} leaked secret in message: {:?}",
+                e.message
+            );
+            assert!(e.message.contains("other=keep"));
+        }
+    }
+
+    #[test]
+    fn quoted_sensitive_values_are_redacted() {
+        let p = patterns();
+        for (input, secret, keep) in [
+            (r#"password="s3cr3t p@ss" user=bob"#, "s3cr3t", "user=bob"),
+            ("password='s3cr3t p@ss' user=bob", "s3cr3t", "user=bob"),
+            (
+                r#"token="tok-with-space 123" ok=1"#,
+                "tok-with-space",
+                "ok=1",
+            ),
+            (
+                r#"password="abc\"TAIL-SECRET" user=bob"#,
+                "TAIL-SECRET",
+                "user=bob",
+            ),
+            (r#"/cb?token="q-tok-1"&page=2"#, "q-tok-1", "page=2"),
+            ("/cb?client_secret='q-pw-2'&page=2", "q-pw-2", "page=2"),
+        ] {
+            let mut e = entry(input, Some(input));
+            e.redact_sensitive(&p);
+            assert!(
+                !e.message.contains(secret),
+                "leaked {secret:?} in message: {:?}",
+                e.message
+            );
+            assert!(
+                e.message.contains("[REDACTED]"),
+                "missing [REDACTED] in message: {:?}",
+                e.message
+            );
+            assert!(
+                e.message.contains(keep),
+                "lost benign {keep:?} in message: {:?}",
+                e.message
+            );
+            let path = e.path.as_deref().unwrap_or("");
+            assert!(
+                !path.contains(secret),
+                "leaked {secret:?} in path: {path:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn url_userinfo_credentials_are_redacted() {
+        let p = patterns();
+        for (input, secret, host_tail) in [
+            (
+                "https://alice:s3cr3t@example.test/api?page=1",
+                "s3cr3t",
+                "example.test/api?page=1",
+            ),
+            (
+                "postgres://admin:dbpass99@db.internal:5432/app",
+                "dbpass99",
+                "db.internal:5432/app",
+            ),
+            (
+                "redis://:cachepass@cache.internal:6379/0",
+                "cachepass",
+                "cache.internal:6379/0",
+            ),
+        ] {
+            let mut e = entry(input, Some(input));
+            e.fields.insert("url".to_string(), input.to_string());
+            e.redact_sensitive(&p);
+            assert!(
+                !e.message.contains(secret),
+                "leaked {secret:?} in message: {:?}",
+                e.message
+            );
+            assert!(e.message.contains("[REDACTED]"), "{:?}", e.message);
+            assert!(e.message.contains(host_tail), "{:?}", e.message);
+            assert!(!e.path.as_deref().unwrap_or("").contains(secret));
+            assert!(!e.fields["url"].contains(secret));
+        }
+    }
+
+    #[test]
+    fn user_agent_and_other_entry_fields_are_redacted() {
+        let p = patterns();
+        let mut e = entry("ok", None);
+        e.user_agent = Some("curl/8.0 Authorization: Bearer ua-secret-1".to_string());
+        e.service_group = Some("grp token=sg-secret-2".to_string());
+        e.method = Some("GET token=m-secret-3".to_string());
+        e.ip_address = Some("127.0.0.1 client_secret=ip-secret-4".to_string());
+        e.trace_id = Some("token=tr-secret-5".to_string());
+        e.span_id = Some("token=sp-secret-6".to_string());
+        e.redact_sensitive(&p);
+        for (field, val, secret) in [
+            ("user_agent", e.user_agent.as_deref(), "ua-secret-1"),
+            ("service_group", e.service_group.as_deref(), "sg-secret-2"),
+            ("method", e.method.as_deref(), "m-secret-3"),
+            ("ip_address", e.ip_address.as_deref(), "ip-secret-4"),
+            ("trace_id", e.trace_id.as_deref(), "tr-secret-5"),
+            ("span_id", e.span_id.as_deref(), "sp-secret-6"),
+        ] {
+            let text = val.unwrap_or("");
+            assert!(
+                !text.contains(secret),
+                "field {field} leaked {secret:?}: {text:?}"
+            );
+            assert!(
+                text.contains("[REDACTED]"),
+                "field {field} missing [REDACTED]: {text:?}"
+            );
+        }
+    }
 }
