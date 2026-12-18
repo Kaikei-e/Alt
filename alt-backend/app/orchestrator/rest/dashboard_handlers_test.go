@@ -207,3 +207,79 @@ func TestDashboardRoutes_AdminRole_SucceedsAcrossAll5Routes(t *testing.T) {
 		assert.Equal(t, "succeeded", got[0].Status)
 	})
 }
+
+var dashboardRecapProxyRoutesTable = []struct {
+	name   string
+	method string
+	target string
+}{
+	{name: "GET /v1/dashboard/job-progress", method: http.MethodGet, target: "/v1/dashboard/job-progress?user_id=99999999-8888-7777-6666-555555555555&window=3600&limit=10"},
+	{name: "GET /v1/dashboard/job-stats", method: http.MethodGet, target: "/v1/dashboard/job-stats"},
+	{name: "POST /v1/dashboard/generate/recaps/3days", method: http.MethodPost, target: "/v1/dashboard/generate/recaps/3days"},
+	{name: "POST /v1/dashboard/generate/topic-cards", method: http.MethodPost, target: "/v1/dashboard/generate/topic-cards"},
+}
+
+func TestDashboardRecapProxyRoutes_Unauthenticated_Returns401(t *testing.T) {
+	logger.InitLogger()
+
+	for _, rt := range dashboardRecapProxyRoutesTable {
+		t.Run(rt.name, func(t *testing.T) {
+			e := echo.New()
+			e.Use(echomiddleware.Recover())
+			v1 := e.Group("/v1")
+			registerDashboardRoutes(v1, &di.ApplicationComponents{}, testAuthCfg())
+
+			req := httptest.NewRequestWithContext(t.Context(), rt.method, rt.target, nil)
+			rec := httptest.NewRecorder()
+			e.ServeHTTP(rec, req)
+
+			assert.Equal(t, http.StatusUnauthorized, rec.Code)
+		})
+	}
+}
+
+func TestDashboardRecapProxyRoutes_NonAdmin_Returns403(t *testing.T) {
+	logger.InitLogger()
+	userToken := signRESTTestToken(t, domain.UserRoleUser)
+
+	for _, rt := range dashboardRecapProxyRoutesTable {
+		t.Run(rt.name, func(t *testing.T) {
+			e := echo.New()
+			e.Use(echomiddleware.Recover())
+			v1 := e.Group("/v1")
+			registerDashboardRoutes(v1, &di.ApplicationComponents{}, testAuthCfg())
+
+			req := httptest.NewRequestWithContext(t.Context(), rt.method, rt.target, nil)
+			req.Header.Set("X-Alt-Backend-Token", userToken)
+			rec := httptest.NewRecorder()
+			e.ServeHTTP(rec, req)
+
+			assert.Equal(t, http.StatusForbidden, rec.Code)
+		})
+	}
+}
+
+func TestDashboardRecapProxyRoutes_AdminRegistered(t *testing.T) {
+	logger.InitLogger()
+	adminToken := signRESTTestToken(t, domain.UserRoleAdmin)
+
+	for _, rt := range dashboardRecapProxyRoutesTable {
+		t.Run(rt.name, func(t *testing.T) {
+			e := echo.New()
+			e.Use(echomiddleware.Recover())
+			v1 := e.Group("/v1")
+			registerDashboardRoutes(v1, &di.ApplicationComponents{}, testAuthCfg())
+
+			// Caller-supplied user_id on job-progress must never be honored; handler
+			// derives user_id from the authenticated admin JWT subject. Full
+			// captured-user_id assertion requires the new port/usecase stub added in GREEN.
+			req := httptest.NewRequestWithContext(t.Context(), rt.method, rt.target, nil)
+			req.Header.Set("X-Alt-Backend-Token", adminToken)
+			rec := httptest.NewRecorder()
+			e.ServeHTTP(rec, req)
+
+			assert.NotEqual(t, http.StatusNotFound, rec.Code)
+			assert.NotEqual(t, http.StatusMethodNotAllowed, rec.Code)
+		})
+	}
+}

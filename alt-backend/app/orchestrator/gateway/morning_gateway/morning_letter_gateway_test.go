@@ -288,3 +288,55 @@ func TestRegenerateLatest_OtherFailuresAreNotInFlightErrors(t *testing.T) {
 	require.Error(t, err)
 	assert.NotErrorIs(t, err, domain.ErrMorningRegenerationInFlight)
 }
+
+func TestGetLetterSources_RejectsInvalidLetterID(t *testing.T) {
+	cases := []struct {
+		name     string
+		letterID string
+	}{
+		{name: "empty", letterID: ""},
+		{name: "path traversal", letterID: "../admin"},
+		{name: "extra slash", letterID: "11111111-2222-3333-4444-555555555555/extra"},
+		{name: "query injection", letterID: "11111111-2222-3333-4444-555555555555?foo=bar"},
+		{name: "fragment injection", letterID: "11111111-2222-3333-4444-555555555555#frag"},
+		{name: "non-uuid", letterID: "not-a-uuid"},
+		{name: "surrounding whitespace", letterID: " 11111111-2222-3333-4444-555555555555 "},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			called := false
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				called = true
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte("[]"))
+			}))
+			defer server.Close()
+
+			gw := newTestGateway(t, server.URL)
+			result, err := gw.GetLetterSources(context.Background(), tc.letterID)
+
+			require.Error(t, err)
+			assert.Nil(t, result)
+			assert.False(t, called, "invalid letter_id must be rejected before sending HTTP request")
+		})
+	}
+}
+
+func TestGetLetterSources_ValidUUIDHitsExpectedPath(t *testing.T) {
+	const letterID = "11111111-2222-3333-4444-555555555555"
+	var gotEscapedPath string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotEscapedPath = r.URL.EscapedPath()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte("[]"))
+	}))
+	defer server.Close()
+
+	gw := newTestGateway(t, server.URL)
+	result, err := gw.GetLetterSources(context.Background(), letterID)
+
+	require.NoError(t, err)
+	assert.Empty(t, result)
+	assert.Equal(t, "/v1/morning/letters/"+letterID+"/sources", gotEscapedPath)
+}

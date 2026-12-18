@@ -226,3 +226,9 @@ func TestRecapGateway_GetTopicCards(t *testing.T) {
 func newRecapGatewayWithURL(url string) *RecapGateway {
 	return NewRecapGatewayWithConfig(nil, url)
 }
+
+func TestNewRecapGateway_DefaultURLIsHTTPS9443(t *testing.T) {
+	t.Setenv("RECAP_WORKER_URL", "")
+	gw := NewRecapGateway()
+	assert.Equal(t, "https://recap-worker:9443", gw.BaseURL())
+}
