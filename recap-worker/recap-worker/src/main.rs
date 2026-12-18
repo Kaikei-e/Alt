@@ -13,7 +13,7 @@ use tokio_util::sync::CancellationToken;
 use tracing::{error, info, warn};
 
 use recap_worker::{
-    app::{ComponentRegistry, build_router},
+    app::{ComponentRegistry, build_routers},
     config::Config,
     scheduler::daemon::spawn_jst_batch_daemon,
 };
@@ -118,8 +118,8 @@ fn spawn_shutdown_signal_task(token: CancellationToken) {
 /// Bind the mTLS listener when `MTLS_ENFORCE` asks for it.
 ///
 /// Fail-closed: a TLS config that is requested but unloadable refuses startup
-/// rather than serving the same router over plaintext only. The plaintext
-/// listener stays up either way, so dev stacks without step-ca keep working.
+/// rather than dropping the mTLS surface. The plaintext listener serves only
+/// `/health/ready`, `/health/live`, and `/metrics`.
 fn spawn_mtls_listener(
     router: axum::Router,
     peer_identity: &recap_worker::config::PeerIdentityConfig,
@@ -377,11 +377,11 @@ async fn main() -> anyhow::Result<()> {
         shutdown_token.clone(),
     );
 
-    let router = build_router(registry);
+    let (router, health_router) = build_routers(registry);
 
     let mtls_handle = axum_server::Handle::new();
     let mtls_listener_task =
-        spawn_mtls_listener(router.clone(), config.peer_identity(), mtls_handle.clone())?;
+        spawn_mtls_listener(router, config.peer_identity(), mtls_handle.clone())?;
 
     let eval_listener_task =
         maybe_spawn_eval_listener(&config, pool, shutdown_token.clone()).await?;
@@ -396,7 +396,7 @@ async fn main() -> anyhow::Result<()> {
     startup.startup_complete();
 
     let plain_shutdown = shutdown_token.clone();
-    if let Err(error) = axum::serve(listener, router)
+    if let Err(error) = axum::serve(listener, health_router)
         .with_graceful_shutdown(async move { plain_shutdown.cancelled().await })
         .await
     {

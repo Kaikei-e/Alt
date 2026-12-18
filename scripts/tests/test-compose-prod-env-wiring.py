@@ -214,6 +214,7 @@ check(
             "search-indexer",
             "rag-orchestrator",
             "recap-evaluator",
+            "recap-subworker",
         }.issubset(peers(services["recap-worker"]))
     ),
 )

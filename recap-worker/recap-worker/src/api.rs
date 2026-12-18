@@ -67,6 +67,17 @@ macro_rules! build_peer_authenticated_subrouters {
     }};
 }
 
+fn health_routes() -> Router<AppState> {
+    Router::new()
+        .route("/health/ready", get(health::ready))
+        .route("/health/live", get(health::live))
+        .route("/metrics", get(metrics::exporter))
+}
+
+pub(crate) fn health_router(state: AppState) -> Router {
+    health_routes().with_state(state)
+}
+
 pub(crate) fn router(state: AppState) -> Router {
     let admin_guard = auth::AdminAuthGuard::new(state.config().admin_auth_token());
     let peer_guard = auth::PeerIdentityGuard::new(state.config().peer_identity().allowed_peers());
@@ -75,10 +86,7 @@ pub(crate) fn router(state: AppState) -> Router {
         .route_layer(middleware::from_fn(auth::require_admin_token))
         .layer(Extension(admin_guard));
 
-    Router::new()
-        .route("/health/ready", get(health::ready))
-        .route("/health/live", get(health::live))
-        .route("/metrics", get(metrics::exporter))
+    health_routes()
         .merge(v1_router)
         .merge(protected)
         .layer(middleware::from_fn(auth::require_peer_identity))
@@ -94,7 +102,7 @@ mod tests {
     };
     use tower::ServiceExt;
 
-    use super::router;
+    use super::{health_router, router};
     use crate::{
         app::{AppState, ComponentRegistry},
         config::{Config, ENV_MUTEX},
@@ -892,9 +900,7 @@ mod tests {
         .join()
         .expect("registry build thread succeeds");
 
-        // Today `main.rs` mounts `router` on plaintext :9005; GREEN switches this
-        // binding to the extracted health/metrics-only router.
-        let plain_app = router(AppState::new(registry));
+        let plain_app = health_router(AppState::new(registry));
 
         for path in ["/health/live", "/metrics"] {
             let req = Request::builder()

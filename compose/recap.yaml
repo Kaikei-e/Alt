@@ -123,9 +123,9 @@ services:
       - SUBWORKER_BASE_URL=https://recap-subworker:9443
       - ALT_BACKEND_BASE_URL=${ALT_BACKEND_BASE_URL}
       - MTLS_ENFORCE=${RECAP_WORKER_MTLS_ENFORCE:-true}
-      # `disabled` until every caller uses the mTLS listener: a peer list makes the
-      # plaintext listener answer 401 on all non-health routes, and callers still use it.
-      - MTLS_ALLOWED_PEERS=${RECAP_WORKER_MTLS_ALLOWED_PEERS:-disabled}
+      # Exact caller CNs allowed on the :9443 mTLS listener; the plaintext
+      # listener serves only /health/ready, /health/live, and /metrics.
+      - MTLS_ALLOWED_PEERS=${RECAP_WORKER_MTLS_ALLOWED_PEERS:-alt-backend,recap-evaluator,recap-subworker,rag-orchestrator,search-indexer}
       - MTLS_CERT_FILE=/certs/svc-cert.pem
       - MTLS_KEY_FILE=/certs/svc-key.pem
       - MTLS_CA_FILE=/trust/ca-bundle.pem
@@ -246,11 +246,10 @@ services:
         reservations:
           memory: 768M
     ports:
-      # Same router as the mTLS listener, minus the transport. While
-      # MTLS_ALLOWED_PEERS=disabled every non-health route is open to any caller
-      # on the network; with a peer list they require an allow-listed client
-      # certificate on the mTLS listener. /admin/* also requires the admin bearer
-      # token (RECAP_ADMIN_TOKEN_FILE). Loopback bind.
+      # Health and metrics listener only (/health/ready, /health/live, /metrics).
+      # Business (/v1/*) and /admin/* routes are served exclusively on the :9443
+      # mTLS listener, which enforces MTLS_ALLOWED_PEERS (and RECAP_ADMIN_TOKEN_FILE
+      # on /admin/*). Loopback bind.
       - "127.0.0.1:9005:9005"
       # Dedicated evaluation listener (/v1/eval/*): 127.0.0.1 limits the host only; the admin bearer token is its only authentication.
       - "127.0.0.1:9006:9006"

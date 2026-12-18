@@ -37,7 +37,7 @@ pub(crate) async fn ready(
         error!(%error, "subworker readiness check failed");
         return Err((
             StatusCode::SERVICE_UNAVAILABLE,
-            Json(HealthReport::degraded(format!("subworker: {error:#}"))),
+            Json(HealthReport::degraded("subworker unavailable")),
         ));
     }
 
@@ -45,7 +45,7 @@ pub(crate) async fn ready(
         error!(%error, "news-creator readiness check failed");
         return Err((
             StatusCode::SERVICE_UNAVAILABLE,
-            Json(HealthReport::degraded(format!("news_creator: {error:#}"))),
+            Json(HealthReport::degraded("news_creator unavailable")),
         ));
     }
 
