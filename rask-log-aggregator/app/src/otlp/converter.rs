@@ -9,7 +9,13 @@ use opentelemetry_proto::tonic::{
     logs::v1::LogRecord,
 };
 
-use crate::domain::{OTelLog, OTelTrace, SpanEvent, SpanKind, SpanLink, StatusCode};
+use crate::domain::{
+    OTelLog, OTelTrace, SpanEvent, SpanKind, SpanLink, StatusCode, is_sensitive_name, redact_text,
+};
+
+const MAX_VALUE_NESTING_DEPTH: usize = 16;
+const MAX_DEPTH_MARKER: &str = "[MAX_DEPTH]";
+const REDACTED: &str = "[REDACTED]";
 
 /// Convert OTLP log request to internal log structures
 #[must_use]
@@ -94,7 +100,7 @@ fn convert_single_log(
         trace_flags: u8::try_from(record.flags).unwrap_or(u8::MAX),
         severity_text: record.severity_text.clone(),
         severity_number: u8::try_from(record.severity_number).unwrap_or(u8::MAX),
-        body: extract_body(record.body.as_ref()),
+        body: redact_text(&extract_body(record.body.as_ref())).into_owned(),
         resource_schema_url: resource_schema_url.to_string(),
         resource_attributes: resource_attrs.clone(),
         scope_schema_url: scope_schema_url.to_string(),
@@ -178,26 +184,38 @@ fn convert_single_span(
             .status
             .as_ref()
             .map_or(StatusCode::Unset, |s| StatusCode::from(s.code)),
-        status_message: span.status.as_ref().map_or_default(|s| s.message.clone()),
+        status_message: redact_text(&span.status.as_ref().map_or_default(|s| s.message.clone()))
+            .into_owned(),
         // Nested arrays for Grafana compatibility
         events_nested,
         links_nested,
     }
 }
 
-/// Convert OTLP attributes to `HashMap`
+/// Convert OTLP attributes to `HashMap`, redacting sensitive keys and values.
 fn convert_attributes(attrs: &[KeyValue]) -> HashMap<String, String> {
     attrs
         .iter()
         .filter_map(|kv| {
             let value = kv.value.as_ref()?;
-            let string_value = extract_string_value(value)?;
+            let string_value = if is_sensitive_name(&kv.key) {
+                REDACTED.to_string()
+            } else {
+                redact_text(&extract_string_value(value)?).into_owned()
+            };
             Some((kv.key.clone(), string_value))
         })
         .collect()
 }
 
 fn extract_string_value(value: &AnyValue) -> Option<String> {
+    extract_string_value_with_depth(value, 0)
+}
+
+fn extract_string_value_with_depth(value: &AnyValue, depth: usize) -> Option<String> {
+    if depth > MAX_VALUE_NESTING_DEPTH {
+        return Some(MAX_DEPTH_MARKER.to_string());
+    }
     match &value.value {
         Some(any_value::Value::StringValue(s)) => Some(s.clone()),
         Some(any_value::Value::IntValue(i)) => Some(i.to_string()),
@@ -205,7 +223,11 @@ fn extract_string_value(value: &AnyValue) -> Option<String> {
         Some(any_value::Value::BoolValue(b)) => Some(b.to_string()),
         Some(any_value::Value::BytesValue(b)) => Some(hex::encode(b)),
         Some(any_value::Value::ArrayValue(arr)) => {
-            let items: Vec<String> = arr.values.iter().filter_map(extract_string_value).collect();
+            let items: Vec<String> = arr
+                .values
+                .iter()
+                .filter_map(|v| extract_string_value_with_depth(v, depth + 1))
+                .collect();
             Some(format!("[{}]", items.join(", ")))
         }
         Some(any_value::Value::KvlistValue(kv)) => {
@@ -213,7 +235,10 @@ fn extract_string_value(value: &AnyValue) -> Option<String> {
                 .values
                 .iter()
                 .filter_map(|kv| {
-                    let val = kv.value.as_ref().and_then(extract_string_value)?;
+                    let val = kv
+                        .value
+                        .as_ref()
+                        .and_then(|v| extract_string_value_with_depth(v, depth + 1))?;
                     Some(format!("{}={}", kv.key, val))
                 })
                 .collect();

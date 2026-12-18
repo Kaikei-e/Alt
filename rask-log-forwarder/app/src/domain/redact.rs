@@ -10,6 +10,7 @@ const REDACTED: &str = "[REDACTED]";
 /// redaction.
 #[derive(Debug, Clone)]
 pub struct RedactionPatterns {
+    url_userinfo: Regex,
     query_param: Regex,
     bare_key_value: Regex,
     cookie_header: Regex,
@@ -35,8 +36,15 @@ fn compile_pattern(pattern: &str) -> Result<Regex, regex::Error> {
 /// Returns [`regex::Error`] if any built-in redaction pattern fails to compile.
 pub fn compile_patterns() -> Result<RedactionPatterns, regex::Error> {
     Ok(RedactionPatterns {
-        query_param: compile_pattern(r#"([?&;])([A-Za-z0-9_.\-]+)=([^&\s"'#]*)"#)?,
-        bare_key_value: compile_pattern(r#"(^|[\s,])([A-Za-z0-9_.\-]+)=([^\s,&;"'#]+)"#)?,
+        url_userinfo: compile_pattern(
+            r#"([A-Za-z][A-Za-z0-9+.\-]*://)[^\s/@"'?#]*:[^\s/@"'?#]*@"#,
+        )?,
+        query_param: compile_pattern(
+            r#"([?&;])([A-Za-z0-9_.\-]+)=("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^&\s"'#]*)"#,
+        )?,
+        bare_key_value: compile_pattern(
+            r#"(^|[\s,])([A-Za-z0-9_.\-]+)=("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s,&;"'#]+)"#,
+        )?,
         // Cookie headers hold `name=value; name=value` pairs, so the value runs to the
         // end of the line or the next unescaped quote.
         cookie_header: compile_pattern(
@@ -68,6 +76,9 @@ fn is_sensitive_name(name: &str) -> bool {
         "session_id",
         "credential",
         "credentials",
+        "secret_key",
+        "private_key",
+        "access_key",
     ];
     const SUFFIXES: &[&str] = &[
         "_token",
@@ -77,6 +88,10 @@ fn is_sensitive_name(name: &str) -> bool {
         "_api_key",
         "_apikey",
         "_credential",
+        "_credentials",
+        "_secret_key",
+        "_private_key",
+        "_access_key",
     ];
     let n = name.to_ascii_lowercase().replace('-', "_");
     EXACT.contains(&n.as_str())
@@ -157,6 +172,14 @@ fn redact_json_containers<'a>(input: &'a str, json_container_key: &Regex) -> Cow
 
 fn redact_text<'a>(input: &'a str, patterns: &RedactionPatterns) -> Cow<'a, str> {
     let mut text = Cow::Borrowed(input);
+    if text.contains("://")
+        && text.contains('@')
+        && let Cow::Owned(s) = patterns
+            .url_userinfo
+            .replace_all(&text, format!("${{1}}{REDACTED}@"))
+    {
+        text = Cow::Owned(s);
+    }
     if text.contains('=') {
         let replaced = patterns.query_param.replace_all(&text, |c: &Captures| {
             if is_sensitive_query_name(&c[2]) {
@@ -219,8 +242,20 @@ impl EnrichedLogEntry {
     /// JSON/field names. Runs before the entry leaves the forwarder.
     pub fn redact_sensitive(&mut self, patterns: &RedactionPatterns) {
         self.message = redact_text(&self.message, patterns).into_owned();
-        if let Some(path) = &self.path {
-            self.path = Some(redact_text(path, patterns).into_owned());
+        for field in [
+            &mut self.path,
+            &mut self.user_agent,
+            &mut self.service_group,
+            &mut self.method,
+            &mut self.ip_address,
+            &mut self.trace_id,
+            &mut self.span_id,
+        ] {
+            if let Some(value) = field
+                && let Cow::Owned(redacted) = redact_text(value, patterns)
+            {
+                *value = redacted;
+            }
         }
         for (key, value) in &mut self.fields {
             if is_sensitive_name(key) {

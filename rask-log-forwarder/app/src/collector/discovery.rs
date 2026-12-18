@@ -156,6 +156,16 @@ impl ServiceDiscovery {
         Ok(Self { docker, env_lookup })
     }
 
+    #[cfg(test)]
+    pub(crate) fn new_with_env_for_test<F>(lookup: F) -> Result<Self, DiscoveryError>
+    where
+        F: Fn(&str) -> Option<String> + Send + Sync + 'static,
+    {
+        let env_lookup: EnvLookup = Arc::new(lookup);
+        let docker = super::docker::connect_docker_for_test(|k| env_lookup(k))?;
+        Ok(Self { docker, env_lookup })
+    }
+
     /// Connects to the Docker daemon at an explicit `endpoint` URL.
     ///
     /// # Errors

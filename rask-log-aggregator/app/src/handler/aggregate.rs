@@ -1,4 +1,4 @@
-use crate::domain::EnrichedLogEntry;
+use crate::domain::{EnrichedLogEntry, redact_text};
 use crate::port::LogExporter;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -52,16 +52,22 @@ pub async fn aggregate_handler(
 
     let logs: Vec<EnrichedLogEntry> = body
         .lines()
-        .filter_map(|line| match serde_json::from_str(line) {
-            Ok(entry) => Some(entry),
-            Err(e) => {
-                error!(
-                    "Failed to parse log entry: {e} - Line: {}",
-                    truncate_for_log(line, MAX_LOGGED_LINE_LEN)
-                );
-                None
-            }
-        })
+        .filter_map(
+            |line| match serde_json::from_str::<EnrichedLogEntry>(line) {
+                Ok(mut entry) => {
+                    entry.redact_sensitive();
+                    Some(entry)
+                }
+                Err(e) => {
+                    let redacted_line = redact_text(line);
+                    error!(
+                        "Failed to parse log entry: {e} - Line: {}",
+                        truncate_for_log(&redacted_line, MAX_LOGGED_LINE_LEN)
+                    );
+                    None
+                }
+            },
+        )
         .collect();
 
     debug!("Parsed {} log entries from request", logs.len());
