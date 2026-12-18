@@ -189,23 +189,32 @@ check(
             # alt-butterfly-facade's :9443 listener is closed by default, so its
             # allowlist default (${ALT_BUTTERFLY_FACADE_MTLS_ALLOWED_PEERS:-}) is
             # intentionally empty and not declared in env_allowlists.
-            # recap-worker's list is `disabled` by default for the same reason: its
-            # callers still use the plaintext listener.
             and not (
                 name == "alt-butterfly-facade"
                 and env_map(svc)["MTLS_ALLOWED_PEERS"]
                 == "${ALT_BUTTERFLY_FACADE_MTLS_ALLOWED_PEERS:-}"
-            )
-            and not (
-                name == "recap-worker"
-                and env_map(svc)["MTLS_ALLOWED_PEERS"]
-                == "${RECAP_WORKER_MTLS_ALLOWED_PEERS:-disabled}"
             )
             and (
                 (m := INTERP_DEFAULT.match(env_map(svc)["MTLS_ALLOWED_PEERS"])) is None
                 or m.group("var") not in rules.allowlists
             )
         ]
+    ),
+)
+check(
+    "recap-worker MTLS_ALLOWED_PEERS uses a non-disabled manifest-declared allowlist with the required caller CNs",
+    lambda: (
+        (raw := env_map(services["recap-worker"]).get("MTLS_ALLOWED_PEERS", "")) != ""
+        and (m := INTERP_DEFAULT.match(raw)) is not None
+        and m.group("var") == "RECAP_WORKER_MTLS_ALLOWED_PEERS"
+        and m.group("default") not in ("", "disabled")
+        and m.group("var") in rules.allowlists
+        and {
+            "alt-backend",
+            "search-indexer",
+            "rag-orchestrator",
+            "recap-evaluator",
+        }.issubset(peers(services["recap-worker"]))
     ),
 )
 check(

@@ -124,6 +124,27 @@ mod tests {
     }
 
     #[test]
+    fn preview_token_for_log_omits_all_token_characters() {
+        let ascii = "hf_AbCdEfGhIjKlMnOpQrStUvWxYz123456";
+        let ascii_log = preview_token_for_log(ascii);
+        for leaked in ["hf_A", "AbCd", "3456", "z123"] {
+            assert!(
+                !ascii_log.contains(leaked),
+                "token log output must not contain token substring {leaked:?}, got: {ascii_log:?}"
+            );
+        }
+
+        let multibyte = "αβγδεζηθικλμνξοπ";
+        let multibyte_log = preview_token_for_log(multibyte);
+        for leaked in ["αβγδ", "μνξοπ"] {
+            assert!(
+                !multibyte_log.contains(leaked),
+                "token log output must not contain multibyte token substring {leaked:?}, got: {multibyte_log:?}"
+            );
+        }
+    }
+
+    #[test]
     fn new_fails_when_neither_hf_token_nor_token_path_is_set() {
         use std::sync::{Arc, Mutex};
 

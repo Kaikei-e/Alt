@@ -843,4 +843,110 @@ mod tests {
         plain_task.abort();
         mtls_task.await.expect("mtls server task");
     }
+
+    #[tokio::test]
+    async fn plaintext_router_serves_only_health_and_metrics_and_returns_404_for_business_routes() {
+        let registry = std::thread::spawn(|| {
+            let _lock = ENV_MUTEX
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("runtime builds");
+            rt.block_on(temp_env::async_with_vars(
+                [
+                    (
+                        "RECAP_DB_DSN",
+                        Some("postgres://recap:recap@localhost:5432/recap"),
+                    ),
+                    ("NEWS_CREATOR_BASE_URL", Some("http://localhost:18021/")),
+                    ("SUBWORKER_BASE_URL", Some("http://localhost:18022/")),
+                    ("ALT_BACKEND_BASE_URL", Some("http://localhost:19020/")),
+                    ("RECAP_KNOWLEDGE_EMIT", Some("false")),
+                    ("RECAP_ADMIN_AUTH", Some("disabled")),
+                    ("MTLS_ENFORCE", None),
+                    ("MTLS_ALLOWED_PEERS", Some("disabled")),
+                    ("RECAP_EVAL_LISTENER", Some("disabled")),
+                    ("RECAP_CARDS_JOB", Some("disabled")),
+                    ("RECAP_THEMES_ENABLED", Some("false")),
+                    ("RECAP_FRESHNESS_THREE_DAY_RECAP_HOURS", Some("30")),
+                    ("RECAP_FRESHNESS_TOPIC_CARDS_HOURS", Some("30")),
+                    ("RECAP_FRESHNESS_MORNING_LETTER_HOURS", Some("3")),
+                    ("RECAP_GENRES", Some("ai,space")),
+                    ("RECAP_PRE_REFRESH_GRAPH_ENABLED", Some("false")),
+                    (
+                        "HUGGING_FACE_TOKEN_PATH",
+                        Some("/tmp/test-token-which-does-not-exist"),
+                    ),
+                    ("TOKEN_COUNTER_ALLOW_DUMMY_FALLBACK", Some("true")),
+                ],
+                async {
+                    let config = Config::from_env().expect("config loads");
+                    ComponentRegistry::build(config)
+                        .await
+                        .expect("registry builds")
+                },
+            ))
+        })
+        .join()
+        .expect("registry build thread succeeds");
+
+        // Today `main.rs` mounts `router` on plaintext :9005; GREEN switches this
+        // binding to the extracted health/metrics-only router.
+        let plain_app = router(AppState::new(registry));
+
+        for path in ["/health/live", "/metrics"] {
+            let req = Request::builder()
+                .method(Method::GET)
+                .uri(path)
+                .body(Body::empty())
+                .expect("request builds");
+            let resp = plain_app
+                .clone()
+                .oneshot(req)
+                .await
+                .expect("request succeeds");
+            assert_eq!(
+                resp.status(),
+                StatusCode::OK,
+                "plaintext {path} must return 200"
+            );
+        }
+
+        let ready_req = Request::builder()
+            .method(Method::GET)
+            .uri("/health/ready")
+            .body(Body::empty())
+            .expect("request builds");
+        let ready_resp = plain_app
+            .clone()
+            .oneshot(ready_req)
+            .await
+            .expect("request succeeds");
+        assert_ne!(
+            ready_resp.status(),
+            StatusCode::NOT_FOUND,
+            "plaintext /health/ready must stay registered"
+        );
+
+        for (method, path) in NON_HEALTH_ROUTES {
+            let req = Request::builder()
+                .method(method.clone())
+                .uri(*path)
+                .header("content-type", "application/json")
+                .body(Body::from("{}"))
+                .expect("request builds");
+            let resp = plain_app
+                .clone()
+                .oneshot(req)
+                .await
+                .expect("request succeeds");
+            assert_eq!(
+                resp.status(),
+                StatusCode::NOT_FOUND,
+                "plaintext router must return 404 for {method} {path}"
+            );
+        }
+    }
 }

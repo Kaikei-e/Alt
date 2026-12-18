@@ -3907,6 +3907,51 @@ mod tests {
     }
 
     #[test]
+    fn from_env_rejects_missing_empty_or_disabled_mtls_allowed_peers_when_mtls_enforced() {
+        let _lock = ENV_MUTEX
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+
+        let mut missing_vars = required_base();
+        missing_vars.extend([
+            ("MTLS_ENFORCE", Some("true")),
+            ("NEWS_CREATOR_BASE_URL", Some("https://localhost:8001/")),
+            ("SUBWORKER_BASE_URL", Some("https://localhost:8002/")),
+            ("MTLS_ALLOWED_PEERS", None),
+        ]);
+        temp_env::with_vars(missing_vars, || {
+            let res = Config::from_env();
+            assert!(
+                matches!(res, Err(ConfigError::Missing("MTLS_ALLOWED_PEERS"))),
+                "unset MTLS_ALLOWED_PEERS with MTLS_ENFORCE=true must fail, got: {res:?}"
+            );
+        });
+
+        for bad in ["", "   ", "disabled", "Disabled"] {
+            let mut vars = required_base();
+            vars.extend([
+                ("MTLS_ENFORCE", Some("true")),
+                ("NEWS_CREATOR_BASE_URL", Some("https://localhost:8001/")),
+                ("SUBWORKER_BASE_URL", Some("https://localhost:8002/")),
+                ("MTLS_ALLOWED_PEERS", Some(bad)),
+            ]);
+            temp_env::with_vars(vars, || {
+                let res = Config::from_env();
+                assert!(
+                    matches!(
+                        res,
+                        Err(ConfigError::Invalid {
+                            name: "MTLS_ALLOWED_PEERS",
+                            ..
+                        })
+                    ),
+                    "MTLS_ALLOWED_PEERS={bad:?} with MTLS_ENFORCE=true must fail, got: {res:?}"
+                );
+            });
+        }
+    }
+
+    #[test]
     fn from_env_rejects_enabled_peer_list_when_mtls_not_enforced() {
         let _lock = ENV_MUTEX
             .lock()

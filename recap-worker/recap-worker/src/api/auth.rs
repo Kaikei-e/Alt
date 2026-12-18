@@ -248,6 +248,27 @@ mod tests {
         assert!(!constant_time_eq(b"short", b"much-longer-token"));
     }
 
+    #[tokio::test]
+    async fn require_admin_token_rejects_empty_prefix_and_length_mismatches() {
+        let expected = "expected-token-0123456789";
+        for header in [
+            "Bearer ",
+            "Bearer expected-token-0123456789-extra",
+            "Bearer expected",
+            "Bearer EXPECTED-TOKEN-0123456789",
+        ] {
+            let resp = protected_app(Some(expected))
+                .oneshot(request(Method::GET, Some(header)))
+                .await
+                .expect("request succeeds");
+            assert_eq!(
+                resp.status(),
+                StatusCode::UNAUTHORIZED,
+                "header {header:?} must be rejected"
+            );
+        }
+    }
+
     fn peer_guarded_app() -> Router {
         let allowed = vec!["alt-backend".to_string()];
         Router::new()
