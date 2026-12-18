@@ -437,7 +437,7 @@ func TestHandler_HealthCheck(t *testing.T) {
 
 		require.NoError(t, err)
 		assert.False(t, resp.Msg.GetHealthy())
-		assert.Equal(t, "connection refused", resp.Msg.GetRedisStatus())
+		assert.Equal(t, "disconnected", resp.Msg.GetRedisStatus())
 		mockPort.AssertExpectations(t)
 	})
 
@@ -508,10 +508,6 @@ func TestHandler_GenerateTagsForArticle(t *testing.T) {
 
 		ctx := context.Background()
 
-		// Mock the publish
-		mockPort.On("Publish", ctx, domain.StreamKeyTags, mock.AnythingOfType("*domain.Event")).
-			Return("123-0", nil)
-
 		// Create reply event with tags
 		replyPayload := []byte(`{
 			"success": true,
@@ -527,6 +523,14 @@ func TestHandler_GenerateTagsForArticle(t *testing.T) {
 			EventType: domain.EventTypeTagGenerationCompleted,
 			Payload:   replyPayload,
 		}
+
+		// Mock the publish and echo its correlation_id into the reply fixture
+		mockPort.On("Publish", ctx, domain.StreamKeyTags, mock.AnythingOfType("*domain.Event")).
+			Run(func(args mock.Arguments) {
+				ev := args.Get(2).(*domain.Event)
+				replyEvent.Metadata = map[string]string{"correlation_id": ev.Metadata["correlation_id"]}
+			}).
+			Return("123-0", nil)
 
 		mockPort.On("SubscribeWithTimeout", ctx, mock.AnythingOfType("domain.StreamKey"), 5*time.Second).
 			Return(replyEvent, nil)

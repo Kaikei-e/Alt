@@ -45,12 +45,10 @@ func run() error {
 		return fmt.Errorf("load configuration: %w", err)
 	}
 
-	// mq-hub only serves a plaintext listener today; middleware.PeerIdentityMiddleware
-	// exists but is not constructed or wired into any handler chain. Log this loudly
-	// so "no mTLS enforcement" is an explicit, visible fact rather than something an
-	// auditor has to infer from the absence of a wiring call.
+	// mq-hub serves a plaintext listener protected by bearer-token authentication.
+	// Log this explicitly so the absence of mTLS enforcement stays visible at startup.
 	slog.WarnContext(ctx, "peer_identity_disabled",
-		"reason", "no mTLS listener configured; PeerIdentityMiddleware is not applied to any handler",
+		"reason", "no mTLS listener configured; requests are authenticated via bearer token",
 	)
 
 	// Initialize Redis driver with connection pool

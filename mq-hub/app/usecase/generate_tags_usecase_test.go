@@ -51,7 +51,10 @@ func TestGenerateTagsUsecase_GenerateTagsForArticle(t *testing.T) {
 			return e.EventType == domain.EventTypeTagGenerationRequested &&
 				e.Metadata["reply_to"] != "" &&
 				e.Metadata["correlation_id"] != ""
-		})).Return("1234567890123-0", nil)
+		})).Run(func(args mock.Arguments) {
+			ev := args.Get(2).(*domain.Event)
+			replyEvent.Metadata = map[string]string{"correlation_id": ev.Metadata["correlation_id"]}
+		}).Return("1234567890123-0", nil)
 
 		// Expect SubscribeWithTimeout to be called with the reply stream
 		mockPort.On("SubscribeWithTimeout", ctx, mock.MatchedBy(func(s domain.StreamKey) bool {
@@ -162,6 +165,10 @@ func TestGenerateTagsUsecase_GenerateTagsForArticle(t *testing.T) {
 		}
 
 		mockPort.On("Publish", ctx, domain.StreamKeyTags, mock.AnythingOfType("*domain.Event")).
+			Run(func(args mock.Arguments) {
+				ev := args.Get(2).(*domain.Event)
+				replyEvent.Metadata = map[string]string{"correlation_id": ev.Metadata["correlation_id"]}
+			}).
 			Return("123-0", nil)
 
 		// Default timeout should be 60 seconds
@@ -206,6 +213,10 @@ func TestGenerateTagsUsecase_GenerateTagsForArticle(t *testing.T) {
 		}
 
 		mockPort.On("Publish", ctx, domain.StreamKeyTags, mock.AnythingOfType("*domain.Event")).
+			Run(func(args mock.Arguments) {
+				ev := args.Get(2).(*domain.Event)
+				replyEvent.Metadata = map[string]string{"correlation_id": ev.Metadata["correlation_id"]}
+			}).
 			Return("123-0", nil)
 
 		// Must be clamped to MaxTagGenerationTimeoutMs (120s), not the
@@ -248,6 +259,10 @@ func TestGenerateTagsUsecase_GenerateTagsForArticle(t *testing.T) {
 		}
 
 		mockPort.On("Publish", ctx, domain.StreamKeyTags, mock.AnythingOfType("*domain.Event")).
+			Run(func(args mock.Arguments) {
+				ev := args.Get(2).(*domain.Event)
+				replyEvent.Metadata = map[string]string{"correlation_id": ev.Metadata["correlation_id"]}
+			}).
 			Return("123-0", nil)
 
 		mockPort.On("SubscribeWithTimeout", ctx, mock.AnythingOfType("domain.StreamKey"), 60*time.Second).
@@ -288,6 +303,10 @@ func TestGenerateTagsUsecase_GenerateTagsForArticle(t *testing.T) {
 		}
 
 		mockPort.On("Publish", ctx, domain.StreamKeyTags, mock.AnythingOfType("*domain.Event")).
+			Run(func(args mock.Arguments) {
+				ev := args.Get(2).(*domain.Event)
+				replyEvent.Metadata = map[string]string{"correlation_id": ev.Metadata["correlation_id"]}
+			}).
 			Return("123-0", nil)
 
 		mockPort.On("SubscribeWithTimeout", ctx, mock.AnythingOfType("domain.StreamKey"), 5*time.Second).

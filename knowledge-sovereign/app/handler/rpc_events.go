@@ -54,7 +54,8 @@ func (h *SovereignHandler) ListKnowledgeEvents(
 		events, err = h.readDB.ListKnowledgeEventsSince(ctx, msg.GetAfterSeq(), clampReadLimit(int(msg.GetLimit()), defaultReadLimit))
 	}
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("ListKnowledgeEvents: %w", err))
+		slog.ErrorContext(ctx, "ListKnowledgeEvents failed", "error", err)
+		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
 
 	pbEvents := make([]*sovereignv1.KnowledgeEvent, len(events))
@@ -84,7 +85,8 @@ func (h *SovereignHandler) GetLatestEventSeq(
 	}
 	seq, err := h.readDB.GetLatestKnowledgeEventSeqForUser(ctx, tenantID, userID)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("GetLatestEventSeq: %w", err))
+		slog.ErrorContext(ctx, "GetLatestEventSeq failed", "error", err)
+		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
 	return connect.NewResponse(&sovereignv1.GetLatestEventSeqResponse{EventSeq: seq}), nil
 }
@@ -114,7 +116,8 @@ func (h *SovereignHandler) AppendKnowledgeEvent(
 			)
 			return nil, connect.NewError(connect.CodePermissionDenied, sovereign_db.ErrDedupeKeyTenantMismatch)
 		}
-		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("AppendKnowledgeEvent: %w", err))
+		slog.ErrorContext(ctx, "AppendKnowledgeEvent failed", "error", err)
+		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
 	return connect.NewResponse(&sovereignv1.AppendKnowledgeEventResponse{EventSeq: seq}), nil
 }
@@ -134,7 +137,8 @@ func (h *SovereignHandler) AppendKnowledgeUserEvent(
 	}
 
 	if err := h.readDB.AppendKnowledgeUserEvent(ctx, event); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("AppendKnowledgeUserEvent: %w", err))
+		slog.ErrorContext(ctx, "AppendKnowledgeUserEvent failed", "error", err)
+		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
 	return connect.NewResponse(&sovereignv1.AppendKnowledgeUserEventResponse{}), nil
 }

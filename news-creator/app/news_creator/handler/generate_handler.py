@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import re
 from typing import Any
 
 import aiohttp
@@ -17,6 +18,39 @@ logger = logging.getLogger(__name__)
 
 
 _MAX_PROMPT_LENGTH_CHARS = 240_000
+_TRAILING_MODEL_RE = re.compile(r"(\s*<\|turn>model\s*)$")
+_OUTER_TURNS_RE = re.compile(
+    r"^(\s*<\|turn>(?:system|user|model|assistant)\n)(.*)(<turn\|>\s*)$",
+    flags=re.DOTALL,
+)
+_TURN_BOUNDARY_RE = re.compile(r"(<turn\|>\s*<\|turn>(?:user|model|assistant)\n)")
+
+
+def _neutralize_templated_prompt(raw_prompt: str) -> tuple[str, int]:
+    """Neutralize control tokens inside each outer turn body while keeping delimiters."""
+    stripped = raw_prompt.strip()
+    if stripped.endswith("<|turn>model"):
+        trailer_match = _TRAILING_MODEL_RE.search(raw_prompt)
+        if trailer_match is None:
+            return raw_prompt, 0
+        body = raw_prompt[: trailer_match.start()]
+        trailer = trailer_match.group(1)
+    else:
+        body = raw_prompt
+        trailer = ""
+
+    outer_match = _OUTER_TURNS_RE.match(body)
+    if outer_match is None:
+        return raw_prompt, 0
+
+    head, inner, tail = outer_match.groups()
+    parts = _TURN_BOUNDARY_RE.split(inner)
+    total_removed = 0
+    for idx in range(0, len(parts), 2):
+        cleaned_part, removed = neutralize_control_tokens(parts[idx])
+        parts[idx] = cleaned_part
+        total_removed += removed
+    return f"{head}{''.join(parts)}{tail}{trailer}", total_removed
 
 
 def _extract_generation_overrides(
@@ -67,9 +101,10 @@ def _validate_prompt_length(request: GenerateRequest) -> None:
 def _prepare_generate_prompt(raw_prompt: str) -> str:
     stripped_prompt = raw_prompt.strip()
     if stripped_prompt.startswith("<|turn>"):
-        prompt_to_send = raw_prompt
+        prompt_to_send, control_tokens_removed = _neutralize_templated_prompt(
+            raw_prompt
+        )
         prompt_wrapped = False
-        control_tokens_removed = 0
     else:
         neutralized_prompt, control_tokens_removed = neutralize_control_tokens(
             stripped_prompt
