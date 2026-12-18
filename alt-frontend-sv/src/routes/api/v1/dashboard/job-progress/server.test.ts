@@ -17,10 +17,7 @@ vi.mock("#lib/api.js", () => ({
 
 import { GET } from "./+server";
 
-function makeEvent(
-	query = "",
-	opts: { locals?: Partial<App.Locals> } = {},
-) {
+function makeEvent(query = "", opts: { locals?: Partial<App.Locals> } = {}) {
 	const fullUrl = `http://localhost/api/v1/dashboard/job-progress${query}`;
 	return {
 		request: new Request(fullUrl),
@@ -82,7 +79,9 @@ describe("GET /api/v1/dashboard/job-progress", () => {
 
 	it("routes through the BFF without calling recap-worker or forwarding user_id", async () => {
 		const res = await GET(
-			makeEvent("?user_id=99999999-8888-7777-6666-555555555555&window=3600&limit=10"),
+			makeEvent(
+				"?user_id=99999999-8888-7777-6666-555555555555&window=3600&limit=10",
+			),
 		);
 
 		expect(res.status).toBe(200);

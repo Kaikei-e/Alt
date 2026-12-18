@@ -155,12 +155,13 @@ func TestGetLatestLetter_InvalidCreatedAt(t *testing.T) {
 }
 
 func TestGetLetterSources_WithSources(t *testing.T) {
+	letterID := uuid.New().String()
 	articleID1 := uuid.New()
 	articleID2 := uuid.New()
 
 	apiSources := []MorningLetterSourceAPI{
-		{LetterID: "l1", SectionKey: "top3", ArticleID: articleID1.String(), SourceType: "recap", Position: 0},
-		{LetterID: "l1", SectionKey: "top3", ArticleID: articleID2.String(), SourceType: "overnight", Position: 1},
+		{LetterID: letterID, SectionKey: "top3", ArticleID: articleID1.String(), SourceType: "recap", Position: 0},
+		{LetterID: letterID, SectionKey: "top3", ArticleID: articleID2.String(), SourceType: "overnight", Position: 1},
 	}
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -173,7 +174,7 @@ func TestGetLetterSources_WithSources(t *testing.T) {
 
 	// Without DB repository, sources with unknown feed_id are dropped (with warn log)
 	gw := newTestGateway(t, server.URL)
-	result, err := gw.GetLetterSources(context.Background(), "l1")
+	result, err := gw.GetLetterSources(context.Background(), letterID)
 
 	require.NoError(t, err)
 	// All dropped because the article reader resolves neither id → no feed_id

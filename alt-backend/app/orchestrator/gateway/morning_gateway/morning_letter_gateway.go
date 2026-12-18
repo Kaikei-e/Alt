@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
+	"net/url"
 	"time"
 
 	"alt/domain"
@@ -27,20 +27,22 @@ type MorningLetterGateway struct {
 	recapWorkerURL string
 }
 
-// NewMorningLetterGateway panics on a nil article source — see
-// NewMorningGateway.
-func NewMorningLetterGateway(articles articleBatchReader) morning_letter_port.MorningLetterRepository {
+// NewMorningLetterGatewayWithConfig creates a MorningLetterGateway using the
+// injected HTTP client and recap-worker base URL. It panics on missing
+// dependencies — see NewMorningGatewayWithConfig.
+func NewMorningLetterGatewayWithConfig(articles articleBatchReader, httpClient *http.Client, recapWorkerURL string) morning_letter_port.MorningLetterRepository {
 	if articles == nil {
 		panic("morning_gateway: an article batch reader is required — articles moved to alt-data-hub in ADR-000954 Wave 3")
 	}
-
-	recapWorkerURL := os.Getenv("RECAP_WORKER_URL")
+	if httpClient == nil {
+		panic("morning_gateway: an HTTP client is required")
+	}
 	if recapWorkerURL == "" {
-		recapWorkerURL = "http://recap-worker:9005" //#nosec G101 -- service-discovery default, not a credential
+		panic("morning_gateway: recap-worker URL is required")
 	}
 	return &MorningLetterGateway{
 		articles:       articles,
-		httpClient:     &http.Client{Timeout: 30 * time.Second},
+		httpClient:     httpClient,
 		recapWorkerURL: recapWorkerURL,
 	}
 }
@@ -108,7 +110,11 @@ func (g *MorningLetterGateway) GetLatestLetter(ctx context.Context) (*domain.Mor
 }
 
 func (g *MorningLetterGateway) GetLetterByDate(ctx context.Context, targetDate string) (*domain.MorningLetterDocument, error) {
-	return g.fetchLetter(ctx, fmt.Sprintf("%s/v1/morning/letters/%s", g.recapWorkerURL, targetDate))
+	parsed, err := time.Parse("2006-01-02", targetDate)
+	if err != nil || parsed.Format("2006-01-02") != targetDate {
+		return nil, fmt.Errorf("invalid target_date %q: expected YYYY-MM-DD", targetDate)
+	}
+	return g.fetchLetter(ctx, fmt.Sprintf("%s/v1/morning/letters/%s", g.recapWorkerURL, url.PathEscape(targetDate)))
 }
 
 func (g *MorningLetterGateway) fetchLetter(ctx context.Context, url string) (*domain.MorningLetterDocument, error) {
@@ -140,8 +146,12 @@ func (g *MorningLetterGateway) fetchLetter(ctx context.Context, url string) (*do
 }
 
 func (g *MorningLetterGateway) GetLetterSources(ctx context.Context, letterID string) ([]*domain.MorningLetterSourceEntry, error) {
-	url := fmt.Sprintf("%s/v1/morning/letters/%s/sources", g.recapWorkerURL, letterID)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	parsed, err := uuid.Parse(letterID)
+	if err != nil || parsed.String() != letterID {
+		return nil, fmt.Errorf("invalid letter_id %q: must be a canonical UUID", letterID)
+	}
+	reqURL := fmt.Sprintf("%s/v1/morning/letters/%s/sources", g.recapWorkerURL, url.PathEscape(parsed.String()))
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create request: %w", err)
 	}

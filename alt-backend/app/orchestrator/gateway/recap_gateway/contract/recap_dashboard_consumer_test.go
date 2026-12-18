@@ -6,6 +6,7 @@ package contract
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"testing"
 
 	"alt/orchestrator/gateway/dashboard_gateway"
@@ -64,7 +65,7 @@ func TestGetJobProgressContract(t *testing.T) {
 			},
 		}).
 		ExecuteTest(t, func(config consumer.MockServerConfig) error {
-			gw := dashboard_gateway.NewDashboardGatewayWithConfig(nil, fmt.Sprintf("http://%s:%d", config.Host, config.Port))
+			gw := dashboard_gateway.NewDashboardGatewayWithConfig(&http.Client{}, fmt.Sprintf("http://%s:%d", config.Host, config.Port))
 			body, err := gw.GetJobProgress(context.Background(), userID, 3600, 50)
 			if err != nil {
 				return fmt.Errorf("GetJobProgress failed: %w", err)
@@ -98,7 +99,7 @@ func TestGetJobStatsContract(t *testing.T) {
 			},
 		}).
 		ExecuteTest(t, func(config consumer.MockServerConfig) error {
-			gw := dashboard_gateway.NewDashboardGatewayWithConfig(nil, fmt.Sprintf("http://%s:%d", config.Host, config.Port))
+			gw := dashboard_gateway.NewDashboardGatewayWithConfig(&http.Client{}, fmt.Sprintf("http://%s:%d", config.Host, config.Port))
 			body, err := gw.GetJobStats(context.Background())
 			if err != nil {
 				return fmt.Errorf("GetJobStats failed: %w", err)
@@ -136,7 +137,7 @@ func TestTriggerThreeDaysRecapContract(t *testing.T) {
 			},
 		}).
 		ExecuteTest(t, func(config consumer.MockServerConfig) error {
-			gw := dashboard_gateway.NewDashboardGatewayWithConfig(nil, fmt.Sprintf("http://%s:%d", config.Host, config.Port))
+			gw := dashboard_gateway.NewDashboardGatewayWithConfig(&http.Client{}, fmt.Sprintf("http://%s:%d", config.Host, config.Port))
 			body, status, err := gw.TriggerThreeDaysRecap(context.Background(), []byte(`{"genres":["technology"]}`))
 			if err != nil {
 				return fmt.Errorf("TriggerThreeDaysRecap failed: %w", err)
@@ -173,7 +174,7 @@ func TestTriggerTopicCardsContract(t *testing.T) {
 			},
 		}).
 		ExecuteTest(t, func(config consumer.MockServerConfig) error {
-			gw := dashboard_gateway.NewDashboardGatewayWithConfig(nil, fmt.Sprintf("http://%s:%d", config.Host, config.Port))
+			gw := dashboard_gateway.NewDashboardGatewayWithConfig(&http.Client{}, fmt.Sprintf("http://%s:%d", config.Host, config.Port))
 			body, status, err := gw.TriggerTopicCards(context.Background(), []byte(`{}`))
 			if err != nil {
 				return fmt.Errorf("TriggerTopicCards failed: %w", err)

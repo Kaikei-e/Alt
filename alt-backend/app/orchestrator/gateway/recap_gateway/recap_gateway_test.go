@@ -227,8 +227,10 @@ func newRecapGatewayWithURL(url string) *RecapGateway {
 	return NewRecapGatewayWithConfig(nil, url)
 }
 
-func TestNewRecapGateway_DefaultURLIsHTTPS9443(t *testing.T) {
-	t.Setenv("RECAP_WORKER_URL", "")
-	gw := NewRecapGateway()
+func TestNewRecapGatewayWithConfig_RequiresURL(t *testing.T) {
+	assert.Panics(t, func() {
+		NewRecapGatewayWithConfig(nil, "")
+	})
+	gw := NewRecapGatewayWithConfig(nil, "https://recap-worker:9443")
 	assert.Equal(t, "https://recap-worker:9443", gw.BaseURL())
 }

@@ -42,6 +42,12 @@ describe("proxyDashboardGet", () => {
 			{
 				request: new Request("http://localhost/api/v1/dashboard/job-progress"),
 				url: new URL("http://localhost/api/v1/dashboard/job-progress"),
+				locals: {
+					user: {
+						id: "admin-1",
+						traits: { role: "admin" },
+					} as unknown as App.Locals["user"],
+				},
 			},
 		);
 
@@ -62,7 +68,13 @@ describe("proxyDashboardGet", () => {
 		const res = await proxyDashboardGet("", "/v1/dashboard/overview", {
 			request: new Request("http://localhost/api/v1/dashboard/overview"),
 			url: new URL("http://localhost/api/v1/dashboard/overview"),
-			locals: { backendToken: "locals-jwt" },
+			locals: {
+				backendToken: "locals-jwt",
+				user: {
+					id: "admin-1",
+					traits: { role: "admin" },
+				} as unknown as App.Locals["user"],
+			},
 		});
 
 		expect(res.status).toBe(200);
@@ -96,6 +108,12 @@ describe("proxyDashboardGet", () => {
 				url: new URL(
 					"http://localhost/api/v1/dashboard/job-stats?window=3600&ignored=1",
 				),
+				locals: {
+					user: {
+						id: "admin-1",
+						traits: { role: "admin" },
+					} as unknown as App.Locals["user"],
+				},
 			},
 			{ allowedParams: ["window"] },
 		);

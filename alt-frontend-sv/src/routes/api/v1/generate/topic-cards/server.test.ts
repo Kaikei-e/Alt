@@ -184,7 +184,20 @@ describe("POST /api/v1/generate/topic-cards", () => {
 			),
 		);
 
-		const res = await POST(makeEvent({}, { csrfHeader: "expected-token" }));
+		const res = await POST(
+			makeEvent(
+				{},
+				{
+					csrfHeader: "expected-token",
+					locals: {
+						user: {
+							id: "admin-1",
+							traits: { role: "admin" },
+						} as unknown as App.Locals["user"],
+					},
+				},
+			),
+		);
 
 		expect(res.status).toBe(409);
 		const body = await res.json();
@@ -205,7 +218,20 @@ describe("POST /api/v1/generate/topic-cards", () => {
 			),
 		);
 
-		const res = await POST(makeEvent({}, { csrfHeader: "expected-token" }));
+		const res = await POST(
+			makeEvent(
+				{},
+				{
+					csrfHeader: "expected-token",
+					locals: {
+						user: {
+							id: "admin-1",
+							traits: { role: "admin" },
+						} as unknown as App.Locals["user"],
+					},
+				},
+			),
+		);
 
 		expect(res.status).toBe(503);
 		const body = await res.json();

@@ -21,11 +21,19 @@ import (
 )
 
 type stubDashboardMetricsPort struct {
-	metricsPayload  []byte
-	overviewPayload []byte
-	logsPayload     []byte
-	jobsPayload     []byte
-	err             error
+	metricsPayload     []byte
+	overviewPayload    []byte
+	logsPayload        []byte
+	jobsPayload        []byte
+	jobProgressPayload []byte
+	jobStatsPayload    []byte
+	triggerPayload     []byte
+	triggerStatus      int
+	capturedUserID     string
+	capturedWindow     int64
+	capturedLimit      int64
+	capturedBody       []byte
+	err                error
 }
 
 func (s *stubDashboardMetricsPort) GetMetrics(_ context.Context, _ string, _, _ int64) ([]byte, error) {
@@ -42,6 +50,27 @@ func (s *stubDashboardMetricsPort) GetLogs(_ context.Context, _, _ int64) ([]byt
 
 func (s *stubDashboardMetricsPort) GetJobs(_ context.Context, _, _ int64) ([]byte, error) {
 	return s.jobsPayload, s.err
+}
+
+func (s *stubDashboardMetricsPort) GetJobProgress(_ context.Context, userID string, windowSeconds, limit int64) ([]byte, error) {
+	s.capturedUserID = userID
+	s.capturedWindow = windowSeconds
+	s.capturedLimit = limit
+	return s.jobProgressPayload, s.err
+}
+
+func (s *stubDashboardMetricsPort) GetJobStats(_ context.Context) ([]byte, error) {
+	return s.jobStatsPayload, s.err
+}
+
+func (s *stubDashboardMetricsPort) TriggerThreeDaysRecap(_ context.Context, payload []byte) ([]byte, int, error) {
+	s.capturedBody = payload
+	return s.triggerPayload, s.triggerStatus, s.err
+}
+
+func (s *stubDashboardMetricsPort) TriggerTopicCards(_ context.Context, payload []byte) ([]byte, int, error) {
+	s.capturedBody = payload
+	return s.triggerPayload, s.triggerStatus, s.err
 }
 
 type stubGetRecapJobsUsecase struct {
@@ -282,4 +311,70 @@ func TestDashboardRecapProxyRoutes_AdminRegistered(t *testing.T) {
 			assert.NotEqual(t, http.StatusMethodNotAllowed, rec.Code)
 		})
 	}
+}
+
+func TestDashboardRecapProxyRoutes_AdminJobProgressUsesAuthenticatedUserID(t *testing.T) {
+	logger.InitLogger()
+	adminToken := signRESTTestToken(t, domain.UserRoleAdmin)
+	port := &stubDashboardMetricsPort{
+		jobProgressPayload: []byte(`{"recent_jobs":[]}`),
+		jobStatsPayload:    []byte(`{"total_jobs_24h":3}`),
+		triggerPayload:     []byte(`{"job_id":"33333333-4444-5555-6666-777777777777","genres":[],"status":"accepted"}`),
+		triggerStatus:      http.StatusAccepted,
+	}
+	container := &di.ApplicationComponents{
+		DashboardMetricsUsecase: dashboard_usecase.NewDashboardMetricsUsecase(port),
+	}
+
+	e := echo.New()
+	v1 := e.Group("/v1")
+	registerDashboardRoutes(v1, container, testAuthCfg())
+
+	req := httptest.NewRequestWithContext(
+		t.Context(),
+		http.MethodGet,
+		"/v1/dashboard/job-progress?user_id=99999999-8888-7777-6666-555555555555&window=3600&limit=10",
+		nil,
+	)
+	req.Header.Set("X-Alt-Backend-Token", adminToken)
+	rec := httptest.NewRecorder()
+	e.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "11111111-2222-3333-4444-555555555555", port.capturedUserID)
+	assert.Equal(t, int64(3600), port.capturedWindow)
+	assert.Equal(t, int64(10), port.capturedLimit)
+	assert.JSONEq(t, `{"recent_jobs":[]}`, rec.Body.String())
+
+	t.Run("GET /v1/dashboard/job-stats", func(t *testing.T) {
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/dashboard/job-stats", nil)
+		r.Header.Set("X-Alt-Backend-Token", adminToken)
+		w := httptest.NewRecorder()
+		e.ServeHTTP(w, r)
+
+		require.Equal(t, http.StatusOK, w.Code)
+		assert.JSONEq(t, `{"total_jobs_24h":3}`, w.Body.String())
+	})
+
+	t.Run("POST /v1/dashboard/generate/recaps/3days preserves 202", func(t *testing.T) {
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/dashboard/generate/recaps/3days", nil)
+		r.Header.Set("X-Alt-Backend-Token", adminToken)
+		w := httptest.NewRecorder()
+		e.ServeHTTP(w, r)
+
+		require.Equal(t, http.StatusAccepted, w.Code)
+		assert.JSONEq(t, `{}`, string(port.capturedBody))
+	})
+
+	t.Run("POST /v1/dashboard/generate/topic-cards preserves 409", func(t *testing.T) {
+		port.triggerStatus = http.StatusConflict
+		port.triggerPayload = []byte(`{"error":"cards job is already running"}`)
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/dashboard/generate/topic-cards", nil)
+		r.Header.Set("X-Alt-Backend-Token", adminToken)
+		w := httptest.NewRecorder()
+		e.ServeHTTP(w, r)
+
+		require.Equal(t, http.StatusConflict, w.Code)
+		assert.JSONEq(t, `{"error":"cards job is already running"}`, w.Body.String())
+	})
 }
