@@ -15,10 +15,13 @@ import (
 	"alt/domain"
 	"alt/orchestrator/driver/models"
 	"alt/orchestrator/gateway/fetch_feed_gateway"
+	"alt/orchestrator/port/trend_stats_port"
 	"alt/orchestrator/usecase/cached_feed_list_usecase"
+	"alt/orchestrator/usecase/fetch_feed_stats_usecase"
 	"alt/orchestrator/usecase/fetch_feed_tags_by_id_usecase"
 	"alt/orchestrator/usecase/fetch_feed_tags_usecase"
 	"alt/orchestrator/usecase/fetch_feed_usecase"
+	"alt/orchestrator/usecase/fetch_trend_stats_usecase"
 	"alt/utils/logger"
 
 	"github.com/google/uuid"
@@ -598,4 +601,88 @@ func TestRestHandleFetchFeedTagsByID_SetsPrivateCacheControl(t *testing.T) {
 	require.NoError(t, handler(c))
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Equal(t, "private, max-age=3600", rec.Header().Get("Cache-Control"))
+}
+
+type stubIntCountPort struct {
+	count int
+}
+
+func (s *stubIntCountPort) Execute(_ context.Context) (int, error) {
+	return s.count, nil
+}
+
+type stubTrendStatsPort struct {
+	resp *trend_stats_port.TrendDataResponse
+}
+
+func (s *stubTrendStatsPort) Execute(_ context.Context, _ string) (*trend_stats_port.TrendDataResponse, error) {
+	return s.resp, nil
+}
+
+func TestRestHandleFeedStats_SetsPrivateCacheControl(t *testing.T) {
+	logger.InitLogger()
+
+	container := &di.ApplicationComponents{
+		FeedAmountUsecase:              fetch_feed_stats_usecase.NewFeedsCountUsecase(&stubIntCountPort{count: 5}),
+		SummarizedArticlesCountUsecase: fetch_feed_stats_usecase.NewSummarizedArticlesCountUsecase(&stubIntCountPort{count: 3}),
+	}
+	cfg := &config.Config{Cache: config.CacheConfig{FeedCacheExpiry: 5 * time.Minute}}
+	handler := RestHandleFeedStats(container, cfg)
+	e := echo.New()
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/feeds/stats", nil)
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+
+	require.NoError(t, handler(c))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "private, max-age=300", rec.Header().Get("Cache-Control"))
+}
+
+func TestRestHandleDetailedFeedStats_SetsPrivateCacheControl(t *testing.T) {
+	logger.InitLogger()
+
+	container := &di.ApplicationComponents{
+		FeedAmountUsecase:                fetch_feed_stats_usecase.NewFeedsCountUsecase(&stubIntCountPort{count: 5}),
+		TotalArticlesCountUsecase:        fetch_feed_stats_usecase.NewTotalArticlesCountUsecase(&stubIntCountPort{count: 10}),
+		UnsummarizedArticlesCountUsecase: fetch_feed_stats_usecase.NewUnsummarizedArticlesCountUsecase(&stubIntCountPort{count: 2}),
+	}
+	cfg := &config.Config{Cache: config.CacheConfig{FeedCacheExpiry: 5 * time.Minute}}
+	handler := RestHandleDetailedFeedStats(container, cfg)
+	e := echo.New()
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/feeds/stats/detailed", nil)
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+
+	require.NoError(t, handler(c))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "private, max-age=300", rec.Header().Get("Cache-Control"))
+}
+
+func TestRestHandleTrendStats_SetsPrivateCacheControl(t *testing.T) {
+	logger.InitLogger()
+
+	container := &di.ApplicationComponents{
+		TrendStatsUsecase: fetch_trend_stats_usecase.NewFetchTrendStatsUsecase(&stubTrendStatsPort{
+			resp: &trend_stats_port.TrendDataResponse{
+				DataPoints: []trend_stats_port.TrendDataPoint{
+					{Timestamp: time.Date(2026, time.December, 19, 0, 0, 0, 0, time.UTC), Articles: 4, Summarized: 2, FeedActivity: 1},
+				},
+				Granularity: "hourly",
+				Window:      "24h",
+			},
+		}),
+	}
+	cfg := &config.Config{Cache: config.CacheConfig{FeedCacheExpiry: 5 * time.Minute}}
+	handler := RestHandleTrendStats(container, cfg)
+	e := echo.New()
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/feeds/stats/trends?window=24h", nil)
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+
+	require.NoError(t, handler(c))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "private, max-age=300", rec.Header().Get("Cache-Control"))
 }

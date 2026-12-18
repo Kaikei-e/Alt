@@ -92,9 +92,11 @@ type FeedPort interface {
 	// ListByFeedLinkID returns the feeds one subscription produced.
 	ListByFeedLinkID(ctx context.Context, feedLinkID uuid.UUID) ([]*domain.FeedRow, error)
 	// GetSummary returns the generated summary for the article at a URL, or
-	// nil when none has been generated. A nil userID is the unscoped lookup.
+	// nil when none has been generated. userID is required and scopes the
+	// lookup to that user's summaries.
 	GetSummary(ctx context.Context, feedURL string, userID *uuid.UUID) (*domain.FeedSummary, error)
 	// GetSummaryByArticleID is the same lookup keyed by article id.
+	// userID is required and scopes the lookup to that user's summaries.
 	GetSummaryByArticleID(ctx context.Context, articleID string, userID *uuid.UUID) (*domain.FeedSummary, error)
 	// SearchByTitle is the SQL title search, scoped to one tenant.
 	SearchByTitle(ctx context.Context, query, userID string) ([]*domain.FeedRow, error)

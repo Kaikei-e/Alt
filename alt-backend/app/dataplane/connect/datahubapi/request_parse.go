@@ -27,21 +27,6 @@ func requiredUUID(raw, field string) (uuid.UUID, error) {
 	return id, nil
 }
 
-// optionalUUID maps an empty field to nil — "no scope", a different query —
-// while still refusing a value that was sent and does not parse. Silently
-// treating a malformed user id as "unscoped" would widen a tenant-scoped read
-// into a global one.
-func optionalUUID(raw, field string) (*uuid.UUID, error) {
-	if raw == "" {
-		return nil, nil
-	}
-	id, err := uuid.Parse(raw)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("%s must be a uuid: %w", field, err))
-	}
-	return &id, nil
-}
-
 // keysetCursor enforces the all-or-nothing rule both backfill walks share.
 //
 // Accepting half a cursor would restart the walk from the beginning, and the

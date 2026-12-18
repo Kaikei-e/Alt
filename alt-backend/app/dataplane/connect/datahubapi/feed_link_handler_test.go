@@ -467,17 +467,17 @@ func TestGetRandomFeedLeavesTheFieldUnsetWhenNothingIsTagged(t *testing.T) {
 	assert.Nil(t, resp.Msg.GetFeed())
 }
 
-// An absent user_id selects the unscoped query rather than defaulting to some
-// user — the fallback these reads have always had for service-to-service
-// callers.
-func TestGetArticleSummaryByArticleIDTreatsAnAbsentUserAsUnscoped(t *testing.T) {
+// An absent user_id is refused rather than widening a tenant-scoped read into
+// a global one.
+func TestGetArticleSummaryByArticleIDRefusesAnAbsentUser(t *testing.T) {
 	h, f := newFeedHandler(feedFakes{})
 
 	_, err := h.GetArticleSummaryByArticleID(context.Background(), connect.NewRequest(&datahubv1.GetArticleSummaryByArticleIDRequest{
 		ArticleId: "6f1a2f7e-1f1e-4c2a-9a3e-5b6c7d8e9f01",
 	}))
 
-	require.NoError(t, err)
+	require.Error(t, err)
+	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 	assert.Nil(t, f.feed.gotUserPtr)
 }
 

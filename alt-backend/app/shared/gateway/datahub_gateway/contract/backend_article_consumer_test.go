@@ -116,14 +116,16 @@ func TestArchiveArticleWithoutUserContract(t *testing.T) {
 	err := mockProvider.
 		AddInteraction().
 		Given("alt-data-hub accepts article archives").
-		UponReceiving("a GetArticleByURL request from alt-backend with no signed-in user").
+		UponReceiving("a GetArticleByURL request from alt-backend with a signed-in user").
 		WithCompleteRequest(consumer.Request{
 			Method:  "POST",
 			Path:    matchers.String("/services.datahub.v1.DataHubService/GetArticleByURL"),
 			Headers: jsonHeaders(),
-			// userId omitted: the unscoped lookup is a different query, and
-			// the provider treats the empty field as the caller asking for it.
-			Body: map[string]interface{}{"url": "https://example.com/anon"},
+			// alt-backend always sends userId behind auth; unscoped reads are rejected.
+			Body: map[string]interface{}{
+				"url":    "https://example.com/anon",
+				"userId": testUserID,
+			},
 		}).
 		WithCompleteResponse(consumer.Response{
 			Status:  200,
@@ -138,7 +140,7 @@ func TestArchiveArticleWithoutUserContract(t *testing.T) {
 				return fmt.Errorf("SaveArticle with no user context must fail before the request is sent")
 			}
 
-			article, err := store.FetchArticleByURL(context.Background(), "https://example.com/anon")
+			article, err := store.FetchArticleByURL(authedContext(testUserID), "https://example.com/anon")
 			if err != nil {
 				return fmt.Errorf("FetchArticleByURL failed: %w", err)
 			}
