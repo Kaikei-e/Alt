@@ -27,6 +27,7 @@ func TestLoadConfig(t *testing.T) {
 				"INOREADER_CLIENT_ID":               "test_client_id",
 				"INOREADER_CLIENT_SECRET":           "test_client_secret",
 				"INOREADER_REFRESH_TOKEN":           "test_refresh_token",
+				"AUTH_TOKEN_MANAGER_URL":            "http://auth-token-manager:9201",
 				"INTERNAL_AUTH_TOKEN":               "test_internal_auth_token",
 				"MAX_ARTICLES_PER_REQUEST":          "50",
 				"SYNC_INTERVAL":                     "15m",
@@ -106,6 +107,7 @@ func TestLoadConfig(t *testing.T) {
 				"INOREADER_CLIENT_ID":               "test_client_id",
 				"INOREADER_CLIENT_SECRET":           "test_client_secret",
 				"INOREADER_REFRESH_TOKEN":           "test_refresh_token",
+				"AUTH_TOKEN_MANAGER_URL":            "http://auth-token-manager:9201",
 				"INTERNAL_AUTH_TOKEN":               "test_internal_auth_token",
 				// Ensure global HTTPS_PROXY doesn't override default
 				"HTTPS_PROXY": "",
@@ -129,6 +131,7 @@ func TestLoadConfig(t *testing.T) {
 				"INOREADER_CLIENT_ID":               "test_client_id",
 				"INOREADER_CLIENT_SECRET":           "test_client_secret",
 				"INOREADER_REFRESH_TOKEN":           "test_refresh_token",
+				"AUTH_TOKEN_MANAGER_URL":            "http://auth-token-manager:9201",
 				"INTERNAL_AUTH_TOKEN":               "test_internal_auth_token",
 				"MAX_ARTICLES_PER_REQUEST":          "invalid_number",
 				"OAUTH2_TOKEN_REFRESH_BUFFER":       "invalid_duration",
@@ -147,6 +150,7 @@ func TestLoadConfig(t *testing.T) {
 				"INOREADER_CLIENT_ID":               "test_client_id",
 				"INOREADER_CLIENT_SECRET":           "test_client_secret",
 				"INOREADER_REFRESH_TOKEN":           "test_refresh_token",
+				"AUTH_TOKEN_MANAGER_URL":            "http://auth-token-manager:9201",
 				"INTERNAL_AUTH_TOKEN":               "test_internal_auth_token",
 				"SYNC_INTERVAL":                     "invalid_duration",
 			},
@@ -251,8 +255,9 @@ func createValidConfig() *Config {
 			NoProxy:    "localhost,127.0.0.1",
 		},
 
-		// InternalAuthToken - required by validation
-		InternalAuthToken: "test_internal_auth_token",
+		// AuthTokenManagerURL and InternalAuthToken - required by validation
+		AuthTokenManagerURL: "http://auth-token-manager:9201",
+		InternalAuthToken:   "test_internal_auth_token",
 
 		// Rate limiting configuration
 		RateLimit: RateLimitConfig{
@@ -442,6 +447,7 @@ func TestEnhancedConfigurationManagement(t *testing.T) {
 				"INOREADER_CLIENT_ID":               "test_client_id",
 				"INOREADER_CLIENT_SECRET":           "test_client_secret",
 				"INOREADER_REFRESH_TOKEN":           "test_refresh_token",
+				"AUTH_TOKEN_MANAGER_URL":            "http://auth-token-manager:9201",
 				"INTERNAL_AUTH_TOKEN":               "test_internal_auth_token",
 				"HTTP_CLIENT_TIMEOUT":               "90s",
 				"RETRY_MAX_RETRIES":                 "5",
