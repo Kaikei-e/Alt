@@ -4,8 +4,14 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -20,6 +26,7 @@ import (
 	"knowledge-sovereign/driver/sovereign_db"
 	sovereignv1 "knowledge-sovereign/gen/proto/services/sovereign/v1"
 	sovereignv1connect "knowledge-sovereign/gen/proto/services/sovereign/v1/sovereignv1connect"
+	"knowledge-sovereign/internal/fsperm"
 )
 
 // mockAuthRepo embeds mockRepo from sovereign_handler_test.go.
@@ -1043,5 +1050,309 @@ func TestPolicyAuth_ReadingThemesAndRecapSourcesAccess(t *testing.T) {
 		_, err = client.AppendKnowledgeEvent(context.Background(), openedReq)
 		require.Error(t, err)
 		assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+	})
+}
+
+type peerCNRoundTripper struct {
+	handler http.Handler
+	peerCN  string
+}
+
+func (rt *peerCNRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	cloned := req.Clone(req.Context())
+	if rt.peerCN != "" {
+		cloned.TLS = &tls.ConnectionState{
+			PeerCertificates: []*x509.Certificate{
+				{Subject: pkix.Name{CommonName: rt.peerCN}},
+			},
+		}
+	}
+	rec := httptest.NewRecorder()
+	rt.handler.ServeHTTP(rec, cloned)
+	return rec.Result(), nil
+}
+
+func loadProductionPolicyWithoutTokensForTest(t *testing.T, tokensByName map[string]string) *config.AuthPolicy {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("..", "..", "config", "event-auth-policy.json"))
+	require.NoError(t, err)
+
+	var doc map[string]any
+	require.NoError(t, json.Unmarshal(raw, &doc))
+	services, ok := doc["services"].([]any)
+	require.True(t, ok)
+	for _, entry := range services {
+		svc := entry.(map[string]any)
+		delete(svc, "token_file")
+		if tok, exists := tokensByName[svc["name"].(string)]; exists {
+			svc["token"] = tok
+		}
+	}
+
+	out, err := json.Marshal(doc)
+	require.NoError(t, err)
+	tmpPath := filepath.Join(t.TempDir(), "policy.json")
+	require.NoError(t, os.WriteFile(tmpPath, out, fsperm.SecretFile))
+
+	pol, err := config.LoadPolicyFile(tmpPath)
+	require.NoError(t, err)
+	return pol
+}
+
+func TestPolicyAuth_PeerCNAndStage3aExemptions(t *testing.T) {
+	const (
+		backendToken = "backend-stage3a-secret-token-24-chars"
+		recapToken   = "recap-stage3a-secret-token-24-chars!!"
+		jwtIssuer    = "auth-hub"
+		jwtAudience  = "alt-backend"
+	)
+
+	pubKey, jwtSigningKey, err := ed25519.GenerateKey(rand.Reader)
+	require.NoError(t, err)
+
+	pol := loadProductionPolicyWithoutTokensForTest(
+		t,
+		map[string]string{
+			"alt-backend":  backendToken,
+			"recap-worker": recapToken,
+		},
+	)
+
+	verifier := &config.LocalUserJWTVerifier{
+		PublicKey: pubKey,
+		Issuer:    jwtIssuer,
+		Audience:  jwtAudience,
+	}
+
+	repo := &mockAuthRepo{}
+	h := NewSovereignHandler(repo)
+	mux := http.NewServeMux()
+	interceptor := NewPolicyAuthInterceptor(pol, verifier, true)
+	path, rpcHandler := sovereignv1connect.NewKnowledgeSovereignServiceHandler(h, connect.WithInterceptors(interceptor))
+	mux.Handle(path, rpcHandler)
+
+	mtlsHandler := NewPeerIdentityMiddleware([]string{
+		"alt-backend",
+		"alt-data-hub",
+		"alt-harvester",
+		"rag-orchestrator",
+		"recap-worker",
+	}).Require(mux)
+
+	mtlsClientFor := func(cn string) sovereignv1connect.KnowledgeSovereignServiceClient {
+		return sovereignv1connect.NewKnowledgeSovereignServiceClient(
+			&http.Client{Transport: &peerCNRoundTripper{handler: mtlsHandler, peerCN: cn}},
+			"https://knowledge-sovereign.local",
+		)
+	}
+	plainClient := sovereignv1connect.NewKnowledgeSovereignServiceClient(
+		&http.Client{Transport: &peerCNRoundTripper{handler: mux}},
+		"http://knowledge-sovereign.local",
+	)
+
+	userID := uuid.NewString()
+	tenantID := uuid.NewString()
+	validJWT := createTestBackendToken(t, jwtSigningKey, userID, tenantID, jwtIssuer, jwtAudience, time.Hour)
+	now := time.Now().UTC()
+
+	t.Run("peer-CN auth succeeds without Authorization", func(t *testing.T) {
+		recapClient := mtlsClientFor("recap-worker")
+		appendReq := connect.NewRequest(&sovereignv1.AppendKnowledgeEventRequest{
+			Event: &sovereignv1.KnowledgeEvent{
+				EventId:    uuid.NewString(),
+				TenantId:   tenantID,
+				UserId:     userID,
+				EventType:  "recap.topic_snapshotted.v1",
+				DedupeKey:  "recap.topic_snapshotted.v1:" + uuid.NewString(),
+				Payload:    []byte("{}"),
+				OccurredAt: timestamppb.New(now),
+			},
+		})
+		resp, err := recapClient.AppendKnowledgeEvent(context.Background(), appendReq)
+		require.NoError(t, err)
+		assert.Equal(t, int64(100), resp.Msg.GetEventSeq())
+
+		harvesterClient := mtlsClientFor("alt-harvester")
+		_, err = harvesterClient.ListDistinctUserIDs(context.Background(), connect.NewRequest(&sovereignv1.ListDistinctUserIDsRequest{}))
+		require.NoError(t, err)
+
+		backendClient := mtlsClientFor("alt-backend")
+		readReq := connect.NewRequest(&sovereignv1.GetTrailFootprintsRequest{UserId: userID})
+		readReq.Header().Set("X-Alt-Backend-Token", validJWT)
+		_, err = backendClient.GetTrailFootprints(context.Background(), readReq)
+		require.NoError(t, err)
+	})
+
+	t.Run("verified CN wins over Bearer token for different principal", func(t *testing.T) {
+		backendClient := mtlsClientFor("alt-backend")
+
+		recapEventReq := connect.NewRequest(&sovereignv1.AppendKnowledgeEventRequest{
+			Event: &sovereignv1.KnowledgeEvent{
+				EventId:    uuid.NewString(),
+				TenantId:   tenantID,
+				UserId:     userID,
+				EventType:  "recap.topic_snapshotted.v1",
+				DedupeKey:  "recap.topic_snapshotted.v1:" + uuid.NewString(),
+				Payload:    []byte("{}"),
+				OccurredAt: timestamppb.New(now),
+			},
+		})
+		recapEventReq.Header().Set("Authorization", "Bearer "+recapToken)
+		_, err := backendClient.AppendKnowledgeEvent(context.Background(), recapEventReq)
+		require.Error(t, err)
+		assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+
+		opReq := connect.NewRequest(&sovereignv1.GetActiveProjectionVersionRequest{})
+		opReq.Header().Set("Authorization", "Bearer "+recapToken)
+		_, err = backendClient.GetActiveProjectionVersion(context.Background(), opReq)
+		require.NoError(t, err)
+	})
+
+	t.Run("alt-backend CN may call all 14 operator RPCs and ArticleUrlBackfilled without JWT", func(t *testing.T) {
+		backendClient := mtlsClientFor("alt-backend")
+		runID := uuid.NewString()
+		auditID := uuid.NewString()
+		jobID := uuid.NewString()
+
+		_, err := backendClient.GetActiveProjectionVersion(context.Background(), connect.NewRequest(&sovereignv1.GetActiveProjectionVersionRequest{}))
+		require.NoError(t, err)
+		_, err = backendClient.GetProjectionCheckpoint(context.Background(), connect.NewRequest(&sovereignv1.GetProjectionCheckpointRequest{ProjectorName: "home"}))
+		require.NoError(t, err)
+		_, err = backendClient.GetProjectionFreshness(context.Background(), connect.NewRequest(&sovereignv1.GetProjectionFreshnessRequest{ProjectorName: "home"}))
+		require.NoError(t, err)
+		_, err = backendClient.ListBackfillJobs(context.Background(), connect.NewRequest(&sovereignv1.ListBackfillJobsRequest{}))
+		require.NoError(t, err)
+		_, err = backendClient.GetProjectionLag(context.Background(), connect.NewRequest(&sovereignv1.GetProjectionLagRequest{}))
+		require.NoError(t, err)
+		_, err = backendClient.CreateProjectionAudit(context.Background(), connect.NewRequest(&sovereignv1.CreateProjectionAuditRequest{
+			Audit: &sovereignv1.ProjectionAudit{AuditId: auditID, ProjectionName: "home"},
+		}))
+		require.NoError(t, err)
+		_, err = backendClient.GetReprojectRun(context.Background(), connect.NewRequest(&sovereignv1.GetReprojectRunRequest{RunId: runID}))
+		require.NoError(t, err)
+		_, err = backendClient.ListReprojectRuns(context.Background(), connect.NewRequest(&sovereignv1.ListReprojectRunsRequest{Limit: 10}))
+		require.NoError(t, err)
+		_, err = backendClient.CompareProjections(context.Background(), connect.NewRequest(&sovereignv1.CompareProjectionsRequest{FromVersion: "1", ToVersion: "2"}))
+		require.NoError(t, err)
+		_, err = backendClient.UpdateReprojectRun(context.Background(), connect.NewRequest(&sovereignv1.UpdateReprojectRunRequest{
+			Run: &sovereignv1.ReprojectRun{ReprojectRunId: runID, ProjectionName: "home"},
+		}))
+		require.NoError(t, err)
+		_, err = backendClient.ActivateProjectionVersion(context.Background(), connect.NewRequest(&sovereignv1.ActivateProjectionVersionRequest{Version: 2}))
+		require.NoError(t, err)
+		_, err = backendClient.UpdateProjectionCheckpoint(context.Background(), connect.NewRequest(&sovereignv1.UpdateProjectionCheckpointRequest{ProjectorName: "home", LastEventSeq: 42}))
+		require.NoError(t, err)
+		_, err = backendClient.GetBackfillJob(context.Background(), connect.NewRequest(&sovereignv1.GetBackfillJobRequest{JobId: jobID}))
+		require.NoError(t, err)
+		_, err = backendClient.UpdateBackfillJob(context.Background(), connect.NewRequest(&sovereignv1.UpdateBackfillJobRequest{
+			Job: &sovereignv1.BackfillJob{JobId: jobID, Status: "running"},
+		}))
+		require.NoError(t, err)
+
+		backfillReq := connect.NewRequest(&sovereignv1.AppendKnowledgeEventRequest{
+			Event: &sovereignv1.KnowledgeEvent{
+				EventId:    uuid.NewString(),
+				TenantId:   tenantID,
+				UserId:     userID,
+				EventType:  "ArticleUrlBackfilled",
+				DedupeKey:  "ArticleUrlBackfilled:" + uuid.NewString(),
+				Payload:    []byte("{}"),
+				OccurredAt: timestamppb.New(now),
+			},
+		})
+		resp, err := backendClient.AppendKnowledgeEvent(context.Background(), backfillReq)
+		require.NoError(t, err)
+		assert.Equal(t, int64(100), resp.Msg.GetEventSeq())
+	})
+
+	t.Run("user events and user reads without X-Alt-Backend-Token are rejected", func(t *testing.T) {
+		backendClient := mtlsClientFor("alt-backend")
+
+		_, err := backendClient.GetTrailFootprints(context.Background(), connect.NewRequest(&sovereignv1.GetTrailFootprintsRequest{UserId: userID}))
+		require.Error(t, err)
+		assert.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
+
+		_, err = backendClient.GetKnowledgeHomeItems(context.Background(), connect.NewRequest(&sovereignv1.GetKnowledgeHomeItemsRequest{UserId: userID}))
+		require.Error(t, err)
+		assert.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
+
+		_, err = backendClient.ListReadingThemes(context.Background(), connect.NewRequest(&sovereignv1.ListReadingThemesRequest{UserId: userID}))
+		require.Error(t, err)
+		assert.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
+
+		_, err = backendClient.AppendKnowledgeEvent(context.Background(), connect.NewRequest(&sovereignv1.AppendKnowledgeEventRequest{
+			Event: &sovereignv1.KnowledgeEvent{
+				EventId:    uuid.NewString(),
+				TenantId:   tenantID,
+				UserId:     userID,
+				EventType:  "HomeItemOpened",
+				DedupeKey:  "HomeItemOpened:" + uuid.NewString(),
+				Payload:    []byte("{}"),
+				OccurredAt: timestamppb.New(now),
+			},
+		}))
+		require.Error(t, err)
+		assert.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
+
+		_, err = backendClient.AppendKnowledgeUserEvent(context.Background(), connect.NewRequest(&sovereignv1.AppendKnowledgeUserEventRequest{
+			Event: &sovereignv1.KnowledgeUserEvent{
+				UserEventId: uuid.NewString(),
+				OccurredAt:  timestamppb.New(now),
+				UserId:      userID,
+				TenantId:    tenantID,
+				EventType:   "open",
+				ItemKey:     "article:1",
+				DedupeKey:   "open:" + uuid.NewString(),
+				Payload:     []byte("{}"),
+			},
+		}))
+		require.Error(t, err)
+		assert.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
+
+		_, err = backendClient.AppendKnowledgeUserEvent(context.Background(), connect.NewRequest(&sovereignv1.AppendKnowledgeUserEventRequest{
+			Event: &sovereignv1.KnowledgeUserEvent{
+				UserEventId: uuid.NewString(),
+				OccurredAt:  timestamppb.New(now),
+				UserId:      userID,
+				TenantId:    tenantID,
+				EventType:   "ArticleUrlBackfilled",
+				ItemKey:     "article:1",
+				DedupeKey:   "backfill-user-evt:" + uuid.NewString(),
+				Payload:     []byte("{}"),
+			},
+		}))
+		require.Error(t, err)
+		assert.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
+	})
+
+	t.Run("spoofed X-Alt-Peer-Identity on plaintext is ignored", func(t *testing.T) {
+		spoofOnly := connect.NewRequest(&sovereignv1.GetActiveProjectionVersionRequest{})
+		spoofOnly.Header().Set(PeerIdentityHeader, "alt-backend")
+		_, err := plainClient.GetActiveProjectionVersion(context.Background(), spoofOnly)
+		require.Error(t, err)
+		assert.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
+
+		spoofWithRecapBearer := connect.NewRequest(&sovereignv1.GetActiveProjectionVersionRequest{})
+		spoofWithRecapBearer.Header().Set(PeerIdentityHeader, "alt-backend")
+		spoofWithRecapBearer.Header().Set("Authorization", "Bearer "+recapToken)
+		_, err = plainClient.GetActiveProjectionVersion(context.Background(), spoofWithRecapBearer)
+		require.Error(t, err)
+		assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+
+		plainFallback := connect.NewRequest(&sovereignv1.AppendKnowledgeEventRequest{
+			Event: &sovereignv1.KnowledgeEvent{
+				EventId:    uuid.NewString(),
+				TenantId:   tenantID,
+				UserId:     userID,
+				EventType:  "recap.topic_snapshotted.v1",
+				DedupeKey:  "recap.topic_snapshotted.v1:" + uuid.NewString(),
+				Payload:    []byte("{}"),
+				OccurredAt: timestamppb.New(now),
+			},
+		})
+		plainFallback.Header().Set(PeerIdentityHeader, "alt-backend")
+		plainFallback.Header().Set("Authorization", "Bearer "+recapToken)
+		_, err = plainClient.AppendKnowledgeEvent(context.Background(), plainFallback)
+		require.NoError(t, err)
 	})
 }
