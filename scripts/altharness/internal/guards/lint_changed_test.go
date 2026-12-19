@@ -46,6 +46,7 @@ func TestRunLintChanged_ProvenToFailOnUnusedTestHelper(t *testing.T) {
 	}
 	runGitInTest(t, repo, "add", ".golangci.yml", "svc/app/go.mod", "svc/app/pkg/pkg.go")
 	runGitInTest(t, repo, "commit", "-m", "init go module")
+	runGitInTest(t, repo, "branch", "main")
 
 	t.Setenv("ALT_HARNESS_REPO_ROOT", repo)
 	t.Setenv("ALT_ACTIVE_PACKET", "")
@@ -255,6 +256,7 @@ export const b = 2;
 
 	runGitInTest(t, repo, "add", "alt-frontend-sv/package.json", "alt-frontend-sv/bun.lock", "alt-frontend-sv/tests/e2e/legacy.spec.ts", "scripts/lint/ratchet/suppressions.toml")
 	runGitInTest(t, repo, "commit", "-m", "init frontend with biome-ignore baseline")
+	runGitInTest(t, repo, "branch", "main")
 
 	t.Setenv("ALT_HARNESS_REPO_ROOT", repo)
 	t.Setenv("ALT_ACTIVE_PACKET", "")
@@ -344,5 +346,528 @@ func TestFilterBuildableGoPackages_FallsBackToAllPackagesWhenGoListFails(t *test
 	kept, skipped := filterBuildableGoPackages(context.Background(), dir, []string{"./a", "./b"})
 	if len(kept) != 2 || len(skipped) != 0 {
 		t.Fatalf("kept=%v skipped=%v, want all kept", kept, skipped)
+	}
+}
+
+func makeToolBinDir(t *testing.T, tools ...string) string {
+	t.Helper()
+	binDir := t.TempDir()
+	for _, name := range tools {
+		p, err := exec.LookPath(name)
+		if err != nil {
+			t.Fatalf("required test tool %q not found: %v", name, err)
+		}
+		if err := os.Symlink(p, filepath.Join(binDir, name)); err != nil {
+			t.Fatalf("symlink %s: %v", name, err)
+		}
+	}
+	return binDir
+}
+
+func writeStubBin(t *testing.T, dir, name, body string) string {
+	t.Helper()
+	p := filepath.Join(dir, name)
+	if err := fsperm.WriteExecutable(p, []byte("#!/bin/sh\n"+body+"\n")); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func isolateToolEnv(t *testing.T, binDir string) {
+	t.Helper()
+	emptyHome := t.TempDir()
+	t.Setenv("HOME", emptyHome)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(emptyHome, ".cache"))
+	t.Setenv("PATH", binDir)
+	t.Setenv("ALT_HARNESS_BASE", "")
+	t.Setenv("ALT_ACTIVE_PACKET", "")
+}
+
+func initRepoWithMain(t *testing.T) string {
+	t.Helper()
+	repo := t.TempDir()
+	runGitInTest(t, repo, "init", "-b", "main")
+	runGitInTest(t, repo, "config", "user.email", "test@example.com")
+	runGitInTest(t, repo, "config", "user.name", "Test")
+	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("init\n"), fsperm.File); err != nil {
+		t.Fatal(err)
+	}
+	runGitInTest(t, repo, "add", "README.md")
+	runGitInTest(t, repo, "commit", "-m", "initial commit")
+	return repo
+}
+
+func TestRunLintChanged_ScopeUnionCommittedAndWorkingTree(t *testing.T) {
+	repo := initRepoWithMain(t)
+	pyRoot := filepath.Join(repo, "svc-py", "app")
+	if err := os.MkdirAll(filepath.Join(pyRoot, ".venv"), fsperm.Dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pyRoot, "pyproject.toml"), []byte("[project]\nname='svc'\n"), fsperm.File); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pyRoot, "base.py"), []byte("x = 1\n"), fsperm.File); err != nil {
+		t.Fatal(err)
+	}
+	runGitInTest(t, repo, "add", ".")
+	runGitInTest(t, repo, "commit", "-m", "add python project on main")
+	runGitInTest(t, repo, "checkout", "-b", "feat/scope-test")
+
+	if err := os.WriteFile(filepath.Join(pyRoot, "committed.py"), []byte("y = 2\n"), fsperm.File); err != nil {
+		t.Fatal(err)
+	}
+	runGitInTest(t, repo, "add", "svc-py/app/committed.py")
+	runGitInTest(t, repo, "commit", "-m", "commit python file on branch")
+
+	binDir := makeToolBinDir(t, "git")
+	uvLog := filepath.Join(t.TempDir(), "uv.log")
+	writeStubBin(t, binDir, "uv", `printf '%s\n' "$*" >> "`+uvLog+`"`)
+	isolateToolEnv(t, binDir)
+	t.Setenv("ALT_HARNESS_REPO_ROOT", repo)
+
+	var stdout, stderr bytes.Buffer
+	if rc := RunLintChanged(context.Background(), []string{"--root", repo}, &stdout, &stderr); rc != 0 {
+		t.Fatalf("expected clean stub pass on committed change, rc=%d err=%q", rc, stderr.String())
+	}
+	logBytes, err := os.ReadFile(uvLog)
+	if err != nil {
+		t.Fatalf("expected uv to inspect committed branch file: %v", err)
+	}
+	if !strings.Contains(string(logBytes), "committed.py") {
+		t.Fatalf("expected committed.py in uv args, got:\n%s", string(logBytes))
+	}
+
+	if err := os.WriteFile(filepath.Join(pyRoot, "untracked.py"), []byte("z = 3\n"), fsperm.File); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Remove(uvLog)
+	stdout.Reset()
+	stderr.Reset()
+	if rc := RunLintChanged(context.Background(), []string{"--root", repo}, &stdout, &stderr); rc != 0 {
+		t.Fatalf("expected clean stub pass on union, rc=%d err=%q", rc, stderr.String())
+	}
+	logBytes, err = os.ReadFile(uvLog)
+	if err != nil {
+		t.Fatalf("expected uv to inspect union files: %v", err)
+	}
+	logText := string(logBytes)
+	if !strings.Contains(logText, "committed.py") || !strings.Contains(logText, "untracked.py") {
+		t.Fatalf("expected both committed.py and untracked.py in union, got:\n%s", logText)
+	}
+}
+
+func TestRunLintChanged_BaseResolutionOrderAndMissingBaseBlocked(t *testing.T) {
+	repo := initRepoWithMain(t)
+	pyRoot := filepath.Join(repo, "svc", "app")
+	if err := os.MkdirAll(filepath.Join(pyRoot, ".venv"), fsperm.Dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pyRoot, "pyproject.toml"), []byte("[project]\nname='svc'\n"), fsperm.File); err != nil {
+		t.Fatal(err)
+	}
+	runGitInTest(t, repo, "add", ".")
+	runGitInTest(t, repo, "commit", "-m", "base on main")
+
+	runGitInTest(t, repo, "checkout", "-b", "feat/base-order")
+	if err := os.WriteFile(filepath.Join(pyRoot, "only_from_main.py"), []byte("a = 1\n"), fsperm.File); err != nil {
+		t.Fatal(err)
+	}
+	runGitInTest(t, repo, "add", ".")
+	runGitInTest(t, repo, "commit", "-m", "commit 1")
+	runGitInTest(t, repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+	runGitInTest(t, repo, "branch", "custom-base", "HEAD")
+
+	if err := os.WriteFile(filepath.Join(pyRoot, "after_origin.py"), []byte("b = 2\n"), fsperm.File); err != nil {
+		t.Fatal(err)
+	}
+	runGitInTest(t, repo, "add", ".")
+	runGitInTest(t, repo, "commit", "-m", "commit 2")
+	runGitInTest(t, repo, "branch", "-f", "custom-base", "HEAD")
+
+	if err := os.WriteFile(filepath.Join(pyRoot, "after_custom.py"), []byte("c = 3\n"), fsperm.File); err != nil {
+		t.Fatal(err)
+	}
+	runGitInTest(t, repo, "add", ".")
+	runGitInTest(t, repo, "commit", "-m", "commit 3")
+
+	binDir := makeToolBinDir(t, "git")
+	uvLog := filepath.Join(t.TempDir(), "uv.log")
+	writeStubBin(t, binDir, "uv", `printf '%s\n' "$*" >> "`+uvLog+`"`)
+	isolateToolEnv(t, binDir)
+	t.Setenv("ALT_HARNESS_REPO_ROOT", repo)
+
+	// 1. ALT_HARNESS_BASE takes precedence over origin/main and main.
+	t.Setenv("ALT_HARNESS_BASE", "custom-base")
+	var stdout, stderr bytes.Buffer
+	if rc := RunLintChanged(context.Background(), []string{"--root", repo}, &stdout, &stderr); rc != 0 {
+		t.Fatalf("ALT_HARNESS_BASE run failed: rc=%d err=%q", rc, stderr.String())
+	}
+	got, _ := os.ReadFile(uvLog)
+	if !strings.Contains(string(got), "after_custom.py") || strings.Contains(string(got), "after_origin.py") {
+		t.Fatalf("ALT_HARNESS_BASE should only include after_custom.py, got:\n%s", string(got))
+	}
+
+	// 2. Without ALT_HARNESS_BASE, origin/main takes precedence over main.
+	t.Setenv("ALT_HARNESS_BASE", "")
+	_ = os.Remove(uvLog)
+	stdout.Reset()
+	stderr.Reset()
+	if rc := RunLintChanged(context.Background(), []string{"--root", repo}, &stdout, &stderr); rc != 0 {
+		t.Fatalf("origin/main run failed: rc=%d err=%q", rc, stderr.String())
+	}
+	got, _ = os.ReadFile(uvLog)
+	if !strings.Contains(string(got), "after_origin.py") || strings.Contains(string(got), "only_from_main.py") {
+		t.Fatalf("origin/main should exclude only_from_main.py, got:\n%s", string(got))
+	}
+
+	// 3. No ALT_HARNESS_BASE, no origin/main, no main -> BLOCKED.
+	noBaseRepo := initTestGitRepo(t)
+	if err := os.WriteFile(filepath.Join(noBaseRepo, "README.md"), []byte("x\n"), fsperm.File); err != nil {
+		t.Fatal(err)
+	}
+	runGitInTest(t, noBaseRepo, "add", "README.md")
+	runGitInTest(t, noBaseRepo, "commit", "-m", "only feat branch")
+	stdout.Reset()
+	stderr.Reset()
+	rc := RunLintChangedWithStdin(context.Background(), []string{"--hook", "--root", noBaseRepo}, strings.NewReader(`{"stop_hook_active":false}`), &stdout, &stderr)
+	if rc != 2 || !strings.Contains(stderr.String(), "BLOCKED") {
+		t.Fatalf("unresolvable base must exit 2 with BLOCKED, got rc=%d err=%q", rc, stderr.String())
+	}
+}
+
+func TestRunLintChanged_ExclusionsPreservedForCommittedAndDirty(t *testing.T) {
+	repo := initRepoWithMain(t)
+	runGitInTest(t, repo, "checkout", "-b", "feat/exclusions")
+
+	if err := os.MkdirAll(filepath.Join(repo, "stopped-using-k8s"), fsperm.Dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(repo, "svc", "gen"), fsperm.Dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "svc", "go.mod"), []byte("module example.com/svc\n\ngo 1.24.0\n"), fsperm.File); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "stopped-using-k8s", "old.py"), []byte("x=1\n"), fsperm.File); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "svc", "gen", "a.pb.go"), []byte("package gen\n"), fsperm.File); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "svc", "deleted.go"), []byte("package svc\n"), fsperm.File); err != nil {
+		t.Fatal(err)
+	}
+	runGitInTest(t, repo, "add", ".")
+	runGitInTest(t, repo, "commit", "-m", "add excluded files")
+	if err := os.Remove(filepath.Join(repo, "svc", "deleted.go")); err != nil {
+		t.Fatal(err)
+	}
+
+	binDir := makeToolBinDir(t, "git")
+	isolateToolEnv(t, binDir)
+	t.Setenv("ALT_HARNESS_REPO_ROOT", repo)
+
+	var stdout, stderr bytes.Buffer
+	if rc := RunLintChanged(context.Background(), []string{"--root", repo}, &stdout, &stderr); rc != 0 {
+		t.Fatalf("excluded-only changes must pass without linters installed, got rc=%d err=%q", rc, stderr.String())
+	}
+}
+
+func TestRunLintChanged_FailClosedMissingToolsAndLoopGuard(t *testing.T) {
+	t.Run("missing git", func(t *testing.T) {
+		repo := initRepoWithMain(t)
+		isolateToolEnv(t, t.TempDir())
+		var stdout, stderr bytes.Buffer
+		rc := RunLintChangedWithStdin(context.Background(), []string{"--hook", "--root", repo}, strings.NewReader(`{"stop_hook_active":false}`), &stdout, &stderr)
+		if rc != 2 || !strings.Contains(stderr.String(), "BLOCKED") || !strings.Contains(stderr.String(), "git") {
+			t.Fatalf("missing git must block with exit 2, got rc=%d err=%q", rc, stderr.String())
+		}
+	})
+
+	t.Run("missing repo root", func(t *testing.T) {
+		notRepo := t.TempDir()
+		binDir := makeToolBinDir(t, "git")
+		isolateToolEnv(t, binDir)
+		var stdout, stderr bytes.Buffer
+		rc := RunLintChangedWithStdin(context.Background(), []string{"--hook", "--root", notRepo}, strings.NewReader(`{"stop_hook_active":false}`), &stdout, &stderr)
+		if rc != 2 || !strings.Contains(stderr.String(), "BLOCKED") {
+			t.Fatalf("non-git root must block with exit 2, got rc=%d err=%q", rc, stderr.String())
+		}
+	})
+
+	t.Run("missing uv", func(t *testing.T) {
+		repo := initRepoWithMain(t)
+		pyRoot := filepath.Join(repo, "py-svc", "app")
+		if err := os.MkdirAll(filepath.Join(pyRoot, ".venv"), fsperm.Dir); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(pyRoot, "pyproject.toml"), []byte("[project]\nname='p'\n"), fsperm.File); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(pyRoot, "main.py"), []byte("x = 1\n"), fsperm.File); err != nil {
+			t.Fatal(err)
+		}
+		binDir := makeToolBinDir(t, "git")
+		isolateToolEnv(t, binDir)
+		var stdout, stderr bytes.Buffer
+		rc := RunLintChangedWithStdin(context.Background(), []string{"--hook", "--root", repo}, strings.NewReader(`{"stop_hook_active":false}`), &stdout, &stderr)
+		if rc != 2 || !strings.Contains(stderr.String(), "BLOCKED") || !strings.Contains(stderr.String(), "uv") {
+			t.Fatalf("missing uv must block with exit 2, got rc=%d err=%q", rc, stderr.String())
+		}
+	})
+
+	t.Run("missing venv suggests uv sync --frozen", func(t *testing.T) {
+		repo := initRepoWithMain(t)
+		pyRoot := filepath.Join(repo, "py-svc", "app")
+		if err := os.MkdirAll(pyRoot, fsperm.Dir); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(pyRoot, "pyproject.toml"), []byte("[project]\nname='p'\n"), fsperm.File); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(pyRoot, "main.py"), []byte("x = 1\n"), fsperm.File); err != nil {
+			t.Fatal(err)
+		}
+		binDir := makeToolBinDir(t, "git")
+		writeStubBin(t, binDir, "uv", `exit 0`)
+		isolateToolEnv(t, binDir)
+		var stdout, stderr bytes.Buffer
+		rc := RunLintChangedWithStdin(context.Background(), []string{"--hook", "--root", repo}, strings.NewReader(`{"stop_hook_active":false}`), &stdout, &stderr)
+		errText := stderr.String()
+		if rc != 2 || !strings.Contains(errText, "BLOCKED") || !strings.Contains(errText, ".venv") || !strings.Contains(errText, "uv sync --frozen") || !strings.Contains(errText, "py-svc/app") {
+			t.Fatalf("missing .venv must block with uv sync --frozen fix, got rc=%d err=%q", rc, errText)
+		}
+	})
+
+	t.Run("uv run --no-sync ruff failure suggests uv sync --frozen", func(t *testing.T) {
+		repo := initRepoWithMain(t)
+		pyRoot := filepath.Join(repo, "py-svc", "app")
+		if err := os.MkdirAll(filepath.Join(pyRoot, ".venv"), fsperm.Dir); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(pyRoot, "pyproject.toml"), []byte("[project]\nname='p'\n"), fsperm.File); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(pyRoot, "main.py"), []byte("x = 1\n"), fsperm.File); err != nil {
+			t.Fatal(err)
+		}
+		binDir := makeToolBinDir(t, "git")
+		writeStubBin(t, binDir, "uv", `echo "error: Failed to spawn: ruff" >&2; exit 2`)
+		isolateToolEnv(t, binDir)
+		var stdout, stderr bytes.Buffer
+		rc := RunLintChangedWithStdin(context.Background(), []string{"--hook", "--root", repo}, strings.NewReader(`{"stop_hook_active":false}`), &stdout, &stderr)
+		errText := stderr.String()
+		if rc != 2 || !strings.Contains(errText, "BLOCKED") || !strings.Contains(errText, "ruff") || !strings.Contains(errText, "uv sync --frozen") || !strings.Contains(errText, "py-svc/app") {
+			t.Fatalf("broken uv run --no-sync must block with uv sync --frozen fix, got rc=%d err=%q", rc, errText)
+		}
+	})
+
+	t.Run("missing golangci-lint in scripts/altharness", func(t *testing.T) {
+		repo := initRepoWithMain(t)
+		modDir := filepath.Join(repo, "scripts", "altharness")
+		if err := os.MkdirAll(modDir, fsperm.Dir); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(modDir, "go.mod"), []byte("module example.com/ah\n\ngo 1.24.0\n"), fsperm.File); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(modDir, "main.go"), []byte("package main\n\nfunc main() {}\n"), fsperm.File); err != nil {
+			t.Fatal(err)
+		}
+		binDir := makeToolBinDir(t, "git")
+		writeStubBin(t, binDir, "go", `exit 0`)
+		isolateToolEnv(t, binDir)
+		var stdout, stderr bytes.Buffer
+		rc := RunLintChangedWithStdin(context.Background(), []string{"--hook", "--root", repo}, strings.NewReader(`{"stop_hook_active":false}`), &stdout, &stderr)
+		errText := stderr.String()
+		if rc != 2 || !strings.Contains(errText, "BLOCKED") || !strings.Contains(errText, "golangci-lint") {
+			t.Fatalf("missing golangci-lint in scripts/altharness must block, got rc=%d err=%q", rc, errText)
+		}
+	})
+
+	t.Run("missing biome in biome-configured TS project", func(t *testing.T) {
+		repo := initRepoWithMain(t)
+		tsRoot := filepath.Join(repo, "alt-frontend-sv")
+		if err := os.MkdirAll(filepath.Join(tsRoot, "src"), fsperm.Dir); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(tsRoot, "package.json"), []byte("{}\n"), fsperm.File); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(tsRoot, "biome.json"), []byte("{}\n"), fsperm.File); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(tsRoot, "src", "app.ts"), []byte("export const x = 1;\n"), fsperm.File); err != nil {
+			t.Fatal(err)
+		}
+		binDir := makeToolBinDir(t, "git")
+		isolateToolEnv(t, binDir)
+		var stdout, stderr bytes.Buffer
+		rc := RunLintChangedWithStdin(context.Background(), []string{"--hook", "--root", repo}, strings.NewReader(`{"stop_hook_active":false}`), &stdout, &stderr)
+		errText := stderr.String()
+		if rc != 2 || !strings.Contains(errText, "BLOCKED") || !strings.Contains(errText, "biome") {
+			t.Fatalf("missing biome must block with exit 2, got rc=%d err=%q", rc, errText)
+		}
+	})
+
+	t.Run("loop guard allows stop while still reporting BLOCKED list", func(t *testing.T) {
+		repo := initRepoWithMain(t)
+		tsRoot := filepath.Join(repo, "alt-frontend-sv")
+		if err := os.MkdirAll(filepath.Join(tsRoot, "src"), fsperm.Dir); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(tsRoot, "package.json"), []byte("{}\n"), fsperm.File); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(tsRoot, "biome.json"), []byte("{}\n"), fsperm.File); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(tsRoot, "src", "app.ts"), []byte("export const x = 1;\n"), fsperm.File); err != nil {
+			t.Fatal(err)
+		}
+		binDir := makeToolBinDir(t, "git")
+		isolateToolEnv(t, binDir)
+
+		var stdout, stderr bytes.Buffer
+		rc := RunLintChangedWithStdin(context.Background(), []string{"--hook", "--root", repo}, strings.NewReader(`{"stop_hook_active":true}`), &stdout, &stderr)
+		if rc != 0 {
+			t.Fatalf("stop_hook_active=true must allow stop (exit 0), got rc=%d", rc)
+		}
+		if !strings.Contains(stderr.String(), "BLOCKED") || !strings.Contains(stderr.String(), "biome") {
+			t.Fatalf("stop_hook_active=true must still print BLOCKED list to stderr, got %q", stderr.String())
+		}
+
+		origLayers, origDocdag, origLint := agyRunLayersFn, agyRunDocdagValidateFn, agyRunChangedLintFn
+		t.Cleanup(func() {
+			agyRunLayersFn = origLayers
+			agyRunDocdagValidateFn = origDocdag
+			agyRunChangedLintFn = origLint
+		})
+		agyRunLayersFn = func(_ context.Context, _ string) (int, string) { return 0, "" }
+		agyRunDocdagValidateFn = func(_ context.Context, _ string) (int, string) { return 0, "" }
+		agyRunChangedLintFn = defaultAgyRunChangedLint
+
+		stdout.Reset()
+		stderr.Reset()
+		hookRC := RunAgyHook(context.Background(), []string{"stop"}, strings.NewReader(`{"conversationId":"c-blk","cwd":"`+repo+`","continuationActive":false,"terminationReason":"NO_TOOL_CALL"}`), &stdout, &stderr)
+		if hookRC != 0 || !strings.Contains(stdout.String(), `"decision":"continue"`) || !strings.Contains(stdout.String(), "BLOCKED") {
+			t.Fatalf("agy stop first pass must continue on BLOCKED, got rc=%d out=%s", hookRC, stdout.String())
+		}
+
+		stdout.Reset()
+		stderr.Reset()
+		hookRC = RunAgyHook(context.Background(), []string{"stop"}, strings.NewReader(`{"conversationId":"c-blk","cwd":"`+repo+`","continuationActive":true,"terminationReason":"NO_TOOL_CALL"}`), &stdout, &stderr)
+		if hookRC != 0 || !strings.Contains(stdout.String(), `"decision":"allow"`) || !strings.Contains(stdout.String(), "BLOCKED") {
+			t.Fatalf("agy stop continuationActive=true must allow while printing BLOCKED reason, got rc=%d out=%s", hookRC, stdout.String())
+		}
+	})
+}
+
+func TestRunLintChanged_AstGrepChangedFilesOnlyAndMissingBinaryBlocked(t *testing.T) {
+	realRoot, err := filepath.Abs(filepath.Join("..", "..", "..", ".."))
+	if err != nil {
+		t.Fatalf("resolve repo root: %v", err)
+	}
+	ruleBytes, err := os.ReadFile(filepath.Join(realRoot, "scripts", "lint", "ast-grep", "rules", "go-no-octal-filemode-literal.yml"))
+	if err != nil {
+		t.Fatalf("read ast-grep rule: %v", err)
+	}
+	sgCfgBytes, err := os.ReadFile(filepath.Join(realRoot, "scripts", "lint", "ast-grep", "sgconfig.yml"))
+	if err != nil {
+		t.Fatalf("read sgconfig.yml: %v", err)
+	}
+
+	repo := initRepoWithMain(t)
+	if err := os.MkdirAll(filepath.Join(repo, "scripts", "lint", "ast-grep", "rules"), fsperm.Dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "scripts", "lint", "ast-grep", "sgconfig.yml"), sgCfgBytes, fsperm.File); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "scripts", "lint", "ast-grep", "rules", "go-no-octal-filemode-literal.yml"), ruleBytes, fsperm.File); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(repo, "pkg"), fsperm.Dir); err != nil {
+		t.Fatal(err)
+	}
+	untouchedBad := "package pkg\n\nimport \"os\"\n\nfunc old() { _ = os.WriteFile(\"a\", nil, 0o644) }\n"
+	if err := os.WriteFile(filepath.Join(repo, "pkg", "untouched.go"), []byte(untouchedBad), fsperm.File); err != nil {
+		t.Fatal(err)
+	}
+	runGitInTest(t, repo, "add", ".")
+	runGitInTest(t, repo, "commit", "-m", "seed sgconfig and untouched legacy violation")
+	runGitInTest(t, repo, "checkout", "-b", "feat/ast-grep-test")
+
+	// 1. Missing ast-grep binary when changed files exist -> BLOCKED.
+	realAstGrep, astErr := defaultResolveAstGrep()
+	if err := os.WriteFile(filepath.Join(repo, "pkg", "clean.go"), []byte("package pkg\n\nfunc ok() {}\n"), fsperm.File); err != nil {
+		t.Fatal(err)
+	}
+	binDir := makeToolBinDir(t, "git")
+	isolateToolEnv(t, binDir)
+	var stdout, stderr bytes.Buffer
+	rc := RunLintChangedWithStdin(context.Background(), []string{"--hook", "--root", repo}, strings.NewReader(`{"stop_hook_active":false}`), &stdout, &stderr)
+	if rc != 2 || !strings.Contains(stderr.String(), "BLOCKED") || !strings.Contains(stderr.String(), "ast-grep") {
+		t.Fatalf("missing ast-grep must exit 2 with BLOCKED, got rc=%d err=%q", rc, stderr.String())
+	}
+
+	// 2. Real ast-grep passes on clean changed file even though untouched.go violates rule.
+	if astErr != nil {
+		t.Skip("ast-grep not available on host")
+	}
+	binDirWithAst := makeToolBinDir(t, "git")
+	if err := os.Symlink(realAstGrep, filepath.Join(binDirWithAst, "ast-grep")); err != nil {
+		t.Fatal(err)
+	}
+	isolateToolEnv(t, binDirWithAst)
+	stdout.Reset()
+	stderr.Reset()
+	if rc := RunLintChanged(context.Background(), []string{"--root", repo}, &stdout, &stderr); rc != 0 {
+		t.Fatalf("clean changed file should pass ast-grep (untouched.go excluded), rc=%d err=%q", rc, stderr.String())
+	}
+
+	// 3. Real ast-grep catches violation in changed file.
+	changedBad := "package pkg\n\nimport \"os\"\n\nfunc bad() { _ = os.WriteFile(\"b\", nil, 0o644) }\n"
+	if err := os.WriteFile(filepath.Join(repo, "pkg", "clean.go"), []byte(changedBad), fsperm.File); err != nil {
+		t.Fatal(err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	rc = RunLintChanged(context.Background(), []string{"--root", repo}, &stdout, &stderr)
+	if rc == 0 || !strings.Contains(stderr.String(), "go-no-octal-filemode-literal") {
+		t.Fatalf("changed violating file must fail ast-grep, got rc=%d err=%q", rc, stderr.String())
+	}
+
+	// 4. Missing ast-grep via injectable seam also reports BLOCKED.
+	origAst := lintResolveAstGrepFn
+	t.Cleanup(func() { lintResolveAstGrepFn = origAst })
+	lintResolveAstGrepFn = func() (string, error) { return "", os.ErrNotExist }
+	stdout.Reset()
+	stderr.Reset()
+	rc = RunLintChangedWithStdin(context.Background(), []string{"--hook", "--root", repo}, strings.NewReader(`{"stop_hook_active":false}`), &stdout, &stderr)
+	if rc != 2 || !strings.Contains(stderr.String(), "BLOCKED") || !strings.Contains(stderr.String(), "ast-grep") {
+		t.Fatalf("injectable missing ast-grep must exit 2 with BLOCKED, got rc=%d err=%q", rc, stderr.String())
+	}
+}
+
+func TestRunLintChanged_MissingGolangciLintNormalModuleBlocked(t *testing.T) {
+	repo := initRepoWithMain(t)
+	modDir := filepath.Join(repo, "svc", "app")
+	if err := os.MkdirAll(filepath.Join(modDir, "pkg"), fsperm.Dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(modDir, "go.mod"), []byte("module example.com/svc\n\ngo 1.24.0\n"), fsperm.File); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(modDir, "pkg", "a.go"), []byte("package pkg\n\nfunc F() {}\n"), fsperm.File); err != nil {
+		t.Fatal(err)
+	}
+
+	binDir := makeToolBinDir(t, "git")
+	isolateToolEnv(t, binDir)
+	var stdout, stderr bytes.Buffer
+	rc := RunLintChangedWithStdin(context.Background(), []string{"--hook", "--root", repo}, strings.NewReader(`{"stop_hook_active":false}`), &stdout, &stderr)
+	if rc != 2 || !strings.Contains(stderr.String(), "BLOCKED") || !strings.Contains(stderr.String(), "golangci-lint") {
+		t.Fatalf("missing golangci-lint in normal Go module must exit 2 with BLOCKED, got rc=%d err=%q", rc, stderr.String())
 	}
 }
