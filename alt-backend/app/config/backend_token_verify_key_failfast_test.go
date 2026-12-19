@@ -123,6 +123,7 @@ func TestValidateBackendConfig_VerifyKeyFileFailsFast(t *testing.T) {
 				"IMAGE_PROXY_ENABLED":           "false",
 				"SOVEREIGN_URL":                 "disabled",
 				"SOVEREIGN_EVENT_AUTH":          "disabled",
+				"SOVEREIGN_ADMIN_AUTH":          "disabled",
 				"RAG_API_AUTH":                  "disabled",
 				"VAPID_PUBLIC_KEY":              "a-vapid-public-key-value",
 				"READING_QUEUE_CAP":             "7",
