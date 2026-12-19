@@ -115,9 +115,6 @@ func (p *testAcolytePKI) issueClientCert(t *testing.T, cn string, serial int64) 
 	return certPEM, keyPEM
 }
 
-// startHTTP1MTLSUpstream mirrors acolyte-orchestrator's uvicorn h11 :9443 listener
-// (TLS 1.3 + mandatory client cert + HTTP/1.1 only) so an HTTP/2-only client transport
-// is caught immediately.
 func startHTTP1MTLSUpstream(t *testing.T, pki *testAcolytePKI, h http.Handler) *httptest.Server {
 	t.Helper()
 
@@ -154,8 +151,6 @@ func TestAcolyteProxy_HTTPSWithoutTransport_PanicsFailFast(t *testing.T) {
 	}
 
 	assert.Panics(t, func() {
-		// Backend connectTransport is nil (MTLS_ENFORCE=false); silently falling
-		// back to plaintext http.DefaultTransport violates Rule 8.
 		NewServerWithTransports(cfg, nil, nil, nil)
 	})
 }

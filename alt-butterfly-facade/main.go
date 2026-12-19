@@ -20,11 +20,7 @@ import (
 	"alt-butterfly-facade/internal/tlsutil"
 )
 
-// newMTLSBackendTransport builds an HTTP/2 RoundTripper that presents the
-// alt-butterfly-facade leaf cert on every handshake. ServerName is
-// intentionally left empty so the HTTP client derives SNI from each
-// request's URL host — required because the same transport is reused
-// across multiple internal hostnames.
+// Leave ServerName empty so SNI tracks each request host across shared upstreams.
 func newMTLSBackendTransport() (http.RoundTripper, error) {
 	tlsCfg, err := tlsutil.LoadClientConfig(
 		os.Getenv("MTLS_CERT_FILE"),
@@ -42,15 +38,12 @@ func newMTLSBackendTransport() (http.RoundTripper, error) {
 	}, nil
 }
 
-// newMTLSTTSTransport builds a dedicated HTTP/1.1 mTLS transport for
-// tts-speaker because its uvicorn TLS listener serves HTTP/1.1 only.
+// tts-speaker's uvicorn listener speaks HTTP/1.1 only, not HTTP/2.
 func newMTLSTTSTransport(cfg *config.Config) (http.RoundTripper, error) {
 	return tlsutil.NewMTLSHTTP1Transport(cfg.MTLSCertFile, cfg.MTLSKeyFile, cfg.MTLSCAFile)
 }
 
-// newMTLSAcolyteTransport builds a dedicated HTTP/1.1 mTLS transport for
-// acolyte-orchestrator because its uvicorn h11 TLS listener serves HTTP/1.1
-// only and cannot share the HTTP/2 backend transport.
+// acolyte-orchestrator's uvicorn h11 listener speaks HTTP/1.1 only, not HTTP/2.
 func newMTLSAcolyteTransport(cfg *config.Config) (http.RoundTripper, error) {
 	return tlsutil.NewMTLSHTTP1Transport(cfg.MTLSCertFile, cfg.MTLSKeyFile, cfg.MTLSCAFile)
 }
@@ -158,8 +151,7 @@ func main() {
 	// intentional disable (CLAUDE.md Rule 8).
 	logBFFFeatureWiring(ctx, cfg)
 
-	// Build dedicated HTTP/1.1 mTLS transport for Acolyte, independent of
-	// MTLS_ENFORCE (acolyte-orchestrator requires client certificate on :9443).
+	// acolyte-orchestrator always requires mTLS on :9443, independent of MTLS_ENFORCE.
 	acolyteTransport, err := newMTLSAcolyteTransport(cfg)
 	if err != nil {
 		slog.ErrorContext(ctx, "acolyte mTLS transport (fail-closed)", "error", err)
