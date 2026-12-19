@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -10,8 +11,6 @@ import (
 // for a single microservice principal.
 type ServicePolicy struct {
 	Name                   string          `json:"name"`
-	Token                  string          `json:"token,omitempty"`
-	TokenFile              string          `json:"token_file,omitempty"`
 	AllowedMethods         map[string]bool `json:"-"`
 	AllowedEvents          map[string]bool `json:"-"`
 	RequireUserToken       bool            `json:"require_user_token"`
@@ -28,7 +27,7 @@ type ServicePolicy struct {
 	RawUserTokenExemptEvents  []string `json:"user_token_exempt_events,omitempty"`
 }
 
-// AuthPolicy holds the complete set of per-service credential and capability policies.
+// AuthPolicy holds the complete set of per-service capability policies.
 type AuthPolicy struct {
 	Version  int             `json:"version"`
 	Services []ServicePolicy `json:"services"`
@@ -57,9 +56,6 @@ func (p *AuthPolicy) RequiresUserToken() bool {
 	return false
 }
 
-// LoadPolicyFile reads and validates a JSON capability policy file.
-// It detects duplicate tokens, empty tokens, and tokens with insufficient entropy (< 24 chars),
-// returning sanitized errors that never leak secret token material.
 func LoadPolicyFile(path string) (*AuthPolicy, error) {
 	data, err := readSecretFile(path)
 	if err != nil {
@@ -67,7 +63,9 @@ func LoadPolicyFile(path string) (*AuthPolicy, error) {
 	}
 
 	var pol AuthPolicy
-	if err := json.Unmarshal(data, &pol); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&pol); err != nil {
 		return nil, fmt.Errorf("parse policy file %s: %w", path, err)
 	}
 
@@ -76,7 +74,6 @@ func LoadPolicyFile(path string) (*AuthPolicy, error) {
 	}
 
 	seenServices := make(map[string]bool, len(pol.Services))
-	seenTokens := make(map[string]string, len(pol.Services)) // token -> service name
 
 	for i := range pol.Services {
 		svc := &pol.Services[i]
@@ -88,34 +85,6 @@ func LoadPolicyFile(path string) (*AuthPolicy, error) {
 			return nil, fmt.Errorf("policy validation failed: duplicate service name %q", name)
 		}
 		seenServices[name] = true
-
-		hasToken := false
-		if svc.TokenFile != "" {
-			tokData, err := readSecretFile(svc.TokenFile)
-			if err != nil {
-				return nil, fmt.Errorf("read token_file for service %q (%s): %w", name, svc.TokenFile, err)
-			}
-			svc.Token = strings.TrimSpace(string(tokData))
-			hasToken = true
-		} else if svc.Token != "" {
-			svc.Token = strings.TrimSpace(svc.Token)
-			hasToken = true
-		}
-
-		if hasToken {
-			if svc.Token == "" {
-				return nil, fmt.Errorf("policy validation failed: service %q has empty token", name)
-			}
-
-			if len(svc.Token) < minEventTokenLen {
-				return nil, fmt.Errorf("policy validation failed: service %q token is shorter than minimum length %d", name, minEventTokenLen)
-			}
-
-			if existingSvc, exists := seenTokens[svc.Token]; exists {
-				return nil, fmt.Errorf("policy validation failed: duplicate token detected between services %q and %q", existingSvc, name)
-			}
-			seenTokens[svc.Token] = name
-		}
 
 		svc.AllowedMethods = make(map[string]bool, len(svc.RawAllowedMethods))
 		for _, m := range svc.RawAllowedMethods {

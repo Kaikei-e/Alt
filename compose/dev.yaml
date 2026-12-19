@@ -100,10 +100,8 @@ services:
       - BACKEND_BASE_URL=http://alt-backend:9000
       - BACKEND_CONNECT_URL=http://alt-backend:9101
       - PUBLIC_API_BASE_URL=http://localhost:9000
-      # No knowledge-sovereign in this stack, so the admin client runs tokenless
-      # by explicit choice rather than by an unset secret.
+      # No knowledge-sovereign in this stack, so the admin client runs tokenless.
       - SOVEREIGN_ADMIN_AUTH=disabled
-      - SOVEREIGN_EVENT_AUTH=disabled
     depends_on:
       mock-auth:
         condition: service_healthy
@@ -170,10 +168,7 @@ services:
       # because IMAGE_PROXY_ENABLED defaults to true; without it
       # config.validateImageProxyConfig exits non-zero at startup.
       - IMAGE_PROXY_SECRET_FILE=/secrets/dev_image_proxy_secret.txt
-      # No BFF/altctl-with-a-token in this stack, so the operator listener
-      # runs tokenless by explicit choice rather than by an unset secret —
-      # same "no real caller in this stack" shape as alt-frontend-sv's
-      # SOVEREIGN_ADMIN_AUTH/SOVEREIGN_EVENT_AUTH=disabled above.
+      # No BFF/altctl-with-a-token in this stack, so the operator listener runs tokenless.
       - OPERATOR_AUTH=disabled
       # No Redis instance in this stack; run with Redis auth disabled explicitly
       # if host rate limiter coordination is enabled via env.

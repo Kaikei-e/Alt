@@ -2801,9 +2801,7 @@ def _check_provisioning_and_ci_gates() -> None:
     )
 
 
-def run_sovereign_stage3c_retired_env_checks(
-    overrides: types.ModuleType, rules: object
-) -> None:
+def run_sovereign_stage3c_retired_env_checks(overrides: types.ModuleType, rules: object) -> None:
     sys.stdout.write("12. Sovereign Stage 3c Retired Env Keys (ADR-001089)\n")
     stage3c_keys = {
         "EVENT_AUTH",

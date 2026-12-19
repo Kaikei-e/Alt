@@ -6,7 +6,6 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -63,7 +62,6 @@ func (c *capturedRepo) DismissRecallCandidate(_ context.Context, p json.RawMessa
 func setupTenantAuthTest(t *testing.T) (
 	repo *capturedRepo,
 	client sovereignv1connect.KnowledgeSovereignServiceClient,
-	backendToken string,
 	jwtSigningKey ed25519.PrivateKey,
 	targetUserID string,
 	targetTenantID string,
@@ -71,8 +69,6 @@ func setupTenantAuthTest(t *testing.T) (
 	cleanup func(),
 ) {
 	t.Helper()
-	// #nosec G101 -- test-only dummy token fixture
-	backendToken = "auth-backend-test-token-long-enough-1234"
 	pubKey, privKey, err := ed25519.GenerateKey(rand.Reader)
 	require.NoError(t, err)
 	jwtSigningKey = privKey
@@ -84,8 +80,7 @@ func setupTenantAuthTest(t *testing.T) (
 	pol := &config.AuthPolicy{
 		Services: []config.ServicePolicy{
 			{
-				Name:  "alt-backend",
-				Token: backendToken,
+				Name: "alt-backend",
 				AllowedMethods: map[string]bool{
 					"/services.sovereign.v1.KnowledgeSovereignService/ApplyProjectionMutation": true,
 					"/services.sovereign.v1.KnowledgeSovereignService/ApplyRecallMutation":     true,
@@ -110,15 +105,18 @@ func setupTenantAuthTest(t *testing.T) (
 	mux := http.NewServeMux()
 	path, rpcHandler := sovereignv1connect.NewKnowledgeSovereignServiceHandler(h, connect.WithInterceptors(interceptor))
 	mux.Handle(path, rpcHandler)
-	srv := httptest.NewServer(mux)
+	mtlsHandler := NewPeerIdentityMiddleware([]string{"alt-backend"}).Require(mux)
 
-	client = sovereignv1connect.NewKnowledgeSovereignServiceClient(srv.Client(), srv.URL)
-	cleanup = srv.Close
+	client = sovereignv1connect.NewKnowledgeSovereignServiceClient(
+		&http.Client{Transport: &peerCNRoundTripper{handler: mtlsHandler, peerCN: "alt-backend"}},
+		"https://knowledge-sovereign.local",
+	)
+	cleanup = func() {}
 	return
 }
 
 func TestApplyProjectionMutation_Dismiss_ForeignTenant_Rejected(t *testing.T) {
-	_, client, backendToken, jwtSecret, targetUserID, targetTenantID, otherTenantID, cleanup := setupTenantAuthTest(t)
+	_, client, jwtSecret, targetUserID, targetTenantID, otherTenantID, cleanup := setupTenantAuthTest(t)
 	defer cleanup()
 
 	validJWT := makeJWT(t, jwtSecret, targetUserID, targetTenantID, "auth-hub", "alt-backend", time.Hour)
@@ -129,7 +127,6 @@ func TestApplyProjectionMutation_Dismiss_ForeignTenant_Rejected(t *testing.T) {
 		Payload:        []byte(`{"user_id":"` + targetUserID + `","tenant_id":"` + otherTenantID + `","item_key":"article:test","projection_version":1,"dismissed_at":"2026-10-02T12:00:00Z"}`),
 		IdempotencyKey: uuid.New().String(),
 	})
-	req.Header().Set("Authorization", "Bearer "+backendToken)
 	req.Header().Set("X-Alt-Backend-Token", validJWT)
 
 	_, err := client.ApplyProjectionMutation(context.Background(), req)
@@ -158,7 +155,7 @@ func TestApplyProjectionMutation_Dismiss_MissingEmptyNullTenant_NormalizedWithCl
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			repo, client, backendToken, jwtSecret, targetUserID, targetTenantID, _, cleanup := setupTenantAuthTest(t)
+			repo, client, jwtSecret, targetUserID, targetTenantID, _, cleanup := setupTenantAuthTest(t)
 			defer cleanup()
 
 			validJWT := makeJWT(t, jwtSecret, targetUserID, targetTenantID, "auth-hub", "alt-backend", time.Hour)
@@ -170,7 +167,6 @@ func TestApplyProjectionMutation_Dismiss_MissingEmptyNullTenant_NormalizedWithCl
 				Payload:        body,
 				IdempotencyKey: uuid.New().String(),
 			})
-			req.Header().Set("Authorization", "Bearer "+backendToken)
 			req.Header().Set("X-Alt-Backend-Token", validJWT)
 
 			resp, err := client.ApplyProjectionMutation(context.Background(), req)
@@ -186,7 +182,7 @@ func TestApplyProjectionMutation_Dismiss_MissingEmptyNullTenant_NormalizedWithCl
 }
 
 func TestApplyProjectionMutation_ClearSupersede_TenantAuth(t *testing.T) {
-	repo, client, backendToken, jwtSecret, targetUserID, targetTenantID, otherTenantID, cleanup := setupTenantAuthTest(t)
+	repo, client, jwtSecret, targetUserID, targetTenantID, otherTenantID, cleanup := setupTenantAuthTest(t)
 	defer cleanup()
 
 	validJWT := makeJWT(t, jwtSecret, targetUserID, targetTenantID, "auth-hub", "alt-backend", time.Hour)
@@ -198,7 +194,6 @@ func TestApplyProjectionMutation_ClearSupersede_TenantAuth(t *testing.T) {
 		Payload:        []byte(`{"user_id":"` + targetUserID + `","tenant_id":"` + otherTenantID + `","item_key":"k","projection_version":1}`),
 		IdempotencyKey: uuid.New().String(),
 	})
-	reqForeign.Header().Set("Authorization", "Bearer "+backendToken)
 	reqForeign.Header().Set("X-Alt-Backend-Token", validJWT)
 	_, err := client.ApplyProjectionMutation(context.Background(), reqForeign)
 	require.Error(t, err)
@@ -211,7 +206,6 @@ func TestApplyProjectionMutation_ClearSupersede_TenantAuth(t *testing.T) {
 		Payload:        []byte(`{"user_id":"` + targetUserID + `","item_key":"k","projection_version":1}`),
 		IdempotencyKey: uuid.New().String(),
 	})
-	reqMissing.Header().Set("Authorization", "Bearer "+backendToken)
 	reqMissing.Header().Set("X-Alt-Backend-Token", validJWT)
 	resp, err := client.ApplyProjectionMutation(context.Background(), reqMissing)
 	require.NoError(t, err)
@@ -223,7 +217,7 @@ func TestApplyProjectionMutation_ClearSupersede_TenantAuth(t *testing.T) {
 }
 
 func TestApplyProjectionMutation_PatchURL_TenantAuth(t *testing.T) {
-	repo, client, backendToken, jwtSecret, targetUserID, targetTenantID, otherTenantID, cleanup := setupTenantAuthTest(t)
+	repo, client, jwtSecret, targetUserID, targetTenantID, otherTenantID, cleanup := setupTenantAuthTest(t)
 	defer cleanup()
 
 	validJWT := makeJWT(t, jwtSecret, targetUserID, targetTenantID, "auth-hub", "alt-backend", time.Hour)
@@ -235,7 +229,6 @@ func TestApplyProjectionMutation_PatchURL_TenantAuth(t *testing.T) {
 		Payload:        []byte(`{"user_id":"` + targetUserID + `","tenant_id":"` + otherTenantID + `","item_key":"k","projection_version":1,"url":"https://example.com","occurred_at":"2026-07-14T10:00:00Z"}`),
 		IdempotencyKey: uuid.New().String(),
 	})
-	reqForeign.Header().Set("Authorization", "Bearer "+backendToken)
 	reqForeign.Header().Set("X-Alt-Backend-Token", validJWT)
 	_, err := client.ApplyProjectionMutation(context.Background(), reqForeign)
 	require.Error(t, err)
@@ -248,7 +241,6 @@ func TestApplyProjectionMutation_PatchURL_TenantAuth(t *testing.T) {
 		Payload:        []byte(`{"user_id":"` + targetUserID + `","item_key":"k","projection_version":1,"url":"https://example.com","occurred_at":"2026-07-14T10:00:00Z"}`),
 		IdempotencyKey: uuid.New().String(),
 	})
-	reqMissing.Header().Set("Authorization", "Bearer "+backendToken)
 	reqMissing.Header().Set("X-Alt-Backend-Token", validJWT)
 	resp, err := client.ApplyProjectionMutation(context.Background(), reqMissing)
 	require.NoError(t, err)
@@ -260,7 +252,7 @@ func TestApplyProjectionMutation_PatchURL_TenantAuth(t *testing.T) {
 }
 
 func TestApplyRecallMutation_SnoozeAndDismiss_TenantAuth(t *testing.T) {
-	repo, client, backendToken, jwtSecret, targetUserID, targetTenantID, otherTenantID, cleanup := setupTenantAuthTest(t)
+	repo, client, jwtSecret, targetUserID, targetTenantID, otherTenantID, cleanup := setupTenantAuthTest(t)
 	defer cleanup()
 
 	validJWT := makeJWT(t, jwtSecret, targetUserID, targetTenantID, "auth-hub", "alt-backend", time.Hour)
@@ -272,7 +264,6 @@ func TestApplyRecallMutation_SnoozeAndDismiss_TenantAuth(t *testing.T) {
 		Payload:        []byte(`{"user_id":"` + targetUserID + `","tenant_id":"` + otherTenantID + `","item_key":"k","until":"2026-10-03T12:00:00Z","occurred_at":"2026-10-02T12:00:00Z"}`),
 		IdempotencyKey: uuid.New().String(),
 	})
-	reqSnoozeForeign.Header().Set("Authorization", "Bearer "+backendToken)
 	reqSnoozeForeign.Header().Set("X-Alt-Backend-Token", validJWT)
 	_, err := client.ApplyRecallMutation(context.Background(), reqSnoozeForeign)
 	require.Error(t, err)
@@ -285,7 +276,6 @@ func TestApplyRecallMutation_SnoozeAndDismiss_TenantAuth(t *testing.T) {
 		Payload:        []byte(`{"user_id":"` + targetUserID + `","item_key":"k","until":"2026-10-03T12:00:00Z","occurred_at":"2026-10-02T12:00:00Z"}`),
 		IdempotencyKey: uuid.New().String(),
 	})
-	reqSnoozeMissing.Header().Set("Authorization", "Bearer "+backendToken)
 	reqSnoozeMissing.Header().Set("X-Alt-Backend-Token", validJWT)
 	resp, err := client.ApplyRecallMutation(context.Background(), reqSnoozeMissing)
 	require.NoError(t, err)
@@ -302,7 +292,6 @@ func TestApplyRecallMutation_SnoozeAndDismiss_TenantAuth(t *testing.T) {
 		Payload:        []byte(`{"user_id":"` + targetUserID + `","tenant_id":"` + otherTenantID + `","item_key":"k","occurred_at":"2026-10-02T12:00:00Z"}`),
 		IdempotencyKey: uuid.New().String(),
 	})
-	reqDismissForeign.Header().Set("Authorization", "Bearer "+backendToken)
 	reqDismissForeign.Header().Set("X-Alt-Backend-Token", validJWT)
 	_, err = client.ApplyRecallMutation(context.Background(), reqDismissForeign)
 	require.Error(t, err)
@@ -315,7 +304,6 @@ func TestApplyRecallMutation_SnoozeAndDismiss_TenantAuth(t *testing.T) {
 		Payload:        []byte(`{"user_id":"` + targetUserID + `","tenant_id":"","item_key":"k","occurred_at":"2026-10-02T12:00:00Z"}`),
 		IdempotencyKey: uuid.New().String(),
 	})
-	reqDismissEmpty.Header().Set("Authorization", "Bearer "+backendToken)
 	reqDismissEmpty.Header().Set("X-Alt-Backend-Token", validJWT)
 	resp, err = client.ApplyRecallMutation(context.Background(), reqDismissEmpty)
 	require.NoError(t, err)
@@ -326,7 +314,7 @@ func TestApplyRecallMutation_SnoozeAndDismiss_TenantAuth(t *testing.T) {
 }
 
 func TestApplyCurationMutation_Dismiss_ForeignTenant_Rejected(t *testing.T) {
-	_, client, backendToken, jwtSecret, targetUserID, targetTenantID, otherTenantID, cleanup := setupTenantAuthTest(t)
+	_, client, jwtSecret, targetUserID, targetTenantID, otherTenantID, cleanup := setupTenantAuthTest(t)
 	defer cleanup()
 
 	validJWT := makeJWT(t, jwtSecret, targetUserID, targetTenantID, "auth-hub", "alt-backend", time.Hour)
@@ -337,7 +325,6 @@ func TestApplyCurationMutation_Dismiss_ForeignTenant_Rejected(t *testing.T) {
 		Payload:        []byte(`{"user_id":"` + targetUserID + `","tenant_id":"` + otherTenantID + `","item_key":"article:curation-1","dismissed_at":"2026-10-02T12:00:00Z"}`),
 		IdempotencyKey: uuid.New().String(),
 	})
-	req.Header().Set("Authorization", "Bearer "+backendToken)
 	req.Header().Set("X-Alt-Backend-Token", validJWT)
 
 	_, err := client.ApplyCurationMutation(context.Background(), req)
@@ -366,7 +353,7 @@ func TestApplyCurationMutation_Dismiss_MissingEmptyNullTenant_NormalizedWithClai
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			repo, client, backendToken, jwtSecret, targetUserID, targetTenantID, _, cleanup := setupTenantAuthTest(t)
+			repo, client, jwtSecret, targetUserID, targetTenantID, _, cleanup := setupTenantAuthTest(t)
 			defer cleanup()
 
 			validJWT := makeJWT(t, jwtSecret, targetUserID, targetTenantID, "auth-hub", "alt-backend", time.Hour)
@@ -378,7 +365,6 @@ func TestApplyCurationMutation_Dismiss_MissingEmptyNullTenant_NormalizedWithClai
 				Payload:        body,
 				IdempotencyKey: uuid.New().String(),
 			})
-			req.Header().Set("Authorization", "Bearer "+backendToken)
 			req.Header().Set("X-Alt-Backend-Token", validJWT)
 
 			resp, err := client.ApplyCurationMutation(context.Background(), req)
@@ -394,7 +380,7 @@ func TestApplyCurationMutation_Dismiss_MissingEmptyNullTenant_NormalizedWithClai
 }
 
 func TestApplyMutation_CaseVariantBypassPrevention(t *testing.T) {
-	repo, client, backendToken, jwtSecret, targetUserID, targetTenantID, otherTenantID, cleanup := setupTenantAuthTest(t)
+	repo, client, jwtSecret, targetUserID, targetTenantID, otherTenantID, cleanup := setupTenantAuthTest(t)
 	defer cleanup()
 
 	validJWT := makeJWT(t, jwtSecret, targetUserID, targetTenantID, "auth-hub", "alt-backend", time.Hour)
@@ -406,7 +392,6 @@ func TestApplyMutation_CaseVariantBypassPrevention(t *testing.T) {
 		Payload:        []byte(`{"user_id":"` + targetUserID + `","Tenant_ID":"` + otherTenantID + `","item_key":"k","projection_version":1,"dismissed_at":"2026-10-02T12:00:00Z"}`),
 		IdempotencyKey: uuid.New().String(),
 	})
-	reqVariantForeign.Header().Set("Authorization", "Bearer "+backendToken)
 	reqVariantForeign.Header().Set("X-Alt-Backend-Token", validJWT)
 
 	_, err := client.ApplyProjectionMutation(context.Background(), reqVariantForeign)
@@ -420,7 +405,6 @@ func TestApplyMutation_CaseVariantBypassPrevention(t *testing.T) {
 		Payload:        []byte(`{"user_id":"` + targetUserID + `","Tenant_ID":"` + targetTenantID + `","item_key":"k","projection_version":1,"dismissed_at":"2026-10-02T12:00:00Z"}`),
 		IdempotencyKey: uuid.New().String(),
 	})
-	reqVariantOwn.Header().Set("Authorization", "Bearer "+backendToken)
 	reqVariantOwn.Header().Set("X-Alt-Backend-Token", validJWT)
 
 	resp, err := client.ApplyProjectionMutation(context.Background(), reqVariantOwn)
@@ -458,8 +442,6 @@ func (f *fakePgx) Begin(ctx context.Context) (pgx.Tx, error) {
 }
 
 func TestApplyMutation_EndToEnd_CapturedDriverSQLIsolation(t *testing.T) {
-	// #nosec G101 -- test-only dummy token fixture
-	backendToken := "auth-backend-test-token-long-enough-1234"
 	pubKey, jwtSigningKey, err := ed25519.GenerateKey(rand.Reader)
 	require.NoError(t, err)
 
@@ -469,8 +451,7 @@ func TestApplyMutation_EndToEnd_CapturedDriverSQLIsolation(t *testing.T) {
 	pol := &config.AuthPolicy{
 		Services: []config.ServicePolicy{
 			{
-				Name:  "alt-backend",
-				Token: backendToken,
+				Name: "alt-backend",
 				AllowedMethods: map[string]bool{
 					"/services.sovereign.v1.KnowledgeSovereignService/ApplyProjectionMutation": true,
 					"/services.sovereign.v1.KnowledgeSovereignService/ApplyRecallMutation":     true,
@@ -510,10 +491,12 @@ func TestApplyMutation_EndToEnd_CapturedDriverSQLIsolation(t *testing.T) {
 	mux := http.NewServeMux()
 	path, rpcHandler := sovereignv1connect.NewKnowledgeSovereignServiceHandler(h, connect.WithInterceptors(interceptor))
 	mux.Handle(path, rpcHandler)
-	srv := httptest.NewServer(mux)
-	defer srv.Close()
+	mtlsHandler := NewPeerIdentityMiddleware([]string{"alt-backend"}).Require(mux)
 
-	client := sovereignv1connect.NewKnowledgeSovereignServiceClient(srv.Client(), srv.URL)
+	client := sovereignv1connect.NewKnowledgeSovereignServiceClient(
+		&http.Client{Transport: &peerCNRoundTripper{handler: mtlsHandler, peerCN: "alt-backend"}},
+		"https://knowledge-sovereign.local",
+	)
 	validJWT := makeJWT(t, jwtSigningKey, targetUserID, targetTenantID, "auth-hub", "alt-backend", time.Hour)
 
 	// Call ApplyProjectionMutation (DismissHomeItem) with NO tenant in payload
@@ -523,7 +506,6 @@ func TestApplyMutation_EndToEnd_CapturedDriverSQLIsolation(t *testing.T) {
 		Payload:        []byte(`{"user_id":"` + targetUserID + `","item_key":"article:e2e-item","projection_version":1,"dismissed_at":"2026-10-02T12:00:00Z"}`),
 		IdempotencyKey: uuid.New().String(),
 	})
-	req.Header().Set("Authorization", "Bearer "+backendToken)
 	req.Header().Set("X-Alt-Backend-Token", validJWT)
 
 	resp, err := client.ApplyProjectionMutation(context.Background(), req)
@@ -537,7 +519,7 @@ func TestApplyMutation_EndToEnd_CapturedDriverSQLIsolation(t *testing.T) {
 }
 
 func TestApplyProjectionMutation_UpsertTodayDigest_DeniedBeforeDriver(t *testing.T) {
-	repo, client, backendToken, jwtSecret, targetUserID, targetTenantID, _, cleanup := setupTenantAuthTest(t)
+	repo, client, jwtSecret, targetUserID, targetTenantID, _, cleanup := setupTenantAuthTest(t)
 	defer cleanup()
 
 	validJWT := makeJWT(t, jwtSecret, targetUserID, targetTenantID, "auth-hub", "alt-backend", time.Hour)
@@ -548,7 +530,6 @@ func TestApplyProjectionMutation_UpsertTodayDigest_DeniedBeforeDriver(t *testing
 		Payload:        []byte(`{"user_id":"` + targetUserID + `","digest_date":"2026-10-02","last_event_seq":99999999}`),
 		IdempotencyKey: uuid.New().String(),
 	})
-	req.Header().Set("Authorization", "Bearer "+backendToken)
 	req.Header().Set("X-Alt-Backend-Token", validJWT)
 
 	_, err := client.ApplyProjectionMutation(context.Background(), req)
@@ -558,7 +539,7 @@ func TestApplyProjectionMutation_UpsertTodayDigest_DeniedBeforeDriver(t *testing
 }
 
 func TestApplyRecallMutation_UpsertCandidate_HomeAssociationAuth(t *testing.T) {
-	repo, client, backendToken, jwtSecret, targetUserID, targetTenantID, otherTenantID, cleanup := setupTenantAuthTest(t)
+	repo, client, jwtSecret, targetUserID, targetTenantID, otherTenantID, cleanup := setupTenantAuthTest(t)
 	defer cleanup()
 
 	validJWT := makeJWT(t, jwtSecret, targetUserID, targetTenantID, "auth-hub", "alt-backend", time.Hour)
@@ -570,7 +551,6 @@ func TestApplyRecallMutation_UpsertCandidate_HomeAssociationAuth(t *testing.T) {
 		Payload:        []byte(`{"user_id":"` + targetUserID + `","tenant_id":"` + otherTenantID + `","item_key":"k","recall_score":0.5}`),
 		IdempotencyKey: uuid.New().String(),
 	})
-	reqForeign.Header().Set("Authorization", "Bearer "+backendToken)
 	reqForeign.Header().Set("X-Alt-Backend-Token", validJWT)
 	_, err := client.ApplyRecallMutation(context.Background(), reqForeign)
 	require.Error(t, err)
@@ -584,7 +564,6 @@ func TestApplyRecallMutation_UpsertCandidate_HomeAssociationAuth(t *testing.T) {
 		Payload:        []byte(`{"user_id":"` + targetUserID + `","item_key":"k","recall_score":0.5}`),
 		IdempotencyKey: uuid.New().String(),
 	})
-	reqMissingHome.Header().Set("Authorization", "Bearer "+backendToken)
 	reqMissingHome.Header().Set("X-Alt-Backend-Token", validJWT)
 	_, err = client.ApplyRecallMutation(context.Background(), reqMissingHome)
 	require.Error(t, err)
@@ -599,7 +578,6 @@ func TestApplyRecallMutation_UpsertCandidate_HomeAssociationAuth(t *testing.T) {
 		Payload:        []byte(`{"user_id":"` + targetUserID + `","item_key":"k","recall_score":0.5}`),
 		IdempotencyKey: uuid.New().String(),
 	})
-	reqMissingHomePositive.Header().Set("Authorization", "Bearer "+backendToken)
 	reqMissingHomePositive.Header().Set("X-Alt-Backend-Token", validJWT)
 
 	resp, err := client.ApplyRecallMutation(context.Background(), reqMissingHomePositive)
@@ -612,7 +590,7 @@ func TestApplyRecallMutation_UpsertCandidate_HomeAssociationAuth(t *testing.T) {
 }
 
 func TestApplyProjectionMutation_UpsertHomeItem_ExistingForeignRow_Rejected(t *testing.T) {
-	repo, client, backendToken, jwtSecret, targetUserID, targetTenantID, _, cleanup := setupTenantAuthTest(t)
+	repo, client, jwtSecret, targetUserID, targetTenantID, _, cleanup := setupTenantAuthTest(t)
 	defer cleanup()
 
 	validJWT := makeJWT(t, jwtSecret, targetUserID, targetTenantID, "auth-hub", "alt-backend", time.Hour)
@@ -626,7 +604,6 @@ func TestApplyProjectionMutation_UpsertHomeItem_ExistingForeignRow_Rejected(t *t
 		Payload:        []byte(`{"user_id":"` + targetUserID + `","tenant_id":"` + targetTenantID + `","item_key":"k","score_op":"set"}`),
 		IdempotencyKey: uuid.New().String(),
 	})
-	req.Header().Set("Authorization", "Bearer "+backendToken)
 	req.Header().Set("X-Alt-Backend-Token", validJWT)
 
 	_, err := client.ApplyProjectionMutation(context.Background(), req)
@@ -635,7 +612,7 @@ func TestApplyProjectionMutation_UpsertHomeItem_ExistingForeignRow_Rejected(t *t
 }
 
 func TestApplyProjectionMutation_NumberPreserveExactValue_Above2Pow53(t *testing.T) {
-	repo, client, backendToken, jwtSecret, targetUserID, targetTenantID, _, cleanup := setupTenantAuthTest(t)
+	repo, client, jwtSecret, targetUserID, targetTenantID, _, cleanup := setupTenantAuthTest(t)
 	defer cleanup()
 
 	validJWT := makeJWT(t, jwtSecret, targetUserID, targetTenantID, "auth-hub", "alt-backend", time.Hour)
@@ -651,7 +628,6 @@ func TestApplyProjectionMutation_NumberPreserveExactValue_Above2Pow53(t *testing
 		Payload:        []byte(payloadJSON),
 		IdempotencyKey: uuid.New().String(),
 	})
-	req.Header().Set("Authorization", "Bearer "+backendToken)
 	req.Header().Set("X-Alt-Backend-Token", validJWT)
 
 	resp, err := client.ApplyProjectionMutation(context.Background(), req)
@@ -665,7 +641,7 @@ func TestApplyProjectionMutation_NumberPreserveExactValue_Above2Pow53(t *testing
 }
 
 func TestApplyRecallMutation_NumberPreserveExactValue_Above2Pow53(t *testing.T) {
-	repo, client, backendToken, jwtSecret, targetUserID, targetTenantID, _, cleanup := setupTenantAuthTest(t)
+	repo, client, jwtSecret, targetUserID, targetTenantID, _, cleanup := setupTenantAuthTest(t)
 	defer cleanup()
 
 	validJWT := makeJWT(t, jwtSecret, targetUserID, targetTenantID, "auth-hub", "alt-backend", time.Hour)
@@ -679,7 +655,6 @@ func TestApplyRecallMutation_NumberPreserveExactValue_Above2Pow53(t *testing.T) 
 		Payload:        []byte(payloadJSON),
 		IdempotencyKey: uuid.New().String(),
 	})
-	req.Header().Set("Authorization", "Bearer "+backendToken)
 	req.Header().Set("X-Alt-Backend-Token", validJWT)
 
 	resp, err := client.ApplyRecallMutation(context.Background(), req)

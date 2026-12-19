@@ -262,9 +262,7 @@ check(
     "knowledge-sovereign has no EVENT_TOKEN_FILE, EVENT_TOKEN, EVENT_AUTH, or non-admin *_TOKEN_FILE env",
     lambda: (
         not any(k in sovereign_env for k in ("EVENT_TOKEN_FILE", "EVENT_TOKEN", "EVENT_AUTH"))
-        and not [
-            k for k in sovereign_env if k.endswith("_TOKEN_FILE") and k != "ADMIN_TOKEN_FILE"
-        ]
+        and not [k for k in sovereign_env if k.endswith("_TOKEN_FILE") and k != "ADMIN_TOKEN_FILE"]
         and sovereign_env.get("ADMIN_TOKEN_FILE") == "/run/secrets/sovereign_admin_token"
         and sovereign_env.get("USER_JWT_INTROSPECTION_URL")
         == "https://auth-hub:9443/internal/token/introspect"

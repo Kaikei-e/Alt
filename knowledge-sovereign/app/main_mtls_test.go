@@ -23,10 +23,8 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
-	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"knowledge-sovereign/config"
 	sovereignv1 "knowledge-sovereign/gen/proto/services/sovereign/v1"
@@ -193,23 +191,24 @@ func newTestConnectClient(t *testing.T, baseURL string, caPEM []byte, clientCert
 	return sovereignv1connect.NewKnowledgeSovereignServiceClient(httpClient, baseURL, opts...)
 }
 
-func startMTLSTestServers(t *testing.T, pki *mtlsTestPKI, allowedPeers, eventToken string) (plainPort, mtlsPort string) {
+func startMTLSTestServers(t *testing.T, pki *mtlsTestPKI, allowedPeers string) (plainPort, mtlsPort string) {
 	t.Helper()
 	plainPort = reserveFreePort(t)
 	metricsPort := reserveFreePort(t)
 	mtlsPort = reserveFreePort(t)
+	policyPath := writeStage3cPolicyWithoutTokens(t)
+	verifyKeyPath := writeTestEd25519VerifyKeyFile(t)
 
 	t.Setenv("APP_ENV", "test")
 	t.Setenv("DATABASE_URL", "postgres://test:test@localhost:5432/test")
 	t.Setenv("LISTEN_ADDR", "127.0.0.1:"+plainPort)
 	t.Setenv("METRICS_ADDR", "127.0.0.1:"+metricsPort)
 	t.Setenv("ADMIN_AUTH", "disabled")
-	t.Setenv("EVENT_AUTH", "")
-	t.Setenv("EVENT_TOKEN", eventToken)
-	t.Setenv("EVENT_TOKEN_FILE", "")
-	t.Setenv("EVENT_AUTH_POLICY_FILE", "")
+	t.Setenv("EVENT_AUTH_POLICY_FILE", policyPath)
 	t.Setenv("SOVEREIGN_AUTH_POLICY_FILE", "")
-	t.Setenv("MTLS_LISTEN", "true")
+	t.Setenv("BACKEND_TOKEN_VERIFY_KEY_FILE", verifyKeyPath)
+	t.Setenv("USER_JWT_INTROSPECTION_URL", "")
+	t.Setenv("MTLS_LISTEN", "")
 	t.Setenv("MTLS_PORT", mtlsPort)
 	t.Setenv("MTLS_CERT_FILE", pki.serverCertPath)
 	t.Setenv("MTLS_KEY_FILE", pki.serverKeyPath)
@@ -244,77 +243,28 @@ func callGetActiveVersionWithBindRetry(
 	}
 }
 
-func TestMTLSListener_ServesConnectHandlers(t *testing.T) {
-	const (
-		allowedPeers = "alt-backend,alt-data-hub,alt-harvester,rag-orchestrator,recap-worker"
-		eventToken   = "stage1-mtls-test-event-token-24chars"
-	)
-
-	pki := newMTLSTestPKI(t)
-	plainPort, mtlsPort := startMTLSTestServers(t, pki, allowedPeers, eventToken)
-
-	allowedCert := pki.issueClientTLS(t, "alt-backend")
-	mtlsClient := newTestConnectClient(t, "https://127.0.0.1:"+mtlsPort, pki.caPEM, &allowedCert, eventToken)
-
-	resp, err := callGetActiveVersionWithBindRetry(t.Context(), mtlsClient, 300*time.Millisecond)
-	require.NoError(t, err, "mTLS listener on :%s must serve KnowledgeSovereignService Connect handlers", mtlsPort)
-	assert.Equal(t, int32(1), resp.Msg.GetVersion().GetVersion())
-	assert.Equal(t, "active", resp.Msg.GetVersion().GetStatus())
-
-	plainClient := newTestConnectClient(t, "http://127.0.0.1:"+plainPort, nil, nil, eventToken)
-	plainResp, err := callGetActiveVersionWithBindRetry(t.Context(), plainClient, 300*time.Millisecond)
-	require.NoError(t, err, "Stage 1 must keep plaintext Connect-RPC listener serving during dual-stack")
-	assert.Equal(t, int32(1), plainResp.Msg.GetVersion().GetVersion())
-}
-
 func TestMTLSListener_RejectsDisallowedClientCertCN(t *testing.T) {
-	const (
-		allowedPeers = "alt-backend,alt-data-hub,alt-harvester,rag-orchestrator,recap-worker"
-		eventToken   = "stage1-mtls-test-event-token-24chars"
-	)
+	const allowedPeers = "alt-backend,alt-data-hub,alt-harvester,rag-orchestrator,recap-worker"
 
 	pki := newMTLSTestPKI(t)
-	_, mtlsPort := startMTLSTestServers(t, pki, allowedPeers, eventToken)
+	_, mtlsPort := startMTLSTestServers(t, pki, allowedPeers)
 
 	// Reach the listener first so ECONNREFUSED cannot pass as a peer rejection.
 	allowedCert := pki.issueClientTLS(t, "alt-backend")
-	allowedClient := newTestConnectClient(t, "https://127.0.0.1:"+mtlsPort, pki.caPEM, &allowedCert, eventToken)
+	allowedClient := newTestConnectClient(t, "https://127.0.0.1:"+mtlsPort, pki.caPEM, &allowedCert, "")
 	_, err := callGetActiveVersionWithBindRetry(t.Context(), allowedClient, 300*time.Millisecond)
 	require.NoError(t, err, "precondition: mTLS listener must accept an allow-listed peer")
 
 	disallowedCert := pki.issueClientTLS(t, "unlisted-service")
-	disallowedClient := newTestConnectClient(t, "https://127.0.0.1:"+mtlsPort, pki.caPEM, &disallowedCert, eventToken)
+	disallowedClient := newTestConnectClient(t, "https://127.0.0.1:"+mtlsPort, pki.caPEM, &disallowedCert, "")
 	_, err = disallowedClient.GetActiveProjectionVersion(t.Context(), connect.NewRequest(&sovereignv1.GetActiveProjectionVersionRequest{}))
 	require.Error(t, err, "client cert signed by the same CA with a CN outside MTLS_ALLOWED_PEERS must be rejected")
 	require.NotErrorIs(t, err, syscall.ECONNREFUSED, "rejection must come from mTLS/allowlist, not connection refused")
 
-	noCertClient := newTestConnectClient(t, "https://127.0.0.1:"+mtlsPort, pki.caPEM, nil, eventToken)
+	noCertClient := newTestConnectClient(t, "https://127.0.0.1:"+mtlsPort, pki.caPEM, nil, "")
 	_, err = noCertClient.GetActiveProjectionVersion(t.Context(), connect.NewRequest(&sovereignv1.GetActiveProjectionVersionRequest{}))
 	require.Error(t, err, "client presenting no certificate must be rejected (RequireAndVerifyClientCert)")
 	require.NotErrorIs(t, err, syscall.ECONNREFUSED, "rejection must come from mTLS client-cert verification, not connection refused")
-}
-
-func writeStage3aPolicyWithTestTokens(t *testing.T, recapToken string) string {
-	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("..", "config", "event-auth-policy.json"))
-	require.NoError(t, err)
-
-	var doc map[string]any
-	require.NoError(t, json.Unmarshal(raw, &doc))
-	services := doc["services"].([]any)
-	for _, entry := range services {
-		svc := entry.(map[string]any)
-		delete(svc, "token_file")
-		if svc["name"] == "recap-worker" {
-			svc["token"] = recapToken
-		}
-	}
-
-	out, err := json.Marshal(doc)
-	require.NoError(t, err)
-	policyPath := filepath.Join(t.TempDir(), "policy.json")
-	require.NoError(t, os.WriteFile(policyPath, out, fsperm.SecretFile))
-	return policyPath
 }
 
 func writeTestEd25519VerifyKeyFile(t *testing.T) string {
@@ -327,127 +277,6 @@ func writeTestEd25519VerifyKeyFile(t *testing.T) string {
 	keyPath := filepath.Join(t.TempDir(), "jwt-pub.pem")
 	require.NoError(t, os.WriteFile(keyPath, pemBytes, fsperm.SecretFile))
 	return keyPath
-}
-
-func TestMTLSListener_Stage3aPeerCNAuthAndPlaintextSpoofIgnored(t *testing.T) {
-	const (
-		allowedPeers = "alt-backend,alt-data-hub,alt-harvester,rag-orchestrator,recap-worker"
-		recapToken   = "stage3a-recap-fallback-token-24chars"
-	)
-
-	pki := newMTLSTestPKI(t)
-	policyPath := writeStage3aPolicyWithTestTokens(t, recapToken)
-	verifyKeyPath := writeTestEd25519VerifyKeyFile(t)
-
-	plainPort := reserveFreePort(t)
-	metricsPort := reserveFreePort(t)
-	mtlsPort := reserveFreePort(t)
-
-	t.Setenv("APP_ENV", "test")
-	t.Setenv("DATABASE_URL", "postgres://test:test@localhost:5432/test")
-	t.Setenv("LISTEN_ADDR", "127.0.0.1:"+plainPort)
-	t.Setenv("METRICS_ADDR", "127.0.0.1:"+metricsPort)
-	t.Setenv("ADMIN_AUTH", "disabled")
-	t.Setenv("EVENT_AUTH", "")
-	t.Setenv("EVENT_TOKEN", "")
-	t.Setenv("EVENT_TOKEN_FILE", "")
-	t.Setenv("EVENT_AUTH_POLICY_FILE", policyPath)
-	t.Setenv("SOVEREIGN_AUTH_POLICY_FILE", "")
-	t.Setenv("BACKEND_TOKEN_VERIFY_KEY_FILE", verifyKeyPath)
-	t.Setenv("USER_JWT_INTROSPECTION_URL", "")
-	t.Setenv("MTLS_LISTEN", "true")
-	t.Setenv("MTLS_PORT", mtlsPort)
-	t.Setenv("MTLS_CERT_FILE", pki.serverCertPath)
-	t.Setenv("MTLS_KEY_FILE", pki.serverKeyPath)
-	t.Setenv("MTLS_CA_FILE", pki.caPath)
-	t.Setenv("MTLS_ALLOWED_PEERS", allowedPeers)
-
-	cfg, err := config.Load()
-	require.NoError(t, err)
-
-	servers := startServers(cfg, nil, mtlsTestSovereignHandler{})
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		servers.shutdown(ctx)
-	})
-
-	backendCert := pki.issueClientTLS(t, "alt-backend")
-	backendNoBearer := newTestConnectClient(t, "https://127.0.0.1:"+mtlsPort, pki.caPEM, &backendCert, "")
-
-	resp, err := callGetActiveVersionWithBindRetry(t.Context(), backendNoBearer, 300*time.Millisecond)
-	require.NoError(t, err)
-	assert.Equal(t, int32(1), resp.Msg.GetVersion().GetVersion())
-
-	_, err = backendNoBearer.AppendKnowledgeEvent(t.Context(), connect.NewRequest(&sovereignv1.AppendKnowledgeEventRequest{
-		Event: &sovereignv1.KnowledgeEvent{
-			EventId:    uuid.NewString(),
-			TenantId:   uuid.NewString(),
-			UserId:     uuid.NewString(),
-			EventType:  "ArticleUrlBackfilled",
-			DedupeKey:  "ArticleUrlBackfilled:" + uuid.NewString(),
-			Payload:    []byte("{}"),
-			OccurredAt: timestamppb.New(time.Now()),
-		},
-	}))
-	require.NoError(t, err)
-
-	_, err = backendNoBearer.GetTrailFootprints(t.Context(), connect.NewRequest(&sovereignv1.GetTrailFootprintsRequest{
-		UserId: uuid.NewString(),
-	}))
-	require.Error(t, err)
-	assert.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
-
-	backendWithRecapBearer := newTestConnectClient(t, "https://127.0.0.1:"+mtlsPort, pki.caPEM, &backendCert, recapToken)
-	_, err = backendWithRecapBearer.AppendKnowledgeEvent(t.Context(), connect.NewRequest(&sovereignv1.AppendKnowledgeEventRequest{
-		Event: &sovereignv1.KnowledgeEvent{
-			EventId:    uuid.NewString(),
-			TenantId:   uuid.NewString(),
-			UserId:     uuid.NewString(),
-			EventType:  "recap.topic_snapshotted.v1",
-			DedupeKey:  "recap.topic_snapshotted.v1:" + uuid.NewString(),
-			Payload:    []byte("{}"),
-			OccurredAt: timestamppb.New(time.Now()),
-		},
-	}))
-	require.Error(t, err)
-	assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
-
-	harvesterCert := pki.issueClientTLS(t, "alt-harvester")
-	harvesterClient := newTestConnectClient(t, "https://127.0.0.1:"+mtlsPort, pki.caPEM, &harvesterCert, "")
-	_, err = harvesterClient.AppendKnowledgeEvent(t.Context(), connect.NewRequest(&sovereignv1.AppendKnowledgeEventRequest{
-		Event: &sovereignv1.KnowledgeEvent{
-			EventId:    uuid.NewString(),
-			TenantId:   uuid.NewString(),
-			UserId:     uuid.NewString(),
-			EventType:  "ArticleCreated",
-			DedupeKey:  "ArticleCreated:" + uuid.NewString(),
-			Payload:    []byte("{}"),
-			OccurredAt: timestamppb.New(time.Now()),
-		},
-	}))
-	require.NoError(t, err)
-
-	plainNoBearer := newTestConnectClient(t, "http://127.0.0.1:"+plainPort, nil, nil, "")
-	spoofReq := connect.NewRequest(&sovereignv1.GetActiveProjectionVersionRequest{})
-	spoofReq.Header().Set(handler.PeerIdentityHeader, "alt-backend")
-	_, err = plainNoBearer.GetActiveProjectionVersion(t.Context(), spoofReq)
-	require.Error(t, err)
-	assert.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
-
-	plainRecapBearer := newTestConnectClient(t, "http://127.0.0.1:"+plainPort, nil, nil, recapToken)
-	_, err = plainRecapBearer.AppendKnowledgeEvent(t.Context(), connect.NewRequest(&sovereignv1.AppendKnowledgeEventRequest{
-		Event: &sovereignv1.KnowledgeEvent{
-			EventId:    uuid.NewString(),
-			TenantId:   uuid.NewString(),
-			UserId:     uuid.NewString(),
-			EventType:  "recap.topic_snapshotted.v1",
-			DedupeKey:  "recap.topic_snapshotted.v1:" + uuid.NewString(),
-			Payload:    []byte("{}"),
-			OccurredAt: timestamppb.New(time.Now()),
-		},
-	}))
-	require.NoError(t, err)
 }
 
 func writeStage3cPolicyWithoutTokens(t *testing.T) string {

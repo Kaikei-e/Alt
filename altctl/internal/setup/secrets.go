@@ -123,13 +123,6 @@ var knownSecretMeta = map[string]secretMeta{
 	// this holds for every random secret below, not just DB ones.
 	"sovereign_db_password.txt":           randomSecret("Knowledge Sovereign database password"),
 	"sovereign_admin_token.txt":           randomSecret("Knowledge Sovereign admin Bearer token"),
-	"sovereign_event_token.txt":           randomSecret("Knowledge Sovereign event Bearer token"),
-	"sovereign_backend_token.txt":         randomSecret("Knowledge Sovereign backend consumer Bearer token"),
-	"sovereign_operator_token.txt":        randomSecret("Knowledge Sovereign operator consumer Bearer token"),
-	"sovereign_datahub_token.txt":         randomSecret("Knowledge Sovereign datahub consumer Bearer token"),
-	"sovereign_harvester_token.txt":       randomSecret("Knowledge Sovereign harvester consumer Bearer token"),
-	"sovereign_rag_token.txt":             randomSecret("Knowledge Sovereign rag consumer Bearer token"),
-	"sovereign_recap_token.txt":           randomSecret("Knowledge Sovereign recap consumer Bearer token"),
 	"backend_operator_token.txt":          randomSecret("alt-backend operator listener Bearer token"),
 	"recap_admin_token.txt":               randomSecret("recap-worker / recap-subworker admin Bearer token"),
 	"rag_db_password.txt":                 randomSecret("RAG database password"),

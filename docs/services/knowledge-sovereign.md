@@ -4,7 +4,8 @@ _Last reviewed: September 5, 2026_
 
 **Location:** `knowledge-sovereign/`
 **Ports:**
-- 9500 (Connect-RPC main API, `LISTEN_ADDR=:9500`, host port `127.0.0.1:9510`)
+- 9443 (Connect-RPC main API, mandatory mTLS, `MTLS_PORT=9443`, internal `alt-network` only)
+- 9500 (Health endpoint `/health` only, `LISTEN_ADDR=:9500`, host port `127.0.0.1:9510`)
 - 9501 (Metrics & admin API, `METRICS_ADDR=:9501`, host port `127.0.0.1:9511`)
 
 ## Role
@@ -18,16 +19,17 @@ _Last reviewed: September 5, 2026_
 | Property | Value |
 | --- | --- |
 | Image | `ghcr.io/${GHCR_OWNER:-kaikei-e}/alt-knowledge-sovereign:${IMAGE_TAG:-main}` (`compose/sovereign.yaml`) |
-| Connect-RPC Port | 9500 (host: `127.0.0.1:9510`, `LISTEN_ADDR=:9500`) |
+| Connect-RPC Port | 9443 (mandatory mTLS, `MTLS_PORT=9443`, internal `alt-network` only; client certificate CN allowlist via `MTLS_ALLOWED_PEERS` + `EVENT_AUTH_POLICY_FILE`) |
+| Health Port | 9500 (host: `127.0.0.1:9510`, `LISTEN_ADDR=:9500`, `/health` only) |
 | Metrics/Admin Port | 9501 (host: `127.0.0.1:9511`, `METRICS_ADDR=:9501`, health: `/health`) |
 | Dedicated Database | `knowledge-sovereign-db` (PostgreSQL 16, host port `127.0.0.1:5438:5432`) |
 | DB User / Name | user `sovereign`, database `knowledge_sovereign` (`compose/sovereign.yaml`) |
 | Migrator | `knowledge-sovereign-db-migrator` (Atlas, `knowledge-sovereign/migrations`) |
 | Snapshot Volume | ホストバインドマウント (`KNOWLEDGE_SOVEREIGN_SNAPSHOTS_HOST_PATH` → `/tmp/snapshots`)。compose ファイル相対パスはデプロイランナーのジョブ毎チェックアウトに解決され消去されるため絶対ホストパスが必須。nonroot 実行下で image 内 `/tmp/snapshots` (root:root) との権限問題を回避するためバインドを使用 ([[000585]], [[000765]]) |
-| Secrets | `sovereign_db_password`, `sovereign_admin_token`, `sovereign_event_token` |
-| Auth Gates | `ADMIN_AUTH=disabled` / `EVENT_AUTH=disabled` が明示されない限りトークン不在時は fail-fast で起動失敗する |
+| Secrets | `sovereign_db_password`, `sovereign_admin_token`, `pki-agent-knowledge-sovereign-jwk` |
+| Auth Gates | Connect-RPC (`:9443`) は mTLS クライアント証明書 CN 認証が常時必須（無効化不可、`MTLS_CERT_FILE` / `MTLS_KEY_FILE` / `MTLS_CA_FILE` / `MTLS_ALLOWED_PEERS` 不在時は fail-fast）。`EVENT_AUTH_POLICY_FILE` で peer CN ごとの許可メソッド・イベントを制御し、`token_file` は起動時に拒否される。ユーザー要求委任には `X-Alt-Backend-Token` JWT 検証（`USER_JWT_INTROSPECTION_URL`）を併用。Admin (`:9501`) は `ADMIN_AUTH=disabled` が明示されない限り `ADMIN_TOKEN_FILE` / `ADMIN_TOKEN` 不在時は fail-fast で起動失敗する |
 
-他サービスからの共有データベース接続は禁止されており、クライアントは Connect-RPC API (:9500) またはイベント経由でのみアクセスする。
+他サービスからの共有データベース接続は禁止されており、クライアントは Connect-RPC API (:9443, mTLS) またはイベント経由でのみアクセスする。
 
 ## Event Log Architecture
 
@@ -57,7 +59,7 @@ _Last reviewed: September 5, 2026_
 
 ## RPC Surface & APIs
 
-### Connect-RPC (Port 9443 mTLS peer-CN 認証; Port 9500 は Stage 3c まで互換維持)
+### Connect-RPC (Port 9443, mandatory mTLS peer-CN 認証)
 - **イベント管理 (`rpc_events.go`)**:
   - `AppendKnowledgeEvent`, `AppendKnowledgeUserEvent`, `ListKnowledgeEvents`, `GetLatestEventSeq`
 - **プロジェクション参照 (`rpc_projections.go`)**:
@@ -108,14 +110,19 @@ _Last reviewed: September 5, 2026_
 | `recap-worker` | Connect-RPC (`https://knowledge-sovereign:9443`, mTLS) | `recap.topic_snapshotted.v1` / `reading.theme_version_created.v1` イベント発行および読書ソース取得 |
 | `altctl` | Admin API (:9501) / alt-backend (:9102) | `altctl home` サブコマンド群 (snapshot, retention, storage は sovereign :9501 を直接呼び出す。reproject, audit, backfill は alt-backend :9102 経由、slo も backend URL を使用) |
 
-> **Note**: 全 5 呼び出し元は `:9443` mTLS の検証済みクライアント証明書 CN で認証し、サービス間 Bearer トークンは送信しない（[[001089]] Stage 3b）。`X-Alt-Tenant-Id` HTTP ヘッダーは knowledge-sovereign には中継されず到達しない（テナント ID はイベント payload や RPC リクエストメッセージのフィールドとして渡される）。
+> **Note**: 全 5 呼び出し元は `:9443` mTLS の検証済みクライアント証明書 CN で認証し、サービス間 Bearer トークンは使用しない。ユーザー文脈が必要な RPC は `X-Alt-Backend-Token` JWT（`USER_JWT_INTROSPECTION_URL` で検証）を併用する。`X-Alt-Tenant-Id` HTTP ヘッダーは knowledge-sovereign には中継されず到達しない（テナント ID はイベント payload や RPC リクエストメッセージのフィールドとして渡される）。
 
 ## Configuration & Environment Variables
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `LISTEN_ADDR` | `:9500` | Connect-RPC リスナーアドレス |
+| `LISTEN_ADDR` | `:9500` | ヘルスチェック専用リスナーアドレス (`/health` のみ) |
 | `METRICS_ADDR` | `:9501` | メトリクス / Admin リスナーアドレス |
+| `MTLS_PORT` | `9443` | Connect-RPC 用 mTLS リスナーポート（常時必須、無効化不可） |
+| `MTLS_CERT_FILE`, `MTLS_KEY_FILE`, `MTLS_CA_FILE` | - | mTLS サーバー証明書・秘密鍵・CA バンドルのパス（必須） |
+| `MTLS_ALLOWED_PEERS` | - | 許可するクライアント証明書 CN のカンマ区切りリスト（必須） |
+| `EVENT_AUTH_POLICY_FILE` | - | peer CN ごとの許可メソッド・イベント定義 JSON (`event-auth-policy.json`。`token_file` は起動時に拒否) |
+| `USER_JWT_INTROSPECTION_URL` | - | `X-Alt-Backend-Token` ユーザー JWT の introspection URL (`https://auth-hub:9443/internal/token/introspect`) |
 | `DATABASE_URL` | - | PostgreSQL 接続 URL (`compose/sovereign.yaml` のラッパーで生成) |
 | `SNAPSHOT_DIR` | `/data/snapshots` (コード) / `/tmp/snapshots` (compose) | スナップショット出力先ディレクトリ |
 | `KNOWLEDGE_SOVEREIGN_PROJECTOR_TICK_INTERVAL` | `5s` | プロジェクター実行間隔 |
@@ -125,8 +132,7 @@ _Last reviewed: September 5, 2026_
 | `KNOWLEDGE_SOVEREIGN_TRAIL_PROJECTOR_MAX_BATCHES_PER_TICK` | `4` | Trail プロジェクターの 1 tick あたり最大バッチ数 (reproject 時は `~20` 等へ一時引き上げ、完了後に戻す) |
 | `KNOWLEDGE_SOVEREIGN_HOME_PROJECTOR_BATCH_SIZE` | `500` | Home プロジェクターのバッチサイズ (`compose/sovereign.yaml` で `${VAR:-500}` として公開) |
 | `KNOWLEDGE_SOVEREIGN_HOME_PROJECTOR_MAX_BATCHES_PER_TICK` | `4` | Home プロジェクターの 1 tick あたり最大バッチ数 (reproject 時は `~20` 等へ一時引き上げ、完了後に戻す) |
-| `ADMIN_TOKEN_FILE` | - | Admin / Metrics API の Bearer トークンファイル |
-| `EVENT_TOKEN_FILE` | - | Connect-RPC `:9500` 互換経路の provider 側 Bearer トークンファイル（Stage 3b 以降呼び出し元は送信せず、Stage 3c で撤去予定） |
+| `ADMIN_TOKEN_FILE` | - | Admin / Metrics API (`:9501`) の Bearer トークンファイル |
 
 ## Core Invariants
 

@@ -1515,13 +1515,16 @@ class TestGroup1Security(unittest.TestCase):
         assert "env_file" not in main, main
         env = env_map(main)
         assert env.get("ADMIN_AUTH") != "disabled", env
-        assert env.get("EVENT_AUTH") != "disabled", env
+        assert "EVENT_AUTH" not in env, env
+        assert env.get("MTLS_LISTEN", "").strip().lower() != "false", env
         checked = 0
         for fname, name, svc in self._all_stack_services():
             if name != "knowledge-sovereign":
                 continue
             env = env_map(svc)
-            if "disabled" in (env.get("ADMIN_AUTH"), env.get("EVENT_AUTH")):
+            assert "EVENT_AUTH" not in env, f"{fname}:{name}"
+            assert env.get("MTLS_LISTEN", "").strip().lower() != "false", f"{fname}:{name}"
+            if env.get("ADMIN_AUTH") == "disabled":
                 checked += 1
                 assert env.get("APP_ENV") in ("development", "test", "staging"), f"{fname}:{name}"
         assert checked > 0, checked

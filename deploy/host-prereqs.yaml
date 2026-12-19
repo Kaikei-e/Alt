@@ -417,6 +417,16 @@ retired_env:
       ADR-001089 Stage 3b retired caller-side knowledge-sovereign Bearer
       tokens in favor of :9443 mTLS peer identity; compose no longer passes
       these keys to callers.
+  - id: sovereign-provider-bearer-tokens
+    keys:
+      - EVENT_AUTH
+      - EVENT_TOKEN
+      - EVENT_TOKEN_FILE
+      - SOVEREIGN_EVENT_AUTH_MODE
+    reason: >-
+      ADR-001089 Stage 3c retired provider-side knowledge-sovereign Bearer
+      authentication and EVENT_AUTH opt-out in favor of mandatory :9443 mTLS
+      peer identity.
 
 dead_env_values:
   - id: auth-hub-health-only-port
