@@ -18,6 +18,7 @@ package datahub
 import (
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"alt/config"
 	"alt/dataplane/driver/kratos_client"
@@ -196,7 +197,15 @@ func NewDataHubComponents(pool *pgxpool.Pool, cfg *config.Config, mtlsClient *ht
 		panic("SOVEREIGN_URL is required for alt-data-hub in every environment — " +
 			"versioned summary/tag-set artifacts would be written with no knowledge event appended")
 	}
-	sovereignCli := sovereign_client.NewClient(cfg.Sovereign.URL, sovereignEnabled, sovereign_client.WithEventToken(cfg.Sovereign.EventToken))
+	sovereignOpts := []sovereign_client.Option{sovereign_client.WithEventToken(cfg.Sovereign.EventToken)}
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(cfg.Sovereign.URL)), "https://") {
+		if !hasMTLSClientTransport(mtlsClient) {
+			panic("SOVEREIGN_URL is https but alt-data-hub was not given an mTLS HTTP client")
+		}
+		slog.Info("sovereign_mtls_enabled", "binary", "alt-data-hub", "url", cfg.Sovereign.URL)
+		sovereignOpts = append(sovereignOpts, sovereign_client.WithHTTPClient(mtlsClient))
+	}
+	sovereignCli := sovereign_client.NewClient(cfg.Sovereign.URL, sovereignEnabled, sovereignOpts...)
 
 	// Specific gateways satisfying DataHubService ports.
 	articleCatalogGw := internal_article_gateway.NewArticleCatalogGateway(altDB)
@@ -370,4 +379,16 @@ func NewDataHubComponents(pool *pgxpool.Pool, cfg *config.Config, mtlsClient *ht
 		PushSubscriptionGateway: pushSubscriptionGw,
 		PushDeliveryUsecase:     pushDeliveryUC,
 	}
+}
+
+func hasMTLSClientTransport(c *http.Client) bool {
+	if c == nil {
+		return false
+	}
+	tr, ok := c.Transport.(*http.Transport)
+	if !ok || tr == nil || tr.TLSClientConfig == nil {
+		return false
+	}
+	tlsCfg := tr.TLSClientConfig
+	return tlsCfg.RootCAs != nil && (tlsCfg.GetClientCertificate != nil || len(tlsCfg.Certificates) > 0)
 }

@@ -45,10 +45,31 @@ import (
 	"alt/orchestrator/usecase/update_lens_usecase"
 	"alt/shared/driver/sovereign_client"
 	"alt/shared/usecase/create_summary_version_usecase"
+	"alt/tlsutil"
 	altotel "alt/utils/otel"
 	"log/slog"
+	"net/http"
+	"os"
+	"strings"
 	"time"
 )
+
+func newSovereignHTTPClient(binary, sovereignURL string) *http.Client {
+	if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(sovereignURL)), "https://") {
+		return nil
+	}
+	client, err := tlsutil.NewMTLSClient(
+		os.Getenv("MTLS_CERT_FILE"),
+		os.Getenv("MTLS_KEY_FILE"),
+		os.Getenv("MTLS_CA_FILE"),
+	)
+	if err != nil {
+		slog.Default().Error("sovereign_mtls_client_failed", "binary", binary, "url", sovereignURL, "error", err)
+		panic("sovereign URL is https but mTLS client construction failed: " + err.Error())
+	}
+	slog.Default().Info("sovereign_mtls_enabled", "binary", binary, "url", sovereignURL)
+	return client
+}
 
 // KnowledgeModule holds all Knowledge Home domain components.
 type KnowledgeModule struct {
@@ -120,14 +141,23 @@ func newKnowledgeModule(infra *InfraModule, article *ArticleModule) *KnowledgeMo
 	// Knowledge Sovereign: all knowledge data access via Connect-RPC
 	sovereignURL := cfg.Sovereign.URL
 	sovereignEnabled := LogSovereignWiringState("alt-backend", sovereignURL, cfg.AppEnv, cfg.Sovereign.EventToken != "")
-	sovereignCli := sovereign_client.NewClient(sovereignURL, sovereignEnabled, sovereign_client.WithEventToken(cfg.Sovereign.EventToken))
+	sovereignHTTP := newSovereignHTTPClient("alt-backend", sovereignURL)
+	sovereignOpts := []sovereign_client.Option{sovereign_client.WithEventToken(cfg.Sovereign.EventToken)}
+	if sovereignHTTP != nil {
+		sovereignOpts = append(sovereignOpts, sovereign_client.WithHTTPClient(sovereignHTTP))
+	}
+	sovereignCli := sovereign_client.NewClient(sovereignURL, sovereignEnabled, sovereignOpts...)
 
 	// Knowledge Sovereign: dedicated operator client for privileged operator usecases
 	operatorToken, operatorEnabled, err := config.LoadSovereignOperatorToken(sovereignURL)
 	if err != nil {
 		panic("sovereign operator client configuration invalid: " + err.Error())
 	}
-	sovereignOperatorCli := sovereign_client.NewClient(sovereignURL, operatorEnabled, sovereign_client.WithEventToken(operatorToken))
+	operatorOpts := []sovereign_client.Option{sovereign_client.WithEventToken(operatorToken)}
+	if sovereignHTTP != nil {
+		operatorOpts = append(operatorOpts, sovereign_client.WithHTTPClient(sovereignHTTP))
+	}
+	sovereignOperatorCli := sovereign_client.NewClient(sovereignURL, operatorEnabled, operatorOpts...)
 
 	// Knowledge Home gateways.
 	//

@@ -73,10 +73,18 @@ impl KnowledgeSovereignClient {
     pub(crate) fn new(base_url: impl Into<String>, token: Option<String>) -> Result<Self> {
         let base_url =
             Url::parse(&base_url.into()).context("invalid knowledge-sovereign base URL")?;
-        let client = Client::builder()
-            .timeout(std::time::Duration::from_secs(5))
-            .build()
-            .context("failed to build knowledge-sovereign HTTP client")?;
+        let timeout = std::time::Duration::from_secs(5);
+        let client = if base_url.scheme() == "https" {
+            let paths = crate::clients::mtls::MtlsPaths::from_env_required()
+                .context("https knowledge-sovereign URL requires mTLS certificate files")?;
+            crate::clients::mtls::build_mtls_client(&paths, timeout, timeout)
+                .context("failed to build knowledge-sovereign mTLS HTTP client")?
+        } else {
+            Client::builder()
+                .timeout(timeout)
+                .build()
+                .context("failed to build knowledge-sovereign HTTP client")?
+        };
         Ok(Self {
             client,
             base_url,
@@ -646,5 +654,329 @@ mod tests {
             bodies[1]["event"]["dedupeKey"]
         );
         assert_eq!(bodies[0]["event"]["payload"], bodies[1]["event"]["payload"]);
+    }
+
+    static SOVEREIGN_MTLS_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    struct SovereignLoopbackPki {
+        ca_pem: String,
+        server_cert_der: rustls::pki_types::CertificateDer<'static>,
+        server_key_der: rustls::pki_types::PrivateKeyDer<'static>,
+        client_cert_pem: String,
+        client_key_pem: String,
+    }
+
+    fn generate_sovereign_loopback_pki(client_cn: &str) -> SovereignLoopbackPki {
+        use rcgen::{
+            BasicConstraints, CertificateParams, DistinguishedName, DnType,
+            ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair, KeyUsagePurpose, SanType,
+        };
+
+        crate::clients::mtls::install_crypto_provider();
+
+        let mut ca_params = CertificateParams::new(Vec::<String>::new()).expect("ca params");
+        ca_params.distinguished_name = DistinguishedName::new();
+        ca_params
+            .distinguished_name
+            .push(DnType::CommonName, "sovereign-test-ca");
+        ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        ca_params.key_usages = vec![
+            KeyUsagePurpose::DigitalSignature,
+            KeyUsagePurpose::KeyCertSign,
+            KeyUsagePurpose::CrlSign,
+        ];
+        let ca_key = KeyPair::generate().expect("ca key");
+        let ca_cert = ca_params.self_signed(&ca_key).expect("ca cert");
+        let ca_pem = ca_cert.pem();
+        let issuer = Issuer::from_ca_cert_pem(
+            &ca_pem,
+            KeyPair::from_pem(&ca_key.serialize_pem()).expect("ca key pem"),
+        )
+        .expect("issuer");
+
+        let mut srv_params =
+            CertificateParams::new(vec!["knowledge-sovereign".to_string()]).expect("srv params");
+        srv_params.distinguished_name = DistinguishedName::new();
+        srv_params
+            .distinguished_name
+            .push(DnType::CommonName, "knowledge-sovereign");
+        srv_params.subject_alt_names = vec![
+            SanType::DnsName("knowledge-sovereign".try_into().expect("dns")),
+            SanType::DnsName("localhost".try_into().expect("dns")),
+            SanType::IpAddress(std::net::IpAddr::from([127, 0, 0, 1])),
+        ];
+        srv_params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
+        let srv_key = KeyPair::generate().expect("srv key");
+        let srv_cert = srv_params.signed_by(&srv_key, &issuer).expect("srv signed");
+
+        let mut cli_params =
+            CertificateParams::new(vec![client_cn.to_string()]).expect("cli params");
+        cli_params.distinguished_name = DistinguishedName::new();
+        cli_params
+            .distinguished_name
+            .push(DnType::CommonName, client_cn);
+        cli_params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ClientAuth];
+        let cli_key = KeyPair::generate().expect("cli key");
+        let cli_cert = cli_params.signed_by(&cli_key, &issuer).expect("cli signed");
+
+        SovereignLoopbackPki {
+            ca_pem,
+            server_cert_der: srv_cert.der().clone(),
+            server_key_der: rustls::pki_types::PrivateKeyDer::try_from(srv_key.serialize_der())
+                .expect("srv key der"),
+            client_cert_pem: cli_cert.pem(),
+            client_key_pem: cli_key.serialize_pem(),
+        }
+    }
+
+    type MockSovereignServer = (
+        std::net::SocketAddr,
+        std::sync::Arc<std::sync::Mutex<Option<String>>>,
+        axum_server::Handle<std::net::SocketAddr>,
+        tokio::task::JoinHandle<()>,
+    );
+
+    fn spawn_mock_sovereign_mtls_server(
+        pki: &SovereignLoopbackPki,
+        allowed_peer: &str,
+    ) -> MockSovereignServer {
+        use axum::{Router, http::HeaderMap, routing::post};
+        use std::sync::{Arc, Mutex};
+
+        let mut roots = rustls::RootCertStore::empty();
+        for cert in rustls_pemfile::certs(&mut pki.ca_pem.as_bytes()) {
+            roots.add(cert.expect("ca cert")).expect("add ca");
+        }
+        let webpki_verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(
+            Arc::new(roots),
+            crate::clients::mtls::aws_lc_provider(),
+        )
+        .build()
+        .expect("webpki verifier");
+        let allow_verifier = Arc::new(crate::tls::AllowedNamesVerifier::new(
+            webpki_verifier,
+            vec![allowed_peer.to_string()],
+        ));
+        let server_tls =
+            rustls::ServerConfig::builder_with_provider(crate::clients::mtls::aws_lc_provider())
+                .with_safe_default_protocol_versions()
+                .expect("protocol versions")
+                .with_client_cert_verifier(allow_verifier)
+                .with_single_cert(
+                    vec![pki.server_cert_der.clone()],
+                    pki.server_key_der.clone_key(),
+                )
+                .expect("server tls config");
+
+        let captured_auth: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+        let captured_clone = Arc::clone(&captured_auth);
+
+        let app = Router::new().route(
+            "/services.sovereign.v1.KnowledgeSovereignService/AppendKnowledgeEvent",
+            post(move |headers: HeaderMap| {
+                let captured = Arc::clone(&captured_clone);
+                async move {
+                    let auth = headers
+                        .get("authorization")
+                        .and_then(|v| v.to_str().ok())
+                        .map(str::to_string);
+                    *captured.lock().unwrap() = auth;
+                    (
+                        axum::http::StatusCode::OK,
+                        [("content-type", "application/json")],
+                        r#"{"eventSeq":"42"}"#,
+                    )
+                }
+            }),
+        );
+
+        let std_listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        std_listener.set_nonblocking(true).expect("nonblocking");
+        let addr = std_listener.local_addr().expect("local_addr");
+        let handle = axum_server::Handle::new();
+        let handle_srv = handle.clone();
+        let tls_cfg = axum_server::tls_rustls::RustlsConfig::from_config(Arc::new(server_tls));
+        let task = tokio::spawn(async move {
+            axum_server::from_tcp(std_listener)
+                .expect("from_tcp")
+                .acceptor(axum_server::tls_rustls::RustlsAcceptor::new(tls_cfg))
+                .handle(handle_srv)
+                .serve(app.into_make_service())
+                .await
+                .expect("mtls server");
+        });
+
+        (addr, captured_auth, handle, task)
+    }
+
+    #[tokio::test]
+    async fn sovereign_mtls_https_url_presents_client_cert_and_sends_bearer_token() {
+        let pki = generate_sovereign_loopback_pki("recap-worker");
+        let dir = tempfile::tempdir().expect("tempdir");
+        let cert_path = dir.path().join("svc-cert.pem");
+        let key_path = dir.path().join("svc-key.pem");
+        let ca_path = dir.path().join("ca-bundle.pem");
+        std::fs::write(&cert_path, &pki.client_cert_pem).expect("write cert");
+        std::fs::write(&key_path, &pki.client_key_pem).expect("write key");
+        std::fs::write(&ca_path, &pki.ca_pem).expect("write ca");
+
+        let (addr, captured_auth, handle, task) =
+            spawn_mock_sovereign_mtls_server(&pki, "recap-worker");
+
+        let token = "test-recap-sovereign-token-stage2-1234";
+        let client = {
+            let _guard = SOVEREIGN_MTLS_ENV_LOCK
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            temp_env::with_vars(
+                [
+                    ("MTLS_ENFORCE", Some("true")),
+                    ("MTLS_CERT_FILE", Some(cert_path.to_str().expect("utf8"))),
+                    ("MTLS_KEY_FILE", Some(key_path.to_str().expect("utf8"))),
+                    ("MTLS_CA_FILE", Some(ca_path.to_str().expect("utf8"))),
+                ],
+                || {
+                    KnowledgeSovereignClient::new(
+                        format!("https://127.0.0.1:{}", addr.port()),
+                        Some(token.to_string()),
+                    )
+                },
+            )
+        }
+        .expect("KnowledgeSovereignClient::new must build an mTLS client for https://");
+
+        let input = TopicSnapshottedInput {
+            user_id: Uuid::new_v4(),
+            tenant_id: Uuid::new_v4(),
+            recap_topic_snapshot_id: Uuid::new_v4(),
+            aggregate_id: "agg-mtls".into(),
+            top_terms: vec!["rust".into()],
+            cluster_id: 1,
+            snapshot_window_start: Utc.with_ymd_and_hms(2026, 4, 26, 0, 0, 0).unwrap(),
+            snapshot_window_end: Utc.with_ymd_and_hms(2026, 4, 26, 1, 0, 0).unwrap(),
+        };
+
+        let result = client.emit_recap_topic_snapshotted(&input).await;
+        handle.shutdown();
+        task.await.expect("mock sovereign server task");
+
+        assert!(
+            result.is_ok(),
+            "https:// knowledge-sovereign call must present recap-worker leaf cert and trust MTLS_CA_FILE, got: {result:?}"
+        );
+        assert_eq!(
+            captured_auth.lock().unwrap().as_deref(),
+            Some("Bearer test-recap-sovereign-token-stage2-1234"),
+            "Stage 2 must retain the recap-worker Bearer token alongside mTLS"
+        );
+    }
+
+    #[tokio::test]
+    async fn sovereign_mtls_https_url_rejects_untrusted_server_ca() {
+        let server_pki = generate_sovereign_loopback_pki("recap-worker");
+        let other_pki = generate_sovereign_loopback_pki("recap-worker");
+        let dir = tempfile::tempdir().expect("tempdir");
+        let cert_path = dir.path().join("svc-cert.pem");
+        let key_path = dir.path().join("svc-key.pem");
+        let ca_path = dir.path().join("ca-bundle.pem");
+        std::fs::write(&cert_path, &other_pki.client_cert_pem).expect("write cert");
+        std::fs::write(&key_path, &other_pki.client_key_pem).expect("write key");
+        std::fs::write(&ca_path, &other_pki.ca_pem).expect("write ca");
+
+        let (addr, captured_auth, handle, task) =
+            spawn_mock_sovereign_mtls_server(&server_pki, "recap-worker");
+
+        let client = {
+            let _guard = SOVEREIGN_MTLS_ENV_LOCK
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            temp_env::with_vars(
+                [
+                    ("MTLS_ENFORCE", Some("true")),
+                    ("MTLS_CERT_FILE", Some(cert_path.to_str().expect("utf8"))),
+                    ("MTLS_KEY_FILE", Some(key_path.to_str().expect("utf8"))),
+                    ("MTLS_CA_FILE", Some(ca_path.to_str().expect("utf8"))),
+                ],
+                || {
+                    KnowledgeSovereignClient::new(
+                        format!("https://127.0.0.1:{}", addr.port()),
+                        Some("test-recap-sovereign-token-stage2-1234".to_string()),
+                    )
+                },
+            )
+        }
+        .expect("client construction with valid PEM files succeeds");
+
+        let input = TopicSnapshottedInput {
+            user_id: Uuid::new_v4(),
+            tenant_id: Uuid::new_v4(),
+            recap_topic_snapshot_id: Uuid::new_v4(),
+            aggregate_id: "agg-wrong-ca".into(),
+            top_terms: vec!["rust".into()],
+            cluster_id: 1,
+            snapshot_window_start: Utc.with_ymd_and_hms(2026, 4, 26, 0, 0, 0).unwrap(),
+            snapshot_window_end: Utc.with_ymd_and_hms(2026, 4, 26, 1, 0, 0).unwrap(),
+        };
+
+        let result = client.emit_recap_topic_snapshotted(&input).await;
+        handle.shutdown();
+        task.await.expect("mock sovereign server task");
+
+        assert!(
+            result.is_err(),
+            "server cert signed by untrusted CA must be rejected"
+        );
+        assert!(
+            captured_auth.lock().unwrap().is_none(),
+            "untrusted server must never receive the RPC"
+        );
+    }
+
+    #[test]
+    fn sovereign_mtls_https_url_with_missing_cert_files_fails_fast() {
+        let _guard = SOVEREIGN_MTLS_ENV_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+
+        for (label, vars) in [
+            (
+                "MTLS_ENFORCE=true with unset MTLS_* files",
+                [
+                    ("MTLS_ENFORCE", Some("true")),
+                    ("MTLS_CERT_FILE", None),
+                    ("MTLS_KEY_FILE", None),
+                    ("MTLS_CA_FILE", None),
+                ],
+            ),
+            (
+                "MTLS_ENFORCE=true with nonexistent MTLS_* files",
+                [
+                    ("MTLS_ENFORCE", Some("true")),
+                    ("MTLS_CERT_FILE", Some("/nonexistent/svc-cert.pem")),
+                    ("MTLS_KEY_FILE", Some("/nonexistent/svc-key.pem")),
+                    ("MTLS_CA_FILE", Some("/nonexistent/ca-bundle.pem")),
+                ],
+            ),
+            (
+                "MTLS_ENFORCE unset with https URL and unset MTLS_* files",
+                [
+                    ("MTLS_ENFORCE", None),
+                    ("MTLS_CERT_FILE", None),
+                    ("MTLS_KEY_FILE", None),
+                    ("MTLS_CA_FILE", None),
+                ],
+            ),
+        ] {
+            let res = temp_env::with_vars(vars, || {
+                KnowledgeSovereignClient::new(
+                    "https://knowledge-sovereign:9443",
+                    Some("test-recap-sovereign-token-stage2-1234".to_string()),
+                )
+            });
+            assert!(
+                res.is_err(),
+                "{label}: https:// knowledge-sovereign URL with missing cert files must fail fast at startup"
+            );
+        }
     }
 }
