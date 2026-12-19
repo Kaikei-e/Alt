@@ -25,8 +25,7 @@ import { env } from "../src/env.js";
 export default async function globalSetup(): Promise<void> {
 	await waitForReady([
 		/**
-		 * 1. The plaintext health listener (:9005) answers and the health router
-		 * is mounted.
+		 * 1. Plaintext health listener (:9005) answers with the health router mounted.
 		 *
 		 * Dependency-free by construction: `health::live` touches nothing but a
 		 * tracing call (api/health.rs:55-61). If this never passes, the process
@@ -47,11 +46,7 @@ export default async function globalSetup(): Promise<void> {
 		 * `health::ready` calls `subworker_client.ping()` and
 		 * `news_creator_client.health_check()` in sequence and turns either
 		 * failure into a 503 with `{"status":"degraded", …}`
-		 * (api/health.rs:31-53). Both resolve to `recap-pipeline-stub` over
-		 * HTTPS :9443 through its `rw-stub-subworker` / `rw-stub-news-creator`
-		 * aliases, and the stub is a uvicorn process whose first import takes a
-		 * few seconds — so this is the probe that actually waits for the slice,
-		 * rather than for the container.
+		 * (api/health.rs:31-53); waiting here lets the uvicorn stub finish cold imports.
 		 *
 		 * Checking `status === "ready"` rather than `response.ok()` matters: the
 		 * degraded answer is a 503, but a future "report degraded but keep
@@ -69,25 +64,7 @@ export default async function globalSetup(): Promise<void> {
 
 	await waitForReady(
 		[
-			/**
-			 * 3. The mTLS business listener (:9443) accepts the allowlisted peer
-			 * certificate and the database is reachable and migrated.
-			 *
-			 * Nothing above touches Postgres or :9443: `ComponentRegistry::build`
-			 * uses `connect_lazy` (app.rs:120-128), both health probes are
-			 * query-free, and business routes are mounted only on the :9443 mTLS
-			 * listener (ADR-001075). Meanwhile `recap-db-migrator` is a one-shot
-			 * container that `run.sh` deliberately does not `--wait` on (it exits,
-			 * and `--wait` would poll it forever); recap-worker's
-			 * `service_completed_successfully` gate is what orders it.
-			 *
-			 * `/v1/dashboard/job-stats` is the cheapest endpoint that issues a real
-			 * query — a single aggregate over `recap_jobs`
-			 * (store/dao/job_status.rs:105-119). A 200 here means :9443 accepted
-			 * the client certificate, the pool connected, the schema exists, and
-			 * Atlas ran. Without this probe, a migration or mTLS failure surfaces
-			 * as an error on whichever DB-backed spec happened to run first.
-			 */
+			// Probes mTLS :9443 and lazy Postgres/migration readiness before DB-backed specs run.
 			httpOk(
 				`${env.baseURL}/v1/dashboard/job-stats`,
 				`GET ${env.baseURL}/v1/dashboard/job-stats answers 200 (mTLS :9443 ready, recap_db pool connected, Atlas migrations applied)`,

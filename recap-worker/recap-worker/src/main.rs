@@ -118,8 +118,7 @@ fn spawn_shutdown_signal_task(token: CancellationToken) {
 /// Bind the mTLS listener when `MTLS_ENFORCE` asks for it.
 ///
 /// Fail-closed: a TLS config that is requested but unloadable refuses startup
-/// rather than dropping the mTLS surface. The plaintext listener serves only
-/// `/health/ready`, `/health/live`, and `/metrics`.
+/// rather than dropping the mTLS surface.
 fn spawn_mtls_listener(
     router: axum::Router,
     peer_identity: &recap_worker::config::PeerIdentityConfig,

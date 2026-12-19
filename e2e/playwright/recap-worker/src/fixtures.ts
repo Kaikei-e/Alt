@@ -7,13 +7,6 @@ import { env } from "./env.js";
 /**
  * Suite-wide fixtures.
  *
- * recap-worker enforces mutual TLS on `:9443` (`MTLS_ENFORCE=true`,
- * `MTLS_ALLOWED_PEERS` per ADR-001075) for every `/v1/*` and `/admin/*` route,
- * while plaintext `:9005` serves only `/health/live`, `/health/ready`, and
- * `/metrics`. All contexts are worker-scoped: `APIRequestContext` is a
- * connection pool, and rebuilding it per test would pay extra TLS handshakes
- * for no isolation gain.
- *
  * Neither context sets a default Content-Type. Several specs deliberately post
  * the wrong one to prove a route is mounted through axum's `Json` extractor
  * rejection (415 before the handler runs), and a context-level default that

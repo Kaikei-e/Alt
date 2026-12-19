@@ -48,13 +48,7 @@
 #     ghcr.io/kaikei-e/alt-recap-worker:ci warmup
 #
 # Environment overrides beyond the shared ones (see _lib/suite.sh):
-#   BASE_URL              recap-worker's mTLS axum listener (:9443)
-#   PLAINTEXT_URL         recap-worker's plaintext health/metrics listener (:9005)
-#   TLS_CLIENT_CERT_FILE  client leaf for an allowlisted peer (CN=alt-backend)
-#   TLS_CLIENT_KEY_FILE   private key for TLS_CLIENT_CERT_FILE
-#   TLS_DENIED_CERT_FILE  client leaf for an unlisted peer (CN=denied-peer)
-#   TLS_DENIED_KEY_FILE   private key for TLS_DENIED_CERT_FILE
-#   DEFAULT_GENRE         RECAP_GENRES as the slice sets it
+#   BASE_URL (:9443), PLAINTEXT_URL (:9005), TLS_{CLIENT,DENIED}_{CERT,KEY}_FILE, DEFAULT_GENRE
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
@@ -68,12 +62,7 @@ suite_init recap-worker
 # a CI job that built `:ci` from running the stack against `:main`.
 suite_image_tags RECAP_WORKER_IMAGE_TAG RECAP_PIPELINE_STUB_IMAGE_TAG
 
-# Mint throwaway CA + leaves for the ADR-001075 mTLS boundary:
-# - recap-worker needs both serverAuth (inbound :9443) and clientAuth (outbound
-#   calls to recap-pipeline-stub under MTLS_ENFORCE=true).
-# - alt-backend is on staging MTLS_ALLOWED_PEERS; denied-peer is not.
-# - recap-pipeline-stub gets a multi-SAN server leaf covering all four
-#   rw-stub-* aliases plus recap-pipeline-stub for its own healthcheck.
+# recap-worker needs serverAuth+clientAuth for inbound :9443 and outbound mTLS to the stub.
 suite_pki recap-worker alt-backend denied-peer
 mint_staging_leaf "$SUITE_PKI_DIR" recap-worker serverAuth,clientAuth
 cp "$SUITE_PKI_DIR/recap-worker.pem" "$SUITE_PKI_DIR/svc-cert.pem"
@@ -90,8 +79,6 @@ openssl x509 -req -days 1 -sha256 \
 rm -f "$SUITE_PKI_DIR/recap-pipeline-stub.csr"
 chmod 0644 "$SUITE_PKI_DIR"/*.pem
 
-# Business (/v1/*) and /admin/* routes live on mTLS :9443 behind
-# MTLS_ALLOWED_PEERS. Plaintext :9005 serves /health/* and /metrics only.
 suite_endpoint BASE_URL             "https://recap-worker:9443"
 suite_endpoint PLAINTEXT_URL        "http://recap-worker:9005"
 suite_endpoint TLS_CLIENT_CERT_FILE "$SUITE_PKI_DIR/alt-backend.pem"

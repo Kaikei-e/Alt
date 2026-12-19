@@ -119,8 +119,7 @@ fn unauthorized_response() -> Response {
     response
 }
 
-/// Constant-time comparison via SHA-256 digests so neither token content nor
-/// length mismatch leaks through response timing.
+// Compare SHA-256 digests so neither token bytes nor length leak via timing.
 fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     let a_digest = Sha256::digest(a);
     let b_digest = Sha256::digest(b);

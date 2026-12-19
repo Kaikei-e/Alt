@@ -19,20 +19,8 @@
 import { requiredEnv, runId } from "../../_shared/env.js";
 
 export const env = {
-	/**
-	 * The mutual-TLS axum listener (`https://recap-worker:9443`, `MTLS_PORT`).
-	 * Serves the full router — every `/v1/*` and `/admin/*` route plus
-	 * `/health/*` and `/metrics` — behind `MTLS_ENFORCE=true` and
-	 * `MTLS_ALLOWED_PEERS` (ADR-001075).
-	 */
 	baseURL: requiredEnv("BASE_URL"),
 
-	/**
-	 * The plaintext axum listener (`http://recap-worker:9005`,
-	 * `RECAP_WORKER_HTTP_BIND`). `main.rs` mounts only `api::health_router`
-	 * here (`/health/ready`, `/health/live`, `/metrics`); every `/v1/*` and
-	 * `/admin/*` route must answer 404.
-	 */
 	plaintextURL: requiredEnv("PLAINTEXT_URL"),
 
 	/** Staging mTLS client certificate for an allowlisted peer (`alt-backend`). */

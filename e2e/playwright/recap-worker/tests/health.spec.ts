@@ -113,14 +113,6 @@ test.describe("metrics", () => {
 	test("GET /metrics ignores a caller credential rather than rejecting it @authz", async ({
 		plaintext,
 	}) => {
-		// Plaintext :9005 (`api::health_router`) intentionally stays
-		// unauthenticated for liveness probes and Prometheus scrapes while
-		// `/v1/*` and `/admin/*` are served only on mTLS :9443 (ADR-001075).
-		//
-		// The request carries a credential the health router has no reason to
-		// validate, which is what makes this something other than the test above
-		// run twice: a bearer token must be *inert* on the scrape path, not a
-		// 401 and not a 403.
 		const response = await plaintext.get("/metrics", {
 			headers: { Authorization: "Bearer definitely-invalid" },
 		});
