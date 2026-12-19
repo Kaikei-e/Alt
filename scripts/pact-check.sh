@@ -550,7 +550,6 @@ if [[ "$MODE" == "broker" && "$ROLE_FILTER" != "provider" && "$MANUAL_ONLY" != "
         publish "${FILES_TO_PUBLISH[@]}"
         --broker-base-url "$PACT_BROKER_BASE_URL"
         --broker-username "$PACT_BROKER_USERNAME"
-        --broker-password "$PACT_BROKER_PASSWORD"
         --consumer-app-version "$VERSION"
         --merge
       )

@@ -61,3 +61,47 @@ func TestLoad_RejectsFlagPrefixInSubjectOrSANs(t *testing.T) {
 		}
 	})
 }
+
+func TestLoad_ProxyVerifyClientDefaultsOn(t *testing.T) {
+	setRequiredEnv(t)
+
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.ProxyVerifyClient {
+		t.Fatal("ProxyVerifyClient=false, want true when PROXY_VERIFY_CLIENT is unset (fail-closed default)")
+	}
+}
+
+func TestLoad_ProxyVerifyClientExplicitAndRejectsInvalid(t *testing.T) {
+	t.Run("explicit_off", func(t *testing.T) {
+		setRequiredEnv(t)
+		t.Setenv("PROXY_VERIFY_CLIENT", "off")
+		c, err := Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.ProxyVerifyClient {
+			t.Fatal("ProxyVerifyClient=true, want false when PROXY_VERIFY_CLIENT=off")
+		}
+	})
+	t.Run("explicit_on", func(t *testing.T) {
+		setRequiredEnv(t)
+		t.Setenv("PROXY_VERIFY_CLIENT", "on")
+		c, err := Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !c.ProxyVerifyClient {
+			t.Fatal("ProxyVerifyClient=false, want true when PROXY_VERIFY_CLIENT=on")
+		}
+	})
+	t.Run("invalid_value", func(t *testing.T) {
+		setRequiredEnv(t)
+		t.Setenv("PROXY_VERIFY_CLIENT", "maybe")
+		if _, err := Load(); err == nil {
+			t.Fatal("expected invalid PROXY_VERIFY_CLIENT value to fail startup, got nil error")
+		}
+	})
+}

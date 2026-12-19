@@ -871,7 +871,7 @@ class Settings(BaseSettings):
         description="If True, automatically detect and use all genres from database instead of using learning_cluster_genres. Default is True.",
     )
     recap_worker_learning_url: str = Field(
-        "http://recap-worker:9005/admin/genre-learning",
+        "https://recap-worker:9443/admin/genre-learning",
         description="Full endpoint to POST genre learning payloads",
     )
     learning_request_timeout_seconds: float = Field(

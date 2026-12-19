@@ -571,6 +571,8 @@ services:
       - MTLS_ALLOWED_PEERS=alt-backend
       - DEFAULT_USER_ID=hurl-e2e
       - DEFAULT_TENANT_ID=public
+      - OTEL_ENABLED=false
+      - OTEL_SERVICE_NAME=tag-generator-staging
       - LOG_LEVEL=info
       # SBERT + transformers otherwise HEAD huggingface.co on every load
       # to check for model updates. The alt-staging network is
@@ -1381,7 +1383,9 @@ services:
       # ReserveKnowledgeLoopTransition handler there drives the
       # dedupe-barrier branch of the usecase.
       - SOVEREIGN_URL=http://knowledge-sovereign
+      - SOVEREIGN_METRICS_URL=http://knowledge-sovereign
       - SOVEREIGN_EVENT_AUTH=disabled
+      - SOVEREIGN_ADMIN_AUTH=disabled
       - SOVEREIGN_OPERATOR_TOKEN_FILE=/run/secrets/sovereign_operator_token
       # SSRF allowlist — only stub.invalid is reachable and feed
       # registration needs to bypass the private-IP guard for it.

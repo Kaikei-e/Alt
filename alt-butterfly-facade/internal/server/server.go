@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -117,7 +118,7 @@ func NewServerWithTransports(
 
 	// Create aggregation handler
 	aggregationHandler := handler.NewAggregationHandler(
-		createQueryFetcher(backendClient, cfg.RequestTimeout),
+		createQueryFetcher(backendClient, cfg.RequestTimeout, logger),
 		cfg.TokenVerifyKey,
 		cfg.Issuer,
 		cfg.Audience,
@@ -494,7 +495,14 @@ type TelemetryStatsSlice struct {
 // context strands N goroutines per aggregation whenever alt-backend stops
 // answering. QueryFetcher takes no context, so the inbound request's
 // cancellation cannot reach here yet — see the note on the deadline below.
-func createQueryFetcher(backendClient *client.BackendClient, requestTimeout time.Duration) handler.QueryFetcher {
+func sanitizeUpstreamError(err error) string {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "upstream request timed out"
+	}
+	return "upstream request failed"
+}
+
+func createQueryFetcher(backendClient *client.BackendClient, requestTimeout time.Duration, logger *slog.Logger) handler.QueryFetcher {
 	return func(path string, token string, body []byte) (*handler.AggregatedResult, error) {
 		// Deadline only, not inbound cancellation: widening QueryFetcher to
 		// carry the caller's context is the remaining half of this fix.
@@ -504,8 +512,11 @@ func createQueryFetcher(backendClient *client.BackendClient, requestTimeout time
 		// Create a mock request to forward
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, path, bytes.NewReader(body))
 		if err != nil {
+			if logger != nil {
+				logger.Error("aggregate upstream request build failed", "path", path, "error", err)
+			}
 			return &handler.AggregatedResult{
-				Error:      err.Error(),
+				Error:      sanitizeUpstreamError(err),
 				StatusCode: http.StatusInternalServerError,
 			}, nil
 		}
@@ -514,8 +525,11 @@ func createQueryFetcher(backendClient *client.BackendClient, requestTimeout time
 
 		resp, err := backendClient.ForwardRequest(req, token)
 		if err != nil {
+			if logger != nil {
+				logger.Error("aggregate upstream request failed", "path", path, "error", err)
+			}
 			return &handler.AggregatedResult{
-				Error:      err.Error(),
+				Error:      sanitizeUpstreamError(err),
 				StatusCode: http.StatusBadGateway,
 			}, nil
 		}
@@ -529,8 +543,11 @@ func createQueryFetcher(backendClient *client.BackendClient, requestTimeout time
 		// — the same defect already fixed in BFFHandler.forwardToBackend.
 		respBody, err := io.ReadAll(resp.Body)
 		if err != nil {
+			if logger != nil {
+				logger.Error("aggregate upstream body read failed", "path", path, "error", err)
+			}
 			return &handler.AggregatedResult{
-				Error:      err.Error(),
+				Error:      sanitizeUpstreamError(err),
 				StatusCode: http.StatusBadGateway,
 			}, nil
 		}

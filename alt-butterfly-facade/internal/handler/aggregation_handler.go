@@ -19,6 +19,10 @@ import (
 // MaxQueriesPerRequest is the maximum number of queries allowed in a single aggregation request.
 const MaxQueriesPerRequest = 10
 
+// MaxAggregateRequestBodyBytes bounds /v1/aggregate request bodies (4 KiB covers
+// MaxQueriesPerRequest identifiers with wide headroom).
+const MaxAggregateRequestBodyBytes = 4096
+
 // AggregationRequest represents a request to aggregate multiple queries.
 type AggregationRequest struct {
 	Queries []string `json:"queries"`
@@ -109,8 +113,14 @@ func (h *AggregationHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Read and parse request body
+	r.Body = http.MaxBytesReader(w, r.Body, MaxAggregateRequestBodyBytes)
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
+		var maxBytesErr *http.MaxBytesError
+		if errors.As(err, &maxBytesErr) {
+			http.Error(w, "Request body too large", http.StatusRequestEntityTooLarge)
+			return
+		}
 		http.Error(w, "Failed to read request body", http.StatusBadRequest)
 		return
 	}

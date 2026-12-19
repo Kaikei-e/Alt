@@ -13,8 +13,6 @@ var (
 	ErrCertKeyMismatch = errors.New("pki-agent: cert and key do not match")
 	// ErrCAUnreachable: step-ca HTTP call failed or timed out.
 	ErrCAUnreachable = errors.New("pki-agent: CA unreachable")
-	// ErrCARejected: step-ca returned a non-2xx (including 401 / 400).
-	ErrCARejected = errors.New("pki-agent: CA rejected request")
 	// ErrTokenSign: failed to sign the one-time token (JWK / JWE).
 	ErrTokenSign = errors.New("pki-agent: OTT signing failed")
 	// ErrCertChainInvalid: issued leaf did not verify against configured root.
@@ -36,8 +34,6 @@ func LogSafeError(err error) string {
 		return "cert_key_mismatch"
 	case errors.Is(err, ErrCAUnreachable):
 		return "ca_unreachable"
-	case errors.Is(err, ErrCARejected):
-		return "ca_rejected"
 	case errors.Is(err, ErrTokenSign):
 		return "token_sign"
 	case errors.Is(err, ErrCertChainInvalid):

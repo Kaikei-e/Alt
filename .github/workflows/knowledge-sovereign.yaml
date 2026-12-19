@@ -109,7 +109,7 @@ jobs:
         working-directory: knowledge-sovereign/app
         env:
           CGO_ENABLED: "1"
-        run: go test -race -tags integration ./driver/... ./usecase/... ./test_utils/...
+        run: go test -race -count=1 -tags integration ./driver/... ./usecase/... ./test_utils/...
 
       - name: Save Go race build cache
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache-go-build-race.outputs.cache-hit != 'true'

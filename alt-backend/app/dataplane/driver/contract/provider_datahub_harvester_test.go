@@ -74,7 +74,32 @@ func TestVerifyAltHarvesterDataHubContract(t *testing.T) {
 func TestVerifyRecapWorkerDataHubContract(t *testing.T) {
 	verifyConsumer(t, "recap-worker", dataHubProviderName,
 		filepath.Join(pactDir, recapWorkerDataHubPactFile),
-		withStates(noopStates("alt-data-hub accepts notification enqueues"), withStates(readStateStates(), articleBatchStates())), true)
+		withStates(noopStates(
+			"alt-data-hub accepts notification enqueues",
+			"articles exist in the recap window",
+			"tags exist for the requested articles",
+			"feeds exist in the window",
+			"the feed window limit is eight days",
+		), withStates(readStateStates(), articleBatchStates())), true)
+}
+
+func TestVerifyPreProcessorDataHubContract(t *testing.T) {
+	verifyConsumer(t, "pre-processor", dataHubProviderName,
+		filepath.Join(pactDir, preProcessorDataHubPactFile),
+		preProcessorStates(), true)
+}
+
+func TestVerifySearchIndexerDataHubContract(t *testing.T) {
+	verifyConsumer(t, "search-indexer", dataHubProviderName,
+		filepath.Join(pactDir, searchIndexerDataHubPactFile),
+		searchIndexerStates(), true)
+}
+
+func TestVerifyTagGeneratorDataHubContract(t *testing.T) {
+	// proto-contract.yaml does not run tag-generator's Python consumer job.
+	verifyConsumer(t, "tag-generator", dataHubProviderName,
+		filepath.Join(pactDir, tagGeneratorDataHubPactFile),
+		tagGeneratorStates(), false)
 }
 
 // TestVerifyAcolyteOrchestratorDataHubContract verifies the article body read

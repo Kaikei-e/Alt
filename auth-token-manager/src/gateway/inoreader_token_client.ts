@@ -35,16 +35,36 @@ function isTokenApiResponse(data: unknown): data is TokenApiResponse {
   return typeof data === "object" && data !== null;
 }
 
+const OAUTH_ERROR_CODE_RE = /^[a-z0-9_]{1,64}$/i;
+
+function extractOAuthErrorCode(body: string): string {
+  try {
+    const parsed: unknown = JSON.parse(body);
+    if (
+      typeof parsed === "object" &&
+      parsed !== null &&
+      "error" in parsed &&
+      typeof parsed.error === "string" &&
+      OAUTH_ERROR_CODE_RE.test(parsed.error)
+    ) {
+      return parsed.error;
+    }
+  } catch {
+    // Non-JSON error body; never propagate raw content.
+  }
+  return "unknown_error";
+}
+
 /** Reads the response body once as text, then parses it as JSON, converting
  * non-JSON bodies (e.g. a proxy's HTML error page) into a descriptive error
- * instead of letting SyntaxError leak out. */
+ * without leaking the raw response body. */
 async function parseJsonResponse(response: Response): Promise<unknown> {
   const text = await response.text();
   try {
     return JSON.parse(text);
   } catch {
     throw new Error(
-      `Invalid token endpoint response (not JSON): ${text.slice(0, 200)}`,
+      `Invalid token endpoint response (not JSON, Status: ${response.status})`,
     );
   }
 }
@@ -71,36 +91,28 @@ export class InoreaderTokenClient implements TokenClient {
 
     if (!response.ok) {
       const errorText = await response.text();
-      let errorData: Record<string, string> = {};
-      try {
-        errorData = JSON.parse(errorText);
-      } catch {
-        // Not JSON
-      }
-
-      const errorCode = errorData.error || "unknown_error";
-      const errorDescription = errorData.error_description || errorText;
+      const errorCode = extractOAuthErrorCode(errorText);
 
       switch (errorCode) {
         case "invalid_grant":
           throw new PermanentError(
-            `Invalid or expired refresh token. Manual OAuth setup required. Details: ${errorDescription}`,
+            `Invalid or expired refresh token. Manual OAuth setup required. (error: ${errorCode}, Status: ${response.status})`,
           );
         case "invalid_client":
           throw new PermanentError(
-            `Invalid client credentials. Check CLIENT_ID and CLIENT_SECRET. Details: ${errorDescription}`,
+            `Invalid client credentials. Check CLIENT_ID and CLIENT_SECRET. (error: ${errorCode}, Status: ${response.status})`,
           );
         case "unsupported_grant_type":
           throw new PermanentError(
-            `Unsupported grant type. OAuth configuration error. Details: ${errorDescription}`,
+            `Unsupported grant type. OAuth configuration error. (error: ${errorCode}, Status: ${response.status})`,
           );
         case "invalid_request":
           throw new PermanentError(
-            `Invalid OAuth request format. Details: ${errorDescription}`,
+            `Invalid OAuth request format. (error: ${errorCode}, Status: ${response.status})`,
           );
         default:
           throw new Error(
-            `OAuth refresh failed [${errorCode}]: ${errorDescription} (Status: ${response.status})`,
+            `OAuth refresh failed [${errorCode}] (Status: ${response.status})`,
           );
       }
     }
@@ -126,7 +138,10 @@ export class InoreaderTokenClient implements TokenClient {
 
     if (!response.ok) {
       const errText = await response.text();
-      throw new Error(`Token exchange failed: ${errText}`);
+      const errorCode = extractOAuthErrorCode(errText);
+      throw new Error(
+        `Token exchange failed [${errorCode}] (Status: ${response.status})`,
+      );
     }
 
     const data = await parseJsonResponse(response);
