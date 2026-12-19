@@ -110,7 +110,7 @@ def _drivers(base_url: str) -> tuple[ArticleFetcherPort, TagInserterPort]:
     HTTP, and mTLS is not what is under test here.
     """
     with (
-        patch.dict(os.environ, {"BACKEND_API_URL": base_url}, clear=True),
+        patch.dict(os.environ, {"BACKEND_API_MTLS_URL": base_url}, clear=True),
         patch.object(
             connect_client_factory,
             "DataHubServiceClientSync",
