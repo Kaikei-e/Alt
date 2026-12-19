@@ -860,6 +860,9 @@ func TestNativeStepCAIssuer_Timeout(t *testing.T) {
 	ca.signDelay = 2 * time.Second
 	iss := newNativeIssuer(t, ca)
 	iss.Timeout = 50 * time.Millisecond
+	if _, err := iss.credentials(context.Background()); err != nil {
+		t.Fatalf("load credentials: %v", err)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	start := time.Now()
