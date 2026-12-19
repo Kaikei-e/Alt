@@ -126,7 +126,7 @@ jobs:
         env:
           CGO_ENABLED: "1"
         run: |
-          go test -race ./...
+          go test -race -count=1 ./...
 
       - name: Save Go module cache
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache-go-mod.outputs.cache-hit != 'true'

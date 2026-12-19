@@ -248,7 +248,7 @@ func TestDirectLintAndAllowed(t *testing.T) {
           fi
       - run: pip install --quiet ruff bandit pyrefly
       - run: uv tool install ruff
-      - run: go test ./...
+      - run: go test -count=1 ./...
       - run: go build ./...
       - run: cargo test --locked
       - run: deno test --allow-all tests/
@@ -313,7 +313,7 @@ func TestDirectSelfTestInvocations(t *testing.T) {
 			t.Fatalf("expected self-test error for %q", cmd)
 		}
 	}
-	allowed := baseWorkflowYAML(`      - run: go test ./...
+	allowed := baseWorkflowYAML(`      - run: go test -count=1 ./...
       - run: cargo test --locked
       - run: deno test --allow-all tests/
       - run: bun test src/test/contracts/
@@ -565,6 +565,44 @@ func TestFailClosedWhenNoWorkflows(t *testing.T) {
 	}
 	if stdout.Len() != 0 {
 		t.Fatalf("stdout: %s", stdout.String())
+	}
+}
+
+func TestGoTestRequiresCount1(t *testing.T) {
+	t.Parallel()
+	missing := []string{
+		"go test ./...",
+		"go test -race ./...",
+		"go test -race -tags integration ./driver/...",
+		"(cd alt-backend/sidecar-proxy && go test -race ./...)",
+		"go -C scripts/altharness test -race ./...",
+		"go test -count=2 ./...",
+		"env CGO_ENABLED=1 go test ./...",
+	}
+	for _, cmd := range missing {
+		doc, err := parseYAML(baseWorkflowYAML("      - run: " + yamlQuote(cmd) + "\n"))
+		if err != nil {
+			t.Fatalf("parse %q: %v", cmd, err)
+		}
+		if !containsAll(checkWorkflowDoc("sample.yaml", doc), "-count=1") {
+			t.Fatalf("expected -count=1 error for %q, got %#v", cmd, checkWorkflowDoc("sample.yaml", doc))
+		}
+	}
+	allowed := baseWorkflowYAML(`      - run: go test -count=1 ./...
+      - run: go test -race -count=1 ./...
+      - run: go test -count 1 ./...
+      - run: (cd alt-backend/sidecar-proxy && go test -race -count=1 ./...)
+      - run: go -C scripts/altharness test -race -count=1 ./...
+      - run: |
+          # go test ./...
+          echo "go test ./..."
+`)
+	doc, err := parseYAML(allowed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if errs := checkWorkflowDoc("sample.yaml", doc); len(errs) != 0 {
+		t.Fatalf("allowed go test invocations failed: %#v", errs)
 	}
 }
 

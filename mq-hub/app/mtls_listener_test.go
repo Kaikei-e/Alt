@@ -192,6 +192,7 @@ func startMQHubWithMTLS(t *testing.T, pki *testPKI, allowedPeers string) *runnin
 		"MTLS_CA_FILE="+pki.caPath,
 		"MTLS_ALLOWED_PEERS="+allowedPeers,
 		"PKI_ENROLLMENT=disabled",
+		"OTEL_ENABLED=false",
 	)
 
 	require.NoError(t, cmd.Start())
@@ -217,6 +218,7 @@ func startMQHubWithMTLS(t *testing.T, pki *testPKI, allowedPeers string) *runnin
 	for time.Now().Before(deadline) {
 		select {
 		case exitErr := <-doneCh:
+			doneCh <- exitErr
 			t.Fatalf("mq-hub exited before becoming healthy (err=%v)\nlogs:\n%s", exitErr, logs.String())
 		default:
 		}

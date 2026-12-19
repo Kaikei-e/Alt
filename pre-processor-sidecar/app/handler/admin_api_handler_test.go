@@ -113,6 +113,8 @@ func TestAdminAPIHandler_HandleTokenStatus(t *testing.T) {
 
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
+			t.Setenv("TRUST_PROXY_HEADERS", "true")
+
 			// Create mock dependencies
 			mockTokenManager := &MockTokenManager{}
 			mockAuth := &MockAdminAuthenticator{}
@@ -132,6 +134,7 @@ func TestAdminAPIHandler_HandleTokenStatus(t *testing.T) {
 
 			// Create request
 			req := httptest.NewRequestWithContext(t.Context(), tc.method, "/admin/token/status", nil)
+			req.Header.Set("X-Forwarded-Proto", "https")
 			req.Header.Set("Authorization", "Bearer test_token")
 
 			// Create response recorder
@@ -152,9 +155,11 @@ func TestAdminAPIHandler_HandleTokenStatus(t *testing.T) {
 }
 
 func TestAdminAPIHandler_HandleTokenStatus_InvalidToken_Returns401(t *testing.T) {
+	t.Setenv("TRUST_PROXY_HEADERS", "true")
 	handler := newTestAdminAPIHandler(denyingAuthenticator{}, &MockRateLimiter{})
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/admin/oauth2/token-status", nil)
+	req.Header.Set("X-Forwarded-Proto", "https")
 	req.Header.Set("Authorization", "Bearer bad-token")
 	recorder := httptest.NewRecorder()
 
@@ -164,9 +169,11 @@ func TestAdminAPIHandler_HandleTokenStatus_InvalidToken_Returns401(t *testing.T)
 }
 
 func TestAdminAPIHandler_HandleTokenStatus_InsufficientPermissions_Returns403(t *testing.T) {
+	t.Setenv("TRUST_PROXY_HEADERS", "true")
 	handler := newTestAdminAPIHandler(noAdminPermissionAuthenticator{}, &MockRateLimiter{})
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/admin/oauth2/token-status", nil)
+	req.Header.Set("X-Forwarded-Proto", "https")
 	req.Header.Set("Authorization", "Bearer some-token")
 	recorder := httptest.NewRecorder()
 

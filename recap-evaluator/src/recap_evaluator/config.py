@@ -130,7 +130,7 @@ class Settings(BaseSettings):
     ollama_concurrency: int = Field(default=5, ge=1, le=20)
 
     # Recap Worker API
-    recap_worker_url: str = Field(default="http://localhost:8081")
+    recap_worker_url: str = Field(default="https://recap-worker:9443")
 
     # Evaluation Settings
     evaluation_window_days: int = Field(default=14, ge=1, le=90)

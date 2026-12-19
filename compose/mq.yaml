@@ -108,6 +108,7 @@ services:
       # OpenTelemetry
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://rask-log-aggregator:4318
       - OTEL_SERVICE_NAME=mq-hub
+      - RASK_INGEST_TOKEN_FILE=/run/secrets/rask_ingest_token
       - REDIS_POOL_SIZE=50
       - STREAM_MAX_LEN=10000
       # Backstop for the case STREAM_MAX_LEN cannot cover: trimming carried on
@@ -162,6 +163,7 @@ services:
       - redis_streams_producer_password
       - mqhub_auth_token
       - pki-agent-mq-hub-jwk
+      - rask_ingest_token
     restart: unless-stopped
     labels:
       - rask.group=mq-hub

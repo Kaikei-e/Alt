@@ -574,6 +574,8 @@ services:
       - MTLS_ALLOWED_PEERS=alt-backend
       - DEFAULT_USER_ID=hurl-e2e
       - DEFAULT_TENANT_ID=public
+      - OTEL_ENABLED=false
+      - OTEL_SERVICE_NAME=tag-generator-staging
       - LOG_LEVEL=info
       # SBERT + transformers otherwise HEAD huggingface.co on every load
       # to check for model updates. The alt-staging network is
