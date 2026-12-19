@@ -238,6 +238,7 @@ paths = [
   "alt-backend/app/config/binary_datahub.go",
   "alt-butterfly-facade/**",
   "compose/**.yaml",
+  "knowledge-sovereign/app/config/config.go",
   "news-creator/app/news_creator/infra/inbound_tls.py",
   "observability/**",
   "plecto/**",
