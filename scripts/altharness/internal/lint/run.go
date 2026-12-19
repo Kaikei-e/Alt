@@ -26,10 +26,14 @@ type KindDispatcher func(ctx context.Context, kind, target string, stdout, stder
 // GateRunner handles repo/harness/both meta gates in-process.
 type GateRunner func(ctx context.Context, repo, target string, stdout, stderr io.Writer) int
 
+// AffectedDoctor validates affected target manifest integrity in-process.
+type AffectedDoctor func(ctx context.Context, repo string, stdout, stderr io.Writer) int
+
 var (
 	regMu          sync.RWMutex
 	kindDispatcher KindDispatcher
 	gateRunner     GateRunner
+	affectedDoctor AffectedDoctor
 )
 
 // RegisterKindDispatcher registers the in-process language runner dispatcher.
@@ -43,6 +47,13 @@ func RegisterKindDispatcher(fn KindDispatcher) {
 func RegisterGateRunner(fn GateRunner) {
 	regMu.Lock()
 	gateRunner = fn
+	regMu.Unlock()
+}
+
+// RegisterAffectedDoctor registers the in-process affected doctor check for repo lint.
+func RegisterAffectedDoctor(fn AffectedDoctor) {
+	regMu.Lock()
+	affectedDoctor = fn
 	regMu.Unlock()
 }
 
@@ -149,12 +160,19 @@ func Run(ctx context.Context, repo string, args []string, stdout, stderr io.Writ
 	if target == "repo" || target == "harness" || target == "both" {
 		regMu.RLock()
 		runner := gateRunner
+		doc := affectedDoctor
 		regMu.RUnlock()
 		if runner == nil {
 			fmt.Fprintf(stderr, "ERROR: meta gate runner not registered for target %q\n", target)
 			return 2
 		}
-		return runner(ctx, repo, target, stdout, stderr)
+		code := runner(ctx, repo, target, stdout, stderr)
+		if (target == "repo" || target == "both") && code != 2 && doc != nil {
+			if docCode := doc(ctx, repo, stdout, stderr); docCode != 0 && code == 0 {
+				code = docCode
+			}
+		}
+		return code
 	}
 	kind := ""
 	if !strings.Contains(target, "/") {

@@ -3,9 +3,11 @@ package guards
 import (
 	"alt/scripts/altharness/internal/fsperm"
 	"alt/scripts/altharness/internal/packet"
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -1576,7 +1578,6 @@ func cmdStatus(repo, branch string, args []string, stdout, stderr io.Writer) int
 }
 
 func cmdSubagentStop(ctx context.Context, repo, branch string, args []string, stdin io.Reader, stderr io.Writer) int {
-	_ = ctx
 	p, err := parseSubFlags(args, nil, nil)
 	if err != nil {
 		fmt.Fprintf(stderr, "error: %v\n", err)
@@ -1604,17 +1605,114 @@ func cmdSubagentStop(ctx context.Context, repo, branch string, args []string, st
 	if len(last) > maxAssistantMsgChars {
 		last = last[:maxAssistantMsgChars] + "...(truncated)"
 	}
+	transcriptPath := strings.TrimSpace(stringOr(payload["agent_transcript_path"], ""))
+	cwd := strings.TrimSpace(stringOr(payload["cwd"], ""))
 	record := map[string]any{
 		"ts":                     utcNow(),
 		"hook_event_name":        stringOr(payload["hook_event_name"], "SubagentStop"),
 		"session_id":             stringOr(payload["session_id"], ""),
 		"agent_id":               stringOr(payload["agent_id"], ""),
 		"subagent_type":          firstString(payload["subagent_type"], payload["agent_type"]),
-		"agent_transcript_path":  stringOr(payload["agent_transcript_path"], ""),
-		"cwd":                    stringOr(payload["cwd"], ""),
+		"agent_transcript_path":  transcriptPath,
+		"cwd":                    cwd,
 		"last_assistant_message": last,
 	}
-	return appendSubagentRecord(repo, branch, record)
+	telemetryRC := appendSubagentRecord(repo, branch, record)
+
+	if transcriptPath == "" || !transcriptHasEditToolUse(transcriptPath) {
+		return telemetryRC
+	}
+	targetDir := cwd
+	if targetDir == "" {
+		targetDir = repo
+	}
+	stopHookActive, _ := payload["stop_hook_active"].(bool)
+	if gateRC := runLintChangedGate(ctx, targetDir, true, stopHookActive, stderr); gateRC != 0 {
+		return gateRC
+	}
+	return telemetryRC
+}
+
+var subagentEditToolNames = map[string]struct{}{
+	"Edit":         {},
+	"Write":        {},
+	"NotebookEdit": {},
+}
+
+func transcriptHasEditToolUse(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = f.Close() }()
+
+	reader := bufio.NewReader(f)
+	for {
+		line, readErr := reader.ReadBytes('\n')
+		trimmed := bytes.TrimSpace(line)
+		if len(trimmed) > 0 {
+			var evt map[string]any
+			if json.Unmarshal(trimmed, &evt) == nil && eventHasEditToolUse(evt) {
+				return true
+			}
+		}
+		if readErr != nil {
+			if errors.Is(readErr, io.EOF) {
+				break
+			}
+			break
+		}
+	}
+	return false
+}
+
+func eventHasEditToolUse(evt map[string]any) bool {
+	if evt == nil {
+		return false
+	}
+	outerType := strings.ToLower(strings.TrimSpace(stringOr(evt["type"], "")))
+	if outerType == "user" || outerType == "system" || outerType == "tool_result" {
+		return false
+	}
+	role := strings.ToLower(strings.TrimSpace(stringOr(evt["role"], "")))
+	if role == "user" || role == "system" {
+		return false
+	}
+	if outerType == "tool_use" && isSubagentEditToolName(stringOr(evt["name"], "")) {
+		return true
+	}
+	if contentHasEditToolUse(evt["content"]) {
+		return true
+	}
+	if msg, ok := evt["message"].(map[string]any); ok {
+		msgRole := strings.ToLower(strings.TrimSpace(stringOr(msg["role"], "")))
+		if msgRole != "user" && msgRole != "system" && contentHasEditToolUse(msg["content"]) {
+			return true
+		}
+	}
+	return false
+}
+
+func contentHasEditToolUse(raw any) bool {
+	items, ok := raw.([]any)
+	if !ok {
+		return false
+	}
+	for _, item := range items {
+		obj, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		if strings.ToLower(strings.TrimSpace(stringOr(obj["type"], ""))) == "tool_use" && isSubagentEditToolName(stringOr(obj["name"], "")) {
+			return true
+		}
+	}
+	return false
+}
+
+func isSubagentEditToolName(name string) bool {
+	_, ok := subagentEditToolNames[strings.TrimSpace(name)]
+	return ok
 }
 
 func appendSubagentRecord(repo, branch string, record map[string]any) int {
