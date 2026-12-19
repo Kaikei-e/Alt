@@ -97,7 +97,16 @@ add_metric "backup_file_count" "gauge" "Total number of files in backup reposito
 # PostgreSQL backup metrics
 echo "# PostgreSQL backup metrics" >> "$TEMP_FILE"
 
-DATABASES=("alt-db" "kratos-db" "recap-db" "rag-db")
+DATABASES=(
+    "alt-db"
+    "kratos-db"
+    "recap-db"
+    "rag-db"
+    "pact-db"
+    "knowledge-sovereign-db"
+    "pre-processor-db"
+    "acolyte-db"
+)
 for db in "${DATABASES[@]}"; do
     # Latest streamed dump snapshot for this database
     PG_SNAPSHOT=$(echo "$SNAPSHOTS_JSON" | jq -c --arg tag "pg-${db}" '[.[] | select((.tags // []) | index($tag))] | sort_by(.time) | last // empty' 2>/dev/null || echo "")

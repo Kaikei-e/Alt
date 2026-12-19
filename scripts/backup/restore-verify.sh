@@ -298,8 +298,16 @@ verify_pg_restore() {
 
     log_info "Verifying PostgreSQL backup restorability..."
 
-    # Verified databases: include pact-db along with alt-db, kratos-db, recap-db, rag-db
-    local databases=("alt-db" "kratos-db" "recap-db" "rag-db" "pact-db")
+    local databases=(
+        "alt-db"
+        "kratos-db"
+        "knowledge-sovereign-db"
+        "pre-processor-db"
+        "recap-db"
+        "rag-db"
+        "pact-db"
+        "acolyte-db"
+    )
     local pg_verified=0
     local pg_failed=0
 
@@ -313,7 +321,7 @@ verify_pg_restore() {
 
         if ! run_restic -r "$RESTIC_REPOSITORY" dump latest "/postgres/${db}.dump" --tag "pg-${db}" > "$dump_file" 2>> "$LOG_FILE"; then
             rm -f "$dump_file"
-            if [[ "$db" == "alt-db" || "$db" == "kratos-db" ]]; then
+            if [[ "$db" == "alt-db" || "$db" == "kratos-db" || "$db" == "knowledge-sovereign-db" || "$db" == "pre-processor-db" ]]; then
                 log_error "Required database dump snapshot (pg-${db}) not found or unreadable for $db"
                 pg_failed=$((pg_failed + 1))
             else
