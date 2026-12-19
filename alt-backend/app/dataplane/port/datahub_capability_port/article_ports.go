@@ -31,10 +31,10 @@ type ArticleWritePort interface {
 // are being listed.
 type ArticleReadPort interface {
 	// GetByURL returns nil without error when the URL has not been archived.
-	// A nil userID means the unscoped lookup, which is a different query and
-	// not a default.
+	// userID is required and scopes the lookup to that user's articles.
 	GetByURL(ctx context.Context, url string, userID *uuid.UUID) (*domain.ArticleContent, error)
 	// BatchGetByURLs omits URLs with no archived article.
+	// userID is required and scopes the lookup to that user's articles.
 	BatchGetByURLs(ctx context.Context, urls []string, userID *uuid.UUID) (map[string]*domain.ArticleContent, error)
 	// GetContentByID returns nil without error for an unknown id.
 	// userID is required and scopes the lookup to that user's articles.

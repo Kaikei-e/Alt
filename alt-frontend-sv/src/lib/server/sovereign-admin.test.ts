@@ -1,38 +1,17 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { env } = vi.hoisted(() => ({
 	env: {} as Record<string, string | undefined>,
 }));
 vi.mock("$app/env/private", () => ({
-	get SOVEREIGN_METRICS_URL() {
-		return env.SOVEREIGN_METRICS_URL ?? "";
+	get BACKEND_REST_URL() {
+		return env.BACKEND_REST_URL ?? "";
 	},
-	get SOVEREIGN_ADMIN_AUTH() {
-		return env.SOVEREIGN_ADMIN_AUTH ?? "";
-	},
-	get SOVEREIGN_ADMIN_TOKEN_FILE() {
-		return env.SOVEREIGN_ADMIN_TOKEN_FILE ?? "";
-	},
-	get SOVEREIGN_ADMIN_TOKEN() {
-		return env.SOVEREIGN_ADMIN_TOKEN ?? "";
+	get BACKEND_CONNECT_URL() {
+		return env.BACKEND_CONNECT_URL ?? "";
 	},
 }));
 
-const secretDir = mkdtempSync(join(tmpdir(), "sovereign-admin-"));
-const tokenPath = join(secretDir, "sovereign_admin_token");
-writeFileSync(tokenPath, "s3cret-admin-token-value-long\n");
-
-afterAll(() => {
-	rmSync(secretDir, { recursive: true, force: true });
-});
-
-// Fixtures transcribed from the knowledge-sovereign Go source: every /admin/*
-// list endpoint wraps its rows in a named envelope and every row carries
-// snake_case json tags (handler/{snapshot,storage,retention}_handler.go,
-// driver/sovereign_db/{snapshot,retention}.go).
 const SNAPSHOT_LATEST = {
 	snapshot_id: "550e8400-e29b-41d4-a716-446655440000",
 	snapshot_type: "full",
@@ -101,7 +80,6 @@ const RETENTION_STATUS_BODY = {
 			dry_run: false,
 			status: "exported",
 		},
-		// omitempty: archive_path / checksum / error_message are absent on a dry run.
 		{
 			log_id: "660e8400-e29b-41d4-a716-446655440002",
 			run_at: "2026-08-09T10:00:00Z",
@@ -158,12 +136,16 @@ const RETENTION_RUN_BODY = {
 };
 
 const GET_BODIES: Record<string, unknown> = {
-	"/admin/storage/stats": STORAGE_STATS_BODY,
-	"/admin/snapshots/list": { snapshots: [SNAPSHOT_LATEST, SNAPSHOT_OLDER] },
-	"/admin/snapshots/latest": SNAPSHOT_LATEST,
-	"/admin/retention/status": RETENTION_STATUS_BODY,
-	"/admin/retention/eligible": ELIGIBLE_BODY,
+	"/v1/dashboard/sovereign/storage/stats": STORAGE_STATS_BODY,
+	"/v1/dashboard/sovereign/snapshots/list": {
+		snapshots: [SNAPSHOT_LATEST, SNAPSHOT_OLDER],
+	},
+	"/v1/dashboard/sovereign/snapshots/latest": SNAPSHOT_LATEST,
+	"/v1/dashboard/sovereign/retention/status": RETENTION_STATUS_BODY,
+	"/v1/dashboard/sovereign/retention/eligible": ELIGIBLE_BODY,
 };
+
+const TEST_BACKEND_TOKEN = "admin-jwt-token";
 
 function jsonResponse(body: unknown) {
 	return {
@@ -186,38 +168,37 @@ function mockGets(overrides: Record<string, unknown> = {}) {
 	return fetchMock;
 }
 
-function authHeaderOf(call: unknown[]): string | undefined {
+function headerOf(call: unknown[], name: string): string | undefined {
 	const init = call[1] as { headers?: Record<string, string> } | undefined;
-	return init?.headers?.Authorization;
+	return init?.headers?.[name];
 }
 
-describe("sovereign admin client authorization", () => {
+describe("sovereign admin client BFF routing", () => {
 	beforeEach(() => {
 		vi.resetModules();
 		vi.unstubAllGlobals();
 		for (const key of Object.keys(env)) delete env[key];
-		env.SOVEREIGN_METRICS_URL = "http://knowledge-sovereign:9501";
+		env.BACKEND_REST_URL = "http://alt-butterfly-facade:9250";
 	});
 
-	it("sends the admin Bearer token on every /admin/* GET", async () => {
-		env.SOVEREIGN_ADMIN_TOKEN_FILE = tokenPath;
+	it("sends X-Alt-Backend-Token without Authorization on every GET", async () => {
 		const fetchMock = mockGets();
 
 		const { fetchSovereignAdminSnapshot } = await import("./sovereign-admin");
-		await fetchSovereignAdminSnapshot();
+		await fetchSovereignAdminSnapshot(TEST_BACKEND_TOKEN);
 
 		expect(fetchMock).toHaveBeenCalledTimes(5);
 		for (const call of fetchMock.mock.calls) {
-			expect(authHeaderOf(call)).toBe("Bearer s3cret-admin-token-value-long");
+			expect(headerOf(call, "X-Alt-Backend-Token")).toBe(TEST_BACKEND_TOKEN);
+			expect(headerOf(call, "Authorization")).toBeUndefined();
 		}
 	});
 
-	it("sends the admin Bearer token on the state-changing POSTs", async () => {
-		env.SOVEREIGN_ADMIN_TOKEN_FILE = tokenPath;
+	it("sends X-Alt-Backend-Token without Authorization on state-changing POSTs", async () => {
 		const fetchMock = vi.fn((url: string) =>
 			Promise.resolve(
 				jsonResponse(
-					new URL(url).pathname === "/admin/snapshots/create"
+					new URL(url).pathname === "/v1/dashboard/sovereign/snapshots/create"
 						? SNAPSHOT_LATEST
 						: RETENTION_RUN_BODY,
 				),
@@ -228,17 +209,17 @@ describe("sovereign admin client authorization", () => {
 		const { createSovereignSnapshot, runSovereignRetention } = await import(
 			"./sovereign-admin"
 		);
-		await createSovereignSnapshot();
-		await runSovereignRetention(true);
+		await createSovereignSnapshot(TEST_BACKEND_TOKEN);
+		await runSovereignRetention(true, TEST_BACKEND_TOKEN);
 
 		expect(fetchMock).toHaveBeenCalledTimes(2);
 		for (const call of fetchMock.mock.calls) {
-			expect(authHeaderOf(call)).toBe("Bearer s3cret-admin-token-value-long");
+			expect(headerOf(call, "X-Alt-Backend-Token")).toBe(TEST_BACKEND_TOKEN);
+			expect(headerOf(call, "Authorization")).toBeUndefined();
 		}
 	});
 
-	it("rejects instead of reporting an empty, healthy-looking snapshot when the admin endpoints answer 401", async () => {
-		env.SOVEREIGN_ADMIN_TOKEN_FILE = tokenPath;
+	it("rejects when the BFF returns 401", async () => {
 		vi.stubGlobal(
 			"fetch",
 			vi.fn().mockResolvedValue({
@@ -250,55 +231,19 @@ describe("sovereign admin client authorization", () => {
 
 		const { fetchSovereignAdminSnapshot } = await import("./sovereign-admin");
 
-		await expect(fetchSovereignAdminSnapshot()).rejects.toThrow("401");
+		await expect(
+			fetchSovereignAdminSnapshot(TEST_BACKEND_TOKEN),
+		).rejects.toThrow("401");
 	});
 
-	// `vite build` imports every server module to analyse the routes, on a
-	// machine that holds no runtime secrets, so importing must resolve nothing.
-	it("imports without touching the admin config", async () => {
-		const { verifySovereignAdminAuth } = await import("./sovereign-admin");
-
-		expect(verifySovereignAdminAuth).toBeTypeOf("function");
-	});
-
-	it("fails fast on startup verification when no admin token is configured", async () => {
-		const { verifySovereignAdminAuth } = await import("./sovereign-admin");
-
-		expect(verifySovereignAdminAuth).toThrow(/SOVEREIGN_ADMIN_TOKEN/);
-	});
-
-	it("refuses to call /admin/* unauthenticated when startup verification was skipped", async () => {
+	it("rejects empty backend tokens before calling fetch", async () => {
 		const fetchMock = mockGets();
 		const { fetchSovereignAdminSnapshot } = await import("./sovereign-admin");
 
-		await expect(fetchSovereignAdminSnapshot()).rejects.toThrow(
-			/SOVEREIGN_ADMIN_TOKEN/,
+		await expect(fetchSovereignAdminSnapshot("")).rejects.toThrow(
+			/Backend token/,
 		);
 		expect(fetchMock).not.toHaveBeenCalled();
-	});
-
-	it("names the config key, the token file path and the OS reason when the token file cannot be read", async () => {
-		const missingPath = join(secretDir, "does_not_exist");
-		env.SOVEREIGN_ADMIN_TOKEN_FILE = missingPath;
-
-		const { verifySovereignAdminAuth } = await import("./sovereign-admin");
-
-		expect(verifySovereignAdminAuth).toThrow("SOVEREIGN_ADMIN_TOKEN_FILE");
-		expect(verifySovereignAdminAuth).toThrow(missingPath);
-		expect(verifySovereignAdminAuth).toThrow("ENOENT");
-	});
-
-	it("runs without a token only when auth is explicitly disabled", async () => {
-		env.SOVEREIGN_ADMIN_AUTH = "disabled";
-		const fetchMock = mockGets();
-
-		const { fetchSovereignAdminSnapshot } = await import("./sovereign-admin");
-		await fetchSovereignAdminSnapshot();
-
-		expect(fetchMock).toHaveBeenCalledTimes(5);
-		for (const call of fetchMock.mock.calls) {
-			expect(authHeaderOf(call)).toBeUndefined();
-		}
 	});
 });
 
@@ -307,15 +252,14 @@ describe("sovereign admin response parsing", () => {
 		vi.resetModules();
 		vi.unstubAllGlobals();
 		for (const key of Object.keys(env)) delete env[key];
-		env.SOVEREIGN_METRICS_URL = "http://knowledge-sovereign:9501";
-		env.SOVEREIGN_ADMIN_TOKEN_FILE = tokenPath;
+		env.BACKEND_REST_URL = "http://alt-butterfly-facade:9250";
 	});
 
 	it("unwraps the snapshots envelope and reads the snake_case snapshot fields", async () => {
 		mockGets();
 		const { fetchSovereignAdminSnapshot } = await import("./sovereign-admin");
 
-		const snapshot = await fetchSovereignAdminSnapshot();
+		const snapshot = await fetchSovereignAdminSnapshot(TEST_BACKEND_TOKEN);
 
 		expect(snapshot.snapshots).toHaveLength(2);
 		expect(snapshot.snapshots[0]).toEqual({
@@ -344,14 +288,16 @@ describe("sovereign admin response parsing", () => {
 		mockGets();
 		const mod = await import("./sovereign-admin");
 
-		const withLatest = await mod.fetchSovereignAdminSnapshot();
+		const withLatest =
+			await mod.fetchSovereignAdminSnapshot(TEST_BACKEND_TOKEN);
 		expect(withLatest.latestSnapshot?.snapshotId).toBe(
 			"550e8400-e29b-41d4-a716-446655440000",
 		);
 		expect(withLatest.latestSnapshot?.eventSeqBoundary).toBe(918442);
 
-		mockGets({ "/admin/snapshots/latest": null });
-		const withoutLatest = await mod.fetchSovereignAdminSnapshot();
+		mockGets({ "/v1/dashboard/sovereign/snapshots/latest": null });
+		const withoutLatest =
+			await mod.fetchSovereignAdminSnapshot(TEST_BACKEND_TOKEN);
 		expect(withoutLatest.latestSnapshot).toBeNull();
 	});
 
@@ -359,7 +305,7 @@ describe("sovereign admin response parsing", () => {
 		mockGets();
 		const { fetchSovereignAdminSnapshot } = await import("./sovereign-admin");
 
-		const snapshot = await fetchSovereignAdminSnapshot();
+		const snapshot = await fetchSovereignAdminSnapshot(TEST_BACKEND_TOKEN);
 
 		expect(snapshot.storageStats).toHaveLength(2);
 		expect(snapshot.storageStats[0]).toEqual({
@@ -376,7 +322,7 @@ describe("sovereign admin response parsing", () => {
 		mockGets();
 		const { fetchSovereignAdminSnapshot } = await import("./sovereign-admin");
 
-		const snapshot = await fetchSovereignAdminSnapshot();
+		const snapshot = await fetchSovereignAdminSnapshot(TEST_BACKEND_TOKEN);
 
 		expect(snapshot.retentionLogs).toHaveLength(2);
 		expect(snapshot.retentionLogs[0]).toEqual({
@@ -401,7 +347,7 @@ describe("sovereign admin response parsing", () => {
 		mockGets();
 		const { fetchSovereignAdminSnapshot } = await import("./sovereign-admin");
 
-		const snapshot = await fetchSovereignAdminSnapshot();
+		const snapshot = await fetchSovereignAdminSnapshot(TEST_BACKEND_TOKEN);
 
 		expect(snapshot.eligiblePartitions).toEqual([
 			{
@@ -445,7 +391,7 @@ describe("sovereign admin response parsing", () => {
 		);
 		const { createSovereignSnapshot } = await import("./sovereign-admin");
 
-		const created = await createSovereignSnapshot();
+		const created = await createSovereignSnapshot(TEST_BACKEND_TOKEN);
 
 		expect(created.snapshotId).toBe("550e8400-e29b-41d4-a716-446655440000");
 		expect(created.itemsRowCount).toBe(15234);
@@ -459,7 +405,7 @@ describe("sovereign admin response parsing", () => {
 		vi.stubGlobal("fetch", fetchMock);
 		const { runSovereignRetention } = await import("./sovereign-admin");
 
-		const result = await runSovereignRetention(true);
+		const result = await runSovereignRetention(true, TEST_BACKEND_TOKEN);
 
 		const init = fetchMock.mock.calls[0]?.[1] as { body: string };
 		expect(JSON.parse(init.body)).toEqual({ dry_run: true });
