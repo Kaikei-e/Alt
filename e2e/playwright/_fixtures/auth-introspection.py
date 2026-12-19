@@ -180,12 +180,23 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, OSError):
             return self.reply(502, {})
 
+    def forwards_recap(self):
+        # alt-backend reaches recap-worker over mTLS; this listener stands in
+        # for its :9443 and hands the call to the deps stub.
+        return (
+            os.environ.get("STAGING_FORWARD_RECAP") == "true"
+            and self.peer() == "alt-backend"
+            and not self.path.startswith("/internal/")
+        )
+
     def do_POST(self):
         is_preprocessor = os.environ.get("STAGING_FORWARD_PREPROCESSOR") == "true" and (
             self.path.startswith("/services.preprocessor.v2.PreProcessorService/") or self.path.startswith("/api/v1/summarize")
         )
         is_search = self.path in {"/services.search.v2.SearchService/SearchArticles", "/services.search.v2.SearchService/SearchRecaps"}
         if (is_search and self.peer() == "alt-backend") or (is_preprocessor and self.peer() in {"alt-backend", "alt-harvester"}):
+            return self.forward_upstream(method="POST")
+        if self.forwards_recap():
             return self.forward_upstream(method="POST")
 
         if self.path != "/internal/token/introspect":
@@ -208,6 +219,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if os.environ.get("STAGING_FORWARD_PREPROCESSOR") == "true" and self.path.startswith("/api/v1/summarize") and self.peer() in {"alt-backend", "alt-harvester"}:
+            return self.forward_upstream(method="GET")
+        if self.forwards_recap():
             return self.forward_upstream(method="GET")
 
         if self.path != "/internal/system-user":

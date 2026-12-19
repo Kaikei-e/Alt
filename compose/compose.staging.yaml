@@ -1320,7 +1320,9 @@ services:
       - PRE_PROCESSOR_URL=https://auth-hub:9443/
       - PRE_PROCESSOR_CONNECT_URL=https://auth-hub:9443/
       - PRE_PROCESSOR_MTLS_SERVER_NAME=auth-hub
-      - RECAP_WORKER_URL=http://recap-worker/
+      # recap-worker is mTLS-only; auth-introspection answers :9443 under the
+      # auth-hub alias and forwards alt-backend's recap calls to the deps stub.
+      - RECAP_WORKER_URL=https://auth-hub:9443
       - RAG_ORCHESTRATOR_URL=http://rag-orchestrator/
       - RAG_ORCHESTRATOR_CONNECT_URL=http://rag-orchestrator/
       # auth-hub is only hit by the internal /system-user handler (not
@@ -1797,6 +1799,7 @@ services:
       BACKEND_TOKEN_VERIFY_KEY_FILE: /run/secrets/backend_token_verify_key
       STAGING_INTERNAL_AUTH: staging-fixture-internal-auth-secret-not-a-real-key
       STAGING_FORWARD_PREPROCESSOR: "true"
+      STAGING_FORWARD_RECAP: "true"
     secrets:
       - backend_token_verify_key
     volumes:
