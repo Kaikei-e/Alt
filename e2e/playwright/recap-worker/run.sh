@@ -48,9 +48,13 @@
 #     ghcr.io/kaikei-e/alt-recap-worker:ci warmup
 #
 # Environment overrides beyond the shared ones (see _lib/suite.sh):
-#   BASE_URL       recap-worker's plaintext axum listener
-#   MTLS_URL       the rustls port that must have nothing bound to it
-#   DEFAULT_GENRE  RECAP_GENRES as the slice sets it
+#   BASE_URL              recap-worker's mTLS axum listener (:9443)
+#   PLAINTEXT_URL         recap-worker's plaintext health/metrics listener (:9005)
+#   TLS_CLIENT_CERT_FILE  client leaf for an allowlisted peer (CN=alt-backend)
+#   TLS_CLIENT_KEY_FILE   private key for TLS_CLIENT_CERT_FILE
+#   TLS_DENIED_CERT_FILE  client leaf for an unlisted peer (CN=denied-peer)
+#   TLS_DENIED_KEY_FILE   private key for TLS_DENIED_CERT_FILE
+#   DEFAULT_GENRE         RECAP_GENRES as the slice sets it
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
@@ -64,13 +68,36 @@ suite_init recap-worker
 # a CI job that built `:ci` from running the stack against `:main`.
 suite_image_tags RECAP_WORKER_IMAGE_TAG RECAP_PIPELINE_STUB_IMAGE_TAG
 
-# No suite_pki. The slice runs MTLS_ENFORCE=false / MTLS_LISTEN=false /
-# PEER_IDENTITY_TRUSTED=off, matching the news-creator / tag-generator /
-# knowledge-sovereign staging convention, so there is no mutual-TLS hop to mint
-# material for. tests/topology.spec.ts asserts the consequence — nothing bound
-# on MTLS_PORT — rather than leaving it implicit.
-suite_endpoint BASE_URL      "http://recap-worker:9005"
-suite_endpoint MTLS_URL      "https://recap-worker:9443"
+# Mint throwaway CA + leaves for the ADR-001075 mTLS boundary:
+# - recap-worker needs both serverAuth (inbound :9443) and clientAuth (outbound
+#   calls to recap-pipeline-stub under MTLS_ENFORCE=true).
+# - alt-backend is on staging MTLS_ALLOWED_PEERS; denied-peer is not.
+# - recap-pipeline-stub gets a multi-SAN server leaf covering all four
+#   rw-stub-* aliases plus recap-pipeline-stub for its own healthcheck.
+suite_pki recap-worker alt-backend denied-peer
+mint_staging_leaf "$SUITE_PKI_DIR" recap-worker serverAuth,clientAuth
+cp "$SUITE_PKI_DIR/recap-worker.pem" "$SUITE_PKI_DIR/svc-cert.pem"
+cp "$SUITE_PKI_DIR/recap-worker-key.pem" "$SUITE_PKI_DIR/svc-key.pem"
+openssl req -newkey rsa:2048 -nodes \
+  -subj "/CN=recap-pipeline-stub" \
+  -keyout "$SUITE_PKI_DIR/recap-pipeline-stub-key.pem" \
+  -out "$SUITE_PKI_DIR/recap-pipeline-stub.csr" >/dev/null 2>&1
+openssl x509 -req -days 1 -sha256 \
+  -in "$SUITE_PKI_DIR/recap-pipeline-stub.csr" \
+  -CA "$SUITE_PKI_DIR/ca.pem" -CAkey "$SUITE_PKI_DIR/ca-key.pem" -CAcreateserial \
+  -extfile <(printf 'subjectAltName=DNS:recap-pipeline-stub,DNS:rw-stub-subworker,DNS:rw-stub-news-creator,DNS:rw-stub-alt-backend,DNS:rw-stub-tag-generator\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid\n') \
+  -out "$SUITE_PKI_DIR/recap-pipeline-stub.pem" >/dev/null 2>&1
+rm -f "$SUITE_PKI_DIR/recap-pipeline-stub.csr"
+chmod 0644 "$SUITE_PKI_DIR"/*.pem
+
+# Business (/v1/*) and /admin/* routes live on mTLS :9443 behind
+# MTLS_ALLOWED_PEERS. Plaintext :9005 serves /health/* and /metrics only.
+suite_endpoint BASE_URL             "https://recap-worker:9443"
+suite_endpoint PLAINTEXT_URL        "http://recap-worker:9005"
+suite_endpoint TLS_CLIENT_CERT_FILE "$SUITE_PKI_DIR/alt-backend.pem"
+suite_endpoint TLS_CLIENT_KEY_FILE  "$SUITE_PKI_DIR/alt-backend-key.pem"
+suite_endpoint TLS_DENIED_CERT_FILE "$SUITE_PKI_DIR/denied-peer.pem"
+suite_endpoint TLS_DENIED_KEY_FILE  "$SUITE_PKI_DIR/denied-peer-key.pem"
 
 # Kept in step with compose.staging.yaml's RECAP_GENRES for the recap-worker
 # service. `trigger_recap` echoes the configured defaults back when the request

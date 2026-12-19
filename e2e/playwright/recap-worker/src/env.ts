@@ -20,26 +20,28 @@ import { requiredEnv, runId } from "../../_shared/env.js";
 
 export const env = {
 	/**
-	 * The one plaintext axum listener. `RECAP_WORKER_HTTP_BIND=0.0.0.0:9005`
-	 * in compose.staging.yaml; `main.rs:223` binds `config.http_bind()`.
+	 * The mutual-TLS axum listener (`https://recap-worker:9443`, `MTLS_PORT`).
+	 * Serves the full router — every `/v1/*` and `/admin/*` route plus
+	 * `/health/*` and `/metrics` — behind `MTLS_ENFORCE=true` and
+	 * `MTLS_ALLOWED_PEERS` (ADR-001075).
 	 */
 	baseURL: requiredEnv("BASE_URL"),
 
 	/**
-	 * The port the rustls mutual-TLS listener would bind, which in this slice
-	 * must have nothing on it.
-	 *
-	 * `main.rs:188-219` starts a second `axum_server::bind_rustls` listener on
-	 * `MTLS_PORT` (default 9443) serving a **clone of the same router** —
-	 * i.e. the entire API — but only when `tls::load_server_tls_config()`
-	 * returns `Some`, which it does only when `MTLS_ENFORCE=true`
-	 * (tls.rs:54-57). The staging slice sets `MTLS_ENFORCE=false`, so the
-	 * correct observable state is "nothing bound". tests/topology.spec.ts
-	 * asserts the refusal rather than leaving it implicit: a regression in
-	 * `enforced()` that made the flag default-on would silently republish the
-	 * whole surface on a second port.
+	 * The plaintext axum listener (`http://recap-worker:9005`,
+	 * `RECAP_WORKER_HTTP_BIND`). `main.rs` mounts only `api::health_router`
+	 * here (`/health/ready`, `/health/live`, `/metrics`); every `/v1/*` and
+	 * `/admin/*` route must answer 404.
 	 */
-	mtlsURL: requiredEnv("MTLS_URL"),
+	plaintextURL: requiredEnv("PLAINTEXT_URL"),
+
+	/** Staging mTLS client certificate for an allowlisted peer (`alt-backend`). */
+	clientCert: requiredEnv("TLS_CLIENT_CERT_FILE"),
+	clientKey: requiredEnv("TLS_CLIENT_KEY_FILE"),
+
+	/** Staging mTLS client certificate for an unlisted peer (`denied-peer`). */
+	deniedCert: requiredEnv("TLS_DENIED_CERT_FILE"),
+	deniedKey: requiredEnv("TLS_DENIED_KEY_FILE"),
 
 	/**
 	 * `RECAP_GENRES` as the slice sets it (a single genre, `ai`).

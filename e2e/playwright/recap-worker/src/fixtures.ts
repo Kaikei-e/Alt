@@ -1,18 +1,20 @@
 import { test as base } from "@playwright/test";
 import type { APIRequestContext } from "@playwright/test";
+import { clientCertificates } from "../../_shared/client-auth.js";
 import { testToken, uuid } from "../../_shared/ids.js";
 import { env } from "./env.js";
 
 /**
  * Suite-wide fixtures.
  *
- * recap-worker has no authentication and no tenant dimension — the staging
- * slice runs `MTLS_ENFORCE=false`, `PEER_IDENTITY_TRUSTED=off`, and no handler
- * in `api::router` reads a caller identity — so there is exactly one client
- * here, worker-scoped. `APIRequestContext` is a connection pool; rebuilding it
- * per test would add a TCP handshake to every assertion for no isolation gain.
+ * recap-worker enforces mutual TLS on `:9443` (`MTLS_ENFORCE=true`,
+ * `MTLS_ALLOWED_PEERS` per ADR-001075) for every `/v1/*` and `/admin/*` route,
+ * while plaintext `:9005` serves only `/health/live`, `/health/ready`, and
+ * `/metrics`. All contexts are worker-scoped: `APIRequestContext` is a
+ * connection pool, and rebuilding it per test would pay extra TLS handshakes
+ * for no isolation gain.
  *
- * The client sets **no default Content-Type**. Several specs deliberately post
+ * Neither context sets a default Content-Type. Several specs deliberately post
  * the wrong one to prove a route is mounted through axum's `Json` extractor
  * rejection (415 before the handler runs), and a context-level default that
  * every request inherited would make those probes silently correct themselves.
@@ -26,8 +28,12 @@ import { env } from "./env.js";
  */
 
 type WorkerFixtures = {
-	/** The one plaintext axum listener, :9005. */
+	/** Mutual-TLS axum listener (:9443) with an allowlisted client certificate (`alt-backend`). */
 	api: APIRequestContext;
+	/** Plaintext axum listener (:9005) serving `/health/*` and `/metrics` only. */
+	plaintext: APIRequestContext;
+	/** No baseURL and no client certificate, for uncredentialed boundary probes. */
+	bare: APIRequestContext;
 };
 
 export type Seed = {
@@ -59,7 +65,28 @@ type TestFixtures = {
 export const test = base.extend<TestFixtures, WorkerFixtures>({
 	api: [
 		async ({ playwright }, use) => {
-			const context = await playwright.request.newContext({ baseURL: env.baseURL });
+			const context = await playwright.request.newContext({
+				baseURL: env.baseURL,
+				clientCertificates: clientCertificates(env.baseURL, env.clientCert, env.clientKey),
+			});
+			await use(context);
+			await context.dispose();
+		},
+		{ scope: "worker" },
+	],
+
+	plaintext: [
+		async ({ playwright }, use) => {
+			const context = await playwright.request.newContext({ baseURL: env.plaintextURL });
+			await use(context);
+			await context.dispose();
+		},
+		{ scope: "worker" },
+	],
+
+	bare: [
+		async ({ playwright }, use) => {
+			const context = await playwright.request.newContext();
 			await use(context);
 			await context.dispose();
 		},

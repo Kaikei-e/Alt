@@ -3,11 +3,13 @@ import { defineApiSuite } from "../_shared/config.js";
 /**
  * recap-worker API E2E.
  *
- * One plaintext axum listener on :9005 (`RECAP_WORKER_HTTP_BIND`), no
- * Connect-RPC server surface of its own — recap-worker is a Connect *client*
- * of alt-data-hub, not a host — and a second rustls listener on :9443 that
- * this slice must leave unbound. HTTP only; no spec touches `page`, `browser`
- * or `context`.
+ * Two axum listeners (ADR-001075): a plaintext health/metrics listener on
+ * :9005 (`RECAP_WORKER_HTTP_BIND`, mounting `api::health_router` only) and a
+ * rustls mutual-TLS listener on :9443 (`MTLS_PORT`, `MTLS_ENFORCE=true`)
+ * serving `/v1/*` and `/admin/*` only to client CNs listed in
+ * `MTLS_ALLOWED_PEERS`. No Connect-RPC server surface of its own —
+ * recap-worker is a Connect *client* of alt-data-hub, not a host. HTTP only;
+ * no spec touches `page`, `browser` or `context`.
  *
  * Everything about retries, reporters, sharding and the `toPass` backstop
  * lives in `defineApiSuite` (see `_shared/config.ts`). What is genuinely local
