@@ -1,12 +1,25 @@
 package handler
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"strings"
 )
 
 const PeerIdentityHeader = "X-Alt-Peer-Identity"
+
+type peerIdentityContextKeyType struct{}
+
+var peerIdentityContextKey = peerIdentityContextKeyType{}
+
+func verifiedPeerFromContext(ctx context.Context) (string, bool) {
+	cn, ok := ctx.Value(peerIdentityContextKey).(string)
+	if !ok || cn == "" {
+		return "", false
+	}
+	return cn, true
+}
 
 type PeerIdentityMiddleware struct {
 	allowedPeers map[string]struct{}
@@ -48,6 +61,8 @@ func (m *PeerIdentityMiddleware) Require(next http.Handler) http.Handler {
 		}
 
 		r.Header.Set(PeerIdentityHeader, cn)
-		next.ServeHTTP(w, r)
+		// Context marker lets interceptors distinguish verified :9443 peers from spoofed plaintext headers.
+		ctx := context.WithValue(r.Context(), peerIdentityContextKey, cn)
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
