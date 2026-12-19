@@ -10,10 +10,6 @@ export const variables = defineEnvVars({
 	AUTH_HUB_INTERNAL_URL: { schema: (input) => input ?? "" },
 	BACKEND_REST_URL: { schema: (input) => input ?? "" },
 	KRATOS_INTERNAL_URL: { schema: (input) => input ?? "" },
-	SOVEREIGN_METRICS_URL: { schema: (input) => input ?? "" },
-	SOVEREIGN_ADMIN_AUTH: { schema: (input) => input ?? "" },
-	SOVEREIGN_ADMIN_TOKEN_FILE: { schema: (input) => input ?? "" },
-	SOVEREIGN_ADMIN_TOKEN: { schema: (input) => input ?? "" },
 	KRATOS_PUBLIC_URL: {
 		schema: (value) => {
 			if (value) {

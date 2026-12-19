@@ -78,11 +78,15 @@ func isCSRFProtectedEndpoint(method, path string) bool {
 		return false
 	}
 
-	// Exempt specific endpoints
+	// Exempt specific endpoints. /v1/dashboard/sovereign/ is authenticated
+	// strictly by the explicit X-Alt-Backend-Token header (never cookies), and
+	// the SvelteKit server route enforces browser double-submit CSRF before
+	// calling the BFF.
 	exemptEndpoints := []string{
 		"/v1/health",
 		"/v1/csrf-token",
 		"/security/csp-report",
+		"/v1/dashboard/sovereign/",
 	}
 
 	if matchesEndpoint(path, exemptEndpoints) {

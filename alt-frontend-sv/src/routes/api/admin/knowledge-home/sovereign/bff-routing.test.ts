@@ -57,7 +57,9 @@ const BFF_GET_BODIES: Record<string, unknown> = {
 	"/v1/dashboard/sovereign/retention/eligible": { partitions: [] },
 };
 
-function makeGetEvent(opts: { role?: string; backendToken?: string | null } = {}) {
+function makeGetEvent(
+	opts: { role?: string; backendToken?: string | null } = {},
+) {
 	const role = opts.role ?? "admin";
 	const backendToken =
 		"backendToken" in opts ? opts.backendToken : "admin-jwt-token";
@@ -115,7 +117,7 @@ describe("sovereign admin server route — BFF routing and secret removal", () =
 	});
 
 	it("GET routes all 5 admin reads through BFF with X-Alt-Backend-Token and no sovereign Bearer token", async () => {
-		const fetchMock = vi.fn((url: string) => {
+		const fetchMock = vi.fn((url: string, _init?: RequestInit) => {
 			const parsed = new URL(url);
 			const body = BFF_GET_BODIES[parsed.pathname];
 			if (parsed.origin !== "http://bff.test:9250" || body === undefined) {
@@ -167,7 +169,7 @@ describe("sovereign admin server route — BFF routing and secret removal", () =
 	});
 
 	it("POST create_snapshot calls BFF /v1/dashboard/sovereign/snapshots/create with X-Alt-Backend-Token", async () => {
-		const fetchMock = vi.fn(() =>
+		const fetchMock = vi.fn((_url: string, _init?: RequestInit) =>
 			Promise.resolve(
 				new Response(JSON.stringify(SNAPSHOT_WIRE), {
 					status: 200,
@@ -195,7 +197,7 @@ describe("sovereign admin server route — BFF routing and secret removal", () =
 	});
 
 	it("POST run_retention calls BFF /v1/dashboard/sovereign/retention/run with dry_run body and X-Alt-Backend-Token", async () => {
-		const fetchMock = vi.fn(() =>
+		const fetchMock = vi.fn((_url: string, _init?: RequestInit) =>
 			Promise.resolve(
 				new Response(JSON.stringify({ dry_run: true, actions: [] }), {
 					status: 200,

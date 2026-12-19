@@ -10,17 +10,28 @@
 package contract
 
 import (
-	"errors"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
 	"testing"
 
 	"github.com/pact-foundation/pact-go/v2/consumer"
 	"github.com/pact-foundation/pact-go/v2/matchers"
 	"github.com/stretchr/testify/require"
+
+	"alt/orchestrator/driver/sovereign_admin_driver"
 )
 
 const testSovereignAdminToken = "test-sovereign-admin-token"
 
-var errSovereignAdminDriverNotImplemented = errors.New("sovereign_admin_driver not implemented yet (ADR-001088 CDC RED)")
+func newSovereignAdminClient(cfg consumer.MockServerConfig) *sovereign_admin_driver.Client {
+	return sovereign_admin_driver.NewClient(
+		fmt.Sprintf("http://%s:%d", cfg.Host, cfg.Port),
+		testSovereignAdminToken,
+		http.DefaultClient,
+	)
+}
 
 func sovereignAdminGetHeaders() matchers.MapMatcher {
 	return matchers.MapMatcher{
@@ -65,8 +76,21 @@ func TestSovereignAdminStorageStatsContract(t *testing.T) {
 				),
 			},
 		}).
-		ExecuteTest(t, func(consumer.MockServerConfig) error {
-			return errSovereignAdminDriverNotImplemented
+		ExecuteTest(t, func(cfg consumer.MockServerConfig) error {
+			body, callErr := newSovereignAdminClient(cfg).GetStorageStats(context.Background())
+			if callErr != nil {
+				return callErr
+			}
+			var decoded struct {
+				Tables []map[string]any `json:"tables"`
+			}
+			if err := json.Unmarshal(body, &decoded); err != nil {
+				return fmt.Errorf("decode storage stats: %w", err)
+			}
+			if len(decoded.Tables) == 0 {
+				return fmt.Errorf("expected at least one table in storage stats")
+			}
+			return nil
 		})
 	require.NoError(t, err)
 }
@@ -101,8 +125,21 @@ func TestSovereignAdminSnapshotListContract(t *testing.T) {
 				),
 			},
 		}).
-		ExecuteTest(t, func(consumer.MockServerConfig) error {
-			return errSovereignAdminDriverNotImplemented
+		ExecuteTest(t, func(cfg consumer.MockServerConfig) error {
+			body, callErr := newSovereignAdminClient(cfg).ListSnapshots(context.Background())
+			if callErr != nil {
+				return callErr
+			}
+			var decoded struct {
+				Snapshots []map[string]any `json:"snapshots"`
+			}
+			if err := json.Unmarshal(body, &decoded); err != nil {
+				return fmt.Errorf("decode snapshot list: %w", err)
+			}
+			if len(decoded.Snapshots) == 0 {
+				return fmt.Errorf("expected at least one snapshot")
+			}
+			return nil
 		})
 	require.NoError(t, err)
 }
@@ -132,8 +169,19 @@ func TestSovereignAdminSnapshotLatestContract(t *testing.T) {
 				"snapshot_at":        matchers.Like("2026-04-23T00:00:00Z"),
 			},
 		}).
-		ExecuteTest(t, func(consumer.MockServerConfig) error {
-			return errSovereignAdminDriverNotImplemented
+		ExecuteTest(t, func(cfg consumer.MockServerConfig) error {
+			body, callErr := newSovereignAdminClient(cfg).GetLatestSnapshot(context.Background())
+			if callErr != nil {
+				return callErr
+			}
+			var decoded map[string]any
+			if err := json.Unmarshal(body, &decoded); err != nil {
+				return fmt.Errorf("decode latest snapshot: %w", err)
+			}
+			if decoded["snapshot_id"] == "" {
+				return fmt.Errorf("expected non-empty snapshot_id")
+			}
+			return nil
 		})
 	require.NoError(t, err)
 }
@@ -161,8 +209,19 @@ func TestSovereignAdminSnapshotCreateContract(t *testing.T) {
 				"snapshot_at": matchers.Like("2026-04-23T00:00:00Z"),
 			},
 		}).
-		ExecuteTest(t, func(consumer.MockServerConfig) error {
-			return errSovereignAdminDriverNotImplemented
+		ExecuteTest(t, func(cfg consumer.MockServerConfig) error {
+			body, callErr := newSovereignAdminClient(cfg).CreateSnapshot(context.Background())
+			if callErr != nil {
+				return callErr
+			}
+			var decoded map[string]any
+			if err := json.Unmarshal(body, &decoded); err != nil {
+				return fmt.Errorf("decode created snapshot: %w", err)
+			}
+			if decoded["snapshot_id"] == "" {
+				return fmt.Errorf("expected non-empty snapshot_id")
+			}
+			return nil
 		})
 	require.NoError(t, err)
 }
@@ -200,8 +259,21 @@ func TestSovereignAdminRetentionStatusContract(t *testing.T) {
 				),
 			},
 		}).
-		ExecuteTest(t, func(consumer.MockServerConfig) error {
-			return errSovereignAdminDriverNotImplemented
+		ExecuteTest(t, func(cfg consumer.MockServerConfig) error {
+			body, callErr := newSovereignAdminClient(cfg).GetRetentionStatus(context.Background())
+			if callErr != nil {
+				return callErr
+			}
+			var decoded struct {
+				Logs []map[string]any `json:"logs"`
+			}
+			if err := json.Unmarshal(body, &decoded); err != nil {
+				return fmt.Errorf("decode retention status: %w", err)
+			}
+			if len(decoded.Logs) == 0 {
+				return fmt.Errorf("expected at least one retention log")
+			}
+			return nil
 		})
 	require.NoError(t, err)
 }
@@ -237,8 +309,21 @@ func TestSovereignAdminRetentionEligibleContract(t *testing.T) {
 				),
 			},
 		}).
-		ExecuteTest(t, func(consumer.MockServerConfig) error {
-			return errSovereignAdminDriverNotImplemented
+		ExecuteTest(t, func(cfg consumer.MockServerConfig) error {
+			body, callErr := newSovereignAdminClient(cfg).GetEligiblePartitions(context.Background())
+			if callErr != nil {
+				return callErr
+			}
+			var decoded struct {
+				Partitions []map[string]any `json:"partitions"`
+			}
+			if err := json.Unmarshal(body, &decoded); err != nil {
+				return fmt.Errorf("decode eligible partitions: %w", err)
+			}
+			if len(decoded.Partitions) == 0 {
+				return fmt.Errorf("expected at least one eligible partition")
+			}
+			return nil
 		})
 	require.NoError(t, err)
 }
@@ -276,8 +361,22 @@ func TestSovereignAdminRetentionRunDryContract(t *testing.T) {
 				),
 			},
 		}).
-		ExecuteTest(t, func(consumer.MockServerConfig) error {
-			return errSovereignAdminDriverNotImplemented
+		ExecuteTest(t, func(cfg consumer.MockServerConfig) error {
+			body, callErr := newSovereignAdminClient(cfg).RunRetention(context.Background(), true)
+			if callErr != nil {
+				return callErr
+			}
+			var decoded struct {
+				DryRun  bool             `json:"dry_run"`
+				Actions []map[string]any `json:"actions"`
+			}
+			if err := json.Unmarshal(body, &decoded); err != nil {
+				return fmt.Errorf("decode retention run: %w", err)
+			}
+			if !decoded.DryRun {
+				return fmt.Errorf("expected dry_run=true")
+			}
+			return nil
 		})
 	require.NoError(t, err)
 }

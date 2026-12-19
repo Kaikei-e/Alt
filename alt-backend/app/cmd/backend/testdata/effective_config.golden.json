@@ -396,6 +396,146 @@
         "alt/middleware.LoggingMiddleware.func1",
         "github.com/labstack/echo/v5/middleware.GzipConfig.ToMiddleware.func1",
         "alt/middleware.PathProbe",
+        "alt/middleware.(*AuthMiddleware).RequireAuth.func1",
+        "alt/middleware.(*AuthMiddleware).RequireAdmin.func1"
+      ],
+      "path": "/v1/dashboard/sovereign/retention/eligible"
+    },
+    {
+      "method": "POST",
+      "middlewares": [
+        "alt/middleware.RequestIDMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.RecoverConfig.ToMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.BodyLimitConfig.ToMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.SecureConfig.ToMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.CORSConfig.ToMiddleware.func1",
+        "alt/middleware.DOSProtectionMiddleware.func3",
+        "alt/middleware.CSRFMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.ContextTimeoutConfig.ToMiddleware.func2",
+        "alt/middleware.ValidationMiddleware.func1",
+        "alt/middleware.LoggingMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.GzipConfig.ToMiddleware.func1",
+        "alt/middleware.PathProbe",
+        "alt/middleware.(*AuthMiddleware).RequireAuth.func1",
+        "alt/middleware.(*AuthMiddleware).RequireAdmin.func1"
+      ],
+      "path": "/v1/dashboard/sovereign/retention/run"
+    },
+    {
+      "method": "GET",
+      "middlewares": [
+        "alt/middleware.RequestIDMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.RecoverConfig.ToMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.BodyLimitConfig.ToMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.SecureConfig.ToMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.CORSConfig.ToMiddleware.func1",
+        "alt/middleware.DOSProtectionMiddleware.func3",
+        "alt/middleware.CSRFMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.ContextTimeoutConfig.ToMiddleware.func2",
+        "alt/middleware.ValidationMiddleware.func1",
+        "alt/middleware.LoggingMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.GzipConfig.ToMiddleware.func1",
+        "alt/middleware.PathProbe",
+        "alt/middleware.(*AuthMiddleware).RequireAuth.func1",
+        "alt/middleware.(*AuthMiddleware).RequireAdmin.func1"
+      ],
+      "path": "/v1/dashboard/sovereign/retention/status"
+    },
+    {
+      "method": "POST",
+      "middlewares": [
+        "alt/middleware.RequestIDMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.RecoverConfig.ToMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.BodyLimitConfig.ToMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.SecureConfig.ToMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.CORSConfig.ToMiddleware.func1",
+        "alt/middleware.DOSProtectionMiddleware.func3",
+        "alt/middleware.CSRFMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.ContextTimeoutConfig.ToMiddleware.func2",
+        "alt/middleware.ValidationMiddleware.func1",
+        "alt/middleware.LoggingMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.GzipConfig.ToMiddleware.func1",
+        "alt/middleware.PathProbe",
+        "alt/middleware.(*AuthMiddleware).RequireAuth.func1",
+        "alt/middleware.(*AuthMiddleware).RequireAdmin.func1"
+      ],
+      "path": "/v1/dashboard/sovereign/snapshots/create"
+    },
+    {
+      "method": "GET",
+      "middlewares": [
+        "alt/middleware.RequestIDMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.RecoverConfig.ToMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.BodyLimitConfig.ToMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.SecureConfig.ToMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.CORSConfig.ToMiddleware.func1",
+        "alt/middleware.DOSProtectionMiddleware.func3",
+        "alt/middleware.CSRFMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.ContextTimeoutConfig.ToMiddleware.func2",
+        "alt/middleware.ValidationMiddleware.func1",
+        "alt/middleware.LoggingMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.GzipConfig.ToMiddleware.func1",
+        "alt/middleware.PathProbe",
+        "alt/middleware.(*AuthMiddleware).RequireAuth.func1",
+        "alt/middleware.(*AuthMiddleware).RequireAdmin.func1"
+      ],
+      "path": "/v1/dashboard/sovereign/snapshots/latest"
+    },
+    {
+      "method": "GET",
+      "middlewares": [
+        "alt/middleware.RequestIDMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.RecoverConfig.ToMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.BodyLimitConfig.ToMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.SecureConfig.ToMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.CORSConfig.ToMiddleware.func1",
+        "alt/middleware.DOSProtectionMiddleware.func3",
+        "alt/middleware.CSRFMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.ContextTimeoutConfig.ToMiddleware.func2",
+        "alt/middleware.ValidationMiddleware.func1",
+        "alt/middleware.LoggingMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.GzipConfig.ToMiddleware.func1",
+        "alt/middleware.PathProbe",
+        "alt/middleware.(*AuthMiddleware).RequireAuth.func1",
+        "alt/middleware.(*AuthMiddleware).RequireAdmin.func1"
+      ],
+      "path": "/v1/dashboard/sovereign/snapshots/list"
+    },
+    {
+      "method": "GET",
+      "middlewares": [
+        "alt/middleware.RequestIDMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.RecoverConfig.ToMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.BodyLimitConfig.ToMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.SecureConfig.ToMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.CORSConfig.ToMiddleware.func1",
+        "alt/middleware.DOSProtectionMiddleware.func3",
+        "alt/middleware.CSRFMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.ContextTimeoutConfig.ToMiddleware.func2",
+        "alt/middleware.ValidationMiddleware.func1",
+        "alt/middleware.LoggingMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.GzipConfig.ToMiddleware.func1",
+        "alt/middleware.PathProbe",
+        "alt/middleware.(*AuthMiddleware).RequireAuth.func1",
+        "alt/middleware.(*AuthMiddleware).RequireAdmin.func1"
+      ],
+      "path": "/v1/dashboard/sovereign/storage/stats"
+    },
+    {
+      "method": "GET",
+      "middlewares": [
+        "alt/middleware.RequestIDMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.RecoverConfig.ToMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.BodyLimitConfig.ToMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.SecureConfig.ToMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.CORSConfig.ToMiddleware.func1",
+        "alt/middleware.DOSProtectionMiddleware.func3",
+        "alt/middleware.CSRFMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.ContextTimeoutConfig.ToMiddleware.func2",
+        "alt/middleware.ValidationMiddleware.func1",
+        "alt/middleware.LoggingMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.GzipConfig.ToMiddleware.func1",
+        "alt/middleware.PathProbe",
         "alt/middleware.(*AuthMiddleware).RequireAuth.func1"
       ],
       "path": "/v1/feeds/:id/tags"

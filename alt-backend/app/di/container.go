@@ -71,6 +71,7 @@ import (
 	"alt/orchestrator/usecase/search_feed_usecase"
 	"alt/orchestrator/usecase/search_trail_usecase"
 	"alt/orchestrator/usecase/select_lens_usecase"
+	"alt/orchestrator/usecase/sovereign_admin_usecase"
 	"alt/orchestrator/usecase/stream_article_tags_usecase"
 	"alt/orchestrator/usecase/subscription_usecase"
 	"alt/orchestrator/usecase/summarize_article_usecase"
@@ -240,6 +241,7 @@ type ApplicationComponents struct {
 	SLOUsecase                       *knowledge_slo_usecase.Usecase
 	AuditUsecase                     *knowledge_audit_usecase.Usecase
 	MetricsUsecase                   *knowledge_metrics_usecase.Usecase
+	SovereignAdminUsecase            *sovereign_admin_usecase.SovereignAdminUsecase
 
 	// Phase 4: RecallRail, Lens, Stream, Supersede
 	RecallRailUsecase    *recall_rail_usecase.RecallRailUsecase
