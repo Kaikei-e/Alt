@@ -134,6 +134,18 @@ func WithAllowedPeers(names ...string) ServerOption {
 	}
 }
 
+func peerIdentity(leaf *x509.Certificate) string {
+	if leaf.Subject.CommonName != "" {
+		return leaf.Subject.CommonName
+	}
+	for _, san := range leaf.DNSNames {
+		if san != "" {
+			return san
+		}
+	}
+	return ""
+}
+
 // LoadServerConfig returns a *tls.Config wired up for a mTLS-capable server.
 func LoadServerConfig(certPath, keyPath, caPath string, opts ...ServerOption) (*tls.Config, error) {
 	reloader, err := newCertReloader(certPath, keyPath)
@@ -165,14 +177,17 @@ func LoadServerConfig(certPath, keyPath, caPath string, opts ...ServerOption) (*
 			if len(cs.PeerCertificates) == 0 {
 				return fmt.Errorf("tlsutil: peer presented no certificate (allowlist configured)")
 			}
-			leaf := cs.PeerCertificates[0]
-			candidates := append([]string{leaf.Subject.CommonName}, leaf.DNSNames...)
-			for _, c := range candidates {
-				if _, ok := allowed[c]; ok {
-					return nil
-				}
+			identity := peerIdentity(cs.PeerCertificates[0])
+			if identity == "" {
+				return fmt.Errorf("tlsutil: peer certificate has no CN or DNS SAN identity")
 			}
-			return fmt.Errorf("tlsutil: peer identity %q not in allowlist", leaf.Subject.CommonName)
+			if strings.EqualFold(identity, "localhost") {
+				return fmt.Errorf("tlsutil: peer identity %q is not permitted", identity)
+			}
+			if _, ok := allowed[identity]; !ok {
+				return fmt.Errorf("tlsutil: peer identity %q not in allowlist", identity)
+			}
+			return nil
 		}
 	}
 	return cfg, nil

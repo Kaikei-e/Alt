@@ -62,7 +62,7 @@ python_noqa = 136
 python_nosec = 7
 
 [targets.pki-agent]
-go_nosec = 18
+go_nosec = 17
 
 [targets.plecto]
 rust_allow = 1

@@ -83,14 +83,18 @@ build_subjects_json() {
 # 999/65533) can read the bind-mounted /run/secrets file; when creating the
 # secret directory, set it to 0750 so other host users cannot traverse it
 # (same contract as altctl init and docs/runbooks/pki-agent-recovery.md).
-# Existing files and directories keep their operator-set modes.
+# Existing files keep their operator-set modes; existing directories are
+# tightened with g-w,o-rwx so stricter modes such as 0700 are never loosened.
 ensure_host_password_file() {
   local path="$1"
   local dir
+  dir="$(dirname "$path")"
+  if [ -d "$dir" ]; then
+    chmod g-w,o-rwx "$dir"
+  fi
   if [ -s "$path" ]; then
     return 0
   fi
-  dir="$(dirname "$path")"
   if [ ! -d "$dir" ]; then
     mkdir -p "$dir"
     chmod 0750 "$dir"
@@ -241,6 +245,8 @@ PROVISIONER_ADDED=0
 if [ ! -d "$SECRET_DIR" ]; then
   mkdir -p "$SECRET_DIR"
   chmod 0750 "$SECRET_DIR"
+else
+  chmod g-w,o-rwx "$SECRET_DIR"
 fi
 for subject in "${SUBJECTS[@]}"; do
   if [ "$subject" = "localhost" ]; then
