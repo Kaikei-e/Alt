@@ -48,6 +48,7 @@ EXPECTED_CNS=(
   tts-speaker
   knowledge-sovereign
   recap-evaluator
+  mq-hub
   localhost
 )
 

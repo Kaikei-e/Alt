@@ -157,6 +157,8 @@ secrets:
     file: ../secrets/pki-agent-knowledge-sovereign-jwk.txt
   pki-agent-recap-evaluator-jwk:
     file: ../secrets/pki-agent-recap-evaluator-jwk.txt
+  pki-agent-mq-hub-jwk:
+    file: ../secrets/pki-agent-mq-hub-jwk.txt
   pact_broker_basic_auth_password:
     file: ../secrets/pact_broker_basic_auth_password.txt
   # Separate from broker basic-auth so DB credentials are not shared with
@@ -262,6 +264,7 @@ volumes:
   rag_orchestrator_certs:
   knowledge_sovereign_certs:
   recap_evaluator_certs:
+  mq_hub_certs:
 
 x-rask-env: &rask-env
   environment:

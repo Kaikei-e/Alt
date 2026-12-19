@@ -38,3 +38,17 @@ func TestNewHTTPServer_WriteTimeoutExceedsMaxTagGenerationWait(t *testing.T) {
 		t.Errorf("MaxHeaderBytes = %d, want %d", srv.MaxHeaderBytes, 1<<20)
 	}
 }
+
+func TestNewMTLSHTTPServer_WriteTimeoutExceedsMaxTagGenerationWait(t *testing.T) {
+	mux := http.NewServeMux()
+	srv := newMTLSHTTPServer(":9443", nil, mux)
+
+	maxTagWait := time.Duration(usecase.MaxTagGenerationTimeoutMs) * time.Millisecond
+	minWriteTimeout := maxTagWait + 5*time.Second
+	if srv.WriteTimeout < minWriteTimeout {
+		t.Fatalf("WriteTimeout = %v, want >= %v", srv.WriteTimeout, minWriteTimeout)
+	}
+	if srv.IdleTimeout <= 0 || srv.IdleTimeout > 60*time.Second {
+		t.Errorf("IdleTimeout = %v, want in (0s, 60s]", srv.IdleTimeout)
+	}
+}

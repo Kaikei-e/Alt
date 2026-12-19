@@ -276,6 +276,9 @@ services:
       - OTEL_SERVICE_NAME=mq-hub-staging
       - RASK_INGEST_TOKEN_FILE=/run/secrets/rask_ingest_token
       - MQHUB_AUTH_TOKEN_FILE=/run/secrets/mqhub_auth_token
+      # Explicit opt-out while staging E2E stacks run without mq-hub PKI.
+      - MTLS_LISTEN=false
+      - PKI_ENROLLMENT=disabled
     ports:
       - "127.0.0.1:19500:9500"
     networks:

@@ -118,13 +118,13 @@ check(
 )
 
 sys.stdout.write("production allowlist pin\n")
-EXPECTED_EDGE_COUNT = 24
+EXPECTED_EDGE_COUNT = 25
 
 PROD = production_services()
 PROD_EDGES = [audit.edge_key(c, t) for c, t in audit.init_edges(PROD)]
 BASELINE = json.loads((SCRIPTS / "ops-surface-baseline.json").read_text(encoding="utf-8"))
 ALLOW = BASELINE["init_edges_allowlist"]
-EXPECTED_24 = [
+EXPECTED_25 = [
     "acolyte-orchestrator -> acolyte-db-migrator",
     "acolyte-orchestrator -> step-ca-bootstrap",
     "alt-backend -> step-ca-bootstrap",
@@ -138,6 +138,7 @@ EXPECTED_24 = [
     "knowledge-sovereign -> knowledge-sovereign-db-migrator",
     "knowledge-sovereign -> step-ca-bootstrap",
     "kratos -> kratos-migrate",
+    "mq-hub -> step-ca-bootstrap",
     "news-creator -> step-ca-bootstrap",
     "pre-processor -> pre-processor-db-migrator",
     "pre-processor -> step-ca-bootstrap",
@@ -151,12 +152,12 @@ EXPECTED_24 = [
     "tag-generator -> step-ca-bootstrap",
 ]
 check(
-    "production has exactly 24 one-shot SCS edges (sovereign and evaluator enroll in-process)",
+    "production has exactly 25 one-shot SCS edges (sovereign, evaluator, and mq-hub enroll in-process)",
     len(PROD_EDGES) == EXPECTED_EDGE_COUNT and len(ALLOW) == EXPECTED_EDGE_COUNT,
 )
 check(
-    "production edges match the exact 24 allowlist pairs",
-    PROD_EDGES == EXPECTED_24 and ALLOW == EXPECTED_24,
+    "production edges match the exact 25 allowlist pairs",
+    PROD_EDGES == EXPECTED_25 and ALLOW == EXPECTED_25,
 )
 
 sys.stdout.write(f"\n{RESULTS.passed} passed, {RESULTS.failed} failed\n")

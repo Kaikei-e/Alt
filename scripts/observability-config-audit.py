@@ -394,6 +394,7 @@ PKI_INPROCESS_PARENTS = (
     "news-creator",
     "knowledge-sovereign",
     "recap-evaluator",
+    "mq-hub",
 )
 
 # job_name of the dedicated :9110 scrape. Distinct from any existing app-port job.
@@ -414,6 +415,7 @@ PKI_OPS_JOBS = {
     "news-creator": "news-creator-ops",
     "knowledge-sovereign": "knowledge-sovereign-ops",
     "recap-evaluator": "recap-evaluator",
+    "mq-hub": "mq-hub-ops",
 }
 
 ABSENT_SUBJECT_RE = re.compile(
