@@ -54,7 +54,7 @@ func newDataHubPact(t *testing.T) *consumer.V3HTTPMockProvider {
 	t.Helper()
 	mockProvider, err := consumer.NewV3Pact(consumer.MockHTTPProviderConfig{
 		Consumer: "pre-processor",
-		Provider: "alt-backend",
+		Provider: "alt-data-hub",
 		PactDir:  pactDir,
 	})
 	require.NoError(t, err)
