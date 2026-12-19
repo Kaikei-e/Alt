@@ -183,7 +183,6 @@ func startMQHubWithMTLS(t *testing.T, pki *testPKI, allowedPeers string) *runnin
 		"REDIS_AUTH=disabled",
 		// miniredis does not implement Redis 8.2+ XADD ACKED trimming (see driver/redis_driver_test.go).
 		"STREAM_MAX_LEN=0",
-		"MQHUB_AUTH_TOKEN=stage1-plaintext-bearer-token",
 		"CONNECT_PORT="+strconv.Itoa(plainPort),
 		"MTLS_LISTEN=true",
 		"MTLS_PORT="+strconv.Itoa(mtlsPort),
@@ -195,8 +194,12 @@ func startMQHubWithMTLS(t *testing.T, pki *testPKI, allowedPeers string) *runnin
 	)
 
 	require.NoError(t, cmd.Start())
-	doneCh := make(chan error, 1)
-	go func() { doneCh <- cmd.Wait() }()
+	doneCh := make(chan struct{})
+	var exitErr error
+	go func() {
+		exitErr = cmd.Wait()
+		close(doneCh)
+	}()
 
 	t.Cleanup(func() {
 		if cmd.Process != nil {
@@ -216,7 +219,7 @@ func startMQHubWithMTLS(t *testing.T, pki *testPKI, allowedPeers string) *runnin
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		select {
-		case exitErr := <-doneCh:
+		case <-doneCh:
 			t.Fatalf("mq-hub exited before becoming healthy (err=%v)\nlogs:\n%s", exitErr, logs.String())
 		default:
 		}
@@ -387,4 +390,36 @@ func TestMTLSListener_RejectsUnlistedPeerCN(t *testing.T) {
 		require.Error(t, err, "mTLS listener must require and verify a client certificate")
 		assert.False(t, hub.mr.Exists(string(domain.StreamKeyArticles)))
 	})
+}
+
+func TestPlaintextListener_ExposesOnlyHealthAndMetrics(t *testing.T) {
+	pki := newTestPKI(t)
+	hub := startMQHubWithMTLS(t, pki, "alt-backend,alt-data-hub")
+	client := &http.Client{Timeout: 5 * time.Second}
+
+	for _, path := range []string{"/health", "/metrics"} {
+		t.Run("allows "+path, func(t *testing.T) {
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, hub.plainURL+path, nil)
+			require.NoError(t, err)
+			resp, err := client.Do(req)
+			require.NoError(t, err)
+			defer func() { _ = resp.Body.Close() }()
+			assert.Equal(t, http.StatusOK, resp.StatusCode)
+		})
+	}
+
+	for _, proc := range []string{
+		mqhubv1connect.MQHubServiceHealthCheckProcedure,
+		mqhubv1connect.MQHubServicePublishProcedure,
+	} {
+		t.Run("rejects Connect-RPC "+proc, func(t *testing.T) {
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, hub.plainURL+proc, bytes.NewBufferString("{}"))
+			require.NoError(t, err)
+			req.Header.Set("Content-Type", "application/json")
+			resp, err := client.Do(req)
+			require.NoError(t, err)
+			defer func() { _ = resp.Body.Close() }()
+			assert.Equal(t, http.StatusNotFound, resp.StatusCode)
+		})
+	}
 }

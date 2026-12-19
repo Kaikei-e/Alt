@@ -34,7 +34,7 @@ func (stubBackendMQHubHandler) GenerateTagsForArticle(
 	}), nil
 }
 
-func TestNewInfraModule_MQHubHTTPS_UsesMTLSAndSendsBearerToken(t *testing.T) {
+func TestNewInfraModule_MQHubHTTPS_UsesMTLSWithoutAuthorizationHeader(t *testing.T) {
 	dir := t.TempDir()
 	caCert, caKey, caPath, caPool := newDITestCA(t, dir, "mqhub-di-ca")
 	_, _, serverCert := issueDITestCert(
@@ -73,7 +73,6 @@ func TestNewInfraModule_MQHubHTTPS_UsesMTLSAndSendsBearerToken(t *testing.T) {
 	cfg.MQHub = config.MQHubConfig{
 		Enabled:    true,
 		ConnectURL: srv.URL,
-		AuthToken:  "stage2-backend-bearer",
 	}
 
 	infra, err := newInfraModule(cfg)
@@ -93,7 +92,7 @@ func TestNewInfraModule_MQHubHTTPS_UsesMTLSAndSendsBearerToken(t *testing.T) {
 	defer mu.Unlock()
 	assert.Equal(t, uint16(tls.VersionTLS13), gotTLSVersion)
 	assert.Equal(t, "alt-backend", gotPeerCN)
-	assert.Equal(t, "Bearer stage2-backend-bearer", gotAuthHeader)
+	assert.Empty(t, gotAuthHeader)
 }
 
 func TestNewInfraModule_MQHubHTTPS_MissingCertFiles_FailsClosed(t *testing.T) {
@@ -108,7 +107,6 @@ func TestNewInfraModule_MQHubHTTPS_MissingCertFiles_FailsClosed(t *testing.T) {
 	cfg.MQHub = config.MQHubConfig{
 		Enabled:    true,
 		ConnectURL: "https://mq-hub:9443",
-		AuthToken:  "stage2-backend-bearer",
 	}
 
 	var panicVal any

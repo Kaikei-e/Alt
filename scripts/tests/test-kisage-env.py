@@ -1939,6 +1939,9 @@ def _check_sandbox_init_and_apply(
     check(
         "rendered dotenv contains both managed upstreams/allowlists/quantities and preserved local settings",
         parsed_env.get("AUTH_HUB_INTERNAL_URL") == "https://auth-hub:8443"
+        and parsed_env.get("MQHUB_CONNECT_URL") == "https://mq-hub:9443"
+        and set(parsed_env.get("MQ_HUB_MTLS_ALLOWED_PEERS", "").split(","))
+        == {"alt-backend", "alt-data-hub"}
         and parsed_env.get("RATE_LIMIT_EXTERNAL_API_INTERVAL") == "7.5s"
         and parsed_env.get("RATE_LIMIT_PREFETCH_SLOT_WAIT") == "250ms"
         and parsed_env.get("KRATOS_COOKIE_DOMAIN") == ".alt.local.example"

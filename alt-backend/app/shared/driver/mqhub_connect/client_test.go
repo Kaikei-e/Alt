@@ -132,7 +132,7 @@ func TestPublishDoesNotFabricateTraceIDWithoutSpan(t *testing.T) {
 	assert.False(t, hasSpan, "producer must not fabricate a span_id when no valid span is on the context")
 }
 
-func TestNewClient_AttachesAuthorizationHeader(t *testing.T) {
+func TestNewClient_SendsNoAuthorizationHeader(t *testing.T) {
 	var receivedAuthHeader string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		receivedAuthHeader = r.Header.Get("Authorization")
@@ -148,12 +148,12 @@ func TestNewClient_AttachesAuthorizationHeader(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := NewClient(server.URL, true, "test-mqhub-token-secret")
+	client := NewClient(server.URL, true)
 	_, err := client.PublishArticleCreated(context.Background(), ArticleCreatedPayload{
 		ArticleID: "art-1", UserID: "user-1", FeedID: "feed-1", Title: "t", URL: "https://example.com/a",
 	})
 	require.NoError(t, err)
-	assert.Equal(t, "Bearer test-mqhub-token-secret", receivedAuthHeader)
+	assert.Empty(t, receivedAuthHeader)
 }
 
 func TestClient_GenerateTagsTimeoutExceeds30sWhilePublishStaysBounded(t *testing.T) {
