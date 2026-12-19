@@ -70,12 +70,8 @@ async def test_auth_service_lifespan_initializes_and_shuts_down_otel_provider(
             patch("tag_generator.infra.otel.LoggerProvider", return_value=mock_logger_provider),
         ):
             async with auth_service.app.router.lifespan_context(auth_service.app):
-                assert mock_span_exp.call_count == 1, (
-                    "auth_service.py lifespan never initialized OTLPSpanExporter"
-                )
-                assert mock_log_exp.call_count == 1, (
-                    "auth_service.py lifespan never initialized OTLPLogExporter"
-                )
+                assert mock_span_exp.call_count == 1, "auth_service.py lifespan never initialized OTLPSpanExporter"
+                assert mock_log_exp.call_count == 1, "auth_service.py lifespan never initialized OTLPLogExporter"
 
                 _, span_kwargs = mock_span_exp.call_args
                 assert span_kwargs.get("endpoint") == "http://rask-log-aggregator:4318/v1/traces"

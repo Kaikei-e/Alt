@@ -43,3 +43,33 @@ func TestInit(t *testing.T) {
 		t.Error("GlobalContext global should be initialized")
 	}
 }
+
+func TestInitWithOTel(t *testing.T) {
+	t.Run("stdout only", func(t *testing.T) {
+		l := InitWithOTel(false)
+		if l == nil {
+			t.Fatal("InitWithOTel(false) returned nil")
+		}
+		mh, ok := l.Handler().(*MultiHandler)
+		if !ok {
+			t.Fatalf("expected *MultiHandler, got %T", l.Handler())
+		}
+		if len(mh.handlers) != 1 {
+			t.Errorf("expected 1 handler when OTel disabled, got %d", len(mh.handlers))
+		}
+	})
+
+	t.Run("with otel bridge", func(t *testing.T) {
+		l := InitWithOTel(true)
+		if l == nil {
+			t.Fatal("InitWithOTel(true) returned nil")
+		}
+		mh, ok := l.Handler().(*MultiHandler)
+		if !ok {
+			t.Fatalf("expected *MultiHandler, got %T", l.Handler())
+		}
+		if len(mh.handlers) != 2 {
+			t.Errorf("expected 2 handlers when OTel enabled, got %d", len(mh.handlers))
+		}
+	})
+}

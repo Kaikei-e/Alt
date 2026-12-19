@@ -10,7 +10,10 @@ import sys
 from datetime import UTC, datetime
 
 import structlog
+from opentelemetry.instrumentation.logging import LoggingInstrumentor
 from structlog.typing import EventDict, WrappedLogger
+
+from tag_generator.infra.otel import OTelConfig, get_otel_logging_handler
 
 SENSITIVE_KEYS = frozenset({"password", "secret", "token", "dsn", "authorization", "api_key"})
 
@@ -186,18 +189,14 @@ def setup_logging(enable_otel: bool = True) -> None:
 
     # Add OTel logging handler if enabled
     if enable_otel:
-        otel_enabled = os.getenv("OTEL_ENABLED", "true").lower() == "true"
-        if otel_enabled:
-            try:
-                from tag_generator.infra.otel import (  # noqa: PLC0415 - optional OTel dependency imported only when enabled
-                    get_otel_logging_handler,
-                )
-
-                otel_handler = get_otel_logging_handler()
-                if otel_handler is not None:
-                    root_logger.addHandler(otel_handler)
-            except ImportError:
-                pass  # OTel dependencies not installed
+        otel_config = OTelConfig()
+        if otel_config.enabled:
+            instrumentor = LoggingInstrumentor()
+            if not instrumentor.is_instrumented_by_opentelemetry:
+                instrumentor.instrument(set_logging_format=False)
+            otel_handler = get_otel_logging_handler()
+            if otel_handler is not None:
+                root_logger.addHandler(otel_handler)
 
     # Allow log level override via environment variable (default: INFO)
     log_level_str = os.getenv("TAG_LOG_LEVEL", "INFO").upper()

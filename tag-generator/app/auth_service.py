@@ -20,6 +20,8 @@ from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from tag_generator.infra.inbound_tls import resolve_inbound_tls_bind, start_inbound_tls_listener
+from tag_generator.infra.logging_config import setup_logging
+from tag_generator.infra.otel import init_otel_provider
 from tag_generator.infra.peer_identity import (
     PeerIdentityMiddleware,
     allowed_peers_from_env,
@@ -429,50 +431,61 @@ def _run_background_tag_generation() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Application lifespan management."""
-    logger.info("FastAPI lifespan: startup phase")
+    otel_shutdown = init_otel_provider()
+    setup_logging(enable_otel=True)
 
-    # Initialize API service
-    await tag_service.initialize()
-    logger.info("API service initialized")
+    pki_handle = None
+    inbound_tls_runtime = None
+    tag_service_initialized = False
 
-    # Cert lifecycle must finish (or explicitly disable) before :9443
-    # consumes the leaf. Disabled is the dual-run default until compose
-    # cutover sets PKI_ENROLLMENT=enabled.
-    pki_handle = await start_enrollment("tag-generator")
-    inbound_tls_runtime = await start_inbound_tls_listener(
-        app,
-        resolve_inbound_tls_bind(
-            plaintext_host="0.0.0.0",  # noqa: S104 - container listener; exposure is controlled by the compose network  # nosec B104
-            plaintext_port=int(os.getenv("PORT", "9400")),
-        ),
-    )
+    try:
+        logger.info("FastAPI lifespan: startup phase")
 
-    # Start background tag generation service in a separate thread
-    logger.info("Starting background tag generation service thread")
-    background_thread = threading.Thread(
-        target=_run_background_tag_generation, daemon=True, name="tag-generation-service"
-    )
-    background_thread.start()
-    logger.info("Background tag generation service thread started")
+        # Initialize API service
+        await tag_service.initialize()
+        tag_service_initialized = True
+        logger.info("API service initialized")
 
-    yield
+        # Cert lifecycle must finish (or explicitly disable) before :9443
+        # consumes the leaf. Disabled is the dual-run default until compose
+        # cutover sets PKI_ENROLLMENT=enabled.
+        pki_handle = await start_enrollment("tag-generator")
+        inbound_tls_runtime = await start_inbound_tls_listener(
+            app,
+            resolve_inbound_tls_bind(
+                plaintext_host="0.0.0.0",  # noqa: S104 - container listener; exposure is controlled by the compose network  # nosec B104
+                plaintext_port=int(os.getenv("PORT", "9400")),
+            ),
+        )
 
-    # Cleanup
-    logger.info("FastAPI lifespan: shutdown phase")
-    for consumer in tuple(_stream_consumers):
-        consumer.stop()
-    for consumer_thread in tuple(_consumer_threads):
-        if consumer_thread.is_alive():
-            await asyncio.to_thread(consumer_thread.join, _CONSUMER_SHUTDOWN_TIMEOUT_SECONDS)
-    _stream_consumers.clear()
-    _consumer_threads.clear()
-    if inbound_tls_runtime is not None:
-        await inbound_tls_runtime.aclose()
-    if pki_handle is not None:
-        await pki_handle.aclose()
-    await tag_service.cleanup()
-    # Note: Background thread will be terminated when main process exits
-    logger.info("Tag generator service shutting down")
+        # Start background tag generation service in a separate thread
+        logger.info("Starting background tag generation service thread")
+        background_thread = threading.Thread(
+            target=_run_background_tag_generation, daemon=True, name="tag-generation-service"
+        )
+        background_thread.start()
+        logger.info("Background tag generation service thread started")
+
+        yield
+    finally:
+        # Cleanup
+        logger.info("FastAPI lifespan: shutdown phase")
+        for consumer in tuple(_stream_consumers):
+            consumer.stop()
+        for consumer_thread in tuple(_consumer_threads):
+            if consumer_thread.is_alive():
+                await asyncio.to_thread(consumer_thread.join, _CONSUMER_SHUTDOWN_TIMEOUT_SECONDS)
+        _stream_consumers.clear()
+        _consumer_threads.clear()
+        if inbound_tls_runtime is not None:
+            await inbound_tls_runtime.aclose()
+        if pki_handle is not None:
+            await pki_handle.aclose()
+        if tag_service_initialized:
+            await tag_service.cleanup()
+        # Note: Background thread will be terminated when main process exits
+        logger.info("Tag generator service shutting down")
+        otel_shutdown()
 
 
 # FastAPI application with authentication
