@@ -52,6 +52,7 @@ func (uc *GetSession) Execute(ctx context.Context, cookieValue string) (*Session
 			Email:     cached.Email,
 			Role:      cached.Role,
 			SessionID: cached.SessionID,
+			ExpiresAt: cached.ExpiresAt,
 		}
 		tenantID = cached.TenantID
 		role = cached.Role
@@ -78,6 +79,7 @@ func (uc *GetSession) Execute(ctx context.Context, cookieValue string) (*Session
 			Role:      identity.Role,
 			SessionID: identity.SessionID,
 			CreatedAt: identity.CreatedAt,
+			ExpiresAt: identity.ExpiresAt,
 		})
 	}
 

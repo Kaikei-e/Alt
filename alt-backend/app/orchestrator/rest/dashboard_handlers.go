@@ -62,6 +62,7 @@ func registerDashboardRoutes(v1 *echo.Group, container *di.ApplicationComponents
 	dashboard.GET("/logs", handleGetLogs(container.DashboardMetricsUsecase))
 	dashboard.GET("/jobs", handleGetJobs(container.DashboardMetricsUsecase))
 	dashboard.GET("/recap_jobs", handleGetRecapJobs(container.GetRecapJobsUsecase))
+	registerSovereignAdminRoutes(dashboard, container.SovereignAdminUsecase)
 }
 
 func handleGetMetrics(usecase *dashboard_usecase.DashboardMetricsUsecase) echo.HandlerFunc {

@@ -3,7 +3,9 @@ package summarization
 import (
 	"alt/config"
 	"alt/di"
+	"alt/domain"
 	"alt/utils/logger"
+	"errors"
 	"net/http"
 
 	"github.com/labstack/echo/v5"
@@ -23,6 +25,10 @@ func RestHandleSummarizeFeedStatus(container *di.ApplicationComponents, cfg *con
 
 		status, err := container.PreProcessorSummarizeGateway.GetSummarizeStatus(ctx, jobID)
 		if err != nil {
+			if errors.Is(err, domain.ErrInvalidSummarizeJobID) {
+				logger.Logger.WarnContext(ctx, "Invalid job_id provided", "job_id", jobID)
+				return echo.NewHTTPError(http.StatusBadRequest, "Invalid job_id")
+			}
 			logger.Logger.ErrorContext(ctx, "Failed to get summarization job status", "error", err, "job_id", jobID)
 			return echo.NewHTTPError(http.StatusInternalServerError, "Failed to get job status")
 		}

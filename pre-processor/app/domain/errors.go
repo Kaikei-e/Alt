@@ -23,9 +23,6 @@ var (
 	// (e.g., model degeneration producing empty/whitespace output). Retried through
 	// the bounded retry path and dead-lettered once retries are exhausted.
 	ErrContentNotProcessable = errors.New("content not processable by model")
-
-	// ErrFetchDisabled indicates outbound article body fetching is intentionally disabled.
-	ErrFetchDisabled = errors.New("article fetching disabled for ethical compliance")
 )
 
 // Job-related errors

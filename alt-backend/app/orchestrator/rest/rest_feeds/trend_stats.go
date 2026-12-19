@@ -55,7 +55,7 @@ func RestHandleTrendStats(container *di.ApplicationComponents, cfg *config.Confi
 		}
 
 		// Add caching headers
-		c.Response().Header().Set("Cache-Control", fmt.Sprintf("public, max-age=%d", int(cfg.Cache.FeedCacheExpiry.Seconds())))
+		c.Response().Header().Set("Cache-Control", fmt.Sprintf("private, max-age=%d", int(cfg.Cache.FeedCacheExpiry.Seconds())))
 		c.Response().Header().Set("ETag", fmt.Sprintf(`"trends-%s"`, window))
 		// Fetch trend stats
 		result, err := container.TrendStatsUsecase.Execute(ctx, window)
