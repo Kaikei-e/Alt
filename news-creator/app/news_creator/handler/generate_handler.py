@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 
 
 _MAX_PROMPT_LENGTH_CHARS = 240_000
-_TRAILING_MODEL_RE = re.compile(r"(\s*<\|turn>model\s*)$")
+_MODEL_TURN_MARKER = "<|turn>model"
 _OUTER_TURNS_RE = re.compile(
     r"^(\s*<\|turn>(?:system|user|model|assistant)\n)(.*)(<turn\|>\s*)$",
     flags=re.DOTALL,
@@ -28,13 +28,13 @@ _TURN_BOUNDARY_RE = re.compile(r"(<turn\|>\s*<\|turn>(?:user|model|assistant)\n)
 
 def _neutralize_templated_prompt(raw_prompt: str) -> tuple[str, int]:
     """Neutralize control tokens inside each outer turn body while keeping delimiters."""
-    stripped = raw_prompt.strip()
-    if stripped.endswith("<|turn>model"):
-        trailer_match = _TRAILING_MODEL_RE.search(raw_prompt)
-        if trailer_match is None:
-            return raw_prompt, 0
-        body = raw_prompt[: trailer_match.start()]
-        trailer = trailer_match.group(1)
+    rstripped = raw_prompt.rstrip()
+    if rstripped.endswith(_MODEL_TURN_MARKER):
+        # String scanning instead of a leading-\s* regex keeps this linear in
+        # prompt length (CodeQL py/polynomial-redos).
+        trailer_start = len(rstripped[: -len(_MODEL_TURN_MARKER)].rstrip())
+        body = raw_prompt[:trailer_start]
+        trailer = raw_prompt[trailer_start:]
     else:
         body = raw_prompt
         trailer = ""
