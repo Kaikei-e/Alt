@@ -151,7 +151,7 @@ func newInfraModule(cfg *config.Config) (*InfraModule, error) {
 
 	// MQ-Hub client. The backend uses it for on-the-fly tag generation only;
 	// event publishing moved to cmd/datahub.
-	mqhubClient := mqhub_connect.NewClient(cfg.MQHub.ConnectURL, cfg.MQHub.Enabled, cfg.MQHub.AuthToken)
+	mqhubClient := mqhub_connect.NewClient(cfg.MQHub.ConnectURL, cfg.MQHub.Enabled)
 	LogMQHubWiringState("alt-backend", cfg.MQHub.Enabled, cfg.MQHub.ConnectURL)
 
 	// Search indexer driver and gateway (shared between article search and feed search)

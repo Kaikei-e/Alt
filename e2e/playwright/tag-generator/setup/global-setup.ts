@@ -98,7 +98,7 @@ const tagsConsumerJoined: Probe = {
 		const response = await api.post(
 			`${env.mqhubURL}/services.mqhub.v1.MQHubService/GenerateTagsForArticle`,
 			{
-				headers: { "Content-Type": "application/json", "Connect-Protocol-Version": "1", Authorization: `Bearer ${env.mqhubToken}` },
+				headers: { "Content-Type": "application/json", "Connect-Protocol-Version": "1" },
 				data: { title: "readiness", content: "readiness", timeoutMs: 8_000 },
 				timeout: 20_000,
 			},
@@ -128,12 +128,19 @@ export default async function globalSetup(): Promise<void> {
 					isRecord(body) && body["status"] === "healthy" && body["service"] === "tag-generator",
 				`GET ${env.baseURL}/health reports {"status":"healthy","service":"tag-generator"}`,
 			),
-			httpOk(`${env.mqhubURL}/health`, `GET ${env.mqhubURL}/health (Redis reachable)`),
+			httpOk(
+				`${env.mqhubPlaintextURL}/health`,
+				`GET ${env.mqhubPlaintextURL}/health (Redis reachable)`,
+			),
 		],
 		{ timeout: CONTAINER_TIMEOUT_MS, interval: 1_000, context: { clientCertificates: clientCertificates(env.baseURL, env.clientCert, env.clientKey) } },
 	);
 
 	await waitForReady([extractorWarm], { timeout: WARMUP_TIMEOUT_MS, interval: 2_000, context: { clientCertificates: clientCertificates(env.baseURL, env.clientCert, env.clientKey) } });
 
-	await waitForReady([tagsConsumerJoined], { timeout: CONTAINER_TIMEOUT_MS, interval: 2_000 });
+	await waitForReady([tagsConsumerJoined], {
+		timeout: CONTAINER_TIMEOUT_MS,
+		interval: 2_000,
+		context: { clientCertificates: clientCertificates(env.mqhubURL, env.clientCert, env.clientKey) },
+	});
 }

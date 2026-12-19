@@ -103,7 +103,6 @@ services:
       - REDIS_URL=redis://streams_producer@redis-streams:6379
       - REDIS_PASSWORD_FILE=/run/secrets/redis_streams_producer_password
       - CONNECT_PORT=9500
-      - MQHUB_AUTH_TOKEN_FILE=/run/secrets/mqhub_auth_token
       - LOG_LEVEL=info
       # OpenTelemetry
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://rask-log-aggregator:4318
@@ -149,7 +148,7 @@ services:
     pre_start:
       - <<: *pki-cert-volume-chown-appuser
     ports:
-      # Authenticated RPC access remains loopback-only on the host.
+      # Plaintext /health and /metrics stay loopback-only on the host.
       # mTLS :9443 and private ops :9110 are intentionally unpublished.
       - "127.0.0.1:9500:9500"
     healthcheck:
@@ -160,7 +159,6 @@ services:
       start_period: 10s
     secrets:
       - redis_streams_producer_password
-      - mqhub_auth_token
       - pki-agent-mq-hub-jwk
     restart: unless-stopped
     labels:

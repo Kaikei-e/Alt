@@ -28,23 +28,15 @@ import {
  * for the other.
  */
 test.describe("health", () => {
-	test("GET /health reports healthy with Redis connected", { tag: "@smoke" }, async ({ api }) => {
-		const response = await api.get("/health");
+	test("GET /health reports healthy with Redis connected", { tag: "@smoke" }, async ({ plain }) => {
+		const response = await plain.get("/health");
 		await expectJsonStatus(response, 200, restHealthSchema);
 
-		// main.go sets this explicitly before writing the body. Never asserted
-		// by the Hurl suite, and it is the one header a `wget --spider`
-		// healthcheck cannot tell you about: a handler that regressed to
-		// text/plain would still pass the container probe while breaking every
-		// JSON client.
 		expectHeaderContains(response, "Content-Type", "application/json");
 	});
 
-	test("GET /health reports a non-negative uptime", { tag: "@smoke" }, async ({ api }) => {
-		const body = await expectJsonStatus(await api.get("/health"), 200, restHealthSchema);
-		// Parity with 01-health-rest.hurl's `uptime_seconds >= 0`. The schema
-		// already refuses a non-number; this refuses the negative value a clock
-		// stepping backwards over `time.Since(startTime)` would produce.
+	test("GET /health reports a non-negative uptime", { tag: "@smoke" }, async ({ plain }) => {
+		const body = await expectJsonStatus(await plain.get("/health"), 200, restHealthSchema);
 		expect(body.uptime_seconds).toBeGreaterThanOrEqual(0);
 	});
 
@@ -100,21 +92,8 @@ test.describe("health", () => {
 		expect(int64(second.uptimeSeconds)).toBeGreaterThanOrEqual(int64(first.uptimeSeconds));
 	});
 
-	test("the two health surfaces agree with each other", { tag: "@contract" }, async ({ api }) => {
-		// Both read the same `PublishUsecase.HealthCheck`, so a disagreement
-		// means one of the two response mappings has drifted — the failure mode
-		// where the RPC still says "connected" because `HealthCheckResponse` is
-		// built from `health.RedisStatus` while `/health` recomputes the string
-		// from `health.Healthy`. They are genuinely two code paths in main.go
-		// and handler.go, and only a cross-check catches that.
-		//
-		// Parsed with the *shape* schemas on purpose. restHealthSchema and
-		// rpcHealthSchema pin both fields to literals, so parsing with them
-		// would make the two comparisons below `true === true` and
-		// `"connected" === "connected"` — a test that cannot fail, and one
-		// whose claim its two siblings already make independently. Un-pinning
-		// the values is what leaves the cross-check load-bearing.
-		const rest = await expectJsonStatus(await api.get("/health"), 200, restHealthShapeSchema);
+	test("the two health surfaces agree with each other", { tag: "@contract" }, async ({ api, plain }) => {
+		const rest = await expectJsonStatus(await plain.get("/health"), 200, restHealthShapeSchema);
 		const rpc = await expectJsonStatus(
 			await callUnary(api, Procedure.healthCheck, {}),
 			200,
@@ -128,23 +107,12 @@ test.describe("health", () => {
 		).toBe(rest.redis_status);
 	});
 
-	test("GET /health needs no credentials", { tag: "@authz" }, async ({ bare }) => {
-		// Not a formality: mq-hub mounts *no* authentication of any kind, and
-		// `middleware.PeerIdentityMiddleware` is documented as unwired dead code
-		// (peer_identity.go's package comment; main.go logs `peer_identity_disabled`
-		// at startup). If auth is ever added, /health must stay exempt or the
-		// container healthcheck — `wget --spider http://127.0.0.1:9500/health`
-		// with no headers — starts failing and compose never reports the
-		// service healthy. tests/topology.spec.ts states the broader claim.
-		await expectStatus(await bare.get("/health"), 200);
+	test("GET /health needs no credentials", { tag: "@authz" }, async ({ plain }) => {
+		await expectStatus(await plain.get("/health"), 200);
 	});
 
-	test("responses do not advertise the server stack", { tag: "@contract" }, async ({ bare }) => {
-		// net/http sets no Server header and nothing in main.go adds one; this
-		// is the fence against a future middleware or reverse proxy in front of
-		// mq-hub that does. Cheap, and the negative direction of a header
-		// assertion is the one that rots silently.
-		const response = await bare.get("/health");
+	test("responses do not advertise the server stack", { tag: "@contract" }, async ({ plain }) => {
+		const response = await plain.get("/health");
 		expectNoHeader(response, "Server");
 		expectNoHeader(response, "X-Powered-By");
 	});
