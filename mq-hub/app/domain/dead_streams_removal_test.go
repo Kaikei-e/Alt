@@ -7,10 +7,6 @@ import (
 )
 
 func TestDeadStreamsRejectedByRegistry(t *testing.T) {
-	// alt:events:summaries and alt:events:index have neither a live producer nor
-	// a live consumer; keeping them in validStreamKeys and AllStreamKeys() causes
-	// the periodic XTRIM backstop to issue commands against non-existent keys and
-	// obscures the real stream contract (ADR-001087).
 	deadStreams := []StreamKey{
 		StreamKey("alt:events:summaries"),
 		StreamKey("alt:events:index"),

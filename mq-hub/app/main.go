@@ -93,8 +93,7 @@ func run() error {
 	// bounded TTL to any such leaked key so it cannot live forever.
 	startReplyStreamSweepLoop(trimCtx, streamGateway, cfg)
 
-	// Seed DLQ stream length gauges before serving /metrics, then poll on
-	// StreamTrimInterval regardless of whether STREAM_HARD_MAX_LEN disables trimming.
+	// Must run before serving /metrics so DLQ gauges are seeded on startup.
 	startDLQObserverLoop(trimCtx, streamGateway, cfg)
 
 	// Initialize usecases with batch size limit
@@ -293,10 +292,7 @@ func startReplyStreamSweepLoop(ctx context.Context, sweeper port.ReplyStreamSwee
 	}()
 }
 
-// startDLQObserverLoop seeds mqhub_dlq_stream_length{stream} synchronously at
-// startup and continues polling on StreamTrimInterval until ctx is cancelled.
-// It runs independently of StreamHardMaxLen so disabling periodic trimming
-// never blinds DLQ visibility.
+// Deliberately ungated by StreamHardMaxLen so disabling trim never blinds DLQ visibility.
 func startDLQObserverLoop(ctx context.Context, reader port.StreamLengthReader, cfg *config.Config) {
 	slog.InfoContext(ctx, "dlq_observer_enabled",
 		"interval", cfg.StreamTrimInterval.String(),

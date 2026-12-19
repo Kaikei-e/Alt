@@ -11,9 +11,6 @@ import (
 )
 
 func TestTrimStreamsUsecase_ExcludesDeadStreamsAndCoversTagsDLQ(t *testing.T) {
-	// Periodic XTRIM must skip retired streams (alt:events:summaries, alt:events:index)
-	// and cover alt:events:tags:dlq, which tag-generator writes to on tags-stream
-	// poison messages (ADR-001087).
 	trimmer := &stubTrimmer{deleted: map[domain.StreamKey]int64{}}
 
 	_, err := NewTrimStreamsUsecase(trimmer, 50000).Execute(context.Background())

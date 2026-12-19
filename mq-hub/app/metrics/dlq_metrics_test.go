@@ -8,9 +8,6 @@ import (
 )
 
 func TestDLQStreamLengthMetric_Registered(t *testing.T) {
-	// Probing DefaultRegisterer with the exact metric descriptor verifies
-	// mqhub_dlq_stream_length{stream} is registered via promauto without
-	// pre-seeding label values in init() (which would mask an unwired observer).
 	probe := prometheus.NewGaugeVec(
 		prometheus.GaugeOpts{
 			Namespace: "mqhub",

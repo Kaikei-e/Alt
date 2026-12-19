@@ -59,10 +59,6 @@ export const Procedure = {
 	generateTagsForArticle: `${MQHUB_SERVICE}/GenerateTagsForArticle`,
 } as const;
 
-/**
- * The four canonical stream keys `domain.StreamKey.IsValid` recognises
- * (mq-hub/app/domain/stream.go).
- */
 export const CanonicalStream = {
 	articles: "alt:events:articles",
 	tags: "alt:events:tags",

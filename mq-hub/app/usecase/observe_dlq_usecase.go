@@ -15,8 +15,7 @@ type ObserveDLQReport struct {
 	PerStream map[domain.StreamKey]int64
 }
 
-// ObserveDLQUsecase polls the entry count of each canonical dead-letter stream
-// and exports it via mqhub_dlq_stream_length{stream}.
+// ObserveDLQUsecase exports entry counts for canonical dead-letter streams.
 type ObserveDLQUsecase struct {
 	reader port.StreamLengthReader
 }
@@ -26,10 +25,7 @@ func NewObserveDLQUsecase(reader port.StreamLengthReader) *ObserveDLQUsecase {
 	return &ObserveDLQUsecase{reader: reader}
 }
 
-// Execute queries every canonical DLQ stream, continuing past individual
-// failures so one unreachable stream does not blind the others. On error, the
-// prior gauge value for that stream is preserved and an observe_dlq error
-// counter is incremented.
+// Execute observes all DLQ streams, keeping prior gauges on per-stream errors.
 func (u *ObserveDLQUsecase) Execute(ctx context.Context) (ObserveDLQReport, error) {
 	report := ObserveDLQReport{PerStream: make(map[domain.StreamKey]int64)}
 

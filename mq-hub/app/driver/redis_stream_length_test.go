@@ -45,9 +45,6 @@ func TestRedisDriver_StreamLength(t *testing.T) {
 		assert.Equal(t, int64(3), length)
 	})
 
-	// An empty DLQ key does not exist in Redis until the first poison message is
-	// XADDed; XINFO STREAM reports "ERR no such key" in that healthy state, which
-	// must resolve to 0 rather than a scrape error.
 	t.Run("returns zero without error when stream key does not exist yet", func(t *testing.T) {
 		_, reader := newDriver(t)
 
@@ -63,8 +60,6 @@ func TestRedisDriver_StreamLength(t *testing.T) {
 		require.ErrorIs(t, err, ErrInvalidStreamKey)
 	})
 
-	// Real Redis connectivity failures must propagate so the observer preserves
-	// prior state and increments error metrics instead of reporting a fake 0.
 	t.Run("propagates error when Redis is unreachable", func(t *testing.T) {
 		mr := NewMiniredis(t)
 		d, err := NewRedisDriver(mr.Addr())

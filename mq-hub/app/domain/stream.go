@@ -26,8 +26,6 @@ const (
 	// producer's own XADD cap and the trim pass below.
 	StreamKeyArticlesDLQ StreamKey = "alt:events:articles:dlq"
 	// StreamKeyTagsDLQ is the dead-letter stream shadowing StreamKeyTags.
-	// tag-generator's tags stream consumer derives f"{stream_key}:dlq" when a
-	// tag generation request exceeds its delivery limit.
 	StreamKeyTagsDLQ StreamKey = "alt:events:tags:dlq"
 )
 
