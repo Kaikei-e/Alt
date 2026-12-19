@@ -35,6 +35,7 @@ func (uc *ValidateSession) Execute(ctx context.Context, cookieValue string) (*do
 			Email:     cached.Email,
 			Role:      cached.Role,
 			SessionID: cached.SessionID,
+			ExpiresAt: cached.ExpiresAt,
 		}, nil
 	}
 
@@ -56,6 +57,7 @@ func (uc *ValidateSession) Execute(ctx context.Context, cookieValue string) (*do
 		Role:      identity.Role,
 		SessionID: identity.SessionID,
 		CreatedAt: identity.CreatedAt,
+		ExpiresAt: identity.ExpiresAt,
 	})
 
 	identity.TenantID = identity.UserID // Single-tenant fallback

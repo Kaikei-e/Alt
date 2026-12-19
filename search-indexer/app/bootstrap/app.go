@@ -165,7 +165,12 @@ func Run(ctx context.Context) error {
 	if strings.EqualFold(recapWorkerURL, "disabled") {
 		logger.Logger.Info("Recap indexing disabled (RECAP_WORKER_URL=disabled)")
 	} else {
-		recapClient := recap_api.NewClient(recapWorkerURL)
+		recapHTTPClient, err := buildRecapWorkerHTTPClient()
+		if err != nil {
+			logger.Logger.Error("Failed to build recap-worker mTLS client", "err", err)
+			return err
+		}
+		recapClient := recap_api.NewClientWithHTTPClient(recapWorkerURL, recapHTTPClient)
 		recapDriver := driver.NewMeilisearchRecapDriver(msClient)
 		recapRepo := gateway.NewRecapRepositoryGateway(recapClient)
 		recapSearchEngine := gateway.NewRecapSearchEngineGateway(recapDriver)

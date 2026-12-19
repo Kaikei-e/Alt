@@ -163,12 +163,12 @@ func (h *Handler) GetFeedSummary(ctx context.Context, req *connect.Request[datah
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("feed_url is required"))
 	}
 
-	userID, err := optionalUUID(req.Msg.GetUserId(), "user_id")
+	userID, err := requiredUUID(req.Msg.GetUserId(), "user_id")
 	if err != nil {
 		return nil, err
 	}
 
-	summary, err := h.feed.GetSummary(ctx, req.Msg.GetFeedUrl(), userID)
+	summary, err := h.feed.GetSummary(ctx, req.Msg.GetFeedUrl(), &userID)
 	if err != nil {
 		h.logger.ErrorContext(ctx, "GetFeedSummary failed", "error", err)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("failed to get feed summary"))

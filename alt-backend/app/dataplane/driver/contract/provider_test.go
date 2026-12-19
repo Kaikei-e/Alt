@@ -57,21 +57,18 @@ const (
 	// against — see the package comment.
 	dataHubProviderName = "alt-data-hub"
 
-	recapWorkerPactFile         = "recap-worker-alt-backend.json"
-	searchIndexerPactFile       = "search-indexer-alt-backend.json"
-	altButterflyFacadePactFile  = "alt-butterfly-facade-alt-backend.json"
-	preProcessorPactFile        = "pre-processor-alt-backend.json"
-	tagGeneratorPactFile        = "tag-generator-alt-backend.json"
-	ragOrchestratorPactFile     = "rag-orchestrator-alt-data-hub.json"
-	altBackendDataHubPactFile   = "alt-backend-alt-data-hub.json"
-	altHarvesterDataHubPactFile = "alt-harvester-alt-data-hub.json"
-	// recap-worker holds two pacts against this binary under two provider
-	// names: the recap window reads still name alt-backend, the notification
-	// enqueue names alt-data-hub. The Broker keys a pact on the (consumer,
-	// provider) pair, so they are two files rather than two interactions.
-	recapWorkerDataHubPactFile = "recap-worker-alt-data-hub.json"
-	// acolyte-orchestrator reads full article bodies; its pact is written by the
-	// Python consumer test into the repo-root pact directory.
+	recapWorkerPactFile                = "recap-worker-alt-backend.json"
+	searchIndexerPactFile              = "search-indexer-alt-backend.json"
+	altButterflyFacadePactFile         = "alt-butterfly-facade-alt-backend.json"
+	preProcessorPactFile               = "pre-processor-alt-backend.json"
+	tagGeneratorPactFile               = "tag-generator-alt-backend.json"
+	preProcessorDataHubPactFile        = "pre-processor-alt-data-hub.json"
+	searchIndexerDataHubPactFile       = "search-indexer-alt-data-hub.json"
+	tagGeneratorDataHubPactFile        = "tag-generator-alt-data-hub.json"
+	ragOrchestratorPactFile            = "rag-orchestrator-alt-data-hub.json"
+	altBackendDataHubPactFile          = "alt-backend-alt-data-hub.json"
+	altHarvesterDataHubPactFile        = "alt-harvester-alt-data-hub.json"
+	recapWorkerDataHubPactFile         = "recap-worker-alt-data-hub.json"
 	acolyteOrchestratorDataHubPactFile = "acolyte-orchestrator-alt-data-hub.json"
 )
 

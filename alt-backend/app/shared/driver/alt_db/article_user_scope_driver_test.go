@@ -109,63 +109,37 @@ func TestSaveArticle_DelegatesToForUser(t *testing.T) {
 func TestFetchArticleByURLForUser(t *testing.T) {
 	userID := uuid.MustParse("33333333-3333-4333-8333-333333333333")
 
-	tests := []struct {
-		name        string
-		userID      *uuid.UUID
-		wantQuery   string
-		wantArgs    []interface{}
-		description string
-	}{
-		{
-			name:        "scoped when a user is given",
-			userID:      &userID,
-			wantQuery:   fetchArticleByURLWithUserQuery,
-			wantArgs:    []interface{}{"https://example.com/a", userID},
-			description: "the tenant predicate must survive the move to an explicit argument",
-		},
-		{
-			name:        "unscoped when no user is given",
-			userID:      nil,
-			wantQuery:   fetchArticleByURLQuery,
-			wantArgs:    []interface{}{"https://example.com/a"},
-			description: "the anonymous path the driver already had stays reachable",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			mock, err := pgxmock.NewPool()
-			require.NoError(t, err)
-			defer mock.Close()
-
-			repo := &ArticleRepository{pool: mock}
-			mock.ExpectQuery(regexp.QuoteMeta(tt.wantQuery)).
-				WithArgs(tt.wantArgs...).
-				WillReturnRows(pgxmock.NewRows([]string{"id", "title", "content", "url", "feed_id"}).
-					AddRow("a1", "T", "C", "https://example.com/a", "f1"))
-
-			article, err := repo.FetchArticleByURLForUser(context.Background(), "https://example.com/a", tt.userID)
-			require.NoError(t, err, tt.description)
-			require.NotNil(t, article)
-			assert.Equal(t, "a1", article.ID)
-			require.NoError(t, mock.ExpectationsWereMet())
-		})
-	}
-}
-
-// A URL nobody archived is (nil, nil): the caller fetches the page on that
-// answer, and an error would make it give up instead.
-func TestFetchArticleByURLForUser_MissIsNilWithoutError(t *testing.T) {
 	mock, err := pgxmock.NewPool()
 	require.NoError(t, err)
 	defer mock.Close()
 
 	repo := &ArticleRepository{pool: mock}
-	mock.ExpectQuery(regexp.QuoteMeta(fetchArticleByURLQuery)).
-		WithArgs("https://example.com/missing").
+	mock.ExpectQuery(regexp.QuoteMeta(fetchArticleByURLWithUserQuery)).
+		WithArgs("https://example.com/a", userID).
+		WillReturnRows(pgxmock.NewRows([]string{"id", "title", "content", "url", "feed_id"}).
+			AddRow("a1", "T", "C", "https://example.com/a", "f1"))
+
+	article, err := repo.FetchArticleByURLForUser(context.Background(), "https://example.com/a", &userID)
+	require.NoError(t, err, "the tenant predicate must survive the move to an explicit argument")
+	require.NotNil(t, article)
+	assert.Equal(t, "a1", article.ID)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+// A URL nobody archived is (nil, nil): the caller fetches the page on that
+// answer, and an error would make it give up instead.
+func TestFetchArticleByURLForUser_MissIsNilWithoutError(t *testing.T) {
+	userID := uuid.MustParse("33333333-3333-4333-8333-333333333333")
+	mock, err := pgxmock.NewPool()
+	require.NoError(t, err)
+	defer mock.Close()
+
+	repo := &ArticleRepository{pool: mock}
+	mock.ExpectQuery(regexp.QuoteMeta(fetchArticleByURLWithUserQuery)).
+		WithArgs("https://example.com/missing", userID).
 		WillReturnError(pgx.ErrNoRows)
 
-	article, err := repo.FetchArticleByURLForUser(context.Background(), "https://example.com/missing", nil)
+	article, err := repo.FetchArticleByURLForUser(context.Background(), "https://example.com/missing", &userID)
 	require.NoError(t, err)
 	assert.Nil(t, article)
 	require.NoError(t, mock.ExpectationsWereMet())
@@ -235,4 +209,56 @@ func TestFetchArticlesWithCursorForUser_PassesCursorAndLimit(t *testing.T) {
 	require.Len(t, articles, 1)
 	assert.Equal(t, []string{"go"}, articles[0].Tags)
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestFetchArticleByURLForUser_RejectsMissingUser(t *testing.T) {
+	nilUUID := uuid.Nil
+	tests := []struct {
+		name   string
+		userID *uuid.UUID
+	}{
+		{name: "nil pointer", userID: nil},
+		{name: "nil uuid", userID: &nilUUID},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mock, err := pgxmock.NewPool()
+			require.NoError(t, err)
+			defer mock.Close()
+
+			repo := &ArticleRepository{pool: mock}
+			article, err := repo.FetchArticleByURLForUser(context.Background(), "https://example.com/a", tt.userID)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "user id")
+			assert.Nil(t, article)
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+}
+
+func TestFetchArticlesByURLsForUser_RejectsMissingUser(t *testing.T) {
+	nilUUID := uuid.Nil
+	tests := []struct {
+		name   string
+		userID *uuid.UUID
+	}{
+		{name: "nil pointer", userID: nil},
+		{name: "nil uuid", userID: &nilUUID},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mock, err := pgxmock.NewPool()
+			require.NoError(t, err)
+			defer mock.Close()
+
+			repo := &ArticleRepository{pool: mock}
+			articles, err := repo.FetchArticlesByURLsForUser(context.Background(), []string{"https://example.com/a"}, tt.userID)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "user id")
+			assert.Nil(t, articles)
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
 }

@@ -8,6 +8,7 @@ import (
 	"alt/orchestrator/driver/preprocessor_client"
 	"alt/orchestrator/port/preprocessor_summarize_port"
 	"context"
+	"errors"
 	"io"
 )
 
@@ -52,6 +53,9 @@ func mapDomainOriginToClientOrigin(origin domain.SummarizeOrigin) (preprocessor_
 func (g *Gateway) GetSummarizeStatus(ctx context.Context, jobID string) (*preprocessor_summarize_port.SummarizeStatus, error) {
 	status, err := g.client.GetSummarizeStatus(ctx, jobID)
 	if err != nil {
+		if errors.Is(err, preprocessor_client.ErrInvalidJobID) {
+			return nil, domain.ErrInvalidSummarizeJobID
+		}
 		return nil, err
 	}
 	return mapClientStatusToPortStatus(status), nil

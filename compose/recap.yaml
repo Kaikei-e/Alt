@@ -325,6 +325,8 @@ services:
       # Wave 4: inbound TLS is in-process. Identity comes from the verified
       # client cert on :9443; never from a caller-supplied header.
       - INBOUND_MTLS=true
+      # Outbound mTLS for genre learning POSTs to recap-worker :9443.
+      - MTLS_ENFORCE=true
       - MTLS_CERT_FILE=/certs/svc-cert.pem
       - MTLS_KEY_FILE=/certs/svc-key.pem
       - MTLS_CA_FILE=/trust/ca-bundle.pem
@@ -496,7 +498,7 @@ services:
       - RECAP_DB_NAME=${RECAP_DB_NAME}
       - OLLAMA_URL=https://news-creator:9443
       - OLLAMA_MODEL=gemma4-e4b-12k
-      - RECAP_WORKER_URL=http://recap-worker:9005
+      - RECAP_WORKER_URL=https://recap-worker:9443
       - EVALUATION_SCHEDULE=0 6 * * *
       - LOG_LEVEL=INFO
       - LOG_FORMAT=json
