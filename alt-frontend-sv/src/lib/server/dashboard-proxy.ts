@@ -33,7 +33,7 @@ export async function proxyDashboardGet(
 	const allowedParams = options.allowedParams ?? [];
 	const errorLabel = options.errorLabel ?? "Backend API error";
 	const { request, url, locals } = event;
-	if (locals?.user?.traits && getUserRole(locals.user) !== "admin") {
+	if (!locals?.user?.traits || getUserRole(locals.user) !== "admin") {
 		return Response.json({ error: "Forbidden" }, { status: 403 });
 	}
 	const effectiveBaseUrl =

@@ -42,6 +42,12 @@ describe("proxyDashboardGet", () => {
 			{
 				request: new Request("http://localhost/api/v1/dashboard/job-progress"),
 				url: new URL("http://localhost/api/v1/dashboard/job-progress"),
+				locals: {
+					user: {
+						id: "admin-1",
+						traits: { role: "admin" },
+					} as unknown as App.Locals["user"],
+				},
 			},
 		);
 
@@ -62,7 +68,13 @@ describe("proxyDashboardGet", () => {
 		const res = await proxyDashboardGet("", "/v1/dashboard/overview", {
 			request: new Request("http://localhost/api/v1/dashboard/overview"),
 			url: new URL("http://localhost/api/v1/dashboard/overview"),
-			locals: { backendToken: "locals-jwt" },
+			locals: {
+				backendToken: "locals-jwt",
+				user: {
+					id: "admin-1",
+					traits: { role: "admin" },
+				} as unknown as App.Locals["user"],
+			},
 		});
 
 		expect(res.status).toBe(200);
@@ -96,6 +108,12 @@ describe("proxyDashboardGet", () => {
 				url: new URL(
 					"http://localhost/api/v1/dashboard/job-stats?window=3600&ignored=1",
 				),
+				locals: {
+					user: {
+						id: "admin-1",
+						traits: { role: "admin" },
+					} as unknown as App.Locals["user"],
+				},
 			},
 			{ allowedParams: ["window"] },
 		);
@@ -112,5 +130,59 @@ describe("proxyDashboardGet", () => {
 				"X-Alt-Backend-Token"
 			],
 		).toBe("valid-jwt");
+	});
+
+	it("returns 403 Forbidden without calling fetch when locals.user is missing", async () => {
+		const fetchMock = vi.fn();
+		vi.stubGlobal("fetch", fetchMock);
+
+		const res = await proxyDashboardGet("", "/v1/dashboard/overview", {
+			request: new Request("http://localhost/api/v1/dashboard/overview"),
+			url: new URL("http://localhost/api/v1/dashboard/overview"),
+			locals: { backendToken: "locals-jwt" },
+		});
+
+		expect(res.status).toBe(403);
+		expect(await res.json()).toEqual({ error: "Forbidden" });
+		expect(fetchMock).not.toHaveBeenCalled();
+	});
+
+	it("returns 403 Forbidden without calling fetch when locals.user.traits is missing", async () => {
+		const fetchMock = vi.fn();
+		vi.stubGlobal("fetch", fetchMock);
+
+		const res = await proxyDashboardGet("", "/v1/dashboard/overview", {
+			request: new Request("http://localhost/api/v1/dashboard/overview"),
+			url: new URL("http://localhost/api/v1/dashboard/overview"),
+			locals: {
+				backendToken: "locals-jwt",
+				user: { id: "user-1" } as unknown as App.Locals["user"],
+			},
+		});
+
+		expect(res.status).toBe(403);
+		expect(await res.json()).toEqual({ error: "Forbidden" });
+		expect(fetchMock).not.toHaveBeenCalled();
+	});
+
+	it("returns 403 Forbidden without calling fetch when role is not admin", async () => {
+		const fetchMock = vi.fn();
+		vi.stubGlobal("fetch", fetchMock);
+
+		const res = await proxyDashboardGet("", "/v1/dashboard/overview", {
+			request: new Request("http://localhost/api/v1/dashboard/overview"),
+			url: new URL("http://localhost/api/v1/dashboard/overview"),
+			locals: {
+				backendToken: "locals-jwt",
+				user: {
+					id: "user-1",
+					traits: { role: "user" },
+				} as unknown as App.Locals["user"],
+			},
+		});
+
+		expect(res.status).toBe(403);
+		expect(await res.json()).toEqual({ error: "Forbidden" });
+		expect(fetchMock).not.toHaveBeenCalled();
 	});
 });

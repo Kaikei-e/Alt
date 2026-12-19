@@ -10,7 +10,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"time"
 
 	"github.com/google/uuid"
@@ -29,24 +28,24 @@ type MorningGateway struct {
 	recapWorkerURL string
 }
 
-// NewMorningGateway panics on a nil article source: Morning Letter would
-// render every group as "article not found" and log a warning per group, which
-// is indistinguishable from a quiet morning.
-func NewMorningGateway(articles articleBatchReader) morning_letter_port.MorningRepository {
+// NewMorningGatewayWithConfig creates a MorningGateway using the injected HTTP
+// client and recap-worker base URL. It panics on missing dependencies so
+// unwired composition fails at startup rather than falling back to plaintext or
+// rendering every group as "article not found".
+func NewMorningGatewayWithConfig(articles articleBatchReader, httpClient *http.Client, recapWorkerURL string) morning_letter_port.MorningRepository {
 	if articles == nil {
 		panic("morning_gateway: an article batch reader is required — articles moved to alt-data-hub in ADR-000954 Wave 3")
 	}
-
-	recapWorkerURL := os.Getenv("RECAP_WORKER_URL")
+	if httpClient == nil {
+		panic("morning_gateway: an HTTP client is required")
+	}
 	if recapWorkerURL == "" {
-		recapWorkerURL = "http://recap-worker:9005" //#nosec G101 -- service-discovery default, not a credential
+		panic("morning_gateway: recap-worker URL is required")
 	}
 
 	return &MorningGateway{
-		articles: articles,
-		httpClient: &http.Client{
-			Timeout: 30 * time.Second,
-		},
+		articles:       articles,
+		httpClient:     httpClient,
 		recapWorkerURL: recapWorkerURL,
 	}
 }

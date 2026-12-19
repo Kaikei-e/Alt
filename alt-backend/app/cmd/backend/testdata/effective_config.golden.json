@@ -282,6 +282,86 @@
       "path": "/v1/csrf-token"
     },
     {
+      "method": "POST",
+      "middlewares": [
+        "alt/middleware.RequestIDMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.RecoverConfig.ToMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.BodyLimitConfig.ToMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.SecureConfig.ToMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.CORSConfig.ToMiddleware.func1",
+        "alt/middleware.DOSProtectionMiddleware.func3",
+        "alt/middleware.CSRFMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.ContextTimeoutConfig.ToMiddleware.func2",
+        "alt/middleware.ValidationMiddleware.func1",
+        "alt/middleware.LoggingMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.GzipConfig.ToMiddleware.func1",
+        "alt/middleware.PathProbe",
+        "alt/middleware.(*AuthMiddleware).RequireAuth.func1",
+        "alt/middleware.(*AuthMiddleware).RequireAdmin.func1"
+      ],
+      "path": "/v1/dashboard/generate/recaps/3days"
+    },
+    {
+      "method": "POST",
+      "middlewares": [
+        "alt/middleware.RequestIDMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.RecoverConfig.ToMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.BodyLimitConfig.ToMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.SecureConfig.ToMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.CORSConfig.ToMiddleware.func1",
+        "alt/middleware.DOSProtectionMiddleware.func3",
+        "alt/middleware.CSRFMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.ContextTimeoutConfig.ToMiddleware.func2",
+        "alt/middleware.ValidationMiddleware.func1",
+        "alt/middleware.LoggingMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.GzipConfig.ToMiddleware.func1",
+        "alt/middleware.PathProbe",
+        "alt/middleware.(*AuthMiddleware).RequireAuth.func1",
+        "alt/middleware.(*AuthMiddleware).RequireAdmin.func1"
+      ],
+      "path": "/v1/dashboard/generate/topic-cards"
+    },
+    {
+      "method": "GET",
+      "middlewares": [
+        "alt/middleware.RequestIDMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.RecoverConfig.ToMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.BodyLimitConfig.ToMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.SecureConfig.ToMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.CORSConfig.ToMiddleware.func1",
+        "alt/middleware.DOSProtectionMiddleware.func3",
+        "alt/middleware.CSRFMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.ContextTimeoutConfig.ToMiddleware.func2",
+        "alt/middleware.ValidationMiddleware.func1",
+        "alt/middleware.LoggingMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.GzipConfig.ToMiddleware.func1",
+        "alt/middleware.PathProbe",
+        "alt/middleware.(*AuthMiddleware).RequireAuth.func1",
+        "alt/middleware.(*AuthMiddleware).RequireAdmin.func1"
+      ],
+      "path": "/v1/dashboard/job-progress"
+    },
+    {
+      "method": "GET",
+      "middlewares": [
+        "alt/middleware.RequestIDMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.RecoverConfig.ToMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.BodyLimitConfig.ToMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.SecureConfig.ToMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.CORSConfig.ToMiddleware.func1",
+        "alt/middleware.DOSProtectionMiddleware.func3",
+        "alt/middleware.CSRFMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.ContextTimeoutConfig.ToMiddleware.func2",
+        "alt/middleware.ValidationMiddleware.func1",
+        "alt/middleware.LoggingMiddleware.func1",
+        "github.com/labstack/echo/v5/middleware.GzipConfig.ToMiddleware.func1",
+        "alt/middleware.PathProbe",
+        "alt/middleware.(*AuthMiddleware).RequireAuth.func1",
+        "alt/middleware.(*AuthMiddleware).RequireAdmin.func1"
+      ],
+      "path": "/v1/dashboard/job-stats"
+    },
+    {
       "method": "GET",
       "middlewares": [
         "alt/middleware.RequestIDMiddleware.func1",
