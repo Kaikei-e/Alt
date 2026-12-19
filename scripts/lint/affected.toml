@@ -1,0 +1,772 @@
+# Affected lint target mapping rules (ADR-001093).
+
+[[rules]]
+name = "acolyte-orchestrator"
+paths = [
+  ".github/workflows/acolyte-orchestrator.yml",
+  "compose/news-creator-ollama-stub/**",
+  "e2e/fixtures/acolyte-orchestrator/**",
+]
+targets = ["acolyte-orchestrator"]
+
+[[rules]]
+name = "adr"
+paths = [
+  ".claude/skills/adr-preflight/**",
+  ".github/workflows/adr-graph.yml",
+  "docdag.yaml",
+  "docs/ADR/**",
+  "scripts/altharness/internal/lang/adr.go",
+  "scripts/altharness/internal/ledgers/**",
+  "scripts/altharness/internal/preflight/**",
+  "scripts/lint/adr.sh",
+]
+targets = ["adr"]
+
+[[rules]]
+name = "alt-backend-app"
+paths = [
+  ".github/workflows/backend-go.yaml",
+  "alt-backend/**",
+  "migrations-atlas/**",
+]
+targets = ["alt-backend/app"]
+
+[[rules]]
+name = "alt-butterfly-facade"
+paths = [".github/workflows/alt-butterfly-facade-go.yaml"]
+targets = ["alt-butterfly-facade"]
+
+[[rules]]
+name = "alt-frontend-sv"
+paths = [
+  ".github/workflows/alt-frontend-sv-unit-test.yaml",
+  "nginx/conf.d/default.conf",
+  "plecto/manifest.toml",
+  "scripts/altharness/internal/lang/frontend.go",
+  "scripts/lint/frontend.sh",
+]
+targets = ["alt-frontend-sv"]
+
+[[rules]]
+name = "altctl"
+paths = [
+  ".github/workflows/altctl-go.yaml",
+  "kratos/**",
+  "pki-agent/scripts/bootstrap-pki-provisioner.sh",
+]
+targets = ["altctl"]
+
+[[rules]]
+name = "apparmor"
+paths = [
+  ".github/workflows/apparmor-profile.yaml",
+  "compose/*.yaml",
+  "deploy/apparmor/**",
+  "docs/runbooks/postgres-apparmor.md",
+  "scripts/*apparmor*.sh",
+  "scripts/lint/apparmor.sh",
+  "tests/scripts/test_apparmor_profile.py",
+  "tests/scripts/test_kratos_migrate_env.py",
+]
+targets = ["apparmor"]
+
+[[rules]]
+name = "auth-hub"
+paths = [".github/workflows/auth-hub-go.yaml"]
+targets = ["auth-hub"]
+
+[[rules]]
+name = "auth-token-manager"
+paths = [".github/workflows/auth-token-manager.yaml"]
+targets = ["auth-token-manager"]
+
+[[rules]]
+name = "compose"
+paths = [
+  ".env.example",
+  ".github/workflows/compose-audit.yaml",
+  "acolyte-orchestrator/acolyte/infra/pki/start.py",
+  "alt-backend/app/cmd/*/main.go",
+  "alt-backend/app/config/binary_backend.go",
+  "alt-butterfly-facade/main.go",
+  "altctl/CLAUDE.md",
+  "clickhouse/entrypoint-wrapper.sh",
+  "compose.augur.yaml",
+  "db/init/**",
+  "deploy/desired-env.lkal",
+  "docker/redis/entrypoint.sh",
+  "docs/ADR/000978.md",
+  "docs/ADR/000979.md",
+  "docs/ADR/000980.md",
+  "docs/runbooks/README.md",
+  "docs/runbooks/compose-bind-mount-policy.md",
+  "docs/runbooks/health-deep-contract.md",
+  "docs/runbooks/kisage-env.md",
+  "docs/runbooks/mtls-cutover.md",
+  "docs/runbooks/ops-surface-budget.md",
+  "docs/runbooks/synthetic-monitoring.md",
+  "docs/runbooks/user-journey-slo-gameday.md",
+  "docs/services/MICROSERVICES.md",
+  "docs/services/acolyte-orchestrator.md",
+  "for-development/start-dev.sh",
+  "knowledge-sovereign/app/config/config.go",
+  "knowledge-sovereign/app/main.go",
+  "kratos/entrypoint.sh",
+  "kratos/kratos_template.yml",
+  "migrations-atlas/migrations/**",
+  "news-creator/app/news_creator/infra/pki/start.py",
+  "pki-agent/CLAUDE.md",
+  "pki-agent/scripts/**",
+  "pre-processor/app/bootstrap/lifecycle.go",
+  "quickstart.sh",
+  "rag-orchestrator/cmd/server/main.go",
+  "recap-evaluator/src/recap_evaluator/infra/bearer_auth.py",
+  "recap-evaluator/src/recap_evaluator/infra/mtls_client.py",
+  "recap-subworker/recap_subworker/app/infra/pki/start.py",
+  "recap-worker/recap-worker/src/pki/start.rs",
+  "scripts/altharness/internal/lang/compose.go",
+  "scripts/cascade-pki-sidecars.sh",
+  "scripts/check-compose-variables.sh",
+  "scripts/check-env-overrides.py",
+  "scripts/ci-install-compose.sh",
+  "scripts/compose-feature-gate.py",
+  "scripts/compose-feature-gate.report.json",
+  "scripts/compose-file-bind-audit.py",
+  "scripts/compose-healthcheck-audit.py",
+  "scripts/compose-init-edge-audit.py",
+  "scripts/compose-netns-cascade-audit.py",
+  "scripts/compose-port-audit.py",
+  "scripts/compose-pre-start-audit.py",
+  "scripts/compose-reachability-audit.py",
+  "scripts/compose-restart-policy-audit.py",
+  "scripts/kisage-env.py",
+  "scripts/lint/**",
+  "scripts/ops-surface-baseline.json",
+  "scripts/ops-surface-inventory.yaml",
+  "scripts/retire-alt-pki-agent-leftovers.sh",
+  "scripts/seed-llamacpp-models-inner.sh",
+  "scripts/seed-llamacpp-models.sh",
+  "scripts/seed-reranker-model.sh",
+  "scripts/tests/test-check-env-overrides.py",
+  "scripts/tests/test-clickhouse-entrypoint-wrapper.py",
+  "scripts/tests/test-compose-feature-gate.py",
+  "scripts/tests/test-compose-file-bind-audit.py",
+  "scripts/tests/test-compose-init-edge-audit.py",
+  "scripts/tests/test-compose-netns-cascade-audit.py",
+  "scripts/tests/test-compose-ops-surface-audit.py",
+  "scripts/tests/test-compose-port-audit.py",
+  "scripts/tests/test-compose-pre-start-audit.py",
+  "scripts/tests/test-compose-prod-env-wiring.py",
+  "scripts/tests/test-compose-reachability-audit.py",
+  "scripts/tests/test-compose-restart-policy-audit.py",
+  "scripts/tests/test-compose-sovereign-knobs.py",
+  "scripts/tests/test-db-migration-role-parity.py",
+  "scripts/tests/test-group1-security.py",
+  "scripts/tests/test-health-deep-contract.py",
+  "scripts/tests/test-kisage-env.py",
+  "scripts/tests/test-p2-doc-contracts.py",
+  "scripts/tests/test-pki-agent-recovery-runbook.py",
+  "scripts/tests/test-pki-subject-scoped-provisioners.py",
+  "scripts/tests/test-quickstart-entry.py",
+  "scripts/tests/test-rag-orchestrator-callers.py",
+  "scripts/tests/test-recap-evaluator-auth-wiring.py",
+  "scripts/tests/test-retire-pki-writers.py",
+  "scripts/tests/test-seed-llamacpp-models.py",
+  "scripts/tests/test-seed-reranker-model.py",
+  "scripts/tests/test_compose_wiring.sh",
+  "tag-generator/app/tag_generator/infra/pki/start.py",
+  "tests/scripts/test_cascade_pki_sidecars.sh",
+  "tests/scripts/test_ci_install_compose.py",
+  "tests/scripts/test_kisage_clean_checkout.py",
+]
+targets = ["compose"]
+
+[[rules]]
+name = "dashboard"
+paths = [".github/workflows/dashboard.yml"]
+targets = ["dashboard"]
+
+[[rules]]
+name = "e2e"
+paths = ["e2e/**"]
+targets = ["e2e"]
+
+[[rules]]
+name = "harness"
+paths = ["scripts/altharness/**"]
+targets = ["harness"]
+
+[[rules]]
+name = "knowledge-sovereign-app"
+paths = [
+  ".github/workflows/knowledge-sovereign.yaml",
+  "docs/features/knowledge-loop/**",
+  "knowledge-sovereign/**",
+]
+targets = ["knowledge-sovereign/app"]
+
+[[rules]]
+name = "metrics"
+paths = [".github/workflows/metrics-workflow.yaml"]
+targets = ["metrics"]
+
+[[rules]]
+name = "monitors-utilizer"
+paths = [".github/workflows/monitors-utilizer.yml"]
+targets = ["monitors/utilizer"]
+
+[[rules]]
+name = "mq-hub-app"
+paths = [".github/workflows/mq-hub-go.yaml", "mq-hub/**"]
+targets = ["mq-hub/app"]
+
+[[rules]]
+name = "news-creator-app"
+paths = [
+  ".github/workflows/news-creator.yml",
+  "compose/ai.yaml",
+  "news-creator/**",
+]
+targets = ["news-creator/app"]
+
+[[rules]]
+name = "observability"
+paths = [
+  ".github/workflows/observability-validate.yaml",
+  "acolyte-orchestrator/acolyte/infra/inbound_tls.py",
+  "alt-backend/app/config/binary_datahub.go",
+  "alt-butterfly-facade/**",
+  "compose/**.yaml",
+  "news-creator/app/news_creator/infra/inbound_tls.py",
+  "observability/**",
+  "plecto/**",
+  "pre-processor/app/bootstrap/server.go",
+  "rag-orchestrator/internal/infra/config/config.go",
+  "recap-subworker/recap_subworker/app/infra/inbound_tls.py",
+  "recap-worker/recap-worker/src/tls.rs",
+  "scripts/altharness/internal/lang/observability.go",
+  "scripts/lint/observability.sh",
+  "scripts/observability-compose-tool-images.py",
+  "scripts/observability-drift-check.py",
+  "scripts/observability-validate.sh",
+  "scripts/synthetic-probes-audit.py",
+  "scripts/tests/test-observability-compose-tool-images.py",
+  "scripts/tests/test-observability-config-audit.py",
+  "scripts/tests/test-observability-drift-check.py",
+  "scripts/tests/test-slo-evaluator-contract.py",
+  "scripts/tests/test-synthetic-probes-audit.py",
+  "scripts/tests/test-tls-handshake-probe.py",
+  "scripts/tests/test-user-journey-slo-counters.py",
+  "tag-generator/app/tag_generator/infra/inbound_tls.py",
+]
+targets = ["observability"]
+
+[[rules]]
+name = "pact"
+paths = ["*/pacts/**", "pacts/**"]
+targets = ["pact"]
+
+[[rules]]
+name = "pki-agent"
+paths = [".github/workflows/pki-agent-go.yaml"]
+targets = ["pki-agent"]
+
+[[rules]]
+name = "plecto"
+paths = [".github/workflows/plecto.yaml"]
+targets = ["plecto"]
+
+[[rules]]
+name = "pre-processor-app"
+paths = [".github/workflows/pre-processor-quality.yml", "pre-processor/**"]
+targets = ["pre-processor/app"]
+
+[[rules]]
+name = "rag-orchestrator"
+paths = [".github/workflows/rag-orchestrator.yml"]
+targets = ["rag-orchestrator"]
+
+[[rules]]
+name = "rask-log-aggregator-app"
+paths = [
+  ".github/workflows/rask-log-aggregator.yaml",
+  "rask-log-aggregator/**",
+]
+targets = ["rask-log-aggregator/app"]
+
+[[rules]]
+name = "rask-log-forwarder-app"
+paths = [
+  ".github/workflows/rask-log-forwarder.yml",
+  "compose/logging.yaml",
+  "rask-log-forwarder/**",
+]
+targets = ["rask-log-forwarder/app"]
+
+[[rules]]
+name = "recap-evaluator"
+paths = [".github/workflows/recap-evaluator.yml"]
+targets = ["recap-evaluator"]
+
+[[rules]]
+name = "recap-subworker"
+paths = [".github/workflows/recap-subworker.yml"]
+targets = ["recap-subworker"]
+
+[[rules]]
+name = "recap-worker-recap-worker"
+paths = [
+  ".github/workflows/recap-worker.yml",
+  "recap-migration-atlas/migrations/**",
+  "recap-worker/**",
+]
+targets = ["recap-worker/recap-worker"]
+
+[[rules]]
+name = "registry"
+paths = [
+  ".github/generated/alt-deploy-service-paths.js",
+  ".github/workflows/docker-build.yaml",
+  ".github/workflows/services-registry-lint.yaml",
+  "c2quay.yml",
+  "scripts/compose-image-audit.py",
+  "scripts/lint/registry.sh",
+  "scripts/regen-service-registry.py",
+  "scripts/tests/test-compose-image-audit.py",
+  "services.yaml",
+]
+targets = ["registry"]
+
+[[rules]]
+name = "rerank-server"
+paths = [".github/workflows/rerank-server.yml"]
+targets = ["rerank-server"]
+
+[[rules]]
+name = "scripts"
+paths = [".github/workflows/scripts-python.yml", "deploy/**"]
+targets = ["scripts"]
+
+[[rules]]
+name = "search-indexer-app"
+paths = [".github/workflows/search-indexer.yaml", "search-indexer/**"]
+targets = ["search-indexer/app"]
+
+[[rules]]
+name = "tag-generator-app"
+paths = [".github/workflows/tag-generator.yaml", "tag-generator/**"]
+targets = ["tag-generator/app"]
+
+[[rules]]
+name = "tauto"
+paths = [
+  ".github/workflows/formal-specs.yaml",
+  "knowledge-sovereign/app/driver/sovereign_db/cas_conformance_pg_test.go",
+  "knowledge-sovereign/app/driver/sovereign_db/read_events.go",
+  "knowledge-sovereign/app/driver/sovereign_db/read_infra_checkpoints.go",
+  "knowledge-sovereign/app/driver/sovereign_db/rebuild_projection.go",
+  "knowledge-sovereign/app/usecase/knowledge_home_projector/**",
+  "knowledge-sovereign/app/usecase/knowledge_trail_projector/**",
+  "knowledge-sovereign/app/usecase/projection_gap/**",
+  "knowledge-sovereign/app/usecase/reading_projector/**",
+  "news-creator/app/news_creator/gateway/hybrid_priority_semaphore.py",
+  "news-creator/app/tests/gateway/**",
+  "scripts/altharness/internal/lang/tauto.go",
+  "scripts/lint/tauto.sh",
+  "specs/tauto/**",
+]
+targets = ["tauto"]
+
+[[rules]]
+name = "tts-speaker"
+paths = [".github/workflows/tts-speaker.yml"]
+targets = ["tts-speaker"]
+
+[[rules]]
+name = "alt-backend-app-and-compose"
+paths = [
+  "e2e/fixtures/alt-backend/db-init/**",
+  "observability/prometheus/**",
+]
+targets = ["alt-backend/app", "compose"]
+
+[[rules]]
+name = "alt-perf-and-alt-perf-k6-mock-rss-server"
+paths = [".github/workflows/alt-perf.yaml", "alt-perf/**"]
+targets = ["alt-perf", "alt-perf/k6/mock-rss-server"]
+
+[[rules]]
+name = "apparmor-and-compose"
+paths = [
+  "deploy/host-prereqs.yaml",
+  "scripts/deploy.sh",
+  "tests/scripts/lib.sh",
+  "tests/scripts/test_deploy.sh",
+]
+targets = ["apparmor", "compose"]
+
+[[rules]]
+name = "compose-and-observability"
+paths = [
+  ".env.template",
+  "auth-hub/cmd/auth-hub/main.go",
+  "docs/runbooks/pki-agent-recovery.md",
+  "scripts/observability-config-audit.py",
+  "scripts/tests/test-pki-wave4-acceptance.py",
+  "search-indexer/app/bootstrap/app.go",
+]
+targets = ["compose", "observability"]
+
+[[rules]]
+name = "compose-and-registry"
+paths = ["scripts/compose-ops-surface-audit.py"]
+targets = ["compose", "registry"]
+
+[[rules]]
+name = "compose-and-tauto"
+paths = ["Makefile"]
+targets = ["compose", "tauto"]
+
+[[rules]]
+name = "pre-processor-sidecar-app-and-pre-processor-sidecar-cmd-credential-health-checker"
+paths = [
+  ".github/workflows/pre-processor-sidecar-go.yaml",
+  "pre-processor-sidecar/**",
+]
+targets = [
+  "pre-processor-sidecar/app",
+  "pre-processor-sidecar/cmd/credential-health-checker",
+]
+
+[[rules]]
+name = "rask-log-aggregator-app-and-rask-log-forwarder-app"
+paths = [".github/workflows/reusable-test-rust.yaml"]
+targets = ["rask-log-aggregator/app", "rask-log-forwarder/app"]
+
+[[rules]]
+name = "recap-subworker-and-recap-worker-recap-worker"
+paths = ["compose/recap.yaml"]
+targets = ["recap-subworker", "recap-worker/recap-worker"]
+
+[[rules]]
+name = "alt-perf-and-alt-perf-k6-mock-rss-server-and-auth-token-manager"
+paths = [
+  ".github/workflows/reusable-test-deno.yaml",
+  "scripts/altharness/internal/lang/deno.go",
+  "scripts/lint/deno.sh",
+]
+targets = [
+  "alt-perf",
+  "alt-perf/k6/mock-rss-server",
+  "auth-token-manager",
+]
+
+[[rules]]
+name = "compose-and-observability-and-registry"
+paths = ["scripts/compose_include.py"]
+targets = [
+  "compose",
+  "observability",
+  "registry",
+]
+
+[[rules]]
+name = "proto-contract"
+paths = [
+  ".github/workflows/proto-contract.yaml",
+  "acolyte-orchestrator/acolyte/driver/**",
+  "acolyte-orchestrator/acolyte/gateway/**",
+  "acolyte-orchestrator/acolyte/port/**",
+  "acolyte-orchestrator/tests/contract/**",
+  "acolyte-orchestrator/uv.lock",
+  "alt-backend/app/dataplane/driver/contract/**",
+  "alt-backend/app/orchestrator/driver/preprocessor_connect/contract/**",
+  "alt-backend/app/orchestrator/driver/search_indexer_connect/contract/**",
+  "alt-backend/app/shared/driver/sovereign_client/contract/**",
+  "alt-backend/app/shared/gateway/datahub_gateway/contract/**",
+  "alt-butterfly-facade/internal/handler/contract/**",
+  "alt-butterfly-facade/internal/server/allowlist_gen.go",
+  "alt-frontend-sv/src/lib/gen/**",
+  "alt-frontend-sv/src/test/contracts/**",
+  "altctl/internal/sovereignclient/contract/**",
+  "knowledge-sovereign/app/driver/contract/**",
+  "mq-hub/app/driver/contract/**",
+  "news-creator/app/tests/contract/**",
+  "playbooks/_publish-bridge.yml",
+  "playbooks/publish-manual-verifications.yml",
+  "pre-processor/app/driver/contract/**",
+  "proto/**",
+  "rag-orchestrator/internal/adapter/contract/**",
+  "recap-evaluator/tests/contract/**",
+  "recap-subworker/tests/contract/**",
+  "recap-worker/recap-worker/src/clients/**/contract.rs",
+  "recap-worker/recap-worker/src/clients/*contract*",
+  "scripts/altharness/internal/lang/proto.go",
+  "scripts/ci/**",
+  "scripts/lint/pact.sh",
+  "scripts/lint/proto.sh",
+  "scripts/pact-check.sh",
+  "scripts/publish-pact-bridge.py",
+  "scripts/tests/test-pact-artifacts.py",
+  "scripts/tests/test-pact-check-ffi.sh",
+  "scripts/tests/test-pact-check-filter.sh",
+  "scripts/tests/test-publish-pact-bridge.py",
+  "search-indexer/app/driver/contract/**",
+  "tag-generator/app/tests/contract/**",
+]
+targets = [
+  "pact",
+  "proto",
+  "proto/tools/protovis",
+]
+
+[[rules]]
+name = "sidecar-proxies-go"
+paths = [
+  ".github/workflows/sidecar-proxies-go.yaml",
+  "alt-backend/sidecar-proxy/**",
+  "docker/inference-proxy/**",
+  "docker/otel-relay/**",
+  "docker/readonly-proxy/**",
+]
+targets = [
+  "alt-backend/sidecar-proxy",
+  "docker/inference-proxy",
+  "docker/otel-relay",
+  "docker/readonly-proxy",
+]
+
+[[rules]]
+name = "plecto-and-rask-log-aggregator-app-and-rask-log-forwarder-app-and-recap-worker-recap-worker"
+paths = [
+  "scripts/altharness/internal/lang/rust.go",
+  "scripts/lint/rust.sh",
+]
+targets = [
+  "plecto",
+  "rask-log-aggregator/app",
+  "rask-log-forwarder/app",
+  "recap-worker/recap-worker",
+]
+
+[[rules]]
+name = "apparmor-and-pact-and-proto-and-proto-tools-protovis-and-registry"
+paths = ["scripts/altharness/internal/lang/simple.go"]
+targets = [
+  "apparmor",
+  "pact",
+  "proto",
+  "proto/tools/protovis",
+  "registry",
+]
+
+[[rules]]
+name = "compose-cross-cutting"
+paths = ["compose/**"]
+targets = [
+  "alt-backend/app",
+  "altctl",
+  "compose",
+  "e2e",
+  "registry",
+  "scripts",
+]
+
+[[rules]]
+name = "python-lint-toolchain"
+paths = [
+  "scripts/altharness/internal/lang/python.go",
+  "scripts/lint/python.sh",
+]
+targets = [
+  "acolyte-orchestrator",
+  "dashboard",
+  "metrics",
+  "monitors/utilizer",
+  "news-creator/app",
+  "recap-evaluator",
+  "recap-subworker",
+  "rerank-server",
+  "tag-generator/app",
+  "tts-speaker",
+]
+
+[[rules]]
+name = "python-reusable-test"
+paths = [".github/workflows/reusable-test-python.yaml"]
+targets = [
+  "acolyte-orchestrator",
+  "dashboard",
+  "metrics",
+  "monitors/utilizer",
+  "news-creator/app",
+  "recap-evaluator",
+  "recap-subworker",
+  "rerank-server",
+  "scripts",
+  "tag-generator/app",
+  "tts-speaker",
+]
+
+[[rules]]
+name = "go-reusable-test"
+paths = [".github/workflows/reusable-test-go.yaml"]
+targets = [
+  "alt-backend/app",
+  "alt-butterfly-facade",
+  "altctl",
+  "auth-hub",
+  "knowledge-sovereign/app",
+  "mq-hub/app",
+  "pki-agent",
+  "pre-processor-sidecar/app",
+  "pre-processor-sidecar/cmd/credential-health-checker",
+  "pre-processor/app",
+  "rag-orchestrator",
+  "search-indexer/app",
+]
+
+[[rules]]
+name = "go-reusable-quality-gates"
+paths = [".github/workflows/reusable-go-quality-gates.yaml"]
+targets = [
+  "alt-backend/app",
+  "alt-butterfly-facade",
+  "alt-perf",
+  "alt-perf/k6/mock-rss-server",
+  "altctl",
+  "auth-hub",
+  "knowledge-sovereign/app",
+  "mq-hub/app",
+  "pki-agent",
+  "pre-processor-sidecar/app",
+  "pre-processor-sidecar/cmd/credential-health-checker",
+  "pre-processor/app",
+  "rag-orchestrator",
+  "search-indexer/app",
+]
+
+[[rules]]
+name = "go-lint-toolchain"
+paths = [
+  ".golangci.yml",
+  "scripts/altharness/internal/lang/gosh.go",
+  "scripts/lint/go.sh",
+]
+targets = [
+  "alt-backend/app",
+  "alt-backend/sidecar-proxy",
+  "alt-butterfly-facade",
+  "alt-perf",
+  "alt-perf/k6/mock-rss-server",
+  "altctl",
+  "auth-hub",
+  "docker/inference-proxy",
+  "docker/otel-relay",
+  "docker/readonly-proxy",
+  "knowledge-sovereign/app",
+  "mq-hub/app",
+  "pact",
+  "pki-agent",
+  "pre-processor-sidecar/app",
+  "pre-processor-sidecar/cmd/credential-health-checker",
+  "pre-processor/app",
+  "proto",
+  "proto/tools/protovis",
+  "rag-orchestrator",
+  "search-indexer/app",
+]
+
+[[rules]]
+name = "alt-harness-launcher"
+paths = ["scripts/altharness/alt-harness"]
+targets = [
+  "acolyte-orchestrator",
+  "adr",
+  "alt-backend/app",
+  "alt-backend/sidecar-proxy",
+  "alt-butterfly-facade",
+  "alt-frontend-sv",
+  "alt-perf",
+  "alt-perf/k6/mock-rss-server",
+  "altctl",
+  "apparmor",
+  "auth-hub",
+  "auth-token-manager",
+  "compose",
+  "dashboard",
+  "docker/inference-proxy",
+  "docker/otel-relay",
+  "docker/readonly-proxy",
+  "knowledge-sovereign/app",
+  "metrics",
+  "monitors/utilizer",
+  "mq-hub/app",
+  "news-creator/app",
+  "observability",
+  "pact",
+  "pki-agent",
+  "plecto",
+  "pre-processor-sidecar/app",
+  "pre-processor-sidecar/cmd/credential-health-checker",
+  "pre-processor/app",
+  "proto",
+  "proto/tools/protovis",
+  "rag-orchestrator",
+  "rask-log-aggregator/app",
+  "rask-log-forwarder/app",
+  "recap-evaluator",
+  "recap-subworker",
+  "recap-worker/recap-worker",
+  "registry",
+  "rerank-server",
+  "search-indexer/app",
+  "tag-generator/app",
+  "tauto",
+  "tts-speaker",
+]
+
+# Mirrors e2e-playwright.yml pull_request path filter with ordered negations.
+[[rules]]
+name = "e2e-playwright-ci"
+paths = [
+  "**",
+  "!docs/**",
+  "!specs/**",
+  "!.claude/**",
+  "!.agents/**",
+  "!.codex/**",
+  "!**/CLAUDE.md",
+  "!**/AGENTS.md",
+  "!**/README.md",
+  "!.github/workflows/**",
+  ".github/workflows/e2e-playwright.yml",
+  "!alt-frontend-sv/**",
+  "!e2e/playwright/alt-frontend-sv/**",
+  "!scripts/altharness/**",
+  "scripts/altharness/internal/lang/simple.go",
+  "scripts/altharness/alt-harness",
+  "!scripts/lint/**",
+  "scripts/lint/e2e.sh",
+  "!scripts/tests/**",
+  "scripts/tests/test-e2e-clean-worktree.py",
+  "!observability/**",
+  "!plecto/**",
+  "!altctl/**",
+  "!dashboard/**",
+  "!metrics/**",
+  "!monitors/**",
+  "!rask-log-aggregator/**",
+  "!rask-log-forwarder/**",
+  "!pki-agent/**",
+  "!recap-evaluator/**",
+  "!recap-subworker/**",
+  "!pre-processor/**",
+  "!pre-processor-sidecar/**",
+  "!auth-token-manager/**",
+  "!rerank-server/**",
+  "!deploy/**",
+  "!tests/**",
+]
+targets = ["e2e"]

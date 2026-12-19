@@ -130,6 +130,8 @@ pub struct LogCollector {
     last_timestamp: Option<DateTime<Utc>>,
     warned_malformed_prefix: bool,
     env_lookup: EnvLookup,
+    #[cfg(test)]
+    allow_test_endpoint: bool,
 }
 
 impl std::fmt::Debug for LogCollector {
@@ -191,6 +193,45 @@ impl LogCollector {
             last_timestamp: None,
             warned_malformed_prefix: false,
             env_lookup,
+            #[cfg(test)]
+            allow_test_endpoint: false,
+        })
+    }
+
+    /// Test-only constructor allowing local wiremock endpoints without
+    /// loosening production `validate_docker_endpoint` pinning.
+    #[cfg(test)]
+    pub(crate) fn new_with_env_for_test(
+        config: CollectorConfig,
+        env_lookup: EnvLookup,
+    ) -> Result<Self, CollectorError> {
+        let env_for_discovery = Arc::clone(&env_lookup);
+        let discovery =
+            discovery::ServiceDiscovery::new_with_env_for_test(move |k| env_for_discovery(k))?;
+
+        let target_service = if let Some(ref service) = config.target_service {
+            service.clone()
+        } else if config.auto_discover {
+            if let Some(service) = env_lookup("TARGET_SERVICE") {
+                service
+            } else {
+                discovery.get_target_service()?
+            }
+        } else {
+            return Err(CollectorError::DiscoveryError(
+                discovery::DiscoveryError::NoTargetService,
+            ));
+        };
+
+        Ok(Self {
+            config,
+            discovery,
+            container_info: None,
+            target_service,
+            last_timestamp: None,
+            warned_malformed_prefix: false,
+            env_lookup,
+            allow_test_endpoint: true,
         })
     }
 
@@ -250,7 +291,7 @@ impl LogCollector {
             }
             self.container_info = Some(Arc::clone(&container_info));
 
-            let docker_collector = match DockerCollector::new_with_env(|k| (self.env_lookup)(k)) {
+            let docker_collector = match self.connect_collector() {
                 Ok(c) => c,
                 Err(e @ docker::CollectorError::EndpointError(_)) => {
                     tracing::error!(
@@ -322,6 +363,14 @@ impl LogCollector {
     }
 
     /// Sleeps for `delay`, returning early (with `true`) if cancelled first.
+    fn connect_collector(&self) -> Result<DockerCollector, docker::CollectorError> {
+        #[cfg(test)]
+        if self.allow_test_endpoint {
+            return DockerCollector::new_with_env_for_test(|k| (self.env_lookup)(k));
+        }
+        DockerCollector::new_with_env(|k| (self.env_lookup)(k))
+    }
+
     async fn sleep_or_cancelled(delay: Duration, cancel_token: &CancellationToken) -> bool {
         tokio::select! {
             () = cancel_token.cancelled() => true,
@@ -604,7 +653,7 @@ mod reconnect_tests {
             .await;
 
         let docker_host = mock_server.uri();
-        let mut collector = LogCollector::new_with_env(
+        let mut collector = LogCollector::new_with_env_for_test(
             CollectorConfig {
                 auto_discover: false,
                 target_service: Some("alt-backend".to_string()),
@@ -613,7 +662,7 @@ mod reconnect_tests {
             },
             Arc::new(move |k| (k == "DOCKER_HOST").then(|| docker_host.clone())),
         )
-        .expect("LogCollector::new_with_env should succeed with mock DOCKER_HOST");
+        .expect("LogCollector::new_with_env_for_test should succeed with mock DOCKER_HOST");
 
         let (tx, mut rx) = mpsc::channel(16);
         let cancel_token = CancellationToken::new();

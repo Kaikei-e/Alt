@@ -214,9 +214,10 @@ func TestKratosGateway_ValidateSession_RoleParsing(t *testing.T) {
 		},
 	}
 
+	future := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			body := `{"id":"sess-1","active":true,"identity":{"id":"user-1","schema_id":"default","schema_url":"http://x/schema","traits":` + tc.traitsJSON + `}}`
+			body := `{"id":"sess-1","active":true,"expires_at":"` + future + `","identity":{"id":"user-1","schema_id":"default","schema_url":"http://x/schema","traits":` + tc.traitsJSON + `}}`
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
 				if _, err := w.Write([]byte(body)); err != nil {
@@ -240,9 +241,10 @@ func TestKratosGateway_ValidateSession_RoleParsing(t *testing.T) {
 }
 
 func TestKratosGateway_ValidateSession_Success_PopulatesCreatedAt(t *testing.T) {
+	future := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		if _, err := w.Write([]byte(`{"id":"sess-1","active":true,"identity":{"id":"user-1","schema_id":"default","schema_url":"http://x/schema","traits":{"email":"a@example.com"},"created_at":"2024-06-15T12:00:00Z"}}`)); err != nil {
+		if _, err := w.Write([]byte(`{"id":"sess-1","active":true,"expires_at":"` + future + `","identity":{"id":"user-1","schema_id":"default","schema_url":"http://x/schema","traits":{"email":"a@example.com"},"created_at":"2024-06-15T12:00:00Z"}}`)); err != nil {
 			t.Errorf("write response: %v", err)
 		}
 	}))
@@ -254,5 +256,71 @@ func TestKratosGateway_ValidateSession_Success_PopulatesCreatedAt(t *testing.T) 
 	require.NoError(t, err)
 	if assert.NotNil(t, identity) {
 		assert.Equal(t, time.Date(2024, 6, 15, 12, 0, 0, 0, time.UTC), identity.CreatedAt)
+	}
+}
+
+func TestKratosGateway_ValidateSession_RejectsUnverifiedActiveAndExpiry(t *testing.T) {
+	future := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	past := time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)
+	identityJSON := `"identity":{"id":"user-1","schema_id":"default","schema_url":"http://x/schema","traits":{"email":"a@example.com"}}`
+
+	tests := []struct {
+		name    string
+		body    string
+		wantErr error
+	}{
+		{
+			name:    "missing active field is rejected",
+			body:    `{"id":"sess-1","expires_at":"` + future + `",` + identityJSON + `}`,
+			wantErr: domain.ErrSessionInactive,
+		},
+		{
+			name:    "null active field is rejected",
+			body:    `{"id":"sess-1","active":null,"expires_at":"` + future + `",` + identityJSON + `}`,
+			wantErr: domain.ErrSessionInactive,
+		},
+		{
+			name:    "missing expires_at is rejected",
+			body:    `{"id":"sess-1","active":true,` + identityJSON + `}`,
+			wantErr: domain.ErrSessionExpired,
+		},
+		{
+			name:    "null expires_at is rejected",
+			body:    `{"id":"sess-1","active":true,"expires_at":null,` + identityJSON + `}`,
+			wantErr: domain.ErrSessionExpired,
+		},
+		{
+			name:    "past expires_at is rejected",
+			body:    `{"id":"sess-1","active":true,"expires_at":"` + past + `",` + identityJSON + `}`,
+			wantErr: domain.ErrSessionExpired,
+		},
+		{
+			name:    "active true with future expires_at succeeds",
+			body:    `{"id":"sess-1","active":true,"expires_at":"` + future + `",` + identityJSON + `}`,
+			wantErr: nil,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				if _, err := w.Write([]byte(tc.body)); err != nil {
+					t.Errorf("write response: %v", err)
+				}
+			}))
+			defer server.Close()
+
+			gw := NewKratosGateway(server.URL, "", 5*time.Second)
+			identity, err := gw.ValidateSession(context.Background(), "ory_kratos_session=cookie")
+
+			if tc.wantErr != nil {
+				assert.Nil(t, identity)
+				assert.ErrorIs(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.NotNil(t, identity)
+		})
 	}
 }

@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	otelutil "mq-hub/utils/otel"
 )
 
 // Config holds the configuration for mq-hub.
@@ -43,6 +45,8 @@ type Config struct {
 	// REPLY_STREAM_SWEEP_ENABLED=false to disable it as an explicit, logged
 	// choice rather than something inferred from an unset variable.
 	ReplyStreamSweepEnabled bool
+	// OTel holds validated OpenTelemetry OTLP export configuration.
+	OTel otelutil.Config
 }
 
 // NewConfig creates a new Config from environment variables. It fails fast
@@ -91,6 +95,11 @@ func NewConfig() (*Config, error) {
 		return nil, fmt.Errorf("resolve auth token: %w", err)
 	}
 
+	otelCfg, err := otelutil.ConfigFromEnv()
+	if err != nil {
+		return nil, fmt.Errorf("load otel config: %w", err)
+	}
+
 	return &Config{
 		RedisURL:                getEnvOrDefault("REDIS_URL", "redis://localhost:6379"),
 		RedisPassword:           redisPassword,
@@ -103,6 +112,7 @@ func NewConfig() (*Config, error) {
 		StreamTrimInterval:      time.Duration(trimIntervalSeconds) * time.Second,
 		ReplyStreamSweepEnabled: replyStreamSweepEnabled,
 		AuthToken:               authToken,
+		OTel:                    otelCfg,
 	}, nil
 }
 

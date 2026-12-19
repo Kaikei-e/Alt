@@ -28,12 +28,6 @@ func userIDFromContext(ctx context.Context) *uuid.UUID {
 	return &id
 }
 
-const fetchArticleByURLQuery = `
-	SELECT id, title, content, url, COALESCE(feed_id::text, '') AS feed_id
-	FROM articles
-	WHERE url = $1 AND deleted_at IS NULL
-`
-
 const fetchArticleByURLWithUserQuery = `
 	SELECT id, title, content, url, COALESCE(feed_id::text, '') AS feed_id
 	FROM articles
@@ -41,12 +35,7 @@ const fetchArticleByURLWithUserQuery = `
 `
 
 // FetchArticleByURLForUser retrieves article content from database by URL with
-// the owner named explicitly.
-//
-// A nil userID keeps the unscoped query the anonymous path already used; the
-// two are different SQL statements and the caller picks one, rather than the
-// scope depending on whether a context value happened to be present
-// (ADR-000954 Wave 3, catalog §2.C).
+// the required owner named explicitly.
 func (r *ArticleRepository) FetchArticleByURLForUser(ctx context.Context, articleURL string, userID *uuid.UUID) (*domain.ArticleContent, error) {
 	if r == nil || r.pool == nil {
 		return nil, errors.New("database connection not available")
@@ -57,26 +46,18 @@ func (r *ArticleRepository) FetchArticleByURLForUser(ctx context.Context, articl
 		return nil, errors.New("article url cannot be empty")
 	}
 
-	var article domain.ArticleContent
-	var err error
-
-	if userID != nil {
-		err = r.pool.QueryRow(ctx, fetchArticleByURLWithUserQuery, cleanURL, *userID).Scan(
-			&article.ID,
-			&article.Title,
-			&article.Content,
-			&article.URL,
-			&article.FeedID,
-		)
-	} else {
-		err = r.pool.QueryRow(ctx, fetchArticleByURLQuery, cleanURL).Scan(
-			&article.ID,
-			&article.Title,
-			&article.Content,
-			&article.URL,
-			&article.FeedID,
-		)
+	if userID == nil || *userID == uuid.Nil {
+		return nil, errors.New("user id is required")
 	}
+
+	var article domain.ArticleContent
+	err := r.pool.QueryRow(ctx, fetchArticleByURLWithUserQuery, cleanURL, *userID).Scan(
+		&article.ID,
+		&article.Title,
+		&article.Content,
+		&article.URL,
+		&article.FeedID,
+	)
 
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -92,37 +73,25 @@ func (r *ArticleRepository) FetchArticleByURLForUser(ctx context.Context, articl
 	return &article, nil
 }
 
-const fetchArticlesByURLsQuery = `
-	SELECT id, title, content, url, COALESCE(feed_id::text, '') AS feed_id
-	FROM articles
-	WHERE url = ANY($1) AND deleted_at IS NULL
-`
-
 const fetchArticlesByURLsWithUserQuery = `
 	SELECT id, title, content, url, COALESCE(feed_id::text, '') AS feed_id
 	FROM articles
 	WHERE url = ANY($1) AND user_id = $2 AND deleted_at IS NULL
 `
 
-// FetchArticlesByURLsForUser retrieves article content for a batch of URLs in a
-// single query with the owner named explicitly. Missing URLs are simply absent
-// from the returned map. See FetchArticleByURLForUser for why the scope is an
-// argument.
+// FetchArticlesByURLsForUser loads articles for the required owner; missing URLs are omitted.
 func (r *ArticleRepository) FetchArticlesByURLsForUser(ctx context.Context, urls []string, userID *uuid.UUID) (map[string]*domain.ArticleContent, error) {
 	if r == nil || r.pool == nil {
 		return nil, errors.New("database connection not available")
+	}
+	if userID == nil || *userID == uuid.Nil {
+		return nil, errors.New("user id is required")
 	}
 	if len(urls) == 0 {
 		return map[string]*domain.ArticleContent{}, nil
 	}
 
-	var rows pgx.Rows
-	var err error
-	if userID != nil {
-		rows, err = r.pool.Query(ctx, fetchArticlesByURLsWithUserQuery, urls, *userID)
-	} else {
-		rows, err = r.pool.Query(ctx, fetchArticlesByURLsQuery, urls)
-	}
+	rows, err := r.pool.Query(ctx, fetchArticlesByURLsWithUserQuery, urls, *userID)
 	if err != nil {
 		return nil, fmt.Errorf("fetch articles by urls: %w", err)
 	}

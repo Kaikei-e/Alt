@@ -12,6 +12,72 @@ import (
 	"pre-processor/config"
 )
 
+// HTTPClient interface for dependency injection.
+type HTTPClient interface {
+	Get(ctx context.Context, url string) (*http.Response, error)
+}
+
+// HTTPClientWrapper wraps http.Client to implement HTTPClient interface.
+type HTTPClientWrapper struct {
+	*http.Client
+	UserAgent string
+	Config    *config.HTTPConfig
+}
+
+// Get implements HTTPClient interface with proper User-Agent setting.
+func (w *HTTPClientWrapper) Get(ctx context.Context, url string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	userAgent := w.UserAgent
+	if userAgent == "" {
+		if w.Config != nil {
+			userAgent = w.Config.UserAgent
+		} else {
+			userAgent = "Mozilla/5.0 (compatible; AltBot/1.0; +https://alt.example.com/bot)"
+		}
+	}
+
+	req.Header.Set("User-Agent", userAgent)
+
+	if w.Config != nil && w.Config.EnableBrowserHeaders {
+		headers := w.Config.GetBrowserHeaders(userAgent)
+		for key, value := range headers {
+			if key != "User-Agent" {
+				req.Header.Set(key, value)
+			}
+		}
+	}
+
+	start := time.Now()
+	resp, err := w.Do(req)
+	duration := time.Since(start)
+
+	metrics := GetGlobalProxyMetrics(slog.Default())
+
+	if err != nil {
+		errorType := classifyProxyError(err)
+		metrics.RecordDomainRequest(url, duration, false, errorType)
+		return nil, err
+	}
+
+	if w.Config != nil && w.Config.SkipErrorResponses && resp.StatusCode >= 400 {
+		errorType := ProxyErrorConnection
+		metrics.RecordDomainRequest(url, duration, false, errorType)
+		_ = resp.Body.Close()
+		return nil, fmt.Errorf("HTTP error response: %d %s", resp.StatusCode, http.StatusText(resp.StatusCode))
+	}
+
+	success := resp.StatusCode >= 200 && resp.StatusCode < 400
+	if success {
+		metrics.RecordDomainRequest(url, duration, true, ProxyErrorConfig)
+	}
+
+	return resp, nil
+}
+
 // HealthCheckerService implementation.
 type healthCheckerService struct {
 	logger         *slog.Logger
@@ -29,24 +95,6 @@ func NewHealthCheckerService(newsCreatorURL string, logger *slog.Logger) HealthC
 				Timeout: 30 * time.Second,
 			},
 		},
-	}
-}
-
-// NewHealthCheckerServiceWithFactory creates a new health checker service with HTTPClientFactory
-// This enables automatic Envoy proxy vs direct HTTP switching based on configuration
-func NewHealthCheckerServiceWithFactory(cfg *config.Config, newsCreatorURL string, logger *slog.Logger) HealthCheckerService {
-	factory := NewHTTPClientFactory(cfg, logger)
-	httpClient := factory.CreateHealthCheckClient()
-
-	logger.Info("HealthCheckerService: initialized with factory",
-		"envoy_enabled", cfg.HTTP.UseEnvoyProxy,
-		"proxy_url", cfg.HTTP.EnvoyProxyURL,
-		"news_creator_url", newsCreatorURL)
-
-	return &healthCheckerService{
-		logger:         logger,
-		client:         httpClient,
-		newsCreatorURL: newsCreatorURL,
 	}
 }
 

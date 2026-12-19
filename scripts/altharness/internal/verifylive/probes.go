@@ -892,6 +892,7 @@ func runAuthHubProbe(ctx context.Context, repoRoot string) (res ProbeResult, log
 			_, _ = w.Write([]byte(`{
 				"id": "sess-verify-live-01",
 				"active": true,
+				"expires_at": "2099-01-01T00:00:00Z",
 				"identity": {
 					"id": "user-verify-live-01",
 					"schema_id": "default",
