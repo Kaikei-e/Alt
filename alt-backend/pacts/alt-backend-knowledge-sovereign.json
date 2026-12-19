@@ -3857,6 +3857,702 @@
         },
         "status": 200
       }
+    },
+    {
+      "description": "an authenticated sovereign admin latest snapshot query from alt-backend",
+      "providerStates": [
+        {
+          "name": "at least one snapshot exists"
+        }
+      ],
+      "request": {
+        "headers": {
+          "Authorization": "Bearer test-sovereign-admin-token"
+        },
+        "matchingRules": {
+          "header": {
+            "Authorization": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^Bearer .+$"
+                }
+              ]
+            }
+          }
+        },
+        "method": "GET",
+        "path": "/admin/snapshots/latest"
+      },
+      "response": {
+        "body": {
+          "event_seq_boundary": 1,
+          "projection_version": 1,
+          "snapshot_at": "2026-04-23T00:00:00Z",
+          "snapshot_id": "11111111-2222-3333-4444-555555555555",
+          "status": "valid"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "matchingRules": {
+          "body": {
+            "$.event_seq_boundary": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.projection_version": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.snapshot_at": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.snapshot_id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$"
+                }
+              ]
+            },
+            "$.status": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      }
+    },
+    {
+      "description": "an authenticated sovereign admin retention dry-run request from alt-backend",
+      "providerStates": [
+        {
+          "name": "retention policies are configured"
+        }
+      ],
+      "request": {
+        "body": {
+          "dry_run": true
+        },
+        "headers": {
+          "Authorization": "Bearer test-sovereign-admin-token",
+          "Content-Type": "application/json"
+        },
+        "matchingRules": {
+          "body": {
+            "$.dry_run": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          },
+          "header": {
+            "Authorization": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^Bearer .+$"
+                }
+              ]
+            }
+          }
+        },
+        "method": "POST",
+        "path": "/admin/retention/run"
+      },
+      "response": {
+        "body": {
+          "actions": [
+            {
+              "action": "export",
+              "partition": "knowledge_events_y2025m01",
+              "status": "dry_run",
+              "table": "knowledge_events"
+            }
+          ],
+          "dry_run": true
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "matchingRules": {
+          "body": {
+            "$.actions": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type",
+                  "min": 1
+                }
+              ]
+            },
+            "$.actions[*].action": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.actions[*].partition": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.actions[*].status": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.actions[*].table": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.dry_run": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      }
+    },
+    {
+      "description": "an authenticated sovereign admin retention eligible query from alt-backend",
+      "providerStates": [
+        {
+          "name": "retention policies are configured"
+        }
+      ],
+      "request": {
+        "headers": {
+          "Authorization": "Bearer test-sovereign-admin-token"
+        },
+        "matchingRules": {
+          "header": {
+            "Authorization": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^Bearer .+$"
+                }
+              ]
+            }
+          }
+        },
+        "method": "GET",
+        "path": "/admin/retention/eligible"
+      },
+      "response": {
+        "body": {
+          "partitions": [
+            {
+              "partition_name": "knowledge_events_y2025m01",
+              "range_end": "2025-02-01T00:00:00Z",
+              "range_start": "2025-01-01T00:00:00Z",
+              "row_count": 1,
+              "size_bytes": 1,
+              "table_name": "knowledge_events"
+            }
+          ]
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "matchingRules": {
+          "body": {
+            "$.partitions": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type",
+                  "min": 1
+                }
+              ]
+            },
+            "$.partitions[*].partition_name": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.partitions[*].range_end": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.partitions[*].range_start": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.partitions[*].row_count": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.partitions[*].size_bytes": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.partitions[*].table_name": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      }
+    },
+    {
+      "description": "an authenticated sovereign admin retention status query from alt-backend",
+      "providerStates": [
+        {
+          "name": "at least one retention log entry exists"
+        }
+      ],
+      "request": {
+        "headers": {
+          "Authorization": "Bearer test-sovereign-admin-token"
+        },
+        "matchingRules": {
+          "header": {
+            "Authorization": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^Bearer .+$"
+                }
+              ]
+            }
+          }
+        },
+        "method": "GET",
+        "path": "/admin/retention/status"
+      },
+      "response": {
+        "body": {
+          "logs": [
+            {
+              "action": "export",
+              "dry_run": false,
+              "log_id": "11111111-2222-3333-4444-555555555555",
+              "rows_affected": 1,
+              "run_at": "2026-04-23T00:00:00Z",
+              "status": "success",
+              "target_partition": "knowledge_events_y2025m01",
+              "target_table": "knowledge_events"
+            }
+          ]
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "matchingRules": {
+          "body": {
+            "$.logs": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type",
+                  "min": 1
+                }
+              ]
+            },
+            "$.logs[*].action": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.logs[*].dry_run": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.logs[*].log_id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$"
+                }
+              ]
+            },
+            "$.logs[*].rows_affected": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.logs[*].run_at": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.logs[*].status": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.logs[*].target_partition": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.logs[*].target_table": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      }
+    },
+    {
+      "description": "an authenticated sovereign admin snapshot create request from alt-backend",
+      "providerStates": [
+        {
+          "name": "an admin operator has snapshot authority"
+        }
+      ],
+      "request": {
+        "headers": {
+          "Authorization": "Bearer test-sovereign-admin-token"
+        },
+        "matchingRules": {
+          "header": {
+            "Authorization": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^Bearer .+$"
+                }
+              ]
+            }
+          }
+        },
+        "method": "POST",
+        "path": "/admin/snapshots/create"
+      },
+      "response": {
+        "body": {
+          "snapshot_at": "2026-04-23T00:00:00Z",
+          "snapshot_id": "11111111-2222-3333-4444-555555555555",
+          "status": "valid"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "matchingRules": {
+          "body": {
+            "$.snapshot_at": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.snapshot_id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$"
+                }
+              ]
+            },
+            "$.status": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      }
+    },
+    {
+      "description": "an authenticated sovereign admin snapshot list query from alt-backend",
+      "providerStates": [
+        {
+          "name": "at least one snapshot exists"
+        }
+      ],
+      "request": {
+        "headers": {
+          "Authorization": "Bearer test-sovereign-admin-token"
+        },
+        "matchingRules": {
+          "header": {
+            "Authorization": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^Bearer .+$"
+                }
+              ]
+            }
+          }
+        },
+        "method": "GET",
+        "path": "/admin/snapshots/list"
+      },
+      "response": {
+        "body": {
+          "snapshots": [
+            {
+              "event_seq_boundary": 1,
+              "projection_version": 1,
+              "snapshot_at": "2026-04-23T00:00:00Z",
+              "snapshot_id": "11111111-2222-3333-4444-555555555555",
+              "status": "valid"
+            }
+          ]
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "matchingRules": {
+          "body": {
+            "$.snapshots": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type",
+                  "min": 1
+                }
+              ]
+            },
+            "$.snapshots[*].event_seq_boundary": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.snapshots[*].projection_version": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.snapshots[*].snapshot_at": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.snapshots[*].snapshot_id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$"
+                }
+              ]
+            },
+            "$.snapshots[*].status": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      }
+    },
+    {
+      "description": "an authenticated sovereign admin storage stats query from alt-backend",
+      "providerStates": [
+        {
+          "name": "storage stats are available"
+        }
+      ],
+      "request": {
+        "headers": {
+          "Authorization": "Bearer test-sovereign-admin-token"
+        },
+        "matchingRules": {
+          "header": {
+            "Authorization": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^Bearer .+$"
+                }
+              ]
+            }
+          }
+        },
+        "method": "GET",
+        "path": "/admin/storage/stats"
+      },
+      "response": {
+        "body": {
+          "tables": [
+            {
+              "is_partitioned": true,
+              "name": "knowledge_events",
+              "row_count": 1,
+              "total_bytes": 131072,
+              "total_size": "128 kB"
+            }
+          ]
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "matchingRules": {
+          "body": {
+            "$.tables": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type",
+                  "min": 1
+                }
+              ]
+            },
+            "$.tables[*].is_partitioned": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.tables[*].name": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.tables[*].row_count": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.tables[*].total_bytes": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.tables[*].total_size": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      }
     }
   ],
   "metadata": {

@@ -142,7 +142,6 @@ def _validate_kisage_binary(
         str(pathlib.Path.home() / ".local" / "bin" / "kisage"),
         "/usr/local/bin/kisage",
         "/usr/bin/kisage",
-        "/tmp/kisage",  # noqa: S108 — fixed trusted binary install fallback path pinned by tests/test-kisage-env.py
     ):
         if known:
             p = pathlib.Path(known)
@@ -189,7 +188,6 @@ def _validate_lkal_binary(candidate: str | None = None) -> str:
         str(pathlib.Path.home() / ".local" / "bin" / "lkal"),
         "/usr/local/bin/lkal",
         "/usr/bin/lkal",
-        "/tmp/lkal",  # noqa: S108 — fixed trusted binary install fallback path pinned by tests/test-kisage-env.py
     ):
         if known:
             p = pathlib.Path(known)
@@ -206,7 +204,6 @@ def _validate_lkal_binary(candidate: str | None = None) -> str:
             str(pathlib.Path.home() / ".local" / "bin" / "lkal"),
             "/usr/local/bin/lkal",
             "/usr/bin/lkal",
-            "/tmp/lkal",  # noqa: S108 — fixed trusted binary install fallback path pinned by tests/test-kisage-env.py
         ):
             if fallback and pathlib.Path(fallback).is_file():
                 chosen = fallback

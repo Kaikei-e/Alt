@@ -23,6 +23,7 @@ func TestConfigurationIntegration(t *testing.T) {
 		"INOREADER_CLIENT_ID":               "production_client_id",
 		"INOREADER_CLIENT_SECRET":           "production_client_secret",
 		"INOREADER_REFRESH_TOKEN":           "production_refresh_token",
+		"AUTH_TOKEN_MANAGER_URL":            "http://auth-token-manager:9201",
 		"INTERNAL_AUTH_TOKEN":               "production_internal_auth_token",
 		"HTTP_CLIENT_TIMEOUT":               "90s",
 		"RETRY_MAX_RETRIES":                 "5",
@@ -175,7 +176,8 @@ func TestConfigurationValidationEdgeCases(t *testing.T) {
 				Proxy: config.ProxyConfig{
 					HTTPSProxy: "http://proxy:8081",
 				},
-				InternalAuthToken: "test_internal_auth_token",
+				AuthTokenManagerURL: "http://auth-token-manager:9201",
+				InternalAuthToken:   "test_internal_auth_token",
 			}
 
 			// Apply modification

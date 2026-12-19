@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -168,6 +169,27 @@ func newOAuth2ClientWithConfig(clientID, clientSecret, baseURL string, logger *s
 	return client
 }
 
+const (
+	maxOAuthErrorReadBytes = 4096
+	maxOAuthErrorLogBytes  = 256
+)
+
+var (
+	oauthBearerPattern = regexp.MustCompile(`(?i)(bearer\s+)[A-Za-z0-9._~+/=-]+`)
+	oauthSecretPattern = regexp.MustCompile(`(?i)((?:access_token|refresh_token|client_secret|id_token|token|secret|authorization)["']?\s*[:=]\s*(?:bearer\s+)?["']?)[^\s"',}&]+`)
+)
+
+// sanitizeOAuthErrorBody redacts common secret/token patterns before capping the
+// logged snippet so credentials echoed by an upstream error response cannot leak.
+func sanitizeOAuthErrorBody(body []byte) string {
+	sanitized := oauthBearerPattern.ReplaceAllString(string(body), "${1}[REDACTED]")
+	sanitized = oauthSecretPattern.ReplaceAllString(sanitized, "${1}[REDACTED]")
+	if len(sanitized) > maxOAuthErrorLogBytes {
+		return sanitized[:maxOAuthErrorLogBytes]
+	}
+	return sanitized
+}
+
 // RefreshToken exchanges a refresh token for a new access token
 func (c *OAuth2Client) RefreshToken(ctx context.Context, refreshToken string) (*models.InoreaderTokenResponse, error) {
 	// Try with primary client first
@@ -250,57 +272,50 @@ func (c *OAuth2Client) attemptRefreshToken(ctx context.Context, refreshToken str
 
 	// Check for HTTP errors FIRST before parsing JSON
 	if resp.StatusCode != http.StatusOK {
-		// Read error response for debugging and specific error handling
-		body, _ := io.ReadAll(resp.Body)
-		bodyStr := string(body)
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxOAuthErrorReadBytes))
+		if readErr != nil {
+			c.logger.Warn("Failed to read OAuth2 error response body",
+				"status_code", resp.StatusCode,
+				"error", readErr)
+		}
 
-		// Log detailed error information
 		c.logger.Error("OAuth2 refresh token failed",
 			"status_code", resp.StatusCode,
-			"response_body", bodyStr,
+			"response_body", sanitizeOAuthErrorBody(body),
 			"content_type", resp.Header.Get("Content-Type"))
 
-		// Handle specific error cases
+		// Handle specific error cases without echoing raw upstream bodies or descriptions.
 		switch resp.StatusCode {
 		case http.StatusUnauthorized:
-			// 401 - Invalid refresh token or client credentials
 			var oauthErr OAuth2ErrorResponse
-			if err := json.Unmarshal(body, &oauthErr); err == nil {
-				if oauthErr.Error == "invalid_grant" {
-					c.logger.Error("Refresh token is invalid or expired", "oauth2_error", oauthErr.Error, "description", oauthErr.ErrorDescription)
-					return nil, ErrInvalidRefreshToken
-				}
+			if err := json.Unmarshal(body, &oauthErr); err == nil && oauthErr.Error == "invalid_grant" {
+				c.logger.Error("Refresh token is invalid or expired", "oauth2_error", oauthErr.Error)
+				return nil, ErrInvalidRefreshToken
 			}
-			return nil, fmt.Errorf("%w: %s", ErrInvalidRefreshToken, bodyStr)
+			return nil, fmt.Errorf("%w: HTTP %d", ErrInvalidRefreshToken, resp.StatusCode)
 
 		case http.StatusForbidden:
-			// 403 - Token may have been revoked
 			c.logger.Error("Refresh token may have been revoked")
-			return nil, fmt.Errorf("%w: %s", ErrTokenRevoked, bodyStr)
+			return nil, fmt.Errorf("%w: HTTP %d", ErrTokenRevoked, resp.StatusCode)
 
 		case http.StatusTooManyRequests:
-			// 429 - Rate limited
 			retryAfter := resp.Header.Get("Retry-After")
 			c.logger.Warn("OAuth2 API rate limited", "retry_after", retryAfter)
 			return nil, fmt.Errorf("%w: retry after %s", ErrRateLimited, retryAfter)
 
 		case http.StatusBadRequest:
-			// 400 - Invalid request parameters
 			var oauthErr OAuth2ErrorResponse
 			if err := json.Unmarshal(body, &oauthErr); err == nil {
-				c.logger.Error("Invalid OAuth2 request", "oauth2_error", oauthErr.Error, "description", oauthErr.ErrorDescription)
-				return nil, fmt.Errorf("%w: %s", ErrInvalidGrant, oauthErr.ErrorDescription)
+				c.logger.Error("Invalid OAuth2 request", "oauth2_error", oauthErr.Error)
 			}
-			return nil, fmt.Errorf("%w: %s", ErrInvalidGrant, bodyStr)
+			return nil, fmt.Errorf("%w: HTTP %d", ErrInvalidGrant, resp.StatusCode)
 
 		case http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
-			// 5xx - Temporary server failures
 			c.logger.Warn("OAuth2 server temporary failure", "status_code", resp.StatusCode)
 			return nil, fmt.Errorf("%w: HTTP %d", ErrTemporaryFailure, resp.StatusCode)
 
 		default:
-			// Other errors
-			return nil, fmt.Errorf("OAuth2 refresh token failed with status %d: %s", resp.StatusCode, bodyStr)
+			return nil, fmt.Errorf("OAuth2 refresh token failed with status %d", resp.StatusCode)
 		}
 	}
 

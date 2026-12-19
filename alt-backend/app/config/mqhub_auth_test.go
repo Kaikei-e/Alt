@@ -56,7 +56,7 @@ func TestMQHubAuth_EnabledRequiresToken(t *testing.T) {
 		t.Setenv("BACKEND_TOKEN_VERIFY_KEY_FILE", verifyKeyFile)
 		cfg := &Config{
 			AppEnv:        "development",
-			Sovereign:     SovereignConfig{URL: "http://sovereign:9500"},
+			Sovereign:     SovereignConfig{URL: "http://sovereign:9500", AdminAuth: "disabled"},
 			SearchIndexer: SearchIndexerConfig{ConnectURL: "https://search-indexer:9443"},
 			Rag: RAGConfig{
 				OrchestratorURL:        "http://rag:8000",

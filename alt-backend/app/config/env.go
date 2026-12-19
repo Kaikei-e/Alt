@@ -49,7 +49,8 @@ func loadStruct(v reflect.Value) error {
 		envFileTag := envTag + "_FILE"
 		fileValue := os.Getenv(envFileTag)
 		var value string
-		if fileValue != "" {
+		// Defer the sovereign admin token *_FILE read to its dedicated validator.
+		if fileValue != "" && envFileTag != "SOVEREIGN_ADMIN_TOKEN_FILE" {
 			// Path comes from a trusted env var (Docker Secrets pattern:
 			// *_FILE injects operator-controlled paths, never user input).
 			content, err := os.ReadFile(filepath.Clean(fileValue)) //#nosec G304,G703 -- path is operator-supplied via *_FILE env var (Docker Secrets)
