@@ -33,7 +33,6 @@ import (
 
 	sovereignv1 "alt/gen/proto/services/sovereign/v1"
 	"alt/gen/proto/services/sovereign/v1/sovereignv1connect"
-	"alt/shared/driver/sovereign_client"
 )
 
 const pactDir = "../../../../../pacts"
@@ -54,14 +53,12 @@ func newSovereignClient(config consumer.MockServerConfig) sovereignv1connect.Kno
 		http.DefaultClient,
 		fmt.Sprintf("http://%s:%d", config.Host, config.Port),
 		connect.WithProtoJSON(),
-		connect.WithInterceptors(sovereign_client.NewClientAuthInterceptor("test-sovereign-event-token")),
 	)
 }
 
 func sovereignHeaders() matchers.MapMatcher {
 	return matchers.MapMatcher{
-		"Content-Type":  matchers.String("application/json"),
-		"Authorization": matchers.Regex("Bearer test-sovereign-event-token", `^Bearer .+$`),
+		"Content-Type": matchers.String("application/json"),
 	}
 }
 

@@ -448,29 +448,9 @@ func NewApplicationComponents(cfg *config.Config, pool *pgxpool.Pool, log *slog.
 		if sovereignURL == "" {
 			panic("RAG_ORCHESTRATOR_KNOWLEDGE_EVENT_EMIT=true but RAG_ORCHESTRATOR_KNOWLEDGE_SOVEREIGN_URL is empty")
 		}
-		tokenFile := cfg.SovereignEventTokenFile
-		if tokenFile == "" {
-			tokenFile = os.Getenv("SOVEREIGN_EVENT_TOKEN_FILE")
-		}
-		authMode := cfg.SovereignEventAuth
-		if authMode == "" {
-			authMode = os.Getenv("SOVEREIGN_EVENT_AUTH")
-		}
-		token, err := sovereign_client.LoadSovereignEventToken(tokenFile, authMode)
-		if err != nil {
-			panic("knowledge-sovereign caller authentication failed: " + err.Error())
-		}
-		var opts []sovereign_client.Option
-		if token != "" {
-			opts = append(opts, sovereign_client.WithToken(token))
-			log.Info("knowledge-sovereign caller authentication enabled", "binary", "rag-orchestrator")
-		} else {
-			log.Warn("knowledge-sovereign caller authentication disabled", "binary", "rag-orchestrator",
-				"reason", "SOVEREIGN_EVENT_AUTH=disabled")
-		}
 		sovereignHTTPClient := httpclient.NewPooledClient(10 * time.Second)
 		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(sovereignURL)), "https://") {
-			sovereignHTTPClient, err = httpclient.NewPeerMTLSClient(httpclient.PeerMTLSConfig{
+			mtlsClient, err := httpclient.NewPeerMTLSClient(httpclient.PeerMTLSConfig{
 				CertFile: os.Getenv("MTLS_CERT_FILE"),
 				KeyFile:  os.Getenv("MTLS_KEY_FILE"),
 				CAFile:   os.Getenv("MTLS_CA_FILE"),
@@ -478,12 +458,12 @@ func NewApplicationComponents(cfg *config.Config, pool *pgxpool.Pool, log *slog.
 			if err != nil {
 				panic("knowledge-sovereign URL is https but mTLS client construction failed: " + err.Error())
 			}
+			sovereignHTTPClient = mtlsClient
 			log.Info("knowledge-sovereign mTLS enabled", "url", sovereignURL)
 		}
 		eventEmitter = sovereign_client.NewAppendEventClient(
 			sovereignURL,
 			sovereignHTTPClient,
-			opts...,
 		)
 		log.Info("knowledge-sovereign event emitter enabled",
 			"url", sovereignURL)

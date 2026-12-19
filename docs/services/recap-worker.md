@@ -355,9 +355,8 @@ Configuration is handled via `src/config.rs` (env vars) and dynamic DB overrides
 
 #### Knowledge Sovereign Event Emit
 *   `RECAP_KNOWLEDGE_EMIT`: Emits `recap.topic_snapshotted.v1` into `knowledge-sovereign` upon reaching the persist stage (default: enabled in Compose). Emits under **warn-and-continue** semantics ([[000905]]) so failure to notify does not fail the recap job.
-*   `RECAP_KNOWLEDGE_SOVEREIGN_URL`: Endpoint for event emission (`https://knowledge-sovereign:9443`, mTLS).
+*   `RECAP_KNOWLEDGE_SOVEREIGN_URL`: Endpoint for event emission (`https://knowledge-sovereign:9443`, mTLS peer identity; no caller Bearer token).
 *   `RECAP_KNOWLEDGE_OWNER_USER_ID` / `RECAP_KNOWLEDGE_OWNER_TENANT_ID`: User/tenant identification for event owner.
-*   `RECAP_KNOWLEDGE_SOVEREIGN_TOKEN_FILE`: Bearer token path (`/run/secrets/sovereign_event_token`).
 
 #### Classification Queue
 *   `CLASSIFICATION_QUEUE_CONCURRENCY`: Number of concurrent classification workers (default: 8).

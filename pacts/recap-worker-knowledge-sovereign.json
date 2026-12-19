@@ -12,26 +12,14 @@
         "method": "POST",
         "path": "/services.sovereign.v1.KnowledgeSovereignService/ListReadingSourcesInWindow",
         "headers": {
-          "Authorization": "Bearer test-sovereign-event-token",
           "content-type": "application/json"
         },
         "body": {
+          "userId": "44444444-4444-4444-4444-444444444444",
           "from": "2026-11-01T00:00:00+00:00",
-          "to": "2026-11-19T00:00:00+00:00",
-          "userId": "44444444-4444-4444-4444-444444444444"
+          "to": "2026-11-19T00:00:00+00:00"
         },
         "matchingRules": {
-          "header": {
-            "Authorization": {
-              "combine": "AND",
-              "matchers": [
-                {
-                  "match": "regex",
-                  "regex": "^Bearer .+$"
-                }
-              ]
-            }
-          },
           "body": {
             "$.to": {
               "combine": "AND",
@@ -41,7 +29,7 @@
                 }
               ]
             },
-            "$.userId": {
+            "$.from": {
               "combine": "AND",
               "matchers": [
                 {
@@ -49,7 +37,7 @@
                 }
               ]
             },
-            "$.from": {
+            "$.userId": {
               "combine": "AND",
               "matchers": [
                 {
@@ -68,32 +56,15 @@
         "body": {
           "entries": [
             {
-              "firstReadAt": "2026-11-18T12:00:00+00:00",
               "articleId": "55555555-5555-5555-5555-555555555555",
-              "readRuleVersion": 1
+              "readRuleVersion": 1,
+              "firstReadAt": "2026-11-18T12:00:00+00:00"
             }
           ]
         },
         "matchingRules": {
           "body": {
             "$.entries[*].readRuleVersion": {
-              "combine": "AND",
-              "matchers": [
-                {
-                  "match": "type"
-                }
-              ]
-            },
-            "$.entries": {
-              "combine": "AND",
-              "matchers": [
-                {
-                  "match": "type",
-                  "min": 1
-                }
-              ]
-            },
-            "$.entries[*].articleId": {
               "combine": "AND",
               "matchers": [
                 {
@@ -116,6 +87,23 @@
                   "match": "type"
                 }
               ]
+            },
+            "$.entries[*].articleId": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.entries": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type",
+                  "min": 1
+                }
+              ]
             }
           }
         }
@@ -132,60 +120,26 @@
         "method": "POST",
         "path": "/services.sovereign.v1.KnowledgeSovereignService/AppendKnowledgeEvent",
         "headers": {
-          "Authorization": "Bearer test-sovereign-event-token",
           "content-type": "application/json"
         },
         "body": {
           "event": {
-            "actorId": "themes",
-            "aggregateType": "reading_theme",
-            "tenantId": "11111111-1111-1111-1111-111111111111",
+            "eventType": "reading.theme_version_created.v1",
+            "actorType": "service:recap-worker",
             "userId": "44444444-4444-4444-4444-444444444444",
+            "eventId": "00000000-0000-0000-0000-000000000000",
+            "aggregateType": "reading_theme",
+            "aggregateId": "66666666-6666-6666-6666-666666666666",
+            "dedupeKey": "reading.theme_version_created:66666666-6666-6666-6666-666666666666:2",
             "occurredAt": "2026-11-18T02:00:00+00:00",
             "payload": "eyJ0aGVtZV9pZCI6IjY2NjY2NjY2LTY2NjYtNjY2Ni02NjY2LTY2NjY2NjY2NjY2NiIsInZlcnNpb24iOjIsInRpdGxlIjoiUnVzdCBDb21waWxlciBBZHZhbmNlcyIsIm1lbWJlcl9hcnRpY2xlX2lkcyI6WyI3Nzc3Nzc3Ny03Nzc3LTc3NzctNzc3Ny03Nzc3Nzc3Nzc3NzEiLCI3Nzc3Nzc3Ny03Nzc3LTc3NzctNzc3Ny03Nzc3Nzc3Nzc3NzIiXSwiYXJ0aWNsZV9jb3VudCI6MiwiY3JlYXRlZF9hdCI6IjIwMjYtMTEtMThUMDI6MDA6MDArMDA6MDAifQ==",
-            "actorType": "service:recap-worker",
-            "aggregateId": "66666666-6666-6666-6666-666666666666",
-            "eventId": "00000000-0000-0000-0000-000000000000",
-            "eventType": "reading.theme_version_created.v1",
-            "dedupeKey": "reading.theme_version_created:66666666-6666-6666-6666-666666666666:2"
+            "tenantId": "11111111-1111-1111-1111-111111111111",
+            "actorId": "themes"
           }
         },
         "matchingRules": {
           "body": {
-            "$.event.eventId": {
-              "combine": "AND",
-              "matchers": [
-                {
-                  "match": "regex",
-                  "regex": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
-                }
-              ]
-            },
             "$.event.actorType": {
-              "combine": "AND",
-              "matchers": [
-                {
-                  "match": "type"
-                }
-              ]
-            },
-            "$.event.eventType": {
-              "combine": "AND",
-              "matchers": [
-                {
-                  "match": "type"
-                }
-              ]
-            },
-            "$.event.aggregateType": {
-              "combine": "AND",
-              "matchers": [
-                {
-                  "match": "type"
-                }
-              ]
-            },
-            "$.event.tenantId": {
               "combine": "AND",
               "matchers": [
                 {
@@ -201,7 +155,7 @@
                 }
               ]
             },
-            "$.event.payload": {
+            "$.event.tenantId": {
               "combine": "AND",
               "matchers": [
                 {
@@ -209,15 +163,7 @@
                 }
               ]
             },
-            "$.event.occurredAt": {
-              "combine": "AND",
-              "matchers": [
-                {
-                  "match": "type"
-                }
-              ]
-            },
-            "$.event.aggregateId": {
+            "$.event.eventType": {
               "combine": "AND",
               "matchers": [
                 {
@@ -233,6 +179,22 @@
                 }
               ]
             },
+            "$.event.payload": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.event.aggregateType": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
             "$.event.dedupeKey": {
               "combine": "AND",
               "matchers": [
@@ -240,15 +202,29 @@
                   "match": "type"
                 }
               ]
-            }
-          },
-          "header": {
-            "Authorization": {
+            },
+            "$.event.aggregateId": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.event.eventId": {
               "combine": "AND",
               "matchers": [
                 {
                   "match": "regex",
-                  "regex": "^Bearer .+$"
+                  "regex": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+                }
+              ]
+            },
+            "$.event.occurredAt": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
                 }
               ]
             }
@@ -288,26 +264,33 @@
         "method": "POST",
         "path": "/services.sovereign.v1.KnowledgeSovereignService/AppendKnowledgeEvent",
         "headers": {
-          "Authorization": "Bearer test-sovereign-event-token",
           "content-type": "application/json"
         },
         "body": {
           "event": {
             "aggregateId": "recap-topic-snapshot:44444444-4444-4444-4444-444444444444:2026-04-26T00:00:00+00:00",
             "payload": "eyJyZWNhcF90b3BpY19zbmFwc2hvdF9pZCI6IjAxOTM5MDAxLWFhYWEtNzAwMC04MDAwLTAwMDAwMDAwMDAwMSIsInRvcF90ZXJtcyI6WyJhaSIsImxsbSJdLCJjbHVzdGVyX2lkIjo3LCJzbmFwc2hvdF93aW5kb3dfc3RhcnQiOiIyMDI2LTA0LTI2VDAwOjAwOjAwKzAwOjAwIiwic25hcHNob3Rfd2luZG93X2VuZCI6IjIwMjYtMDQtMjZUMDE6MDA6MDArMDA6MDAifQ==",
-            "userId": "44444444-4444-4444-4444-444444444444",
-            "actorType": "service:recap-worker",
-            "occurredAt": "2026-04-26T01:00:00+00:00",
+            "dedupeKey": "recap.topic_snapshotted.v1:44444444-4444-4444-4444-444444444444:01939001-aaaa-7000-8000-000000000001",
             "eventId": "00000000-0000-0000-0000-000000000000",
-            "tenantId": "11111111-1111-1111-1111-111111111111",
-            "aggregateType": "knowledge_loop_session",
+            "userId": "44444444-4444-4444-4444-444444444444",
             "actorId": "persist-stage",
             "eventType": "recap.topic_snapshotted.v1",
-            "dedupeKey": "recap.topic_snapshotted.v1:44444444-4444-4444-4444-444444444444:01939001-aaaa-7000-8000-000000000001"
+            "tenantId": "11111111-1111-1111-1111-111111111111",
+            "aggregateType": "knowledge_loop_session",
+            "occurredAt": "2026-04-26T01:00:00+00:00",
+            "actorType": "service:recap-worker"
           }
         },
         "matchingRules": {
           "body": {
+            "$.event.eventType": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
             "$.event.occurredAt": {
               "combine": "AND",
               "matchers": [
@@ -316,23 +299,7 @@
                 }
               ]
             },
-            "$.event.aggregateId": {
-              "combine": "AND",
-              "matchers": [
-                {
-                  "match": "type"
-                }
-              ]
-            },
-            "$.event.actorType": {
-              "combine": "AND",
-              "matchers": [
-                {
-                  "match": "type"
-                }
-              ]
-            },
-            "$.event.actorId": {
+            "$.event.dedupeKey": {
               "combine": "AND",
               "matchers": [
                 {
@@ -348,7 +315,7 @@
                 }
               ]
             },
-            "$.event.eventType": {
+            "$.event.tenantId": {
               "combine": "AND",
               "matchers": [
                 {
@@ -364,7 +331,7 @@
                 }
               ]
             },
-            "$.event.tenantId": {
+            "$.event.actorId": {
               "combine": "AND",
               "matchers": [
                 {
@@ -381,14 +348,6 @@
                 }
               ]
             },
-            "$.event.dedupeKey": {
-              "combine": "AND",
-              "matchers": [
-                {
-                  "match": "type"
-                }
-              ]
-            },
             "$.event.aggregateType": {
               "combine": "AND",
               "matchers": [
@@ -396,15 +355,20 @@
                   "match": "type"
                 }
               ]
-            }
-          },
-          "header": {
-            "Authorization": {
+            },
+            "$.event.actorType": {
               "combine": "AND",
               "matchers": [
                 {
-                  "match": "regex",
-                  "regex": "^Bearer .+$"
+                  "match": "type"
+                }
+              ]
+            },
+            "$.event.aggregateId": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
                 }
               ]
             }
@@ -441,9 +405,9 @@
   ],
   "metadata": {
     "pactRust": {
-      "consumer": "1.4.11",
-      "mockserver": "2.2.6",
-      "models": "1.3.17"
+      "consumer": "1.4.12",
+      "mockserver": "2.2.7",
+      "models": "1.3.18"
     },
     "pactSpecification": {
       "version": "3.0.0"

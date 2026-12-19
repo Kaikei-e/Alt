@@ -4,6 +4,7 @@ import (
 	"alt/config"
 	"bytes"
 	"log/slog"
+	"reflect"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -15,12 +16,8 @@ import (
 // client, and must fail fast in production instead of starting in limp mode
 // with every Knowledge Home mutation silently no-op'ing.
 func TestLogSovereignWiringState(t *testing.T) {
-	t.Run("enabled when SOVEREIGN_URL is set with event auth enabled", func(t *testing.T) {
-		assert.True(t, LogSovereignWiringState("alt-backend", "http://knowledge-sovereign:9500", "development", true))
-	})
-
-	t.Run("enabled when SOVEREIGN_URL is set with event auth disabled", func(t *testing.T) {
-		assert.True(t, LogSovereignWiringState("alt-backend", "http://knowledge-sovereign:9500", "development", false))
+	t.Run("enabled when SOVEREIGN_URL is set", func(t *testing.T) {
+		assert.True(t, LogSovereignWiringState("alt-backend", "https://knowledge-sovereign:9443", "development"))
 	})
 
 	t.Run("disabled when SOVEREIGN_URL=disabled outside production", func(t *testing.T) {
@@ -29,50 +26,33 @@ func TestLogSovereignWiringState(t *testing.T) {
 		slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
 		t.Cleanup(func() { slog.SetDefault(prev) })
 
-		assert.False(t, LogSovereignWiringState("alt-backend", "disabled", "development", false))
+		assert.False(t, LogSovereignWiringState("alt-backend", "disabled", "development"))
 		assert.Contains(t, buf.String(), "SOVEREIGN_URL=disabled (explicit opt-out)")
 	})
 
 	t.Run("disabled but non-fatal outside production", func(t *testing.T) {
-		assert.False(t, LogSovereignWiringState("alt-backend", "", "development", false))
-		assert.False(t, LogSovereignWiringState("alt-backend", "", "", false))
+		assert.False(t, LogSovereignWiringState("alt-backend", "", "development"))
+		assert.False(t, LogSovereignWiringState("alt-backend", "", ""))
 	})
 
 	t.Run("panics when unset or disabled in production", func(t *testing.T) {
 		assert.Panics(t, func() {
-			LogSovereignWiringState("alt-backend", "", "production", false)
+			LogSovereignWiringState("alt-backend", "", "production")
 		})
 		assert.Panics(t, func() {
-			LogSovereignWiringState("alt-backend", "disabled", "production", false)
+			LogSovereignWiringState("alt-backend", "disabled", "production")
 		})
 	})
 }
 
 func TestNewKnowledgeModule_OperatorWiring(t *testing.T) {
-	t.Run("panics when SOVEREIGN_URL is set but operator token is missing", func(t *testing.T) {
-		t.Setenv("SOVEREIGN_URL", "http://knowledge-sovereign:9500")
+	t.Run("builds single sovereign client without operator token or separate operator client field", func(t *testing.T) {
 		t.Setenv("SOVEREIGN_OPERATOR_TOKEN_FILE", "")
 		t.Setenv("SOVEREIGN_OPERATOR_TOKEN", "")
 
 		cfg := &config.Config{
 			Sovereign: config.SovereignConfig{
 				URL: "http://knowledge-sovereign:9500",
-			},
-		}
-		infra := &InfraModule{Config: cfg}
-		article := &ArticleModule{}
-
-		assert.Panics(t, func() {
-			newKnowledgeModule(infra, article)
-		})
-	})
-
-	t.Run("wires distinct operator client when operator token is provided", func(t *testing.T) {
-		t.Setenv("SOVEREIGN_OPERATOR_TOKEN", "valid-operator-token-long-enough-12345")
-		cfg := &config.Config{
-			Sovereign: config.SovereignConfig{
-				URL:        "http://knowledge-sovereign:9500",
-				EventToken: "valid-backend-token-long-enough-123456",
 			},
 			ReadingQueue: config.ReadingQueueConfig{
 				Cap:      7,
@@ -84,23 +64,22 @@ func TestNewKnowledgeModule_OperatorWiring(t *testing.T) {
 		article := &ArticleModule{}
 
 		km := newKnowledgeModule(infra, article)
-		assert.NotNil(t, km)
+		require.NotNil(t, km)
 		assert.True(t, km.SovereignClient.Enabled())
-		assert.True(t, km.SovereignOperatorClient.Enabled())
-		assert.NotSame(t, km.SovereignClient, km.SovereignOperatorClient)
+		_, hasOperatorField := reflect.TypeOf(*km).FieldByName("SovereignOperatorClient")
+		assert.False(t, hasOperatorField, "KnowledgeModule must collapse SovereignOperatorClient into SovereignClient")
 	})
 }
 
 func TestNewKnowledgeModule_ReadingConnectionsWiring(t *testing.T) {
 	newCfg := func(rc config.ReadingConnectionsConfig) *config.Config {
 		return &config.Config{
-			Sovereign:          config.SovereignConfig{URL: "http://knowledge-sovereign:9500", EventToken: "valid-backend-token-long-enough-123456"},
+			Sovereign:          config.SovereignConfig{URL: "http://knowledge-sovereign:9500"},
 			ReadingQueue:       config.ReadingQueueConfig{Cap: 7, TTLHours: 48},
 			Rag:                config.RAGConfig{OrchestratorURL: "http://rag-orchestrator:9010"},
 			ReadingConnections: rc,
 		}
 	}
-	t.Setenv("SOVEREIGN_OPERATOR_TOKEN", "valid-operator-token-long-enough-12345")
 
 	t.Run("enabled wires connection usecases and logs the decision", func(t *testing.T) {
 		var buf bytes.Buffer

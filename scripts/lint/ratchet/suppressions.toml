@@ -13,7 +13,7 @@ python_nosec = 30
 
 [targets."alt-backend/app"]
 go_nolint = 13
-go_nosec = 48
+go_nosec = 47
 
 [targets."alt-backend/sidecar-proxy"]
 go_nosec = 6
@@ -80,7 +80,7 @@ go_nosec = 4
 
 [targets.rag-orchestrator]
 go_nolint = 7
-go_nosec = 41
+go_nosec = 40
 
 [targets."rask-log-aggregator/app"]
 rust_allow = 6

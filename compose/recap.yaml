@@ -189,8 +189,6 @@ services:
       - RECAP_KNOWLEDGE_SOVEREIGN_URL=${RECAP_KNOWLEDGE_SOVEREIGN_URL:-https://knowledge-sovereign:9443}
       - RECAP_KNOWLEDGE_OWNER_USER_ID=${RECAP_KNOWLEDGE_OWNER_USER_ID:-}
       - RECAP_KNOWLEDGE_OWNER_TENANT_ID=${RECAP_KNOWLEDGE_OWNER_TENANT_ID:-}
-      - RECAP_KNOWLEDGE_SOVEREIGN_TOKEN_FILE=/run/secrets/sovereign_recap_token
-      - RECAP_KNOWLEDGE_SOVEREIGN_AUTH=${RECAP_KNOWLEDGE_SOVEREIGN_AUTH:-}
       # Bearer guard for /admin/jobs/retry, /admin/genre-learning and this
       # process's own calls into recap-subworker's /admin/* + /v1/runs — the
       # same secret is mounted into recap-subworker as ADMIN_TOKEN_FILE.
@@ -212,7 +210,6 @@ services:
     secrets:
       - recap_db_password
       - hugging_face_token
-      - sovereign_recap_token
       - pki-agent-recap-worker-jwk
       - recap_admin_token
       - rask_ingest_token

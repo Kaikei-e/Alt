@@ -116,7 +116,14 @@ func TestLoadOperatorListenAddr(t *testing.T) {
 
 // operatorAuthEnvKeys are reset before every case so a value leaked from a
 // neighbouring test cannot decide a fail-fast assertion.
-var operatorAuthEnvKeys = []string{"OPERATOR_AUTH", "OPERATOR_TOKEN_FILE", "OPERATOR_TOKEN"}
+var operatorAuthEnvKeys = []string{
+	"OPERATOR_AUTH",
+	"OPERATOR_TOKEN_FILE",
+	"OPERATOR_TOKEN",
+	"SOVEREIGN_URL",
+	"SOVEREIGN_OPERATOR_TOKEN",
+	"SOVEREIGN_OPERATOR_TOKEN_FILE",
+}
 
 func applyOperatorAuthEnv(t *testing.T, envVars map[string]string) {
 	t.Helper()
@@ -165,6 +172,22 @@ func TestLoadOperatorAuth(t *testing.T) {
 		{
 			name:        "OPERATOR_AUTH=disabled is case-insensitive",
 			envVars:     map[string]string{"OPERATOR_AUTH": "Disabled"},
+			wantToken:   "",
+			wantEnabled: false,
+		},
+		{
+			name:        "OPERATOR_AUTH=disabled refused when SOVEREIGN_URL is enabled",
+			envVars:     map[string]string{"OPERATOR_AUTH": "disabled", "SOVEREIGN_URL": "https://knowledge-sovereign:9443"},
+			wantErr:     true,
+			errContains: "SOVEREIGN_URL",
+		},
+		{
+			name: "OPERATOR_AUTH=disabled accepted when SOVEREIGN_URL=disabled even if retired operator token env is set",
+			envVars: map[string]string{
+				"OPERATOR_AUTH":                 "disabled",
+				"SOVEREIGN_URL":                 "disabled",
+				"SOVEREIGN_OPERATOR_TOKEN_FILE": "/nonexistent/retired_token",
+			},
 			wantToken:   "",
 			wantEnabled: false,
 		},
