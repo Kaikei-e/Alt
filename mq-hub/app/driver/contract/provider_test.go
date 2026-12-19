@@ -231,6 +231,7 @@ func TestVerifySearchIndexerMqHubMessagePact(t *testing.T) {
 					"contentType": "application/json",
 				}, nil
 			},
+			// Kept until the updated search-indexer is deployed because DeployedOrReleased still verifies it.
 			"an IndexArticle event on alt:events:index": func(_ []models.ProviderState) (message.Body, message.Metadata, error) {
 				return eventToWireFormat(indexArticleEvent()), message.Metadata{
 					"contentType": "application/json",

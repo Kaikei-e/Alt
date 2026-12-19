@@ -257,13 +257,12 @@ func TestC03_StreamValidation_ZeroRedisWrites(t *testing.T) {
 		mockPort.AssertNotCalled(t, "GetStreamInfo")
 	})
 
-	t.Run("All 5 canonical public streams including DLQ are accepted", func(t *testing.T) {
+	t.Run("All 4 canonical public streams including DLQs are accepted", func(t *testing.T) {
 		canonicalStreams := []domain.StreamKey{
 			domain.StreamKeyArticles,
-			domain.StreamKeySummaries,
 			domain.StreamKeyTags,
-			domain.StreamKeyIndex,
 			domain.StreamKeyArticlesDLQ,
+			domain.StreamKeyTagsDLQ,
 		}
 
 		for _, s := range canonicalStreams {

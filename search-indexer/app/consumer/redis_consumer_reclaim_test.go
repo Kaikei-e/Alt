@@ -48,7 +48,7 @@ func seedStuckPendingMessage(t *testing.T, ctx context.Context, rdb *redis.Clien
 		Stream: reclaimTestStream,
 		Values: map[string]interface{}{
 			"event_id":   "evt-1",
-			"event_type": "IndexArticle",
+			"event_type": "ArticleCreated",
 			"source":     "test",
 			"payload":    `{"article_id":"abc"}`,
 		},
