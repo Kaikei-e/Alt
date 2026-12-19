@@ -49,7 +49,7 @@ func RestHandleFeedStats(container *di.ApplicationComponents, cfg *config.Config
 	return func(c *echo.Context) error {
 		ctx := c.Request().Context()
 		// Add caching headers for stats
-		c.Response().Header().Set("Cache-Control", fmt.Sprintf("public, max-age=%d", int(cfg.Cache.FeedCacheExpiry.Seconds())))
+		c.Response().Header().Set("Cache-Control", fmt.Sprintf("private, max-age=%d", int(cfg.Cache.FeedCacheExpiry.Seconds())))
 		c.Response().Header().Set("ETag", `"feeds-stats"`)
 
 		// Fetch feed amount
@@ -84,7 +84,7 @@ func RestHandleDetailedFeedStats(container *di.ApplicationComponents, cfg *confi
 	return func(c *echo.Context) error {
 		ctx := c.Request().Context()
 		// Add caching headers for stats
-		c.Response().Header().Set("Cache-Control", fmt.Sprintf("public, max-age=%d", int(cfg.Cache.FeedCacheExpiry.Seconds())))
+		c.Response().Header().Set("Cache-Control", fmt.Sprintf("private, max-age=%d", int(cfg.Cache.FeedCacheExpiry.Seconds())))
 		c.Response().Header().Set("ETag", `"feeds-stats-detailed"`)
 
 		var wg sync.WaitGroup
@@ -217,7 +217,7 @@ func RestHandleFetchFeedTags(container *di.ApplicationComponents) echo.HandlerFu
 		}
 
 		// Add caching headers (tags update infrequently)
-		c.Response().Header().Set("Cache-Control", "public, max-age=3600") // 1 hour
+		c.Response().Header().Set("Cache-Control", "private, max-age=3600") // 1 hour
 
 		logger.Logger.InfoContext(ctx, "Fetching feed tags", "feed_url", req.FeedURL, "cursor", cursor, "limit", limit)
 		tags, err := container.FetchFeedTagsUsecase.Execute(ctx, req.FeedURL, cursor, limit)
@@ -299,7 +299,7 @@ func RestHandleFetchFeedTagsByID(container *di.ApplicationComponents) echo.Handl
 		}
 
 		// Add caching headers (tags update infrequently)
-		c.Response().Header().Set("Cache-Control", "public, max-age=3600") // 1 hour
+		c.Response().Header().Set("Cache-Control", "private, max-age=3600") // 1 hour
 
 		logger.Logger.InfoContext(ctx, "Fetching feed tags by ID", "feedID", feedID, "cursor", cursor, "limit", limit)
 

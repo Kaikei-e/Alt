@@ -9,6 +9,7 @@ import {
   type InoreaderCredentials,
 } from "../domain/types.ts";
 import { logger } from "../infra/logger.ts";
+import { getSecretManagerMutex } from "../infra/async_mutex.ts";
 
 export class AuthorizeUsecase {
   constructor(
@@ -31,11 +32,13 @@ export class AuthorizeUsecase {
   }
 
   async exchangeCodeAndStore(code: string): Promise<void> {
-    logger.info("Exchanging authorization code for tokens");
+    await getSecretManagerMutex(this.secretManager).runExclusive(async () => {
+      logger.info("Exchanging authorization code for tokens");
 
-    const tokens = await this.tokenClient.exchangeCode(code);
-    await this.secretManager.updateTokenSecret(tokens);
+      const tokens = await this.tokenClient.exchangeCode(code);
+      await this.secretManager.updateTokenSecret(tokens);
 
-    logger.info("Authorization completed - tokens stored");
+      logger.info("Authorization completed - tokens stored");
+    });
   }
 }

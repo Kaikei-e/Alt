@@ -4,6 +4,7 @@ import (
 	"alt/scripts/altharness/internal/fsperm"
 	"bytes"
 	"context"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -176,6 +177,37 @@ func TestLauncherOlderMtimeRevertAndReadOnlySandbox(t *testing.T) {
 	stdout, stderr, code = runLauncher("GOCACHE="+filepath.Join(roDir, "gocache"), "TMPDIR="+roDir)
 	if code != 0 || strings.TrimSpace(stdout) != "ver-two-reverted" || stderr != "" {
 		t.Fatalf("prebuilt fresh binary failed in RO sandbox: code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+}
+
+func TestRepoTargetInvokesAffectedDoctor(t *testing.T) {
+	t.Setenv("ALT_LINT_FAKE_FREE_KB", "99999999")
+	repo := t.TempDir()
+
+	prevGate := gateRunner
+	prevDoc := affectedDoctor
+	t.Cleanup(func() {
+		RegisterGateRunner(prevGate)
+		RegisterAffectedDoctor(prevDoc)
+	})
+
+	RegisterGateRunner(func(ctx context.Context, r, target string, stdout, stderr io.Writer) int {
+		return 0
+	})
+
+	called := false
+	RegisterAffectedDoctor(func(ctx context.Context, r string, stdout, stderr io.Writer) int {
+		called = true
+		return 1
+	})
+
+	var out, errb bytes.Buffer
+	code := Run(context.Background(), repo, []string{"repo"}, &out, &errb)
+	if !called {
+		t.Fatal("expected repo lint target to invoke affected doctor")
+	}
+	if code != 1 {
+		t.Fatalf("expected repo lint target to fail closed when doctor fails, got code=%d", code)
 	}
 }
 

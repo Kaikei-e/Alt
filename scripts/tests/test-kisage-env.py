@@ -85,11 +85,10 @@ def find_kisage_bin() -> str:
         os.environ.get("KISAGE_BIN"),
         shutil.which("kisage"),
         str(pathlib.Path.home() / ".local" / "bin" / "kisage"),
-        "/tmp/kisage",  # noqa: S108 - test fixture value
     ):
         if candidate and pathlib.Path(candidate).is_file():
             return candidate
-    msg = "kisage binary not found in KISAGE_BIN, PATH, ~/.local/bin/kisage, or /tmp/kisage"
+    msg = "kisage binary not found in KISAGE_BIN, PATH, or ~/.local/bin/kisage"
     raise FileNotFoundError(msg)
 
 
@@ -98,11 +97,10 @@ def find_lkal_bin() -> str:
         os.environ.get("LKAL_BIN"),
         shutil.which("lkal"),
         str(pathlib.Path.home() / ".local" / "bin" / "lkal"),
-        "/tmp/lkal",  # noqa: S108 - test fixture value
     ):
         if candidate and pathlib.Path(candidate).is_file():
             return candidate
-    msg = "lkal binary not found in LKAL_BIN, PATH, ~/.local/bin/lkal, or /tmp/lkal"
+    msg = "lkal binary not found in LKAL_BIN, PATH, or ~/.local/bin/lkal"
     raise FileNotFoundError(msg)
 
 
@@ -1458,6 +1456,62 @@ def _check_binaries_and_presence() -> tuple[str, str] | None:
     return kisage_bin, lkal_bin
 
 
+def _check_no_tmp_binary_fallbacks(kisage_env: types.ModuleType) -> None:
+    tmp_kisage = "/tmp/" + "kisage"  # noqa: S108 - test fixture value
+    tmp_lkal = "/tmp/" + "lkal"  # noqa: S108 - test fixture value
+    fake_ver = subprocess.CompletedProcess(
+        args=[tmp_kisage, "--version"],
+        returncode=0,
+        stdout=f"kisage version {kisage_env.EXPECTED_KISAGE_VERSION}\n",
+        stderr="",
+    )
+
+    def only_tmp_is_file(self: pathlib.Path) -> bool:
+        return str(self) in {tmp_kisage, tmp_lkal}
+
+    def identity_resolve(self: pathlib.Path, strict: bool = False) -> pathlib.Path:
+        _ = strict
+        return self
+
+    with (
+        mock.patch.dict(os.environ, {}, clear=True),
+        mock.patch.object(kisage_env.shutil, "which", return_value=None),
+        mock.patch.object(pathlib.Path, "is_file", only_tmp_is_file),
+        mock.patch.object(pathlib.Path, "resolve", identity_resolve),
+        mock.patch.object(kisage_env.os, "access", return_value=True),
+        mock.patch.object(kisage_env.subprocess, "run", return_value=fake_ver),
+    ):
+        kisage_rejected = False
+        try:
+            kisage_env._validate_kisage_binary(tmp_kisage)
+        except ValueError:
+            kisage_rejected = True
+        check(
+            "_validate_kisage_binary rejects /tmp/kisage without ownership verification",
+            kisage_rejected,
+        )
+
+        lkal_explicit_rejected = False
+        try:
+            kisage_env._validate_lkal_binary(tmp_lkal)
+        except ValueError:
+            lkal_explicit_rejected = True
+        check(
+            "_validate_lkal_binary rejects /tmp/lkal without ownership verification",
+            lkal_explicit_rejected,
+        )
+
+        lkal_fallback_rejected = False
+        try:
+            kisage_env._validate_lkal_binary()
+        except ValueError:
+            lkal_fallback_rejected = True
+        check(
+            "_validate_lkal_binary does not fall back to /tmp/lkal when unset",
+            lkal_fallback_rejected,
+        )
+
+
 def _check_lkal_normalization_and_parser(kisage_env: types.ModuleType) -> None:
     sys.stdout.write(
         "2. Case 1: Official LKAL CLI JSON normalization, Quantity & fail-closed parser\n"
@@ -1492,6 +1546,9 @@ def _check_lkal_normalization_and_parser(kisage_env: types.ModuleType) -> None:
         )
     finally:
         untrusted_tmp_bin.unlink(missing_ok=True)
+
+    # /tmp/kisage and /tmp/lkal must not be trusted or used as fallbacks (world-writable sticky dir)
+    _check_no_tmp_binary_fallbacks(kisage_env)
 
     # Block vs labeled normalization + true Quantity literal normalization (7.50s -> "7.5s")
     block_lkal = (

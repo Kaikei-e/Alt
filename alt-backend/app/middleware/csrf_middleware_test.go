@@ -319,6 +319,24 @@ func TestIsCSRFProtectedEndpoint(t *testing.T) {
 			path:   "/security/csp-report",
 			want:   false,
 		},
+		{
+			name:   "POST /v1/dashboard/sovereign/snapshots/create should be exempt",
+			method: "POST",
+			path:   "/v1/dashboard/sovereign/snapshots/create",
+			want:   false,
+		},
+		{
+			name:   "POST /v1/dashboard/sovereign/retention/run should be exempt",
+			method: "POST",
+			path:   "/v1/dashboard/sovereign/retention/run",
+			want:   false,
+		},
+		{
+			name:   "POST /v1/dashboard/other should stay protected",
+			method: "POST",
+			path:   "/v1/dashboard/other",
+			want:   true,
+		},
 	}
 
 	for _, tt := range tests {

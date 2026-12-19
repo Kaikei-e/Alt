@@ -62,6 +62,7 @@ var validAltHarnessSubcommands = map[string]struct{}{
 	"harness-run":       {},
 	"agy-hook":          {},
 	"lint-changed":      {},
+	"comment-check":     {},
 	"gate":              {},
 	"preflight":         {},
 	"pytest-rand":       {},
@@ -81,22 +82,23 @@ var requiredLeadins = []string{
 }
 
 var (
-	badEnvVars      = []string{"CLAUDE_TOOL_INPUT", "CLAUDE_FILE_PATHS"}
-	repoScriptRefRE = regexp.MustCompile(`(?:\$CLAUDE_PROJECT_DIR|\$\{CLAUDE_PROJECT_DIR\}|\$\(git rev-parse --show-toplevel\))/([^\s'"]+)`)
-	sharedMarkerRE  = regexp.MustCompile(`^\s*<!--\s*shared:([A-Za-z0-9_.-]+):(start|end)\s*-->\s*$`)
-	fpHeadingRE     = regexp.MustCompile(`^##\s+FP-(\d{2})\s+(.+?)\s*$`)
-	h2RE            = regexp.MustCompile(`^##(?:\s|$)`)
-	leadinBreakRE   = regexp.MustCompile(`\*\*(?:機構|先例|問い|確認コマンド|機械的に見ているもの)\.\*\*`)
-	backtickRE      = regexp.MustCompile("`([^`\n]+)`")
-	maxJudgmentFMRE = regexp.MustCompile(`^\s*max_judgment_rules\s*:\s*([+-]?\d+)\s*$`)
-	maxJudgmentCMRE = regexp.MustCompile(`<!--\s*max_judgment_rules\s*:\s*([+-]?\d+)\s*-->`)
-	astGrepIDRE     = regexp.MustCompile(`^\s*id\s*:\s*([A-Za-z0-9_.-]+)\s*$`)
-	sepRowRE        = regexp.MustCompile(`^\|\s*:?-{2,}`)
-	yamlItemRE      = regexp.MustCompile(`^\s*-\s+(.*)$`)
-	pathsKeyRE      = regexp.MustCompile(`^paths\s*:`)
-	fileLikeExts    = []string{".go", ".py", ".sh", ".yml", ".yaml", ".toml", ".md"}
-	altHarnessCmdRE = regexp.MustCompile(`(?:^|[\s` + "`" + `'"(\[])(?:\./)?scripts/altharness/alt-harness(?:[\s"']+([A-Za-z0-9_-]+))?`)
-	ledgerHeaders   = []string{"ID", "規則", "強制手段", "由来"}
+	badEnvVars            = []string{"CLAUDE_TOOL_INPUT", "CLAUDE_FILE_PATHS"}
+	repoScriptRefRE       = regexp.MustCompile(`(?:\$CLAUDE_PROJECT_DIR|\$\{CLAUDE_PROJECT_DIR\}|\$\(git rev-parse --show-toplevel\))/([^\s'"]+)`)
+	sharedMarkerRE        = regexp.MustCompile(`^\s*<!--\s*shared:([A-Za-z0-9_.-]+):(start|end)\s*-->\s*$`)
+	fpHeadingRE           = regexp.MustCompile(`^##\s+FP-(\d{2})\s+(.+?)\s*$`)
+	h2RE                  = regexp.MustCompile(`^##(?:\s|$)`)
+	leadinBreakRE         = regexp.MustCompile(`\*\*(?:機構|先例|問い|確認コマンド|機械的に見ているもの)\.\*\*`)
+	backtickRE            = regexp.MustCompile("`([^`\n]+)`")
+	maxJudgmentFMRE       = regexp.MustCompile(`^\s*max_judgment_rules\s*:\s*([+-]?\d+)\s*$`)
+	maxJudgmentCMRE       = regexp.MustCompile(`<!--\s*max_judgment_rules\s*:\s*([+-]?\d+)\s*-->`)
+	astGrepIDRE           = regexp.MustCompile(`^\s*id\s*:\s*([A-Za-z0-9_.-]+)\s*$`)
+	sepRowRE              = regexp.MustCompile(`^\|\s*:?-{2,}`)
+	yamlItemRE            = regexp.MustCompile(`^\s*-\s+(.*)$`)
+	pathsKeyRE            = regexp.MustCompile(`^paths\s*:`)
+	fileLikeExts          = []string{".go", ".py", ".sh", ".yml", ".yaml", ".toml", ".md"}
+	altHarnessCmdRE       = regexp.MustCompile(`(?:^|[\s` + "`" + `'"(\[])(?:\./)?scripts/altharness/alt-harness(?:[\s"']+([A-Za-z0-9_-]+))?`)
+	agyDecisionContinueRE = regexp.MustCompile(`"decision"\s*:\s*"continue"`)
+	ledgerHeaders         = []string{"ID", "規則", "強制手段", "由来"}
 )
 
 // Finding is one self-check failure.
@@ -350,6 +352,9 @@ func checkAgyHookFile(root, label string, cfg map[string]any, findings *[]Findin
 					}
 					total++
 					checkHookCommandRefs(root, label, cmd, findings)
+					if event == "Stop" {
+						checkAgyStopFailClosed(label, cmd, findings)
+					}
 					if sub, subArgs, ok := extractAltHarnessCall(cmd); ok && sub == "agy-hook" && len(subArgs) > 0 {
 						if event == "SessionStart" && subArgs[0] == "session-start" {
 							hasSessionStart = true
@@ -516,6 +521,7 @@ func checkHookCommandRefs(root, label, cmd string, findings *[]Finding) {
 			*findings = append(*findings, Finding{"H1", label, fmt.Sprintf("hook command references non-existent %s; read JSON from stdin instead", env)})
 		}
 	}
+	checkedAltHarness := false
 	for _, m := range repoScriptRefRE.FindAllStringSubmatch(cmd, -1) {
 		if len(m) < 2 {
 			continue
@@ -525,13 +531,62 @@ func checkHookCommandRefs(root, label, cmd string, findings *[]Finding) {
 			*findings = append(*findings, Finding{"H2", label, fmt.Sprintf("hook command references missing repo script '%s'", ref)})
 		}
 		if ref == altHarnessRel {
-			sub, _, ok := extractAltHarnessCall(cmd)
-			if !ok || sub == "" {
-				*findings = append(*findings, Finding{"H2", label, fmt.Sprintf("hook command invokes '%s' without a subcommand", altHarnessRel)})
-			} else if !hasKey(validAltHarnessSubcommands, sub) {
-				*findings = append(*findings, Finding{"H2", label, fmt.Sprintf("hook command invokes unknown alt-harness subcommand '%s'", sub)})
-			}
+			checkedAltHarness = true
+			checkAltHarnessSubcmdRef(label, cmd, findings)
 		}
+	}
+	if !checkedAltHarness && strings.Contains(cmd, altHarnessRel) {
+		if _, err := os.Stat(filepath.Join(root, altHarnessRel)); err != nil {
+			*findings = append(*findings, Finding{"H2", label, fmt.Sprintf("hook command references missing repo script '%s'", altHarnessRel)})
+		}
+		checkAltHarnessSubcmdRef(label, cmd, findings)
+	}
+}
+
+func checkAltHarnessSubcmdRef(label, cmd string, findings *[]Finding) {
+	sub, _, ok := extractAltHarnessCall(cmd)
+	if !ok || sub == "" {
+		*findings = append(*findings, Finding{"H2", label, fmt.Sprintf("hook command invokes '%s' without a subcommand", altHarnessRel)})
+	} else if !hasKey(validAltHarnessSubcommands, sub) {
+		*findings = append(*findings, Finding{"H2", label, fmt.Sprintf("hook command invokes unknown alt-harness subcommand '%s'", sub)})
+	}
+}
+
+func checkStopHookFailClosed(label, event, cmd string, findings *[]Finding) {
+	if strings.Contains(cmd, "|| exit 0") || strings.Contains(cmd, "|| true") {
+		*findings = append(*findings, Finding{"H3", label, fmt.Sprintf(`%s command hook swallows failure with "|| exit 0" or "|| true" (fail-open)`, event)})
+		return
+	}
+	if !strings.Contains(cmd, altHarnessRel) {
+		return
+	}
+	if strings.Contains(cmd, "$(git rev-parse --show-toplevel)/"+altHarnessRel) {
+		*findings = append(*findings, Finding{"H3", label, fmt.Sprintf(`%s command hook uses unguarded git rev-parse substitution; capture root and fail closed with BLOCKED and exit 2`, event)})
+		return
+	}
+	if !strings.Contains(cmd, "BLOCKED:") || !strings.Contains(cmd, "exit 2") {
+		*findings = append(*findings, Finding{"H3", label, fmt.Sprintf(`%s command hook invoking alt-harness must fail closed with BLOCKED and exit 2`, event)})
+	}
+}
+
+func checkAgyStopFailClosed(label, cmd string, findings *[]Finding) {
+	if strings.Contains(cmd, "|| true") || strings.Contains(cmd, "|| exit 0") {
+		*findings = append(*findings, Finding{"H3", label, `Stop command hook swallows failure with "|| exit 0" or "|| true" (fail-open)`})
+		return
+	}
+	if !strings.Contains(cmd, altHarnessRel) {
+		return
+	}
+	if strings.Contains(cmd, "$(git rev-parse --show-toplevel)/"+altHarnessRel) {
+		*findings = append(*findings, Finding{"H3", label, `Stop command hook uses unguarded git rev-parse substitution; fall back to $PWD and report BLOCKED without forcing continuation`})
+		return
+	}
+	if agyDecisionContinueRE.MatchString(cmd) {
+		*findings = append(*findings, Finding{"H3", label, `Stop command hook must not emit {"decision":"continue"} from shell (cannot observe continuationActive); fall back to $PWD and emit a non-continuing BLOCKED JSON message when binary is missing`})
+		return
+	}
+	if !strings.Contains(cmd, "BLOCKED:") || !strings.Contains(cmd, `"reason"`) {
+		*findings = append(*findings, Finding{"H3", label, `Stop command hook invoking alt-harness must emit a non-continuing JSON message with "reason" containing BLOCKED: when the binary is missing`})
 	}
 }
 
@@ -595,6 +650,9 @@ func checkHookFile(root, label string, cfg map[string]any, isClaude bool, findin
 				if isAlt && sub == "guard-adr-read" && matcherMatches(pair.matcher, "Bash") {
 					bashAdrRead = true
 				}
+			}
+			if event == "Stop" || event == "SubagentStop" {
+				checkStopHookFailClosed(label, event, cmd, findings)
 			}
 			checkHookCommandRefs(root, label, cmd, findings)
 		}

@@ -68,6 +68,11 @@ type Config struct {
 	// OAuth2 Secret configuration (for auth-token-manager integration)
 	OAuth2SecretName string
 
+	// AuthTokenManagerURL is the base URL for auth-token-manager. Required when
+	// INOREADER_SYNC=enabled so missing configuration fails fast instead of
+	// falling back to a hardcoded URL.
+	AuthTokenManagerURL string
+
 	// InternalAuthToken is sent as the X-Internal-Auth header on every call to
 	// auth-token-manager's /api/token. auth-token-manager fails closed (401/503)
 	// without a matching token, so this must be wired to the same secret.
@@ -273,10 +278,11 @@ func LoadConfig() (*Config, error) {
 			BaseURL:      getEnvOrDefault("INOREADER_OAUTH2_BASE_URL", "https://www.inoreader.com"), // OAuth2 specific base URL
 		},
 
-		OAuth2SecretName:  getEnvOrDefault("OAUTH2_TOKEN_SECRET_NAME", "pre-processor-sidecar-oauth2-token"),
-		InternalAuthToken: GetSecretOrEnv("INTERNAL_AUTH_TOKEN_FILE", "INTERNAL_AUTH_TOKEN"),
-		TokenStoragePath:  getEnvOrDefault("TOKEN_STORAGE_PATH", "/tmp/oauth2_token.env"),
-		TokenStorageType:  getEnvOrDefault("TOKEN_STORAGE_TYPE", "kubernetes_secret"), // Default to Kubernetes Secret
+		OAuth2SecretName:    getEnvOrDefault("OAUTH2_TOKEN_SECRET_NAME", "pre-processor-sidecar-oauth2-token"),
+		AuthTokenManagerURL: os.Getenv("AUTH_TOKEN_MANAGER_URL"),
+		InternalAuthToken:   GetSecretOrEnv("INTERNAL_AUTH_TOKEN_FILE", "INTERNAL_AUTH_TOKEN"),
+		TokenStoragePath:    getEnvOrDefault("TOKEN_STORAGE_PATH", "/tmp/oauth2_token.env"),
+		TokenStorageType:    getEnvOrDefault("TOKEN_STORAGE_TYPE", "kubernetes_secret"), // Default to Kubernetes Secret
 
 		// TDD Phase 3 - REFACTOR: Enhanced Configuration Management
 		HTTPClient: HTTPClientConfig{
@@ -416,6 +422,14 @@ func (c *Config) Validate() error {
 		// request (401), starving the token source silently instead of failing fast here.
 		if c.InternalAuthToken == "" {
 			return fmt.Errorf("INTERNAL_AUTH_TOKEN is required")
+		}
+
+		if c.AuthTokenManagerURL == "" {
+			return fmt.Errorf("AUTH_TOKEN_MANAGER_URL is required")
+		}
+		parsedAuthManagerURL, err := url.Parse(c.AuthTokenManagerURL)
+		if err != nil || (parsedAuthManagerURL.Scheme != "http" && parsedAuthManagerURL.Scheme != "https") || parsedAuthManagerURL.Host == "" {
+			return fmt.Errorf("AUTH_TOKEN_MANAGER_URL must be a valid http or https URL")
 		}
 
 		// Validate proxy configuration
