@@ -230,18 +230,20 @@ impl ResolvesServerCert for ReloadingCertResolver {
 /// The identity is resolved via a `ReloadingCertResolver`, so cert rotations
 /// on disk (pki-agent atomic replace) are picked up on the next handshake
 /// without restarting the process.
-pub(crate) fn build_mtls_client_builder(
-    paths: &MtlsPaths,
-    connect_timeout: Duration,
-    total_timeout: Duration,
-) -> Result<reqwest::ClientBuilder> {
-    // Installing the default crypto provider is idempotent; callers that
-    // already installed one (e.g. `main`) will see this as a no-op.
+pub(crate) fn install_crypto_provider() {
     #[expect(
         clippy::let_underscore_must_use,
         reason = "install_default is idempotent and returns Err if already installed"
     )]
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+}
+
+pub(crate) fn build_mtls_client_builder(
+    paths: &MtlsPaths,
+    connect_timeout: Duration,
+    total_timeout: Duration,
+) -> Result<reqwest::ClientBuilder> {
+    install_crypto_provider();
 
     let ca_pem = std::fs::read(&paths.ca)
         .with_context(|| format!("failed to read CA bundle {}", paths.ca))?;
