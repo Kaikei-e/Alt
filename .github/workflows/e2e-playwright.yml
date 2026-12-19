@@ -238,7 +238,6 @@ jobs:
         id: matrix
         env:
           EVENT_NAME: ${{ github.event_name }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PUSH_BEFORE: ${{ github.event.before }}
           CHANGED_FILE: ${{ runner.temp }}/e2e-changed-files.txt
         run: |
@@ -249,9 +248,9 @@ jobs:
           ZERO_SHA="0000000000000000000000000000000000000000"
           PLAN_ARGS=(--github --plan-builds)
 
-          if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$PR_HEAD_SHA" ]; then
-            # Unchanged images are pulled from :main, so a stacked PR must also count its lower branches' changes.
-            if git fetch --no-tags --quiet origin main && git diff --name-only "origin/main...${PR_HEAD_SHA}" > "$CHANGED_FILE" 2>/dev/null; then
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            # Unchanged images are pulled from :main, so count every file where the checked-out merge differs from main.
+            if git fetch --no-tags --quiet origin main && git diff --name-only origin/main HEAD > "$CHANGED_FILE" 2>/dev/null; then
               PLAN_ARGS+=(--changed-files "$CHANGED_FILE")
             else
               echo "::warning::fetching main or diffing the PR against it failed; failing safe to full image builds."
