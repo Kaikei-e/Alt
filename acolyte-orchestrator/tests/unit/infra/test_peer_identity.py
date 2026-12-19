@@ -11,6 +11,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 from starlette.testclient import TestClient
 
+import main as main_module
 from acolyte.infra.peer_identity import (
     PEER_IDENTITY_HEADER,
     PeerIdentityMiddleware,
@@ -170,3 +171,66 @@ def test_tls_cn_is_used_even_when_trust_env_is_off(monkeypatch: pytest.MonkeyPat
         "extensions": {"tls": {"client_cn": "bff"}},
     }
     assert resolve_authenticated_peer(Request(scope)) == "bff"
+
+
+def _health(request: Request) -> JSONResponse:
+    return JSONResponse({"status": "ok", "peer": getattr(request.state, "peer_identity", None)})
+
+
+def test_strict_exempts_health_without_peer(monkeypatch: pytest.MonkeyPatch) -> None:
+    """In strict mode with PEER_IDENTITY_TRUSTED=off, /health passes without a peer identity."""
+    monkeypatch.setenv("PEER_IDENTITY_TRUSTED", "off")
+    app = Starlette(routes=[Route("/health", _health), Route("/echo", _echo_peer)])
+    app.add_middleware(PeerIdentityMiddleware, allowed=["alt-butterfly-facade"], strict=True)
+
+    for peer_addr in (SIDECAR, DIRECT):
+        with TestClient(app, client=peer_addr) as client:
+            resp = client.get("/health")
+            assert resp.status_code == HTTPStatus.OK
+            assert resp.json() == {"status": "ok", "peer": None}
+
+            spoofed = client.get("/health", headers={PEER_IDENTITY_HEADER: "alt-butterfly-facade"})
+            assert spoofed.status_code == HTTPStatus.OK
+            assert spoofed.json() == {"status": "ok", "peer": None}
+
+
+def test_create_app_strict_exempts_health_without_peer(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Under PEER_IDENTITY_STRICT=true, GET /health on the wired app returns 200 without a peer."""
+    monkeypatch.setattr(main_module.settings, "peer_identity_strict", True)
+    monkeypatch.setenv("PEER_IDENTITY_TRUSTED", "off")
+    monkeypatch.setenv("MTLS_ALLOWED_PEERS", "alt-butterfly-facade")
+
+    app = main_module.create_app()
+    client = TestClient(app, client=SIDECAR)
+    resp = client.get("/health")
+    assert resp.status_code == HTTPStatus.OK
+    assert resp.json() == {"status": "ok", "service": "acolyte-orchestrator"}
+
+
+def test_create_app_strict_rejects_plaintext_connect_rpc_without_peer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Under PEER_IDENTITY_STRICT=true, plaintext :8090 Connect RPCs without a verified peer return 401."""
+    monkeypatch.setattr(main_module.settings, "peer_identity_strict", True)
+    monkeypatch.setenv("PEER_IDENTITY_TRUSTED", "off")
+    monkeypatch.setenv("MTLS_ALLOWED_PEERS", "alt-butterfly-facade")
+
+    app = main_module.create_app()
+    for peer_addr in (SIDECAR, DIRECT):
+        client = TestClient(app, client=peer_addr)
+        for path in (
+            "/alt.acolyte.v1.AcolyteService/HealthCheck",
+            "/alt.acolyte.v1.AcolyteService/ListReports",
+        ):
+            for extra_headers in ({}, {PEER_IDENTITY_HEADER: "alt-butterfly-facade"}):
+                resp = client.post(
+                    path,
+                    json={},
+                    headers={
+                        "Content-Type": "application/json",
+                        "Connect-Protocol-Version": "1",
+                        **extra_headers,
+                    },
+                )
+                assert resp.status_code == HTTPStatus.UNAUTHORIZED
+                assert resp.text == "unauthenticated peer"

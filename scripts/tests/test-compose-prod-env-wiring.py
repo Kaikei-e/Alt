@@ -146,6 +146,23 @@ check(
     lambda: "acolyte-orchestrator" in peers(search_indexer),
 )
 
+sys.stdout.write("acolyte-orchestrator inbound mTLS (plaintext :8090 is health-only)\n")
+check(
+    "acolyte PEER_IDENTITY_STRICT defaults to true",
+    lambda: (
+        acolyte.get("PEER_IDENTITY_STRICT") == "${ACOLYTE_ORCHESTRATOR_PEER_IDENTITY_STRICT:-true}"
+        and effective(acolyte.get("PEER_IDENTITY_STRICT", "")) == "true"
+    ),
+)
+check(
+    "acolyte PEER_IDENTITY_TRUSTED is off",
+    lambda: effective(acolyte.get("PEER_IDENTITY_TRUSTED", "")) == "off",
+)
+check(
+    "acolyte publishes no plaintext :8090 host port",
+    lambda: not (services["acolyte-orchestrator"].get("ports") or []),
+)
+
 sys.stdout.write("alt-butterfly-facade never calls auth-hub\n")
 check(
     "alt-butterfly-facade carries no AUTH_HUB_INTERNAL_URL (the BFF has no auth-hub client)",
