@@ -1,12 +1,5 @@
 //go:build contract
 
-// Pact consumer contract tests for alt-backend -> knowledge-sovereign admin HTTP
-// surface (port :9501, ADR-000942 / ADR-001088).
-//
-// alt-backend proxies the admin dashboard's storage, snapshot and retention
-// endpoints to knowledge-sovereign with the sovereign admin Bearer token.
-// These interactions pin the request paths, Authorization header, and the
-// ADR-000942 snake_case / named-envelope wire shapes.
 package contract
 
 import (

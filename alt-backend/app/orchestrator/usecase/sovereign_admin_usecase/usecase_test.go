@@ -11,8 +11,6 @@ import (
 	"alt/di"
 )
 
-// sovereignAdminUsecaseContract pins the 7 Clean Architecture operations
-// ADR-001088 requires SovereignAdminUsecase to expose to the REST layer.
 type sovereignAdminUsecaseContract interface {
 	GetStorageStats(ctx context.Context) ([]byte, error)
 	ListSnapshots(ctx context.Context) ([]byte, error)

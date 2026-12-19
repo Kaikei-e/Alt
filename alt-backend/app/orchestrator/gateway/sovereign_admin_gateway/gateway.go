@@ -10,14 +10,12 @@ import (
 
 var _ sovereign_admin_port.SovereignAdminPort = (*Gateway)(nil)
 
-// Gateway wraps sovereign_admin_driver behind SovereignAdminPort and translates
-// upstream transport failures into sanitized external-API errors.
+// Gateway adapts sovereign_admin_driver to SovereignAdminPort with sanitized errors.
 type Gateway struct {
 	driver *sovereign_admin_driver.Client
 }
 
-// NewGateway constructs a Gateway. Passing a nil driver panics rather than
-// falling back silently (di-wiring rule).
+// NewGateway returns a Gateway and panics if driver is nil.
 func NewGateway(driver *sovereign_admin_driver.Client) *Gateway {
 	if driver == nil {
 		panic("sovereign_admin_gateway.NewGateway: driver must not be nil")

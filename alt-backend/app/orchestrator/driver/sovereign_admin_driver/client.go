@@ -17,8 +17,7 @@ const (
 	maxErrorSnippetSize = 512
 )
 
-// Client performs HTTP calls against knowledge-sovereign's :9501 admin surface.
-// The listener is plain HTTP authenticated with a Bearer token.
+// Client calls knowledge-sovereign's :9501 admin HTTP API with a Bearer token.
 type Client struct {
 	baseURL    string
 	token      string

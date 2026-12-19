@@ -1,10 +1,4 @@
-/**
- * Server-side client for knowledge-sovereign admin REST endpoints.
- *
- * Routes every admin read and write through the BFF (alt-butterfly-facade)
- * under /v1/dashboard/sovereign/* using the user's X-Alt-Backend-Token so the
- * frontend never holds sovereign admin credentials or dials :9501 directly.
- */
+// Route sovereign admin calls via BFF so the frontend never holds sovereign credentials.
 
 import type {
 	RawRetentionRun,

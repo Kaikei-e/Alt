@@ -2,8 +2,7 @@ package sovereign_admin_port
 
 import "context"
 
-// SovereignAdminPort abstracts knowledge-sovereign's :9501 admin HTTP surface
-// for the dashboard usecase layer.
+// SovereignAdminPort accesses knowledge-sovereign's admin HTTP surface.
 type SovereignAdminPort interface {
 	GetStorageStats(ctx context.Context) ([]byte, error)
 	ListSnapshots(ctx context.Context) ([]byte, error)

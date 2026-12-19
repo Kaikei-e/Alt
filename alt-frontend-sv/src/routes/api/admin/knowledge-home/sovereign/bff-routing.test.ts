@@ -7,8 +7,6 @@ vi.mock("$app/env", () => ({
 	version: "test",
 }));
 
-// Expose only BFF routing env vars; the frontend must no longer read
-// SOVEREIGN_METRICS_URL or SOVEREIGN_ADMIN_* variables or token files.
 vi.mock("$app/env/private", () => ({
 	BACKEND_REST_URL: "http://bff.test:9250",
 	BACKEND_CONNECT_URL: "http://bff-connect.test:9250",

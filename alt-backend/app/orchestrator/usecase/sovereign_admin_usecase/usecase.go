@@ -6,14 +6,12 @@ import (
 	"alt/orchestrator/port/sovereign_admin_port"
 )
 
-// SovereignAdminUsecase orchestrates the 7 knowledge-sovereign admin dashboard
-// operations exposed under /v1/dashboard/sovereign/*.
+// SovereignAdminUsecase handles knowledge-sovereign admin dashboard operations.
 type SovereignAdminUsecase struct {
 	port sovereign_admin_port.SovereignAdminPort
 }
 
-// NewSovereignAdminUsecase constructs a SovereignAdminUsecase. Passing a nil
-// port panics rather than falling back silently (di-wiring rule).
+// NewSovereignAdminUsecase returns a SovereignAdminUsecase and panics if port is nil.
 func NewSovereignAdminUsecase(port sovereign_admin_port.SovereignAdminPort) *SovereignAdminUsecase {
 	if port == nil {
 		panic("sovereign_admin_usecase.NewSovereignAdminUsecase: port must not be nil")

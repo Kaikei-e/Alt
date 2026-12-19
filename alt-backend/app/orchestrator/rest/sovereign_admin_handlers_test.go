@@ -94,9 +94,6 @@ func TestSovereignAdminRoutes_Admin_POSTExemptFromInMemoryCSRFAndRegistered(t *t
 
 	e := echo.New()
 	e.Use(echomiddleware.Recover())
-	// JWT-authenticated /v1/dashboard/sovereign/* POST routes must not be
-	// blocked by alt-backend's in-memory CSRF store (browser CSRF is verified
-	// by SvelteKit double-submit cookie on /api/admin/knowledge-home/sovereign).
 	e.Use(middleware_custom.CSRFMiddleware(rejectingCSRFUsecase{}))
 	v1 := e.Group("/v1")
 	registerDashboardRoutes(v1, &di.ApplicationComponents{}, testAuthCfg())

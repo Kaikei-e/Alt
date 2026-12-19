@@ -209,8 +209,6 @@ func TestVerifyAltBackendConsumerContract(t *testing.T) {
 			"sovereign accepts Act-stage Loop events without inferring HomeItemOpened": func(setup bool, s models.ProviderState) (models.ProviderStateResponse, error) {
 				return nil, nil
 			},
-			// Sovereign admin HTTP surface (:9501) states for alt-backend's
-			// /v1/dashboard/sovereign/* proxy endpoints.
 			"an admin operator has snapshot authority": func(setup bool, s models.ProviderState) (models.ProviderStateResponse, error) {
 				return nil, nil
 			},

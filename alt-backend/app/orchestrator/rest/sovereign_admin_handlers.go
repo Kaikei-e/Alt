@@ -101,8 +101,7 @@ func handleSovereignRunRetention(usecase *sovereign_admin_usecase.SovereignAdmin
 			}
 		}
 
-		// Default to dry-run when the field is omitted so an empty body cannot
-		// trigger a destructive archive run.
+		// Fail safe to dry-run so an omitted field cannot trigger a destructive archive.
 		dryRun := true
 		if req.DryRun != nil {
 			dryRun = *req.DryRun

@@ -14,12 +14,7 @@ const (
 	sovereignAdminTokenEnv     = "SOVEREIGN_ADMIN_TOKEN"
 )
 
-// ValidateSovereignAdminAuthConfig validates and resolves the Bearer token
-// cmd/backend uses for knowledge-sovereign's :9501 admin HTTP surface.
-//
-// Missing or empty credentials fail startup. Only an explicit
-// SOVEREIGN_ADMIN_AUTH=disabled skips token loading, and only outside
-// production, mirroring knowledge-sovereign's ADMIN_AUTH contract.
+// ValidateSovereignAdminAuthConfig resolves the sovereign admin Bearer token or fails closed.
 func ValidateSovereignAdminAuthConfig(cfg *SovereignConfig, appEnv string, readFile FileReader) error {
 	adminAuth := strings.TrimSpace(cfg.AdminAuth)
 	if adminAuth == "" {
