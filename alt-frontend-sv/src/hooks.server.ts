@@ -1,9 +1,5 @@
 import { redirect } from "@sveltejs/kit";
-import type {
-	Handle,
-	HandleServerError,
-	ServerInit,
-} from "@sveltejs/kit/hooks";
+import type { Handle, HandleServerError } from "@sveltejs/kit/hooks";
 import { classifySafari, extractChunkHash } from "#lib/safari-error-utils.js";
 import { validateSession } from "#lib/server/auth-middleware.js";
 import { classifyOryError } from "#lib/server/error-classifier.js";
@@ -17,8 +13,6 @@ import {
 	isPublicRoute,
 	isStreamEndpoint,
 } from "#lib/server/route-guard.js";
-import { verifySovereignAdminAuth } from "#lib/server/sovereign-admin.js";
-import { building } from "$app/env";
 import {
 	applyApiCacheControl,
 	applyHtmlCacheControl,
@@ -26,16 +20,6 @@ import {
 
 const resolveOptions = {
 	filterSerializedResponseHeaders: (name: string) => name === "content-type",
-};
-
-// `init` runs once when the server is created, which is where required runtime
-// config has to be proven present. SvelteKit also runs it while prerendering,
-// where `building` is true and the build machine holds no runtime secrets, so
-// that pass is skipped rather than turned into a build-time secret requirement.
-export const init: ServerInit = () => {
-	if (building) return;
-
-	verifySovereignAdminAuth();
 };
 
 export const handle: Handle = async ({ event, resolve: resolveEvent }) => {

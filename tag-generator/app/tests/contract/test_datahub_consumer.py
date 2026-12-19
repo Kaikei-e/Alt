@@ -22,13 +22,6 @@ namespace. So the path is what this file pins, and it is pinned by driving the
 real drivers through a real Connect client rather than by asserting on a
 string constant.
 
-Provider pacticipant stays ``alt-backend``. ADR-000954 D7 defers the
-pacticipant rename to a later step with a dual-publish window, because
-renaming it drops the ``can-i-deploy`` verification history on the floor and
-makes every existing pair look never-verified. The compose service is
-``alt-data-hub``; the broker name is not, and that gap is deliberate for the
-length of Wave 2.
-
 Only the fields the drivers actually read are pinned. ``tags`` / ``language``
 / ``publishedAt`` ride on ArticleWithTags and are deliberately absent below:
 tag-generator never reads them, and pinning a field a consumer merely receives
@@ -64,7 +57,7 @@ DATAHUB_PREFIX = "/services.datahub.v1.DataHubService"
 _FIRST_PAGE = "9999-12-31T23:59:59Z"
 
 
-PACT_FILE = PACT_DIR / "tag-generator-alt-backend.json"
+PACT_FILE = PACT_DIR / "tag-generator-alt-data-hub.json"
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -82,7 +75,7 @@ def _fresh_pact_file() -> None:
 
 
 def _new_pact() -> Pact:
-    return Pact("tag-generator", "alt-backend")
+    return Pact("tag-generator", "alt-data-hub")
 
 
 class _UncompressedDataHubClient(DataHubServiceClientSync):

@@ -263,6 +263,7 @@ func NewBackendComponents(cfg *config.Config) (*ApplicationComponents, error) {
 		SLOUsecase:                       knowledge.SLOUsecase,
 		AuditUsecase:                     knowledge.AuditUsecase,
 		MetricsUsecase:                   knowledge.MetricsUsecase,
+		SovereignAdminUsecase:            knowledge.SovereignAdminUsecase,
 
 		// RecallRail, Lens
 		RecallRailUsecase:    knowledge.RecallRailUsecase,
