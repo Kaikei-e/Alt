@@ -325,43 +325,24 @@ func TestNewClient_PublicHealthProbeSuccess(t *testing.T) {
 	assert.True(t, healthCalled.Load(), "public /health probe must be called during client construction")
 }
 
-type roleEnforcingMockHandler struct {
+type headerCapturingMockHandler struct {
 	sovereignv1connect.UnimplementedKnowledgeSovereignServiceHandler
-	narrowToken   string
-	operatorToken string
+	lastAuth    string
+	lastUserJWT string
 }
 
-func (h *roleEnforcingMockHandler) AppendKnowledgeEvent(
+func (h *headerCapturingMockHandler) AppendKnowledgeEvent(
 	_ context.Context,
 	req *connect.Request[sovereignv1.AppendKnowledgeEventRequest],
 ) (*connect.Response[sovereignv1.AppendKnowledgeEventResponse], error) {
-	auth := req.Header().Get("Authorization")
-	if auth != "Bearer "+h.narrowToken && auth != "Bearer "+h.operatorToken {
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("unauthenticated"))
-	}
+	h.lastAuth = req.Header().Get("Authorization")
+	h.lastUserJWT = req.Header().Get("X-Alt-Backend-Token")
 	return connect.NewResponse(&sovereignv1.AppendKnowledgeEventResponse{
 		EventSeq: 42,
 	}), nil
 }
 
-func (h *roleEnforcingMockHandler) GetActiveProjectionVersion(
-	_ context.Context,
-	req *connect.Request[sovereignv1.GetActiveProjectionVersionRequest],
-) (*connect.Response[sovereignv1.GetActiveProjectionVersionResponse], error) {
-	auth := req.Header().Get("Authorization")
-	if auth == "Bearer "+h.operatorToken {
-		return connect.NewResponse(&sovereignv1.GetActiveProjectionVersionResponse{
-			Version: &sovereignv1.ProjectionVersion{
-				Version:     1,
-				Description: "v1",
-				Status:      "active",
-			},
-		}), nil
-	}
-	return nil, connect.NewError(connect.CodePermissionDenied, errors.New("permission denied: narrow event role cannot access projection versions"))
-}
-
-func TestNewClient_NarrowEventRole_HealthWorks_PrivilegedDenied(t *testing.T) {
+func TestClient_NoAuthorizationHeader_ForwardsUserJWTUnconditionally(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -369,44 +350,34 @@ func TestNewClient_NarrowEventRole_HealthWorks_PrivilegedDenied(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok", "service": "knowledge-sovereign"})
 	})
 
-	const narrowEventToken = "narrow-event-token-value-12345678"
-	const operatorToken = "operator-token-value-1234567890"
-
-	roleHandler := &roleEnforcingMockHandler{
-		narrowToken:   narrowEventToken,
-		operatorToken: operatorToken,
-	}
-	path, h := sovereignv1connect.NewKnowledgeSovereignServiceHandler(roleHandler)
+	handler := &headerCapturingMockHandler{}
+	path, h := sovereignv1connect.NewKnowledgeSovereignServiceHandler(handler)
 	mux.Handle(path, h)
 
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
-	// 1. Construct client with narrow event token. Public health probe succeeds without error.
-	eventClient := NewClient(srv.URL, true, WithEventToken(narrowEventToken))
-	require.NotNil(t, eventClient)
-	assert.True(t, eventClient.Enabled())
+	client := NewClient(srv.URL, true)
+	require.NotNil(t, client)
+	assert.True(t, client.Enabled())
 
-	// 2. Narrow event method succeeds.
-	seq, err := eventClient.AppendKnowledgeEvent(context.Background(), domain.KnowledgeEvent{
+	ctx := WithJWT(context.Background(), "user-jwt-token-123")
+	seq, err := client.AppendKnowledgeEvent(ctx, domain.KnowledgeEvent{
 		EventID:   uuid.New(),
 		EventType: domain.EventSummaryVersionCreated,
 	})
 	require.NoError(t, err)
 	assert.Equal(t, int64(42), seq)
+	assert.Empty(t, handler.lastAuth, "caller must not send Authorization Bearer header")
+	assert.Equal(t, "user-jwt-token-123", handler.lastUserJWT, "user JWT must be forwarded unconditionally")
 
-	// 3. Privileged method is denied for narrow event token.
-	_, err = eventClient.GetActiveProjectionVersion(context.Background())
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "permission denied")
-
-	// 4. Operator client succeeds on privileged method.
-	opClient := NewClient(srv.URL, true, WithEventToken(operatorToken))
-	require.NotNil(t, opClient)
-	ver, err := opClient.GetActiveProjectionVersion(context.Background())
+	_, err = client.AppendKnowledgeEvent(context.Background(), domain.KnowledgeEvent{
+		EventID:   uuid.New(),
+		EventType: domain.EventSummaryVersionCreated,
+	})
 	require.NoError(t, err)
-	require.NotNil(t, ver)
-	assert.Equal(t, 1, ver.Version)
+	assert.Empty(t, handler.lastAuth)
+	assert.Empty(t, handler.lastUserJWT)
 }
 
 type getLensErrorHandler struct {

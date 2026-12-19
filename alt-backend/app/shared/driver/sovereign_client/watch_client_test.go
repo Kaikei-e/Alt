@@ -20,6 +20,7 @@ type mockWatchHandler struct {
 	sovereignv1connect.UnimplementedKnowledgeSovereignServiceHandler
 	mu            sync.Mutex
 	authHeader    string
+	userJWTHeader string
 	projectorName string
 }
 
@@ -30,6 +31,7 @@ func (m *mockWatchHandler) WatchProjectorEvents(
 ) error {
 	m.mu.Lock()
 	m.authHeader = req.Header().Get("Authorization")
+	m.userJWTHeader = req.Header().Get("X-Alt-Backend-Token")
 	m.projectorName = req.Msg.GetProjectorName()
 	m.mu.Unlock()
 
@@ -38,7 +40,7 @@ func (m *mockWatchHandler) WatchProjectorEvents(
 	})
 }
 
-func TestConnectProjectorWatch_SendsAuthorizationHeader(t *testing.T) {
+func TestConnectProjectorWatch_NoAuthorizationAndForwardsUserJWT(t *testing.T) {
 	handler := &mockWatchHandler{}
 	mux := http.NewServeMux()
 	path, h := sovereignv1connect.NewKnowledgeSovereignServiceHandler(handler)
@@ -46,10 +48,10 @@ func TestConnectProjectorWatch_SendsAuthorizationHeader(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
-	client := NewClient(srv.URL, true, WithEventToken("test-watch-token-secret-1234"))
+	client := NewClient(srv.URL, true)
 	require.NotNil(t, client)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(WithJWT(context.Background(), "watch-user-jwt"), 2*time.Second)
 	defer cancel()
 
 	listener, err := client.ConnectProjectorWatch(ctx, "today_digest_view")
@@ -63,6 +65,7 @@ func TestConnectProjectorWatch_SendsAuthorizationHeader(t *testing.T) {
 
 	handler.mu.Lock()
 	defer handler.mu.Unlock()
-	assert.Equal(t, "Bearer test-watch-token-secret-1234", handler.authHeader)
+	assert.Empty(t, handler.authHeader)
+	assert.Equal(t, "watch-user-jwt", handler.userJWTHeader)
 	assert.Equal(t, "today_digest_view", handler.projectorName)
 }

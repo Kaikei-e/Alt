@@ -2,6 +2,7 @@ package config
 
 import (
 	"os"
+	"reflect"
 	"strconv"
 	"testing"
 
@@ -545,25 +546,18 @@ func TestLoad_DefaultMaxChunksMatchesRerankTopK(t *testing.T) {
 		"every hit the reranker keeps must reach the prompt; a smaller MaxChunks silently drops the tail")
 }
 
-func TestLoad_SovereignEventAuth(t *testing.T) {
+func TestLoad_IgnoresRetiredSovereignEventAuth(t *testing.T) {
 	t.Setenv("RERANK_ENABLED", "false")
-	t.Run("defaults to empty", func(t *testing.T) {
-		unsetEnv(t, "SOVEREIGN_EVENT_TOKEN_FILE")
-		unsetEnv(t, "SOVEREIGN_EVENT_AUTH")
+	t.Setenv("SOVEREIGN_EVENT_TOKEN_FILE", "/nonexistent/sovereign_rag_token")
+	t.Setenv("SOVEREIGN_EVENT_AUTH", "disabled")
 
-		cfg := Load()
-		assert.Empty(t, cfg.SovereignEventTokenFile)
-		assert.Empty(t, cfg.SovereignEventAuth)
-	})
-
-	t.Run("loads from env", func(t *testing.T) {
-		t.Setenv("SOVEREIGN_EVENT_TOKEN_FILE", "/run/secrets/sovereign_event_token")
-		t.Setenv("SOVEREIGN_EVENT_AUTH", "disabled")
-
-		cfg := Load()
-		assert.Equal(t, "/run/secrets/sovereign_event_token", cfg.SovereignEventTokenFile)
-		assert.Equal(t, "disabled", cfg.SovereignEventAuth)
-	})
+	cfg := Load()
+	assert.NotNil(t, cfg)
+	cfgType := reflect.TypeOf(*cfg)
+	_, hasTokenFile := cfgType.FieldByName("SovereignEventTokenFile")
+	_, hasEventAuth := cfgType.FieldByName("SovereignEventAuth")
+	assert.False(t, hasTokenFile, "Config must not read retired SOVEREIGN_EVENT_TOKEN_FILE")
+	assert.False(t, hasEventAuth, "Config must not read retired SOVEREIGN_EVENT_AUTH")
 }
 
 func TestLoad_APIAuth_UnsetPanics(t *testing.T) {

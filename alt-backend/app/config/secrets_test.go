@@ -311,61 +311,6 @@ func TestLoadRAGAPIToken(t *testing.T) {
 	}
 }
 
-func TestLoadSovereignSecret(t *testing.T) {
-	tests := []struct {
-		name       string
-		secretFile string
-		readFile   FileReader
-		wantErr    bool
-		errContain string
-		wantSecret string
-	}{
-		{
-			name:       "read error fails fast",
-			secretFile: "/run/secrets/sovereign_token",
-			readFile: func(string) ([]byte, error) {
-				return nil, errors.New("read failed")
-			},
-			wantErr:    true,
-			errContain: "read SOVEREIGN_EVENT_TOKEN_FILE",
-		},
-		{
-			name:       "short token fails fast",
-			secretFile: "/run/secrets/sovereign_token",
-			readFile: func(string) ([]byte, error) {
-				return []byte("too-short"), nil
-			},
-			wantErr:    true,
-			errContain: "must be at least 24 characters",
-		},
-		{
-			name:       "valid token is set",
-			secretFile: "/run/secrets/sovereign_token",
-			readFile: func(string) ([]byte, error) {
-				return []byte("valid-sovereign-token-24-characters\n"), nil
-			},
-			wantErr:    false,
-			wantSecret: "valid-sovereign-token-24-characters",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			cfg := &SovereignConfig{EventTokenFile: tt.secretFile}
-			err := loadSovereignSecret(cfg, tt.readFile)
-			if (err != nil) != tt.wantErr {
-				t.Fatalf("loadSovereignSecret() error = %v, wantErr = %v", err, tt.wantErr)
-			}
-			if tt.wantErr && !strings.Contains(err.Error(), tt.errContain) {
-				t.Fatalf("loadSovereignSecret() error = %v, want to contain %q", err, tt.errContain)
-			}
-			if !tt.wantErr && cfg.EventToken != tt.wantSecret {
-				t.Fatalf("cfg.EventToken = %q, want %q", cfg.EventToken, tt.wantSecret)
-			}
-		})
-	}
-}
-
 func TestLoadImageProxyAndWebPushSecrets(t *testing.T) {
 	mockFiles := map[string][]byte{
 		"/secrets/image": []byte("image-secret\n"),

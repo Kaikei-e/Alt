@@ -85,7 +85,7 @@ type sovereignTestPKI struct {
 	caPath string
 }
 
-func TestNewKnowledgeModule_SovereignClient_MTLSAndBearerToken(t *testing.T) {
+func TestNewKnowledgeModule_SovereignClient_MTLSWithoutBearerToken(t *testing.T) {
 	dir := t.TempDir()
 	caCert, caKey, caPath, caPool := newDITestCA(t, dir, "sovereign-ca")
 	_, _, serverCert := issueDITestCert(
@@ -132,18 +132,15 @@ func TestNewKnowledgeModule_SovereignClient_MTLSAndBearerToken(t *testing.T) {
 	})
 	srv := startTestMTLSServer(t, serverCert, caPool, wrapped)
 
-	const backendToken = "valid-backend-token-long-enough-123456"
-	const operatorToken = "valid-operator-token-long-enough-12345"
-
 	t.Setenv("MTLS_CERT_FILE", clientCertPath)
 	t.Setenv("MTLS_KEY_FILE", clientKeyPath)
 	t.Setenv("MTLS_CA_FILE", caPath)
-	t.Setenv("SOVEREIGN_OPERATOR_TOKEN", operatorToken)
+	t.Setenv("SOVEREIGN_OPERATOR_TOKEN", "")
+	t.Setenv("SOVEREIGN_OPERATOR_TOKEN_FILE", "")
 
 	cfg := &config.Config{
 		Sovereign: config.SovereignConfig{
-			URL:        srv.URL,
-			EventToken: backendToken,
+			URL: srv.URL,
 		},
 		ReadingQueue:       config.ReadingQueueConfig{Cap: 7, TTLHours: 48},
 		ReadingConnections: config.ReadingConnectionsConfig{Mode: "disabled"},
@@ -166,20 +163,7 @@ func TestNewKnowledgeModule_SovereignClient_MTLSAndBearerToken(t *testing.T) {
 	got, ok := recorded.Load().(recordedSovereignRequest)
 	require.True(t, ok, "mTLS server must have received the RPC")
 	assert.Equal(t, "alt-backend", got.peerCN, "SovereignClient must present alt-backend leaf cert")
-	assert.Equal(t, "Bearer "+backendToken, got.auth, "Stage 2 must retain backend Bearer token")
-
-	err = km.SovereignOperatorClient.ApplyProjectionMutation(ctx, knowledge_sovereign_port.ProjectionMutation{
-		MutationType:   "upsert_home_item",
-		EntityID:       "entity-operator",
-		Payload:        []byte(`{}`),
-		IdempotencyKey: "idem-operator",
-	})
-	require.NoError(t, err, "alt-backend SovereignOperatorClient must complete mTLS handshake against knowledge-sovereign")
-
-	gotOp, ok := recorded.Load().(recordedSovereignRequest)
-	require.True(t, ok)
-	assert.Equal(t, "alt-backend", gotOp.peerCN, "SovereignOperatorClient must present alt-backend leaf cert")
-	assert.Equal(t, "Bearer "+operatorToken, gotOp.auth, "Stage 2 must retain operator Bearer token")
+	assert.Empty(t, got.auth, "Stage 3b must send no Authorization Bearer header")
 }
 
 func TestNewKnowledgeModule_SovereignClient_WrongCARejected(t *testing.T) {
@@ -202,12 +186,10 @@ func TestNewKnowledgeModule_SovereignClient_WrongCARejected(t *testing.T) {
 	t.Setenv("MTLS_CERT_FILE", clientCertPath)
 	t.Setenv("MTLS_KEY_FILE", clientKeyPath)
 	t.Setenv("MTLS_CA_FILE", otherCAPath)
-	t.Setenv("SOVEREIGN_OPERATOR_TOKEN", "valid-operator-token-long-enough-12345")
 
 	cfg := &config.Config{
 		Sovereign: config.SovereignConfig{
-			URL:        srvURL,
-			EventToken: "valid-backend-token-long-enough-123456",
+			URL: srvURL,
 		},
 		ReadingQueue:       config.ReadingQueueConfig{Cap: 7, TTLHours: 48},
 		ReadingConnections: config.ReadingConnectionsConfig{Mode: "disabled"},
@@ -248,12 +230,10 @@ func TestNewKnowledgeModule_SovereignClient_FailFastOnMissingCerts(t *testing.T)
 			t.Setenv("MTLS_CERT_FILE", tc.certFile)
 			t.Setenv("MTLS_KEY_FILE", tc.keyFile)
 			t.Setenv("MTLS_CA_FILE", tc.caFile)
-			t.Setenv("SOVEREIGN_OPERATOR_TOKEN", "valid-operator-token-long-enough-12345")
 
 			cfg := &config.Config{
 				Sovereign: config.SovereignConfig{
-					URL:        "https://127.0.0.1:1",
-					EventToken: "valid-backend-token-long-enough-123456",
+					URL: "https://127.0.0.1:1",
 				},
 				ReadingQueue:       config.ReadingQueueConfig{Cap: 7, TTLHours: 48},
 				ReadingConnections: config.ReadingConnectionsConfig{Mode: "disabled"},
@@ -266,7 +246,7 @@ func TestNewKnowledgeModule_SovereignClient_FailFastOnMissingCerts(t *testing.T)
 	}
 }
 
-func TestNewHarvesterComponents_SovereignClient_MTLSAndBearerToken(t *testing.T) {
+func TestNewHarvesterComponents_SovereignClient_MTLSWithoutBearerToken(t *testing.T) {
 	dir := t.TempDir()
 	caCert, caKey, caPath, caPool := newDITestCA(t, dir, "harvester-sovereign-ca")
 	_, _, serverCert := issueDITestCert(
@@ -313,8 +293,6 @@ func TestNewHarvesterComponents_SovereignClient_MTLSAndBearerToken(t *testing.T)
 	})
 	srv := startTestMTLSServer(t, serverCert, caPool, wrapped)
 
-	const harvesterToken = "valid-harvester-token-long-enough-12345"
-
 	t.Setenv("DATA_HUB_MTLS_URL", "https://alt-data-hub:9443")
 	t.Setenv("DATA_HUB_SERVER_NAME", "alt-data-hub")
 	t.Setenv("MTLS_CERT_FILE", clientCertPath)
@@ -325,7 +303,6 @@ func TestNewHarvesterComponents_SovereignClient_MTLSAndBearerToken(t *testing.T)
 	cfg.ImageProxy.Enabled = false
 	cfg.Rag.OrchestratorURL = "http://rag-orchestrator:9010"
 	cfg.Sovereign.URL = srv.URL
-	cfg.Sovereign.EventToken = harvesterToken
 
 	container := NewHarvesterComponents(cfg)
 	require.NotNil(t, container)
@@ -344,5 +321,5 @@ func TestNewHarvesterComponents_SovereignClient_MTLSAndBearerToken(t *testing.T)
 	got, ok := recorded.Load().(recordedSovereignRequest)
 	require.True(t, ok, "mTLS server must have received the RPC")
 	assert.Equal(t, "alt-harvester", got.peerCN, "SovereignClient must present alt-harvester leaf cert")
-	assert.Equal(t, "Bearer "+harvesterToken, got.auth, "Stage 2 must retain harvester Bearer token")
+	assert.Empty(t, got.auth, "Stage 3b must send no Authorization Bearer header")
 }

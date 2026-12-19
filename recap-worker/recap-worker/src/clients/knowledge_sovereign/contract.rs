@@ -61,8 +61,6 @@ async fn contract_recap_topic_snapshotted_v1() {
                 i.request
                     .path("/services.sovereign.v1.KnowledgeSovereignService/AppendKnowledgeEvent");
                 i.request.content_type("application/json");
-                i.request
-                    .header("Authorization", term!(r"^Bearer .+$", "Bearer test-sovereign-event-token"));
                 i.request.json_body(json_pattern!({
                     "event": json_pattern!({
                         "eventId": term!(
@@ -98,11 +96,7 @@ async fn contract_recap_topic_snapshotted_v1() {
         .start_mock_server(None, None);
 
     let url = pact.url();
-    let client = KnowledgeSovereignClient::new(
-        url.to_string(),
-        Some("test-sovereign-event-token".to_string()),
-    )
-    .expect("client should build");
+    let client = KnowledgeSovereignClient::new(url.to_string()).expect("client should build");
     let input = TopicSnapshottedInput {
         user_id,
         tenant_id,
@@ -140,10 +134,6 @@ async fn contract_sovereign_list_reading_sources_in_window() {
                     "/services.sovereign.v1.KnowledgeSovereignService/ListReadingSourcesInWindow",
                 );
                 i.request.content_type("application/json");
-                i.request.header(
-                    "Authorization",
-                    term!(r"^Bearer .+$", "Bearer test-sovereign-event-token"),
-                );
                 i.request.json_body(json_pattern!({
                     "userId": like!(user_id.to_string()),
                     "from": like!(from.to_rfc3339()),
@@ -164,11 +154,8 @@ async fn contract_sovereign_list_reading_sources_in_window() {
         .with_output_dir(PACT_DIR)
         .start_mock_server(None, None);
 
-    let client = KnowledgeSovereignClient::new(
-        pact.url().to_string(),
-        Some("test-sovereign-event-token".to_string()),
-    )
-    .expect("client should build");
+    let client =
+        KnowledgeSovereignClient::new(pact.url().to_string()).expect("client should build");
 
     let entries = client
         .list_reading_sources_in_window(user_id, from, to)
@@ -214,10 +201,6 @@ async fn contract_sovereign_theme_version_created_v1() {
                 i.request
                     .path("/services.sovereign.v1.KnowledgeSovereignService/AppendKnowledgeEvent");
                 i.request.content_type("application/json");
-                i.request.header(
-                    "Authorization",
-                    term!(r"^Bearer .+$", "Bearer test-sovereign-event-token"),
-                );
                 i.request.json_body(json_pattern!({
                     "event": json_pattern!({
                         "eventId": term!(
@@ -247,11 +230,8 @@ async fn contract_sovereign_theme_version_created_v1() {
         .with_output_dir(PACT_DIR)
         .start_mock_server(None, None);
 
-    let client = KnowledgeSovereignClient::new(
-        pact.url().to_string(),
-        Some("test-sovereign-event-token".to_string()),
-    )
-    .expect("client should build");
+    let client =
+        KnowledgeSovereignClient::new(pact.url().to_string()).expect("client should build");
 
     let input = ThemeVersionCreatedInput {
         user_id,
