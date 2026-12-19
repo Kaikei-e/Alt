@@ -38,7 +38,6 @@ from news_creator.domain.models import (
 )
 from news_creator.domain.output_guard import sanitize_output_markdown
 from news_creator.domain.prompt_boundary import (
-    sanitize_untrusted_content,
     wrap_untrusted_content_with_report,
 )
 from news_creator.domain.prompts import _THINKING_BLOCK_RE, wrap_gemma_prompt
@@ -1730,14 +1729,8 @@ class RecapSummaryUsecase:
                             "delimiters_removed": hl_report.delimiters_removed,
                         },
                     )
-                cleaned_hl = re.sub(
-                    r"</?\s*article_content\s*>",
-                    "",
-                    sanitize_untrusted_content(highlight.text),
-                    flags=re.IGNORECASE,
-                ).strip()
                 sanitized_highlights.append(
-                    highlight.model_copy(update={"text": cleaned_hl})
+                    highlight.model_copy(update={"text": hl_report.text})
                 )
             render_kwargs["highlights"] = sanitized_highlights
             render_kwargs["cluster_section"] = None  # Force use of highlights path
