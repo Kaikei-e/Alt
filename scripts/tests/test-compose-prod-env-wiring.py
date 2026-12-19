@@ -557,11 +557,13 @@ check(
         and "mqhub_auth_token" not in (staging_services["alt-harvester"].get("secrets") or [])
     ),
 )
+staging_search_indexer_env = env_map(staging_services["search-indexer"])
 check(
-    "staging search-indexer carries no BACKEND_API_URL and keeps BACKEND_API_MTLS_URL",
+    "staging search-indexer sets BACKEND_API_MTLS_URL and keeps BACKEND_API_URL equal to it",
     lambda: (
-        "BACKEND_API_URL" not in env_map(staging_services["search-indexer"])
-        and bool(env_map(staging_services["search-indexer"]).get("BACKEND_API_MTLS_URL"))
+        bool(staging_search_indexer_env.get("BACKEND_API_MTLS_URL"))
+        and staging_search_indexer_env.get("BACKEND_API_URL")
+        == staging_search_indexer_env.get("BACKEND_API_MTLS_URL")
     ),
 )
 check(

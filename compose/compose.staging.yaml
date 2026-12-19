@@ -152,6 +152,7 @@ services:
       - MTLS_ALLOWED_PEERS=alt-backend,rag-orchestrator,acolyte-orchestrator,search-indexer
       - MTLS_ENFORCE=false
       - BACKEND_API_MTLS_URL=http://stub-backend
+      - BACKEND_API_URL=http://stub-backend
       - BACKEND_MTLS_SERVER_NAME=stub-backend
       - MEILISEARCH_HOST=http://meilisearch:7700
       - MEILISEARCH_API_KEY_FILE=/run/secrets/meili_master_key
