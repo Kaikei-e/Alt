@@ -212,14 +212,7 @@ func ValidateServiceURL(rawURL string, requireHTTPS bool, serviceName string) (*
 	return u, nil
 }
 
-// ResolveServiceURLs determines and validates the DataHub backend URL and NewsCreator URL
-// before any database connection or network calls are made.
-//
-// DataHub URL is always read from backendAPIMtlsURL (BACKEND_API_MTLS_URL).
-// When mtlsEnforced is true, both DataHub and NewsCreator URLs must be HTTPS.
-// When mtlsEnforced is false, HTTP or HTTPS is allowed.
-//
-// Both URLs reject userinfo, empty strings, and malformed inputs fail-closed.
+// ResolveServiceURLs validates DataHub and NewsCreator URLs fail-closed before I/O.
 func ResolveServiceURLs(mtlsEnforced bool, backendAPIMtlsURL, newsCreatorHost string) (resolvedBackendURL, resolvedNewsURL string, err error) {
 	if strings.TrimSpace(backendAPIMtlsURL) == "" {
 		if mtlsEnforced {
