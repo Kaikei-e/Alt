@@ -19,8 +19,7 @@ type DashboardGateway struct {
 	recapWorkerURL string
 }
 
-// NewDashboardGatewayWithConfig creates a DashboardGateway with the injected
-// HTTP client and recap-worker base URL (for DI, testing, and contract tests).
+// NewDashboardGatewayWithConfig takes an injected HTTP client and recap-worker base URL.
 func NewDashboardGatewayWithConfig(httpClient *http.Client, recapWorkerURL string) *DashboardGateway {
 	if httpClient == nil {
 		panic("dashboard_gateway: an HTTP client is required")
@@ -195,15 +194,12 @@ func (g *DashboardGateway) GetJobStats(ctx context.Context) ([]byte, error) {
 	return g.doGet(ctx, reqURL, "job stats")
 }
 
-// TriggerThreeDaysRecap triggers a 3-day recap run on recap-worker and returns
-// the raw response body alongside the HTTP status code so callers can preserve
-// accepted/conflict/validation responses.
+// TriggerThreeDaysRecap returns the raw body and status so callers can relay accepted/conflict/validation responses.
 func (g *DashboardGateway) TriggerThreeDaysRecap(ctx context.Context, payload []byte) ([]byte, int, error) {
 	return g.doTriggerPost(ctx, "/v1/generate/recaps/3days", payload, "3-day recap trigger")
 }
 
-// TriggerTopicCards triggers topic-cards generation on recap-worker and returns
-// the raw response body alongside the HTTP status code.
+// TriggerTopicCards returns the raw response body and HTTP status code.
 func (g *DashboardGateway) TriggerTopicCards(ctx context.Context, payload []byte) ([]byte, int, error) {
 	return g.doTriggerPost(ctx, "/v1/generate/topic-cards", payload, "topic cards trigger")
 }

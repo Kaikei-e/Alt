@@ -28,10 +28,7 @@ type MorningGateway struct {
 	recapWorkerURL string
 }
 
-// NewMorningGatewayWithConfig creates a MorningGateway using the injected HTTP
-// client and recap-worker base URL. It panics on missing dependencies so
-// unwired composition fails at startup rather than falling back to plaintext or
-// rendering every group as "article not found".
+// NewMorningGatewayWithConfig panics on missing dependencies so unwired composition fails at startup.
 func NewMorningGatewayWithConfig(articles articleBatchReader, httpClient *http.Client, recapWorkerURL string) morning_letter_port.MorningRepository {
 	if articles == nil {
 		panic("morning_gateway: an article batch reader is required — articles moved to alt-data-hub in ADR-000954 Wave 3")

@@ -170,9 +170,7 @@ func newInfraModule(cfg *config.Config) (*InfraModule, error) {
 	// one must stop the process rather than surface on a user request.
 	dataHubClient := newDataHubClient("alt-backend")
 
-	// recap-worker mTLS client shared by recap, morning, morning-letter,
-	// dashboard, and recap-job callers. Missing cert/key/CA fails startup
-	// rather than falling back to plaintext.
+	// Missing cert/key/CA fails startup rather than falling back to plaintext.
 	recapWorkerHTTPClient, err := newRecapWorkerHTTPClient(cfg.Recap.WorkerURL)
 	if err != nil {
 		return nil, fmt.Errorf("recap-worker mTLS client: %w", err)
@@ -234,8 +232,7 @@ func LogMQHubWiringState(binary string, enabled bool, connectURL string) {
 	}
 }
 
-// newRecapWorkerHTTPClient constructs the shared mTLS HTTP client for
-// recap-worker callers. RECAP_WORKER_URL scheme validation happens in config.
+// newRecapWorkerHTTPClient leaves RECAP_WORKER_URL scheme validation to config.
 func newRecapWorkerHTTPClient(workerURL string) (*http.Client, error) {
 	client, err := tlsutil.NewMTLSClient(
 		os.Getenv("MTLS_CERT_FILE"),
