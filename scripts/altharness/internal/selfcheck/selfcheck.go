@@ -351,6 +351,9 @@ func checkAgyHookFile(root, label string, cfg map[string]any, findings *[]Findin
 					}
 					total++
 					checkHookCommandRefs(root, label, cmd, findings)
+					if event == "Stop" {
+						checkAgyStopFailClosed(label, cmd, findings)
+					}
 					if sub, subArgs, ok := extractAltHarnessCall(cmd); ok && sub == "agy-hook" && len(subArgs) > 0 {
 						if event == "SessionStart" && subArgs[0] == "session-start" {
 							hasSessionStart = true
@@ -517,6 +520,7 @@ func checkHookCommandRefs(root, label, cmd string, findings *[]Finding) {
 			*findings = append(*findings, Finding{"H1", label, fmt.Sprintf("hook command references non-existent %s; read JSON from stdin instead", env)})
 		}
 	}
+	checkedAltHarness := false
 	for _, m := range repoScriptRefRE.FindAllStringSubmatch(cmd, -1) {
 		if len(m) < 2 {
 			continue
@@ -526,13 +530,58 @@ func checkHookCommandRefs(root, label, cmd string, findings *[]Finding) {
 			*findings = append(*findings, Finding{"H2", label, fmt.Sprintf("hook command references missing repo script '%s'", ref)})
 		}
 		if ref == altHarnessRel {
-			sub, _, ok := extractAltHarnessCall(cmd)
-			if !ok || sub == "" {
-				*findings = append(*findings, Finding{"H2", label, fmt.Sprintf("hook command invokes '%s' without a subcommand", altHarnessRel)})
-			} else if !hasKey(validAltHarnessSubcommands, sub) {
-				*findings = append(*findings, Finding{"H2", label, fmt.Sprintf("hook command invokes unknown alt-harness subcommand '%s'", sub)})
-			}
+			checkedAltHarness = true
+			checkAltHarnessSubcmdRef(label, cmd, findings)
 		}
+	}
+	if !checkedAltHarness && strings.Contains(cmd, altHarnessRel) {
+		if _, err := os.Stat(filepath.Join(root, altHarnessRel)); err != nil {
+			*findings = append(*findings, Finding{"H2", label, fmt.Sprintf("hook command references missing repo script '%s'", altHarnessRel)})
+		}
+		checkAltHarnessSubcmdRef(label, cmd, findings)
+	}
+}
+
+func checkAltHarnessSubcmdRef(label, cmd string, findings *[]Finding) {
+	sub, _, ok := extractAltHarnessCall(cmd)
+	if !ok || sub == "" {
+		*findings = append(*findings, Finding{"H2", label, fmt.Sprintf("hook command invokes '%s' without a subcommand", altHarnessRel)})
+	} else if !hasKey(validAltHarnessSubcommands, sub) {
+		*findings = append(*findings, Finding{"H2", label, fmt.Sprintf("hook command invokes unknown alt-harness subcommand '%s'", sub)})
+	}
+}
+
+func checkStopHookFailClosed(label, event, cmd string, findings *[]Finding) {
+	if strings.Contains(cmd, "|| exit 0") || strings.Contains(cmd, "|| true") {
+		*findings = append(*findings, Finding{"H3", label, fmt.Sprintf(`%s command hook swallows failure with "|| exit 0" or "|| true" (fail-open)`, event)})
+		return
+	}
+	if !strings.Contains(cmd, altHarnessRel) {
+		return
+	}
+	if strings.Contains(cmd, "$(git rev-parse --show-toplevel)/"+altHarnessRel) {
+		*findings = append(*findings, Finding{"H3", label, fmt.Sprintf(`%s command hook uses unguarded git rev-parse substitution; capture root and fail closed with BLOCKED and exit 2`, event)})
+		return
+	}
+	if !strings.Contains(cmd, "BLOCKED:") || !strings.Contains(cmd, "exit 2") {
+		*findings = append(*findings, Finding{"H3", label, fmt.Sprintf(`%s command hook invoking alt-harness must fail closed with BLOCKED and exit 2`, event)})
+	}
+}
+
+func checkAgyStopFailClosed(label, cmd string, findings *[]Finding) {
+	if strings.Contains(cmd, "|| true") {
+		*findings = append(*findings, Finding{"H3", label, `Stop command hook swallows failure with "|| true" (fail-open)`})
+		return
+	}
+	if !strings.Contains(cmd, altHarnessRel) {
+		return
+	}
+	if strings.Contains(cmd, "$(git rev-parse --show-toplevel)/"+altHarnessRel) {
+		*findings = append(*findings, Finding{"H3", label, `Stop command hook uses unguarded git rev-parse substitution; fail closed with {"decision":"continue","reason":"BLOCKED: ..."}`})
+		return
+	}
+	if !strings.Contains(cmd, `"decision":"continue"`) || !strings.Contains(cmd, "BLOCKED:") {
+		*findings = append(*findings, Finding{"H3", label, `Stop command hook invoking alt-harness must emit {"decision":"continue","reason":"BLOCKED: ..."} on startup failure`})
 	}
 }
 
@@ -596,6 +645,9 @@ func checkHookFile(root, label string, cfg map[string]any, isClaude bool, findin
 				if isAlt && sub == "guard-adr-read" && matcherMatches(pair.matcher, "Bash") {
 					bashAdrRead = true
 				}
+			}
+			if event == "Stop" || event == "SubagentStop" {
+				checkStopHookFailClosed(label, event, cmd, findings)
 			}
 			checkHookCommandRefs(root, label, cmd, findings)
 		}
