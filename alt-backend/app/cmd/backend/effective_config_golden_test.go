@@ -167,6 +167,9 @@ func loadCanonicalDefaultBackendConfig(t *testing.T) *config.Config {
 		"SOVEREIGN_EVENT_TOKEN",
 		"SOVEREIGN_EVENT_TOKEN_FILE",
 		"SOVEREIGN_EVENT_AUTH",
+		"SOVEREIGN_ADMIN_TOKEN",
+		"SOVEREIGN_ADMIN_TOKEN_FILE",
+		"SOVEREIGN_ADMIN_AUTH",
 		"HOST_RATE_LIMITER_REDIS_URL",
 		"IMAGE_PROXY_SECRET",
 		"IMAGE_PROXY_SECRET_FILE",
@@ -204,6 +207,7 @@ func loadCanonicalDefaultBackendConfig(t *testing.T) *config.Config {
 
 	cfg.Auth.BackendTokenPublicKey = pub
 	cfg.Sovereign.URL = "http://knowledge-sovereign:9500"
+	cfg.Sovereign.AdminToken = "test-sovereign-admin-token-12345"
 	cfg.Rag.APIToken = "test-rag-api-token-minimum-24-characters"
 	cfg.WebPush.PublicKey = "test-vapid-public-key"
 	cfg.ReadingQueue.Cap = 7
