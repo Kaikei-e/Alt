@@ -83,10 +83,6 @@ func testConfig() *config.Config {
 			Model:   "gemma4-e4b-q4km",
 			Timeout: 30 * time.Second,
 		},
-		AltService: config.AltServiceConfig{
-			Host:    testServiceURL,
-			Timeout: 10 * time.Second,
-		},
 	}
 }
 

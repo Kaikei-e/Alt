@@ -7,9 +7,8 @@ is a separate binary owning alt_db, and Wave 2-B moved this consumer onto the
 new namespace. Nothing about the connection changed — same host, same port,
 same mTLS material — only the URL path prefix each RPC is POSTed to.
 
-``BACKEND_API_URL`` / ``BACKEND_API_MTLS_URL`` keep their names: compose
-already repoints them at ``https://alt-data-hub:9443`` (Wave 1), and renaming
-the variables is a compose-side change that does not belong in this PR.
+``BACKEND_API_MTLS_URL`` keeps its name: compose already repoints it at
+``https://alt-data-hub:9443``, and renaming the variable is outside this scope.
 """
 
 from __future__ import annotations
@@ -127,7 +126,7 @@ class _BackendClientCreationError(RuntimeError):
     def __init__(self) -> None:
         super().__init__(
             "Backend API client could not be created. "
-            "Ensure BACKEND_API_URL is set and the mTLS cert sidecar is "
+            "Ensure BACKEND_API_MTLS_URL is set and the mTLS cert sidecar is "
             "running. Legacy database mode has been removed."
         )
 
@@ -135,24 +134,26 @@ class _BackendClientCreationError(RuntimeError):
 def create_backend_client() -> tuple[DataHubServiceClientSync, dict[str, str]] | None:
     """Create a Connect-RPC client from environment variables.
 
-    Returns ``(client, auth_headers)`` when BACKEND_API_URL is set,
-    ``None`` otherwise.  The caller should pass *auth_headers* to every
-    RPC call via ``headers=``.
+    Returns ``(client, auth_headers)`` when BACKEND_API_MTLS_URL is set,
+    ``None`` otherwise (when MTLS_ENFORCE is not ``true``). The caller should
+    pass *auth_headers* to every RPC call via ``headers=``.
 
-    When MTLS_ENFORCE=true, the client presents the tag-generator leaf
-    cert on every request and targets BACKEND_API_MTLS_URL instead. The
+    When MTLS_ENFORCE=true, BACKEND_API_MTLS_URL must be an ``https://`` URL
+    and the client presents the tag-generator leaf cert on every request. The
     cert/key are re-read from disk whenever their mtimes advance, so the
     pki-agent sidecar can rotate the leaf without a process restart.
     """
     mtls_enforce = os.getenv("MTLS_ENFORCE") == "true"
-    base_url = os.getenv("BACKEND_API_URL", "")
+    base_url = os.getenv("BACKEND_API_MTLS_URL", "").strip()
     if mtls_enforce:
-        mtls_url = os.getenv("BACKEND_API_MTLS_URL", "")
-        if not mtls_url:
+        if not base_url:
             msg = "MTLS_ENFORCE=true but BACKEND_API_MTLS_URL is unset (fail-closed)"
             logger.error(msg)
             raise RuntimeError(msg)
-        base_url = mtls_url
+        if not base_url.startswith("https://"):
+            msg = "MTLS_ENFORCE=true requires BACKEND_API_MTLS_URL to use https:// (fail-closed)"
+            logger.error(msg)
+            raise RuntimeError(msg)
     if not base_url:
         return None
 

@@ -5,10 +5,20 @@ end to end. Replaces `e2e/hurl/recap-worker/` (ADR-000763 / 000765 / 000766).
 
 ## The stack
 
-recap-worker is a Rust axum service with **one plaintext listener on :9005**
-and a second rustls listener on :9443 that this slice deliberately leaves
-unbound. It hosts no Connect-RPC service of its own — it is a Connect *client*
-of alt-data-hub — so there is no `connect-surface.spec.ts` here; the equivalent
+recap-worker is a Rust axum service with **two listeners** (ADR-001075):
+
+- **Plaintext `:9005`** (`RECAP_WORKER_HTTP_BIND`, `PLAINTEXT_URL`) — mounts
+  `api::health_router` only (`/health/ready`, `/health/live`, `/metrics`).
+  Every `/v1/*` and `/admin/*` route answers `404` here.
+- **Mutual-TLS `:9443`** (`MTLS_PORT`, `MTLS_ENFORCE=true`, `BASE_URL`) —
+  mounts the full `api::router` behind `MTLS_ALLOWED_PEERS` (enforced at the
+  rustls handshake by `AllowedNamesVerifier` and re-checked by
+  `PeerIdentityGuard`). `run.sh` mints a throwaway CA and leaf certs via
+  `e2e/_lib/mint-staging-pki.sh` (`STAGING_PKI_DIR`), with `CN=alt-backend` on
+  the allow-list and `CN=denied-peer` off it.
+
+It hosts no Connect-RPC service of its own — it is a Connect *client* of
+alt-data-hub — so there is no `connect-surface.spec.ts` here; the equivalent
 "is this handler actually registered" check is `expectRouteMounted` in
 `src/assertions.ts`, which discriminates 404 (route gone) and 405 (get/post
 swapped) from a real answer.
@@ -16,11 +26,15 @@ swapped) from a real answer.
 ```
 recap-db ── recap-db-migrator (one-shot Atlas apply)
     │
-recap-worker :9005  ──►  recap-pipeline-stub  (one container, four aliases)
-                            rw-stub-subworker
-                            rw-stub-news-creator
-                            rw-stub-alt-backend
-                            rw-stub-tag-generator
+recap-worker :9005 (health/metrics only)
+recap-worker :9443 (mTLS, MTLS_ALLOWED_PEERS)
+    │  (outbound mTLS :9443)
+    ▼
+recap-pipeline-stub :9443  (one container, four aliases)
+    rw-stub-subworker
+    rw-stub-news-creator
+    rw-stub-alt-backend
+    rw-stub-tag-generator
 ```
 
 The real `recap-subworker` and `news-creator` are GPU-bound; the stub
@@ -55,7 +69,9 @@ Without a Docker daemon:
 
 ```bash
 cd e2e/playwright && npx tsc --noEmit -p recap-worker/tsconfig.json
-cd recap-worker && BASE_URL=http://x:9005 MTLS_URL=https://x:9443 \
+cd recap-worker && BASE_URL=https://x:9443 PLAINTEXT_URL=http://x:9005 \
+  TLS_CLIENT_CERT_FILE=/tmp/c.pem TLS_CLIENT_KEY_FILE=/tmp/k.pem \
+  TLS_DENIED_CERT_FILE=/tmp/dc.pem TLS_DENIED_KEY_FILE=/tmp/dk.pem \
   DEFAULT_GENRE=ai npx playwright test --list
 ```
 
@@ -96,10 +112,12 @@ is running an ML pipeline in the `pipeline` project.
 Grounded in the source, not invented. Every addition names its file in a
 comment.
 
-- **Listener topology** (`tests/topology.spec.ts`) — nothing bound on
-  `MTLS_PORT`; `GET /health` is a 404 (the stub-confusion control); no
-  `Server` / `X-Powered-By`; the surface is unauthenticated and a
-  peer-identity header is inert.
+- **Listener topology & mTLS boundary** (`tests/topology.spec.ts`) — plaintext
+  `:9005` answers `404` for `/v1/*` and `/admin/*`; mTLS `:9443` rejects
+  uncredentialed clients and CA-signed client certs whose CN is not on
+  `MTLS_ALLOWED_PEERS` at the TLS handshake; spoofed `X-Alt-Peer-Identity`
+  headers cannot bypass the boundary; `GET /health` is a 404 on both listeners
+  (the stub-confusion control); no `Server` / `X-Powered-By`.
 - **Route mounting** — `expectRouteMounted` on the trigger, the morning
   regenerate and `/admin/jobs/retry`. A `.route(...)` line lost in a rebase is
   invisible to every unit test.
@@ -124,9 +142,10 @@ comment.
 - **`POST /v1/evaluation/genres` happy path.** Running the classifier over the
   real golden dataset is minutes of CPU; only the dataset-load rejection is
   asserted.
-- **mTLS-on configuration** (`MTLS_ENFORCE=true` + pki-agent). Staging stays
-  plaintext, per the news-creator / tag-generator precedent. This suite asserts
-  the *consequence* — port 9443 closed — rather than the enabled path.
+- **Production `PKI_ENROLLMENT=enabled` / step-ca rotation.** Staging sets
+  `PKI_ENROLLMENT=disabled` and mounts a one-day throwaway PKI minted by
+  `e2e/_lib/mint-staging-pki.sh` while keeping `MTLS_ENFORCE=true` and
+  `MTLS_ALLOWED_PEERS` active.
 - **The JST batch daemon** (02:00 JST) and the morning daemon
   (`MORNING_DAEMON_ENABLED=false` in the slice).
 - **Real LLM / SBERT runs.** Would need GPU runners.
