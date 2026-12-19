@@ -215,7 +215,7 @@ func run() error {
 		mtlsMux := http.NewServeMux()
 		mtlsPath, mtlsConnectHandler := mqhubv1connect.NewMQHubServiceHandler(handler,
 			connect.WithReadMaxBytes(4*1024*1024),
-			connect.WithInterceptors(loggingInterceptor()),
+			connect.WithInterceptors(otelInterceptor, loggingInterceptor()),
 		)
 		mtlsMux.Handle(mtlsPath, mtlsConnectHandler)
 
