@@ -156,19 +156,29 @@ When you want to retrieve evidence from a new source:
 
 ## Operational Recipes
 
+`acolyte-orchestrator` serves Connect-RPC over mTLS on `:9443` only
+(`MTLS_ALLOWED_PEERS=alt-butterfly-facade`, `PEER_IDENTITY_STRICT=true`);
+plaintext `:8090` is not published to the host and returns `401` on Connect
+RPCs. Call Connect RPCs via the BFF (`alt-butterfly-facade` on `:9250`) with an
+authenticated `X-Alt-Backend-Token` (`$BACKEND_TOKEN`), or use the Acolyte UI
+(`/acolyte`, `/acolyte/new`, `/acolyte/reports/<report-id>`).
+
 ### Starting a Report Run
 
 ```bash
-# Via grpcurl
-grpcurl -plaintext -d '{"report_id": "<uuid>"}' \
-  localhost:8090 alt.acolyte.v1.AcolyteService/StartReportRun
+curl -s http://localhost:9250/alt.acolyte.v1.AcolyteService/StartReportRun \
+  -H "Content-Type: application/json" \
+  -H "X-Alt-Backend-Token: $BACKEND_TOKEN" \
+  -d '{"report_id": "<uuid>"}'
 ```
 
 ### Checking Run Status
 
 ```bash
-grpcurl -plaintext -d '{"run_id": "<uuid>"}' \
-  localhost:8090 alt.acolyte.v1.AcolyteService/GetRunStatus
+curl -s http://localhost:9250/alt.acolyte.v1.AcolyteService/GetRunStatus \
+  -H "Content-Type: application/json" \
+  -H "X-Alt-Backend-Token: $BACKEND_TOKEN" \
+  -d '{"run_id": "<uuid>"}'
 ```
 
 ### Resuming a Failed Run
@@ -182,22 +192,33 @@ docker exec -it acolyte-orchestrator \
 ### Viewing Report Content
 
 ```bash
-grpcurl -plaintext -d '{"report_id": "<uuid>"}' \
-  localhost:8090 alt.acolyte.v1.AcolyteService/GetReport
+curl -s http://localhost:9250/alt.acolyte.v1.AcolyteService/GetReport \
+  -H "Content-Type: application/json" \
+  -H "X-Alt-Backend-Token: $BACKEND_TOKEN" \
+  -d '{"report_id": "<uuid>"}'
 ```
 
 ### Listing Recent Reports
 
 ```bash
-grpcurl -plaintext -d '{"limit": 10}' \
-  localhost:8090 alt.acolyte.v1.AcolyteService/ListReports
+curl -s http://localhost:9250/alt.acolyte.v1.AcolyteService/ListReports \
+  -H "Content-Type: application/json" \
+  -H "X-Alt-Backend-Token: $BACKEND_TOKEN" \
+  -d '{"limit": 10}'
 ```
 
 ### Health Check
 
 ```bash
-grpcurl -plaintext \
-  localhost:8090 alt.acolyte.v1.AcolyteService/HealthCheck
+# In-container REST liveness (health-only on plaintext :8090)
+docker compose -f compose/compose.yaml -p alt exec acolyte-orchestrator \
+  curl -fsS http://localhost:8090/health
+
+# Connect-RPC HealthCheck via BFF (mTLS :9443)
+curl -fsS http://localhost:9250/alt.acolyte.v1.AcolyteService/HealthCheck \
+  -H "Content-Type: application/json" \
+  -H "X-Alt-Backend-Token: $BACKEND_TOKEN" \
+  -d '{}'
 ```
 
 ### Viewing Logs

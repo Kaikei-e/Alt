@@ -15,9 +15,8 @@
 # separate containers.
 #
 # Environment overrides beyond the shared ones (see _lib/suite.sh):
-#   BASE_URL              orchestrator URL as seen from the test container
-#   MTLS_SIDECAR_URL      the port pki-agent serves mTLS on in production —
-#                         asserted CLOSED here, see tests/topology.spec.ts
+#   BASE_URL              orchestrator mTLS URL as seen from the test container
+#   PLAINTEXT_URL         orchestrator plaintext :8090 URL (health-only)
 #   SEARCH_INDEXER_URL    evidence retrieval backend for the gatherer node
 #   MEILI_URL             Meilisearch, seeded by setup/global-setup.ts
 #   MEILI_MASTER_KEY_FILE path to the master key (a path, never a value)
@@ -33,10 +32,10 @@ source "$ROOT/e2e/playwright/_lib/suite.sh"
 suite_init acolyte-orchestrator
 # Search uses mTLS for its business listener and outbound introspection client.
 # Acolyte queries the business listener on :9443.
-suite_pki auth-hub search-indexer acolyte-orchestrator
+suite_pki auth-hub search-indexer acolyte-orchestrator alt-butterfly-facade denied-peer
 mint_staging_leaf "$SUITE_PKI_DIR" search-indexer serverAuth,clientAuth
-# The orchestrator reads article text from alt-data-hub over mTLS and verifies the
-# server name, so the stand-in serves a leaf named like the real service.
+# acolyte-orchestrator serves :9443 (serverAuth) and dials search-indexer/alt-data-hub (clientAuth).
+mint_staging_leaf "$SUITE_PKI_DIR" acolyte-orchestrator serverAuth,clientAuth
 mint_staging_leaf "$SUITE_PKI_DIR" alt-data-hub serverAuth
 chmod 0644 "$SUITE_PKI_DIR"/*.pem
 
@@ -50,11 +49,15 @@ chmod 0644 "$SUITE_PKI_DIR"/*.pem
 # `manifest unknown` on `compose pull`. The retired Hurl run.sh made the same
 # call for the same reason.
 
-suite_endpoint BASE_URL             "http://acolyte-orchestrator:8090"
-suite_endpoint MTLS_SIDECAR_URL     "http://acolyte-orchestrator:9443"
-suite_endpoint SEARCH_INDEXER_URL   "https://search-indexer:9443"
-suite_endpoint TLS_CLIENT_CERT_FILE "$SUITE_PKI_DIR/acolyte-orchestrator.pem"
-suite_endpoint TLS_CLIENT_KEY_FILE  "$SUITE_PKI_DIR/acolyte-orchestrator-key.pem"
+suite_endpoint BASE_URL                    "https://acolyte-orchestrator:9443"
+suite_endpoint PLAINTEXT_URL               "http://acolyte-orchestrator:8090"
+suite_endpoint TLS_CLIENT_CERT_FILE        "$SUITE_PKI_DIR/alt-butterfly-facade.pem"
+suite_endpoint TLS_CLIENT_KEY_FILE         "$SUITE_PKI_DIR/alt-butterfly-facade-key.pem"
+suite_endpoint TLS_DENIED_CERT_FILE        "$SUITE_PKI_DIR/denied-peer.pem"
+suite_endpoint TLS_DENIED_KEY_FILE         "$SUITE_PKI_DIR/denied-peer-key.pem"
+suite_endpoint SEARCH_INDEXER_URL          "https://search-indexer:9443"
+suite_endpoint SEARCH_TLS_CLIENT_CERT_FILE "$SUITE_PKI_DIR/acolyte-orchestrator.pem"
+suite_endpoint SEARCH_TLS_CLIENT_KEY_FILE  "$SUITE_PKI_DIR/acolyte-orchestrator-key.pem"
 suite_endpoint MEILI_URL            "http://meilisearch:7700"
 suite_endpoint OLLAMA_STUB_URL      "http://news-creator-ollama-stub:11435"
 # Anchored on the same fixture file compose's `secrets:` block mounts, so

@@ -41,33 +41,42 @@ persisted). See Procedure E below.
 
 ## Procedures
 
-acolyte-orchestrator is served by uvicorn (HTTP/1.1 only); `grpcurl`
-requires HTTP/2 and cannot reach it at all. Every call below uses the
-Connect-over-HTTP form instead: `curl` against
-`http://localhost:8090/alt.acolyte.v1.AcolyteService/<Method>` with a JSON
-body and `Content-Type: application/json`.
+`acolyte-orchestrator` serves Connect-RPC over mTLS on `:9443` only
+(`MTLS_ALLOWED_PEERS=alt-butterfly-facade`, `PEER_IDENTITY_STRICT=true`);
+plaintext `:8090` is not published to the host and returns `401` on all
+Connect RPCs. Operators can run these actions from the Acolyte UI
+(`/acolyte`, `/acolyte/reports/<report-id>`) or via the BFF
+(`alt-butterfly-facade` on `http://localhost:9250/alt.acolyte.v1.AcolyteService/<Method>`)
+with `Content-Type: application/json` and an authenticated
+`X-Alt-Backend-Token` header (`$BACKEND_TOKEN`).
 
 ### Procedure A: Full Report Regeneration
 
 1. **Identify the report:**
    ```bash
-   # List recent reports
-   curl -s http://localhost:8090/alt.acolyte.v1.AcolyteService/ListReports \
-     -H "Content-Type: application/json" -d '{"limit": 10}'
+   # List recent reports via BFF (or open /acolyte in the UI)
+   curl -s http://localhost:9250/alt.acolyte.v1.AcolyteService/ListReports \
+     -H "Content-Type: application/json" \
+     -H "X-Alt-Backend-Token: $BACKEND_TOKEN" \
+     -d '{"limit": 10}'
    
    export REPORT_ID="<report-uuid>"
    ```
 
 2. **Check current version:**
    ```bash
-   curl -s http://localhost:8090/alt.acolyte.v1.AcolyteService/GetReport \
-     -H "Content-Type: application/json" -d "{\"report_id\":\"$REPORT_ID\"}"
+   curl -s http://localhost:9250/alt.acolyte.v1.AcolyteService/GetReport \
+     -H "Content-Type: application/json" \
+     -H "X-Alt-Backend-Token: $BACKEND_TOKEN" \
+     -d "{\"report_id\":\"$REPORT_ID\"}"
    ```
 
 3. **Start regeneration run:**
    ```bash
-   curl -s http://localhost:8090/alt.acolyte.v1.AcolyteService/StartReportRun \
-     -H "Content-Type: application/json" -d "{\"report_id\":\"$REPORT_ID\"}"
+   curl -s http://localhost:9250/alt.acolyte.v1.AcolyteService/StartReportRun \
+     -H "Content-Type: application/json" \
+     -H "X-Alt-Backend-Token: $BACKEND_TOKEN" \
+     -d "{\"report_id\":\"$REPORT_ID\"}"
    
    export RUN_ID="<returned-run-id>"
    ```
@@ -75,8 +84,10 @@ body and `Content-Type: application/json`.
 4. **Monitor progress:**
    ```bash
    # Check run status
-   curl -s http://localhost:8090/alt.acolyte.v1.AcolyteService/GetRunStatus \
-     -H "Content-Type: application/json" -d "{\"run_id\":\"$RUN_ID\"}"
+   curl -s http://localhost:9250/alt.acolyte.v1.AcolyteService/GetRunStatus \
+     -H "Content-Type: application/json" \
+     -H "X-Alt-Backend-Token: $BACKEND_TOKEN" \
+     -d "{\"run_id\":\"$RUN_ID\"}"
    
    # Watch logs
    docker compose -f compose/compose.yaml -p alt logs acolyte-orchestrator -f | grep $RUN_ID
@@ -85,12 +96,16 @@ body and `Content-Type: application/json`.
 5. **Verify new version:**
    ```bash
    # Check version incremented
-   curl -s http://localhost:8090/alt.acolyte.v1.AcolyteService/GetReport \
-     -H "Content-Type: application/json" -d "{\"report_id\":\"$REPORT_ID\"}"
+   curl -s http://localhost:9250/alt.acolyte.v1.AcolyteService/GetReport \
+     -H "Content-Type: application/json" \
+     -H "X-Alt-Backend-Token: $BACKEND_TOKEN" \
+     -d "{\"report_id\":\"$REPORT_ID\"}"
    
    # View version history
-   curl -s http://localhost:8090/alt.acolyte.v1.AcolyteService/ListReportVersions \
-     -H "Content-Type: application/json" -d "{\"report_id\":\"$REPORT_ID\",\"limit\":5}"
+   curl -s http://localhost:9250/alt.acolyte.v1.AcolyteService/ListReportVersions \
+     -H "Content-Type: application/json" \
+     -H "X-Alt-Backend-Token: $BACKEND_TOKEN" \
+     -d "{\"report_id\":\"$REPORT_ID\",\"limit\":5}"
    ```
 
 ### Procedure B: Regenerate with Modified Scope
@@ -121,8 +136,10 @@ If the original scope was incorrect:
 
 3. **Start regeneration:**
    ```bash
-   curl -s http://localhost:8090/alt.acolyte.v1.AcolyteService/StartReportRun \
-     -H "Content-Type: application/json" -d "{\"report_id\":\"$REPORT_ID\"}"
+   curl -s http://localhost:9250/alt.acolyte.v1.AcolyteService/StartReportRun \
+     -H "Content-Type: application/json" \
+     -H "X-Alt-Backend-Token: $BACKEND_TOKEN" \
+     -d "{\"report_id\":\"$REPORT_ID\"}"
    ```
 
 ### Procedure C: Force Regeneration After Failed Run
@@ -153,8 +170,10 @@ If the previous run failed and left the report in an inconsistent state:
 
 3. **Start fresh run:**
    ```bash
-   curl -s http://localhost:8090/alt.acolyte.v1.AcolyteService/StartReportRun \
-     -H "Content-Type: application/json" -d "{\"report_id\":\"$REPORT_ID\"}"
+   curl -s http://localhost:9250/alt.acolyte.v1.AcolyteService/StartReportRun \
+     -H "Content-Type: application/json" \
+     -H "X-Alt-Backend-Token: $BACKEND_TOKEN" \
+     -d "{\"report_id\":\"$REPORT_ID\"}"
    ```
 
 ### Procedure D: Batch Regeneration
@@ -177,8 +196,10 @@ For regenerating multiple reports:
    # scripts/batch_regen.sh
    for REPORT_ID in $(cat /tmp/report_ids.txt); do
      echo "Regenerating $REPORT_ID"
-     curl -s http://localhost:8090/alt.acolyte.v1.AcolyteService/StartReportRun \
-       -H "Content-Type: application/json" -d "{\"report_id\":\"$REPORT_ID\"}"
+     curl -s http://localhost:9250/alt.acolyte.v1.AcolyteService/StartReportRun \
+       -H "Content-Type: application/json" \
+       -H "X-Alt-Backend-Token: $BACKEND_TOKEN" \
+       -d "{\"report_id\":\"$REPORT_ID\"}"
      
      # Wait between runs to avoid overwhelming LLM
      sleep 60
@@ -201,8 +222,9 @@ For a targeted fix instead of a full report regeneration:
 
 1. **Rerun the section:**
    ```bash
-   curl -s http://localhost:8090/alt.acolyte.v1.AcolyteService/RerunSection \
+   curl -s http://localhost:9250/alt.acolyte.v1.AcolyteService/RerunSection \
      -H "Content-Type: application/json" \
+     -H "X-Alt-Backend-Token: $BACKEND_TOKEN" \
      -d "{\"report_id\":\"$REPORT_ID\",\"section_key\":\"<section-key>\"}"
    ```
    `section_key` must match an existing `report_sections.section_key` for
@@ -217,8 +239,9 @@ For a targeted fix instead of a full report regeneration:
 
 2. **Verify the version bumped:**
    ```bash
-   curl -s http://localhost:8090/alt.acolyte.v1.AcolyteService/GetReport \
+   curl -s http://localhost:9250/alt.acolyte.v1.AcolyteService/GetReport \
      -H "Content-Type: application/json" \
+     -H "X-Alt-Backend-Token: $BACKEND_TOKEN" \
      -d "{\"report_id\":\"$REPORT_ID\"}"
    ```
 
@@ -229,8 +252,10 @@ After regeneration, verify quality:
 ### Check Section Count
 
 ```bash
-curl -s http://localhost:8090/alt.acolyte.v1.AcolyteService/GetReport \
-  -H "Content-Type: application/json" -d "{\"report_id\":\"$REPORT_ID\"}" | jq '.sections | length'
+curl -s http://localhost:9250/alt.acolyte.v1.AcolyteService/GetReport \
+  -H "Content-Type: application/json" \
+  -H "X-Alt-Backend-Token: $BACKEND_TOKEN" \
+  -d "{\"report_id\":\"$REPORT_ID\"}" | jq '.sections | length'
 ```
 
 ### Check Section Lengths
