@@ -672,6 +672,12 @@ class PlanStepDiffBaseTests(unittest.TestCase):
             sorted(changed), ["alt-backend/app/lower.go", "knowledge-sovereign/app/upper.go"]
         )
 
+    def test_pr_behind_main_counts_main_side_changes(self) -> None:
+        self._commit(self.root / "upstream", "tag-generator/app/main.py", "print()\n")
+        argv, changed = self._run_plan(self.lower_sha)
+        self.assertIn("--changed-files", argv)
+        self.assertIn("tag-generator/app/main.py", changed)
+
     def test_unreachable_main_builds_everything(self) -> None:
         self._git(self.work, "remote", "set-url", "origin", str(self.root / "missing"))
         self._git(self.work, "update-ref", "-d", "refs/remotes/origin/main")
