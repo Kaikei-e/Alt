@@ -3,8 +3,16 @@ package commentcheck
 import (
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
+)
+
+const generatedHeaderScanLines = 5
+
+var (
+	goGeneratedHeaderRE   = regexp.MustCompile(`^// Code generated .* DO NOT EDIT\.$`)
+	hashGeneratedHeaderRE = regexp.MustCompile(`^# Code generated (?:.* )?DO NOT EDIT\.$`)
 )
 
 type langKind int
@@ -73,9 +81,39 @@ func checkAddedFiles(repo string, addedByFile map[string]map[int]string) []Viola
 	return violations
 }
 
+func isGeneratedHeaderLine(line string) bool {
+	return goGeneratedHeaderRE.MatchString(line) ||
+		hashGeneratedHeaderRE.MatchString(line) ||
+		strings.Contains(line, "@generated")
+}
+
+func hasGeneratedHeaderLines(lines []string) bool {
+	limit := generatedHeaderScanLines
+	if len(lines) < limit {
+		limit = len(lines)
+	}
+	for i := 0; i < limit; i++ {
+		if isGeneratedHeaderLine(lines[i]) {
+			return true
+		}
+	}
+	return false
+}
+
 func checkSingleFile(repo, rel string, lang langKind, added map[int]string) []Violation {
 	fullPath := filepath.Join(repo, filepath.FromSlash(rel))
 	diskLines, hasDisk := readTextLines(fullPath)
+	if hasDisk {
+		if hasGeneratedHeaderLines(diskLines) {
+			return nil
+		}
+	} else {
+		for lineNo := 1; lineNo <= generatedHeaderScanLines; lineNo++ {
+			if line, ok := added[lineNo]; ok && isGeneratedHeaderLine(line) {
+				return nil
+			}
+		}
+	}
 
 	var violations []Violation
 	runStart := 0

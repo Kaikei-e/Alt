@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 
+	"alt/scripts/altharness/internal/commentcheck"
 	"alt/scripts/altharness/internal/ratchet"
 )
 
@@ -328,7 +329,45 @@ func evaluateChangedLint(ctx context.Context, rootArg string) lintChangedResult 
 		}
 	}
 
+	// 6. Consecutive added comment check on the same merge-base scope.
+	if out, isBlocked, failed := lintChangedCommentCheck(ctx, repoRoot, mergeBase); failed {
+		if isBlocked {
+			res.blocked = append(res.blocked, out)
+		} else {
+			res.failures = append(res.failures, out)
+		}
+	}
+
 	return res
+}
+
+func lintChangedCommentCheck(ctx context.Context, repoRoot, mergeBase string) (string, bool, bool) {
+	var outBuf, errBuf bytes.Buffer
+	rc := commentcheck.Run(ctx, []string{"--repo-root", repoRoot, "--base", mergeBase}, &outBuf, &errBuf)
+	switch rc {
+	case 0:
+		return "", false, false
+	case 1:
+		msg := strings.TrimSpace(outBuf.String())
+		if msg == "" {
+			msg = strings.TrimSpace(errBuf.String())
+		}
+		if msg == "" {
+			msg = "comment-check found consecutive added comment lines"
+		}
+		return "[comment-check] " + msg, false, true
+	default:
+		msg := strings.TrimSpace(errBuf.String())
+		if msg == "" {
+			msg = strings.TrimSpace(outBuf.String())
+		}
+		if msg == "" {
+			msg = fmt.Sprintf("BLOCKED: [comment-check] exited with code %d", rc)
+		} else if !strings.HasPrefix(msg, "BLOCKED:") {
+			msg = "BLOCKED: [comment-check] " + msg
+		}
+		return msg, true, true
+	}
 }
 
 func resolveLintChangedRootStrict(ctx context.Context, gitBin, explicit string) (string, string) {
