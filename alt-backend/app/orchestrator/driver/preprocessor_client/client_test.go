@@ -9,6 +9,7 @@ import (
 
 	"alt/utils/authcontext"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -211,11 +212,12 @@ func TestClient_QueueSummarize_RejectsInvalidOrigin(t *testing.T) {
 }
 
 func TestClient_GetSummarizeStatus_Success(t *testing.T) {
+	const jobID = "11111111-1111-4111-8111-111111111111"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v1/summarize/status/job-123", r.URL.Path)
+		assert.Equal(t, "/api/v1/summarize/status/"+jobID, r.URL.Path)
 		w.WriteHeader(http.StatusOK)
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{
-			"job_id":     "job-123",
+			"job_id":     jobID,
 			"status":     "completed",
 			"summary":    "done",
 			"article_id": "article-1",
@@ -224,7 +226,7 @@ func TestClient_GetSummarizeStatus_Success(t *testing.T) {
 	defer server.Close()
 
 	client := NewClientWithTransport(server.URL, server.Client().Transport)
-	status, err := client.GetSummarizeStatus(context.Background(), "job-123")
+	status, err := client.GetSummarizeStatus(context.Background(), jobID)
 
 	require.NoError(t, err)
 	require.NotNil(t, status)
@@ -239,8 +241,40 @@ func TestClient_GetSummarizeStatus_NotFound(t *testing.T) {
 	defer server.Close()
 
 	client := NewClientWithTransport(server.URL, server.Client().Transport)
-	status, err := client.GetSummarizeStatus(context.Background(), "missing-job")
+	status, err := client.GetSummarizeStatus(context.Background(), "22222222-2222-4222-8222-222222222222")
 
 	require.NoError(t, err)
 	assert.Nil(t, status)
+}
+
+func TestClient_GetSummarizeStatus_RejectsInvalidOrNonUUIDJobID(t *testing.T) {
+	tests := []struct {
+		name  string
+		jobID string
+	}{
+		{name: "non-uuid", jobID: "job-123"},
+		{name: "path traversal", jobID: "../../admin/secrets"},
+		{name: "encoded slash", jobID: "a%2fb"},
+		{name: "query injection", jobID: "job?foo=bar"},
+		{name: "nil uuid", jobID: uuid.Nil.String()},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			called := false
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				called = true
+				w.WriteHeader(http.StatusOK)
+			}))
+			defer server.Close()
+
+			client := NewClientWithTransport(server.URL, server.Client().Transport)
+			ctx := authcontext.WithJWT(context.Background(), "caller-token")
+
+			status, err := client.GetSummarizeStatus(ctx, tc.jobID)
+			require.Error(t, err)
+			assert.Nil(t, status)
+			assert.False(t, called, "must not send HTTP request or caller token for invalid job_id %q", tc.jobID)
+		})
+	}
 }
