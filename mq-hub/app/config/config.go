@@ -143,8 +143,7 @@ func NewConfig() (*Config, error) {
 	if err := checkReadableFile(mtlsCAFile); err != nil {
 		return nil, fmt.Errorf("MTLS_CA_FILE %s is not readable: %w", mtlsCAFile, err)
 	}
-	// When in-process enrollment is enabled, cert and key files may not
-	// exist on a fresh volume until pki.Start mints them.
+	// Under in-process PKI enrollment, cert/key do not exist yet until pki.Start mints them.
 	if pkiCfg.Mode != pki.ModeEnabled {
 		if err := checkReadableFile(mtlsCertFile); err != nil {
 			return nil, fmt.Errorf("MTLS_CERT_FILE %s is not readable: %w", mtlsCertFile, err)
