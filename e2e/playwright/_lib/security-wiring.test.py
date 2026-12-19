@@ -139,11 +139,40 @@ class SecurityWiringTests(unittest.TestCase):
         auth_env = environment(self.services["auth-introspection"])
         self.assertEqual(auth_env.get("STAGING_FORWARD_PREPROCESSOR"), "true")
 
-    def test_alt_backend_sends_no_sovereign_bearer_token(self):
-        svc = self.services["alt-backend"]
-        env = environment(svc)
-        self.assertNotIn("SOVEREIGN_OPERATOR_TOKEN_FILE", env)
-        self.assertNotIn("sovereign_operator_token", svc.get("secrets", []))
+    def test_staging_has_no_retired_sovereign_bearer_tokens(self):
+        retired_secrets = {
+            "sovereign_event_token",
+            "sovereign_backend_token",
+            "sovereign_operator_token",
+            "sovereign_datahub_token",
+            "sovereign_harvester_token",
+            "sovereign_rag_token",
+            "sovereign_recap_token",
+        }
+        defined = set(self.compose.get("secrets", {}).keys())
+        self.assertEqual(retired_secrets & defined, set())
+        for name in ("alt-backend", "knowledge-sovereign"):
+            with self.subTest(service=name):
+                svc = self.services[name]
+                env = environment(svc)
+                self.assertEqual(retired_secrets & set(svc.get("secrets", [])), set())
+                for key in (
+                    "SOVEREIGN_OPERATOR_TOKEN_FILE",
+                    "EVENT_TOKEN_FILE",
+                    "EVENT_TOKEN",
+                    "EVENT_AUTH",
+                ):
+                    self.assertNotIn(key, env)
+
+    def test_knowledge_sovereign_staging_uses_mtls_and_no_plaintext_rpc_endpoint(self):
+        env = environment(self.services["knowledge-sovereign"])
+        self.assertNotEqual(env.get("MTLS_LISTEN", "").strip().lower(), "false")
+        self.assertTrue(env.get("MTLS_ALLOWED_PEERS"), "MTLS_ALLOWED_PEERS must be set")
+        for key in ("MTLS_CERT_FILE", "MTLS_KEY_FILE", "MTLS_CA_FILE"):
+            self.assertTrue(env.get(key), key)
+        endpoints = suite_endpoints("knowledge-sovereign")
+        base_url = urlparse(endpoints.get("BASE_URL", ""))
+        self.assertEqual((base_url.scheme, base_url.hostname, base_url.port), ("https", "knowledge-sovereign", 9443))
 
     def test_alt_backend_has_operator_token_wiring(self):
         svc = self.services["alt-backend"]

@@ -244,13 +244,16 @@ acol_secrets = acol["services"]["acolyte-orchestrator"].get("secrets", [])
 check("rask_ingest_token" in acol_secrets,
       "acolyte-orchestrator secrets include rask_ingest_token")
 
-# ── 2q. Six stable sovereign roles untouched ─────────────────────────────────
+# ── 2q. Retired sovereign Bearer secrets removed; admin token retained ──────
 sov_secrets = sov["services"]["knowledge-sovereign"].get("secrets", [])
-for role in ["sovereign_backend_token", "sovereign_operator_token",
-             "sovereign_datahub_token", "sovereign_harvester_token",
-             "sovereign_rag_token", "sovereign_recap_token"]:
-    check(role in sov_secrets,
-          f"knowledge-sovereign retains secret: {role}")
+for role in ["sovereign_event_token", "sovereign_backend_token",
+             "sovereign_operator_token", "sovereign_datahub_token",
+             "sovereign_harvester_token", "sovereign_rag_token",
+             "sovereign_recap_token"]:
+    check(role not in sov_secrets,
+          f"knowledge-sovereign retired secret removed: {role}")
+check("sovereign_admin_token" in sov_secrets,
+      "knowledge-sovereign retains secret: sovereign_admin_token")
 
 # ── 2r. recap-evaluator enrolls with its own JWK ───────────────────────────
 re_svc = recap["services"]["recap-evaluator"]

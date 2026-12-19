@@ -7,10 +7,8 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -26,7 +24,6 @@ import (
 	"knowledge-sovereign/driver/sovereign_db"
 	sovereignv1 "knowledge-sovereign/gen/proto/services/sovereign/v1"
 	sovereignv1connect "knowledge-sovereign/gen/proto/services/sovereign/v1/sovereignv1connect"
-	"knowledge-sovereign/internal/fsperm"
 )
 
 // mockAuthRepo embeds mockRepo from sovereign_handler_test.go.
@@ -140,7 +137,8 @@ func createTestBackendToken(t *testing.T, signingKey ed25519.PrivateKey, userID,
 	return tokenStr
 }
 
-func setupPolicyTestServer(t *testing.T, pol *config.AuthPolicy, verifier *config.LocalUserJWTVerifier) (sovereignv1connect.KnowledgeSovereignServiceClient, func()) {
+func setupPolicyTestServer(t *testing.T, pol *config.AuthPolicy, verifier *config.LocalUserJWTVerifier) func(peerCN string) sovereignv1connect.KnowledgeSovereignServiceClient {
+	t.Helper()
 	repo := &mockAuthRepo{}
 	h := NewSovereignHandler(repo)
 
@@ -149,20 +147,28 @@ func setupPolicyTestServer(t *testing.T, pol *config.AuthPolicy, verifier *confi
 	path, rpcHandler := sovereignv1connect.NewKnowledgeSovereignServiceHandler(h, connect.WithInterceptors(interceptor))
 	mux.Handle(path, rpcHandler)
 
-	srv := httptest.NewServer(mux)
-	client := sovereignv1connect.NewKnowledgeSovereignServiceClient(srv.Client(), srv.URL)
-	return client, srv.Close
+	allowedPeers := make([]string, 0, len(pol.Services))
+	for _, svc := range pol.Services {
+		allowedPeers = append(allowedPeers, svc.Name)
+	}
+	mtlsHandler := NewPeerIdentityMiddleware(allowedPeers).Require(mux)
+
+	return func(peerCN string) sovereignv1connect.KnowledgeSovereignServiceClient {
+		h := mtlsHandler
+		if peerCN == "" {
+			h = mux
+		}
+		return sovereignv1connect.NewKnowledgeSovereignServiceClient(
+			&http.Client{Transport: &peerCNRoundTripper{handler: h, peerCN: peerCN}},
+			"https://knowledge-sovereign.local",
+		)
+	}
 }
 
 func TestPolicyAuth_Enforcement(t *testing.T) {
 	const (
-		backendToken = "backend-secret-token-long-enough-1234"
-		recapToken   = "recap-secret-token-long-enough-5678"
-		ragToken     = "rag-secret-token-long-enough-9012"
-		// #nosec G101 -- test-only dummy token fixture
-		replicationToken = "replication-secret-token-long-3456"
-		jwtIssuer        = "auth-hub"
-		jwtAudience      = "alt-backend"
+		jwtIssuer   = "auth-hub"
+		jwtAudience = "alt-backend"
 	)
 	pubKey, jwtSigningKey, err := ed25519.GenerateKey(rand.Reader)
 	require.NoError(t, err)
@@ -170,8 +176,7 @@ func TestPolicyAuth_Enforcement(t *testing.T) {
 	pol := &config.AuthPolicy{
 		Services: []config.ServicePolicy{
 			{
-				Name:  "alt-backend",
-				Token: backendToken,
+				Name: "alt-backend",
 				AllowedMethods: map[string]bool{
 					"/services.sovereign.v1.KnowledgeSovereignService/GetTrailFootprints":   true,
 					"/services.sovereign.v1.KnowledgeSovereignService/ListKnowledgeEvents":  true,
@@ -185,8 +190,7 @@ func TestPolicyAuth_Enforcement(t *testing.T) {
 				AllowSystemScope: false,
 			},
 			{
-				Name:  "recap-worker",
-				Token: recapToken,
+				Name: "recap-worker",
 				AllowedMethods: map[string]bool{
 					"/services.sovereign.v1.KnowledgeSovereignService/AppendKnowledgeEvent": true,
 				},
@@ -197,8 +201,7 @@ func TestPolicyAuth_Enforcement(t *testing.T) {
 				AllowSystemScope: false,
 			},
 			{
-				Name:  "rag-orchestrator",
-				Token: ragToken,
+				Name: "rag-orchestrator",
 				AllowedMethods: map[string]bool{
 					"/services.sovereign.v1.KnowledgeSovereignService/AppendKnowledgeEvent": true,
 				},
@@ -209,14 +212,13 @@ func TestPolicyAuth_Enforcement(t *testing.T) {
 				AllowSystemScope: false,
 			},
 			{
-				Name:  "replication-service",
-				Token: replicationToken,
+				Name: "replication-service",
 				AllowedMethods: map[string]bool{
 					"/services.sovereign.v1.KnowledgeSovereignService/ListKnowledgeEvents": true,
 				},
 				AllowedEvents:    map[string]bool{},
 				RequireUserToken: false,
-				AllowSystemScope: true, // Intentionally privileged system replication scope
+				AllowSystemScope: true,
 			},
 		},
 	}
@@ -227,8 +229,12 @@ func TestPolicyAuth_Enforcement(t *testing.T) {
 		Audience:  jwtAudience,
 	}
 
-	client, cleanup := setupPolicyTestServer(t, pol, verifier)
-	defer cleanup()
+	clientFor := setupPolicyTestServer(t, pol, verifier)
+	plainClient := clientFor("")
+	backendClient := clientFor("alt-backend")
+	recapClient := clientFor("recap-worker")
+	ragClient := clientFor("rag-orchestrator")
+	replicationClient := clientFor("replication-service")
 
 	targetUserID := uuid.New().String()
 	targetTenantID := uuid.New().String()
@@ -239,35 +245,22 @@ func TestPolicyAuth_Enforcement(t *testing.T) {
 		req := connect.NewRequest(&sovereignv1.GetTrailFootprintsRequest{
 			UserId: targetUserID,
 		})
-		_, err := client.GetTrailFootprints(context.Background(), req)
-		require.Error(t, err)
-		assert.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
-	})
-
-	t.Run("wrong service token returns 401", func(t *testing.T) {
-		req := connect.NewRequest(&sovereignv1.GetTrailFootprintsRequest{
-			UserId: targetUserID,
-		})
-		req.Header().Set("Authorization", "Bearer invalid-unknown-token-value-xyz")
-		_, err := client.GetTrailFootprints(context.Background(), req)
+		_, err := plainClient.GetTrailFootprints(context.Background(), req)
 		require.Error(t, err)
 		assert.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
 	})
 
 	t.Run("wrong method for service returns 403 permission denied", func(t *testing.T) {
-		// recap-worker tries to call GetTrailFootprints
 		req := connect.NewRequest(&sovereignv1.GetTrailFootprintsRequest{
 			UserId: targetUserID,
 		})
-		req.Header().Set("Authorization", "Bearer "+recapToken)
-		_, err := client.GetTrailFootprints(context.Background(), req)
+		_, err := recapClient.GetTrailFootprints(context.Background(), req)
 		require.Error(t, err)
 		assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 		assert.Contains(t, err.Error(), "not authorized to call procedure")
 	})
 
 	t.Run("wrong event type for service returns 403 permission denied", func(t *testing.T) {
-		// recap-worker tries to emit ArticleCreated
 		req := connect.NewRequest(&sovereignv1.AppendKnowledgeEventRequest{
 			Event: &sovereignv1.KnowledgeEvent{
 				EventId:    uuid.New().String(),
@@ -279,21 +272,18 @@ func TestPolicyAuth_Enforcement(t *testing.T) {
 				OccurredAt: timestamppb.New(time.Now()),
 			},
 		})
-		req.Header().Set("Authorization", "Bearer "+recapToken)
-		_, err := client.AppendKnowledgeEvent(context.Background(), req)
+		_, err := recapClient.AppendKnowledgeEvent(context.Background(), req)
 		require.Error(t, err)
 		assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 		assert.Contains(t, err.Error(), "not authorized to append event type")
 	})
 
 	t.Run("global scan denied for service lacking system scope", func(t *testing.T) {
-		// alt-backend tries to scan all events with UserId == ""
 		req := connect.NewRequest(&sovereignv1.ListKnowledgeEventsRequest{
 			UserId:   "",
 			TenantId: "",
 		})
-		req.Header().Set("Authorization", "Bearer "+backendToken)
-		_, err := client.ListKnowledgeEvents(context.Background(), req)
+		_, err := backendClient.ListKnowledgeEvents(context.Background(), req)
 		require.Error(t, err)
 		assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 		assert.Contains(t, err.Error(), "global event log scan requires system replication scope")
@@ -304,8 +294,7 @@ func TestPolicyAuth_Enforcement(t *testing.T) {
 			UserId:   "",
 			TenantId: "",
 		})
-		req.Header().Set("Authorization", "Bearer "+recapToken)
-		_, err := client.ListKnowledgeEvents(context.Background(), req)
+		_, err := recapClient.ListKnowledgeEvents(context.Background(), req)
 		require.Error(t, err)
 		assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 	})
@@ -315,8 +304,7 @@ func TestPolicyAuth_Enforcement(t *testing.T) {
 			UserId:   "",
 			TenantId: "",
 		})
-		req.Header().Set("Authorization", "Bearer "+replicationToken)
-		resp, err := client.ListKnowledgeEvents(context.Background(), req)
+		resp, err := replicationClient.ListKnowledgeEvents(context.Background(), req)
 		require.NoError(t, err)
 		assert.NotNil(t, resp)
 	})
@@ -325,9 +313,7 @@ func TestPolicyAuth_Enforcement(t *testing.T) {
 		req := connect.NewRequest(&sovereignv1.GetTrailFootprintsRequest{
 			UserId: targetUserID,
 		})
-		req.Header().Set("Authorization", "Bearer "+backendToken)
-		// Missing X-Alt-Backend-Token
-		_, err := client.GetTrailFootprints(context.Background(), req)
+		_, err := backendClient.GetTrailFootprints(context.Background(), req)
 		require.Error(t, err)
 		assert.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
 		assert.Contains(t, err.Error(), "X-Alt-Backend-Token")
@@ -337,9 +323,8 @@ func TestPolicyAuth_Enforcement(t *testing.T) {
 		req := connect.NewRequest(&sovereignv1.GetTrailFootprintsRequest{
 			UserId: targetUserID,
 		})
-		req.Header().Set("Authorization", "Bearer "+backendToken)
 		req.Header().Set("X-Alt-User-Id", targetUserID)
-		_, err := client.GetTrailFootprints(context.Background(), req)
+		_, err := backendClient.GetTrailFootprints(context.Background(), req)
 		require.Error(t, err)
 		assert.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
 	})
@@ -347,12 +332,11 @@ func TestPolicyAuth_Enforcement(t *testing.T) {
 	t.Run("user-scoped operation with mismatched user ID in JWT returns 403", func(t *testing.T) {
 		userJWT := createTestBackendToken(t, jwtSigningKey, otherUserID, targetTenantID, jwtIssuer, jwtAudience, time.Hour)
 		req := connect.NewRequest(&sovereignv1.GetTrailFootprintsRequest{
-			UserId: targetUserID, // requesting victim user
+			UserId: targetUserID,
 		})
-		req.Header().Set("Authorization", "Bearer "+backendToken)
-		req.Header().Set("X-Alt-Backend-Token", userJWT) // token has otherUserID
+		req.Header().Set("X-Alt-Backend-Token", userJWT)
 
-		_, err := client.GetTrailFootprints(context.Background(), req)
+		_, err := backendClient.GetTrailFootprints(context.Background(), req)
 		require.Error(t, err)
 		assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 		assert.Contains(t, err.Error(), "delegation token subject/tenant does not match")
@@ -364,10 +348,9 @@ func TestPolicyAuth_Enforcement(t *testing.T) {
 			UserId:   targetUserID,
 			TenantId: targetTenantID,
 		})
-		req.Header().Set("Authorization", "Bearer "+backendToken)
-		req.Header().Set("X-Alt-Backend-Token", userJWT) // JWT has otherTenantID
+		req.Header().Set("X-Alt-Backend-Token", userJWT)
 
-		_, err := client.ListKnowledgeEvents(context.Background(), req)
+		_, err := backendClient.ListKnowledgeEvents(context.Background(), req)
 		require.Error(t, err)
 		assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 		assert.Contains(t, err.Error(), "delegation token subject/tenant does not match")
@@ -378,10 +361,9 @@ func TestPolicyAuth_Enforcement(t *testing.T) {
 		req := connect.NewRequest(&sovereignv1.GetTrailFootprintsRequest{
 			UserId: targetUserID,
 		})
-		req.Header().Set("Authorization", "Bearer "+backendToken)
 		req.Header().Set("X-Alt-Backend-Token", userJWT)
 
-		resp, err := client.GetTrailFootprints(context.Background(), req)
+		resp, err := backendClient.GetTrailFootprints(context.Background(), req)
 		require.NoError(t, err)
 		assert.NotNil(t, resp)
 	})
@@ -398,9 +380,8 @@ func TestPolicyAuth_Enforcement(t *testing.T) {
 				OccurredAt: timestamppb.New(time.Now()),
 			},
 		})
-		req.Header().Set("Authorization", "Bearer "+recapToken)
 
-		resp, err := client.AppendKnowledgeEvent(context.Background(), req)
+		resp, err := recapClient.AppendKnowledgeEvent(context.Background(), req)
 		require.NoError(t, err)
 		assert.Equal(t, int64(100), resp.Msg.GetEventSeq())
 	})
@@ -417,9 +398,8 @@ func TestPolicyAuth_Enforcement(t *testing.T) {
 				OccurredAt: timestamppb.New(time.Now()),
 			},
 		})
-		req.Header().Set("Authorization", "Bearer "+ragToken)
 
-		resp, err := client.AppendKnowledgeEvent(context.Background(), req)
+		resp, err := ragClient.AppendKnowledgeEvent(context.Background(), req)
 		require.NoError(t, err)
 		assert.Equal(t, int64(100), resp.Msg.GetEventSeq())
 	})
@@ -427,10 +407,8 @@ func TestPolicyAuth_Enforcement(t *testing.T) {
 
 func TestPolicyAuth_InfraReprojectBackfillAndProjectionState(t *testing.T) {
 	const (
-		backendToken  = "backend-secret-token-long-enough-1234"
-		operatorToken = "operator-secret-token-long-enough-5678"
-		jwtIssuer     = "auth-hub"
-		jwtAudience   = "alt-backend"
+		jwtIssuer   = "auth-hub"
+		jwtAudience = "alt-backend"
 	)
 	pubKey, jwtSigningKey, err := ed25519.GenerateKey(rand.Reader)
 	require.NoError(t, err)
@@ -461,14 +439,12 @@ func TestPolicyAuth_InfraReprojectBackfillAndProjectionState(t *testing.T) {
 		Services: []config.ServicePolicy{
 			{
 				Name:             "alt-backend",
-				Token:            backendToken,
 				AllowedMethods:   allInfraMethods,
 				RequireUserToken: true,
 				AllowSystemScope: false,
 			},
 			{
 				Name:             "operator",
-				Token:            operatorToken,
 				AllowedMethods:   allInfraMethods,
 				RequireUserToken: false,
 				AllowSystemScope: false,
@@ -482,8 +458,7 @@ func TestPolicyAuth_InfraReprojectBackfillAndProjectionState(t *testing.T) {
 		Audience:  jwtAudience,
 	}
 
-	client, cleanup := setupPolicyTestServer(t, pol, verifier)
-	defer cleanup()
+	clientFor := setupPolicyTestServer(t, pol, verifier)
 
 	userID := uuid.New().String()
 	tenantID := uuid.New().String()
@@ -493,10 +468,10 @@ func TestPolicyAuth_InfraReprojectBackfillAndProjectionState(t *testing.T) {
 	auditID := uuid.New().String()
 	jobID := uuid.New().String()
 
-	callAll := func(t *testing.T, svcToken, delegationJWT string, expectSuccess bool, expectedErrCode connect.Code) {
+	callAll := func(t *testing.T, peerCN, delegationJWT string, expectSuccess bool, expectedErrCode connect.Code) {
 		t.Helper()
+		client := clientFor(peerCN)
 		setHeaders := func(h http.Header) {
-			h.Set("Authorization", "Bearer "+svcToken)
 			if delegationJWT != "" {
 				h.Set("X-Alt-Backend-Token", delegationJWT)
 			}
@@ -620,21 +595,20 @@ func TestPolicyAuth_InfraReprojectBackfillAndProjectionState(t *testing.T) {
 	}
 
 	t.Run("alt-backend with valid user token can call all allowed infra/reproject/backfill methods", func(t *testing.T) {
-		callAll(t, backendToken, userJWT, true, 0)
+		callAll(t, "alt-backend", userJWT, true, 0)
 	})
 
 	t.Run("alt-backend without user token is rejected with Unauthenticated", func(t *testing.T) {
-		callAll(t, backendToken, "", false, connect.CodeUnauthenticated)
+		callAll(t, "alt-backend", "", false, connect.CodeUnauthenticated)
 	})
 
 	t.Run("operator without user token can call all allowed infra/reproject/backfill methods", func(t *testing.T) {
-		callAll(t, operatorToken, "", true, 0)
+		callAll(t, "operator", "", true, 0)
 	})
 
 	t.Run("operator cannot call methods outside AllowedMethods", func(t *testing.T) {
 		req := connect.NewRequest(&sovereignv1.GetTrailFootprintsRequest{UserId: userID})
-		req.Header().Set("Authorization", "Bearer "+operatorToken)
-		_, err := client.GetTrailFootprints(context.Background(), req)
+		_, err := clientFor("operator").GetTrailFootprints(context.Background(), req)
 		require.Error(t, err)
 		assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 	})
@@ -665,16 +639,10 @@ func TestPolicyAuth_InfraReprojectBackfillAndProjectionState(t *testing.T) {
 }
 
 func TestPolicyAuth_WrapStreamingHandler_WatchProjectorEvents(t *testing.T) {
-	const (
-		systemToken    = "system-watcher-secret-token-long-1234"
-		nonSystemToken = "non-system-watcher-token-long-567890"
-	)
-
 	pol := &config.AuthPolicy{
 		Services: []config.ServicePolicy{
 			{
-				Name:  "system-watcher",
-				Token: systemToken,
+				Name: "system-watcher",
 				AllowedMethods: map[string]bool{
 					"/services.sovereign.v1.KnowledgeSovereignService/WatchProjectorEvents": true,
 				},
@@ -682,8 +650,7 @@ func TestPolicyAuth_WrapStreamingHandler_WatchProjectorEvents(t *testing.T) {
 				AllowSystemScope: true,
 			},
 			{
-				Name:  "non-system-watcher",
-				Token: nonSystemToken,
+				Name: "non-system-watcher",
 				AllowedMethods: map[string]bool{
 					"/services.sovereign.v1.KnowledgeSovereignService/WatchProjectorEvents": true,
 				},
@@ -713,12 +680,27 @@ func TestPolicyAuth_WrapStreamingHandler_WatchProjectorEvents(t *testing.T) {
 	path, rpcHandler := sovereignv1connect.NewKnowledgeSovereignServiceHandler(h, connect.WithInterceptors(interceptor))
 	mux.Handle(path, rpcHandler)
 
-	srv := httptest.NewServer(mux)
-	defer srv.Close()
+	mtlsHandler := NewPeerIdentityMiddleware([]string{"system-watcher", "non-system-watcher"}).Require(mux)
+	newStreamClient := func(cn string) (sovereignv1connect.KnowledgeSovereignServiceClient, func()) {
+		var h http.Handler = mux
+		if cn != "" {
+			h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				cloned := r.Clone(r.Context())
+				cloned.TLS = &tls.ConnectionState{
+					PeerCertificates: []*x509.Certificate{
+						{Subject: pkix.Name{CommonName: cn}},
+					},
+				}
+				mtlsHandler.ServeHTTP(w, cloned)
+			})
+		}
+		srv := httptest.NewServer(h)
+		return sovereignv1connect.NewKnowledgeSovereignServiceClient(srv.Client(), srv.URL), srv.Close
+	}
 
-	client := sovereignv1connect.NewKnowledgeSovereignServiceClient(srv.Client(), srv.URL)
-
-	t.Run("missing token returns CodeUnauthenticated", func(t *testing.T) {
+	t.Run("missing peer returns CodeUnauthenticated", func(t *testing.T) {
+		client, closeSrv := newStreamClient("")
+		defer closeSrv()
 		stream, err := client.WatchProjectorEvents(context.Background(), connect.NewRequest(&sovereignv1.WatchProjectorEventsRequest{
 			ProjectorName: "test_projector",
 		}))
@@ -733,10 +715,11 @@ func TestPolicyAuth_WrapStreamingHandler_WatchProjectorEvents(t *testing.T) {
 	})
 
 	t.Run("AllowSystemScope=false returns CodePermissionDenied", func(t *testing.T) {
+		client, closeSrv := newStreamClient("non-system-watcher")
+		defer closeSrv()
 		req := connect.NewRequest(&sovereignv1.WatchProjectorEventsRequest{
 			ProjectorName: "test_projector",
 		})
-		req.Header().Set("Authorization", "Bearer "+nonSystemToken)
 		stream, err := client.WatchProjectorEvents(context.Background(), req)
 		if err != nil {
 			assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
@@ -749,13 +732,14 @@ func TestPolicyAuth_WrapStreamingHandler_WatchProjectorEvents(t *testing.T) {
 	})
 
 	t.Run("AllowSystemScope=true streams events", func(t *testing.T) {
+		client, closeSrv := newStreamClient("system-watcher")
+		defer closeSrv()
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 
 		req := connect.NewRequest(&sovereignv1.WatchProjectorEventsRequest{
 			ProjectorName: "test_projector",
 		})
-		req.Header().Set("Authorization", "Bearer "+systemToken)
 		stream, err := client.WatchProjectorEvents(ctx, req)
 		require.NoError(t, err)
 		defer func() { _ = stream.Close() }()
@@ -771,7 +755,6 @@ func TestNewPolicyAuthInterceptor_PanicsWhenUserTokenRequiredWithoutVerifier(t *
 		Services: []config.ServicePolicy{
 			{
 				Name:             "alt-backend",
-				Token:            "backend-secret-token-long-enough-1234",
 				RequireUserToken: true,
 			},
 		},
@@ -780,7 +763,6 @@ func TestNewPolicyAuthInterceptor_PanicsWhenUserTokenRequiredWithoutVerifier(t *
 		Services: []config.ServicePolicy{
 			{
 				Name:             "recap-worker",
-				Token:            "recap-secret-token-long-enough-5678",
 				RequireUserToken: false,
 			},
 		},
@@ -806,10 +788,8 @@ func TestNewPolicyAuthInterceptor_PanicsWhenUserTokenRequiredWithoutVerifier(t *
 
 func TestPolicyAuth_ReadingThemesAndRecapSourcesAccess(t *testing.T) {
 	const (
-		backendToken = "backend-secret-token-long-enough-1234"
-		recapToken   = "recap-secret-token-long-enough-5678"
-		jwtIssuer    = "auth-hub"
-		jwtAudience  = "alt-backend"
+		jwtIssuer   = "auth-hub"
+		jwtAudience = "alt-backend"
 	)
 	pubKey, jwtSigningKey, err := ed25519.GenerateKey(rand.Reader)
 	require.NoError(t, err)
@@ -817,8 +797,7 @@ func TestPolicyAuth_ReadingThemesAndRecapSourcesAccess(t *testing.T) {
 	pol := &config.AuthPolicy{
 		Services: []config.ServicePolicy{
 			{
-				Name:  "alt-backend",
-				Token: backendToken,
+				Name: "alt-backend",
 				AllowedMethods: map[string]bool{
 					"/services.sovereign.v1.KnowledgeSovereignService/ListReadingThemes":              true,
 					"/services.sovereign.v1.KnowledgeSovereignService/ListReadingSourcesInWindow":     true,
@@ -835,8 +814,7 @@ func TestPolicyAuth_ReadingThemesAndRecapSourcesAccess(t *testing.T) {
 				AllowSystemScope: false,
 			},
 			{
-				Name:  "recap-worker",
-				Token: recapToken,
+				Name: "recap-worker",
 				AllowedMethods: map[string]bool{
 					"/services.sovereign.v1.KnowledgeSovereignService/ListReadingSourcesInWindow": true,
 					"/services.sovereign.v1.KnowledgeSovereignService/AppendKnowledgeEvent":       true,
@@ -856,8 +834,9 @@ func TestPolicyAuth_ReadingThemesAndRecapSourcesAccess(t *testing.T) {
 		Audience:  jwtAudience,
 	}
 
-	client, cleanup := setupPolicyTestServer(t, pol, verifier)
-	defer cleanup()
+	clientFor := setupPolicyTestServer(t, pol, verifier)
+	backendClient := clientFor("alt-backend")
+	recapClient := clientFor("recap-worker")
 
 	targetUserID := uuid.New().String()
 	otherUserID := uuid.New().String()
@@ -866,24 +845,21 @@ func TestPolicyAuth_ReadingThemesAndRecapSourcesAccess(t *testing.T) {
 
 	t.Run("alt-backend ListReadingThemes requires matching user JWT", func(t *testing.T) {
 		noJWT := connect.NewRequest(&sovereignv1.ListReadingThemesRequest{UserId: targetUserID})
-		noJWT.Header().Set("Authorization", "Bearer "+backendToken)
-		_, err := client.ListReadingThemes(context.Background(), noJWT)
+		_, err := backendClient.ListReadingThemes(context.Background(), noJWT)
 		require.Error(t, err)
 		assert.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
 
 		wrongUserJWT := createTestBackendToken(t, jwtSigningKey, otherUserID, targetTenantID, jwtIssuer, jwtAudience, time.Hour)
 		wrongReq := connect.NewRequest(&sovereignv1.ListReadingThemesRequest{UserId: targetUserID})
-		wrongReq.Header().Set("Authorization", "Bearer "+backendToken)
 		wrongReq.Header().Set("X-Alt-Backend-Token", wrongUserJWT)
-		_, err = client.ListReadingThemes(context.Background(), wrongReq)
+		_, err = backendClient.ListReadingThemes(context.Background(), wrongReq)
 		require.Error(t, err)
 		assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 
 		validJWT := createTestBackendToken(t, jwtSigningKey, targetUserID, targetTenantID, jwtIssuer, jwtAudience, time.Hour)
 		okReq := connect.NewRequest(&sovereignv1.ListReadingThemesRequest{UserId: targetUserID, Limit: 10})
-		okReq.Header().Set("Authorization", "Bearer "+backendToken)
 		okReq.Header().Set("X-Alt-Backend-Token", validJWT)
-		_, err = client.ListReadingThemes(context.Background(), okReq)
+		_, err = backendClient.ListReadingThemes(context.Background(), okReq)
 		require.NoError(t, err)
 	})
 
@@ -893,41 +869,35 @@ func TestPolicyAuth_ReadingThemesAndRecapSourcesAccess(t *testing.T) {
 		themeID := uuid.NewString()
 
 		noJWTAnn := connect.NewRequest(&sovereignv1.ListReadingAnnotationsRequest{UserId: targetUserID})
-		noJWTAnn.Header().Set("Authorization", "Bearer "+backendToken)
-		_, err := client.ListReadingAnnotations(context.Background(), noJWTAnn)
+		_, err := backendClient.ListReadingAnnotations(context.Background(), noJWTAnn)
 		require.Error(t, err)
 		assert.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
 
 		wrongAnn := connect.NewRequest(&sovereignv1.ListReadingAnnotationsRequest{UserId: targetUserID})
-		wrongAnn.Header().Set("Authorization", "Bearer "+backendToken)
 		wrongAnn.Header().Set("X-Alt-Backend-Token", wrongUserJWT)
-		_, err = client.ListReadingAnnotations(context.Background(), wrongAnn)
+		_, err = backendClient.ListReadingAnnotations(context.Background(), wrongAnn)
 		require.Error(t, err)
 		assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 
 		okAnn := connect.NewRequest(&sovereignv1.ListReadingAnnotationsRequest{UserId: targetUserID, Limit: 10})
-		okAnn.Header().Set("Authorization", "Bearer "+backendToken)
 		okAnn.Header().Set("X-Alt-Backend-Token", validJWT)
-		_, err = client.ListReadingAnnotations(context.Background(), okAnn)
+		_, err = backendClient.ListReadingAnnotations(context.Background(), okAnn)
 		require.NoError(t, err)
 
 		noJWTCur := connect.NewRequest(&sovereignv1.ListReadingThemeCurationsRequest{UserId: targetUserID, ThemeId: themeID})
-		noJWTCur.Header().Set("Authorization", "Bearer "+backendToken)
-		_, err = client.ListReadingThemeCurations(context.Background(), noJWTCur)
+		_, err = backendClient.ListReadingThemeCurations(context.Background(), noJWTCur)
 		require.Error(t, err)
 		assert.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
 
 		wrongCur := connect.NewRequest(&sovereignv1.ListReadingThemeCurationsRequest{UserId: targetUserID, ThemeId: themeID})
-		wrongCur.Header().Set("Authorization", "Bearer "+backendToken)
 		wrongCur.Header().Set("X-Alt-Backend-Token", wrongUserJWT)
-		_, err = client.ListReadingThemeCurations(context.Background(), wrongCur)
+		_, err = backendClient.ListReadingThemeCurations(context.Background(), wrongCur)
 		require.Error(t, err)
 		assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 
 		okCur := connect.NewRequest(&sovereignv1.ListReadingThemeCurationsRequest{UserId: targetUserID, ThemeId: themeID, Limit: 10})
-		okCur.Header().Set("Authorization", "Bearer "+backendToken)
 		okCur.Header().Set("X-Alt-Backend-Token", validJWT)
-		_, err = client.ListReadingThemeCurations(context.Background(), okCur)
+		_, err = backendClient.ListReadingThemeCurations(context.Background(), okCur)
 		require.NoError(t, err)
 	})
 
@@ -936,47 +906,39 @@ func TestPolicyAuth_ReadingThemesAndRecapSourcesAccess(t *testing.T) {
 		validJWT := createTestBackendToken(t, jwtSigningKey, targetUserID, targetTenantID, jwtIssuer, jwtAudience, time.Hour)
 
 		noJWTThemes := connect.NewRequest(&sovereignv1.ListReadingThemeIdsForArticlesRequest{UserId: targetUserID})
-		noJWTThemes.Header().Set("Authorization", "Bearer "+backendToken)
-		_, err := client.ListReadingThemeIdsForArticles(context.Background(), noJWTThemes)
+		_, err := backendClient.ListReadingThemeIdsForArticles(context.Background(), noJWTThemes)
 		require.Error(t, err)
 		assert.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
 
 		wrongThemes := connect.NewRequest(&sovereignv1.ListReadingThemeIdsForArticlesRequest{UserId: targetUserID})
-		wrongThemes.Header().Set("Authorization", "Bearer "+backendToken)
 		wrongThemes.Header().Set("X-Alt-Backend-Token", wrongUserJWT)
-		_, err = client.ListReadingThemeIdsForArticles(context.Background(), wrongThemes)
+		_, err = backendClient.ListReadingThemeIdsForArticles(context.Background(), wrongThemes)
 		require.Error(t, err)
 		assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 
 		okThemes := connect.NewRequest(&sovereignv1.ListReadingThemeIdsForArticlesRequest{UserId: targetUserID, ArticleIds: []string{uuid.NewString()}})
-		okThemes.Header().Set("Authorization", "Bearer "+backendToken)
 		okThemes.Header().Set("X-Alt-Backend-Token", validJWT)
-		_, err = client.ListReadingThemeIdsForArticles(context.Background(), okThemes)
+		_, err = backendClient.ListReadingThemeIdsForArticles(context.Background(), okThemes)
 		require.NoError(t, err)
 
 		noJWTConn := connect.NewRequest(&sovereignv1.ListReadingConnectionsRequest{UserId: targetUserID, ThresholdVersion: 1})
-		noJWTConn.Header().Set("Authorization", "Bearer "+backendToken)
-		_, err = client.ListReadingConnections(context.Background(), noJWTConn)
+		_, err = backendClient.ListReadingConnections(context.Background(), noJWTConn)
 		require.Error(t, err)
 		assert.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
 
 		wrongConn := connect.NewRequest(&sovereignv1.ListReadingConnectionsRequest{UserId: targetUserID, ThresholdVersion: 1})
-		wrongConn.Header().Set("Authorization", "Bearer "+backendToken)
 		wrongConn.Header().Set("X-Alt-Backend-Token", wrongUserJWT)
-		_, err = client.ListReadingConnections(context.Background(), wrongConn)
+		_, err = backendClient.ListReadingConnections(context.Background(), wrongConn)
 		require.Error(t, err)
 		assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 
 		okConn := connect.NewRequest(&sovereignv1.ListReadingConnectionsRequest{UserId: targetUserID, OriginArticleIds: []string{uuid.NewString()}, ThresholdVersion: 1})
-		okConn.Header().Set("Authorization", "Bearer "+backendToken)
 		okConn.Header().Set("X-Alt-Backend-Token", validJWT)
-		_, err = client.ListReadingConnections(context.Background(), okConn)
+		_, err = backendClient.ListReadingConnections(context.Background(), okConn)
 		require.NoError(t, err)
 
-		// recap-worker is not granted the new methods.
 		recapConn := connect.NewRequest(&sovereignv1.ListReadingConnectionsRequest{UserId: targetUserID, ThresholdVersion: 1})
-		recapConn.Header().Set("Authorization", "Bearer "+recapToken)
-		_, err = client.ListReadingConnections(context.Background(), recapConn)
+		_, err = recapClient.ListReadingConnections(context.Background(), recapConn)
 		require.Error(t, err)
 		assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 	})
@@ -994,9 +956,8 @@ func TestPolicyAuth_ReadingThemesAndRecapSourcesAccess(t *testing.T) {
 				OccurredAt: timestamppb.New(now),
 			},
 		})
-		req.Header().Set("Authorization", "Bearer "+backendToken)
 		req.Header().Set("X-Alt-Backend-Token", validJWT)
-		resp, err := client.AppendKnowledgeEvent(context.Background(), req)
+		resp, err := backendClient.AppendKnowledgeEvent(context.Background(), req)
 		require.NoError(t, err)
 		assert.Equal(t, int64(100), resp.Msg.GetEventSeq())
 	})
@@ -1007,8 +968,7 @@ func TestPolicyAuth_ReadingThemesAndRecapSourcesAccess(t *testing.T) {
 			From:   timestamppb.New(now.Add(-24 * time.Hour)),
 			To:     timestamppb.New(now),
 		})
-		sourcesReq.Header().Set("Authorization", "Bearer "+recapToken)
-		_, err := client.ListReadingSourcesInWindow(context.Background(), sourcesReq)
+		_, err := recapClient.ListReadingSourcesInWindow(context.Background(), sourcesReq)
 		require.NoError(t, err)
 
 		appendReq := connect.NewRequest(&sovereignv1.AppendKnowledgeEventRequest{
@@ -1022,16 +982,14 @@ func TestPolicyAuth_ReadingThemesAndRecapSourcesAccess(t *testing.T) {
 				OccurredAt: timestamppb.New(now),
 			},
 		})
-		appendReq.Header().Set("Authorization", "Bearer "+recapToken)
-		resp, err := client.AppendKnowledgeEvent(context.Background(), appendReq)
+		resp, err := recapClient.AppendKnowledgeEvent(context.Background(), appendReq)
 		require.NoError(t, err)
 		assert.Equal(t, int64(100), resp.Msg.GetEventSeq())
 	})
 
 	t.Run("recap-worker cannot call ListReadingThemes or append reading.theme_opened.v1", func(t *testing.T) {
 		themesReq := connect.NewRequest(&sovereignv1.ListReadingThemesRequest{UserId: targetUserID})
-		themesReq.Header().Set("Authorization", "Bearer "+recapToken)
-		_, err := client.ListReadingThemes(context.Background(), themesReq)
+		_, err := recapClient.ListReadingThemes(context.Background(), themesReq)
 		require.Error(t, err)
 		assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 
@@ -1046,8 +1004,7 @@ func TestPolicyAuth_ReadingThemesAndRecapSourcesAccess(t *testing.T) {
 				OccurredAt: timestamppb.New(now),
 			},
 		})
-		openedReq.Header().Set("Authorization", "Bearer "+recapToken)
-		_, err = client.AppendKnowledgeEvent(context.Background(), openedReq)
+		_, err = recapClient.AppendKnowledgeEvent(context.Background(), openedReq)
 		require.Error(t, err)
 		assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 	})
@@ -1072,51 +1029,17 @@ func (rt *peerCNRoundTripper) RoundTrip(req *http.Request) (*http.Response, erro
 	return rec.Result(), nil
 }
 
-func loadProductionPolicyWithoutTokensForTest(t *testing.T, tokensByName map[string]string) *config.AuthPolicy {
-	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("..", "..", "config", "event-auth-policy.json"))
-	require.NoError(t, err)
-
-	var doc map[string]any
-	require.NoError(t, json.Unmarshal(raw, &doc))
-	services, ok := doc["services"].([]any)
-	require.True(t, ok)
-	for _, entry := range services {
-		svc := entry.(map[string]any)
-		delete(svc, "token_file")
-		if tok, exists := tokensByName[svc["name"].(string)]; exists {
-			svc["token"] = tok
-		}
-	}
-
-	out, err := json.Marshal(doc)
-	require.NoError(t, err)
-	tmpPath := filepath.Join(t.TempDir(), "policy.json")
-	require.NoError(t, os.WriteFile(tmpPath, out, fsperm.SecretFile))
-
-	pol, err := config.LoadPolicyFile(tmpPath)
-	require.NoError(t, err)
-	return pol
-}
-
 func TestPolicyAuth_PeerCNAndStage3aExemptions(t *testing.T) {
 	const (
-		backendToken = "backend-stage3a-secret-token-24-chars"
-		recapToken   = "recap-stage3a-secret-token-24-chars!!"
-		jwtIssuer    = "auth-hub"
-		jwtAudience  = "alt-backend"
+		jwtIssuer   = "auth-hub"
+		jwtAudience = "alt-backend"
 	)
 
 	pubKey, jwtSigningKey, err := ed25519.GenerateKey(rand.Reader)
 	require.NoError(t, err)
 
-	pol := loadProductionPolicyWithoutTokensForTest(
-		t,
-		map[string]string{
-			"alt-backend":  backendToken,
-			"recap-worker": recapToken,
-		},
-	)
+	pol, err := config.LoadPolicyFile(filepath.Join("..", "..", "config", "event-auth-policy.json"))
+	require.NoError(t, err)
 
 	verifier := &config.LocalUserJWTVerifier{
 		PublicKey: pubKey,
@@ -1183,7 +1106,7 @@ func TestPolicyAuth_PeerCNAndStage3aExemptions(t *testing.T) {
 		require.NoError(t, err)
 	})
 
-	t.Run("verified CN wins over Bearer token for different principal", func(t *testing.T) {
+	t.Run("verified CN ignores Bearer header for different principal", func(t *testing.T) {
 		backendClient := mtlsClientFor("alt-backend")
 
 		recapEventReq := connect.NewRequest(&sovereignv1.AppendKnowledgeEventRequest{
@@ -1197,13 +1120,13 @@ func TestPolicyAuth_PeerCNAndStage3aExemptions(t *testing.T) {
 				OccurredAt: timestamppb.New(now),
 			},
 		})
-		recapEventReq.Header().Set("Authorization", "Bearer "+recapToken)
+		recapEventReq.Header().Set("Authorization", "Bearer ignored-retired-token")
 		_, err := backendClient.AppendKnowledgeEvent(context.Background(), recapEventReq)
 		require.Error(t, err)
 		assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 
 		opReq := connect.NewRequest(&sovereignv1.GetActiveProjectionVersionRequest{})
-		opReq.Header().Set("Authorization", "Bearer "+recapToken)
+		opReq.Header().Set("Authorization", "Bearer ignored-retired-token")
 		_, err = backendClient.GetActiveProjectionVersion(context.Background(), opReq)
 		require.NoError(t, err)
 	})
@@ -1331,15 +1254,78 @@ func TestPolicyAuth_PeerCNAndStage3aExemptions(t *testing.T) {
 		_, err := plainClient.GetActiveProjectionVersion(context.Background(), spoofOnly)
 		require.Error(t, err)
 		assert.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
+	})
+}
 
-		spoofWithRecapBearer := connect.NewRequest(&sovereignv1.GetActiveProjectionVersionRequest{})
-		spoofWithRecapBearer.Header().Set(PeerIdentityHeader, "alt-backend")
-		spoofWithRecapBearer.Header().Set("Authorization", "Bearer "+recapToken)
-		_, err = plainClient.GetActiveProjectionVersion(context.Background(), spoofWithRecapBearer)
-		require.Error(t, err)
-		assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+func TestPolicyAuth_Stage3cNoBearerFallbackOnlyVerifiedPeerCN(t *testing.T) {
+	const (
+		jwtIssuer   = "auth-hub"
+		jwtAudience = "alt-backend"
+	)
+	retiredRecapFixture := "retired-recap-bearer-" + "fixture-24chars"
 
-		plainFallback := connect.NewRequest(&sovereignv1.AppendKnowledgeEventRequest{
+	pubKey, jwtSigningKey, err := ed25519.GenerateKey(rand.Reader)
+	require.NoError(t, err)
+
+	pol := &config.AuthPolicy{
+		Services: []config.ServicePolicy{
+			{
+				Name: "alt-backend",
+				AllowedMethods: map[string]bool{
+					"/services.sovereign.v1.KnowledgeSovereignService/GetTrailFootprints":         true,
+					"/services.sovereign.v1.KnowledgeSovereignService/GetActiveProjectionVersion": true,
+				},
+				UserTokenExemptMethods: map[string]bool{
+					"/services.sovereign.v1.KnowledgeSovereignService/GetActiveProjectionVersion": true,
+				},
+				RequireUserToken: true,
+			},
+			{
+				Name: "recap-worker",
+				AllowedMethods: map[string]bool{
+					"/services.sovereign.v1.KnowledgeSovereignService/AppendKnowledgeEvent": true,
+				},
+				AllowedEvents: map[string]bool{
+					"recap.topic_snapshotted.v1": true,
+				},
+			},
+		},
+	}
+
+	verifier := &config.LocalUserJWTVerifier{
+		PublicKey: pubKey,
+		Issuer:    jwtIssuer,
+		Audience:  jwtAudience,
+	}
+
+	repo := &mockAuthRepo{}
+	h := NewSovereignHandler(repo)
+	interceptor := NewPolicyAuthInterceptor(pol, verifier, true)
+	path, rpcHandler := sovereignv1connect.NewKnowledgeSovereignServiceHandler(h, connect.WithInterceptors(interceptor))
+	rpcMux := http.NewServeMux()
+	rpcMux.Handle(path, rpcHandler)
+
+	peerMiddleware := NewPeerIdentityMiddleware([]string{"alt-backend", "recap-worker"})
+	mtlsHandler := peerMiddleware.Require(rpcMux)
+
+	mtlsClientFor := func(cn string) sovereignv1connect.KnowledgeSovereignServiceClient {
+		return sovereignv1connect.NewKnowledgeSovereignServiceClient(
+			&http.Client{Transport: &peerCNRoundTripper{handler: mtlsHandler, peerCN: cn}},
+			"https://knowledge-sovereign.local",
+		)
+	}
+
+	plainClient := sovereignv1connect.NewKnowledgeSovereignServiceClient(
+		&http.Client{Transport: &peerCNRoundTripper{handler: rpcMux}},
+		"http://knowledge-sovereign.local",
+	)
+
+	userID := uuid.NewString()
+	tenantID := uuid.NewString()
+	validJWT := createTestBackendToken(t, jwtSigningKey, userID, tenantID, jwtIssuer, jwtAudience, time.Hour)
+
+	t.Run("valid old Bearer token without verified peer is rejected", func(t *testing.T) {
+		req := connect.NewRequest(&sovereignv1.AppendKnowledgeEventRequest{
 			Event: &sovereignv1.KnowledgeEvent{
 				EventId:    uuid.NewString(),
 				TenantId:   tenantID,
@@ -1347,12 +1333,54 @@ func TestPolicyAuth_PeerCNAndStage3aExemptions(t *testing.T) {
 				EventType:  "recap.topic_snapshotted.v1",
 				DedupeKey:  "recap.topic_snapshotted.v1:" + uuid.NewString(),
 				Payload:    []byte("{}"),
-				OccurredAt: timestamppb.New(now),
+				OccurredAt: timestamppb.New(time.Now().UTC()),
 			},
 		})
-		plainFallback.Header().Set(PeerIdentityHeader, "alt-backend")
-		plainFallback.Header().Set("Authorization", "Bearer "+recapToken)
-		_, err = plainClient.AppendKnowledgeEvent(context.Background(), plainFallback)
+		req.Header().Set("Authorization", "Bearer "+retiredRecapFixture)
+		_, err := plainClient.AppendKnowledgeEvent(context.Background(), req)
+		require.Error(t, err)
+		assert.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
+	})
+
+	t.Run("valid old Bearer token plus spoofed peer header without verified peer is rejected", func(t *testing.T) {
+		req := connect.NewRequest(&sovereignv1.AppendKnowledgeEventRequest{
+			Event: &sovereignv1.KnowledgeEvent{
+				EventId:    uuid.NewString(),
+				TenantId:   tenantID,
+				UserId:     userID,
+				EventType:  "recap.topic_snapshotted.v1",
+				DedupeKey:  "recap.topic_snapshotted.v1:" + uuid.NewString(),
+				Payload:    []byte("{}"),
+				OccurredAt: timestamppb.New(time.Now().UTC()),
+			},
+		})
+		req.Header().Set("Authorization", "Bearer "+retiredRecapFixture)
+		req.Header().Set(PeerIdentityHeader, "recap-worker")
+		_, err := plainClient.AppendKnowledgeEvent(context.Background(), req)
+		require.Error(t, err)
+		assert.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
+	})
+
+	t.Run("verified peer CN without Authorization is accepted", func(t *testing.T) {
+		recapClient := mtlsClientFor("recap-worker")
+		resp, err := recapClient.AppendKnowledgeEvent(context.Background(), connect.NewRequest(&sovereignv1.AppendKnowledgeEventRequest{
+			Event: &sovereignv1.KnowledgeEvent{
+				EventId:    uuid.NewString(),
+				TenantId:   tenantID,
+				UserId:     userID,
+				EventType:  "recap.topic_snapshotted.v1",
+				DedupeKey:  "recap.topic_snapshotted.v1:" + uuid.NewString(),
+				Payload:    []byte("{}"),
+				OccurredAt: timestamppb.New(time.Now().UTC()),
+			},
+		}))
+		require.NoError(t, err)
+		assert.Equal(t, int64(100), resp.Msg.GetEventSeq())
+
+		backendClient := mtlsClientFor("alt-backend")
+		readReq := connect.NewRequest(&sovereignv1.GetTrailFootprintsRequest{UserId: userID})
+		readReq.Header().Set("X-Alt-Backend-Token", validJWT)
+		_, err = backendClient.GetTrailFootprints(context.Background(), readReq)
 		require.NoError(t, err)
 	})
 }

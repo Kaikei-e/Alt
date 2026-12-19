@@ -14,6 +14,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -133,15 +134,11 @@ func setupTempMTLSCerts(t *testing.T) (certPath, keyPath, caPath string, caCertP
 }
 
 func TestLoadPolicy_Success(t *testing.T) {
-	tok1 := writeTempTokenFile(t, "tok1", "backend-service-super-secret-token-12345")
-	tok2 := writeTempTokenFile(t, "tok2", "recap-service-super-secret-token-67890")
-
 	policyJSON := `{
 		"version": 1,
 		"services": [
 			{
 				"name": "alt-backend",
-				"token_file": "` + tok1 + `",
 				"allowed_methods": ["/services.sovereign.v1.KnowledgeSovereignService/GetTrailFootprints"],
 				"allowed_events": ["ArticleCreated"],
 				"require_user_token": true,
@@ -149,7 +146,6 @@ func TestLoadPolicy_Success(t *testing.T) {
 			},
 			{
 				"name": "recap-worker",
-				"token_file": "` + tok2 + `",
 				"allowed_methods": ["/services.sovereign.v1.KnowledgeSovereignService/AppendKnowledgeEvent"],
 				"allowed_events": ["recap.topic_snapshotted.v1"],
 				"require_user_token": false,
@@ -166,7 +162,6 @@ func TestLoadPolicy_Success(t *testing.T) {
 
 	svc1 := policy.FindServiceByName("alt-backend")
 	require.NotNil(t, svc1)
-	assert.Equal(t, "backend-service-super-secret-token-12345", svc1.Token)
 	assert.True(t, svc1.AllowedMethods["/services.sovereign.v1.KnowledgeSovereignService/GetTrailFootprints"])
 	assert.True(t, svc1.AllowedEvents["ArticleCreated"])
 	assert.True(t, svc1.RequireUserToken)
@@ -174,44 +169,11 @@ func TestLoadPolicy_Success(t *testing.T) {
 
 	svc2 := policy.FindServiceByName("recap-worker")
 	require.NotNil(t, svc2)
-	assert.Equal(t, "recap-service-super-secret-token-67890", svc2.Token)
 	assert.True(t, svc2.AllowedEvents["recap.topic_snapshotted.v1"])
 }
 
 func TestLoadPolicy_ExampleFixtureValid(t *testing.T) {
-	data, err := os.ReadFile("fixtures/event_auth_policy.example.json")
-	require.NoError(t, err, "example fixture must exist in owned config fixtures")
-
-	// Create temp mock secrets so the example file paths or token references resolve
-	dir := t.TempDir()
-	backendTok := filepath.Join(dir, "backend_tok")
-	operatorTok := filepath.Join(dir, "operator_tok")
-	recapTok := filepath.Join(dir, "recap_tok")
-	ragTok := filepath.Join(dir, "rag_tok")
-	datahubTok := filepath.Join(dir, "datahub_tok")
-	harvesterTok := filepath.Join(dir, "harvester_tok")
-
-	require.NoError(t, os.WriteFile(backendTok, []byte("backend-sovereign-token-length-24-plus"), fsperm.SecretFile))
-	require.NoError(t, os.WriteFile(operatorTok, []byte("operator-sovereign-token-24-plus-xyz"), fsperm.SecretFile))
-	require.NoError(t, os.WriteFile(recapTok, []byte("recap-sovereign-token-length-24-plus-xyz"), fsperm.SecretFile))
-	require.NoError(t, os.WriteFile(ragTok, []byte("rag-orchestrator-sovereign-token-24-plus"), fsperm.SecretFile))
-	require.NoError(t, os.WriteFile(datahubTok, []byte("datahub-sovereign-token-length-24-plus-1"), fsperm.SecretFile))
-	require.NoError(t, os.WriteFile(harvesterTok, []byte("harvester-sovereign-token-24-plus-xyz"), fsperm.SecretFile))
-
-	// Replace the /run/secrets paths with test temp paths for validation
-	substituted := string(data)
-	substituted = replaceSecretPath(substituted, "/run/secrets/sovereign_backend_token", backendTok)
-	substituted = replaceSecretPath(substituted, "/run/secrets/sovereign_operator_token", operatorTok)
-	substituted = replaceSecretPath(substituted, "/run/secrets/sovereign_recap_token", recapTok)
-	substituted = replaceSecretPath(substituted, "/run/secrets/sovereign_rag_token", ragTok)
-	substituted = replaceSecretPath(substituted, "/run/secrets/sovereign_datahub_token", datahubTok)
-	substituted = replaceSecretPath(substituted, "/run/secrets/sovereign_harvester_token", harvesterTok)
-
-	testPolicyFile := filepath.Join(dir, "test_policy.json")
-	// #nosec G703 -- test writes temporary policy file inside t.TempDir()
-	require.NoError(t, os.WriteFile(testPolicyFile, []byte(substituted), fsperm.SecretFile))
-
-	pol, err := LoadPolicyFile(testPolicyFile)
+	pol, err := LoadPolicyFile("fixtures/event_auth_policy.example.json")
 	require.NoError(t, err)
 	assert.Len(t, pol.Services, 5)
 	assert.Nil(t, pol.FindServiceByName("harvester"))
@@ -344,7 +306,6 @@ func TestLoadPolicy_OptionalTokenFile(t *testing.T) {
 	require.NoError(t, err)
 	svc := pol.FindServiceByName("alt-backend")
 	require.NotNil(t, svc)
-	assert.Empty(t, svc.Token)
 	assert.True(t, svc.UserTokenExemptMethods["/services.sovereign.v1.KnowledgeSovereignService/GetActiveProjectionVersion"])
 	assert.True(t, svc.UserTokenExemptEvents["ArticleUrlBackfilled"])
 }
@@ -510,124 +471,10 @@ func TestProductionPolicy_TakeawayRevisitAndConnectionsAreAltBackendOnly(t *test
 	require.True(t, backendFound)
 }
 
-func replaceSecretPath(content, oldPath, newPath string) string {
-	return strings.ReplaceAll(content, oldPath, newPath)
-}
-
-func TestLoadPolicy_FailsOnDuplicateTokens(t *testing.T) {
-	const duplicateToken = "identical-secret-shared-across-services-bad"
-	policyJSON := `{
-		"version": 1,
-		"services": [
-			{
-				"name": "svc1",
-				"token": "` + duplicateToken + `",
-				"allowed_methods": ["/test"]
-			},
-			{
-				"name": "svc2",
-				"token": "` + duplicateToken + `",
-				"allowed_methods": ["/test"]
-			}
-		]
-	}`
-
-	policyFile := writeTempTokenFile(t, "policy_dup.json", policyJSON)
-	_, err := LoadPolicyFile(policyFile)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "duplicate token")
-	assert.NotContains(t, err.Error(), duplicateToken, "error must be sanitized and never leak token values")
-}
-
-func TestLoadPolicy_FailsOnEmptyOrWhitespaceToken(t *testing.T) {
-	tokEmpty := writeTempTokenFile(t, "empty_tok", "   \t\n  ")
-	policyJSON := `{
-		"version": 1,
-		"services": [
-			{
-				"name": "svc1",
-				"token_file": "` + tokEmpty + `"
-			}
-		]
-	}`
-
-	policyFile := writeTempTokenFile(t, "policy_empty.json", policyJSON)
-	_, err := LoadPolicyFile(policyFile)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "empty token")
-}
-
-func TestLoadPolicy_FailsOnShortToken(t *testing.T) {
-	const shortTok = "too-short"
-	policyJSON := `{
-		"version": 1,
-		"services": [
-			{
-				"name": "svc1",
-				"token": "` + shortTok + `"
-			}
-		]
-	}`
-
-	policyFile := writeTempTokenFile(t, "policy_short.json", policyJSON)
-	_, err := LoadPolicyFile(policyFile)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "shorter than minimum length")
-	assert.NotContains(t, err.Error(), shortTok, "error must be sanitized")
-}
-
 func TestLoadPolicy_FailsOnMissingPolicyFile(t *testing.T) {
 	_, err := LoadPolicyFile("/nonexistent/path/to/policy.json")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "read policy file")
-}
-
-func TestLoadPolicy_FailsOnMissingTokenFile(t *testing.T) {
-	policyJSON := `{
-		"version": 1,
-		"services": [
-			{
-				"name": "svc1",
-				"token_file": "/nonexistent/token/file"
-			}
-		]
-	}`
-
-	policyFile := writeTempTokenFile(t, "policy_missing_token_file.json", policyJSON)
-	_, err := LoadPolicyFile(policyFile)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "read token_file")
-}
-
-func TestLoadConfig_PolicyPrecedenceNoLegacyEscape(t *testing.T) {
-	setupTempMTLSCerts(t)
-
-	tok := writeTempTokenFile(t, "tok", "service-token-that-is-long-enough-12345")
-	policyJSON := `{
-		"version": 1,
-		"services": [
-			{
-				"name": "alt-backend",
-				"token_file": "` + tok + `",
-				"allowed_methods": ["/services.sovereign.v1.KnowledgeSovereignService/GetTrailFootprints"]
-			}
-		]
-	}`
-	policyFile := writeTempTokenFile(t, "policy.json", policyJSON)
-
-	t.Setenv("APP_ENV", "test")
-	t.Setenv("DATABASE_URL", "postgres://test:test@localhost:5432/test")
-	t.Setenv("ADMIN_AUTH", "disabled")
-	t.Setenv("EVENT_AUTH", "")
-	t.Setenv("EVENT_TOKEN", "legacy-shared-token-value-12345")
-	t.Setenv("EVENT_AUTH_POLICY_FILE", policyFile)
-	t.Setenv("MTLS_LISTEN", "false")
-
-	cfg, err := Load()
-	require.NoError(t, err)
-	require.True(t, cfg.EventAuthEnabled)
-	require.NotNil(t, cfg.AuthPolicy)
-	assert.Empty(t, cfg.EventToken, "when policy is enabled, legacy shared token must be empty/disabled to prevent legacy escape")
 }
 
 func TestLoadConfig_UserJWTVerifierConfig(t *testing.T) {
@@ -636,9 +483,11 @@ func TestLoadConfig_UserJWTVerifierConfig(t *testing.T) {
 	t.Setenv("APP_ENV", "test")
 	t.Setenv("DATABASE_URL", "postgres://test:test@localhost:5432/test")
 	t.Setenv("ADMIN_AUTH", "disabled")
-	t.Setenv("EVENT_AUTH", "disabled")
+	t.Setenv("EVENT_AUTH_POLICY_FILE", "")
+	t.Setenv("SOVEREIGN_AUTH_POLICY_FILE", "")
 	t.Setenv("USER_JWT_INTROSPECTION_URL", "https://auth-hub:9443/internal/token/introspect")
-	t.Setenv("MTLS_LISTEN", "false")
+	t.Setenv("MTLS_LISTEN", "")
+	t.Setenv("MTLS_ALLOWED_PEERS", "alt-backend")
 
 	cfg, err := Load()
 	require.NoError(t, err)
@@ -652,4 +501,82 @@ func TestLoadConfig_UserJWTVerifierConfig(t *testing.T) {
 	assert.Equal(t, certPath, remoteVerifier.CertPath())
 	assert.Equal(t, keyPath, remoteVerifier.KeyPath())
 	assert.Equal(t, caPath, remoteVerifier.CAPath())
+}
+
+func TestStage3c_PolicySchemaAndFilesRejectTokenFile(t *testing.T) {
+	t.Run("ServicePolicy schema has no token or token_file fields", func(t *testing.T) {
+		rt := reflect.TypeFor[ServicePolicy]()
+		for i := range rt.NumField() {
+			field := rt.Field(i)
+			jsonTag := strings.Split(field.Tag.Get("json"), ",")[0]
+			assert.NotEqual(t, "token_file", jsonTag, "ServicePolicy must not declare token_file")
+			assert.NotEqual(t, "token", jsonTag, "ServicePolicy must not declare token")
+			assert.NotEqual(t, "TokenFile", field.Name)
+			assert.NotEqual(t, "Token", field.Name)
+		}
+	})
+
+	for _, tc := range []struct {
+		name string
+		path string
+	}{
+		{name: "production policy", path: filepath.Join("..", "..", "config", "event-auth-policy.json")},
+		{name: "example fixture", path: filepath.Join("fixtures", "event_auth_policy.example.json")},
+	} {
+		t.Run(tc.name+" has no token_file or token keys", func(t *testing.T) {
+			raw, err := os.ReadFile(tc.path)
+			require.NoError(t, err)
+
+			var doc struct {
+				Services []map[string]any `json:"services"`
+			}
+			require.NoError(t, json.Unmarshal(raw, &doc))
+			require.Len(t, doc.Services, 5)
+			for _, svc := range doc.Services {
+				assert.NotContains(t, svc, "token_file", "service %v must not carry token_file", svc["name"])
+				assert.NotContains(t, svc, "token", "service %v must not carry token", svc["name"])
+			}
+
+			pol, err := LoadPolicyFile(tc.path)
+			require.NoError(t, err)
+			assert.Len(t, pol.Services, 5)
+		})
+	}
+
+	t.Run("LoadPolicyFile rejects leftover token_file key fail-fast", func(t *testing.T) {
+		tok := writeTempTokenFile(t, "legacy_tok", "legacy-token-that-used-to-be-valid-32ch")
+		policyJSON := `{
+			"version": 1,
+			"services": [
+				{
+					"name": "alt-backend",
+					"token_file": "` + tok + `",
+					"allowed_methods": ["/services.sovereign.v1.KnowledgeSovereignService/GetActiveProjectionVersion"]
+				}
+			]
+		}`
+		policyFile := writeTempTokenFile(t, "policy_leftover_token_file.json", policyJSON)
+
+		_, err := LoadPolicyFile(policyFile)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "token_file")
+	})
+
+	t.Run("LoadPolicyFile rejects leftover inline token key fail-fast", func(t *testing.T) {
+		policyJSON := `{
+			"version": 1,
+			"services": [
+				{
+					"name": "alt-backend",
+					"token": "legacy-inline-token-that-used-to-be-valid",
+					"allowed_methods": ["/services.sovereign.v1.KnowledgeSovereignService/GetActiveProjectionVersion"]
+				}
+			]
+		}`
+		policyFile := writeTempTokenFile(t, "policy_leftover_token.json", policyJSON)
+
+		_, err := LoadPolicyFile(policyFile)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "token")
+	})
 }

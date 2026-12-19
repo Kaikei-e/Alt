@@ -2,7 +2,6 @@ package handler
 
 import (
 	"context"
-	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -62,72 +61,12 @@ func BackendClaimsFromContext(ctx context.Context) (*config.BackendClaims, bool)
 	return c, ok
 }
 
-// --- Legacy Interceptor (Used when no AuthPolicy is loaded) ---
-
-type eventAuthInterceptor struct {
-	token   string
-	enabled bool
-}
-
-// NewEventAuthInterceptor creates a Connect-RPC interceptor requiring
-// Authorization: Bearer <token> on every incoming RPC.
-// Pass-through happens only when enabled is false (EVENT_AUTH=disabled).
-func NewEventAuthInterceptor(token string, enabled bool) connect.Interceptor {
-	return &eventAuthInterceptor{
-		token:   token,
-		enabled: enabled,
-	}
-}
-
-func (i *eventAuthInterceptor) checkAuth(header http.Header) error {
-	if !i.enabled {
-		return nil
-	}
-	if i.token == "" {
-		return connect.NewError(connect.CodeUnauthenticated, errors.New("unauthorized"))
-	}
-	const prefix = "Bearer "
-	auth := header.Get("Authorization")
-	if !strings.HasPrefix(auth, prefix) ||
-		subtle.ConstantTimeCompare([]byte(strings.TrimPrefix(auth, prefix)), []byte(i.token)) != 1 {
-		return connect.NewError(connect.CodeUnauthenticated, errors.New("unauthorized"))
-	}
-	return nil
-}
-
-func (i *eventAuthInterceptor) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc {
-	return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
-		if err := i.checkAuth(req.Header()); err != nil {
-			return nil, err
-		}
-		return next(ctx, req)
-	}
-}
-
-func (i *eventAuthInterceptor) WrapStreamingClient(next connect.StreamingClientFunc) connect.StreamingClientFunc {
-	return next
-}
-
-func (i *eventAuthInterceptor) WrapStreamingHandler(next connect.StreamingHandlerFunc) connect.StreamingHandlerFunc {
-	return func(ctx context.Context, conn connect.StreamingHandlerConn) error {
-		if err := i.checkAuth(conn.RequestHeader()); err != nil {
-			return err
-		}
-		return next(ctx, conn)
-	}
-}
-
-// --- Policy Interceptor (Fail-closed per-service credential and capability enforcement) ---
-
 type policyAuthInterceptor struct {
 	policy       *config.AuthPolicy
 	userVerifier config.TokenVerifier
 	enabled      bool
 }
 
-// NewPolicyAuthInterceptor creates a Connect-RPC interceptor enforcing fail-closed
-// per-service credentials, deny-by-default procedure & event permissions, and
-// user delegation token verification (X-Alt-Backend-Token).
 func NewPolicyAuthInterceptor(policy *config.AuthPolicy, verifier config.TokenVerifier, enabled bool) connect.Interceptor {
 	if enabled && policy.RequiresUserToken() && isNilTokenVerifier(verifier) {
 		panic("handler: NewPolicyAuthInterceptor requires non-nil TokenVerifier when policy has RequireUserToken principal")
@@ -172,41 +111,18 @@ func (i *policyAuthInterceptor) authenticate(ctx context.Context, header http.He
 		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("unauthorized: policy not configured"))
 	}
 
-	if verifiedCN, ok := verifiedPeerFromContext(ctx); ok {
-		peerCN := strings.TrimSpace(header.Get(PeerIdentityHeader))
-		if peerCN == "" || peerCN != verifiedCN {
-			return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("unauthorized: peer identity mismatch"))
-		}
-		matchedSvc := i.policy.FindServiceByName(peerCN)
-		if matchedSvc == nil {
-			return nil, connect.NewError(connect.CodeUnauthenticated, fmt.Errorf("unauthorized: unknown peer %q", peerCN))
-		}
-		return principalFromServicePolicy(matchedSvc), nil
+	verifiedCN, ok := verifiedPeerFromContext(ctx)
+	if !ok {
+		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("unauthorized: missing verified mTLS peer identity"))
 	}
-
-	const prefix = "Bearer "
-	auth := header.Get("Authorization")
-	if !strings.HasPrefix(auth, prefix) {
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("unauthorized: missing or invalid Bearer token"))
+	peerCN := strings.TrimSpace(header.Get(PeerIdentityHeader))
+	if peerCN == "" || peerCN != verifiedCN {
+		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("unauthorized: peer identity mismatch"))
 	}
-	rawToken := strings.TrimPrefix(auth, prefix)
-	if rawToken == "" {
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("unauthorized: missing or invalid Bearer token"))
-	}
-
-	// Constant-time matching across all service principals
-	var matchedSvc *config.ServicePolicy
-	for idx := range i.policy.Services {
-		svc := &i.policy.Services[idx]
-		if svc.Token != "" && subtle.ConstantTimeCompare([]byte(rawToken), []byte(svc.Token)) == 1 {
-			matchedSvc = svc
-		}
-	}
-
+	matchedSvc := i.policy.FindServiceByName(peerCN)
 	if matchedSvc == nil {
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("unauthorized: invalid service credential"))
+		return nil, connect.NewError(connect.CodeUnauthenticated, fmt.Errorf("unauthorized: unknown peer %q", peerCN))
 	}
-
 	return principalFromServicePolicy(matchedSvc), nil
 }
 

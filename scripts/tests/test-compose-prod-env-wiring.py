@@ -146,13 +146,13 @@ check(
     lambda: "acolyte-orchestrator" in peers(search_indexer),
 )
 
-sys.stdout.write("knowledge-sovereign mTLS callers (ADR-001089 Stage 3b)\n")
+sys.stdout.write("knowledge-sovereign mTLS callers and Stage 3c retirement (ADR-001089)\n")
 sovereign = services["knowledge-sovereign"]
 check(
     "knowledge-sovereign serves mTLS on :9443",
     lambda: (
         env_map(sovereign).get("MTLS_PORT") == "9443"
-        and effective(env_map(sovereign).get("MTLS_LISTEN", "")) == "true"
+        and effective(env_map(sovereign).get("MTLS_LISTEN", "true")) == "true"
     ),
 )
 for caller, url_var, cert_keys, retired_env_vars, retired_secrets in (
@@ -225,22 +225,56 @@ for caller, url_var, cert_keys, retired_env_vars, retired_secrets in (
             not any(s in caller_secrets for s in retired_secrets)
         ),
     )
+RETIRED_SOVEREIGN_TOKEN_SECRETS = {
+    "sovereign_event_token",
+    "sovereign_backend_token",
+    "sovereign_operator_token",
+    "sovereign_datahub_token",
+    "sovereign_harvester_token",
+    "sovereign_rag_token",
+    "sovereign_recap_token",
+}
 sovereign_secrets = {
     s if isinstance(s, str) else s.get("source") for s in (sovereign.get("secrets") or [])
 }
+sovereign_env = env_map(sovereign)
+compose_defined_secrets = {
+    secret_name
+    for path in production_compose_files()
+    for secret_name in (load_yaml(path).get("secrets") or {})
+}
+sovereign_yaml_text = (ROOT / "compose" / "sovereign.yaml").read_text(encoding="utf-8")
 check(
-    "knowledge-sovereign retains its provider token mounts until Stage 3c",
+    "knowledge-sovereign mounts none of the 7 retired sovereign_*_token secrets",
     lambda: (
-        {
-            "sovereign_event_token",
-            "sovereign_backend_token",
-            "sovereign_operator_token",
-            "sovereign_datahub_token",
-            "sovereign_harvester_token",
-            "sovereign_rag_token",
-            "sovereign_recap_token",
-        }
-        <= sovereign_secrets
+        not (RETIRED_SOVEREIGN_TOKEN_SECRETS & sovereign_secrets)
+        and "sovereign_admin_token" in sovereign_secrets
+    ),
+)
+check(
+    "production compose defines none of the 7 retired sovereign_*_token secrets",
+    lambda: (
+        not (RETIRED_SOVEREIGN_TOKEN_SECRETS & compose_defined_secrets)
+        and "sovereign_admin_token" in compose_defined_secrets
+    ),
+)
+check(
+    "knowledge-sovereign has no EVENT_TOKEN_FILE, EVENT_TOKEN, EVENT_AUTH, or non-admin *_TOKEN_FILE env",
+    lambda: (
+        not any(k in sovereign_env for k in ("EVENT_TOKEN_FILE", "EVENT_TOKEN", "EVENT_AUTH"))
+        and not [k for k in sovereign_env if k.endswith("_TOKEN_FILE") and k != "ADMIN_TOKEN_FILE"]
+        and sovereign_env.get("ADMIN_TOKEN_FILE") == "/run/secrets/sovereign_admin_token"
+        and sovereign_env.get("USER_JWT_INTROSPECTION_URL")
+        == "https://auth-hub:9443/internal/token/introspect"
+    ),
+)
+check(
+    "knowledge-sovereign keeps 127.0.0.1:9510:9500 only for health",
+    lambda: (
+        "127.0.0.1:9510:9500" in (sovereign.get("ports") or [])
+        and "127.0.0.1:9511:9501" in (sovereign.get("ports") or [])
+        and ":9500 serves the event-log RPC" not in sovereign_yaml_text
+        and "EVENT_TOKEN_FILE" not in sovereign_yaml_text
     ),
 )
 
@@ -328,14 +362,18 @@ check(
     ),
 )
 check(
-    "deploy/host-prereqs.yaml retires caller sovereign Bearer token env keys",
+    "deploy/host-prereqs.yaml retires caller and provider sovereign Bearer token env keys",
     lambda: (
         {
+            "EVENT_AUTH",
+            "EVENT_TOKEN",
+            "EVENT_TOKEN_FILE",
             "RECAP_KNOWLEDGE_SOVEREIGN_AUTH",
             "RECAP_KNOWLEDGE_SOVEREIGN_TOKEN_FILE",
             "SOVEREIGN_BACKEND_TOKEN_FILE",
             "SOVEREIGN_DATAHUB_TOKEN_FILE",
             "SOVEREIGN_EVENT_AUTH",
+            "SOVEREIGN_EVENT_AUTH_MODE",
             "SOVEREIGN_EVENT_TOKEN",
             "SOVEREIGN_EVENT_TOKEN_FILE",
             "SOVEREIGN_HARVESTER_TOKEN_FILE",

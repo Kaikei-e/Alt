@@ -373,11 +373,14 @@ services:
       # The service refuses disabled auth modes unless the environment is explicitly non-production.
       - APP_ENV=staging
       - ADMIN_AUTH=disabled
-      - EVENT_AUTH=disabled
-      # The binary refuses an unset mode. Staging runs no step-ca and gives
-      # sovereign no outbound mTLS peer, so it mints nothing.
+      # Staging runs no step-ca, so enrollment is disabled and certs are bind-mounted from suite_pki.
       - PKI_ENROLLMENT=disabled
-      - MTLS_LISTEN=false
+      - EVENT_AUTH_POLICY_FILE=/config/event-auth-policy.json
+      - MTLS_PORT=9443
+      - MTLS_ALLOWED_PEERS=alt-backend,alt-data-hub,alt-harvester,rag-orchestrator,recap-worker
+      - MTLS_CERT_FILE=/certs/knowledge-sovereign.pem
+      - MTLS_KEY_FILE=/certs/knowledge-sovereign-key.pem
+      - MTLS_CA_FILE=/trust/ca-bundle.pem
       # Tighten projector tick cadence (production default 5s) and keep Trail/Home/Reading batch caps smaller for bounded E2E fixtures.
       - KNOWLEDGE_SOVEREIGN_PROJECTOR_TICK_INTERVAL=2s
       - KNOWLEDGE_SOVEREIGN_TRAIL_PROJECTOR_BATCH_SIZE=200
@@ -389,6 +392,10 @@ services:
     ports:
       - "127.0.0.1:19510:9500"
       - "127.0.0.1:19511:9501"
+    volumes:
+      - ../e2e/fixtures/knowledge-sovereign/event-auth-policy.json:/config/event-auth-policy.json:ro
+      - ${STAGING_PKI_DIR:-../e2e/fixtures/knowledge-sovereign/pki}:/certs:ro
+      - ${STAGING_PKI_DIR:-../e2e/fixtures/knowledge-sovereign/pki}:/trust:ro
     tmpfs:
       # Override the Dockerfile's root-owned /tmp/snapshots with a tmpfs
       # mount whose default mode (1777) lets the distroless nonroot user
@@ -1851,7 +1858,5 @@ secrets:
     file: ../e2e/playwright/_fixtures/test-credentials/redis_limiter_password.txt
   inference_service_token:
     file: ../e2e/playwright/_fixtures/test-credentials/inference_service_token.txt
-  sovereign_operator_token:
-    file: ../e2e/playwright/_fixtures/test-credentials/sovereign_operator_token.txt
   backend_operator_token:
     file: ../e2e/playwright/_fixtures/test-credentials/backend_operator_token.txt

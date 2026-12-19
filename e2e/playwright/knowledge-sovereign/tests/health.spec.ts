@@ -5,6 +5,7 @@ import {
 	expectPrometheusText,
 } from "../../_shared/http.js";
 import { eventually } from "../../_shared/eventual.js";
+import { env } from "../src/env.js";
 import { healthSchema } from "../src/schemas.js";
 
 /**
@@ -27,6 +28,12 @@ test.describe("health", () => {
 		expectHeaderContains(response, "Content-Type", "application/json");
 	});
 
+	test("GET /health on the plaintext listener reports ok", { tag: "@smoke" }, async ({ bare }) => {
+		const response = await bare.get(`${env.plaintextURL}/health`);
+		await expectJsonStatus(response, 200, healthSchema);
+		expectHeaderContains(response, "Content-Type", "application/json");
+	});
+
 	test("GET /health on the operator listener reports ok", { tag: "@smoke" }, async ({ admin }) => {
 		// This is the port compose's healthcheck probes
 		// (`wget --spider http://127.0.0.1:9501/health`), so it is the one a
@@ -37,22 +44,19 @@ test.describe("health", () => {
 	});
 
 	test(
-		"both listeners serve the identical health document",
+		"all listeners serve the identical health document",
 		{ tag: "@contract" },
-		async ({ rpc, admin }) => {
-			// main.go registers the *same* `handler.HealthHandler` on both
-			// muxes. `01-health-metrics-port.hurl` described its own job as
-			// "must return the same schema as :9500" but could only re-assert
-			// the two fields independently — two handlers that had drifted
-			// apart would both still pass. Comparing the documents is the
-			// assertion that description meant.
-			const [fromRpc, fromAdmin] = await Promise.all([
+		async ({ rpc, admin, bare }) => {
+			const [fromRpc, fromPlaintext, fromAdmin] = await Promise.all([
 				rpc.get("/health"),
+				bare.get(`${env.plaintextURL}/health`),
 				admin.get("/health"),
 			]);
 			const a = await expectJsonStatus(fromRpc, 200, healthSchema);
-			const b = await expectJsonStatus(fromAdmin, 200, healthSchema);
-			expect(a).toEqual(b);
+			const b = await expectJsonStatus(fromPlaintext, 200, healthSchema);
+			const c = await expectJsonStatus(fromAdmin, 200, healthSchema);
+			expect(a).toEqual(c);
+			expect(b).toEqual(c);
 		},
 	);
 

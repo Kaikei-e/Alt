@@ -46,7 +46,7 @@ go_nosec = 4
 
 [targets."knowledge-sovereign/app"]
 go_nolint = 12
-go_nosec = 13
+go_nosec = 7
 
 [targets.metrics]
 python_noqa = 5

@@ -31,15 +31,11 @@ func newHTTPServer(addr string, h http.Handler, writeTimeout time.Duration) *htt
 }
 
 func logEventAuthStatus(cfg *config.Config) {
-	if !cfg.EventAuthEnabled {
-		slog.Warn("event_auth_disabled: EVENT_AUTH=disabled was set explicitly; event listener accepts unauthenticated RPCs")
-		return
-	}
 	if cfg.AuthPolicy != nil {
 		slog.Info("event_auth_policy_enabled", "service_count", len(cfg.AuthPolicy.Services))
-	} else {
-		slog.Info("event_auth_enabled")
+		return
 	}
+	slog.Warn("event_auth_policy_missing: EVENT_AUTH_POLICY_FILE not configured; Connect-RPC will deny all requests")
 }
 
 func logUserTokenVerifierStatus(cfg *config.Config) {
@@ -51,10 +47,6 @@ func logUserTokenVerifierStatus(cfg *config.Config) {
 }
 
 func logMTLSListenerStatus(cfg *config.Config) {
-	if !cfg.MTLSListen {
-		slog.Info("mtls_listener_disabled", "reason", "MTLS_LISTEN=false")
-		return
-	}
 	slog.Info("mtls_listener_enabled",
 		"addr", cfg.MTLSAddr,
 		"client_auth", "require_and_verify",
@@ -92,24 +84,24 @@ func buildMetricsMux(repo *sovereign_db.Repository, cfg *config.Config) *http.Se
 // only after decode.
 const maxRPCReadBytes = 1 << 20
 
+func buildHealthMux() *http.ServeMux {
+	healthMux := http.NewServeMux()
+	healthMux.HandleFunc("/health", handler.HealthHandler)
+	return healthMux
+}
+
 func buildRPCMux(sovereignHandler sovereignv1connect.KnowledgeSovereignServiceHandler, cfg *config.Config) *http.ServeMux {
-	mainMux := http.NewServeMux()
-	mainMux.HandleFunc("/health", handler.HealthHandler)
+	rpcMux := http.NewServeMux()
+	rpcMux.HandleFunc("/health", handler.HealthHandler)
 
-	var interceptor connect.Interceptor
-	if cfg.AuthPolicy != nil {
-		interceptor = handler.NewPolicyAuthInterceptor(cfg.AuthPolicy, cfg.UserJWTVerifier, cfg.EventAuthEnabled)
-	} else {
-		interceptor = handler.NewEventAuthInterceptor(cfg.EventToken, cfg.EventAuthEnabled)
-	}
-
+	interceptor := handler.NewPolicyAuthInterceptor(cfg.AuthPolicy, cfg.UserJWTVerifier, true)
 	path, rpcHandler := sovereignv1connect.NewKnowledgeSovereignServiceHandler(
 		sovereignHandler,
 		connect.WithInterceptors(interceptor),
 		connect.WithReadMaxBytes(maxRPCReadBytes),
 	)
-	mainMux.Handle(path, rpcHandler)
-	return mainMux
+	rpcMux.Handle(path, rpcHandler)
+	return rpcMux
 }
 
 type serverGroup struct {
@@ -133,38 +125,31 @@ func startServers(cfg *config.Config, repo *sovereign_db.Repository, sovereignHa
 
 	logEventAuthStatus(cfg)
 	logUserTokenVerifierStatus(cfg)
-	mainMux := buildRPCMux(sovereignHandler, cfg)
-	// WriteTimeout is intentionally unset: WatchProjectorEvents is a
-	// long-lived server-streaming RPC on this mux, and a finite write
-	// deadline would sever it mid-stream. ReadHeaderTimeout/ReadTimeout/
-	// IdleTimeout still guard against slowloris-style connection abuse.
-	mainServer := newHTTPServer(cfg.ListenAddr, mainMux, 0)
+	mainServer := newHTTPServer(cfg.ListenAddr, buildHealthMux(), 30*time.Second)
 
 	go func() {
-		slog.Info("rpc server starting", "addr", cfg.ListenAddr)
+		slog.Info("health server starting", "addr", cfg.ListenAddr)
 		if err := mainServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			slog.Error("rpc server failed", "error", err)
+			slog.Error("health server failed", "error", err)
 			os.Exit(1)
 		}
 	}()
 
 	logMTLSListenerStatus(cfg)
-	var mtlsServer *http.Server
-	if cfg.MTLSListen {
-		if cfg.MTLSConfig == nil || len(cfg.MTLSAllowedPeers) == 0 {
-			panic("startServers: MTLSListen is enabled without MTLSConfig and MTLSAllowedPeers")
-		}
-		peerMiddleware := handler.NewPeerIdentityMiddleware(cfg.MTLSAllowedPeers)
-		mtlsServer = tlsutil.NewMTLSHTTPServer(cfg.MTLSAddr, cfg.MTLSConfig, peerMiddleware.Require(mainMux))
-
-		go func() {
-			slog.Info("mtls rpc server starting", "addr", cfg.MTLSAddr)
-			if err := mtlsServer.ListenAndServeTLS("", ""); err != nil && err != http.ErrServerClosed {
-				slog.Error("mtls rpc server failed", "error", err)
-				os.Exit(1)
-			}
-		}()
+	if cfg.MTLSConfig == nil || len(cfg.MTLSAllowedPeers) == 0 {
+		panic("startServers: mTLS listener requires MTLSConfig and MTLSAllowedPeers")
 	}
+	rpcMux := buildRPCMux(sovereignHandler, cfg)
+	peerMiddleware := handler.NewPeerIdentityMiddleware(cfg.MTLSAllowedPeers)
+	mtlsServer := tlsutil.NewMTLSHTTPServer(cfg.MTLSAddr, cfg.MTLSConfig, peerMiddleware.Require(rpcMux))
+
+	go func() {
+		slog.Info("mtls rpc server starting", "addr", cfg.MTLSAddr)
+		if err := mtlsServer.ListenAndServeTLS("", ""); err != nil && err != http.ErrServerClosed {
+			slog.Error("mtls rpc server failed", "error", err)
+			os.Exit(1)
+		}
+	}()
 
 	return &serverGroup{
 		metricsServer: metricsServer,

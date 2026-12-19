@@ -21,14 +21,8 @@
 #     right instinct — they must agree across the UTC midnight boundary — and
 #     `instant()` in src/fixtures.ts keeps it, per test rather than per run.
 #
-# compose.staging.yaml used to carry a `build:` stanza and no `image:` for
-# knowledge-sovereign, which meant the image CI had already built with buildx
-# and the registry layer cache was ignored and compose rebuilt the service from
-# scratch on every run. It now has both, so this suite forwards its tag like
-# every other. There is no mutual-TLS hop in this slice, so no `suite_pki`.
-#
 # Environment overrides beyond the shared ones (see _lib/suite.sh):
-#   BASE_URL     Connect-RPC listener (LISTEN_ADDR). Also serves /health.
+#   BASE_URL / PLAINTEXT_URL  mTLS Connect-RPC (:9443) / plaintext health-only (:9500).
 #   METRICS_URL  operator listener (METRICS_ADDR): /health, /metrics, /admin/*.
 set -euo pipefail
 
@@ -38,13 +32,16 @@ source "$ROOT/e2e/playwright/_lib/suite.sh"
 
 suite_init knowledge-sovereign
 
-# compose.staging.yaml carries `build:` *and* `image:` for this service, so the
-# image CI pre-builds with the registry layer cache is what runs; without the
-# tag forwarded here compose would look for `:main` and rebuild from source.
 suite_image_tags KNOWLEDGE_SOVEREIGN_IMAGE_TAG
+suite_pki knowledge-sovereign alt-backend denied-peer
 
-suite_endpoint BASE_URL    "http://knowledge-sovereign:9500"
-suite_endpoint METRICS_URL "http://knowledge-sovereign:9501"
+suite_endpoint BASE_URL             "https://knowledge-sovereign:9443"
+suite_endpoint PLAINTEXT_URL        "http://knowledge-sovereign:9500"
+suite_endpoint METRICS_URL          "http://knowledge-sovereign:9501"
+suite_endpoint TLS_CLIENT_CERT_FILE "$SUITE_PKI_DIR/alt-backend.pem"
+suite_endpoint TLS_CLIENT_KEY_FILE  "$SUITE_PKI_DIR/alt-backend-key.pem"
+suite_endpoint TLS_DENIED_CERT_FILE "$SUITE_PKI_DIR/denied-peer.pem"
+suite_endpoint TLS_DENIED_KEY_FILE  "$SUITE_PKI_DIR/denied-peer-key.pem"
 
 # The migrator is named explicitly rather than left to `depends_on`: it is a
 # run-to-completion container, and `up --wait` only waits for a service it was

@@ -3,7 +3,6 @@
   "services": [
     {
       "name": "alt-backend",
-      "token_file": "/run/secrets/sovereign_backend_token",
       "allowed_methods": [
         "/services.sovereign.v1.KnowledgeSovereignService/GetKnowledgeHomeItems",
         "/services.sovereign.v1.KnowledgeSovereignService/GetTodayDigest",
@@ -114,7 +113,6 @@
     },
     {
       "name": "alt-data-hub",
-      "token_file": "/run/secrets/sovereign_datahub_token",
       "allowed_methods": [
         "/services.sovereign.v1.KnowledgeSovereignService/AppendKnowledgeEvent"
       ],
@@ -131,7 +129,6 @@
     },
     {
       "name": "alt-harvester",
-      "token_file": "/run/secrets/sovereign_harvester_token",
       "allowed_methods": [
         "/services.sovereign.v1.KnowledgeSovereignService/AppendKnowledgeEvent",
         "/services.sovereign.v1.KnowledgeSovereignService/ListDistinctUserIDs",
@@ -145,7 +142,6 @@
     },
     {
       "name": "rag-orchestrator",
-      "token_file": "/run/secrets/sovereign_rag_token",
       "allowed_methods": [
         "/services.sovereign.v1.KnowledgeSovereignService/AppendKnowledgeEvent"
       ],
@@ -157,7 +153,6 @@
     },
     {
       "name": "recap-worker",
-      "token_file": "/run/secrets/sovereign_recap_token",
       "allowed_methods": [
         "/services.sovereign.v1.KnowledgeSovereignService/AppendKnowledgeEvent",
         "/services.sovereign.v1.KnowledgeSovereignService/ListReadingSourcesInWindow",
