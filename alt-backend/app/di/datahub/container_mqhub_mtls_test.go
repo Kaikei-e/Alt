@@ -34,7 +34,7 @@ func (stubDataHubMQHubHandler) Publish(
 	}), nil
 }
 
-func TestDataHubComponents_MQHubHTTPS_UsesMTLSAndSendsBearerToken(t *testing.T) {
+func TestDataHubComponents_MQHubHTTPS_UsesMTLSWithoutAuthorizationHeader(t *testing.T) {
 	t.Setenv("MTLS_CERT_FILE", "")
 	t.Setenv("MTLS_KEY_FILE", "")
 	t.Setenv("MTLS_CA_FILE", "")
@@ -81,7 +81,6 @@ func TestDataHubComponents_MQHubHTTPS_UsesMTLSAndSendsBearerToken(t *testing.T) 
 		MQHub: config.MQHubConfig{
 			Enabled:    true,
 			ConnectURL: "https://" + ln.Addr().String(),
-			AuthToken:  "stage2-datahub-bearer",
 		},
 		Sovereign: config.SovereignConfig{URL: "http://knowledge-sovereign:9500"},
 		Recap:     config.RecapConfig{DefaultPageSize: 500, MaxPageSize: 2000, MaxRangeDays: 8},
@@ -103,10 +102,10 @@ func TestDataHubComponents_MQHubHTTPS_UsesMTLSAndSendsBearerToken(t *testing.T) 
 	defer mu.Unlock()
 	assert.Equal(t, uint16(tls.VersionTLS13), gotTLSVersion)
 	assert.Equal(t, "alt-data-hub", gotPeerCN)
-	assert.Equal(t, "Bearer stage2-datahub-bearer", gotAuthHeader)
+	assert.Empty(t, gotAuthHeader)
 }
 
-func TestDataHubComponents_MQHubHTTP_KeepsWorkingAndSendsBearerToken(t *testing.T) {
+func TestDataHubComponents_MQHubHTTP_KeepsWorkingWithoutAuthorizationHeader(t *testing.T) {
 	t.Setenv("MTLS_CERT_FILE", "")
 	t.Setenv("MTLS_KEY_FILE", "")
 	t.Setenv("MTLS_CA_FILE", "")
@@ -126,7 +125,6 @@ func TestDataHubComponents_MQHubHTTP_KeepsWorkingAndSendsBearerToken(t *testing.
 		MQHub: config.MQHubConfig{
 			Enabled:    true,
 			ConnectURL: srv.URL,
-			AuthToken:  "stage2-datahub-http-bearer",
 		},
 		Sovereign: config.SovereignConfig{URL: "http://knowledge-sovereign:9500"},
 		Recap:     config.RecapConfig{DefaultPageSize: 500, MaxPageSize: 2000, MaxRangeDays: 8},
@@ -143,5 +141,5 @@ func TestDataHubComponents_MQHubHTTP_KeepsWorkingAndSendsBearerToken(t *testing.
 	})
 	require.NoError(t, err)
 	assert.Equal(t, "msg-datahub-mtls-1", msgID)
-	assert.Equal(t, "Bearer stage2-datahub-http-bearer", gotAuthHeader)
+	assert.Empty(t, gotAuthHeader)
 }

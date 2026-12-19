@@ -116,10 +116,6 @@ type MQHubConfig struct {
 	Enabled bool `json:"enabled" env:"MQHUB_ENABLED" default:"false"`
 	// ConnectURL is the Connect-RPC URL for mq-hub service.
 	ConnectURL string `json:"connect_url" env:"MQHUB_CONNECT_URL" default:"http://mq-hub:9500"`
-	// AuthToken is the bearer token used to authenticate to mq-hub.
-	AuthToken string `json:"-" env:"MQHUB_AUTH_TOKEN"`
-	// AuthTokenFile is the file containing the bearer token for mq-hub.
-	AuthTokenFile string `json:"-" env:"MQHUB_AUTH_TOKEN_FILE"`
 }
 
 // ImageProxyConfig holds configuration for the OGP image proxy.

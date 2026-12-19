@@ -148,17 +148,6 @@ func run() error {
 	// Create HTTP mux
 	mux := http.NewServeMux()
 
-	// Register Connect-RPC handler with OTel tracing outermost so logging sees span context.
-	otelInterceptor, err := otelconnect.NewInterceptor()
-	if err != nil {
-		return fmt.Errorf("create otelconnect interceptor: %w", err)
-	}
-	path, h := mqhubv1connect.NewMQHubServiceHandler(handler,
-		connect.WithReadMaxBytes(4*1024*1024),
-		connect.WithInterceptors(otelInterceptor, loggingInterceptor(), mqhub.NewAuthInterceptor(cfg.AuthToken)),
-	)
-	mux.Handle(path, h)
-
 	// Health check endpoint for non-RPC clients
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		health := publishUsecase.HealthCheck(r.Context())
@@ -199,60 +188,55 @@ func run() error {
 	// Bind mTLS before plaintext so a healthy /health guarantees mTLS is listening.
 	serverErr := make(chan error, 2)
 
-	var mtlsSrv *http.Server
-	if cfg.MTLSListen {
-		tlsCfg, tlsErr := tlsutil.LoadServerConfig(
-			cfg.MTLSCertFile,
-			cfg.MTLSKeyFile,
-			cfg.MTLSCAFile,
-			tlsutil.WithClientAuth(tls.RequireAndVerifyClientCert),
-			tlsutil.WithAllowedPeers(cfg.MTLSAllowedPeers...),
-		)
-		if tlsErr != nil {
-			return fmt.Errorf("load mTLS server config: %w", tlsErr)
-		}
-
-		mtlsMux := http.NewServeMux()
-		mtlsPath, mtlsConnectHandler := mqhubv1connect.NewMQHubServiceHandler(handler,
-			connect.WithReadMaxBytes(4*1024*1024),
-			connect.WithInterceptors(otelInterceptor, loggingInterceptor()),
-		)
-		mtlsMux.Handle(mtlsPath, mtlsConnectHandler)
-
-		mtlsHandler := middleware.RequirePeerIdentity(
-			cfg.MTLSAllowedPeers,
-			middleware.RequirePeerProcedure(nil, mtlsMux),
-		)
-
-		mtlsAddr := fmt.Sprintf(":%d", cfg.MTLSPort)
-		mtlsSrv = newMTLSHTTPServer(mtlsAddr, tlsCfg, mtlsHandler)
-		mtlsLn, listenErr := (&net.ListenConfig{}).Listen(ctx, "tcp", mtlsAddr)
-		if listenErr != nil {
-			return fmt.Errorf("listen mTLS %s: %w", mtlsAddr, listenErr)
-		}
-
-		go func() {
-			slog.InfoContext(ctx, "mtls_listener_enabled",
-				"addr", mtlsLn.Addr().String(),
-				"allowed_peers", cfg.MTLSAllowedPeers,
-			)
-			if serveErr := mtlsSrv.ServeTLS(mtlsLn, "", ""); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
-				serverErr <- fmt.Errorf("mTLS server: %w", serveErr)
-			}
-		}()
-	} else {
-		slog.WarnContext(ctx, "mtls_listener_disabled",
-			"reason", "MTLS_LISTEN=false was set explicitly; serving plaintext Connect-RPC only",
-		)
+	tlsCfg, tlsErr := tlsutil.LoadServerConfig(
+		cfg.MTLSCertFile,
+		cfg.MTLSKeyFile,
+		cfg.MTLSCAFile,
+		tlsutil.WithClientAuth(tls.RequireAndVerifyClientCert),
+		tlsutil.WithAllowedPeers(cfg.MTLSAllowedPeers...),
+	)
+	if tlsErr != nil {
+		return fmt.Errorf("load mTLS server config: %w", tlsErr)
 	}
+
+	otelInterceptor, err := otelconnect.NewInterceptor()
+	if err != nil {
+		return fmt.Errorf("create otelconnect interceptor: %w", err)
+	}
+	mtlsMux := http.NewServeMux()
+	mtlsPath, mtlsConnectHandler := mqhubv1connect.NewMQHubServiceHandler(handler,
+		connect.WithReadMaxBytes(4*1024*1024),
+		connect.WithInterceptors(otelInterceptor, loggingInterceptor()),
+	)
+	mtlsMux.Handle(mtlsPath, mtlsConnectHandler)
+
+	mtlsHandler := middleware.RequirePeerIdentity(
+		cfg.MTLSAllowedPeers,
+		middleware.RequirePeerProcedure(nil, mtlsMux),
+	)
+
+	mtlsAddr := fmt.Sprintf(":%d", cfg.MTLSPort)
+	mtlsSrv := newMTLSHTTPServer(mtlsAddr, tlsCfg, mtlsHandler)
+	mtlsLn, listenErr := (&net.ListenConfig{}).Listen(ctx, "tcp", mtlsAddr)
+	if listenErr != nil {
+		return fmt.Errorf("listen mTLS %s: %w", mtlsAddr, listenErr)
+	}
+
+	go func() {
+		slog.InfoContext(ctx, "mtls_listener_enabled",
+			"addr", mtlsLn.Addr().String(),
+			"allowed_peers", cfg.MTLSAllowedPeers,
+		)
+		if serveErr := mtlsSrv.ServeTLS(mtlsLn, "", ""); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
+			serverErr <- fmt.Errorf("mTLS server: %w", serveErr)
+		}
+	}()
 
 	addr := fmt.Sprintf(":%d", cfg.ConnectPort)
 	srv := newHTTPServer(addr, mux)
 	plainLn, err := (&net.ListenConfig{}).Listen(ctx, "tcp", addr)
 	if err != nil {
-		if mtlsSrv != nil {
-			_ = mtlsSrv.Close()
-		}
+		_ = mtlsSrv.Close()
 		return fmt.Errorf("listen plaintext %s: %w", addr, err)
 	}
 
@@ -280,10 +264,8 @@ func run() error {
 
 	slog.InfoContext(ctx, "shutting down server gracefully")
 	var shutdownErr error
-	if mtlsSrv != nil {
-		if err := mtlsSrv.Shutdown(shutdownCtx); err != nil {
-			shutdownErr = errors.Join(shutdownErr, fmt.Errorf("mTLS server shutdown: %w", err))
-		}
+	if err := mtlsSrv.Shutdown(shutdownCtx); err != nil {
+		shutdownErr = errors.Join(shutdownErr, fmt.Errorf("mTLS server shutdown: %w", err))
 	}
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		shutdownErr = errors.Join(shutdownErr, fmt.Errorf("plaintext server shutdown: %w", err))

@@ -17,7 +17,7 @@ func TestNewConfig_OTelValidation(t *testing.T) {
 		t.Setenv("REDIS_AUTH", "disabled")
 		t.Setenv("MQHUB_AUTH_TOKEN", "valid-test-token-123456")
 		t.Setenv("RASK_INGEST_TOKEN", "")
-		t.Setenv("MTLS_LISTEN", "false")
+		setValidMTLSListenerEnv(t)
 	}
 
 	t.Run("rejects invalid OTEL_ENABLED value fail-fast", func(t *testing.T) {

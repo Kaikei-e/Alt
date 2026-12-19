@@ -120,8 +120,5 @@ func ValidateDataHubConfig(cfg *Config) error {
 		return fmt.Errorf("datahub config: MQHUB_ENABLED=false in APP_ENV=%s would make every "+
 			"DataHubService article RPC succeed while publishing no events", cfg.AppEnv)
 	}
-	if cfg.MQHub.Enabled && cfg.MQHub.AuthToken == "" {
-		return fmt.Errorf("datahub config: MQHUB_AUTH_TOKEN_FILE or MQHUB_AUTH_TOKEN is required when MQHUB_ENABLED=true")
-	}
 	return nil
 }

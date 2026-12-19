@@ -137,7 +137,7 @@ func newTestMTLSFixture(t *testing.T, clientCN string) (serverCert tls.Certifica
 	return serverCert, caPool, clientCertPath, clientKeyPath, caPath
 }
 
-func TestNewClient_HTTPS_UsesMTLSAndSendsBearerToken(t *testing.T) {
+func TestNewClient_HTTPS_UsesMTLSWithoutAuthorizationHeader(t *testing.T) {
 	serverCert, caPool, clientCertPath, clientKeyPath, caPath := newTestMTLSFixture(t, "alt-backend")
 
 	var mu sync.Mutex
@@ -172,7 +172,7 @@ func TestNewClient_HTTPS_UsesMTLSAndSendsBearerToken(t *testing.T) {
 	t.Setenv("MTLS_KEY_FILE", clientKeyPath)
 	t.Setenv("MTLS_CA_FILE", caPath)
 
-	client := NewClient(srv.URL, true, "stage2-mqhub-bearer")
+	client := NewClient(srv.URL, true)
 
 	tagResp, err := client.GenerateTagsForArticle(context.Background(), GenerateTagsRequest{
 		ArticleID: "art-1",
@@ -198,7 +198,7 @@ func TestNewClient_HTTPS_UsesMTLSAndSendsBearerToken(t *testing.T) {
 	defer mu.Unlock()
 	assert.Equal(t, uint16(tls.VersionTLS13), gotTLSVersion)
 	assert.Equal(t, "alt-backend", gotPeerCN)
-	assert.Equal(t, []string{"Bearer stage2-mqhub-bearer", "Bearer stage2-mqhub-bearer"}, gotAuthHeaders)
+	assert.Equal(t, []string{"", ""}, gotAuthHeaders)
 }
 
 func TestNewClient_HTTPS_MissingCertFiles_FailsClosed(t *testing.T) {
@@ -212,7 +212,7 @@ func TestNewClient_HTTPS_MissingCertFiles_FailsClosed(t *testing.T) {
 			require.NotNil(t, r, "expected NewClient with https:// URL and unset MTLS_* env to fail closed (panic)")
 		}()
 
-		_ = NewClient("https://mq-hub:9443", true, "stage2-mqhub-bearer")
+		_ = NewClient("https://mq-hub:9443", true)
 	})
 
 	t.Run("nonexistent_cert_files", func(t *testing.T) {
@@ -225,11 +225,11 @@ func TestNewClient_HTTPS_MissingCertFiles_FailsClosed(t *testing.T) {
 			require.NotNil(t, r, "expected NewClient with https:// URL and missing cert files to fail closed (panic)")
 		}()
 
-		_ = NewClient("https://mq-hub:9443", true, "stage2-mqhub-bearer")
+		_ = NewClient("https://mq-hub:9443", true)
 	})
 }
 
-func TestNewClient_HTTP_KeepsWorkingWithoutMTLSAndSendsBearerToken(t *testing.T) {
+func TestNewClient_HTTP_KeepsWorkingWithoutMTLSOrAuthorizationHeader(t *testing.T) {
 	t.Setenv("MTLS_CERT_FILE", "")
 	t.Setenv("MTLS_KEY_FILE", "")
 	t.Setenv("MTLS_CA_FILE", "")
@@ -242,7 +242,7 @@ func TestNewClient_HTTP_KeepsWorkingWithoutMTLSAndSendsBearerToken(t *testing.T)
 	}))
 	defer srv.Close()
 
-	client := NewClient(srv.URL, true, "stage2-plaintext-bearer")
+	client := NewClient(srv.URL, true)
 	msgID, err := client.PublishArticleCreated(context.Background(), ArticleCreatedPayload{
 		ArticleID: "art-1",
 		UserID:    "user-1",
@@ -252,5 +252,5 @@ func TestNewClient_HTTP_KeepsWorkingWithoutMTLSAndSendsBearerToken(t *testing.T)
 	})
 	require.NoError(t, err)
 	assert.Equal(t, "msg-mtls-1", msgID)
-	assert.Equal(t, "Bearer stage2-plaintext-bearer", gotAuthHeader)
+	assert.Empty(t, gotAuthHeader)
 }
