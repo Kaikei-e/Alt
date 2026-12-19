@@ -9,7 +9,7 @@ import inspect
 import os
 import threading
 from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, aclosing, asynccontextmanager
 from dataclasses import dataclass
 from functools import wraps
 from types import TracebackType
@@ -20,6 +20,8 @@ from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from tag_generator.infra.inbound_tls import resolve_inbound_tls_bind, start_inbound_tls_listener
+from tag_generator.infra.logging_config import setup_logging
+from tag_generator.infra.otel import init_otel_provider
 from tag_generator.infra.peer_identity import (
     PeerIdentityMiddleware,
     allowed_peers_from_env,
@@ -429,50 +431,55 @@ def _run_background_tag_generation() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Application lifespan management."""
-    logger.info("FastAPI lifespan: startup phase")
+    otel_shutdown = init_otel_provider()
+    setup_logging(enable_otel=True)
 
-    # Initialize API service
-    await tag_service.initialize()
-    logger.info("API service initialized")
+    async def _stop_stream_consumers() -> None:
+        logger.info("FastAPI lifespan: shutdown phase")
+        for consumer in tuple(_stream_consumers):
+            consumer.stop()
+        for consumer_thread in tuple(_consumer_threads):
+            if consumer_thread.is_alive():
+                await asyncio.to_thread(consumer_thread.join, _CONSUMER_SHUTDOWN_TIMEOUT_SECONDS)
+        _stream_consumers.clear()
+        _consumer_threads.clear()
 
-    # Cert lifecycle must finish (or explicitly disable) before :9443
-    # consumes the leaf. Disabled is the dual-run default until compose
-    # cutover sets PKI_ENROLLMENT=enabled.
-    pki_handle = await start_enrollment("tag-generator")
-    inbound_tls_runtime = await start_inbound_tls_listener(
-        app,
-        resolve_inbound_tls_bind(
-            plaintext_host="0.0.0.0",  # noqa: S104 - container listener; exposure is controlled by the compose network  # nosec B104
-            plaintext_port=int(os.getenv("PORT", "9400")),
-        ),
-    )
+    async with AsyncExitStack() as stack:
+        stack.callback(otel_shutdown)
+        stack.callback(logger.info, "Tag generator service shutting down")
 
-    # Start background tag generation service in a separate thread
-    logger.info("Starting background tag generation service thread")
-    background_thread = threading.Thread(
-        target=_run_background_tag_generation, daemon=True, name="tag-generation-service"
-    )
-    background_thread.start()
-    logger.info("Background tag generation service thread started")
+        logger.info("FastAPI lifespan: startup phase")
 
-    yield
+        # Initialize API service
+        await tag_service.initialize()
+        stack.push_async_callback(tag_service.cleanup)
+        logger.info("API service initialized")
 
-    # Cleanup
-    logger.info("FastAPI lifespan: shutdown phase")
-    for consumer in tuple(_stream_consumers):
-        consumer.stop()
-    for consumer_thread in tuple(_consumer_threads):
-        if consumer_thread.is_alive():
-            await asyncio.to_thread(consumer_thread.join, _CONSUMER_SHUTDOWN_TIMEOUT_SECONDS)
-    _stream_consumers.clear()
-    _consumer_threads.clear()
-    if inbound_tls_runtime is not None:
-        await inbound_tls_runtime.aclose()
-    if pki_handle is not None:
-        await pki_handle.aclose()
-    await tag_service.cleanup()
-    # Note: Background thread will be terminated when main process exits
-    logger.info("Tag generator service shutting down")
+        # Enrollment must finish before the :9443 TLS listener reads the leaf cert.
+        pki_handle = await start_enrollment("tag-generator")
+        if pki_handle is not None:
+            await stack.enter_async_context(aclosing(pki_handle))
+
+        inbound_tls_runtime = await start_inbound_tls_listener(
+            app,
+            resolve_inbound_tls_bind(
+                plaintext_host="0.0.0.0",  # noqa: S104 - container listener; exposure is controlled by the compose network  # nosec B104
+                plaintext_port=int(os.getenv("PORT", "9400")),
+            ),
+        )
+        if inbound_tls_runtime is not None:
+            await stack.enter_async_context(aclosing(inbound_tls_runtime))
+
+        # Start background tag generation service in a separate thread
+        logger.info("Starting background tag generation service thread")
+        stack.push_async_callback(_stop_stream_consumers)
+        background_thread = threading.Thread(
+            target=_run_background_tag_generation, daemon=True, name="tag-generation-service"
+        )
+        background_thread.start()
+        logger.info("Background tag generation service thread started")
+
+        yield
 
 
 # FastAPI application with authentication

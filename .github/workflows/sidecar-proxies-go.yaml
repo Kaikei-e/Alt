@@ -134,8 +134,8 @@ jobs:
             docker/readonly-proxy \
             docker/otel-relay \
             docker/inference-proxy; do
-            echo "==> go test -race ./... (${dir})"
-            (cd "$dir" && go test -race ./...)
+            echo "==> go test -race -count=1 ./... (${dir})"
+            (cd "$dir" && go test -race -count=1 ./...)
           done
 
       - name: Run Go quality gates for all proxy modules

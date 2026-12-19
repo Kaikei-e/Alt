@@ -281,6 +281,13 @@ func (h *AdminAPIHandler) HandleTokenStatus(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	// HTTPS強制確認
+	if r.TLS == nil && (!trustProxyHeaders() || r.Header.Get("X-Forwarded-Proto") != "https") {
+		h.respondWithError(w, "HTTPS_REQUIRED", "HTTPS is required for this endpoint", http.StatusBadRequest)
+		h.metricsCollector.IncrementAdminAPIRequest("GET", "/admin/oauth2/status", "https_required")
+		return
+	}
+
 	// 認証確認
 	authToken := extractBearerToken(r)
 	if authToken == "" {

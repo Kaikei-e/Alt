@@ -6,6 +6,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import requests as _requests
+import structlog
 from opentelemetry import trace
 from opentelemetry._logs import get_logger_provider, set_logger_provider
 from opentelemetry.exporter.otlp.proto.http._log_exporter import OTLPLogExporter
@@ -70,6 +71,23 @@ class _RaskTokenError(RuntimeError):
         return cls(f"RASK_INGEST_TOKEN_FILE ({token_file}) contains invalid characters")
 
 
+class _OTelConfigError(RuntimeError):
+    @classmethod
+    def invalid_enabled(cls, raw: str) -> _OTelConfigError:
+        return cls(f"Invalid OTEL_ENABLED value: {raw!r} (expected 'true' or 'false')")
+
+
+def _parse_otel_enabled(raw: str | None) -> bool:
+    if raw is None:
+        return True
+    normalized = raw.strip().lower()
+    if normalized == "true":
+        return True
+    if normalized == "false":
+        return False
+    raise _OTelConfigError.invalid_enabled(raw)
+
+
 def load_rask_ingest_token() -> str:
     """Load nonempty startup token from RASK_INGEST_TOKEN_FILE (D02 contract).
 
@@ -97,7 +115,7 @@ class OTelConfig:
         self.service_version = os.getenv("SERVICE_VERSION", "0.0.0")
         self.environment = os.getenv("DEPLOYMENT_ENV", "development")
         self.otlp_endpoint = os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4318")
-        self.enabled = os.getenv("OTEL_ENABLED", "true").lower() == "true"
+        self.enabled = _parse_otel_enabled(os.getenv("OTEL_ENABLED"))
 
 
 def init_otel_provider(config: OTelConfig | None = None) -> Callable[[], None]:
@@ -113,7 +131,10 @@ def init_otel_provider(config: OTelConfig | None = None) -> Callable[[], None]:
     if config is None:
         config = OTelConfig()
 
+    log = structlog.get_logger(__name__)
+
     if not config.enabled:
+        log.info("otel_disabled", reason="OTEL_ENABLED=false")
         return lambda: None
 
     # Load nonempty startup token only when telemetry enabled (D02 contract)
@@ -152,6 +173,12 @@ def init_otel_provider(config: OTelConfig | None = None) -> Callable[[], None]:
     )
     logger_provider.add_log_record_processor(BatchLogRecordProcessor(log_exporter))
     set_logger_provider(logger_provider)
+
+    log.info(
+        "otel_enabled",
+        service_name=config.service_name,
+        otlp_endpoint=config.otlp_endpoint,
+    )
 
     def shutdown() -> None:
         """Shutdown OTel providers gracefully."""

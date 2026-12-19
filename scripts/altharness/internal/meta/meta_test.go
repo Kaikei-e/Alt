@@ -260,7 +260,14 @@ func TestCatalogPropertiesAndUnionSteps(t *testing.T) {
 		t.Fatal(err)
 	}
 	foundSummary := false
+	foundCommentCheck := false
 	for _, s := range rSteps {
+		if s.Name == "comment-check" {
+			foundCommentCheck = true
+			if s.Run == nil {
+				t.Fatal("comment-check must run in-process")
+			}
+		}
 		if s.Name == "suppression-diff-summary" {
 			foundSummary = true
 			if s.Cache {
@@ -279,6 +286,9 @@ func TestCatalogPropertiesAndUnionSteps(t *testing.T) {
 	}
 	if !foundSummary {
 		t.Fatal("missing suppression-diff-summary in repoSteps")
+	}
+	if !foundCommentCheck {
+		t.Fatal("missing comment-check in repoSteps")
 	}
 
 	// Verify GITHUB_STEP_SUMMARY unset uses in-process closure (no python3 -c).

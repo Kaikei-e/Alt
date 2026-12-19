@@ -137,7 +137,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "s=\"$CLAUDE_PROJECT_DIR/scripts/altharness/alt-harness\"; [ -x \"$s\" ] || exit 0; \"$s\" lint-changed --hook",
+            "command": "s=\"$CLAUDE_PROJECT_DIR/scripts/altharness/alt-harness\"; [ -x \"$s\" ] || { printf 'BLOCKED: alt-harness binary missing at %s\\n' \"$s\" >&2; exit 2; }; \"$s\" lint-changed --hook",
             "timeout": 60
           }
         ]
@@ -148,7 +148,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "s=\"$CLAUDE_PROJECT_DIR/scripts/altharness/alt-harness\"; [ -x \"$s\" ] || exit 0; \"$s\" harness-run subagent-stop",
+            "command": "s=\"$CLAUDE_PROJECT_DIR/scripts/altharness/alt-harness\"; [ -x \"$s\" ] || { printf 'BLOCKED: alt-harness binary missing at %s\\n' \"$s\" >&2; exit 2; }; \"$s\" harness-run subagent-stop",
             "timeout": 15
           }
         ]
