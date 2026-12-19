@@ -40,10 +40,12 @@ function jsResponse() {
 }
 
 describe("applyHtmlCacheControl", () => {
-	it("stamps Cache-Control: no-cache, must-revalidate on text/html responses", () => {
+	it("stamps Cache-Control: private, no-cache, must-revalidate on text/html responses", () => {
 		const res = htmlResponse();
 		applyHtmlCacheControl(res);
-		expect(res.headers.get("cache-control")).toBe("no-cache, must-revalidate");
+		expect(res.headers.get("cache-control")).toBe(
+			"private, no-cache, must-revalidate",
+		);
 	});
 
 	it("leaves JSON responses untouched (Connect-RPC must keep its own caching)", () => {
@@ -71,7 +73,9 @@ describe("applyHtmlCacheControl", () => {
 			headers: { "content-type": "text/html; charset=UTF-8" },
 		});
 		applyHtmlCacheControl(res);
-		expect(res.headers.get("cache-control")).toBe("no-cache, must-revalidate");
+		expect(res.headers.get("cache-control")).toBe(
+			"private, no-cache, must-revalidate",
+		);
 	});
 
 	it("overwrites any pre-existing Cache-Control on HTML responses (definitive set)", () => {
@@ -82,7 +86,9 @@ describe("applyHtmlCacheControl", () => {
 			},
 		});
 		applyHtmlCacheControl(res);
-		expect(res.headers.get("cache-control")).toBe("no-cache, must-revalidate");
+		expect(res.headers.get("cache-control")).toBe(
+			"private, no-cache, must-revalidate",
+		);
 	});
 
 	it("does not throw if the Response headers are read-only by spec — soft fail tolerated", () => {
@@ -97,7 +103,9 @@ describe("applyHtmlCacheControl", () => {
 		const res = htmlResponse();
 		applyHtmlCacheControl(res);
 		applyHtmlCacheControl(res);
-		expect(res.headers.get("cache-control")).toBe("no-cache, must-revalidate");
+		expect(res.headers.get("cache-control")).toBe(
+			"private, no-cache, must-revalidate",
+		);
 	});
 
 	it("only inspects content-type, not the body (no body re-read)", () => {
@@ -113,7 +121,9 @@ describe("applyHtmlCacheControl", () => {
 		});
 		applyHtmlCacheControl(res);
 		expect(spy).not.toHaveBeenCalled();
-		expect(res.headers.get("cache-control")).toBe("no-cache, must-revalidate");
+		expect(res.headers.get("cache-control")).toBe(
+			"private, no-cache, must-revalidate",
+		);
 	});
 });
 

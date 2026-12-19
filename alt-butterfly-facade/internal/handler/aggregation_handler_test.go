@@ -440,3 +440,29 @@ func TestAggregationHandler_NonJSONBackendBodyBecomesQueryError(t *testing.T) {
 	assert.NotEmpty(t, unreadCount.Error)
 	assert.Empty(t, unreadCount.Data)
 }
+
+func TestAggregationHandler_ServeHTTP_RejectsOversizedBody(t *testing.T) {
+	var fetcherCalled atomic.Bool
+	handler := NewAggregationHandler(
+		func(path string, token string, body []byte) (*AggregatedResult, error) {
+			fetcherCalled.Store(true)
+			return &AggregatedResult{
+				Data:       json.RawMessage(`{}`),
+				StatusCode: http.StatusOK,
+			}, nil
+		},
+		testPublicKey, "auth-hub", "alt-backend", nil,
+	)
+
+	padding := bytes.Repeat([]byte(" "), 64*1024)
+	reqBody := append([]byte(`{"queries":["feed_stats"]}`), padding...)
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/aggregate", bytes.NewReader(reqBody))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Alt-Backend-Token", createValidToken(t, testPrivateKey))
+	rec := httptest.NewRecorder()
+
+	handler.ServeHTTP(rec, req)
+
+	assert.Equal(t, http.StatusRequestEntityTooLarge, rec.Code)
+	assert.False(t, fetcherCalled.Load(), "fetcher must not be called for oversized request body")
+}

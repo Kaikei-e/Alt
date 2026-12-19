@@ -87,6 +87,18 @@ export const fallback: RequestHandler = async ({ request, params, locals }) => {
 		);
 	}
 
+	// Reject cross-site fetches even when Origin is absent (e.g. GET or CORS-less requests)
+	const secFetchSite = request.headers.get("sec-fetch-site");
+	if (secFetchSite?.toLowerCase() === "cross-site") {
+		return new Response(
+			JSON.stringify({
+				code: "permission_denied",
+				message: "Cross-site request rejected",
+			}),
+			{ status: 403, headers: { "Content-Type": "application/json" } },
+		);
+	}
+
 	// Validate Origin when present to prevent cross-site Connect-RPC calls
 	const origin = request.headers.get("origin");
 	if (origin) {

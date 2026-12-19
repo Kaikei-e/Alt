@@ -61,6 +61,6 @@ export const POST: RequestHandler = async ({ request, cookies, locals }) => {
 	} catch (error) {
 		const errorMessage = error instanceof Error ? error.message : String(error);
 		console.error("Error in /api/v1/rss-feed-link/import/opml:", errorMessage);
-		return Response.json({ error: errorMessage }, { status: 500 });
+		return Response.json({ error: "Failed to import OPML" }, { status: 500 });
 	}
 };

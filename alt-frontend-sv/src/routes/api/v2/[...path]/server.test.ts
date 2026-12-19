@@ -2,11 +2,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { fallback } from "./+server";
 
-function makeEvent(path: string, token: string | null = "backend-token") {
+function makeEvent(
+	path: string,
+	token: string | null = "backend-token",
+	extraHeaders: Record<string, string> = {},
+) {
 	return {
 		request: new Request(`http://localhost/api/v2/${path}`, {
 			method: "POST",
-			headers: { "content-type": "application/json" },
+			headers: { "content-type": "application/json", ...extraHeaders },
 			body: "{}",
 		}),
 		params: { path },
@@ -72,6 +76,28 @@ describe("POST /api/v2/[...path]", () => {
 
 		expect(res.status).toBe(401);
 		expect(globalThis.fetch).not.toHaveBeenCalled();
+	});
+
+	it("rejects Sec-Fetch-Site: cross-site when Origin header is absent", async () => {
+		const res = await fallback(
+			makeEvent("alt.feeds.v2.FeedService/GetFeedStats", "backend-token", {
+				"Sec-Fetch-Site": "cross-site",
+			}),
+		);
+
+		expect(res.status).toBe(403);
+		expect(globalThis.fetch).not.toHaveBeenCalled();
+	});
+
+	it("allows Sec-Fetch-Site: same-origin when Origin header is absent", async () => {
+		const res = await fallback(
+			makeEvent("alt.feeds.v2.FeedService/GetFeedStats", "backend-token", {
+				"Sec-Fetch-Site": "same-origin",
+			}),
+		);
+
+		expect(res.status).toBe(200);
+		expect(globalThis.fetch).toHaveBeenCalledTimes(1);
 	});
 });
 

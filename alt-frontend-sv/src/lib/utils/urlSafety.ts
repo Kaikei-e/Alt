@@ -17,3 +17,16 @@ export function sanitizeHrefUrl(
 	if (dangerousProtocols.test(url)) return undefined;
 	return url;
 }
+
+/**
+ * Validate a same-origin relative path before binding it to an `href`.
+ * Rejects absolute URLs, protocol-relative URLs (`//`), and backslash-prefixed
+ * paths (`/\`) that browsers normalize as protocol-relative.
+ */
+export function sanitizeRelativePath(
+	path: string | null | undefined,
+): string | undefined {
+	if (!path?.startsWith("/")) return undefined;
+	if (path.startsWith("//") || path.startsWith("/\\")) return undefined;
+	return path;
+}

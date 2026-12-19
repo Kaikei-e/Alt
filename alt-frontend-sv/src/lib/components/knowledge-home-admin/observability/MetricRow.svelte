@@ -1,5 +1,6 @@
 <script lang="ts">
 import type { MetricResult } from "#lib/gen/alt/admin_monitor/v1/admin_monitor_pb.js";
+import { sanitizeHrefUrl } from "#lib/utils/urlSafety.js";
 import SLISparkline from "../SLISparkline.svelte";
 import MetricSeriesDigest from "./MetricSeriesDigest.svelte";
 import { computeDelta, type SimpleSeries } from "./util";
@@ -48,6 +49,7 @@ const warn = $derived(() => {
 });
 
 const valueText = $derived(() => formatValue(leadValue(), metric?.unit));
+const safeGrafanaUrl = $derived(() => sanitizeHrefUrl(metric?.grafanaUrl));
 const deltaText = $derived(() => {
 	const d = delta();
 	if (!d) return null;
@@ -133,10 +135,10 @@ function formatBytes(n: number): string {
 		</span>
 	</div>
 
-	{#if metric?.grafanaUrl}
+	{#if safeGrafanaUrl()}
 		<a
 			class="grafana"
-			href={metric.grafanaUrl}
+			href={safeGrafanaUrl()}
 			target="_blank"
 			rel="noreferrer noopener"
 			aria-label="Open {label} in Grafana"
