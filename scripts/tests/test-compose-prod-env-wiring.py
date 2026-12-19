@@ -132,6 +132,39 @@ check(
     lambda: all(backend.get(k) for k in ("MTLS_CERT_FILE", "MTLS_KEY_FILE", "MTLS_CA_FILE")),
 )
 
+datahub = env_map(services["alt-data-hub"])
+mq_hub = services["mq-hub"]
+
+sys.stdout.write(
+    "mq-hub callers (ADR-001090 Stage 2: alt-backend and alt-data-hub dial :9443 mTLS)\n"
+)
+for caller_name, caller_env in (("alt-backend", backend), ("alt-data-hub", datahub)):
+    check(
+        f"{caller_name} MQHUB_CONNECT_URL is https://mq-hub:9443",
+        lambda caller_env=caller_env: (
+            effective(caller_env.get("MQHUB_CONNECT_URL", "")) == "https://mq-hub:9443"
+        ),
+    )
+check(
+    "mq-hub serves mTLS on :9443",
+    lambda: (
+        env_map(mq_hub).get("MTLS_PORT") == "9443"
+        and effective(env_map(mq_hub).get("MTLS_LISTEN", "")) == "true"
+    ),
+)
+for peer in ("alt-backend", "alt-data-hub"):
+    check(
+        f"mq-hub admits the {peer} leaf",
+        lambda peer=peer: peer in peers(mq_hub),
+    )
+check(
+    "alt-data-hub presents a client leaf",
+    lambda: all(
+        datahub.get(k)
+        for k in ("DATAHUB_TLS_CERT_FILE", "DATAHUB_TLS_KEY_FILE", "DATAHUB_TLS_CA_FILE")
+    ),
+)
+
 sys.stdout.write("acolyte-orchestrator search (search-indexer :9300 is health-only)\n")
 check(
     "acolyte SEARCH_INDEXER_URL defaults to https://search-indexer:9443",
