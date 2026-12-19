@@ -56,6 +56,7 @@ on:
       # The glob above matches only files directly under clients/; the datahub
       # contract lives a directory deeper.
       - 'recap-worker/recap-worker/src/clients/**/contract.rs'
+      - 'recap-worker/recap-worker/tests/datahub_provider_name.rs'
       - 'alt-butterfly-facade/internal/handler/contract/**'
       - 'altctl/internal/sovereignclient/contract/**'
       - 'acolyte-orchestrator/tests/contract/**'
@@ -72,6 +73,7 @@ on:
       - 'scripts/tests/test-pact-check-ffi.sh'
       - 'scripts/tests/test-publish-pact-bridge.py'
       - 'scripts/tests/test-pact-artifacts.py'
+      - 'scripts/tests/test-pact-datahub-provider.py'
       - 'scripts/lint/pact.sh'
       - 'scripts/altharness/internal/lang/simple.go'
       - 'scripts/ci/**'
@@ -115,6 +117,7 @@ on:
       # The glob above matches only files directly under clients/; the datahub
       # contract lives a directory deeper.
       - 'recap-worker/recap-worker/src/clients/**/contract.rs'
+      - 'recap-worker/recap-worker/tests/datahub_provider_name.rs'
       - 'alt-butterfly-facade/internal/handler/contract/**'
       - 'altctl/internal/sovereignclient/contract/**'
       - 'acolyte-orchestrator/tests/contract/**'
@@ -131,6 +134,7 @@ on:
       - 'scripts/tests/test-pact-check-ffi.sh'
       - 'scripts/tests/test-publish-pact-bridge.py'
       - 'scripts/tests/test-pact-artifacts.py'
+      - 'scripts/tests/test-pact-datahub-provider.py'
       - 'scripts/lint/pact.sh'
       - 'scripts/altharness/internal/lang/simple.go'
       - 'scripts/ci/**'
