@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"mq-hub/internal/fsperm"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -87,7 +89,7 @@ func TestRun_OTelStartupLoggingAndFailFast(t *testing.T) {
 	t.Run("logs explicit otel_enabled with endpoint and never leaks bearer token", func(t *testing.T) {
 		secretToken := "SuperSecretRaskTokenFixture987654321"
 		tokenPath := filepath.Join(t.TempDir(), "rask_ingest_token")
-		require.NoError(t, os.WriteFile(tokenPath, []byte(secretToken+"\n"), 0o600))
+		require.NoError(t, os.WriteFile(tokenPath, []byte(secretToken+"\n"), fsperm.SecretFile))
 
 		t.Setenv("REDIS_AUTH", "disabled")
 		t.Setenv("MQHUB_AUTH_TOKEN", "valid-test-token-123456")

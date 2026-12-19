@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"mq-hub/internal/fsperm"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -40,7 +42,7 @@ func TestNewConfig_OTelValidation(t *testing.T) {
 	t.Run("rejects empty RASK_INGEST_TOKEN_FILE when OTEL_ENABLED is true", func(t *testing.T) {
 		setBaseRequiredEnv(t)
 		emptyPath := filepath.Join(t.TempDir(), "empty_rask_token")
-		require.NoError(t, os.WriteFile(emptyPath, []byte("   \n"), 0o600))
+		require.NoError(t, os.WriteFile(emptyPath, []byte("   \n"), fsperm.SecretFile))
 
 		t.Setenv("OTEL_ENABLED", "true")
 		t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://rask-log-aggregator:4318")
@@ -54,7 +56,7 @@ func TestNewConfig_OTelValidation(t *testing.T) {
 	t.Run("rejects invalid OTEL_EXPORTER_OTLP_ENDPOINT when OTEL_ENABLED is true", func(t *testing.T) {
 		setBaseRequiredEnv(t)
 		tokenPath := filepath.Join(t.TempDir(), "rask_token")
-		require.NoError(t, os.WriteFile(tokenPath, []byte("ValidRaskIngestToken123456"), 0o600))
+		require.NoError(t, os.WriteFile(tokenPath, []byte("ValidRaskIngestToken123456"), fsperm.SecretFile))
 
 		t.Setenv("OTEL_ENABLED", "true")
 		t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "not-a-valid-endpoint")

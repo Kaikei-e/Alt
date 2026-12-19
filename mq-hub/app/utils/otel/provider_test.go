@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"mq-hub/internal/fsperm"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
@@ -64,7 +66,7 @@ func TestProvider_InitAndExport(t *testing.T) {
 
 	tokenContent := "valid-mqhub-token-123="
 	tokenPath := filepath.Join(t.TempDir(), "rask_ingest_token")
-	require.NoError(t, os.WriteFile(tokenPath, []byte(tokenContent+"\n"), 0o600))
+	require.NoError(t, os.WriteFile(tokenPath, []byte(tokenContent+"\n"), fsperm.SecretFile))
 
 	t.Setenv("OTEL_ENABLED", "true")
 	t.Setenv("OTEL_SERVICE_NAME", "mq-hub")
