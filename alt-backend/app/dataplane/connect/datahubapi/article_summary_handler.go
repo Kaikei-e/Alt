@@ -289,12 +289,12 @@ func (h *Handler) GetArticleSummaryByArticleID(ctx context.Context, req *connect
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("article_id is required"))
 	}
 
-	userID, err := optionalUUID(req.Msg.GetUserId(), "user_id")
+	userID, err := requiredUUID(req.Msg.GetUserId(), "user_id")
 	if err != nil {
 		return nil, err
 	}
 
-	summary, err := h.feed.GetSummaryByArticleID(ctx, req.Msg.GetArticleId(), userID)
+	summary, err := h.feed.GetSummaryByArticleID(ctx, req.Msg.GetArticleId(), &userID)
 	if err != nil {
 		h.logger.ErrorContext(ctx, "GetArticleSummaryByArticleID failed", "error", err)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("failed to get article summary"))

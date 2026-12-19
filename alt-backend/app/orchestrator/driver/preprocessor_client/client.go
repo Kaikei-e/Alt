@@ -12,16 +12,20 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
 
 	"alt/tlsutil"
 	"alt/utils/authcontext"
+
+	"github.com/google/uuid"
 )
 
 type SummarizeOrigin string
@@ -288,14 +292,21 @@ func (c *Client) QueueSummarize(ctx context.Context, articleID, title string, or
 	return response.JobID, nil
 }
 
+// ErrInvalidJobID rejects missing, malformed, or nil job UUIDs before any upstream call.
+var ErrInvalidJobID = errors.New("job_id must be a non-nil UUID")
+
 // GetSummarizeStatus checks the status of an asynchronous summarization job.
 // Returns (nil, nil) when the job is not found.
 func (c *Client) GetSummarizeStatus(ctx context.Context, jobID string) (*SummarizeStatus, error) {
 	if jobID == "" {
-		return nil, fmt.Errorf("job_id is required")
+		return nil, fmt.Errorf("job_id is required: %w", ErrInvalidJobID)
+	}
+	parsedJobID, err := uuid.Parse(jobID)
+	if err != nil || parsedJobID == uuid.Nil {
+		return nil, fmt.Errorf("invalid job_id: %w", ErrInvalidJobID)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/api/v1/summarize/status/%s", c.baseURL, jobID), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/api/v1/summarize/status/%s", c.baseURL, url.PathEscape(parsedJobID.String())), nil)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create request: %w", err)
 	}

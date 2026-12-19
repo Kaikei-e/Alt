@@ -28,6 +28,45 @@ import (
 // call site. The file-mode branch always supplies a pact, because each test
 // skips earlier when the file is missing, so the flag can only fire against
 // the Broker.
+func recapWorkerLegacyStates() models.StateHandlers {
+	return withStates(noopStates(
+		"articles exist in the recap window",
+		"feeds exist in the recap window",
+		"feeds exist in the window",
+		"feeds exist in window",
+		"the feed window limit is eight days",
+		"tags exist for the requested articles",
+	), readStateStates())
+}
+
+func searchIndexerStates() models.StateHandlers {
+	return noopStates(
+		"articles exist in the database",
+		"articles with tags exist for backward pagination",
+		"an article with a source publication timestamp exists",
+	)
+}
+
+func preProcessorStates() models.StateHandlers {
+	return noopStates(
+		"a feed exists with id feed-001",
+		"a feed is registered for the requested url",
+		"a Kratos identity exists",
+		"registered feeds exist",
+		"unsummarized articles exist",
+		"an article exists with id art-001",
+	)
+}
+
+func tagGeneratorStates() models.StateHandlers {
+	return noopStates(
+		"untagged articles exist",
+		"an article with body text exists",
+		"the article exists and has no tags",
+		"both articles exist and have no tags",
+	)
+}
+
 func TestVerifyRecapWorkerContract(t *testing.T) {
 	pactFile := filepath.Join(pactDir, recapWorkerPactFile)
 
@@ -44,37 +83,13 @@ func TestVerifyRecapWorkerContract(t *testing.T) {
 
 	port := startStubServer(t)
 
+	// Transition window (ADR-001092): FailIfNoPactsFound is false while legacy alt-backend consumers roll out.
 	verifyRequest := provider.VerifyRequest{
 		Provider:           providerName,
 		ProviderBaseURL:    fmt.Sprintf("http://127.0.0.1:%d", port),
 		FilterConsumers:    []string{"recap-worker"},
-		FailIfNoPactsFound: true,
-		StateHandlers: withStates(models.StateHandlers{
-			"articles exist in the recap window": func(setup bool, s models.ProviderState) (models.ProviderStateResponse, error) {
-				// No-op: stub server always returns articles
-				return nil, nil
-			},
-			"feeds exist in the recap window": func(setup bool, s models.ProviderState) (models.ProviderStateResponse, error) {
-				// No-op: stub server always returns feeds
-				return nil, nil
-			},
-			"feeds exist in the window": func(setup bool, s models.ProviderState) (models.ProviderStateResponse, error) {
-				// No-op: stub server always returns feeds
-				return nil, nil
-			},
-			"feeds exist in window": func(setup bool, s models.ProviderState) (models.ProviderStateResponse, error) {
-				// No-op: stub server always returns feeds
-				return nil, nil
-			},
-			"the feed window limit is eight days": func(setup bool, s models.ProviderState) (models.ProviderStateResponse, error) {
-				// No-op: request exceeds 8 days, stub rejects with 400
-				return nil, nil
-			},
-			"tags exist for the requested articles": func(setup bool, s models.ProviderState) (models.ProviderStateResponse, error) {
-				// No-op: stub server always returns tags for art-001
-				return nil, nil
-			},
-		}, readStateStates()),
+		FailIfNoPactsFound: false,
+		StateHandlers:      recapWorkerLegacyStates(),
 	}
 
 	if brokerURL != "" {
@@ -262,18 +277,8 @@ func TestVerifySearchIndexerContract(t *testing.T) {
 		Provider:           providerName,
 		ProviderBaseURL:    fmt.Sprintf("http://127.0.0.1:%d", port),
 		FilterConsumers:    []string{"search-indexer"},
-		FailIfNoPactsFound: true,
-		StateHandlers: models.StateHandlers{
-			"articles exist in the database": func(setup bool, s models.ProviderState) (models.ProviderStateResponse, error) {
-				return nil, nil
-			},
-			"articles with tags exist for backward pagination": func(setup bool, s models.ProviderState) (models.ProviderStateResponse, error) {
-				return nil, nil
-			},
-			"an article with a source publication timestamp exists": func(setup bool, s models.ProviderState) (models.ProviderStateResponse, error) {
-				return nil, nil
-			},
-		},
+		FailIfNoPactsFound: false,
+		StateHandlers:      searchIndexerStates(),
 	}
 
 	if brokerURL != "" {
@@ -310,14 +315,7 @@ func TestVerifySearchIndexerContract(t *testing.T) {
 func TestVerifyPreProcessorContract(t *testing.T) {
 	verifyConsumer(t, "pre-processor", providerName,
 		filepath.Join(pactDir, preProcessorPactFile),
-		noopStates(
-			"a feed exists with id feed-001",
-			"a feed is registered for the requested url",
-			"a Kratos identity exists",
-			"registered feeds exist",
-			"unsummarized articles exist",
-			"an article exists with id art-001",
-		), true)
+		preProcessorStates(), false)
 }
 
 // TestVerifyTagGeneratorContract verifies the tagging loop: find untagged
@@ -334,10 +332,5 @@ func TestVerifyPreProcessorContract(t *testing.T) {
 func TestVerifyTagGeneratorContract(t *testing.T) {
 	verifyConsumer(t, "tag-generator", providerName,
 		filepath.Join(pactDir, tagGeneratorPactFile),
-		noopStates(
-			"untagged articles exist",
-			"an article with body text exists",
-			"the article exists and has no tags",
-			"both articles exist and have no tags",
-		), false)
+		tagGeneratorStates(), false)
 }

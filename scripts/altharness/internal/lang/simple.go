@@ -40,6 +40,7 @@ func RunPact(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		{"test-pact-check-ffi", []string{"bash", "scripts/tests/test-pact-check-ffi.sh"}},
 		{"test-publish-pact-bridge", []string{"python3", "scripts/tests/test-publish-pact-bridge.py"}},
 		{"test-pact-artifacts", []string{"python3", "-m", "pytest", "-q", "scripts/tests/test-pact-artifacts.py"}},
+		{"test-pact-datahub-provider", []string{"python3", "scripts/tests/test-pact-datahub-provider.py"}},
 	})
 }
 
