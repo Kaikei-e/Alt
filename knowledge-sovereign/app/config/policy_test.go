@@ -14,6 +14,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -652,4 +653,82 @@ func TestLoadConfig_UserJWTVerifierConfig(t *testing.T) {
 	assert.Equal(t, certPath, remoteVerifier.CertPath())
 	assert.Equal(t, keyPath, remoteVerifier.KeyPath())
 	assert.Equal(t, caPath, remoteVerifier.CAPath())
+}
+
+func TestStage3c_PolicySchemaAndFilesRejectTokenFile(t *testing.T) {
+	t.Run("ServicePolicy schema has no token or token_file fields", func(t *testing.T) {
+		rt := reflect.TypeFor[ServicePolicy]()
+		for i := range rt.NumField() {
+			field := rt.Field(i)
+			jsonTag := strings.Split(field.Tag.Get("json"), ",")[0]
+			assert.NotEqual(t, "token_file", jsonTag, "ServicePolicy must not declare token_file")
+			assert.NotEqual(t, "token", jsonTag, "ServicePolicy must not declare token")
+			assert.NotEqual(t, "TokenFile", field.Name)
+			assert.NotEqual(t, "Token", field.Name)
+		}
+	})
+
+	for _, tc := range []struct {
+		name string
+		path string
+	}{
+		{name: "production policy", path: filepath.Join("..", "..", "config", "event-auth-policy.json")},
+		{name: "example fixture", path: filepath.Join("fixtures", "event_auth_policy.example.json")},
+	} {
+		t.Run(tc.name+" has no token_file or token keys", func(t *testing.T) {
+			raw, err := os.ReadFile(tc.path)
+			require.NoError(t, err)
+
+			var doc struct {
+				Services []map[string]any `json:"services"`
+			}
+			require.NoError(t, json.Unmarshal(raw, &doc))
+			require.Len(t, doc.Services, 5)
+			for _, svc := range doc.Services {
+				assert.NotContains(t, svc, "token_file", "service %v must not carry token_file", svc["name"])
+				assert.NotContains(t, svc, "token", "service %v must not carry token", svc["name"])
+			}
+
+			pol, err := LoadPolicyFile(tc.path)
+			require.NoError(t, err)
+			assert.Len(t, pol.Services, 5)
+		})
+	}
+
+	t.Run("LoadPolicyFile rejects leftover token_file key fail-fast", func(t *testing.T) {
+		tok := writeTempTokenFile(t, "legacy_tok", "legacy-token-that-used-to-be-valid-32ch")
+		policyJSON := `{
+			"version": 1,
+			"services": [
+				{
+					"name": "alt-backend",
+					"token_file": "` + tok + `",
+					"allowed_methods": ["/services.sovereign.v1.KnowledgeSovereignService/GetActiveProjectionVersion"]
+				}
+			]
+		}`
+		policyFile := writeTempTokenFile(t, "policy_leftover_token_file.json", policyJSON)
+
+		_, err := LoadPolicyFile(policyFile)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "token_file")
+	})
+
+	t.Run("LoadPolicyFile rejects leftover inline token key fail-fast", func(t *testing.T) {
+		policyJSON := `{
+			"version": 1,
+			"services": [
+				{
+					"name": "alt-backend",
+					"token": "legacy-inline-token-that-used-to-be-valid",
+					"allowed_methods": ["/services.sovereign.v1.KnowledgeSovereignService/GetActiveProjectionVersion"]
+				}
+			]
+		}`
+		policyFile := writeTempTokenFile(t, "policy_leftover_token.json", policyJSON)
+
+		_, err := LoadPolicyFile(policyFile)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "token")
+	})
 }

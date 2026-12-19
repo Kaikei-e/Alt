@@ -1356,3 +1356,132 @@ func TestPolicyAuth_PeerCNAndStage3aExemptions(t *testing.T) {
 		require.NoError(t, err)
 	})
 }
+
+func TestPolicyAuth_Stage3cNoBearerFallbackOnlyVerifiedPeerCN(t *testing.T) {
+	const (
+		jwtIssuer   = "auth-hub"
+		jwtAudience = "alt-backend"
+	)
+	retiredRecapFixture := "retired-recap-bearer-" + "fixture-24chars"
+
+	pubKey, jwtSigningKey, err := ed25519.GenerateKey(rand.Reader)
+	require.NoError(t, err)
+
+	pol := &config.AuthPolicy{
+		Services: []config.ServicePolicy{
+			{
+				Name: "alt-backend",
+				AllowedMethods: map[string]bool{
+					"/services.sovereign.v1.KnowledgeSovereignService/GetTrailFootprints":         true,
+					"/services.sovereign.v1.KnowledgeSovereignService/GetActiveProjectionVersion": true,
+				},
+				UserTokenExemptMethods: map[string]bool{
+					"/services.sovereign.v1.KnowledgeSovereignService/GetActiveProjectionVersion": true,
+				},
+				RequireUserToken: true,
+			},
+			{
+				Name:  "recap-worker",
+				Token: retiredRecapFixture,
+				AllowedMethods: map[string]bool{
+					"/services.sovereign.v1.KnowledgeSovereignService/AppendKnowledgeEvent": true,
+				},
+				AllowedEvents: map[string]bool{
+					"recap.topic_snapshotted.v1": true,
+				},
+			},
+		},
+	}
+
+	verifier := &config.LocalUserJWTVerifier{
+		PublicKey: pubKey,
+		Issuer:    jwtIssuer,
+		Audience:  jwtAudience,
+	}
+
+	repo := &mockAuthRepo{}
+	h := NewSovereignHandler(repo)
+	interceptor := NewPolicyAuthInterceptor(pol, verifier, true)
+	path, rpcHandler := sovereignv1connect.NewKnowledgeSovereignServiceHandler(h, connect.WithInterceptors(interceptor))
+	rpcMux := http.NewServeMux()
+	rpcMux.Handle(path, rpcHandler)
+
+	peerMiddleware := NewPeerIdentityMiddleware([]string{"alt-backend", "recap-worker"})
+	mtlsHandler := peerMiddleware.Require(rpcMux)
+
+	mtlsClientFor := func(cn string) sovereignv1connect.KnowledgeSovereignServiceClient {
+		return sovereignv1connect.NewKnowledgeSovereignServiceClient(
+			&http.Client{Transport: &peerCNRoundTripper{handler: mtlsHandler, peerCN: cn}},
+			"https://knowledge-sovereign.local",
+		)
+	}
+
+	plainClient := sovereignv1connect.NewKnowledgeSovereignServiceClient(
+		&http.Client{Transport: &peerCNRoundTripper{handler: rpcMux}},
+		"http://knowledge-sovereign.local",
+	)
+
+	userID := uuid.NewString()
+	tenantID := uuid.NewString()
+	validJWT := createTestBackendToken(t, jwtSigningKey, userID, tenantID, jwtIssuer, jwtAudience, time.Hour)
+
+	t.Run("valid old Bearer token without verified peer is rejected", func(t *testing.T) {
+		req := connect.NewRequest(&sovereignv1.AppendKnowledgeEventRequest{
+			Event: &sovereignv1.KnowledgeEvent{
+				EventId:    uuid.NewString(),
+				TenantId:   tenantID,
+				UserId:     userID,
+				EventType:  "recap.topic_snapshotted.v1",
+				DedupeKey:  "recap.topic_snapshotted.v1:" + uuid.NewString(),
+				Payload:    []byte("{}"),
+				OccurredAt: timestamppb.New(time.Now().UTC()),
+			},
+		})
+		req.Header().Set("Authorization", "Bearer "+retiredRecapFixture)
+		_, err := plainClient.AppendKnowledgeEvent(context.Background(), req)
+		require.Error(t, err)
+		assert.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
+	})
+
+	t.Run("valid old Bearer token plus spoofed peer header without verified peer is rejected", func(t *testing.T) {
+		req := connect.NewRequest(&sovereignv1.AppendKnowledgeEventRequest{
+			Event: &sovereignv1.KnowledgeEvent{
+				EventId:    uuid.NewString(),
+				TenantId:   tenantID,
+				UserId:     userID,
+				EventType:  "recap.topic_snapshotted.v1",
+				DedupeKey:  "recap.topic_snapshotted.v1:" + uuid.NewString(),
+				Payload:    []byte("{}"),
+				OccurredAt: timestamppb.New(time.Now().UTC()),
+			},
+		})
+		req.Header().Set("Authorization", "Bearer "+retiredRecapFixture)
+		req.Header().Set(PeerIdentityHeader, "recap-worker")
+		_, err := plainClient.AppendKnowledgeEvent(context.Background(), req)
+		require.Error(t, err)
+		assert.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
+	})
+
+	t.Run("verified peer CN without Authorization is accepted", func(t *testing.T) {
+		recapClient := mtlsClientFor("recap-worker")
+		resp, err := recapClient.AppendKnowledgeEvent(context.Background(), connect.NewRequest(&sovereignv1.AppendKnowledgeEventRequest{
+			Event: &sovereignv1.KnowledgeEvent{
+				EventId:    uuid.NewString(),
+				TenantId:   tenantID,
+				UserId:     userID,
+				EventType:  "recap.topic_snapshotted.v1",
+				DedupeKey:  "recap.topic_snapshotted.v1:" + uuid.NewString(),
+				Payload:    []byte("{}"),
+				OccurredAt: timestamppb.New(time.Now().UTC()),
+			},
+		}))
+		require.NoError(t, err)
+		assert.Equal(t, int64(100), resp.Msg.GetEventSeq())
+
+		backendClient := mtlsClientFor("alt-backend")
+		readReq := connect.NewRequest(&sovereignv1.GetTrailFootprintsRequest{UserId: userID})
+		readReq.Header().Set("X-Alt-Backend-Token", validJWT)
+		_, err = backendClient.GetTrailFootprints(context.Background(), readReq)
+		require.NoError(t, err)
+	})
+}

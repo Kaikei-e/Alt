@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -447,4 +448,120 @@ func TestMTLSListener_Stage3aPeerCNAuthAndPlaintextSpoofIgnored(t *testing.T) {
 		},
 	}))
 	require.NoError(t, err)
+}
+
+func writeStage3cPolicyWithoutTokens(t *testing.T) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("..", "config", "event-auth-policy.json"))
+	require.NoError(t, err)
+
+	var doc map[string]any
+	require.NoError(t, json.Unmarshal(raw, &doc))
+	for _, entry := range doc["services"].([]any) {
+		svc := entry.(map[string]any)
+		delete(svc, "token_file")
+		delete(svc, "token")
+	}
+
+	out, err := json.Marshal(doc)
+	require.NoError(t, err)
+	policyPath := filepath.Join(t.TempDir(), "policy-stage3c.json")
+	require.NoError(t, os.WriteFile(policyPath, out, fsperm.SecretFile))
+	return policyPath
+}
+
+func doHTTPWithBindRetry(t *testing.T, client *http.Client, makeReq func() *http.Request) *http.Response {
+	t.Helper()
+	deadline := time.Now().Add(300 * time.Millisecond)
+	for {
+		resp, err := client.Do(makeReq())
+		if err == nil {
+			return resp
+		}
+		if !errors.Is(err, syscall.ECONNREFUSED) || time.Now().After(deadline) {
+			require.NoError(t, err)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func TestStage3c_PlaintextListenerHealthOnlyAndReturns404ForConnectRPC(t *testing.T) {
+	const allowedPeers = "alt-backend,alt-data-hub,alt-harvester,rag-orchestrator,recap-worker"
+
+	pki := newMTLSTestPKI(t)
+	policyPath := writeStage3cPolicyWithoutTokens(t)
+	verifyKeyPath := writeTestEd25519VerifyKeyFile(t)
+
+	plainPort := reserveFreePort(t)
+	metricsPort := reserveFreePort(t)
+	mtlsPort := reserveFreePort(t)
+
+	t.Setenv("APP_ENV", "test")
+	t.Setenv("DATABASE_URL", "postgres://test:test@localhost:5432/test")
+	t.Setenv("LISTEN_ADDR", "127.0.0.1:"+plainPort)
+	t.Setenv("METRICS_ADDR", "127.0.0.1:"+metricsPort)
+	t.Setenv("ADMIN_AUTH", "disabled")
+	t.Setenv("EVENT_AUTH", "")
+	t.Setenv("EVENT_TOKEN", "")
+	t.Setenv("EVENT_TOKEN_FILE", "")
+	t.Setenv("EVENT_AUTH_POLICY_FILE", policyPath)
+	t.Setenv("SOVEREIGN_AUTH_POLICY_FILE", "")
+	t.Setenv("BACKEND_TOKEN_VERIFY_KEY_FILE", verifyKeyPath)
+	t.Setenv("USER_JWT_INTROSPECTION_URL", "")
+	t.Setenv("MTLS_LISTEN", "true")
+	t.Setenv("MTLS_PORT", mtlsPort)
+	t.Setenv("MTLS_CERT_FILE", pki.serverCertPath)
+	t.Setenv("MTLS_KEY_FILE", pki.serverKeyPath)
+	t.Setenv("MTLS_CA_FILE", pki.caPath)
+	t.Setenv("MTLS_ALLOWED_PEERS", allowedPeers)
+
+	cfg, err := config.Load()
+	require.NoError(t, err)
+
+	servers := startServers(cfg, nil, mtlsTestSovereignHandler{})
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		servers.shutdown(ctx)
+	})
+
+	httpClient := &http.Client{Timeout: 2 * time.Second}
+
+	healthResp := doHTTPWithBindRetry(t, httpClient, func() *http.Request {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://127.0.0.1:"+plainPort+"/health", nil)
+		require.NoError(t, err)
+		return req
+	})
+	_ = healthResp.Body.Close()
+	assert.Equal(t, http.StatusOK, healthResp.StatusCode)
+
+	metricsOnPlainResp := doHTTPWithBindRetry(t, httpClient, func() *http.Request {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://127.0.0.1:"+plainPort+"/metrics", nil)
+		require.NoError(t, err)
+		return req
+	})
+	_ = metricsOnPlainResp.Body.Close()
+	assert.Equal(t, http.StatusNotFound, metricsOnPlainResp.StatusCode)
+
+	for _, rpcPath := range []string{
+		"/services.sovereign.v1.KnowledgeSovereignService/GetActiveProjectionVersion",
+		"/services.sovereign.v1.KnowledgeSovereignService/AppendKnowledgeEvent",
+		"/services.sovereign.v1.KnowledgeSovereignService/GetTrailFootprints",
+	} {
+		rpcResp := doHTTPWithBindRetry(t, httpClient, func() *http.Request {
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://127.0.0.1:"+plainPort+rpcPath, strings.NewReader("{}"))
+			require.NoError(t, err)
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set(handler.PeerIdentityHeader, "alt-backend")
+			return req
+		})
+		_ = rpcResp.Body.Close()
+		assert.Equal(t, http.StatusNotFound, rpcResp.StatusCode, "plaintext :9500 must return 404 for %s", rpcPath)
+	}
+
+	backendCert := pki.issueClientTLS(t, "alt-backend")
+	mtlsClient := newTestConnectClient(t, "https://127.0.0.1:"+mtlsPort, pki.caPEM, &backendCert, "")
+	resp, err := callGetActiveVersionWithBindRetry(t.Context(), mtlsClient, 300*time.Millisecond)
+	require.NoError(t, err)
+	assert.Equal(t, int32(1), resp.Msg.GetVersion().GetVersion())
 }
