@@ -18,6 +18,16 @@ type StreamTrimmer interface {
 	TrimMaxLenApprox(ctx context.Context, stream domain.StreamKey, maxLen int64) (int64, error)
 }
 
+// StreamLengthReader reads the entry count of a stream independently of
+// publishing. Kept separate from StreamPort for the same reason as
+// StreamTrimmer: DLQ length observation is maintenance/visibility, not part of
+// the publish/consume contract every StreamPort implementation must satisfy.
+type StreamLengthReader interface {
+	// StreamLength returns the current number of entries in stream.
+	// An uncreated stream key resolves to 0 with a nil error.
+	StreamLength(ctx context.Context, stream domain.StreamKey) (int64, error)
+}
+
 // ReplyStreamSweeper bounds the lifetime of temporary request-reply streams
 // (usecase.ReplyStreamPrefix + correlationID).
 //

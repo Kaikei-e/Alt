@@ -61,10 +61,6 @@ func (s *stubEventPublisher) PublishSummarizeRequested(context.Context, event_pu
 	return nil
 }
 
-func (s *stubEventPublisher) PublishIndexArticle(context.Context, event_publisher_port.IndexArticleEvent) error {
-	return nil
-}
-
 func (s *stubEventPublisher) IsEnabled() bool { return s.enabled }
 
 type stubKnowledgeEventPort struct {

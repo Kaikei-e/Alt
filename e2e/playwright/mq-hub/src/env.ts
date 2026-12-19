@@ -60,17 +60,14 @@ export const Procedure = {
 } as const;
 
 /**
- * The four stream keys `domain.StreamKey.IsValid` recognises
- * (mq-hub/app/domain/stream.go). Unknown keys are *allowed* — the gateway only
- * logs a warning — which is what lets every test in this suite publish to a
- * stream of its own.
+ * The four canonical stream keys `domain.StreamKey.IsValid` recognises
+ * (mq-hub/app/domain/stream.go).
  */
 export const CanonicalStream = {
 	articles: "alt:events:articles",
-	summaries: "alt:events:summaries",
 	tags: "alt:events:tags",
-	index: "alt:events:index",
 	articlesDLQ: "alt:events:articles:dlq",
+	tagsDLQ: "alt:events:tags:dlq",
 } as const;
 
 export const CanonicalGroup = {

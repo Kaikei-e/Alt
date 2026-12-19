@@ -40,10 +40,8 @@ func traceMetadata(ctx context.Context) map[string]string {
 
 // StreamKey constants matching mq-hub domain.
 const (
-	StreamKeyArticles  = "alt:events:articles"
-	StreamKeySummaries = "alt:events:summaries"
-	StreamKeyTags      = "alt:events:tags"
-	StreamKeyIndex     = "alt:events:index"
+	StreamKeyArticles = "alt:events:articles"
+	StreamKeyTags     = "alt:events:tags"
 )
 
 // EventType constants matching mq-hub domain.
@@ -51,7 +49,6 @@ const (
 	EventTypeArticleCreated         = "ArticleCreated"
 	EventTypeArticleUpdated         = "ArticleUpdated"
 	EventTypeSummarizeRequested     = "SummarizeRequested"
-	EventTypeIndexArticle           = "IndexArticle"
 	EventTypeTagGenerationRequested = "TagGenerationRequested"
 	EventTypeTagGenerationCompleted = "TagGenerationCompleted"
 )
@@ -149,13 +146,6 @@ type SummarizeRequestedPayload struct {
 	Origin    string `json:"origin"`
 }
 
-// IndexArticlePayload represents the payload for IndexArticle event.
-type IndexArticlePayload struct {
-	ArticleID string `json:"article_id"`
-	UserID    string `json:"user_id"`
-	FeedID    string `json:"feed_id"`
-}
-
 // PublishArticleCreated publishes an ArticleCreated event.
 // Callers must check IsEnabled before invoking this; the enabled/disabled
 // decision is made once at the gateway boundary (event_publisher_gateway),
@@ -242,37 +232,6 @@ func (c *Client) PublishSummarizeRequested(ctx context.Context, payload Summariz
 
 	resp, err := c.client.Publish(callCtx, connect.NewRequest(&mqhubv1.PublishRequest{
 		Stream: StreamKeyArticles,
-		Event:  event,
-	}))
-	if err != nil {
-		return "", err
-	}
-
-	return resp.Msg.GetMessageId(), nil
-}
-
-// PublishIndexArticle publishes an IndexArticle event.
-// Callers must check IsEnabled before invoking this; see PublishArticleCreated.
-func (c *Client) PublishIndexArticle(ctx context.Context, payload IndexArticlePayload) (string, error) {
-	payloadBytes, err := json.Marshal(payload)
-	if err != nil {
-		return "", err
-	}
-
-	event := &mqhubv1.Event{
-		EventId:   uuid.New().String(),
-		EventType: EventTypeIndexArticle,
-		Source:    "alt-backend",
-		CreatedAt: timestamppb.Now(),
-		Payload:   payloadBytes,
-		Metadata:  traceMetadata(ctx),
-	}
-
-	callCtx, cancel := context.WithTimeout(ctx, defaultRPCTimeout)
-	defer cancel()
-
-	resp, err := c.client.Publish(callCtx, connect.NewRequest(&mqhubv1.PublishRequest{
-		Stream: StreamKeyIndex,
 		Event:  event,
 	}))
 	if err != nil {

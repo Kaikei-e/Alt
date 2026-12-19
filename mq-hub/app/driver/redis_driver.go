@@ -313,6 +313,25 @@ func (d *RedisDriver) GetStreamInfo(ctx context.Context, stream string) (*Stream
 	}, nil
 }
 
+// StreamLength returns the current entry count of stream via XINFO STREAM.
+// XINFO STREAM is used instead of XLEN because the streams_producer ACL
+// already grants +xinfo|stream, avoiding a redis-streams ACL change and
+// restart. An uncreated stream reports "no such key", which resolves to 0;
+// all other errors propagate so callers never report a fake 0 on outages.
+func (d *RedisDriver) StreamLength(ctx context.Context, stream string) (int64, error) {
+	if err := validateStreamKey(stream); err != nil {
+		return 0, err
+	}
+	info, err := d.client.XInfoStream(ctx, stream).Result()
+	if err != nil {
+		if isNoSuchKeyErr(err) {
+			return 0, nil
+		}
+		return 0, fmt.Errorf("xinfo stream %s: %w", stream, err)
+	}
+	return info.Length, nil
+}
+
 // Ping checks if Redis is available.
 func (d *RedisDriver) Ping(ctx context.Context) error {
 	return d.client.Ping(ctx).Err()

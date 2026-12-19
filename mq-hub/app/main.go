@@ -17,6 +17,7 @@ import (
 
 	"mq-hub/config"
 	"mq-hub/connect/v1/mqhub"
+	"mq-hub/domain"
 	"mq-hub/driver"
 	"mq-hub/gateway"
 	mqhubv1connect "mq-hub/gen/proto/services/mqhub/v1/mqhubv1connect"
@@ -91,6 +92,10 @@ func run() error {
 	// loop above only covers the fixed AllStreamKeys(). This sweep re-applies a
 	// bounded TTL to any such leaked key so it cannot live forever.
 	startReplyStreamSweepLoop(trimCtx, streamGateway, cfg)
+
+	// Seed DLQ stream length gauges before serving /metrics, then poll on
+	// StreamTrimInterval regardless of whether STREAM_HARD_MAX_LEN disables trimming.
+	startDLQObserverLoop(trimCtx, streamGateway, cfg)
 
 	// Initialize usecases with batch size limit
 	publishUsecase := usecase.NewPublishUsecaseWithOptions(streamGateway, &usecase.PublishUsecaseOptions{
@@ -283,6 +288,41 @@ func startReplyStreamSweepLoop(ctx context.Context, sweeper port.ReplyStreamSwee
 						"bounded", report.Bounded,
 					)
 				}
+			}
+		}
+	}()
+}
+
+// startDLQObserverLoop seeds mqhub_dlq_stream_length{stream} synchronously at
+// startup and continues polling on StreamTrimInterval until ctx is cancelled.
+// It runs independently of StreamHardMaxLen so disabling periodic trimming
+// never blinds DLQ visibility.
+func startDLQObserverLoop(ctx context.Context, reader port.StreamLengthReader, cfg *config.Config) {
+	slog.InfoContext(ctx, "dlq_observer_enabled",
+		"interval", cfg.StreamTrimInterval.String(),
+		"streams", domain.DLQStreamKeys(),
+	)
+
+	uc := usecase.NewObserveDLQUsecase(reader)
+	observe := func() {
+		report, err := uc.Execute(ctx)
+		if err != nil {
+			slog.ErrorContext(ctx, "dlq_observe_failed", "error", err, "per_stream", report.PerStream)
+		}
+	}
+
+	observe()
+
+	go func() {
+		ticker := time.NewTicker(cfg.StreamTrimInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				slog.InfoContext(ctx, "dlq_observer_loop_stopped")
+				return
+			case <-ticker.C:
+				observe()
 			}
 		}
 	}()

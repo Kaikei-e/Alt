@@ -19,7 +19,7 @@ import (
 
 // capturingMQHubClient is a fake MQHubServiceClient that records the events the
 // producer hands to Publish, so tests can assert on the envelope the real
-// PublishArticleCreated/Updated/SummarizeRequested/IndexArticle methods build --
+// PublishArticleCreated/Updated/SummarizeRequested methods build --
 // including the Metadata map, which is the field the search-indexer /
 // pre-processor consumer pacts require to carry a trace_id.
 //
@@ -56,7 +56,7 @@ func validSpanContext(t *testing.T) (context.Context, trace.SpanContext) {
 // TestPublishInjectsTraceIDFromSpanContext is the CDC RED for CDC-1.
 //
 // The search-indexer / pre-processor consumer pacts require $.metadata.trace_id
-// on every ArticleCreated/ArticleUpdated/SummarizeRequested/IndexArticle event.
+// on every ArticleCreated/ArticleUpdated/SummarizeRequested event.
 // Before the fix the producer sent Metadata: map[string]string{} (empty), so
 // this asserts the real drift: with a valid span on the context, the envelope
 // the producer publishes must carry metadata["trace_id"] == span TraceID hex
@@ -82,12 +82,6 @@ func TestPublishInjectsTraceIDFromSpanContext(t *testing.T) {
 			name: "PublishSummarizeRequested",
 			publish: func(ctx context.Context, c *Client) (string, error) {
 				return c.PublishSummarizeRequested(ctx, SummarizeRequestedPayload{ArticleID: "art-1", UserID: "user-1", Title: "t", Origin: "user"})
-			},
-		},
-		{
-			name: "PublishIndexArticle",
-			publish: func(ctx context.Context, c *Client) (string, error) {
-				return c.PublishIndexArticle(ctx, IndexArticlePayload{ArticleID: "art-1", UserID: "user-1", FeedID: "feed-1"})
 			},
 		},
 	}

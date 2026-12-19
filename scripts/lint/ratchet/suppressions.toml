@@ -73,7 +73,7 @@ go_nosec = 4
 
 [targets."pre-processor/app"]
 go_nolint = 1
-go_nosec = 26
+go_nosec = 25
 
 [targets."proto/tools/protovis"]
 go_nosec = 4

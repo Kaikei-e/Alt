@@ -1,0 +1,73 @@
+# Prometheus alerting rules for Redis Streams dead-letter queues (DLQs).
+#
+# Context:
+# pre-processor, search-indexer, and tag-generator route poison messages to
+# alt:events:articles:dlq (and tag-generator routes tags-stream poison messages
+# to alt:events:tags:dlq) once XAUTOCLAIM redeliveries exceed MaxDeliveries.
+# No consumer reads alt:events:*:dlq, so without visibility on stream length,
+# poison entries sit unnoticed until evicted by MAXLEN trimming.
+#
+# Metric source:
+#   - mqhub_dlq_stream_length{stream} exported by mq-hub on :9500/metrics
+#     (scraped every 15s by job="mq-hub" in observability/prometheus/prometheus.yml).
+#   - Seeded at mq-hub startup and refreshed on STREAM_TRIM_INTERVAL_SECONDS
+#     using XINFO STREAM under the existing streams_producer Redis ACL.
+#
+# Routing convention:
+#   - All three rules use severity: warning, routing via Alertmanager
+#     (severity=~"warning|ticket") to pushover-ticket (Normal priority 0).
+
+groups:
+  - name: stream_dlq_alerts
+    interval: 30s
+    rules:
+      - alert: StreamDLQMessagesPresent
+        expr: mqhub_dlq_stream_length{job="mq-hub"} > 0
+        for: 5m
+        labels:
+          severity: warning
+          service: mq-hub
+          stack: mq
+        annotations:
+          summary: "Redis dead-letter stream {{ $labels.stream }} has {{ $value | printf \"%.0f\" }} message(s)"
+          description: |
+            mqhub_dlq_stream_length{stream="{{ $labels.stream }}"} has been above 0 for 5m (current: {{ $value | printf "%.0f" }}).
+            No consumer reads alt:events:*:dlq, so poison messages remain here until triaged or evicted by MAXLEN.
+            Runbook: docs/runbooks/stream-dlq-triage.md
+          runbook_url: "docs/runbooks/stream-dlq-triage.md"
+
+      - alert: StreamDLQGrowing
+        expr: delta(mqhub_dlq_stream_length{job="mq-hub"}[15m]) >= 5
+        for: 5m
+        labels:
+          severity: warning
+          service: mq-hub
+          stack: mq
+        annotations:
+          summary: "Redis dead-letter stream {{ $labels.stream }} grew by {{ $value | printf \"%.0f\" }} messages in 15m"
+          description: |
+            delta(mqhub_dlq_stream_length{stream="{{ $labels.stream }}"}[15m]) is {{ $value | printf "%.0f" }} (>= 5) for 5m.
+            A consumer group is repeatedly failing to process events and routing them to the DLQ.
+            Runbook: docs/runbooks/stream-dlq-triage.md
+          runbook_url: "docs/runbooks/stream-dlq-triage.md"
+
+      - alert: StreamDLQMetricsAbsent
+        expr: |
+          (
+            absent(mqhub_dlq_stream_length{job="mq-hub",stream="alt:events:articles:dlq"})
+            or
+            absent(mqhub_dlq_stream_length{job="mq-hub",stream="alt:events:tags:dlq"})
+          )
+          and on(job) (max by (job) (up{job="mq-hub"}) == 1)
+        for: 15m
+        labels:
+          severity: warning
+          service: mq-hub
+          stack: mq
+        annotations:
+          summary: "DLQ length metric for {{ $labels.stream }} is absent while mq-hub is up"
+          description: |
+            up{job="mq-hub"} is 1, but mqhub_dlq_stream_length{stream="{{ $labels.stream }}"} has been absent for 15m.
+            This gauge is seeded at mq-hub startup, so absence means DLQ visibility is broken and DLQ alerts cannot fire.
+            Runbook: docs/runbooks/stream-dlq-triage.md
+          runbook_url: "docs/runbooks/stream-dlq-triage.md"

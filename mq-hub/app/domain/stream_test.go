@@ -11,9 +11,10 @@ import (
 func TestStreamKey_Constants(t *testing.T) {
 	// Verify stream key constants are defined correctly
 	assert.Equal(t, StreamKeyArticles, StreamKey("alt:events:articles"))
-	assert.Equal(t, StreamKeySummaries, StreamKey("alt:events:summaries"))
 	assert.Equal(t, StreamKeyTags, StreamKey("alt:events:tags"))
-	assert.Equal(t, StreamKeyIndex, StreamKey("alt:events:index"))
+	assert.Equal(t, StreamKeyArticlesDLQ, StreamKey("alt:events:articles:dlq"))
+	assert.Equal(t, StreamKeyTagsDLQ, StreamKey("alt:events:tags:dlq"))
+	assert.Equal(t, []StreamKey{StreamKeyArticlesDLQ, StreamKeyTagsDLQ}, DLQStreamKeys())
 }
 
 func TestConsumerGroup_Constants(t *testing.T) {
@@ -30,9 +31,9 @@ func TestStreamKey_IsValid(t *testing.T) {
 		valid bool
 	}{
 		{"valid articles stream", StreamKeyArticles, true},
-		{"valid summaries stream", StreamKeySummaries, true},
 		{"valid tags stream", StreamKeyTags, true},
-		{"valid index stream", StreamKeyIndex, true},
+		{"valid articles dlq stream", StreamKeyArticlesDLQ, true},
+		{"valid tags dlq stream", StreamKeyTagsDLQ, true},
 		{"invalid stream", StreamKey("invalid"), false},
 		{"empty stream", StreamKey(""), false},
 	}
