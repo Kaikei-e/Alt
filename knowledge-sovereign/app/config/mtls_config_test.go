@@ -142,17 +142,32 @@ func TestLoad_MTLSListenEnabledRequiresCertFiles(t *testing.T) {
 }
 
 func TestLoad_MTLSListenDisabledSkipsMTLSRequirements(t *testing.T) {
-	for _, val := range []string{"", "false"} {
-		t.Run("MTLS_LISTEN="+val, func(t *testing.T) {
+	t.Run("MTLS_LISTEN=false succeeds without cert or allowlist", func(t *testing.T) {
+		setBaseTestEnv(t)
+		t.Setenv("MTLS_LISTEN", "false")
+		t.Setenv("MTLS_CERT_FILE", "")
+		t.Setenv("MTLS_KEY_FILE", "")
+		t.Setenv("MTLS_CA_FILE", "")
+		t.Setenv("MTLS_ALLOWED_PEERS", "")
+
+		cfg, err := Load()
+		require.NoError(t, err)
+		assert.False(t, cfg.MTLSListen)
+		assert.Nil(t, cfg.MTLSConfig)
+	})
+
+	for _, invalid := range []string{"", "   ", "disabled", "1", "yes"} {
+		t.Run("MTLS_LISTEN="+invalid+" errors", func(t *testing.T) {
 			setBaseTestEnv(t)
-			t.Setenv("MTLS_LISTEN", val)
+			t.Setenv("MTLS_LISTEN", invalid)
 			t.Setenv("MTLS_CERT_FILE", "")
 			t.Setenv("MTLS_KEY_FILE", "")
 			t.Setenv("MTLS_CA_FILE", "")
 			t.Setenv("MTLS_ALLOWED_PEERS", "")
 
 			_, err := Load()
-			require.NoError(t, err)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "MTLS_LISTEN")
 		})
 	}
 }

@@ -134,6 +134,9 @@ services:
       - EVENT_AUTH=${SOVEREIGN_EVENT_AUTH_MODE:-}
       - EVENT_AUTH_POLICY_FILE=/config/event-auth-policy.json
       - USER_JWT_INTROSPECTION_URL=https://auth-hub:9443/internal/token/introspect
+      - MTLS_LISTEN=true
+      - MTLS_PORT=9443
+      - MTLS_ALLOWED_PEERS=${KNOWLEDGE_SOVEREIGN_MTLS_ALLOWED_PEERS:-alt-backend,alt-data-hub,alt-harvester,rag-orchestrator,recap-worker}
       - MTLS_CERT_FILE=/certs/svc-cert.pem
       - MTLS_KEY_FILE=/certs/svc-key.pem
       - MTLS_CA_FILE=/trust/ca-bundle.pem

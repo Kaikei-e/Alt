@@ -36,6 +36,13 @@ mtls_allowlists {
     "search-indexer",
     "knowledge-sovereign",
   ]
+  KNOWLEDGE_SOVEREIGN_MTLS_ALLOWED_PEERS = [
+    "alt-backend",
+    "alt-data-hub",
+    "alt-harvester",
+    "rag-orchestrator",
+    "recap-worker",
+  ]
   NEWS_CREATOR_MTLS_ALLOWED_PEERS = [
     "recap-worker",
     "acolyte-orchestrator",

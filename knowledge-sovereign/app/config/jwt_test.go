@@ -225,6 +225,7 @@ func TestLoad_VerifyKeyStartupBehaviour(t *testing.T) {
 		t.Setenv("EVENT_AUTH_POLICY_FILE", policyFile)
 		t.Setenv("USER_JWT_INTROSPECTION_URL", "")
 		t.Setenv("BACKEND_TOKEN_VERIFY_KEY_FILE", keyPath)
+		t.Setenv("MTLS_LISTEN", "false")
 
 		cfg, err := Load()
 		require.NoError(t, err)
@@ -264,6 +265,7 @@ func TestLoad_UserTokenVerifierSelection(t *testing.T) {
 		t.Setenv("EVENT_AUTH", "disabled")
 		t.Setenv("BACKEND_TOKEN_VERIFY_KEY_FILE", keyPath)
 		t.Setenv("USER_JWT_INTROSPECTION_URL", "   ")
+		t.Setenv("MTLS_LISTEN", "false")
 
 		cfg, err := Load()
 		require.NoError(t, err)
@@ -280,6 +282,7 @@ func TestLoad_UserTokenVerifierSelection(t *testing.T) {
 		t.Setenv("EVENT_AUTH", "disabled")
 		t.Setenv("BACKEND_TOKEN_VERIFY_KEY_FILE", "   ")
 		t.Setenv("USER_JWT_INTROSPECTION_URL", "https://auth-hub:9443/internal/token/introspect")
+		t.Setenv("MTLS_LISTEN", "false")
 
 		cfg, err := Load()
 		require.NoError(t, err)
@@ -324,6 +327,7 @@ func TestLoad_UserTokenVerifierSelection(t *testing.T) {
 		t.Setenv("EVENT_AUTH", "disabled")
 		t.Setenv("BACKEND_TOKEN_VERIFY_KEY_FILE", "")
 		t.Setenv("USER_JWT_INTROSPECTION_URL", "")
+		t.Setenv("MTLS_LISTEN", "false")
 
 		cfg, err := Load()
 		require.NoError(t, err)

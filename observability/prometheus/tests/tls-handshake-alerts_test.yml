@@ -967,7 +967,7 @@ tests:
                 certificate checks for recap-worker:9443 are blind.
                 Runbook: docs/runbooks/pki-agent-recovery.md
 
-  # Fleet pin: 11 of 12 listeners for the first 15m (the twelfth appears then), so the ticket fires
+  # Fleet pin: 12 of 13 listeners for the first 15m (the thirteenth appears then), so the ticket fires
   # and later resolves.
   - interval: 15s
     input_series:
@@ -993,6 +993,8 @@ tests:
         values: '1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1'
       - series: 'probe_success{job="tls-handshake",instance="rag-orchestrator:9010",subject="rag-orchestrator"}'
         values: '1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1'
+      - series: 'probe_success{job="tls-handshake",instance="knowledge-sovereign:9443",subject="knowledge-sovereign"}'
+        values: '1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1'
       - series: 'probe_success{job="tls-handshake",instance="rag-orchestrator:9011",subject="rag-orchestrator"}'
         values: '_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _ _ _ 1 _'
     alert_rule_test:
@@ -1006,9 +1008,9 @@ tests:
               severity: ticket
               stack: mtls
             exp_annotations:
-              summary: "TLS handshake probe covers 11 listeners (want exactly 12)"
+              summary: "TLS handshake probe covers 12 listeners (want exactly 13)"
               description: |
-                Each of the 12 east-west TLS listeners must report probe_success. A missing
+                Each of the 13 east-west TLS listeners must report probe_success. A missing
                 series means a target dropped out of the scrape config or blackbox_exporter
                 stopped answering; `or vector(0)` fires when every series is absent.
                 Runbook: docs/runbooks/pki-agent-recovery.md
@@ -1030,9 +1032,9 @@ tests:
               severity: ticket
               stack: mtls
             exp_annotations:
-              summary: "TLS handshake probe covers 0 listeners (want exactly 12)"
+              summary: "TLS handshake probe covers 0 listeners (want exactly 13)"
               description: |
-                Each of the 12 east-west TLS listeners must report probe_success. A missing
+                Each of the 13 east-west TLS listeners must report probe_success. A missing
                 series means a target dropped out of the scrape config or blackbox_exporter
                 stopped answering; `or vector(0)` fires when every series is absent.
                 Runbook: docs/runbooks/pki-agent-recovery.md
@@ -1085,9 +1087,9 @@ tests:
               severity: ticket
               stack: mtls
             exp_annotations:
-              summary: "TLS handshake probe covers 0 listeners (want exactly 12)"
+              summary: "TLS handshake probe covers 0 listeners (want exactly 13)"
               description: |
-                Each of the 12 east-west TLS listeners must report probe_success. A missing
+                Each of the 13 east-west TLS listeners must report probe_success. A missing
                 series means a target dropped out of the scrape config or blackbox_exporter
                 stopped answering; `or vector(0)` fires when every series is absent.
                 Runbook: docs/runbooks/pki-agent-recovery.md

@@ -150,3 +150,38 @@ func TestStartServers_LogsUserTokenVerifierOnce(t *testing.T) {
 	})
 	assert.Equal(t, 1, calls, "startServers must call logUserTokenVerifierStatus exactly once")
 }
+
+func TestLogMTLSListenerStatus(t *testing.T) {
+	t.Run("disabled logs mtls_listener_disabled", func(t *testing.T) {
+		var buf bytes.Buffer
+		prev := slog.Default()
+		slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
+		t.Cleanup(func() { slog.SetDefault(prev) })
+
+		logMTLSListenerStatus(&config.Config{MTLSListen: false})
+
+		var rec map[string]any
+		require.NoError(t, json.Unmarshal([]byte(strings.TrimSpace(buf.String())), &rec))
+		assert.Equal(t, "INFO", rec["level"])
+		assert.Equal(t, "mtls_listener_disabled", rec["msg"])
+	})
+
+	t.Run("enabled logs mtls_listener_enabled", func(t *testing.T) {
+		var buf bytes.Buffer
+		prev := slog.Default()
+		slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
+		t.Cleanup(func() { slog.SetDefault(prev) })
+
+		logMTLSListenerStatus(&config.Config{
+			MTLSListen:       true,
+			MTLSAddr:         ":9443",
+			MTLSAllowedPeers: []string{"alt-backend"},
+		})
+
+		var rec map[string]any
+		require.NoError(t, json.Unmarshal([]byte(strings.TrimSpace(buf.String())), &rec))
+		assert.Equal(t, "INFO", rec["level"])
+		assert.Equal(t, "mtls_listener_enabled", rec["msg"])
+		assert.Equal(t, ":9443", rec["addr"])
+	})
+}
