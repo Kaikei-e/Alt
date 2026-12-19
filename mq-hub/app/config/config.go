@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"mq-hub/internal/pki"
+	otelutil "mq-hub/utils/otel"
 )
 
 // Config holds the configuration for mq-hub.
@@ -56,6 +57,8 @@ type Config struct {
 	MTLSAllowedPeers []string
 	// PKIEnrollmentMode is the validated PKI_ENROLLMENT mode ("enabled" or "disabled").
 	PKIEnrollmentMode string
+	// OTel holds validated OpenTelemetry OTLP export configuration.
+	OTel otelutil.Config
 }
 
 // NewConfig creates a new Config from environment variables. It fails fast
@@ -164,6 +167,11 @@ func NewConfig() (*Config, error) {
 		return nil, fmt.Errorf("MTLS_ALLOWED_PEERS must contain at least one peer CN")
 	}
 
+	otelCfg, err := otelutil.ConfigFromEnv()
+	if err != nil {
+		return nil, fmt.Errorf("load otel config: %w", err)
+	}
+
 	return &Config{
 		RedisURL:                getEnvOrDefault("REDIS_URL", "redis://localhost:6379"),
 		RedisPassword:           redisPassword,
@@ -181,6 +189,7 @@ func NewConfig() (*Config, error) {
 		MTLSCAFile:              mtlsCAFile,
 		MTLSAllowedPeers:        mtlsAllowedPeers,
 		PKIEnrollmentMode:       pkiCfg.Mode,
+		OTel:                    otelCfg,
 	}, nil
 }
 

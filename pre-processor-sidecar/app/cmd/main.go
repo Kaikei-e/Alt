@@ -129,13 +129,8 @@ func main() {
 	var tokenRepo repository.OAuth2TokenRepository
 
 	// Use RemoteTokenRepository - Centralized Token Management
-	authTokenManagerURL := os.Getenv("AUTH_TOKEN_MANAGER_URL")
-	if authTokenManagerURL == "" {
-		// #nosec G101 -- default internal service URL, not a credential
-		authTokenManagerURL = "http://auth-token-manager:9201"
-	}
-	logger.Info("Using remote token repository", "url", authTokenManagerURL)
-	tokenRepo = repository.NewRemoteTokenRepository(authTokenManagerURL, cfg.InternalAuthToken, logger)
+	logger.Info("Using remote token repository", "url", cfg.AuthTokenManagerURL)
+	tokenRepo = repository.NewRemoteTokenRepository(cfg.AuthTokenManagerURL, cfg.InternalAuthToken, logger)
 
 	// Initialize RemoteTokenService
 	remoteRepo, ok := tokenRepo.(*repository.RemoteTokenRepository)

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"connectrpc.com/otelconnect"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
 	"mq-hub/config"
@@ -30,6 +31,7 @@ import (
 	"mq-hub/tlsutil"
 	"mq-hub/usecase"
 	"mq-hub/utils/logger"
+	otelutil "mq-hub/utils/otel"
 )
 
 func main() {
@@ -49,6 +51,30 @@ func run() error {
 	cfg, err := config.NewConfig()
 	if err != nil {
 		return fmt.Errorf("load configuration: %w", err)
+	}
+
+	if cfg.OTel.Enabled {
+		otelShutdown, err := otelutil.InitProvider(ctx, cfg.OTel)
+		if err != nil {
+			return fmt.Errorf("init otel provider: %w", err)
+		}
+		defer func() {
+			shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := otelShutdown(shutdownCtx); err != nil {
+				slog.WarnContext(ctx, "failed to shutdown otel provider", "error", err)
+			}
+		}()
+
+		logger.InitWithOTel(true)
+		slog.InfoContext(ctx, "otel_enabled",
+			"service", cfg.OTel.ServiceName,
+			"endpoint", cfg.OTel.OTLPEndpoint,
+		)
+	} else {
+		slog.InfoContext(ctx, "otel_disabled",
+			"reason", "OTEL_ENABLED=false",
+		)
 	}
 
 	// Must run before LoadServerConfig so fresh volumes have cert files.
@@ -173,10 +199,14 @@ func run() error {
 		return fmt.Errorf("load mTLS server config: %w", tlsErr)
 	}
 
+	otelInterceptor, err := otelconnect.NewInterceptor()
+	if err != nil {
+		return fmt.Errorf("create otelconnect interceptor: %w", err)
+	}
 	mtlsMux := http.NewServeMux()
 	mtlsPath, mtlsConnectHandler := mqhubv1connect.NewMQHubServiceHandler(handler,
 		connect.WithReadMaxBytes(4*1024*1024),
-		connect.WithInterceptors(loggingInterceptor()),
+		connect.WithInterceptors(otelInterceptor, loggingInterceptor()),
 	)
 	mtlsMux.Handle(mtlsPath, mtlsConnectHandler)
 
