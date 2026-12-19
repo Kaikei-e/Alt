@@ -28,7 +28,7 @@ func baseConfig() *Config {
 		Auth: AuthConfig{
 			InternalAuthSecret: "a-distinct-internal-auth-secret-value",
 		},
-		Sovereign:    SovereignConfig{URL: "http://knowledge-sovereign:9500"},
+		Sovereign:    SovereignConfig{URL: "http://knowledge-sovereign:9500", AdminToken: "test-sovereign-admin-token-12345"},
 		WebPush:      WebPushConfig{PublicKey: "a-vapid-public-key-value", PrivateKey: "a-vapid-private-key-value", Subject: "mailto:ops@alt.example"},
 		ReadingQueue: ReadingQueueConfig{Cap: 7, TTLHours: 48},
 

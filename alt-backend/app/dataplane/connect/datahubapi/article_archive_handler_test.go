@@ -258,43 +258,47 @@ func TestSaveArticleHead_RequiresArticleID(t *testing.T) {
 // §2.C Article reads
 // ---------------------------------------------------------------------------
 
-func TestGetArticleByURL_ScopeIsChosenByTheCaller(t *testing.T) {
+func TestGetArticleByURL_RequiresUserID(t *testing.T) {
 	userID := uuid.MustParse("33333333-3333-4333-8333-333333333333")
 
-	tests := []struct {
-		name     string
-		userID   string
-		wantUser *uuid.UUID
-	}{
-		{"scoped when user_id is set", userID.String(), &userID},
-		{"unscoped when user_id is empty", "", nil},
-	}
+	t.Run("scoped when user_id is set", func(t *testing.T) {
+		h, f := newArticleHandler(articleFakes{read: &fakeArticleReadPort{
+			content: &domain.ArticleContent{ID: "a1", Title: "T", Content: "C", URL: "https://example.com/a", FeedID: "f1"},
+		}})
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			h, f := newArticleHandler(articleFakes{read: &fakeArticleReadPort{
-				content: &domain.ArticleContent{ID: "a1", Title: "T", Content: "C", URL: "https://example.com/a", FeedID: "f1"},
-			}})
+		resp, err := h.GetArticleByURL(context.Background(), connect.NewRequest(&datahubv1.GetArticleByURLRequest{
+			Url:    "https://example.com/a",
+			UserId: userID.String(),
+		}))
+		require.NoError(t, err)
+		assert.Equal(t, "a1", resp.Msg.GetArticle().GetId())
+		assert.Equal(t, &userID, f.read.gotUser)
+	})
 
-			resp, err := h.GetArticleByURL(context.Background(), connect.NewRequest(&datahubv1.GetArticleByURLRequest{
-				Url:    "https://example.com/a",
-				UserId: tt.userID,
-			}))
-			require.NoError(t, err)
-			assert.Equal(t, "a1", resp.Msg.GetArticle().GetId())
-			assert.Equal(t, tt.wantUser, f.read.gotUser)
-		})
-	}
+	t.Run("rejected when user_id is empty", func(t *testing.T) {
+		h, f := newArticleHandler(articleFakes{read: &fakeArticleReadPort{
+			content: &domain.ArticleContent{ID: "a1", Title: "T", Content: "C", URL: "https://example.com/a", FeedID: "f1"},
+		}})
+
+		_, err := h.GetArticleByURL(context.Background(), connect.NewRequest(&datahubv1.GetArticleByURLRequest{
+			Url: "https://example.com/a",
+		}))
+		require.Error(t, err)
+		assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+		assert.Nil(t, f.read.gotUser)
+	})
 }
 
 // An unarchived URL leaves the field unset. The caller reads that absence as
 // "go fetch the page"; an empty ArticleContent would look like an article with
 // no body.
 func TestGetArticleByURL_MissLeavesTheFieldUnset(t *testing.T) {
+	userID := uuid.MustParse("33333333-3333-4333-8333-333333333333")
 	h, _ := newArticleHandler(articleFakes{read: &fakeArticleReadPort{content: nil}})
 
 	resp, err := h.GetArticleByURL(context.Background(), connect.NewRequest(&datahubv1.GetArticleByURLRequest{
-		Url: "https://example.com/missing",
+		Url:    "https://example.com/missing",
+		UserId: userID.String(),
 	}))
 	require.NoError(t, err)
 	assert.Nil(t, resp.Msg.GetArticle())
@@ -331,6 +335,7 @@ func TestBatchGetArticlesByURLs_RejectsOversizedBatch(t *testing.T) {
 }
 
 func TestBatchGetArticlesByURLs_OmitsMisses(t *testing.T) {
+	userID := uuid.MustParse("33333333-3333-4333-8333-333333333333")
 	h, _ := newArticleHandler(articleFakes{read: &fakeArticleReadPort{
 		byURL: map[string]*domain.ArticleContent{
 			"https://example.com/a": {ID: "a1", Title: "T", URL: "https://example.com/a"},
@@ -338,7 +343,8 @@ func TestBatchGetArticlesByURLs_OmitsMisses(t *testing.T) {
 	}})
 
 	resp, err := h.BatchGetArticlesByURLs(context.Background(), connect.NewRequest(&datahubv1.BatchGetArticlesByURLsRequest{
-		Urls: []string{"https://example.com/a", "https://example.com/b"},
+		Urls:   []string{"https://example.com/a", "https://example.com/b"},
+		UserId: userID.String(),
 	}))
 	require.NoError(t, err)
 	require.Len(t, resp.Msg.GetArticles(), 1)

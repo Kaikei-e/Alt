@@ -67,6 +67,9 @@ type SovereignConfig struct {
 	EventToken     string `json:"-" env:"SOVEREIGN_EVENT_TOKEN"`
 	EventTokenFile string `json:"-" env:"SOVEREIGN_EVENT_TOKEN_FILE"`
 	EventAuth      string `json:"-" env:"SOVEREIGN_EVENT_AUTH" default:""`
+	AdminToken     string `json:"-" env:"SOVEREIGN_ADMIN_TOKEN"`
+	AdminTokenFile string `json:"-" env:"SOVEREIGN_ADMIN_TOKEN_FILE"`
+	AdminAuth      string `json:"-" env:"SOVEREIGN_ADMIN_AUTH" default:""`
 }
 
 // MeilisearchConfig holds configuration for the Meilisearch health-check target.

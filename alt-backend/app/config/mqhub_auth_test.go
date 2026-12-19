@@ -16,7 +16,7 @@ func TestMQHubAuth_RetiredBearerNotRequired(t *testing.T) {
 		cfg := &Config{
 			AppEnv:        "development",
 			Server:        ServerConfig{CORSAllowedOrigins: []string{"http://localhost:3000"}},
-			Sovereign:     SovereignConfig{URL: "http://sovereign:9500"},
+			Sovereign:     SovereignConfig{URL: "http://sovereign:9500", AdminAuth: "disabled"},
 			SearchIndexer: SearchIndexerConfig{ConnectURL: "https://search-indexer:9443"},
 			Rag: RAGConfig{
 				OrchestratorURL:        "http://rag:8000",

@@ -2,6 +2,9 @@ import { test, expect, stubURL } from "../src/fixtures.js";
 import { expectStatus, expectStatusIn } from "../../_shared/http.js";
 import { ZERO_UUID } from "../src/env.js";
 
+// Any non-nil UUID the pre-processor has never issued.
+const UNKNOWN_JOB_ID = "6f1c2e4a-8b3d-4f7a-9c5e-1d2b3a4c5e6f";
+
 /**
  * Summarisation queue and stream — the port of
  * `27-feeds-summarize-queue.hurl`, plus the `/summarize/stream` endpoint that
@@ -56,13 +59,14 @@ test.describe("job status", () => {
 		// catch-all answers 200 instead, which the client accepts. Both are
 		// legitimate depending on what sits behind PRE_PROCESSOR_URL, so the
 		// band covers both rather than encoding which one the stub happens to be.
-		const response = await rest.get(`/v1/feeds/summarize/status/${ZERO_UUID}`);
+		const response = await rest.get(`/v1/feeds/summarize/status/${UNKNOWN_JOB_ID}`);
 		await expectStatusIn(response, [200, 404]);
 	});
 
-	test("a malformed job id does not reach the upstream as-is", async ({ rest }) => {
-		const response = await rest.get("/v1/feeds/summarize/status/not-a-uuid");
-		expect(response.status()).toBeLessThan(500);
+	test("a malformed or nil job id is rejected before the upstream", async ({ rest }) => {
+		for (const jobID of ["not-a-uuid", ZERO_UUID]) {
+			await expectStatus(await rest.get(`/v1/feeds/summarize/status/${jobID}`), 400);
+		}
 	});
 });
 

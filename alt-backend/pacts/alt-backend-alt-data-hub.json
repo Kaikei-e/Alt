@@ -1136,7 +1136,7 @@
       }
     },
     {
-      "description": "a GetArticleByURL request from alt-backend with no signed-in user",
+      "description": "a GetArticleByURL request from alt-backend with a signed-in user",
       "providerStates": [
         {
           "name": "alt-data-hub accepts article archives"
@@ -1144,7 +1144,8 @@
       ],
       "request": {
         "body": {
-          "url": "https://example.com/anon"
+          "url": "https://example.com/anon",
+          "userId": "11111111-2222-3333-4444-555555555555"
         },
         "headers": {
           "Content-Type": "application/json"
@@ -6691,12 +6692,12 @@
   ],
   "metadata": {
     "pact-go": {
-      "version": "2.5.1"
+      "version": "2.9.1"
     },
     "pactRust": {
-      "ffi": "0.4.28",
-      "mockserver": "1.2.16",
-      "models": "1.3.5"
+      "ffi": "0.5.12",
+      "mockserver": "2.2.6",
+      "models": "1.3.16"
     },
     "pactSpecification": {
       "version": "3.0.0"

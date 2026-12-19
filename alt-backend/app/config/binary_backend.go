@@ -97,6 +97,14 @@ func ValidateBackendConfig(cfg *Config) error {
 	if strings.EqualFold(strings.TrimSpace(cfg.Sovereign.URL), "disabled") && cfg.AppEnv == "production" {
 		return fmt.Errorf("backend config: SOVEREIGN_URL=disabled is not permitted in production")
 	}
+	if err := ValidateSovereignAdminAuthConfig(&cfg.Sovereign, cfg.AppEnv, os.ReadFile); err != nil {
+		return fmt.Errorf("backend config: %w", err)
+	}
+	if cfg.Sovereign.AdminToken != "" {
+		slog.Info("sovereign_admin_auth_enabled", "binary", "backend")
+	} else {
+		slog.Warn("sovereign_admin_auth_disabled", "binary", "backend", "reason", "SOVEREIGN_ADMIN_AUTH=disabled (explicit opt-out)")
+	}
 	if err := ValidateRAGAuthConfig(&cfg.Rag, cfg.AppEnv); err != nil {
 		return fmt.Errorf("backend config: %w", err)
 	}
