@@ -33,7 +33,7 @@ MODE_WORLD_R = 0o644
 MODE_OWNER_RW_GROUP_R = 0o640
 MODE_DIR_OWNER_RWX_GROUP_RX = 0o750
 MODE_DIR_OWNER_RWX = 0o700
-EXPECTED_WORKLOAD_COUNT = 16
+EXPECTED_WORKLOAD_COUNT = 17
 EXPECTED_CLEANUP_CALLS = 2
 
 BOOTSTRAP = ROOT / "pki-agent" / "scripts" / "bootstrap-pki-provisioner.sh"
@@ -58,6 +58,7 @@ WORKLOAD = (
     "rag-orchestrator",
     "knowledge-sovereign",
     "recap-evaluator",
+    "mq-hub",
 )
 
 
@@ -220,12 +221,12 @@ check(
     f"bootstrap={boot_subjects!r} verify={verify_cns!r}",
 )
 check(
-    "all 16 production workload CNs are in the allowlist",
+    "all 17 production workload CNs are in the allowlist",
     set(WORKLOAD).issubset(set(boot_subjects)) and len(WORKLOAD) == EXPECTED_WORKLOAD_COUNT,
     f"missing={sorted(set(WORKLOAD) - set(boot_subjects))}",
 )
 
-sys.stdout.write("compose declares 16 subject-scoped JWK secrets; no shared workload provisioner\n")
+sys.stdout.write("compose declares 17 subject-scoped JWK secrets; no shared workload provisioner\n")
 
 from compose_include import (  # noqa: E402 - needs the sys.path entry added above
     load_yaml,

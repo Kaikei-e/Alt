@@ -52,6 +52,7 @@ EXPECTED_TARGETS = {
     "news-creator:9443": "news-creator",
     "rag-orchestrator:9010": "rag-orchestrator",
     "rag-orchestrator:9011": "rag-orchestrator",
+    "mq-hub:9443": "mq-hub",
 }
 
 # Environment variables that turn on an inbound TLS listener.
@@ -123,6 +124,11 @@ LISTENER_PATHS = {
         ("MTLS_CERT_FILE",),
         ("MTLS_KEY_FILE",),
         "rag-orchestrator/internal/infra/config/config.go",
+    ),
+    "mq-hub:9443": (
+        ("MTLS_CERT_FILE",),
+        ("MTLS_KEY_FILE",),
+        "mq-hub/app/config/config.go",
     ),
 }
 

@@ -275,6 +275,16 @@ scrape_configs:
     scrape_interval: 15s
     metrics_path: /metrics
 
+  # mq-hub's application metrics stay on the 'mq-hub' job (:9500); this job is
+  # its private PKI ops listener.
+  - job_name: 'mq-hub-ops'
+    static_configs:
+      - targets: ['mq-hub:9110']
+        labels:
+          service: 'mq-hub'
+    scrape_interval: 15s
+    metrics_path: /metrics
+
   # knowledge-sovereign: /metrics on container port 9501 (host 9511 is for
   # external probes, not Prometheus). Surfaces the Knowledge Loop projector
   # counters wired in ADR-000852 — surface_bucket_assigned_total{version,bucket},
@@ -346,6 +356,8 @@ scrape_configs:
         labels: {subject: 'news-creator'}
       - targets: ['rag-orchestrator:9010', 'rag-orchestrator:9011']
         labels: {subject: 'rag-orchestrator'}
+      - targets: ['mq-hub:9443']
+        labels: {subject: 'mq-hub'}
     relabel_configs:
       - source_labels: [__address__]
         target_label: __param_target
@@ -358,7 +370,7 @@ scrape_configs:
   # service already verifies at enrollment. When this fails the prober (bundle,
   # config, network) is at fault, not the listeners, so rules/
   # tls-handshake-alerts.yml holds back the listener page. Separate job so it
-  # never counts toward the 12-listener pin above.
+  # never counts toward the 13-listener pin above.
   - job_name: 'tls-handshake-canary'
     metrics_path: /probe
     params:

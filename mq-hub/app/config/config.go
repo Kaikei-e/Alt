@@ -5,9 +5,12 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
+
+	"mq-hub/internal/pki"
 )
 
 // Config holds the configuration for mq-hub.
@@ -43,6 +46,21 @@ type Config struct {
 	// REPLY_STREAM_SWEEP_ENABLED=false to disable it as an explicit, logged
 	// choice rather than something inferred from an unset variable.
 	ReplyStreamSweepEnabled bool
+	// MTLSListen enables the :9443 mTLS Connect-RPC listener. Must be set
+	// explicitly to "true" or "false" (never inferred from an unset variable).
+	MTLSListen bool
+	// MTLSPort is the TCP port for the mTLS Connect-RPC listener.
+	MTLSPort int
+	// MTLSCertFile is the server leaf certificate PEM path for the mTLS listener.
+	MTLSCertFile string
+	// MTLSKeyFile is the server leaf private key PEM path for the mTLS listener.
+	MTLSKeyFile string
+	// MTLSCAFile is the CA bundle PEM path used to verify client certificates.
+	MTLSCAFile string
+	// MTLSAllowedPeers is the non-empty allow-list of client certificate CNs.
+	MTLSAllowedPeers []string
+	// PKIEnrollmentMode is the validated PKI_ENROLLMENT mode ("enabled" or "disabled").
+	PKIEnrollmentMode string
 }
 
 // NewConfig creates a new Config from environment variables. It fails fast
@@ -91,6 +109,79 @@ func NewConfig() (*Config, error) {
 		return nil, fmt.Errorf("resolve auth token: %w", err)
 	}
 
+	pkiCfg, err := pki.LoadConfig("mq-hub")
+	if err != nil {
+		return nil, fmt.Errorf("load PKI enrollment config: %w", err)
+	}
+	if pkiCfg.Mode == pki.ModeEnabled {
+		if rawPwFile, set := os.LookupEnv("STEP_CA_PROVISIONER_PASSWORD_FILE"); set && strings.TrimSpace(rawPwFile) == "" {
+			return nil, fmt.Errorf("STEP_CA_PROVISIONER_PASSWORD_FILE is required when PKI_ENROLLMENT=enabled")
+		}
+		if err := checkReadableFile(pkiCfg.PasswordFile); err != nil {
+			return nil, fmt.Errorf("STEP_CA_PROVISIONER_PASSWORD_FILE is not readable: %w", err)
+		}
+	}
+
+	rawMTLSListen, mtlsListenSet := os.LookupEnv("MTLS_LISTEN")
+	if !mtlsListenSet || strings.TrimSpace(rawMTLSListen) == "" {
+		return nil, fmt.Errorf("MTLS_LISTEN must be explicitly set to true or false")
+	}
+	mtlsListen, err := strconv.ParseBool(strings.TrimSpace(rawMTLSListen))
+	if err != nil {
+		return nil, fmt.Errorf("parse MTLS_LISTEN: %w", err)
+	}
+
+	var (
+		mtlsPort         int
+		mtlsCertFile     string
+		mtlsKeyFile      string
+		mtlsCAFile       string
+		mtlsAllowedPeers []string
+	)
+	if mtlsListen {
+		mtlsPort, err = strconv.Atoi(strings.TrimSpace(getEnvOrDefault("MTLS_PORT", "9443")))
+		if err != nil || mtlsPort <= 0 || mtlsPort > 65535 {
+			return nil, fmt.Errorf("parse MTLS_PORT: must be an integer between 1 and 65535")
+		}
+
+		mtlsCertFile = strings.TrimSpace(os.Getenv("MTLS_CERT_FILE"))
+		if mtlsCertFile == "" {
+			return nil, fmt.Errorf("MTLS_CERT_FILE is required when MTLS_LISTEN=true")
+		}
+		mtlsKeyFile = strings.TrimSpace(os.Getenv("MTLS_KEY_FILE"))
+		if mtlsKeyFile == "" {
+			return nil, fmt.Errorf("MTLS_KEY_FILE is required when MTLS_LISTEN=true")
+		}
+		mtlsCAFile = strings.TrimSpace(os.Getenv("MTLS_CA_FILE"))
+		if mtlsCAFile == "" {
+			return nil, fmt.Errorf("MTLS_CA_FILE is required when MTLS_LISTEN=true")
+		}
+
+		if err := checkReadableFile(mtlsCAFile); err != nil {
+			return nil, fmt.Errorf("MTLS_CA_FILE %s is not readable: %w", mtlsCAFile, err)
+		}
+		// When in-process enrollment is enabled, cert and key files may not
+		// exist on a fresh volume until pki.Start mints them.
+		if pkiCfg.Mode != pki.ModeEnabled {
+			if err := checkReadableFile(mtlsCertFile); err != nil {
+				return nil, fmt.Errorf("MTLS_CERT_FILE %s is not readable: %w", mtlsCertFile, err)
+			}
+			if err := checkReadableFile(mtlsKeyFile); err != nil {
+				return nil, fmt.Errorf("MTLS_KEY_FILE %s is not readable: %w", mtlsKeyFile, err)
+			}
+		}
+
+		rawPeers := os.Getenv("MTLS_ALLOWED_PEERS")
+		for _, part := range strings.Split(rawPeers, ",") {
+			if peer := strings.TrimSpace(part); peer != "" {
+				mtlsAllowedPeers = append(mtlsAllowedPeers, peer)
+			}
+		}
+		if len(mtlsAllowedPeers) == 0 {
+			return nil, fmt.Errorf("MTLS_ALLOWED_PEERS must contain at least one peer CN when MTLS_LISTEN=true")
+		}
+	}
+
 	return &Config{
 		RedisURL:                getEnvOrDefault("REDIS_URL", "redis://localhost:6379"),
 		RedisPassword:           redisPassword,
@@ -103,7 +194,38 @@ func NewConfig() (*Config, error) {
 		StreamTrimInterval:      time.Duration(trimIntervalSeconds) * time.Second,
 		ReplyStreamSweepEnabled: replyStreamSweepEnabled,
 		AuthToken:               authToken,
+		MTLSListen:              mtlsListen,
+		MTLSPort:                mtlsPort,
+		MTLSCertFile:            mtlsCertFile,
+		MTLSKeyFile:             mtlsKeyFile,
+		MTLSCAFile:              mtlsCAFile,
+		MTLSAllowedPeers:        mtlsAllowedPeers,
+		PKIEnrollmentMode:       pkiCfg.Mode,
 	}, nil
+}
+
+func checkReadableFile(path string) error {
+	clean := filepath.Clean(path)
+	root, err := os.OpenRoot(filepath.Dir(clean))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	f, err := root.Open(filepath.Base(clean))
+	if err != nil {
+		return err
+	}
+	return f.Close()
+}
+
+func readFileViaRoot(path string) ([]byte, error) {
+	clean := filepath.Clean(path)
+	root, err := os.OpenRoot(filepath.Dir(clean))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	return root.ReadFile(filepath.Base(clean))
 }
 
 // ResolveAuthToken resolves the Bearer authentication token from the file
@@ -122,8 +244,7 @@ func ResolveAuthToken(logger *slog.Logger) (string, error) {
 			return "", fmt.Errorf("MQHUB_AUTH_TOKEN_FILE is set but empty")
 		}
 
-		// #nosec G304 -- trimmedPath comes from service MQHUB_AUTH_TOKEN_FILE configuration
-		content, err := os.ReadFile(trimmedPath)
+		content, err := readFileViaRoot(trimmedPath)
 		if err != nil {
 			logger.Error("mqhub_auth_token_file_read_failed", "file", trimmedPath, "error", err)
 			return "", fmt.Errorf("read MQHUB_AUTH_TOKEN_FILE %s: %w", trimmedPath, err)
@@ -196,8 +317,7 @@ func ResolveRedisPassword(logger *slog.Logger) (string, error) {
 		return "", fmt.Errorf("REDIS_PASSWORD_FILE is set but empty; set REDIS_AUTH=disabled to run with redis auth disabled explicitly")
 	}
 
-	// #nosec G304 -- trimmedPath comes from service REDIS_PASSWORD_FILE configuration
-	content, err := os.ReadFile(trimmedPath)
+	content, err := readFileViaRoot(trimmedPath)
 	if err != nil {
 		logger.Error("redis_password_file_read_failed", "file", trimmedPath, "error", err)
 		return "", fmt.Errorf("read REDIS_PASSWORD_FILE %s: %w", trimmedPath, err)

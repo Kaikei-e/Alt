@@ -181,6 +181,8 @@ func startMQHubWithMTLS(t *testing.T, pki *testPKI, allowedPeers string) *runnin
 	cmd.Env = append(os.Environ(),
 		"REDIS_URL=redis://"+mr.Addr(),
 		"REDIS_AUTH=disabled",
+		// miniredis does not implement Redis 8.2+ XADD ACKED trimming (see driver/redis_driver_test.go).
+		"STREAM_MAX_LEN=0",
 		"MQHUB_AUTH_TOKEN=stage1-plaintext-bearer-token",
 		"CONNECT_PORT="+strconv.Itoa(plainPort),
 		"MTLS_LISTEN=true",
