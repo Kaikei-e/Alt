@@ -108,7 +108,7 @@ go_nolint = 1
 go_nosec = 22
 
 [targets."tag-generator/app"]
-python_noqa = 104
+python_noqa = 103
 python_nosec = 8
 
 [targets.tts-speaker]
