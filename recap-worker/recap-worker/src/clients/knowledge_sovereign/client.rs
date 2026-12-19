@@ -73,10 +73,18 @@ impl KnowledgeSovereignClient {
     pub(crate) fn new(base_url: impl Into<String>, token: Option<String>) -> Result<Self> {
         let base_url =
             Url::parse(&base_url.into()).context("invalid knowledge-sovereign base URL")?;
-        let client = Client::builder()
-            .timeout(std::time::Duration::from_secs(5))
-            .build()
-            .context("failed to build knowledge-sovereign HTTP client")?;
+        let timeout = std::time::Duration::from_secs(5);
+        let client = if base_url.scheme() == "https" {
+            let paths = crate::clients::mtls::MtlsPaths::from_env_required()
+                .context("https knowledge-sovereign URL requires mTLS certificate files")?;
+            crate::clients::mtls::build_mtls_client(&paths, timeout, timeout)
+                .context("failed to build knowledge-sovereign mTLS HTTP client")?
+        } else {
+            Client::builder()
+                .timeout(timeout)
+                .build()
+                .context("failed to build knowledge-sovereign HTTP client")?
+        };
         Ok(Self {
             client,
             base_url,

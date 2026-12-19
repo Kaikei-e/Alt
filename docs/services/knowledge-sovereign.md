@@ -101,9 +101,11 @@ _Last reviewed: September 5, 2026_
 
 | Consumer | Interface | Purpose |
 | --- | --- | --- |
-| `alt-backend` | Connect-RPC (:9500) | `SovereignClient` 経由で Knowledge Home / Trail 画面のデータ取得および Lens 操作 |
-| `rag-orchestrator` | Connect-RPC (:9500) | `augur.conversation_linked.v1` イベント発行 (`RAG_ORCHESTRATOR_KNOWLEDGE_EVENT_EMIT` で有効化) |
-| `recap-worker` | Connect-RPC (:9500) | `recap.topic_snapshotted.v1` イベント発行 |
+| `alt-backend` | Connect-RPC (`https://knowledge-sovereign:9443`, mTLS) | `SovereignClient` 経由で Knowledge Home / Trail 画面のデータ取得および Lens 操作 |
+| `alt-data-hub` | Connect-RPC (`https://knowledge-sovereign:9443`, mTLS) | 記事・要約・タグ版イベント追記 |
+| `alt-harvester` | Connect-RPC (`https://knowledge-sovereign:9443`, mTLS) | outbox イベント追記および通知対象照会 |
+| `rag-orchestrator` | Connect-RPC (`https://knowledge-sovereign:9443`, mTLS) | `augur.conversation_linked.v1` イベント発行 (`RAG_ORCHESTRATOR_KNOWLEDGE_EVENT_EMIT` で有効化) |
+| `recap-worker` | Connect-RPC (`https://knowledge-sovereign:9443`, mTLS) | `recap.topic_snapshotted.v1` / `reading.theme_version_created.v1` イベント発行および読書ソース取得 |
 | `altctl` | Admin API (:9501) / alt-backend (:9102) | `altctl home` サブコマンド群 (snapshot, retention, storage は sovereign :9501 を直接呼び出す。reproject, audit, backfill は alt-backend :9102 経由、slo も backend URL を使用) |
 
 > **Note**: `X-Alt-Tenant-Id` HTTP ヘッダーは knowledge-sovereign には中継されず到達しない（テナント ID はイベント payload や RPC リクエストメッセージのフィールドとして渡される）。

@@ -52,6 +52,22 @@ impl MtlsPaths {
             .context("MTLS_ENFORCE=true but MTLS_CA_FILE is unset (fail-closed)")?;
         Ok(Some(Self { cert, key, ca }))
     }
+
+    pub(crate) fn from_env_required() -> Result<Self> {
+        let cert = std::env::var("MTLS_CERT_FILE")
+            .ok()
+            .filter(|v| !v.is_empty())
+            .ok_or_else(|| anyhow!("MTLS_CERT_FILE is unset or empty (fail-closed)"))?;
+        let key = std::env::var("MTLS_KEY_FILE")
+            .ok()
+            .filter(|v| !v.is_empty())
+            .ok_or_else(|| anyhow!("MTLS_KEY_FILE is unset or empty (fail-closed)"))?;
+        let ca = std::env::var("MTLS_CA_FILE")
+            .ok()
+            .filter(|v| !v.is_empty())
+            .ok_or_else(|| anyhow!("MTLS_CA_FILE is unset or empty (fail-closed)"))?;
+        Ok(Self { cert, key, ca })
+    }
 }
 
 /// Resolver that re-reads a cert/key pair when the underlying files' mtimes

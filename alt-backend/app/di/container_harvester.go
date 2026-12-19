@@ -184,7 +184,11 @@ func NewHarvesterComponents(cfg *config.Config) *HarvesterComponents {
 		panic("SOVEREIGN_URL is required for alt-harvester in every environment — " +
 			"the outbox worker would mark rows PROCESSED while their knowledge events are dropped")
 	}
-	sovereignCli := sovereign_client.NewClient(cfg.Sovereign.URL, sovereignEnabled, sovereign_client.WithEventToken(cfg.Sovereign.EventToken))
+	sovereignOpts := []sovereign_client.Option{sovereign_client.WithEventToken(cfg.Sovereign.EventToken)}
+	if sovereignHTTP := newSovereignHTTPClient("alt-harvester", cfg.Sovereign.URL); sovereignHTTP != nil {
+		sovereignOpts = append(sovereignOpts, sovereign_client.WithHTTPClient(sovereignHTTP))
+	}
+	sovereignCli := sovereign_client.NewClient(cfg.Sovereign.URL, sovereignEnabled, sovereignOpts...)
 
 	return &HarvesterComponents{
 		Config:                 cfg,
