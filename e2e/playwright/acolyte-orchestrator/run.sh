@@ -15,8 +15,7 @@
 # separate containers.
 #
 # Environment overrides beyond the shared ones (see _lib/suite.sh):
-#   BASE_URL              orchestrator mTLS URL as seen from the test container
-#   PLAINTEXT_URL         orchestrator plaintext :8090 URL (health-only)
+#   BASE_URL / PLAINTEXT_URL  orchestrator mTLS URL and its health-only plaintext :8090 URL
 #   SEARCH_INDEXER_URL    evidence retrieval backend for the gatherer node
 #   MEILI_URL             Meilisearch, seeded by setup/global-setup.ts
 #   MEILI_MASTER_KEY_FILE path to the master key (a path, never a value)
