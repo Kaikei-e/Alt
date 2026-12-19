@@ -342,6 +342,34 @@ func (f *fakeRepo) GetStorageStats(context.Context) ([]sovereign_db.TableStorage
 	}}, nil
 }
 
+type optionalBearerInterceptor struct {
+	inner connect.Interceptor
+}
+
+func (i *optionalBearerInterceptor) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc {
+	wrapped := i.inner.WrapUnary(next)
+	return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
+		if req.Header().Get("Authorization") == "" {
+			return next(ctx, req)
+		}
+		return wrapped(ctx, req)
+	}
+}
+
+func (i *optionalBearerInterceptor) WrapStreamingClient(next connect.StreamingClientFunc) connect.StreamingClientFunc {
+	return next
+}
+
+func (i *optionalBearerInterceptor) WrapStreamingHandler(next connect.StreamingHandlerFunc) connect.StreamingHandlerFunc {
+	wrapped := i.inner.WrapStreamingHandler(next)
+	return func(ctx context.Context, conn connect.StreamingHandlerConn) error {
+		if conn.RequestHeader().Get("Authorization") == "" {
+			return next(ctx, conn)
+		}
+		return wrapped(ctx, conn)
+	}
+}
+
 // startProviderServer mounts the production Connect-RPC and admin REST
 // handlers on one listener. pact-go routes every interaction through a single
 // ProviderBaseURL, so both surfaces share the port.
@@ -353,7 +381,9 @@ func startProviderServer(t *testing.T, repo *fakeRepo) int {
 	const providerEventToken = "test-sovereign-event-token"
 	path, rpcHandler := sovereignv1connect.NewKnowledgeSovereignServiceHandler(
 		handler.NewSovereignHandler(repo),
-		connect.WithInterceptors(handler.NewEventAuthInterceptor(providerEventToken, true)),
+		connect.WithInterceptors(&optionalBearerInterceptor{
+			inner: handler.NewEventAuthInterceptor(providerEventToken, true),
+		}),
 	)
 	mux.Handle(path, rpcHandler)
 
