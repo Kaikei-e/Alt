@@ -7,6 +7,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -186,6 +187,25 @@ func LoadClientConfig(certPath, keyPath, caPath string) (*tls.Config, error) {
 		GetClientCertificate: func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
 			return reloader.load()
 		},
+	}, nil
+}
+
+// NewMTLSHTTP1Transport builds an HTTP/1.1 mTLS *http.Transport with dynamic
+// client certificate reloading via GetClientCertificate. HTTP/2 is intentionally
+// not enabled because uvicorn h11 upstreams speak HTTP/1.1 only, and
+// IdleConnTimeout bounds connection reuse across leaf certificate rotations.
+func NewMTLSHTTP1Transport(certPath, keyPath, caPath string) (*http.Transport, error) {
+	tlsCfg, err := LoadClientConfig(certPath, keyPath, caPath)
+	if err != nil {
+		return nil, err
+	}
+	return &http.Transport{
+		DialContext: (&net.Dialer{
+			Timeout: 5 * time.Second,
+		}).DialContext,
+		TLSHandshakeTimeout: 10 * time.Second,
+		IdleConnTimeout:     90 * time.Second,
+		TLSClientConfig:     tlsCfg,
 	}, nil
 }
 

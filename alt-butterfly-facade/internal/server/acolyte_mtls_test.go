@@ -26,6 +26,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"alt-butterfly-facade/internal/fsperm"
+	"alt-butterfly-facade/internal/tlsutil"
 )
 
 type testAcolytePKI struct {
@@ -191,9 +192,13 @@ func TestAcolyteProxy_UnaryRPC_OverMTLS_WhenBackendMTLSDisabled(t *testing.T) {
 		_, _ = w.Write([]byte(`{"status":"ok"}`))
 	}))
 
+	acolyteTransport, err := tlsutil.NewMTLSHTTP1Transport(certFile, keyFile, caFile)
+	require.NoError(t, err)
+
 	cfg := Config{
 		BackendURL:        "http://127.0.0.1:1",
 		AcolyteConnectURL: upstream.URL,
+		AcolyteTransport:  acolyteTransport,
 		TokenVerifyKey:    testPublicKey,
 		Issuer:            "auth-hub",
 		Audience:          "alt-backend",
@@ -202,7 +207,6 @@ func TestAcolyteProxy_UnaryRPC_OverMTLS_WhenBackendMTLSDisabled(t *testing.T) {
 	}
 
 	// Backend connectTransport is nil to mirror MTLS_ENFORCE=false for alt-backend.
-	// Stage 1 GREEN wires the dedicated Acolyte mTLS HTTP/1.1 transport onto Config.
 	bffSrv := httptest.NewServer(NewServerWithTransports(cfg, nil, nil, nil))
 	defer bffSrv.Close()
 
@@ -290,9 +294,13 @@ func TestAcolyteProxy_StreamRunProgress_OverMTLS_FlushesIncrementally(t *testing
 		close(upstreamDone)
 	}))
 
+	acolyteTransport, err := tlsutil.NewMTLSHTTP1Transport(certFile, keyFile, caFile)
+	require.NoError(t, err)
+
 	cfg := Config{
 		BackendURL:        "http://127.0.0.1:1",
 		AcolyteConnectURL: upstream.URL,
+		AcolyteTransport:  acolyteTransport,
 		TokenVerifyKey:    testPublicKey,
 		Issuer:            "auth-hub",
 		Audience:          "alt-backend",
@@ -381,9 +389,13 @@ func TestAcolyteProxy_MTLSClientCertRotation_FollowedWithoutRestart(t *testing.T
 		_, _ = w.Write([]byte(`{"status":"ok"}`))
 	}))
 
+	acolyteTransport, err := tlsutil.NewMTLSHTTP1Transport(certFile, keyFile, caFile)
+	require.NoError(t, err)
+
 	cfg := Config{
 		BackendURL:        "http://127.0.0.1:1",
 		AcolyteConnectURL: upstream.URL,
+		AcolyteTransport:  acolyteTransport,
 		TokenVerifyKey:    testPublicKey,
 		Issuer:            "auth-hub",
 		Audience:          "alt-backend",

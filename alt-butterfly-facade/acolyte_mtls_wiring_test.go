@@ -46,6 +46,7 @@ func TestBuildServerConfig_AcolyteURL_UsesMTLSWhenBackendMTLSDisabled(t *testing
 		cfg.BackendInternalConnectURL,
 		cfg.AcolyteConnectURL,
 		nil,
+		nil,
 		testPublicKey,
 		"",
 	)
