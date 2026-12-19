@@ -30,8 +30,7 @@ def _neutralize_templated_prompt(raw_prompt: str) -> tuple[str, int]:
     """Neutralize control tokens inside each outer turn body while keeping delimiters."""
     rstripped = raw_prompt.rstrip()
     if rstripped.endswith(_MODEL_TURN_MARKER):
-        # String scanning instead of a leading-\s* regex keeps this linear in
-        # prompt length (CodeQL py/polynomial-redos).
+        # String scan instead of regex keeps this linear in prompt length (avoids ReDoS).
         trailer_start = len(rstripped[: -len(_MODEL_TURN_MARKER)].rstrip())
         body = raw_prompt[:trailer_start]
         trailer = raw_prompt[trailer_start:]

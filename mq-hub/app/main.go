@@ -45,8 +45,6 @@ func run() error {
 		return fmt.Errorf("load configuration: %w", err)
 	}
 
-	// mq-hub serves a plaintext listener protected by bearer-token authentication.
-	// Log this explicitly so the absence of mTLS enforcement stays visible at startup.
 	slog.WarnContext(ctx, "peer_identity_disabled",
 		"reason", "no mTLS listener configured; requests are authenticated via bearer token",
 	)
