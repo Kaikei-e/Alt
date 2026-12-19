@@ -254,7 +254,9 @@ func TestStopAndSubagentStopFailClosedHooks(t *testing.T) {
 	newCodexStop := `r=$(git rev-parse --show-toplevel 2>/dev/null) && [ -n "$r" ] || { printf 'BLOCKED: git rev-parse --show-toplevel failed\n' >&2; exit 2; }; s="$r/scripts/altharness/alt-harness"; [ -x "$s" ] || { printf 'BLOCKED: alt-harness binary missing at %s\n' "$s" >&2; exit 2; }; "$s" lint-changed --hook`
 	oldCodexStop := `"$(git rev-parse --show-toplevel)/scripts/altharness/alt-harness" lint-changed --hook`
 
-	newAgyStop := `r=$(git rev-parse --show-toplevel 2>/dev/null) && [ -n "$r" ] || { printf '{"decision":"continue","reason":"BLOCKED: git rev-parse --show-toplevel failed"}\n'; exit 0; }; s="$r/scripts/altharness/alt-harness"; [ -x "$s" ] || { printf '{"decision":"continue","reason":"BLOCKED: alt-harness binary missing at %s"}\n' "$s"; exit 0; }; "$s" agy-hook stop`
+	newAgyStop := `r=$(git rev-parse --show-toplevel 2>/dev/null) || r=$PWD; [ -n "$r" ] || r=$PWD; s="$r/scripts/altharness/alt-harness"; [ -x "$s" ] || { printf '{"decision":"allow","reason":"BLOCKED: alt-harness binary missing at %s"}\n' "$s"; exit 0; }; "$s" agy-hook stop`
+	loopingAgyStop := `r=$(git rev-parse --show-toplevel 2>/dev/null) && [ -n "$r" ] || { printf '{"decision":"continue","reason":"BLOCKED: git rev-parse --show-toplevel failed"}\n'; exit 0; }; s="$r/scripts/altharness/alt-harness"; [ -x "$s" ] || { printf '{"decision":"continue","reason":"BLOCKED: alt-harness binary missing at %s"}\n' "$s"; exit 0; }; "$s" agy-hook stop`
+	gitContinueAgyStop := `r=$(git rev-parse --show-toplevel 2>/dev/null) && [ -n "$r" ] || { printf '{"decision":"continue","reason":"BLOCKED: git rev-parse --show-toplevel failed"}\n'; exit 0; }; s="$r/scripts/altharness/alt-harness"; [ -x "$s" ] || { printf '{"decision":"allow","reason":"BLOCKED: alt-harness binary missing at %s"}\n' "$s"; exit 0; }; "$s" agy-hook stop`
 	oldAgyStop := `"$(git rev-parse --show-toplevel)/scripts/altharness/alt-harness" agy-hook stop`
 
 	claudeBase := func(stopCmd, subCmd string) map[string]any {
@@ -364,6 +366,42 @@ func TestStopAndSubagentStopFailClosedHooks(t *testing.T) {
 	if len(findings) == 0 {
 		t.Fatalf("old unguarded agy Stop line must be rejected")
 	}
+
+	findings = nil
+	checkAgyHookFile(root, ".agents/hooks.json", agyBase(loopingAgyStop), &findings)
+	if len(findings) == 0 {
+		t.Fatalf("agy Stop line emitting decision continue from shell must be rejected")
+	}
+
+	findings = nil
+	checkAgyHookFile(root, ".agents/hooks.json", agyBase(gitContinueAgyStop), &findings)
+	if len(findings) == 0 {
+		t.Fatalf("agy Stop line emitting decision continue on git failure must be rejected")
+	}
+}
+
+func TestRealAgyHooksConfigPassesCheckAgyHookFile(t *testing.T) {
+	t.Parallel()
+	root := findRepo(t)
+	var findings []Finding
+	cfg := loadHookConfig(filepath.Join(root, ".agents", "hooks.json"), ".agents/hooks.json", &findings)
+	if cfg == nil {
+		t.Fatalf("failed to load .agents/hooks.json: %+v", findings)
+	}
+	spec, _ := cfg["alt-agent-harness"].(map[string]any)
+	stops, _ := spec["Stop"].([]any)
+	if len(stops) == 0 {
+		t.Fatalf("missing Stop hook in .agents/hooks.json")
+	}
+	stopEntry, _ := stops[0].(map[string]any)
+	stopCmd, _ := stopEntry["command"].(string)
+	if strings.Contains(stopCmd, `"decision":"continue"`) {
+		t.Fatalf(".agents/hooks.json Stop hook must not emit decision continue from shell: %s", stopCmd)
+	}
+	checkAgyHookFile(root, ".agents/hooks.json", cfg, &findings)
+	if len(findings) != 0 {
+		t.Fatalf(".agents/hooks.json failed selfcheck: %+v", findings)
+	}
 }
 
 func TestStopHookShellCommandsBlockAtRuntime(t *testing.T) {
@@ -393,7 +431,7 @@ func TestStopHookShellCommandsBlockAtRuntime(t *testing.T) {
 		t.Fatalf("codex outside git repo want exit 2 with BLOCKED, got err=%v stderr=%q", err, errBuf.String())
 	}
 
-	agyCmd := `r=$(git rev-parse --show-toplevel 2>/dev/null) && [ -n "$r" ] || { printf '{"decision":"continue","reason":"BLOCKED: git rev-parse --show-toplevel failed"}\n'; exit 0; }; s="$r/scripts/altharness/alt-harness"; [ -x "$s" ] || { printf '{"decision":"continue","reason":"BLOCKED: alt-harness binary missing at %s"}\n' "$s"; exit 0; }; "$s" agy-hook stop`
+	agyCmd := `r=$(git rev-parse --show-toplevel 2>/dev/null) || r=$PWD; [ -n "$r" ] || r=$PWD; s="$r/scripts/altharness/alt-harness"; [ -x "$s" ] || { printf '{"decision":"allow","reason":"BLOCKED: alt-harness binary missing at %s"}\n' "$s"; exit 0; }; "$s" agy-hook stop`
 	cmd = exec.Command("sh", "-c", agyCmd)
 	cmd.Dir = missingRoot
 	out.Reset()
@@ -401,11 +439,47 @@ func TestStopHookShellCommandsBlockAtRuntime(t *testing.T) {
 	cmd.Stdout = &out
 	cmd.Stderr = &errBuf
 	if err := cmd.Run(); err != nil {
-		t.Fatalf("agy outside git repo must exit 0 with JSON continue, got err=%v", err)
+		t.Fatalf("agy outside git repo with missing binary must exit 0, got err=%v", err)
 	}
 	var dec map[string]string
-	if err := json.Unmarshal(out.Bytes(), &dec); err != nil || dec["decision"] != "continue" || !strings.Contains(dec["reason"], "BLOCKED:") {
-		t.Fatalf("agy outside git repo want continue+BLOCKED JSON, got %q (err=%v)", out.String(), err)
+	if err := json.Unmarshal(out.Bytes(), &dec); err != nil || dec["decision"] == "continue" || !strings.Contains(dec["reason"], "BLOCKED: alt-harness binary missing at "+filepath.Join(missingRoot, "scripts", "altharness", "alt-harness")) {
+		t.Fatalf("agy missing binary want non-continuing BLOCKED JSON, got %q (err=%v)", out.String(), err)
+	}
+
+	// Verify fallback to $PWD invokes alt-harness when git fails or outputs empty string.
+	fallbackRoot := t.TempDir()
+	stubBin := filepath.Join(fallbackRoot, "scripts", "altharness", "alt-harness")
+	if err := os.MkdirAll(filepath.Dir(stubBin), fsperm.Dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := fsperm.WriteExecutable(stubBin, []byte("#!/bin/sh\nprintf '{\"decision\":\"allow\",\"invoked\":\"%s\"}\\n' \"$*\"\n")); err != nil {
+		t.Fatal(err)
+	}
+	emptyGitDir := t.TempDir()
+	if err := fsperm.WriteExecutable(filepath.Join(emptyGitDir, "git"), []byte("#!/bin/sh\nexit 0\n")); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		path string
+	}{
+		{"git missing", t.TempDir()},
+		{"git empty output", emptyGitDir},
+	} {
+		cmd = exec.Command("sh", "-c", agyCmd)
+		cmd.Dir = fallbackRoot
+		cmd.Env = []string{"PATH=" + tc.path + ":/usr/bin:/bin", "PWD=" + fallbackRoot}
+		out.Reset()
+		errBuf.Reset()
+		cmd.Stdout = &out
+		cmd.Stderr = &errBuf
+		if err := cmd.Run(); err != nil {
+			t.Fatalf("%s: agy fallback failed: err=%v stderr=%q", tc.name, err, errBuf.String())
+		}
+		var got map[string]string
+		if err := json.Unmarshal(out.Bytes(), &got); err != nil || got["invoked"] != "agy-hook stop" {
+			t.Fatalf("%s: expected fallback to invoke agy-hook stop, got %q (err=%v)", tc.name, out.String(), err)
+		}
 	}
 }
 

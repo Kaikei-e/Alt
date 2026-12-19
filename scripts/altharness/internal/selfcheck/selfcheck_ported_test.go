@@ -108,7 +108,7 @@ func buildCleanSelfcheckRepo(t *testing.T) string {
 				},
 			},
 			"Stop": []any{
-				map[string]any{"type": "command", "command": `r=$(git rev-parse --show-toplevel 2>/dev/null) && [ -n "$r" ] || { printf '{"decision":"continue","reason":"BLOCKED: git rev-parse --show-toplevel failed"}\n'; exit 0; }; s="$r/scripts/altharness/alt-harness"; [ -x "$s" ] || { printf '{"decision":"continue","reason":"BLOCKED: alt-harness binary missing at %s"}\n' "$s"; exit 0; }; "$s" agy-hook stop`},
+				map[string]any{"type": "command", "command": `r=$(git rev-parse --show-toplevel 2>/dev/null) || r=$PWD; [ -n "$r" ] || r=$PWD; s="$r/scripts/altharness/alt-harness"; [ -x "$s" ] || { printf '{"decision":"allow","reason":"BLOCKED: alt-harness binary missing at %s"}\n' "$s"; exit 0; }; "$s" agy-hook stop`},
 			},
 		},
 	}
