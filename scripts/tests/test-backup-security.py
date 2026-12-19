@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 BASH_BIN = shutil.which("bash")
-EXPECTED_REQUIRED_PG_DUMPS = 2
+EXPECTED_REQUIRED_PG_DUMPS = 4
 
 
 def _require_bash() -> str:
@@ -41,7 +41,10 @@ def _require_bash() -> str:
 
 @dataclass(frozen=True)
 class MockDockerConfig:
-    dump_dbs: str = "alt-db kratos-db recap-db rag-db pact-db"
+    dump_dbs: str = (
+        "alt-db kratos-db knowledge-sovereign-db pre-processor-db "
+        "recap-db rag-db pact-db acolyte-db"
+    )
     volume_id: str = "volsnap1"
     restore_rc: int = 0
     cp_rc: int = 0
@@ -333,7 +336,9 @@ class TestRestoreVerifyScript(unittest.TestCase):
                 self.script_path,
                 tmpdir,
                 ["--skip-cleanup"],
-                config=MockDockerConfig(dump_dbs="alt-db kratos-db"),
+                config=MockDockerConfig(
+                    dump_dbs="alt-db kratos-db knowledge-sovereign-db pre-processor-db"
+                ),
             )
             assert res.returncode == 0, f"{res.stdout}\n{res.stderr}"
             assert "PostgreSQL restore verification passed for alt-db" in res.stdout, res.stdout
@@ -571,6 +576,8 @@ class TestBackupAllScriptBehavior(unittest.TestCase):
             (secrets_dir / "restic_password").write_text("secret_restic")
             (secrets_dir / "postgres_password").write_text("secret_postgres")
             (secrets_dir / "kratos_db_password").write_text("secret_kratos")
+            (secrets_dir / "sovereign_db_password").write_text("secret_sovereign")
+            (secrets_dir / "pp_db_password").write_text("secret_pp")
 
             for cmd in ["restic", "pg_dump", "psql", "curl", "jq"]:
                 p = mock_bin / cmd
@@ -578,7 +585,7 @@ class TestBackupAllScriptBehavior(unittest.TestCase):
                 p.chmod(0o755)
 
             (mock_bin / "getent").write_text("""#!/bin/bash
-if [[ "$2" == "alt-db" || "$2" == "kratos-db" ]]; then
+if [[ "$2" == "alt-db" || "$2" == "kratos-db" || "$2" == "knowledge-sovereign-db" || "$2" == "pre-processor-db" ]]; then
     exit 0
 fi
 exit 1
@@ -595,6 +602,8 @@ exit 1
                 "RESTIC_PASSWORD_FILE": str(secrets_dir / "restic_password"),
                 "ALT_DB_PASSWORD_FILE": str(secrets_dir / "postgres_password"),
                 "KRATOS_DB_PASSWORD_FILE": str(secrets_dir / "kratos_db_password"),
+                "SOVEREIGN_DB_PASSWORD_FILE": str(secrets_dir / "sovereign_db_password"),
+                "PP_DB_PASSWORD_FILE": str(secrets_dir / "pp_db_password"),
             }
 
             # Run with real system /bin/mkdir (no mock mkdir!)
@@ -633,6 +642,9 @@ exit 1
             (secrets_dir / "recap_db_password").write_text("secret_recap_pass")
             (secrets_dir / "rag_db_password").write_text("secret_rag_pass")
             (secrets_dir / "pact_db_password").write_text("secret_pact_pass")
+            (secrets_dir / "sovereign_db_password").write_text("secret_sovereign_pass")
+            (secrets_dir / "pp_db_password").write_text("secret_pp_pass")
+            (secrets_dir / "acolyte_db_password").write_text("secret_acolyte_pass")
             (secrets_dir / "clickhouse_password").write_text("secret_ch_pass")
             (secrets_dir / "meili_master_key").write_text("secret_meili_key")
             (secrets_dir / "restic_password").write_text("secret_restic_pass")
@@ -736,6 +748,9 @@ fi
                 "RECAP_DB_PASSWORD_FILE": str(secrets_dir / "recap_db_password"),
                 "RAG_DB_PASSWORD_FILE": str(secrets_dir / "rag_db_password"),
                 "PACT_DB_PASSWORD_FILE": str(secrets_dir / "pact_db_password"),
+                "SOVEREIGN_DB_PASSWORD_FILE": str(secrets_dir / "sovereign_db_password"),
+                "PP_DB_PASSWORD_FILE": str(secrets_dir / "pp_db_password"),
+                "ACOLYTE_DB_PASSWORD_FILE": str(secrets_dir / "acolyte_db_password"),
                 "CLICKHOUSE_PASSWORD_FILE": str(secrets_dir / "clickhouse_password"),
                 "MEILI_MASTER_KEY_FILE": str(secrets_dir / "meili_master_key"),
                 "MEILI_POLL_INTERVAL": "1",
@@ -910,15 +925,17 @@ done
             (secrets_dir / "restic_password").write_text("secret_restic")
             (secrets_dir / "postgres_password").write_text("secret_postgres")
             (secrets_dir / "kratos_db_password").write_text("secret_kratos")
+            (secrets_dir / "sovereign_db_password").write_text("secret_sovereign")
+            (secrets_dir / "pp_db_password").write_text("secret_pp")
 
             for cmd in ["restic", "pg_dump", "psql", "curl", "jq"]:
                 p = mock_bin / cmd
                 p.write_text("#!/bin/bash\nexit 0\n")
                 p.chmod(0o755)
 
-            # getent: resolves alt-db and kratos-db, but fails for recap/rag/pact/clickhouse/meili
+            # getent: resolves required DBs, but fails for optional services
             (mock_bin / "getent").write_text("""#!/bin/bash
-if [[ "$2" == "alt-db" || "$2" == "kratos-db" ]]; then
+if [[ "$2" == "alt-db" || "$2" == "kratos-db" || "$2" == "knowledge-sovereign-db" || "$2" == "pre-processor-db" ]]; then
     exit 0
 fi
 exit 1
@@ -935,6 +952,8 @@ exit 1
                 "RESTIC_PASSWORD_FILE": str(secrets_dir / "restic_password"),
                 "ALT_DB_PASSWORD_FILE": str(secrets_dir / "postgres_password"),
                 "KRATOS_DB_PASSWORD_FILE": str(secrets_dir / "kratos_db_password"),
+                "SOVEREIGN_DB_PASSWORD_FILE": str(secrets_dir / "sovereign_db_password"),
+                "PP_DB_PASSWORD_FILE": str(secrets_dir / "pp_db_password"),
             }
 
             res = subprocess.run(  # noqa: S603 - fixed argv built in this test
@@ -950,6 +969,10 @@ exit 1
             )
             assert (
                 "Optional database service recap-db (recap-db) not found in DNS; skipping"
+                in res.stdout
+            ), res.stdout
+            assert (
+                "Optional database service acolyte-db (acolyte-db) not found in DNS; skipping"
                 in res.stdout
             ), res.stdout
             assert "Backup completed successfully" in res.stdout, res.stdout
@@ -1120,6 +1143,8 @@ fi
             (secrets_dir / "restic_password").write_text("secret_restic")
             (secrets_dir / "postgres_password").write_text("secret_postgres")
             (secrets_dir / "kratos_db_password").write_text("secret_kratos")
+            (secrets_dir / "sovereign_db_password").write_text("secret_sovereign")
+            (secrets_dir / "pp_db_password").write_text("secret_pp")
 
             for cmd in ["pg_dump", "psql", "curl", "jq"]:
                 p = mock_bin / cmd
@@ -1127,7 +1152,7 @@ fi
                 p.chmod(0o755)
 
             (mock_bin / "getent").write_text("""#!/bin/bash
-if [[ "$2" == "alt-db" || "$2" == "kratos-db" ]]; then
+if [[ "$2" == "alt-db" || "$2" == "kratos-db" || "$2" == "knowledge-sovereign-db" || "$2" == "pre-processor-db" ]]; then
     exit 0
 fi
 exit 1
@@ -1158,6 +1183,8 @@ exit 1
                 "RESTIC_PASSWORD_FILE": str(secrets_dir / "restic_password"),
                 "ALT_DB_PASSWORD_FILE": str(secrets_dir / "postgres_password"),
                 "KRATOS_DB_PASSWORD_FILE": str(secrets_dir / "kratos_db_password"),
+                "SOVEREIGN_DB_PASSWORD_FILE": str(secrets_dir / "sovereign_db_password"),
+                "PP_DB_PASSWORD_FILE": str(secrets_dir / "pp_db_password"),
             }
 
             res = subprocess.run(  # noqa: S603 - fixed argv built in this test
@@ -1500,6 +1527,8 @@ class TestBackupAllNoPlaintextNoArgvSecrets(unittest.TestCase):
     FIXTURE_FILES: ClassVar[dict[str, str]] = {
         "postgres_password": "secret_alt_postgres_pass",
         "kratos_db_password": "secret_kratos_pass",
+        "sovereign_db_password": "secret_sovereign_pass",
+        "pp_db_password": "secret_pp_pass",
         "clickhouse_password": "secret_ch_pass",
         "meili_master_key": "secret_meili_key",
         "restic_password": "secret_restic_pass",
@@ -1551,7 +1580,7 @@ exit {pg_dump_rc}
             "psql": f"""#!/bin/bash
 echo "psql env_has_PGPASSWORD=${{PGPASSWORD:+yes}} args=$*" >> "{mock_log}"
 """,
-            "getent": '#!/bin/bash\n[[ "$2" == "alt-db" || "$2" == "kratos-db" || "$2" == "clickhouse" || "$2" == "meilisearch" ]]\n',
+            "getent": '#!/bin/bash\n[[ "$2" == "alt-db" || "$2" == "kratos-db" || "$2" == "knowledge-sovereign-db" || "$2" == "pre-processor-db" || "$2" == "clickhouse" || "$2" == "meilisearch" ]]\n',
             "curl": f"""#!/bin/bash
 echo "curl argv: $*" >> "{mock_log}"
 out_file=""; cfg=""
@@ -1598,6 +1627,8 @@ fi
             "RESTIC_PASSWORD_FILE": str(secrets_dir / "restic_password"),
             "ALT_DB_PASSWORD_FILE": str(secrets_dir / "postgres_password"),
             "KRATOS_DB_PASSWORD_FILE": str(secrets_dir / "kratos_db_password"),
+            "SOVEREIGN_DB_PASSWORD_FILE": str(secrets_dir / "sovereign_db_password"),
+            "PP_DB_PASSWORD_FILE": str(secrets_dir / "pp_db_password"),
             "CLICKHOUSE_PASSWORD_FILE": str(secrets_dir / "clickhouse_password"),
             "MEILI_MASTER_KEY_FILE": str(secrets_dir / "meili_master_key"),
             "MEILI_POLL_INTERVAL": "1",
@@ -1797,7 +1828,9 @@ class TestBackupRunbookCoverage(unittest.TestCase):
             "Stale known-gap note must be removed once the three DBs are backed up"
         )
         dr_lines = [line for line in content.splitlines() if line.strip().startswith("for vol in ")]
-        assert dr_lines, "Disaster recovery volume loop missing from docs/runbooks/backup-restore.md"
+        assert dr_lines, (
+            "Disaster recovery volume loop missing from docs/runbooks/backup-restore.md"
+        )
         for vol in (
             "knowledge-sovereign-db-data",
             "pre_processor_db_data",
