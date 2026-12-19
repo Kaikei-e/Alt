@@ -156,7 +156,7 @@ services:
       - CONSUMER_GROUP=search-indexer-group
       - CONSUMER_NAME=search-indexer-1
       # Recap indexing (polls recap-worker for Meilisearch indexing)
-      - RECAP_WORKER_URL=http://recap-worker:9005
+      - RECAP_WORKER_URL=https://recap-worker:9443
       # OpenTelemetry
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://rask-log-aggregator:4318
       - OTEL_SERVICE_NAME=search-indexer
@@ -179,9 +179,8 @@ services:
       - <<: *pki-cert-volume-chown-distroless
     ports:
       # Peer identity is enforced on mTLS :9443 (require_and_verify);
-      # plaintext :9300 and :9301 carry no caller authentication. Loopback bind.
-      - "127.0.0.1:9300:9300"   # REST API
-      - "127.0.0.1:9301:9301"   # Connect-RPC
+      # plaintext :9300 is health-only and retired :9301 is never started.
+      - "127.0.0.1:9300:9300"   # Health only
       # mTLS :9443 intentionally not published (internal east-west only)
     healthcheck:
       test: ["CMD", "/search-indexer", "healthcheck"]
@@ -220,8 +219,9 @@ services:
     networks:
       - alt-network
     ports:
-      # Plaintext :9400 has no caller authentication; peer identity is
-      # enforced on in-process mTLS :9443. Loopback bind for health checks.
+      # Plaintext :9400 rejects non-probe paths when PEER_IDENTITY_STRICT=true
+      # and PEER_IDENTITY_TRUSTED=off; peer identity is enforced on in-process
+      # mTLS :9443. Loopback bind for health checks.
       - "127.0.0.1:9400:9400"
     environment:
       # Plaintext fallback used only when MTLS_ENFORCE is off. :9102 is
