@@ -186,13 +186,6 @@ services:
       - AUTH_HUB_INTERNAL_URL=${AUTH_HUB_INTERNAL_URL:-https://auth-hub:8443}
       - NODE_EXTRA_CA_CERTS=/trust/ca-bundle.pem
       - PUBLIC_USE_CONNECT_STREAMING=${PUBLIC_USE_CONNECT_STREAMING:-false}
-      - SOVEREIGN_METRICS_URL=${SOVEREIGN_METRICS_URL:-http://knowledge-sovereign:9501}
-      # Same Bearer token knowledge-sovereign gates /admin/* with; without it
-      # every admin call comes back 401. Startup fails if the file is missing —
-      # calling the admin surface unauthenticated requires SOVEREIGN_ADMIN_AUTH=disabled.
-      - SOVEREIGN_ADMIN_TOKEN_FILE=/run/secrets/sovereign_admin_token
-    secrets:
-      - sovereign_admin_token
     volumes:
       - pki_trust_bundle:/trust:ro
     ports:
@@ -363,8 +356,11 @@ services:
       - MQHUB_CONNECT_URL=http://mq-hub:9500
       - MQHUB_AUTH_TOKEN_FILE=/run/secrets/mqhub_auth_token
       - SOVEREIGN_URL=http://knowledge-sovereign:9500
+      - SOVEREIGN_METRICS_URL=${SOVEREIGN_METRICS_URL:-http://knowledge-sovereign:9501}
       - SOVEREIGN_BACKEND_TOKEN_FILE=/run/secrets/sovereign_backend_token
       - SOVEREIGN_OPERATOR_TOKEN_FILE=/run/secrets/sovereign_operator_token
+      # Bearer token for knowledge-sovereign's :9501 admin HTTP surface.
+      - SOVEREIGN_ADMIN_TOKEN_FILE=/run/secrets/sovereign_admin_token
       # https scheme makes alt-backend present its leaf cert; rag-orchestrator
       # terminates mTLS on :9011 (PEER_IDENTITY_MODE=mtls in rag.yaml).
       - RAG_ORCHESTRATOR_CONNECT_URL=${RAG_ORCHESTRATOR_CONNECT_URL:-https://rag-orchestrator:9011}
@@ -445,6 +441,7 @@ services:
       - vapid_public_key
       - sovereign_backend_token
       - sovereign_operator_token
+      - sovereign_admin_token
       - pki-agent-alt-backend-jwk
       - redis_limiter_password
       - backend_operator_token

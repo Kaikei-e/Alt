@@ -132,7 +132,7 @@ export const fallback: RequestHandler = async ({ request, params, locals }) => {
 		}
 		// Defeat intermediate buffering even if the upstream forgot to set it.
 		responseHeaders.set("X-Accel-Buffering", "no");
-		responseHeaders.set("Cache-Control", "no-cache, no-transform");
+		responseHeaders.set("Cache-Control", "private, no-store, no-transform");
 
 		return new Response(upstream.body, {
 			status: upstream.status,

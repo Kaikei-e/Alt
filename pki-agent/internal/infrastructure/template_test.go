@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"pki-agent/internal/fsperm"
 	"strings"
@@ -440,10 +441,8 @@ func TestX509TemplateConstraintsLocalhost(t *testing.T) {
 	executeTemplateCases(t, tests)
 }
 
-// The host copy of a provisioner password must be readable by the nonroot
-// containers that bind-mount it, so the guard against other host users is
-// the 0750 secrets directory; only the copy inside step-ca is 0400.
-func TestBootstrapScript_ProvisionerPasswordModes(t *testing.T) {
+func readBootstrapScript(t *testing.T) string {
+	t.Helper()
 	repoRoot, err := findRepoRoot()
 	if err != nil {
 		t.Fatalf("cannot find repo root: %v", err)
@@ -454,7 +453,14 @@ func TestBootstrapScript_ProvisionerPasswordModes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("cannot read bootstrap script %s: %v", scriptPath, err)
 	}
-	content := string(data)
+	return string(data)
+}
+
+// The host copy of a provisioner password must be readable by the nonroot
+// containers that bind-mount it, so the guard against other host users is
+// the 0750 secrets directory; only the copy inside step-ca is 0400.
+func TestBootstrapScript_ProvisionerPasswordModes(t *testing.T) {
+	content := readBootstrapScript(t)
 	for _, want := range []string{"umask 0022", "chmod 0644 \"$path\"", "chmod 0750 \"$dir\"", "chmod 0750 \"$SECRET_DIR\"", "chmod 400"} {
 		if !strings.Contains(content, want) {
 			t.Fatalf("bootstrap-pki-provisioner.sh must contain %q (0644 host files inside a 0750 directory, 0400 inside step-ca)", want)
@@ -465,4 +471,71 @@ func TestBootstrapScript_ProvisionerPasswordModes(t *testing.T) {
 			t.Fatalf("bootstrap-pki-provisioner.sh must not open secrets to other host users (%q)", banned)
 		}
 	}
+}
+
+func extractShellFunction(t *testing.T, content, name string) string {
+	t.Helper()
+	marker := name + "() {\n"
+	start := strings.Index(content, marker)
+	if start == -1 {
+		t.Fatalf("function %s not found in bootstrap script", name)
+	}
+	end := strings.Index(content[start:], "\n}\n")
+	if end == -1 {
+		t.Fatalf("end of function %s not found in bootstrap script", name)
+	}
+	return content[start : start+end+3]
+}
+
+// Existing overly-permissive secrets directories must be tightened so 0644
+// host JWK files are not readable by other host users, while stricter
+// operator-set modes (such as 0700) must never be loosened.
+func TestBootstrapScript_TightensExistingSecretDirWithoutLoosening(t *testing.T) {
+	fn := extractShellFunction(t, readBootstrapScript(t), "ensure_host_password_file")
+
+	run := func(t *testing.T, initialDirMode os.FileMode, existingFile bool) os.FileMode {
+		t.Helper()
+		dir := filepath.Join(t.TempDir(), "secrets")
+		if err := os.Mkdir(dir, initialDirMode); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(dir, initialDirMode); err != nil {
+			t.Fatal(err)
+		}
+		pw := filepath.Join(dir, "pki-agent-example-jwk.txt")
+		if existingFile {
+			if err := os.WriteFile(pw, []byte("placeholder\n"), fsperm.GeneratedFile); err != nil {
+				t.Fatal(err)
+			}
+		}
+		cmd := exec.CommandContext(t.Context(), "bash", "-s")
+		cmd.Stdin = strings.NewReader(fn + "\nensure_host_password_file \"$TARGET_PW\"\n")
+		cmd.Env = append(os.Environ(), "TARGET_PW="+pw)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("ensure_host_password_file failed: %v\n%s", err, out)
+		}
+		info, err := os.Stat(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return info.Mode().Perm()
+	}
+
+	t.Run("tightens_0755_to_0750_new_file", func(t *testing.T) {
+		if got := run(t, fsperm.GeneratedDir, false); got != fsperm.PrivateDir {
+			t.Fatalf("existing 0755 secrets dir mode = %04o, want %04o", got, fsperm.PrivateDir)
+		}
+	})
+
+	t.Run("tightens_0755_to_0750_existing_file", func(t *testing.T) {
+		if got := run(t, fsperm.GeneratedDir, true); got != fsperm.PrivateDir {
+			t.Fatalf("existing 0755 secrets dir mode = %04o, want %04o", got, fsperm.PrivateDir)
+		}
+	})
+
+	t.Run("keeps_0700_without_loosening", func(t *testing.T) {
+		if got := run(t, fsperm.SecretDir, false); got != fsperm.SecretDir {
+			t.Fatalf("existing 0700 secrets dir mode = %04o, want %04o", got, fsperm.SecretDir)
+		}
+	})
 }

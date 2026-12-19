@@ -81,6 +81,6 @@ func TestServer_Aggregate_TruncatedBackendBodyIsNotBankedAsSuccess(t *testing.T)
 	require.NotNil(t, result)
 	assert.Equal(t, http.StatusBadGateway, result.StatusCode,
 		"a body cut off by the request deadline is a failed fetch, not the upstream's 200")
-	assert.Contains(t, result.Error, "context deadline exceeded")
+	assert.Equal(t, "upstream request timed out", result.Error)
 	assert.Empty(t, result.Data, "the truncated prefix must not be handed to the caller as data")
 }

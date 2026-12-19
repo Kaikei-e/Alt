@@ -36,7 +36,10 @@ function makeEvent(
 				body: JSON.stringify(body),
 			},
 		),
-		locals: { user: { traits: { role: "admin" } } },
+		locals: {
+			user: { traits: { role: "admin" } },
+			backendToken: "admin-jwt-token",
+		},
 		cookies: {
 			get: (name: string) => (name === "csrf_token" ? cookieCsrf : undefined),
 		},

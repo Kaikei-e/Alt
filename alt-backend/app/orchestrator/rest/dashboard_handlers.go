@@ -74,6 +74,7 @@ func registerDashboardRoutes(v1 *echo.Group, container *di.ApplicationComponents
 	dashboard.GET("/job-stats", handleGetJobStats(container.DashboardMetricsUsecase))
 	dashboard.POST("/generate/recaps/3days", handleTriggerThreeDaysRecap(container.DashboardMetricsUsecase))
 	dashboard.POST("/generate/topic-cards", handleTriggerTopicCards(container.DashboardMetricsUsecase))
+	registerSovereignAdminRoutes(dashboard, container.SovereignAdminUsecase)
 }
 
 func handleGetMetrics(usecase *dashboard_usecase.DashboardMetricsUsecase) echo.HandlerFunc {

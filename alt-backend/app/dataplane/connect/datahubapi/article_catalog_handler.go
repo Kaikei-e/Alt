@@ -211,12 +211,12 @@ func (h *Handler) GetArticleByURL(ctx context.Context, req *connect.Request[data
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("url is required"))
 	}
 
-	userID, err := optionalUUID(req.Msg.GetUserId(), "user_id")
+	userID, err := requiredUUID(req.Msg.GetUserId(), "user_id")
 	if err != nil {
 		return nil, err
 	}
 
-	article, err := h.articleRead.GetByURL(ctx, req.Msg.GetUrl(), userID)
+	article, err := h.articleRead.GetByURL(ctx, req.Msg.GetUrl(), &userID)
 	if err != nil {
 		h.logger.ErrorContext(ctx, "GetArticleByURL failed", "error", err)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("failed to get article by url"))
@@ -239,12 +239,12 @@ func (h *Handler) BatchGetArticlesByURLs(ctx context.Context, req *connect.Reque
 			fmt.Errorf("urls exceeds the %d entry limit", maxLimit))
 	}
 
-	userID, err := optionalUUID(req.Msg.GetUserId(), "user_id")
+	userID, err := requiredUUID(req.Msg.GetUserId(), "user_id")
 	if err != nil {
 		return nil, err
 	}
 
-	found, err := h.articleRead.BatchGetByURLs(ctx, urls, userID)
+	found, err := h.articleRead.BatchGetByURLs(ctx, urls, &userID)
 	if err != nil {
 		h.logger.ErrorContext(ctx, "BatchGetArticlesByURLs failed", "error", err, "count", len(urls))
 		return nil, connect.NewError(connect.CodeInternal, errors.New("failed to get articles by urls"))

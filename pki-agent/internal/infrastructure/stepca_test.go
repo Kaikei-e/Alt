@@ -242,3 +242,65 @@ esac
 		t.Fatalf("svc-key.pem should not remain in TempDir, stat err=%v", statErr)
 	}
 }
+
+func TestStepCACLI_Issue_DoesNotPassTokenInArgv(t *testing.T) {
+	dir := t.TempDir()
+	argsLog := filepath.Join(dir, "step.args")
+	bin := filepath.Join(dir, "step")
+	script := `#!/usr/bin/env sh
+set -e
+printf '%s\n' "$@" >> "` + argsLog + `"
+case "$2" in
+  token)
+    echo "FAKE.OTT.TOKEN"
+    ;;
+  certificate)
+    cert_out="$4"
+    key_out="$5"
+    printf -- "-----BEGIN CERTIFICATE-----\nfake\n-----END CERTIFICATE-----\n" > "$cert_out"
+    printf -- "-----BEGIN PRIVATE KEY-----\nfake\n-----END PRIVATE KEY-----\n" > "$key_out"
+    ;;
+  *)
+    echo "unknown: $*" >&2
+    exit 1
+    ;;
+esac
+`
+	if err := os.WriteFile(bin, []byte(script), fsperm.OwnerExecFile); err != nil {
+		t.Fatal(err)
+	}
+	pw := filepath.Join(dir, "pw.txt")
+	if err := os.WriteFile(pw, []byte("hunter2"), fsperm.ReadOnlySecretFile); err != nil {
+		t.Fatal(err)
+	}
+	rootCA := filepath.Join(dir, "root.pem")
+	if err := os.WriteFile(rootCA, []byte("-----BEGIN CERTIFICATE-----\n-----END CERTIFICATE-----\n"), fsperm.ReadOnlySecretFile); err != nil {
+		t.Fatal(err)
+	}
+
+	s := &StepCACLI{
+		CAURL: "https://step-ca:9000", RootFile: rootCA,
+		Provisioner: "pki-agent-alt-backend", PasswordFile: pw,
+		StepBinary: bin,
+	}
+	cert, key, err := s.Issue(context.Background(), "alt-backend", []string{"alt-backend", "localhost"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cert) == 0 || len(key) == 0 {
+		t.Fatal("empty pem bytes")
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	logged, err := root.ReadFile("step.args")
+	if err != nil {
+		t.Fatal(err)
+	}
+	argv := string(logged)
+	if strings.Contains(argv, "--token") || strings.Contains(argv, "FAKE.OTT.TOKEN") {
+		t.Fatalf("enrollment token must not be passed in step-cli argv, got:\n%s", argv)
+	}
+}

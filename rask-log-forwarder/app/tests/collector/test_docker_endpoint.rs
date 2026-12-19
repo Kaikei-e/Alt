@@ -12,20 +12,8 @@ fn test_validate_docker_endpoint_valid_tcp() {
 }
 
 #[test]
-fn test_validate_docker_endpoint_valid_tcp_with_ip() {
-    let endpoint = "tcp://127.0.0.1:2375";
-    assert_eq!(validate_docker_endpoint(endpoint), Ok(endpoint));
-}
-
-#[test]
-fn test_validate_docker_endpoint_valid_unix() {
-    let endpoint = "unix:///var/run/docker.sock";
-    assert_eq!(validate_docker_endpoint(endpoint), Ok(endpoint));
-}
-
-#[test]
-fn test_validate_docker_endpoint_valid_http() {
-    let endpoint = "http://127.0.0.1:2375";
+fn test_validate_docker_endpoint_valid_http_proxy() {
+    let endpoint = "http://docker-socket-proxy-ro:2375";
     assert_eq!(validate_docker_endpoint(endpoint), Ok(endpoint));
 }
 
@@ -318,18 +306,32 @@ fn test_collector_and_discovery_succeed_construction_with_valid_tcp() {
 }
 
 #[test]
-fn test_collector_and_discovery_succeed_construction_with_valid_unix() {
-    let collector_result = DockerCollector::from_endpoint("unix:///var/run/docker.sock");
+fn test_validate_docker_endpoint_rejects_raw_unix_socket() {
+    let res = validate_docker_endpoint("unix:///var/run/docker.sock");
     assert!(
-        collector_result.is_ok(),
-        "DockerCollector::from_endpoint() must succeed client creation with valid unix endpoint: {:?}",
-        collector_result.err()
+        res.is_err(),
+        "raw docker unix socket must be rejected in favor of read-only socket proxy, got: {res:?}"
     );
+}
 
-    let discovery_result = ServiceDiscovery::from_endpoint("unix:///var/run/docker.sock");
-    assert!(
-        discovery_result.is_ok(),
-        "ServiceDiscovery::from_endpoint() must succeed client creation with valid unix endpoint: {:?}",
-        discovery_result.err()
-    );
+#[test]
+fn test_validate_docker_endpoint_rejects_arbitrary_plaintext_tcp() {
+    for endpoint in ["tcp://other-host:2375", "tcp://127.0.0.1:2375"] {
+        let res = validate_docker_endpoint(endpoint);
+        assert!(
+            res.is_err(),
+            "plaintext tcp endpoint '{endpoint}' not pinned to docker-socket-proxy-ro must be rejected, got: {res:?}"
+        );
+    }
+}
+
+#[test]
+fn test_validate_docker_endpoint_rejects_arbitrary_plaintext_http() {
+    for endpoint in ["http://other-host:2375", "http://127.0.0.1:2375"] {
+        let res = validate_docker_endpoint(endpoint);
+        assert!(
+            res.is_err(),
+            "plaintext http endpoint '{endpoint}' not pinned to docker-socket-proxy-ro must be rejected, got: {res:?}"
+        );
+    }
 }

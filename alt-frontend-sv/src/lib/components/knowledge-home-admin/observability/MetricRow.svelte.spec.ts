@@ -119,4 +119,34 @@ describe("MetricRow", () => {
 		});
 		await expect.element(page.getByLabelText(/Traffic —/)).toBeInTheDocument();
 	});
+
+	it("does not render the Grafana link for unsafe URL schemes", async () => {
+		const metric = makeMetric({
+			key: "http_rps",
+			unit: "req/s",
+			values: [1, 2, 3, 4],
+			grafanaUrl: "javascript:alert(1)",
+		});
+		const screen = await render(MetricRow, {
+			props: { metric, label: "Traffic" },
+		});
+		expect(screen.container.querySelector(".grafana")).toBeNull();
+		expect(screen.container.querySelector('a[href^="javascript:"]')).toBeNull();
+	});
+
+	it("renders the Grafana link for https URLs", async () => {
+		const metric = makeMetric({
+			key: "http_rps",
+			unit: "req/s",
+			values: [1, 2, 3, 4],
+			grafanaUrl: "https://grafana.example.com/d/test",
+		});
+		const screen = await render(MetricRow, {
+			props: { metric, label: "Traffic" },
+		});
+		const link = screen.container.querySelector(".grafana");
+		expect(link?.getAttribute("href")).toBe(
+			"https://grafana.example.com/d/test",
+		);
+	});
 });

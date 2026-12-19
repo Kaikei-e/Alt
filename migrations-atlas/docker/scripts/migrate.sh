@@ -144,7 +144,7 @@ migration_status() {
         --url "$DATABASE_URL" \
         --dir "file://$MIGRATION_DIR" \
         --revisions-schema "${ATLAS_REVISIONS_SCHEMA:-public}" 2>&1); then
-        echo "$status_output"
+        printf '%s\n' "$status_output" | mask_secrets
 
         if echo "$status_output" | grep -qi "connected database is not clean"; then
             baseline_existing_schema
@@ -164,7 +164,7 @@ migration_status() {
         return 1
     fi
 
-    echo "$status_output"
+    printf '%s\n' "$status_output" | mask_secrets
 }
 
 # Initialize migration tracking
