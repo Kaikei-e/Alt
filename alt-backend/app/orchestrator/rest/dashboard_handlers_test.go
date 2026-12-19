@@ -299,9 +299,7 @@ func TestDashboardRecapProxyRoutes_AdminRegistered(t *testing.T) {
 			v1 := e.Group("/v1")
 			registerDashboardRoutes(v1, &di.ApplicationComponents{}, testAuthCfg())
 
-			// Caller-supplied user_id on job-progress must never be honored; handler
-			// derives user_id from the authenticated admin JWT subject. Full
-			// captured-user_id assertion requires the new port/usecase stub added in GREEN.
+			// Caller-supplied user_id must never be honored; the handler uses the admin JWT subject.
 			req := httptest.NewRequestWithContext(t.Context(), rt.method, rt.target, nil)
 			req.Header.Set("X-Alt-Backend-Token", adminToken)
 			rec := httptest.NewRecorder()

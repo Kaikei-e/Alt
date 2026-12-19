@@ -181,8 +181,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(502, {})
 
     def forwards_recap(self):
-        # alt-backend reaches recap-worker over mTLS; this listener stands in
-        # for its :9443 and hands the call to the deps stub.
+        # Stands in for recap-worker's :9443 so alt-backend's mTLS call reaches the deps stub.
         return (
             os.environ.get("STAGING_FORWARD_RECAP") == "true"
             and self.peer() == "alt-backend"
