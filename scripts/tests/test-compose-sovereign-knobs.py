@@ -80,9 +80,7 @@ def non_test_go_sources(app_dir: pathlib.Path) -> str:
 
 
 def sovereign_env_vars(env: dict[str, str]) -> set[str]:
-    # Inspect container env keys only; host-side interpolation aliases on
-    # non-prefixed keys (such as MTLS_ALLOWED_PEERS=${KNOWLEDGE_SOVEREIGN_MTLS_ALLOWED_PEERS:-...})
-    # are resolved by Compose on the host and never read under the host key name in Go.
+    # Keys only; host interpolation aliases are resolved by Compose, not read by Go.
     return {k for k in env if k.startswith(PREFIX)}
 
 

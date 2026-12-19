@@ -58,8 +58,7 @@ func (r *certReloader) load() (*tls.Certificate, error) {
 
 	cert, err := tls.LoadX509KeyPair(r.certPath, r.keyPath)
 	if err != nil {
-		// Keep serving the last good leaf if renewal briefly exposes a partial
-		// or mismatched pair; initial startup load still fails fast.
+		// Keep serving the last good leaf across transient renewal mismatches.
 		if r.cert != nil {
 			return r.cert, nil
 		}
@@ -163,9 +162,7 @@ func LoadServerConfig(certPath, keyPath, caPath string, opts ...ServerOption) (*
 	return cfg, nil
 }
 
-// NewMTLSHTTPServer configures an HTTPS server for Connect-RPC mTLS traffic.
-// WriteTimeout stays 0 so WatchProjectorEvents server streams are not cut off;
-// IdleTimeout is bounded to 60s so HTTP/2 connection reuse follows leaf rotation.
+// NewMTLSHTTPServer keeps WriteTimeout=0 for streams and 60s IdleTimeout for leaf rotation.
 func NewMTLSHTTPServer(addr string, tlsConfig *tls.Config, handler http.Handler) *http.Server {
 	return httpserver.New(httpserver.Config{
 		Addr:              addr,

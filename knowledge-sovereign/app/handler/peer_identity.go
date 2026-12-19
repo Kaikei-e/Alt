@@ -12,9 +12,7 @@ type PeerIdentityMiddleware struct {
 	allowedPeers map[string]struct{}
 }
 
-// NewPeerIdentityMiddleware enforces an in-process CN allowlist per request in
-// addition to the TLS handshake check, and overwrites X-Alt-Peer-Identity from
-// the verified leaf certificate to block spoofed client headers.
+// NewPeerIdentityMiddleware enforces CNs and overwrites X-Alt-Peer-Identity to block spoofing.
 func NewPeerIdentityMiddleware(allowedPeers []string) *PeerIdentityMiddleware {
 	allowed := make(map[string]struct{}, len(allowedPeers))
 	for _, p := range allowedPeers {

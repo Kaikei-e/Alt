@@ -208,8 +208,7 @@ func startMTLSTestServers(t *testing.T, pki *mtlsTestPKI, allowedPeers, eventTok
 	return plainPort, mtlsPort
 }
 
-// Retry briefly only on ECONNREFUSED so the test waits for listener goroutines
-// to bind without masking TLS handshake or peer-rejection failures.
+// Retries only ECONNREFUSED so bind races never mask TLS or peer-rejection failures.
 func callGetActiveVersionWithBindRetry(
 	ctx context.Context,
 	cli sovereignv1connect.KnowledgeSovereignServiceClient,
@@ -257,8 +256,7 @@ func TestMTLSListener_RejectsDisallowedClientCertCN(t *testing.T) {
 	pki := newMTLSTestPKI(t)
 	_, mtlsPort := startMTLSTestServers(t, pki, allowedPeers, eventToken)
 
-	// Confirm the mTLS listener is reachable first so ECONNREFUSED cannot
-	// masquerade as a peer-rejection pass.
+	// Reach the listener first so ECONNREFUSED cannot pass as a peer rejection.
 	allowedCert := pki.issueClientTLS(t, "alt-backend")
 	allowedClient := newTestConnectClient(t, "https://127.0.0.1:"+mtlsPort, pki.caPEM, &allowedCert, eventToken)
 	_, err := callGetActiveVersionWithBindRetry(t.Context(), allowedClient, 300*time.Millisecond)
