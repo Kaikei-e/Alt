@@ -41,12 +41,10 @@ class TestOTLPExportWiring(unittest.TestCase):
         """rask-log-aggregator only serves HTTP :9600 and OTLP HTTP :4318; no compose file may declare :4317."""
         logging_compose = _load_compose("logging.yaml")
         agg_env = _env_map(logging_compose["services"]["rask-log-aggregator"])
-        self.assertNotIn(
-            "OTLP_GRPC_PORT",
-            agg_env,
-            "compose/logging.yaml must not declare unused OTLP_GRPC_PORT (aggregator does not listen on 4317)",
+        assert "OTLP_GRPC_PORT" not in agg_env, (
+            "compose/logging.yaml must not declare unused OTLP_GRPC_PORT (aggregator does not listen on 4317)"
         )
-        self.assertEqual(agg_env.get("OTLP_HTTP_PORT"), "4318")
+        assert agg_env.get("OTLP_HTTP_PORT") == "4318"
 
         offenders: list[str] = []
         for path in sorted(COMPOSE_DIR.glob("*.yaml")):
@@ -57,10 +55,8 @@ class TestOTLPExportWiring(unittest.TestCase):
                 for k, v in _env_map(svc).items():
                     if "4317" in v or k == "OTLP_GRPC_PORT":
                         offenders.append(f"{path.name}:{svc_name}:{k}={v}")
-        self.assertEqual(
-            offenders,
-            [],
-            f"Found dangling OTLP gRPC :4317 configuration in compose: {offenders}",
+        assert offenders == [], (
+            f"Found dangling OTLP gRPC :4317 configuration in compose: {offenders}"
         )
 
     def test_mq_hub_prod_compose_configures_otlp_endpoint_and_rask_ingest_token(self) -> None:
@@ -70,20 +66,13 @@ class TestOTLPExportWiring(unittest.TestCase):
         env = _env_map(mq_hub)
         secrets = mq_hub.get("secrets") or []
 
-        self.assertEqual(
-            env.get("OTEL_EXPORTER_OTLP_ENDPOINT"),
-            "http://rask-log-aggregator:4318",
+        assert env.get("OTEL_EXPORTER_OTLP_ENDPOINT") == "http://rask-log-aggregator:4318"
+        assert env.get("OTEL_SERVICE_NAME") == "mq-hub"
+        assert env.get("RASK_INGEST_TOKEN_FILE") == "/run/secrets/rask_ingest_token", (
+            "compose/mq.yaml must set RASK_INGEST_TOKEN_FILE for mq-hub OTLP Bearer auth"
         )
-        self.assertEqual(env.get("OTEL_SERVICE_NAME"), "mq-hub")
-        self.assertEqual(
-            env.get("RASK_INGEST_TOKEN_FILE"),
-            "/run/secrets/rask_ingest_token",
-            "compose/mq.yaml must set RASK_INGEST_TOKEN_FILE for mq-hub OTLP Bearer auth",
-        )
-        self.assertIn(
-            "rask_ingest_token",
-            secrets,
-            "compose/mq.yaml must mount rask_ingest_token secret into mq-hub",
+        assert "rask_ingest_token" in secrets, (
+            "compose/mq.yaml must mount rask_ingest_token secret into mq-hub"
         )
 
     def test_tag_generator_prod_compose_configures_otlp_and_staging_is_explicit(self) -> None:
@@ -91,15 +80,9 @@ class TestOTLPExportWiring(unittest.TestCase):
         workers_compose = _load_compose("workers.yaml")
         prod_tg = workers_compose["services"]["tag-generator"]
         prod_env = _env_map(prod_tg)
-        self.assertEqual(
-            prod_env.get("OTEL_EXPORTER_OTLP_ENDPOINT"),
-            "http://rask-log-aggregator:4318",
-        )
-        self.assertEqual(
-            prod_env.get("RASK_INGEST_TOKEN_FILE"),
-            "/run/secrets/rask_ingest_token",
-        )
-        self.assertIn("rask_ingest_token", prod_tg.get("secrets") or [])
+        assert prod_env.get("OTEL_EXPORTER_OTLP_ENDPOINT") == "http://rask-log-aggregator:4318"
+        assert prod_env.get("RASK_INGEST_TOKEN_FILE") == "/run/secrets/rask_ingest_token"
+        assert "rask_ingest_token" in (prod_tg.get("secrets") or [])
 
         staging_compose = _load_compose("compose.staging.yaml")
         staging_tg = staging_compose["services"]["tag-generator"]
@@ -110,9 +93,8 @@ class TestOTLPExportWiring(unittest.TestCase):
             bool(staging_env.get("RASK_INGEST_TOKEN_FILE"))
             and "rask_ingest_token" in staging_secrets
         )
-        self.assertTrue(
-            explicitly_disabled or has_token_wired,
-            "compose/compose.staging.yaml tag-generator must explicitly set OTEL_ENABLED=false or mount rask_ingest_token",
+        assert explicitly_disabled or has_token_wired, (
+            "compose/compose.staging.yaml tag-generator must explicitly set OTEL_ENABLED=false or mount rask_ingest_token"
         )
 
     def test_tag_generator_dockerfile_entrypoint_wires_otel_provider(self) -> None:
@@ -121,8 +103,9 @@ class TestOTLPExportWiring(unittest.TestCase):
             encoding="utf-8"
         )
         match = re.search(r'^\s*CMD\s+\["python",\s*"([^"]+)"\]', dockerfile, re.MULTILINE)
-        self.assertIsNotNone(match, "Could not locate python CMD entrypoint in Dockerfile.tag-generator")
-        assert match is not None
+        assert match is not None, (
+            "Could not locate python CMD entrypoint in Dockerfile.tag-generator"
+        )
         entrypoint_name = match.group(1)
 
         entrypoint_path = REPO_ROOT / "tag-generator" / "app" / entrypoint_name
@@ -135,15 +118,11 @@ class TestOTLPExportWiring(unittest.TestCase):
                 elif isinstance(node.func, ast.Attribute):
                     called_names.add(node.func.attr)
 
-        self.assertIn(
-            "init_otel_provider",
-            called_names,
-            f"Dockerfile.tag-generator CMD ({entrypoint_name}) never calls init_otel_provider()",
+        assert "init_otel_provider" in called_names, (
+            f"Dockerfile.tag-generator CMD ({entrypoint_name}) never calls init_otel_provider()"
         )
-        self.assertIn(
-            "setup_logging",
-            called_names,
-            f"Dockerfile.tag-generator CMD ({entrypoint_name}) never calls setup_logging(enable_otel=True)",
+        assert "setup_logging" in called_names, (
+            f"Dockerfile.tag-generator CMD ({entrypoint_name}) never calls setup_logging(enable_otel=True)"
         )
 
 
