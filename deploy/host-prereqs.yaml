@@ -458,6 +458,8 @@ env_allowlists:
     required: [alt-backend, alt-harvester]
   - key: RECAP_SUBWORKER_MTLS_ALLOWED_PEERS
     required: [recap-worker]
+  - key: RECAP_WORKER_MTLS_ALLOWED_PEERS
+    required: [alt-backend, recap-evaluator, recap-subworker, rag-orchestrator, search-indexer]
   - key: SEARCH_INDEXER_MTLS_ALLOWED_PEERS
     required: [alt-backend, rag-orchestrator, acolyte-orchestrator]
   - key: TAG_GENERATOR_MTLS_ALLOWED_PEERS
