@@ -405,7 +405,7 @@ Defines the core entities and interfaces:
     - `connect/morning_letter/handler.go`: MorningLetterService -- streaming morning letter with time-bounded article fetching from alt-backend.
 - **AltDB / DataHub Client**: `altdb/article_client.go`, `articles_by_tag_client.go`, `tag_cloud_client.go`, `recap_search_client.go` fetch data from alt-backend's article store via `altdb/datahub_client.go`, an mTLS client to alt-data-hub's `services.datahub.v1.DataHubService` ([[000954]]) — there is no plaintext route to `alt_db`.
 - **Search Client**: `search_indexer_client.go` queries `search-indexer` for candidate articles.
-- **Sovereign Client**: `sovereign_client/` emits `augur.conversation_linked.v1` into knowledge-sovereign's append-only event log when `RAG_ORCHESTRATOR_KNOWLEDGE_EVENT_EMIT=true` (see `docs/services/knowledge-sovereign.md`).
+- **Sovereign Client**: `sovereign_client/` emits `augur.conversation_linked.v1` into knowledge-sovereign's append-only event log over `:9443` mTLS (peer CN `rag-orchestrator`, no caller Bearer token) when `RAG_ORCHESTRATOR_KNOWLEDGE_EVENT_EMIT=true` (see `docs/services/knowledge-sovereign.md`).
 - **Tools**: `tools/` implements the agentic tool set the query planner can dispatch to (article lookup, tag search, tag-cloud explore, related articles, recap search, date-range filter, summarize-for-context).
 - **Eino**: `eino/` adapts `LLMClient` and the tool set to the Eino `ChatModelAgent` interface for the agentic tool-calling path.
 

@@ -401,6 +401,22 @@ retired_env:
       compose/ai.yaml pins news-creator's LLM_BACKEND in the same render that
       picks news-creator-backend's kind (compose/compose.ollama.yaml pins
       ollama), so the host value no longer reaches news-creator.
+  - id: sovereign-caller-bearer-tokens
+    keys:
+      - RECAP_KNOWLEDGE_SOVEREIGN_AUTH
+      - RECAP_KNOWLEDGE_SOVEREIGN_TOKEN_FILE
+      - SOVEREIGN_BACKEND_TOKEN_FILE
+      - SOVEREIGN_DATAHUB_TOKEN_FILE
+      - SOVEREIGN_EVENT_AUTH
+      - SOVEREIGN_EVENT_TOKEN
+      - SOVEREIGN_EVENT_TOKEN_FILE
+      - SOVEREIGN_HARVESTER_TOKEN_FILE
+      - SOVEREIGN_OPERATOR_TOKEN
+      - SOVEREIGN_OPERATOR_TOKEN_FILE
+    reason: >-
+      ADR-001089 Stage 3b retired caller-side knowledge-sovereign Bearer
+      tokens in favor of :9443 mTLS peer identity; compose no longer passes
+      these keys to callers.
 
 dead_env_values:
   - id: auth-hub-health-only-port

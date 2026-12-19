@@ -12,7 +12,6 @@ import (
 )
 
 const (
-	minSovereignEventTokenLen = 24
 	// #nosec G101 -- env var name constant, not a credential
 	backendTokenVerifyKeyFileEnv = "BACKEND_TOKEN_VERIFY_KEY_FILE"
 )
@@ -141,31 +140,6 @@ func loadRAGAPIToken(cfg *RAGConfig, readFile FileReader) error {
 		}
 		cfg.APIToken = secret
 	}
-	return nil
-}
-
-// loadSovereignSecret loads the event caller authentication token for Knowledge Sovereign from file.
-func loadSovereignSecret(cfg *SovereignConfig, readFile FileReader) error {
-	var envName string
-	switch cfg.EventTokenFile {
-	case os.Getenv("SOVEREIGN_BACKEND_TOKEN_FILE"):
-		envName = "SOVEREIGN_BACKEND_TOKEN_FILE"
-	case os.Getenv("SOVEREIGN_HARVESTER_TOKEN_FILE"):
-		envName = "SOVEREIGN_HARVESTER_TOKEN_FILE"
-	case os.Getenv("SOVEREIGN_DATAHUB_TOKEN_FILE"):
-		envName = "SOVEREIGN_DATAHUB_TOKEN_FILE"
-	default:
-		envName = "SOVEREIGN_EVENT_TOKEN_FILE"
-	}
-	content, err := readFile(cfg.EventTokenFile)
-	if err != nil {
-		return fmt.Errorf("read %s %s: %w", envName, cfg.EventTokenFile, err)
-	}
-	token := strings.TrimSpace(string(content))
-	if len(token) < minSovereignEventTokenLen {
-		return fmt.Errorf("event token from %s must be at least %d characters", envName, minSovereignEventTokenLen)
-	}
-	cfg.EventToken = token
 	return nil
 }
 

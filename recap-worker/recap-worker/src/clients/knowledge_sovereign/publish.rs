@@ -63,7 +63,7 @@ fn log_topic_snapshot_emit_error(
             cluster_id = cluster_id,
             snapshot_id = %snapshot_id,
             error = ?err,
-            "recap.topic_snapshotted.v1 emit unauthenticated/forbidden; verify sovereign event token"
+            "recap.topic_snapshotted.v1 emit unauthenticated/forbidden; verify mTLS peer identity"
         );
     } else {
         warn!(

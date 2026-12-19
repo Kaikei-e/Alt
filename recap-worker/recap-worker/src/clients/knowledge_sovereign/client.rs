@@ -65,12 +65,11 @@ pub(crate) struct ThemeVersionCreatedInput {
 pub(crate) struct KnowledgeSovereignClient {
     client: Client,
     base_url: Url,
-    token: Option<String>,
 }
 
 #[allow(dead_code)]
 impl KnowledgeSovereignClient {
-    pub(crate) fn new(base_url: impl Into<String>, token: Option<String>) -> Result<Self> {
+    pub(crate) fn new(base_url: impl Into<String>) -> Result<Self> {
         let base_url =
             Url::parse(&base_url.into()).context("invalid knowledge-sovereign base URL")?;
         let timeout = std::time::Duration::from_secs(5);
@@ -85,11 +84,7 @@ impl KnowledgeSovereignClient {
                 .build()
                 .context("failed to build knowledge-sovereign HTTP client")?
         };
-        Ok(Self {
-            client,
-            base_url,
-            token,
-        })
+        Ok(Self { client, base_url })
     }
 
     #[cfg(test)]
@@ -97,19 +92,6 @@ impl KnowledgeSovereignClient {
         Self {
             client: Client::new(),
             base_url: Url::parse(&base_url.into()).unwrap(),
-            token: None,
-        }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn new_for_test_with_token(
-        base_url: impl Into<String>,
-        token: Option<String>,
-    ) -> Self {
-        Self {
-            client: Client::new(),
-            base_url: Url::parse(&base_url.into()).unwrap(),
-            token,
         }
     }
 
@@ -266,15 +248,10 @@ impl KnowledgeSovereignClient {
             to: to.to_rfc3339(),
         };
 
-        let mut request = self
+        let response = self
             .client
             .post(url)
-            .header("Content-Type", "application/json");
-        if let Some(ref token) = self.token {
-            request = request.header("Authorization", format!("Bearer {token}"));
-        }
-
-        let response = request
+            .header("Content-Type", "application/json")
             .json(&body)
             .send()
             .await
@@ -324,16 +301,10 @@ impl KnowledgeSovereignClient {
             .join("/services.sovereign.v1.KnowledgeSovereignService/AppendKnowledgeEvent")
             .context("failed to build AppendKnowledgeEvent URL")?;
 
-        let mut request = self
+        let response = self
             .client
             .post(url)
-            .header("Content-Type", "application/json");
-
-        if let Some(ref token) = self.token {
-            request = request.header("Authorization", format!("Bearer {token}"));
-        }
-
-        let response = request
+            .header("Content-Type", "application/json")
             .json(body)
             .send()
             .await
@@ -348,7 +319,7 @@ impl KnowledgeSovereignClient {
                 error!(
                     status = %status,
                     body = %body,
-                    "AppendKnowledgeEvent unauthenticated or forbidden; check RECAP_KNOWLEDGE_SOVEREIGN_TOKEN_FILE"
+                    "AppendKnowledgeEvent unauthenticated or forbidden; check mTLS certificate and knowledge-sovereign peer allowlist"
                 );
             } else {
                 warn!(
@@ -485,18 +456,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn emits_with_authorization_header() {
-        use wiremock::matchers::{header, method, path};
+    async fn emits_without_authorization_header() {
+        use wiremock::matchers::{method, path};
         use wiremock::{Mock, MockServer, ResponseTemplate};
 
         let server = MockServer::start().await;
         Mock::given(method("POST"))
             .and(path(
                 "/services.sovereign.v1.KnowledgeSovereignService/AppendKnowledgeEvent",
-            ))
-            .and(header(
-                "Authorization",
-                "Bearer test-sovereign-token-wire-test-1234",
             ))
             .respond_with(
                 ResponseTemplate::new(200)
@@ -507,10 +474,7 @@ mod tests {
             .mount(&server)
             .await;
 
-        let client = KnowledgeSovereignClient::new_for_test_with_token(
-            server.uri(),
-            Some("test-sovereign-token-wire-test-1234".to_string()),
-        );
+        let client = KnowledgeSovereignClient::new_for_test(server.uri());
 
         let input = TopicSnapshottedInput {
             user_id: Uuid::new_v4(),
@@ -524,7 +488,10 @@ mod tests {
         };
 
         let result = client.emit_recap_topic_snapshotted(&input).await;
-        assert!(result.is_ok(), "emit with auth header should succeed");
+        assert!(result.is_ok(), "emit without auth header should succeed");
+        let requests = server.received_requests().await.unwrap();
+        assert_eq!(requests.len(), 1);
+        assert!(requests[0].headers.get("authorization").is_none());
     }
 
     #[tokio::test]
@@ -548,7 +515,7 @@ mod tests {
 
     #[tokio::test]
     async fn list_reading_sources_parses_entries_and_empty_response() {
-        use wiremock::matchers::{body_json, header, method, path};
+        use wiremock::matchers::{body_json, method, path};
         use wiremock::{Mock, MockServer, ResponseTemplate};
 
         let server = MockServer::start().await;
@@ -562,7 +529,6 @@ mod tests {
             .and(path(
                 "/services.sovereign.v1.KnowledgeSovereignService/ListReadingSourcesInWindow",
             ))
-            .and(header("Authorization", "Bearer tok"))
             .and(body_json(serde_json::json!({
                 "userId": user_id.to_string(),
                 "from": from.to_rfc3339(),
@@ -579,12 +545,13 @@ mod tests {
             .mount(&server)
             .await;
 
-        let client =
-            KnowledgeSovereignClient::new_for_test_with_token(server.uri(), Some("tok".into()));
+        let client = KnowledgeSovereignClient::new_for_test(server.uri());
         let entries = client
             .list_reading_sources_in_window(user_id, from, to)
             .await
             .expect("list should succeed");
+        let requests = server.received_requests().await.unwrap();
+        assert!(requests[0].headers.get("authorization").is_none());
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].article_id, article_id);
         assert_eq!(entries[0].first_read_at, first_read);
@@ -810,7 +777,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn sovereign_mtls_https_url_presents_client_cert_and_sends_bearer_token() {
+    async fn sovereign_mtls_https_url_presents_client_cert_without_bearer_token() {
         let pki = generate_sovereign_loopback_pki("recap-worker");
         let dir = tempfile::tempdir().expect("tempdir");
         let cert_path = dir.path().join("svc-cert.pem");
@@ -823,7 +790,6 @@ mod tests {
         let (addr, captured_auth, handle, task) =
             spawn_mock_sovereign_mtls_server(&pki, "recap-worker");
 
-        let token = "test-recap-sovereign-token-stage2-1234";
         let client = {
             let _guard = SOVEREIGN_MTLS_ENV_LOCK
                 .lock()
@@ -835,12 +801,7 @@ mod tests {
                     ("MTLS_KEY_FILE", Some(key_path.to_str().expect("utf8"))),
                     ("MTLS_CA_FILE", Some(ca_path.to_str().expect("utf8"))),
                 ],
-                || {
-                    KnowledgeSovereignClient::new(
-                        format!("https://127.0.0.1:{}", addr.port()),
-                        Some(token.to_string()),
-                    )
-                },
+                || KnowledgeSovereignClient::new(format!("https://127.0.0.1:{}", addr.port())),
             )
         }
         .expect("KnowledgeSovereignClient::new must build an mTLS client for https://");
@@ -864,10 +825,9 @@ mod tests {
             result.is_ok(),
             "https:// knowledge-sovereign call must present recap-worker leaf cert and trust MTLS_CA_FILE, got: {result:?}"
         );
-        assert_eq!(
-            captured_auth.lock().unwrap().as_deref(),
-            Some("Bearer test-recap-sovereign-token-stage2-1234"),
-            "Stage 2 must retain the recap-worker Bearer token alongside mTLS"
+        assert!(
+            captured_auth.lock().unwrap().is_none(),
+            "Stage 3b must send no Authorization Bearer header"
         );
     }
 
@@ -897,12 +857,7 @@ mod tests {
                     ("MTLS_KEY_FILE", Some(key_path.to_str().expect("utf8"))),
                     ("MTLS_CA_FILE", Some(ca_path.to_str().expect("utf8"))),
                 ],
-                || {
-                    KnowledgeSovereignClient::new(
-                        format!("https://127.0.0.1:{}", addr.port()),
-                        Some("test-recap-sovereign-token-stage2-1234".to_string()),
-                    )
-                },
+                || KnowledgeSovereignClient::new(format!("https://127.0.0.1:{}", addr.port())),
             )
         }
         .expect("client construction with valid PEM files succeeds");
@@ -968,10 +923,7 @@ mod tests {
             ),
         ] {
             let res = temp_env::with_vars(vars, || {
-                KnowledgeSovereignClient::new(
-                    "https://knowledge-sovereign:9443",
-                    Some("test-recap-sovereign-token-stage2-1234".to_string()),
-                )
+                KnowledgeSovereignClient::new("https://knowledge-sovereign:9443")
             });
             assert!(
                 res.is_err(),

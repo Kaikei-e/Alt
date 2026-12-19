@@ -62,11 +62,8 @@ type ReadingQueueConfig struct {
 // service. URL has no default: an empty value means the client stays
 // disabled (see di/knowledge_module.go logSovereignWiringState).
 type SovereignConfig struct {
-	URL            string `json:"url" env:"SOVEREIGN_URL" default:""`
-	MetricsURL     string `json:"metrics_url" env:"SOVEREIGN_METRICS_URL" default:"http://knowledge-sovereign:9501"`
-	EventToken     string `json:"-" env:"SOVEREIGN_EVENT_TOKEN"`
-	EventTokenFile string `json:"-" env:"SOVEREIGN_EVENT_TOKEN_FILE"`
-	EventAuth      string `json:"-" env:"SOVEREIGN_EVENT_AUTH" default:""`
+	URL        string `json:"url" env:"SOVEREIGN_URL" default:""`
+	MetricsURL string `json:"metrics_url" env:"SOVEREIGN_METRICS_URL" default:"http://knowledge-sovereign:9501"`
 }
 
 // MeilisearchConfig holds configuration for the Meilisearch health-check target.

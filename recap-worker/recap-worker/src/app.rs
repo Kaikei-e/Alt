@@ -509,11 +509,8 @@ fn build_themes_runner(
         .knowledge_sovereign_url()
         .ok_or_else(|| anyhow!("themes_enabled requires RECAP_KNOWLEDGE_SOVEREIGN_URL"))?;
     let knowledge_client = Arc::new(
-        crate::clients::knowledge_sovereign::KnowledgeSovereignClient::new(
-            sovereign_url,
-            config.knowledge_sovereign_token().map(str::to_string),
-        )
-        .context("failed to build knowledge-sovereign client for themes pipeline")?,
+        crate::clients::knowledge_sovereign::KnowledgeSovereignClient::new(sovereign_url)
+            .context("failed to build knowledge-sovereign client for themes pipeline")?,
     );
     let datahub_client = Arc::new(build_datahub_client(
         config,

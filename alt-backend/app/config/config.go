@@ -48,13 +48,6 @@ func NewConfig() (*Config, error) {
 		return nil, fmt.Errorf("auth-hub config: AUTH_HUB_URL must use https:// in production, got %q", config.AuthHub.URL)
 	}
 
-	// Validate sovereign event authentication configuration when sovereign is configured.
-	if config.Sovereign.URL != "" {
-		if err := validateSovereignConfig(&config.Sovereign, config.AppEnv, os.ReadFile); err != nil {
-			return nil, fmt.Errorf("sovereign config validation failed: %w", err)
-		}
-	}
-
 	// Only resolve when coordination is actually configured: cmd/datahub and
 	// cmd/notifier share this loader but have no HOST_RATE_LIMITER_REDIS_URL
 	// capability, and a binary already running the explicit local mode has
@@ -67,73 +60,6 @@ func NewConfig() (*Config, error) {
 	config.RateLimit.CoordinationRedisPassword = redisPassword
 
 	return config, nil
-}
-
-func resolveSovereignEventTokenFile(cfg *SovereignConfig) {
-	service := strings.TrimSpace(os.Getenv("OTEL_SERVICE_NAME"))
-	if service == "" {
-		service = strings.TrimSpace(os.Getenv("SERVICE_NAME"))
-	}
-
-	var specificFile string
-	switch service {
-	case "alt-backend":
-		specificFile = os.Getenv("SOVEREIGN_BACKEND_TOKEN_FILE")
-	case "alt-harvester":
-		specificFile = os.Getenv("SOVEREIGN_HARVESTER_TOKEN_FILE")
-	case "alt-data-hub", "alt-datahub":
-		specificFile = os.Getenv("SOVEREIGN_DATAHUB_TOKEN_FILE")
-	}
-
-	if specificFile != "" {
-		cfg.EventTokenFile = specificFile
-		return
-	}
-
-	// Also check if any specific file is set when service is unset or matches
-	if f := os.Getenv("SOVEREIGN_BACKEND_TOKEN_FILE"); f != "" && (service == "" || service == "alt-backend") {
-		cfg.EventTokenFile = f
-		return
-	}
-	if f := os.Getenv("SOVEREIGN_HARVESTER_TOKEN_FILE"); f != "" && (service == "" || service == "alt-harvester") {
-		cfg.EventTokenFile = f
-		return
-	}
-	if f := os.Getenv("SOVEREIGN_DATAHUB_TOKEN_FILE"); f != "" && (service == "" || service == "alt-data-hub" || service == "alt-datahub") {
-		cfg.EventTokenFile = f
-		return
-	}
-}
-
-func validateSovereignConfig(cfg *SovereignConfig, appEnv string, readFile FileReader) error {
-	if strings.EqualFold(strings.TrimSpace(cfg.EventAuth), "disabled") {
-		if appEnv == "production" {
-			return fmt.Errorf("SOVEREIGN_EVENT_AUTH=disabled is not permitted in production: knowledge-sovereign caller authentication is mandatory")
-		}
-		cfg.EventToken = ""
-		return nil
-	}
-
-	resolveSovereignEventTokenFile(cfg)
-
-	if cfg.EventTokenFile != "" {
-		if err := loadSovereignSecret(cfg, readFile); err != nil {
-			return err
-		}
-		return nil
-	}
-
-	cfg.EventToken = strings.TrimSpace(cfg.EventToken)
-	if cfg.EventToken != "" {
-		if len(cfg.EventToken) < minSovereignEventTokenLen {
-			return fmt.Errorf("SOVEREIGN_EVENT_TOKEN must be at least %d characters", minSovereignEventTokenLen)
-		}
-		return nil
-	}
-
-	return fmt.Errorf("SOVEREIGN_EVENT_TOKEN_FILE or SOVEREIGN_EVENT_TOKEN is required when SOVEREIGN_URL is set: " +
-		"sovereign event caller authentication requires a non-empty token; " +
-		"mount a non-empty secret, set SOVEREIGN_EVENT_TOKEN, or set SOVEREIGN_EVENT_AUTH=disabled")
 }
 
 // appEnvValues enumerates the environments alt-backend recognises. Anything

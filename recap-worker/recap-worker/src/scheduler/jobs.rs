@@ -871,7 +871,6 @@ mod tests {
                     "RECAP_KNOWLEDGE_SOVEREIGN_URL",
                     Some("http://localhost:19500"),
                 ),
-                ("RECAP_KNOWLEDGE_SOVEREIGN_AUTH", Some("disabled")),
                 ("RECAP_KNOWLEDGE_OWNER_USER_ID", Some(user_id_str.as_str())),
                 (
                     "RECAP_KNOWLEDGE_OWNER_TENANT_ID",

@@ -497,7 +497,6 @@ services:
       # Explicit opt-out for the *inbound* listener: this suite speaks plain
       # h2c to :9011, so no client certificate is demanded of the test client.
       - PEER_IDENTITY_MODE=disabled
-      - SOVEREIGN_EVENT_AUTH=disabled
       - RAG_API_AUTH=disabled
       # The *outbound* data-hub client is not covered by that opt-out.
       # config.loadDataHub panics on an unset or non-https DATAHUB_MTLS_URL,
@@ -897,7 +896,6 @@ services:
       # knowledge owner id pair) and the staging suite has no
       # knowledge-sovereign to emit into.
       - RECAP_KNOWLEDGE_EMIT=false
-      - RECAP_KNOWLEDGE_SOVEREIGN_AUTH=disabled
       # Explicit disable: RECAP_ADMIN_TOKEN_FILE guards /admin/jobs/retry
       # and /admin/genre-learning, and the staging suite has no
       # recap-subworker (SUBWORKER_BASE_URL points at rw-stub-subworker)
@@ -1349,8 +1347,6 @@ services:
       # ReserveKnowledgeLoopTransition handler there drives the
       # dedupe-barrier branch of the usecase.
       - SOVEREIGN_URL=http://knowledge-sovereign
-      - SOVEREIGN_EVENT_AUTH=disabled
-      - SOVEREIGN_OPERATOR_TOKEN_FILE=/run/secrets/sovereign_operator_token
       # SSRF allowlist — only stub.invalid is reachable and feed
       # registration needs to bypass the private-IP guard for it.
       - FEED_ALLOWED_HOSTS=stub.invalid
@@ -1394,7 +1390,6 @@ services:
     secrets:
       - backend_token_verify_key
       - rask_ingest_token
-      - sovereign_operator_token
       - backend_operator_token
       - redis_limiter_password
     ports:
@@ -1470,7 +1465,6 @@ services:
       # client no-ops every append while outbox-worker still marks the row
       # PROCESSED, which breaks the append-first invariant silently.
       - SOVEREIGN_URL=http://knowledge-sovereign
-      - SOVEREIGN_EVENT_AUTH=disabled
       # Same arbiter and user as alt-backend above (compose/core.yaml).
       - HOST_RATE_LIMITER_REDIS_URL=redis://limiter@redis-streams:6379/3
       - HOST_RATE_LIMITER_REDIS_PASSWORD_FILE=/run/secrets/redis_limiter_password
@@ -1600,7 +1594,6 @@ services:
       # Must match auth-hub's INTERNAL_AUTH_SECRET below.
       - INTERNAL_AUTH_SECRET=staging-fixture-internal-auth-secret-not-a-real-key
       - SOVEREIGN_URL=http://knowledge-sovereign
-      - SOVEREIGN_EVENT_AUTH=disabled
       # A disabled mq-hub client no-ops every publish while the article RPCs
       # still answer 200 (ADR-000928), so the enabled value is carried into
       # staging rather than switched off for convenience.
