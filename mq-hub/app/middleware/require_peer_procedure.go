@@ -20,8 +20,7 @@ var defaultPeerProcedures = map[string]map[string]struct{}{
 	},
 }
 
-// RequirePeerProcedure enforces least-privilege Connect-RPC procedure access
-// per verified client certificate CommonName. Must run after RequirePeerIdentity.
+// RequirePeerProcedure restricts RPCs per verified peer CN; run after RequirePeerIdentity.
 func RequirePeerProcedure(allowlist map[string]map[string]struct{}, next http.Handler) http.Handler {
 	if allowlist == nil {
 		allowlist = defaultPeerProcedures

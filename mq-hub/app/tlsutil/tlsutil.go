@@ -57,8 +57,7 @@ func (r *certReloader) load() (*tls.Certificate, error) {
 
 	cert, err := tls.LoadX509KeyPair(r.certPath, r.keyPath)
 	if err != nil {
-		// Retain the last good pair so a transient mid-rotation read cannot take
-		// down active handshakes; the initial load still fails fast.
+		// Keep the last good cert across transient mid-rotation reads; startup still fails fast.
 		if r.cert != nil {
 			return r.cert, nil
 		}
@@ -97,14 +96,12 @@ type serverOpts struct {
 	allowedPeers map[string]struct{}
 }
 
-// WithClientAuth sets tls.Config.ClientAuth. LoadServerConfig defaults to
-// tls.RequireAndVerifyClientCert so callers cannot accidentally fail open.
+// WithClientAuth overrides the fail-closed RequireAndVerifyClientCert default.
 func WithClientAuth(c tls.ClientAuthType) ServerOption {
 	return func(o *serverOpts) { o.clientAuth = c }
 }
 
-// WithAllowedPeers restricts handshakes to client certificates whose verified
-// leaf CommonName appears in names.
+// WithAllowedPeers restricts TLS handshakes to client certificates matching names.
 func WithAllowedPeers(names ...string) ServerOption {
 	return func(o *serverOpts) {
 		if o.allowedPeers == nil {
@@ -118,8 +115,7 @@ func WithAllowedPeers(names ...string) ServerOption {
 	}
 }
 
-// LoadServerConfig builds a TLS 1.3 mTLS server config with mtime-based leaf
-// hot-reloading and optional handshake-time peer CN allow-listing.
+// LoadServerConfig builds a TLS 1.3 mTLS config with mtime-based leaf reloading.
 func LoadServerConfig(certPath, keyPath, caPath string, opts ...ServerOption) (*tls.Config, error) {
 	reloader, err := newCertReloader(certPath, keyPath)
 	if err != nil {
@@ -159,9 +155,7 @@ func LoadServerConfig(certPath, keyPath, caPath string, opts ...ServerOption) (*
 	return cfg, nil
 }
 
-// NewMTLSHTTPServer wraps handler in an *http.Server with bounded timeouts.
-// IdleTimeout is kept short so HTTP/2 connection reuse does not outlive leaf
-// certificate rotation by a wide margin.
+// NewMTLSHTTPServer uses a short IdleTimeout so HTTP/2 reuse does not outlive cert rotation.
 func NewMTLSHTTPServer(addr string, tlsConfig *tls.Config, handler http.Handler) *http.Server {
 	return httpserver.New(httpserver.Config{
 		Addr:              addr,

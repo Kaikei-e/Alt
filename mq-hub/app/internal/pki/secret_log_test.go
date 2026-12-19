@@ -35,8 +35,6 @@ func assertNoPasswordFileInError(t *testing.T, err error, secrets ...string) {
 	}
 }
 
-// syncBuffer captures slog output that a test polls while the code under test
-// is still writing to it from another goroutine.
 type syncBuffer struct {
 	mu  sync.Mutex
 	buf bytes.Buffer

@@ -46,8 +46,7 @@ type Config struct {
 	// REPLY_STREAM_SWEEP_ENABLED=false to disable it as an explicit, logged
 	// choice rather than something inferred from an unset variable.
 	ReplyStreamSweepEnabled bool
-	// MTLSListen enables the :9443 mTLS Connect-RPC listener. Must be set
-	// explicitly to "true" or "false" (never inferred from an unset variable).
+	// MTLSListen enables the mTLS listener and must be set explicitly, never inferred.
 	MTLSListen bool
 	// MTLSPort is the TCP port for the mTLS Connect-RPC listener.
 	MTLSPort int
@@ -160,8 +159,7 @@ func NewConfig() (*Config, error) {
 		if err := checkReadableFile(mtlsCAFile); err != nil {
 			return nil, fmt.Errorf("MTLS_CA_FILE %s is not readable: %w", mtlsCAFile, err)
 		}
-		// When in-process enrollment is enabled, cert and key files may not
-		// exist on a fresh volume until pki.Start mints them.
+		// Fresh volumes have no cert/key files until pki.Start mints them.
 		if pkiCfg.Mode != pki.ModeEnabled {
 			if err := checkReadableFile(mtlsCertFile); err != nil {
 				return nil, fmt.Errorf("MTLS_CERT_FILE %s is not readable: %w", mtlsCertFile, err)

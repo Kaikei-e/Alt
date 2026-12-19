@@ -5,8 +5,7 @@ import (
 	"errors"
 )
 
-// LogSafeError returns a stable, non-secret identifier for ops logs.
-// It never echoes PasswordFile paths or password bytes.
+// LogSafeError maps errors to fixed log tokens without echoing secret paths or bytes.
 func LogSafeError(err error) string {
 	if err == nil {
 		return ""

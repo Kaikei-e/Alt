@@ -8,10 +8,7 @@ import (
 
 const verifiedPeerIdentityHeader = "X-Alt-Peer-Identity"
 
-// RequirePeerIdentity enforces a fail-closed peer CN allow-list per request on
-// the mTLS listener so authorization does not rely solely on handshake-time
-// VerifyConnection, and replaces any caller-supplied X-Alt-Peer-Identity header
-// with the verified client certificate CommonName.
+// RequirePeerIdentity enforces a per-request peer CN allowlist and sets X-Alt-Peer-Identity.
 func RequirePeerIdentity(allowedPeers []string, next http.Handler) http.Handler {
 	allowed := make(map[string]struct{}, len(allowedPeers))
 	for _, p := range allowedPeers {

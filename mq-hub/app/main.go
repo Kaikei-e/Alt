@@ -51,8 +51,7 @@ func run() error {
 		return fmt.Errorf("load configuration: %w", err)
 	}
 
-	// Enroll/renew leaf certificate before opening the mTLS listener so a fresh
-	// cert volume is populated before LoadServerConfig reads /certs/svc-*.pem.
+	// Must run before LoadServerConfig so fresh volumes have cert files.
 	pkiHandle, err := pki.Start(ctx, slog.Default(), "mq-hub")
 	if err != nil {
 		slog.ErrorContext(ctx, "pki enrollment failed", "error_type", pki.LogSafeError(err))
@@ -167,9 +166,7 @@ func run() error {
 	// Prometheus metrics endpoint
 	mux.Handle("/metrics", promhttp.Handler())
 
-	// Start server(s) with graceful shutdown.
-	// Bind the mTLS listener before the plaintext listener so a healthy /health
-	// response guarantees :9443 is already accepting connections.
+	// Bind mTLS before plaintext so a healthy /health guarantees mTLS is listening.
 	serverErr := make(chan error, 2)
 
 	var mtlsSrv *http.Server

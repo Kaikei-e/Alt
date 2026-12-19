@@ -19,9 +19,7 @@ type Handle struct {
 	gatherer prometheus.Gatherer
 }
 
-// Stop cancels the renewal loop, waits for Run (including in-flight Tick) to
-// return, then closes idle HTTP connections. Idempotent. After Stop returns,
-// no further cert writes occur.
+// Stop cancels renewal, waits for any in-flight Tick to finish, and closes idle transports.
 func (h *Handle) Stop() {
 	if h == nil {
 		return
@@ -39,8 +37,7 @@ func (h *Handle) Stop() {
 	})
 }
 
-// MetricsHandler serves the dedicated private PKI registry. Nil when
-// enrollment is disabled (composition root still opens :9110 and returns 503).
+// MetricsHandler returns the private PKI metrics handler, or nil when disabled.
 func (h *Handle) MetricsHandler() http.Handler {
 	if h == nil || h.gatherer == nil {
 		return nil
@@ -56,8 +53,7 @@ func (h *Handle) Gatherer() prometheus.Gatherer {
 	return h.gatherer
 }
 
-// Start loads config for serviceName, logs enabled/disabled, and either
-// returns a no-op (disabled) or fail-fast enrolls then runs the loop.
+// Start loads enrollment config, fails fast on initial enroll, and starts renewal.
 func Start(ctx context.Context, log *slog.Logger, serviceName string) (*Handle, error) {
 	cfg, err := LoadConfig(serviceName)
 	if err != nil {
@@ -69,8 +65,7 @@ func Start(ctx context.Context, log *slog.Logger, serviceName string) (*Handle, 
 	return startEnabled(ctx, log, cfg, nil)
 }
 
-// startEnabled mints onto a private Prometheus registry. PKI series must never
-// land on prometheus.DefaultRegisterer / the application mux (F-001).
+// Isolate PKI metrics on a private registry so they cannot leak onto the app mux.
 func startEnabled(ctx context.Context, log *slog.Logger, cfg *Config, issuer Issuer) (*Handle, error) {
 	reg := prometheus.NewRegistry()
 	h, err := StartWithObserver(ctx, log, cfg, issuer, NewPromObserver(cfg.Subject, reg))
@@ -83,8 +78,7 @@ func startEnabled(ctx context.Context, log *slog.Logger, cfg *Config, issuer Iss
 	return h, nil
 }
 
-// StartWith is the test seam: a non-nil issuer skips the native CA client so
-// unit tests never talk to a live CA.
+// StartWith starts enrollment using a custom Issuer for tests.
 func StartWith(ctx context.Context, log *slog.Logger, cfg *Config, issuer Issuer) (*Handle, error) {
 	return StartWithObserver(ctx, log, cfg, issuer, nopObserver{})
 }

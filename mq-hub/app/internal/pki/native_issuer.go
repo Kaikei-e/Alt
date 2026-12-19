@@ -43,15 +43,7 @@ const (
 	maxJWEHeaderBytes    = 1024
 )
 
-// NativeStepCAIssuer is the production step-ca client for in-process
-// enrollment. Official APIs used:
-//   - go.step.sm/crypto/jose — JWE unwrap of the subject-scoped JWK
-//   - github.com/smallstep/cli-utils/token/provision — short-lived single-use OTT
-//   - go.step.sm/crypto/{keyutil,pemutil,x509util} — local key + CSR
-//
-// github.com/smallstep/certificates/ca is not imported: that package compiles
-// the CA server. The HTTP contract (GET /provisioners, POST /sign + OTT,
-// POST /rekey + mTLS) is the same one the official ca.Client uses.
+// NativeStepCAIssuer mints and rekeys leaf certificates directly against step-ca.
 type NativeStepCAIssuer struct {
 	CAURL        string
 	RootFile     string
@@ -173,8 +165,7 @@ func (s *NativeStepCAIssuer) Issue(ctx context.Context, subject string, sans []s
 	return s.validateAndEncode(subject, sans, resp, key)
 }
 
-// Rekey asks step-ca to sign a new key using the still-valid leaf as client
-// authentication. Expired certificates must use Issue (OTT + /sign).
+// Rekey signs a new key using the valid leaf for mTLS; expired certs must use Issue.
 func (s *NativeStepCAIssuer) Rekey(ctx context.Context, certPEM, keyPEM []byte, subject string, sans []string) ([]byte, []byte, error) {
 	ctx, cancel := s.withOpDeadline(ctx)
 	defer cancel()
@@ -323,8 +314,7 @@ func (s *NativeStepCAIssuer) rootPool() (*x509.CertPool, error) {
 	return pool, nil
 }
 
-// CloseIdleConnections releases idle HTTP connections on the reused
-// no-client-cert transport and any rekey transports.
+// CloseIdleConnections closes idle connections on all CA HTTP transports.
 func (s *NativeStepCAIssuer) CloseIdleConnections() {
 	if s == nil {
 		return

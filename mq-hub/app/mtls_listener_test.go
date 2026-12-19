@@ -272,8 +272,6 @@ func TestMTLSListener_ServesConnectHandlers(t *testing.T) {
 		require.NoError(t, err, "mTLS listener must serve HealthCheck to allow-listed alt-backend")
 		assert.True(t, healthResp.Msg.GetHealthy())
 
-		// Respond to the TagGenerationRequested entry on miniredis so the synchronous
-		// GenerateTagsForArticle RPC completes end-to-end over the mTLS listener.
 		replyDone := make(chan struct{})
 		go func() {
 			defer close(replyDone)
@@ -343,8 +341,6 @@ func TestMTLSListener_RejectsUnlistedPeerCN(t *testing.T) {
 	pki := newTestPKI(t)
 	hub := startMQHubWithMTLS(t, pki, "alt-backend,alt-data-hub")
 
-	// Prove the mTLS listener is live for an allow-listed peer first; otherwise a
-	// connection-refused error would falsely pass the negative assertions below.
 	allowedClient := mqhubv1connect.NewMQHubServiceClient(pki.newMTLSHTTPClient(t, "alt-data-hub"), hub.mtlsURL)
 	_, err := allowedClient.HealthCheck(t.Context(), connect.NewRequest(&mqhubv1.HealthCheckRequest{}))
 	require.NoError(t, err, "mTLS listener must be reachable by an allow-listed peer before testing rejections")

@@ -30,8 +30,7 @@ func (s State) String() string {
 	}
 }
 
-// ClassifyRemaining is a pure function: identical inputs produce identical
-// outputs. renewAtFraction 0.66 means "renew when 66% of the window elapsed".
+// ClassifyRemaining classifies a certificate against renewAtFraction of its lifetime.
 func ClassifyRemaining(notBefore, notAfter, now time.Time, renewAtFraction float64) State {
 	if now.After(notAfter) || now.Equal(notAfter) {
 		return StateExpired

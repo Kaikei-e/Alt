@@ -14,9 +14,7 @@ import (
 	"time"
 )
 
-// NewOpsHandler builds the dedicated PKI ops surface: /health and /metrics.
-// The mux is explicit and never http.DefaultServeMux. A nil metrics handler
-// returns 503 on /metrics so scrape is distinguishable from "no such route".
+// NewOpsHandler serves /health and /metrics, returning 503 when metrics is nil.
 func NewOpsHandler(serviceName string, metrics http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
@@ -51,8 +49,7 @@ func NewOpsServer(addr string, h http.Handler) *http.Server {
 	})
 }
 
-// OpsListenAddr is 127.0.0.1:9110 unless OPS_LISTEN is set (compose later
-// uses :9110 so Prometheus can scrape the parent netns).
+// OpsListenAddr returns OPS_LISTEN or defaults to 127.0.0.1:9110.
 func OpsListenAddr() string {
 	if v := strings.TrimSpace(os.Getenv(opsListenEnv)); v != "" {
 		return v

@@ -23,8 +23,7 @@ func (nopObserver) OnReissued(string)                 {}
 func (nopObserver) OnRenewed(bool)                    {}
 func (nopObserver) OnRetry(int, error)                {}
 
-// Manager is the cert lifecycle state machine. It has no step-ca dependency:
-// tests inject a fake Issuer, a CertFile on a temp dir, and a fake clock.
+// Manager drives certificate enrollment, classification, and renewal.
 type Manager struct {
 	Cfg      Config
 	Issuer   Issuer
@@ -55,8 +54,7 @@ func (m *Manager) logger() *slog.Logger {
 	return slog.Default()
 }
 
-// Enroll runs Tick until the leaf is fresh or the retry budget / context is
-// exhausted. Failures are logged; they are never treated as success.
+// Enroll retries Tick until the leaf is valid or the retry budget is exhausted.
 func (m *Manager) Enroll(ctx context.Context) error {
 	attempts := m.Cfg.RetryAttempts
 	if attempts < 1 {
@@ -93,8 +91,7 @@ func (m *Manager) Enroll(ctx context.Context) error {
 	return fmt.Errorf("pki: enroll failed after %d attempts: %w", attempts, last)
 }
 
-// Tick inspects the on-disk cert and re-issues when missing, near expiry, or
-// expired. Expired certs are re-enrolled (new key), never renewed in place.
+// Tick checks the on-disk leaf, rekeying near expiry and re-enrolling expired certs.
 func (m *Manager) Tick(ctx context.Context) (State, error) {
 	if err := ctx.Err(); err != nil {
 		return StateMissing, err
@@ -191,8 +188,7 @@ func (m *Manager) rekey(ctx context.Context, r RekeyIssuer) (State, error) {
 	return state, nil
 }
 
-// Run ticks until ctx is cancelled. Tick errors are logged and retried; they
-// never look like a successful continue.
+// Run polls Tick on TickInterval until ctx is canceled.
 func (m *Manager) Run(ctx context.Context) error {
 	interval := m.Cfg.TickInterval
 	if interval <= 0 {

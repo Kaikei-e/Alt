@@ -93,8 +93,6 @@ func TestLoadConfig_DistinctSubjectsDoNotShareIdentity(t *testing.T) {
 }
 
 func TestLoadConfig_UnsetEnrollmentDisabledMigrationCompat(t *testing.T) {
-	// Image-first mixed-mode: unset PKI_ENROLLMENT stays disabled until the
-	// final compose cutover sets PKI_ENROLLMENT=enabled explicitly.
 	t.Setenv("PKI_ENROLLMENT", "placeholder")
 	if err := os.Unsetenv("PKI_ENROLLMENT"); err != nil {
 		t.Fatal(err)

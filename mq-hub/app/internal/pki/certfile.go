@@ -69,8 +69,7 @@ func removeViaRoot(path string) error {
 	return root.Remove(filepath.Base(clean))
 }
 
-// Load recovers a crashed install if needed, then returns the parsed leaf.
-// A leftover journal that is not a verified pair is never classified Fresh.
+// Load recovers any crashed install and returns the leaf; unverified journals fail closed.
 func (c *CertFile) Load(ctx context.Context) (*x509.Certificate, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -194,10 +193,7 @@ func (c *CertFile) backupCurrentKey() error {
 	return c.doRename(tmp, c.prevKeyPath())
 }
 
-// Write stages both PEMs, journals the swap, then renames key then cert.
-// A failed second rename restores the previous key. A crash between renames
-// leaves a journal so Load cannot classify the mismatched pair as Fresh.
-// tlsutil's GetCertificate keeps the last good pair when LoadX509KeyPair fails.
+// Write journals a key-then-cert swap so crashes between renames cannot pass Load.
 func (c *CertFile) Write(ctx context.Context, certPEM, keyPEM []byte) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("pki: write: %w", err)
@@ -243,8 +239,7 @@ func (c *CertFile) Write(ctx context.Context, certPEM, keyPEM []byte) error {
 	if c.afterKeyRename != nil {
 		if err := c.afterKeyRename(); err != nil {
 			if errors.Is(err, errSimulatedCrash) {
-				// Process died between renames: leave journal + mismatched pair
-				// so Load cannot classify Fresh. Reloader keeps last-good in memory.
+				// Leave the journal and mismatched pair so Load rejects the crashed swap.
 				return err
 			}
 			_ = c.restorePrevKey()

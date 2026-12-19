@@ -1,11 +1,4 @@
-// Package pki is the in-process certificate lifecycle for mq-hub.
-//
-// It is intentionally independent of the pki-agent module and of
-// alt-backend's internal/pki: no replace directive, no shared Go import.
-// The state machine, atomic writes and subject-scoped config live here and
-// are tested with a fake issuer, fake clock and a temp filesystem. Minting
-// against step-ca uses NativeStepCAIssuer (official jose + provision token
-// APIs, no step CLI) when PKI_ENROLLMENT=enabled.
+// Package pki manages mq-hub's in-process certificate lifecycle.
 package pki
 
 import (
@@ -96,14 +89,7 @@ func provisionerPasswordBasename(subject string) string {
 	return "pki-agent-" + subject + "-jwk"
 }
 
-// LoadConfig reads enrollment env vars.
-//
-// Unset PKI_ENROLLMENT (and unset PKI_ENROLLMENT_FILE) defaults to disabled.
-// That is temporary migration compatibility for image-first mixed-mode rollout
-// (sidecar still owns cert files). Final compose cutover MUST set
-// PKI_ENROLLMENT=enabled explicitly. An empty PKI_ENROLLMENT="" is garbage and
-// fails. If any KEY_FILE is set, a missing/unreadable/empty file is an error
-// (no silent fallback to env or defaults).
+// LoadConfig parses enrollment env vars, failing fast on invalid values or missing *_FILE.
 func LoadConfig(serviceName string) (*Config, error) {
 	mode, err := loadEnrollmentMode()
 	if err != nil {
@@ -204,8 +190,7 @@ func loadEnrollmentMode() (string, error) {
 	}
 	v, ok := os.LookupEnv("PKI_ENROLLMENT")
 	if !ok {
-		// Temporary image-first compatibility: sidecar still owns cert files
-		// until compose cutover sets PKI_ENROLLMENT=enabled.
+		// Unset defaults to disabled while the sidecar still owns certs during rollout.
 		return ModeDisabled, nil
 	}
 	mode := strings.ToLower(strings.TrimSpace(v))
@@ -261,8 +246,6 @@ func (c *Config) validate() error {
 	return nil
 }
 
-// getEnv reads KEY, or KEY_FILE when that is explicitly set.
-// A set KEY_FILE that is missing, unreadable, or empty is an error.
 func getEnv(key, fallback string) (string, error) {
 	if fileRef, ok := os.LookupEnv(key + "_FILE"); ok {
 		if strings.TrimSpace(fileRef) == "" {
@@ -284,14 +267,12 @@ func getEnv(key, fallback string) (string, error) {
 	return fallback, nil
 }
 
-// Issuer mints a freshly-signed leaf. Implementations MUST generate a new
-// private key on every call.
+// Issuer mints a leaf certificate and must generate a fresh private key per call.
 type Issuer interface {
 	Issue(ctx context.Context, subject string, sans []string) (certPEM, keyPEM []byte, err error)
 }
 
-// RekeyIssuer rotates a still-valid leaf via the CA rekey endpoint
-// (client-certificate auth + a new key). Expired certs must use Issue.
+// RekeyIssuer rotates a valid leaf via client-cert auth; expired certs must use Issue.
 type RekeyIssuer interface {
 	Rekey(ctx context.Context, certPEM, keyPEM []byte, subject string, sans []string) (newCertPEM, newKeyPEM []byte, err error)
 }
