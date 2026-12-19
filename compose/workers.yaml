@@ -60,6 +60,7 @@ services:
       - TOKEN_STORAGE_TYPE=file
       - TOKEN_STORAGE_PATH=/app/secrets/oauth2_token.env
       - INOREADER_REFRESH_TOKEN_FILE=/app/secrets/oauth2_token.env
+      - AUTH_TOKEN_MANAGER_URL=http://auth-token-manager:9201
       - INTERNAL_AUTH_TOKEN_FILE=/run/secrets/internal_auth_token
     secrets:
       - pp_db_password
