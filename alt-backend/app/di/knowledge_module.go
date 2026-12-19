@@ -3,6 +3,7 @@ package di
 import (
 	"alt/config"
 	"alt/orchestrator/driver/health_checker"
+	"alt/orchestrator/driver/sovereign_admin_driver"
 	"alt/orchestrator/gateway/feature_flag_gateway"
 	"alt/orchestrator/gateway/knowledge_backfill_gateway"
 	"alt/orchestrator/gateway/knowledge_metrics_gateway"
@@ -10,6 +11,7 @@ import (
 	"alt/orchestrator/gateway/reading_connections_read_gateway"
 	"alt/orchestrator/gateway/reading_curation_gateway"
 	"alt/orchestrator/gateway/reading_theme_gateway"
+	"alt/orchestrator/gateway/sovereign_admin_gateway"
 	"alt/orchestrator/gateway/trail_thumbnail_gateway"
 	"alt/orchestrator/gateway/trending_tags_gateway"
 	"alt/orchestrator/usecase/append_knowledge_event_usecase"
@@ -37,6 +39,7 @@ import (
 	"alt/orchestrator/usecase/resolve_trail_branch_usecase"
 	"alt/orchestrator/usecase/search_trail_usecase"
 	"alt/orchestrator/usecase/select_lens_usecase"
+	"alt/orchestrator/usecase/sovereign_admin_usecase"
 	"alt/orchestrator/usecase/track_home_action_usecase"
 	"alt/orchestrator/usecase/track_home_seen_usecase"
 	"alt/orchestrator/usecase/update_lens_usecase"
@@ -109,6 +112,7 @@ type KnowledgeModule struct {
 	SLOUsecase                       *knowledge_slo_usecase.Usecase
 	AuditUsecase                     *knowledge_audit_usecase.Usecase
 	MetricsUsecase                   *knowledge_metrics_usecase.Usecase
+	SovereignAdminUsecase            *sovereign_admin_usecase.SovereignAdminUsecase
 
 	// Recall / Lens usecases
 	RecallRailUsecase    *recall_rail_usecase.RecallRailUsecase
@@ -331,6 +335,15 @@ func newKnowledgeModule(infra *InfraModule, article *ArticleModule) *KnowledgeMo
 	}
 	healthChecker := health_checker.NewChecker(healthEndpoints)
 
+	// Knowledge Sovereign admin dashboard operations (:9501 HTTP + Bearer token)
+	sovereignAdminDriver := sovereign_admin_driver.NewClient(sovereignMetricsURL, cfg.Sovereign.AdminToken, nil)
+	sovereignAdminGw := sovereign_admin_gateway.NewGateway(sovereignAdminDriver)
+	sovereignAdminUC := sovereign_admin_usecase.NewSovereignAdminUsecase(sovereignAdminGw)
+	slog.Info("sovereign_admin_usecase_enabled",
+		"metrics_url", sovereignMetricsURL,
+		"auth_enabled", cfg.Sovereign.AdminToken != "",
+	)
+
 	// RecallRail, Lens, Supersede.
 	//
 	// The rail's article fallback — what a candidate looked like when
@@ -401,6 +414,7 @@ func newKnowledgeModule(infra *InfraModule, article *ArticleModule) *KnowledgeMo
 		SLOUsecase:                       sloUC,
 		AuditUsecase:                     auditUC,
 		MetricsUsecase:                   metricsUC,
+		SovereignAdminUsecase:            sovereignAdminUC,
 
 		RecallRailUsecase:    recallRailUC,
 		RecallSnoozeUsecase:  recallSnoozeUC,

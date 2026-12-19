@@ -163,7 +163,7 @@ jobs:
         # Connect handler for feeds with no backend token and expects success.
         # Naming the scope keeps that exclusion visible; reviving that package
         # is its own change, not a side effect of this one.
-        run: go test -race -tags integration ./shared/driver/alt_db/... ./test_utils/pgtest/...
+        run: go test -race -count=1 -tags integration ./shared/driver/alt_db/... ./test_utils/pgtest/...
 
       - name: Save Go race build cache
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache-go-build-race.outputs.cache-hit != 'true'

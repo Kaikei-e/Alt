@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"connectrpc.com/otelconnect"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
 	"mq-hub/config"
@@ -24,6 +25,7 @@ import (
 	"mq-hub/port"
 	"mq-hub/usecase"
 	"mq-hub/utils/logger"
+	otelutil "mq-hub/utils/otel"
 )
 
 func main() {
@@ -43,6 +45,30 @@ func run() error {
 	cfg, err := config.NewConfig()
 	if err != nil {
 		return fmt.Errorf("load configuration: %w", err)
+	}
+
+	if cfg.OTel.Enabled {
+		otelShutdown, err := otelutil.InitProvider(ctx, cfg.OTel)
+		if err != nil {
+			return fmt.Errorf("init otel provider: %w", err)
+		}
+		defer func() {
+			shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := otelShutdown(shutdownCtx); err != nil {
+				slog.WarnContext(ctx, "failed to shutdown otel provider", "error", err)
+			}
+		}()
+
+		logger.InitWithOTel(true)
+		slog.InfoContext(ctx, "otel_enabled",
+			"service", cfg.OTel.ServiceName,
+			"endpoint", cfg.OTel.OTLPEndpoint,
+		)
+	} else {
+		slog.InfoContext(ctx, "otel_disabled",
+			"reason", "OTEL_ENABLED=false",
+		)
 	}
 
 	// mq-hub only serves a plaintext listener today; middleware.PeerIdentityMiddleware
@@ -104,10 +130,14 @@ func run() error {
 	// Create HTTP mux
 	mux := http.NewServeMux()
 
-	// Register Connect-RPC handler
+	// Register Connect-RPC handler with OTel tracing outermost so logging sees span context.
+	otelInterceptor, err := otelconnect.NewInterceptor()
+	if err != nil {
+		return fmt.Errorf("create otelconnect interceptor: %w", err)
+	}
 	path, h := mqhubv1connect.NewMQHubServiceHandler(handler,
 		connect.WithReadMaxBytes(4*1024*1024),
-		connect.WithInterceptors(loggingInterceptor(), mqhub.NewAuthInterceptor(cfg.AuthToken)),
+		connect.WithInterceptors(otelInterceptor, loggingInterceptor(), mqhub.NewAuthInterceptor(cfg.AuthToken)),
 	)
 	mux.Handle(path, h)
 

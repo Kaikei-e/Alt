@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"time"
 )
 
 // RecapGenreItem represents a single recap genre from the recap-worker API.
@@ -33,10 +32,14 @@ type Client struct {
 	baseURL    string
 }
 
-// NewClient creates a new recap-worker API client.
-func NewClient(baseURL string) *Client {
+// NewClientWithHTTPClient creates a recap-worker API client using the supplied
+// HTTP client. Panics if httpClient is nil so an unwired transport fails loud.
+func NewClientWithHTTPClient(baseURL string, httpClient *http.Client) *Client {
+	if httpClient == nil {
+		panic("recap_api.NewClientWithHTTPClient: httpClient must not be nil")
+	}
 	return &Client{
-		httpClient: &http.Client{Timeout: 30 * time.Second},
+		httpClient: httpClient,
 		baseURL:    baseURL,
 	}
 }

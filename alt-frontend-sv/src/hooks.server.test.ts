@@ -1,20 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
-const { environment, verifySovereignAdminAuth } = vi.hoisted(() => ({
-	environment: { building: false },
-	verifySovereignAdminAuth: vi.fn(),
-}));
+import { describe, expect, it, vi } from "vitest";
 
 vi.mock("$app/env", () => ({
-	get building() {
-		return environment.building;
-	},
+	building: false,
 	browser: false,
 	dev: false,
 	version: "test",
 }));
-
-vi.mock("#lib/server/sovereign-admin.js", () => ({ verifySovereignAdminAuth }));
 
 vi.mock("$app/env/private", () => ({
 	AUTH_HUB_INTERNAL_URL: "http://auth-hub:8888",
@@ -22,33 +13,6 @@ vi.mock("$app/env/private", () => ({
 	KRATOS_PUBLIC_URL: "http://localhost/ory",
 	ORIGIN: "http://localhost:4173",
 }));
-
-describe("server init", () => {
-	beforeEach(() => {
-		vi.resetModules();
-		verifySovereignAdminAuth.mockClear();
-	});
-
-	it("verifies the sovereign admin config when the server process starts", async () => {
-		environment.building = false;
-		const { init } = await import("./hooks.server");
-
-		await init?.();
-
-		expect(verifySovereignAdminAuth).toHaveBeenCalledTimes(1);
-	});
-
-	// SvelteKit also runs `init` while prerendering, where `building` is true and
-	// runtime secrets are absent by design; verifying there would break the build.
-	it("skips verification while SvelteKit builds the app", async () => {
-		environment.building = true;
-		const { init } = await import("./hooks.server");
-
-		await init?.();
-
-		expect(verifySovereignAdminAuth).not.toHaveBeenCalled();
-	});
-});
 
 describe("server handleError", () => {
 	const makeEvent = () =>

@@ -396,12 +396,21 @@ func NewApplicationComponents(cfg *config.Config, pool *pgxpool.Pool, log *slog.
 
 	// Morning letter fetcher for chat grounding (recap-worker REST).
 	// The URL is resolved in config.Load() (RECAP_WORKER_URL, default
-	// http://recap-worker:9005) — DI does not re-derive a fallback, so a
+	// https://recap-worker:9443) — DI does not re-derive a fallback, so a
 	// misconfigured URL is visible in this startup log rather than hidden
 	// behind a hardcoded default (CLAUDE.md rule 8/9).
 	recapWorkerURL := cfg.Backend.RecapWorkerURL
+	recapWorkerHTTP, err := httpclient.NewPeerMTLSClient(httpclient.PeerMTLSConfig{
+		CertFile: cfg.DataHub.CertFile,
+		KeyFile:  cfg.DataHub.KeyFile,
+		CAFile:   cfg.DataHub.CAFile,
+	}, 10*time.Second)
+	if err != nil {
+		log.Error("recap_worker_mtls_client_init_failed", slog.String("error", err.Error()))
+		panic(fmt.Errorf("recap-worker mTLS client: %w", err))
+	}
 	log.Info("recap-worker letter fetcher configured", "url", recapWorkerURL)
-	letterFetcher := recap_worker.NewClient(recapWorkerURL, httpclient.NewPooledClient(10*time.Second))
+	letterFetcher := recap_worker.NewClient(recapWorkerURL, recapWorkerHTTP)
 
 	// Factories for hyper-boost
 	embedderFactory := NewEmbedderFactory(cfg.Embedder, log)

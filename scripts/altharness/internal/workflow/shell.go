@@ -104,6 +104,48 @@ func findDirectSelfTestInvocations(runBody string) []string {
 	return found
 }
 
+func findGoTestWithoutCount1(runBody string) []string {
+	normalized := strings.ReplaceAll(runBody, "\\\n", " ")
+	var missing []string
+	seen := map[string]struct{}{}
+	for _, seg := range extractShellSegments(normalized) {
+		if !isGoTestWithoutCount1(seg) {
+			continue
+		}
+		cmd := strings.Join(seg, " ")
+		if _, ok := seen[cmd]; ok {
+			continue
+		}
+		seen[cmd] = struct{}{}
+		missing = append(missing, cmd)
+	}
+	return missing
+}
+
+func isGoTestWithoutCount1(tokens []string) bool {
+	core := stripShellPrefixes(tokens)
+	if len(core) == 0 || path.Base(core[0]) != "go" {
+		return false
+	}
+	sub, rest, ok := firstPositional(core[1:], map[string]struct{}{"-C": {}})
+	if !ok || sub != "test" {
+		return false
+	}
+	for i := 0; i < len(rest); i++ {
+		arg := rest[i]
+		if arg == "--" {
+			break
+		}
+		if arg == "-count=1" || arg == "--count=1" {
+			return false
+		}
+		if (arg == "-count" || arg == "--count") && i+1 < len(rest) && rest[i+1] == "1" {
+			return false
+		}
+	}
+	return true
+}
+
 func isSelfTestFile(target string) bool {
 	return selfTestRE.MatchString(path.Base(target))
 }
