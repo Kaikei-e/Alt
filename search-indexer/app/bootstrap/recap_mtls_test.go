@@ -132,6 +132,7 @@ func TestRun_RecapWorkerClientPresentsMTLSCertificate(t *testing.T) {
 
 	meiliSrv := newFakeMeilisearchForRecapWiring(t, false, nil, nil)
 	setRecapBootstrapEnv(t, meiliSrv.URL, recapSrv.URL)
+	t.Setenv("BACKEND_API_MTLS_URL", recapSrv.URL)
 	t.Setenv("MTLS_ENFORCE", "true")
 	t.Setenv("MTLS_CERT_FILE", certPath)
 	t.Setenv("MTLS_KEY_FILE", keyPath)
