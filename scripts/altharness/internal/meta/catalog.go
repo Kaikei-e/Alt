@@ -15,6 +15,7 @@ import (
 
 	"alt/scripts/altharness/internal/canary"
 	"alt/scripts/altharness/internal/codegen"
+	"alt/scripts/altharness/internal/commentcheck"
 	"alt/scripts/altharness/internal/corpus"
 	"alt/scripts/altharness/internal/generated"
 	"alt/scripts/altharness/internal/hygiene"
@@ -140,6 +141,7 @@ func repoSteps(repo, base string) ([]Step, error) {
 		inProc("python-pki-sync", "pki:--check:"+repo, true, pki.Run, "--check", "--repo-root", repo),
 		inProc("python-version-parity", "pyver:"+repo, true, pyver.Run, "--repo-root", repo),
 		inProc("generated-code-governance", "generated:"+repo+":"+base, true, generated.Run, "--repo-root", repo, "--base", base),
+		inProc("comment-check", "comment-check:"+repo+":"+base, true, commentcheck.Run, "--repo-root", repo, "--base", base),
 		inProc("worktree-hygiene", "hygiene:"+repo, true, hygiene.Run, "--repo-root", repo),
 	)
 	return steps, nil

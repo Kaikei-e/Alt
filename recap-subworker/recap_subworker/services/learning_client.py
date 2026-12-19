@@ -107,7 +107,7 @@ class LearningClient:
         if self._mtls_reloader is not None:
             self._mtls_reloader.maybe_reload()
 
-        # base_url is already a complete URL (e.g., http://recap-worker:9005/admin/genre-learning)
+        # base_url is already a complete URL (e.g., https://recap-worker:9443/admin/genre-learning)
         endpoint = self.base_url
         logger.debug(
             "sending POST request",

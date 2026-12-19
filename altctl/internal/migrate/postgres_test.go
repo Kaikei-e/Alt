@@ -130,6 +130,11 @@ func TestPostgresBackuper_ContainerName(t *testing.T) {
 			VolumeSpec{Name: "pre_processor_db_data", Service: "pre-processor-db"},
 			"pre-processor-db",
 		},
+		{
+			// compose/acolyte.yaml sets container_name: acolyte-db explicitly.
+			VolumeSpec{Name: "acolyte_db_data", Service: "acolyte-db"},
+			"acolyte-db",
+		},
 	}
 
 	for _, tt := range tests {

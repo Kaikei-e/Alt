@@ -243,6 +243,8 @@ func (p *PostgresBackuper) containerName(spec VolumeSpec) string {
 		return p.projectName + "-knowledge-sovereign-db-1"
 	case "pre-processor-db":
 		return "pre-processor-db"
+	case "acolyte-db":
+		return "acolyte-db"
 	default:
 		return p.projectName + "-" + spec.Service
 	}

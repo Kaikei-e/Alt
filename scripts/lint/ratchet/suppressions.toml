@@ -69,7 +69,7 @@ rust_allow = 1
 
 [targets."pre-processor-sidecar/app"]
 go_nolint = 1
-go_nosec = 4
+go_nosec = 3
 
 [targets."pre-processor/app"]
 go_nolint = 1
@@ -101,7 +101,7 @@ rust_allow = 360
 python_noqa = 3
 
 [targets.scripts]
-python_noqa = 221
+python_noqa = 220
 
 [targets."search-indexer/app"]
 go_nolint = 1

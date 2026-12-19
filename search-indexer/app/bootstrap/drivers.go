@@ -45,6 +45,29 @@ func buildBackendHTTPClient() (*http.Client, error) {
 	}, nil
 }
 
+// buildRecapWorkerHTTPClient returns the *http.Client used for outbound REST
+// calls to recap-worker. recap-worker serves its business routes exclusively
+// behind mTLS :9443, so missing mTLS material fails startup instead of falling
+// back to plaintext.
+func buildRecapWorkerHTTPClient() (*http.Client, error) {
+	tlsCfg, err := tlsutil.LoadClientConfig(
+		os.Getenv("MTLS_CERT_FILE"),
+		os.Getenv("MTLS_KEY_FILE"),
+		os.Getenv("MTLS_CA_FILE"),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("recap-worker mTLS client (fail-closed): %w", err)
+	}
+	return &http.Client{
+		Timeout: 30 * time.Second,
+		Transport: &http.Transport{
+			TLSClientConfig:     tlsCfg,
+			IdleConnTimeout:     30 * time.Second,
+			MaxIdleConnsPerHost: 10,
+		},
+	}, nil
+}
+
 // initArticleDriver creates the backend API article driver.
 func initArticleDriver(cfg *config.Config) (gateway.ArticleDriver, error) {
 	httpClient, err := buildBackendHTTPClient()

@@ -791,7 +791,7 @@ mod tests {
 
         let docker_host = mock_server.uri();
         let enabled_for_lookup = Arc::clone(&docker_host_enabled);
-        let collector = LogCollector::new_with_env(
+        let collector = LogCollector::new_with_env_for_test(
             CollectorConfig {
                 auto_discover: false,
                 target_service: Some("alt-backend".to_string()),
@@ -803,7 +803,7 @@ mod tests {
                     .then(|| docker_host.clone())
             }),
         )
-        .expect("LogCollector::new_with_env should succeed with mock DOCKER_HOST");
+        .expect("LogCollector::new_with_env_for_test should succeed with mock DOCKER_HOST");
 
         let aggregate_endpoint = format!("{}/v1/aggregate", mock_server.uri());
         let storage_dir = tempfile::tempdir().unwrap();

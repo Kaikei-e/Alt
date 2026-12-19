@@ -58,3 +58,13 @@ class TestSettingsRecapDbDsn:
 
         with pytest.raises(ValidationError, match="RECAP_DB_DSN"):
             Settings(_env_file=None)
+
+
+class TestSettingsRecapWorkerURL:
+    def test_recap_worker_url_defaults_to_mtls(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.delenv("RECAP_WORKER_URL", raising=False)
+        monkeypatch.setenv("RECAP_DB_DSN", "postgres://test:test@localhost:5432/test")
+
+        settings = Settings(_env_file=None)
+
+        assert settings.recap_worker_url == "https://recap-worker:9443"

@@ -14,6 +14,7 @@ type Identity struct {
 	Role      string
 	SessionID string
 	CreatedAt time.Time
+	ExpiresAt time.Time
 }
 
 // CachedSession holds session data stored in the cache. The cache is keyed on
@@ -27,4 +28,5 @@ type CachedSession struct {
 	Role      string
 	SessionID string
 	CreatedAt time.Time
+	ExpiresAt time.Time
 }
