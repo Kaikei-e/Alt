@@ -27,7 +27,7 @@ import (
 func TestBuildServerConfig_WiresBFFConfigFromAppConfig(t *testing.T) {
 	cfg := config.NewConfig()
 
-	serverCfg := buildServerConfig(cfg, "http://alt-backend:9101", "http://alt-backend:9102", "", nil, testPublicKey, "")
+	serverCfg := buildServerConfig(cfg, "http://alt-backend:9101", "http://alt-backend:9102", "", nil, nil, testPublicKey, "")
 
 	assert.True(t, serverCfg.BFFConfig.EnableCache, "cfg.EnableCache must reach serverCfg.BFFConfig")
 	assert.True(t, serverCfg.BFFConfig.EnableCircuitBreaker, "cfg.EnableCircuitBreaker must reach serverCfg.BFFConfig")
@@ -43,6 +43,24 @@ func TestBuildServerConfig_WiresBFFConfigFromAppConfig(t *testing.T) {
 	assert.Equal(t, cfg.DedupWindow, serverCfg.BFFConfig.DedupWindow)
 }
 
+func TestBuildServerConfig_WiresAcolyteTransport(t *testing.T) {
+	cfg := config.NewConfig()
+	acolyteTr := &http.Transport{}
+
+	serverCfg := buildServerConfig(
+		cfg,
+		"http://alt-backend:9101",
+		"http://alt-backend:9102",
+		"https://acolyte-orchestrator:9443",
+		nil,
+		acolyteTr,
+		testPublicKey,
+		"",
+	)
+
+	assert.Same(t, acolyteTr, serverCfg.AcolyteTransport)
+}
+
 // TestBuildServerConfig_ResultingServer_UsesBFFHandler proves the wiring gap
 // end-to-end: a server built from buildServerConfig's output must serve
 // /v1/bff/stats with populated cache/circuit_breaker stats (proof that
@@ -52,7 +70,7 @@ func TestBuildServerConfig_WiresBFFConfigFromAppConfig(t *testing.T) {
 func TestBuildServerConfig_ResultingServer_UsesBFFHandler(t *testing.T) {
 	cfg := config.NewConfig()
 
-	serverCfg := buildServerConfig(cfg, "http://127.0.0.1:1", "http://127.0.0.1:1", "", nil, testPublicKey, "")
+	serverCfg := buildServerConfig(cfg, "http://127.0.0.1:1", "http://127.0.0.1:1", "", nil, nil, testPublicKey, "")
 	handler := server.NewServerWithTransport(serverCfg, nil, http.DefaultTransport)
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/bff/stats", nil)

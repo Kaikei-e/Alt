@@ -44,6 +44,7 @@ type Config struct {
 	TTSConnectURL      string
 	TTSTransport       http.RoundTripper
 	AcolyteConnectURL  string
+	AcolyteTransport   http.RoundTripper
 	// BackendOperatorToken is the bearer token sent to alt-backend's internal listener (:9102)
 	BackendOperatorToken string
 
@@ -82,10 +83,6 @@ func NewServerWithTransports(
 		cfg.StreamingTimeout,
 		connectTransport,
 	)
-	// Shadow the original parameter name so downstream constructors that
-	// previously read `transport` continue to work for Connect-RPC callers.
-	transport := connectTransport
-	_ = transport
 
 	// Determine which handler to use based on BFF features
 	var mainHandler http.Handler
@@ -321,29 +318,14 @@ func NewServerWithTransports(
 		mux.Handle("/alt.admin_monitor.v1.AdminMonitorService/", adminMonitorProxy)
 	}
 
-	// Acolyte orchestrator routing (Connect protocol, HTTP/1.1)
+	// Acolyte orchestrator routing (Connect protocol, dedicated HTTP/1.1 mTLS).
 	// Uses streaming timeout since report generation can be long-running.
 	if cfg.AcolyteConnectURL != "" {
-		acolyteTransport := transport
-		if acolyteTransport != nil && strings.HasPrefix(cfg.AcolyteConnectURL, "http://") {
-			// An mTLS transport was provisioned for east-west calls (mTLS
-			// enforcement is on), yet the acolyte URL is plaintext http://, so
-			// the client falls back to the plaintext DefaultTransport. Never let
-			// that downgrade happen silently: an operator who turned enforcement
-			// on almost certainly meant this hop encrypted too. Surface it loudly
-			// (CLAUDE.md Rule 8 — no silent fallback) so a forgotten
-			// ACOLYTE_CONNECT_MTLS_URL is visible at startup instead of leaking
-			// acolyte traffic onto plaintext unnoticed.
-			if logger != nil {
-				logger.Warn("acolyte_transport_downgraded_to_plaintext",
-					"acolyte_url", cfg.AcolyteConnectURL,
-					"reason", "mTLS transport is active but ACOLYTE_CONNECT_URL is http://; set ACOLYTE_CONNECT_MTLS_URL=https://acolyte-orchestrator:9443 to keep this hop encrypted",
-				)
-			}
-			acolyteTransport = http.DefaultTransport
-		} else if acolyteTransport == nil {
-			// No mTLS transport supplied (enforcement off): plaintext is the
-			// intended dev path, not a downgrade.
+		if strings.HasPrefix(cfg.AcolyteConnectURL, "https://") && cfg.AcolyteTransport == nil {
+			panic("server: AcolyteTransport is required when AcolyteConnectURL is https://")
+		}
+		acolyteTransport := cfg.AcolyteTransport
+		if acolyteTransport == nil {
 			acolyteTransport = http.DefaultTransport
 		}
 		acolyteClient := client.NewBackendClientWithTransport(
@@ -361,8 +343,6 @@ func NewServerWithTransports(
 			cfg.StreamingTimeout,
 			cfg.StreamingTimeout,
 		)
-		// Acolyte is reached over plaintext :8090 with MTLS_ENFORCE off; identity is
-		// the forwarded signed X-Alt-Backend-Token verified by acolyte.
 		mux.Handle("/alt.acolyte.v1.AcolyteService/", acolyteProxy)
 	}
 
