@@ -1,7 +1,3 @@
-//! Pins ADR-001092: every recap-worker Pact consumer test that invokes
-//! `services.datahub.v1.DataHubService` must declare provider `"alt-data-hub"`,
-//! never `"alt-backend"`.
-
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};

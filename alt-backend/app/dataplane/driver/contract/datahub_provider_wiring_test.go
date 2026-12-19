@@ -18,12 +18,6 @@ type dataHubVerification struct {
 	stateStrings map[string]bool
 }
 
-// TestAltDataHubProviderVerificationCoversMigratedConsumers pins ADR-001092:
-// scripts/pact-check.sh selects alt-data-hub provider tests with `-run DataHubContract`,
-// so every DataHubService consumer — including the four migrated from alt-backend
-// (pre-processor, recap-worker, search-indexer, tag-generator) — must be verified
-// by a TestVerify*DataHubContract function naming provider "alt-data-hub" and its
-// `<consumer>-alt-data-hub.json` pact file.
 func TestAltDataHubProviderVerificationCoversMigratedConsumers(t *testing.T) {
 	files, err := filepath.Glob("*_test.go")
 	if err != nil {

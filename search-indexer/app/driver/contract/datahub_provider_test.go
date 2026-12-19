@@ -8,9 +8,6 @@ import (
 	"testing"
 )
 
-// TestDataHubConsumerDeclaresAltDataHubProvider pins ADR-001092:
-// search-indexer's DataHubService consumer pact must declare Provider
-// "alt-data-hub", not "alt-backend".
 func TestDataHubConsumerDeclaresAltDataHubProvider(t *testing.T) {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, "datahub_consumer_test.go", nil, 0)
