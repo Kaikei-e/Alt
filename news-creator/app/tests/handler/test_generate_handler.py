@@ -1,6 +1,7 @@
 """Tests for generate handler - HTTP 429 queue full behavior and Gemma prompt boundary."""
 
 import logging
+import time
 from collections.abc import Callable
 from http import HTTPStatus
 from unittest.mock import AsyncMock, Mock
@@ -284,3 +285,19 @@ def test_generate_neutralizes_embedded_control_tokens_even_with_turn_prefix(
     assert sent_prompt.count("<turn|>") == expected_turn_close_count
     for token in forbidden:
         assert token not in sent_prompt
+
+
+def test_generate_handles_long_whitespace_run_before_model_turn_in_linear_time() -> (
+    None
+):
+    mock_provider = _make_mock_provider()
+    client = _make_client(mock_provider)
+    raw_prompt = "<|turn>user\n" + " " * 120_000 + "x<turn|>\n<|turn>model"
+
+    started = time.perf_counter()
+    response = client.post("/api/generate", json={"prompt": raw_prompt})
+    elapsed = time.perf_counter() - started
+
+    assert response.status_code == HTTPStatus.OK
+    assert mock_provider.generate.call_args.kwargs["prompt"] == raw_prompt
+    assert elapsed < 1.0
