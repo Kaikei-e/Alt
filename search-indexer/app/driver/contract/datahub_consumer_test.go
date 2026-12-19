@@ -18,23 +18,11 @@ import (
 	"search-indexer/gen/proto/services/datahub/v1/datahubv1connect"
 )
 
-// newDataHubPact opens the pact search-indexer holds against the alt_db owner.
-//
-// The Provider name stays "alt-backend" even though the RPCs moved to
-// services.datahub.v1.DataHubService (ADR-000955). The pact identity
-// is the Broker participant, not the proto package: alt-data-hub is built from
-// the alt-backend module and its verification job publishes under
-// "alt-backend", reading pacts/search-indexer-alt-backend.json. Renaming the
-// participant here would orphan this pact — the provider would verify a file
-// that no consumer writes any more, which is exactly the silent green a CDC
-// suite exists to prevent. The provider stub already mounts every internal
-// procedure under both the legacy and the DataHubService path, so the path
-// flip below is verified against the same participant.
 func newDataHubPact(t *testing.T) *consumer.V3HTTPMockProvider {
 	t.Helper()
 	mockProvider, err := consumer.NewV3Pact(consumer.MockHTTPProviderConfig{
 		Consumer: "search-indexer",
-		Provider: "alt-backend",
+		Provider: "alt-data-hub",
 		PactDir:  pactDir,
 	})
 	require.NoError(t, err)
