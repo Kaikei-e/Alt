@@ -455,9 +455,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         stack.push_async_callback(tag_service.cleanup)
         logger.info("API service initialized")
 
-        # Cert lifecycle must finish (or explicitly disable) before :9443
-        # consumes the leaf. Disabled is the dual-run default until compose
-        # cutover sets PKI_ENROLLMENT=enabled.
+        # Enrollment must finish before the :9443 TLS listener reads the leaf cert.
         pki_handle = await start_enrollment("tag-generator")
         if pki_handle is not None:
             await stack.enter_async_context(aclosing(pki_handle))

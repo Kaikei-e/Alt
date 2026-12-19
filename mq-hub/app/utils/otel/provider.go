@@ -43,8 +43,7 @@ type Config struct {
 // ShutdownFunc flushes and shuts down initialized OpenTelemetry providers.
 type ShutdownFunc func(context.Context) error
 
-// ParseOTelEnabled strictly parses OTEL_ENABLED. Empty defaults to true;
-// only explicit "true" or "false" (case-insensitive) are accepted.
+// ParseOTelEnabled parses OTEL_ENABLED, defaulting empty to true and rejecting other values.
 func ParseOTelEnabled(raw string) (bool, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
@@ -68,8 +67,7 @@ func ValidateEndpoint(endpoint string) error {
 	return nil
 }
 
-// ValidateIngestToken verifies that the Bearer token uses RFC 6750 b64token characters.
-// Never echoes the token value in errors.
+// ValidateIngestToken checks RFC 6750 b64token syntax without echoing the token in errors.
 func ValidateIngestToken(token string) error {
 	if token == "" || !tokenRegex.MatchString(token) {
 		return fmt.Errorf("invalid RASK_INGEST_TOKEN format")
@@ -77,8 +75,7 @@ func ValidateIngestToken(token string) error {
 	return nil
 }
 
-// ResolveRaskIngestToken resolves the Bearer token for authenticating OTLP telemetry
-// export to rask-log-aggregator from RASK_INGEST_TOKEN or RASK_INGEST_TOKEN_FILE.
+// ResolveRaskIngestToken loads the OTLP ingest token from env or file.
 func ResolveRaskIngestToken() (string, error) {
 	if token := strings.TrimSpace(os.Getenv("RASK_INGEST_TOKEN")); token != "" {
 		if err := ValidateIngestToken(token); err != nil {
@@ -137,8 +134,7 @@ func ConfigFromEnv() (Config, error) {
 	return cfg, nil
 }
 
-// InitProvider initializes OpenTelemetry trace and log providers exporting over OTLP HTTP.
-// Metrics stay on Prometheus /metrics because rask-log-aggregator does not serve /v1/metrics.
+// InitProvider configures OTLP traces and logs; metrics stay on /metrics (no /v1/metrics).
 func InitProvider(ctx context.Context, cfg Config) (ShutdownFunc, error) {
 	if !cfg.Enabled {
 		return func(context.Context) error { return nil }, nil

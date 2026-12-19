@@ -14,8 +14,7 @@ type MultiHandler struct {
 	handlers []slog.Handler
 }
 
-// NewMultiHandler creates a handler that writes trace-annotated JSON to stdout
-// and exports structured logs through the global OpenTelemetry LoggerProvider.
+// NewMultiHandler fans out trace-annotated JSON to stdout and the global OTel LoggerProvider.
 func NewMultiHandler(level slog.Level, serviceName string) *MultiHandler {
 	jsonHandler := slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
 		Level:     level,
