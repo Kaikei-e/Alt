@@ -11,9 +11,15 @@ export const GET: RequestHandler = async ({ locals }) => {
 	if (getUserRole(locals.user) !== "admin") {
 		return Response.json({ error: "Admin access required." }, { status: 403 });
 	}
+	if (!locals.backendToken) {
+		return Response.json(
+			{ error: "Authentication required." },
+			{ status: 401 },
+		);
+	}
 
 	try {
-		const snapshot = await fetchSovereignAdminSnapshot();
+		const snapshot = await fetchSovereignAdminSnapshot(locals.backendToken);
 		return Response.json(snapshot, {
 			headers: { "Cache-Control": "no-store" },
 		});
@@ -42,6 +48,13 @@ export const POST: RequestHandler = async ({ locals, request, cookies }) => {
 		return Response.json({ error: "CSRF validation failed" }, { status: 403 });
 	}
 
+	if (!locals.backendToken) {
+		return Response.json(
+			{ error: "Authentication required." },
+			{ status: 401 },
+		);
+	}
+
 	let body: unknown;
 	try {
 		body = await request.json();
@@ -56,7 +69,7 @@ export const POST: RequestHandler = async ({ locals, request, cookies }) => {
 			"action" in body &&
 			body.action === "create_snapshot"
 		) {
-			const snapshot = await createSovereignSnapshot();
+			const snapshot = await createSovereignSnapshot(locals.backendToken);
 			return Response.json(
 				{ ok: true, snapshot },
 				{ headers: { "Cache-Control": "no-store" } },
@@ -71,7 +84,10 @@ export const POST: RequestHandler = async ({ locals, request, cookies }) => {
 			"dry_run" in body &&
 			typeof body.dry_run === "boolean"
 		) {
-			const result = await runSovereignRetention(body.dry_run);
+			const result = await runSovereignRetention(
+				body.dry_run,
+				locals.backendToken,
+			);
 			return Response.json(
 				{ ok: true, result },
 				{ headers: { "Cache-Control": "no-store" } },

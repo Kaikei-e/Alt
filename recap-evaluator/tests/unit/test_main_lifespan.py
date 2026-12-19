@@ -78,6 +78,26 @@ async def test_lifespan_refuses_https_news_creator_without_client_cert(
     assert lifespan_env == []
 
 
+async def test_lifespan_refuses_default_recap_worker_url_without_client_cert(
+    lifespan_env: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("RECAP_WORKER_URL", raising=False)
+    cfg = Settings(
+        _env_file=None,
+        recap_db_dsn="postgres://test:test@localhost:5432/test",
+        ollama_url="http://localhost:11434",
+        enable_scheduler=False,
+    )
+    app = main.create_app(settings=cfg)
+
+    with pytest.raises(RuntimeError, match="RECAP_WORKER_URL"):
+        async with app.router.lifespan_context(app):
+            pass
+
+    assert lifespan_env == []
+
+
 def _auth_events(logs: list[dict]) -> list[tuple[str, str]]:
     return [
         (entry["event"], entry["log_level"])

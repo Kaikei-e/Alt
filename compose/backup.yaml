@@ -36,6 +36,9 @@ services:
       - recap_db_password
       - rag_db_password
       - pact_db_password
+      - sovereign_db_password
+      - pp_db_password
+      - acolyte_db_password
       - clickhouse_password
       - meili_master_key
 
@@ -88,6 +91,9 @@ services:
       - prometheus_data:/data/prometheus_data:ro
       - grafana_data:/data/grafana_data:ro
       - pact_db_data:/data/pact_db_data:ro
+      - knowledge-sovereign-db-data:/data/knowledge-sovereign-db-data:ro
+      - pre_processor_db_data:/data/pre_processor_db_data:ro
+      - acolyte_db_data:/data/acolyte_db_data:ro
       # Backup scripts
       - ../scripts/backup:/scripts:ro
     networks:

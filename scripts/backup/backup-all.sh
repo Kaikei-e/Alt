@@ -205,9 +205,12 @@ backup_postgres() {
     local databases=(
         "alt-db:${ALT_DB_HOST:-alt-db}:${default_alt_user}:${ALT_DB_NAME:-alt}:${alt_pwd_file}:true"
         "kratos-db:${KRATOS_DB_HOST:-kratos-db}:${KRATOS_DB_USER:-kratos_user}:${KRATOS_DB_NAME:-kratos}:${KRATOS_DB_PASSWORD_FILE:-/run/secrets/kratos_db_password}:true"
+        "knowledge-sovereign-db:${SOVEREIGN_DB_HOST:-knowledge-sovereign-db}:${SOVEREIGN_DB_USER:-sovereign}:${SOVEREIGN_DB_NAME:-knowledge_sovereign}:${SOVEREIGN_DB_PASSWORD_FILE:-/run/secrets/sovereign_db_password}:true"
+        "pre-processor-db:${PP_DB_HOST:-pre-processor-db}:${PP_DB_USER:-pp_user}:${PP_DB_NAME:-pre_processor}:${PP_DB_PASSWORD_FILE:-/run/secrets/pp_db_password}:true"
         "recap-db:${RECAP_DB_HOST:-recap-db}:${RECAP_DB_USER:-recap_user}:${RECAP_DB_NAME:-recap}:${RECAP_DB_PASSWORD_FILE:-/run/secrets/recap_db_password}:${BACKUP_RECAP_DB:-auto}"
         "rag-db:${RAG_DB_HOST:-rag-db}:${RAG_DB_USER:-rag_user}:${RAG_DB_NAME:-rag_db}:${RAG_DB_PASSWORD_FILE:-/run/secrets/rag_db_password}:${BACKUP_RAG_DB:-auto}"
         "pact-db:${PACT_DB_HOST:-pact-db}:${PACT_DB_USER:-pact}:${PACT_DB_NAME:-pact}:${PACT_DB_PASSWORD_FILE:-/run/secrets/pact_db_password}:${BACKUP_PACT_DB:-auto}"
+        "acolyte-db:${ACOLYTE_DB_HOST:-acolyte-db}:${ACOLYTE_DB_USER:-acolyte_user}:${ACOLYTE_DB_NAME:-acolyte}:${ACOLYTE_DB_PASSWORD_FILE:-/run/secrets/acolyte_db_password}:${BACKUP_ACOLYTE_DB:-auto}"
     )
 
     local pg_verified=0
@@ -454,6 +457,9 @@ backup_volumes() {
         "/data/prometheus_data"
         "/data/grafana_data"
         "/data/pact_db_data"
+        "/data/knowledge-sovereign-db-data"
+        "/data/pre_processor_db_data"
+        "/data/acolyte_db_data"
         "${BACKUP_ROOT}/clickhouse"
     )
 
@@ -583,9 +589,12 @@ main() {
         local checkpoint_configs=(
             "${ALT_DB_HOST:-alt-db}:${default_alt_user}:${alt_pwd_file}"
             "${KRATOS_DB_HOST:-kratos-db}:${KRATOS_DB_USER:-kratos_user}:${KRATOS_DB_PASSWORD_FILE:-/run/secrets/kratos_db_password}"
+            "${SOVEREIGN_DB_HOST:-knowledge-sovereign-db}:${SOVEREIGN_DB_USER:-sovereign}:${SOVEREIGN_DB_PASSWORD_FILE:-/run/secrets/sovereign_db_password}"
+            "${PP_DB_HOST:-pre-processor-db}:${PP_DB_USER:-pp_user}:${PP_DB_PASSWORD_FILE:-/run/secrets/pp_db_password}"
             "${RECAP_DB_HOST:-recap-db}:${RECAP_DB_USER:-recap_user}:${RECAP_DB_PASSWORD_FILE:-/run/secrets/recap_db_password}"
             "${RAG_DB_HOST:-rag-db}:${RAG_DB_USER:-rag_user}:${RAG_DB_PASSWORD_FILE:-/run/secrets/rag_db_password}"
             "${PACT_DB_HOST:-pact-db}:${PACT_DB_USER:-pact}:${PACT_DB_PASSWORD_FILE:-/run/secrets/pact_db_password}"
+            "${ACOLYTE_DB_HOST:-acolyte-db}:${ACOLYTE_DB_USER:-acolyte_user}:${ACOLYTE_DB_PASSWORD_FILE:-/run/secrets/acolyte_db_password}"
         )
         for ckpt_config in "${checkpoint_configs[@]}"; do
             IFS=':' read -r host user pwd_file <<< "$ckpt_config"

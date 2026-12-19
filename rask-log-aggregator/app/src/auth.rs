@@ -14,6 +14,7 @@ use axum::{
     middleware::Next,
     response::Response,
 };
+use ring::digest;
 use subtle::ConstantTimeEq;
 use tracing::{error, warn};
 
@@ -113,13 +114,13 @@ fn extract_bearer(headers: &HeaderMap) -> Option<&str> {
 
 /// Constant-time comparison of two token strings.
 ///
-/// Prevents timing side-channels (CWE-208) by always comparing all bytes.
+/// Hashes both inputs with SHA-256 so `ct_eq` always compares two fixed-size
+/// 32-byte digests with no early return on length mismatch (CWE-208).
 #[inline]
 fn constant_time_token_eq(a: &str, b: &str) -> bool {
-    // `ct_eq` on slices of different lengths returns false in constant time
-    // relative to the shorter operand. For equal-length tokens (the common
-    // case) it is fully constant-time.
-    a.as_bytes().ct_eq(b.as_bytes()).into()
+    let digest_a = digest::digest(&digest::SHA256, a.as_bytes());
+    let digest_b = digest::digest(&digest::SHA256, b.as_bytes());
+    digest_a.as_ref().ct_eq(digest_b.as_ref()).into()
 }
 
 /// Axum middleware that enforces `Authorization: Bearer <token>` on every

@@ -27,6 +27,7 @@ Backed up databases:
   - rag_db_data (RAG database)
   - knowledge-sovereign-db-data (Knowledge Sovereign database)
   - pre_processor_db_data (pre-processor database)
+  - acolyte_db_data (Acolyte report-generation database)
 
 Examples:
   altctl migrate snapshot                     # Quick DB snapshot

@@ -29,12 +29,6 @@ type QualityCheckerService interface {
 	ResetPagination() error
 }
 
-// ArticleFetcherService handles external article fetching.
-type ArticleFetcherService interface {
-	FetchArticle(ctx context.Context, url string) (*domain.Article, error)
-	ValidateURL(url string) error
-}
-
 // HealthCheckerService handles health checking for external services.
 type HealthCheckerService interface {
 	CheckNewsCreatorHealth(ctx context.Context) error

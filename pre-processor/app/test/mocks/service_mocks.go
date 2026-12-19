@@ -221,59 +221,6 @@ func (mr *MockQualityCheckerServiceMockRecorder) ResetPagination() *gomock.Call 
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResetPagination", reflect.TypeOf((*MockQualityCheckerService)(nil).ResetPagination))
 }
 
-// MockArticleFetcherService is a mock of ArticleFetcherService interface.
-type MockArticleFetcherService struct {
-	ctrl     *gomock.Controller
-	recorder *MockArticleFetcherServiceMockRecorder
-	isgomock struct{}
-}
-
-// MockArticleFetcherServiceMockRecorder is the mock recorder for MockArticleFetcherService.
-type MockArticleFetcherServiceMockRecorder struct {
-	mock *MockArticleFetcherService
-}
-
-// NewMockArticleFetcherService creates a new mock instance.
-func NewMockArticleFetcherService(ctrl *gomock.Controller) *MockArticleFetcherService {
-	mock := &MockArticleFetcherService{ctrl: ctrl}
-	mock.recorder = &MockArticleFetcherServiceMockRecorder{mock}
-	return mock
-}
-
-// EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MockArticleFetcherService) EXPECT() *MockArticleFetcherServiceMockRecorder {
-	return m.recorder
-}
-
-// FetchArticle mocks base method.
-func (m *MockArticleFetcherService) FetchArticle(ctx context.Context, url string) (*domain.Article, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "FetchArticle", ctx, url)
-	ret0, _ := ret[0].(*domain.Article)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// FetchArticle indicates an expected call of FetchArticle.
-func (mr *MockArticleFetcherServiceMockRecorder) FetchArticle(ctx, url any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FetchArticle", reflect.TypeOf((*MockArticleFetcherService)(nil).FetchArticle), ctx, url)
-}
-
-// ValidateURL mocks base method.
-func (m *MockArticleFetcherService) ValidateURL(url string) error {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ValidateURL", url)
-	ret0, _ := ret[0].(error)
-	return ret0
-}
-
-// ValidateURL indicates an expected call of ValidateURL.
-func (mr *MockArticleFetcherServiceMockRecorder) ValidateURL(url any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ValidateURL", reflect.TypeOf((*MockArticleFetcherService)(nil).ValidateURL), url)
-}
-
 // MockHealthCheckerService is a mock of HealthCheckerService interface.
 type MockHealthCheckerService struct {
 	ctrl     *gomock.Controller
