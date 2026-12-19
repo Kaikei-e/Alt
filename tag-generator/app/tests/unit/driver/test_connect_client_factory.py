@@ -68,20 +68,20 @@ class TestCreateBackendClient:
     """
 
     def test_returns_none_when_url_not_set(self) -> None:
-        """Returns None when BACKEND_API_URL is not set."""
+        """Returns None when BACKEND_API_MTLS_URL is not set."""
         with patch.dict(os.environ, {}, clear=True):
             result = create_backend_client()
         assert result is None
 
     def test_returns_none_when_url_empty(self) -> None:
-        """Returns None when BACKEND_API_URL is empty string."""
-        with patch.dict(os.environ, {"BACKEND_API_URL": ""}, clear=True):
+        """Returns None when BACKEND_API_MTLS_URL is empty string."""
+        with patch.dict(os.environ, {"BACKEND_API_MTLS_URL": ""}, clear=True):
             result = create_backend_client()
         assert result is None
 
     def test_returns_client_when_url_set(self) -> None:
-        """Returns (client, headers) tuple when BACKEND_API_URL is set."""
-        env = {"BACKEND_API_URL": "http://alt-backend:9000"}
+        """Returns (client, headers) tuple when BACKEND_API_MTLS_URL is set."""
+        env = {"BACKEND_API_MTLS_URL": "http://stub-backend:9000"}
         with patch.dict(os.environ, env, clear=True):
             result = create_backend_client()
 
@@ -94,7 +94,7 @@ class TestCreateBackendClient:
 
     def test_auth_headers_always_empty(self) -> None:
         """No X-Service-Token is ever added; auth is transport-layer."""
-        env = {"BACKEND_API_URL": "http://alt-backend:9000"}
+        env = {"BACKEND_API_MTLS_URL": "http://stub-backend:9000"}
         with patch.dict(os.environ, env, clear=True):
             result = create_backend_client()
 
@@ -242,7 +242,7 @@ class TestCreateArticleFetcherAndInserter:
 
     def test_returns_fetcher_and_inserter_when_client_created(self) -> None:
         """Returns (ConnectArticleFetcher, ConnectTagInserter) tuple when client is available."""
-        env = {"BACKEND_API_URL": "http://alt-backend:9000"}
+        env = {"BACKEND_API_MTLS_URL": "http://stub-backend:9000"}
         with patch.dict(os.environ, env, clear=True):
             fetcher, inserter = create_article_fetcher_and_inserter()
 

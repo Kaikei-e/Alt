@@ -47,19 +47,15 @@ func buildBackendHTTPClient() (*http.Client, error) {
 
 // initArticleDriver creates the backend API article driver.
 func initArticleDriver(cfg *config.Config) (gateway.ArticleDriver, error) {
-	url := cfg.BackendAPI.URL
-	if mtlsURL := os.Getenv("BACKEND_API_MTLS_URL"); mtlsURL != "" && os.Getenv("MTLS_ENFORCE") == "true" {
-		url = mtlsURL
-	}
 	httpClient, err := buildBackendHTTPClient()
 	if err != nil {
 		return nil, err
 	}
 	logger.Logger.Info("Using backend API driver",
-		"url", url,
+		"url", cfg.BackendAPI.URL,
 		"mtls_enforce", os.Getenv("MTLS_ENFORCE") == "true",
 	)
-	client := backend_api.NewClient(url, "", httpClient)
+	client := backend_api.NewClient(cfg.BackendAPI.URL, "", httpClient)
 	return client, nil
 }
 
