@@ -66,6 +66,17 @@ func (c *SessionCache) Set(sessionID string, session domain.CachedSession) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
+	expiresAt := now.Add(c.ttl)
+	if !session.ExpiresAt.IsZero() {
+		if !session.ExpiresAt.After(now) {
+			delete(c.entries, key)
+			return
+		}
+		if session.ExpiresAt.Before(expiresAt) {
+			expiresAt = session.ExpiresAt
+		}
+	}
+
 	maxEntries := c.maxEntries
 	if maxEntries <= 0 {
 		maxEntries = DefaultMaxEntries
@@ -87,7 +98,7 @@ func (c *SessionCache) Set(sessionID string, session domain.CachedSession) {
 
 	c.entries[key] = &cacheEntry{
 		session:   session,
-		expiresAt: now.Add(c.ttl),
+		expiresAt: expiresAt,
 	}
 }
 
