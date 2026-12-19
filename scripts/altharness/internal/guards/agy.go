@@ -767,39 +767,51 @@ func runAgyStop(ctx context.Context, stdin io.Reader, stdout io.Writer) int {
 		}
 	}
 
-	if !continuationActive && terminationReason == "NO_TOOL_CALL" {
-		if code, output := agyRunLayersFn(ctx, repo); code != 0 {
-			reason := strings.TrimSpace(output)
-			if reason == "" {
-				reason = "Clean Architecture layer check failed (check_layers.sh --changed); fix violations before stopping."
+	if terminationReason == "NO_TOOL_CALL" {
+		if !continuationActive {
+			if code, output := agyRunLayersFn(ctx, repo); code != 0 {
+				reason := strings.TrimSpace(output)
+				if reason == "" {
+					reason = "Clean Architecture layer check failed (check_layers.sh --changed); fix violations before stopping."
+				}
+				writeAgyJSON(stdout, map[string]any{
+					"decision": "continue",
+					"reason":   reason,
+				})
+				return 0
 			}
-			writeAgyJSON(stdout, map[string]any{
-				"decision": "continue",
-				"reason":   reason,
-			})
-			return 0
-		}
-		if code, output := agyRunDocdagValidateFn(ctx, repo); code != 0 {
-			reason := strings.TrimSpace(output)
-			if reason == "" {
-				reason = "DocDag validation failed (docdag validate); fix ADR / docdag.yaml findings before stopping."
+			if code, output := agyRunDocdagValidateFn(ctx, repo); code != 0 {
+				reason := strings.TrimSpace(output)
+				if reason == "" {
+					reason = "DocDag validation failed (docdag validate); fix ADR / docdag.yaml findings before stopping."
+				}
+				writeAgyJSON(stdout, map[string]any{
+					"decision": "continue",
+					"reason":   reason,
+				})
+				return 0
 			}
-			writeAgyJSON(stdout, map[string]any{
-				"decision": "continue",
-				"reason":   reason,
-			})
-			return 0
-		}
-		if code, output := agyRunChangedLintFn(ctx, repo); code != 0 {
-			reason := strings.TrimSpace(output)
-			if reason == "" {
-				reason = "Changed-file lint gate failed (alt-harness lint-changed); fix lint findings before stopping."
+			if code, output := agyRunChangedLintFn(ctx, repo); code != 0 {
+				reason := strings.TrimSpace(output)
+				if reason == "" {
+					reason = "Changed-file lint gate failed (alt-harness lint-changed); fix lint findings before stopping."
+				}
+				writeAgyJSON(stdout, map[string]any{
+					"decision": "continue",
+					"reason":   reason,
+				})
+				return 0
 			}
-			writeAgyJSON(stdout, map[string]any{
-				"decision": "continue",
-				"reason":   reason,
-			})
-			return 0
+		} else {
+			if code, output := agyRunChangedLintFn(ctx, repo); code != 0 {
+				if blocked := extractBlockedLines(output); blocked != "" {
+					writeAgyJSON(stdout, map[string]any{
+						"decision": "allow",
+						"reason":   blocked,
+					})
+					return 0
+				}
+			}
 		}
 	}
 

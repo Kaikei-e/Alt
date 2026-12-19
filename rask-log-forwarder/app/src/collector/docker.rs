@@ -11,11 +11,12 @@ use futures::StreamExt;
 use thiserror::Error;
 use tokio::sync::broadcast::Sender as BroadcastSender;
 
+const ALLOWED_SOCKET_PROXY_HOST_PORT: &str = "docker-socket-proxy-ro:2375";
+
 #[derive(Error, Debug, PartialEq, Eq, Clone)]
 pub enum DockerEndpointError {
     #[error(
-        "DOCKER_HOST environment variable must be set (e.g. tcp://docker-socket-proxy-ro:2375 \
-         or unix:///var/run/docker.sock)"
+        "DOCKER_HOST environment variable must be set (e.g. tcp://docker-socket-proxy-ro:2375)"
     )]
     MissingDockerHost,
     #[error("DOCKER_HOST is empty")]
@@ -27,6 +28,8 @@ pub enum DockerEndpointError {
     UnsupportedScheme(String),
     #[error("invalid Docker endpoint URL '{0}': {1}")]
     InvalidUrl(String, String),
+    #[error("disallowed Docker endpoint '{endpoint}': {reason}")]
+    DisallowedEndpoint { endpoint: String, reason: String },
 }
 
 #[derive(Error, Debug)]
@@ -38,34 +41,59 @@ pub enum DockerConnectError {
 }
 
 /// Validates a raw Docker endpoint URL string.
-/// Supported schemes: `tcp://`, `unix://`, `http://`, and `https://`.
+///
+/// Permits plaintext `tcp://` and `http://` only for the deployed read-only
+/// socket proxy (`docker-socket-proxy-ro:2375`), plus `https://`. Rejects raw
+/// `unix://` sockets and all other plaintext hosts so forwarders cannot bypass
+/// the socket proxy allowlist.
 ///
 /// # Errors
 ///
 /// Returns [`DockerEndpointError::EmptyDockerHost`] if `raw` is blank,
 /// [`DockerEndpointError::UnsupportedScheme`] if the scheme is not one of the
-/// supported prefixes, or [`DockerEndpointError::InvalidUrl`] if the host or
-/// path after `://` is missing.
+/// supported prefixes, [`DockerEndpointError::InvalidUrl`] if the host or path
+/// after `://` is missing, or [`DockerEndpointError::DisallowedEndpoint`] for
+/// raw `unix://` sockets and non-proxy plaintext `tcp://` / `http://` hosts.
 pub fn validate_docker_endpoint(raw: &str) -> Result<&str, DockerEndpointError> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Err(DockerEndpointError::EmptyDockerHost);
     }
-    if !(trimmed.starts_with("unix://")
-        || trimmed.starts_with("tcp://")
-        || trimmed.starts_with("http://")
-        || trimmed.starts_with("https://"))
-    {
+    let Some((scheme, after_scheme)) = trimmed.split_once("://") else {
+        return Err(DockerEndpointError::UnsupportedScheme(trimmed.to_string()));
+    };
+    if !matches!(scheme, "unix" | "tcp" | "http" | "https") {
         return Err(DockerEndpointError::UnsupportedScheme(trimmed.to_string()));
     }
-    let after_scheme = trimmed.split_once("://").map_or_default(|(_, rest)| rest);
     if after_scheme.trim().is_empty() || after_scheme.starts_with(':') {
         return Err(DockerEndpointError::InvalidUrl(
             trimmed.to_string(),
             "missing host or path".to_string(),
         ));
     }
-    Ok(trimmed)
+    match scheme {
+        "unix" => Err(DockerEndpointError::DisallowedEndpoint {
+            endpoint: trimmed.to_string(),
+            reason: format!(
+                "raw unix:// socket is forbidden; use tcp://{ALLOWED_SOCKET_PROXY_HOST_PORT}"
+            ),
+        }),
+        "tcp" | "http" => {
+            let authority = after_scheme.strip_suffix('/').unwrap_or(after_scheme);
+            if authority == ALLOWED_SOCKET_PROXY_HOST_PORT {
+                Ok(trimmed)
+            } else {
+                Err(DockerEndpointError::DisallowedEndpoint {
+                    endpoint: trimmed.to_string(),
+                    reason: format!(
+                        "plaintext {scheme}:// is allowed only for {ALLOWED_SOCKET_PROXY_HOST_PORT}"
+                    ),
+                })
+            }
+        }
+        "https" => Ok(trimmed),
+        _ => Err(DockerEndpointError::UnsupportedScheme(trimmed.to_string())),
+    }
 }
 
 static ENDPOINT_LOGGED: AtomicBool = AtomicBool::new(false);
@@ -148,6 +176,20 @@ where
     })?;
 
     Ok(docker)
+}
+
+#[cfg(test)]
+pub(crate) fn connect_docker_for_test<F>(lookup: F) -> Result<Docker, DockerConnectError>
+where
+    F: Fn(&str) -> Option<String>,
+{
+    let endpoint = lookup("DOCKER_HOST")
+        .map(|v| v.trim().to_string())
+        .ok_or(DockerEndpointError::MissingDockerHost)?;
+    if endpoint.is_empty() {
+        return Err(DockerEndpointError::EmptyDockerHost.into());
+    }
+    Ok(Docker::connect_with_host(&endpoint)?)
 }
 
 #[derive(Error, Debug)]
@@ -384,6 +426,15 @@ impl DockerCollector {
         F: Fn(&str) -> Option<String>,
     {
         let docker = connect_docker_with(lookup)?;
+        Ok(Self { docker })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn new_with_env_for_test<F>(lookup: F) -> Result<Self, CollectorError>
+    where
+        F: Fn(&str) -> Option<String>,
+    {
+        let docker = connect_docker_for_test(lookup)?;
         Ok(Self { docker })
     }
 

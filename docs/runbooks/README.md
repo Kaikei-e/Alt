@@ -96,7 +96,7 @@ tags:
 | [[admin-observability]] | operation | Admin UI Observability タブの運用 (flag / trust boundary / metric allowlist) |
 | [[observability-config-reload]] | operation | Prometheus / Alertmanager / Grafana 設定の検証 → reload → 反映確認 → ドリフト点検 |
 | [[stream-dlq-triage]] | incident | Redis Streams DLQ (`alt:events:*:dlq`) 滞留・増加・観測欠落 (`StreamDLQ*`) の調査・手動対処（[[001087]]） |
-| [[backup-restore]] ⚠️ | operation + incident | 3-2-1 バックアップ、restore 4 シナリオ、DR 訓練 |
+| [[backup-restore]] | operation + incident | 3-2-1 バックアップ、restore 4 シナリオ、DR 訓練 |
 | [[connect-rpc-streaming-checklist]] | checklist | 新規 streaming service の 5 軸チェック + 月次 audit |
 | [[knowledge-home-gameday-checklist]] | checklist | chaos 訓練 5 シナリオの台本 (knowledge-sovereign-db 対象) |
 | [[compose-bind-mount-policy]] | operation | file bind 禁止 / `configs:` / `create_host_path: false`（[[000979]]） |
@@ -118,9 +118,8 @@ tags:
 全 35 本を全文読査した結果の既知の陳腐化。修正するまでフラグを残す。
 
 1. **[[knowledge-home-stream-disconnect-surge]]** に PM-2026-045 / ADR-000929 の SSE 5 軸が未反映 — [[connect-rpc-streaming-checklist]] と相互リンクすべき
-2. **acolyte-db / knowledge-sovereign-db / pre-processor-db が backup 対象外** — [[backup-restore]] 2026-09-05 更新で pg_dump にも Restic volume snapshot にも掛かっていないことを明記したが、`backup-all.sh` の `databases=()` / `compose/backup.yaml` の volume mount / `backup-all.sh` の `volumes=()` の追加はいずれも未着手のまま。データ保護の実害リスクは残存
-3. **時限性ランブックの寿命管理** — [[3days-recap-artefact-recovery]] などの時限性ランブックは完了時に冒頭に `status: archived` / `status: historical` (または `status: superseded`) を追記する規約とする (`[[sovereign-cutover]]` は追記済み)
-4. **PM-2026-036 AI #5 配布経路対応表の作成** — `.gitignore` で除外されているホスト側モデル・artefact (recap-subworker の joblib、recap-worker の rustbert-cache 等) の配布経路対応表ドキュメント (distribution-paths) の作成が未着手
+2. **時限性ランブックの寿命管理** — [[3days-recap-artefact-recovery]] などの時限性ランブックは完了時に冒頭に `status: archived` / `status: historical` (または `status: superseded`) を追記する規約とする (`[[sovereign-cutover]]` は追記済み)
+3. **PM-2026-036 AI #5 配布経路対応表の作成** — `.gitignore` で除外されているホスト側モデル・artefact (recap-subworker の joblib、recap-worker の rustbert-cache 等) の配布経路対応表ドキュメント (distribution-paths) の作成が未着手
 
 ## カバレッジギャップ（ランブックが無い頻出領域）
 

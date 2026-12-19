@@ -13,23 +13,29 @@ var Logger *slog.Logger
 // GlobalContext is the global ContextLogger instance for ADR 98/99 business context support
 var GlobalContext *ContextLogger
 
-// Init initializes a JSON logger with trace context support
+// Init initializes a JSON logger with trace context support (stdout only).
 func Init() *slog.Logger {
+	return InitWithOTel(false)
+}
+
+// InitWithOTel initializes a JSON logger with trace context support and optional OTel log bridging.
+func InitWithOTel(enableOTel bool) *slog.Logger {
 	level := parseLevel(os.Getenv("LOG_LEVEL"))
 
-	jsonHandler := slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
-		Level: level,
-	})
-	// Wrap with TraceContextHandler to include trace_id/span_id in stdout logs
-	handler := NewTraceContextHandler(jsonHandler)
+	var handler slog.Handler
+	if enableOTel {
+		serviceName := os.Getenv("OTEL_SERVICE_NAME")
+		handler = NewMultiHandler(level, serviceName)
+	} else {
+		handler = NewMultiHandlerStdoutOnly(level)
+	}
 
 	Logger = slog.New(handler)
 	slog.SetDefault(Logger)
 
-	// Initialize ContextLogger for ADR 98/99 business context support
 	GlobalContext = NewContextLogger(Logger)
 
-	Logger.Info("Logger initialized", "level", level.String())
+	Logger.Info("Logger initialized", "level", level.String(), "otel_bridge", enableOTel)
 
 	return Logger
 }

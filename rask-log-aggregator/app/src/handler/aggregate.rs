@@ -1,4 +1,4 @@
-use crate::domain::EnrichedLogEntry;
+use crate::domain::{EnrichedLogEntry, redact_text};
 use crate::port::LogExporter;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -52,16 +52,22 @@ pub async fn aggregate_handler(
 
     let logs: Vec<EnrichedLogEntry> = body
         .lines()
-        .filter_map(|line| match serde_json::from_str(line) {
-            Ok(entry) => Some(entry),
-            Err(e) => {
-                error!(
-                    "Failed to parse log entry: {e} - Line: {}",
-                    truncate_for_log(line, MAX_LOGGED_LINE_LEN)
-                );
-                None
-            }
-        })
+        .filter_map(
+            |line| match serde_json::from_str::<EnrichedLogEntry>(line) {
+                Ok(mut entry) => {
+                    entry.redact_sensitive();
+                    Some(entry)
+                }
+                Err(e) => {
+                    let redacted_line = redact_text(line);
+                    error!(
+                        "Failed to parse log entry: {e} - Line: {}",
+                        truncate_for_log(&redacted_line, MAX_LOGGED_LINE_LEN)
+                    );
+                    None
+                }
+            },
+        )
         .collect();
 
     debug!("Parsed {} log entries from request", logs.len());
@@ -227,5 +233,107 @@ mod tests {
         assert_eq!(truncate_for_log(input, 6), "abc日");
         assert_eq!(truncate_for_log(input, 7), "abc日");
         assert_eq!(truncate_for_log(input, input.len()), input);
+    }
+
+    struct CapturingExporter {
+        captured: std::sync::Mutex<Vec<EnrichedLogEntry>>,
+    }
+
+    impl CapturingExporter {
+        fn new() -> Self {
+            Self {
+                captured: std::sync::Mutex::new(Vec::new()),
+            }
+        }
+    }
+
+    impl LogExporter for CapturingExporter {
+        fn export_batch(
+            &self,
+            logs: Vec<EnrichedLogEntry>,
+        ) -> BoxFuture<'_, Result<(), AggregatorError>> {
+            self.captured
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .extend(logs);
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    #[tokio::test]
+    async fn aggregate_handler_redacts_secrets_before_exporting() {
+        let capturing = Arc::new(CapturingExporter::new());
+        let exporter: Arc<dyn LogExporter> = capturing.clone();
+        let line = serde_json::json!({
+            "service_type": "http",
+            "log_type": "access",
+            "message": "Authorization: Bearer ndjson-bearer-1 client_secret=\"ndjson-pw-2\"",
+            "timestamp": "2025-01-10T12:00:00Z",
+            "stream": "stdout",
+            "container_id": "abc123",
+            "service_name": "test-svc",
+            "path": "/api?access_token=ndjson-tok-3",
+            "user_agent": "curl/8.0 token=ndjson-ua-4",
+            "fields": { "private_key": "ndjson-pk-5" }
+        })
+        .to_string();
+
+        let status = post(exporter, &line).await;
+        assert_eq!(status, StatusCode::OK);
+
+        let guard = capturing
+            .captured
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        assert_eq!(guard.len(), 1);
+        let entry = &guard[0];
+        for secret in ["ndjson-bearer-1", "ndjson-pw-2"] {
+            assert!(
+                !entry.message.contains(secret),
+                "message leaked {secret:?}: {:?}",
+                entry.message
+            );
+        }
+        assert!(
+            !entry.path.as_deref().unwrap_or("").contains("ndjson-tok-3"),
+            "path leaked secret: {:?}",
+            entry.path
+        );
+        assert!(
+            !entry
+                .user_agent
+                .as_deref()
+                .unwrap_or("")
+                .contains("ndjson-ua-4"),
+            "user_agent leaked secret: {:?}",
+            entry.user_agent
+        );
+        assert!(
+            !entry.fields["private_key"].contains("ndjson-pk-5"),
+            "field private_key leaked secret: {:?}",
+            entry.fields["private_key"]
+        );
+    }
+
+    #[tokio::test]
+    #[traced_test]
+    async fn malformed_line_error_log_redacts_secrets() {
+        let exporter: Arc<dyn LogExporter> = Arc::new(MockExporter::new());
+        let malformed = r#"{"msg":"Authorization: Bearer leak-bearer-999 password=leak-pw-888"#;
+
+        let status = post(exporter, malformed).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            logs_contain("Failed to parse log entry"),
+            "parse failure must still be logged"
+        );
+        assert!(
+            !logs_contain("leak-bearer-999"),
+            "malformed line error log must redact bearer token"
+        );
+        assert!(
+            !logs_contain("leak-pw-888"),
+            "malformed line error log must redact password"
+        );
     }
 }

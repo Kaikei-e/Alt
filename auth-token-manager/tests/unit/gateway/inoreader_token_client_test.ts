@@ -264,4 +264,54 @@ describe("InoreaderTokenClient", {
       "Token exchange failed",
     );
   });
+
+  it("should not include raw error response body in exchangeCode error message", async () => {
+    const sentinel = "raw-exchange-error-sentinel-secret";
+    const httpClient: HttpClient = {
+      fetch: () =>
+        Promise.resolve(
+          new Response(`{"error":"invalid_grant","detail":"${sentinel}"}`, {
+            status: 400,
+          }),
+        ),
+    };
+
+    const client = new InoreaderTokenClient(TEST_CREDENTIALS, httpClient);
+    const err = await assertRejects(
+      () => client.exchangeCode("invalid-code"),
+      Error,
+      "400",
+    );
+
+    assertEquals(
+      err.message.includes(sentinel),
+      false,
+      "raw token-endpoint error body must not leak into error messages or logs",
+    );
+  });
+
+  it("should not include raw non-JSON error body in refreshToken error message", async () => {
+    const sentinel = "raw-refresh-error-sentinel-secret";
+    const httpClient: HttpClient = {
+      fetch: () =>
+        Promise.resolve(
+          new Response(`<html><body>${sentinel}</body></html>`, {
+            status: 502,
+          }),
+        ),
+    };
+
+    const client = new InoreaderTokenClient(TEST_CREDENTIALS, httpClient);
+    const err = await assertRejects(
+      () => client.refreshToken("valid-refresh-token-1234567890"),
+      Error,
+      "502",
+    );
+
+    assertEquals(
+      err.message.includes(sentinel),
+      false,
+      "raw non-JSON token-endpoint error body must not leak into error messages or logs",
+    );
+  });
 });

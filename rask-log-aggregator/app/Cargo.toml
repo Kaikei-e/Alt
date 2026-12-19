@@ -26,6 +26,11 @@ hex = "0.4"
 
 # Constant-time token comparison (D-02 ingest auth)
 subtle = "2.6"
+# SHA-256 digest for fixed-length constant-time bearer comparison
+ring = "0.17.14"
+
+# Secret redaction on ingest (same rules as rask-log-forwarder)
+regex = "1.13.2"
 
 # HTTP body handling
 bytes = "1.12"
