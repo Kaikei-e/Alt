@@ -9,11 +9,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// FetchFeedSummary reads the signed-in user out of the request context.
-//
-// The *ForUser variants require the tenant explicitly because alt-data-hub
-// serves these over Connect-RPC, where the context carries a peer certificate
-// rather than an end user. Missing or nil user IDs fail closed.
+// FetchFeedSummary reads user from ctx; *ForUser requires explicit tenant for Connect-RPC mTLS.
 func (r *FeedRepository) FetchFeedSummary(ctx context.Context, feedURL *url.URL) (*domain.FeedSummary, error) {
 	user, userErr := domain.GetUserFromContext(ctx)
 	if userErr != nil {

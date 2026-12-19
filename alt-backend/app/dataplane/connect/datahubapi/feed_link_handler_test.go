@@ -467,8 +467,6 @@ func TestGetRandomFeedLeavesTheFieldUnsetWhenNothingIsTagged(t *testing.T) {
 	assert.Nil(t, resp.Msg.GetFeed())
 }
 
-// An absent user_id is refused rather than widening a tenant-scoped read into
-// a global one.
 func TestGetArticleSummaryByArticleIDRefusesAnAbsentUser(t *testing.T) {
 	h, f := newFeedHandler(feedFakes{})
 

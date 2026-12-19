@@ -79,9 +79,7 @@ const fetchArticlesByURLsWithUserQuery = `
 	WHERE url = ANY($1) AND user_id = $2 AND deleted_at IS NULL
 `
 
-// FetchArticlesByURLsForUser retrieves article content for a batch of URLs in a
-// single query with the required owner named explicitly. Missing URLs are
-// simply absent from the returned map.
+// FetchArticlesByURLsForUser loads articles for the required owner; missing URLs are omitted.
 func (r *ArticleRepository) FetchArticlesByURLsForUser(ctx context.Context, urls []string, userID *uuid.UUID) (map[string]*domain.ArticleContent, error) {
 	if r == nil || r.pool == nil {
 		return nil, errors.New("database connection not available")

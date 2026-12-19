@@ -292,8 +292,7 @@ func (c *Client) QueueSummarize(ctx context.Context, articleID, title string, or
 	return response.JobID, nil
 }
 
-// ErrInvalidJobID is returned when GetSummarizeStatus receives a missing,
-// malformed, or nil UUID job identifier before any upstream request is built.
+// ErrInvalidJobID rejects missing, malformed, or nil job UUIDs before any upstream call.
 var ErrInvalidJobID = errors.New("job_id must be a non-nil UUID")
 
 // GetSummarizeStatus checks the status of an asynchronous summarization job.
