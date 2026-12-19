@@ -201,7 +201,7 @@ Note: the earlier per-job runner types (`job.HourlyJobRunner`, `job.DailyScrapin
 | `RAG_ORCHESTRATOR_CONNECT_URL` | RAG Orchestrator Connect-RPC URL | `http://rag-orchestrator:9011`. |
 | `AUTH_HUB_URL` | Auth Hub URL for authentication | `http://auth-hub:8888`. |
 | `SOVEREIGN_URL` | knowledge-sovereign Connect-RPC URL, used by `SovereignClient` for Knowledge Home/Trail append and admin calls | No default. |
-| `MQHUB_ENABLED`, `MQHUB_CONNECT_URL` | MQ-Hub event publishing toggle and Connect-RPC URL | `false`, `http://mq-hub:9500`. |
+| `MQHUB_ENABLED`, `MQHUB_CONNECT_URL` | MQ-Hub event publishing toggle and Connect-RPC URL | `false`, default `http://mq-hub:9500` (production compose sets `https://mq-hub:9443` over mTLS for `alt-backend` and `alt-data-hub`). |
 | `CIRCUIT_BREAKER_*` | Circuit breaker settings for DOS protection (`ENABLED`, `FAILURE_THRESHOLD`, `TIMEOUT_DURATION`, `RECOVERY_TIMEOUT`) | Enabled by default (threshold 10, timeout 30s, recovery 60s). |
 
 ### Knowledge Home Configuration

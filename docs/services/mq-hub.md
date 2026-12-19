@@ -29,7 +29,7 @@ flowchart TB
         TG[tag-generator]
     end
 
-    subgraph MQHub[mq-hub :9500]
+    subgraph MQHub["mq-hub :9443 (mTLS) / :9500"]
         API[Connect-RPC API]
         UC[Usecase Layer]
         GW[Gateway Layer]
@@ -135,7 +135,7 @@ tag-generator は起動時に自分でグループを作るが、search-indexer 
 
 ## Connect-RPC API
 
-Port 9500 で Connect-RPC API を提供。
+Port 9443 (mTLS) および Port 9500 で Connect-RPC API を提供。本番 compose では `alt-backend` と `alt-data-hub` が `https://mq-hub:9443` に mTLS 接続する（[[001090]] Stage 2）。
 
 ### RPC Methods
 
@@ -151,7 +151,7 @@ Port 9500 で Connect-RPC API を提供。
 ### Endpoints
 - `GET /health` - HTTP ヘルスチェック
 - `GET /metrics` - Prometheus メトリクス
-- Connect-RPC (port 9500): 上記 RPC メソッド
+- Connect-RPC (port 9443 mTLS / port 9500): 上記 RPC メソッド（本番呼び出し元 URL は `https://mq-hub:9443`）
 
 ## Configuration & Env
 
