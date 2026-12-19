@@ -100,4 +100,27 @@ describe("ArticleDeckCard", () => {
 		expect(dataContainer.querySelector('a[href^="data:"]')).toBeNull();
 		expect(dataContainer.textContent).not.toContain("Original ↗");
 	});
+
+	it("rejects unsafe schemes and protocol-relative URLs in internal href props", async () => {
+		const { container } = await render(ArticleDeckCard, {
+			props: {
+				enrichment: makeEnrichment({
+					articleAltHref: "javascript:alert(1)",
+					chatHref: "//evil.example/chat",
+					relatedArticles: [
+						{
+							$typeName: "alt.morning_letter.v2.RelatedArticleTeaser",
+							articleId: "rel-1",
+							title: "Unsafe Related",
+							articleAltHref: "javascript:alert(2)",
+							feedTitle: "Feed",
+						},
+					],
+				}),
+			},
+		});
+
+		expect(container.querySelector('a[href^="javascript:"]')).toBeNull();
+		expect(container.querySelector('a[href^="//"]')).toBeNull();
+	});
 });

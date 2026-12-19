@@ -2,7 +2,9 @@
 package client
 
 import (
+	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -143,8 +145,22 @@ func (c *BackendClient) ForwardRESTRequest(req *http.Request, token string) (*ht
 		return nil, err
 	}
 
-	// Copy all request headers except hop-by-hop
+	// Copy all request headers except hop-by-hop and spoofable headers
 	copyRESTHeaders(req.Header, backendReq.Header)
+
+	// Append the immediate peer IP so right-to-left TRUSTED_PROXY_CIDRS walking
+	// upstream preserves real client chains without letting untrusted peers spoof.
+	if peerIP := extractRemoteIP(req.RemoteAddr); peerIP != "" {
+		incoming := req.Header.Values("X-Forwarded-For")
+		chain := make([]string, 0, len(incoming)+1)
+		for _, v := range incoming {
+			if trimmed := strings.TrimSpace(v); trimmed != "" {
+				chain = append(chain, trimmed)
+			}
+		}
+		chain = append(chain, peerIP)
+		backendReq.Header.Set("X-Forwarded-For", strings.Join(chain, ", "))
+	}
 
 	// Set authentication token
 	backendReq.Header.Set(middleware.BackendTokenHeader, token)
@@ -170,6 +186,9 @@ func copyRESTHeaders(src, dst http.Header) {
 		"Host":                true,
 		"Cookie":              true,
 		"Authorization":       true,
+		"X-Forwarded-For":     true,
+		"X-Real-Ip":           true,
+		"Forwarded":           true,
 	}
 
 	for key, values := range src {
@@ -183,6 +202,22 @@ func copyRESTHeaders(src, dst http.Header) {
 			dst.Add(key, v)
 		}
 	}
+}
+
+func extractRemoteIP(remoteAddr string) string {
+	raw := strings.TrimSpace(remoteAddr)
+	if raw == "" {
+		return ""
+	}
+	host, _, err := net.SplitHostPort(raw)
+	if err != nil {
+		host = raw
+	}
+	addr, err := netip.ParseAddr(host)
+	if err != nil {
+		return ""
+	}
+	return addr.Unmap().String()
 }
 
 // BuildBackendURL constructs the full backend URL from a path.

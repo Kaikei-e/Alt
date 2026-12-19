@@ -428,15 +428,17 @@ func TestAgyHookLifecycle(t *testing.T) {
 	ctx := context.Background()
 
 	// Save & restore seams.
-	origSC, origPF, origLayers, origDocdag, origFmt := agyRunSelfcheckFn, agyRunPreflightFn, agyRunLayersFn, agyRunDocdagValidateFn, agyFormatFileFn
+	origSC, origPF, origLayers, origDocdag, origLint, origFmt := agyRunSelfcheckFn, agyRunPreflightFn, agyRunLayersFn, agyRunDocdagValidateFn, agyRunChangedLintFn, agyFormatFileFn
 	t.Cleanup(func() {
 		agyRunSelfcheckFn = origSC
 		agyRunPreflightFn = origPF
 		agyRunLayersFn = origLayers
 		agyRunDocdagValidateFn = origDocdag
+		agyRunChangedLintFn = origLint
 		agyFormatFileFn = origFmt
 	})
 	agyRunDocdagValidateFn = func(_ context.Context, _ string) (int, string) { return 0, "" }
+	agyRunChangedLintFn = func(_ context.Context, _ string) (int, string) { return 0, "" }
 
 	// 1. session-start combines adr_preflight + selfcheck into injectSteps.
 	agyRunPreflightFn = func(_ context.Context, _ string, payload map[string]any) (string, string, int) {
@@ -670,12 +672,14 @@ func TestAgyHookPreEditFailClosedAndDefaultStopDocdagValidate(t *testing.T) {
 	t.Setenv("ALT_HARNESS_REPO_ROOT", repo)
 	t.Setenv("ALT_ACTIVE_PACKET", "")
 
-	origPF, origLayers, origDocdag := agyRunPreflightFn, agyRunLayersFn, agyRunDocdagValidateFn
+	origPF, origLayers, origDocdag, origLint := agyRunPreflightFn, agyRunLayersFn, agyRunDocdagValidateFn, agyRunChangedLintFn
 	t.Cleanup(func() {
 		agyRunPreflightFn = origPF
 		agyRunLayersFn = origLayers
 		agyRunDocdagValidateFn = origDocdag
+		agyRunChangedLintFn = origLint
 	})
+	agyRunChangedLintFn = func(_ context.Context, _ string) (int, string) { return 0, "" }
 
 	// 1. pre-edit denies with fallback message when preflight exits 1 with empty stderr.
 	agyRunPreflightFn = func(_ context.Context, _ string, _ map[string]any) (string, string, int) {

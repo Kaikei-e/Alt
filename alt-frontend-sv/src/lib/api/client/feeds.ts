@@ -28,17 +28,19 @@ import {
 	generateExcerptFromDescription,
 	normalizeUrl,
 } from "#lib/utils/feed.js";
+import { sanitizeHrefUrl } from "#lib/utils/urlSafety.js";
 
 /**
  * ConnectFeedItem を RenderFeed に変換
  * バックエンドで既に sanitize/format 済みのデータを RenderFeed 形式に変換
  */
 function connectFeedToRenderFeed(item: ConnectFeedItem): RenderFeed {
+	const safeLink = sanitizeHrefUrl(item.link) ?? "";
 	return {
 		id: item.id,
 		title: item.title,
 		description: item.description,
-		link: item.link,
+		link: safeLink,
 		published: item.published, // Already formatted as "2h ago" etc.
 		created_at: item.createdAt,
 		author: item.author || undefined,
@@ -50,7 +52,7 @@ function connectFeedToRenderFeed(item: ConnectFeedItem): RenderFeed {
 		// Generate display values from the already-sanitized data
 		publishedAtFormatted: formatPublishedDate(item.createdAt || item.published),
 		mergedTagsLabel: "", // Tags not available in Connect-RPC response
-		normalizedUrl: normalizeUrl(item.link),
+		normalizedUrl: normalizeUrl(safeLink),
 		excerpt: generateExcerptFromDescription(item.description),
 		ogImageProxyUrl: item.ogImageProxyUrl,
 	};
@@ -172,7 +174,7 @@ export async function searchFeedsClient(
 		const results: SearchFeedItem[] = response.data.map((item) => ({
 			title: item.title,
 			description: item.description,
-			link: item.link,
+			link: sanitizeHrefUrl(item.link) ?? "",
 			published: item.published,
 			author: item.author ? { name: item.author } : undefined,
 			article_id: item.articleId,

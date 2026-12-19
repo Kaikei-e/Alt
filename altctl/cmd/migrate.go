@@ -10,13 +10,13 @@ var migrateCmd = &cobra.Command{
 	Long: `Backup and restore Docker Compose volumes with profile-based filtering.
 
 Profiles control which volumes are included:
-  db         PostgreSQL databases only (6 volumes, fastest)
-  essential  Critical + operational + search data (10 volumes, no metrics/models)
-  all        All registered volumes (14 volumes, complete backup)
+  db         PostgreSQL databases only (7 volumes, fastest)
+  essential  Critical + operational + search data (11 volumes, no metrics/models)
+  all        All registered volumes (15 volumes, complete backup)
 
 PostgreSQL databases (pg_dump, parallel):
   - db_data_17, kratos_db_data, recap_db_data, rag_db_data
-  - knowledge-sovereign-db-data, pre_processor_db_data
+  - knowledge-sovereign-db-data, pre_processor_db_data, acolyte_db_data
 
 Example usage:
   altctl migrate snapshot                           # Quick DB-only hot backup

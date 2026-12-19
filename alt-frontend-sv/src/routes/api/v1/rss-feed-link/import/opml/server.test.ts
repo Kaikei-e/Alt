@@ -81,4 +81,48 @@ describe("POST /api/v1/rss-feed-link/import/opml", () => {
 			],
 		).toBe("locals-jwt");
 	});
+
+	it("returns a generic 500 error without leaking raw exception details", async () => {
+		vi.stubGlobal(
+			"fetch",
+			vi
+				.fn()
+				.mockRejectedValue(
+					new Error(
+						"connect ECONNREFUSED 198.51.100.5:9000/internal-opml-endpoint",
+					),
+				),
+		);
+
+		const formData = new FormData();
+		formData.append(
+			"file",
+			new File(["<opml version='2.0'></opml>"], "feeds.opml", {
+				type: "application/xml",
+			}),
+		);
+
+		const res = await POST({
+			request: new Request(
+				"http://localhost/api/v1/rss-feed-link/import/opml",
+				{
+					method: "POST",
+					headers: { "X-CSRF-Token": "expected-csrf" },
+					body: formData,
+				},
+			),
+			cookies: {
+				get: (name: string) =>
+					name === "csrf_token" ? "expected-csrf" : undefined,
+			},
+			locals: { backendToken: "locals-jwt" },
+		} as unknown as Parameters<typeof POST>[0]);
+
+		expect(res.status).toBe(500);
+		const body = (await res.json()) as { error?: string };
+		expect(body.error).toBeTruthy();
+		expect(body.error).not.toContain("ECONNREFUSED");
+		expect(body.error).not.toContain("198.51.100.5");
+		expect(body.error).not.toContain("internal-opml-endpoint");
+	});
 });
