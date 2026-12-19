@@ -118,8 +118,8 @@ services:
 
   stub-backend:
     # Nginx returning 200 to every request — search-indexer only probes
-    # BACKEND_API_URL for reachability at startup, it doesn't validate the body.
-    # tag-generator also uses it as a BACKEND_API_URL stub; the Phase-1
+    # BACKEND_API_MTLS_URL for reachability at startup, it doesn't validate the body.
+    # tag-generator also uses it as a BACKEND_API_MTLS_URL stub; the Phase-1
     # scenarios never actually invoke the article-fetch path that would
     # need real Connect-RPC responses.
     image: nginx:1.27-alpine
@@ -151,8 +151,8 @@ services:
       - MTLS_CLIENT_AUTH=require_and_verify
       - MTLS_ALLOWED_PEERS=alt-backend,rag-orchestrator,acolyte-orchestrator,search-indexer
       - MTLS_ENFORCE=false
-      - BACKEND_API_URL=http://stub-backend
       - BACKEND_API_MTLS_URL=http://stub-backend
+      - BACKEND_API_URL=http://stub-backend
       - BACKEND_MTLS_SERVER_NAME=stub-backend
       - MEILISEARCH_HOST=http://meilisearch:7700
       - MEILISEARCH_API_KEY_FILE=/run/secrets/meili_master_key
@@ -534,7 +534,7 @@ services:
   # tag-generator suite — FastAPI service that consumes alt:events:tags
   # and replies via Redis Streams. Scenario 04 reaches the consumer
   # through mq-hub's GenerateTagsForArticle RPC. stub-backend satisfies
-  # BACKEND_API_URL reachability. The Postgres-backed /api/v1/tags/batch
+  # BACKEND_API_MTLS_URL reachability. The Postgres-backed /api/v1/tags/batch
   # endpoint has been removed per ADR-000241 / ADR-000397 (Shared
   # Database anti-pattern elimination); tag lookups now flow through
   # alt-backend's BatchGetTagsByArticleIDs Connect-RPC.
@@ -552,7 +552,7 @@ services:
         condition: service_healthy
     environment:
       - PORT=9400
-      - BACKEND_API_URL=http://stub-backend
+      - BACKEND_API_MTLS_URL=http://stub-backend
       - REDIS_STREAMS_URL=redis://streams_consumer@redis-streams:6379
       - REDIS_PASSWORD_FILE=/run/secrets/redis_streams_consumer_password
       - CONSUMER_ENABLED=true
@@ -1358,11 +1358,6 @@ services:
       - RECAP_WORKER_URL=http://recap-worker/
       - RAG_ORCHESTRATOR_URL=http://rag-orchestrator/
       - RAG_ORCHESTRATOR_CONNECT_URL=http://rag-orchestrator/
-      # auth-hub is only hit by the internal /system-user handler (not
-      # exercised by the E2E suite), but the alias keeps config parity
-      # with prod and unblocks that handler if ever probed.
-      - AUTH_HUB_URL=https://auth-hub:9443
-      - AUTH_HUB_MTLS_SERVER_NAME=auth-hub
       - MQHUB_CONNECT_URL=http://mq-hub/
       - MQHUB_ENABLED=false
       # The image proxy is off in staging, stated explicitly because
@@ -1483,7 +1478,6 @@ services:
       - ${STAGING_PKI_DIR:-../e2e/fixtures/alt-data-hub/pki}:/trust:ro
     environment:
       - RASK_INGEST_TOKEN_FILE=/run/secrets/rask_ingest_token
-      - MQHUB_AUTH_TOKEN_FILE=/run/secrets/mqhub_auth_token
       - DB_HOST=alt-backend-db
       - DB_PORT=5432
       - DB_USER=alt_db_user
@@ -1517,8 +1511,6 @@ services:
       - PRE_PROCESSOR_CONNECT_URL=https://auth-hub:9443/
       - PRE_PROCESSOR_MTLS_SERVER_NAME=auth-hub
       - SEARCH_INDEXER_CONNECT_URL=http://search-indexer/
-      - MQHUB_ENABLED=true
-      - MQHUB_CONNECT_URL=http://mq-hub/
       # IMAGE_PROXY_ENABLED defaults to true and validateImageProxyConfig
       # exits non-zero when it is enabled without a signing secret. The
       # harvester's OGP jobs are not exercised by this suite, which asserts
@@ -1547,7 +1539,6 @@ services:
       - DB_MIN_CONNS=2
     secrets:
       - rask_ingest_token
-      - mqhub_auth_token
       - redis_limiter_password
     networks:
       - alt-staging

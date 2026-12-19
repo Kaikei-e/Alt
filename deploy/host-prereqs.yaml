@@ -401,6 +401,12 @@ retired_env:
       compose/ai.yaml pins news-creator's LLM_BACKEND in the same render that
       picks news-creator-backend's kind (compose/compose.ollama.yaml pins
       ollama), so the host value no longer reaches news-creator.
+  - id: workers-removed-plaintext-backend-urls
+    keys: [ALT_BACKEND_HOST, BACKEND_API_URL]
+    reason: >-
+      pre-processor, search-indexer, and tag-generator now read only
+      BACKEND_API_MTLS_URL (alt-data-hub:9443); ALT_BACKEND_HOST and
+      BACKEND_API_URL are no longer read by any service.
 
 dead_env_values:
   - id: auth-hub-health-only-port

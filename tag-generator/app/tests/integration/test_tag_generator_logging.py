@@ -14,7 +14,7 @@ def setup_test_logging(monkeypatch: pytest.MonkeyPatch) -> None:
     # Set service name for tests via environment variable
     monkeypatch.setenv("SERVICE_NAME", "tag-generator-test")
     # Backend API URL is required (legacy DB mode removed)
-    monkeypatch.setenv("BACKEND_API_URL", "http://localhost:9101")
+    monkeypatch.setenv("BACKEND_API_MTLS_URL", "http://localhost:9101")
 
     # Configure structlog to use standard logging (allows caplog to capture)
     structlog.configure(
