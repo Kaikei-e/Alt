@@ -3,8 +3,7 @@
 # acolyte-db-migrator: Atlas migration runner
 # acolyte-orchestrator: Python service (Starlette + Connect-RPC + LangGraph)
 # Enrollment is in-process (PKI_ENROLLMENT=enabled). No pki-agent sidecar.
-# Inbound mTLS lives in-process on :9443. Plaintext :8090 is reached by BFF
-# with caller identity verified via forwarded signed X-Alt-Backend-Token.
+# Inbound mTLS lives in-process on :9443; plaintext :8090 is health-only inside the container.
 
 include:
   - base.yaml
@@ -180,14 +179,8 @@ services:
       # client cert on :9443; never from a caller-supplied header.
       - INBOUND_TLS_ENABLED=true
       - MTLS_ALLOWED_PEERS=${ACOLYTE_ORCHESTRATOR_MTLS_ALLOWED_PEERS:-alt-butterfly-facade}
-      # PeerIdentityMiddleware strict mode (settings.peer_identity_strict).
-      # The :9443 TLS boundary already rejects unlisted CNs at handshake
-      # regardless of this flag; strict only adds a 401 for a missing peer on
-      # plaintext :8090. Must stay false while alt-butterfly-facade runs with
-      # MTLS_ENFORCE=false (compose/bff.yaml, ADR-000954) and dials
-      # http://acolyte-orchestrator:8090 with signed X-Alt-Backend-Token
-      # instead of :9443 (PM-2026-033, PM-2026-058).
-      - PEER_IDENTITY_STRICT=${ACOLYTE_ORCHESTRATOR_PEER_IDENTITY_STRICT:-false}
+      # Strict mode keeps plaintext :8090 health-only; Connect RPCs require mTLS on :9443.
+      - PEER_IDENTITY_STRICT=${ACOLYTE_ORCHESTRATOR_PEER_IDENTITY_STRICT:-true}
       - PEER_IDENTITY_TRUSTED=off
       - PKI_ENROLLMENT=enabled
       - CERT_SUBJECT=acolyte-orchestrator
@@ -217,10 +210,6 @@ services:
       - rask_ingest_token
     extra_hosts:
       - "llm-external:${ACOLYTE_LLM_HOST:-127.0.0.1}"
-    ports:
-      # Plaintext twin of the in-process mTLS :9443. Caller identity is
-      # verified via signed X-Alt-Backend-Token. Loopback bind on host.
-      - "127.0.0.1:8090:8090"
     networks:
       - alt-network
     depends_on:
