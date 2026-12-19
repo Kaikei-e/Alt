@@ -1,38 +1,16 @@
 import { test, expect } from "../src/fixtures.js";
+import { clientCertificates } from "../../_shared/client-auth.js";
 import { expectJson, expectJsonStatus, expectStatus } from "../../_shared/http.js";
-import { ADMIN_ROUTES, procedure } from "../src/env.js";
+import { expectTlsHandshakeRejected } from "../../_shared/net.js";
+import { ADMIN_ROUTES, env, procedure } from "../src/env.js";
 import {
 	activeProjectionVersionSchema,
 	connectErrorSchema,
+	healthSchema,
 	storageStatsSchema,
 } from "../src/schemas.js";
 
-/**
- * Listener topology — entirely new coverage.
- *
- * `main.go` builds two `http.ServeMux`es and two `http.Server`s:
- *
- *   mainMux    (:9500) → `/health` + the Connect service
- *   metricsMux (:9501) → `/health` + `/metrics` + every `/admin/*` route
- *
- * The split is the *only* access control the operator surface has in this
- * service. `requireAdminToken` wraps `metricsMux` alone, and the staging slice
- * turns even that off (`ADMIN_AUTH=disabled`), so what keeps
- * `POST /admin/snapshots/create` — a route that writes gzip archives to disk
- * and can drop partitions — away from a caller who reached the RPC port is
- * that the route is not registered there.
- *
- * The Hurl suite asserted nothing about this. It called `{{base_url}}` for RPC
- * and `{{metrics_url}}` for admin and never once asked what happened if you
- * swapped them, so a refactor that registered the admin handlers on `mainMux`
- * — one line, entirely plausible while consolidating muxes — would have been
- * invisible.
- *
- * Every negative below asserts **404**, never 401/403. A 401 would mean the
- * route is registered on the wrong mux and only a middleware stands between
- * the caller and it; 404 is the only status that says "this surface is not
- * here".
- */
+/** Listener split: mTLS :9443 (Connect + /health), plaintext :9500 (/health only), operator :9501. */
 
 test.describe("the RPC listener carries only the Connect service and /health", () => {
 	test(
@@ -73,14 +51,87 @@ test.describe("the RPC listener carries only the Connect service and /health", (
 	});
 
 	test("RPC port has no catch-all route", { tag: "@contract" }, async ({ rpc }) => {
-		// `mainMux` registers exactly two patterns — `/health` and the Connect
-		// service prefix — and no `"/"`. A catch-all added later (a static
-		// file server, a debug handler, `net/http/pprof`'s init side effect)
-		// would silently start answering here, and every 404 assertion in this
-		// file would stop meaning anything.
+		// `rpcMux` registers only `/health` and the Connect service prefix.
 		await expectStatus(await rpc.get("/"), 404);
 		await expectStatus(await rpc.get("/debug/pprof/"), 404);
 	});
+});
+
+test.describe("the plaintext listener serves /health only", () => {
+	test("plaintext :9500 serves /health", { tag: "@smoke" }, async ({ bare }) => {
+		await expectJsonStatus(await bare.get(`${env.plaintextURL}/health`), 200, healthSchema);
+	});
+
+	test(
+		"plaintext :9500 returns 404 for Connect procedures",
+		{ tag: "@authz" },
+		async ({ bare }) => {
+			await expectStatus(
+				await bare.post(`${env.plaintextURL}${procedure("GetActiveProjectionVersion")}`, {
+					headers: {
+						"Content-Type": "application/json",
+						"Connect-Protocol-Version": "1",
+					},
+					data: {},
+				}),
+				404,
+			);
+		},
+	);
+
+	test("plaintext :9500 has no metrics or catch-all route", { tag: "@contract" }, async ({
+		bare,
+	}) => {
+		await expectStatus(await bare.get(`${env.plaintextURL}/metrics`), 404);
+		await expectStatus(await bare.get(`${env.plaintextURL}/`), 404);
+	});
+});
+
+test.describe("the mutual-TLS listener enforces peer identity", () => {
+	test(
+		"mTLS :9443 serves Connect procedures for alt-backend",
+		{ tag: "@smoke" },
+		async ({ rpc }) => {
+			const response = await rpc.post(procedure("GetActiveProjectionVersion"), { data: {} });
+			await expectJsonStatus(response, 200, activeProjectionVersionSchema);
+		},
+	);
+
+	test(
+		"mTLS :9443 rejects a client without a certificate at handshake",
+		{ tag: "@authz" },
+		async ({ bare }) => {
+			await expectTlsHandshakeRejected(
+				bare,
+				`${env.baseURL}${procedure("GetActiveProjectionVersion")}`,
+				"knowledge-sovereign mTLS listener rejects uncredentialed TLS clients during handshake",
+			);
+			await expectTlsHandshakeRejected(
+				bare,
+				`${env.baseURL}/health`,
+				"knowledge-sovereign mTLS listener requires a client certificate even for /health",
+			);
+		},
+	);
+
+	test(
+		"mTLS :9443 rejects the denied-peer certificate at handshake",
+		{ tag: "@authz" },
+		async ({ playwright }) => {
+			const denied = await playwright.request.newContext({
+				clientCertificates: clientCertificates(env.baseURL, env.deniedCert, env.deniedKey),
+			});
+			try {
+				await expectTlsHandshakeRejected(
+					denied,
+					`${env.baseURL}${procedure("GetActiveProjectionVersion")}`,
+					"knowledge-sovereign mTLS listener rejects denied-peer certificate at handshake",
+				);
+			} finally {
+				await denied.dispose();
+			}
+		},
+	);
 });
 
 test.describe("the operator listener carries no Connect surface", () => {

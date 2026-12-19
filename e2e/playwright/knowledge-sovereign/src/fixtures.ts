@@ -1,5 +1,6 @@
 import { test as base } from "@playwright/test";
 import type { APIRequestContext } from "@playwright/test";
+import { clientCertificates } from "../../_shared/client-auth.js";
 import { uuid } from "../../_shared/ids.js";
 import { expectJsonStatus, expectStatus } from "../../_shared/http.js";
 import { env, procedure } from "./env.js";
@@ -41,10 +42,11 @@ export type Principal = {
 };
 
 type WorkerFixtures = {
-	/** Connect-RPC JSON on :9500. */
+	/** Connect-RPC JSON on :9443 (mTLS). */
 	rpc: APIRequestContext;
 	/** Operator surface on :9501 — /health, /metrics, /admin/*. */
 	admin: APIRequestContext;
+	bare: APIRequestContext;
 	/** One tenant per worker; see the note above on why it is not per-test. */
 	tenantId: string;
 };
@@ -65,6 +67,7 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
 		async ({ playwright }, use) => {
 			const context = await playwright.request.newContext({
 				baseURL: env.baseURL,
+				clientCertificates: clientCertificates(env.baseURL, env.clientCert, env.clientKey),
 				extraHTTPHeaders: {
 					"Content-Type": "application/json",
 					// Required by the Connect protocol for unary JSON. connect-go
@@ -87,6 +90,15 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
 			// tests/topology.spec.ts asserts that posture explicitly rather
 			// than leaving it implied by every admin call that happens to work.
 			const context = await playwright.request.newContext({ baseURL: env.metricsURL });
+			await use(context);
+			await context.dispose();
+		},
+		{ scope: "worker" },
+	],
+
+	bare: [
+		async ({ playwright }, use) => {
+			const context = await playwright.request.newContext();
 			await use(context);
 			await context.dispose();
 		},
