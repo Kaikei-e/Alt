@@ -80,13 +80,16 @@ def non_test_go_sources(app_dir: pathlib.Path) -> str:
 
 
 def sovereign_env_vars(env: dict[str, str]) -> set[str]:
-    names = {k for k in env if k.startswith(PREFIX)}
-    for value in env.values():
-        for match in INTERP_RE.finditer(value):
-            var = match.group("var")
-            if var.startswith(PREFIX):
-                names.add(var)
-    return names
+    # Keys only; host interpolation aliases are resolved by Compose, not read by Go.
+    return {k for k in env if k.startswith(PREFIX)}
+
+
+def find_dead_knobs(env: dict[str, str], sources: str) -> list[str]:
+    return [
+        name
+        for name in sorted(sovereign_env_vars(env))
+        if f'"{name}"' not in sources and f"`{name}`" not in sources
+    ]
 
 
 def config_int_defaults(config_go: pathlib.Path) -> dict[str, str]:
@@ -110,12 +113,37 @@ for compose_path in COMPOSE_TARGETS:
         f"{rel} declares {PREFIX}* environment knobs on {SERVICE}",
         lambda declared=declared: len(declared) > 0,
     )
-    dead = [name for name in declared if f'"{name}"' not in go_text and f"`{name}`" not in go_text]
+    dead = find_dead_knobs(env, go_text)
     check(
         f"{rel} {SERVICE} has no dead {PREFIX}* knobs",
         lambda dead=dead: not dead,
         detail=f"dead knobs: {', '.join(dead)}" if dead else "",
     )
+
+check(
+    "host-side interpolation alias on a non-prefixed key is not flagged as a dead knob",
+    lambda: (
+        find_dead_knobs(
+            {
+                "MTLS_ALLOWED_PEERS": "${KNOWLEDGE_SOVEREIGN_MTLS_ALLOWED_PEERS:-alt-backend}",
+            },
+            go_text,
+        )
+        == []
+    ),
+)
+check(
+    "dead KNOWLEDGE_SOVEREIGN_* container env key is detected and rejected",
+    lambda: (
+        find_dead_knobs(
+            {
+                "KNOWLEDGE_SOVEREIGN_DEAD_KNOB_SENTINEL": "1",
+            },
+            go_text,
+        )
+        == ["KNOWLEDGE_SOVEREIGN_DEAD_KNOB_SENTINEL"]
+    ),
+)
 
 prod_env = env_map(
     (load_yaml(ROOT / "compose" / "sovereign.yaml").get("services") or {}).get(SERVICE) or {}

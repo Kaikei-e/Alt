@@ -52,6 +52,7 @@ EXPECTED_TARGETS = {
     "news-creator:9443": "news-creator",
     "rag-orchestrator:9010": "rag-orchestrator",
     "rag-orchestrator:9011": "rag-orchestrator",
+    "knowledge-sovereign:9443": "knowledge-sovereign",
 }
 
 # Environment variables that turn on an inbound TLS listener.
@@ -124,6 +125,11 @@ LISTENER_PATHS = {
         ("MTLS_KEY_FILE",),
         "rag-orchestrator/internal/infra/config/config.go",
     ),
+    "knowledge-sovereign:9443": (
+        ("MTLS_CERT_FILE",),
+        ("MTLS_KEY_FILE",),
+        "knowledge-sovereign/app/config/config.go",
+    ),
 }
 
 
@@ -155,10 +161,6 @@ UNPROBED_SUBJECTS = {
     "alt-harvester": ("outbound mTLS client only", _opens_no_listener),
     "alt-notifier": ("outbound mTLS client only", _opens_no_listener),
     "recap-evaluator": ("outbound mTLS client only", _opens_no_listener),
-    "knowledge-sovereign": (
-        "bearer-token plaintext on :9500; the leaf is client-side",
-        _opens_no_listener,
-    ),
     "alt-butterfly-facade": (
         "inbound mTLS listener is closed by default (MTLS_LISTEN)",
         _closed_by_default,

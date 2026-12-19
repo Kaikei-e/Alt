@@ -499,6 +499,7 @@ func TestLoadConfig_PolicyPrecedenceNoLegacyEscape(t *testing.T) {
 	t.Setenv("EVENT_AUTH", "")
 	t.Setenv("EVENT_TOKEN", "legacy-shared-token-value-12345")
 	t.Setenv("EVENT_AUTH_POLICY_FILE", policyFile)
+	t.Setenv("MTLS_LISTEN", "false")
 
 	cfg, err := Load()
 	require.NoError(t, err)
@@ -515,6 +516,7 @@ func TestLoadConfig_UserJWTVerifierConfig(t *testing.T) {
 	t.Setenv("ADMIN_AUTH", "disabled")
 	t.Setenv("EVENT_AUTH", "disabled")
 	t.Setenv("USER_JWT_INTROSPECTION_URL", "https://auth-hub:9443/internal/token/introspect")
+	t.Setenv("MTLS_LISTEN", "false")
 
 	cfg, err := Load()
 	require.NoError(t, err)

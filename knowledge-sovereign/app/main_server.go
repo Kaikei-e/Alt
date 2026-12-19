@@ -15,6 +15,7 @@ import (
 	"knowledge-sovereign/gen/proto/services/sovereign/v1/sovereignv1connect"
 	"knowledge-sovereign/handler"
 	"knowledge-sovereign/internal/httpserver"
+	"knowledge-sovereign/tlsutil"
 )
 
 func newHTTPServer(addr string, h http.Handler, writeTimeout time.Duration) *http.Server {
@@ -47,6 +48,18 @@ func logUserTokenVerifierStatus(cfg *config.Config) {
 		mode = config.UserTokenVerifierModeNone
 	}
 	slog.Info("user_token_verifier", "mode", mode)
+}
+
+func logMTLSListenerStatus(cfg *config.Config) {
+	if !cfg.MTLSListen {
+		slog.Info("mtls_listener_disabled", "reason", "MTLS_LISTEN=false")
+		return
+	}
+	slog.Info("mtls_listener_enabled",
+		"addr", cfg.MTLSAddr,
+		"client_auth", "require_and_verify",
+		"allowed_peers", cfg.MTLSAllowedPeers,
+	)
 }
 
 func buildMetricsMux(repo *sovereign_db.Repository, cfg *config.Config) *http.ServeMux {
@@ -102,6 +115,7 @@ func buildRPCMux(sovereignHandler sovereignv1connect.KnowledgeSovereignServiceHa
 type serverGroup struct {
 	metricsServer *http.Server
 	mainServer    *http.Server
+	mtlsServer    *http.Server
 }
 
 func startServers(cfg *config.Config, repo *sovereign_db.Repository, sovereignHandler sovereignv1connect.KnowledgeSovereignServiceHandler) *serverGroup {
@@ -134,9 +148,28 @@ func startServers(cfg *config.Config, repo *sovereign_db.Repository, sovereignHa
 		}
 	}()
 
+	logMTLSListenerStatus(cfg)
+	var mtlsServer *http.Server
+	if cfg.MTLSListen {
+		if cfg.MTLSConfig == nil || len(cfg.MTLSAllowedPeers) == 0 {
+			panic("startServers: MTLSListen is enabled without MTLSConfig and MTLSAllowedPeers")
+		}
+		peerMiddleware := handler.NewPeerIdentityMiddleware(cfg.MTLSAllowedPeers)
+		mtlsServer = tlsutil.NewMTLSHTTPServer(cfg.MTLSAddr, cfg.MTLSConfig, peerMiddleware.Require(mainMux))
+
+		go func() {
+			slog.Info("mtls rpc server starting", "addr", cfg.MTLSAddr)
+			if err := mtlsServer.ListenAndServeTLS("", ""); err != nil && err != http.ErrServerClosed {
+				slog.Error("mtls rpc server failed", "error", err)
+				os.Exit(1)
+			}
+		}()
+	}
+
 	return &serverGroup{
 		metricsServer: metricsServer,
 		mainServer:    mainServer,
+		mtlsServer:    mtlsServer,
 	}
 }
 
@@ -146,5 +179,10 @@ func (s *serverGroup) shutdown(ctx context.Context) {
 	}
 	if err := s.mainServer.Shutdown(ctx); err != nil {
 		slog.Error("rpc server shutdown failed", "error", err)
+	}
+	if s.mtlsServer != nil {
+		if err := s.mtlsServer.Shutdown(ctx); err != nil {
+			slog.Error("mtls rpc server shutdown failed", "error", err)
+		}
 	}
 }
