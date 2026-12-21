@@ -132,11 +132,6 @@ services:
       # CERT_SANS=alt-data-hub,localhost).
       - BACKEND_MTLS_SERVER_NAME=alt-data-hub
       - USER_JWT_INTROSPECTION_URL=https://auth-hub:9443/internal/token/introspect
-      # Plaintext fallback used only when MTLS_ENFORCE is off. :9102 is
-      # alt-backend's operator listener and carries no data plane at all —
-      # `services.datahub.v1.DataHubService` is alt-data-hub's, over mTLS only.
-      # See the note in compose/core.yaml.
-      - BACKEND_API_URL=http://alt-backend:9102
       - MEILISEARCH_HOST=${MEILISEARCH_HOST}
       - MEILISEARCH_API_KEY_FILE=/run/secrets/meili_master_key
       - MEILISEARCH_SEARCH_API_KEY_FILE=/run/secrets/meili_search_key
@@ -224,13 +219,6 @@ services:
       # mTLS :9443. Loopback bind for health checks.
       - "127.0.0.1:9400:9400"
     environment:
-      # Plaintext fallback used only when MTLS_ENFORCE is off. :9102 is
-      # alt-backend's operator listener and carries no data plane at all —
-      # `services.datahub.v1.DataHubService` is alt-data-hub's. See the note in
-      # compose/core.yaml. The data plane has no plaintext listener
-      # (ADR-000954), so MTLS_ENFORCE defaults
-      # to on; flipping it off breaks tag persistence, it is not a fallback.
-      - BACKEND_API_URL=http://alt-backend:9102
       - MTLS_ENFORCE=${TAG_GENERATOR_MTLS_ENFORCE:-true}
       - MTLS_CERT_FILE=/certs/svc-cert.pem
       - MTLS_KEY_FILE=/certs/svc-key.pem

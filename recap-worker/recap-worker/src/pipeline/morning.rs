@@ -907,7 +907,7 @@ mod tests {
             ("ALT_BACKEND_BASE_URL", Some("https://alt-backend:9443")),
             ("RECAP_KNOWLEDGE_EMIT", Some("false")),
             ("RECAP_ADMIN_AUTH", Some("disabled")),
-            ("MTLS_ALLOWED_PEERS", Some("disabled")),
+            ("MTLS_ALLOWED_PEERS", Some("alt-backend")),
             ("RECAP_EVAL_LISTENER", Some("disabled")),
             ("RECAP_CARDS_JOB", Some("disabled")),
             ("RECAP_THEMES_ENABLED", Some("false")),

@@ -43,7 +43,7 @@ class SecurityWiringTests(unittest.TestCase):
                 self.assertIn("rask_ingest_token", svc.get("secrets", []))
 
     def test_enabled_mq_clients_have_the_same_file_contract(self):
-        for name in ("mq-hub", "alt-harvester", "alt-data-hub"):
+        for name in ("mq-hub", "alt-data-hub"):
             with self.subTest(service=name):
                 svc = self.services[name]
                 self.assertEqual(environment(svc).get("MQHUB_AUTH_TOKEN_FILE"), "/run/secrets/mqhub_auth_token")

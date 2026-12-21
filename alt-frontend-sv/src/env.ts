@@ -6,7 +6,6 @@ const ABSOLUTE_URL_RE = /^https?:\/\//i;
 export const variables = defineEnvVars({
 	BFF_CONNECT_URL: { schema: (input) => input ?? "" },
 	BACKEND_CONNECT_URL: { schema: (input) => input ?? "" },
-	RECAP_WORKER_BASE_URL: { schema: (input) => input ?? "" },
 	AUTH_HUB_INTERNAL_URL: { schema: (input) => input ?? "" },
 	BACKEND_REST_URL: { schema: (input) => input ?? "" },
 	KRATOS_INTERNAL_URL: { schema: (input) => input ?? "" },

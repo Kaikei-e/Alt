@@ -19,6 +19,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use rustls::pki_types::CertificateDer;
+use sha2::{Digest, Sha256};
 
 #[derive(Clone)]
 pub(crate) struct PeerIdentityGuard(Option<Arc<[String]>>);
@@ -118,16 +119,13 @@ fn unauthorized_response() -> Response {
     response
 }
 
-/// Constant-time byte comparison so a wrong-token response doesn't leak the
-/// expected token's content via response-timing. Neither `subtle` nor
-/// `constant_time_eq` is already a dependency of this crate, so this is a
-/// small manual loop rather than pulling in a new crate for one comparison.
+// Compare SHA-256 digests so neither token bytes nor length leak via timing.
 fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    a.iter()
-        .zip(b.iter())
+    let a_digest = Sha256::digest(a);
+    let b_digest = Sha256::digest(b);
+    a_digest
+        .iter()
+        .zip(b_digest.iter())
         .fold(0u8, |acc, (x, y)| acc | (x ^ y))
         == 0
 }
@@ -246,6 +244,27 @@ mod tests {
     #[test]
     fn constant_time_eq_rejects_different_lengths() {
         assert!(!constant_time_eq(b"short", b"much-longer-token"));
+    }
+
+    #[tokio::test]
+    async fn require_admin_token_rejects_empty_prefix_and_length_mismatches() {
+        let expected = "expected-token-0123456789";
+        for header in [
+            "Bearer ",
+            "Bearer expected-token-0123456789-extra",
+            "Bearer expected",
+            "Bearer EXPECTED-TOKEN-0123456789",
+        ] {
+            let resp = protected_app(Some(expected))
+                .oneshot(request(Method::GET, Some(header)))
+                .await
+                .expect("request succeeds");
+            assert_eq!(
+                resp.status(),
+                StatusCode::UNAUTHORIZED,
+                "header {header:?} must be rejected"
+            );
+        }
     }
 
     fn peer_guarded_app() -> Router {
