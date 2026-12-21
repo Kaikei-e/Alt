@@ -698,6 +698,61 @@ fn morning_letter_fixture_for_state(
     }
 }
 
+#[derive(serde::Deserialize)]
+struct StubJobProgressQuery {
+    user_id: Option<Uuid>,
+    window: Option<i64>,
+    limit: Option<i64>,
+}
+
+fn dashboard_job_stats_fixture() -> Value {
+    json!({
+        "success_rate_24h": 0.95,
+        "avg_duration_secs": 240,
+        "total_jobs_24h": 10,
+        "running_jobs": 0,
+        "failed_jobs_24h": 1,
+    })
+}
+
+fn dashboard_job_progress_fixture(user_id: Uuid) -> Value {
+    json!({
+        "active_job": null,
+        "recent_jobs": [
+            {
+                "job_id": "22222222-3333-4444-5555-666666666666",
+                "status": "completed",
+                "last_stage": "persist",
+                "kicked_at": "2026-12-18T10:00:00Z",
+                "updated_at": "2026-12-18T10:05:00Z",
+                "duration_secs": 300,
+                "trigger_source": "user",
+                "user_id": user_id,
+                "status_history": [],
+            }
+        ],
+        "stats": dashboard_job_stats_fixture(),
+        "user_context": {
+            "user_article_count": 0,
+            "user_jobs_count": 2,
+            "user_feed_ids": [],
+        },
+    })
+}
+
+fn check_provider_state(state: &StubState, expected: &str, route: &str) {
+    let current = state
+        .provider_state
+        .read()
+        .unwrap_or_else(|e| panic!("provider_state lock poisoned: {e}"))
+        .clone();
+    if let Some(actual) = current.as_deref()
+        && actual != expected
+    {
+        panic!("unrecognised provider state for {route}: {actual}");
+    }
+}
+
 /// Build a stub Router that matches the endpoints asserted by
 /// recap-worker's consumer pacts. Each handler returns a canned response
 /// that satisfies the pact's expected body shape.
@@ -870,6 +925,92 @@ fn stub_router_with_state(state: StubState) -> Router {
                             provider_state: state.provider_state.clone(),
                         };
                         get_theme_page_impl(&dao, &theme_id, query).await
+                    }
+                }
+            }),
+        )
+        .route(
+            "/v1/dashboard/job-progress",
+            get({
+                let state = state.clone();
+                move |Query(query): Query<StubJobProgressQuery>| {
+                    let state = state.clone();
+                    async move {
+                        check_provider_state(
+                            &state,
+                            "recap job progress exists for a user",
+                            "/v1/dashboard/job-progress",
+                        );
+                        let _ = (query.window, query.limit);
+                        let user_id = query.user_id.unwrap_or_else(|| {
+                            fixture_uuid("11111111-2222-3333-4444-555555555555")
+                        });
+                        Json(dashboard_job_progress_fixture(user_id))
+                    }
+                }
+            }),
+        )
+        .route(
+            "/v1/dashboard/job-stats",
+            get({
+                let state = state.clone();
+                move || {
+                    let state = state.clone();
+                    async move {
+                        check_provider_state(
+                            &state,
+                            "recap job statistics exist",
+                            "/v1/dashboard/job-stats",
+                        );
+                        Json(dashboard_job_stats_fixture())
+                    }
+                }
+            }),
+        )
+        .route(
+            "/v1/generate/recaps/3days",
+            post({
+                let state = state.clone();
+                move || {
+                    let state = state.clone();
+                    async move {
+                        check_provider_state(
+                            &state,
+                            "no recap pipeline run is in progress",
+                            "/v1/generate/recaps/3days",
+                        );
+                        (
+                            axum::http::StatusCode::ACCEPTED,
+                            Json(json!({
+                                "job_id": "33333333-4444-5555-6666-777777777777",
+                                "genres": ["technology"],
+                                "status": "accepted",
+                            })),
+                        )
+                    }
+                }
+            }),
+        )
+        .route(
+            "/v1/generate/topic-cards",
+            post({
+                let state = state.clone();
+                move || {
+                    let state = state.clone();
+                    async move {
+                        check_provider_state(
+                            &state,
+                            "cards trigger is configured and idle",
+                            "/v1/generate/topic-cards",
+                        );
+                        (
+                            axum::http::StatusCode::ACCEPTED,
+                            Json(json!({
+                                "job_id": "44444444-5555-6666-7777-888888888888",
+                                "genres": [],
+                                "status": "accepted",
+                            })),
+                        )
                     }
                 }
             }),
@@ -1469,6 +1610,47 @@ async fn verify_alt_backend_pact() {
                 assert!(
                     body["versions"].as_array().is_some_and(|v| !v.is_empty()),
                     "expected non-empty versions for state: {state_name}"
+                );
+            }
+            "recap job progress exists for a user" => {
+                assert!(
+                    body["active_job"].is_null(),
+                    "expected null active_job for state: {state_name}"
+                );
+                assert!(
+                    body["recent_jobs"]
+                        .as_array()
+                        .is_some_and(|j| !j.is_empty()),
+                    "expected non-empty recent_jobs for state: {state_name}"
+                );
+                assert!(
+                    body["stats"].is_object(),
+                    "expected stats object for state: {state_name}"
+                );
+                assert!(
+                    body["user_context"].is_object(),
+                    "expected user_context object for state: {state_name}"
+                );
+            }
+            "recap job statistics exist" => {
+                assert!(
+                    body["total_jobs_24h"].is_number(),
+                    "expected total_jobs_24h number for state: {state_name}"
+                );
+            }
+            "no recap pipeline run is in progress" => {
+                assert_eq!(body["status"], "accepted");
+                assert!(
+                    body["genres"].as_array().is_some_and(|g| !g.is_empty()),
+                    "expected non-empty genres for state: {state_name}"
+                );
+            }
+            "cards trigger is configured and idle" => {
+                assert_eq!(body["status"], "accepted");
+                assert_eq!(
+                    body["genres"],
+                    json!([]),
+                    "expected empty genres for state: {state_name}"
                 );
             }
             unknown => panic!("unrecognised provider state in verify_alt_backend_pact: {unknown}"),

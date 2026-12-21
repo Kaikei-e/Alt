@@ -644,32 +644,32 @@ func TestResolveServiceURLs_MTLSEnforced(t *testing.T) {
 	const validNews = "https://news-creator:9443"
 
 	t.Run("valid HTTPS URLs succeed", func(t *testing.T) {
-		backendURL, newsURL, err := ResolveServiceURLs(true, "http://legacy-alt-backend:9000", validDataHub, validNews)
+		backendURL, newsURL, err := ResolveServiceURLs(true, validDataHub, validNews)
 		require.NoError(t, err)
 		assert.Equal(t, validDataHub, backendURL)
 		assert.Equal(t, validNews, newsURL)
 	})
 
 	t.Run("empty BACKEND_API_MTLS_URL fails closed without fallback to plaintext", func(t *testing.T) {
-		_, _, err := ResolveServiceURLs(true, "http://legacy-alt-backend:9000", "", validNews)
+		_, _, err := ResolveServiceURLs(true, "", validNews)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "BACKEND_API_MTLS_URL is required and must be nonempty HTTPS when MTLS_ENFORCE=true")
 	})
 
 	t.Run("plaintext HTTP BACKEND_API_MTLS_URL rejected", func(t *testing.T) {
-		_, _, err := ResolveServiceURLs(true, "", "http://alt-data-hub:9443", validNews)
+		_, _, err := ResolveServiceURLs(true, "http://alt-data-hub:9443", validNews)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "must use https when mTLS is enforced")
 	})
 
 	t.Run("plaintext HTTP NewsCreator URL rejected", func(t *testing.T) {
-		_, _, err := ResolveServiceURLs(true, "", validDataHub, "http://news-creator:11434")
+		_, _, err := ResolveServiceURLs(true, validDataHub, "http://news-creator:11434")
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "must use https when mTLS is enforced")
 	})
 
 	t.Run("userinfo in DataHub URL rejected without leaking credentials", func(t *testing.T) {
-		_, _, err := ResolveServiceURLs(true, "", "https://secretuser:secretpass@alt-data-hub:9443/path?query=secretquery", validNews)
+		_, _, err := ResolveServiceURLs(true, "https://secretuser:secretpass@alt-data-hub:9443/path?query=secretquery", validNews)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "must not contain user credentials/userinfo")
 		assert.NotContains(t, err.Error(), "secretuser")
@@ -678,7 +678,7 @@ func TestResolveServiceURLs_MTLSEnforced(t *testing.T) {
 	})
 
 	t.Run("userinfo in NewsCreator URL rejected without leaking credentials", func(t *testing.T) {
-		_, _, err := ResolveServiceURLs(true, "", validDataHub, "https://admin:supersecret@news-creator:9443/path?query=secretquery")
+		_, _, err := ResolveServiceURLs(true, validDataHub, "https://admin:supersecret@news-creator:9443/path?query=secretquery")
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "must not contain user credentials/userinfo")
 		assert.NotContains(t, err.Error(), "admin")
@@ -687,7 +687,7 @@ func TestResolveServiceURLs_MTLSEnforced(t *testing.T) {
 	})
 
 	t.Run("malformed URL rejected without leaking input", func(t *testing.T) {
-		_, _, err := ResolveServiceURLs(true, "", "https://[::1]:namedport/secretpath?secretquery\nnewline", validNews)
+		_, _, err := ResolveServiceURLs(true, "https://[::1]:namedport/secretpath?secretquery\nnewline", validNews)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "malformed")
 		assert.NotContains(t, err.Error(), "secretpath")
@@ -698,27 +698,20 @@ func TestResolveServiceURLs_MTLSEnforced(t *testing.T) {
 
 func TestResolveServiceURLs_DevPlaintext(t *testing.T) {
 	t.Run("HTTP allowed when MTLS_ENFORCE=false", func(t *testing.T) {
-		backendURL, newsURL, err := ResolveServiceURLs(false, "http://alt-backend:9000", "", "http://news-creator:11434")
+		backendURL, newsURL, err := ResolveServiceURLs(false, "http://stub-backend:9000", "http://news-creator:11434")
 		require.NoError(t, err)
-		assert.Equal(t, "http://alt-backend:9000", backendURL)
+		assert.Equal(t, "http://stub-backend:9000", backendURL)
 		assert.Equal(t, "http://news-creator:11434", newsURL)
 	})
 
-	t.Run("uses MTLS_URL override if present in dev mode", func(t *testing.T) {
-		backendURL, newsURL, err := ResolveServiceURLs(false, "http://alt-backend:9000", "http://custom-backend:9000", "http://news-creator:11434")
-		require.NoError(t, err)
-		assert.Equal(t, "http://custom-backend:9000", backendURL)
-		assert.Equal(t, "http://news-creator:11434", newsURL)
-	})
-
-	t.Run("missing both backend URLs fails", func(t *testing.T) {
-		_, _, err := ResolveServiceURLs(false, "", "", "http://news-creator:11434")
+	t.Run("missing BACKEND_API_MTLS_URL fails", func(t *testing.T) {
+		_, _, err := ResolveServiceURLs(false, "", "http://news-creator:11434")
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "BACKEND_API_URL is required")
+		assert.Contains(t, err.Error(), "BACKEND_API_MTLS_URL is required")
 	})
 
 	t.Run("userinfo rejected even in dev mode without leaking credentials", func(t *testing.T) {
-		_, _, err := ResolveServiceURLs(false, "http://devuser:devpass@alt-backend:9000/path?q=secret", "", "http://news-creator:11434")
+		_, _, err := ResolveServiceURLs(false, "http://devuser:devpass@alt-backend:9000/path?q=secret", "http://news-creator:11434")
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "must not contain user credentials/userinfo")
 		assert.NotContains(t, err.Error(), "devuser")
@@ -826,7 +819,7 @@ func TestBuildDependencies_FailsBeforeDBInitOnInvalidArticleSyncConfig(t *testin
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("MTLS_ENFORCE", "false")
-			t.Setenv("BACKEND_API_URL", "http://alt-backend:9000")
+			t.Setenv("BACKEND_API_MTLS_URL", "http://stub-backend:9000")
 			t.Setenv("NEWS_CREATOR_HOST", "http://news-creator:11434")
 			t.Setenv("PP_DB_HOST", "203.0.113.1")
 			if tc.syncSet {

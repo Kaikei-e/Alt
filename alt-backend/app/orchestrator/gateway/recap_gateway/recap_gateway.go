@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"time"
 
 	"alt/domain"
@@ -24,31 +23,17 @@ var (
 	_ reading_theme_port.GetThemePort = (*RecapGateway)(nil)
 )
 
-func NewRecapGateway() *RecapGateway {
-	recapWorkerURL := os.Getenv("RECAP_WORKER_URL")
-	if recapWorkerURL == "" {
-		recapWorkerURL = "http://recap-worker:9005" //#nosec G101 -- service-discovery default, not a credential
-	}
-
-	return &RecapGateway{
-		httpClient: &http.Client{
-			Timeout: 30 * time.Second,
-		},
-		recapWorkerURL: recapWorkerURL,
-	}
-}
-
 func (g *RecapGateway) BaseURL() string {
 	return g.recapWorkerURL
 }
 
-// NewRecapGatewayWithConfig creates a RecapGateway with custom client and URL (for testing and contract tests).
+// NewRecapGatewayWithConfig creates a RecapGateway with custom client and URL (for DI, testing, and contract tests).
 func NewRecapGatewayWithConfig(httpClient *http.Client, recapWorkerURL string) *RecapGateway {
 	if httpClient == nil {
 		httpClient = &http.Client{Timeout: 30 * time.Second}
 	}
 	if recapWorkerURL == "" {
-		recapWorkerURL = "http://recap-worker:9005" //#nosec G101 -- service-discovery default, not a credential
+		panic("recap_gateway: recap-worker URL is required")
 	}
 	return &RecapGateway{
 		httpClient:     httpClient,

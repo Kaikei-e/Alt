@@ -94,12 +94,10 @@ recap-worker のジャンルを `recaps` インデックスへポーリングイ
 
 3-binary 分割 (ADR-000954) 以降、`driver/backend_api` パッケージが実際に呼ぶ相手は alt-backend
 ではなく **alt-data-hub の `services.datahub.v1.DataHubService`** である。パッケージ名は移行前の
-名残で残っているだけ。`BACKEND_API_URL` は **必須環境変数**で未設定だと `config.Load()` が起動時
-エラーで落ちる (fail-fast) が、実際に使われるのは `MTLS_ENFORCE=false` のときの平文フォールバック
-限定で、compose での値は `http://alt-backend:9102` (alt-backend の operator listener、データ
-プレーンは持たない)。compose の既定である `MTLS_ENFORCE=true` では `BACKEND_API_MTLS_URL` が
-優先され、`https://alt-data-hub:9443` が実際に `DataHubService` へ到達する宛先になる。未設定時に
-フォールバックする PostgreSQL 直接接続 (Legacy DB モード) はコードから削除済み。認証はトークン
+名残で残っているだけ。宛先 URL は **`BACKEND_API_MTLS_URL` 単一参照**で必須環境変数であり、
+未設定だと `config.Load()` が起動時エラーで落ちる (fail-fast)。`MTLS_ENFORCE=true` (compose 既定)
+では `https://` スキームを必須とし、compose の値は `https://alt-data-hub:9443`。旧 `BACKEND_API_URL`
+平文フォールバックと PostgreSQL 直接接続 (Legacy DB モード) はコードから削除済み。認証はトークン
 ファイルではなく mTLS (`BACKEND_MTLS_SERVER_NAME` で SAN を検証) で行う。
 
 ### Article Reference (consumer 側は thin only, [[000953]])
@@ -153,8 +151,7 @@ payload が際限なく肥大化して蓄積したこと。恒久対策として
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `BACKEND_API_URL` | - | 必須 (未設定は fail-fast)。`MTLS_ENFORCE=false` のときのみ使われる平文フォールバック — compose の値は `http://alt-backend:9102` (データプレーンなし) |
-| `BACKEND_API_MTLS_URL` | - | `MTLS_ENFORCE=true` (compose 既定) のとき `BACKEND_API_URL` より優先される、alt-data-hub `DataHubService` への実際の宛先。compose の値は `https://alt-data-hub:9443` |
+| `BACKEND_API_MTLS_URL` | - | 必須 (未設定は fail-fast、`MTLS_ENFORCE=true` 時は `https://` 必須)。alt-data-hub `DataHubService` への単一宛先。compose の値は `https://alt-data-hub:9443` |
 | `BACKEND_MTLS_SERVER_NAME` | - | alt-data-hub leaf 証明書の SAN と一致させる TLS ServerName |
 | `MEILISEARCH_HOST` | - | Meilisearch ホスト (必須) |
 | `MEILISEARCH_API_KEY_FILE` | - | Meilisearch 管理 API キーファイル |
