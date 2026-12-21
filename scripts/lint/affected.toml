@@ -345,7 +345,11 @@ targets = ["rerank-server"]
 
 [[rules]]
 name = "scripts"
-paths = [".github/workflows/scripts-python.yml", "deploy/**"]
+paths = [
+  ".github/workflows/scripts-python.yml",
+  ".github/workflows/scripts/**",
+  "deploy/**",
+]
 targets = ["scripts"]
 
 [[rules]]
