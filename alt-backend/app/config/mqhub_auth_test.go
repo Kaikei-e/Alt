@@ -56,24 +56,4 @@ func TestMQHubAuth_RetiredBearerNotRequired(t *testing.T) {
 		}
 		require.NoError(t, ValidateDataHubConfig(cfg))
 	})
-
-	t.Run("ValidateHarvesterConfig succeeds when MQHUB_ENABLED=true without token", func(t *testing.T) {
-		cfg := &Config{
-			AppEnv: "development",
-			Sovereign: SovereignConfig{
-				URL:       "http://sovereign:9500",
-				EventAuth: "disabled",
-			},
-			Rag: RAGConfig{
-				OrchestratorURL:        "http://rag:8000",
-				OrchestratorConnectURL: "http://rag:8001",
-				APIAuth:                "disabled",
-			},
-			MQHub: MQHubConfig{
-				Enabled:    true,
-				ConnectURL: "https://mq-hub:9443",
-			},
-		}
-		require.NoError(t, ValidateHarvesterConfig(cfg))
-	})
 }

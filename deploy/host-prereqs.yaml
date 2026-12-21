@@ -401,6 +401,12 @@ retired_env:
       compose/ai.yaml pins news-creator's LLM_BACKEND in the same render that
       picks news-creator-backend's kind (compose/compose.ollama.yaml pins
       ollama), so the host value no longer reaches news-creator.
+  - id: workers-removed-plaintext-backend-urls
+    keys: [ALT_BACKEND_HOST, BACKEND_API_URL]
+    reason: >-
+      pre-processor, search-indexer, and tag-generator now read only
+      BACKEND_API_MTLS_URL (alt-data-hub:9443); ALT_BACKEND_HOST and
+      BACKEND_API_URL are no longer read by any service.
   - id: mq-hub-bearer-token-retired
     keys: [MQHUB_AUTH_TOKEN, MQHUB_AUTH_TOKEN_FILE]
     reason: >-
@@ -472,6 +478,8 @@ env_allowlists:
     required: [alt-backend, alt-harvester]
   - key: RECAP_SUBWORKER_MTLS_ALLOWED_PEERS
     required: [recap-worker]
+  - key: RECAP_WORKER_MTLS_ALLOWED_PEERS
+    required: [alt-backend, recap-evaluator, recap-subworker, rag-orchestrator, search-indexer]
   - key: SEARCH_INDEXER_MTLS_ALLOWED_PEERS
     required: [alt-backend, rag-orchestrator, acolyte-orchestrator]
   - key: TAG_GENERATOR_MTLS_ALLOWED_PEERS

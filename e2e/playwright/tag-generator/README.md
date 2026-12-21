@@ -20,7 +20,7 @@ into an isolated slice and brings up four services:
 | `tag-generator` | the service under test, FastAPI on `:9400` |
 | `redis-streams` | `alt:events:tags` and the per-request reply streams |
 | `mq-hub` | Connect-RPC on `:9500`; the only way an HTTP suite can drive a Redis Streams consumer |
-| `stub-backend` | nginx answering 200, satisfying `BACKEND_API_URL` reachability at startup |
+| `stub-backend` | nginx answering 200, satisfying `BACKEND_API_MTLS_URL` reachability at startup |
 
 tag-generator runs with `MTLS_ENFORCE=false`, `PEER_IDENTITY_TRUSTED=off`,
 `HF_HUB_OFFLINE=1` and `TRANSFORMERS_OFFLINE=1` — the last two because the

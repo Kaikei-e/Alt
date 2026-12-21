@@ -308,10 +308,10 @@ Short articles trigger a Japanese placeholder summary inside `ArticleSummarizerS
 
 ## Data Access Mode (ADR-000241 / ADR-000954)
 
-`bootstrap/wire.go` requires `BACKEND_API_URL` at startup — legacy direct-DB mode for articles/feeds/summaries has been removed entirely; an unset `BACKEND_API_URL` is a fatal startup error.
+`bootstrap/wire.go` requires `BACKEND_API_MTLS_URL` at startup — legacy direct-DB mode for articles/feeds/summaries and the `BACKEND_API_URL` fallback have been removed entirely; an unset `BACKEND_API_MTLS_URL` (or non-`https://` URL when `MTLS_ENFORCE=true`) is a fatal startup error.
 
 - `driver/backend_api/` の Connect-RPC クライアントが articles, feeds, article_summaries を操作する。パッケージ名は `backend_api` のままだが、実際の宛先は **alt-data-hub** の `services.datahub.v1.DataHubService`。ADR-000954 で alt-backend の internal API からプロトコル・RPC 名前空間ごと移設された（待受けプロセスもホスト名も alt-data-hub に変わった。ポートは 9443 のまま）。ただし実装済みの名前空間は `services.datahub.v1` であり、D7 が決定した `alt.datahub.v1` ではない — ここではコードに合わせて記述している。
-- 認証は Docker Secrets のトークンではなく **mTLS（トランスポート層）**。`MTLS_ENFORCE=true` のとき `MTLS_CERT_FILE` / `MTLS_KEY_FILE` / `MTLS_CA_FILE` の leaf 証明書でハンドシェイクし、`BACKEND_API_MTLS_URL` / `BACKEND_MTLS_SERVER_NAME` が実際に接続する alt-data-hub の URL を上書きする。`readSecret()` ヘルパーはコードに残っているが、どこからも呼ばれていない（デッドコード）。
+- 認証は Docker Secrets のトークンではなく **mTLS（トランスポート層）**。宛先 URL は常に `BACKEND_API_MTLS_URL` のみから読み込み、`MTLS_ENFORCE=true` のときは `https://` スキームを必須としたうえで `MTLS_CERT_FILE` / `MTLS_KEY_FILE` / `MTLS_CA_FILE` の leaf 証明書と `BACKEND_MTLS_SERVER_NAME` でハンドシェイクする。`readSecret()` ヘルパーはコードに残っているが、どこからも呼ばれていない（デッドコード）。
 
 **注意**: `summarize_job_queue`・Inoreader テーブル（`inoreader_articles` 等）・`notification_outbox` への DB 直接アクセス（`pre-processor-db`）は維持。これらは pre-processor 固有のテーブルであり alt-data-hub の管轄外。
 
@@ -319,7 +319,7 @@ Short articles trigger a Japanese placeholder summary inside `ArticleSummarizerS
 
 - **pre-processor-db** (Postgres) hosts `summarize_job_queue`、Inoreader テーブル (`inoreader_articles` 等)、`notification_outbox`。articles, feeds, article_summaries は alt-data-hub 経由でアクセス。Repositories live under `repository/` and rely on `driver/db_*` helpers.
 - **news-creator** (`NEWS_CREATOR_HOST`, default `http://news-creator:11434`): summarization (`/api/v1/summarize`), streaming, and quality scoring (`/api/generate`). `HealthChecker` polls `/health`, requires `models` array, and gates job startup.
-- **alt-data-hub** (via `BACKEND_API_URL`/`BACKEND_API_MTLS_URL`, mTLS on `:9443`) is the destination for every article/feed/summary call. `ALT_BACKEND_HOST` (default `http://alt-backend:9000`) still exists in config but is not used on this path — it names alt-backend's plaintext operator listener, which carries no data-plane RPCs.
+- **alt-data-hub** (via `BACKEND_API_MTLS_URL`, mTLS on `:9443`) is the destination for every article/feed/summary call.
 - **Redis Streams** (`REDIS_STREAMS_URL`, default `redis://redis-streams:6379`): event-driven article processing when `CONSUMER_ENABLED=true`.
 - **Envoy** (optional when `USE_ENVOY_PROXY=true`): handled by `service/http_client_factory.go`, which switches between direct and proxy clients for job loops and health checks.
 - **Rate limiting & retries**: `utils.HostRateLimiter` (`utils.DefaultHostRateLimiter`) enforces at least 5s between hits to the same host; `utils/errors.RetryPolicy` + `RetryExecutor.Execute` wrap HTTP calls with exponential backoff.
@@ -338,12 +338,10 @@ Short articles trigger a Japanese placeholder summary inside `ArticleSummarizerS
 | `NEWS_CREATOR_HOST`, `NEWS_CREATOR_API_PATH`, `NEWS_CREATOR_MODEL`, `NEWS_CREATOR_TIMEOUT` | Target news-creator endpoints | `http://news-creator:11434`, `/api/v1/summarize`, `gemma4-e4b-q4km`, `600s`. |
 | `QUALITY_CHECKER_MODEL` | Model used for the quality-scoring prompt | `gemma4-e4b-12k`. |
 | `SUMMARIZE_QUEUE_WORKER_INTERVAL`, `SUMMARIZE_QUEUE_MAX_RETRIES`, `SUMMARIZE_QUEUE_POLLING_INTERVAL`, `SUMMARIZE_QUEUE_CONCURRENCY` | Tuning for the queue worker loop, retry accounting, and concurrent job processing | `10s`, `3`, `5s`, `3`. |
-| `BACKEND_API_URL` | alt-data-hub's Connect-RPC address (required — legacy direct-DB mode has been removed; startup fails if unset) | - |
-| `BACKEND_API_MTLS_URL`, `BACKEND_MTLS_SERVER_NAME` | Override URL/SNI used when `MTLS_ENFORCE=true` (compose points these at `https://alt-data-hub:9443`) | - |
+| `BACKEND_API_MTLS_URL`, `BACKEND_MTLS_SERVER_NAME` | alt-data-hub's Connect-RPC address and TLS SNI (required — startup fails if `BACKEND_API_MTLS_URL` is unset, or non-`https://` when `MTLS_ENFORCE=true`; compose points these at `https://alt-data-hub:9443`) | - |
 | `MTLS_ENFORCE` | Present the pre-processor leaf cert (via `MTLS_CERT_FILE`/`MTLS_KEY_FILE`/`MTLS_CA_FILE`) on outbound calls to alt-data-hub | `false` in code; compose sets it to `true`. |
 | `INOREADER_SYNC` | Required explicit gate (`enabled` or `disabled`) for the Inoreader article-sync and empty-feed backfill loops; startup fails when unset or unrecognized | - |
 | `ARTICLE_SYNC_OWNER_USER_ID` | Non-nil user UUID stamped onto synced and backfilled Inoreader articles (required when `INOREADER_SYNC=enabled`; optional when `INOREADER_SYNC=disabled`, validated if non-empty) | - |
-| `ALT_BACKEND_HOST`, `ALT_BACKEND_TIMEOUT` | Legacy config field; not read by any request path today | `http://alt-backend:9000`, `10s`. |
 | `REDIS_STREAMS_URL` | Redis connection URL for event consumer | `redis://redis-streams:6379` |
 | `CONSUMER_GROUP` | Consumer group name for Redis Streams | `pre-processor-group` |
 | `CONSUMER_NAME` | Consumer instance name within the group | `pre-processor-1` |
@@ -400,7 +398,6 @@ Cross-cutting incident patterns are catalogued in [[runbooks/crystallized-knowle
 ## Known constraints / TODOs
 
 - Feed processing: the `feedProcessorService` stub (`service/feed_processor.go`, "disabled for ethical compliance") still compiles but is no longer constructed or wired into any job in `bootstrap/wire.go` — it is unreachable dead code today, not an actively-gated loop.
-- `ALT_BACKEND_HOST`/`ALT_BACKEND_TIMEOUT` remain in `config/types.go` but are not read by any path today (synced article ownership is configured via `ARTICLE_SYNC_OWNER_USER_ID`); removing the field or wiring it up is unresolved.
 - `readSecret()` (`bootstrap/wire.go`) is defined but has no callers — a leftover from the token-based auth this service used before mTLS became the transport-layer control.
 - `HTTP_MIN_CONTENT_LENGTH` is declared and validated in config but nothing reads `cfg.HTTP.MinContentLength` on a request path.
 - `DLQConfig` (`DLQ_QUEUE_NAME`, `DLQ_TIMEOUT`, `DLQ_RETRY_ENABLED`, `config/types.go`) is parsed by `config/load.go` on every startup but `cfg.DLQ` has no reader anywhere else in the module — a fourth orphaned config struct alongside the three above (the Redis-consumer DLQ actually used by `consumer/dlq.go` is the separate `CONSUMER_DLQ_STREAM`/`CONSUMER_MAX_DELIVERIES` pair, already documented above).

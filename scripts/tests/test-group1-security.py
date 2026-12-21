@@ -760,11 +760,11 @@ class TestGroup1Security(unittest.TestCase):
         assert "NODE_EXTRA_CA_CERTS=/trust/ca-bundle.pem" in env_list, env_list
         assert "pki_trust_bundle:/trust:ro" in fe.get("volumes", []), fe.get("volumes", [])
 
-        # Backend & DataHub in compose/core.yaml
+        # Backend & DataHub in compose/core.yaml (only alt-data-hub calls auth-hub; ADR-001084)
         be = self.compose_core["services"]["alt-backend"]
-        assert "AUTH_HUB_URL=https://auth-hub:9443" in be.get("environment", []), be.get(
-            "environment", []
-        )
+        assert not any(
+            str(entry).startswith("AUTH_HUB_URL=") for entry in be.get("environment", [])
+        ), be.get("environment", [])
 
         dh = self.compose_core["services"]["alt-data-hub"]
         assert dh["environment"]["AUTH_HUB_URL"] == "https://auth-hub:9443", dh["environment"]

@@ -3,12 +3,6 @@ import { defineApiSuite } from "../_shared/config.js";
 /**
  * recap-worker API E2E.
  *
- * One plaintext axum listener on :9005 (`RECAP_WORKER_HTTP_BIND`), no
- * Connect-RPC server surface of its own — recap-worker is a Connect *client*
- * of alt-data-hub, not a host — and a second rustls listener on :9443 that
- * this slice must leave unbound. HTTP only; no spec touches `page`, `browser`
- * or `context`.
- *
  * Everything about retries, reporters, sharding and the `toPass` backstop
  * lives in `defineApiSuite` (see `_shared/config.ts`). What is genuinely local
  * to recap-worker is the project layout below, and it is unusual for this

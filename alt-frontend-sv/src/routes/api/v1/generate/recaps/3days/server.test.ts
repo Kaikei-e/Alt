@@ -123,9 +123,54 @@ describe("POST /api/v1/generate/recaps/3days — Auth & CSRF", () => {
 	});
 
 	it("proceeds when X-CSRF-Token matches the double-submit cookie", async () => {
-		const res = await POST(makeEvent({}, { csrfHeader: "expected-token" }));
+		const res = await POST(
+			makeEvent(
+				{},
+				{
+					csrfHeader: "expected-token",
+					locals: {
+						user: {
+							id: "admin-1",
+							traits: { role: "admin" },
+						} as unknown as App.Locals["user"],
+					},
+				},
+			),
+		);
 
 		expect(res.status).toBe(200);
 		expect(fetch).toHaveBeenCalledTimes(1);
+		const calledUrl = String(vi.mocked(fetch).mock.calls[0]?.[0] ?? "");
+		expect(calledUrl).not.toContain("recap-worker");
+		expect(calledUrl).toBe(
+			"http://backend.test/v1/dashboard/generate/recaps/3days",
+		);
+	});
+
+	it("rejects the request with 403 when locals.user.traits is missing", async () => {
+		const res = await POST(makeEvent({}, { csrfHeader: "expected-token" }));
+
+		expect(res.status).toBe(403);
+		expect(fetch).not.toHaveBeenCalled();
+	});
+
+	it("rejects the request with 403 for non-admin users", async () => {
+		const res = await POST(
+			makeEvent(
+				{},
+				{
+					csrfHeader: "expected-token",
+					locals: {
+						user: {
+							id: "user-1",
+							traits: { role: "user" },
+						} as unknown as App.Locals["user"],
+					},
+				},
+			),
+		);
+
+		expect(res.status).toBe(403);
+		expect(fetch).not.toHaveBeenCalled();
 	});
 });

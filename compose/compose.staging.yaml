@@ -118,8 +118,8 @@ services:
 
   stub-backend:
     # Nginx returning 200 to every request — search-indexer only probes
-    # BACKEND_API_URL for reachability at startup, it doesn't validate the body.
-    # tag-generator also uses it as a BACKEND_API_URL stub; the Phase-1
+    # BACKEND_API_MTLS_URL for reachability at startup, it doesn't validate the body.
+    # tag-generator also uses it as a BACKEND_API_MTLS_URL stub; the Phase-1
     # scenarios never actually invoke the article-fetch path that would
     # need real Connect-RPC responses.
     image: nginx:1.27-alpine
@@ -151,8 +151,8 @@ services:
       - MTLS_CLIENT_AUTH=require_and_verify
       - MTLS_ALLOWED_PEERS=alt-backend,rag-orchestrator,acolyte-orchestrator,search-indexer
       - MTLS_ENFORCE=false
-      - BACKEND_API_URL=http://stub-backend
       - BACKEND_API_MTLS_URL=http://stub-backend
+      - BACKEND_API_URL=http://stub-backend
       - BACKEND_MTLS_SERVER_NAME=stub-backend
       - MEILISEARCH_HOST=http://meilisearch:7700
       - MEILISEARCH_API_KEY_FILE=/run/secrets/meili_master_key
@@ -542,7 +542,7 @@ services:
   # tag-generator suite — FastAPI service that consumes alt:events:tags
   # and replies via Redis Streams. Scenario 04 reaches the consumer
   # through mq-hub's GenerateTagsForArticle RPC. stub-backend satisfies
-  # BACKEND_API_URL reachability. The Postgres-backed /api/v1/tags/batch
+  # BACKEND_API_MTLS_URL reachability. The Postgres-backed /api/v1/tags/batch
   # endpoint has been removed per ADR-000241 / ADR-000397 (Shared
   # Database anti-pattern elimination); tag lookups now flow through
   # alt-backend's BatchGetTagsByArticleIDs Connect-RPC.
@@ -560,7 +560,7 @@ services:
         condition: service_healthy
     environment:
       - PORT=9400
-      - BACKEND_API_URL=http://stub-backend
+      - BACKEND_API_MTLS_URL=http://stub-backend
       - REDIS_STREAMS_URL=redis://streams_consumer@redis-streams:6379
       - REDIS_PASSWORD_FILE=/run/secrets/redis_streams_consumer_password
       - CONSUMER_ENABLED=true
@@ -826,6 +826,30 @@ services:
     image: ghcr.io/${GHCR_OWNER:-kaikei-e}/alt-recap-pipeline-stub:${RECAP_PIPELINE_STUB_IMAGE_TAG:-main}
     container_name: alt-staging-recap-pipeline-stub
     profiles: [recap-worker]
+    # MTLS_ENFORCE=true forces every outbound recap-worker client onto
+    # https_only(true) mTLS, so the stub terminates TLS on :9443 with a
+    # throwaway leaf whose SANs cover all four rw-stub-* aliases and
+    # requires a client certificate signed by the same staging CA.
+    command:
+      - uvicorn
+      - main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "9443"
+      - --ssl-certfile
+      - /certs/recap-pipeline-stub.pem
+      - --ssl-keyfile
+      - /certs/recap-pipeline-stub-key.pem
+      - --ssl-ca-certs
+      - /trust/ca-bundle.pem
+      - --ssl-cert-reqs
+      - "2"
+      - --log-level
+      - info
+    volumes:
+      - ${STAGING_PKI_DIR:-../e2e/fixtures/recap-worker/pki}:/certs:ro
+      - ${STAGING_PKI_DIR:-../e2e/fixtures/recap-worker/pki}:/trust:ro
     networks:
       alt-staging:
         # recap-worker's clients are pointed at these hostnames via env
@@ -846,7 +870,7 @@ services:
           "CMD",
           "python",
           "-c",
-          "import urllib.request; urllib.request.urlopen('http://127.0.0.1/health').read()",
+          "import ssl,urllib.request; c=ssl.create_default_context(cafile='/trust/ca-bundle.pem'); c.load_cert_chain('/certs/svc-cert.pem','/certs/svc-key.pem'); urllib.request.urlopen('https://recap-pipeline-stub:9443/health',context=c).read()",
         ]
       interval: 3s
       timeout: 3s
@@ -886,22 +910,27 @@ services:
       recap-pipeline-stub:
         condition: service_healthy
     environment:
-      # Plaintext upstream URLs — mTLS is off in staging so the worker
-      # talks HTTP/1.1 + JSON to every alias of recap-pipeline-stub on
-      # port 80. ALT_BACKEND_BASE_URL drives Connect-RPC over JSON
-      # (alt_backend.rs:64-78) which the stub serves at the FQSN path.
-      - MTLS_ALLOWED_PEERS=disabled
-      - MTLS_ENFORCE=false
-      - MTLS_LISTEN=false
-      - PEER_IDENTITY_TRUSTED=off
+      # Mutual TLS is enforced in staging to match production (ADR-001075):
+      # plaintext :9005 serves /health/ready, /health/live, and /metrics only;
+      # every /v1/* and /admin/* route is served only on :9443 to client CNs
+      # listed in MTLS_ALLOWED_PEERS. Outbound clients also present the
+      # recap-worker leaf cert over HTTPS to recap-pipeline-stub on :9443.
+      - MTLS_ENFORCE=true
+      - MTLS_PORT=9443
+      - MTLS_ALLOWED_PEERS=alt-backend,recap-evaluator,recap-subworker,rag-orchestrator,search-indexer
+      - MTLS_CERT_FILE=/certs/svc-cert.pem
+      - MTLS_KEY_FILE=/certs/svc-key.pem
+      - MTLS_CA_FILE=/trust/ca-bundle.pem
+      - PKI_ENROLLMENT=disabled
       - RECAP_DB_HOST=recap-db
       - RECAP_DB_PORT=5432
       - RECAP_DB_USER=recap
       - RECAP_DB_NAME=recap
       - RECAP_DB_PASSWORD=alt-staging-test-recap-password
-      - NEWS_CREATOR_BASE_URL=http://rw-stub-news-creator/
-      - SUBWORKER_BASE_URL=http://rw-stub-subworker/
-      - ALT_BACKEND_BASE_URL=http://rw-stub-alt-backend/
+      - NEWS_CREATOR_BASE_URL=https://rw-stub-news-creator:9443/
+      - SUBWORKER_BASE_URL=https://rw-stub-subworker:9443/
+      - ALT_BACKEND_BASE_URL=https://rw-stub-alt-backend:9443/
+      - ALT_BACKEND_MTLS_URL=https://rw-stub-alt-backend:9443/
       # Explicit disable: the emit flag is required config (true demands the
       # knowledge owner id pair) and the staging suite has no
       # knowledge-sovereign to emit into.
@@ -919,7 +948,8 @@ services:
       - RECAP_FRESHNESS_THREE_DAY_RECAP_HOURS=30
       - RECAP_FRESHNESS_TOPIC_CARDS_HOURS=30
       - RECAP_FRESHNESS_MORNING_LETTER_HOURS=3
-      - TAG_GENERATOR_BASE_URL=http://rw-stub-tag-generator/
+      - TAG_GENERATOR_BASE_URL=https://rw-stub-tag-generator:9443/
+      - TAG_GENERATOR_MTLS_URL=https://rw-stub-tag-generator:9443/
       - HUGGING_FACE_TOKEN_PATH=/tmp/staging-hf-token-not-used
       # Staging has no real HF token (path above is intentionally absent),
       # so TokenCounter can't load the real tokenizer. Explicitly opt into
@@ -931,6 +961,9 @@ services:
       - RECAP_WORKER_HTTP_BIND=0.0.0.0:9005
       - PORT=9005
       - LOG_LEVEL=info
+    volumes:
+      - ${STAGING_PKI_DIR:-../e2e/fixtures/recap-worker/pki}:/certs:ro
+      - ${STAGING_PKI_DIR:-../e2e/fixtures/recap-worker/pki}:/trust:ro
     ports:
       - "127.0.0.1:19005:9005"
     networks:
@@ -1330,14 +1363,11 @@ services:
       - PRE_PROCESSOR_URL=https://auth-hub:9443/
       - PRE_PROCESSOR_CONNECT_URL=https://auth-hub:9443/
       - PRE_PROCESSOR_MTLS_SERVER_NAME=auth-hub
-      - RECAP_WORKER_URL=http://recap-worker/
+      # recap-worker is mTLS-only; auth-introspection answers :9443 under the
+      # auth-hub alias and forwards alt-backend's recap calls to the deps stub.
+      - RECAP_WORKER_URL=https://auth-hub:9443
       - RAG_ORCHESTRATOR_URL=http://rag-orchestrator/
       - RAG_ORCHESTRATOR_CONNECT_URL=http://rag-orchestrator/
-      # auth-hub is only hit by the internal /system-user handler (not
-      # exercised by the E2E suite), but the alias keeps config parity
-      # with prod and unblocks that handler if ever probed.
-      - AUTH_HUB_URL=https://auth-hub:9443
-      - AUTH_HUB_MTLS_SERVER_NAME=auth-hub
       - MQHUB_CONNECT_URL=http://mq-hub/
       - MQHUB_ENABLED=false
       # The image proxy is off in staging, stated explicitly because
@@ -1491,8 +1521,6 @@ services:
       - PRE_PROCESSOR_CONNECT_URL=https://auth-hub:9443/
       - PRE_PROCESSOR_MTLS_SERVER_NAME=auth-hub
       - SEARCH_INDEXER_CONNECT_URL=http://search-indexer/
-      - MQHUB_ENABLED=true
-      - MQHUB_CONNECT_URL=http://mq-hub/
       # IMAGE_PROXY_ENABLED defaults to true and validateImageProxyConfig
       # exits non-zero when it is enabled without a signing secret. The
       # harvester's OGP jobs are not exercised by this suite, which asserts
@@ -1805,6 +1833,7 @@ services:
       BACKEND_TOKEN_VERIFY_KEY_FILE: /run/secrets/backend_token_verify_key
       STAGING_INTERNAL_AUTH: staging-fixture-internal-auth-secret-not-a-real-key
       STAGING_FORWARD_PREPROCESSOR: "true"
+      STAGING_FORWARD_RECAP: "true"
     secrets:
       - backend_token_verify_key
     volumes:
