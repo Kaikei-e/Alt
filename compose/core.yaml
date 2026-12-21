@@ -321,6 +321,7 @@ services:
       - MTLS_CERT_FILE=/certs/svc-cert.pem
       - MTLS_KEY_FILE=/certs/svc-key.pem
       - MTLS_CA_FILE=/trust/ca-bundle.pem
+      - RECAP_WORKER_URL=https://recap-worker:9443
       # In-process enrollment. Old images that ignore these knobs plus this
       # compose (no sidecar) have no cert writer — deploy new images first.
       # Missing JWK file / CA URL fails startup (native issuer, no plaintext).
@@ -344,7 +345,6 @@ services:
       - TRUSTED_PROXY_CIDRS=${TRUSTED_PROXY_CIDRS:?set TRUSTED_PROXY_CIDRS in .env (comma-separated CIDRs of the hops that forward to this service)}
       - BACKEND_TOKEN_ISSUER=auth-hub
       - BACKEND_TOKEN_AUDIENCE=alt-backend
-      - AUTH_HUB_URL=https://auth-hub:9443
       # Stated explicitly: the config defaults still name plaintext ports
       # (search-indexer :9301 is retired), while these clients accept https
       # only and NewBackendComponents exits the process on anything else.
@@ -585,9 +585,6 @@ services:
       RAG_ORCHESTRATOR_CONNECT_URL: ${RAG_ORCHESTRATOR_CONNECT_URL:-https://rag-orchestrator:9011}
       RAG_API_TOKEN_FILE: /run/secrets/rag_api_token
       RAG_API_AUTH: ${RAG_API_AUTH:-}
-      MQHUB_ENABLED: "true"
-      MQHUB_CONNECT_URL: http://mq-hub:9500
-      MQHUB_AUTH_TOKEN_FILE: /run/secrets/mqhub_auth_token
       # ogp-image-warmer / og-image-backfill mint proxy URLs, so the signing
       # secret follows the jobs. alt-backend keeps its own copy for the
       # serving-side signature check.
@@ -611,7 +608,6 @@ services:
       - redis_limiter_password
       - rag_api_token
       - rask_ingest_token
-      - mqhub_auth_token
     deploy:
       # Memory belongs under deploy.resources.limits, not mem_limit: compose
       # rejects a project that sets both unless the values agree, and the

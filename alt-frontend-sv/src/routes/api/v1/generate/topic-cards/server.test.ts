@@ -116,13 +116,56 @@ describe("POST /api/v1/generate/topic-cards", () => {
 		expect(fetch).not.toHaveBeenCalled();
 	});
 
-	it("forwards to recap-worker /v1/generate/topic-cards on happy path", async () => {
+	it("rejects the request with 403 when locals.user.traits is missing", async () => {
 		const res = await POST(makeEvent({}, { csrfHeader: "expected-token" }));
+
+		expect(res.status).toBe(403);
+		expect(fetch).not.toHaveBeenCalled();
+	});
+
+	it("rejects the request with 403 for non-admin users", async () => {
+		const res = await POST(
+			makeEvent(
+				{},
+				{
+					csrfHeader: "expected-token",
+					locals: {
+						user: {
+							id: "user-1",
+							traits: { role: "user" },
+						} as unknown as App.Locals["user"],
+					},
+				},
+			),
+		);
+
+		expect(res.status).toBe(403);
+		expect(fetch).not.toHaveBeenCalled();
+	});
+
+	it("routes through the BFF without calling recap-worker on happy path", async () => {
+		const res = await POST(
+			makeEvent(
+				{},
+				{
+					csrfHeader: "expected-token",
+					locals: {
+						user: {
+							id: "admin-1",
+							traits: { role: "admin" },
+						} as unknown as App.Locals["user"],
+					},
+				},
+			),
+		);
 
 		expect(res.status).toBe(202);
 		expect(fetch).toHaveBeenCalledTimes(1);
 		const call = vi.mocked(fetch).mock.calls[0];
-		expect(call?.[0]).toBe("http://recap-worker.test/v1/generate/topic-cards");
+		expect(String(call?.[0] ?? "")).not.toContain("recap-worker");
+		expect(call?.[0]).toBe(
+			"http://backend.test/v1/dashboard/generate/topic-cards",
+		);
 		const body = await res.json();
 		expect(body).toEqual({ job_id: "cards-1" });
 	});
@@ -141,7 +184,20 @@ describe("POST /api/v1/generate/topic-cards", () => {
 			),
 		);
 
-		const res = await POST(makeEvent({}, { csrfHeader: "expected-token" }));
+		const res = await POST(
+			makeEvent(
+				{},
+				{
+					csrfHeader: "expected-token",
+					locals: {
+						user: {
+							id: "admin-1",
+							traits: { role: "admin" },
+						} as unknown as App.Locals["user"],
+					},
+				},
+			),
+		);
 
 		expect(res.status).toBe(409);
 		const body = await res.json();
@@ -162,7 +218,20 @@ describe("POST /api/v1/generate/topic-cards", () => {
 			),
 		);
 
-		const res = await POST(makeEvent({}, { csrfHeader: "expected-token" }));
+		const res = await POST(
+			makeEvent(
+				{},
+				{
+					csrfHeader: "expected-token",
+					locals: {
+						user: {
+							id: "admin-1",
+							traits: { role: "admin" },
+						} as unknown as App.Locals["user"],
+					},
+				},
+			),
+		);
 
 		expect(res.status).toBe(503);
 		const body = await res.json();

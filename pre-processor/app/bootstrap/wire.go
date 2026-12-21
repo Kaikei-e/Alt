@@ -212,37 +212,16 @@ func ValidateServiceURL(rawURL string, requireHTTPS bool, serviceName string) (*
 	return u, nil
 }
 
-// ResolveServiceURLs determines and validates the DataHub backend URL and NewsCreator URL
-// before any database connection or network calls are made.
-//
-// When mtlsEnforced is true:
-//   - DataHub URL MUST be provided by backendAPIMtlsURL (BACKEND_API_MTLS_URL) and MUST be HTTPS.
-//     Silent fallback to plaintext backendAPIURL (BACKEND_API_URL) is forbidden.
-//   - NewsCreator URL (from newsCreatorHost) MUST be HTTPS.
-//
-// When mtlsEnforced is false (development mode):
-//   - DataHub URL uses backendAPIMtlsURL if set, else falls back to backendAPIURL (HTTP or HTTPS allowed).
-//   - NewsCreator URL allows HTTP or HTTPS.
-//
-// Both URLs reject userinfo, empty strings, and malformed inputs fail-closed.
-func ResolveServiceURLs(mtlsEnforced bool, backendAPIURL, backendAPIMtlsURL, newsCreatorHost string) (resolvedBackendURL, resolvedNewsURL string, err error) {
-	var targetBackend string
-	if mtlsEnforced {
-		if strings.TrimSpace(backendAPIMtlsURL) == "" {
-			return "", "", fmt.Errorf("BACKEND_API_MTLS_URL is required and must be nonempty HTTPS when MTLS_ENFORCE=true; cannot fallback to BACKEND_API_URL")
+// ResolveServiceURLs validates DataHub and NewsCreator URLs fail-closed before I/O.
+func ResolveServiceURLs(mtlsEnforced bool, backendAPIMtlsURL, newsCreatorHost string) (resolvedBackendURL, resolvedNewsURL string, err error) {
+	if strings.TrimSpace(backendAPIMtlsURL) == "" {
+		if mtlsEnforced {
+			return "", "", fmt.Errorf("BACKEND_API_MTLS_URL is required and must be nonempty HTTPS when MTLS_ENFORCE=true")
 		}
-		targetBackend = backendAPIMtlsURL
-	} else {
-		if strings.TrimSpace(backendAPIMtlsURL) != "" {
-			targetBackend = backendAPIMtlsURL
-		} else if strings.TrimSpace(backendAPIURL) != "" {
-			targetBackend = backendAPIURL
-		} else {
-			return "", "", fmt.Errorf("BACKEND_API_URL is required; legacy direct-DB mode has been removed")
-		}
+		return "", "", fmt.Errorf("BACKEND_API_MTLS_URL is required; legacy direct-DB mode has been removed")
 	}
 
-	uBackend, err := ValidateServiceURL(targetBackend, mtlsEnforced, "DataHub backend")
+	uBackend, err := ValidateServiceURL(backendAPIMtlsURL, mtlsEnforced, "DataHub backend")
 	if err != nil {
 		return "", "", err
 	}
@@ -269,7 +248,6 @@ func BuildDependencies(ctx context.Context, log *slog.Logger, otelEnabled bool) 
 	mtlsEnforced := os.Getenv("MTLS_ENFORCE") == "true"
 	backendAPIURL, newsURL, err := ResolveServiceURLs(
 		mtlsEnforced,
-		os.Getenv("BACKEND_API_URL"),
 		os.Getenv("BACKEND_API_MTLS_URL"),
 		cfg.NewsCreator.Host,
 	)

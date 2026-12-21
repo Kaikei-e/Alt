@@ -23,7 +23,7 @@ func TestLoad(t *testing.T) {
 		{
 			name: "valid configuration with backend API",
 			envVars: map[string]string{
-				"BACKEND_API_URL":            "http://alt-backend:9101",
+				"BACKEND_API_MTLS_URL":       "https://alt-data-hub:9443",
 				"USER_JWT_INTROSPECTION_URL": "http://auth-hub:9443/internal/token/introspect",
 				"MEILISEARCH_HOST":           "http://localhost:7700",
 				"MEILISEARCH_API_KEY":        "key",
@@ -32,7 +32,7 @@ func TestLoad(t *testing.T) {
 			wantErr: false,
 		},
 		{
-			name: "missing BACKEND_API_URL",
+			name: "missing BACKEND_API_MTLS_URL",
 			envVars: map[string]string{
 				"MEILISEARCH_HOST": "http://localhost:7700",
 			},
@@ -41,7 +41,7 @@ func TestLoad(t *testing.T) {
 		{
 			name: "missing MEILISEARCH_HOST",
 			envVars: map[string]string{
-				"BACKEND_API_URL":            "http://alt-backend:9101",
+				"BACKEND_API_MTLS_URL":       "https://alt-data-hub:9443",
 				"USER_JWT_INTROSPECTION_URL": "http://auth-hub:9443/internal/token/introspect",
 			},
 			wantErr: true,
@@ -68,8 +68,8 @@ func TestLoad(t *testing.T) {
 				return
 			}
 
-			if cfg.BackendAPI.URL != "http://alt-backend:9101" {
-				t.Errorf("BackendAPI.URL = %v, want http://alt-backend:9101", cfg.BackendAPI.URL)
+			if cfg.BackendAPI.URL != "https://alt-data-hub:9443" {
+				t.Errorf("BackendAPI.URL = %v, want https://alt-data-hub:9443", cfg.BackendAPI.URL)
 			}
 		})
 	}
@@ -81,7 +81,7 @@ func TestLoad(t *testing.T) {
 // Meilisearch master key is delivered via MEILISEARCH_API_KEY_FILE=/run/secrets/...,
 // so a broken secret mount must abort, not connect to Meilisearch with no auth.
 func TestLoad_SecretFileUnreadableFailsFast(t *testing.T) {
-	t.Setenv("BACKEND_API_URL", "http://alt-backend:9101")
+	t.Setenv("BACKEND_API_MTLS_URL", "https://alt-data-hub:9443")
 	t.Setenv("USER_JWT_INTROSPECTION_URL", "http://auth-hub:9443/internal/token/introspect")
 	t.Setenv("MEILISEARCH_HOST", "http://localhost:7700")
 	// _FILE is set but the path does not exist -> ReadFile fails.
@@ -100,7 +100,7 @@ func TestLoad_SecretFileReadable(t *testing.T) {
 	if err := os.WriteFile(keyPath, []byte("  super-secret-key\n"), fsperm.SecretFile); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("BACKEND_API_URL", "http://alt-backend:9101")
+	t.Setenv("BACKEND_API_MTLS_URL", "https://alt-data-hub:9443")
 	t.Setenv("USER_JWT_INTROSPECTION_URL", "http://auth-hub:9443/internal/token/introspect")
 	t.Setenv("MEILISEARCH_HOST", "http://localhost:7700")
 	t.Setenv("MEILISEARCH_API_KEY_FILE", keyPath)
@@ -117,7 +117,7 @@ func TestLoad_SecretFileReadable(t *testing.T) {
 
 func setRequiredLoadEnv(t *testing.T) {
 	t.Helper()
-	t.Setenv("BACKEND_API_URL", "http://alt-backend:9101")
+	t.Setenv("BACKEND_API_MTLS_URL", "https://alt-data-hub:9443")
 	t.Setenv("USER_JWT_INTROSPECTION_URL", "http://auth-hub:9443/internal/token/introspect")
 	t.Setenv("MEILISEARCH_HOST", "http://localhost:7700")
 }
