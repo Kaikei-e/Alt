@@ -1,16 +1,17 @@
 import type { RequestHandler } from "@sveltejs/kit";
 import { getBackendToken, verifyCsrfToken } from "#lib/api.js";
 import { getUserRole } from "#lib/server/user-role.js";
-import { RECAP_WORKER_BASE_URL } from "$app/env/private";
+import { BACKEND_CONNECT_URL, BACKEND_REST_URL } from "$app/env/private";
 
-const RECAP_WORKER_URL = RECAP_WORKER_BASE_URL || "http://recap-worker:9005";
+const BACKEND_URL =
+	BACKEND_REST_URL || BACKEND_CONNECT_URL || "http://alt-butterfly-facade:9250";
 const FETCH_TIMEOUT_MS = 10_000;
 
 export const POST: RequestHandler = async ({ request, cookies, locals }) => {
 	if (!locals?.session || !locals?.backendToken) {
 		return Response.json({ error: "Unauthorized" }, { status: 401 });
 	}
-	if (locals.user?.traits && getUserRole(locals.user) !== "admin") {
+	if (!locals?.user?.traits || getUserRole(locals.user) !== "admin") {
 		return Response.json({ error: "Forbidden" }, { status: 403 });
 	}
 
@@ -41,7 +42,7 @@ export const POST: RequestHandler = async ({ request, cookies, locals }) => {
 		};
 
 		const response = await fetch(
-			`${RECAP_WORKER_URL}/v1/generate/recaps/3days`,
+			`${BACKEND_URL}/v1/dashboard/generate/recaps/3days`,
 			{
 				method: "POST",
 				headers,
@@ -52,19 +53,19 @@ export const POST: RequestHandler = async ({ request, cookies, locals }) => {
 
 		if (!response.ok) {
 			const errorText = await response.text().catch(() => "");
-			console.error("Recap Worker API error:", {
+			console.error("Backend API error:", {
 				status: response.status,
 				statusText: response.statusText,
 				errorBody: errorText.substring(0, 200),
 			});
 			return Response.json(
-				{ error: `Recap Worker API error: ${response.status}` },
+				{ error: `Backend API error: ${response.status}` },
 				{ status: response.status },
 			);
 		}
 
 		const data = await response.json();
-		return Response.json(data);
+		return Response.json(data, { status: response.status });
 	} catch (error) {
 		console.error("Error in /api/v1/generate/recaps/3days:", error);
 		return Response.json({ error: "Internal server error" }, { status: 500 });

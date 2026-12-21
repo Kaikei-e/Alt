@@ -226,3 +226,11 @@ func TestRecapGateway_GetTopicCards(t *testing.T) {
 func newRecapGatewayWithURL(url string) *RecapGateway {
 	return NewRecapGatewayWithConfig(nil, url)
 }
+
+func TestNewRecapGatewayWithConfig_RequiresURL(t *testing.T) {
+	assert.Panics(t, func() {
+		NewRecapGatewayWithConfig(nil, "")
+	})
+	gw := NewRecapGatewayWithConfig(nil, "https://recap-worker:9443")
+	assert.Equal(t, "https://recap-worker:9443", gw.BaseURL())
+}

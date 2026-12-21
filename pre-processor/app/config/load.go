@@ -59,10 +59,6 @@ func loadFromEnv(config *Config) error {
 		return fmt.Errorf("failed to load quality checker config: %w", err)
 	}
 
-	if err := loadAltServiceConfig(&config.AltService); err != nil {
-		return fmt.Errorf("failed to load alt service config: %w", err)
-	}
-
 	if err := loadSummarizeQueueConfig(&config.SummarizeQueue); err != nil {
 		return fmt.Errorf("failed to load summarize queue config: %w", err)
 	}
@@ -323,21 +319,6 @@ func loadQualityCheckerConfig(cfg *QualityCheckerConfig) error {
 	}
 
 	if cfg.Timeout, err = parseDurationEnv("QUALITY_CHECKER_TIMEOUT", cfg.Timeout); err != nil {
-		return err
-	}
-
-	return nil
-}
-
-// loadAltServiceConfig loads alt service configuration from environment variables
-func loadAltServiceConfig(cfg *AltServiceConfig) error {
-	var err error
-
-	if host := os.Getenv("ALT_BACKEND_HOST"); host != "" {
-		cfg.Host = host
-	}
-
-	if cfg.Timeout, err = parseDurationEnv("ALT_BACKEND_TIMEOUT", cfg.Timeout); err != nil {
 		return err
 	}
 

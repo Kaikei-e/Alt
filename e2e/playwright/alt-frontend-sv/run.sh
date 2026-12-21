@@ -123,7 +123,6 @@ docker run -d \
   -e BACKEND_REST_URL="http://127.0.0.1:4003" \
   -e BACKEND_CONNECT_URL="http://127.0.0.1:4003" \
   -e BFF_CONNECT_URL="http://127.0.0.1:4003" \
-  -e RECAP_WORKER_BASE_URL="http://127.0.0.1:4003" \
   "$ALT_FRONTEND_SV_IMAGE" >/dev/null
 
 for attempt in $(seq 1 60); do

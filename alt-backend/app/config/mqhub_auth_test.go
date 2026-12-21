@@ -101,26 +101,4 @@ func TestMQHubAuth_EnabledRequiresToken(t *testing.T) {
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "MQHUB_AUTH_TOKEN")
 	})
-
-	t.Run("ValidateHarvesterConfig fails when MQHUB_ENABLED=true and token is empty", func(t *testing.T) {
-		cfg := &Config{
-			AppEnv: "development",
-			Sovereign: SovereignConfig{
-				URL: "http://sovereign:9500",
-			},
-			Rag: RAGConfig{
-				OrchestratorURL:        "http://rag:8000",
-				OrchestratorConnectURL: "http://rag:8001",
-				APIAuth:                "disabled",
-			},
-			MQHub: MQHubConfig{
-				Enabled:    true,
-				ConnectURL: "http://mq-hub:9500",
-				AuthToken:  "",
-			},
-		}
-		err := ValidateHarvesterConfig(cfg)
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "MQHUB_AUTH_TOKEN")
-	})
 }

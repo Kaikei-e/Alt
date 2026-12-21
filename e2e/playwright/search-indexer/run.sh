@@ -77,7 +77,7 @@ suite_endpoint MEILI_MASTER_KEY_FILE "$ROOT/e2e/fixtures/staging-secrets/meili_m
 suite_endpoint MEILI_SEED_DOCS "$ROOT/e2e/fixtures/search-indexer/seed-docs.json"
 
 # stub-backend is nginx answering 200 to everything: search-indexer only probes
-# BACKEND_API_URL for reachability at startup and never validates the body. It
+# BACKEND_API_MTLS_URL for reachability at startup and never validates the body. It
 # is also what RECAP_WORKER_URL and REDIS_STREAMS_URL point at, which is why
 # the recap index stays empty and CONSUMER_ENABLED is false in this slice.
 suite_up meilisearch stub-backend auth-introspection search-indexer

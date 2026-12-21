@@ -1201,13 +1201,18 @@ fn validate_mtls_url_schemes(external: &ExternalServiceConfig) -> Result<(), Con
 fn validate_peer_identity_mtls_enforcement(
     peer_identity: &PeerIdentityConfig,
 ) -> Result<(), ConfigError> {
-    if matches!(peer_identity, PeerIdentityConfig::Enabled { .. }) && !crate::tls::enforced() {
-        return Err(invalid_config(
+    let enforced = crate::tls::enforced();
+    match (peer_identity, enforced) {
+        (PeerIdentityConfig::Enabled { .. }, false) => Err(invalid_config(
             "MTLS_ALLOWED_PEERS",
             "enabled peer allow-list requires MTLS_ENFORCE=true (or set MTLS_ALLOWED_PEERS=disabled)",
-        ));
+        )),
+        (PeerIdentityConfig::Disabled, true) => Err(invalid_config(
+            "MTLS_ALLOWED_PEERS",
+            "MTLS_ENFORCE=true requires a non-empty peer allow-list (cannot be 'disabled')",
+        )),
+        _ => Ok(()),
     }
-    Ok(())
 }
 
 fn load_external_service_config() -> Result<ExternalServiceConfig, ConfigError> {
@@ -2558,6 +2563,7 @@ mod tests {
             ("SUBWORKER_BASE_URL", Some("http://recap-subworker:8002")),
             ("ALT_BACKEND_BASE_URL", Some("https://alt-backend:9443")),
             ("MTLS_ENFORCE", Some("true")),
+            ("MTLS_ALLOWED_PEERS", Some("alt-backend")),
         ]);
         temp_env::with_vars(vars, || {
             let error = Config::from_env()
@@ -2582,6 +2588,7 @@ mod tests {
             ("SUBWORKER_BASE_URL", Some("https://recap-subworker:9443")),
             ("ALT_BACKEND_BASE_URL", Some("https://alt-backend:9443")),
             ("MTLS_ENFORCE", Some("true")),
+            ("MTLS_ALLOWED_PEERS", Some("alt-backend")),
         ]);
         temp_env::with_vars(vars, || {
             let error = Config::from_env()
@@ -2627,6 +2634,7 @@ mod tests {
             ("SUBWORKER_BASE_URL", Some("https://recap-subworker:9443")),
             ("ALT_BACKEND_BASE_URL", Some("https://alt-backend:9443")),
             ("MTLS_ENFORCE", Some("true")),
+            ("MTLS_ALLOWED_PEERS", Some("alt-backend")),
         ]);
         temp_env::with_vars(vars, || {
             let config = Config::from_env()
@@ -3692,10 +3700,16 @@ mod tests {
             ("MTLS_ALLOWED_PEERS", Some("Disabled")),
         ]);
         temp_env::with_vars(disabled_mtls_vars, || {
-            let cfg = Config::from_env().expect(
-                "case-insensitive MTLS_ALLOWED_PEERS=Disabled with MTLS_ENFORCE=true must load",
+            let err = Config::from_env().expect_err(
+                "case-insensitive MTLS_ALLOWED_PEERS=Disabled with MTLS_ENFORCE=true must fail",
             );
-            assert_eq!(cfg.peer_identity(), &PeerIdentityConfig::Disabled);
+            assert!(matches!(
+                err,
+                ConfigError::Invalid {
+                    name: "MTLS_ALLOWED_PEERS",
+                    ..
+                }
+            ));
         });
 
         let mut enabled_vars = required_base();
@@ -3717,6 +3731,51 @@ mod tests {
                 }
             );
         });
+    }
+
+    #[test]
+    fn from_env_rejects_missing_empty_or_disabled_mtls_allowed_peers_when_mtls_enforced() {
+        let _lock = ENV_MUTEX
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+
+        let mut missing_vars = required_base();
+        missing_vars.extend([
+            ("MTLS_ENFORCE", Some("true")),
+            ("NEWS_CREATOR_BASE_URL", Some("https://localhost:8001/")),
+            ("SUBWORKER_BASE_URL", Some("https://localhost:8002/")),
+            ("MTLS_ALLOWED_PEERS", None),
+        ]);
+        temp_env::with_vars(missing_vars, || {
+            let res = Config::from_env();
+            assert!(
+                matches!(res, Err(ConfigError::Missing("MTLS_ALLOWED_PEERS"))),
+                "unset MTLS_ALLOWED_PEERS with MTLS_ENFORCE=true must fail, got: {res:?}"
+            );
+        });
+
+        for bad in ["", "   ", "disabled", "Disabled"] {
+            let mut vars = required_base();
+            vars.extend([
+                ("MTLS_ENFORCE", Some("true")),
+                ("NEWS_CREATOR_BASE_URL", Some("https://localhost:8001/")),
+                ("SUBWORKER_BASE_URL", Some("https://localhost:8002/")),
+                ("MTLS_ALLOWED_PEERS", Some(bad)),
+            ]);
+            temp_env::with_vars(vars, || {
+                let res = Config::from_env();
+                assert!(
+                    matches!(
+                        res,
+                        Err(ConfigError::Invalid {
+                            name: "MTLS_ALLOWED_PEERS",
+                            ..
+                        })
+                    ),
+                    "MTLS_ALLOWED_PEERS={bad:?} with MTLS_ENFORCE=true must fail, got: {res:?}"
+                );
+            });
+        }
     }
 
     #[test]

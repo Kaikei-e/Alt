@@ -21,7 +21,7 @@
 # under it.
 #
 # stub-backend is nginx answering 200 to everything; tag-generator only probes
-# BACKEND_API_URL for reachability and this suite never drives the article
+# BACKEND_API_MTLS_URL for reachability and this suite never drives the article
 # fetch path that would need real Connect-RPC responses.
 #
 # Native inbound TLS uses generated leaves and retains strict peer verification.

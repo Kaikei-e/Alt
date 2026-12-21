@@ -131,7 +131,7 @@ The app uses SvelteKit file-system routing at the root base path. The `(app)` ro
 | `/api/v1/rss-feed-link/*` | Various | Backend proxy: RSS feed link CRUD (add/remove, OPML import/export) |
 | `/api/v1/dashboard/*` | Various | Backend proxy: admin dashboard data (overview, metrics, logs, jobs) |
 | `/api/v1/generate/recaps/*` | POST | Backend proxy: trigger recap generation |
-| `/api/v1/generate/topic-cards` | POST | Backend proxy: trigger topic-cards generation (`RECAP_WORKER_BASE_URL`) |
+| `/api/v1/generate/topic-cards` | POST | Backend proxy: trigger topic-cards generation (via BFF `/v1/dashboard/generate/topic-cards`) |
 | `/api/feeds/random` | GET | Random feed selection |
 | `/api/feeds/[id]/tags` | Various | Per-feed tag operations |
 | `/api/articles/*` | Various | Backend proxy: article tags |
@@ -139,7 +139,7 @@ The app uses SvelteKit file-system routing at the root base path. The `(app)` ro
 | `/api/v2/alt.admin_monitor.v1.AdminMonitorService/[...path]` | Various | Connect-RPC proxy for the admin monitor service |
 | `/api/v2/[...path]` | Various | Connect-RPC proxy (passthrough to `BACKEND_CONNECT_URL`, the BFF in production — see allowlist below) |
 
-Most of these server routes call out to `BACKEND_CONNECT_URL` / `BACKEND_REST_URL`, which point at `alt-butterfly-facade:9250` in the Compose deployment (`compose/core.yaml`). `/api/admin/knowledge-home` and `/api/v2/alt.admin_monitor.v1.AdminMonitorService/[...path]` use `BFF_CONNECT_URL` (default `http://alt-butterfly-facade:9250`). Two families bypass the BFF and go direct: `/api/v1/generate/recaps/*` and `/api/v1/generate/topic-cards` call `RECAP_WORKER_BASE_URL` (default `http://recap-worker:9005`), and `/api/admin/knowledge-home/sovereign` calls `SOVEREIGN_METRICS_URL` (default `http://knowledge-sovereign:9501`). `/api/v2/[...path]` additionally enforces a positive allowlist (`$lib/gen/allowlist`, generated from the `(alt.api.v1.visibility)` proto option) so only public Connect-RPC services are reachable through it.
+Most of these server routes call out to `BACKEND_CONNECT_URL` / `BACKEND_REST_URL`, which point at `alt-butterfly-facade:9250` in the Compose deployment (`compose/core.yaml`). `/api/admin/knowledge-home` and `/api/v2/alt.admin_monitor.v1.AdminMonitorService/[...path]` use `BFF_CONNECT_URL` (default `http://alt-butterfly-facade:9250`). The dashboard job routes (`/api/v1/dashboard/job-progress`, `/api/v1/dashboard/job-stats`) and generate routes (`/api/v1/generate/recaps/3days`, `/api/v1/generate/topic-cards`) also route through the BFF to alt-backend's admin `/v1/dashboard/*` surface, which enforces admin role server-side and calls recap-worker over mTLS (`:9443`). Only `/api/admin/knowledge-home/sovereign` still calls `SOVEREIGN_METRICS_URL` (default `http://knowledge-sovereign:9501`) directly. `/api/v2/[...path]` additionally enforces a positive allowlist (`$lib/gen/allowlist`, generated from the `(alt.api.v1.visibility)` proto option) so only public Connect-RPC services are reachable through it.
 
 ## Key Directories
 
@@ -306,7 +306,6 @@ For cases where rich HTML must be rendered via Svelte's `{@html}` directive (e.g
 | `AUTH_HUB_INTERNAL_URL` | https://auth-hub:8443 | Token exchange endpoint (auth-hub's TLS listener; `:8888` answers `/health` only) |
 | `KRATOS_INTERNAL_URL` | http://kratos:4433 | Ory Kratos internal URL |
 | `KRATOS_PUBLIC_URL` | http://localhost/ory | Ory Kratos public URL used to build browser-facing auth links |
-| `RECAP_WORKER_BASE_URL` | http://recap-worker:9005 | recap-worker base URL for `/api/v1/generate/recaps/*` and `/api/v1/generate/topic-cards`; a direct hop, bypasses the BFF |
 | `SOVEREIGN_METRICS_URL` | http://knowledge-sovereign:9501 | knowledge-sovereign admin API base for `/api/admin/knowledge-home/sovereign` (`/admin/storage/stats`, `/admin/snapshots/*`, `/admin/retention/*`) |
 | `SOVEREIGN_ADMIN_TOKEN_FILE` / `SOVEREIGN_ADMIN_TOKEN` | - | Bearer token for knowledge-sovereign `/admin/*`; startup fails if neither is set unless `SOVEREIGN_ADMIN_AUTH=disabled` |
 
