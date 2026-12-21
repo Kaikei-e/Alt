@@ -88,22 +88,9 @@ fn load_gemma_tokenizer(token: String) -> Result<Tokenizer> {
         .map_err(|e| anyhow::anyhow!("Failed to load tokenizer: {}. Note: Gemma 3 models require accepting the terms of use on Hugging Face.", e))
 }
 
-/// Build a log-safe token preview without panicking on non-ASCII byte boundaries.
-fn preview_token_for_log(token: &str) -> String {
-    let char_count = token.chars().count();
-    if char_count <= 10 {
-        return "***".to_string();
-    }
-    let prefix: String = token.chars().take(4).collect();
-    let suffix: String = token
-        .chars()
-        .rev()
-        .take(4)
-        .collect::<String>()
-        .chars()
-        .rev()
-        .collect();
-    format!("{prefix}...{suffix}")
+/// Report only whether a token is set without logging any characters of it.
+fn preview_token_for_log(token: &str) -> &'static str {
+    if token.is_empty() { "unset" } else { "set" }
 }
 
 #[cfg(test)]
@@ -112,15 +99,34 @@ mod tests {
 
     #[test]
     fn preview_token_for_log_handles_multibyte_chars() {
-        // Non-ASCII token must not panic on byte slicing.
-        let preview = preview_token_for_log("αβγδεζηθικλμνξοπ");
-        assert!(preview.contains("..."), "{preview}");
-        assert!(!preview.contains('\u{fffd}'));
+        assert_eq!(preview_token_for_log("αβγδεζηθικλμνξοπ"), "set");
     }
 
     #[test]
     fn preview_token_for_log_masks_short_tokens() {
-        assert_eq!(preview_token_for_log("short"), "***");
+        assert_eq!(preview_token_for_log("short"), "set");
+        assert_eq!(preview_token_for_log(""), "unset");
+    }
+
+    #[test]
+    fn preview_token_for_log_omits_all_token_characters() {
+        let ascii = "hf_AbCdEfGhIjKlMnOpQrStUvWxYz123456";
+        let ascii_log = preview_token_for_log(ascii);
+        for leaked in ["hf_A", "AbCd", "3456", "z123"] {
+            assert!(
+                !ascii_log.contains(leaked),
+                "token log output must not contain token substring {leaked:?}, got: {ascii_log:?}"
+            );
+        }
+
+        let multibyte = "αβγδεζηθικλμνξοπ";
+        let multibyte_log = preview_token_for_log(multibyte);
+        for leaked in ["αβγδ", "μνξοπ"] {
+            assert!(
+                !multibyte_log.contains(leaked),
+                "token log output must not contain multibyte token substring {leaked:?}, got: {multibyte_log:?}"
+            );
+        }
     }
 
     #[test]

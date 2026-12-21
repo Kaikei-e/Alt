@@ -6,6 +6,7 @@ package contract
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
@@ -478,8 +479,7 @@ func TestGetLatestMorningLetterDegradedContract(t *testing.T) {
 			},
 		}).
 		ExecuteTest(t, func(config consumer.MockServerConfig) error {
-			t.Setenv("RECAP_WORKER_URL", fmt.Sprintf("http://%s:%d", config.Host, config.Port))
-			gw := morning_gateway.NewMorningLetterGateway(noopArticleReader{})
+			gw := morning_gateway.NewMorningLetterGatewayWithConfig(noopArticleReader{}, &http.Client{}, fmt.Sprintf("http://%s:%d", config.Host, config.Port))
 			result, err := gw.GetLatestLetter(context.Background())
 			if err != nil {
 				return fmt.Errorf("GetLatestLetter failed: %w", err)

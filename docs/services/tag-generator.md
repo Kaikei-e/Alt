@@ -145,8 +145,8 @@ PostgreSQL 直接アクセスは [[ADR-000397]] で撤去され、さらに本�
 
 **ADR-000954 でデータオーナーが alt-backend から alt-data-hub に移設**された
 (D7)。`tag_generator/driver/connect_client_factory.py` が呼ぶのは
-`services.datahub.v1.DataHubService` — 環境変数名は `BACKEND_API_URL` /
-`BACKEND_API_MTLS_URL` のまま残っているが、実際に待ち受けるのは alt-data-hub。
+`services.datahub.v1.DataHubService` — 環境変数名は `BACKEND_API_MTLS_URL` のまま
+残っているが、実際に待ち受けるのは alt-data-hub（旧 `BACKEND_API_URL` フォールバックは撤去済み）。
 現在タグ参照は alt-data-hub `BatchGetTagsByArticleIDs` が担う。
 
 サービス間通信は mTLS が前提 (`MTLS_ENFORCE` は compose で `true` がデフォルト)。
@@ -249,7 +249,7 @@ else:
 |----------|---------|-------------|
 | `PORT` | 9400 | 平文サービスポート (compose では `127.0.0.1` のみに bind) |
 | `INBOUND_TLS_ENABLED`, `INBOUND_TLS_PORT` | `false`, 9443 | in-process mTLS リスナー。Wave 4 での東西 mTLS 化 |
-| `BACKEND_API_URL` / `BACKEND_API_MTLS_URL` | - | 実際の宛先は alt-data-hub の Connect-RPC (ADR-000954)。名前は歴史的経緯で `BACKEND_API_URL` のまま |
+| `BACKEND_API_MTLS_URL` | - | 必須 (`MTLS_ENFORCE=true` 時は `https://` 必須)。実際の宛先は alt-data-hub の Connect-RPC (ADR-000954)。名前は歴史的経緯で `BACKEND_API_MTLS_URL` のまま |
 | `MTLS_ENFORCE`, `MTLS_CERT_FILE`, `MTLS_KEY_FILE`, `MTLS_CA_FILE` | compose では `MTLS_ENFORCE=true` | 送信側 mTLS。alt-data-hub の data plane に平文フォールバックはない |
 | `PKI_ENROLLMENT`, `CERT_SUBJECT`, `CERT_SANS`, `CERT_PATH`, `KEY_PATH`, `STEP_CA_URL`, `STEP_CA_ROOT_FILE`, `STEP_CA_PROVISIONER`, `STEP_CA_PROVISIONER_PASSWORD_FILE`, `RENEW_AT_FRACTION`, `OPS_LISTEN` | compose: `PKI_ENROLLMENT=enabled`, `OPS_LISTEN=:9110`。未設定時は disabled | `tag_generator/infra/pki` の in-process step-ca enrollment（9 モジュール: manager / native_issuer / certfile / state / ops / metrics / config / start / filesafe）。`:9443` の leaf 証明書を発行・更新し、`OPS_LISTEN` で `/health` + `/metrics` を提供。enrollment 失敗は起動時に fatal（`auth_service.py` lifespan で例外が握りつぶされない） |
 

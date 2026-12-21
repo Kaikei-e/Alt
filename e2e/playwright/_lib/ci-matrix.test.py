@@ -7,6 +7,8 @@ import contextlib
 import importlib.util
 import io
 import json
+import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -567,6 +569,121 @@ class BuildImagesSelectiveTests(unittest.TestCase):
     def test_parse_image_list_accepts_json_quoted_wildcard(self) -> None:
         self.assertEqual(build_images.parse_image_list('"*"'), (set(), True))
         self.assertEqual(build_images.parse_image_list("*"), (set(), True))
+
+
+WORKFLOW_PATH = Path(__file__).resolve().parents[3] / ".github" / "workflows" / "e2e-playwright.yml"
+
+STUB_CI_MATRIX = """\
+import json, os, sys
+with open(os.environ["STUB_ARGV_OUT"], "w", encoding="utf-8") as fh:
+    json.dump(sys.argv[1:], fh)
+"""
+
+
+class PlanStepDiffBaseTests(unittest.TestCase):
+    """Runs the plan job's matrix step against a local stack of branches."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory(prefix="e2e-plan-diff-")
+        self.root = Path(self._tmp.name)
+        self.git_env = {
+            "PATH": os.environ["PATH"],
+            "HOME": str(self.root),
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_AUTHOR_NAME": "test",
+            "GIT_AUTHOR_EMAIL": "test@example.com",
+            "GIT_COMMITTER_NAME": "test",
+            "GIT_COMMITTER_EMAIL": "test@example.com",
+        }
+        upstream = self.root / "upstream"
+        upstream.mkdir()
+        self._git(upstream, "init", "-q", "-b", "main")
+        self._commit(upstream, "README.md", "base\n")
+        self.work = self.root / "work"
+        self._git(self.root, "clone", "-q", str(upstream), str(self.work))
+        self._git(self.work, "checkout", "-q", "-b", "lower")
+        self.lower_sha = self._commit(self.work, "alt-backend/app/lower.go", "package app\n")
+        self._git(self.work, "checkout", "-q", "-b", "upper")
+        self.upper_sha = self._commit(self.work, "knowledge-sovereign/app/upper.go", "package app\n")
+        self.main_sha = self._git(self.work, "rev-parse", "origin/main").strip()
+        stub = self.work / "e2e" / "playwright" / "_lib" / "ci-matrix.py"
+        stub.parent.mkdir(parents=True)
+        stub.write_text(STUB_CI_MATRIX, encoding="utf-8")
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _git(self, cwd: Path, *args: str) -> str:
+        return subprocess.run(
+            ["git", *args], cwd=cwd, env=self.git_env, check=True, capture_output=True, text=True
+        ).stdout
+
+    def _commit(self, repo: Path, rel: str, content: str) -> str:
+        path = repo / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+        self._git(repo, "add", rel)
+        self._git(repo, "commit", "-q", "-m", f"add {rel}")
+        return self._git(repo, "rev-parse", "HEAD").strip()
+
+    def _matrix_step_script(self) -> str:
+        workflow = yaml.safe_load(WORKFLOW_PATH.read_text(encoding="utf-8"))
+        steps = workflow["jobs"]["plan"]["steps"]
+        return next(step["run"] for step in steps if step.get("id") == "matrix")
+
+    def _run_plan(self, base_sha: str) -> tuple[list[str], list[str]]:
+        changed_file = self.root / "changed.txt"
+        argv_out = self.root / "argv.json"
+        env = {
+            **self.git_env,
+            "EVENT_NAME": "pull_request",
+            "PR_BASE_SHA": base_sha,
+            "PR_HEAD_SHA": self.upper_sha,
+            "PUSH_BEFORE": "",
+            "GITHUB_SHA": self.upper_sha,
+            "CHANGED_FILE": str(changed_file),
+            "STUB_ARGV_OUT": str(argv_out),
+        }
+        subprocess.run(
+            ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", self._matrix_step_script()],
+            cwd=self.work,
+            env=env,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        argv = json.loads(argv_out.read_text(encoding="utf-8"))
+        changed = changed_file.read_text(encoding="utf-8").splitlines() if changed_file.exists() else []
+        return argv, changed
+
+    def test_stacked_pr_counts_lower_branch_changes(self) -> None:
+        argv, changed = self._run_plan(self.lower_sha)
+        self.assertIn("--changed-files", argv)
+        self.assertNotIn("--build-all", argv)
+        self.assertEqual(
+            sorted(changed), ["alt-backend/app/lower.go", "knowledge-sovereign/app/upper.go"]
+        )
+
+    def test_main_based_pr_keeps_its_own_changes(self) -> None:
+        argv, changed = self._run_plan(self.main_sha)
+        self.assertIn("--changed-files", argv)
+        self.assertEqual(
+            sorted(changed), ["alt-backend/app/lower.go", "knowledge-sovereign/app/upper.go"]
+        )
+
+    def test_pr_behind_main_counts_main_side_changes(self) -> None:
+        self._commit(self.root / "upstream", "tag-generator/app/main.py", "print()\n")
+        argv, changed = self._run_plan(self.lower_sha)
+        self.assertIn("--changed-files", argv)
+        self.assertIn("tag-generator/app/main.py", changed)
+
+    def test_unreachable_main_builds_everything(self) -> None:
+        self._git(self.work, "remote", "set-url", "origin", str(self.root / "missing"))
+        self._git(self.work, "update-ref", "-d", "refs/remotes/origin/main")
+        argv, _ = self._run_plan(self.lower_sha)
+        self.assertIn("--build-all", argv)
+        self.assertNotIn("--changed-files", argv)
 
 
 if __name__ == "__main__":

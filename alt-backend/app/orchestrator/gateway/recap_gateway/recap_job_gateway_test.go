@@ -32,7 +32,7 @@ func TestRecapJobGateway_GetRecapJobs(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	driver := recap_job_driver.NewDriver(ts.URL)
+	driver := recap_job_driver.NewDriverWithClient(ts.URL, ts.Client())
 	gw := NewRecapJobGateway(driver)
 
 	jobs, err := gw.GetRecapJobs(context.Background(), 86400, 10)
