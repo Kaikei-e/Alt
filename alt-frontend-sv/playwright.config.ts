@@ -212,7 +212,6 @@ export default defineConfig({
 					BACKEND_REST_URL: "http://127.0.0.1:4003",
 					BACKEND_CONNECT_URL: "http://127.0.0.1:4003",
 					BFF_CONNECT_URL: "http://127.0.0.1:4003",
-					RECAP_WORKER_BASE_URL: "http://127.0.0.1:4003",
 				},
 			},
 });

@@ -68,20 +68,20 @@ class TestCreateBackendClient:
     """
 
     def test_returns_none_when_url_not_set(self) -> None:
-        """Returns None when BACKEND_API_URL is not set."""
+        """Returns None when BACKEND_API_MTLS_URL is not set."""
         with patch.dict(os.environ, {}, clear=True):
             result = create_backend_client()
         assert result is None
 
     def test_returns_none_when_url_empty(self) -> None:
-        """Returns None when BACKEND_API_URL is empty string."""
-        with patch.dict(os.environ, {"BACKEND_API_URL": ""}, clear=True):
+        """Returns None when BACKEND_API_MTLS_URL is empty string."""
+        with patch.dict(os.environ, {"BACKEND_API_MTLS_URL": ""}, clear=True):
             result = create_backend_client()
         assert result is None
 
     def test_returns_client_when_url_set(self) -> None:
-        """Returns (client, headers) tuple when BACKEND_API_URL is set."""
-        env = {"BACKEND_API_URL": "http://alt-backend:9000"}
+        """Returns (client, headers) tuple when BACKEND_API_MTLS_URL is set."""
+        env = {"BACKEND_API_MTLS_URL": "http://stub-backend:9000"}
         with patch.dict(os.environ, env, clear=True):
             result = create_backend_client()
 
@@ -94,7 +94,7 @@ class TestCreateBackendClient:
 
     def test_auth_headers_always_empty(self) -> None:
         """No X-Service-Token is ever added; auth is transport-layer."""
-        env = {"BACKEND_API_URL": "http://alt-backend:9000"}
+        env = {"BACKEND_API_MTLS_URL": "http://stub-backend:9000"}
         with patch.dict(os.environ, env, clear=True):
             result = create_backend_client()
 
@@ -242,9 +242,92 @@ class TestCreateArticleFetcherAndInserter:
 
     def test_returns_fetcher_and_inserter_when_client_created(self) -> None:
         """Returns (ConnectArticleFetcher, ConnectTagInserter) tuple when client is available."""
-        env = {"BACKEND_API_URL": "http://alt-backend:9000"}
+        env = {"BACKEND_API_MTLS_URL": "http://stub-backend:9000"}
         with patch.dict(os.environ, env, clear=True):
             fetcher, inserter = create_article_fetcher_and_inserter()
 
         assert isinstance(fetcher, ConnectArticleFetcher)
         assert isinstance(inserter, ConnectTagInserter)
+
+
+class TestBackendAPIMTLSURLOnly:
+    """Ensure BACKEND_API_URL is no longer read as a fallback and BACKEND_API_MTLS_URL is the sole target."""
+
+    def test_backend_api_url_alone_returns_none_when_mtls_not_enforced(self) -> None:
+        env = {"MTLS_ENFORCE": "false", "BACKEND_API_URL": "http://alt-backend:9102"}
+        with patch.dict(os.environ, env, clear=True):
+            result = create_backend_client()
+        assert result is None
+
+    def test_raises_when_mtls_enforce_true_and_only_backend_api_url_set(self) -> None:
+        env = {"MTLS_ENFORCE": "true", "BACKEND_API_URL": "http://alt-backend:9102"}
+        with (
+            patch.dict(os.environ, env, clear=True),
+            pytest.raises(RuntimeError, match="BACKEND_API_MTLS_URL"),
+        ):
+            create_backend_client()
+
+    def test_ignores_leftover_backend_api_url_when_mtls_enforced(self, tmp_path: Path) -> None:
+        cert, key, ca = _write_test_pki(tmp_path, "tag-generator")
+        env = {
+            "MTLS_ENFORCE": "true",
+            "BACKEND_API_MTLS_URL": "https://alt-data-hub:9443",
+            "BACKEND_API_URL": "http://alt-backend:9102",
+            "MTLS_CERT_FILE": str(cert),
+            "MTLS_KEY_FILE": str(key),
+            "MTLS_CA_FILE": str(ca),
+        }
+        with patch.dict(os.environ, env, clear=True):
+            result = create_backend_client()
+
+        assert result is not None
+        client, headers = result
+        assert isinstance(client, _ReloadingBackendClient)
+        assert client._base_url == "https://alt-data-hub:9443"
+        assert headers == {}
+
+    def test_rejects_plaintext_mtls_url_when_mtls_enforced(self, tmp_path: Path) -> None:
+        cert, key, ca = _write_test_pki(tmp_path, "tag-generator")
+        env = {
+            "MTLS_ENFORCE": "true",
+            "BACKEND_API_MTLS_URL": "http://alt-backend:9102",
+            "MTLS_CERT_FILE": str(cert),
+            "MTLS_KEY_FILE": str(key),
+            "MTLS_CA_FILE": str(ca),
+        }
+        with (
+            patch.dict(os.environ, env, clear=True),
+            pytest.raises(RuntimeError, match="https://"),
+        ):
+            create_backend_client()
+
+    def test_uses_backend_api_mtls_url_when_mtls_not_enforced(self) -> None:
+        env = {"MTLS_ENFORCE": "false", "BACKEND_API_MTLS_URL": "http://stub-backend"}
+        with patch.dict(os.environ, env, clear=True):
+            result = create_backend_client()
+
+        assert result is not None
+        client, headers = result
+        assert isinstance(client, DataHubServiceClientSync)
+        assert headers == {}
+
+    def test_uses_backend_api_mtls_url_and_ignores_leftover_backend_api_url(self) -> None:
+        env = {
+            "MTLS_ENFORCE": "false",
+            "BACKEND_API_MTLS_URL": "http://stub-backend",
+            "BACKEND_API_URL": "http://alt-backend:9102",
+        }
+        with (
+            patch.dict(os.environ, env, clear=True),
+            patch(
+                "tag_generator.driver.connect_client_factory.DataHubServiceClientSync",
+                wraps=DataHubServiceClientSync,
+            ) as mock_cls,
+        ):
+            result = create_backend_client()
+
+        assert result is not None
+        client, headers = result
+        assert isinstance(client, DataHubServiceClientSync)
+        assert mock_cls.call_args.args[0] == "http://stub-backend"
+        assert headers == {}

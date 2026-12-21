@@ -151,6 +151,7 @@ func splitTestConfig() *config.Config {
 		RateLimit:          config.RateLimitConfig{ExternalAPIInterval: 10 * time.Second, ExternalAPIBurst: 3, FeedFetchLimit: 100},
 		SearchIndexer:      config.SearchIndexerConfig{ConnectURL: "http://search-indexer:9301"},
 		MQHub:              config.MQHubConfig{Enabled: false, ConnectURL: "http://mq-hub:9500"},
+		Recap:              config.RecapConfig{WorkerURL: "https://recap-worker:9443"},
 		ReadingQueue:       config.ReadingQueueConfig{Cap: 7, TTLHours: 48},
 		ReadingConnections: config.ReadingConnectionsConfig{Mode: "disabled"},
 	}

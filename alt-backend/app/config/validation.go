@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -258,6 +259,10 @@ func validateRecapConfig(config *RecapConfig) error {
 	}
 	if strings.TrimSpace(config.ClusterDraftPath) == "" {
 		return fmt.Errorf("cluster draft path must be provided")
+	}
+	parsedWorkerURL, err := url.Parse(strings.TrimSpace(config.WorkerURL))
+	if err != nil || !strings.EqualFold(parsedWorkerURL.Scheme, "https") || parsedWorkerURL.Host == "" {
+		return fmt.Errorf("RECAP_WORKER_URL must be an https:// URL with a host, got %q", config.WorkerURL)
 	}
 	return nil
 }
