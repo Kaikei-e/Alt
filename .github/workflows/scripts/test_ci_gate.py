@@ -380,6 +380,80 @@ class TestEvaluateWorkflowRuns(unittest.TestCase):
         self.assertEqual(len(offending), 1)
         self.assertIn("50807640227", offending[0])
 
+    def test_fails_when_newer_run_failed_after_older_run_succeeded(self) -> None:
+        for order in ("older_first", "newer_first"):
+            older_success = {
+                "id": 50807639834,
+                "workflow_id": 60,
+                "event": "pull_request",
+                "head_sha": "0c1763b31",
+                "run_attempt": 1,
+                "name": "E2E Playwright",
+                "status": "completed",
+                "conclusion": "success",
+                "html_url": "https://github.com/Kaikei-e/Alt/actions/runs/50807639834",
+            }
+            newer_failure = {
+                "id": 50807640227,
+                "workflow_id": 60,
+                "event": "pull_request",
+                "head_sha": "0c1763b31",
+                "run_attempt": 1,
+                "name": "E2E Playwright",
+                "status": "completed",
+                "conclusion": "failure",
+                "html_url": "https://github.com/Kaikei-e/Alt/actions/runs/50807640227",
+            }
+            runs = (
+                [older_success, newer_failure]
+                if order == "older_first"
+                else [newer_failure, older_success]
+            )
+            with self.subTest(order=order):
+                verdict, offending = self.mod.evaluate_workflow_runs(runs, self_run_id=999)
+                self.assertEqual(verdict, "FAILURE")
+                self.assertEqual(len(offending), 1)
+                self.assertIn("E2E Playwright", offending[0])
+                self.assertIn("50807640227", offending[0])
+                self.assertNotIn("50807639834", offending[0])
+
+    def test_fails_naming_older_failure_when_newer_duplicate_cancelled(self) -> None:
+        for order in ("older_first", "newer_first"):
+            older_failure = {
+                "id": 50807639834,
+                "workflow_id": 60,
+                "event": "pull_request",
+                "head_sha": "0c1763b31",
+                "run_attempt": 1,
+                "name": "E2E Playwright",
+                "status": "completed",
+                "conclusion": "failure",
+                "html_url": "https://github.com/Kaikei-e/Alt/actions/runs/50807639834",
+            }
+            newer_cancelled = {
+                "id": 50807640227,
+                "workflow_id": 60,
+                "event": "pull_request",
+                "head_sha": "0c1763b31",
+                "run_attempt": 1,
+                "name": "E2E Playwright",
+                "status": "completed",
+                "conclusion": "cancelled",
+                "html_url": "https://github.com/Kaikei-e/Alt/actions/runs/50807640227",
+            }
+            runs = (
+                [older_failure, newer_cancelled]
+                if order == "older_first"
+                else [newer_cancelled, older_failure]
+            )
+            with self.subTest(order=order):
+                verdict, offending = self.mod.evaluate_workflow_runs(runs, self_run_id=999)
+                self.assertEqual(verdict, "FAILURE")
+                self.assertEqual(len(offending), 1)
+                self.assertIn("E2E Playwright", offending[0])
+                self.assertIn("50807639834", offending[0])
+                self.assertNotIn("50807640227", offending[0])
+
     def test_skips_all_runs_of_gate_workflow_on_reopen_concurrent_dispatch_and_path_fallback(
         self,
     ) -> None:
