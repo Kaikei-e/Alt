@@ -279,6 +279,107 @@ class TestEvaluateWorkflowRuns(unittest.TestCase):
         self.assertEqual(len(offending_diff), 1)
         self.assertIn("5001", offending_diff[0])
 
+    def test_ignores_newer_cancelled_duplicate_when_older_run_succeeded(self) -> None:
+        for order in ("older_first", "newer_first"):
+            older_success = {
+                "id": 50807639834,
+                "workflow_id": 60,
+                "event": "pull_request",
+                "head_sha": "0c1763b31",
+                "run_attempt": 1,
+                "name": "E2E Playwright",
+                "status": "completed",
+                "conclusion": "success",
+                "html_url": "https://github.com/Kaikei-e/Alt/actions/runs/50807639834",
+            }
+            newer_cancelled = {
+                "id": 50807640227,
+                "workflow_id": 60,
+                "event": "pull_request",
+                "head_sha": "0c1763b31",
+                "run_attempt": 1,
+                "name": "E2E Playwright",
+                "status": "completed",
+                "conclusion": "cancelled",
+                "html_url": "https://github.com/Kaikei-e/Alt/actions/runs/50807640227",
+            }
+            runs = (
+                [older_success, newer_cancelled]
+                if order == "older_first"
+                else [newer_cancelled, older_success]
+            )
+            with self.subTest(order=order):
+                verdict, offending = self.mod.evaluate_workflow_runs(runs, self_run_id=999)
+                self.assertEqual(verdict, "SUCCESS")
+                self.assertEqual(offending, [])
+
+    def test_returns_pending_when_older_run_in_progress_and_newer_duplicate_cancelled(
+        self,
+    ) -> None:
+        for order in ("older_first", "newer_first"):
+            older_running = {
+                "id": 50807639834,
+                "workflow_id": 60,
+                "event": "pull_request",
+                "head_sha": "0c1763b31",
+                "run_attempt": 1,
+                "name": "E2E Playwright",
+                "status": "in_progress",
+                "conclusion": None,
+                "html_url": "https://github.com/Kaikei-e/Alt/actions/runs/50807639834",
+            }
+            newer_cancelled = {
+                "id": 50807640227,
+                "workflow_id": 60,
+                "event": "pull_request",
+                "head_sha": "0c1763b31",
+                "run_attempt": 1,
+                "name": "E2E Playwright",
+                "status": "completed",
+                "conclusion": "cancelled",
+                "html_url": "https://github.com/Kaikei-e/Alt/actions/runs/50807640227",
+            }
+            runs = (
+                [older_running, newer_cancelled]
+                if order == "older_first"
+                else [newer_cancelled, older_running]
+            )
+            with self.subTest(order=order):
+                verdict, offending = self.mod.evaluate_workflow_runs(runs, self_run_id=999)
+                self.assertEqual(verdict, "PENDING")
+                self.assertEqual(len(offending), 1)
+                self.assertIn("50807639834", offending[0])
+
+    def test_all_cancelled_runs_for_same_workflow_event_still_fail(self) -> None:
+        runs = [
+            {
+                "id": 50807639834,
+                "workflow_id": 60,
+                "event": "pull_request",
+                "head_sha": "0c1763b31",
+                "run_attempt": 1,
+                "name": "E2E Playwright",
+                "status": "completed",
+                "conclusion": "cancelled",
+                "html_url": "https://github.com/Kaikei-e/Alt/actions/runs/50807639834",
+            },
+            {
+                "id": 50807640227,
+                "workflow_id": 60,
+                "event": "pull_request",
+                "head_sha": "0c1763b31",
+                "run_attempt": 1,
+                "name": "E2E Playwright",
+                "status": "completed",
+                "conclusion": "cancelled",
+                "html_url": "https://github.com/Kaikei-e/Alt/actions/runs/50807640227",
+            },
+        ]
+        verdict, offending = self.mod.evaluate_workflow_runs(runs, self_run_id=999)
+        self.assertEqual(verdict, "FAILURE")
+        self.assertEqual(len(offending), 1)
+        self.assertIn("50807640227", offending[0])
+
     def test_skips_all_runs_of_gate_workflow_on_reopen_concurrent_dispatch_and_path_fallback(
         self,
     ) -> None:
@@ -501,6 +602,57 @@ class TestPollingStabilityAndRateLimits(unittest.TestCase):
         self.assertEqual(offending, [])
         self.assertEqual(idx, 3)
         self.assertEqual(sleeps, [20.0, 20.0])
+
+    def test_complete_set_signature_and_poll_select_older_successful_run_over_newer_cancelled_duplicate(
+        self,
+    ) -> None:
+        runs = [
+            {
+                "id": 999,
+                "workflow_id": 10,
+                "event": "pull_request",
+                "run_attempt": 1,
+                "name": "ci-gate",
+                "status": "in_progress",
+                "conclusion": None,
+            },
+            {
+                "id": 50807639834,
+                "workflow_id": 60,
+                "event": "pull_request",
+                "head_sha": "0c1763b31",
+                "run_attempt": 1,
+                "name": "E2E Playwright",
+                "status": "completed",
+                "conclusion": "success",
+                "html_url": "https://github.com/Kaikei-e/Alt/actions/runs/50807639834",
+            },
+            {
+                "id": 50807640227,
+                "workflow_id": 60,
+                "event": "pull_request",
+                "head_sha": "0c1763b31",
+                "run_attempt": 1,
+                "name": "E2E Playwright",
+                "status": "completed",
+                "conclusion": "cancelled",
+                "html_url": "https://github.com/Kaikei-e/Alt/actions/runs/50807640227",
+            },
+        ]
+        sig = self.mod._complete_set_signature(runs, self_run_id=999)
+        self.assertEqual(sig, frozenset({(60, 50807639834, 1)}))
+
+        sleeps: list[float] = []
+        verdict, offending = self.mod.poll_until_settled(
+            lambda: runs,
+            self_run_id=999,
+            timeout_seconds=600.0,
+            sleep_fn=sleeps.append,
+            clock_fn=lambda: sum(sleeps),
+        )
+        self.assertEqual(verdict, "SUCCESS")
+        self.assertEqual(offending, [])
+        self.assertEqual(sleeps, [20.0])
 
     def test_intervening_pending_poll_resets_stability(self) -> None:
         polls = [
