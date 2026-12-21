@@ -655,7 +655,8 @@ check(
     lambda: (
         any(sorted(r["keys"]) == ["ALT_BACKEND_HOST", "BACKEND_API_URL"] for r in rules.retired)
         and "AUTH_HUB_URL" not in rules.retired_keys()
-        and not any(k.startswith("MQHUB_") for k in rules.retired_keys())
+        and "MQHUB_ENABLED" not in rules.retired_keys()
+        and "MQHUB_CONNECT_URL" not in rules.retired_keys()
     ),
 )
 

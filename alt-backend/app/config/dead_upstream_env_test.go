@@ -71,7 +71,7 @@ func TestValidateHarvesterConfig_IgnoresDeadMQHubConfig(t *testing.T) {
 	t.Run("ignores unused MQHub fields when MQHUB env is absent", func(t *testing.T) {
 		unsetTestEnv(t, deadVars...)
 		cfg := baseConfig()
-		cfg.MQHub = MQHubConfig{Enabled: true, AuthToken: ""}
+		cfg.MQHub = MQHubConfig{Enabled: true}
 
 		if err := ValidateHarvesterConfig(cfg); err != nil {
 			t.Fatalf("ValidateHarvesterConfig() unexpected error when MQHub is unused: %v", err)
@@ -83,7 +83,7 @@ func TestValidateHarvesterConfig_IgnoresDeadMQHubConfig(t *testing.T) {
 		t.Setenv("MQHUB_ENABLED", "true")
 		t.Setenv("MQHUB_CONNECT_URL", "http://mq-hub:9500")
 		cfg := baseConfig()
-		cfg.MQHub = MQHubConfig{Enabled: true, ConnectURL: "http://mq-hub:9500", AuthToken: ""}
+		cfg.MQHub = MQHubConfig{Enabled: true, ConnectURL: "http://mq-hub:9500"}
 
 		if err := ValidateHarvesterConfig(cfg); err != nil {
 			t.Fatalf("ValidateHarvesterConfig() must not require MQHUB auth token on harvester: %v", err)
