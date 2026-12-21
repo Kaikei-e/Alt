@@ -35,3 +35,23 @@ func (u *DashboardMetricsUsecase) GetLogs(ctx context.Context, windowSeconds, li
 func (u *DashboardMetricsUsecase) GetJobs(ctx context.Context, windowSeconds, limit int64) ([]byte, error) {
 	return u.port.GetJobs(ctx, windowSeconds, limit)
 }
+
+// GetJobProgress fetches recap job progress for the authenticated user.
+func (u *DashboardMetricsUsecase) GetJobProgress(ctx context.Context, userID string, windowSeconds, limit int64) ([]byte, error) {
+	return u.port.GetJobProgress(ctx, userID, windowSeconds, limit)
+}
+
+// GetJobStats fetches recap job statistics.
+func (u *DashboardMetricsUsecase) GetJobStats(ctx context.Context) ([]byte, error) {
+	return u.port.GetJobStats(ctx)
+}
+
+// TriggerThreeDaysRecap triggers a 3-day recap generation job.
+func (u *DashboardMetricsUsecase) TriggerThreeDaysRecap(ctx context.Context, payload []byte) ([]byte, int, error) {
+	return u.port.TriggerThreeDaysRecap(ctx, payload)
+}
+
+// TriggerTopicCards triggers a topic-cards generation job.
+func (u *DashboardMetricsUsecase) TriggerTopicCards(ctx context.Context, payload []byte) ([]byte, int, error) {
+	return u.port.TriggerTopicCards(ctx, payload)
+}

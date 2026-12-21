@@ -125,7 +125,7 @@ func newRAGModule(infra *InfraModule, feed *FeedModule) *RAGModule {
 
 	// Morning letter usecase
 	userFeedGw := user_feed_gateway.NewGateway(infra.StatsGateway)
-	morningGw := morning_gateway.NewMorningGateway(infra.ArticleBatchGateway)
+	morningGw := morning_gateway.NewMorningGatewayWithConfig(infra.ArticleBatchGateway, infra.RecapWorkerHTTPClient, cfg.Recap.WorkerURL)
 	morningUC := morning_usecase.NewMorningUsecase(morningGw, userFeedGw)
 
 	// Morning Letter v2 read usecase + v3 enrichment ports.
@@ -136,7 +136,7 @@ func newRAGModule(infra *InfraModule, feed *FeedModule) *RAGModule {
 	// gateways rather than from the one repository that used to satisfy both
 	// by method promotion — which is the point: each names the capability it
 	// uses. SearchIndexerDriver provides the related-articles fan-out.
-	morningLetterGw := morning_gateway.NewMorningLetterGateway(infra.ArticleBatchGateway)
+	morningLetterGw := morning_gateway.NewMorningLetterGatewayWithConfig(infra.ArticleBatchGateway, infra.RecapWorkerHTTPClient, cfg.Recap.WorkerURL)
 	morningLetterUC := morning_usecase.NewMorningLetterUsecaseWithEnrichment(
 		morningLetterGw,
 		userFeedGw,

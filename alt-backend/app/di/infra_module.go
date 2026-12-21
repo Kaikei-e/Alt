@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"os"
+	"time"
 
 	"alt/config"
 	"alt/domain"
@@ -14,6 +16,7 @@ import (
 	"alt/orchestrator/port/push_port"
 	"alt/shared/driver/mqhub_connect"
 	"alt/shared/gateway/datahub_gateway"
+	"alt/tlsutil"
 	"alt/utils"
 	"alt/utils/rate_limiter"
 )
@@ -27,10 +30,11 @@ import (
 // surfaces it does not serve — and would reintroduce the dead wiring this
 // split removes (plan R11).
 type InfraModule struct {
-	Config      *config.Config
-	RateLimiter *rate_limiter.HostRateLimiter
-	HTTPClient  *http.Client
-	MQHubClient *mqhub_connect.Client
+	Config                *config.Config
+	RateLimiter           *rate_limiter.HostRateLimiter
+	HTTPClient            *http.Client
+	RecapWorkerHTTPClient *http.Client
+	MQHubClient           *mqhub_connect.Client
 
 	// RateLimiterCoordinator is the process-wide arbiter handle. Held on the
 	// module because the image proxy runs its own rate-limit class (1s CDN
@@ -166,11 +170,18 @@ func newInfraModule(cfg *config.Config) (*InfraModule, error) {
 	// one must stop the process rather than surface on a user request.
 	dataHubClient := newDataHubClient("alt-backend")
 
+	// Missing cert/key/CA fails startup rather than falling back to plaintext.
+	recapWorkerHTTPClient, err := newRecapWorkerHTTPClient(cfg.Recap.WorkerURL)
+	if err != nil {
+		return nil, fmt.Errorf("recap-worker mTLS client: %w", err)
+	}
+
 	return &InfraModule{
 		Config:                 cfg,
 		RateLimiter:            hostRateLimiter,
 		RateLimiterCoordinator: rateLimiterCoordinator,
 		HTTPClient:             httpClient,
+		RecapWorkerHTTPClient:  recapWorkerHTTPClient,
 		MQHubClient:            mqhubClient,
 		SearchIndexerDriver:    searchIndexerGw,
 		RobotsTxtGateway:       robotsTxtGw,
@@ -219,4 +230,22 @@ func LogMQHubWiringState(binary string, enabled bool, connectURL string) {
 	} else {
 		slog.Warn("mqhub_disabled", "binary", binary, "reason", "MQHUB_ENABLED=false; event publishing will no-op")
 	}
+}
+
+// newRecapWorkerHTTPClient leaves RECAP_WORKER_URL scheme validation to config.
+func newRecapWorkerHTTPClient(workerURL string) (*http.Client, error) {
+	client, err := tlsutil.NewMTLSClient(
+		os.Getenv("MTLS_CERT_FILE"),
+		os.Getenv("MTLS_KEY_FILE"),
+		os.Getenv("MTLS_CA_FILE"),
+	)
+	if err != nil {
+		return nil, err
+	}
+	client.Timeout = 30 * time.Second
+	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+	slog.Info("recap_worker_mtls_enabled", "url", workerURL)
+	return client, nil
 }
