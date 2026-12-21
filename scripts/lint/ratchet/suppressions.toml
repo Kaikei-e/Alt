@@ -13,7 +13,7 @@ python_nosec = 30
 
 [targets."alt-backend/app"]
 go_nolint = 13
-go_nosec = 47
+go_nosec = 42
 
 [targets."alt-backend/sidecar-proxy"]
 go_nosec = 6

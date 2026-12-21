@@ -2,14 +2,13 @@ package dashboard_gateway
 
 import (
 	"alt/orchestrator/port/dashboard_port"
+	"bytes"
 	"context"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"strconv"
-	"time"
 )
 
 // Verify interface compliance at compile time.
@@ -20,16 +19,17 @@ type DashboardGateway struct {
 	recapWorkerURL string
 }
 
-func NewDashboardGateway() *DashboardGateway {
-	recapWorkerURL := os.Getenv("RECAP_WORKER_URL")
+// NewDashboardGatewayWithConfig takes an injected HTTP client and recap-worker base URL.
+func NewDashboardGatewayWithConfig(httpClient *http.Client, recapWorkerURL string) *DashboardGateway {
+	if httpClient == nil {
+		panic("dashboard_gateway: an HTTP client is required")
+	}
 	if recapWorkerURL == "" {
-		recapWorkerURL = "http://recap-worker:9005" //#nosec G101 -- service-discovery default, not a credential
+		panic("dashboard_gateway: recap-worker URL is required")
 	}
 
 	return &DashboardGateway{
-		httpClient: &http.Client{
-			Timeout: 30 * time.Second,
-		},
+		httpClient:     httpClient,
 		recapWorkerURL: recapWorkerURL,
 	}
 }
@@ -172,6 +172,115 @@ func (g *DashboardGateway) GetJobs(ctx context.Context, windowSeconds, limit int
 	}
 
 	return body, nil
+}
+
+// GetJobProgress fetches comprehensive job progress from recap-worker.
+func (g *DashboardGateway) GetJobProgress(ctx context.Context, userID string, windowSeconds, limit int64) ([]byte, error) {
+	reqURL, err := buildJobProgressURL(g.recapWorkerURL, userID, windowSeconds, limit)
+	if err != nil {
+		return nil, err
+	}
+
+	return g.doGet(ctx, reqURL, "job progress")
+}
+
+// GetJobStats fetches job statistics from recap-worker.
+func (g *DashboardGateway) GetJobStats(ctx context.Context) ([]byte, error) {
+	reqURL, err := buildDashboardQueryURL(g.recapWorkerURL, "/v1/dashboard/job-stats", "", 0, 0)
+	if err != nil {
+		return nil, err
+	}
+
+	return g.doGet(ctx, reqURL, "job stats")
+}
+
+// TriggerThreeDaysRecap returns the raw body and status so callers can relay accepted/conflict/validation responses.
+func (g *DashboardGateway) TriggerThreeDaysRecap(ctx context.Context, payload []byte) ([]byte, int, error) {
+	return g.doTriggerPost(ctx, "/v1/generate/recaps/3days", payload, "3-day recap trigger")
+}
+
+// TriggerTopicCards returns the raw response body and HTTP status code.
+func (g *DashboardGateway) TriggerTopicCards(ctx context.Context, payload []byte) ([]byte, int, error) {
+	return g.doTriggerPost(ctx, "/v1/generate/topic-cards", payload, "topic cards trigger")
+}
+
+func (g *DashboardGateway) doGet(ctx context.Context, reqURL, label string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create request: %w", err)
+	}
+
+	resp, err := g.httpClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("failed to fetch %s from recap-worker: %w", label, err)
+	}
+	defer func() {
+		if closeErr := resp.Body.Close(); closeErr != nil {
+			_ = closeErr
+		}
+	}()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read response body: %w", err)
+	}
+
+	if err := checkDashboardStatus(resp.StatusCode, body); err != nil {
+		return nil, err
+	}
+
+	return body, nil
+}
+
+func (g *DashboardGateway) doTriggerPost(ctx context.Context, path string, payload []byte, label string) ([]byte, int, error) {
+	if len(bytes.TrimSpace(payload)) == 0 {
+		payload = []byte(`{}`)
+	}
+
+	reqURL := fmt.Sprintf("%s%s", g.recapWorkerURL, path)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, reqURL, bytes.NewReader(payload))
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to create %s request: %w", label, err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := g.httpClient.Do(req)
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to call %s on recap-worker: %w", label, err)
+	}
+	defer func() {
+		if closeErr := resp.Body.Close(); closeErr != nil {
+			_ = closeErr
+		}
+	}()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to read %s response body: %w", label, err)
+	}
+
+	return body, resp.StatusCode, nil
+}
+
+func buildJobProgressURL(baseURL, userID string, windowSeconds, limit int64) (string, error) {
+	u, err := url.Parse(fmt.Sprintf("%s/v1/dashboard/job-progress", baseURL))
+	if err != nil {
+		return "", fmt.Errorf("failed to parse URL: %w", err)
+	}
+
+	q := u.Query()
+	if userID != "" {
+		q.Set("user_id", userID)
+	}
+	if windowSeconds > 0 {
+		q.Set("window", strconv.FormatInt(windowSeconds, 10))
+	}
+	if limit > 0 {
+		q.Set("limit", strconv.FormatInt(limit, 10))
+	}
+	u.RawQuery = q.Encode()
+
+	return u.String(), nil
 }
 
 func buildDashboardQueryURL(baseURL, path, metricType string, windowSeconds, limit int64) (string, error) {

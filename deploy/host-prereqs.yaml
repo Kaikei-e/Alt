@@ -417,6 +417,12 @@ retired_env:
       ADR-001089 Stage 3b retired caller-side knowledge-sovereign Bearer
       tokens in favor of :9443 mTLS peer identity; compose no longer passes
       these keys to callers.
+  - id: workers-removed-plaintext-backend-urls
+    keys: [ALT_BACKEND_HOST, BACKEND_API_URL]
+    reason: >-
+      pre-processor, search-indexer, and tag-generator now read only
+      BACKEND_API_MTLS_URL (alt-data-hub:9443); ALT_BACKEND_HOST and
+      BACKEND_API_URL are no longer read by any service.
 
 dead_env_values:
   - id: auth-hub-health-only-port
@@ -483,6 +489,8 @@ env_allowlists:
     required: [alt-backend, alt-harvester]
   - key: RECAP_SUBWORKER_MTLS_ALLOWED_PEERS
     required: [recap-worker]
+  - key: RECAP_WORKER_MTLS_ALLOWED_PEERS
+    required: [alt-backend, recap-evaluator, recap-subworker, rag-orchestrator, search-indexer]
   - key: SEARCH_INDEXER_MTLS_ALLOWED_PEERS
     required: [alt-backend, rag-orchestrator, acolyte-orchestrator]
   - key: TAG_GENERATOR_MTLS_ALLOWED_PEERS

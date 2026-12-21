@@ -579,6 +579,11 @@ pub fn build_router(registry: ComponentRegistry) -> Router {
     api::router(state)
 }
 
+pub fn build_routers(registry: ComponentRegistry) -> (Router, Router) {
+    let state = AppState::new(registry);
+    (api::router(state.clone()), api::health_router(state))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
