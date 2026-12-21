@@ -73,12 +73,16 @@ type MeilisearchConfig struct {
 func Load() (*Config, error) {
 	ctx := context.Background()
 
-	backendAPIURL, err := getEnvOrDefault("BACKEND_API_URL", "")
+	backendAPIURL, err := getEnvOrDefault("BACKEND_API_MTLS_URL", "")
 	if err != nil {
 		return nil, err
 	}
+	backendAPIURL = strings.TrimSpace(backendAPIURL)
 	if backendAPIURL == "" {
-		return nil, fmt.Errorf("required environment variable BACKEND_API_URL is not set")
+		return nil, fmt.Errorf("required environment variable BACKEND_API_MTLS_URL is not set")
+	}
+	if os.Getenv("MTLS_ENFORCE") == "true" && !strings.HasPrefix(backendAPIURL, "https://") {
+		return nil, fmt.Errorf("BACKEND_API_MTLS_URL must use https:// when MTLS_ENFORCE=true")
 	}
 
 	userJWTIntrospectionURL, err := getEnvOrDefault("USER_JWT_INTROSPECTION_URL", "")

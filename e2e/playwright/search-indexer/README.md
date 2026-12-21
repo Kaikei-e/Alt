@@ -19,7 +19,7 @@ Three containers, the `search-indexer` profile of
 | Service | What it is |
 |---|---|
 | `meilisearch` | `getmeili/meilisearch:v1.11`, `MEILI_MASTER_KEY=alt-staging-test-master-key`. Holds the `articles` index that search-indexer creates and configures at boot, and the `recaps` index nothing in this slice writes to. |
-| `stub-backend` | `nginx:1.27-alpine` answering 200 to everything. search-indexer only probes `BACKEND_API_URL` for reachability at startup and never parses the body. It is also what `RECAP_WORKER_URL` and `REDIS_STREAMS_URL` point at, which is why the recap index stays empty. |
+| `stub-backend` | `nginx:1.27-alpine` answering 200 to everything. search-indexer only probes `BACKEND_API_MTLS_URL` for reachability at startup and never parses the body. It is also what `RECAP_WORKER_URL` and `REDIS_STREAMS_URL` point at, which is why the recap index stays empty. |
 | `search-indexer` | The service under test. `MTLS_LISTEN=false`, `MTLS_ENFORCE=false`, `CONSUMER_ENABLED=false`, hybrid search off (`MEILI_HYBRID_EMBEDDER` unset, so BM25 only and no embedder to warm). |
 
 No PKI. `bootstrap/app.go` binds the `:9443` mutual-TLS mux only when
@@ -244,7 +244,7 @@ indexed before the first worker started.
   reclaim loop and its DLQ are covered by `app/consumer/*_test.go` and by the
   message-pact consumer tests in `app/driver/contract/`.
 - **The polling index loop.** `runIndexLoop` reads articles from
-  `BACKEND_API_URL`, which is the nginx stub; it retries with backoff and never
+  `BACKEND_API_MTLS_URL`, which is the nginx stub; it retries with backoff and never
   indexes anything. Its panic-recovery behaviour is unit-tested in
   `bootstrap/index_loop_panic_test.go`.
 - **Hybrid / semantic search.** `MEILI_HYBRID_EMBEDDER` is unset in staging, so

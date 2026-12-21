@@ -24,13 +24,14 @@ type Driver struct {
 	httpClient *http.Client
 }
 
-// NewDriver creates a new recap job driver.
-func NewDriver(baseURL string) *Driver {
+// NewDriverWithClient creates a new recap job driver using the supplied HTTP client.
+func NewDriverWithClient(baseURL string, httpClient *http.Client) *Driver {
+	if httpClient == nil {
+		panic("recap_job_driver: an HTTP client is required")
+	}
 	return &Driver{
-		baseURL: baseURL,
-		httpClient: &http.Client{
-			Timeout: 10 * time.Second,
-		},
+		baseURL:    baseURL,
+		httpClient: httpClient,
 	}
 }
 

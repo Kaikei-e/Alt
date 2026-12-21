@@ -25,16 +25,16 @@ func newRecapModule(infra *InfraModule) *RecapModule {
 	cfg := infra.Config
 
 	// Recap summary
-	recapGw := recap_gateway.NewRecapGateway()
+	recapGw := recap_gateway.NewRecapGatewayWithConfig(infra.RecapWorkerHTTPClient, cfg.Recap.WorkerURL)
 	recapUC := recap_usecase.NewRecapUsecase(recapGw, infra.SearchIndexerDriver)
 
 	// Dashboard recap jobs
-	recapJobDriver := recap_job_driver.NewDriver(cfg.Recap.WorkerURL)
+	recapJobDriver := recap_job_driver.NewDriverWithClient(cfg.Recap.WorkerURL, infra.RecapWorkerHTTPClient)
 	recapJobGw := recap_gateway.NewRecapJobGateway(recapJobDriver)
 	getRecapJobsUC := dashboard_usecase.NewGetRecapJobsUsecase(recapJobGw)
 
 	// Dashboard metrics
-	dashboardGw := dashboard_gateway.NewDashboardGateway()
+	dashboardGw := dashboard_gateway.NewDashboardGatewayWithConfig(infra.RecapWorkerHTTPClient, cfg.Recap.WorkerURL)
 	dashboardMetricsUC := dashboard_usecase.NewDashboardMetricsUsecase(dashboardGw)
 
 	return &RecapModule{
