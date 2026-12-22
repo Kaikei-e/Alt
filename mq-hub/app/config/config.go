@@ -39,16 +39,12 @@ type Config struct {
 	// StreamTrimInterval is how often the periodic trim pass runs. It also
 	// paces the reply-stream safety-net sweep.
 	StreamTrimInterval time.Duration
-	// AuthToken is the bearer token required for Connect-RPC calls, loaded from MQHUB_AUTH_TOKEN_FILE.
-	AuthToken string
 	// ReplyStreamSweepEnabled controls the periodic safety-net sweep that
 	// re-applies a TTL to temporary request-reply streams a late worker reply
 	// may have recreated without one. Defaults to true; set
 	// REPLY_STREAM_SWEEP_ENABLED=false to disable it as an explicit, logged
 	// choice rather than something inferred from an unset variable.
 	ReplyStreamSweepEnabled bool
-	// MTLSListen enables the mTLS listener and must be set explicitly, never inferred.
-	MTLSListen bool
 	// MTLSPort is the TCP port for the mTLS Connect-RPC listener.
 	MTLSPort int
 	// MTLSCertFile is the server leaf certificate PEM path for the mTLS listener.
@@ -106,11 +102,6 @@ func NewConfig() (*Config, error) {
 		return nil, fmt.Errorf("resolve redis password: %w", err)
 	}
 
-	authToken, err := ResolveAuthToken(nil)
-	if err != nil {
-		return nil, fmt.Errorf("resolve auth token: %w", err)
-	}
-
 	pkiCfg, err := pki.LoadConfig("mq-hub")
 	if err != nil {
 		return nil, fmt.Errorf("load PKI enrollment config: %w", err)
@@ -124,63 +115,56 @@ func NewConfig() (*Config, error) {
 		}
 	}
 
-	rawMTLSListen, mtlsListenSet := os.LookupEnv("MTLS_LISTEN")
-	if !mtlsListenSet || strings.TrimSpace(rawMTLSListen) == "" {
-		return nil, fmt.Errorf("MTLS_LISTEN must be explicitly set to true or false")
+	if rawMTLSListen := strings.TrimSpace(os.Getenv("MTLS_LISTEN")); rawMTLSListen != "" {
+		mtlsListen, parseErr := strconv.ParseBool(rawMTLSListen)
+		if parseErr != nil {
+			return nil, fmt.Errorf("parse MTLS_LISTEN: %w", parseErr)
+		}
+		if !mtlsListen {
+			return nil, fmt.Errorf("MTLS_LISTEN=false is not permitted: mq-hub mTLS listener is always required")
+		}
 	}
-	mtlsListen, err := strconv.ParseBool(strings.TrimSpace(rawMTLSListen))
-	if err != nil {
-		return nil, fmt.Errorf("parse MTLS_LISTEN: %w", err)
+
+	mtlsPort, err := strconv.Atoi(strings.TrimSpace(getEnvOrDefault("MTLS_PORT", "9443")))
+	if err != nil || mtlsPort <= 0 || mtlsPort > 65535 {
+		return nil, fmt.Errorf("parse MTLS_PORT: must be an integer between 1 and 65535")
 	}
 
-	var (
-		mtlsPort         int
-		mtlsCertFile     string
-		mtlsKeyFile      string
-		mtlsCAFile       string
-		mtlsAllowedPeers []string
-	)
-	if mtlsListen {
-		mtlsPort, err = strconv.Atoi(strings.TrimSpace(getEnvOrDefault("MTLS_PORT", "9443")))
-		if err != nil || mtlsPort <= 0 || mtlsPort > 65535 {
-			return nil, fmt.Errorf("parse MTLS_PORT: must be an integer between 1 and 65535")
-		}
+	mtlsCertFile := strings.TrimSpace(os.Getenv("MTLS_CERT_FILE"))
+	if mtlsCertFile == "" {
+		return nil, fmt.Errorf("MTLS_CERT_FILE is required")
+	}
+	mtlsKeyFile := strings.TrimSpace(os.Getenv("MTLS_KEY_FILE"))
+	if mtlsKeyFile == "" {
+		return nil, fmt.Errorf("MTLS_KEY_FILE is required")
+	}
+	mtlsCAFile := strings.TrimSpace(os.Getenv("MTLS_CA_FILE"))
+	if mtlsCAFile == "" {
+		return nil, fmt.Errorf("MTLS_CA_FILE is required")
+	}
 
-		mtlsCertFile = strings.TrimSpace(os.Getenv("MTLS_CERT_FILE"))
-		if mtlsCertFile == "" {
-			return nil, fmt.Errorf("MTLS_CERT_FILE is required when MTLS_LISTEN=true")
+	if err := checkReadableFile(mtlsCAFile); err != nil {
+		return nil, fmt.Errorf("MTLS_CA_FILE %s is not readable: %w", mtlsCAFile, err)
+	}
+	// Under in-process PKI enrollment, cert/key do not exist yet until pki.Start mints them.
+	if pkiCfg.Mode != pki.ModeEnabled {
+		if err := checkReadableFile(mtlsCertFile); err != nil {
+			return nil, fmt.Errorf("MTLS_CERT_FILE %s is not readable: %w", mtlsCertFile, err)
 		}
-		mtlsKeyFile = strings.TrimSpace(os.Getenv("MTLS_KEY_FILE"))
-		if mtlsKeyFile == "" {
-			return nil, fmt.Errorf("MTLS_KEY_FILE is required when MTLS_LISTEN=true")
+		if err := checkReadableFile(mtlsKeyFile); err != nil {
+			return nil, fmt.Errorf("MTLS_KEY_FILE %s is not readable: %w", mtlsKeyFile, err)
 		}
-		mtlsCAFile = strings.TrimSpace(os.Getenv("MTLS_CA_FILE"))
-		if mtlsCAFile == "" {
-			return nil, fmt.Errorf("MTLS_CA_FILE is required when MTLS_LISTEN=true")
-		}
+	}
 
-		if err := checkReadableFile(mtlsCAFile); err != nil {
-			return nil, fmt.Errorf("MTLS_CA_FILE %s is not readable: %w", mtlsCAFile, err)
+	var mtlsAllowedPeers []string
+	rawPeers := os.Getenv("MTLS_ALLOWED_PEERS")
+	for _, part := range strings.Split(rawPeers, ",") {
+		if peer := strings.TrimSpace(part); peer != "" {
+			mtlsAllowedPeers = append(mtlsAllowedPeers, peer)
 		}
-		// Fresh volumes have no cert/key files until pki.Start mints them.
-		if pkiCfg.Mode != pki.ModeEnabled {
-			if err := checkReadableFile(mtlsCertFile); err != nil {
-				return nil, fmt.Errorf("MTLS_CERT_FILE %s is not readable: %w", mtlsCertFile, err)
-			}
-			if err := checkReadableFile(mtlsKeyFile); err != nil {
-				return nil, fmt.Errorf("MTLS_KEY_FILE %s is not readable: %w", mtlsKeyFile, err)
-			}
-		}
-
-		rawPeers := os.Getenv("MTLS_ALLOWED_PEERS")
-		for _, part := range strings.Split(rawPeers, ",") {
-			if peer := strings.TrimSpace(part); peer != "" {
-				mtlsAllowedPeers = append(mtlsAllowedPeers, peer)
-			}
-		}
-		if len(mtlsAllowedPeers) == 0 {
-			return nil, fmt.Errorf("MTLS_ALLOWED_PEERS must contain at least one peer CN when MTLS_LISTEN=true")
-		}
+	}
+	if len(mtlsAllowedPeers) == 0 {
+		return nil, fmt.Errorf("MTLS_ALLOWED_PEERS must contain at least one peer CN")
 	}
 
 	otelCfg, err := otelutil.ConfigFromEnv()
@@ -199,8 +183,6 @@ func NewConfig() (*Config, error) {
 		StreamHardMaxLen:        streamHardMaxLen,
 		StreamTrimInterval:      time.Duration(trimIntervalSeconds) * time.Second,
 		ReplyStreamSweepEnabled: replyStreamSweepEnabled,
-		AuthToken:               authToken,
-		MTLSListen:              mtlsListen,
 		MTLSPort:                mtlsPort,
 		MTLSCertFile:            mtlsCertFile,
 		MTLSKeyFile:             mtlsKeyFile,
@@ -233,69 +215,6 @@ func readFileViaRoot(path string) ([]byte, error) {
 	}
 	defer func() { _ = root.Close() }()
 	return root.ReadFile(filepath.Base(clean))
-}
-
-// ResolveAuthToken resolves the Bearer authentication token from the file
-// referenced by MQHUB_AUTH_TOKEN_FILE (or fallback MQHUB_AUTH_TOKEN).
-// Fails fast on missing, unreadable, empty, or non-safe-ASCII file contents.
-func ResolveAuthToken(logger *slog.Logger) (string, error) {
-	if logger == nil {
-		logger = slog.Default()
-	}
-
-	filePath, fileSet := os.LookupEnv("MQHUB_AUTH_TOKEN_FILE")
-	if fileSet {
-		trimmedPath := strings.TrimSpace(filePath)
-		if trimmedPath == "" {
-			logger.Error("mqhub_auth_token_file_empty", "env", "MQHUB_AUTH_TOKEN_FILE")
-			return "", fmt.Errorf("MQHUB_AUTH_TOKEN_FILE is set but empty")
-		}
-
-		content, err := readFileViaRoot(trimmedPath)
-		if err != nil {
-			logger.Error("mqhub_auth_token_file_read_failed", "file", trimmedPath, "error", err)
-			return "", fmt.Errorf("read MQHUB_AUTH_TOKEN_FILE %s: %w", trimmedPath, err)
-		}
-
-		token := strings.TrimSpace(string(content))
-		if token == "" {
-			logger.Error("mqhub_auth_token_file_content_empty", "file", trimmedPath)
-			return "", fmt.Errorf("MQHUB_AUTH_TOKEN_FILE %s resolved to an empty token", trimmedPath)
-		}
-
-		if !isSafeASCII(token) {
-			logger.Error("mqhub_auth_token_file_not_safe_ascii", "file", trimmedPath)
-			return "", fmt.Errorf("MQHUB_AUTH_TOKEN_FILE %s contains non-safe ASCII characters", trimmedPath)
-		}
-
-		return token, nil
-	}
-
-	envToken, envSet := os.LookupEnv("MQHUB_AUTH_TOKEN")
-	if envSet {
-		token := strings.TrimSpace(envToken)
-		if token == "" {
-			return "", fmt.Errorf("MQHUB_AUTH_TOKEN is set but empty")
-		}
-		if !isSafeASCII(token) {
-			return "", fmt.Errorf("MQHUB_AUTH_TOKEN contains non-safe ASCII characters")
-		}
-		return token, nil
-	}
-
-	return "", fmt.Errorf("mq-hub authentication requires MQHUB_AUTH_TOKEN_FILE (or MQHUB_AUTH_TOKEN)")
-}
-
-func isSafeASCII(s string) bool {
-	if s == "" {
-		return false
-	}
-	for i := 0; i < len(s); i++ {
-		if s[i] < 32 || s[i] > 126 {
-			return false
-		}
-	}
-	return true
 }
 
 // ResolveRedisPassword resolves the Redis authentication password from the file

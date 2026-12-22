@@ -27,7 +27,7 @@ func setValidMTLSListenerEnv(t *testing.T) string {
 	pwFile := writeTempSecretFile(t, dir, "pki-agent-mq-hub-jwk", "test-jwk-password\n")
 
 	t.Setenv("REDIS_AUTH", "disabled")
-	t.Setenv("MQHUB_AUTH_TOKEN", "valid-test-token-123456")
+	t.Setenv("OTEL_ENABLED", "false")
 	t.Setenv("MTLS_LISTEN", "true")
 	t.Setenv("MTLS_PORT", "9443")
 	t.Setenv("MTLS_CERT_FILE", certFile)

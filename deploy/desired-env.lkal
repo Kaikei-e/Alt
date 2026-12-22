@@ -9,6 +9,7 @@ upstreams {
   AUTH_HUB_INTERNAL_URL = "https://auth-hub:8443"
   BACKEND_CONNECT_URL = "http://alt-butterfly-facade:9250"
   EMBEDDER_EXTERNAL = "http://embedding-proxy:11436"
+  MQHUB_CONNECT_URL = "https://mq-hub:9443"
   OLLAMA_EMBED_URL = "http://embedding-proxy:11436"
   PRE_PROCESSOR_CONNECT_URL = "https://pre-processor:9443"
   PRE_PROCESSOR_URL = "https://pre-processor:9443"

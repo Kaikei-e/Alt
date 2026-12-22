@@ -9,7 +9,7 @@
  * instead of "you forgot to export BASE_URL", and a suite pointed at the
  * *wrong* host reports green. `run.sh` is the single place these are set.
  */
-import { requiredEnv, requiredSecretFile, runId } from "../../_shared/env.js";
+import { requiredEnv, runId } from "../../_shared/env.js";
 
 export const env = {
 	/** tag-generator's FastAPI listener (compose staging sets `PORT=9400`). */
@@ -19,7 +19,6 @@ export const env = {
 	clientKey: requiredEnv("TLS_CLIENT_KEY_FILE"),
 	deniedCert: requiredEnv("TLS_DENIED_CERT_FILE"),
 	deniedKey: requiredEnv("TLS_DENIED_KEY_FILE"),
-	mqhubToken: requiredSecretFile("MQHUB_AUTH_TOKEN_FILE"),
 
 	/**
 	 * mq-hub's Connect-RPC listener.
@@ -32,6 +31,7 @@ export const env = {
 	 * suite pulled mq-hub into the slice.
 	 */
 	mqhubURL: requiredEnv("MQHUB_BASE_URL"),
+	mqhubPlaintextURL: requiredEnv("MQHUB_PLAINTEXT_URL"),
 
 	/**
 	 * The port tag-generator's nginx mTLS sidecar would listen on in

@@ -72,20 +72,6 @@ type Client struct {
 	enabled bool
 }
 
-// authRoundTripper injects Bearer token into outgoing requests.
-type authRoundTripper struct {
-	token string
-	base  http.RoundTripper
-}
-
-func (t *authRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
-	if t.token != "" && req.Header.Get("Authorization") == "" {
-		req = req.Clone(req.Context())
-		req.Header.Set("Authorization", "Bearer "+t.token)
-	}
-	return t.base.RoundTrip(req)
-}
-
 func plainTransport() http.RoundTripper {
 	return &http.Transport{
 		MaxIdleConns:        100,
@@ -94,18 +80,7 @@ func plainTransport() http.RoundTripper {
 	}
 }
 
-func newClientWithTransport(baseURL string, transport http.RoundTripper, authToken []string) *Client {
-	token := ""
-	if len(authToken) > 0 {
-		token = authToken[0]
-	}
-	if token != "" {
-		transport = &authRoundTripper{
-			token: token,
-			base:  transport,
-		}
-	}
-
+func newClientWithTransport(baseURL string, transport http.RoundTripper) *Client {
 	// Leave http.Client.Timeout unset so it cannot cut off GenerateTagsForArticle at 30s; per-RPC context deadlines bound every call.
 	httpClient := &http.Client{
 		Transport: transport,
@@ -124,7 +99,7 @@ func newClientWithTransport(baseURL string, transport http.RoundTripper, authTok
 	}
 }
 
-func NewClient(baseURL string, enabled bool, authToken ...string) *Client {
+func NewClient(baseURL string, enabled bool) *Client {
 	if !enabled {
 		return &Client{enabled: false}
 	}
@@ -146,10 +121,10 @@ func NewClient(baseURL string, enabled bool, authToken ...string) *Client {
 		transport = plainTransport()
 	}
 
-	return newClientWithTransport(baseURL, transport, authToken)
+	return newClientWithTransport(baseURL, transport)
 }
 
-func NewClientWithHTTPClient(baseURL string, enabled bool, baseClient *http.Client, authToken ...string) *Client {
+func NewClientWithHTTPClient(baseURL string, enabled bool, baseClient *http.Client) *Client {
 	if !enabled {
 		return &Client{enabled: false}
 	}
@@ -166,7 +141,7 @@ func NewClientWithHTTPClient(baseURL string, enabled bool, baseClient *http.Clie
 		transport = plainTransport()
 	}
 
-	return newClientWithTransport(baseURL, transport, authToken)
+	return newClientWithTransport(baseURL, transport)
 }
 
 // IsEnabled returns true if the client is enabled.
