@@ -15,6 +15,27 @@ import urllib.error
 import urllib.parse
 
 SCRIPT_PATH = Path(__file__).resolve().parent / "ci-gate.py"
+WORKFLOW_PATH = Path(__file__).resolve().parent.parent / "ci-gate.yaml"
+
+
+def parse_top_level_concurrency(workflow_text: str) -> dict[str, str]:
+    fields: dict[str, str] = {}
+    in_concurrency = False
+    for raw_line in workflow_text.splitlines():
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if not raw_line[0].isspace():
+            if in_concurrency:
+                break
+            if stripped == "concurrency:":
+                in_concurrency = True
+            continue
+        if in_concurrency:
+            key, sep, value = stripped.partition(":")
+            if sep:
+                fields[key.strip()] = value.split(" #", 1)[0].strip()
+    return fields
 
 
 def load_ci_gate():
@@ -1158,6 +1179,20 @@ class TestPollingStabilityAndRateLimits(unittest.TestCase):
                 self.assertEqual(sleeps, [])
                 self.assertIn("::error::", err_buf.getvalue())
                 self.assertIn(str(code), err_buf.getvalue())
+
+
+class TestWorkflowConcurrency(unittest.TestCase):
+    def test_ci_gate_workflow_concurrency_is_per_commit_and_non_cancelling(
+        self,
+    ) -> None:
+        concurrency = parse_top_level_concurrency(
+            WORKFLOW_PATH.read_text(encoding="utf-8")
+        )
+        self.assertIn(
+            "github.event.pull_request.head.sha || github.sha",
+            concurrency.get("group", ""),
+        )
+        self.assertEqual(concurrency.get("cancel-in-progress"), "false")
 
 
 if __name__ == "__main__":
