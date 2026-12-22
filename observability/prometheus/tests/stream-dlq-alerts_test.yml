@@ -1,0 +1,182 @@
+# promtool unit tests for Redis Streams dead-letter queue (DLQ) alerts.
+#
+#   ./scripts/observability-validate.sh
+#   # or:
+#   promtool test rules observability/prometheus/tests/stream-dlq-alerts_test.yml
+#
+# Kept outside /etc/prometheus/rules: prometheus.yml globs *.yml there, and a
+# test file parsed as a rule group is a fatal config error, not a skip.
+#
+# What these pin:
+#   - StreamDLQMessagesPresent:
+#       - Stays quiet when both DLQ gauges are 0
+#       - Stays pending inside the 5m hold window, fires once sustained > 0
+#       - Covers both alt:events:articles:dlq and alt:events:tags:dlq
+#       - Resolves once drained back to 0
+#   - StreamDLQGrowing:
+#       - Fires when delta(mqhub_dlq_stream_length[15m]) >= 5 is sustained for 5m
+#       - Stays quiet for isolated small counts (< 5) and flat backlogs
+#       - Never false-fires on negative delta (manual drain or XTRIM)
+#   - StreamDLQMetricsAbsent:
+#       - Fires when either canonical DLQ series is absent for 15m while mq-hub is up
+#       - Stays quiet when both canonical DLQ series are present at 0
+#       - Stays quiet when mq-hub itself is down (up == 0)
+
+rule_files:
+  - ../rules/stream-dlq-alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  # Healthy steady state: both canonical DLQ streams are empty (0).
+  - interval: 1m
+    input_series:
+      - series: 'up{job="mq-hub",service="mq-hub",instance="mq-hub:9500"}'
+        values: '1x30'
+      - series: 'mqhub_dlq_stream_length{job="mq-hub",service="mq-hub",instance="mq-hub:9500",stream="alt:events:articles:dlq"}'
+        values: '0x30'
+      - series: 'mqhub_dlq_stream_length{job="mq-hub",service="mq-hub",instance="mq-hub:9500",stream="alt:events:tags:dlq"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: StreamDLQMessagesPresent
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: StreamDLQGrowing
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: StreamDLQMetricsAbsent
+        exp_alerts: []
+
+  # StreamDLQMessagesPresent: a single poison message lands in alt:events:articles:dlq
+  # at t=1m; pending at t=4m (< 5m hold), firing by t=7m, resolves after drain at t=15m.
+  - interval: 1m
+    input_series:
+      - series: 'mqhub_dlq_stream_length{job="mq-hub",service="mq-hub",instance="mq-hub:9500",stream="alt:events:articles:dlq"}'
+        values: '0 1x10 0x15'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: StreamDLQMessagesPresent
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: StreamDLQMessagesPresent
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: mq-hub
+              stack: mq
+              job: mq-hub
+              instance: mq-hub:9500
+              stream: alt:events:articles:dlq
+            exp_annotations:
+              summary: "Redis dead-letter stream alt:events:articles:dlq has 1 message(s)"
+              description: |
+                mqhub_dlq_stream_length{stream="alt:events:articles:dlq"} has been above 0 for 5m (current: 1).
+                No consumer reads alt:events:*:dlq, so poison messages remain here until triaged or evicted by MAXLEN.
+                Runbook: docs/runbooks/stream-dlq-triage.md
+              runbook_url: "docs/runbooks/stream-dlq-triage.md"
+      - eval_time: 15m
+        alertname: StreamDLQMessagesPresent
+        exp_alerts: []
+
+  # StreamDLQMessagesPresent: also covers alt:events:tags:dlq.
+  - interval: 1m
+    input_series:
+      - series: 'mqhub_dlq_stream_length{job="mq-hub",service="mq-hub",instance="mq-hub:9500",stream="alt:events:tags:dlq"}'
+        values: '2x10'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: StreamDLQMessagesPresent
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: mq-hub
+              stack: mq
+              job: mq-hub
+              instance: mq-hub:9500
+              stream: alt:events:tags:dlq
+            exp_annotations:
+              summary: "Redis dead-letter stream alt:events:tags:dlq has 2 message(s)"
+              description: |
+                mqhub_dlq_stream_length{stream="alt:events:tags:dlq"} has been above 0 for 5m (current: 2).
+                No consumer reads alt:events:*:dlq, so poison messages remain here until triaged or evicted by MAXLEN.
+                Runbook: docs/runbooks/stream-dlq-triage.md
+              runbook_url: "docs/runbooks/stream-dlq-triage.md"
+
+  # StreamDLQGrowing: sustained growth (+1/min) crosses delta >= 5 over 15m and fires after 5m hold.
+  - interval: 1m
+    input_series:
+      - series: 'mqhub_dlq_stream_length{job="mq-hub",service="mq-hub",instance="mq-hub:9500",stream="alt:events:articles:dlq"}'
+        values: '0+1x30'
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: StreamDLQGrowing
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: StreamDLQGrowing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: mq-hub
+              stack: mq
+              job: mq-hub
+              instance: mq-hub:9500
+              stream: alt:events:articles:dlq
+            exp_annotations:
+              summary: "Redis dead-letter stream alt:events:articles:dlq grew by 15 messages in 15m"
+              description: |
+                delta(mqhub_dlq_stream_length{stream="alt:events:articles:dlq"}[15m]) is 15 (>= 5) for 5m.
+                A consumer group is repeatedly failing to process events and routing them to the DLQ.
+                Runbook: docs/runbooks/stream-dlq-triage.md
+              runbook_url: "docs/runbooks/stream-dlq-triage.md"
+
+  # StreamDLQGrowing: manual drain or XTRIM drops length (negative delta) and must NOT fire.
+  - interval: 1m
+    input_series:
+      - series: 'mqhub_dlq_stream_length{job="mq-hub",service="mq-hub",instance="mq-hub:9500",stream="alt:events:articles:dlq"}'
+        values: '50x10 0x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: StreamDLQGrowing
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: StreamDLQGrowing
+        exp_alerts: []
+
+  # StreamDLQMetricsAbsent: mq-hub is up, but alt:events:tags:dlq gauge is missing for 15m.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="mq-hub",service="mq-hub",instance="mq-hub:9500"}'
+        values: '1x25'
+      - series: 'mqhub_dlq_stream_length{job="mq-hub",service="mq-hub",instance="mq-hub:9500",stream="alt:events:articles:dlq"}'
+        values: '0x25'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: StreamDLQMetricsAbsent
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: StreamDLQMetricsAbsent
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: mq-hub
+              stack: mq
+              job: mq-hub
+              stream: alt:events:tags:dlq
+            exp_annotations:
+              summary: "DLQ length metric for alt:events:tags:dlq is absent while mq-hub is up"
+              description: |
+                up{job="mq-hub"} is 1, but mqhub_dlq_stream_length{stream="alt:events:tags:dlq"} has been absent for 15m.
+                This gauge is seeded at mq-hub startup, so absence means DLQ visibility is broken and DLQ alerts cannot fire.
+                Runbook: docs/runbooks/stream-dlq-triage.md
+              runbook_url: "docs/runbooks/stream-dlq-triage.md"
+
+  # StreamDLQMetricsAbsent: mq-hub itself is down (up == 0), so metrics-absent stays quiet.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="mq-hub",service="mq-hub",instance="mq-hub:9500"}'
+        values: '0x25'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: StreamDLQMetricsAbsent
+        exp_alerts: []

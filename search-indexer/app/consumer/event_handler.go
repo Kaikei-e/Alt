@@ -41,13 +41,6 @@ type ArticleCreatedPayload struct {
 	PublishedAt string `json:"published_at"`
 }
 
-// IndexArticlePayload represents the payload for IndexArticle event.
-type IndexArticlePayload struct {
-	ArticleID string `json:"article_id"`
-	UserID    string `json:"user_id"`
-	FeedID    string `json:"feed_id"`
-}
-
 // IndexEventHandler processes indexing events from the stream.
 // It buffers article IDs and flushes them in batches to reduce
 // per-event Meilisearch round-trips.
@@ -121,8 +114,6 @@ func (h *IndexEventHandler) HandleEvent(ctx context.Context, event Event) error 
 		// ArticleUpdated fell through the default case and the search index
 		// silently went stale for every article edit published by alt-backend.
 		return h.handleArticleCreated(ctx, event)
-	case "IndexArticle":
-		return h.handleIndexArticle(ctx, event)
 	default:
 		h.logger.Warn("unknown event type, skipping",
 			"event_type", event.EventType,
@@ -151,24 +142,6 @@ func (h *IndexEventHandler) handleArticleCreated(ctx context.Context, event Even
 	h.logger.Info("buffering ArticleCreated event",
 		"article_id", payload.ArticleID,
 		"title", payload.Title,
-	)
-
-	h.enqueue(payload.ArticleID, event.MessageID)
-	return nil
-}
-
-func (h *IndexEventHandler) handleIndexArticle(ctx context.Context, event Event) error {
-	var payload IndexArticlePayload
-	if err := json.Unmarshal(event.Payload, &payload); err != nil {
-		h.logger.Error("failed to unmarshal IndexArticle payload",
-			"event_id", event.EventID,
-			"error", err,
-		)
-		return err
-	}
-
-	h.logger.Info("buffering IndexArticle event",
-		"article_id", payload.ArticleID,
 	)
 
 	h.enqueue(payload.ArticleID, event.MessageID)

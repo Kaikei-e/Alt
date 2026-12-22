@@ -27,10 +27,9 @@ import { CanonicalStream, env } from "./env.js";
  */
 export const CANONICAL_RESET_KEYS = [
 	CanonicalStream.articles,
-	CanonicalStream.summaries,
 	CanonicalStream.tags,
-	CanonicalStream.index,
 	CanonicalStream.articlesDLQ,
+	CanonicalStream.tagsDLQ,
 ] as const;
 
 export const ALLOWED_CANONICAL_STREAMS = new Set<string>(CANONICAL_RESET_KEYS);
