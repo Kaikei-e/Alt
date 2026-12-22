@@ -291,6 +291,9 @@ func TestMTLSListener_ServesConnectHandlers(t *testing.T) {
 						}
 					}
 					if replyTo := meta["reply_to"]; replyTo != "" {
+						replyMeta, _ := json.Marshal(map[string]string{
+							"correlation_id": meta["correlation_id"],
+						})
 						payload := `{"success":true,"article_id":"art-1","inference_ms":10.5,"tags":[{"id":"t1","name":"go","confidence":0.95}]}`
 						_, _ = hub.mr.XAdd(replyTo, "*", []string{
 							"event_id", "reply-1",
@@ -298,7 +301,7 @@ func TestMTLSListener_ServesConnectHandlers(t *testing.T) {
 							"source", "tag-generator",
 							"created_at", time.Now().Format(time.RFC3339Nano),
 							"payload", payload,
-							"metadata", "{}",
+							"metadata", string(replyMeta),
 						})
 						return
 					}
