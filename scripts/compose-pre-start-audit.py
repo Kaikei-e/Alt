@@ -121,6 +121,11 @@ WAVE4_PKI_CERT_HOOKS = {
         "uid_gid": "65533:65533",
         "removed_sidecar": "pki-agent-recap-evaluator",
     },
+    "mq-hub": {
+        "path": "/certs",
+        "uid_gid": "1000:1000",
+        "removed_sidecar": "pki-agent-mq-hub",
+    },
 }
 
 

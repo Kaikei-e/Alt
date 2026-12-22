@@ -57,6 +57,7 @@ SUBJECTS=(
   tts-speaker
   knowledge-sovereign
   recap-evaluator
+  mq-hub
   localhost
 )
 

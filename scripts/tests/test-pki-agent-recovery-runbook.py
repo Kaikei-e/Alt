@@ -52,7 +52,7 @@ PYTHON3_TEST = re.compile(r"^python3\s+(\S+)\s*$")
 BASH_TEST = re.compile(r"^bash\s+(\S+\.sh)\s*$")
 
 MIN_VOLUME_PARTS = 2
-EXPECTED_PKI_PARENTS = 17
+EXPECTED_PKI_PARENTS = 18
 
 
 class _Results:

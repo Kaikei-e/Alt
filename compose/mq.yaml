@@ -3,6 +3,16 @@
 
 include:
   - base.yaml
+  - pki.yaml
+
+x-pki-cert-volume-chown-appuser: &pki-cert-volume-chown-appuser
+  image: alpine:3.21
+  user: "0:0"
+  cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+  command:
+    - sh
+    - -c
+    - mkdir -p /certs && chown -R 1000:1000 /certs && chmod 0750 /certs
 
 services:
   # Redis 8.4 for event streaming with multi-threaded I/O
@@ -110,13 +120,38 @@ services:
       # all means the publish-time trim failed to keep up, and it logs loudly.
       - STREAM_HARD_MAX_LEN=${MQ_HUB_STREAM_HARD_MAX_LEN:-50000}
       - STREAM_TRIM_INTERVAL_SECONDS=${MQ_HUB_STREAM_TRIM_INTERVAL_SECONDS:-60}
+      - MTLS_LISTEN=true
+      - MTLS_PORT=9443
+      - MTLS_CERT_FILE=/certs/svc-cert.pem
+      - MTLS_KEY_FILE=/certs/svc-key.pem
+      - MTLS_CA_FILE=/trust/ca-bundle.pem
+      - MTLS_ALLOWED_PEERS=${MQ_HUB_MTLS_ALLOWED_PEERS:-alt-backend,alt-data-hub}
+      - PKI_ENROLLMENT=enabled
+      - CERT_SUBJECT=mq-hub
+      - CERT_SANS=mq-hub,localhost
+      - CERT_PATH=/certs/svc-cert.pem
+      - KEY_PATH=/certs/svc-key.pem
+      - STEP_CA_URL=https://step-ca:9000
+      - STEP_CA_ROOT_FILE=/trust/ca-bundle.pem
+      - STEP_CA_PROVISIONER=pki-agent-mq-hub
+      - STEP_CA_PROVISIONER_PASSWORD_FILE=/run/secrets/pki-agent-mq-hub-jwk
+      - RENEW_AT_FRACTION=0.66
+      - OPS_LISTEN=:9110
     depends_on:
       redis-streams:
         condition: service_healthy
+      step-ca-bootstrap:
+        condition: service_completed_successfully
     networks:
       - alt-network
+    volumes:
+      - mq_hub_certs:/certs
+      - pki_trust_bundle:/trust:ro
+    pre_start:
+      - <<: *pki-cert-volume-chown-appuser
     ports:
       # Authenticated RPC access remains loopback-only on the host.
+      # mTLS :9443 and private ops :9110 are intentionally unpublished.
       - "127.0.0.1:9500:9500"
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9500/health"]
@@ -127,6 +162,7 @@ services:
     secrets:
       - redis_streams_producer_password
       - mqhub_auth_token
+      - pki-agent-mq-hub-jwk
       - rask_ingest_token
     restart: unless-stopped
     labels:
