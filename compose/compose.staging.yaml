@@ -1092,6 +1092,12 @@ services:
       - MTLS_CERT_FILE=/certs/acolyte-orchestrator.pem
       - MTLS_KEY_FILE=/certs/acolyte-orchestrator-key.pem
       - MTLS_CA_FILE=/trust/ca-bundle.pem
+      - PKI_ENROLLMENT=disabled
+      - INBOUND_TLS_ENABLED=true
+      - INBOUND_TLS_HOST=0.0.0.0
+      - INBOUND_TLS_PORT=9443
+      - MTLS_ALLOWED_PEERS=alt-butterfly-facade
+      - PEER_IDENTITY_STRICT=true
       - PEER_IDENTITY_TRUSTED=off
       - BACKEND_TOKEN_VERIFY_KEY_FILE=/run/secrets/backend_token_verify_key
       - BACKEND_TOKEN_ISSUER=auth-hub

@@ -174,6 +174,18 @@ class SecurityWiringTests(unittest.TestCase):
         self.assertIn("/certs", volume_targets)
         self.assertIn("/trust", volume_targets)
 
+    def test_acolyte_orchestrator_inbound_mtls_wiring(self):
+        env = environment(self.services["acolyte-orchestrator"])
+        self.assertEqual(env.get("PKI_ENROLLMENT"), "disabled")
+        self.assertEqual(env.get("INBOUND_TLS_ENABLED"), "true")
+        self.assertEqual(env.get("INBOUND_TLS_HOST"), "0.0.0.0")
+        self.assertEqual(env.get("INBOUND_TLS_PORT"), "9443")
+        self.assertEqual(env.get("MTLS_ALLOWED_PEERS"), "alt-butterfly-facade")
+        self.assertEqual(env.get("PEER_IDENTITY_STRICT"), "true")
+        endpoints = suite_endpoints("acolyte-orchestrator")
+        self.assertEqual(endpoints.get("BASE_URL"), "https://acolyte-orchestrator:9443")
+        self.assertEqual(endpoints.get("PLAINTEXT_URL"), "http://acolyte-orchestrator:8090")
+
 
 class PkiEnrollmentModeTests(unittest.TestCase):
     """Staging runs no step-ca, so no service may enroll, and a binary that
