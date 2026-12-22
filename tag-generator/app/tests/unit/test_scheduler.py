@@ -9,7 +9,7 @@ from tag_generator.scheduler import ProcessingScheduler
 @pytest.fixture(autouse=True)
 def _set_backend_env(monkeypatch: pytest.MonkeyPatch) -> None:
     """Ensure backend API env vars are set for TagGeneratorService init."""
-    monkeypatch.setenv("BACKEND_API_URL", "http://localhost:9000")
+    monkeypatch.setenv("BACKEND_API_MTLS_URL", "http://localhost:9000")
 
 
 def _make_service() -> TagGeneratorService:

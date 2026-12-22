@@ -38,11 +38,10 @@ export default async function globalSetup(): Promise<void> {
 	const readyOptions = {
 		...READY,
 		context: {
-			clientCertificates: clientCertificates(
-				seed.searchIndexerURL,
-				seed.clientCert,
-				seed.clientKey,
-			),
+			clientCertificates: [
+				...clientCertificates(seed.searchIndexerURL, seed.searchClientCert, seed.searchClientKey),
+				...clientCertificates(env.baseURL, env.clientCert, env.clientKey),
+			],
 		},
 	};
 

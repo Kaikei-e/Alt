@@ -4,7 +4,10 @@ package mqhub_connect
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
+	"os"
+	"strings"
 	"time"
 
 	"connectrpc.com/connect"
@@ -15,6 +18,7 @@ import (
 	mqhubv1 "alt/gen/proto/services/mqhub/v1"
 	"alt/gen/proto/services/mqhub/v1/mqhubv1connect"
 	"alt/internal/connectguard"
+	"alt/tlsutil"
 )
 
 // traceMetadata builds the event Metadata map from the OTel span context riding
@@ -68,43 +72,15 @@ type Client struct {
 	enabled bool
 }
 
-// authRoundTripper injects Bearer token into outgoing requests.
-type authRoundTripper struct {
-	token string
-	base  http.RoundTripper
-}
-
-func (t *authRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
-	if t.token != "" && req.Header.Get("Authorization") == "" {
-		req = req.Clone(req.Context())
-		req.Header.Set("Authorization", "Bearer "+t.token)
-	}
-	return t.base.RoundTrip(req)
-}
-
-// NewClient creates a new mq-hub Connect-RPC client.
-func NewClient(baseURL string, enabled bool, authToken ...string) *Client {
-	if !enabled {
-		return &Client{enabled: false}
-	}
-
-	token := ""
-	if len(authToken) > 0 {
-		token = authToken[0]
-	}
-
-	var transport http.RoundTripper = &http.Transport{
+func plainTransport() http.RoundTripper {
+	return &http.Transport{
 		MaxIdleConns:        100,
 		MaxIdleConnsPerHost: 50,
 		IdleConnTimeout:     90 * time.Second,
 	}
-	if token != "" {
-		transport = &authRoundTripper{
-			token: token,
-			base:  transport,
-		}
-	}
+}
 
+func newClientWithTransport(baseURL string, transport http.RoundTripper) *Client {
 	// Leave http.Client.Timeout unset so it cannot cut off GenerateTagsForArticle at 30s; per-RPC context deadlines bound every call.
 	httpClient := &http.Client{
 		Transport: transport,
@@ -121,6 +97,51 @@ func NewClient(baseURL string, enabled bool, authToken ...string) *Client {
 		client:  client,
 		enabled: true,
 	}
+}
+
+func NewClient(baseURL string, enabled bool) *Client {
+	if !enabled {
+		return &Client{enabled: false}
+	}
+
+	var transport http.RoundTripper
+	if strings.HasPrefix(baseURL, "https://") {
+		mtlsClient, err := tlsutil.NewMTLSClient(
+			os.Getenv("MTLS_CERT_FILE"),
+			os.Getenv("MTLS_KEY_FILE"),
+			os.Getenv("MTLS_CA_FILE"),
+		)
+		if err != nil {
+			slog.Default().Error("mqhub_mtls_client_failed", "error", err, "url", baseURL)
+			panic("mq-hub Connect URL is https but mTLS client construction failed: " + err.Error())
+		}
+		slog.Default().Info("mqhub_mtls_enabled", "url", baseURL)
+		transport = mtlsClient.Transport
+	} else {
+		transport = plainTransport()
+	}
+
+	return newClientWithTransport(baseURL, transport)
+}
+
+func NewClientWithHTTPClient(baseURL string, enabled bool, baseClient *http.Client) *Client {
+	if !enabled {
+		return &Client{enabled: false}
+	}
+
+	var transport http.RoundTripper
+	if strings.HasPrefix(baseURL, "https://") {
+		if baseClient == nil || baseClient.Transport == nil {
+			slog.Default().Error("mqhub_mtls_client_failed", "error", "nil mTLS client", "url", baseURL)
+			panic("mq-hub Connect URL is https but injected mTLS client is nil")
+		}
+		slog.Default().Info("mqhub_mtls_enabled", "url", baseURL)
+		transport = baseClient.Transport
+	} else {
+		transport = plainTransport()
+	}
+
+	return newClientWithTransport(baseURL, transport)
 }
 
 // IsEnabled returns true if the client is enabled.

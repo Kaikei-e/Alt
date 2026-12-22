@@ -16,12 +16,6 @@ type Config struct {
 	NewsCreator    NewsCreatorConfig    `json:"news_creator"`
 	QualityChecker QualityCheckerConfig `json:"quality_checker"`
 	SummarizeQueue SummarizeQueueConfig `json:"summarize_queue"`
-	AltService     AltServiceConfig     `json:"alt_service"`
-}
-
-type AltServiceConfig struct {
-	Host    string        `json:"host" env:"ALT_BACKEND_HOST" default:"http://alt-backend:9000"`
-	Timeout time.Duration `json:"timeout" env:"ALT_BACKEND_TIMEOUT" default:"10s"`
 }
 
 type ServerConfig struct {
@@ -185,10 +179,6 @@ func defaultConfig() *Config {
 			MaxRetries:      3,
 			PollingInterval: 5 * time.Second,
 			Concurrency:     3,
-		},
-		AltService: AltServiceConfig{
-			Host:    "http://alt-backend:9000",
-			Timeout: 10 * time.Second,
 		},
 	}
 }

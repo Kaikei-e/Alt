@@ -760,11 +760,11 @@ class TestGroup1Security(unittest.TestCase):
         assert "NODE_EXTRA_CA_CERTS=/trust/ca-bundle.pem" in env_list, env_list
         assert "pki_trust_bundle:/trust:ro" in fe.get("volumes", []), fe.get("volumes", [])
 
-        # Backend & DataHub in compose/core.yaml
+        # Backend & DataHub in compose/core.yaml (only alt-data-hub calls auth-hub; ADR-001084)
         be = self.compose_core["services"]["alt-backend"]
-        assert "AUTH_HUB_URL=https://auth-hub:9443" in be.get("environment", []), be.get(
-            "environment", []
-        )
+        assert not any(
+            str(entry).startswith("AUTH_HUB_URL=") for entry in be.get("environment", [])
+        ), be.get("environment", [])
 
         dh = self.compose_core["services"]["alt-data-hub"]
         assert dh["environment"]["AUTH_HUB_URL"] == "https://auth-hub:9443", dh["environment"]
@@ -1284,13 +1284,11 @@ class TestGroup1Security(unittest.TestCase):
             return env
         return dict(item.split("=", 1) for item in env if "=" in item)
 
-    def test_mqhub_broker_and_enabled_clients_share_generated_secret(self) -> None:
-        """Every enabled broker client must authenticate with the broker's file secret."""
+    def test_mqhub_broker_and_enabled_clients_use_mtls_without_bearer_secret(self) -> None:
         secret_name = "mqhub_auth_token"  # noqa: S105 - test fixture value
-        token_path = f"/run/secrets/{secret_name}"
-        assert self.compose_base["secrets"].get(secret_name) == {
-            "file": "../secrets/mqhub_auth_token.txt"
-        }, self.compose_base["secrets"].get(secret_name)
+        assert secret_name not in self.compose_base["secrets"], self.compose_base["secrets"].get(
+            secret_name
+        )
         services: dict[str, dict[str, Any]] = {}
         for document in (self.compose_core, self.compose_ai, self.compose_workers, self.compose_mq):
             services.update(document["services"])
@@ -1299,14 +1297,17 @@ class TestGroup1Security(unittest.TestCase):
             for name, service in services.items()
             if str(self._environment(service).get("MQHUB_ENABLED", "false")).lower() == "true"
         }
-        assert enabled == {"alt-backend", "alt-harvester", "alt-data-hub"}, enabled
-        for name in enabled | {"mq-hub"}:
+        assert enabled == {"alt-backend", "alt-data-hub"}, enabled
+        for name, service in services.items():
             with self.subTest(service=name):
-                service = services[name]
                 environment = self._environment(service)
-                assert environment.get("MQHUB_AUTH_TOKEN_FILE") == token_path, environment
+                assert "MQHUB_AUTH_TOKEN_FILE" not in environment, environment
                 assert "MQHUB_AUTH_TOKEN" not in environment, environment
-                assert secret_name in service.get("secrets", []), service.get("secrets", [])
+                assert secret_name not in service.get("secrets", []), service.get("secrets", [])
+        for name in enabled:
+            with self.subTest(caller=name):
+                url = self._environment(services[name]).get("MQHUB_CONNECT_URL", "")
+                assert "https://mq-hub:9443" in url, url
 
     def test_search_introspection_uses_own_leaf_and_auth_hub_mtls_route(self) -> None:
         """Search's mandatory introspection URL must use the authorized mTLS listener."""

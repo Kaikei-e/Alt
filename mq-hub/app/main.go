@@ -3,9 +3,12 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -22,7 +25,10 @@ import (
 	"mq-hub/gateway"
 	mqhubv1connect "mq-hub/gen/proto/services/mqhub/v1/mqhubv1connect"
 	"mq-hub/internal/httpserver"
+	"mq-hub/internal/pki"
+	"mq-hub/middleware"
 	"mq-hub/port"
+	"mq-hub/tlsutil"
 	"mq-hub/usecase"
 	"mq-hub/utils/logger"
 	otelutil "mq-hub/utils/otel"
@@ -71,9 +77,25 @@ func run() error {
 		)
 	}
 
-	slog.WarnContext(ctx, "peer_identity_disabled",
-		"reason", "no mTLS listener configured; requests are authenticated via bearer token",
-	)
+	// Must run before LoadServerConfig so fresh volumes have cert files.
+	pkiHandle, err := pki.Start(ctx, slog.Default(), "mq-hub")
+	if err != nil {
+		slog.ErrorContext(ctx, "pki enrollment failed", "error_type", pki.LogSafeError(err))
+		return fmt.Errorf("pki enrollment: %w", err)
+	}
+	defer pkiHandle.Stop()
+
+	opsSrv, err := pki.ListenOps(ctx, slog.Default(), "mq-hub", pkiHandle.MetricsHandler())
+	if err != nil {
+		return fmt.Errorf("pki ops listener: %w", err)
+	}
+	defer func() {
+		opsCtx, opsCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer opsCancel()
+		if shutdownErr := pki.ShutdownOps(opsCtx, opsSrv); shutdownErr != nil {
+			slog.WarnContext(ctx, "failed to shut down PKI ops listener", "error", shutdownErr)
+		}
+	}()
 
 	// Initialize Redis driver with connection pool
 	redisDriver, err := driver.NewRedisDriverWithURLAndOptions(cfg.RedisURL, &driver.RedisDriverOptions{
@@ -126,17 +148,6 @@ func run() error {
 	// Create HTTP mux
 	mux := http.NewServeMux()
 
-	// Register Connect-RPC handler with OTel tracing outermost so logging sees span context.
-	otelInterceptor, err := otelconnect.NewInterceptor()
-	if err != nil {
-		return fmt.Errorf("create otelconnect interceptor: %w", err)
-	}
-	path, h := mqhubv1connect.NewMQHubServiceHandler(handler,
-		connect.WithReadMaxBytes(4*1024*1024),
-		connect.WithInterceptors(otelInterceptor, loggingInterceptor(), mqhub.NewAuthInterceptor(cfg.AuthToken)),
-	)
-	mux.Handle(path, h)
-
 	// Health check endpoint for non-RPC clients
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		health := publishUsecase.HealthCheck(r.Context())
@@ -174,17 +185,65 @@ func run() error {
 	// Prometheus metrics endpoint
 	mux.Handle("/metrics", promhttp.Handler())
 
-	// Start server with graceful shutdown
-	addr := fmt.Sprintf(":%d", cfg.ConnectPort)
-	srv := newHTTPServer(addr, mux)
+	// Bind mTLS before plaintext so a healthy /health guarantees mTLS is listening.
+	serverErr := make(chan error, 2)
 
-	// Channel to signal server startup errors
-	serverErr := make(chan error, 1)
+	tlsCfg, tlsErr := tlsutil.LoadServerConfig(
+		cfg.MTLSCertFile,
+		cfg.MTLSKeyFile,
+		cfg.MTLSCAFile,
+		tlsutil.WithClientAuth(tls.RequireAndVerifyClientCert),
+		tlsutil.WithAllowedPeers(cfg.MTLSAllowedPeers...),
+	)
+	if tlsErr != nil {
+		return fmt.Errorf("load mTLS server config: %w", tlsErr)
+	}
+
+	otelInterceptor, err := otelconnect.NewInterceptor()
+	if err != nil {
+		return fmt.Errorf("create otelconnect interceptor: %w", err)
+	}
+	mtlsMux := http.NewServeMux()
+	mtlsPath, mtlsConnectHandler := mqhubv1connect.NewMQHubServiceHandler(handler,
+		connect.WithReadMaxBytes(4*1024*1024),
+		connect.WithInterceptors(otelInterceptor, loggingInterceptor()),
+	)
+	mtlsMux.Handle(mtlsPath, mtlsConnectHandler)
+
+	mtlsHandler := middleware.RequirePeerIdentity(
+		cfg.MTLSAllowedPeers,
+		middleware.RequirePeerProcedure(nil, mtlsMux),
+	)
+
+	mtlsAddr := fmt.Sprintf(":%d", cfg.MTLSPort)
+	mtlsSrv := newMTLSHTTPServer(mtlsAddr, tlsCfg, mtlsHandler)
+	mtlsLn, listenErr := (&net.ListenConfig{}).Listen(ctx, "tcp", mtlsAddr)
+	if listenErr != nil {
+		return fmt.Errorf("listen mTLS %s: %w", mtlsAddr, listenErr)
+	}
 
 	go func() {
-		slog.InfoContext(ctx, "starting mq-hub server", "addr", addr)
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			serverErr <- err
+		slog.InfoContext(ctx, "mtls_listener_enabled",
+			"addr", mtlsLn.Addr().String(),
+			"allowed_peers", cfg.MTLSAllowedPeers,
+		)
+		if serveErr := mtlsSrv.ServeTLS(mtlsLn, "", ""); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
+			serverErr <- fmt.Errorf("mTLS server: %w", serveErr)
+		}
+	}()
+
+	addr := fmt.Sprintf(":%d", cfg.ConnectPort)
+	srv := newHTTPServer(addr, mux)
+	plainLn, err := (&net.ListenConfig{}).Listen(ctx, "tcp", addr)
+	if err != nil {
+		_ = mtlsSrv.Close()
+		return fmt.Errorf("listen plaintext %s: %w", addr, err)
+	}
+
+	go func() {
+		slog.InfoContext(ctx, "starting mq-hub server", "addr", plainLn.Addr().String())
+		if serveErr := srv.Serve(plainLn); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
+			serverErr <- fmt.Errorf("plaintext server: %w", serveErr)
 		}
 	}()
 
@@ -204,8 +263,15 @@ func run() error {
 	defer cancel()
 
 	slog.InfoContext(ctx, "shutting down server gracefully")
+	var shutdownErr error
+	if err := mtlsSrv.Shutdown(shutdownCtx); err != nil {
+		shutdownErr = errors.Join(shutdownErr, fmt.Errorf("mTLS server shutdown: %w", err))
+	}
 	if err := srv.Shutdown(shutdownCtx); err != nil {
-		return fmt.Errorf("server shutdown failed: %w", err)
+		shutdownErr = errors.Join(shutdownErr, fmt.Errorf("plaintext server shutdown: %w", err))
+	}
+	if shutdownErr != nil {
+		return fmt.Errorf("server shutdown failed: %w", shutdownErr)
 	}
 
 	slog.InfoContext(ctx, "server shutdown complete")
@@ -223,6 +289,13 @@ func newHTTPServer(addr string, handler http.Handler) *http.Server {
 		IdleTimeout:    120 * time.Second,
 		MaxHeaderBytes: 1 << 20,
 	})
+}
+
+func newMTLSHTTPServer(addr string, tlsCfg *tls.Config, handler http.Handler) *http.Server {
+	srv := tlsutil.NewMTLSHTTPServer(addr, tlsCfg, handler)
+	// GenerateTagsForArticle blocks up to MaxTagGenerationTimeoutMs waiting on the worker reply stream.
+	srv.WriteTimeout = time.Duration(usecase.MaxTagGenerationTimeoutMs)*time.Millisecond + 10*time.Second
+	return srv
 }
 
 // startStreamTrimLoop runs the stream-length backstop until ctx is cancelled.

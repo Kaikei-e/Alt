@@ -9,6 +9,7 @@ upstreams {
   AUTH_HUB_INTERNAL_URL = "https://auth-hub:8443"
   BACKEND_CONNECT_URL = "http://alt-butterfly-facade:9250"
   EMBEDDER_EXTERNAL = "http://embedding-proxy:11436"
+  MQHUB_CONNECT_URL = "https://mq-hub:9443"
   OLLAMA_EMBED_URL = "http://embedding-proxy:11436"
   PRE_PROCESSOR_CONNECT_URL = "https://pre-processor:9443"
   PRE_PROCESSOR_URL = "https://pre-processor:9443"
@@ -36,6 +37,7 @@ mtls_allowlists {
     "search-indexer",
     "knowledge-sovereign",
   ]
+  MQ_HUB_MTLS_ALLOWED_PEERS = ["alt-backend", "alt-data-hub"]
   NEWS_CREATOR_MTLS_ALLOWED_PEERS = [
     "recap-worker",
     "acolyte-orchestrator",
@@ -46,6 +48,13 @@ mtls_allowlists {
   PRE_PROCESSOR_MTLS_ALLOWED_PEERS = ["alt-backend"]
   RAG_ORCHESTRATOR_ALLOWED_PEERS = ["alt-backend", "alt-harvester"]
   RECAP_SUBWORKER_MTLS_ALLOWED_PEERS = ["recap-worker"]
+  RECAP_WORKER_MTLS_ALLOWED_PEERS = [
+    "alt-backend",
+    "recap-evaluator",
+    "recap-subworker",
+    "rag-orchestrator",
+    "search-indexer",
+  ]
   SEARCH_INDEXER_MTLS_ALLOWED_PEERS = [
     "alt-backend",
     "rag-orchestrator",
@@ -86,7 +95,7 @@ feature_flags {
 
 mtls_policy {
   ACOLYTE_ORCHESTRATOR_MTLS_ENFORCE = true
-  ACOLYTE_ORCHESTRATOR_PEER_IDENTITY_STRICT = false
+  ACOLYTE_ORCHESTRATOR_PEER_IDENTITY_STRICT = true
   ALT_BUTTERFLY_FACADE_MTLS_ENFORCE = false
   ALT_BUTTERFLY_FACADE_MTLS_LISTEN = false
   AUTH_HUB_MTLS_CLIENT_AUTH = "require_and_verify"

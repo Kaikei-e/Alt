@@ -113,7 +113,7 @@ class PeerIdentityMiddleware(BaseHTTPMiddleware):
     ) -> Response:
         peer = resolve_authenticated_peer(request)
 
-        if self._strict:
+        if self._strict and request.url.path != "/health":
             if not peer:
                 logger.warning("peer_identity.missing", path=request.url.path)
                 return PlainTextResponse("unauthenticated peer", status_code=401)

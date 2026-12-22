@@ -132,6 +132,55 @@ check(
     lambda: all(backend.get(k) for k in ("MTLS_CERT_FILE", "MTLS_KEY_FILE", "MTLS_CA_FILE")),
 )
 
+datahub = env_map(services["alt-data-hub"])
+mq_hub = services["mq-hub"]
+
+sys.stdout.write(
+    "mq-hub callers (ADR-001090 Stage 3: mTLS only on :9443, shared Bearer token retired)\n"
+)
+for caller_name, caller_env in (("alt-backend", backend), ("alt-data-hub", datahub)):
+    check(
+        f"{caller_name} MQHUB_CONNECT_URL is interpolated with default https://mq-hub:9443",
+        lambda caller_env=caller_env: (
+            caller_env.get("MQHUB_CONNECT_URL") == "${MQHUB_CONNECT_URL:-https://mq-hub:9443}"
+        ),
+    )
+check(
+    "alt-harvester does not point MQHUB_CONNECT_URL at retired plaintext mq-hub:9500",
+    lambda: "mq-hub:9500" not in env_map(services["alt-harvester"]).get("MQHUB_CONNECT_URL", ""),
+)
+check(
+    "mq-hub serves mTLS on :9443",
+    lambda: (
+        env_map(mq_hub).get("MTLS_PORT") == "9443"
+        and effective(env_map(mq_hub).get("MTLS_LISTEN", "")) == "true"
+    ),
+)
+for peer in ("alt-backend", "alt-data-hub"):
+    check(
+        f"mq-hub admits the {peer} leaf",
+        lambda peer=peer: peer in peers(mq_hub),
+    )
+check(
+    "alt-data-hub presents a client leaf",
+    lambda: all(
+        datahub.get(k)
+        for k in ("DATAHUB_TLS_CERT_FILE", "DATAHUB_TLS_KEY_FILE", "DATAHUB_TLS_CA_FILE")
+    ),
+)
+check(
+    "production compose retires mqhub_auth_token secret and MQHUB_AUTH_TOKEN* env vars",
+    lambda: (
+        "mqhub_auth_token" not in (load_yaml(ROOT / "compose" / "base.yaml").get("secrets") or {})
+        and all(
+            "mqhub_auth_token" not in (svc.get("secrets") or [])
+            and "MQHUB_AUTH_TOKEN" not in env_map(svc)
+            and "MQHUB_AUTH_TOKEN_FILE" not in env_map(svc)
+            for svc in services.values()
+        )
+    ),
+)
+
 sys.stdout.write("acolyte-orchestrator search (search-indexer :9300 is health-only)\n")
 check(
     "acolyte SEARCH_INDEXER_URL defaults to https://search-indexer:9443",
@@ -144,6 +193,23 @@ check(
 check(
     "search-indexer admits the acolyte-orchestrator leaf",
     lambda: "acolyte-orchestrator" in peers(search_indexer),
+)
+
+sys.stdout.write("acolyte-orchestrator inbound mTLS (plaintext :8090 is health-only)\n")
+check(
+    "acolyte PEER_IDENTITY_STRICT defaults to true",
+    lambda: (
+        acolyte.get("PEER_IDENTITY_STRICT") == "${ACOLYTE_ORCHESTRATOR_PEER_IDENTITY_STRICT:-true}"
+        and effective(acolyte.get("PEER_IDENTITY_STRICT", "")) == "true"
+    ),
+)
+check(
+    "acolyte PEER_IDENTITY_TRUSTED is off",
+    lambda: effective(acolyte.get("PEER_IDENTITY_TRUSTED", "")) == "off",
+)
+check(
+    "acolyte publishes no plaintext :8090 host port",
+    lambda: not (services["acolyte-orchestrator"].get("ports") or []),
 )
 
 sys.stdout.write("alt-butterfly-facade never calls auth-hub\n")
@@ -189,23 +255,33 @@ check(
             # alt-butterfly-facade's :9443 listener is closed by default, so its
             # allowlist default (${ALT_BUTTERFLY_FACADE_MTLS_ALLOWED_PEERS:-}) is
             # intentionally empty and not declared in env_allowlists.
-            # recap-worker's list is `disabled` by default for the same reason: its
-            # callers still use the plaintext listener.
             and not (
                 name == "alt-butterfly-facade"
                 and env_map(svc)["MTLS_ALLOWED_PEERS"]
                 == "${ALT_BUTTERFLY_FACADE_MTLS_ALLOWED_PEERS:-}"
-            )
-            and not (
-                name == "recap-worker"
-                and env_map(svc)["MTLS_ALLOWED_PEERS"]
-                == "${RECAP_WORKER_MTLS_ALLOWED_PEERS:-disabled}"
             )
             and (
                 (m := INTERP_DEFAULT.match(env_map(svc)["MTLS_ALLOWED_PEERS"])) is None
                 or m.group("var") not in rules.allowlists
             )
         ]
+    ),
+)
+check(
+    "recap-worker MTLS_ALLOWED_PEERS uses a non-disabled manifest-declared allowlist with the required caller CNs",
+    lambda: (
+        (raw := env_map(services["recap-worker"]).get("MTLS_ALLOWED_PEERS", "")) != ""
+        and (m := INTERP_DEFAULT.match(raw)) is not None
+        and m.group("var") == "RECAP_WORKER_MTLS_ALLOWED_PEERS"
+        and m.group("default") not in ("", "disabled")
+        and m.group("var") in rules.allowlists
+        and {
+            "alt-backend",
+            "search-indexer",
+            "rag-orchestrator",
+            "recap-evaluator",
+            "recap-subworker",
+        }.issubset(peers(services["recap-worker"]))
     ),
 )
 check(
@@ -237,6 +313,24 @@ check(
     "no compose default trips a dead_env_values rule",
     lambda: (
         not [f for k, ds in defaults.items() for d in ds for f in overrides.evaluate({k: d}, rules)]
+    ),
+)
+check(
+    "deploy/host-prereqs.yaml retires MQHUB_AUTH_TOKEN and MQHUB_AUTH_TOKEN_FILE",
+    lambda: {"MQHUB_AUTH_TOKEN", "MQHUB_AUTH_TOKEN_FILE"} <= set(rules.retired_keys()),
+)
+check(
+    "deploy/host-prereqs.yaml rejects mq-hub:9500 and requires https for MQHUB_CONNECT_URL",
+    lambda: (
+        "MQHUB_CONNECT_URL" in rules.keys_for("https-only-upstream")
+        and any(
+            f.severity == "error" and f.key == "MQHUB_CONNECT_URL"
+            for f in overrides.evaluate({"MQHUB_CONNECT_URL": "http://mq-hub:9500"}, rules)
+        )
+        and any(
+            f.severity == "error" and f.key == "ANY_KEY"
+            for f in overrides.evaluate({"ANY_KEY": "http://mq-hub:9500"}, rules)
+        )
     ),
 )
 
@@ -498,6 +592,88 @@ check(
     lambda: (
         auth_token_manager_env.get("INOREADER_SYNC") == "${INOREADER_SYNC:-disabled}"
         and "INOREADER_SYNC" in auth_token_manager_allow_env
+    ),
+)
+
+sys.stdout.write("dead upstream config and plaintext fallbacks removed (ADR-001084)\n")
+harvester = services["alt-harvester"]
+harvester_env = env_map(harvester)
+tag_generator = services["tag-generator"]
+staging_services = load_yaml(ROOT / "compose" / "compose.staging.yaml")["services"]
+check(
+    "alt-backend carries no AUTH_HUB_URL (only alt-data-hub calls auth-hub)",
+    lambda: "AUTH_HUB_URL" not in backend,
+)
+check(
+    "alt-data-hub keeps AUTH_HUB_URL=https://auth-hub:9443",
+    lambda: env_map(services["alt-data-hub"]).get("AUTH_HUB_URL") == "https://auth-hub:9443",
+)
+check(
+    "alt-harvester carries no MQHUB_* env vars or mqhub_auth_token secret",
+    lambda: (
+        not any(k.startswith("MQHUB_") for k in harvester_env)
+        and "mqhub_auth_token" not in (harvester.get("secrets") or [])
+    ),
+)
+check(
+    "pre-processor carries no BACKEND_API_URL or ALT_BACKEND_HOST plaintext fallback",
+    lambda: (
+        "BACKEND_API_URL" not in env_map(pre_processor)
+        and "ALT_BACKEND_HOST" not in env_map(pre_processor)
+        and env_map(pre_processor).get("BACKEND_API_MTLS_URL") == "https://alt-data-hub:9443"
+    ),
+)
+check(
+    "search-indexer carries no BACKEND_API_URL plaintext fallback",
+    lambda: (
+        "BACKEND_API_URL" not in env_map(search_indexer)
+        and env_map(search_indexer).get("BACKEND_API_MTLS_URL") == "https://alt-data-hub:9443"
+    ),
+)
+check(
+    "tag-generator carries no BACKEND_API_URL plaintext fallback",
+    lambda: (
+        "BACKEND_API_URL" not in env_map(tag_generator)
+        and env_map(tag_generator).get("BACKEND_API_MTLS_URL") == "https://alt-data-hub:9443"
+    ),
+)
+check(
+    "staging alt-backend carries no AUTH_HUB_URL or AUTH_HUB_MTLS_SERVER_NAME",
+    lambda: (
+        "AUTH_HUB_URL" not in env_map(staging_services["alt-backend"])
+        and "AUTH_HUB_MTLS_SERVER_NAME" not in env_map(staging_services["alt-backend"])
+    ),
+)
+check(
+    "staging alt-harvester carries no MQHUB_* env vars or mqhub_auth_token secret",
+    lambda: (
+        not any(k.startswith("MQHUB_") for k in env_map(staging_services["alt-harvester"]))
+        and "mqhub_auth_token" not in (staging_services["alt-harvester"].get("secrets") or [])
+    ),
+)
+staging_search_indexer_env = env_map(staging_services["search-indexer"])
+check(
+    "staging search-indexer sets BACKEND_API_MTLS_URL and keeps BACKEND_API_URL equal to it",
+    lambda: (
+        bool(staging_search_indexer_env.get("BACKEND_API_MTLS_URL"))
+        and staging_search_indexer_env.get("BACKEND_API_URL")
+        == staging_search_indexer_env.get("BACKEND_API_MTLS_URL")
+    ),
+)
+check(
+    "staging tag-generator carries no BACKEND_API_URL and sets BACKEND_API_MTLS_URL",
+    lambda: (
+        "BACKEND_API_URL" not in env_map(staging_services["tag-generator"])
+        and bool(env_map(staging_services["tag-generator"]).get("BACKEND_API_MTLS_URL"))
+    ),
+)
+check(
+    "deploy/host-prereqs.yaml retired_env has an entry with exactly ALT_BACKEND_HOST and BACKEND_API_URL",
+    lambda: (
+        any(sorted(r["keys"]) == ["ALT_BACKEND_HOST", "BACKEND_API_URL"] for r in rules.retired)
+        and "AUTH_HUB_URL" not in rules.retired_keys()
+        and "MQHUB_ENABLED" not in rules.retired_keys()
+        and "MQHUB_CONNECT_URL" not in rules.retired_keys()
     ),
 )
 

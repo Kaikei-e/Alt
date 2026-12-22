@@ -95,7 +95,7 @@ type RecapConfig struct {
 	RateLimitBurst   int    `json:"rate_limit_burst" env:"RECAP_RATE_LIMIT_BURST" default:"8"`
 	MaxArticleBytes  int    `json:"max_article_bytes" env:"RECAP_MAX_ARTICLE_BYTES" default:"2097152"`
 	ClusterDraftPath string `json:"cluster_draft_path" env:"RECAP_CLUSTER_DRAFT_PATH" default:"docs/genre-reorg-draft.json"`
-	WorkerURL        string `json:"worker_url" env:"RECAP_WORKER_URL" default:"http://recap-worker:9005"`
+	WorkerURL        string `json:"worker_url" env:"RECAP_WORKER_URL" default:"https://recap-worker:9443"`
 }
 
 type RAGConfig struct {
@@ -116,10 +116,6 @@ type MQHubConfig struct {
 	Enabled bool `json:"enabled" env:"MQHUB_ENABLED" default:"false"`
 	// ConnectURL is the Connect-RPC URL for mq-hub service.
 	ConnectURL string `json:"connect_url" env:"MQHUB_CONNECT_URL" default:"http://mq-hub:9500"`
-	// AuthToken is the bearer token used to authenticate to mq-hub.
-	AuthToken string `json:"-" env:"MQHUB_AUTH_TOKEN"`
-	// AuthTokenFile is the file containing the bearer token for mq-hub.
-	AuthTokenFile string `json:"-" env:"MQHUB_AUTH_TOKEN_FILE"`
 }
 
 // ImageProxyConfig holds configuration for the OGP image proxy.

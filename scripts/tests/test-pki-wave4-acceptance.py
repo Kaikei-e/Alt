@@ -186,9 +186,17 @@ INPROCESS = {
         "main": ROOT / "recap-evaluator" / "src" / "recap_evaluator" / "infra" / "mtls_client.py",
         "start": "to_thread(start_pki_enrollment",
     },
+    "mq-hub": {
+        "cert_vol": "mq_hub_certs",
+        "tls": MTLS,
+        "uid_gid": APPUSER,
+        "ops_env": "OPS_LISTEN",
+        "main": ROOT / "mq-hub" / "app" / "main.go",
+        "start": "pki.Start(",
+    },
 }
 
-EXPECTED_INPROCESS_COUNT = 16
+EXPECTED_INPROCESS_COUNT = 17
 MIN_VOLUME_PARTS = 2
 INPROCESS_PARENTS = tuple(INPROCESS)
 assert len(INPROCESS_PARENTS) == EXPECTED_INPROCESS_COUNT
@@ -227,6 +235,7 @@ PRESERVED_NON_PKI_SCRAPES = (
     "recap-subworker:8002",
     "news-creator:11434",
     "rag-orchestrator:9012",
+    "mq-hub:9500",
 )
 
 CUTOVER_SIDECARS = tuple(f"pki-agent-{name}" for name in INPROCESS_PARENTS)

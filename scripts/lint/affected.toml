@@ -238,6 +238,7 @@ paths = [
   "alt-backend/app/config/binary_datahub.go",
   "alt-butterfly-facade/**",
   "compose/**.yaml",
+  "mq-hub/app/config/config.go",
   "news-creator/app/news_creator/infra/inbound_tls.py",
   "observability/**",
   "plecto/**",
@@ -345,7 +346,11 @@ targets = ["rerank-server"]
 
 [[rules]]
 name = "scripts"
-paths = [".github/workflows/scripts-python.yml", "deploy/**"]
+paths = [
+  ".github/workflows/scripts-python.yml",
+  ".github/workflows/scripts/**",
+  "deploy/**",
+]
 targets = ["scripts"]
 
 [[rules]]

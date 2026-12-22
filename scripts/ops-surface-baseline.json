@@ -128,6 +128,7 @@
     "knowledge-sovereign -> knowledge-sovereign-db-migrator",
     "knowledge-sovereign -> step-ca-bootstrap",
     "kratos -> kratos-migrate",
+    "mq-hub -> step-ca-bootstrap",
     "news-creator -> step-ca-bootstrap",
     "pre-processor -> pre-processor-db-migrator",
     "pre-processor -> step-ca-bootstrap",
@@ -139,5 +140,8 @@
     "recap-worker -> step-ca-bootstrap",
     "search-indexer -> step-ca-bootstrap",
     "tag-generator -> step-ca-bootstrap"
-  ]
+  ],
+  "init_edges_allowlist_reasons": {
+    "mq-hub -> step-ca-bootstrap": "mq-hub in-process PKI enrollment requires pki_trust_bundle populated by step-ca-bootstrap before enrolling (ADR-001090)"
+  }
 }

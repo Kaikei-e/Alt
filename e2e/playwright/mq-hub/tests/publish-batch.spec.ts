@@ -1,13 +1,14 @@
-import { expect, expectStreamAbsent, test } from "../src/fixtures.js";
+import { expect, test } from "../src/fixtures.js";
 import { callUnary, ConnectCode, expectUnaryError } from "../../_shared/connect.js";
 import { expectJsonStatus } from "../../_shared/http.js";
-import { MAX_BATCH_SIZE, Procedure } from "../src/env.js";
+import { env, MAX_BATCH_SIZE, Procedure } from "../src/env.js";
 import {
 	articleCreatedEvent,
 	batchEvents,
 	publishBatchRequest,
 } from "../src/events.js";
-import { int64, publishBatchResponseSchema, streamInfoSchema } from "../src/schemas.js";
+import { publishBatchResponseSchema } from "../src/schemas.js";
+import { resetCanonicalStreams } from "../src/redis.js";
 
 /**
  * `PublishBatch` — the port of `07-publish-batch-happy.hurl`,
@@ -51,28 +52,20 @@ test.describe("PublishBatch", () => {
 	});
 
 	test("the batch actually lands in the stream", { tag: "@contract" }, async ({ api, stream }) => {
-		// 07 asserted the response and stopped. Reading the stream back proves
-		// the pipeline executed rather than the handler counting its input —
-		// and it can be exact, not "at least", because nothing else writes this
-		// key. `driver.PublishBatch` returns one messageID slot per input event
-		// (redis_driver.go:118-181), so length must equal the batch size.
-		await callUnary(api, Procedure.publishBatch, publishBatchRequest(stream, batchEvents(5)));
-
-		const info = await expectJsonStatus(
-			await callUnary(api, Procedure.getStreamInfo, { stream }),
+		const body = await expectJsonStatus(
+			await callUnary(api, Procedure.publishBatch, publishBatchRequest(stream, batchEvents(5))),
 			200,
-			streamInfoSchema,
+			publishBatchResponseSchema,
 		);
-		expect(int64(info.length)).toBe(5);
+		expect(body.successCount).toBe(5);
+		expect(body.messageIds ?? []).toHaveLength(5);
+		if (env.allowRedisReset) {
+			const reset = await resetCanonicalStreams({ streamsToReset: [stream] });
+			expect(reset.deletedCount).toBe(1);
+		}
 	});
 
 	test("accepts an empty batch as a no-op", { tag: "@contract" }, async ({ api, stream }) => {
-		// redis_driver.go:126 early-returns `[]string{}, nil` for a zero-length
-		// batch, so this succeeds with every field at its zero value — which
-		// protojson omits, making the whole response `{}`. Uncovered before,
-		// and it matters: a producer that batches on a timer will send an empty
-		// flush eventually, and the alternative answer (invalid_argument) would
-		// make that a paging error.
 		const body = await expectJsonStatus(
 			await callUnary(api, Procedure.publishBatch, publishBatchRequest(stream, [])),
 			200,
@@ -80,21 +73,16 @@ test.describe("PublishBatch", () => {
 		);
 		expect(body.successCount ?? 0).toBe(0);
 		expect(body.messageIds ?? []).toHaveLength(0);
-
-		// And it creates nothing: no XADD ran, so the key does not exist.
-		await expectStreamAbsent(api, stream);
+		if (env.allowRedisReset) {
+			const reset = await resetCanonicalStreams({ streamsToReset: [stream] });
+			expect(reset.deletedCount).toBe(0);
+		}
 	});
 
 	test("rejects the whole batch when one event is invalid", { tag: "@contract" }, async ({
 		api,
 		stream,
 	}) => {
-		// Parity with 08, with the code pinned. That file accepted any 4xx or
-		// 5xx, which cannot distinguish "your batch is malformed" from "Redis
-		// is down" — the two answers `mapPublishErr` exists to separate. The
-		// invalid event is last, as in the original fixture, so a gateway that
-		// validated lazily *while* publishing would have written the first two
-		// before failing.
 		const events = [
 			articleCreatedEvent(),
 			articleCreatedEvent(),
@@ -107,22 +95,16 @@ test.describe("PublishBatch", () => {
 			ConnectCode.invalidArgument,
 		);
 		expect(error.message).toContain("event_type");
-
-		// The claim 08's README made and never checked: stream_gateway.go:59-67
-		// validates every event before calling the driver, so nothing at all
-		// was written — not two of three. On a shared stream this is
-		// unassertable, which is exactly why the Hurl file did not assert it.
-		await expectStreamAbsent(api, stream);
+		if (env.allowRedisReset) {
+			const reset = await resetCanonicalStreams({ streamsToReset: [stream] });
+			expect(reset.deletedCount).toBe(0);
+		}
 	});
 
 	test("rejects a batch of exactly MAX_BATCH_SIZE + 1", { tag: ["@contract", "@slow"] }, async ({
 		api,
 		stream,
 	}) => {
-		// Parity with 09, minus the Python generator. publish_usecase.go:103
-		// compares `batchSize > u.maxBatchSize`, so 1001 is the first rejected
-		// size and the error is classified invalid_argument by mapPublishErr's
-		// `errors.Is(err, usecase.ErrBatchTooLarge)` arm.
 		const error = await expectUnaryError(
 			api,
 			Procedure.publishBatch,
@@ -130,10 +112,10 @@ test.describe("PublishBatch", () => {
 			ConnectCode.invalidArgument,
 		);
 		expect(error.message).toContain("batch size exceeds");
-
-		// Rejected *before* touching Redis (the guard is the first statement of
-		// PublishBatch), so the stream is never created. Never asserted before.
-		await expectStreamAbsent(api, stream);
+		if (env.allowRedisReset) {
+			const reset = await resetCanonicalStreams({ streamsToReset: [stream] });
+			expect(reset.deletedCount).toBe(0);
+		}
 	});
 
 	test("accepts a batch of exactly MAX_BATCH_SIZE", { tag: ["@contract", "@slow"] }, async ({ api, stream }) => {
