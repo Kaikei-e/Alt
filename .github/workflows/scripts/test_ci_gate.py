@@ -15,6 +15,27 @@ import urllib.error
 import urllib.parse
 
 SCRIPT_PATH = Path(__file__).resolve().parent / "ci-gate.py"
+WORKFLOW_PATH = Path(__file__).resolve().parent.parent / "ci-gate.yaml"
+
+
+def parse_top_level_concurrency(workflow_text: str) -> dict[str, str]:
+    fields: dict[str, str] = {}
+    in_concurrency = False
+    for raw_line in workflow_text.splitlines():
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if not raw_line[0].isspace():
+            if in_concurrency:
+                break
+            if stripped == "concurrency:":
+                in_concurrency = True
+            continue
+        if in_concurrency:
+            key, sep, value = stripped.partition(":")
+            if sep:
+                fields[key.strip()] = value.split(" #", 1)[0].strip()
+    return fields
 
 
 def load_ci_gate():
@@ -279,6 +300,181 @@ class TestEvaluateWorkflowRuns(unittest.TestCase):
         self.assertEqual(len(offending_diff), 1)
         self.assertIn("5001", offending_diff[0])
 
+    def test_ignores_newer_cancelled_duplicate_when_older_run_succeeded(self) -> None:
+        for order in ("older_first", "newer_first"):
+            older_success = {
+                "id": 50807639834,
+                "workflow_id": 60,
+                "event": "pull_request",
+                "head_sha": "0c1763b31",
+                "run_attempt": 1,
+                "name": "E2E Playwright",
+                "status": "completed",
+                "conclusion": "success",
+                "html_url": "https://github.com/Kaikei-e/Alt/actions/runs/50807639834",
+            }
+            newer_cancelled = {
+                "id": 50807640227,
+                "workflow_id": 60,
+                "event": "pull_request",
+                "head_sha": "0c1763b31",
+                "run_attempt": 1,
+                "name": "E2E Playwright",
+                "status": "completed",
+                "conclusion": "cancelled",
+                "html_url": "https://github.com/Kaikei-e/Alt/actions/runs/50807640227",
+            }
+            runs = (
+                [older_success, newer_cancelled]
+                if order == "older_first"
+                else [newer_cancelled, older_success]
+            )
+            with self.subTest(order=order):
+                verdict, offending = self.mod.evaluate_workflow_runs(runs, self_run_id=999)
+                self.assertEqual(verdict, "SUCCESS")
+                self.assertEqual(offending, [])
+
+    def test_returns_pending_when_older_run_in_progress_and_newer_duplicate_cancelled(
+        self,
+    ) -> None:
+        for order in ("older_first", "newer_first"):
+            older_running = {
+                "id": 50807639834,
+                "workflow_id": 60,
+                "event": "pull_request",
+                "head_sha": "0c1763b31",
+                "run_attempt": 1,
+                "name": "E2E Playwright",
+                "status": "in_progress",
+                "conclusion": None,
+                "html_url": "https://github.com/Kaikei-e/Alt/actions/runs/50807639834",
+            }
+            newer_cancelled = {
+                "id": 50807640227,
+                "workflow_id": 60,
+                "event": "pull_request",
+                "head_sha": "0c1763b31",
+                "run_attempt": 1,
+                "name": "E2E Playwright",
+                "status": "completed",
+                "conclusion": "cancelled",
+                "html_url": "https://github.com/Kaikei-e/Alt/actions/runs/50807640227",
+            }
+            runs = (
+                [older_running, newer_cancelled]
+                if order == "older_first"
+                else [newer_cancelled, older_running]
+            )
+            with self.subTest(order=order):
+                verdict, offending = self.mod.evaluate_workflow_runs(runs, self_run_id=999)
+                self.assertEqual(verdict, "PENDING")
+                self.assertEqual(len(offending), 1)
+                self.assertIn("50807639834", offending[0])
+
+    def test_all_cancelled_runs_for_same_workflow_event_still_fail(self) -> None:
+        runs = [
+            {
+                "id": 50807639834,
+                "workflow_id": 60,
+                "event": "pull_request",
+                "head_sha": "0c1763b31",
+                "run_attempt": 1,
+                "name": "E2E Playwright",
+                "status": "completed",
+                "conclusion": "cancelled",
+                "html_url": "https://github.com/Kaikei-e/Alt/actions/runs/50807639834",
+            },
+            {
+                "id": 50807640227,
+                "workflow_id": 60,
+                "event": "pull_request",
+                "head_sha": "0c1763b31",
+                "run_attempt": 1,
+                "name": "E2E Playwright",
+                "status": "completed",
+                "conclusion": "cancelled",
+                "html_url": "https://github.com/Kaikei-e/Alt/actions/runs/50807640227",
+            },
+        ]
+        verdict, offending = self.mod.evaluate_workflow_runs(runs, self_run_id=999)
+        self.assertEqual(verdict, "FAILURE")
+        self.assertEqual(len(offending), 1)
+        self.assertIn("50807640227", offending[0])
+
+    def test_fails_when_newer_run_failed_after_older_run_succeeded(self) -> None:
+        for order in ("older_first", "newer_first"):
+            older_success = {
+                "id": 50807639834,
+                "workflow_id": 60,
+                "event": "pull_request",
+                "head_sha": "0c1763b31",
+                "run_attempt": 1,
+                "name": "E2E Playwright",
+                "status": "completed",
+                "conclusion": "success",
+                "html_url": "https://github.com/Kaikei-e/Alt/actions/runs/50807639834",
+            }
+            newer_failure = {
+                "id": 50807640227,
+                "workflow_id": 60,
+                "event": "pull_request",
+                "head_sha": "0c1763b31",
+                "run_attempt": 1,
+                "name": "E2E Playwright",
+                "status": "completed",
+                "conclusion": "failure",
+                "html_url": "https://github.com/Kaikei-e/Alt/actions/runs/50807640227",
+            }
+            runs = (
+                [older_success, newer_failure]
+                if order == "older_first"
+                else [newer_failure, older_success]
+            )
+            with self.subTest(order=order):
+                verdict, offending = self.mod.evaluate_workflow_runs(runs, self_run_id=999)
+                self.assertEqual(verdict, "FAILURE")
+                self.assertEqual(len(offending), 1)
+                self.assertIn("E2E Playwright", offending[0])
+                self.assertIn("50807640227", offending[0])
+                self.assertNotIn("50807639834", offending[0])
+
+    def test_fails_naming_older_failure_when_newer_duplicate_cancelled(self) -> None:
+        for order in ("older_first", "newer_first"):
+            older_failure = {
+                "id": 50807639834,
+                "workflow_id": 60,
+                "event": "pull_request",
+                "head_sha": "0c1763b31",
+                "run_attempt": 1,
+                "name": "E2E Playwright",
+                "status": "completed",
+                "conclusion": "failure",
+                "html_url": "https://github.com/Kaikei-e/Alt/actions/runs/50807639834",
+            }
+            newer_cancelled = {
+                "id": 50807640227,
+                "workflow_id": 60,
+                "event": "pull_request",
+                "head_sha": "0c1763b31",
+                "run_attempt": 1,
+                "name": "E2E Playwright",
+                "status": "completed",
+                "conclusion": "cancelled",
+                "html_url": "https://github.com/Kaikei-e/Alt/actions/runs/50807640227",
+            }
+            runs = (
+                [older_failure, newer_cancelled]
+                if order == "older_first"
+                else [newer_cancelled, older_failure]
+            )
+            with self.subTest(order=order):
+                verdict, offending = self.mod.evaluate_workflow_runs(runs, self_run_id=999)
+                self.assertEqual(verdict, "FAILURE")
+                self.assertEqual(len(offending), 1)
+                self.assertIn("E2E Playwright", offending[0])
+                self.assertIn("50807639834", offending[0])
+                self.assertNotIn("50807640227", offending[0])
+
     def test_skips_all_runs_of_gate_workflow_on_reopen_concurrent_dispatch_and_path_fallback(
         self,
     ) -> None:
@@ -501,6 +697,57 @@ class TestPollingStabilityAndRateLimits(unittest.TestCase):
         self.assertEqual(offending, [])
         self.assertEqual(idx, 3)
         self.assertEqual(sleeps, [20.0, 20.0])
+
+    def test_complete_set_signature_and_poll_select_older_successful_run_over_newer_cancelled_duplicate(
+        self,
+    ) -> None:
+        runs = [
+            {
+                "id": 999,
+                "workflow_id": 10,
+                "event": "pull_request",
+                "run_attempt": 1,
+                "name": "ci-gate",
+                "status": "in_progress",
+                "conclusion": None,
+            },
+            {
+                "id": 50807639834,
+                "workflow_id": 60,
+                "event": "pull_request",
+                "head_sha": "0c1763b31",
+                "run_attempt": 1,
+                "name": "E2E Playwright",
+                "status": "completed",
+                "conclusion": "success",
+                "html_url": "https://github.com/Kaikei-e/Alt/actions/runs/50807639834",
+            },
+            {
+                "id": 50807640227,
+                "workflow_id": 60,
+                "event": "pull_request",
+                "head_sha": "0c1763b31",
+                "run_attempt": 1,
+                "name": "E2E Playwright",
+                "status": "completed",
+                "conclusion": "cancelled",
+                "html_url": "https://github.com/Kaikei-e/Alt/actions/runs/50807640227",
+            },
+        ]
+        sig = self.mod._complete_set_signature(runs, self_run_id=999)
+        self.assertEqual(sig, frozenset({(60, 50807639834, 1)}))
+
+        sleeps: list[float] = []
+        verdict, offending = self.mod.poll_until_settled(
+            lambda: runs,
+            self_run_id=999,
+            timeout_seconds=600.0,
+            sleep_fn=sleeps.append,
+            clock_fn=lambda: sum(sleeps),
+        )
+        self.assertEqual(verdict, "SUCCESS")
+        self.assertEqual(offending, [])
+        self.assertEqual(sleeps, [20.0])
 
     def test_intervening_pending_poll_resets_stability(self) -> None:
         polls = [
@@ -932,6 +1179,20 @@ class TestPollingStabilityAndRateLimits(unittest.TestCase):
                 self.assertEqual(sleeps, [])
                 self.assertIn("::error::", err_buf.getvalue())
                 self.assertIn(str(code), err_buf.getvalue())
+
+
+class TestWorkflowConcurrency(unittest.TestCase):
+    def test_ci_gate_workflow_concurrency_is_per_commit_and_non_cancelling(
+        self,
+    ) -> None:
+        concurrency = parse_top_level_concurrency(
+            WORKFLOW_PATH.read_text(encoding="utf-8")
+        )
+        self.assertIn(
+            "github.event.pull_request.head.sha || github.sha",
+            concurrency.get("group", ""),
+        )
+        self.assertEqual(concurrency.get("cancel-in-progress"), "false")
 
 
 if __name__ == "__main__":

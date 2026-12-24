@@ -29,7 +29,7 @@ flowchart TB
         TG[tag-generator]
     end
 
-    subgraph MQHub[mq-hub :9500]
+    subgraph MQHub["mq-hub :9443 (mTLS RPC) / :9500 (health & metrics)"]
         API[Connect-RPC API]
         UC[Usecase Layer]
         GW[Gateway Layer]
@@ -135,7 +135,7 @@ tag-generator は起動時に自分でグループを作るが、search-indexer 
 
 ## Connect-RPC API
 
-Port 9500 で Connect-RPC API を提供。
+Port 9443 (mTLS、CN allowlist + procedure 単位の最小権限) のみで Connect-RPC API を提供。平文 Port 9500 は `/health` と `/metrics` 専用であり、Connect-RPC ハンドラと共有 Bearer トークン（`MQHUB_AUTH_TOKEN*`）は撤去済み（[[001090]] Stage 3）。本番 compose では `alt-backend` と `alt-data-hub` が `${MQHUB_CONNECT_URL:-https://mq-hub:9443}` に mTLS 接続する。
 
 ### RPC Methods
 
@@ -149,16 +149,19 @@ Port 9500 で Connect-RPC API を提供。
 | `GenerateTagsForArticle` | GenerateTagsRequest | GenerateTagsResponse | 同期タグ生成 (request-reply パターン。`TimeoutMs` 未指定/0 のとき既定 60s、指定値も 120s に clamp) |
 
 ### Endpoints
-- `GET /health` - HTTP ヘルスチェック
-- `GET /metrics` - Prometheus メトリクス
-- Connect-RPC (port 9500): 上記 RPC メソッド
+- `GET /health` (port 9500) - HTTP ヘルスチェック
+- `GET /metrics` (port 9500) - Prometheus メトリクス
+- Connect-RPC (port 9443 mTLS のみ): 上記 RPC メソッド（本番呼び出し元 URL は `https://mq-hub:9443`、`alt-backend` には `GenerateTagsForArticle` / `HealthCheck`、`alt-data-hub` には `Publish` / `PublishBatch` / `HealthCheck` のみ許可）
 
 ## Configuration & Env
 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `REDIS_URL` | redis://redis-streams:6379 | Redis Streams URL |
-| `CONNECT_PORT` | 9500 | Connect-RPC ポート |
+| `CONNECT_PORT` | 9500 | 平文 `/health`・`/metrics` リスナーポート（Connect-RPC は非公開） |
+| `MTLS_PORT` | 9443 | mTLS Connect-RPC リスナーポート（常時必須、`MTLS_LISTEN=false` は起動時エラー） |
+| `MTLS_CERT_FILE`, `MTLS_KEY_FILE`, `MTLS_CA_FILE` | (必須) | mTLS サーバー証明書・秘密鍵・クライアント検証用 CA バンドル |
+| `MTLS_ALLOWED_PEERS` | (必須) | 許可クライアント証明書 CN の CSV（本番は `MQ_HUB_MTLS_ALLOWED_PEERS=alt-backend,alt-data-hub`、未設定・空は起動時エラー） |
 | `LOG_LEVEL` | info | ログレベル |
 | `REDIS_POOL_SIZE` | 10 | Redis コネクションプールサイズ |
 | `MAX_BATCH_SIZE` | 1000 | バッチ発行の最大イベント数 |

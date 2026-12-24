@@ -1021,7 +1021,7 @@ def _check_mtls_policy_sandbox_convergence(
             "# [mtls_policy]" in dotenv_lines
             and "# [llm_budgets]" in dotenv_lines
             and "ACOLYTE_ORCHESTRATOR_MTLS_ENFORCE=true" in dotenv_lines
-            and "ACOLYTE_ORCHESTRATOR_PEER_IDENTITY_STRICT=false" in dotenv_lines
+            and "ACOLYTE_ORCHESTRATOR_PEER_IDENTITY_STRICT=true" in dotenv_lines
             and "MTLS_LISTEN=true" not in dotenv_lines
             and "LLM_NUM_CTX=12288" in dotenv_lines
             and "LLM_NUM_PREDICT=1200" in dotenv_lines
@@ -1038,7 +1038,7 @@ def run_mtls_policy_and_llm_budgets_checks(
 
     expected_mtls_policy: dict[str, object] = {
         "ACOLYTE_ORCHESTRATOR_MTLS_ENFORCE": True,
-        "ACOLYTE_ORCHESTRATOR_PEER_IDENTITY_STRICT": False,
+        "ACOLYTE_ORCHESTRATOR_PEER_IDENTITY_STRICT": True,
         "ALT_BUTTERFLY_FACADE_MTLS_ENFORCE": False,
         "ALT_BUTTERFLY_FACADE_MTLS_LISTEN": False,
         "AUTH_HUB_MTLS_CLIENT_AUTH": "require_and_verify",
@@ -1996,6 +1996,9 @@ def _check_sandbox_init_and_apply(
     check(
         "rendered dotenv contains both managed upstreams/allowlists/quantities and preserved local settings",
         parsed_env.get("AUTH_HUB_INTERNAL_URL") == "https://auth-hub:8443"
+        and parsed_env.get("MQHUB_CONNECT_URL") == "https://mq-hub:9443"
+        and set(parsed_env.get("MQ_HUB_MTLS_ALLOWED_PEERS", "").split(","))
+        == {"alt-backend", "alt-data-hub"}
         and parsed_env.get("RATE_LIMIT_EXTERNAL_API_INTERVAL") == "7.5s"
         and parsed_env.get("RATE_LIMIT_PREFETCH_SLOT_WAIT") == "250ms"
         and parsed_env.get("KRATOS_COOKIE_DOMAIN") == ".alt.local.example"

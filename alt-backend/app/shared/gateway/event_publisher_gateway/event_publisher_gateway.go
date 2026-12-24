@@ -129,35 +129,6 @@ func (g *EventPublisherGateway) PublishSummarizeRequested(ctx context.Context, e
 	return nil
 }
 
-// PublishIndexArticle publishes an IndexArticle event.
-func (g *EventPublisherGateway) PublishIndexArticle(ctx context.Context, event event_publisher_port.IndexArticleEvent) error {
-	if !g.client.IsEnabled() {
-		g.logger.Debug("mqhub disabled, skipping PublishIndexArticle", "article_id", event.ArticleID)
-		return nil
-	}
-
-	payload := mqhub_connect.IndexArticlePayload{
-		ArticleID: event.ArticleID,
-		UserID:    event.UserID,
-		FeedID:    event.FeedID,
-	}
-
-	messageID, err := g.client.PublishIndexArticle(ctx, payload)
-	if err != nil {
-		g.logger.ErrorContext(ctx, "failed to publish IndexArticle event",
-			"article_id", event.ArticleID,
-			"error", err,
-		)
-		return fmt.Errorf("publish IndexArticle: %w", err)
-	}
-
-	g.logger.Info("published IndexArticle event",
-		"article_id", event.ArticleID,
-		"message_id", messageID,
-	)
-	return nil
-}
-
 // IsEnabled returns true if event publishing is enabled.
 func (g *EventPublisherGateway) IsEnabled() bool {
 	return g.client.IsEnabled()

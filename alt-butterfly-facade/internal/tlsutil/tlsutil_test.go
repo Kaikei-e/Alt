@@ -131,3 +131,20 @@ func TestLoadServerConfig_WithAllowedPeers_EnforcesRequireAndVerifyClientCert(t 
 
 	require.Error(t, cfg.VerifyConnection(tls.ConnectionState{}))
 }
+
+func TestNewMTLSHTTP1Transport_ConfiguresHTTP1AndIdleTimeout(t *testing.T) {
+	dir := t.TempDir()
+	certPath, keyPath, caPath := writeTestPKI(t, dir, "alt-butterfly-facade")
+
+	tr, err := NewMTLSHTTP1Transport(certPath, keyPath, caPath)
+	require.NoError(t, err)
+	require.NotNil(t, tr)
+	assert.Equal(t, 10*time.Second, tr.TLSHandshakeTimeout)
+	assert.Equal(t, 90*time.Second, tr.IdleConnTimeout)
+	assert.False(t, tr.ForceAttemptHTTP2)
+	assert.Nil(t, tr.Protocols)
+	require.NotNil(t, tr.TLSClientConfig)
+	assert.Equal(t, uint16(tls.VersionTLS13), tr.TLSClientConfig.MinVersion)
+	assert.NotNil(t, tr.TLSClientConfig.GetClientCertificate)
+	assert.NotNil(t, tr.TLSClientConfig.RootCAs)
+}

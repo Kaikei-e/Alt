@@ -62,14 +62,9 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
 		async ({ playwright }, use) => {
 			const context = await playwright.request.newContext({
 				baseURL: env.mqhubURL,
+				clientCertificates: clientCertificates(env.mqhubURL, env.clientCert, env.clientKey),
 				extraHTTPHeaders: {
-					Authorization: `Bearer ${env.mqhubToken}`,
 					"Content-Type": "application/json",
-					// connect-go does not *require* this header (mq-hub mounts its
-					// handler without `WithRequireConnectProtocolHeader`), but every
-					// real client sends it and the Hurl scenario did too. Sending it
-					// keeps the request identical to production traffic rather than
-					// exercising a lenience the frontend never relies on.
 					"Connect-Protocol-Version": "1",
 				},
 			});

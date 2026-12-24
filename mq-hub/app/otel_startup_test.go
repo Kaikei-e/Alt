@@ -59,10 +59,24 @@ func parseJSONLogEvents(raw string) []map[string]any {
 	return events
 }
 
+func setStubMTLSEnv(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	for _, name := range []string{"cert.pem", "key.pem", "ca.pem"} {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte("stub"), fsperm.SecretFile))
+	}
+	t.Setenv("MTLS_CERT_FILE", filepath.Join(dir, "cert.pem"))
+	t.Setenv("MTLS_KEY_FILE", filepath.Join(dir, "key.pem"))
+	t.Setenv("MTLS_CA_FILE", filepath.Join(dir, "ca.pem"))
+	t.Setenv("MTLS_ALLOWED_PEERS", "alt-backend,alt-data-hub")
+	t.Setenv("PKI_ENROLLMENT", "disabled")
+}
+
 func TestRun_OTelStartupLoggingAndFailFast(t *testing.T) {
 	t.Run("logs explicit otel_disabled at startup when OTEL_ENABLED=false", func(t *testing.T) {
 		t.Setenv("REDIS_AUTH", "disabled")
 		t.Setenv("MQHUB_AUTH_TOKEN", "valid-test-token-123456")
+		setStubMTLSEnv(t)
 		// Invalid URL scheme makes NewRedisDriver fail in-memory without any network or DNS call.
 		t.Setenv("REDIS_URL", "invalid-scheme://no-network")
 		t.Setenv("OTEL_ENABLED", "false")
@@ -93,6 +107,7 @@ func TestRun_OTelStartupLoggingAndFailFast(t *testing.T) {
 
 		t.Setenv("REDIS_AUTH", "disabled")
 		t.Setenv("MQHUB_AUTH_TOKEN", "valid-test-token-123456")
+		setStubMTLSEnv(t)
 		t.Setenv("REDIS_URL", "invalid-scheme://no-network")
 		t.Setenv("OTEL_ENABLED", "true")
 		t.Setenv("OTEL_SERVICE_NAME", "mq-hub")
@@ -123,6 +138,7 @@ func TestRun_OTelStartupLoggingAndFailFast(t *testing.T) {
 	t.Run("fails fast before Redis when OTEL_ENABLED=true and token file is missing", func(t *testing.T) {
 		t.Setenv("REDIS_AUTH", "disabled")
 		t.Setenv("MQHUB_AUTH_TOKEN", "valid-test-token-123456")
+		setStubMTLSEnv(t)
 		t.Setenv("REDIS_URL", "invalid-scheme://no-network")
 		t.Setenv("OTEL_ENABLED", "true")
 		t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://rask-log-aggregator:4318")

@@ -38,8 +38,14 @@ type Config struct {
 	TTSProxy string
 	// TTSConnectURL is the URL of the TTS service (e.g., http://tts-speaker:9700)
 	TTSConnectURL string
-	// AcolyteConnectURL is the URL of the Acolyte orchestrator (e.g., http://acolyte-orchestrator:8090)
+	// AcolyteConnectURL is the mTLS URL of the Acolyte orchestrator (e.g., https://acolyte-orchestrator:9443)
 	AcolyteConnectURL string
+	// MTLSCertFile is the path to the client leaf certificate for east-west mTLS
+	MTLSCertFile string
+	// MTLSKeyFile is the path to the client private key for east-west mTLS
+	MTLSKeyFile string
+	// MTLSCAFile is the path to the CA trust bundle for east-west mTLS
+	MTLSCAFile string
 	// BackendOperatorTokenFile is the path to the operator token file for alt-backend :9102
 	BackendOperatorTokenFile string
 	// BackendOperatorToken is the operator token (alternative to file)
@@ -96,7 +102,10 @@ func NewConfig() *Config {
 		StreamingTimeout:          getDurationEnv("BFF_STREAMING_TIMEOUT", 40*time.Minute),
 		TTSProxy:                  getEnv("TTS_PROXY", ""),
 		TTSConnectURL:             getEnv("TTS_CONNECT_URL", ""),
-		AcolyteConnectURL:         getEnv("ACOLYTE_CONNECT_URL", ""),
+		AcolyteConnectURL:         getEnv("ACOLYTE_CONNECT_MTLS_URL", ""),
+		MTLSCertFile:              getEnv("MTLS_CERT_FILE", ""),
+		MTLSKeyFile:               getEnv("MTLS_KEY_FILE", ""),
+		MTLSCAFile:                getEnv("MTLS_CA_FILE", ""),
 		BackendOperatorTokenFile:  getEnv("BACKEND_OPERATOR_TOKEN_FILE", ""),
 		BackendOperatorToken:      getEnv("BACKEND_OPERATOR_TOKEN", ""),
 		BackendOperatorAuth:       getEnv("BACKEND_OPERATOR_AUTH", getEnv("OPERATOR_AUTH", "")),
@@ -215,6 +224,21 @@ func (c *Config) Validate() error {
 		if !strings.HasPrefix(c.TTSConnectURL, "https://") {
 			return errors.New("TTS_CONNECT_URL must be https:// when TTS_PROXY is enabled")
 		}
+	}
+	if c.AcolyteConnectURL == "" {
+		return errors.New("ACOLYTE_CONNECT_MTLS_URL is required")
+	}
+	if !strings.HasPrefix(c.AcolyteConnectURL, "https://") {
+		return errors.New("ACOLYTE_CONNECT_MTLS_URL must be https://")
+	}
+	if c.MTLSCertFile == "" {
+		return errors.New("MTLS_CERT_FILE is required")
+	}
+	if c.MTLSKeyFile == "" {
+		return errors.New("MTLS_KEY_FILE is required")
+	}
+	if c.MTLSCAFile == "" {
+		return errors.New("MTLS_CA_FILE is required")
 	}
 	return nil
 }

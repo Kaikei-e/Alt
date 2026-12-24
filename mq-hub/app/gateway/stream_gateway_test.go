@@ -80,6 +80,11 @@ func (m *mockStreamDriver) TrimMaxLenApprox(ctx context.Context, stream string, 
 	return args.Get(0).(int64), args.Error(1)
 }
 
+func (m *mockStreamDriver) StreamLength(ctx context.Context, stream string) (int64, error) {
+	args := m.Called(ctx, stream)
+	return args.Get(0).(int64), args.Error(1)
+}
+
 func TestStreamGatewayPublish_RejectsNilEvent(t *testing.T) {
 	drv := new(mockStreamDriver)
 	gw := NewStreamGateway(drv)
@@ -280,4 +285,23 @@ func TestStreamGateway_DirectDefense_RejectsInvalidStreamKey(t *testing.T) {
 		require.ErrorIs(t, err, domain.ErrInvalidConsumerGroup)
 		drv.AssertNotCalled(t, "CreateConsumerGroup")
 	})
+
+	t.Run("StreamLength rejects invalid stream before driver", func(t *testing.T) {
+		_, err := gw.StreamLength(ctx, domain.StreamKey("evil:stream"))
+		require.ErrorIs(t, err, domain.ErrInvalidStreamKey)
+		drv.AssertNotCalled(t, "StreamLength")
+	})
+}
+
+func TestStreamGatewayStreamLength_DelegatesToDriver(t *testing.T) {
+	drv := new(mockStreamDriver)
+	gw := NewStreamGateway(drv)
+
+	drv.On("StreamLength", mock.Anything, domain.StreamKeyArticlesDLQ.String()).Return(int64(5), nil)
+
+	length, err := gw.StreamLength(context.Background(), domain.StreamKeyArticlesDLQ)
+
+	require.NoError(t, err)
+	assert.Equal(t, int64(5), length)
+	drv.AssertExpectations(t)
 }

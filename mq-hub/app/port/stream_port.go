@@ -18,6 +18,12 @@ type StreamTrimmer interface {
 	TrimMaxLenApprox(ctx context.Context, stream domain.StreamKey, maxLen int64) (int64, error)
 }
 
+// StreamLengthReader reads stream lengths outside the publish/consume StreamPort contract.
+type StreamLengthReader interface {
+	// StreamLength returns the entry count of stream, or 0 with nil error if uncreated.
+	StreamLength(ctx context.Context, stream domain.StreamKey) (int64, error)
+}
+
 // ReplyStreamSweeper bounds the lifetime of temporary request-reply streams
 // (usecase.ReplyStreamPrefix + correlationID).
 //

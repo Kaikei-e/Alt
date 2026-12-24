@@ -35,7 +35,7 @@ import {
  * more true — which is why this file needs no `workers: 1` project.
  */
 test.describe("metrics", () => {
-	test("GET /metrics publishes every mqhub family", { tag: "@contract" }, async ({ api, stream }) => {
+	test("GET /metrics publishes every mqhub family", { tag: "@contract" }, async ({ api, plain, stream }) => {
 		// 1. success path → mqhub_publish_total{status="success"} + duration.
 		await expectStatus(
 			await callUnary(api, Procedure.publish, publishRequest(stream, articleCreatedEvent())),
@@ -65,11 +65,9 @@ test.describe("metrics", () => {
 			200,
 		);
 
-		// 4. /health calls PublishUsecase.HealthCheck, the only thing that ever
-		//    moves the Redis gauge.
-		await expectStatus(await api.get("/health"), 200);
+		await expectStatus(await plain.get("/health"), 200);
 
-		const body = await expectPrometheusText(await api.get("/metrics"), [
+		const body = await expectPrometheusText(await plain.get("/metrics"), [
 			"mqhub_publish_total",
 			"mqhub_publish_duration_seconds",
 			"mqhub_batch_size",
@@ -88,32 +86,23 @@ test.describe("metrics", () => {
 
 	test("publish counters are labelled by stream and status", { tag: "@contract" }, async ({
 		api,
+		plain,
 		stream,
 	}) => {
-		// metrics.go labels PublishTotal with {stream,status}. Losing a label —
-		// or swapping the two arguments of RecordPublish, which compiles fine
-		// because both are strings — collapses every per-stream dashboard and
-		// alert into one aggregate without any unit test failing. A stream key
-		// unique to this test is what makes the sample matchable exactly.
-		// Label names are emitted in alphabetical order by the Go client.
 		await expectStatus(
 			await callUnary(api, Procedure.publish, publishRequest(stream, articleCreatedEvent())),
 			200,
 		);
 
-		const body = await expectPrometheusText(await api.get("/metrics"));
+		const body = await expectPrometheusText(await plain.get("/metrics"));
 		expect(body).toContain(`mqhub_publish_total{status="success",stream="${stream}"}`);
 	});
 
 	test("the oversize-batch guard is counted separately", { tag: ["@contract", "@slow"] }, async ({
 		api,
+		plain,
 		stream,
 	}) => {
-		// publish_usecase.go:104 records error_type="batch_too_large" *before*
-		// touching Redis, distinctly from the "redis_error" every other failure
-		// records. That distinction is what lets an operator tell "a client is
-		// misbehaving" from "the broker is degraded" — two failures with
-		// opposite runbooks. Nothing asserted it before.
 		await expectUnaryError(
 			api,
 			Procedure.publishBatch,
@@ -121,15 +110,13 @@ test.describe("metrics", () => {
 			ConnectCode.invalidArgument,
 		);
 
-		const body = await expectPrometheusText(await api.get("/metrics"));
+		const body = await expectPrometheusText(await plain.get("/metrics"));
 		expect(body).toContain(
 			'mqhub_errors_total{error_type="batch_too_large",operation="publish_batch"}',
 		);
 	});
 
-	test("GET /metrics needs no credentials", { tag: "@authz" }, async ({ bare }) => {
-		// Prometheus scrapes this with no headers at all. Same claim as
-		// /health: mq-hub mounts no auth, and the network is the boundary.
-		await expectStatus(await bare.get("/metrics"), 200);
+	test("GET /metrics needs no credentials", { tag: "@authz" }, async ({ plain }) => {
+		await expectStatus(await plain.get("/metrics"), 200);
 	});
 });

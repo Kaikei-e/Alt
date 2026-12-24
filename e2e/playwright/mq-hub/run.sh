@@ -33,21 +33,19 @@ ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 source "$ROOT/e2e/playwright/_lib/suite.sh"
 
 suite_init mq-hub
-suite_endpoint MQHUB_AUTH_TOKEN_FILE "$ROOT/e2e/playwright/_fixtures/test-credentials/mqhub_auth_token.txt"
+suite_pki mq-hub alt-data-hub alt-backend denied-peer
 
-# compose.staging.yaml keys the image off MQ_HUB_IMAGE_TAG (default `main`) so
-# unrelated services stay on the last successful main build; this forwards the
-# suite's own IMAGE_TAG into it. redis-streams is an upstream `redis:8.4.5-alpine`
-# and has no tag of ours.
 suite_image_tags MQ_HUB_IMAGE_TAG
 
-# No suite_pki: mq-hub speaks plaintext HTTP only. main.go calls
-# ListenAndServe, and middleware.PeerIdentityMiddleware — the one component
-# that would need client certificates — is unwired dead code the service
-# announces at startup with a `peer_identity_disabled` warning.
-# tests/topology.spec.ts asserts that posture rather than assuming it.
-suite_endpoint BASE_URL       "http://mq-hub:9500"
-suite_endpoint OPS_ABSENT_URL "http://mq-hub:9110"
+suite_endpoint BASE_URL              "https://mq-hub:9443"
+suite_endpoint PLAINTEXT_URL         "http://mq-hub:9500"
+suite_endpoint OPS_ABSENT_URL        "http://mq-hub:9110"
+suite_endpoint TLS_CLIENT_CERT_FILE  "$SUITE_PKI_DIR/alt-data-hub.pem"
+suite_endpoint TLS_CLIENT_KEY_FILE   "$SUITE_PKI_DIR/alt-data-hub-key.pem"
+suite_endpoint TLS_BACKEND_CERT_FILE "$SUITE_PKI_DIR/alt-backend.pem"
+suite_endpoint TLS_BACKEND_KEY_FILE  "$SUITE_PKI_DIR/alt-backend-key.pem"
+suite_endpoint TLS_DENIED_CERT_FILE  "$SUITE_PKI_DIR/denied-peer.pem"
+suite_endpoint TLS_DENIED_KEY_FILE   "$SUITE_PKI_DIR/denied-peer-key.pem"
 
 # Staging Redis endpoints for ephemeral E2E stream isolation inside the staging network.
 # Only canonical streams are reset, and only when explicitly opted in via MQ_E2E_ALLOW_REDIS_RESET=1.

@@ -1356,3 +1356,67 @@ func TestPolicyAuth_PeerCNAndStage3aExemptions(t *testing.T) {
 		require.NoError(t, err)
 	})
 }
+
+func TestPolicyAuthInterceptor_ReadingAnnotationsAndCurationsRequireUserTokenEvenWhenServiceExempt(t *testing.T) {
+	const (
+		svcToken    = "recap-worker-secret-token-for-unit-test-123"
+		jwtIssuer   = "auth-hub"
+		jwtAudience = "alt-backend"
+	)
+	pubKey, jwtSigningKey, err := ed25519.GenerateKey(rand.Reader)
+	require.NoError(t, err)
+	targetUserID := uuid.NewString()
+	otherUserID := uuid.NewString()
+	targetTenantID := uuid.NewString()
+	themeID := uuid.NewString()
+
+	policy := &config.AuthPolicy{
+		Version: 1,
+		Services: []config.ServicePolicy{
+			{
+				Name:  "recap-worker",
+				Token: svcToken,
+				AllowedMethods: map[string]bool{
+					"/services.sovereign.v1.KnowledgeSovereignService/ListReadingAnnotations":    true,
+					"/services.sovereign.v1.KnowledgeSovereignService/ListReadingThemeCurations": true,
+				},
+				RequireUserToken: false,
+				AllowSystemScope: false,
+			},
+		},
+	}
+
+	verifier := &config.LocalUserJWTVerifier{
+		PublicKey: pubKey,
+		Issuer:    jwtIssuer,
+		Audience:  jwtAudience,
+	}
+	client, cleanup := setupPolicyTestServer(t, policy, verifier)
+	defer cleanup()
+
+	t.Run("ListReadingAnnotations without user JWT is rejected", func(t *testing.T) {
+		req := connect.NewRequest(&sovereignv1.ListReadingAnnotationsRequest{UserId: targetUserID, Limit: 10})
+		req.Header().Set("Authorization", "Bearer "+svcToken)
+		_, err := client.ListReadingAnnotations(context.Background(), req)
+		require.Error(t, err)
+		assert.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
+	})
+
+	t.Run("ListReadingThemeCurations without user JWT is rejected", func(t *testing.T) {
+		req := connect.NewRequest(&sovereignv1.ListReadingThemeCurationsRequest{UserId: targetUserID, ThemeId: themeID, Limit: 10})
+		req.Header().Set("Authorization", "Bearer "+svcToken)
+		_, err := client.ListReadingThemeCurations(context.Background(), req)
+		require.Error(t, err)
+		assert.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
+	})
+
+	t.Run("ListReadingAnnotations with mismatched user JWT is rejected", func(t *testing.T) {
+		wrongJWT := createTestBackendToken(t, jwtSigningKey, otherUserID, targetTenantID, jwtIssuer, jwtAudience, time.Hour)
+		req := connect.NewRequest(&sovereignv1.ListReadingAnnotationsRequest{UserId: targetUserID, Limit: 10})
+		req.Header().Set("Authorization", "Bearer "+svcToken)
+		req.Header().Set("X-Alt-Backend-Token", wrongJWT)
+		_, err := client.ListReadingAnnotations(context.Background(), req)
+		require.Error(t, err)
+		assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+	})
+}

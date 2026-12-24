@@ -30,9 +30,10 @@ type RedisStreamDriver interface {
 	Expire(ctx context.Context, stream string, ttl time.Duration) error
 	ScanReplyStreamsWithoutTTL(ctx context.Context, prefix string) ([]string, error)
 	TrimMaxLenApprox(ctx context.Context, stream string, maxLen int64) (int64, error)
+	StreamLength(ctx context.Context, stream string) (int64, error)
 }
 
-// StreamGateway implements StreamPort, StreamTrimmer, and ReplyStreamSweeper using a driver.
+// StreamGateway implements StreamPort, StreamTrimmer, StreamLengthReader, and ReplyStreamSweeper using a driver.
 type StreamGateway struct {
 	driver RedisStreamDriver
 }
@@ -41,6 +42,7 @@ type StreamGateway struct {
 var (
 	_ port.StreamPort         = (*StreamGateway)(nil)
 	_ port.StreamTrimmer      = (*StreamGateway)(nil)
+	_ port.StreamLengthReader = (*StreamGateway)(nil)
 	_ port.ReplyStreamSweeper = (*StreamGateway)(nil)
 )
 
@@ -194,6 +196,14 @@ func (g *StreamGateway) Expire(ctx context.Context, stream domain.StreamKey, ttl
 // TrimMaxLenApprox trims stream to approximately maxLen entries.
 func (g *StreamGateway) TrimMaxLenApprox(ctx context.Context, stream domain.StreamKey, maxLen int64) (int64, error) {
 	return g.driver.TrimMaxLenApprox(ctx, stream.String(), maxLen)
+}
+
+// StreamLength returns the current entry count of a canonical stream.
+func (g *StreamGateway) StreamLength(ctx context.Context, stream domain.StreamKey) (int64, error) {
+	if !stream.IsValid() {
+		return 0, domain.ErrInvalidStreamKey
+	}
+	return g.driver.StreamLength(ctx, stream.String())
 }
 
 // ScanReplyStreamsWithoutTTL returns reply-stream keys that currently have no expiry set.
