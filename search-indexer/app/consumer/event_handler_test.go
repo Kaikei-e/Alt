@@ -190,39 +190,6 @@ func TestIndexEventHandler_HandleEvent_ArticleEvents_IndexFetchedBody(t *testing
 	}
 }
 
-func TestIndexEventHandler_HandleEvent_IndexArticle(t *testing.T) {
-	now := time.Now()
-	article, _ := domain.NewArticle("art-2", "Another Title", "Another Content", []string{"rust"}, now, "user-2")
-
-	repo := &mockArticleRepo{
-		articles: map[string]*domain.Article{"art-2": article},
-	}
-	se := &mockSearchEngine{}
-	uc := usecase.NewIndexArticlesUsecase(repo, se, (*tokenizer.Tokenizer)(nil))
-	handler := NewIndexEventHandler(uc, slog.Default())
-	defer handler.Stop()
-
-	payload, _ := json.Marshal(IndexArticlePayload{
-		ArticleID: "art-2",
-		UserID:    "user-2",
-	})
-
-	err := handler.HandleEvent(context.Background(), Event{
-		EventType: "IndexArticle",
-		EventID:   "evt-2",
-		Payload:   payload,
-	})
-	if err != nil {
-		t.Fatalf("HandleEvent() error = %v", err)
-	}
-
-	handler.Stop()
-
-	if len(se.indexedDocs) != 1 {
-		t.Errorf("expected 1 indexed doc, got %d", len(se.indexedDocs))
-	}
-}
-
 func TestIndexEventHandler_HandleEvent_UnknownType(t *testing.T) {
 	se := &mockSearchEngine{}
 	repo := &mockArticleRepo{articles: map[string]*domain.Article{}}

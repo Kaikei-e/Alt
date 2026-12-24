@@ -206,6 +206,30 @@ check(
     pairs(checker.evaluate({"ACOLYTE_SEARCH_URL": "search-indexer:9443"}, rules))
     == {("error", "ACOLYTE_SEARCH_URL", "https-only-upstream")},
 )
+check(
+    "mq-hub:9500 is dead and MQHUB_CONNECT_URL requires https",
+    pairs(checker.evaluate({"MQHUB_CONNECT_URL": "http://mq-hub:9500"}, rules))
+    == {
+        ("error", "MQHUB_CONNECT_URL", "mq-hub-health-only-port"),
+        ("error", "MQHUB_CONNECT_URL", "https-only-upstream"),
+    },
+)
+check(
+    "retired MQHUB_AUTH_TOKEN keys emit warnings only",
+    pairs(
+        checker.evaluate(
+            {
+                "MQHUB_AUTH_TOKEN": "leftover",
+                "MQHUB_AUTH_TOKEN_FILE": "/run/secrets/mqhub_auth_token",
+            },
+            rules,
+        )
+    )
+    == {
+        ("warning", "MQHUB_AUTH_TOKEN", "mq-hub-bearer-token-retired"),
+        ("warning", "MQHUB_AUTH_TOKEN_FILE", "mq-hub-bearer-token-retired"),
+    },
+)
 
 sys.stdout.write("evaluate: required_env_overrides\n")
 try:

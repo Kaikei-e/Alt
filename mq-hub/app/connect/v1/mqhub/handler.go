@@ -170,10 +170,15 @@ func (h *Handler) GetStreamInfo(ctx context.Context, req *connect.Request[mqhubv
 // HealthCheck checks the health of the service.
 func (h *Handler) HealthCheck(ctx context.Context, req *connect.Request[mqhubv1.HealthCheckRequest]) (*connect.Response[mqhubv1.HealthCheckResponse], error) {
 	health := h.publishUsecase.HealthCheck(ctx)
+	redisStatus := "connected"
+	if !health.Healthy {
+		slog.WarnContext(ctx, "health check failed", "redis_error", health.RedisStatus)
+		redisStatus = "disconnected"
+	}
 
 	return connect.NewResponse(&mqhubv1.HealthCheckResponse{
 		Healthy:       health.Healthy,
-		RedisStatus:   health.RedisStatus,
+		RedisStatus:   redisStatus,
 		UptimeSeconds: health.UptimeSeconds,
 	}), nil
 }

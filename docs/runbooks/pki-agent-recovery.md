@@ -25,6 +25,7 @@ affected_services:
   - tts-speaker
   - knowledge-sovereign
   - recap-evaluator
+  - mq-hub
 ---
 # pki-agent / mTLS cert 期限切れ緊急対応
 
@@ -78,6 +79,7 @@ Cutover **前**にホストへ 17 ファイルを作る。中身は repo に置�
 | `secrets/pki-agent-tts-speaker-jwk.txt` | `/run/secrets/pki-agent-tts-speaker-jwk` | tts-speaker |
 | `secrets/pki-agent-knowledge-sovereign-jwk.txt` | `/run/secrets/pki-agent-knowledge-sovereign-jwk` | knowledge-sovereign |
 | `secrets/pki-agent-recap-evaluator-jwk.txt` | `/run/secrets/pki-agent-recap-evaluator-jwk` | recap-evaluator |
+| `secrets/pki-agent-mq-hub-jwk.txt` | `/run/secrets/pki-agent-mq-hub-jwk` | mq-hub |
 
 Bootstrap が新規に作るファイルは `0644`（canonical store の他ファイルと同じ。compose は file secret をホストの mode のまま mount し、nonroot の親がそれを読む）。既存ファイルの mode は bootstrap が変えない。`0400` になるのは step-ca コンテナ内へコピーした provisioner password だけ。Bootstrap 順:
 
@@ -149,6 +151,7 @@ docker compose -f compose/compose.yaml -p alt up -d --no-deps "${PKI_SIDECARS[@]
 | `tts-speaker` | Wave 4 in-process mTLS (:9443 in the parent); chown uid `1000`; profile `tts` |
 | `knowledge-sovereign` | in-process enrollment（auth-hub introspection の mTLS client）; chown uid `65532` |
 | `recap-evaluator` | in-process enrollment（news-creator :9443 への outbound mTLS client）; chown uid `65533` |
+| `mq-hub` | in-process enrollment（`:9443` mTLS listener）; chown uid `1000` |
 
 これ以外の CN は `step ca certificate` 段階で `not allowed` と拒否される。
 正本は `pki-agent/scripts/bootstrap-pki-provisioner.sh` の `SUBJECTS`
@@ -184,7 +187,7 @@ SUBJECTS=(
   alt-butterfly-facade auth-hub pre-processor search-indexer
   tag-generator recap-worker recap-subworker news-creator
   rag-orchestrator acolyte-orchestrator tts-speaker
-  knowledge-sovereign recap-evaluator
+  knowledge-sovereign recap-evaluator mq-hub
 )
 
 # docker volume 名 = compose project `alt` + compose volume
@@ -206,6 +209,7 @@ declare -A CERT_VOLUME=(
   [tts-speaker]=alt_tts_speaker_certs
   [knowledge-sovereign]=alt_knowledge_sovereign_certs
   [recap-evaluator]=alt_recap_evaluator_certs
+  [mq-hub]=alt_mq_hub_certs
 )
 
 declare -A CERT_UID=(
@@ -226,6 +230,7 @@ declare -A CERT_UID=(
   [tts-speaker]=1000
   [knowledge-sovereign]=65532
   [recap-evaluator]=65533
+  [mq-hub]=1000
 )
 ```
 

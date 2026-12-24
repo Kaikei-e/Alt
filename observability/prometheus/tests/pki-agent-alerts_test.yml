@@ -16,7 +16,7 @@ rule_files:
 evaluation_interval: 30s
 
 tests:
-  # In-process: absence of one of 16 parent metrics must page.
+  # In-process: absence of one of 17 parent metrics must page.
   - interval: 30s
     input_series:
       - series: 'pki_enrollment_healthy{subject="alt-backend"}'
@@ -49,6 +49,8 @@ tests:
         values: '1x30'
       - series: 'pki_enrollment_healthy{subject="recap-evaluator"}'
         values: '1x30'
+      - series: 'pki_enrollment_healthy{subject="mq-hub"}'
+        values: '1x30'
     alert_rule_test:
       - eval_time: 6m
         alertname: PkiEnrollmentWorkloadMetricsAbsent
@@ -60,7 +62,7 @@ tests:
             exp_annotations:
               summary: "an in-process PKI workload metric is absent"
               description: |
-                One of the 16 in-process parents is not exporting
+                One of the 17 in-process parents is not exporting
                 pki_enrollment_healthy. After sidecar removal that series is the
                 only cert-lifecycle signal for the subject.
                 Runbook: docs/runbooks/pki-agent-recovery.md
@@ -71,15 +73,15 @@ tests:
               severity: page
               stack: mtls
             exp_annotations:
-              summary: "in-process PKI unique-subject fleet is 15 (want exactly 16)"
+              summary: "in-process PKI unique-subject fleet is 16 (want exactly 17)"
               description: |
-                All 16 always-on east-west parents must each export
+                All 17 always-on east-west parents must each export
                 pki_enrollment_healthy on :9110. Raw series count can be padded by duplicate labels; this
                 pin is unique subjects, and `or vector(0)` fires when every series
                 is absent.
                 Runbook: docs/runbooks/pki-agent-recovery.md
 
-  # All 16 in-process series present: workload-absent does not fire.
+  # All 17 in-process series present: workload-absent does not fire.
   - interval: 30s
     input_series:
       - series: 'pki_enrollment_healthy{subject="alt-backend"}'
@@ -113,6 +115,8 @@ tests:
       - series: 'pki_enrollment_healthy{subject="knowledge-sovereign"}'
         values: '1x30'
       - series: 'pki_enrollment_healthy{subject="recap-evaluator"}'
+        values: '1x30'
+      - series: 'pki_enrollment_healthy{subject="mq-hub"}'
         values: '1x30'
       - series: 'pki_enrollment_cert_remaining_seconds{subject="alt-backend"}'
         values: '86400x30'
@@ -160,6 +164,8 @@ tests:
         values: '1x30'
       - series: 'pki_enrollment_healthy{subject="knowledge-sovereign"}'
         values: '1x30'
+      - series: 'pki_enrollment_healthy{subject="mq-hub"}'
+        values: '1x30'
       - series: 'up{job="knowledge-sovereign-ops"}'
         values: '0x20'
     alert_rule_test:
@@ -173,7 +179,7 @@ tests:
             exp_annotations:
               summary: "an in-process PKI workload metric is absent"
               description: |
-                One of the 16 in-process parents is not exporting
+                One of the 17 in-process parents is not exporting
                 pki_enrollment_healthy. After sidecar removal that series is the
                 only cert-lifecycle signal for the subject.
                 Runbook: docs/runbooks/pki-agent-recovery.md
@@ -275,9 +281,9 @@ tests:
               severity: page
               stack: mtls
             exp_annotations:
-              summary: "in-process PKI unique-subject fleet is 0 (want exactly 16)"
+              summary: "in-process PKI unique-subject fleet is 0 (want exactly 17)"
               description: |
-                All 16 always-on east-west parents must each export
+                All 17 always-on east-west parents must each export
                 pki_enrollment_healthy on :9110. Raw series count can be padded by duplicate labels; this
                 pin is unique subjects, and `or vector(0)` fires when every series
                 is absent.
@@ -295,7 +301,7 @@ tests:
                 in-process only; leftover sidecars are a Docker-label gate.
                 Runbook: docs/runbooks/pki-agent-recovery.md
 
-  # Duplicate labels cannot pad the fleet pin. 16 series, 15 unique subjects.
+  # Duplicate labels cannot pad the fleet pin. 17 series, 16 unique subjects.
   - interval: 30s
     input_series:
       - series: 'pki_enrollment_healthy{subject="alt-backend"}'
@@ -330,6 +336,8 @@ tests:
         values: '1x30'
       - series: 'pki_enrollment_healthy{subject="recap-evaluator"}'
         values: '1x30'
+      - series: 'pki_enrollment_healthy{subject="mq-hub"}'
+        values: '1x30'
     alert_rule_test:
       - eval_time: 11m
         alertname: PkiEnrollmentFleetIncomplete
@@ -338,9 +346,9 @@ tests:
               severity: page
               stack: mtls
             exp_annotations:
-              summary: "in-process PKI unique-subject fleet is 15 (want exactly 16)"
+              summary: "in-process PKI unique-subject fleet is 16 (want exactly 17)"
               description: |
-                All 16 always-on east-west parents must each export
+                All 17 always-on east-west parents must each export
                 pki_enrollment_healthy on :9110. Raw series count can be padded by duplicate labels; this
                 pin is unique subjects, and `or vector(0)` fires when every series
                 is absent.
@@ -355,7 +363,7 @@ tests:
             exp_annotations:
               summary: "an in-process PKI workload metric is absent"
               description: |
-                One of the 16 in-process parents is not exporting
+                One of the 17 in-process parents is not exporting
                 pki_enrollment_healthy. After sidecar removal that series is the
                 only cert-lifecycle signal for the subject.
                 Runbook: docs/runbooks/pki-agent-recovery.md

@@ -423,6 +423,11 @@ retired_env:
       pre-processor, search-indexer, and tag-generator now read only
       BACKEND_API_MTLS_URL (alt-data-hub:9443); ALT_BACKEND_HOST and
       BACKEND_API_URL are no longer read by any service.
+  - id: mq-hub-bearer-token-retired
+    keys: [MQHUB_AUTH_TOKEN, MQHUB_AUTH_TOKEN_FILE]
+    reason: >-
+      mq-hub retired shared Bearer token authentication in favor of mTLS on
+      :9443 (ADR-001090); leftover host .env token keys are ignored.
 
 dead_env_values:
   - id: auth-hub-health-only-port
@@ -431,6 +436,12 @@ dead_env_values:
     reason: >-
       auth-hub's plaintext :8888 answers /health only; session calls go to
       https://auth-hub:8443.
+  - id: mq-hub-health-only-port
+    keys: ["*"]
+    deny_hosts: ["mq-hub:9500"]
+    reason: >-
+      mq-hub's plaintext :9500 answers /health and /metrics only; Connect-RPC
+      calls go to https://mq-hub:9443 over mTLS (ADR-001090).
   - id: embedder-raw-network
     keys: ["*"]
     deny_hosts: [knowledge-embedder-local]
@@ -449,6 +460,7 @@ dead_env_values:
       - ACOLYTE_LLM_URL
       - ACOLYTE_SEARCH_URL
       - AUTH_HUB_INTERNAL_URL
+      - MQHUB_CONNECT_URL
       - RAG_ORCHESTRATOR_CONNECT_URL
       - RAG_ORCHESTRATOR_DATAHUB_MTLS_URL
       - RAG_ORCHESTRATOR_KNOWLEDGE_SOVEREIGN_URL
@@ -474,6 +486,8 @@ env_allowlists:
       - acolyte-orchestrator
   - key: AUTH_HUB_MTLS_ALLOWED_PEERS
     required: [alt-backend, alt-data-hub, search-indexer, knowledge-sovereign]
+  - key: MQ_HUB_MTLS_ALLOWED_PEERS
+    required: [alt-backend, alt-data-hub]
   - key: KNOWLEDGE_SOVEREIGN_MTLS_ALLOWED_PEERS
     required:
       - alt-backend

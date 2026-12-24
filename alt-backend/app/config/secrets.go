@@ -143,24 +143,6 @@ func loadRAGAPIToken(cfg *RAGConfig, readFile FileReader) error {
 	return nil
 }
 
-// loadMQHubAuthToken loads the authentication token for mq-hub from file if configured.
-func loadMQHubAuthToken(cfg *MQHubConfig, readFile FileReader) error {
-	if cfg.AuthTokenFile != "" {
-		content, err := readFile(cfg.AuthTokenFile)
-		if err != nil {
-			return fmt.Errorf("read MQHUB_AUTH_TOKEN_FILE %s: %w", cfg.AuthTokenFile, err)
-		}
-		secret := strings.TrimSpace(string(content))
-		if secret == "" {
-			return fmt.Errorf("MQHUB_AUTH_TOKEN_FILE=%s resolved to an empty token: "+
-				"mount a non-empty secret or set MQHUB_AUTH_TOKEN instead",
-				cfg.AuthTokenFile)
-		}
-		cfg.AuthToken = secret
-	}
-	return nil
-}
-
 // loadSecrets loads and populates all secret-file references using the injected file reader.
 func loadSecrets(cfg *Config, readFile FileReader) error {
 	if err := loadImageProxySecret(&cfg.ImageProxy, readFile); err != nil {
@@ -173,9 +155,6 @@ func loadSecrets(cfg *Config, readFile FileReader) error {
 		return err
 	}
 	if err := loadRAGAPIToken(&cfg.Rag, readFile); err != nil {
-		return err
-	}
-	if err := loadMQHubAuthToken(&cfg.MQHub, readFile); err != nil {
 		return err
 	}
 	return nil

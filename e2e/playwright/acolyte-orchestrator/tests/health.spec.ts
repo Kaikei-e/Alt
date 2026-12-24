@@ -30,14 +30,15 @@ test.describe("liveness", () => {
 		expectHeaderContains(response, "Content-Type", "application/json");
 	});
 
-	test("GET /health needs no credential of any kind @smoke @authz", async ({ rest }) => {
-		// PeerIdentityMiddleware wraps *every* route, including this one
-		// (main.py:183-190). Staging leaves PEER_IDENTITY_STRICT unset, so
-		// `self._strict` is False and the 401 branch at peer_identity.py:106-107
-		// must not fire. If it ever did, compose's healthcheck would fail and
-		// the whole slice would never come up — this test is the early warning
-		// for a strict-mode default that leaked into the wrong environment.
-		await expectStatus(await rest.get("/health"), 200);
+	test("GET /health needs no credential of any kind @smoke @authz", async ({ plaintext }) => {
+		const response = await plaintext.get("/health");
+		await expectJsonStatus(response, 200, restHealthSchema);
+		await expectStatus(
+			await plaintext.get("/health", {
+				headers: { "X-Alt-Peer-Identity": "alt-butterfly-facade" },
+			}),
+			200,
+		);
 	});
 
 	test("HealthCheck RPC round-trips proto3 JSON @smoke", async ({ acolyte }) => {
@@ -53,28 +54,9 @@ test.describe("liveness", () => {
 });
 
 test.describe("peer identity", () => {
-	test("an unrecognised X-Alt-Peer-Identity does not turn a staging call into a 401 @authz", async ({
+	test("a forged X-Alt-Peer-Identity header does not override the verified TLS peer @authz", async ({
 		acolyte,
 	}) => {
-		// PEER_IDENTITY_TRUSTED=off in the staging slice
-		// (compose.staging.yaml:832). peer_identity.py:100-102 then forces
-		// `peer = ""` regardless of what the caller sent, and lines 119-120
-		// delete the header before the handler sees it.
-		//
-		// The title says only what the assertion proves, and the two are now the
-		// same size. The regressions this catches are a middleware that throws when
-		// the header is present (MutableHeaders misuse) and a strict-mode default
-		// that turns an unauthenticated staging caller into a 401/403 — both of
-		// which would take the container healthcheck down with them.
-		//
-		// It deliberately does NOT claim the header was *stripped*. `health_check`
-		// returns the constant `HealthCheckResponse(status="ok")`
-		// (connect_service.py:439-442), so comparing a spoofed response body to an
-		// unspoofed one compares one literal to itself: it holds under every
-		// possible middleware behaviour short of a 500, including a middleware that
-		// believed the value. Nothing on this listener echoes
-		// `request.state.peer_identity`, so stripping is unobservable over HTTP by
-		// design; that half is unit-tested at the middleware.
 		const spoofed = await acolyte.post(`/${P.healthCheck}`, {
 			headers: {
 				"Content-Type": "application/json",

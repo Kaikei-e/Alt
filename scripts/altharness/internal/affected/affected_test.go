@@ -7,10 +7,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"alt/scripts/altharness/internal/fsperm"
+	"alt/scripts/altharness/internal/lint"
 )
 
 func gitCmd(t *testing.T, dir string, args ...string) string {
@@ -459,5 +461,64 @@ jobs:
 	}
 	if strings.Join(specs[0].PRPaths, ",") != "a/**,b/**,!**/CLAUDE.md" {
 		t.Fatalf("paths=%v", specs[0].PRPaths)
+	}
+}
+
+func TestRealRepoAffectedSelectsScriptsForCiGate(t *testing.T) {
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	repoRoot := ""
+	for {
+		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(ManifestRelPath))); err == nil {
+			repoRoot = dir
+			break
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			t.Fatal("repo root with scripts/lint/affected.toml not found")
+		}
+		dir = parent
+	}
+
+	m, err := LoadManifest(repoRoot)
+	if err != nil {
+		t.Fatalf("LoadManifest: %v", err)
+	}
+	allTargets, err := lint.ListTargets(repoRoot)
+	if err != nil {
+		t.Fatalf("ListTargets: %v", err)
+	}
+	changed := ".github/workflows/scripts/ci-gate.py"
+	targets, err := ResolvePaths(repoRoot, m, allTargets, []string{changed})
+	if err != nil {
+		t.Fatalf("ResolvePaths: %v", err)
+	}
+	if !slices.Contains(targets, "scripts") {
+		t.Fatalf("changing %s selected targets %v, want scripts included", changed, targets)
+	}
+
+	specs, err := ParseWorkflowDir(filepath.Join(repoRoot, ".github", "workflows"))
+	if err != nil {
+		t.Fatalf("ParseWorkflowDir: %v", err)
+	}
+	foundWorkflow := false
+	for _, spec := range specs {
+		if spec.File != "scripts-python.yml" {
+			continue
+		}
+		foundWorkflow = true
+		pats, err := compilePatterns(spec.PRPaths)
+		if err != nil {
+			t.Fatalf("compilePatterns(scripts-python.yml): %v", err)
+		}
+		matched, _ := matchOrderedPatterns(pats, changed)
+		if !matched {
+			t.Fatalf("scripts-python.yml pull_request paths %v do not match %s", spec.PRPaths, changed)
+		}
+	}
+	if !foundWorkflow {
+		t.Fatal("scripts-python.yml not found in ParseWorkflowDir")
 	}
 }

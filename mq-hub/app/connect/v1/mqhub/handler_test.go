@@ -437,7 +437,28 @@ func TestHandler_HealthCheck(t *testing.T) {
 
 		require.NoError(t, err)
 		assert.False(t, resp.Msg.GetHealthy())
-		assert.Equal(t, "connection refused", resp.Msg.GetRedisStatus())
+		assert.Equal(t, "disconnected", resp.Msg.GetRedisStatus())
+		mockPort.AssertExpectations(t)
+	})
+
+	t.Run("does not leak redis error details when unhealthy", func(t *testing.T) {
+		mockPort := new(MockStreamPort)
+		uc := usecase.NewPublishUsecase(mockPort)
+		handler := NewHandler(uc)
+
+		ctx := context.Background()
+
+		mockPort.On("Ping", ctx).Return(errors.New("dial tcp 10.0.0.5:6379: WRONGPASS invalid password"))
+
+		req := connect.NewRequest(&mqhubv1.HealthCheckRequest{})
+
+		resp, err := handler.HealthCheck(ctx, req)
+
+		require.NoError(t, err)
+		assert.False(t, resp.Msg.GetHealthy())
+		assert.Equal(t, "disconnected", resp.Msg.GetRedisStatus())
+		assert.NotContains(t, resp.Msg.GetRedisStatus(), "10.0.0.5")
+		assert.NotContains(t, resp.Msg.GetRedisStatus(), "WRONGPASS")
 		mockPort.AssertExpectations(t)
 	})
 }
@@ -487,10 +508,6 @@ func TestHandler_GenerateTagsForArticle(t *testing.T) {
 
 		ctx := context.Background()
 
-		// Mock the publish
-		mockPort.On("Publish", ctx, domain.StreamKeyTags, mock.AnythingOfType("*domain.Event")).
-			Return("123-0", nil)
-
 		// Create reply event with tags
 		replyPayload := []byte(`{
 			"success": true,
@@ -506,6 +523,14 @@ func TestHandler_GenerateTagsForArticle(t *testing.T) {
 			EventType: domain.EventTypeTagGenerationCompleted,
 			Payload:   replyPayload,
 		}
+
+		// Mock the publish and echo its correlation_id into the reply fixture
+		mockPort.On("Publish", ctx, domain.StreamKeyTags, mock.AnythingOfType("*domain.Event")).
+			Run(func(args mock.Arguments) {
+				ev := args.Get(2).(*domain.Event)
+				replyEvent.Metadata = map[string]string{"correlation_id": ev.Metadata["correlation_id"]}
+			}).
+			Return("123-0", nil)
 
 		mockPort.On("SubscribeWithTimeout", ctx, mock.AnythingOfType("domain.StreamKey"), 5*time.Second).
 			Return(replyEvent, nil)

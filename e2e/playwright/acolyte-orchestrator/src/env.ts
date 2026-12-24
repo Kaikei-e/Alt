@@ -12,28 +12,14 @@
 import { requiredEnv, requiredSecretFile, runId } from "../../_shared/env.js";
 
 export const env = {
-	/** The one listener acolyte-orchestrator binds: `GET /health` + the Connect mux. */
 	baseURL: requiredEnv("BASE_URL"),
-
-	/**
-	 * The port pki-agent-acolyte-orchestrator serves mutual TLS on in
-	 * production, from inside this container's network namespace
-	 * (`compose/pki.yaml:369-400`, `network_mode: "service:acolyte-orchestrator"`).
-	 * The staging slice runs no pki-agent, so nothing may answer here — see
-	 * tests/topology.spec.ts.
-	 */
-	mtlsSidecarURL: requiredEnv("MTLS_SIDECAR_URL"),
-
-	/**
-	 * Ed25519 private key (PKCS#8 PEM) for minting X-Alt-Backend-Token in E2E
-	 * tests. Minted per run by `suite_token_keys`; nothing is committed.
-	 */
+	plaintextURL: requiredEnv("PLAINTEXT_URL"),
+	clientCert: requiredEnv("TLS_CLIENT_CERT_FILE"),
+	clientKey: requiredEnv("TLS_CLIENT_KEY_FILE"),
+	deniedCert: requiredEnv("TLS_DENIED_CERT_FILE"),
+	deniedKey: requiredEnv("TLS_DENIED_KEY_FILE"),
 	backendTokenSigningKey: requiredSecretFile("BACKEND_TOKEN_SIGNING_KEY_FILE"),
-
-	/** The corpus Meilisearch is seeded from and acolyte-datahub-stub serves text for. */
 	meiliSeedDocs: requiredEnv("MEILI_SEED_DOCS"),
-
-	/** Unique per dispatch; keeps seeded report titles apart across reruns. */
 	runId: runId(),
 } as const;
 
@@ -52,8 +38,8 @@ export function seedEnv() {
 		meiliMasterKey: requiredSecretFile("MEILI_MASTER_KEY_FILE"),
 		meiliSeedDocs: env.meiliSeedDocs,
 		searchIndexerURL: requiredEnv("SEARCH_INDEXER_URL"),
-		clientCert: requiredEnv("TLS_CLIENT_CERT_FILE"),
-		clientKey: requiredEnv("TLS_CLIENT_KEY_FILE"),
+		searchClientCert: requiredEnv("SEARCH_TLS_CLIENT_CERT_FILE"),
+		searchClientKey: requiredEnv("SEARCH_TLS_CLIENT_KEY_FILE"),
 		ollamaStubURL: requiredEnv("OLLAMA_STUB_URL"),
 	} as const;
 }
