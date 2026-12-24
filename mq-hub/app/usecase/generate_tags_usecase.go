@@ -159,17 +159,26 @@ func (u *GenerateTagsUsecase) GenerateTagsForArticle(ctx context.Context, req *G
 	}
 
 	// Parse reply
-	return u.parseReply(req.ArticleID, replyEvent)
+	return u.parseReply(req.ArticleID, correlationID, replyEvent)
 }
 
 // parseReply extracts the response from a reply event.
-func (u *GenerateTagsUsecase) parseReply(articleID string, event *domain.Event) (*GenerateTagsResponse, error) {
+func (u *GenerateTagsUsecase) parseReply(articleID, expectedCorrelationID string, event *domain.Event) (*GenerateTagsResponse, error) {
 	if event == nil || len(event.Payload) == 0 {
 		return &GenerateTagsResponse{
 			Success:      false,
 			ArticleID:    articleID,
 			ErrorMessage: "empty reply",
 		}, nil
+	}
+
+	gotCorrelationID := event.Metadata["correlation_id"]
+	if gotCorrelationID == "" || gotCorrelationID != expectedCorrelationID {
+		return &GenerateTagsResponse{
+			Success:      false,
+			ArticleID:    articleID,
+			ErrorMessage: "correlation_id mismatch",
+		}, fmt.Errorf("reply correlation_id mismatch: got %q, want %q", gotCorrelationID, expectedCorrelationID)
 	}
 
 	var reply struct {

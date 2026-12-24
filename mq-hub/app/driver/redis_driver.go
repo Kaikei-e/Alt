@@ -313,6 +313,21 @@ func (d *RedisDriver) GetStreamInfo(ctx context.Context, stream string) (*Stream
 	}, nil
 }
 
+// StreamLength uses XINFO STREAM (not XLEN) to fit the streams_producer ACL.
+func (d *RedisDriver) StreamLength(ctx context.Context, stream string) (int64, error) {
+	if err := validateStreamKey(stream); err != nil {
+		return 0, err
+	}
+	info, err := d.client.XInfoStream(ctx, stream).Result()
+	if err != nil {
+		if isNoSuchKeyErr(err) {
+			return 0, nil
+		}
+		return 0, fmt.Errorf("xinfo stream %s: %w", stream, err)
+	}
+	return info.Length, nil
+}
+
 // Ping checks if Redis is available.
 func (d *RedisDriver) Ping(ctx context.Context) error {
 	return d.client.Ping(ctx).Err()

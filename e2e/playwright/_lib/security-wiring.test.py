@@ -42,12 +42,40 @@ class SecurityWiringTests(unittest.TestCase):
                 self.assertEqual(environment(svc).get("RASK_INGEST_TOKEN_FILE"), "/run/secrets/rask_ingest_token")
                 self.assertIn("rask_ingest_token", svc.get("secrets", []))
 
-    def test_enabled_mq_clients_have_the_same_file_contract(self):
-        for name in ("mq-hub", "alt-data-hub"):
+    def test_mq_hub_uses_mtls_and_retires_bearer_token(self):
+        self.assertNotIn("mqhub_auth_token", self.compose.get("secrets", {}))
+        self.assertFalse((TEST_CREDENTIALS / "mqhub_auth_token.txt").exists())
+        for name, svc in self.services.items():
             with self.subTest(service=name):
-                svc = self.services[name]
-                self.assertEqual(environment(svc).get("MQHUB_AUTH_TOKEN_FILE"), "/run/secrets/mqhub_auth_token")
-                self.assertIn("mqhub_auth_token", svc.get("secrets", []))
+                env = environment(svc)
+                self.assertNotIn("MQHUB_AUTH_TOKEN_FILE", env)
+                self.assertNotIn("MQHUB_AUTH_TOKEN", env)
+                self.assertNotIn("mqhub_auth_token", svc.get("secrets", []))
+
+        mq_svc = self.services["mq-hub"]
+        mq_env = environment(mq_svc)
+        self.assertEqual(mq_env.get("MTLS_LISTEN"), "true")
+        self.assertEqual(mq_env.get("MTLS_PORT"), "9443")
+        self.assertEqual(mq_env.get("MTLS_CERT_FILE"), "/certs/mq-hub.pem")
+        self.assertEqual(mq_env.get("MTLS_KEY_FILE"), "/certs/mq-hub-key.pem")
+        self.assertEqual(mq_env.get("MTLS_CA_FILE"), "/trust/ca-bundle.pem")
+        self.assertEqual(set(mq_env.get("MTLS_ALLOWED_PEERS", "").split(",")), {"alt-backend", "alt-data-hub"})
+        self.assertEqual(mq_env.get("PKI_ENROLLMENT"), "disabled")
+        volume_targets = [v.split(":")[-2] for v in mq_svc.get("volumes", []) if ":" in v]
+        self.assertIn("/certs", volume_targets)
+        self.assertIn("/trust", volume_targets)
+
+        mq_endpoints = suite_endpoints("mq-hub")
+        self.assertEqual(mq_endpoints.get("BASE_URL"), "https://mq-hub:9443")
+        self.assertEqual(mq_endpoints.get("PLAINTEXT_URL"), "http://mq-hub:9500")
+        self.assertNotIn("MQHUB_AUTH_TOKEN_FILE", mq_endpoints)
+        self.assertIn("TLS_CLIENT_CERT_FILE", mq_endpoints)
+        self.assertIn("TLS_CLIENT_KEY_FILE", mq_endpoints)
+
+        tg_endpoints = suite_endpoints("tag-generator")
+        self.assertEqual(tg_endpoints.get("MQHUB_BASE_URL"), "https://mq-hub:9443")
+        self.assertEqual(tg_endpoints.get("MQHUB_PLAINTEXT_URL"), "http://mq-hub:9500")
+        self.assertNotIn("MQHUB_AUTH_TOKEN_FILE", tg_endpoints)
 
     def test_kratos_entrypoints_have_db_secret(self):
         for name in ("kratos", "auth-hub-db-migrator"):
@@ -173,6 +201,18 @@ class SecurityWiringTests(unittest.TestCase):
         volume_targets = [v.split(":")[-2] for v in volumes if ":" in v]
         self.assertIn("/certs", volume_targets)
         self.assertIn("/trust", volume_targets)
+
+    def test_acolyte_orchestrator_inbound_mtls_wiring(self):
+        env = environment(self.services["acolyte-orchestrator"])
+        self.assertEqual(env.get("PKI_ENROLLMENT"), "disabled")
+        self.assertEqual(env.get("INBOUND_TLS_ENABLED"), "true")
+        self.assertEqual(env.get("INBOUND_TLS_HOST"), "0.0.0.0")
+        self.assertEqual(env.get("INBOUND_TLS_PORT"), "9443")
+        self.assertEqual(env.get("MTLS_ALLOWED_PEERS"), "alt-butterfly-facade")
+        self.assertEqual(env.get("PEER_IDENTITY_STRICT"), "true")
+        endpoints = suite_endpoints("acolyte-orchestrator")
+        self.assertEqual(endpoints.get("BASE_URL"), "https://acolyte-orchestrator:9443")
+        self.assertEqual(endpoints.get("PLAINTEXT_URL"), "http://acolyte-orchestrator:8090")
 
 
 class PkiEnrollmentModeTests(unittest.TestCase):

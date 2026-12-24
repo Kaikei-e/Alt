@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from news_creator.config.config import NewsCreatorConfig
 from news_creator.domain.errors import QueueFullError
+from news_creator.domain.prompts import neutralize_control_tokens
 from news_creator.handler.sse_stream import create_ndjson_response
 from news_creator.port.llm_provider_port import LLMProviderPort
 from news_creator.utils.context_logger import (
@@ -78,8 +79,20 @@ def _validate_chat_model(request: ChatRequest, config: NewsCreatorConfig) -> Non
 
 
 def _build_chat_payload(request: ChatRequest, *, stream: bool) -> dict[str, Any]:
+    sanitized_messages: list[dict[str, str]] = []
+    removed_total = 0
+    for m in request.messages:
+        role, role_removed = neutralize_control_tokens(m.role)
+        content, content_removed = neutralize_control_tokens(m.content)
+        removed_total += role_removed + content_removed
+        sanitized_messages.append({"role": role, "content": content})
+    if removed_total:
+        logger.warning(
+            "Removed control token sequences from /api/chat payload",
+            extra={"control_tokens_removed": removed_total},
+        )
     payload: dict[str, Any] = {
-        "messages": [{"role": m.role, "content": m.content} for m in request.messages],
+        "messages": sanitized_messages,
     }
     if stream:
         payload["stream"] = True

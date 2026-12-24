@@ -157,6 +157,8 @@ secrets:
     file: ../secrets/pki-agent-knowledge-sovereign-jwk.txt
   pki-agent-recap-evaluator-jwk:
     file: ../secrets/pki-agent-recap-evaluator-jwk.txt
+  pki-agent-mq-hub-jwk:
+    file: ../secrets/pki-agent-mq-hub-jwk.txt
   pact_broker_basic_auth_password:
     file: ../secrets/pact_broker_basic_auth_password.txt
   # Separate from broker basic-auth so DB credentials are not shared with
@@ -190,10 +192,6 @@ secrets:
     file: ../secrets/rask_ingest_token.txt
   inference_service_token:
     file: ../secrets/inference_service_token.txt
-  # Shared by the broker and enabled RPC producers; altctl init discovers
-  # this declaration and generates one cryptographically random token file.
-  mqhub_auth_token:
-    file: ../secrets/mqhub_auth_token.txt
   k6_api_token:
     file: ../secrets/k6_api_token.txt
   rag_api_token:
@@ -262,6 +260,7 @@ volumes:
   rag_orchestrator_certs:
   knowledge_sovereign_certs:
   recap_evaluator_certs:
+  mq_hub_certs:
 
 x-rask-env: &rask-env
   environment:

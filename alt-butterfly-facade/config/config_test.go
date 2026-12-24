@@ -277,6 +277,10 @@ func TestConfig_Validate(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			os.Clearenv()
 			cfg := NewConfig()
+			cfg.AcolyteConnectURL = "https://acolyte-orchestrator:9443"
+			cfg.MTLSCertFile = "/certs/svc-cert.pem"
+			cfg.MTLSKeyFile = "/certs/svc-key.pem"
+			cfg.MTLSCAFile = "/trust/ca-bundle.pem"
 			tt.modify(cfg)
 
 			err := cfg.Validate()
@@ -390,6 +394,10 @@ func TestConfig_TTSProxy_Validation(t *testing.T) {
 			cfg := NewConfig()
 			cfg.TTSProxy = tt.proxy
 			cfg.TTSConnectURL = tt.url
+			cfg.AcolyteConnectURL = "https://acolyte-orchestrator:9443"
+			cfg.MTLSCertFile = "/certs/svc-cert.pem"
+			cfg.MTLSKeyFile = "/certs/svc-key.pem"
+			cfg.MTLSCAFile = "/trust/ca-bundle.pem"
 
 			err := cfg.Validate()
 			if tt.wantErr {

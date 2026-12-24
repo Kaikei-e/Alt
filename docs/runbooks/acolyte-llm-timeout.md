@@ -285,12 +285,13 @@ After recovery:
    uv run python scripts/resume_run.py --run-id <run_id>
    ```
 
-   Or start a fresh run. acolyte-orchestrator is served by uvicorn
-   (HTTP/1.1 only), so `grpcurl` (which requires HTTP/2) cannot reach it --
-   use the Connect-over-HTTP form instead:
+   Or start a fresh run via the `/acolyte/reports/<report-id>` UI or through
+   the BFF (`alt-butterfly-facade` on `:9250`, which dials `:9443` over mTLS;
+   plaintext `:8090` is health-only and returns `401` on Connect RPCs):
    ```bash
-   curl -s http://localhost:8090/alt.acolyte.v1.AcolyteService/StartReportRun \
+   curl -s http://localhost:9250/alt.acolyte.v1.AcolyteService/StartReportRun \
      -H "Content-Type: application/json" \
+     -H "X-Alt-Backend-Token: $BACKEND_TOKEN" \
      -d '{"report_id":"<uuid>"}'
    ```
 

@@ -145,12 +145,14 @@ docker compose -f compose/compose.yaml -p alt logs acolyte-orchestrator --tail=2
 
 4. **Start a fresh run:**
 
-   acolyte-orchestrator is served by uvicorn (HTTP/1.1 only); `grpcurl`
-   requires HTTP/2 and cannot be used here. Use the Connect-over-HTTP form:
+   Trigger regeneration from the `/acolyte/reports/<report-id>` UI or call
+   through the BFF (`alt-butterfly-facade` on `:9250`, which dials `:9443`
+   over mTLS; plaintext `:8090` is health-only and returns `401` on Connect RPCs):
 
    ```bash
-   curl -s http://localhost:8090/alt.acolyte.v1.AcolyteService/StartReportRun \
+   curl -s http://localhost:9250/alt.acolyte.v1.AcolyteService/StartReportRun \
      -H "Content-Type: application/json" \
+     -H "X-Alt-Backend-Token: $BACKEND_TOKEN" \
      -d '{"report_id":"<report-id>"}'
    ```
 
@@ -247,8 +249,9 @@ After recovery:
 
 3. **New runs complete successfully:**
    ```bash
-   # Test with a new report (Connect-over-HTTP -- see Procedure B step 4)
-   curl -s http://localhost:8090/alt.acolyte.v1.AcolyteService/CreateReport \
+   # Test with a new report via BFF (or /acolyte/new in the UI)
+   curl -s http://localhost:9250/alt.acolyte.v1.AcolyteService/CreateReport \
      -H "Content-Type: application/json" \
-     -d '{"title":"Recovery Test"}'
+     -H "X-Alt-Backend-Token: $BACKEND_TOKEN" \
+     -d '{"title":"Recovery Test","report_type":"weekly_briefing"}'
    ```

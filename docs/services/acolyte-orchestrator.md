@@ -3,7 +3,7 @@
 _Last reviewed: September 5, 2026_
 
 **Location:** `acolyte-orchestrator/`
-**Port:** 8090 (plaintext REST `/health` + Connect-RPC mount, bound to `127.0.0.1` only) — inbound mTLS on `:9443` is the externally-reachable listener; the client's verified certificate CN is the caller identity (`alt-butterfly-facade`), never a header
+**Port:** 8090 (in-container plaintext REST `/health` only, not published to the host; Connect RPCs on `:8090` return `401`) — inbound mTLS on `:9443` is the Connect-RPC listener; the client's verified certificate CN is the caller identity (`alt-butterfly-facade`), never a header
 
 ## Role
 
@@ -187,14 +187,15 @@ acolyte-orchestrator/
 #### Auth (mTLS peer identity)
 
 There is no shared service-secret token. Inbound identity comes from the verified
-client certificate on the mTLS listener; `PEER_IDENTITY_STRICT=false` during rollout
-means a missing/unknown peer CN is not yet rejected. The code default and the
-deployed (`compose/acolyte.yaml`) value differ for several of these — both are
-listed below so this table works as a reference for either.
+client certificate on the mTLS listener (`:9443`); `PEER_IDENTITY_STRICT=true` in
+`compose/acolyte.yaml` rejects plaintext `:8090` Connect RPCs without a verified
+peer CN (`401`), exempting only `GET /health` for the in-container healthcheck.
+The code default and the deployed (`compose/acolyte.yaml`) value differ for several
+of these — both are listed below so this table works as a reference for either.
 
 | Variable | Code default | `compose/acolyte.yaml` | Description |
 |----------|---------|---------|-------------|
-| `PEER_IDENTITY_STRICT` | `false` | `false` | Reject requests with a missing/unknown peer CN |
+| `PEER_IDENTITY_STRICT` | `false` | `true` | Reject non-`/health` requests with a missing/unknown peer CN |
 | `MTLS_ALLOWED_PEERS` | (empty — any alt-CA-signed cert accepted) | `alt-butterfly-facade` | Allowed inbound peer CNs |
 | `PEER_IDENTITY_TRUSTED` | `off` | `off` | Governs only whether a loopback sidecar-injected `X-Alt-Peer-Identity` header is honoured as a fallback when there is no verified TLS peer |
 | `INBOUND_TLS_ENABLED` | `false` | `true` | Bind the in-process mTLS listener (`INBOUND_TLS_HOST:INBOUND_TLS_PORT`, default `0.0.0.0:9443`) |
@@ -403,11 +404,15 @@ healthcheck:
 ### Manual Verification
 
 ```bash
-# REST health
-curl http://localhost:8090/health
+# In-container REST health (plaintext :8090 is health-only and not published on the host)
+docker compose -f compose/compose.yaml -p alt exec acolyte-orchestrator \
+  curl -fsS http://localhost:8090/health
 
-# Connect-RPC health (via grpcurl)
-grpcurl -plaintext localhost:8090 alt.acolyte.v1.AcolyteService/HealthCheck
+# Connect-RPC health via BFF (alt-butterfly-facade dials :9443 over mTLS)
+curl -fsS http://localhost:9250/alt.acolyte.v1.AcolyteService/HealthCheck \
+  -H "Content-Type: application/json" \
+  -H "X-Alt-Backend-Token: $BACKEND_TOKEN" \
+  -d '{}'
 ```
 
 ## Related Services
@@ -467,7 +472,7 @@ cd proto && buf generate --template buf.gen.acolyte.yaml
 | LLM timeout | Model overloaded | Read timeout is a fixed 600s in the outbound HTTP client (not env-configurable); check news-creator queue depth/capacity |
 | Empty sections | No evidence found | Check search-indexer connectivity, verify article indexing |
 | Revision loop exhausted | Quality threshold unmet | Review critic feedback, adjust prompts |
-| Connection refused | Service not ready | Wait for health check; verify port 8090 exposed |
+| Connection refused | Service not ready | Wait for health check; verify `alt-butterfly-facade` → `acolyte-orchestrator:9443` mTLS connectivity |
 
 ## Known failure patterns
 

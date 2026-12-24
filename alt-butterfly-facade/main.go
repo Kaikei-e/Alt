@@ -5,7 +5,6 @@ import (
 	"crypto/tls"
 	"fmt"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -21,12 +20,7 @@ import (
 	"alt-butterfly-facade/internal/tlsutil"
 )
 
-// newMTLSBackendTransport builds an HTTP/2 RoundTripper that presents the
-// alt-butterfly-facade leaf cert on every handshake. The transport is used
-// for every mTLS upstream (alt-backend, acolyte-orchestrator nginx
-// sidecars). ServerName is intentionally left empty so the HTTP
-// client derives SNI from each request's URL host — required because the
-// same transport is reused across multiple internal hostnames.
+// Leave ServerName empty so SNI tracks each request host across shared upstreams.
 func newMTLSBackendTransport() (http.RoundTripper, error) {
 	tlsCfg, err := tlsutil.LoadClientConfig(
 		os.Getenv("MTLS_CERT_FILE"),
@@ -44,27 +38,14 @@ func newMTLSBackendTransport() (http.RoundTripper, error) {
 	}, nil
 }
 
-// newMTLSTTSTransport builds a dedicated HTTP/1.1 RoundTripper that presents
-// the alt-butterfly-facade leaf cert on every handshake. tts-speaker's TLS
-// listener speaks HTTP/1.1 only (uvicorn), so this dedicated transport must not
-// use HTTP/2. It retains the dynamic certificate reloader via tlsutil.LoadClientConfig.
-func newMTLSTTSTransport() (http.RoundTripper, error) {
-	tlsCfg, err := tlsutil.LoadClientConfig(
-		os.Getenv("MTLS_CERT_FILE"),
-		os.Getenv("MTLS_KEY_FILE"),
-		os.Getenv("MTLS_CA_FILE"),
-	)
-	if err != nil {
-		return nil, err
-	}
-	return &http.Transport{
-		DialContext: (&net.Dialer{
-			Timeout: 5 * time.Second,
-		}).DialContext,
-		TLSHandshakeTimeout: 10 * time.Second,
-		IdleConnTimeout:     90 * time.Second,
-		TLSClientConfig:     tlsCfg,
-	}, nil
+// tts-speaker's uvicorn listener speaks HTTP/1.1 only, not HTTP/2.
+func newMTLSTTSTransport(cfg *config.Config) (http.RoundTripper, error) {
+	return tlsutil.NewMTLSHTTP1Transport(cfg.MTLSCertFile, cfg.MTLSKeyFile, cfg.MTLSCAFile)
+}
+
+// acolyte-orchestrator's uvicorn h11 listener speaks HTTP/1.1 only, not HTTP/2.
+func newMTLSAcolyteTransport(cfg *config.Config) (http.RoundTripper, error) {
+	return tlsutil.NewMTLSHTTP1Transport(cfg.MTLSCertFile, cfg.MTLSKeyFile, cfg.MTLSCAFile)
 }
 
 func main() {
@@ -158,12 +139,6 @@ func main() {
 			backendURL = v
 			internalBackendURL = v
 		}
-		// Acolyte exposes its own nginx mTLS sidecar on :9443. When
-		// MTLS_ENFORCE is on, route BFF → Acolyte through that TLS listener
-		// so the whole east-west fabric stays off plaintext.
-		if v := os.Getenv("ACOLYTE_CONNECT_MTLS_URL"); v != "" {
-			acolyteURL = v
-		}
 		slog.InfoContext(ctx, "BFF outbound clients: mtls_enforce_enabled",
 			"backend", backendURL, "acolyte", acolyteURL, "tts", cfg.TTSConnectURL)
 	} else {
@@ -176,11 +151,18 @@ func main() {
 	// intentional disable (CLAUDE.md Rule 8).
 	logBFFFeatureWiring(ctx, cfg)
 
+	// acolyte-orchestrator always requires mTLS on :9443, independent of MTLS_ENFORCE.
+	acolyteTransport, err := newMTLSAcolyteTransport(cfg)
+	if err != nil {
+		slog.ErrorContext(ctx, "acolyte mTLS transport (fail-closed)", "error", err)
+		os.Exit(1)
+	}
+
 	// Build dedicated HTTP/1.1 mTLS transport for TTS when enabled, independent
 	// of MTLS_ENFORCE (tts-speaker requires client certificate on :9443).
 	var ttsTransport http.RoundTripper
 	if cfg.TTSProxy == "enabled" {
-		ttsTransport, err = newMTLSTTSTransport()
+		ttsTransport, err = newMTLSTTSTransport(cfg)
 		if err != nil {
 			slog.ErrorContext(ctx, "tts mTLS transport (fail-closed)", "error", err)
 			os.Exit(1)
@@ -188,7 +170,7 @@ func main() {
 	}
 
 	// Create server configuration
-	serverCfg := buildServerConfig(cfg, backendURL, internalBackendURL, acolyteURL, ttsTransport, verifyKey, operatorToken)
+	serverCfg := buildServerConfig(cfg, backendURL, internalBackendURL, acolyteURL, ttsTransport, acolyteTransport, verifyKey, operatorToken)
 
 	// Connect-RPC uses the mTLS transport when enforcement is on; REST
 	// proxies always stay on the default plaintext transport so that

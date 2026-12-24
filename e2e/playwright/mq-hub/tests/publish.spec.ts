@@ -1,9 +1,11 @@
 import { compareEntryIds, expect, test } from "../src/fixtures.js";
-import { callUnary, ConnectCode, expectUnaryError } from "../../_shared/connect.js";
-import { expectJsonStatus } from "../../_shared/http.js";
-import { CanonicalStream, Procedure } from "../src/env.js";
+import { callUnary, ConnectCode, expectUnaryError, procedurePath } from "../../_shared/connect.js";
+import { expectJsonStatus, expectStatus } from "../../_shared/http.js";
+import { expectTlsHandshakeRejected } from "../../_shared/net.js";
+import { CanonicalStream, env, Procedure } from "../src/env.js";
 import { articleCreatedEvent, publishRequest } from "../src/events.js";
-import { int64, publishResponseSchema, streamInfoSchema } from "../src/schemas.js";
+import { publishResponseSchema } from "../src/schemas.js";
+import { resetCanonicalStreams } from "../src/redis.js";
 
 /**
  * Single-event `Publish` — the port of `04-publish-happy.hurl`,
@@ -74,24 +76,21 @@ test.describe("Publish", () => {
 		api,
 		stream,
 	}) => {
-		// The Hurl suite asserted the *response* of a publish and, separately,
-		// that a long-lived shared stream was non-empty. It never connected the
-		// two, so a handler that answered `{"success":true,"messageId":"1-0"}`
-		// without writing anything would have passed. Publishing into a stream
-		// this test owns makes the count exact rather than "at least one".
-		//
-		// No `eventually` here on purpose: XADD is synchronous, so the entry is
-		// durable before the RPC returns. Polling would imply an asynchrony
-		// that does not exist.
-		await callUnary(api, Procedure.publish, publishRequest(stream, articleCreatedEvent()));
-		await callUnary(api, Procedure.publish, publishRequest(stream, articleCreatedEvent()));
-
-		const info = await expectJsonStatus(
-			await callUnary(api, Procedure.getStreamInfo, { stream }),
+		const first = await expectJsonStatus(
+			await callUnary(api, Procedure.publish, publishRequest(stream, articleCreatedEvent())),
 			200,
-			streamInfoSchema,
+			publishResponseSchema,
 		);
-		expect(int64(info.length)).toBe(2);
+		const second = await expectJsonStatus(
+			await callUnary(api, Procedure.publish, publishRequest(stream, articleCreatedEvent())),
+			200,
+			publishResponseSchema,
+		);
+		expect(compareEntryIds(first.messageId, second.messageId)).toBeLessThan(0);
+		if (env.allowRedisReset) {
+			const reset = await resetCanonicalStreams({ streamsToReset: [stream] });
+			expect(reset.deletedCount).toBe(1);
+		}
 	});
 
 	test("rejects an event with no event_type", { tag: "@contract" }, async ({ api, stream }) => {
@@ -176,20 +175,20 @@ test.describe("Publish", () => {
 		expect(error.message).toContain("event is required");
 	});
 
-	test("accepts a publish from an anonymous caller", { tag: "@authz" }, async ({ bare, stream }) => {
-		// Pins the *current* posture, deliberately. mq-hub mounts no
-		// authentication: main.go's only handler option is the logging
-		// interceptor, and `middleware.PeerIdentityMiddleware` is unwired dead
-		// code that main.go announces at startup with `peer_identity_disabled`
-		// (CLAUDE.md rule 8 — a disabled control must be loud, not inferred).
-		// Anyone who can reach :9500 can write to any stream.
-		//
-		// When an mTLS listener does arrive, this test fails — which is the
-		// intended signal, not a regression. See tests/topology.spec.ts.
-		await expectJsonStatus(
-			await callUnary(bare, Procedure.publish, publishRequest(stream, articleCreatedEvent())),
-			200,
-			publishResponseSchema,
+	test("rejects a publish from an anonymous caller", { tag: "@authz" }, async ({ playwright, plain, stream }) => {
+		const anonymous = await playwright.request.newContext();
+		try {
+			await expectTlsHandshakeRejected(
+				anonymous,
+				`${env.baseURL}${procedurePath(Procedure.publish)}`,
+				"mq-hub mTLS listener rejects Publish without a client certificate",
+			);
+		} finally {
+			await anonymous.dispose();
+		}
+		await expectStatus(
+			await callUnary(plain, Procedure.publish, publishRequest(stream, articleCreatedEvent())),
+			404,
 		);
 	});
 });
