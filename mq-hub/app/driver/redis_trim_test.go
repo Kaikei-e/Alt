@@ -67,7 +67,7 @@ func TestRedisDriverTrimMaxLenApprox(t *testing.T) {
 	t.Run("a missing stream is not an error", func(t *testing.T) {
 		d := newDriver(t)
 
-		deleted, err := d.TrimMaxLenApprox(context.Background(), "alt:events:index", 100)
+		deleted, err := d.TrimMaxLenApprox(context.Background(), "alt:events:tags:dlq", 100)
 
 		require.NoError(t, err)
 		assert.Zero(t, deleted)

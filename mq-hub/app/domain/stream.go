@@ -13,12 +13,8 @@ type StreamKey string
 const (
 	// StreamKeyArticles is the stream for article lifecycle events.
 	StreamKeyArticles StreamKey = "alt:events:articles"
-	// StreamKeySummaries is the stream for summarization events.
-	StreamKeySummaries StreamKey = "alt:events:summaries"
 	// StreamKeyTags is the stream for tag generation events.
 	StreamKeyTags StreamKey = "alt:events:tags"
-	// StreamKeyIndex is the stream for index commands.
-	StreamKeyIndex StreamKey = "alt:events:index"
 	// StreamKeyArticlesDLQ is the dead-letter stream shadowing
 	// StreamKeyArticles. pre-processor, search-indexer and tag-generator all
 	// consume alt:events:articles under their own consumer group and all
@@ -29,6 +25,8 @@ const (
 	// nothing consumes a DLQ, so the only things that ever shorten it are the
 	// producer's own XADD cap and the trim pass below.
 	StreamKeyArticlesDLQ StreamKey = "alt:events:articles:dlq"
+	// StreamKeyTagsDLQ is the dead-letter stream shadowing StreamKeyTags.
+	StreamKeyTagsDLQ StreamKey = "alt:events:tags:dlq"
 )
 
 var (
@@ -41,10 +39,9 @@ var (
 // validStreamKeys contains all valid stream keys.
 var validStreamKeys = map[StreamKey]bool{
 	StreamKeyArticles:    true,
-	StreamKeySummaries:   true,
 	StreamKeyTags:        true,
-	StreamKeyIndex:       true,
 	StreamKeyArticlesDLQ: true,
+	StreamKeyTagsDLQ:     true,
 }
 
 // IsValid returns true if the stream key is a known valid key.
@@ -59,10 +56,17 @@ func (s StreamKey) IsValid() bool {
 func AllStreamKeys() []StreamKey {
 	return []StreamKey{
 		StreamKeyArticles,
-		StreamKeySummaries,
 		StreamKeyTags,
-		StreamKeyIndex,
 		StreamKeyArticlesDLQ,
+		StreamKeyTagsDLQ,
+	}
+}
+
+// DLQStreamKeys returns every canonical dead-letter stream key in a stable order.
+func DLQStreamKeys() []StreamKey {
+	return []StreamKey{
+		StreamKeyArticlesDLQ,
+		StreamKeyTagsDLQ,
 	}
 }
 

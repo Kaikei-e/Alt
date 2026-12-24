@@ -4,7 +4,10 @@ package mqhub_connect
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
+	"os"
+	"strings"
 	"time"
 
 	"connectrpc.com/connect"
@@ -15,6 +18,7 @@ import (
 	mqhubv1 "alt/gen/proto/services/mqhub/v1"
 	"alt/gen/proto/services/mqhub/v1/mqhubv1connect"
 	"alt/internal/connectguard"
+	"alt/tlsutil"
 )
 
 // traceMetadata builds the event Metadata map from the OTel span context riding
@@ -40,10 +44,8 @@ func traceMetadata(ctx context.Context) map[string]string {
 
 // StreamKey constants matching mq-hub domain.
 const (
-	StreamKeyArticles  = "alt:events:articles"
-	StreamKeySummaries = "alt:events:summaries"
-	StreamKeyTags      = "alt:events:tags"
-	StreamKeyIndex     = "alt:events:index"
+	StreamKeyArticles = "alt:events:articles"
+	StreamKeyTags     = "alt:events:tags"
 )
 
 // EventType constants matching mq-hub domain.
@@ -51,7 +53,6 @@ const (
 	EventTypeArticleCreated         = "ArticleCreated"
 	EventTypeArticleUpdated         = "ArticleUpdated"
 	EventTypeSummarizeRequested     = "SummarizeRequested"
-	EventTypeIndexArticle           = "IndexArticle"
 	EventTypeTagGenerationRequested = "TagGenerationRequested"
 	EventTypeTagGenerationCompleted = "TagGenerationCompleted"
 )
@@ -68,43 +69,15 @@ type Client struct {
 	enabled bool
 }
 
-// authRoundTripper injects Bearer token into outgoing requests.
-type authRoundTripper struct {
-	token string
-	base  http.RoundTripper
-}
-
-func (t *authRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
-	if t.token != "" && req.Header.Get("Authorization") == "" {
-		req = req.Clone(req.Context())
-		req.Header.Set("Authorization", "Bearer "+t.token)
-	}
-	return t.base.RoundTrip(req)
-}
-
-// NewClient creates a new mq-hub Connect-RPC client.
-func NewClient(baseURL string, enabled bool, authToken ...string) *Client {
-	if !enabled {
-		return &Client{enabled: false}
-	}
-
-	token := ""
-	if len(authToken) > 0 {
-		token = authToken[0]
-	}
-
-	var transport http.RoundTripper = &http.Transport{
+func plainTransport() http.RoundTripper {
+	return &http.Transport{
 		MaxIdleConns:        100,
 		MaxIdleConnsPerHost: 50,
 		IdleConnTimeout:     90 * time.Second,
 	}
-	if token != "" {
-		transport = &authRoundTripper{
-			token: token,
-			base:  transport,
-		}
-	}
+}
 
+func newClientWithTransport(baseURL string, transport http.RoundTripper) *Client {
 	// Leave http.Client.Timeout unset so it cannot cut off GenerateTagsForArticle at 30s; per-RPC context deadlines bound every call.
 	httpClient := &http.Client{
 		Transport: transport,
@@ -121,6 +94,51 @@ func NewClient(baseURL string, enabled bool, authToken ...string) *Client {
 		client:  client,
 		enabled: true,
 	}
+}
+
+func NewClient(baseURL string, enabled bool) *Client {
+	if !enabled {
+		return &Client{enabled: false}
+	}
+
+	var transport http.RoundTripper
+	if strings.HasPrefix(baseURL, "https://") {
+		mtlsClient, err := tlsutil.NewMTLSClient(
+			os.Getenv("MTLS_CERT_FILE"),
+			os.Getenv("MTLS_KEY_FILE"),
+			os.Getenv("MTLS_CA_FILE"),
+		)
+		if err != nil {
+			slog.Default().Error("mqhub_mtls_client_failed", "error", err, "url", baseURL)
+			panic("mq-hub Connect URL is https but mTLS client construction failed: " + err.Error())
+		}
+		slog.Default().Info("mqhub_mtls_enabled", "url", baseURL)
+		transport = mtlsClient.Transport
+	} else {
+		transport = plainTransport()
+	}
+
+	return newClientWithTransport(baseURL, transport)
+}
+
+func NewClientWithHTTPClient(baseURL string, enabled bool, baseClient *http.Client) *Client {
+	if !enabled {
+		return &Client{enabled: false}
+	}
+
+	var transport http.RoundTripper
+	if strings.HasPrefix(baseURL, "https://") {
+		if baseClient == nil || baseClient.Transport == nil {
+			slog.Default().Error("mqhub_mtls_client_failed", "error", "nil mTLS client", "url", baseURL)
+			panic("mq-hub Connect URL is https but injected mTLS client is nil")
+		}
+		slog.Default().Info("mqhub_mtls_enabled", "url", baseURL)
+		transport = baseClient.Transport
+	} else {
+		transport = plainTransport()
+	}
+
+	return newClientWithTransport(baseURL, transport)
 }
 
 // IsEnabled returns true if the client is enabled.
@@ -147,13 +165,6 @@ type SummarizeRequestedPayload struct {
 	Title     string `json:"title"`
 	Streaming bool   `json:"streaming"`
 	Origin    string `json:"origin"`
-}
-
-// IndexArticlePayload represents the payload for IndexArticle event.
-type IndexArticlePayload struct {
-	ArticleID string `json:"article_id"`
-	UserID    string `json:"user_id"`
-	FeedID    string `json:"feed_id"`
 }
 
 // PublishArticleCreated publishes an ArticleCreated event.
@@ -242,37 +253,6 @@ func (c *Client) PublishSummarizeRequested(ctx context.Context, payload Summariz
 
 	resp, err := c.client.Publish(callCtx, connect.NewRequest(&mqhubv1.PublishRequest{
 		Stream: StreamKeyArticles,
-		Event:  event,
-	}))
-	if err != nil {
-		return "", err
-	}
-
-	return resp.Msg.GetMessageId(), nil
-}
-
-// PublishIndexArticle publishes an IndexArticle event.
-// Callers must check IsEnabled before invoking this; see PublishArticleCreated.
-func (c *Client) PublishIndexArticle(ctx context.Context, payload IndexArticlePayload) (string, error) {
-	payloadBytes, err := json.Marshal(payload)
-	if err != nil {
-		return "", err
-	}
-
-	event := &mqhubv1.Event{
-		EventId:   uuid.New().String(),
-		EventType: EventTypeIndexArticle,
-		Source:    "alt-backend",
-		CreatedAt: timestamppb.Now(),
-		Payload:   payloadBytes,
-		Metadata:  traceMetadata(ctx),
-	}
-
-	callCtx, cancel := context.WithTimeout(ctx, defaultRPCTimeout)
-	defer cancel()
-
-	resp, err := c.client.Publish(callCtx, connect.NewRequest(&mqhubv1.PublishRequest{
-		Stream: StreamKeyIndex,
 		Event:  event,
 	}))
 	if err != nil {

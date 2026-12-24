@@ -9,29 +9,18 @@
  * of "you forgot to export BASE_URL", and a suite pointed at the *wrong* host
  * reports green. `run.sh` is the single place these are set.
  */
-import { optionalEnv, requiredEnv, requiredSecretFile, runId } from "../../_shared/env.js";
+import { optionalEnv, requiredEnv, runId } from "../../_shared/env.js";
 
 export const env = {
-	/**
-	 * The one listener mq-hub has.
-	 *
-	 * `config.go` reads a single `CONNECT_PORT` (default 9500) and `main.go`
-	 * mounts the Connect-RPC prefix, `/health` and `/metrics` on the same mux,
-	 * so this URL is the whole service.
-	 */
 	baseURL: requiredEnv("BASE_URL"),
-	authToken: requiredSecretFile("MQHUB_AUTH_TOKEN_FILE"),
+	plaintextURL: requiredEnv("PLAINTEXT_URL"),
+	clientCert: requiredEnv("TLS_CLIENT_CERT_FILE"),
+	clientKey: requiredEnv("TLS_CLIENT_KEY_FILE"),
+	backendCert: requiredEnv("TLS_BACKEND_CERT_FILE"),
+	backendKey: requiredEnv("TLS_BACKEND_KEY_FILE"),
+	deniedCert: requiredEnv("TLS_DENIED_CERT_FILE"),
+	deniedKey: requiredEnv("TLS_DENIED_KEY_FILE"),
 
-	/**
-	 * A port mq-hub must **not** answer on.
-	 *
-	 * 9110 is the fleet's shared operator-listener port — where alt-backend,
-	 * alt-harvester and alt-data-hub publish `/health` + `/metrics` after the
-	 * ADR-000954 split, and where Prometheus scrapes them. mq-hub has not been
-	 * split: it serves both on its RPC port. Asserting the negative pins that,
-	 * so a future "give mq-hub an ops listener too" change cannot land half
-	 * done, with the scrape config pointing at a port nothing binds.
-	 */
 	opsAbsentURL: requiredEnv("OPS_ABSENT_URL"),
 
 	/** Unique per dispatch; embedded in stream and consumer-group names. */
@@ -59,18 +48,11 @@ export const Procedure = {
 	generateTagsForArticle: `${MQHUB_SERVICE}/GenerateTagsForArticle`,
 } as const;
 
-/**
- * The four stream keys `domain.StreamKey.IsValid` recognises
- * (mq-hub/app/domain/stream.go). Unknown keys are *allowed* — the gateway only
- * logs a warning — which is what lets every test in this suite publish to a
- * stream of its own.
- */
 export const CanonicalStream = {
 	articles: "alt:events:articles",
-	summaries: "alt:events:summaries",
 	tags: "alt:events:tags",
-	index: "alt:events:index",
 	articlesDLQ: "alt:events:articles:dlq",
+	tagsDLQ: "alt:events:tags:dlq",
 } as const;
 
 export const CanonicalGroup = {

@@ -57,6 +57,16 @@ var (
 			Help:      "Redis connection status (1 = connected, 0 = disconnected)",
 		},
 	)
+
+	// DLQStreamLength tracks the current number of entries in each dead-letter stream.
+	DLQStreamLength = promauto.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Namespace: "mqhub",
+			Name:      "dlq_stream_length",
+			Help:      "Current number of entries in a dead-letter Redis Stream",
+		},
+		[]string{"stream"},
+	)
 )
 
 // RecordPublish records a publish operation.
@@ -85,4 +95,9 @@ func SetRedisConnected() {
 // SetRedisDisconnected sets Redis connection status to disconnected.
 func SetRedisDisconnected() {
 	RedisConnectionStatus.Set(0)
+}
+
+// SetDLQStreamLength sets the current entry count for a dead-letter stream.
+func SetDLQStreamLength(stream string, length int64) {
+	DLQStreamLength.WithLabelValues(stream).Set(float64(length))
 }

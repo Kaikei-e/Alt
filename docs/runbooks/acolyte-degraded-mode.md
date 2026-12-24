@@ -21,7 +21,7 @@ This runbook covers Acolyte operations when external dependencies are unavailabl
 | acolyte-db | Full outage | No operations possible |
 | news-creator-backend (Gemma4) | Generation blocked | Existing reports readable, new runs fail |
 | search-indexer | Evidence retrieval blocked | Runs fail at Gatherer node |
-| alt-butterfly-facade | API blocked | Direct access possible (port 8090) |
+| alt-butterfly-facade | API blocked | BFF is the only allowed mTLS peer (`MTLS_ALLOWED_PEERS=alt-butterfly-facade`); plaintext `:8090` is health-only (`401` on Connect RPCs) |
 
 ## Symptoms
 
@@ -70,9 +70,15 @@ This runbook covers Acolyte operations when external dependencies are unavailabl
 ### 1. Check Service Health
 
 ```bash
-# Check acolyte-orchestrator health
-curl -s http://localhost:8090/alt.acolyte.v1.AcolyteService/HealthCheck \
-  -H "Content-Type: application/json" -d '{}'
+# Check acolyte-orchestrator liveness (in-container health-only listener)
+docker compose -f compose/compose.yaml -p alt exec acolyte-orchestrator \
+  curl -fsS http://localhost:8090/health
+
+# Check Connect-RPC health via BFF (dials acolyte-orchestrator:9443 over mTLS)
+curl -fsS http://localhost:9250/alt.acolyte.v1.AcolyteService/HealthCheck \
+  -H "Content-Type: application/json" \
+  -H "X-Alt-Backend-Token: $BACKEND_TOKEN" \
+  -d '{}'
 
 # Check acolyte-db
 docker exec -it acolyte-db pg_isready -U acolyte_user
@@ -216,31 +222,38 @@ After recovery, verify:
 
 1. **Health check passes:**
    ```bash
-   curl -s http://localhost:8090/alt.acolyte.v1.AcolyteService/HealthCheck \
-     -H "Content-Type: application/json" -d '{}'
+   docker compose -f compose/compose.yaml -p alt exec acolyte-orchestrator \
+     curl -fsS http://localhost:8090/health
+
+   curl -fsS http://localhost:9250/alt.acolyte.v1.AcolyteService/HealthCheck \
+     -H "Content-Type: application/json" \
+     -H "X-Alt-Backend-Token: $BACKEND_TOKEN" \
+     -d '{}'
    ```
 
 2. **New run completes:**
 
-   acolyte-orchestrator is served by uvicorn (HTTP/1.1 only); `grpcurl`
-   requires HTTP/2 and cannot reach it at all, regardless of `.proto`
-   descriptors. Use the Connect-over-HTTP form instead (same pattern as the
-   health check above):
+   Plaintext `:8090` rejects Connect RPCs with `401` (`PEER_IDENTITY_STRICT=true`);
+   call through the BFF (`alt-butterfly-facade` on `:9250`, which dials `:9443`
+   over mTLS) or use the `/acolyte/new` UI route:
 
    ```bash
    # Create test report
-   curl -s http://localhost:8090/alt.acolyte.v1.AcolyteService/CreateReport \
+   curl -s http://localhost:9250/alt.acolyte.v1.AcolyteService/CreateReport \
      -H "Content-Type: application/json" \
+     -H "X-Alt-Backend-Token: $BACKEND_TOKEN" \
      -d '{"title":"Recovery Test","report_type":"weekly_briefing"}'
 
    # Start run
-   curl -s http://localhost:8090/alt.acolyte.v1.AcolyteService/StartReportRun \
+   curl -s http://localhost:9250/alt.acolyte.v1.AcolyteService/StartReportRun \
      -H "Content-Type: application/json" \
+     -H "X-Alt-Backend-Token: $BACKEND_TOKEN" \
      -d '{"report_id":"<uuid>"}'
 
    # Check status
-   curl -s http://localhost:8090/alt.acolyte.v1.AcolyteService/GetRunStatus \
+   curl -s http://localhost:9250/alt.acolyte.v1.AcolyteService/GetRunStatus \
      -H "Content-Type: application/json" \
+     -H "X-Alt-Backend-Token: $BACKEND_TOKEN" \
      -d '{"run_id":"<uuid>"}'
    ```
 

@@ -59,15 +59,15 @@ groups:
       # PAGE: the three in-process series shrank. count() is the only
       # signal that a parent stopped exporting after the sidecar was removed.
       - alert: PkiEnrollmentFleetIncomplete
-        expr: (count(count by (subject) (pki_enrollment_healthy)) or vector(0)) != 16
+        expr: (count(count by (subject) (pki_enrollment_healthy)) or vector(0)) != 17
         for: 10m
         labels:
           severity: page
           stack: mtls
         annotations:
-          summary: "in-process PKI unique-subject fleet is {{ $value }} (want exactly 16)"
+          summary: "in-process PKI unique-subject fleet is {{ $value }} (want exactly 17)"
           description: |
-            All 16 always-on east-west parents must each export
+            All 17 always-on east-west parents must each export
             pki_enrollment_healthy on :9110. Raw series count can be padded by duplicate labels; this
             pin is unique subjects, and `or vector(0)` fires when every series
             is absent.
@@ -75,7 +75,7 @@ groups:
 
       - alert: PkiEnrollmentOpsDown
         expr: >-
-          up{job=~"alt-backend|alt-harvester|alt-data-hub|alt-notifier|alt-butterfly-facade-ops|auth-hub|search-indexer|rag-orchestrator-ops|pre-processor-ops|tag-generator|recap-worker-ops|acolyte-orchestrator|recap-subworker-ops|news-creator-ops|knowledge-sovereign-ops|recap-evaluator"} == 0
+          up{job=~"alt-backend|alt-harvester|alt-data-hub|alt-notifier|alt-butterfly-facade-ops|auth-hub|search-indexer|rag-orchestrator-ops|pre-processor-ops|tag-generator|recap-worker-ops|acolyte-orchestrator|recap-subworker-ops|news-creator-ops|knowledge-sovereign-ops|recap-evaluator|mq-hub-ops"} == 0
         for: 5m
         labels:
           severity: page
@@ -107,6 +107,7 @@ groups:
           or absent(pki_enrollment_healthy{subject="news-creator"})
           or absent(pki_enrollment_healthy{subject="knowledge-sovereign"})
           or absent(pki_enrollment_healthy{subject="recap-evaluator"})
+          or absent(pki_enrollment_healthy{subject="mq-hub"})
         for: 5m
         labels:
           severity: page
@@ -114,7 +115,7 @@ groups:
         annotations:
           summary: "an in-process PKI workload metric is absent"
           description: |
-            One of the 16 in-process parents is not exporting
+            One of the 17 in-process parents is not exporting
             pki_enrollment_healthy. After sidecar removal that series is the
             only cert-lifecycle signal for the subject.
             Runbook: docs/runbooks/pki-agent-recovery.md

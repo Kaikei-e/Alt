@@ -110,7 +110,7 @@ def _latest_runs_per_workflow_event(
     workflow_runs: Sequence[Mapping[str, Any]],
     self_run_id: int | str | None,
 ) -> list[Mapping[str, Any]]:
-    """Keep only the newest run (highest run id) per (workflow_id, event), skipping gate runs."""
+    """Keep the newest non-cancelled run per (workflow_id, event), falling back to newest cancelled, skipping gate runs."""
     self_workflow_id = _resolve_self_workflow_id(workflow_runs, self_run_id)
     newest_by_key: dict[tuple[Any, Any], Mapping[str, Any]] = {}
     for run in workflow_runs:
@@ -118,7 +118,13 @@ def _latest_runs_per_workflow_event(
             continue
         key = (run.get("workflow_id"), run.get("event"))
         existing = newest_by_key.get(key)
-        if existing is None or _run_id_key(run) > _run_id_key(existing):
+        if existing is None or (
+            run.get("conclusion") != "cancelled",
+            _run_id_key(run),
+        ) > (
+            existing.get("conclusion") != "cancelled",
+            _run_id_key(existing),
+        ):
             newest_by_key[key] = run
     return list(newest_by_key.values())
 

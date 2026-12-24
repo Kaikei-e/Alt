@@ -290,17 +290,13 @@ func (i *policyAuthInterceptor) authorize(ctx context.Context, principal *Princi
 		}
 
 	case *sovereignv1.GetReadingQueueRequest:
-		if principal.RequireUserToken {
-			if err := i.verifyUserDelegation(ctx, header, m.GetUserId(), ""); err != nil {
-				return err
-			}
+		if err := i.verifyUserDelegation(ctx, header, m.GetUserId(), ""); err != nil {
+			return err
 		}
 
 	case *sovereignv1.CountReadingSourcesSinceRequest:
-		if principal.RequireUserToken {
-			if err := i.verifyUserDelegation(ctx, header, m.GetUserId(), ""); err != nil {
-				return err
-			}
+		if err := i.verifyUserDelegation(ctx, header, m.GetUserId(), ""); err != nil {
+			return err
 		}
 
 	case *sovereignv1.ListReadingSourcesInWindowRequest:
@@ -311,38 +307,28 @@ func (i *policyAuthInterceptor) authorize(ctx context.Context, principal *Princi
 		}
 
 	case *sovereignv1.ListReadingThemesRequest:
-		if principal.RequireUserToken {
-			if err := i.verifyUserDelegation(ctx, header, m.GetUserId(), ""); err != nil {
-				return err
-			}
+		if err := i.verifyUserDelegation(ctx, header, m.GetUserId(), ""); err != nil {
+			return err
 		}
 
 	case *sovereignv1.ListReadingAnnotationsRequest:
-		if principal.RequireUserToken {
-			if err := i.verifyUserDelegation(ctx, header, m.GetUserId(), ""); err != nil {
-				return err
-			}
+		if err := i.verifyUserDelegation(ctx, header, m.GetUserId(), ""); err != nil {
+			return err
 		}
 
 	case *sovereignv1.ListReadingThemeIdsForArticlesRequest:
-		if principal.RequireUserToken {
-			if err := i.verifyUserDelegation(ctx, header, m.GetUserId(), ""); err != nil {
-				return err
-			}
+		if err := i.verifyUserDelegation(ctx, header, m.GetUserId(), ""); err != nil {
+			return err
 		}
 
 	case *sovereignv1.ListReadingConnectionsRequest:
-		if principal.RequireUserToken {
-			if err := i.verifyUserDelegation(ctx, header, m.GetUserId(), ""); err != nil {
-				return err
-			}
+		if err := i.verifyUserDelegation(ctx, header, m.GetUserId(), ""); err != nil {
+			return err
 		}
 
 	case *sovereignv1.ListReadingThemeCurationsRequest:
-		if principal.RequireUserToken {
-			if err := i.verifyUserDelegation(ctx, header, m.GetUserId(), ""); err != nil {
-				return err
-			}
+		if err := i.verifyUserDelegation(ctx, header, m.GetUserId(), ""); err != nil {
+			return err
 		}
 
 	case *sovereignv1.ListRecallSignalsRequest:
@@ -643,12 +629,10 @@ func (i *policyAuthInterceptor) WrapUnary(next connect.UnaryFunc) connect.UnaryF
 		}
 		if principal != nil {
 			ctx = ContextWithPrincipal(ctx, principal)
-			if principal.RequireUserToken {
-				userToken := req.Header().Get("X-Alt-Backend-Token")
-				if userToken != "" && i.userVerifier != nil {
-					if claims, err := i.userVerifier.ValidateToken(ctx, userToken); err == nil {
-						ctx = ContextWithBackendClaims(ctx, claims)
-					}
+			userToken := req.Header().Get("X-Alt-Backend-Token")
+			if userToken != "" && i.userVerifier != nil {
+				if claims, err := i.userVerifier.ValidateToken(ctx, userToken); err == nil {
+					ctx = ContextWithBackendClaims(ctx, claims)
 				}
 			}
 		}

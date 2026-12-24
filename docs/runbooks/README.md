@@ -9,7 +9,7 @@ tags:
 
 # Runbooks 索引
 
-`docs/runbooks/` 全 35 本の構造化索引。**症状から入るなら下の対応表、横断知識なら [[runbooks/crystallized-knowledge]]** へ。
+`docs/runbooks/` 全 36 本の構造化索引。**症状から入るなら下の対応表、横断知識なら [[runbooks/crystallized-knowledge]]** へ。
 
 各ランブックは 3 つの型に分類する:
 - **incident** — 症状起点のインシデント対応 (アラート / ユーザー報告 → 調査 → 復旧)
@@ -44,6 +44,7 @@ tags:
 | データ喪失・破損 / restore が必要 | [[backup-restore]] |
 | Admin 監視画面の異常 | [[admin-observability]] |
 | 追加したアラート / scrape job が有効にならない、通知が来ない | [[observability-config-reload]] |
+| Redis Streams DLQ 滞留・増加 / `StreamDLQ*` アラート発火 | [[stream-dlq-triage]] |
 
 ## カテゴリ別索引
 
@@ -89,11 +90,12 @@ tags:
 | [[acolyte-manual-regeneration]] | operation | レポート手動再生成 (full / scope / batch) + 品質 SQL |
 | [[acolyte-pipeline-recovery]] | incident | orphaned runs / checkpoint 破損 / stuck job の系統復旧 |
 
-### 6. プラットフォーム横断 (9)
+### 6. プラットフォーム横断 (10)
 | ランブック | 型 | 一言 |
 |---|---|---|
 | [[admin-observability]] | operation | Admin UI Observability タブの運用 (flag / trust boundary / metric allowlist) |
 | [[observability-config-reload]] | operation | Prometheus / Alertmanager / Grafana 設定の検証 → reload → 反映確認 → ドリフト点検 |
+| [[stream-dlq-triage]] | incident | Redis Streams DLQ (`alt:events:*:dlq`) 滞留・増加・観測欠落 (`StreamDLQ*`) の調査・手動対処（[[001087]]） |
 | [[backup-restore]] | operation + incident | 3-2-1 バックアップ、restore 4 シナリオ、DR 訓練 |
 | [[connect-rpc-streaming-checklist]] | checklist | 新規 streaming service の 5 軸チェック + 月次 audit |
 | [[knowledge-home-gameday-checklist]] | checklist | chaos 訓練 5 シナリオの台本 (knowledge-sovereign-db 対象) |
@@ -123,7 +125,7 @@ tags:
 
 優先度順。作成時はこの索引にも追記する。
 
-1. **mq-hub / Redis Streams consumer 障害** — Critical Rule 10 がルール化済みなのに consumer 停止・pending 滞留・DLQ 溢れの手順が無い
+1. **mq-hub / Redis Streams consumer 障害（一部解消）** — DLQ 滞留・増加・観測欠落は [[stream-dlq-triage]] でカバー済み（[[001087]]）。consumer 停止・pending 滞留の専用手順は未整備
 2. **auth 層 (Kratos / auth-hub) 障害** — 全サービスの前提なのに session 大量失効 / Kratos down / JWT 検証失敗の手順が無い
 3. **DB / PgBouncer / Atlas migration 障害** — pgbouncer userlist、Atlas drift (`migrate set`)、接続枯渇が断片散在
 4. **記事 ingestion パイプライン** — pre-processor 停滞・Inoreader rate limit / token 失効 (PM-2026-043) の専用手順が無い

@@ -40,13 +40,6 @@ type SummarizeRequestedEvent struct {
 	Origin    domain.SummarizeOrigin
 }
 
-// IndexArticleEvent represents an article indexing request.
-type IndexArticleEvent struct {
-	ArticleID string
-	UserID    string
-	FeedID    string
-}
-
 // EventPublisherPort defines the interface for publishing domain events.
 type EventPublisherPort interface {
 	// PublishArticleCreated publishes an ArticleCreated event.
@@ -57,9 +50,6 @@ type EventPublisherPort interface {
 
 	// PublishSummarizeRequested publishes a SummarizeRequested event.
 	PublishSummarizeRequested(ctx context.Context, event SummarizeRequestedEvent) error
-
-	// PublishIndexArticle publishes an IndexArticle event.
-	PublishIndexArticle(ctx context.Context, event IndexArticleEvent) error
 
 	// IsEnabled returns true if event publishing is enabled.
 	IsEnabled() bool
