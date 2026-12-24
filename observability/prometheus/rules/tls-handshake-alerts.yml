@@ -162,15 +162,15 @@ groups:
       # count() is the only signal that a target dropped out of the scrape
       # config; `or vector(0)` covers every series gone.
       - alert: TlsHandshakeProbeFleetIncomplete
-        expr: (count(count by (instance) (probe_success{job="tls-handshake"})) or vector(0)) != 13
+        expr: (count(count by (instance) (probe_success{job="tls-handshake"})) or vector(0)) != 14
         for: 10m
         labels:
           severity: ticket
           stack: mtls
         annotations:
-          summary: "TLS handshake probe covers {{ $value }} listeners (want exactly 13)"
+          summary: "TLS handshake probe covers {{ $value }} listeners (want exactly 14)"
           description: |
-            Each of the 13 east-west TLS listeners must report probe_success. A missing
+            Each of the 14 east-west TLS listeners must report probe_success. A missing
             series means a target dropped out of the scrape config or blackbox_exporter
             stopped answering; `or vector(0)` fires when every series is absent.
             Runbook: docs/runbooks/pki-agent-recovery.md

@@ -122,22 +122,16 @@ func TestDefaultSecretSpecs_ContainsAllRequired(t *testing.T) {
 	}
 }
 
-// TestDefaultSecretSpecs_MqhubAuthTokenIsRandom pins the secret the
-// 2026-10-02 remediation added to compose without a provisioning entry.
-func TestDefaultSecretSpecs_MqhubAuthTokenIsRandom(t *testing.T) {
+func TestDefaultSecretSpecs_MqhubAuthTokenRetired(t *testing.T) {
 	specs, err := DefaultSecretSpecs()
 	if err != nil {
 		t.Fatalf("DefaultSecretSpecs: %v", err)
 	}
 	for _, s := range specs {
 		if s.Filename == "mqhub_auth_token.txt" {
-			if s.Class != SecretClassRandom || s.Length != 32 {
-				t.Errorf("mqhub_auth_token.txt = %+v, want random with 32 bytes", s)
-			}
-			return
+			t.Fatalf("mqhub_auth_token.txt must not be in DefaultSecretSpecs after mTLS cutover")
 		}
 	}
-	t.Fatal("mqhub_auth_token.txt not found in DefaultSecretSpecs")
 }
 
 // TestPKIBootstrapScript_ProvisionsEveryComposeSubject guards the hand-off a

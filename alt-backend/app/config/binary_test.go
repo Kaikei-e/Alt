@@ -23,7 +23,7 @@ func baseConfig() *Config {
 		SearchIndexer: SearchIndexerConfig{ConnectURL: "http://search-indexer:9301"},
 		PreProcessor:  PreProcessorConfig{URL: "http://pre-processor:9200", ConnectURL: "http://pre-processor:9202"},
 		Rag:           RAGConfig{OrchestratorURL: "http://rag-orchestrator:9010", OrchestratorConnectURL: "http://rag-orchestrator:9011", APIToken: "test-rag-api-token-minimum-24-characters"},
-		MQHub:         MQHubConfig{Enabled: true, ConnectURL: "http://mq-hub:9500", AuthToken: "test-mqhub-auth-token"},
+		MQHub:         MQHubConfig{Enabled: true, ConnectURL: "http://mq-hub:9500"},
 		AuthHub:       AuthHubConfig{URL: "http://auth-hub:8888"},
 		Auth: AuthConfig{
 			InternalAuthSecret: "a-distinct-internal-auth-secret-value",

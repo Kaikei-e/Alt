@@ -132,6 +132,55 @@ check(
     lambda: all(backend.get(k) for k in ("MTLS_CERT_FILE", "MTLS_KEY_FILE", "MTLS_CA_FILE")),
 )
 
+datahub = env_map(services["alt-data-hub"])
+mq_hub = services["mq-hub"]
+
+sys.stdout.write(
+    "mq-hub callers (ADR-001090 Stage 3: mTLS only on :9443, shared Bearer token retired)\n"
+)
+for caller_name, caller_env in (("alt-backend", backend), ("alt-data-hub", datahub)):
+    check(
+        f"{caller_name} MQHUB_CONNECT_URL is interpolated with default https://mq-hub:9443",
+        lambda caller_env=caller_env: (
+            caller_env.get("MQHUB_CONNECT_URL") == "${MQHUB_CONNECT_URL:-https://mq-hub:9443}"
+        ),
+    )
+check(
+    "alt-harvester does not point MQHUB_CONNECT_URL at retired plaintext mq-hub:9500",
+    lambda: "mq-hub:9500" not in env_map(services["alt-harvester"]).get("MQHUB_CONNECT_URL", ""),
+)
+check(
+    "mq-hub serves mTLS on :9443",
+    lambda: (
+        env_map(mq_hub).get("MTLS_PORT") == "9443"
+        and effective(env_map(mq_hub).get("MTLS_LISTEN", "")) == "true"
+    ),
+)
+for peer in ("alt-backend", "alt-data-hub"):
+    check(
+        f"mq-hub admits the {peer} leaf",
+        lambda peer=peer: peer in peers(mq_hub),
+    )
+check(
+    "alt-data-hub presents a client leaf",
+    lambda: all(
+        datahub.get(k)
+        for k in ("DATAHUB_TLS_CERT_FILE", "DATAHUB_TLS_KEY_FILE", "DATAHUB_TLS_CA_FILE")
+    ),
+)
+check(
+    "production compose retires mqhub_auth_token secret and MQHUB_AUTH_TOKEN* env vars",
+    lambda: (
+        "mqhub_auth_token" not in (load_yaml(ROOT / "compose" / "base.yaml").get("secrets") or {})
+        and all(
+            "mqhub_auth_token" not in (svc.get("secrets") or [])
+            and "MQHUB_AUTH_TOKEN" not in env_map(svc)
+            and "MQHUB_AUTH_TOKEN_FILE" not in env_map(svc)
+            for svc in services.values()
+        )
+    ),
+)
+
 sys.stdout.write("acolyte-orchestrator search (search-indexer :9300 is health-only)\n")
 check(
     "acolyte SEARCH_INDEXER_URL defaults to https://search-indexer:9443",
@@ -144,6 +193,23 @@ check(
 check(
     "search-indexer admits the acolyte-orchestrator leaf",
     lambda: "acolyte-orchestrator" in peers(search_indexer),
+)
+
+sys.stdout.write("acolyte-orchestrator inbound mTLS (plaintext :8090 is health-only)\n")
+check(
+    "acolyte PEER_IDENTITY_STRICT defaults to true",
+    lambda: (
+        acolyte.get("PEER_IDENTITY_STRICT") == "${ACOLYTE_ORCHESTRATOR_PEER_IDENTITY_STRICT:-true}"
+        and effective(acolyte.get("PEER_IDENTITY_STRICT", "")) == "true"
+    ),
+)
+check(
+    "acolyte PEER_IDENTITY_TRUSTED is off",
+    lambda: effective(acolyte.get("PEER_IDENTITY_TRUSTED", "")) == "off",
+)
+check(
+    "acolyte publishes no plaintext :8090 host port",
+    lambda: not (services["acolyte-orchestrator"].get("ports") or []),
 )
 
 sys.stdout.write("knowledge-sovereign mTLS callers and Stage 3c retirement (ADR-001089)\n")
@@ -401,6 +467,24 @@ check(
     "no compose default trips a dead_env_values rule",
     lambda: (
         not [f for k, ds in defaults.items() for d in ds for f in overrides.evaluate({k: d}, rules)]
+    ),
+)
+check(
+    "deploy/host-prereqs.yaml retires MQHUB_AUTH_TOKEN and MQHUB_AUTH_TOKEN_FILE",
+    lambda: {"MQHUB_AUTH_TOKEN", "MQHUB_AUTH_TOKEN_FILE"} <= set(rules.retired_keys()),
+)
+check(
+    "deploy/host-prereqs.yaml rejects mq-hub:9500 and requires https for MQHUB_CONNECT_URL",
+    lambda: (
+        "MQHUB_CONNECT_URL" in rules.keys_for("https-only-upstream")
+        and any(
+            f.severity == "error" and f.key == "MQHUB_CONNECT_URL"
+            for f in overrides.evaluate({"MQHUB_CONNECT_URL": "http://mq-hub:9500"}, rules)
+        )
+        and any(
+            f.severity == "error" and f.key == "ANY_KEY"
+            for f in overrides.evaluate({"ANY_KEY": "http://mq-hub:9500"}, rules)
+        )
     ),
 )
 
@@ -742,7 +826,8 @@ check(
     lambda: (
         any(sorted(r["keys"]) == ["ALT_BACKEND_HOST", "BACKEND_API_URL"] for r in rules.retired)
         and "AUTH_HUB_URL" not in rules.retired_keys()
-        and not any(k.startswith("MQHUB_") for k in rules.retired_keys())
+        and "MQHUB_ENABLED" not in rules.retired_keys()
+        and "MQHUB_CONNECT_URL" not in rules.retired_keys()
     ),
 )
 

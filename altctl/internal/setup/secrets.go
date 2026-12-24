@@ -149,7 +149,6 @@ var knownSecretMeta = map[string]secretMeta{
 	"redis_limiter_password.txt":          randomSecret("Redis Limiter role password"),
 	"rask_ingest_token.txt":               randomSecret("Rask log ingestion token"),
 	"inference_service_token.txt":         randomSecret("Inference service auth token"),
-	"mqhub_auth_token.txt":                randomSecret("mq-hub broker / RPC producer Bearer token"),
 	"rag_api_token.txt":                   randomSecret("rag-orchestrator API Bearer token"),
 	"evaluator_api_token.txt":             randomSecret("recap-evaluator evaluations API Bearer token"),
 	"irodori_api_key.txt":                 randomSecret("Irodori-TTS API key"),

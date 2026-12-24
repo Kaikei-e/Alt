@@ -121,12 +121,13 @@ ops `:9110` も同様）。edge の認証委譲は plecto-proxy 側に **移植�
 ### Report Generation Services (Acolyte)
 | Service | Language | Host Port(s) | Compose File | Health Endpoint |
 |---------|----------|--------------|--------------|-----------------|
-| acolyte-orchestrator | Python 3.14 (Starlette + Connect-RPC + LangGraph) | 8090 | acolyte.yaml | `/health`（Connect は `/alt.acolyte.v1.AcolyteService/…`） |
+| acolyte-orchestrator | Python 3.14 (Starlette + Connect-RPC + LangGraph) | - (コンテナ内 `:8090` `/health` のみ; Connect は mTLS `:9443`) | acolyte.yaml | `/health`（Connect は BFF `:9250` → mTLS `:9443` 経由） |
 | acolyte-db | PostgreSQL 18.6 | 5439 → 5432 | acolyte.yaml | `pg_isready` |
 | acolyte-db-migrator | Atlas（`acolyte-migration-atlas/`） | - | acolyte.yaml | - |
 
-acolyte-orchestrator は uvicorn の HTTP/1.1 で serve しているため `grpcurl` では到達
-できない。Connect-over-HTTP（`curl -H 'Content-Type: application/json'`）を使う。
+acolyte-orchestrator はホストポートを公開せず、平文 `:8090` はコンテナ内 `/health` 専用
+（Connect RPC は `PEER_IDENTITY_STRICT=true` で `401`）。Connect RPC の呼び出しは
+BFF（`alt-butterfly-facade:9250`、mTLS `:9443` へ転送）または Acolyte UI（`/acolyte`）経由で行う。
 
 ### Recap Pipeline Services
 | Service | Language | Host Port(s) | Compose File | Health Endpoint |
@@ -511,7 +512,6 @@ and nowhere else. `(→ N)` is the in-container port when it differs from the ho
 8080    → plecto-proxy admin (/metrics /healthz /readyz)
 8082    → rerank-local (→ 8080)
 8085    → recap-evaluator (→ 8080)
-8090    → acolyte-orchestrator (Connect-RPC over HTTP/1.1)
 8123    → clickhouse (HTTP)
 8181    → cadvisor (→ 8080)
 8501    → dashboard (Streamlit)
@@ -617,9 +617,6 @@ curl -fsS http://localhost:8002/health              # recap-subworker
 # RAG
 curl -fsS http://localhost:9010/healthz             # rag-orchestrator
 
-# Acolyte
-curl -fsS http://localhost:8090/health              # acolyte-orchestrator
-
 # Message Queue
 curl -fsS http://localhost:9500/health              # mq-hub
 
@@ -631,13 +628,14 @@ curl -fsS http://localhost:9090/-/healthy           # prometheus
 curl -fsS http://localhost:9093/-/healthy           # alertmanager
 ```
 
-`auth-hub`, `kratos`'s admin API, `alt-harvester`, `alt-notifier` and `alt-data-hub`
-publish no host port, so they have no `localhost` form. Probe them from inside the
-network instead:
+`auth-hub`, `kratos`'s admin API, `alt-harvester`, `alt-notifier`, `alt-data-hub`
+and `acolyte-orchestrator` publish no host port, so they have no `localhost` form.
+Probe them from inside the network instead:
 
 ```bash
 docker compose -f compose/compose.yaml -p alt exec auth-hub /auth-hub healthcheck
 docker compose -f compose/compose.yaml -p alt exec alt-harvester /app-entry healthcheck
+docker compose -f compose/compose.yaml -p alt exec acolyte-orchestrator curl -fsS http://localhost:8090/health
 docker compose -f compose/compose.yaml -p alt exec alt-notifier /app-entry healthcheck
 docker compose -f compose/compose.yaml -p alt exec alt-data-hub /app-entry healthcheck
 docker compose -f compose/compose.yaml -p alt exec kratos \

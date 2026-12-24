@@ -187,7 +187,7 @@ func NewDataHubComponents(pool *pgxpool.Pool, cfg *config.Config, mtlsClient *ht
 	kratosCli := kratos_client.NewKratosClient(cfg.AuthHub.URL, cfg.Auth.InternalAuthSecret, mtlsClient)
 
 	// Event publishing.
-	mqhubClient := mqhub_connect.NewClient(cfg.MQHub.ConnectURL, cfg.MQHub.Enabled, cfg.MQHub.AuthToken)
+	mqhubClient := mqhub_connect.NewClientWithHTTPClient(cfg.MQHub.ConnectURL, cfg.MQHub.Enabled, mtlsClient)
 	di.LogMQHubWiringState("alt-data-hub", cfg.MQHub.Enabled, cfg.MQHub.ConnectURL)
 	eventPublisher := event_publisher_gateway.NewEventPublisherGateway(mqhubClient, slog.Default())
 

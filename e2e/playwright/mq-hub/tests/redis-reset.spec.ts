@@ -146,7 +146,7 @@ test.describe("Redis reset safety guard and protocol", () => {
 					if (cmd === "AUTH") {
 						socket.write("+OK\r\n");
 					} else if (cmd === "DEL") {
-						// Reply with number of keys deleted (5)
+						// Reply with number of keys deleted
 						socket.write(`:${args.length - 1}\r\n`);
 					} else if (cmd === "QUIT") {
 						socket.write("+OK\r\n");
@@ -169,7 +169,7 @@ test.describe("Redis reset safety guard and protocol", () => {
 			});
 
 			expect(result.executed).toBe(true);
-			expect(result.deletedCount).toBe(5);
+			expect(result.deletedCount).toBe(CANONICAL_RESET_KEYS.length);
 
 			// Exactly two commands, both on the `streams` ACL user's allow-list in
 			// docker/redis/entrypoint.sh. QUIT is not on it, so the client closes
@@ -183,7 +183,7 @@ test.describe("Redis reset safety guard and protocol", () => {
 			// 2. DEL only allowed canonical keys
 			expect(receivedCommands[1]?.[0]).toBe("DEL");
 			expect(receivedCommands[1]?.slice(1)).toEqual(expect.arrayContaining([...CANONICAL_RESET_KEYS]));
-			expect(receivedCommands[1]?.length).toBe(6); // DEL + 5 keys
+			expect(receivedCommands[1]?.length).toBe(1 + CANONICAL_RESET_KEYS.length);
 		} finally {
 			await new Promise<void>((resolve) => server.close(() => resolve()));
 		}

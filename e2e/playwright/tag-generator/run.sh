@@ -38,12 +38,13 @@ source "$ROOT/e2e/playwright/_lib/suite.sh"
 
 suite_init tag-generator
 suite_pki tag-generator alt-backend denied-peer
+mint_staging_leaf "$SUITE_PKI_DIR" mq-hub serverAuth
+chmod 0644 "$SUITE_PKI_DIR"/*.pem
 suite_endpoint TLS_CLIENT_CERT_FILE "$SUITE_PKI_DIR/alt-backend.pem"
 suite_endpoint TLS_CLIENT_KEY_FILE "$SUITE_PKI_DIR/alt-backend-key.pem"
 suite_endpoint TLS_DENIED_CERT_FILE "$SUITE_PKI_DIR/denied-peer.pem"
 suite_endpoint TLS_DENIED_KEY_FILE "$SUITE_PKI_DIR/denied-peer-key.pem"
 suite_endpoint PLAINTEXT_URL "http://tag-generator:9400"
-suite_endpoint MQHUB_AUTH_TOKEN_FILE "$ROOT/e2e/playwright/_fixtures/test-credentials/mqhub_auth_token.txt"
 
 # Both images are built for this suite's CI job, so both follow IMAGE_TAG.
 # The Hurl script forwarded only TAG_GENERATOR_IMAGE_TAG, which left mq-hub
@@ -52,9 +53,10 @@ suite_endpoint MQHUB_AUTH_TOKEN_FILE "$ROOT/e2e/playwright/_fixtures/test-creden
 # both is what the CI job always meant.
 suite_image_tags TAG_GENERATOR_IMAGE_TAG MQ_HUB_IMAGE_TAG
 
-suite_endpoint BASE_URL        "https://tag-generator:9443"
-suite_endpoint MQHUB_BASE_URL  "http://mq-hub:9500"
-suite_endpoint TLS_SIDECAR_URL "https://tag-generator:9443"
+suite_endpoint BASE_URL            "https://tag-generator:9443"
+suite_endpoint MQHUB_BASE_URL      "https://mq-hub:9443"
+suite_endpoint MQHUB_PLAINTEXT_URL "http://mq-hub:9500"
+suite_endpoint TLS_SIDECAR_URL     "https://tag-generator:9443"
 
 suite_up \
   redis-streams \

@@ -59,9 +59,9 @@ func RunPython(ctx context.Context, args []string, stdout, stderr io.Writer) int
 			failed = 1
 		}
 	}
-	runStep := func(name string, argv ...string) {
+	runStepIn := func(dir, name string, argv ...string) {
 		fmt.Fprintf(stdout, "==> %s\n", name)
-		code, err := run(ctx, stdout, stderr, target, nil, argv...)
+		code, err := run(ctx, stdout, stderr, dir, nil, argv...)
 		if err != nil {
 			record(name, fmt.Sprintf("fail (exit %d)", 127), true)
 			fmt.Fprintf(stderr, "ERROR: Required command not found in PATH: %s\n", argv[0])
@@ -72,6 +72,9 @@ func RunPython(ctx context.Context, args []string, stdout, stderr io.Writer) int
 			return
 		}
 		record(name, fmt.Sprintf("fail (exit %d)", code), true)
+	}
+	runStep := func(name string, argv ...string) {
+		runStepIn(target, name, argv...)
 	}
 
 	banditState, banditRC := queryDevDep(target, "bandit", stderr)
@@ -217,6 +220,7 @@ func RunPython(ctx context.Context, args []string, stdout, stderr io.Writer) int
 				runStep(testFile, uvRunArgs("python", testFile)...)
 			}
 		}
+		runStepIn(root, ".github/workflows/scripts/test_ci_gate.py", "python3", ".github/workflows/scripts/test_ci_gate.py")
 	}
 
 	fmt.Fprintln(stdout)

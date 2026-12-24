@@ -277,3 +277,96 @@ dev = ["ruff>=0.15.0"]
 		t.Fatalf("expected --only-group dev for ruff format:\n%s", raw)
 	}
 }
+
+func TestRunPython_ScriptsTargetRunsCiGateUnitTests(t *testing.T) {
+	setupScriptsRepo := func(t *testing.T, ciGateBody string) (string, string) {
+		t.Helper()
+		repo := t.TempDir()
+		for _, dir := range []string{
+			filepath.Join(repo, "scripts", "lint"),
+			filepath.Join(repo, "scripts", "tests"),
+			filepath.Join(repo, ".github", "workflows", "scripts"),
+		} {
+			if err := os.MkdirAll(dir, fsperm.Dir); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := fsperm.WriteExecutable(filepath.Join(repo, "scripts", "lint", "run.sh"), []byte("#!/usr/bin/env bash\n")); err != nil {
+			t.Fatal(err)
+		}
+		pyproject := "[project]\nname = \"alt-scripts\"\nrequires-python = \">=3.13\"\n\n[dependency-groups]\ndev = [\"ruff>=0.17.6\"]\n"
+		if err := os.WriteFile(filepath.Join(repo, "scripts", "pyproject.toml"), []byte(pyproject), fsperm.File); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(repo, "scripts", "app.py"), []byte("x: int = 1\n"), fsperm.File); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(repo, "scripts", "tests", "test-sample-helpers.py"), []byte("assert True\n"), fsperm.File); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(repo, ".github", "workflows", "scripts", "test_ci_gate.py"), []byte(ciGateBody), fsperm.File); err != nil {
+			t.Fatal(err)
+		}
+
+		stubBin := t.TempDir()
+		uvScript := `#!/usr/bin/env bash
+case "$*" in
+  *"ruff check --no-cache"*)
+    echo "canary.py:1:8: F401 unused import"
+    exit 1
+    ;;
+esac
+exit 0
+`
+		if err := fsperm.WriteExecutable(filepath.Join(stubBin, "uv"), []byte(uvScript)); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", stubBin+string(os.PathListSeparator)+os.Getenv("PATH"))
+		t.Chdir(repo)
+		marker := filepath.Join(t.TempDir(), "ci-gate-cwd.txt")
+		t.Setenv("CI_GATE_TEST_MARKER", marker)
+		return repo, marker
+	}
+
+	t.Run("runs test_ci_gate.py from repo root and records pass", func(t *testing.T) {
+		body := "import os, pathlib\npathlib.Path(os.environ['CI_GATE_TEST_MARKER']).write_text(os.getcwd())\n"
+		repo, marker := setupScriptsRepo(t, body)
+
+		var out, errBuf bytes.Buffer
+		rc := RunPython(context.Background(), []string{"scripts"}, &out, &errBuf)
+		if rc != 0 {
+			t.Fatalf("RunPython(scripts) failed: rc=%d\nstdout:\n%s\nstderr:\n%s", rc, out.String(), errBuf.String())
+		}
+		raw, err := os.ReadFile(marker)
+		if err != nil {
+			t.Fatalf("expected scripts target to run .github/workflows/scripts/test_ci_gate.py (marker missing: %v)\nstdout:\n%s", err, out.String())
+		}
+		gotCwd, err := filepath.EvalSymlinks(strings.TrimSpace(string(raw)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantCwd, err := filepath.EvalSymlinks(repo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if gotCwd != wantCwd {
+			t.Fatalf("test_ci_gate.py cwd=%q, want repo root %q", gotCwd, wantCwd)
+		}
+		if !strings.Contains(out.String(), ".github/workflows/scripts/test_ci_gate.py: pass") {
+			t.Fatalf("summary missing .github/workflows/scripts/test_ci_gate.py pass:\n%s", out.String())
+		}
+	})
+
+	t.Run("fails scripts target when test_ci_gate.py exits non-zero", func(t *testing.T) {
+		setupScriptsRepo(t, "import sys\nsys.exit(1)\n")
+
+		var out, errBuf bytes.Buffer
+		rc := RunPython(context.Background(), []string{"scripts"}, &out, &errBuf)
+		if rc == 0 {
+			t.Fatalf("expected RunPython(scripts) to fail when test_ci_gate.py fails\nstdout:\n%s", out.String())
+		}
+		if !strings.Contains(out.String(), ".github/workflows/scripts/test_ci_gate.py: fail") {
+			t.Fatalf("summary missing .github/workflows/scripts/test_ci_gate.py fail:\n%s", out.String())
+		}
+	})
+}

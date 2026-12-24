@@ -275,14 +275,22 @@ services:
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://redis-streams:4318
       - OTEL_SERVICE_NAME=mq-hub-staging
       - RASK_INGEST_TOKEN_FILE=/run/secrets/rask_ingest_token
-      - MQHUB_AUTH_TOKEN_FILE=/run/secrets/mqhub_auth_token
+      - MTLS_LISTEN=true
+      - MTLS_PORT=9443
+      - MTLS_CERT_FILE=/certs/mq-hub.pem
+      - MTLS_KEY_FILE=/certs/mq-hub-key.pem
+      - MTLS_CA_FILE=/trust/ca-bundle.pem
+      - MTLS_ALLOWED_PEERS=alt-backend,alt-data-hub
+      - PKI_ENROLLMENT=disabled
+    volumes:
+      - ${STAGING_PKI_DIR:-../e2e/fixtures/mq-hub/pki}:/certs:ro
+      - ${STAGING_PKI_DIR:-../e2e/fixtures/mq-hub/pki}:/trust:ro
     ports:
       - "127.0.0.1:19500:9500"
     networks:
       - alt-staging
     secrets:
       - redis_streams_producer_password
-      - mqhub_auth_token
       - rask_ingest_token
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9500/health"]
@@ -1098,6 +1106,12 @@ services:
       - MTLS_CERT_FILE=/certs/acolyte-orchestrator.pem
       - MTLS_KEY_FILE=/certs/acolyte-orchestrator-key.pem
       - MTLS_CA_FILE=/trust/ca-bundle.pem
+      - PKI_ENROLLMENT=disabled
+      - INBOUND_TLS_ENABLED=true
+      - INBOUND_TLS_HOST=0.0.0.0
+      - INBOUND_TLS_PORT=9443
+      - MTLS_ALLOWED_PEERS=alt-butterfly-facade
+      - PEER_IDENTITY_STRICT=true
       - PEER_IDENTITY_TRUSTED=off
       - BACKEND_TOKEN_VERIFY_KEY_FILE=/run/secrets/backend_token_verify_key
       - BACKEND_TOKEN_ISSUER=auth-hub
@@ -1592,7 +1606,6 @@ services:
       - ${STAGING_PKI_DIR:-../e2e/fixtures/alt-data-hub/pki}:/trust:ro
     environment:
       - RASK_INGEST_TOKEN_FILE=/run/secrets/rask_ingest_token
-      - MQHUB_AUTH_TOKEN_FILE=/run/secrets/mqhub_auth_token
       - DB_HOST=alt-backend-db
       - DB_PORT=5432
       - DB_USER=alt_db_user
@@ -1644,7 +1657,6 @@ services:
       - DB_MIN_CONNS=2
     secrets:
       - rask_ingest_token
-      - mqhub_auth_token
     networks:
       - alt-staging
     healthcheck:
@@ -1854,8 +1866,6 @@ configs:
 secrets:
   rask_ingest_token:
     file: ../e2e/playwright/_fixtures/test-credentials/rask_ingest_token.txt
-  mqhub_auth_token:
-    file: ../e2e/playwright/_fixtures/test-credentials/mqhub_auth_token.txt
   kratos_db_password:
     file: ../e2e/playwright/_fixtures/test-credentials/kratos_db_password.txt
   meili_master_key:
