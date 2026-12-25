@@ -773,54 +773,146 @@ async def test_morning_letter_placeholder_or_short_output_falls_back_after_retry
     assert "..." not in response.content.lead
 
 
-@pytest.mark.asyncio
-async def test_morning_letter_duplicate_bullets_across_sections_falls_back_after_retry() -> (
-    None
-):
-    config = _make_morning_letter_config()
-    duplicate_bullet = "TechFusion社がNova Labsを12億ドルで買収と発表 [1]"
-    bad_content = {
+_BUYOUT_BULLET = "TechFusion社がNova Labsを12億ドルで買収と発表 [1]"
+_RATE_BULLET = "中央銀行が政策金利を0.25%引き上げると決定 [2]"
+_CHIP_BULLET = "Acme社が省電力の新型半導体を来春に量産すると表明 [3]"
+_SHIFT_BULLET = "前日まで未定だった買収額が12億ドルに確定 [1]"
+
+
+def _make_letter_llm_response(
+    sections: list[tuple[str, list[str]]],
+    lead: str = "本日のトップはTechFusion社によるNova Labsの買収と中央銀行の利上げです。",
+) -> LLMGenerateResponse:
+    content = {
         "schema_version": 1,
-        "lead": "本日のトップはTechFusion社によるNova Labsの大型買収と日銀の利上げ決定です。",
+        "lead": lead,
         "sections": [
-            {
-                "key": "top3",
-                "title": "本日のトップ3",
-                "bullets": [
-                    duplicate_bullet,
-                    "Googleが次世代モデルGemini 3.0を公開 [2]",
-                ],
-                "genre": None,
-            },
-            {
-                "key": "what_changed",
-                "title": "昨日からの変化",
-                "bullets": [
-                    duplicate_bullet,
-                ],
-                "genre": None,
-            },
+            {"key": key, "title": f"見出し {key}", "bullets": bullets, "genre": None}
+            for key, bullets in sections
         ],
         "source_recap_window_days": 3,
     }
-    bad_response = LLMGenerateResponse(
-        response=json.dumps(bad_content, ensure_ascii=False),
+    return LLMGenerateResponse(
+        response=json.dumps(content, ensure_ascii=False),
         model="gemma4-e4b-12k",
         prompt_eval_count=500,
         eval_count=100,
         total_duration=500_000_000,
     )
 
-    llm_provider = AsyncMock()
-    llm_provider.generate = AsyncMock(side_effect=[bad_response, bad_response])
 
-    usecase = MorningLetterUsecase(config=config, llm_provider=llm_provider)
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("genre_bullets", "expected_genre_sections"),
+    [
+        pytest.param(
+            [_BUYOUT_BULLET, "同業2社も買収先を探していると報道 [4]"],
+            [("by_genre:ai", ["同業2社も買収先を探していると報道 [4]"])],
+            id="later-section-keeps-its-own-bullet",
+        ),
+        pytest.param([_BUYOUT_BULLET], [], id="later-section-has-nothing-of-its-own"),
+    ],
+)
+async def test_morning_letter_keeps_a_letter_that_repeats_one_bullet(
+    genre_bullets: list[str],
+    expected_genre_sections: list[tuple[str, list[str]]],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    top3 = [_BUYOUT_BULLET, _RATE_BULLET, _CHIP_BULLET]
+    llm_provider = AsyncMock()
+    llm_provider.generate = AsyncMock(
+        return_value=_make_letter_llm_response(
+            [
+                ("top3", top3),
+                ("what_changed", [_SHIFT_BULLET]),
+                ("by_genre:ai", genre_bullets),
+            ]
+        )
+    )
+
+    usecase = MorningLetterUsecase(
+        config=_make_morning_letter_config(), llm_provider=llm_provider
+    )
+    with caplog.at_level(logging.INFO):
+        response = await usecase.generate_letter(_make_morning_letter_request())
+
+    assert response.metadata.is_degraded is False
+    assert response.metadata.degradation_reason is None
+    assert [(s.key, s.bullets) for s in response.content.sections] == [
+        ("top3", top3),
+        ("what_changed", [_SHIFT_BULLET]),
+        *expected_genre_sections,
+    ]
+    llm_provider.generate.assert_awaited_once()
+    assert [
+        r.repeated_bullets for r in caplog.records if hasattr(r, "repeated_bullets")
+    ] == [1]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "sections",
+    [
+        pytest.param(
+            [
+                ("top3", [_BUYOUT_BULLET]),
+                ("what_changed", [_BUYOUT_BULLET]),
+                ("by_genre:ai", [_BUYOUT_BULLET]),
+            ],
+            id="one-sentence-everywhere",
+        ),
+        pytest.param(
+            [
+                ("top3", [_BUYOUT_BULLET, _RATE_BULLET, _CHIP_BULLET]),
+                ("what_changed", [_BUYOUT_BULLET, _RATE_BULLET, _CHIP_BULLET]),
+            ],
+            id="second-section-copies-the-first",
+        ),
+    ],
+)
+async def test_morning_letter_whose_sections_are_copies_falls_back_after_retry(
+    sections: list[tuple[str, list[str]]],
+) -> None:
+    llm_provider = AsyncMock()
+    llm_provider.generate = AsyncMock(return_value=_make_letter_llm_response(sections))
+
+    usecase = MorningLetterUsecase(
+        config=_make_morning_letter_config(), llm_provider=llm_provider
+    )
     response = await usecase.generate_letter(_make_morning_letter_request())
 
     expected_calls = 2
     assert llm_provider.generate.await_count == expected_calls
     assert response.metadata.is_degraded is True
     assert response.metadata.degradation_reason == "duplicate_bullets"
+
+
+@pytest.mark.asyncio
+async def test_morning_letter_repeated_japanese_does_not_hide_english_bullets() -> None:
+    english = [
+        "TechFusion plans to retain every Nova Labs employee through next year [1]",
+        "Analysts expect more deals among smaller labs [2]",
+    ]
+    llm_provider = AsyncMock()
+    llm_provider.generate = AsyncMock(
+        return_value=_make_letter_llm_response(
+            [
+                ("top3", [_BUYOUT_BULLET, _RATE_BULLET]),
+                ("what_changed", english),
+                ("by_genre:ai", [_BUYOUT_BULLET, _RATE_BULLET]),
+            ],
+            lead="買収と利上げが決まりました。",
+        )
+    )
+
+    usecase = MorningLetterUsecase(
+        config=_make_morning_letter_config(), llm_provider=llm_provider
+    )
+    response = await usecase.generate_letter(_make_morning_letter_request())
+
+    assert response.metadata.is_degraded is True
+    shown = [b for s in response.content.sections for b in s.bullets]
+    assert not set(english) & set(shown)
 
 
 @pytest.mark.asyncio
