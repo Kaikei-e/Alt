@@ -80,6 +80,7 @@ let noticeMessage = $state<string | null>(null);
 let dismissingCardId = $state<string | null>(null);
 let inFlightQueueCount = 0;
 let isMounted = true;
+let loadGeneration = 0;
 
 interface PreparedQueueTarget {
 	title: string;
@@ -107,10 +108,7 @@ function syncPendingQueueCount(hasPendingQueueSlot: boolean) {
 
 // Session bookkeeping: deferred pass/queue flush + one-card undo window
 const session = createDispatchSession({
-	onPass: (link, opts) =>
-		opts?.keepalive
-			? updateFeedReadStatusClient(link, { keepalive: true })
-			: updateFeedReadStatusClient(link),
+	onPass: (link, opts) => commitPass(link, opts),
 	onQueue: (link, opts) => commitQueue(link, opts),
 	onPendingChange: (pending) => {
 		syncPendingQueueCount(pending?.kind === "queue");
@@ -134,6 +132,41 @@ function isFeedQueued(feed: RenderFeed): boolean {
 
 function fullQueueNotice(cap: number): string {
 	return `Read today is full (${cap}). Read or remove one first.`;
+}
+
+function passFailureNotice(title?: string | null): string {
+	const trimmed = title?.trim();
+	return trimmed
+		? `Could not mark "${trimmed}" as read.`
+		: "Could not mark article as read.";
+}
+
+function failDeferredPass(link: string, message: string) {
+	if (isMounted) {
+		readFeeds.delete(link);
+		readFeeds = new Set(readFeeds);
+		restoreFailedQueueCard(link, message);
+	} else {
+		readTodayQueue.setPendingNotice(message);
+	}
+}
+
+async function commitPass(
+	link: string,
+	commitOptions?: { keepalive?: boolean },
+): Promise<void> {
+	const feed = feeds.find(
+		(f) =>
+			canonicalize(f.link) === link || canonicalize(f.normalizedUrl) === link,
+	);
+	const title = feed?.title;
+	try {
+		await (commitOptions?.keepalive
+			? updateFeedReadStatusClient(link, { keepalive: true })
+			: updateFeedReadStatusClient(link));
+	} catch {
+		failDeferredPass(link, passFailureNotice(title));
+	}
 }
 
 function queueFailureNotice(title?: string | null): string {
@@ -425,6 +458,7 @@ $effect(() => {
 $effect(() => {
 	if (
 		!isLoading &&
+		!error &&
 		hasMore &&
 		feeds.length - activeIndex < 5 &&
 		feeds.length > 0
@@ -444,24 +478,29 @@ function filterIncomingFeeds(newFeeds: RenderFeed[]): RenderFeed[] {
 
 async function loadMore() {
 	if (isLoading || !hasMore) return;
+	const generation = ++loadGeneration;
 	isLoading = true;
 	error = null;
 
 	const isFirstLoad = feeds.length === 0;
+	const requestCursor = cursor ?? undefined;
+	const requestExcludedIds =
+		excludedFeedLinkIds.length > 0 ? [...excludedFeedLinkIds] : undefined;
 
 	try {
 		if (isFirstLoad) {
 			const res = await getFeedsWithCursorClient(
-				cursor ?? undefined,
+				requestCursor,
 				PAGE_SIZE,
-				excludedFeedLinkIds.length > 0 ? excludedFeedLinkIds : undefined,
+				requestExcludedIds,
 			);
+			if (generation !== loadGeneration) return;
 			const newFeeds = res.data.map((f: SanitizedFeed) => toRenderFeed(f));
 			const filtered = filterIncomingFeeds(newFeeds);
 
 			feeds = [...feeds, ...filtered];
-			cursor = res.next_cursor;
-			hasMore = res.next_cursor !== null;
+			cursor = res.next_cursor || null;
+			hasMore = Boolean(res.next_cursor);
 			isInitialLoading = false;
 
 			const firstFeed = filtered[0];
@@ -490,27 +529,31 @@ async function loadMore() {
 			}
 		} else {
 			const res = await getFeedsWithCursorClient(
-				cursor ?? undefined,
+				requestCursor,
 				PAGE_SIZE,
-				excludedFeedLinkIds.length > 0 ? excludedFeedLinkIds : undefined,
+				requestExcludedIds,
 			);
+			if (generation !== loadGeneration) return;
 			const newFeeds = res.data.map((f: SanitizedFeed) => toRenderFeed(f));
 			const filtered = filterIncomingFeeds(newFeeds);
 
 			feeds = [...feeds, ...filtered];
-			cursor = res.next_cursor;
-			hasMore = res.next_cursor !== null;
+			cursor = res.next_cursor || null;
+			hasMore = Boolean(res.next_cursor);
 
 			if (isVisualPreview && filtered.length > 0) {
 				triggerBatchImagePrefetch(filtered);
 			}
 		}
 	} catch (err) {
+		if (generation !== loadGeneration) return;
 		console.warn("Error loading feeds:", err);
 		error = "Failed to load feeds";
 	} finally {
-		isLoading = false;
-		isInitialLoading = false;
+		if (generation === loadGeneration) {
+			isLoading = false;
+			isInitialLoading = false;
+		}
 	}
 }
 
@@ -555,6 +598,9 @@ function handleClearExclusion() {
 }
 
 function resetAndReload() {
+	loadGeneration++;
+	isLoading = false;
+	error = null;
 	feeds = [];
 	activeIndex = 0;
 	cursor = null;
@@ -723,7 +769,7 @@ function handleOpenArticle() {
 			<div class="loading-dot" aria-hidden="true"></div>
 			<p class="loading-text">Loading feeds...</p>
 		</div>
-	{:else if error && feeds.length === 0}
+	{:else if error && !activeFeed}
 		<div class="empty-state">
 			<p class="error-title">Error loading feeds</p>
 			<p class="error-message">{error}</p>
