@@ -187,17 +187,22 @@ func (s *CoverageSampler) publishChunkEmbeddings(total, embedded int64) {
 }
 
 const chunkEmbeddingsQuery = `
-	SELECT
-		COUNT(*),
-		COUNT(*) - COUNT(*) FILTER (WHERE c.embedding IS NULL)
-	FROM rag_chunks c
-	JOIN rag_documents d ON d.current_version_id = c.version_id
+	WITH counts AS MATERIALIZED (
+		SELECT
+			(SELECT COUNT(*)
+			 FROM rag_chunks c
+			 JOIN rag_documents d ON d.current_version_id = c.version_id) AS total,
+			(SELECT COUNT(*)
+			 FROM rag_chunks c
+			 JOIN rag_documents d ON d.current_version_id = c.version_id
+			 WHERE c.embedding IS NULL) AS missing
+	)
+	SELECT total, total - missing
+	FROM counts
 `
 
 // queryChunkEmbeddings counts current-version chunks with and without a vector.
-// Joining rag_documents on current_version_id scopes the count to active corpus
-// chunks, and subtracting the NULL filter count from COUNT(*) avoids reading
-// non-null 4KB vector payloads from the heap.
+// Separate MATERIALIZED scalar sub-queries avoid touching c.embedding for total and let missing use idx_rag_chunks_missing_embedding in one snapshot.
 func (s *CoverageSampler) queryChunkEmbeddings(ctx context.Context) (total, embedded int64, err error) {
 	err = s.pool.QueryRow(ctx, chunkEmbeddingsQuery).Scan(&total, &embedded)
 	return total, embedded, err
