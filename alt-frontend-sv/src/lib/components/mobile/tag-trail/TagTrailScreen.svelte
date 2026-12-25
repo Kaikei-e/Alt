@@ -74,6 +74,8 @@ $effect(() => {
 });
 
 let feedTagsTimeoutId: ReturnType<typeof setTimeout> | null = null;
+let articlesError = $state<string | null>(null);
+let articlesRequestId = 0;
 
 // Track active streaming abort controllers for cleanup
 let activeStreamControllers: Map<string, AbortController> = new Map();
@@ -284,6 +286,9 @@ async function handleRefresh() {
 		selectedTag = null;
 		articles = [];
 		hops = [];
+		articlesRequestId += 1;
+		isLoadingArticles = false;
+		articlesError = null;
 		// Abort all active tag streams and clear cache
 		for (const controller of activeStreamControllers.values()) {
 			controller.abort();
@@ -304,6 +309,7 @@ async function handleTagClick(tag: TagTrailTag) {
 	articles = [];
 	nextCursor = undefined;
 	hasMoreArticles = false;
+	articlesError = null;
 
 	// Add to breadcrumb trail
 	if (hops.length === 0 && currentFeed) {
@@ -320,6 +326,8 @@ async function handleTagClick(tag: TagTrailTag) {
 }
 
 async function loadArticles(tagName: string) {
+	const requestId = ++articlesRequestId;
+	articlesError = null;
 	isLoadingArticles = true;
 	try {
 		// Use tag name for cross-feed discovery via connect-rpc
@@ -329,13 +337,28 @@ async function loadArticles(tagName: string) {
 			undefined,
 			nextCursor ?? undefined,
 		);
+		if (requestId !== articlesRequestId || selectedTag?.name !== tagName) {
+			return;
+		}
 		articles = [...articles, ...response.articles];
 		nextCursor = response.nextCursor ?? undefined;
 		hasMoreArticles = response.hasMore;
 	} catch (error) {
+		if (requestId !== articlesRequestId || selectedTag?.name !== tagName) {
+			return;
+		}
 		console.error("Failed to load articles:", error);
+		articlesError = "Failed to load articles. Please try again.";
 	} finally {
-		isLoadingArticles = false;
+		if (requestId === articlesRequestId) {
+			isLoadingArticles = false;
+		}
+	}
+}
+
+function handleRetryArticles() {
+	if (selectedTag) {
+		void loadArticles(selectedTag.name);
 	}
 }
 
@@ -351,6 +374,9 @@ function handleHopClick(index: number) {
 		selectedTag = null;
 		articles = [];
 		hops = [];
+		articlesRequestId += 1;
+		isLoadingArticles = false;
+		articlesError = null;
 		// Abort all active tag streams and clear cache
 		for (const controller of activeStreamControllers.values()) {
 			controller.abort();
@@ -367,10 +393,15 @@ function handleHopClick(index: number) {
 		if (targetHop.type === "feed") {
 			selectedTag = null;
 			articles = [];
+			articlesRequestId += 1;
+			isLoadingArticles = false;
+			articlesError = null;
 		} else {
 			selectedTag = { id: targetHop.id, name: targetHop.name };
 			articles = [];
 			nextCursor = undefined;
+			hasMoreArticles = false;
+			articlesError = null;
 			// Use tag name for cross-feed article discovery
 			void loadArticles(targetHop.name);
 		}
@@ -481,9 +512,11 @@ function handleBack() {
 				articles={sanitizedArticles}
 				isLoading={isLoadingArticles}
 				hasMore={hasMoreArticles}
+				error={articlesError}
 				selectedTagName={selectedTag.name}
 				onTagClick={handleTagClick}
 				onLoadMore={handleLoadMore}
+				onRetry={handleRetryArticles}
 				{getArticleTags}
 				{loadingArticleTags}
 			/>

@@ -196,10 +196,10 @@ describe("TagTrailScreen article loading", () => {
 		await settle();
 
 		await expect
-			.element(page.getByText("Article From Tag B"))
+			.element(page.getByText("Article From Tag B", { exact: true }))
 			.toBeInTheDocument();
 		await expect
-			.element(page.getByText("Second Article From Tag B"))
+			.element(page.getByText("Second Article From Tag B", { exact: true }))
 			.toBeInTheDocument();
 		await expect
 			.element(page.getByText("Failed to load articles. Please try again."))
