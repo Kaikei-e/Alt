@@ -20,6 +20,7 @@ const DENIED_FOR_ALT_BACKEND = [
 	"FetchArticlesByTag",
 	"ListRecapArticles",
 	"RecordFeedLinkFailure",
+	"ClaimDisabledFeedLinksForRetry",
 	"GetLatestSummaryVersion",
 	"GetTagSetVersionByID",
 	"ListArticlesWithTags",

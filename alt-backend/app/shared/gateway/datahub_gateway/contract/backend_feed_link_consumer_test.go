@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"testing"
+	"time"
 
 	"alt/shared/gateway/datahub_gateway"
 
@@ -498,6 +499,45 @@ func TestResetFeedLinkFailuresContract(t *testing.T) {
 			if err := gw.ResetFeedLinkFailures(context.Background(), testFeedLinkURL); err != nil {
 				return fmt.Errorf("ResetFeedLinkFailures failed: %w", err)
 			}
+			return nil
+		})
+	require.NoError(t, err)
+}
+
+// The interval travels with the request because it is the caller's policy, like disableAfterFailures above.
+func TestClaimDisabledFeedLinksForRetryContract(t *testing.T) {
+	mockProvider := newDataHubPact(t, consumerHarvester)
+
+	err := mockProvider.
+		AddInteraction().
+		Given("alt-data-hub has a disabled feed link due for a retry").
+		UponReceiving("a ClaimDisabledFeedLinksForRetry request from alt-harvester").
+		WithCompleteRequest(consumer.Request{
+			Method:  "POST",
+			Path:    matchers.String("/services.datahub.v1.DataHubService/ClaimDisabledFeedLinksForRetry"),
+			Headers: jsonHeaders(),
+			// protojson renders int64 as a string.
+			Body: map[string]interface{}{"retryAfterSeconds": "86400"},
+		}).
+		WithCompleteResponse(consumer.Response{
+			Status:  200,
+			Headers: jsonHeaders(),
+			Body: matchers.MapMatcher{
+				"feedLinks": matchers.EachLike(map[string]interface{}{
+					"id":  matchers.Regex(testFeedLinkID, uuidLikePattern),
+					"url": matchers.Like(testFeedLinkURL),
+				}, 1),
+			},
+		}).
+		ExecuteTest(t, func(config consumer.MockServerConfig) error {
+			gw := datahub_gateway.NewFeedLinkAvailabilityGateway(newDataHubServiceClient(config), 5)
+			links, err := gw.ClaimDisabledFeedLinksForRetry(context.Background(), 24*time.Hour)
+			if err != nil {
+				return fmt.Errorf("ClaimDisabledFeedLinksForRetry failed: %w", err)
+			}
+			require.Len(t, links, 1)
+			assert.Equal(t, testFeedLinkURL, links[0].URL)
+			assert.Equal(t, testFeedLinkID, links[0].ID.String())
 			return nil
 		})
 	require.NoError(t, err)

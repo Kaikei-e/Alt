@@ -84,6 +84,9 @@ type fakeFeedLinkAvailabilityPort struct {
 	gotURL       string
 	gotReason    string
 	gotThreshold int
+
+	dueForRetry   []domain.FeedLink
+	gotRetryAfter time.Duration
 }
 
 func (f *fakeFeedLinkAvailabilityPort) RecordFailure(_ context.Context, feedURL, reason string, disableAfter int) (*domain.FeedLinkAvailability, bool, error) {
@@ -94,6 +97,11 @@ func (f *fakeFeedLinkAvailabilityPort) RecordFailure(_ context.Context, feedURL,
 func (f *fakeFeedLinkAvailabilityPort) ResetFailures(_ context.Context, feedURL string) error {
 	f.gotURL = feedURL
 	return f.err
+}
+
+func (f *fakeFeedLinkAvailabilityPort) ClaimDisabledForRetry(_ context.Context, retryAfter time.Duration) ([]domain.FeedLink, error) {
+	f.gotRetryAfter = retryAfter
+	return f.dueForRetry, f.err
 }
 
 type fakeFeedPort struct {
@@ -326,6 +334,37 @@ func TestRecordFeedLinkFailureRequiresAFeedURL(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+}
+
+func TestClaimDisabledFeedLinksForRetryReturnsTheDueLinks(t *testing.T) {
+	linkID := uuid.MustParse(testRegisteredFeedLinkID)
+	h, f := newFeedHandler(feedFakes{availability: &fakeFeedLinkAvailabilityPort{
+		dueForRetry: []domain.FeedLink{{ID: linkID, URL: "https://back.example.com/feed.xml"}},
+	}})
+
+	resp, err := h.ClaimDisabledFeedLinksForRetry(context.Background(), connect.NewRequest(&datahubv1.ClaimDisabledFeedLinksForRetryRequest{
+		RetryAfterSeconds: 86400,
+	}))
+
+	require.NoError(t, err)
+	assert.Equal(t, 24*time.Hour, f.availability.gotRetryAfter)
+	require.Len(t, resp.Msg.GetFeedLinks(), 1)
+	assert.Equal(t, linkID.String(), resp.Msg.GetFeedLinks()[0].GetId())
+	assert.Equal(t, "https://back.example.com/feed.xml", resp.Msg.GetFeedLinks()[0].GetUrl())
+}
+
+// Without an interval every call would hand out every disabled link.
+func TestClaimDisabledFeedLinksForRetryRequiresAPositiveInterval(t *testing.T) {
+	for _, seconds := range []int64{0, -1} {
+		h, f := newFeedHandler(feedFakes{})
+
+		_, err := h.ClaimDisabledFeedLinksForRetry(context.Background(), connect.NewRequest(&datahubv1.ClaimDisabledFeedLinksForRetryRequest{
+			RetryAfterSeconds: seconds,
+		}))
+
+		assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+		assert.Zero(t, f.availability.gotRetryAfter)
+	}
 }
 
 // ---------------------------------------------------------------------------

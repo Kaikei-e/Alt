@@ -58,6 +58,7 @@ func TestVerifyAltHarvesterDataHubContract(t *testing.T) {
 			"alt-data-hub has pollable feed links",
 			"alt-data-hub has a feed link with failures below the threshold",
 			"alt-data-hub has a feed link at the failure threshold",
+			"alt-data-hub has a disabled feed link due for a retry",
 			"alt-data-hub accepts feed registrations",
 
 			// The daily-entrance digest the today-entrance job enqueues.

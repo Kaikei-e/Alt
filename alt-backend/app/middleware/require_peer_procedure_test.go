@@ -372,6 +372,7 @@ func TestRequirePeerProcedure_ExactPeerAllowlist(t *testing.T) {
 				"UpsertPushSubscription",
 			},
 			denied: []string{
+				"ClaimDisabledFeedLinksForRetry",
 				"ClaimNotificationBatch",
 				"ClaimOutboxBatch",
 				"PruneOutboxEvents",
@@ -389,6 +390,7 @@ func TestRequirePeerProcedure_ExactPeerAllowlist(t *testing.T) {
 		},
 		"alt-harvester": {
 			allowed: []string{
+				"ClaimDisabledFeedLinksForRetry",
 				"ClaimOutboxBatch",
 				"EnqueueNotification",
 				"EvictExpiredImageProxyCache",

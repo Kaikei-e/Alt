@@ -68,6 +68,7 @@ const REQUIRED_FIELD_CASES: ReadonlyArray<{
 	{ procedure: "ListArticlesCursor", peer: "alt-backend", request: {}, field: "user_id" },
 	// wave3_batch3_handler.go
 	{ procedure: "RecordFeedLinkFailure", peer: "alt-harvester", request: {}, field: "feed_url" },
+	{ procedure: "ClaimDisabledFeedLinksForRetry", peer: "alt-harvester", request: {}, field: "retry_after_seconds" },
 	{ procedure: "ListFeedsCursor", peer: "alt-backend", request: { userId: uuid() }, field: "scope" },
 	// wave3_batch4_handler.go
 	{ procedure: "GetReadFeedIDs", peer: "alt-backend", request: {}, field: "user_id" },
