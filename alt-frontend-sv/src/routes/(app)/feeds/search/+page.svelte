@@ -65,7 +65,7 @@ onMount(() => {
 	requestAnimationFrame(() => {
 		revealed = true;
 	});
-	if (initialQuery) {
+	if (initialQuery && isDesktop()) {
 		void handleSearch();
 	}
 });
