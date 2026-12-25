@@ -21,7 +21,12 @@ import (
 	"knowledge-sovereign/config"
 	sovereignv1 "knowledge-sovereign/gen/proto/services/sovereign/v1"
 	"knowledge-sovereign/gen/proto/services/sovereign/v1/sovereignv1connect"
+	"knowledge-sovereign/handler"
 )
+
+type testSovereignHandler struct {
+	sovereignv1connect.UnimplementedKnowledgeSovereignServiceHandler
+}
 
 func TestNewHTTPServer(t *testing.T) {
 	mux := http.NewServeMux()
@@ -51,10 +56,7 @@ func TestNewHTTPServer(t *testing.T) {
 }
 
 func TestBuildRPCMux_HealthEndpoint(t *testing.T) {
-	cfg := &config.Config{
-		EventToken:       "test-event-token",
-		EventAuthEnabled: false,
-	}
+	cfg := &config.Config{}
 	mux := buildRPCMux(testSovereignHandler{}, cfg)
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/health", nil)
@@ -80,10 +82,20 @@ func (h *recordingAppendHandler) AppendKnowledgeEvent(
 }
 
 func TestBuildRPCMux_RejectsOversizedRequestWithResourceExhausted(t *testing.T) {
-	const token = "test-event-token"
 	cfg := &config.Config{
-		EventToken:       token,
-		EventAuthEnabled: true,
+		AuthPolicy: &config.AuthPolicy{
+			Services: []config.ServicePolicy{
+				{
+					Name: "recap-worker",
+					AllowedMethods: map[string]bool{
+						"/services.sovereign.v1.KnowledgeSovereignService/AppendKnowledgeEvent": true,
+					},
+					AllowedEvents: map[string]bool{
+						"recap.topic_snapshotted.v1": true,
+					},
+				},
+			},
+		},
 	}
 	stub := &recordingAppendHandler{}
 	srv := httptest.NewServer(buildRPCMux(stub, cfg))
@@ -95,7 +107,7 @@ func TestBuildRPCMux_RejectsOversizedRequestWithResourceExhausted(t *testing.T) 
 			Payload: bytes.Repeat([]byte("a"), 2<<20),
 		},
 	})
-	req.Header().Set("Authorization", "Bearer "+token)
+	req.Header().Set(handler.PeerIdentityHeader, "recap-worker")
 
 	_, err := client.AppendKnowledgeEvent(context.Background(), req)
 	require.Error(t, err)
@@ -152,20 +164,6 @@ func TestStartServers_LogsUserTokenVerifierOnce(t *testing.T) {
 }
 
 func TestLogMTLSListenerStatus(t *testing.T) {
-	t.Run("disabled logs mtls_listener_disabled", func(t *testing.T) {
-		var buf bytes.Buffer
-		prev := slog.Default()
-		slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
-		t.Cleanup(func() { slog.SetDefault(prev) })
-
-		logMTLSListenerStatus(&config.Config{MTLSListen: false})
-
-		var rec map[string]any
-		require.NoError(t, json.Unmarshal([]byte(strings.TrimSpace(buf.String())), &rec))
-		assert.Equal(t, "INFO", rec["level"])
-		assert.Equal(t, "mtls_listener_disabled", rec["msg"])
-	})
-
 	t.Run("enabled logs mtls_listener_enabled", func(t *testing.T) {
 		var buf bytes.Buffer
 		prev := slog.Default()
@@ -173,7 +171,6 @@ func TestLogMTLSListenerStatus(t *testing.T) {
 		t.Cleanup(func() { slog.SetDefault(prev) })
 
 		logMTLSListenerStatus(&config.Config{
-			MTLSListen:       true,
 			MTLSAddr:         ":9443",
 			MTLSAllowedPeers: []string{"alt-backend"},
 		})

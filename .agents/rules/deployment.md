@@ -1,3 +1,7 @@
+---
+trigger: always_on
+---
+
 # Deployment and Container Lifecycle Policy
 
 - **Deploy via CI Only**: Production deployments go through the CI pipeline triggered on merge/push to `main` (see `docs/runbooks/deploy.md`, `[[000763]]`). Never deploy directly from the host or recommend manual `docker compose up` / `scripts/deploy.sh` as the standard rollout step (manual local deploy is emergency fallback only).

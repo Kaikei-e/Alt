@@ -154,8 +154,8 @@ recap-subworker は NVIDIA GPU を 1 枚予約する（`count: 1`）。dashboard
 | knowledge-sovereign | Go 1.27.1 | 9510 → 9500, 9511 → 9501 | sovereign.yaml | `/health` (:9501) |
 | knowledge-sovereign-db-migrator | Atlas（`knowledge-sovereign/migrations/`） | - | sovereign.yaml | - |
 
-`:9500` は event-log RPC（`ListKnowledgeEvents` / `AppendKnowledgeEvent`）、
-`:9501` は metrics / health と admin 面（`ADMIN_TOKEN_FILE` で Bearer 認証）。
+Connect-RPC（`ListKnowledgeEvents` / `AppendKnowledgeEvent` 等）は mTLS `:9443` 専用（検証済みクライアント証明書 CN と `EVENT_AUTH_POLICY_FILE` で認可、ホスト非公開）。
+`:9500` は `/health` 専用、`:9501` は metrics / health と admin 面（`ADMIN_TOKEN_FILE` で Bearer 認証）。
 Knowledge Home / Knowledge Trail の projector はこのサービスが持つ
 （`usecase/knowledge_home_projector`, `usecase/knowledge_trail_projector`）。
 
@@ -534,7 +534,7 @@ and nowhere else. `(→ N)` is the in-container port when it differs from the ho
 9301    → search-indexer (Connect-RPC)
 9400    → tag-generator
 9500    → mq-hub
-9510    → knowledge-sovereign (event-log RPC, → 9500)
+9510    → knowledge-sovereign (/health only, → 9500)
 9511    → knowledge-sovereign (metrics/health/admin, → 9501)
 11434   → news-creator (FastAPI priority-queue proxy)
 11435   → news-creator-backend (Ollama runner, ai.yaml)

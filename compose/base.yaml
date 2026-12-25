@@ -29,20 +29,6 @@ secrets:
     file: ../secrets/sovereign_db_password.txt
   sovereign_admin_token:
     file: ../secrets/sovereign_admin_token.txt
-  sovereign_event_token:
-    file: ../secrets/sovereign_event_token.txt
-  sovereign_backend_token:
-    file: ../secrets/sovereign_backend_token.txt
-  sovereign_operator_token:
-    file: ../secrets/sovereign_operator_token.txt
-  sovereign_datahub_token:
-    file: ../secrets/sovereign_datahub_token.txt
-  sovereign_harvester_token:
-    file: ../secrets/sovereign_harvester_token.txt
-  sovereign_rag_token:
-    file: ../secrets/sovereign_rag_token.txt
-  sovereign_recap_token:
-    file: ../secrets/sovereign_recap_token.txt
   # Bearer token alt-backend's operator listener (:9102, KnowledgeHomeAdminService
   # / AdminMonitorService) requires on every RPC. alt-butterfly-facade and altctl
   # are the only intended callers; see config.LoadOperatorAuth in alt-backend/app.

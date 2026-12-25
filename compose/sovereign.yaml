@@ -129,12 +129,8 @@ services:
       # retention exporter, storage stats). Startup fails if this file is
       # missing — running the admin surface open requires ADMIN_AUTH=disabled.
       - ADMIN_TOKEN_FILE=/run/secrets/sovereign_admin_token
-      # deploy order: clients (alt-backend ×3, rag-orchestrator, recap-worker) first with the token, then enable the provider
-      - EVENT_TOKEN_FILE=/run/secrets/sovereign_event_token
-      - EVENT_AUTH=${SOVEREIGN_EVENT_AUTH_MODE:-}
       - EVENT_AUTH_POLICY_FILE=/config/event-auth-policy.json
       - USER_JWT_INTROSPECTION_URL=https://auth-hub:9443/internal/token/introspect
-      - MTLS_LISTEN=true
       - MTLS_PORT=9443
       - MTLS_ALLOWED_PEERS=${KNOWLEDGE_SOVEREIGN_MTLS_ALLOWED_PEERS:-alt-backend,alt-data-hub,alt-harvester,rag-orchestrator,recap-worker}
       - MTLS_CERT_FILE=/certs/svc-cert.pem
@@ -167,10 +163,7 @@ services:
       - KNOWLEDGE_SOVEREIGN_READING_PROJECTOR_BATCH_SIZE=${KNOWLEDGE_SOVEREIGN_READING_PROJECTOR_BATCH_SIZE:-500}
       - KNOWLEDGE_SOVEREIGN_READING_PROJECTOR_MAX_BATCHES_PER_TICK=${KNOWLEDGE_SOVEREIGN_READING_PROJECTOR_MAX_BATCHES_PER_TICK:-40}
     ports:
-      # :9500 serves the event-log RPC (ListKnowledgeEvents /
-      # AppendKnowledgeEvent) with bearer token auth (EVENT_TOKEN_FILE), and :9501 the
-      # admin surface. Both are east-west only; loopback bind keeps altctl
-      # working from this host without publishing them on every NIC.
+      # :9500 is /health only; :9501 is /metrics and /admin/* (loopback-only for altctl).
       - "127.0.0.1:9510:9500"
       - "127.0.0.1:9511:9501"
     volumes:
@@ -201,13 +194,6 @@ services:
     secrets:
       - sovereign_db_password
       - sovereign_admin_token
-      - sovereign_event_token
-      - sovereign_backend_token
-      - sovereign_operator_token
-      - sovereign_datahub_token
-      - sovereign_harvester_token
-      - sovereign_rag_token
-      - sovereign_recap_token
       - pki-agent-knowledge-sovereign-jwk
     depends_on:
       knowledge-sovereign-db:

@@ -1,4 +1,6 @@
 ---
+trigger: model_decision
+description: Table of every repository rule (R-NN) with the script that enforces it, or a mark that a person must judge it. Read it before you add, change or delete a rule in AGENTS.md, CLAUDE.md or .agents/rules, change an alt-harness check or max_judgment_rules, or need to know what enforces a rule.
 max_judgment_rules: 6
 ---
 
@@ -9,6 +11,7 @@ This ledger pairs every operational and engineering rule in `AGENTS.md`, `CLAUDE
 `scripts/altharness/alt-harness selfcheck` (check **H11**) verifies that:
 - Every non-`判断` row references at least one existing repository script/test path, `scripts/altharness/alt-harness <subcommand>`, or `ast-grep:<id>` rule under `scripts/lint/ast-grep/rules/`.
 - Every `C-NN` corpus reference and `ADR-NNNNNN` reference in `由来` exists in the repository.
+- Every `.agents/rules/*.md` file has a `trigger` that `agy` accepts (check **H12**).
 - The number of `判断` rows equals `max_judgment_rules` monotonically: adding new `判断` rules is blocked, and mechanizing a rule requires lowering `max_judgment_rules` in the same commit.
 
 | ID | 規則 | 強制手段 | 由来 |
@@ -60,4 +63,5 @@ This ledger pairs every operational and engineering rule in `AGENTS.md`, `CLAUDE
 | R-45 | Tauto 形式仕様のゼロ公理・ゼロ hole・カナリア監査および生成適合ベクタの手編集・ドリフト防止を強制する | `scripts/lint/tauto.sh`, `scripts/altharness/alt-harness canary`, `scripts/altharness/alt-harness generated` | ADR-001029 |
 | R-46 | 変更された Go / Python / TypeScript・Svelte ファイルの静的リント違反および抑制ラチェット不整合を残したままエージェント作業を終了しない | `scripts/altharness/alt-harness lint-changed`, `scripts/altharness/alt-harness agy-hook` | ADR-001045 / ADR-001046 |
 | R-47 | `alt-frontend-sv` の UI・ルート・E2E 変更は影響する Playwright E2E spec をローカルで実行・合格証明するまでコミットしない | `scripts/altharness/alt-harness frontend-e2e`, `scripts/altharness/alt-harness guard-exec`, `scripts/altharness/alt-harness verify-live` | C-23 / ADR-001058 |
-| R-48 | 記事 outbox から RAG 索引への配送モデル（TLA+）の性質・壊した変種・未修正の指摘を期待どおりに保ち、実コードが同じ手順を踏むことを照合する | `scripts/lint/tla.sh`, `scripts/altharness/alt-harness canary`, `scripts/altharness/alt-harness generated` | ADR-001103 |
+| R-48 | `.agents/rules/*.md` の frontmatter に、`agy` が読み込む有効な `trigger` を書く | `scripts/altharness/alt-harness selfcheck` | ADR-001105 |
+| R-49 | 記事 outbox から RAG 索引への配送モデル（TLA+）の性質・壊した変種・未修正の指摘を期待どおりに保ち、実コードが同じ手順を踏むことを照合する | `scripts/lint/tla.sh`, `scripts/altharness/alt-harness canary`, `scripts/altharness/alt-harness generated` | ADR-001103 |

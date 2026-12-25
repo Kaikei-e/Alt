@@ -141,8 +141,24 @@ func TestLoad_MTLSListenEnabledRequiresCertFiles(t *testing.T) {
 	}
 }
 
-func TestLoad_MTLSListenDisabledSkipsMTLSRequirements(t *testing.T) {
-	t.Run("MTLS_LISTEN=false succeeds without cert or allowlist", func(t *testing.T) {
+func TestLoad_Stage3cMTLSAlwaysRequiredNoOptOut(t *testing.T) {
+	certPath, keyPath, caPath := writeValidMTLSFixtureFiles(t)
+	const peers = "alt-backend,alt-data-hub,alt-harvester,rag-orchestrator,recap-worker"
+
+	t.Run("MTLS_LISTEN=false is rejected even with valid certs and allowlist", func(t *testing.T) {
+		setBaseTestEnv(t)
+		t.Setenv("MTLS_LISTEN", "false")
+		t.Setenv("MTLS_PORT", "9443")
+		t.Setenv("MTLS_CERT_FILE", certPath)
+		t.Setenv("MTLS_KEY_FILE", keyPath)
+		t.Setenv("MTLS_CA_FILE", caPath)
+		t.Setenv("MTLS_ALLOWED_PEERS", peers)
+
+		_, err := Load()
+		require.Error(t, err)
+	})
+
+	t.Run("MTLS_LISTEN=false without certs or allowlist is rejected", func(t *testing.T) {
 		setBaseTestEnv(t)
 		t.Setenv("MTLS_LISTEN", "false")
 		t.Setenv("MTLS_CERT_FILE", "")
@@ -150,24 +166,51 @@ func TestLoad_MTLSListenDisabledSkipsMTLSRequirements(t *testing.T) {
 		t.Setenv("MTLS_CA_FILE", "")
 		t.Setenv("MTLS_ALLOWED_PEERS", "")
 
-		cfg, err := Load()
-		require.NoError(t, err)
-		assert.False(t, cfg.MTLSListen)
-		assert.Nil(t, cfg.MTLSConfig)
+		_, err := Load()
+		require.Error(t, err)
 	})
 
-	for _, invalid := range []string{"", "   ", "disabled", "1", "yes"} {
-		t.Run("MTLS_LISTEN="+invalid+" errors", func(t *testing.T) {
-			setBaseTestEnv(t)
-			t.Setenv("MTLS_LISTEN", invalid)
-			t.Setenv("MTLS_CERT_FILE", "")
-			t.Setenv("MTLS_KEY_FILE", "")
-			t.Setenv("MTLS_CA_FILE", "")
-			t.Setenv("MTLS_ALLOWED_PEERS", "")
+	t.Run("MTLS_LISTEN unset succeeds on default :9443 when certs and allowlist are valid", func(t *testing.T) {
+		setBaseTestEnv(t)
+		t.Setenv("MTLS_LISTEN", "")
+		t.Setenv("MTLS_PORT", "")
+		t.Setenv("MTLS_CERT_FILE", certPath)
+		t.Setenv("MTLS_KEY_FILE", keyPath)
+		t.Setenv("MTLS_CA_FILE", caPath)
+		t.Setenv("MTLS_ALLOWED_PEERS", peers)
 
-			_, err := Load()
-			require.Error(t, err)
-			assert.Contains(t, err.Error(), "MTLS_LISTEN")
-		})
-	}
+		cfg, err := Load()
+		require.NoError(t, err)
+		assert.Equal(t, ":9443", cfg.MTLSAddr)
+		assert.NotNil(t, cfg.MTLSConfig)
+		assert.ElementsMatch(t, []string{"alt-backend", "alt-data-hub", "alt-harvester", "rag-orchestrator", "recap-worker"}, cfg.MTLSAllowedPeers)
+	})
+
+	t.Run("MTLS_LISTEN unset fails fast when MTLS_ALLOWED_PEERS is missing", func(t *testing.T) {
+		setBaseTestEnv(t)
+		t.Setenv("MTLS_LISTEN", "")
+		t.Setenv("MTLS_PORT", "9443")
+		t.Setenv("MTLS_CERT_FILE", certPath)
+		t.Setenv("MTLS_KEY_FILE", keyPath)
+		t.Setenv("MTLS_CA_FILE", caPath)
+		t.Setenv("MTLS_ALLOWED_PEERS", "")
+
+		_, err := Load()
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "MTLS_ALLOWED_PEERS")
+	})
+
+	t.Run("MTLS_LISTEN unset fails fast when cert files are missing", func(t *testing.T) {
+		setBaseTestEnv(t)
+		t.Setenv("MTLS_LISTEN", "")
+		t.Setenv("MTLS_PORT", "9443")
+		t.Setenv("MTLS_CERT_FILE", "")
+		t.Setenv("MTLS_KEY_FILE", keyPath)
+		t.Setenv("MTLS_CA_FILE", caPath)
+		t.Setenv("MTLS_ALLOWED_PEERS", peers)
+
+		_, err := Load()
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "MTLS_CERT_FILE")
+	})
 }

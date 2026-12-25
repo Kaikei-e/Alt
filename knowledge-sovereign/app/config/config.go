@@ -37,21 +37,8 @@ type Config struct {
 	// open" are never indistinguishable (Rule 8).
 	AdminAuthEnabled bool
 
-	// EventToken is required as a Bearer token on the :9500 Connect-RPC listener
-	// (services.sovereign.v1). It is only empty when EventAuthEnabled is false,
-	// which requires EVENT_AUTH=disabled to be set explicitly: an unset token
-	// is a startup failure, not an open door (Rule 9).
-	EventToken string
-	// EventAuthEnabled reports whether the Bearer gate is active on :9500. main.go
-	// logs it loudly at startup so "forgot to set it" and "intentionally
-	// open" are never indistinguishable (Rule 8).
-	EventAuthEnabled bool
-
-	// AuthPolicy holds the per-service capability policy.
-	AuthPolicy *AuthPolicy
-	// UserJWTVerifier verifies caller delegation tokens (X-Alt-Backend-Token).
-	UserJWTVerifier TokenVerifier
-	// UserTokenVerifierMode records the active verifier selection (introspection, local, or none).
+	AuthPolicy            *AuthPolicy
+	UserJWTVerifier       TokenVerifier
 	UserTokenVerifierMode string
 
 	// Snapshot / retention filesystem paths and build identity.
@@ -71,8 +58,6 @@ type Config struct {
 	ReadingProjectorBatchSize    int
 	ReadingProjectorMaxBatches   int
 
-	// Inbound Connect-RPC mTLS listener settings.
-	MTLSListen       bool
 	MTLSAddr         string
 	MTLSCertFile     string
 	MTLSKeyFile      string
@@ -139,27 +124,6 @@ func Load() (*Config, error) {
 		authPolicy = pol
 	}
 
-	var eventToken string
-	var eventAuthEnabled bool
-	if os.Getenv("EVENT_AUTH") == "disabled" {
-		if !allowDisabledAuth(appEnv, appEnvExplicit) {
-			return nil, fmt.Errorf("EVENT_AUTH=disabled requires APP_ENV to be explicitly set to development, test, or staging")
-		}
-		slog.Warn("EVENT_AUTH is disabled; event-log RPC listener is unauthenticated", "app_env", appEnv)
-		eventAuthEnabled = false
-	} else if authPolicy != nil {
-		// When policy is enabled, legacy shared-token escape is strictly disabled.
-		eventAuthEnabled = true
-		eventToken = ""
-	} else {
-		tok, enabled, err := loadEventAuth()
-		if err != nil {
-			return nil, err
-		}
-		eventToken = tok
-		eventAuthEnabled = enabled
-	}
-
 	verifyKeyFile := strings.TrimSpace(os.Getenv("BACKEND_TOKEN_VERIFY_KEY_FILE"))
 	introspectionURL := strings.TrimSpace(os.Getenv("USER_JWT_INTROSPECTION_URL"))
 
@@ -183,7 +147,7 @@ func Load() (*Config, error) {
 		userVerifier = uv
 		verifierMode = UserTokenVerifierModeIntrospection
 	default:
-		if eventAuthEnabled && authPolicy.RequiresUserToken() {
+		if authPolicy.RequiresUserToken() {
 			return nil, fmt.Errorf("auth policy requires user-token verification: set BACKEND_TOKEN_VERIFY_KEY_FILE or USER_JWT_INTROSPECTION_URL")
 		}
 	}
@@ -200,8 +164,6 @@ func Load() (*Config, error) {
 		MetricsAddr:                  metricsAddr,
 		AdminToken:                   adminToken,
 		AdminAuthEnabled:             adminAuthEnabled,
-		EventToken:                   eventToken,
-		EventAuthEnabled:             eventAuthEnabled,
 		AuthPolicy:                   authPolicy,
 		UserJWTVerifier:              userVerifier,
 		UserTokenVerifierMode:        verifierMode,
@@ -218,7 +180,6 @@ func Load() (*Config, error) {
 		HomeProjectorMaxBatches:      parseIntEnv("KNOWLEDGE_SOVEREIGN_HOME_PROJECTOR_MAX_BATCHES_PER_TICK", 40),
 		ReadingProjectorBatchSize:    parseIntEnv("KNOWLEDGE_SOVEREIGN_READING_PROJECTOR_BATCH_SIZE", 500),
 		ReadingProjectorMaxBatches:   parseIntEnv("KNOWLEDGE_SOVEREIGN_READING_PROJECTOR_MAX_BATCHES_PER_TICK", 40),
-		MTLSListen:                   mtlsCfg.listen,
 		MTLSAddr:                     mtlsCfg.addr,
 		MTLSCertFile:                 mtlsCfg.certFile,
 		MTLSKeyFile:                  mtlsCfg.keyFile,
@@ -246,13 +207,7 @@ func allowDisabledAuth(appEnv string, appEnvExplicit bool) bool {
 	return appEnvExplicit && (appEnv == "development" || appEnv == "test" || appEnv == "staging")
 }
 
-// minAdminTokenLen keeps the Bearer token out of guessable range; the admin
-// surface exports partitions and writes snapshots to a host bind mount.
 const minAdminTokenLen = 24
-
-// minEventTokenLen enforces the same entropy requirement on the event-log
-// listener, which accepts durable state mutations.
-const minEventTokenLen = 24
 
 // loadAdminAuth resolves the admin Bearer token from ADMIN_TOKEN_FILE (docker
 // secret) or ADMIN_TOKEN. Absence is a startup failure: the only way to run
@@ -287,33 +242,6 @@ func loadAdminAuth(appEnv string, appEnvExplicit bool) (string, bool, error) {
 
 	return "", false, fmt.Errorf(
 		"ADMIN_TOKEN or ADMIN_TOKEN_FILE is required; set ADMIN_AUTH=disabled to run the /admin/* endpoints without authentication")
-}
-
-// loadEventAuth resolves the event-log Bearer token from EVENT_TOKEN_FILE
-// (docker secret) or EVENT_TOKEN. Absence is a startup failure: the only way to run
-// without the gate is EVENT_AUTH=disabled, spelled out by an operator in Load.
-func loadEventAuth() (string, bool, error) {
-	if path := os.Getenv("EVENT_TOKEN_FILE"); path != "" {
-		data, err := readSecretFile(path)
-		if err != nil {
-			return "", false, fmt.Errorf("read EVENT_TOKEN_FILE: %w", err)
-		}
-		token := strings.TrimSpace(string(data))
-		if len(token) < minEventTokenLen {
-			return "", false, fmt.Errorf("event token from EVENT_TOKEN_FILE must be at least %d characters", minEventTokenLen)
-		}
-		return token, true, nil
-	}
-
-	if token := strings.TrimSpace(os.Getenv("EVENT_TOKEN")); token != "" {
-		if len(token) < minEventTokenLen {
-			return "", false, fmt.Errorf("EVENT_TOKEN must be at least %d characters", minEventTokenLen)
-		}
-		return token, true, nil
-	}
-
-	return "", false, fmt.Errorf(
-		"EVENT_TOKEN or EVENT_TOKEN_FILE is required; set EVENT_AUTH=disabled to run the event-log RPC listener without authentication")
 }
 
 // parseDurationEnv reads a duration from env, falling back to the supplied
@@ -374,7 +302,6 @@ func readSecretFile(filePath string) (data []byte, err error) {
 }
 
 type mtlsConfig struct {
-	listen       bool
 	addr         string
 	certFile     string
 	keyFile      string
@@ -385,16 +312,8 @@ type mtlsConfig struct {
 
 func loadMTLSConfig() (mtlsConfig, error) {
 	rawListen := strings.TrimSpace(os.Getenv("MTLS_LISTEN"))
-	if rawListen == "" {
-		return mtlsConfig{}, fmt.Errorf("MTLS_LISTEN is required: set MTLS_LISTEN=true or MTLS_LISTEN=false")
-	}
-
-	switch strings.ToLower(rawListen) {
-	case "false":
-		return mtlsConfig{listen: false}, nil
-	case "true":
-	default:
-		return mtlsConfig{}, fmt.Errorf("invalid MTLS_LISTEN %q: must be true or false", rawListen)
+	if rawListen != "" && !strings.EqualFold(rawListen, "true") {
+		return mtlsConfig{}, fmt.Errorf("MTLS_LISTEN=%q is not allowed: mTLS is mandatory", rawListen)
 	}
 
 	mtlsPort := strings.TrimSpace(os.Getenv("MTLS_PORT"))
@@ -408,20 +327,20 @@ func loadMTLSConfig() (mtlsConfig, error) {
 
 	certFile := strings.TrimSpace(os.Getenv("MTLS_CERT_FILE"))
 	if certFile == "" {
-		return mtlsConfig{}, fmt.Errorf("MTLS_CERT_FILE is required when MTLS_LISTEN=true")
+		return mtlsConfig{}, fmt.Errorf("MTLS_CERT_FILE is required")
 	}
 	keyFile := strings.TrimSpace(os.Getenv("MTLS_KEY_FILE"))
 	if keyFile == "" {
-		return mtlsConfig{}, fmt.Errorf("MTLS_KEY_FILE is required when MTLS_LISTEN=true")
+		return mtlsConfig{}, fmt.Errorf("MTLS_KEY_FILE is required")
 	}
 	caFile := strings.TrimSpace(os.Getenv("MTLS_CA_FILE"))
 	if caFile == "" {
-		return mtlsConfig{}, fmt.Errorf("MTLS_CA_FILE is required when MTLS_LISTEN=true")
+		return mtlsConfig{}, fmt.Errorf("MTLS_CA_FILE is required")
 	}
 
 	allowedPeers := parseAllowedPeers(os.Getenv("MTLS_ALLOWED_PEERS"))
 	if len(allowedPeers) == 0 {
-		return mtlsConfig{}, fmt.Errorf("MTLS_ALLOWED_PEERS is required when MTLS_LISTEN=true")
+		return mtlsConfig{}, fmt.Errorf("MTLS_ALLOWED_PEERS is required")
 	}
 
 	tlsCfg, err := tlsutil.LoadServerConfig(
@@ -436,7 +355,6 @@ func loadMTLSConfig() (mtlsConfig, error) {
 	}
 
 	return mtlsConfig{
-		listen:       true,
 		addr:         ":" + mtlsPort,
 		certFile:     certFile,
 		keyFile:      keyFile,

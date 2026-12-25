@@ -2861,6 +2861,37 @@ def _check_provisioning_and_ci_gates() -> None:
     )
 
 
+def run_sovereign_stage3c_retired_env_checks(overrides: types.ModuleType, rules: object) -> None:
+    sys.stdout.write("12. Sovereign Stage 3c Retired Env Keys (ADR-001089)\n")
+    stage3c_keys = {
+        "EVENT_AUTH",
+        "EVENT_TOKEN",
+        "EVENT_TOKEN_FILE",
+        "SOVEREIGN_EVENT_AUTH_MODE",
+    }
+    retired = set(rules.retired_keys())
+    missing = sorted(stage3c_keys - retired)
+    check(
+        "deploy/host-prereqs.yaml retired_env lists Stage 3c sovereign provider Bearer keys",
+        not missing,
+        f"missing={missing!r}",
+    )
+
+    findings = overrides.evaluate(dict.fromkeys(stage3c_keys, "legacy"), rules)
+    warned_keys = {f.key for f in findings if f.severity == "warning"}
+    check(
+        "scripts/check-env-overrides.py flags every Stage 3c retired sovereign key as warning",
+        stage3c_keys <= warned_keys,
+        f"missing={sorted(stage3c_keys - warned_keys)!r}",
+    )
+
+    env_template_text = (ROOT / ".env.template").read_text(encoding="utf-8")
+    check(
+        ".env.template no longer documents SOVEREIGN_EVENT_AUTH_MODE",
+        "SOVEREIGN_EVENT_AUTH_MODE" not in env_template_text,
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Portable kisage/LKAL acceptance suite (pass --audit-host-config to inspect live host .claude/settings.json and .mcp.json)"
@@ -2909,6 +2940,7 @@ def main(argv: list[str] | None = None) -> int:
     run_compose_lockstep_and_preflight_checks(kisage_env)
     run_mtls_policy_and_llm_budgets_checks(kisage_env, overrides, kisage_bin)
     run_quickstart_override_and_host_paths_checks(kisage_env, kisage_bin)
+    run_sovereign_stage3c_retired_env_checks(overrides, rules)
 
     sys.stdout.write(f"\n{RESULTS.passed} passed, {RESULTS.failed} failed\n")
     return 1 if RESULTS.failed else 0

@@ -12,12 +12,11 @@
 import { requiredEnv, runId } from "../../_shared/env.js";
 
 export const env = {
-	/**
-	 * Connect-RPC JSON listener (`LISTEN_ADDR`, :9500 in staging). Also serves
-	 * a bare `/health` — main.go registers `handler.HealthHandler` on both
-	 * muxes, and this is the one the *service* considers its front door.
-	 */
+	/** Mutual-TLS Connect-RPC listener (`MTLS_PORT`, :9443 in staging); also serves `/health`. */
 	baseURL: requiredEnv("BASE_URL"),
+
+	/** Plaintext health-only listener (`LISTEN_ADDR`, :9500 in staging). */
+	plaintextURL: requiredEnv("PLAINTEXT_URL"),
 
 	/**
 	 * Operator listener (`METRICS_ADDR`, :9501 in staging).
@@ -29,11 +28,16 @@ export const env = {
 	 */
 	metricsURL: requiredEnv("METRICS_URL"),
 
+	clientCert: requiredEnv("TLS_CLIENT_CERT_FILE"),
+	clientKey: requiredEnv("TLS_CLIENT_KEY_FILE"),
+	deniedCert: requiredEnv("TLS_DENIED_CERT_FILE"),
+	deniedKey: requiredEnv("TLS_DENIED_KEY_FILE"),
+
 	/** Unique per dispatch. Embedded in every dedupe_key this suite writes. */
 	runId: runId(),
 } as const;
 
-/** The one Connect service this binary mounts (main.go: `mainMux.Handle`). */
+/** The one Connect service this binary mounts (main_server.go: `rpcMux.Handle`). */
 export const SOVEREIGN_SERVICE = "services.sovereign.v1.KnowledgeSovereignService";
 
 /** Fully-qualified unary path for a method on that service. */
@@ -45,7 +49,7 @@ export function procedure(method: string): string {
  * Every `/admin/*` route `metricsMux` registers, with its declared verb.
  *
  * Kept as one table because three specs need it for three different reasons:
- * the topology spec proves none of it leaks onto :9500, the method spec proves
+ * the topology spec proves none of it leaks onto :9443 or :9500, the method spec proves
  * Go 1.22's method-aware ServeMux answers 405 rather than 404 on the wrong
  * verb, and the admin specs call it. A route added to
  * handler/{snapshot,retention,storage}_handler.go and not added here is a

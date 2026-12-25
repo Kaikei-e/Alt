@@ -145,12 +145,10 @@ func TestLoadLocalUserJWTVerifier(t *testing.T) {
 
 func TestLoad_VerifyKeyStartupBehaviour(t *testing.T) {
 	t.Run("missing verify key file fails startup when policy auth requires verifier without remote mTLS", func(t *testing.T) {
-		tok := writeTempTokenFile(t, "tok", "service-token-that-is-long-enough-12345")
 		policyJSON := `{
 			"version": 1,
 			"services": [{
 				"name": "alt-backend",
-				"token_file": "` + tok + `",
 				"allowed_methods": ["/services.sovereign.v1.KnowledgeSovereignService/GetTrailFootprints"],
 				"require_user_token": true
 			}]
@@ -160,7 +158,6 @@ func TestLoad_VerifyKeyStartupBehaviour(t *testing.T) {
 		t.Setenv("APP_ENV", "test")
 		t.Setenv("DATABASE_URL", "postgres://test:test@localhost:5432/test")
 		t.Setenv("ADMIN_AUTH", "disabled")
-		t.Setenv("EVENT_AUTH", "")
 		t.Setenv("EVENT_AUTH_POLICY_FILE", policyFile)
 		t.Setenv("USER_JWT_INTROSPECTION_URL", "")
 		t.Setenv("MTLS_CERT_FILE", "")
@@ -174,12 +171,10 @@ func TestLoad_VerifyKeyStartupBehaviour(t *testing.T) {
 	})
 
 	t.Run("unset verify key file fails startup when policy auth is enabled without remote introspection", func(t *testing.T) {
-		tok := writeTempTokenFile(t, "tok", "service-token-that-is-long-enough-12345")
 		policyJSON := `{
 			"version": 1,
 			"services": [{
 				"name": "alt-backend",
-				"token_file": "` + tok + `",
 				"allowed_methods": ["/services.sovereign.v1.KnowledgeSovereignService/GetTrailFootprints"],
 				"require_user_token": true
 			}]
@@ -189,7 +184,6 @@ func TestLoad_VerifyKeyStartupBehaviour(t *testing.T) {
 		t.Setenv("APP_ENV", "test")
 		t.Setenv("DATABASE_URL", "postgres://test:test@localhost:5432/test")
 		t.Setenv("ADMIN_AUTH", "disabled")
-		t.Setenv("EVENT_AUTH", "")
 		t.Setenv("EVENT_AUTH_POLICY_FILE", policyFile)
 		t.Setenv("USER_JWT_INTROSPECTION_URL", "")
 		t.Setenv("MTLS_CERT_FILE", "")
@@ -204,14 +198,13 @@ func TestLoad_VerifyKeyStartupBehaviour(t *testing.T) {
 	})
 
 	t.Run("loads local Ed25519 verifier when BACKEND_TOKEN_VERIFY_KEY_FILE is configured", func(t *testing.T) {
+		setValidMTLSEnv(t)
 		pub, _, spkiPEM := generateTestEd25519KeyPair(t)
 		keyPath := writeTestVerifyKeyFile(t, spkiPEM)
-		tok := writeTempTokenFile(t, "tok", "service-token-that-is-long-enough-12345")
 		policyJSON := `{
 			"version": 1,
 			"services": [{
 				"name": "alt-backend",
-				"token_file": "` + tok + `",
 				"allowed_methods": ["/services.sovereign.v1.KnowledgeSovereignService/GetTrailFootprints"],
 				"require_user_token": true
 			}]
@@ -221,11 +214,9 @@ func TestLoad_VerifyKeyStartupBehaviour(t *testing.T) {
 		t.Setenv("APP_ENV", "test")
 		t.Setenv("DATABASE_URL", "postgres://test:test@localhost:5432/test")
 		t.Setenv("ADMIN_AUTH", "disabled")
-		t.Setenv("EVENT_AUTH", "")
 		t.Setenv("EVENT_AUTH_POLICY_FILE", policyFile)
 		t.Setenv("USER_JWT_INTROSPECTION_URL", "")
 		t.Setenv("BACKEND_TOKEN_VERIFY_KEY_FILE", keyPath)
-		t.Setenv("MTLS_LISTEN", "false")
 
 		cfg, err := Load()
 		require.NoError(t, err)
@@ -245,7 +236,8 @@ func TestLoad_UserTokenVerifierSelection(t *testing.T) {
 		t.Setenv("APP_ENV", "test")
 		t.Setenv("DATABASE_URL", "postgres://test:test@localhost:5432/test")
 		t.Setenv("ADMIN_AUTH", "disabled")
-		t.Setenv("EVENT_AUTH", "disabled")
+		t.Setenv("EVENT_AUTH_POLICY_FILE", "")
+		t.Setenv("SOVEREIGN_AUTH_POLICY_FILE", "")
 		t.Setenv("BACKEND_TOKEN_VERIFY_KEY_FILE", "  "+keyPath+"  ")
 		t.Setenv("USER_JWT_INTROSPECTION_URL", "  https://auth-hub:9443/internal/token/introspect  ")
 
@@ -256,16 +248,17 @@ func TestLoad_UserTokenVerifierSelection(t *testing.T) {
 	})
 
 	t.Run("key file only selects local mode", func(t *testing.T) {
+		setValidMTLSEnv(t)
 		_, _, spkiPEM := generateTestEd25519KeyPair(t)
 		keyPath := writeTestVerifyKeyFile(t, spkiPEM)
 
 		t.Setenv("APP_ENV", "test")
 		t.Setenv("DATABASE_URL", "postgres://test:test@localhost:5432/test")
 		t.Setenv("ADMIN_AUTH", "disabled")
-		t.Setenv("EVENT_AUTH", "disabled")
+		t.Setenv("EVENT_AUTH_POLICY_FILE", "")
+		t.Setenv("SOVEREIGN_AUTH_POLICY_FILE", "")
 		t.Setenv("BACKEND_TOKEN_VERIFY_KEY_FILE", keyPath)
 		t.Setenv("USER_JWT_INTROSPECTION_URL", "   ")
-		t.Setenv("MTLS_LISTEN", "false")
 
 		cfg, err := Load()
 		require.NoError(t, err)
@@ -279,10 +272,12 @@ func TestLoad_UserTokenVerifierSelection(t *testing.T) {
 		t.Setenv("APP_ENV", "test")
 		t.Setenv("DATABASE_URL", "postgres://test:test@localhost:5432/test")
 		t.Setenv("ADMIN_AUTH", "disabled")
-		t.Setenv("EVENT_AUTH", "disabled")
+		t.Setenv("EVENT_AUTH_POLICY_FILE", "")
+		t.Setenv("SOVEREIGN_AUTH_POLICY_FILE", "")
 		t.Setenv("BACKEND_TOKEN_VERIFY_KEY_FILE", "   ")
 		t.Setenv("USER_JWT_INTROSPECTION_URL", "https://auth-hub:9443/internal/token/introspect")
-		t.Setenv("MTLS_LISTEN", "false")
+		t.Setenv("MTLS_LISTEN", "")
+		t.Setenv("MTLS_ALLOWED_PEERS", "alt-backend")
 
 		cfg, err := Load()
 		require.NoError(t, err)
@@ -292,12 +287,10 @@ func TestLoad_UserTokenVerifierSelection(t *testing.T) {
 
 	t.Run("neither set with policy requiring user tokens returns error naming both", func(t *testing.T) {
 		setupTempMTLSCerts(t)
-		tok := writeTempTokenFile(t, "tok", "service-token-that-is-long-enough-12345")
 		policyJSON := `{
 			"version": 1,
 			"services": [{
 				"name": "alt-backend",
-				"token_file": "` + tok + `",
 				"allowed_methods": ["/services.sovereign.v1.KnowledgeSovereignService/GetTrailFootprints"],
 				"require_user_token": true
 			}]
@@ -307,7 +300,6 @@ func TestLoad_UserTokenVerifierSelection(t *testing.T) {
 		t.Setenv("APP_ENV", "test")
 		t.Setenv("DATABASE_URL", "postgres://test:test@localhost:5432/test")
 		t.Setenv("ADMIN_AUTH", "disabled")
-		t.Setenv("EVENT_AUTH", "")
 		t.Setenv("EVENT_AUTH_POLICY_FILE", policyFile)
 		t.Setenv("BACKEND_TOKEN_VERIFY_KEY_FILE", "")
 		t.Setenv("USER_JWT_INTROSPECTION_URL", "")
@@ -324,10 +316,12 @@ func TestLoad_UserTokenVerifierSelection(t *testing.T) {
 		t.Setenv("APP_ENV", "test")
 		t.Setenv("DATABASE_URL", "postgres://test:test@localhost:5432/test")
 		t.Setenv("ADMIN_AUTH", "disabled")
-		t.Setenv("EVENT_AUTH", "disabled")
+		t.Setenv("EVENT_AUTH_POLICY_FILE", "")
+		t.Setenv("SOVEREIGN_AUTH_POLICY_FILE", "")
 		t.Setenv("BACKEND_TOKEN_VERIFY_KEY_FILE", "")
 		t.Setenv("USER_JWT_INTROSPECTION_URL", "")
-		t.Setenv("MTLS_LISTEN", "false")
+		t.Setenv("MTLS_LISTEN", "")
+		t.Setenv("MTLS_ALLOWED_PEERS", "alt-backend")
 
 		cfg, err := Load()
 		require.NoError(t, err)

@@ -24,6 +24,7 @@ const (
 	eventTimeGoRel   = "scripts/altharness/internal/guards/eventtime.go"
 	failurePatterns  = ".claude/skills/failure-pattern-review/references/patterns.md"
 	failureSkill     = ".claude/skills/failure-pattern-review/SKILL.md"
+	agyRulesRel      = ".agents/rules"
 	ruleLedgerRel    = ".agents/rules/rule-ledger.md"
 	ratchetRel       = "scripts/lint/ratchet/suppressions.toml"
 	astGrepRulesRel  = "scripts/lint/ast-grep/rules"
@@ -99,6 +100,8 @@ var (
 	altHarnessCmdRE       = regexp.MustCompile(`(?:^|[\s` + "`" + `'"(\[])(?:\./)?scripts/altharness/alt-harness(?:[\s"']+([A-Za-z0-9_-]+))?`)
 	agyDecisionContinueRE = regexp.MustCompile(`"decision"\s*:\s*"continue"`)
 	ledgerHeaders         = []string{"ID", "規則", "強制手段", "由来"}
+	agyRuleFieldRE        = regexp.MustCompile(`^([A-Za-z_]+)\s*:\s*(.*)$`)
+	agyTriggerRequires    = map[string]string{"always_on": "", "manual": "", "model_decision": "description", "glob": "globs"}
 )
 
 // Finding is one self-check failure.
@@ -233,6 +236,7 @@ func runSelfcheck(ctx context.Context, root string) ([]Finding, map[string]any) 
 	checkDocSizes(root, &findings)
 	checkFailurePatterns(root, &findings)
 	checkRuleLedger(root, &findings)
+	checkAgyRules(root, &findings)
 	meta := map[string]any{
 		"claude_present": claudePresent,
 		"codex_hooks":    codexHooks,
@@ -1260,6 +1264,54 @@ func routingRows(skillPath string, findings *[]Finding) []string {
 		return nil
 	}
 	return data
+}
+
+func checkAgyRules(root string, findings *[]Finding) {
+	entries, err := os.ReadDir(filepath.Join(root, agyRulesRel))
+	if err != nil {
+		*findings = append(*findings, Finding{"H12", agyRulesRel, fmt.Sprintf("cannot read %s: %v", agyRulesRel, err)})
+		return
+	}
+	for _, entry := range entries {
+		if !strings.HasSuffix(entry.Name(), ".md") {
+			continue
+		}
+		rel := agyRulesRel + "/" + entry.Name()
+		raw, err := os.ReadFile(filepath.Join(root, rel))
+		if err != nil {
+			*findings = append(*findings, Finding{"H12", rel, fmt.Sprintf("cannot read %s: %v", rel, err)})
+			continue
+		}
+		if problem := agyRuleProblem(string(raw)); problem != "" {
+			*findings = append(*findings, Finding{"H12", rel, problem + ", so agy ignores this rule; use trigger always_on, model_decision (with description), glob (with globs) or manual"})
+		}
+	}
+}
+
+func agyRuleProblem(text string) string {
+	header, isOpen := strings.CutPrefix(strings.ReplaceAll(text, "\r\n", "\n"), "---\n")
+	header, _, isClosed := strings.Cut(header+"\n", "\n---\n")
+	if !isOpen || !isClosed {
+		return "has no frontmatter"
+	}
+	fields := map[string]string{}
+	for _, line := range strings.Split(header, "\n") {
+		if m := agyRuleFieldRE.FindStringSubmatch(line); m != nil {
+			fields[m[1]] = stripYAMLQuotes(m[2])
+		}
+	}
+	trigger := fields["trigger"]
+	if trigger == "" {
+		return "has no `trigger` in its frontmatter"
+	}
+	required, known := agyTriggerRequires[trigger]
+	if !known {
+		return fmt.Sprintf("has unknown trigger `%s`", trigger)
+	}
+	if required != "" && fields[required] == "" {
+		return fmt.Sprintf("uses trigger `%s` without a `%s`", trigger, required)
+	}
+	return ""
 }
 
 func checkRuleLedger(root string, findings *[]Finding) {

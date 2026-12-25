@@ -201,6 +201,18 @@ check(
     pairs(checker.evaluate({"RERANK_URL": ""}, rules))
     == {("warning", "RERANK_URL", "rag-orchestrator-pinned-upstreams")},
 )
+sovereign_3c_retired = {
+    "EVENT_AUTH",
+    "EVENT_TOKEN",
+    "EVENT_TOKEN_FILE",
+    "SOVEREIGN_EVENT_AUTH_MODE",
+}
+sovereign_3c_findings = checker.evaluate(dict.fromkeys(sovereign_3c_retired, ""), rules)
+check(
+    "Stage 3c retired sovereign provider keys are flagged as warnings even when empty",
+    {f.key for f in sovereign_3c_findings if f.severity == "warning"} == sovereign_3c_retired,
+    repr(sovereign_3c_findings),
+)
 check(
     "an https-only upstream without a scheme is dead",
     pairs(checker.evaluate({"ACOLYTE_SEARCH_URL": "search-indexer:9443"}, rules))
