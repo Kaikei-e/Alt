@@ -3,6 +3,7 @@ package fetch_feed_gateway
 import (
 	"alt/domain"
 	"alt/orchestrator/driver/models"
+	"alt/orchestrator/port/fetch_feed_port"
 	"alt/utils/logger"
 	"context"
 	"errors"
@@ -11,6 +12,8 @@ import (
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel"
 )
+
+var _ fetch_feed_port.FeedCursorWithIDPort = (*FetchFeedsGateway)(nil)
 
 // FeedListStore is the set of feed reads this gateway renders (ADR-000954
 // Wave 3 batch 3, capability catalog §2.H).
