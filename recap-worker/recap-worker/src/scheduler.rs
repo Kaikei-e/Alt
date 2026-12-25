@@ -1,6 +1,8 @@
 pub(crate) mod cadence;
 pub mod daemon;
 pub(crate) mod jobs;
+#[cfg(test)]
+mod retention_tests;
 
 /// Self-check type alias so the `spawn_jst_batch_daemon` signature-drift
 /// guard below stays readable under `clippy::type_complexity`.

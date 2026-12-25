@@ -805,7 +805,7 @@ async fn boot_time_resumable_target(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     /// RED→GREEN regression (rule 8): when there is no `failed` job to
@@ -1521,7 +1521,7 @@ mod tests {
         }
     }
 
-    struct UnreachableFetch;
+    pub(in crate::scheduler) struct UnreachableFetch;
     #[async_trait::async_trait]
     impl crate::pipeline::fetch::FetchStage for UnreachableFetch {
         async fn fetch(
@@ -1927,7 +1927,7 @@ mod tests {
         }
     }
 
-    struct AllFailedPersistStage;
+    pub(in crate::scheduler) struct AllFailedPersistStage;
     #[async_trait::async_trait]
     impl crate::pipeline::persist::PersistStage for AllFailedPersistStage {
         async fn persist(
@@ -1946,8 +1946,8 @@ mod tests {
         }
     }
 
-    fn build_custom_test_scheduler(
-        dao: Arc<crate::store::dao::mock::MockRecapDao>,
+    pub(in crate::scheduler) fn build_custom_test_scheduler(
+        dao: Arc<impl RecapDao + 'static>,
         metrics: Arc<crate::observability::metrics::Metrics>,
         fetch_stage: Arc<dyn crate::pipeline::fetch::FetchStage>,
         persist_stage: Arc<dyn crate::pipeline::persist::PersistStage>,
