@@ -21,7 +21,7 @@ rag-orchestrator/
 ├── go.mod                          # Go 1.27.1, connectrpc.com/connect, pgx, echo, cobra
 ├── cmd
 │   ├── backfill
-│   │   └── main.go                 # Backfill / rebuild CLI (cobra) — not shipped in the server image
+│   │   └── main.go                 # Backfill / rebuild CLI (cobra) — `/backfill` in the server image
 │   ├── eval
 │   │   └── main.go                 # Golden-set retrieval/generation eval CLI (dev/CI only, not in the Docker image)
 │   └── server
@@ -67,8 +67,8 @@ rag-orchestrator/
 │   │   ├── sovereign_client                # knowledge-sovereign event emit (augur.conversation_linked.v1)
 │   │   └── tools                            # Agentic tool implementations (article lookup, tag search, recap search, ...)
 │   ├── backfill
-│   │   ├── runner.go               # Legacy HTTP backfill runner with cursor-based resume
-│   │   ├── cursor.go               # Cursor persistence (JSON file, legacy `run` path only)
+│   │   ├── runner.go               # `backfill run` over HTTP or --direct, with cursor-based resume
+│   │   ├── cursor.go               # Cursor persistence (JSON file, `run` only)
 │   │   ├── direct_indexer.go       # `run --direct`: bypass HTTP, index straight into rag-db
 │   │   ├── enqueue.go              # `rebuild enqueue`: queue rag_jobs for a chunker/embedder target
 │   │   ├── rebuild.go              # `rebuild run`: bounded worker pool draining rag_jobs
@@ -424,13 +424,13 @@ Handles the lifecycle of a document version:
 
 Steps 5–7 run in one transaction that first creates or locks the `rag_documents` row and compares again, so two deliveries of one article wait for each other.
 
-**Which text wins**: `updated_at` of the request is when the text was saved. It is stored as `rag_document_versions.text_saved_at`; a version without it counts as saved when it was indexed (`created_at`), which is never too early. A dropped text is answered with 200 and `{"status":"dropped"}`, logged as `index_text_dropped`, and counted in `rag_orchestrator_index_text_dropped_total{reason}` (`backfill run --direct` and `backfill rebuild run` are separate processes that nobody scrapes, so look at their log):
+**Which text wins**: `updated_at` of the request is when the text was saved. It is stored as `rag_document_versions.text_saved_at`; a version without it counts as saved when it was indexed (`created_at`), which is never too early. A dropped text is answered with 200 and `{"status":"dropped"}`, logged as `index_text_dropped`, and counted in `rag_orchestrator_index_text_dropped_total{reason}` (`backfill run --direct` and `backfill rebuild run` are separate processes that nobody scrapes, so look at their log). The alert `RagIndexTextDroppedNeedsBackfill` fires on the two reasons that need an action:
 
 | `reason` | Meaning | Action |
 |----------|---------|--------|
 | `older_than_held` | Saved before the text the index holds | None |
-| `held_time_unknown` | Saved before the held text was indexed, and the save time of the held text is not recorded | Run `backfill run` over the article |
-| `save_time_missing` | The caller did not send `updated_at` | Fix the caller |
+| `held_time_unknown` | Saved before the held text was indexed, and the save time of the held text is not recorded | Backfill the article: [Repairing the index](#repairing-the-index) |
+| `save_time_missing` | The caller did not send `updated_at` | Fix the caller, then backfill the article |
 
 #### 2. Retrieve Context (`retrieve_context_usecase.go` → `usecase/retrieval.RetrievalGraph`)
 
@@ -488,9 +488,9 @@ A standalone cobra-based CLI for bulk-indexing and full-corpus re-indexing. Buil
 
 | Command | Description |
 |---------|-------------|
-| `backfill run` | Run the (legacy) HTTP backfill process against the orchestrator's upsert endpoint (resumes from a local cursor file). It also records a save time for documents that have none ([[001106]]) |
-| `backfill status` | Show current cursor position |
-| `backfill reset-cursor` | Reset cursor to start from beginning |
+| `backfill run` | Index the current text of the articles in alt-db, through the orchestrator's upsert endpoint or, with `--direct`, straight into rag-db. It also records a save time for documents that have none ([[001106]]) |
+| `backfill status` | Show the range and position of the cursor file |
+| `backfill reset-cursor` | Delete the cursor file, so that the next run does its whole range |
 | `backfill rebuild enqueue` | Queue one `rag_jobs` row per source article not already at the target chunker/embedder version (idempotent; `--dry-run` reports without writing). A queued copy never replaces a text that was saved after it was queued |
 | `backfill rebuild run` | Drain the rebuild queue with a bounded pool of parallel workers ([[000987]]); safe to restart — state lives in `rag_jobs` and the recorded per-document chunker/embedder versions, not a local file |
 
@@ -498,14 +498,16 @@ A standalone cobra-based CLI for bulk-indexing and full-corpus re-indexing. Buil
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--from` | -- | Start date (YYYY-MM-DD), compared with when the article was created, not when it was last saved |
-| `--to` | today | End date (YYYY-MM-DD) |
-| `--concurrency` | `4` | Concurrent requests |
+| `--from` | -- | First day (YYYY-MM-DD, UTC), compared with when the article was created, not when it was last saved |
+| `--to` | today | Last day (YYYY-MM-DD, UTC), included |
+| `--concurrency` | `4` | Concurrent requests; the run also starts at most 10 articles per second |
 | `--batch-size` | `40` | Articles per batch |
-| `--dry-run` | `false` | Preview without processing |
+| `--dry-run` | `false` | Count the articles as `total_skipped`; writes neither the index nor the cursor |
 | `--hyper-boost` | `false` | Use local GPU for embedding (starts temporary Ollama container) |
 | `--direct` | `false` | Bypass HTTP: index straight into rag-db + embedder (requires `RAG_DB_URL`, `EMBEDDER_URL`) |
 | `--cursor-file` | `cursor.json` | Cursor persistence file |
+
+A cursor file resumes only the range it was written for. With any other range, or with a range that is done, `run` processes nothing, exits 1 and names the two ways out: `backfill reset-cursor`, or a new `--cursor-file`. The last log line, `backfill completed`, has `total_processed` (indexed or already up to date), `total_dropped` (the index holds a later save; not a failure), `total_failed` and `total_skipped` (dry run, or no valid owner). A run with failed articles still exits 0, so read `total_failed`.
 
 **Flags (`rebuild enqueue` / `rebuild run`):**
 
@@ -518,8 +520,8 @@ A standalone cobra-based CLI for bulk-indexing and full-corpus re-indexing. Buil
 
 **Environment (`run`):**
 - `DATABASE_URL` (required): PostgreSQL connection string for fetching articles.
-- `ORCHESTRATOR_URL` (default `http://localhost:9010`): rag-orchestrator REST endpoint.
-- `--direct` embeds in-process and reads the inference variables listed under `rebuild` below.
+- `ORCHESTRATOR_URL` (default `http://localhost:9010`): rag-orchestrator REST endpoint. The CLI presents no client certificate, so without `--direct` it only reaches an orchestrator with `PEER_IDENTITY_MODE=disabled`.
+- `--direct` embeds in-process and reads `RAG_DB_URL`, `EMBEDDING_MODEL` and the embedder and inference variables listed under `rebuild` below. `EMBEDDING_MODEL` must be the model the server uses, or every article is embedded again.
 
 **Environment (`rebuild`):**
 - `RAG_DB_URL` (required): rag-db connection string.
@@ -531,6 +533,38 @@ A standalone cobra-based CLI for bulk-indexing and full-corpus re-indexing. Buil
 - `EMBEDDER_EXTERNAL` (default `http://embedding-proxy:11436`): the only origin the bearer is sent to. An `EMBEDDER_URL(S)` entry on any other origin, such as a raw hyper-boost Ollama, gets no bearer.
 
 Hyper-boost mode starts a temporary Ollama container for local GPU embedding and sends an `X-Embedder-URL` header to the orchestrator's upsert endpoint.
+
+#### Repairing the index
+
+Use this when the index lacks articles or holds an old text: after `FAILED` outbox rows, or when `RagIndexTextDroppedNeedsBackfill` fires. The compose stack requires a client certificate on `:9010`, so the run has to be `--direct`. It reads alt-db without going through alt-data-hub, in read-only sessions. `statement_timeout=0` is there because the run streams one query per day (one for the whole table without `--from`) while it embeds, and alt-db cancels a query after 60 seconds. Connect to `db:5432`, because pgbouncer refuses these session settings.
+
+Before the new image serves traffic, and before the first backfill with it, confirm that the migration ran, because the deploy only warns when a migration fails. This must print `1`:
+
+```bash
+docker exec rag-db psql -U <rag user> -d <rag db> -AtXc \
+  "SELECT count(*) FROM information_schema.columns WHERE table_name = 'rag_document_versions' AND column_name = 'text_saved_at'"
+```
+
+`$WORK` is a new private directory (`mktemp -d`). `$WORK/pgpass` (mode 0600) has one line per database, `db:5432:*:*:<password>` and `rag-db:5432:*:*:<password>`, with `:` and `\` in a password escaped by `\`. `$IMAGE` is the image of the running rag-orchestrator.
+
+```bash
+docker run --rm --name rag-backfill --network alt_alt-network --user "$(id -u):$(id -g)" \
+  -v "$WORK:/work" -v <secrets>/inference_service_token.txt:/run/secrets/inference_service_token:ro \
+  -e PGPASSFILE=/work/pgpass \
+  -e DATABASE_URL='postgres://<alt user>@db:5432/<alt db>?sslmode=disable&default_transaction_read_only=on&statement_timeout=0' \
+  -e RAG_DB_URL='postgres://<rag user>@rag-db:5432/<rag db>?sslmode=disable' \
+  -e EMBEDDING_MODEL=bge-m3 \
+  -e EMBEDDER_URL=http://embedding-proxy:11436 -e EMBEDDER_EXTERNAL=http://embedding-proxy:11436 \
+  -e INFERENCE_SERVICE_TOKEN_FILE=/run/secrets/inference_service_token \
+  --entrypoint /backfill "$IMAGE" \
+  run --direct --concurrency 1 --from <first day> --to <last day> --cursor-file /work/cursor.json
+```
+
+1. Run it with `--dry-run` first. `total_skipped` is the number of articles in the range.
+2. Run it without. It is done when the last line is `backfill completed` with a `total_processed` that is not 0 and a `total_failed` of 0. A missing last line or an exit code other than 0 means that it is not done.
+3. Requeue `FAILED` outbox rows only after that ([[001106]]).
+
+Ctrl-C or `docker stop rag-backfill` stops it safely, and the same command resumes. The embedder serves two calls at once and is shared with Ask Augur, search and Recap, so `--concurrency 1` leaves it one free slot.
 
 ### Eval CLI (`cmd/eval`)
 

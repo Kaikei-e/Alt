@@ -546,10 +546,10 @@ func TestRunner_ConflictDistinguishesOwnerConflictFromDuplicateKey(t *testing.T)
 	cursorPath := filepath.Join(t.TempDir(), "cursor.json")
 	runner := newTestRunner(t, cursorPath, srv.URL, rows)
 
-	require.NoError(t, runner.sendArticle(context.Background(), rows[0]),
-		"duplicate_key 409 must be treated as success")
-	require.Error(t, runner.sendArticle(context.Background(), rows[1]),
-		"owner_conflict 409 must return an error")
+	_, err := runner.sendArticle(context.Background(), rows[0])
+	require.NoError(t, err, "duplicate_key 409 must be treated as success")
+	_, err = runner.sendArticle(context.Background(), rows[1])
+	require.Error(t, err, "owner_conflict 409 must return an error")
 
 	require.NoError(t, runner.Run(context.Background()))
 	for len(decodeErrCh) > 0 {

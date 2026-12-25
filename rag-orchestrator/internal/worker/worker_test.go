@@ -257,7 +257,8 @@ func TestProcessNextJob_RejectsAnUnreadableSaveTime(t *testing.T) {
 			job := makeJob()
 			job.Payload["updated_at"] = savedAt
 			w := NewJobWorker(&stubJobRepo{}, (&indextest.Index{}).Usecase(nil, testLogger()), testLogger())
-			require.ErrorContains(t, w.processBackfillArticle(t.Context(), job), "updated_at")
+			_, err := w.processBackfillArticle(t.Context(), job)
+			require.ErrorContains(t, err, "updated_at")
 		})
 	}
 }

@@ -95,11 +95,14 @@ func (w *JobWorker) processNextJob() bool {
 
 	w.logger.Info("Processing job", "job_id", job.ID, "type", job.JobType)
 
-	var processErr error
+	var (
+		outcome    usecase.UpsertOutcome
+		processErr error
+	)
 
 	switch job.JobType {
 	case "backfill_article":
-		processErr = w.processBackfillArticle(ctx, job)
+		outcome, processErr = w.processBackfillArticle(ctx, job)
 	default:
 		processErr = fmt.Errorf("unknown job type: %s", job.JobType)
 	}
@@ -114,7 +117,7 @@ func (w *JobWorker) processNextJob() bool {
 		w.logger.Warn("Worker backing off", "job_id", job.ID, "backoff", w.backoff, "error", processErr)
 	} else {
 		w.backoff = 0
-		w.logger.Info("Job completed", "job_id", job.ID)
+		w.logger.Info("Job completed", "job_id", job.ID, "outcome", outcome)
 	}
 
 	// UpdateStatus uses a fresh, short-lived context detached from the job's
@@ -141,19 +144,19 @@ func (w *JobWorker) nextBackoff(current time.Duration) time.Duration {
 	return next
 }
 
-func (w *JobWorker) processBackfillArticle(ctx context.Context, job *domain.RagJob) error {
+func (w *JobWorker) processBackfillArticle(ctx context.Context, job *domain.RagJob) (usecase.UpsertOutcome, error) {
 	payload := job.Payload
 	articleID, ok := payload["article_id"].(string)
 	if !ok {
-		return fmt.Errorf("missing or invalid article_id")
+		return "", fmt.Errorf("missing or invalid article_id")
 	}
 	title, ok := payload["title"].(string)
 	if !ok {
-		return fmt.Errorf("missing or invalid title")
+		return "", fmt.Errorf("missing or invalid title")
 	}
 	body, ok := payload["body"].(string)
 	if !ok {
-		return fmt.Errorf("missing or invalid body")
+		return "", fmt.Errorf("missing or invalid body")
 	}
 	url, ok := payload["url"].(string) // Optional for existing jobs, but encouraged
 	if !ok {
@@ -162,21 +165,20 @@ func (w *JobWorker) processBackfillArticle(ctx context.Context, job *domain.RagJ
 	rawUserID, ok := payload["user_id"].(string)
 	trimmedUserID := strings.TrimSpace(rawUserID)
 	if !ok || trimmedUserID == "" {
-		return fmt.Errorf("missing or invalid user_id")
+		return "", fmt.Errorf("missing or invalid user_id")
 	}
 	parsedUserID, err := uuid.Parse(trimmedUserID)
 	if err != nil || parsedUserID == uuid.Nil {
-		return fmt.Errorf("invalid user_id: %w", err)
+		return "", fmt.Errorf("invalid user_id: %w", err)
 	}
 
 	savedAt, err := job.TextSavedAt()
 	if err != nil {
-		return err
+		return "", err
 	}
 
 	// Throttling could be implemented here (e.g., token bucket or simple sleep)
 	// For now, let's keep it simple as relying on the poll interval acts as a basic rate limiter (1 job/sec/worker)
 
-	_, err = w.indexUsecase.Upsert(ctx, articleID, parsedUserID.String(), title, url, body, savedAt)
-	return err
+	return w.indexUsecase.Upsert(ctx, articleID, parsedUserID.String(), title, url, body, savedAt)
 }
