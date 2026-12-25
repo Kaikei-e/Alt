@@ -25,6 +25,8 @@ import (
 	"log/slog"
 	"time"
 
+	"alt/utils/rate_limiter"
+
 	"github.com/redis/go-redis/v9"
 )
 
@@ -40,6 +42,13 @@ const (
 	// interval and says so.
 	dialTimeout = 2 * time.Second
 	opTimeout   = 1 * time.Second
+)
+
+// go-redis passes PTTL's two sentinel replies through without scaling them to
+// milliseconds.
+const (
+	pttlNoExpiry time.Duration = -1
+	pttlKeyGone  time.Duration = -2
 )
 
 // Store implements rate_limiter.SlotStore against Redis.
@@ -105,16 +114,17 @@ func (s *Store) AcquireSlot(ctx context.Context, key, owner string, ttl time.Dur
 		// left. Report no hint rather than an error — the caller already knows
 		// it has to wait, and a full interval is its safe default.
 		slog.WarnContext(ctx, "redis_slot_store: PTTL failed, omitting retry hint", "key", fullKey, "error", err)
-		return false, 0, nil //nolint:nilerr // PTTL failure only omits retry hint; caller falls back to full interval
-	}
-	if remaining < 0 {
-		// -1 (no expiry) and -2 (key gone) both mean "no usable hint". The key
-		// can vanish between the SET and the PTTL, which is a race we resolve
-		// by letting the caller retry.
-		return false, 0, nil
+		return false, rate_limiter.RetryAfterUnknown, nil //nolint:nilerr // PTTL failure only omits retry hint; caller falls back to full interval
 	}
 
-	return false, remaining, nil
+	switch remaining {
+	case pttlKeyGone:
+		return false, 0, nil
+	case pttlNoExpiry:
+		return false, rate_limiter.RetryAfterUnknown, nil
+	default:
+		return false, remaining, nil
+	}
 }
 
 // Close releases the connection pool.
