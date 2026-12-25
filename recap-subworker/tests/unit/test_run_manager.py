@@ -346,6 +346,19 @@ async def test_create_run_blocks_when_running(payload: ClusterJobPayload) -> Non
         await manager.create_run(submission)
 
 
+# The digest is stored and compared across restarts: a changed one turns an idempotent retry into a 422.
+def test_hash_payload_digest_is_fixed() -> None:
+    payload = {
+        "texts": ['要約の\n"品質" 😀', "\x00\x7f\u2028"],
+        "b": {"z": 0.35, "あ": 1, "a": None},
+        "n": [0.0001, 1.0, 1e16, True],
+    }
+
+    assert (
+        _hash_payload(payload) == "ed6c2512c77cc5edecb44c3a89f493176e8a4d9c9686d85627240e7efdf754e2"
+    )
+
+
 @pytest.mark.asyncio
 async def test_create_classification_run_retries_failed_idempotent() -> None:
     session = FakeSession()
