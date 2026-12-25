@@ -395,10 +395,10 @@ func unzip(src, dest string) error {
 	}
 	defer reader.Close()
 	for _, file := range reader.File {
-		target := filepath.Join(dest, file.Name)
-		if !strings.HasPrefix(target, dest+string(os.PathSeparator)) && target != dest {
+		if !filepath.IsLocal(file.Name) {
 			return fmt.Errorf("zip entry escapes destination: %s", file.Name)
 		}
+		target := filepath.Join(dest, file.Name)
 		if file.FileInfo().IsDir() {
 			if err := os.MkdirAll(target, fsperm.Dir); err != nil {
 				return err

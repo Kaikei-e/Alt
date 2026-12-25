@@ -1652,3 +1652,26 @@ func TestFormulaInjectionAndTabCRInPhaseAndEvidence(t *testing.T) {
 		t.Fatalf("validate unescaped formula phase rc=%d want 1 out=%q", rc, out.String())
 	}
 }
+
+func TestAnsiCUnicodeEscapes(t *testing.T) {
+	t.Parallel()
+	for escape, want := range map[string]string{
+		`\u0070ush`:     "push",
+		`\U00000070ush`: "push",
+		`\U0001F600`:    "\U0001F600",
+		`\U0010FFFF`:    "\U0010FFFF",
+		`\uD800`:        "\uFFFD",
+		`\U00110000`:    "\uFFFD",
+		`\U80000070`:    "\uFFFD",
+		`\UFFFFFFFF`:    "\uFFFD",
+		`\Uzz`:          `\Uzz`,
+	} {
+		segments := splitShellSegments("git $'" + escape + "'")
+		if len(segments) != 1 || len(segments[0]) != 2 {
+			t.Fatalf("%s: segments %v", escape, segments)
+		}
+		if got := segments[0][1].Text; got != want {
+			t.Errorf("%s: got %q want %q", escape, got, want)
+		}
+	}
+}

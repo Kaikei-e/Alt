@@ -444,7 +444,7 @@ func loadFindingsJSON(text, repoRoot, projectDir string) ([]findingItem, error) 
 			s := src.s
 			override = &s
 		}
-		item, err := buildFinding(repoRoot, projectDir, rule, fileRaw, int(line), override, cache)
+		item, err := buildFinding(repoRoot, projectDir, rule, fileRaw, line, override, cache)
 		if err != nil {
 			return nil, err
 		}
@@ -510,7 +510,7 @@ func loadGolangciSARIF(text, repoRoot, projectDir string) ([]findingItem, error)
 				reg, _ = phys.field("region")
 			}
 			var uri string
-			var start int64
+			var start int
 			uok, sok := false, false
 			if art.kind == jObj {
 				if u, ok := art.field("uri"); ok {
@@ -525,7 +525,7 @@ func loadGolangciSARIF(text, repoRoot, projectDir string) ([]findingItem, error)
 			if !uok || !sok {
 				return nil, fmt.Errorf("SARIF location missing artifactLocation.uri or region.startLine: %s", result.repr())
 			}
-			item, err := buildFinding(repoRoot, projectDir, rule, uri, int(start), nil, cache)
+			item, err := buildFinding(repoRoot, projectDir, rule, uri, start, nil, cache)
 			if err != nil {
 				return nil, err
 			}
@@ -610,7 +610,7 @@ func loadClippyJSON(text, repoRoot, projectDir string) ([]findingItem, error) {
 		if !fok || !lok {
 			return nil, fmt.Errorf("clippy span missing file_name or line_start: %s", primary.repr())
 		}
-		item, err := buildFinding(repoRoot, projectDir, rule, fileName, int(line), nil, cache)
+		item, err := buildFinding(repoRoot, projectDir, rule, fileName, line, nil, cache)
 		if err != nil {
 			return nil, err
 		}
@@ -661,7 +661,7 @@ func loadDenoJSON(text, repoRoot, projectDir string) ([]findingItem, error) {
 		if !cok || !fok || !lok {
 			return nil, fmt.Errorf("invalid deno lint diagnostic: %s", diag.repr())
 		}
-		item, err := buildFinding(repoRoot, projectDir, cs, fs, int(ln), nil, cache)
+		item, err := buildFinding(repoRoot, projectDir, cs, fs, ln, nil, cache)
 		if err != nil {
 			return nil, err
 		}
@@ -677,7 +677,7 @@ func biomeLine(repoRoot, relFile string, loc jval) (int, error) {
 				if n < 1 {
 					return 1, nil
 				}
-				return int(n), nil
+				return n, nil
 			}
 		}
 	}
@@ -688,8 +688,8 @@ func biomeLine(repoRoot, relFile string, loc jval) (int, error) {
 			}
 			if src, ok := loc.field("sourceCode"); ok && src.kind == jStr {
 				b := []byte(src.s)
-				if int(off) > len(b) {
-					off = int64(len(b))
+				if off > len(b) {
+					off = len(b)
 				}
 				return bytesCountNL(b[:off]) + 1, nil
 			}
@@ -702,8 +702,8 @@ func biomeLine(repoRoot, relFile string, loc jval) (int, error) {
 				if err != nil {
 					return 0, err
 				}
-				if int(off) > len(b) {
-					off = int64(len(b))
+				if off > len(b) {
+					off = len(b)
 				}
 				return bytesCountNL(b[:off]) + 1, nil
 			}

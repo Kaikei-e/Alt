@@ -55,7 +55,7 @@ func (v jval) truthy() bool {
 	}
 }
 
-func (v jval) asInt() (int64, bool) {
+func (v jval) asInt() (int, bool) {
 	switch v.kind {
 	case jBool:
 		if v.b {
@@ -63,11 +63,11 @@ func (v jval) asInt() (int64, bool) {
 		}
 		return 0, true
 	case jInt:
-		n, err := strconv.ParseInt(v.i, 10, 64)
+		n, err := strconv.ParseInt(v.i, 10, strconv.IntSize)
 		if err != nil {
 			return 0, false
 		}
-		return n, true
+		return int(n), true
 	default:
 		return 0, false
 	}

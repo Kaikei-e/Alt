@@ -330,7 +330,7 @@ func (p *tomlParser) readHexRune(n int) (rune, error) {
 		return 0, p.errorf("short unicode escape")
 	}
 	v, err := strconv.ParseUint(p.s[p.i:p.i+n], 16, 32)
-	if err != nil {
+	if err != nil || v > utf8.MaxRune || !utf8.ValidRune(rune(v)) {
 		return 0, p.errorf("invalid unicode escape")
 	}
 	p.i += n

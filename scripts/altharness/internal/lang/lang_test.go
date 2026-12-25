@@ -3,6 +3,7 @@ package lang
 import (
 	"alt/scripts/altharness/internal/fsperm"
 	"alt/scripts/altharness/internal/lint"
+	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -496,6 +497,55 @@ func TestBunCachePath(t *testing.T) {
 	if err != nil || ver != "1.3.12" {
 		t.Fatalf("pin %q err %v", ver, err)
 	}
+}
+
+func TestUnzipRejectsNonLocalEntries(t *testing.T) {
+	t.Parallel()
+	writeZip := func(t *testing.T, name string) string {
+		t.Helper()
+		var buf bytes.Buffer
+		zw := zip.NewWriter(&buf)
+		w, err := zw.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write([]byte("payload")); err != nil {
+			t.Fatal(err)
+		}
+		if err := zw.Close(); err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(t.TempDir(), "a.zip")
+		if err := os.WriteFile(path, buf.Bytes(), fsperm.File); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+
+	for _, name := range []string{"../x", "a/../../x", "/abs/x"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			err := unzip(writeZip(t, name), filepath.Join(root, "extract"))
+			if err == nil || err.Error() != "zip entry escapes destination: "+name {
+				t.Errorf("want escape error, got %v", err)
+			}
+			if found := findFile(root, "x", 5); found != "" {
+				t.Errorf("rejected entry was written to %s", found)
+			}
+		})
+	}
+
+	t.Run("nested entry", func(t *testing.T) {
+		t.Parallel()
+		dest := filepath.Join(t.TempDir(), "extract")
+		if err := unzip(writeZip(t, "bun-linux-x64/bin/bun"), dest); err != nil {
+			t.Fatal(err)
+		}
+		if got := string(readTestFile(t, filepath.Join(dest, "bun-linux-x64", "bin", "bun"))); got != "payload" {
+			t.Fatalf("extracted content %q", got)
+		}
+	})
 }
 
 func findRepo(t *testing.T) string {

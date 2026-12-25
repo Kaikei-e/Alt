@@ -231,8 +231,8 @@ func TestLoadDBPassword_ErrorCases(t *testing.T) {
 
 		_, err := loadDBPassword()
 		require.Error(t, err)
-		require.ErrorContains(t, err, "read DB_PASSWORD_FILE")
-		assert.ErrorIs(t, err, os.ErrNotExist)
+		require.ErrorIs(t, err, os.ErrNotExist)
+		assert.EqualError(t, err, "read DB_PASSWORD_FILE: open /nonexistent/postgres_password: no such file or directory")
 	})
 
 	t.Run("empty DB_PASSWORD_FILE", func(t *testing.T) {
@@ -244,7 +244,7 @@ func TestLoadDBPassword_ErrorCases(t *testing.T) {
 
 		_, err := loadDBPassword()
 		require.Error(t, err)
-		assert.ErrorContains(t, err, "empty password")
+		assert.EqualError(t, err, "DB_PASSWORD_FILE resolved to an empty password")
 	})
 }
 

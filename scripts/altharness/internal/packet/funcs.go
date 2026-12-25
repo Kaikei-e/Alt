@@ -1021,7 +1021,7 @@ func decodePyEscapes(s string) string {
 			i += 2
 		case 'u':
 			if i+6 <= n {
-				if v, err := strconv.ParseUint(s[i+2:i+6], 16, 32); err == nil {
+				if v, err := strconv.ParseUint(s[i+2:i+6], 16, 16); err == nil {
 					b.WriteRune(rune(v))
 					i += 6
 					continue
@@ -1031,7 +1031,7 @@ func decodePyEscapes(s string) string {
 			i += 2
 		case 'U':
 			if i+10 <= n {
-				if v, err := strconv.ParseUint(s[i+2:i+10], 16, 32); err == nil && utf8.ValidRune(rune(v)) {
+				if v, err := strconv.ParseUint(s[i+2:i+10], 16, 32); err == nil && v <= utf8.MaxRune && utf8.ValidRune(rune(v)) {
 					b.WriteRune(rune(v))
 					i += 10
 					continue
