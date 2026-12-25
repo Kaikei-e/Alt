@@ -714,8 +714,7 @@ def test_representatives_backfill_only_the_shortfall_after_mmr() -> None:
         documents, embedder=RisingCentralityEmbedder(), max_sentences_per_cluster=3
     )
 
-    # MMR picks both sentences of art-pair, then art-3. One article gives one sentence,
-    # so a single place is left for the cluster's first unused article.
+    # MMR picks both art-pair sentences, then art-3; one per article leaves one backfill slot.
     assert _representative_articles(cluster) == ["art-pair", "art-3", "art-0"]
 
 
