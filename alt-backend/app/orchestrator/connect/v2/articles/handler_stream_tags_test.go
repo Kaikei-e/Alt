@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"sync"
 	"testing"
 	"time"
 
@@ -189,4 +190,121 @@ func TestArticleTags_RejectsMalformedUUID(t *testing.T) {
 		assert.False(t, cachedPort.called)
 		assert.False(t, fetchPort.called)
 	})
+}
+
+type stubFetchArticleTagsPort struct {
+	tags []*domain.FeedTag
+	err  error
+}
+
+func (s *stubFetchArticleTagsPort) FetchArticleTags(_ context.Context, _ string) ([]*domain.FeedTag, error) {
+	return s.tags, s.err
+}
+
+type recordingLogHandler struct {
+	mu      sync.Mutex
+	records []slog.Record
+}
+
+func (h *recordingLogHandler) Enabled(context.Context, slog.Level) bool { return true }
+
+func (h *recordingLogHandler) Handle(_ context.Context, r slog.Record) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.records = append(h.records, r.Clone())
+	return nil
+}
+
+func (h *recordingLogHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
+func (h *recordingLogHandler) WithGroup(string) slog.Handler      { return h }
+
+func (h *recordingLogHandler) countAt(level slog.Level) int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	n := 0
+	for _, r := range h.records {
+		if r.Level == level {
+			n++
+		}
+	}
+	return n
+}
+
+func TestFetchArticleTags_ClientCancelled_NoErrorLogAndCodeCanceled(t *testing.T) {
+	logger.InitLogger()
+	baseCtx := createAuthContext()
+	ctx, cancel := context.WithCancel(baseCtx)
+	cancel()
+
+	capture := &recordingLogHandler{}
+	handler := NewHandler(ArticleHandlerDeps{
+		FetchArticleTags: fetch_article_tags_usecase.NewFetchArticleTagsUsecase(&stubFetchArticleTagsPort{
+			err: context.Canceled,
+		}),
+	}, &config.Config{}, slog.New(capture))
+
+	_, err := handler.FetchArticleTags(ctx, connect.NewRequest(&articlesv2.FetchArticleTagsRequest{
+		ArticleId: "11111111-1111-1111-1111-111111111111",
+	}))
+	require.Error(t, err)
+	assert.Equal(t, connect.CodeCanceled, connect.CodeOf(err))
+	assert.Equal(t, 0, capture.countAt(slog.LevelError), "client cancellation must not log ERROR")
+	assert.GreaterOrEqual(t, capture.countAt(slog.LevelInfo), 1, "client cancellation should log at INFO")
+}
+
+func TestFetchArticleTags_DeadlineExceeded_LogsErrorAndReturnsInternal_Control(t *testing.T) {
+	logger.InitLogger()
+
+	t.Run("server deadline while client context is active", func(t *testing.T) {
+		ctx := createAuthContext()
+		capture := &recordingLogHandler{}
+		handler := NewHandler(ArticleHandlerDeps{
+			FetchArticleTags: fetch_article_tags_usecase.NewFetchArticleTagsUsecase(&stubFetchArticleTagsPort{
+				err: context.DeadlineExceeded,
+			}),
+		}, &config.Config{}, slog.New(capture))
+
+		_, err := handler.FetchArticleTags(ctx, connect.NewRequest(&articlesv2.FetchArticleTagsRequest{
+			ArticleId: "11111111-1111-1111-1111-111111111111",
+		}))
+		require.Error(t, err)
+		assert.Equal(t, connect.CodeInternal, connect.CodeOf(err))
+		assert.Equal(t, 1, capture.countAt(slog.LevelError))
+	})
+
+	t.Run("request context deadline exceeded", func(t *testing.T) {
+		ctx, cancel := context.WithDeadline(createAuthContext(), time.Now().Add(-time.Second))
+		defer cancel()
+		capture := &recordingLogHandler{}
+		handler := NewHandler(ArticleHandlerDeps{
+			FetchArticleTags: fetch_article_tags_usecase.NewFetchArticleTagsUsecase(&stubFetchArticleTagsPort{
+				err: context.DeadlineExceeded,
+			}),
+		}, &config.Config{}, slog.New(capture))
+
+		_, err := handler.FetchArticleTags(ctx, connect.NewRequest(&articlesv2.FetchArticleTagsRequest{
+			ArticleId: "11111111-1111-1111-1111-111111111111",
+		}))
+		require.Error(t, err)
+		assert.Equal(t, connect.CodeInternal, connect.CodeOf(err))
+		assert.Equal(t, 1, capture.countAt(slog.LevelError))
+	})
+}
+
+func TestFetchArticleTags_UpstreamCanceledWithLiveClient_LogsError_Control(t *testing.T) {
+	logger.InitLogger()
+	ctx := createAuthContext()
+	capture := &recordingLogHandler{}
+	handler := NewHandler(ArticleHandlerDeps{
+		FetchArticleTags: fetch_article_tags_usecase.NewFetchArticleTagsUsecase(&stubFetchArticleTagsPort{
+			err: context.Canceled,
+		}),
+	}, &config.Config{}, slog.New(capture))
+
+	_, err := handler.FetchArticleTags(ctx, connect.NewRequest(&articlesv2.FetchArticleTagsRequest{
+		ArticleId: "11111111-1111-1111-1111-111111111111",
+	}))
+	require.Error(t, err)
+	assert.Equal(t, connect.CodeInternal, connect.CodeOf(err))
+	assert.Equal(t, 1, capture.countAt(slog.LevelError))
 }
