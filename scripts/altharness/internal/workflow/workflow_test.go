@@ -183,6 +183,7 @@ func TestDirectLintAndAllowed(t *testing.T) {
 		"tauto --offline check --summary specs/tauto/demo",
 		"tauto lint --json specs/tauto/demo",
 		"tauto fmt --check specs/tauto/demo/src/main.taut",
+		"java -cp tla2tools.jar tlc2.TLC -config demo.cfg Demo.tla",
 		"python3 scripts/compose-port-audit.py --overlays",
 		"python3 scripts/compose-netns-cascade-audit.py",
 		"python3 scripts/compose-feature-gate.py --gate-report",

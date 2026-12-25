@@ -372,8 +372,12 @@ func TestRealLedgerParses(t *testing.T) {
 	if errText != "" {
 		t.Fatal(errText)
 	}
-	if len(targets) < 46 {
-		t.Fatalf("ledger targets = %d, want at least 46", len(targets))
+	if len(targets) < 47 {
+		t.Fatalf("ledger targets = %d, want at least 47", len(targets))
+	}
+	tlaTarget, ok := targets["tla"]
+	if !ok || tlaTarget.Kind != "named" || tlaTarget.Scanners["tlc"].Canary != "tla-canary" {
+		t.Fatalf("tla target = %+v", tlaTarget)
 	}
 	tautoTarget, ok := targets["tauto"]
 	if !ok || tautoTarget.Kind != "named" {
@@ -880,6 +884,37 @@ exit 0`,
 			code, stdout, stderr := runAudit(t, "tauto-canary", "--tauto-bin", realTauto)
 			if code != exitOK || !strings.Contains(stdout, "canary audit passed (tauto)") {
 				t.Fatalf("real tauto-canary: code=%d stdout=%s stderr=%s", code, stdout, stderr)
+			}
+		}
+	})
+
+	t.Run("Group F3 tla-canary stub", func(t *testing.T) {
+		t.Parallel()
+		const (
+			safetyFound   = "echo 'Error: Invariant Small is violated.'; exit 12"
+			livenessFound = "echo 'Error: Temporal properties were violated.'; exit 13"
+		)
+		cases := []struct {
+			name, safety, liveness string
+			want                   int
+		}{
+			{"both violations found", safetyFound, livenessFound, exitOK},
+			{"safety missed", "exit 0", livenessFound, exitFail},
+			{"liveness missed", safetyFound, "exit 0", exitFail},
+			{"java too old", "echo UnsupportedClassVersionError; exit 1", "exit 1", exitFail},
+		}
+		for _, tc := range cases {
+			java := filepath.Join(t.TempDir(), "java")
+			body := "#!/bin/sh\ncase \"$*\" in\n  *canary-safety.cfg*) " + tc.safety + " ;;\n  *canary-liveness.cfg*) " + tc.liveness + " ;;\nesac\nexit 99\n"
+			if err := fsperm.WriteExecutable(java, []byte(body)); err != nil {
+				t.Fatal(err)
+			}
+			code, stdout, stderr := runAudit(t, "tla-canary", "--jar", java, "--java-bin", java)
+			if code != tc.want {
+				t.Fatalf("%s: code=%d stdout=%s stderr=%s", tc.name, code, stdout, stderr)
+			}
+			if tc.want == exitFail && !strings.Contains(stderr, "CANARY AUDIT FAILED (tla") {
+				t.Fatalf("%s: stderr=%s", tc.name, stderr)
 			}
 		}
 	})
