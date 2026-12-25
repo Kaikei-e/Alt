@@ -153,6 +153,24 @@ describe("/feeds/search?q= initial search request count", () => {
 		expect(vi.mocked(searchFeedsClient)).toHaveBeenCalledTimes(1);
 	});
 
+	it("shows the desk's results when a phone opened with ?q= is turned", async () => {
+		await page.viewport(PORTRAIT.width, PORTRAIT.height);
+		await render(Page);
+		await settle(400);
+
+		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
+		await settle(400);
+		await expect.element(page.getByRole("searchbox")).toHaveValue("runes");
+		await expect.element(page.getByText(HIT.title)).toBeInTheDocument();
+		expect(vi.mocked(searchFeedsClient)).toHaveBeenCalledTimes(2);
+
+		await page.viewport(PORTRAIT.width, PORTRAIT.height);
+		await settle(400);
+		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
+		await settle(400);
+		expect(vi.mocked(searchFeedsClient)).toHaveBeenCalledTimes(2);
+	});
+
 	it("sends the search once when opened on mobile with ?q=", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
 		await render(Page);
