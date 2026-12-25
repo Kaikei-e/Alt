@@ -681,14 +681,32 @@ func TestFetchArticleTags_SlotReleasedOnErrorCancelAndPanic(t *testing.T) {
 	})
 
 	t.Run("cancelled context", func(t *testing.T) {
-		quota := &countingQuota{budget: 1}
-		tagger := &stubTagger{enabled: true, errors: []error{context.Canceled, context.Canceled}}
+		released := make(chan struct{})
+		quota := &atomicCountingQuota{onRelease: func() { close(released) }}
+		tagger := &blockingContextTagger{
+			entered: make(chan struct{}),
+			release: make(chan struct{}),
+		}
 		gw := NewFetchArticleTagsGateway(db, db, tagger, cfg, quota)
 		ctx, cancel := context.WithCancel(context.Background())
+		errCh := make(chan error, 1)
+		go func() {
+			_, err := gw.FetchArticleTags(ctx, "a")
+			errCh <- err
+		}()
+		<-tagger.entered
 		cancel()
-		_, _ = gw.FetchArticleTags(ctx, "a")
-		if quota.released != 1 {
-			t.Errorf("released=%d", quota.released)
+		if err := <-errCh; !errors.Is(err, context.Canceled) {
+			t.Errorf("expected context.Canceled, got %v", err)
+		}
+		close(tagger.release)
+		select {
+		case <-released:
+		case <-time.After(2 * time.Second):
+			t.Fatal("quota slot was not released after shared generation ended")
+		}
+		if quota.acquires.Load() != 1 || quota.released.Load() != 1 {
+			t.Errorf("acquires=%d released=%d, want 1/1", quota.acquires.Load(), quota.released.Load())
 		}
 	})
 
@@ -728,13 +746,19 @@ func TestNewFetchArticleTagsGateway_PanicsWithoutQuotaPort(t *testing.T) {
 type sharedCtxKey struct{}
 
 type atomicCountingQuota struct {
-	acquires atomic.Int32
-	released atomic.Int32
+	acquires  atomic.Int32
+	released  atomic.Int32
+	onRelease func()
 }
 
 func (q *atomicCountingQuota) AcquireGeneration(_ context.Context) (func(), error) {
 	q.acquires.Add(1)
-	return func() { q.released.Add(1) }, nil
+	return func() {
+		q.released.Add(1)
+		if q.onRelease != nil {
+			q.onRelease()
+		}
+	}, nil
 }
 
 type blockingContextTagger struct {
@@ -1019,7 +1043,8 @@ func TestFetchArticleTags_SharedContext_PreservesValuesAndSetsDeadline(t *testin
 		entered: make(chan struct{}),
 		release: make(chan struct{}),
 	}
-	quota := &atomicCountingQuota{}
+	released := make(chan struct{})
+	quota := &atomicCountingQuota{onRelease: func() { close(released) }}
 	cfg := DefaultConfig()
 	cfg.MaxRetries = 0
 	cfg.TagGenerationTimeoutMs = 5000
@@ -1058,6 +1083,11 @@ func TestFetchArticleTags_SharedContext_PreservesValuesAndSetsDeadline(t *testin
 	}
 
 	close(tagger.release)
+	select {
+	case <-released:
+	case <-time.After(2 * time.Second):
+		t.Fatal("quota slot was not released after shared generation ended")
+	}
 }
 
 func TestFetchArticleTags_AlreadyCancelledContext_ReturnsErrorWithoutChargingQuota(t *testing.T) {

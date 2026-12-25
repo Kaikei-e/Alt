@@ -6,6 +6,7 @@ import (
 	"alt/shared/driver/mqhub_connect"
 	"alt/utils/logger"
 	"context"
+	"errors"
 	"time"
 
 	"golang.org/x/sync/singleflight"
@@ -104,6 +105,19 @@ func NewFetchArticleTagsGateway(db tagStore, article articleReader, tagger tagGe
 	}
 }
 
+type flightPanicError struct {
+	value any
+}
+
+func (e *flightPanicError) Error() string { return "panic in singleflight tag generation" }
+
+func (g *FetchArticleTagsGateway) generationTimeout() time.Duration {
+	if g.config.TagGenerationTimeoutMs > 0 {
+		return time.Duration(g.config.TagGenerationTimeoutMs) * time.Millisecond
+	}
+	return time.Duration(DefaultConfig().TagGenerationTimeoutMs) * time.Millisecond
+}
+
 // FetchArticleTags retrieves tags associated with a specific article.
 // If no tags exist and on-the-fly generation is enabled, generates tags via mq-hub
 // and persists them to the database. Each generation costs one quota token and
@@ -128,22 +142,48 @@ func (g *FetchArticleTagsGateway) FetchArticleTags(ctx context.Context, articleI
 		return []*domain.FeedTag{}, nil
 	}
 
-	release, err := g.quota.AcquireGeneration(ctx)
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	defer release()
 
-	// 3-6. On-the-fly tag generation with singleflight deduplication.
-	// Concurrent requests for the same user and articleID share a single generation call.
-	result, err, _ := g.sfGroup.Do(singleflightKey(ctx, articleID), func() (interface{}, error) {
-		return g.generateAndPersistTags(ctx, articleID)
+	// Detach the shared generation from caller 1's cancellation and charge quota once inside DoChan.
+	ch := g.sfGroup.DoChan(singleflightKey(ctx, articleID), func() (res interface{}, err error) {
+		defer func() {
+			if r := recover(); r != nil {
+				err = &flightPanicError{value: r}
+			}
+		}()
+
+		sfCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), g.generationTimeout())
+		defer cancel()
+
+		release, err := g.quota.AcquireGeneration(sfCtx)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+
+		return g.generateAndPersistTags(sfCtx, articleID)
 	})
-	if err != nil {
-		return []*domain.FeedTag{}, nil
+
+	var res singleflight.Result
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case res = <-ch:
+	}
+	if res.Err != nil {
+		var p *flightPanicError
+		if errors.As(res.Err, &p) {
+			panic(p.value)
+		}
+		return nil, res.Err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 
-	return result.([]*domain.FeedTag), nil
+	return res.Val.([]*domain.FeedTag), nil
 }
 
 func singleflightKey(ctx context.Context, articleID string) string {
