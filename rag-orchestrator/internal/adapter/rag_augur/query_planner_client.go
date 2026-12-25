@@ -138,6 +138,13 @@ func (c *QueryPlannerClient) PlanQuery(ctx context.Context, input domain.QueryPl
 		// Single-turn queries should never need clarification
 		plan.ShouldClarify = false
 	}
+	if plan.ShouldClarify && strings.TrimSpace(plan.ClarificationMsg) == "" {
+		// Treat a clarification without question text as answerable.
+		c.logger.Warn("plan_query_clarify_dropped_empty_msg",
+			slog.String("resolved_query", plan.ResolvedQuery))
+		plan.ShouldClarify = false
+		plan.ClarificationMsg = ""
+	}
 	if len(plan.SearchQueries) == 0 {
 		plan.SearchQueries = []string{plan.ResolvedQuery}
 	}
