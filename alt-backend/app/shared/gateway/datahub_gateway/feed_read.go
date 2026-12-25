@@ -18,6 +18,10 @@ func (g *FeedGateway) FetchAllFeedsListCursor(ctx context.Context, cursor *time.
 	return g.listCursor(ctx, datahubv1.FeedScope_FEED_SCOPE_ALL, cursor, nil, limit, excludeFeedLinkIDs)
 }
 
+func (g *FeedGateway) FetchAllFeedsListCursorWithID(ctx context.Context, cursor *time.Time, cursorID *uuid.UUID, limit int, excludeFeedLinkIDs []uuid.UUID) ([]*models.Feed, error) {
+	return g.listCursor(ctx, datahubv1.FeedScope_FEED_SCOPE_ALL, cursor, cursorID, limit, excludeFeedLinkIDs)
+}
+
 func (g *FeedGateway) FetchUnreadFeedsListCursor(ctx context.Context, cursor *time.Time, limit int, excludeFeedLinkIDs []uuid.UUID) ([]*models.Feed, error) {
 	return g.listCursor(ctx, datahubv1.FeedScope_FEED_SCOPE_UNREAD, cursor, nil, limit, excludeFeedLinkIDs)
 }

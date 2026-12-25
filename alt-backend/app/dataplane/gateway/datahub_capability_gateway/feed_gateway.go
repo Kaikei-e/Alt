@@ -31,7 +31,7 @@ import (
 
 type feedDriver interface {
 	RegisterMultipleFeedsWithState(ctx context.Context, feeds []models.Feed) ([]alt_db.FeedRegistrationResult, error)
-	FetchAllFeedsListCursorForUser(ctx context.Context, userID uuid.UUID, cursor *time.Time, limit int, excludeFeedLinkIDs []uuid.UUID) ([]*models.Feed, error)
+	FetchAllFeedsListCursorForUser(ctx context.Context, userID uuid.UUID, cursor *time.Time, cursorID *uuid.UUID, limit int, excludeFeedLinkIDs []uuid.UUID) ([]*models.Feed, error)
 	FetchUnreadFeedsListCursorForUser(ctx context.Context, userID uuid.UUID, cursor *time.Time, cursorID *uuid.UUID, limit int, excludeFeedLinkIDs []uuid.UUID) ([]*models.Feed, error)
 	FetchReadFeedsListCursorForUser(ctx context.Context, userID uuid.UUID, cursor *time.Time, limit int) ([]*models.Feed, error)
 	FetchFavoriteFeedsListCursorForUser(ctx context.Context, userID uuid.UUID, cursor *time.Time, limit int) ([]*models.Feed, error)
@@ -82,7 +82,7 @@ func (g *FeedGateway) ListCursor(ctx context.Context, scope datahub_capability_p
 	)
 	switch scope {
 	case datahub_capability_port.FeedScopeAll:
-		rows, err = g.db.FetchAllFeedsListCursorForUser(ctx, userID, cursor, limit, excludeFeedLinkIDs)
+		rows, err = g.db.FetchAllFeedsListCursorForUser(ctx, userID, cursor, cursorID, limit, excludeFeedLinkIDs)
 	case datahub_capability_port.FeedScopeUnread:
 		rows, err = g.db.FetchUnreadFeedsListCursorForUser(ctx, userID, cursor, cursorID, limit, excludeFeedLinkIDs)
 	case datahub_capability_port.FeedScopeRead:

@@ -43,6 +43,16 @@ func (u *CachedFeedListUsecase) FetchUnreadFeedsListCursor(
 	limit int,
 	excludeFeedLinkIDs []uuid.UUID,
 ) ([]*domain.FeedItem, bool, error) {
+	return u.FetchUnreadFeedsListCursorWithID(ctx, cursor, nil, limit, excludeFeedLinkIDs)
+}
+
+func (u *CachedFeedListUsecase) FetchUnreadFeedsListCursorWithID(
+	ctx context.Context,
+	cursor *time.Time,
+	cursorID *uuid.UUID,
+	limit int,
+	excludeFeedLinkIDs []uuid.UUID,
+) ([]*domain.FeedItem, bool, error) {
 	if err := validateLimit(limit); err != nil {
 		return nil, false, err
 	}
@@ -51,7 +61,7 @@ func (u *CachedFeedListUsecase) FetchUnreadFeedsListCursor(
 	// subsequent refill rounds fetch fixed 500-row batches to fill the requested page.
 	visible := make([]*domain.FeedItem, 0, limit+1)
 	curTime := cursor
-	var curID *uuid.UUID
+	curID := cursorID
 	rawRowsScanned := 0
 	budgetExhausted := false
 
@@ -65,7 +75,7 @@ func (u *CachedFeedListUsecase) FetchUnreadFeedsListCursor(
 			raw []*domain.FeedItem
 			err error
 		)
-		if round == 0 || curID == nil || *curID == uuid.Nil {
+		if curID == nil || *curID == uuid.Nil {
 			raw, err = u.unreadFeedPort.FetchUnreadFeedsListCursor(ctx, curTime, batchSize, excludeFeedLinkIDs)
 		} else {
 			raw, err = u.unreadFeedPort.FetchUnreadFeedsListCursorWithID(ctx, curTime, curID, batchSize, excludeFeedLinkIDs)
@@ -129,13 +139,30 @@ func (u *CachedFeedListUsecase) FetchAllFeedsListCursor(
 	limit int,
 	excludeFeedLinkIDs []uuid.UUID,
 ) ([]*domain.FeedItem, error) {
+	return u.FetchAllFeedsListCursorWithID(ctx, cursor, nil, limit, excludeFeedLinkIDs)
+}
+
+func (u *CachedFeedListUsecase) FetchAllFeedsListCursorWithID(
+	ctx context.Context,
+	cursor *time.Time,
+	cursorID *uuid.UUID,
+	limit int,
+	excludeFeedLinkIDs []uuid.UUID,
+) ([]*domain.FeedItem, error) {
 	if err := validateLimit(limit); err != nil {
 		return nil, err
 	}
 
 	// Delegate to efficient single-SQL-query port.
 	// The SQL query includes LEFT JOIN with read_status to set IsRead.
-	return u.allFeedPort.FetchFeedsListCursor(ctx, cursor, limit, excludeFeedLinkIDs)
+	if cursorID == nil || *cursorID == uuid.Nil {
+		return u.allFeedPort.FetchFeedsListCursor(ctx, cursor, limit, excludeFeedLinkIDs)
+	}
+	withID, ok := u.allFeedPort.(fetch_feed_port.FeedCursorWithIDPort)
+	if !ok {
+		panic("cached_feed_list_usecase: allFeedPort must implement FeedCursorWithIDPort when cursorID is set")
+	}
+	return withID.FetchFeedsListCursorWithID(ctx, cursor, cursorID, limit, excludeFeedLinkIDs)
 }
 
 func (u *CachedFeedListUsecase) FetchReadFeedsListCursor(ctx context.Context, cursor *time.Time, limit int) ([]*domain.FeedItem, error) {

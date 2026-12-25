@@ -27,6 +27,10 @@ func (p *datasetAllPort) FetchFeedsListCursor(_ context.Context, cursor *time.Ti
 	return p.query(cursor, nil, limit), nil
 }
 
+func (p *datasetAllPort) FetchFeedsListCursorWithID(_ context.Context, cursor *time.Time, cursorID *uuid.UUID, limit int, _ []uuid.UUID) ([]*domain.FeedItem, error) {
+	return p.query(cursor, cursorID, limit), nil
+}
+
 func (p *datasetAllPort) query(cursor *time.Time, cursorID *uuid.UUID, limit int) []*domain.FeedItem {
 	var out []*domain.FeedItem
 	for _, item := range p.dataset {

@@ -75,13 +75,15 @@ func (h *Handler) GetUnreadFeeds(
 
 	// Parse cursor if provided
 	var cursor *time.Time
+	var cursorID *uuid.UUID
 	if req.Msg.Cursor != nil && req.Msg.GetCursor() != "" {
-		parsed, err := time.Parse(time.RFC3339, req.Msg.GetCursor())
+		parsed, parsedID, err := parseFeedCursor(req.Msg.GetCursor())
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInvalidArgument,
 				fmt.Errorf("invalid cursor format, expected RFC3339: %w", err))
 		}
-		cursor = &parsed
+		cursor = parsed
+		cursorID = parsedID
 	}
 
 	// Parse exclude feed link IDs (prefer repeated field, fallback to single)
@@ -94,7 +96,7 @@ func (h *Handler) GetUnreadFeeds(
 	timer := perf.NewFeedReadTimer("GetUnreadFeeds")
 
 	stopUsecase := timer.StartPhase(ctx, "usecase")
-	feeds, hasMore, err := h.deps.CachedFeedList.FetchUnreadFeedsListCursor(ctx, cursor, limit, excludeFeedLinkIDs)
+	feeds, hasMore, err := h.deps.CachedFeedList.FetchUnreadFeedsListCursorWithID(ctx, cursor, cursorID, limit, excludeFeedLinkIDs)
 	stopUsecase()
 	if err != nil {
 		return nil, errorhandler.HandleUpstreamError(ctx, h.logger, err, "GetUnreadFeeds")
@@ -138,13 +140,15 @@ func (h *Handler) GetAllFeeds(
 
 	// Parse cursor if provided
 	var cursor *time.Time
+	var cursorID *uuid.UUID
 	if req.Msg.Cursor != nil && req.Msg.GetCursor() != "" {
-		parsed, err := time.Parse(time.RFC3339, req.Msg.GetCursor())
+		parsed, parsedID, err := parseFeedCursor(req.Msg.GetCursor())
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInvalidArgument,
 				fmt.Errorf("invalid cursor format, expected RFC3339: %w", err))
 		}
-		cursor = &parsed
+		cursor = parsed
+		cursorID = parsedID
 	}
 
 	// Parse exclude feed link IDs (prefer repeated field, fallback to single)
@@ -157,7 +161,7 @@ func (h *Handler) GetAllFeeds(
 	timer := perf.NewFeedReadTimer("GetAllFeeds")
 
 	stopUsecase := timer.StartPhase(ctx, "usecase")
-	feeds, err := h.deps.CachedFeedList.FetchAllFeedsListCursor(ctx, cursor, limit, excludeFeedLinkIDs)
+	feeds, err := h.deps.CachedFeedList.FetchAllFeedsListCursorWithID(ctx, cursor, cursorID, limit, excludeFeedLinkIDs)
 	stopUsecase()
 	if err != nil {
 		return nil, errorhandler.HandleUpstreamError(ctx, h.logger, err, "GetAllFeeds")
