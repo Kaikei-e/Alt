@@ -538,12 +538,10 @@ func TestTruncateString(t *testing.T) {
 
 // Helper function to check if content contains suspicious patterns
 func containsSuspiciousContent(title, description string) bool {
-	titleLower := strings.ToLower(title)
 	descLower := strings.ToLower(description)
 
 	return strings.Contains(descLower, "404 page not found") ||
-		strings.Contains(titleLower, "404") ||
-		strings.Contains(titleLower, "not found")
+		isErrorPageTitle(title)
 }
 
 func TestIsPersistentFeedError(t *testing.T) {
