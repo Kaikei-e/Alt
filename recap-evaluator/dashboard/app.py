@@ -1,6 +1,6 @@
 """Recap quality dashboard (manual launch only).
 
-Launch: ``cd recap-evaluator && uv run streamlit run dashboard/app.py``
+Launch: ``cd recap-evaluator && uv run --group dashboard --with streamlit --with psycopg[binary] streamlit run dashboard/app.py``
 
 Reads directly from recap-db via RECAP_DB_DSN env var. Plots the 5 Morning-Letter
 quality axes alongside genre_count and fallback_count so we can compare

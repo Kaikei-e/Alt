@@ -154,11 +154,6 @@ class SummaryMetrics:
     rouge_2_f1: float = 0.0
     rouge_l_f1: float = 0.0
 
-    # BERTScore metrics (0-1 scale)
-    bertscore_precision: float = 0.0
-    bertscore_recall: float = 0.0
-    bertscore_f1: float = 0.0
-
     # Faithfulness metrics (0-1 scale)
     faithfulness_score: float = 0.0
     hallucination_rate: float = 0.0
@@ -188,9 +183,6 @@ class SummaryMetrics:
             "rouge_1_f1": self.rouge_1_f1,
             "rouge_2_f1": self.rouge_2_f1,
             "rouge_l_f1": self.rouge_l_f1,
-            "bertscore_precision": self.bertscore_precision,
-            "bertscore_recall": self.bertscore_recall,
-            "bertscore_f1": self.bertscore_f1,
             "faithfulness_score": self.faithfulness_score,
             "hallucination_rate": self.hallucination_rate,
             "fallback_rate": self.fallback_rate,

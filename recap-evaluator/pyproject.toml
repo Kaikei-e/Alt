@@ -22,13 +22,12 @@ dependencies = [
     # Evaluation Libraries
     # NOTE: torch is declared directly so [tool.uv.sources] routes it to the
     # CPU wheel index. Without a direct declaration the pin does not apply to
-    # transitive requests (bert-score -> torch) and uv falls back to PyPI,
-    # pulling the full CUDA stack into the image.
+    # transitive requests and uv falls back to PyPI, pulling the full CUDA
+    # stack into the image. transformers needs it to run the NLI pipeline.
     "torch>=2.15.0",
     "scikit-learn>=1.9.1",
     "numpy>=2.5.5",
     "rouge-score>=0.1.2",
-    "bert-score>=0.3.13",
     "transformers>=5.25.0",
 
     # Report Generation
@@ -69,6 +68,10 @@ dev = [
     # Type Checking
     "pyrefly>=1.5.1",
 ]
+# streamlit, which dashboard/app.py also imports, is left out because it requires pillow.
+dashboard = [
+    "pandas>=3.1.2",
+]
 
 [tool.uv]
 # nltk arrives through rouge-score; >=3.10.4 clears CVE-2026-109956,
@@ -76,7 +79,6 @@ dev = [
 constraint-dependencies = [
     "certifi>=2026.10.19",
     "protobuf>=6.33.5",
-    "Pillow>=13.0.0",
     "Pygments>=2.20.0",
     "nltk>=3.10.4",
     "urllib3>=2.8.0",
@@ -139,7 +141,7 @@ project-excludes = ["**/__pycache__", "**/.venv", "**/build", "**/dist", "tests/
 search-path = ["src"]
 python-version = "3.14"
 replace-imports-with-any = [
-    "rouge_score.*", "bert_score.*", "transformers.*",
+    "rouge_score.*", "transformers.*",
     "sklearn.*", "numpy.*", "pandas.*",
 ]
 

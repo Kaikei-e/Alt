@@ -539,7 +539,8 @@ jobs:
           elif [ "$SERVICE" = "recap-evaluator" ]; then
             docker run $RUN_OPTS "$IMAGE_TAG" python -c "
           import sys, importlib
-          import asyncpg, torch, bert_score, rouge_score, recap_evaluator  # noqa: F401
+          import asyncpg, torch, rouge_score, recap_evaluator  # noqa: F401
+          from transformers import pipeline  # noqa: F401
           assert not torch.cuda.is_available(), 'torch CUDA must be disabled'
           for m in ('nvidia', 'triton'):
               try:
