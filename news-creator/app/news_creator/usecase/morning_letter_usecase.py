@@ -201,7 +201,7 @@ class MorningLetterUsecase:
                     options=llm_options,
                 )
                 result = _require_llm_generate_response(raw_result)
-                candidate = self._parse_content(result.response)
+                parsed = self._parse_content(result.response)
             except Exception as exc:
                 if last_error is not None:
                     logger.warning(
@@ -215,8 +215,12 @@ class MorningLetterUsecase:
                     )
                     raise last_error from exc
                 raise
-            rejection = self._validate_letter_content(candidate)
+            candidate = self._drop_repeated_bullets(parsed)
+            rejection = self._validate_letter_content(
+                candidate
+            ) or self._validate_repetition(parsed, candidate)
             if rejection is None:
+                self._log_dropped_bullets(parsed, candidate)
                 content = candidate
                 break
 
@@ -348,24 +352,65 @@ class MorningLetterUsecase:
             )
         return None
 
+    @staticmethod
+    def _drop_repeated_bullets(content: MorningLetterContent) -> MorningLetterContent:
+        """Keep each bullet where it first appears; drop sections left empty."""
+        seen: set[str] = set()
+        sections: list[MorningLetterSection] = []
+        for section in content.sections:
+            kept: list[str] = []
+            for bullet in section.bullets:
+                text = bullet.strip()
+                if text not in seen:
+                    seen.add(text)
+                    kept.append(bullet)
+            if kept:
+                sections.append(section.model_copy(update={"bullets": kept}))
+        return content.model_copy(update={"sections": sections})
+
+    @staticmethod
+    def _count_bullets(content: MorningLetterContent) -> int:
+        return sum(len(section.bullets) for section in content.sections)
+
     @classmethod
-    def _validate_bullets_and_language(
+    def _validate_repetition(
+        cls, parsed: MorningLetterContent, kept: MorningLetterContent
+    ) -> tuple[str, str] | None:
+        total = cls._count_bullets(parsed)
+        remaining = cls._count_bullets(kept)
+        # Sections that all copy each other leave at most half of the bullets.
+        if remaining * 2 > total:
+            return None
+        return (
+            "duplicate_bullets",
+            f"Only {remaining} of {total} bullets are distinct",
+        )
+
+    @classmethod
+    def _log_dropped_bullets(
+        cls, parsed: MorningLetterContent, kept: MorningLetterContent
+    ) -> None:
+        repeated = cls._count_bullets(parsed) - cls._count_bullets(kept)
+        if not repeated:
+            return
+        kept_keys = {section.key for section in kept.sections}
+        logger.info(
+            "Morning Letter repeated bullets dropped",
+            extra={
+                "repeated_bullets": repeated,
+                "kept_bullets": cls._count_bullets(kept),
+                "dropped_sections": [
+                    section.key
+                    for section in parsed.sections
+                    if section.key not in kept_keys
+                ],
+            },
+        )
+
+    @classmethod
+    def _validate_language(
         cls, content: MorningLetterContent
     ) -> tuple[str, str] | None:
-        seen_bullets: set[str] = set()
-        for section in content.sections:
-            normalized_in_section = {
-                b.strip() for b in section.bullets if b and b.strip()
-            }
-            duplicates = seen_bullets & normalized_in_section
-            if duplicates:
-                sample = next(iter(duplicates))
-                return (
-                    "duplicate_bullets",
-                    f"Bullet repeated across sections: {sample!r}",
-                )
-            seen_bullets.update(normalized_in_section)
-
         all_bullets = [b for s in content.sections for b in s.bullets]
         raw_combined = _CITATION_REF_RE.sub("", content.lead + "".join(all_bullets))
         combined_text = re.sub(r"\s+", "", raw_combined)
@@ -395,7 +440,7 @@ class MorningLetterUsecase:
             if err := cls._validate_section(section):
                 return err
 
-        return cls._validate_bullets_and_language(content)
+        return cls._validate_language(content)
 
     def _build_system_prompt(self, is_degraded: bool) -> str:
         lines = [
