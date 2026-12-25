@@ -342,31 +342,27 @@ func (f *fakeRepo) GetStorageStats(context.Context) ([]sovereign_db.TableStorage
 	}}, nil
 }
 
-type optionalBearerInterceptor struct {
-	inner connect.Interceptor
-}
+type rejectBearerInterceptor struct{}
 
-func (i *optionalBearerInterceptor) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc {
-	wrapped := i.inner.WrapUnary(next)
+func (rejectBearerInterceptor) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc {
 	return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
-		if req.Header().Get("Authorization") == "" {
-			return next(ctx, req)
+		if req.Header().Get("Authorization") != "" {
+			return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("bearer service authentication is retired"))
 		}
-		return wrapped(ctx, req)
+		return next(ctx, req)
 	}
 }
 
-func (i *optionalBearerInterceptor) WrapStreamingClient(next connect.StreamingClientFunc) connect.StreamingClientFunc {
+func (rejectBearerInterceptor) WrapStreamingClient(next connect.StreamingClientFunc) connect.StreamingClientFunc {
 	return next
 }
 
-func (i *optionalBearerInterceptor) WrapStreamingHandler(next connect.StreamingHandlerFunc) connect.StreamingHandlerFunc {
-	wrapped := i.inner.WrapStreamingHandler(next)
+func (rejectBearerInterceptor) WrapStreamingHandler(next connect.StreamingHandlerFunc) connect.StreamingHandlerFunc {
 	return func(ctx context.Context, conn connect.StreamingHandlerConn) error {
-		if conn.RequestHeader().Get("Authorization") == "" {
-			return next(ctx, conn)
+		if conn.RequestHeader().Get("Authorization") != "" {
+			return connect.NewError(connect.CodeUnauthenticated, errors.New("bearer service authentication is retired"))
 		}
-		return wrapped(ctx, conn)
+		return next(ctx, conn)
 	}
 }
 
@@ -378,12 +374,9 @@ func startProviderServer(t *testing.T, repo *fakeRepo) int {
 
 	mux := http.NewServeMux()
 
-	const providerEventToken = "test-sovereign-event-token"
 	path, rpcHandler := sovereignv1connect.NewKnowledgeSovereignServiceHandler(
 		handler.NewSovereignHandler(repo),
-		connect.WithInterceptors(&optionalBearerInterceptor{
-			inner: handler.NewEventAuthInterceptor(providerEventToken, true),
-		}),
+		connect.WithInterceptors(rejectBearerInterceptor{}),
 	)
 	mux.Handle(path, rpcHandler)
 

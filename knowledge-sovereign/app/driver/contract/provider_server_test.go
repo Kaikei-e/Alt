@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"os"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -16,27 +17,32 @@ import (
 	sovereignv1connect "knowledge-sovereign/gen/proto/services/sovereign/v1/sovereignv1connect"
 )
 
-func TestStartProviderServer_AcceptsWithAndWithoutBearer(t *testing.T) {
+func TestStartProviderServer_Stage3cRejectsBearerAndAcceptsWithoutAuth(t *testing.T) {
 	port := startProviderServer(t, &fakeRepo{})
 	client := sovereignv1connect.NewKnowledgeSovereignServiceClient(
 		&http.Client{},
 		fmt.Sprintf("http://127.0.0.1:%d", port),
 	)
 
-	withBearer := connect.NewRequest(&sovereignv1.GetActiveProjectionVersionRequest{})
-	withBearer.Header().Set("Authorization", "Bearer test-sovereign-event-token")
-	resp, err := client.GetActiveProjectionVersion(context.Background(), withBearer)
-	require.NoError(t, err)
-	assert.Equal(t, int32(1), resp.Msg.GetVersion().GetVersion())
-
 	withoutBearer := connect.NewRequest(&sovereignv1.GetActiveProjectionVersionRequest{})
-	resp, err = client.GetActiveProjectionVersion(context.Background(), withoutBearer)
+	resp, err := client.GetActiveProjectionVersion(context.Background(), withoutBearer)
 	require.NoError(t, err)
 	assert.Equal(t, int32(1), resp.Msg.GetVersion().GetVersion())
 
-	wrongBearer := connect.NewRequest(&sovereignv1.GetActiveProjectionVersionRequest{})
-	wrongBearer.Header().Set("Authorization", "Bearer wrong-token")
-	_, err = client.GetActiveProjectionVersion(context.Background(), wrongBearer)
+	withOldBearer := connect.NewRequest(&sovereignv1.GetActiveProjectionVersionRequest{})
+	withOldBearer.Header().Set("Authorization", "Bearer test-sovereign-event-token")
+	_, err = client.GetActiveProjectionVersion(context.Background(), withOldBearer)
 	require.Error(t, err)
 	assert.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
+
+	withAnyBearer := connect.NewRequest(&sovereignv1.GetActiveProjectionVersionRequest{})
+	withAnyBearer.Header().Set("Authorization", "Bearer wrong-token")
+	_, err = client.GetActiveProjectionVersion(context.Background(), withAnyBearer)
+	require.Error(t, err)
+	assert.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
+
+	src, err := os.ReadFile("provider_server.go")
+	require.NoError(t, err)
+	assert.NotContains(t, string(src), "NewEventAuthInterceptor")
+	assert.NotContains(t, string(src), "providerEventToken")
 }

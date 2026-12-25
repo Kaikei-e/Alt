@@ -232,6 +232,51 @@ func TestDefaultSecretSpecs_NoDeadSecrets(t *testing.T) {
 	}
 }
 
+func TestDefaultSecretSpecs_Stage3cNoRetiredSovereignBearerSecrets(t *testing.T) {
+	retired := []string{
+		"sovereign_event_token.txt",
+		"sovereign_backend_token.txt",
+		"sovereign_operator_token.txt",
+		"sovereign_datahub_token.txt",
+		"sovereign_harvester_token.txt",
+		"sovereign_rag_token.txt",
+		"sovereign_recap_token.txt",
+	}
+
+	for _, name := range retired {
+		if _, ok := metaFor(name); ok {
+			t.Errorf("retired sovereign bearer secret %s must be removed from knownSecretMeta", name)
+		}
+	}
+
+	specs, err := DefaultSecretSpecs()
+	require.NoError(t, err)
+
+	specSet := make(map[string]bool, len(specs))
+	for _, s := range specs {
+		specSet[s.Filename] = true
+	}
+	for _, name := range retired {
+		if specSet[name] {
+			t.Errorf("retired sovereign bearer secret %s must not be in DefaultSecretSpecs", name)
+		}
+	}
+	if !specSet["sovereign_admin_token.txt"] {
+		t.Errorf("sovereign_admin_token.txt must remain in DefaultSecretSpecs for :9501 admin surface")
+	}
+
+	dir := t.TempDir()
+	_, err = GenerateSecrets(dir, specs, false)
+	require.NoError(t, err)
+	for _, name := range retired {
+		if _, statErr := os.Stat(filepath.Join(dir, name)); statErr == nil {
+			t.Errorf("GenerateSecrets must not create retired secret %s", name)
+		}
+	}
+	_, err = os.Stat(filepath.Join(dir, "sovereign_admin_token.txt"))
+	require.NoError(t, err)
+}
+
 // TestDefaultSecretSpecs_KratosCipherSecretTruncatedTo32 guards a specific
 // generation-strategy requirement Kratos enforces: the cipher secret must
 // be exactly 32 characters.
