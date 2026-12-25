@@ -31,8 +31,12 @@ vi.mock("#lib/reader/reader-overlay.svelte.js", () => ({
 	getReaderOverlaySession: vi.fn(),
 	resetReaderOverlaySessions: vi.fn(),
 }));
+const { mockPageState } = vi.hoisted(() => ({
+	mockPageState: { url: new URL("http://localhost/feeds/search") },
+}));
+
 vi.mock("$app/state", () => ({
-	page: { url: new URL("http://localhost/feeds/search") },
+	page: mockPageState,
 }));
 
 import Page from "./+page.svelte";
@@ -54,6 +58,7 @@ async function settle(ms = 250) {
 
 describe("Archive Desk search continuity across a rotation", () => {
 	beforeEach(() => {
+		mockPageState.url = new URL("http://localhost/feeds/search");
 		vi.mocked(openReaderOverlay).mockReset();
 		vi.mocked(searchFeedsClient).mockReset();
 		vi.mocked(searchFeedsClient).mockResolvedValue({
@@ -122,5 +127,38 @@ describe("Archive Desk search continuity across a rotation", () => {
 		expect(ctx?.currentIndex).toBe(0);
 		expect(ctx?.items?.[0]?.url).toBe(HIT.link);
 		expect(document.querySelector('[role="dialog"]')).toBeNull();
+	});
+});
+
+describe("/feeds/search?q= initial search request count", () => {
+	const DESKTOP = { width: 1280, height: 800 };
+
+	beforeEach(() => {
+		mockPageState.url = new URL("http://localhost/feeds/search?q=runes");
+		vi.mocked(searchFeedsClient).mockReset();
+		vi.mocked(searchFeedsClient).mockResolvedValue({
+			results: [HIT],
+			error: null,
+			next_cursor: null,
+			has_more: false,
+		} as unknown as Awaited<ReturnType<typeof searchFeedsClient>>);
+	});
+
+	it("sends the search once when opened on desktop with ?q=", async () => {
+		await page.viewport(DESKTOP.width, DESKTOP.height);
+		await render(Page);
+		await settle(400);
+
+		await expect.element(page.getByText(HIT.title)).toBeInTheDocument();
+		expect(vi.mocked(searchFeedsClient)).toHaveBeenCalledTimes(1);
+	});
+
+	it("sends the search once when opened on mobile with ?q=", async () => {
+		await page.viewport(PORTRAIT.width, PORTRAIT.height);
+		await render(Page);
+		await settle(400);
+
+		await expect.element(page.getByText(HIT.title)).toBeInTheDocument();
+		expect(vi.mocked(searchFeedsClient)).toHaveBeenCalledTimes(1);
 	});
 });
