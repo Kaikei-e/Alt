@@ -67,6 +67,45 @@ class TestPostgresGateway:
         assert "fulltext_html" in query
         assert "LEFT(fulltext_html" not in query
 
+    async def test_fetch_genre_evidence_articles_queries_latest_succeeded_run_by_rank(
+        self, mock_pool: tuple[MagicMock, AsyncMock]
+    ) -> None:
+        pool, conn = mock_pool
+        conn.fetch.return_value = [
+            {
+                "article_id": "art-1",
+                "title": "Evidence 1",
+                "fulltext_html": "<p>Body 1</p>",
+            }
+        ]
+        gw = PostgresGateway(pool)
+        job_id = uuid4()
+
+        result = await gw.fetch_genre_evidence_articles(job_id, "ai", limit=5)
+
+        conn.fetch.assert_called_once()
+        query, *params = conn.fetch.call_args[0]
+        assert params == [job_id, "ai", 5]
+        assert "recap_subworker_runs" in query
+        assert "status = 'succeeded'" in query
+        assert "ORDER BY started_at DESC" in query
+        assert "recap_subworker_clusters" in query
+        assert "recap_cluster_evidence" in query
+        assert "recap_job_articles" in query
+        assert "ce.rank" in query
+        assert "LIMIT $3" in query
+        assert "LEFT(fulltext_html" not in query
+        assert "published_at" not in query
+        assert "source_url" not in query
+        assert "lang_hint" not in query
+        assert result == [
+            {
+                "article_id": "art-1",
+                "title": "Evidence 1",
+                "fulltext_html": "<p>Body 1</p>",
+            }
+        ]
+
     async def test_fetch_stage_logs_batch_groups_by_job_id(
         self, mock_pool: tuple[MagicMock, AsyncMock]
     ) -> None:

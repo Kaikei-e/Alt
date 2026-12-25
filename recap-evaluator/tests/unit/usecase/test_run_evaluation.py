@@ -325,3 +325,64 @@ class TestRunEvaluationGenreErrors:
         assert run.overall_alert_level == AlertLevel.WARN
         assert saved_metrics["overall_alert_level"] == "warn"
         assert saved_metrics["unmeasured_dimensions"]["genre"] == "no_result"
+
+    async def test_outputs_without_evidence_record_unmeasured_summary_and_warn(self) -> None:
+        db = _make_worker_db()
+        summary_eval = AsyncMock()
+        summary_eval.evaluate_batch.return_value = SummaryMetrics(
+            sample_count=0,
+            success_count=0,
+            unmeasured_output_count=3,
+            alert_level=AlertLevel.WARN,
+        )
+        uc = RunEvaluationUsecase(
+            genre_evaluator=AsyncMock(),
+            cluster_evaluator=AsyncMock(),
+            summary_evaluator=summary_eval,
+            pipeline_evaluator=AsyncMock(),
+            db=db,
+        )
+
+        run = await uc.execute(
+            window_days=7,
+            include_genre=False,
+            include_cluster=False,
+            include_summary=True,
+            include_pipeline=False,
+        )
+
+        saved_metrics: dict[str, Any] = db.save_evaluation_run.call_args.kwargs["metrics"]
+        assert run.overall_alert_level == AlertLevel.WARN
+        assert saved_metrics["overall_alert_level"] == "warn"
+        assert saved_metrics["unmeasured_dimensions"]["summary"] == "outputs_without_evidence:3"
+
+    async def test_partial_missing_evidence_records_count_and_prevents_ok(self) -> None:
+        db = _make_worker_db()
+        summary_eval = AsyncMock()
+        summary_eval.evaluate_batch.return_value = SummaryMetrics(
+            sample_count=2,
+            success_count=2,
+            overall_quality_score=0.8,
+            unmeasured_output_count=1,
+            alert_level=AlertLevel.OK,
+        )
+        uc = RunEvaluationUsecase(
+            genre_evaluator=AsyncMock(),
+            cluster_evaluator=AsyncMock(),
+            summary_evaluator=summary_eval,
+            pipeline_evaluator=AsyncMock(),
+            db=db,
+        )
+
+        run = await uc.execute(
+            window_days=7,
+            include_genre=False,
+            include_cluster=False,
+            include_summary=True,
+            include_pipeline=False,
+        )
+
+        saved_metrics: dict[str, Any] = db.save_evaluation_run.call_args.kwargs["metrics"]
+        assert run.overall_alert_level == AlertLevel.WARN
+        assert saved_metrics["overall_alert_level"] == "warn"
+        assert saved_metrics["unmeasured_dimensions"]["summary"] == "outputs_without_evidence:1"

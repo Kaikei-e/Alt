@@ -398,21 +398,24 @@ async def _capture_judge_prompt(
 
     def ollama_handler(request: httpx.Request) -> httpx.Response:
         payload = json.loads(request.content.decode("utf-8"))
-        captured_prompts.append(payload["prompt"])
-        return httpx.Response(
-            200,
-            json={
-                "response": json.dumps(
-                    {
-                        "coherence": 4,
-                        "consistency": 4,
-                        "fluency": 4,
-                        "relevance": 4,
-                        "reasoning": "ok",
-                    }
-                )
-            },
-        )
+        prompt_text = payload["prompt"]
+        if "元記事:\n" in prompt_text:
+            captured_prompts.append(prompt_text)
+            return httpx.Response(
+                200,
+                json={
+                    "response": json.dumps(
+                        {
+                            "coherence": 4,
+                            "consistency": 4,
+                            "fluency": 4,
+                            "relevance": 4,
+                            "reasoning": "ok",
+                        }
+                    )
+                },
+            )
+        return httpx.Response(200, json={"response": json.dumps({"score": 4})})
 
     settings = _make_judge_settings()
     rouge = MagicMock()
@@ -464,3 +467,257 @@ class TestSummaryEvaluatorArticleText:
         assert "&lt;" not in body
         assert BODY_MARKER in body
         assert len(body) > LEFT_LIMIT
+
+
+def _make_evidence_article(article_id: str, title: str, body: str) -> dict[str, Any]:
+    return {
+        "article_id": article_id,
+        "title": title,
+        "fulltext_html": f"<p>{body}</p>",
+    }
+
+
+def _make_long_body(marker: str, total_chars: int = 5340, marker_offset: int = 20) -> str:
+    prefix = "あ" * marker_offset
+    suffix_len = total_chars - len(prefix) - len(marker)
+    assert suffix_len > 0
+    return f"{prefix}{marker}" + ("い" * suffix_len)
+
+
+async def _run_evaluator_with_evidence(
+    outputs: list[dict[str, Any]],
+    evidence_by_genre: dict[str, list[dict[str, Any]]],
+    job_articles: list[dict[str, Any]] | None = None,
+    sample_per_job: int = 5,
+) -> tuple[SummaryMetrics, list[str], list[str], list[list[str]], AsyncMock]:
+    job_id = uuid4()
+    db = AsyncMock()
+    db.fetch_outputs.return_value = outputs
+    db.fetch_job_articles.return_value = job_articles if job_articles is not None else []
+
+    async def fake_fetch_genre_evidence(
+        _job_id: Any, genre: str, limit: int = 5
+    ) -> list[dict[str, Any]]:
+        return evidence_by_genre.get(genre, [])[:limit]
+
+    db.fetch_genre_evidence_articles.side_effect = fake_fetch_genre_evidence
+
+    captured_prompts: list[str] = []
+
+    def ollama_handler(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content.decode("utf-8"))
+        prompt_text = payload["prompt"]
+        if "元記事:\n" in prompt_text:
+            captured_prompts.append(prompt_text)
+            return httpx.Response(
+                200,
+                json={
+                    "response": json.dumps(
+                        {
+                            "coherence": 4,
+                            "consistency": 4,
+                            "fluency": 4,
+                            "relevance": 4,
+                            "reasoning": "ok",
+                        }
+                    )
+                },
+            )
+        return httpx.Response(200, json={"response": json.dumps({"score": 4})})
+
+    rouge = MagicMock()
+    rouge.compute_batch.return_value = {
+        "rouge_1_f1": 0.6,
+        "rouge_2_f1": 0.5,
+        "rouge_l_f1": 0.6,
+    }
+    faithfulness = MagicMock()
+    f_res = MagicMock()
+    f_res.faithfulness_score = 0.9
+    f_res.hallucination_score = 0.1
+    faithfulness.detect_batch.side_effect = lambda summaries, _src: [f_res for _ in summaries]
+
+    settings = _make_judge_settings()
+    async with httpx.AsyncClient(transport=httpx.MockTransport(ollama_handler)) as client:
+        ollama = OllamaGateway(client=client, settings=settings)
+        evaluator = SummaryEvaluator(
+            ollama=ollama,
+            db=db,
+            settings=settings,
+            thresholds=AlertThresholds(),
+            weights=EvaluatorWeights(),
+            rouge=rouge,
+            faithfulness=faithfulness,
+        )
+        metrics = await evaluator.evaluate_batch([job_id], sample_per_job=sample_per_job)
+        evaluator.shutdown()
+
+    rouge_sources: list[str] = (
+        list(rouge.compute_batch.call_args.args[1]) if rouge.compute_batch.called else []
+    )
+    faith_sources: list[list[str]] = (
+        list(faithfulness.detect_batch.call_args.args[1])
+        if faithfulness.detect_batch.called
+        else []
+    )
+    return metrics, captured_prompts, rouge_sources, faith_sources, db
+
+
+def _extract_article_section(prompt: str) -> str:
+    return prompt.split("元記事:\n", 1)[1].split("\n\n要約:", 1)[0]
+
+
+class TestSummaryEvaluatorEvidenceSelection:
+    async def test_output_is_judged_on_its_own_genre_articles_only(self) -> None:
+        outputs = [
+            {"genre": "ai", "summary_ja": "AI分野の要約です。", "body_json": {}},
+            {"genre": "space", "summary_ja": "宇宙分野の要約です。", "body_json": {}},
+        ]
+        evidence_by_genre = {
+            "ai": [
+                _make_evidence_article("ai-1", "AI記事", "AI_EVIDENCE_MARKER 日本語のAI記事本文。")
+            ],
+            "space": [
+                _make_evidence_article(
+                    "sp-1", "宇宙記事", "SPACE_EVIDENCE_MARKER 日本語の宇宙記事本文。"
+                )
+            ],
+        }
+        unrelated_job_articles = [
+            _make_evidence_article("other-1", "無関係", "UNRELATED_JOB_MARKER 別のジャンルの記事。")
+        ]
+
+        metrics, prompts, rouge_sources, faith_sources, db = await _run_evaluator_with_evidence(
+            outputs=outputs,
+            evidence_by_genre=evidence_by_genre,
+            job_articles=unrelated_job_articles,
+        )
+
+        assert metrics.sample_count == 2
+        db.fetch_job_articles.assert_not_called()
+        assert len(prompts) == 2
+
+        by_summary: dict[str, str] = {}
+        for prompt in prompts:
+            summary_part = prompt.split("\n\n要約:\n", 1)[1].split("\n\nJSON評価結果:", 1)[0]
+            by_summary[summary_part] = _extract_article_section(prompt)
+
+        ai_section = by_summary["AI分野の要約です。"]
+        space_section = by_summary["宇宙分野の要約です。"]
+        assert "AI_EVIDENCE_MARKER" in ai_section
+        assert "SPACE_EVIDENCE_MARKER" not in ai_section
+        assert "UNRELATED_JOB_MARKER" not in ai_section
+        assert "SPACE_EVIDENCE_MARKER" in space_section
+        assert "AI_EVIDENCE_MARKER" not in space_section
+        assert "UNRELATED_JOB_MARKER" not in space_section
+
+        assert len(rouge_sources) == 2
+        assert any(
+            "AI_EVIDENCE_MARKER" in s and "SPACE_EVIDENCE_MARKER" not in s for s in rouge_sources
+        )
+        assert any(
+            "SPACE_EVIDENCE_MARKER" in s and "AI_EVIDENCE_MARKER" not in s for s in rouge_sources
+        )
+        assert len(faith_sources) == 2
+        faith_joined = [" ".join(sents) for sents in faith_sources]
+        assert any(
+            "AI_EVIDENCE_MARKER" in s and "SPACE_EVIDENCE_MARKER" not in s for s in faith_joined
+        )
+        assert any(
+            "SPACE_EVIDENCE_MARKER" in s and "AI_EVIDENCE_MARKER" not in s for s in faith_joined
+        )
+
+    async def test_five_long_articles_each_reach_the_judge(self) -> None:
+        markers = [f"LONG_ART_MARKER_{i}" for i in range(5)]
+        articles = [
+            _make_evidence_article(f"a-{i}", f"記事{i}", _make_long_body(markers[i], 5340))
+            for i in range(5)
+        ]
+        outputs = [{"genre": "tech", "summary_ja": "5記事の要約。", "body_json": {}}]
+
+        metrics, prompts, rouge_sources, faith_sources, _ = await _run_evaluator_with_evidence(
+            outputs=outputs,
+            evidence_by_genre={"tech": articles},
+        )
+
+        assert metrics.sample_count == 1
+        assert len(prompts) == 1
+        article_section = _extract_article_section(prompts[0])
+        assert len(article_section) <= 4000
+        for marker in markers:
+            assert marker in article_section
+            assert marker in rouge_sources[0]
+            assert marker in " ".join(faith_sources[0])
+
+    async def test_short_article_leaves_its_share_to_longer_articles(self) -> None:
+        short_body = "短い記事です。"
+        # Block 0 ("Title: S0\n" + short_body) uses far less than 798 chars,
+        # leaving ~950+ chars for each of the four remaining long articles.
+        bonus_markers = [f"SHARE_BONUS_{i}" for i in range(1, 5)]
+        articles = [
+            _make_evidence_article("short-0", "S0", short_body),
+            *[
+                _make_evidence_article(
+                    f"long-{i}",
+                    f"L{i}",
+                    _make_long_body(bonus_markers[i - 1], total_chars=5000, marker_offset=840),
+                )
+                for i in range(1, 5)
+            ],
+        ]
+        outputs = [{"genre": "tech", "summary_ja": "長短混在の要約。", "body_json": {}}]
+
+        _, prompts, rouge_sources, _, _ = await _run_evaluator_with_evidence(
+            outputs=outputs,
+            evidence_by_genre={"tech": articles},
+        )
+
+        article_section = _extract_article_section(prompts[0])
+        assert len(article_section) <= 4000
+        assert short_body in article_section
+        for marker in bonus_markers:
+            assert marker in article_section
+            assert marker in rouge_sources[0]
+
+    async def test_output_without_evidence_is_skipped_and_never_ok(self) -> None:
+        outputs = [{"genre": "missing", "summary_ja": "証拠のない要約。", "body_json": {}}]
+        unrelated = [_make_evidence_article("other-1", "無関係", "UNRELATED_JOB_MARKER")]
+
+        metrics, prompts, rouge_sources, faith_sources, db = await _run_evaluator_with_evidence(
+            outputs=outputs,
+            evidence_by_genre={},
+            job_articles=unrelated,
+        )
+
+        db.fetch_job_articles.assert_not_called()
+        assert prompts == []
+        assert rouge_sources == []
+        assert faith_sources == []
+        assert metrics.sample_count == 0
+        assert metrics.unmeasured_output_count == 1
+        assert metrics.alert_level != AlertLevel.OK
+
+    async def test_mixed_outputs_exclude_missing_evidence_and_record_count(self) -> None:
+        outputs = [
+            {"genre": "ai", "summary_ja": "AIの要約。", "body_json": {}},
+            {"genre": "missing", "summary_ja": "証拠なしの要約。", "body_json": {}},
+        ]
+        evidence_by_genre = {
+            "ai": [_make_evidence_article("ai-1", "AI記事", "AI_ONLY_MARKER 本文。")],
+        }
+
+        metrics, prompts, rouge_sources, faith_sources, db = await _run_evaluator_with_evidence(
+            outputs=outputs,
+            evidence_by_genre=evidence_by_genre,
+            job_articles=[_make_evidence_article("x-1", "他", "WRONG_MARKER")],
+        )
+
+        db.fetch_job_articles.assert_not_called()
+        assert metrics.sample_count == 1
+        assert metrics.unmeasured_output_count == 1
+        assert metrics.alert_level != AlertLevel.OK
+        assert len(prompts) == 1
+        assert "AI_ONLY_MARKER" in _extract_article_section(prompts[0])
+        assert "WRONG_MARKER" not in _extract_article_section(prompts[0])
+        assert len(rouge_sources) == 1
+        assert len(faith_sources) == 1
