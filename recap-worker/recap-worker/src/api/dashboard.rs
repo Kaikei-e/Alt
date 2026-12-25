@@ -778,8 +778,8 @@ mod tests {
             self.inner.get_recap_jobs(window_seconds, limit).await
         }
 
-        async fn delete_old_jobs(&self, retention_days: i64) -> crate::error::Result<u64> {
-            self.inner.delete_old_jobs(retention_days).await
+        async fn prune_old_runs(&self, keep_runs: u32) -> crate::error::Result<u64> {
+            self.inner.prune_old_runs(keep_runs).await
         }
 
         async fn record_status_transition(

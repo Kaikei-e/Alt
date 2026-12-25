@@ -120,13 +120,13 @@ impl BatchDaemon {
         //   2. **その 1 件以外** の pending/running を全部 `failed` に sweep。
         //      プロセスが起動し直したということは前プロセスは死んでいる
         //      ので、選ばれなかった in-flight 行は定義上全て orphan。
-        //   3. 保持期間 (`RECAP_JOB_RETENTION_DAYS`) を超えた古い行を削除。
+        //   3. 保持回数 (`RECAP_JOB_RETENTION_RUNS`) を超えた古い実行を削除。
         //      daemon が当日走らない日は cleanup が呼ばれず累積する問題への
         //      対策で、起動時に必ず一度叩く。
         let resumable_target = self.scheduler.resolve_boot_time_resumable_target().await;
         match self.scheduler.cleanup_old_jobs().await {
             Ok(0) => {}
-            Ok(n) => info!(deleted = n, "boot-time hygiene: old jobs deleted"),
+            Ok(n) => info!(deleted_rows = n, "boot-time hygiene: old runs deleted"),
             Err(err) => error!(error = %err, "boot-time hygiene: cleanup_old_jobs failed"),
         }
         resumable_target

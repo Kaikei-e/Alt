@@ -631,18 +631,17 @@ impl Scheduler {
         boot_time_resumable_target(self.recap_dao.as_ref(), max_age).await
     }
 
-    /// 保持期間より古いジョブを削除する。
-    ///
-    /// CASCADEにより、関連するrecap_job_articles、recap_stage_state等も自動削除される。
-    /// Jobs with a card snapshot (`recap_card_snapshots`) are kept because cards / eval rows
-    /// are INSERT-only golden data whose FKs have no CASCADE.
+    /// 種類ごとに新しい `RECAP_JOB_RETENTION_RUNS` 回だけを残す。recap-db の行を消すのはここだけ。
     pub(crate) async fn cleanup_old_jobs(&self) -> Result<u64> {
-        let retention_days = self.config.job_retention_days();
-        let deleted_count = self.recap_dao.delete_old_jobs(retention_days).await?;
-        if deleted_count > 0 {
-            tracing::info!(retention_days, deleted_count, "cleaned up old recap jobs");
-        }
-        Ok(deleted_count)
+        let deleted_rows = self
+            .recap_dao
+            .prune_old_runs(self.config.job_retention_runs())
+            .await?;
+        self.pipeline
+            .metrics()
+            .retention_last_success_timestamp
+            .set(chrono::Utc::now().timestamp() as f64);
+        Ok(deleted_rows)
     }
 
     /// 分類評価を実行し、結果をrecap_system_metricsに保存する

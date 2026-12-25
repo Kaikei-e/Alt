@@ -1219,286 +1219,57 @@ async fn non_completion_transitions_enqueue_nothing() -> anyhow::Result<()> {
     Ok(())
 }
 
-static DELETE_OLD_JOBS_TEST_MUTEX: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-
-async fn setup_delete_old_jobs_tables(pool: &PgPool) -> anyhow::Result<()> {
-    pool.execute(
-        r"
-        CREATE TABLE IF NOT EXISTS recap_jobs (
-            job_id UUID PRIMARY KEY,
-            status TEXT NOT NULL DEFAULT 'pending',
-            last_stage TEXT,
-            kicked_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-            note TEXT,
-            trigger_source TEXT NOT NULL DEFAULT 'system',
-            window_days INTEGER NOT NULL DEFAULT 7,
-            user_id UUID
-        );
-        ALTER TABLE recap_jobs ADD COLUMN IF NOT EXISTS trigger_source TEXT NOT NULL DEFAULT 'system';
-        ALTER TABLE recap_jobs ADD COLUMN IF NOT EXISTS window_days INTEGER NOT NULL DEFAULT 7;
-        ALTER TABLE recap_jobs ADD COLUMN IF NOT EXISTS user_id UUID;
-        CREATE TABLE IF NOT EXISTS recap_card_snapshots (
-            job_id UUID PRIMARY KEY REFERENCES recap_jobs(job_id),
-            from_ts TIMESTAMPTZ NOT NULL,
-            to_ts TIMESTAMPTZ NOT NULL,
-            feed_ids UUID[] NOT NULL DEFAULT '{}',
-            read_feed_ids UUID[] NOT NULL DEFAULT '{}',
-            previous_job_id UUID,
-            previous_cards JSONB NOT NULL DEFAULT '[]',
-            params_version TEXT NOT NULL,
-            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-        );
-        CREATE TABLE IF NOT EXISTS recap_card_candidates (
-            id UUID PRIMARY KEY,
-            job_id UUID NOT NULL REFERENCES recap_jobs(job_id),
-            rank INT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS recap_cards (
-            id UUID PRIMARY KEY,
-            job_id UUID NOT NULL REFERENCES recap_jobs(job_id),
-            rank INT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS recap_card_job_stats (
-            job_id UUID PRIMARY KEY REFERENCES recap_jobs(job_id)
-        );
-        CREATE TABLE IF NOT EXISTS recap_eval_windows (
-            id UUID PRIMARY KEY,
-            snapshot_job_id UUID NOT NULL REFERENCES recap_jobs(job_id)
-        );
-        CREATE TABLE IF NOT EXISTS recap_card_rejections (
-            id UUID PRIMARY KEY,
-            job_id UUID NOT NULL REFERENCES recap_jobs(job_id),
-            candidate_id UUID NOT NULL,
-            stage TEXT NOT NULL,
-            reason TEXT NOT NULL,
-            attempt INT NOT NULL,
-            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-        );
-        ",
-    )
-    .await?;
-    Ok(())
-}
-
-#[tokio::test]
-async fn test_delete_old_jobs_preserves_card_snapshots() -> anyhow::Result<()> {
-    let Ok(database_url) = std::env::var("DATABASE_URL") else {
-        return Ok(());
-    };
-    let _guard = DELETE_OLD_JOBS_TEST_MUTEX.lock().await;
-    let pool = PgPoolOptions::new()
-        .max_connections(1)
-        .connect(&database_url)
-        .await?;
-
-    setup_delete_old_jobs_tables(&pool).await?;
-
-    let old_job_id = Uuid::new_v4();
-    let preserved_job_id = Uuid::new_v4();
-
-    // Insert 2 jobs older than 14 days setting every NOT NULL column explicitly
-    sqlx::query(
-        r"
-        INSERT INTO recap_jobs (
-            job_id, status, last_stage, kicked_at, updated_at, note, trigger_source, window_days
-        )
-        VALUES 
-            ($1, 'completed', NULL, NOW() - INTERVAL '30 days', NOW() - INTERVAL '30 days', NULL, 'system', 3),
-            ($2, 'completed', NULL, NOW() - INTERVAL '30 days', NOW() - INTERVAL '30 days', NULL, 'cards', 3)
-        ON CONFLICT (job_id) DO NOTHING
-        ",
-    )
-    .bind(old_job_id)
-    .bind(preserved_job_id)
-    .execute(&pool)
-    .await?;
-
-    // Reference preserved_job_id in recap_card_snapshots with all NOT NULL columns
-    sqlx::query(
-        r"
-        INSERT INTO recap_card_snapshots (job_id, from_ts, to_ts, feed_ids, params_version)
-        VALUES ($1, NOW() - INTERVAL '30 days', NOW() - INTERVAL '27 days', ARRAY[]::uuid[], 'v1')
-        ON CONFLICT (job_id) DO NOTHING
-        ",
-    )
-    .bind(preserved_job_id)
-    .execute(&pool)
-    .await?;
-
-    let dao = UnifiedDao::new(pool.clone());
-
-    // Run delete_old_jobs with 14 days retention
-    let deleted = dao.delete_old_jobs(14).await?;
-    assert!(
-        deleted >= 1,
-        "delete_old_jobs must delete at least the unreferenced old job"
-    );
-
-    // Verify old system job is deleted
-    let old_exists: bool =
-        sqlx::query_scalar(r"SELECT EXISTS (SELECT 1 FROM recap_jobs WHERE job_id = $1)")
-            .bind(old_job_id)
-            .fetch_one(&pool)
-            .await?;
-    assert!(!old_exists, "old system job must be deleted");
-
-    // Verify preserved_job_id still exists
-    let preserved_exists: bool =
-        sqlx::query_scalar(r"SELECT EXISTS (SELECT 1 FROM recap_jobs WHERE job_id = $1)")
-            .bind(preserved_job_id)
-            .fetch_one(&pool)
-            .await?;
-    assert!(
-        preserved_exists,
-        "job referenced in recap_card_snapshots must be preserved"
-    );
-
-    // Clean up
-    sqlx::query("DELETE FROM recap_card_snapshots WHERE job_id = $1")
-        .bind(preserved_job_id)
-        .execute(&pool)
-        .await?;
-    sqlx::query("DELETE FROM recap_jobs WHERE job_id = $1")
-        .bind(preserved_job_id)
-        .execute(&pool)
-        .await?;
-    sqlx::query("DELETE FROM recap_jobs WHERE job_id = $1")
-        .bind(old_job_id)
-        .execute(&pool)
-        .await?;
-
-    Ok(())
-}
-
-#[tokio::test]
-async fn test_delete_old_jobs_preserves_card_rejections_without_snapshot() -> anyhow::Result<()> {
-    let Ok(database_url) = std::env::var("DATABASE_URL") else {
-        return Ok(());
-    };
-    let _guard = DELETE_OLD_JOBS_TEST_MUTEX.lock().await;
-    let pool = PgPoolOptions::new()
-        .max_connections(1)
-        .connect(&database_url)
-        .await?;
-
-    setup_delete_old_jobs_tables(&pool).await?;
-
-    let old_job_id = Uuid::new_v4();
-    let rejected_job_id = Uuid::new_v4();
-    let rejection_id = Uuid::new_v4();
-
-    sqlx::query(
-        r"
-        INSERT INTO recap_jobs (job_id, status, last_stage, kicked_at, updated_at, note, trigger_source, window_days)
-        VALUES
-            ($1, 'completed', NULL, NOW() - INTERVAL '30 days', NOW() - INTERVAL '30 days', NULL, 'system', 3),
-            ($2, 'failed', 'generate', NOW() - INTERVAL '30 days', NOW() - INTERVAL '30 days', NULL, 'cards', 3)
-        ON CONFLICT (job_id) DO NOTHING
-        ",
-    )
-    .bind(old_job_id)
-    .bind(rejected_job_id)
-    .execute(&pool)
-    .await?;
-
-    sqlx::query(
-        r"
-        INSERT INTO recap_card_rejections (id, job_id, candidate_id, stage, reason, attempt)
-        VALUES ($1, $2, $3, 'generate', 'invalid_json', 1)
-        ON CONFLICT (id) DO NOTHING
-        ",
-    )
-    .bind(rejection_id)
-    .bind(rejected_job_id)
-    .bind(Uuid::new_v4())
-    .execute(&pool)
-    .await?;
-
-    let dao = UnifiedDao::new(pool.clone());
-    let deleted = dao.delete_old_jobs(14).await?;
-    assert!(
-        deleted >= 1,
-        "delete_old_jobs must delete at least the unreferenced old job"
-    );
-
-    let old_exists: bool =
-        sqlx::query_scalar(r"SELECT EXISTS (SELECT 1 FROM recap_jobs WHERE job_id = $1)")
-            .bind(old_job_id)
-            .fetch_one(&pool)
-            .await?;
-    assert!(!old_exists, "old unreferenced job must be deleted");
-
-    let rejected_exists: bool =
-        sqlx::query_scalar(r"SELECT EXISTS (SELECT 1 FROM recap_jobs WHERE job_id = $1)")
-            .bind(rejected_job_id)
-            .fetch_one(&pool)
-            .await?;
-    assert!(
-        rejected_exists,
-        "job referenced in recap_card_rejections without snapshot must be preserved"
-    );
-
-    sqlx::query("DELETE FROM recap_card_rejections WHERE id = $1")
-        .bind(rejection_id)
-        .execute(&pool)
-        .await?;
-    sqlx::query("DELETE FROM recap_jobs WHERE job_id IN ($1, $2)")
-        .bind(rejected_job_id)
-        .bind(old_job_id)
-        .execute(&pool)
-        .await?;
-
-    Ok(())
-}
-
+/// A new table that names a run has to join the sweep, or its rows outlive the run unnoticed.
 #[test]
-fn test_delete_old_jobs_sql_excludes_all_non_cascading_references() {
-    let normalized = super::job::RecapDao::DELETE_OLD_JOBS_SQL
-        .split_whitespace()
+fn every_migrated_table_that_names_a_run_is_swept() {
+    use std::collections::BTreeSet;
+
+    const NAMES_NO_RECAP_RUN: [&str; 1] = ["admin_jobs"];
+
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../recap-migration-atlas/migrations");
+    let mut files: Vec<_> = std::fs::read_dir(&dir)
+        .expect("read migrations")
+        .map(|entry| entry.expect("migration entry").path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "sql"))
+        .collect();
+    files.sort();
+    let sql = files
+        .iter()
+        .map(|path| std::fs::read_to_string(path).expect("read migration"))
         .collect::<Vec<_>>()
-        .join(" ");
+        .join("\n");
 
-    assert!(
-        normalized.contains("DELETE FROM recap_jobs"),
-        "query must target recap_jobs"
-    );
+    let create = regex::Regex::new(
+        r"(?is)CREATE TABLE (?:IF NOT EXISTS )?(?:public\.)?(\w+)\s*\((.*?)\n\s*\)",
+    )
+    .expect("create regex");
+    let run_column = regex::Regex::new(r"(?im)^\s*(?:recap_)?job_id\s+UUID").expect("column regex");
+    let run_child =
+        regex::Regex::new(r"(?i)REFERENCES (?:recap_subworker_runs|recap_subworker_clusters)\b")
+            .expect("child regex");
+    let dropped = regex::Regex::new(r"(?i)DROP TABLE (?:IF EXISTS )?(\w+)").expect("drop regex");
 
-    let expected_guards = [
-        (
-            "recap_card_snapshots",
-            "SELECT 1 FROM recap_card_snapshots s WHERE s.job_id = recap_jobs.job_id",
-        ),
-        (
-            "recap_card_candidates",
-            "SELECT 1 FROM recap_card_candidates c WHERE c.job_id = recap_jobs.job_id",
-        ),
-        (
-            "recap_cards",
-            "SELECT 1 FROM recap_cards rc WHERE rc.job_id = recap_jobs.job_id",
-        ),
-        (
-            "recap_card_job_stats",
-            "SELECT 1 FROM recap_card_job_stats js WHERE js.job_id = recap_jobs.job_id",
-        ),
-        (
-            "recap_eval_windows",
-            "SELECT 1 FROM recap_eval_windows ew WHERE ew.snapshot_job_id = recap_jobs.job_id",
-        ),
-        (
-            "recap_card_rejections",
-            "SELECT 1 FROM recap_card_rejections cr WHERE cr.job_id = recap_jobs.job_id",
-        ),
-    ];
-
-    for (table, subquery) in expected_guards {
-        let compact = format!("NOT EXISTS ({subquery})");
-        let spaced = format!("NOT EXISTS ( {subquery} )");
+    let mut naming_a_run: BTreeSet<String> = create
+        .captures_iter(&sql)
+        .filter(|table| run_column.is_match(&table[2]) || run_child.is_match(&table[2]))
+        .map(|table| table[1].to_string())
+        .collect();
+    for table in dropped.captures_iter(&sql) {
+        naming_a_run.remove(&table[1]);
+    }
+    for table in NAMES_NO_RECAP_RUN {
         assert!(
-            normalized.contains(&compact) || normalized.contains(&spaced),
-            "DELETE_OLD_JOBS_SQL must exclude jobs referenced by {table}: missing `{subquery}` in `{normalized}`"
+            naming_a_run.remove(table),
+            "{table} is gone, drop the exemption"
         );
     }
+
+    let swept: BTreeSet<String> = super::retention::RUN_TABLES
+        .iter()
+        .map(|(table, _)| (*table).to_string())
+        .collect();
+    assert_eq!(swept, naming_a_run);
 }
 
 const MORNING_LETTER_INITIAL_MIGRATION_SQL: &str = include_str!(

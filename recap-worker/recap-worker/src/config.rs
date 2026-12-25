@@ -229,7 +229,7 @@ pub struct Config {
     classification_queue_chunk_size: usize,
     classification_queue_max_retries: i32,
     classification_queue_retry_delay_ms: u64,
-    job_retention_days: i64,
+    job_retention_runs: u32,
     resumable_max_age_hours: i64,
     classification_eval: ClassificationEvalConfig,
     clustering_genre_timeout: Duration,
@@ -437,7 +437,7 @@ impl Config {
         let pre_refresh = load_pre_refresh_config()?;
         let db_pool = load_db_pool_config()?;
         let queue = load_classification_queue_config()?;
-        let job_retention_days = parse_i64("RECAP_JOB_RETENTION_DAYS", 14)?;
+        let job_retention_runs = parse_ranged_u32("RECAP_JOB_RETENTION_RUNS", "20", 1, 1000)?;
         // Default 4h: a legit batch Recap typically finishes in 1–2h, so 4h
         // is ~2x headroom for a single crash-recover cycle. Longer ages are
         // almost always chronic (resume-loop + subworker-orphan deadlock,
@@ -510,7 +510,7 @@ impl Config {
             pre_refresh,
             db_pool,
             queue,
-            job_retention_days,
+            job_retention_runs,
             resumable_max_age_hours,
             classification_eval,
             clustering_genre_timeout,
@@ -545,7 +545,7 @@ impl Config {
         pre_refresh: PreRefreshConfig,
         db_pool: DbPoolConfig,
         queue: QueueConfig,
-        job_retention_days: i64,
+        job_retention_runs: u32,
         resumable_max_age_hours: i64,
         classification_eval: ClassificationEvalConfig,
         clustering_genre_timeout: Duration,
@@ -620,7 +620,7 @@ impl Config {
             classification_queue_chunk_size: queue.classification_queue_chunk_size,
             classification_queue_max_retries: queue.classification_queue_max_retries,
             classification_queue_retry_delay_ms: queue.classification_queue_retry_delay_ms,
-            job_retention_days,
+            job_retention_runs,
             resumable_max_age_hours,
             classification_eval,
             clustering_genre_timeout,
@@ -920,8 +920,9 @@ impl Config {
         self.resumable_max_age_hours
     }
 
-    pub fn job_retention_days(&self) -> i64 {
-        self.job_retention_days
+    #[must_use]
+    pub fn job_retention_runs(&self) -> u32 {
+        self.job_retention_runs
     }
 
     #[must_use]
@@ -3432,6 +3433,33 @@ mod tests {
                 let config = Config::from_env().expect("valid max_attempts should succeed");
                 assert_eq!(config.cards_max_attempts(), valid);
             });
+        }
+    }
+
+    #[test]
+    fn from_env_job_retention_runs_defaults_to_twenty_and_never_accepts_zero() {
+        let _lock = ENV_MUTEX.lock().expect("env mutex");
+        let with_runs = |value: Option<&'static str>| {
+            let mut vars = required_base();
+            vars.push(("RECAP_JOB_RETENTION_RUNS", value));
+            temp_env::with_vars(vars, Config::from_env)
+        };
+
+        for (value, runs) in [(None, 20), (Some("1"), 1), (Some("50"), 50)] {
+            let config = with_runs(value).expect("valid retention");
+            assert_eq!(config.job_retention_runs(), runs);
+        }
+        for invalid in ["0", "-1", "1001", "abc"] {
+            assert!(
+                matches!(
+                    with_runs(Some(invalid)),
+                    Err(ConfigError::Invalid {
+                        name: "RECAP_JOB_RETENTION_RUNS",
+                        ..
+                    })
+                ),
+                "RECAP_JOB_RETENTION_RUNS={invalid} must stop startup"
+            );
         }
     }
 

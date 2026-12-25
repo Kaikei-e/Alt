@@ -365,7 +365,7 @@ Configuration is handled via `src/config.rs` (env vars) and dynamic DB overrides
 *   `CLASSIFICATION_QUEUE_RETRY_DELAY_MS`: Delay between retries in milliseconds (default: 5000).
 
 #### Job Management
-*   `RECAP_JOB_RETENTION_DAYS`: Number of days to retain job data (default: 14).
+*   `RECAP_JOB_RETENTION_RUNS`: Number of runs kept per kind (`trigger_source` + `window_days`) in recap-db (default: 20, range 1-1000). Runs in flight, runs of the last 24 hours, the newest result on screen and human-graded runs are kept in addition. The sweep runs at startup and after the daily batch, logs the deleted rows per table, and sets `recap_retention_last_success_timestamp_seconds` when it finishes ([[001131]]).
 
 #### Notification Outbox Relay
 *   `RECAP_NOTIFICATION_RELAY_ENABLED`: Enables the relay that forwards `notification_outbox` rows to `alt-data-hub` over mTLS (default: enabled — the relay runs unless this is explicitly set to a false-like value; an unparseable value fails startup rather than silently defaulting). When off, startup logs `notification_outbox_relay_disabled` and the outbox accumulates unforwarded rows. Exposes `notification_outbox_oldest_pending_age_seconds` and `notification_outbox_last_tick_timestamp_seconds` Prometheus gauges to distinguish a disabled relay from a wedged one.

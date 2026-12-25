@@ -243,8 +243,8 @@ impl JobDao for UnifiedDao {
         crate::store::dao::job::RecapDao::get_recap_jobs(&self.pool, window_seconds, limit).await
     }
 
-    async fn delete_old_jobs(&self, retention_days: i64) -> Result<u64> {
-        crate::store::dao::job::RecapDao::delete_old_jobs(&self.pool, retention_days).await
+    async fn prune_old_runs(&self, keep_runs: u32) -> Result<u64> {
+        crate::store::dao::retention::prune_old_runs(&self.pool, keep_runs).await
     }
 
     async fn record_status_transition(

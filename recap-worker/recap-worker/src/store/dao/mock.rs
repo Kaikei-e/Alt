@@ -390,7 +390,7 @@ impl RecapDao for MockRecapDao {
         Ok(vec![])
     }
 
-    async fn delete_old_jobs(&self, _retention_days: i64) -> Result<u64> {
+    async fn prune_old_runs(&self, _keep_runs: u32) -> Result<u64> {
         Ok(0)
     }
 

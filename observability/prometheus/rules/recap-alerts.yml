@@ -14,6 +14,7 @@
 #   - up{job="recap-worker-ops"} — Rust/Axum PKI ops listener (:9110, watched by PkiEnrollmentOpsDown)
 #   - recap_surface_last_success_timestamp_seconds{surface} — Unix timestamp of last successful generation, seeded from DB at startup
 #   - recap_surface_consecutive_failures{surface} — failed runs since last success, seeded from DB at startup
+#   - recap_retention_last_success_timestamp_seconds — last finished recap-db retention sweep, 0 until the first one after startup
 #
 # Delivery routing:
 #   - severity: warning -> Alertmanager pushover-ticket receiver (Normal priority 0, quiet hours respected)
@@ -120,3 +121,26 @@ groups:
             Check: docker compose -f compose/compose.yaml -p alt logs recap-worker
             Runbook: docs/runbooks/3days-recap-artefact-recovery.md
           runbook_url: "docs/runbooks/3days-recap-artefact-recovery.md"
+
+      # WARNING: recap-db retention has not finished a sweep in over 36h.
+      #
+      # The previous pg_cron job failed on every one of its 355 daily runs and nobody was told.
+      # The sweep runs at startup and after each daily batch, so 36h is one cycle plus margin.
+      # The gauge is 0 until the first sweep after a restart finishes; `for: 1h` leaves room for
+      # that sweep, and a process that never finishes one still alerts.
+      - alert: RecapRetentionStale
+        expr: time() - recap_retention_last_success_timestamp_seconds > 36 * 3600
+        for: 1h
+        labels:
+          severity: warning
+          service: recap-worker
+          stack: recap
+        annotations:
+          summary: "recap-db retention has not finished a sweep in over 36h"
+          description: |
+            recap_retention_last_success_timestamp_seconds is older than 36h, or still 0 one hour after startup.
+            Old recap runs are no longer deleted and recap-db keeps growing. No data is lost.
+            Check: docker compose -f compose/compose.yaml -p alt logs recap-worker, look for "cleanup" errors
+            and "retention deleted rows". A failed sweep is safe to repeat, the next one continues from there.
+            Reference: docs/services/recap-db.md
+          runbook_url: "docs/services/recap-db.md"

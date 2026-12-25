@@ -1,6 +1,6 @@
 # Recap Database Schema Contract
 
-_Last reviewed: November 19, 2026_
+_Last reviewed: December 26, 2026_
 
 **Location:** `recap-db`, `recap-migration-atlas`  
 **Port:** 5435 (host `127.0.0.1:5435:5432`)  
@@ -12,6 +12,7 @@ _Last reviewed: November 19, 2026_
 - **`recap_jobs` lifecycle**: Status transitions follow `pending` → `running` → `completed` | `failed` | `morning_completed`. There is explicitly no `morning_failed` status (failed morning jobs remain `failed`). Breaking the `morning_completed` lifecycle ([[000897]]) leaks rows in `pending`, corrupting dashboard queue metrics and triggering redundant re-enqueues.
 - **Atlas Migration Exclusivity**: Migrations must be executed via `recap-migration-atlas` (Atlas). Manual schema changes drift constraint checks (such as `chk_status_history_status`), causing worker crashes on PG constraint violations when writing new status entries.
 - **3-Day Active Window**: Recap batches operate on 3-day windows (`window_days=3`), while morning-update runs use `window_days=1`.
+- **Retention by run count**: `recap-worker` is the only owner of deletion. It keeps the newest `RECAP_JOB_RETENTION_RUNS` runs (default 20) of each kind (`trigger_source` + `window_days`) and removes every row of older runs from all tables. Runs in flight, runs of the last 24 hours, the newest result on screen, and runs with human grading (`recap_eval_windows`, `recap_card_ratings`) stay regardless of the count. A new table that carries a `job_id` must be added to `RUN_TABLES` in `src/store/dao/retention.rs`; a unit test fails until it is. The `pg_cron` extension stays installed because an applied migration creates it, but no job is scheduled ([[001131]]).
 - **`read_theme_versions` append-only immutability**: A `BEFORE UPDATE OR DELETE` trigger (`trg_read_theme_versions_immutable` executing `prevent_read_theme_version_mutation()`) rejects every update or deletion on `read_theme_versions`. Each version enforces `version >= 1`, uniqueness on `(user_id, theme_id, version)`, and foreign keys to both `read_themes (user_id, theme_id)` and `read_theme_runs (run_id)`.
 - **Theme publication ledger separation**: Published theme versions are recorded in `read_theme_version_publications` (`version_id` primary key referencing `read_theme_versions`) rather than mutating rows on `read_theme_versions`, preserving append-only immutability while enabling idempotent retry of unpublished events.
 
@@ -36,7 +37,7 @@ Tracks each recap pipeline run (batch, manual, or morning-update) and its lifecy
 | `window_days`      | `INTEGER`     | `NOT NULL`           | Recap window in days (`1` for morning-update, `3` for batch/manual 3-day recaps); no schema default. |
 
 ### `recap_job_status_history`
-Immutable, append-only event log of job status transitions (event-sourcing pattern), added alongside — not replacing — the mutable `recap_jobs.status` column, which `recap-worker` still updates in place as the denormalized current state. `reason` has repeatedly been the fastest path to root-causing multi-day incidents — see Known failure patterns below.
+Append-only event log of job status transitions (event-sourcing pattern; rows are never updated and leave only together with their run), added alongside — not replacing — the mutable `recap_jobs.status` column, which `recap-worker` still updates in place as the denormalized current state. `reason` has repeatedly been the fastest path to root-causing multi-day incidents — see Known failure patterns below.
 
 | Column Name       | Type          | Constraints         | Description                                      |
 |-------------------|---------------|----------------------|--------------------------------------------------|
@@ -166,7 +167,7 @@ Comments explain each column’s role (coarse candidates, refine decision, tag p
 ### `morning_letters` / `morning_letter_sources` / `morning_article_groups`
 Backing store for the Morning Letter feature (recap-worker's morning-update daemon, `/v1/morning/letters/*`). Superseded the earlier `morning_daily_summaries` / `morning_daily_evidence` tables, which are unwritten by any code path.
 
-`morning_article_groups` records overnight article dedup groups (`group_id`, `article_id`, `is_primary` for the group's representative article).
+`morning_article_groups` records overnight article dedup groups (`group_id`, `article_id`, `is_primary` for the group's representative article). Rows older than both 24 hours and the oldest kept morning run are removed. `morning_letters` and `morning_letter_sources` are not subject to retention, so `source_recap_job_id` can name a run that is gone.
 
 `morning_letters` holds one row per `(target_date, edition_timezone)`:
 
@@ -317,8 +318,8 @@ The following exist in the schema and are written by `recap-worker` / `recap-sub
 - `recap_preprocess_metrics` (`20240101000100_create_recap_job_tables.sql`) — per-job preprocessing counters (e.g. `total_articles_fetched` vs `articles_processed`), keyed `(job_id, metric)`.
 - `recap_run_diagnostics` (`20251212000001_add_recap_run_diagnostics.sql`) — per-run aggregated cluster-similarity statistics, one row per `recap_subworker_runs.id`.
 - `recap_system_metrics` (`20251208000000_create_recap_system_metrics.sql`) — JSONB metrics keyed by `job_id` and `metric_type` (classification/clustering/summarization).
-- `admin_jobs` (`20251209000000_create_admin_jobs_table.sql`) — async admin task tracking for `recap-subworker` (graph rebuild / learning jobs).
-- `log_errors` (`20251209010000_create_log_errors.sql`) — parsed error-log rows for dashboard surfacing.
+- `admin_jobs` (`20251209000000_create_admin_jobs_table.sql`) — async admin task tracking for `recap-subworker` (graph rebuild / learning jobs). The newest 20 finished rows per `kind` are kept.
+- `log_errors` (`20251209010000_create_log_errors.sql`) — parsed error-log rows for dashboard surfacing, kept for 7 days.
 - `recap_evaluation_runs` (`20260304100000_create_recap_evaluation_runs.sql`) — persisted evaluation results (genre/cluster/summary/pipeline) keyed by `evaluation_id`.
 
 ## Known failure patterns
@@ -327,5 +328,6 @@ The following exist in the schema and are written by `recap-worker` / `recap-sub
 - Crashed morning job resumed for 7h as a batch recap pipeline → the `trigger_source` discriminator existed in the schema but every insert path left it at its default (dead schema); recovery required manual `UPDATE recap_jobs SET status='failed'`, and `RESUMABLE_MAX_AGE` was cut 12h→4h. A resume-attempt cap is the most reliable abandon signal → PM-2026-024.
 - Silent SQL failure in the same incident → binding an f64 into `make_interval` failed on every call and single-layer `anyhow` wrapping hid the SQL error entirely → PM-2026-024.
 - `recap_jobs` polluted with ~48 `pending` rows/day, misread as "Recap is stuck" → morning-update rode on the shared jobs table without its own lifecycle; separated with the dedicated terminal status `morning_completed` → [[000897]].
+- Daily `pg_cron` cleanup failed on all 355 runs with `connection failed` and nobody noticed → the only trace was `cron.job_run_details`; meanwhile a second rule in `recap-worker` deleted `recap_jobs` rows only, leaving 290k rows without a parent. Deletion now has one owner with a freshness metric (`recap_retention_last_success_timestamp_seconds`) and the alert `RecapRetentionStale` → [[001131]].
 - recap-db OOM-killed as part of the pipeline-wide cascade → undersized `mem_limit` (raised to 2G); size limits once from measured production-scale peaks plus margin, not in small increments → PM-2026-001.
 - Investigations: state tables beat logs → `recap_job_status_history.reason` contained the full root cause of a 4-day outage, and `recap_failed_tasks` segmentation is what finally separated four look-alike incidents; note that quality-degradation failures never reach `recap_failed_tasks` → PM-2026-031, PM-2026-033, PM-2026-038.

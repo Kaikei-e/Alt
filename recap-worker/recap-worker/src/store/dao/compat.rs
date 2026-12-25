@@ -83,7 +83,7 @@ pub(crate) trait RecapDao: Send + Sync {
         limit: i64,
     ) -> Result<Vec<(Uuid, String, Option<String>, DateTime<Utc>, DateTime<Utc>)>>;
 
-    async fn delete_old_jobs(&self, retention_days: i64) -> Result<u64>;
+    async fn prune_old_runs(&self, keep_runs: u32) -> Result<u64>;
 
     /// ステータス遷移をイミュータブルな履歴テーブルに記録する
     async fn record_status_transition(
@@ -429,8 +429,8 @@ where
         JobDao::get_recap_jobs(self, window_seconds, limit).await
     }
 
-    async fn delete_old_jobs(&self, retention_days: i64) -> Result<u64> {
-        JobDao::delete_old_jobs(self, retention_days).await
+    async fn prune_old_runs(&self, keep_runs: u32) -> Result<u64> {
+        JobDao::prune_old_runs(self, keep_runs).await
     }
 
     async fn record_status_transition(

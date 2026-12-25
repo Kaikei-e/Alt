@@ -17,8 +17,7 @@ const HOUR: i64 = 60;
 const DAY: i64 = 24 * HOUR;
 const LAST_SUCCESS_METRIC: &str = "recap_retention_last_success_timestamp_seconds";
 
-/// Copies every migrated table, index and foreign key into a throwaway schema,
-/// so a sweep of the whole database cannot touch rows of tests running beside it.
+/// Copies the migrated tables into a schema of its own, out of reach of tests running beside it.
 async fn with_migrated_schema<F, Fut>(test: F) -> anyhow::Result<()>
 where
     F: FnOnce(PgPool) -> Fut,

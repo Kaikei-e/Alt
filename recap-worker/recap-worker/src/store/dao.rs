@@ -9,6 +9,7 @@ pub mod metrics;
 pub mod morning;
 pub mod notification_outbox;
 pub mod output;
+mod retention;
 pub mod stage;
 pub mod subworker;
 pub mod surface;

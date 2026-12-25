@@ -51,6 +51,7 @@ pub struct Metrics {
     // alert covers all of them.
     pub notification_outbox_oldest_pending_age: Gauge,
     pub notification_outbox_last_tick_timestamp: Gauge,
+    pub retention_last_success_timestamp: Gauge,
     pub surface_last_success_timestamp_seconds: GaugeVec,
     pub surface_consecutive_failures: GaugeVec,
 }
@@ -227,6 +228,12 @@ impl Metrics {
             notification_outbox_last_tick_timestamp: register_gauge_with_registry!(
                 "notification_outbox_last_tick_timestamp_seconds",
                 "Unix time of the last notification outbox relay tick",
+                registry
+            )?,
+            // Stays 0 until a sweep succeeds, so one that never works still trips the alert.
+            retention_last_success_timestamp: register_gauge_with_registry!(
+                "recap_retention_last_success_timestamp_seconds",
+                "Unix time of the last retention sweep of recap-db that finished",
                 registry
             )?,
             surface_last_success_timestamp_seconds: {

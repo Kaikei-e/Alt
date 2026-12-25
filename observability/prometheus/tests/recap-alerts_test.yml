@@ -19,6 +19,9 @@
 #       - Firing both surface alerts when recap-worker (:9005) is down/unscraped (no gauges) while recap-worker-ops (:9110) is up
 #       - Non-firing when both active daily surface gauges are present with no evening_pulse series
 #       - Non-firing when recap-worker-ops itself is down (up == 0)
+#   - RecapRetentionStale:
+#       - Non-firing after a sweep finished, and during the first hour after a restart (gauge still 0)
+#       - Firing when the gauge stays 0 for over an hour, and when the last sweep is older than 36h + 1h
 
 rule_files:
   - ../rules/recap-alerts.yml
@@ -324,3 +327,44 @@ tests:
         alertname: RecapSurfaceMetricsAbsent
         exp_alerts: []
 
+  # RecapRetentionStale: promtool time starts at 0, so -129700 is a sweep that finished 36h and 100s earlier.
+  - interval: 1m
+    input_series:
+      - series: 'recap_retention_last_success_timestamp_seconds{job="recap-worker",service="recap-worker",instance="recap-worker:9005"}'
+        values: '-129700x70'
+    alert_rule_test:
+      - eval_time: 59m
+        alertname: RecapRetentionStale
+        exp_alerts: []
+      - eval_time: 61m
+        alertname: RecapRetentionStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: recap-worker
+              stack: recap
+              job: recap-worker
+              instance: recap-worker:9005
+            exp_annotations:
+              summary: "recap-db retention has not finished a sweep in over 36h"
+              description: |
+                recap_retention_last_success_timestamp_seconds is older than 36h, or still 0 one hour after startup.
+                Old recap runs are no longer deleted and recap-db keeps growing. No data is lost.
+                Check: docker compose -f compose/compose.yaml -p alt logs recap-worker, look for "cleanup" errors
+                and "retention deleted rows". A failed sweep is safe to repeat, the next one continues from there.
+                Reference: docs/services/recap-db.md
+              runbook_url: "docs/services/recap-db.md"
+
+  # RecapRetentionStale: a restart sets the gauge to 0 (here: far in the past); the first sweep finishes
+  # within the hour, so nothing fires.
+  - interval: 1m
+    input_series:
+      - series: 'recap_retention_last_success_timestamp_seconds{job="recap-worker",service="recap-worker",instance="recap-worker:9005"}'
+        values: '-9000000x20 1200x120'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: RecapRetentionStale
+        exp_alerts: []
+      - eval_time: 130m
+        alertname: RecapRetentionStale
+        exp_alerts: []

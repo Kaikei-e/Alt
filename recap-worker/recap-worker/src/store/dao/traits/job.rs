@@ -74,8 +74,8 @@ pub(crate) trait JobDao: Send + Sync {
         Output = Result<Vec<(Uuid, String, Option<String>, DateTime<Utc>, DateTime<Utc>)>>,
     > + Send;
 
-    /// 指定された保持期間より古いジョブを削除する
-    fn delete_old_jobs(&self, retention_days: i64) -> impl Future<Output = Result<u64>> + Send;
+    /// 種類ごとに新しい `keep_runs` 回だけを残し、古い実行の行を全ての表から削除する
+    fn prune_old_runs(&self, keep_runs: u32) -> impl Future<Output = Result<u64>> + Send;
 
     /// ステータス遷移をイミュータブルな履歴テーブルに記録する
     fn record_status_transition(
