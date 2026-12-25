@@ -358,6 +358,8 @@ scrape_configs:
         labels: {subject: 'rag-orchestrator'}
       - targets: ['mq-hub:9443']
         labels: {subject: 'mq-hub'}
+      - targets: ['knowledge-sovereign:9443']
+        labels: {subject: 'knowledge-sovereign'}
     relabel_configs:
       - source_labels: [__address__]
         target_label: __param_target

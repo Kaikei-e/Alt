@@ -385,6 +385,7 @@ services:
       # The binary refuses an unset mode. Staging runs no step-ca and gives
       # sovereign no outbound mTLS peer, so it mints nothing.
       - PKI_ENROLLMENT=disabled
+      - MTLS_LISTEN=false
       # Tighten projector tick cadence (production default 5s) and keep Trail/Home/Reading batch caps smaller for bounded E2E fixtures.
       - KNOWLEDGE_SOVEREIGN_PROJECTOR_TICK_INTERVAL=2s
       - KNOWLEDGE_SOVEREIGN_TRAIL_PROJECTOR_BATCH_SIZE=200

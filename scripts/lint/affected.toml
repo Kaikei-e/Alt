@@ -239,6 +239,7 @@ paths = [
   "alt-butterfly-facade/**",
   "compose/**.yaml",
   "mq-hub/app/config/config.go",
+  "knowledge-sovereign/app/config/config.go",
   "news-creator/app/news_creator/infra/inbound_tls.py",
   "observability/**",
   "plecto/**",

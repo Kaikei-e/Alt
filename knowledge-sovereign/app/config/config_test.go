@@ -38,6 +38,7 @@ func TestLoad_DefaultAddresses(t *testing.T) {
 	t.Setenv("EVENT_TOKEN", "")
 	t.Setenv("EVENT_TOKEN_FILE", "")
 	t.Setenv("EVENT_AUTH", "disabled")
+	t.Setenv("MTLS_LISTEN", "false")
 
 	cfg, err := Load()
 	require.NoError(t, err)
@@ -72,6 +73,7 @@ func TestLoad_AdminTokenFromEnv(t *testing.T) {
 	t.Setenv("ADMIN_TOKEN_FILE", "")
 	t.Setenv("ADMIN_AUTH", "")
 	t.Setenv("EVENT_AUTH", "disabled")
+	t.Setenv("MTLS_LISTEN", "false")
 
 	cfg, err := Load()
 	require.NoError(t, err)
@@ -89,6 +91,7 @@ func TestLoad_AdminTokenFromFile(t *testing.T) {
 	t.Setenv("ADMIN_TOKEN_FILE", path)
 	t.Setenv("ADMIN_AUTH", "")
 	t.Setenv("EVENT_AUTH", "disabled")
+	t.Setenv("MTLS_LISTEN", "false")
 
 	cfg, err := Load()
 	require.NoError(t, err)
@@ -104,6 +107,7 @@ func TestLoad_AdminAuthExplicitlyDisabled(t *testing.T) {
 	t.Setenv("ADMIN_TOKEN_FILE", "")
 	t.Setenv("ADMIN_AUTH", "disabled")
 	t.Setenv("EVENT_AUTH", "disabled")
+	t.Setenv("MTLS_LISTEN", "false")
 
 	cfg, err := Load()
 	require.NoError(t, err)
@@ -143,6 +147,7 @@ func TestLoad_EventTokenFromEnv(t *testing.T) {
 	t.Setenv("EVENT_TOKEN", "s3cret-event-token-value-long")
 	t.Setenv("EVENT_TOKEN_FILE", "")
 	t.Setenv("EVENT_AUTH", "")
+	t.Setenv("MTLS_LISTEN", "false")
 
 	cfg, err := Load()
 	require.NoError(t, err)
@@ -160,6 +165,7 @@ func TestLoad_EventTokenFromFile(t *testing.T) {
 	t.Setenv("EVENT_TOKEN", "")
 	t.Setenv("EVENT_TOKEN_FILE", path)
 	t.Setenv("EVENT_AUTH", "")
+	t.Setenv("MTLS_LISTEN", "false")
 
 	cfg, err := Load()
 	require.NoError(t, err)
@@ -174,6 +180,7 @@ func TestLoad_EventAuthExplicitlyDisabled(t *testing.T) {
 	t.Setenv("EVENT_TOKEN", "")
 	t.Setenv("EVENT_TOKEN_FILE", "")
 	t.Setenv("EVENT_AUTH", "disabled")
+	t.Setenv("MTLS_LISTEN", "false")
 
 	cfg, err := Load()
 	require.NoError(t, err)
@@ -203,6 +210,7 @@ func TestLoad_EventAuthDisabledTakesPrecedenceOverTokenFile(t *testing.T) {
 	t.Setenv("EVENT_TOKEN", "")
 	t.Setenv("EVENT_TOKEN_FILE", path)
 	t.Setenv("EVENT_AUTH", "disabled")
+	t.Setenv("MTLS_LISTEN", "false")
 
 	cfg, err := Load()
 	require.NoError(t, err)
@@ -349,6 +357,7 @@ func TestLoad_AcceptsProductionWhenBothAuthModesEnabled(t *testing.T) {
 	t.Setenv("ADMIN_AUTH", "")
 	t.Setenv("EVENT_TOKEN", "s3cret-event-token-value-long")
 	t.Setenv("EVENT_AUTH", "")
+	t.Setenv("MTLS_LISTEN", "false")
 
 	cfg, err := Load()
 	require.NoError(t, err)
@@ -365,6 +374,7 @@ func TestLoad_AcceptsUnsetAppEnvWhenBothAuthModesEnabled(t *testing.T) {
 	t.Setenv("ADMIN_AUTH", "")
 	t.Setenv("EVENT_TOKEN", "s3cret-event-token-value-long")
 	t.Setenv("EVENT_AUTH", "")
+	t.Setenv("MTLS_LISTEN", "false")
 
 	cfg, err := Load()
 	require.NoError(t, err)
@@ -396,6 +406,7 @@ func TestLoad_LogsWarningWhenAuthDisabledOutsideProduction(t *testing.T) {
 			t.Setenv("DATABASE_URL", "postgres://test:test@localhost:5432/test")
 			t.Setenv("ADMIN_AUTH", "disabled")
 			t.Setenv("EVENT_AUTH", "disabled")
+			t.Setenv("MTLS_LISTEN", "false")
 
 			cfg, err := Load()
 			require.NoError(t, err)
@@ -417,6 +428,7 @@ func TestLoad_ReadingProjectorThroughputConfig(t *testing.T) {
 		t.Setenv("DATABASE_URL", "postgres://test:test@localhost:5432/test")
 		t.Setenv("ADMIN_AUTH", "disabled")
 		t.Setenv("EVENT_AUTH", "disabled")
+		t.Setenv("MTLS_LISTEN", "false")
 	}
 
 	t.Run("defaults allow 20000 events per tick across all three projectors", func(t *testing.T) {

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"crypto/tls"
 	"fmt"
 	"io"
 	"log/slog"
@@ -9,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"knowledge-sovereign/tlsutil"
 )
 
 const (
@@ -67,6 +70,15 @@ type Config struct {
 	HomeProjectorMaxBatches      int
 	ReadingProjectorBatchSize    int
 	ReadingProjectorMaxBatches   int
+
+	// Inbound Connect-RPC mTLS listener settings.
+	MTLSListen       bool
+	MTLSAddr         string
+	MTLSCertFile     string
+	MTLSKeyFile      string
+	MTLSCAFile       string
+	MTLSAllowedPeers []string
+	MTLSConfig       *tls.Config
 }
 
 // Load reads configuration from environment variables.
@@ -176,6 +188,11 @@ func Load() (*Config, error) {
 		}
 	}
 
+	mtlsCfg, err := loadMTLSConfig()
+	if err != nil {
+		return nil, err
+	}
+
 	return &Config{
 		AppEnv:                       appEnv,
 		DatabaseURL:                  dbURL,
@@ -201,6 +218,13 @@ func Load() (*Config, error) {
 		HomeProjectorMaxBatches:      parseIntEnv("KNOWLEDGE_SOVEREIGN_HOME_PROJECTOR_MAX_BATCHES_PER_TICK", 40),
 		ReadingProjectorBatchSize:    parseIntEnv("KNOWLEDGE_SOVEREIGN_READING_PROJECTOR_BATCH_SIZE", 500),
 		ReadingProjectorMaxBatches:   parseIntEnv("KNOWLEDGE_SOVEREIGN_READING_PROJECTOR_MAX_BATCHES_PER_TICK", 40),
+		MTLSListen:                   mtlsCfg.listen,
+		MTLSAddr:                     mtlsCfg.addr,
+		MTLSCertFile:                 mtlsCfg.certFile,
+		MTLSKeyFile:                  mtlsCfg.keyFile,
+		MTLSCAFile:                   mtlsCfg.caFile,
+		MTLSAllowedPeers:             mtlsCfg.allowedPeers,
+		MTLSConfig:                   mtlsCfg.tlsConfig,
 	}, nil
 }
 
@@ -347,4 +371,88 @@ func readSecretFile(filePath string) (data []byte, err error) {
 	}()
 
 	return io.ReadAll(f)
+}
+
+type mtlsConfig struct {
+	listen       bool
+	addr         string
+	certFile     string
+	keyFile      string
+	caFile       string
+	allowedPeers []string
+	tlsConfig    *tls.Config
+}
+
+func loadMTLSConfig() (mtlsConfig, error) {
+	rawListen := strings.TrimSpace(os.Getenv("MTLS_LISTEN"))
+	if rawListen == "" {
+		return mtlsConfig{}, fmt.Errorf("MTLS_LISTEN is required: set MTLS_LISTEN=true or MTLS_LISTEN=false")
+	}
+
+	switch strings.ToLower(rawListen) {
+	case "false":
+		return mtlsConfig{listen: false}, nil
+	case "true":
+	default:
+		return mtlsConfig{}, fmt.Errorf("invalid MTLS_LISTEN %q: must be true or false", rawListen)
+	}
+
+	mtlsPort := strings.TrimSpace(os.Getenv("MTLS_PORT"))
+	if mtlsPort == "" {
+		mtlsPort = "9443"
+	}
+	portNum, err := strconv.Atoi(mtlsPort)
+	if err != nil || portNum < 1 || portNum > 65535 {
+		return mtlsConfig{}, fmt.Errorf("invalid MTLS_PORT %q: must be a TCP port between 1 and 65535", mtlsPort)
+	}
+
+	certFile := strings.TrimSpace(os.Getenv("MTLS_CERT_FILE"))
+	if certFile == "" {
+		return mtlsConfig{}, fmt.Errorf("MTLS_CERT_FILE is required when MTLS_LISTEN=true")
+	}
+	keyFile := strings.TrimSpace(os.Getenv("MTLS_KEY_FILE"))
+	if keyFile == "" {
+		return mtlsConfig{}, fmt.Errorf("MTLS_KEY_FILE is required when MTLS_LISTEN=true")
+	}
+	caFile := strings.TrimSpace(os.Getenv("MTLS_CA_FILE"))
+	if caFile == "" {
+		return mtlsConfig{}, fmt.Errorf("MTLS_CA_FILE is required when MTLS_LISTEN=true")
+	}
+
+	allowedPeers := parseAllowedPeers(os.Getenv("MTLS_ALLOWED_PEERS"))
+	if len(allowedPeers) == 0 {
+		return mtlsConfig{}, fmt.Errorf("MTLS_ALLOWED_PEERS is required when MTLS_LISTEN=true")
+	}
+
+	tlsCfg, err := tlsutil.LoadServerConfig(
+		certFile,
+		keyFile,
+		caFile,
+		tlsutil.WithClientAuth(tls.RequireAndVerifyClientCert),
+		tlsutil.WithAllowedPeers(allowedPeers...),
+	)
+	if err != nil {
+		return mtlsConfig{}, fmt.Errorf("load mTLS server config: %w", err)
+	}
+
+	return mtlsConfig{
+		listen:       true,
+		addr:         ":" + mtlsPort,
+		certFile:     certFile,
+		keyFile:      keyFile,
+		caFile:       caFile,
+		allowedPeers: allowedPeers,
+		tlsConfig:    tlsCfg,
+	}, nil
+}
+
+func parseAllowedPeers(csv string) []string {
+	parts := strings.Split(csv, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if trimmed := strings.TrimSpace(p); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
 }
