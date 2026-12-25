@@ -724,3 +724,56 @@ class TestSummaryEvaluatorEvidenceSelection:
         assert "WRONG_MARKER" not in _extract_article_section(prompts[0])
         assert len(rouge_sources) == 1
         assert len(faith_sources) == 1
+
+    async def test_no_outputs_at_all_is_warn_not_ok(self) -> None:
+        metrics, prompts, rouge_sources, faith_sources, _ = await _run_evaluator_with_evidence(
+            outputs=[],
+            evidence_by_genre={},
+        )
+
+        assert prompts == []
+        assert rouge_sources == []
+        assert faith_sources == []
+        assert metrics.sample_count == 0
+        assert metrics.alert_level == AlertLevel.WARN
+
+    async def test_all_empty_summaries_are_warn_not_ok(self) -> None:
+        outputs = [
+            {"genre": "ai", "summary_ja": "", "body_json": {}},
+            {"genre": "tech", "summary_ja": "", "body_json": {}},
+        ]
+        evidence_by_genre = {
+            "ai": [_make_evidence_article("ai-1", "AI記事", "AI 本文。")],
+            "tech": [_make_evidence_article("t-1", "Tech記事", "Tech 本文。")],
+        }
+
+        metrics, prompts, rouge_sources, faith_sources, _ = await _run_evaluator_with_evidence(
+            outputs=outputs,
+            evidence_by_genre=evidence_by_genre,
+        )
+
+        assert prompts == []
+        assert rouge_sources == []
+        assert faith_sources == []
+        assert metrics.sample_count == 0
+        assert metrics.alert_level == AlertLevel.WARN
+
+    async def test_empty_sibling_does_not_block_ok_when_another_summary_is_measured(self) -> None:
+        outputs = [
+            {"genre": "empty", "summary_ja": "", "body_json": {}},
+            {"genre": "ai", "summary_ja": "AIの要約。", "body_json": {}},
+        ]
+        evidence_by_genre = {
+            "ai": [_make_evidence_article("ai-1", "AI記事", "AI 本文。")],
+        }
+
+        metrics, prompts, rouge_sources, faith_sources, _ = await _run_evaluator_with_evidence(
+            outputs=outputs,
+            evidence_by_genre=evidence_by_genre,
+        )
+
+        assert metrics.sample_count == 1
+        assert len(prompts) == 1
+        assert len(rouge_sources) == 1
+        assert len(faith_sources) == 1
+        assert metrics.alert_level == AlertLevel.OK

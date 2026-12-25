@@ -34,7 +34,9 @@ def mock_genre_eval() -> AsyncMock:
 @pytest.fixture
 def mock_cluster_eval() -> AsyncMock:
     m = AsyncMock()
-    m.evaluate_batch.return_value = {}
+    m.evaluate_batch.return_value = {
+        "technology": ClusterMetrics(num_clusters=5, alert_level=AlertLevel.OK)
+    }
     return m
 
 
@@ -42,7 +44,10 @@ def mock_cluster_eval() -> AsyncMock:
 def mock_summary_eval() -> AsyncMock:
     m = AsyncMock()
     m.evaluate_batch.return_value = SummaryMetrics(
-        overall_quality_score=0.7, alert_level=AlertLevel.OK
+        sample_count=1,
+        success_count=1,
+        overall_quality_score=0.7,
+        alert_level=AlertLevel.OK,
     )
     return m
 
@@ -386,3 +391,72 @@ class TestRunEvaluationGenreErrors:
         assert run.overall_alert_level == AlertLevel.WARN
         assert saved_metrics["overall_alert_level"] == "warn"
         assert saved_metrics["unmeasured_dimensions"]["summary"] == "outputs_without_evidence:1"
+
+
+class TestRunEvaluationUnmeasuredDimensions:
+    async def test_empty_cluster_metrics_records_unmeasured_and_warns(
+        self,
+        run_evaluation_uc: RunEvaluationUsecase,
+        mock_cluster_eval: AsyncMock,
+        mock_db: AsyncMock,
+    ) -> None:
+        mock_db.fetch_recent_jobs.return_value = [SAMPLE_JOB]
+        mock_cluster_eval.evaluate_batch.return_value = {}
+
+        run = await run_evaluation_uc.execute(window_days=7)
+
+        saved_metrics: dict[str, Any] = mock_db.save_evaluation_run.call_args.kwargs["metrics"]
+        assert run.overall_alert_level == AlertLevel.WARN
+        assert saved_metrics["overall_alert_level"] == "warn"
+        assert saved_metrics["unmeasured_dimensions"]["cluster"] == "no_result"
+
+    async def test_zero_sample_summary_records_unmeasured_and_warns(
+        self,
+        run_evaluation_uc: RunEvaluationUsecase,
+        mock_summary_eval: AsyncMock,
+        mock_db: AsyncMock,
+    ) -> None:
+        mock_db.fetch_recent_jobs.return_value = [SAMPLE_JOB]
+        mock_summary_eval.evaluate_batch.return_value = SummaryMetrics(
+            sample_count=0,
+            success_count=0,
+            unmeasured_output_count=0,
+            alert_level=AlertLevel.OK,
+        )
+
+        run = await run_evaluation_uc.execute(window_days=7)
+
+        saved_metrics: dict[str, Any] = mock_db.save_evaluation_run.call_args.kwargs["metrics"]
+        assert run.overall_alert_level == AlertLevel.WARN
+        assert saved_metrics["overall_alert_level"] == "warn"
+        assert saved_metrics["unmeasured_dimensions"]["summary"] == "no_result"
+
+    @pytest.mark.parametrize(
+        "disabled_flag",
+        ["include_genre", "include_cluster", "include_summary", "include_pipeline"],
+    )
+    async def test_caller_disabled_dimension_still_ends_ok(
+        self,
+        run_evaluation_uc: RunEvaluationUsecase,
+        mock_cluster_eval: AsyncMock,
+        mock_db: AsyncMock,
+        disabled_flag: str,
+    ) -> None:
+        mock_db.fetch_recent_jobs.return_value = [SAMPLE_JOB]
+        if disabled_flag == "include_cluster":
+            mock_cluster_eval.evaluate_batch.return_value = {}
+
+        flags = {
+            "include_genre": True,
+            "include_cluster": True,
+            "include_summary": True,
+            "include_pipeline": True,
+        }
+        flags[disabled_flag] = False
+
+        run = await run_evaluation_uc.execute(window_days=7, **flags)
+
+        saved_metrics: dict[str, Any] = mock_db.save_evaluation_run.call_args.kwargs["metrics"]
+        assert run.overall_alert_level == AlertLevel.OK
+        assert saved_metrics["overall_alert_level"] == "ok"
+        assert "unmeasured_dimensions" not in saved_metrics
