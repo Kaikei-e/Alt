@@ -41,6 +41,9 @@ var defaultInternalDomains = []string{
 // no userinfo, non-empty host. Unexported so it is not an SSRF-safety API.
 var canonicalRequestURLRe = regexp.MustCompile(`^https?://[^/?#@]+(?:[/?#].*)?$`)
 
+// exactTwoDotsRe skips the "..." of a cut title but, unlike a match on "/" segments, still catches `\..\` and "%252f..%252f".
+var exactTwoDotsRe = regexp.MustCompile(`(?:^|[^.])\.\.(?:[^.]|$)`)
+
 // IsMetadataHost reports whether hostname matches a known cloud metadata endpoint.
 func IsMetadataHost(hostname string) bool {
 	h := strings.ToLower(strings.TrimSpace(hostname))
@@ -110,7 +113,7 @@ func validatePathSyntax(path, rawPath string) error {
 	}
 
 	// Check for path traversal patterns (after URL decoding)
-	if strings.Contains(path, "..") || strings.Contains(path, "/.") {
+	if exactTwoDotsRe.MatchString(path) || strings.Contains(path, "/.") {
 		return &ValidationError{
 			Message: "path traversal patterns not allowed",
 			Type:    "PATH_TRAVERSAL_BLOCKED",
