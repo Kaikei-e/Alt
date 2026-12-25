@@ -1282,4 +1282,413 @@ describe("SwipeFeedScreen", () => {
 			.element(page.getByTestId("swipe-notice"))
 			.not.toBeInTheDocument();
 	});
+
+	it("lets the reader move on with a notice after marking the same card read fails a second time", async () => {
+		const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+		updateFeedReadStatusClientMock.mockRejectedValue(
+			new Error("HTTP 500 mark read failed"),
+		);
+
+		try {
+			await render(SwipeFeedScreen, {
+				props: {
+					initialFeeds: [
+						makeFeed({
+							id: "feed-1",
+							articleId: "art-1",
+							title: "Stuck Card",
+							link: "https://example.com/stuck-1",
+							normalizedUrl: "https://example.com/stuck-1",
+						}),
+					],
+					initialNextCursor: null,
+					mode: "visual-preview",
+				},
+			});
+			await settle(150);
+
+			// First failure returns the card with the existing notice
+			await page.getByTestId("swipe-pass-button").click();
+			await vi.waitFor(() =>
+				expect(updateFeedReadStatusClientMock).toHaveBeenCalledTimes(1),
+			);
+			await settle(150);
+
+			const firstNotice =
+				document
+					.querySelector('[data-testid="swipe-notice"]')
+					?.textContent?.trim() ?? null;
+			const returnedHeading =
+				document
+					.querySelector("h2, h3, [role='heading']")
+					?.textContent?.trim() ?? null;
+			expect(firstNotice).toBe('Could not mark "Stuck Card" as read.');
+			expect(returnedHeading).toBe("Stuck Card");
+
+			// Second failure lets the reader move on and keeps the card passed for this session
+			await page.getByTestId("swipe-pass-button").click();
+			await vi.waitFor(() =>
+				expect(updateFeedReadStatusClientMock).toHaveBeenCalledTimes(2),
+			);
+			await settle(150);
+
+			const secondNotice =
+				document
+					.querySelector('[data-testid="swipe-notice"]')
+					?.textContent?.trim() ?? "";
+			const hasCardAgain =
+				document.querySelector('[data-testid="visual-preview-card"]') !== null;
+			const hasNoMoreFeeds =
+				document.body.textContent?.includes("No more feeds") ?? false;
+
+			expect({
+				hasCardAgain,
+				hasNoMoreFeeds,
+				mentionsPassed: /passed/i.test(secondNotice),
+				mentionsSession: /session/i.test(secondNotice),
+				mentionsUnread: /unread/i.test(secondNotice),
+				secondNotice,
+			}).toEqual({
+				hasCardAgain: false,
+				hasNoMoreFeeds: true,
+				mentionsPassed: true,
+				mentionsSession: true,
+				mentionsUnread: true,
+				secondNotice: expect.any(String),
+			});
+		} finally {
+			warnSpy.mockRestore();
+		}
+	});
+
+	it("moves past the card without a notice when retrying a failed mark-as-read succeeds", async () => {
+		const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+		updateFeedReadStatusClientMock
+			.mockRejectedValueOnce(new Error("HTTP 500 temporary failure"))
+			.mockResolvedValueOnce(undefined);
+
+		try {
+			await render(SwipeFeedScreen, {
+				props: {
+					initialFeeds: [
+						makeFeed({
+							id: "feed-1",
+							articleId: "art-1",
+							title: "Retry Card",
+							link: "https://example.com/retry-1",
+							normalizedUrl: "https://example.com/retry-1",
+						}),
+					],
+					initialNextCursor: null,
+					mode: "visual-preview",
+				},
+			});
+			await settle(150);
+
+			await page.getByTestId("swipe-pass-button").click();
+			await vi.waitFor(() =>
+				expect(updateFeedReadStatusClientMock).toHaveBeenCalledTimes(1),
+			);
+			await settle(150);
+
+			expect(
+				document
+					.querySelector('[data-testid="swipe-notice"]')
+					?.textContent?.trim(),
+			).toBe('Could not mark "Retry Card" as read.');
+
+			await page.getByTestId("swipe-pass-button").click();
+			await vi.waitFor(() =>
+				expect(updateFeedReadStatusClientMock).toHaveBeenCalledTimes(2),
+			);
+			await settle(150);
+
+			expect(document.body.textContent?.includes("No more feeds")).toBe(true);
+			expect(document.querySelector('[data-testid="swipe-notice"]')).toBeNull();
+			expect(
+				page.getByTestId("dispatch-counter").element().textContent?.trim(),
+			).toBe("№ 1");
+		} finally {
+			warnSpy.mockRestore();
+		}
+	});
+
+	it("does not append a duplicate card from the next page after a failed pass restores it to the deck", async () => {
+		const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+		let resolveNextPage!: (value: {
+			data: RenderFeed[];
+			next_cursor: string | null;
+			has_more: boolean;
+		}) => void;
+		getFeedsWithCursorClientMock.mockImplementationOnce(
+			() =>
+				new Promise((resolve) => {
+					resolveNextPage = resolve;
+				}),
+		);
+		updateFeedReadStatusClientMock
+			.mockRejectedValueOnce(new Error("HTTP 500 mark read failed"))
+			.mockResolvedValueOnce(undefined);
+
+		try {
+			await render(SwipeFeedScreen, {
+				props: {
+					initialFeeds: [
+						makeFeed({
+							id: "feed-1",
+							articleId: "art-1",
+							title: "Original Card",
+							link: "https://example.com/dispatch-1",
+							normalizedUrl: "https://example.com/dispatch-1",
+						}),
+					],
+					initialNextCursor: "cursor-1",
+					mode: "visual-preview",
+				},
+			});
+
+			await vi.waitFor(() =>
+				expect(getFeedsWithCursorClientMock).toHaveBeenCalledTimes(1),
+			);
+
+			// Pass fails once -> Original Card returns to the deck and leaves dismissedLinks / readFeeds
+			await page.getByTestId("swipe-pass-button").click();
+			await vi.waitFor(() =>
+				expect(updateFeedReadStatusClientMock).toHaveBeenCalledTimes(1),
+			);
+			await settle(150);
+
+			// Next page overlaps and returns Original Card again along with a new card
+			resolveNextPage({
+				data: [
+					makeFeed({
+						id: "feed-1-copy",
+						articleId: "art-1",
+						title: "Original Card",
+						link: "https://example.com/dispatch-1",
+						normalizedUrl: "https://example.com/dispatch-1",
+					}),
+					makeFeed({
+						id: "feed-2",
+						articleId: "art-2",
+						title: "Fresh Card",
+						link: "https://example.com/dispatch-2",
+						normalizedUrl: "https://example.com/dispatch-2",
+					}),
+				],
+				next_cursor: null,
+				has_more: false,
+			});
+			await settle(200);
+
+			// Passing Original Card must reveal Fresh Card, not Original Card a second time
+			await page.getByTestId("swipe-pass-button").click();
+			await settle(150);
+
+			const nextTitle =
+				document
+					.querySelector(
+						'[data-testid="visual-preview-card"] h2, [data-testid="visual-preview-card"] h3, [role="heading"]',
+					)
+					?.textContent?.trim() ?? null;
+			expect(nextTitle).toBe("Fresh Card");
+		} finally {
+			warnSpy.mockRestore();
+		}
+	});
+
+	it("appends a new card from the next page when its link is not already in the deck", async () => {
+		getFeedsWithCursorClientMock.mockResolvedValueOnce({
+			data: [
+				makeFeed({
+					id: "feed-2",
+					articleId: "art-2",
+					title: "Next Distinct Card",
+					link: "https://example.com/dispatch-2",
+					normalizedUrl: "https://example.com/dispatch-2",
+				}),
+			],
+			next_cursor: null,
+			has_more: false,
+		});
+
+		await render(SwipeFeedScreen, {
+			props: {
+				initialFeeds: [
+					makeFeed({
+						id: "feed-1",
+						articleId: "art-1",
+						title: "First Card",
+						link: "https://example.com/dispatch-1",
+						normalizedUrl: "https://example.com/dispatch-1",
+					}),
+				],
+				initialNextCursor: "cursor-1",
+				mode: "visual-preview",
+			},
+		});
+
+		await vi.waitFor(() =>
+			expect(getFeedsWithCursorClientMock).toHaveBeenCalledTimes(1),
+		);
+		await settle(150);
+
+		await page.getByTestId("swipe-pass-button").click();
+		await settle(150);
+
+		await expect
+			.element(page.getByRole("heading", { name: "Next Distinct Card" }))
+			.toBeVisible();
+	});
+
+	it("keeps loading past filtered-out pages while a cursor exists and shows Retry when the limit is reached", async () => {
+		vi.mocked(getReadTodayQueue).mockResolvedValue({
+			items: [
+				{
+					articleId: "art-queued-only",
+					title: "Already Queued",
+					url: "https://example.com/already-queued",
+					sourceName: "Source",
+					imageUrl: "",
+					queuedAt: new Date(),
+					expiresAt: new Date(Date.now() + 3600_000),
+				},
+			],
+			cap: 7,
+			readCountSince: 0,
+		});
+
+		let pageNum = 0;
+		getFeedsWithCursorClientMock.mockImplementation(async () => {
+			await settle(20);
+			pageNum++;
+			if (pageNum > 10) {
+				return {
+					data: [],
+					next_cursor: null,
+					has_more: false,
+				};
+			}
+			return {
+				data: [
+					makeFeed({
+						id: `queued-page-${pageNum}`,
+						articleId: "art-queued-only",
+						title: `Already Queued ${pageNum}`,
+						link: `https://example.com/already-queued?p=${pageNum}`,
+						normalizedUrl: "https://example.com/already-queued",
+					}),
+				],
+				next_cursor: `cursor-${pageNum}`,
+				has_more: true,
+			};
+		});
+
+		await render(SwipeFeedScreen, {
+			props: {
+				initialFeeds: [],
+				initialNextCursor: null,
+				mode: "visual-preview",
+			},
+		});
+		await settle(400);
+
+		const callCount = getFeedsWithCursorClientMock.mock.calls.length;
+		const hasNoMoreFeeds =
+			document.body.textContent?.includes("No more feeds") ?? false;
+		const hasRetryButton = Array.from(document.querySelectorAll("button")).some(
+			(btn) => btn.textContent?.trim() === "Retry",
+		);
+
+		expect({
+			advancedPastFirstPage: callCount > 1,
+			stoppedWithinLimit: callCount <= 10,
+			hasNoMoreFeeds,
+			hasRetryButton,
+			callCount,
+		}).toEqual({
+			advancedPastFirstPage: true,
+			stoppedWithinLimit: true,
+			hasNoMoreFeeds: false,
+			hasRetryButton: true,
+			callCount: expect.any(Number),
+		});
+	});
+
+	it("loads the next page when every item of the first page is filtered out and shows a card from page two", async () => {
+		vi.mocked(getReadTodayQueue).mockResolvedValue({
+			items: [
+				{
+					articleId: "art-queued-only",
+					title: "Already Queued",
+					url: "https://example.com/already-queued",
+					sourceName: "Source",
+					imageUrl: "",
+					queuedAt: new Date(),
+					expiresAt: new Date(Date.now() + 3600_000),
+				},
+			],
+			cap: 7,
+			readCountSince: 0,
+		});
+
+		getFeedsWithCursorClientMock
+			.mockImplementationOnce(async () => {
+				await settle(20);
+				return {
+					data: [
+						makeFeed({
+							id: "queued-page-1",
+							articleId: "art-queued-only",
+							title: "Already Queued",
+							link: "https://example.com/already-queued",
+							normalizedUrl: "https://example.com/already-queued",
+						}),
+					],
+					next_cursor: "cursor-2",
+					has_more: true,
+				};
+			})
+			.mockResolvedValueOnce({
+				data: [
+					makeFeed({
+						id: "feed-page-2",
+						articleId: "art-page-2",
+						title: "Page Two Card",
+						link: "https://example.com/page-2",
+						normalizedUrl: "https://example.com/page-2",
+					}),
+				],
+				next_cursor: null,
+				has_more: false,
+			});
+
+		await render(SwipeFeedScreen, {
+			props: {
+				initialFeeds: [],
+				initialNextCursor: null,
+				mode: "visual-preview",
+			},
+		});
+		await settle(300);
+
+		const callCount = getFeedsWithCursorClientMock.mock.calls.length;
+		const secondCallCursor = getFeedsWithCursorClientMock.mock.calls[1]?.[0];
+		const hasPageTwoCard =
+			document.body.textContent?.includes("Page Two Card") ?? false;
+		const hasNoMoreFeeds =
+			document.body.textContent?.includes("No more feeds") ?? false;
+
+		expect({
+			callCount,
+			secondCallCursor,
+			hasPageTwoCard,
+			hasNoMoreFeeds,
+		}).toEqual({
+			callCount: 2,
+			secondCallCursor: "cursor-2",
+			hasPageTwoCard: true,
+			hasNoMoreFeeds: false,
+		});
+	});
 });
