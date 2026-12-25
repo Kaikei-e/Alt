@@ -22,7 +22,8 @@ TickInit ==
        /\ \A i \in Rows : n > 1 \/ i > n => attempts[i] = 0 /\ i \notin ragDone
        /\ before = View(n)
   /\ leaseOver = {} /\ step = "next" /\ cancelled = FALSE
-  /\ indexed = 0 /\ delivered = {} /\ appended = {} /\ faults = 0
+  /\ indexed = 0 /\ indexedAt = 0 /\ running = {}
+  /\ delivered = {} /\ appended = {} /\ faults = 0
   /\ script = ""
 
 Call(name, answer) ==

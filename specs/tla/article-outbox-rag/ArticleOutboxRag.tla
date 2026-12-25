@@ -7,8 +7,9 @@ CONSTANTS
   MaxFaults,       \* kills, timeouts, lost status writes and requeues in one run, in total
   MayHappen        \* which kinds of trouble a run may contain, a subset of Trouble
 
-Trouble == {"saves overlap", "upsert fails", "upsert rejected", "append fails",
-            "job timeout", "status write lost", "harvester killed", "FAILED requeued"}
+Trouble == {"saves overlap", "upsert fails", "upsert outlives its caller", "upsert rejected",
+            "append fails", "job timeout", "status write lost", "harvester killed",
+            "FAILED requeued"}
 ASSUME MayHappen \subseteq Trouble
 
 Rows == 1..Saves   \* outbox_events rows in created_at order, which is BEGIN order
@@ -22,16 +23,19 @@ VARIABLES
   cancelled,  \* the job context is done
   attempts,   \* outboxRetryTracker.attempts
   ragDone,    \* outboxRetryTracker.ragUpserted
-  indexed,    \* which text the current version in rag-orchestrator holds, 0 for none
+  indexed,    \* n: the current version in rag-orchestrator holds the text of save n, 0 for none
+  indexedAt,  \* its save time, or the later time it was indexed at if no save time was recorded
+  running,    \* rows whose UpsertIndex goes on in rag-orchestrator after the worker gave up on it
   delivered,  \* rows whose UpsertIndex was carried out
   appended,   \* rows whose ArticleCreated is stored
   faults
 
 vars == <<row, text, leaseOver, batch, step, cancelled, attempts, ragDone,
-          indexed, delivered, appended, faults>>
+          indexed, indexedAt, running, delivered, appended, faults>>
 saveVars == <<text>>
 trackerVars == <<attempts, ragDone>>
-effectVars == <<indexed, delivered, appended>>
+indexVars == <<indexed, indexedAt>>
+effectVars == <<indexVars, running, delivered, appended>>
 
 Steps == {"idle", "next", "upsert", "append", "ack", "release", "fail",
           "releaseThenAppend", "failThenAppend", "appendAfterFailure"}
@@ -43,8 +47,17 @@ Terminal == {"PROCESSED", "FAILED"}
 -------------------------------------------------------------------------------
 \* Operators a variant replaces
 
-\* index_article_usecase.go Upsert: takes any text whose hash differs from the current one
-IndexAfter(t) == t
+\* What the n-th save stored. Two saves may store the same text.
+Content(n) == n
+
+\* save_article_driver.go SaveArticleForUser: updated_at is taken while the row lock is held
+SavedAt(i) == text[i]
+
+\* index_article_usecase.go Upsert: whether another text takes the place of the one held
+Replaces(i) == SavedAt(i) >= indexedAt
+
+\* index_article_usecase.go Upsert: the time of a text that arrives again
+TimeOfSameText(i) == IF SavedAt(i) > indexedAt THEN SavedAt(i) ELSE indexedAt
 
 \* save_outbox_event_driver.go claimOutboxBatchQuery: WHERE
 Claimable(i) == row[i] = "PENDING" \/ (row[i] = "PROCESSING" /\ i \in leaseOver)
@@ -72,6 +85,8 @@ Init ==
   /\ attempts = [i \in Rows |-> 0]
   /\ ragDone = {}
   /\ indexed = 0
+  /\ indexedAt = 0
+  /\ running = {}
   /\ delivered = {}
   /\ appended = {}
   /\ faults = 0
@@ -122,8 +137,14 @@ StartEvent ==
   /\ GoTo(IF Head(batch) \in ragDone THEN "append" ELSE "upsert")
   /\ UNCHANGED <<row, saveVars, leaseOver, cancelled, trackerVars, effectVars, faults>>
 
+\* index_article_usecase.go Upsert: compares and writes under the lock of the document row
 RagStores(i) ==
-  /\ indexed' = IndexAfter(text[i])
+  /\ IF indexed /= 0 /\ Content(text[i]) = Content(indexed)
+     THEN /\ indexedAt' = TimeOfSameText(i)
+          /\ indexed' = IF SavedAt(i) > indexedAt THEN text[i] ELSE indexed
+     ELSE IF indexed = 0 \/ Replaces(i)
+          THEN indexed' = text[i] /\ indexedAt' = SavedAt(i)
+          ELSE UNCHANGED indexVars
   /\ delivered' = delivered \cup {i}
   /\ UNCHANGED appended
 
@@ -134,7 +155,7 @@ UpsertSucceeds ==
      /\ ragDone' = RememberUpsert(i)
      /\ attempts' = [attempts EXCEPT ![i] = 0]
   /\ GoTo(StepAfterUpsert)
-  /\ UNCHANGED <<row, saveVars, leaseOver, cancelled, faults>>
+  /\ UNCHANGED <<row, saveVars, leaseOver, cancelled, running, faults>>
 
 \* outbox_worker.go handleUpsertFailure / handleArticleCreatedFailure
 CountFailure(i, retry, giveUp) ==
@@ -155,7 +176,20 @@ UpsertReplyLost ==
   /\ step = "upsert" /\ ("upsert fails" \in MayHappen \/ cancelled)
   /\ RagStores(Head(batch))
   /\ CountFailure(Head(batch), "releaseThenAppend", "failThenAppend")
-  /\ UNCHANGED <<row, saveVars, leaseOver, cancelled, faults>>
+  /\ UNCHANGED <<row, saveVars, leaseOver, cancelled, running, faults>>
+
+\* handler.go UpsertIndex: upsertTimeout does not end with the caller's request
+UpsertOutlivesCaller ==
+  /\ step = "upsert" /\ "upsert outlives its caller" \in MayHappen
+  /\ running' = running \cup {Head(batch)}
+  /\ CountFailure(Head(batch), "releaseThenAppend", "failThenAppend")
+  /\ UNCHANGED <<row, saveVars, leaseOver, cancelled, indexVars, delivered, appended, faults>>
+
+LateUpsertLands(i) ==
+  /\ i \in running
+  /\ RagStores(i)
+  /\ running' = running \ {i}
+  /\ UNCHANGED <<row, saveVars, leaseOver, batch, step, cancelled, trackerVars, faults>>
 
 \* augur_adapter.go UpsertArticle: 4xx, never retried
 UpsertRejected ==
@@ -170,7 +204,7 @@ AppendSucceeds ==
   /\ IF step = "append"
      THEN Forget(Head(batch)) /\ GoTo("ack")
      ELSE FinishEvent /\ UNCHANGED trackerVars
-  /\ UNCHANGED <<row, saveVars, leaseOver, cancelled, indexed, delivered, faults>>
+  /\ UNCHANGED <<row, saveVars, leaseOver, cancelled, indexVars, running, delivered, faults>>
 
 AppendFails ==
   /\ step \in {"append", "appendAfterFailure"} /\ ("append fails" \in MayHappen \/ cancelled)
@@ -238,11 +272,12 @@ LeaseRunsOut(i) ==
 
 WorkerStep ==
   \/ ClaimBatch \/ StartEvent \/ WriteStatus
-  \/ UpsertSucceeds \/ UpsertFails \/ UpsertReplyLost \/ UpsertRejected
+  \/ UpsertSucceeds \/ UpsertFails \/ UpsertReplyLost \/ UpsertOutlivesCaller \/ UpsertRejected
   \/ AppendSucceeds \/ AppendFails
 
 Next ==
   \/ \E i \in Rows : SaveBegins(i) \/ SaveCommits(i) \/ LeaseRunsOut(i) \/ FailedRowRequeued(i)
+                   \/ LateUpsertLands(i)
   \/ WorkerStep
   \/ EmptyTick \/ StatusWriteLost \/ JobTimesOut \/ HarvesterKilled
 
@@ -258,14 +293,18 @@ TypeOK ==
   /\ \A k \in 2..Len(batch) : row[batch[k]] = "PROCESSING"
   /\ attempts \in [Rows -> 0..MaxAttempts]
   /\ ragDone \subseteq Rows /\ delivered \subseteq Rows /\ appended \subseteq Rows
-  /\ indexed \in 0..Saves /\ faults \in 0..MaxFaults /\ cancelled \in BOOLEAN
+  /\ indexed \in 0..Saves /\ indexedAt \in 0..(Saves + 1) /\ running \subseteq Rows
+  /\ faults \in 0..MaxFaults /\ cancelled \in BOOLEAN
 
 AtRest == \A i \in Rows : row[i] \in {"unsaved"} \cup Terminal
 
 \* Once the outbox is drained, Ask Augur searches the text of the newest save.
 NewestTextWins ==
   \A i \in Rows :
-    (AtRest /\ row[i] = "PROCESSED" /\ text[i] = Newest) => indexed = Newest
+    (AtRest /\ row[i] = "PROCESSED" /\ text[i] = Newest) => Content(indexed) = Content(Newest)
+
+\* Whatever arrives, the index never goes back to the text of an earlier save.
+NeverGoesBack == \A n \in Rows : [](indexed = n => [](indexed >= n))
 
 \* A PROCESSED row means its text reached rag-orchestrator and its ArticleCreated is stored.
 ProcessedMeansDelivered ==

@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -278,7 +279,7 @@ func (c *fakeArticleConn) Begin() (driver.Tx, error) {
 // QueryContext applies the day window and the keyset predicate
 // `(created_at, id) < ($n, $n+1)` exactly as Postgres would, so a cursor that
 // jumped over a row really does lose that row.
-func (c *fakeArticleConn) QueryContext(_ context.Context, _ string, args []driver.NamedValue) (driver.Rows, error) {
+func (c *fakeArticleConn) QueryContext(_ context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
 	filter, err := parseArticleQueryArgs(args)
 	if err != nil {
 		return nil, err
@@ -295,7 +296,7 @@ func (c *fakeArticleConn) QueryContext(_ context.Context, _ string, args []drive
 		selected = append(selected, a)
 	}
 
-	return &fakeArticleRows{rows: selected}, nil
+	return &fakeArticleRows{rows: selected, withAsOf: strings.Contains(query, "AS as_of")}, nil
 }
 
 type articleQueryFilter struct {
@@ -316,7 +317,7 @@ func parseArticleQueryArgs(args []driver.NamedValue) (articleQueryFilter, error)
 	}
 
 	switch len(values) {
-	case 0:
+	case 0, 1: // everything, or the first page of it
 	case 2:
 		// Either the day window (time, time) or the keyset (time, string).
 		if _, isKeyset := values[1].(string); isKeyset {
@@ -370,13 +371,21 @@ func beforeKey(a Article, createdAt time.Time, id string) bool {
 	return a.CreatedAt.Equal(createdAt) && a.ID < id
 }
 
+// testAsOf is the time the fake database answers a query with.
+var testAsOf = time.Date(2026, 3, 2, 12, 0, 0, 123456000, time.UTC)
+
 type fakeArticleRows struct {
-	rows []Article
-	next int
+	rows     []Article
+	next     int
+	withAsOf bool
 }
 
 func (r *fakeArticleRows) Columns() []string {
-	return []string{"id", "title", "content", "url", "user_id", "created_at"}
+	columns := []string{"id", "title", "content", "url", "user_id", "created_at"}
+	if r.withAsOf {
+		columns = append(columns, "as_of")
+	}
+	return columns
 }
 
 func (r *fakeArticleRows) Close() error { return nil }
@@ -394,6 +403,9 @@ func (r *fakeArticleRows) Next(dest []driver.Value) error {
 	dest[3] = a.URL
 	dest[4] = a.UserID
 	dest[5] = a.CreatedAt
+	if r.withAsOf {
+		dest[6] = testAsOf
+	}
 	return nil
 }
 

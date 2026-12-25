@@ -20,6 +20,7 @@ import (
 	"rag-orchestrator/internal/adapter/rag_http"
 	"rag-orchestrator/internal/adapter/rag_http/openapi"
 	"rag-orchestrator/internal/domain"
+	"rag-orchestrator/internal/indextest"
 	"rag-orchestrator/internal/middleware"
 	"rag-orchestrator/internal/usecase"
 
@@ -29,20 +30,16 @@ import (
 	"github.com/labstack/echo/v5"
 	"github.com/pact-foundation/pact-go/v2/models"
 	"github.com/pact-foundation/pact-go/v2/provider"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-type providerFakeIndexUsecase struct{}
-
-func (f *providerFakeIndexUsecase) Upsert(_ context.Context, _, _, _, _, _ string) error {
-	return nil
+// providerIndexUsecase runs the real Upsert, because the contract depends on which text stays in the index.
+type providerIndexUsecase struct {
+	usecase.IndexArticleUsecase
 }
 
-func (f *providerFakeIndexUsecase) Delete(_ context.Context, _ string) error {
-	return nil
-}
-
-func (f *providerFakeIndexUsecase) BackfillOwners(_ context.Context, items []usecase.OwnerBackfillItem) (usecase.OwnerBackfillResult, error) {
+func (providerIndexUsecase) BackfillOwners(_ context.Context, items []usecase.OwnerBackfillItem) (usecase.OwnerBackfillResult, error) {
 	return usecase.OwnerBackfillResult{
 		Updated:    int64(len(items)),
 		AlreadySet: 0,
@@ -89,7 +86,7 @@ func (f *providerFakeCandidateSimilarityUsecase) Execute(_ context.Context, in u
 
 const providerContractToken = "test-rag-api-token-minimum-24-characters-long"
 
-func startRagProviderServer(t *testing.T, similarityUC usecase.CandidateSimilarityUsecase) int {
+func startRagProviderServer(t *testing.T, index *indextest.Index, similarityUC usecase.CandidateSimilarityUsecase) int {
 	t.Helper()
 
 	e := echo.New()
@@ -98,7 +95,7 @@ func startRagProviderServer(t *testing.T, similarityUC usecase.CandidateSimilari
 	apiAuthMW := middleware.NewAPIAuthMiddleware(providerContractToken, true, logger)
 	e.Use(apiAuthMW.EchoMiddleware())
 
-	indexUC := &providerFakeIndexUsecase{}
+	indexUC := providerIndexUsecase{index.Usecase(nil, logger)}
 	retrieveUC := &providerFakeRetrieveUsecase{}
 
 	handler := rag_http.NewHandler(retrieveUC, nil, indexUC, nil, nil, logger, rag_http.WithCandidateSimilarity(similarityUC))
@@ -150,10 +147,24 @@ func TestVerifyAltBackendRagProviderContracts(t *testing.T) {
 	}
 
 	similarityUC := &providerFakeCandidateSimilarityUsecase{}
-	port := startRagProviderServer(t, similarityUC)
+	index := &indextest.Index{}
+	port := startRagProviderServer(t, index, similarityUC)
+	const newerText = "A text of the same article that was saved a microsecond after the one in the request."
+	owner := uuid.MustParse("11111111-2222-3333-4444-555555555555")
+	olderTextAnswered := false
 
 	stateHandlers := models.StateHandlers{
 		"rag-orchestrator accepts article upserts with owner": func(setup bool, s models.ProviderState) (models.ProviderStateResponse, error) {
+			return nil, nil
+		},
+		"rag-orchestrator holds a newer text of the article": func(setup bool, s models.ProviderState) (models.ProviderStateResponse, error) {
+			if setup {
+				index.Seed(owner, "Test Article Title", "https://example.com/article", newerText, domain.NewChunker().Version(),
+					time.Date(2026, 9, 20, 10, 0, 0, 123457000, time.UTC))
+				return nil, nil
+			}
+			olderTextAnswered = true
+			assert.Equal(t, newerText, index.Text(), "the older text of the request must not replace it")
 			return nil, nil
 		},
 		"rag-orchestrator accepts document owner backfill": func(setup bool, s models.ProviderState) (models.ProviderStateResponse, error) {
@@ -204,4 +215,7 @@ func TestVerifyAltBackendRagProviderContracts(t *testing.T) {
 	verifier := provider.NewVerifier()
 	err := verifier.VerifyProvider(t, verifyRequest)
 	require.NoError(t, err)
+	if brokerURL == "" {
+		require.True(t, olderTextAnswered, "the contract about the older text was not replayed")
+	}
 }

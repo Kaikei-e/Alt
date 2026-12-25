@@ -56,53 +56,64 @@ func jsonResponseHeaders() matchers.MapMatcher {
 	return matchers.MapMatcher{"Content-Type": matchers.Regex("application/json; charset=UTF-8", `^application/json.*`)}
 }
 
+// rag-orchestrator orders two texts of one article by updated_at, so the request must carry it to the microsecond.
 func TestUpsertIndexContract(t *testing.T) {
-	mockProvider := newRagOrchestratorPact(t)
-
-	err := mockProvider.
-		AddInteraction().
-		Given("rag-orchestrator accepts article upserts with owner").
-		UponReceiving("an UpsertIndex request from alt-backend").
-		WithCompleteRequest(consumer.Request{
-			Method:  "POST",
-			Path:    matchers.String("/internal/rag/index/upsert"),
-			Headers: jsonRequestHeaders(),
-			Body: matchers.MapMatcher{
-				"article_id":   matchers.Regex("6f1a2f7e-1f1e-4c2a-9a3e-5b6c7d8e9f01", uuidLikePattern),
-				"user_id":      matchers.Regex("11111111-2222-3333-4444-555555555555", uuidLikePattern),
-				"title":        matchers.Like("Test Article Title"),
-				"url":          matchers.Like("https://example.com/article"),
-				"body":         matchers.Like("Full text content of the article to be indexed for RAG retrieval."),
-				"published_at": matchers.Like("2026-09-20T10:00:00Z"),
-			},
-		}).
-		WithCompleteResponse(consumer.Response{
-			Status:  200,
-			Headers: jsonResponseHeaders(),
-			Body: matchers.MapMatcher{
-				"status": matchers.Like("indexed"),
-			},
-		}).
-		ExecuteTest(t, func(config consumer.MockServerConfig) error {
-			client, err := rag_gateway.NewClientWithResponses(
-				fmt.Sprintf("http://%s:%d", config.Host, config.Port),
-				rag_gateway.WithBearerToken(testRagAPIToken),
-			)
-			if err != nil {
-				return fmt.Errorf("create rag client: %w", err)
-			}
-			adapter := augur_adapter.NewAugurAdapter(client)
-			pubAt := time.Date(2026, 9, 20, 10, 0, 0, 0, time.UTC)
-			return adapter.UpsertArticle(context.Background(), rag_integration_port.UpsertArticleInput{
-				ArticleID:   "6f1a2f7e-1f1e-4c2a-9a3e-5b6c7d8e9f01",
-				UserID:      "11111111-2222-3333-4444-555555555555",
-				Title:       "Test Article Title",
-				URL:         "https://example.com/article",
-				Body:        "Full text content of the article to be indexed for RAG retrieval.",
-				PublishedAt: &pubAt,
-			})
+	for _, tt := range []struct {
+		state, request, answer string
+	}{
+		{"rag-orchestrator accepts article upserts with owner", "an UpsertIndex request from alt-backend", "indexed"},
+		{"rag-orchestrator holds a newer text of the article", "an UpsertIndex request from alt-backend with an older text", "dropped"},
+	} {
+		t.Run(tt.answer, func(t *testing.T) {
+			err := newRagOrchestratorPact(t).
+				AddInteraction().
+				Given(tt.state).
+				UponReceiving(tt.request).
+				WithCompleteRequest(consumer.Request{
+					Method:  "POST",
+					Path:    matchers.String("/internal/rag/index/upsert"),
+					Headers: jsonRequestHeaders(),
+					Body: matchers.MapMatcher{
+						"article_id":   matchers.Regex("6f1a2f7e-1f1e-4c2a-9a3e-5b6c7d8e9f01", uuidLikePattern),
+						"user_id":      matchers.Regex("11111111-2222-3333-4444-555555555555", uuidLikePattern),
+						"title":        matchers.Like("Test Article Title"),
+						"url":          matchers.Like("https://example.com/article"),
+						"body":         matchers.Like("Full text content of the article to be indexed for RAG retrieval."),
+						"published_at": matchers.Like("2026-09-20T10:00:00Z"),
+						"updated_at":   matchers.String("2026-09-20T10:00:00.123456Z"),
+					},
+				}).
+				WithCompleteResponse(consumer.Response{
+					Status:  200,
+					Headers: jsonResponseHeaders(),
+					Body: matchers.MapMatcher{
+						"status": matchers.Like(tt.answer),
+					},
+				}).
+				ExecuteTest(t, func(config consumer.MockServerConfig) error {
+					client, err := rag_gateway.NewClientWithResponses(
+						fmt.Sprintf("http://%s:%d", config.Host, config.Port),
+						rag_gateway.WithBearerToken(testRagAPIToken),
+					)
+					if err != nil {
+						return fmt.Errorf("create rag client: %w", err)
+					}
+					adapter := augur_adapter.NewAugurAdapter(client)
+					pubAt := time.Date(2026, 9, 20, 10, 0, 0, 0, time.UTC)
+					savedAt := time.Date(2026, 9, 20, 10, 0, 0, 123456000, time.UTC)
+					return adapter.UpsertArticle(context.Background(), rag_integration_port.UpsertArticleInput{
+						ArticleID:   "6f1a2f7e-1f1e-4c2a-9a3e-5b6c7d8e9f01",
+						UserID:      "11111111-2222-3333-4444-555555555555",
+						Title:       "Test Article Title",
+						URL:         "https://example.com/article",
+						Body:        "Full text content of the article to be indexed for RAG retrieval.",
+						PublishedAt: &pubAt,
+						UpdatedAt:   &savedAt,
+					})
+				})
+			require.NoError(t, err)
 		})
-	require.NoError(t, err)
+	}
 }
 
 func TestBackfillDocumentOwnersContract(t *testing.T) {
