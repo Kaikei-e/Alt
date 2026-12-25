@@ -127,7 +127,11 @@ func scanAnsiEscape(s *splitState, i int) int {
 		}
 		if end > i+1 {
 			if v, err := strconv.ParseUint(s.command[i+1:end], 16, 32); err == nil {
-				s.buf = utf8.AppendRune(s.buf, rune(v))
+				r := utf8.RuneError
+				if v <= utf8.MaxRune {
+					r = rune(v)
+				}
+				s.buf = utf8.AppendRune(s.buf, r)
 				return end
 			}
 		}
