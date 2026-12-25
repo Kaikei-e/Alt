@@ -353,7 +353,7 @@ services:
       - PRE_PROCESSOR_CONNECT_URL=https://pre-processor:9443
       - MQHUB_ENABLED=true
       - MQHUB_CONNECT_URL=${MQHUB_CONNECT_URL:-https://mq-hub:9443}
-      - SOVEREIGN_URL=http://knowledge-sovereign:9500
+      - SOVEREIGN_URL=https://knowledge-sovereign:9443
       - SOVEREIGN_METRICS_URL=${SOVEREIGN_METRICS_URL:-http://knowledge-sovereign:9501}
       - SOVEREIGN_BACKEND_TOKEN_FILE=/run/secrets/sovereign_backend_token
       - SOVEREIGN_OPERATOR_TOKEN_FILE=/run/secrets/sovereign_operator_token
@@ -576,7 +576,7 @@ services:
       STEP_CA_PROVISIONER_PASSWORD_FILE: /run/secrets/pki-agent-alt-harvester-jwk
       RENEW_AT_FRACTION: "0.66"
       # --- upstreams the jobs call --------------------------------------
-      SOVEREIGN_URL: http://knowledge-sovereign:9500
+      SOVEREIGN_URL: https://knowledge-sovereign:9443
       SOVEREIGN_HARVESTER_TOKEN_FILE: /run/secrets/sovereign_harvester_token
       # outbox-worker runs in alt-harvester and calls rag-orchestrator :9010 over mTLS via
       # RAG_ORCHESTRATOR_URL; rag-orchestrator's PEER_IDENTITY_ALLOWED_PEERS names alt-harvester.
@@ -842,7 +842,7 @@ services:
       INTERNAL_AUTH_SECRET_FILE: /run/secrets/auth_hub_internal_secret
       # SOVEREIGN_URL has no default; unset means the sovereign client no-ops
       # every append while the caller still records success.
-      SOVEREIGN_URL: http://knowledge-sovereign:9500
+      SOVEREIGN_URL: https://knowledge-sovereign:9443
       SOVEREIGN_DATAHUB_TOKEN_FILE: /run/secrets/sovereign_datahub_token
       # MQHUB_ENABLED defaults to false, and a disabled client no-ops every
       # publish — DataHubService article RPCs would answer 200 having

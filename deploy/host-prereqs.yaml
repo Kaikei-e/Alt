@@ -447,6 +447,8 @@ dead_env_values:
       - MQHUB_CONNECT_URL
       - RAG_ORCHESTRATOR_CONNECT_URL
       - RAG_ORCHESTRATOR_DATAHUB_MTLS_URL
+      - RAG_ORCHESTRATOR_KNOWLEDGE_SOVEREIGN_URL
+      - RECAP_KNOWLEDGE_SOVEREIGN_URL
     require_schemes: [https]
     reason: >-
       the upstream serves this call only over TLS/mTLS; its plaintext port is

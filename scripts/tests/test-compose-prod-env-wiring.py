@@ -212,6 +212,71 @@ check(
     lambda: not (services["acolyte-orchestrator"].get("ports") or []),
 )
 
+sys.stdout.write("knowledge-sovereign mTLS callers (ADR-001089 Stage 2)\n")
+sovereign = services["knowledge-sovereign"]
+check(
+    "knowledge-sovereign serves mTLS on :9443",
+    lambda: (
+        env_map(sovereign).get("MTLS_PORT") == "9443"
+        and effective(env_map(sovereign).get("MTLS_LISTEN", "")) == "true"
+    ),
+)
+for caller, url_var, cert_keys, token_vars in (
+    (
+        "alt-backend",
+        "SOVEREIGN_URL",
+        ("MTLS_CERT_FILE", "MTLS_KEY_FILE", "MTLS_CA_FILE"),
+        ("SOVEREIGN_BACKEND_TOKEN_FILE", "SOVEREIGN_OPERATOR_TOKEN_FILE"),
+    ),
+    (
+        "alt-data-hub",
+        "SOVEREIGN_URL",
+        ("DATAHUB_TLS_CERT_FILE", "DATAHUB_TLS_KEY_FILE", "DATAHUB_TLS_CA_FILE"),
+        ("SOVEREIGN_DATAHUB_TOKEN_FILE",),
+    ),
+    (
+        "alt-harvester",
+        "SOVEREIGN_URL",
+        ("MTLS_CERT_FILE", "MTLS_KEY_FILE", "MTLS_CA_FILE"),
+        ("SOVEREIGN_HARVESTER_TOKEN_FILE",),
+    ),
+    (
+        "rag-orchestrator",
+        "RAG_ORCHESTRATOR_KNOWLEDGE_SOVEREIGN_URL",
+        ("MTLS_CERT_FILE", "MTLS_KEY_FILE", "MTLS_CA_FILE"),
+        ("SOVEREIGN_EVENT_TOKEN_FILE",),
+    ),
+    (
+        "recap-worker",
+        "RECAP_KNOWLEDGE_SOVEREIGN_URL",
+        ("MTLS_CERT_FILE", "MTLS_KEY_FILE", "MTLS_CA_FILE"),
+        ("RECAP_KNOWLEDGE_SOVEREIGN_TOKEN_FILE",),
+    ),
+):
+    caller_env = env_map(services[caller])
+    check(
+        f"{caller} {url_var} is https://knowledge-sovereign:9443",
+        lambda caller_env=caller_env, url_var=url_var: (
+            effective(caller_env.get(url_var, "")) == "https://knowledge-sovereign:9443"
+        ),
+    )
+    check(
+        f"knowledge-sovereign admits the {caller} leaf",
+        lambda caller=caller: caller in peers(sovereign),
+    )
+    check(
+        f"{caller} presents a client leaf for knowledge-sovereign",
+        lambda caller_env=caller_env, cert_keys=cert_keys: all(
+            caller_env.get(k) for k in cert_keys
+        ),
+    )
+    check(
+        f"{caller} retains its Stage 2 sovereign Bearer token file",
+        lambda caller_env=caller_env, token_vars=token_vars: all(
+            caller_env.get(k) for k in token_vars
+        ),
+    )
+
 sys.stdout.write("alt-butterfly-facade never calls auth-hub\n")
 check(
     "alt-butterfly-facade carries no AUTH_HUB_INTERNAL_URL (the BFF has no auth-hub client)",

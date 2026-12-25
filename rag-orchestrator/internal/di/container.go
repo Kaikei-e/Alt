@@ -468,9 +468,21 @@ func NewApplicationComponents(cfg *config.Config, pool *pgxpool.Pool, log *slog.
 			log.Warn("knowledge-sovereign caller authentication disabled", "binary", "rag-orchestrator",
 				"reason", "SOVEREIGN_EVENT_AUTH=disabled")
 		}
+		sovereignHTTPClient := httpclient.NewPooledClient(10 * time.Second)
+		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(sovereignURL)), "https://") {
+			sovereignHTTPClient, err = httpclient.NewPeerMTLSClient(httpclient.PeerMTLSConfig{
+				CertFile: os.Getenv("MTLS_CERT_FILE"),
+				KeyFile:  os.Getenv("MTLS_KEY_FILE"),
+				CAFile:   os.Getenv("MTLS_CA_FILE"),
+			}, 10*time.Second)
+			if err != nil {
+				panic("knowledge-sovereign URL is https but mTLS client construction failed: " + err.Error())
+			}
+			log.Info("knowledge-sovereign mTLS enabled", "url", sovereignURL)
+		}
 		eventEmitter = sovereign_client.NewAppendEventClient(
 			sovereignURL,
-			httpclient.NewPooledClient(10*time.Second),
+			sovereignHTTPClient,
 			opts...,
 		)
 		log.Info("knowledge-sovereign event emitter enabled",
