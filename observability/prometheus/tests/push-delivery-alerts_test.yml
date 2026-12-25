@@ -439,3 +439,94 @@ tests:
       - eval_time: 29h
         alertname: PushSubscriptionsCollapsing
         exp_alerts: []
+
+  # --- TodayEntranceNeverNotifies --------------------------------------------
+
+  # The shape the job shipped with: a user to notify every morning, a count that
+  # is always zero, and no error. The job runs six times in the 23:00 UTC hour.
+  # Two empty mornings stay quiet; the third fires.
+  - interval: 1m
+    input_series:
+      - series: 'alt_harvester_today_entrance_users_total{job="alt-harvester",service="alt-harvester",otel_scope_name="alt-harvester.today-entrance-notifier",outcome="notified"}'
+        values: '0x1379 0x9 0x9 0x9 0x9 0x9 0x9 0x1379 0x9 0x9 0x9 0x9 0x9 0x9 0x1379 0x9 0x9 0x9 0x9 0x9 0x9 0x1379 0x9 0x9 0x9 0x9 0x9 0x9'
+      - series: 'alt_harvester_today_entrance_users_total{job="alt-harvester",service="alt-harvester",otel_scope_name="alt-harvester.today-entrance-notifier",outcome="skipped_empty"}'
+        values: '0x1379 1x9 2x9 3x9 4x9 5x9 6x9 6x1379 7x9 8x9 9x9 10x9 11x9 12x9 12x1379 13x9 14x9 15x9 16x9 17x9 18x9 18x1379 19x9 20x9 21x9 22x9 23x9 24x9'
+      - series: 'alt_harvester_today_entrance_users_total{job="alt-harvester",service="alt-harvester",otel_scope_name="alt-harvester.today-entrance-notifier",outcome="failed"}'
+        values: '0x1379 0x9 0x9 0x9 0x9 0x9 0x9 0x1379 0x9 0x9 0x9 0x9 0x9 0x9 0x1379 0x9 0x9 0x9 0x9 0x9 0x9 0x1379 0x9 0x9 0x9 0x9 0x9 0x9'
+    alert_rule_test:
+      - eval_time: 70h
+        alertname: TodayEntranceNeverNotifies
+        exp_alerts: []
+      - eval_time: 78h
+        alertname: TodayEntranceNeverNotifies
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              stack: push
+            exp_annotations:
+              summary: "nobody has had a morning notification for three days"
+              description: |
+                The job had users to notify on each of the last three mornings and
+                notified none of them. It logs that as a clean pass, so nothing else
+                reports it.
+                1. sum by (outcome) (increase(alt_harvester_today_entrance_users_total[3d]))
+                   skipped_empty: the unread count came back zero.
+                   failed: the count or the enqueue was refused.
+                2. docker compose -f compose/compose.yaml -p alt logs alt-harvester alt-data-hub
+                3. If skipped_empty, check that hourly-feed-collector is still storing feeds rows.
+
+  # Every enqueue refused is the same silence to the reader.
+  - interval: 1m
+    input_series:
+      - series: 'alt_harvester_today_entrance_users_total{job="alt-harvester",service="alt-harvester",otel_scope_name="alt-harvester.today-entrance-notifier",outcome="notified"}'
+        values: '0x1379 0x9 0x9 0x9 0x9 0x9 0x9 0x1379 0x9 0x9 0x9 0x9 0x9 0x9 0x1379 0x9 0x9 0x9 0x9 0x9 0x9 0x1379 0x9 0x9 0x9 0x9 0x9 0x9'
+      - series: 'alt_harvester_today_entrance_users_total{job="alt-harvester",service="alt-harvester",otel_scope_name="alt-harvester.today-entrance-notifier",outcome="skipped_empty"}'
+        values: '0x1379 0x9 0x9 0x9 0x9 0x9 0x9 0x1379 0x9 0x9 0x9 0x9 0x9 0x9 0x1379 0x9 0x9 0x9 0x9 0x9 0x9 0x1379 0x9 0x9 0x9 0x9 0x9 0x9'
+      - series: 'alt_harvester_today_entrance_users_total{job="alt-harvester",service="alt-harvester",otel_scope_name="alt-harvester.today-entrance-notifier",outcome="failed"}'
+        values: '0x1379 1x9 2x9 3x9 4x9 5x9 6x9 6x1379 7x9 8x9 9x9 10x9 11x9 12x9 12x1379 13x9 14x9 15x9 16x9 17x9 18x9 18x1379 19x9 20x9 21x9 22x9 23x9 24x9'
+    alert_rule_test:
+      - eval_time: 78h
+        alertname: TodayEntranceNeverNotifies
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              stack: push
+            exp_annotations:
+              summary: "nobody has had a morning notification for three days"
+              description: |
+                The job had users to notify on each of the last three mornings and
+                notified none of them. It logs that as a clean pass, so nothing else
+                reports it.
+                1. sum by (outcome) (increase(alt_harvester_today_entrance_users_total[3d]))
+                   skipped_empty: the unread count came back zero.
+                   failed: the count or the enqueue was refused.
+                2. docker compose -f compose/compose.yaml -p alt logs alt-harvester alt-data-hub
+                3. If skipped_empty, check that hourly-feed-collector is still storing feeds rows.
+
+  # One notified morning in three is a quiet stretch, not a fault.
+  - interval: 1m
+    input_series:
+      - series: 'alt_harvester_today_entrance_users_total{job="alt-harvester",service="alt-harvester",otel_scope_name="alt-harvester.today-entrance-notifier",outcome="notified"}'
+        values: '0x1379 0x9 0x9 0x9 0x9 0x9 0x9 0x1379 1x9 2x9 3x9 4x9 5x9 6x9 6x1379 6x9 6x9 6x9 6x9 6x9 6x9 6x1379 6x9 6x9 6x9 6x9 6x9 6x9'
+      - series: 'alt_harvester_today_entrance_users_total{job="alt-harvester",service="alt-harvester",otel_scope_name="alt-harvester.today-entrance-notifier",outcome="skipped_empty"}'
+        values: '0x1379 1x9 2x9 3x9 4x9 5x9 6x9 6x1379 6x9 6x9 6x9 6x9 6x9 6x9 6x1379 7x9 8x9 9x9 10x9 11x9 12x9 12x1379 13x9 14x9 15x9 16x9 17x9 18x9'
+      - series: 'alt_harvester_today_entrance_users_total{job="alt-harvester",service="alt-harvester",otel_scope_name="alt-harvester.today-entrance-notifier",outcome="failed"}'
+        values: '0x1379 0x9 0x9 0x9 0x9 0x9 0x9 0x1379 0x9 0x9 0x9 0x9 0x9 0x9 0x1379 0x9 0x9 0x9 0x9 0x9 0x9 0x1379 0x9 0x9 0x9 0x9 0x9 0x9'
+    alert_rule_test:
+      - eval_time: 78h
+        alertname: TodayEntranceNeverNotifies
+        exp_alerts: []
+
+  # Nobody to notify.
+  - interval: 1m
+    input_series:
+      - series: 'alt_harvester_today_entrance_users_total{job="alt-harvester",service="alt-harvester",otel_scope_name="alt-harvester.today-entrance-notifier",outcome="notified"}'
+        values: '0x1379 0x9 0x9 0x9 0x9 0x9 0x9 0x1379 0x9 0x9 0x9 0x9 0x9 0x9 0x1379 0x9 0x9 0x9 0x9 0x9 0x9 0x1379 0x9 0x9 0x9 0x9 0x9 0x9'
+      - series: 'alt_harvester_today_entrance_users_total{job="alt-harvester",service="alt-harvester",otel_scope_name="alt-harvester.today-entrance-notifier",outcome="skipped_empty"}'
+        values: '0x1379 0x9 0x9 0x9 0x9 0x9 0x9 0x1379 0x9 0x9 0x9 0x9 0x9 0x9 0x1379 0x9 0x9 0x9 0x9 0x9 0x9 0x1379 0x9 0x9 0x9 0x9 0x9 0x9'
+      - series: 'alt_harvester_today_entrance_users_total{job="alt-harvester",service="alt-harvester",otel_scope_name="alt-harvester.today-entrance-notifier",outcome="failed"}'
+        values: '0x1379 0x9 0x9 0x9 0x9 0x9 0x9 0x1379 0x9 0x9 0x9 0x9 0x9 0x9 0x1379 0x9 0x9 0x9 0x9 0x9 0x9 0x1379 0x9 0x9 0x9 0x9 0x9 0x9'
+    alert_rule_test:
+      - eval_time: 78h
+        alertname: TodayEntranceNeverNotifies
+        exp_alerts: []

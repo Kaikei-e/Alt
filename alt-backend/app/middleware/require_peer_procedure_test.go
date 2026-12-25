@@ -395,6 +395,7 @@ func TestRequirePeerProcedure_ExactPeerAllowlist(t *testing.T) {
 				"GetImageProxyCache",
 				"GetScrapingDomainByDomain",
 				"GetScrapingDomainByID",
+				"GetTodayUnreadArticlesCount",
 				"ListFeedLinkDomains",
 				"ListRSSFeedURLs",
 				"ListScrapingDomains",

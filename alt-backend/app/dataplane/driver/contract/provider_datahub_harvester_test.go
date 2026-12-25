@@ -60,7 +60,8 @@ func TestVerifyAltHarvesterDataHubContract(t *testing.T) {
 			"alt-data-hub has a feed link at the failure threshold",
 			"alt-data-hub accepts feed registrations",
 
-			// The daily-entrance digest the today-entrance job enqueues.
+			// The daily-entrance digest the today-entrance job counts and enqueues.
+			"alt-data-hub has unread feeds for the user since the bound",
 			"alt-data-hub accepts notification enqueues",
 		), backlogStates()), false)
 }

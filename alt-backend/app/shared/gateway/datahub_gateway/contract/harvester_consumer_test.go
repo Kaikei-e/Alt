@@ -35,6 +35,7 @@ import (
 	"alt/shared/driver/datahub_client"
 	"alt/shared/gateway/datahub_gateway"
 
+	"github.com/google/uuid"
 	"github.com/pact-foundation/pact-go/v2/consumer"
 	"github.com/pact-foundation/pact-go/v2/matchers"
 	"github.com/stretchr/testify/assert"
@@ -605,6 +606,44 @@ func TestHarvesterEnqueueTodayEntranceNotificationContract(t *testing.T) {
 			}
 			assert.Equal(t, 2, delivered, "one enqueue fans out to every device that still wants this kind")
 			assert.Equal(t, 1, superseded, "an undelivered earlier digest is expired rather than also arriving")
+			return nil
+		})
+	require.NoError(t, err)
+}
+
+// The entrance job runs with nobody signed in, so the user travels as an
+// argument instead of being read from the context as the dashboard's call does.
+func TestHarvesterCountTodayUnreadContract(t *testing.T) {
+	mockProvider := newDataHubPact(t, consumerHarvester)
+
+	userID := uuid.MustParse("3f2504e0-4f89-11d3-9a0c-0305e82c3301")
+
+	err := mockProvider.
+		AddInteraction().
+		Given("alt-data-hub has unread feeds for the user since the bound").
+		UponReceiving("a GetTodayUnreadArticlesCount request from alt-harvester for the daily entrance").
+		WithCompleteRequest(consumer.Request{
+			Method:  "POST",
+			Path:    matchers.String("/services.datahub.v1.DataHubService/GetTodayUnreadArticlesCount"),
+			Headers: jsonHeaders(),
+			Body: map[string]interface{}{
+				"userId": userID.String(),
+				"since":  "2026-08-08T00:00:00Z",
+			},
+		}).
+		WithCompleteResponse(consumer.Response{
+			Status:  200,
+			Headers: jsonHeaders(),
+			Body:    matchers.MapMatcher{"count": matchers.Like(5)},
+		}).
+		ExecuteTest(t, func(config consumer.MockServerConfig) error {
+			gw := datahub_gateway.NewStatsGateway(newDataHubServiceClient(config))
+			count, countErr := gw.TodayUnreadArticlesCountForUser(context.Background(), userID,
+				time.Date(2026, 8, 8, 0, 0, 0, 0, time.UTC))
+			if countErr != nil {
+				return fmt.Errorf("TodayUnreadArticlesCountForUser failed: %w", countErr)
+			}
+			assert.Equal(t, 5, count)
 			return nil
 		})
 	require.NoError(t, err)

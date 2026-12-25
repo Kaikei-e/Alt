@@ -10,6 +10,11 @@ import (
 	"alt/domain"
 
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 )
 
 type countCall struct {
@@ -37,6 +42,37 @@ func (f *fakeDigestReader) CountNeedToKnowItems(_ context.Context, userID uuid.U
 		return 0, err
 	}
 	return f.counts[userID], nil
+}
+
+// fakeUnreadFeeds is what each user's subscriptions brought in and they have
+// not read, by arrival time.
+type fakeUnreadFeeds map[uuid.UUID][]time.Time
+
+func (f fakeUnreadFeeds) TodayUnreadArticlesCountForUser(_ context.Context, userID uuid.UUID, since time.Time) (int, error) {
+	count := 0
+	for _, arrived := range f[userID] {
+		if !arrived.Before(since) {
+			count++
+		}
+	}
+	return count, nil
+}
+
+// deliveredOnce keeps one delivery per dedupe key, as push_deliveries does.
+type deliveredOnce map[string]domain.NotificationEnqueue
+
+func (d deliveredOnce) Enqueue(_ context.Context, in domain.NotificationEnqueue) (int, int, error) {
+	if _, sent := d[in.DedupeKey]; sent {
+		return 0, 0, nil
+	}
+	d[in.DedupeKey] = in
+	return 1, 0, nil
+}
+
+// newEntranceJob wires the job the way the harvester does. No Knowledge Home
+// row carries pulse_need_to_know, because nothing emits it any more.
+func newEntranceJob(audience []uuid.UUID, unread fakeUnreadFeeds, pushes notificationEnqueuer, now time.Time) func(context.Context) error {
+	return todayEntranceNotificationJob(&fakeDigestReader{users: audience}, pushes, fixedClock(now))
 }
 
 type fakeNotificationEnqueuer struct {
@@ -208,6 +244,73 @@ func TestTodayEntranceNotificationJob_EnqueuesOneTriggerPerUserWithItems(t *test
 			t.Errorf("count for %s asked about %v, want the 2026-08-08 UTC day", call.userID, call.date)
 		}
 	}
+}
+
+// The regression this job shipped with: articles arrived every day, and the
+// job reported a clean pass and told nobody.
+func TestTodayEntranceNotificationJob_TellsTheReaderAboutTheDaysUnread(t *testing.T) {
+	reader := mustUUID(t, "3f2504e0-4f89-11d3-9a0c-0305e82c3301")
+	caughtUp := mustUUID(t, "1b4e28ba-2fa1-4d3b-a3f5-ccee1bf27e11")
+	day := time.Date(2026, 8, 8, 0, 0, 0, 0, time.UTC)
+	unread := fakeUnreadFeeds{
+		reader:   {day.Add(-time.Second), day, day.Add(12 * time.Hour)},
+		caughtUp: {day.Add(-3 * time.Hour)},
+	}
+	pushes := deliveredOnce{}
+
+	for _, tick := range []time.Duration{0, 10 * time.Minute, 50 * time.Minute} {
+		job := newEntranceJob([]uuid.UUID{reader, caughtUp}, unread, pushes, day.Add(23*time.Hour+tick))
+		require.NoError(t, job(t.Context()))
+	}
+
+	require.Len(t, pushes, 1, "one notification for the reader, however often the job runs, and none for a user with nothing new")
+	sent, ok := pushes["digest:"+reader.String()+":2026-08-08"]
+	require.True(t, ok)
+	assert.JSONEq(t, `{"kind":"today_entrance_ready","url":"/today","count":2}`, string(sent.Payload))
+}
+
+// A pass that notifies nobody is a clean pass, so only these counts tell a
+// quiet morning from a job that can never find anything. They start at zero
+// because increase() does not see a series' first sample.
+func TestTodayEntranceNotificationJob_CountsWhatBecameOfEachUser(t *testing.T) {
+	reader := sdkmetric.NewManualReader()
+	previous := otel.GetMeterProvider()
+	otel.SetMeterProvider(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)))
+	t.Cleanup(func() { otel.SetMeterProvider(previous) })
+
+	outcomes := func() map[string]int64 {
+		var rm metricdata.ResourceMetrics
+		require.NoError(t, reader.Collect(t.Context(), &rm))
+		got := map[string]int64{}
+		for _, scope := range rm.ScopeMetrics {
+			for _, m := range scope.Metrics {
+				if m.Name != "alt_harvester_today_entrance_users_total" {
+					continue
+				}
+				for _, point := range m.Data.(metricdata.Sum[int64]).DataPoints {
+					outcome, _ := point.Attributes.Value("outcome")
+					got[outcome.AsString()] += point.Value
+				}
+			}
+		}
+		return got
+	}
+
+	withNews := mustUUID(t, "3f2504e0-4f89-11d3-9a0c-0305e82c3301")
+	caughtUp := mustUUID(t, "1b4e28ba-2fa1-4d3b-a3f5-ccee1bf27e11")
+	audience := []uuid.UUID{withNews, caughtUp}
+	day := time.Date(2026, 8, 8, 0, 0, 0, 0, time.UTC)
+	unread := fakeUnreadFeeds{withNews: {day.Add(time.Hour)}}
+
+	require.NoError(t, newEntranceJob(audience, unread, deliveredOnce{}, day.Add(5*time.Hour))(t.Context()))
+	assert.Equal(t, map[string]int64{"notified": 0, "skipped_empty": 0, "failed": 0}, outcomes())
+
+	require.NoError(t, newEntranceJob(audience, unread, deliveredOnce{}, day.Add(23*time.Hour))(t.Context()))
+	assert.Equal(t, map[string]int64{"notified": 1, "skipped_empty": 1, "failed": 0}, outcomes())
+
+	refused := &fakeNotificationEnqueuer{err: errors.New("data hub unreachable")}
+	require.Error(t, newEntranceJob(audience, unread, refused, day.Add(23*time.Hour))(t.Context()))
+	assert.Equal(t, map[string]int64{"notified": 1, "skipped_empty": 2, "failed": 1}, outcomes())
 }
 
 // Correctness against repeats comes from the dedupe key, not from the
