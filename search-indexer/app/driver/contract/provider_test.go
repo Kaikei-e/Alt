@@ -196,6 +196,10 @@ func (f *fakeContractSearchEngine) EnsureIndex(ctx context.Context) error {
 func (f *fakeContractSearchEngine) RegisterSynonyms(ctx context.Context, synonyms map[string][]string) error {
 	return nil
 }
+func (f *fakeContractSearchEngine) ListUntaggedDocumentIDs(ctx context.Context, offset, limit int) ([]string, error) {
+	return nil, nil
+}
+
 func (f *fakeContractSearchEngine) PruneTaskHistory(ctx context.Context, olderThan time.Duration) error {
 	return nil
 }

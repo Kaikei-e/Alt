@@ -67,6 +67,10 @@ func (m *mockSearchEngine) EnsureIndex(ctx context.Context) error { return nil }
 func (m *mockSearchEngine) RegisterSynonyms(ctx context.Context, synonyms map[string][]string) error {
 	return nil
 }
+func (m *mockSearchEngine) ListUntaggedDocumentIDs(ctx context.Context, offset, limit int) ([]string, error) {
+	return nil, nil
+}
+
 func (m *mockSearchEngine) PruneTaskHistory(ctx context.Context, olderThan time.Duration) error {
 	return nil
 }

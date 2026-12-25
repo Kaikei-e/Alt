@@ -252,6 +252,29 @@ func (d *MeilisearchDriver) DeleteDocuments(ctx context.Context, ids []string) e
 	return nil
 }
 
+// ListUntaggedDocumentIDs is a plain read: Meilisearch enqueues no task for it.
+func (d *MeilisearchDriver) ListUntaggedDocumentIDs(ctx context.Context, offset, limit int) ([]string, error) {
+	var page meilisearch.DocumentsResult
+	err := d.index.GetDocuments(ctx, &meilisearch.DocumentsQuery{
+		Offset: int64(offset),
+		Limit:  int64(limit),
+		Fields: []string{"id"},
+		Filter: "tags IS EMPTY",
+	}, &page)
+	if err != nil {
+		return nil, &DriverError{
+			Op:  "ListUntaggedDocumentIDs",
+			Err: err,
+		}
+	}
+
+	ids := make([]string, 0, len(page.Results))
+	for _, hit := range page.Results {
+		ids = append(ids, d.getString(hit, "id"))
+	}
+	return ids, nil
+}
+
 // isPureVectorHit reports whether a Meilisearch hit matched exclusively via
 // vector similarity (i.e. _rankingScoreDetails contains "vectorSort" and
 // has no lexical "words" rule entry).

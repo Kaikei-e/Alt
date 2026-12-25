@@ -92,6 +92,7 @@ type mockSearchEngineForIndexing struct {
 	synonymsCallCount int
 	lastSynonymsArg   map[string][]string
 	synonymsErrs      []error
+	untaggedIDs       []string
 }
 
 func (m *mockSearchEngineForIndexing) IndexDocuments(ctx context.Context, docs []domain.SearchDocument) error {
@@ -152,6 +153,10 @@ func (m *mockSearchEngineForIndexing) RegisterSynonyms(ctx context.Context, syno
 		return err
 	}
 	return nil
+}
+
+func (m *mockSearchEngineForIndexing) ListUntaggedDocumentIDs(ctx context.Context, offset, limit int) ([]string, error) {
+	return m.untaggedIDs, nil
 }
 
 func (m *mockSearchEngineForIndexing) PruneTaskHistory(ctx context.Context, olderThan time.Duration) error {
@@ -1098,5 +1103,32 @@ func TestExecuteIncremental_AllBadPageAdvancesCursor(t *testing.T) {
 	}
 	if res.LastID != "bad-last" || res.LastCreatedAt == nil || !res.LastCreatedAt.Equal(tBadLast) {
 		t.Fatalf("ExecuteIncremental() cursor = (%v, %q), want (%v, %q)", res.LastCreatedAt, res.LastID, tBadLast, "bad-last")
+	}
+}
+
+func TestIndexLateTags_OneUnreadableArticleDoesNotBlockTheRest(t *testing.T) {
+	tagged, err := domain.NewArticle("tagged", "Title", "Content", []string{"solar"}, time.Now(), "user")
+	if err != nil {
+		t.Fatalf("NewArticle: %v", err)
+	}
+	untagged, err := domain.NewArticle("untagged", "Title", "Content", nil, time.Now(), "user")
+	if err != nil {
+		t.Fatalf("NewArticle: %v", err)
+	}
+	transient := errors.New("upstream unavailable")
+	repo := &mockPerIDArticleRepo{
+		articles: map[string]*domain.Article{"tagged": tagged, "untagged": untagged},
+		errByID:  map[string]error{"unreadable": transient},
+	}
+	engine := &mockSearchEngineForIndexing{untaggedIDs: []string{"unreadable", "deleted", "untagged", "tagged"}}
+	u := NewIndexArticlesUsecase(repo, engine, nil)
+
+	indexed, err := u.IndexLateTags(context.Background(), 10)
+
+	if !errors.Is(err, transient) {
+		t.Errorf("IndexLateTags() error = %v, want it to report the unreadable article", err)
+	}
+	if indexed != 1 || len(engine.indexedDocs) != 1 || engine.indexedDocs[0].ID != "tagged" {
+		t.Errorf("indexed = %d, docs = %+v, want only the tagged article", indexed, engine.indexedDocs)
 	}
 }

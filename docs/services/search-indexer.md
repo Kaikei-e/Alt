@@ -79,6 +79,7 @@ flowchart LR
 **Phase 2 - Incremental:**
 - 新規記事のポーリングと削除済み記事の同期
 - `ExecuteIncremental(ctx, incrementalMark, lastCreatedAt, lastID, lastDeletedAt, batchSize)` で処理
+- 続けて `IndexLateTags(ctx, batchSize)` が、索引で `tags` が空の文書を最大 200 件見直し、DB でタグが付いていたものだけを入れ直す ([[001124]])
 - 新記事/削除なしの場合は `INDEX_INTERVAL` (デフォルト 5m) スリープ
 
 **共通リトライ:**
@@ -279,10 +280,10 @@ curl "http://localhost:9300/v1/search?q=test&user_id=tenant-1"
 
 | Metric | Type | Description | Attributes |
 |--------|------|-------------|------------|
-| `search_indexer_indexed_total` | Counter | インデックスされた記事の総数 | `phase` (backfill/incremental) |
+| `search_indexer_indexed_total` | Counter | インデックスされた記事の総数 | `phase` (backfill/incremental/late_tags) |
 | `search_indexer_deleted_total` | Counter | インデックスから削除された記事の総数 | `phase` (backfill/incremental) |
-| `search_indexer_errors_total` | Counter | エラーの総数 | `operation` (backfill/incremental/search) |
-| `search_indexer_batch_duration_seconds` | Histogram | バッチ処理所要時間 (秒) | `phase` (backfill/incremental) |
+| `search_indexer_errors_total` | Counter | エラーの総数 | `operation` (backfill/incremental/late_tags/search) |
+| `search_indexer_batch_duration_seconds` | Histogram | バッチ処理所要時間 (秒) | `phase` (backfill/incremental/late_tags) |
 | `search_indexer_search_duration_seconds` | Histogram | 検索リクエスト所要時間 (秒) | - |
 
 ### OTel Traces

@@ -69,6 +69,10 @@ func (noopSearchEngine) SearchByUserIDWithPagination(ctx context.Context, query 
 func (noopSearchEngine) RegisterSynonyms(ctx context.Context, synonyms map[string][]string) error {
 	return nil
 }
+func (noopSearchEngine) ListUntaggedDocumentIDs(ctx context.Context, offset, limit int) ([]string, error) {
+	return nil, nil
+}
+
 func (noopSearchEngine) PruneTaskHistory(ctx context.Context, olderThan time.Duration) error {
 	return nil
 }
@@ -248,6 +252,10 @@ func (e *recordingLoopEngine) SearchByUserIDWithPagination(ctx context.Context, 
 func (e *recordingLoopEngine) RegisterSynonyms(ctx context.Context, synonyms map[string][]string) error {
 	return nil
 }
+func (e *recordingLoopEngine) ListUntaggedDocumentIDs(ctx context.Context, offset, limit int) ([]string, error) {
+	return nil, nil
+}
+
 func (e *recordingLoopEngine) PruneTaskHistory(ctx context.Context, olderThan time.Duration) error {
 	return nil
 }
