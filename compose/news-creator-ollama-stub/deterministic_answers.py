@@ -76,9 +76,34 @@ def acolyte_answer(prompt: str) -> str | None:
     return None
 
 
-def _first(pattern: str, text: str, default: str = "", *, block: bool = False) -> str:
-    found = re.search(pattern, text, re.DOTALL if block else 0)
+def _first(pattern: str, text: str, default: str = "") -> str:
+    found = re.search(pattern, text)
     return found.group(1).strip() if found else default
+
+
+def _tagged(tag: str, text: str) -> str:
+    body, closed, _ = text.partition(f"<{tag}>")[2].partition(f"</{tag}>")
+    return body.strip() if closed else ""
+
+
+# Patterns below keep the tail optional and check it afterwards: a required tail is retried from every start.
+def _strip_tags(text: str) -> str:
+    return re.sub(r"<[^>]+(>)?", lambda tag: "" if tag[1] else tag[0], text)
+
+
+def _quote_bodies(block: str) -> list[str]:
+    """What ``<quote [^>]*>(.*?)</quote>`` finds, read once from ``>`` to ``>`` so the time stays linear."""
+    bodies: list[str] = []
+    body: list[str] | None = None
+    for part in block.split(">")[:-1]:
+        if body is not None and "\n" not in part:
+            body.append(part)
+            if part.endswith("</quote"):
+                bodies.append(">".join(body).removesuffix("</quote"))
+                body = None
+        else:
+            body = [] if "<quote " in part else None
+    return bodies
 
 
 def _plan(prompt: str) -> str:
@@ -92,7 +117,7 @@ def _quotes(prompt: str) -> str:
     source_id = _first(r"(?m)^Article ID: (.+)$", prompt)
     title = _first(r"(?m)^Article Title: (.+)$", prompt)
     body = prompt.split("Article Body:\n", 1)[-1].split("\n\nReturn JSON:", 1)[0]
-    sentences = [part.strip() + "。" for part in re.split(r"。|</p>", re.sub(r"<[^>]+>", "", body)) if part.strip()]
+    sentences = [part.strip() + "。" for part in re.split(r"。|</p>", _strip_tags(body)) if part.strip()]
     quotes = [{"text": text, "source_id": source_id, "source_title": title} for text in sentences[:2]]
     return json.dumps({"reasoning": "The first sentences state the point.", "quotes": quotes}, ensure_ascii=False)
 
@@ -106,10 +131,11 @@ def _fact(prompt: str) -> str:
 
 def _claim_plan(prompt: str) -> str:
     max_claims = int(_first(r"Plan up to (\d+) claims", prompt, "4"))
-    facts = re.findall(
-        r'(?m)^\d+\. \[[^\]]+\] (.+)\n\s+Quote: "(.*)"\n\s+Source: (.+)$',
+    entries = re.findall(
+        r'(?m)^\d+\. \[[^\]]+(?:\] (.+)\n\s+Quote: "(.*)"\n\s+Source: (.+)$)?',
         prompt,
     )
+    facts = [entry for entry in entries if entry[2]]
     bundles = [facts[i : i + 2] for i in range(0, len(facts), 2)][:max_claims]
     claims = "".join(
         f"<claim><text>{bundle[0][0]}</text><claim_type>factual</claim_type>"
@@ -136,7 +162,8 @@ _SYNTHESIS_FOLLOW_UPS = (
 
 
 def _synthesis_plan(prompt: str) -> str:
-    ids = re.findall(r"(?m)^\d+\. \[([^\]]+)\] \[[^\]]+\]", prompt)
+    entries = re.findall(r"(?m)^\d+\. \[([^\]]+)(\] \[[^\]]+\])?", prompt)
+    ids = [claim_id for claim_id, claim_type in entries if claim_type]
     groups = [ids[i : i + 2] for i in range(0, len(ids) - 1, 2)][: len(_SYNTHESIS_POINTS)]
     if len(ids) % 2 and groups and len(ids) <= 2 * len(_SYNTHESIS_POINTS):
         groups[-1].append(ids[-1])
@@ -151,33 +178,32 @@ def _synthesis_plan(prompt: str) -> str:
 
 def _clean(line: str) -> str:
     """A claim line as the prompts list it: without its bullet and trailing [Sn] markers."""
-    return re.sub(r"(\s*\[S\d+\])+$", "", line.removeprefix("- ")).strip().rstrip("。")
+    # Reversed, so the run of markers is anchored and each character is read once.
+    unmarked = re.sub(r"\A(?:\]\d+S\[\s*)+", "", line.removeprefix("- ")[::-1])[::-1]
+    return unmarked.strip().rstrip("。")
 
 
 def _paragraph(prompt: str) -> str:
     """The claim sentence, then each supporting quote that is not the claim itself, so every sentence is the source's own."""
-    claim = _first(r"<claim>(.*?)</claim>", prompt, block=True).rstrip("。")
-    quotes = re.findall(
-        r"<quote [^>]*>(.*?)</quote>", _first(r"<supporting_quotes>(.*?)</supporting_quotes>", prompt, block=True)
-    )
+    claim = _tagged("claim", prompt).rstrip("。")
+    quotes = _quote_bodies(_tagged("supporting_quotes", prompt))
     sentences = list(dict.fromkeys([claim, *(q.strip().rstrip("。") for q in quotes)]))
-    markers = "".join(
-        f"[{part.strip()}]" for part in _first(r"<evidence_ids>(.*?)</evidence_ids>", prompt, block=True).split(",")
-    )
+    markers = "".join(f"[{part.strip()}]" for part in _tagged("evidence_ids", prompt).split(","))
     return "".join(f"{sentence}。" for sentence in sentences) + markers
 
 
 def _conclusion(prompt: str) -> str:
-    claim = _first(r"<claim>(.*?)</claim>", prompt, block=True)
+    claim = _tagged("claim", prompt)
     follow_up = ""
     if claim in _SYNTHESIS_POINTS:
         follow_up = _SYNTHESIS_FOLLOW_UPS[_SYNTHESIS_POINTS.index(claim)]
-    block = _first(r"<source_claims>(.*?)</source_claims>", prompt, block=True)
+    block = _tagged("source_claims", prompt)
     markers = "".join(dict.fromkeys(re.findall(r"\[S\d+\]", block)))
     return f"{claim}{follow_up}{markers}"
 
 
 def _summary(prompt: str) -> str:
-    limit = int(_first(r"(\d+)文以内で", prompt, "3"))
-    lines = _first(r"<accepted_claims>(.*?)</accepted_claims>", prompt, block=True).splitlines()
+    numbers = re.findall(r"(\d+)(文以内で)?", prompt)
+    limit = int(next((number for number, unit in numbers if unit), "3"))
+    lines = _tagged("accepted_claims", prompt).splitlines()
     return "".join(f"{_clean(line)}。" for line in lines[:limit] if line.strip())
