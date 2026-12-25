@@ -277,3 +277,82 @@ tests:
       - eval_time: 11m
         alertname: PrometheusNotificationsBacklog
         exp_alerts: []
+
+  # cAdvisor is up with named container CPU series: stays quiet past 15m.
+  - interval: 30s
+    input_series:
+      - series: 'up{job="cadvisor",service="cadvisor",instance="cadvisor:8080"}'
+        values: '1x40'
+      - series: 'container_cpu_usage_seconds_total{job="cadvisor",service="cadvisor",instance="cadvisor:8080",name="alt-backend-1"}'
+        values: '10+1x40'
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: CadvisorContainerNamesMissing
+        exp_alerts: []
+
+  # cAdvisor is up but every CPU series lacks a name label for >15m: fires.
+  - interval: 30s
+    input_series:
+      - series: 'up{job="cadvisor",service="cadvisor",instance="cadvisor:8080"}'
+        values: '1x40'
+      - series: 'container_cpu_usage_seconds_total{job="cadvisor",service="cadvisor",instance="cadvisor:8080",id="/docker/abc"}'
+        values: '10+1x40'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: CadvisorContainerNamesMissing
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: CadvisorContainerNamesMissing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              stack: monitoring
+              job: cadvisor
+              service: cadvisor
+              instance: cadvisor:8080
+            exp_annotations:
+              summary: "cAdvisor is up but no container CPU series has a name label"
+              description: |
+                up{job="cadvisor"} is 1, but no container_cpu_usage_seconds_total
+                series carries a non-empty name label for 15m. Container panels
+                and admin CPU/memory metrics are empty while this holds.
+                Check docker-socket-proxy-ro allowlist (/info, /version, inspect)
+                and cAdvisor access to /var/lib/docker/image/overlay2/layerdb.
+
+  # cAdvisor is down: CadvisorContainerNamesMissing stays quiet.
+  - interval: 30s
+    input_series:
+      - series: 'up{job="cadvisor",service="cadvisor",instance="cadvisor:8080"}'
+        values: '0x40'
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: CadvisorContainerNamesMissing
+        exp_alerts: []
+
+  # Empty name label counts as missing; named series from another job do not mask it.
+  - interval: 30s
+    input_series:
+      - series: 'up{job="cadvisor",service="cadvisor",instance="cadvisor:8080"}'
+        values: '1x40'
+      - series: 'container_cpu_usage_seconds_total{job="cadvisor",service="cadvisor",instance="cadvisor:8080",name=""}'
+        values: '10+1x40'
+      - series: 'container_cpu_usage_seconds_total{job="other",name="some-container"}'
+        values: '10+1x40'
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: CadvisorContainerNamesMissing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              stack: monitoring
+              job: cadvisor
+              service: cadvisor
+              instance: cadvisor:8080
+            exp_annotations:
+              summary: "cAdvisor is up but no container CPU series has a name label"
+              description: |
+                up{job="cadvisor"} is 1, but no container_cpu_usage_seconds_total
+                series carries a non-empty name label for 15m. Container panels
+                and admin CPU/memory metrics are empty while this holds.
+                Check docker-socket-proxy-ro allowlist (/info, /version, inspect)
+                and cAdvisor access to /var/lib/docker/image/overlay2/layerdb.
