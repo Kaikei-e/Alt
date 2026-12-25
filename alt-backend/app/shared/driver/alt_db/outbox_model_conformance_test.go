@@ -2,6 +2,7 @@ package alt_db
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -96,5 +97,50 @@ func TestModelConformance_Save(t *testing.T) {
 
 	_, _, err := (&ArticleRepository{pool: mock}).SaveArticleForUser(context.Background(), "https://example.com/a", "t", text, user)
 	require.NoError(t, err)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+type savedAtArg struct{ got []time.Time }
+
+func (a *savedAtArg) Match(v any) bool {
+	raw, ok := v.(string)
+	if !ok {
+		return false
+	}
+	var payload struct {
+		UpdatedAt time.Time `json:"updated_at"`
+	}
+	if json.Unmarshal([]byte(raw), &payload) != nil {
+		return false
+	}
+	a.got = append(a.got, payload.UpdatedAt)
+	return true
+}
+
+// SavedAt in the model: taken after the upsert returned, so while the row is locked, and exact enough to order two saves.
+func TestModelConformance_SavedAt(t *testing.T) {
+	const lockWait = 5 * time.Millisecond
+	mock := newExactMock(t)
+	text := strings.Repeat("x", 120)
+	user := uuid.New()
+	saved := &savedAtArg{}
+	previous := time.Now()
+	for range 2 {
+		mock.ExpectQuery(`SELECT id FROM feeds WHERE website_url = $1`).
+			WithArgs("https://example.com/a").WillReturnError(pgx.ErrNoRows)
+		mock.ExpectBegin()
+		mock.ExpectQuery(upsertArticleQuery).WithArgs("t", text, "https://example.com/a", user, nil).
+			WillDelayFor(lockWait).
+			WillReturnRows(pgxmock.NewRows([]string{"id", "created"}).AddRow(uuid.New(), false))
+		mock.ExpectExec(modelInsert).WithArgs("ARTICLE_UPSERT", saved).
+			WillReturnResult(pgxmock.NewResult("INSERT", 1))
+		mock.ExpectCommit()
+
+		_, _, err := (&ArticleRepository{pool: mock}).SaveArticleForUser(context.Background(), "https://example.com/a", "t", text, user)
+		require.NoError(t, err)
+		savedAt := saved.got[len(saved.got)-1]
+		require.GreaterOrEqual(t, savedAt.Sub(previous), lockWait)
+		previous = savedAt
+	}
 	require.NoError(t, mock.ExpectationsWereMet())
 }

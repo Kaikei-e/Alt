@@ -90,7 +90,7 @@ type stubIndexer struct {
 	onUpsertDone func(articleID string)
 }
 
-func (s *stubIndexer) Upsert(ctx context.Context, articleID, userID, title, url, body string) error {
+func (s *stubIndexer) Upsert(ctx context.Context, articleID, userID, title, url, body string, savedAt *time.Time) (usecase.UpsertOutcome, error) {
 	cur := s.inFlight.Add(1)
 	for {
 		max := s.maxInFlight.Load()
@@ -108,7 +108,7 @@ func (s *stubIndexer) Upsert(ctx context.Context, articleID, userID, title, url,
 		select {
 		case <-time.After(s.delay):
 		case <-ctx.Done():
-			return ctx.Err()
+			return usecase.UpsertIndexed, ctx.Err()
 		}
 	}
 
@@ -119,7 +119,7 @@ func (s *stubIndexer) Upsert(ctx context.Context, articleID, userID, title, url,
 	if s.onUpsertDone != nil {
 		s.onUpsertDone(articleID)
 	}
-	return s.err
+	return usecase.UpsertIndexed, s.err
 }
 
 func (s *stubIndexer) Delete(context.Context, string) error { return nil }

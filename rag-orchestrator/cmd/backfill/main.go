@@ -24,6 +24,7 @@ import (
 	"rag-orchestrator/internal/domain"
 	"rag-orchestrator/internal/infra"
 	"rag-orchestrator/internal/infra/config"
+	"rag-orchestrator/internal/infra/metrics"
 	"rag-orchestrator/internal/usecase"
 )
 
@@ -73,21 +74,24 @@ var runCmd = &cobra.Command{
 
 The process can be resumed from where it left off using cursor tracking.
 Use --from and --to to specify a date range, or run without flags to
-process all articles.
+process all articles. A cursor file only resumes the range it was written
+for: another range, or one that is done, needs reset-cursor or a new
+--cursor-file.
 
 Examples:
   # Process all articles (resumes from cursor)
   backfill run
 
-  # Process articles from a specific date range
-  backfill run --from 2024-01-01 --to 2024-01-31
+  # Process articles created on specific days (UTC, both included)
+  backfill run --from 2024-01-01 --to 2024-01-31 --cursor-file january.json
 
   # Dry run to see what would be processed
   backfill run --from 2024-12-01 --dry-run
 
   # Adjust concurrency
   backfill run --concurrency 4`,
-	RunE: runBackfill,
+	RunE:         runBackfill,
+	SilenceUsage: true,
 }
 
 var statusCmd = &cobra.Command{
@@ -144,8 +148,8 @@ func init() {
 	rootCmd.PersistentFlags().BoolVarP(&verbose, "verbose", "v", false, "enable verbose output")
 	rootCmd.PersistentFlags().StringVar(&cursorFile, "cursor-file", "cursor.json", "cursor file path")
 
-	runCmd.Flags().StringVar(&fromDate, "from", "", "start date (YYYY-MM-DD)")
-	runCmd.Flags().StringVar(&toDate, "to", "", "end date (YYYY-MM-DD), defaults to today")
+	runCmd.Flags().StringVar(&fromDate, "from", "", "first day the articles were created on (YYYY-MM-DD, UTC)")
+	runCmd.Flags().StringVar(&toDate, "to", "", "last day the articles were created on (YYYY-MM-DD, UTC), defaults to today")
 	runCmd.Flags().IntVar(&concurrency, "concurrency", 4, "number of concurrent requests")
 	runCmd.Flags().IntVar(&batchSize, "batch-size", 40, "articles per batch")
 	runCmd.Flags().BoolVar(&dryRun, "dry-run", false, "show what would be processed without actually processing")
@@ -298,11 +302,12 @@ func runBackfill(cmd *cobra.Command, args []string) error {
 		chunker := domain.NewChunker()
 
 		// Build one IndexArticleUsecase per embedder replica
+		textDrops := metrics.NewIndexTextDrops(logger, usecase.DropReasons()...)
 		var indexers []usecase.IndexArticleUsecase
 		for _, eURL := range embedderURLs {
 			embedder := embedderFactory(strings.TrimSpace(eURL), embeddingModel, 120)
 			indexers = append(indexers, usecase.NewIndexArticleUsecase(
-				docRepo, chunkRepo, txManager, hasher, chunker, embedder,
+				docRepo, chunkRepo, txManager, hasher, chunker, embedder, textDrops,
 			))
 		}
 
@@ -314,7 +319,6 @@ func runBackfill(cmd *cobra.Command, args []string) error {
 		}
 
 		logger.Info("direct mode enabled",
-			slog.String("rag_db", ragDBURL),
 			slog.Int("embedder_replicas", len(embedderURLs)),
 			slog.String("embedding_model", embeddingModel),
 		)
@@ -399,6 +403,8 @@ func showStatus(cmd *cobra.Command, args []string) error {
 
 	fmt.Printf("Cursor Status:\n")
 	fmt.Printf("  Version:         %d\n", cursor.Version)
+	fmt.Printf("  From:            %s\n", cursor.From)
+	fmt.Printf("  To:              %s\n", cursor.To)
 	fmt.Printf("  Last Created At: %s\n", cursor.LastCreatedAt.Format(time.RFC3339))
 	fmt.Printf("  Last ID:         %s\n", cursor.LastID)
 	fmt.Printf("  Current Date:    %s\n", cursor.CurrentDate)
@@ -550,13 +556,14 @@ func newRebuildDeps(ctx context.Context, logger *slog.Logger) (*rebuildDeps, err
 	hasher := domain.NewSourceHashPolicy()
 	chunker := domain.NewChunker()
 
+	textDrops := metrics.NewIndexTextDrops(logger, usecase.DropReasons()...)
 	var indexers []usecase.IndexArticleUsecase
 	var versions []string
 	for _, url := range urls {
 		embedder := embedderFactory(url, model, rebuildEmbedderTimeoutSeconds)
 		versions = append(versions, embedder.Version())
 		indexers = append(indexers, usecase.NewIndexArticleUsecase(
-			docRepo, chunkRepo, txManager, hasher, chunker, embedder,
+			docRepo, chunkRepo, txManager, hasher, chunker, embedder, textDrops,
 		))
 	}
 

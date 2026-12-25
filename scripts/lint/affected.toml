@@ -399,6 +399,8 @@ paths = [
   "rag-orchestrator/internal/adapter/rag_http/handler.go",
   "rag-orchestrator/internal/adapter/rag_http/index_upsert_conformance_test.go",
   "rag-orchestrator/internal/adapter/rag_http/testdata/**",
+  "rag-orchestrator/internal/domain/repository.go",
+  "rag-orchestrator/internal/indextest/**",
   "rag-orchestrator/internal/usecase/index_article_usecase.go",
   "scripts/altharness/internal/canary/tla.go",
   "scripts/altharness/internal/lang/tla.go",

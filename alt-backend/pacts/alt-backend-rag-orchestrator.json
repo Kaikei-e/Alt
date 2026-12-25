@@ -612,6 +612,7 @@
           "body": "Full text content of the article to be indexed for RAG retrieval.",
           "published_at": "2026-09-20T10:00:00Z",
           "title": "Test Article Title",
+          "updated_at": "2026-09-20T10:00:00.123456Z",
           "url": "https://example.com/article",
           "user_id": "11111111-2222-3333-4444-555555555555"
         },
@@ -690,6 +691,128 @@
       "response": {
         "body": {
           "status": "indexed"
+        },
+        "headers": {
+          "Content-Type": "application/json; charset=UTF-8"
+        },
+        "matchingRules": {
+          "body": {
+            "$.status": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          },
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^application/json.*"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      }
+    },
+    {
+      "description": "an UpsertIndex request from alt-backend with an older text",
+      "providerStates": [
+        {
+          "name": "rag-orchestrator holds a newer text of the article"
+        }
+      ],
+      "request": {
+        "body": {
+          "article_id": "6f1a2f7e-1f1e-4c2a-9a3e-5b6c7d8e9f01",
+          "body": "Full text content of the article to be indexed for RAG retrieval.",
+          "published_at": "2026-09-20T10:00:00Z",
+          "title": "Test Article Title",
+          "updated_at": "2026-09-20T10:00:00.123456Z",
+          "url": "https://example.com/article",
+          "user_id": "11111111-2222-3333-4444-555555555555"
+        },
+        "headers": {
+          "Authorization": "Bearer test-rag-api-token-minimum-24-characters-long",
+          "Content-Type": "application/json"
+        },
+        "matchingRules": {
+          "body": {
+            "$.article_id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+                }
+              ]
+            },
+            "$.body": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.published_at": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.title": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.url": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.user_id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+                }
+              ]
+            }
+          },
+          "header": {
+            "Authorization": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^Bearer .+$"
+                }
+              ]
+            }
+          }
+        },
+        "method": "POST",
+        "path": "/internal/rag/index/upsert"
+      },
+      "response": {
+        "body": {
+          "status": "dropped"
         },
         "headers": {
           "Content-Type": "application/json; charset=UTF-8"

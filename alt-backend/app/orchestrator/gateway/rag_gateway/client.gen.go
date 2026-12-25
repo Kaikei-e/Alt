@@ -131,11 +131,14 @@ type UpsertIndexRequest struct {
 	ArticleId string `json:"article_id"`
 
 	// Body Full text content of the article
-	Body        string     `json:"body"`
-	PublishedAt time.Time  `json:"published_at"`
-	Title       string     `json:"title"`
-	UpdatedAt   *time.Time `json:"updated_at,omitempty"`
-	Url         string     `json:"url"`
+	Body        string    `json:"body"`
+	PublishedAt time.Time `json:"published_at"`
+	Title       string    `json:"title"`
+
+	// UpdatedAt When this text was saved, to the microsecond. It orders the texts of one article.
+	// Without it, a request can index an article but not replace its text.
+	UpdatedAt *time.Time `json:"updated_at,omitempty"`
+	Url       string     `json:"url"`
 
 	// UserId User ID owning the article
 	UserId string `json:"user_id"`
@@ -250,7 +253,8 @@ type ClientInterface interface {
 	// UpsertIndexWithBody Upsert an article to the RAG index
 	//
 	// Receive article data, calculate differences, and update the index without overwriting existing data.
-	// Idempotent operation (based on content hash).
+	// Idempotent operation (based on content hash). A text saved before the one the index holds is dropped,
+	// so the text saved last stays in the index whatever order the requests arrive in.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -260,7 +264,8 @@ type ClientInterface interface {
 	// UpsertIndex Upsert an article to the RAG index
 	//
 	// Receive article data, calculate differences, and update the index without overwriting existing data.
-	// Idempotent operation (based on content hash).
+	// Idempotent operation (based on content hash). A text saved before the one the index holds is dropped,
+	// so the text saved last stays in the index whatever order the requests arrive in.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -379,7 +384,8 @@ func (c *Client) DeleteIndex(ctx context.Context, body DeleteIndexJSONRequestBod
 // UpsertIndexWithBody Upsert an article to the RAG index
 //
 // Receive article data, calculate differences, and update the index without overwriting existing data.
-// Idempotent operation (based on content hash).
+// Idempotent operation (based on content hash). A text saved before the one the index holds is dropped,
+// so the text saved last stays in the index whatever order the requests arrive in.
 //
 // Takes any type of body and a specified content type.
 //
@@ -399,7 +405,8 @@ func (c *Client) UpsertIndexWithBody(ctx context.Context, contentType string, bo
 // UpsertIndex Upsert an article to the RAG index
 //
 // Receive article data, calculate differences, and update the index without overwriting existing data.
-// Idempotent operation (based on content hash).
+// Idempotent operation (based on content hash). A text saved before the one the index holds is dropped,
+// so the text saved last stays in the index whatever order the requests arrive in.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -871,7 +878,8 @@ type ClientWithResponsesInterface interface {
 	// UpsertIndexWithBodyWithResponse Upsert an article to the RAG index
 	//
 	// Receive article data, calculate differences, and update the index without overwriting existing data.
-	// Idempotent operation (based on content hash).
+	// Idempotent operation (based on content hash). A text saved before the one the index holds is dropped,
+	// so the text saved last stays in the index whatever order the requests arrive in.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -881,7 +889,8 @@ type ClientWithResponsesInterface interface {
 	// UpsertIndexWithResponse Upsert an article to the RAG index
 	//
 	// Receive article data, calculate differences, and update the index without overwriting existing data.
-	// Idempotent operation (based on content hash).
+	// Idempotent operation (based on content hash). A text saved before the one the index holds is dropped,
+	// so the text saved last stays in the index whatever order the requests arrive in.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -1217,7 +1226,8 @@ func (c *ClientWithResponses) DeleteIndexWithResponse(ctx context.Context, body 
 // UpsertIndexWithBodyWithResponse Upsert an article to the RAG index
 //
 // Receive article data, calculate differences, and update the index without overwriting existing data.
-// Idempotent operation (based on content hash).
+// Idempotent operation (based on content hash). A text saved before the one the index holds is dropped,
+// so the text saved last stays in the index whatever order the requests arrive in.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -1233,7 +1243,8 @@ func (c *ClientWithResponses) UpsertIndexWithBodyWithResponse(ctx context.Contex
 // UpsertIndexWithResponse Upsert an article to the RAG index
 //
 // Receive article data, calculate differences, and update the index without overwriting existing data.
-// Idempotent operation (based on content hash).
+// Idempotent operation (based on content hash). A text saved before the one the index holds is dropped,
+// so the text saved last stays in the index whatever order the requests arrive in.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //

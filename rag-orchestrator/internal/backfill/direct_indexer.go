@@ -47,21 +47,21 @@ func NewDirectIndexerMulti(
 }
 
 // IndexArticle indexes a single article, distributing across replicas.
-func (d *DirectIndexer) IndexArticle(ctx context.Context, a Article) error {
+func (d *DirectIndexer) IndexArticle(ctx context.Context, a Article) (usecase.UpsertOutcome, error) {
 	idx := d.next.Add(1) % uint64(len(d.indexers))
-	return d.indexers[idx].Upsert(ctx, a.ID, a.UserID, a.Title, a.URL, a.Body)
+	return d.indexers[idx].Upsert(ctx, a.ID, a.UserID, a.Title, a.URL, a.Body, &a.AsOf)
 }
 
 // IndexBatch indexes a batch of articles concurrently.
-func (d *DirectIndexer) IndexBatch(ctx context.Context, articles []Article) (processed, failed int64) {
+func (d *DirectIndexer) IndexBatch(ctx context.Context, articles []Article) (processed, dropped, failed int64) {
 	sem := make(chan struct{}, d.concurrency)
 	var wg sync.WaitGroup
-	var procCount, failCount int64
+	var procCount, dropCount, failCount int64
 
 	for _, a := range articles {
 		select {
 		case <-ctx.Done():
-			return atomic.LoadInt64(&procCount), atomic.LoadInt64(&failCount)
+			return atomic.LoadInt64(&procCount), atomic.LoadInt64(&dropCount), atomic.LoadInt64(&failCount)
 		default:
 		}
 
@@ -71,18 +71,22 @@ func (d *DirectIndexer) IndexBatch(ctx context.Context, articles []Article) (pro
 			defer wg.Done()
 			defer func() { <-sem }()
 
-			if err := d.IndexArticle(ctx, article); err != nil {
+			outcome, err := d.IndexArticle(ctx, article)
+			switch {
+			case err != nil:
 				d.logger.Warn("direct_index_failed",
 					slog.String("id", article.ID),
 					slog.String("error", err.Error()),
 				)
 				atomic.AddInt64(&failCount, 1)
-			} else {
+			case outcome == usecase.UpsertDropped:
+				atomic.AddInt64(&dropCount, 1)
+			default:
 				atomic.AddInt64(&procCount, 1)
 			}
 		}(a)
 	}
 
 	wg.Wait()
-	return atomic.LoadInt64(&procCount), atomic.LoadInt64(&failCount)
+	return atomic.LoadInt64(&procCount), atomic.LoadInt64(&dropCount), atomic.LoadInt64(&failCount)
 }

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"rag-orchestrator/internal/infra/config"
+	"rag-orchestrator/internal/usecase"
 
 	"github.com/google/uuid"
 	"golang.org/x/time/rate"
@@ -31,7 +32,11 @@ type Article struct {
 	URL       string    `json:"url"`
 	UserID    string    `json:"user_id"`
 	CreatedAt time.Time `json:"created_at"`
+	AsOf      time.Time `json:"as_of"`
 }
+
+// as_of is a minute old because a save that took its time earlier may not have committed when the row is read.
+const articleColumns = `id, title, content, url, user_id, created_at, now() - interval '1 minute' AS as_of`
 
 // Config holds the runner configuration.
 type Config struct {
@@ -66,6 +71,7 @@ func DefaultConfig() Config {
 // Stats holds runtime statistics.
 type Stats struct {
 	Processed int64
+	Dropped   int64
 	Failed    int64
 	Skipped   int64
 	StartTime time.Time
@@ -150,8 +156,21 @@ func (r *Runner) Run(ctx context.Context) error {
 		return fmt.Errorf("load cursor: %w", err)
 	}
 
-	if !cursor.IsEmpty() {
+	from, to, err := r.dateRange()
+	if err != nil {
+		return err
+	}
+	if cursor.IsEmpty() {
+		cursor.From, cursor.To, cursor.CurrentDate = from, to, to
+	} else {
+		if cursor.From != from || cursor.To != to {
+			return r.skippedRangeError("belongs to another run (" + describeRange(cursor.From, cursor.To) + ")")
+		}
+		if cursor.CurrentDate < from {
+			return r.skippedRangeError("says that " + describeRange(from, to) + " is done")
+		}
 		r.logger.Info("resuming from cursor",
+			slog.String("current_date", cursor.CurrentDate),
 			slog.Time("last_created_at", cursor.LastCreatedAt),
 			slog.String("last_id", cursor.LastID),
 			slog.Int("processed_count", cursor.ProcessedCount),
@@ -172,17 +191,64 @@ func (r *Runner) Run(ctx context.Context) error {
 	return r.runAll(ctx, cursor)
 }
 
-// runByDateRange processes articles within a date range, day by day.
-func (r *Runner) runByDateRange(ctx context.Context, cursor Cursor) error {
-	fromDate := r.cfg.FromDate
-	toDate := r.cfg.ToDate
-	if toDate.IsZero() {
-		toDate = time.Now()
+// dateRange returns the first and last UTC day of the run, or empty strings for the whole table.
+func (r *Runner) dateRange() (from, to string, err error) {
+	if r.cfg.FromDate.IsZero() {
+		return "", "", nil
 	}
+	last := r.cfg.ToDate
+	if last.IsZero() {
+		last = time.Now().UTC()
+	}
+	from, to = r.cfg.FromDate.Format(time.DateOnly), last.Format(time.DateOnly)
+	if from > to {
+		return "", "", fmt.Errorf("--from %s is after --to %s", from, to)
+	}
+	return from, to, nil
+}
 
-	// Normalize to start of day
-	fromDate = time.Date(fromDate.Year(), fromDate.Month(), fromDate.Day(), 0, 0, 0, 0, time.UTC)
-	toDate = time.Date(toDate.Year(), toDate.Month(), toDate.Day(), 0, 0, 0, 0, time.UTC)
+func describeRange(from, to string) string {
+	if from == "" {
+		return "the whole table"
+	}
+	return "--from " + from + " --to " + to
+}
+
+func (r *Runner) skippedRangeError(reason string) error {
+	file := r.cursorManager.FilePath()
+	return fmt.Errorf("nothing was processed: cursor file %s %s; run \"backfill reset-cursor --cursor-file %s\" or pass a new --cursor-file",
+		file, reason, file)
+}
+
+func (r *Runner) saveCursor(cursor Cursor) {
+	if r.cfg.DryRun {
+		return
+	}
+	if err := r.cursorManager.Save(cursor); err != nil {
+		r.logger.Warn("failed to save cursor", slog.String("error", err.Error()))
+	}
+}
+
+func (r *Runner) logCompleted(cursorHeld bool) {
+	r.logger.Info("backfill completed",
+		slog.Int64("total_processed", atomic.LoadInt64(&r.stats.Processed)),
+		slog.Int64("total_dropped", atomic.LoadInt64(&r.stats.Dropped)),
+		slog.Int64("total_failed", atomic.LoadInt64(&r.stats.Failed)),
+		slog.Int64("total_skipped", atomic.LoadInt64(&r.stats.Skipped)),
+		slog.Bool("cursor_held", cursorHeld),
+	)
+}
+
+// runByDateRange processes the cursor's date range, day by day.
+func (r *Runner) runByDateRange(ctx context.Context, cursor Cursor) error {
+	fromDate, err := time.Parse(time.DateOnly, cursor.From)
+	if err != nil {
+		return fmt.Errorf("first day of the range: %w", err)
+	}
+	toDate, err := time.Parse(time.DateOnly, cursor.To)
+	if err != nil {
+		return fmt.Errorf("last day of the range: %w", err)
+	}
 
 	// Once an article fails the cursor is pinned in front of it, so the
 	// remaining days must not move the resume point either.
@@ -199,7 +265,7 @@ func (r *Runner) runByDateRange(ctx context.Context, cursor Cursor) error {
 		dayStr := day.Format("2006-01-02")
 
 		// Skip if cursor indicates we've passed this date
-		if cursor.CurrentDate != "" && dayStr > cursor.CurrentDate {
+		if dayStr > cursor.CurrentDate {
 			r.logger.Info("skipping already processed date", slog.String("date", dayStr))
 			continue
 		}
@@ -222,9 +288,7 @@ func (r *Runner) runByDateRange(ctx context.Context, cursor Cursor) error {
 				// point instead of marking it done, otherwise the retry is
 				// skipped forever. Older days are still processed below.
 				cursor.CurrentDate = dayStr
-				if err := r.cursorManager.Save(cursor); err != nil {
-					r.logger.Warn("failed to save cursor", slog.String("error", err.Error()))
-				}
+				r.saveCursor(cursor)
 				cursorHeld = true
 			}
 			continue
@@ -234,17 +298,10 @@ func (r *Runner) runByDateRange(ctx context.Context, cursor Cursor) error {
 		cursor.CurrentDate = day.AddDate(0, 0, -1).Format("2006-01-02")
 		cursor.LastCreatedAt = time.Time{}
 		cursor.LastID = ""
-		if err := r.cursorManager.Save(cursor); err != nil {
-			r.logger.Warn("failed to save cursor", slog.String("error", err.Error()))
-		}
+		r.saveCursor(cursor)
 	}
 
-	r.logger.Info("backfill completed",
-		slog.Int64("total_processed", atomic.LoadInt64(&r.stats.Processed)),
-		slog.Int64("total_failed", atomic.LoadInt64(&r.stats.Failed)),
-		slog.Bool("cursor_held", cursorHeld),
-	)
-
+	r.logCompleted(cursorHeld)
 	return nil
 }
 
@@ -256,7 +313,7 @@ func (r *Runner) processDay(ctx context.Context, day time.Time, cursor *Cursor, 
 	dayEnd := day.AddDate(0, 0, 1)
 
 	query := `
-		SELECT id, title, content, url, user_id, created_at
+		SELECT ` + articleColumns + `
 		FROM articles
 		WHERE content IS NOT NULL AND content != ''
 		  AND deleted_at IS NULL
@@ -279,31 +336,30 @@ func (r *Runner) processDay(ctx context.Context, day time.Time, cursor *Cursor, 
 // runAll processes all articles using cursor-based pagination.
 func (r *Runner) runAll(ctx context.Context, cursor Cursor) error {
 	query := `
-		SELECT id, title, content, url, user_id, created_at
+		SELECT ` + articleColumns + `
 		FROM articles
 		WHERE content IS NOT NULL AND content != ''
 		  AND deleted_at IS NULL
 	`
 	args := []interface{}{}
 
-	if !cursor.LastCreatedAt.IsZero() {
+	resuming := !cursor.LastCreatedAt.IsZero()
+	if resuming {
 		query += ` AND (created_at, id) < ($1, $2)`
 		args = append(args, cursor.LastCreatedAt, cursor.LastID)
 	}
 
 	query += ` ORDER BY created_at DESC, id DESC`
 
-	_, cursorHeld, err := r.processBatches(ctx, query, args, &cursor, false)
+	count, cursorHeld, err := r.processBatches(ctx, query, args, &cursor, false)
 	if err != nil {
 		return err
 	}
+	if resuming && count == 0 {
+		return r.skippedRangeError("says that the whole table is done")
+	}
 
-	r.logger.Info("backfill completed",
-		slog.Int64("total_processed", atomic.LoadInt64(&r.stats.Processed)),
-		slog.Int64("total_failed", atomic.LoadInt64(&r.stats.Failed)),
-		slog.Bool("cursor_held", cursorHeld),
-	)
-
+	r.logCompleted(cursorHeld)
 	return nil
 }
 
@@ -329,7 +385,7 @@ func (r *Runner) processBatches(ctx context.Context, query string, args []interf
 		for i := 0; i < r.cfg.BatchSize && rows.Next(); i++ {
 			var a Article
 			var rawUserID sql.NullString
-			if err := rows.Scan(&a.ID, &a.Title, &a.Body, &a.URL, &rawUserID, &a.CreatedAt); err != nil {
+			if err := rows.Scan(&a.ID, &a.Title, &a.Body, &a.URL, &rawUserID, &a.CreatedAt, &a.AsOf); err != nil {
 				r.logger.Warn("failed to scan article", slog.String("error", err.Error()))
 				continue
 			}
@@ -387,14 +443,18 @@ func (r *Runner) processBatches(ctx context.Context, query string, args []interf
 				}
 				article.UserID = parsedUserID.String()
 
-				if err := r.indexArticle(ctx, article); err != nil {
+				outcome, err := r.indexArticle(ctx, article)
+				switch {
+				case err != nil:
 					r.logger.Warn("failed to send article",
 						slog.String("id", article.ID),
 						slog.String("error", err.Error()),
 					)
 					failed[idx] = true
 					atomic.AddInt64(&r.stats.Failed, 1)
-				} else {
+				case outcome == usecase.UpsertDropped:
+					atomic.AddInt64(&r.stats.Dropped, 1)
+				default:
 					atomic.AddInt64(&r.stats.Processed, 1)
 				}
 			}(i, a)
@@ -424,12 +484,7 @@ func (r *Runner) processBatches(ctx context.Context, query string, args []interf
 				cursor.LastCreatedAt = lastArticle.CreatedAt
 				cursor.LastID = lastArticle.ID
 				cursor.ProcessedCount += indexed
-
-				if !r.cfg.DryRun {
-					if err := r.cursorManager.Save(*cursor); err != nil {
-						r.logger.Warn("failed to save cursor", slog.String("error", err.Error()))
-					}
-				}
+				r.saveCursor(*cursor)
 			}
 		}
 
@@ -444,7 +499,7 @@ func (r *Runner) processBatches(ctx context.Context, query string, args []interf
 }
 
 // indexArticle dispatches to direct indexer or HTTP depending on mode.
-func (r *Runner) indexArticle(ctx context.Context, a Article) error {
+func (r *Runner) indexArticle(ctx context.Context, a Article) (usecase.UpsertOutcome, error) {
 	if r.cfg.Direct && r.cfg.DirectIndexer != nil {
 		return r.cfg.DirectIndexer.IndexArticle(ctx, a)
 	}
@@ -452,7 +507,7 @@ func (r *Runner) indexArticle(ctx context.Context, a Article) error {
 }
 
 // sendArticle sends an article to the orchestrator for indexing via HTTP.
-func (r *Runner) sendArticle(ctx context.Context, a Article) error {
+func (r *Runner) sendArticle(ctx context.Context, a Article) (usecase.UpsertOutcome, error) {
 	payload := map[string]interface{}{
 		"article_id":   a.ID,
 		"user_id":      a.UserID,
@@ -460,10 +515,11 @@ func (r *Runner) sendArticle(ctx context.Context, a Article) error {
 		"body":         a.Body,
 		"url":          a.URL,
 		"published_at": a.CreatedAt.Format(time.RFC3339),
+		"updated_at":   a.AsOf.Format(time.RFC3339Nano),
 	}
 	data, err := json.Marshal(payload)
 	if err != nil {
-		return fmt.Errorf("marshal payload: %w", err)
+		return "", fmt.Errorf("marshal payload: %w", err)
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, r.cfg.RequestTimeout)
@@ -473,7 +529,7 @@ func (r *Runner) sendArticle(ctx context.Context, a Article) error {
 		r.cfg.OrchestratorURL+"/internal/rag/index/upsert",
 		bytes.NewReader(data))
 	if err != nil {
-		return fmt.Errorf("create request: %w", err)
+		return "", fmt.Errorf("create request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if r.cfg.APIToken != "" {
@@ -486,29 +542,34 @@ func (r *Runner) sendArticle(ctx context.Context, a Article) error {
 	resp, err := r.client.Do(req)
 	if err != nil {
 		if os.IsTimeout(err) || errors.Is(err, context.DeadlineExceeded) {
-			return fmt.Errorf("timeout: %w", err)
+			return "", fmt.Errorf("timeout: %w", err)
 		}
-		return fmt.Errorf("send request: %w", err)
+		return "", fmt.Errorf("send request: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusAccepted {
-		_, _ = io.Copy(io.Discard, resp.Body)
-		return nil
-	}
-
 	bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+
+	if resp.StatusCode == http.StatusOK {
+		var answer struct {
+			Status usecase.UpsertOutcome `json:"status"`
+		}
+		if err := json.Unmarshal(bodyBytes, &answer); err == nil &&
+			(answer.Status == usecase.UpsertIndexed || answer.Status == usecase.UpsertDropped) {
+			return answer.Status, nil
+		}
+	}
 
 	if resp.StatusCode == http.StatusConflict {
 		var conflict struct {
 			Code string `json:"code"`
 		}
 		if err := json.Unmarshal(bodyBytes, &conflict); err == nil && conflict.Code == "duplicate_key" {
-			return nil
+			return usecase.UpsertIndexed, nil
 		}
 	}
 
-	return fmt.Errorf("status %d: %s", resp.StatusCode, string(bodyBytes))
+	return "", fmt.Errorf("status %d: %s", resp.StatusCode, string(bodyBytes))
 }
 
 // reportProgress logs progress periodically.
@@ -523,6 +584,7 @@ func (r *Runner) reportProgress(ctx context.Context) {
 		case <-ticker.C:
 			r.logger.Info("progress",
 				slog.Int64("processed", atomic.LoadInt64(&r.stats.Processed)),
+				slog.Int64("dropped", atomic.LoadInt64(&r.stats.Dropped)),
 				slog.Int64("failed", atomic.LoadInt64(&r.stats.Failed)),
 				slog.Int64("skipped", atomic.LoadInt64(&r.stats.Skipped)),
 				slog.Float64("rate_per_sec", r.stats.Rate()),

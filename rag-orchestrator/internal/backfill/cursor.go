@@ -15,6 +15,8 @@ const CursorVersion = 1
 // Cursor represents the current position in backfill processing.
 type Cursor struct {
 	Version        int       `json:"version"`
+	From           string    `json:"from,omitempty"`
+	To             string    `json:"to,omitempty"`
 	LastCreatedAt  time.Time `json:"last_created_at"`
 	LastID         string    `json:"last_id"`
 	CurrentDate    string    `json:"current_date,omitempty"`
@@ -24,7 +26,7 @@ type Cursor struct {
 
 // IsEmpty returns true if the cursor has no position set.
 func (c Cursor) IsEmpty() bool {
-	return c.LastCreatedAt.IsZero() && c.LastID == ""
+	return c.LastCreatedAt.IsZero() && c.LastID == "" && c.CurrentDate == ""
 }
 
 // CursorManager handles cursor persistence with atomic writes and file locking.

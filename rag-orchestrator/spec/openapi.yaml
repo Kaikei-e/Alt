@@ -37,7 +37,8 @@ paths:
       summary: Upsert an article to the RAG index
       description: |
         Receive article data, calculate differences, and update the index without overwriting existing data.
-        Idempotent operation (based on content hash).
+        Idempotent operation (based on content hash). A text saved before the one the index holds is dropped,
+        so the text saved last stays in the index whatever order the requests arrive in.
       operationId: UpsertIndex
       requestBody:
         required: true
@@ -47,7 +48,8 @@ paths:
               $ref: "#/components/schemas/UpsertIndexRequest"
       responses:
         "200":
-          description: Successfully accepted/queued
+          description: |
+            The index holds this text ("status" is "indexed") or a newer one ("status" is "dropped").
         "400":
           description: Invalid request payload
         "409":
@@ -195,6 +197,9 @@ components:
         updated_at:
           type: string
           format: date-time
+          description: |
+            When this text was saved, to the microsecond. It orders the texts of one article.
+            Without it, a request can index an article but not replace its text.
         body:
           type: string
           description: "Full text content of the article"

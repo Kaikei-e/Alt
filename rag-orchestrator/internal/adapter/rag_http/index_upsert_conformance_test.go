@@ -2,7 +2,6 @@ package rag_http_test
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -16,6 +15,7 @@ import (
 	"rag-orchestrator/internal/adapter/rag_http"
 	"rag-orchestrator/internal/adapter/rag_http/openapi"
 	"rag-orchestrator/internal/domain"
+	"rag-orchestrator/internal/indextest"
 	"rag-orchestrator/internal/usecase"
 
 	"github.com/google/uuid"
@@ -23,73 +23,54 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// oneArticleIndex embeds nil interfaces, so a repository call this test does not know panics.
-type oneArticleIndex struct {
-	domain.RagDocumentRepository
-	domain.RagChunkRepository
-	doc      *domain.RagDocument
-	versions []domain.RagDocumentVersion
-	chunks   map[uuid.UUID][]domain.RagChunk
-}
-
-func (x *oneArticleIndex) RunInTx(ctx context.Context, fn func(context.Context) error) error {
-	return fn(ctx)
-}
-
-func (x *oneArticleIndex) GetByArticleID(context.Context, string) (*domain.RagDocument, error) {
-	return x.doc, nil
-}
-
-func (x *oneArticleIndex) CreateDocument(_ context.Context, doc *domain.RagDocument) error {
-	x.doc = doc
-	return nil
-}
-
-func (x *oneArticleIndex) GetLatestVersion(context.Context, uuid.UUID) (*domain.RagDocumentVersion, error) {
-	return &x.versions[len(x.versions)-1], nil
-}
-
-func (x *oneArticleIndex) CreateVersion(_ context.Context, v *domain.RagDocumentVersion) error {
-	x.versions = append(x.versions, *v)
-	return nil
-}
-
-func (x *oneArticleIndex) UpdateCurrentVersion(_ context.Context, _, versionID uuid.UUID) error {
-	x.doc.CurrentVersionID = &versionID
-	return nil
-}
-
-func (x *oneArticleIndex) DeleteObsoleteVersions(_ context.Context, _, keep uuid.UUID) error {
-	for id := range x.chunks {
-		if id != keep {
-			delete(x.chunks, id)
-		}
-	}
-	return nil
-}
-
-func (x *oneArticleIndex) BulkInsertChunks(_ context.Context, chunks []domain.RagChunk) error {
-	for _, c := range chunks {
-		x.chunks[c.VersionID] = append(x.chunks[c.VersionID], c)
-	}
-	return nil
-}
-
-func (x *oneArticleIndex) GetChunksByVersionID(_ context.Context, id uuid.UUID) ([]domain.RagChunk, error) {
-	return x.chunks[id], nil
-}
-
-func (x *oneArticleIndex) InsertEvents(context.Context, []domain.RagChunkEvent) error { return nil }
-
-func (x *oneArticleIndex) currentText(t *testing.T) string {
-	t.Helper()
-	chunks := x.chunks[*x.doc.CurrentVersionID]
-	require.Len(t, chunks, 1)
-	return chunks[0].Content
-}
-
 func savedText(n int) string {
-	return "This is the text of save number " + strconv.Itoa(n) + ", long enough to be one chunk of its own."
+	return "This is the text number " + strconv.Itoa(n) + ", long enough to be one chunk of its own."
+}
+
+// savedAt puts neighbouring times one microsecond apart, the finest step PostgreSQL stores.
+func savedAt(n int) time.Time {
+	return time.Date(2026, 1, 1, 0, 0, 0, n*1000, time.UTC)
+}
+
+func newIndexHandler(uc usecase.IndexArticleUsecase) *rag_http.Handler {
+	return rag_http.NewHandler(nil, nil, uc, nil, nil, slog.New(slog.DiscardHandler))
+}
+
+func postText(t *testing.T, handler *rag_http.Handler, articleID, text string, at *time.Time) *httptest.ResponseRecorder {
+	t.Helper()
+	body, err := json.Marshal(openapi.UpsertIndexRequest{
+		ArticleId: articleID, UserId: testUserID, Title: "t", Url: "https://example.com/a", Body: text, UpdatedAt: at,
+	})
+	require.NoError(t, err)
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/internal/rag/index/upsert", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	require.NoError(t, handler.UpsertIndex(echo.New().NewContext(req, rec)))
+	return rec
+}
+
+func upsertSavedText(t *testing.T, handler *rag_http.Handler, text, at int) {
+	t.Helper()
+	when := savedAt(at)
+	rec := postText(t, handler, "a", savedText(text), &when)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+}
+
+func seedText(index *indextest.Index, text int, chunker domain.ChunkerVersion, indexedAt int) {
+	index.Seed(uuid.MustParse(testUserID), "t", "https://example.com/a", savedText(text), chunker, savedAt(indexedAt))
+}
+
+type textAt struct{ text, at int }
+
+func parseTextAt(t *testing.T, field string) textAt {
+	t.Helper()
+	text, at, ok := strings.Cut(field, "@")
+	require.True(t, ok, field)
+	n, err := strconv.Atoi(text)
+	require.NoError(t, err)
+	when, err := strconv.Atoi(at)
+	require.NoError(t, err)
+	return textAt{n, when}
 }
 
 // Every pair of held and arriving text that specs/tla/article-outbox-rag/IndexUpsert.tla allows, on the real handler.
@@ -104,40 +85,38 @@ func TestModelConformance_UpsertIndex(t *testing.T) {
 			continue
 		}
 		replayed++
-		t.Run("holds "+fields[1]+" gets "+fields[2], func(t *testing.T) {
-			var n [3]int
-			for i := range n {
-				n[i], err = strconv.Atoi(fields[i+1])
-				require.NoError(t, err)
+		require.Len(t, fields, 4, "regenerate with `make tla-vectors`")
+		held, arriving, after := parseTextAt(t, fields[1]), parseTextAt(t, fields[2]), parseTextAt(t, fields[3])
+		for _, saveTimeRecorded := range []bool{true, false} {
+			name := "holds " + fields[1] + " gets " + fields[2]
+			if !saveTimeRecorded {
+				if held.text == 0 {
+					continue
+				}
+				name = "holds " + fields[1] + " by index time gets " + fields[2]
 			}
-			held, arriving, after := n[0], n[1], n[2]
-			index := &oneArticleIndex{chunks: map[uuid.UUID][]domain.RagChunk{}}
-			handler := rag_http.NewHandler(nil, nil, usecase.NewIndexArticleUsecase(
-				index, index, index, domain.NewSourceHashPolicy(), domain.NewChunker(), nil,
-			), nil, nil, slog.New(slog.DiscardHandler))
+			t.Run(name, func(t *testing.T) {
+				const disagree = "the model and UpsertIndex disagree; see .claude/skills/verify-formal/SKILL.md"
+				index := &indextest.Index{}
+				handler := newIndexHandler(index.Usecase(nil, slog.New(slog.DiscardHandler)))
+				switch {
+				case held.text == 0:
+				case saveTimeRecorded:
+					upsertSavedText(t, handler, held.text, held.at)
+				default:
+					seedText(index, held.text, domain.NewChunker().Version(), held.at)
+				}
 
-			if held > 0 {
-				upsertSavedText(t, handler, held)
-			}
-			upsertSavedText(t, handler, arriving)
-			require.Equal(t, savedText(after), index.currentText(t),
-				"the model's IndexAfter and UpsertIndex disagree; see .claude/skills/verify-formal/SKILL.md")
-		})
+				upsertSavedText(t, handler, arriving.text, arriving.at)
+				require.Equal(t, savedText(after.text), index.Text(), disagree)
+
+				const probe = 9
+				upsertSavedText(t, handler, probe, after.at-1)
+				require.Equal(t, savedText(after.text), index.Text(), "the held time is too early: "+disagree)
+				upsertSavedText(t, handler, probe, after.at)
+				require.Equal(t, savedText(probe), index.Text(), "the held time is too late: "+disagree)
+			})
+		}
 	}
 	require.Positive(t, replayed)
-}
-
-func upsertSavedText(t *testing.T, handler *rag_http.Handler, save int) {
-	t.Helper()
-	savedAt := time.Date(2026, 1, 1, 0, save, 0, 0, time.UTC)
-	body, err := json.Marshal(openapi.UpsertIndexRequest{
-		ArticleId: "a", UserId: testUserID, Title: "t", Url: "https://example.com/a",
-		Body: savedText(save), UpdatedAt: &savedAt,
-	})
-	require.NoError(t, err)
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/internal/rag/index/upsert", bytes.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	rec := httptest.NewRecorder()
-	require.NoError(t, handler.UpsertIndex(echo.New().NewContext(req, rec)))
-	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 }

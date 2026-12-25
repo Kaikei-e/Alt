@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"rag-orchestrator/internal/domain"
 	"rag-orchestrator/internal/usecase"
@@ -29,8 +30,13 @@ func (m *MockRagDocumentRepository) GetByArticleID(ctx context.Context, articleI
 	return args.Get(0).(*domain.RagDocument), args.Error(1)
 }
 
-func (m *MockRagDocumentRepository) CreateDocument(ctx context.Context, doc *domain.RagDocument) error {
+func (m *MockRagDocumentRepository) LockOrCreateDocument(ctx context.Context, doc *domain.RagDocument) (*domain.RagDocument, error) {
 	args := m.Called(ctx, doc)
+	return args.Get(0).(*domain.RagDocument), args.Error(1)
+}
+
+func (m *MockRagDocumentRepository) SetTextSavedAt(ctx context.Context, versionID uuid.UUID, savedAt time.Time) error {
+	args := m.Called(ctx, versionID, savedAt)
 	return args.Error(0)
 }
 
@@ -129,6 +135,14 @@ func (m *MockTransactionManager) RunInTx(ctx context.Context, fn func(ctx contex
 	return fn(ctx)
 }
 
+type MockDroppedTextRecorder struct {
+	mock.Mock
+}
+
+func (m *MockDroppedTextRecorder) RecordDroppedText(ctx context.Context, articleID, reason string, savedAt *time.Time, heldAt time.Time) {
+	m.Called(ctx, articleID, reason, savedAt, heldAt)
+}
+
 // --- Tests ---
 
 func TestIndexArticle_Upsert_Idempotency(t *testing.T) {
@@ -142,7 +156,7 @@ func TestIndexArticle_Upsert_Idempotency(t *testing.T) {
 	chunker := domain.NewChunker()
 
 	uc := usecase.NewIndexArticleUsecase(
-		mockDocRepo, mockChunkRepo, mockTxManager, hasher, chunker, nil,
+		mockDocRepo, mockChunkRepo, mockTxManager, hasher, chunker, nil, new(MockDroppedTextRecorder),
 	)
 
 	ctx := context.Background()
@@ -173,7 +187,7 @@ func TestIndexArticle_Upsert_Idempotency(t *testing.T) {
 	}, nil)
 
 	// Execute
-	err := uc.Upsert(ctx, articleID, testUserID, title, "", body)
+	_, err := uc.Upsert(ctx, articleID, testUserID, title, "", body, nil)
 
 	// Assert
 	require.NoError(t, err)
@@ -189,7 +203,7 @@ func TestIndexArticle_Upsert_NewArticle(t *testing.T) {
 	chunker := domain.NewChunker()
 
 	uc := usecase.NewIndexArticleUsecase(
-		mockDocRepo, mockChunkRepo, mockTxManager, hasher, chunker, nil,
+		mockDocRepo, mockChunkRepo, mockTxManager, hasher, chunker, nil, new(MockDroppedTextRecorder),
 	)
 
 	ctx := context.Background()
@@ -202,10 +216,10 @@ func TestIndexArticle_Upsert_NewArticle(t *testing.T) {
 	// Expectations
 	mockDocRepo.On("GetByArticleID", ctx, articleID).Return(nil, nil) // Not found
 
-	// Create Document
-	mockDocRepo.On("CreateDocument", ctx, mock.MatchedBy(func(d *domain.RagDocument) bool {
+	// Lock or create document
+	mockDocRepo.On("LockOrCreateDocument", ctx, mock.MatchedBy(func(d *domain.RagDocument) bool {
 		return d.ArticleID == articleID && d.UserID != nil && *d.UserID == testUUID
-	})).Return(nil)
+	})).Return(&domain.RagDocument{ID: uuid.New(), UserID: &testUUID}, nil)
 
 	// Create Version
 	mockDocRepo.On("CreateVersion", ctx, mock.MatchedBy(func(v *domain.RagDocumentVersion) bool {
@@ -226,7 +240,7 @@ func TestIndexArticle_Upsert_NewArticle(t *testing.T) {
 	// Update Current Version
 	mockDocRepo.On("UpdateCurrentVersion", ctx, mock.Anything, mock.Anything).Return(nil)
 
-	err := uc.Upsert(ctx, articleID, testUserID, title, "", body)
+	_, err := uc.Upsert(ctx, articleID, testUserID, title, "", body, nil)
 	require.NoError(t, err)
 	mockDocRepo.AssertExpectations(t)
 	mockChunkRepo.AssertExpectations(t)
@@ -242,7 +256,7 @@ func TestIndexArticle_Upsert_ReindexOnChunkerVersionChange(t *testing.T) {
 	chunker := domain.NewChunker()
 
 	uc := usecase.NewIndexArticleUsecase(
-		mockDocRepo, mockChunkRepo, mockTxManager, hasher, chunker, nil,
+		mockDocRepo, mockChunkRepo, mockTxManager, hasher, chunker, nil, new(MockDroppedTextRecorder),
 	)
 
 	ctx := context.Background()
@@ -262,6 +276,7 @@ func TestIndexArticle_Upsert_ReindexOnChunkerVersionChange(t *testing.T) {
 		UserID:           &testUUID,
 		CurrentVersionID: &verID,
 	}, nil)
+	mockDocRepo.On("LockOrCreateDocument", ctx, mock.Anything).Return(&domain.RagDocument{ID: docID, UserID: &testUUID, CurrentVersionID: &verID}, nil)
 
 	// Latest version has same hash but an older chunker version
 	mockDocRepo.On("GetLatestVersion", ctx, docID).Return(&domain.RagDocumentVersion{
@@ -285,7 +300,7 @@ func TestIndexArticle_Upsert_ReindexOnChunkerVersionChange(t *testing.T) {
 	mockDocRepo.On("UpdateCurrentVersion", ctx, docID, mock.Anything).Return(nil)
 	mockDocRepo.On("DeleteObsoleteVersions", ctx, docID, mock.Anything).Return(nil)
 
-	err := uc.Upsert(ctx, articleID, testUserID, title, "", body)
+	_, err := uc.Upsert(ctx, articleID, testUserID, title, "", body, nil)
 	require.NoError(t, err)
 
 	// Verify that CreateVersion was called (i.e., not skipped by idempotency)
@@ -303,7 +318,7 @@ func TestIndexArticle_Upsert_HTMLBodyProducesCleanChunks(t *testing.T) {
 	chunker := domain.NewChunker()
 
 	uc := usecase.NewIndexArticleUsecase(
-		mockDocRepo, mockChunkRepo, mockTxManager, hasher, chunker, nil,
+		mockDocRepo, mockChunkRepo, mockTxManager, hasher, chunker, nil, new(MockDroppedTextRecorder),
 	)
 
 	ctx := context.Background()
@@ -316,9 +331,9 @@ func TestIndexArticle_Upsert_HTMLBodyProducesCleanChunks(t *testing.T) {
 	testUUID := uuid.MustParse(testUserID)
 
 	mockDocRepo.On("GetByArticleID", ctx, articleID).Return(nil, nil)
-	mockDocRepo.On("CreateDocument", ctx, mock.MatchedBy(func(d *domain.RagDocument) bool {
+	mockDocRepo.On("LockOrCreateDocument", ctx, mock.MatchedBy(func(d *domain.RagDocument) bool {
 		return d.ArticleID == articleID && d.UserID != nil && *d.UserID == testUUID
-	})).Return(nil)
+	})).Return(&domain.RagDocument{ID: uuid.New(), UserID: &testUUID}, nil)
 	mockDocRepo.On("CreateVersion", ctx, mock.Anything).Return(nil)
 
 	// Capture the chunks to verify they are HTML-free
@@ -330,7 +345,7 @@ func TestIndexArticle_Upsert_HTMLBodyProducesCleanChunks(t *testing.T) {
 	mockChunkRepo.On("InsertEvents", ctx, mock.Anything).Return(nil)
 	mockDocRepo.On("UpdateCurrentVersion", ctx, mock.Anything, mock.Anything).Return(nil)
 
-	err := uc.Upsert(ctx, articleID, testUserID, title, "", body)
+	_, err := uc.Upsert(ctx, articleID, testUserID, title, "", body, nil)
 	require.NoError(t, err)
 
 	// All chunks must be HTML-free
@@ -351,7 +366,7 @@ func TestIndexArticle_Upsert_Update(t *testing.T) {
 	chunker := domain.NewChunker()
 
 	uc := usecase.NewIndexArticleUsecase(
-		mockDocRepo, mockChunkRepo, mockTxManager, hasher, chunker, nil,
+		mockDocRepo, mockChunkRepo, mockTxManager, hasher, chunker, nil, new(MockDroppedTextRecorder),
 	)
 
 	ctx := context.Background()
@@ -375,6 +390,7 @@ func TestIndexArticle_Upsert_Update(t *testing.T) {
 		UserID:           &testUUID,
 		CurrentVersionID: &verID,
 	}, nil)
+	mockDocRepo.On("LockOrCreateDocument", ctx, mock.Anything).Return(&domain.RagDocument{ID: docID, UserID: &testUUID, CurrentVersionID: &verID}, nil)
 
 	// 2. Get Latest Version
 	mockDocRepo.On("GetLatestVersion", ctx, docID).Return(&domain.RagDocumentVersion{
@@ -409,7 +425,7 @@ func TestIndexArticle_Upsert_Update(t *testing.T) {
 	mockDocRepo.On("UpdateCurrentVersion", ctx, docID, mock.Anything).Return(nil)
 	mockDocRepo.On("DeleteObsoleteVersions", ctx, docID, mock.Anything).Return(nil)
 
-	err := uc.Upsert(ctx, articleID, testUserID, title, "", body)
+	_, err := uc.Upsert(ctx, articleID, testUserID, title, "", body, new(time.Now()))
 	require.NoError(t, err)
 	mockDocRepo.AssertExpectations(t)
 	mockChunkRepo.AssertExpectations(t)
@@ -430,7 +446,7 @@ func TestIndexArticle_Upsert_EncodeHappensBeforeTransactionBegins(t *testing.T) 
 	mockTxManager := &MockTransactionManager{callOrder: &order}
 
 	uc := usecase.NewIndexArticleUsecase(
-		mockDocRepo, mockChunkRepo, mockTxManager, hasher, chunker, mockEncoder,
+		mockDocRepo, mockChunkRepo, mockTxManager, hasher, chunker, mockEncoder, new(MockDroppedTextRecorder),
 	)
 
 	ctx := context.Background()
@@ -441,9 +457,9 @@ func TestIndexArticle_Upsert_EncodeHappensBeforeTransactionBegins(t *testing.T) 
 	testUUID := uuid.MustParse(testUserID)
 
 	mockDocRepo.On("GetByArticleID", ctx, articleID).Return(nil, nil)
-	mockDocRepo.On("CreateDocument", ctx, mock.MatchedBy(func(d *domain.RagDocument) bool {
+	mockDocRepo.On("LockOrCreateDocument", ctx, mock.MatchedBy(func(d *domain.RagDocument) bool {
 		return d.ArticleID == articleID && d.UserID != nil && *d.UserID == testUUID
-	})).Return(nil)
+	})).Return(&domain.RagDocument{ID: uuid.New(), UserID: &testUUID}, nil)
 	mockDocRepo.On("CreateVersion", ctx, mock.Anything).Return(nil)
 	mockChunkRepo.On("BulkInsertChunks", ctx, mock.Anything).Return(nil)
 	mockChunkRepo.On("InsertEvents", ctx, mock.Anything).Return(nil)
@@ -453,7 +469,7 @@ func TestIndexArticle_Upsert_EncodeHappensBeforeTransactionBegins(t *testing.T) 
 		order = append(order, "encode")
 	}).Return([][]float32{embeddingOfWidth(domain.EmbeddingDimension)}, nil)
 
-	err := uc.Upsert(ctx, articleID, testUserID, title, "", body)
+	_, err := uc.Upsert(ctx, articleID, testUserID, title, "", body, nil)
 	require.NoError(t, err)
 
 	assert.Equal(t, []string{"encode", "tx_begin"}, order,
@@ -490,7 +506,7 @@ func TestIndexArticle_Upsert_EmbedderVersionChangeForcesReindex(t *testing.T) {
 			chunker := domain.NewChunker()
 
 			uc := usecase.NewIndexArticleUsecase(
-				mockDocRepo, mockChunkRepo, mockTxManager, hasher, chunker, mockEncoder,
+				mockDocRepo, mockChunkRepo, mockTxManager, hasher, chunker, mockEncoder, new(MockDroppedTextRecorder),
 			)
 
 			ctx := context.Background()
@@ -508,6 +524,7 @@ func TestIndexArticle_Upsert_EmbedderVersionChangeForcesReindex(t *testing.T) {
 				UserID:           &testUUID,
 				CurrentVersionID: &verID,
 			}, nil)
+			mockDocRepo.On("LockOrCreateDocument", ctx, mock.Anything).Return(&domain.RagDocument{ID: docID, UserID: &testUUID, CurrentVersionID: &verID}, nil).Maybe()
 			// Everything except the embedder version already matches.
 			mockDocRepo.On("GetLatestVersion", ctx, docID).Return(&domain.RagDocumentVersion{
 				ID:              verID,
@@ -528,7 +545,7 @@ func TestIndexArticle_Upsert_EmbedderVersionChangeForcesReindex(t *testing.T) {
 			mockDocRepo.On("UpdateCurrentVersion", ctx, docID, mock.Anything).Return(nil).Maybe()
 			mockDocRepo.On("DeleteObsoleteVersions", ctx, docID, mock.Anything).Return(nil).Maybe()
 
-			err := uc.Upsert(ctx, articleID, testUserID, title, "", body)
+			_, err := uc.Upsert(ctx, articleID, testUserID, title, "", body, nil)
 			require.NoError(t, err)
 
 			if tc.wantReindex {
@@ -574,7 +591,7 @@ func TestIndexArticle_Upsert_RejectsWrongEmbeddingWidth(t *testing.T) {
 	mockTxManager := &MockTransactionManager{callOrder: &order}
 
 	uc := usecase.NewIndexArticleUsecase(
-		mockDocRepo, mockChunkRepo, mockTxManager, hasher, chunker, mockEncoder,
+		mockDocRepo, mockChunkRepo, mockTxManager, hasher, chunker, mockEncoder, new(MockDroppedTextRecorder),
 	)
 
 	ctx := context.Background()
@@ -587,13 +604,13 @@ func TestIndexArticle_Upsert_RejectsWrongEmbeddingWidth(t *testing.T) {
 	// A 768-wide vector is what the previous embeddinggemma deployment returned.
 	mockEncoder.On("Encode", ctx, mock.Anything).Return([][]float32{embeddingOfWidth(768)}, nil)
 
-	err := uc.Upsert(ctx, articleID, testUserID, title, "", body)
+	_, err := uc.Upsert(ctx, articleID, testUserID, title, "", body, nil)
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "embedding dimension mismatch")
 	assert.Empty(t, order, "the write transaction must never begin on a dimension mismatch")
 
-	mockDocRepo.AssertNotCalled(t, "CreateDocument", mock.Anything, mock.Anything)
+	mockDocRepo.AssertNotCalled(t, "LockOrCreateDocument", mock.Anything, mock.Anything)
 	mockChunkRepo.AssertNotCalled(t, "BulkInsertChunks", mock.Anything, mock.Anything)
 }
 
@@ -612,7 +629,7 @@ func TestIndexArticle_Upsert_EncodeErrorAttemptsNoWrites(t *testing.T) {
 	mockTxManager := &MockTransactionManager{callOrder: &order}
 
 	uc := usecase.NewIndexArticleUsecase(
-		mockDocRepo, mockChunkRepo, mockTxManager, hasher, chunker, mockEncoder,
+		mockDocRepo, mockChunkRepo, mockTxManager, hasher, chunker, mockEncoder, new(MockDroppedTextRecorder),
 	)
 
 	ctx := context.Background()
@@ -624,13 +641,13 @@ func TestIndexArticle_Upsert_EncodeErrorAttemptsNoWrites(t *testing.T) {
 	mockDocRepo.On("GetByArticleID", ctx, articleID).Return(nil, nil)
 	mockEncoder.On("Encode", ctx, mock.Anything).Return(nil, errors.New("embedder unreachable"))
 
-	err := uc.Upsert(ctx, articleID, testUserID, title, "", body)
+	_, err := uc.Upsert(ctx, articleID, testUserID, title, "", body, nil)
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "failed to encode chunks")
 	assert.Empty(t, order, "the write transaction must never begin when embedding fails")
 
-	mockDocRepo.AssertNotCalled(t, "CreateDocument", mock.Anything, mock.Anything)
+	mockDocRepo.AssertNotCalled(t, "LockOrCreateDocument", mock.Anything, mock.Anything)
 	mockDocRepo.AssertNotCalled(t, "CreateVersion", mock.Anything, mock.Anything)
 	mockDocRepo.AssertNotCalled(t, "UpdateCurrentVersion", mock.Anything, mock.Anything, mock.Anything)
 	mockChunkRepo.AssertNotCalled(t, "BulkInsertChunks", mock.Anything, mock.Anything)
@@ -653,7 +670,7 @@ func TestIndexArticle_Upsert_ConcurrentUpsertReCheckedInsideTx(t *testing.T) {
 	chunker := domain.NewChunker()
 
 	uc := usecase.NewIndexArticleUsecase(
-		mockDocRepo, mockChunkRepo, mockTxManager, hasher, chunker, nil,
+		mockDocRepo, mockChunkRepo, mockTxManager, hasher, chunker, nil, new(MockDroppedTextRecorder),
 	)
 
 	ctx := context.Background()
@@ -662,6 +679,7 @@ func TestIndexArticle_Upsert_ConcurrentUpsertReCheckedInsideTx(t *testing.T) {
 	body := "Concurrent body content for the re-check test."
 	sourceHash := hasher.Compute(title, body)
 
+	savedAt := time.Now()
 	docID := uuid.New()
 	verID := uuid.New()
 	testUserID := uuid.New().String()
@@ -673,6 +691,7 @@ func TestIndexArticle_Upsert_ConcurrentUpsertReCheckedInsideTx(t *testing.T) {
 		UserID:           &testUUID,
 		CurrentVersionID: &verID,
 	}, nil)
+	mockDocRepo.On("LockOrCreateDocument", ctx, mock.Anything).Return(&domain.RagDocument{ID: docID, UserID: &testUUID, CurrentVersionID: &verID}, nil)
 
 	// Pre-check (1st call, outside the tx): stale version -> proceed.
 	mockDocRepo.On("GetLatestVersion", ctx, docID).Return(&domain.RagDocumentVersion{
@@ -690,16 +709,16 @@ func TestIndexArticle_Upsert_ConcurrentUpsertReCheckedInsideTx(t *testing.T) {
 		ID:             verID,
 		DocumentID:     docID,
 		VersionNumber:  2,
+		CreatedAt:      savedAt,
 		SourceHash:     sourceHash,
 		Title:          title,
 		URL:            "",
 		ChunkerVersion: string(chunker.Version()),
 	}, nil)
 
-	err := uc.Upsert(ctx, articleID, testUserID, title, "", body)
+	_, err := uc.Upsert(ctx, articleID, testUserID, title, "", body, &savedAt)
 	require.NoError(t, err)
 
-	mockDocRepo.AssertNotCalled(t, "CreateDocument", mock.Anything, mock.Anything)
 	mockDocRepo.AssertNotCalled(t, "CreateVersion", mock.Anything, mock.Anything)
 	mockDocRepo.AssertNotCalled(t, "UpdateCurrentVersion", mock.Anything, mock.Anything, mock.Anything)
 	mockChunkRepo.AssertNotCalled(t, "GetChunksByVersionID", mock.Anything, mock.Anything)
@@ -720,14 +739,14 @@ func TestIndexArticle_Upsert_RejectsBlankArticleID(t *testing.T) {
 			chunker := domain.NewChunker()
 
 			uc := usecase.NewIndexArticleUsecase(
-				mockDocRepo, mockChunkRepo, mockTxManager, hasher, chunker, nil,
+				mockDocRepo, mockChunkRepo, mockTxManager, hasher, chunker, nil, new(MockDroppedTextRecorder),
 			)
 
-			err := uc.Upsert(context.Background(), articleID, uuid.New().String(), "Title", "https://example.com", "Body")
+			_, err := uc.Upsert(context.Background(), articleID, uuid.New().String(), "Title", "https://example.com", "Body", nil)
 
 			require.ErrorIs(t, err, usecase.ErrBlankArticleID)
 			mockDocRepo.AssertNotCalled(t, "GetByArticleID", mock.Anything, mock.Anything)
-			mockDocRepo.AssertNotCalled(t, "CreateDocument", mock.Anything, mock.Anything)
+			mockDocRepo.AssertNotCalled(t, "LockOrCreateDocument", mock.Anything, mock.Anything)
 			mockChunkRepo.AssertNotCalled(t, "BulkInsertChunks", mock.Anything, mock.Anything)
 		})
 	}
@@ -741,15 +760,15 @@ func TestIndexArticle_Upsert_EmptyUserID_ReturnsError(t *testing.T) {
 	chunker := domain.NewChunker()
 
 	uc := usecase.NewIndexArticleUsecase(
-		mockDocRepo, mockChunkRepo, mockTxManager, hasher, chunker, nil,
+		mockDocRepo, mockChunkRepo, mockTxManager, hasher, chunker, nil, new(MockDroppedTextRecorder),
 	)
 
 	// Blank user_id must fail immediately without loading document
-	err := uc.Upsert(context.Background(), "art-1", "", "Title", "https://example.com", "Body")
+	_, err := uc.Upsert(context.Background(), "art-1", "", "Title", "https://example.com", "Body", nil)
 	require.ErrorIs(t, err, usecase.ErrBlankUserID)
 
 	// Whitespace user_id must also fail
-	err = uc.Upsert(context.Background(), "art-1", "   ", "Title", "https://example.com", "Body")
+	_, err = uc.Upsert(context.Background(), "art-1", "   ", "Title", "https://example.com", "Body", nil)
 	require.ErrorIs(t, err, usecase.ErrBlankUserID)
 }
 
@@ -761,12 +780,12 @@ func TestIndexArticle_Upsert_BlankUserID_WhenDocumentExistsWithNullOwner_Returns
 	chunker := domain.NewChunker()
 
 	uc := usecase.NewIndexArticleUsecase(
-		mockDocRepo, mockChunkRepo, mockTxManager, hasher, chunker, nil,
+		mockDocRepo, mockChunkRepo, mockTxManager, hasher, chunker, nil, new(MockDroppedTextRecorder),
 	)
 
 	// Even if a legacy document exists in the database with null user_id,
 	// an upsert with blank user_id must be rejected with ErrBlankUserID
-	err := uc.Upsert(context.Background(), "art-legacy", "", "Title", "https://example.com", "Body")
+	_, err := uc.Upsert(context.Background(), "art-legacy", "", "Title", "https://example.com", "Body", nil)
 	require.ErrorIs(t, err, usecase.ErrBlankUserID)
 	mockDocRepo.AssertNotCalled(t, "GetByArticleID", mock.Anything, mock.Anything)
 }
@@ -779,10 +798,10 @@ func TestIndexArticle_Upsert_InvalidUserID_ReturnsError(t *testing.T) {
 	chunker := domain.NewChunker()
 
 	uc := usecase.NewIndexArticleUsecase(
-		mockDocRepo, mockChunkRepo, mockTxManager, hasher, chunker, nil,
+		mockDocRepo, mockChunkRepo, mockTxManager, hasher, chunker, nil, new(MockDroppedTextRecorder),
 	)
 
-	err := uc.Upsert(context.Background(), "art-1", "not-a-uuid", "Title", "https://example.com", "Body")
+	_, err := uc.Upsert(context.Background(), "art-1", "not-a-uuid", "Title", "https://example.com", "Body", nil)
 	assert.ErrorIs(t, err, usecase.ErrInvalidUserID)
 }
 
@@ -794,7 +813,7 @@ func TestIndexArticle_Upsert_OwnerConflict_ReturnsError(t *testing.T) {
 	chunker := domain.NewChunker()
 
 	uc := usecase.NewIndexArticleUsecase(
-		mockDocRepo, mockChunkRepo, mockTxManager, hasher, chunker, nil,
+		mockDocRepo, mockChunkRepo, mockTxManager, hasher, chunker, nil, new(MockDroppedTextRecorder),
 	)
 
 	existingOwner := uuid.New()
@@ -812,7 +831,7 @@ func TestIndexArticle_Upsert_OwnerConflict_ReturnsError(t *testing.T) {
 		ID: verID,
 	}, nil)
 
-	err := uc.Upsert(context.Background(), "art-1", callerUser, "Title", "https://example.com", "Body")
+	_, err := uc.Upsert(context.Background(), "art-1", callerUser, "Title", "https://example.com", "Body", nil)
 	assert.ErrorIs(t, err, usecase.ErrOwnerConflict)
 }
 
@@ -824,7 +843,7 @@ func TestIndexArticle_Upsert_UnownedDocument_ClaimsOwner(t *testing.T) {
 	chunker := domain.NewChunker()
 
 	uc := usecase.NewIndexArticleUsecase(
-		mockDocRepo, mockChunkRepo, mockTxManager, hasher, chunker, nil,
+		mockDocRepo, mockChunkRepo, mockTxManager, hasher, chunker, nil, new(MockDroppedTextRecorder),
 	)
 
 	callerUUID := uuid.New()
@@ -840,6 +859,7 @@ func TestIndexArticle_Upsert_UnownedDocument_ClaimsOwner(t *testing.T) {
 		UserID:           nil,
 		CurrentVersionID: &verID,
 	}, nil)
+	mockDocRepo.On("LockOrCreateDocument", mock.Anything, mock.Anything).Return(&domain.RagDocument{ID: docID, UserID: nil, CurrentVersionID: &verID}, nil)
 
 	mockDocRepo.On("SetDocumentOwner", mock.Anything, docID, callerUUID).Return(nil)
 
@@ -852,7 +872,7 @@ func TestIndexArticle_Upsert_UnownedDocument_ClaimsOwner(t *testing.T) {
 		ChunkerVersion: string(chunker.Version()),
 	}, nil)
 
-	err := uc.Upsert(context.Background(), "art-1", callerUser, "Title", "https://example.com", "Body")
+	_, err := uc.Upsert(context.Background(), "art-1", callerUser, "Title", "https://example.com", "Body", nil)
 	require.NoError(t, err)
 	mockDocRepo.AssertCalled(t, "SetDocumentOwner", mock.Anything, docID, callerUUID)
 }
@@ -865,7 +885,7 @@ func TestIndexArticle_BackfillOwners_Batch(t *testing.T) {
 	chunker := domain.NewChunker()
 
 	uc := usecase.NewIndexArticleUsecase(
-		mockDocRepo, mockChunkRepo, mockTxManager, hasher, chunker, nil,
+		mockDocRepo, mockChunkRepo, mockTxManager, hasher, chunker, nil, new(MockDroppedTextRecorder),
 	)
 
 	u1 := uuid.New()
@@ -887,4 +907,11 @@ func TestIndexArticle_BackfillOwners_Batch(t *testing.T) {
 	assert.Equal(t, int64(1), res.Updated)
 	assert.Equal(t, int64(1), res.AlreadySet)
 	assert.Equal(t, int64(1), res.NotFound)
+}
+
+func TestNewIndexArticleUsecase_RequiresDroppedTextRecorder(t *testing.T) {
+	require.Panics(t, func() {
+		usecase.NewIndexArticleUsecase(new(MockRagDocumentRepository), new(MockRagChunkRepository), new(MockTransactionManager),
+			domain.NewSourceHashPolicy(), domain.NewChunker(), nil, nil)
+	})
 }

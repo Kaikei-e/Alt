@@ -32,6 +32,9 @@ rag-migration-atlas/
 │   ├── 20260413120000_create_augur_conversations.sql
 │   ├── 20260527100000_add_related_citations.sql
 │   ├── 20260802120000_widen_embedding_to_bge_m3.sql
+│   ├── 20260920160000_add_user_id_to_rag_documents.sql
+│   ├── 20261017120000_prune_obsolete_versions_and_index_active_jobs.sql
+│   ├── 20261225150000_add_text_saved_at_to_rag_document_versions.sql
 │   └── atlas.sum
 ```
 
@@ -682,10 +685,20 @@ ALTER TABLE rag_chunks
 CREATE INDEX rag_chunks_embedding_idx ON rag_chunks USING hnsw (embedding vector_cosine_ops);
 ```
 
+### migrations/20261225150000_add_text_saved_at_to_rag_document_versions.sql
+
+When the indexed text was saved. rag-orchestrator compares it with the save time of an arriving text and drops the older one ([[001106]]).
+
+```sql
+-- NULL means the save time was never recorded; readers then use created_at, which is never earlier.
+ALTER TABLE rag_document_versions
+    ADD COLUMN IF NOT EXISTS text_saved_at TIMESTAMPTZ;
+```
+
 ### migrations/atlas.sum
 
 ```text
-h1:7s6UI52E3zVnfFYOAc2lf2HmvlirwuN69bfEuXylhno=
+h1:+4YLNO8nstp1MX+WU4V2cQJIGiqPjNgLxmj73/tzikg=
 20251225160000_initial_rag_schema.sql h1:LrMxzPQ9gbRyBCsHxkZau4KoFMtOIIBhnwV6pajshNE=
 20251225170000_add_title_url.sql h1:XWHJ8Funs35jRcBt8eq19AHTT24QfQHl4v2Lu3v4UYY=
 20251231120000_optimize_vector_search.sql h1:mb0LXo2obvfYGikZkqReN9bM9ESTAzbfi3U6Fhkc4DQ=
@@ -693,6 +706,9 @@ h1:7s6UI52E3zVnfFYOAc2lf2HmvlirwuN69bfEuXylhno=
 20260413120000_create_augur_conversations.sql h1:p/19BYOVBZ3C1gF0kRxB6Az53fkClkWikCM3KlJmhWo=
 20260527100000_add_related_citations.sql h1:auNL7D81gsoWNiYnSS8VszPYKu4036v34Nt74dZaYF4=
 20260802120000_widen_embedding_to_bge_m3.sql h1:9QB8iIsDKdM1GX+i3MsEkywFKAULnEpfmPZznr8OgVA=
+20260920160000_add_user_id_to_rag_documents.sql h1:fviohsqHRfSePo5NoFzVLlrK0DIekaM23PMSd9xEWEQ=
+20261017120000_prune_obsolete_versions_and_index_active_jobs.sql h1:CRCVq1v3qK85vx7y6kLiGI7f5Egx2i8WedMYkxEq4Fs=
+20261225150000_add_text_saved_at_to_rag_document_versions.sql h1:M3hIU4heN0TwNFtXrC32f8kwwMHmsyj/MCjgP+zvT1I=
 ```
 
 ## Known failure patterns

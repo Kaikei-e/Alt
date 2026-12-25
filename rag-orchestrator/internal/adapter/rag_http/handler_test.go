@@ -200,14 +200,14 @@ type dummyIndexUsecase struct {
 	backfillError     error
 }
 
-func (d *dummyIndexUsecase) Upsert(ctx context.Context, articleID, userID, title, url, body string) error {
+func (d *dummyIndexUsecase) Upsert(ctx context.Context, articleID, userID, title, url, body string, savedAt *time.Time) (usecase.UpsertOutcome, error) {
 	d.called = true
 	d.capturedURL = url
 	d.capturedTitle = title
 	d.capturedArticleID = articleID
 	d.capturedUserID = userID
 	d.capturedCtx = ctx
-	return d.returnError
+	return usecase.UpsertIndexed, d.returnError
 }
 
 func (d *dummyIndexUsecase) Delete(ctx context.Context, articleID string) error {

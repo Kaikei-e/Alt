@@ -1,6 +1,7 @@
 package worker
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"log/slog"
@@ -9,10 +10,12 @@ import (
 	"time"
 
 	"rag-orchestrator/internal/domain"
+	"rag-orchestrator/internal/indextest"
 	"rag-orchestrator/internal/usecase"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // --- stubs ---
@@ -49,11 +52,11 @@ type stubIndexUsecase struct {
 	returnErr   error
 }
 
-func (s *stubIndexUsecase) Upsert(ctx context.Context, articleID, userID, title, url, body string) error {
+func (s *stubIndexUsecase) Upsert(ctx context.Context, articleID, userID, title, url, body string, savedAt *time.Time) (usecase.UpsertOutcome, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.capturedCtx = ctx
-	return s.returnErr
+	return usecase.UpsertIndexed, s.returnErr
 }
 
 func (s *stubIndexUsecase) Delete(ctx context.Context, articleID string) error {
@@ -217,4 +220,45 @@ func TestProcessNextJob_ReturnsTrueWhenJobProcessedAndFalseWhenIdle(t *testing.T
 	w := NewJobWorker(repo, uc, testLogger())
 	assert.True(t, w.processNextJob(), "processNextJob must return true when a job is processed")
 	assert.False(t, w.processNextJob(), "processNextJob must return false when queue is empty")
+}
+
+func TestProcessNextJob_QueuedCopyReplacesOnlyAnOlderText(t *testing.T) {
+	const held = "The text the index already holds, long enough to be one chunk of its own."
+	indexedAt := time.Date(2026, 3, 2, 12, 0, 0, 0, time.UTC)
+	tests := map[string]struct {
+		savedAt string
+		want    string
+		logged  string
+	}{
+		"saved before the held text was indexed": {"2026-03-02T11:59:59.999999Z", held, "dropped"},
+		"saved after the held text was indexed":  {"2026-03-02T12:00:00.000001Z", "Body", "indexed"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			job := makeJob()
+			job.Payload["updated_at"] = tt.savedAt
+			index := &indextest.Index{}
+			owner := uuid.MustParse(job.Payload["user_id"].(string))
+			index.Seed(owner, "Test", "https://example.com", held, domain.NewChunker().Version(), indexedAt)
+
+			var log bytes.Buffer
+			repo := &stubJobRepo{jobs: []*domain.RagJob{job}}
+			w := NewJobWorker(repo, index.Usecase(nil, testLogger()), slog.New(slog.NewTextHandler(&log, nil)))
+			require.True(t, w.processNextJob())
+			assert.Equal(t, tt.want, index.Text())
+			assert.Contains(t, log.String(), `msg="Job completed" job_id=`+job.ID.String()+" outcome="+tt.logged)
+		})
+	}
+}
+
+func TestProcessNextJob_RejectsAnUnreadableSaveTime(t *testing.T) {
+	for name, savedAt := range map[string]any{"not a time": "yesterday", "not a string": 1.0} {
+		t.Run(name, func(t *testing.T) {
+			job := makeJob()
+			job.Payload["updated_at"] = savedAt
+			w := NewJobWorker(&stubJobRepo{}, (&indextest.Index{}).Usecase(nil, testLogger()), testLogger())
+			_, err := w.processBackfillArticle(t.Context(), job)
+			require.ErrorContains(t, err, "updated_at")
+		})
+	}
 }

@@ -177,6 +177,7 @@ func newRebuildJob(a Article) *domain.RagJob {
 			"title":      a.Title,
 			"url":        a.URL,
 			"body":       a.Body,
+			"updated_at": a.AsOf.Format(time.RFC3339Nano),
 		},
 		Status:    "new",
 		CreatedAt: now,
