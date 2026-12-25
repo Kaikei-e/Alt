@@ -13,7 +13,24 @@ from tests.fixtures.job_data import SAMPLE_ARTICLE, SAMPLE_OUTPUT
 # Every weighted axis reported a result. Spelled out here rather than imported
 # from the evaluator so a renamed axis fails these tests instead of following
 # the implementation silently.
-ALL_AXES = frozenset({"geval", "bertscore", "faithfulness", "rouge"})
+ALL_AXES = frozenset({"geval", "faithfulness", "rouge"})
+
+# (geval, faithfulness, rouge_l), failed axes, score recorded while bert-score was still called.
+RECORDED_SCORES = [
+    ((4.075, 0.75, 0.38), (), 0.533),
+    ((5.0, 1.0, 1.0), (), 0.75),
+    ((1.0, 0.0, 0.0), (), 0.0),
+    ((2.0, 0.123456, 0.98765), (), 0.22962900000000003),
+    ((4.9, 0.333, 0.071), (), 0.48035000000000005),
+    ((4.075, 0.75, 0.38), ("geval",), 0.2255),
+    ((4.075, 0.75, 0.38), ("geval_zero",), 0.2255),
+    ((4.075, 0.75, 0.38), ("faithfulness",), 0.34550000000000003),
+    ((4.075, 0.75, 0.38), ("rouge",), 0.49500000000000005),
+    ((4.075, 0.75, 0.38), ("geval", "faithfulness"), 0.038000000000000006),
+    ((4.075, 0.75, 0.38), ("geval", "rouge"), 0.1875),
+    ((4.075, 0.75, 0.38), ("faithfulness", "rouge"), 0.30750000000000005),
+    ((4.075, 0.75, 0.38), ("geval", "faithfulness", "rouge"), 0.0),
+]
 
 
 @pytest.fixture
@@ -26,18 +43,6 @@ def mock_rouge() -> MagicMock:
         "num_samples": 1,
     }
     return rouge
-
-
-@pytest.fixture
-def mock_bertscore() -> MagicMock:
-    bs = MagicMock()
-    bs.evaluate_batch.return_value = {
-        "mean_precision": 0.72,
-        "mean_recall": 0.68,
-        "mean_f1": 0.70,
-        "num_samples": 1,
-    }
-    return bs
 
 
 @pytest.fixture
@@ -58,7 +63,6 @@ def summary_evaluator(  # noqa: PLR0913, PLR0917 — pytest fixture dependency i
     alert_thresholds: AlertThresholds,
     evaluator_weights: EvaluatorWeights,
     mock_rouge: MagicMock,
-    mock_bertscore: MagicMock,
     mock_faithfulness_evaluator: MagicMock,
 ) -> SummaryEvaluator:
     return SummaryEvaluator(
@@ -68,7 +72,6 @@ def summary_evaluator(  # noqa: PLR0913, PLR0917 — pytest fixture dependency i
         thresholds=alert_thresholds,
         weights=evaluator_weights,
         rouge=mock_rouge,
-        bertscore=mock_bertscore,
         faithfulness=mock_faithfulness_evaluator,
     )
 
@@ -96,10 +99,10 @@ class TestSummaryEvaluator:
 
     def test_calculate_composite_score(self, summary_evaluator: SummaryEvaluator) -> None:
         """Composite score is a weighted average (default EvaluatorWeights:
-        geval=0.40, bertscore=0.25, faithfulness=0.25, rouge_l=0.10).
+        geval=0.40, faithfulness=0.25, rouge_l=0.10, and 0.25 that no axis earns).
 
-        Expected = 0.40*((4.0-1)/4) + 0.25*0.7 + 0.25*0.8 + 0.10*0.4
-                 = 0.40*0.75 + 0.175 + 0.2 + 0.04 = 0.715
+        Expected = 0.40*((4.0-1)/4) + 0.25*0.8 + 0.10*0.4
+                 = 0.40*0.75 + 0.2 + 0.04 = 0.54
 
         A bounds-only check (0 < score < 1) would pass even if a weight were
         silently swapped or the geval normalization dropped, so pin the
@@ -107,14 +110,13 @@ class TestSummaryEvaluator:
         """
         metrics = SummaryMetrics(
             geval_overall=4.0,  # Normalized: (4-1)/4 = 0.75
-            bertscore_f1=0.7,
             faithfulness_score=0.8,
             rouge_l_f1=0.4,
         )
 
         score = summary_evaluator._calculate_composite_score(metrics, ALL_AXES)
 
-        assert score == pytest.approx(0.715, abs=0.001)
+        assert score == pytest.approx(0.54, abs=0.001)
 
     def test_determine_alert_level_ok(self, summary_evaluator: SummaryEvaluator) -> None:
         metrics = SummaryMetrics(
@@ -161,49 +163,85 @@ class TestSummaryEvaluator:
 
         assert level == AlertLevel.CRITICAL
 
+    @pytest.mark.parametrize(("measured", "failed_axes", "expected"), RECORDED_SCORES)
+    async def test_overall_score_is_unchanged_by_the_bertscore_removal(
+        self,
+        summary_evaluator: SummaryEvaluator,
+        measured: tuple[float, float, float],
+        failed_axes: tuple[str, ...],
+        expected: float,
+    ) -> None:
+        geval, rouge, nli = (
+            summary_evaluator._ollama.evaluate_batch,
+            summary_evaluator._rouge.compute_batch,
+            summary_evaluator._faithfulness.detect_batch,
+        )
+        geval.return_value.avg_overall, faithfulness, rouge_l = measured
+        nli.return_value[0].faithfulness_score = faithfulness
+        rouge.return_value["rouge_l_f1"] = rouge_l
+        for axis, evaluator in (("geval", geval), ("rouge", rouge), ("faithfulness", nli)):
+            if axis in failed_axes:
+                evaluator.side_effect = RuntimeError(f"{axis} down")
+        if "geval_zero" in failed_axes:
+            geval.return_value.success_count = 0
+
+        result = await summary_evaluator.evaluate_batch([uuid4()])
+
+        assert result.overall_quality_score == expected
+
+    async def test_evaluate_batch_is_ok_when_every_axis_reports(
+        self, summary_evaluator: SummaryEvaluator, mock_db: AsyncMock
+    ) -> None:
+        mock_db.fetch_outputs.return_value = [SAMPLE_OUTPUT]
+        mock_db.fetch_job_articles.return_value = [SAMPLE_ARTICLE]
+
+        result = await summary_evaluator.evaluate_batch([uuid4()])
+
+        assert result.alert_level == AlertLevel.OK
+
     async def test_evaluate_batch_does_not_inflate_score_when_an_axis_dies(
         self,
         summary_evaluator: SummaryEvaluator,
         mock_db: AsyncMock,
-        mock_bertscore: MagicMock,
+        mock_faithfulness_evaluator: MagicMock,
     ) -> None:
         """A dead 25 % axis must not make the composite read *better*.
 
         Re-normalizing over the surviving axes turns an outage into a score
-        of 0.711 — higher than the 0.708 a fully measured healthy batch
+        of 0.691 — higher than the 0.533 a fully measured healthy batch
         scores. The missing weight stays in the denominator instead, and the
         incomplete run warns rather than passing silently.
         """
         mock_db.fetch_outputs.return_value = [SAMPLE_OUTPUT]
         mock_db.fetch_job_articles.return_value = [SAMPLE_ARTICLE]
-        mock_bertscore.evaluate_batch.side_effect = RuntimeError("model not loaded")
-
-        result = await summary_evaluator.evaluate_batch([uuid4()])
-
-        # 0.40*((4.075-1)/4) + 0.25*0.75 + 0.10*0.38, bertscore contributing 0
-        assert result.overall_quality_score == pytest.approx(0.533, abs=0.001)
-        assert result.alert_level == AlertLevel.WARN
-
-    async def test_evaluate_batch_criticals_when_half_the_weight_is_unmeasured(
-        self,
-        summary_evaluator: SummaryEvaluator,
-        mock_db: AsyncMock,
-        mock_bertscore: MagicMock,
-        mock_faithfulness_evaluator: MagicMock,
-    ) -> None:
-        """Meta-test: losing 50 % of the weighted axes must trip CRITICAL.
-
-        Under the survivors-only normalization the same batch scored 0.691 —
-        within a rounding error of the healthy 0.708 — and reported OK.
-        """
-        mock_db.fetch_outputs.return_value = [SAMPLE_OUTPUT]
-        mock_db.fetch_job_articles.return_value = [SAMPLE_ARTICLE]
-        mock_bertscore.evaluate_batch.side_effect = RuntimeError("model not loaded")
         mock_faithfulness_evaluator.detect_batch.side_effect = RuntimeError("NLI down")
 
         result = await summary_evaluator.evaluate_batch([uuid4()])
 
+        # 0.40*((4.075-1)/4) + 0.10*0.38, faithfulness contributing 0
         assert result.overall_quality_score == pytest.approx(0.3455, abs=0.001)
+        assert result.alert_level == AlertLevel.WARN
+
+    async def test_evaluate_batch_criticals_when_two_axes_are_unmeasured(
+        self,
+        summary_evaluator: SummaryEvaluator,
+        mock_db: AsyncMock,
+        mock_rouge: MagicMock,
+        mock_faithfulness_evaluator: MagicMock,
+    ) -> None:
+        """Meta-test: losing two of the three weighted axes must trip CRITICAL.
+
+        Under the survivors-only normalization the same batch would score
+        0.769 — above the healthy 0.533 — and report OK.
+        """
+        mock_db.fetch_outputs.return_value = [SAMPLE_OUTPUT]
+        mock_db.fetch_job_articles.return_value = [SAMPLE_ARTICLE]
+        mock_rouge.compute_batch.side_effect = RuntimeError("ROUGE down")
+        mock_faithfulness_evaluator.detect_batch.side_effect = RuntimeError("NLI down")
+
+        result = await summary_evaluator.evaluate_batch([uuid4()])
+
+        assert result.overall_quality_score == pytest.approx(0.3075, abs=0.001)
         assert result.alert_level == AlertLevel.CRITICAL
 
     def test_calculate_composite_score_keeps_missing_weight_in_denominator(
@@ -212,20 +250,19 @@ class TestSummaryEvaluator:
         """An unmeasured axis contributes nothing and is still paid for.
 
         Same metrics as test_calculate_composite_score minus the G-Eval axis:
-        0.25*0.7 + 0.25*0.8 + 0.10*0.4 = 0.415, not 0.415/0.60 = 0.692.
+        0.25*0.8 + 0.10*0.4 = 0.24, not 0.24/0.35 = 0.686.
         """
         metrics = SummaryMetrics(
             geval_overall=4.0,
-            bertscore_f1=0.7,
             faithfulness_score=0.8,
             rouge_l_f1=0.4,
         )
 
         score = summary_evaluator._calculate_composite_score(
-            metrics, frozenset({"bertscore", "faithfulness", "rouge"})
+            metrics, frozenset({"faithfulness", "rouge"})
         )
 
-        assert score == pytest.approx(0.415, abs=0.001)
+        assert score == pytest.approx(0.24, abs=0.001)
 
     async def test_evaluate_batch_alerts_when_geval_returns_all_zeros(
         self,

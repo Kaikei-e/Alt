@@ -78,12 +78,6 @@ def _build_mock_summary_eval(
         "rouge_2_f1": 0.22,
         "rouge_l_f1": 0.38,
     }
-    mock_bertscore = MagicMock()
-    mock_bertscore.evaluate_batch.return_value = {
-        "mean_precision": 0.72,
-        "mean_recall": 0.68,
-        "mean_f1": 0.70,
-    }
     mock_faith = MagicMock()
     fr = MagicMock()
     fr.faithfulness_score = 0.75
@@ -97,7 +91,6 @@ def _build_mock_summary_eval(
         thresholds,
         weights,
         rouge=mock_rouge,
-        bertscore=mock_bertscore,
         faithfulness=mock_faith,
     )
 
@@ -198,6 +191,17 @@ class TestFullEvaluationFlow:
         )
         missing = [k for k in expected_axes if k not in data]
         assert not missing, f"summary_metrics missing expected axes: {missing}"
+
+    def test_removed_bertscore_is_neither_returned_nor_stored(
+        self, integration_client: TestClient, integration_app: FastAPI
+    ) -> None:
+        resp = integration_client.post("/api/v1/evaluations/run", json={"window_days": 7})
+
+        assert resp.status_code == HTTPStatus.OK
+        stored = integration_app.state.db.save_evaluation_run.await_args.kwargs["metrics"]
+        for summary in (resp.json()["summary_metrics"], stored["summary"]):
+            assert "overall_quality_score" in summary
+            assert not [key for key in summary if key.startswith("bertscore")]
 
     def test_run_evaluation_includes_5_new_axes_in_summary_metrics(
         self, integration_client: TestClient
