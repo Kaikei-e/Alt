@@ -854,4 +854,432 @@ describe("SwipeFeedScreen", () => {
 			expect(readTodayQueue.pendingNotice).toContain("Unspecified Card"),
 		);
 	});
+
+	it("stops retrying loadMore automatically after a background load fails with fewer than 5 cards left", async () => {
+		const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+		let firstFailureAt: number | null = null;
+		let totalCalls = 0;
+		let callsInOneSecondAfterFirstFailure = 0;
+		let stopped = false;
+		let resolveWindow!: () => void;
+		const windowDone = new Promise<void>((resolve) => {
+			resolveWindow = resolve;
+		});
+
+		getFeedsWithCursorClientMock.mockImplementation(() => {
+			const now = performance.now();
+			if (stopped) {
+				return new Promise(() => {});
+			}
+			if (firstFailureAt !== null && now - firstFailureAt >= 1000) {
+				stopped = true;
+				resolveWindow();
+				return new Promise(() => {});
+			}
+			totalCalls++;
+			if (firstFailureAt === null) {
+				firstFailureAt = now;
+			} else {
+				callsInOneSecondAfterFirstFailure++;
+			}
+			return Promise.reject(new Error("Background page load failed"));
+		});
+
+		try {
+			const { unmount } = await render(SwipeFeedScreen, {
+				props: {
+					initialFeeds: [makeFeed()],
+					initialNextCursor: "cursor-1",
+					mode: "visual-preview",
+				},
+			});
+
+			const timer = setTimeout(() => {
+				if (!stopped) {
+					stopped = true;
+					resolveWindow();
+				}
+			}, 1050);
+
+			await windowDone;
+			clearTimeout(timer);
+
+			const elapsedMs =
+				firstFailureAt !== null
+					? Math.round(performance.now() - firstFailureAt)
+					: 0;
+			const warnCount = warnSpy.mock.calls.filter((args) =>
+				String(args[0] ?? "").includes("Error loading feeds:"),
+			).length;
+
+			await unmount();
+
+			expect(
+				callsInOneSecondAfterFirstFailure,
+				`Expected 0 immediate retries within ~1s after the first background load failure, got ${callsInOneSecondAfterFirstFailure} retries (${totalCalls} total calls in ${elapsedMs}ms, ${warnCount} warn logs)`,
+			).toBe(0);
+		} finally {
+			stopped = true;
+			warnSpy.mockRestore();
+		}
+	});
+
+	it("calls getFeedsWithCursorClient only once when a background load succeeds and supplies enough cards", async () => {
+		const extraFeeds = Array.from({ length: 5 }, (_, i) =>
+			makeFeed({
+				id: `feed-extra-${i}`,
+				articleId: `art-extra-${i}`,
+				title: `Extra Card ${i}`,
+				link: `https://example.com/extra-${i}`,
+				normalizedUrl: `https://example.com/extra-${i}`,
+			}),
+		);
+		getFeedsWithCursorClientMock.mockResolvedValue({
+			data: extraFeeds,
+			next_cursor: "cursor-2",
+			has_more: true,
+		});
+
+		await render(SwipeFeedScreen, {
+			props: {
+				initialFeeds: [makeFeed()],
+				initialNextCursor: "cursor-1",
+				mode: "visual-preview",
+			},
+		});
+
+		await settle(500);
+		expect(getFeedsWithCursorClientMock).toHaveBeenCalledTimes(1);
+		expect(getFeedsWithCursorClientMock).toHaveBeenCalledWith(
+			"cursor-1",
+			20,
+			undefined,
+		);
+	});
+
+	it("shows Retry instead of No more feeds after passing the last loaded card following a background load failure", async () => {
+		const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+		getFeedsWithCursorClientMock.mockRejectedValueOnce(
+			new Error("Background page load failed"),
+		);
+
+		try {
+			await render(SwipeFeedScreen, {
+				props: {
+					initialFeeds: [makeFeed({ title: "Only Loaded Card" })],
+					initialNextCursor: "cursor-1",
+					mode: "visual-preview",
+				},
+			});
+
+			await vi.waitFor(() =>
+				expect(getFeedsWithCursorClientMock).toHaveBeenCalledTimes(1),
+			);
+			await settle(150);
+
+			await page.getByTestId("swipe-pass-button").click();
+
+			await expect.element(page.getByText("Error loading feeds")).toBeVisible();
+			const retryBtn = page.getByRole("button", { name: "Retry" });
+			await expect.element(retryBtn).toBeVisible();
+
+			getFeedsWithCursorClientMock.mockResolvedValueOnce({
+				data: [
+					makeFeed({
+						id: "feed-recovered",
+						articleId: "art-recovered",
+						title: "Recovered Card",
+						link: "https://example.com/recovered",
+						normalizedUrl: "https://example.com/recovered",
+					}),
+				],
+				next_cursor: null,
+				has_more: false,
+			});
+
+			await retryBtn.click();
+			await expect
+				.element(page.getByRole("heading", { name: "Recovered Card" }))
+				.toBeVisible();
+		} finally {
+			warnSpy.mockRestore();
+		}
+	});
+
+	it("sends a filtered request and ignores the stale unfiltered response when excluding a source during an in-flight load", async () => {
+		listSubscriptionsClientMock.mockResolvedValue([
+			{
+				id: "source-blocked",
+				url: "https://blocked.example/feed.xml",
+				title: "Blocked Example",
+				isSubscribed: true,
+				createdAt: "2026-01-01T00:00:00Z",
+			},
+		]);
+
+		let resolveInitialLoad!: (value: {
+			data: RenderFeed[];
+			next_cursor: string | null;
+			has_more: boolean;
+		}) => void;
+		getFeedsWithCursorClientMock.mockImplementationOnce(
+			() =>
+				new Promise((resolve) => {
+					resolveInitialLoad = resolve;
+				}),
+		);
+		getFeedsWithCursorClientMock.mockResolvedValue({
+			data: [
+				makeFeed({
+					id: "filtered-1",
+					articleId: "art-filtered-1",
+					title: "Filtered Allowed Card",
+					link: "https://allowed.example/post-1",
+					normalizedUrl: "https://allowed.example/post-1",
+				}),
+			],
+			next_cursor: null,
+			has_more: false,
+		});
+
+		await render(SwipeFeedScreen, {
+			props: {
+				initialFeeds: [],
+				initialNextCursor: null,
+				mode: "visual-preview",
+			},
+		});
+
+		await vi.waitFor(() =>
+			expect(getFeedsWithCursorClientMock).toHaveBeenCalledTimes(1),
+		);
+		expect(getFeedsWithCursorClientMock).toHaveBeenCalledWith(
+			undefined,
+			20,
+			undefined,
+		);
+
+		// Open Filter & Sort sheet and exclude blocked.example while the initial request is still in flight
+		await page.getByTestId("swipe-filter-trigger").click();
+		const sourceOption = page.getByTestId("exclude-source-item");
+		await expect.element(sourceOption).toBeVisible();
+		await sourceOption.click();
+		await settle(100);
+
+		const filteredCallsBeforeResolve =
+			getFeedsWithCursorClientMock.mock.calls.filter(
+				(call) => Array.isArray(call[2]) && call[2].includes("source-blocked"),
+			).length;
+
+		// Now resolve the old in-flight unfiltered response
+		resolveInitialLoad({
+			data: [
+				makeFeed({
+					id: "stale-1",
+					articleId: "art-stale-1",
+					title: "Stale Unfiltered Card",
+					link: "https://blocked.example/post-1",
+					normalizedUrl: "https://blocked.example/post-1",
+				}),
+			],
+			next_cursor: null,
+			has_more: false,
+		});
+		await settle(250);
+
+		const filteredCallsAfterResolve =
+			getFeedsWithCursorClientMock.mock.calls.filter(
+				(call) => Array.isArray(call[2]) && call[2].includes("source-blocked"),
+			).length;
+		const staleCardVisible =
+			document.body.textContent?.includes("Stale Unfiltered Card") ?? false;
+
+		expect(
+			{
+				filteredCallsBeforeResolve,
+				filteredCallsAfterResolve,
+				staleCardVisible,
+			},
+			`Expected excluding a source during an in-flight load to issue a filtered request and ignore the stale response. Calls: ${JSON.stringify(getFeedsWithCursorClientMock.mock.calls)}`,
+		).toEqual({
+			filteredCallsBeforeResolve: 1,
+			filteredCallsAfterResolve: 1,
+			staleCardVisible: false,
+		});
+	});
+
+	it("sends a filtered request and renders the filtered deck when excluding a source while idle", async () => {
+		listSubscriptionsClientMock.mockResolvedValue([
+			{
+				id: "source-blocked",
+				url: "https://blocked.example/feed.xml",
+				title: "Blocked Example",
+				isSubscribed: true,
+				createdAt: "2026-01-01T00:00:00Z",
+			},
+		]);
+		getFeedsWithCursorClientMock.mockResolvedValue({
+			data: [
+				makeFeed({
+					id: "filtered-1",
+					articleId: "art-filtered-1",
+					title: "Filtered Allowed Card",
+					link: "https://allowed.example/post-1",
+					normalizedUrl: "https://allowed.example/post-1",
+				}),
+			],
+			next_cursor: null,
+			has_more: false,
+		});
+
+		await render(SwipeFeedScreen, {
+			props: {
+				initialFeeds: [makeFeed({ title: "Initial Card" })],
+				initialNextCursor: null,
+				mode: "visual-preview",
+			},
+		});
+		await settle(150);
+
+		await page.getByTestId("swipe-filter-trigger").click();
+		const sourceOption = page.getByTestId("exclude-source-item");
+		await expect.element(sourceOption).toBeVisible();
+		await sourceOption.click();
+
+		await vi.waitFor(() =>
+			expect(getFeedsWithCursorClientMock).toHaveBeenCalledWith(undefined, 20, [
+				"source-blocked",
+			]),
+		);
+		await expect
+			.element(page.getByRole("heading", { name: "Filtered Allowed Card" }))
+			.toBeVisible();
+	});
+
+	it("shows a notice and reverts the read count when marking an article read fails on the server", async () => {
+		const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+		updateFeedReadStatusClientMock.mockRejectedValueOnce(
+			new Error("HTTP 500 mark read failed"),
+		);
+
+		try {
+			await render(SwipeFeedScreen, {
+				props: {
+					initialFeeds: [
+						makeFeed({
+							id: "feed-1",
+							articleId: "art-1",
+							title: "Card One",
+							link: "https://example.com/dispatch-1",
+							normalizedUrl: "https://example.com/dispatch-1",
+						}),
+						makeFeed({
+							id: "feed-2",
+							articleId: "art-2",
+							title: "Card Two",
+							link: "https://example.com/dispatch-2",
+							normalizedUrl: "https://example.com/dispatch-2",
+						}),
+						makeFeed({
+							id: "feed-3",
+							articleId: "art-3",
+							title: "Card Three",
+							link: "https://example.com/dispatch-3",
+							normalizedUrl: "https://example.com/dispatch-3",
+						}),
+					],
+					initialNextCursor: null,
+					mode: "visual-preview",
+				},
+			});
+			await settle(150);
+
+			// Pass Card One (buffered as pending; readCount -> 1)
+			await page.getByTestId("swipe-pass-button").click();
+			await expect
+				.element(page.getByTestId("dispatch-counter"))
+				.toHaveTextContent("№ 1");
+			expect(updateFeedReadStatusClientMock).not.toHaveBeenCalled();
+
+			// Pass Card Two (flushes Card One -> server rejects; readCount -> 2 before failure)
+			await page.getByTestId("swipe-pass-button").click();
+			await vi.waitFor(() =>
+				expect(updateFeedReadStatusClientMock).toHaveBeenCalledWith(
+					"https://example.com/dispatch-1",
+				),
+			);
+			await settle(200);
+
+			const noticeEl = document.querySelector('[data-testid="swipe-notice"]');
+			const readCountText =
+				page.getByTestId("dispatch-counter").element().textContent?.trim() ??
+				"";
+
+			expect(
+				{
+					hasNotice: noticeEl !== null,
+					noticeText: noticeEl?.textContent?.trim() ?? null,
+					readCountText,
+				},
+				`Expected a failure notice and readCount reverted from "№ 2" to "№ 1" after mark-as-read failed. console.warn calls: ${JSON.stringify(warnSpy.mock.calls.map((c) => c.map(String)))}`,
+			).toEqual({
+				hasNotice: true,
+				noticeText: expect.any(String),
+				readCountText: "№ 1",
+			});
+		} finally {
+			warnSpy.mockRestore();
+		}
+	});
+
+	it("keeps the incremented read count and shows no notice when marking an article read succeeds", async () => {
+		updateFeedReadStatusClientMock.mockResolvedValue(undefined);
+
+		await render(SwipeFeedScreen, {
+			props: {
+				initialFeeds: [
+					makeFeed({
+						id: "feed-1",
+						articleId: "art-1",
+						title: "Card One",
+						link: "https://example.com/dispatch-1",
+						normalizedUrl: "https://example.com/dispatch-1",
+					}),
+					makeFeed({
+						id: "feed-2",
+						articleId: "art-2",
+						title: "Card Two",
+						link: "https://example.com/dispatch-2",
+						normalizedUrl: "https://example.com/dispatch-2",
+					}),
+					makeFeed({
+						id: "feed-3",
+						articleId: "art-3",
+						title: "Card Three",
+						link: "https://example.com/dispatch-3",
+						normalizedUrl: "https://example.com/dispatch-3",
+					}),
+				],
+				initialNextCursor: null,
+				mode: "visual-preview",
+			},
+		});
+		await settle(150);
+
+		await page.getByTestId("swipe-pass-button").click();
+		await page.getByTestId("swipe-pass-button").click();
+		await vi.waitFor(() =>
+			expect(updateFeedReadStatusClientMock).toHaveBeenCalledWith(
+				"https://example.com/dispatch-1",
+			),
+		);
+		await settle(150);
+
+		await expect
+			.element(page.getByTestId("dispatch-counter"))
+			.toHaveTextContent("№ 2");
+		await expect
+			.element(page.getByTestId("swipe-notice"))
+			.not.toBeInTheDocument();
+	});
 });
