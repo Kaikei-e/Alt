@@ -138,7 +138,15 @@ func (g *StatsGateway) TodayUnreadArticlesCount(ctx context.Context, since time.
 	if err != nil {
 		return 0, err
 	}
+	return g.todayUnreadArticlesCount(ctx, userID, since)
+}
 
+// TodayUnreadArticlesCountForUser serves callers with nobody signed in, such as scheduled jobs.
+func (g *StatsGateway) TodayUnreadArticlesCountForUser(ctx context.Context, userID uuid.UUID, since time.Time) (int, error) {
+	return g.todayUnreadArticlesCount(ctx, userID.String(), since)
+}
+
+func (g *StatsGateway) todayUnreadArticlesCount(ctx context.Context, userID string, since time.Time) (int, error) {
 	resp, err := g.client.GetTodayUnreadArticlesCount(ctx, connect.NewRequest(&datahubv1.GetTodayUnreadArticlesCountRequest{
 		UserId: userID,
 		Since:  timeToProto(since),

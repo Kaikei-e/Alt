@@ -611,8 +611,6 @@ func TestHarvesterEnqueueTodayEntranceNotificationContract(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// The entrance job runs with nobody signed in, so the user travels as an
-// argument instead of being read from the context as the dashboard's call does.
 func TestHarvesterCountTodayUnreadContract(t *testing.T) {
 	mockProvider := newDataHubPact(t, consumerHarvester)
 

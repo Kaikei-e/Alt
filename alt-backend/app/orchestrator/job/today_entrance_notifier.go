@@ -11,6 +11,9 @@ import (
 	"alt/domain"
 
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
 )
 
 const (
@@ -25,9 +28,7 @@ const (
 	// todayEntranceTriggerHourUTC is the UTC hour the digest is worth sending
 	// in.
 	//
-	// The digest is keyed on a UTC calendar day — today_digest_view is
-	// (user_id, digest_date) with digest_date derived from occurred_at, and
-	// CountNeedToKnowItems windows on published_at >= start-of-day UTC — so
+	// The dedupe key names a UTC calendar day and the count begins with it, so
 	// the hour has to be a UTC hour. 00:00 UTC would count a day that has just
 	// begun and report ~0 items; 23:00 UTC counts a nearly complete day, and
 	// lands at 08:00 in the operator's timezone. There is no per-user timezone
@@ -47,11 +48,14 @@ const (
 )
 
 // digestAudienceReader is knowledge-sovereign's half: who has a Knowledge Home
-// at all, and how much landed in each one today. Both procedures already exist
-// on KnowledgeSovereignService; satisfied by *sovereign_client.Client.
+// at all. Satisfied by *sovereign_client.Client.
 type digestAudienceReader interface {
 	ListDistinctUserIDs(ctx context.Context) ([]uuid.UUID, error)
-	CountNeedToKnowItems(ctx context.Context, userID uuid.UUID, date time.Time) (int, error)
+}
+
+// unreadFeedCounter must not count Knowledge Home rows: they appear only once the reader opens an article.
+type unreadFeedCounter interface {
+	TodayUnreadArticlesCountForUser(ctx context.Context, userID uuid.UUID, since time.Time) (int, error)
 }
 
 // notificationEnqueuer is alt-data-hub's half. Satisfied by
@@ -73,7 +77,10 @@ type todayEntrancePayload struct {
 
 type todayEntranceNotifier struct {
 	digests       digestAudienceReader
+	unread        unreadFeedCounter
 	notifications notificationEnqueuer
+	// users feeds TodayEntranceNeverNotifies: a pass that notifies nobody is not an error.
+	users metric.Int64Counter
 	// clock is injected so the hour gate is testable without waiting for
 	// 23:00. Production reads the wall clock.
 	clock func() time.Time
@@ -82,30 +89,44 @@ type todayEntranceNotifier struct {
 // TodayEntranceNotificationJob returns the scheduler function that sends each
 // user one "today's entrance is ready" trigger a day.
 //
-// Both dependencies are wired unconditionally at cmd/harvester's composition
-// root — there is no feature flag that legitimately leaves either nil — so a
+// Every dependency is wired unconditionally at cmd/harvester's root, so a
 // nil one can only be a DI wiring bug and must stop the process rather than
 // tick a silent no-op every ten minutes (CLAUDE.md rule 8).
-func TodayEntranceNotificationJob(digests digestAudienceReader, notifications notificationEnqueuer) func(ctx context.Context) error {
-	return todayEntranceNotificationJob(digests, notifications, time.Now)
+func TodayEntranceNotificationJob(digests digestAudienceReader, unread unreadFeedCounter, notifications notificationEnqueuer) func(ctx context.Context) error {
+	return todayEntranceNotificationJob(digests, unread, notifications, time.Now)
 }
 
 func todayEntranceNotificationJob(
 	digests digestAudienceReader,
+	unread unreadFeedCounter,
 	notifications notificationEnqueuer,
 	clock func() time.Time,
 ) func(ctx context.Context) error {
 	switch {
 	case digests == nil:
 		panic("today-entrance-notifier: digest audience reader is nil — the daily entrance notification would never be sent while the job logged a successful pass every ten minutes (see .claude/rules/di-wiring.md)")
+	case unread == nil:
+		panic("today-entrance-notifier: unread feed counter is nil — nobody's day could be counted (see .claude/rules/di-wiring.md)")
 	case notifications == nil:
 		panic("today-entrance-notifier: notification enqueuer is nil — every computed digest would be discarded instead of delivered (see .claude/rules/di-wiring.md)")
 	case clock == nil:
 		panic("today-entrance-notifier: clock is nil — the trigger hour could never be evaluated (see .claude/rules/di-wiring.md)")
 	}
 
-	n := &todayEntranceNotifier{digests: digests, notifications: notifications, clock: clock}
+	users, err := otel.Meter("alt-harvester.today-entrance-notifier").Int64Counter("alt_harvester_today_entrance_users_total",
+		metric.WithDescription("Users considered for the daily entrance notification, labeled by outcome: notified, skipped_empty or failed"))
+	if err != nil {
+		panic("today-entrance-notifier: cannot create the outcome counter: " + err.Error())
+	}
+
+	n := &todayEntranceNotifier{digests: digests, unread: unread, notifications: notifications, users: users, clock: clock}
 	return n.run
+}
+
+func (n *todayEntranceNotifier) recordOutcomes(ctx context.Context, notified, skipped, failed int) {
+	for outcome, users := range map[string]int{"notified": notified, "skipped_empty": skipped, "failed": failed} {
+		n.users.Add(ctx, int64(users), metric.WithAttributes(attribute.String("outcome", outcome)))
+	}
 }
 
 // Checks whether the given timestamp falls inside the target UTC hour.
@@ -148,11 +169,15 @@ func buildTodayEntranceEnqueue(userID uuid.UUID, count int, now time.Time, ttl t
 func (n *todayEntranceNotifier) run(ctx context.Context) error {
 	now := n.clock().UTC()
 	if !isTodayEntranceTriggerHour(now, todayEntranceTriggerHourUTC) {
+		// increase() misses a series' first sample, so every outcome starts at zero.
+		n.recordOutcomes(ctx, 0, 0, 0)
 		return nil
 	}
+	startOfDay := now.Truncate(24 * time.Hour)
 
 	users, err := n.digests.ListDistinctUserIDs(ctx)
 	if err != nil {
+		n.recordOutcomes(ctx, 0, 0, 1)
 		return fmt.Errorf("list digest audience: %w", err)
 	}
 
@@ -163,11 +188,11 @@ func (n *todayEntranceNotifier) run(ctx context.Context) error {
 		delivered int
 	)
 	for _, userID := range users {
-		count, err := n.digests.CountNeedToKnowItems(ctx, userID, now)
+		count, err := n.unread.TodayUnreadArticlesCountForUser(ctx, userID, startOfDay)
 		if err != nil {
 			// One user's failure must not cost every later user their
 			// notification — this is the only one they get today.
-			failures = append(failures, fmt.Errorf("count digest items for %s: %w", userID, err))
+			failures = append(failures, fmt.Errorf("count unread feeds for %s: %w", userID, err))
 			continue
 		}
 		if count == 0 {
@@ -186,6 +211,7 @@ func (n *todayEntranceNotifier) run(ctx context.Context) error {
 		delivered += devices
 	}
 
+	n.recordOutcomes(ctx, notified, skipped, len(failures))
 	slog.InfoContext(ctx, "today-entrance-notifier: completed",
 		"digest_date", now.Format(time.DateOnly),
 		"audience", len(users),

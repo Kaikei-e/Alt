@@ -466,12 +466,11 @@ tests:
             exp_annotations:
               summary: "nobody has had a morning notification for three days"
               description: |
-                The job had users to notify on each of the last three mornings and
-                notified none of them. It logs that as a clean pass, so nothing else
-                reports it.
+                The job ran on each of the last three mornings and notified nobody.
+                Finding nothing to say is a clean pass in its log, so nothing else reports it.
                 1. sum by (outcome) (increase(alt_harvester_today_entrance_users_total[3d]))
                    skipped_empty: the unread count came back zero.
-                   failed: the count or the enqueue was refused.
+                   failed: reading the users, the count or the enqueue was refused.
                 2. docker compose -f compose/compose.yaml -p alt logs alt-harvester alt-data-hub
                 3. If skipped_empty, check that hourly-feed-collector is still storing feeds rows.
 
@@ -494,12 +493,11 @@ tests:
             exp_annotations:
               summary: "nobody has had a morning notification for three days"
               description: |
-                The job had users to notify on each of the last three mornings and
-                notified none of them. It logs that as a clean pass, so nothing else
-                reports it.
+                The job ran on each of the last three mornings and notified nobody.
+                Finding nothing to say is a clean pass in its log, so nothing else reports it.
                 1. sum by (outcome) (increase(alt_harvester_today_entrance_users_total[3d]))
                    skipped_empty: the unread count came back zero.
-                   failed: the count or the enqueue was refused.
+                   failed: reading the users, the count or the enqueue was refused.
                 2. docker compose -f compose/compose.yaml -p alt logs alt-harvester alt-data-hub
                 3. If skipped_empty, check that hourly-feed-collector is still storing feeds rows.
 

@@ -40,6 +40,7 @@
 #                                                 (relay_notifications_uc.py); it has
 #                                                 no /metrics endpoint, so nothing
 #                                                 below can see its relay.
+#   alt_harvester_today_entrance_users_total      alt-backend/app/orchestrator/job/today_entrance_notifier.go
 #
 # A counter that has never been incremented is absent rather than zero. Rules
 # that only ever compare it upward (PushVapidRejected, PushDeliveryDeadLetters)
@@ -318,3 +319,30 @@ groups:
           stack: push
         annotations:
           summary: "active push subscriptions fell by more than 20% in 24h"
+
+      # The morning notification's own silence. The job runs in the 23:00 UTC
+      # hour, and a pass that finds nothing for anybody is a clean pass, so
+      # nothing showed that its count could only ever be zero.
+      #
+      # The `offset` half asks for a user to notify three mornings ago. That
+      # keeps the rule quiet when there is nobody to notify, and until it has
+      # watched three mornings.
+      - alert: TodayEntranceNeverNotifies
+        expr: |
+          sum(increase(alt_harvester_today_entrance_users_total[1d] offset 2d)) > 0
+          and
+          sum(increase(alt_harvester_today_entrance_users_total{outcome="notified"}[3d])) == 0
+        for: 1h
+        labels:
+          severity: warning
+          stack: push
+        annotations:
+          summary: "nobody has had a morning notification for three days"
+          description: |
+            The job ran on each of the last three mornings and notified nobody.
+            Finding nothing to say is a clean pass in its log, so nothing else reports it.
+            1. sum by (outcome) (increase(alt_harvester_today_entrance_users_total[3d]))
+               skipped_empty: the unread count came back zero.
+               failed: reading the users, the count or the enqueue was refused.
+            2. docker compose -f compose/compose.yaml -p alt logs alt-harvester alt-data-hub
+            3. If skipped_empty, check that hourly-feed-collector is still storing feeds rows.

@@ -90,6 +90,7 @@ type HarvesterComponents struct {
 	// through alt-data-hub like every other write from this process; the
 	// harvester never sends a push itself, which is cmd/notifier's job.
 	PushDeliveryGateway *datahub_gateway.PushDeliveryGateway
+	StatsGateway        *datahub_gateway.StatsGateway
 }
 
 // NewHarvesterComponents is cmd/harvester's composition root.
@@ -123,6 +124,7 @@ func NewHarvesterComponents(cfg *config.Config) *HarvesterComponents {
 	outboxGw := datahub_gateway.NewOutboxGateway(dataHubClient)
 	ogImageGw := datahub_gateway.NewOgImageGateway(dataHubClient)
 	imageProxyCacheGw := datahub_gateway.NewImageProxyCacheGateway(dataHubClient)
+	statsGw := datahub_gateway.NewStatsGateway(dataHubClient)
 	pushDeliveryGw := datahub_gateway.NewPushDeliveryGateway(dataHubClient)
 	scrapingDomainGw := datahub_gateway.NewScrapingDomainGateway(dataHubClient)
 	feedLinkGw := datahub_gateway.NewFeedLinkGateway(dataHubClient)
@@ -205,6 +207,7 @@ func NewHarvesterComponents(cfg *config.Config) *HarvesterComponents {
 		RagIntegration:         ragAdapter,
 		SovereignClient:        sovereignCli,
 		PushDeliveryGateway:    pushDeliveryGw,
+		StatsGateway:           statsGw,
 	}
 }
 

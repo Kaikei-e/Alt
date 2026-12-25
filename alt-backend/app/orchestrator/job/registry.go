@@ -72,7 +72,7 @@ func RegisterHarvesterJobs(scheduler *JobScheduler, container *di.HarvesterCompo
 // collapse provider-side on the dedupe key, which is where correctness comes
 // from here rather than from the schedule.
 //
-// Both dependencies are unconditional (NewHarvesterComponents constructs each
+// Every dependency is unconditional (NewHarvesterComponents constructs each
 // or panics), so this is registered unconditionally and says so once at
 // startup: there is no configuration under which the daily notification is
 // meant to be absent, and silence would be indistinguishable from a wiring
@@ -88,7 +88,7 @@ func registerTodayEntranceNotifier(scheduler *JobScheduler, container *di.Harves
 		Name:     "today-entrance-notifier",
 		Interval: todayEntranceTickInterval,
 		Timeout:  10 * time.Minute,
-		Fn:       TodayEntranceNotificationJob(container.SovereignClient, container.PushDeliveryGateway),
+		Fn:       TodayEntranceNotificationJob(container.SovereignClient, container.StatsGateway, container.PushDeliveryGateway),
 	})
 }
 

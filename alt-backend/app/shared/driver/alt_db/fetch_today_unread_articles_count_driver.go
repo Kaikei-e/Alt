@@ -10,7 +10,7 @@ import (
 )
 
 // FetchTodayUnreadArticlesCountForUser counts feeds created since `since` that
-// the user has not marked read (catalog §2.M W3-M5).
+// the user has not marked read (catalog §2.M W3-M5), as the unread list does.
 //
 // `since` is the caller's: "today" is a wall-clock question and this side has
 // no timezone for the reader.
@@ -25,6 +25,7 @@ func (r *ArticleRepository) FetchTodayUnreadArticlesCountForUser(ctx context.Con
 	query := `
         SELECT COUNT(*)
         FROM feeds f
+        INNER JOIN user_feed_subscriptions ufs ON ufs.feed_link_id = f.feed_link_id AND ufs.user_id = $2
         LEFT JOIN read_status rs ON rs.feed_id = f.id AND rs.user_id = $2
         WHERE f.created_at >= $1
         AND (rs.feed_id IS NULL OR rs.is_read = FALSE)

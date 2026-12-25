@@ -48,8 +48,7 @@ func (s feedShelf) marks(user, feed uuid.UUID, isRead bool) {
 	s.exec(`INSERT INTO read_status (feed_id, user_id, is_read) VALUES ($1, $2, $3)`, feed, user, isRead)
 }
 
-// The morning notification announces this number and the reader looks for the
-// articles in the unread list, so the two have to describe the same set.
+// The morning notification announces this number and the reader looks for it in the unread list.
 func TestFetchTodayUnreadArticlesCountForUserPG_CountsTheDaysUnreadList(t *testing.T) {
 	logger.InitLogger()
 	pool := pgtest.NewDB(t)

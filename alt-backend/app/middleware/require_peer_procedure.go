@@ -104,6 +104,7 @@ var defaultPeerProcedures = map[string]map[string]struct{}{
 		"GetImageProxyCache":            {},
 		"GetScrapingDomainByDomain":     {},
 		"GetScrapingDomainByID":         {},
+		"GetTodayUnreadArticlesCount":   {},
 		"ListFeedLinkDomains":           {},
 		"ListRSSFeedURLs":               {},
 		"ListScrapingDomains":           {},

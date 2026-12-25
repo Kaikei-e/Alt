@@ -19,9 +19,10 @@ import (
 
 type countCall struct {
 	userID uuid.UUID
-	date   time.Time
+	since  time.Time
 }
 
+// fakeDigestReader answers both reads: who the audience is, and each count.
 type fakeDigestReader struct {
 	users      []uuid.UUID
 	counts     map[uuid.UUID]int
@@ -36,16 +37,15 @@ func (f *fakeDigestReader) ListDistinctUserIDs(context.Context) ([]uuid.UUID, er
 	return f.users, f.listErr
 }
 
-func (f *fakeDigestReader) CountNeedToKnowItems(_ context.Context, userID uuid.UUID, date time.Time) (int, error) {
-	f.countCalls = append(f.countCalls, countCall{userID: userID, date: date})
+func (f *fakeDigestReader) TodayUnreadArticlesCountForUser(_ context.Context, userID uuid.UUID, since time.Time) (int, error) {
+	f.countCalls = append(f.countCalls, countCall{userID: userID, since: since})
 	if err, ok := f.countErrs[userID]; ok {
 		return 0, err
 	}
 	return f.counts[userID], nil
 }
 
-// fakeUnreadFeeds is what each user's subscriptions brought in and they have
-// not read, by arrival time.
+// fakeUnreadFeeds is when each user's still unread feeds arrived.
 type fakeUnreadFeeds map[uuid.UUID][]time.Time
 
 func (f fakeUnreadFeeds) TodayUnreadArticlesCountForUser(_ context.Context, userID uuid.UUID, since time.Time) (int, error) {
@@ -69,10 +69,8 @@ func (d deliveredOnce) Enqueue(_ context.Context, in domain.NotificationEnqueue)
 	return 1, 0, nil
 }
 
-// newEntranceJob wires the job the way the harvester does. No Knowledge Home
-// row carries pulse_need_to_know, because nothing emits it any more.
 func newEntranceJob(audience []uuid.UUID, unread fakeUnreadFeeds, pushes notificationEnqueuer, now time.Time) func(context.Context) error {
-	return todayEntranceNotificationJob(&fakeDigestReader{users: audience}, pushes, fixedClock(now))
+	return todayEntranceNotificationJob(&fakeDigestReader{users: audience}, unread, pushes, fixedClock(now))
 }
 
 type fakeNotificationEnqueuer struct {
@@ -141,7 +139,7 @@ func TestTodayEntranceNotificationJob_OnlyFiresInTheTriggerHourUTC(t *testing.T)
 			digests := &fakeDigestReader{users: []uuid.UUID{userID}, counts: map[uuid.UUID]int{userID: 7}}
 			pushes := &fakeNotificationEnqueuer{}
 
-			fn := todayEntranceNotificationJob(digests, pushes, fixedClock(tt.now))
+			fn := todayEntranceNotificationJob(digests, digests, pushes, fixedClock(tt.now))
 			if err := fn(context.Background()); err != nil {
 				t.Fatalf("job returned %v", err)
 			}
@@ -180,7 +178,7 @@ func TestTodayEntranceNotificationJob_EnqueuesOneTriggerPerUserWithItems(t *test
 	}
 	pushes := &fakeNotificationEnqueuer{}
 
-	fn := todayEntranceNotificationJob(digests, pushes, fixedClock(now))
+	fn := todayEntranceNotificationJob(digests, digests, pushes, fixedClock(now))
 	if err := fn(context.Background()); err != nil {
 		t.Fatalf("job returned %v", err)
 	}
@@ -231,23 +229,19 @@ func TestTodayEntranceNotificationJob_EnqueuesOneTriggerPerUserWithItems(t *test
 		t.Errorf("second dedupe key = %q, want %q", pushes.enqueued[1].DedupeKey, want)
 	}
 
-	// The count is windowed on the UTC calendar day the reading falls in, so
-	// the date handed to the counter has to be the UTC one.
+	// The count covers the UTC calendar day the dedupe key names.
 	if len(digests.countCalls) != 3 {
 		t.Fatalf("expected one count per user, got %d", len(digests.countCalls))
 	}
+	startOfDay := time.Date(2026, 8, 8, 0, 0, 0, 0, time.UTC)
 	for _, call := range digests.countCalls {
-		if call.date.Location() != time.UTC {
-			t.Errorf("count for %s asked about %v, which is not a UTC reading", call.userID, call.date)
-		}
-		if y, m, d := call.date.Date(); y != 2026 || m != time.August || d != 8 {
-			t.Errorf("count for %s asked about %v, want the 2026-08-08 UTC day", call.userID, call.date)
+		if !call.since.Equal(startOfDay) {
+			t.Errorf("count for %s starts at %v, want %v", call.userID, call.since, startOfDay)
 		}
 	}
 }
 
-// The regression this job shipped with: articles arrived every day, and the
-// job reported a clean pass and told nobody.
+// The job used to report a clean pass and tell nobody, whatever had arrived.
 func TestTodayEntranceNotificationJob_TellsTheReaderAboutTheDaysUnread(t *testing.T) {
 	reader := mustUUID(t, "3f2504e0-4f89-11d3-9a0c-0305e82c3301")
 	caughtUp := mustUUID(t, "1b4e28ba-2fa1-4d3b-a3f5-ccee1bf27e11")
@@ -269,32 +263,8 @@ func TestTodayEntranceNotificationJob_TellsTheReaderAboutTheDaysUnread(t *testin
 	assert.JSONEq(t, `{"kind":"today_entrance_ready","url":"/today","count":2}`, string(sent.Payload))
 }
 
-// A pass that notifies nobody is a clean pass, so only these counts tell a
-// quiet morning from a job that can never find anything. They start at zero
-// because increase() does not see a series' first sample.
 func TestTodayEntranceNotificationJob_CountsWhatBecameOfEachUser(t *testing.T) {
-	reader := sdkmetric.NewManualReader()
-	previous := otel.GetMeterProvider()
-	otel.SetMeterProvider(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)))
-	t.Cleanup(func() { otel.SetMeterProvider(previous) })
-
-	outcomes := func() map[string]int64 {
-		var rm metricdata.ResourceMetrics
-		require.NoError(t, reader.Collect(t.Context(), &rm))
-		got := map[string]int64{}
-		for _, scope := range rm.ScopeMetrics {
-			for _, m := range scope.Metrics {
-				if m.Name != "alt_harvester_today_entrance_users_total" {
-					continue
-				}
-				for _, point := range m.Data.(metricdata.Sum[int64]).DataPoints {
-					outcome, _ := point.Attributes.Value("outcome")
-					got[outcome.AsString()] += point.Value
-				}
-			}
-		}
-		return got
-	}
+	outcomes := watchOutcomes(t)
 
 	withNews := mustUUID(t, "3f2504e0-4f89-11d3-9a0c-0305e82c3301")
 	caughtUp := mustUUID(t, "1b4e28ba-2fa1-4d3b-a3f5-ccee1bf27e11")
@@ -313,6 +283,33 @@ func TestTodayEntranceNotificationJob_CountsWhatBecameOfEachUser(t *testing.T) {
 	assert.Equal(t, map[string]int64{"notified": 1, "skipped_empty": 2, "failed": 1}, outcomes())
 }
 
+// Only these counts tell a quiet morning from a job that can never find anything.
+func watchOutcomes(t *testing.T) func() map[string]int64 {
+	t.Helper()
+	reader := sdkmetric.NewManualReader()
+	previous := otel.GetMeterProvider()
+	otel.SetMeterProvider(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)))
+	t.Cleanup(func() { otel.SetMeterProvider(previous) })
+
+	return func() map[string]int64 {
+		var rm metricdata.ResourceMetrics
+		require.NoError(t, reader.Collect(t.Context(), &rm))
+		got := map[string]int64{}
+		for _, scope := range rm.ScopeMetrics {
+			for _, m := range scope.Metrics {
+				if m.Name != "alt_harvester_today_entrance_users_total" {
+					continue
+				}
+				for _, point := range m.Data.(metricdata.Sum[int64]).DataPoints {
+					outcome, _ := point.Attributes.Value("outcome")
+					got[outcome.AsString()] += point.Value
+				}
+			}
+		}
+		return got
+	}
+}
+
 // Correctness against repeats comes from the dedupe key, not from the
 // schedule: the job ticks every ten minutes, so it fires several times inside
 // the trigger hour and every one of those must land on the same key.
@@ -326,7 +323,7 @@ func TestTodayEntranceNotificationJob_RepeatsInsideTheHourReuseTheDedupeKey(t *t
 		time.Date(2026, 8, 8, 23, 10, 0, 0, time.UTC),
 		time.Date(2026, 8, 8, 23, 50, 0, 0, time.UTC),
 	} {
-		fn := todayEntranceNotificationJob(digests, pushes, fixedClock(now))
+		fn := todayEntranceNotificationJob(digests, digests, pushes, fixedClock(now))
 		if err := fn(context.Background()); err != nil {
 			t.Fatalf("job returned %v", err)
 		}
@@ -356,7 +353,7 @@ func TestTodayEntranceNotificationJob_ContinuesPastOneUserAndReportsTheFailure(t
 	}
 	pushes := &fakeNotificationEnqueuer{}
 
-	fn := todayEntranceNotificationJob(digests, pushes, fixedClock(time.Date(2026, 8, 8, 23, 0, 0, 0, time.UTC)))
+	fn := todayEntranceNotificationJob(digests, digests, pushes, fixedClock(time.Date(2026, 8, 8, 23, 0, 0, 0, time.UTC)))
 	err := fn(context.Background())
 
 	if err == nil {
@@ -371,29 +368,34 @@ func TestTodayEntranceNotificationJob_ContinuesPastOneUserAndReportsTheFailure(t
 }
 
 func TestTodayEntranceNotificationJob_AudienceReadFailureIsReported(t *testing.T) {
+	outcomes := watchOutcomes(t)
 	digests := &fakeDigestReader{listErr: errors.New("sovereign unreachable")}
 	pushes := &fakeNotificationEnqueuer{}
 
-	fn := todayEntranceNotificationJob(digests, pushes, fixedClock(time.Date(2026, 8, 8, 23, 0, 0, 0, time.UTC)))
+	fn := todayEntranceNotificationJob(digests, digests, pushes, fixedClock(time.Date(2026, 8, 8, 23, 0, 0, 0, time.UTC)))
 	if err := fn(context.Background()); err == nil {
 		t.Fatal("a failed audience read must be reported")
 	}
 	if len(pushes.enqueued) != 0 {
 		t.Errorf("nothing may be enqueued when the audience is unknown, got %d", len(pushes.enqueued))
 	}
+	assert.Equal(t, map[string]int64{"notified": 0, "skipped_empty": 0, "failed": 1}, outcomes(),
+		"an audience nobody can read silences every user, so the alert has to see it")
 }
 
-// Both dependencies are wired unconditionally at the composition root, so a
+// Every dependency is wired unconditionally at the composition root, so a
 // nil one can only be a DI bug. It has to stop the process rather than tick a
 // silent no-op every ten minutes forever (CLAUDE.md rule 8).
 func TestTodayEntranceNotificationJob_NilDependenciesPanic(t *testing.T) {
 	tests := []struct {
 		name    string
 		digests digestAudienceReader
+		unread  unreadFeedCounter
 		pushes  notificationEnqueuer
 	}{
-		{name: "nil digest reader", pushes: &fakeNotificationEnqueuer{}},
-		{name: "nil enqueuer", digests: &fakeDigestReader{}},
+		{name: "nil digest reader", unread: fakeUnreadFeeds{}, pushes: &fakeNotificationEnqueuer{}},
+		{name: "nil unread counter", digests: &fakeDigestReader{}, pushes: &fakeNotificationEnqueuer{}},
+		{name: "nil enqueuer", digests: &fakeDigestReader{}, unread: fakeUnreadFeeds{}},
 	}
 
 	for _, tt := range tests {
@@ -403,7 +405,7 @@ func TestTodayEntranceNotificationJob_NilDependenciesPanic(t *testing.T) {
 					t.Fatal("expected a panic rather than a job that ticks and does nothing")
 				}
 			}()
-			TodayEntranceNotificationJob(tt.digests, tt.pushes)
+			TodayEntranceNotificationJob(tt.digests, tt.unread, tt.pushes)
 		})
 	}
 }
@@ -414,7 +416,7 @@ func TestTodayEntranceNotificationJob_DefaultsToTheWallClock(t *testing.T) {
 	digests := &fakeDigestReader{}
 	pushes := &fakeNotificationEnqueuer{}
 
-	fn := TodayEntranceNotificationJob(digests, pushes)
+	fn := TodayEntranceNotificationJob(digests, digests, pushes)
 	if err := fn(context.Background()); err != nil {
 		t.Fatalf("job returned %v", err)
 	}
