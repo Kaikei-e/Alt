@@ -128,7 +128,7 @@ func buildCleanSelfcheckRepo(t *testing.T) string {
 	writeTrack(t, repo, failureSkill, "# Failure Pattern Review\n\n## 経路表\n\n| 差分が触るもの | 読む型 |\n|---|---|\n| DI | FP-01 |\n| proto | FP-02 |\n")
 	writeTrack(t, repo, "scripts/lint/ast-grep/rules/go-no-raw-http-server.yml", "id: go-no-raw-http-server\nlanguage: go\n")
 	writeTrack(t, repo, "scripts/harness/corpus/C-01/meta.toml", "id = \"C-01\"\n")
-	writeTrack(t, repo, ruleLedgerRel, "---\nmax_judgment_rules: 1\n---\n\n# Rule Ledger\n\n| ID | 規則 | 強制手段 | 由来 |\n|---|---|---|---|\n| R-01 | Projectors use event time | `scripts/altharness/alt-harness guard-event-time` | ADR-000928 |\n| R-02 | Use canonical HTTP server | `ast-grep:go-no-raw-http-server` | C-01 |\n| R-03 | Follow TDD | 判断（プロセス規律） | AGENTS.md |\n")
+	writeTrack(t, repo, ruleLedgerRel, "---\ntrigger: model_decision\ndescription: Rule table\nmax_judgment_rules: 1\n---\n\n# Rule Ledger\n\n| ID | 規則 | 強制手段 | 由来 |\n|---|---|---|---|\n| R-01 | Projectors use event time | `scripts/altharness/alt-harness guard-event-time` | ADR-000928 |\n| R-02 | Use canonical HTTP server | `ast-grep:go-no-raw-http-server` | C-01 |\n| R-03 | Follow TDD | 判断（プロセス規律） | AGENTS.md |\n")
 	gitInDir(t, repo, "commit", "-m", "initial clean fixture")
 	return repo
 }
@@ -654,6 +654,45 @@ func TestSelfcheckH11RuleLedgerParallel(t *testing.T) {
 				if !strings.Contains(out, sub) {
 					t.Fatalf("missing %q in out=%s", sub, out)
 				}
+			}
+		})
+	}
+}
+
+func TestSelfcheckH12AgyRuleTriggerParallel(t *testing.T) {
+	t.Parallel()
+	const rel = ".agents/rules/sample.md"
+	cases := []struct {
+		name    string
+		content string
+		want    string
+	}{
+		{"no frontmatter", "# Sample\n", "has no frontmatter"},
+		{"unclosed frontmatter", "---\ntrigger: always_on\n# Sample\n", "has no frontmatter"},
+		{"no trigger", "---\nmax_judgment_rules: 1\n---\n# Sample\n", "has no `trigger`"},
+		{"trigger only in body", "---\nname: sample\n---\ntrigger: always_on\n", "has no `trigger`"},
+		{"unknown trigger", "---\ntrigger: always\n---\n# Sample\n", "unknown trigger `always`"},
+		{"model_decision without description", "---\ntrigger: model_decision\ndescription: \"\"\n---\n# Sample\n", "without a `description`"},
+		{"glob without globs", "---\ntrigger: glob\n---\n# Sample\n", "without a `globs`"},
+		{"always_on", "---\ntrigger: always_on\n---\n# Sample\n", ""},
+		{"quoted manual with CRLF", "---\r\ntrigger: \"manual\"\r\n---\r\n# Sample\r\n", ""},
+		{"model_decision with description", "---\ntrigger: model_decision\ndescription: When to load\n---\n# Sample\n", ""},
+		{"glob with globs", "---\ntrigger: glob\nglobs: \"**/*.go\"\n---\n# Sample\n", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			repo := buildCleanSelfcheckRepo(t)
+			writeTrack(t, repo, rel, tc.content)
+			rc, out, _ := runSC(repo)
+			if tc.want == "" {
+				if rc != 0 {
+					t.Fatalf("rc=%d out=%s", rc, out)
+				}
+				return
+			}
+			if rc != 1 || !strings.Contains(out, "H12 "+rel) || !strings.Contains(out, tc.want) {
+				t.Fatalf("rc=%d want H12 with %q, out=%s", rc, tc.want, out)
 			}
 		})
 	}
