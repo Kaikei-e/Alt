@@ -404,6 +404,52 @@ func TestImageFetchGateway_ProductionSSRFValidation(t *testing.T) {
 	}
 }
 
+// Image CDNs that render the article title into the URL cut long titles with "...".
+func TestImageFetchGateway_FetchImage_TitleEllipsisInPath(t *testing.T) {
+	const host = "https://93.184.216.34"
+
+	tests := []struct {
+		name    string
+		path    string
+		blocked bool
+	}{
+		{name: "title cut with an ellipsis", path: "/image/upload/l_text:font_55:Example%2520title...,x_90/og.png"},
+		{name: "ellipsis at the end of a segment", path: "/cards/Example%20title.../og.png"},
+		{name: "ellipsis right after an encoded slash in the title", path: "/image/upload/l_text:font_55:HTTP%252F...,x_90/og.png"},
+		{name: "same title without the ellipsis", path: "/image/upload/l_text:font_55:Example%2520title,x_90/og.png"},
+		{name: "parent segment next to an ellipsis", path: "/cards/Example%20title.../../og.png", blocked: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var requested []string
+			gateway := NewImageFetchGateway(&http.Client{Timeout: 10 * time.Second})
+			gateway.httpClient.Transport = roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+				requested = append(requested, req.URL.String())
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Body:       io.NopCloser(strings.NewReader("fake-image-data")),
+					Header:     http.Header{"Content-Type": {"image/png"}},
+				}, nil
+			})
+
+			imageURL, err := url.Parse(host + tt.path)
+			require.NoError(t, err)
+
+			got, err := gateway.FetchImage(context.Background(), imageURL, domain.NewImageFetchOptions())
+
+			if tt.blocked {
+				require.ErrorContains(t, err, "PATH_TRAVERSAL_BLOCKED")
+				assert.Empty(t, requested, "a blocked URL must not reach the image host")
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, "fake-image-data", string(got.Data))
+			assert.Equal(t, []string{host + tt.path}, requested)
+		})
+	}
+}
+
 // TestNewImageFetchGateway_RedirectDisabled tests that redirects are disabled
 func TestNewImageFetchGateway_RedirectDisabled(t *testing.T) {
 	client := &http.Client{Timeout: 10 * time.Second}
