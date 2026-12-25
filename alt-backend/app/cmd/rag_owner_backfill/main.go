@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -109,11 +110,11 @@ func loadDBPassword() (string, error) {
 	if passwordFile := strings.TrimSpace(os.Getenv("DB_PASSWORD_FILE")); passwordFile != "" {
 		data, err := os.ReadFile(filepath.Clean(passwordFile)) //#nosec G304,G703 -- path is operator-supplied via DB_PASSWORD_FILE env var
 		if err != nil {
-			return "", fmt.Errorf("read DB_PASSWORD_FILE %s: %w", passwordFile, err)
+			return "", fmt.Errorf("read DB_PASSWORD_FILE: %w", err)
 		}
 		password := strings.TrimSpace(string(data))
 		if password == "" {
-			return "", fmt.Errorf("DB_PASSWORD_FILE %s resolved to an empty password", passwordFile)
+			return "", errors.New("DB_PASSWORD_FILE resolved to an empty password")
 		}
 		return password, nil
 	}
