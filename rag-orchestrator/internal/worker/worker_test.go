@@ -1,6 +1,7 @@
 package worker
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"log/slog"
@@ -227,9 +228,10 @@ func TestProcessNextJob_QueuedCopyReplacesOnlyAnOlderText(t *testing.T) {
 	tests := map[string]struct {
 		savedAt string
 		want    string
+		logged  string
 	}{
-		"saved before the held text was indexed": {"2026-03-02T11:59:59.999999Z", held},
-		"saved after the held text was indexed":  {"2026-03-02T12:00:00.000001Z", "Body"},
+		"saved before the held text was indexed": {"2026-03-02T11:59:59.999999Z", held, "dropped"},
+		"saved after the held text was indexed":  {"2026-03-02T12:00:00.000001Z", "Body", "indexed"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -239,9 +241,12 @@ func TestProcessNextJob_QueuedCopyReplacesOnlyAnOlderText(t *testing.T) {
 			owner := uuid.MustParse(job.Payload["user_id"].(string))
 			index.Seed(owner, "Test", "https://example.com", held, domain.NewChunker().Version(), indexedAt)
 
-			w := NewJobWorker(&stubJobRepo{}, index.Usecase(nil, testLogger()), testLogger())
-			require.NoError(t, w.processBackfillArticle(t.Context(), job))
+			var log bytes.Buffer
+			repo := &stubJobRepo{jobs: []*domain.RagJob{job}}
+			w := NewJobWorker(repo, index.Usecase(nil, testLogger()), slog.New(slog.NewTextHandler(&log, nil)))
+			require.True(t, w.processNextJob())
 			assert.Equal(t, tt.want, index.Text())
+			assert.Contains(t, log.String(), `msg="Job completed" job_id=`+job.ID.String()+" outcome="+tt.logged)
 		})
 	}
 }

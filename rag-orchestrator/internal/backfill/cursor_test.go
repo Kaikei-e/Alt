@@ -147,6 +147,11 @@ func TestCursor_IsEmpty(t *testing.T) {
 			expected: false,
 		},
 		{
+			name:     "cursor of a completed date range",
+			cursor:   Cursor{CurrentDate: "2024-01-14"},
+			expected: false,
+		},
+		{
 			name: "cursor with both",
 			cursor: Cursor{
 				LastCreatedAt: time.Now(),

@@ -1,0 +1,99 @@
+# promtool unit tests for the alert on article texts the RAG index refused.
+#
+#   ./scripts/observability-validate.sh
+#   # or:
+#   promtool test rules observability/prometheus/tests/index-text-dropped-alerts_test.yml
+#
+# What these pin:
+#   - one drop with reason held_time_unknown or save_time_missing fires at once
+#     and names its reason
+#   - older_than_held, the drop the comparison is there for, never fires
+#   - the series that exist at 0 from startup stay quiet, also across a restart
+#   - the alert resolves once the drop ages out of the 1h window
+
+rule_files:
+  - ../rules/index-text-dropped-alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  # The healthy state: every reason has a series at 0, and expected drops rise.
+  - interval: 1m
+    input_series:
+      - series: 'rag_orchestrator_index_text_dropped_total{job="rag-orchestrator",service="rag-orchestrator",reason="held_time_unknown"}'
+        values: '0x90'
+      - series: 'rag_orchestrator_index_text_dropped_total{job="rag-orchestrator",service="rag-orchestrator",reason="save_time_missing"}'
+        values: '0x90'
+      - series: 'rag_orchestrator_index_text_dropped_total{job="rag-orchestrator",service="rag-orchestrator",reason="older_than_held"}'
+        values: '0+3x90'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: RagIndexTextDroppedNeedsBackfill
+        exp_alerts: []
+      - eval_time: 90m
+        alertname: RagIndexTextDroppedNeedsBackfill
+        exp_alerts: []
+
+  # A restart takes a counter that had risen long ago back to 0.
+  - interval: 1m
+    input_series:
+      - series: 'rag_orchestrator_index_text_dropped_total{job="rag-orchestrator",service="rag-orchestrator",reason="held_time_unknown"}'
+        values: '4x70 0x20'
+    alert_rule_test:
+      - eval_time: 75m
+        alertname: RagIndexTextDroppedNeedsBackfill
+        exp_alerts: []
+
+  # A single drop of each kind, one of them later than the other.
+  - interval: 1m
+    input_series:
+      - series: 'rag_orchestrator_index_text_dropped_total{job="rag-orchestrator",service="rag-orchestrator",reason="held_time_unknown"}'
+        values: '0x60 1x90'
+      - series: 'rag_orchestrator_index_text_dropped_total{job="rag-orchestrator",service="rag-orchestrator",reason="save_time_missing"}'
+        values: '0x121 1x29'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: RagIndexTextDroppedNeedsBackfill
+        exp_alerts: []
+      - eval_time: 62m
+        alertname: RagIndexTextDroppedNeedsBackfill
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: rag-orchestrator
+              stack: rag
+              reason: held_time_unknown
+            exp_annotations:
+              summary: "rag-orchestrator refused article texts that may be the newest (held_time_unknown)"
+              description: |
+                rag_orchestrator_index_text_dropped_total{reason="held_time_unknown"} rose in the last 1h.
+                The index kept the text it holds without knowing that it is the newer one, so Ask Augur may answer from an old text until the article is backfilled.
+                1. Find the articles:
+                   docker compose -f compose/compose.yaml -p alt logs rag-orchestrator | grep index_text_dropped
+                2. For save_time_missing, first fix the caller that sent no updated_at. Its next text is dropped too otherwise.
+                3. Find the UTC days the articles were created on, in alt-db:
+                   SELECT min(created_at), max(created_at) FROM articles WHERE id IN (...);
+                4. Backfill those days with a cursor file no other run has used. "Repairing the index" in docs/services/rag-orchestrator.md has the whole command:
+                   backfill run --direct --from <first day> --to <last day> --cursor-file <new file>
+                5. Read its last line, "backfill completed": total_processed must not be 0 and total_failed must be 0.
+      - eval_time: 125m
+        alertname: RagIndexTextDroppedNeedsBackfill
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: rag-orchestrator
+              stack: rag
+              reason: save_time_missing
+            exp_annotations:
+              summary: "rag-orchestrator refused article texts that may be the newest (save_time_missing)"
+              description: |
+                rag_orchestrator_index_text_dropped_total{reason="save_time_missing"} rose in the last 1h.
+                The index kept the text it holds without knowing that it is the newer one, so Ask Augur may answer from an old text until the article is backfilled.
+                1. Find the articles:
+                   docker compose -f compose/compose.yaml -p alt logs rag-orchestrator | grep index_text_dropped
+                2. For save_time_missing, first fix the caller that sent no updated_at. Its next text is dropped too otherwise.
+                3. Find the UTC days the articles were created on, in alt-db:
+                   SELECT min(created_at), max(created_at) FROM articles WHERE id IN (...);
+                4. Backfill those days with a cursor file no other run has used. "Repairing the index" in docs/services/rag-orchestrator.md has the whole command:
+                   backfill run --direct --from <first day> --to <last day> --cursor-file <new file>
+                5. Read its last line, "backfill completed": total_processed must not be 0 and total_failed must be 0.

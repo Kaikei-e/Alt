@@ -1,12 +1,15 @@
 package backfill
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -41,8 +44,9 @@ func TestRunner_SendsTheTimeItsTextWasCurrent(t *testing.T) {
 	var got struct {
 		UpdatedAt string `json:"updated_at"`
 	}
-	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.NoError(t, json.NewDecoder(r.Body).Decode(&got))
+		_, _ = w.Write([]byte(`{"status":"indexed"}`))
 	}))
 	defer srv.Close()
 
@@ -72,6 +76,67 @@ func TestDirectIndexer_ReplacesOnlyWhatWasIndexedBeforeItsRead(t *testing.T) {
 			assert.Equal(t, tt.want, index.Text())
 		})
 	}
+}
+
+// totals runs the backfill and returns the counts its completion log reports.
+func totals(t *testing.T, runner *Runner) map[string]int {
+	t.Helper()
+	var logged bytes.Buffer
+	runner.logger = slog.New(slog.NewJSONHandler(&logged, nil))
+	require.NoError(t, runner.Run(context.Background()))
+
+	for line := range strings.Lines(logged.String()) {
+		var entry map[string]any
+		require.NoError(t, json.Unmarshal([]byte(line), &entry))
+		if entry["msg"] != "backfill completed" {
+			continue
+		}
+		got := map[string]int{}
+		for key, value := range entry {
+			if number, ok := value.(float64); ok {
+				got[key] = int(number)
+			}
+		}
+		return got
+	}
+	t.Fatalf("no completion log in:\n%s", logged.String())
+	return nil
+}
+
+func TestRunner_CountsADroppedTextApart(t *testing.T) {
+	answers := map[string]string{
+		"d": `{"status":"indexed"}`,
+		"c": `{"status":"dropped"}`,
+		"b": `<html>not the orchestrator</html>`,
+		"a": `{"status":"indexed"}`,
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var article struct {
+			ID string `json:"article_id"`
+		}
+		assert.NoError(t, json.NewDecoder(r.Body).Decode(&article))
+		_, _ = w.Write([]byte(answers[article.ID]))
+	}))
+	defer srv.Close()
+
+	rows := []Article{testArticle("d", testAsOf), testArticle("c", testAsOf), testArticle("b", testAsOf), testArticle("a", testAsOf)}
+	runner := newTestRunner(t, filepath.Join(t.TempDir(), "cursor.json"), srv.URL, rows)
+	assert.Equal(t, map[string]int{"total_processed": 2, "total_dropped": 1, "total_failed": 1, "total_skipped": 0}, totals(t, runner))
+
+	cursor, err := runner.GetCursor()
+	require.NoError(t, err)
+	assert.Equal(t, "c", cursor.LastID, "a drop is no failure, so the cursor moves past it")
+}
+
+func TestDirectIndexer_CountsADroppedTextApart(t *testing.T) {
+	article := testArticle("a", testAsOf)
+	index := &indextest.Index{}
+	holdText(index, article, newerText, testAsOf.Add(time.Second))
+	runner := newTestRunner(t, filepath.Join(t.TempDir(), "cursor.json"), "", []Article{article})
+	runner.cfg.Direct = true
+	runner.cfg.DirectIndexer = NewDirectIndexer(index.Usecase(targetEncoder{}, rebuildTestLogger()), 1, rebuildTestLogger())
+
+	assert.Equal(t, map[string]int{"total_processed": 0, "total_dropped": 1, "total_failed": 0, "total_skipped": 0}, totals(t, runner))
 }
 
 type indexState struct{ index *indextest.Index }

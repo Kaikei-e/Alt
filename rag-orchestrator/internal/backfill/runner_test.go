@@ -222,7 +222,7 @@ func (o *fakeOrchestrator) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	}
 
 	o.indexed = append(o.indexed, payload.ArticleID)
-	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte(`{"status":"indexed"}`))
 }
 
 func (o *fakeOrchestrator) healAll() {
