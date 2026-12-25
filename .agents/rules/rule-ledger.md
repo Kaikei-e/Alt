@@ -40,7 +40,7 @@ This ledger pairs every operational and engineering rule in `AGENTS.md`, `CLAUDE
 | R-22 | 生成コード（`Code generated ... DO NOT EDIT`）の手編集・未ピン留めジェネレータ・再生成ドリフトを禁止する | `scripts/altharness/alt-harness generated`, `scripts/altharness/alt-harness packet` | C-16 |
 | R-23 | 構造 AST スクリーナで意図せぬ振る舞い変更候補を検出し、タスクハンドオフでの明示的承認を必須とする | `scripts/altharness/alt-harness screener`, `scripts/altharness/alt-harness packet` | C-01 / C-02 / C-03 / C-06 / C-10 / C-13 / C-14 |
 | R-24 | インライン抑制数の単調減少ラチェット・期限切れ検査・PR 差分サマリを強制する | `scripts/altharness/alt-harness ratchet`, `scripts/altharness/alt-harness lint-changed`, `scripts/altharness/alt-harness suppressions`, `scripts/altharness/alt-harness suppression-diff` | C-22 / ADR-001046 |
-| R-25 | 全 46 ターゲットのカバレッジ台帳と 6 言語ファミリの end-to-end エントリポイントカナリアを検証する | `scripts/altharness/alt-harness entrypoint-canary`, `scripts/lint/canary_ledger.toml`, `scripts/altharness/alt-harness canary` | C-21 |
+| R-25 | 全 47 ターゲットのカバレッジ台帳と 6 言語ファミリの end-to-end エントリポイントカナリアを検証する | `scripts/altharness/alt-harness entrypoint-canary`, `scripts/lint/canary_ledger.toml`, `scripts/altharness/alt-harness canary` | C-21 |
 | R-26 | 実装前に失敗テストを書く（TDD: RED → GREEN → REFACTOR） | `scripts/altharness/alt-harness packet`, `scripts/altharness/alt-harness corpus` | AGENTS.md / CLAUDE.md / C-18 |
 | R-27 | Go / Rust / TS 変更時は `--build` 付きでコンパイル済みサービスを再ビルドする | 判断（ビルド反映手順の確認） | AGENTS.md / CLAUDE.md |
 | R-28 | 変更前に `<service>/CLAUDE.md` を確認し、修復 PR では正規契約（`docs/plan/knowledge-trail-core-concept.md`）を再読込する | 判断（着手時の文脈ロードで確認） | ADR-000940 |
@@ -64,3 +64,4 @@ This ledger pairs every operational and engineering rule in `AGENTS.md`, `CLAUDE
 | R-46 | 変更された Go / Python / TypeScript・Svelte ファイルの静的リント違反および抑制ラチェット不整合を残したままエージェント作業を終了しない | `scripts/altharness/alt-harness lint-changed`, `scripts/altharness/alt-harness agy-hook` | ADR-001045 / ADR-001046 |
 | R-47 | `alt-frontend-sv` の UI・ルート・E2E 変更は影響する Playwright E2E spec をローカルで実行・合格証明するまでコミットしない | `scripts/altharness/alt-harness frontend-e2e`, `scripts/altharness/alt-harness guard-exec`, `scripts/altharness/alt-harness verify-live` | C-23 / ADR-001058 |
 | R-48 | `.agents/rules/*.md` の frontmatter に、`agy` が読み込む有効な `trigger` を書く | `scripts/altharness/alt-harness selfcheck` | ADR-001105 |
+| R-49 | 記事 outbox から RAG 索引への配送モデル（TLA+）の性質・壊した変種・未修正の指摘を期待どおりに保ち、実コードが同じ手順を踏むことを照合する | `scripts/lint/tla.sh`, `scripts/altharness/alt-harness canary`, `scripts/altharness/alt-harness generated` | ADR-001103 |

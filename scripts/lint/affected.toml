@@ -385,6 +385,29 @@ paths = [
 targets = ["tauto"]
 
 [[rules]]
+name = "tla"
+paths = [
+  ".github/workflows/formal-specs-tla.yaml",
+  "alt-backend/app/adapter/augur_adapter/**",
+  "alt-backend/app/orchestrator/job/outbox_*.go",
+  "alt-backend/app/orchestrator/job/registry.go",
+  "alt-backend/app/orchestrator/job/testdata/**",
+  "alt-backend/app/shared/driver/alt_db/cross_domain_helpers.go",
+  "alt-backend/app/shared/driver/alt_db/outbox_model_conformance_test.go",
+  "alt-backend/app/shared/driver/alt_db/save_article_driver.go",
+  "alt-backend/app/shared/driver/alt_db/save_outbox_event_driver.go",
+  "rag-orchestrator/internal/adapter/rag_http/handler.go",
+  "rag-orchestrator/internal/adapter/rag_http/index_upsert_conformance_test.go",
+  "rag-orchestrator/internal/adapter/rag_http/testdata/**",
+  "rag-orchestrator/internal/usecase/index_article_usecase.go",
+  "scripts/altharness/internal/canary/tla.go",
+  "scripts/altharness/internal/lang/tla.go",
+  "scripts/lint/tla.sh",
+  "specs/tla/**",
+]
+targets = ["tla"]
+
+[[rules]]
 name = "tts-speaker"
 paths = [".github/workflows/tts-speaker.yml"]
 targets = ["tts-speaker"]
@@ -430,9 +453,9 @@ paths = ["scripts/compose-ops-surface-audit.py"]
 targets = ["compose", "registry"]
 
 [[rules]]
-name = "compose-and-tauto"
+name = "compose-and-tauto-and-tla"
 paths = ["Makefile"]
-targets = ["compose", "tauto"]
+targets = ["compose", "tauto", "tla"]
 
 [[rules]]
 name = "pre-processor-sidecar-app-and-pre-processor-sidecar-cmd-credential-health-checker"
@@ -732,6 +755,7 @@ targets = [
   "search-indexer/app",
   "tag-generator/app",
   "tauto",
+  "tla",
   "tts-speaker",
 ]
 

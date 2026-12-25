@@ -1,0 +1,100 @@
+package alt_db
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	pgxmock "github.com/pashagolub/pgxmock/v6"
+	"github.com/stretchr/testify/require"
+)
+
+// The SQL below is what specs/tla/article-outbox-rag/ArticleOutboxRag.tla describes. No database runs it here.
+const (
+	modelClaim = `
+		SELECT id, event_type, payload, status, created_at
+		FROM outbox_events
+		WHERE status IN ('PENDING', 'PROCESSING')
+		  AND next_attempt_at <= clock_timestamp()
+		ORDER BY created_at ASC
+		LIMIT $1
+		FOR UPDATE SKIP LOCKED`
+
+	modelLease = `
+		UPDATE outbox_events
+		SET status = 'PROCESSING',
+		    next_attempt_at = clock_timestamp() + make_interval(secs => $2::double precision)
+		WHERE id = $1`
+
+	modelStatusWrite = `
+		UPDATE outbox_events
+		SET status = $1,
+		    processed_at = $2,
+		    error_message = $3,
+		    next_attempt_at = CASE WHEN $1 = 'PENDING' THEN clock_timestamp() ELSE next_attempt_at END
+		WHERE id = $4`
+
+	modelInsert = `INSERT INTO outbox_events (event_type, payload) VALUES ($1, $2)`
+)
+
+func newExactMock(t *testing.T) pgxmock.PgxPoolIface {
+	t.Helper()
+	mock, err := pgxmock.NewPool(pgxmock.QueryMatcherOption(pgxmock.QueryMatcherEqual))
+	require.NoError(t, err)
+	t.Cleanup(mock.Close)
+	return mock
+}
+
+// ClaimBatch, Claimable and ClaimOrder in the model.
+func TestModelConformance_Claim(t *testing.T) {
+	mock := newExactMock(t)
+	older, newer := uuid.New(), uuid.New()
+	mock.ExpectBegin()
+	mock.ExpectQuery(modelClaim).WithArgs(10).
+		WillReturnRows(pgxmock.NewRows([]string{"id", "event_type", "payload", "status", "created_at"}).
+			AddRow(older, "ARTICLE_UPSERT", []byte(`{}`), "PROCESSING", time.Unix(1, 0)).
+			AddRow(newer, "ARTICLE_UPSERT", []byte(`{}`), "PENDING", time.Unix(2, 0)))
+	for _, id := range []uuid.UUID{older, newer} {
+		mock.ExpectExec(modelLease).WithArgs(id.String(), (15 * time.Minute).Seconds()).
+			WillReturnResult(pgxmock.NewResult("UPDATE", 1))
+	}
+	mock.ExpectCommit()
+
+	events, err := (&OutboxRepository{pool: mock}).FetchAndLockPendingOutboxEvents(context.Background(), 10)
+	require.NoError(t, err)
+	require.Len(t, events, 2)
+	require.Equal(t, older.String(), events[0].ID)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+// WriteStatus in the model: a release makes the row due at once.
+func TestModelConformance_StatusWrite(t *testing.T) {
+	mock := newExactMock(t)
+	mock.ExpectExec(modelStatusWrite).WithArgs("PENDING", nil, (*string)(nil), "row").
+		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
+
+	require.NoError(t, (&OutboxRepository{pool: mock}).UpdateOutboxEventStatus(context.Background(), "row", "PENDING", nil))
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+// SaveBegins and SaveCommits in the model: the article row is locked before the outbox row exists, and both commit together.
+func TestModelConformance_Save(t *testing.T) {
+	mock := newExactMock(t)
+	text := strings.Repeat("x", 120)
+	user := uuid.New()
+	mock.ExpectQuery(`SELECT id FROM feeds WHERE website_url = $1`).
+		WithArgs("https://example.com/a").WillReturnError(pgx.ErrNoRows)
+	mock.ExpectBegin()
+	mock.ExpectQuery(upsertArticleQuery).WithArgs("t", text, "https://example.com/a", user, nil).
+		WillReturnRows(pgxmock.NewRows([]string{"id", "created"}).AddRow(uuid.New(), false))
+	mock.ExpectExec(modelInsert).WithArgs("ARTICLE_UPSERT", pgxmock.AnyArg()).
+		WillReturnResult(pgxmock.NewResult("INSERT", 1))
+	mock.ExpectCommit()
+
+	_, _, err := (&ArticleRepository{pool: mock}).SaveArticleForUser(context.Background(), "https://example.com/a", "t", text, user)
+	require.NoError(t, err)
+	require.NoError(t, mock.ExpectationsWereMet())
+}

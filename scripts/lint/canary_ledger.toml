@@ -661,3 +661,15 @@ reason = "Deterministic Tauto source formatter invoked on sorted .taut files alo
 [targets."tauto".scanners.tauto-vectors-drift]
 status = "exempt"
 reason = "Deterministic golden vector regeneration diff check comparing tauto --offline run output against committed testdata/*_vectors.txt"
+
+[targets."tla"]
+kind = "named"
+[targets."tla".scanners.tlc]
+status = "canary"
+canary = "tla-canary"
+[targets."tla".scanners.tla-vectors-drift]
+status = "exempt"
+reason = "Deterministic diff of the vectors TLC prints against committed testdata/*_vectors.txt"
+[targets."tla".scanners.tla-conformance]
+status = "exempt"
+reason = "go test replay of the committed vectors on the real code; fails when no TestModelConformance test runs"

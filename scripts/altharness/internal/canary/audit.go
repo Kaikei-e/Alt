@@ -22,6 +22,7 @@ subcommands:
   proto-canary [--buf-bin BIN] [--work-dir DIR]
   actionlint-canary [--actionlint-bin BIN] [--work-dir DIR]
   tauto-canary [--tauto-bin BIN] [--work-dir DIR]
+  tla-canary --jar FILE --java-bin BIN [--work-dir DIR]
   verify-ledger --repo-root DIR [--ledger FILE] [--allow-sparse]
 `
 
@@ -38,6 +39,7 @@ var auditCommandNames = []string{
 	"proto-canary",
 	"actionlint-canary",
 	"tauto-canary",
+	"tla-canary",
 	"verify-ledger",
 }
 
@@ -99,6 +101,8 @@ func RunAudit(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		return cmdActionlintCanary(ctx, st, rest)
 	case "tauto-canary":
 		return cmdTautoCanary(ctx, st, rest)
+	case "tla-canary":
+		return cmdTlaCanary(ctx, st, rest)
 	case "verify-ledger":
 		return cmdVerifyLedger(ctx, st, rest)
 	default:
@@ -424,6 +428,23 @@ func cmdTautoCanary(ctx context.Context, st streams, args []string) int {
 		return exitFail
 	}
 	return runTautoCanary(ctx, st, tautoCanaryConfig{tautoBin: bin, workDir: workDir})
+}
+
+func cmdTlaCanary(ctx context.Context, st streams, args []string) int {
+	flags, msg := parseFlags(args, []string{"jar", "java-bin"}, []string{"work-dir"}, nil, nil)
+	if msg != "" {
+		return usageResult(st, msg)
+	}
+	var cfg tlaCanaryConfig
+	for name, dst := range map[string]*string{"jar": &cfg.jar, "java-bin": &cfg.javaBin, "work-dir": &cfg.workDir} {
+		value, err := flags.optPath(name)
+		if err != nil {
+			st.error("error: " + err.Error())
+			return exitFail
+		}
+		*dst = value
+	}
+	return runTlaCanary(ctx, st, cfg)
 }
 
 func cmdVerifyLedger(ctx context.Context, st streams, args []string) int {
