@@ -722,3 +722,373 @@ func TestNewFetchArticleTagsGateway_PanicsWithoutQuotaPort(t *testing.T) {
 	}()
 	NewFetchArticleTagsGateway(db, db, &stubTagger{}, DefaultConfig(), nil)
 }
+
+// --- shared generation cancellation and quota tests ---
+
+type sharedCtxKey struct{}
+
+type atomicCountingQuota struct {
+	acquires atomic.Int32
+	released atomic.Int32
+}
+
+func (q *atomicCountingQuota) AcquireGeneration(_ context.Context) (func(), error) {
+	q.acquires.Add(1)
+	return func() { q.released.Add(1) }, nil
+}
+
+type blockingContextTagger struct {
+	entered   chan struct{}
+	enterOnce sync.Once
+	calls     atomic.Int32
+	release   chan struct{}
+	mu        sync.Mutex
+	seenCtx   context.Context
+}
+
+func (t *blockingContextTagger) IsEnabled() bool { return true }
+
+func (t *blockingContextTagger) GenerateTagsForArticle(ctx context.Context, _ mqhub_connect.GenerateTagsRequest) (*mqhub_connect.GenerateTagsResponse, error) {
+	t.calls.Add(1)
+	t.mu.Lock()
+	t.seenCtx = ctx
+	t.mu.Unlock()
+	t.enterOnce.Do(func() { close(t.entered) })
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-t.release:
+		return &mqhub_connect.GenerateTagsResponse{
+			Success: true,
+			Tags: []mqhub_connect.GeneratedTag{
+				{ID: "t1", Name: "golang", Confidence: 0.95},
+			},
+		}, nil
+	}
+}
+
+func (t *blockingContextTagger) capturedContext() context.Context {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.seenCtx
+}
+
+type singleArticleDB struct {
+	article      *domain.ArticleContent
+	tagReads     atomic.Int32
+	onSecondRead func()
+}
+
+func (d *singleArticleDB) FetchArticleTags(_ context.Context, _ string) ([]*domain.FeedTag, error) {
+	if d.tagReads.Add(1) == 2 && d.onSecondRead != nil {
+		d.onSecondRead()
+	}
+	return []*domain.FeedTag{}, nil
+}
+
+func (d *singleArticleDB) FetchArticleByID(_ context.Context, _ string) (*domain.ArticleContent, error) {
+	return d.article, nil
+}
+
+func (d *singleArticleDB) UpsertArticleTags(_ context.Context, _ string, _ string, _ []domain.TagUpsert) (int32, error) {
+	return 0, nil
+}
+
+func TestFetchArticleTags_FirstCallerCancel_SecondCallerGetsTagsAndSingleQuotaCharge(t *testing.T) {
+	caller2CheckedDB := make(chan struct{})
+	db := &singleArticleDB{
+		article: &domain.ArticleContent{
+			ID:      "article-shared-cancel",
+			Title:   "Title",
+			Content: "Body",
+			FeedID:  "feed-1",
+		},
+		onSecondRead: func() { close(caller2CheckedDB) },
+	}
+	tagger := &blockingContextTagger{
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	quota := &atomicCountingQuota{}
+	cfg := DefaultConfig()
+	cfg.MaxRetries = 0
+	gw := NewFetchArticleTagsGateway(db, db, tagger, cfg, quota)
+
+	ctx1, cancel1 := context.WithCancel(context.Background())
+	ctx2 := context.Background()
+
+	type result struct {
+		tags []*domain.FeedTag
+		err  error
+	}
+	res1 := make(chan result, 1)
+	res2 := make(chan result, 1)
+
+	go func() {
+		tags, err := gw.FetchArticleTags(ctx1, "article-shared-cancel")
+		res1 <- result{tags: tags, err: err}
+	}()
+
+	<-tagger.entered
+
+	go func() {
+		tags, err := gw.FetchArticleTags(ctx2, "article-shared-cancel")
+		res2 <- result{tags: tags, err: err}
+	}()
+
+	<-caller2CheckedDB
+	// Give caller 2 time to enter singleflight and wait on caller 1's flight.
+	time.Sleep(50 * time.Millisecond)
+
+	cancel1()
+
+	var r1 result
+	select {
+	case r1 = <-res1:
+	case <-time.After(2 * time.Second):
+		close(tagger.release)
+		t.Fatal("cancelled caller 1 did not return promptly")
+	}
+
+	close(tagger.release)
+	r2 := <-res2
+
+	t.Logf("caller1: len(tags)=%d err=%v", len(r1.tags), r1.err)
+	t.Logf("caller2: len(tags)=%d err=%v", len(r2.tags), r2.err)
+	t.Logf("quota: acquires=%d released=%d tagger_calls=%d",
+		quota.acquires.Load(), quota.released.Load(), tagger.calls.Load())
+
+	if !errors.Is(r1.err, context.Canceled) {
+		t.Errorf("caller 1 expected context.Canceled, got tags=%d err=%v", len(r1.tags), r1.err)
+	}
+	if r2.err != nil || len(r2.tags) != 1 || r2.tags[0].TagName != "golang" {
+		t.Errorf("caller 2 expected generated tag 'golang' with nil error after caller 1 cancelled, got len=%d err=%v", len(r2.tags), r2.err)
+	}
+	if quota.acquires.Load() != 1 {
+		t.Errorf("expected 1 quota charge for singleflight-deduplicated generation, got %d (tagger calls=%d)",
+			quota.acquires.Load(), tagger.calls.Load())
+	}
+	if quota.released.Load() != 1 {
+		t.Errorf("expected 1 quota release after shared generation finished, got %d", quota.released.Load())
+	}
+	if tagger.calls.Load() != 1 {
+		t.Errorf("expected 1 tagger call, got %d", tagger.calls.Load())
+	}
+}
+
+func TestFetchArticleTags_ConcurrentSameArticle_Control(t *testing.T) {
+	caller2CheckedDB := make(chan struct{})
+	db := &singleArticleDB{
+		article: &domain.ArticleContent{
+			ID:      "article-control",
+			Title:   "Title",
+			Content: "Body",
+			FeedID:  "feed-1",
+		},
+		onSecondRead: func() { close(caller2CheckedDB) },
+	}
+	tagger := &blockingContextTagger{
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	quota := &atomicCountingQuota{}
+	cfg := DefaultConfig()
+	cfg.MaxRetries = 0
+	gw := NewFetchArticleTagsGateway(db, db, tagger, cfg, quota)
+
+	type result struct {
+		tags []*domain.FeedTag
+		err  error
+	}
+	res1 := make(chan result, 1)
+	res2 := make(chan result, 1)
+
+	go func() {
+		tags, err := gw.FetchArticleTags(context.Background(), "article-control")
+		res1 <- result{tags: tags, err: err}
+	}()
+
+	<-tagger.entered
+
+	go func() {
+		tags, err := gw.FetchArticleTags(context.Background(), "article-control")
+		res2 <- result{tags: tags, err: err}
+	}()
+
+	<-caller2CheckedDB
+	time.Sleep(50 * time.Millisecond)
+	close(tagger.release)
+
+	r1 := <-res1
+	r2 := <-res2
+
+	t.Logf("control caller1: len(tags)=%d err=%v", len(r1.tags), r1.err)
+	t.Logf("control caller2: len(tags)=%d err=%v", len(r2.tags), r2.err)
+	t.Logf("control quota: acquires=%d released=%d tagger_calls=%d",
+		quota.acquires.Load(), quota.released.Load(), tagger.calls.Load())
+
+	if r1.err != nil || len(r1.tags) != 1 || r1.tags[0].TagName != "golang" {
+		t.Fatalf("caller 1 unexpected result: tags=%v err=%v", r1.tags, r1.err)
+	}
+	if r2.err != nil || len(r2.tags) != 1 || r2.tags[0].TagName != "golang" {
+		t.Fatalf("caller 2 unexpected result: tags=%v err=%v", r2.tags, r2.err)
+	}
+	if tagger.calls.Load() != 1 {
+		t.Errorf("expected singleflight to call tagger once, got %d", tagger.calls.Load())
+	}
+}
+
+func TestFetchArticleTags_SecondCallerCancel_ReturnsContextErrorWhileFirstGetsTags(t *testing.T) {
+	caller2CheckedDB := make(chan struct{})
+	db := &singleArticleDB{
+		article: &domain.ArticleContent{
+			ID:      "article-second-cancel",
+			Title:   "Title",
+			Content: "Body",
+			FeedID:  "feed-1",
+		},
+		onSecondRead: func() { close(caller2CheckedDB) },
+	}
+	tagger := &blockingContextTagger{
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	quota := &atomicCountingQuota{}
+	cfg := DefaultConfig()
+	cfg.MaxRetries = 0
+	gw := NewFetchArticleTagsGateway(db, db, tagger, cfg, quota)
+
+	ctx2, cancel2 := context.WithCancel(context.Background())
+
+	type result struct {
+		tags []*domain.FeedTag
+		err  error
+	}
+	res1 := make(chan result, 1)
+	res2 := make(chan result, 1)
+
+	go func() {
+		tags, err := gw.FetchArticleTags(context.Background(), "article-second-cancel")
+		res1 <- result{tags: tags, err: err}
+	}()
+
+	<-tagger.entered
+
+	go func() {
+		tags, err := gw.FetchArticleTags(ctx2, "article-second-cancel")
+		res2 <- result{tags: tags, err: err}
+	}()
+
+	<-caller2CheckedDB
+	time.Sleep(50 * time.Millisecond)
+
+	cancel2()
+
+	var r2 result
+	select {
+	case r2 = <-res2:
+	case <-time.After(2 * time.Second):
+		close(tagger.release)
+		t.Fatal("cancelled caller 2 did not return promptly")
+	}
+
+	close(tagger.release)
+	r1 := <-res1
+
+	if !errors.Is(r2.err, context.Canceled) {
+		t.Errorf("caller 2 expected context.Canceled, got tags=%d err=%v", len(r2.tags), r2.err)
+	}
+	if r1.err != nil || len(r1.tags) != 1 || r1.tags[0].TagName != "golang" {
+		t.Errorf("caller 1 expected generated tag 'golang' with nil error, got len=%d err=%v", len(r1.tags), r1.err)
+	}
+	if quota.acquires.Load() != 1 || quota.released.Load() != 1 {
+		t.Errorf("quota acquires=%d released=%d, want 1/1", quota.acquires.Load(), quota.released.Load())
+	}
+}
+
+func TestFetchArticleTags_SharedContext_PreservesValuesAndSetsDeadline(t *testing.T) {
+	db := &singleArticleDB{
+		article: &domain.ArticleContent{
+			ID:      "article-shared-ctx",
+			Title:   "Title",
+			Content: "Body",
+			FeedID:  "feed-1",
+		},
+	}
+	tagger := &blockingContextTagger{
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	quota := &atomicCountingQuota{}
+	cfg := DefaultConfig()
+	cfg.MaxRetries = 0
+	cfg.TagGenerationTimeoutMs = 5000
+	gw := NewFetchArticleTagsGateway(db, db, tagger, cfg, quota)
+
+	ctx, cancel := context.WithCancel(context.WithValue(context.Background(), sharedCtxKey{}, "kept"))
+	done := make(chan error, 1)
+	go func() {
+		_, err := gw.FetchArticleTags(ctx, "article-shared-ctx")
+		done <- err
+	}()
+
+	<-tagger.entered
+	cancel()
+
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Errorf("expected context.Canceled for cancelled caller, got %v", err)
+	}
+
+	seen := tagger.capturedContext()
+	if seen == nil {
+		close(tagger.release)
+		t.Fatal("tagger did not capture context")
+	}
+	if seen.Err() != nil {
+		t.Errorf("shared generation context must not cancel with first caller, got %v", seen.Err())
+	}
+	if got := seen.Value(sharedCtxKey{}); got != "kept" {
+		t.Errorf("shared generation context value = %v, want %q", got, "kept")
+	}
+	deadline, ok := seen.Deadline()
+	if !ok {
+		t.Error("shared generation context must have a deadline from TagGenerationTimeoutMs")
+	} else if remaining := time.Until(deadline); remaining <= 0 || remaining > 5*time.Second {
+		t.Errorf("shared generation deadline remaining = %v, want in (0, 5s]", remaining)
+	}
+
+	close(tagger.release)
+}
+
+func TestFetchArticleTags_AlreadyCancelledContext_ReturnsErrorWithoutChargingQuota(t *testing.T) {
+	db := &singleArticleDB{
+		article: &domain.ArticleContent{
+			ID:      "article-already-cancelled",
+			Title:   "Title",
+			Content: "Body",
+			FeedID:  "feed-1",
+		},
+	}
+	tagger := &blockingContextTagger{
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	quota := &atomicCountingQuota{}
+	cfg := DefaultConfig()
+	cfg.MaxRetries = 0
+	gw := NewFetchArticleTagsGateway(db, db, tagger, cfg, quota)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	tags, err := gw.FetchArticleTags(ctx, "article-already-cancelled")
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("expected context.Canceled, got tags=%d err=%v", len(tags), err)
+	}
+	if quota.acquires.Load() != 0 {
+		t.Errorf("expected 0 quota charges for already-cancelled caller, got %d", quota.acquires.Load())
+	}
+	if tagger.calls.Load() != 0 {
+		t.Errorf("expected 0 tagger calls for already-cancelled caller, got %d", tagger.calls.Load())
+	}
+}
