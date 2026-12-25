@@ -533,6 +533,37 @@ func TestTOMLMatchesTomlx(t *testing.T) {
 	}
 }
 
+func TestTOMLUnicodeEscapes(t *testing.T) {
+	t.Parallel()
+	valid := map[string]string{
+		`\u00e9`:     "\u00e9",
+		`\uD7FF`:     "\uD7FF",
+		`\uE000`:     "\uE000",
+		`\uFFFD`:     "\uFFFD",
+		`\U0001F600`: "\U0001F600",
+		`\U0010FFFF`: "\U0010FFFF",
+	}
+	for escape, want := range valid {
+		got, err := ParseTOML(`k = "` + escape + `"`)
+		if err != nil {
+			t.Fatalf("%s: %v", escape, err)
+		}
+		if got["k"] != want {
+			t.Fatalf("%s: got %q want %q", escape, got["k"], want)
+		}
+	}
+	for _, escape := range []string{`\uD800`, `\uDFFF`, `\U0000D800`, `\U00110000`, `\U80000041`, `\UFFFFFFFF`} {
+		got, err := ParseTOML(`k = "` + escape + `"`)
+		if err == nil {
+			t.Errorf("%s must be rejected, got %q", escape, got["k"])
+			continue
+		}
+		if !strings.Contains(err.Error(), "invalid unicode escape") {
+			t.Errorf("%s: unexpected error %v", escape, err)
+		}
+	}
+}
+
 func tomlEqual(a, b map[string]any) bool {
 	if len(a) != len(b) {
 		return false

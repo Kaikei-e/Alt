@@ -1490,3 +1490,24 @@ func TestMeasureLogRunAutoInitSymlinkAndSpaceEvidence(t *testing.T) {
 		t.Fatal("measure --log-run created victim file through dangling symlink!")
 	}
 }
+
+func TestDecodePyEscapesUnicode(t *testing.T) {
+	t.Parallel()
+	for src, want := range map[string]string{
+		`\u0041b`:    "Ab",
+		`\uFFFF`:     "\uFFFF",
+		`\uD800`:     "\uFFFD",
+		`\u00g1`:     `\u00g1`,
+		`\U0001F600`: "\U0001F600",
+		`\U0010FFFF`: "\U0010FFFF",
+		`\U0000D800`: `\U0000D800`,
+		`\U00110000`: `\U00110000`,
+		`\U80000041`: `\U80000041`,
+		`\UFFFFFFFF`: `\UFFFFFFFF`,
+		`\U0000004`:  `\U0000004`,
+	} {
+		if got := decodePyEscapes(src); got != want {
+			t.Errorf("decodePyEscapes(%q) = %q, want %q", src, got, want)
+		}
+	}
+}

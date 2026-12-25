@@ -398,6 +398,33 @@ func TestSymlinkAndLineFailures(t *testing.T) {
 	}
 }
 
+func TestFindingLineBeyondInt32IsNotTruncated(t *testing.T) {
+	t.Parallel()
+	repo := t.TempDir()
+	write(t, repo, "a.txt", "first\nsecond\n")
+	loaders := map[string]struct {
+		load func(text, repoRoot, projectDir string) ([]findingItem, error)
+		text string
+	}{
+		"findings": {loadFindingsJSON, `[{"rule":"R1","file":"a.txt","line":LINE}]`},
+		"sarif":    {loadGolangciSARIF, `{"runs":[{"results":[{"ruleId":"R1","locations":[{"physicalLocation":{"artifactLocation":{"uri":"a.txt"},"region":{"startLine":LINE}}}]}]}]}`},
+		"clippy":   {loadClippyJSON, `{"reason":"compiler-message","message":{"level":"error","code":{"code":"R1"},"spans":[{"is_primary":true,"file_name":"a.txt","line_start":LINE}]}}`},
+		"deno":     {loadDenoJSON, `{"diagnostics":[{"code":"R1","filename":"a.txt","range":{"start":{"line":LINE}}}]}`},
+	}
+	for name, tc := range loaders {
+		items, err := tc.load(strings.ReplaceAll(tc.text, "LINE", "2"), repo, repo)
+		if err != nil || len(items) != 1 || items[0].line != 2 {
+			t.Errorf("%s: line 2: items=%v err=%v", name, items, err)
+		}
+		// 1<<32 + 2 becomes line 2 when it is narrowed to a 32-bit int.
+		for _, line := range []string{"4294967298", "9223372036854775808"} {
+			if items, err := tc.load(strings.ReplaceAll(tc.text, "LINE", line), repo, repo); err == nil {
+				t.Errorf("%s: line %s must be rejected, got %v", name, line, items)
+			}
+		}
+	}
+}
+
 func TestProjectDirAndScopedBaselines(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
