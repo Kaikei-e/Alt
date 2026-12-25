@@ -3,5 +3,27 @@
 # Grafana Unified Alerting copies were removed so only one evaluator pages.
 # Do not re-add rules here: a paused copy with noDataState: OK silently
 # treats missing series as healthy if someone unpauses it.
+#
+# Grafana keeps a provisioned rule in its database after the rule leaves the
+# file, and goes on evaluating it. deleteRules is what actually retires one.
 apiVersion: 1
 groups: []
+deleteRules:
+  - orgId: 1
+    uid: kh-availability-burn-high
+  - orgId: 1
+    uid: kh-availability-burn-elevated
+  - orgId: 1
+    uid: kh-freshness-stale
+  - orgId: 1
+    uid: kh-freshness-critical
+  - orgId: 1
+    uid: kh-tracking-failure-high
+  - orgId: 1
+    uid: kh-stream-disconnect-surge
+  - orgId: 1
+    uid: kh-empty-response-high
+  - orgId: 1
+    uid: kh-malformed-why-high
+  - orgId: 1
+    uid: kh-degraded-response-high

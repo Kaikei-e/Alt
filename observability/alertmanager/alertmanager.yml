@@ -80,6 +80,18 @@ route:
       group_interval: 1m
       repeat_interval: 1m
 
+    # A Grafana rule that could not be evaluated. Grafana sends these with the
+    # rule's own severity and summary, so without this route a ClickHouse
+    # restart would arrive as an Emergency "Fatal log detected". One ticket per
+    # outage, and none when it clears within group_wait.
+    - matchers:
+        - alertname=~"DatasourceError|DatasourceNoData"
+      receiver: pushover-ticket
+      group_by: ['alertname']
+      group_wait: 5m
+      group_interval: 30m
+      repeat_interval: 24h
+
     # Wake-the-operator tier. `critical` is included because
     # KnowledgeLoopCrossUserIsolationViolation uses it and is strictly more
     # severe than anything labelled `page`.
