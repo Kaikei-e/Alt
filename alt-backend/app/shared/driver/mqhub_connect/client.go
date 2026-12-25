@@ -306,7 +306,7 @@ func (c *Client) GenerateTagsForArticle(ctx context.Context, req GenerateTagsReq
 		TimeoutMs: req.TimeoutMs,
 	}
 
-	callCtx, cancel := context.WithTimeout(ctx, tagGenerationCallTimeout(req.TimeoutMs))
+	callCtx, cancel := context.WithTimeout(ctx, TagGenerationCallTimeout(req.TimeoutMs))
 	defer cancel()
 
 	resp, err := c.client.GenerateTagsForArticle(callCtx, connect.NewRequest(protoReq))
@@ -337,7 +337,8 @@ func (c *Client) GenerateTagsForArticle(ctx context.Context, req GenerateTagsReq
 	}, nil
 }
 
-func tagGenerationCallTimeout(timeoutMs int32) time.Duration {
+// TagGenerationCallTimeout returns the per-attempt timeout plus the transport margin (defaulting non-positive values).
+func TagGenerationCallTimeout(timeoutMs int32) time.Duration {
 	if timeoutMs <= 0 {
 		timeoutMs = defaultTagGenerationTimeoutMs
 	}

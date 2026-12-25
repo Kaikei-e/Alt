@@ -1079,10 +1079,11 @@ func TestFetchArticleTags_SharedContext_PreservesValuesAndSetsDeadline(t *testin
 		t.Errorf("shared generation context value = %v, want %q", got, "kept")
 	}
 	deadline, ok := seen.Deadline()
+	wantMax := articleReadTimeout + mqhub_connect.TagGenerationCallTimeout(cfg.TagGenerationTimeoutMs) + tagStoreTimeout
 	if !ok {
-		t.Error("shared generation context must have a deadline from TagGenerationTimeoutMs")
-	} else if remaining := time.Until(deadline); remaining <= 0 || remaining > 5*time.Second {
-		t.Errorf("shared generation deadline remaining = %v, want in (0, 5s]", remaining)
+		t.Error("shared generation context must have a deadline derived from TagGenerationTimeoutMs")
+	} else if remaining := time.Until(deadline); remaining <= 5*time.Second || remaining > wantMax {
+		t.Errorf("shared generation deadline remaining = %v, want in (5s, %v]", remaining, wantMax)
 	}
 
 	close(tagger.release)
@@ -1168,7 +1169,7 @@ func (d *timedStoreDB) UpsertArticleTags(ctx context.Context, _ string, _ string
 	if err != nil {
 		return 0, err
 	}
-	return int32(len(tags)), nil
+	return 0, nil
 }
 
 func (d *timedStoreDB) upsertResult() (called bool, tags []domain.TagUpsert, err error) {

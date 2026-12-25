@@ -2,6 +2,7 @@ package articles
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -102,6 +103,11 @@ func (h *Handler) FetchArticleTags(
 		return nil, quotaErr
 	}
 	if err != nil {
+		if errors.Is(err, context.Canceled) && errors.Is(ctx.Err(), context.Canceled) {
+			h.logger.InfoContext(ctx, "FetchArticleTags cancelled by client",
+				"articleID", articleID, "reason", ctx.Err())
+			return nil, connect.NewError(connect.CodeCanceled, errors.New("request cancelled"))
+		}
 		return nil, errorhandler.HandleUpstreamError(ctx, h.logger, err, "FetchArticleTags")
 	}
 

@@ -7,6 +7,7 @@ import (
 	"alt/utils/logger"
 	"context"
 	"errors"
+	"runtime/debug"
 	"time"
 
 	"golang.org/x/sync/singleflight"
@@ -111,11 +112,31 @@ type flightPanicError struct {
 
 func (e *flightPanicError) Error() string { return "panic in singleflight tag generation" }
 
+const (
+	// articleReadTimeout and tagStoreTimeout match datahub_client's 30s unary call timeout.
+	articleReadTimeout = 30 * time.Second
+	tagStoreTimeout    = 30 * time.Second
+)
+
 func (g *FetchArticleTagsGateway) generationTimeout() time.Duration {
-	if g.config.TagGenerationTimeoutMs > 0 {
-		return time.Duration(g.config.TagGenerationTimeoutMs) * time.Millisecond
+	timeoutMs := g.config.TagGenerationTimeoutMs
+	if timeoutMs <= 0 {
+		timeoutMs = DefaultConfig().TagGenerationTimeoutMs
 	}
-	return time.Duration(DefaultConfig().TagGenerationTimeoutMs) * time.Millisecond
+	maxRetries := g.config.MaxRetries
+	if maxRetries < 0 {
+		maxRetries = 0
+	}
+	backoff := g.config.RetryBackoff
+	if backoff < 0 {
+		backoff = 0
+	}
+	attempts := 1 + maxRetries
+	attemptTimeout := mqhub_connect.TagGenerationCallTimeout(timeoutMs)
+	return articleReadTimeout +
+		time.Duration(attempts)*attemptTimeout +
+		time.Duration(maxRetries)*backoff +
+		tagStoreTimeout
 }
 
 // FetchArticleTags retrieves tags associated with a specific article.
@@ -148,20 +169,27 @@ func (g *FetchArticleTagsGateway) FetchArticleTags(ctx context.Context, articleI
 
 	// Detach the shared generation from caller 1's cancellation and charge quota once inside DoChan.
 	ch := g.sfGroup.DoChan(singleflightKey(ctx, articleID), func() (res interface{}, err error) {
-		defer func() {
-			if r := recover(); r != nil {
-				err = &flightPanicError{value: r}
-			}
-		}()
-
 		sfCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), g.generationTimeout())
 		defer cancel()
 
-		release, err := g.quota.AcquireGeneration(sfCtx)
+		var release func()
+		defer func() {
+			if r := recover(); r != nil {
+				logger.Logger.ErrorContext(sfCtx, "panic in singleflight tag generation",
+					"articleID", articleID,
+					"panic", r,
+					"stack", string(debug.Stack()))
+				err = &flightPanicError{value: r}
+			}
+			if release != nil {
+				release()
+			}
+		}()
+
+		release, err = g.quota.AcquireGeneration(sfCtx)
 		if err != nil {
 			return nil, err
 		}
-		defer release()
 
 		return g.generateAndPersistTags(sfCtx, articleID)
 	})
