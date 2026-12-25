@@ -11,7 +11,6 @@ dependencies = [
   "gunicorn>=27.0.1",
   "pydantic>=2.14.4",
   "pydantic-settings>=2.16.3",
-  "orjson>=3.13.0",
   "prometheus-fastapi-instrumentator>=8.1.0",
   "opentelemetry-sdk>=1.45.3",
   "opentelemetry-exporter-otlp-proto-http>=1.45.3",
@@ -57,7 +56,7 @@ dependencies = [
   # bump silently shifts features; move them only together with retraining.
   "sudachipy>=0.6.11,<0.7",
   "sudachidict-core==20260428",
-  "transformers>=5.17.0",
+  "transformers>=5.25.0",
   "torch>=2.15.0",
   "fugashi>=1.5.2",
   "unidic-lite>=1.0.8",
@@ -77,9 +76,6 @@ train = [
   "datasets>=5.0.1",
   "imbalanced-learn>=0.14.2",
 ]
-eval = [
-  "bert-score>=0.3.13",
-]
 
 [project.scripts]
 recap-subworker = "recap_subworker.__main__:main"
@@ -88,7 +84,9 @@ recap-subworker = "recap_subworker.__main__:main"
 package = true
 # numba floor prevents the resolver backtracking to pre-0.56 releases whose
 # llvmlite pin predates Python 3.14 wheels when numpy is newer than numba's cap.
-constraint-dependencies = ["certifi>=2026.10.19", "wheel>=0.46.2", "protobuf>=6.33.5", "Pillow>=13.0.0", "lxml-html-clean>=0.4.4", "aiohttp>=3.14.5", "cryptography>=50.0.0", "Pygments>=2.20.0", "onnx>=1.22.0", "numba>=0.64.0", "urllib3>=2.8.0", "multidict>=6.9.1", "Mako>=1.4.2", "fsspec>=2026.6.0", "pyasn1>=0.6.5"]
+constraint-dependencies = ["certifi>=2026.10.19", "wheel>=0.46.2", "protobuf>=6.33.5", "lxml-html-clean>=0.4.4", "aiohttp>=3.14.5", "cryptography>=50.0.0", "Pygments>=2.20.0", "onnx>=1.22.0", "numba>=0.64.0", "urllib3>=2.8.0", "multidict>=6.9.1", "Mako>=1.4.2", "fsspec>=2026.6.0", "pyasn1>=0.6.5"]
+# deepeval 4.3.7 caps click below 8.4.0, but the huggingface-hub that transformers 5.25+ needs requires click>=8.4.2.
+override-dependencies = ["click>=8.4.2"]
 
 # Route torch to the PyTorch CPU wheel index. Without this, uv.lock resolves
 # torch from PyPI and pulls cuda-bindings + nvidia-*-cu12 + triton (~5 GB) on
@@ -173,7 +171,7 @@ replace-imports-with-any = [
     "faiss.*", "datasets.*", "spacy.*", "janome.*",
     "sudachipy.*", "fugashi.*", "deepeval.*",
     "imblearn.*", "statsmodels.*", "trafilatura.*",
-    "cleanlab.*", "bert_score.*", "fastjsonschema.*",
+    "cleanlab.*", "fastjsonschema.*",
 ]
 
 [tool.pyrefly.errors]

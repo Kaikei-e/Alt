@@ -5,13 +5,13 @@ from __future__ import annotations
 import asyncio
 import functools
 import hashlib
+import json
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
-import orjson
 import structlog
 from sqlalchemy.exc import InterfaceError, OperationalError
 
@@ -63,8 +63,8 @@ _MIN_REPRESENTATIVE_TEXT_LENGTH = 20
 
 
 def _hash_payload(payload: dict[str, Any]) -> str:
-    serialized = orjson.dumps(payload, option=orjson.OPT_SORT_KEYS)
-    return hashlib.sha256(serialized).hexdigest()
+    serialized = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(serialized.encode()).hexdigest()
 
 
 def _should_reuse_idempotent_run(status: str) -> bool:
