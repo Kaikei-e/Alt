@@ -18,7 +18,7 @@ const (
 	// dropped connection costs one page, not the whole enqueue.
 	defaultScanPageSize = 500
 
-	articleScanColumns = `SELECT id, title, content, url, user_id, created_at FROM articles
+	articleScanColumns = `SELECT ` + articleColumns + ` FROM articles
 		WHERE content IS NOT NULL AND content <> '' AND deleted_at IS NULL`
 	articleScanFirstPage = articleScanColumns + ` ORDER BY created_at DESC, id DESC LIMIT $1`
 	articleScanNextPage  = articleScanColumns + ` AND (created_at, id) < ($1, $2)
@@ -95,7 +95,7 @@ func scanArticlePage(rows *sql.Rows, fn func(Article) error) (articlePage, error
 	for rows.Next() {
 		var a Article
 		var rawUserID sql.NullString
-		if err := rows.Scan(&a.ID, &a.Title, &a.Body, &a.URL, &rawUserID, &a.CreatedAt); err != nil {
+		if err := rows.Scan(&a.ID, &a.Title, &a.Body, &a.URL, &rawUserID, &a.CreatedAt, &a.AsOf); err != nil {
 			return page, fmt.Errorf("scan article: %w", err)
 		}
 		if rawUserID.Valid {

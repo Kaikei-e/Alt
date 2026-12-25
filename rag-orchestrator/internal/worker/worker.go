@@ -169,8 +169,14 @@ func (w *JobWorker) processBackfillArticle(ctx context.Context, job *domain.RagJ
 		return fmt.Errorf("invalid user_id: %w", err)
 	}
 
+	savedAt, err := job.TextSavedAt()
+	if err != nil {
+		return err
+	}
+
 	// Throttling could be implemented here (e.g., token bucket or simple sleep)
 	// For now, let's keep it simple as relying on the poll interval acts as a basic rate limiter (1 job/sec/worker)
 
-	return w.indexUsecase.Upsert(ctx, articleID, parsedUserID.String(), title, url, body)
+	_, err = w.indexUsecase.Upsert(ctx, articleID, parsedUserID.String(), title, url, body, savedAt)
+	return err
 }

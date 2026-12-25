@@ -415,12 +415,22 @@ Defines the core entities and interfaces:
 
 Handles the lifecycle of a document version:
 1.  Computes source hash of title + body.
-2.  Checks if content has changed (idempotency).
+2.  Compares the text with the current version. The same text only moves its stored save time forward; a text that was saved before the current one is dropped, so the text saved last stays whatever order the texts arrive in ([[001106]]). See "Which text wins" below.
 3.  Splits body into chunks using `domain.Chunker` (`ChunkerVersionV10`: HTML sanitization → paragraph split → merge-forward so no short fragment is dropped → sentence-aligned split at `MaxChunkLength`=1000 runes, with CJK-aware sentence-boundary detection (`。！？` as well as `.!?`) → sentence-boundary overlap of ~15% (`DefaultOverlapRatio`=0.15) carried into the next chunk). The chunker version is recorded per document version so a corpus can be queried for mixed states and a rebuild can tell "already current" from "still stale".
 4.  Embeds new chunks (embedding happens *before* opening the DB transaction, so the transaction never holds open across network I/O).
 5.  Calculates diffs against the previous version.
 6.  Persists chunks and events (`added`, `updated` etc.).
 7.  Updates the current version pointer.
+
+Steps 5–7 run in one transaction that first creates or locks the `rag_documents` row and compares again, so two deliveries of one article wait for each other.
+
+**Which text wins**: `updated_at` of the request is when the text was saved. It is stored as `rag_document_versions.text_saved_at`; a version without it counts as saved when it was indexed (`created_at`), which is never too early. A dropped text is answered with 200 and `{"status":"dropped"}`, logged as `index_text_dropped`, and counted in `rag_orchestrator_index_text_dropped_total{reason}` (`backfill run --direct` and `backfill rebuild run` are separate processes that nobody scrapes, so look at their log):
+
+| `reason` | Meaning | Action |
+|----------|---------|--------|
+| `older_than_held` | Saved before the text the index holds | None |
+| `held_time_unknown` | Saved before the held text was indexed, and the save time of the held text is not recorded | Run `backfill run` over the article |
+| `save_time_missing` | The caller did not send `updated_at` | Fix the caller |
 
 #### 2. Retrieve Context (`retrieve_context_usecase.go` → `usecase/retrieval.RetrievalGraph`)
 
@@ -478,17 +488,17 @@ A standalone cobra-based CLI for bulk-indexing and full-corpus re-indexing. Buil
 
 | Command | Description |
 |---------|-------------|
-| `backfill run` | Run the (legacy) HTTP backfill process against the orchestrator's upsert endpoint (resumes from a local cursor file) |
+| `backfill run` | Run the (legacy) HTTP backfill process against the orchestrator's upsert endpoint (resumes from a local cursor file). It also records a save time for documents that have none ([[001106]]) |
 | `backfill status` | Show current cursor position |
 | `backfill reset-cursor` | Reset cursor to start from beginning |
-| `backfill rebuild enqueue` | Queue one `rag_jobs` row per source article not already at the target chunker/embedder version (idempotent; `--dry-run` reports without writing) |
+| `backfill rebuild enqueue` | Queue one `rag_jobs` row per source article not already at the target chunker/embedder version (idempotent; `--dry-run` reports without writing). A queued copy never replaces a text that was saved after it was queued |
 | `backfill rebuild run` | Drain the rebuild queue with a bounded pool of parallel workers ([[000987]]); safe to restart — state lives in `rag_jobs` and the recorded per-document chunker/embedder versions, not a local file |
 
 **Flags (`run`):**
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--from` | -- | Start date (YYYY-MM-DD) |
+| `--from` | -- | Start date (YYYY-MM-DD), compared with when the article was created, not when it was last saved |
 | `--to` | today | End date (YYYY-MM-DD) |
 | `--concurrency` | `4` | Concurrent requests |
 | `--batch-size` | `40` | Articles per batch |

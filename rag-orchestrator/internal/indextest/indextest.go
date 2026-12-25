@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"rag-orchestrator/internal/domain"
+	"rag-orchestrator/internal/infra/metrics"
 	"rag-orchestrator/internal/usecase"
 
 	"github.com/google/uuid"
@@ -16,9 +17,10 @@ import (
 // NewUsecase is the one place where tests build the usecase, on this index or on a database.
 func NewUsecase(
 	docs domain.RagDocumentRepository, chunks domain.RagChunkRepository, tx domain.TransactionManager,
-	encoder domain.VectorEncoder, _ *slog.Logger,
+	encoder domain.VectorEncoder, logger *slog.Logger,
 ) usecase.IndexArticleUsecase {
-	return usecase.NewIndexArticleUsecase(docs, chunks, tx, domain.NewSourceHashPolicy(), domain.NewChunker(), encoder)
+	return usecase.NewIndexArticleUsecase(docs, chunks, tx, domain.NewSourceHashPolicy(), domain.NewChunker(), encoder,
+		metrics.NewIndexTextDrops(logger, usecase.DropReasons()...))
 }
 
 // Index embeds nil interfaces, so a repository call it does not know panics.
@@ -83,8 +85,19 @@ func (x *Index) GetByArticleID(context.Context, string) (*domain.RagDocument, er
 	return x.doc, nil
 }
 
-func (x *Index) CreateDocument(_ context.Context, doc *domain.RagDocument) error {
-	x.doc = doc
+func (x *Index) LockOrCreateDocument(_ context.Context, doc *domain.RagDocument) (*domain.RagDocument, error) {
+	if x.doc == nil {
+		x.doc = doc
+	}
+	return x.doc, nil
+}
+
+func (x *Index) SetTextSavedAt(_ context.Context, versionID uuid.UUID, savedAt time.Time) error {
+	for i := range x.versions {
+		if x.versions[i].ID == versionID {
+			x.versions[i].TextSavedAt = &savedAt
+		}
+	}
 	return nil
 }
 

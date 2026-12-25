@@ -2,6 +2,7 @@ package domain
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -29,6 +30,15 @@ type RagDocumentVersion struct {
 	ChunkerVersion  string
 	EmbedderVersion string
 	CreatedAt       time.Time
+	TextSavedAt     *time.Time // nil when the save time of the text was never recorded
+}
+
+// TextTime is when the text was saved, or the latest it can have been saved.
+func (v *RagDocumentVersion) TextTime() time.Time {
+	if v.TextSavedAt != nil {
+		return *v.TextSavedAt
+	}
+	return v.CreatedAt
 }
 
 // RagChunk represents a persistable chunk.
@@ -58,8 +68,8 @@ type RagDocumentRepository interface {
 	// Returns nil, nil if not found.
 	GetByArticleID(ctx context.Context, articleID string) (*RagDocument, error)
 
-	// CreateDocument creates a new document.
-	CreateDocument(ctx context.Context, doc *RagDocument) error
+	// LockOrCreateDocument returns the document of doc's article, or stores doc; the row stays locked until the transaction ends.
+	LockOrCreateDocument(ctx context.Context, doc *RagDocument) (*RagDocument, error)
 
 	// UpdateCurrentVersion updates the current_version_id of a document.
 	UpdateCurrentVersion(ctx context.Context, docID uuid.UUID, versionID uuid.UUID) error
@@ -81,6 +91,9 @@ type RagDocumentRepository interface {
 
 	// CreateVersion creates a new document version.
 	CreateVersion(ctx context.Context, version *RagDocumentVersion) error
+
+	// SetTextSavedAt moves the save time of a version whose text was saved again unchanged.
+	SetTextSavedAt(ctx context.Context, versionID uuid.UUID, savedAt time.Time) error
 
 	// DeleteObsoleteVersions deletes all versions of a document except keepVersionID.
 	DeleteObsoleteVersions(ctx context.Context, docID uuid.UUID, keepVersionID uuid.UUID) error
@@ -186,6 +199,23 @@ type RagJob struct {
 	ErrorMessage *string
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
+}
+
+// TextSavedAt reads the optional updated_at of the payload; nil means the job does not know the save time.
+func (j *RagJob) TextSavedAt() (*time.Time, error) {
+	raw, ok := j.Payload["updated_at"]
+	if !ok {
+		return nil, nil
+	}
+	text, ok := raw.(string)
+	if !ok {
+		return nil, fmt.Errorf("updated_at is a %T, not a string", raw)
+	}
+	savedAt, err := time.Parse(time.RFC3339, text)
+	if err != nil {
+		return nil, fmt.Errorf("parse updated_at: %w", err)
+	}
+	return &savedAt, nil
 }
 
 // RagJobRepository defines the operations for managing background jobs.

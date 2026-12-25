@@ -153,7 +153,8 @@ func NewApplicationComponents(cfg *config.Config, pool *pgxpool.Pool, log *slog.
 	chunker := domain.NewChunker()
 
 	// Index usecase
-	indexUsecase := usecase.NewIndexArticleUsecase(docRepo, chunkRepo, txManager, hasher, chunker, embedder)
+	textDrops := metrics.NewIndexTextDrops(log, usecase.DropReasons()...)
+	indexUsecase := usecase.NewIndexArticleUsecase(docRepo, chunkRepo, txManager, hasher, chunker, embedder, textDrops)
 
 	// Retrieval config
 	retrievalConfig := usecase.RetrievalConfig{
@@ -415,7 +416,7 @@ func NewApplicationComponents(cfg *config.Config, pool *pgxpool.Pool, log *slog.
 	// Factories for hyper-boost
 	embedderFactory := NewEmbedderFactory(cfg.Embedder, log)
 	indexUsecaseFactory := func(encoder domain.VectorEncoder) usecase.IndexArticleUsecase {
-		return usecase.NewIndexArticleUsecase(docRepo, chunkRepo, txManager, hasher, chunker, encoder)
+		return usecase.NewIndexArticleUsecase(docRepo, chunkRepo, txManager, hasher, chunker, encoder, textDrops)
 	}
 
 	// Answer-path metrics need one deployment fact a single request cannot

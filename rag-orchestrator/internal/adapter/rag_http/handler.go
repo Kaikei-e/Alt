@@ -270,14 +270,16 @@ func (h *Handler) UpsertIndex(ctx *echo.Context) error {
 	}
 
 	// Index the article with all required fields from the request
-	if err := indexUsecase.Upsert(
+	outcome, err := indexUsecase.Upsert(
 		timeoutCtx,
 		req.ArticleId,
 		req.UserId,
 		req.Title,
 		req.Url, // URL is a required field per OpenAPI spec
 		req.Body,
-	); err != nil {
+		req.UpdatedAt,
+	)
+	if err != nil {
 		h.logger.Error("failed to upsert index", "error", err)
 		if errors.Is(err, usecase.ErrBlankArticleID) {
 			return ctx.JSON(http.StatusBadRequest, map[string]string{"error": "article_id is required"})
@@ -303,7 +305,7 @@ func (h *Handler) UpsertIndex(ctx *echo.Context) error {
 		return ctx.JSON(http.StatusInternalServerError, map[string]string{"error": "failed to index article"})
 	}
 
-	return ctx.JSON(http.StatusOK, map[string]string{"status": "indexed"})
+	return ctx.JSON(http.StatusOK, map[string]string{"status": string(outcome)})
 }
 
 // BackfillDocumentOwners sets user_id for documents where user_id is currently NULL.
@@ -530,6 +532,8 @@ type backfillRequest struct {
 	Title     string `json:"title"`
 	Body      string `json:"body"`
 	URL       string `json:"url"`
+	// UpdatedAt is when the text was saved. A job without it can index an article, but not replace its text.
+	UpdatedAt *time.Time `json:"updated_at"`
 }
 
 // Backfill enqueues an article for indexing
@@ -574,6 +578,9 @@ func (h *Handler) Backfill(ctx *echo.Context) error {
 	}
 	if req.URL != "" {
 		payload["url"] = req.URL
+	}
+	if req.UpdatedAt != nil {
+		payload["updated_at"] = req.UpdatedAt.Format(time.RFC3339Nano)
 	}
 
 	job := &domain.RagJob{

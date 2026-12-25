@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"rag-orchestrator/internal/domain"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -52,16 +53,21 @@ func (r *ragDocumentRepository) GetByArticleID(ctx context.Context, articleID st
 	return &doc, nil
 }
 
-func (r *ragDocumentRepository) CreateDocument(ctx context.Context, doc *domain.RagDocument) error {
+func (r *ragDocumentRepository) LockOrCreateDocument(ctx context.Context, doc *domain.RagDocument) (*domain.RagDocument, error) {
+	// DO NOTHING would neither lock nor return the row of a document that already exists.
 	query := `
 		INSERT INTO rag_documents (id, article_id, user_id, current_version_id, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, $5, $6)
+		ON CONFLICT (article_id) DO UPDATE SET article_id = EXCLUDED.article_id
+		RETURNING id, article_id, user_id, current_version_id, created_at, updated_at
 	`
-	_, err := r.getExecutor(ctx).Exec(ctx, query, doc.ID, doc.ArticleID, doc.UserID, doc.CurrentVersionID, doc.CreatedAt, doc.UpdatedAt)
-	if err != nil {
-		return fmt.Errorf("failed to insert document: %w", err)
+	row := r.getExecutor(ctx).QueryRow(ctx, query, doc.ID, doc.ArticleID, doc.UserID, doc.CurrentVersionID, doc.CreatedAt, doc.UpdatedAt)
+
+	var stored domain.RagDocument
+	if err := row.Scan(&stored.ID, &stored.ArticleID, &stored.UserID, &stored.CurrentVersionID, &stored.CreatedAt, &stored.UpdatedAt); err != nil {
+		return nil, fmt.Errorf("failed to lock or insert document: %w", err)
 	}
-	return nil
+	return &stored, nil
 }
 
 func (r *ragDocumentRepository) UpdateCurrentVersion(ctx context.Context, docID uuid.UUID, versionID uuid.UUID) error {
@@ -119,7 +125,7 @@ func (r *ragDocumentRepository) BackfillOwnerIfNull(ctx context.Context, article
 
 func (r *ragDocumentRepository) GetLatestVersion(ctx context.Context, docID uuid.UUID) (*domain.RagDocumentVersion, error) {
 	query := `
-		SELECT id, document_id, version_number, title, url, source_hash, chunker_version, embedder_version, created_at
+		SELECT id, document_id, version_number, title, url, source_hash, chunker_version, embedder_version, created_at, text_saved_at
 		FROM rag_document_versions
 		WHERE document_id = $1
 		ORDER BY version_number DESC
@@ -129,7 +135,7 @@ func (r *ragDocumentRepository) GetLatestVersion(ctx context.Context, docID uuid
 
 	var ver domain.RagDocumentVersion
 	var title, url pgtype.Text
-	err := row.Scan(&ver.ID, &ver.DocumentID, &ver.VersionNumber, &title, &url, &ver.SourceHash, &ver.ChunkerVersion, &ver.EmbedderVersion, &ver.CreatedAt)
+	err := row.Scan(&ver.ID, &ver.DocumentID, &ver.VersionNumber, &title, &url, &ver.SourceHash, &ver.ChunkerVersion, &ver.EmbedderVersion, &ver.CreatedAt, &ver.TextSavedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -145,7 +151,7 @@ func (r *ragDocumentRepository) GetLatestVersion(ctx context.Context, docID uuid
 
 func (r *ragDocumentRepository) GetVersionByID(ctx context.Context, versionID uuid.UUID) (*domain.RagDocumentVersion, error) {
 	query := `
-		SELECT id, document_id, version_number, title, url, source_hash, chunker_version, embedder_version, created_at
+		SELECT id, document_id, version_number, title, url, source_hash, chunker_version, embedder_version, created_at, text_saved_at
 		FROM rag_document_versions
 		WHERE id = $1
 	`
@@ -153,7 +159,7 @@ func (r *ragDocumentRepository) GetVersionByID(ctx context.Context, versionID uu
 
 	var ver domain.RagDocumentVersion
 	var title, url pgtype.Text
-	err := row.Scan(&ver.ID, &ver.DocumentID, &ver.VersionNumber, &title, &url, &ver.SourceHash, &ver.ChunkerVersion, &ver.EmbedderVersion, &ver.CreatedAt)
+	err := row.Scan(&ver.ID, &ver.DocumentID, &ver.VersionNumber, &title, &url, &ver.SourceHash, &ver.ChunkerVersion, &ver.EmbedderVersion, &ver.CreatedAt, &ver.TextSavedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -169,12 +175,24 @@ func (r *ragDocumentRepository) GetVersionByID(ctx context.Context, versionID uu
 
 func (r *ragDocumentRepository) CreateVersion(ctx context.Context, version *domain.RagDocumentVersion) error {
 	query := `
-		INSERT INTO rag_document_versions (id, document_id, version_number, title, url, source_hash, chunker_version, embedder_version, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		INSERT INTO rag_document_versions (id, document_id, version_number, title, url, source_hash, chunker_version, embedder_version, created_at, text_saved_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 	`
-	_, err := r.getExecutor(ctx).Exec(ctx, query, version.ID, version.DocumentID, version.VersionNumber, version.Title, version.URL, version.SourceHash, version.ChunkerVersion, version.EmbedderVersion, version.CreatedAt)
+	_, err := r.getExecutor(ctx).Exec(ctx, query, version.ID, version.DocumentID, version.VersionNumber, version.Title, version.URL, version.SourceHash, version.ChunkerVersion, version.EmbedderVersion, version.CreatedAt, version.TextSavedAt)
 	if err != nil {
 		return fmt.Errorf("failed to insert version: %w", err)
+	}
+	return nil
+}
+
+func (r *ragDocumentRepository) SetTextSavedAt(ctx context.Context, versionID uuid.UUID, savedAt time.Time) error {
+	query := `
+		UPDATE rag_document_versions
+		SET text_saved_at = $2
+		WHERE id = $1
+	`
+	if _, err := r.getExecutor(ctx).Exec(ctx, query, versionID, savedAt); err != nil {
+		return fmt.Errorf("failed to set text save time: %w", err)
 	}
 	return nil
 }

@@ -31,7 +31,11 @@ type Article struct {
 	URL       string    `json:"url"`
 	UserID    string    `json:"user_id"`
 	CreatedAt time.Time `json:"created_at"`
+	AsOf      time.Time `json:"as_of"`
 }
+
+// as_of is a minute old because a save that took its time earlier may not have committed when the row is read.
+const articleColumns = `id, title, content, url, user_id, created_at, now() - interval '1 minute' AS as_of`
 
 // Config holds the runner configuration.
 type Config struct {
@@ -256,7 +260,7 @@ func (r *Runner) processDay(ctx context.Context, day time.Time, cursor *Cursor, 
 	dayEnd := day.AddDate(0, 0, 1)
 
 	query := `
-		SELECT id, title, content, url, user_id, created_at
+		SELECT ` + articleColumns + `
 		FROM articles
 		WHERE content IS NOT NULL AND content != ''
 		  AND deleted_at IS NULL
@@ -279,7 +283,7 @@ func (r *Runner) processDay(ctx context.Context, day time.Time, cursor *Cursor, 
 // runAll processes all articles using cursor-based pagination.
 func (r *Runner) runAll(ctx context.Context, cursor Cursor) error {
 	query := `
-		SELECT id, title, content, url, user_id, created_at
+		SELECT ` + articleColumns + `
 		FROM articles
 		WHERE content IS NOT NULL AND content != ''
 		  AND deleted_at IS NULL
@@ -329,7 +333,7 @@ func (r *Runner) processBatches(ctx context.Context, query string, args []interf
 		for i := 0; i < r.cfg.BatchSize && rows.Next(); i++ {
 			var a Article
 			var rawUserID sql.NullString
-			if err := rows.Scan(&a.ID, &a.Title, &a.Body, &a.URL, &rawUserID, &a.CreatedAt); err != nil {
+			if err := rows.Scan(&a.ID, &a.Title, &a.Body, &a.URL, &rawUserID, &a.CreatedAt, &a.AsOf); err != nil {
 				r.logger.Warn("failed to scan article", slog.String("error", err.Error()))
 				continue
 			}
@@ -460,6 +464,7 @@ func (r *Runner) sendArticle(ctx context.Context, a Article) error {
 		"body":         a.Body,
 		"url":          a.URL,
 		"published_at": a.CreatedAt.Format(time.RFC3339),
+		"updated_at":   a.AsOf.Format(time.RFC3339Nano),
 	}
 	data, err := json.Marshal(payload)
 	if err != nil {

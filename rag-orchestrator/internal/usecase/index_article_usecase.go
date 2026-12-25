@@ -15,12 +15,34 @@ import (
 )
 
 type IndexArticleUsecase interface {
-	// Upsert indexes an article. It is idempotent.
-	Upsert(ctx context.Context, articleID, userID, title, url, body string) error
+	// Upsert indexes a text unless the index holds one that was saved later; a nil savedAt means nobody recorded the time.
+	Upsert(ctx context.Context, articleID, userID, title, url, body string, savedAt *time.Time) (UpsertOutcome, error)
 	// Delete removes an article (soft delete logic).
 	Delete(ctx context.Context, articleID string) error
 	// BackfillOwners batch updates document user_id where currently NULL.
 	BackfillOwners(ctx context.Context, items []OwnerBackfillItem) (OwnerBackfillResult, error)
+}
+
+type UpsertOutcome string
+
+const (
+	UpsertIndexed UpsertOutcome = "indexed"
+	UpsertDropped UpsertOutcome = "dropped"
+)
+
+const (
+	DropOlderThanHeld   = "older_than_held"
+	DropHeldTimeUnknown = "held_time_unknown"
+	DropSaveTimeMissing = "save_time_missing"
+)
+
+func DropReasons() []string {
+	return []string{DropOlderThanHeld, DropHeldTimeUnknown, DropSaveTimeMissing}
+}
+
+// DroppedTextRecorder is called by Upsert itself, so that no caller can lose a text without a trace.
+type DroppedTextRecorder interface {
+	RecordDroppedText(ctx context.Context, articleID, reason string, savedAt *time.Time, heldAt time.Time)
 }
 
 type OwnerBackfillItem struct {
@@ -41,6 +63,7 @@ type indexArticleUsecase struct {
 	hasher    domain.SourceHashPolicy
 	chunker   domain.Chunker
 	encoder   domain.VectorEncoder
+	dropped   DroppedTextRecorder
 }
 
 func NewIndexArticleUsecase(
@@ -50,7 +73,11 @@ func NewIndexArticleUsecase(
 	hasher domain.SourceHashPolicy,
 	chunker domain.Chunker,
 	encoder domain.VectorEncoder,
+	dropped DroppedTextRecorder,
 ) IndexArticleUsecase {
+	if dropped == nil {
+		panic("index usecase: DroppedTextRecorder is required")
+	}
 	return &indexArticleUsecase{
 		docRepo:   docRepo,
 		chunkRepo: chunkRepo,
@@ -58,6 +85,7 @@ func NewIndexArticleUsecase(
 		hasher:    hasher,
 		chunker:   chunker,
 		encoder:   encoder,
+		dropped:   dropped,
 	}
 }
 
@@ -75,267 +103,331 @@ var (
 	ErrOwnerConflict  = errors.New("indexArticleUsecase: document owned by another user")
 )
 
-// Upsert indexes an article: (1) a read-only pre-check skips the work
-// entirely when the article hasn't changed, (2) chunking, (3) embedding —
-// a network call to the encoder that can take 10-60s for large articles —
-// all run with NO database transaction open, and only then (4) does a
-// single write transaction open to re-check idempotency and persist
-// document/version/chunks/events atomically. Holding a transaction open
-// across the embedder network call previously caused idle-in-transaction
-// timeouts (SQLSTATE 25P03) on rag-db for the largest articles.
-func (u *indexArticleUsecase) Upsert(ctx context.Context, articleID, userID, title, url, body string) error {
+type arrivingText struct {
+	articleID       string
+	owner           uuid.UUID
+	title           string
+	url             string
+	body            string
+	sourceHash      string
+	chunkerVersion  string
+	embedderVersion string
+	savedAt         *time.Time
+}
+
+type textDecision int
+
+const (
+	keepHeld textDecision = iota
+	moveHeldTime
+	takeArriving
+	dropArriving
+)
+
+func (a *arrivingText) sameTextAs(held *domain.RagDocumentVersion) bool {
+	return held.SourceHash == a.sourceHash && held.URL == a.url && held.Title == a.title
+}
+
+func (a *arrivingText) decide(held *domain.RagDocumentVersion) textDecision {
+	switch {
+	case held == nil:
+		return takeArriving
+	case !a.sameTextAs(held):
+		if a.savedAt == nil || a.savedAt.Before(held.TextTime()) {
+			return dropArriving
+		}
+		return takeArriving
+	// A chunker change invalidates the chunks and an embedder change the vectors, so the save time does not matter.
+	case held.ChunkerVersion != a.chunkerVersion || held.EmbedderVersion != a.embedderVersion:
+		return takeArriving
+	case a.savedAt != nil && a.savedAt.After(held.TextTime()):
+		return moveHeldTime
+	default:
+		return keepHeld
+	}
+}
+
+func (a *arrivingText) timeInPlaceOf(held *domain.RagDocumentVersion) *time.Time {
+	if held == nil || !a.sameTextAs(held) {
+		return a.savedAt
+	}
+	latest := held.TextTime()
+	if a.savedAt != nil && a.savedAt.After(latest) {
+		latest = *a.savedAt
+	}
+	return &latest
+}
+
+func (a *arrivingText) dropReason(held *domain.RagDocumentVersion) string {
+	switch {
+	case a.savedAt == nil:
+		return DropSaveTimeMissing
+	case held.TextSavedAt == nil:
+		return DropHeldTimeUnknown
+	default:
+		return DropOlderThanHeld
+	}
+}
+
+// Upsert embeds with no transaction open: one held across the 10-60s encoder call hit idle-in-transaction timeouts (25P03).
+func (u *indexArticleUsecase) Upsert(ctx context.Context, articleID, userID, title, url, body string, savedAt *time.Time) (UpsertOutcome, error) {
 	if strings.TrimSpace(articleID) == "" {
-		return ErrBlankArticleID
+		return "", ErrBlankArticleID
 	}
 
 	if strings.TrimSpace(userID) == "" {
-		return ErrBlankUserID
+		return "", ErrBlankUserID
 	}
 	parsedUserID, err := uuid.Parse(strings.TrimSpace(userID))
 	if err != nil {
-		return ErrInvalidUserID
+		return "", ErrInvalidUserID
 	}
 
-	sourceHash := u.hasher.Compute(title, body)
-	chunkerVersion := string(u.chunker.Version())
-	embedderVersion := ""
+	text := &arrivingText{
+		articleID:      articleID,
+		owner:          parsedUserID,
+		title:          title,
+		url:            url,
+		body:           body,
+		sourceHash:     u.hasher.Compute(title, body),
+		chunkerVersion: string(u.chunker.Version()),
+	}
 	if u.encoder != nil {
-		embedderVersion = u.encoder.Version()
+		text.embedderVersion = u.encoder.Version()
+	}
+	if savedAt != nil {
+		// PostgreSQL stores microseconds, so a finer time would look later than its own stored copy.
+		stored := savedAt.Truncate(time.Microsecond)
+		text.savedAt = &stored
 	}
 
-	// Pre-check (read-only, no transaction): skip chunking/embedding
-	// entirely when the article hasn't changed. This is a fast-path only —
-	// the authoritative check is repeated inside the write transaction
-	// below, since state can change between this read and the transaction
-	// start (e.g. a concurrent upsert of the same article committing
-	// first).
-	doc, latestVer, err := u.loadCurrent(ctx, articleID)
+	doc, held, err := u.loadCurrent(ctx, articleID)
+	if err != nil {
+		return "", err
+	}
+	if doc != nil && doc.UserID != nil && *doc.UserID != parsedUserID {
+		return "", ErrOwnerConflict
+	}
+
+	next := text.decide(held)
+	settled := doc != nil && doc.UserID != nil && (next == keepHeld || next == dropArriving)
+	var entry *indexEntry
+	for !settled {
+		if next == takeArriving {
+			if entry, err = u.prepare(ctx, text); err != nil {
+				return "", err
+			}
+		}
+		if next, held, err = u.write(ctx, text, entry); err != nil {
+			return "", err
+		}
+		// Without an entry, another text took the place of the unchanged one before the lock, so this one needs embedding after all.
+		settled = next != takeArriving || entry != nil
+	}
+
+	if next == dropArriving {
+		u.dropped.RecordDroppedText(ctx, articleID, text.dropReason(held), text.savedAt, held.TextTime())
+		return UpsertDropped, nil
+	}
+	return UpsertIndexed, nil
+}
+
+type indexEntry struct {
+	versionID uuid.UUID
+	createdAt time.Time
+	chunks    []domain.Chunk
+	ragChunks []domain.RagChunk
+}
+
+func (u *indexArticleUsecase) prepare(ctx context.Context, text *arrivingText) (*indexEntry, error) {
+	chunks, err := u.chunker.Chunk(text.body)
+	if err != nil {
+		return nil, fmt.Errorf("failed to chunk body: %w", err)
+	}
+
+	entry := &indexEntry{versionID: uuid.New(), createdAt: time.Now(), chunks: chunks}
+	contents := make([]string, 0, len(chunks))
+	for _, c := range chunks {
+		entry.ragChunks = append(entry.ragChunks, domain.RagChunk{
+			ID:        uuid.New(),
+			VersionID: entry.versionID,
+			Ordinal:   c.Ordinal,
+			Content:   c.Content,
+			CreatedAt: entry.createdAt,
+		})
+		contents = append(contents, c.Content)
+	}
+	if u.encoder == nil || len(contents) == 0 {
+		return entry, nil
+	}
+
+	embeddings, err := u.encoder.Encode(ctx, contents)
+	if err != nil {
+		return nil, fmt.Errorf("failed to encode chunks: %w", err)
+	}
+	// A short slice without an error is a silent encoder failure, and would store chunks without embeddings.
+	if len(embeddings) != len(contents) {
+		return nil, fmt.Errorf("embeddings count mismatch: got %d, want %d", len(embeddings), len(contents))
+	}
+	for i := range embeddings {
+		// A wrong model behind the embedder URL would otherwise surface as a raw pgvector error inside the write transaction.
+		if len(embeddings[i]) != domain.EmbeddingDimension {
+			return nil, fmt.Errorf("embedding dimension mismatch from embedder %q: got %d, want %d",
+				text.embedderVersion, len(embeddings[i]), domain.EmbeddingDimension)
+		}
+		entry.ragChunks[i].Embedding = pgvector.NewVector(embeddings[i])
+	}
+	return entry, nil
+}
+
+// write decides again under the lock of the document row; it stores nothing when the text must be taken but entry is nil.
+func (u *indexArticleUsecase) write(ctx context.Context, text *arrivingText, entry *indexEntry) (next textDecision, held *domain.RagDocumentVersion, err error) {
+	err = u.txManager.RunInTx(ctx, func(ctx context.Context) error {
+		now := time.Now()
+		doc, err := u.docRepo.LockOrCreateDocument(ctx, &domain.RagDocument{
+			ID:        uuid.New(),
+			ArticleID: text.articleID,
+			UserID:    &text.owner,
+			CreatedAt: now,
+			UpdatedAt: now,
+		})
+		if err != nil {
+			return fmt.Errorf("failed to lock document: %w", err)
+		}
+		if doc.UserID == nil {
+			if err := u.docRepo.SetDocumentOwner(ctx, doc.ID, text.owner); err != nil {
+				return fmt.Errorf("failed to set document owner: %w", err)
+			}
+		} else if *doc.UserID != text.owner {
+			return ErrOwnerConflict
+		}
+
+		if held, err = u.heldVersion(ctx, doc); err != nil {
+			return err
+		}
+		next = text.decide(held)
+		switch {
+		case next == moveHeldTime:
+			if err := u.docRepo.SetTextSavedAt(ctx, held.ID, *text.savedAt); err != nil {
+				return fmt.Errorf("failed to move the save time: %w", err)
+			}
+		case next == takeArriving && entry != nil:
+			return u.replace(ctx, doc, held, text, entry)
+		}
+		return nil
+	})
+	return next, held, err
+}
+
+func (u *indexArticleUsecase) replace(ctx context.Context, doc *domain.RagDocument, held *domain.RagDocumentVersion, text *arrivingText, entry *indexEntry) error {
+	newVer := &domain.RagDocumentVersion{
+		ID:              entry.versionID,
+		DocumentID:      doc.ID,
+		VersionNumber:   1,
+		Title:           text.title,
+		URL:             text.url,
+		SourceHash:      text.sourceHash,
+		ChunkerVersion:  text.chunkerVersion,
+		EmbedderVersion: text.embedderVersion,
+		CreatedAt:       entry.createdAt,
+		TextSavedAt:     text.timeInPlaceOf(held),
+	}
+	if held != nil {
+		newVer.VersionNumber = held.VersionNumber + 1
+	}
+	if err := u.docRepo.CreateVersion(ctx, newVer); err != nil {
+		return fmt.Errorf("failed to create version: %w", err)
+	}
+
+	if err := u.chunkRepo.BulkInsertChunks(ctx, entry.ragChunks); err != nil {
+		return fmt.Errorf("failed to insert chunks: %w", err)
+	}
+
+	chunkEvents, err := u.chunkEvents(ctx, held, entry)
 	if err != nil {
 		return err
 	}
-	if doc != nil && doc.UserID != nil && *doc.UserID != parsedUserID {
-		return ErrOwnerConflict
-	}
-	if isUpToDate(latestVer, sourceHash, url, title, chunkerVersion, embedderVersion) {
-		if doc != nil && doc.UserID == nil {
-			if err := u.docRepo.SetDocumentOwner(ctx, doc.ID, parsedUserID); err != nil {
-				return fmt.Errorf("failed to set document owner: %w", err)
-			}
-		}
-		return nil
+	if err := u.chunkRepo.InsertEvents(ctx, chunkEvents); err != nil {
+		return fmt.Errorf("failed to insert events: %w", err)
 	}
 
-	// Create chunks (CPU-only, no I/O).
-	chunks, err := u.chunker.Chunk(body)
-	if err != nil {
-		return fmt.Errorf("failed to chunk body: %w", err)
+	if err := u.docRepo.UpdateCurrentVersion(ctx, doc.ID, entry.versionID); err != nil {
+		return fmt.Errorf("failed to update current version: %w", err)
 	}
 
-	now := time.Now()
-	newVersionID := uuid.New()
-
-	// Map domain.Chunk to domain.RagChunk
-	var ragChunks []domain.RagChunk
-	var contentsToEmbed []string
-	var chunkIndicesToEmbed []int
-
-	for i, c := range chunks {
-		ragChunk := domain.RagChunk{
-			ID:        uuid.New(),
-			VersionID: newVersionID,
-			Ordinal:   c.Ordinal,
-			Content:   c.Content,
-			CreatedAt: now,
-		}
-		ragChunks = append(ragChunks, ragChunk)
-		contentsToEmbed = append(contentsToEmbed, c.Content)
-		chunkIndicesToEmbed = append(chunkIndicesToEmbed, i)
-	}
-
-	// Embed — the network call to the encoder — happens here, before any
-	// transaction is opened.
-	if u.encoder != nil && len(contentsToEmbed) > 0 {
-		embeddings, err := u.encoder.Encode(ctx, contentsToEmbed)
-		if err != nil {
-			return fmt.Errorf("failed to encode chunks: %w", err)
-		}
-		// A nil/short embeddings slice with no error is indistinguishable from
-		// silent encoder failure; treat it as an explicit error rather than
-		// storing chunks without embeddings.
-		if len(embeddings) != len(contentsToEmbed) {
-			return fmt.Errorf("embeddings count mismatch: got %d, want %d", len(embeddings), len(contentsToEmbed))
-		}
-		for i, idx := range chunkIndicesToEmbed {
-			// Width, not just count: a wrong model behind the embedder URL
-			// otherwise surfaces as a raw pgvector error from inside the write
-			// transaction, and a same-width wrong model not at all.
-			if len(embeddings[i]) != domain.EmbeddingDimension {
-				return fmt.Errorf("embedding dimension mismatch from embedder %q: got %d, want %d",
-					embedderVersion, len(embeddings[i]), domain.EmbeddingDimension)
-			}
-			ragChunks[idx].Embedding = pgvector.NewVector(embeddings[i])
+	if held != nil {
+		if err := u.docRepo.DeleteObsoleteVersions(ctx, doc.ID, entry.versionID); err != nil {
+			return fmt.Errorf("failed to delete obsolete versions: %w", err)
 		}
 	}
+	return nil
+}
 
-	return u.txManager.RunInTx(ctx, func(ctx context.Context) error {
-		// Re-check inside the transaction: another upsert of the same
-		// article may have committed between the pre-check above and this
-		// transaction beginning. This re-check — not the pre-check — is
-		// what keeps Upsert idempotent under concurrent callers. A losing
-		// writer that still gets past this check will hit the DB's unique
-		// constraints (rag_documents.article_id;
-		// rag_document_versions(document_id, version_number)) on insert,
-		// which the HTTP handler already reports as 409 Conflict
-		// (isDuplicateKeyError in rag_http/handler.go).
-		doc, latestVer, err := u.loadCurrent(ctx, articleID)
-		if err != nil {
-			return err
-		}
+func (u *indexArticleUsecase) chunkEvents(ctx context.Context, held *domain.RagDocumentVersion, entry *indexEntry) ([]domain.RagChunkEvent, error) {
+	var chunkEvents []domain.RagChunkEvent
 
-		if doc != nil {
-			if doc.UserID != nil {
-				if *doc.UserID != parsedUserID {
-					return ErrOwnerConflict
-				}
-			} else {
-				if err := u.docRepo.SetDocumentOwner(ctx, doc.ID, parsedUserID); err != nil {
-					return fmt.Errorf("failed to set document owner: %w", err)
-				}
-				doc.UserID = &parsedUserID
-			}
-		}
-
-		if isUpToDate(latestVer, sourceHash, url, title, chunkerVersion, embedderVersion) {
-			return nil
-		}
-
-		// Insert Document if new
-		if doc == nil {
-			doc = &domain.RagDocument{
+	if held == nil {
+		for _, rc := range entry.ragChunks {
+			chunkEvents = append(chunkEvents, domain.RagChunkEvent{
 				ID:        uuid.New(),
-				ArticleID: articleID,
-				UserID:    &parsedUserID,
-				CreatedAt: now,
-				UpdatedAt: now,
+				VersionID: entry.versionID,
+				ChunkID:   chunkIDPtr(rc.ID),
+				Ordinal:   rc.Ordinal,
+				EventType: "added",
+				CreatedAt: entry.createdAt,
+			})
+		}
+		return chunkEvents, nil
+	}
+
+	oldRagChunks, err := u.chunkRepo.GetChunksByVersionID(ctx, held.ID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to fetch old chunks: %w", err)
+	}
+
+	var oldChunks []domain.Chunk
+	oldChunkMap := make(map[int]uuid.UUID) // Ordinal -> ID
+	for _, rc := range oldRagChunks {
+		oldChunks = append(oldChunks, domain.Chunk{
+			Ordinal: rc.Ordinal,
+			Content: rc.Content,
+			Hash:    computeHash(rc.Content),
+		})
+		oldChunkMap[rc.Ordinal] = rc.ID
+	}
+
+	ordinalToIdx := make(map[int]int, len(entry.ragChunks))
+	for i, rc := range entry.ragChunks {
+		ordinalToIdx[rc.Ordinal] = i
+	}
+
+	for _, de := range domain.DiffChunks(oldChunks, entry.chunks) {
+		rce := domain.RagChunkEvent{
+			ID:        uuid.New(),
+			VersionID: entry.versionID,
+			CreatedAt: entry.createdAt,
+			EventType: string(de.Type),
+		}
+
+		switch de.Type {
+		case domain.ChunkEventAdded, domain.ChunkEventUpdated, domain.ChunkEventUnchanged:
+			idx, ok := ordinalToIdx[de.NewChunk.Ordinal]
+			if !ok {
+				// Ordinal may be non-contiguous; skip rather than panic on slice index.
+				continue
 			}
-			if err := u.docRepo.CreateDocument(ctx, doc); err != nil {
-				return fmt.Errorf("failed to create document: %w", err)
+			rce.ChunkID = chunkIDPtr(entry.ragChunks[idx].ID)
+			rce.Ordinal = de.NewChunk.Ordinal
+		case domain.ChunkEventDeleted:
+			if oldID, ok := oldChunkMap[de.OldChunk.Ordinal]; ok {
+				rce.ChunkID = chunkIDPtr(oldID)
 			}
+			rce.Ordinal = de.OldChunk.Ordinal
 		}
 
-		// Insert Version
-		newVer := &domain.RagDocumentVersion{
-			ID:              newVersionID,
-			DocumentID:      doc.ID,
-			VersionNumber:   1,
-			Title:           title,
-			URL:             url,
-			SourceHash:      sourceHash,
-			ChunkerVersion:  chunkerVersion,
-			EmbedderVersion: embedderVersion,
-			CreatedAt:       now,
-		}
-		if latestVer != nil {
-			newVer.VersionNumber = latestVer.VersionNumber + 1
-		}
-		if err := u.docRepo.CreateVersion(ctx, newVer); err != nil {
-			return fmt.Errorf("failed to create version: %w", err)
-		}
-
-		// Insert Chunks
-		if err := u.chunkRepo.BulkInsertChunks(ctx, ragChunks); err != nil {
-			return fmt.Errorf("failed to insert chunks: %w", err)
-		}
-
-		// Compute Diff Events
-		var chunkEvents []domain.RagChunkEvent
-
-		if latestVer == nil {
-			// All Added
-			for _, rc := range ragChunks {
-				id := rc.ID
-				chunkEvents = append(chunkEvents, domain.RagChunkEvent{
-					ID:        uuid.New(),
-					VersionID: newVersionID,
-					ChunkID:   &id,
-					Ordinal:   rc.Ordinal,
-					EventType: "added",
-					CreatedAt: now,
-				})
-			}
-		} else {
-			// Fetch old chunks and compute diff
-			oldRagChunks, err := u.chunkRepo.GetChunksByVersionID(ctx, latestVer.ID)
-			if err != nil {
-				return fmt.Errorf("failed to fetch old chunks: %w", err)
-			}
-
-			var oldChunks []domain.Chunk
-			oldChunkMap := make(map[int]uuid.UUID) // Ordinal -> ID
-
-			for _, rc := range oldRagChunks {
-				oldChunks = append(oldChunks, domain.Chunk{
-					Ordinal: rc.Ordinal,
-					Content: rc.Content,
-					Hash:    computeHash(rc.Content),
-				})
-				oldChunkMap[rc.Ordinal] = rc.ID
-			}
-
-			// Run Diff
-			diffEvents := domain.DiffChunks(oldChunks, chunks)
-
-			ordinalToIdx := make(map[int]int, len(ragChunks))
-			for i, rc := range ragChunks {
-				ordinalToIdx[rc.Ordinal] = i
-			}
-
-			// Map DiffEvents to RagChunkEvents
-			for _, de := range diffEvents {
-				rce := domain.RagChunkEvent{
-					ID:        uuid.New(),
-					VersionID: newVersionID,
-					CreatedAt: now,
-					EventType: string(de.Type),
-				}
-
-				switch de.Type {
-				case domain.ChunkEventAdded, domain.ChunkEventUpdated, domain.ChunkEventUnchanged:
-					idx, ok := ordinalToIdx[de.NewChunk.Ordinal]
-					if !ok {
-						// Ordinal may be non-contiguous; skip rather than panic on slice index.
-						continue
-					}
-					rce.ChunkID = chunkIDPtr(ragChunks[idx].ID)
-					rce.Ordinal = de.NewChunk.Ordinal
-				case domain.ChunkEventDeleted:
-					if oldID, ok := oldChunkMap[de.OldChunk.Ordinal]; ok {
-						rce.ChunkID = chunkIDPtr(oldID)
-					}
-					rce.Ordinal = de.OldChunk.Ordinal
-				}
-
-				chunkEvents = append(chunkEvents, rce)
-			}
-		}
-
-		if err := u.chunkRepo.InsertEvents(ctx, chunkEvents); err != nil {
-			return fmt.Errorf("failed to insert events: %w", err)
-		}
-
-		// Update Current Version
-		if err := u.docRepo.UpdateCurrentVersion(ctx, doc.ID, newVersionID); err != nil {
-			return fmt.Errorf("failed to update current version: %w", err)
-		}
-
-		if latestVer != nil {
-			if err := u.docRepo.DeleteObsoleteVersions(ctx, doc.ID, newVersionID); err != nil {
-				return fmt.Errorf("failed to delete obsolete versions: %w", err)
-			}
-		}
-
-		return nil
-	})
+		chunkEvents = append(chunkEvents, rce)
+	}
+	return chunkEvents, nil
 }
 
 func (u *indexArticleUsecase) Delete(ctx context.Context, articleID string) error {
@@ -409,40 +501,27 @@ func (u *indexArticleUsecase) Delete(ctx context.Context, articleID string) erro
 	})
 }
 
-// loadCurrent loads the document and its latest version for articleID.
-// Returns (nil, nil, nil) if the document doesn't exist yet, and
-// (doc, nil, nil) if it exists but has no version. Used both by the
-// pre-check (outside any transaction) and the re-check (inside the write
-// transaction) in Upsert.
 func (u *indexArticleUsecase) loadCurrent(ctx context.Context, articleID string) (*domain.RagDocument, *domain.RagDocumentVersion, error) {
 	doc, err := u.docRepo.GetByArticleID(ctx, articleID)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to get document: %w", err)
 	}
-	if doc == nil || doc.CurrentVersionID == nil {
-		return doc, nil, nil
+	if doc == nil {
+		return nil, nil, nil
 	}
-	latestVer, err := u.docRepo.GetLatestVersion(ctx, doc.ID)
-	if err != nil {
-		return nil, nil, fmt.Errorf("failed to get latest version: %w", err)
-	}
-	return doc, latestVer, nil
+	held, err := u.heldVersion(ctx, doc)
+	return doc, held, err
 }
 
-// isUpToDate reports whether latestVer already reflects sourceHash/url/title
-// under chunkerVersion and embedderVersion, i.e. re-indexing would be a no-op.
-// Both derivation versions participate: a chunker change (e.g. v8->v9 HTML
-// sanitization) invalidates the chunk text, and an embedder change invalidates
-// the vectors derived from it. A version row that predates the current
-// embedder — including one that never recorded it, which reads back as the
-// empty string — is stale by the same comparison.
-func isUpToDate(latestVer *domain.RagDocumentVersion, sourceHash, url, title, chunkerVersion, embedderVersion string) bool {
-	return latestVer != nil &&
-		latestVer.SourceHash == sourceHash &&
-		latestVer.URL == url &&
-		latestVer.Title == title &&
-		latestVer.ChunkerVersion == chunkerVersion &&
-		latestVer.EmbedderVersion == embedderVersion
+func (u *indexArticleUsecase) heldVersion(ctx context.Context, doc *domain.RagDocument) (*domain.RagDocumentVersion, error) {
+	if doc.CurrentVersionID == nil {
+		return nil, nil
+	}
+	held, err := u.docRepo.GetLatestVersion(ctx, doc.ID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get latest version: %w", err)
+	}
+	return held, nil
 }
 
 // Helper to get pointer to UUID

@@ -333,7 +333,7 @@ func (e *RebuildEngine) processJob(ctx context.Context, job *domain.RagJob, inde
 // the target costs one indexed lookup instead of an embedding call. The read
 // after the work is what makes a silent no-op impossible: IndexArticleUsecase
 // returns nil both when it rebuilt the document and when it decided nothing
-// changed, and only the recorded version tells those apart.
+// changed or the text was older, and only the recorded version tells those apart.
 func (e *RebuildEngine) rebuildArticle(ctx context.Context, job *domain.RagJob, indexer usecase.IndexArticleUsecase) (rebuildOutcome, error) {
 	articleID, err := payloadString(job.Payload, "article_id")
 	if err != nil {
@@ -364,7 +364,13 @@ func (e *RebuildEngine) rebuildArticle(ctx context.Context, job *domain.RagJob, 
 		return outcomeSkipped, nil
 	}
 
-	if err := indexer.Upsert(ctx, articleID, userID, title, url, body); err != nil {
+	savedAt, err := job.TextSavedAt()
+	if err != nil {
+		return outcomeRebuilt, err
+	}
+
+	upserted, err := indexer.Upsert(ctx, articleID, userID, title, url, body, savedAt)
+	if err != nil {
 		return outcomeRebuilt, fmt.Errorf("upsert %s: %w", articleID, err)
 	}
 
@@ -374,8 +380,8 @@ func (e *RebuildEngine) rebuildArticle(ctx context.Context, job *domain.RagJob, 
 	}
 	if !found || !e.cfg.Target.matches(after) {
 		return outcomeRebuilt, fmt.Errorf(
-			"article %s reported success but its current version is chunker=%q embedder=%q, not the target chunker=%q embedder=%q",
-			articleID, after.ChunkerVersion, after.EmbedderVersion,
+			"the text of article %s was %s but its current version is chunker=%q embedder=%q, not the target chunker=%q embedder=%q",
+			articleID, upserted, after.ChunkerVersion, after.EmbedderVersion,
 			e.cfg.Target.ChunkerVersion, e.cfg.Target.EmbedderVersion,
 		)
 	}

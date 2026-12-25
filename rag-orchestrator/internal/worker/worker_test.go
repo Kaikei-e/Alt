@@ -51,11 +51,11 @@ type stubIndexUsecase struct {
 	returnErr   error
 }
 
-func (s *stubIndexUsecase) Upsert(ctx context.Context, articleID, userID, title, url, body string) error {
+func (s *stubIndexUsecase) Upsert(ctx context.Context, articleID, userID, title, url, body string, savedAt *time.Time) (usecase.UpsertOutcome, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.capturedCtx = ctx
-	return s.returnErr
+	return usecase.UpsertIndexed, s.returnErr
 }
 
 func (s *stubIndexUsecase) Delete(ctx context.Context, articleID string) error {

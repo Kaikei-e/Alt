@@ -30,7 +30,8 @@ rag-orchestrator へ送る。Ask Augur はその索引だけを検索する。�
 
 | 性質（`specs/tla/article-outbox-rag/ArticleOutboxRag.tla`） | 約束 | 破れたときの害 | 現行コード |
 |---|---|---|---|
-| `NewestTextWins` | outbox が空になったとき、索引には最後に保存した本文が入っている | Ask Augur が古い本文で答え続け、エラーもアラートも出ない | **破れている**（[Open Findings](#5-open-findings)） |
+| `NewestTextWins` | outbox が空になったとき、索引には最後に保存した本文が入っている | Ask Augur が古い本文で答え続け、エラーもアラートも出ない | 成り立つ（[[001106]]） |
+| `NeverGoesBack` | 何が届いても、索引が前の保存の本文へ戻ることはない | 同上。保存時刻の記録がない文書でも守る | 成り立つ |
 | `ProcessedMeansDelivered` | `PROCESSED` の行は、本文が rag-orchestrator に届き、`ArticleCreated` も保存されている | 記事が検索にも Knowledge Home にも出ないのに、配送済みに見える | 成り立つ |
 | `EventuallySettled` | 積まれた行は必ず `PROCESSED` か `FAILED` で終わる | 行が永久に残り、後ろの記事の配送を塞ぐ | 成り立つ |
 
@@ -42,7 +43,9 @@ rag-orchestrator へ送る。Ask Augur はその索引だけを検索する。�
 git diff --stat 7f36a79ac42f5fbdc8e23cc21b90224d8ef91861 -- ':!*_test.go' ':!*/testdata/*' \
   alt-backend/app/orchestrator/job/ alt-backend/app/adapter/augur_adapter/ \
   alt-backend/app/shared/driver/alt_db/ alt-backend/app/dataplane/ alt-backend/app/shared/gateway/datahub_gateway/ \
-  rag-orchestrator/internal/adapter/rag_http/ rag-orchestrator/internal/usecase/index_article_usecase.go
+  rag-orchestrator/internal/adapter/rag_http/ rag-orchestrator/internal/usecase/index_article_usecase.go \
+  rag-orchestrator/internal/domain/repository.go rag-orchestrator/internal/adapter/repository/rag_document_repo.go \
+  rag-orchestrator/internal/backfill/ rag-orchestrator/internal/worker/
 ```
 
 ### Coverage Record
@@ -52,13 +55,26 @@ git diff --stat 7f36a79ac42f5fbdc8e23cc21b90224d8ef91861 -- ':!*_test.go' ':!*/t
 | モデル | 実コード | 照合の方法 |
 |---|---|---|
 | `SaveBegins` `SaveCommits` | `alt-backend/app/shared/driver/alt_db/save_article_driver.go` `SaveArticleForUser`、`cross_domain_helpers.go` `saveOutboxEventWithTx` | SQL の文面と順番 |
+| `SavedAt` | 同 `SaveArticleForUser` の `updated_at` | 記事の upsert が返った後の時刻で、同じ秒の 2 回も区別できること。重なった保存の順は `save_article_order_pg_test.go`（下の PostgreSQL のテスト） |
 | `ClaimBatch` `Claimable` `ClaimOrder` | 同 `save_outbox_event_driver.go` `FetchAndLockPendingOutboxEvents`（`claimOutboxBatchQuery` `takeOutboxLeaseQuery`） | SQL の文面と順番 |
 | `WriteStatus` | 同 `UpdateOutboxEventStatus` | SQL の文面 |
 | `LeaseRunsOut` `JobTimesOut` | 同 `outboxClaimLease`、`alt-backend/app/orchestrator/job/registry.go` の `outbox-worker` | リース 15 分がジョブの上限時間より長いこと |
 | `StartEvent` `StepAfterUpsert` `Append*` `StatusWriteLost` | `alt-backend/app/orchestrator/job/outbox_worker.go` `processOutboxEvents` `handleUpsertFailure` `handleArticleCreatedFailure` `markProcessed` `releaseForRetry` `resetClaimedEventsToPending` | 1 tick の全手順を再生 |
 | `CountFailure` `Forget` `RememberUpsert` `AttemptsAtClaim` `HarvesterKilled` | 同 `outbox_retry_tracker.go`、`OutboxWorkerJob` | 再生、および tick をまたぐ回数 |
 | `UpsertSucceeds` `UpsertFails` `UpsertRejected` | `alt-backend/app/adapter/augur_adapter/augur_adapter.go` `UpsertArticle` | 再生（200 / 500 / 403） |
-| `IndexAfter` | `rag-orchestrator/internal/adapter/rag_http/handler.go` `UpsertIndex`、`internal/usecase/index_article_usecase.go` `Upsert` | 手元と到着の全組を再生 |
+| `RagStores` `Replaces` `TimeOfSameText` | `rag-orchestrator/internal/adapter/rag_http/handler.go` `UpsertIndex`、`internal/usecase/index_article_usecase.go` `Upsert` `decide`、`internal/domain/repository.go` `TextTime` | 本文と時刻の、手元と到着の全組を再生。記録した時刻は、直後に別の本文を送って確かめる |
+| `RagStores` が 1 区切りであること | 同 `Upsert` `write`、`internal/adapter/repository/rag_document_repo.go` `LockOrCreateDocument` | ロックの前に相手が書いた場合を `index_upsert_order_test.go` で再生。ロックそのものは `index_upsert_pg_test.go`（下の PostgreSQL のテスト） |
+| `UpsertOutlivesCaller` `LateUpsertLands` | 同 `UpsertIndex` の `upsertTimeout` | 読んで確かめた |
+| `AfterBackfill` | `rag-orchestrator/internal/backfill/runner.go` `articleColumns` の `as_of` | 送る時刻は `internal/backfill/text_order_test.go`。「その時点で最新」は読んで確かめた |
+
+PostgreSQL のテストは `integration` タグの下にあり、このゲートでは走らない。`LockOrCreateDocument` か `upsertArticleQuery` を変えたら、
+使い捨てのデータベースで走らせる。本番の `rag-db` を指定しない。
+
+```bash
+cd alt-backend/app && go test -tags integration -run TestSaveArticleForUserPG ./shared/driver/alt_db/       # Docker が要る
+cd rag-orchestrator && RAG_TEST_DATABASE_URL=<migration 済みの空の rag-db> \
+  go test -race -tags integration -run TestUpsertIndexPG ./internal/adapter/rag_http/
+```
 
 次の中継は「呼び出しをそのまま渡す」と仮定しただけで、照合していない。変えたら読んで確かめる:
 `alt-backend/app/shared/gateway/datahub_gateway/outbox.go`、
@@ -80,11 +96,11 @@ git diff --stat 7f36a79ac42f5fbdc8e23cc21b90224d8ef91861 -- ':!*_test.go' ':!*/t
 
 ```bash
 make install-tla            # 初回だけ。版とハッシュを固定した tla2tools.jar を置く（Java 11 以上が要る）
-./scripts/lint/run.sh tla   # 約 20 秒。CI も同じコマンド
+./scripts/lint/run.sh tla   # 約 1 分。CI も同じコマンド
 ```
 
-最後の行が `PASS: tla (1 model(s), 5 open finding(s))` なら、モデルも実コードも前回のままである。
-`OPEN FINDING` は未修正の不具合であり、合格ではない。変更の報告には必ず件数を添える。
+最後の行が `PASS: tla (1 model(s), 0 open finding(s))` なら、モデルも実コードも前回のままである。
+`OPEN FINDING` が出たら未修正の不具合であり、合格ではない。変更の報告には必ず件数を添える。
 
 ## 4. Read The Result
 
@@ -114,19 +130,22 @@ make install-tla            # 初回だけ。版とハッシュを固定した t
 
 ## 5. Open Findings
 
-どれも `NewestTextWins` を破り、根は同じである。`UpsertIndex` は届いた `updated_at` を使わず、内容が違えば何でも今の版にし、
-前の版を消す。同じ記事を本文 1、本文 2 の順に保存したとする。
+今はない。[[001103]] で見つけた 5 つはどれも `NewestTextWins` を破り、[[001106]] で直した。同じ順番は `pass` の設定として残してある。
+同じ記事を本文 1、本文 2 の順に保存したとする。
 
-| 設定 | 起きる順番 |
-|---|---|
-| `finding-retry.cfg` | 本文 1 の `UpsertIndex` が 500 で失敗し `PENDING` に戻る → 同じ tick で本文 2 を索引 → 次の tick で本文 1 を索引 |
-| `finding-killed.cfg` | 本文 1 の行を claim したまま harvester が落ちる → 本文 2 を索引 → 15 分後にリースが切れ、本文 1 を索引 |
-| `finding-status-lost.cfg` | 本文 1 を索引したが `MarkProcessed` が届かない → 本文 2 を索引 → リースが切れ、本文 1 をもう一度索引 |
-| `finding-overlapping-saves.cfg` | 2 つの保存が重なり、`created_at` と逆の順で commit → 古い本文が後に索引される。障害は 1 つも要らない |
-| `finding-requeue.cfg` | 本文 1 が `FAILED` で終わる → 本文 2 を索引 → 運用者が `FAILED` の行を `PENDING` に戻す |
+| 設定 | 起きる順番 | 直した後 |
+|---|---|---|
+| `holds-retry.cfg` | 本文 1 の `UpsertIndex` が 500 で失敗し `PENDING` に戻る → 同じ tick で本文 2 を索引 → 次の tick で本文 1 が届く | 本文 1 を捨てる |
+| `holds-killed.cfg` | 本文 1 の行を claim したまま harvester が落ちる → 本文 2 を索引 → 15 分後にリースが切れ、本文 1 が届く | 本文 1 を捨てる |
+| `holds-status-lost.cfg` | 本文 1 を索引したが `MarkProcessed` が届かない → 本文 2 を索引 → リースが切れ、本文 1 がもう一度届く | 本文 1 を捨てる |
+| `holds-overlapping-saves.cfg` | 2 つの保存が重なり、`created_at` と逆の順で commit → 先に commit した本文が後に届く | 時刻は commit の順なので、後に commit した本文が残る |
+| `holds-requeue.cfg` | 本文 1 が `FAILED` で終わる → 本文 2 を索引 → 運用者が `FAILED` の行を `PENDING` に戻す | 本文 1 を捨てる |
 
-`holds-with-fix.cfg` は、rag-orchestrator が今の版より古い `updated_at` を捨てれば全部消えることを示す。
-実装では `updated_at` が秒単位（`time.RFC3339`）なので、同じ秒の 2 回の保存を区別できる精度も要る。
+直しても残る注意が 2 つある。どちらも `broken` の設定が示す。
+
+- 保存時刻の記録がない文書へ古い `FAILED` 行を再投入すると、古い本文には戻らないが、新しい本文を捨てることがある
+  （`broken-old-rows-without-backfill.cfg`）。先に backfill する。手順は [[001106]] にある。
+- `updated_at` が秒精度に戻ると、同じ秒の 2 回の保存を取り違える（`broken-whole-seconds.cfg`）。
 
 ## 6. Update
 
@@ -143,8 +162,7 @@ make install-tla            # 初回だけ。版とハッシュを固定した t
 7. `./scripts/lint/run.sh tla` を通す。適合テストの期待だけを合わせて緑にしない。
 8. 突き合わせが済んでから、上の同期コミットを、確かめた製品コードのコミットに進める。確かめる前に進めない。
 
-**指摘を直したとき**: 適合テスト `TestModelConformance_UpsertIndex/holds_2_gets_1` が赤になる。`IndexAfter` を `Variants.tla` の `KeepNewerText` の定義に置き換え、
-`finding-*.cfg` を `pass` に変え、`finding` が消えた後も性質を落とせるように元の `IndexAfter(t) == t` を `broken` の変種として残す。
+**指摘を直したとき**: `finding-*.cfg` を `holds-*.cfg` に改名して `pass` に変え、直す前の動作を `Variants.tla` の変種と `broken-*.cfg` として残す。
 この文書の表と Open Findings も直す。
 
 コードとモデルのずれをまとめて点検するときは、pstack の `/maintain-formal-verification-skill` を使う。
@@ -153,10 +171,12 @@ make install-tla            # 初回だけ。版とハッシュを固定した t
 
 - 1 つの記事だけを扱う。保存 2 回（`holds-order.cfg` は 3 回）、試行 2 回、障害は合わせて 2 回までの全順序を調べる。
   実コードの試行は 24 回で、再生テストは先頭の 22 回を飛ばす。これより長い順序は調べていない。
-- 次を仮定する: harvester は 1 プロセス。1 tick はリースの 15 分以内に終わる。中断した `UpsertIndex` は、worker が次へ進む前に
-  終わったか取り消された。返事を失った `ArticleCreated` は、保存されなかったものとして送り直す（重複は dedupe key が消す）。
+- 時刻は保存の番号で表す。時計が 2 回の保存の間に逆戻りせず、保存と索引の時刻が同じ時計から来ることを仮定する。
+  秒精度の行と細かい行が混ざる切り替わりの瞬間は調べていない（[[001106]] の場合 2）。
+- 次を仮定する: harvester は 1 プロセス。1 tick はリースの 15 分以内に終わる。返事を失った `ArticleCreated` は、保存されなかったものとして送り直す（重複は dedupe key が消す）。
+- 本文が同じで chunker か embedder の版だけが違う場合の索引し直しは、モデルになく `index_upsert_order_test.go` だけが確かめる。
 - claim の SQL は文面を比べるだけで、PostgreSQL では実行しない。`FOR UPDATE SKIP LOCKED` の働きは仮定である。
 - 対象外: 壊れた payload、`user_id` がないか不正な行、所有者の衝突、`PruneOutboxEvents`、outbox を通らずに `Upsert` を呼ぶ
-  `rag-orchestrator/internal/{worker,backfill}/`、outbox の行を作らずに本文を変える `CreateArticleInternal`。
+  `rag-orchestrator/internal/{worker,backfill}/`（渡す時刻はそれぞれのテストが確かめる）、outbox の行を作らずに本文を変える `CreateArticleInternal`。
 
-決定の理由は [[001103]] にある。
+決定の理由は [[001103]] と [[001106]] にある。

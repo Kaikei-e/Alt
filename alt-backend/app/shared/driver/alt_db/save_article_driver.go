@@ -134,7 +134,7 @@ func (r *ArticleRepository) SaveArticleForUser(ctx context.Context, url, title, 
 		"title":      cleanTitle,
 		"body":       cleanContent,
 		"user_id":    userID.String(),
-		"updated_at": time.Now().Format(time.RFC3339),
+		"updated_at": time.Now().Format(time.RFC3339Nano),
 	}
 	payloadBytes, err := json.Marshal(eventPayload)
 	if err != nil {

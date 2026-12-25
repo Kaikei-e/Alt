@@ -24,6 +24,7 @@ import (
 	"rag-orchestrator/internal/domain"
 	"rag-orchestrator/internal/infra"
 	"rag-orchestrator/internal/infra/config"
+	"rag-orchestrator/internal/infra/metrics"
 	"rag-orchestrator/internal/usecase"
 )
 
@@ -298,11 +299,12 @@ func runBackfill(cmd *cobra.Command, args []string) error {
 		chunker := domain.NewChunker()
 
 		// Build one IndexArticleUsecase per embedder replica
+		textDrops := metrics.NewIndexTextDrops(logger, usecase.DropReasons()...)
 		var indexers []usecase.IndexArticleUsecase
 		for _, eURL := range embedderURLs {
 			embedder := embedderFactory(strings.TrimSpace(eURL), embeddingModel, 120)
 			indexers = append(indexers, usecase.NewIndexArticleUsecase(
-				docRepo, chunkRepo, txManager, hasher, chunker, embedder,
+				docRepo, chunkRepo, txManager, hasher, chunker, embedder, textDrops,
 			))
 		}
 
@@ -550,13 +552,14 @@ func newRebuildDeps(ctx context.Context, logger *slog.Logger) (*rebuildDeps, err
 	hasher := domain.NewSourceHashPolicy()
 	chunker := domain.NewChunker()
 
+	textDrops := metrics.NewIndexTextDrops(logger, usecase.DropReasons()...)
 	var indexers []usecase.IndexArticleUsecase
 	var versions []string
 	for _, url := range urls {
 		embedder := embedderFactory(url, model, rebuildEmbedderTimeoutSeconds)
 		versions = append(versions, embedder.Version())
 		indexers = append(indexers, usecase.NewIndexArticleUsecase(
-			docRepo, chunkRepo, txManager, hasher, chunker, embedder,
+			docRepo, chunkRepo, txManager, hasher, chunker, embedder, textDrops,
 		))
 	}
 
