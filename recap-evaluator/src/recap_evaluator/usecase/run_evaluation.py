@@ -5,7 +5,12 @@ from uuid import uuid4
 
 import structlog
 
-from recap_evaluator.domain.models import AlertLevel, EvaluationRun, EvaluationType
+from recap_evaluator.domain.models import (
+    AlertLevel,
+    EvaluationRun,
+    EvaluationType,
+    GenreEvaluationError,
+)
 from recap_evaluator.evaluator.cluster_evaluator import ClusterEvaluator
 from recap_evaluator.evaluator.genre_evaluator import GenreEvaluator
 from recap_evaluator.evaluator.pipeline_evaluator import PipelineEvaluator
@@ -74,10 +79,19 @@ class RunEvaluationUsecase:
         alert_levels: list[AlertLevel] = []
 
         if include_genre:
-            genre_result = await self._genre.fetch_latest_evaluation()
-            if genre_result:
-                run.genre_metrics = genre_result
-                alert_levels.append(genre_result.alert_level)
+            try:
+                genre_result = await self._genre.fetch_latest_evaluation()
+            except GenreEvaluationError as e:
+                logger.exception("genre_evaluation_failed", error=str(e))
+                run.unmeasured_dimensions["genre"] = str(e)
+                alert_levels.append(AlertLevel.WARN)
+            else:
+                if genre_result:
+                    run.genre_metrics = genre_result
+                    alert_levels.append(genre_result.alert_level)
+                else:
+                    run.unmeasured_dimensions["genre"] = "no_result"
+                    alert_levels.append(AlertLevel.WARN)
 
         if include_cluster:
             run.cluster_metrics = await self._cluster.evaluate_batch(job_ids)

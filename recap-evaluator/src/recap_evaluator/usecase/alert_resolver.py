@@ -10,7 +10,7 @@ class AlertResolver:
     def resolve(alert_levels: list[AlertLevel]) -> AlertLevel:
         """Determine highest severity from a list of alert levels."""
         if not alert_levels:
-            return AlertLevel.OK
+            return AlertLevel.WARN
 
         if AlertLevel.CRITICAL in alert_levels:
             return AlertLevel.CRITICAL

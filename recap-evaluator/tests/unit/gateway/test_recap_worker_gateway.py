@@ -6,6 +6,7 @@ import httpx
 import pytest
 
 from recap_evaluator.config import Settings
+from recap_evaluator.domain.models import GenreEvaluationError
 from recap_evaluator.gateway.recap_worker_gateway import RecapWorkerGateway
 
 
@@ -34,12 +35,15 @@ class TestRecapWorkerGatewayErrors:
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
             gw = RecapWorkerGateway(client=client, settings=_make_settings())
-            with pytest.raises(httpx.HTTPStatusError):
+            with pytest.raises(GenreEvaluationError) as trigger_exc:
                 await gw.trigger_genre_evaluation()
-            with pytest.raises(httpx.HTTPStatusError):
+            assert isinstance(trigger_exc.value.__cause__, httpx.HTTPStatusError)
+            with pytest.raises(GenreEvaluationError) as latest_exc:
                 await gw.fetch_latest_genre_evaluation()
-            with pytest.raises(httpx.HTTPStatusError):
+            assert isinstance(latest_exc.value.__cause__, httpx.HTTPStatusError)
+            with pytest.raises(GenreEvaluationError) as by_id_exc:
                 await gw.fetch_genre_evaluation_by_id("run-123")
+            assert isinstance(by_id_exc.value.__cause__, httpx.HTTPStatusError)
 
     async def test_methods_raise_on_connect_error(self) -> None:
         def handler(request: httpx.Request) -> httpx.Response:
@@ -48,12 +52,15 @@ class TestRecapWorkerGatewayErrors:
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
             gw = RecapWorkerGateway(client=client, settings=_make_settings())
-            with pytest.raises(httpx.ConnectError):
+            with pytest.raises(GenreEvaluationError) as trigger_exc:
                 await gw.trigger_genre_evaluation()
-            with pytest.raises(httpx.ConnectError):
+            assert isinstance(trigger_exc.value.__cause__, httpx.ConnectError)
+            with pytest.raises(GenreEvaluationError) as latest_exc:
                 await gw.fetch_latest_genre_evaluation()
-            with pytest.raises(httpx.ConnectError):
+            assert isinstance(latest_exc.value.__cause__, httpx.ConnectError)
+            with pytest.raises(GenreEvaluationError) as by_id_exc:
                 await gw.fetch_genre_evaluation_by_id("run-123")
+            assert isinstance(by_id_exc.value.__cause__, httpx.ConnectError)
 
     async def test_get_methods_return_none_on_404(self) -> None:
         def handler(request: httpx.Request) -> httpx.Response:

@@ -1,9 +1,11 @@
 """Summary quality evaluator — orchestrates G-Eval, ROUGE, Faithfulness."""
 
 import asyncio
+import html as html_lib
 import random
 import re
 from concurrent.futures import ThreadPoolExecutor
+from html.parser import HTMLParser
 from typing import Any, Final, Literal
 from uuid import UUID
 
@@ -30,6 +32,94 @@ logger = structlog.get_logger()
 # reason success_count exists for the G-Eval axis.
 _COMPOSITE_AXES: Final[frozenset[str]] = frozenset({"geval", "faithfulness", "rouge"})
 _MIN_BULLETS_FOR_REDUNDANCY: Final[int] = 2
+_BLOCK_TAGS: Final[frozenset[str]] = frozenset(
+    {
+        "p",
+        "div",
+        "br",
+        "li",
+        "ul",
+        "ol",
+        "tr",
+        "table",
+        "section",
+        "article",
+        "header",
+        "footer",
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "h5",
+        "h6",
+        "blockquote",
+        "pre",
+        "hr",
+        "figure",
+        "figcaption",
+        "caption",
+        "dl",
+        "main",
+        "nav",
+        "aside",
+        "details",
+        "summary",
+    }
+)
+_CELL_TAGS: Final[frozenset[str]] = frozenset({"td", "th", "dt", "dd"})
+_SKIPPED_TAGS: Final[frozenset[str]] = frozenset({"script", "style", "noscript", "template"})
+_INLINE_SPACE_RE: Final[re.Pattern[str]] = re.compile(r"[ \t\r\f\v\u00a0\u3000]+")
+_REAL_TAG_RE: Final[re.Pattern[str]] = re.compile(r"<[A-Za-z]")
+_ENCODED_TAG_RE: Final[re.Pattern[str]] = re.compile(r"&lt;[A-Za-z]")
+
+
+class _TextExtractor(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self._parts: list[str] = []
+        self._skip_depth = 0
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        del attrs
+        if tag in _SKIPPED_TAGS:
+            self._skip_depth += 1
+        elif tag in _BLOCK_TAGS:
+            self._parts.append("\n")
+        elif tag in _CELL_TAGS:
+            self._parts.append(" ")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in _SKIPPED_TAGS:
+            self._skip_depth = max(0, self._skip_depth - 1)
+        elif tag in _BLOCK_TAGS:
+            self._parts.append("\n")
+        elif tag in _CELL_TAGS:
+            self._parts.append(" ")
+
+    def handle_data(self, data: str) -> None:
+        if self._skip_depth == 0:
+            self._parts.append(data)
+
+    def text(self) -> str:
+        return "".join(self._parts)
+
+
+def _strip_html(raw: str) -> str:
+    """Strip HTML tags using stdlib HTMLParser while keeping block boundaries."""
+    if not raw:
+        return ""
+    source = (
+        html_lib.unescape(raw)
+        if not _REAL_TAG_RE.search(raw) and _ENCODED_TAG_RE.search(raw)
+        else raw
+    )
+    extractor = _TextExtractor()
+    extractor.feed(source)
+    extractor.close()
+    lines = (_INLINE_SPACE_RE.sub(" ", line).strip() for line in extractor.text().split("\n"))
+    return "\n".join(line for line in lines if line)
+
+
 _HALLUCINATION_CRITICAL_THRESHOLD: Final[float] = 0.5
 _HALLUCINATION_WARN_THRESHOLD: Final[float] = 0.3
 _COMPOSITE_CRITICAL_THRESHOLD: Final[float] = 0.3
@@ -91,7 +181,8 @@ class SummaryEvaluator:
                     continue
 
                 source_text = "\n\n".join(
-                    f"Title: {a['title']}\n{a.get('fulltext_html', '')[:500]}" for a in articles[:5]
+                    f"Title: {a['title']}\n{_strip_html(a.get('fulltext_html') or '')}"
+                    for a in articles[:5]
                 )
                 all_eval_items.append((source_text, summary))
 
@@ -257,7 +348,9 @@ class SummaryEvaluator:
         for output in outputs:
             bullet_texts = self._extract_bullet_texts(output)
             if len(bullet_texts) >= _MIN_BULLETS_FOR_REDUNDANCY:
-                per_output_redundancy.append(self._redundancy.compute(bullet_texts))
+                per_output_redundancy.append(
+                    self._redundancy.compute(bullet_texts, lang=self._lang)
+                )
         metrics.redundancy_score = (
             sum(per_output_redundancy) / len(per_output_redundancy)
             if per_output_redundancy

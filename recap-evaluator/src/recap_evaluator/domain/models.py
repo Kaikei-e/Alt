@@ -25,6 +25,10 @@ class AlertLevel(StrEnum):
     CRITICAL = "critical"
 
 
+class GenreEvaluationError(RuntimeError):
+    """Raised when the upstream genre evaluation service fails or returns invalid data."""
+
+
 @dataclass(slots=True)
 class MetricValue:
     """A single metric value with optional alert status."""
@@ -237,6 +241,7 @@ class EvaluationRun:
     summary_metrics: SummaryMetrics | None = None
     pipeline_metrics: PipelineMetrics | None = None
     overall_alert_level: AlertLevel = AlertLevel.OK
+    unmeasured_dimensions: dict[str, str] = field(default_factory=dict)
 
     def to_metrics_dict(self) -> dict:
         """Serialize evaluation metrics to a JSON-compatible dict."""
@@ -252,4 +257,6 @@ class EvaluationRun:
             metrics["summary"] = self.summary_metrics.to_dict()
         if self.pipeline_metrics is not None:
             metrics["pipeline"] = self.pipeline_metrics.to_dict()
+        if self.unmeasured_dimensions:
+            metrics["unmeasured_dimensions"] = dict(self.unmeasured_dimensions)
         return metrics

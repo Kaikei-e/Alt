@@ -6,8 +6,11 @@ import httpx
 import structlog
 
 from recap_evaluator.config import Settings
+from recap_evaluator.domain.models import GenreEvaluationError
 
 logger = structlog.get_logger()
+
+_NOT_FOUND_STATUS = 404
 
 
 class RecapWorkerGateway:
@@ -29,16 +32,21 @@ class RecapWorkerGateway:
                 "Failed to trigger genre evaluation",
                 status_code=e.response.status_code,
             )
-            return None
-        except httpx.RequestError, ValueError:
+            msg = f"HTTP {e.response.status_code}"
+            raise GenreEvaluationError(msg) from e
+        except (httpx.RequestError, ValueError) as e:
             logger.exception("Genre evaluation request failed")
-            return None
+            msg = f"{type(e).__name__}: {e}"
+            raise GenreEvaluationError(msg) from e
 
     async def fetch_latest_genre_evaluation(self) -> dict[str, Any] | None:
         try:
             response = await self._client.get(
                 f"{self._base_url}/v1/evaluation/genres/latest",
             )
+            if response.status_code == _NOT_FOUND_STATUS:
+                logger.info("No latest genre evaluation found")
+                return None
             response.raise_for_status()
             return response.json()
         except httpx.HTTPStatusError as e:
@@ -46,16 +54,21 @@ class RecapWorkerGateway:
                 "Failed to fetch genre evaluation",
                 status_code=e.response.status_code,
             )
-            return None
-        except httpx.RequestError, ValueError:
+            msg = f"HTTP {e.response.status_code}"
+            raise GenreEvaluationError(msg) from e
+        except (httpx.RequestError, ValueError) as e:
             logger.exception("Genre evaluation fetch failed")
-            return None
+            msg = f"{type(e).__name__}: {e}"
+            raise GenreEvaluationError(msg) from e
 
     async def fetch_genre_evaluation_by_id(self, run_id: str) -> dict[str, Any] | None:
         try:
             response = await self._client.get(
                 f"{self._base_url}/v1/evaluation/genres/{run_id}",
             )
+            if response.status_code == _NOT_FOUND_STATUS:
+                logger.info("Genre evaluation not found", run_id=run_id)
+                return None
             response.raise_for_status()
             return response.json()
         except httpx.HTTPStatusError as e:
@@ -64,7 +77,9 @@ class RecapWorkerGateway:
                 run_id=run_id,
                 status_code=e.response.status_code,
             )
-            return None
-        except httpx.RequestError, ValueError:
+            msg = f"HTTP {e.response.status_code}"
+            raise GenreEvaluationError(msg) from e
+        except (httpx.RequestError, ValueError) as e:
             logger.exception("Genre evaluation fetch failed", run_id=run_id)
-            return None
+            msg = f"{type(e).__name__}: {e}"
+            raise GenreEvaluationError(msg) from e

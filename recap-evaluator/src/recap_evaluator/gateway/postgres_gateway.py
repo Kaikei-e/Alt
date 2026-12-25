@@ -42,7 +42,7 @@ class PostgresGateway:
 
     async def fetch_job_articles(self, job_id: UUID) -> list[dict[str, Any]]:
         query = """
-            SELECT article_id, title, LEFT(fulltext_html, 500) AS fulltext_html,
+            SELECT article_id, title, fulltext_html,
                    published_at, source_url, lang_hint
             FROM recap_job_articles
             WHERE job_id = $1
