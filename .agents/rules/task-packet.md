@@ -1,3 +1,7 @@
+---
+trigger: always_on
+---
+
 # Agent Task Packet & GUARD-01 Rules
 
 - **GUARD-01 (No Dangerous Bulk Autofix)**: Never run logic-mutating bulk autofix commands (`golangci-lint --fix`, `cargo clippy --fix`, `cargo fix`, `ruff check --unsafe-fixes`, `biome check --write --unsafe`). Fix targeted lint findings explicitly and re-verify via `./scripts/lint/run.sh <target>`.
