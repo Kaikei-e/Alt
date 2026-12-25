@@ -76,9 +76,10 @@ _STACK_TRACE_PATTERNS = tuple(
         r"(?:\bat (?:[^\s()]+ ){0,4}\(?<URL>\s*){2}",
         r"\bgoroutine \d+ \[",
         r'^(?:Exception in thread "[^"]*" |Caused by: |Uncaught (?:\(in promise\) )?)?'
-        r"(?:panic|fatal error|[\w.$]*(?:[Ee]rror|Exception))(?::|$| .*\bline \d+)",
+        r"(?:panic|fatal error|error|[\w.$]*(?:Error|Exception))"
+        r"(?::|$|(?: .*\b(?:at|on)|(?: .*)?,) line \d+\b)",
         r"\b(?:throw new|raise) [\w.$]*(?:Error|Exception)\s?\(",
-        r"\bexcept (?:\( ?)?[\w.]*(?:Error|Exception)\b[^.:]*:",
+        r"(?m)^[ \t]*except (?:\( ?)?[\w.]*(?:Error|Exception)\b[^.:\n]{0,80}:",
     )
 )
 
