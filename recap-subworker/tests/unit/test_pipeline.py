@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import time
 from collections.abc import Sequence
 
 import numpy as np
@@ -524,6 +525,15 @@ ORDINARY_PROSE = [
         "The review found one cause of the outage, human error: a typo.", id="error-colon"
     ),
     pytest.param("The mayor made an exception for small family businesses.", id="exception"),
+    pytest.param("Terror: how the city rebuilt after the attack.", id="terror-colon"),
+    pytest.param(
+        "Error handling in the subway disrupted line 3 service during rush hour.",
+        id="error-line-prose",
+    ),
+    pytest.param(
+        "Every case works except ValueError: the caller is notified immediately.",
+        id="except-prose",
+    ),
     pytest.param("The museum is easy to reach (the 9:30 train stops at noon).", id="parentheses"),
     pytest.param("The rocket lifted off at 12:30:45 and reached orbit safely.", id="clock-time"),
     pytest.param(
@@ -538,6 +548,14 @@ ORDINARY_PROSE = [
         id="ja-quoted-exception",
     ),
     pytest.param(
+        "すべてのケースが動作するが、except ValueError: の場合のみ呼び出し元に通知します。",
+        id="ja-except-prose",
+    ),
+    pytest.param(
+        "アプリは起動時に ValueError や TimeoutError を検知すると安全に停止します。",
+        id="ja-error-names",
+    ),
+    pytest.param(
         "市は来年度の予算案をまとめ、子育て支援と防災に重点を置く方針を示した。", id="ja-plain"
     ),
 ]
@@ -548,6 +566,20 @@ def test_ordinary_prose_can_be_a_representative(sentence: str) -> None:
     cluster = _run_single_cluster([_document("prose", sentence)])
 
     assert _representative_articles(cluster) == ["prose"]
+
+
+def test_stack_trace_patterns_finish_quickly_on_repeated_except_text() -> None:
+    pipeline = EvidencePipeline(
+        settings=Settings(model_id="fake"), embedder=FakeEmbedder(), process_pool=None
+    )
+    text = ("except ValueError " * 3334)[:60000]
+
+    start = time.perf_counter()
+    result = pipeline._is_valid_representative_text(text)
+    elapsed = time.perf_counter() - start
+
+    assert result is True
+    assert elapsed < 0.1
 
 
 PYTHON_TRACE = """Traceback (most recent call last):
