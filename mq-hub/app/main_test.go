@@ -2,17 +2,22 @@ package main
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/alicebob/miniredis/v2"
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"mq-hub/config"
 	"mq-hub/domain"
+	"mq-hub/driver"
+	"mq-hub/gateway"
 	"mq-hub/usecase"
 )
 
@@ -29,6 +34,10 @@ func (f *fakeDLQReader) StreamLength(_ context.Context, stream domain.StreamKey)
 	return f.lengths[stream], nil
 }
 
+func (f *fakeDLQReader) GetStreamInfo(context.Context, domain.StreamKey) (*domain.StreamInfo, error) {
+	return new(domain.StreamInfo), nil
+}
+
 func (f *fakeDLQReader) callCount() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -43,21 +52,62 @@ func (f *fakeDLQReader) setLength(stream domain.StreamKey, n int64) {
 
 func gatherDLQGauge(t *testing.T, stream string) (float64, bool) {
 	t.Helper()
+	return gatherGauge(t, "mqhub_dlq_stream_length", map[string]string{"stream": stream})
+}
+
+func gatherGauge(t *testing.T, name string, labels map[string]string) (float64, bool) {
+	t.Helper()
 	mfs, err := prometheus.DefaultGatherer.Gather()
 	require.NoError(t, err)
 	for _, mf := range mfs {
-		if mf.GetName() != "mqhub_dlq_stream_length" {
+		if mf.GetName() != name {
 			continue
 		}
 		for _, m := range mf.GetMetric() {
+			got := make(map[string]string)
 			for _, lp := range m.GetLabel() {
-				if lp.GetName() == "stream" && lp.GetValue() == stream {
-					return m.GetGauge().GetValue(), true
-				}
+				got[lp.GetName()] = lp.GetValue()
+			}
+			if maps.Equal(got, labels) {
+				return m.GetGauge().GetValue(), true
 			}
 		}
 	}
 	return 0, false
+}
+
+func TestStartDLQObserverLoop_ExportsPendingPerConsumerGroup(t *testing.T) {
+	srv := miniredis.RunT(t)
+	rdb := redis.NewClient(&redis.Options{Addr: srv.Addr()})
+	t.Cleanup(func() { require.NoError(t, rdb.Close()) })
+
+	stream, group := domain.StreamKeyArticles.String(), domain.ConsumerGroupPreProcessor.String()
+	labels := map[string]string{"stream": stream, "group": group}
+	ctx := t.Context()
+	for _, s := range []string{stream, domain.StreamKeyTags.String()} {
+		require.NoError(t, rdb.XGroupCreateMkStream(ctx, s, group, "0").Err())
+	}
+	id, err := rdb.XAdd(ctx, &redis.XAddArgs{Stream: stream, Values: map[string]any{"event_id": "evt"}}).Result()
+	require.NoError(t, err)
+	require.NoError(t, rdb.XReadGroup(ctx, &redis.XReadGroupArgs{Group: group, Consumer: "c", Streams: []string{stream, ">"}}).Err())
+
+	drv, err := driver.NewRedisDriver(srv.Addr())
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, drv.Close()) })
+
+	loopCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	startDLQObserverLoop(loopCtx, gateway.NewStreamGateway(drv), &config.Config{StreamTrimInterval: 10 * time.Millisecond})
+
+	pending, ok := gatherGauge(t, "mqhub_consumer_group_pending", labels)
+	require.True(t, ok, "an event nobody has acknowledged must be visible while it is still outside the DLQ")
+	assert.InDelta(t, 1, pending, 0)
+
+	require.NoError(t, rdb.XAck(ctx, stream, group, id).Err())
+	assert.Eventually(t, func() bool {
+		pending, ok := gatherGauge(t, "mqhub_consumer_group_pending", labels)
+		return ok && pending == 0
+	}, time.Second, 5*time.Millisecond)
 }
 
 func TestStartDLQObserverLoop_SeedsSynchronouslyAndPollsWhenTrimDisabled(t *testing.T) {

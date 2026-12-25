@@ -375,6 +375,16 @@ func TestRedisDriver_GetStreamInfo(t *testing.T) {
 		assert.NotNil(t, info)
 		assert.Equal(t, int64(3), info.Length)
 	})
+
+	t.Run("reports a stream nobody created yet as empty", func(t *testing.T) {
+		driver, cleanup := setupTestDriver(t)
+		defer cleanup()
+
+		info, err := driver.GetStreamInfo(t.Context(), "alt:events:tags")
+
+		require.NoError(t, err)
+		assert.Empty(t, *info)
+	})
 }
 
 func TestRedisDriver_Ping(t *testing.T) {
@@ -468,8 +478,9 @@ func TestRedisDriver_DeleteStream(t *testing.T) {
 		err = driver.DeleteStream(ctx, "alt:events:articles")
 		require.NoError(t, err)
 
-		_, err = driver.GetStreamInfo(ctx, "alt:events:articles")
-		require.Error(t, err, "stream must actually be gone after DeleteStream")
+		left, err := driver.client.Exists(ctx, "alt:events:articles").Result()
+		require.NoError(t, err)
+		require.Zero(t, left, "stream must actually be gone after DeleteStream")
 	})
 
 	t.Run("is a no-op when the stream does not exist", func(t *testing.T) {

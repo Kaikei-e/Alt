@@ -21,6 +21,9 @@
 #       - Fires when either canonical DLQ series is absent for 15m while mq-hub is up
 #       - Stays quiet when both canonical DLQ series are present at 0
 #       - Stays quiet when mq-hub itself is down (up == 0)
+#   - StreamConsumerGroupStuck:
+#       - Fires when one group keeps unacknowledged events for an hour
+#       - Stays quiet for a busy group that drains between bursts
 
 rule_files:
   - ../rules/stream-dlq-alerts.yml
@@ -179,4 +182,38 @@ tests:
     alert_rule_test:
       - eval_time: 20m
         alertname: StreamDLQMetricsAbsent
+        exp_alerts: []
+
+  # StreamConsumerGroupStuck: pre-processor's downstream is gone from t=5m, so its
+  # events stay pending; search-indexer drains every burst and stays quiet.
+  - interval: 1m
+    input_series:
+      - series: 'mqhub_consumer_group_pending{job="mq-hub",service="mq-hub",instance="mq-hub:9500",stream="alt:events:articles",group="pre-processor-group"}'
+        values: '0x4 20x90 0x10'
+      - series: 'mqhub_consumer_group_pending{job="mq-hub",service="mq-hub",instance="mq-hub:9500",stream="alt:events:articles",group="search-indexer-group"}'
+        values: '20x40 0 20x40 0 20x30'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: StreamConsumerGroupStuck
+        exp_alerts: []
+      - eval_time: 70m
+        alertname: StreamConsumerGroupStuck
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: mq-hub
+              stack: mq
+              job: mq-hub
+              instance: mq-hub:9500
+              stream: alt:events:articles
+              group: pre-processor-group
+            exp_annotations:
+              summary: "pre-processor-group has left 20 event(s) on alt:events:articles unprocessed for an hour"
+              description: |
+                mqhub_consumer_group_pending{stream="alt:events:articles",group="pre-processor-group"} has not returned to 0 for 1h (current: 20).
+                The service behind the group keeps failing on these events, usually because something it calls is down. They are retried for 72h and then move to the DLQ.
+                Runbook: docs/runbooks/stream-dlq-triage.md
+              runbook_url: "docs/runbooks/stream-dlq-triage.md"
+      - eval_time: 98m
+        alertname: StreamConsumerGroupStuck
         exp_alerts: []
