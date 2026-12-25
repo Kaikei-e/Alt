@@ -46,8 +46,7 @@ func TestMQHubAuth_RetiredBearerNotRequired(t *testing.T) {
 				InternalAuthSecret: "internal-123456789012345678901234",
 			},
 			Sovereign: SovereignConfig{
-				URL:       "http://sovereign:9500",
-				EventAuth: "disabled",
+				URL: "http://sovereign:9500",
 			},
 			MQHub: MQHubConfig{
 				Enabled:    true,

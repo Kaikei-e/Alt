@@ -351,17 +351,16 @@ impl PipelineOrchestrator {
         // pair. A client that cannot be built at that point is a broken
         // deployment, so it panics instead of degrading to a producer that
         // reports success while never emitting.
-        config.knowledge_sovereign_url().map(|url| {
-            let token = config.knowledge_sovereign_token().map(ToString::to_string);
-            match KnowledgeSovereignClient::new(url, token) {
+        config
+            .knowledge_sovereign_url()
+            .map(|url| match KnowledgeSovereignClient::new(url) {
                 Ok(client) => Arc::new(client),
                 Err(err) => panic!(
                     "RECAP_KNOWLEDGE_EMIT=true but the knowledge-sovereign \
                      client cannot be built from RECAP_KNOWLEDGE_SOVEREIGN_URL \
                      ({err:#}); refusing to run with emission silently disabled"
                 ),
-            }
-        })
+            })
     }
 
     #[cfg(test)]

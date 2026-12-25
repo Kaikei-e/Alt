@@ -132,7 +132,7 @@ type recordedRagSovereignReq struct {
 	auth   string
 }
 
-func TestNewApplicationComponents_SovereignEmitter_MTLSAndBearerToken(t *testing.T) {
+func TestNewApplicationComponents_SovereignEmitter_MTLSWithoutBearerToken(t *testing.T) {
 	dir := t.TempDir()
 	caCert, caKey, caPath, caPool := newRagSovereignTestCA(t, dir, "rag-sovereign-ca")
 	_, _, serverCert := issueRagSovereignTestCert(
@@ -178,13 +178,12 @@ func TestNewApplicationComponents_SovereignEmitter_MTLSAndBearerToken(t *testing
 	srv.StartTLS()
 	t.Cleanup(srv.Close)
 
-	const ragToken = "valid-rag-sovereign-token-long-enough-1234"
 	setBaseRagConfigEnv(t, clientCertPath, clientKeyPath, caPath)
 	// Keep MTLS_ENFORCE unset to verify https:// does not rely on the pooled toggle.
 	t.Setenv("MTLS_ENFORCE", "")
 	t.Setenv("RAG_ORCHESTRATOR_KNOWLEDGE_EVENT_EMIT", "true")
 	t.Setenv("RAG_ORCHESTRATOR_KNOWLEDGE_SOVEREIGN_URL", srv.URL)
-	t.Setenv("SOVEREIGN_EVENT_TOKEN", ragToken)
+	t.Setenv("SOVEREIGN_EVENT_TOKEN", "")
 	t.Setenv("SOVEREIGN_EVENT_TOKEN_FILE", "")
 	t.Setenv("SOVEREIGN_EVENT_AUTH", "")
 
@@ -199,7 +198,7 @@ func TestNewApplicationComponents_SovereignEmitter_MTLSAndBearerToken(t *testing
 		UserID:         uuid.New(),
 		TenantID:       uuid.New(),
 		ConversationID: uuid.New(),
-		EntryKey:       "entry:mtls-stage2",
+		EntryKey:       "entry:mtls-stage3b",
 		LensModeID:     "default",
 		LinkedAt:       time.Now().UnixMilli(),
 	})
@@ -208,7 +207,7 @@ func TestNewApplicationComponents_SovereignEmitter_MTLSAndBearerToken(t *testing
 	got, ok := recorded.Load().(recordedRagSovereignReq)
 	require.True(t, ok, "mTLS server must have received AppendKnowledgeEvent")
 	assert.Equal(t, "rag-orchestrator", got.peerCN, "sovereign emitter must present rag-orchestrator leaf cert")
-	assert.Equal(t, "Bearer "+ragToken, got.auth, "Stage 2 must retain sovereign Bearer token")
+	assert.Empty(t, got.auth, "Stage 3b must send no Authorization Bearer header")
 }
 
 func TestNewApplicationComponents_SovereignEmitter_WrongCARejected(t *testing.T) {
@@ -257,7 +256,7 @@ func TestNewApplicationComponents_SovereignEmitter_WrongCARejected(t *testing.T)
 	t.Setenv("MTLS_ENFORCE", "")
 	t.Setenv("RAG_ORCHESTRATOR_KNOWLEDGE_EVENT_EMIT", "true")
 	t.Setenv("RAG_ORCHESTRATOR_KNOWLEDGE_SOVEREIGN_URL", srv.URL)
-	t.Setenv("SOVEREIGN_EVENT_TOKEN", "valid-rag-sovereign-token-long-enough-1234")
+	t.Setenv("SOVEREIGN_EVENT_TOKEN", "")
 	t.Setenv("SOVEREIGN_EVENT_TOKEN_FILE", "")
 	t.Setenv("SOVEREIGN_EVENT_AUTH", "")
 
@@ -322,7 +321,7 @@ func TestNewApplicationComponents_SovereignEmitter_FailFastOnMissingCerts(t *tes
 			t.Setenv("MTLS_CA_FILE", tc.caFile)
 			t.Setenv("RAG_ORCHESTRATOR_KNOWLEDGE_EVENT_EMIT", "true")
 			t.Setenv("RAG_ORCHESTRATOR_KNOWLEDGE_SOVEREIGN_URL", "https://127.0.0.1:1")
-			t.Setenv("SOVEREIGN_EVENT_TOKEN", "valid-rag-sovereign-token-long-enough-1234")
+			t.Setenv("SOVEREIGN_EVENT_TOKEN", "")
 			t.Setenv("SOVEREIGN_EVENT_TOKEN_FILE", "")
 			t.Setenv("SOVEREIGN_EVENT_AUTH", "")
 

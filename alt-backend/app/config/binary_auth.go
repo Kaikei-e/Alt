@@ -30,10 +30,15 @@ const (
 // OPERATOR_AUTH=disabled, spelled out by an operator — cmd/backend logs
 // operator_auth_enabled/operator_auth_disabled at startup either way
 // (rule 8).
+func isSovereignURLEnabled() bool {
+	trimmed := strings.TrimSpace(os.Getenv("SOVEREIGN_URL"))
+	return trimmed != "" && !strings.EqualFold(trimmed, "disabled")
+}
+
 func LoadOperatorAuth() (token string, enabled bool, err error) {
 	if strings.EqualFold(strings.TrimSpace(os.Getenv(operatorAuthEnv)), operatorAuthDisabled) {
-		if IsPrivilegedSovereignOperatorEnabled() {
-			return "", false, fmt.Errorf("OPERATOR_AUTH=disabled is refused when privileged sovereign operator client is enabled")
+		if isSovereignURLEnabled() {
+			return "", false, fmt.Errorf("OPERATOR_AUTH=disabled is refused when SOVEREIGN_URL is enabled")
 		}
 		return "", false, nil
 	}

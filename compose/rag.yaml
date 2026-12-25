@@ -167,8 +167,6 @@ services:
       # keeps live behavior unchanged.
       - RAG_ORCHESTRATOR_KNOWLEDGE_EVENT_EMIT=${RAG_ORCHESTRATOR_KNOWLEDGE_EVENT_EMIT:-true}
       - RAG_ORCHESTRATOR_KNOWLEDGE_SOVEREIGN_URL=${RAG_ORCHESTRATOR_KNOWLEDGE_SOVEREIGN_URL:-https://knowledge-sovereign:9443}
-      - SOVEREIGN_EVENT_TOKEN_FILE=/run/secrets/sovereign_rag_token
-      - SOVEREIGN_EVENT_AUTH=${SOVEREIGN_EVENT_AUTH:-}
       # Outbound to the data plane (ADR-000954 D7, Wave 2-B). ALT_BACKEND_URL
       # and ALT_BACKEND_CONNECT_URL used to sit here, both pointed at
       # http://alt-backend:9102, and both had been dead since the 3-binary
@@ -220,7 +218,6 @@ services:
       - RAG_API_AUTH=${RAG_API_AUTH:-}
     secrets:
       - rag_db_password
-      - sovereign_rag_token
       - pki-agent-rag-orchestrator-jwk
       - rag_api_token
       - inference_service_token

@@ -51,7 +51,6 @@ type Client struct {
 	client     sovereignv1connect.KnowledgeSovereignServiceClient
 	httpClient *http.Client
 	baseURL    string
-	token      string
 	enabled    bool
 }
 
@@ -59,16 +58,7 @@ type Client struct {
 type Option func(*clientOptions)
 
 type clientOptions struct {
-	token      string
 	httpClient *http.Client
-}
-
-// WithEventToken supplies the Bearer token for authenticating to
-// knowledge-sovereign's event listener.
-func WithEventToken(token string) Option {
-	return func(o *clientOptions) {
-		o.token = token
-	}
 }
 
 // WithHTTPClient supplies a custom HTTP client (e.g. for testing or strict TLS).
@@ -78,15 +68,10 @@ func WithHTTPClient(client *http.Client) Option {
 	}
 }
 
-type clientAuthInterceptor struct {
-	token string
-}
+type userJWTInterceptor struct{}
 
-func (i *clientAuthInterceptor) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc {
+func (i *userJWTInterceptor) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc {
 	return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
-		if i.token != "" {
-			req.Header().Set("Authorization", "Bearer "+i.token)
-		}
 		if jwtToken, ok := JWTFromContext(ctx); ok && jwtToken != "" {
 			req.Header().Set("X-Alt-Backend-Token", jwtToken)
 		}
@@ -94,12 +79,9 @@ func (i *clientAuthInterceptor) WrapUnary(next connect.UnaryFunc) connect.UnaryF
 	}
 }
 
-func (i *clientAuthInterceptor) WrapStreamingClient(next connect.StreamingClientFunc) connect.StreamingClientFunc {
+func (i *userJWTInterceptor) WrapStreamingClient(next connect.StreamingClientFunc) connect.StreamingClientFunc {
 	return func(ctx context.Context, spec connect.Spec) connect.StreamingClientConn {
 		conn := next(ctx, spec)
-		if i.token != "" {
-			conn.RequestHeader().Set("Authorization", "Bearer "+i.token)
-		}
 		if jwtToken, ok := JWTFromContext(ctx); ok && jwtToken != "" {
 			conn.RequestHeader().Set("X-Alt-Backend-Token", jwtToken)
 		}
@@ -107,14 +89,13 @@ func (i *clientAuthInterceptor) WrapStreamingClient(next connect.StreamingClient
 	}
 }
 
-func (i *clientAuthInterceptor) WrapStreamingHandler(next connect.StreamingHandlerFunc) connect.StreamingHandlerFunc {
+func (i *userJWTInterceptor) WrapStreamingHandler(next connect.StreamingHandlerFunc) connect.StreamingHandlerFunc {
 	return next
 }
 
-// NewClientAuthInterceptor creates a Connect client interceptor that sets
-// the Authorization: Bearer <token> header on outgoing RPCs.
-func NewClientAuthInterceptor(token string) connect.Interceptor {
-	return &clientAuthInterceptor{token: token}
+// NewUserJWTInterceptor forwards the end-user JWT from context on outgoing RPCs.
+func NewUserJWTInterceptor() connect.Interceptor {
+	return &userJWTInterceptor{}
 }
 
 // NewClient creates a new Knowledge Sovereign Connect-RPC client. When
@@ -149,10 +130,10 @@ func NewClient(baseURL string, enabled bool, opts ...Option) *Client {
 	}
 
 	clientOpts := []connect.ClientOption{
-		connect.WithInterceptors(connectguard.NewUnaryNilResponseInterceptor()),
-	}
-	if co.token != "" {
-		clientOpts = append(clientOpts, connect.WithInterceptors(NewClientAuthInterceptor(co.token)))
+		connect.WithInterceptors(
+			connectguard.NewUnaryNilResponseInterceptor(),
+			NewUserJWTInterceptor(),
+		),
 	}
 
 	client := sovereignv1connect.NewKnowledgeSovereignServiceClient(
@@ -164,7 +145,6 @@ func NewClient(baseURL string, enabled bool, opts ...Option) *Client {
 		client:     client,
 		httpClient: httpClient,
 		baseURL:    baseURL,
-		token:      co.token,
 		enabled:    true,
 	}
 

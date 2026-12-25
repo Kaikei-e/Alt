@@ -212,7 +212,7 @@ check(
     lambda: not (services["acolyte-orchestrator"].get("ports") or []),
 )
 
-sys.stdout.write("knowledge-sovereign mTLS callers (ADR-001089 Stage 2)\n")
+sys.stdout.write("knowledge-sovereign mTLS callers (ADR-001089 Stage 3b)\n")
 sovereign = services["knowledge-sovereign"]
 check(
     "knowledge-sovereign serves mTLS on :9443",
@@ -221,39 +221,48 @@ check(
         and effective(env_map(sovereign).get("MTLS_LISTEN", "")) == "true"
     ),
 )
-for caller, url_var, cert_keys, token_vars in (
+for caller, url_var, cert_keys, retired_env_vars, retired_secrets in (
     (
         "alt-backend",
         "SOVEREIGN_URL",
         ("MTLS_CERT_FILE", "MTLS_KEY_FILE", "MTLS_CA_FILE"),
         ("SOVEREIGN_BACKEND_TOKEN_FILE", "SOVEREIGN_OPERATOR_TOKEN_FILE"),
+        ("sovereign_backend_token", "sovereign_operator_token"),
     ),
     (
         "alt-data-hub",
         "SOVEREIGN_URL",
         ("DATAHUB_TLS_CERT_FILE", "DATAHUB_TLS_KEY_FILE", "DATAHUB_TLS_CA_FILE"),
         ("SOVEREIGN_DATAHUB_TOKEN_FILE",),
+        ("sovereign_datahub_token",),
     ),
     (
         "alt-harvester",
         "SOVEREIGN_URL",
         ("MTLS_CERT_FILE", "MTLS_KEY_FILE", "MTLS_CA_FILE"),
         ("SOVEREIGN_HARVESTER_TOKEN_FILE",),
+        ("sovereign_harvester_token",),
     ),
     (
         "rag-orchestrator",
         "RAG_ORCHESTRATOR_KNOWLEDGE_SOVEREIGN_URL",
         ("MTLS_CERT_FILE", "MTLS_KEY_FILE", "MTLS_CA_FILE"),
-        ("SOVEREIGN_EVENT_TOKEN_FILE",),
+        ("SOVEREIGN_EVENT_TOKEN_FILE", "SOVEREIGN_EVENT_AUTH"),
+        ("sovereign_rag_token",),
     ),
     (
         "recap-worker",
         "RECAP_KNOWLEDGE_SOVEREIGN_URL",
         ("MTLS_CERT_FILE", "MTLS_KEY_FILE", "MTLS_CA_FILE"),
-        ("RECAP_KNOWLEDGE_SOVEREIGN_TOKEN_FILE",),
+        ("RECAP_KNOWLEDGE_SOVEREIGN_TOKEN_FILE", "RECAP_KNOWLEDGE_SOVEREIGN_AUTH"),
+        ("sovereign_recap_token",),
     ),
 ):
     caller_env = env_map(services[caller])
+    caller_secrets = {
+        s if isinstance(s, str) else s.get("source")
+        for s in (services[caller].get("secrets") or [])
+    }
     check(
         f"{caller} {url_var} is https://knowledge-sovereign:9443",
         lambda caller_env=caller_env, url_var=url_var: (
@@ -271,11 +280,35 @@ for caller, url_var, cert_keys, token_vars in (
         ),
     )
     check(
-        f"{caller} retains its Stage 2 sovereign Bearer token file",
-        lambda caller_env=caller_env, token_vars=token_vars: all(
-            caller_env.get(k) for k in token_vars
+        f"{caller} has no sovereign Bearer token env vars",
+        lambda caller_env=caller_env, retired_env_vars=retired_env_vars: (
+            not any(k in caller_env for k in retired_env_vars)
         ),
     )
+    check(
+        f"{caller} mounts no sovereign Bearer token secret",
+        lambda caller_secrets=caller_secrets, retired_secrets=retired_secrets: (
+            not any(s in caller_secrets for s in retired_secrets)
+        ),
+    )
+sovereign_secrets = {
+    s if isinstance(s, str) else s.get("source") for s in (sovereign.get("secrets") or [])
+}
+check(
+    "knowledge-sovereign retains its provider token mounts until Stage 3c",
+    lambda: (
+        {
+            "sovereign_event_token",
+            "sovereign_backend_token",
+            "sovereign_operator_token",
+            "sovereign_datahub_token",
+            "sovereign_harvester_token",
+            "sovereign_rag_token",
+            "sovereign_recap_token",
+        }
+        <= sovereign_secrets
+    ),
+)
 
 sys.stdout.write("alt-butterfly-facade never calls auth-hub\n")
 check(
@@ -368,6 +401,24 @@ check(
             for k in rules.retired_keys()
             if re.search(r"\$\{" + re.escape(k) + r"\b", compose_text)
         ]
+    ),
+)
+check(
+    "deploy/host-prereqs.yaml retires caller sovereign Bearer token env keys",
+    lambda: (
+        {
+            "RECAP_KNOWLEDGE_SOVEREIGN_AUTH",
+            "RECAP_KNOWLEDGE_SOVEREIGN_TOKEN_FILE",
+            "SOVEREIGN_BACKEND_TOKEN_FILE",
+            "SOVEREIGN_DATAHUB_TOKEN_FILE",
+            "SOVEREIGN_EVENT_AUTH",
+            "SOVEREIGN_EVENT_TOKEN",
+            "SOVEREIGN_EVENT_TOKEN_FILE",
+            "SOVEREIGN_HARVESTER_TOKEN_FILE",
+            "SOVEREIGN_OPERATOR_TOKEN",
+            "SOVEREIGN_OPERATOR_TOKEN_FILE",
+        }
+        <= set(rules.retired_keys())
     ),
 )
 check(

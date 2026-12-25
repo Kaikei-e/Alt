@@ -15,6 +15,14 @@ import (
 	"alt/internal/fsperm"
 )
 
+func writeTempTokenFile(t *testing.T, filename, content string) string {
+	t.Helper()
+	dir := t.TempDir()
+	path := filepath.Join(dir, filename)
+	require.NoError(t, os.WriteFile(path, []byte(content), fsperm.SecretFile))
+	return path
+}
+
 func newValidBackendConfigForSovereignAdminTest(t *testing.T, appEnv string) *Config {
 	t.Helper()
 

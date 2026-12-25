@@ -64,9 +64,6 @@ type ReadingQueueConfig struct {
 type SovereignConfig struct {
 	URL            string `json:"url" env:"SOVEREIGN_URL" default:""`
 	MetricsURL     string `json:"metrics_url" env:"SOVEREIGN_METRICS_URL" default:"http://knowledge-sovereign:9501"`
-	EventToken     string `json:"-" env:"SOVEREIGN_EVENT_TOKEN"`
-	EventTokenFile string `json:"-" env:"SOVEREIGN_EVENT_TOKEN_FILE"`
-	EventAuth      string `json:"-" env:"SOVEREIGN_EVENT_AUTH" default:""`
 	AdminToken     string `json:"-" env:"SOVEREIGN_ADMIN_TOKEN"`
 	AdminTokenFile string `json:"-" env:"SOVEREIGN_ADMIN_TOKEN_FILE"`
 	AdminAuth      string `json:"-" env:"SOVEREIGN_ADMIN_AUTH" default:""`

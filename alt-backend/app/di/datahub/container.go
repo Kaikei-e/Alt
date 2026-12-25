@@ -192,12 +192,12 @@ func NewDataHubComponents(pool *pgxpool.Pool, cfg *config.Config, mtlsClient *ht
 	eventPublisher := event_publisher_gateway.NewEventPublisherGateway(mqhubClient, slog.Default())
 
 	// Knowledge event sink.
-	sovereignEnabled := di.LogSovereignWiringState("alt-data-hub", cfg.Sovereign.URL, cfg.AppEnv, cfg.Sovereign.EventToken != "")
+	sovereignEnabled := di.LogSovereignWiringState("alt-data-hub", cfg.Sovereign.URL, cfg.AppEnv)
 	if !sovereignEnabled {
 		panic("SOVEREIGN_URL is required for alt-data-hub in every environment — " +
 			"versioned summary/tag-set artifacts would be written with no knowledge event appended")
 	}
-	sovereignOpts := []sovereign_client.Option{sovereign_client.WithEventToken(cfg.Sovereign.EventToken)}
+	var sovereignOpts []sovereign_client.Option
 	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(cfg.Sovereign.URL)), "https://") {
 		if !hasMTLSClientTransport(mtlsClient) {
 			panic("SOVEREIGN_URL is https but alt-data-hub was not given an mTLS HTTP client")

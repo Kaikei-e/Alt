@@ -499,27 +499,25 @@ func loadAPIAuth() APIAuthConfig {
 
 // Config is the top-level configuration, organized by concern.
 type Config struct {
-	Env                     string
-	LLMBackend              string
-	Server                  ServerConfig
-	DB                      DBConfig
-	Embedder                EmbedderConfig
-	Augur                   AugurConfig
-	Search                  SearchConfig
-	QueryExpansion          QueryExpansionConfig
-	RAG                     RAGConfig
-	QualityGate             QualityGateConfig
-	Rerank                  RerankConfig
-	Hybrid                  HybridConfig
-	Temporal                TemporalConfig
-	Backend                 BackendConfig
-	DataHub                 DataHubConfig
-	Cache                   CacheConfig
-	PeerIdentity            PeerIdentityConfig
-	APIAuth                 APIAuthConfig
-	InferenceAuth           InferenceAuthConfig
-	SovereignEventTokenFile string
-	SovereignEventAuth      string
+	Env            string
+	LLMBackend     string
+	Server         ServerConfig
+	DB             DBConfig
+	Embedder       EmbedderConfig
+	Augur          AugurConfig
+	Search         SearchConfig
+	QueryExpansion QueryExpansionConfig
+	RAG            RAGConfig
+	QualityGate    QualityGateConfig
+	Rerank         RerankConfig
+	Hybrid         HybridConfig
+	Temporal       TemporalConfig
+	Backend        BackendConfig
+	DataHub        DataHubConfig
+	Cache          CacheConfig
+	PeerIdentity   PeerIdentityConfig
+	APIAuth        APIAuthConfig
+	InferenceAuth  InferenceAuthConfig
 }
 
 // LoadDBConfig loads database settings using the same environment variables
@@ -660,11 +658,9 @@ func Load() *Config {
 			Size: getEnvInt("RAG_CACHE_SIZE", defaultCacheSize),
 			TTL:  getEnvInt("RAG_CACHE_TTL_MINUTES", defaultCacheTTL),
 		},
-		PeerIdentity:            loadPeerIdentity(),
-		APIAuth:                 loadAPIAuth(),
-		InferenceAuth:           inferenceAuth,
-		SovereignEventTokenFile: getEnv("SOVEREIGN_EVENT_TOKEN_FILE", ""),
-		SovereignEventAuth:      getEnv("SOVEREIGN_EVENT_AUTH", ""),
+		PeerIdentity:  loadPeerIdentity(),
+		APIAuth:       loadAPIAuth(),
+		InferenceAuth: inferenceAuth,
 	}
 }
 

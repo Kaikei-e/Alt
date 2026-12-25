@@ -970,7 +970,6 @@ mod tests {
                     "RECAP_KNOWLEDGE_SOVEREIGN_URL",
                     Some("http://localhost:19500"),
                 ),
-                ("RECAP_KNOWLEDGE_SOVEREIGN_AUTH", Some("disabled")),
                 ("RECAP_KNOWLEDGE_OWNER_USER_ID", Some(user_id_str.as_str())),
                 (
                     "RECAP_KNOWLEDGE_OWNER_TENANT_ID",
@@ -1012,7 +1011,6 @@ mod tests {
         let themes_flag = if themes_enabled { "true" } else { "false" };
         let emit_flag = if themes_enabled { "true" } else { "false" };
         let sov_url = themes_enabled.then_some("http://localhost:19500");
-        let sov_auth = themes_enabled.then_some("disabled");
         let user_var = themes_enabled.then_some(user_id_str.as_str());
         let tenant_var = themes_enabled.then_some(tenant_id_str.as_str());
 
@@ -1027,7 +1025,6 @@ mod tests {
                 ("ALT_BACKEND_BASE_URL", Some("http://localhost:19000/")),
                 ("RECAP_KNOWLEDGE_EMIT", Some(emit_flag)),
                 ("RECAP_KNOWLEDGE_SOVEREIGN_URL", sov_url),
-                ("RECAP_KNOWLEDGE_SOVEREIGN_AUTH", sov_auth),
                 ("RECAP_KNOWLEDGE_OWNER_USER_ID", user_var),
                 ("RECAP_KNOWLEDGE_OWNER_TENANT_ID", tenant_var),
                 ("RECAP_ADMIN_AUTH", Some("disabled")),

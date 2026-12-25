@@ -57,7 +57,7 @@ _Last reviewed: September 5, 2026_
 
 ## RPC Surface & APIs
 
-### Connect-RPC (Port 9500, Bearer 認証: `EVENT_TOKEN_FILE` / `EVENT_AUTH`)
+### Connect-RPC (Port 9443 mTLS peer-CN 認証; Port 9500 は Stage 3c まで互換維持)
 - **イベント管理 (`rpc_events.go`)**:
   - `AppendKnowledgeEvent`, `AppendKnowledgeUserEvent`, `ListKnowledgeEvents`, `GetLatestEventSeq`
 - **プロジェクション参照 (`rpc_projections.go`)**:
@@ -108,7 +108,7 @@ _Last reviewed: September 5, 2026_
 | `recap-worker` | Connect-RPC (`https://knowledge-sovereign:9443`, mTLS) | `recap.topic_snapshotted.v1` / `reading.theme_version_created.v1` イベント発行および読書ソース取得 |
 | `altctl` | Admin API (:9501) / alt-backend (:9102) | `altctl home` サブコマンド群 (snapshot, retention, storage は sovereign :9501 を直接呼び出す。reproject, audit, backfill は alt-backend :9102 経由、slo も backend URL を使用) |
 
-> **Note**: `X-Alt-Tenant-Id` HTTP ヘッダーは knowledge-sovereign には中継されず到達しない（テナント ID はイベント payload や RPC リクエストメッセージのフィールドとして渡される）。
+> **Note**: 全 5 呼び出し元は `:9443` mTLS の検証済みクライアント証明書 CN で認証し、サービス間 Bearer トークンは送信しない（[[001089]] Stage 3b）。`X-Alt-Tenant-Id` HTTP ヘッダーは knowledge-sovereign には中継されず到達しない（テナント ID はイベント payload や RPC リクエストメッセージのフィールドとして渡される）。
 
 ## Configuration & Environment Variables
 
@@ -126,7 +126,7 @@ _Last reviewed: September 5, 2026_
 | `KNOWLEDGE_SOVEREIGN_HOME_PROJECTOR_BATCH_SIZE` | `500` | Home プロジェクターのバッチサイズ (`compose/sovereign.yaml` で `${VAR:-500}` として公開) |
 | `KNOWLEDGE_SOVEREIGN_HOME_PROJECTOR_MAX_BATCHES_PER_TICK` | `4` | Home プロジェクターの 1 tick あたり最大バッチ数 (reproject 時は `~20` 等へ一時引き上げ、完了後に戻す) |
 | `ADMIN_TOKEN_FILE` | - | Admin / Metrics API の Bearer トークンファイル |
-| `EVENT_TOKEN_FILE` | - | Connect-RPC API の Bearer トークンファイル |
+| `EVENT_TOKEN_FILE` | - | Connect-RPC `:9500` 互換経路の provider 側 Bearer トークンファイル（Stage 3b 以降呼び出し元は送信せず、Stage 3c で撤去予定） |
 
 ## Core Invariants
 

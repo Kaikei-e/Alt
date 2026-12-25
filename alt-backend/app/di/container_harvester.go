@@ -179,12 +179,12 @@ func NewHarvesterComponents(cfg *config.Config) *HarvesterComponents {
 	}
 	ragAdapter := augur_adapter.NewAugurAdapter(ragClient)
 
-	sovereignEnabled := LogSovereignWiringState("alt-harvester", cfg.Sovereign.URL, cfg.AppEnv, cfg.Sovereign.EventToken != "")
+	sovereignEnabled := LogSovereignWiringState("alt-harvester", cfg.Sovereign.URL, cfg.AppEnv)
 	if !sovereignEnabled {
 		panic("SOVEREIGN_URL is required for alt-harvester in every environment — " +
 			"the outbox worker would mark rows PROCESSED while their knowledge events are dropped")
 	}
-	sovereignOpts := []sovereign_client.Option{sovereign_client.WithEventToken(cfg.Sovereign.EventToken)}
+	var sovereignOpts []sovereign_client.Option
 	if sovereignHTTP := newSovereignHTTPClient("alt-harvester", cfg.Sovereign.URL); sovereignHTTP != nil {
 		sovereignOpts = append(sovereignOpts, sovereign_client.WithHTTPClient(sovereignHTTP))
 	}
@@ -265,18 +265,12 @@ func newHarvesterImageProxyUsecase(
 // they are otherwise indistinguishable in the log stream. Exported for
 // di/datahub, which became a package of its own when the database left the
 // other two binaries (ADR-000954 Wave 3 batch 6).
-func LogSovereignWiringState(binary, sovereignURL, appEnv string, eventAuthEnabled bool) bool {
+func LogSovereignWiringState(binary, sovereignURL, appEnv string) bool {
 	trimmed := strings.TrimSpace(sovereignURL)
 	explicitlyDisabled := strings.EqualFold(trimmed, "disabled")
 	enabled := trimmed != "" && !explicitlyDisabled
 	if enabled {
 		slog.Info("sovereign_enabled", "binary", binary, "base_url", sovereignURL)
-		if eventAuthEnabled {
-			slog.Info("sovereign_event_auth_enabled", "binary", binary)
-		} else {
-			slog.Warn("sovereign_event_auth_disabled", "binary", binary,
-				"reason", "SOVEREIGN_EVENT_AUTH=disabled; requests to knowledge-sovereign will not include Bearer token")
-		}
 		return true
 	}
 	reason := "SOVEREIGN_URL unset; all Knowledge Home mutations will no-op"

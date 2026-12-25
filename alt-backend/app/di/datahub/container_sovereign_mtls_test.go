@@ -36,7 +36,7 @@ type recordedDataHubSovereignReq struct {
 	auth   string
 }
 
-func TestNewDataHubComponents_SovereignClient_MTLSAndBearerToken(t *testing.T) {
+func TestNewDataHubComponents_SovereignClient_MTLSWithoutBearerToken(t *testing.T) {
 	dir := t.TempDir()
 	certPath, keyPath, caPath := writeTestPKI(t, dir, "alt-data-hub")
 
@@ -79,15 +79,13 @@ func TestNewDataHubComponents_SovereignClient_MTLSAndBearerToken(t *testing.T) {
 	mtlsClient, err := tlsutil.NewMTLSClient(certPath, keyPath, caPath)
 	require.NoError(t, err)
 
-	const datahubToken = "valid-datahub-token-long-enough-123456"
 	cfg := &config.Config{
 		AppEnv:  "development",
 		AuthHub: config.AuthHubConfig{URL: "https://auth-hub:9443"},
 		Auth:    config.AuthConfig{InternalAuthSecret: "internal-secret"},
 		MQHub:   config.MQHubConfig{Enabled: true, ConnectURL: "http://mq-hub:9500"},
 		Sovereign: config.SovereignConfig{
-			URL:        "https://" + ln.Addr().String(),
-			EventToken: datahubToken,
+			URL: "https://" + ln.Addr().String(),
 		},
 		Recap: config.RecapConfig{DefaultPageSize: 500, MaxPageSize: 2000, MaxRangeDays: 8},
 	}
@@ -109,7 +107,7 @@ func TestNewDataHubComponents_SovereignClient_MTLSAndBearerToken(t *testing.T) {
 	got, ok := recorded.Load().(recordedDataHubSovereignReq)
 	require.True(t, ok, "mTLS server must have received the RPC")
 	assert.Equal(t, "alt-data-hub", got.peerCN, "SovereignClient must present alt-data-hub leaf cert")
-	assert.Equal(t, "Bearer "+datahubToken, got.auth, "Stage 2 must retain datahub Bearer token")
+	assert.Empty(t, got.auth, "Stage 3b must send no Authorization Bearer header")
 }
 
 func TestNewDataHubComponents_SovereignClient_FailFastWhenHTTPSWithoutMTLSClient(t *testing.T) {
@@ -123,8 +121,7 @@ func TestNewDataHubComponents_SovereignClient_FailFastWhenHTTPSWithoutMTLSClient
 		Auth:    config.AuthConfig{InternalAuthSecret: "internal-secret"},
 		MQHub:   config.MQHubConfig{Enabled: true, ConnectURL: "http://mq-hub:9500"},
 		Sovereign: config.SovereignConfig{
-			URL:        "https://127.0.0.1:1",
-			EventToken: "valid-datahub-token-long-enough-123456",
+			URL: "https://127.0.0.1:1",
 		},
 		Recap: config.RecapConfig{DefaultPageSize: 500, MaxPageSize: 2000, MaxRangeDays: 8},
 	}
