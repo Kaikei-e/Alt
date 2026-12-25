@@ -40,7 +40,7 @@ rag-orchestrator へ送る。Ask Augur はその索引だけを検索する。�
 同期コミットから手元の作業ツリーまでの差分を見る。何か出たら、下の表で対応する行動を探す。
 
 ```bash
-git diff --stat 7f36a79ac42f5fbdc8e23cc21b90224d8ef91861 -- ':!*_test.go' ':!*/testdata/*' \
+git diff --stat cc54cb3358d9285802981039e0e7ba48e59d7f22 -- ':!*_test.go' ':!*/testdata/*' \
   alt-backend/app/orchestrator/job/ alt-backend/app/adapter/augur_adapter/ \
   alt-backend/app/shared/driver/alt_db/ alt-backend/app/dataplane/ alt-backend/app/shared/gateway/datahub_gateway/ \
   rag-orchestrator/internal/adapter/rag_http/ rag-orchestrator/internal/usecase/index_article_usecase.go \
@@ -50,7 +50,7 @@ git diff --stat 7f36a79ac42f5fbdc8e23cc21b90224d8ef91861 -- ':!*_test.go' ':!*/t
 
 ### Coverage Record
 
-**同期コミット**: `7f36a79ac42f5fbdc8e23cc21b90224d8ef91861`（モデルを実コードと突き合わせた時点の製品コード）
+**同期コミット**: `cc54cb3358d9285802981039e0e7ba48e59d7f22`（モデルを実コードと突き合わせた時点の製品コード）
 
 | モデル | 実コード | 照合の方法 |
 |---|---|---|
