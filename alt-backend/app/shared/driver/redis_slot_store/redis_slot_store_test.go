@@ -2,6 +2,7 @@ package redis_slot_store
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -90,6 +91,94 @@ func TestStore_AcquireSlot(t *testing.T) {
 		require.Error(t, err, "a store that cannot answer must say so; the caller decides to degrade")
 		assert.False(t, acquired)
 	})
+}
+
+// beforePTTL runs between the SET that lost the slot and the PTTL that asks how
+// long is left, which is where the key can lapse.
+type beforePTTL func() error
+
+func (beforePTTL) DialHook(next redis.DialHook) redis.DialHook { return next }
+
+func (beforePTTL) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
+	return next
+}
+
+func (f beforePTTL) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
+	return func(ctx context.Context, cmd redis.Cmder) error {
+		if cmd.Name() == "pttl" {
+			if err := f(); err != nil {
+				cmd.SetErr(err)
+				return err
+			}
+		}
+		return next(ctx, cmd)
+	}
+}
+
+// Zero tells the caller the slot is free or about to be, so it may ask again
+// at once. That is only true when Redis said so. A key that never expires and a
+// PTTL that failed are "unknown", which is negative.
+func TestStore_AcquireSlot_TellsAFreedSlotFromAnUnknownRemainder(t *testing.T) {
+	const slot = "image_proxy:cdn.example.com"
+
+	tests := []struct {
+		name       string
+		held       func(t *testing.T, mr *miniredis.Miniredis)
+		beforePTTL func(mr *miniredis.Miniredis) error
+		assertHint func(t *testing.T, retryAfter time.Duration)
+	}{
+		{
+			name:       "less than a millisecond left",
+			held:       func(_ *testing.T, mr *miniredis.Miniredis) { mr.SetTTL(KeyPrefix+slot, 500*time.Microsecond) },
+			assertHint: func(t *testing.T, retryAfter time.Duration) { assert.Zero(t, retryAfter) },
+		},
+		{
+			name: "the key lapsed between the SET and the PTTL",
+			held: func(_ *testing.T, mr *miniredis.Miniredis) { mr.SetTTL(KeyPrefix+slot, time.Second) },
+			beforePTTL: func(mr *miniredis.Miniredis) error {
+				mr.Del(KeyPrefix + slot)
+				return nil
+			},
+			assertHint: func(t *testing.T, retryAfter time.Duration) { assert.Zero(t, retryAfter) },
+		},
+		{
+			name:       "the key has no expiry",
+			held:       func(*testing.T, *miniredis.Miniredis) {},
+			assertHint: func(t *testing.T, retryAfter time.Duration) { assert.Negative(t, retryAfter) },
+		},
+		{
+			name:       "the PTTL failed",
+			held:       func(_ *testing.T, mr *miniredis.Miniredis) { mr.SetTTL(KeyPrefix+slot, time.Second) },
+			beforePTTL: func(*miniredis.Miniredis) error { return errors.New("i/o timeout") },
+			assertHint: func(t *testing.T, retryAfter time.Duration) { assert.Negative(t, retryAfter) },
+		},
+		{
+			name: "longer than the interval we asked for",
+			held: func(_ *testing.T, mr *miniredis.Miniredis) { mr.SetTTL(KeyPrefix+slot, 30*time.Second) },
+			assertHint: func(t *testing.T, retryAfter time.Duration) {
+				assert.Equal(t, 30*time.Second, retryAfter)
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mr := miniredis.RunT(t)
+			client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+			t.Cleanup(func() { _ = client.Close() })
+			if tt.beforePTTL != nil {
+				client.AddHook(beforePTTL(func() error { return tt.beforePTTL(mr) }))
+			}
+			require.NoError(t, mr.Set(KeyPrefix+slot, "alt-harvester/1"))
+			tt.held(t, mr)
+
+			acquired, retryAfter, err := New(client).AcquireSlot(context.Background(), slot, "alt-backend/1", time.Second)
+
+			require.NoError(t, err)
+			assert.False(t, acquired)
+			tt.assertHint(t, retryAfter)
+		})
+	}
 }
 
 func TestNewFromURL(t *testing.T) {

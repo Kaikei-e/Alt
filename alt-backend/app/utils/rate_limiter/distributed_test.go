@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -268,4 +269,169 @@ func TestHostRateLimiter_LocalModeNeverTouchesAStore(t *testing.T) {
 	limiter := NewHostRateLimiter(10 * time.Millisecond)
 	assert.Equal(t, ModeLocal, limiter.Mode())
 	require.NoError(t, limiter.WaitForHost(context.Background(), "https://example.com/a"))
+}
+
+// redisClockSlotStore answers the way Redis does at the edge of an expiry. Its
+// clock ticks in whole milliseconds, and a key is still held during the
+// millisecond it expires in, with nothing left of its TTL. It reads time.Now,
+// so inside a synctest bubble that edge is hit exactly.
+type redisClockSlotStore struct {
+	mu       sync.Mutex
+	expiries map[string]int64
+	attempts int
+	turns    []time.Time
+}
+
+func newRedisClockSlotStore() *redisClockSlotStore {
+	return &redisClockSlotStore{expiries: make(map[string]int64)}
+}
+
+func (s *redisClockSlotStore) AcquireSlot(_ context.Context, key, _ string, ttl time.Duration) (bool, time.Duration, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.attempts++
+	now := time.Now()
+	if expiry, held := s.expiries[key]; held && now.UnixMilli() <= expiry {
+		return false, time.Duration(expiry-now.UnixMilli()) * time.Millisecond, nil
+	}
+	s.expiries[key] = now.UnixMilli() + ttl.Milliseconds()
+	s.turns = append(s.turns, now)
+	return true, 0, nil
+}
+
+// shippingIntervals are the two rate-limit classes as the composition roots
+// build them.
+var shippingIntervals = []struct {
+	namespace string
+	interval  time.Duration
+	burst     int
+}{
+	{namespace: NamespaceImageProxy, interval: time.Second, burst: 1},
+	{namespace: NamespaceExternalAPI, interval: fractionalInterval, burst: 3},
+}
+
+func TestHostRateLimiter_ArrivingAsTheSlotLapsesDoesNotCostAnotherInterval(t *testing.T) {
+	for _, tt := range shippingIntervals {
+		t.Run(tt.namespace, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				store := newRedisClockSlotStore()
+				newProcess := func(owner string) *HostRateLimiter {
+					return NewCoordinatedHostRateLimiter(tt.interval, tt.burst, Coordination{
+						Store: store, Namespace: tt.namespace, Owner: owner,
+					})
+				}
+				require.NoError(t, newProcess("alt-harvester/1").WaitForHost(t.Context(), "https://example.com/a"))
+				time.Sleep(tt.interval)
+
+				arrived := time.Now()
+				require.NoError(t, newProcess("alt-backend/1").WaitForHost(t.Context(), "https://example.com/b"))
+
+				assert.Less(t, time.Since(arrived), 50*time.Millisecond,
+					"the slot frees within a millisecond of the arrival; the caller must not sit out a whole interval")
+			})
+		})
+	}
+}
+
+func TestHostRateLimiter_QueueForOneHostMovesOncePerInterval(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const readers = 4
+		limiter := NewCoordinatedHostRateLimiter(time.Second, 1, Coordination{
+			Store: newRedisClockSlotStore(), Namespace: NamespaceImageProxy, Owner: "alt-backend/1",
+		})
+
+		start := time.Now()
+		var wg sync.WaitGroup
+		for range readers {
+			wg.Go(func() {
+				assert.NoError(t, limiter.WaitForHost(t.Context(), "https://example.com/a.png"))
+			})
+		}
+		wg.Wait()
+
+		assert.InDelta(t, 3.0, time.Since(start).Seconds(), 0.2,
+			"four turns one second apart end three seconds after the first")
+	})
+}
+
+func TestHostRateLimiter_TurnsAcrossProcessesAreNeverCloserThanTheInterval(t *testing.T) {
+	for _, tt := range shippingIntervals {
+		t.Run(tt.namespace, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				const callersPerProcess = 5
+				store := newRedisClockSlotStore()
+
+				var wg sync.WaitGroup
+				for _, owner := range []string{"alt-backend/1", "alt-harvester/1"} {
+					limiter := NewCoordinatedHostRateLimiter(tt.interval, tt.burst, Coordination{
+						Store: store, Namespace: tt.namespace, Owner: owner,
+					})
+					for range callersPerProcess {
+						wg.Go(func() {
+							assert.NoError(t, limiter.WaitForHost(t.Context(), "https://example.com/a"))
+						})
+					}
+				}
+				wg.Wait()
+
+				require.Len(t, store.turns, 2*callersPerProcess, "every caller gets exactly one turn")
+				for i := 1; i < len(store.turns); i++ {
+					assert.GreaterOrEqual(t, store.turns[i].Sub(store.turns[i-1]), tt.interval,
+						"turn %d came inside the interval", i)
+				}
+			})
+		})
+	}
+}
+
+// A slot with no known end must not be polled at the retry floor: that would
+// be fifty round trips a second for as long as the caller is willing to wait.
+func TestHostRateLimiter_UnknownRemainderIsAskedOncePerInterval(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		attempts := 0
+		limiter := NewCoordinatedHostRateLimiter(time.Second, 1, Coordination{
+			Store: slotStoreFunc(func() (bool, time.Duration, error) {
+				attempts++
+				return false, -1, nil
+			}),
+			Namespace: NamespaceImageProxy, Owner: "alt-backend/1",
+		})
+
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		require.ErrorIs(t, limiter.WaitForHost(ctx, "https://example.com/a.png"), context.DeadlineExceeded)
+
+		assert.LessOrEqual(t, attempts, 10, "ten seconds at a one-second interval is at most ten questions")
+		assert.Greater(t, attempts, 1, "the caller keeps asking until its context ends")
+	})
+}
+
+type slotStoreFunc func() (bool, time.Duration, error)
+
+func (f slotStoreFunc) AcquireSlot(context.Context, string, string, time.Duration) (bool, time.Duration, error) {
+	return f()
+}
+
+// Another process that saw a 429 holds a slot longer than this process's own
+// interval. The wait has to outlast that slot, not this process's interval.
+func TestHostRateLimiter_SlotLongerThanOurIntervalIsWaitedOut(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const widened = 30 * time.Second
+		store := newRedisClockSlotStore()
+		newProcess := func(owner string) *HostRateLimiter {
+			return NewCoordinatedHostRateLimiter(fractionalInterval, 3, Coordination{
+				Store: store, Namespace: NamespaceExternalAPI, Owner: owner,
+			})
+		}
+		harvester := newProcess("alt-harvester/1")
+		harvester.RecordRateLimitHit("example.com", widened)
+		require.NoError(t, harvester.WaitForHost(t.Context(), "https://example.com/a"))
+
+		require.NoError(t, newProcess("alt-backend/1").WaitForHost(t.Context(), "https://example.com/b"))
+
+		require.Len(t, store.turns, 2)
+		assert.GreaterOrEqual(t, store.turns[1].Sub(store.turns[0]), widened)
+		assert.LessOrEqual(t, store.attempts, 7, "the long wait is spent asleep, not polling")
+	})
 }
