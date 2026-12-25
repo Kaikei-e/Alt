@@ -30,7 +30,7 @@ COPY pyproject.toml uv.lock ./
 RUN uv venv
 
 # Dep-only layer: stays cached while rerank_server.py churns. The "onnx"
-# group (onnxruntime + optimum[onnxruntime]) is CPU-only and separate from
+# group (onnxruntime + onnx) is CPU-only and separate from
 # the Mac/MPS deploy path (requirements.txt), which never installs it.
 RUN --mount=type=cache,id=uv-rerank-server,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-install-project --no-editable --group onnx
@@ -45,7 +45,7 @@ RUN set -eux; \
     SITE="/app/.venv/lib/python3.14/site-packages"; \
     test -d "$SITE"; \
     for pkg in numpy scipy sklearn transformers torch sentence_transformers \
-               onnxruntime optimum tokenizers huggingface_hub; do \
+               onnxruntime tokenizers huggingface_hub; do \
         if [ -d "$SITE/$pkg" ]; then \
             find "$SITE/$pkg" -type d \( -name tests -o -name test \) -prune -exec rm -rf {} +; \
         fi; \
@@ -57,7 +57,7 @@ RUN set -eux; \
 
 # Verification (stays in builder, does not bloat runtime).
 RUN /app/.venv/bin/python -c "\
-import torch, sentence_transformers, onnxruntime, optimum.onnxruntime; \
+import torch, sentence_transformers, onnxruntime.quantization; \
 print(f'torch {torch.__version__}'); \
 print(f'sentence-transformers {sentence_transformers.__version__}'); \
 print(f'onnxruntime {onnxruntime.__version__}'); \

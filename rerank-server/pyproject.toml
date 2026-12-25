@@ -4,9 +4,8 @@ version = "0.1.0"
 description = "MLX-based rerank server for cross-encoder reranking"
 requires-python = ">=3.14"
 dependencies = [
-    # 6.x is unreachable: it requires transformers>=5.0.0, which the onnx
-    # group's optimum-onnx 0.1.0 caps at <4.58.0.
-    "sentence-transformers>=5.7.0,<6.0.0",
+    "sentence-transformers>=6.3.0,<7.0.0",
+    "transformers>=5.25.0",
     "fastapi>=0.165.0",
     "uvicorn>=0.55.0",
     "torch>=2.15.0",
@@ -26,9 +25,8 @@ dev = [
 # Not needed on the Mac deploy target, which stays on requirements.txt + torch/MPS.
 onnx = [
     "onnxruntime==1.32.0",
-    # optimum-onnx 0.1.0 (latest) requires optimum~=2.1.0 and transformers<4.58.0.
-    "optimum[onnxruntime]==2.1.0",
-    "optimum-onnx==0.1.0",
+    # onnxruntime.quantization imports onnx without declaring it.
+    "onnx>=1.23.2",
 ]
 
 [tool.uv]
