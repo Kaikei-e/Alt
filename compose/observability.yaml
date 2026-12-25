@@ -203,17 +203,19 @@ services:
 
   # cAdvisor for container resource metrics (CPU, memory, disk, network)
   # Required for Saturation monitoring in Golden Signals dashboard.
-  # Security Hardening (D-H01):
-  # - Host root filesystem mount (/:/rootfs:ro) removed to eliminate indirect /rootfs/run/docker.sock bypass;
-  #   container rootfs uses its own filesystem (minimal hostinfo loss documented).
-  # - Explicit non-root UID/GID (65534:65534 / nobody:nogroup) with no Docker GID supplementary group.
-  # - Dropped ALL Linux capabilities (cap_drop: [ALL]); removed SYSLOG grant and /dev/kmsg device.
-  # - Docker socket access strictly mediated via read-only GET proxy (tcp://docker-socket-proxy-ro:2375).
-  # Runtime UID/DAC/collector behavior pending container recreation (no actual deploy in test).
+  # Security Hardening (D-H01 / ADR-001129):
+  # - Host root filesystem mount (/:/rootfs:ro) removed to eliminate indirect /rootfs/run/docker.sock bypass.
+  # - Dropped ALL Linux capabilities (cap_drop: [ALL]), read_only rootfs, no-new-privileges:true,
+  #   removed SYSLOG grant and /dev/kmsg device.
+  # - Docker socket access strictly mediated via allowlisted read-only proxy (tcp://docker-socket-proxy-ro:2375).
   cadvisor:
     image: gcr.io/cadvisor/cadvisor:v0.51.0
     restart: unless-stopped
-    user: "65534:65534"
+    # Runs as root (no caps) to read root-only /var/lib/docker/image/overlay2/layerdb (ADR-001129).
+    user: "0:0"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
     mem_limit: 384m
     environment:
       - DOCKER_API_VERSION=1.44
@@ -227,8 +229,8 @@ services:
     volumes:
       # Host cgroup v1/v2 controller hierarchy for CPU, memory, and I/O metrics
       - /sys:/sys:ro
-      # Docker container storage driver layer metadata and disk usage
-      - /var/lib/docker/:/var/lib/docker:ro
+      # Docker image layerdb metadata only (needed to resolve container names)
+      - /var/lib/docker/image:/var/lib/docker/image:ro
       # Physical block device identification for disk I/O metrics mapping
       - /dev/disk/:/dev/disk:ro
     # Host loopback metrics publishing (same pattern as prometheus / pact-broker).

@@ -21,9 +21,8 @@
 #                     All of them die with the process they watch, which is
 #                     why the Watchdog exists above them.
 #
-# Metric sources: the `alertmanager` and `prometheus` scrape jobs in
-# observability/prometheus/prometheus.yml. Both processes are self-instrumented
-# Go binaries; no exporter sits in between.
+# Metric sources: the `alertmanager`, `prometheus`, and `cadvisor` scrape jobs
+# in observability/prometheus/prometheus.yml.
 #
 # Deliberately NOT used here: prometheus_notifications_alertmanagers_discovered.
 # It does not fall back to 0 when the discovered Alertmanager dies, so a rule
@@ -187,3 +186,24 @@ groups:
             queue is bounded and overflow is silent.
             Check Alertmanager reachability from Prometheus first, then
             whether an alert is flapping hard enough to saturate the queue.
+
+      # WARNING: cAdvisor is answering scrapes, yet no container CPU series has
+      # a name label. Container panels and admin CPU/memory metrics filter on
+      # name and go silently empty while up{job="cadvisor"} stays 1 (ADR-001129).
+      - alert: CadvisorContainerNamesMissing
+        expr: |
+          up{job="cadvisor"} == 1
+          unless on()
+          count(container_cpu_usage_seconds_total{job="cadvisor",name=~".+"}) > 0
+        for: 15m
+        labels:
+          severity: warning
+          stack: monitoring
+        annotations:
+          summary: "cAdvisor is up but no container CPU series has a name label"
+          description: |
+            up{job="cadvisor"} is 1, but no container_cpu_usage_seconds_total
+            series carries a non-empty name label for 15m. Container panels
+            and admin CPU/memory metrics are empty while this holds.
+            Check docker-socket-proxy-ro allowlist (/info, /version, inspect)
+            and cAdvisor access to /var/lib/docker/image/overlay2/layerdb.

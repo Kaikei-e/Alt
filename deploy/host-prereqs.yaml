@@ -248,16 +248,16 @@ host_paths:
 
   - id: docker-data-root
     env: null
-    path: /var/lib/docker/
+    path: /var/lib/docker/image
     kind: dir
     owner: null
     mode: null
     create_host_path: true
     mounts:
-      - {service: cadvisor, target: /var/lib/docker, read_only: true}
+      - {service: cadvisor, target: /var/lib/docker/image, read_only: true}
     provision: |
-      Docker Engine's default data-root, read by cAdvisor for per-container
-      filesystem stats.
+      Docker Engine's image layer metadata, read by cAdvisor to resolve
+      overlay2 read-write layer IDs and container names (ADR-001129).
 
   - id: sysfs
     env: null

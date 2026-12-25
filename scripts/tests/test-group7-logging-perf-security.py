@@ -11,7 +11,8 @@ Audits:
   (both inherit file-backed secrets from base.yaml).
 - D04: K6 AuthHub JWT authentication, no master HMAC secrets, feed-read-3000vu does not import generateJWT,
   all JS files pass syntax check ('node --check'), and auth_test.js passes all negative/positive claim checks.
-- cAdvisor contract: documents runtime pending status for container recreation under non-root / proxy contract.
+- cAdvisor contract: allows user 0:0 solely to read root-only /var/lib/docker/image/overlay2/layerdb (ADR-001129),
+  enforcing cap_drop: [ALL], read_only: true, no-new-privileges:true, and proxy-mediated Docker API.
 """
 
 from __future__ import annotations
@@ -218,20 +219,20 @@ class TestGroup7LoggingPerfSecurity(unittest.TestCase):
     # cAdvisor Security Contract Audit
     # -------------------------------------------------------------------------
     def test_cadvisor_source_contract(self) -> None:
-        """cAdvisor in observability.yaml enforces non-root UID/GID, cap_drop ALL, no SYSLOG grant, no whole host root or raw docker aliases, and uses tcp proxy."""
+        """cAdvisor in observability.yaml runs as root only for layerdb reads (ADR-001129) with cap_drop ALL, read_only, no-new-privileges, narrowed docker image mount, and tcp proxy."""
         obs_path = REPO_ROOT / "compose" / "observability.yaml"
         with obs_path.open(encoding="utf-8") as f:
             obs_compose = yaml.safe_load(f)
 
         cadvisor = obs_compose["services"]["cadvisor"]
-        # Explicit non-root UID/GID, no Docker GID supplementary group
-        user = cadvisor.get("user")
-        assert user is not None, "cAdvisor must explicitly define non-root user"
-        assert user != "0:0", "cAdvisor must not run as root 0:0"
-        uid, gid = user.split(":")
-        assert uid != "0", "UID must be non-zero non-root"
-        assert gid != "0", "GID must be non-zero non-root"
-        assert gid != "984", "Must not grant Docker GID 984 supplementary group to cAdvisor"
+        # ADR-001129: UID 0 reads root-only layerdb under cap_drop ALL, read_only, and /var/lib/docker/image:ro.
+        assert cadvisor.get("user") == "0:0", (
+            "cAdvisor user must be 0:0 to read /var/lib/docker/image/overlay2/layerdb (ADR-001129)"
+        )
+        assert cadvisor.get("read_only") is True, "cAdvisor root filesystem must be read_only"
+        assert "no-new-privileges:true" in cadvisor.get("security_opt", []), cadvisor.get(
+            "security_opt"
+        )
 
         # Must drop ALL capabilities and remove SYSLOG/SYS_ADMIN grants
         assert cadvisor.get("cap_drop") == ["ALL"], "cAdvisor must drop ALL capabilities"
@@ -246,7 +247,7 @@ class TestGroup7LoggingPerfSecurity(unittest.TestCase):
         )
         assert "logging-docker-proxy" in cadvisor.get("networks", []), cadvisor.get("networks")
 
-        # Check volumes: no whole host root mount, no raw docker socket or indirect aliases
+        # Check volumes: no whole host root mount, no raw docker socket, and only /var/lib/docker/image:ro under /var/lib/docker
         volumes = cadvisor.get("volumes", [])
         for vol in volumes:
             src = vol.split(":")[0] if isinstance(vol, str) else vol.get("source", "")
@@ -263,6 +264,13 @@ class TestGroup7LoggingPerfSecurity(unittest.TestCase):
             )
             assert not src.startswith("/var/run"), "Raw /var/run path forbidden in cAdvisor"
             assert not src.startswith("/run"), "Raw /run path forbidden in cAdvisor"
+            if src.startswith("/var/lib/docker"):
+                assert src.rstrip("/") == "/var/lib/docker/image", (
+                    f"Only /var/lib/docker/image may be mounted in cAdvisor, got {vol!r}"
+                )
+                assert str(vol).endswith(":ro"), (
+                    f"/var/lib/docker/image must be read-only, got {vol!r}"
+                )
 
         # Devices: /dev/kmsg must not be mounted
         devices = cadvisor.get("devices", [])
