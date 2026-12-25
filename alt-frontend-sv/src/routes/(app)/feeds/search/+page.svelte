@@ -1,5 +1,5 @@
 <script lang="ts">
-import { onMount } from "svelte";
+import { onMount, untrack } from "svelte";
 import { infiniteScroll } from "#lib/actions/infinite-scroll.js";
 import { searchFeedsClient } from "#lib/api/client/feeds.js";
 import DesktopFeedCard from "#lib/components/desktop/feeds/DesktopFeedCard.svelte";
@@ -65,9 +65,14 @@ onMount(() => {
 	requestAnimationFrame(() => {
 		revealed = true;
 	});
-	if (initialQuery && isDesktop()) {
-		void handleSearch();
-	}
+});
+
+// The phone runs its own search for ?q=, so the desk waits until it is first shown.
+let deskShown = false;
+$effect(() => {
+	if (deskShown || !isDesktop()) return;
+	deskShown = true;
+	if (initialQuery) void untrack(handleSearch);
 });
 
 async function handleSearch() {
