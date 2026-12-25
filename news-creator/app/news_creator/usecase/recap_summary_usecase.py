@@ -44,7 +44,10 @@ from news_creator.domain.prompts import _THINKING_BLOCK_RE, wrap_gemma_prompt
 from news_creator.port.cache_port import CachePort
 from news_creator.port.llm_provider_port import LLMProviderPort
 from news_creator.usecase.prompt_builder import PromptBuilderFactory
-from news_creator.utils.repetition_detector import detect_repetition
+from news_creator.utils.repetition_detector import (
+    detect_repetition,
+    detect_repetition_ignoring_layout,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -1236,7 +1239,8 @@ class RecapSummaryUsecase:
         *,
         parsed: bool,
     ) -> RuntimeError | None:
-        has_rep, score, patterns = detect_repetition(
+        detect = detect_repetition if parsed else detect_repetition_ignoring_layout
+        has_rep, score, patterns = detect(
             text, threshold=self.config.repetition_threshold
         )
         if not (has_rep and attempt < max_retries):
@@ -1776,8 +1780,8 @@ class RecapSummaryUsecase:
         abnormal_prompt_threshold = 100_000  # characters (>25K tokens)
         if prompt_length > abnormal_prompt_threshold:
             # Check for repetition in the prompt
-            has_repetition, repetition_score, repetition_patterns = detect_repetition(
-                prompt, threshold=0.3
+            has_repetition, repetition_score, repetition_patterns = (
+                detect_repetition_ignoring_layout(prompt, threshold=0.3)
             )
 
             logger.error(

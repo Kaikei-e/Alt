@@ -6,7 +6,10 @@ import time
 
 import pytest
 
-from news_creator.utils.repetition_detector import detect_repetition
+from news_creator.utils.repetition_detector import (
+    detect_repetition,
+    detect_repetition_ignoring_layout,
+)
 
 ADVERSARIAL_REPETITIONS = 50_000
 MAX_ADVERSARIAL_SECONDS = 2.0
@@ -156,6 +159,20 @@ def test_detect_repetition_url_linear_on_adversarial_input() -> None:
     payload = "http://" * ADVERSARIAL_REPETITIONS
     start = time.perf_counter()
     result = detect_repetition(payload)
+    elapsed = time.perf_counter() - start
+
+    assert result == (False, 0.0, [])
+    assert elapsed < MAX_ADVERSARIAL_SECONDS
+
+
+def test_ignoring_layout_is_linear_on_distant_copies() -> None:
+    """A long passage that appears twice must not cost a comparison per position."""
+    passage = "".join(
+        f"企業{chr(0x4E00 + i)}は新製品を発表した。\n"
+        for i in range(ADVERSARIAL_REPETITIONS // 5)
+    )
+    start = time.perf_counter()
+    result = detect_repetition_ignoring_layout(passage * 2)
     elapsed = time.perf_counter() - start
 
     assert result == (False, 0.0, [])
