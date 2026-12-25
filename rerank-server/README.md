@@ -32,6 +32,7 @@ python rerank_server.py
 ```bash
 uv sync            # installs the dev group (pytest, httpx2)
 uv run pytest tests/
+uv run --group onnx pytest tests/   # also exports and scores a tiny random model
 uv run pyrefly check .
 ```
 
@@ -65,7 +66,9 @@ export is never served by mistake. rag-orchestrator's own `RERANK_MODEL` must be
 changed to match, or its requests are rejected with 422.
 
 An ONNX export cached before models were pinned is keyed by model name only, so
-it keeps being served until its cache directory is cleared.
+it keeps being served until its cache directory is cleared. Clearing it is a
+model change, not maintenance: a fresh int8 export of the same weights scores
+differently enough to cross rag-orchestrator's gate thresholds (ADR-001104).
 
 ## Models
 
@@ -86,7 +89,9 @@ listed model:
 `ruri-v3-reranker-310m` scores highest but ships no pre-exported ONNX, so its
 first boot always pays the local export.
 
-Anything else loads with a `known_good=False` startup log line.
+Anything else loads with a `known_good=False` startup log line. The ONNX backend
+refuses to load a model that has more than one label, an activation other than
+sigmoid, or segment ids, because it would not reproduce that model's scores.
 
 ## Endpoints
 

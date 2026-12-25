@@ -14,13 +14,14 @@ Usage:
 
 Requirements:
     pip install sentence-transformers fastapi uvicorn torch
-    # onnx backend additionally needs: onnxruntime optimum[onnxruntime]
+    # onnx backend additionally needs: onnxruntime onnx
 """
 
 from __future__ import annotations
 
 import asyncio
 import hmac
+import json
 import logging
 import os
 import re
@@ -31,18 +32,24 @@ from collections.abc import AsyncIterator, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 # Limit MPS memory cache to reduce memory pressure on shared Apple Silicon GPU memory
 os.environ.setdefault("PYTORCH_MPS_HIGH_WATERMARK_RATIO", "0.0")
 
+import numpy as np
 import torch
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from huggingface_hub import snapshot_download
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sentence_transformers import CrossEncoder
+from tokenizers import Tokenizer
+from transformers import AutoModelForSequenceClassification
 
 if TYPE_CHECKING:
-    from sentence_transformers.base.modality_types import PairInput
+    from types import ModuleType
+
+    from onnxruntime import InferenceSession
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 logger = logging.getLogger("rerank_server")
@@ -57,11 +64,7 @@ else:
 
 DEFAULT_MODEL = "cl-nagoya/ruri-v3-reranker-310m"
 
-# Rerankers whose ONNX export path was checked against the pinned toolchain
-# (optimum-onnx 0.1.0 / transformers 4.57.6). The XLM-RoBERTa pair needs no
-# change at all; ModernBERT works because optimum-onnx registers
-# ModernBertOnnxConfig for text-classification with MIN_TRANSFORMERS_VERSION
-# 4.48.0, which the pinned 4.57.6 satisfies.
+# Rerankers OnnxCrossEncoder scores like sentence-transformers does (ADR-001104).
 #
 # RERANK_MODEL may name a model outside this table, but then it has no pinned
 # commit in MODEL_REVISIONS: RERANK_MODEL_REVISION (a full commit sha) must be
@@ -144,10 +147,11 @@ RERANK_MAX_LENGTH = int(os.environ.get("RERANK_MAX_LENGTH", "512"))
 # once per request.
 RERANK_CHUNK_SIZE = int(os.environ.get("RERANK_CHUNK_SIZE", str(RERANK_BATCH_SIZE)))
 
-# Dynamic int8 quantization tuned for CPUs without AVX-512 (see
-# sentence_transformers.backend.export_dynamic_quantized_onnx_model), saved
-# by sentence-transformers under "<RERANK_MODEL_DIR>/onnx/<this file name>".
+# Existing volumes hold this name under "<RERANK_MODEL_DIR>/onnx/"; renaming it would re-export and shift scores.
 ONNX_QUANTIZED_FILE_NAME = "model_quint8_avx2.onnx"
+
+# tokenizer.model is unused here, but the optimum-based image cannot read the volume without it.
+_MODEL_DIR_FILES = ("config.json", "tokenizer.json", "tokenizer_config.json", "tokenizer.model")
 
 # Total server-side budget for one /v1/rerank call, covering the wait for the
 # inference lock as well as inference itself. Keep it BELOW rag-orchestrator's
@@ -205,7 +209,7 @@ class InferenceDeadlineError(RuntimeError):
 
 
 def _predict_sync(
-    model: CrossEncoder, pairs: list[tuple[str, str]], deadline: float
+    model: CrossEncoder | OnnxCrossEncoder, pairs: list[tuple[str, str]], deadline: float
 ) -> list[float]:
     """Score `pairs` in chunks, abandoning the work once `deadline` has passed.
 
@@ -226,7 +230,7 @@ def _predict_sync(
                 msg = f"deadline passed after {start}/{len(order)} candidates"
                 raise InferenceDeadlineError(msg)
             indices = order[start : start + RERANK_CHUNK_SIZE]
-            chunk: list[PairInput] = [pairs[i] for i in indices]
+            chunk = [pairs[i] for i in indices]
             if RERANK_BACKEND == "onnx":
                 chunk_scores = model.predict(chunk, batch_size=RERANK_BATCH_SIZE)
             else:
@@ -325,11 +329,8 @@ class RootResponse(BaseModel):
 def _load_torch_model() -> CrossEncoder:
     """Load the FP16 torch CrossEncoder (MPS/CUDA/CPU).
 
-    Local-experiment path only. The fp16 logits here are the configuration that
-    sentence-transformers 6.0.0 upcasts to float32 before the sigmoid, because
-    saturating fp16 collapses close scores onto 1.0 and flattens the ranking.
-    That fix is out of reach while optimum-onnx caps transformers below 4.58, so
-    prefer the onnx backend for anything ranking-sensitive.
+    Local-experiment path only; its scores differ from the int8 ones the
+    container serves.
     """
     model = CrossEncoder(
         RERANK_MODEL,
@@ -347,17 +348,70 @@ def _load_torch_model() -> CrossEncoder:
     return model
 
 
+class OnnxCrossEncoder:
+    """CPU cross-encoder on onnxruntime and tokenizers.
+
+    Reproduces the part of sentence-transformers' CrossEncoder.predict() this
+    server relied on: longest-first pair truncation, padding to the longest pair
+    of each batch, and a sigmoid over a single fp32 logit.
+    """
+
+    def __init__(self, model_dir: str, session: InferenceSession, max_length: int) -> None:
+        config = json.loads(Path(model_dir, "config.json").read_text(encoding="utf-8"))
+        _require_single_label_sigmoid(config)
+        self._session = session
+        self._tokenizer = Tokenizer.from_file(str(Path(model_dir, "tokenizer.json")))
+        self._tokenizer.enable_truncation(max_length, strategy="longest_first")
+        pad_id = config["pad_token_id"]
+        self._tokenizer.enable_padding(pad_id=pad_id, pad_token=self._tokenizer.id_to_token(pad_id))
+
+    def predict(self, pairs: Sequence[tuple[str, str]], batch_size: int = 32) -> np.ndarray:
+        """Score each (query, passage) pair in [0, 1], in input order."""
+        logits = []
+        for start in range(0, len(pairs), batch_size):
+            encodings = self._tokenizer.encode_batch(pairs[start : start + batch_size])
+            feed = {
+                "input_ids": np.array([e.ids for e in encodings], dtype=np.int64),
+                "attention_mask": np.array([e.attention_mask for e in encodings], dtype=np.int64),
+            }
+            logits.append(np.asarray(self._session.run(None, feed)[0])[:, 0])
+        return 1 / (1 + np.exp(-np.concatenate(logits)))
+
+
+def _require_single_label_sigmoid(config: dict[str, Any]) -> None:
+    """Reject checkpoints OnnxCrossEncoder would score differently from sentence-transformers."""
+    activation = (
+        (config.get("sentence_transformers") or {}).get("activation_fn")
+        or config.get("sbert_ce_default_activation_function")
+        or "Sigmoid"
+    )
+    if (
+        len(config.get("id2label") or ()) != 1
+        or config.get("type_vocab_size", 1) > 1
+        or not activation.endswith("Sigmoid")
+    ):
+        msg = f"{RERANK_MODEL} is not a single-label sigmoid cross-encoder without segment ids"
+        raise ValueError(msg)
+
+
+def _onnxruntime() -> ModuleType:
+    """Import onnxruntime on first use: requirements.txt installs do not have it."""
+    import onnxruntime.quantization  # noqa: PLC0415 - absent from the torch-only install
+
+    return onnxruntime
+
+
 def _export_tmp_root() -> Path:
-    """Scratch dir for ONNX Runtime's `ort.quant.*` trees during first-boot export."""
+    """Scratch dir for the fp32 graph and ONNX Runtime's `ort.quant.*` trees."""
     return Path(RERANK_MODEL_DIR) / ".export-tmp"
 
 
 def _reset_export_tmp() -> Path:
     """Delete and recreate the export scratch so a killed first-boot cannot accumulate.
 
-    `export_dynamic_quantized_onnx_model` writes ~1.2GiB into tempfile.gettempdir().
-    SIGKILL skips TemporaryDirectory cleanup; Docker `restart: unless-stopped` keeps
-    the same writable layer, so each retry left another copy under /tmp (observed:
+    ONNX Runtime's quantizer writes ~1.2GiB into tempfile.gettempdir(). SIGKILL
+    skips TemporaryDirectory cleanup; Docker `restart: unless-stopped` keeps the
+    same writable layer, so each retry left another copy under /tmp (observed:
     ~180 trees / 221GiB in overlay2). Keep scratch on the /models volume and wipe
     it before every export and after success or a catchable failure.
     """
@@ -377,64 +431,105 @@ def _purge_stray_ort_temp_dirs() -> None:
 
 
 @contextmanager
-def _onnx_export_tmpdir() -> Iterator[None]:
-    """Point TMPDIR at the wiped volume scratch for the duration of one export."""
+def _onnx_export_tmpdir() -> Iterator[Path]:
+    """Point tempfile at the wiped volume scratch for the duration of one export."""
     root = _reset_export_tmp()
-    previous = os.environ.get("TMPDIR")
-    os.environ["TMPDIR"] = str(root)
+    # Not TMPDIR: tempfile reads it only once, and _purge_stray_ort_temp_dirs() has already run.
+    previous = tempfile.tempdir
+    tempfile.tempdir = str(root)
     try:
-        yield
+        yield root
     finally:
-        if previous is None:
-            os.environ.pop("TMPDIR", None)
-        else:
-            os.environ["TMPDIR"] = previous
+        tempfile.tempdir = previous
         _reset_export_tmp()
 
 
+class _LogitsOnly(torch.nn.Module):
+    """Return the bare logits tensor; the exporter cannot trace a ModelOutput."""
+
+    def __init__(self, model: torch.nn.Module) -> None:
+        super().__init__()
+        self.model = model
+
+    def forward(self, input_ids: torch.Tensor, attention_mask: torch.Tensor) -> torch.Tensor:
+        return self.model(input_ids=input_ids, attention_mask=attention_mask).logits
+
+
+def _export_fp32_onnx(target: Path) -> None:
+    """Trace the pinned checkpoint into an fp32 ONNX graph."""
+    model = AutoModelForSequenceClassification.from_pretrained(
+        RERANK_MODEL,
+        revision=RERANK_MODEL_REVISION,
+        dtype=torch.float32,
+        # An sdpa trace took 6.0s instead of 3.7s per 10 passages of 512 tokens (ADR-001104).
+        attn_implementation="eager",
+    ).eval()
+    input_ids = torch.full((2, 8), 5)
+    # One padded row, so the trace cannot take a shortcut meant for all-ones masks.
+    attention_mask = torch.tensor([[1] * 8, [1] * 4 + [0] * 4])
+    axes = {0: "batch_size", 1: "sequence_length"}
+    with torch.inference_mode():
+        torch.onnx.export(
+            _LogitsOnly(model),
+            (input_ids, attention_mask),
+            str(target),
+            input_names=["input_ids", "attention_mask"],
+            output_names=["logits"],
+            dynamic_axes={
+                "input_ids": axes,
+                "attention_mask": axes,
+                "logits": {0: "batch_size"},
+            },
+            opset_version=18,
+            # Deprecated in torch, but the dynamo exporter needs onnxscript and scored the same (ADR-001104).
+            dynamo=False,
+        )
+
+
 def _export_quantized_onnx_model(model_dir: str) -> None:
-    """One-time export: fp32 CrossEncoder -> ONNX -> dynamic int8 (avx2).
-
-    Saves the full model (config/tokenizer) plus the quantized ONNX file into
-    `model_dir` so subsequent restarts can load directly without re-exporting.
-    """
-    from sentence_transformers.backend import (  # noqa: PLC0415 - heavy model dependency loaded on first use
-        export_dynamic_quantized_onnx_model,
-    )
-
+    """One-time export: fp32 checkpoint -> ONNX -> dynamic uint8 (avx2)."""
     logger.info(
         "Exporting quantized ONNX model %s to %s (one-time; downloads the base model)",
         RERANK_MODEL,
         model_dir,
     )
-    with _onnx_export_tmpdir():
-        export_model = CrossEncoder(RERANK_MODEL, revision=RERANK_MODEL_REVISION, backend="onnx")
-        export_model.save_pretrained(model_dir)
-        export_dynamic_quantized_onnx_model(export_model, "avx2", model_dir)
+    quantization = _onnxruntime().quantization
+    onnx_dir = Path(model_dir, "onnx")
+    onnx_dir.mkdir(parents=True, exist_ok=True)
+    snapshot = snapshot_download(
+        RERANK_MODEL, revision=RERANK_MODEL_REVISION, allow_patterns=list(_MODEL_DIR_FILES)
+    )
+    for name in _MODEL_DIR_FILES:
+        source = Path(snapshot, name)
+        if source.is_file():
+            shutil.copyfile(source, Path(model_dir, name))
+    with _onnx_export_tmpdir() as scratch:
+        fp32 = scratch / "model.onnx"
+        quantized = scratch / ONNX_QUANTIZED_FILE_NAME
+        _export_fp32_onnx(fp32)
+        # Same settings as optimum's avx2 preset, which produced the files in existing volumes.
+        quantization.quantize_dynamic(
+            str(fp32),
+            str(quantized),
+            per_channel=True,
+            weight_type=quantization.QuantType.QUInt8,
+            extra_options={"WeightSymmetric": True, "MatMulConstBOnly": False},
+        )
+        quantized.replace(onnx_dir / ONNX_QUANTIZED_FILE_NAME)
     logger.info("Quantized ONNX export complete")
 
 
-def _load_onnx_model() -> CrossEncoder:
-    """Load the CPU int8 ONNX CrossEncoder, exporting/quantizing it first if needed.
-
-    No dtype is passed: dynamic quantization stores int8 *weights* but keeps
-    activations and output logits in fp32, so the sigmoid sees fp32 here.
-    """
+def _load_onnx_model() -> OnnxCrossEncoder:
+    """Load the CPU int8 ONNX cross-encoder, exporting/quantizing it first if needed."""
     _purge_stray_ort_temp_dirs()
     _reset_export_tmp()
     quantized_path = Path(RERANK_MODEL_DIR, "onnx", ONNX_QUANTIZED_FILE_NAME)
     if not quantized_path.is_file():
         _export_quantized_onnx_model(RERANK_MODEL_DIR)
-    return CrossEncoder(
-        RERANK_MODEL_DIR,
-        device=DEVICE,
-        backend="onnx",
-        model_kwargs={
-            "file_name": ONNX_QUANTIZED_FILE_NAME,
-            "provider": "CPUExecutionProvider",
-        },
-        max_length=RERANK_MAX_LENGTH,
+    session = _onnxruntime().InferenceSession(
+        str(quantized_path), providers=["CPUExecutionProvider"]
     )
+    return OnnxCrossEncoder(RERANK_MODEL_DIR, session, RERANK_MAX_LENGTH)
 
 
 async def _load_model(app: FastAPI) -> None:
@@ -457,7 +552,7 @@ async def _load_model(app: FastAPI) -> None:
     loader = _load_onnx_model if RERANK_BACKEND == "onnx" else _load_torch_model
     try:
         model = await asyncio.to_thread(loader)
-    except OSError, ValueError, RuntimeError, ImportError:
+    except Exception:
         logger.exception(
             "rerank_model_load_failed model=%s backend=%s (health stays 503)",
             RERANK_MODEL,
@@ -610,7 +705,7 @@ async def rerank(req: RerankRequest, request: Request) -> RerankResponse:
 
     Returns candidates sorted by relevance score in descending order.
     """
-    model: CrossEncoder | None = request.app.state.model
+    model: CrossEncoder | OnnxCrossEncoder | None = request.app.state.model
     if model is None:
         raise HTTPException(status_code=503, detail="Model not loaded")
 

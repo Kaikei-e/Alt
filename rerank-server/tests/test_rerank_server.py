@@ -8,19 +8,26 @@ to a lightweight fake before each test that needs a "loaded" model.
 from __future__ import annotations
 
 import asyncio
-import os
+import json
+import logging
 import re
-import sys
+import tempfile
 import threading
 import time
-import types
 from http import HTTPStatus
 from pathlib import Path
 from unittest.mock import MagicMock
 
+import numpy as np
 import pytest
+import torch
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from tokenizers import Tokenizer
+from tokenizers.models import WordLevel
+from tokenizers.pre_tokenizers import Whitespace
+from tokenizers.processors import TemplateProcessing
+from transformers import ModernBertConfig, ModernBertForSequenceClassification
 
 import rerank_server
 from rerank_server import (
@@ -617,9 +624,231 @@ def test_rerank_timeout_does_not_allow_concurrent_model_access(
     assert state["observed_concurrent"] is False
 
 
+# ONNX cross-encoder
+
+BOS, EOS, UNK, PAD = 0, 1, 2, 3
+SPECIALS = ["<s>", "</s>", "<unk>", "<pad>"]
+VOCAB = {token: i for i, token in enumerate(SPECIALS + [f"w{i}" for i in range(20)])}
+
+
+def write_model_dir(path: Path, **config: object) -> Path:
+    """The files the ONNX loader reads, around a toy whitespace tokenizer."""
+    path.mkdir(parents=True, exist_ok=True)
+    tokenizer = Tokenizer(WordLevel(VOCAB, unk_token=SPECIALS[UNK]))
+    tokenizer.pre_tokenizer = Whitespace()
+    tokenizer.post_processor = TemplateProcessing(
+        single="<s> $A </s>",
+        pair="<s> $A </s> $B </s>",
+        special_tokens=[("<s>", BOS), ("</s>", EOS)],
+    )
+    tokenizer.save(str(path / "tokenizer.json"))
+    (path / "tokenizer_config.json").write_text("{}")
+    defaults: dict[str, object] = {"id2label": {"0": "LABEL_0"}, "pad_token_id": PAD}
+    (path / "config.json").write_text(json.dumps(defaults | config))
+    return path
+
+
+def fake_session(logits: list[float] | None = None) -> MagicMock:
+    """An InferenceSession that pops one logit per row, in feed order."""
+    queue = list(logits or [])
+    session = MagicMock()
+    session.run.side_effect = lambda _, feed: [
+        np.array([[queue.pop(0) if queue else 0.0] for _ in feed["input_ids"]], dtype=np.float32)
+    ]
+    return session
+
+
+def fed(session: MagicMock, name: str, call: int = 0) -> list[list[int]]:
+    return session.run.call_args_list[call].args[1][name].tolist()
+
+
+@pytest.mark.parametrize(
+    ("query", "passage", "expected"),
+    [
+        ("w0", "w1 w2 w3 w4 w5", ["<s>", "w0", "</s>", "w1", "w2", "w3", "</s>"]),
+        ("w0 w1 w2 w3 w4", "w5", ["<s>", "w0", "w1", "w2", "</s>", "w5", "</s>"]),
+        ("w0 w1 w2 w3", "w4 w5 w6 w7", ["<s>", "w0", "w1", "</s>", "w4", "w5", "</s>"]),
+    ],
+)
+def test_onnx_predict_truncates_the_longer_side_first(
+    tmp_path: Path, query: str, passage: str, expected: list[str]
+) -> None:
+    session = fake_session()
+    model = rerank_server.OnnxCrossEncoder(str(write_model_dir(tmp_path)), session, max_length=7)
+
+    model.predict([(query, passage)], batch_size=1)
+
+    assert fed(session, "input_ids") == [[VOCAB[token] for token in expected]]
+
+
+def test_onnx_predict_pads_to_the_longest_pair_of_each_batch(tmp_path: Path) -> None:
+    session = fake_session()
+    model = rerank_server.OnnxCrossEncoder(str(write_model_dir(tmp_path)), session, max_length=16)
+    w0, w1, w2 = VOCAB["w0"], VOCAB["w1"], VOCAB["w2"]
+
+    model.predict([("w0", "w1 w2"), ("w0", ""), ("w0", "")], batch_size=2)
+
+    assert fed(session, "input_ids") == [
+        [BOS, w0, EOS, w1, w2, EOS],
+        [BOS, w0, EOS, EOS, PAD, PAD],
+    ]
+    assert fed(session, "attention_mask") == [[1, 1, 1, 1, 1, 1], [1, 1, 1, 1, 0, 0]]
+    assert fed(session, "input_ids", call=1) == [[BOS, w0, EOS, EOS]]
+
+
+def test_onnx_predict_applies_sigmoid_and_keeps_the_input_order(tmp_path: Path) -> None:
+    session = fake_session([0.0, 2.0, -2.0])
+    model = rerank_server.OnnxCrossEncoder(str(write_model_dir(tmp_path)), session, max_length=16)
+
+    scores = model.predict([("w0", "w1"), ("w0", "w2"), ("w0", "w3")], batch_size=2)
+
+    assert scores.tolist() == pytest.approx([0.5, 0.880797, 0.119203], abs=1e-6)
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        {"id2label": {"0": "NO", "1": "YES"}},
+        {"id2label": None},
+        {"type_vocab_size": 2},
+        {"sentence_transformers": {"activation_fn": "torch.nn.modules.linear.Identity"}},
+        {"sbert_ce_default_activation_function": "torch.nn.modules.linear.Identity"},
+    ],
+    ids=["two-labels", "default-labels", "segment-ids", "identity", "legacy-identity"],
+)
+def test_onnx_cross_encoder_rejects_models_it_would_score_differently(
+    tmp_path: Path, config: dict[str, object]
+) -> None:
+    model_dir = write_model_dir(tmp_path, **config)
+
+    with pytest.raises(ValueError, match="single-label sigmoid"):
+        rerank_server.OnnxCrossEncoder(str(model_dir), fake_session(), max_length=16)
+
+
+@pytest.mark.parametrize("type_vocab_size", [0, 1])
+def test_onnx_cross_encoder_accepts_an_explicit_sigmoid(
+    tmp_path: Path, type_vocab_size: int
+) -> None:
+    activation = {"activation_fn": "torch.nn.modules.activation.Sigmoid"}
+    model_dir = write_model_dir(
+        tmp_path, sentence_transformers=activation, type_vocab_size=type_vocab_size
+    )
+
+    rerank_server.OnnxCrossEncoder(str(model_dir), fake_session(), max_length=16)
+
+
 # --------------------------------------------------------------------------
 # Model loading
 # --------------------------------------------------------------------------
+
+
+def stub_export(monkeypatch: pytest.MonkeyPatch, hub_dir: Path) -> MagicMock:
+    """Replace the hub, the tracer and the quantizer; returns the recording mocks."""
+    hub = MagicMock()
+    hub.snapshot_download.return_value = str(hub_dir)
+    monkeypatch.setattr(rerank_server, "snapshot_download", hub.snapshot_download)
+    monkeypatch.setattr(rerank_server, "AutoModelForSequenceClassification", hub)
+    monkeypatch.setattr(torch.onnx, "export", hub.trace)
+    hub.ort.quantization.quantize_dynamic.side_effect = lambda _, target, **__: Path(
+        target
+    ).write_bytes(b"int8")
+    monkeypatch.setattr(rerank_server, "_onnxruntime", lambda: hub.ort)
+    return hub
+
+
+@pytest.mark.parametrize("has_sentencepiece", [True, False])
+def test_export_keeps_the_volume_readable_by_the_previous_image(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, has_sentencepiece: bool
+) -> None:
+    """The previous image cannot build ruri's tokenizer without tokenizer.model."""
+    hub_dir = write_model_dir(tmp_path / "hub")
+    if has_sentencepiece:
+        (hub_dir / "tokenizer.model").write_bytes(b"spm")
+    model_dir = tmp_path / "volume"
+    monkeypatch.setattr(rerank_server, "RERANK_MODEL_DIR", str(model_dir))
+    stub_export(monkeypatch, hub_dir)
+
+    rerank_server._export_quantized_onnx_model(str(model_dir))
+
+    expected = {"config.json", "tokenizer.json", "tokenizer_config.json"}
+    if has_sentencepiece:
+        expected.add("tokenizer.model")
+    assert {p.name for p in model_dir.iterdir() if p.is_file()} == expected
+    assert (model_dir / "onnx" / rerank_server.ONNX_QUANTIZED_FILE_NAME).read_bytes() == b"int8"
+
+
+def test_failed_export_leaves_no_int8_file_behind(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A half-written int8 file would be reused by every later start."""
+    model_dir = tmp_path / "volume"
+    monkeypatch.setattr(rerank_server, "RERANK_MODEL_DIR", str(model_dir))
+    hub = stub_export(monkeypatch, write_model_dir(tmp_path / "hub"))
+
+    def half_write(_: str, target: str, **__: object) -> None:
+        Path(target).write_bytes(b"half")
+        msg = "No space left on device"
+        raise OSError(msg)
+
+    hub.ort.quantization.quantize_dynamic.side_effect = half_write
+
+    with pytest.raises(OSError, match="No space left"):
+        rerank_server._export_quantized_onnx_model(str(model_dir))
+
+    assert list((model_dir / "onnx").iterdir()) == []
+    assert list((model_dir / ".export-tmp").iterdir()) == []
+
+
+@pytest.fixture
+def tiny_checkpoint(tmp_path: Path) -> Path:
+    """A randomly initialised ModernBERT cross-encoder, small enough to export in a test."""
+    path = write_model_dir(tmp_path / "hub")
+    config = ModernBertConfig(
+        vocab_size=len(VOCAB),
+        hidden_size=32,
+        intermediate_size=64,
+        num_hidden_layers=2,
+        num_attention_heads=2,
+        max_position_embeddings=64,
+        local_attention=8,
+        id2label={0: "LABEL_0"},
+        pad_token_id=PAD,
+        bos_token_id=BOS,
+        cls_token_id=BOS,
+        eos_token_id=EOS,
+        sep_token_id=EOS,
+    )
+    torch.manual_seed(0)
+    ModernBertForSequenceClassification(config).save_pretrained(path)
+    return path
+
+
+def test_first_boot_export_scores_like_torch_and_is_reused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, tiny_checkpoint: Path
+) -> None:
+    pytest.importorskip("onnxruntime")
+    monkeypatch.setattr(rerank_server, "RERANK_MODEL", str(tiny_checkpoint))
+    monkeypatch.setattr(rerank_server, "RERANK_MODEL_DIR", str(tmp_path / "volume"))
+    monkeypatch.setattr(rerank_server, "snapshot_download", lambda *_, **__: str(tiny_checkpoint))
+    # compose caps /tmp at 512 MB, so the export must not touch the process temp dir.
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "no-such-tmp"))
+    pairs = [("w0 w1", "w2 w3 w4 w5 w6 w7 w8 w9"), ("w0", "")]
+
+    scores = rerank_server._load_onnx_model().predict(pairs, batch_size=2)
+
+    reference = ModernBertForSequenceClassification.from_pretrained(tiny_checkpoint).eval()
+    encoded = Tokenizer.from_file(str(tiny_checkpoint / "tokenizer.json")).encode_batch(pairs)
+    with torch.inference_mode():
+        expected = [
+            torch.sigmoid(reference(input_ids=torch.tensor([e.ids])).logits).item() for e in encoded
+        ]
+    assert scores.tolist() == pytest.approx(expected, abs=0.02)
+
+    export_mock = MagicMock()
+    monkeypatch.setattr(rerank_server, "_export_quantized_onnx_model", export_mock)
+    reloaded = rerank_server._load_onnx_model()
+    export_mock.assert_not_called()
+    assert reloaded.predict(pairs, batch_size=2).tolist() == scores.tolist()
 
 
 def test_load_onnx_model_skips_export_when_quantized_file_present(
@@ -633,16 +862,17 @@ def test_load_onnx_model_skips_export_when_quantized_file_present(
 
     export_mock = MagicMock()
     monkeypatch.setattr(rerank_server, "_export_quantized_onnx_model", export_mock)
-    cross_encoder_mock = MagicMock()
-    monkeypatch.setattr(rerank_server, "CrossEncoder", cross_encoder_mock)
+    ort = MagicMock()
+    monkeypatch.setattr(rerank_server, "_onnxruntime", lambda: ort)
+    write_model_dir(tmp_path)
 
     rerank_server._load_onnx_model()
 
     export_mock.assert_not_called()
-    cross_encoder_mock.assert_called_once()
-    _, call_kwargs = cross_encoder_mock.call_args
-    assert call_kwargs["backend"] == "onnx"
-    assert call_kwargs["model_kwargs"]["file_name"] == rerank_server.ONNX_QUANTIZED_FILE_NAME
+    ort.InferenceSession.assert_called_once_with(
+        str(onnx_dir / rerank_server.ONNX_QUANTIZED_FILE_NAME),
+        providers=["CPUExecutionProvider"],
+    )
 
 
 def test_load_onnx_model_exports_when_quantized_file_missing(
@@ -653,13 +883,14 @@ def test_load_onnx_model_exports_when_quantized_file_missing(
 
     export_mock = MagicMock()
     monkeypatch.setattr(rerank_server, "_export_quantized_onnx_model", export_mock)
-    cross_encoder_mock = MagicMock()
-    monkeypatch.setattr(rerank_server, "CrossEncoder", cross_encoder_mock)
+    ort = MagicMock()
+    monkeypatch.setattr(rerank_server, "_onnxruntime", lambda: ort)
+    write_model_dir(tmp_path)
 
     rerank_server._load_onnx_model()
 
     export_mock.assert_called_once_with(str(tmp_path))
-    cross_encoder_mock.assert_called_once()
+    ort.InferenceSession.assert_called_once()
 
 
 def test_load_onnx_model_exports_when_quantized_path_is_a_directory(
@@ -672,7 +903,8 @@ def test_load_onnx_model_exports_when_quantized_path_is_a_directory(
 
     export_mock = MagicMock()
     monkeypatch.setattr(rerank_server, "_export_quantized_onnx_model", export_mock)
-    monkeypatch.setattr(rerank_server, "CrossEncoder", MagicMock())
+    monkeypatch.setattr(rerank_server, "_onnxruntime", MagicMock())
+    write_model_dir(tmp_path)
 
     rerank_server._load_onnx_model()
 
@@ -723,7 +955,8 @@ def test_load_onnx_model_purges_export_scratch_even_when_file_present(
     monkeypatch.setattr(rerank_server, "RERANK_MODEL_DIR", str(tmp_path))
     monkeypatch.setattr(rerank_server.tempfile, "gettempdir", lambda: str(proc_tmp))
     monkeypatch.setattr(rerank_server, "_export_quantized_onnx_model", MagicMock())
-    monkeypatch.setattr(rerank_server, "CrossEncoder", MagicMock())
+    monkeypatch.setattr(rerank_server, "_onnxruntime", MagicMock())
+    write_model_dir(tmp_path)
 
     rerank_server._load_onnx_model()
 
@@ -731,17 +964,17 @@ def test_load_onnx_model_purges_export_scratch_even_when_file_present(
     assert (tmp_path / ".export-tmp").is_dir()
 
 
-def test_onnx_export_tmpdir_sets_and_restores(
+def test_onnx_export_tmpdir_redirects_tempfile_after_its_first_use(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    """tempfile caches its directory, so changing TMPDIR later has no effect."""
     monkeypatch.setattr(rerank_server, "RERANK_MODEL_DIR", str(tmp_path))
-    monkeypatch.delenv("TMPDIR", raising=False)
+    before = tempfile.gettempdir()
 
     with rerank_server._onnx_export_tmpdir():
-        assert os.environ["TMPDIR"] == str(tmp_path / ".export-tmp")
-        (Path(os.environ["TMPDIR"]) / "ort.quant.live").mkdir()
+        assert Path(tempfile.mkdtemp(prefix="ort.quant.")).parent == tmp_path / ".export-tmp"
 
-    assert "TMPDIR" not in os.environ
+    assert tempfile.gettempdir() == before
     assert list((tmp_path / ".export-tmp").iterdir()) == []
 
 
@@ -772,6 +1005,48 @@ def test_load_model_leaves_state_none_on_failure(
 
     asyncio.run(rerank_server._load_model(fake_app))
 
+    assert fake_app.state.model is None
+
+
+def test_load_model_logs_errors_that_derive_directly_from_exception(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """onnxruntime's load errors subclass Exception, not RuntimeError."""
+
+    class InvalidProtobufError(Exception):
+        pass
+
+    monkeypatch.setattr(rerank_server, "RERANK_BACKEND", "onnx")
+    monkeypatch.setattr(
+        rerank_server, "_load_onnx_model", MagicMock(side_effect=InvalidProtobufError("bad int8"))
+    )
+    fake_app = MagicMock()
+    fake_app.state.model = None
+
+    with caplog.at_level(logging.ERROR, logger="rerank_server"):
+        asyncio.run(rerank_server._load_model(fake_app))
+
+    assert "rerank_model_load_failed" in caplog.text
+    assert "bad int8" in caplog.text
+    assert fake_app.state.model is None
+
+
+def test_load_model_logs_a_corrupt_int8_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    pytest.importorskip("onnxruntime")
+    write_model_dir(tmp_path)
+    (tmp_path / "onnx").mkdir()
+    (tmp_path / "onnx" / rerank_server.ONNX_QUANTIZED_FILE_NAME).write_bytes(b"not a model")
+    monkeypatch.setattr(rerank_server, "RERANK_BACKEND", "onnx")
+    monkeypatch.setattr(rerank_server, "RERANK_MODEL_DIR", str(tmp_path))
+    fake_app = MagicMock()
+    fake_app.state.model = None
+
+    with caplog.at_level(logging.ERROR, logger="rerank_server"):
+        asyncio.run(rerank_server._load_model(fake_app))
+
+    assert "rerank_model_load_failed" in caplog.text
     assert fake_app.state.model is None
 
 
@@ -826,20 +1101,18 @@ def test_resolve_model_revision_requires_env_for_unlisted_model(
         rerank_server._resolve_model_revision("someorg/unlisted-reranker")
 
 
-def test_export_loads_base_model_at_pinned_revision(
+def test_export_downloads_everything_at_pinned_revision(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    backend = types.ModuleType("sentence_transformers.backend")
-    backend.export_dynamic_quantized_onnx_model = MagicMock()  # type: ignore[attr-defined]
-    monkeypatch.setitem(sys.modules, "sentence_transformers.backend", backend)
     monkeypatch.setattr(rerank_server, "RERANK_MODEL_REVISION", _FULL_SHA)
-    monkeypatch.setattr(rerank_server, "RERANK_MODEL_DIR", str(tmp_path))
-    cross_encoder_mock = MagicMock()
-    monkeypatch.setattr(rerank_server, "CrossEncoder", cross_encoder_mock)
+    model_dir = tmp_path / "volume"
+    monkeypatch.setattr(rerank_server, "RERANK_MODEL_DIR", str(model_dir))
+    hub = stub_export(monkeypatch, write_model_dir(tmp_path / "hub"))
 
-    rerank_server._export_quantized_onnx_model(str(tmp_path))
+    rerank_server._export_quantized_onnx_model(str(model_dir))
 
-    assert cross_encoder_mock.call_args.kwargs["revision"] == _FULL_SHA
+    assert hub.snapshot_download.call_args.kwargs["revision"] == _FULL_SHA
+    assert hub.from_pretrained.call_args.kwargs["revision"] == _FULL_SHA
 
 
 def test_torch_loader_uses_pinned_revision(monkeypatch: pytest.MonkeyPatch) -> None:

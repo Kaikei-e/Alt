@@ -1,11 +1,9 @@
 # torch backend only (RERANK_BACKEND=torch) — see README "Installation".
 #
 # The Docker/ONNX path does NOT use this file: it installs from
-# pyproject.toml + uv.lock (`uv sync --frozen --group onnx`). That path is
-# hard-capped at transformers<4.58.0 by optimum-onnx 0.1.0 (its latest
-# release), so it cannot take the transformers 5.x fixes yet. This manifest
-# never installs optimum-onnx, so it can — and therefore must — take them.
-sentence-transformers>=5.7.0,<6.0.0
+# pyproject.toml + uv.lock (`uv sync --frozen --group onnx`). Keep the
+# sentence-transformers and transformers floors in step with pyproject.toml.
+sentence-transformers>=6.3.0,<7.0.0
 fastapi>=0.165.0
 uvicorn>=0.55.0
 sentencepiece>=0.2.3
@@ -16,13 +14,15 @@ sentencepiece>=0.2.3
 #                          (use-after-free), GHSA-rrmf-rvhw-rf47 (fixed 2.13.0)
 #                          — the previous `torch>=2.0.0` floor carried 23 known
 #                          advisories including two CVSS 9.8.
-#   transformers >=5.8.2   CVE-2026-1839 (arbitrary code exec in Trainer,
+#   transformers >=5.25.0  CVE-2026-1839 (arbitrary code exec in Trainer,
 #                          fixed 5.0.0), CVE-2026-4372 (RCE, fixed 5.3.0),
 #                          CVE-2026-5241 (arbitrary code exec in LightGlue
 #                          model loading, CVSS 9.6, fixed 5.5.0),
 #                          CVE-2026-80047 / GHSA-x9r9-c232-4q39 (unconditional
 #                          remote custom_generate file write before trust
-#                          consent, fixed >5.8.1)
+#                          consent, fixed >5.8.1), CVE-2026-145808 /
+#                          GHSA-p9cj-vqc4-6qf6 (`transformers serve` model-pin
+#                          bypass, fixed 5.25.0)
 #   setuptools   >=83.0.0  GHSA-h35f-9h28-mq5c
 #   urllib3      >=2.8.0   CVE-2026-97687 (TLS proxy bypass), CVE-2026-97689
 #                          (unbounded chunk buffer), CVE-2026-97688 (deflate loop)
