@@ -32,6 +32,9 @@ logger = structlog.get_logger()
 # reason success_count exists for the G-Eval axis.
 _COMPOSITE_AXES: Final[frozenset[str]] = frozenset({"geval", "faithfulness", "rouge"})
 _MIN_BULLETS_FOR_REDUNDANCY: Final[int] = 2
+_MAX_SOURCE_ARTICLES: Final[int] = 5
+_MAX_SOURCE_CHARS: Final[int] = 4000
+_ARTICLE_SEPARATOR: Final[str] = "\n\n"
 _BLOCK_TAGS: Final[frozenset[str]] = frozenset(
     {
         "p",
@@ -120,6 +123,40 @@ def _strip_html(raw: str) -> str:
     return "\n".join(line for line in lines if line)
 
 
+def _pack_source_articles(
+    articles: list[dict[str, Any]],
+    max_chars: int = _MAX_SOURCE_CHARS,
+) -> str:
+    """Pack articles into max_chars with equal shares and unused-share redistribution."""
+    blocks = [
+        f"Title: {article.get('title') or ''}\n{_strip_html(article.get('fulltext_html') or '')}"
+        for article in articles[:_MAX_SOURCE_ARTICLES]
+    ]
+    if not blocks:
+        return ""
+
+    sep_total = len(_ARTICLE_SEPARATOR) * (len(blocks) - 1)
+    remaining_budget = max(0, max_chars - sep_total)
+    allocations = [0] * len(blocks)
+    remaining_indices = list(range(len(blocks)))
+
+    while remaining_indices and remaining_budget > 0:
+        share, extra = divmod(remaining_budget, len(remaining_indices))
+        short_indices = [idx for idx in remaining_indices if len(blocks[idx]) <= share]
+        if not short_indices:
+            for pos, idx in enumerate(remaining_indices):
+                allocations[idx] = share + (1 if pos < extra else 0)
+            break
+        for idx in short_indices:
+            allocations[idx] = len(blocks[idx])
+            remaining_budget -= len(blocks[idx])
+        remaining_indices = [idx for idx in remaining_indices if len(blocks[idx]) > share]
+
+    return _ARTICLE_SEPARATOR.join(
+        block[:alloc] for block, alloc in zip(blocks, allocations, strict=True)
+    )
+
+
 _HALLUCINATION_CRITICAL_THRESHOLD: Final[float] = 0.5
 _HALLUCINATION_WARN_THRESHOLD: Final[float] = 0.3
 _COMPOSITE_CRITICAL_THRESHOLD: Final[float] = 0.3
@@ -165,6 +202,7 @@ class SummaryEvaluator:
     ) -> SummaryMetrics:
         all_eval_items: list[tuple[str, str]] = []
         all_outputs_flat: list[dict[str, Any]] = []
+        unmeasured_output_count = 0
 
         for job_id in job_ids:
             outputs = await self._db.fetch_outputs(job_id)
@@ -172,7 +210,6 @@ class SummaryEvaluator:
                 continue
             all_outputs_flat.extend(outputs)
 
-            articles = await self._db.fetch_job_articles(job_id)
             sampled_outputs = random.sample(outputs, min(sample_per_job, len(outputs)))
 
             for output in sampled_outputs:
@@ -180,10 +217,26 @@ class SummaryEvaluator:
                 if not summary:
                     continue
 
-                source_text = "\n\n".join(
-                    f"Title: {a['title']}\n{_strip_html(a.get('fulltext_html') or '')}"
-                    for a in articles[:5]
+                genre = output.get("genre", "")
+                articles = (
+                    await self._db.fetch_genre_evidence_articles(
+                        job_id,
+                        genre,
+                        limit=_MAX_SOURCE_ARTICLES,
+                    )
+                    if genre
+                    else []
                 )
+                if not articles:
+                    unmeasured_output_count += 1
+                    logger.warning(
+                        "summary_output_missing_evidence",
+                        job_id=str(job_id),
+                        genre=genre,
+                    )
+                    continue
+
+                source_text = _pack_source_articles(articles)
                 all_eval_items.append((source_text, summary))
 
         if len(all_eval_items) > self._sample_size:
@@ -196,6 +249,7 @@ class SummaryEvaluator:
         logger.info(
             "Starting multi-dimensional batch evaluation",
             total_items=len(all_eval_items),
+            unmeasured_output_count=unmeasured_output_count,
             job_count=len(job_ids),
         )
 
@@ -205,6 +259,8 @@ class SummaryEvaluator:
             metrics = SummaryMetrics(sample_count=0, success_count=0)
             measured_axes = frozenset()
 
+        metrics.unmeasured_output_count = unmeasured_output_count
+
         await self._apply_morning_letter_axes(metrics, all_outputs_flat)
 
         metrics.alert_level = self._determine_alert_level(metrics, measured_axes)
@@ -212,6 +268,7 @@ class SummaryEvaluator:
         logger.info(
             "Multi-dimensional batch evaluation completed",
             sample_count=metrics.sample_count,
+            unmeasured_output_count=metrics.unmeasured_output_count,
             overall_quality_score=metrics.overall_quality_score,
             # The composite is only comparable between runs when the same
             # axes fed it, and SummaryMetrics has nowhere to carry that, so
@@ -501,6 +558,10 @@ class SummaryEvaluator:
 
         if critical_count >= _MIN_BREACHES_FOR_ALERT:
             return AlertLevel.CRITICAL
-        if critical_count >= 1 or warn_count >= _MIN_BREACHES_FOR_ALERT:
+        if (
+            critical_count >= 1
+            or warn_count >= _MIN_BREACHES_FOR_ALERT
+            or metrics.unmeasured_output_count > 0
+        ):
             return AlertLevel.WARN
         return AlertLevel.OK

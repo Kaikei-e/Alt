@@ -56,6 +56,7 @@ def mock_db() -> AsyncMock:
     db = AsyncMock()
     db.fetch_recent_jobs.return_value = [SAMPLE_JOB, SAMPLE_JOB_2]
     db.fetch_job_articles.return_value = [SAMPLE_ARTICLE]
+    db.fetch_genre_evidence_articles.return_value = [SAMPLE_ARTICLE]
     db.fetch_outputs.return_value = [SAMPLE_OUTPUT]
     db.fetch_stage_logs.return_value = SAMPLE_STAGE_LOGS
     db.fetch_stage_logs_batch.return_value = {SAMPLE_JOB_ID: SAMPLE_STAGE_LOGS}

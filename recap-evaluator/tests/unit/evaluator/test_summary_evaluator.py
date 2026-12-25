@@ -4,7 +4,7 @@ import json
 import re
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
@@ -91,7 +91,7 @@ class TestSummaryEvaluator:
         self, summary_evaluator: SummaryEvaluator, mock_db: AsyncMock
     ) -> None:
         mock_db.fetch_outputs.return_value = [SAMPLE_OUTPUT]
-        mock_db.fetch_job_articles.return_value = [SAMPLE_ARTICLE]
+        mock_db.fetch_genre_evidence_articles.return_value = [SAMPLE_ARTICLE]
 
         result = await summary_evaluator.evaluate_batch([uuid4()])
 
@@ -203,7 +203,7 @@ class TestSummaryEvaluator:
         self, summary_evaluator: SummaryEvaluator, mock_db: AsyncMock
     ) -> None:
         mock_db.fetch_outputs.return_value = [SAMPLE_OUTPUT]
-        mock_db.fetch_job_articles.return_value = [SAMPLE_ARTICLE]
+        mock_db.fetch_genre_evidence_articles.return_value = [SAMPLE_ARTICLE]
 
         result = await summary_evaluator.evaluate_batch([uuid4()])
 
@@ -223,7 +223,7 @@ class TestSummaryEvaluator:
         incomplete run warns rather than passing silently.
         """
         mock_db.fetch_outputs.return_value = [SAMPLE_OUTPUT]
-        mock_db.fetch_job_articles.return_value = [SAMPLE_ARTICLE]
+        mock_db.fetch_genre_evidence_articles.return_value = [SAMPLE_ARTICLE]
         mock_faithfulness_evaluator.detect_batch.side_effect = RuntimeError("NLI down")
 
         result = await summary_evaluator.evaluate_batch([uuid4()])
@@ -245,7 +245,7 @@ class TestSummaryEvaluator:
         0.769 — above the healthy 0.533 — and report OK.
         """
         mock_db.fetch_outputs.return_value = [SAMPLE_OUTPUT]
-        mock_db.fetch_job_articles.return_value = [SAMPLE_ARTICLE]
+        mock_db.fetch_genre_evidence_articles.return_value = [SAMPLE_ARTICLE]
         mock_rouge.compute_batch.side_effect = RuntimeError("ROUGE down")
         mock_faithfulness_evaluator.detect_batch.side_effect = RuntimeError("NLI down")
 
@@ -288,7 +288,7 @@ class TestSummaryEvaluator:
         batch_result.avg_relevance = 0.0
         batch_result.avg_overall = 0.0
         mock_db.fetch_outputs.return_value = [SAMPLE_OUTPUT]
-        mock_db.fetch_job_articles.return_value = [SAMPLE_ARTICLE]
+        mock_db.fetch_genre_evidence_articles.return_value = [SAMPLE_ARTICLE]
 
         result = await summary_evaluator.evaluate_batch([uuid4()])
 
@@ -392,7 +392,7 @@ async def _capture_judge_prompt(
     db.fetch_outputs.return_value = [
         {"genre": "tech", "summary_ja": "要約テキストです。", "body_json": {}}
     ]
-    db.fetch_job_articles.side_effect = pg_gw.fetch_job_articles
+    db.fetch_genre_evidence_articles.side_effect = pg_gw.fetch_genre_evidence_articles
 
     captured_prompts: list[str] = []
 
@@ -469,6 +469,10 @@ class TestSummaryEvaluatorArticleText:
         assert len(body) > LEFT_LIMIT
 
 
+MAX_SOURCE_CHARS = 4000
+EXPECTED_GENRE_OUTPUT_COUNT = 2
+
+
 def _make_evidence_article(article_id: str, title: str, body: str) -> dict[str, Any]:
     return {
         "article_id": article_id,
@@ -496,7 +500,7 @@ async def _run_evaluator_with_evidence(
     db.fetch_job_articles.return_value = job_articles if job_articles is not None else []
 
     async def fake_fetch_genre_evidence(
-        _job_id: Any, genre: str, limit: int = 5
+        _job_id: UUID, genre: str, limit: int = 5
     ) -> list[dict[str, Any]]:
         return evidence_by_genre.get(genre, [])[:limit]
 
@@ -593,9 +597,9 @@ class TestSummaryEvaluatorEvidenceSelection:
             job_articles=unrelated_job_articles,
         )
 
-        assert metrics.sample_count == 2
+        assert metrics.sample_count == EXPECTED_GENRE_OUTPUT_COUNT
         db.fetch_job_articles.assert_not_called()
-        assert len(prompts) == 2
+        assert len(prompts) == EXPECTED_GENRE_OUTPUT_COUNT
 
         by_summary: dict[str, str] = {}
         for prompt in prompts:
@@ -611,14 +615,14 @@ class TestSummaryEvaluatorEvidenceSelection:
         assert "AI_EVIDENCE_MARKER" not in space_section
         assert "UNRELATED_JOB_MARKER" not in space_section
 
-        assert len(rouge_sources) == 2
+        assert len(rouge_sources) == EXPECTED_GENRE_OUTPUT_COUNT
         assert any(
             "AI_EVIDENCE_MARKER" in s and "SPACE_EVIDENCE_MARKER" not in s for s in rouge_sources
         )
         assert any(
             "SPACE_EVIDENCE_MARKER" in s and "AI_EVIDENCE_MARKER" not in s for s in rouge_sources
         )
-        assert len(faith_sources) == 2
+        assert len(faith_sources) == EXPECTED_GENRE_OUTPUT_COUNT
         faith_joined = [" ".join(sents) for sents in faith_sources]
         assert any(
             "AI_EVIDENCE_MARKER" in s and "SPACE_EVIDENCE_MARKER" not in s for s in faith_joined
@@ -643,7 +647,7 @@ class TestSummaryEvaluatorEvidenceSelection:
         assert metrics.sample_count == 1
         assert len(prompts) == 1
         article_section = _extract_article_section(prompts[0])
-        assert len(article_section) <= 4000
+        assert len(article_section) <= MAX_SOURCE_CHARS
         for marker in markers:
             assert marker in article_section
             assert marker in rouge_sources[0]
@@ -651,8 +655,7 @@ class TestSummaryEvaluatorEvidenceSelection:
 
     async def test_short_article_leaves_its_share_to_longer_articles(self) -> None:
         short_body = "短い記事です。"
-        # Block 0 ("Title: S0\n" + short_body) uses far less than 798 chars,
-        # leaving ~950+ chars for each of the four remaining long articles.
+        # Block 0 leaves unused share from the 4000-char budget to the four long articles.
         bonus_markers = [f"SHARE_BONUS_{i}" for i in range(1, 5)]
         articles = [
             _make_evidence_article("short-0", "S0", short_body),
@@ -673,7 +676,7 @@ class TestSummaryEvaluatorEvidenceSelection:
         )
 
         article_section = _extract_article_section(prompts[0])
-        assert len(article_section) <= 4000
+        assert len(article_section) <= MAX_SOURCE_CHARS
         assert short_body in article_section
         for marker in bonus_markers:
             assert marker in article_section

@@ -1,7 +1,7 @@
 """Run evaluation usecase — orchestrates full/individual evaluation runs."""
 
 from datetime import UTC, datetime
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import structlog
 
@@ -100,11 +100,7 @@ class RunEvaluationUsecase:
                 alert_levels.append(AlertResolver.resolve(cluster_alerts))
 
         if include_summary:
-            run.summary_metrics = await self._summary.evaluate_batch(
-                job_ids, sample_per_job=sample_per_job
-            )
-            if run.summary_metrics:
-                alert_levels.append(run.summary_metrics.alert_level)
+            await self._evaluate_summary_dimension(run, alert_levels, job_ids, sample_per_job)
 
         if include_pipeline:
             run.pipeline_metrics = await self._pipeline.evaluate_batch(
@@ -131,3 +127,22 @@ class RunEvaluationUsecase:
         )
 
         return run
+
+    async def _evaluate_summary_dimension(
+        self,
+        run: EvaluationRun,
+        alert_levels: list[AlertLevel],
+        job_ids: list[UUID],
+        sample_per_job: int,
+    ) -> None:
+        run.summary_metrics = await self._summary.evaluate_batch(
+            job_ids, sample_per_job=sample_per_job
+        )
+        if not run.summary_metrics:
+            return
+        if run.summary_metrics.unmeasured_output_count > 0:
+            run.unmeasured_dimensions["summary"] = (
+                f"outputs_without_evidence:{run.summary_metrics.unmeasured_output_count}"
+            )
+            alert_levels.append(AlertLevel.WARN)
+        alert_levels.append(run.summary_metrics.alert_level)

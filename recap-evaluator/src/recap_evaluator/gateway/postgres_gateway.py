@@ -51,6 +51,44 @@ class PostgresGateway:
             rows = await conn.fetch(query, job_id)
             return [dict(row) for row in rows]
 
+    async def fetch_genre_evidence_articles(
+        self, job_id: UUID, genre: str, limit: int = 5
+    ) -> list[dict[str, Any]]:
+        """Fetch top evidence articles for a job's genre from its latest succeeded run."""
+        query = """
+            WITH latest_run AS (
+                SELECT id
+                FROM recap_subworker_runs
+                WHERE job_id = $1 AND genre = $2 AND status = 'succeeded'
+                ORDER BY started_at DESC, id DESC
+                LIMIT 1
+            ),
+            ranked_evidence AS (
+                SELECT ce.article_id,
+                       MIN(ce.rank) AS min_rank,
+                       MIN(c.cluster_id) AS min_cluster_id
+                FROM latest_run lr
+                JOIN recap_subworker_clusters c ON c.run_id = lr.id
+                JOIN recap_cluster_evidence ce ON ce.cluster_row_id = c.id
+                WHERE EXISTS (
+                    SELECT 1
+                    FROM recap_job_articles ra
+                    WHERE ra.job_id = $1 AND ra.article_id = ce.article_id
+                )
+                GROUP BY ce.article_id
+                ORDER BY MIN(ce.rank) ASC, MIN(c.cluster_id) ASC, ce.article_id ASC
+                LIMIT $3
+            )
+            SELECT ra.article_id, ra.title, ra.fulltext_html
+            FROM ranked_evidence re
+            JOIN recap_job_articles ra
+                ON ra.job_id = $1 AND ra.article_id = re.article_id
+            ORDER BY re.min_rank ASC, re.min_cluster_id ASC, re.article_id ASC
+        """
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(query, job_id, genre, limit)
+            return [dict(row) for row in rows]
+
     async def fetch_outputs(self, job_id: UUID) -> list[dict[str, Any]]:
         query = """
             SELECT genre, response_id, title_ja, summary_ja, bullets_ja, body_json,

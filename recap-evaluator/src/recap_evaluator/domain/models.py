@@ -175,10 +175,11 @@ class SummaryMetrics:
     # Metadata
     sample_count: int = 0
     success_count: int = 0
+    unmeasured_output_count: int = 0
     alert_level: AlertLevel = AlertLevel.OK
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        d: dict[str, Any] = {
             "coherence": self.coherence,
             "consistency": self.consistency,
             "fluency": self.fluency,
@@ -199,6 +200,9 @@ class SummaryMetrics:
             "success_count": self.success_count,
             "alert_level": self.alert_level.value,
         }
+        if self.unmeasured_output_count > 0:
+            d["unmeasured_output_count"] = self.unmeasured_output_count
+        return d
 
 
 @dataclass(slots=True)
