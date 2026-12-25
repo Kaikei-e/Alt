@@ -143,7 +143,7 @@ def _make_health_checker(targets: list[RemoteTarget] | None = None) -> MagicMock
     def _mark_success(t: RemoteTarget) -> None:
         in_flight.discard(t)
 
-    def _mark_failure(t: RemoteTarget) -> None:
+    def _mark_failure(t: RemoteTarget, *, reason: str = "error") -> None:
         in_flight.discard(t)
         unhealthy.add(t)
 
@@ -165,7 +165,7 @@ def _make_remote_driver() -> MagicMock:
     driver.chat = AsyncMock(
         return_value=LLMGenerateResponse(
             response="remote chat response",
-            model="served-model-a:latest",
+            model="model-a:latest",
             done=True,
             done_reason="stop",
             prompt_eval_count=100,
@@ -251,8 +251,8 @@ async def test_remote_success_takes_no_local_slot_and_logs_served_model(
     hc.mark_success.assert_called_once_with(target_a)
 
     assert any(
-        getattr(r, "served_model", None) == "served-model-a:latest"
-        or "served-model-a:latest" in r.getMessage()
+        getattr(r, "served_model", None) == "model-a:latest"
+        or "model-a:latest" in r.getMessage()
         for r in caplog.records
     )
 
@@ -262,6 +262,26 @@ async def test_remote_success_takes_no_local_slot_and_logs_served_model(
     )
     assert len(dispatches) == 1
     assert dispatches[0].value == 1
+
+
+@pytest.mark.asyncio
+async def test_answer_from_another_model_is_returned_and_counted_as_substituted(
+    metrics_reader: InMemoryMetricReader,
+) -> None:
+    """A router that answers for a dead target with another model must not look like a success of that target."""
+    target_a = _target_a()
+    gw, local, _hc, driver = _make_gateway(enabled=True, targets=[target_a])
+    driver.chat.return_value = LLMGenerateResponse(
+        response="summary by another model", model="model-b:latest", done=True
+    )
+
+    async with gw.hold_slot(is_high_priority=False):
+        result = await gw.generate_raw("<|turn>user\nx<turn|>\n<|turn>model\n")
+
+    assert result.response == "summary by another model"
+    local.generate_raw.assert_not_awaited()
+    points = _metric_points(metrics_reader, "newscreator.distributed_be.dispatches")
+    assert [(p.attributes["outcome"], p.value) for p in points] == [("substituted", 1)]
 
 
 @pytest.mark.asyncio
