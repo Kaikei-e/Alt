@@ -20,6 +20,9 @@ where observability config dies quietly:
      Alertmanager then starts on its built-in default config, which routes
      every alert to a receiver that does nothing. The same source/target
      check applies to prometheus.yml and grafana.ini.
+  6. A Grafana alert that loads but cannot reach anyone: no provisioned route
+     to Alertmanager, a query the rule engine rejects on every evaluation, or
+     labels that let an unrelated critical alert inhibit it.
 
 Exits 1 on any violation. Warnings do not fail the run. The trailing summary
 prints the object counts, so any alert threshold that encodes them (e.g. an
@@ -363,6 +366,117 @@ def audit_grafana(root: str, mounts: dict[str, list[tuple[str, str]]]) -> tuple[
     return len(provisioning_files), len(dashboards)
 
 
+DURATION_RE = re.compile(r"(\d+)([smhd])")
+DURATION_UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
+# Grafana steps by 1m here, and Prometheus rejects more than 11,000 points: 7d is 10,080, 8d 11,520.
+GRAFANA_MAX_RANGE_SECONDS = 7 * 86400
+
+
+def _duration_seconds(text: object) -> int:
+    return sum(int(n) * DURATION_UNITS[unit] for n, unit in DURATION_RE.findall(str(text)))
+
+
+def _aggregate_columns(sql: str) -> int:
+    """Count the SELECT items that are expressions rather than plain label columns."""
+    match = re.search(r"\bSELECT\b(.*?)\bFROM\b", sql, re.DOTALL | re.IGNORECASE)
+    select_list = match.group(1) if match else ""
+    while re.search(r"\([^()]*\)", select_list):
+        select_list = re.sub(r"\([^()]*\)", "#", select_list)
+    return sum("#" in item for item in select_list.split(","))
+
+
+def _audit_grafana_delivery(docs: list[dict], prom_cfg: dict, am_cfg: dict) -> list[str]:
+    targets = {
+        f"http://{target}"
+        for am in (prom_cfg.get("alerting") or {}).get("alertmanagers") or []
+        for block in am.get("static_configs") or []
+        for target in block.get("targets") or []
+    }
+    delivering = {
+        point.get("name")
+        for doc in docs
+        for point in doc.get("contactPoints") or []
+        for receiver in point.get("receivers") or []
+        if receiver.get("type") == "prometheus-alertmanager"
+        and (receiver.get("settings") or {}).get("url") in targets
+    }
+    policies = [policy for doc in docs for policy in doc.get("policies") or []]
+    if not policies or any(policy.get("receiver") not in delivering for policy in policies):
+        return [
+            "no provisioned notification policy sends Grafana alerts to the Alertmanager "
+            "that Prometheus uses — the rules fire and nobody is told"
+        ]
+
+    resolve_timeout = _duration_seconds((am_cfg.get("global") or {}).get("resolve_timeout", "5m"))
+    return [
+        f"policy {policy['receiver']!r} re-sends too rarely: group_interval + repeat_interval "
+        f"must stay under Alertmanager's resolve_timeout ({resolve_timeout}s), or a firing "
+        f"alert is reported as resolved between two sends"
+        for policy in policies
+        if _duration_seconds(policy.get("group_interval", "5m"))
+        + _duration_seconds(policy.get("repeat_interval", "4h"))
+        >= resolve_timeout
+    ]
+
+
+def _audit_grafana_rule(rule: dict) -> list[str]:
+    problems = []
+    if not (rule.get("labels") or {}).get("stack"):
+        problems.append(
+            "has no `stack` label — Alertmanager treats missing labels as equal, so any "
+            "critical alert without one inhibits it"
+        )
+    for query in rule.get("data") or []:
+        model = query.get("model") or {}
+        sql = model.get("rawSql")
+        if sql and _aggregate_columns(sql) != 1:
+            problems.append(
+                f"query {query.get('refId')} must return exactly one numeric column, "
+                f"got {_aggregate_columns(sql)} — Grafana cannot turn the rows into series"
+            )
+        if sql and "SeverityText" in sql:
+            problems.append(
+                f"query {query.get('refId')} matches SeverityText, whose spelling belongs to "
+                f"the log producer — compare SeverityNumber"
+            )
+        span = (query.get("relativeTimeRange") or {}).get("from", 0)
+        if model.get("expr") and not model.get("instant") and span > GRAFANA_MAX_RANGE_SECONDS:
+            problems.append(
+                f"query {query.get('refId')} ranges over {span}s, which Prometheus rejects "
+                f"as more than 11,000 points — use an instant query"
+            )
+        if query.get("refId") == rule.get("condition") and model.get("type") == "reduce":
+            limits = [
+                param
+                for condition in model.get("conditions") or []
+                for param in (condition.get("evaluator") or {}).get("params") or []
+            ]
+            if any(limits):
+                problems.append(
+                    f"condition {query.get('refId')} is a reduce, which ignores its evaluator "
+                    f"{limits} and fires on any non-zero value — add a threshold expression"
+                )
+    return problems
+
+
+def audit_grafana_alerting(docs: list[dict], prom_cfg: dict, am_cfg: dict) -> list[str]:
+    """Violations that keep a provisioned Grafana alert from reaching the operator."""
+    return _audit_grafana_delivery(docs, prom_cfg, am_cfg) + [
+        f"Grafana rule {rule.get('uid')}: {problem}"
+        for doc in docs
+        for group in doc.get("groups") or []
+        for rule in group.get("rules") or []
+        for problem in _audit_grafana_rule(rule)
+    ]
+
+
+def load_grafana_alerting(root: str) -> list[dict]:
+    return [
+        load_yaml(path) or {}
+        for path in sorted((Path(root) / GRAFANA_PROVISIONING_DIR / "alerting").glob("*.yaml"))
+    ]
+
+
 def count_prometheus_rules(root: str) -> tuple[int, int, list[str]]:
     groups = 0
     rules = 0
@@ -628,6 +742,10 @@ def main() -> int:
     rules_cfg = load_yaml(Path(root) / PROMETHEUS_RULES_DIR / "pki-agent-alerts.yml")
     for msg in audit_pki_ops_surface(prom_cfg, rules_cfg):
         fail(msg)
+    if alertmanager_present:
+        am_cfg = load_yaml(Path(root) / ALERTMANAGER_CONFIG)
+        for msg in audit_grafana_alerting(load_grafana_alerting(root), prom_cfg, am_cfg):
+            fail(msg)
 
     for msg in warnings:
         sys.stdout.write(f"::warning::{msg}\n")
