@@ -7,11 +7,15 @@ import (
 	"testing"
 	"time"
 
+	"alt/dataplane/gateway/datahub_capability_gateway"
 	"alt/domain"
 	datahubv1 "alt/gen/proto/services/datahub/v1"
+	"alt/shared/driver/alt_db"
+	"alt/shared/port/event_publisher_port"
 
 	"connectrpc.com/connect"
 	"github.com/google/uuid"
+	"github.com/pashagolub/pgxmock/v6"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -123,9 +127,10 @@ func (f *fakeKnowledgeBackfillPort) ListSummaryTitles(_ context.Context, lastGen
 }
 
 type articleFakes struct {
-	write    *fakeArticleWritePort
-	read     *fakeArticleReadPort
-	backfill *fakeKnowledgeBackfillPort
+	write     *fakeArticleWritePort
+	read      *fakeArticleReadPort
+	backfill  *fakeKnowledgeBackfillPort
+	publisher *stubEventPublisher
 }
 
 func newArticleHandler(f articleFakes) (*Handler, articleFakes) {
@@ -138,9 +143,13 @@ func newArticleHandler(f articleFakes) (*Handler, articleFakes) {
 	if f.backfill == nil {
 		f.backfill = &fakeKnowledgeBackfillPort{}
 	}
+	if f.publisher == nil {
+		f.publisher = &stubEventPublisher{}
+	}
 
 	h := &Handler{logger: slog.New(slog.DiscardHandler)}
 	WithArticleCapabilities(f.write, f.read, f.backfill)(h)
+	WithEventPublisher(f.publisher)(h)
 	return h, f
 }
 
@@ -194,6 +203,121 @@ func TestArchiveArticle_PassesOwnerThrough(t *testing.T) {
 	assert.True(t, resp.Msg.GetCreated())
 	assert.Equal(t, userID, f.write.gotUser, "the owner must survive the wire, not be re-derived")
 	assert.Equal(t, "https://example.com/a", f.write.gotURL)
+}
+
+func archiveRequest() *connect.Request[datahubv1.ArchiveArticleRequest] {
+	return connect.NewRequest(&datahubv1.ArchiveArticleRequest{
+		Url:     "https://example.com/a",
+		Title:   "Title",
+		Content: "body",
+		UserId:  "11111111-1111-4111-8111-111111111111",
+	})
+}
+
+func TestArchiveArticle_PublishesOneEventPerSave(t *testing.T) {
+	const articleID = "22222222-2222-4222-8222-222222222222"
+	h, f := newArticleHandler(articleFakes{
+		write:     &fakeArticleWritePort{articleID: articleID, created: true},
+		publisher: &stubEventPublisher{enabled: true},
+	})
+	want := event_publisher_port.ArticleCreatedEvent{
+		ArticleID: articleID,
+		UserID:    "11111111-1111-4111-8111-111111111111",
+		Title:     "Title",
+		URL:       "https://example.com/a",
+	}
+
+	_, err := h.ArchiveArticle(t.Context(), archiveRequest())
+	require.NoError(t, err)
+	assert.Equal(t, []event_publisher_port.ArticleCreatedEvent{want}, f.publisher.created, "the event names the article and leaves its body in alt-db")
+	assert.Empty(t, f.publisher.updated)
+
+	f.write.created = false
+	_, err = h.ArchiveArticle(t.Context(), archiveRequest())
+	require.NoError(t, err)
+	assert.Len(t, f.publisher.created, 1, "saving the same article again must not start a second summary")
+	assert.Equal(t, []event_publisher_port.ArticleUpdatedEvent{event_publisher_port.ArticleUpdatedEvent(want)}, f.publisher.updated)
+}
+
+// tag-generator stores no tags for an event without a feed, and reports success.
+func TestArchiveArticle_EventNamesTheFeed(t *testing.T) {
+	const feedID = "33333333-3333-4333-8333-333333333333"
+	db, err := pgxmock.NewPool()
+	require.NoError(t, err)
+	defer db.Close()
+	db.ExpectQuery("SELECT id FROM feeds").WithArgs("https://example.com/a").
+		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(feedID))
+	db.ExpectBegin()
+	db.ExpectQuery("INSERT INTO articles").WithArgs(pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg()).
+		WillReturnRows(pgxmock.NewRows([]string{"id", "created"}).AddRow(uuid.New(), true))
+	db.ExpectExec("INSERT INTO outbox_events").WithArgs(pgxmock.AnyArg(), pgxmock.AnyArg()).
+		WillReturnResult(pgxmock.NewResult("INSERT", 1))
+	db.ExpectCommit()
+
+	h, f := newArticleHandler(articleFakes{publisher: &stubEventPublisher{enabled: true}})
+	h.articleWrite = datahub_capability_gateway.NewArticleWriteGateway(alt_db.NewAltDBRepository(db))
+
+	_, err = h.ArchiveArticle(t.Context(), archiveRequest())
+	require.NoError(t, err)
+	require.Len(t, f.publisher.created, 1)
+	assert.Equal(t, feedID, f.publisher.created[0].FeedID)
+}
+
+func TestArchiveArticle_PublishesNothingWhenTheSaveFails(t *testing.T) {
+	h, f := newArticleHandler(articleFakes{
+		write:     &fakeArticleWritePort{err: errors.New("tx aborted")},
+		publisher: &stubEventPublisher{enabled: true},
+	})
+
+	_, err := h.ArchiveArticle(t.Context(), archiveRequest())
+	require.Error(t, err)
+	assert.Empty(t, f.publisher.created)
+	assert.Empty(t, f.publisher.updated)
+}
+
+func TestArchiveArticle_SavesWithoutMqHub(t *testing.T) {
+	tests := []struct {
+		name      string
+		publisher *stubEventPublisher
+	}{
+		{"switched off", &stubEventPublisher{}},
+		{"failing", &stubEventPublisher{enabled: true, err: errors.New("mq-hub: connection refused")}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h, _ := newArticleHandler(articleFakes{
+				write:     &fakeArticleWritePort{articleID: "22222222-2222-4222-8222-222222222222", created: true},
+				publisher: tt.publisher,
+			})
+
+			resp, err := h.ArchiveArticle(t.Context(), archiveRequest())
+			require.NoError(t, err)
+			assert.True(t, resp.Msg.GetCreated())
+			assert.Empty(t, tt.publisher.created)
+		})
+	}
+}
+
+func TestArchiveArticle_PublishOutlivesTheCallerButNotMqHub(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	publisher := &stubEventPublisher{enabled: true}
+	h, _ := newArticleHandler(articleFakes{write: &fakeArticleWritePort{created: true}, publisher: publisher})
+
+	_, err := h.ArchiveArticle(ctx, archiveRequest())
+	require.NoError(t, err)
+	require.NoError(t, publisher.ctxErr, "a reader who left must not take the saved article's event along")
+	assert.LessOrEqual(t, publisher.wait, 2*time.Second, "a stuck mq-hub must not keep a reader waiting")
+	assert.Positive(t, publisher.wait)
+}
+
+func TestArchiveArticle_PanicsWhenEventPublisherIsUnwired(t *testing.T) {
+	h, _ := newArticleHandler(articleFakes{write: &fakeArticleWritePort{created: true}})
+	h.eventPublisher = nil
+
+	assert.Panics(t, func() {
+		_, _ = h.ArchiveArticle(t.Context(), archiveRequest())
+	})
 }
 
 func TestArchiveArticle_RejectsBadRequests(t *testing.T) {

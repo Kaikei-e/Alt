@@ -24,6 +24,10 @@
 #   - StreamConsumerGroupStuck:
 #       - Fires when one group keeps unacknowledged events for an hour
 #       - Stays quiet for a busy group that drains between bursts
+#   - ArticleEventsNotPublished:
+#       - Fires when articles keep being saved without an event, or when
+#         mq-hub does not say when it last published one
+#       - Stays quiet while each save is published and through days without a save
 
 rule_files:
   - ../rules/stream-dlq-alerts.yml
@@ -217,3 +221,80 @@ tests:
       - eval_time: 98m
         alertname: StreamConsumerGroupStuck
         exp_alerts: []
+
+  # ArticleEventsNotPublished: an article is saved every 30m, the last event is from t=1h.
+  - interval: 10m
+    input_series:
+      - series: 'alt_harvester_outbox_events_processed_total{job="alt-harvester",service="alt-harvester",instance="alt-harvester:9110"}'
+        values: '0+0x2 1+0x2 2+0x2 3+0x2 4+0x2 5+0x2 6+0x2 7+0x2 8+0x2 9+0x2 10+0x2 11+0x2 12+0x2 13+0x2 14+0x2 15+0x2 16+0x2 17+0x2 18+0x2'
+      - series: 'mqhub_stream_last_publish_timestamp_seconds{job="mq-hub",service="mq-hub",instance="mq-hub:9500",stream="alt:events:articles"}'
+        values: '0x5 3600x60'
+    alert_rule_test:
+      - eval_time: 6h
+        alertname: ArticleEventsNotPublished
+        exp_alerts: []
+      - eval_time: 7h50m
+        alertname: ArticleEventsNotPublished
+        exp_alerts: []
+      - eval_time: 8h30m
+        alertname: ArticleEventsNotPublished
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: alt-data-hub
+              stack: mq
+            exp_annotations:
+              summary: "Articles are being saved without an event on alt:events:articles"
+              description: |
+                12 saved article(s) left the alt-db outbox in the last 6h, and mq-hub has published nothing to alt:events:articles in that time.
+                Summaries, tags and search still arrive through the 5-minute sweeps, but late. Check alt_datahub_article_publish_failed_total and the alt-data-hub log.
+                Runbook: docs/runbooks/stream-dlq-triage.md
+              runbook_url: "docs/runbooks/stream-dlq-triage.md"
+
+  # Healthy: one save and one event every hour.
+  - interval: 1h
+    input_series:
+      - series: 'alt_harvester_outbox_events_processed_total{job="alt-harvester",service="alt-harvester",instance="alt-harvester:9110"}'
+        values: '0+1x24'
+      - series: 'mqhub_stream_last_publish_timestamp_seconds{job="mq-hub",service="mq-hub",instance="mq-hub:9500",stream="alt:events:articles"}'
+        values: '0+3600x24'
+    alert_rule_test:
+      - eval_time: 24h
+        alertname: ArticleEventsNotPublished
+        exp_alerts: []
+
+  # A quiet stretch: the reader saves nothing for three days after the first hour.
+  - interval: 1h
+    input_series:
+      - series: 'alt_harvester_outbox_events_processed_total{job="alt-harvester",service="alt-harvester",instance="alt-harvester:9110"}'
+        values: '0 5x72'
+      - series: 'mqhub_stream_last_publish_timestamp_seconds{job="mq-hub",service="mq-hub",instance="mq-hub:9500",stream="alt:events:articles"}'
+        values: '0 3600x72'
+    alert_rule_test:
+      - eval_time: 12h
+        alertname: ArticleEventsNotPublished
+        exp_alerts: []
+      - eval_time: 72h
+        alertname: ArticleEventsNotPublished
+        exp_alerts: []
+
+  # mq-hub does not export the publish time at all.
+  - interval: 1h
+    input_series:
+      - series: 'alt_harvester_outbox_events_processed_total{job="alt-harvester",service="alt-harvester",instance="alt-harvester:9110"}'
+        values: '0+1x24'
+    alert_rule_test:
+      - eval_time: 12h
+        alertname: ArticleEventsNotPublished
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: alt-data-hub
+              stack: mq
+            exp_annotations:
+              summary: "Articles are being saved without an event on alt:events:articles"
+              description: |
+                6 saved article(s) left the alt-db outbox in the last 6h, and mq-hub has published nothing to alt:events:articles in that time.
+                Summaries, tags and search still arrive through the 5-minute sweeps, but late. Check alt_datahub_article_publish_failed_total and the alt-data-hub log.
+                Runbook: docs/runbooks/stream-dlq-triage.md
+              runbook_url: "docs/runbooks/stream-dlq-triage.md"

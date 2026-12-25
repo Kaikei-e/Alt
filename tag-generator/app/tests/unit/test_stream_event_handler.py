@@ -267,6 +267,32 @@ class TestTagGeneratorEventHandler:
         assert mock_service.tag_inserter.upsert_tags.call_args[0][3] == "feed-456"
 
     @pytest.mark.anyio
+    async def test_handle_article_created_keeps_tag_confidences(
+        self, handler: TagGeneratorEventHandler, mock_service: MagicMock
+    ) -> None:
+        """Article tags are ordered by confidence, so the event path must store what the batch path stores."""
+        event = Event(
+            message_id="msg-1",
+            event_id="evt-1",
+            event_type="ArticleCreated",
+            source="alt-backend",
+            created_at=datetime.now(tz=UTC),
+            payload={"article_id": "article-123", "title": "Test Article", "feed_id": "feed-456"},
+            metadata={},
+        )
+        mock_service.article_fetcher.fetch_article_by_id.return_value = {
+            "article_id": "article-123",
+            "title": "Test Article",
+            "content": "Some content",
+        }
+
+        await handler._handle_article_created(event)
+
+        outcome = mock_service.tag_extractor.extract_tags_with_metrics.return_value
+        assert outcome.tag_confidences
+        assert mock_service.tag_inserter.upsert_tags.call_args.kwargs["tag_confidences"] == outcome.tag_confidences
+
+    @pytest.mark.anyio
     async def test_handle_article_created_without_feed_id(
         self, handler: TagGeneratorEventHandler, mock_service: MagicMock
     ) -> None:

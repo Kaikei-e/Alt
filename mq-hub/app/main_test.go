@@ -24,6 +24,7 @@ import (
 type fakeDLQReader struct {
 	mu      sync.Mutex
 	lengths map[domain.StreamKey]int64
+	info    map[domain.StreamKey]domain.StreamInfo
 	calls   int
 }
 
@@ -34,8 +35,9 @@ func (f *fakeDLQReader) StreamLength(_ context.Context, stream domain.StreamKey)
 	return f.lengths[stream], nil
 }
 
-func (f *fakeDLQReader) GetStreamInfo(context.Context, domain.StreamKey) (*domain.StreamInfo, error) {
-	return new(domain.StreamInfo), nil
+func (f *fakeDLQReader) GetStreamInfo(_ context.Context, stream domain.StreamKey) (*domain.StreamInfo, error) {
+	info := f.info[stream]
+	return &info, nil
 }
 
 func (f *fakeDLQReader) callCount() int {
@@ -108,6 +110,23 @@ func TestStartDLQObserverLoop_ExportsPendingPerConsumerGroup(t *testing.T) {
 		pending, ok := gatherGauge(t, "mqhub_consumer_group_pending", labels)
 		return ok && pending == 0
 	}, time.Second, 5*time.Millisecond)
+}
+
+func TestStartDLQObserverLoop_ExportsLastPublishTime(t *testing.T) {
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	startDLQObserverLoop(ctx, &fakeDLQReader{info: map[domain.StreamKey]domain.StreamInfo{
+		domain.StreamKeyArticles: {LastEntryID: "1762900000250-0"},
+	}}, &config.Config{StreamTrimInterval: time.Hour})
+
+	const name = "mqhub_stream_last_publish_timestamp_seconds"
+	published, ok := gatherGauge(t, name, map[string]string{"stream": domain.StreamKeyArticles.String()})
+	require.True(t, ok, "mq-hub must remember when a stream was last published to, across its own restarts")
+	assert.InDelta(t, 1762900000.25, published, 0.001)
+
+	never, ok := gatherGauge(t, name, map[string]string{"stream": domain.StreamKeyTags.String()})
+	require.True(t, ok)
+	assert.Zero(t, never)
 }
 
 func TestStartDLQObserverLoop_SeedsSynchronouslyAndPollsWhenTrimDisabled(t *testing.T) {
