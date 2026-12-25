@@ -22,14 +22,20 @@ var principalContextKey = principalContextKeyType{}
 
 // Principal identifies the authenticated caller service and its granted capabilities.
 type Principal struct {
-	Name             string
-	AllowedMethods   map[string]bool
-	AllowedEvents    map[string]bool
-	RequireUserToken bool
+	Name                   string
+	AllowedMethods         map[string]bool
+	AllowedEvents          map[string]bool
+	RequireUserToken       bool
+	UserTokenExemptMethods map[string]bool
+	UserTokenExemptEvents  map[string]bool
 	// AllowSystemScope declares residual authority for data-plane replication and
 	// background projector maintenance. These scopes are intentionally privileged
 	// and MUST NOT be claimed as end-user bindings.
 	AllowSystemScope bool
+}
+
+func (p *Principal) requiresUserTokenForMethod(procedure string) bool {
+	return p.RequireUserToken && !p.UserTokenExemptMethods[procedure]
 }
 
 // ContextWithPrincipal attaches the authenticated service principal to the context.
@@ -146,12 +152,36 @@ func isNilTokenVerifier(v config.TokenVerifier) bool {
 	}
 }
 
-func (i *policyAuthInterceptor) authenticate(header http.Header) (*Principal, error) {
+func principalFromServicePolicy(svc *config.ServicePolicy) *Principal {
+	return &Principal{
+		Name:                   svc.Name,
+		AllowedMethods:         svc.AllowedMethods,
+		AllowedEvents:          svc.AllowedEvents,
+		RequireUserToken:       svc.RequireUserToken,
+		UserTokenExemptMethods: svc.UserTokenExemptMethods,
+		UserTokenExemptEvents:  svc.UserTokenExemptEvents,
+		AllowSystemScope:       svc.AllowSystemScope,
+	}
+}
+
+func (i *policyAuthInterceptor) authenticate(ctx context.Context, header http.Header) (*Principal, error) {
 	if !i.enabled {
 		return nil, nil
 	}
 	if i.policy == nil || len(i.policy.Services) == 0 {
 		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("unauthorized: policy not configured"))
+	}
+
+	if verifiedCN, ok := verifiedPeerFromContext(ctx); ok {
+		peerCN := strings.TrimSpace(header.Get(PeerIdentityHeader))
+		if peerCN == "" || peerCN != verifiedCN {
+			return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("unauthorized: peer identity mismatch"))
+		}
+		matchedSvc := i.policy.FindServiceByName(peerCN)
+		if matchedSvc == nil {
+			return nil, connect.NewError(connect.CodeUnauthenticated, fmt.Errorf("unauthorized: unknown peer %q", peerCN))
+		}
+		return principalFromServicePolicy(matchedSvc), nil
 	}
 
 	const prefix = "Bearer "
@@ -160,12 +190,15 @@ func (i *policyAuthInterceptor) authenticate(header http.Header) (*Principal, er
 		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("unauthorized: missing or invalid Bearer token"))
 	}
 	rawToken := strings.TrimPrefix(auth, prefix)
+	if rawToken == "" {
+		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("unauthorized: missing or invalid Bearer token"))
+	}
 
 	// Constant-time matching across all service principals
 	var matchedSvc *config.ServicePolicy
 	for idx := range i.policy.Services {
 		svc := &i.policy.Services[idx]
-		if subtle.ConstantTimeCompare([]byte(rawToken), []byte(svc.Token)) == 1 {
+		if svc.Token != "" && subtle.ConstantTimeCompare([]byte(rawToken), []byte(svc.Token)) == 1 {
 			matchedSvc = svc
 		}
 	}
@@ -174,13 +207,7 @@ func (i *policyAuthInterceptor) authenticate(header http.Header) (*Principal, er
 		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("unauthorized: invalid service credential"))
 	}
 
-	return &Principal{
-		Name:             matchedSvc.Name,
-		AllowedMethods:   matchedSvc.AllowedMethods,
-		AllowedEvents:    matchedSvc.AllowedEvents,
-		RequireUserToken: matchedSvc.RequireUserToken,
-		AllowSystemScope: matchedSvc.AllowSystemScope,
-	}, nil
+	return principalFromServicePolicy(matchedSvc), nil
 }
 
 func (i *policyAuthInterceptor) authorize(ctx context.Context, principal *Principal, procedure string, header http.Header, msg any) error {
@@ -212,7 +239,7 @@ func (i *policyAuthInterceptor) authorize(ctx context.Context, principal *Princi
 		// Empty UserId with RequireUserToken means the caller must still
 		// present a valid delegation token — the subject becomes the
 		// authoritative user identity.
-		if principal.RequireUserToken {
+		if principal.RequireUserToken && !principal.UserTokenExemptEvents[m.GetEvent().GetEventType()] {
 			if err := i.verifyUserDelegation(ctx, header, m.GetEvent().GetUserId(), m.GetEvent().GetTenantId()); err != nil {
 				return err
 			}
@@ -393,7 +420,7 @@ func (i *policyAuthInterceptor) authorize(ctx context.Context, principal *Princi
 		*sovereignv1.ListBackfillJobsRequest,
 		*sovereignv1.CreateBackfillJobRequest,
 		*sovereignv1.UpdateBackfillJobRequest:
-		if principal.RequireUserToken {
+		if principal.requiresUserTokenForMethod(procedure) {
 			claims, ok := BackendClaimsFromContext(ctx)
 			if !ok || claims == nil {
 				return connect.NewError(connect.CodeUnauthenticated, errors.New("invalid or missing user delegation token context"))
@@ -623,7 +650,7 @@ func (i *policyAuthInterceptor) verifyMutationDelegation(ctx context.Context, he
 
 func (i *policyAuthInterceptor) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc {
 	return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
-		principal, err := i.authenticate(req.Header())
+		principal, err := i.authenticate(ctx, req.Header())
 		if err != nil {
 			return nil, err
 		}
@@ -649,7 +676,7 @@ func (i *policyAuthInterceptor) WrapStreamingClient(next connect.StreamingClient
 
 func (i *policyAuthInterceptor) WrapStreamingHandler(next connect.StreamingHandlerFunc) connect.StreamingHandlerFunc {
 	return func(ctx context.Context, conn connect.StreamingHandlerConn) error {
-		principal, err := i.authenticate(conn.RequestHeader())
+		principal, err := i.authenticate(ctx, conn.RequestHeader())
 		if err != nil {
 			return err
 		}

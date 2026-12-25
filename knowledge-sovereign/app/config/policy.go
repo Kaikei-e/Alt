@@ -9,19 +9,23 @@ import (
 // ServicePolicy defines the allowed RPC methods, event types, and scope constraints
 // for a single microservice principal.
 type ServicePolicy struct {
-	Name             string          `json:"name"`
-	Token            string          `json:"token,omitempty"`
-	TokenFile        string          `json:"token_file,omitempty"`
-	AllowedMethods   map[string]bool `json:"-"`
-	AllowedEvents    map[string]bool `json:"-"`
-	RequireUserToken bool            `json:"require_user_token"`
+	Name                   string          `json:"name"`
+	Token                  string          `json:"token,omitempty"`
+	TokenFile              string          `json:"token_file,omitempty"`
+	AllowedMethods         map[string]bool `json:"-"`
+	AllowedEvents          map[string]bool `json:"-"`
+	RequireUserToken       bool            `json:"require_user_token"`
+	UserTokenExemptMethods map[string]bool `json:"-"`
+	UserTokenExemptEvents  map[string]bool `json:"-"`
 	// AllowSystemScope declares residual authority for data-plane replication and
 	// background projector maintenance. These scopes are intentionally privileged
 	// and MUST NOT be claimed as end-user bindings.
 	AllowSystemScope bool `json:"allow_system_scope"`
 
-	RawAllowedMethods []string `json:"allowed_methods"`
-	RawAllowedEvents  []string `json:"allowed_events"`
+	RawAllowedMethods         []string `json:"allowed_methods"`
+	RawAllowedEvents          []string `json:"allowed_events"`
+	RawUserTokenExemptMethods []string `json:"user_token_exempt_methods,omitempty"`
+	RawUserTokenExemptEvents  []string `json:"user_token_exempt_events,omitempty"`
 }
 
 // AuthPolicy holds the complete set of per-service credential and capability policies.
@@ -85,28 +89,33 @@ func LoadPolicyFile(path string) (*AuthPolicy, error) {
 		}
 		seenServices[name] = true
 
+		hasToken := false
 		if svc.TokenFile != "" {
 			tokData, err := readSecretFile(svc.TokenFile)
 			if err != nil {
 				return nil, fmt.Errorf("read token_file for service %q (%s): %w", name, svc.TokenFile, err)
 			}
 			svc.Token = strings.TrimSpace(string(tokData))
-		} else {
+			hasToken = true
+		} else if svc.Token != "" {
 			svc.Token = strings.TrimSpace(svc.Token)
+			hasToken = true
 		}
 
-		if svc.Token == "" {
-			return nil, fmt.Errorf("policy validation failed: service %q has empty token", name)
-		}
+		if hasToken {
+			if svc.Token == "" {
+				return nil, fmt.Errorf("policy validation failed: service %q has empty token", name)
+			}
 
-		if len(svc.Token) < minEventTokenLen {
-			return nil, fmt.Errorf("policy validation failed: service %q token is shorter than minimum length %d", name, minEventTokenLen)
-		}
+			if len(svc.Token) < minEventTokenLen {
+				return nil, fmt.Errorf("policy validation failed: service %q token is shorter than minimum length %d", name, minEventTokenLen)
+			}
 
-		if existingSvc, exists := seenTokens[svc.Token]; exists {
-			return nil, fmt.Errorf("policy validation failed: duplicate token detected between services %q and %q", existingSvc, name)
+			if existingSvc, exists := seenTokens[svc.Token]; exists {
+				return nil, fmt.Errorf("policy validation failed: duplicate token detected between services %q and %q", existingSvc, name)
+			}
+			seenTokens[svc.Token] = name
 		}
-		seenTokens[svc.Token] = name
 
 		svc.AllowedMethods = make(map[string]bool, len(svc.RawAllowedMethods))
 		for _, m := range svc.RawAllowedMethods {
@@ -121,6 +130,22 @@ func LoadPolicyFile(path string) (*AuthPolicy, error) {
 			trimmed := strings.TrimSpace(e)
 			if trimmed != "" {
 				svc.AllowedEvents[trimmed] = true
+			}
+		}
+
+		svc.UserTokenExemptMethods = make(map[string]bool, len(svc.RawUserTokenExemptMethods))
+		for _, m := range svc.RawUserTokenExemptMethods {
+			trimmed := strings.TrimSpace(m)
+			if trimmed != "" {
+				svc.UserTokenExemptMethods[trimmed] = true
+			}
+		}
+
+		svc.UserTokenExemptEvents = make(map[string]bool, len(svc.RawUserTokenExemptEvents))
+		for _, e := range svc.RawUserTokenExemptEvents {
+			trimmed := strings.TrimSpace(e)
+			if trimmed != "" {
+				svc.UserTokenExemptEvents[trimmed] = true
 			}
 		}
 	}

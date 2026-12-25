@@ -213,7 +213,11 @@ func TestLoadPolicy_ExampleFixtureValid(t *testing.T) {
 
 	pol, err := LoadPolicyFile(testPolicyFile)
 	require.NoError(t, err)
-	assert.Len(t, pol.Services, 6)
+	assert.Len(t, pol.Services, 5)
+	assert.Nil(t, pol.FindServiceByName("harvester"))
+	assert.Nil(t, pol.FindServiceByName("operator"))
+	assert.NotNil(t, pol.FindServiceByName("alt-harvester"))
+
 	recapSvc := pol.FindServiceByName("recap-worker")
 	require.NotNil(t, recapSvc)
 	assert.True(t, recapSvc.AllowedEvents["recap.topic_snapshotted.v1"])
@@ -225,6 +229,124 @@ func TestLoadPolicy_ExampleFixtureValid(t *testing.T) {
 	require.NotNil(t, backendSvc)
 	assert.True(t, backendSvc.AllowedEvents["reading.theme_opened.v1"])
 	assert.True(t, backendSvc.AllowedMethods["/services.sovereign.v1.KnowledgeSovereignService/ListReadingThemes"])
+}
+
+func TestProductionPolicy_Stage3aPrincipalBoundaryAndRename(t *testing.T) {
+	expectedOperatorRPCs := []string{
+		"/services.sovereign.v1.KnowledgeSovereignService/GetActiveProjectionVersion",
+		"/services.sovereign.v1.KnowledgeSovereignService/GetProjectionCheckpoint",
+		"/services.sovereign.v1.KnowledgeSovereignService/GetProjectionFreshness",
+		"/services.sovereign.v1.KnowledgeSovereignService/ListBackfillJobs",
+		"/services.sovereign.v1.KnowledgeSovereignService/GetProjectionLag",
+		"/services.sovereign.v1.KnowledgeSovereignService/CreateProjectionAudit",
+		"/services.sovereign.v1.KnowledgeSovereignService/GetReprojectRun",
+		"/services.sovereign.v1.KnowledgeSovereignService/ListReprojectRuns",
+		"/services.sovereign.v1.KnowledgeSovereignService/CompareProjections",
+		"/services.sovereign.v1.KnowledgeSovereignService/UpdateReprojectRun",
+		"/services.sovereign.v1.KnowledgeSovereignService/ActivateProjectionVersion",
+		"/services.sovereign.v1.KnowledgeSovereignService/UpdateProjectionCheckpoint",
+		"/services.sovereign.v1.KnowledgeSovereignService/GetBackfillJob",
+		"/services.sovereign.v1.KnowledgeSovereignService/UpdateBackfillJob",
+	}
+
+	prodData, err := os.ReadFile(filepath.Join("..", "..", "config", "event-auth-policy.json"))
+	require.NoError(t, err)
+	exampleData, err := os.ReadFile("fixtures/event_auth_policy.example.json")
+	require.NoError(t, err)
+
+	cases := []struct {
+		name string
+		data []byte
+	}{
+		{name: "event-auth-policy.json", data: prodData},
+		{name: "event_auth_policy.example.json", data: exampleData},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var pol struct {
+				Services []struct {
+					Name                   string   `json:"name"`
+					AllowedMethods         []string `json:"allowed_methods"`
+					AllowedEvents          []string `json:"allowed_events"`
+					RequireUserToken       bool     `json:"require_user_token"`
+					AllowSystemScope       bool     `json:"allow_system_scope"`
+					UserTokenExemptMethods []string `json:"user_token_exempt_methods"`
+					UserTokenExemptEvents  []string `json:"user_token_exempt_events"`
+				} `json:"services"`
+			}
+			require.NoError(t, json.Unmarshal(tc.data, &pol))
+
+			names := make([]string, 0, len(pol.Services))
+			for _, svc := range pol.Services {
+				names = append(names, svc.Name)
+			}
+			assert.Contains(t, names, "alt-harvester")
+			assert.NotContains(t, names, "harvester")
+			assert.NotContains(t, names, "operator")
+			assert.ElementsMatch(t, []string{
+				"alt-backend",
+				"alt-data-hub",
+				"alt-harvester",
+				"rag-orchestrator",
+				"recap-worker",
+			}, names)
+
+			var backendFound, harvesterFound bool
+			for _, svc := range pol.Services {
+				switch svc.Name {
+				case "alt-backend":
+					backendFound = true
+					assert.True(t, svc.RequireUserToken)
+					assert.False(t, svc.AllowSystemScope)
+					for _, rpc := range expectedOperatorRPCs {
+						assert.Contains(t, svc.AllowedMethods, rpc)
+					}
+					assert.ElementsMatch(t, expectedOperatorRPCs, svc.UserTokenExemptMethods)
+					assert.Contains(t, svc.AllowedEvents, "ArticleUrlBackfilled")
+					assert.ElementsMatch(t, []string{"ArticleUrlBackfilled"}, svc.UserTokenExemptEvents)
+				case "alt-harvester":
+					harvesterFound = true
+					assert.False(t, svc.RequireUserToken)
+					assert.True(t, svc.AllowSystemScope)
+					assert.Contains(t, svc.AllowedEvents, "ArticleCreated")
+				}
+			}
+			require.True(t, backendFound)
+			require.True(t, harvesterFound)
+		})
+	}
+}
+
+func TestLoadPolicy_OptionalTokenFile(t *testing.T) {
+	policyJSON := `{
+		"version": 1,
+		"services": [
+			{
+				"name": "alt-backend",
+				"allowed_methods": [
+					"/services.sovereign.v1.KnowledgeSovereignService/GetActiveProjectionVersion",
+					"/services.sovereign.v1.KnowledgeSovereignService/AppendKnowledgeEvent"
+				],
+				"allowed_events": ["ArticleUrlBackfilled"],
+				"require_user_token": true,
+				"user_token_exempt_methods": [
+					"/services.sovereign.v1.KnowledgeSovereignService/GetActiveProjectionVersion"
+				],
+				"user_token_exempt_events": ["ArticleUrlBackfilled"],
+				"allow_system_scope": false
+			}
+		]
+	}`
+
+	policyFile := writeTempTokenFile(t, "policy_no_token.json", policyJSON)
+	pol, err := LoadPolicyFile(policyFile)
+	require.NoError(t, err)
+	svc := pol.FindServiceByName("alt-backend")
+	require.NotNil(t, svc)
+	assert.Empty(t, svc.Token)
+	assert.True(t, svc.UserTokenExemptMethods["/services.sovereign.v1.KnowledgeSovereignService/GetActiveProjectionVersion"])
+	assert.True(t, svc.UserTokenExemptEvents["ArticleUrlBackfilled"])
 }
 
 // alt-data-hub's article ingestion appends ArticleCreated and refuses to

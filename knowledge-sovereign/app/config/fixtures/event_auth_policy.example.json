@@ -11,6 +11,18 @@
         "/services.sovereign.v1.KnowledgeSovereignService/CountNeedToKnowItems",
         "/services.sovereign.v1.KnowledgeSovereignService/GetProjectionFreshness",
         "/services.sovereign.v1.KnowledgeSovereignService/GetActiveProjectionVersion",
+        "/services.sovereign.v1.KnowledgeSovereignService/GetProjectionCheckpoint",
+        "/services.sovereign.v1.KnowledgeSovereignService/ListBackfillJobs",
+        "/services.sovereign.v1.KnowledgeSovereignService/GetProjectionLag",
+        "/services.sovereign.v1.KnowledgeSovereignService/CreateProjectionAudit",
+        "/services.sovereign.v1.KnowledgeSovereignService/GetReprojectRun",
+        "/services.sovereign.v1.KnowledgeSovereignService/ListReprojectRuns",
+        "/services.sovereign.v1.KnowledgeSovereignService/CompareProjections",
+        "/services.sovereign.v1.KnowledgeSovereignService/UpdateReprojectRun",
+        "/services.sovereign.v1.KnowledgeSovereignService/ActivateProjectionVersion",
+        "/services.sovereign.v1.KnowledgeSovereignService/UpdateProjectionCheckpoint",
+        "/services.sovereign.v1.KnowledgeSovereignService/GetBackfillJob",
+        "/services.sovereign.v1.KnowledgeSovereignService/UpdateBackfillJob",
         "/services.sovereign.v1.KnowledgeSovereignService/GetTrailFootprints",
         "/services.sovereign.v1.KnowledgeSovereignService/GetTrailBranchesForAnchor",
         "/services.sovereign.v1.KnowledgeSovereignService/GetReadingQueue",
@@ -51,6 +63,7 @@
         "HomeItemTagClicked",
         "RecallSnoozed",
         "RecallDismissed",
+        "ArticleUrlBackfilled",
         "trail.branch_resolved.v1",
         "trail.act_outcome.v1",
         "reading.surface_viewed.v1",
@@ -78,6 +91,25 @@
         "tag_click"
       ],
       "require_user_token": true,
+      "user_token_exempt_methods": [
+        "/services.sovereign.v1.KnowledgeSovereignService/GetActiveProjectionVersion",
+        "/services.sovereign.v1.KnowledgeSovereignService/GetProjectionCheckpoint",
+        "/services.sovereign.v1.KnowledgeSovereignService/GetProjectionFreshness",
+        "/services.sovereign.v1.KnowledgeSovereignService/ListBackfillJobs",
+        "/services.sovereign.v1.KnowledgeSovereignService/GetProjectionLag",
+        "/services.sovereign.v1.KnowledgeSovereignService/CreateProjectionAudit",
+        "/services.sovereign.v1.KnowledgeSovereignService/GetReprojectRun",
+        "/services.sovereign.v1.KnowledgeSovereignService/ListReprojectRuns",
+        "/services.sovereign.v1.KnowledgeSovereignService/CompareProjections",
+        "/services.sovereign.v1.KnowledgeSovereignService/UpdateReprojectRun",
+        "/services.sovereign.v1.KnowledgeSovereignService/ActivateProjectionVersion",
+        "/services.sovereign.v1.KnowledgeSovereignService/UpdateProjectionCheckpoint",
+        "/services.sovereign.v1.KnowledgeSovereignService/GetBackfillJob",
+        "/services.sovereign.v1.KnowledgeSovereignService/UpdateBackfillJob"
+      ],
+      "user_token_exempt_events": [
+        "ArticleUrlBackfilled"
+      ],
       "allow_system_scope": false
     },
     {
@@ -98,7 +130,7 @@
       "allow_system_scope": false
     },
     {
-      "name": "harvester",
+      "name": "alt-harvester",
       "token_file": "/run/secrets/sovereign_harvester_token",
       "allowed_methods": [
         "/services.sovereign.v1.KnowledgeSovereignService/AppendKnowledgeEvent",
@@ -133,32 +165,6 @@
       "allowed_events": [
         "recap.topic_snapshotted.v1",
         "reading.theme_version_created.v1"
-      ],
-      "require_user_token": false,
-      "allow_system_scope": false
-    },
-    {
-      "name": "operator",
-      "token_file": "/run/secrets/sovereign_operator_token",
-      "allowed_methods": [
-        "/services.sovereign.v1.KnowledgeSovereignService/GetActiveProjectionVersion",
-        "/services.sovereign.v1.KnowledgeSovereignService/GetProjectionCheckpoint",
-        "/services.sovereign.v1.KnowledgeSovereignService/GetProjectionFreshness",
-        "/services.sovereign.v1.KnowledgeSovereignService/ListBackfillJobs",
-        "/services.sovereign.v1.KnowledgeSovereignService/GetProjectionLag",
-        "/services.sovereign.v1.KnowledgeSovereignService/CreateProjectionAudit",
-        "/services.sovereign.v1.KnowledgeSovereignService/GetReprojectRun",
-        "/services.sovereign.v1.KnowledgeSovereignService/ListReprojectRuns",
-        "/services.sovereign.v1.KnowledgeSovereignService/CompareProjections",
-        "/services.sovereign.v1.KnowledgeSovereignService/UpdateReprojectRun",
-        "/services.sovereign.v1.KnowledgeSovereignService/ActivateProjectionVersion",
-        "/services.sovereign.v1.KnowledgeSovereignService/UpdateProjectionCheckpoint",
-        "/services.sovereign.v1.KnowledgeSovereignService/GetBackfillJob",
-        "/services.sovereign.v1.KnowledgeSovereignService/UpdateBackfillJob",
-        "/services.sovereign.v1.KnowledgeSovereignService/AppendKnowledgeEvent"
-      ],
-      "allowed_events": [
-        "ArticleUrlBackfilled"
       ],
       "require_user_token": false,
       "allow_system_scope": false
