@@ -65,6 +65,22 @@ _URL_PATTERN = re.compile(
 )
 # Punctuation repetition pattern (3+ consecutive identical punctuation marks)
 _PUNCT_REPEAT_PATTERN = re.compile(r"([。！？!?])\1{2,}")
+# Match what a runtime prints, not single words: "at", "line" and "error" are ordinary English.
+_STACK_TRACE_PATTERNS = tuple(
+    re.compile(pattern, re.ASCII)
+    for pattern in (
+        r"Traceback \(most recent call last\)",
+        r'File "[^"]+", line \d+',
+        r"\bat [\w.$<>/@-]+\((?:[\w$-]+\.\w+:\d+|Native Method|Unknown Source)\)",
+        r"\bat (?:[^\s()]+ ){0,4}\(?(?:[^\s()]*\.[A-Za-z]\w*|node:[\w/.-]+):\d+:\d+",
+        r"(?:\bat (?:[^\s()]+ ){0,4}\(?<URL>\s*){2}",
+        r"\bgoroutine \d+ \[",
+        r'^(?:Exception in thread "[^"]*" |Caused by: |Uncaught (?:\(in promise\) )?)?'
+        r"(?:panic|fatal error|[\w.$]*(?:[Ee]rror|Exception))(?::|$| .*\bline \d+)",
+        r"\b(?:throw new|raise) [\w.$]*(?:Error|Exception)\s?\(",
+        r"\bexcept (?:\( ?)?[\w.]*(?:Error|Exception)\b[^.:]*:",
+    )
+)
 
 
 def normalize_text(text: str, enable_sudachi: bool = False) -> str:
@@ -559,20 +575,7 @@ class EvidencePipeline:
         if not text or len(text) < _MIN_REPRESENTATIVE_CHARS:
             return False
 
-        text_lower = text.lower()
-
-        # Check for stack trace / code fragment indicators
-        stack_trace_keywords = [
-            "stacktrace",
-            "traceback",
-            "exception",
-            'file "',
-            "line ",
-            "at ",
-            "error:",
-            "error ",
-        ]
-        if any(keyword in text_lower for keyword in stack_trace_keywords):
+        if any(pattern.search(text) for pattern in _STACK_TRACE_PATTERNS):
             return False
 
         # Check for excessive code-like symbols (brackets, braces, semicolons, etc.)
@@ -654,6 +657,7 @@ class EvidencePipeline:
                     if len(representatives) >= max_sentences_per_cluster:
                         break
 
+            if len(representatives) < max_sentences_per_cluster:
                 for sentence_idx in indices:
                     tokens_added = _push_sentence(sentence_idx)
                     if tokens_added:
