@@ -42,6 +42,8 @@ func dispatchKind(ctx context.Context, kind, target string, stdout, stderr io.Wr
 		return RunRegistry(ctx, args, stdout, stderr), true
 	case "tauto":
 		return RunTauto(ctx, args, stdout, stderr), true
+	case "tla":
+		return RunTla(ctx, args, stdout, stderr), true
 	default:
 		return 0, false
 	}

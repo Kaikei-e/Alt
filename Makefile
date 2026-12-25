@@ -14,7 +14,7 @@ ENV_TEMPLATE := ./.env.template
 # (e.g. HF_TOKEN=$(HF_TOKEN) on the prepare-tag-onnx line).
 # Pure kisage/LKAL tooling goals skip Make-level .env inclusion so Make never
 # parses raw dotenv syntax or exposes secret parse diagnostics.
-KISAGE_PURE_GOALS := install-lkal install-kisage kisage-verify kisage-preflight install-tauto tauto-vectors
+KISAGE_PURE_GOALS := install-lkal install-kisage kisage-verify kisage-preflight install-tauto tauto-vectors install-tla tla-vectors
 ifneq (,$(MAKECMDGOALS))
   ifeq (,$(filter-out $(KISAGE_PURE_GOALS),$(MAKECMDGOALS)))
     SKIP_DOTENV_INCLUDE := 1
@@ -628,4 +628,21 @@ tauto-vectors:
 	  exit 1; \
 	fi
 
-.PHONY: clean clean-env generate-mocks dev-ssl-setup dev-ssl-test dev-clean-ssl migrate-hash migrate-validate migrate-status recap-migrate-hash recap-migrate recap-migrate-status acolyte-migrate-hash acolyte-migrate acolyte-migrate-status acolyte-migrate-validate docker-cleanup docker-cleanup-install docker-cleanup-uninstall docker-cleanup-status docker-disk-usage docker-cleanup-memory docker-cleanup-memory-aggressive docker-remove-old-volumes docker-memory-stats prepare-tag-onnx clean-tag-onnx lint lint-list buf-generate buf-lint buf-breaking up-observability down-observability logs-observability observability-validate observability-drift-check observability-reload observability-reload-install observability-reload-uninstall observability-reload-status rust-clean eval-rag check-compose-variables install-c2quay install-lkal install-kisage kisage-verify kisage-preflight install-tauto tauto-vectors
+# TLC — model checker for event order and liveness, next to tauto (ADR-001103).
+TLC_VERSION ?= 1.7.4
+TLC_SHA256 ?= 936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
+TLC_URL ?= https://github.com/tlaplus/tlaplus/releases/download/v$(TLC_VERSION)/tla2tools.jar
+TLC_INSTALL_DIR ?= $(HOME)/.local/lib
+
+install-tla:
+	@set -eu; \
+	tmp="$$(mktemp -d)"; \
+	trap 'rm -rf "$$tmp"' EXIT; \
+	curl -fsSL --retry 3 -o "$$tmp/tla2tools.jar" "$(TLC_URL)"; \
+	echo "$(TLC_SHA256)  $$tmp/tla2tools.jar" | sha256sum -c -; \
+	install -D -m 0644 "$$tmp/tla2tools.jar" "$(TLC_INSTALL_DIR)/tla2tools-$(TLC_VERSION).jar"
+
+tla-vectors:
+	@./scripts/lint/tla.sh --write-vectors
+
+.PHONY: clean clean-env generate-mocks dev-ssl-setup dev-ssl-test dev-clean-ssl migrate-hash migrate-validate migrate-status recap-migrate-hash recap-migrate recap-migrate-status acolyte-migrate-hash acolyte-migrate acolyte-migrate-status acolyte-migrate-validate docker-cleanup docker-cleanup-install docker-cleanup-uninstall docker-cleanup-status docker-disk-usage docker-cleanup-memory docker-cleanup-memory-aggressive docker-remove-old-volumes docker-memory-stats prepare-tag-onnx clean-tag-onnx lint lint-list buf-generate buf-lint buf-breaking up-observability down-observability logs-observability observability-validate observability-drift-check observability-reload observability-reload-install observability-reload-uninstall observability-reload-status rust-clean eval-rag check-compose-variables install-c2quay install-lkal install-kisage kisage-verify kisage-preflight install-tauto tauto-vectors install-tla tla-vectors

@@ -26,7 +26,7 @@ var shellLeadPrefixes = map[string]struct{}{
 var directLintTools = map[string]struct{}{
 	"golangci-lint": {}, "gofmt": {}, "gosec": {}, "govulncheck": {}, "ruff": {},
 	"bandit": {}, "pyrefly": {}, "biome": {}, "svelte-check": {}, "actionlint": {},
-	"docdag": {}, "promtool": {}, "amtool": {}, "lkal": {}, "tauto": {},
+	"docdag": {}, "promtool": {}, "amtool": {}, "lkal": {}, "tauto": {}, "java": {},
 }
 
 var wrappedStaticScripts = map[string]struct{}{

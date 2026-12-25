@@ -1,0 +1,89 @@
+name: Formal Specifications (TLA+)
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'alt-backend/app/adapter/augur_adapter/**'
+      - 'alt-backend/app/orchestrator/job/outbox_*.go'
+      - 'alt-backend/app/orchestrator/job/registry.go'
+      - 'alt-backend/app/orchestrator/job/testdata/**'
+      - 'alt-backend/app/shared/driver/alt_db/cross_domain_helpers.go'
+      - 'alt-backend/app/shared/driver/alt_db/outbox_model_conformance_test.go'
+      - 'alt-backend/app/shared/driver/alt_db/save_article_driver.go'
+      - 'alt-backend/app/shared/driver/alt_db/save_outbox_event_driver.go'
+      - 'rag-orchestrator/internal/adapter/rag_http/handler.go'
+      - 'rag-orchestrator/internal/adapter/rag_http/index_upsert_conformance_test.go'
+      - 'rag-orchestrator/internal/adapter/rag_http/testdata/**'
+      - 'rag-orchestrator/internal/usecase/index_article_usecase.go'
+      - 'scripts/altharness/internal/canary/tla.go'
+      - 'scripts/altharness/internal/lang/tla.go'
+      - 'scripts/lint/tla.sh'
+      - 'specs/tla/**'
+      - 'scripts/altharness/alt-harness'
+      - 'Makefile'
+      - '.github/workflows/formal-specs-tla.yaml'
+  pull_request:
+    paths:
+      - 'alt-backend/app/adapter/augur_adapter/**'
+      - 'alt-backend/app/orchestrator/job/outbox_*.go'
+      - 'alt-backend/app/orchestrator/job/registry.go'
+      - 'alt-backend/app/orchestrator/job/testdata/**'
+      - 'alt-backend/app/shared/driver/alt_db/cross_domain_helpers.go'
+      - 'alt-backend/app/shared/driver/alt_db/outbox_model_conformance_test.go'
+      - 'alt-backend/app/shared/driver/alt_db/save_article_driver.go'
+      - 'alt-backend/app/shared/driver/alt_db/save_outbox_event_driver.go'
+      - 'rag-orchestrator/internal/adapter/rag_http/handler.go'
+      - 'rag-orchestrator/internal/adapter/rag_http/index_upsert_conformance_test.go'
+      - 'rag-orchestrator/internal/adapter/rag_http/testdata/**'
+      - 'rag-orchestrator/internal/usecase/index_article_usecase.go'
+      - 'scripts/altharness/internal/canary/tla.go'
+      - 'scripts/altharness/internal/lang/tla.go'
+      - 'scripts/lint/tla.sh'
+      - 'specs/tla/**'
+      - 'scripts/altharness/alt-harness'
+      - 'Makefile'
+      - '.github/workflows/formal-specs-tla.yaml'
+  schedule:
+    - cron: '47 3 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            alt-backend/app
+            rag-orchestrator
+            specs/tla
+            scripts/lint
+            scripts/altharness
+          sparse-checkout-cone-mode: true
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: alt-backend/app/go.mod
+          cache: false
+      - name: Cache tla2tools.jar
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.local/lib/tla2tools-1.7.4.jar
+          key: tla2tools-1.7.4
+      - name: Install tla2tools.jar
+        run: |
+          if [ ! -f "$HOME/.local/lib/tla2tools-1.7.4.jar" ]; then
+            make install-tla
+          fi
+      - name: Run TLA+ formal spec gate
+        run: ./scripts/lint/run.sh tla
