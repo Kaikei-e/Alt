@@ -101,6 +101,15 @@ func initDispatchMetrics() {
 			metric.WithDescription("Non-terminal push deliveries. Read alongside the age gauge: a rising count with a flat age means the producers sped up, a flat count with a rising age means nothing is draining"))
 		pushSubscriptions, _ = meter.Float64Gauge("push_subscriptions_active",
 			metric.WithDescription("Devices registered to receive Web Push. It is what separates a delivery path that is broken from one that has nobody to deliver to — both send nothing, and every other gauge here reads identically in the two cases"))
+
+		ctx := context.Background()
+		for _, statusCode := range []int{401, 403} {
+			pushSendCounter.Add(ctx, 0, metric.WithAttributes(
+				attribute.String("result", "dead"),
+				attribute.Int("status_code", statusCode),
+			))
+		}
+		pushDeadCounter.Add(ctx, 0)
 	})
 }
 

@@ -23,8 +23,8 @@
 #   push_dispatcher_last_tick_timestamp_seconds   alt-backend/app/orchestrator/job/push_dispatcher.go
 #   push_delivery_oldest_pending_age_seconds      same file
 #   push_delivery_pending_count                   same file
-#   push_send_total                               same file — declared, and absent
-#   push_delivery_dead_total                      same file — until the first send
+#   push_send_total                               same file — 401/403 seeded at 0
+#   push_delivery_dead_total                      same file — seeded at 0 on startup
 #   push_subscriptions_active                     same file — from the same
 #                                                 data-plane read as the backlog
 #                                                 gauges, so the device count and
@@ -41,10 +41,9 @@
 #                                                 no /metrics endpoint, so nothing
 #                                                 below can see its relay.
 #
-# A counter that has never been incremented is absent rather than zero. Rules
-# that only ever compare it upward (PushVapidRejected, PushDeliveryDeadLetters)
-# are correct against an empty vector; rules that need to assert an absence of
-# increase are not, and have to say so explicitly.
+# PushVapidRejected and PushDeliveryDeadLetters are seeded at 0 at startup for
+# known failure series and also watch for newly appearing >0 series so a failure
+# before the first scrape still alerts without re-firing after restarts.
 
 groups:
   - name: push_delivery_liveness
@@ -150,7 +149,15 @@ groups:
       # no restart and no error rate to speak of. Waiting for a duration here
       # would only delay the page.
       - alert: PushVapidRejected
-        expr: increase(push_send_total{status_code=~"401|403"}[10m]) > 0
+        expr: |
+          increase(push_send_total{status_code=~"401|403"}[10m]) > 0
+          or (
+            push_send_total{status_code=~"401|403"} > 0
+            and on(job, instance)
+            present_over_time(push_dispatcher_last_tick_timestamp_seconds[10m] offset 15m)
+            unless
+            present_over_time(push_send_total{status_code=~"401|403"}[2h] offset 15m)
+          )
         labels:
           severity: page
           stack: push
@@ -172,7 +179,15 @@ groups:
             endpoint host as an attribute.
 
       - alert: PushDeliveryDeadLetters
-        expr: increase(push_delivery_dead_total[1h]) > 0
+        expr: |
+          increase(push_delivery_dead_total[1h]) > 0
+          or (
+            push_delivery_dead_total > 0
+            and on(job, instance)
+            present_over_time(push_dispatcher_last_tick_timestamp_seconds[10m] offset 15m)
+            unless
+            present_over_time(push_delivery_dead_total[2h] offset 15m)
+          )
         labels:
           severity: warning
           stack: push
