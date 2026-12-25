@@ -1476,7 +1476,8 @@ message ListRSSFeedURLsRequest {}
 message ListRSSFeedURLsResponse {
   // Only links that are active or have never been assessed. A link auto
   // disabled by RecordFeedLinkFailure disappears from this list, which is the
-  // whole mechanism by which the collector stops polling dead feeds.
+  // whole mechanism by which the collector stops polling dead feeds. It comes
+  // back through ClaimDisabledFeedLinksForRetry.
   repeated FeedLink feed_links = 1;
 }
 
@@ -1516,6 +1517,19 @@ message ResetFeedLinkFailuresRequest {
 }
 
 message ResetFeedLinkFailuresResponse {}
+
+message ClaimDisabledFeedLinksForRetryRequest {
+  // How long a disabled link rests after its last failure or its last claim.
+  // Required and positive: how often to ask a publisher that keeps refusing is
+  // the caller's policy.
+  int64 retry_after_seconds = 1;
+}
+
+message ClaimDisabledFeedLinksForRetryResponse {
+  // Links this call, and no other call within retry_after_seconds, may request
+  // once. One entry per URL, even where feed_links holds duplicates.
+  repeated FeedLink feed_links = 1;
+}
 
 // =============================================================================
 // Feed messages (catalog §2.H)
@@ -2895,6 +2909,15 @@ service DataHubService {
   // ResetFeedLinkFailures clears the failure run after a successful poll and
   // re-activates the link.
   rpc ResetFeedLinkFailures(ResetFeedLinkFailuresRequest) returns (ResetFeedLinkFailuresResponse);
+
+  // ClaimDisabledFeedLinksForRetry hands out the disabled, still subscribed
+  // links that have rested for retry_after_seconds, and restarts that rest in
+  // the same statement.
+  //
+  // The rest restarts before the caller makes its request, so a caller that
+  // crashes, or fails to report the result, still cannot ask a publisher more
+  // often than the interval allows.
+  rpc ClaimDisabledFeedLinksForRetry(ClaimDisabledFeedLinksForRetryRequest) returns (ClaimDisabledFeedLinksForRetryResponse);
 
   // ── Feeds (catalog §2.H) ──
 

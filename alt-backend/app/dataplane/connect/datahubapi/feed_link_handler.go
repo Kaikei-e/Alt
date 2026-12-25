@@ -231,6 +231,25 @@ func (h *Handler) ResetFeedLinkFailures(ctx context.Context, req *connect.Reques
 	return connect.NewResponse(&datahubv1.ResetFeedLinkFailuresResponse{}), nil
 }
 
+func (h *Handler) ClaimDisabledFeedLinksForRetry(ctx context.Context, req *connect.Request[datahubv1.ClaimDisabledFeedLinksForRetryRequest]) (*connect.Response[datahubv1.ClaimDisabledFeedLinksForRetryResponse], error) {
+	retryAfter := time.Duration(req.Msg.GetRetryAfterSeconds()) * time.Second
+	if retryAfter <= 0 {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("retry_after_seconds must be positive"))
+	}
+
+	links, err := h.feedLinkAvailability.ClaimDisabledForRetry(ctx, retryAfter)
+	if err != nil {
+		h.logger.ErrorContext(ctx, "ClaimDisabledFeedLinksForRetry failed", "error", err)
+		return nil, connect.NewError(connect.CodeInternal, errors.New("failed to claim disabled feed links"))
+	}
+
+	out := make([]*datahubv1.FeedLink, 0, len(links))
+	for _, l := range links {
+		out = append(out, &datahubv1.FeedLink{Id: l.ID.String(), Url: l.URL})
+	}
+	return connect.NewResponse(&datahubv1.ClaimDisabledFeedLinksForRetryResponse{FeedLinks: out}), nil
+}
+
 // ---------------------------------------------------------------------------
 // §2.O Automatic full-text fetch groundwork
 // ---------------------------------------------------------------------------

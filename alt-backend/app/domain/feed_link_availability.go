@@ -26,6 +26,9 @@ type FeedLinkAvailability struct {
 // with the caller, not with the transaction (capability catalog §4-4).
 const DefaultMaxConsecutiveFailures = 5
 
+// DisabledFeedLinkRetryInterval is how long an auto-disabled link rests between requests.
+const DisabledFeedLinkRetryInterval = 24 * time.Hour
+
 // ShouldDisable returns true if the feed has exceeded the maximum consecutive failures.
 func (a *FeedLinkAvailability) ShouldDisable(maxFailures int) bool {
 	return a.ConsecutiveFailures >= maxFailures

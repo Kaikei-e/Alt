@@ -4,6 +4,68 @@
   },
   "interactions": [
     {
+      "description": "a ClaimDisabledFeedLinksForRetry request from alt-harvester",
+      "providerStates": [
+        {
+          "name": "alt-data-hub has a disabled feed link due for a retry"
+        }
+      ],
+      "request": {
+        "body": {
+          "retryAfterSeconds": "86400"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "method": "POST",
+        "path": "/services.datahub.v1.DataHubService/ClaimDisabledFeedLinksForRetry"
+      },
+      "response": {
+        "body": {
+          "feedLinks": [
+            {
+              "id": "a1b2c3d4-1111-4111-8111-111111111111",
+              "url": "https://example.com/feed.xml"
+            }
+          ]
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "matchingRules": {
+          "body": {
+            "$.feedLinks": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type",
+                  "min": 1
+                }
+              ]
+            },
+            "$.feedLinks[*].id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+                }
+              ]
+            },
+            "$.feedLinks[*].url": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      }
+    },
+    {
       "description": "a ClaimOutboxBatch request from alt-harvester",
       "providerStates": [
         {
@@ -1127,12 +1189,12 @@
   ],
   "metadata": {
     "pact-go": {
-      "version": "2.5.1"
+      "version": "2.9.1"
     },
     "pactRust": {
-      "ffi": "0.4.28",
-      "mockserver": "1.2.16",
-      "models": "1.3.5"
+      "ffi": "0.5.12",
+      "mockserver": "2.2.6",
+      "models": "1.3.16"
     },
     "pactSpecification": {
       "version": "3.0.0"

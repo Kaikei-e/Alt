@@ -348,7 +348,7 @@ Feed URL health monitoring.
 | feed_link_id | UUID | PK, FK → feed_links(id) ON DELETE CASCADE | Feed link reference |
 | is_active | BOOLEAN | NOT NULL, DEFAULT TRUE | Active status |
 | consecutive_failures | INTEGER | NOT NULL, DEFAULT 0 | Failure count |
-| last_failure_at | TIMESTAMP | | Last failure time |
+| last_failure_at | TIMESTAMP | | Last failure time. On a disabled link, also the time of the last retry |
 | last_failure_reason | TEXT | | Failure reason |
 
 ### Legacy & Orphan Tables

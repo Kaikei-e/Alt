@@ -43,7 +43,7 @@ type FeedLinkPort interface {
 
 // FeedLinkAvailabilityPort is the poll-health state machine (catalog §2.G).
 //
-// Two methods, not three. Increment-then-decide-then-disable was a
+// Increment-then-decide-then-disable was a
 // read-modify-write the caller ran across a process boundary; RecordFailure
 // closes it in one transaction, and the interface offers no way to take it
 // apart again (catalog §4-4).
@@ -54,6 +54,8 @@ type FeedLinkAvailabilityPort interface {
 	RecordFailure(ctx context.Context, feedURL, reason string, disableAfter int) (*domain.FeedLinkAvailability, bool, error)
 	// ResetFailures clears the run and re-activates after a successful poll.
 	ResetFailures(ctx context.Context, feedURL string) error
+	// ClaimDisabledForRetry returns each disabled, subscribed link at most once per retryAfter.
+	ClaimDisabledForRetry(ctx context.Context, retryAfter time.Duration) ([]domain.FeedLink, error)
 }
 
 // FeedScope selects which slice of one user's feeds a cursor walk returns.

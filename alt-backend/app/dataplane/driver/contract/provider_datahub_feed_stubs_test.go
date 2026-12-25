@@ -150,6 +150,9 @@ func mountFeedProcedures(mux *http.ServeMux) {
 		})
 	})
 	dataHubProcedure(mux, "ResetFeedLinkFailures", jsonPost(map[string]interface{}{}))
+	dataHubProcedure(mux, "ClaimDisabledFeedLinksForRetry", jsonPost(map[string]interface{}{
+		"feedLinks": []map[string]interface{}{feedLink},
+	}))
 
 	// ---- §2.H Feeds --------------------------------------------------------
 	dataHubProcedure(mux, "RegisterFeeds", jsonPost(map[string]interface{}{

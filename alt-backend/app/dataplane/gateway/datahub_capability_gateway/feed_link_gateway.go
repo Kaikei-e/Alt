@@ -3,6 +3,7 @@ package datahub_capability_gateway
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"alt/domain"
 	"alt/shared/driver/alt_db"
@@ -143,6 +144,7 @@ func (g *FeedLinkGateway) ListForExport(ctx context.Context) ([]*domain.FeedLink
 type feedLinkAvailabilityDriver interface {
 	RecordFeedLinkFailure(ctx context.Context, feedURL, reason string, disableAfter int) (*domain.FeedLinkAvailability, bool, error)
 	ResetFeedLinkFailures(ctx context.Context, feedURL string) error
+	ClaimDisabledFeedLinksForRetry(ctx context.Context, retryAfter time.Duration) ([]domain.FeedLink, error)
 }
 
 // FeedLinkAvailabilityGateway implements
@@ -168,4 +170,12 @@ func (g *FeedLinkAvailabilityGateway) ResetFailures(ctx context.Context, feedURL
 		return fmt.Errorf("reset feed link failures for %q: %w", feedURL, err)
 	}
 	return nil
+}
+
+func (g *FeedLinkAvailabilityGateway) ClaimDisabledForRetry(ctx context.Context, retryAfter time.Duration) ([]domain.FeedLink, error) {
+	links, err := g.db.ClaimDisabledFeedLinksForRetry(ctx, retryAfter)
+	if err != nil {
+		return nil, fmt.Errorf("claim disabled feed links: %w", err)
+	}
+	return links, nil
 }

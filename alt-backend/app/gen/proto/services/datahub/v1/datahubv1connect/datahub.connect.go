@@ -291,6 +291,9 @@ const (
 	// DataHubServiceResetFeedLinkFailuresProcedure is the fully-qualified name of the DataHubService's
 	// ResetFeedLinkFailures RPC.
 	DataHubServiceResetFeedLinkFailuresProcedure = "/services.datahub.v1.DataHubService/ResetFeedLinkFailures"
+	// DataHubServiceClaimDisabledFeedLinksForRetryProcedure is the fully-qualified name of the
+	// DataHubService's ClaimDisabledFeedLinksForRetry RPC.
+	DataHubServiceClaimDisabledFeedLinksForRetryProcedure = "/services.datahub.v1.DataHubService/ClaimDisabledFeedLinksForRetry"
 	// DataHubServiceRegisterFeedsProcedure is the fully-qualified name of the DataHubService's
 	// RegisterFeeds RPC.
 	DataHubServiceRegisterFeedsProcedure = "/services.datahub.v1.DataHubService/RegisterFeeds"
@@ -788,6 +791,14 @@ type DataHubServiceClient interface {
 	// ResetFeedLinkFailures clears the failure run after a successful poll and
 	// re-activates the link.
 	ResetFeedLinkFailures(context.Context, *connect.Request[v1.ResetFeedLinkFailuresRequest]) (*connect.Response[v1.ResetFeedLinkFailuresResponse], error)
+	// ClaimDisabledFeedLinksForRetry hands out the disabled, still subscribed
+	// links that have rested for retry_after_seconds, and restarts that rest in
+	// the same statement.
+	//
+	// The rest restarts before the caller makes its request, so a caller that
+	// crashes, or fails to report the result, still cannot ask a publisher more
+	// often than the interval allows.
+	ClaimDisabledFeedLinksForRetry(context.Context, *connect.Request[v1.ClaimDisabledFeedLinksForRetryRequest]) (*connect.Response[v1.ClaimDisabledFeedLinksForRetryResponse], error)
 	// RegisterFeeds upserts a batch of collected RSS items in one transaction.
 	//
 	// The transaction is the capability: a poll that half-registers a feed's
@@ -1557,6 +1568,12 @@ func NewDataHubServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(dataHubServiceMethods.ByName("ResetFeedLinkFailures")),
 			connect.WithClientOptions(opts...),
 		),
+		claimDisabledFeedLinksForRetry: connect.NewClient[v1.ClaimDisabledFeedLinksForRetryRequest, v1.ClaimDisabledFeedLinksForRetryResponse](
+			httpClient,
+			baseURL+DataHubServiceClaimDisabledFeedLinksForRetryProcedure,
+			connect.WithSchema(dataHubServiceMethods.ByName("ClaimDisabledFeedLinksForRetry")),
+			connect.WithClientOptions(opts...),
+		),
 		registerFeeds: connect.NewClient[v1.RegisterFeedsRequest, v1.RegisterFeedsResponse](
 			httpClient,
 			baseURL+DataHubServiceRegisterFeedsProcedure,
@@ -1993,6 +2010,7 @@ type dataHubServiceClient struct {
 	listFeedLinksForExport            *connect.Client[v1.ListFeedLinksForExportRequest, v1.ListFeedLinksForExportResponse]
 	recordFeedLinkFailure             *connect.Client[v1.RecordFeedLinkFailureRequest, v1.RecordFeedLinkFailureResponse]
 	resetFeedLinkFailures             *connect.Client[v1.ResetFeedLinkFailuresRequest, v1.ResetFeedLinkFailuresResponse]
+	claimDisabledFeedLinksForRetry    *connect.Client[v1.ClaimDisabledFeedLinksForRetryRequest, v1.ClaimDisabledFeedLinksForRetryResponse]
 	registerFeeds                     *connect.Client[v1.RegisterFeedsRequest, v1.RegisterFeedsResponse]
 	listFeedsCursor                   *connect.Client[v1.ListFeedsCursorRequest, v1.ListFeedsCursorResponse]
 	listFeedsPage                     *connect.Client[v1.ListFeedsPageRequest, v1.ListFeedsPageResponse]
@@ -2442,6 +2460,12 @@ func (c *dataHubServiceClient) RecordFeedLinkFailure(ctx context.Context, req *c
 // ResetFeedLinkFailures calls services.datahub.v1.DataHubService.ResetFeedLinkFailures.
 func (c *dataHubServiceClient) ResetFeedLinkFailures(ctx context.Context, req *connect.Request[v1.ResetFeedLinkFailuresRequest]) (*connect.Response[v1.ResetFeedLinkFailuresResponse], error) {
 	return c.resetFeedLinkFailures.CallUnary(ctx, req)
+}
+
+// ClaimDisabledFeedLinksForRetry calls
+// services.datahub.v1.DataHubService.ClaimDisabledFeedLinksForRetry.
+func (c *dataHubServiceClient) ClaimDisabledFeedLinksForRetry(ctx context.Context, req *connect.Request[v1.ClaimDisabledFeedLinksForRetryRequest]) (*connect.Response[v1.ClaimDisabledFeedLinksForRetryResponse], error) {
+	return c.claimDisabledFeedLinksForRetry.CallUnary(ctx, req)
 }
 
 // RegisterFeeds calls services.datahub.v1.DataHubService.RegisterFeeds.
@@ -3064,6 +3088,14 @@ type DataHubServiceHandler interface {
 	// ResetFeedLinkFailures clears the failure run after a successful poll and
 	// re-activates the link.
 	ResetFeedLinkFailures(context.Context, *connect.Request[v1.ResetFeedLinkFailuresRequest]) (*connect.Response[v1.ResetFeedLinkFailuresResponse], error)
+	// ClaimDisabledFeedLinksForRetry hands out the disabled, still subscribed
+	// links that have rested for retry_after_seconds, and restarts that rest in
+	// the same statement.
+	//
+	// The rest restarts before the caller makes its request, so a caller that
+	// crashes, or fails to report the result, still cannot ask a publisher more
+	// often than the interval allows.
+	ClaimDisabledFeedLinksForRetry(context.Context, *connect.Request[v1.ClaimDisabledFeedLinksForRetryRequest]) (*connect.Response[v1.ClaimDisabledFeedLinksForRetryResponse], error)
 	// RegisterFeeds upserts a batch of collected RSS items in one transaction.
 	//
 	// The transaction is the capability: a poll that half-registers a feed's
@@ -3829,6 +3861,12 @@ func NewDataHubServiceHandler(svc DataHubServiceHandler, opts ...connect.Handler
 		connect.WithSchema(dataHubServiceMethods.ByName("ResetFeedLinkFailures")),
 		connect.WithHandlerOptions(opts...),
 	)
+	dataHubServiceClaimDisabledFeedLinksForRetryHandler := connect.NewUnaryHandler(
+		DataHubServiceClaimDisabledFeedLinksForRetryProcedure,
+		svc.ClaimDisabledFeedLinksForRetry,
+		connect.WithSchema(dataHubServiceMethods.ByName("ClaimDisabledFeedLinksForRetry")),
+		connect.WithHandlerOptions(opts...),
+	)
 	dataHubServiceRegisterFeedsHandler := connect.NewUnaryHandler(
 		DataHubServiceRegisterFeedsProcedure,
 		svc.RegisterFeeds,
@@ -4339,6 +4377,8 @@ func NewDataHubServiceHandler(svc DataHubServiceHandler, opts ...connect.Handler
 			dataHubServiceRecordFeedLinkFailureHandler.ServeHTTP(w, r)
 		case DataHubServiceResetFeedLinkFailuresProcedure:
 			dataHubServiceResetFeedLinkFailuresHandler.ServeHTTP(w, r)
+		case DataHubServiceClaimDisabledFeedLinksForRetryProcedure:
+			dataHubServiceClaimDisabledFeedLinksForRetryHandler.ServeHTTP(w, r)
 		case DataHubServiceRegisterFeedsProcedure:
 			dataHubServiceRegisterFeedsHandler.ServeHTTP(w, r)
 		case DataHubServiceListFeedsCursorProcedure:
@@ -4772,6 +4812,10 @@ func (UnimplementedDataHubServiceHandler) RecordFeedLinkFailure(context.Context,
 
 func (UnimplementedDataHubServiceHandler) ResetFeedLinkFailures(context.Context, *connect.Request[v1.ResetFeedLinkFailuresRequest]) (*connect.Response[v1.ResetFeedLinkFailuresResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("services.datahub.v1.DataHubService.ResetFeedLinkFailures is not implemented"))
+}
+
+func (UnimplementedDataHubServiceHandler) ClaimDisabledFeedLinksForRetry(context.Context, *connect.Request[v1.ClaimDisabledFeedLinksForRetryRequest]) (*connect.Response[v1.ClaimDisabledFeedLinksForRetryResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("services.datahub.v1.DataHubService.ClaimDisabledFeedLinksForRetry is not implemented"))
 }
 
 func (UnimplementedDataHubServiceHandler) RegisterFeeds(context.Context, *connect.Request[v1.RegisterFeedsRequest]) (*connect.Response[v1.RegisterFeedsResponse], error) {

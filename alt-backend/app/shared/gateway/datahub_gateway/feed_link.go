@@ -3,6 +3,7 @@ package datahub_gateway
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"alt/domain"
 	datahubv1 "alt/gen/proto/services/datahub/v1"
@@ -34,6 +35,7 @@ type feedLinkDataHubClient interface {
 	ListFeedLinksForExport(context.Context, *connect.Request[datahubv1.ListFeedLinksForExportRequest]) (*connect.Response[datahubv1.ListFeedLinksForExportResponse], error)
 	RecordFeedLinkFailure(context.Context, *connect.Request[datahubv1.RecordFeedLinkFailureRequest]) (*connect.Response[datahubv1.RecordFeedLinkFailureResponse], error)
 	ResetFeedLinkFailures(context.Context, *connect.Request[datahubv1.ResetFeedLinkFailuresRequest]) (*connect.Response[datahubv1.ResetFeedLinkFailuresResponse], error)
+	ClaimDisabledFeedLinksForRetry(context.Context, *connect.Request[datahubv1.ClaimDisabledFeedLinksForRetryRequest]) (*connect.Response[datahubv1.ClaimDisabledFeedLinksForRetryResponse], error)
 }
 
 type FeedLinkGateway struct {
@@ -194,15 +196,7 @@ func (g *FeedLinkGateway) FetchRSSFeedURLs(ctx context.Context) ([]domain.FeedLi
 		return nil, fmt.Errorf("list rss feed urls: %w", err)
 	}
 
-	links := make([]domain.FeedLink, 0, len(resp.Msg.GetFeedLinks()))
-	for _, l := range resp.Msg.GetFeedLinks() {
-		link, convErr := feedLinkFromProto(l)
-		if convErr != nil {
-			return nil, convErr
-		}
-		links = append(links, *link)
-	}
-	return links, nil
+	return feedLinksFromProto(resp.Msg.GetFeedLinks())
 }
 
 func (g *FeedLinkGateway) FetchFeedLinksForExport(ctx context.Context) ([]*domain.FeedLinkForExport, error) {
@@ -225,7 +219,7 @@ func (g *FeedLinkGateway) FetchFeedLinksForExport(ctx context.Context) ([]*domai
 // FeedLinkAvailabilityGateway is the collector's poll-health state machine
 // (catalog §2.G).
 //
-// Two methods where the driver had three. IncrementFeedLinkFailures and
+// IncrementFeedLinkFailures and
 // DisableFeedLink are not exposed separately because the caller used them as a
 // read-modify-write — increment, inspect the count, disable — and the whole
 // point of RecordFeedLinkFailure is that the inspection happens inside the
@@ -280,6 +274,29 @@ func (g *FeedLinkAvailabilityGateway) ResetFeedLinkFailures(ctx context.Context,
 		return fmt.Errorf("reset feed link failures for %q: %w", feedURL, err)
 	}
 	return nil
+}
+
+// ClaimDisabledFeedLinksForRetry returns the auto-disabled links the caller may request once now.
+func (g *FeedLinkAvailabilityGateway) ClaimDisabledFeedLinksForRetry(ctx context.Context, retryAfter time.Duration) ([]domain.FeedLink, error) {
+	resp, err := g.client.ClaimDisabledFeedLinksForRetry(ctx, connect.NewRequest(&datahubv1.ClaimDisabledFeedLinksForRetryRequest{
+		RetryAfterSeconds: int64(retryAfter / time.Second),
+	}))
+	if err != nil {
+		return nil, fmt.Errorf("claim disabled feed links for retry: %w", err)
+	}
+	return feedLinksFromProto(resp.Msg.GetFeedLinks())
+}
+
+func feedLinksFromProto(in []*datahubv1.FeedLink) ([]domain.FeedLink, error) {
+	links := make([]domain.FeedLink, 0, len(in))
+	for _, l := range in {
+		link, err := feedLinkFromProto(l)
+		if err != nil {
+			return nil, err
+		}
+		links = append(links, *link)
+	}
+	return links, nil
 }
 
 func feedLinkFromProto(l *datahubv1.FeedLink) (*domain.FeedLink, error) {

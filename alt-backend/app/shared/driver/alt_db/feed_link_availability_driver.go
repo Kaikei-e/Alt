@@ -43,6 +43,23 @@ const disableFeedLinkQuery = `
 		UPDATE feed_link_availability SET is_active = false
 		WHERE feed_link_id IN (SELECT id FROM feed_links WHERE url = $1)`
 
+// The claim stamps last_failure_at before the request, so the interval holds even if no result is recorded.
+const claimDisabledFeedLinksForRetryQuery = `
+		WITH claimed AS (
+			UPDATE feed_link_availability fla SET last_failure_at = NOW()
+			WHERE fla.is_active = false
+			AND (fla.last_failure_at IS NULL
+				OR fla.last_failure_at <= NOW() - make_interval(secs => $1::double precision))
+			AND EXISTS (
+				SELECT 1 FROM user_feed_subscriptions ufs
+				WHERE ufs.feed_link_id = fla.feed_link_id
+			)
+			RETURNING fla.feed_link_id
+		)
+		SELECT DISTINCT ON (fl.url) fl.id, fl.url
+		FROM claimed JOIN feed_links fl ON fl.id = claimed.feed_link_id
+		ORDER BY fl.url, fl.id`
+
 // IncrementFeedLinkFailures increments failure count and returns the updated domain object.
 // It uses UPSERT to handle feeds that don't have an availability record yet.
 //
@@ -152,6 +169,23 @@ func (r *FeedRepository) ResetFeedLinkFailures(ctx context.Context, feedURL stri
 		return fmt.Errorf("reset feed link failures: %w", err)
 	}
 	return nil
+}
+
+// ClaimDisabledFeedLinksForRetry hands out each disabled, subscribed URL at most once per retryAfter.
+func (r *FeedRepository) ClaimDisabledFeedLinksForRetry(ctx context.Context, retryAfter time.Duration) ([]domain.FeedLink, error) {
+	rows, err := r.pool.Query(ctx, claimDisabledFeedLinksForRetryQuery, retryAfter.Seconds())
+	if err != nil {
+		return nil, fmt.Errorf("claim disabled feed links for retry: %w", err)
+	}
+	links, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.FeedLink, error) {
+		var link domain.FeedLink
+		err := row.Scan(&link.ID, &link.URL)
+		return link, err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("claim disabled feed links for retry: %w", err)
+	}
+	return links, nil
 }
 
 // DisableFeedLink marks a feed as inactive.
