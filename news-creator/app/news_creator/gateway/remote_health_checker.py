@@ -75,7 +75,10 @@ class RemoteHealthChecker:
     def acquire_idle_target(
         self, fits: Callable[[RemoteTarget], bool]
     ) -> RemoteTarget | None:
-        """Reserve the longest-idle healthy target where `fits(target)` is True."""
+        """Reserve the longest-idle healthy target where `fits(target)` is True.
+
+        A target whose last dispatch failed is tried only when no other target is free.
+        """
         now = time.monotonic()
         idle_fitting = [
             target
@@ -94,6 +97,7 @@ class RemoteHealthChecker:
         chosen = min(
             idle_fitting,
             key=lambda target: (
+                self._states[target]["dispatch_failures"] > 0,
                 self._states[target]["last_completed"] is not None,
                 self._states[target]["last_completed"] or 0.0,
                 self._targets.index(target),
@@ -120,12 +124,19 @@ class RemoteHealthChecker:
             return
         self.release_target(target)
         state["last_completed"] = time.monotonic()
+        if state["dispatch_failures"] > 0:
+            logger.info(
+                "Remote target %s (%s) recovered after %d failed dispatches",
+                target.base_url,
+                target.model,
+                state["dispatch_failures"],
+            )
         state["dispatch_failures"] = 0
         state["probe_failures"] = 0
         state["consecutive_failures"] = 0
         state["cooldown_until"] = 0.0
 
-    def mark_failure(self, target: RemoteTarget) -> None:
+    def mark_failure(self, target: RemoteTarget, *, reason: str = "error") -> None:
         """Immediately mark a target unhealthy after a dispatch failure."""
         state = self._states.get(target)
         if state is None:
@@ -141,7 +152,20 @@ class RemoteHealthChecker:
             self._max_cooldown_seconds,
         )
         state["cooldown_until"] = now + float(backoff)
-        dispatch_metrics.record_cooldown(remote_url=target.base_url, reason="error")
+        dispatch_metrics.record_cooldown(remote_url=target.base_url, reason=reason)
+        logger.warning(
+            "Remote target %s (%s) excluded for %ds (reason=%s, failed dispatches=%d)",
+            target.base_url,
+            target.model,
+            backoff,
+            reason,
+            state["dispatch_failures"],
+            extra={
+                "remote_url": target.base_url,
+                "model": target.model,
+                "reason": reason,
+            },
+        )
 
     def status(self) -> list[dict[str, Any]]:
         """Return state of all targets for health and queue status endpoints."""
@@ -154,7 +178,7 @@ class RemoteHealthChecker:
                     "base_url": target.base_url,
                     "model": target.model,
                     "num_ctx": target.num_ctx,
-                    "healthy": state["healthy"],
+                    "healthy": state["healthy"] and state["dispatch_failures"] == 0,
                     "busy": state["busy"],
                     "last_checked": (
                         0.0 if state["last_checked"] is None else state["last_checked"]
@@ -306,9 +330,16 @@ class RemoteHealthChecker:
                 state["healthy"] = True
                 state["last_healthy"] = now
                 state["probe_failures"] = 0
-                state["consecutive_failures"] = 0
+                state["consecutive_failures"] = state["dispatch_failures"]
                 state["logged_unhealthy"] = False
-                if had_failures:
+                # A router can list a dead upstream from its last-known models.
+                if state["dispatch_failures"] > 0:
+                    logger.debug(
+                        "Remote target %s (%s) is listed; it recovers by answering a dispatch",
+                        base_url,
+                        target.model,
+                    )
+                elif had_failures:
                     logger.info(
                         "Remote target %s (%s) recovered and is healthy",
                         base_url,
