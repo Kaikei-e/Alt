@@ -198,7 +198,7 @@ payload が際限なく肥大化して蓄積したこと。恒久対策として
 | `CONSUMER_STREAM_KEY` | `alt:events:articles` | Redis Stream キー |
 | `CONSUMER_BATCH_SIZE` | 10 | メッセージ読み取りバッチサイズ |
 | `CONSUMER_DLQ_STREAM` | `alt:events:articles:dlq` | 配信上限超過メッセージの送り先ストリーム |
-| `CONSUMER_MAX_DELIVERIES` | 5 | この回数を超えて再配信されたメッセージを DLQ へ送る (0 で DLQ 無効) |
+| `CONSUMER_MAX_DELIVERIES` | 4320 (60 秒 × 4,320 回 = 72 時間) | この回数を超えて再配信されたメッセージを DLQ へ送る (0 で DLQ 無効)。壊れたメッセージは 5 回で送る ([[001132]]) |
 | `CONSUMER_REAPER_INTERVAL` | 60s | XAUTOCLAIM による PEL 回収ループの実行間隔 |
 | `CONSUMER_DLQ_MAX_LEN` | 10000 | DLQ ストリームの `XADD MAXLEN ~` 上限 |
 
@@ -213,6 +213,8 @@ Redis Streams コンシューマーの契約 (`consumer/redis_consumer.go`, `con
   `XADD` (`dlq_reason`, `dlq_delivery_count` 等を付与) してから元ストリームを `XACK` する。DLQ への
   書き込みと ACK は独立して再試行され、DLQ 書き込み済みだが ACK が失敗したメッセージは
   重複コピーせず ACK だけを再試行する
+- ハンドラが `ErrMalformedEvent` を返したメッセージ (payload が読めない、`article_id` が空) だけを
+  壊れたメッセージとして 5 回で DLQ へ送る。それ以外の失敗は下流の停止とみなし、上限まで試し続ける
 
 ### OpenTelemetry
 

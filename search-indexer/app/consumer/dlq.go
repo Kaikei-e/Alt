@@ -2,6 +2,7 @@ package consumer
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -56,6 +57,13 @@ func shouldSendToDLQ(deliveryCount, maxDeliveries int64) bool {
 		return false
 	}
 	return deliveryCount > maxDeliveries
+}
+
+// deadLetterIfMalformed spares an event no retry can fix the full outage budget.
+func (c *Consumer) deadLetterIfMalformed(ctx context.Context, message redis.XMessage, deliveries int64, err error) {
+	if errors.Is(err, ErrMalformedEvent) && shouldSendToDLQ(deliveries, min(maxMalformedDeliveries, c.config.MaxDeliveries)) {
+		c.sendToDLQ(ctx, message, deliveries)
+	}
 }
 
 // sendToDLQ forwards a poison message's payload plus failure context to the

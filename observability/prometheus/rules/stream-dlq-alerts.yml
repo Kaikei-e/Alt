@@ -10,11 +10,16 @@
 # Metric source:
 #   - mqhub_dlq_stream_length{stream} exported by mq-hub on :9500/metrics
 #     (scraped every 15s by job="mq-hub" in observability/prometheus/prometheus.yml).
+#   - mqhub_consumer_group_pending{stream,group}, from the same endpoint: events
+#     handed to a consumer group that it has not acknowledged yet. While a
+#     downstream is failing, pre-processor and search-indexer keep their events
+#     here for 72h before dead-lettering them.
 #   - Seeded at mq-hub startup and refreshed on STREAM_TRIM_INTERVAL_SECONDS
-#     using XINFO STREAM under the existing streams_producer Redis ACL.
+#     using XINFO STREAM / XINFO GROUPS under the existing streams_producer
+#     Redis ACL.
 #
 # Routing convention:
-#   - All three rules use severity: warning, routing via Alertmanager
+#   - All rules use severity: warning, routing via Alertmanager
 #     (severity=~"warning|ticket") to pushover-ticket (Normal priority 0).
 
 groups:
@@ -69,5 +74,20 @@ groups:
           description: |
             up{job="mq-hub"} is 1, but mqhub_dlq_stream_length{stream="{{ $labels.stream }}"} has been absent for 15m.
             This gauge is seeded at mq-hub startup, so absence means DLQ visibility is broken and DLQ alerts cannot fire.
+            Runbook: docs/runbooks/stream-dlq-triage.md
+          runbook_url: "docs/runbooks/stream-dlq-triage.md"
+
+      - alert: StreamConsumerGroupStuck
+        expr: mqhub_consumer_group_pending{job="mq-hub"} > 0
+        for: 1h
+        labels:
+          severity: warning
+          service: mq-hub
+          stack: mq
+        annotations:
+          summary: "{{ $labels.group }} has left {{ $value | printf \"%.0f\" }} event(s) on {{ $labels.stream }} unprocessed for an hour"
+          description: |
+            mqhub_consumer_group_pending{stream="{{ $labels.stream }}",group="{{ $labels.group }}"} has not returned to 0 for 1h (current: {{ $value | printf "%.0f" }}).
+            The service behind the group keeps failing on these events, usually because something it calls is down. They are retried for 72h and then move to the DLQ.
             Runbook: docs/runbooks/stream-dlq-triage.md
           runbook_url: "docs/runbooks/stream-dlq-triage.md"

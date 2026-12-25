@@ -3,6 +3,7 @@ package consumer
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"sync"
 	"time"
@@ -134,7 +135,10 @@ func (h *IndexEventHandler) handleArticleCreated(ctx context.Context, event Even
 			"event_id", event.EventID,
 			"error", err,
 		)
-		return err
+		return fmt.Errorf("%w: %w", ErrMalformedEvent, err)
+	}
+	if payload.ArticleID == "" {
+		return fmt.Errorf("%w: %s names no article", ErrMalformedEvent, event.EventType)
 	}
 
 	// Buffer the article ID for batch lookup via API. The event carries no

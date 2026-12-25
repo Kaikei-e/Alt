@@ -214,7 +214,7 @@ The Redis Streams consumer enables event-driven article processing, listening fo
 | Block timeout | 5s |
 | Claim idle time | 30s |
 | DLQ stream | `alt:events:articles:dlq` (`CONSUMER_DLQ_STREAM`) |
-| Max deliveries before DLQ | 5 (`CONSUMER_MAX_DELIVERIES`) |
+| Max deliveries before DLQ | 8640, i.e. 72h of retries (`CONSUMER_MAX_DELIVERIES`); 5 for malformed events |
 | Enabled | `false` in code (opt-in via `CONSUMER_ENABLED`); compose sets `CONSUMER_ENABLED=true`, so the consumer is on as shipped |
 
 **Event types:**
@@ -229,6 +229,7 @@ The Redis Streams consumer enables event-driven article processing, listening fo
 - Uses `XREADGROUP` with consumer groups for at-least-once delivery
 - Failed messages remain pending and are reclaimed by the same consumer's auto-claim loop after `ClaimIdleTime`
 - A message whose delivery count exceeds `CONSUMER_MAX_DELIVERIES` is routed to the DLQ stream instead of being retried forever (`consumer/dlq.go`)
+- An event the handler reports as `ErrMalformedEvent` (unreadable payload, empty `article_id`, invalid `origin`) moves to the DLQ after 5 deliveries. Any other failure counts as a downstream outage and keeps the event pending for the full 72h ([[001132]])
 - Successfully processed messages are acknowledged with `XACK`
 - Unknown event types are silently ignored (logged at debug level)
 
@@ -346,7 +347,7 @@ Short articles trigger a Japanese placeholder summary inside `ArticleSummarizerS
 | `CONSUMER_GROUP` | Consumer group name for Redis Streams | `pre-processor-group` |
 | `CONSUMER_NAME` | Consumer instance name within the group | `pre-processor-1` |
 | `CONSUMER_ENABLED` | Enable Redis Streams consumer | `false` |
-| `CONSUMER_DLQ_STREAM`, `CONSUMER_MAX_DELIVERIES` | Stream key and delivery-count threshold for poison-message routing | `alt:events:articles:dlq`, `5`. |
+| `CONSUMER_DLQ_STREAM`, `CONSUMER_MAX_DELIVERIES` | Stream key and delivery-count threshold for poison-message routing | `alt:events:articles:dlq`, `8640`. |
 | `RETRY_*`, `RATE_LIMIT_*` | Exponential retry/backoff and domain pacing | Defaults in `config/types.go` (`MaxAttempts=3`, `Backoff=2.0`, `DefaultInterval=5s`, `BurstSize=1`). |
 | `METRICS_*` | Metrics exporter defaults (enabled, port `9201`, base path `/metrics`, Prometheus exposition at `/metrics/prometheus`, update interval `10s`). Startup fails if this collector cannot be built — it is the only scrape target for the notification-relay gauges. | `true`, `9201`, `/metrics`. |
 

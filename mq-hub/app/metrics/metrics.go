@@ -67,6 +67,16 @@ var (
 		},
 		[]string{"stream"},
 	)
+
+	// ConsumerGroupPending tracks how many delivered events a group has not acknowledged.
+	ConsumerGroupPending = promauto.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Namespace: "mqhub",
+			Name:      "consumer_group_pending",
+			Help:      "Events delivered to a consumer group and not yet acknowledged",
+		},
+		[]string{"stream", "group"},
+	)
 )
 
 // RecordPublish records a publish operation.
@@ -100,4 +110,9 @@ func SetRedisDisconnected() {
 // SetDLQStreamLength sets the current entry count for a dead-letter stream.
 func SetDLQStreamLength(stream string, length int64) {
 	DLQStreamLength.WithLabelValues(stream).Set(float64(length))
+}
+
+// SetConsumerGroupPending sets how many events a group has yet to acknowledge.
+func SetConsumerGroupPending(stream, group string, pending int64) {
+	ConsumerGroupPending.WithLabelValues(stream, group).Set(float64(pending))
 }

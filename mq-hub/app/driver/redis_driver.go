@@ -267,12 +267,15 @@ func (d *RedisDriver) CreateConsumerGroup(ctx context.Context, stream string, gr
 	return nil
 }
 
-// GetStreamInfo returns information about a stream.
+// GetStreamInfo returns information about a stream, treating an uncreated one as empty.
 func (d *RedisDriver) GetStreamInfo(ctx context.Context, stream string) (*StreamInfo, error) {
 	if err := validateStreamKey(stream); err != nil {
 		return nil, err
 	}
 	info, err := d.client.XInfoStream(ctx, stream).Result()
+	if isNoSuchKeyErr(err) {
+		return new(StreamInfo), nil
+	}
 	if err != nil {
 		return nil, fmt.Errorf("xinfo stream %s: %w", stream, err)
 	}

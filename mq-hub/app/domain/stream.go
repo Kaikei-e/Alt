@@ -62,6 +62,14 @@ func AllStreamKeys() []StreamKey {
 	}
 }
 
+// LiveStreamKeys returns the streams that consumer groups read, in a stable order.
+func LiveStreamKeys() []StreamKey {
+	return []StreamKey{
+		StreamKeyArticles,
+		StreamKeyTags,
+	}
+}
+
 // DLQStreamKeys returns every canonical dead-letter stream key in a stable order.
 func DLQStreamKeys() []StreamKey {
 	return []StreamKey{

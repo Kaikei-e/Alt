@@ -32,9 +32,12 @@ type Event struct {
 	Metadata map[string]string
 }
 
+// ErrMalformedEvent marks an event no retry can fix; any other handler error counts as a downstream outage.
+var ErrMalformedEvent = errors.New("malformed event")
+
 // EventHandler processes events from the stream.
 type EventHandler interface {
-	// HandleEvent processes a single event.
+	// HandleEvent processes a single event, wrapping ErrMalformedEvent when the event itself is at fault.
 	HandleEvent(ctx context.Context, event Event) error
 }
 
@@ -297,7 +300,7 @@ func (c *Consumer) readAndProcess(ctx context.Context) error {
 	}
 
 	for _, stream := range streams {
-		c.processMessages(ctx, stream.Messages)
+		c.processMessages(ctx, stream.Messages, nil)
 	}
 
 	return nil
@@ -311,7 +314,7 @@ func (c *Consumer) readAndProcess(ctx context.Context) error {
 // Acknowledger once flush() confirms the write succeeded, and leaves the
 // message un-ACKed on flush failure so the reclaim loop retries it -- see
 // .claude/rules/event-stream-consumer.md ("ACK after durable write").
-func (c *Consumer) processMessages(ctx context.Context, messages []redis.XMessage) {
+func (c *Consumer) processMessages(ctx context.Context, messages []redis.XMessage, deliveries map[string]int64) {
 	for _, message := range messages {
 		event := c.parseEvent(message)
 
@@ -322,6 +325,7 @@ func (c *Consumer) processMessages(ctx context.Context, messages []redis.XMessag
 				"error", err,
 			)
 			// Don't ACK failed messages; they'll be retried by the reclaim loop.
+			c.deadLetterIfMalformed(ctx, message, deliveries[message.ID], err)
 		}
 	}
 }
@@ -416,7 +420,7 @@ func (c *Consumer) routeReclaimedMessages(ctx context.Context, messages []redis.
 		retryable = append(retryable, message)
 	}
 
-	c.processMessages(ctx, retryable)
+	c.processMessages(ctx, retryable, retryCounts)
 }
 
 // deliveryCounts looks up the current delivery counter for each given

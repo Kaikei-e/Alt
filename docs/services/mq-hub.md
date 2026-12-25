@@ -237,6 +237,8 @@ curl http://localhost:9500/health
   - `mqhub_batch_size` (histogram): バッチサイズ分布 (labels: stream)
   - `mqhub_errors_total` (counter): エラー合計 (labels: operation, error_type)
   - `mqhub_redis_connection_status` (gauge): Redis 接続状態 (1=接続, 0=切断)
+  - `mqhub_dlq_stream_length` (gauge): DLQ の件数 (labels: stream)
+  - `mqhub_consumer_group_pending` (gauge): consumer group が受け取ってまだ ACK していない件数 (labels: stream, group)
 - **SLI 監視**: 各ストリームの queue depth / backlog (`XLEN` および consumer group lag) を Prometheus/Grafana で監視し、遅延や滞留を早期検知する
 
 ## Known failure patterns
