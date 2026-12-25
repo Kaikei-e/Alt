@@ -30,6 +30,7 @@ MIN_DEDUP_THRESHOLD = 0.82
 HIGH_SIMILARITY_MIN = 0.9
 LOW_SIMILARITY_MAX = 0.1
 LAMBDA_TOLERANCE = 0.01
+MAX_STACK_TRACE_CHECK_SECONDS = 0.1
 
 
 class FakeEmbedder:
@@ -579,7 +580,7 @@ def test_stack_trace_patterns_finish_quickly_on_repeated_except_text() -> None:
     elapsed = time.perf_counter() - start
 
     assert result is True
-    assert elapsed < 0.1
+    assert elapsed < MAX_STACK_TRACE_CHECK_SECONDS
 
 
 PYTHON_TRACE = """Traceback (most recent call last):
