@@ -15,6 +15,7 @@ chmod 0755 "$TMP/bin/redis-server"
 printf 'producer_secret\n' > "$TMP/producer"
 printf 'consumer_secret\n' > "$TMP/consumer"
 printf 'limiter_secret\n' > "$TMP/limiter"
+printf 'cache_secret\n' > "$TMP/cache"
 printf 'producer_secret\n' > "$TMP/same"
 printf 'reset_secret\n' > "$TMP/reset"
 
@@ -117,6 +118,61 @@ for same in producer consumer limiter; do
     check "reset secret equal to the $same secret fails" '! (RESET_FILE="$TMP/$same"; run_streams)'
 done
 RESET_USER=disabled
+
+# --- cache role -------------------------------------------------------------
+run_cache() {
+    rm -f "$TMP/users.acl"
+    (
+        PATH="$TMP/bin:$PATH" \
+        REDIS_ACL_FILE="$TMP/users.acl" \
+        REDIS_CACHE_PASSWORD_FILE="${1:-$TMP/cache}" \
+        sh "$ENTRYPOINT" cache >"$TMP/out" 2>"$TMP/err"
+    )
+}
+
+check "cache role boots with cache secret" 'run_cache'
+cache_user=$(grep "^user cache " "$TMP/users.acl")
+
+check "cache role turns default user off" 'grep -q "^user default off -@all$" "$TMP/users.acl"'
+check "cache role emits no streams users" '! grep -q "^user streams_" "$TMP/users.acl"'
+check "cache user present" '[ -n "$cache_user" ]'
+check "cache secret is hashed, not written" '! grep -q cache_secret "$TMP/users.acl"'
+for c in '+hello' '+client|setinfo' '+client|setname' '+ping' '+get' '+set' '+del'; do
+    check "cache grants $c" 'echo "$cache_user" | grep -qF -- "$c"'
+done
+check "cache is key-restricted" 'echo "$cache_user" | grep -q "resetkeys "'
+check "cache grants translate:v1:* keys" 'echo "$cache_user" | grep -qF -- "~translate:v1:*"'
+
+cache_patterns=$(printf '%s\n' "$cache_user" | tr ' ' '\n' | sed -n 's/^~//p')
+matches_cache_acl() {
+    sample=$1
+    for pat in $cache_patterns; do
+        # shellcheck disable=SC2254
+        case "$sample" in
+            $pat) return 0 ;;
+        esac
+    done
+    return 1
+}
+
+REPO_ROOT=$(cd "$HERE/../.." && pwd)
+USECASE_DIR="$REPO_ROOT/news-creator/app/news_creator/usecase"
+cache_prefixes=$(
+    for f in "$USECASE_DIR"/*.py; do
+        grep -q 'self\.cache\.' "$f" || continue
+        sed -n 's/^_CACHE_KEY_PREFIX = "\([^"]*\)"$/\1:/p' "$f"
+        sed -n 's/^[[:space:]]*return f"\([a-z0-9_:-]*:\){.*/\1/p' "$f"
+    done | sort -u
+)
+# Known gap tracked in ADR-001139 and intentionally left out of this minimal fix.
+KNOWN_UNGRANTED_PREFIXES="theme_page:v1:"
+for prefix in $cache_prefixes; do
+    if echo " $KNOWN_UNGRANTED_PREFIXES " | grep -qF -- " $prefix "; then
+        check "known ungranted prefix $prefix is still absent from cache ACL" '! matches_cache_acl "${prefix}sample"'
+        continue
+    fi
+    check "cache ACL matches news-creator prefix $prefix" 'matches_cache_acl "${prefix}sample"'
+done
 
 if [ "$fails" -ne 0 ]; then
     echo "$fails check(s) failed" >&2

@@ -11,6 +11,8 @@ Covers:
 - Secrets Declaration & altctl Discovery Alignment
 """
 
+import ast
+import fnmatch
 import hashlib
 import json
 import os
@@ -866,12 +868,89 @@ class TestGroup1Security(unittest.TestCase):
         assert "user default off -@all" in acl_cache, acl_cache
         cache_hash = hashlib.sha256(b"cache_secret_pass").hexdigest()
         assert (
-            f"user cache on #{cache_hash} resetkeys ~recap_card:* ~recap:summary:* -@all +hello +client|setinfo +client|setname +ping +get +set +del"
+            f"user cache on #{cache_hash} resetkeys ~recap_card:* ~recap:summary:* ~translate:v1:* -@all +hello +client|setinfo +client|setname +ping +get +set +del"
             in acl_cache
         ), acl_cache
         assert "cache_secret_pass" not in acl_cache, acl_cache
         assert "user streams" not in acl_cache, acl_cache
         return cmd_streams
+
+    def test_b05_cache_acl_covers_news_creator_prefixes(self) -> None:
+        """Every news-creator cache key prefix must match a ~pattern on the cache ACL."""
+        entrypoint_path = REPO_ROOT / "docker" / "redis" / "entrypoint.sh"
+        usecase_dir = REPO_ROOT / "news-creator" / "app" / "news_creator" / "usecase"
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            cache_pass = tmp / "cache_pass"
+            cache_pass.write_text("cache_secret_pass\n", encoding="utf-8")
+            fake_redis = tmp / "redis-server"
+            fake_redis.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            fake_redis.chmod(0o755)
+            acl_path = tmp / "users.acl"
+            env = {
+                "PATH": f"{tmp}:" + os.environ.get("PATH", ""),
+                "REDIS_CACHE_PASSWORD_FILE": str(cache_pass),
+                "REDIS_ACL_FILE": str(acl_path),
+            }
+            subprocess.run(  # noqa: S603 - fixed argv built in this test
+                ["/bin/sh", str(entrypoint_path), "cache"],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            cache_line = next(
+                line
+                for line in acl_path.read_text(encoding="utf-8").splitlines()
+                if line.startswith("user cache ")
+            )
+
+        patterns = [tok[1:] for tok in cache_line.split() if tok.startswith("~")]
+        discovered: set[str] = set()
+        for path in sorted(usecase_dir.glob("*.py")):
+            source = path.read_text(encoding="utf-8")
+            if "self.cache." not in source:
+                continue
+            tree = ast.parse(source, filename=str(path))
+            for node in ast.walk(tree):
+                if (
+                    isinstance(node, ast.Assign)
+                    and any(
+                        isinstance(t, ast.Name) and t.id == "_CACHE_KEY_PREFIX"
+                        for t in node.targets
+                    )
+                    and isinstance(node.value, ast.Constant)
+                    and isinstance(node.value.value, str)
+                ):
+                    discovered.add(f"{node.value.value}:")
+                if isinstance(node, ast.FunctionDef) and "cache_key" in node.name:
+                    for sub in ast.walk(node):
+                        if (
+                            isinstance(sub, ast.Return)
+                            and isinstance(sub.value, ast.JoinedStr)
+                            and sub.value.values
+                            and isinstance(sub.value.values[0], ast.Constant)
+                            and isinstance(sub.value.values[0].value, str)
+                            and sub.value.values[0].value.endswith(":")
+                        ):
+                            discovered.add(sub.value.values[0].value)
+
+        expected_minimum = {"recap_card:", "recap:summary:", "translate:v1:"}
+        assert expected_minimum.issubset(discovered), discovered
+
+        # Known gap tracked in ADR-001139 and intentionally left out of this minimal fix.
+        known_ungranted = {"theme_page:v1:"}
+        for prefix in sorted(discovered):
+            matched = any(fnmatch.fnmatchcase(f"{prefix}sample", pat) for pat in patterns)
+            if prefix in known_ungranted:
+                assert not matched, (
+                    f"known gap {prefix} is now granted in cache ACL; remove from known_ungranted"
+                )
+                continue
+            assert matched, (
+                f"cache ACL {patterns} does not match news-creator prefix {prefix}"
+            )
 
     def _assert_redis_missing_and_consumer_secrets(
         self,
