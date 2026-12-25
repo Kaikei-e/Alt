@@ -8,6 +8,8 @@ from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _WEIGHT_SUM_TOLERANCE = 0.001
+# Share of the removed BERTScore axis; reassigning it would break comparison with stored scores.
+_UNSCORED_WEIGHT = 0.25
 
 
 def _read_secret_file(env_name: str) -> str | None:
@@ -29,15 +31,18 @@ class EvaluatorWeights(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="WEIGHT_")
 
     geval: float = Field(default=0.40, description="G-Eval weight (40%)")
-    bertscore: float = Field(default=0.25, description="BERTScore weight (25%)")
     faithfulness: float = Field(default=0.25, description="Faithfulness weight (25%)")
     rouge_l: float = Field(default=0.10, description="ROUGE-L weight (10%)")
 
+    @property
+    def total(self) -> float:
+        return self.geval + self.faithfulness + self.rouge_l + _UNSCORED_WEIGHT
+
     @model_validator(mode="after")
     def validate_sum(self) -> Self:
-        total = self.geval + self.bertscore + self.faithfulness + self.rouge_l
-        if abs(total - 1.0) > _WEIGHT_SUM_TOLERANCE:
-            msg = f"Weights must sum to 1.0, got {total}"
+        if abs(self.total - 1.0) > _WEIGHT_SUM_TOLERANCE:
+            scored = self.geval + self.faithfulness + self.rouge_l
+            msg = f"Weights must sum to {1.0 - _UNSCORED_WEIGHT}, got {scored}"
             raise ValueError(msg)
         return self
 
@@ -68,10 +73,6 @@ class AlertThresholds(BaseSettings):
     # ROUGE Metrics (0-1 scale)
     rouge_l_f1_warn: float = Field(default=0.30)
     rouge_l_f1_critical: float = Field(default=0.20)
-
-    # BERTScore Metrics (0-1 scale)
-    bertscore_f1_warn: float = Field(default=0.60)
-    bertscore_f1_critical: float = Field(default=0.40)
 
     # Faithfulness Metrics (0-1 scale, higher is better)
     faithfulness_score_warn: float = Field(default=0.60)

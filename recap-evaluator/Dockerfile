@@ -34,7 +34,7 @@ RUN --mount=type=cache,id=uv-recap-evaluator,target=/root/.cache/uv \
 # Keep __pycache__ (UV_COMPILE_BYTECODE output) and *.dist-info (importlib.metadata).
 RUN set -eux; \
     SITE="/app/.venv/lib/python3.14/site-packages"; \
-    for pkg in numpy scipy sklearn transformers torch bert_score rouge_score pandas; do \
+    for pkg in numpy scipy sklearn transformers torch rouge_score; do \
         find "$SITE/$pkg" -type d \( -name tests -o -name test \) -prune -exec rm -rf {} + 2>/dev/null || true; \
     done; \
     rm -rf "$SITE/torch/include" 2>/dev/null || true; \

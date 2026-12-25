@@ -141,9 +141,6 @@ class SummaryMetricsResponse(BaseModel):
     rouge_1_f1: float = 0.0
     rouge_2_f1: float = 0.0
     rouge_l_f1: float = 0.0
-    bertscore_precision: float = 0.0
-    bertscore_recall: float = 0.0
-    bertscore_f1: float = 0.0
     faithfulness_score: float = 0.0
     hallucination_rate: float = 0.0
     fallback_rate: float = 0.0
@@ -167,9 +164,6 @@ class SummaryMetricsResponse(BaseModel):
             rouge_1_f1=round(m.rouge_1_f1, 4),
             rouge_2_f1=round(m.rouge_2_f1, 4),
             rouge_l_f1=round(m.rouge_l_f1, 4),
-            bertscore_precision=round(m.bertscore_precision, 4),
-            bertscore_recall=round(m.bertscore_recall, 4),
-            bertscore_f1=round(m.bertscore_f1, 4),
             faithfulness_score=round(m.faithfulness_score, 4),
             hallucination_rate=round(m.hallucination_rate, 4),
             fallback_rate=round(m.fallback_rate, 4),

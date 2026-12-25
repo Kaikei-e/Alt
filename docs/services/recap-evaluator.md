@@ -1,6 +1,6 @@
 # Recap Evaluator
 
-_Last reviewed: September 5, 2026_
+_Last reviewed: December 25, 2026_
 
 **Location:** `recap-evaluator`
 
@@ -8,7 +8,7 @@ _Last reviewed: September 5, 2026_
 - RecapJob 精度評価マイクロサービス (Python 3.14+ / FastAPI)
 - **Port:** 8085 (host `8085:8080`), **Health:** `/health`
 - 3-day Recap の品質を多角的に評価 (7-day 自動バッチは廃止済み [[000184]])
-- 多次元要約品質評価: G-Eval (Ollama), ROUGE, BERTScore, Faithfulness (NLI)
+- 多次元要約品質評価: G-Eval (Ollama), ROUGE, Faithfulness (NLI)
 - **設計原則**:
   - **eval-first**: スコアリングを通してから本番に commit する
   - 評価スコア・指標の定義変更は ADR を必要とする
@@ -40,7 +40,6 @@ Clean Architecture レイヤー: Handler -> Usecase -> Port -> Gateway -> Driver
 | `evaluator/cluster_evaluator.py` | クラスタリング品質評価 |
 | `evaluator/pipeline_evaluator.py` | パイプライン健全性評価 |
 | `evaluator/rouge_eval.py` | ROUGE メトリクス (n-gram overlap) |
-| `evaluator/bertscore_eval.py` | BERTScore メトリクス (semantic similarity) |
 | `evaluator/faithfulness_eval.py` | NLI ベース Faithfulness 評価 (幻覚検出) |
 | `scheduler/evaluation_scheduler.py` | APScheduler cron スケジューラー |
 | `domain/models.py` | ドメインモデル (EvaluationRun, SummaryMetrics, etc.) |
@@ -105,7 +104,7 @@ All endpoints use `/api/v1` prefix (evaluation, metrics). Health check is at roo
 
 ### Summary Quality (Multi-Dimensional)
 
-要約品質評価は4つの手法を組み合わせた多次元評価。各手法の重みは `WEIGHT_*` 環境変数で設定可能。
+要約品質評価は3つの手法を組み合わせた多次元評価。各手法の重みは `WEIGHT_*` 環境変数で設定可能。
 
 #### G-Eval via Ollama
 
@@ -136,15 +135,6 @@ Ollama の `/api/generate` エンドポイントを使用して LLM ベースの
 
 日本語テキストは文字レベルトークナイズ (`JapaneseTokenizer`) を使用。
 
-#### BERTScore
-| Metric | Description |
-|--------|-------------|
-| bertscore_precision | BERTScore 適合率 |
-| bertscore_recall | BERTScore 再現率 |
-| bertscore_f1 | BERTScore F1 |
-
-モデル: 日本語 `cl-tohoku/bert-base-japanese-v3`、英語 `microsoft/deberta-xlarge-mnli`。
-
 #### Faithfulness (NLI-based Hallucination Detection)
 | Metric | Description |
 |--------|-------------|
@@ -156,9 +146,11 @@ NLI モデル `tasksource/ModernBERT-base-nli` を使用。要約文を文単位
 #### Composite Score
 | Metric | Description |
 |--------|-------------|
-| overall_quality_score | 加重複合スコア (0-1) |
+| overall_quality_score | 加重複合スコア (0-0.75) |
 
-デフォルト重み配分: G-Eval 40%, BERTScore 25%, Faithfulness 25%, ROUGE-L 10%。
+デフォルト重み配分: G-Eval 40%, Faithfulness 25%, ROUGE-L 10%。残り 25% は削除した BERTScore 軸の分で、どの軸も加点しない。保存済みの値と比べられるように分母へ残しており、上限は 0.75 になる（[[001107]]）。
+
+測れなかった軸は 0 点として扱い、分母からは外さない。要約のアラートは、1 軸の欠落で `warn`、2 軸の欠落または G-Eval の欠落で `critical` になる。
 
 ### Pipeline Health
 | Metric | Description |
@@ -199,12 +191,11 @@ NLI モデル `tasksource/ModernBERT-base-nli` を使用。要約文を文単位
 
 ### Evaluator Weights
 
-`WEIGHT_` プレフィックス付き環境変数で複合スコアの重み配分を設定 (合計 1.0)。
+`WEIGHT_` プレフィックス付き環境変数で複合スコアの重み配分を設定 (合計 0.75。ずれると起動しない)。
 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `WEIGHT_GEVAL` | 0.40 | G-Eval 重み (40%) |
-| `WEIGHT_BERTSCORE` | 0.25 | BERTScore 重み (25%) |
 | `WEIGHT_FAITHFULNESS` | 0.25 | Faithfulness 重み (25%) |
 | `WEIGHT_ROUGE_L` | 0.10 | ROUGE-L 重み (10%) |
 
@@ -221,7 +212,6 @@ NLI モデル `tasksource/ModernBERT-base-nli` を使用。要約文を文単位
 | `GEVAL_FLUENCY` | 3.5 | 3.0 |
 | `GEVAL_RELEVANCE` | 3.5 | 3.0 |
 | `ROUGE_L_F1` | 0.30 | 0.20 |
-| `BERTSCORE_F1` | 0.60 | 0.40 |
 | `FAITHFULNESS_SCORE` | 0.60 | 0.40 |
 | `HALLUCINATION_RATE` | 0.30 | 0.50 |
 | `OVERALL_QUALITY_SCORE` | 0.50 | 0.30 |
@@ -282,8 +272,9 @@ curl http://localhost:8085/health
 - **Web Framework**: FastAPI 0.115+, uvicorn
 - **Database**: asyncpg
 - **HTTP**: httpx
-- **Evaluation**: scikit-learn, numpy, rouge-score, bert-score, transformers
-- **Report**: jinja2, pandas, openpyxl
+- **Evaluation**: scikit-learn, numpy, rouge-score, transformers, torch (CPU)
+- **Report**: jinja2
+- **Dashboard (手動起動のみ、本番イメージ外)**: pandas（依存グループ `dashboard`）, streamlit, psycopg
 - **Logging**: structlog
 - **Observability**: opentelemetry-sdk, opentelemetry-exporter-otlp-proto-http, opentelemetry-instrumentation-fastapi
 - **Scheduling**: apscheduler
@@ -293,17 +284,17 @@ curl http://localhost:8085/health
 - recap-db: 評価対象データ取得
 - Ollama: G-Eval LLM 評価 (gemma4-e4b-12k)
 - recap-worker: ジャンル評価結果取得
-- HuggingFace Models (自動ダウンロード): BERTScore用 `cl-tohoku/bert-base-japanese-v3`, Faithfulness用 `tasksource/ModernBERT-base-nli`
+- HuggingFace Models (自動ダウンロード): Faithfulness用 `tasksource/ModernBERT-base-nli`
 
 ## Resource Limits
 - Memory: 2GB limit, 512MB reservation
 
 ## LLM Notes
 - FastAPI + structlog による Python サービス
-- 要約品質評価は4手法の多次元評価: G-Eval (Ollama), ROUGE, BERTScore, Faithfulness (NLI)
+- 要約品質評価は3手法の多次元評価: G-Eval (Ollama), ROUGE, Faithfulness (NLI)
 - G-Eval は Ollama `/api/generate` エンドポイント経由で gemma4-e4b-12k を使用
 - G-Eval プロンプトは日本語、JSON 構造化出力を要求 (temperature 0.1)
-- G-Eval は async + semaphore 並行制御、ROUGE/BERTScore/Faithfulness は ThreadPoolExecutor で並列実行
+- G-Eval は async + semaphore 並行制御、ROUGE/Faithfulness は ThreadPoolExecutor で並列実行
 - スケジュール評価は APScheduler の CronTrigger で設定
 - Ollama が利用不可の場合、G-Eval 評価はスキップ (警告ログ)
 - ポートマッピング: 外部 8085 -> 内部 8080

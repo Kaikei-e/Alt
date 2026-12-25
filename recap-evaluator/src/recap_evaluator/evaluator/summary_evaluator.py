@@ -1,4 +1,4 @@
-"""Summary quality evaluator — orchestrates G-Eval, ROUGE, BERTScore, Faithfulness."""
+"""Summary quality evaluator — orchestrates G-Eval, ROUGE, Faithfulness."""
 
 import asyncio
 import random
@@ -11,7 +11,6 @@ import structlog
 
 from recap_evaluator.config import AlertThresholds, EvaluatorWeights, Settings
 from recap_evaluator.domain.models import AlertLevel, SummaryMetrics
-from recap_evaluator.evaluator.bertscore import BERTScoreEvaluator
 from recap_evaluator.evaluator.faithfulness import FaithfulnessEvaluator
 from recap_evaluator.evaluator.fallback_rate import FallbackRateEvaluator
 from recap_evaluator.evaluator.json_repair_rate import JsonRepairRateEvaluator
@@ -29,7 +28,7 @@ logger = structlog.get_logger()
 # 0.0 — indistinguishable from a genuinely terrible measurement. Coverage is
 # therefore tracked by name and never inferred from a value, for the same
 # reason success_count exists for the G-Eval axis.
-_COMPOSITE_AXES: Final[frozenset[str]] = frozenset({"geval", "bertscore", "faithfulness", "rouge"})
+_COMPOSITE_AXES: Final[frozenset[str]] = frozenset({"geval", "faithfulness", "rouge"})
 _MIN_BULLETS_FOR_REDUNDANCY: Final[int] = 2
 _HALLUCINATION_CRITICAL_THRESHOLD: Final[float] = 0.5
 _HALLUCINATION_WARN_THRESHOLD: Final[float] = 0.3
@@ -49,7 +48,6 @@ class SummaryEvaluator:
         thresholds: AlertThresholds,
         weights: EvaluatorWeights,
         rouge: ROUGEEvaluator | None = None,
-        bertscore: BERTScoreEvaluator | None = None,
         faithfulness: FaithfulnessEvaluator | None = None,
         executor: ThreadPoolExecutor | None = None,
     ) -> None:
@@ -59,7 +57,6 @@ class SummaryEvaluator:
         self._thresholds = thresholds
         self._weights = weights
         self._rouge = rouge or ROUGEEvaluator()
-        self._bertscore = bertscore or BERTScoreEvaluator()
         self._faithfulness = faithfulness or FaithfulnessEvaluator()
         self._fallback = FallbackRateEvaluator()
         self._json_repair = JsonRepairRateEvaluator()
@@ -164,19 +161,6 @@ class SummaryEvaluator:
                     loop.run_in_executor(
                         self._executor,
                         lambda: self._rouge.compute_batch(summaries, sources, lang=self._lang),
-                    )
-                ),
-            )
-        )
-
-        # BERTScore (CPU-bound, thread pool)
-        tasks.append(
-            (
-                "bertscore",
-                asyncio.ensure_future(
-                    loop.run_in_executor(
-                        self._executor,
-                        lambda: self._bertscore.evaluate_batch(summaries, sources, lang=self._lang),
                     )
                 ),
             )
@@ -322,10 +306,6 @@ class SummaryEvaluator:
             metrics.rouge_1_f1 = result.get("rouge_1_f1", 0.0)
             metrics.rouge_2_f1 = result.get("rouge_2_f1", 0.0)
             metrics.rouge_l_f1 = result.get("rouge_l_f1", 0.0)
-        elif evaluator_name == "bertscore":
-            metrics.bertscore_precision = result.get("mean_precision", 0.0)
-            metrics.bertscore_recall = result.get("mean_recall", 0.0)
-            metrics.bertscore_f1 = result.get("mean_f1", 0.0)
         elif evaluator_name == "faithfulness":
             metrics.faithfulness_score = result.get("faithfulness_score", 0.0)
             metrics.hallucination_rate = result.get("hallucination_rate", 0.0)
@@ -348,9 +328,6 @@ class SummaryEvaluator:
             geval_normalized = (metrics.geval_overall - 1) / 4
             weighted_sum += self._weights.geval * geval_normalized
 
-        if "bertscore" in measured_axes:
-            weighted_sum += self._weights.bertscore * metrics.bertscore_f1
-
         if "faithfulness" in measured_axes:
             weighted_sum += self._weights.faithfulness * metrics.faithfulness_score
 
@@ -358,13 +335,7 @@ class SummaryEvaluator:
             weighted_sum += self._weights.rouge_l * metrics.rouge_l_f1
 
         # EvaluatorWeights.validate_sum keeps this at 1.0 ± 0.001.
-        total_weight = (
-            self._weights.geval
-            + self._weights.bertscore
-            + self._weights.faithfulness
-            + self._weights.rouge_l
-        )
-        return weighted_sum / total_weight
+        return weighted_sum / self._weights.total
 
     def _count_geval_breaches(self, metrics: SummaryMetrics) -> tuple[int, int]:
         """(critical, warn) counts across the four G-Eval dimensions."""

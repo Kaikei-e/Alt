@@ -892,7 +892,7 @@ jobs:
           REQUIREMENTS: ${{ runner.temp }}/recap-evaluator-contract-reqs.txt
         run: |
           uv export --quiet --frozen --no-emit-project --group dev \
-            --prune torch --prune transformers --prune bert-score \
+            --prune torch --prune transformers \
             --prune scikit-learn --prune numpy --prune rouge-score \
             --prune fastapi --prune uvicorn --prune asyncpg \
             --prune apscheduler --prune jinja2 --prune structlog \

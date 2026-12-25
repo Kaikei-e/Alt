@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from recap_evaluator.config import Settings
+from recap_evaluator.config import EvaluatorWeights, Settings
 
 
 class TestSettingsRecapDbDsn:
@@ -68,3 +68,15 @@ class TestSettingsRecapWorkerURL:
         settings = Settings(_env_file=None)
 
         assert settings.recap_worker_url == "https://recap-worker:9443"
+
+
+class TestEvaluatorWeights:
+    def test_axis_weights_leave_a_quarter_of_the_scale_unscored(self) -> None:
+        weights = EvaluatorWeights()
+
+        assert weights.geval + weights.faithfulness + weights.rouge_l == pytest.approx(0.75)
+        assert weights.total == 1.0
+
+    def test_rejects_axis_weights_that_claim_the_unscored_quarter(self) -> None:
+        with pytest.raises(ValidationError, match=r"sum to 0\.75, got 1\.0"):
+            EvaluatorWeights(geval=0.50, faithfulness=0.35, rouge_l=0.15)
