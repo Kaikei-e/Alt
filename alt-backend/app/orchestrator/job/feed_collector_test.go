@@ -269,6 +269,180 @@ func TestConvertFeedToFeedItem(t *testing.T) {
 			expectedTitles: []string{"Feed 1 Article", "Feed 2 Valid Article"},
 			description:    "Should handle multiple feeds with mixed content",
 		},
+		{
+			name: "404 inside a number in title should be kept",
+			feeds: []*rssFeed.Feed{
+				{
+					Items: []*rssFeed.Item{
+						{
+							Title:           "Firmware Update Fixes Bug on Model 4040 Router",
+							Description:     "Release notes for the latest router update",
+							Link:            "https://example.com/model-4040",
+							PublishedParsed: &time.Time{},
+						},
+					},
+				},
+			},
+			expectedCount:  1,
+			expectedTitles: []string{"Firmware Update Fixes Bug on Model 4040 Router"},
+			description:    "Should keep items whose title merely contains 404 inside a number",
+		},
+		{
+			name: "404 as an amount in title should be kept",
+			feeds: []*rssFeed.Feed{
+				{
+					Items: []*rssFeed.Item{
+						{
+							Title:           "City Approves $404 Million Transit Expansion",
+							Description:     "Council votes on multi-year rail funding",
+							Link:            "https://example.com/transit-budget",
+							PublishedParsed: &time.Time{},
+						},
+					},
+				},
+			},
+			expectedCount:  1,
+			expectedTitles: []string{"City Approves $404 Million Transit Expansion"},
+			description:    "Should keep items whose title mentions 404 as an amount",
+		},
+		{
+			name: "not found inside a sentence in title should be kept",
+			feeds: []*rssFeed.Feed{
+				{
+					Items: []*rssFeed.Item{
+						{
+							Title:           "Missing Buoy Not Found After Three-Day Coastal Search",
+							Description:     "Maritime crews conclude surface sweep",
+							Link:            "https://example.com/coastal-search",
+							PublishedParsed: &time.Time{},
+						},
+					},
+				},
+			},
+			expectedCount:  1,
+			expectedTitles: []string{"Missing Buoy Not Found After Three-Day Coastal Search"},
+			description:    "Should keep items whose title uses 'not found' inside a sentence",
+		},
+		{
+			name: "bare 404 heading with surrounding spaces should be skipped",
+			feeds: []*rssFeed.Feed{
+				{
+					Items: []*rssFeed.Item{
+						{
+							Title:           "404",
+							Description:     "Some description",
+							Link:            "https://example.com/bare-404",
+							PublishedParsed: &time.Time{},
+						},
+						{
+							Title:           "  404  ",
+							Description:     "Some description",
+							Link:            "https://example.com/padded-404",
+							PublishedParsed: &time.Time{},
+						},
+						{
+							Title:           "Valid Title",
+							Description:     "Valid description",
+							Link:            "https://example.com/valid",
+							PublishedParsed: &time.Time{},
+						},
+					},
+				},
+			},
+			expectedCount:  1,
+			expectedTitles: []string{"Valid Title"},
+			description:    "Should skip items whose whole title is just 404",
+		},
+		{
+			name: "404 Not Found heading with case and space variations should be skipped",
+			feeds: []*rssFeed.Feed{
+				{
+					Items: []*rssFeed.Item{
+						{
+							Title:           "404 Not Found",
+							Description:     "Some description",
+							Link:            "https://example.com/404-not-found",
+							PublishedParsed: &time.Time{},
+						},
+						{
+							Title:           "  404 NOT FOUND  ",
+							Description:     "Some description",
+							Link:            "https://example.com/404-not-found-upper",
+							PublishedParsed: &time.Time{},
+						},
+						{
+							Title:           "Valid Title",
+							Description:     "Valid description",
+							Link:            "https://example.com/valid",
+							PublishedParsed: &time.Time{},
+						},
+					},
+				},
+			},
+			expectedCount:  1,
+			expectedTitles: []string{"Valid Title"},
+			description:    "Should skip items whose whole title is 404 Not Found",
+		},
+		{
+			name: "Page not found heading with case and space variations should be skipped",
+			feeds: []*rssFeed.Feed{
+				{
+					Items: []*rssFeed.Item{
+						{
+							Title:           "Page not found",
+							Description:     "Some description",
+							Link:            "https://example.com/page-not-found",
+							PublishedParsed: &time.Time{},
+						},
+						{
+							Title:           "\tPAGE NOT FOUND\n",
+							Description:     "Some description",
+							Link:            "https://example.com/page-not-found-upper",
+							PublishedParsed: &time.Time{},
+						},
+						{
+							Title:           "Valid Title",
+							Description:     "Valid description",
+							Link:            "https://example.com/valid",
+							PublishedParsed: &time.Time{},
+						},
+					},
+				},
+			},
+			expectedCount:  1,
+			expectedTitles: []string{"Valid Title"},
+			description:    "Should skip items whose whole title is Page not found",
+		},
+		{
+			name: "404 - Page Not Found heading with case and space variations should be skipped",
+			feeds: []*rssFeed.Feed{
+				{
+					Items: []*rssFeed.Item{
+						{
+							Title:           "404 - Page Not Found",
+							Description:     "Some description",
+							Link:            "https://example.com/404-dash-page-not-found",
+							PublishedParsed: &time.Time{},
+						},
+						{
+							Title:           "  404 - page not found  ",
+							Description:     "Some description",
+							Link:            "https://example.com/404-dash-page-not-found-lower",
+							PublishedParsed: &time.Time{},
+						},
+						{
+							Title:           "Valid Title",
+							Description:     "Valid description",
+							Link:            "https://example.com/valid",
+							PublishedParsed: &time.Time{},
+						},
+					},
+				},
+			},
+			expectedCount:  1,
+			expectedTitles: []string{"Valid Title"},
+			description:    "Should skip items whose whole title is 404 - Page Not Found",
+		},
 	}
 
 	for _, tt := range tests {
