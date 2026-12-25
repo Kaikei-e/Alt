@@ -54,7 +54,7 @@ class TestPostgresGateway:
         assert "make_interval" in call_args[0][0]
         assert result == []
 
-    async def test_fetch_job_articles_limits_fulltext(
+    async def test_fetch_job_articles_returns_full_html_without_left_truncation(
         self, mock_pool: tuple[MagicMock, AsyncMock]
     ) -> None:
         pool, conn = mock_pool
@@ -64,7 +64,8 @@ class TestPostgresGateway:
         await gw.fetch_job_articles(uuid4())
 
         query = conn.fetch.call_args[0][0]
-        assert "LEFT(fulltext_html, 500)" in query
+        assert "fulltext_html" in query
+        assert "LEFT(fulltext_html" not in query
 
     async def test_fetch_stage_logs_batch_groups_by_job_id(
         self, mock_pool: tuple[MagicMock, AsyncMock]

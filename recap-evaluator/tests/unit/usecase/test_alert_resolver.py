@@ -5,8 +5,8 @@ from recap_evaluator.usecase.alert_resolver import AlertResolver
 
 
 class TestAlertResolver:
-    def test_empty_list_returns_ok(self) -> None:
-        assert AlertResolver.resolve([]) == AlertLevel.OK
+    def test_empty_list_returns_warn(self) -> None:
+        assert AlertResolver.resolve([]) == AlertLevel.WARN
 
     def test_all_ok(self) -> None:
         levels = [AlertLevel.OK, AlertLevel.OK]

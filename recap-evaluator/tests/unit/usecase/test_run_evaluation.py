@@ -1,9 +1,13 @@
 """Tests for RunEvaluationUsecase."""
 
+from typing import Any
 from unittest.mock import AsyncMock
+from uuid import uuid4
 
+import httpx
 import pytest
 
+from recap_evaluator.config import AlertThresholds, Settings
 from recap_evaluator.domain.models import (
     AlertLevel,
     ClusterMetrics,
@@ -12,6 +16,8 @@ from recap_evaluator.domain.models import (
     PipelineMetrics,
     SummaryMetrics,
 )
+from recap_evaluator.evaluator.genre_evaluator import GenreEvaluator
+from recap_evaluator.gateway.recap_worker_gateway import RecapWorkerGateway
 from recap_evaluator.usecase.run_evaluation import RunEvaluationUsecase
 from tests.fixtures.job_data import SAMPLE_JOB, SAMPLE_JOB_2
 
@@ -175,3 +181,147 @@ class TestRunEvaluationUsecase:
         assert run.genre_metrics is None
         assert run.summary_metrics is None
         assert run.pipeline_metrics is None
+
+
+def _make_worker_settings() -> Settings:
+    return Settings(
+        recap_db_dsn="postgres://test:test@localhost:5432/test",
+        ollama_url="http://localhost:11434",
+        ollama_model="test-model",
+        ollama_timeout=10,
+        ollama_concurrency=2,
+        recap_worker_url="http://recap-worker.test:8081",
+        evaluation_window_days=7,
+        geval_sample_size=5,
+        enable_scheduler=False,
+        evaluation_thread_pool_size=2,
+        cors_allowed_origins=["http://localhost:3000"],
+        log_level="DEBUG",
+        log_format="console",
+    )
+
+
+def _make_worker_db() -> AsyncMock:
+    db = AsyncMock()
+    db.fetch_recent_jobs.return_value = [{"job_id": uuid4()}]
+    db.save_evaluation_run.return_value = None
+    return db
+
+
+def _build_genre_usecase(
+    transport: httpx.AsyncBaseTransport,
+    db: AsyncMock,
+) -> tuple[RunEvaluationUsecase, httpx.AsyncClient]:
+    client = httpx.AsyncClient(transport=transport)
+    gateway = RecapWorkerGateway(client=client, settings=_make_worker_settings())
+    genre_eval = GenreEvaluator(
+        recap_worker=gateway,
+        db=db,
+        thresholds=AlertThresholds(),
+    )
+    uc = RunEvaluationUsecase(
+        genre_evaluator=genre_eval,
+        cluster_evaluator=AsyncMock(),
+        summary_evaluator=AsyncMock(),
+        pipeline_evaluator=AsyncMock(),
+        db=db,
+    )
+    return uc, client
+
+
+class TestRunEvaluationGenreErrors:
+    async def test_healthy_low_f1_saves_critical(self) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            assert request.url.path == "/v1/evaluation/genres/latest"
+            return httpx.Response(
+                200,
+                json={
+                    "macro_precision": 0.2,
+                    "macro_recall": 0.2,
+                    "macro_f1": 0.2,
+                    "micro_precision": 0.2,
+                    "micro_recall": 0.2,
+                    "micro_f1": 0.2,
+                    "weighted_f1": 0.2,
+                    "total_items": 10,
+                    "per_genre_metrics": [],
+                },
+            )
+
+        db = _make_worker_db()
+        uc, client = _build_genre_usecase(httpx.MockTransport(handler), db)
+        async with client:
+            run = await uc.execute(
+                window_days=7,
+                include_genre=True,
+                include_cluster=False,
+                include_summary=False,
+                include_pipeline=False,
+            )
+
+        assert run.genre_metrics is not None
+        assert run.overall_alert_level == AlertLevel.CRITICAL
+        saved_metrics: dict[str, Any] = db.save_evaluation_run.call_args.kwargs["metrics"]
+        assert saved_metrics["overall_alert_level"] == "critical"
+        assert "unmeasured_dimensions" not in saved_metrics
+
+    async def test_recap_worker_connect_error_saves_warn_with_reason(self) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            msg = "connection refused"
+            raise httpx.ConnectError(msg, request=request)
+
+        db = _make_worker_db()
+        uc, client = _build_genre_usecase(httpx.MockTransport(handler), db)
+        async with client:
+            run = await uc.execute(
+                window_days=7,
+                include_genre=True,
+                include_cluster=False,
+                include_summary=False,
+                include_pipeline=False,
+            )
+
+        saved_metrics: dict[str, Any] = db.save_evaluation_run.call_args.kwargs["metrics"]
+        assert run.overall_alert_level == AlertLevel.WARN
+        assert saved_metrics["overall_alert_level"] == "warn"
+        assert "genre" in saved_metrics["unmeasured_dimensions"]
+
+    async def test_recap_worker_503_saves_warn_with_reason(self) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(503, text="service unavailable", request=request)
+
+        db = _make_worker_db()
+        uc, client = _build_genre_usecase(httpx.MockTransport(handler), db)
+        async with client:
+            run = await uc.execute(
+                window_days=7,
+                include_genre=True,
+                include_cluster=False,
+                include_summary=False,
+                include_pipeline=False,
+            )
+
+        saved_metrics: dict[str, Any] = db.save_evaluation_run.call_args.kwargs["metrics"]
+        assert run.overall_alert_level == AlertLevel.WARN
+        assert saved_metrics["overall_alert_level"] == "warn"
+        assert "genre" in saved_metrics["unmeasured_dimensions"]
+
+    async def test_recap_worker_404_saves_warn_with_no_result_reason(self) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(404, text="not found", request=request)
+
+        db = _make_worker_db()
+        uc, client = _build_genre_usecase(httpx.MockTransport(handler), db)
+        async with client:
+            run = await uc.execute(
+                window_days=7,
+                include_genre=True,
+                include_cluster=False,
+                include_summary=False,
+                include_pipeline=False,
+            )
+
+        saved_metrics: dict[str, Any] = db.save_evaluation_run.call_args.kwargs["metrics"]
+        assert run.overall_alert_level == AlertLevel.WARN
+        assert saved_metrics["overall_alert_level"] == "warn"
+        assert saved_metrics["unmeasured_dimensions"]["genre"] == "no_result"

@@ -3,8 +3,20 @@
 import pytest
 
 from recap_evaluator.evaluator.redundancy import RedundancyEvaluator
+from recap_evaluator.evaluator.rouge_eval import ROUGEEvaluator
 
 MAX_LOW_REDUNDANCY_SCORE = 0.3
+MIN_HIGH_REDUNDANCY = 0.8
+MAX_LOW_REDUNDANCY = 0.2
+
+NEAR_IDENTICAL_JA = (
+    "政府は新たなAI推進計画を発表し、企業への支援を強化すると表明した。",
+    "政府は新しいAI推進計画を発表し、企業向けの支援を強化すると表明した。",
+)
+UNRELATED_JA = (
+    "政府は新たなAI推進計画を発表し、企業への支援を強化すると表明した。",
+    "週末は各地で晴れとなり、海岸沿いでは家族連れでにぎわった。",
+)
 
 
 class TestRedundancyEvaluator:
@@ -44,3 +56,35 @@ class TestRedundancyEvaluator:
         ]
         score = evaluator.compute(bullets)
         assert 0.0 < score < 1.0
+
+    def test_english_bullets_discriminate_near_identical_and_unrelated(self) -> None:
+        evaluator = RedundancyEvaluator()
+        near = evaluator.compute(
+            [
+                "The government announced a new AI plan to support local companies.",
+                "The government announced a new AI plan to support domestic companies.",
+            ]
+        )
+        unrelated = evaluator.compute(
+            [
+                "The government announced a new AI plan to support local companies.",
+                "Sunny skies brought many families to the beaches this weekend.",
+            ]
+        )
+        assert near > MIN_HIGH_REDUNDANCY
+        assert unrelated < MAX_LOW_REDUNDANCY
+
+    def test_japanese_bullets_use_japanese_tokenizer(self) -> None:
+        redundancy = RedundancyEvaluator()
+        rouge = ROUGEEvaluator()
+
+        near_default = redundancy.compute(list(NEAR_IDENTICAL_JA))
+        near_ja = rouge.compute_rouge(
+            NEAR_IDENTICAL_JA[0], NEAR_IDENTICAL_JA[1], lang="ja"
+        ).rouge_l_f1
+
+        unrel_default = redundancy.compute(list(UNRELATED_JA))
+        unrel_ja = rouge.compute_rouge(UNRELATED_JA[0], UNRELATED_JA[1], lang="ja").rouge_l_f1
+
+        assert near_default == pytest.approx(near_ja, abs=1e-6)
+        assert unrel_default == pytest.approx(unrel_ja, abs=1e-6)
