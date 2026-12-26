@@ -98,7 +98,7 @@ The only recap content table any live code path writes. Holds the actual generat
 Primary key `(job_id, genre)`.
 
 ### `recap_final_sections` (legacy, unused)
-Original shape for per-genre recap content, created by the earliest migration (`20240101000200_create_recap_final_sections.sql`) with columns `(job_id, genre, response_id, title_ja, summary_ja, bullets_ja, created_at)` and PK `(job_id, genre)`. `recap_outputs` superseded it, but the table was never dropped. No live code path writes to it: its sole writer, `RecapDao::save_final_section`, is marked `#[allow(dead_code)]` and is unreachable from the pipeline, API, or scheduler. Its `INSERT` has also drifted out of sync with the table — it names `model_name`, `updated_at`, and `RETURNING id`, none of which exist on `recap_final_sections` — so if it were ever wired up it would fail at runtime rather than silently succeed. Treat this table as permanently empty.
+Original shape for per-genre recap content, created by the earliest migration (`20240101000200_create_recap_final_sections.sql`) with columns `(job_id, genre, response_id, title_ja, summary_ja, bullets_ja, created_at)` and PK `(job_id, genre)`. `recap_outputs` superseded it, but the table was never dropped. No code writes to it. Treat this table as permanently empty.
 
 ### `recap_cluster_evidence`
 Holds deduplicated evidence links that were returned by recap-subworker clusters so the `/v1/recaps/3days` fetch API can surface articles without re-running the clustering pipeline.
