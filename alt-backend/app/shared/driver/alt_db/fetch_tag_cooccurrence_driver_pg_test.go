@@ -147,8 +147,22 @@ func TestFetchTagCooccurrences_MergesDuplicateFeedTagsAndOrdersByOchiai(t *testi
 		seedTaggedArticle(t, pool, feed1, userID, fmt.Sprintf("h-solo-b-%d", i), ftHubB)
 	}
 
+	otherUserID := uuid.New()
+	for i := 1; i <= 3; i++ {
+		seedTaggedArticle(t, pool, feed1, otherUserID, fmt.Sprintf("other-%d", i), ftSingleton, ftSerde)
+	}
+	deletedID := seedTaggedArticle(t, pool, feed1, userID, "deleted-singleton", ftSingleton, ftSerde)
+	_, err := pool.Exec(ctx, `UPDATE articles SET deleted_at = NOW() WHERE id = $1`, deletedID)
+	require.NoError(t, err)
+
 	tagNames := []string{"tokio", "rust", "serde", "alpha", "beta", "gamma", "huba", "hubb", "singleton"}
-	got, err := repo.FetchTagCooccurrences(ctx, tagNames)
+	userCtx := domain.SetUserContext(ctx, &domain.UserContext{
+		UserID:    userID,
+		Email:     "u@example.com",
+		TenantID:  userID,
+		ExpiresAt: time.Now().Add(time.Hour),
+	})
+	got, err := repo.FetchTagCooccurrences(userCtx, tagNames)
 	require.NoError(t, err)
 
 	seenUnordered := make(map[[2]string]struct{}, len(got))

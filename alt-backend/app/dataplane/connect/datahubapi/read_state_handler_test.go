@@ -153,8 +153,12 @@ func (f *fakeTagReadPort) FeedTags(_ context.Context, _ string, cursor *time.Tim
 	return f.tags, f.err
 }
 
-func (f *fakeTagReadPort) Cooccurrences(context.Context, []string) ([]*domain.TagCooccurrence, error) {
+func (f *fakeTagReadPort) Cooccurrences(ctx context.Context, _ []string) ([]*domain.TagCooccurrence, error) {
 	f.calls++
+	if u, err := domain.GetUserFromContext(ctx); err == nil && u != nil {
+		id := u.UserID
+		f.gotUser = &id
+	}
 	return f.cooccurrence, f.err
 }
 
@@ -708,6 +712,28 @@ func TestGetTagCooccurrences_EmptyInputSkipsTheQuery(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, resp.Msg.GetCooccurrences())
 	assert.Zero(t, tagRead.calls, "no tags means no pairs, without a self-join over article_tags")
+}
+
+func TestGetTagCooccurrences_ForwardsUserHeaderAndRejectsMissingOrInvalid(t *testing.T) {
+	for _, bad := range []string{"", "not-a-uuid", uuid.Nil.String()} {
+		h, _, tagRead := newReadStateHandler(nil, nil)
+		req := connect.NewRequest(&datahubv1.GetTagCooccurrencesRequest{TagNames: []string{"go", "rust"}})
+		if bad != "" {
+			req.Header().Set("X-Alt-User-Id", bad)
+		}
+		_, err := h.GetTagCooccurrences(context.Background(), req)
+		require.Error(t, err)
+		assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+		assert.Zero(t, tagRead.calls)
+	}
+
+	h, _, tagRead := newReadStateHandler(nil, nil)
+	req := connect.NewRequest(&datahubv1.GetTagCooccurrencesRequest{TagNames: []string{"go", "rust"}})
+	req.Header().Set("X-Alt-User-Id", testUserID)
+	_, err := h.GetTagCooccurrences(context.Background(), req)
+	require.NoError(t, err)
+	require.NotNil(t, tagRead.gotUser)
+	assert.Equal(t, uuid.MustParse(testUserID), *tagRead.gotUser)
 }
 
 // TestGetTagArticleCounts_RequiresSince refuses the unbounded count.

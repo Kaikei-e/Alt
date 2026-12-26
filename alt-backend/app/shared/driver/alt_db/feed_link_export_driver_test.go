@@ -100,6 +100,33 @@ func TestFetchFeedLinksForExport_ScopedByUserContext(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
+func TestFetchFeedLinksForExport_UserWithoutSubscriptionsGetsEmptyExport(t *testing.T) {
+	assert.NotContains(t, feedLinksForExportByUserQuery, "OR NOT EXISTS")
+
+	mock, err := pgxmock.NewPool()
+	require.NoError(t, err)
+	defer mock.Close()
+
+	repo := &FeedRepository{pool: mock}
+	userID := uuid.MustParse("4f2504e0-4f89-11d3-9a0c-0305e82c3302")
+	ctx := domain.SetUserContext(context.Background(), &domain.UserContext{
+		UserID:    userID,
+		Email:     "bob@example.com",
+		TenantID:  userID,
+		ExpiresAt: time.Now().Add(time.Hour),
+	})
+
+	mock.ExpectQuery(regexp.QuoteMeta(feedLinksForExportByUserQuery)).
+		WithArgs(userID).
+		WillReturnRows(pgxmock.NewRows([]string{"url", "title"}))
+
+	links, err := repo.FetchFeedLinksForExport(ctx)
+	require.NoError(t, err)
+	require.NotNil(t, links)
+	assert.Empty(t, links)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
 func TestDeleteFeedLink_ScopedByUserDeletesSubscriptionAndOrphanFeedLinkOnly(t *testing.T) {
 	mock, err := pgxmock.NewPool()
 	require.NoError(t, err)

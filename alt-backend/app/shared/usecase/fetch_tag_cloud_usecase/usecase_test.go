@@ -9,7 +9,23 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 )
+
+var (
+	tagCloudTestUserA = uuid.MustParse("11111111-1111-4111-8111-111111111111")
+	tagCloudTestUserB = uuid.MustParse("22222222-2222-4222-8222-222222222222")
+)
+
+func tagCloudTestUserCtx(userID uuid.UUID) context.Context {
+	return domain.SetUserContext(context.Background(), &domain.UserContext{
+		UserID:    userID,
+		Email:     "u@example.com",
+		TenantID:  userID,
+		ExpiresAt: time.Now().Add(time.Hour),
+	})
+}
 
 // mockFetchTagCloudPort implements fetch_tag_cloud_port.FetchTagCloudPort for testing.
 type mockFetchTagCloudPort struct {
@@ -45,7 +61,7 @@ func (m *mockFetchTagCloudPort) FetchTagCooccurrences(_ context.Context, _ []str
 func TestFetchTagCloudUsecase_Execute(t *testing.T) {
 	logger.InitLogger()
 
-	ctx := context.Background()
+	ctx := tagCloudTestUserCtx(tagCloudTestUserA)
 
 	mockItems := []*domain.TagCloudItem{
 		{TagName: "AI", ArticleCount: 142},
@@ -122,7 +138,7 @@ func TestFetchTagCloudUsecase_Execute(t *testing.T) {
 
 func TestFetchTagCloudUsecase_Cache(t *testing.T) {
 	logger.InitLogger()
-	ctx := context.Background()
+	ctx := tagCloudTestUserCtx(tagCloudTestUserA)
 
 	t.Run("second call uses cache", func(t *testing.T) {
 		port := &mockFetchTagCloudPort{
@@ -246,7 +262,7 @@ func TestFetchTagCloudUsecase_Cache(t *testing.T) {
 
 func TestFetchTagCloudUsecase_StaleWhileRevalidate(t *testing.T) {
 	logger.InitLogger()
-	ctx := context.Background()
+	ctx := tagCloudTestUserCtx(tagCloudTestUserA)
 
 	t.Run("stale read returns old items immediately and refreshes in background", func(t *testing.T) {
 		var nowMu sync.Mutex
@@ -1013,7 +1029,7 @@ func TestFetchTagCloudUsecase_StaleWhileRevalidate(t *testing.T) {
 
 func TestFetchTagCloudUsecase_Refresh(t *testing.T) {
 	logger.InitLogger()
-	ctx := context.Background()
+	ctx := tagCloudTestUserCtx(tagCloudTestUserA)
 
 	t.Run("Refresh always recomputes even with valid cache", func(t *testing.T) {
 		port := &mockFetchTagCloudPort{
@@ -1075,7 +1091,7 @@ func TestFetchTagCloudUsecase_Refresh(t *testing.T) {
 
 func TestFetchTagCloudUsecase_ExecuteCountsOnly(t *testing.T) {
 	logger.InitLogger()
-	ctx := context.Background()
+	ctx := tagCloudTestUserCtx(tagCloudTestUserA)
 
 	port := &mockFetchTagCloudPort{
 		items: []*domain.TagCloudItem{
@@ -1103,5 +1119,60 @@ func TestFetchTagCloudUsecase_ExecuteCountsOnly(t *testing.T) {
 
 	if _, err := usecase.ExecuteCountsOnly(ctx, 501); err == nil {
 		t.Error("ExecuteCountsOnly: expected error for limit > 500")
+	}
+}
+
+func TestFetchTagCloudUsecase_CacheIsScopedPerUser(t *testing.T) {
+	logger.InitLogger()
+	port := &mockFetchTagCloudPort{
+		fetchFn: func(ctx context.Context, _ int) ([]*domain.TagCloudItem, error) {
+			user, err := domain.GetUserFromContext(ctx)
+			if err != nil {
+				return nil, err
+			}
+			if user.UserID == tagCloudTestUserA {
+				return []*domain.TagCloudItem{{TagName: "alice-only", ArticleCount: 5}}, nil
+			}
+			return []*domain.TagCloudItem{{TagName: "bob-only", ArticleCount: 2}}, nil
+		},
+	}
+
+	usecase := NewFetchTagCloudUsecase(port, 30*time.Minute)
+
+	itemsA, _, err := usecase.Execute(tagCloudTestUserCtx(tagCloudTestUserA), 300)
+	if err != nil {
+		t.Fatalf("user A Execute: %v", err)
+	}
+	if len(itemsA) != 1 || itemsA[0].TagName != "alice-only" {
+		t.Fatalf("unexpected user A items: %+v", itemsA)
+	}
+
+	itemsB, _, err := usecase.Execute(tagCloudTestUserCtx(tagCloudTestUserB), 300)
+	if err != nil {
+		t.Fatalf("user B Execute: %v", err)
+	}
+	if len(itemsB) != 1 || itemsB[0].TagName != "bob-only" {
+		t.Fatalf("expected bob-only for user B, got %+v", itemsB)
+	}
+	if port.callCount.Load() != 2 {
+		t.Fatalf("expected 2 port calls for 2 users, got %d", port.callCount.Load())
+	}
+}
+
+func TestFetchTagCloudUsecase_RejectsMissingUser(t *testing.T) {
+	logger.InitLogger()
+	port := &mockFetchTagCloudPort{
+		items: []*domain.TagCloudItem{{TagName: "secret", ArticleCount: 1}},
+	}
+	usecase := NewFetchTagCloudUsecase(port, 30*time.Minute)
+
+	if _, _, err := usecase.Execute(context.Background(), 300); err == nil {
+		t.Fatal("Execute must reject missing user context")
+	}
+	if _, err := usecase.ExecuteCountsOnly(context.Background(), 300); err == nil {
+		t.Fatal("ExecuteCountsOnly must reject missing user context")
+	}
+	if port.callCount.Load() != 0 {
+		t.Fatalf("expected 0 port calls without user context, got %d", port.callCount.Load())
 	}
 }

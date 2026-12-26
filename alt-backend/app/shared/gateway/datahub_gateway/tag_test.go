@@ -21,8 +21,14 @@ type fakeTagDataHubClient struct {
 	gotListArticlesByTagNameReq *datahubv1.ListArticlesByTagNameRequest
 	gotFetchTagCloudReq         *datahubv1.FetchTagCloudRequest
 	gotSearchByPrefixReq        *datahubv1.SearchTagsByPrefixRequest
+	gotCooccUserHeader          string
 	tags                        []*datahubv1.FeedTag
 	trailArticles               []*datahubv1.TagTrailArticle
+}
+
+func (f *fakeTagDataHubClient) GetTagCooccurrences(_ context.Context, req *connect.Request[datahubv1.GetTagCooccurrencesRequest]) (*connect.Response[datahubv1.GetTagCooccurrencesResponse], error) {
+	f.gotCooccUserHeader = req.Header().Get("X-Alt-User-Id")
+	return connect.NewResponse(&datahubv1.GetTagCooccurrencesResponse{}), nil
 }
 
 func (f *fakeTagDataHubClient) GetArticleTags(_ context.Context, req *connect.Request[datahubv1.GetArticleTagsRequest]) (*connect.Response[datahubv1.GetArticleTagsResponse], error) {
@@ -50,13 +56,55 @@ func (f *fakeTagDataHubClient) SearchTagsByPrefix(_ context.Context, req *connec
 	return connect.NewResponse(&datahubv1.SearchTagsByPrefixResponse{}), nil
 }
 
-func TestFetchTagCloud_StaysInstanceWide(t *testing.T) {
+func TestFetchTagCloud_SendsUserIDFromContext(t *testing.T) {
+	userID := uuid.MustParse("11111111-1111-4111-8111-111111111111")
+	ctx := domain.SetUserContext(context.Background(), &domain.UserContext{
+		UserID:    userID,
+		Email:     "u@example.com",
+		Role:      domain.UserRoleUser,
+		TenantID:  userID,
+		ExpiresAt: time.Now().Add(time.Hour),
+	})
+
+	client := &fakeTagDataHubClient{}
+	gw := &TagGateway{client: client}
+
+	_, err := gw.FetchTagCloud(ctx, 300)
+	require.NoError(t, err)
+	require.NotNil(t, client.gotFetchTagCloudReq)
+	require.NotNil(t, client.gotFetchTagCloudReq.UserId)
+	assert.Equal(t, userID.String(), client.gotFetchTagCloudReq.GetUserId())
+}
+
+func TestFetchTagCloud_RequiresAuthenticatedUser(t *testing.T) {
 	client := &fakeTagDataHubClient{}
 	gw := &TagGateway{client: client}
 
 	_, err := gw.FetchTagCloud(context.Background(), 300)
+	require.Error(t, err)
+	assert.Nil(t, client.gotFetchTagCloudReq)
+}
+
+func TestFetchTagCooccurrences_SendsUserHeaderAndRequiresUser(t *testing.T) {
+	userID := uuid.MustParse("11111111-1111-4111-8111-111111111111")
+	ctx := domain.SetUserContext(context.Background(), &domain.UserContext{
+		UserID:    userID,
+		Email:     "u@example.com",
+		Role:      domain.UserRoleUser,
+		TenantID:  userID,
+		ExpiresAt: time.Now().Add(time.Hour),
+	})
+
+	client := &fakeTagDataHubClient{}
+	gw := &TagGateway{client: client}
+
+	_, err := gw.FetchTagCooccurrences(context.Background(), []string{"ai", "go"})
+	require.Error(t, err)
+	assert.Empty(t, client.gotCooccUserHeader)
+
+	_, err = gw.FetchTagCooccurrences(ctx, []string{"ai", "go"})
 	require.NoError(t, err)
-	assert.Nil(t, client.gotFetchTagCloudReq.UserId, "the shared tag cloud must not carry a user scope")
+	assert.Equal(t, userID.String(), client.gotCooccUserHeader)
 }
 
 func TestSearchTagsByPrefix_RejectsEmptyUserID(t *testing.T) {

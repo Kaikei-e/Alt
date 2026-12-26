@@ -82,8 +82,12 @@ func (f *fakeArticleReadPort) BatchGetByIDs(_ context.Context, articleIDs []uuid
 	return f.articles, f.err
 }
 
-func (f *fakeArticleReadPort) GetLatestByFeedID(_ context.Context, feedID uuid.UUID) (*domain.ArticleContent, error) {
+func (f *fakeArticleReadPort) GetLatestByFeedID(ctx context.Context, feedID uuid.UUID) (*domain.ArticleContent, error) {
 	f.gotFeedID = feedID
+	if u, err := domain.GetUserFromContext(ctx); err == nil && u != nil {
+		id := u.UserID
+		f.gotUser = &id
+	}
 	return f.content, f.err
 }
 
@@ -515,14 +519,37 @@ func TestBatchGetArticlesByIDs_EmptyRequestSkipsTheQuery(t *testing.T) {
 
 func TestGetLatestArticleByFeedID_MissLeavesTheFieldUnset(t *testing.T) {
 	feedID := uuid.New()
+	userID := uuid.MustParse("11111111-1111-4111-8111-111111111111")
 	h, f := newArticleHandler(articleFakes{read: &fakeArticleReadPort{content: nil}})
 
-	resp, err := h.GetLatestArticleByFeedID(context.Background(), connect.NewRequest(&datahubv1.GetLatestArticleByFeedIDRequest{
+	req := connect.NewRequest(&datahubv1.GetLatestArticleByFeedIDRequest{
 		FeedId: feedID.String(),
-	}))
+	})
+	req.Header().Set("X-Alt-User-Id", userID.String())
+	resp, err := h.GetLatestArticleByFeedID(context.Background(), req)
 	require.NoError(t, err)
 	assert.Nil(t, resp.Msg.GetArticle(), "a feed registered but not yet crawled is not an error")
 	assert.Equal(t, feedID, f.read.gotFeedID)
+	require.NotNil(t, f.read.gotUser)
+	assert.Equal(t, userID, *f.read.gotUser)
+}
+
+func TestGetLatestArticleByFeedID_RejectsMissingOrInvalidUserHeader(t *testing.T) {
+	feedID := uuid.New()
+	for _, bad := range []string{"", "not-a-uuid", uuid.Nil.String()} {
+		read := &fakeArticleReadPort{}
+		h, _ := newArticleHandler(articleFakes{read: read})
+		req := connect.NewRequest(&datahubv1.GetLatestArticleByFeedIDRequest{
+			FeedId: feedID.String(),
+		})
+		if bad != "" {
+			req.Header().Set("X-Alt-User-Id", bad)
+		}
+		_, err := h.GetLatestArticleByFeedID(context.Background(), req)
+		require.Error(t, err)
+		assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+		assert.Equal(t, uuid.Nil, read.gotFeedID)
+	}
 }
 
 func TestGetLatestArticleByFeedID_RejectsUnparseableFeedID(t *testing.T) {
