@@ -29,7 +29,7 @@ case "$*" in
   *pg_isready*) ;;
   exec*)
     case "$(cat)" in
-      *atlas_schema_revisions*) echo 20260101000000 ;;
+      *atlas_schema_revisions*) [ -e "$FAKE/no_history" ] || echo 20260101000000 ;;
       *) case "$*" in *" alt-db "*) cat "$FAKE/running" ;; *) cat "$FAKE/created" ;; esac ;;
     esac ;;
   *"migrate apply"*) if [ -e "$FAKE/migrator_fails" ]; then echo "Error: checksum mismatch"; exit 1; fi ;;
@@ -84,6 +84,12 @@ class ConstraintCheckTest(unittest.TestCase):
         assert "missing" not in out
         removed = [" ".join(c.split()[:2]) for c in self.docker_calls()[-2:]]
         assert removed == ["rm -f", "network rm"]
+
+    def test_a_database_without_a_migration_history_cannot_be_compared(self) -> None:
+        (self.fake / "no_history").touch()
+        code, out = self.check(CREATED)
+        assert code == COULD_NOT_COMPARE, out
+        assert "no applied migration" in out
 
     def test_the_running_database_is_only_read_as_far_as_it_is_migrated(self) -> None:
         self.check(CREATED)
