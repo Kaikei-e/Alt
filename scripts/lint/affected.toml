@@ -571,6 +571,7 @@ paths = [
   "recap-worker/recap-worker/src/api/**",
   "recap-worker/recap-worker/src/clients/**/contract.rs",
   "recap-worker/recap-worker/src/clients/*contract*",
+  "recap-worker/recap-worker/src/store/models.rs",
   "recap-worker/recap-worker/tests/datahub_provider_name.rs",
   "recap-worker/recap-worker/tests/provider_verification.rs",
   "scripts/altharness/internal/lang/proto.go",

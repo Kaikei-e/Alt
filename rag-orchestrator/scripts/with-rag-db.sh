@@ -12,6 +12,7 @@ docker build --quiet --tag rag-db-test "$repo/rag-db"
 docker build --quiet --tag rag-db-migrator-test --file "$repo/rag-migration-atlas/docker/Dockerfile" "$repo/rag-migration-atlas"
 
 trap 'docker rm --force --volumes "$name" >/dev/null' EXIT
+trap 'exit 143' TERM
 docker run --detach --name "$name" --memory 1g --cpus 2 --publish 127.0.0.1::5432 \
   --env POSTGRES_USER=rag_user --env POSTGRES_PASSWORD=ragtest --env POSTGRES_DB=rag_db \
   "${docker_args[@]}" rag-db-test
