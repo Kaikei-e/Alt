@@ -1,10 +1,15 @@
 <script lang="ts">
 import { SquareArrowOutUpRight } from "@lucide/svelte";
+import { onDestroy } from "svelte";
 import { Spring } from "svelte/motion";
 import { type SwipeDirection, swipe } from "#lib/actions/swipe.js";
 import type { RenderFeed } from "#lib/schema/feed.js";
+import { articlePrefetcher } from "#lib/utils/articlePrefetcher.js";
 import { formatCompactDate } from "#lib/utils/feed.js";
-import { ogImageResolver } from "#lib/utils/ogImageResolver.js";
+import {
+	type OgImageOutcome,
+	ogImageResolver,
+} from "#lib/utils/ogImageResolver.js";
 import { createProxyImage } from "#lib/utils/proxyImage.svelte.js";
 
 interface Props {
@@ -34,12 +39,25 @@ const {
 }: Props = $props();
 
 let thumbnailArea = $state<HTMLElement | null>(null);
+let isGone = false;
+onDestroy(() => {
+	isGone = true;
+});
 
 const image = createProxyImage({
 	url: () => thumbnailProxyUrl,
 	container: () => thumbnailArea,
-	resolve: () => ogImageResolver().resolve(feed.feedId ?? ""),
+	resolve: resolveThumbnail,
 });
+
+// The text and the image lookup wait for the same publisher slot; the text goes first and may name the image.
+async function resolveThumbnail(): Promise<OgImageOutcome> {
+	const url = await articlePrefetcher.settledOgImage(feed.normalizedUrl);
+	if (url) return { status: "resolved", url };
+	// Once this card is gone, `feed` is the feed of the card that replaced it.
+	if (isGone) return { status: "unavailable", retryAfterMs: null };
+	return ogImageResolver().resolve(feed.feedId ?? "");
+}
 
 const SWIPE_THRESHOLD = 60;
 const HORIZONTAL_DRAG_GUARD_PX = 10;

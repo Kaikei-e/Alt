@@ -1,17 +1,20 @@
-import DOMPurify from "isomorphic-dompurify";
+import DOMPurify from "dompurify";
+import { purify } from "./purify";
 
 // Add hook to force target="_blank", rel="noopener noreferrer nofollow ugc",
 // and external-link class on external links for security against injection / phishing
-DOMPurify.addHook("afterSanitizeAttributes", (node) => {
-	if (node.tagName === "A") {
-		node.setAttribute("target", "_blank");
-		node.setAttribute("rel", "noopener noreferrer nofollow ugc");
-		const href = node.getAttribute("href") || "";
-		if (/^https?:\/\//i.test(href)) {
-			node.classList.add("external-link");
+if (DOMPurify.isSupported) {
+	DOMPurify.addHook("afterSanitizeAttributes", (node) => {
+		if (node.tagName === "A") {
+			node.setAttribute("target", "_blank");
+			node.setAttribute("rel", "noopener noreferrer nofollow ugc");
+			const href = node.getAttribute("href") || "";
+			if (/^https?:\/\//i.test(href)) {
+				node.classList.add("external-link");
+			}
 		}
-	}
-});
+	});
+}
 
 /**
  * Sanitizes HTML content using DOMPurify to prevent XSS attacks.
@@ -27,7 +30,7 @@ DOMPurify.addHook("afterSanitizeAttributes", (node) => {
 export function sanitizeHtml(html: string): string {
 	if (!html) return "";
 
-	return DOMPurify.sanitize(html, {
+	return purify(html, {
 		// Allowed tags - preserve rich content structure
 		// NOTE: img tags are intentionally excluded as Alt doesn't fetch images
 		// and img tags are a common XSS vector (onerror, onload events)

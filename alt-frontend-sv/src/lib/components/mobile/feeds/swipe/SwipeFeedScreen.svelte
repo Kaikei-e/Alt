@@ -34,23 +34,12 @@ import VisualPreviewCard from "./VisualPreviewCard.svelte";
 interface Props {
 	initialFeeds?: RenderFeed[];
 	initialNextCursor?: string | null;
-	initialArticleContent?: string | null;
-	initialArticleId?: string | null;
-	/**
-	 * The SSR-resolved og:image for the first card, as a signed
-	 * `/v1/images/proxy/...` path. Never a publisher URL — see
-	 * `+page.server.ts`, which drops the raw fallback it used to end with.
-	 */
-	initialOgImageProxyUrl?: string | null;
 	mode?: "default" | "visual-preview";
 }
 
 const {
 	initialFeeds = [],
 	initialNextCursor,
-	initialArticleContent: _initialArticleContent,
-	initialArticleId: _initialArticleId,
-	initialOgImageProxyUrl,
 	mode = "visual-preview",
 }: Props = $props();
 
@@ -367,6 +356,9 @@ onMount(() => {
 		void loadMore();
 	} else {
 		isInitialLoading = false;
+		if (activeFeed) {
+			void articlePrefetcher.ensureContent(activeFeed.normalizedUrl);
+		}
 	}
 });
 
@@ -422,6 +414,9 @@ onMount(() => {
 	if (!isVisualPreview) return;
 
 	articlePrefetcher.setOnArticleIdCached((feedUrl, articleId) => {
+		const index = feeds.findIndex((f) => f.normalizedUrl === feedUrl);
+		if (index < activeIndex) return;
+		if (index === activeIndex && currentOgImage) return;
 		batchPrefetchImagesClient([articleId])
 			.then((results) => {
 				for (const info of results) {
@@ -462,13 +457,10 @@ $effect(() => {
 const currentOgImage = $derived.by(() => {
 	void ogImageVersion;
 	if (!activeFeed) return null;
-	const cached = articlePrefetcher.getCachedOgImage(activeFeed.normalizedUrl);
-	if (cached) return cached;
-	if (activeFeed.ogImageProxyUrl) return activeFeed.ogImageProxyUrl;
-	if (activeIndex === 0 && initialOgImageProxyUrl) {
-		return initialOgImageProxyUrl;
-	}
-	return null;
+	return (
+		activeFeed.ogImageProxyUrl ||
+		articlePrefetcher.getCachedOgImage(activeFeed.normalizedUrl)
+	);
 });
 
 // Prefetch next feeds.

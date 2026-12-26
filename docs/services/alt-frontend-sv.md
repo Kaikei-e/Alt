@@ -262,7 +262,7 @@ All feed data from the backend is sanitized at the domain boundary before enteri
 
 ### Layer 2: HTML Sanitization (`src/lib/utils/sanitizeHtml.ts`)
 
-For cases where rich HTML must be rendered via Svelte's `{@html}` directive (e.g., article content detail views), `isomorphic-dompurify` (v3.x) provides defense-in-depth:
+For cases where rich HTML must be rendered via Svelte's `{@html}` directive (e.g., article content detail views), `dompurify` (v3.x) provides defense-in-depth:
 
 - **Allowlist approach**: Only structural tags (`p`, `h1`-`h6`, `ul`, `ol`, `table`, `blockquote`, `pre`, `code`, etc.), text formatting (`strong`, `em`, `mark`), and links (`a`) are permitted. All other tags (including `<script>`, `<iframe>`, `<img>`) are stripped.
 - **`<img>` intentionally excluded**: Image tags are blocked because Alt does not fetch images, and `<img>` is a common XSS vector via `onerror`/`onload` event handlers.
@@ -270,6 +270,7 @@ For cases where rich HTML must be rendered via Svelte's `{@html}` directive (e.g
 - **Link hardening**: A DOMPurify `afterSanitizeAttributes` hook forces `target="_blank"` and `rel="noopener noreferrer"` on all `<a>` tags.
 - **Protocol restriction**: A custom `ALLOWED_URI_REGEXP` limits `href` values to `http:` and `https:` schemes only.
 - **Data attributes disabled**: `ALLOW_DATA_ATTR: false` prevents `data:` URI injection.
+- **Browser only**: Sanitizing needs a DOM, which the server does not have. `sanitizeHtml()` and `parseMarkdown()` throw for non-empty input there instead of returning raw HTML ([[001150]]).
 
 **Usage**: The `sanitizeHtml()` function is called in `RenderFeedDetails.svelte` (mobile) before passing article content to `{@html}`. Both layers are covered by unit tests (`sanitize.test.ts`, `sanitizeHtml.test.ts`).
 

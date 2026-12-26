@@ -623,16 +623,16 @@ export class ArticlePrefetcher {
 				this.contentCache.delete(cacheKey);
 			}
 
-			if (response.article_id) {
-				this.articleIdCache.set(cacheKey, response.article_id);
-				this.onArticleIdCached?.(cacheKey, response.article_id);
-			}
-
 			// The proxy URL alone. `og_image_url` is the publisher's own URL and
 			// is deliberately not a fallback: an article whose image the signer
 			// could not or would not sign has no thumbnail on this surface.
 			this.ogImageCache.set(cacheKey, response.og_image_proxy_url || null);
 			this.onOgImageFetched?.();
+
+			if (response.article_id) {
+				this.articleIdCache.set(cacheKey, response.article_id);
+				this.onArticleIdCached?.(cacheKey, response.article_id);
+			}
 
 			this.evictOldEntries();
 			return response.content || null;
@@ -842,6 +842,12 @@ export class ArticlePrefetcher {
 	 */
 	public getCachedOgImage(feedUrl: string): string | null {
 		return this.ogImageCache.get(feedUrl) ?? null;
+	}
+
+	/** Like getCachedOgImage, but lets a text request in flight for this URL answer first. */
+	public async settledOgImage(feedUrl: string): Promise<string | null> {
+		await this.inflight.get(feedUrl);
+		return this.getCachedOgImage(feedUrl);
 	}
 
 	/**

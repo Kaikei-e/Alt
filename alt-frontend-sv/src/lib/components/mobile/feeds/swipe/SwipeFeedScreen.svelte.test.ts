@@ -71,6 +71,7 @@ const {
 		setOnOgImageFetched: vi.fn(),
 		setOnArticleIdCached: vi.fn(),
 		getCachedOgImage: vi.fn<() => string | null>(() => null),
+		settledOgImage: vi.fn<() => Promise<string | null>>(async () => null),
 		getCachedContent: vi.fn<() => string | null>(() => null),
 		getCachedArticleId: vi.fn<() => string | null>(() => null),
 		ensureContent: vi.fn(() => Promise.resolve("<p>Body</p>")),
