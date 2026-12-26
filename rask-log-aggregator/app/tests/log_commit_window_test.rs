@@ -9,9 +9,9 @@ use hyper_util::client::legacy::connect::{Connected, Connection};
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use hyper_util::service::TowerToHyperService;
 use rask::adapter::clickhouse::BatchWriter;
-use rask::domain::{EnrichedLogEntry, LogLevel};
+use rask::domain::{EnrichedLogEntry, LogLevel, OTelLog};
 use rask::error::AggregatorError;
-use rask::log_exporter::LogExporter;
+use rask::log_exporter::{LogExporter, OTelExporter};
 use std::collections::HashMap;
 use std::io;
 use std::pin::Pin;
@@ -74,7 +74,7 @@ struct StoredInsert {
     stored_at: Instant,
 }
 
-/// A `ClickHouse` that describes one table, stores inserts, and refuses requests while told to.
+/// A `ClickHouse` that describes its tables, stores inserts, and refuses requests while told to.
 #[derive(Clone)]
 struct Server {
     levels: &'static str,
@@ -139,7 +139,13 @@ async fn answer(
         return (StatusCode::SERVICE_UNAVAILABLE, b"starting up".to_vec());
     }
     if !query.unwrap_or_default().contains("INSERT") {
-        return (StatusCode::OK, describe_logs(server.levels));
+        let about_otel = String::from_utf8_lossy(&body).contains("otel_logs");
+        let columns = if about_otel {
+            OTEL_LOG_COLUMNS.to_vec()
+        } else {
+            log_columns(server.levels)
+        };
+        return (StatusCode::OK, describe(&columns));
     }
     tokio::time::sleep(STORE_DELAY).await;
     server
@@ -153,9 +159,8 @@ async fn answer(
     (StatusCode::OK, Vec::new())
 }
 
-/// The table's answer to `DESCRIBE TABLE`, which the client asks for before its first insert.
-fn describe_logs(levels: &str) -> Vec<u8> {
-    let columns = [
+fn log_columns(levels: &'static str) -> Vec<(&'static str, &'static str)> {
+    vec![
         ("service_type", "LowCardinality(String)"),
         ("log_type", "LowCardinality(String)"),
         ("message", "String"),
@@ -168,7 +173,29 @@ fn describe_logs(levels: &str) -> Vec<u8> {
         ("TraceId", "FixedString(32)"),
         ("SpanId", "FixedString(16)"),
         ("fields", "Map(String, String)"),
-    ];
+    ]
+}
+
+const OTEL_LOG_COLUMNS: [(&str, &str); 15] = [
+    ("Timestamp", "DateTime64(9, 'UTC')"),
+    ("ObservedTimestamp", "DateTime64(9, 'UTC')"),
+    ("TraceId", "FixedString(32)"),
+    ("SpanId", "FixedString(16)"),
+    ("TraceFlags", "UInt8"),
+    ("SeverityText", "LowCardinality(String)"),
+    ("SeverityNumber", "UInt8"),
+    ("Body", "String"),
+    ("ResourceSchemaUrl", "String"),
+    ("ResourceAttributes", "Map(LowCardinality(String), String)"),
+    ("ScopeSchemaUrl", "String"),
+    ("ScopeName", "String"),
+    ("ScopeVersion", "String"),
+    ("ScopeAttributes", "Map(LowCardinality(String), String)"),
+    ("LogAttributes", "Map(LowCardinality(String), String)"),
+];
+
+/// The table's answer to `DESCRIBE TABLE`, which the client asks for before its first insert.
+fn describe(columns: &[(&str, &str)]) -> Vec<u8> {
     let header = [
         "name",
         "type",
@@ -384,4 +411,66 @@ async fn a_caller_that_leaves_during_the_window_takes_only_its_own_rows_with_it(
     waiting.await.unwrap().unwrap();
     fx.server.assert_stored_once("still-waiting");
     assert_eq!(fx.server.stored_at("gave-up").len(), 0);
+}
+
+/// `app::run` gives the flush loop this long before the process exits.
+const EXIT_BUDGET: Duration = Duration::from_secs(8);
+
+/// Seven refusals put the loop into its longest wait, 10 s, by this time after the rows arrive.
+const REFUSALS: usize = 7;
+const INTO_THE_LONGEST_WAIT: Duration = Duration::from_secs(22);
+
+fn otel_log(body: &str) -> OTelLog {
+    OTelLog {
+        timestamp: 1_767_225_600_000_000_000,
+        observed_timestamp: 1_767_225_600_000_000_000,
+        trace_id: "0".repeat(32),
+        span_id: "0".repeat(16),
+        trace_flags: 0,
+        severity_text: "INFO".to_string(),
+        severity_number: 9,
+        body: body.to_string(),
+        resource_schema_url: String::new(),
+        resource_attributes: Arc::default(),
+        scope_schema_url: String::new(),
+        scope_name: String::new(),
+        scope_version: String::new(),
+        scope_attributes: Arc::default(),
+        log_attributes: HashMap::new(),
+        service_name: "svc-1".to_string(),
+    }
+}
+
+/// The sender of an `OTel` row was told Ok on arrival, so nobody else holds a copy.
+#[tokio::test(start_paused = true)]
+async fn shutdown_during_an_outage_wait_still_stores_accepted_otel_rows() {
+    let fx = start(Server::refusing(REFUSALS)).await;
+    let row = otel_log("accepted-before-the-stop");
+    fx.writer.export_otel_logs(vec![row]).await.unwrap();
+    tokio::time::sleep(INTO_THE_LONGEST_WAIT).await;
+    assert_eq!(
+        fx.server.inserts(),
+        0,
+        "the outage must still be waited out"
+    );
+
+    fx.shutdown.cancel();
+
+    let stopped = tokio::time::timeout(EXIT_BUDGET, fx.flush_loop).await;
+    assert!(stopped.is_ok(), "still waiting when the process exits");
+    fx.server.assert_stored_once("accepted-before-the-stop");
+}
+
+/// The process is killed at the end of its budget, so a loop that is still waiting never says what was lost.
+#[tokio::test(start_paused = true)]
+async fn shutdown_during_an_outage_that_lasts_ends_in_time_to_say_what_is_lost() {
+    let fx = start(Server::refusing(usize::MAX)).await;
+    let row = otel_log("never-accepted");
+    fx.writer.export_otel_logs(vec![row]).await.unwrap();
+    tokio::time::sleep(INTO_THE_LONGEST_WAIT).await;
+
+    fx.shutdown.cancel();
+
+    let stopped = tokio::time::timeout(EXIT_BUDGET, fx.flush_loop).await;
+    assert!(stopped.is_ok(), "still waiting when the process exits");
 }
