@@ -644,6 +644,60 @@ mod tests {
         assert_eq!(snapshot.disk_fallback_count, 0);
     }
 
+    fn collected(message: &str) -> LogEntry {
+        LogEntry {
+            container: discovered_container(),
+            stream: crate::collector::LogStream::Stdout,
+            timestamp: None,
+            raw_bytes: bytes::Bytes::from(format!("{message}\n")),
+        }
+    }
+
+    fn forwarder(reliability_manager: Arc<ReliabilityManager>, batch_size: usize) -> Forwarder {
+        Forwarder {
+            parser: Arc::new(UniversalParser::new()),
+            redaction_patterns: Arc::new(
+                compile_patterns().expect("redaction patterns must compile"),
+            ),
+            reliability_manager,
+            sender_config: test_sender_config(),
+            otlp_transmitter: default_otlp_handle(),
+            batch_size,
+            flush_interval: Duration::from_millis(1),
+        }
+    }
+
+    #[tokio::test]
+    async fn lines_that_queued_while_a_batch_was_sent_all_go_in_the_next_one() {
+        const LINES: usize = 300;
+        const BATCH_SIZE: usize = 10;
+        let aggregator = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_millis(5)))
+            .mount(&aggregator)
+            .await;
+        let storage_dir = tempfile::tempdir().unwrap();
+        let reliability_manager =
+            build_reliability_manager(aggregator.uri(), storage_dir.path().to_path_buf()).await;
+        let (log_tx, mut log_rx) = mpsc::channel(LINES);
+        for n in 0..LINES {
+            log_tx.send(collected(&format!("line {n}"))).await.unwrap();
+        }
+        drop(log_tx);
+        let (_shutdown_tx, mut shutdown_rx) = mpsc::unbounded_channel();
+
+        forwarder(Arc::new(reliability_manager), BATCH_SIZE)
+            .run(&mut log_rx, &mut shutdown_rx, &CancellationToken::new())
+            .await;
+
+        let sent = aggregator.received_requests().await.unwrap();
+        assert_eq!(
+            sent.len(),
+            LINES / BATCH_SIZE,
+            "requests used for {LINES} waiting lines"
+        );
+    }
+
     #[tokio::test]
     async fn enrich_log_entry_redacts_credentials_in_parsed_entries() {
         let parser = UniversalParser::new();
