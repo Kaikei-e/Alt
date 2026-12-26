@@ -34,11 +34,25 @@ if TYPE_CHECKING:
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 BASH_BIN = shutil.which("bash")
 EXPECTED_REQUIRED_PG_DUMPS = 4
+EXPECTED_ALL_DATABASES = 8
 
 
 def _require_bash() -> str:
     assert BASH_BIN is not None, "bash executable not found on PATH"
     return BASH_BIN
+
+
+def run_script(
+    script: Path, args: Sequence[str], env: dict[str, str], timeout: int
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(  # noqa: S603 - fixed argv built in this test
+        [_require_bash(), str(script), *args],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        check=False,
+    )
 
 
 @dataclass(frozen=True)
@@ -325,7 +339,8 @@ class TestRestoreVerifyScript(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             res, log = run_restore_verify(self.script_path, tmpdir, ["--dry-run", "--skip-cleanup"])
             assert res.returncode == 0, f"{res.stderr}\n{res.stdout}"
-            assert "Restore verification PASSED" in res.stdout, res.stdout
+            assert "Nothing was restored" in res.stdout, res.stdout
+            assert "Restore verification PASSED" not in res.stdout, res.stdout
             assert "pg_restore" not in log, log
 
     def test_volume_snapshot_selected_by_scheduled_tag(self) -> None:
@@ -515,7 +530,7 @@ class TestRestoreVerifyScript(unittest.TestCase):
     def test_fetched_dumps_live_in_private_temp_dir(self) -> None:
         content = self.script_path.read_text()
         assert "umask 077" in content, content
-        assert 'mktemp -d "/tmp/${VERIFY_PREFIX}-dumps' in content, content
+        assert 'mktemp -d "${TMPDIR:-/tmp}/${VERIFY_PREFIX}-dumps' in content, content
         assert 'dump latest "/postgres/${db}.dump" --tag "pg-${db}"' in content, content
 
 
@@ -545,15 +560,7 @@ class TestBackupAllScriptBehavior(unittest.TestCase):
         *,
         timeout: int = 15,
     ) -> subprocess.CompletedProcess[str]:
-        bash_bin = _require_bash()
-        return subprocess.run(  # noqa: S603 - fixed argv built in this test
-            [bash_bin, str(self.script_path), *extra_args],
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            check=False,
-        )
+        return run_script(self.script_path, extra_args, env, timeout)
 
     def test_in_container_enforcement(self) -> None:
         """backup-all.sh must refuse to run if IN_CONTAINER is not set."""
@@ -669,8 +676,8 @@ exit 1
             (mock_bin / "restic").write_text(f"""#!/bin/bash
 echo "restic $*" >> "{mock_log}"
 if [[ "$*" =~ "--stdin" ]]; then
-    cat > /dev/null
-    exit 0
+    while [[ "$1" != "--" ]]; do shift; done; shift; "$@" > /dev/null
+    exit
 fi
 if [[ "$*" =~ "snapshots" ]]; then
     echo '[]'
@@ -1178,8 +1185,8 @@ exit 1
             # Restic fails
             (mock_bin / "restic").write_text("""#!/bin/bash
 if [[ "$*" =~ "--stdin" ]]; then
-    cat > /dev/null
-    exit 0
+    while [[ "$1" != "--" ]]; do shift; done; shift; "$@" > /dev/null
+    exit
 fi
 if [[ "$*" =~ " tag " ]]; then
     exit 0
@@ -1245,7 +1252,7 @@ exit 1
 
             (mock_bin / "restic").write_text(f"""#!/bin/bash
 echo "restic $*" >> "{mock_log}"
-if [[ "$*" =~ "--stdin" ]]; then cat > /dev/null; exit 0; fi
+if [[ "$*" =~ "--stdin" ]]; then while [[ "$1" != "--" ]]; do shift; done; shift; "$@" > /dev/null; exit; fi
 if [[ "$*" =~ "snapshots" ]]; then echo '[]'; exit 0; fi
 if [[ "$*" =~ "stats" ]]; then echo '{{"total_size": 1024}}'; exit 0; fi
 exit 0
@@ -1340,7 +1347,7 @@ fi
                     log_content
                 )
                 assert f"--stdin-filename postgres/{host}.dump" in log_content, log_content
-                assert f"--add pg-dump --add pg-{host}" in log_content, log_content
+                assert f"--tag pg-dump --tag pg-{host} " in log_content, log_content
                 ckpt_pgpass = f"PGPASS={host}:*:postgres:{user}:{secret}"
                 assert (
                     f"psql {ckpt_pgpass} -h {host} -U {user} -d postgres -c CHECKPOINT;"
@@ -1560,7 +1567,6 @@ class TestBackupAllNoPlaintextNoArgvSecrets(unittest.TestCase):
         *,
         restic_script: str | None = None,
         drop_restic_password: bool = False,
-        pg_dump_rc: int = 0,
     ) -> tuple[subprocess.CompletedProcess[str], str, Path]:
         bash_bin = _require_bash()
         mock_bin = Path(tmpdir) / "bin"
@@ -1581,8 +1587,8 @@ class TestBackupAllNoPlaintextNoArgvSecrets(unittest.TestCase):
             or f"""#!/bin/bash
 echo "restic $*" >> "{mock_log}"
 if [[ "$*" =~ "--stdin" ]]; then
-    cat > /dev/null
-    exit 0
+    while [[ "$1" != "--" ]]; do shift; done; shift; "$@" > /dev/null
+    exit
 fi
 if [[ "$*" =~ "snapshots" ]]; then echo '[]'; fi
 if [[ "$*" =~ "stats" ]]; then echo '{{"total_size": 1}}'; fi
@@ -1591,7 +1597,6 @@ exit 0
             "pg_dump": f"""#!/bin/bash
 echo "pg_dump env_has_PGPASSWORD=${{PGPASSWORD:+yes}} file=$PGPASSFILE mode=$(stat -c %a "$PGPASSFILE") args=$*" >> "{mock_log}"
 echo "fake dump payload"
-exit {pg_dump_rc}
 """,
             "psql": f"""#!/bin/bash
 echo "psql env_has_PGPASSWORD=${{PGPASSWORD:+yes}} args=$*" >> "{mock_log}"
@@ -1701,17 +1706,9 @@ fi
                 line for line in log.splitlines() if line.startswith("restic") and "--stdin" in line
             ]
             assert len(stdin_lines) == EXPECTED_REQUIRED_PG_DUMPS, stdin_lines
-            for line in stdin_lines:
-                assert "--tag pg-" not in line, "selectable tags must not be present at backup time"
             assert any("--stdin-filename postgres/alt-db.dump" in line for line in stdin_lines), (
                 stdin_lines
             )
-            tag_lines = [
-                line for line in log.splitlines() if line.startswith("restic") and " tag " in line
-            ]
-            assert any(
-                "--add pg-dump" in line and "--add pg-alt-db" in line for line in tag_lines
-            ), tag_lines
             assert any(
                 "--stdin-filename postgres/kratos-db.dump" in line for line in stdin_lines
             ), stdin_lines
@@ -1739,19 +1736,20 @@ fi
         with tempfile.TemporaryDirectory() as tmpdir:
             restic = f"""#!/bin/bash
 echo "restic $*" >> "{Path(tmpdir) / "commands.log"}"
-if [[ "$*" =~ "--stdin" ]]; then cat > /dev/null; exit 1; fi
+if [[ "$*" =~ "--stdin" ]]; then exit 1; fi
 exit 0
 """
             res, _log, _ = self._run(tmpdir, ("--pg-only",), restic_script=restic)
             assert res.returncode != 0, res.stdout + res.stderr
             assert "Backup FAILED" in res.stdout, res.stdout
 
-    def test_pg_dump_failure_forgets_snapshot_by_id_and_leaves_no_selectable_tag(self) -> None:
+    def test_empty_dump_is_forgotten_by_id(self) -> None:
+        """restic saves the snapshot and exits with 3 when the dump has no data."""
         with tempfile.TemporaryDirectory() as tmpdir:
             log_path = Path(tmpdir) / "commands.log"
             restic = f"""#!/bin/bash
 echo "restic $*" >> "{log_path}"
-if [[ "$*" =~ "--stdin" ]]; then cat > /dev/null; exit 0; fi
+if [[ "$*" =~ "--stdin" ]]; then exit 3; fi
 if [[ "$*" =~ "snapshots" && "$*" =~ "--tag pgdump-" ]]; then
     echo '[{{"id":"deadbeef01"}}]'
     exit 0
@@ -1759,32 +1757,23 @@ fi
 if [[ "$*" =~ "snapshots" ]]; then echo '[]'; fi
 exit 0
 """
-            res, log, _ = self._run(tmpdir, ("--pg-only",), restic_script=restic, pg_dump_rc=1)
+            res, log, _ = self._run(tmpdir, ("--pg-only",), restic_script=restic)
             assert res.returncode != 0, res.stdout + res.stderr
             assert "Backup FAILED" in res.stdout, res.stdout
             assert "forget deadbeef01" in log, log
-            added_tags = [
-                line
-                for line in log.splitlines()
-                if line.startswith("restic") and " tag " in line and "--add" in line
-            ]
-            assert not added_tags, added_tags
-            for line in log.splitlines():
-                if line.startswith("restic") and "--stdin" in line:
-                    assert "pg-alt-db" not in line, line
 
     def test_failed_snapshot_cleanup_is_reported_as_error(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             log_path = Path(tmpdir) / "commands.log"
             restic = f"""#!/bin/bash
 echo "restic $*" >> "{log_path}"
-if [[ "$*" =~ "--stdin" ]]; then cat > /dev/null; exit 0; fi
+if [[ "$*" =~ "--stdin" ]]; then exit 3; fi
 if [[ "$*" =~ "snapshots" && "$*" =~ "--tag pgdump-" ]]; then echo '[{{"id":"deadbeef01"}}]'; exit 0; fi
 if [[ "$*" =~ "forget" && ! "$*" =~ "--prune" ]]; then echo "Fatal: locked" >&2; exit 1; fi
 if [[ "$*" =~ "snapshots" ]]; then echo '[]'; fi
 exit 0
 """
-            res, _log, _ = self._run(tmpdir, ("--pg-only",), restic_script=restic, pg_dump_rc=1)
+            res, _log, _ = self._run(tmpdir, ("--pg-only",), restic_script=restic)
             assert res.returncode != 0, res.stdout + res.stderr
             assert "Failed to remove incomplete dump snapshot deadbeef01" in res.stdout, res.stdout
 
@@ -1843,25 +1832,20 @@ class TestBackupRunbookCoverage(unittest.TestCase):
         assert "**Known gap**" not in content, (
             "Stale known-gap note must be removed once the three DBs are backed up"
         )
-        loops = [line for line in content.splitlines() if line.strip().startswith("for db in ")]
-        assert loops, "Disaster recovery dump loop missing from docs/runbooks/backup-restore.md"
-        for db in (
-            "alt-db",
-            "kratos-db",
-            "recap-db",
-            "rag-db",
-            "pact-db",
-            "knowledge-sovereign-db",
-            "pre-processor-db",
-            "acolyte-db",
-        ):
-            assert db in loops[0], f"{db} missing from DR loop: {loops[0]}"
+        rows = content.partition("done <<'EOF'\n")[2].partition("\nEOF")[0].splitlines()
+        # Columns: database, user, database name, secret, as in backup-all.sh
+        script = (REPO_ROOT / "scripts/backup/backup-all.sh").read_text()
+        script = script.replace("${default_alt_user}", "alt_db_user")
+        dumped = script.replace("${alt_pwd_file}", "postgres_password").splitlines()
+        assert len(rows) == EXPECTED_ALL_DATABASES, rows
+        for row in rows:
+            assert any(all(column in line for column in row.split()) for line in dumped), row
 
     def test_runbook_does_not_restore_databases_from_raw_volumes(self) -> None:
         """Raw copies leave out pg_wal, so PostgreSQL cannot start from them."""
         content = (REPO_ROOT / "docs/runbooks/backup-restore.md").read_text()
         for volume in ("db_data_17", "kratos_db_data", "knowledge-sovereign-db-data"):
-            assert f"/tmp/restore/data/{volume}" not in content, volume  # noqa: S108 - runbook text
+            assert f"restore/data/{volume}" not in content, volume
         for line in content.splitlines():
             if line.strip().startswith("for vol in "):
                 assert "db" not in line, line
@@ -2036,9 +2020,10 @@ class BackupSandbox:
         path.chmod(0o755)
 
     def run(self, script: str, *args: str, **env: str) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(  # noqa: S603 - fixed argv built in this test
-            [_require_bash(), str(self.scripts / script), *args],
-            env={
+        return run_script(
+            self.scripts / script,
+            args,
+            {
                 "PATH": f"{self.bin}:{os.environ['PATH']}",
                 "IN_CONTAINER": "1",
                 "BACKUP_ROOT": str(self.backups),
@@ -2047,18 +2032,23 @@ class BackupSandbox:
                 "FAKE_RESTIC_STATE": str(self.state),
                 **env,
             },
-            capture_output=True,
-            text=True,
             timeout=20,
-            check=False,
         )
 
     def backup(self, *args: str, **env: str) -> None:
         res = self.run("backup-all.sh", *args, **env)
         assert res.returncode == 0, res.stdout + res.stderr
 
+    def _repo_file(self, repo: str) -> Path:
+        return self.state / (repo.strip("/").replace("/", "_").replace(":", "_") + ".json")
+
+    def add_snapshot(self, tag: str) -> None:
+        path = self._repo_file(self.local_repo)
+        found = json.loads(path.read_text())
+        path.write_text(json.dumps([*found, {**found[-1], "id": tag, "tags": [tag]}]))
+
     def snapshots(self, repo: str, tag: str) -> list[dict[str, object]]:
-        path = self.state / (repo.strip("/").replace("/", "_").replace(":", "_") + ".json")
+        path = self._repo_file(repo)
         found = json.loads(path.read_text()) if path.exists() else []
         return [s for s in found if tag in s["tags"]]
 
@@ -2218,14 +2208,7 @@ class TestHealthcheckPings(SandboxTestCase):
 class TestOffsiteCopyHoldsTheDumps(SandboxTestCase):
     def test_every_good_dump_reaches_the_remote_repository(self) -> None:
         self.box.backup()
-        subprocess.run(  # noqa: S603 - fixed argv built in this test
-            [
-                str(self.box.bin / "restic"),
-                *("-r", self.box.local_repo, "backup", "--tag", "manual-test"),
-            ],
-            env={"PATH": os.environ["PATH"], "FAKE_RESTIC_STATE": str(self.box.state)},
-            check=True,
-        )
+        self.box.add_snapshot("manual-test")
         res = self.box.run("sync-offsite.sh", REMOTE_REPO=self.box.remote_repo)
         assert res.returncode == 0, res.stdout + res.stderr
         for tag in ("scheduled", *(f"pg-{db}" for db in REQUIRED_DATABASES)):

@@ -551,15 +551,9 @@ groups:
                   type: query
               expression: B
               type: threshold
-        # The one rule where dropping Alerting costs real coverage, and it is
-        # worth naming rather than burying. restore-verify.sh only creates
-        # backup_restore_verify.prom after its first successful run, so "has
-        # never been verified" presents as no data and is now unreported once
-        # the exporter itself is healthy. Closing that needs the script to write
-        # a backup_restore_verify_last_timestamp 0 sentinel at install time, the
-        # same shape pre-processor's relay uses to keep "never ticked"
-        # distinguishable from "ticked and reported zero". Until then this rule
-        # covers stale verification but not absent verification.
+        # backup-metrics.sh writes backup_restore_verify_last_timestamp 0 until
+        # restore-verify.sh has run once, so "has never been verified" fires
+        # here instead of presenting as no data.
         noDataState: OK
         execErrState: Error
         for: 30m

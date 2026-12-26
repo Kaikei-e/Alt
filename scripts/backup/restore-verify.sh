@@ -232,7 +232,7 @@ get_snapshot_info() {
 # Step 2: Restore snapshot to temporary directory
 restore_snapshot() {
     # Allocate unique host temporary directory
-    HOST_RESTORE_DIR="$(mktemp -d "/tmp/${VERIFY_PREFIX}-host-${TIMESTAMP}-XXXXXX")" || return 1
+    HOST_RESTORE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/${VERIFY_PREFIX}-host-${TIMESTAMP}-XXXXXX")" || return 1
     RESTORE_DIR="$HOST_RESTORE_DIR"
     TEMP_DIRS+=("$HOST_RESTORE_DIR")
 
@@ -289,7 +289,7 @@ verify_pg_restore() {
     # Dumps are separate per-database snapshots; fetch each into a private temp dir (umask 077).
     local dump_dir=""
     if [[ "$DRY_RUN" != true ]]; then
-        dump_dir="$(mktemp -d "/tmp/${VERIFY_PREFIX}-dumps-${TIMESTAMP}-XXXXXX")" || {
+        dump_dir="$(mktemp -d "${TMPDIR:-/tmp}/${VERIFY_PREFIX}-dumps-${TIMESTAMP}-XXXXXX")" || {
             log_error "Failed to allocate private directory for dump files"
             return 1
         }
@@ -380,10 +380,10 @@ verify_pg_restore() {
             "$pg_image" \
             "${run_cmd[@]}" >/dev/null 2>&1
 
-        # Wait for PostgreSQL to be ready
+        # Ask over TCP: the image's init server answers on the socket before verify_db exists.
         local wait_count=0
         local max_wait=30
-        while ! docker exec "$container_name" pg_isready -U postgres >/dev/null 2>&1; do
+        while ! docker exec "$container_name" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; do
             sleep 1
             wait_count=$((wait_count + 1))
             if [[ $wait_count -ge $max_wait ]]; then
@@ -500,6 +500,8 @@ main() {
     # Set trap for cleanup
     trap cleanup EXIT
 
+    if [[ "$DRY_RUN" == true ]]; then HEALTHCHECK_VERIFY_URL=""; fi
+
     ping_verify_healthcheck "start"
 
     local start_time
@@ -521,7 +523,10 @@ main() {
     end_time=$(date +%s)
     local duration=$((end_time - start_time))
 
-    if [[ "$verify_success" == true ]]; then
+    if [[ "$DRY_RUN" == true ]]; then
+        log_info "[DRY-RUN] Nothing was restored; no result is recorded"
+        [[ "$verify_success" == true ]] || exit 1
+    elif [[ "$verify_success" == true ]]; then
         write_metrics 1 "$duration"
         ping_verify_healthcheck "success"
         log_success "=========================================="

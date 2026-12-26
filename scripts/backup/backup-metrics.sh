@@ -17,6 +17,8 @@
 #
 
 set -euo pipefail
+# The collector that reads the file does not run as root.
+umask 022
 
 # Configuration
 RESTIC_REPOSITORY="${RESTIC_REPOSITORY:-/backups/restic-repo}"
@@ -24,7 +26,7 @@ RESTIC_PASSWORD_FILE="${RESTIC_PASSWORD_FILE:-/run/secrets/restic_password}"
 METRICS_DIR="${METRICS_DIR:-/backups/metrics}"
 
 METRICS_FILE="${METRICS_DIR}/backup_metrics.prom"
-TEMP_FILE="${METRICS_FILE}.tmp"
+TEMP_FILE="${METRICS_FILE}.tmp.$$"
 
 # Create metrics directory
 mkdir -p "$METRICS_DIR"
@@ -36,6 +38,9 @@ cat > "$TEMP_FILE" << 'EOF'
 
 EOF
 
+# Prometheus rejects the whole file when a metric is declared twice
+declare -A DECLARED=()
+
 # Helper to add metric
 add_metric() {
     local name="$1"
@@ -44,19 +49,36 @@ add_metric() {
     local value="$4"
     local labels="${5:-}"
 
-    echo "# HELP ${name} ${help}" >> "$TEMP_FILE"
-    echo "# TYPE ${name} ${type}" >> "$TEMP_FILE"
+    if [[ -z "${DECLARED[$name]:-}" ]]; then
+        echo "# HELP ${name} ${help}" >> "$TEMP_FILE"
+        echo "# TYPE ${name} ${type}" >> "$TEMP_FILE"
+        DECLARED[$name]=1
+    fi
 
     if [[ -n "$labels" ]]; then
         echo "${name}{${labels}} ${value}" >> "$TEMP_FILE"
     else
         echo "${name} ${value}" >> "$TEMP_FILE"
     fi
-    echo "" >> "$TEMP_FILE"
 }
 
-# Check if Restic repository exists
-if [[ ! -d "$RESTIC_REPOSITORY" ]]; then
+# .time becomes a Unix timestamp: neither BusyBox date nor jq reads RFC 3339 with nanoseconds and an offset.
+list_snapshots() {
+    restic --no-lock -r "$1" snapshots --json | jq -c '
+        def epoch:
+            capture("^(?<t>[0-9-]+T[0-9:]+)([.][0-9]+)?(Z|(?<sign>[+-])(?<h>[0-9]{2}):(?<m>[0-9]{2}))$")
+            | ((.h // "0" | tonumber) * 3600 + (.m // "0" | tonumber) * 60) as $offset
+            | (.t + "Z" | fromdateiso8601) - (if .sign == "-" then -$offset else $offset end);
+        map(.time |= epoch)'
+}
+
+# Field of the latest snapshot with a tag, or 0 when there is none
+latest() {
+    jq -r --arg tag "$1" "[.[] | select((.tags // []) | index(\$tag))] | max_by(.time) | $2 // 0" <<< "$SNAPSHOTS_JSON"
+}
+
+# Check if the Restic repository can be opened
+if ! restic --no-lock -r "$RESTIC_REPOSITORY" cat config > /dev/null; then
     add_metric "backup_repository_initialized" "gauge" "Whether the backup repository is initialized (0=no, 1=yes)" "0"
     mv "$TEMP_FILE" "$METRICS_FILE"
     exit 0
@@ -65,29 +87,25 @@ fi
 add_metric "backup_repository_initialized" "gauge" "Whether the backup repository is initialized (0=no, 1=yes)" "1"
 
 # Get snapshot information
-SNAPSHOTS_JSON=$(restic -r "$RESTIC_REPOSITORY" snapshots --json 2>/dev/null || echo "[]")
+SNAPSHOTS_JSON=$(list_snapshots "$RESTIC_REPOSITORY")
 SNAPSHOT_COUNT=$(echo "$SNAPSHOTS_JSON" | jq 'length')
 
 add_metric "backup_restic_snapshot_count" "gauge" "Total number of Restic snapshots" "$SNAPSHOT_COUNT"
 
-# Get latest snapshot timestamp
-if [[ "$SNAPSHOT_COUNT" -gt 0 ]]; then
-    LATEST_SNAPSHOT=$(echo "$SNAPSHOTS_JSON" | jq -r 'sort_by(.time) | last | .time')
-    LATEST_TIMESTAMP=$(date -d "$LATEST_SNAPSHOT" +%s 2>/dev/null || echo 0)
+LATEST_TIMESTAMP=$(jq 'max_by(.time).time // 0' <<< "$SNAPSHOTS_JSON")
+add_metric "backup_last_success_timestamp" "gauge" "Unix timestamp of last successful Restic backup" "$LATEST_TIMESTAMP" 'type="restic"'
+# Only the daily run copies the volumes, so this one goes stale when hourly dumps still succeed.
+add_metric "backup_last_success_timestamp" "gauge" "Unix timestamp of last successful Restic backup" "$(latest scheduled .time)" 'type="full"'
 
-    add_metric "backup_last_success_timestamp" "gauge" "Unix timestamp of last successful Restic backup" "$LATEST_TIMESTAMP" 'type="restic"'
-
-    # Calculate age of latest backup in hours
-    CURRENT_TIME=$(date +%s)
-    BACKUP_AGE_HOURS=$(( (CURRENT_TIME - LATEST_TIMESTAMP) / 3600 ))
-    add_metric "backup_age_hours" "gauge" "Age of latest backup in hours" "$BACKUP_AGE_HOURS" 'type="restic"'
-else
-    add_metric "backup_last_success_timestamp" "gauge" "Unix timestamp of last successful Restic backup" "0" 'type="restic"'
-    add_metric "backup_age_hours" "gauge" "Age of latest backup in hours" "-1" 'type="restic"'
+# Age of latest backup in hours
+BACKUP_AGE_HOURS=-1
+if [[ "$LATEST_TIMESTAMP" -gt 0 ]]; then
+    BACKUP_AGE_HOURS=$(( ($(date +%s) - LATEST_TIMESTAMP) / 3600 ))
 fi
+add_metric "backup_age_hours" "gauge" "Age of latest backup in hours" "$BACKUP_AGE_HOURS" 'type="restic"'
 
 # Get repository statistics
-REPO_STATS=$(restic -r "$RESTIC_REPOSITORY" stats --json 2>/dev/null || echo '{"total_size":0}')
+REPO_STATS=$(restic --no-lock -r "$RESTIC_REPOSITORY" stats --json 2>/dev/null || echo '{"total_size":0}')
 TOTAL_SIZE=$(echo "$REPO_STATS" | jq -r '.total_size // 0')
 FILE_COUNT=$(echo "$REPO_STATS" | jq -r '.total_file_count // 0')
 
@@ -108,19 +126,10 @@ DATABASES=(
     "acolyte-db"
 )
 for db in "${DATABASES[@]}"; do
-    # Latest streamed dump snapshot for this database
-    PG_SNAPSHOT=$(echo "$SNAPSHOTS_JSON" | jq -c --arg tag "pg-${db}" '[.[] | select((.tags // []) | index($tag))] | sort_by(.time) | last // empty' 2>/dev/null || echo "")
-
-    if [[ -n "$PG_SNAPSHOT" ]]; then
-        PG_BACKUP_TIME=$(date -d "$(echo "$PG_SNAPSHOT" | jq -r '.time')" +%s 2>/dev/null || echo 0)
-        PG_BACKUP_SIZE=$(echo "$PG_SNAPSHOT" | jq -r '.summary.total_bytes_processed // 0')
-
-        add_metric "backup_postgres_last_success_timestamp" "gauge" "Unix timestamp of last successful PostgreSQL backup" "$PG_BACKUP_TIME" "database=\"${db}\""
-        add_metric "backup_postgres_size_bytes" "gauge" "Size of latest PostgreSQL backup in bytes" "$PG_BACKUP_SIZE" "database=\"${db}\""
-    else
-        add_metric "backup_postgres_last_success_timestamp" "gauge" "Unix timestamp of last successful PostgreSQL backup" "0" "database=\"${db}\""
-        add_metric "backup_postgres_size_bytes" "gauge" "Size of latest PostgreSQL backup in bytes" "0" "database=\"${db}\""
-    fi
+    add_metric "backup_postgres_last_success_timestamp" "gauge" "Unix timestamp of last successful PostgreSQL backup" "$(latest "pg-${db}" .time)" "database=\"${db}\""
+done
+for db in "${DATABASES[@]}"; do
+    add_metric "backup_postgres_size_bytes" "gauge" "Size of latest PostgreSQL backup in bytes" "$(latest "pg-${db}" .summary.total_bytes_processed)" "database=\"${db}\""
 done
 
 # Disk space metrics for backup directory
@@ -137,18 +146,10 @@ add_metric "backup_disk_usage_percent" "gauge" "Disk usage percentage for backup
 # Offsite sync status (if remote repository configured)
 REMOTE_REPO="${REMOTE_REPO:-}"
 if [[ -n "$REMOTE_REPO" ]]; then
-    REMOTE_SNAPSHOTS=$(restic -r "$REMOTE_REPO" snapshots --json 2>/dev/null | jq 'length' || echo "-1")
-
-    if [[ "$REMOTE_SNAPSHOTS" != "-1" ]]; then
-        add_metric "backup_offsite_snapshot_count" "gauge" "Number of snapshots in offsite repository" "$REMOTE_SNAPSHOTS"
+    if REMOTE_JSON=$(list_snapshots "$REMOTE_REPO"); then
+        add_metric "backup_offsite_snapshot_count" "gauge" "Number of snapshots in offsite repository" "$(jq length <<< "$REMOTE_JSON")"
         add_metric "backup_offsite_reachable" "gauge" "Whether offsite repository is reachable (0=no, 1=yes)" "1"
-
-        # Get latest offsite snapshot
-        REMOTE_LATEST=$(restic -r "$REMOTE_REPO" snapshots --json 2>/dev/null | jq -r 'sort_by(.time) | last | .time' || echo "")
-        if [[ -n "$REMOTE_LATEST" && "$REMOTE_LATEST" != "null" ]]; then
-            REMOTE_TIMESTAMP=$(date -d "$REMOTE_LATEST" +%s 2>/dev/null || echo 0)
-            add_metric "backup_offsite_last_success_timestamp" "gauge" "Unix timestamp of last offsite backup" "$REMOTE_TIMESTAMP"
-        fi
+        add_metric "backup_offsite_last_success_timestamp" "gauge" "Unix timestamp of last offsite backup" "$(jq 'max_by(.time).time // 0' <<< "$REMOTE_JSON")"
     else
         add_metric "backup_offsite_reachable" "gauge" "Whether offsite repository is reachable (0=no, 1=yes)" "0"
     fi
@@ -160,6 +161,8 @@ if [[ -f "$VERIFY_METRICS_FILE" ]]; then
     echo "# Restore verification metrics (from restore-verify.sh)" >> "$TEMP_FILE"
     cat "$VERIFY_METRICS_FILE" >> "$TEMP_FILE"
     echo "" >> "$TEMP_FILE"
+else
+    add_metric "backup_restore_verify_last_timestamp" "gauge" "Unix timestamp of last restore verification" "0"
 fi
 
 # Add generation timestamp

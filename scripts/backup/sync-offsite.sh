@@ -24,18 +24,21 @@
 set -uo pipefail
 
 # Configuration
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TIMESTAMP=$(date +%Y%m%d_%H%M%S)
 LOG_FILE="/backups/logs/sync-offsite-${TIMESTAMP}.log"
 
 # Defaults
 RESTIC_REPOSITORY="${RESTIC_REPOSITORY:-/backups/restic-repo}"
-RESTIC_PASSWORD_FILE="${RESTIC_PASSWORD_FILE:-/run/secrets/restic_password}"
+export RESTIC_PASSWORD_FILE="${RESTIC_PASSWORD_FILE:-/run/secrets/restic_password}"
+export RESTIC_FROM_PASSWORD_FILE="${RESTIC_FROM_PASSWORD_FILE:-$RESTIC_PASSWORD_FILE}"
 TAILSCALE_HOST="${TAILSCALE_HOST:-backup-server}"
 REMOTE_REPO="${REMOTE_REPO:-sftp:${TAILSCALE_HOST}:/backups/alt/restic-repo}"
 REMOTE_KEEP_DAILY="${REMOTE_KEEP_DAILY:-30}"
 REMOTE_KEEP_WEEKLY="${REMOTE_KEEP_WEEKLY:-12}"
 REMOTE_KEEP_MONTHLY="${REMOTE_KEEP_MONTHLY:-6}"
+
+# Volume copies and good database dumps; backup-all.sh sets both tags
+SYNC_TAGS=(--tag scheduled --tag pg-dump)
 
 # Flags
 CHECK_ONLY=false
@@ -156,25 +159,8 @@ check_ssh() {
     return 0
 }
 
-# Helper to run restic (via Docker if not installed natively)
 run_restic() {
-    if [[ -n "$RESTIC_PASSWORD_FILE" && -z "${RESTIC_FROM_PASSWORD_FILE:-}" ]]; then
-        export RESTIC_FROM_PASSWORD_FILE="$RESTIC_PASSWORD_FILE"
-    fi
-
-    if command -v restic &>/dev/null; then
-        restic "$@"
-    else
-        docker run --rm -i \
-            --net=host \
-            -e RESTIC_PASSWORD_FILE="$RESTIC_PASSWORD_FILE" \
-            -e RESTIC_FROM_PASSWORD_FILE="$RESTIC_FROM_PASSWORD_FILE" \
-            -v "$SCRIPT_DIR/../../secrets/ssh/id_ed25519_backup:/root/.ssh/id_ed25519:ro" \
-            -v "$SCRIPT_DIR/../../secrets/ssh/known_hosts:/root/.ssh/known_hosts:ro" \
-            -v "$RESTIC_REPOSITORY:$RESTIC_REPOSITORY" \
-            -v "$RESTIC_PASSWORD_FILE:$RESTIC_PASSWORD_FILE:ro" \
-            restic/restic:0.17.3 "$@"
-    fi
+    restic --retry-lock 1h "$@"
 }
 
 # Initialize remote repository if needed
@@ -205,16 +191,18 @@ sync_snapshots() {
 
     if [[ "$DRY_RUN" == true ]]; then
         log_info "[DRY-RUN] Would sync the following snapshots:"
-        run_restic -r "$RESTIC_REPOSITORY" snapshots --tag scheduled
+        run_restic -r "$RESTIC_REPOSITORY" snapshots "${SYNC_TAGS[@]}"
         return 0
     fi
 
+    # Removes only locks whose owner is gone, for example after an interrupted copy.
+    run_restic -r "$REMOTE_REPO" unlock 2>&1 | tee -a "$LOG_FILE"
+
     # Use restic copy to transfer snapshots
-    # Only copy snapshots tagged as 'scheduled' to avoid copying test backups
     if ! run_restic copy \
         --from-repo "$RESTIC_REPOSITORY" \
         --repo "$REMOTE_REPO" \
-        --tag scheduled 2>&1 | tee -a "$LOG_FILE"; then
+        "${SYNC_TAGS[@]}" 2>&1 | tee -a "$LOG_FILE"; then
         log_error "Snapshot sync failed"
         return 1
     fi
@@ -311,6 +299,7 @@ show_summary() {
 # Main execution
 main() {
     parse_args "$@"
+    if [[ "$DRY_RUN" == true ]]; then HEALTHCHECK_OFFSITE_URL=""; fi
 
     mkdir -p "$(dirname "$LOG_FILE")"
 
