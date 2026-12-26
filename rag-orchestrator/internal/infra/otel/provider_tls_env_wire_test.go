@@ -56,7 +56,10 @@ func TestWire_RedirectFail(t *testing.T) {
 	defer origin.Close()
 
 	t.Setenv("OTEL_TRACE_SAMPLE_RATIO", "1.0")
-	cfg := ConfigFromEnv()
+	cfg, err := ConfigFromEnv()
+	if err != nil {
+		t.Fatalf("ConfigFromEnv failed: %v", err)
+	}
 	cfg.Enabled = true
 	cfg.OTLPEndpoint = origin.URL
 	cfg.IngestToken = "valid-token-123="

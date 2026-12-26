@@ -134,14 +134,38 @@ func TestLoadConfig(t *testing.T) {
 				"AUTH_TOKEN_MANAGER_URL":            "http://auth-token-manager:9201",
 				"INTERNAL_AUTH_TOKEN":               "test_internal_auth_token",
 				"MAX_ARTICLES_PER_REQUEST":          "invalid_number",
-				"OAUTH2_TOKEN_REFRESH_BUFFER":       "invalid_duration",
 			},
 			expectError: false,
 			validate: func(t *testing.T, cfg *Config) {
 				// Should fallback to defaults for invalid values
 				assert.Equal(t, 100, cfg.Inoreader.MaxArticlesPerRequest)
-				assert.Equal(t, 10*time.Minute, cfg.Inoreader.TokenRefreshBuffer)
 			},
+		},
+		"invalid_oauth2_token_refresh_buffer_with_unit_fails_fast": {
+			envVars: map[string]string{
+				"INOREADER_SYNC":                    "enabled",
+				"PRE_PROCESSOR_SIDECAR_DB_PASSWORD": "test_password",
+				"INOREADER_CLIENT_ID":               "test_client_id",
+				"INOREADER_CLIENT_SECRET":           "test_client_secret",
+				"INOREADER_REFRESH_TOKEN":           "test_refresh_token",
+				"AUTH_TOKEN_MANAGER_URL":            "http://auth-token-manager:9201",
+				"INTERNAL_AUTH_TOKEN":               "test_internal_auth_token",
+				"OAUTH2_TOKEN_REFRESH_BUFFER":       "10m",
+			},
+			expectError: true,
+		},
+		"invalid_oauth2_token_refresh_buffer_non_numeric_fails_fast": {
+			envVars: map[string]string{
+				"INOREADER_SYNC":                    "enabled",
+				"PRE_PROCESSOR_SIDECAR_DB_PASSWORD": "test_password",
+				"INOREADER_CLIENT_ID":               "test_client_id",
+				"INOREADER_CLIENT_SECRET":           "test_client_secret",
+				"INOREADER_REFRESH_TOKEN":           "test_refresh_token",
+				"AUTH_TOKEN_MANAGER_URL":            "http://auth-token-manager:9201",
+				"INTERNAL_AUTH_TOKEN":               "test_internal_auth_token",
+				"OAUTH2_TOKEN_REFRESH_BUFFER":       "invalid_duration",
+			},
+			expectError: true,
 		},
 		"invalid_duration_parsing": {
 			envVars: map[string]string{
