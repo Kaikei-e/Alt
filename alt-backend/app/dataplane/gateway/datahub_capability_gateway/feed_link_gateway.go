@@ -6,6 +6,7 @@ import (
 
 	"alt/domain"
 	"alt/shared/driver/alt_db"
+	"alt/utils/logger"
 
 	"github.com/google/uuid"
 )
@@ -77,6 +78,7 @@ func (g *FeedLinkGateway) BulkRegister(ctx context.Context, urls []string) (int,
 		alreadyExisted, err := g.registerAndSubscribe(ctx, user.UserID, url)
 		switch {
 		case err != nil:
+			logger.Logger.WarnContext(ctx, "bulk feed registration: url failed", "error", err)
 			failed = append(failed, url)
 		case alreadyExisted:
 			skipped++
