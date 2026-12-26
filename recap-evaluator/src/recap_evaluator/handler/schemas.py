@@ -151,6 +151,7 @@ class SummaryMetricsResponse(BaseModel):
     overall_quality_score: float = 0.0
     sample_count: int
     success_count: int
+    unmeasured_output_count: int = 0
     alert_level: str
 
     @classmethod
@@ -174,6 +175,7 @@ class SummaryMetricsResponse(BaseModel):
             overall_quality_score=round(m.overall_quality_score, 4),
             sample_count=m.sample_count,
             success_count=m.success_count,
+            unmeasured_output_count=m.unmeasured_output_count,
             alert_level=m.alert_level.value,
         )
 
@@ -213,6 +215,7 @@ class EvaluationRunResponse(BaseModel):
     cluster_metrics: dict[str, ClusterMetricsResponse] | None = None
     summary_metrics: SummaryMetricsResponse | None = None
     pipeline_metrics: PipelineMetricsResponse | None = None
+    unmeasured_dimensions: dict[str, str] = Field(default_factory=dict)
 
 
 class EvaluationListResponse(BaseModel):

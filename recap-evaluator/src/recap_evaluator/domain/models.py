@@ -25,6 +25,10 @@ class AlertLevel(StrEnum):
     CRITICAL = "critical"
 
 
+class GenreEvaluationError(RuntimeError):
+    """Raised when the upstream genre evaluation service fails or returns invalid data."""
+
+
 @dataclass(slots=True)
 class MetricValue:
     """A single metric value with optional alert status."""
@@ -171,10 +175,11 @@ class SummaryMetrics:
     # Metadata
     sample_count: int = 0
     success_count: int = 0
+    unmeasured_output_count: int = 0
     alert_level: AlertLevel = AlertLevel.OK
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        d: dict[str, Any] = {
             "coherence": self.coherence,
             "consistency": self.consistency,
             "fluency": self.fluency,
@@ -195,6 +200,9 @@ class SummaryMetrics:
             "success_count": self.success_count,
             "alert_level": self.alert_level.value,
         }
+        if self.unmeasured_output_count > 0:
+            d["unmeasured_output_count"] = self.unmeasured_output_count
+        return d
 
 
 @dataclass(slots=True)
@@ -237,6 +245,7 @@ class EvaluationRun:
     summary_metrics: SummaryMetrics | None = None
     pipeline_metrics: PipelineMetrics | None = None
     overall_alert_level: AlertLevel = AlertLevel.OK
+    unmeasured_dimensions: dict[str, str] = field(default_factory=dict)
 
     def to_metrics_dict(self) -> dict:
         """Serialize evaluation metrics to a JSON-compatible dict."""
@@ -252,4 +261,6 @@ class EvaluationRun:
             metrics["summary"] = self.summary_metrics.to_dict()
         if self.pipeline_metrics is not None:
             metrics["pipeline"] = self.pipeline_metrics.to_dict()
+        if self.unmeasured_dimensions:
+            metrics["unmeasured_dimensions"] = dict(self.unmeasured_dimensions)
         return metrics
