@@ -483,50 +483,10 @@ async fn write_batch<T: clickhouse::Row + RowOwned + RowWrite + serde::Serialize
         .with_max_bytes(INSERTER_MAX_BYTES)
         .with_max_rows(INSERTER_MAX_ROWS);
 
-    // A failure here is usually a per-row (de)serialization problem, which
-    // retrying the batch would not help - so those rows are counted and
-    // reported in aggregate rather than aborting their whole batch.
-    //
-    // But `Inserter::write` also opens the connection on first use, so an
-    // unreachable ClickHouse fails on *every* row and never reaches `end()`.
-    // Treating that as a pile of bad rows returned Ok having sent nothing,
-    // which cleared the buffer in `flush_with_retry`; the retry ladder and the
-    // durability ack were both sitting behind a write that could not fail.
-    // A batch where nothing could be written is therefore an error, not a
-    // drop.
-    let mut dropped = 0usize;
-    let mut last_error = None;
+    // A failed write leaves the insert unusable or the row unsent, and either way a caller loses rows.
     for row in rows {
-        if let Err(e) = inserter.write(row).await {
-            warn!(table, error = %e, "Failed to write row to ClickHouse inserter, dropping row");
-            dropped += 1;
-            last_error = Some(e);
-        }
+        inserter.write(row).await?;
     }
-
-    if dropped == rows.len() && !rows.is_empty() {
-        let detail = last_error.map_or_else(|| "unknown".to_string(), |e| e.to_string());
-        error!(
-            table,
-            total = rows.len(),
-            error = %detail,
-            "No row in the batch could be written; treating as a failed flush"
-        );
-        return Err(AggregatorError::Export(format!(
-            "no row of {} could be written to {table}: {detail}",
-            rows.len()
-        )));
-    }
-
-    if dropped > 0 {
-        error!(
-            table,
-            dropped,
-            total = rows.len(),
-            "Dropped rows while writing batch to ClickHouse inserter"
-        );
-    }
-
     inserter.end().await?;
     Ok(())
 }
