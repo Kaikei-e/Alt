@@ -79,7 +79,7 @@
         "type": "grafana-clickhouse-datasource",
         "uid": "DS_CLICKHOUSE"
       },
-      "description": "Target: p95 latency < 500ms over 24 hours (otel_traces has a 1-day TTL in ClickHouse, so this panel cannot cover 30 days)",
+      "description": "Target: p95 latency < 500ms over 24 hours, for requests at the edge proxy (otel_traces has a 1-day TTL in ClickHouse, so this panel cannot cover 30 days)",
       "fieldConfig": {
         "defaults": {
           "color": { "mode": "thresholds" },
@@ -115,7 +115,7 @@
           "editorType": "sql",
           "format": 1,
           "queryType": "table",
-          "rawSql": "SELECT quantile(0.95)(Duration / 1000000) as p95_ms FROM otel_traces WHERE Timestamp >= now() - INTERVAL 24 HOUR",
+          "rawSql": "SELECT quantile(0.95)(Duration / 1000000) as p95_ms FROM otel_traces WHERE Timestamp >= now() - INTERVAL 24 HOUR AND ServiceName = 'plecto' AND SpanKind = 'SERVER'",
           "refId": "A"
         }
       ],
@@ -454,7 +454,7 @@
           "editorType": "sql",
           "format": 1,
           "queryType": "timeseries",
-          "rawSql": "SELECT toStartOfHour(Timestamp) as time, quantile(0.95)(Duration / 1000000) as p95_ms FROM otel_traces WHERE $__timeFilter(Timestamp) GROUP BY time ORDER BY time",
+          "rawSql": "SELECT toStartOfHour(Timestamp) as time, quantile(0.95)(Duration / 1000000) as p95_ms FROM otel_traces WHERE $__timeFilter(Timestamp) AND ServiceName = 'plecto' AND SpanKind = 'SERVER' GROUP BY time ORDER BY time",
           "refId": "A"
         }
       ],

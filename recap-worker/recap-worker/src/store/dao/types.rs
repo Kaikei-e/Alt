@@ -52,11 +52,6 @@ impl JobStatus {
         Self::TERMINAL_STATUSES.contains(&self.as_db_str())
     }
 
-    /// `true` when the job has reached a successful terminal state.
-    pub fn is_success(&self) -> bool {
-        Self::SUCCESS_STATUSES.contains(&self.as_db_str())
-    }
-
     /// Parse the textual representation stored in `recap_jobs.status` /
     /// `recap_job_status_history.status`. Unknown values fall back to `Failed`
     /// (mirrors the existing inline matches across the DAO layer).

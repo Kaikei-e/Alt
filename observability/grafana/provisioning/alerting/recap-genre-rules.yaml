@@ -1,6 +1,8 @@
-# Grafana alerting rules for Recap Genre Health.
-# The former recap-tag-payload-missing-high and recap-tag-graph-inactive rules
-# were removed because no service emits recap_genre_tag_missing_ratio or
-# recap_genre_coarse_assignments_total.
+# recap-tag-payload-missing-high and recap-tag-graph-inactive read metrics that no service writes.
+# Grafana keeps a provisioned rule in its database when the file drops it, so deleteRules has to stay.
 apiVersion: 1
-groups: []
+deleteRules:
+  - orgId: 1
+    uid: recap-tag-graph-inactive
+  - orgId: 1
+    uid: recap-tag-payload-missing-high
