@@ -21,7 +21,7 @@ import (
 // upsert and the outbox insert together. Nothing here can enqueue an event on
 // its own, which is the invariant the RPC boundary is drawn around.
 type articleWriteDriver interface {
-	SaveArticleForUser(ctx context.Context, url, title, content string, userID uuid.UUID) (string, bool, error)
+	SaveArticleForUser(ctx context.Context, url, title, content string, userID uuid.UUID) (domain.SavedArticle, error)
 }
 
 // ArticleWriteGateway implements datahub_capability_port.ArticleWritePort.
@@ -33,12 +33,12 @@ func NewArticleWriteGateway(db *alt_db.AltDBRepository) *ArticleWriteGateway {
 	return &ArticleWriteGateway{db: db}
 }
 
-func (g *ArticleWriteGateway) Archive(ctx context.Context, url, title, content string, userID uuid.UUID) (string, bool, error) {
-	articleID, created, err := g.db.SaveArticleForUser(ctx, url, title, content, userID)
+func (g *ArticleWriteGateway) Archive(ctx context.Context, url, title, content string, userID uuid.UUID) (domain.SavedArticle, error) {
+	saved, err := g.db.SaveArticleForUser(ctx, url, title, content, userID)
 	if err != nil {
-		return "", false, fmt.Errorf("archive article %s: %w", url, err)
+		return domain.SavedArticle{}, fmt.Errorf("archive article %s: %w", url, err)
 	}
-	return articleID, created, nil
+	return saved, nil
 }
 
 // ---------------------------------------------------------------------------

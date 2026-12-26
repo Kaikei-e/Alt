@@ -36,6 +36,7 @@ type Config struct {
 	DLQStreamKey string
 	// MaxDeliveries is the maximum number of times a single message may be
 	// delivered before it is moved to the DLQ. Zero disables DLQ routing.
+	// Malformed events move after maxMalformedDeliveries if that is lower.
 	MaxDeliveries int64
 	// ReaperInterval is how often the consumer scans the pending entries list
 	// for messages that have exceeded MaxDeliveries.
@@ -67,6 +68,14 @@ func (c Config) effectiveDLQMaxLen() int64 {
 	return defaultDLQMaxLen
 }
 
+const (
+	// The longest outage on record kept events pending for 50 hours.
+	downstreamOutageBudget = 72 * time.Hour
+	maxMalformedDeliveries = 5
+
+	defaultReaperInterval = 60 * time.Second
+)
+
 // DefaultConfig returns a default consumer configuration.
 func DefaultConfig() Config {
 	return Config{
@@ -79,8 +88,8 @@ func DefaultConfig() Config {
 		ClaimIdleTime:  30 * time.Second,
 		Enabled:        false,
 		DLQStreamKey:   "alt:events:articles:dlq",
-		MaxDeliveries:  5,
-		ReaperInterval: 60 * time.Second,
+		MaxDeliveries:  int64(downstreamOutageBudget / defaultReaperInterval),
+		ReaperInterval: defaultReaperInterval,
 		DLQMaxLen:      defaultDLQMaxLen,
 	}
 }

@@ -3,6 +3,7 @@ package domain
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -59,6 +60,14 @@ func AllStreamKeys() []StreamKey {
 		StreamKeyTags,
 		StreamKeyArticlesDLQ,
 		StreamKeyTagsDLQ,
+	}
+}
+
+// LiveStreamKeys returns the streams that consumer groups read, in a stable order.
+func LiveStreamKeys() []StreamKey {
+	return []StreamKey{
+		StreamKeyArticles,
+		StreamKeyTags,
 	}
 }
 
@@ -122,6 +131,15 @@ type StreamInfo struct {
 	LastEntryID string
 	// Groups contains information about consumer groups.
 	Groups []ConsumerGroupInfo
+}
+
+// LastPublishMilli returns the Unix milliseconds in the newest entry's ID, or 0 for a stream without entries.
+func (i StreamInfo) LastPublishMilli() (int64, error) {
+	if i.LastEntryID == "" {
+		return 0, nil
+	}
+	ms, _, _ := strings.Cut(i.LastEntryID, "-")
+	return strconv.ParseInt(ms, 10, 64)
 }
 
 // ConsumerGroupInfo contains metadata about a consumer group.

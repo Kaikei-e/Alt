@@ -392,15 +392,23 @@ func startReplyStreamSweepLoop(ctx context.Context, sweeper port.ReplyStreamSwee
 }
 
 // Deliberately ungated by StreamHardMaxLen so disabling trim never blinds DLQ visibility.
-func startDLQObserverLoop(ctx context.Context, reader port.StreamLengthReader, cfg *config.Config) {
+func startDLQObserverLoop(ctx context.Context, reader interface {
+	port.StreamLengthReader
+	port.StreamInfoReader
+}, cfg *config.Config,
+) {
 	slog.InfoContext(ctx, "dlq_observer_enabled",
 		"interval", cfg.StreamTrimInterval.String(),
 		"streams", domain.DLQStreamKeys(),
 	)
 
-	uc := usecase.NewObserveDLQUsecase(reader)
+	dlqs := usecase.NewObserveDLQUsecase(reader)
+	live := usecase.NewObserveStreamsUsecase(reader)
 	observe := func() {
-		report, err := uc.Execute(ctx)
+		if err := live.Execute(ctx); err != nil {
+			slog.ErrorContext(ctx, "stream_observe_failed", "error", err)
+		}
+		report, err := dlqs.Execute(ctx)
 		if err != nil {
 			slog.ErrorContext(ctx, "dlq_observe_failed", "error", err, "per_stream", report.PerStream)
 		}

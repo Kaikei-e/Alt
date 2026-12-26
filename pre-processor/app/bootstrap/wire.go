@@ -419,19 +419,14 @@ func buildRedisConsumer(ctx context.Context, jobRepo repository.SummarizeJobRepo
 		return nil, fmt.Errorf("resolve redis password: %w", err)
 	}
 
-	consumerCfg := consumer.Config{
-		RedisURL:      getEnvOrDefault("REDIS_STREAMS_URL", "redis://redis-streams:6379"),
-		RedisPassword: redisPassword,
-		GroupName:     getEnvOrDefault("CONSUMER_GROUP", "pre-processor-group"),
-		ConsumerName:  getEnvOrDefault("CONSUMER_NAME", "pre-processor-1"),
-		StreamKey:     "alt:events:articles",
-		BatchSize:     10,
-		BlockTimeout:  5 * time.Second,
-		ClaimIdleTime: 30 * time.Second,
-		Enabled:       getEnvOrDefault("CONSUMER_ENABLED", "false") == "true",
-		DLQStreamKey:  getEnvOrDefault("CONSUMER_DLQ_STREAM", "alt:events:articles:dlq"),
-		MaxDeliveries: getEnvIntOrDefault("CONSUMER_MAX_DELIVERIES", 5),
-	}
+	consumerCfg := consumer.DefaultConfig()
+	consumerCfg.RedisURL = getEnvOrDefault("REDIS_STREAMS_URL", "redis://redis-streams:6379")
+	consumerCfg.RedisPassword = redisPassword
+	consumerCfg.GroupName = getEnvOrDefault("CONSUMER_GROUP", consumerCfg.GroupName)
+	consumerCfg.ConsumerName = getEnvOrDefault("CONSUMER_NAME", consumerCfg.ConsumerName)
+	consumerCfg.Enabled = getEnvOrDefault("CONSUMER_ENABLED", "false") == "true"
+	consumerCfg.DLQStreamKey = getEnvOrDefault("CONSUMER_DLQ_STREAM", consumerCfg.DLQStreamKey)
+	consumerCfg.MaxDeliveries = getEnvIntOrDefault("CONSUMER_MAX_DELIVERIES", consumerCfg.MaxDeliveries)
 
 	summarizeServiceAdapter := consumer.NewSummarizeServiceAdapter(jobRepo, articleRepo, summaryRepo, log)
 	eventHandler := consumer.NewPreProcessorEventHandler(summarizeServiceAdapter, log)

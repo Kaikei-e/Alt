@@ -570,8 +570,8 @@ func (s *pactArticleBatchStore) LookupSource(context.Context, string, uuid.UUID)
 
 type pactArticleWritePort struct{}
 
-func (pactArticleWritePort) Archive(context.Context, string, string, string, uuid.UUID) (string, bool, error) {
-	return "", false, nil
+func (pactArticleWritePort) Archive(context.Context, string, string, string, uuid.UUID) (domain.SavedArticle, error) {
+	return domain.SavedArticle{}, nil
 }
 
 type pactKnowledgeBackfillPort struct{}

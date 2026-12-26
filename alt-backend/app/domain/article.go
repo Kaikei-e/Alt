@@ -20,6 +20,13 @@ type ArticleSource struct {
 	Title string
 }
 
+// SavedArticle is what a save settled. FeedID is empty when no feed lists the URL.
+type SavedArticle struct {
+	ID      string
+	FeedID  string
+	Created bool
+}
+
 // ArticleHead stores the <head> section and extracted OGP metadata for an article.
 type ArticleHead struct {
 	ID         string

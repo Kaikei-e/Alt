@@ -39,6 +39,7 @@ type Config struct {
 	DLQStreamKey string
 	// MaxDeliveries is the maximum number of times a single message may be
 	// delivered before it is moved to the DLQ. Zero disables DLQ routing.
+	// Malformed events move after maxMalformedDeliveries if that is lower.
 	MaxDeliveries int64
 	// DLQMaxLen caps the DLQ stream's length at XADD time. Zero or negative
 	// falls back to defaultDLQMaxLen -- see effectiveDLQMaxLen.
@@ -67,6 +68,14 @@ func (c Config) effectiveDLQMaxLen() int64 {
 	return c.DLQMaxLen
 }
 
+const (
+	// The longest outage on record kept events pending for 50 hours.
+	downstreamOutageBudget = 72 * time.Hour
+	maxMalformedDeliveries = 5
+
+	defaultClaimIdleTime = 30 * time.Second
+)
+
 // DefaultConfig returns a default consumer configuration.
 func DefaultConfig() Config {
 	return Config{
@@ -76,10 +85,10 @@ func DefaultConfig() Config {
 		StreamKey:     "alt:events:articles",
 		BatchSize:     10,
 		BlockTimeout:  5 * time.Second,
-		ClaimIdleTime: 30 * time.Second,
+		ClaimIdleTime: defaultClaimIdleTime,
 		Enabled:       false,
 		DLQStreamKey:  "alt:events:articles:dlq",
-		MaxDeliveries: 5,
+		MaxDeliveries: int64(downstreamOutageBudget / defaultClaimIdleTime),
 		DLQMaxLen:     defaultDLQMaxLen,
 	}
 }
@@ -102,9 +111,12 @@ type Event struct {
 	Metadata map[string]string
 }
 
+// ErrMalformedEvent marks an event no retry can fix; any other handler error counts as a downstream outage.
+var ErrMalformedEvent = errors.New("malformed event")
+
 // EventHandler processes events from the stream.
 type EventHandler interface {
-	// HandleEvent processes a single event.
+	// HandleEvent processes a single event, wrapping ErrMalformedEvent when the event itself is at fault.
 	HandleEvent(ctx context.Context, event Event) error
 }
 
@@ -265,7 +277,7 @@ func (c *Consumer) readAndProcess(ctx context.Context) error {
 	}
 
 	for _, stream := range streams {
-		c.processMessages(ctx, stream.Messages)
+		c.processMessages(ctx, stream.Messages, nil)
 	}
 
 	return nil
@@ -276,7 +288,7 @@ func (c *Consumer) readAndProcess(ctx context.Context) error {
 // left un-ACKed in the PEL so they are retried — either by this consumer on
 // the next XREADGROUP idle-claim, or, if this consumer crashes first, by
 // reclaimLoop's periodic XAUTOCLAIM sweep.
-func (c *Consumer) processMessages(ctx context.Context, messages []redis.XMessage) {
+func (c *Consumer) processMessages(ctx context.Context, messages []redis.XMessage, deliveries map[string]int64) {
 	for _, message := range messages {
 		event := c.parseEvent(message)
 
@@ -287,6 +299,7 @@ func (c *Consumer) processMessages(ctx context.Context, messages []redis.XMessag
 				"error", err,
 			)
 			// Don't ACK failed messages, they'll be retried
+			c.deadLetterIfMalformed(ctx, message, deliveries[message.ID], err)
 			continue
 		}
 

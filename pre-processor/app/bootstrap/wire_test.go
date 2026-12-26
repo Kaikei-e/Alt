@@ -1,6 +1,7 @@
 package bootstrap
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -8,6 +9,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/json"
 	"encoding/pem"
 	"log/slog"
 	"math/big"
@@ -20,10 +22,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alicebob/miniredis/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"pre-processor/config"
+	"pre-processor/consumer"
 	"pre-processor/metrics"
 	"pre-processor/service"
 )
@@ -128,6 +132,39 @@ func TestBuildRedisConsumer_StartFailurePropagatesError(t *testing.T) {
 	if c != nil {
 		t.Fatal("buildRedisConsumer returned a non-nil consumer alongside a start error")
 	}
+}
+
+// The consumer tests run on DefaultConfig, so they only cover production if the wiring starts from it too.
+func TestBuildRedisConsumer_SurvivesAsLongAnOutageAsTheConsumerDefaults(t *testing.T) {
+	srv := miniredis.RunT(t)
+	t.Setenv("CONSUMER_ENABLED", "true")
+	t.Setenv("REDIS_AUTH", "disabled")
+	t.Setenv("REDIS_STREAMS_URL", "redis://"+srv.Addr())
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	var logs bytes.Buffer
+	c, err := buildRedisConsumer(ctx, nil, nil, nil, slog.New(slog.NewJSONHandler(&logs, nil)))
+	require.NoError(t, err)
+	cancel()
+	c.Stop()
+
+	var started struct {
+		Msg           string `json:"msg"`
+		MaxDeliveries int64  `json:"max_deliveries"`
+	}
+	for line := range bytes.Lines(logs.Bytes()) {
+		require.NoError(t, json.Unmarshal(line, &started))
+		if started.Msg == "starting consumer" {
+			break
+		}
+	}
+	require.Equal(t, "starting consumer", started.Msg)
+
+	defaults := consumer.DefaultConfig()
+	assert.Equal(t, defaults.MaxDeliveries, started.MaxDeliveries)
+	assert.GreaterOrEqual(t, time.Duration(started.MaxDeliveries)*defaults.ClaimIdleTime, 72*time.Hour)
 }
 
 // writeThrowawayPKI generates a self-signed CA and a leaf cert/key pair,

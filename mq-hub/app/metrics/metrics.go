@@ -67,6 +67,26 @@ var (
 		},
 		[]string{"stream"},
 	)
+
+	// ConsumerGroupPending tracks how many delivered events a group has not acknowledged.
+	ConsumerGroupPending = promauto.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Namespace: "mqhub",
+			Name:      "consumer_group_pending",
+			Help:      "Events delivered to a consumer group and not yet acknowledged",
+		},
+		[]string{"stream", "group"},
+	)
+
+	// StreamLastPublish tracks when each live stream last received an event.
+	StreamLastPublish = promauto.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Namespace: "mqhub",
+			Name:      "stream_last_publish_timestamp_seconds",
+			Help:      "Unix time of the newest event on a stream, 0 if it has none",
+		},
+		[]string{"stream"},
+	)
 )
 
 // RecordPublish records a publish operation.
@@ -100,4 +120,19 @@ func SetRedisDisconnected() {
 // SetDLQStreamLength sets the current entry count for a dead-letter stream.
 func SetDLQStreamLength(stream string, length int64) {
 	DLQStreamLength.WithLabelValues(stream).Set(float64(length))
+}
+
+// SetConsumerGroupPending sets how many events a group has yet to acknowledge.
+func SetConsumerGroupPending(stream, group string, pending int64) {
+	ConsumerGroupPending.WithLabelValues(stream, group).Set(float64(pending))
+}
+
+// DeleteConsumerGroupPending removes the pending gauge for a group no longer reported.
+func DeleteConsumerGroupPending(stream, group string) {
+	ConsumerGroupPending.DeleteLabelValues(stream, group)
+}
+
+// SetStreamLastPublish sets the time of the newest event on a stream.
+func SetStreamLastPublish(stream string, unixMilli int64) {
+	StreamLastPublish.WithLabelValues(stream).Set(float64(unixMilli) / 1000)
 }

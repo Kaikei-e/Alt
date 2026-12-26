@@ -3,6 +3,7 @@ package datahubapi
 import (
 	"context"
 	"testing"
+	"time"
 
 	"alt/domain"
 	"alt/mocks"
@@ -43,11 +44,21 @@ func setupHandler(t *testing.T) (
 // handler must tell apart from a missing option.
 type stubEventPublisher struct {
 	enabled bool
+	err     error
 	created []event_publisher_port.ArticleCreatedEvent
 	updated []event_publisher_port.ArticleUpdatedEvent
+	ctxErr  error
+	wait    time.Duration
 }
 
-func (s *stubEventPublisher) PublishArticleCreated(_ context.Context, e event_publisher_port.ArticleCreatedEvent) error {
+func (s *stubEventPublisher) PublishArticleCreated(ctx context.Context, e event_publisher_port.ArticleCreatedEvent) error {
+	s.ctxErr = ctx.Err()
+	if deadline, ok := ctx.Deadline(); ok {
+		s.wait = time.Until(deadline)
+	}
+	if s.err != nil {
+		return s.err
+	}
 	s.created = append(s.created, e)
 	return nil
 }

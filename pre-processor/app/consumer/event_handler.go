@@ -85,7 +85,10 @@ func (h *PreProcessorEventHandler) handleArticleCreated(ctx context.Context, eve
 			"event_id", event.EventID,
 			"error", err,
 		)
-		return err
+		return fmt.Errorf("%w: %w", ErrMalformedEvent, err)
+	}
+	if payload.ArticleID == "" {
+		return fmt.Errorf("%w: ArticleCreated names no article", ErrMalformedEvent)
 	}
 
 	h.logger.Info("processing ArticleCreated event",
@@ -113,7 +116,10 @@ func (h *PreProcessorEventHandler) handleSummarizeRequested(ctx context.Context,
 			"event_id", event.EventID,
 			"error", err,
 		)
-		return err
+		return fmt.Errorf("%w: %w", ErrMalformedEvent, err)
+	}
+	if payload.ArticleID == "" {
+		return fmt.Errorf("%w: SummarizeRequested names no article", ErrMalformedEvent)
 	}
 
 	origin, err := domain.ParseSummarizeOrigin(payload.Origin)
@@ -124,7 +130,7 @@ func (h *PreProcessorEventHandler) handleSummarizeRequested(ctx context.Context,
 			"origin", payload.Origin,
 			"error", err,
 		)
-		return fmt.Errorf("invalid SummarizeRequested origin: %w", err)
+		return fmt.Errorf("%w: invalid SummarizeRequested origin: %w", ErrMalformedEvent, err)
 	}
 
 	h.logger.Info("processing SummarizeRequested event",

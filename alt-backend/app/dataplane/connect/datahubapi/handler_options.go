@@ -78,7 +78,7 @@ func WithSummarizationPorts(
 // The publisher can be switched off — mq-hub answers IsEnabled from its own
 // config — and that is a deployment saying "no notifications", not a wiring
 // mistake. The two are told apart here, where the boot log names which one
-// this process is in, and at the call site in CreateArticle, which panics on
+// this process is in, and in publishArticleSaved, which panics on
 // the unwired one (CLAUDE.md rule 8 / ADR-000928). Logging rather than
 // panicking on nil: the composition root passes this option unconditionally,
 // so a nil arriving here is the field being nil, and the process that has to
@@ -89,7 +89,7 @@ func WithEventPublisher(ep event_publisher_port.EventPublisherPort) HandlerOptio
 		switch {
 		case ep == nil:
 			h.logger.Error("datahub.event_publisher_unwired",
-				"detail", "DataHubService.CreateArticle will panic on its first call")
+				"detail", "DataHubService.CreateArticle and ArchiveArticle will panic on their first call")
 		case ep.IsEnabled():
 			h.logger.Info("datahub.event_publisher_enabled")
 		default:
