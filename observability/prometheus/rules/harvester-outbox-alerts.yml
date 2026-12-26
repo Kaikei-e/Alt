@@ -32,28 +32,16 @@
 #     respecting quiet hours). Requiring >= 3 failed events over 1h held for
 #     15m avoids firing on a single isolated bad payload or one exhausted
 #     retry budget while still catching a sustained indexing stall.
-#   - All six known reasons are seeded at 0 at startup; the rule also checks
-#     for a newly appearing >0 series so failures before the first scrape are
-#     still counted without re-firing after restarts.
+#   - All six known reasons are seeded at 0 at startup, so plain increase()
+#     counts the first failure after the first scrape. A failure before the
+#     first scrape after a start is not seen.
 
 groups:
   - name: harvester_outbox_alerts
     interval: 30s
     rules:
       - alert: HarvesterOutboxEventsFailing
-        expr: |
-          sum(
-            (
-              alt_harvester_outbox_events_failed_total > 0
-              and on(job, instance)
-              present_over_time(up{job="alt-harvester"}[15m] offset 20m)
-              unless
-              present_over_time(alt_harvester_outbox_events_failed_total[2h] offset 20m)
-            )
-            or (
-              increase(alt_harvester_outbox_events_failed_total[1h]) > 0
-            )
-          ) >= 3
+        expr: sum(increase(alt_harvester_outbox_events_failed_total[1h])) >= 3
         for: 15m
         labels:
           severity: warning

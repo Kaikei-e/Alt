@@ -23,7 +23,9 @@
 #   push_dispatcher_last_tick_timestamp_seconds   alt-backend/app/orchestrator/job/push_dispatcher.go
 #   push_delivery_oldest_pending_age_seconds      same file
 #   push_delivery_pending_count                   same file
-#   push_send_total                               same file — 401/403 seeded at 0
+#   push_send_total                               same file — 401/403 seeded at 0;
+#                                                 other series absent until the
+#                                                 first send
 #   push_delivery_dead_total                      same file — seeded at 0 on startup
 #   push_subscriptions_active                     same file — from the same
 #                                                 data-plane read as the backlog
@@ -41,9 +43,9 @@
 #                                                 no /metrics endpoint, so nothing
 #                                                 below can see its relay.
 #
-# PushVapidRejected and PushDeliveryDeadLetters are seeded at 0 at startup for
-# known failure series and also watch for newly appearing >0 series so a failure
-# before the first scrape still alerts without re-firing after restarts.
+# PushVapidRejected (401/403) and PushDeliveryDeadLetters are seeded at 0 at
+# startup, so plain increase() sees the first failure after the first scrape.
+# A failure before the first scrape after a start is not seen.
 
 groups:
   - name: push_delivery_liveness
@@ -149,15 +151,7 @@ groups:
       # no restart and no error rate to speak of. Waiting for a duration here
       # would only delay the page.
       - alert: PushVapidRejected
-        expr: |
-          increase(push_send_total{status_code=~"401|403"}[10m]) > 0
-          or (
-            push_send_total{status_code=~"401|403"} > 0
-            and on(job, instance)
-            present_over_time(push_dispatcher_last_tick_timestamp_seconds[10m] offset 15m)
-            unless
-            present_over_time(push_send_total{status_code=~"401|403"}[2h] offset 15m)
-          )
+        expr: increase(push_send_total{status_code=~"401|403"}[10m]) > 0
         labels:
           severity: page
           stack: push
@@ -179,15 +173,7 @@ groups:
             endpoint host as an attribute.
 
       - alert: PushDeliveryDeadLetters
-        expr: |
-          increase(push_delivery_dead_total[1h]) > 0
-          or (
-            push_delivery_dead_total > 0
-            and on(job, instance)
-            present_over_time(push_dispatcher_last_tick_timestamp_seconds[10m] offset 15m)
-            unless
-            present_over_time(push_delivery_dead_total[2h] offset 15m)
-          )
+        expr: increase(push_delivery_dead_total[1h]) > 0
         labels:
           severity: warning
           stack: push
@@ -205,11 +191,12 @@ groups:
       # Three things about this expression are load-bearing and none is
       # cosmetic, because each names a way the earlier versions were wrong.
       #
-      # `or vector(0)` on the left. push_send_total is absent until the first
-      # send, and an untouched counter is absent rather than zero. Over an empty
-      # vector `sum(...) == 0` yields an empty vector rather than true — so the
-      # plain form went silent for precisely the never-sent-anything state it
-      # was written to catch.
+      # `or vector(0)` on the left. push_send_total{result="sent"} is absent
+      # until the first send (only the 401 and 403 series are seeded at 0 at
+      # startup), and an untouched counter is absent rather than zero. Over an
+      # empty vector `sum(...) == 0` yields an empty vector rather than true — so
+      # the plain form went silent for precisely the never-sent-anything state
+      # it was written to catch.
       #
       # The first guard is the device population, and it replaced the outbox's
       # oldest-pending age. The age gauge answered "producers put work in",
