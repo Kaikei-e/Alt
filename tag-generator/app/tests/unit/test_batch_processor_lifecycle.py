@@ -272,3 +272,24 @@ class TestProcessArticlesAsBatchErrors:
         articles = [_article("art-1"), _article("art-2")]
         with pytest.raises(BatchProcessingError, match="Batch processing failed for 2 articles"):
             processor.process_articles_as_batch(None, articles)
+
+    def test_batch_upsert_skipped_articles_are_added_to_batch_stats(self) -> None:
+        """Skipped articles reported by the inserter are included in batch_stats['skipped']."""
+        processor, mocks = _build_processor()
+        mocks["inserter"].batch_upsert_tags_no_commit.side_effect = None
+        mocks["inserter"].batch_upsert_tags_no_commit.return_value = {
+            "success": True,
+            "processed_articles": 1,
+            "failed_articles": 0,
+            "skipped_articles": 1,
+            "skipped_reasons": {"missing_feed_id": 1},
+            "errors": [],
+            "message": None,
+        }
+
+        articles = [_article("art-1"), _article("art-2")]
+        stats = processor.process_articles_as_batch(None, articles)
+
+        assert stats["successful"] == 1
+        assert stats["failed"] == 0
+        assert stats["skipped"] == 1

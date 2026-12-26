@@ -19,6 +19,7 @@ uses -- the same reasoning as pre-processor's alt:events:articles pacts.
 
 import asyncio
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
@@ -104,7 +105,11 @@ def test_consume_tag_generation_requested_event() -> None:
 
     stream_consumer.publish_reply = _capture_reply
 
-    handler = TagGeneratorEventHandler(service, stream_consumer)
+    handler = TagGeneratorEventHandler(
+        service,
+        stream_consumer,
+        now_fn=lambda: datetime(2026, 3, 26, 0, 0, 5, tzinfo=UTC),
+    )
     parser = StreamConsumer(config, handler)
     assert parser.config.redis_password == TEST_REDIS_PASSWORD
     assert stream_consumer.config.redis_password == TEST_REDIS_PASSWORD

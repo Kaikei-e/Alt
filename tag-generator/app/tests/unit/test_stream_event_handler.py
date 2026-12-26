@@ -1,11 +1,14 @@
 """Unit tests for stream event handler."""
 
-from datetime import UTC, datetime
+import json
+from datetime import UTC, datetime, timedelta
+from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+import redis.asyncio as redis
 
-from tag_generator.stream_consumer import Event
+from tag_generator.stream_consumer import ConsumerConfig, Event, StreamConsumer
 from tag_generator.stream_event_handler import TagGeneratorEventHandler
 
 # mq-hub names the reply stream ReplyStreamPrefix + uuid.New().String().
@@ -413,3 +416,136 @@ class TestTagGeneratorEventHandler:
             await handler._handle_tag_generation_requested(tag_generation_request_event)
 
         mock_stream_consumer.publish_reply.assert_called_once()
+
+    @pytest.mark.anyio
+    async def test_expired_tag_generation_request_by_created_at_is_skipped_and_counted(
+        self,
+        handler: TagGeneratorEventHandler,
+        mock_service: MagicMock,
+        mock_stream_consumer: MagicMock,
+    ) -> None:
+        """Requests older than mq-hub's 120s hard timeout cap are skipped and counted."""
+        expired_event = Event(
+            message_id="msg-expired",
+            event_id="evt-expired",
+            event_type="TagGenerationRequested",
+            source="mq-hub",
+            created_at=datetime.now(tz=UTC) - timedelta(seconds=121),
+            payload={"article_id": "article-123", "title": "Old", "content": "Old content"},
+            metadata={"correlation_id": "corr-old", "reply_to": REPLY_TO},
+        )
+
+        with patch("tag_generator.stream_event_handler.logger") as mock_logger:
+            await handler._handle_tag_generation_requested(expired_event)
+
+        mock_service.tag_extractor.extract_tags_with_metrics.assert_not_called()
+        mock_stream_consumer.publish_reply.assert_not_called()
+        assert handler.expired_requests_skipped == 1
+        mock_logger.warning.assert_called_once()
+        assert mock_logger.warning.call_args[0][0] == "tag_generation_request_expired"
+
+    @pytest.mark.anyio
+    async def test_expired_tag_generation_request_by_stream_id_is_skipped_and_counted(
+        self,
+        handler: TagGeneratorEventHandler,
+        mock_service: MagicMock,
+        mock_stream_consumer: MagicMock,
+    ) -> None:
+        """When created_at is absent, expiry falls back to the Redis stream ID timestamp."""
+        stale_ms = int((datetime.now(tz=UTC) - timedelta(seconds=121)).timestamp() * 1000)
+        expired_event = Event(
+            message_id=f"{stale_ms}-0",
+            event_id="evt-expired-id",
+            event_type="TagGenerationRequested",
+            source="mq-hub",
+            created_at=None,
+            payload={"article_id": "article-123", "title": "Old", "content": "Old content"},
+            metadata={"correlation_id": "corr-old-id", "reply_to": REPLY_TO},
+        )
+
+        await handler._handle_tag_generation_requested(expired_event)
+
+        mock_service.tag_extractor.extract_tags_with_metrics.assert_not_called()
+        mock_stream_consumer.publish_reply.assert_not_called()
+        assert handler.expired_requests_skipped == 1
+
+    @pytest.mark.anyio
+    async def test_fresh_tag_generation_request_within_limit_is_processed(
+        self,
+        handler: TagGeneratorEventHandler,
+        mock_service: MagicMock,
+        mock_stream_consumer: MagicMock,
+    ) -> None:
+        """Requests within mq-hub's 120s hard timeout cap are processed normally."""
+        fresh_event = Event(
+            message_id="msg-fresh",
+            event_id="evt-fresh",
+            event_type="TagGenerationRequested",
+            source="mq-hub",
+            created_at=datetime.now(tz=UTC) - timedelta(seconds=119),
+            payload={"article_id": "article-123", "title": "Fresh", "content": "Fresh content"},
+            metadata={"correlation_id": "corr-fresh", "reply_to": REPLY_TO},
+        )
+
+        await handler._handle_tag_generation_requested(fresh_event)
+
+        mock_service.tag_extractor.extract_tags_with_metrics.assert_called_once()
+        mock_stream_consumer.publish_reply.assert_called_once()
+        assert handler.expired_requests_skipped == 0
+
+    @pytest.mark.anyio
+    async def test_expired_tag_generation_request_is_acked_by_consumer(self, mock_service: MagicMock) -> None:
+        """An expired request leaves the PEL via XACK without extraction or reply XADD."""
+        stale_created_at = (datetime.now(tz=UTC) - timedelta(seconds=180)).isoformat()
+        msg_id = "1742947200000-0"
+
+        class _AckRecordingClient:
+            def __init__(self) -> None:
+                self.acks: list[str] = []
+                self.xadds: list[str] = []
+                self._delivered = False
+
+            async def xreadgroup(self, **_kwargs: object) -> list[Any]:
+                if self._delivered:
+                    return []
+                self._delivered = True
+                return [
+                    (
+                        "alt:events:tags",
+                        [
+                            (
+                                msg_id,
+                                {
+                                    "event_id": "evt-stale",
+                                    "event_type": "TagGenerationRequested",
+                                    "source": "mq-hub",
+                                    "created_at": stale_created_at,
+                                    "payload": json.dumps(
+                                        {"article_id": "art-1", "title": "Title", "content": "Content"}
+                                    ),
+                                    "metadata": json.dumps({"correlation_id": "corr-1", "reply_to": REPLY_TO}),
+                                },
+                            )
+                        ],
+                    )
+                ]
+
+            async def xack(self, _stream: str, _group: str, message_id: str) -> None:
+                self.acks.append(message_id)
+
+            async def xadd(self, stream: str, _fields: dict[Any, Any], **_kwargs: object) -> str:
+                self.xadds.append(stream)
+                return "9-0"
+
+        consumer = StreamConsumer(ConsumerConfig(enabled=True), handler=cast(Any, None))
+        handler = TagGeneratorEventHandler(mock_service, consumer)
+        consumer.handler = handler
+        client = _AckRecordingClient()
+        consumer.client = cast(redis.Redis, client)
+
+        await consumer._read_and_process()
+
+        assert client.acks == [msg_id]
+        assert client.xadds == []
+        mock_service.tag_extractor.extract_tags_with_metrics.assert_not_called()
+        assert handler.expired_requests_skipped == 1

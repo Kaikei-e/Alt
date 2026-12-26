@@ -203,7 +203,15 @@ class BatchProcessor:
         result = self.tag_inserter.batch_upsert_tags_no_commit(conn, article_tags_batch)
         batch_stats["successful"] = result.get("processed_articles", 0)
         batch_stats["failed"] += result.get("failed_articles", 0)
+        batch_stats["skipped"] = batch_stats.get("skipped", 0) + result.get("skipped_articles", 0)
         batch_stats["total_processed"] = len(articles)
+        skipped_reasons = result.get("skipped_reasons")
+        if skipped_reasons:
+            logger.info(
+                "Batch upsert skipped articles",
+                skipped_articles=result.get("skipped_articles", 0),
+                skipped_reasons=skipped_reasons,
+            )
 
         if result.get("success"):
             logger.info("Successfully batch processed articles", successful=batch_stats["successful"])
@@ -557,7 +565,15 @@ class BatchProcessor:
             result = self.tag_inserter.batch_upsert_tags_with_comparison(conn, article_tags_batch)
             batch_stats["successful"] = result.get("processed_articles", 0)
             batch_stats["failed"] += result.get("failed_articles", 0)
+            batch_stats["skipped"] = batch_stats.get("skipped", 0) + result.get("skipped_articles", 0)
             batch_stats["total_processed"] = len(articles)
+            skipped_reasons = result.get("skipped_reasons")
+            if skipped_reasons:
+                logger.info(
+                    "Regeneration batch upsert skipped articles",
+                    skipped_articles=result.get("skipped_articles", 0),
+                    skipped_reasons=skipped_reasons,
+                )
             batch_stats["skipped_lower_confidence"] = result.get("skipped_lower_confidence", 0)
             batch_stats["updated_higher_confidence"] = result.get("updated_higher_confidence", 0)
 
