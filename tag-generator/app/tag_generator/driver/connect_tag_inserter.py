@@ -74,11 +74,20 @@ class ConnectTagInserter:
     def batch_upsert_tags_no_commit(self, conn: object, article_tags: list[dict[str, Any]]) -> BatchResult:
         """Batch upsert tags via BatchUpsertArticleTags RPC."""
         items: list[datahub_pb2.UpsertArticleTagsRequest] = []
+        skipped_reasons: dict[str, int] = {}
+
         for entry in article_tags:
             article_id = entry.get("article_id", "")
             feed_id = entry.get("feed_id", "")
             tags = entry.get("tags", [])
             tag_confidences = entry.get("tag_confidences", {})
+
+            if not feed_id:
+                skipped_reasons["missing_feed_id"] = skipped_reasons.get("missing_feed_id", 0) + 1
+                continue
+            if not tags:
+                skipped_reasons["empty_tags"] = skipped_reasons.get("empty_tags", 0) + 1
+                continue
 
             tag_items = [
                 datahub_pb2.TagItem(
@@ -96,6 +105,25 @@ class ConnectTagInserter:
                 )
             )
 
+        skipped_count = sum(skipped_reasons.values())
+        if skipped_count > 0:
+            logger.info(
+                "Skipping articles in batch tag upsert",
+                skipped_articles=skipped_count,
+                skipped_reasons=skipped_reasons,
+            )
+
+        if not items:
+            return BatchResult(
+                success=True,
+                processed_articles=0,
+                failed_articles=0,
+                skipped_articles=skipped_count,
+                skipped_reasons=skipped_reasons,
+                errors=[],
+                message=f"All {skipped_count} article(s) skipped" if skipped_count else None,
+            )
+
         req = datahub_pb2.BatchUpsertArticleTagsRequest(items=items)
 
         try:
@@ -104,13 +132,22 @@ class ConnectTagInserter:
                 headers=self.auth_headers,
                 timeout_ms=_TIMEOUT_MS,
             )
-            processed = resp.total_upserted
-            failed = len(article_tags) - processed
-            errors = [] if failed == 0 else [f"{failed} article(s) not upserted"]
+            # Server runs the batch in one transaction and reports total_upserted as a
+            # tag count, not an article count, so map success directly to sent articles.
+            if resp.success:
+                processed = len(items)
+                failed = 0
+                errors: list[str] = []
+            else:
+                processed = 0
+                failed = len(items)
+                errors = [f"{failed} article(s) not upserted"]
             return BatchResult(
                 success=resp.success,
                 processed_articles=processed,
                 failed_articles=failed,
+                skipped_articles=skipped_count,
+                skipped_reasons=skipped_reasons,
                 errors=errors,
                 message=None,
             )
@@ -119,7 +156,9 @@ class ConnectTagInserter:
             return BatchResult(
                 success=False,
                 processed_articles=0,
-                failed_articles=len(article_tags),
+                failed_articles=len(items),
+                skipped_articles=skipped_count,
+                skipped_reasons=skipped_reasons,
                 errors=[str(e)],
                 message=str(e),
             )

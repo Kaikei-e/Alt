@@ -1,8 +1,11 @@
 """Event handler for tag-generator Redis Streams consumer."""
 
 import asyncio
+import contextlib
 import time
 import uuid
+from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import structlog
@@ -16,6 +19,22 @@ if TYPE_CHECKING:
     from tag_generator.service import TagGeneratorService
 
 logger = structlog.get_logger(__name__)
+
+# Matches mq-hub MaxTagGenerationTimeoutMs (120_000 ms). No event metadata carries
+# per-request timeout_ms today, so anything older is guaranteed abandoned.
+_MAX_TAG_GENERATION_AGE_SECONDS = 120.0
+
+
+def _event_created_at(event: Event) -> datetime | None:
+    if event.created_at is not None:
+        if event.created_at.tzinfo is None:
+            return event.created_at.replace(tzinfo=UTC)
+        return event.created_at
+    head, sep, _ = event.message_id.partition("-")
+    if sep and head.isdigit():
+        with contextlib.suppress(ValueError, OverflowError, OSError):
+            return datetime.fromtimestamp(int(head) / 1000, tz=UTC)
+    return None
 
 
 class _TagUpsertFailedError(RuntimeError):
@@ -43,9 +62,22 @@ class TagGeneratorEventHandler(EventHandler):
         self,
         service: TagGeneratorService,
         stream_consumer: StreamConsumer | None = None,
+        *,
+        max_request_age_seconds: float = _MAX_TAG_GENERATION_AGE_SECONDS,
+        now_fn: Callable[[], datetime] | None = None,
     ) -> None:
         self.service = service
         self.stream_consumer = stream_consumer
+        self._max_request_age_seconds = max_request_age_seconds
+        self._now_fn = now_fn or (lambda: datetime.now(tz=UTC))
+        self.expired_requests_skipped = 0
+
+    def _is_request_expired(self, event: Event) -> tuple[bool, float | None]:
+        created_at = _event_created_at(event)
+        if created_at is None:
+            return False, None
+        age_seconds = (self._now_fn() - created_at).total_seconds()
+        return age_seconds > self._max_request_age_seconds, age_seconds
 
     async def handle_event(self, event: Event) -> None:
         """Handle a single event based on its type."""
@@ -203,6 +235,21 @@ class TagGeneratorEventHandler(EventHandler):
                 event_id=event.event_id,
             )
             raise _ReplyConsumerNotConfiguredError
+
+        expired, age_seconds = self._is_request_expired(event)
+        if expired:
+            self.expired_requests_skipped += 1
+            logger.warning(
+                "tag_generation_request_expired",
+                event_id=event.event_id,
+                message_id=event.message_id,
+                correlation_id=correlation_id,
+                reply_to=reply_to,
+                age_seconds=round(age_seconds, 3) if age_seconds is not None else None,
+                max_age_seconds=self._max_request_age_seconds,
+                expired_requests_skipped=self.expired_requests_skipped,
+            )
+            return
 
         # Validate payload with size limits
         try:

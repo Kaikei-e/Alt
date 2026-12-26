@@ -9,6 +9,7 @@ the consumer still ACKs the delivery so the poison message leaves the PEL.
 
 import asyncio
 import json
+from datetime import UTC, datetime
 from typing import Any, cast
 from unittest.mock import MagicMock
 
@@ -66,6 +67,7 @@ def _request(message_id: str, reply_to: str) -> list[Any]:
                         "event_id": f"evt-{message_id}",
                         "event_type": "TagGenerationRequested",
                         "source": "mq-hub",
+                        "created_at": datetime.now(tz=UTC).isoformat(),
                         "payload": json.dumps({"article_id": "art-1", "title": "Title", "content": "Content"}),
                         "metadata": json.dumps({"correlation_id": "corr-1", "reply_to": reply_to}),
                     },

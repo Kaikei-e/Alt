@@ -11,10 +11,9 @@ from lxml.html import fromstring
 from pydantic import BaseModel, Field, field_validator
 from readability import Document
 
-# Code block pattern for stripping before readability
-_CODE_BLOCK_PATTERN = re.compile(
-    r"<(pre|code)\b[^>]*>.*?(?:</\1\s*>|$)",
-    re.IGNORECASE | re.DOTALL,
+_CODE_TAG_PATTERN = re.compile(
+    r"<(/?)(pre|code)\b[^>]*>",
+    re.IGNORECASE,
 )
 
 WHITESPACE_PATTERN = re.compile(r"\s+")
@@ -23,9 +22,55 @@ INLINE_URL_PATTERN = re.compile(
     re.IGNORECASE,
 )
 DANGEROUS_ELEMENT_PATTERN = re.compile(
-    r"<(script|style|iframe|object|embed)\b[^>]*>.*?(?:</\1\s*>|$)",
+    r"<(script|style|iframe|object)\b[^>]*>.*?(?:</\1\s*>|$)",
     re.IGNORECASE | re.DOTALL,
 )
+# embed is an HTML void element with no closing tag.
+VOID_DANGEROUS_TAG_PATTERN = re.compile(r"<embed\b[^>]*>", re.IGNORECASE)
+
+
+def _strip_closed_code_blocks(html_text: str) -> str:
+    """Remove only matched <pre>/<code> pairs so unclosed tags preserve later prose."""
+    stack: list[tuple[str, int]] = []
+    spans: list[tuple[int, int]] = []
+
+    for match in _CODE_TAG_PATTERN.finditer(html_text):
+        is_closing = bool(match.group(1))
+        tag = match.group(2).lower()
+        if not is_closing:
+            if match.group(0).rstrip().endswith("/>"):
+                continue
+            stack.append((tag, match.start()))
+            continue
+
+        for idx in range(len(stack) - 1, -1, -1):
+            if stack[idx][0] == tag:
+                start = stack[idx][1]
+                del stack[idx:]
+                spans.append((start, match.end()))
+                break
+
+    if not spans:
+        return html_text
+
+    spans.sort()
+    merged: list[tuple[int, int]] = []
+    for start, end in spans:
+        if merged and start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+
+    parts: list[str] = []
+    cursor = 0
+    for start, end in merged:
+        parts.append(html_text[cursor:start])
+        parts.append(" ")
+        cursor = end
+    parts.append(html_text[cursor:])
+    return "".join(parts)
+
+
 URL_PATTERN = re.compile(
     r"^https?://"
     r"(?:(?:[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?\.)+[A-Z]{2,6}\.?|"
@@ -330,6 +375,7 @@ class InputSanitizer:
         # Drop high-risk embedded content before invoking ``nh3`` so payloads from
         # script-like tags never reach downstream consumers as plain text.
         text = DANGEROUS_ELEMENT_PATTERN.sub(" ", text)
+        text = VOID_DANGEROUS_TAG_PATTERN.sub(" ", text)
 
         text = nh3.clean(
             text,
@@ -422,8 +468,8 @@ class InputSanitizer:
         and finally extracts plain text via lxml.
         """
         try:
-            # Strip code blocks before readability to reduce noise
-            cleaned = _CODE_BLOCK_PATTERN.sub(" ", html)
+            # Strip closed code blocks before readability to reduce noise
+            cleaned = _strip_closed_code_blocks(html)
 
             doc = Document(cleaned)
             summary_html = doc.summary()
