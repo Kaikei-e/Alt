@@ -10,7 +10,6 @@ import (
 	"context"
 	"errors"
 	"reflect"
-	"sync"
 	"testing"
 	"time"
 
@@ -278,19 +277,19 @@ func TestRegisterFeedUsecase_AutoSubscribe_Success(t *testing.T) {
 	feedLinkID := uuid.New()
 	feedLinkIDStr := feedLinkID.String()
 	userID := uuid.New()
-	ctx := createUserContext(userID)
+	ctx, cancel := context.WithCancel(createUserContext(userID))
+	defer cancel()
 
 	pf := mockParsedFeed("https://example.com/rss/news", mockData)
 	mockValidateFetch.EXPECT().ValidateAndFetch(gomock.Any(), "https://example.com/rss/news").Return(pf, nil).Times(1)
 	mockRegisterFeedLinkPort.EXPECT().RegisterFeedLink(gomock.Any(), "https://example.com/rss/news").Return(nil).Times(1)
 	mockRegisterFeedsPort.EXPECT().RegisterFeeds(gomock.Any(), gomock.Any()).Return(mockRegisterFeedResults("id-1", "id-2"), nil).Times(1)
 
-	// Use WaitGroup to wait for async Subscribe goroutine
-	var wg sync.WaitGroup
-	wg.Add(1)
+	subscribed := false
 	mockSubscriptionPort.EXPECT().Subscribe(gomock.Any(), userID, feedLinkID).
-		DoAndReturn(func(_ context.Context, _ uuid.UUID, _ uuid.UUID) error {
-			defer wg.Done()
+		DoAndReturn(func(gotCtx context.Context, _ uuid.UUID, _ uuid.UUID) error {
+			require.NotNil(t, gotCtx.Done(), "subscribe must inherit caller cancellation")
+			subscribed = true
 			return nil
 		}).Times(1)
 
@@ -304,10 +303,8 @@ func TestRegisterFeedUsecase_AutoSubscribe_Success(t *testing.T) {
 	})
 
 	err := r.Execute(ctx, "https://example.com/rss/news")
-	if err != nil {
-		t.Errorf("Expected no error, got %v", err)
-	}
-	wg.Wait()
+	require.NoError(t, err)
+	require.True(t, subscribed, "subscribe must complete before Execute returns")
 }
 
 func TestRegisterFeedUsecase_AutoSubscribe_NoUserContext(t *testing.T) {
@@ -328,7 +325,6 @@ func TestRegisterFeedUsecase_AutoSubscribe_NoUserContext(t *testing.T) {
 	mockValidateFetch.EXPECT().ValidateAndFetch(gomock.Any(), "https://example.com/rss/news").Return(pf, nil).Times(1)
 	mockRegisterFeedLinkPort.EXPECT().RegisterFeedLink(gomock.Any(), "https://example.com/rss/news").Return(nil).Times(1)
 	mockRegisterFeedsPort.EXPECT().RegisterFeeds(gomock.Any(), gomock.Any()).Return(mockRegisterFeedResults("id-1", "id-2"), nil).Times(1)
-	// Subscribe should NOT be called when there is no user context
 
 	mockResolver := mocks.NewMockFeedLinkIDResolver(ctrl)
 	mockResolver.EXPECT().FetchFeedLinkIDByURL(gomock.Any(), "https://example.com/rss/news").Return(&feedLinkIDStr, nil).Times(1)
@@ -339,13 +335,8 @@ func TestRegisterFeedUsecase_AutoSubscribe_NoUserContext(t *testing.T) {
 		URLValidator:       &stubURLValidator{},
 	})
 
-	// No user context in background context
 	err := r.Execute(context.Background(), "https://example.com/rss/news")
-	if err != nil {
-		t.Errorf("Expected no error, got %v", err)
-	}
-	// Give goroutine time to run (autoSubscribeUser exits early with no user context)
-	time.Sleep(50 * time.Millisecond)
+	require.NoError(t, err)
 }
 
 func TestRegisterFeedUsecase_AutoSubscribe_SubscribeError(t *testing.T) {
@@ -363,19 +354,18 @@ func TestRegisterFeedUsecase_AutoSubscribe_SubscribeError(t *testing.T) {
 	feedLinkIDStr := feedLinkID.String()
 	userID := uuid.New()
 	ctx := createUserContext(userID)
+	subErr := errors.New("subscription error")
 
 	pf := mockParsedFeed("https://example.com/rss/news", mockData)
 	mockValidateFetch.EXPECT().ValidateAndFetch(gomock.Any(), "https://example.com/rss/news").Return(pf, nil).Times(1)
 	mockRegisterFeedLinkPort.EXPECT().RegisterFeedLink(gomock.Any(), "https://example.com/rss/news").Return(nil).Times(1)
 	mockRegisterFeedsPort.EXPECT().RegisterFeeds(gomock.Any(), gomock.Any()).Return(mockRegisterFeedResults("id-1", "id-2"), nil).Times(1)
 
-	// Subscribe fails, but Execute should still succeed
-	var wg sync.WaitGroup
-	wg.Add(1)
+	called := false
 	mockSubscriptionPort.EXPECT().Subscribe(gomock.Any(), userID, feedLinkID).
 		DoAndReturn(func(_ context.Context, _ uuid.UUID, _ uuid.UUID) error {
-			defer wg.Done()
-			return errors.New("subscription error")
+			called = true
+			return subErr
 		}).Times(1)
 
 	mockResolver := mocks.NewMockFeedLinkIDResolver(ctrl)
@@ -388,10 +378,85 @@ func TestRegisterFeedUsecase_AutoSubscribe_SubscribeError(t *testing.T) {
 	})
 
 	err := r.Execute(ctx, "https://example.com/rss/news")
-	if err != nil {
-		t.Errorf("Expected no error even when subscribe fails, got %v", err)
-	}
-	wg.Wait()
+	require.True(t, called, "subscribe must run before Execute returns")
+	require.Error(t, err)
+	require.ErrorContains(t, err, "subscribe")
+	require.ErrorIs(t, err, subErr)
+}
+
+func TestRegisterFeedUsecase_AutoSubscribe_RetrySucceeds(t *testing.T) {
+	logger.InitLogger()
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	mockValidateFetch := mocks.NewMockValidateAndFetchRSSPort(ctrl)
+	mockRegisterFeedLinkPort := mocks.NewMockRegisterFeedLinkPort(ctrl)
+	mockRegisterFeedsPort := mocks.NewMockRegisterFeedsPort(ctrl)
+	mockSubscriptionPort := mocks.NewMockSubscriptionPort(ctrl)
+	mockResolver := mocks.NewMockFeedLinkIDResolver(ctrl)
+	mockData := testutil.CreateMockFeedItems()
+
+	feedURL := "https://example.com/rss/news"
+	feedLinkID := uuid.New()
+	feedLinkIDStr := feedLinkID.String()
+	userID := uuid.New()
+	ctx := createUserContext(userID)
+	subErr := errors.New("temporary subscribe failure")
+
+	pf := mockParsedFeed(feedURL, mockData)
+	mockValidateFetch.EXPECT().ValidateAndFetch(gomock.Any(), feedURL).Return(pf, nil).Times(2)
+	mockRegisterFeedLinkPort.EXPECT().RegisterFeedLink(gomock.Any(), feedURL).Return(nil).Times(2)
+	mockResolver.EXPECT().FetchFeedLinkIDByURL(gomock.Any(), feedURL).Return(&feedLinkIDStr, nil).Times(2)
+	mockRegisterFeedsPort.EXPECT().RegisterFeeds(gomock.Any(), gomock.Any()).Return(mockRegisterFeedResults("id-1", "id-2"), nil).Times(2)
+	gomock.InOrder(
+		mockSubscriptionPort.EXPECT().Subscribe(gomock.Any(), userID, feedLinkID).Return(subErr).Times(1),
+		mockSubscriptionPort.EXPECT().Subscribe(gomock.Any(), userID, feedLinkID).Return(nil).Times(1),
+	)
+
+	r := NewRegisterFeedsUsecase(mockValidateFetch, mockRegisterFeedLinkPort, mockRegisterFeedsPort, &RegisterFeedsOpts{
+		FeedLinkIDResolver: mockResolver,
+		SubscriptionPort:   mockSubscriptionPort,
+		URLValidator:       &stubURLValidator{},
+	})
+
+	err := r.Execute(ctx, feedURL)
+	require.ErrorIs(t, err, subErr)
+
+	err = r.Execute(ctx, feedURL)
+	require.NoError(t, err)
+}
+
+func TestRegisterFeedUsecase_AutoSubscribe_InvalidFeedLinkID(t *testing.T) {
+	logger.InitLogger()
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	mockValidateFetch := mocks.NewMockValidateAndFetchRSSPort(ctrl)
+	mockRegisterFeedLinkPort := mocks.NewMockRegisterFeedLinkPort(ctrl)
+	mockRegisterFeedsPort := mocks.NewMockRegisterFeedsPort(ctrl)
+	mockSubscriptionPort := mocks.NewMockSubscriptionPort(ctrl)
+	mockResolver := mocks.NewMockFeedLinkIDResolver(ctrl)
+	mockData := testutil.CreateMockFeedItems()
+
+	badID := "not-a-uuid"
+	userID := uuid.New()
+	ctx := createUserContext(userID)
+
+	pf := mockParsedFeed("https://example.com/rss/news", mockData)
+	mockValidateFetch.EXPECT().ValidateAndFetch(gomock.Any(), "https://example.com/rss/news").Return(pf, nil).Times(1)
+	mockRegisterFeedLinkPort.EXPECT().RegisterFeedLink(gomock.Any(), "https://example.com/rss/news").Return(nil).Times(1)
+	mockResolver.EXPECT().FetchFeedLinkIDByURL(gomock.Any(), "https://example.com/rss/news").Return(&badID, nil).Times(1)
+	mockRegisterFeedsPort.EXPECT().RegisterFeeds(gomock.Any(), gomock.Any()).Return(mockRegisterFeedResults("id-1", "id-2"), nil).Times(1)
+
+	r := NewRegisterFeedsUsecase(mockValidateFetch, mockRegisterFeedLinkPort, mockRegisterFeedsPort, &RegisterFeedsOpts{
+		FeedLinkIDResolver: mockResolver,
+		SubscriptionPort:   mockSubscriptionPort,
+		URLValidator:       &stubURLValidator{},
+	})
+
+	err := r.Execute(ctx, "https://example.com/rss/news")
+	require.Error(t, err)
+	require.ErrorContains(t, err, "subscribe")
 }
 
 func TestRegisterFeedUsecase_FailsWhenFeedLinkIDLookupFails(t *testing.T) {

@@ -153,30 +153,29 @@ func (r *RegisterFeedsUsecase) Execute(ctx context.Context, link string) error {
 		}
 	}
 
-	// 7. Fire-and-forget: auto-subscribe (truly async)
-	// Use context.WithoutCancel so the goroutine survives after the HTTP
-	// response is sent. It already logs errors without propagating them.
-	go r.autoSubscribeUser(context.WithoutCancel(ctx), feedLinkID)
+	// 7. Subscribe synchronously so "registered" guarantees the reader sees the feed.
+	if err := r.autoSubscribeUser(ctx, feedLinkID); err != nil {
+		return err
+	}
 
 	return nil
 }
 
-// autoSubscribeUser subscribes the authenticated user to the feed link.
-// This is best-effort: if user context is unavailable or Subscribe fails,
-// the error is logged but does not propagate.
-func (r *RegisterFeedsUsecase) autoSubscribeUser(ctx context.Context, feedLinkID *string) {
+func (r *RegisterFeedsUsecase) autoSubscribeUser(ctx context.Context, feedLinkID *string) error {
 	if r.subscriptionPort == nil || feedLinkID == nil {
-		return
+		return nil
 	}
 	userCtx, err := domain.GetUserFromContext(ctx)
-	if err != nil {
-		return
+	if err == nil {
+		parsedID, parseErr := uuid.Parse(*feedLinkID)
+		if parseErr != nil {
+			logger.Logger.ErrorContext(ctx, "Invalid feed link ID for auto-subscribe", "feed_link_id", *feedLinkID, "error", parseErr)
+			return fmt.Errorf("failed to subscribe user to feed: invalid feed link id: %w", parseErr)
+		}
+		if subErr := r.subscriptionPort.Subscribe(ctx, userCtx.UserID, parsedID); subErr != nil {
+			logger.Logger.ErrorContext(ctx, "Auto-subscribe failed", "user_id", userCtx.UserID, "feed_link_id", parsedID, "error", subErr)
+			return fmt.Errorf("failed to subscribe user to feed: %w", subErr)
+		}
 	}
-	parsedID, err := uuid.Parse(*feedLinkID)
-	if err != nil {
-		return
-	}
-	if err := r.subscriptionPort.Subscribe(ctx, userCtx.UserID, parsedID); err != nil {
-		logger.Logger.WarnContext(ctx, "Auto-subscribe failed", "error", err)
-	}
+	return nil
 }
