@@ -76,14 +76,21 @@ func (g *FeedLinkGateway) RegisterRSSFeedLink(ctx context.Context, link string) 
 // rejected before the data plane ever saw them — is part of the result the
 // user is shown.
 func (g *FeedLinkGateway) RegisterFeedLinkBulk(ctx context.Context, urls []string) (*domain.OPMLImportResult, error) {
+	user, err := domain.GetUserFromContext(ctx)
+	if err != nil || user == nil || user.UserID == uuid.Nil {
+		return nil, fmt.Errorf("authentication required: user_id is empty")
+	}
+
 	result := &domain.OPMLImportResult{Total: len(urls)}
 	if len(urls) == 0 {
 		return result, nil
 	}
 
-	resp, err := g.client.BulkRegisterFeedLinks(ctx, connect.NewRequest(&datahubv1.BulkRegisterFeedLinksRequest{
+	req := connect.NewRequest(&datahubv1.BulkRegisterFeedLinksRequest{
 		Urls: urls,
-	}))
+	})
+	req.Header().Set("X-Alt-User-Id", user.UserID.String())
+	resp, err := g.client.BulkRegisterFeedLinks(ctx, req)
 	if err != nil {
 		return nil, fmt.Errorf("bulk register %d feed links: %w", len(urls), err)
 	}

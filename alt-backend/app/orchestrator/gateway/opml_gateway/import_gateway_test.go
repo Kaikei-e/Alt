@@ -4,8 +4,6 @@ import (
 	"alt/domain"
 	"alt/utils/logger"
 	"context"
-	"errors"
-	"fmt"
 	"testing"
 	"time"
 
@@ -18,59 +16,25 @@ import (
 // "database connection not available". With the bulk registration served by
 // alt-data-hub there is no repository to be nil, and the behaviour worth
 // pinning is what this gateway still owns: the SSRF check, the tracking
-// parameter strip, batch-level dedupe, and subscribing the signed-in reader.
+// parameter strip, batch-level dedupe, and forwarding the signed-in reader.
 
 type bulkStoreStub struct {
-	gotURLs  []string
-	result   *domain.OPMLImportResult
-	idsByURL map[string]string
-	idErrs   map[string]error
+	gotURLs []string
+	gotUser *domain.UserContext
+	calls   int
+	result  *domain.OPMLImportResult
 }
 
-func (s *bulkStoreStub) RegisterFeedLinkBulk(_ context.Context, urls []string) (*domain.OPMLImportResult, error) {
+func (s *bulkStoreStub) RegisterFeedLinkBulk(ctx context.Context, urls []string) (*domain.OPMLImportResult, error) {
+	s.calls++
 	s.gotURLs = urls
+	if u, err := domain.GetUserFromContext(ctx); err == nil {
+		s.gotUser = u
+	}
 	if s.result != nil {
 		return s.result, nil
 	}
 	return &domain.OPMLImportResult{Total: len(urls), Imported: len(urls)}, nil
-}
-
-func (s *bulkStoreStub) FetchFeedLinkIDByURL(_ context.Context, feedURL string) (*string, error) {
-	if err, ok := s.idErrs[feedURL]; ok {
-		return nil, err
-	}
-	if id, ok := s.idsByURL[feedURL]; ok {
-		return &id, nil
-	}
-	id := uuid.NewSHA1(uuid.NameSpaceURL, []byte(feedURL)).String()
-	return &id, nil
-}
-
-type subscriptionStub struct {
-	subscribed []uuid.UUID
-	userIDs    []uuid.UUID
-	failIDs    map[uuid.UUID]error
-}
-
-func (s *subscriptionStub) ListSubscriptions(context.Context, uuid.UUID) ([]*domain.FeedSource, error) {
-	return nil, nil
-}
-
-func (s *subscriptionStub) Subscribe(_ context.Context, userID uuid.UUID, feedLinkID uuid.UUID) error {
-	if err, ok := s.failIDs[feedLinkID]; ok {
-		return err
-	}
-	s.userIDs = append(s.userIDs, userID)
-	s.subscribed = append(s.subscribed, feedLinkID)
-	return nil
-}
-
-func (s *subscriptionStub) Unsubscribe(context.Context, uuid.UUID, uuid.UUID) error {
-	return nil
-}
-
-func (s *subscriptionStub) SetSubscriptionDailyCap(context.Context, uuid.UUID, uuid.UUID, *int) error {
-	return nil
 }
 
 func authedImportContext(userID uuid.UUID) context.Context {
@@ -86,15 +50,14 @@ func authedImportContext(userID uuid.UUID) context.Context {
 func TestImportGateway_RejectsEmptyURLBeforeTheDataPlane(t *testing.T) {
 	logger.InitLogger()
 	store := &bulkStoreStub{}
-	subs := &subscriptionStub{}
-	gateway := NewImportGateway(store, subs)
+	gateway := NewImportGateway(store)
 
 	result, err := gateway.RegisterFeedLinkBulk(context.Background(), []string{""})
 
 	require.NoError(t, err)
 	assert.Equal(t, 1, result.Failed)
 	assert.Empty(t, store.gotURLs, "an empty outline must never reach the data plane")
-	assert.Empty(t, subs.subscribed)
+	assert.Zero(t, store.calls)
 }
 
 // Two URLs differing only in tracking parameters are one subscription. The
@@ -105,8 +68,7 @@ func TestImportGateway_DedupesAfterStrippingTrackingParams(t *testing.T) {
 	logger.InitLogger()
 	t.Setenv("FEED_ALLOWED_HOSTS", "example.com")
 	store := &bulkStoreStub{}
-	subs := &subscriptionStub{}
-	gateway := NewImportGateway(store, subs)
+	gateway := NewImportGateway(store)
 
 	result, err := gateway.RegisterFeedLinkBulk(authedImportContext(uuid.New()), []string{
 		"https://example.com/feed?utm_source=rss",
@@ -117,7 +79,7 @@ func TestImportGateway_DedupesAfterStrippingTrackingParams(t *testing.T) {
 	assert.Equal(t, 2, result.Total, "Total counts the outlines the user submitted")
 	require.Len(t, store.gotURLs, 1, "the two UTM variants collapse to one subscription")
 	assert.Equal(t, 1, result.Skipped, "the collapsed duplicate is reported as skipped, not imported")
-	assert.Len(t, subs.subscribed, 1)
+	assert.Equal(t, 1, store.calls)
 }
 
 // The provider's counts are merged into the ones this gateway produced rather
@@ -126,16 +88,16 @@ func TestImportGateway_DedupesAfterStrippingTrackingParams(t *testing.T) {
 func TestImportGateway_MergesProviderCountsWithLocalRejections(t *testing.T) {
 	logger.InitLogger()
 	t.Setenv("FEED_ALLOWED_HOSTS", "example.com")
+	userID := uuid.MustParse("11111111-1111-4111-8111-111111111111")
 	store := &bulkStoreStub{result: &domain.OPMLImportResult{
 		Imported:   1,
 		Skipped:    1,
 		Failed:     1,
 		FailedURLs: []string{"https://example.com/c.xml"},
 	}}
-	subs := &subscriptionStub{}
-	gateway := NewImportGateway(store, subs)
+	gateway := NewImportGateway(store)
 
-	result, err := gateway.RegisterFeedLinkBulk(authedImportContext(uuid.New()), []string{
+	result, err := gateway.RegisterFeedLinkBulk(authedImportContext(userID), []string{
 		"",
 		"https://example.com/a.xml",
 		"https://example.com/b.xml",
@@ -148,12 +110,13 @@ func TestImportGateway_MergesProviderCountsWithLocalRejections(t *testing.T) {
 	assert.Equal(t, 1, result.Skipped)
 	assert.Equal(t, 2, result.Failed, "one rejected locally plus one rejected by the provider")
 	assert.Contains(t, result.FailedURLs, "https://example.com/c.xml")
-	assert.Len(t, subs.subscribed, 2, "subscribes both newly imported and already-registered feeds, skips failed registration")
+	assert.Equal(t, 1, store.calls)
+	require.NotNil(t, store.gotUser)
+	assert.Equal(t, userID, store.gotUser.UserID)
 }
 
 func TestNewImportGateway_RefusesNilStore(t *testing.T) {
-	assert.Panics(t, func() { NewImportGateway(nil, &subscriptionStub{}) })
-	assert.Panics(t, func() { NewImportGateway(&bulkStoreStub{}, nil) })
+	assert.Panics(t, func() { NewImportGateway(nil) })
 }
 
 func TestImportGateway_RejectsDisallowedURLsAndContinues(t *testing.T) {
@@ -161,8 +124,7 @@ func TestImportGateway_RejectsDisallowedURLsAndContinues(t *testing.T) {
 	t.Setenv("FEED_ALLOWED_HOSTS", "example.com")
 
 	store := &bulkStoreStub{}
-	subs := &subscriptionStub{}
-	gateway := NewImportGateway(store, subs)
+	gateway := NewImportGateway(store)
 
 	urls := []string{
 		"http://10.0.0.1/feed.xml",              // private IP
@@ -185,54 +147,7 @@ func TestImportGateway_RejectsDisallowedURLsAndContinues(t *testing.T) {
 	}, result.FailedURLs)
 	require.Len(t, store.gotURLs, 1, "only valid URL must reach the store")
 	assert.Equal(t, "https://example.com/valid.xml", store.gotURLs[0])
-	assert.Len(t, subs.subscribed, 1)
-}
-
-func TestImportGateway_SubscribesNewAndExistingFeedsAndCountsErrors(t *testing.T) {
-	logger.InitLogger()
-	t.Setenv("FEED_ALLOWED_HOSTS", "example.com")
-
-	userID := uuid.MustParse("11111111-1111-4111-8111-111111111111")
-	idNew := uuid.MustParse("aaaaaaaa-1111-4111-8111-111111111111")
-	idExisting := uuid.MustParse("bbbbbbbb-1111-4111-8111-111111111111")
-	idFailSub := uuid.MustParse("cccccccc-1111-4111-8111-111111111111")
-
-	store := &bulkStoreStub{
-		result: &domain.OPMLImportResult{
-			Imported: 1,
-			Skipped:  2,
-		},
-		idsByURL: map[string]string{
-			"https://example.com/new.xml":      idNew.String(),
-			"https://example.com/existing.xml": idExisting.String(),
-			"https://example.com/fail-sub.xml": idFailSub.String(),
-		},
-		idErrs: map[string]error{
-			"https://example.com/fail-resolve.xml": errors.New("lookup failed"),
-		},
-	}
-	subs := &subscriptionStub{
-		failIDs: map[uuid.UUID]error{
-			idFailSub: fmt.Errorf("subscribe failed"),
-		},
-	}
-	gateway := NewImportGateway(store, subs)
-
-	result, err := gateway.RegisterFeedLinkBulk(authedImportContext(userID), []string{
-		"https://example.com/new.xml",
-		"https://example.com/existing.xml",
-		"https://example.com/fail-sub.xml",
-		"https://example.com/fail-resolve.xml",
-	})
-
-	require.NoError(t, err)
-	assert.ElementsMatch(t, []uuid.UUID{idNew, idExisting}, subs.subscribed)
-	assert.Equal(t, []uuid.UUID{userID, userID}, subs.userIDs)
-	assert.Equal(t, 2, result.Failed)
-	assert.ElementsMatch(t, []string{
-		"https://example.com/fail-sub.xml",
-		"https://example.com/fail-resolve.xml",
-	}, result.FailedURLs)
+	assert.Equal(t, 1, store.calls)
 }
 
 func TestFilterAndSanitizeImportURLs(t *testing.T) {
@@ -277,11 +192,12 @@ func TestImportGateway_RequiresUserContextForAcceptedURLs(t *testing.T) {
 	logger.InitLogger()
 	t.Setenv("FEED_ALLOWED_HOSTS", "example.com")
 	store := &bulkStoreStub{}
-	gateway := NewImportGateway(store, &subscriptionStub{})
+	gateway := NewImportGateway(store)
 
 	_, err := gateway.RegisterFeedLinkBulk(context.Background(), []string{"https://example.com/feed.xml"})
 	require.Error(t, err)
 	assert.Empty(t, store.gotURLs)
+	assert.Zero(t, store.calls)
 }
 
 func TestFillMissingExportTitles(t *testing.T) {

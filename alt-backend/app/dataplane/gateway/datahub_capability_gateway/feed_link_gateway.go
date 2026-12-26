@@ -17,6 +17,7 @@ import (
 type feedLinkDriver interface {
 	RegisterRSSFeedLink(ctx context.Context, link string) error
 	FetchFeedLinkIDByURL(ctx context.Context, feedURL string) (*string, error)
+	InsertSubscription(ctx context.Context, userID uuid.UUID, feedLinkID uuid.UUID) error
 	FetchFeedLinks(ctx context.Context) ([]*domain.FeedLink, error)
 	FetchFeedLinksWithAvailability(ctx context.Context) ([]*domain.FeedLinkWithHealth, error)
 	DeleteFeedLink(ctx context.Context, id uuid.UUID) error
@@ -57,18 +58,23 @@ func (g *FeedLinkGateway) Register(ctx context.Context, url string) (bool, error
 	return false, nil
 }
 
-// BulkRegister subscribes to many URLs and reports per-URL outcomes.
+// BulkRegister registers and subscribes the reader to each URL, reporting per-URL outcomes.
 //
 // Deliberately not one transaction. A 500-entry OPML file with one bad outline
 // must import the other 499; rolling the batch back would make the whole
 // import hostage to its worst row, and the caller has no way to find that row
 // except by bisecting the file.
 func (g *FeedLinkGateway) BulkRegister(ctx context.Context, urls []string) (int, int, []string, error) {
+	user, err := domain.GetUserFromContext(ctx)
+	if err != nil || user == nil || user.UserID == uuid.Nil {
+		return 0, 0, nil, fmt.Errorf("authentication required: user_id is empty")
+	}
+
 	var registered, skipped int
 	failed := make([]string, 0)
 
 	for _, url := range urls {
-		alreadyExisted, err := g.Register(ctx, url)
+		alreadyExisted, err := g.registerAndSubscribe(ctx, user.UserID, url)
 		switch {
 		case err != nil:
 			failed = append(failed, url)
@@ -79,6 +85,34 @@ func (g *FeedLinkGateway) BulkRegister(ctx context.Context, urls []string) (int,
 		}
 	}
 	return registered, skipped, failed, nil
+}
+
+func (g *FeedLinkGateway) registerAndSubscribe(ctx context.Context, userID uuid.UUID, url string) (bool, error) {
+	idStr, err := g.db.FetchFeedLinkIDByURL(ctx, url)
+	if err != nil {
+		return false, fmt.Errorf("resolve feed link %q: %w", url, err)
+	}
+	alreadyExisted := idStr != nil
+	if !alreadyExisted {
+		if err := g.db.RegisterRSSFeedLink(ctx, url); err != nil {
+			return false, fmt.Errorf("register feed link %q: %w", url, err)
+		}
+		idStr, err = g.db.FetchFeedLinkIDByURL(ctx, url)
+		if err != nil {
+			return false, fmt.Errorf("resolve feed link %q after registration: %w", url, err)
+		}
+		if idStr == nil {
+			return false, fmt.Errorf("feed link %q not found after registration", url)
+		}
+	}
+	feedLinkID, err := uuid.Parse(*idStr)
+	if err != nil {
+		return false, fmt.Errorf("parse feed link id %q: %w", *idStr, err)
+	}
+	if err := g.db.InsertSubscription(ctx, userID, feedLinkID); err != nil {
+		return false, fmt.Errorf("subscribe feed link %s: %w", feedLinkID, err)
+	}
+	return alreadyExisted, nil
 }
 
 func (g *FeedLinkGateway) List(ctx context.Context) ([]*domain.FeedLink, error) {

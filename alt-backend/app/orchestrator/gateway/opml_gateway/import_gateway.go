@@ -2,7 +2,6 @@ package opml_gateway
 
 import (
 	"alt/domain"
-	"alt/orchestrator/port/subscription_port"
 	"alt/utils"
 	"alt/utils/logger"
 	"alt/utils/security"
@@ -16,29 +15,21 @@ import (
 
 // FeedLinkBulkStore is the capability OPML import needs from the feed-link store.
 //
-// Its predecessor looped here, issuing an exists-check and an insert per
-// outline. In-process that was two queries; with alt-data-hub owning the table
-// it would be two round trips per outline, so a 500-entry file would cost a
-// thousand. The loop moved to the provider — but only the loop.
+// Registration and subscription both run on the provider so OPML import is one RPC.
 type FeedLinkBulkStore interface {
 	RegisterFeedLinkBulk(ctx context.Context, urls []string) (*domain.OPMLImportResult, error)
-	FetchFeedLinkIDByURL(ctx context.Context, feedURL string) (*string, error)
 }
 
 // ImportGateway implements opml_port.ImportOPMLPort.
 type ImportGateway struct {
-	store            FeedLinkBulkStore
-	subscriptionPort subscription_port.SubscriptionPort
+	store FeedLinkBulkStore
 }
 
-func NewImportGateway(store FeedLinkBulkStore, subscriptionPort subscription_port.SubscriptionPort) *ImportGateway {
+func NewImportGateway(store FeedLinkBulkStore) *ImportGateway {
 	if store == nil {
 		panic("opml_gateway: FeedLinkBulkStore is required (see .claude/rules/di-wiring.md)")
 	}
-	if subscriptionPort == nil {
-		panic("opml_gateway: SubscriptionPort is required (see .claude/rules/di-wiring.md)")
-	}
-	return &ImportGateway{store: store, subscriptionPort: subscriptionPort}
+	return &ImportGateway{store: store}
 }
 
 // RegisterFeedLinkBulk validates, registers, and subscribes the reader to every registered feed.
@@ -65,42 +56,7 @@ func (g *ImportGateway) RegisterFeedLinkBulk(ctx context.Context, urls []string)
 		return nil, err
 	}
 
-	merged := mergeImportResults(result, registered)
-	failedSet := make(map[string]struct{}, len(registered.FailedURLs))
-	for _, u := range registered.FailedURLs {
-		failedSet[u] = struct{}{}
-	}
-
-	for _, feedURL := range accepted {
-		if _, failed := failedSet[feedURL]; failed {
-			continue
-		}
-		if err := g.subscribeByURL(ctx, user.UserID, feedURL); err != nil {
-			logger.Logger.WarnContext(ctx, "OPML import: subscribe failed", "url", feedURL, "error", err)
-			merged.Failed++
-			merged.FailedURLs = append(merged.FailedURLs, feedURL)
-		}
-	}
-
-	return merged, nil
-}
-
-func (g *ImportGateway) subscribeByURL(ctx context.Context, userID uuid.UUID, feedURL string) error {
-	feedLinkID, err := g.store.FetchFeedLinkIDByURL(ctx, feedURL)
-	if err != nil {
-		return fmt.Errorf("resolve feed link id: %w", err)
-	}
-	if feedLinkID == nil {
-		return fmt.Errorf("feed link not found after registration")
-	}
-	parsedID, err := uuid.Parse(*feedLinkID)
-	if err != nil {
-		return fmt.Errorf("parse feed link id %q: %w", *feedLinkID, err)
-	}
-	if err := g.subscriptionPort.Subscribe(ctx, userID, parsedID); err != nil {
-		return fmt.Errorf("subscribe feed link %s: %w", parsedID, err)
-	}
-	return nil
+	return mergeImportResults(result, registered), nil
 }
 
 const maxOPMLImportURLs = 500

@@ -41,6 +41,12 @@ func (h *Handler) RegisterFeedLink(ctx context.Context, req *connect.Request[dat
 }
 
 func (h *Handler) BulkRegisterFeedLinks(ctx context.Context, req *connect.Request[datahubv1.BulkRegisterFeedLinksRequest]) (*connect.Response[datahubv1.BulkRegisterFeedLinksResponse], error) {
+	userID, err := requiredUserID(req.Header().Get("X-Alt-User-Id"))
+	if err != nil {
+		return nil, err
+	}
+	ctx = attachHeaderUserContext(ctx, userID.String())
+
 	urls := req.Msg.GetUrls()
 	if len(urls) == 0 {
 		return connect.NewResponse(&datahubv1.BulkRegisterFeedLinksResponse{FailedUrls: []string{}}), nil

@@ -20,9 +20,7 @@ type FeedLinkPort interface {
 	// Register subscribes to a URL. Idempotent — the duplicate is reported,
 	// not raised — and the bool says which happened.
 	Register(ctx context.Context, url string) (alreadyExisted bool, err error)
-	// BulkRegister subscribes to many URLs, one transaction each. Partial
-	// success is the outcome, so the result names the failures rather than
-	// discarding the successes.
+	// BulkRegister registers and subscribes the context reader to each URL, reporting failures per URL.
 	BulkRegister(ctx context.Context, urls []string) (registered, skipped int, failedURLs []string, err error)
 	List(ctx context.Context) ([]*domain.FeedLink, error)
 	// ListWithHealth joins in the availability row, absent for a link never

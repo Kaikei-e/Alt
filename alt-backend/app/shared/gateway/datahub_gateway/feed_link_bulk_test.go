@@ -7,6 +7,7 @@ import (
 
 	"alt/domain"
 	datahubv1 "alt/gen/proto/services/datahub/v1"
+	"alt/utils/safeconv"
 
 	"connectrpc.com/connect"
 	"github.com/google/uuid"
@@ -24,7 +25,7 @@ func (f *fakeBulkFeedLinkClient) BulkRegisterFeedLinks(_ context.Context, req *c
 	f.gotUserHeader = req.Header().Get("X-Alt-User-Id")
 	f.gotURLs = req.Msg.GetUrls()
 	return connect.NewResponse(&datahubv1.BulkRegisterFeedLinksResponse{
-		Registered: int32(len(f.gotURLs)),
+		Registered: safeconv.Int32(len(f.gotURLs)),
 	}), nil
 }
 
