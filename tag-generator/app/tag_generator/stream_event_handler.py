@@ -20,8 +20,7 @@ if TYPE_CHECKING:
 
 logger = structlog.get_logger(__name__)
 
-# Matches mq-hub MaxTagGenerationTimeoutMs (120_000 ms). No event metadata carries
-# per-request timeout_ms today, so anything older is guaranteed abandoned.
+# Matches mq-hub MaxTagGenerationTimeoutMs (120_000 ms); metadata omits per-request timeout_ms.
 _MAX_TAG_GENERATION_AGE_SECONDS = 120.0
 
 

@@ -132,8 +132,7 @@ class ConnectTagInserter:
                 headers=self.auth_headers,
                 timeout_ms=_TIMEOUT_MS,
             )
-            # Server runs the batch in one transaction and reports total_upserted as a
-            # tag count, not an article count, so map success directly to sent articles.
+            # total_upserted counts tags in one all-or-nothing tx, not articles.
             if resp.success:
                 processed = len(items)
                 failed = 0
