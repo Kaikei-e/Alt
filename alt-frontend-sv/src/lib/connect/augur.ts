@@ -39,6 +39,9 @@ function citationKindFromProto(k: CitationKind): AugurCitationKind {
 const UUID_LIKE =
 	/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const DEFAULT_CLARIFICATION_QUESTION =
+	"Could you clarify what you'd like to know more about?";
+
 /** Strip Titles that are literally a UUID. The backend already filters these,
  * but the FE keeps a second line of defence so the historical label-fallback
  * bug (an internal UUID surfacing as visible text — see ADR-926) cannot be
@@ -209,6 +212,28 @@ export function streamAugurChat(
 				if (event.kind === "progress") {
 					if (onProgress && payload.case === "delta" && payload.value) {
 						onProgress(payload.value);
+					}
+					continue;
+				}
+
+				// Clarification is terminal with no `done`; emit a usable question and complete.
+				if (event.kind === "clarification") {
+					const rawText =
+						payload.case === "delta" && payload.value ? payload.value : "";
+					const question = rawText.trim()
+						? rawText
+						: DEFAULT_CLARIFICATION_QUESTION;
+					accumulatedText += question;
+					if (onDelta) {
+						onDelta(question);
+					}
+					if (onComplete && !completeCalled) {
+						completeCalled = true;
+						onComplete({
+							answer: accumulatedText,
+							citations: latestCitations,
+							relatedCitations: [],
+						});
 					}
 					continue;
 				}
