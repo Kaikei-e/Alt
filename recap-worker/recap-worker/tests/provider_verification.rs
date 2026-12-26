@@ -1128,10 +1128,23 @@ fn request_path_with_query(req: &Value) -> String {
     }
 }
 
+/// Pact V4 wraps a JSON body in `{content, contentType, encoded}`; V3 stores it bare.
+fn pact_body(message: &Value) -> Option<&Value> {
+    let body = message.get("body")?;
+    match body.get("encoded") {
+        Some(encoded) => {
+            assert_eq!(encoded, false, "encoded pact bodies are not supported");
+            body.get("content")
+        }
+        None => Some(body),
+    }
+}
+
 async fn verify_interaction(
     addr: SocketAddr,
     method: &str,
     path: &str,
+    request_body: Option<&Value>,
     expected_status: u16,
     expected_body: Option<&Value>,
 ) -> Value {
@@ -1141,6 +1154,10 @@ async fn verify_interaction(
         "GET" => client.get(&url),
         "POST" => client.post(&url),
         _ => panic!("unsupported method {method}"),
+    };
+    let req = match request_body {
+        Some(body) => req.json(body),
+        None => req,
     };
     let resp = req
         .send()
@@ -1164,6 +1181,45 @@ async fn verify_interaction(
         assert_shape_matches(&body, expected, "$");
     }
     body
+}
+
+async fn replay_interaction(addr: SocketAddr, interaction: &Value) -> Value {
+    for state in interaction["providerStates"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
+        set_provider_state(addr, state["name"].as_str().unwrap()).await;
+    }
+    let req = &interaction["request"];
+    let resp = &interaction["response"];
+    verify_interaction(
+        addr,
+        req["method"].as_str().unwrap(),
+        &request_path_with_query(req),
+        pact_body(req),
+        resp["status"].as_u64().unwrap() as u16,
+        pact_body(resp),
+    )
+    .await
+}
+
+async fn replay_pact(consumer: &str, path: &str) {
+    let addr = start_stub_server().await;
+    let pact = load_pact(path);
+    let mut verified = 0usize;
+    for interaction in pact["interactions"].as_array().unwrap() {
+        replay_interaction(addr, interaction).await;
+        verified += 1;
+    }
+    assert!(verified > 0, "pact contained no interactions to replay");
+    record_evidence(&Evidence {
+        provider: "recap-worker",
+        consumer,
+        implementation: EVIDENCE_IMPLEMENTATION,
+        interactions_verified: verified,
+        interactions_skipped: 0,
+    });
 }
 
 #[cfg(test)]
@@ -1318,7 +1374,7 @@ mod evidence_tests {
             "a completed 3-day recap job with one extractive genre exists",
         )
         .await;
-        let recap_body = verify_interaction(addr, "GET", "/v1/recaps/3days", 200, None).await;
+        let recap_body = verify_interaction(addr, "GET", "/v1/recaps/3days", None, 200, None).await;
         assert_eq!(
             recap_body["surface_status"]["degradation_reasons"][0]["code"],
             "extractive_genres"
@@ -1326,7 +1382,7 @@ mod evidence_tests {
 
         set_provider_state(addr, "a degraded morning letter version exists").await;
         let morning_body =
-            verify_interaction(addr, "GET", "/v1/morning/letters/latest", 200, None).await;
+            verify_interaction(addr, "GET", "/v1/morning/letters/latest", None, 200, None).await;
         assert_eq!(
             morning_body["surface_status"]["degradation_reasons"][0]["code"],
             "placeholder_output"
@@ -1337,7 +1393,7 @@ mod evidence_tests {
             "a failed topic cards run is newer than the latest completed run",
         )
         .await;
-        let cards_body = verify_interaction(addr, "GET", "/v1/topic-cards", 200, None).await;
+        let cards_body = verify_interaction(addr, "GET", "/v1/topic-cards", None, 200, None).await;
         assert!(
             !cards_body.as_object().unwrap().contains_key("latest_run"),
             "top-level latest_run must not be present on /v1/topic-cards"
@@ -1352,98 +1408,31 @@ mod evidence_tests {
 #[tokio::test]
 #[ignore = "provider verification: run with --ignored"]
 async fn verify_search_indexer_pact() {
-    let addr = start_stub_server().await;
-    let pact = load_pact("../../pacts/search-indexer-recap-worker.json");
-    let mut verified = 0usize;
-    for interaction in pact["interactions"].as_array().unwrap() {
-        let req = &interaction["request"];
-        let resp = &interaction["response"];
-        verify_interaction(
-            addr,
-            req["method"].as_str().unwrap(),
-            req["path"].as_str().unwrap(),
-            resp["status"].as_u64().unwrap() as u16,
-            None,
-        )
-        .await;
-        verified += 1;
-    }
-    assert!(verified > 0, "pact contained no interactions to replay");
-    record_evidence(&Evidence {
-        provider: "recap-worker",
-        consumer: "search-indexer",
-        implementation: EVIDENCE_IMPLEMENTATION,
-        interactions_verified: verified,
-        interactions_skipped: 0,
-    });
+    replay_pact(
+        "search-indexer",
+        "../../pacts/search-indexer-recap-worker.json",
+    )
+    .await;
 }
 
 #[tokio::test]
 #[ignore = "provider verification: run with --ignored"]
 async fn verify_recap_evaluator_pact() {
-    let addr = start_stub_server().await;
-    let pact = load_pact("../../pacts/recap-evaluator-recap-worker.json");
-    let mut verified = 0usize;
-    for interaction in pact["interactions"].as_array().unwrap() {
-        let req = &interaction["request"];
-        let resp = &interaction["response"];
-        verify_interaction(
-            addr,
-            req["method"].as_str().unwrap(),
-            req["path"].as_str().unwrap(),
-            resp["status"].as_u64().unwrap() as u16,
-            None,
-        )
-        .await;
-        verified += 1;
-    }
-    assert!(verified > 0, "pact contained no interactions to replay");
-    record_evidence(&Evidence {
-        provider: "recap-worker",
-        consumer: "recap-evaluator",
-        implementation: EVIDENCE_IMPLEMENTATION,
-        interactions_verified: verified,
-        interactions_skipped: 0,
-    });
+    replay_pact(
+        "recap-evaluator",
+        "../../pacts/recap-evaluator-recap-worker.json",
+    )
+    .await;
 }
 
 #[tokio::test]
 #[ignore = "provider verification: run with --ignored"]
 async fn verify_rag_orchestrator_pact() {
-    let addr = start_stub_server().await;
-    let pact = load_pact("../../rag-orchestrator/pacts/rag-orchestrator-recap-worker.json");
-    let mut verified = 0usize;
-    let mut skipped = 0usize;
-    for interaction in pact["interactions"].as_array().unwrap() {
-        let req = &interaction["request"];
-        let resp = &interaction["response"];
-        let status = resp["status"].as_u64().unwrap() as u16;
-        // Skip 404 interactions — stub always returns 200; a real verifier
-        // would switch handlers by providerStates, which is out of scope
-        // for this lightweight replay. The count is carried into the
-        // evidence so the broker record does not overstate what was checked.
-        if status == 404 {
-            skipped += 1;
-            continue;
-        }
-        verify_interaction(
-            addr,
-            req["method"].as_str().unwrap(),
-            req["path"].as_str().unwrap(),
-            status,
-            None,
-        )
-        .await;
-        verified += 1;
-    }
-    assert!(verified > 0, "pact contained no interactions to replay");
-    record_evidence(&Evidence {
-        provider: "recap-worker",
-        consumer: "rag-orchestrator",
-        implementation: EVIDENCE_IMPLEMENTATION,
-        interactions_verified: verified,
-        interactions_skipped: skipped,
-    });
+    replay_pact(
+        "rag-orchestrator",
+        "../../rag-orchestrator/pacts/rag-orchestrator-recap-worker.json",
+    )
+    .await;
 }
 
 #[tokio::test]
@@ -1454,26 +1443,10 @@ async fn verify_alt_backend_pact() {
     let pact = load_pact("../../pacts/alt-backend-recap-worker.json");
     let mut verified = 0usize;
     for interaction in pact["interactions"].as_array().unwrap() {
-        let mut state_name = "";
-        if let Some(states) = interaction.get("providerStates").and_then(|s| s.as_array()) {
-            for state in states {
-                if let Some(name) = state.get("name").and_then(|n| n.as_str()) {
-                    set_provider_state(addr, name).await;
-                    state_name = name;
-                }
-            }
-        }
-        let req = &interaction["request"];
-        let resp = &interaction["response"];
-        let full_path = request_path_with_query(req);
-        let body = verify_interaction(
-            addr,
-            req["method"].as_str().unwrap(),
-            &full_path,
-            resp["status"].as_u64().unwrap() as u16,
-            resp.get("body"),
-        )
-        .await;
+        let state_name = interaction["providerStates"][0]["name"]
+            .as_str()
+            .unwrap_or_default();
+        let body = replay_interaction(addr, interaction).await;
 
         match state_name {
             "a completed cards job with cards exists" => {

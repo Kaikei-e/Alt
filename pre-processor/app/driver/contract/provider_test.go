@@ -139,7 +139,7 @@ func TestVerifyAltBackendContract(t *testing.T) {
 	brokerURL := os.Getenv("PACT_BROKER_BASE_URL")
 	if brokerURL == "" {
 		if _, err := os.Stat(pactFile); os.IsNotExist(err) {
-			t.Skipf("No Broker URL set and pact file not found: %s. "+
+			t.Fatalf("No Broker URL set and pact file not found: %s. "+
 				"Run alt-backend consumer tests first.", pactFile)
 		}
 	}
@@ -147,8 +147,9 @@ func TestVerifyAltBackendContract(t *testing.T) {
 	port := startPreProcessorProviderStub(t)
 
 	verifyRequest := provider.VerifyRequest{
-		Provider:        preProcessorProviderName,
-		ProviderBaseURL: fmt.Sprintf("http://127.0.0.1:%d", port),
+		Provider:           preProcessorProviderName,
+		ProviderBaseURL:    fmt.Sprintf("http://127.0.0.1:%d", port),
+		FailIfNoPactsFound: true,
 		StateHandlers: models.StateHandlers{
 			"an article exists with id article-123": func(setup bool, s models.ProviderState) (models.ProviderStateResponse, error) {
 				return nil, nil
