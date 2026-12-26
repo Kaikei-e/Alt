@@ -11,7 +11,7 @@ Audits:
   (both inherit file-backed secrets from base.yaml).
 - D04: K6 AuthHub JWT authentication, no master HMAC secrets, feed-read-3000vu does not import generateJWT,
   all JS files pass syntax check ('node --check'), and auth_test.js passes all negative/positive claim checks.
-- cAdvisor contract: allows user 0:0 solely to read root-only /var/lib/docker/image/overlay2/layerdb (ADR-001129),
+- cAdvisor contract: allows user 0:0 solely to read root-only /var/lib/docker/image/overlay2/layerdb/mounts (ADR-001129),
   enforcing cap_drop: [ALL], read_only: true, no-new-privileges:true, and proxy-mediated Docker API.
 """
 
@@ -225,9 +225,9 @@ class TestGroup7LoggingPerfSecurity(unittest.TestCase):
             obs_compose = yaml.safe_load(f)
 
         cadvisor = obs_compose["services"]["cadvisor"]
-        # ADR-001129: UID 0 reads root-only layerdb under cap_drop ALL, read_only, and /var/lib/docker/image:ro.
+        # ADR-001129: UID 0 reads root-only layerdb under cap_drop ALL, read_only, and one read-only mount.
         assert cadvisor.get("user") == "0:0", (
-            "cAdvisor user must be 0:0 to read /var/lib/docker/image/overlay2/layerdb (ADR-001129)"
+            "cAdvisor user must be 0:0 to read /var/lib/docker/image/overlay2/layerdb/mounts (ADR-001129)"
         )
         assert cadvisor.get("read_only") is True, "cAdvisor root filesystem must be read_only"
         assert "no-new-privileges:true" in cadvisor.get("security_opt", []), cadvisor.get(
@@ -247,7 +247,7 @@ class TestGroup7LoggingPerfSecurity(unittest.TestCase):
         )
         assert "logging-docker-proxy" in cadvisor.get("networks", []), cadvisor.get("networks")
 
-        # Check volumes: no whole host root mount, no raw docker socket, and only /var/lib/docker/image:ro under /var/lib/docker
+        # Check volumes: no whole host root mount, no raw docker socket, and only the read-only layer mount ids under /var/lib/docker
         volumes = cadvisor.get("volumes", [])
         for vol in volumes:
             src = vol.split(":")[0] if isinstance(vol, str) else vol.get("source", "")
@@ -265,11 +265,11 @@ class TestGroup7LoggingPerfSecurity(unittest.TestCase):
             assert not src.startswith("/var/run"), "Raw /var/run path forbidden in cAdvisor"
             assert not src.startswith("/run"), "Raw /run path forbidden in cAdvisor"
             if src.startswith("/var/lib/docker"):
-                assert src.rstrip("/") == "/var/lib/docker/image", (
-                    f"Only /var/lib/docker/image may be mounted in cAdvisor, got {vol!r}"
+                assert src.rstrip("/") == "/var/lib/docker/image/overlay2/layerdb/mounts", (
+                    f"Only /var/lib/docker/image/overlay2/layerdb/mounts may be mounted in cAdvisor, got {vol!r}"
                 )
                 assert str(vol).endswith(":ro"), (
-                    f"/var/lib/docker/image must be read-only, got {vol!r}"
+                    f"/var/lib/docker/image/overlay2/layerdb/mounts must be read-only, got {vol!r}"
                 )
 
         # Devices: /dev/kmsg must not be mounted

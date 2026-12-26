@@ -481,6 +481,23 @@ func TestProjectFromEnv(t *testing.T) {
 	}
 }
 
+func TestParseDockerHostRejectsBasePath(t *testing.T) {
+	tests := []struct {
+		value   string
+		wantErr bool
+	}{
+		{"http://127.0.0.1:2375", false},
+		{"http://127.0.0.1:2375/", false},
+		{"http://127.0.0.1:2375/api", true},
+		{"http://127.0.0.1:2375//", true},
+	}
+	for _, tt := range tests {
+		if _, err := parseDockerHost(tt.value); (err != nil) != tt.wantErr {
+			t.Errorf("parseDockerHost(%q) error = %v, want error %v", tt.value, err, tt.wantErr)
+		}
+	}
+}
+
 func TestNewServerSetsReadHeaderTimeoutOnly(t *testing.T) {
 	srv := newServer(":0", http.NotFoundHandler())
 	if srv.ReadHeaderTimeout <= 0 {
