@@ -50,6 +50,69 @@ describe("getFeedContentOnTheFlyClient", () => {
 
 		expect(fetchArticleContent.mock.calls[0]?.[4]).toBeUndefined();
 	});
+
+	describe("while a request for the same URL is in flight", () => {
+		const body = (content: string) => ({
+			url: "https://a.example/1",
+			content,
+			articleId: "art-1",
+			ogImageUrl: "",
+			ogImageProxyUrl: "",
+		});
+
+		it("joins it instead of sending a second one", async () => {
+			const first = Promise.withResolvers<ReturnType<typeof body>>();
+			fetchArticleContent.mockReturnValueOnce(first.promise);
+
+			const both = [
+				getFeedContentOnTheFlyClient("https://a.example/1", {
+					priority: "high",
+				}),
+				getFeedContentOnTheFlyClient("https://a.example/1"),
+			];
+			first.resolve(body("<p>shared</p>"));
+			const [a, b] = await Promise.all(both);
+
+			expect(fetchArticleContent).toHaveBeenCalledTimes(1);
+			expect(a?.content).toBe("<p>shared</p>");
+			expect(b?.content).toBe("<p>shared</p>");
+		});
+
+		it("shares its failure, and lets the next call try again", async () => {
+			const first = Promise.withResolvers<ReturnType<typeof body>>();
+			fetchArticleContent.mockReturnValueOnce(first.promise);
+
+			const both = [
+				getFeedContentOnTheFlyClient("https://a.example/1"),
+				getFeedContentOnTheFlyClient("https://a.example/1"),
+			];
+			first.reject(new Error("publisher unreachable"));
+			const settled = await Promise.allSettled(both);
+			const retried = await getFeedContentOnTheFlyClient("https://a.example/1");
+
+			expect(settled.map((result) => result.status)).toEqual([
+				"rejected",
+				"rejected",
+			]);
+			expect(retried.content).toBe("<p>body</p>");
+			expect(fetchArticleContent).toHaveBeenCalledTimes(2);
+		});
+
+		it("still sends a forced refresh and other URLs", async () => {
+			const first = Promise.withResolvers<ReturnType<typeof body>>();
+			fetchArticleContent.mockReturnValueOnce(first.promise);
+
+			const pending = getFeedContentOnTheFlyClient("https://a.example/1");
+			await getFeedContentOnTheFlyClient("https://a.example/1", {
+				forceRefresh: true,
+			});
+			await getFeedContentOnTheFlyClient("https://a.example/2");
+			first.resolve(body("<p>slow</p>"));
+			await pending;
+
+			expect(fetchArticleContent).toHaveBeenCalledTimes(3);
+		});
+	});
 });
 
 describe("batchPrefetchArticleContentClient", () => {

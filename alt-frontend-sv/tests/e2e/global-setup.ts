@@ -1,11 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
+import type { FullConfig } from "@playwright/test";
+import { assertFirstRequestsSucceed, pagePaths } from "./infra/first-requests";
 import { startMockServers, waitForMockServersReady } from "./infra/mock-server";
 
 export const STORAGE_STATE_PATH = path.resolve(
 	import.meta.dirname,
 	"../../test-results/.auth/storage.json",
 );
+const ROUTES_DIR = path.resolve(import.meta.dirname, "../../src/routes");
 const KRATOS_SESSION_COOKIE_NAME = "ory_kratos_session";
 const KRATOS_SESSION_COOKIE_VALUE = "e2e-session";
 
@@ -55,7 +58,25 @@ export function ensureStorageState(
 	return storageStatePath;
 }
 
-async function globalSetup() {
+async function checkFirstRequests(config: FullConfig): Promise<void> {
+	if (process.env.ALT_RUNTIME_URL) {
+		console.log(
+			"First-request check skipped: ALT_RUNTIME_URL points at a running stack.",
+		);
+		return;
+	}
+	const { baseURL, extraHTTPHeaders } = config.projects[0]?.use ?? {};
+	if (!baseURL) throw new Error("The first Playwright project has no baseURL");
+
+	const paths = pagePaths(ROUTES_DIR);
+	console.log(`Requesting ${paths.length} pages once at ${baseURL}...`);
+	await assertFirstRequestsSucceed(baseURL, paths, {
+		...extraHTTPHeaders,
+		cookie: `${KRATOS_SESSION_COOKIE_NAME}=${KRATOS_SESSION_COOKIE_VALUE}`,
+	});
+}
+
+async function globalSetup(config: FullConfig) {
 	console.log("Starting global mock servers...");
 	await startMockServers();
 
@@ -66,6 +87,9 @@ async function globalSetup() {
 	writeStorageState(STORAGE_STATE_PATH);
 
 	console.log(`Storage state saved to ${STORAGE_STATE_PATH}`);
+
+	await checkFirstRequests(config);
+
 	console.log("Global setup completed.");
 }
 
