@@ -15,9 +15,11 @@ Covers:
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import tempfile
 import unittest
@@ -50,6 +52,7 @@ class MockDockerConfig:
     cp_rc: int = 0
     pg_restore_rc: int = 0
     table_count: int = 10
+    tcp_ready_after: int = 0
 
 
 DOCKER_MOCK_TEMPLATE = r"""#!/bin/bash
@@ -112,8 +115,18 @@ if [[ "$1" == "cp" ]]; then
     fi
     exit 1
 fi
-if [[ "$args" =~ pg_isready ]]; then exit 0; fi
+if [[ "$args" =~ pg_isready ]]; then
+    # The entrypoint first runs an init server that listens on the socket only.
+    [[ "$args" =~ -h\ 127\.0\.0\.1 ]] || exit 0
+    echo x >> "@LOG@.tcp-probes"
+    [[ $(wc -l < "@LOG@.tcp-probes") -gt @TCP_READY_AFTER@ ]]
+    exit
+fi
 if [[ "$args" =~ pg_restore ]]; then
+    if [[ @TCP_READY_AFTER@ -gt 0 && ! -f "@LOG@.tcp-probes" ]]; then
+        echo 'FATAL: database "verify_db" does not exist' >&2
+        exit 1
+    fi
     echo "pg_restore stdin: $(cat)" >> "@LOG@"
     exit @PG_RESTORE_RC@
 fi
@@ -149,6 +162,7 @@ def run_restore_verify(
         "@CP_RC@": str(cfg.cp_rc),
         "@PG_RESTORE_RC@": str(cfg.pg_restore_rc),
         "@TABLE_COUNT@": str(cfg.table_count),
+        "@TCP_READY_AFTER@": str(cfg.tcp_ready_after),
     }.items():
         body = body.replace(key, value)
     docker = mock_bin / "docker"
@@ -161,6 +175,8 @@ def run_restore_verify(
     env["LOG_FILE"] = str(backup_root / "restore.log")
     env["METRICS_DIR"] = str(backup_root / "metrics")
     env["RESTIC_REPOSITORY"] = str(backup_root / "restic-repo")
+    env["TMPDIR"] = str(Path(tmpdir) / "tmp")
+    Path(env["TMPDIR"]).mkdir()
     env.pop("IN_CONTAINER", None)
     bash_bin = _require_bash()
     res = subprocess.run(  # noqa: S603 - fixed argv built in this test
@@ -1827,16 +1843,497 @@ class TestBackupRunbookCoverage(unittest.TestCase):
         assert "**Known gap**" not in content, (
             "Stale known-gap note must be removed once the three DBs are backed up"
         )
-        dr_lines = [line for line in content.splitlines() if line.strip().startswith("for vol in ")]
-        assert dr_lines, (
-            "Disaster recovery volume loop missing from docs/runbooks/backup-restore.md"
-        )
-        for vol in (
-            "knowledge-sovereign-db-data",
-            "pre_processor_db_data",
-            "acolyte_db_data",
+        loops = [line for line in content.splitlines() if line.strip().startswith("for db in ")]
+        assert loops, "Disaster recovery dump loop missing from docs/runbooks/backup-restore.md"
+        for db in (
+            "alt-db",
+            "kratos-db",
+            "recap-db",
+            "rag-db",
+            "pact-db",
+            "knowledge-sovereign-db",
+            "pre-processor-db",
+            "acolyte-db",
         ):
-            assert vol in dr_lines[0], f"{vol} missing from DR loop: {dr_lines[0]}"
+            assert db in loops[0], f"{db} missing from DR loop: {loops[0]}"
+
+    def test_runbook_does_not_restore_databases_from_raw_volumes(self) -> None:
+        """Raw copies leave out pg_wal, so PostgreSQL cannot start from them."""
+        content = (REPO_ROOT / "docs/runbooks/backup-restore.md").read_text()
+        for volume in ("db_data_17", "kratos_db_data", "knowledge-sovereign-db-data"):
+            assert f"/tmp/restore/data/{volume}" not in content, volume  # noqa: S108 - runbook text
+        for line in content.splitlines():
+            if line.strip().startswith("for vol in "):
+                assert "db" not in line, line
+
+    def test_runbook_never_takes_an_untagged_latest_snapshot(self) -> None:
+        """The newest snapshot is an hourly dump, whatever the reader wants to restore."""
+        content = (REPO_ROOT / "docs/runbooks/backup-restore.md").read_text()
+        for line in content.splitlines():
+            if re.search(r"(restore|dump) latest\b", line):
+                assert "--tag" in line, line
+
+
+FAKE_RESTIC = r'''#!/usr/bin/env python3
+"""restic with just enough state: snapshots per repository, and the lock rules of restic 0.17."""
+import json, os, pathlib, subprocess, sys
+
+state = pathlib.Path(os.environ["FAKE_RESTIC_STATE"])
+args = sys.argv[1:]
+child = []
+if "--stdin-from-command" in args and "--" in args:
+    cut = args.index("--")
+    args, child = args[:cut], args[cut + 1 :]
+
+
+def values(flag):
+    return [args[i + 1] for i, a in enumerate(args[:-1]) if a == flag]
+
+
+def db(repo):
+    return state / (repo.strip("/").replace("/", "_").replace(":", "_") + ".json")
+
+
+def load(repo):
+    return json.loads(db(repo).read_text()) if db(repo).exists() else []
+
+
+def matching(snaps):
+    tags = values("--tag")
+    return [s for s in snaps if not tags or set(tags).intersection(s["tags"])]
+
+
+def add(tags, paths, size):
+    snaps = load(repo)
+    snaps.append(
+        {
+            "id": f"{len(snaps):08x}",
+            "time": os.environ.get("FAKE_RESTIC_TIME", "2026-12-26T08:00:00.123456789+09:00"),
+            "tags": tags,
+            "paths": paths,
+            "summary": {"total_bytes_processed": size},
+        }
+    )
+    db(repo).write_text(json.dumps(snaps))
+
+
+with (state / "commands.log").open("a") as log:
+    log.write("restic " + " ".join(sys.argv[1:]) + "\n")
+repo = (values("-r") + values("--repo") + [""])[0]
+command = next(a for a in args if a in {
+    "backup", "cat", "check", "copy", "forget", "init", "snapshots", "stats", "tag", "unlock"})
+stale = state / "stale-lock"
+if command == "unlock":
+    stale.unlink(missing_ok=True)
+    sys.exit(0)
+if (state / "broken").exists():
+    sys.exit("Fatal: wrong password or no key found")
+if stale.exists() and "--no-lock" not in args and command != "init":
+    sys.exit("Fatal: unable to create lock in backend: repository is already locked exclusively")
+exclusive = command in {"check", "forget", "tag"}
+if (state / "other-reader").exists() and exclusive and not values("--retry-lock"):
+    sys.exit("Fatal: unable to create lock in backend: repository is already locked")
+
+if command == "backup" and values("--stdin-filename"):
+    if child:
+        run = subprocess.run(child, stdout=subprocess.PIPE)
+        if run.returncode:
+            sys.exit("Fatal: unable to save snapshot: command failed")
+        data = run.stdout
+    else:
+        data = sys.stdin.buffer.read()
+    add(values("--tag"), ["/" + values("--stdin-filename")[0]], len(data))
+elif command == "backup":
+    add(values("--tag"), ["/data"], 1)
+    errors = os.environ.get("FAKE_RESTIC_VOLUME_ERRORS", "")
+    if errors:
+        print(errors, file=sys.stderr)
+        sys.exit(3)
+elif command == "tag":
+    snaps = load(repo)
+    for snap in matching(snaps):
+        snap["tags"] += values("--add")
+    db(repo).write_text(json.dumps(snaps))
+elif command == "forget" and "--prune" not in args:
+    db(repo).write_text(json.dumps([s for s in load(repo) if s["id"] not in args]))
+elif command == "snapshots" and "--json" in args:
+    print(json.dumps(matching(load(repo))))
+elif command == "stats":
+    print('{"total_size": 1024, "total_file_count": 7}')
+elif command == "copy":
+    source = values("--from-repo")[0]
+    db(repo).write_text(json.dumps(load(repo) + matching(load(source))))
+'''
+
+# date as BusyBox ships it in the backup image: -d does not read RFC 3339.
+BUSYBOX_LIKE_DATE = r"""#!/bin/bash
+if [[ "$1" == "-d" ]]; then echo "date: invalid date '$2'" >&2; exit 1; fi
+if [[ -n "${FAKE_DATE_STAMP:-}" && "$1" == "+%Y%m%d_%H%M%S" ]]; then echo "$FAKE_DATE_STAMP"; exit 0; fi
+exec /usr/bin/date "$@"
+"""
+
+REQUIRED_DATABASES = ("alt-db", "kratos-db", "knowledge-sovereign-db", "pre-processor-db")
+SNAPSHOT_EPOCH = 1798239600  # 2026-12-26T08:00:00+09:00
+
+
+class BackupSandbox:
+    """The backup scripts with /backups and /run/secrets moved into a temporary directory."""
+
+    def __init__(self, tmpdir: str) -> None:
+        self.root = Path(tmpdir)
+        self.backups = self.root / "backups"
+        self.state = self.root / "restic-state"
+        self.scripts = self.root / "scripts"
+        self.bin = self.root / "bin"
+        self.metrics_file = self.backups / "metrics/backup_metrics.prom"
+        self.local_repo = str(self.backups / "restic-repo")
+        self.remote_repo = "sftp:backup-server:/repo"
+        secrets = self.root / "secrets"
+        for d in (
+            self.backups / "clickhouse",
+            self.backups / "restic-repo",
+            self.backups / "data/db_data_17",
+            self.state,
+            self.scripts,
+            self.bin,
+            secrets,
+        ):
+            d.mkdir(parents=True)
+        for name in (
+            "restic_password",
+            "postgres_password",
+            "kratos_db_password",
+            "sovereign_db_password",
+            "pp_db_password",
+            "clickhouse_password",
+            "meili_master_key",
+        ):
+            (secrets / name).write_text("x")
+        for src in (REPO_ROOT / "scripts/backup").glob("*.sh"):
+            dst = self.scripts / src.name
+            dst.write_text(
+                src.read_text()
+                .replace("/run/secrets", str(secrets))
+                .replace('"/data/', f'"{self.backups}/data/')
+                .replace("/backups", str(self.backups))
+            )
+            dst.chmod(0o755)
+        self.tool("restic", FAKE_RESTIC)
+        self.tool("date", BUSYBOX_LIKE_DATE)
+        self.tool("pg_dump", '#!/bin/bash\necho "dump of $*"\nexit "${FAKE_PG_DUMP_RC:-0}"\n')
+        self.tool("psql", f'#!/bin/bash\necho "psql $*" >> "{self.state}/commands.log"\n')
+        for reachable in ("ssh", "tailscale"):
+            self.tool(reachable, "#!/bin/bash\nexit 0\n")
+        self.tool("curl", f'#!/bin/bash\necho "curl $*" >> "{self.state}/commands.log"\n')
+        self.tool(
+            "getent",
+            '#!/bin/bash\n[[ " ' + " ".join(REQUIRED_DATABASES) + ' 127.0.0.1 " == *" $2 "* ]]\n',
+        )
+
+    def tool(self, name: str, body: str) -> None:
+        path = self.bin / name
+        path.write_text(body)
+        path.chmod(0o755)
+
+    def run(self, script: str, *args: str, **env: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(  # noqa: S603 - fixed argv built in this test
+            [_require_bash(), str(self.scripts / script), *args],
+            env={
+                "PATH": f"{self.bin}:{os.environ['PATH']}",
+                "IN_CONTAINER": "1",
+                "BACKUP_ROOT": str(self.backups),
+                "RESTIC_REPOSITORY": self.local_repo,
+                "RESTIC_PASSWORD_FILE": str(self.root / "secrets/restic_password"),
+                "FAKE_RESTIC_STATE": str(self.state),
+                **env,
+            },
+            capture_output=True,
+            text=True,
+            timeout=20,
+            check=False,
+        )
+
+    def backup(self, *args: str, **env: str) -> None:
+        res = self.run("backup-all.sh", *args, **env)
+        assert res.returncode == 0, res.stdout + res.stderr
+
+    def snapshots(self, repo: str, tag: str) -> list[dict[str, object]]:
+        path = self.state / (repo.strip("/").replace("/", "_").replace(":", "_") + ".json")
+        found = json.loads(path.read_text()) if path.exists() else []
+        return [s for s in found if tag in s["tags"]]
+
+    def commands(self) -> str:
+        path = self.state / "commands.log"
+        return path.read_text() if path.exists() else ""
+
+    def metrics(self, **env: str) -> dict[str, float]:
+        """Run the exporter and return its samples."""
+        res = self.run("backup-metrics.sh", **env)
+        assert res.returncode == 0, res.stdout + res.stderr
+        return self.read_metrics()
+
+    def read_metrics(self) -> dict[str, float]:
+        samples = [
+            line.rsplit(" ", 1)
+            for line in self.metrics_file.read_text().splitlines()
+            if line and not line.startswith("#")
+        ]
+        return {name: float(value) for name, value in samples}
+
+
+class SandboxTestCase(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.box = BackupSandbox(tmp.name)
+
+
+class TestBackupRunsNextToOtherJobs(SandboxTestCase):
+    """The crontab starts the hourly dump, the daily run and the offsite copy at shared times."""
+
+    def test_dump_is_selectable_while_another_job_reads_the_repository(self) -> None:
+        (self.box.state / "other-reader").touch()
+        self.box.backup("--pg-only")
+        for db in REQUIRED_DATABASES:
+            assert len(self.box.snapshots(self.box.local_repo, f"pg-{db}")) == 1, db
+
+    def test_daily_run_waits_for_another_job_that_reads_the_repository(self) -> None:
+        (self.box.state / "other-reader").touch()
+        self.box.backup("--prune", "--verify")
+
+    def test_failed_dump_never_becomes_selectable(self) -> None:
+        res = self.box.run("backup-all.sh", "--pg-only", FAKE_PG_DUMP_RC="1")
+        assert res.returncode != 0, res.stdout
+        assert self.box.snapshots(self.box.local_repo, "pg-dump") == []
+
+    def test_failed_run_keeps_dumps_of_a_run_started_in_the_same_second(self) -> None:
+        stamp = "20261226_030000"
+        self.box.backup("--pg-only", FAKE_DATE_STAMP=stamp)
+        res = self.box.run("backup-all.sh", "--pg-only", FAKE_DATE_STAMP=stamp, FAKE_PG_DUMP_RC="1")
+        assert res.returncode != 0, res.stdout
+        assert len(self.box.snapshots(self.box.local_repo, "pg-alt-db")) == 1
+
+    def test_lock_left_by_a_killed_run_does_not_stop_the_next_one(self) -> None:
+        (self.box.state / "stale-lock").touch()
+        self.box.backup("--pg-only")
+
+
+class TestVolumeCopyOfLiveDirectories(SandboxTestCase):
+    GONE = "error: lstat /data/clickhouse_data/part_1: no such file or directory"
+
+    def test_paths_removed_by_a_live_service_do_not_fail_the_daily_run(self) -> None:
+        res = self.box.run("backup-all.sh", "--prune", FAKE_RESTIC_VOLUME_ERRORS=self.GONE)
+        assert res.returncode == 0, res.stdout + res.stderr
+        assert "WARN" in res.stdout, res.stdout
+        assert "--prune" in self.box.commands(), self.box.commands()
+
+    def test_unreadable_file_fails_the_daily_run(self) -> None:
+        denied = "error: open /data/db_data_17/base/1: permission denied"
+        res = self.box.run("backup-all.sh", FAKE_RESTIC_VOLUME_ERRORS=f"{self.GONE}\n{denied}")
+        assert res.returncode != 0, res.stdout
+
+
+class TestHttpRequestsHaveATimeLimit(SandboxTestCase):
+    def test_service_that_never_answers_fails_the_run_instead_of_blocking_it(self) -> None:
+        curl = shutil.which("curl")
+        if curl is None:
+            self.skipTest("curl not installed")
+        self.box.tool("curl", f'#!/bin/bash\nexec {curl} "$@"\n')
+        with socket.create_server(("127.0.0.1", 0)) as server:
+            port = str(server.getsockname()[1])
+            for env in (
+                {
+                    "MEILI_HOST": "127.0.0.1",
+                    "MEILI_PORT": port,
+                    "MEILI_POLL_TIMEOUT": "1",
+                },
+                {
+                    "CLICKHOUSE_HOST": "127.0.0.1",
+                    "CLICKHOUSE_PORT": port,
+                    "CLICKHOUSE_BACKUP_TIMEOUT": "1",
+                },
+            ):
+                res = self.box.run("backup-all.sh", "--pg-only", **env)
+                assert res.returncode != 0, res.stdout
+
+
+class TestDryRunChangesNothing(SandboxTestCase):
+    def test_backup_all(self) -> None:
+        old_log = self.box.backups / "logs/old.log"
+        old_log.parent.mkdir()
+        old_log.touch()
+        os.utime(old_log, (0, 0))
+        self.box.metrics_file.parent.mkdir()
+        self.box.metrics_file.write_text("backup_repository_initialized 1\n")
+        res = self.box.run(
+            "backup-all.sh",
+            *("--dry-run", "--init", "--prune", "--verify"),
+            HEALTHCHECK_URL="http://hc/x",
+        )
+        assert res.returncode == 0, res.stdout + res.stderr
+        assert "DRY-RUN" in res.stdout, res.stdout
+        assert self.box.commands() == "", self.box.commands()
+        assert self.box.metrics_file.read_text() == "backup_repository_initialized 1\n"
+        assert old_log.exists()
+
+    def test_sync_offsite_does_not_report_success(self) -> None:
+        self.box.backup("--pg-only")
+        res = self.box.run(
+            "sync-offsite.sh",
+            *("--dry-run", "--prune-remote"),
+            REMOTE_REPO=self.box.remote_repo,
+            HEALTHCHECK_OFFSITE_URL="http://hc/x",
+        )
+        assert res.returncode == 0, res.stdout + res.stderr
+        assert "http://hc/x" not in self.box.commands(), self.box.commands()
+        assert self.box.snapshots(self.box.remote_repo, "pg-dump") == []
+
+    def test_restore_verify_does_not_record_a_verification(self) -> None:
+        script = REPO_ROOT / "scripts/backup/restore-verify.sh"
+        with tempfile.TemporaryDirectory() as tmpdir:
+            res, _log = run_restore_verify(script, tmpdir, ["--dry-run"])
+            assert res.returncode == 0, res.stdout + res.stderr
+            assert not (Path(tmpdir) / "backups/metrics").exists()
+
+
+class TestHealthcheckPings(SandboxTestCase):
+    URLS: ClassVar[dict[str, str]] = {
+        "HEALTHCHECK_HOURLY_URL": "http://hc/hourly",
+        "HEALTHCHECK_DAILY_URL": "http://hc/daily",
+        "HEALTHCHECK_URL": "http://hc/shared",
+    }
+
+    def test_hourly_success_does_not_answer_for_the_daily_run(self) -> None:
+        self.box.backup("--pg-only", **self.URLS)
+        assert "http://hc/hourly" in self.box.commands(), self.box.commands()
+        assert "http://hc/daily" not in self.box.commands(), self.box.commands()
+        self.box.run("backup-all.sh", FAKE_PG_DUMP_RC="1", **self.URLS)
+        assert "http://hc/daily/fail" in self.box.commands(), self.box.commands()
+
+    def test_shared_url_still_works_alone(self) -> None:
+        self.box.backup("--pg-only", HEALTHCHECK_URL="http://hc/shared")
+        assert "http://hc/shared" in self.box.commands(), self.box.commands()
+
+
+class TestOffsiteCopyHoldsTheDumps(SandboxTestCase):
+    def test_every_good_dump_reaches_the_remote_repository(self) -> None:
+        self.box.backup()
+        subprocess.run(  # noqa: S603 - fixed argv built in this test
+            [
+                str(self.box.bin / "restic"),
+                *("-r", self.box.local_repo, "backup", "--tag", "manual-test"),
+            ],
+            env={"PATH": os.environ["PATH"], "FAKE_RESTIC_STATE": str(self.box.state)},
+            check=True,
+        )
+        res = self.box.run("sync-offsite.sh", REMOTE_REPO=self.box.remote_repo)
+        assert res.returncode == 0, res.stdout + res.stderr
+        for tag in ("scheduled", *(f"pg-{db}" for db in REQUIRED_DATABASES)):
+            assert len(self.box.snapshots(self.box.remote_repo, tag)) == 1, tag
+        assert self.box.snapshots(self.box.remote_repo, "manual-test") == []
+
+    def test_image_has_the_ssh_client_that_the_copy_needs(self) -> None:
+        dockerfile = (REPO_ROOT / "docker/backup/Dockerfile").read_text()
+        packages = re.search(r"apk add --no-cache ([\w -]+)", dockerfile)
+        assert packages is not None, dockerfile
+        assert "openssh-client" in packages.group(1).split(), packages.group(1)
+
+
+class TestBackupMetricsShowTheRealState(SandboxTestCase):
+    def test_last_success_is_the_time_of_the_snapshot(self) -> None:
+        self.box.backup("--pg-only")
+        metrics = self.box.metrics()
+        assert metrics['backup_last_success_timestamp{type="restic"}'] == SNAPSHOT_EPOCH
+        for db in REQUIRED_DATABASES:
+            key = f'backup_postgres_last_success_timestamp{{database="{db}"}}'
+            assert metrics[key] == SNAPSHOT_EPOCH, db
+        assert metrics['backup_postgres_last_success_timestamp{database="recap-db"}'] == 0
+
+    def test_latest_snapshot_is_chosen_by_time_not_by_text(self) -> None:
+        self.box.backup("--pg-only")
+        self.box.backup("--pg-only", FAKE_RESTIC_TIME="2026-12-26T01:00:00.5Z")
+        two_hours = 7200
+        assert (
+            self.box.metrics()['backup_last_success_timestamp{type="restic"}']
+            == SNAPSHOT_EPOCH + two_hours
+        )
+
+    def test_only_a_run_with_volumes_counts_as_a_full_backup(self) -> None:
+        full = 'backup_last_success_timestamp{type="full"}'
+        self.box.backup("--pg-only")
+        assert self.box.metrics()[full] == 0
+        self.box.backup()
+        assert self.box.metrics()[full] == SNAPSHOT_EPOCH
+
+    def test_backup_run_leaves_the_complete_file(self) -> None:
+        self.box.backup("--pg-only")
+        metrics = self.box.read_metrics()
+        assert metrics["backup_repository_initialized"] == 1
+        assert metrics['backup_postgres_last_success_timestamp{database="alt-db"}'] > 0
+        assert metrics["backup_metrics_generated_timestamp"] > 0
+
+    def test_file_is_readable_for_a_collector_that_is_not_root(self) -> None:
+        self.box.backup("--pg-only")
+        others_read, others_enter = 0o004, 0o005
+        assert self.box.metrics_file.stat().st_mode & others_read
+        assert self.box.metrics_file.parent.stat().st_mode & others_enter == others_enter
+
+    def test_each_metric_is_declared_once(self) -> None:
+        self.box.backup("--pg-only")
+        self.box.metrics()
+        for kind in ("HELP", "TYPE"):
+            declared = [
+                line.split()[2]
+                for line in self.box.metrics_file.read_text().splitlines()
+                if line.startswith(f"# {kind} ")
+            ]
+            assert declared, kind
+            assert len(declared) == len(set(declared)), sorted(declared)
+
+    def test_repository_that_cannot_be_opened_is_not_an_empty_one(self) -> None:
+        (self.box.state / "broken").touch()
+        metrics = self.box.metrics()
+        assert metrics["backup_repository_initialized"] == 0
+        assert "backup_restic_snapshot_count" not in metrics, metrics
+
+    def test_metrics_do_not_need_the_lock_that_prune_holds(self) -> None:
+        self.box.backup("--pg-only")
+        (self.box.state / "stale-lock").touch()
+        assert self.box.metrics()["backup_restic_snapshot_count"] == len(REQUIRED_DATABASES)
+
+    def test_offsite_state(self) -> None:
+        self.box.backup("--pg-only")
+        res = self.box.run("sync-offsite.sh", REMOTE_REPO=self.box.remote_repo)
+        assert res.returncode == 0, res.stdout + res.stderr
+        metrics = self.box.metrics(REMOTE_REPO=self.box.remote_repo)
+        assert metrics["backup_offsite_reachable"] == 1
+        assert metrics["backup_offsite_last_success_timestamp"] == SNAPSHOT_EPOCH
+
+    def test_restore_verification_that_never_ran_is_visible(self) -> None:
+        self.box.backup("--pg-only")
+        key = "backup_restore_verify_last_timestamp"
+        assert self.box.metrics()[key] == 0
+        recorded = self.box.metrics_file.parent / "backup_restore_verify.prom"
+        recorded.write_text(f"{key} {SNAPSHOT_EPOCH}\nbackup_restore_verify_success 1\n")
+        assert self.box.metrics()[key] == SNAPSHOT_EPOCH
+
+
+class TestRestoreVerifyOnTheHost(unittest.TestCase):
+    SCRIPT = REPO_ROOT / "scripts/backup/restore-verify.sh"
+
+    def test_waits_for_the_final_server_not_the_init_server(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            res, _log = run_restore_verify(
+                self.SCRIPT, tmpdir, [], MockDockerConfig(dump_dbs="alt-db", tcp_ready_after=1)
+            )
+            assert "verification passed for alt-db" in res.stdout, res.stdout
+
+    def test_restored_data_goes_to_tmpdir(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            run_restore_verify(self.SCRIPT, tmpdir, ["--skip-cleanup"])
+            kept = [p.name for p in (Path(tmpdir) / "tmp").glob("alt-restore-verify-*")]
+            assert any("-host-" in name for name in kept), kept
+            assert any("-dumps-" in name for name in kept), kept
 
 
 if __name__ == "__main__":
