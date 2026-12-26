@@ -13,6 +13,7 @@ use crate::error::{RecapError, Result};
 use crate::pipeline::evidence::{EvidenceBundle, EvidenceCorpus};
 use crate::scheduler::JobContext;
 use crate::store::dao::RecapDao;
+use crate::store::models::{PersistedCluster, PersistedSentence};
 
 /// Clustering operations helper.
 pub(crate) struct ClusteringOps<'a> {
@@ -148,8 +149,7 @@ impl ClusteringOps<'_> {
                 "reason": "insufficient_documents",
                 "article_count": article_count
             }),
-        )
-        .with_status(crate::store::models::SubworkerRunStatus::Succeeded);
+        );
 
         let new_run_id = self
             .dao
@@ -159,6 +159,11 @@ impl ClusteringOps<'_> {
 
         // Update the response with the real DB ID
         clustering_response.run_id = new_run_id;
+
+        self.dao
+            .insert_clusters(new_run_id, &persisted_clusters(clustering_response))
+            .await
+            .map_err(|e| e.context("failed to store fallback clusters"))?;
 
         // Also mark it as success with the cluster count
         self.dao
@@ -365,6 +370,36 @@ impl ClusteringOps<'_> {
             })
             .unwrap_or_else(|| "unknown panic payload".to_string())
     }
+}
+
+fn persisted_clusters(response: &ClusteringResponse) -> Vec<PersistedCluster> {
+    response
+        .clusters
+        .iter()
+        .map(|cluster| {
+            let sentences = (0..)
+                .zip(&cluster.representatives)
+                .map(|(sentence_id, r)| {
+                    PersistedSentence::new(
+                        r.article_id.clone(),
+                        sentence_id,
+                        r.text.clone(),
+                        r.lang.clone().unwrap_or_else(|| "unknown".to_string()),
+                        r.paragraph_idx,
+                        r.score.unwrap_or(0.0),
+                    )
+                })
+                .collect();
+            PersistedCluster::new(
+                cluster.cluster_id,
+                i32::try_from(cluster.size).unwrap_or(i32::MAX),
+                cluster.label.clone(),
+                serde_json::json!(cluster.top_terms),
+                cluster.stats.clone(),
+                sentences,
+            )
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -594,6 +629,104 @@ mod tests {
         assert_eq!(response.clusters[0].size, 2);
         assert_eq!(response.diagnostics["fallback"], json!(true));
         server.verify().await;
+    }
+
+    #[tokio::test]
+    async fn cluster_genre_stores_the_evidence_of_a_fallback_run() {
+        let server = MockServer::start().await;
+        let subworker_client =
+            Arc::new(SubworkerClient::new(server.uri(), 5, None).expect("subworker client builds"));
+        let mock_dao = MockRecapDao::new();
+        let dao: Arc<dyn RecapDao> = Arc::new(mock_dao.clone());
+        let config = test_config(&server.uri(), "30");
+        let semaphore = Arc::new(Semaphore::new(2));
+        let ops = ClusteringOps {
+            subworker_client: &subworker_client,
+            dao: &dao,
+            config: &config,
+            concurrency_semaphore: &semaphore,
+        };
+
+        let response = ops
+            .cluster_genre(Uuid::new_v4(), "ai", &sample_corpus("ai", 2))
+            .await
+            .expect("client fallback should succeed without HTTP");
+
+        let stored = mock_dao.inserted_clusters();
+        assert_eq!(stored.len(), 1);
+        assert_eq!(stored[0].cluster_id, 0);
+        assert_eq!(stored[0].size, 2);
+        assert_eq!(stored[0].top_terms, json!([]));
+        let stored_sentences: Vec<(&str, &str)> = stored[0]
+            .sentences
+            .iter()
+            .map(|s| (s.article_id.as_str(), s.text.as_str()))
+            .collect();
+        let sent_sentences: Vec<(&str, &str)> = response.clusters[0]
+            .representatives
+            .iter()
+            .map(|r| (r.article_id.as_str(), r.text.as_str()))
+            .collect();
+        assert_eq!(stored_sentences.len(), 2);
+        assert_eq!(stored_sentences, sent_sentences);
+    }
+
+    #[tokio::test]
+    async fn fallback_run_does_not_count_as_succeeded_before_its_evidence_is_stored() {
+        let server = MockServer::start().await;
+        let subworker_client =
+            Arc::new(SubworkerClient::new(server.uri(), 5, None).expect("subworker client builds"));
+        let mock_dao = MockRecapDao::new();
+        let dao: Arc<dyn RecapDao> = Arc::new(mock_dao.clone());
+        let config = test_config(&server.uri(), "30");
+        let semaphore = Arc::new(Semaphore::new(2));
+        let ops = ClusteringOps {
+            subworker_client: &subworker_client,
+            dao: &dao,
+            config: &config,
+            concurrency_semaphore: &semaphore,
+        };
+
+        ops.cluster_genre(Uuid::new_v4(), "ai", &sample_corpus("ai", 2))
+            .await
+            .expect("client fallback should succeed without HTTP");
+
+        let runs = mock_dao.inserted_runs();
+        assert_eq!(runs.len(), 1);
+        assert_eq!(
+            runs[0].status,
+            crate::store::models::SubworkerRunStatus::Running
+        );
+    }
+
+    #[tokio::test]
+    async fn cluster_genre_leaves_storing_a_real_run_to_the_subworker() {
+        let server = MockServer::start().await;
+        let job_id = Uuid::new_v4();
+        let body = subworker_response_json(42, job_id, "ai", single_cluster_json("ai-art-0"));
+        Mock::given(method("POST"))
+            .and(path("/v1/runs"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(body))
+            .mount(&server)
+            .await;
+        let subworker_client =
+            Arc::new(SubworkerClient::new(server.uri(), 2, None).expect("subworker client builds"));
+        let mock_dao = MockRecapDao::new();
+        let dao: Arc<dyn RecapDao> = Arc::new(mock_dao.clone());
+        let config = test_config(&server.uri(), "30");
+        let semaphore = Arc::new(Semaphore::new(2));
+        let ops = ClusteringOps {
+            subworker_client: &subworker_client,
+            dao: &dao,
+            config: &config,
+            concurrency_semaphore: &semaphore,
+        };
+
+        ops.cluster_genre(job_id, "ai", &sample_corpus("ai", 2))
+            .await
+            .expect("cluster_genre should succeed");
+
+        assert!(mock_dao.inserted_clusters().is_empty());
     }
 
     #[tokio::test]

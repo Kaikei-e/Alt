@@ -23,6 +23,13 @@ pub fn split_sentences(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// 文として終わっているかを判定する。見出し、リンクの一覧、「続きを読む...」は該当しない。
+#[must_use]
+pub(crate) fn is_finished_sentence(text: &str) -> bool {
+    let end = text.trim_end_matches(|c: char| c.is_whitespace() || "」』）)]】”’\"'".contains(c));
+    end.ends_with(['。', '．', '.']) && !end.ends_with("..")
+}
+
 /// ローリングウィンドウでテキストのN文字窓ハッシュを生成する。
 ///
 /// 近似重複検出に使用します。
