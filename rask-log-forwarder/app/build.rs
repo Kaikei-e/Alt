@@ -38,7 +38,7 @@ fn main() {
             "nginx_error_fallback",
         ),
         (
-            r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) .+ (\w+):\s+(.+)",
+            r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?) .+? ([A-Z]+\d?):\s+(.+)",
             "postgres_log",
         ),
         // From simd.rs
