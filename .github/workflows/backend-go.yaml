@@ -165,6 +165,12 @@ jobs:
         # is its own change, not a side effect of this one.
         run: go test -race -count=1 -tags integration ./shared/driver/alt_db/... ./test_utils/pgtest/...
 
+      - name: Feed link registration (real PostgreSQL + Atlas migrations)
+        working-directory: alt-backend/app
+        env:
+          CGO_ENABLED: "1"
+        run: go test -race -count=1 -tags integration ./dataplane/gateway/datahub_capability_gateway/...
+
       - name: Save Go race build cache
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache-go-build-race.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
