@@ -77,7 +77,7 @@ flowchart LR
 - 各行を `EnrichedLogEntry` にパース
 - パースエラーはログ出力してスキップ (リクエスト全体は失敗しない)
 - バッチを `LogExporter` に送信
-- 200 OK は `export_batch` が `Ok` を返した後にのみ返す (`Ok` を返す前に 200 を返さない)。ただし `BatchWriter` は channel send 成功時点で `Ok` を返し、実際の ClickHouse flush は数秒後の別ループで行われるため、200 は「ClickHouse に書き込み済み」の確認ではなく「エクスポート層が受理した」確認。エクスポート失敗時は forwarder が再送できるよう 500 を返す
+- 200 OK は `export_batch` が `Ok` を返した後にのみ返す (`Ok` を返す前に 200 を返さない)。`BatchWriter` は ClickHouse への挿入が終わってから `Ok` を返すので、200 は「書き込み済み」を意味する。要求は 2 秒の窓 (`LOG_COMMIT_WINDOW`) でまとめて 1 回で挿入するため、応答は最大で約 2 秒待つ。1,000 行たまれば窓を待たない。窓の 1 行でも書けなければ窓全体を失敗とし、forwarder が再送できるよう全員に 500 を返す
 
 ### /v1/logs, /v1/traces Handlers
 - `application/x-protobuf` 形式で受信
@@ -200,7 +200,7 @@ pub trait OTelExporter: Send + Sync {
 ```
 
 現在の実装:
-- `BatchWriter` (`adapter/clickhouse/batch_writer.rs`): 両方の trait を実装。チャネルで受けたバッチを 5 秒間隔 (`FLUSH_INTERVAL_SECS`) の flush ループで ClickHouse に書き込む
+- `BatchWriter` (`adapter/clickhouse/batch_writer.rs`): 両方の trait を実装。チャネルで受けたバッチを flush ループで ClickHouse に書き込む。OTel は 5 秒間隔 (`FLUSH_INTERVAL_SECS`)、logs は 2 秒の窓 (`LOG_COMMIT_WINDOW`) か 1,000 行
 
 ## ClickHouse Schema
 
