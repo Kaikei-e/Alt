@@ -197,21 +197,21 @@ tests:
         alertname: PushVapidRejected
         exp_alerts: []
 
-  # First 401 appears at 1 with no prior 0 sample while the dispatcher has been
-  # ticking for 20m; must page immediately and stay quiet when constant 0.
+  # First 401 rises from the startup 0 to 1; must page immediately and resolve
+  # once it ages out of the 10m window.
   - interval: 1m
     input_series:
       - series: 'push_dispatcher_last_tick_timestamp_seconds{job="alt-notifier",service="alt-notifier"}'
         values: '0+60x45'
       - series: 'push_send_total{job="alt-notifier",service="alt-notifier",result="dead",status_code="401"}'
-        values: '_x20 1x25'
+        values: '0x20 1x25'
       - series: 'push_send_total{job="alt-notifier",service="alt-notifier",result="dead",status_code="403"}'
         values: '0x45'
     alert_rule_test:
-      - eval_time: 19m
+      - eval_time: 20m
         alertname: PushVapidRejected
         exp_alerts: []
-      - eval_time: 25m
+      - eval_time: 21m
         alertname: PushVapidRejected
         exp_alerts:
           - exp_labels:
@@ -234,7 +234,7 @@ tests:
                 Which push service is rejecting us is not in this metric. Read it
                 off the alt-notifier logs until push_send_total carries the
                 endpoint host as an attribute.
-      - eval_time: 40m
+      - eval_time: 35m
         alertname: PushVapidRejected
         exp_alerts: []
 
@@ -268,6 +268,27 @@ tests:
         alertname: PushVapidRejected
         exp_alerts: []
 
+  # Long outage control case: target is down (up == 0) for more than 2h 20m and
+  # returns with the same old counter value; must not page.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="alt-notifier",service="alt-notifier"}'
+        values: '1x30 0x160 1x60'
+      - series: 'push_dispatcher_last_tick_timestamp_seconds{job="alt-notifier",service="alt-notifier"}'
+        values: '0+60x30 _x160 11400+60x60'
+      - series: 'push_send_total{job="alt-notifier",service="alt-notifier",result="dead",status_code="401"}'
+        values: '1x30 _x160 1x60'
+    alert_rule_test:
+      - eval_time: 195m
+        alertname: PushVapidRejected
+        exp_alerts: []
+      - eval_time: 205m
+        alertname: PushVapidRejected
+        exp_alerts: []
+      - eval_time: 220m
+        alertname: PushVapidRejected
+        exp_alerts: []
+
   # Fresh Prometheus start control case: series starts at 1 with no earlier
   # tick history and stays flat; must not page.
   - interval: 1m
@@ -286,19 +307,19 @@ tests:
 
   # --- PushDeliveryDeadLetters -----------------------------------------------
 
-  # First dead letter appears at 1 with no prior 0 sample while the dispatcher
-  # has been ticking for 20m; must alert immediately and then resolve.
+  # First dead letter rises from the startup 0 to 1; must alert immediately and
+  # resolve once it ages out of the 1h window.
   - interval: 1m
     input_series:
       - series: 'push_dispatcher_last_tick_timestamp_seconds{job="alt-notifier",service="alt-notifier"}'
-        values: '0+60x45'
+        values: '0+60x150'
       - series: 'push_delivery_dead_total{job="alt-notifier",service="alt-notifier"}'
-        values: '_x20 1x25'
+        values: '0x70 1x80'
     alert_rule_test:
-      - eval_time: 19m
+      - eval_time: 69m
         alertname: PushDeliveryDeadLetters
         exp_alerts: []
-      - eval_time: 25m
+      - eval_time: 75m
         alertname: PushDeliveryDeadLetters
         exp_alerts:
           - exp_labels:
@@ -311,7 +332,7 @@ tests:
               description: |
                 A dead-letter store nobody looks at is itself a silent failure, so
                 this fires on any occurrence rather than on a threshold.
-      - eval_time: 40m
+      - eval_time: 135m
         alertname: PushDeliveryDeadLetters
         exp_alerts: []
 
@@ -336,6 +357,27 @@ tests:
         values: '1x180 _x5 1x60'
     alert_rule_test:
       - eval_time: 190m
+        alertname: PushDeliveryDeadLetters
+        exp_alerts: []
+      - eval_time: 220m
+        alertname: PushDeliveryDeadLetters
+        exp_alerts: []
+
+  # Long outage control case: target is down (up == 0) for more than 2h 20m and
+  # returns with the same old counter value; must not alert.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="alt-notifier",service="alt-notifier"}'
+        values: '1x30 0x160 1x60'
+      - series: 'push_dispatcher_last_tick_timestamp_seconds{job="alt-notifier",service="alt-notifier"}'
+        values: '0+60x30 _x160 11400+60x60'
+      - series: 'push_delivery_dead_total{job="alt-notifier",service="alt-notifier"}'
+        values: '1x30 _x160 1x60'
+    alert_rule_test:
+      - eval_time: 195m
+        alertname: PushDeliveryDeadLetters
+        exp_alerts: []
+      - eval_time: 205m
         alertname: PushDeliveryDeadLetters
         exp_alerts: []
       - eval_time: 220m

@@ -496,6 +496,28 @@ tests:
         alertname: PkiEnrollmentRenewalFailing
         exp_alerts: []
 
+  # Renewal long outage control case: service is down (up == 0, metrics absent)
+  # for more than 2h 20m and returns with the same old counter value; must not
+  # page again.
+  - interval: 30s
+    input_series:
+      - series: 'up{job="auth-hub"}'
+        values: '1x60 0x320 1x120'
+      - series: 'pki_enrollment_healthy{subject="auth-hub"}'
+        values: '1x60 _x320 1x120'
+      - series: 'pki_enrollment_renewal_total{subject="auth-hub",result="failure"}'
+        values: '1x60 _x320 1x120'
+    alert_rule_test:
+      - eval_time: 207m
+        alertname: PkiEnrollmentRenewalFailing
+        exp_alerts: []
+      - eval_time: 210m
+        alertname: PkiEnrollmentRenewalFailing
+        exp_alerts: []
+      - eval_time: 230m
+        alertname: PkiEnrollmentRenewalFailing
+        exp_alerts: []
+
   # Renewal fresh Prometheus start control case: no earlier healthy history,
   # flat 1 stays quiet.
   - interval: 30s
