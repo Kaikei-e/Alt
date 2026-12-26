@@ -43,6 +43,7 @@ _Last reviewed: September 5, 2026_
 | `sender/otlp.rs` | OTLP protobuf シリアライザ (`otlp` feature 時のみコンパイル) |
 | `reliability/retry.rs` | リトライ管理 (指数/線形/固定) |
 | `reliability/disk.rs` | ディスクフォールバック (バッチ 1 個 = 1 ファイル、`bincode` + 任意 gzip) |
+| `reliability/resume_point.rs` | 停止時に、届いた最後の行の時刻をファイルに残し、次の起動で読む ([[001146]]) |
 | `reliability/health.rs` | ヘルスレポート |
 
 ```mermaid
@@ -122,6 +123,7 @@ flowchart LR
 | `ENABLE_DISK_FALLBACK` | false | ディスクフォールバック有効化 |
 | `DISK_FALLBACK_PATH` | /tmp/rask-log-forwarder/fallback | フォールバック保存先 |
 | `MAX_DISK_USAGE_MB` | 1000 | 最大ディスク使用量 (MB) |
+| `RESUME_POINT_PATH` | /tmp/rask-log-forwarder/resume-point | 停止から次の起動まで、届いた最後の行の時刻を置くファイル |
 
 ### Performance Settings
 
@@ -148,6 +150,7 @@ Options:
   --enable-disk-fallback          ディスクフォールバック有効化
   --disk-fallback-path <PATH>     フォールバックパス
   --max-disk-usage-mb <MB>        最大ディスク使用量 [default: 1000]
+  --resume-point-path <PATH>      届いた最後の行の時刻を置くファイル
   --connection-timeout-secs <S>   接続タイムアウト [default: 30]
   --max-connections <N>           最大接続数 [default: 10]
   --enable-compression            圧縮有効化
@@ -204,6 +207,11 @@ Options:
 - バッチ 1 個を 1 ファイル (`<batch_id>.batch`) として `bincode` でシリアライズし、`DISK_FALLBACK_PATH` 配下にローカル永続化 (任意で gzip 圧縮)。組み込み DB (sled 等) には依存しない
 - aggregator 障害時に自動スピル、ディスク使用量が `MAX_DISK_USAGE_MB` を超えないよう管理
 - 復旧後に自動リカバリ送信
+
+### 停止と再開
+- 停止の合図で再試行の待ちをやめ、あと 1 回だけ送る。応答は合図から 8 秒まで待つ
+- 届いた最後の行の Docker の時刻を `RESUME_POINT_PATH` に書き、次の起動でその後の行を Docker から読む。さかのぼるのは最大 1 日
+- コンテナを作り直すか強制終了すると、ファイルは無いので、起動した後の行だけを読む
 
 ## Testing & Tooling
 
