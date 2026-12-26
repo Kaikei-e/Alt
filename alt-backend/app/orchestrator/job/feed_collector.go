@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -302,6 +303,15 @@ func is429Error(err error) bool {
 	return feedHTTPStatusCode(err) == http.StatusTooManyRequests
 }
 
+var errorPageTitlePattern = regexp.MustCompile(
+	`^(?:(?:error\s+)?404(?:(?:\s*[-:–—|]\s*|\s+)(?:(?:(?:page|article)\s+)?not\s+found|error))?|(?:(?:page|article)\s+)?not\s+found)$`,
+)
+
+// isErrorPageTitle reports whether the entire trimmed title is a 404 or not-found error heading.
+func isErrorPageTitle(title string) bool {
+	return errorPageTitlePattern.MatchString(strings.ToLower(strings.TrimSpace(title)))
+}
+
 func ConvertFeedToFeedItem(feeds []*rssFeed.Feed) []*domain.FeedItem {
 	var feedItems []*domain.FeedItem
 	for _, feed := range feeds {
@@ -316,8 +326,7 @@ func ConvertFeedToFeedItem(feeds []*rssFeed.Feed) []*domain.FeedItem {
 
 			// Skip items with suspicious content that indicates 404 errors
 			if strings.Contains(strings.ToLower(item.Description), "404 page not found") ||
-				strings.Contains(strings.ToLower(item.Title), "404") ||
-				strings.Contains(strings.ToLower(item.Title), "not found") {
+				isErrorPageTitle(item.Title) {
 				logger.SafeWarn("Skipping feed item with 404/not found content",
 					"title", item.Title,
 					"link", item.Link)
