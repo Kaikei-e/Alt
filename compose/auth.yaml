@@ -139,7 +139,8 @@ services:
       - KRATOS_COOKIE_DOMAIN=${KRATOS_COOKIE_DOMAIN?set KRATOS_COOKIE_DOMAIN in .env (empty means host-only cookies)}
       - KRATOS_COOKIE_SECRET_FILE=/run/secrets/kratos_cookie_secret
       - KRATOS_CIPHER_SECRET_FILE=/run/secrets/kratos_cipher_secret
-      - SERVE_ADMIN_HOST=${KRATOS_ADMIN_IP:-172.16.250.2}
+      # An alias that exists on the kratos-admin network only, so :4434 never opens on alt-network.
+      - SERVE_ADMIN_HOST=kratos-admin
     secrets:
       - kratos_db_password
       - kratos_cookie_secret
@@ -163,7 +164,6 @@ services:
     networks:
       alt-network:
       kratos-admin:
-        ipv4_address: ${KRATOS_ADMIN_IP:-172.16.250.2}
         aliases:
           - kratos-admin
 
@@ -260,6 +260,7 @@ services:
         max-file: "3"
 
 networks:
+  # Any change here makes compose recreate the network, which fails while auth-hub is attached (ADR-001152).
   kratos-admin:
     driver: bridge
     internal: true

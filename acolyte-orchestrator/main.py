@@ -10,6 +10,7 @@ from uuid import UUID
 
 import httpx
 import structlog
+from psycopg import OperationalError
 from psycopg_pool import AsyncConnectionPool
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
@@ -49,6 +50,7 @@ if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
 
     from langgraph.graph.state import CompiledStateGraph
+    from psycopg import AsyncConnection
     from starlette.requests import Request
 
 
@@ -59,9 +61,25 @@ if _otel_handle.logger_provider is not None:
     configure_logging(log_level=settings.log_level, logger_provider=_otel_handle.logger_provider)
 logger = structlog.get_logger(__name__)
 
+
+async def _check_pooled_connection(conn: AsyncConnection) -> None:
+    # A database restart cuts every pooled connection, and the pool waits 1 s, 2 s, 4 s... from one dead one to the next.
+    try:
+        await AsyncConnectionPool.check_connection(conn)
+    except OperationalError:
+        await _pool.drain()
+        raise
+
+
 # DB pool (opened in lifespan)
 _dsn = settings.resolve_db_dsn()
-_pool = AsyncConnectionPool(_dsn, min_size=settings.db_pool_min_size, max_size=settings.db_pool_max_size, open=False)
+_pool = AsyncConnectionPool(
+    _dsn,
+    min_size=settings.db_pool_min_size,
+    max_size=settings.db_pool_max_size,
+    open=False,
+    check=_check_pooled_connection,
+)
 _report_repo = PostgresReportGateway(_pool)
 
 # alt-data-hub client. Report generation reads every article's full text from

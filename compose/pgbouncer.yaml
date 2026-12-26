@@ -32,6 +32,10 @@ services:
       - SERVER_RESET_QUERY=DISCARD ALL
       - IGNORE_STARTUP_PARAMETERS=extra_float_digits,search_path,prepared_statements
       - QUERY_WAIT_TIMEOUT=30
+      # Each defaults to 15 s, and callers wait that long after a database restart.
+      - SERVER_LOGIN_RETRY=1
+      - DNS_NXDOMAIN_TTL=1
+      - DNS_MAX_TTL=1
     secrets:
       - postgres_password
     depends_on:
@@ -79,6 +83,10 @@ services:
       - SERVER_RESET_QUERY=DISCARD ALL
       - IGNORE_STARTUP_PARAMETERS=extra_float_digits,search_path,prepared_statements
       - QUERY_WAIT_TIMEOUT=30
+      # Each defaults to 15 s, and callers wait that long after a database restart.
+      - SERVER_LOGIN_RETRY=1
+      - DNS_NXDOMAIN_TTL=1
+      - DNS_MAX_TTL=1
     secrets:
       - kratos_db_password
     depends_on:
