@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import os
+import signal
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -152,6 +153,17 @@ async def _resume(run_id: str, token: str) -> None:
         logger.info("Resume complete", run_id=run_id)
 
 
+async def _resume_until_stopped(run_id: str, token: str) -> None:
+    """Let a kill or a closed terminal cancel the resume, as asyncio.run already does for Ctrl-C."""
+    resume = asyncio.ensure_future(_resume(run_id, token))
+    loop = asyncio.get_running_loop()
+    for stop in (signal.SIGTERM, signal.SIGHUP):
+        # nohup asks to outlive the terminal by ignoring SIGHUP.
+        if signal.getsignal(stop) is not signal.SIG_IGN:
+            loop.add_signal_handler(stop, resume.cancel)
+    await resume
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Resume an Acolyte pipeline run from checkpoint")
     parser.add_argument("--run-id", required=True, help="UUID of the run to resume")
@@ -170,7 +182,7 @@ def main() -> None:
         logger.error("Token file is empty")
         sys.exit(1)
 
-    asyncio.run(_resume(args.run_id, token))
+    asyncio.run(_resume_until_stopped(args.run_id, token))
 
 
 if __name__ == "__main__":
