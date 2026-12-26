@@ -18,8 +18,6 @@ class _RepetitionRule:
 
 _REPETITION_RULES: tuple[_RepetitionRule, ...] = (
     _RepetitionRule(r"\b(\w+)(?:\s+\1){2,}\b", 0.2, "Word repetition", re.IGNORECASE),
-    _RepetitionRule(r"(</?\w+[^>]*>)(?:\s*\1){2,}", 0.3, "HTML tag repetition"),
-    _RepetitionRule(r'(\w+="[^"]*")(?:\s*\1){2,}', 0.25, "Attribute repetition"),
 )
 
 _COMMON_SHORT_WORDS = frozenset(
@@ -30,6 +28,9 @@ _MIN_URL_REPETITIONS = 3
 _HTTP_PREFIX = "http://"
 _HTTPS_PREFIX = "https://"
 _CITATION_MARKER_RE = re.compile(r"\[\d+\]")
+_HTML_TAG_START_RE = re.compile(r"</?\w+")
+_WS_RE = re.compile(r"\s*")
+_WORD_RUN_RE = re.compile(r"\w+")
 _PROBE_CHARS = 14
 # Three copies, where the last item of a JSON list lacks the separator.
 _MIN_CONSECUTIVE_UNITS = 2.5
@@ -80,6 +81,101 @@ def _find_repeated_urls(text: str) -> list[str]:
             continue
         idx += 1
         offset = 0
+    return matches
+
+
+def _skip_ws(text: str, pos: int) -> int:
+    match = _WS_RE.match(text, pos)
+    return match.end() if match is not None else pos
+
+
+def _find_repeated_html_tags(text: str) -> list[str]:
+    """Find ``(</?\\w+[^>]*>)(?:\\s*\\1){2,}`` matches in linear time."""
+    if "<" not in text or ">" not in text:
+        return []
+    matches: list[str] = []
+    prev_gt = -1
+    gt = text.find(">")
+    while gt != -1:
+        cur = _skip_ws(text, gt + 1)
+        gt2 = text.find(">", cur)
+        if gt2 == -1:
+            break
+        # A tag has no internal '>', so gt2 fixes its only possible start.
+        expected_pos = gt - (gt2 - cur)
+        if (
+            expected_pos > prev_gt
+            and text[expected_pos] == "<"
+            and _HTML_TAG_START_RE.match(text, expected_pos) is not None
+        ):
+            tag_len = gt2 - cur + 1
+            tag = text[expected_pos : gt + 1]
+            if text[cur : gt2 + 1] == tag:
+                cur3 = _skip_ws(text, gt2 + 1)
+                gt3 = text.find(">", cur3)
+                if (
+                    gt3 != -1
+                    and gt3 - cur3 + 1 == tag_len
+                    and text[cur3 : gt3 + 1] == tag
+                ):
+                    matches.append(tag)
+                    end_gt = gt3
+                    while True:
+                        nxt = _skip_ws(text, end_gt + 1)
+                        nxt_gt = text.find(">", nxt)
+                        if (
+                            nxt_gt != -1
+                            and nxt_gt - nxt + 1 == tag_len
+                            and text[nxt : nxt_gt + 1] == tag
+                        ):
+                            end_gt = nxt_gt
+                        else:
+                            break
+                    prev_gt = end_gt
+                    gt = text.find(">", end_gt + 1)
+                    continue
+        prev_gt = gt
+        gt = gt2
+    return matches
+
+
+def _find_repeated_attributes(text: str) -> list[str]:
+    """Find ``(\\w+=\"[^\"]*\")(?:\\s*\\1){2,}`` matches in linear time."""
+    if '="' not in text:
+        return []
+    matches: list[str] = []
+    eq = text.find('="')
+    while eq != -1:
+        close_q = text.find('"', eq + 2)
+        if close_q == -1:
+            break
+        cur = _skip_ws(text, close_q + 1)
+        word_match = _WORD_RUN_RE.match(text, cur)
+        if word_match is not None:
+            word_end = word_match.end()
+            if text[word_end : word_end + 2] == '="':
+                close_q2 = text.find('"', word_end + 2)
+                pos = eq - (word_end - cur)
+                if (
+                    close_q2 != -1
+                    and close_q2 - word_end == close_q - eq
+                    and pos >= 0
+                    and text[pos : close_q + 1] == text[cur : close_q2 + 1]
+                ):
+                    attr = text[pos : close_q + 1]
+                    attr_len = len(attr)
+                    cur3 = _skip_ws(text, close_q2 + 1)
+                    if text.startswith(attr, cur3):
+                        matches.append(attr)
+                        end = cur3 + attr_len
+                        while True:
+                            nxt = _skip_ws(text, end)
+                            if not text.startswith(attr, nxt):
+                                break
+                            end = nxt + attr_len
+                        eq = text.find('="', end)
+                        continue
+        eq = text.find('="', eq + 2)
     return matches
 
 
@@ -136,6 +232,18 @@ def detect_repetition(
 
     for rule in _REPETITION_RULES:
         _apply_rule(text, rule, scores, patterns)
+
+    html_matches = _find_repeated_html_tags(text)
+    if html_matches:
+        scores.append(min(1.0, len(html_matches) * 0.3))
+        patterns.append(f"HTML tag repetition: {len(html_matches)} patterns found")
+        logger.debug("HTML tag repetition detected: %s", html_matches[:5])
+
+    attr_matches = _find_repeated_attributes(text)
+    if attr_matches:
+        scores.append(min(1.0, len(attr_matches) * 0.25))
+        patterns.append(f"Attribute repetition: {len(attr_matches)} patterns found")
+        logger.debug("Attribute repetition detected: %s", attr_matches[:5])
 
     # Short string repetition excluding common stopwords
     short_matches = re.findall(r"([^\s]{1,10})(?:\s+\1){2,}", text)
