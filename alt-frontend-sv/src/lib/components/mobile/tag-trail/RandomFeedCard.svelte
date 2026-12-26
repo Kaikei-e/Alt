@@ -15,11 +15,19 @@ interface Props {
 	feed: FeedData;
 	tags: TagTrailTag[];
 	isLoadingTags: boolean;
+	tagsFailed?: boolean;
 	onTagClick: (tag: TagTrailTag) => void;
 	onRefresh: () => void;
 }
 
-const { feed, tags, isLoadingTags, onTagClick, onRefresh }: Props = $props();
+const {
+	feed,
+	tags,
+	isLoadingTags,
+	tagsFailed = false,
+	onTagClick,
+	onRefresh,
+}: Props = $props();
 </script>
 
 <div class="featured-section" data-testid="random-feed-card" data-role="featured-section">
@@ -68,7 +76,7 @@ const { feed, tags, isLoadingTags, onTagClick, onRefresh }: Props = $props();
 						<span class="loading-text">Generating tags&hellip;</span>
 					</div>
 				</div>
-			{:else}
+			{:else if !tagsFailed}
 				<TagChipList {tags} onTagClick={onTagClick} />
 			{/if}
 		</div>

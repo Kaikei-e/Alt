@@ -15,6 +15,8 @@ interface Props {
 	onLoadMore: () => void;
 	getArticleTags: (articleId: string) => TagTrailTag[];
 	loadingArticleTags: Set<string>;
+	failedArticleTags: Set<string>;
+	onRetryArticleTags: (articleId: string) => void;
 }
 
 const {
@@ -26,6 +28,8 @@ const {
 	onLoadMore,
 	getArticleTags,
 	loadingArticleTags,
+	failedArticleTags,
+	onRetryArticleTags,
 }: Props = $props();
 
 const formatDate = (dateStr: string) => {
@@ -94,6 +98,17 @@ function handleOpenArticle(index: number) {
 							<div class="skeleton-tag"></div>
 						{/each}
 					</div>
+				{:else if failedArticleTags.has(article.id)}
+					<p class="tags-error">
+						Failed to load tags.
+						<button
+							type="button"
+							class="tags-retry"
+							onclick={() => onRetryArticleTags(article.id)}
+						>
+							Try again
+						</button>
+					</p>
 				{:else if getArticleTags(article.id).length > 0}
 					<div class="mt-1.5 -mx-3">
 						<TagChipList
@@ -227,6 +242,24 @@ function handleOpenArticle(index: number) {
 	@keyframes shimmer {
 		0%, 100% { opacity: 0.5; }
 		50% { opacity: 1; }
+	}
+
+	.tags-error {
+		margin: 0.25rem 0 0;
+		font-family: var(--font-body, "Source Sans 3", sans-serif);
+		font-size: 0.75rem;
+		color: var(--alt-terracotta, #b85450);
+	}
+
+	.tags-retry {
+		min-height: 44px;
+		padding: 0 0.5rem;
+		color: var(--alt-primary, #2f4f4f);
+		background: transparent;
+		border: none;
+		cursor: pointer;
+		text-decoration: underline;
+		text-underline-offset: 2px;
 	}
 
 	.load-more-btn {

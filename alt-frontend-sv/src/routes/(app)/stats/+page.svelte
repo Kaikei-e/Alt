@@ -107,16 +107,10 @@ $effect(() => {
 
 // Mobile: synchronize SSE updates with display values
 $effect(() => {
-	if (isMobile() && stats.isConnected) {
-		if (stats.feedAmount > 0) {
-			displayFeedAmount = stats.feedAmount;
-		}
-		if (stats.totalArticlesAmount > 0) {
-			displayTotalArticles = stats.totalArticlesAmount;
-		}
-		if (stats.unsummarizedArticlesAmount > 0) {
-			displayUnsummarized = stats.unsummarizedArticlesAmount;
-		}
+	if (isMobile() && stats.hasReceivedStats) {
+		displayFeedAmount = stats.feedAmount;
+		displayTotalArticles = stats.totalArticlesAmount;
+		displayUnsummarized = stats.unsummarizedArticlesAmount;
 	}
 });
 </script>
@@ -193,33 +187,42 @@ $effect(() => {
 			</div>
 
 			{#if trendStats.error}
-				<div class="trend-error">
+				<div class="trend-error" role="alert">
 					<span class="trend-error-text">{trendStats.error}</span>
+					<button
+						class="reconnect-btn"
+						onclick={() => trendStats.fetchData(trendStats.currentWindow)}
+					>
+						Retry
+					</button>
+				</div>
+			{:else}
+				<div class="charts-grid">
+					{#await TrendChartPromise then TrendChart}
+						<TrendChart.default
+							title="Articles"
+							dataPoints={trendStats.data?.data_points ?? []}
+							granularity={trendStats.data?.granularity}
+							dataKey="articles"
+							loading={trendStats.loading}
+						/>
+						<TrendChart.default
+							title="Summarized"
+							dataPoints={trendStats.data?.data_points ?? []}
+							granularity={trendStats.data?.granularity}
+							dataKey="summarized"
+							loading={trendStats.loading}
+						/>
+						<TrendChart.default
+							title="Feed Activity"
+							dataPoints={trendStats.data?.data_points ?? []}
+							granularity={trendStats.data?.granularity}
+							dataKey="feed_activity"
+							loading={trendStats.loading}
+						/>
+					{/await}
 				</div>
 			{/if}
-
-			<div class="charts-grid">
-				{#await TrendChartPromise then TrendChart}
-					<TrendChart.default
-						title="Articles"
-						dataPoints={trendStats.data?.data_points ?? []}
-						dataKey="articles"
-						loading={trendStats.loading}
-					/>
-					<TrendChart.default
-						title="Summarized"
-						dataPoints={trendStats.data?.data_points ?? []}
-						dataKey="summarized"
-						loading={trendStats.loading}
-					/>
-					<TrendChart.default
-						title="Feed Activity"
-						dataPoints={trendStats.data?.data_points ?? []}
-						dataKey="feed_activity"
-						loading={trendStats.loading}
-					/>
-				{/await}
-			</div>
 		</div>
 	</div>
 {:else}

@@ -19,6 +19,8 @@ interface StreamingFeedStatsState {
 	unsummarizedArticlesAmount: number;
 	totalArticlesAmount: number;
 	isConnected: boolean;
+	/** False until this connection has delivered counters; until then a 0 means "unknown". */
+	hasReceivedStats: boolean;
 	retryCount: number;
 	reconnect: () => void;
 }
@@ -35,6 +37,7 @@ let feedAmount = $state(0);
 let unsummarizedArticlesAmount = $state(0);
 let totalArticlesAmount = $state(0);
 let isConnected = $state(false);
+let hasReceivedStats = $state(false);
 let retryCount = $state(0);
 
 let abortController: AbortController | null = null;
@@ -62,6 +65,7 @@ function connect(): void {
 
 	const generation = ++connectionGeneration;
 	connectInFlight = true;
+	hasReceivedStats = false;
 
 	void (async () => {
 		try {
@@ -74,6 +78,7 @@ function connect(): void {
 						feedAmount = stats.feedAmount;
 						unsummarizedArticlesAmount = stats.unsummarizedFeedAmount;
 						totalArticlesAmount = stats.totalArticles;
+						hasReceivedStats = true;
 					}
 					isConnected = true;
 					retryCount = 0;
@@ -239,6 +244,9 @@ export function useStreamingFeedStats(): StreamingFeedStatsState {
 		},
 		get isConnected() {
 			return isConnected;
+		},
+		get hasReceivedStats() {
+			return hasReceivedStats;
 		},
 		get retryCount() {
 			return retryCount;

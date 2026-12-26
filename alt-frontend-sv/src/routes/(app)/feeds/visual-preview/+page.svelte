@@ -32,12 +32,6 @@ import { isDesktop } from "#lib/stores/viewport.svelte.js";
 import { selectOgImagePrefetchIds } from "#lib/utils/ogImagePrefetch.js";
 import { createRequestQueue } from "#lib/utils/requestQueue.js";
 
-interface PageData {
-	initialFeeds?: RenderFeed[];
-	error?: string;
-}
-
-const { data }: { data: PageData } = $props();
 const toast = useToastStore();
 
 let filters = $state({

@@ -40,6 +40,8 @@ export function useMorningLetter(initialLetter?: MorningLetterDocument | null) {
 	let letterLoading = $state(!hasInitialData);
 	let sourcesLoading = $state(false);
 	let enrichmentsLoading = $state(false);
+	let sourcesError = $state(false);
+	let enrichmentsError = $state(false);
 	let error = $state<Error | null>(null);
 	let enrichedForLetterId: string | null = null;
 	let sourcedForLetterId: string | null = null;
@@ -64,6 +66,7 @@ export function useMorningLetter(initialLetter?: MorningLetterDocument | null) {
 
 	const loadSources = async (letterId: string): Promise<void> => {
 		sourcesLoading = true;
+		sourcesError = false;
 		try {
 			const transport = createClientTransport();
 			const result = await getLetterSources(transport, letterId);
@@ -71,6 +74,7 @@ export function useMorningLetter(initialLetter?: MorningLetterDocument | null) {
 		} catch (err) {
 			console.error("Failed to load letter sources:", err);
 			sources = [];
+			sourcesError = true;
 		} finally {
 			sourcesLoading = false;
 		}
@@ -78,6 +82,7 @@ export function useMorningLetter(initialLetter?: MorningLetterDocument | null) {
 
 	const loadEnrichments = async (letterId: string): Promise<void> => {
 		enrichmentsLoading = true;
+		enrichmentsError = false;
 		try {
 			const transport = createClientTransport();
 			const result = await getLetterEnrichment(transport, letterId);
@@ -85,6 +90,7 @@ export function useMorningLetter(initialLetter?: MorningLetterDocument | null) {
 		} catch (err) {
 			console.error("Failed to load letter enrichment:", err);
 			enrichments = [];
+			enrichmentsError = true;
 		} finally {
 			enrichmentsLoading = false;
 		}
@@ -160,15 +166,22 @@ export function useMorningLetter(initialLetter?: MorningLetterDocument | null) {
 		}
 	};
 
+	const retryEnrichments = async (): Promise<void> => {
+		if (letter?.id) {
+			await loadEnrichments(letter.id);
+		}
+	};
+
 	let regenerating = $state(false);
 	let regenerateCooldownMsg = $state<string | null>(null);
+	let regenerateError = $state<string | null>(null);
 
 	const regenerate = async (
 		editionTimezone?: string,
 	): Promise<{ regenerated: boolean; retryAfterSeconds: number }> => {
 		regenerating = true;
 		regenerateCooldownMsg = null;
-		error = null;
+		regenerateError = null;
 		try {
 			const transport = createClientTransport();
 			const result = await regenerateLatestLetter(transport, editionTimezone);
@@ -187,7 +200,8 @@ export function useMorningLetter(initialLetter?: MorningLetterDocument | null) {
 				goto("/login");
 				return { regenerated: false, retryAfterSeconds: 0 };
 			}
-			error = err instanceof Error ? err : new Error("Unknown error");
+			console.error("Failed to regenerate the letter:", err);
+			regenerateError = "Could not generate the letter. Please try again.";
 			return { regenerated: false, retryAfterSeconds: 0 };
 		} finally {
 			regenerating = false;
@@ -213,6 +227,12 @@ export function useMorningLetter(initialLetter?: MorningLetterDocument | null) {
 		get enrichmentsLoading() {
 			return enrichmentsLoading;
 		},
+		get sourcesError() {
+			return sourcesError;
+		},
+		get enrichmentsError() {
+			return enrichmentsError;
+		},
 		get error() {
 			return error;
 		},
@@ -222,9 +242,13 @@ export function useMorningLetter(initialLetter?: MorningLetterDocument | null) {
 		get regenerateCooldownMsg() {
 			return regenerateCooldownMsg;
 		},
+		get regenerateError() {
+			return regenerateError;
+		},
 		fetchLetter,
 		fetchByDate,
 		retrySources,
+		retryEnrichments,
 		regenerate,
 	};
 }

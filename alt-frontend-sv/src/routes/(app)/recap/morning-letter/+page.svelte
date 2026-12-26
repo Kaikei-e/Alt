@@ -44,9 +44,14 @@ onMount(() => {
 		revealed = true;
 	});
 	if (page.data.error && !ml.letter) {
-		void ml.fetchLetter();
+		loadRequestedLetter();
 	}
 });
+
+function loadRequestedLetter() {
+	const { requestedDate } = page.data;
+	void (requestedDate ? ml.fetchByDate(requestedDate) : ml.fetchLetter());
+}
 
 async function handleRegenerate() {
 	const result = await ml.regenerate();
@@ -69,6 +74,15 @@ function handlePreviousLetterSelected(targetDate: string) {
 	<title>Morning Letter - Alt</title>
 </svelte:head>
 
+{#snippet loadError()}
+	<div class="state-block state-error" role="alert">
+		<p class="error-text">Could not load the Morning Letter.</p>
+		<button type="button" class="action-btn" onclick={loadRequestedLetter}>
+			Retry
+		</button>
+	</div>
+{/snippet}
+
 <div class="morning-letter-page" class:revealed data-role="morning-letter-page">
 	{#if isDesktop()}
 		<!-- Desktop: Edition header + document/chat layout -->
@@ -83,20 +97,26 @@ function handlePreviousLetterSelected(targetDate: string) {
 			<div class="flex-[2] min-w-0">
 				{#if ml.letterLoading}
 					<MorningLetterSkeleton minHeight="60dvh" />
+				{:else if ml.error}
+					{@render loadError()}
 				{:else if !ml.letter}
 					<MorningLetterEmpty
 						requestedDate={page.data.requestedDate}
 						onRegenerate={handleRegenerate}
 						regenerating={ml.regenerating}
-						regenerateDisabledReason={ml.regenerateCooldownMsg}
+						regenerateDisabledReason={ml.regenerateError ?? ml.regenerateCooldownMsg}
 					/>
 				{:else}
 					<MorningLetterDocumentCore
 						letter={ml.letter}
 						sources={ml.sources}
 						sourcesLoading={ml.sourcesLoading}
+						sourcesError={ml.sourcesError}
+						onRetrySources={ml.retrySources}
 						enrichments={ml.enrichments}
 						enrichmentsLoading={ml.enrichmentsLoading}
+						enrichmentsError={ml.enrichmentsError}
+						onRetryEnrichments={ml.retryEnrichments}
 						onPreviousLetterSelected={handlePreviousLetterSelected}
 					/>
 				{/if}
@@ -120,20 +140,26 @@ function handlePreviousLetterSelected(targetDate: string) {
 			<div class="flex-1 p-4">
 				{#if ml.letterLoading}
 					<MorningLetterSkeleton minHeight="40dvh" />
+				{:else if ml.error}
+					{@render loadError()}
 				{:else if !ml.letter}
 					<MorningLetterEmpty
 						requestedDate={page.data.requestedDate}
 						onRegenerate={handleRegenerate}
 						regenerating={ml.regenerating}
-						regenerateDisabledReason={ml.regenerateCooldownMsg}
+						regenerateDisabledReason={ml.regenerateError ?? ml.regenerateCooldownMsg}
 					/>
 				{:else}
 					<MorningLetterDocumentCore
 						letter={ml.letter}
 						sources={ml.sources}
 						sourcesLoading={ml.sourcesLoading}
+						sourcesError={ml.sourcesError}
+						onRetrySources={ml.retrySources}
 						enrichments={ml.enrichments}
 						enrichmentsLoading={ml.enrichmentsLoading}
+						enrichmentsError={ml.enrichmentsError}
+						onRetryEnrichments={ml.retryEnrichments}
 						onPreviousLetterSelected={handlePreviousLetterSelected}
 					/>
 				{/if}
@@ -188,6 +214,36 @@ function handlePreviousLetterSelected(targetDate: string) {
 	.edition-rule {
 		height: 1px;
 		background: var(--surface-border, #c8c8c8);
+	}
+
+	/* ===== Load Error ===== */
+	.state-block {
+		padding: 1.5rem 0;
+		border-bottom: 1px solid var(--surface-border);
+	}
+
+	.state-error {
+		border-left: 3px solid var(--alt-error);
+		padding-left: 0.75rem;
+	}
+
+	.error-text {
+		margin: 0 0 0.75rem;
+		font-family: var(--font-body);
+		font-size: 0.85rem;
+		color: var(--alt-error);
+	}
+
+	.action-btn {
+		min-height: 44px;
+		padding: 0.45rem 1.1rem;
+		border: 1.5px solid var(--alt-charcoal);
+		background: transparent;
+		font-family: var(--font-body);
+		font-size: 0.8rem;
+		font-weight: 600;
+		color: var(--alt-charcoal);
+		cursor: pointer;
 	}
 
 	/* ===== Mobile Edition Header ===== */

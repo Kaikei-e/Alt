@@ -12,18 +12,22 @@ export function useTrendStats() {
 	let currentWindow = $state<TimeWindow>("24h");
 
 	async function fetchData(window: TimeWindow) {
+		currentWindow = window;
 		loading = true;
 		error = null;
 
 		try {
 			const response = await getTrendStats(window);
+			if (window !== currentWindow) return;
 			data = response;
-			currentWindow = window;
 		} catch (err) {
+			if (window !== currentWindow) return;
 			error = err instanceof Error ? err.message : "Failed to fetch trend data";
 			console.error("useTrendStats error:", err);
 		} finally {
-			loading = false;
+			if (window === currentWindow) {
+				loading = false;
+			}
 		}
 	}
 

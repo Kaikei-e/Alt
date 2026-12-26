@@ -52,6 +52,7 @@ describe("Stats page", () => {
 			unsummarizedArticlesAmount: 0,
 			totalArticlesAmount: 0,
 			isConnected: false,
+			hasReceivedStats: false,
 			retryCount: 0,
 			reconnect: () => {},
 		});

@@ -74,6 +74,11 @@ $effect(() => {
 });
 
 let feedTagsTimeoutId: ReturnType<typeof setTimeout> | null = null;
+let articlesError = $state<string | null>(null);
+let articlesRequestId = 0;
+
+// Articles whose tags failed to load; kept out of the cache so they can be loaded again
+let failedArticleTags = $state<Set<string>>(new Set());
 
 // Track active streaming abort controllers for cleanup
 let activeStreamControllers: Map<string, AbortController> = new Map();
@@ -173,7 +178,8 @@ $effect(() => {
 		for (const article of articles) {
 			if (
 				!untrack(() => articleTagsCache.has(article.id)) &&
-				!untrack(() => loadingArticleTags.has(article.id))
+				!untrack(() => loadingArticleTags.has(article.id)) &&
+				!untrack(() => failedArticleTags.has(article.id))
 			) {
 				loadArticleTags(article.id);
 			}
@@ -208,7 +214,7 @@ function loadArticleTags(articleId: string) {
 					break;
 				case "error": {
 					console.error("Failed to load article tags:", event.message);
-					articleTagsCache = new Map([...articleTagsCache, [articleId, []]]);
+					failedArticleTags = new Set([...failedArticleTags, articleId]);
 					const newLoadingSetErr = new Set(loadingArticleTags);
 					newLoadingSetErr.delete(articleId);
 					loadingArticleTags = newLoadingSetErr;
@@ -219,7 +225,7 @@ function loadArticleTags(articleId: string) {
 		},
 		(error) => {
 			console.error("Tag stream error:", error);
-			articleTagsCache = new Map([...articleTagsCache, [articleId, []]]);
+			failedArticleTags = new Set([...failedArticleTags, articleId]);
 			const newLoadingSetErr = new Set(loadingArticleTags);
 			newLoadingSetErr.delete(articleId);
 			loadingArticleTags = newLoadingSetErr;
@@ -233,32 +239,44 @@ function loadArticleTags(articleId: string) {
 	]);
 }
 
+function retryArticleTags(articleId: string) {
+	const remaining = new Set(failedArticleTags);
+	remaining.delete(articleId);
+	failedArticleTags = remaining;
+	loadArticleTags(articleId);
+}
+
 function getArticleTags(articleId: string): TagTrailTag[] {
 	return articleTagsCache.get(articleId) ?? [];
 }
 
 async function handleRefresh() {
 	isLoadingFeed = true;
-	feedTagsError = null;
-	if (feedTagsTimeoutId) {
-		clearTimeout(feedTagsTimeoutId);
-		feedTagsTimeoutId = null;
-	}
 	try {
 		const feed = await fetchRandomFeed(transport);
 		refreshError = null;
+		// Cleared only now: the previous feed's tags can still fail while this one is fetched
+		feedTagsError = null;
+		if (feedTagsTimeoutId) {
+			clearTimeout(feedTagsTimeoutId);
+			feedTagsTimeoutId = null;
+		}
 		lastProcessedFeedId = null;
 		currentFeed = feed;
 		feedTags = feed.tags ?? [];
 		selectedTag = null;
 		articles = [];
 		hops = [];
+		articlesRequestId += 1;
+		isLoadingArticles = false;
+		articlesError = null;
 		for (const controller of activeStreamControllers.values()) {
 			controller.abort();
 		}
 		activeStreamControllers = new Map();
 		articleTagsCache = new Map();
 		loadingArticleTags = new Set();
+		failedArticleTags = new Set();
 	} catch (error) {
 		console.error("Failed to get random feed:", error);
 		refreshError = "Failed to load feed. Please try again.";
@@ -286,6 +304,8 @@ async function handleTagClick(tag: TagTrailTag) {
 }
 
 async function loadArticles(tagName: string) {
+	const requestId = ++articlesRequestId;
+	articlesError = null;
 	isLoadingArticles = true;
 	try {
 		const response = await fetchArticlesByTag(
@@ -294,13 +314,24 @@ async function loadArticles(tagName: string) {
 			undefined,
 			nextCursor ?? undefined,
 		);
+		if (requestId !== articlesRequestId) return;
 		articles = [...articles, ...response.articles];
 		nextCursor = response.nextCursor ?? undefined;
 		hasMoreArticles = response.hasMore;
 	} catch (error) {
+		if (requestId !== articlesRequestId) return;
 		console.error("Failed to load articles:", error);
+		articlesError = "Failed to load articles. Please try again.";
 	} finally {
-		isLoadingArticles = false;
+		if (requestId === articlesRequestId) {
+			isLoadingArticles = false;
+		}
+	}
+}
+
+function handleRetryArticles() {
+	if (selectedTag) {
+		void loadArticles(selectedTag.name);
 	}
 }
 
@@ -315,12 +346,16 @@ function handleHopClick(index: number) {
 		selectedTag = null;
 		articles = [];
 		hops = [];
+		articlesRequestId += 1;
+		isLoadingArticles = false;
+		articlesError = null;
 		for (const controller of activeStreamControllers.values()) {
 			controller.abort();
 		}
 		activeStreamControllers = new Map();
 		articleTagsCache = new Map();
 		loadingArticleTags = new Set();
+		failedArticleTags = new Set();
 	} else if (index < hops.length - 1) {
 		const targetHop = hops[index];
 		if (!targetHop) return;
@@ -329,10 +364,14 @@ function handleHopClick(index: number) {
 		if (targetHop.type === "feed") {
 			selectedTag = null;
 			articles = [];
+			articlesRequestId += 1;
+			isLoadingArticles = false;
+			articlesError = null;
 		} else {
 			selectedTag = { id: targetHop.id, name: targetHop.name };
 			articles = [];
 			nextCursor = undefined;
+			hasMoreArticles = false;
 			void loadArticles(targetHop.name);
 		}
 	}
@@ -362,6 +401,15 @@ function handleOpenArticle(index: number) {
 	});
 }
 </script>
+
+{#snippet articlesLoadError()}
+	<div class="error-stripe">
+		<p class="error-text">{articlesError}</p>
+		<button type="button" onclick={handleRetryArticles} class="error-link">
+			Try again
+		</button>
+	</div>
+{/snippet}
 
 <div class="flex flex-col h-full">
 	<!-- Masthead -->
@@ -589,6 +637,17 @@ function handleOpenArticle(index: number) {
 													<div class="skeleton-tag-sm"></div>
 												{/each}
 											</div>
+										{:else if failedArticleTags.has(article.id)}
+											<p class="error-text">
+												Failed to load tags.
+												<button
+													type="button"
+													onclick={() => retryArticleTags(article.id)}
+													class="error-link"
+												>
+													Try again
+												</button>
+											</p>
 										{:else if getArticleTags(article.id).length > 0}
 											<div class="flex flex-wrap gap-1.5">
 												{#each getArticleTags(article.id).slice(0, 5) as tag}
@@ -621,7 +680,9 @@ function handleOpenArticle(index: number) {
 							</div>
 						{/if}
 
-						{#if !isLoadingArticles && hasMoreArticles}
+						{#if articlesError}
+							{@render articlesLoadError()}
+						{:else if !isLoadingArticles && hasMoreArticles}
 							<div class="flex justify-center py-4">
 								<button
 									type="button"
@@ -633,6 +694,8 @@ function handleOpenArticle(index: number) {
 							</div>
 						{/if}
 					</div>
+				{:else if articlesError}
+					{@render articlesLoadError()}
 				{:else}
 					<div class="flex-1 flex items-center justify-center">
 						<p class="empty-hint">No articles found with this tag</p>
