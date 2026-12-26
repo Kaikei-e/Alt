@@ -2,6 +2,7 @@ package html_parser
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -48,30 +49,57 @@ func parseMainContent(cleanedHTML string) (readability.Article, error) {
 	if len(strings.TrimSpace(text.String())) < MinArticleLength {
 		return article, nil
 	}
+	// go-readability may choose a narrower container the second time and lose sentences.
+	if countPlainProse(prose.Node) < countPlainProse(article.Node) {
+		return article, nil
+	}
 	return prose, nil
 }
 
-// countLinkText splits the non-space characters under n into those inside a link and those outside.
+// countLinkText splits the non-space characters under n into those inside an a[href] and those outside.
 func countLinkText(n *html.Node) (linked, plain int) {
-	var walk func(n *html.Node, inLink bool)
-	walk = func(n *html.Node, inLink bool) {
-		if n.Type == html.TextNode {
-			for _, r := range n.Data {
-				switch {
-				case unicode.IsSpace(r):
-				case inLink:
-					linked++
-				default:
-					plain++
-				}
-			}
-			return
+	walkText(n, false, func(text string, inLink bool) {
+		if inLink {
+			linked += countNonSpace(text)
+		} else {
+			plain += countNonSpace(text)
 		}
-		inLink = inLink || n.DataAtom == atom.A
-		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			walk(c, inLink)
+	})
+	return linked, plain
+}
+
+// countPlainProse counts sentences only: a lost date or button label is no loss to the reader.
+func countPlainProse(n *html.Node) int {
+	prose := 0
+	walkText(n, false, func(text string, inLink bool) {
+		if !inLink && strings.ContainsAny(text, "。．！？.!?") {
+			prose += countNonSpace(text)
+		}
+	})
+	return prose
+}
+
+func walkText(n *html.Node, inLink bool, visit func(text string, inLink bool)) {
+	if n.Type == html.TextNode {
+		visit(n.Data, inLink)
+		return
+	}
+	inLink = inLink || isLinkNode(n)
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		walkText(c, inLink, visit)
+	}
+}
+
+func countNonSpace(s string) int {
+	count := 0
+	for _, r := range s {
+		if !unicode.IsSpace(r) {
+			count++
 		}
 	}
-	walk(n, false)
-	return linked, plain
+	return count
+}
+
+func isLinkNode(n *html.Node) bool {
+	return n.DataAtom == atom.A && slices.ContainsFunc(n.Attr, func(a html.Attribute) bool { return a.Key == "href" })
 }
