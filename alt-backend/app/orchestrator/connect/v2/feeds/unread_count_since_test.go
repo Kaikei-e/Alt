@@ -62,10 +62,26 @@ func TestGetUnreadCount_WithoutSinceCountsFromMidnightUTC(t *testing.T) {
 }
 
 func TestGetUnreadCount_RejectsASinceThatIsNotToday(t *testing.T) {
-	threeDaysAgo := time.Now().UTC().Add(-72 * time.Hour).Format(time.RFC3339)
-	port, _, err := getUnreadCount(t, `{"since":"`+threeDaysAgo+`"}`)
+	now := time.Now().UTC()
+	for name, since := range map[string]time.Time{
+		"three days ago":         now.Add(-72 * time.Hour),
+		"a clock one hour ahead": now.Add(time.Hour),
+		"the last year":          time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC),
+	} {
+		t.Run(name, func(t *testing.T) {
+			port, _, err := getUnreadCount(t, `{"since":"`+since.Format(time.RFC3339)+`"}`)
 
-	require.Error(t, err)
-	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
-	assert.Empty(t, port.since, "a rejected request must not reach the database")
+			require.Error(t, err)
+			assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+			assert.Empty(t, port.since, "a rejected request must not reach the database")
+		})
+	}
+}
+
+func TestGetUnreadCount_AcceptsAClockOneMinuteAheadAtMidnight(t *testing.T) {
+	since := time.Now().UTC().Add(time.Minute).Format(time.RFC3339)
+	port, _, err := getUnreadCount(t, `{"since":"`+since+`"}`)
+
+	require.NoError(t, err)
+	assert.Len(t, port.since, 1)
 }
