@@ -43,11 +43,12 @@ def _require_bash() -> str:
 
 
 def run_script(
-    script: Path, args: Sequence[str], env: dict[str, str], timeout: int
+    script: Path, args: Sequence[str], env: dict[str, str], timeout: int, cwd: Path | None = None
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run(  # noqa: S603 - fixed argv built in this test
         [_require_bash(), str(script), *args],
         env=env,
+        cwd=cwd,
         capture_output=True,
         text=True,
         timeout=timeout,
@@ -310,6 +311,58 @@ class TestClickHouseBackupDiskConfig(unittest.TestCase):
         allowed_path = root.find("./backups/allowed_path")
         assert allowed_path is not None, "backups/allowed_path must be defined"
         assert (allowed_path.text or "").strip() == "/backups/clickhouse/", allowed_path.text
+
+
+class TestRestoreHintAndDailyAlerts(unittest.TestCase):
+    """The printed restore command and the alerts must hold for a real, used database."""
+
+    HINT_DUMP: ClassVar[dict[str, str]] = {
+        "sql": "psql -v ON_ERROR_STOP=1 -U app -d postgres",
+        "custom": "pg_restore --exit-on-error --clean --if-exists --create -U app -d postgres",
+        "directory": "pg_restore --exit-on-error --clean --if-exists --create -U app -d postgres",
+    }
+
+    def test_restore_hint_replaces_the_database_instead_of_adding_to_it(self) -> None:
+        for fmt, expected in self.HINT_DUMP.items():
+            with self.subTest(fmt=fmt), tempfile.TemporaryDirectory() as tmp:
+                work = Path(tmp)
+                shutil.copy(REPO_ROOT / "backup-postgres-docker.sh", work)
+                (work / ".env").write_text("POSTGRES_USER=app\nPOSTGRES_DB=appdb\nPOSTGRES_PASSWORD=unused\n")
+                bin_dir = work / "bin"
+                bin_dir.mkdir()
+                docker = bin_dir / "docker"
+                docker.write_text(
+                    "#!/bin/bash\n"
+                    'case "$*" in\n'
+                    '  *" cp "*) mkdir -p "${@: -1}" ;;\n'
+                    '  *" ps "*) echo "db Up (healthy)" ;;\n'
+                    "  *) echo dump ;;\n"
+                    "esac\n"
+                )
+                docker.chmod(0o755)
+                result = run_script(
+                    work / "backup-postgres-docker.sh",
+                    ["-f", fmt, "-o", str(work / "out")],
+                    {"PATH": f"{bin_dir}:{os.environ['PATH']}", "HOME": tmp},
+                    30,
+                    cwd=work,
+                )
+                assert result.returncode == 0, result.stdout + result.stderr
+                hint = result.stdout.split("復元方法")[1]
+                assert expected in hint, hint
+
+    def test_daily_jobs_alert_after_a_missed_day_and_not_before(self) -> None:
+        for rel in ("alerts", "grafana/provisioning/alerting"):
+            text = (REPO_ROOT / "observability" / rel / "backup-rules.yaml").read_text()
+            rules = {r.split("\n", 1)[0].strip(): r for r in text.split("- uid: ")[1:]}
+            for uid, expr in (
+                ("backup-full-stale", 'backup_last_success_timestamp{type="full"}'),
+                ("backup-offsite-stale", "backup_offsite_last_success_timestamp"),
+            ):
+                with self.subTest(file=rel, uid=uid):
+                    assert uid in rules, sorted(rules)
+                    assert f"time() - {expr}" in rules[uid]
+                    assert re.search(r"params:\n\s+- 108000\b", rules[uid]), rules[uid]
 
 
 class TestRestoreVerifyScript(unittest.TestCase):
