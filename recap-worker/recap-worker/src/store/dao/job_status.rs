@@ -355,4 +355,34 @@ mod tests {
 
         Ok(())
     }
+
+    #[test]
+    fn test_get_job_stats_query_uses_parameterized_success_and_terminal_lists() {
+        let src = include_str!("job_status.rs");
+        let start = src
+            .find("pub async fn get_job_stats")
+            .expect("get_job_stats function must exist");
+        let end = src[start..]
+            .find(".fetch_one(pool)")
+            .expect("get_job_stats must call fetch_one");
+        let fn_body = &src[start..start + end];
+
+        assert!(
+            !fn_body.contains("status = 'completed'"),
+            "get_job_stats must not hardcode status = 'completed' in numerator"
+        );
+        assert!(
+            !fn_body.contains("NULLIF(COUNT(*), 0)"),
+            "get_job_stats denominator must exclude non-terminal jobs instead of using COUNT(*)"
+        );
+        assert!(
+            fn_body.contains("ANY($1)") && fn_body.contains("ANY($2)"),
+            "get_job_stats must bind success and terminal status lists via ANY($1) and ANY($2)"
+        );
+        assert!(
+            fn_body.contains("JobStatus::SUCCESS_STATUSES")
+                && fn_body.contains("JobStatus::TERMINAL_STATUSES"),
+            "get_job_stats must source status lists from JobStatus"
+        );
+    }
 }
