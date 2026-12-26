@@ -20,6 +20,15 @@ services:
       - config_file=/etc/postgresql/postgresql.conf
       - -c
       - hba_file=/etc/postgresql/pg_hba.conf
+      # Statement text carries article bodies (simple protocol), so log only its query id (%Q); pg_stat_statements has the SQL.
+      - -c
+      - log_min_duration_statement=-1
+      - -c
+      - log_min_error_statement=panic
+      - -c
+      - "log_line_prefix=%m [%p] %Q "
+      - -c
+      - log_lock_waits=on
     environment:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
@@ -63,7 +72,7 @@ services:
       driver: "json-file"
       options:
         max-size: "10m"
-        max-file: "3"
+        max-file: "10"
 
   meilisearch:
     image: getmeili/meilisearch:v1.27.0

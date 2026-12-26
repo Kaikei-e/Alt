@@ -14,10 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// seedArticles writes n articles, two per minute so that id has to break
-// created_at ties, and summarizes and tags all but every gap-th one. Some of
-// those left over are deleted, so they are not backlog either. Rows are as
-// wide as real ones, because the planner's choice of scan depends on it.
+// seedArticles leaves every gap-th article as backlog. Rows are as wide as real ones because the planner's choice depends on it.
 func seedArticles(t *testing.T, pool *pgxpool.Pool, n, gap int) {
 	t.Helper()
 	ctx := t.Context()

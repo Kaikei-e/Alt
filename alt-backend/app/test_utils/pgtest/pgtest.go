@@ -91,9 +91,7 @@ func NewDB(t *testing.T) *pgxpool.Pool {
 	return shared.newDB(t)
 }
 
-// NewDeployedDB is NewDB on a server of its own, started with the arguments
-// and configuration files compose/db.yaml gives alt-db. The second result
-// returns everything that server has logged so far.
+// NewDeployedDB is NewDB on a server started the way compose/db.yaml starts alt-db, plus a reader of that server's log.
 func NewDeployedDB(t *testing.T) (*pgxpool.Pool, func() string) {
 	t.Helper()
 
@@ -126,7 +124,7 @@ func deployedServer() ([]string, []testcontainers.ContainerFile, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	raw, err := os.ReadFile(path) //#nosec G304 -- fixed repository path
+	raw, err := os.ReadFile(filepath.Clean(path))
 	if err != nil {
 		return nil, nil, fmt.Errorf("read compose file: %w", err)
 	}

@@ -1,6 +1,6 @@
 """How many times one cycle reads the untagged list, against an in-memory backlog."""
 
-from typing import Any
+from typing import Any, cast
 from unittest.mock import MagicMock
 
 from tag_generator.batch_processor import BatchProcessor
@@ -62,9 +62,9 @@ def _processor(backlog: _Backlog, batch_limit: int) -> tuple[BatchProcessor, Cur
     cursors = CursorManager()
     processor = BatchProcessor(
         config=TagGeneratorConfig(batch_limit=batch_limit, max_empty_extraction_retries=3),
-        article_fetcher=backlog,  # ty: ignore[invalid-argument-type]
+        article_fetcher=cast(Any, backlog),
         tag_extractor=extractor,
-        tag_inserter=backlog,  # ty: ignore[invalid-argument-type]
+        tag_inserter=cast(Any, backlog),
         cascade_controller=MagicMock(),
         cursor_manager=cursors,
     )
@@ -72,7 +72,8 @@ def _processor(backlog: _Backlog, batch_limit: int) -> tuple[BatchProcessor, Cur
 
 
 def test_cycle_with_only_untaggable_articles_reads_the_list_once() -> None:
-    backlog = _Backlog(_articles(12, taggable=False))
+    untaggable = _articles(12, taggable=False)
+    backlog = _Backlog(untaggable)
     processor, cursors = _processor(backlog, batch_limit=75)
     for _ in range(5):
         processor.process_article_batch(None, cursors)
@@ -81,7 +82,7 @@ def test_cycle_with_only_untaggable_articles_reads_the_list_once() -> None:
     stats = processor.process_article_batch(None, cursors)
 
     assert backlog.reads == 1
-    assert stats["skipped"] == 12  # noqa: PLR2004 - the whole backlog
+    assert stats["skipped"] == len(untaggable)
     assert stats["has_more_pending"] is False
 
 
@@ -99,13 +100,14 @@ def test_cycle_with_nothing_untagged_reads_the_list_once() -> None:
 
 
 def test_backlog_larger_than_a_page_is_still_drained() -> None:
-    backlog = _Backlog(_articles(20))
+    articles = _articles(20)
+    backlog = _Backlog(articles)
     processor, cursors = _processor(backlog, batch_limit=3)
 
     for _ in range(10):
         processor.process_article_batch(None, cursors)
 
-    assert len(backlog.tagged) == 20  # noqa: PLR2004 - the whole backlog
+    assert len(backlog.tagged) == len(articles)
 
 
 def test_page_full_of_untaggable_articles_does_not_hide_older_ones() -> None:

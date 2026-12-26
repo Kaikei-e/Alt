@@ -289,7 +289,9 @@ class BatchProcessor:
         # poison-pilled, paginate to next pages using the last article's cursor
         # to find processable articles.  first-page semantics is preserved —
         # the newest untagged articles are always checked first.
-        articles = self._page_past_poison_pills(conn, articles)
+        # A page that is not full has no next page.
+        if batch_stats["has_more_pending"]:
+            articles = self._page_past_poison_pills(conn, articles)
 
         batch_stats = self.process_articles_as_batch(conn, articles)
 
@@ -325,6 +327,9 @@ class BatchProcessor:
         try:
             forward_stats = self.process_article_batch_forward(conn, cursor_manager, _from_backfill=True)
             new_articles_processed = cast(int, forward_stats.get("successful", 0))
+            if not forward_stats["has_more_pending"]:
+                # The page was not full, so it was the whole backlog.
+                return new_articles_processed, forward_stats
             if new_articles_processed > 0:
                 logger.info(
                     "Hybrid mode: processed new articles before backfill",
@@ -441,21 +446,6 @@ class BatchProcessor:
             "last_id": last_id,
             "has_more_pending": False,
         }
-
-        try:
-            untagged_count = self.article_fetcher.count_untagged_articles(conn)
-            if untagged_count == 0:
-                logger.info("No untagged articles available; skipping backfill batch")
-                if new_articles_processed > 0:
-                    return {
-                        "total_processed": new_articles_processed,
-                        "successful": new_articles_processed,
-                        "failed": 0,
-                        "has_more_pending": False,
-                    }
-                return batch_stats
-        except Exception as exc:  # noqa: BLE001 - diagnostic untagged-count failure must not abort backfill
-            logger.warning("Could not count untagged articles before backfill", error=str(exc))
 
         articles_to_process, last_created_at, last_id = self._collect_backfill_articles(conn, last_created_at, last_id)
 
