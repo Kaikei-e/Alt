@@ -40,17 +40,6 @@ class PostgresGateway:
             rows = await conn.fetch(query, days, status)
             return [dict(row) for row in rows]
 
-    async def fetch_job_articles(self, job_id: UUID) -> list[dict[str, Any]]:
-        query = """
-            SELECT article_id, title, fulltext_html,
-                   published_at, source_url, lang_hint
-            FROM recap_job_articles
-            WHERE job_id = $1
-        """
-        async with self._pool.acquire() as conn:
-            rows = await conn.fetch(query, job_id)
-            return [dict(row) for row in rows]
-
     async def fetch_genre_evidence_articles(
         self, job_id: UUID, genre: str, limit: int = 5
     ) -> list[dict[str, Any]]:

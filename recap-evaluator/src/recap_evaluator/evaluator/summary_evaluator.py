@@ -128,10 +128,15 @@ def _pack_source_articles(
     max_chars: int = _MAX_SOURCE_CHARS,
 ) -> str:
     """Pack articles into max_chars with equal shares and unused-share redistribution."""
-    blocks = [
-        f"Title: {article.get('title') or ''}\n{_strip_html(article.get('fulltext_html') or '')}"
-        for article in articles[:_MAX_SOURCE_ARTICLES]
-    ]
+    blocks: list[str] = []
+    for article in articles:
+        title = (article.get("title") or "").strip()
+        body = _strip_html(article.get("fulltext_html") or "")
+        if not title and not body:
+            continue
+        blocks.append(f"Title: {title}\n{body}")
+        if len(blocks) == _MAX_SOURCE_ARTICLES:
+            break
     if not blocks:
         return ""
 
@@ -227,7 +232,8 @@ class SummaryEvaluator:
                     if genre
                     else []
                 )
-                if not articles:
+                source_text = _pack_source_articles(articles)
+                if not source_text:
                     unmeasured_output_count += 1
                     logger.warning(
                         "summary_output_missing_evidence",
@@ -236,7 +242,6 @@ class SummaryEvaluator:
                     )
                     continue
 
-                source_text = _pack_source_articles(articles)
                 all_eval_items.append((source_text, summary))
 
         if len(all_eval_items) > self._sample_size:
@@ -431,11 +436,11 @@ class SummaryEvaluator:
         bullets = body.get("bullets") or []
         texts: list[str] = []
         for bullet in bullets:
-            if isinstance(bullet, str):
+            if isinstance(bullet, str) and bullet.strip():
                 texts.append(bullet)
             elif isinstance(bullet, dict):
                 text = bullet.get("text")
-                if isinstance(text, str):
+                if isinstance(text, str) and text.strip():
                     texts.append(text)
         return texts
 
