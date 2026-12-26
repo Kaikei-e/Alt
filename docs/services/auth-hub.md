@@ -81,7 +81,7 @@ Ed25519 公開鍵 (`BACKEND_TOKEN_VERIFY_KEY_FILE`, Docker secret `backend_token
 
 ### /validate
 - `ory_kratos_session` cookie が存在する場合に 200 + identity headers
-- キャッシュ TTL = `CACHE_TTL` (デフォルト 5m)
+- キャッシュ TTL = `CACHE_TTL` (デフォルト 60s、上限 60s)
 - Kratos 呼び出し削減 (cache-through 戦略)
 - **現状**: 元々 nginx `auth_request` のターゲットとして実装・テストされたが、edge proxy が PlectoProxy に切り替わった際に `/auth-validate` route は意図的に移植されなかった (`plecto/manifest.toml` のコメント参照)。本番トラフィックはこのエンドポイントを経由しない。実際の認証強制は alt-frontend-sv が `/session` を直接呼んで得た JWT を alt-backend / alt-butterfly-facade が自前検証する形で行われている
 
@@ -123,7 +123,7 @@ Ed25519 公開鍵 (`BACKEND_TOKEN_VERIFY_KEY_FILE`, Docker secret `backend_token
 | `KRATOS_URL` | http://kratos:4433 | Kratos public URL |
 | `KRATOS_ADMIN_URL` | http://kratos-admin:4434 | Kratos admin URL |
 | `PORT` | 8888 | サービスポート |
-| `CACHE_TTL` | 5m | セッションキャッシュ TTL |
+| `CACHE_TTL` | 60s | セッションキャッシュ TTL (上限 60s) |
 | `CSRF_SECRET` | (required) | CSRF シークレット (最低 32 文字, `_FILE` サフィックス対応) |
 | `BACKEND_TOKEN_SIGNING_KEY_FILE` | (required) | JWT 署名用 Ed25519 PKCS#8 `PRIVATE KEY` PEM ファイルパス (Docker secret `backend_token_signing_key`、インライン環境変数形式なし) |
 | `INTERNAL_AUTH_SECRET` | (required) | `/internal` 共有ベアラ (最低 32 文字, `_FILE` サフィックス対応) |

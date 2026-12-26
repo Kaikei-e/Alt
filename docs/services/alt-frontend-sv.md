@@ -187,7 +187,7 @@ Located in `src/lib/connect/`:
 | `admin_monitor.ts` | AdminMonitorService client (system monitor, Prometheus-backed) |
 | `streamingAdapter.ts` | Streaming support utilities for Connect-RPC |
 
-The REST-to-Connect-RPC migration described in earlier revisions of this document is complete: the gradual-migration feature flag system (`src/lib/features/flags.ts`) has been removed from the codebase, and `PUBLIC_USE_CONNECT_FEEDS` / `PUBLIC_USE_CONNECT_ARTICLES` / `PUBLIC_USE_CONNECT_RSS` are no longer read anywhere. `PUBLIC_USE_CONNECT_STREAMING` is still declared in `compose/core.yaml` but is likewise not read by any current source file — treat it as vestigial rather than a live switch.
+The REST-to-Connect-RPC migration described in earlier revisions of this document is complete: the gradual-migration feature flag system (`src/lib/features/flags.ts`) has been removed from the codebase, and `PUBLIC_USE_CONNECT_FEEDS` / `PUBLIC_USE_CONNECT_ARTICLES` / `PUBLIC_USE_CONNECT_RSS` / `PUBLIC_USE_CONNECT_STREAMING` are no longer read anywhere or declared in `compose/`.
 
 ## Components Overview
 

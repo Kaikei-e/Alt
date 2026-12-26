@@ -44,7 +44,11 @@ type App struct {
 // It blocks until ctx is cancelled, then performs graceful shutdown.
 func Run(ctx context.Context) error {
 	// ── OpenTelemetry ──
-	otelCfg := appOtel.ConfigFromEnv()
+	otelCfg, err := appOtel.ConfigFromEnv()
+	if err != nil {
+		slog.Error("Failed to parse OpenTelemetry configuration", "error", err)
+		return fmt.Errorf("failed to parse OpenTelemetry configuration: %w", err)
+	}
 	otelShutdown, err := appOtel.InitProvider(ctx, otelCfg)
 	if err != nil {
 		slog.Error("Failed to initialize OpenTelemetry", "error", err)

@@ -5,7 +5,7 @@ of engine, session factory, semaphores, and cached pipelines. Module-level
 global variables in main-process source files are disallowed because they
 leak across TestClient instances and defeat lifespan-based ownership.
 
-Subprocess workers (gunicorn_conf.py, pipeline_worker.py, classification_worker)
+Subprocess workers (pipeline_worker.py, classification_worker)
 are explicitly excluded: they run in spawned child processes where module
 globals are the only place per-worker singletons can live.
 """
@@ -19,7 +19,6 @@ PACKAGE_ROOT = Path(__file__).resolve().parents[2] / "recap_subworker"
 
 # Files that intentionally host per-subprocess module state.
 EXCLUDED_FILES = {
-    PACKAGE_ROOT / "infra" / "gunicorn_conf.py",
     PACKAGE_ROOT / "services" / "pipeline_worker.py",
     PACKAGE_ROOT / "services" / "classification_worker.py",
 }

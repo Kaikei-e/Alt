@@ -157,7 +157,6 @@ services:
       - MEILISEARCH_HOST=http://meilisearch:7700
       - MEILISEARCH_API_KEY_FILE=/run/secrets/meili_master_key
       - MEILISEARCH_SEARCH_API_KEY_FILE=/run/secrets/meili_master_key
-      - MEILI_MASTER_KEY_FILE=/run/secrets/meili_master_key
       - CONSUMER_ENABLED=false
       - REDIS_STREAMS_URL=redis://stub-backend:6379
       - REDIS_AUTH=disabled

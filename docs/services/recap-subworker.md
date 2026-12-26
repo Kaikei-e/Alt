@@ -27,7 +27,7 @@ It runs as a **FastAPI** application on Uvicorn (single-process mode to avoid CU
 
 | Layer | Details |
 | --- | --- |
-| **HTTP Edge** | `uvicorn` in single-process mode (default) or `gunicorn` + `uvicorn.workers.UvicornWorker` (optional). Gunicorn is available with configurable workers (`GUNICORN_WORKERS`, default: `2*CPU+1`) and request recycling, but disabled by default to avoid CUDA fork issues. |
+| **HTTP Edge** | `uvicorn` in single-process mode, because forked workers break CUDA. |
 | **Orchestration** | `RunManager` handles async job submission (`/v1/runs`, `/v1/classify-runs`), idempotency checks (via `XXH3`), and background task scheduling. |
 | **Pipeline Execution** | `PipelineTaskRunner` spawns dedicated processes (via `ProcessPoolExecutor`) for CPU-intensive tasks. Supports `inprocess` or `processpool` modes with configurable `max_tasks_per_child` to prevent memory leaks. |
 | **ML Engine - Embeddings** | Multiple backends: `sentence-transformers` (BGE-M3/Distill), `onnx`, `hash`, `ollama-remote`. LRU caching for embeddings. |
@@ -224,7 +224,6 @@ Roughly half of these also accept a shorter alias without the `RECAP_SUBWORKER_`
 | `RECAP_SUBWORKER_MODEL_BACKEND` | `sentence-transformers` | Embedding backend: `sentence-transformers`, `onnx`, `hash`, `ollama-remote`. |
 | `RECAP_SUBWORKER_DEVICE` | `cpu` | Device for embedding inference (`cpu` or `cuda`). |
 | `RECAP_SUBWORKER_BATCH_SIZE` | `64` | Maximum sentences per embedding batch. |
-| `RECAP_SUBWORKER_GUNICORN_WORKERS` | `None` (`2*CPU+1`) | Override for gunicorn worker processes; defaults to `2*CPU+1` when unset. Only relevant if gunicorn is used instead of uvicorn. |
 
 ### Classification Settings
 

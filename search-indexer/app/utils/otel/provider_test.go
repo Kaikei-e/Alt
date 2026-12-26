@@ -75,7 +75,8 @@ func TestProvider_InitAndExport(t *testing.T) {
 	t.Setenv("RASK_INGEST_TOKEN", tokenContent)
 	t.Setenv("OTEL_TRACE_SAMPLE_RATIO", "1.0")
 
-	cfg := ConfigFromEnv()
+	cfg, err := ConfigFromEnv()
+	require.NoError(t, err)
 	cfg.Enabled = true
 	cfg.OTLPEndpoint = ts.URL
 	cfg.IngestToken = tokenContent
@@ -183,7 +184,8 @@ func TestProvider_RedirectFail(t *testing.T) {
 	defer ts.Close()
 
 	t.Setenv("OTEL_TRACE_SAMPLE_RATIO", "1.0")
-	cfg := ConfigFromEnv()
+	cfg, err := ConfigFromEnv()
+	require.NoError(t, err)
 	cfg.Enabled = true
 	cfg.OTLPEndpoint = ts.URL
 	cfg.IngestToken = "valid-token-123="
@@ -221,14 +223,44 @@ func TestProvider_RedirectFail(t *testing.T) {
 }
 
 func TestProvider_InvalidToken(t *testing.T) {
-	cfg := ConfigFromEnv()
+	cfg, err := ConfigFromEnv()
+	require.NoError(t, err)
 	cfg.Enabled = true
 	cfg.OTLPEndpoint = "http://localhost:4318"
 	cfg.IngestToken = "invalid token!@#" // invalid format
 
 	ctx := context.Background()
-	_, err := InitProvider(ctx, cfg)
+	_, err = InitProvider(ctx, cfg)
 	if err == nil {
 		t.Fatalf("Expected InitProvider to fail with invalid token")
+	}
+}
+
+func TestConfigFromEnv_OTelEnabled(t *testing.T) {
+	cases := []struct {
+		name    string
+		value   string
+		want    bool
+		wantErr bool
+	}{
+		{name: "empty defaults true", value: "", want: true},
+		{name: "true", value: "true", want: true},
+		{name: "True", value: "True", want: true},
+		{name: "1", value: "1", want: true},
+		{name: "false", value: "false", want: false},
+		{name: "0", value: "0", want: false},
+		{name: "invalid", value: "yes please", wantErr: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("OTEL_ENABLED", tc.value)
+			cfg, err := ConfigFromEnv()
+			if tc.wantErr {
+				require.Error(t, err, "expected error for OTEL_ENABLED=%q", tc.value)
+				return
+			}
+			require.NoError(t, err, "unexpected error for OTEL_ENABLED=%q", tc.value)
+			require.Equal(t, tc.want, cfg.Enabled)
+		})
 	}
 }

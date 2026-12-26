@@ -66,8 +66,11 @@ type Config struct {
 }
 
 // ConfigFromEnv creates Config from environment variables
-func ConfigFromEnv() Config {
-	enabled := getEnv("OTEL_ENABLED", "true") == "true"
+func ConfigFromEnv() (Config, error) {
+	enabled, err := strconv.ParseBool(strings.TrimSpace(getEnv("OTEL_ENABLED", "true")))
+	if err != nil {
+		return Config{}, fmt.Errorf("invalid OTEL_ENABLED value %q: %w", os.Getenv("OTEL_ENABLED"), err)
+	}
 	sampleRatio := 0.1 // default: 10% sampling in production
 	if v := os.Getenv("OTEL_TRACE_SAMPLE_RATIO"); v != "" {
 		if f, err := strconv.ParseFloat(v, 64); err == nil && f >= 0 && f <= 1 {
@@ -81,7 +84,7 @@ func ConfigFromEnv() Config {
 		OTLPEndpoint:   getEnv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4318"),
 		Enabled:        enabled,
 		SampleRatio:    sampleRatio,
-	}
+	}, nil
 }
 
 // ShutdownFunc is a function to shutdown providers
