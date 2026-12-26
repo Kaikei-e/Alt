@@ -241,15 +241,17 @@ class TestRunEvaluationGenreErrors:
             return httpx.Response(
                 200,
                 json={
-                    "macro_precision": 0.2,
-                    "macro_recall": 0.2,
-                    "macro_f1": 0.2,
-                    "micro_precision": 0.2,
-                    "micro_recall": 0.2,
-                    "micro_f1": 0.2,
-                    "weighted_f1": 0.2,
-                    "total_items": 10,
-                    "per_genre_metrics": [],
+                    "run": {
+                        "macro_precision": 0.2,
+                        "macro_recall": 0.2,
+                        "macro_f1": 0.2,
+                        "micro_precision": 0.2,
+                        "micro_recall": 0.2,
+                        "micro_f1": 0.2,
+                        "weighted_f1": 0.2,
+                        "total_items": 10,
+                    },
+                    "metrics": [],
                 },
             )
 
