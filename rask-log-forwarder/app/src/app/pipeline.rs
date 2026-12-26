@@ -775,6 +775,59 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_quiet_moment_after_a_failed_batch_does_not_count_it_as_delivered() {
+        let aggregator = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(503))
+            .mount(&aggregator)
+            .await;
+        let client_config = ClientConfig {
+            endpoint: aggregator.uri(),
+            ingest_token: "test-token-valid".to_string(),
+            ..Default::default()
+        };
+        let reliability_manager = ReliabilityManager::new(
+            RetryConfig {
+                max_attempts: 1,
+                base_delay: Duration::from_millis(1),
+                max_delay: Duration::from_millis(1),
+                strategy: RetryStrategy::FixedDelay,
+                jitter: false,
+            },
+            DiskConfig {
+                enabled: false,
+                ..Default::default()
+            },
+            MetricsConfig::default(),
+            HealthConfig::default(),
+            LogSender::new(client_config).unwrap(),
+        )
+        .await
+        .unwrap();
+        let started = Utc::now();
+        let mut pending = Pending::after(started);
+        let (log_tx, mut log_rx) = mpsc::channel(1);
+        let line = LogEntry {
+            timestamp: Some(started + chrono::TimeDelta::seconds(1)),
+            ..collected("refused")
+        };
+        log_tx.send(line).await.unwrap();
+        let stop = StopSignal::default();
+        let stop_later = async {
+            while aggregator.received_requests().await.unwrap().is_empty() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            stop.requested.cancel();
+        };
+
+        let forwarder = forwarder(Arc::new(reliability_manager), 10);
+        tokio::join!(forwarder.run(&mut log_rx, &mut pending, &stop), stop_later);
+
+        assert_eq!(pending.delivered_through, started);
+    }
+
+    #[tokio::test]
     async fn enrich_log_entry_redacts_credentials_in_parsed_entries() {
         let parser = UniversalParser::new();
         let collected = crate::collector::LogEntry {
