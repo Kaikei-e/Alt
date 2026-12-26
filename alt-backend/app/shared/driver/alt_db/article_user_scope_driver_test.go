@@ -38,7 +38,7 @@ func TestSaveArticleForUser_UpsertsAndEnqueuesInOneTransaction(t *testing.T) {
 		WillReturnError(pgx.ErrNoRows)
 	mock.ExpectBegin()
 	mock.ExpectQuery(regexp.QuoteMeta(upsertArticleQuery)).
-		WithArgs("Title", content, "https://example.com/a", userID, nil).
+		WithArgs("Title", content, "https://example.com/a", userID, nil, "en").
 		WillReturnRows(pgxmock.NewRows([]string{"id", "created"}).AddRow(articleID, true))
 	mock.ExpectExec(regexp.QuoteMeta(insertOutboxQuery)).
 		WithArgs("ARTICLE_UPSERT", pgxmock.AnyArg()).
@@ -93,7 +93,7 @@ func TestSaveArticle_DelegatesToForUser(t *testing.T) {
 		WillReturnError(pgx.ErrNoRows)
 	mock.ExpectBegin()
 	mock.ExpectQuery(regexp.QuoteMeta(upsertArticleQuery)).
-		WithArgs("Title", content, "https://example.com/a", userID, nil).
+		WithArgs("Title", content, "https://example.com/a", userID, nil, "en").
 		WillReturnRows(pgxmock.NewRows([]string{"id", "created"}).AddRow(articleID, false))
 	mock.ExpectExec(regexp.QuoteMeta(insertOutboxQuery)).
 		WithArgs("ARTICLE_UPSERT", pgxmock.AnyArg()).

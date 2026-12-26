@@ -15,13 +15,14 @@ import (
 )
 
 const upsertArticleQuery = `
-	INSERT INTO articles (title, content, url, user_id, feed_id)
-	VALUES ($1, $2, $3, $4, $5)
+	INSERT INTO articles (title, content, url, user_id, feed_id, language)
+	VALUES ($1, $2, $3, $4, $5, $6)
 	ON CONFLICT (url, user_id) DO UPDATE
 	SET title = EXCLUDED.title,
 		content = EXCLUDED.content,
 		user_id = EXCLUDED.user_id,
-		feed_id = COALESCE(EXCLUDED.feed_id, articles.feed_id)
+		feed_id = COALESCE(EXCLUDED.feed_id, articles.feed_id),
+		language = COALESCE(NULLIF(EXCLUDED.language, 'und'), articles.language)
 	RETURNING id, (xmax = 0) AS created
 `
 

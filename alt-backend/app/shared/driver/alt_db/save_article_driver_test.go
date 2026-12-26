@@ -42,7 +42,7 @@ func TestAltDBRepository_SaveArticle_Success(t *testing.T) {
 	mock.ExpectBegin()
 
 	mock.ExpectQuery(regexp.QuoteMeta(upsertArticleQuery)).
-		WithArgs("Example Title", "<p>content</p>", "https://example.com/article", userID, nil).
+		WithArgs("Example Title", "<p>content</p>", "https://example.com/article", userID, nil, "en").
 		WillReturnError(errors.New("db failed"))
 
 	mock.ExpectRollback()
@@ -77,7 +77,7 @@ func TestAltDBRepository_SaveArticle_UpsertAndOutbox(t *testing.T) {
 		WillReturnError(pgx.ErrNoRows)
 	mock.ExpectBegin()
 	mock.ExpectQuery(regexp.QuoteMeta(upsertArticleQuery)).
-		WithArgs("Example Title", strings.Repeat("x", 120), "https://example.com/article", userID, nil).
+		WithArgs("Example Title", strings.Repeat("x", 120), "https://example.com/article", userID, nil, "en").
 		WillReturnRows(pgxmock.NewRows([]string{"id", "created"}).AddRow(uuid.New(), true))
 	mock.ExpectExec(`INSERT INTO outbox_events`).
 		WithArgs(pgxmock.AnyArg(), pgxmock.AnyArg()).
