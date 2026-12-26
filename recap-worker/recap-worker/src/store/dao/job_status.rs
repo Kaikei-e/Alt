@@ -105,7 +105,7 @@ impl JobStatusDao {
         let row = sqlx::query(
             r"
             SELECT
-                COUNT(*) FILTER (WHERE status = 'completed')::float / NULLIF(COUNT(*), 0)::float as success_rate,
+                COUNT(*) FILTER (WHERE status = ANY($1))::float / NULLIF(COUNT(*) FILTER (WHERE status = ANY($2)), 0)::float as success_rate,
                 AVG(EXTRACT(EPOCH FROM (updated_at - kicked_at)))::bigint as avg_duration,
                 COUNT(*) as total_jobs,
                 COUNT(*) FILTER (WHERE status = 'running') as running_jobs,
@@ -114,6 +114,8 @@ impl JobStatusDao {
             WHERE kicked_at > NOW() - INTERVAL '24 hours'
             ",
         )
+        .bind(&JobStatus::SUCCESS_STATUSES[..])
+        .bind(&JobStatus::TERMINAL_STATUSES[..])
         .fetch_one(pool)
         .await
         .map_err(|e| RecapError::Db(format!("failed to fetch job stats: {e}")))?;
@@ -384,5 +386,29 @@ mod tests {
                 && fn_body.contains("JobStatus::TERMINAL_STATUSES"),
             "get_job_stats must source status lists from JobStatus"
         );
+    }
+
+    #[test]
+    fn test_job_status_success_and_terminal_lists() {
+        assert_eq!(
+            JobStatus::SUCCESS_STATUSES,
+            ["completed", "morning_completed"]
+        );
+        assert_eq!(
+            JobStatus::TERMINAL_STATUSES,
+            ["completed", "failed", "morning_completed"]
+        );
+
+        assert!(JobStatus::Completed.is_success());
+        assert!(JobStatus::MorningCompleted.is_success());
+        assert!(!JobStatus::Failed.is_success());
+        assert!(!JobStatus::Running.is_success());
+        assert!(!JobStatus::Pending.is_success());
+
+        assert!(JobStatus::Completed.is_terminal());
+        assert!(JobStatus::MorningCompleted.is_terminal());
+        assert!(JobStatus::Failed.is_terminal());
+        assert!(!JobStatus::Running.is_terminal());
+        assert!(!JobStatus::Pending.is_terminal());
     }
 }

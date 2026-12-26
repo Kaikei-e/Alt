@@ -31,7 +31,7 @@
         "type": "grafana-clickhouse-datasource",
         "uid": "DS_CLICKHOUSE"
       },
-      "description": "Target: 99.9% availability over 30 days",
+      "description": "Target: 99.9% availability over 24 hours (http_logs has a 1-day TTL in ClickHouse, so this panel cannot cover 30 days)",
       "fieldConfig": {
         "defaults": {
           "color": { "mode": "thresholds" },
@@ -67,11 +67,11 @@
           "editorType": "sql",
           "format": 1,
           "queryType": "table",
-          "rawSql": "SELECT countIf(status_code < 500) / count() as availability FROM http_logs WHERE timestamp >= now() - INTERVAL 30 DAY",
+          "rawSql": "SELECT countIf(status_code < 500) / count() as availability FROM http_logs WHERE timestamp >= now() - INTERVAL 24 HOUR",
           "refId": "A"
         }
       ],
-      "title": "Availability SLO (30d)",
+      "title": "Availability SLO (24h)",
       "type": "gauge"
     },
     {
@@ -79,7 +79,7 @@
         "type": "grafana-clickhouse-datasource",
         "uid": "DS_CLICKHOUSE"
       },
-      "description": "Target: p95 latency < 500ms",
+      "description": "Target: p95 latency < 500ms over 24 hours (otel_traces has a 1-day TTL in ClickHouse, so this panel cannot cover 30 days)",
       "fieldConfig": {
         "defaults": {
           "color": { "mode": "thresholds" },
@@ -115,11 +115,11 @@
           "editorType": "sql",
           "format": 1,
           "queryType": "table",
-          "rawSql": "SELECT quantile(0.95)(Duration / 1000000) as p95_ms FROM otel_traces WHERE Timestamp >= now() - INTERVAL 30 DAY",
+          "rawSql": "SELECT quantile(0.95)(Duration / 1000000) as p95_ms FROM otel_traces WHERE Timestamp >= now() - INTERVAL 24 HOUR",
           "refId": "A"
         }
       ],
-      "title": "Latency SLO p95 (30d)",
+      "title": "Latency SLO p95 (24h)",
       "type": "gauge"
     },
     {
@@ -127,7 +127,7 @@
         "type": "grafana-clickhouse-datasource",
         "uid": "DS_CLICKHOUSE"
       },
-      "description": "Error budget = 100% - (SLO target). For 99.9% SLO, budget is 0.1%.\nRemaining = budget - consumed errors",
+      "description": "Error budget = 100% - (SLO target). For 99.9% SLO, budget is 0.1%.\nRemaining = budget - consumed errors over 24 hours (http_logs has a 1-day TTL in ClickHouse)",
       "fieldConfig": {
         "defaults": {
           "color": { "mode": "thresholds" },
@@ -163,11 +163,11 @@
           "editorType": "sql",
           "format": 1,
           "queryType": "table",
-          "rawSql": "SELECT greatest(0, (0.001 - (countIf(status_code >= 500) / count())) / 0.001 * 100) as error_budget_remaining FROM http_logs WHERE timestamp >= now() - INTERVAL 30 DAY",
+          "rawSql": "SELECT greatest(0, (0.001 - (countIf(status_code >= 500) / count())) / 0.001 * 100) as error_budget_remaining FROM http_logs WHERE timestamp >= now() - INTERVAL 24 HOUR",
           "refId": "A"
         }
       ],
-      "title": "Error Budget Remaining (%)",
+      "title": "Error Budget Remaining (%, 24h)",
       "type": "gauge"
     },
     {
@@ -228,7 +228,7 @@
         "type": "grafana-clickhouse-datasource",
         "uid": "DS_CLICKHOUSE"
       },
-      "description": "Shows cumulative error budget consumption over the 30-day window.\nStarts at 100% and decreases as errors occur.",
+      "description": "Shows hourly error budget remaining over the 24-hour window (http_logs has a 1-day TTL in ClickHouse).\nStarts at 100% and decreases as errors occur.",
       "fieldConfig": {
         "defaults": {
           "color": { "mode": "palette-classic" },
@@ -276,11 +276,11 @@
           "editorType": "sql",
           "format": 1,
           "queryType": "timeseries",
-          "rawSql": "SELECT toStartOfHour(timestamp) as time, greatest(0, (0.001 - (countIf(status_code >= 500) / count())) / 0.001 * 100) as error_budget_remaining FROM http_logs WHERE timestamp >= now() - INTERVAL 30 DAY GROUP BY time ORDER BY time",
+          "rawSql": "SELECT toStartOfHour(timestamp) as time, greatest(0, (0.001 - (countIf(status_code >= 500) / count())) / 0.001 * 100) as error_budget_remaining FROM http_logs WHERE timestamp >= now() - INTERVAL 24 HOUR GROUP BY time ORDER BY time",
           "refId": "A"
         }
       ],
-      "title": "Error Budget Consumption (30d)",
+      "title": "Error Budget Consumption (24h)",
       "type": "timeseries"
     },
     {
@@ -288,7 +288,7 @@
         "type": "grafana-clickhouse-datasource",
         "uid": "DS_CLICKHOUSE"
       },
-      "description": "Green: >50% budget remaining\nYellow: 25-50% budget remaining\nRed: <25% budget remaining",
+      "description": "Green: >50% budget remaining\nYellow: 25-50% budget remaining\nRed: <25% budget remaining\nWindow: 24 hours (http_logs has a 1-day TTL in ClickHouse)",
       "fieldConfig": {
         "defaults": {
           "color": { "mode": "thresholds" },
@@ -325,11 +325,11 @@
           "editorType": "sql",
           "format": 1,
           "queryType": "table",
-          "rawSql": "SELECT greatest(0, (0.001 - (countIf(status_code >= 500) / count())) / 0.001 * 100) as 'Error Budget Status' FROM http_logs WHERE timestamp >= now() - INTERVAL 30 DAY",
+          "rawSql": "SELECT greatest(0, (0.001 - (countIf(status_code >= 500) / count())) / 0.001 * 100) as 'Error Budget Status' FROM http_logs WHERE timestamp >= now() - INTERVAL 24 HOUR",
           "refId": "A"
         }
       ],
-      "title": "Current Status",
+      "title": "Current Status (24h)",
       "type": "stat"
     },
     {

@@ -17,7 +17,6 @@ from __future__ import annotations
 import json
 import pathlib
 import sys
-import unittest
 
 import yaml
 
@@ -39,78 +38,88 @@ UNEMITTED_METRICS = (
 )
 
 
-class SloDashboardWindowTests(unittest.TestCase):
-    def setUp(self) -> None:
-        self.dashboard = json.loads(SLO_DASHBOARD.read_text(encoding="utf-8"))
-        self.panels_by_id = {p["id"]: p for p in self.dashboard["panels"] if "id" in p}
-
-    def test_no_panel_claims_30d_in_title_or_sql(self) -> None:
-        for panel in self.dashboard["panels"]:
-            title = panel.get("title", "")
-            self.assertNotIn("30d", title.lower(), f"panel {panel.get('id')} title claims 30d")
-            self.assertNotIn("30 day", title.lower(), f"panel {panel.get('id')} title claims 30 day")
-            for target in panel.get("targets") or []:
-                sql = target.get("rawSql", "")
-                self.assertNotIn(
-                    "INTERVAL 30 DAY",
-                    sql.upper(),
-                    f"panel {panel.get('id')} queries INTERVAL 30 DAY over 1-day TTL tables",
-                )
-
-    def test_windowed_panels_use_24h_matching_clickhouse_ttl(self) -> None:
-        for panel_id in sorted(WINDOWED_PANEL_IDS):
-            panel = self.panels_by_id[panel_id]
-            title = panel.get("title", "")
-            self.assertIn("24h", title, f"panel {panel_id} title should show 24h window")
-            sqls = [t.get("rawSql", "") for t in panel.get("targets") or []]
-            self.assertTrue(
-                any("INTERVAL 24 HOUR" in s.upper() for s in sqls),
-                f"panel {panel_id} query should use INTERVAL 24 HOUR",
-            )
-            desc = panel.get("description", "").lower()
-            self.assertTrue(
-                "1-day ttl" in desc or "1 day ttl" in desc,
-                f"panel {panel_id} description should note 1-day ClickHouse TTL",
+def _check_no_panel_claims_30d() -> None:
+    dashboard = json.loads(SLO_DASHBOARD.read_text(encoding="utf-8"))
+    for panel in dashboard["panels"]:
+        title = panel.get("title", "")
+        assert "30d" not in title.lower(), f"panel {panel.get('id')} title claims 30d"
+        assert "30 day" not in title.lower(), f"panel {panel.get('id')} title claims 30 day"
+        for target in panel.get("targets") or []:
+            sql = target.get("rawSql", "")
+            assert "INTERVAL 30 DAY" not in sql.upper(), (
+                f"panel {panel.get('id')} queries INTERVAL 30 DAY over 1-day TTL tables"
             )
 
-    def test_clickhouse_retention_is_not_raised(self) -> None:
-        text = CH_TTL_MIGRATION.read_text(encoding="utf-8")
-        self.assertIn("ALTER TABLE http_logs MODIFY TTL timestamp + INTERVAL 1 DAY DELETE;", text)
-        self.assertIn("ALTER TABLE otel_traces MODIFY TTL Timestamp + INTERVAL 1 DAY DELETE;", text)
 
-
-class RecapGenreAlertRulesTests(unittest.TestCase):
-    def test_alert_files_are_valid_and_free_of_dead_recap_tag_rules(self) -> None:
-        for path in RECAP_ALERT_FILES:
-            doc = yaml.safe_load(path.read_text(encoding="utf-8"))
-            self.assertIsInstance(doc, dict, f"{path} must be a YAML mapping")
-            self.assertEqual(doc.get("apiVersion"), 1, f"{path} must keep apiVersion: 1")
-            groups = doc.get("groups")
-            self.assertIsInstance(groups, list, f"{path} groups must be a list")
-            for group in groups:
-                for rule in group.get("rules") or []:
-                    uid = rule.get("uid", "")
-                    self.assertNotIn(uid, DEAD_RULE_UIDS, f"{path} still defines dead rule {uid}")
-                    for item in rule.get("data") or []:
-                        expr = str((item.get("model") or {}).get("expr", ""))
-                        for metric in UNEMITTED_METRICS:
-                            self.assertNotIn(
-                                metric,
-                                expr,
-                                f"{path} rule {uid} still queries unemitted metric {metric}",
-                            )
-
-    def test_prometheus_does_not_scrape_grafana(self) -> None:
-        prom = yaml.safe_load(PROMETHEUS_CONFIG.read_text(encoding="utf-8"))
-        jobs = [j.get("job_name", "") for j in prom.get("scrape_configs") or []]
-        self.assertNotIn(
-            "grafana",
-            jobs,
-            "grafana scrape job exists now; consider adding a failed-notification alert",
+def _check_windowed_panels_use_24h() -> None:
+    dashboard = json.loads(SLO_DASHBOARD.read_text(encoding="utf-8"))
+    panels_by_id = {p["id"]: p for p in dashboard["panels"] if "id" in p}
+    for panel_id in sorted(WINDOWED_PANEL_IDS):
+        panel = panels_by_id[panel_id]
+        title = panel.get("title", "")
+        assert "24h" in title, f"panel {panel_id} title should show 24h window"
+        sqls = [t.get("rawSql", "") for t in panel.get("targets") or []]
+        assert any("INTERVAL 24 HOUR" in s.upper() for s in sqls), (
+            f"panel {panel_id} query should use INTERVAL 24 HOUR"
+        )
+        desc = panel.get("description", "").lower()
+        assert "1-day ttl" in desc or "1 day ttl" in desc, (
+            f"panel {panel_id} description should note 1-day ClickHouse TTL"
         )
 
 
+def _check_clickhouse_retention_unchanged() -> None:
+    text = CH_TTL_MIGRATION.read_text(encoding="utf-8")
+    assert "ALTER TABLE http_logs MODIFY TTL timestamp + INTERVAL 1 DAY DELETE;" in text
+    assert "ALTER TABLE otel_traces MODIFY TTL Timestamp + INTERVAL 1 DAY DELETE;" in text
+
+
+def _check_recap_genre_alert_rules() -> None:
+    for path in RECAP_ALERT_FILES:
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        assert isinstance(doc, dict), f"{path} must be a YAML mapping"
+        assert doc.get("apiVersion") == 1, f"{path} must keep apiVersion: 1"
+        groups = doc.get("groups")
+        assert isinstance(groups, list), f"{path} groups must be a list"
+        for group in groups:
+            for rule in group.get("rules") or []:
+                uid = rule.get("uid", "")
+                assert uid not in DEAD_RULE_UIDS, f"{path} still defines dead rule {uid}"
+                for item in rule.get("data") or []:
+                    expr = str((item.get("model") or {}).get("expr", ""))
+                    for metric in UNEMITTED_METRICS:
+                        assert metric not in expr, (
+                            f"{path} rule {uid} still queries unemitted metric {metric}"
+                        )
+
+
+def _check_prometheus_does_not_scrape_grafana() -> None:
+    prom = yaml.safe_load(PROMETHEUS_CONFIG.read_text(encoding="utf-8"))
+    jobs = [j.get("job_name", "") for j in prom.get("scrape_configs") or []]
+    assert "grafana" not in jobs, (
+        "grafana scrape job exists now; consider adding a failed-notification alert"
+    )
+
+
+def main() -> int:
+    checks = (
+        ("no panel claims 30d in title or SQL", _check_no_panel_claims_30d),
+        ("windowed panels use 24h matching ClickHouse TTL", _check_windowed_panels_use_24h),
+        ("ClickHouse retention is not raised", _check_clickhouse_retention_unchanged),
+        ("recap-genre alert files free of dead recap-tag rules", _check_recap_genre_alert_rules),
+        ("Prometheus does not scrape Grafana", _check_prometheus_does_not_scrape_grafana),
+    )
+    failed = 0
+    for name, fn in checks:
+        try:
+            fn()
+            sys.stdout.write(f"  PASS  {name}\n")
+        except AssertionError as exc:
+            sys.stdout.write(f"  FAIL  {name}: {exc}\n")
+            failed += 1
+    sys.stdout.write(f"{len(checks) - failed} passed, {failed} failed\n")
+    return 1 if failed else 0
+
+
 if __name__ == "__main__":
-    suite = unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])
-    result = unittest.TextTestRunner(verbosity=2).run(suite)
-    sys.exit(0 if result.wasSuccessful() else 1)
+    sys.exit(main())
