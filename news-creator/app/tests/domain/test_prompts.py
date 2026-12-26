@@ -12,7 +12,6 @@ from news_creator.domain.prompt_boundary import (
 from news_creator.domain.prompts import (
     CHUNK_SUMMARY_PROMPT_TEMPLATE,
     RECAP_CLUSTER_SUMMARY_PROMPT,
-    SHORT_ARTICLE_MAX_CHARS,
     SHORT_SUMMARY_PROMPT_TEMPLATE,
     SUMMARY_PROMPT_TEMPLATE,
     PromptTemplate,
@@ -381,7 +380,7 @@ def test_short_summary_prompt_drops_forged_turn_boundaries(
     assert f"<{DEFAULT_DELIMITER_TAG}>" in formatted
 
 
-@pytest.mark.parametrize("article_len", [100, 150, 199, 500, 999])
+@pytest.mark.parametrize("article_len", [100, 150, 299, 300, 699])
 def test_format_summary_prompt_bounds_length_for_short_article(
     article_len: int,
 ) -> None:
@@ -406,7 +405,22 @@ def test_format_summary_prompt_strips_whitespace_when_measuring_short_article() 
     assert "at most 150 characters" in formatted
 
 
-@pytest.mark.parametrize("article_len", [SHORT_ARTICLE_MAX_CHARS, 2927])
+@pytest.mark.parametrize(
+    ("article_len", "sentences"),
+    [(100, "1-2"), (299, "1-2"), (300, "2-4"), (699, "2-4")],
+)
+def test_format_summary_prompt_allows_more_sentences_for_longer_short_article(
+    article_len: int, sentences: str
+) -> None:
+    """An article of several sentences keeps more than its lead."""
+    formatted = format_summary_prompt(
+        content="a" * article_len, current_date="2026-12-26"
+    )
+
+    assert f"Write {sentences} short sentences." in formatted
+
+
+@pytest.mark.parametrize("article_len", [700, 999, 2927])
 def test_format_summary_prompt_is_byte_identical_for_normal_article(
     article_len: int,
 ) -> None:
