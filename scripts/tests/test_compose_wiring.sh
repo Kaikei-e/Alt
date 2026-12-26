@@ -25,6 +25,7 @@
 #     compose ignores `configs[].mode` for file sources
 #   - the two Redis instances, the inference proxies and otel-relay drop every
 #     capability and set no-new-privileges
+#   - services come back after a restart: no pinned address, Kratos admin alias, pooler retries
 #
 # Usage (from anywhere): bash scripts/tests/test_compose_wiring.sh
 #   COMPOSE_ENV_FILE   env file passed to --env-file (default: <repo>/.env.template)
@@ -289,6 +290,7 @@ if [ "$RENDERED" -eq 1 ]; then
 import json
 import os
 import sys
+from ipaddress import ip_address, ip_network
 from urllib.parse import urlsplit
 
 with open(os.environ["RENDERED_JSON"]) as f:
@@ -395,6 +397,35 @@ for name in ("redis-streams", "redis-cache", "embedding-proxy", "generation-prox
           f"{name} drops every capability and adds none back")
     check("no-new-privileges:true" in (svc.get("security_opt") or []),
           f"{name} sets no-new-privileges:true")
+
+# ── 3f. No fixed address where Docker hands out addresses ────────────────────
+def handed_out(network, address):
+    """Whether another container that starts first can take this address, which keeps its owner down."""
+    pools = (network.get("ipam") or {}).get("config") or []
+    ranges = [p.get("ip_range") or p.get("subnet") for p in pools]
+    return not any(ranges) or any(ip_address(address) in ip_network(r) for r in ranges if r)
+
+WITH_RANGE = {"ipam": {"config": [{"subnet": "10.0.0.0/24", "ip_range": "10.0.0.128/25"}]}}
+check(handed_out(WITH_RANGE, "10.0.0.130") and not handed_out(WITH_RANGE, "10.0.0.2"),
+      "self-check: a fixed address is accepted only outside the network's ip_range")
+pinned = [f"{name} {address} on {net}"
+          for name, svc in sorted(services.items())
+          for net, attachment in (svc.get("networks") or {}).items()
+          for address in [(attachment or {}).get(k) for k in ("ipv4_address", "ipv6_address")]
+          if address and handed_out(cfg["networks"][net], address)]
+check(not pinned, f"no service pins an address that Docker hands out (got {pinned})")
+
+# ── 3g. The Kratos admin listener stays on its own network ───────────────────
+admin_host = env("kratos").get("SERVE_ADMIN_HOST")
+aliases = {net: (attachment or {}).get("aliases") or [] for net, attachment in services["kratos"]["networks"].items()}
+check([net for net, names in aliases.items() if admin_host in names] == ["kratos-admin"],
+      f"kratos SERVE_ADMIN_HOST is an alias that exists on the kratos-admin network only (got {admin_host})")
+
+# ── 3h. The poolers notice within a second that a database is back ───────────
+for name in ("pgbouncer", "pgbouncer-kratos"):
+    for variable in ("SERVER_LOGIN_RETRY", "DNS_NXDOMAIN_TTL", "DNS_MAX_TTL"):
+        got = env(name).get(variable)
+        check(got == "1", f"{name} {variable}=1, the default is 15 s (got {got})")
 
 print(f"\n  Results: {PASS} passed, {FAIL} failed")
 sys.exit(1 if FAIL else 0)
