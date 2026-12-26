@@ -22,22 +22,27 @@ go run main.go
 ## Event Types
 
 mq-hub does not interpret `EventType` — it is an opaque, caller-chosen string on a generic
-`Publish(stream, event)`. `domain/event.go` still declares `TagsGenerated` as a constant, but no
-producer in the repo publishes it today; treat it as dead vocabulary, not a live event. What
-actually flows, by stream:
+`Publish(stream, event)`. Canonical stream keys are defined in `domain/stream.go` (4 keys:
+`alt:events:articles`, `alt:events:tags`, `alt:events:articles:dlq`, `alt:events:tags:dlq`).
+`alt:events:summaries` and `alt:events:index` were removed (ADR-001087) and are rejected with
+`ErrInvalidStreamKey`. `domain/event.go` still declares `TagsGenerated`, `ArticleSummarized`, and
+`IndexArticle` as unused constants; treat them as dead vocabulary, not live events
+(`driver/contract/provider_test.go` keeps an `IndexArticle` handler only for `DeployedOrReleased`
+Pact compatibility). What actually flows, by stream:
 
 | Event | Producer | Stream | Consumers |
 |-------|----------|--------|-----------|
-| ArticleCreated / ArticleUpdated | alt-data-hub (`cmd/datahub`, `DataHubService.CreateArticle`, ADR-000954) | `alt:events:articles` | pre-processor, search-indexer, tag-generator (own consumer groups; tag-generator's here is `tag-generator-group`, separate from `tag-generator-tags-group` below) |
-| SummarizeRequested | alt-backend — client method exists (`shared/driver/mqhub_connect/client.go`) but no caller publishes it | `alt:events:articles` | pre-processor has a handler, but nothing triggers it today |
-| ArticleSummarized | pre-processor — client method exists but has no caller and no DI wiring either | `alt:events:summaries` | none — no consumer anywhere in the repo reads this stream |
-| IndexArticle | alt-backend — client method exists but no caller publishes it | `alt:events:index` | search-indexer has an `IndexArticle` case in `consumer/event_handler.go`, but its default consumer only subscribes to `alt:events:articles`, so the case goes unused |
-| TagGenerationRequested / TagGenerationCompleted | mq-hub / tag-generator | `alt:events:tags` / `alt:replies:tags:<correlation_id>` | synchronous request-reply for `GenerateTagsForArticle`, consumed by tag-generator's dedicated `tag-generator-tags-group`; timeout defaults to 60s (`DefaultTagGenerationTimeoutMs`), caller-supplied values clamp at 120s |
+| ArticleCreated / ArticleUpdated | alt-data-hub (`cmd/datahub`): `DataHubService.CreateArticle` (ADR-000954), and `DataHubService.ArchiveArticle` once `fix/article-events-flow` lands (`ArticleCreated` on insert, `ArticleUpdated` on upsert) | `alt:events:articles` | `search-indexer` (`search-indexer-group`) handles both `ArticleCreated` and `ArticleUpdated`; `pre-processor` (`pre-processor-group`) and `tag-generator` (`tag-generator-group`, separate from `tag-generator-tags-group`) handle `ArticleCreated` only |
+| SummarizeRequested | alt-backend — client method exists (`shared/driver/mqhub_connect/client.go`) but no caller publishes it | `alt:events:articles` | `pre-processor` (`pre-processor-group`) has a handler, but nothing triggers it today |
+| TagGenerationRequested / TagGenerationCompleted | mq-hub / tag-generator | `alt:events:tags` / `alt:replies:tags:<correlation_id>` | synchronous request-reply for `GenerateTagsForArticle`, consumed by tag-generator's dedicated `tag-generator-tags-group`; timeout defaults to 60s (`DefaultTagGenerationTimeoutMs`), caller-supplied values clamp at 120s (`MaxTagGenerationTimeoutMs`) |
+| (DLQ entries) | `pre-processor`, `search-indexer`, `tag-generator` (`XADD` directly on `MaxDeliveries` exceeded; not published by mq-hub) | `alt:events:articles:dlq` | none — tracked in `AllStreamKeys()` / `DLQStreamKeys()` for periodic `XTRIM` and `mqhub_dlq_stream_length` |
+| (DLQ entries) | `tag-generator` (`tag-generator-tags-group`, `XADD` directly on `MaxDeliveries` exceeded; not published by mq-hub) | `alt:events:tags:dlq` | none — tracked in `AllStreamKeys()` / `DLQStreamKeys()` for periodic `XTRIM` and `mqhub_dlq_stream_length` |
 
-`alt:events:articles`'s payload is thin only from the consumer side (ADR-000953 stage 3) — mq-hub's
-provider-side Pact fixtures must not reintroduce `content`/`tags` fields. The producer
-(alt-data-hub) has not completed stage 4: it still embeds `content`/`tags` on the wire today, so
-the stream's per-entry byte size has not actually shrunk — treat that as an open gap, not history.
+`alt:events:articles`'s payload is thin from the consumer side (ADR-000953 stage 3):
+`search-indexer` reads `article_id` only and resolves the body via alt-data-hub. On the producer
+side (stage 4), `alt-backend/app/shared/driver/mqhub_connect/client.go` keeps `content`/`tags` as
+`omitempty` on `ArticleCreatedPayload`, and `DataHubService.CreateArticle` still embeds `content`
+(`DataHubService.ArchiveArticle` publishes without `content` once `fix/article-events-flow` lands).
 
 ## TDD Workflow
 
