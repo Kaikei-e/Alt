@@ -77,7 +77,7 @@ flowchart LR
 - 各行を `EnrichedLogEntry` にパース
 - パースエラーはログ出力してスキップ (リクエスト全体は失敗しない)
 - バッチを `LogExporter` に送信
-- 200 OK は `export_batch` が `Ok` を返した後にのみ返す (`Ok` を返す前に 200 を返さない)。`BatchWriter` は ClickHouse への挿入が終わってから `Ok` を返すので、200 は「書き込み済み」を意味する。要求は 2 秒の窓 (`LOG_COMMIT_WINDOW`) でまとめて 1 回で挿入するため、応答は最大で約 2 秒待つ。1,000 行たまれば窓を待たない。書き込みに失敗したときは forwarder が再送できるよう 500 を返す
+- 200 OK は `export_batch` が `Ok` を返した後にのみ返す (`Ok` を返す前に 200 を返さない)。`BatchWriter` は ClickHouse への挿入が終わってから `Ok` を返すので、200 は「書き込み済み」を意味する。要求は 2 秒の窓 (`LOG_COMMIT_WINDOW`) でまとめて 1 回で挿入するため、応答は最大で約 2 秒待つ。1,000 行たまれば窓を待たない。窓の 1 行でも書けなければ窓全体を失敗とし、forwarder が再送できるよう全員に 500 を返す
 
 ### /v1/logs, /v1/traces Handlers
 - `application/x-protobuf` 形式で受信
