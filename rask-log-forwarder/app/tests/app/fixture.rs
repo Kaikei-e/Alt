@@ -19,6 +19,7 @@ pub const TRACKED_ENV_VARS: &[&str] = &[
     "MAX_DISK_USAGE_MB",
     "METRICS_PORT",
     "DISK_FALLBACK_PATH",
+    "RESUME_POINT_PATH",
     "CONFIG_FILE",
     "PROTOCOL",
     "OTLP_ENDPOINT",

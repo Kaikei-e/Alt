@@ -61,6 +61,14 @@ pub struct Config {
     )]
     pub disk_fallback_path: PathBuf,
 
+    /// File that keeps the time of the last delivered line from a stop to the next start
+    #[arg(
+        long,
+        env = "RESUME_POINT_PATH",
+        default_value = "/tmp/rask-log-forwarder/resume-point"
+    )]
+    pub resume_point_path: PathBuf,
+
     /// Maximum disk usage for fallback in MB
     #[arg(long, env = "MAX_DISK_USAGE_MB", default_value = "1000")]
     pub max_disk_usage_mb: u64,
@@ -140,6 +148,7 @@ impl std::fmt::Debug for Config {
             .field("metrics_port", &self.metrics_port)
             .field("enable_disk_fallback", &self.enable_disk_fallback)
             .field("disk_fallback_path", &self.disk_fallback_path)
+            .field("resume_point_path", &self.resume_point_path)
             .field("max_disk_usage_mb", &self.max_disk_usage_mb)
             .field("connection_timeout_secs", &self.connection_timeout_secs)
             .field("max_connections", &self.max_connections)
@@ -171,6 +180,7 @@ impl Default for Config {
             metrics_port: 9090,
             enable_disk_fallback: false,
             disk_fallback_path: PathBuf::from("/tmp/rask-log-forwarder/fallback"),
+            resume_point_path: PathBuf::from("/tmp/rask-log-forwarder/resume-point"),
             max_disk_usage_mb: 1000,
             connection_timeout_secs: 30,
             max_connections: 10,
@@ -262,6 +272,7 @@ impl Config {
             &env,
         )?;
         load_env_path_with("DISK_FALLBACK_PATH", &mut config.disk_fallback_path, &env);
+        load_env_path_with("RESUME_POINT_PATH", &mut config.resume_point_path, &env);
         load_env_var_with("MAX_DISK_USAGE_MB", &mut config.max_disk_usage_mb, &env)?;
         load_env_var_with(
             "CONNECTION_TIMEOUT_SECS",
@@ -380,6 +391,9 @@ impl Config {
         }
         if explicitly_set("disk_fallback_path") {
             config.disk_fallback_path = cli.disk_fallback_path;
+        }
+        if explicitly_set("resume_point_path") {
+            config.resume_point_path = cli.resume_point_path;
         }
         if explicitly_set("max_disk_usage_mb") {
             config.max_disk_usage_mb = cli.max_disk_usage_mb;
@@ -682,6 +696,7 @@ mod tests {
         "MAX_DISK_USAGE_MB",
         "METRICS_PORT",
         "DISK_FALLBACK_PATH",
+        "RESUME_POINT_PATH",
         "CONFIG_FILE",
         "PROTOCOL",
         "OTLP_ENDPOINT",

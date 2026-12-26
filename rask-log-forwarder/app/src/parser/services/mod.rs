@@ -204,6 +204,28 @@ mod tests {
     }
 
     #[test]
+    fn a_postgres_line_takes_its_level_from_the_severity_and_not_from_the_text() {
+        let parser = PostgresParser::new();
+        let level_and_message = |line: &str| {
+            let entry = parser.parse_log(line).unwrap();
+            (entry.level.unwrap(), entry.message)
+        };
+
+        assert_eq!(
+            level_and_message("2024-01-01 12:00:00 UTC [7] ERROR:  relation is missing"),
+            (LogLevel::Error, "relation is missing".to_string())
+        );
+        assert_eq!(
+            level_and_message("2024-01-01 12:00:00.123 UTC [7] FATAL:  the system is stopping"),
+            (LogLevel::Fatal, "the system is stopping".to_string())
+        );
+        assert_eq!(
+            level_and_message("2024-01-01 12:00:00 UTC [7] ERROR:  bad value: LOG: x"),
+            (LogLevel::Error, "bad value: LOG: x".to_string())
+        );
+    }
+
+    #[test]
     fn test_unknown_format_fallback() {
         let parser = GoStructuredParser::new();
 

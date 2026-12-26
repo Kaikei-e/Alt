@@ -6,7 +6,7 @@ use crate::{
     collector::{CollectorConfig, LogCollector},
     domain::{RedactionPatterns, compile_patterns},
     parser::UniversalParser,
-    reliability::{HealthReport, ReliabilityManager},
+    reliability::{HealthReport, ReliabilityManager, ResumePoint},
     sender::{ClientConfig, LogSender},
 };
 use std::sync::Arc;
@@ -215,6 +215,7 @@ impl ServiceManager {
             flush_interval: self.config.flush_interval,
             channel_capacity: self.config.buffer_capacity,
             cancel_token,
+            resume_point: ResumePoint::new(self.config.resume_point_path.clone()),
         };
 
         let processing_loop = tokio::spawn(async move {
