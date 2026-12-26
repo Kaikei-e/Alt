@@ -37,8 +37,6 @@ const resetFeedLinkFailuresQuery = `
 			last_failure_at = NULL,
 			last_failure_reason = NULL`
 
-// disableFeedLinkQuery matches with IN rather than = because feed_links has no
-// unique constraint on url and duplicate rows exist in production data.
 const disableFeedLinkQuery = `
 		UPDATE feed_link_availability SET is_active = false
 		WHERE feed_link_id IN (SELECT id FROM feed_links WHERE url = $1)`

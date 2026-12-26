@@ -154,6 +154,10 @@ backfill-feed-ids:
 	@echo "This is a data migration script (not a schema migration)."
 	@docker compose run --rm tag-generator python3 /scripts/backfill_article_feed_ids.py
 
+# Run after every restore of alt-db. Names the constraints that the restore left out.
+alt-db-constraint-check:
+	@./scripts/alt-db-constraint-check.sh
+
 recap-migrate-hash:
 	@echo "Regenerating recap-worker atlas.sum checksum file..."
 	@docker compose --profile recap build recap-db-migrator
@@ -645,4 +649,4 @@ install-tla:
 tla-vectors:
 	@./scripts/lint/tla.sh --write-vectors
 
-.PHONY: clean clean-env generate-mocks dev-ssl-setup dev-ssl-test dev-clean-ssl migrate-hash migrate-validate migrate-status recap-migrate-hash recap-migrate recap-migrate-status acolyte-migrate-hash acolyte-migrate acolyte-migrate-status acolyte-migrate-validate docker-cleanup docker-cleanup-install docker-cleanup-uninstall docker-cleanup-status docker-disk-usage docker-cleanup-memory docker-cleanup-memory-aggressive docker-remove-old-volumes docker-memory-stats prepare-tag-onnx clean-tag-onnx lint lint-list buf-generate buf-lint buf-breaking up-observability down-observability logs-observability observability-validate observability-drift-check observability-reload observability-reload-install observability-reload-uninstall observability-reload-status rust-clean eval-rag check-compose-variables install-c2quay install-lkal install-kisage kisage-verify kisage-preflight install-tauto tauto-vectors install-tla tla-vectors
+.PHONY: clean clean-env generate-mocks dev-ssl-setup dev-ssl-test dev-clean-ssl migrate-hash migrate-validate migrate-status alt-db-constraint-check recap-migrate-hash recap-migrate recap-migrate-status acolyte-migrate-hash acolyte-migrate acolyte-migrate-status acolyte-migrate-validate docker-cleanup docker-cleanup-install docker-cleanup-uninstall docker-cleanup-status docker-disk-usage docker-cleanup-memory docker-cleanup-memory-aggressive docker-remove-old-volumes docker-memory-stats prepare-tag-onnx clean-tag-onnx lint lint-list buf-generate buf-lint buf-breaking up-observability down-observability logs-observability observability-validate observability-drift-check observability-reload observability-reload-install observability-reload-uninstall observability-reload-status rust-clean eval-rag check-compose-variables install-c2quay install-lkal install-kisage kisage-verify kisage-preflight install-tauto tauto-vectors install-tla tla-vectors

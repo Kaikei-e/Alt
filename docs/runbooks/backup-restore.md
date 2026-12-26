@@ -89,6 +89,8 @@ restic -r sftp:backup-server:/backups/alt/restic-repo snapshots
 
 ## Restore Procedures
 
+After every restore of alt-db, run `make alt-db-constraint-check`. A restore that skips errors can leave out a constraint, and the migration history still says that everything was applied.
+
 ### Scenario 1: Restore Single PostgreSQL Database
 
 Use this when you need to restore a specific database without affecting others.
