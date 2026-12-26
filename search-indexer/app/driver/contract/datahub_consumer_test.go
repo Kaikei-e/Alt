@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"net/http"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 	"github.com/pact-foundation/pact-go/v2/consumer"
 	"github.com/pact-foundation/pact-go/v2/matchers"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	datahubv1 "search-indexer/gen/proto/services/datahub/v1"
 	"search-indexer/gen/proto/services/datahub/v1/datahubv1connect"
@@ -62,13 +64,14 @@ func TestDataHubListArticlesWithTagsContract(t *testing.T) {
 			},
 			Body: matchers.MapMatcher{
 				"articles": matchers.EachLike(matchers.MapMatcher{
-					"id":        matchers.Like("art-001"),
-					"title":     matchers.Like("Test Article"),
-					"content":   matchers.Like("Article content."),
-					"tags":      matchers.EachLike(matchers.Like("technology"), 1),
-					"createdAt": matchers.Like("2026-03-26T00:00:00Z"),
-					"userId":    matchers.Like("user-001"),
-					"feedId":    matchers.Like("feed-001"),
+					"id":          matchers.Like("art-001"),
+					"title":       matchers.Like("Test Article"),
+					"content":     matchers.Like("Article content."),
+					"tags":        matchers.EachLike(matchers.Like("technology"), 1),
+					"createdAt":   matchers.Like("2026-03-26T00:00:00Z"),
+					"userId":      matchers.Like("user-001"),
+					"feedId":      matchers.Like("feed-001"),
+					"publishedAt": matchers.Like("2026-03-20T09:30:00Z"),
 				}, 1),
 				"nextId": matchers.Like("art-002"),
 			},
@@ -83,9 +86,64 @@ func TestDataHubListArticlesWithTagsContract(t *testing.T) {
 				return fmt.Errorf("ListArticlesWithTags failed: %w", err)
 			}
 
-			assert.NotEmpty(t, resp.Msg.Articles)
+			require.NotEmpty(t, resp.Msg.Articles)
 			assert.NotEmpty(t, resp.Msg.Articles[0].Id)
 			assert.NotEmpty(t, resp.Msg.Articles[0].Title)
+			require.NotNil(t, resp.Msg.Articles[0].PublishedAt, "the backfill indexes this response as is")
+			return nil
+		})
+	require.NoError(t, err)
+}
+
+func TestDataHubListArticlesWithTagsForwardContract(t *testing.T) {
+	mockProvider := newDataHubPact(t)
+
+	err := mockProvider.
+		AddInteraction().
+		Given("articles with tags exist after the incremental mark").
+		UponReceiving("a ListArticlesWithTagsForward request for incremental indexing").
+		WithCompleteRequest(consumer.Request{
+			Method: "POST",
+			Path:   matchers.String("/services.datahub.v1.DataHubService/ListArticlesWithTagsForward"),
+			Headers: matchers.MapMatcher{
+				"Content-Type": matchers.String("application/json"),
+			},
+			Body: matchers.MapMatcher{
+				"incrementalMark": matchers.Like("2026-03-25T00:00:00Z"),
+				"limit":           matchers.Like(200),
+			},
+		}).
+		WithCompleteResponse(consumer.Response{
+			Status: 200,
+			Headers: matchers.MapMatcher{
+				"Content-Type": matchers.String("application/json"),
+			},
+			Body: matchers.MapMatcher{
+				"articles": matchers.EachLike(matchers.MapMatcher{
+					"id":          matchers.Like("art-001"),
+					"title":       matchers.Like("Test Article"),
+					"content":     matchers.Like("Article content."),
+					"tags":        matchers.EachLike(matchers.Like("technology"), 1),
+					"createdAt":   matchers.Like("2026-03-26T00:00:00Z"),
+					"userId":      matchers.Like("user-001"),
+					"feedId":      matchers.Like("feed-001"),
+					"publishedAt": matchers.Like("2026-03-20T09:30:00Z"),
+				}, 1),
+				"nextId": matchers.Like("art-002"),
+			},
+		}).
+		ExecuteTest(t, func(config consumer.MockServerConfig) error {
+			client := newDataHubClient(config)
+			resp, err := client.ListArticlesWithTagsForward(context.Background(), connect.NewRequest(&datahubv1.ListArticlesWithTagsForwardRequest{
+				IncrementalMark: timestamppb.New(time.Date(2026, 3, 25, 0, 0, 0, 0, time.UTC)),
+				Limit:           200,
+			}))
+			if err != nil {
+				return fmt.Errorf("ListArticlesWithTagsForward failed: %w", err)
+			}
+
+			require.NotEmpty(t, resp.Msg.Articles)
+			require.NotNil(t, resp.Msg.Articles[0].PublishedAt, "the incremental phase indexes this response as is")
 			return nil
 		})
 	require.NoError(t, err)

@@ -243,7 +243,7 @@ func toDriverArticle(p *datahubv1.ArticleWithTags) *driver.ArticleWithTags {
 	}
 	// published_at is the article's source publication timestamp and drives
 	// SearchWithDateFilter plus Acolyte's weekly_briefing window. It is unset
-	// when the article row has no published_at, in which case created_at is
+	// when alt-data-hub knows no usable date, in which case created_at is
 	// the only date the backend can offer.
 	createdAt := timestampOrZero(p.GetCreatedAt())
 	publishedAt := createdAt
