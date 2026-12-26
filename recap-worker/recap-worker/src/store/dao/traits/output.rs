@@ -8,19 +8,12 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::store::models::{
-    ClusterWithEvidence, GenreWithSummary, PersistedGenre, RecapFinalSection, RecapJob,
-    RecapOutput, RecapSearchHit,
+    ClusterWithEvidence, GenreWithSummary, PersistedGenre, RecapJob, RecapOutput, RecapSearchHit,
 };
 
 /// OutputDao - リキャップ出力のためのデータアクセス層
 #[allow(dead_code)]
 pub(crate) trait OutputDao: Send + Sync {
-    /// 最終セクションを保存する
-    fn save_final_section(
-        &self,
-        section: &RecapFinalSection,
-    ) -> impl Future<Output = Result<i64>> + Send;
-
     /// リキャップ出力を挿入/更新する
     fn upsert_recap_output(&self, output: &RecapOutput) -> impl Future<Output = Result<()>> + Send;
 

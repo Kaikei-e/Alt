@@ -19,8 +19,8 @@ use crate::store::dao::types::{JobStatus, JobStatusTransition, StatusTransitionA
 use crate::store::models::{
     ClusterWithEvidence, DiagnosticEntry, ExtendedRecapJob, GenreEvaluationMetric,
     GenreEvaluationRun, GenreLearningRecord, GenreWithSummary, GraphEdgeRecord, JobStats,
-    NewSubworkerRun, PersistedCluster, PersistedGenre, PreprocessMetrics, RawArticle,
-    RecapFinalSection, RecapJob, RecapOutput, RecapSearchHit, SubworkerRunStatus,
+    NewSubworkerRun, PersistedCluster, PersistedGenre, PreprocessMetrics, RawArticle, RecapJob,
+    RecapOutput, RecapSearchHit, SubworkerRunStatus,
 };
 
 /// Unified DAO implementation that combines all DAO traits
@@ -477,10 +477,6 @@ impl MetricsDao for UnifiedDao {
 
 // OutputDao implementation
 impl OutputDao for UnifiedDao {
-    async fn save_final_section(&self, section: &RecapFinalSection) -> Result<i64> {
-        crate::store::dao::output::RecapDao::save_final_section(&self.pool, section).await
-    }
-
     async fn upsert_recap_output(&self, output: &RecapOutput) -> Result<()> {
         crate::store::dao::output::RecapDao::upsert_recap_output(&self.pool, output).await
     }

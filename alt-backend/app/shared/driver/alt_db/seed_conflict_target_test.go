@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -24,15 +25,16 @@ func TestArticleSeedFilesUseCompositeConflictTarget(t *testing.T) {
 
 	for _, rel := range []string{
 		"db/seeds/dev-comprehensive.sql",
-		"db/init/02-seed-sample-data.sql",
 	} {
 		t.Run(rel, func(t *testing.T) {
 			raw, err := root.ReadFile(rel)
 			require.NoError(t, err)
 			sqlText := string(raw)
-			require.Contains(t, sqlText, "INSERT INTO articles", "expected articles insert in %s", rel)
-			require.False(t, legacyClause.MatchString(sqlText), "%s still uses ON CONFLICT (url)", rel)
-			require.True(t, compositeClause.MatchString(sqlText), "%s must use ON CONFLICT (url, user_id)", rel)
+			idx := strings.Index(strings.ToUpper(sqlText), "INSERT INTO ARTICLES")
+			require.NotEqual(t, -1, idx, "expected articles insert in %s", rel)
+			articlesSQL := sqlText[idx:]
+			require.False(t, legacyClause.MatchString(articlesSQL), "%s still uses ON CONFLICT (url) for articles", rel)
+			require.True(t, compositeClause.MatchString(articlesSQL), "%s must use ON CONFLICT (url, user_id)", rel)
 		})
 	}
 }

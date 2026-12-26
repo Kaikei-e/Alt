@@ -128,35 +128,94 @@ def parse_column_flags(definition: str) -> tuple[bool, bool]:
     return not_null, has_default
 
 
+def _apply_create_tables(sql: str, tables: dict[str, dict[str, tuple[bool, bool]]]) -> None:
+    for match in re.finditer(
+        r"\bCREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([\w.\"]+)\s*\(",
+        sql,
+        re.IGNORECASE,
+    ):
+        table = norm_ident(match.group(1))
+        open_idx = match.end() - 1
+        close_idx = find_matching_paren(sql, open_idx)
+        if close_idx == -1 or table in tables:
+            continue
+        cols: dict[str, tuple[bool, bool]] = {}
+        for item in split_top_level(sql[open_idx + 1 : close_idx]):
+            tokens = item.split()
+            if not tokens:
+                continue
+            first = norm_ident(tokens[0])
+            if first not in NON_COLUMN_KEYWORDS:
+                cols[first] = parse_column_flags(item)
+        tables[table] = cols
+
+
+def _apply_alter_column(cols: dict[str, tuple[bool, bool]], col: str, op: str) -> None:
+    if col not in cols:
+        return
+    not_null, has_default = cols[col]
+    flags = {
+        "SET NOT NULL": (True, has_default),
+        "DROP NOT NULL": (False, has_default),
+        "SET DEFAULT": (not_null, True),
+        "DROP DEFAULT": (not_null, False),
+    }
+    if op in flags:
+        cols[col] = flags[op]
+
+
+def _apply_alter_action(cols: dict[str, tuple[bool, bool]], action: str) -> None:
+    add_m = re.match(
+        r"^ADD\s+(?:COLUMN\s+)?(?:IF\s+NOT\s+EXISTS\s+)?([\w\"]+)\s+(.*)$",
+        action,
+        re.IGNORECASE | re.DOTALL,
+    )
+    if add_m:
+        col = norm_ident(add_m.group(1))
+        if col not in NON_COLUMN_KEYWORDS:
+            cols.setdefault(col, parse_column_flags(add_m.group(2)))
+        return
+
+    drop_m = re.match(
+        r"^DROP\s+(?:COLUMN\s+)?(?:IF\s+EXISTS\s+)?([\w\"]+)",
+        action,
+        re.IGNORECASE,
+    )
+    if drop_m:
+        col = norm_ident(drop_m.group(1))
+        if col != "constraint":
+            cols.pop(col, None)
+        return
+
+    ren_m = re.match(
+        r"^RENAME\s+(?:COLUMN\s+)?([\w\"]+)\s+TO\s+([\w\"]+)",
+        action,
+        re.IGNORECASE,
+    )
+    if ren_m:
+        old_col = norm_ident(ren_m.group(1))
+        new_col = norm_ident(ren_m.group(2))
+        if old_col in cols:
+            cols[new_col] = cols.pop(old_col)
+        return
+
+    alt_m = re.match(
+        r"^ALTER\s+(?:COLUMN\s+)?([\w\"]+)\s+(SET\s+NOT\s+NULL|DROP\s+NOT\s+NULL|SET\s+DEFAULT|DROP\s+DEFAULT)",
+        action,
+        re.IGNORECASE,
+    )
+    if alt_m:
+        op = " ".join(alt_m.group(2).upper().split())
+        _apply_alter_column(cols, norm_ident(alt_m.group(1)), op)
+
+
 def build_schema(migrations_dir: Path) -> dict[str, dict[str, tuple[bool, bool]]]:
     """Return {table: {column: (not_null, has_default)}} after replaying migrations in order."""
     tables: dict[str, dict[str, tuple[bool, bool]]] = {}
 
     for path in sorted(migrations_dir.glob("*.sql")):
         sql = strip_sql_comments(path.read_text(encoding="utf-8"))
-
-        for match in re.finditer(
-            r"\bCREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([\w.\"]+)\s*\(",
-            sql,
-            re.IGNORECASE,
-        ):
-            table = norm_ident(match.group(1))
-            open_idx = match.end() - 1
-            close_idx = find_matching_paren(sql, open_idx)
-            if close_idx == -1:
-                continue
-            if table in tables:
-                continue
-            cols: dict[str, tuple[bool, bool]] = {}
-            for item in split_top_level(sql[open_idx + 1 : close_idx]):
-                tokens = item.split()
-                if not tokens:
-                    continue
-                first = norm_ident(tokens[0])
-                if first in NON_COLUMN_KEYWORDS:
-                    continue
-                cols[first] = parse_column_flags(item)
-            tables[table] = cols
+        _apply_create_tables(sql, tables)
 
         for match in re.finditer(
             r"\bDROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?([\w.\"]+)",
@@ -171,65 +230,38 @@ def build_schema(migrations_dir: Path) -> dict[str, dict[str, tuple[bool, bool]]
             re.IGNORECASE | re.DOTALL,
         ):
             table = norm_ident(match.group(1))
-            if table not in tables:
-                continue
-            cols = tables[table]
-            for action in split_top_level(match.group(2)):
-                add_m = re.match(
-                    r"^ADD\s+(?:COLUMN\s+)?(?:IF\s+NOT\s+EXISTS\s+)?([\w\"]+)\s+(.*)$",
-                    action,
-                    re.IGNORECASE | re.DOTALL,
-                )
-                if add_m:
-                    col = norm_ident(add_m.group(1))
-                    if col not in NON_COLUMN_KEYWORDS:
-                        cols.setdefault(col, parse_column_flags(add_m.group(2)))
-                    continue
-
-                drop_m = re.match(
-                    r"^DROP\s+(?:COLUMN\s+)?(?:IF\s+EXISTS\s+)?([\w\"]+)",
-                    action,
-                    re.IGNORECASE,
-                )
-                if drop_m:
-                    col = norm_ident(drop_m.group(1))
-                    if col != "constraint":
-                        cols.pop(col, None)
-                    continue
-
-                ren_m = re.match(
-                    r"^RENAME\s+(?:COLUMN\s+)?([\w\"]+)\s+TO\s+([\w\"]+)",
-                    action,
-                    re.IGNORECASE,
-                )
-                if ren_m:
-                    old_col = norm_ident(ren_m.group(1))
-                    new_col = norm_ident(ren_m.group(2))
-                    if old_col in cols:
-                        cols[new_col] = cols.pop(old_col)
-                    continue
-
-                alt_m = re.match(
-                    r"^ALTER\s+(?:COLUMN\s+)?([\w\"]+)\s+(SET\s+NOT\s+NULL|DROP\s+NOT\s+NULL|SET\s+DEFAULT|DROP\s+DEFAULT)",
-                    action,
-                    re.IGNORECASE,
-                )
-                if alt_m:
-                    col = norm_ident(alt_m.group(1))
-                    op = " ".join(alt_m.group(2).upper().split())
-                    if col in cols:
-                        not_null, has_default = cols[col]
-                        if op == "SET NOT NULL":
-                            not_null = True
-                        elif op == "DROP NOT NULL":
-                            not_null = False
-                        elif op == "SET DEFAULT":
-                            has_default = True
-                        elif op == "DROP DEFAULT":
-                            has_default = False
-                        cols[col] = (not_null, has_default)
+            if table in tables:
+                for action in split_top_level(match.group(2)):
+                    _apply_alter_action(tables[table], action)
 
     return tables
+
+
+def _check_insert_tail(
+    rel: Path, table: str, table_cols: dict[str, tuple[bool, bool]], stmt_tail: str
+) -> list[str]:
+    errors: list[str] = []
+    for conflict_m in re.finditer(r"\bON\s+CONFLICT\s*\(([^)]+)\)", stmt_tail, re.IGNORECASE):
+        errors.extend(
+            f"{rel}: ON CONFLICT on {table} names missing column {norm_ident(raw)!r}"
+            for raw in conflict_m.group(1).split(",")
+            if norm_ident(raw) not in table_cols
+        )
+
+    errors.extend(
+        f"{rel}: EXCLUDED.{col} on {table} names missing column {col!r}"
+        for excl_m in re.finditer(r"\bEXCLUDED\.([\w\"]+)", stmt_tail, re.IGNORECASE)
+        if (col := norm_ident(excl_m.group(1))) not in table_cols
+    )
+
+    upd_m = re.search(r"\bDO\s+UPDATE\s+SET\s+(.*)$", stmt_tail, re.IGNORECASE | re.DOTALL)
+    if upd_m:
+        for assignment in split_top_level(upd_m.group(1)):
+            col = norm_ident(assignment.split("=", 1)[0].strip())
+            if col and col not in table_cols:
+                errors.append(f"{rel}: DO UPDATE SET on {table} names missing column {col!r}")
+
+    return errors
 
 
 def check_seed_file(path: Path, schema: dict[str, dict[str, tuple[bool, bool]]]) -> list[str]:
@@ -249,44 +281,21 @@ def check_seed_file(path: Path, schema: dict[str, dict[str, tuple[bool, bool]]])
             continue
 
         table_cols = schema[table]
-        for col in insert_cols:
-            if col not in table_cols:
-                errors.append(f"{rel}: INSERT into {table} names missing column {col!r}")
+        errors.extend(
+            f"{rel}: INSERT into {table} names missing column {col!r}"
+            for col in insert_cols
+            if col not in table_cols
+        )
 
         required = {c for c, (nn, hd) in table_cols.items() if nn and not hd}
-        missing_required = sorted(required - set(insert_cols))
-        for col in missing_required:
-            errors.append(
-                f"{rel}: INSERT into {table} omits NOT NULL column {col!r} (no default)"
-            )
+        errors.extend(
+            f"{rel}: INSERT into {table} omits NOT NULL column {col!r} (no default)"
+            for col in sorted(required - set(insert_cols))
+        )
 
         stmt_end = sql.find(";", match.end())
         stmt_tail = sql[match.end() : stmt_end if stmt_end != -1 else len(sql)]
-
-        for conflict_m in re.finditer(r"\bON\s+CONFLICT\s*\(([^)]+)\)", stmt_tail, re.IGNORECASE):
-            for col_raw in conflict_m.group(1).split(","):
-                col = norm_ident(col_raw)
-                if col not in table_cols:
-                    errors.append(
-                        f"{rel}: ON CONFLICT on {table} names missing column {col!r}"
-                    )
-
-        for excl_m in re.finditer(r"\bEXCLUDED\.([\w\"]+)", stmt_tail, re.IGNORECASE):
-            col = norm_ident(excl_m.group(1))
-            if col not in table_cols:
-                errors.append(
-                    f"{rel}: EXCLUDED.{col} on {table} names missing column {col!r}"
-                )
-
-        upd_m = re.search(r"\bDO\s+UPDATE\s+SET\s+(.*)$", stmt_tail, re.IGNORECASE | re.DOTALL)
-        if upd_m:
-            for assignment in split_top_level(upd_m.group(1)):
-                lhs = assignment.split("=", 1)[0].strip()
-                col = norm_ident(lhs)
-                if col and col not in table_cols:
-                    errors.append(
-                        f"{rel}: DO UPDATE SET on {table} names missing column {col!r}"
-                    )
+        errors.extend(_check_insert_tail(rel, table, table_cols, stmt_tail))
 
     return errors
 
@@ -294,7 +303,7 @@ def check_seed_file(path: Path, schema: dict[str, dict[str, tuple[bool, bool]]])
 def main() -> int:
     schema = build_schema(MIGRATIONS_DIR)
     if not schema:
-        print("ERROR: parsed empty schema from migrations", file=sys.stderr)
+        sys.stderr.write("ERROR: parsed empty schema from migrations\n")
         return 1
 
     seed_files: list[Path] = []
@@ -303,7 +312,7 @@ def main() -> int:
             seed_files.extend(sorted(seed_dir.glob("*.sql")))
 
     if not seed_files:
-        print("ERROR: no seed SQL files found", file=sys.stderr)
+        sys.stderr.write("ERROR: no seed SQL files found\n")
         return 1
 
     errors: list[str] = []
@@ -312,10 +321,10 @@ def main() -> int:
 
     if errors:
         for err in errors:
-            print(f"FAIL: {err}")
+            sys.stdout.write(f"FAIL: {err}\n")
         return 1
 
-    print(f"OK: {len(seed_files)} seed file(s) match {len(schema)} migrated table(s)")
+    sys.stdout.write(f"OK: {len(seed_files)} seed file(s) match {len(schema)} migrated table(s)\n")
     return 0
 
 

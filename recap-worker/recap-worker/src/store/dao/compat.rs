@@ -20,8 +20,7 @@ use crate::store::models::{
     ClusterWithEvidence, DiagnosticEntry, ExtendedRecapJob, GenreEvaluationMetric,
     GenreEvaluationRun, GenreLearningRecord, GenreWithSummary, GraphEdgeRecord, JobStats,
     MorningLetter, MorningLetterSource, NewSubworkerRun, PersistedCluster, PersistedGenre,
-    PreprocessMetrics, RawArticle, RecapFinalSection, RecapJob, RecapOutput, RecapSearchHit,
-    SubworkerRunStatus,
+    PreprocessMetrics, RawArticle, RecapJob, RecapOutput, RecapSearchHit, SubworkerRunStatus,
 };
 
 /// RecapDao - Backward-compatible composite trait combining all focused DAO traits
@@ -219,8 +218,6 @@ pub(crate) trait RecapDao: Send + Sync {
     >;
 
     // === OutputDao methods ===
-    async fn save_final_section(&self, section: &RecapFinalSection) -> Result<i64>;
-
     async fn upsert_recap_output(&self, output: &RecapOutput) -> Result<()>;
 
     async fn get_recap_output_body_json(&self, job_id: Uuid, genre: &str) -> Result<Option<Value>>;
@@ -598,10 +595,6 @@ where
         )>,
     > {
         MetricsDao::get_admin_jobs(self, window_seconds, limit).await
-    }
-
-    async fn save_final_section(&self, section: &RecapFinalSection) -> Result<i64> {
-        OutputDao::save_final_section(self, section).await
     }
 
     async fn upsert_recap_output(&self, output: &RecapOutput) -> Result<()> {

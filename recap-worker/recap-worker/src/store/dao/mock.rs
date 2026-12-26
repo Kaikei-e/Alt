@@ -662,14 +662,6 @@ impl RecapDao for MockRecapDao {
 
     // Output
     #[allow(dead_code)]
-    async fn save_final_section(
-        &self,
-        _section: &crate::store::models::RecapFinalSection,
-    ) -> Result<i64> {
-        Ok(0)
-    }
-
-    #[allow(dead_code)]
     async fn upsert_recap_output(&self, output: &crate::store::models::RecapOutput) -> Result<()> {
         self.outputs
             .lock()

@@ -13,40 +13,6 @@ use super::super::models::{
 pub(crate) struct RecapDao;
 
 impl RecapDao {
-    /// 最終セクションを保存する。
-    #[allow(dead_code)]
-    pub async fn save_final_section(
-        pool: &PgPool,
-        section: &crate::store::models::RecapFinalSection,
-    ) -> Result<i64> {
-        let bullets_json = serde_json::to_value(&section.bullets_ja)
-            .map_err(|e| RecapError::Db(format!("failed to serialize bullets: {e}")))?;
-
-        let row = sqlx::query(
-            r"
-            INSERT INTO recap_final_sections
-                (job_id, genre, title_ja, bullets_ja, model_name)
-            VALUES ($1, $2, $3, $4, $5)
-            ON CONFLICT (job_id, genre) DO UPDATE SET
-                title_ja = EXCLUDED.title_ja,
-                bullets_ja = EXCLUDED.bullets_ja,
-                model_name = EXCLUDED.model_name,
-                updated_at = NOW()
-            RETURNING id
-            ",
-        )
-        .bind(section.job_id)
-        .bind(&section.genre)
-        .bind(&section.title_ja)
-        .bind(bullets_json)
-        .bind(&section.model_name)
-        .fetch_one(pool)
-        .await
-        .map_err(|e| RecapError::Db(format!("failed to insert final section: {e}")))?;
-
-        Ok(row.get("id"))
-    }
-
     /// 生成済みリキャップ出力を保存する。
     ///
     /// `executor` は `&PgPool` と `&mut Transaction<'_, Postgres>` の両方を

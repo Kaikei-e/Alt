@@ -992,13 +992,6 @@ mod tests {
             self.inner.get_admin_jobs(window_seconds, limit).await
         }
 
-        async fn save_final_section(
-            &self,
-            section: &crate::store::models::RecapFinalSection,
-        ) -> crate::error::Result<i64> {
-            self.inner.save_final_section(section).await
-        }
-
         async fn upsert_recap_output(
             &self,
             output: &crate::store::models::RecapOutput,
