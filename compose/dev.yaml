@@ -99,7 +99,6 @@ services:
       # Point to real backend
       - BACKEND_BASE_URL=http://alt-backend:9000
       - BACKEND_CONNECT_URL=http://alt-backend:9101
-      - PUBLIC_API_BASE_URL=http://localhost:9000
     depends_on:
       mock-auth:
         condition: service_healthy
@@ -238,8 +237,6 @@ services:
     command: ["apply"]
     environment:
       DATABASE_URL: "postgres://${POSTGRES_USER:-devuser}:${POSTGRES_PASSWORD:-devpassword}@db:5432/${POSTGRES_DB:-devdb}?sslmode=disable&search_path=public"
-      MIGRATE_MAX_RETRIES: "12"
-      MIGRATE_RETRY_INTERVAL: "5"
     networks:
       - alt-network
     depends_on:

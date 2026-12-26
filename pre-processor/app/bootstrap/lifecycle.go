@@ -18,7 +18,10 @@ import (
 // starts servers and background jobs, then waits for a shutdown signal.
 func Run(ctx context.Context) error {
 	// Initialize OpenTelemetry
-	otelCfg := otel.ConfigFromEnv()
+	otelCfg, err := otel.ConfigFromEnv()
+	if err != nil {
+		return fmt.Errorf("failed to parse OpenTelemetry configuration: %w", err)
+	}
 	otelShutdown, err := otel.InitProvider(ctx, otelCfg)
 	if err != nil {
 		return fmt.Errorf("failed to initialize OpenTelemetry: %w", err)

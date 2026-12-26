@@ -180,7 +180,7 @@ services:
       - KRATOS_URL=http://kratos:4433
       - KRATOS_ADMIN_URL=http://kratos-admin:4434
       - PORT=8888
-      - CACHE_TTL=5m
+      - CACHE_TTL=60s
       - CSRF_SECRET_FILE=/run/secrets/csrf_secret
       - BACKEND_TOKEN_SIGNING_KEY_FILE=/run/secrets/backend_token_signing_key
       # No hop forwards requests to auth-hub, so forwarding headers are explicitly not trusted.

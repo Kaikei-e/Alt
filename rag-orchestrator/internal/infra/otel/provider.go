@@ -62,15 +62,18 @@ type Config struct {
 }
 
 // ConfigFromEnv creates Config from environment variables
-func ConfigFromEnv() Config {
-	enabled := getEnv("OTEL_ENABLED", "true") == "true"
+func ConfigFromEnv() (Config, error) {
+	enabled, err := strconv.ParseBool(strings.TrimSpace(getEnv("OTEL_ENABLED", "true")))
+	if err != nil {
+		return Config{}, fmt.Errorf("invalid OTEL_ENABLED value %q: %w", os.Getenv("OTEL_ENABLED"), err)
+	}
 	return Config{
 		ServiceName:    getEnv("OTEL_SERVICE_NAME", "rag-orchestrator"),
 		ServiceVersion: getEnv("SERVICE_VERSION", "0.0.0"),
 		Environment:    getEnv("DEPLOYMENT_ENV", "development"),
 		OTLPEndpoint:   getEnv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4318"),
 		Enabled:        enabled,
-	}
+	}, nil
 }
 
 // ShutdownFunc is a function to shutdown providers

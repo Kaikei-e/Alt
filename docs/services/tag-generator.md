@@ -277,7 +277,6 @@ else:
 | `CUDA_VISIBLE_DEVICES` | "" | GPU 無効化 (CPU 使用) |
 | `OMP_NUM_THREADS` | 4 | OpenMP スレッド数制限 (CPU 爆発防止) |
 | `MKL_NUM_THREADS` | 4 | MKL スレッド数制限 |
-| `TORCH_NUM_THREADS` | 4 | PyTorch スレッド数制限 |
 | `TOKENIZERS_PARALLELISM` | false | HuggingFace Tokenizers 並列化無効 (fork 安全性) |
 
 ### Logging & Observability

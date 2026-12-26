@@ -68,7 +68,7 @@ docker compose -f compose/compose.yaml -p alt exec auth-hub /auth-hub healthchec
 
 ## Critical Rules
 
-1. **Cache TTL**: 5 minutes (configurable via `CACHE_TTL`)
+1. **Cache TTL**: 60 seconds (configurable via `CACHE_TTL`, capped at `MaxCacheTTL=60s`)
 2. **NEVER Log Secrets**: Session tokens MUST NOT appear in logs
 3. **Logging**: Use `log/slog` with JSON format
 4. **Error Wrapping with Domain Sentinels**: Use `fmt.Errorf("context: %w", err)` with domain sentinel errors

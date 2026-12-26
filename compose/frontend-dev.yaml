@@ -80,7 +80,6 @@ services:
       # Point to mock backend (instead of real backend)
       - BACKEND_BASE_URL=http://mock-auth:4003
       - BACKEND_CONNECT_URL=http://mock-auth:4003
-      - PUBLIC_API_BASE_URL=http://localhost:4003
     depends_on:
       mock-auth:
         condition: service_healthy

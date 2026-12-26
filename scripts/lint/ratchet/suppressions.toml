@@ -92,7 +92,7 @@ rust_allow = 30
 python_noqa = 34
 
 [targets.recap-subworker]
-python_noqa = 246
+python_noqa = 240
 
 [targets."recap-worker/recap-worker"]
 rust_allow = 360

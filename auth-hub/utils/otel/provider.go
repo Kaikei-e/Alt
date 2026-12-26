@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -34,8 +35,11 @@ type Config struct {
 }
 
 // ConfigFromEnv creates Config from environment variables
-func ConfigFromEnv() Config {
-	enabled := getEnv("OTEL_ENABLED", "true") == "true"
+func ConfigFromEnv() (Config, error) {
+	enabled, err := strconv.ParseBool(strings.TrimSpace(getEnv("OTEL_ENABLED", "true")))
+	if err != nil {
+		return Config{}, fmt.Errorf("invalid OTEL_ENABLED value %q: %w", os.Getenv("OTEL_ENABLED"), err)
+	}
 	return Config{
 		ServiceName:     getEnv("OTEL_SERVICE_NAME", "auth-hub"),
 		ServiceVersion:  getEnv("SERVICE_VERSION", "0.0.0"),
@@ -44,7 +48,7 @@ func ConfigFromEnv() Config {
 		IngestTokenFile: getEnv("RASK_INGEST_TOKEN_FILE", "/run/secrets/rask_ingest_token"),
 		IngestToken:     os.Getenv("RASK_INGEST_TOKEN"),
 		Enabled:         enabled,
-	}
+	}, nil
 }
 
 // ShutdownFunc is a function to shutdown providers

@@ -215,7 +215,11 @@ func main() {
 	defer stop()
 
 	// Initialize OpenTelemetry
-	otelCfg := otel.ConfigFromEnv()
+	otelCfg, err := otel.ConfigFromEnv()
+	if err != nil {
+		slog.Error("failed to parse OpenTelemetry configuration", "error", err)
+		os.Exit(1)
+	}
 	otelShutdown, err := otel.InitProvider(ctx, otelCfg)
 	if err != nil {
 		slog.Error("failed to initialize OpenTelemetry", "error", err)

@@ -158,7 +158,6 @@ payload が際限なく肥大化して蓄積したこと。恒久対策として
 | `MEILISEARCH_API_KEY` | - | 管理 API キーを直接渡す場合 (`_FILE` が未設定のときのフォールバック、Docker Secrets 未使用の環境向け) |
 | `MEILISEARCH_SEARCH_API_KEY_FILE` | - | 検索専用 API キーファイル (未設定時は管理キーを流用) |
 | `MEILISEARCH_SEARCH_API_KEY` | - | 検索専用 API キーを直接渡す場合 (`_FILE` が未設定のときのフォールバック) |
-| `MEILI_MASTER_KEY_FILE` | - | Meilisearch マスターキーファイル |
 | `MEILI_HYBRID_EMBEDDER` | - | ハイブリッド検索の embedder 名。空でハイブリッド無効 (BM25 のみ) |
 | `MEILI_HYBRID_SEMANTIC_RATIO` | 0.5 | ハイブリッド検索のセマンティック比率 |
 | `MEILI_EMBEDDER_MODEL` | `bge-m3` | 宣言する embedder のモデル名 |

@@ -84,7 +84,6 @@ services:
       DB_USER: ${RAG_DB_USER:-rag_user}
       DB_NAME: ${RAG_DB_NAME:-rag_db}
       DB_PASSWORD_FILE: /run/secrets/rag_db_password
-      ATLAS_ENV: ${ATLAS_ENV:-kubernetes}
       ATLAS_REVISIONS_SCHEMA: "public"
       MIGRATE_BASELINE_VERSION: ${RAG_MIGRATE_BASELINE_VERSION:-}
     secrets:
@@ -345,10 +344,6 @@ services:
     build:
       context: ../docker/inference-proxy
       dockerfile: Dockerfile
-    environment:
-      - UPSTREAM_URL=http://knowledge-embedder-local:11434
-      - LISTEN_ADDR=:11436
-      - INFERENCE_TOKEN_FILE=/run/secrets/inference_service_token
     secrets:
       - inference_service_token
     cap_drop:

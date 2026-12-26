@@ -135,7 +135,6 @@ services:
       - MEILISEARCH_HOST=${MEILISEARCH_HOST}
       - MEILISEARCH_API_KEY_FILE=/run/secrets/meili_master_key
       - MEILISEARCH_SEARCH_API_KEY_FILE=/run/secrets/meili_search_key
-      - MEILI_MASTER_KEY_FILE=/run/secrets/meili_master_key
       - MEILI_HYBRID_EMBEDDER=${MEILI_HYBRID_EMBEDDER:-bge-m3}
       - MEILI_HYBRID_SEMANTIC_RATIO=${MEILI_HYBRID_SEMANTIC_RATIO:-0.3}
       - MEILI_HYBRID_MIN_SEMANTIC_SCORE=${MEILI_HYBRID_MIN_SEMANTIC_SCORE:-0.75}
@@ -258,7 +257,6 @@ services:
       # PyTorch thread limiting (prevent CPU explosion)
       - OMP_NUM_THREADS=4
       - MKL_NUM_THREADS=4
-      - TORCH_NUM_THREADS=4
       - TOKENIZERS_PARALLELISM=false
       # OpenTelemetry
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://rask-log-aggregator:4318

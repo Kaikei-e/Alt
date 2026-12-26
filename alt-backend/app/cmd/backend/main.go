@@ -106,7 +106,12 @@ func main() {
 		os.Exit(1)
 	}
 
-	otelEnabled := altotel.ConfigFromEnv().Enabled
+	otelCfg, err := altotel.ConfigFromEnv()
+	if err != nil {
+		log.ErrorContext(ctx, "failed to parse OpenTelemetry configuration", "error", err)
+		os.Exit(1)
+	}
+	otelEnabled := otelCfg.Enabled
 
 	// ---- Listener 1: browser-facing REST ----
 	e := newRESTEcho(container, cfg, otelEnabled, log)

@@ -348,14 +348,13 @@ func LoadConfig() (*Config, error) {
 
 	// Parse token refresh buffer for both Inoreader and OAuth2 (increased default from 5 to 10 minutes)
 	if buffer := os.Getenv("OAUTH2_TOKEN_REFRESH_BUFFER"); buffer != "" {
-		if bufferSeconds, err := strconv.Atoi(buffer); err == nil {
-			bufferDuration := time.Duration(bufferSeconds) * time.Second
-			cfg.Inoreader.TokenRefreshBuffer = bufferDuration
-			cfg.OAuth2.RefreshBuffer = bufferDuration
-		} else {
-			cfg.Inoreader.TokenRefreshBuffer = 10 * time.Minute // Increased default
-			cfg.OAuth2.RefreshBuffer = 10 * time.Minute         // Increased default
+		bufferSeconds, err := strconv.Atoi(strings.TrimSpace(buffer))
+		if err != nil {
+			return nil, fmt.Errorf("invalid OAUTH2_TOKEN_REFRESH_BUFFER %q: must be an integer number of seconds", buffer)
 		}
+		bufferDuration := time.Duration(bufferSeconds) * time.Second
+		cfg.Inoreader.TokenRefreshBuffer = bufferDuration
+		cfg.OAuth2.RefreshBuffer = bufferDuration
 	} else {
 		cfg.Inoreader.TokenRefreshBuffer = 10 * time.Minute // Increased default
 		cfg.OAuth2.RefreshBuffer = 10 * time.Minute         // Increased default

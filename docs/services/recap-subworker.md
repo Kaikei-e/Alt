@@ -224,7 +224,6 @@ Roughly half of these also accept a shorter alias without the `RECAP_SUBWORKER_`
 | `RECAP_SUBWORKER_MODEL_BACKEND` | `sentence-transformers` | Embedding backend: `sentence-transformers`, `onnx`, `hash`, `ollama-remote`. |
 | `RECAP_SUBWORKER_DEVICE` | `cpu` | Device for embedding inference (`cpu` or `cuda`). |
 | `RECAP_SUBWORKER_BATCH_SIZE` | `64` | Maximum sentences per embedding batch. |
-| `RECAP_SUBWORKER_GUNICORN_WORKERS` | `None` (`2*CPU+1`) | Override for gunicorn worker processes; defaults to `2*CPU+1` when unset. Only relevant if gunicorn is used instead of uvicorn. |
 
 ### Classification Settings
 
