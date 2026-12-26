@@ -4,8 +4,7 @@
  * Two auto-fixtures run for every test that derives from this base:
  *
  *  1. `blockExternalOrigins` — keeps the browser off the public internet.
- *     `app.html` links a Google Fonts stylesheet in `<head>`. It is
- *     render-blocking, so on a machine without egress every single
+ *     `app.html` links a Google Fonts stylesheet and the load event waits for it, so on a machine without egress every single
  *     `page.goto()` sat on it for ~13s before the socket reset — the dominant
  *     cost of the whole suite. Even where egress exists, a third-party font CDN
  *     is exactly the "don't test what you don't control" dependency Playwright's
