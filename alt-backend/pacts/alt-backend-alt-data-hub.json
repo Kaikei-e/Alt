@@ -2144,7 +2144,8 @@
           "feedId": "33333333-4444-5555-6666-777777777777"
         },
         "headers": {
-          "Content-Type": "application/json"
+          "Content-Type": "application/json",
+          "X-Alt-User-Id": "11111111-2222-3333-4444-555555555555"
         },
         "method": "POST",
         "path": "/services.datahub.v1.DataHubService/GetLatestArticleByFeedID"
@@ -3068,7 +3069,8 @@
           ]
         },
         "headers": {
-          "Content-Type": "application/json"
+          "Content-Type": "application/json",
+          "X-Alt-User-Id": "3f2504e0-4f89-41d3-9a0c-0305e82c3301"
         },
         "method": "POST",
         "path": "/services.datahub.v1.DataHubService/GetTagCooccurrences"
