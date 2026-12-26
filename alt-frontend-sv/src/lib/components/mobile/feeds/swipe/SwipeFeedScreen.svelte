@@ -60,6 +60,7 @@ const isVisualPreview = $derived(mode === "visual-preview");
 const prefetchAhead = $derived(isVisualPreview ? 4 : 2);
 
 const PAGE_SIZE = 20;
+const MAX_EMPTY_FILTERED_PAGES = 5;
 
 // State
 // svelte-ignore state_referenced_locally
@@ -72,6 +73,7 @@ let isLoading = $state(false);
 let error = $state<string | null>(null);
 let readFeeds = $state<Set<string>>(new Set());
 let dismissedLinks = new Set<string>();
+let failedPassLinks = new Set<string>();
 let activeIndex = $state(0);
 // svelte-ignore state_referenced_locally
 let isInitialLoading = $state((initialFeeds ?? []).length === 0);
@@ -141,7 +143,26 @@ function passFailureNotice(title?: string | null): string {
 		: "Could not mark article as read.";
 }
 
+function passSkippedNotice(title?: string | null): string {
+	const trimmed = title?.trim();
+	return trimmed
+		? `Could not mark "${trimmed}" as read again. It stays passed for this session and unread on the server.`
+		: "Could not mark article as read again. It stays passed for this session and unread on the server.";
+}
+
 function failDeferredPass(link: string, message: string) {
+	if (failedPassLinks.has(link)) {
+		if (isMounted) {
+			readFeeds.delete(link);
+			readFeeds = new Set(readFeeds);
+			noticeMessage = message;
+			liveRegionMessage = message;
+		} else {
+			readTodayQueue.setPendingNotice(message);
+		}
+		return;
+	}
+	failedPassLinks.add(link);
 	if (isMounted) {
 		readFeeds.delete(link);
 		readFeeds = new Set(readFeeds);
@@ -165,7 +186,10 @@ async function commitPass(
 			? updateFeedReadStatusClient(link, { keepalive: true })
 			: updateFeedReadStatusClient(link));
 	} catch {
-		failDeferredPass(link, passFailureNotice(title));
+		const message = failedPassLinks.has(link)
+			? passSkippedNotice(title)
+			: passFailureNotice(title);
+		failDeferredPass(link, message);
 	}
 }
 
@@ -456,23 +480,25 @@ $effect(() => {
 
 // Load more when running low
 $effect(() => {
-	if (
-		!isLoading &&
-		!error &&
-		hasMore &&
-		feeds.length - activeIndex < 5 &&
-		feeds.length > 0
-	) {
+	if (!isLoading && !error && hasMore && feeds.length - activeIndex < 5) {
 		void loadMore();
 	}
 });
 
 function filterIncomingFeeds(newFeeds: RenderFeed[]): RenderFeed[] {
+	const seenLinks = new Set(feeds.map((f) => canonicalize(f.link)));
 	return newFeeds.filter((f) => {
 		const link = canonicalize(f.link);
-		return (
-			!readFeeds.has(link) && !dismissedLinks.has(link) && !isFeedQueued(f)
-		);
+		if (
+			seenLinks.has(link) ||
+			readFeeds.has(link) ||
+			dismissedLinks.has(link) ||
+			isFeedQueued(f)
+		) {
+			return false;
+		}
+		seenLinks.add(link);
+		return true;
 	});
 }
 
@@ -483,12 +509,13 @@ async function loadMore() {
 	error = null;
 
 	const isFirstLoad = feeds.length === 0;
-	const requestCursor = cursor ?? undefined;
 	const requestExcludedIds =
 		excludedFeedLinkIds.length > 0 ? [...excludedFeedLinkIds] : undefined;
+	let emptyPages = 0;
 
 	try {
-		if (isFirstLoad) {
+		while (hasMore) {
+			const requestCursor = cursor ?? undefined;
 			const res = await getFeedsWithCursorClient(
 				requestCursor,
 				PAGE_SIZE,
@@ -498,51 +525,51 @@ async function loadMore() {
 			const newFeeds = res.data.map((f: SanitizedFeed) => toRenderFeed(f));
 			const filtered = filterIncomingFeeds(newFeeds);
 
-			feeds = [...feeds, ...filtered];
 			cursor = res.next_cursor || null;
 			hasMore = Boolean(res.next_cursor);
-			isInitialLoading = false;
 
-			const firstFeed = filtered[0];
-			if (firstFeed) {
-				const cacheKey = firstFeed.normalizedUrl;
+			if (filtered.length > 0) {
+				feeds = [...feeds, ...filtered];
+				isInitialLoading = false;
 
-				if (!articlePrefetcher.getCachedContent(cacheKey)) {
-					getFeedContentOnTheFlyClient(cacheKey)
-						.then((articleRes) => {
-							if (articleRes.content) {
-								articlePrefetcher.seedCache(
-									cacheKey,
-									articleRes.content,
-									articleRes.article_id || "",
-									articleRes.og_image_proxy_url || null,
-								);
-							}
-						})
-						.catch((err) => {
-							console.warn(
-								`[SwipeFeedScreen] Failed to fetch article content for first feed: ${cacheKey}`,
-								err,
-							);
-						});
+				if (isFirstLoad) {
+					const firstFeed = filtered[0];
+					if (firstFeed) {
+						const cacheKey = firstFeed.normalizedUrl;
+
+						if (!articlePrefetcher.getCachedContent(cacheKey)) {
+							getFeedContentOnTheFlyClient(cacheKey)
+								.then((articleRes) => {
+									if (articleRes.content) {
+										articlePrefetcher.seedCache(
+											cacheKey,
+											articleRes.content,
+											articleRes.article_id || "",
+											articleRes.og_image_proxy_url || null,
+										);
+									}
+								})
+								.catch((err) => {
+									console.warn(
+										`[SwipeFeedScreen] Failed to fetch article content for first feed: ${cacheKey}`,
+										err,
+									);
+								});
+						}
+					}
+				} else if (isVisualPreview) {
+					triggerBatchImagePrefetch(filtered);
 				}
+				break;
 			}
-		} else {
-			const res = await getFeedsWithCursorClient(
-				requestCursor,
-				PAGE_SIZE,
-				requestExcludedIds,
-			);
-			if (generation !== loadGeneration) return;
-			const newFeeds = res.data.map((f: SanitizedFeed) => toRenderFeed(f));
-			const filtered = filterIncomingFeeds(newFeeds);
 
-			feeds = [...feeds, ...filtered];
-			cursor = res.next_cursor || null;
-			hasMore = Boolean(res.next_cursor);
-
-			if (isVisualPreview && filtered.length > 0) {
-				triggerBatchImagePrefetch(filtered);
+			emptyPages++;
+			if (!hasMore) {
+				break;
+			}
+			if (emptyPages >= MAX_EMPTY_FILTERED_PAGES) {
+				error = "No new feeds found after checking several pages";
+				break;
 			}
 		}
 	} catch (err) {
