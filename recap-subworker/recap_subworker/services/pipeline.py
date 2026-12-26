@@ -206,11 +206,14 @@ class EvidencePipeline:
 
         # Merge excessive clusters if > 10
         if cluster_result.labels.size > 0:
-            cluster_result.labels = self._merge_excessive_clusters(
-                cluster_result.labels, embeddings, max_clusters=10
-            )
-            noise = int((cluster_result.labels < 0).sum())
-            response.diagnostics.noise_ratio = noise / float(cluster_result.labels.size)
+            if not cluster_result.found_clusters:
+                response.diagnostics.noise_ratio = 1.0
+            else:
+                cluster_result.labels = self._merge_excessive_clusters(
+                    cluster_result.labels, embeddings, max_clusters=10
+                )
+                noise = int((cluster_result.labels < 0).sum())
+                response.diagnostics.noise_ratio = noise / float(cluster_result.labels.size)
 
         return cluster_result
 

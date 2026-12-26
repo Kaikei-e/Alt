@@ -21,6 +21,7 @@ class ClusterResult:
     dbcv_score: float | None = None
     silhouette_score: float | None = None
     used_fallback: bool = False
+    found_clusters: bool = True
 
 
 @runtime_checkable

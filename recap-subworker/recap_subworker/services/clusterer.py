@@ -134,6 +134,7 @@ class ClusterResult:
     dbcv_score: float | None = None
     silhouette_score: float | None = None
     used_fallback: bool = False  # True if MiniBatchKMeans fallback was used
+    found_clusters: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -169,14 +170,20 @@ class _GridCandidate:
     min_samples: int
 
 
+class _CandidateScore(NamedTuple):
+    found_clusters: bool
+    has_score: bool
+    composite: float
+
+
 class _BestGridResult(NamedTuple):
-    score: float
+    score: _CandidateScore
     result: ClusterResult | None
 
 
 class _GridEvaluation(NamedTuple):
     result: ClusterResult
-    score: float
+    score: _CandidateScore
     min_cluster_size: int
     min_samples: int
 
@@ -272,6 +279,7 @@ class _HdbscanRunOutcome(NamedTuple):
     probs: np.ndarray
     used_umap: bool
     used_fallback: bool
+    found_clusters: bool = True
 
 
 def _empty_cluster_result() -> ClusterResult:
@@ -351,9 +359,21 @@ def _is_invalid_optimization_input(embeddings: np.ndarray) -> bool:
     )
 
 
-def _composite_score(result: ClusterResult) -> float:
+def _composite_score(result: ClusterResult) -> float | None:
     """Compute weighted clustering quality score (0.6*silhouette + 0.4*DBCV)."""
-    return 0.6 * (result.silhouette_score or 0.0) + 0.4 * (result.dbcv_score or 0.0)
+    if result.silhouette_score is None or result.dbcv_score is None:
+        return None
+    return 0.6 * result.silhouette_score + 0.4 * result.dbcv_score
+
+
+def _candidate_score(result: ClusterResult) -> _CandidateScore:
+    """Rank structured results above unstructured ones, and fully scored above partial."""
+    if not result.found_clusters:
+        return _CandidateScore(False, False, float("-inf"))
+    score = _composite_score(result)
+    if score is None:
+        return _CandidateScore(True, False, float("-inf"))
+    return _CandidateScore(True, True, score)
 
 
 def _select_better_grid_result(
@@ -361,9 +381,9 @@ def _select_better_grid_result(
     candidate: _GridEvaluation,
 ) -> _BestGridResult:
     """Select the higher-scoring grid result, breaking exact ties by larger mcs then ms."""
-    if candidate.score > best.score:
+    if best.result is None or candidate.score > best.score:
         return _BestGridResult(score=candidate.score, result=candidate.result)
-    if candidate.score == best.score and best.result:
+    if candidate.score == best.score:
         better_mcs = candidate.min_cluster_size > best.result.params.min_cluster_size
         same_mcs_better_ms = (
             candidate.min_cluster_size == best.result.params.min_cluster_size
@@ -562,9 +582,11 @@ class Clusterer:
         )
 
         if reduced.shape[0] < max(2, effective_mcs, effective_ms):
-            labels = np.arange(n_original, dtype=int)
-            probs = np.ones_like(labels, dtype=float)
-            return _HdbscanRunOutcome(labels, probs, used_umap=False, used_fallback=False)
+            labels = np.zeros(n_original, dtype=int)
+            probs = np.zeros(n_original, dtype=float)
+            return _HdbscanRunOutcome(
+                labels, probs, used_umap=False, used_fallback=False, found_clusters=False
+            )
 
         def run_hdbscan() -> tuple[np.ndarray, np.ndarray]:
             clusterer = HDBSCAN(
@@ -608,12 +630,20 @@ class Clusterer:
                 labels, probs = self._fallback_minibatch_kmeans(reduced)
                 used_fallback = True
 
+        found_clusters = True
         if (labels >= 0).sum() == 0:
-            labels = np.arange(n_original, dtype=int)
-            probs = np.ones_like(labels, dtype=float)
+            labels = np.zeros(n_original, dtype=int)
+            probs = np.zeros(n_original, dtype=float)
             use_umap = False
+            found_clusters = False
 
-        return _HdbscanRunOutcome(labels, probs, used_umap=use_umap, used_fallback=used_fallback)
+        return _HdbscanRunOutcome(
+            labels,
+            probs,
+            used_umap=use_umap,
+            used_fallback=used_fallback,
+            found_clusters=found_clusters,
+        )
 
     def _recluster_noise(
         self,
@@ -693,11 +723,14 @@ class Clusterer:
                     allow_single_cluster=hdbscan_allow_single_cluster,
                 ),
             )
-            self._recluster_noise(reduced, outcome.labels, outcome.probs, min_cluster_size)
-
-            # Calculate DBCV score using the reduced space (or embeddings if UMAP not used)
-            dbcv = self._calculate_dbcv(reduced, outcome.labels)
-            sil_score = self._calculate_silhouette(reduced, outcome.labels)
+            if outcome.found_clusters:
+                self._recluster_noise(reduced, outcome.labels, outcome.probs, min_cluster_size)
+                # Calculate DBCV score using the reduced space (or embeddings if UMAP not used)
+                dbcv = self._calculate_dbcv(reduced, outcome.labels)
+                sil_score = self._calculate_silhouette(reduced, outcome.labels)
+            else:
+                dbcv = None
+                sil_score = None
 
             return ClusterResult(
                 labels=outcome.labels,
@@ -710,6 +743,7 @@ class Clusterer:
                 dbcv_score=dbcv,
                 silhouette_score=sil_score,
                 used_fallback=outcome.used_fallback,
+                found_clusters=outcome.found_clusters,
             )
 
     def _calculate_dbcv(
@@ -743,7 +777,7 @@ class Clusterer:
             if mask.sum() < _MIN_CLUSTER_COUNT:
                 return None
 
-            filtered_X = X[mask]  # noqa: N806 - ML feature matrix convention
+            filtered_X = np.asarray(X[mask], dtype=np.float64)  # noqa: N806 - ML feature matrix convention
             filtered_labels = labels[mask]
 
             # DBCV requires at least 2 distinct clusters
@@ -842,7 +876,7 @@ class Clusterer:
         )
         return _GridEvaluation(
             result=result,
-            score=_composite_score(result),
+            score=_candidate_score(result),
             min_cluster_size=candidate.min_cluster_size,
             min_samples=candidate.min_samples,
         )
@@ -858,7 +892,7 @@ class Clusterer:
         token_counts: np.ndarray | None,
     ) -> ClusterResult:
         """Recursively split oversized clusters when token counts are supplied."""
-        if token_counts is not None and result.labels.size > 0:
+        if token_counts is not None and result.found_clusters and result.labels.size > 0:
             new_labels, new_probs = self.recursive_cluster(
                 embeddings, result.labels, result.probabilities, token_counts
             )
@@ -882,7 +916,10 @@ class Clusterer:
             return self.cluster(embeddings, min_cluster_size=5, min_samples=2)
 
         n_data_points = embeddings.shape[0]
-        best = _BestGridResult(score=-2.0, result=None)
+        best = _BestGridResult(
+            score=_CandidateScore(False, False, float("-inf")),
+            result=None,
+        )
 
         for n_neighbors in ranges.umap_n_neighbors_range:
             for n_components in ranges.umap_n_components_range:
@@ -1053,8 +1090,8 @@ class Clusterer:
         trial: optuna.Trial,
         space: _OptunaSearchSpace,
         config: _OptimizeConfig,
-    ) -> float:
-        """Suggest hyperparameters for one Optuna trial and return its composite score."""
+    ) -> _GridEvaluation | None:
+        """Suggest hyperparameters for one Optuna trial and return its evaluation."""
         logged_params: dict[str, int | None] = {
             "min_cluster_size": None,
             "min_samples": None,
@@ -1086,7 +1123,12 @@ class Clusterer:
                 hdbscan_cluster_selection_method=config.hdbscan_cluster_selection_method,
                 hdbscan_allow_single_cluster=config.hdbscan_allow_single_cluster,
             )
-            return _composite_score(result)
+            return _GridEvaluation(
+                result=result,
+                score=_candidate_score(result),
+                min_cluster_size=mcs,
+                min_samples=ms,
+            )
         except (IndexError, ValueError, RuntimeError, TypeError) as e:
             _LOGGER.warning(
                 "optuna_trial_failed",
@@ -1094,7 +1136,7 @@ class Clusterer:
                 params=logged_params,
                 error=str(e),
             )
-            return float("-inf")
+            return None
 
     def _optimize_clustering_optuna(
         self,
@@ -1118,9 +1160,18 @@ class Clusterer:
 
         ranges = _resolve_search_ranges(config)
         space = _build_optuna_search_space(embeddings.shape[0], ranges)
+        best = _BestGridResult(
+            score=_CandidateScore(False, False, float("-inf")),
+            result=None,
+        )
 
         def objective(trial: optuna.Trial) -> float:
-            return self._evaluate_optuna_trial(embeddings, trial, space, config)
+            nonlocal best
+            evaluation = self._evaluate_optuna_trial(embeddings, trial, space, config)
+            if evaluation is None:
+                return float("-inf")
+            best = _select_better_grid_result(best, evaluation)
+            return evaluation.score.composite if evaluation.score.has_score else float("-inf")
 
         sampler = TPESampler(seed=42)
         study = optuna.create_study(direction="maximize", sampler=sampler)
@@ -1132,17 +1183,20 @@ class Clusterer:
         else:
             study.optimize(objective, n_trials=n_trials)
 
-        best_params = study.best_params
-        best_result = self.cluster(
-            embeddings,
-            min_cluster_size=best_params["min_cluster_size"],
-            min_samples=best_params["min_samples"],
-            umap_n_neighbors=best_params.get("umap_n_neighbors"),
-            umap_n_components=best_params.get("umap_n_components"),
-            hdbscan_cluster_selection_epsilon=0.5,
-            hdbscan_cluster_selection_method=config.hdbscan_cluster_selection_method,
-            hdbscan_allow_single_cluster=config.hdbscan_allow_single_cluster,
-        )
+        if best.result is not None and not best.score.has_score:
+            best_result = best.result
+        else:
+            best_params = study.best_params
+            best_result = self.cluster(
+                embeddings,
+                min_cluster_size=best_params["min_cluster_size"],
+                min_samples=best_params["min_samples"],
+                umap_n_neighbors=best_params.get("umap_n_neighbors"),
+                umap_n_components=best_params.get("umap_n_components"),
+                hdbscan_cluster_selection_epsilon=0.5,
+                hdbscan_cluster_selection_method=config.hdbscan_cluster_selection_method,
+                hdbscan_allow_single_cluster=config.hdbscan_allow_single_cluster,
+            )
         return self._apply_recursive_clustering(embeddings, best_result, config.token_counts)
 
     def subcluster_other(
@@ -1162,7 +1216,7 @@ class Clusterer:
             hdbscan_allow_single_cluster=True,
         )
 
-        if token_counts is not None and result.labels.size > 0:
+        if token_counts is not None and result.found_clusters and result.labels.size > 0:
             new_labels, new_probs = self.recursive_cluster(
                 embeddings, result.labels, result.probabilities, token_counts
             )
