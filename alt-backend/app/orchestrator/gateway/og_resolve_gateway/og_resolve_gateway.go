@@ -153,9 +153,10 @@ func (g *Gateway) robotsGroup(ctx context.Context, target *url.URL) (*robotstxt.
 		return nil, err
 	}
 
-	// 4xx means "no robots.txt" and is permission to proceed; 5xx is the host
-	// failing rather than answering, and rawGet already surfaced that as an
-	// error. Anything else we parse.
+	// A 5xx is the host failing rather than answering. A 4xx means "no robots.txt" and is permission to proceed.
+	if status >= http.StatusInternalServerError {
+		return nil, fmt.Errorf("og resolve: robots.txt of %s answered %d", target.Host, status)
+	}
 	var group *robotstxt.Group
 	if status == http.StatusOK {
 		group = parseRobotsGroup(body, userAgent)

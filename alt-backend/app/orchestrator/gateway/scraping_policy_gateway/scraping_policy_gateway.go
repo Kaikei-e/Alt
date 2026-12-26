@@ -149,6 +149,11 @@ func (g *ScrapingPolicyGateway) pathMatches(articlePath, disallowPath string) bo
 	// Simple pattern matching for robots.txt disallow paths
 	// This handles basic wildcards and exact matches
 
+	// articlePath comes from url.URL.Path, which is already decoded.
+	if decoded, err := url.PathUnescape(disallowPath); err == nil {
+		disallowPath = decoded
+	}
+
 	// Exact match
 	if articlePath == disallowPath {
 		return true

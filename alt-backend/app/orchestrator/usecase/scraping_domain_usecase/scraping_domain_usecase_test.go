@@ -4,8 +4,12 @@ import (
 	"alt/domain"
 	"alt/mocks"
 	"alt/utils/logger"
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
+	"net/http"
 	"testing"
 	"time"
 
@@ -400,6 +404,96 @@ func TestScrapingDomainUsecase_RefreshAllRobotsTxt_PartialFailure(t *testing.T) 
 
 	// Should not return error if at least one domain succeeded
 	require.NoError(t, err)
+}
+
+func TestScrapingDomainUsecase_RefreshRobotsTxt_ServerErrorKeepsStoredRules(t *testing.T) {
+	readAt := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	tests := map[string]struct {
+		status    int
+		wantRules []string
+		wantDelay int
+	}{
+		"503 is unreachable": {status: http.StatusServiceUnavailable, wantRules: []string{"/private/"}, wantDelay: 20},
+		"404 is no file":     {status: http.StatusNotFound, wantRules: []string{}, wantDelay: 0},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			domainPort := mocks.NewMockScrapingDomainPort(ctrl)
+			robotsPort := mocks.NewMockRobotsTxtFetcherPort(ctrl)
+			content, delay, readStatus, fetchedAt := "User-agent: *\nDisallow: /private/", 20, http.StatusOK, readAt
+			stored := &domain.ScrapingDomain{
+				ID: uuid.New(), Domain: "example.com", Scheme: "https",
+				RobotsTxtContent: &content, RobotsTxtFetchedAt: &fetchedAt, RobotsTxtLastStatus: &readStatus,
+				RobotsCrawlDelaySec: &delay, RobotsDisallowPaths: []string{"/private/"},
+			}
+			domainPort.EXPECT().GetByID(gomock.Any(), stored.ID).Return(stored, nil)
+			robotsPort.EXPECT().FetchRobotsTxt(gomock.Any(), "example.com", "https").
+				Return(&domain.RobotsTxt{Content: "error page", StatusCode: tt.status, DisallowPaths: []string{}}, nil)
+			var saved domain.ScrapingDomain
+			domainPort.EXPECT().Save(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, sd *domain.ScrapingDomain) error {
+				saved = *sd
+				return nil
+			})
+
+			require.NoError(t, NewScrapingDomainUsecaseWithRobotsTxt(domainPort, robotsPort).RefreshRobotsTxt(t.Context(), stored.ID))
+
+			assert.Equal(t, tt.wantRules, saved.RobotsDisallowPaths)
+			assert.Equal(t, tt.wantDelay, *saved.RobotsCrawlDelaySec)
+			assert.Equal(t, tt.status, *saved.RobotsTxtLastStatus)
+			assert.Equal(t, tt.status == http.StatusServiceUnavailable, saved.RobotsTxtFetchedAt.Equal(readAt), "fetched_at tells how old the rules are")
+		})
+	}
+}
+
+// refreshTwo refreshes two domains and returns what was logged; the first one succeeds, the second one ends in fetchErr or saveErr.
+func refreshTwo(t *testing.T, ctx context.Context, fetchSecond func() error, saveErr error) (string, error) {
+	t.Helper()
+	var logged bytes.Buffer
+	previous := logger.Logger
+	logger.Logger = slog.New(slog.NewTextHandler(&logged, nil))
+	t.Cleanup(func() { logger.Logger = previous })
+
+	ctrl := gomock.NewController(t)
+	domainPort := mocks.NewMockScrapingDomainPort(ctrl)
+	robotsPort := mocks.NewMockRobotsTxtFetcherPort(ctrl)
+	good := &domain.ScrapingDomain{ID: uuid.New(), Domain: "good.example.com", Scheme: "https"}
+	bad := &domain.ScrapingDomain{ID: uuid.New(), Domain: "bad.example.com", Scheme: "https"}
+	read := &domain.RobotsTxt{StatusCode: http.StatusOK, DisallowPaths: []string{}}
+	domainPort.EXPECT().List(gomock.Any(), 0, 50).Return([]*domain.ScrapingDomain{good, bad}, nil)
+	domainPort.EXPECT().GetByID(gomock.Any(), good.ID).Return(good, nil)
+	domainPort.EXPECT().GetByID(gomock.Any(), bad.ID).Return(bad, nil)
+	robotsPort.EXPECT().FetchRobotsTxt(gomock.Any(), good.Domain, "https").Return(read, nil)
+	robotsPort.EXPECT().FetchRobotsTxt(gomock.Any(), bad.Domain, "https").
+		DoAndReturn(func(context.Context, string, string) (*domain.RobotsTxt, error) { return read, fetchSecond() })
+	domainPort.EXPECT().Save(gomock.Any(), good).Return(nil)
+	domainPort.EXPECT().Save(gomock.Any(), bad).Return(saveErr).MaxTimes(1)
+
+	err := NewScrapingDomainUsecaseWithRobotsTxt(domainPort, robotsPort).RefreshAllRobotsTxt(ctx)
+	return logged.String(), err
+}
+
+func TestScrapingDomainUsecase_RefreshAllRobotsTxt_OnlyOurOwnFailuresAreErrors(t *testing.T) {
+	noSuchName := &domain.UpstreamFetchError{URL: "https://bad.example.com/robots.txt", Cause: errors.New("no such host")}
+
+	logged, err := refreshTwo(t, t.Context(), func() error { return noSuchName }, nil)
+	require.NoError(t, err)
+	assert.Contains(t, logged, "level=WARN")
+	assert.Contains(t, logged, "bad.example.com")
+	assert.NotContains(t, logged, "level=ERROR", "a site that does not answer is not a fault of ours")
+
+	logged, err = refreshTwo(t, t.Context(), func() error { return nil }, errors.New("data-hub refused the row"))
+	require.NoError(t, err)
+	assert.Contains(t, logged, "level=ERROR")
+}
+
+func TestScrapingDomainUsecase_RefreshAllRobotsTxt_RunningOutOfTimeIsNotSuccess(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	_, err := refreshTwo(t, ctx, func() error { cancel(); return ctx.Err() }, nil)
+
+	require.ErrorIs(t, err, context.Canceled)
 }
 
 func TestScrapingDomainUsecase_EnsureDomainsFromFeedLinks_NoRepository(t *testing.T) {

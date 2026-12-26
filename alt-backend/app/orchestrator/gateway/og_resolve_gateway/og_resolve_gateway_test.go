@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"alt/domain"
@@ -149,6 +150,36 @@ func TestFetchOgImage_NoTagIsSettled(t *testing.T) {
 	assert.Equal(t, domain.OgImageNoTag, refusal)
 	assert.Zero(t, refusal.RetryAfter(1))
 	assert.Zero(t, refusal.RetryAfter(9), "a page without the tag does not grow one by being asked again")
+}
+
+// A failing host has not said yes, so its page is left alone and the card is retried.
+func TestFetchOgImage_FailingRobotsIsNeitherPermissionNorRemembered(t *testing.T) {
+	var robotsStatus atomic.Int32
+	robotsStatus.Store(http.StatusServiceUnavailable)
+	var pageRequests atomic.Int32
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/robots.txt" {
+			w.WriteHeader(int(robotsStatus.Load()))
+			_, _ = w.Write([]byte("User-agent: *\nDisallow: /private\n"))
+			return
+		}
+		pageRequests.Add(1)
+		_, _ = w.Write([]byte(`<html><head><meta property="og:image" content="https://cdn.example.com/a.jpg"></head></html>`))
+	}))
+	defer server.Close()
+	gateway := newTestGateway(server.Client())
+
+	_, refusal, err := gateway.FetchOgImage(context.Background(), server.URL+"/private/a")
+	require.NoError(t, err)
+	assert.Equal(t, domain.OgImageFetchError, refusal)
+	assert.Zero(t, pageRequests.Load())
+
+	robotsStatus.Store(http.StatusOK)
+	_, refusal, err = gateway.FetchOgImage(context.Background(), server.URL+"/private/a")
+	require.NoError(t, err)
+	assert.Equal(t, domain.OgImageRefusedByRobots, refusal)
+	assert.Zero(t, pageRequests.Load())
 }
 
 // robots.txt is fetched once per host, not once per feed. A grid of twenty

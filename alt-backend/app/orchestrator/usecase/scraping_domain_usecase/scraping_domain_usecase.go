@@ -7,7 +7,9 @@ import (
 	"alt/orchestrator/port/scraping_domain_port"
 	"alt/utils/logger"
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -83,18 +85,20 @@ func (u *ScrapingDomainUsecase) RefreshRobotsTxt(ctx context.Context, id uuid.UU
 	// Update domain with robots.txt data
 	robotsTxtURL := fmt.Sprintf("%s://%s/robots.txt", scrapingDomain.Scheme, scrapingDomain.Domain)
 	scrapingDomain.RobotsTxtURL = &robotsTxtURL
-	// Copy Content to avoid dangling pointer
-	content := robotsTxt.Content
-	scrapingDomain.RobotsTxtContent = &content
 	now := time.Now()
-	scrapingDomain.RobotsTxtFetchedAt = &now
 	statusCode := robotsTxt.StatusCode
 	scrapingDomain.RobotsTxtLastStatus = &statusCode
-	// Copy CrawlDelay to avoid dangling pointer
-	crawlDelay := robotsTxt.CrawlDelay
-	scrapingDomain.RobotsCrawlDelaySec = &crawlDelay
-	scrapingDomain.RobotsDisallowPaths = robotsTxt.DisallowPaths
 	scrapingDomain.UpdatedAt = now
+	if !robotsTxt.Unreachable() {
+		// Copy Content to avoid dangling pointer
+		content := robotsTxt.Content
+		scrapingDomain.RobotsTxtContent = &content
+		scrapingDomain.RobotsTxtFetchedAt = &now
+		// Copy CrawlDelay to avoid dangling pointer
+		crawlDelay := robotsTxt.CrawlDelay
+		scrapingDomain.RobotsCrawlDelaySec = &crawlDelay
+		scrapingDomain.RobotsDisallowPaths = robotsTxt.DisallowPaths
+	}
 
 	// Save updated domain
 	if err := u.scrapingDomainPort.Save(ctx, scrapingDomain); err != nil {
@@ -130,9 +134,12 @@ func (u *ScrapingDomainUsecase) RefreshAllRobotsTxt(ctx context.Context) error {
 		// Process each domain in the batch
 		for _, domain := range domains {
 			if err := u.RefreshRobotsTxt(ctx, domain.ID); err != nil {
+				if ctx.Err() != nil {
+					return fmt.Errorf("robots.txt refresh stopped after %d domains: %w", totalProcessed, ctx.Err())
+				}
 				totalErrors++
 				// Log error but continue processing other domains
-				logger.Logger.ErrorContext(ctx, "Failed to refresh robots.txt for domain", "domain", domain.Domain, "error", err)
+				logger.Logger.Log(ctx, refreshFailureLevel(err), "Failed to refresh robots.txt for domain", "domain", domain.Domain, "error", err)
 				continue
 			}
 			totalProcessed++
@@ -152,6 +159,15 @@ func (u *ScrapingDomainUsecase) RefreshAllRobotsTxt(ctx context.Context) error {
 	}
 
 	return nil
+}
+
+// refreshFailureLevel keeps ERROR for our own faults; a site that does not answer is not one.
+func refreshFailureLevel(err error) slog.Level {
+	var upstream *domain.UpstreamFetchError
+	if errors.As(err, &upstream) {
+		return slog.LevelWarn
+	}
+	return slog.LevelError
 }
 
 // EnsureDomainsFromFeedLinks ensures that all domains from feed_links exist in scraping_domains
