@@ -111,3 +111,64 @@ func TestMultiHandler_LevelFiltering(t *testing.T) {
 		t.Errorf("INFO did not reach OTel exporter: %v", bodies)
 	}
 }
+
+func TestMultiHandler_LevelVarAndDerivatives(t *testing.T) {
+	exp := installMemoryLoggerProvider(t)
+	var lv slog.LevelVar
+	lv.Set(slog.LevelInfo)
+
+	var cases []struct {
+		name string
+		h    slog.Handler
+	}
+	out := captureStdout(t, func() {
+		base := NewMultiHandler(&lv, "mq-hub")
+		withAttrs := base.WithAttrs([]slog.Attr{slog.String("k", "v")})
+		withGroup := base.WithGroup("g")
+		withEmptyGroup := base.WithGroup("")
+		cases = []struct {
+			name string
+			h    slog.Handler
+		}{
+			{"base", base},
+			{"withAttrs", withAttrs},
+			{"withGroup", withGroup},
+			{"withAttrsThenGroup", withAttrs.WithGroup("g")},
+			{"withEmptyGroup", withEmptyGroup},
+		}
+		for _, tc := range cases {
+			log := slog.New(tc.h)
+			lv.Set(slog.LevelInfo)
+			log.Debug(tc.name + "-debug-at-info")
+			log.Info(tc.name + "-info-at-info")
+
+			lv.Set(slog.LevelDebug)
+			log.Debug(tc.name + "-debug-at-debug")
+
+			lv.Set(slog.LevelWarn)
+			log.Info(tc.name + "-info-at-warn")
+		}
+	})
+
+	bodies := exp.bodies()
+	for _, tc := range cases {
+		blocked := []string{tc.name + "-debug-at-info", tc.name + "-info-at-warn"}
+		allowed := []string{tc.name + "-info-at-info", tc.name + "-debug-at-debug"}
+		for _, msg := range blocked {
+			if strings.Contains(out, msg) {
+				t.Errorf("%s reached stdout unexpectedly", msg)
+			}
+			if slices.Contains(bodies, msg) {
+				t.Errorf("%s reached OTel exporter unexpectedly", msg)
+			}
+		}
+		for _, msg := range allowed {
+			if !strings.Contains(out, msg) {
+				t.Errorf("%s did not reach stdout", msg)
+			}
+			if !slices.Contains(bodies, msg) {
+				t.Errorf("%s did not reach OTel exporter", msg)
+			}
+		}
+	}
+}
