@@ -91,3 +91,26 @@ func TestFetchUnwarmedOgImageURLsPG_ListsImagesOfLiveFeedsWithNoLiveCopy(t *test
 	require.NoError(t, err)
 	assert.Len(t, got, 1)
 }
+
+func TestFetchUnwarmedOgImageURLsPG_SkipsImagesOnlyOnFeedsPastDisplayWindow(t *testing.T) {
+	pool := pgtest.NewDB(t)
+	repo := &ImageRepository{pool: pool}
+	var feedLink string
+	require.NoError(t, pool.QueryRow(t.Context(),
+		`INSERT INTO feed_links (url) VALUES ('https://example.com/feed') RETURNING id`).Scan(&feedLink))
+	addFeed := func(page, image string, createdAge time.Duration) {
+		_, err := pool.Exec(t.Context(), `INSERT INTO feeds
+			(title, description, website_url, pub_date, created_at, updated_at, og_image_url, feed_link_id)
+			VALUES ('t', 'd', $1, now(), now() - $2::interval, now(), $3, $4)`, page, createdAge, image, feedLink)
+		require.NoError(t, err)
+	}
+	const host = "https://images.example.com/"
+	addFeed("https://example.com/old", host+"old-only.png", 8*24*time.Hour)
+	addFeed("https://example.com/shared-old", host+"shared.png", 8*24*time.Hour)
+	addFeed("https://example.com/shared-new", host+"shared.png", 24*time.Hour)
+	addFeed("https://example.com/recent", host+"recent.png", 6*24*time.Hour)
+
+	got, err := repo.FetchUnwarmedOgImageURLs(t.Context(), 10)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{host + "shared.png", host + "recent.png"}, got)
+}

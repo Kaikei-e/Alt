@@ -294,3 +294,139 @@ func TestOgpImageWarmerJob_StillWarmsWhenHoldsAreUnavailable(t *testing.T) {
 
 	assert.EqualValues(t, 1, got["warmed"])
 }
+
+type failingHoldStore struct {
+	getErr   error
+	setErr   error
+	getCalls int
+	setCalls int
+}
+
+func (s *failingHoldStore) SetHold(context.Context, string, string, time.Duration) error {
+	s.setCalls++
+	return s.setErr
+}
+
+func (s *failingHoldStore) HoldRemaining(context.Context, string) (time.Duration, error) {
+	s.getCalls++
+	return 0, s.getErr
+}
+
+type cancellingWarmer struct {
+	inner  imageWarmer
+	cancel context.CancelFunc
+}
+
+func (c *cancellingWarmer) WarmCache(ctx context.Context, imageURL string) (domain.ImageWarmOutcome, error) {
+	outcome, err := c.inner.WarmCache(ctx, imageURL)
+	c.cancel()
+	return outcome, err
+}
+
+func (c *cancellingWarmer) GenerateProxyURL(imageURL string) string {
+	return c.inner.GenerateProxyURL(imageURL)
+}
+
+func captureJobLogs(t *testing.T, ctx context.Context, fn func(context.Context) error) []map[string]any {
+	t.Helper()
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
+	defer slog.SetDefault(prev)
+
+	require.NoError(t, fn(ctx))
+
+	var records []map[string]any
+	for line := range strings.Lines(buf.String()) {
+		var rec map[string]any
+		require.NoError(t, json.Unmarshal([]byte(line), &rec))
+		records = append(records, rec)
+	}
+	return records
+}
+
+func TestOgpImageWarmerJob_LogsCountsAndHoldWarningWhenCancelled(t *testing.T) {
+	w := newWarmerWorld()
+	w.serve(pngBody(t), warmerImageURL(allowedHost, 1), warmerImageURL(allowedHost, 2))
+	store := &failingHoldStore{getErr: errors.New("redis is down")}
+	uc := image_proxy_usecase.NewImageProxyUsecase(
+		w, image_proxy_gateway.NewProcessingGateway(), w, image_proxy.NewSigner("test-secret"), w, nil, 600, 80, 0)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	fn := ogpImageWarmerJobFn(w, &cancellingWarmer{inner: uc, cancel: cancel}, rate_limiter.NewHolds(store, "test", "test"))
+
+	records := captureJobLogs(t, ctx, fn)
+
+	var completed map[string]any
+	holdWarns := 0
+	for _, rec := range records {
+		if rec["msg"] == "OGP image warmer: completed" {
+			completed = rec
+		}
+		if rec["level"] == "WARN" && strings.Contains(fmt.Sprint(rec["msg"]), "holds unavailable") {
+			holdWarns++
+		}
+	}
+	assert.Equal(t, 1, holdWarns, "expected one hold warning on cancellation")
+	require.NotNil(t, completed, "expected completion counts log on cancellation")
+	assert.EqualValues(t, 2, completed["total"])
+	assert.EqualValues(t, 1, completed["warmed"])
+}
+
+func TestOgpImageWarmerJob_StopsAskingBrokenHoldStoreAfterFirstFailure(t *testing.T) {
+	for name, tt := range map[string]struct {
+		store       *failingHoldStore
+		wantGet     int
+		wantSet     int
+		wantWarmed  int
+		wantPerm    int
+		secondIsBad bool
+	}{
+		"lookup fails": {
+			store:      &failingHoldStore{getErr: errors.New("redis is down")},
+			wantGet:    1,
+			wantSet:    0,
+			wantWarmed: 2,
+			wantPerm:   1,
+		},
+		"write fails": {
+			store:       &failingHoldStore{setErr: errors.New("redis is down")},
+			wantGet:     1,
+			wantSet:     1,
+			wantWarmed:  1,
+			wantPerm:    2,
+			secondIsBad: true,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWarmerWorld()
+			w.serve([]byte(undecodableBody), warmerImageURL(allowedHost, 1))
+			if tt.secondIsBad {
+				w.serve([]byte(undecodableBody), warmerImageURL(allowedHost, 2))
+			} else {
+				w.serve(pngBody(t), warmerImageURL(allowedHost, 2))
+			}
+			w.serve(pngBody(t), warmerImageURL(allowedHost, 3))
+
+			records := captureJobLogs(t, t.Context(), warmerJobWithHolds(w, tt.store))
+
+			assert.Equal(t, tt.wantGet, tt.store.getCalls, "hold store lookups")
+			assert.Equal(t, tt.wantSet, tt.store.setCalls, "hold store writes")
+
+			var completed map[string]any
+			holdWarns := 0
+			for _, rec := range records {
+				if rec["msg"] == "OGP image warmer: completed" {
+					completed = rec
+				}
+				if rec["level"] == "WARN" && strings.Contains(fmt.Sprint(rec["msg"]), "holds unavailable") {
+					holdWarns++
+				}
+			}
+			require.NotNil(t, completed)
+			assert.EqualValues(t, tt.wantWarmed, completed["warmed"])
+			assert.EqualValues(t, tt.wantPerm, completed["permanent_failure"])
+			assert.Equal(t, 1, holdWarns, "expected one hold warning per run")
+		})
+	}
+}
