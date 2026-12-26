@@ -106,6 +106,13 @@ describe("Swipe visual preview page first card", () => {
 		};
 	}
 
+	const body = (ogImageProxyUrl = ""): TextResponse => ({
+		content: "<p>Body.</p>",
+		article_id: "article-1",
+		og_image_url: "",
+		og_image_proxy_url: ogImageProxyUrl,
+	});
+
 	async function openPage(feed: RenderFeed) {
 		const text = Promise.withResolvers<TextResponse>();
 		getText.mockReturnValue(text.promise);
@@ -136,7 +143,7 @@ describe("Swipe visual preview page first card", () => {
 			"https://example.com/pending",
 		]);
 
-		text.resolve({ content: "<p>Body.</p>", article_id: "article-1" });
+		text.resolve(body());
 		await settle();
 		expect(getText).toHaveBeenCalledTimes(1);
 	});
@@ -164,11 +171,7 @@ describe("Swipe visual preview page first card", () => {
 			.element(page.getByTestId("thumbnail-image"))
 			.toHaveAttribute("src", ROW_IMAGE);
 
-		text.resolve({
-			content: "<p>Body.</p>",
-			article_id: "article-1",
-			og_image_proxy_url: TEXT_IMAGE,
-		});
+		text.resolve(body(TEXT_IMAGE));
 		await settle();
 
 		expect(loadProxyImageDefault.mock.calls.map(([url]) => url)).toEqual([
@@ -184,11 +187,7 @@ describe("Swipe visual preview page first card", () => {
 		await settle();
 		expect(resolveOgImage).not.toHaveBeenCalled();
 
-		text.resolve({
-			content: "<p>Body.</p>",
-			article_id: "article-1",
-			og_image_proxy_url: TEXT_IMAGE,
-		});
+		text.resolve(body(TEXT_IMAGE));
 
 		await expect
 			.element(page.getByTestId("thumbnail-image"))
@@ -200,7 +199,7 @@ describe("Swipe visual preview page first card", () => {
 		resolveOgImage.mockResolvedValue({ status: "resolved", url: ROW_IMAGE });
 		const text = await openPage(makeFeed("image-resolved", ""));
 
-		text.resolve({ content: "<p>Body.</p>", article_id: "article-1" });
+		text.resolve(body());
 
 		await expect
 			.element(page.getByTestId("thumbnail-image"))

@@ -9,48 +9,25 @@ import type { RenderFeed } from "#lib/schema/feed.js";
 import { isDesktop } from "#lib/stores/viewport.svelte.js";
 import { articlePrefetcher } from "#lib/utils/articlePrefetcher.js";
 
-interface ArticleData {
-	firstArticleImageUrl: string | null;
-	firstArticleContent: string | null;
-	firstArticleId: string | null;
-}
-
 interface PageData {
 	initialFeeds: RenderFeed[];
 	nextCursor: string | null;
-	articleData: ArticleData;
 }
 
 const { data }: { data: PageData } = $props();
 
-const resolvedArticleData = $derived(data.articleData);
+const firstFeed = $derived(data.initialFeeds[0]);
 
-// Seed the prefetcher cache once per mount so subsequent swipes hit the
-// in-memory cache instead of refetching.
 onMount(() => {
 	recordSurfaceViewed(ReadingSurface.SWIPE);
-	const firstFeed = data.initialFeeds[0];
-	if (!firstFeed || !resolvedArticleData.firstArticleId) {
-		return;
-	}
-	const feedUrl = firstFeed.normalizedUrl;
-	articlePrefetcher.seedCache(
-		feedUrl,
-		resolvedArticleData.firstArticleContent || "",
-		resolvedArticleData.firstArticleId,
-		// A signed /v1/images/proxy path or null — `+page.server.ts` no longer
-		// hands back the publisher's own URL. This is the string the first
-		// card's <img src> ends up requesting, and the same one the preload
-		// hint below names, so the hint and the request match.
-		resolvedArticleData.firstArticleImageUrl,
-	);
+	if (firstFeed) void articlePrefetcher.ensureContent(firstFeed.normalizedUrl);
 });
 </script>
 
 <svelte:head>
 	<title>Visual Preview - Alt</title>
-	{#if resolvedArticleData.firstArticleImageUrl}
-		<link rel="preload" as="image" href={resolvedArticleData.firstArticleImageUrl} fetchpriority="high" />
+	{#if firstFeed?.ogImageProxyUrl}
+		<link rel="preload" as="image" href={firstFeed.ogImageProxyUrl} fetchpriority="high" />
 	{/if}
 </svelte:head>
 
@@ -70,9 +47,6 @@ onMount(() => {
 	<SwipeFeedScreen
 		initialFeeds={data.initialFeeds}
 		initialNextCursor={data.nextCursor}
-		initialArticleContent={resolvedArticleData.firstArticleContent}
-		initialArticleId={resolvedArticleData.firstArticleId}
-		initialOgImageProxyUrl={resolvedArticleData.firstArticleImageUrl}
 		mode="visual-preview"
 	/>
 {/if}

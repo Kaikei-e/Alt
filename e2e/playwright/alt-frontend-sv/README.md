@@ -30,7 +30,10 @@ Unlike the staging-profile suites, this runner **does not bring up
   source on every shard.
 - [`tests/e2e/global-setup.ts`](../../../alt-frontend-sv/tests/e2e/global-setup.ts)
   binds mock Kratos on `127.0.0.1:4001`, mock AuthHub on `4002`, and a
-  mock backend on `4003` inside the Playwright runner container.
+  mock backend on `4003` inside the Playwright runner container. It then
+  requests every page once and stops the run when one answers 5xx: a module
+  that fails to load breaks only the first request of a freshly started
+  server, and a retried test would hide that.
 
 Both containers run with `--network host` so the frontend container and
 the mock listeners share loopback. `run.sh` is the suite's single entry

@@ -110,11 +110,11 @@ test.describe("mobile feeds routes - swipe", () => {
 		const overlay = page.getByTestId("reader-overlay");
 		await expect(overlay).toBeVisible();
 		await expect(
-			overlay.getByText("This is a mocked article content for E2E testing."),
+			overlay.getByText("Full AI Trends body from swipe."),
 		).toBeVisible();
 		await expect
 			.poll(() => new URL(page.url()).pathname)
-			.toBe("/articles/01938e82-7c00-7a7b-9b10-000000000123");
+			.toBe("/articles/01938e82-7c00-7a7b-9b10-000000000001");
 		expect(markAsReadCalled).toBe(false);
 
 		await page.goBack();
@@ -126,6 +126,73 @@ test.describe("mobile feeds routes - swipe", () => {
 			card.getByRole("heading", { name: "AI Trends" }),
 		).toBeVisible();
 		expect(markAsReadCalled).toBe(false);
+	});
+
+	test("first card shows before its text arrives, and opening it joins the request already on its way", async ({
+		page,
+	}) => {
+		const text = Promise.withResolvers<void>();
+		let firstTextRequests = 0;
+		await page.route(CONNECT_RPC_PATHS.fetchArticleContent, async (route) => {
+			const { url } = route.request().postDataJSON() as { url: string };
+			if (url === "https://example.com/ai-trends") {
+				firstTextRequests += 1;
+				await text.promise;
+			}
+			await fulfillJson(route, {
+				url,
+				content: "<p>Late AI Trends body.</p>",
+				articleId: "01938e82-7c00-7a7b-9b10-000000000001",
+			});
+		});
+
+		await gotoMobileRoute(page, "feeds/swipe/visual-preview");
+
+		const card = page.getByTestId("visual-preview-card");
+		await expect(
+			card.getByRole("heading", { name: "AI Trends" }),
+		).toBeVisible();
+		await expect.poll(() => firstTextRequests).toBe(1);
+
+		await card.getByTestId("unified-scroll-area").click();
+		const overlay = page.getByTestId("reader-overlay");
+		await expect(overlay.getByTestId("article-content-pending")).toBeVisible();
+
+		text.resolve();
+		await expect(overlay.getByText("Late AI Trends body.")).toBeVisible();
+		expect(firstTextRequests).toBe(1);
+	});
+
+	test("first card stays when its text fails, and the reader says so and can try again", async ({
+		page,
+	}) => {
+		let fail = true;
+		await page.route(CONNECT_RPC_PATHS.fetchArticleContent, (route) =>
+			fail
+				? fulfillError(route, "Publisher unreachable", 500)
+				: fulfillJson(route, {
+						url: "https://example.com/ai-trends",
+						content: "<p>AI Trends body on the second try.</p>",
+						articleId: "01938e82-7c00-7a7b-9b10-000000000001",
+					}),
+		);
+
+		await gotoMobileRoute(page, "feeds/swipe/visual-preview");
+
+		const card = page.getByTestId("visual-preview-card");
+		await expect(
+			card.getByRole("heading", { name: "AI Trends" }),
+		).toBeVisible();
+		await card.getByTestId("unified-scroll-area").click();
+
+		const overlay = page.getByTestId("reader-overlay");
+		await expect(overlay.getByTestId("article-content-failed")).toBeVisible();
+
+		fail = false;
+		await overlay.getByTestId("retry-content").click();
+		await expect(
+			overlay.getByText("AI Trends body on the second try."),
+		).toBeVisible();
 	});
 
 	test("swipe marks feed as read even without articleId (404 article)", async ({

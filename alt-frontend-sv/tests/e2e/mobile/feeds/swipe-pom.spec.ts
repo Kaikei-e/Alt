@@ -240,8 +240,7 @@ test.describe("Mobile Swipe Feed - Page Object Model Tests", () => {
 			await swipePage.goto();
 			await swipePage.waitForPageReady();
 
-			// Card 1 ("AI Trends") is SSR-seeded in articlePrefetcher; swipe to
-			// Card 2 ("Svelte 5 Tips") which fetches article content on open.
+			// swipe.spec.ts covers the first card; this is a later one.
 			await swipePage.swipeLeft();
 			await expect(swipePage.swipeCard.locator("h2")).toContainText(
 				"Svelte 5 Tips",

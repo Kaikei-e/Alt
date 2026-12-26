@@ -91,9 +91,15 @@ export async function getArticleSummaryClient(
 	};
 }
 
+const pendingFeedContent = new Map<
+	string,
+	Promise<FeedContentOnTheFlyResponse>
+>();
+
 /**
  * Get feed content on-the-fly (クライアントサイド)
  * Connect-RPC を使用
+ * Callers that ask for a URL already in flight share that one request.
  */
 export async function getFeedContentOnTheFlyClient(
 	feedUrl: string,
@@ -107,6 +113,23 @@ export async function getFeedContentOnTheFlyClient(
 		 */
 		priority?: AltFetchPriority;
 	},
+): Promise<FeedContentOnTheFlyResponse> {
+	if (options?.signal || options?.forceRefresh) {
+		return requestFeedContent(feedUrl, options);
+	}
+	const pending = pendingFeedContent.get(feedUrl);
+	if (pending !== undefined) return pending;
+
+	const request = requestFeedContent(feedUrl, options).finally(() =>
+		pendingFeedContent.delete(feedUrl),
+	);
+	pendingFeedContent.set(feedUrl, request);
+	return request;
+}
+
+async function requestFeedContent(
+	feedUrl: string,
+	options: Parameters<typeof getFeedContentOnTheFlyClient>[1],
 ): Promise<FeedContentOnTheFlyResponse> {
 	const transport = createClientTransport();
 	const { fetchArticleContent } = await import("#lib/connect/articles.js");

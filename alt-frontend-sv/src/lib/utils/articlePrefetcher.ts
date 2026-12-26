@@ -844,6 +844,12 @@ export class ArticlePrefetcher {
 		return this.ogImageCache.get(feedUrl) ?? null;
 	}
 
+	/** Like getCachedOgImage, but lets a text request in flight for this URL answer first. */
+	public async settledOgImage(feedUrl: string): Promise<string | null> {
+		await this.inflight.get(feedUrl);
+		return this.getCachedOgImage(feedUrl);
+	}
+
 	/**
 	 * Seed cache directly without fetching from API.
 	 * Used by SwipeFeedScreen to cache the first feed's content from loadMore.
