@@ -80,7 +80,7 @@ def _check_latency_panels_measure_edge_requests() -> None:
         for panel in json.loads(path.read_text(encoding="utf-8"))["panels"]:
             for target in panel.get("targets") or []:
                 sql = target.get("rawSql", "")
-                if "FROM otel_traces" in sql and "quantile(" in sql:
+                if "FROM otel_traces" in sql and "Duration / 1000000" in sql:
                     assert "ServiceName = 'plecto' AND SpanKind = 'SERVER'" in sql, (
                         f"{path.name} panel {panel.get('id')} mixes health checks and internal spans into the latency"
                     )
@@ -98,7 +98,9 @@ def _check_dropped_rules_are_deleted() -> None:
     for path, uids in DROPPED_RULES.items():
         doc = yaml.safe_load(path.read_text(encoding="utf-8"))
         deleted = {rule["uid"] for rule in doc.get("deleteRules") or []}
-        assert uids <= deleted, f"{path.name}: Grafana keeps {sorted(uids - deleted)} in its database"
+        assert uids <= deleted, (
+            f"{path.name}: Grafana keeps {sorted(uids - deleted)} in its database"
+        )
 
 
 def _check_recap_genre_alert_rules() -> None:
@@ -122,7 +124,10 @@ def main() -> int:
     checks = (
         ("no panel claims 30d in title or SQL", _check_no_panel_claims_30d),
         ("windowed panels use 24h matching ClickHouse TTL", _check_windowed_panels_use_24h),
-        ("latency panels measure requests at the edge", _check_latency_panels_measure_edge_requests),
+        (
+            "latency panels measure requests at the edge",
+            _check_latency_panels_measure_edge_requests,
+        ),
         ("otel_logs panels use its time column", _check_otel_logs_time_column),
         ("recap-genre alert files free of dead recap-tag rules", _check_recap_genre_alert_rules),
         ("rules dropped from the files are deleted in Grafana", _check_dropped_rules_are_deleted),

@@ -253,6 +253,7 @@ paths = [
   "scripts/observability-drift-check.py",
   "scripts/observability-validate.sh",
   "scripts/synthetic-probes-audit.py",
+  "scripts/tests/test-dashboard-numbers.py",
   "scripts/tests/test-observability-compose-tool-images.py",
   "scripts/tests/test-observability-config-audit.py",
   "scripts/tests/test-observability-drift-check.py",

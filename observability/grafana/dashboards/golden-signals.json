@@ -620,7 +620,7 @@
           "editorType": "sql",
           "format": 1,
           "queryType": "timeseries",
-          "rawSql": "SELECT toStartOfMinute(Timestamp) as time, Duration / 1000000 as latency_ms FROM otel_traces WHERE $__timeFilter(Timestamp) ORDER BY time",
+          "rawSql": "SELECT toStartOfMinute(Timestamp) as time, Duration / 1000000 as latency_ms FROM otel_traces WHERE $__timeFilter(Timestamp) AND ServiceName = 'plecto' AND SpanKind = 'SERVER' ORDER BY time",
           "refId": "A"
         }
       ],
