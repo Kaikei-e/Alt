@@ -39,6 +39,7 @@ vi.mock("$app/navigation", () => ({
 
 vi.mock("$app/state", () => ({
 	page: {
+		data: {},
 		get state() {
 			return currentPageState;
 		},

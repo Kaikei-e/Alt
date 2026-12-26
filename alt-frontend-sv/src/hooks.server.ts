@@ -1,5 +1,9 @@
 import { error as httpError, redirect } from "@sveltejs/kit";
 import type { Handle, HandleServerError } from "@sveltejs/kit/hooks";
+import {
+	isBuildScript,
+	missingBuildScriptResponse,
+} from "#lib/missing-build-script.js";
 import { classifySafari, extractChunkHash } from "#lib/safari-error-utils.js";
 import { validateSession } from "#lib/server/auth-middleware.js";
 import { classifyOryError } from "#lib/server/error-classifier.js";
@@ -25,6 +29,11 @@ const resolveOptions = {
 export const handle: Handle = async ({ event, resolve: resolveEvent }) => {
 	const { url } = event;
 	const pathname = url.pathname;
+
+	if (isBuildScript(pathname)) {
+		console.warn("[hooks.server] Missing build script", { pathname });
+		return missingBuildScriptResponse();
+	}
 
 	// Redirect old path-based routes to unified responsive routes (preserving query params).
 	// 303 (See Other) so that iOS Safari does not pin the redirect to its cache

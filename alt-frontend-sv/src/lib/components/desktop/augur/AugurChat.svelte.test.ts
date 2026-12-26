@@ -5,7 +5,7 @@
  * the promises that only became statable once there was a single component:
  * one question is asked once, and the stream stops when the component does.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 
@@ -361,5 +361,118 @@ describe.each([
 			rafSpy.mockRestore();
 			cafSpy.mockRestore();
 		}
+	});
+});
+
+describe("AugurChat and the text that was not sent", () => {
+	const QUESTION = "How do these two reports disagree?";
+
+	beforeEach(() => {
+		streamCalls.length = 0;
+	});
+
+	it("gives the text back when the page opens again", async () => {
+		const first = await render(AugurChat);
+		await input().fill(QUESTION);
+		await settle();
+		await first.unmount();
+
+		await render(AugurChat);
+
+		await expect.element(input()).toHaveValue(QUESTION);
+	});
+
+	it("forgets the text once it is sent", async () => {
+		const first = await render(AugurChat);
+		await input().fill(QUESTION);
+		await submit().click();
+		await settle();
+		await first.unmount();
+
+		await render(AugurChat);
+
+		await expect.element(input()).toHaveValue("");
+	});
+
+	it("puts the question back when nothing came of it, and asks it only once again", async () => {
+		await render(AugurChat);
+		await input().fill(QUESTION);
+		await submit().click();
+		await settle();
+		calls()[0]?.onError?.(new Error("[unauthenticated] HTTP 401"));
+
+		await expect.element(input()).toHaveValue(QUESTION);
+		await submit().click();
+		await settle();
+
+		expect(calls()[1]?.options.messages).toEqual([
+			{ role: "user", content: QUESTION },
+		]);
+	});
+
+	it("keeps the box empty when part of the answer arrived", async () => {
+		await render(AugurChat);
+		await input().fill(QUESTION);
+		await submit().click();
+		await settle();
+		calls()[0]?.onDelta?.("They");
+		calls()[0]?.onError?.(new Error("connection lost"));
+		await settle();
+
+		await expect.element(input()).toHaveValue("");
+	});
+
+	it("keeps an unsent text with the article it was opened for", async () => {
+		const view = await render(AugurChat, {
+			props: { initialContext: "About arena allocators: " },
+		});
+		await input().fill("About arena allocators: who frees them?");
+		await settle();
+
+		await view.rerender({ initialContext: "About chip supply: " });
+		await expect.element(input()).toHaveValue("About chip supply: ");
+
+		await view.rerender({ initialContext: "" });
+		await expect.element(input()).toHaveValue("");
+
+		await view.rerender({ initialContext: "About arena allocators: " });
+		await expect
+			.element(input())
+			.toHaveValue("About arena allocators: who frees them?");
+	});
+
+	describe.each([
+		[
+			"has no room left",
+			() =>
+				vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+					throw new DOMException("No room", "QuotaExceededError");
+				}),
+		],
+		[
+			"keeps nothing at all",
+			() =>
+				vi.spyOn(window, "sessionStorage", "get").mockImplementation(() => {
+					throw new DOMException("Denied", "SecurityError");
+				}),
+		],
+	])("in a browser that %s", (_name, refuse) => {
+		afterEach(() => vi.restoreAllMocks());
+
+		it("still takes the text and sends it", async () => {
+			refuse();
+			await render(AugurChat);
+
+			await input().fill(QUESTION);
+			await settle();
+			await expect.element(input()).toHaveValue(QUESTION);
+			await submit().click();
+			await settle();
+
+			expect(calls()[0]?.options.messages).toEqual([
+				{ role: "user", content: QUESTION },
+			]);
+			await expect.element(input()).toHaveValue("");
+		});
 	});
 });

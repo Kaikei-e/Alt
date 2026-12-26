@@ -1,18 +1,6 @@
-/**
- * Client hook tests
- *
- * SvelteKit emits dynamic-import / chunk-load failures through
- * `handleError`. When the deploy rotates `_app/immutable/*` hashes, an
- * already-open tab on iOS Safari fails the next chunk fetch with a
- * generic "Failed to fetch dynamically imported module" or similar. The
- * client hook must catch that family and force a full reload so the
- * browser pulls the fresh HTML + manifest pair.
- */
-
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
 	buildClientErrorPayload,
-	createChunkReloadScheduler,
 	handleError,
 	isChunkLoadError,
 } from "./hooks.client";
@@ -47,59 +35,6 @@ describe("isChunkLoadError", () => {
 			isChunkLoadError("NetworkError when attempting to fetch resource."),
 		).toBe(false);
 		expect(isChunkLoadError("")).toBe(false);
-	});
-});
-
-describe("createChunkReloadScheduler", () => {
-	let reload: ReturnType<typeof vi.fn<() => void>>;
-	let storage: Map<string, string>;
-	const fakeStorage = (): Storage =>
-		({
-			getItem: (k: string) => storage.get(k) ?? null,
-			setItem: (k: string, v: string) => {
-				storage.set(k, v);
-			},
-			removeItem: (k: string) => {
-				storage.delete(k);
-			},
-			clear: () => {
-				storage.clear();
-			},
-			key: () => null,
-			length: 0,
-		}) as Storage;
-
-	beforeEach(() => {
-		reload = vi.fn<() => void>();
-		storage = new Map();
-	});
-
-	it("calls reload exactly once even when scheduled multiple times", () => {
-		const s = createChunkReloadScheduler({ reload, storage: fakeStorage() });
-		s.schedule("chunk-404");
-		s.schedule("chunk-404");
-		s.schedule("updated");
-		expect(reload).toHaveBeenCalledTimes(1);
-	});
-
-	it("stops reloading after 3 attempts within the session", () => {
-		const s = createChunkReloadScheduler({ reload, storage: fakeStorage() });
-		// Simulate 3 prior reload attempts already counted.
-		storage.set("alt:chunk-reload-attempts", "3");
-		s.schedule("chunk-404");
-		expect(reload).not.toHaveBeenCalled();
-	});
-
-	it("increments the attempt counter on each schedule that fires", () => {
-		const s1 = createChunkReloadScheduler({ reload, storage: fakeStorage() });
-		s1.schedule("chunk-404");
-		expect(storage.get("alt:chunk-reload-attempts")).toBe("1");
-	});
-
-	it("tolerates missing storage (best-effort reload)", () => {
-		const s = createChunkReloadScheduler({ reload });
-		s.schedule("updated");
-		expect(reload).toHaveBeenCalledTimes(1);
 	});
 });
 

@@ -25,6 +25,7 @@ import { readTodayQueue } from "#lib/reading/read-today-queue.svelte.js";
 import { ReadingSurface } from "#lib/reading/reading-events.js";
 import TakeawayEntry from "#lib/reading/TakeawayEntry.svelte";
 import { sourceTitleOf } from "#lib/reading/themes-format.js";
+import { dropDraft, keepDraft } from "#lib/stores/draft.svelte.js";
 import { page } from "$app/state";
 
 let removeError = $state<string | null>(null);
@@ -37,6 +38,14 @@ let revisitLoadFailed = $state(false);
 let revisitError = $state<string | null>(null);
 let resolvingId = $state<string | null>(null);
 let resolveNote = $state("");
+
+keepDraft(
+	() => resolvingId && `resolve:${resolvingId}`,
+	() => resolveNote,
+	(text) => {
+		resolveNote = text;
+	},
+);
 let isResolving = $state(false);
 let wasReaderOverlayOpen = false;
 let revisitSeq = 0;
@@ -147,6 +156,7 @@ async function removeRevisitRow(annotationId: string) {
 		titles && titles.length > 0
 			? titles[Math.min(index, titles.length - 1)]
 			: null;
+	if (document.activeElement === resolveInputEl) return;
 	(next ?? revisitHeadingEl)?.focus();
 }
 
@@ -170,6 +180,7 @@ async function startResolve(item: RevisitTakeawayView) {
 }
 
 function cancelResolve(returnFocusTo?: string) {
+	dropDraft(`resolve:${resolvingId}`);
 	resolvingId = null;
 	resolveNote = "";
 	if (returnFocusTo) {
@@ -191,7 +202,8 @@ async function submitResolve(item: RevisitTakeawayView) {
 			item.annotationId,
 			resolveNote.trim(),
 		);
-		cancelResolve();
+		if (resolvingId === item.annotationId) cancelResolve();
+		else dropDraft(`resolve:${item.annotationId}`);
 		liveMessage = "Question marked as resolved";
 		await removeRevisitRow(item.annotationId);
 	} catch {

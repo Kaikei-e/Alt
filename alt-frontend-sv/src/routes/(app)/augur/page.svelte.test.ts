@@ -9,6 +9,7 @@ const { pageState } = vi.hoisted(() => {
 	const value: { url: URL } = { url: new URL("http://localhost/augur") };
 	return {
 		pageState: {
+			data: {},
 			get url() {
 				return value.url;
 			},

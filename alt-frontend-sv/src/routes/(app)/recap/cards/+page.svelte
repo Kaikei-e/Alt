@@ -20,7 +20,6 @@ import {
 	formatSurfaceTimestamp,
 } from "#lib/utils/surface-status.js";
 import { browser } from "$app/env";
-import { goto } from "$app/navigation";
 import {
 	computeWindowLabel,
 	determineCardsPageState,
@@ -70,16 +69,10 @@ async function fetchCards() {
 		const transport = createClientTransport();
 		recapCardsData = await getTopicCards(transport);
 	} catch (err) {
-		if (err instanceof ConnectError) {
-			if (err.code === Code.Unauthenticated) {
-				goto("/login");
-				return;
-			}
-			if (err.code === Code.NotFound) {
-				recapCardsData = null;
-				error = null;
-				return;
-			}
+		if (err instanceof ConnectError && err.code === Code.NotFound) {
+			recapCardsData = null;
+			error = null;
+			return;
 		}
 		error =
 			err instanceof Error ? err : new Error("Failed to load topic cards");

@@ -1,6 +1,19 @@
 import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
+
+const { streamMorningLetterChat } = vi.hoisted(() => ({
+	streamMorningLetterChat: vi.fn(
+		(..._args: unknown[]) => new AbortController(),
+	),
+}));
+
+vi.mock("#lib/connect/index.js", () => ({
+	createClientTransport: vi.fn(() => ({})),
+	streamMorningLetterChat,
+}));
+
 import MorningLetterChat from "./MorningLetterChat.svelte";
 
 describe("Desktop MorningLetterChat scroll timer cleanup", () => {
@@ -33,5 +46,32 @@ describe("Desktop MorningLetterChat scroll timer cleanup", () => {
 			vi.advanceTimersByTime(150);
 		}).not.toThrow();
 		expect(scrollTopSetter).not.toHaveBeenCalled();
+	});
+});
+
+describe("Desktop MorningLetterChat and the text that was not sent", () => {
+	const QUESTION = "What changed since yesterday?";
+	const box = () => page.getByPlaceholder("Ask about this edition...");
+
+	beforeEach(() => {
+		streamMorningLetterChat.mockClear();
+	});
+
+	it("gives the question back after a failed send and when the page opens again", async () => {
+		const first = await render(MorningLetterChat);
+		await box().fill(QUESTION);
+		await page.getByRole("button", { name: "Send" }).click();
+		await expect.element(box()).toHaveValue("");
+		await expect.poll(() => streamMorningLetterChat.mock.calls.length).toBe(1);
+		const onError = streamMorningLetterChat.mock.calls[0]?.[6] as (
+			error: Error,
+		) => void;
+		onError(new Error("[unauthenticated] HTTP 401"));
+
+		await expect.element(box()).toHaveValue(QUESTION);
+		await first.unmount();
+		await render(MorningLetterChat);
+
+		await expect.element(box()).toHaveValue(QUESTION);
 	});
 });
