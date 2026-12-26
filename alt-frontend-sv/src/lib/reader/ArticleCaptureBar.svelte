@@ -15,6 +15,7 @@ import {
 } from "#lib/reading/curation-helpers.js";
 import { isUuid } from "#lib/reading/reading-events.js";
 import TakeawayEntry from "#lib/reading/TakeawayEntry.svelte";
+import { keepDraft } from "#lib/stores/draft.svelte.js";
 
 interface Props {
 	articleId: string | null;
@@ -73,6 +74,31 @@ $effect(() => {
 			annotations = [];
 		});
 });
+
+const draftName = (field: string) =>
+	validArticleId && `takeaway:${validArticleId}:${field}`;
+
+keepDraft(
+	() => draftName("stance"),
+	() => (activeStance === null ? "" : String(activeStance)),
+	(saved) => {
+		activeStance = Number(saved);
+	},
+);
+keepDraft(
+	() => draftName("excerpt"),
+	() => excerpt,
+	(saved) => {
+		excerpt = saved;
+	},
+);
+keepDraft(
+	() => draftName("note"),
+	() => note,
+	(saved) => {
+		note = saved;
+	},
+);
 
 function readWindowSelection(): string {
 	if (typeof window === "undefined") return "";

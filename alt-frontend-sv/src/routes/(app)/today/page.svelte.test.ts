@@ -36,6 +36,7 @@ vi.mock("$app/navigation", () => ({
 
 vi.mock("$app/state", () => ({
 	page: {
+		data: {},
 		get state() {
 			return currentPageState;
 		},
@@ -752,6 +753,35 @@ describe("/today page", () => {
 		await section.getByRole("button", { name: "Cancel" }).click();
 		expect(section.getByRole("textbox").elements()).toHaveLength(0);
 		expect(resolveTakeawayQuestion).not.toHaveBeenCalled();
+	});
+
+	it("gives an unsent resolve note back when the page opens again, and forgets it on Cancel", async () => {
+		mockRevisit([
+			revisitFixture({
+				stance: AnnotationStance.QUESTION,
+				reason: RevisitReason.OPEN_QUESTION,
+			}),
+		]);
+		const section = page.getByTestId("today-recall-section");
+		const openResolve = async () => {
+			const view = await render(Page);
+			await settle();
+			await section.getByRole("button", { name: /^Resolve / }).click();
+			return view;
+		};
+		const first = await openResolve();
+		await section.getByRole("textbox").fill("The second report settles it.");
+		await first.unmount();
+
+		const second = await openResolve();
+		await expect
+			.element(section.getByRole("textbox"))
+			.toHaveValue("The second report settles it.");
+		await section.getByRole("button", { name: "Cancel" }).click();
+		await second.unmount();
+
+		await openResolve();
+		await expect.element(section.getByRole("textbox")).toHaveValue("");
 	});
 
 	it("renders the stance label in the shared takeaway style, not the source kicker", async () => {

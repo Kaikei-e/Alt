@@ -23,6 +23,7 @@ import {
 	clampMicroText,
 	MAX_CURATION_TEXT_LENGTH,
 } from "#lib/reading/curation-helpers.js";
+import { keepDraft } from "#lib/stores/draft.svelte.js";
 import { prefersReducedMotion } from "#lib/stores/motion.svelte.js";
 import { parseAugurUserMessage } from "#lib/utils/augur-entry.js";
 import { formatAugurFallbackMessage } from "#lib/utils/augurFallback.js";
@@ -284,6 +285,7 @@ async function handleSend(messageText: string) {
 		},
 	];
 	const currentAssistantMessageIndex = messages.length - 1;
+	const questionIndex = currentAssistantMessageIndex - 1;
 
 	// Accumulated deltas: feeds the onComplete fallback and the history builder.
 	let bufferedContent = "";
@@ -300,6 +302,14 @@ async function handleSend(messageText: string) {
 			...current,
 			...updater(current),
 		};
+	};
+
+	// Kept out of the history as well, or the model would read the question twice.
+	const returnQuestion = () => {
+		const question = messages[questionIndex];
+		if (bufferedContent || !question) return;
+		messages[questionIndex] = { ...question, failed: true };
+		inputValue ||= text;
 	};
 
 	// One reveal per turn. It is the only writer of the streaming bubble's
@@ -392,6 +402,7 @@ async function handleSend(messageText: string) {
 			(error) => {
 				reveal?.stop();
 				console.error("Chat error:", error);
+				returnQuestion();
 				patchAssistantMessage(() => ({
 					message: `Error: ${error.message}. Please try again.`,
 					failed: true,
@@ -423,6 +434,7 @@ async function handleSend(messageText: string) {
 	} catch (error) {
 		reveal?.stop();
 		console.error("Chat error:", error);
+		returnQuestion();
 		patchAssistantMessage(() => ({
 			message: `Error: ${error instanceof Error ? error.message : "Unknown error"}. Please try again.`,
 			failed: true,
@@ -463,6 +475,14 @@ $effect(() => {
 		}
 	});
 });
+
+keepDraft(
+	() => `augur:${conversationId || `new:${initialContext}`}`,
+	() => inputValue,
+	(text) => {
+		inputValue = text;
+	},
+);
 
 // A question handed over in the URL (`?q=`) is asked once. The guard survives a
 // rotation because this component now does.

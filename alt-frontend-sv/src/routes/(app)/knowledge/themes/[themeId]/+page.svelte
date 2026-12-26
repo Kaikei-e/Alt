@@ -33,6 +33,7 @@ import {
 	type ThemeSourceMarker,
 	toThemeReaderItems,
 } from "#lib/reading/themes-format.js";
+import { dropDraft, keepDraft } from "#lib/stores/draft.svelte.js";
 import { page } from "$app/state";
 
 type LoadState = "loading" | "ready" | "not-found" | "error";
@@ -58,6 +59,27 @@ let isSubmittingAdd = $state(false);
 
 let resolvingQuestionHash = $state<string | null>(null);
 let resolveNote = $state("");
+
+keepDraft(
+	() => resolvingQuestionHash && `resolve:${resolvingQuestionHash}`,
+	() => resolveNote,
+	(text) => {
+		resolveNote = text;
+	},
+);
+keepDraft(
+	() => `theme-note:${page.params.themeId}`,
+	() => addText,
+	(text) => {
+		addText = text;
+	},
+);
+
+function closeResolve() {
+	dropDraft(`resolve:${resolvingQuestionHash}`);
+	resolvingQuestionHash = null;
+	resolveNote = "";
+}
 let isSubmittingResolve = $state(false);
 let pendingCurationKeys = $state<Record<string, boolean>>({});
 
@@ -307,8 +329,7 @@ async function handleResolveQuestion(text: string, hash: string) {
 			userNote: clampMicroText(resolveNote, MAX_CURATION_TEXT_LENGTH),
 		});
 		curations = [saved, ...curations];
-		resolvingQuestionHash = null;
-		resolveNote = "";
+		closeResolve();
 	} catch {
 		curationError = "Could not resolve open question.";
 	} finally {
@@ -700,8 +721,11 @@ async function handleResolveQuestion(text: string, hash: string) {
 										type="button"
 										class="quiet-btn"
 										onclick={() => {
-											resolvingQuestionHash =
-												resolvingQuestionHash === row.hash ? null : row.hash;
+											if (resolvingQuestionHash === row.hash) {
+												closeResolve();
+												return;
+											}
+											resolvingQuestionHash = row.hash;
 											resolveNote = "";
 										}}
 									>
@@ -746,10 +770,7 @@ async function handleResolveQuestion(text: string, hash: string) {
 											<button
 												type="button"
 												class="quiet-btn"
-												onclick={() => {
-													resolvingQuestionHash = null;
-													resolveNote = "";
-												}}
+												onclick={closeResolve}
 											>
 												Cancel
 											</button>

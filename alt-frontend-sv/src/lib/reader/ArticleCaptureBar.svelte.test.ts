@@ -178,7 +178,6 @@ describe("ArticleCaptureBar", () => {
 	});
 
 	it("gives an unsaved takeaway back when its article opens again, and no other", async () => {
-		sessionStorage.clear();
 		const first = await render(ArticleCaptureBar, {
 			props: { articleId: ARTICLE_ID },
 		});

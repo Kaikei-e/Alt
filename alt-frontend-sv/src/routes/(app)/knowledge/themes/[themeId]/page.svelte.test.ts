@@ -45,6 +45,7 @@ vi.mock("$app/navigation", () => ({
 
 vi.mock("$app/state", () => ({
 	page: {
+		data: {},
 		get state() {
 			return currentPageState;
 		},
@@ -534,5 +535,37 @@ describe("/knowledge/themes/[themeId] page", () => {
 				page.getByText("Does remote caching help incremental Rust builds?"),
 			)
 			.toBeInTheDocument();
+	});
+
+	it("gives unsent texts back when the page opens again, and forgets them on Cancel", async () => {
+		const composer = page.getByPlaceholder("Add an open question to explore…");
+		const resolve = page.getByPlaceholder("Optional resolution note…");
+		const openBoth = async () => {
+			vi.mocked(getTheme).mockResolvedValueOnce(VERSION_2_DATA);
+			const view = await render(Page);
+			await settle();
+			await page.getByTestId("theme-add-curation-toggle").click();
+			await page
+				.getByTestId("theme-section-open-questions")
+				.getByRole("button", { name: "Resolve" })
+				.first()
+				.click();
+			return view;
+		};
+		const first = await openBoth();
+		await composer.fill("Does caching help?");
+		await resolve.fill("Settled by the second report.");
+		await first.unmount();
+
+		const second = await openBoth();
+		await expect.element(composer).toHaveValue("Does caching help?");
+		await expect.element(resolve).toHaveValue("Settled by the second report.");
+		await page.getByRole("button", { name: "Cancel" }).last().click();
+		await page.getByRole("button", { name: "Cancel" }).click();
+		await second.unmount();
+
+		await openBoth();
+		await expect.element(composer).toHaveValue("");
+		await expect.element(resolve).toHaveValue("");
 	});
 });

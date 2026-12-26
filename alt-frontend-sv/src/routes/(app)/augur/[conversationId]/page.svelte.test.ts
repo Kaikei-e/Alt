@@ -12,6 +12,7 @@ const CONVERSATION_ID = "conv-77";
 
 const { pageState } = vi.hoisted(() => ({
 	pageState: {
+		data: {},
 		url: new URL("http://localhost/augur/conv-77"),
 		params: { conversationId: "conv-77" },
 	},

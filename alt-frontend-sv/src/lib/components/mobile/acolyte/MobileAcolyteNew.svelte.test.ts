@@ -97,7 +97,6 @@ describe("MobileAcolyteNew", () => {
 	});
 
 	it("gives the unsent report back when the page opens again", async () => {
-		sessionStorage.clear();
 		const first = await render(MobileAcolyteNew, {
 			props: { onSubmit: vi.fn() },
 		});

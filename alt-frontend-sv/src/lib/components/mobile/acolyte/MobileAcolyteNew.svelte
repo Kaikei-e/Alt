@@ -1,4 +1,6 @@
 <script lang="ts">
+import { keepDraft } from "#lib/stores/draft.svelte.js";
+
 interface Props {
 	onSubmit: (title: string, reportType: string, topic: string) => void;
 	error?: string | null;
@@ -10,6 +12,21 @@ const { onSubmit, error = null, submitting = false }: Props = $props();
 let title = $state("");
 let reportType = $state("weekly_briefing");
 let topic = $state("");
+
+keepDraft(
+	() => "report:title",
+	() => title,
+	(text) => {
+		title = text;
+	},
+);
+keepDraft(
+	() => "report:topic",
+	() => topic,
+	(text) => {
+		topic = text;
+	},
+);
 
 const reportTypes = [
 	{

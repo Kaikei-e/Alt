@@ -79,9 +79,14 @@ routes = [
 paths = [
   "src/app.html",
   "src/hooks.client.ts",
+  "src/hooks.ts",
   "src/service-worker",
-  "src/lib/safari-error-bootstrap.ts",
+  "src/lib/missing-build-script.ts",
+  "src/lib/new-build.ts",
   "src/lib/safari-error-utils.ts",
+  "src/lib/components/layout/SessionEndedNotice.svelte",
+  "src/lib/stores/draft.svelte.ts",
+  "src/lib/stores/session.svelte.ts",
 ]
 specs = [
   "tests/e2e/mobile/pwa/installability.spec.ts",

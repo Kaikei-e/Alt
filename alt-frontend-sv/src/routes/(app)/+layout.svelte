@@ -1,6 +1,7 @@
 <script lang="ts">
 import { onMount, type Snippet } from "svelte";
 import ResponsiveLayout from "#lib/components/layout/ResponsiveLayout.svelte";
+import SessionEndedNotice from "#lib/components/layout/SessionEndedNotice.svelte";
 import { SystemLoader } from "#lib/components/ui/system-loader/index.js";
 import ArticleReaderOverlay from "#lib/reader/ArticleReaderOverlay.svelte";
 import { registerReadingLifecycle } from "#lib/reading/instrumentation.js";
@@ -12,6 +13,12 @@ let { children }: { children: Snippet } = $props();
 const loadingStore = getLoadingStore();
 
 onMount(() => registerReadingLifecycle());
+
+// Buttons import these when pressed, and after a deploy the files are gone.
+onMount(() => {
+	void import("#lib/connect/articles.js");
+	void import("#lib/connect/rss.js");
+});
 
 // Safety net: if navigation stays stuck for too long, hide the loader
 const NAVIGATION_TIMEOUT_MS = 10_000;
@@ -56,3 +63,5 @@ let showLoader = $derived(
 </ResponsiveLayout>
 
 <ArticleReaderOverlay />
+
+<SessionEndedNotice />

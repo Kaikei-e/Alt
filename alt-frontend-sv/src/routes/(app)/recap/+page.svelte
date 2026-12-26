@@ -60,10 +60,6 @@ async function executeSearch(query: string) {
 		const transport = createClientTransport();
 		searchResults = await searchRecaps(transport, query, 50);
 	} catch (err) {
-		if (err instanceof ConnectError && err.code === Code.Unauthenticated) {
-			goto("/login");
-			return;
-		}
 		searchError = err instanceof Error ? err : new Error("Unknown error");
 	} finally {
 		isSearching = false;
@@ -133,17 +129,11 @@ async function fetchRecap() {
 			}
 		}
 	} catch (err) {
-		if (err instanceof ConnectError) {
-			if (err.code === Code.Unauthenticated) {
-				goto("/login");
-				return;
-			}
-			// NOT_FOUND means no recap job completed yet
-			if (err.code === Code.NotFound) {
-				recapData = null;
-				error = null;
-				return;
-			}
+		// NOT_FOUND means no recap job completed yet
+		if (err instanceof ConnectError && err.code === Code.NotFound) {
+			recapData = null;
+			error = null;
+			return;
 		}
 		error = err instanceof Error ? err : new Error("Unknown error");
 		recapData = null;

@@ -25,6 +25,7 @@ import { readTodayQueue } from "#lib/reading/read-today-queue.svelte.js";
 import { ReadingSurface } from "#lib/reading/reading-events.js";
 import TakeawayEntry from "#lib/reading/TakeawayEntry.svelte";
 import { sourceTitleOf } from "#lib/reading/themes-format.js";
+import { dropDraft, keepDraft } from "#lib/stores/draft.svelte.js";
 import { page } from "$app/state";
 
 let removeError = $state<string | null>(null);
@@ -36,6 +37,14 @@ let revisitCapped = $state(false);
 let revisitError = $state<string | null>(null);
 let resolvingId = $state<string | null>(null);
 let resolveNote = $state("");
+
+keepDraft(
+	() => resolvingId && `resolve:${resolvingId}`,
+	() => resolveNote,
+	(text) => {
+		resolveNote = text;
+	},
+);
 let isResolving = $state(false);
 let wasReaderOverlayOpen = false;
 let revisitSeq = 0;
@@ -170,6 +179,7 @@ async function startResolve(item: RevisitTakeawayView) {
 }
 
 function cancelResolve(returnFocusTo?: string) {
+	dropDraft(`resolve:${resolvingId}`);
 	resolvingId = null;
 	resolveNote = "";
 	if (returnFocusTo) {

@@ -54,7 +54,6 @@ describe("Desktop MorningLetterChat and the text that was not sent", () => {
 	const box = () => page.getByPlaceholder("Ask about this edition...");
 
 	beforeEach(() => {
-		sessionStorage.clear();
 		streamMorningLetterChat.mockClear();
 	});
 

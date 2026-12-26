@@ -3,12 +3,28 @@ import { onMount } from "svelte";
 import MobileAcolyteNew from "#lib/components/mobile/acolyte/MobileAcolyteNew.svelte";
 import { createReport, startReportRun } from "#lib/connect/acolyte.js";
 import { createAndAutostart } from "#lib/connect/acolyteAutostart.js";
+import { dropDraft, keepDraft } from "#lib/stores/draft.svelte.js";
 import { isMobile } from "#lib/stores/viewport.svelte.js";
 import { goto } from "$app/navigation";
 
 let title = $state("");
 let reportType = $state("weekly_briefing");
 let topic = $state("");
+
+keepDraft(
+	() => "report:title",
+	() => title,
+	(text) => {
+		title = text;
+	},
+);
+keepDraft(
+	() => "report:topic",
+	() => topic,
+	(text) => {
+		topic = text;
+	},
+);
 let submitting = $state(false);
 let error = $state<string | null>(null);
 let revealed = $state(false);
@@ -40,6 +56,12 @@ let selectedTypeDesc = $derived(
 	reportTypes.find((t) => t.value === reportType)?.desc ?? "",
 );
 
+function openReport(url: string) {
+	dropDraft("report:title");
+	dropDraft("report:topic");
+	return goto(url);
+}
+
 async function handleSubmit() {
 	if (!title.trim()) {
 		error = "A title is required to proceed.";
@@ -50,7 +72,7 @@ async function handleSubmit() {
 	const scope: Record<string, string> = {};
 	if (topic.trim()) scope.topic = topic.trim();
 	const result = await createAndAutostart(
-		{ createReport, startReportRun, goto },
+		{ createReport, startReportRun, goto: openReport },
 		title.trim(),
 		reportType,
 		scope,
@@ -72,7 +94,7 @@ async function handleMobileSubmit(
 	const scope: Record<string, string> = {};
 	if (topicVal) scope.topic = topicVal;
 	const result = await createAndAutostart(
-		{ createReport, startReportRun, goto },
+		{ createReport, startReportRun, goto: openReport },
 		titleVal,
 		reportTypeVal,
 		scope,

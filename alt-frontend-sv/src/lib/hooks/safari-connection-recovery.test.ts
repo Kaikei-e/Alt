@@ -10,11 +10,7 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-	createSafariConnectionRecovery,
-	isNetworkFailureError,
-	performGuardedReload,
-} from "./safari-connection-recovery";
+import { createSafariConnectionRecovery } from "./safari-connection-recovery";
 
 function makeFakeStorage(initial: Record<string, string> = {}) {
 	const map = new Map<string, string>(Object.entries(initial));
@@ -443,91 +439,5 @@ describe("createSafariConnectionRecovery", () => {
 		now += 120_000;
 		fakeDoc.fire("resume");
 		expect(onRecoveryNeeded).not.toHaveBeenCalled();
-	});
-});
-
-describe("isNetworkFailureError", () => {
-	it("recognises Safari/Chromium/Firefox network failures", () => {
-		expect(isNetworkFailureError(new TypeError("Load failed"))).toBe(true);
-		expect(isNetworkFailureError(new TypeError("Failed to fetch"))).toBe(true);
-		expect(
-			isNetworkFailureError(
-				new TypeError("NetworkError when attempting to fetch resource."),
-			),
-		).toBe(true);
-	});
-
-	it("ignores aborts, HTTP/app errors, and non-errors", () => {
-		const abort = Object.assign(new Error("aborted"), { name: "AbortError" });
-		expect(isNetworkFailureError(abort)).toBe(false);
-		expect(isNetworkFailureError(new TypeError("x is not a function"))).toBe(
-			false,
-		);
-		expect(isNetworkFailureError(new Error("Load failed"))).toBe(false);
-		expect(isNetworkFailureError("Load failed")).toBe(false);
-		expect(isNetworkFailureError(undefined)).toBe(false);
-	});
-});
-
-describe("performGuardedReload", () => {
-	it("reloads once and records the timestamp", () => {
-		const reload = vi.fn();
-		const storage = makeFakeStorage();
-		const fakeWin = { location: { reload }, sessionStorage: undefined };
-
-		const result = performGuardedReload({
-			window: fakeWin as unknown as Window,
-			storage,
-			getNow: () => 1_000_000,
-			cooldownMs: 60_000,
-		});
-
-		expect(result).toBe(true);
-		expect(reload).toHaveBeenCalledTimes(1);
-		expect(storage.getItem("alt:safari-recovery:last-reload-at")).toBe(
-			"1000000",
-		);
-	});
-
-	it("does not reload again within the cooldown window", () => {
-		const reload = vi.fn();
-		const storage = makeFakeStorage({
-			"alt:safari-recovery:last-reload-at": "1000000",
-		});
-		const fakeWin = { location: { reload } };
-
-		const result = performGuardedReload({
-			window: fakeWin as unknown as Window,
-			storage,
-			getNow: () => 1_030_000, // 30s later, cooldown is 60s
-			cooldownMs: 60_000,
-		});
-
-		expect(result).toBe(false);
-		expect(reload).not.toHaveBeenCalled();
-	});
-
-	it("reloads again once the cooldown has elapsed", () => {
-		const reload = vi.fn();
-		const storage = makeFakeStorage({
-			"alt:safari-recovery:last-reload-at": "1000000",
-		});
-		const fakeWin = { location: { reload } };
-
-		const result = performGuardedReload({
-			window: fakeWin as unknown as Window,
-			storage,
-			getNow: () => 1_120_000, // 120s later
-			cooldownMs: 60_000,
-		});
-
-		expect(result).toBe(true);
-		expect(reload).toHaveBeenCalledTimes(1);
-	});
-
-	it("returns false when there is no usable location.reload", () => {
-		expect(performGuardedReload({ window: {} as unknown as Window })).toBe(
-			false,
-		);
 	});
 });

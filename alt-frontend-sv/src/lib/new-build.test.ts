@@ -1,5 +1,5 @@
-import type { BeforeNavigate } from "@sveltejs/kit";
 import { describe, expect, it, vi } from "vitest";
+import type { BeforeNavigate } from "$app/navigation";
 import { openInNewBuild } from "./new-build";
 
 type Overrides = Partial<Record<keyof BeforeNavigate, unknown>>;

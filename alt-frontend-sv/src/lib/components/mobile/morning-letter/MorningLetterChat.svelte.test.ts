@@ -73,7 +73,6 @@ describe("Mobile MorningLetterChat and the text that was not sent", () => {
 	const box = () => page.getByPlaceholder("Ask about the briefing...");
 
 	beforeEach(() => {
-		sessionStorage.clear();
 		streamMorningLetterChat.mockClear();
 	});
 

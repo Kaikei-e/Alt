@@ -369,7 +369,6 @@ describe("AugurChat and the text that was not sent", () => {
 
 	beforeEach(() => {
 		streamCalls.length = 0;
-		sessionStorage.clear();
 	});
 
 	it("gives the text back when the page opens again", async () => {

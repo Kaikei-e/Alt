@@ -6,7 +6,7 @@ const API = `${ORIGIN}/api/v2/x`;
 
 function watched(fetch: () => Promise<Response>) {
 	const target = { location: { origin: ORIGIN }, fetch };
-	watchSession(target as unknown as Window);
+	watchSession(target as unknown as Parameters<typeof watchSession>[0]);
 	return target;
 }
 

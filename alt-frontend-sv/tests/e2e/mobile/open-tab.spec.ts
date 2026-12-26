@@ -1,11 +1,6 @@
 import type { Page, Route } from "@playwright/test";
 import { expect, test } from "../fixtures/pomFixtures";
 
-/**
- * A tab or an installed app stays open across deploys and past the end of the
- * session. These follow the reader through that same tab.
- */
-
 const QUESTION = "How do these two reports disagree?";
 
 function documentsRequested(page: Page): string[] {
@@ -66,24 +61,59 @@ test.describe("a tab that stays open across deploys", () => {
 	test("every tap opens the tapped screen, however many deploys", async ({
 		page,
 	}) => {
+		const screens = [
+			{ name: "Gallery", path: "/feeds/visual-preview" },
+			{ name: "Themes", path: "/knowledge" },
+			{ name: "Today", path: "/today" },
+		];
 		await page.goto("/today");
 		await started(page);
 
-		for (let i = 0; i < 5; i++) {
+		for (const { name, path } of [...screens, ...screens]) {
 			await deploy(page);
 			const documents = documentsRequested(page);
 
-			await nav(page, "Gallery").tap();
+			await nav(page, name).tap();
 
-			await expect(
-				page.getByRole("heading", { level: 1, name: "Gallery" }),
-			).toBeVisible();
-			expect(documents).toEqual(["/feeds/visual-preview"]);
-			await nav(page, "Today").tap();
-			await expect(
-				page.getByRole("heading", { level: 1, name: "Today" }),
-			).toBeVisible();
+			await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+			await started(page);
+			expect(documents).toEqual([path]);
 		}
+	});
+
+	test("a button still does its work after a deploy", async ({ page }) => {
+		await page.route("**/alt.feeds.v2.FeedService/GetFavoriteFeeds", (route) =>
+			route.fulfill({
+				json: {
+					data: [
+						{
+							id: "clipping-1",
+							title: "Example Clipping",
+							description: "An example.",
+							link: "https://example.com/clipping",
+							createdAt: "2026-12-01T00:00:00Z",
+						},
+					],
+					nextCursor: "",
+					hasMore: false,
+				},
+			}),
+		);
+		const removed: string[] = [];
+		await page.route("**/alt.rss.v2.RSSService/RemoveFavoriteFeed", (route) => {
+			removed.push(route.request().postDataJSON().url);
+			return route.fulfill({ json: { message: "ok" } });
+		});
+		await page.goto("/feeds/favorites");
+		await started(page);
+		await deploy(page);
+		const documents = documentsRequested(page);
+
+		await page.getByRole("button", { name: "Remove from clippings" }).tap();
+
+		await expect.poll(() => removed).toEqual(["https://example.com/clipping"]);
+		await expect(page.getByText("Example Clipping")).toBeHidden();
+		expect(documents).toEqual([]);
 	});
 
 	test("a new version leaves the screen alone until the reader moves on", async ({
