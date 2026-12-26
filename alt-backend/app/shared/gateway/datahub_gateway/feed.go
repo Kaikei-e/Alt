@@ -277,9 +277,16 @@ func (g *FeedGateway) FetchInoreaderSummariesByURLs(ctx context.Context, urls []
 		return []*models.InoreaderSummary{}, nil
 	}
 
-	resp, err := g.client.GetInoreaderSummariesByURLs(ctx, connect.NewRequest(&datahubv1.GetInoreaderSummariesByURLsRequest{
+	user, err := domain.GetUserFromContext(ctx)
+	if err != nil || user == nil || user.UserID == uuid.Nil {
+		return nil, fmt.Errorf("authentication required: user_id is empty")
+	}
+
+	req := connect.NewRequest(&datahubv1.GetInoreaderSummariesByURLsRequest{
 		Urls: urls,
-	}))
+	})
+	req.Header().Set("X-Alt-User-Id", user.UserID.String())
+	resp, err := g.client.GetInoreaderSummariesByURLs(ctx, req)
 	if err != nil {
 		return nil, fmt.Errorf("get inoreader summaries (%d urls): %w", len(urls), err)
 	}

@@ -273,6 +273,12 @@ func (h *Handler) BatchGetFeedTitlesByIDs(ctx context.Context, req *connect.Requ
 }
 
 func (h *Handler) GetInoreaderSummariesByURLs(ctx context.Context, req *connect.Request[datahubv1.GetInoreaderSummariesByURLsRequest]) (*connect.Response[datahubv1.GetInoreaderSummariesByURLsResponse], error) {
+	userID, err := requiredUserID(req.Header().Get("X-Alt-User-Id"))
+	if err != nil {
+		return nil, err
+	}
+	ctx = attachHeaderUserContext(ctx, userID.String())
+
 	urls := req.Msg.GetUrls()
 	if len(urls) == 0 {
 		return connect.NewResponse(&datahubv1.GetInoreaderSummariesByURLsResponse{

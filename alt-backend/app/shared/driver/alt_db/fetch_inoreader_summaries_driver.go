@@ -4,7 +4,10 @@ import (
 	"alt/orchestrator/driver/models"
 	"alt/utils/logger"
 	"context"
+	"errors"
 	"fmt"
+
+	"github.com/google/uuid"
 )
 
 // FetchInoreaderSummariesByURLs retrieves persisted article summaries/content
@@ -15,6 +18,11 @@ func (r *FeedRepository) FetchInoreaderSummariesByURLs(ctx context.Context, urls
 	if len(urls) == 0 {
 		logger.Logger.InfoContext(ctx, "No URLs provided for inoreader summaries fetch")
 		return []*models.InoreaderSummary{}, nil
+	}
+
+	userID := userIDFromContext(ctx)
+	if userID == nil || *userID == uuid.Nil {
+		return nil, errors.New("user id is required")
 	}
 
 	if r.pool == nil {
@@ -35,13 +43,14 @@ func (r *FeedRepository) FetchInoreaderSummariesByURLs(ctx context.Context, urls
 			a.id::text AS inoreader_id
 		FROM articles a
 		WHERE a.url = ANY($1)
+		AND a.user_id = $2
 		AND a.deleted_at IS NULL
 		AND a.content IS NOT NULL
 		AND length(a.content) > 0
 		ORDER BY COALESCE(a.published_at, a.created_at) DESC
 	`
 
-	rows, err := r.pool.Query(ctx, query, urls)
+	rows, err := r.pool.Query(ctx, query, urls, *userID)
 	if err != nil {
 		logger.Logger.ErrorContext(ctx, "Failed to query inoreader summaries", "error", err, "url_count", len(urls))
 		return nil, fmt.Errorf("failed to query inoreader summaries: %w", err)

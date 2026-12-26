@@ -296,20 +296,11 @@ func (h *Handler) FetchTagCloud(ctx context.Context, req *connect.Request[datahu
 		limit = maxLimit
 	}
 
-	var items []*domain.TagCloudItem
-	var err error
-	if req.Msg.UserId != nil {
-		userID, idErr := requiredUserID(req.Msg.GetUserId())
-		if idErr != nil {
-			return nil, idErr
-		}
-		items, err = h.tagRead.TagCloud(ctx, userID, limit)
-	} else {
-		if h.fetchTagCloudPort == nil {
-			return nil, connect.NewError(connect.CodeUnimplemented, errors.New("FetchTagCloud not configured"))
-		}
-		items, err = h.fetchTagCloudPort.ExecuteCountsOnly(ctx, limit)
+	userID, err := requiredUserID(req.Msg.GetUserId())
+	if err != nil {
+		return nil, err
 	}
+	items, err := h.tagRead.TagCloud(ctx, userID, limit)
 	if err != nil {
 		h.logger.Error("FetchTagCloud failed", "error", err)
 		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("fetch tag cloud: %w", err))

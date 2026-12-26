@@ -94,7 +94,6 @@ type Handler struct {
 	getEmptyFeedID internal_feed_port.GetEmptyFeedIDPort
 
 	// RAG Tool Operations (ADR-000617)
-	fetchTagCloudPort      fetchTagCloudPort
 	fetchArticlesByTagPort fetchArticlesByTagPort
 
 	// Recap article window (recap-worker paginated fetch).

@@ -88,7 +88,7 @@ func SetupConnectHandlers(mux *http.ServeMux, container *datahubdi.DataHubCompon
 		datahubapi.WithEventPublisher(container.EventPublisher),
 		datahubapi.WithKnowledgeVersionUsecases(container.CreateSummaryVersionUsecase, container.CreateTagSetVersionUsecase),
 		datahubapi.WithKnowledgeEventPort(container.SovereignClient),
-		datahubapi.WithRAGToolPorts(container.FetchTagCloudUsecase, container.FetchArticlesByTagUsecase),
+		datahubapi.WithRAGToolPorts(container.FetchArticlesByTagUsecase),
 		datahubapi.WithRecapArticlesUsecase(container.RecapArticlesUsecase),
 		datahubapi.WithFeedsInWindowUsecase(container.FeedsInWindowUsecase),
 		// Media and cache capabilities. Unlike the optional options above, every

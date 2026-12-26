@@ -42,7 +42,7 @@ BEGIN
             )
     ) AS payload(title, content, url, created_at)
     WHERE f.link = 'https://example.com/rss'
-    ON CONFLICT (url) DO UPDATE
+    ON CONFLICT (url, user_id) DO UPDATE
         SET title = EXCLUDED.title,
             content = EXCLUDED.content,
             feed_id = EXCLUDED.feed_id,

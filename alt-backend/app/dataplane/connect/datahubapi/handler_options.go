@@ -344,11 +344,6 @@ func WithTagTrailCapabilities(
 
 // --- RAG Tool Operations (ADR-000617) ---
 
-// fetchTagCloudPort is the port interface for fetching tag cloud data.
-type fetchTagCloudPort interface {
-	ExecuteCountsOnly(ctx context.Context, limit int) ([]*domain.TagCloudItem, error)
-}
-
 // fetchArticlesByTagPort is the port interface for fetching articles by tag name.
 type fetchArticlesByTagPort interface {
 	ExecuteByTagName(ctx context.Context, tagName string, cursor *time.Time, limit int) ([]*domain.TagTrailArticle, error)
@@ -356,11 +351,9 @@ type fetchArticlesByTagPort interface {
 
 // WithRAGToolPorts configures ports for RAG tool RPCs (ADR-000617).
 func WithRAGToolPorts(
-	tagCloud fetchTagCloudPort,
 	articlesByTag fetchArticlesByTagPort,
 ) HandlerOption {
 	return func(h *Handler) {
-		h.fetchTagCloudPort = tagCloud
 		h.fetchArticlesByTagPort = articlesByTag
 	}
 }

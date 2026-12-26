@@ -89,30 +89,6 @@ func (u *FetchTagCloudUsecase) Refresh(ctx context.Context, limit int) ([]*domai
 	return items, err
 }
 
-// ExecuteCountsOnly fetches raw tag cloud counts from the database without
-// fetching tag cooccurrences or computing the 3D force-directed layout.
-// Used by the data-plane RPC handler where only tag names and counts are returned.
-func (u *FetchTagCloudUsecase) ExecuteCountsOnly(ctx context.Context, limit int) ([]*domain.TagCloudItem, error) {
-	if _, err := requireTagCloudUserID(ctx); err != nil {
-		return nil, err
-	}
-	if limit <= 0 {
-		limit = 300
-	}
-	if limit > 500 {
-		logger.Logger.ErrorContext(ctx, "invalid limit: cannot exceed 500", "limit", limit)
-		return nil, errors.New("limit cannot exceed 500")
-	}
-
-	items, err := u.fetchTagCloudPort.FetchTagCloud(ctx, limit)
-	if err != nil {
-		logger.Logger.ErrorContext(ctx, "failed to fetch tag cloud", "error", err)
-		return nil, err
-	}
-
-	return items, nil
-}
-
 func (u *FetchTagCloudUsecase) execute(ctx context.Context, limit int, forceRefresh bool) ([]*domain.TagCloudItem, []*domain.TagCloudEdge, error) {
 	userID, err := requireTagCloudUserID(ctx)
 	if err != nil {
@@ -266,10 +242,16 @@ func (u *FetchTagCloudUsecase) setCache(key cacheKey, items []*domain.TagCloudIt
 	if u.cache == nil {
 		u.cache = make(map[cacheKey]*cacheEntry)
 	}
+	now := u.now()
+	for k, entry := range u.cache {
+		if now.Sub(entry.cachedAt) > u.maxStale {
+			delete(u.cache, k)
+		}
+	}
 	u.cache[key] = &cacheEntry{
 		items:      items,
 		edges:      edges,
-		cachedAt:   u.now(),
+		cachedAt:   now,
 		refreshing: false,
 	}
 }

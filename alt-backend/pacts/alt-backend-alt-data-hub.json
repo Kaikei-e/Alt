@@ -2038,7 +2038,8 @@
           ]
         },
         "headers": {
-          "Content-Type": "application/json"
+          "Content-Type": "application/json",
+          "X-Alt-User-Id": "11111111-2222-3333-4444-555555555555"
         },
         "method": "POST",
         "path": "/services.datahub.v1.DataHubService/GetInoreaderSummariesByURLs"

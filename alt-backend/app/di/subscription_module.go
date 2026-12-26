@@ -45,7 +45,7 @@ func newSubscriptionModule(infra *InfraModule) *SubscriptionModule {
 	// AltDBRepository.GetPool(); with the table owned by alt-data-hub there is
 	// no pool to reach for (capability catalog §4-7).
 	opmlExportGw := opml_gateway.NewExportGateway(infra.FeedLinkGateway)
-	opmlImportGw := opml_gateway.NewImportGateway(infra.FeedLinkGateway)
+	opmlImportGw := opml_gateway.NewImportGateway(infra.FeedLinkGateway, subscriptionGw)
 	exportOPMLUC := opml_usecase.NewExportOPMLUsecase(opmlExportGw)
 	importOPMLUC := opml_usecase.NewImportOPMLUsecase(opmlImportGw)
 

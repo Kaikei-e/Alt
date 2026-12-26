@@ -563,29 +563,14 @@ func TestGetArticleTitleAndLinkPortFailure(t *testing.T) {
 	assert.Equal(t, connect.CodeInternal, connect.CodeOf(err))
 }
 
-type fakeFetchTagCloudPort struct {
-	items       []*domain.TagCloudItem
-	err         error
-	sawLimit    int
-	instanceHit int
-}
-
-func (f *fakeFetchTagCloudPort) ExecuteCountsOnly(_ context.Context, limit int) ([]*domain.TagCloudItem, error) {
-	f.instanceHit++
-	f.sawLimit = limit
-	return f.items, f.err
-}
-
-func tagCloudHandler(instance *fakeFetchTagCloudPort, tagRead *fakeTagReadPort) *Handler {
+func tagCloudHandler(tagRead *fakeTagReadPort) *Handler {
 	return NewHandler(nil, nil, nil, nil, nil, &fakeSystemUser{}, &fakeRecentArticles{}, slog.Default(),
-		WithRAGToolPorts(instance, nil),
 		WithReadStateAndTagCapabilities(&fakeReadStatePort{}, tagRead))
 }
 
 func TestFetchTagCloud_WithUserIDIsScopedToThatUser(t *testing.T) {
-	instance := &fakeFetchTagCloudPort{}
 	tagRead := &fakeTagReadPort{cloud: []*domain.TagCloudItem{{TagName: "golang", ArticleCount: 2}}}
-	h := tagCloudHandler(instance, tagRead)
+	h := tagCloudHandler(tagRead)
 	userID := testTrailUserID
 
 	resp, err := h.FetchTagCloud(context.Background(), connect.NewRequest(&datahubv1.FetchTagCloudRequest{
@@ -595,16 +580,14 @@ func TestFetchTagCloud_WithUserIDIsScopedToThatUser(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, uuid.MustParse(testTrailUserID), tagRead.gotUserID)
 	assert.Equal(t, 50, tagRead.gotLimit)
-	assert.Zero(t, instance.instanceHit, "a scoped request must never fall through to the instance-wide query")
 	require.Len(t, resp.Msg.GetTags(), 1)
 	assert.Equal(t, "golang", resp.Msg.GetTags()[0].GetTagName())
 }
 
 func TestFetchTagCloud_PresentButInvalidUserIDIsRejected(t *testing.T) {
 	for _, bad := range []string{"", "not-a-uuid", uuid.Nil.String()} {
-		instance := &fakeFetchTagCloudPort{}
 		tagRead := &fakeTagReadPort{}
-		h := tagCloudHandler(instance, tagRead)
+		h := tagCloudHandler(tagRead)
 		userID := bad
 
 		_, err := h.FetchTagCloud(context.Background(), connect.NewRequest(&datahubv1.FetchTagCloudRequest{
@@ -613,21 +596,20 @@ func TestFetchTagCloud_PresentButInvalidUserIDIsRejected(t *testing.T) {
 		}))
 		require.Error(t, err, "user_id %q", bad)
 		assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
-		assert.Zero(t, tagRead.calls+instance.instanceHit, "an invalid scope must not widen to the instance-wide query")
+		assert.Zero(t, tagRead.calls)
 	}
 }
 
 func TestFetchTagCloud_MissingUserIDIsRejected(t *testing.T) {
-	instance := &fakeFetchTagCloudPort{}
 	tagRead := &fakeTagReadPort{}
-	h := tagCloudHandler(instance, tagRead)
+	h := tagCloudHandler(tagRead)
 
 	_, err := h.FetchTagCloud(context.Background(), connect.NewRequest(&datahubv1.FetchTagCloudRequest{
 		Limit: 150,
 	}))
 	require.Error(t, err)
 	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
-	assert.Zero(t, tagRead.calls+instance.instanceHit)
+	assert.Zero(t, tagRead.calls)
 }
 
 type fakeFetchArticlesByTagPort struct {
@@ -658,7 +640,7 @@ func TestFetchArticlesByTag_ScopesByUserAndRejectsInvalidUserID(t *testing.T) {
 		}},
 	}
 	h := NewHandler(nil, nil, nil, nil, nil, &fakeSystemUser{}, &fakeRecentArticles{}, slog.Default(),
-		WithRAGToolPorts(nil, fake))
+		WithRAGToolPorts(fake))
 
 	resp, err := h.FetchArticlesByTag(context.Background(), connect.NewRequest(&datahubv1.FetchArticlesByTagRequest{
 		TagName: "ai",
@@ -676,7 +658,7 @@ func TestFetchArticlesByTag_ScopesByUserAndRejectsInvalidUserID(t *testing.T) {
 	for _, badUserID := range []string{"", "not-a-uuid", uuid.Nil.String()} {
 		port := &fakeFetchArticlesByTagPort{}
 		handler := NewHandler(nil, nil, nil, nil, nil, &fakeSystemUser{}, &fakeRecentArticles{}, slog.Default(),
-			WithRAGToolPorts(nil, port))
+			WithRAGToolPorts(port))
 		_, err := handler.FetchArticlesByTag(context.Background(), connect.NewRequest(&datahubv1.FetchArticlesByTagRequest{
 			TagName: "ai",
 			Limit:   10,
