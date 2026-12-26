@@ -370,7 +370,7 @@ func TestAltDBRepository_FetchFeedsCursorForUser_ScopesArticleIDByUser(t *testin
 				"id", "title", "description", "website_url", "pub_date", "created_at", "updated_at", "article_id", "is_read", "og_image_url",
 			}).AddRow(feedID, "Feed", "Desc", "https://example.com/post", now, now, now, (*string)(nil), false, (*string)(nil)))
 
-		feeds, err := repo.FetchAllFeedsListCursorForUser(context.Background(), userB, nil, limit, nil)
+		feeds, err := repo.FetchAllFeedsListCursorForUser(context.Background(), userB, nil, nil, limit, nil)
 		require.NoError(t, err)
 		require.Len(t, feeds, 1)
 		require.Nil(t, feeds[0].ArticleID)

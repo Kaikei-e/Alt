@@ -160,6 +160,9 @@ func (s *cursorFilteringStoreStub) FetchUnreadFeedsListPage(context.Context, int
 func (s *cursorFilteringStoreStub) FetchAllFeedsListCursor(context.Context, *time.Time, int, []uuid.UUID) ([]*models.Feed, error) {
 	return nil, nil
 }
+func (s *cursorFilteringStoreStub) FetchAllFeedsListCursorWithID(context.Context, *time.Time, *uuid.UUID, int, []uuid.UUID) ([]*models.Feed, error) {
+	return nil, nil
+}
 func (s *cursorFilteringStoreStub) FetchUnreadFeedsListCursor(context.Context, *time.Time, int, []uuid.UUID) ([]*models.Feed, error) {
 	return nil, nil
 }
