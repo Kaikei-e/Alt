@@ -32,6 +32,7 @@ export function useSummarize(): UseSummarize {
 	let summaryError = $state<string | null>(null);
 	let abortController = $state<AbortController | null>(null);
 	let retryCount = $state(0);
+	let retryTimer: ReturnType<typeof setTimeout> | null = null;
 
 	const buttonState = $derived.by(() => {
 		if (isSummarizing) return "loading" as const;
@@ -48,9 +49,7 @@ export function useSummarize(): UseSummarize {
 		isRetry = false,
 	) {
 		// Cancel previous request
-		if (abortController) {
-			abortController.abort();
-		}
+		abort();
 
 		isSummarizing = true;
 		summaryError = null;
@@ -97,7 +96,11 @@ export function useSummarize(): UseSummarize {
 					if (isTransientError(error) && retryCount < 1) {
 						retryCount++;
 						abortController = null;
-						setTimeout(() => {
+						if (retryTimer !== null) {
+							clearTimeout(retryTimer);
+						}
+						retryTimer = setTimeout(() => {
+							retryTimer = null;
 							isSummarizing = false;
 							summarize(feedUrl, articleId, title, forceRefresh, true);
 						}, 500);
@@ -123,6 +126,10 @@ export function useSummarize(): UseSummarize {
 	}
 
 	function abort() {
+		if (retryTimer !== null) {
+			clearTimeout(retryTimer);
+			retryTimer = null;
+		}
 		if (abortController) {
 			abortController.abort();
 			abortController = null;

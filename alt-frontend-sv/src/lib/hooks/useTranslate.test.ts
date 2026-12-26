@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("#lib/connect/index.js", () => ({
 	createClientTransport: vi.fn(() => ({})),
@@ -150,5 +150,92 @@ describe("useTranslate", () => {
 		expect(t.translationError).toBeNull();
 		expect(t.showTranslation).toBe(false);
 		expect(t.buttonState).toBe("idle");
+	});
+
+	describe("retry timer cancellation", () => {
+		beforeEach(() => {
+			vi.mocked(isTransientError).mockReturnValue(true);
+			vi.mocked(streamTranslateWithAbortAdapter).mockImplementation(
+				() => new AbortController(),
+			);
+			vi.useFakeTimers();
+		});
+
+		afterEach(() => {
+			vi.useRealTimers();
+			vi.mocked(isTransientError).mockReturnValue(false);
+		});
+
+		it("retries once after 500ms on transient error when not cancelled", () => {
+			const t = useTranslate();
+			t.translate("https://example.com/article-1", "art-1", "Article 1");
+
+			const first = captureAdapterCallbacks();
+			first.onError(new Error("503 Service Unavailable"));
+
+			vi.advanceTimersByTime(500);
+
+			expect(streamTranslateWithAbortAdapter).toHaveBeenCalledTimes(2);
+			const retry = captureAdapterCallbacks();
+			expect(retry.options.articleId).toBe("art-1");
+
+			retry.updateState("翻訳に成功しました");
+			retry.onComplete({ articleId: "art-1", wasCached: false });
+
+			expect(t.translation).toBe("翻訳に成功しました");
+			expect(t.buttonState).toBe("success");
+		});
+
+		it("does not start the old article retry stream or overwrite state after reset()", () => {
+			const t = useTranslate();
+			t.translate("https://example.com/article-1", "art-1", "Article 1");
+
+			const first = captureAdapterCallbacks();
+			first.onError(new Error("503 Service Unavailable"));
+
+			t.reset();
+			const translationAfterReset = t.translation;
+			vi.advanceTimersByTime(500);
+
+			expect(streamTranslateWithAbortAdapter).toHaveBeenCalledTimes(1);
+			expect(t.isTranslating).toBe(false);
+			expect(t.translation).toBe(translationAfterReset);
+			expect(t.translation).toBeNull();
+			expect(t.showTranslation).toBe(false);
+			expect(t.buttonState).toBe("idle");
+		});
+
+		it("does not start the old article retry stream after abort()", () => {
+			const t = useTranslate();
+			t.translate("https://example.com/article-1", "art-1", "Article 1");
+
+			const first = captureAdapterCallbacks();
+			first.onError(new Error("503 Service Unavailable"));
+
+			t.abort();
+			vi.advanceTimersByTime(500);
+
+			expect(streamTranslateWithAbortAdapter).toHaveBeenCalledTimes(1);
+		});
+
+		it("does not let a pending retry overwrite a new article started directly with translate()", () => {
+			const t = useTranslate();
+			t.translate("https://example.com/article-1", "art-1", "Article 1");
+
+			const first = captureAdapterCallbacks();
+			first.onError(new Error("503 Service Unavailable"));
+
+			t.translate("https://example.com/article-2", "art-2", "Article 2");
+			const second = captureAdapterCallbacks();
+			second.updateState("記事2の翻訳");
+			second.onComplete({ articleId: "art-2", wasCached: false });
+
+			vi.advanceTimersByTime(500);
+
+			expect(streamTranslateWithAbortAdapter).toHaveBeenCalledTimes(2);
+			expect(t.translation).toBe("記事2の翻訳");
+			expect(t.isTranslating).toBe(false);
+			expect(t.buttonState).toBe("success");
+		});
 	});
 });
