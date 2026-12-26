@@ -206,6 +206,12 @@ impl Forwarder {
 
                 // Periodic flush for any remaining logs
                 _ = flush_ticker.tick() => {
+                    // A send outlasts the interval, so this tick can fire before the queue was read.
+                    while log_batch.len() < self.batch_size
+                        && let Ok(log_entry) = log_rx.try_recv()
+                    {
+                        log_batch.push(self.enrich(&log_entry));
+                    }
                     self.flush(&mut log_batch).await;
                 }
 
