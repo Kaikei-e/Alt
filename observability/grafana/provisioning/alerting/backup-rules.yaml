@@ -17,11 +17,11 @@
 # reported exactly the same thing before and after. A signal with the same value
 # in both states is not a detector; it is a constant that teaches whoever
 # receives it to stop reading the channel. They are `noDataState: OK` now, which
-# makes all nine consistent, and the fact they were standing in for — "we cannot
+# makes all of them consistent, and the fact they were standing in for — "we cannot
 # see the backups at all" — is asserted by backup-signal-missing below, as a
 # real query with a real result rather than as a rule engine default.
 #
-# The nine value rules below only start working once the exporter is scraped.
+# The ten value rules below only start working once the exporter is scraped.
 # Until then backup-signal-missing is the only one that can fire, and it is the
 # only one that should.
 
@@ -36,7 +36,7 @@ groups:
       # Warning: the backup exporter is not reaching Prometheus at all.
       #
       # This rule gates every other rule in the group, so it is first. It asks
-      # the one question the eight value rules cannot ask about themselves: is
+      # the one question the value rules cannot ask about themselves: is
       # there any backup telemetry here at all?
       #
       # backup_repository_initialized is the sentinel because
@@ -386,23 +386,23 @@ groups:
           team: platform
           component: backup
 
-      # Warning: Offsite sync not completed in 24 hours
-      - uid: backup-offsite-stale
-        title: Offsite Backup Stale (24 hours)
+      # Critical: the daily full backup (volumes, prune, check) was missed
+      - uid: backup-full-stale
+        title: Daily Full Backup Stale (30 hours)
         condition: C
         data:
           - refId: A
             relativeTimeRange:
-              from: 86400
+              from: 108000
               to: 0
             datasourceUid: DS_PROMETHEUS
             model:
-              expr: time() - backup_offsite_last_success_timestamp
+              expr: time() - backup_last_success_timestamp{type="full"}
               intervalMs: 1000
               maxDataPoints: 43200
           - refId: B
             relativeTimeRange:
-              from: 86400
+              from: 108000
               to: 0
             datasourceUid: __expr__
             model:
@@ -411,14 +411,14 @@ groups:
               type: reduce
           - refId: C
             relativeTimeRange:
-              from: 86400
+              from: 108000
               to: 0
             datasourceUid: __expr__
             model:
               conditions:
                 - evaluator:
                     params:
-                      - 86400  # 24 hours
+                      - 108000  # 30 hours: one daily run plus its duration
                     type: gt
                   operator:
                     type: and
@@ -434,7 +434,69 @@ groups:
         execErrState: Error
         for: 30m
         annotations:
-          summary: "Offsite backup sync not completed in 24 hours"
+          summary: "Daily full backup not completed in over 30 hours"
+          description: |
+            The last successful full backup was {{ $values.B.Value | humanizeDuration }} ago.
+            The hourly PostgreSQL dumps can still be healthy.
+
+            Check /backups/logs/ for the run of 03:00.
+
+            Runbook: docs/runbooks/backup-restore.md
+        labels:
+          severity: critical
+          stack: backup
+          team: platform
+          component: backup
+
+      # Warning: Offsite sync not completed in a day
+      - uid: backup-offsite-stale
+        title: Offsite Backup Stale (30 hours)
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 108000
+              to: 0
+            datasourceUid: DS_PROMETHEUS
+            model:
+              expr: time() - backup_offsite_last_success_timestamp
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: B
+            relativeTimeRange:
+              from: 108000
+              to: 0
+            datasourceUid: __expr__
+            model:
+              expression: A
+              reducer: last
+              type: reduce
+          - refId: C
+            relativeTimeRange:
+              from: 108000
+              to: 0
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator:
+                    params:
+                      - 108000  # 30 hours: one daily run plus its duration
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params: []
+                  reducer:
+                    params: []
+                    type: last
+                  type: query
+              expression: B
+              type: threshold
+        noDataState: OK
+        execErrState: Error
+        for: 30m
+        annotations:
+          summary: "Offsite backup sync not completed in over 30 hours"
           description: |
             Last offsite sync was {{ $values.B.Value | humanizeDuration }} ago.
 
@@ -559,15 +621,9 @@ groups:
                   type: query
               expression: B
               type: threshold
-        # The one rule where dropping Alerting costs real coverage, and it is
-        # worth naming rather than burying. restore-verify.sh only creates
-        # backup_restore_verify.prom after its first successful run, so "has
-        # never been verified" presents as no data and is now unreported once
-        # the exporter itself is healthy. Closing that needs the script to write
-        # a backup_restore_verify_last_timestamp 0 sentinel at install time, the
-        # same shape pre-processor's relay uses to keep "never ticked"
-        # distinguishable from "ticked and reported zero". Until then this rule
-        # covers stale verification but not absent verification.
+        # backup-metrics.sh writes backup_restore_verify_last_timestamp 0 until
+        # restore-verify.sh has run once, so "has never been verified" fires
+        # here instead of presenting as no data.
         noDataState: OK
         execErrState: Error
         for: 30m

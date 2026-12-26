@@ -25,14 +25,39 @@ The Alt platform uses a 3-2-1 backup strategy:
 | Warm | `/backups/restic-repo/` | 24 hourly, 7 daily, 4 weekly, 3 monthly | Local disaster recovery, including the PostgreSQL dumps |
 | Cold | Remote server (via `REMOTE_REPO`) | Configurable (default: 30 daily, 12 weekly, 6 monthly) | Offsite disaster recovery |
 
-PostgreSQL dumps are piped from `pg_dump` into `restic backup --stdin` (snapshot path `postgres/<name>.dump`; each run is first tagged `pgdump-<name>-<timestamp>`, and the selectable tags `pg-dump` and `pg-<name>` are added only after both `pg_dump` and restic succeeded, so restore and metrics never see a failed dump), so no plaintext dump file exists on the host. Dump files left in `/backups/postgres/` by earlier runs are plaintext; once a streamed snapshot has been verified with `restore-verify.sh`, remove that directory. The backup run requires a non-empty Restic password file and fails otherwise.
+restic runs `pg_dump` itself (`restic backup --stdin-from-command`, snapshot path `postgres/<name>.dump`, tags `pg-dump` and `pg-<name>`). It saves no snapshot when `pg_dump` fails, so restore and metrics never see a failed dump, and no plaintext dump file exists on the host. Dump files left in `/backups/postgres/` by earlier runs are plaintext; once a streamed snapshot has been verified with `restore-verify.sh`, remove that directory. The backup run requires a non-empty Restic password file and fails otherwise.
+
+Every script except `restore-verify.sh` runs inside the `alt-backup` container, where `restic`, `pg_dump` 18 and `ssh` are. `restore-verify.sh` needs Docker and runs on the host.
+
+### Turning the Schedule On
+
+1. Use a checkout that stays in place. `compose/backup.yaml` mounts `../backups` relative to itself, so a container started from a directory that a later deploy replaces writes into a repository that disappears with it.
+2. Provide `scripts/backup/alt-backup.env`, the offsite SSH key and the pinned host key (see `deploy/host-prereqs.yaml`). In the env file set:
+   - `ALT_DB_USER`, when the superuser of `alt-db` is not `alt_db_user`
+   - `REMOTE_REPO` and `TAILSCALE_HOST`. Without `REMOTE_REPO` there are no offsite metrics
+   - `BACKUP_RECAP_DB`, `BACKUP_RAG_DB`, `BACKUP_PACT_DB` and `BACKUP_ACOLYTE_DB` to `true` on a host that runs these databases. The default `auto` skips a database that is not running, and the run still succeeds
+
+   The health check URLs (`HEALTHCHECK_HOURLY_URL`, `HEALTHCHECK_DAILY_URL`, `HEALTHCHECK_OFFSITE_URL`) go into the host's `.env` instead. Compose sets them from there, so a value in `alt-backup.env` has no effect.
+3. Decide how many ClickHouse backups to keep. Every daily run writes a new full `backup_<timestamp>` to `CLICKHOUSE_BACKUP_HOST_PATH`, and nothing removes old ones. `BACKUP_CLICKHOUSE=false` turns them off.
+4. Start it and prove one complete cycle by hand:
+
+   ```bash
+   docker compose -f compose/compose.yaml -p alt --profile backup up -d --build restic-backup
+   docker exec alt-backup /scripts/backup-all.sh --init
+   docker exec alt-backup restic cat config   # "version" must be 2; version 1 does not compress. See `restic migrate upgrade_repo_v2`
+   docker exec alt-backup /scripts/sync-offsite.sh --verify
+   docker exec alt-backup cat /backups/metrics/backup_metrics.prom
+   ```
+
+   Then run `restore-verify.sh` on the host, as described under Restore Verification.
+5. Make Prometheus collect `backups/metrics/*.prom` (node_exporter textfile collector). Until then every `backup_*` alert except `backup-signal-missing` stays silent.
 
 ### Data Priority
 
 | Priority | Data | RPO | RTO |
 |----------|------|-----|-----|
 | CRITICAL | alt-db, kratos-db, recap-db, rag-db, pact-db, knowledge-sovereign-db, pre-processor-db, acolyte-db | 1 hour | 4 hours |
-| HIGH | Meilisearch, ClickHouse | 6 hours | 8 hours |
+| HIGH | Meilisearch, ClickHouse | 24 hours | 8 hours |
 | MEDIUM | Redis Streams, OAuth tokens | 24 hours | 4 hours |
 | LOW | Prometheus, Grafana, Ollama models | N/A | Regenerable |
 
@@ -44,45 +69,45 @@ PostgreSQL dumps are piped from `pg_dump` into `restic backup --stdin` (snapshot
 
 ```bash
 # Check latest Restic snapshots
-restic -r /backups/restic-repo snapshots --latest 5
+docker exec alt-backup restic snapshots --latest 5
 
 # Check PostgreSQL dump snapshots (dumps are streamed into the encrypted repository, never written as files)
-restic -r /backups/restic-repo snapshots --tag pg-dump --latest 5
+docker exec alt-backup restic snapshots --tag pg-dump --latest 5
 
 # Check backup metrics
-cat /backups/metrics/backup_metrics.prom
+docker exec alt-backup cat /backups/metrics/backup_metrics.prom
 
 # View recent backup logs
-tail -100 /backups/logs/backup-*.log | grep -E "(SUCCESS|ERROR|WARN)"
+docker exec alt-backup sh -c 'tail -n 100 /backups/logs/backup_*.log' | grep -E "(SUCCESS|ERROR|WARN)"
 ```
 
 ### Manual Backup
 
 ```bash
 # Full backup (all databases + volumes)
-./scripts/backup/backup-all.sh
+docker exec alt-backup /scripts/backup-all.sh
 
 # PostgreSQL only
-./scripts/backup/backup-all.sh --pg-only
+docker exec alt-backup /scripts/backup-all.sh --pg-only
 
 # Volumes only (skip database dumps)
-./scripts/backup/backup-all.sh --volumes-only
+docker exec alt-backup /scripts/backup-all.sh --volumes-only
 
 # Dry run (see what would be backed up)
-./scripts/backup/backup-all.sh --dry-run
+docker exec alt-backup /scripts/backup-all.sh --dry-run
 ```
 
 ### Check Offsite Sync
 
 ```bash
 # Verify Tailscale connectivity
-./scripts/backup/sync-offsite.sh --check-only
+docker exec alt-backup /scripts/sync-offsite.sh --check-only
 
 # View remote snapshots
-restic -r sftp:backup-server:/backups/alt/restic-repo snapshots
+docker exec alt-backup restic -r sftp:backup-server:/backups/alt/restic-repo snapshots
 
 # Manual sync
-./scripts/backup/sync-offsite.sh
+docker exec alt-backup /scripts/sync-offsite.sh
 ```
 
 ---
@@ -93,58 +118,66 @@ restic -r sftp:backup-server:/backups/alt/restic-repo snapshots
 
 Use this when you need to restore a specific database without affecting others.
 
+The restore runs in the backup container. Its PostgreSQL 18 client wrote the dump, and the older `pg_restore` in the PostgreSQL 16 containers cannot read it. Everything happens in one transaction, so after an error the database is as it was.
+
 ```bash
-# 1. List available PostgreSQL dump snapshots
-restic -r /backups/restic-repo snapshots --tag pg-alt-db
+# 1. Define the restore once per shell
+restore_db() {
+    docker exec alt-backup bash -c '
+        set -euo pipefail
+        PGPASSWORD="$(cat "/run/secrets/$4")"
+        export PGPASSWORD
+        restic dump "${5:-latest}" "/postgres/$1.dump" --tag "pg-$1" \
+            | pg_restore --clean --if-exists -f - \
+            | sed "/^SET transaction_timeout = 0;\$/d" \
+            | psql -X -q -o /dev/null -v ON_ERROR_STOP=1 --single-transaction -h "$1" -U "$2" -d "$3"
+    ' restore_db "$@"
+}
 
-# 2. Stop the application (optional but recommended)
-docker compose -f compose/compose.yaml -p alt stop alt-backend
+# 2. List available dumps, and stop the services that use the database
+docker exec alt-backup restic snapshots --tag pg-kratos-db
+docker compose -f compose/compose.yaml -p alt stop kratos
 
-# 3. Restore from pg_dump (streamed straight from the repository; use a snapshot ID instead of "latest" for an older dump)
-restic -r /backups/restic-repo dump latest /postgres/alt-db.dump --tag pg-alt-db \
-    | docker exec -i alt-db pg_restore \
-        -U postgres \
-        -d alt \
-        --clean \
-        --if-exists
+# 3. Restore: database, user, database name, secret, and optionally a snapshot ID.
+#    Without an ID the newest dump is used. If that one was made after the damage, pass an older ID
+restore_db kratos-db kratos_user kratos kratos_db_password && echo restored
 
-# 4. Restart application
-docker compose -f compose/compose.yaml -p alt start alt-backend
-
-# 5. Verify
-curl http://localhost:9000/v1/health
+# 4. Start the services again
+docker compose -f compose/compose.yaml -p alt start kratos
 ```
 
-### Scenario 2: Restore from Restic Snapshot
+The `sed` drops a setting that PostgreSQL 16 does not know. A dump does not contain roles. When a role is missing, the restore stops with its name; create it (`CREATE ROLE <name> LOGIN`, with the password of the service that uses it) and repeat.
 
-Use this for full volume restoration or when PostgreSQL dumps are unavailable.
+### Scenario 2: Restore a Volume That Is Not a Database
+
+Never restore a PostgreSQL volume from a snapshot. The copies leave out `pg_wal`, and PostgreSQL refuses to start from them (`could not locate a valid checkpoint record`). Use Scenario 1.
+
+Volume copies carry the tag `scheduled`. Always select it, because the newest snapshot of all is an hourly dump without `/data`.
 
 ```bash
-# 1. List available snapshots
-restic -r /backups/restic-repo snapshots
+# 1. List available volume copies
+docker exec alt-backup restic snapshots --tag scheduled
 
-# 2. Find specific snapshot
-restic -r /backups/restic-repo snapshots --tag 20260131
+# 2. Stop the service that uses the volume
+docker compose -f compose/compose.yaml -p alt stop grafana
 
-# 3. Stop all services
-docker compose -f compose/compose.yaml -p alt down
+# 3. Copy the files back
+#    This replaces everything in the volume, and leaves it as it was when the copy cannot be read
+restore_volume() {
+    local copy status
+    copy="$(mktemp -p "${TMPDIR:-/var/tmp}")"
+    docker exec alt-backup restic restore latest --tag scheduled --include "/data/$1" --target /tmp/restore &&
+        docker cp "alt-backup:/tmp/restore/data/$1/." - > "$copy" &&
+        docker run --rm -i -v "alt_$1:/data" busybox sh -c 'find /data -mindepth 1 -delete && tar -xp -C /data' < "$copy"
+    status=$?
+    rm -f "$copy"
+    docker exec alt-backup rm -rf /tmp/restore
+    return $status
+}
+restore_volume grafana_data && echo restored
 
-# 4. Restore to temporary directory
-restic -r /backups/restic-repo restore latest --target /tmp/restore
-
-# 5. Restore specific volume
-docker volume rm alt_db_data_17 2>/dev/null || true
-docker volume create alt_db_data_17
-docker run --rm \
-    -v alt_db_data_17:/data \
-    -v /tmp/restore/data/db_data_17:/backup:ro \
-    busybox sh -c "cd /backup && cp -a . /data/"
-
-# 6. Start services
-docker compose -f compose/compose.yaml -p alt up -d
-
-# 7. Verify
-./scripts/backup/backup-all.sh --verify
+# 4. Start the service
+docker compose -f compose/compose.yaml -p alt start grafana
 ```
 
 ### Scenario 3: Full Disaster Recovery
@@ -152,82 +185,55 @@ docker compose -f compose/compose.yaml -p alt up -d
 Use this when recovering from complete data loss.
 
 ```bash
-# 1. Ensure Docker and Docker Compose are installed
+# 1. Install Docker and Docker Compose, clone the repository, and copy ./secrets/ from its secure location
 
-# 2. Clone repository (if needed)
-git clone <repository-url> Alt
-cd Alt
+# 2. Start the backup container without its scheduler. Otherwise the next hourly dump of a
+#    database that is still empty becomes "latest", and step 6 restores that one
+docker compose -f compose/compose.yaml -p alt run -d --build --no-deps --name alt-backup \
+    --entrypoint sleep restic-backup infinity
 
-# 3. Restore secrets
-# Copy from secure backup location to ./secrets/
+# 3. If the local repository is lost, fetch it from the offsite copy
+docker exec alt-backup sh -ec '
+    export RESTIC_FROM_PASSWORD_FILE="$RESTIC_PASSWORD_FILE" RESTIC_FROM_REPOSITORY=sftp:backup-server:/backups/alt/restic-repo
+    restic init --copy-chunker-params
+    restic copy'
 
-# 4. If using offsite backup, restore Restic repo first
-mkdir -p /backups/restic-repo
-restic -r sftp:backup-server:/backups/alt/restic-repo copy \
-    --repo /backups/restic-repo
-
-# 5. List snapshots and choose restore point
-restic -r /backups/restic-repo snapshots
-
-# 6. Restore all volumes
-SNAPSHOT_ID="latest"  # or specific ID like "abc123"
-
-for vol in db_data_17 kratos_db_data recap_db_data rag_db_data pact_db_data knowledge-sovereign-db-data pre_processor_db_data acolyte_db_data meili_data clickhouse_data; do
-    echo "Restoring $vol..."
-    docker volume rm "alt_${vol}" 2>/dev/null || true
-    docker volume create "alt_${vol}"
-
-    # Extract from snapshot
-    restic -r /backups/restic-repo restore "$SNAPSHOT_ID" \
-        --target /tmp/restore \
-        --include "/data/${vol}"
-
-    # Copy to volume
-    docker run --rm \
-        -v "alt_${vol}:/data" \
-        -v "/tmp/restore/data/${vol}:/backup:ro" \
-        busybox sh -c "cd /backup && cp -a . /data/"
-
-    rm -rf /tmp/restore
+# 4. Copy the volumes that are not databases (restore_volume from Scenario 2)
+for vol in meili_data clickhouse_data redis-streams-data oauth_token_data prometheus_data grafana_data; do
+    restore_volume "$vol" && echo "restored $vol" || echo "FAILED $vol"
 done
 
-# 7. Start services
+# 5. Start the empty databases
+docker compose -f compose/compose.yaml -p alt up -d --wait \
+    db kratos-db knowledge-sovereign-db pre-processor-db recap-db rag-db pact-db acolyte-db
+
+# 6. Restore every database (restore_db from Scenario 1). Columns: database, user, database name, secret.
+#    For alt-db, migrations created some roles, so expect to create the ones that the restore names
+while read -r db user name secret; do
+    restore_db "$db" "$user" "$name" "$secret" && echo "restored $db" || echo "FAILED $db"
+done <<'EOF'
+alt-db alt_db_user alt postgres_password
+kratos-db kratos_user kratos kratos_db_password
+knowledge-sovereign-db sovereign knowledge_sovereign sovereign_db_password
+pre-processor-db pp_user pre_processor pp_db_password
+recap-db recap_user recap recap_db_password
+rag-db rag_user rag_db rag_db_password
+pact-db pact pact pact_db_password
+acolyte-db acolyte_user acolyte acolyte_db_password
+EOF
+
+# 7. Start everything else, check it, and then turn the schedule on again
 docker compose -f compose/compose.yaml -p alt up -d
-
-# 8. Wait for health checks
-sleep 30
-
-# 9. Verify all services
 curl http://localhost:9000/v1/health
 curl http://localhost:7700/health
 curl http://localhost:3000/api/health
+docker rm -f alt-backup
+docker compose -f compose/compose.yaml -p alt --profile backup up -d restic-backup
 ```
 
-### Scenario 4: Point-in-Time Recovery (PostgreSQL)
+### Point-in-Time Recovery
 
-For recovering to a specific point in time when you have WAL archiving enabled.
-
-```bash
-# 1. Stop the database
-docker compose -f compose/compose.yaml -p alt stop db
-
-# 2. Remove current data
-docker volume rm alt_db_data_17
-
-# 3. Restore base backup
-# ... (restore from Restic as above)
-
-# 4. Configure recovery target
-# Add to postgresql.conf:
-# recovery_target_time = '2026-01-31 10:00:00'
-# recovery_target_action = 'promote'
-
-# 5. Start database in recovery mode
-docker compose -f compose/compose.yaml -p alt up -d db
-
-# 6. Monitor recovery
-docker logs -f alt-db
-```
+Not available. No WAL is archived, so the latest hourly dump is the best recovery point.
 
 ---
 
@@ -254,9 +260,17 @@ altctl migrate restore --from ./backups/20260131_030000 --force
 
 ---
 
-## Automated Restore Verification
+## Restore Verification
 
-The platform includes automated restore verification that runs weekly (Sunday at 06:00) via supercronic inside the backup container.
+`restore-verify.sh` restores the latest backup into temporary containers. It is not scheduled anywhere: the backup container has no Docker access, and the script refuses to run there. Schedule it weekly on the host, for example in root's crontab (the files under `backups/` belong to root):
+
+```bash
+# Sunday 06:00. BACKUP_ROOT is the host directory that the backup container sees as /backups.
+# TMPDIR needs room for a complete copy of the volumes, so do not point it at a tmpfs.
+0 6 * * 0  cd /path/to/Alt && BACKUP_ROOT="$PWD/backups" RESTIC_REPOSITORY=/backups/restic-repo TMPDIR=/var/tmp ./scripts/backup/restore-verify.sh
+```
+
+Until it has run once, `backup_restore_verify_last_timestamp` is 0.
 
 ### What It Verifies
 
@@ -268,7 +282,7 @@ The platform includes automated restore verification that runs weekly (Sunday at
 ### Manual Verification
 
 ```bash
-# Run full verification
+# Run full verification (set BACKUP_ROOT, RESTIC_REPOSITORY and TMPDIR as above)
 ./scripts/backup/restore-verify.sh
 
 # Verify specific snapshot
@@ -286,7 +300,7 @@ The platform includes automated restore verification that runs weekly (Sunday at
 
 ### Monitoring
 
-Prometheus metrics are written to `/backups/metrics/backup_restore_verify.prom`:
+The result is written to `/backups/metrics/backup_restore_verify.result`. The next run of `backup-metrics.sh` copies it into `backup_metrics.prom`:
 - `backup_restore_verify_last_timestamp` - When the last verification ran
 - `backup_restore_verify_success` - Whether it passed (0/1)
 - `backup_restore_verify_duration_seconds` - How long it took
@@ -303,7 +317,7 @@ ls -lt /backups/logs/restore-verify-*.log | head -5
 tail -100 /backups/logs/restore-verify-*.log
 
 # Check metrics
-cat /backups/metrics/backup_restore_verify.prom
+cat /backups/metrics/backup_restore_verify.result
 
 # Run with verbose output
 ./scripts/backup/restore-verify.sh 2>&1 | tee /tmp/verify-debug.log
@@ -319,23 +333,20 @@ cat /backups/metrics/backup_restore_verify.prom
 
 **Check**:
 ```bash
-# Check systemd timers
-systemctl list-timers | grep alt-backup
+# Is the container running?
+docker ps --filter name=alt-backup
 
-# Check service status
-systemctl status alt-backup.service
-
-# View service logs
-journalctl -u alt-backup.service -n 50
+# What did the scheduler run?
+docker logs --since 24h alt-backup
 ```
 
 **Fix**:
 ```bash
-# Restart timer
-systemctl restart alt-backup-daily.timer
+# Start the container
+docker compose -f compose/compose.yaml -p alt --profile backup up -d restic-backup
 
-# Run manual backup
-./scripts/backup/backup-all.sh
+# Run a backup now
+docker exec alt-backup /scripts/backup-all.sh
 ```
 
 ### Restic Repository Locked
@@ -345,13 +356,13 @@ systemctl restart alt-backup-daily.timer
 **Fix**:
 ```bash
 # Check for stale locks
-restic -r /backups/restic-repo list locks
+docker exec alt-backup restic list locks
 
 # Remove stale locks (be careful!)
-restic -r /backups/restic-repo unlock
+docker exec alt-backup restic unlock
 
 # If still locked, check for running processes
-ps aux | grep restic
+docker exec alt-backup ps aux | grep restic
 ```
 
 ### Disk Space Full
@@ -364,14 +375,14 @@ ps aux | grep restic
 df -h /backups
 
 # Prune Restic repository
-restic -r /backups/restic-repo forget \
+docker exec alt-backup restic forget \
     --keep-hourly 6 \
     --keep-daily 3 \
     --keep-weekly 2 \
     --prune
 
 # Check Restic repository size
-restic -r /backups/restic-repo stats
+docker exec alt-backup restic stats
 ```
 
 ### Offsite Sync Failing
@@ -385,10 +396,10 @@ tailscale status
 tailscale ping backup-server
 
 # Check SSH
-ssh backup-server 'echo OK'
+docker exec alt-backup ssh backup-server 'echo OK'
 
 # Check sync logs
-cat /backups/logs/sync-offsite-*.log | tail -50
+docker exec alt-backup sh -c 'cat /backups/logs/sync-offsite-*.log' | tail -50
 ```
 
 **Fix**:
@@ -397,10 +408,10 @@ cat /backups/logs/sync-offsite-*.log | tail -50
 sudo tailscale up
 
 # Test manual sync
-./scripts/backup/sync-offsite.sh --check-only
+docker exec alt-backup /scripts/sync-offsite.sh --check-only
 
 # Re-run sync
-./scripts/backup/sync-offsite.sh
+docker exec alt-backup /scripts/sync-offsite.sh
 ```
 
 ### Corrupted Backup
@@ -410,24 +421,23 @@ sudo tailscale up
 **Check**:
 ```bash
 # Verify repository integrity
-restic -r /backups/restic-repo check
+docker exec alt-backup restic check
 
 # Check specific snapshot
-restic -r /backups/restic-repo check --read-data-subset=1%
+docker exec alt-backup restic check --read-data-subset=1%
 ```
 
 **Fix**:
 ```bash
 # If corruption is limited, repair
-restic -r /backups/restic-repo repair index
-restic -r /backups/restic-repo repair snapshots
+docker exec alt-backup restic repair index
+docker exec alt-backup restic repair snapshots
 
-# If severe, restore from offsite
-restic -r sftp:backup-server:/backups/alt/restic-repo copy \
-    --repo /backups/restic-repo-new
-
-mv /backups/restic-repo /backups/restic-repo-corrupted
-mv /backups/restic-repo-new /backups/restic-repo
+# If severe, replace the local repository with the offsite copy
+docker exec alt-backup sh -c '
+    export RESTIC_FROM_PASSWORD_FILE="$RESTIC_PASSWORD_FILE"
+    mv /backups/restic-repo /backups/restic-repo-corrupted
+    restic init && restic copy --from-repo sftp:backup-server:/backups/alt/restic-repo'
 ```
 
 ---

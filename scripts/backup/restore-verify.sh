@@ -167,11 +167,12 @@ cleanup() {
 write_metrics() {
     local success="$1"
     local duration="$2"
-    local metrics_file="${METRICS_DIR}/backup_restore_verify.prom"
+    # Not *.prom: backup-metrics.sh copies it, and the collector rejects a metric declared in two files.
+    local metrics_file="${METRICS_DIR}/backup_restore_verify.result"
 
     mkdir -p "$METRICS_DIR"
 
-    cat > "$metrics_file" << EOF
+    cat > "${metrics_file}.tmp" << EOF
 # HELP backup_restore_verify_last_timestamp Unix timestamp of last restore verification
 # TYPE backup_restore_verify_last_timestamp gauge
 backup_restore_verify_last_timestamp $(date +%s)
@@ -184,6 +185,7 @@ backup_restore_verify_success ${success}
 # TYPE backup_restore_verify_duration_seconds gauge
 backup_restore_verify_duration_seconds ${duration}
 EOF
+    mv "${metrics_file}.tmp" "$metrics_file"
 
     log_info "Metrics written to $metrics_file"
 }
@@ -232,7 +234,7 @@ get_snapshot_info() {
 # Step 2: Restore snapshot to temporary directory
 restore_snapshot() {
     # Allocate unique host temporary directory
-    HOST_RESTORE_DIR="$(mktemp -d "/tmp/${VERIFY_PREFIX}-host-${TIMESTAMP}-XXXXXX")" || return 1
+    HOST_RESTORE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/${VERIFY_PREFIX}-host-${TIMESTAMP}-XXXXXX")" || return 1
     RESTORE_DIR="$HOST_RESTORE_DIR"
     TEMP_DIRS+=("$HOST_RESTORE_DIR")
 
@@ -289,7 +291,7 @@ verify_pg_restore() {
     # Dumps are separate per-database snapshots; fetch each into a private temp dir (umask 077).
     local dump_dir=""
     if [[ "$DRY_RUN" != true ]]; then
-        dump_dir="$(mktemp -d "/tmp/${VERIFY_PREFIX}-dumps-${TIMESTAMP}-XXXXXX")" || {
+        dump_dir="$(mktemp -d "${TMPDIR:-/tmp}/${VERIFY_PREFIX}-dumps-${TIMESTAMP}-XXXXXX")" || {
             log_error "Failed to allocate private directory for dump files"
             return 1
         }
@@ -321,8 +323,10 @@ verify_pg_restore() {
 
         if ! run_restic -r "$RESTIC_REPOSITORY" dump latest "/postgres/${db}.dump" --tag "pg-${db}" > "$dump_file" 2>> "$LOG_FILE"; then
             rm -f "$dump_file"
-            if [[ "$db" == "alt-db" || "$db" == "kratos-db" || "$db" == "knowledge-sovereign-db" || "$db" == "pre-processor-db" ]]; then
-                log_error "Required database dump snapshot (pg-${db}) not found or unreadable for $db"
+            local found
+            found=$(run_restic -r "$RESTIC_REPOSITORY" snapshots --json --tag "pg-${db}" 2>> "$LOG_FILE" | jq 'length') || found=unknown
+            if [[ "$found" != 0 || "$db" == "alt-db" || "$db" == "kratos-db" || "$db" == "knowledge-sovereign-db" || "$db" == "pre-processor-db" ]]; then
+                log_error "Database dump snapshot (pg-${db}) not found or unreadable for $db"
                 pg_failed=$((pg_failed + 1))
             else
                 log_warn "No dump snapshot (pg-${db}) found for optional database $db (skipping)"
@@ -380,10 +384,10 @@ verify_pg_restore() {
             "$pg_image" \
             "${run_cmd[@]}" >/dev/null 2>&1
 
-        # Wait for PostgreSQL to be ready
+        # Ask over TCP: the image's init server answers on the socket before verify_db exists.
         local wait_count=0
         local max_wait=30
-        while ! docker exec "$container_name" pg_isready -U postgres >/dev/null 2>&1; do
+        while ! docker exec "$container_name" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; do
             sleep 1
             wait_count=$((wait_count + 1))
             if [[ $wait_count -ge $max_wait ]]; then
@@ -500,6 +504,8 @@ main() {
     # Set trap for cleanup
     trap cleanup EXIT
 
+    if [[ "$DRY_RUN" == true ]]; then HEALTHCHECK_VERIFY_URL=""; fi
+
     ping_verify_healthcheck "start"
 
     local start_time
@@ -521,7 +527,10 @@ main() {
     end_time=$(date +%s)
     local duration=$((end_time - start_time))
 
-    if [[ "$verify_success" == true ]]; then
+    if [[ "$DRY_RUN" == true ]]; then
+        log_info "[DRY-RUN] Nothing was restored; no result is recorded"
+        [[ "$verify_success" == true ]] || exit 1
+    elif [[ "$verify_success" == true ]]; then
         write_metrics 1 "$duration"
         ping_verify_healthcheck "success"
         log_success "=========================================="
