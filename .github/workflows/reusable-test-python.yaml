@@ -39,6 +39,11 @@ on:
         type: string
         default: ""
         description: "Extra uv dependency group the tests need besides dev"
+      apt-package:
+        required: false
+        type: string
+        default: ""
+        description: "Ubuntu package the checks need and the runner image lacks"
 
 jobs:
   python-job:
@@ -151,6 +156,12 @@ jobs:
             scripts/altharness/bin/alt-harness
             scripts/altharness/bin/.alt-harness.stamp
           key: alt-harness-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/altharness/**/*.go', 'scripts/altharness/go.mod', 'scripts/altharness/alt-harness') }}
+
+      - name: Install system package
+        if: ${{ inputs.apt-package != '' }}
+        env:
+          APT_PACKAGE: ${{ inputs.apt-package }}
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends "$APT_PACKAGE"
 
       - name: Run Python static checks
         if: ${{ inputs.job-type == 'lint' || inputs.job-type == 'all' }}
