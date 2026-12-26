@@ -32,7 +32,7 @@ Pact compatibility). What actually flows, by stream:
 
 | Event | Producer | Stream | Consumers |
 |-------|----------|--------|-----------|
-| ArticleCreated / ArticleUpdated | alt-data-hub (`cmd/datahub`): `DataHubService.CreateArticle` (ADR-000954), and `DataHubService.ArchiveArticle` once `fix/article-events-flow` lands (`ArticleCreated` on insert, `ArticleUpdated` on upsert) | `alt:events:articles` | `search-indexer` (`search-indexer-group`) handles both `ArticleCreated` and `ArticleUpdated`; `pre-processor` (`pre-processor-group`) and `tag-generator` (`tag-generator-group`, separate from `tag-generator-tags-group`) handle `ArticleCreated` only |
+| ArticleCreated / ArticleUpdated | alt-data-hub (`cmd/datahub`): `DataHubService.CreateArticle` (ADR-000954), and `DataHubService.ArchiveArticle` (`ArticleCreated` on insert, `ArticleUpdated` on upsert, ADR-001132) | `alt:events:articles` | `search-indexer` (`search-indexer-group`) handles both `ArticleCreated` and `ArticleUpdated`; `pre-processor` (`pre-processor-group`) and `tag-generator` (`tag-generator-group`, separate from `tag-generator-tags-group`) handle `ArticleCreated` only |
 | SummarizeRequested | alt-backend — client method exists (`shared/driver/mqhub_connect/client.go`) but no caller publishes it | `alt:events:articles` | `pre-processor` (`pre-processor-group`) has a handler, but nothing triggers it today |
 | TagGenerationRequested / TagGenerationCompleted | mq-hub / tag-generator | `alt:events:tags` / `alt:replies:tags:<correlation_id>` | synchronous request-reply for `GenerateTagsForArticle`, consumed by tag-generator's dedicated `tag-generator-tags-group`; timeout defaults to 60s (`DefaultTagGenerationTimeoutMs`), caller-supplied values clamp at 120s (`MaxTagGenerationTimeoutMs`) |
 | (DLQ entries) | `pre-processor`, `search-indexer`, `tag-generator` (`XADD` directly on `MaxDeliveries` exceeded; not published by mq-hub) | `alt:events:articles:dlq` | none — tracked in `AllStreamKeys()` / `DLQStreamKeys()` for periodic `XTRIM` and `mqhub_dlq_stream_length` |
@@ -42,7 +42,7 @@ Pact compatibility). What actually flows, by stream:
 `search-indexer` reads `article_id` only and resolves the body via alt-data-hub. On the producer
 side (stage 4), `alt-backend/app/shared/driver/mqhub_connect/client.go` keeps `content`/`tags` as
 `omitempty` on `ArticleCreatedPayload`, and `DataHubService.CreateArticle` still embeds `content`
-(`DataHubService.ArchiveArticle` publishes without `content` once `fix/article-events-flow` lands).
+(`DataHubService.ArchiveArticle` publishes without `content`).
 
 ## TDD Workflow
 
