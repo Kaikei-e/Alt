@@ -6,8 +6,11 @@ import (
 	"alt/shared/driver/mqhub_connect"
 	"alt/utils/logger"
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -681,14 +684,32 @@ func TestFetchArticleTags_SlotReleasedOnErrorCancelAndPanic(t *testing.T) {
 	})
 
 	t.Run("cancelled context", func(t *testing.T) {
-		quota := &countingQuota{budget: 1}
-		tagger := &stubTagger{enabled: true, errors: []error{context.Canceled, context.Canceled}}
+		released := make(chan struct{})
+		quota := &atomicCountingQuota{onRelease: func() { close(released) }}
+		tagger := &blockingContextTagger{
+			entered: make(chan struct{}),
+			release: make(chan struct{}),
+		}
 		gw := NewFetchArticleTagsGateway(db, db, tagger, cfg, quota)
 		ctx, cancel := context.WithCancel(context.Background())
+		errCh := make(chan error, 1)
+		go func() {
+			_, err := gw.FetchArticleTags(ctx, "a")
+			errCh <- err
+		}()
+		<-tagger.entered
 		cancel()
-		_, _ = gw.FetchArticleTags(ctx, "a")
-		if quota.released != 1 {
-			t.Errorf("released=%d", quota.released)
+		if err := <-errCh; !errors.Is(err, context.Canceled) {
+			t.Errorf("expected context.Canceled, got %v", err)
+		}
+		close(tagger.release)
+		select {
+		case <-released:
+		case <-time.After(2 * time.Second):
+			t.Fatal("quota slot was not released after shared generation ended")
+		}
+		if quota.acquires.Load() != 1 || quota.released.Load() != 1 {
+			t.Errorf("acquires=%d released=%d, want 1/1", quota.acquires.Load(), quota.released.Load())
 		}
 	})
 
@@ -721,4 +742,791 @@ func TestNewFetchArticleTagsGateway_PanicsWithoutQuotaPort(t *testing.T) {
 		}
 	}()
 	NewFetchArticleTagsGateway(db, db, &stubTagger{}, DefaultConfig(), nil)
+}
+
+// --- shared generation cancellation and quota tests ---
+
+type sharedCtxKey struct{}
+
+type atomicCountingQuota struct {
+	acquires  atomic.Int32
+	released  atomic.Int32
+	onRelease func()
+}
+
+func (q *atomicCountingQuota) AcquireGeneration(_ context.Context) (func(), error) {
+	q.acquires.Add(1)
+	return func() {
+		q.released.Add(1)
+		if q.onRelease != nil {
+			q.onRelease()
+		}
+	}, nil
+}
+
+type blockingContextTagger struct {
+	entered   chan struct{}
+	enterOnce sync.Once
+	calls     atomic.Int32
+	release   chan struct{}
+	mu        sync.Mutex
+	seenCtx   context.Context
+}
+
+func (t *blockingContextTagger) IsEnabled() bool { return true }
+
+func (t *blockingContextTagger) GenerateTagsForArticle(ctx context.Context, _ mqhub_connect.GenerateTagsRequest) (*mqhub_connect.GenerateTagsResponse, error) {
+	t.calls.Add(1)
+	t.mu.Lock()
+	t.seenCtx = ctx
+	t.mu.Unlock()
+	t.enterOnce.Do(func() { close(t.entered) })
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-t.release:
+		return &mqhub_connect.GenerateTagsResponse{
+			Success: true,
+			Tags: []mqhub_connect.GeneratedTag{
+				{ID: "t1", Name: "golang", Confidence: 0.95},
+			},
+		}, nil
+	}
+}
+
+func (t *blockingContextTagger) capturedContext() context.Context {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.seenCtx
+}
+
+type singleArticleDB struct {
+	article      *domain.ArticleContent
+	tagReads     atomic.Int32
+	onSecondRead func()
+}
+
+func (d *singleArticleDB) FetchArticleTags(_ context.Context, _ string) ([]*domain.FeedTag, error) {
+	if d.tagReads.Add(1) == 2 && d.onSecondRead != nil {
+		d.onSecondRead()
+	}
+	return []*domain.FeedTag{}, nil
+}
+
+func (d *singleArticleDB) FetchArticleByID(_ context.Context, _ string) (*domain.ArticleContent, error) {
+	return d.article, nil
+}
+
+func (d *singleArticleDB) UpsertArticleTags(_ context.Context, _ string, _ string, _ []domain.TagUpsert) (int32, error) {
+	return 0, nil
+}
+
+func TestFetchArticleTags_FirstCallerCancel_SecondCallerGetsTagsAndSingleQuotaCharge(t *testing.T) {
+	caller2CheckedDB := make(chan struct{})
+	db := &singleArticleDB{
+		article: &domain.ArticleContent{
+			ID:      "article-shared-cancel",
+			Title:   "Title",
+			Content: "Body",
+			FeedID:  "feed-1",
+		},
+		onSecondRead: func() { close(caller2CheckedDB) },
+	}
+	tagger := &blockingContextTagger{
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	quota := &atomicCountingQuota{}
+	cfg := DefaultConfig()
+	cfg.MaxRetries = 0
+	gw := NewFetchArticleTagsGateway(db, db, tagger, cfg, quota)
+
+	ctx1, cancel1 := context.WithCancel(context.Background())
+	ctx2 := context.Background()
+
+	type result struct {
+		tags []*domain.FeedTag
+		err  error
+	}
+	res1 := make(chan result, 1)
+	res2 := make(chan result, 1)
+
+	go func() {
+		tags, err := gw.FetchArticleTags(ctx1, "article-shared-cancel")
+		res1 <- result{tags: tags, err: err}
+	}()
+
+	<-tagger.entered
+
+	go func() {
+		tags, err := gw.FetchArticleTags(ctx2, "article-shared-cancel")
+		res2 <- result{tags: tags, err: err}
+	}()
+
+	<-caller2CheckedDB
+	// Give caller 2 time to enter singleflight and wait on caller 1's flight.
+	time.Sleep(50 * time.Millisecond)
+
+	cancel1()
+
+	var r1 result
+	select {
+	case r1 = <-res1:
+	case <-time.After(2 * time.Second):
+		close(tagger.release)
+		t.Fatal("cancelled caller 1 did not return promptly")
+	}
+
+	close(tagger.release)
+	r2 := <-res2
+
+	t.Logf("caller1: len(tags)=%d err=%v", len(r1.tags), r1.err)
+	t.Logf("caller2: len(tags)=%d err=%v", len(r2.tags), r2.err)
+	t.Logf("quota: acquires=%d released=%d tagger_calls=%d",
+		quota.acquires.Load(), quota.released.Load(), tagger.calls.Load())
+
+	if !errors.Is(r1.err, context.Canceled) {
+		t.Errorf("caller 1 expected context.Canceled, got tags=%d err=%v", len(r1.tags), r1.err)
+	}
+	if r2.err != nil || len(r2.tags) != 1 || r2.tags[0].TagName != "golang" {
+		t.Errorf("caller 2 expected generated tag 'golang' with nil error after caller 1 cancelled, got len=%d err=%v", len(r2.tags), r2.err)
+	}
+	if quota.acquires.Load() != 1 {
+		t.Errorf("expected 1 quota charge for singleflight-deduplicated generation, got %d (tagger calls=%d)",
+			quota.acquires.Load(), tagger.calls.Load())
+	}
+	if quota.released.Load() != 1 {
+		t.Errorf("expected 1 quota release after shared generation finished, got %d", quota.released.Load())
+	}
+	if tagger.calls.Load() != 1 {
+		t.Errorf("expected 1 tagger call, got %d", tagger.calls.Load())
+	}
+}
+
+func TestFetchArticleTags_ConcurrentSameArticle_Control(t *testing.T) {
+	caller2CheckedDB := make(chan struct{})
+	db := &singleArticleDB{
+		article: &domain.ArticleContent{
+			ID:      "article-control",
+			Title:   "Title",
+			Content: "Body",
+			FeedID:  "feed-1",
+		},
+		onSecondRead: func() { close(caller2CheckedDB) },
+	}
+	tagger := &blockingContextTagger{
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	quota := &atomicCountingQuota{}
+	cfg := DefaultConfig()
+	cfg.MaxRetries = 0
+	gw := NewFetchArticleTagsGateway(db, db, tagger, cfg, quota)
+
+	type result struct {
+		tags []*domain.FeedTag
+		err  error
+	}
+	res1 := make(chan result, 1)
+	res2 := make(chan result, 1)
+
+	go func() {
+		tags, err := gw.FetchArticleTags(context.Background(), "article-control")
+		res1 <- result{tags: tags, err: err}
+	}()
+
+	<-tagger.entered
+
+	go func() {
+		tags, err := gw.FetchArticleTags(context.Background(), "article-control")
+		res2 <- result{tags: tags, err: err}
+	}()
+
+	<-caller2CheckedDB
+	time.Sleep(50 * time.Millisecond)
+	close(tagger.release)
+
+	r1 := <-res1
+	r2 := <-res2
+
+	t.Logf("control caller1: len(tags)=%d err=%v", len(r1.tags), r1.err)
+	t.Logf("control caller2: len(tags)=%d err=%v", len(r2.tags), r2.err)
+	t.Logf("control quota: acquires=%d released=%d tagger_calls=%d",
+		quota.acquires.Load(), quota.released.Load(), tagger.calls.Load())
+
+	if r1.err != nil || len(r1.tags) != 1 || r1.tags[0].TagName != "golang" {
+		t.Fatalf("caller 1 unexpected result: tags=%v err=%v", r1.tags, r1.err)
+	}
+	if r2.err != nil || len(r2.tags) != 1 || r2.tags[0].TagName != "golang" {
+		t.Fatalf("caller 2 unexpected result: tags=%v err=%v", r2.tags, r2.err)
+	}
+	if tagger.calls.Load() != 1 {
+		t.Errorf("expected singleflight to call tagger once, got %d", tagger.calls.Load())
+	}
+}
+
+func TestFetchArticleTags_SecondCallerCancel_ReturnsContextErrorWhileFirstGetsTags(t *testing.T) {
+	caller2CheckedDB := make(chan struct{})
+	db := &singleArticleDB{
+		article: &domain.ArticleContent{
+			ID:      "article-second-cancel",
+			Title:   "Title",
+			Content: "Body",
+			FeedID:  "feed-1",
+		},
+		onSecondRead: func() { close(caller2CheckedDB) },
+	}
+	tagger := &blockingContextTagger{
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	quota := &atomicCountingQuota{}
+	cfg := DefaultConfig()
+	cfg.MaxRetries = 0
+	gw := NewFetchArticleTagsGateway(db, db, tagger, cfg, quota)
+
+	ctx2, cancel2 := context.WithCancel(context.Background())
+
+	type result struct {
+		tags []*domain.FeedTag
+		err  error
+	}
+	res1 := make(chan result, 1)
+	res2 := make(chan result, 1)
+
+	go func() {
+		tags, err := gw.FetchArticleTags(context.Background(), "article-second-cancel")
+		res1 <- result{tags: tags, err: err}
+	}()
+
+	<-tagger.entered
+
+	go func() {
+		tags, err := gw.FetchArticleTags(ctx2, "article-second-cancel")
+		res2 <- result{tags: tags, err: err}
+	}()
+
+	<-caller2CheckedDB
+	time.Sleep(50 * time.Millisecond)
+
+	cancel2()
+
+	var r2 result
+	select {
+	case r2 = <-res2:
+	case <-time.After(2 * time.Second):
+		close(tagger.release)
+		t.Fatal("cancelled caller 2 did not return promptly")
+	}
+
+	close(tagger.release)
+	r1 := <-res1
+
+	if !errors.Is(r2.err, context.Canceled) {
+		t.Errorf("caller 2 expected context.Canceled, got tags=%d err=%v", len(r2.tags), r2.err)
+	}
+	if r1.err != nil || len(r1.tags) != 1 || r1.tags[0].TagName != "golang" {
+		t.Errorf("caller 1 expected generated tag 'golang' with nil error, got len=%d err=%v", len(r1.tags), r1.err)
+	}
+	if quota.acquires.Load() != 1 || quota.released.Load() != 1 {
+		t.Errorf("quota acquires=%d released=%d, want 1/1", quota.acquires.Load(), quota.released.Load())
+	}
+}
+
+func TestFetchArticleTags_SharedContext_PreservesValuesAndSetsDeadline(t *testing.T) {
+	db := &singleArticleDB{
+		article: &domain.ArticleContent{
+			ID:      "article-shared-ctx",
+			Title:   "Title",
+			Content: "Body",
+			FeedID:  "feed-1",
+		},
+	}
+	tagger := &blockingContextTagger{
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	released := make(chan struct{})
+	quota := &atomicCountingQuota{onRelease: func() { close(released) }}
+	cfg := DefaultConfig()
+	cfg.MaxRetries = 0
+	cfg.TagGenerationTimeoutMs = 5000
+	gw := NewFetchArticleTagsGateway(db, db, tagger, cfg, quota)
+
+	ctx, cancel := context.WithCancel(context.WithValue(context.Background(), sharedCtxKey{}, "kept"))
+	done := make(chan error, 1)
+	go func() {
+		_, err := gw.FetchArticleTags(ctx, "article-shared-ctx")
+		done <- err
+	}()
+
+	<-tagger.entered
+	cancel()
+
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Errorf("expected context.Canceled for cancelled caller, got %v", err)
+	}
+
+	seen := tagger.capturedContext()
+	if seen == nil {
+		close(tagger.release)
+		t.Fatal("tagger did not capture context")
+	}
+	if seen.Err() != nil {
+		t.Errorf("shared generation context must not cancel with first caller, got %v", seen.Err())
+	}
+	if got := seen.Value(sharedCtxKey{}); got != "kept" {
+		t.Errorf("shared generation context value = %v, want %q", got, "kept")
+	}
+	deadline, ok := seen.Deadline()
+	wantMax := articleReadTimeout + mqhub_connect.TagGenerationCallTimeout(cfg.TagGenerationTimeoutMs) + tagStoreTimeout
+	if !ok {
+		t.Error("shared generation context must have a deadline derived from TagGenerationTimeoutMs")
+	} else if remaining := time.Until(deadline); remaining <= 5*time.Second || remaining > wantMax {
+		t.Errorf("shared generation deadline remaining = %v, want in (5s, %v]", remaining, wantMax)
+	}
+
+	close(tagger.release)
+	select {
+	case <-released:
+	case <-time.After(2 * time.Second):
+		t.Fatal("quota slot was not released after shared generation ended")
+	}
+}
+
+func TestFetchArticleTags_AlreadyCancelledContext_ReturnsErrorWithoutChargingQuota(t *testing.T) {
+	db := &singleArticleDB{
+		article: &domain.ArticleContent{
+			ID:      "article-already-cancelled",
+			Title:   "Title",
+			Content: "Body",
+			FeedID:  "feed-1",
+		},
+	}
+	tagger := &blockingContextTagger{
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	quota := &atomicCountingQuota{}
+	cfg := DefaultConfig()
+	cfg.MaxRetries = 0
+	gw := NewFetchArticleTagsGateway(db, db, tagger, cfg, quota)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	tags, err := gw.FetchArticleTags(ctx, "article-already-cancelled")
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("expected context.Canceled, got tags=%d err=%v", len(tags), err)
+	}
+	if quota.acquires.Load() != 0 {
+		t.Errorf("expected 0 quota charges for already-cancelled caller, got %d", quota.acquires.Load())
+	}
+	if tagger.calls.Load() != 0 {
+		t.Errorf("expected 0 tagger calls for already-cancelled caller, got %d", tagger.calls.Load())
+	}
+}
+
+// --- shared deadline and panic logging tests ---
+
+type timedStoreDB struct {
+	article      *domain.ArticleContent
+	upsertDelay  time.Duration
+	mu           sync.Mutex
+	upsertCalled bool
+	upsertTags   []domain.TagUpsert
+	upsertErr    error
+}
+
+func (d *timedStoreDB) FetchArticleTags(_ context.Context, _ string) ([]*domain.FeedTag, error) {
+	return []*domain.FeedTag{}, nil
+}
+
+func (d *timedStoreDB) FetchArticleByID(_ context.Context, _ string) (*domain.ArticleContent, error) {
+	return d.article, nil
+}
+
+func (d *timedStoreDB) UpsertArticleTags(ctx context.Context, _ string, _ string, tags []domain.TagUpsert) (int32, error) {
+	var err error
+	if d.upsertDelay > 0 {
+		timer := time.NewTimer(d.upsertDelay)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			err = ctx.Err()
+		case <-timer.C:
+			err = ctx.Err()
+		}
+	} else {
+		err = ctx.Err()
+	}
+
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.upsertCalled = true
+	d.upsertTags = tags
+	d.upsertErr = err
+	if err != nil {
+		return 0, err
+	}
+	return 0, nil
+}
+
+func (d *timedStoreDB) upsertResult() (called bool, tags []domain.TagUpsert, err error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.upsertCalled, d.upsertTags, d.upsertErr
+}
+
+type slowAttemptTagger struct {
+	delays    []time.Duration
+	errors    []error
+	responses []*mqhub_connect.GenerateTagsResponse
+	calls     atomic.Int32
+}
+
+func (t *slowAttemptTagger) IsEnabled() bool { return true }
+
+func (t *slowAttemptTagger) GenerateTagsForArticle(ctx context.Context, _ mqhub_connect.GenerateTagsRequest) (*mqhub_connect.GenerateTagsResponse, error) {
+	idx := int(t.calls.Add(1) - 1)
+	if idx < len(t.delays) && t.delays[idx] > 0 {
+		timer := time.NewTimer(t.delays[idx])
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-timer.C:
+		}
+	}
+	if idx < len(t.errors) && t.errors[idx] != nil {
+		return nil, t.errors[idx]
+	}
+	if idx < len(t.responses) {
+		return t.responses[idx], nil
+	}
+	return &mqhub_connect.GenerateTagsResponse{Success: false, ErrorMessage: "no response configured"}, nil
+}
+
+func TestFetchArticleTags_SlowFirstAttemptStillRetriesAndStores(t *testing.T) {
+	db := &timedStoreDB{
+		article: &domain.ArticleContent{
+			ID:      "article-slow-retry",
+			Title:   "Title",
+			Content: "Body",
+			FeedID:  "feed-1",
+		},
+		upsertDelay: 10 * time.Millisecond,
+	}
+	tagger := &slowAttemptTagger{
+		delays: []time.Duration{180 * time.Millisecond, 10 * time.Millisecond},
+		errors: []error{errors.New("temporary failure"), nil},
+		responses: []*mqhub_connect.GenerateTagsResponse{
+			nil,
+			{
+				Success: true,
+				Tags:    []mqhub_connect.GeneratedTag{{ID: "t1", Name: "golang", Confidence: 0.95}},
+			},
+		},
+	}
+	cfg := DefaultConfig()
+	cfg.TagGenerationTimeoutMs = 200
+	cfg.MaxRetries = 1
+	cfg.RetryBackoff = 20 * time.Millisecond
+
+	gw := NewFetchArticleTagsGateway(db, db, tagger, cfg, &atomicCountingQuota{})
+	tags, err := gw.FetchArticleTags(context.Background(), "article-slow-retry")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(tags) != 1 || tags[0].TagName != "golang" {
+		t.Errorf("expected retry to return generated tag 'golang', got len=%d", len(tags))
+	}
+	if got := tagger.calls.Load(); got != 2 {
+		t.Errorf("expected 2 generation attempts, got %d", got)
+	}
+	called, stored, upsertErr := db.upsertResult()
+	if !called {
+		t.Error("expected UpsertArticleTags to be called after retry succeeded")
+	}
+	if upsertErr != nil {
+		t.Errorf("expected UpsertArticleTags to succeed, got %v", upsertErr)
+	}
+	if len(stored) != 1 {
+		t.Errorf("expected 1 stored tag, got %d", len(stored))
+	}
+}
+
+func TestFetchArticleTags_SlowFirstAttemptStillStoresGeneratedTags(t *testing.T) {
+	db := &timedStoreDB{
+		article: &domain.ArticleContent{
+			ID:      "article-slow-store",
+			Title:   "Title",
+			Content: "Body",
+			FeedID:  "feed-1",
+		},
+		upsertDelay: 40 * time.Millisecond,
+	}
+	tagger := &slowAttemptTagger{
+		delays: []time.Duration{180 * time.Millisecond},
+		responses: []*mqhub_connect.GenerateTagsResponse{
+			{
+				Success: true,
+				Tags:    []mqhub_connect.GeneratedTag{{ID: "t1", Name: "golang", Confidence: 0.95}},
+			},
+		},
+	}
+	cfg := DefaultConfig()
+	cfg.TagGenerationTimeoutMs = 200
+	cfg.MaxRetries = 0
+
+	gw := NewFetchArticleTagsGateway(db, db, tagger, cfg, &atomicCountingQuota{})
+	tags, err := gw.FetchArticleTags(context.Background(), "article-slow-store")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(tags) != 1 || tags[0].TagName != "golang" {
+		t.Fatalf("expected generated tag 'golang', got len=%d", len(tags))
+	}
+	called, stored, upsertErr := db.upsertResult()
+	if !called {
+		t.Fatal("expected UpsertArticleTags to be called")
+	}
+	if upsertErr != nil {
+		t.Errorf("expected UpsertArticleTags to succeed after slow generation, got %v", upsertErr)
+	}
+	if len(stored) != 1 {
+		t.Errorf("expected 1 stored tag, got %d", len(stored))
+	}
+}
+
+func TestFetchArticleTags_NormalGenerationStoresTags_Control(t *testing.T) {
+	db := &timedStoreDB{
+		article: &domain.ArticleContent{
+			ID:      "article-normal-store",
+			Title:   "Title",
+			Content: "Body",
+			FeedID:  "feed-1",
+		},
+	}
+	tagger := &slowAttemptTagger{
+		responses: []*mqhub_connect.GenerateTagsResponse{
+			{
+				Success: true,
+				Tags:    []mqhub_connect.GeneratedTag{{ID: "t1", Name: "golang", Confidence: 0.95}},
+			},
+		},
+	}
+	cfg := DefaultConfig()
+	cfg.TagGenerationTimeoutMs = 200
+	cfg.MaxRetries = 1
+	cfg.RetryBackoff = 10 * time.Millisecond
+
+	gw := NewFetchArticleTagsGateway(db, db, tagger, cfg, &atomicCountingQuota{})
+	tags, err := gw.FetchArticleTags(context.Background(), "article-normal-store")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(tags) != 1 || tags[0].TagName != "golang" {
+		t.Fatalf("expected generated tag 'golang', got len=%d", len(tags))
+	}
+	called, stored, upsertErr := db.upsertResult()
+	if !called || upsertErr != nil || len(stored) != 1 {
+		t.Errorf("expected stored tag on normal generation, got called=%v err=%v len=%d", called, upsertErr, len(stored))
+	}
+}
+
+type panicOnReleaseTagger struct {
+	entered   chan struct{}
+	enterOnce sync.Once
+	release   chan struct{}
+	value     any
+}
+
+func (t *panicOnReleaseTagger) IsEnabled() bool { return true }
+
+func (t *panicOnReleaseTagger) GenerateTagsForArticle(context.Context, mqhub_connect.GenerateTagsRequest) (*mqhub_connect.GenerateTagsResponse, error) {
+	t.enterOnce.Do(func() { close(t.entered) })
+	<-t.release
+	panic(t.value)
+}
+
+func captureLoggerOutput(t *testing.T, fn func()) string {
+	t.Helper()
+	origStdout := os.Stdout
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("os.Pipe failed: %v", err)
+	}
+	os.Stdout = w
+	logger.InitLogger()
+	restored := false
+	restore := func() {
+		if restored {
+			return
+		}
+		restored = true
+		_ = w.Close()
+		os.Stdout = origStdout
+		logger.InitLogger()
+	}
+	defer restore()
+
+	fn()
+	restore()
+
+	out, readErr := io.ReadAll(r)
+	_ = r.Close()
+	if readErr != nil {
+		t.Fatalf("failed to read captured logs: %v", readErr)
+	}
+	return string(out)
+}
+
+func parseErrorLogLines(raw string) []map[string]any {
+	var errs []map[string]any
+	for _, line := range strings.Split(raw, "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, "{") {
+			continue
+		}
+		var entry map[string]any
+		if err := json.Unmarshal([]byte(line), &entry); err != nil {
+			continue
+		}
+		if lvl, ok := entry["level"].(string); ok && lvl == "ERROR" {
+			errs = append(errs, entry)
+		}
+	}
+	return errs
+}
+
+func TestFetchArticleTags_SharedPanic_LoggedOnceWithStackWhenNoCallerWaits(t *testing.T) {
+	db := &singleArticleDB{
+		article: &domain.ArticleContent{
+			ID:      "article-panic-orphan",
+			Title:   "Title",
+			Content: "Body",
+			FeedID:  "feed-1",
+		},
+	}
+	tagger := &panicOnReleaseTagger{
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+		value:   "shared worker boom",
+	}
+	released := make(chan struct{})
+	quota := &atomicCountingQuota{onRelease: func() { close(released) }}
+	cfg := DefaultConfig()
+	cfg.MaxRetries = 0
+	gw := NewFetchArticleTagsGateway(db, db, tagger, cfg, quota)
+
+	out := captureLoggerOutput(t, func() {
+		ctx, cancel := context.WithCancel(context.Background())
+		errCh := make(chan error, 1)
+		go func() {
+			_, err := gw.FetchArticleTags(ctx, "article-panic-orphan")
+			errCh <- err
+		}()
+		<-tagger.entered
+		cancel()
+		if err := <-errCh; !errors.Is(err, context.Canceled) {
+			t.Errorf("expected context.Canceled for departed caller, got %v", err)
+		}
+		close(tagger.release)
+		select {
+		case <-released:
+		case <-time.After(2 * time.Second):
+			t.Fatal("quota slot was not released after panic")
+		}
+	})
+
+	errs := parseErrorLogLines(out)
+	if len(errs) != 1 {
+		t.Fatalf("expected 1 ERROR log for orphaned panic, got %d (output=%s)", len(errs), out)
+	}
+	if got := errs[0]["panic"]; got != "shared worker boom" {
+		t.Errorf("expected panic value %q in log, got %v", "shared worker boom", got)
+	}
+	stack, _ := errs[0]["stack"].(string)
+	if !strings.Contains(stack, "goroutine ") || !strings.Contains(stack, "panicOnReleaseTagger") {
+		t.Errorf("expected original stack trace in log, got %q", stack)
+	}
+}
+
+func TestFetchArticleTags_SharedPanic_LoggedOnceWithStackWithWaiter(t *testing.T) {
+	db := &singleArticleDB{
+		article: &domain.ArticleContent{
+			ID:      "article-panic-waiter",
+			Title:   "Title",
+			Content: "Body",
+			FeedID:  "feed-1",
+		},
+	}
+	tagger := &panicOnReleaseTagger{
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+		value:   "shared waiter boom",
+	}
+	quota := &atomicCountingQuota{}
+	cfg := DefaultConfig()
+	cfg.MaxRetries = 0
+	gw := NewFetchArticleTagsGateway(db, db, tagger, cfg, quota)
+
+	var recovered any
+	out := captureLoggerOutput(t, func() {
+		close(tagger.release)
+		func() {
+			defer func() { recovered = recover() }()
+			_, _ = gw.FetchArticleTags(context.Background(), "article-panic-waiter")
+		}()
+	})
+
+	if recovered != "shared waiter boom" {
+		t.Errorf("expected waiting caller to receive panic %q, got %v", "shared waiter boom", recovered)
+	}
+	errs := parseErrorLogLines(out)
+	if len(errs) != 1 {
+		t.Fatalf("expected 1 ERROR log for panic with waiting caller, got %d (output=%s)", len(errs), out)
+	}
+	if got := errs[0]["panic"]; got != "shared waiter boom" {
+		t.Errorf("expected panic value %q in log, got %v", "shared waiter boom", got)
+	}
+	stack, _ := errs[0]["stack"].(string)
+	if !strings.Contains(stack, "goroutine ") || !strings.Contains(stack, "panicOnReleaseTagger") {
+		t.Errorf("expected original stack trace in log, got %q", stack)
+	}
+}
+
+func TestFetchArticleTags_NoPanic_NoErrorLog_Control(t *testing.T) {
+	db := &singleArticleDB{
+		article: &domain.ArticleContent{
+			ID:      "article-no-panic",
+			Title:   "Title",
+			Content: "Body",
+			FeedID:  "feed-1",
+		},
+	}
+	tagger := &slowAttemptTagger{
+		responses: []*mqhub_connect.GenerateTagsResponse{
+			{
+				Success: true,
+				Tags:    []mqhub_connect.GeneratedTag{{ID: "t1", Name: "golang", Confidence: 0.95}},
+			},
+		},
+	}
+	cfg := DefaultConfig()
+	cfg.MaxRetries = 0
+	gw := NewFetchArticleTagsGateway(db, db, tagger, cfg, &atomicCountingQuota{})
+
+	out := captureLoggerOutput(t, func() {
+		tags, err := gw.FetchArticleTags(context.Background(), "article-no-panic")
+		if err != nil || len(tags) != 1 {
+			t.Fatalf("unexpected result: tags=%v err=%v", tags, err)
+		}
+	})
+
+	errs := parseErrorLogLines(out)
+	if len(errs) != 0 {
+		t.Errorf("expected 0 ERROR logs on normal generation, got %d (output=%s)", len(errs), out)
+	}
 }
