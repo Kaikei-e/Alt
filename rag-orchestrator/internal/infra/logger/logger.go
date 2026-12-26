@@ -41,19 +41,53 @@ type MultiHandler struct {
 	handlers []slog.Handler
 }
 
+// levelFilterHandler bounds otelslog, which forwards every record without a level option.
+type levelFilterHandler struct {
+	inner slog.Handler
+	level slog.Leveler
+}
+
+func (h *levelFilterHandler) Enabled(ctx context.Context, level slog.Level) bool {
+	if level < h.level.Level() {
+		return false
+	}
+	return h.inner.Enabled(ctx, level)
+}
+
+func (h *levelFilterHandler) Handle(ctx context.Context, r slog.Record) error {
+	if r.Level < h.level.Level() {
+		return nil
+	}
+	return h.inner.Handle(ctx, r)
+}
+
+func (h *levelFilterHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return &levelFilterHandler{inner: h.inner.WithAttrs(attrs), level: h.level}
+}
+
+func (h *levelFilterHandler) WithGroup(name string) slog.Handler {
+	if name == "" {
+		return h
+	}
+	return &levelFilterHandler{inner: h.inner.WithGroup(name), level: h.level}
+}
+
 // NewMultiHandler creates a handler that writes to both stdout and OTel
 // Uses the official otelslog bridge for proper trace context propagation
-func NewMultiHandler(level slog.Level) *MultiHandler {
+func NewMultiHandler(level slog.Leveler) *MultiHandler {
 	jsonHandler := slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: level})
 	// Wrap jsonHandler with TraceContextHandler to include trace_id/span_id in stdout logs
 	stdoutHandler := NewTraceContextHandler(jsonHandler)
 
 	// Use official otelslog bridge for OTel export
 	// This properly propagates trace context from the Go context
-	otelHandler := otelslog.NewHandler(
-		"rag-orchestrator",
-		otelslog.WithLoggerProvider(otel.GetLoggerProvider()),
-	)
+	otelHandler := &levelFilterHandler{
+		inner: otelslog.NewHandler(
+			"rag-orchestrator",
+			otelslog.WithLoggerProvider(otel.GetLoggerProvider()),
+		),
+		level: level,
+	}
 
 	return &MultiHandler{
 		handlers: []slog.Handler{
