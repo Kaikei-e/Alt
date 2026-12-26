@@ -104,6 +104,7 @@ fn test_docker_compose_integration() {
         buffer_capacity: 100_000,
         enable_disk_fallback: true,
         disk_fallback_path: std::path::PathBuf::from("/tmp/rask-fallback"),
+        resume_point_path: std::path::PathBuf::from("/tmp/rask-fallback-resume-point"),
         enable_metrics: true,
         metrics_port: 9090,
         enable_compression: true,
@@ -127,6 +128,7 @@ fn test_docker_requirements_validation() {
         endpoint: "http://rask-aggregator:9600/v1/aggregate".to_string(),
         enable_disk_fallback: true,
         disk_fallback_path: std::path::PathBuf::from("/tmp/rask-fallback"),
+        resume_point_path: std::path::PathBuf::from("/tmp/rask-fallback-resume-point"),
         ingest_token_file: Some(token_path),
         ingest_token: "test-token".to_string(),
 

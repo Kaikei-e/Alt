@@ -2,6 +2,7 @@ use rask_log_forwarder::buffer::Batch;
 use rask_log_forwarder::parser::EnrichedLogEntry;
 use rask_log_forwarder::reliability::{
     DiskConfig, HealthConfig, HealthStatus, MetricsConfig, ReliabilityManager, RetryConfig,
+    StopSignal,
 };
 use rask_log_forwarder::sender::{ClientConfig, LogSender};
 use std::time::Duration;
@@ -69,7 +70,9 @@ async fn test_reliability_manager_success_path() {
     let batch = create_test_batch(5);
 
     // This should succeed (but will actually fail due to no server, but that's ok for the test structure)
-    let _result = reliability_manager.send_batch_with_reliability(batch).await;
+    let _result = reliability_manager
+        .send_batch_with_reliability(batch, &StopSignal::default())
+        .await;
 
     // Check metrics
     let metrics_snapshot = reliability_manager.get_metrics_snapshot().await;
@@ -125,7 +128,10 @@ async fn test_reliability_manager_metrics_collection() {
     // Send multiple batches
     for i in 0..3 {
         let batch = create_test_batch(10 + i);
-        if let Err(err) = reliability_manager.send_batch_with_reliability(batch).await {
+        if let Err(err) = reliability_manager
+            .send_batch_with_reliability(batch, &StopSignal::default())
+            .await
+        {
             tracing::debug!("Expected send failure without server in test: {err}");
         }
     }

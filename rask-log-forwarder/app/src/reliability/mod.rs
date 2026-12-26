@@ -1,12 +1,14 @@
 pub mod disk;
 pub mod health;
 pub mod metrics;
+pub mod resume_point;
 pub mod retry;
 
 pub use crate::buffer::MetricsError;
 pub use disk::{DiskConfig, DiskError, DiskFallback};
 pub use health::{ComponentHealth, HealthConfig, HealthMonitor, HealthReport, HealthStatus};
 pub use metrics::{MetricsCollector, MetricsConfig, MetricsSnapshot, PrometheusExporter};
+pub use resume_point::ResumePoint;
 pub use retry::{RetryConfig, RetryError, RetryManager, RetryStrategy};
 
 use crate::buffer::Batch;
@@ -15,6 +17,15 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
+
+/// How a sender learns that the process is stopping.
+#[derive(Debug, Clone, Default)]
+pub struct StopSignal {
+    /// From here on a failed attempt is followed by at most one more, at once.
+    pub requested: CancellationToken,
+    /// From here on no answer is waited for, because the process is about to be killed.
+    pub expired: CancellationToken,
+}
 
 pub struct ReliabilityManager {
     retry_manager: Arc<Mutex<RetryManager>>,
@@ -86,7 +97,11 @@ impl ReliabilityManager {
     ///
     /// Returns [`TransmissionError::ClientError`] if all transmission retries fail and either disk
     /// fallback is disabled or storing the batch to disk fails.
-    pub async fn send_batch_with_reliability(&self, batch: Batch) -> Result<(), TransmissionError> {
+    pub async fn send_batch_with_reliability(
+        &self,
+        batch: Batch,
+        stop: &StopSignal,
+    ) -> Result<(), TransmissionError> {
         let batch_id = batch.id().to_string();
         let entry_count = batch.size();
 
@@ -97,7 +112,7 @@ impl ReliabilityManager {
         }
 
         // Attempt transmission with retries
-        let result = self.attempt_transmission_with_retries(batch).await;
+        let result = self.attempt_transmission_with_retries(batch, stop).await;
 
         // Record metrics
         {
@@ -131,10 +146,13 @@ impl ReliabilityManager {
     async fn attempt_transmission_with_retries(
         &self,
         batch: Batch,
+        stop: &StopSignal,
     ) -> Result<(), TransmissionError> {
         let batch_id = batch.id().to_string();
 
         loop {
+            let is_last_attempt = stop.requested.is_cancelled();
+
             // Check if we should give up
             {
                 let retry_manager = self.retry_manager.lock().await;
@@ -145,7 +163,13 @@ impl ReliabilityManager {
             }
 
             // Attempt transmission
-            match self.log_sender.send_batch(batch.clone()).await {
+            let answer = tokio::select! {
+                answer = self.log_sender.send_batch(batch.clone()) => answer,
+                () = stop.expired.cancelled() => Err(TransmissionError::ClientError(
+                    crate::sender::ClientError::RequestTimeout("the process is stopping".to_string()),
+                )),
+            };
+            match answer {
                 Ok(result) => {
                     if result.success {
                         tracing::info!(
@@ -188,6 +212,10 @@ impl ReliabilityManager {
                 }
             };
 
+            if is_last_attempt || stop.expired.is_cancelled() {
+                return self.store_to_disk_fallback(batch).await;
+            }
+
             if let Some((delay, attempt_count)) = delay_to_wait {
                 tracing::info!(
                     "Retrying batch {} in {:?} (attempt {})",
@@ -195,7 +223,10 @@ impl ReliabilityManager {
                     delay,
                     attempt_count + 1
                 );
-                tokio::time::sleep(delay).await;
+                tokio::select! {
+                    () = tokio::time::sleep(delay) => {}
+                    () = stop.requested.cancelled() => {}
+                }
             }
         }
     }
@@ -211,11 +242,11 @@ impl ReliabilityManager {
             tracing::error!(
                 batch_id = %batch_id,
                 entry_count,
-                "disk_fallback_disabled: dropping batch that exhausted its retry budget"
+                "disk_fallback_disabled: giving up on a batch without storing it"
             );
             return Err(TransmissionError::ClientError(
                 crate::sender::ClientError::InvalidConfiguration(
-                    "disk fallback is disabled; batch dropped after retry exhaustion".to_string(),
+                    "disk fallback is disabled; batch was not stored".to_string(),
                 ),
             ));
         };

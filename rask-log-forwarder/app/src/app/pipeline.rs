@@ -1,17 +1,19 @@
 use super::protocol::SenderConfig;
+use super::shutdown::SEND_DEADLINE;
 use crate::{
     buffer::{Batch, BatchType},
     collector::{LogCollector, LogEntry},
     domain::{EnrichedLogEntry, RedactionPatterns},
     parser::UniversalParser,
-    reliability::ReliabilityManager,
+    reliability::{ReliabilityManager, ResumePoint, StopSignal},
     sender::LogSender,
 };
+use chrono::{DateTime, Utc};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{RwLock, mpsc};
 use tokio_util::sync::CancellationToken;
-use tracing::{error, info};
+use tracing::{error, info, warn};
 
 /// Handle to a lazily-built, reused OTLP transmitter. Building one parses the
 /// endpoint URL and constructs a serializer, so this is built once per
@@ -42,6 +44,7 @@ pub struct ProcessingLoopParams {
     /// so sibling background tasks spawned by the composition root (e.g. the
     /// disk-fallback replay task) stop at the same time as the collector.
     pub cancel_token: CancellationToken,
+    pub resume_point: ResumePoint,
 }
 
 const MAX_FALLBACK_MESSAGE_BYTES: usize = 64 * 1024;
@@ -118,12 +121,23 @@ pub async fn run_processing_loop(params: ProcessingLoopParams) {
         flush_interval,
         channel_capacity,
         cancel_token,
+        resume_point,
     } = params;
 
     info!(
         "Starting main processing loop for service '{}' (batch_size={}, flush_interval={:?}, channel_capacity={})",
         target_service, batch_size, flush_interval, channel_capacity
     );
+
+    let started = Utc::now();
+    let resume_from = resume_point.take(started).await.unwrap_or_else(|e| {
+        warn!("Cannot read where the last run stopped, reading from now on: {e}");
+        None
+    });
+    if let Some(time) = resume_from {
+        info!("Reading the lines written after {time}, where the last run stopped");
+        collector.lock().await.resume_after(time);
+    }
 
     // Bounded log collection channel. Backpressure policy: once full, the
     // collector awaits (blocks) on send rather than growing memory without
@@ -151,15 +165,51 @@ pub async fn run_processing_loop(params: ProcessingLoopParams) {
         batch_size,
         flush_interval,
     };
-    let collector_gone = forwarder
-        .run(&mut log_rx, &mut shutdown_rx, &cancel_token)
-        .await;
+
+    let stop = StopSignal {
+        requested: cancel_token,
+        expired: CancellationToken::new(),
+    };
+    let stopping = stop.clone();
+    tokio::spawn(async move {
+        shutdown_rx.recv().await;
+        info!("Received shutdown signal, stopping processing loop");
+        stopping.requested.cancel();
+        tokio::time::sleep(SEND_DEADLINE).await;
+        stopping.expired.cancel();
+    });
+
+    let mut pending = Pending::after(resume_from.unwrap_or(started));
+    let collector_gone = forwarder.run(&mut log_rx, &mut pending, &stop).await;
     if collector_gone {
         log_collector_exit(&target_service, collector_handle.await);
     }
 
+    let delivered_through = pending.delivered_through;
+    match resume_point.save(delivered_through).await {
+        Ok(()) => info!("The next start reads the lines written after {delivered_through}"),
+        Err(e) => warn!("Cannot save {delivered_through} for the next start: {e}"),
+    }
+
     *running.write().await = false;
     info!("Main processing loop stopped");
+}
+
+/// Lines waiting for the next send, and how far the container's log was read and delivered.
+struct Pending {
+    entries: Vec<EnrichedLogEntry>,
+    read_through: DateTime<Utc>,
+    delivered_through: DateTime<Utc>,
+}
+
+impl Pending {
+    fn after(time: DateTime<Utc>) -> Self {
+        Self {
+            entries: Vec::new(),
+            read_through: time,
+            delivered_through: time,
+        }
+    }
 }
 
 /// Batches collected lines and hands each batch to the reliability manager.
@@ -178,71 +228,83 @@ impl Forwarder {
     async fn run(
         &self,
         log_rx: &mut mpsc::Receiver<LogEntry>,
-        shutdown_rx: &mut mpsc::UnboundedReceiver<()>,
-        cancel_token: &CancellationToken,
+        pending: &mut Pending,
+        stop: &StopSignal,
     ) -> bool {
-        let mut log_batch: Vec<EnrichedLogEntry> = Vec::with_capacity(self.batch_size);
-
         // Created outside the loop, so that a steady stream of lines cannot starve the flush.
         let mut flush_ticker = tokio::time::interval(self.flush_interval);
         flush_ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
+        let mut delivered = true;
         loop {
             tokio::select! {
-                // Process incoming log entries
-                maybe_entry = log_rx.recv() => {
-                    let Some(log_entry) = maybe_entry else {
-                        cancel_token.cancel();
-                        self.flush(&mut log_batch).await;
-                        return true;
-                    };
-                    log_batch.push(self.enrich(&log_entry));
-                    if log_batch.len() >= self.batch_size {
-                        self.flush(&mut log_batch).await;
-                    }
-                }
+                biased;
 
-                // Periodic flush for any remaining logs
+                () = stop.requested.cancelled() => break,
+
                 _ = flush_ticker.tick() => {
                     // A send outlasts the interval, so this tick can fire before the queue was read.
-                    while log_batch.len() < self.batch_size
-                        && let Ok(log_entry) = log_rx.try_recv()
-                    {
-                        log_batch.push(self.enrich(&log_entry));
-                    }
-                    self.flush(&mut log_batch).await;
+                    self.fill(pending, log_rx);
+                    delivered = self.flush(pending, stop).await;
                 }
 
-                // Handle shutdown signal
-                _ = shutdown_rx.recv() => {
-                    info!("Received shutdown signal, stopping processing loop");
-                    // Cancel the collector to stop log streaming
-                    cancel_token.cancel();
-
-                    // Lines still in the channel would be lost without this.
-                    log_rx.close();
-                    while let Ok(log_entry) = log_rx.try_recv() {
-                        log_batch.push(self.enrich(&log_entry));
+                maybe_entry = log_rx.recv() => {
+                    let Some(log_entry) = maybe_entry else { break };
+                    self.add(pending, &log_entry);
+                    if pending.entries.len() >= self.batch_size {
+                        delivered = self.flush(pending, stop).await;
                     }
-                    self.flush(&mut log_batch).await;
-                    return false;
                 }
             }
         }
+
+        let collector_gone = !stop.requested.is_cancelled();
+        stop.requested.cancel();
+        log_rx.close();
+        // Sending on after a failure would move `delivered_through` past the lines that failed.
+        while delivered && !stop.expired.is_cancelled() {
+            self.fill(pending, log_rx);
+            if pending.entries.is_empty() {
+                break;
+            }
+            delivered = self.flush(pending, stop).await;
+        }
+        let left = pending.entries.len() + log_rx.len();
+        if left > 0 {
+            warn!("Stopped with {left} collected lines not sent");
+        }
+        collector_gone
     }
 
-    fn enrich(&self, log_entry: &LogEntry) -> EnrichedLogEntry {
-        enrich_log_entry(&self.parser, log_entry, &self.redaction_patterns)
+    fn add(&self, pending: &mut Pending, log_entry: &LogEntry) {
+        let entry = enrich_log_entry(&self.parser, log_entry, &self.redaction_patterns);
+        pending.entries.push(entry);
+        if let Some(time) = log_entry.timestamp {
+            pending.read_through = time;
+        }
     }
 
-    async fn flush(&self, log_batch: &mut Vec<EnrichedLogEntry>) {
-        flush_batch(
-            log_batch,
+    fn fill(&self, pending: &mut Pending, log_rx: &mut mpsc::Receiver<LogEntry>) {
+        while pending.entries.len() < self.batch_size
+            && let Ok(log_entry) = log_rx.try_recv()
+        {
+            self.add(pending, &log_entry);
+        }
+    }
+
+    async fn flush(&self, pending: &mut Pending, stop: &StopSignal) -> bool {
+        let delivered = flush_batch(
+            &mut pending.entries,
             &self.reliability_manager,
             &self.sender_config,
             &self.otlp_transmitter,
+            stop,
         )
         .await;
+        if delivered {
+            pending.delivered_through = pending.read_through;
+        }
+        delivered
     }
 }
 
@@ -315,8 +377,7 @@ fn enrich_unredacted(
 
 /// Flush the accumulated batch through the `ReliabilityManager` (retry +
 /// disk-fallback), instead of a bare single-attempt send. Only truly
-/// unrecoverable failures (transmission AND disk fallback both failed) reach
-/// the `error!` log below - everything else is retried or durably persisted.
+/// unrecoverable failures (transmission AND disk fallback both failed) return `false`.
 #[cfg_attr(
     not(feature = "otlp"),
     expect(
@@ -329,9 +390,10 @@ async fn flush_batch(
     reliability_manager: &Arc<ReliabilityManager>,
     sender_config: &SenderConfig,
     otlp_transmitter: &OtlpTransmitterHandle,
-) {
+    stop: &StopSignal,
+) -> bool {
     if log_batch.is_empty() {
-        return;
+        return true;
     }
 
     let entries = std::mem::take(log_batch);
@@ -344,8 +406,13 @@ async fn flush_batch(
     {
         use super::config::Protocol;
         if matches!(sender_config.protocol, Protocol::Otlp) {
-            flush_otlp_batch(entries, otlp_transmitter).await;
-            return;
+            return tokio::select! {
+                delivered = flush_otlp_batch(entries, otlp_transmitter) => delivered,
+                () = stop.expired.cancelled() => {
+                    error!("Stopped before an answer for {entry_count} OTLP logs");
+                    false
+                }
+            };
         }
     }
 
@@ -353,18 +420,20 @@ async fn flush_batch(
     // transient failures are retried and, failing that, durably persisted to
     // disk instead of being dropped on the floor.
     let batch = Batch::new(entries, BatchType::SizeBased);
-    match reliability_manager.send_batch_with_reliability(batch).await {
+    match reliability_manager
+        .send_batch_with_reliability(batch, stop)
+        .await
+    {
         Ok(()) => {
             info!(
                 "Successfully delivered batch of {} logs (direct send or disk fallback)",
                 entry_count
             );
+            true
         }
         Err(e) => {
-            error!(
-                "Batch of {} logs lost: transmission retries exhausted AND disk fallback failed: {e}",
-                entry_count
-            );
+            error!("Batch of {entry_count} logs neither delivered nor stored: {e}");
+            false
         }
     }
 }
@@ -375,7 +444,7 @@ async fn flush_batch(
 async fn flush_otlp_batch(
     entries: Vec<EnrichedLogEntry>,
     otlp_transmitter: &OtlpTransmitterHandle,
-) {
+) -> bool {
     let batch = Batch::new(entries, BatchType::SizeBased);
     let entry_count = batch.size();
 
@@ -383,7 +452,7 @@ async fn flush_otlp_batch(
         error!(
             "OTLP transmitter unavailable (failed to initialize at startup); dropping batch of {entry_count} logs"
         );
-        return;
+        return false;
     };
 
     match otlp_transmitter.send_batch(batch).await {
@@ -399,9 +468,11 @@ async fn flush_otlp_batch(
                     result.status_code
                 );
             }
+            result.success
         }
         Err(e) => {
             error!("Failed to send OTLP logs: {e}");
+            false
         }
     }
 }
@@ -531,6 +602,7 @@ mod tests {
             &reliability_manager,
             &test_sender_config(),
             &default_otlp_handle(),
+            &StopSignal::default(),
         )
         .await;
 
@@ -639,6 +711,7 @@ mod tests {
             &reliability_manager,
             &test_sender_config(),
             &default_otlp_handle(),
+            &StopSignal::default(),
         )
         .await;
 
@@ -687,10 +760,10 @@ mod tests {
             log_tx.send(collected(&format!("line {n}"))).await.unwrap();
         }
         drop(log_tx);
-        let (_shutdown_tx, mut shutdown_rx) = mpsc::unbounded_channel();
+        let mut pending = Pending::after(Utc::now());
 
         forwarder(Arc::new(reliability_manager), BATCH_SIZE)
-            .run(&mut log_rx, &mut shutdown_rx, &CancellationToken::new())
+            .run(&mut log_rx, &mut pending, &StopSignal::default())
             .await;
 
         let sent = aggregator.received_requests().await.unwrap();
@@ -916,6 +989,7 @@ mod tests {
             flush_interval: Duration::from_secs(60),
             channel_capacity: 16,
             cancel_token: cancel_token.clone(),
+            resume_point: ResumePoint::new(storage_dir.path().join("resume-point")),
         };
 
         let loop_result =

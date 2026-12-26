@@ -235,6 +235,11 @@ impl LogCollector {
         })
     }
 
+    /// Makes the first connection read the lines written after `time` instead of new lines only.
+    pub fn resume_after(&mut self, time: DateTime<Utc>) {
+        self.last_timestamp = Some(time);
+    }
+
     #[must_use]
     pub fn get_target_service(&self) -> &str {
         &self.target_service

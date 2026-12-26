@@ -7,7 +7,8 @@ use crate::collector::{CollectorConfig, LogCollector};
 use crate::domain::compile_patterns;
 use crate::parser::UniversalParser;
 use crate::reliability::{
-    DiskConfig, HealthConfig, MetricsConfig, ReliabilityManager, RetryConfig, RetryStrategy,
+    DiskConfig, HealthConfig, MetricsConfig, ReliabilityManager, ResumePoint, RetryConfig,
+    RetryStrategy,
 };
 use crate::sender::{ClientConfig, LogSender};
 use chrono::{DateTime, Utc};
@@ -170,6 +171,7 @@ struct Host {
     docker: Docker,
     aggregator: Aggregator,
     server: MockServer,
+    disk: tempfile::TempDir,
 }
 
 impl Host {
@@ -188,6 +190,7 @@ impl Host {
             docker: Docker::start().await,
             aggregator,
             server,
+            disk: tempfile::tempdir().unwrap(),
         }
     }
 
@@ -249,6 +252,7 @@ impl Host {
             flush_interval: Duration::from_millis(20),
             channel_capacity: 1000,
             cancel_token: CancellationToken::new(),
+            resume_point: ResumePoint::new(self.disk.path().join("resume-point")),
         };
         ShutdownHandle::new(
             shutdown_tx.clone(),

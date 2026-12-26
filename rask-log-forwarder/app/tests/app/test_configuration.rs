@@ -328,6 +328,7 @@ fn test_config_serialization() {
         enable_metrics: true,
         metrics_port: 9090,
         disk_fallback_path: PathBuf::from("/tmp/test"),
+        resume_point_path: PathBuf::from("/tmp/test-resume-point"),
         max_disk_usage_mb: 1000,
         connection_timeout_secs: 30,
         max_connections: 10,
