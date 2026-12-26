@@ -149,8 +149,7 @@ impl ClusteringOps<'_> {
                 "reason": "insufficient_documents",
                 "article_count": article_count
             }),
-        )
-        .with_status(crate::store::models::SubworkerRunStatus::Succeeded);
+        );
 
         let new_run_id = self
             .dao

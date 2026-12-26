@@ -117,13 +117,6 @@ impl NewSubworkerRun {
             request_payload,
         }
     }
-
-    #[must_use]
-    #[allow(dead_code)]
-    pub(crate) fn with_status(mut self, status: SubworkerRunStatus) -> Self {
-        self.status = status;
-        self
-    }
 }
 
 #[derive(Debug, Clone, PartialEq)]

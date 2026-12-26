@@ -534,7 +534,7 @@ fn select_fallback_sentences(articles: &[EvidenceArticle]) -> Vec<(&EvidenceArti
             a.sentences
                 .iter()
                 .map(String::as_str)
-                .filter(|s| is_finished_sentence(s))
+                .filter(|s| is_finished_sentence(s) && s.chars().count() <= MAX_FALLBACK_CHARS)
                 .enumerate()
                 .map(move |(turn, sentence)| (turn, article, sentence))
         })
@@ -550,7 +550,7 @@ fn select_fallback_sentences(articles: &[EvidenceArticle]) -> Vec<(&EvidenceArti
             chars <= MAX_FALLBACK_CHARS
         })
         .count();
-    picked.truncate(fitting.max(1));
+    picked.truncate(fitting);
 
     if picked.is_empty() {
         return articles
