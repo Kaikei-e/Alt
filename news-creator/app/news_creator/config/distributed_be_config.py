@@ -24,6 +24,21 @@ class RemoteTarget:
     def key(self) -> str:
         return f"{self.base_url}|{self.model}"
 
+    def serves(self, served_model: str) -> bool:
+        """Whether a reply's model name is this target's own; a router may drop the prefix or the tag."""
+        name, tag = _split_tag(self.model)
+        served_name, served_tag = _split_tag(served_model)
+        return (not tag or not served_tag or tag == served_tag) and (
+            f"/{name}".endswith(f"/{served_name}")
+            or f"/{served_name}".endswith(f"/{name}")
+        )
+
+
+def _split_tag(model: str) -> tuple[str, str]:
+    path, slash, last = model.strip().casefold().rpartition("/")
+    name, _, tag = last.partition(":")
+    return f"{path}{slash}{name}", tag
+
 
 def parse_distributed_be_targets(raw: str) -> list[RemoteTarget]:
     """Parse comma-separated `<base_url>|<model>|<num_ctx>` target entries."""

@@ -200,18 +200,29 @@ class DistributingGateway(LLMProviderPort):
                         temperature=temperature,
                         top_p=top_p,
                     )
-                    obs.set_outcome("success")
-                self._health_checker.mark_success(target)
-                logger.info(
-                    "Remote BE chat dispatch succeeded (served_model=%s)",
-                    response.model,
-                    extra={
-                        "dispatch_target": "remote",
-                        "remote_url": target.base_url,
-                        "model": target.model,
-                        "served_model": response.model,
-                    },
-                )
+                    substituted = not target.serves(response.model)
+                    obs.set_outcome("substituted" if substituted else "success")
+                log_extra = {
+                    "dispatch_target": "remote",
+                    "remote_url": target.base_url,
+                    "model": target.model,
+                    "served_model": response.model,
+                }
+                if substituted:
+                    logger.warning(
+                        "Remote BE chat for %s was answered by another model (served_model=%s)",
+                        target.model,
+                        response.model,
+                        extra=log_extra,
+                    )
+                    self._health_checker.mark_failure(target, reason="substituted")
+                else:
+                    self._health_checker.mark_success(target)
+                    logger.info(
+                        "Remote BE chat dispatch succeeded (served_model=%s)",
+                        response.model,
+                        extra=log_extra,
+                    )
             except RemoteRequestRejectedError:
                 tried.add(target)
                 last_failed_target = target
