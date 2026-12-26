@@ -490,6 +490,16 @@ def make_instant(_: dict, __: dict, rule: dict) -> None:
 
 check("an instant query may look back 8 days", grafana_violations(make_instant) == [])
 
+with tempfile.TemporaryDirectory() as root:
+    nested = pathlib.Path(root) / audit.GRAFANA_PROVISIONING_DIR / "alerting" / "team"
+    nested.mkdir(parents=True)
+    (nested / "new-rules.yml").write_text("groups: [{name: from-yml}]\n")
+    loaded = audit.load_grafana_alerting(root)
+check(
+    "rules in a .yml file or a subfolder are audited",
+    [group["name"] for doc in loaded for group in doc["groups"]] == ["from-yml"],
+)
+
 prod_violations = audit.audit_grafana_alerting(
     audit.load_grafana_alerting(str(ROOT)),
     audit.load_yaml(str(ROOT / "observability/prometheus/prometheus.yml")),

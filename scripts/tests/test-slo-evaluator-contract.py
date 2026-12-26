@@ -99,6 +99,12 @@ check(
     equal == ["stack", "sli", "service", "journey"],
     f"equal={equal!r} — matching on alertname cannot collapse 14.4x page onto 6x ticket",
 )
+sources = page_ticket[0].get("source_matchers") if page_ticket else []
+check(
+    "a rule that could not be evaluated silences no real ticket",
+    'alertname!~"DatasourceError|DatasourceNoData"' in sources,
+    f"source_matchers={sources!r} — Grafana sends these with the failed rule's own severity",
+)
 
 grafana_kh = load(
     ROOT
