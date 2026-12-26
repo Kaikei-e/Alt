@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -26,8 +27,13 @@ const sessionBurstPerBucket = 5
 // newSessionRouter uses a Kratos that accepts only cookies starting with "reader-".
 func newSessionRouter(t *testing.T) *echo.Echo {
 	t.Helper()
+	return newSessionRouterWithRevocation(t, new(atomic.Bool))
+}
+
+func newSessionRouterWithRevocation(t *testing.T, revoked *atomic.Bool) *echo.Echo {
+	t.Helper()
 	kratos := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.Contains(r.Header.Get("Cookie"), "ory_kratos_session=reader-") {
+		if revoked.Load() || !strings.Contains(r.Header.Get("Cookie"), "ory_kratos_session=reader-") {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
@@ -136,4 +142,19 @@ func TestSessionLimit_InvalidationProvesNothingAboutACookie(t *testing.T) {
 	}
 
 	assert.Equal(t, http.StatusTooManyRequests, sendFromFrontend(t, e, http.MethodGet, "/session", "guess"))
+}
+
+func TestSessionLimit_AnEndedSessionLosesItsAllowance(t *testing.T) {
+	revoked := new(atomic.Bool)
+	e := newSessionRouterWithRevocation(t, revoked)
+	require.Equal(t, http.StatusOK, sendFromFrontend(t, e, http.MethodGet, "/session", "reader-a"))
+	require.Equal(t, http.StatusOK, sendFromFrontend(t, e, http.MethodPost, "/session/invalidate", "reader-a"))
+	revoked.Store(true)
+
+	for range sessionBurstPerBucket {
+		sendFromFrontend(t, e, http.MethodGet, "/session", "reader-a")
+	}
+
+	assert.Equal(t, http.StatusTooManyRequests, sendFromFrontend(t, e, http.MethodGet, "/session", "guess"),
+		"an ended session is charged to the caller like any other unproven cookie")
 }

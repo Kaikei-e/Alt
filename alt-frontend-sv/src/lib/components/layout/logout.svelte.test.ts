@@ -166,6 +166,46 @@ describe("Log out", () => {
 		expect(submitted[0]?.after).toEqual([DELETE_RPC, "unsubscribe"]);
 	});
 
+	it("ends notifications and reading even when the browser refuses its storage", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		vi.spyOn(Storage.prototype, "clear").mockImplementation(() => {
+			throw new DOMException("denied", "SecurityError");
+		});
+		browserSubscribed();
+		await openSidebarSettings();
+
+		await page.getByRole("button", { name: "Log out" }).click();
+
+		await vi.waitFor(() => expect(submitted).toHaveLength(1));
+		expect(submitted[0]?.after).toEqual([DELETE_RPC, "unsubscribe"]);
+		expect(warn).toHaveBeenCalled();
+	});
+
+	it("waits for the reading events when notifications fail at once", async () => {
+		vi.spyOn(console, "warn").mockImplementation(() => {});
+		vi.mocked(navigator.serviceWorker.getRegistration).mockRejectedValue(
+			new Error("no"),
+		);
+		const answer = Promise.withResolvers<Response>();
+		serverAnswers(() => answer.promise);
+		const detach = attachWindowReadingSession({
+			articleId: "01938e82-7c00-7a7b-9b10-000000000001",
+			surface: ReadingSurface.GALLERY,
+			bodyElement: document.body,
+			endSentinel: document.body,
+		});
+		await openSidebarSettings();
+
+		await page.getByRole("button", { name: "Log out" }).click();
+		await vi.waitFor(() => expect(sentTo).toEqual([READING_RPC]));
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		expect(submitted).toHaveLength(0);
+
+		answer.resolve(await deleted());
+		await vi.waitFor(() => expect(submitted).toHaveLength(1));
+		detach?.();
+	});
+
 	it("still logs out when the browser does not answer about its registration", async () => {
 		vi.mocked(navigator.serviceWorker.getRegistration).mockImplementation(
 			never,
