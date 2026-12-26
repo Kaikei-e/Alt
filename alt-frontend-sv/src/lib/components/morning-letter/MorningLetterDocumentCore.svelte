@@ -18,8 +18,12 @@ type Props = {
 	letter: MorningLetterDocument;
 	sources: MorningLetterSourceProto[];
 	sourcesLoading: boolean;
+	sourcesError?: boolean;
+	onRetrySources?: () => void;
 	enrichments?: MorningLetterBulletEnrichment[];
 	enrichmentsLoading?: boolean;
+	enrichmentsError?: boolean;
+	onRetryEnrichments?: () => void;
 	onPreviousLetterSelected?: (targetDate: string) => void;
 };
 
@@ -27,8 +31,12 @@ let {
 	letter,
 	sources,
 	sourcesLoading,
+	sourcesError = false,
+	onRetrySources,
 	enrichments = [],
 	enrichmentsLoading = false,
+	enrichmentsError = false,
+	onRetryEnrichments,
 	onPreviousLetterSelected,
 }: Props = $props();
 
@@ -38,6 +46,15 @@ const isCurrent = $derived(evaluateSurfaceStatus(surfaceStatus).isCurrent);
 const throughLine = $derived(letter.body?.throughLine ?? "");
 const previousRef = $derived(letter.body?.previousLetterRef);
 </script>
+
+{#snippet loadError(message: string, onRetry?: () => void)}
+	<div class="load-error" role="alert">
+		<span>{message}</span>
+		<button type="button" class="load-error-retry" onclick={onRetry}>
+			Retry
+		</button>
+	</div>
+{/snippet}
 
 <article class="letter-document">
 	<SurfaceStatusBanner {surfaceStatus} />
@@ -85,8 +102,15 @@ const previousRef = $derived(letter.body?.previousLetterRef);
 		</div>
 	{/each}
 
+	{#if sourcesError}
+		{@render loadError("Could not load sources.", onRetrySources)}
+	{/if}
+
 	<!-- Launch pad: clickable cards that open doors into Alt's knowledge graph -->
 	<ArticleDeck {enrichments} loading={enrichmentsLoading} />
+	{#if enrichmentsError}
+		{@render loadError("Could not load related stories.", onRetryEnrichments)}
+	{/if}
 
 	<!-- Footer: editorial byline; internal model is on aria-label for debug
 	     but is never visible to the reader. -->
@@ -138,6 +162,26 @@ const previousRef = $derived(letter.body?.previousLetterRef);
 		line-height: 1.65;
 		color: var(--alt-charcoal, #1a1a1a);
 		margin: 0 0 2rem;
+	}
+
+	.load-error {
+		margin-top: 1rem;
+		padding-left: 0.75rem;
+		border-left: 3px solid var(--alt-error);
+		font-family: var(--font-body, "Source Sans 3", sans-serif);
+		font-size: 0.85rem;
+		color: var(--alt-error);
+	}
+
+	.load-error-retry {
+		min-height: 44px;
+		padding: 0 0.5rem;
+		background: transparent;
+		border: none;
+		color: var(--alt-charcoal, #1a1a1a);
+		text-decoration: underline;
+		text-underline-offset: 2px;
+		cursor: pointer;
 	}
 
 	.section-enter {

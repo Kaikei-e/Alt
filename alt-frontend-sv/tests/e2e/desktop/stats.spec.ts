@@ -5,6 +5,7 @@ import {
 } from "../fixtures/mockData";
 import { expect, test } from "../fixtures/pomFixtures";
 import {
+	fulfillConnectError,
 	fulfillConnectStream,
 	fulfillConnectStreamError,
 	fulfillJson,
@@ -72,5 +73,22 @@ test.describe("Desktop Statistics", () => {
 		await desktopStatsPage.goto();
 		await expect(desktopStatsPage.pageTitle).toBeVisible();
 		await expect(desktopStatsPage.reconnectButton).toBeVisible();
+	});
+
+	test("offers a Retry that a phone held sideways can tap", async ({
+		page,
+		desktopStatsPage,
+	}) => {
+		await page.route(CONNECT_TREND_STATS_PATH, (route) =>
+			fulfillConnectError(route, "upstream"),
+		);
+		await page.setViewportSize({ width: 851, height: 393 });
+		await desktopStatsPage.goto();
+
+		const retry = page
+			.getByRole("alert")
+			.getByRole("button", { name: "Retry", exact: true });
+		await expect(retry).toBeVisible();
+		expect((await retry.boundingBox())?.height).toBeGreaterThanOrEqual(44);
 	});
 });

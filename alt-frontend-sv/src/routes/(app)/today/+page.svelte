@@ -33,6 +33,7 @@ let liveMessage = $state("");
 let revisitItems = $state<RevisitTakeawayView[]>([]);
 let revisitTotal = $state(0);
 let revisitCapped = $state(false);
+let revisitLoadFailed = $state(false);
 let revisitError = $state<string | null>(null);
 let resolvingId = $state<string | null>(null);
 let resolveNote = $state("");
@@ -85,12 +86,11 @@ function loadRevisit() {
 			revisitItems = result.items;
 			revisitTotal = result.totalCount;
 			revisitCapped = result.totalCountCapped;
+			revisitLoadFailed = false;
 		})
 		.catch(() => {
 			if (seq !== revisitSeq) return;
-			revisitItems = [];
-			revisitTotal = 0;
-			revisitCapped = false;
+			revisitLoadFailed = true;
 		});
 }
 
@@ -323,7 +323,7 @@ async function handleRemove(item: ReadTodayQueueItem) {
 		{/if}
 	</section>
 
-	{#if revisitItems.length > 0 || revisitTotal > 0}
+	{#if revisitItems.length > 0 || revisitTotal > 0 || revisitLoadFailed}
 		<section
 			class="today-section"
 			aria-labelledby={revisitHeadingId}
@@ -338,21 +338,30 @@ async function handleRemove(item: ReadTodayQueueItem) {
 				>
 					Revisit your takeaways
 				</h2>
-				<a
-					href="/knowledge/takeaways"
-					class="section-count section-count-link"
-					aria-label="All takeaways, {formatRevisitCount(revisitTotal, revisitCapped)}"
-					data-testid="today-recall-count"
-				>
-					{formatRevisitCount(revisitTotal, revisitCapped)}
-				</a>
+				{#if revisitTotal > 0}
+					<a
+						href="/knowledge/takeaways"
+						class="section-count section-count-link"
+						aria-label="All takeaways, {formatRevisitCount(revisitTotal, revisitCapped)}"
+						data-testid="today-recall-count"
+					>
+						{formatRevisitCount(revisitTotal, revisitCapped)}
+					</a>
+				{/if}
 			</div>
 			{#if revisitError}
 				<p class="inline-error" role="alert" data-testid="today-recall-error">
 					{revisitError}
 				</p>
 			{/if}
-			{#if revisitItems.length === 0}
+			{#if revisitLoadFailed && revisitItems.length === 0}
+				<div class="state-block state-error" role="alert" data-testid="today-recall-load-error">
+					<p class="error-text">Could not load takeaways.</p>
+					<button type="button" class="action-btn" onclick={loadRevisit}>
+						Retry
+					</button>
+				</div>
+			{:else if revisitItems.length === 0}
 				<p class="empty-sentence recall-empty" data-testid="today-recall-empty">
 					Nothing to revisit today.
 				</p>

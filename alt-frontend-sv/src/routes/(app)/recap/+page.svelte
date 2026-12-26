@@ -200,6 +200,36 @@ onMount(() => {
 	<title>{isSearchMode ? `Search: ${searchQuery}` : "3-Day Recap"} - Alt</title>
 </svelte:head>
 
+{#snippet loadError(message: string)}
+	<div class="flex flex-col items-center justify-center min-h-[50dvh] p-6">
+		<div
+			class="p-6 rounded-lg border text-center"
+			style="background: var(--surface-bg); border-color: hsl(var(--destructive));"
+			role="alert"
+		>
+			<p
+				class="font-semibold mb-2"
+				style="color: hsl(var(--destructive));"
+			>
+				Error loading recap
+			</p>
+			<p
+				class="text-sm mb-4"
+				style="color: var(--text-secondary);"
+			>
+				{message}
+			</p>
+			<Button
+				onclick={() => void retry()}
+				disabled={isRetrying}
+				class="min-h-[44px] px-4 py-2 rounded disabled:opacity-50"
+			>
+				{isRetrying ? "Retrying..." : "Retry"}
+			</Button>
+		</div>
+	</div>
+{/snippet}
+
 {#if isDesktop()}
 	{#if isSearchMode}
 		<!-- Search mode -->
@@ -319,16 +349,7 @@ onMount(() => {
 		{#if isLoading}
 			<!-- Loading state handled by SystemLoader via loadingStore -->
 		{:else if error}
-			<div class="text-center py-12">
-				<div class="inline-flex flex-col items-center gap-3">
-					<p class="text-[var(--text-secondary)] text-sm">
-						No recap data available yet.
-					</p>
-					<p class="text-[var(--text-muted)] text-xs">
-						Run a recap job first to see the summary here.
-					</p>
-				</div>
-			</div>
+			{@render loadError(error.message)}
 		{:else if genres.length === 0}
 			<div class="text-center py-12">
 				<p class="text-[var(--text-secondary)] text-sm">No recap data available</p>
@@ -378,33 +399,7 @@ onMount(() => {
 				</div>
 			</div>
 		{:else if error}
-			<div class="flex flex-col items-center justify-center min-h-[50dvh] p-6">
-				<div
-					class="p-6 rounded-lg border text-center"
-					style="background: var(--surface-bg); border-color: hsl(var(--destructive));"
-				>
-					<p
-						class="font-semibold mb-2"
-						style="color: hsl(var(--destructive));"
-					>
-						Error loading recap
-					</p>
-					<p
-						class="text-sm mb-4"
-						style="color: var(--text-secondary);"
-					>
-						{error.message}
-					</p>
-					<Button
-						onclick={() => void retry()}
-						disabled={isRetrying}
-						class="px-4 py-2 rounded disabled:opacity-50"
-						style="background: var(--alt-primary); color: var(--text-primary);"
-					>
-						{isRetrying ? "Retrying..." : "Retry"}
-					</Button>
-				</div>
-			</div>
+			{@render loadError(error.message)}
 		{:else if !recapData || recapData.genres.length === 0}
 			<RecapEmptyState />
 		{:else}

@@ -273,6 +273,7 @@ paths = [
 ]
 specs = [
   "tests/e2e/desktop/morning-letter/chat.spec.ts",
+  "tests/e2e/desktop/morning-letter/editions.spec.ts",
   "tests/e2e/desktop/recap/cards.spec.ts",
   "tests/e2e/desktop/recap/index.spec.ts",
   "tests/e2e/desktop/recap/job-status.spec.ts",

@@ -14,6 +14,7 @@ interface FeedStatsState {
 	unsummarizedArticlesAmount: number;
 	totalArticlesAmount: number;
 	isConnected: boolean;
+	hasReceivedStats: boolean;
 	retryCount: number;
 	reconnect: () => void;
 }

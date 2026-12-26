@@ -77,6 +77,9 @@ let feedTagsTimeoutId: ReturnType<typeof setTimeout> | null = null;
 let articlesError = $state<string | null>(null);
 let articlesRequestId = 0;
 
+// Articles whose tags failed to load; kept out of the cache so they can be loaded again
+let failedArticleTags = $state<Set<string>>(new Set());
+
 // Track active streaming abort controllers for cleanup
 let activeStreamControllers: Map<string, AbortController> = new Map();
 
@@ -193,7 +196,8 @@ $effect(() => {
 		for (const article of articles) {
 			if (
 				!untrack(() => articleTagsCache.has(article.id)) &&
-				!untrack(() => loadingArticleTags.has(article.id))
+				!untrack(() => loadingArticleTags.has(article.id)) &&
+				!untrack(() => failedArticleTags.has(article.id))
 			) {
 				loadArticleTags(article.id);
 			}
@@ -238,8 +242,7 @@ function loadArticleTags(articleId: string) {
 					break;
 				case "error": {
 					console.error("Failed to load article tags:", event.message);
-					// Set empty tags on error
-					articleTagsCache = new Map([...articleTagsCache, [articleId, []]]);
+					failedArticleTags = new Set([...failedArticleTags, articleId]);
 					const newLoadingSetErr = new Set(loadingArticleTags);
 					newLoadingSetErr.delete(articleId);
 					loadingArticleTags = newLoadingSetErr;
@@ -250,7 +253,7 @@ function loadArticleTags(articleId: string) {
 		},
 		(error) => {
 			console.error("Tag stream error:", error);
-			articleTagsCache = new Map([...articleTagsCache, [articleId, []]]);
+			failedArticleTags = new Set([...failedArticleTags, articleId]);
 			const newLoadingSetErr = new Set(loadingArticleTags);
 			newLoadingSetErr.delete(articleId);
 			loadingArticleTags = newLoadingSetErr;
@@ -265,20 +268,28 @@ function loadArticleTags(articleId: string) {
 	]);
 }
 
+function retryArticleTags(articleId: string) {
+	const remaining = new Set(failedArticleTags);
+	remaining.delete(articleId);
+	failedArticleTags = remaining;
+	loadArticleTags(articleId);
+}
+
 function getArticleTags(articleId: string): TagTrailTag[] {
 	return articleTagsCache.get(articleId) ?? [];
 }
 
 async function handleRefresh() {
 	isLoadingFeed = true;
-	feedTagsError = null;
-	if (feedTagsTimeoutId) {
-		clearTimeout(feedTagsTimeoutId);
-		feedTagsTimeoutId = null;
-	}
 	try {
 		const feed = await fetchRandomFeed(transport);
 		refreshError = null;
+		// Cleared only now: the previous feed's tags can still fail while this one is fetched
+		feedTagsError = null;
+		if (feedTagsTimeoutId) {
+			clearTimeout(feedTagsTimeoutId);
+			feedTagsTimeoutId = null;
+		}
 		lastProcessedFeedId = null;
 		// ADR-173: tags are now included in the fetchRandomFeed response
 		currentFeed = feed;
@@ -296,6 +307,7 @@ async function handleRefresh() {
 		activeStreamControllers = new Map();
 		articleTagsCache = new Map();
 		loadingArticleTags = new Set();
+		failedArticleTags = new Set();
 	} catch (error) {
 		console.error("Failed to get random feed:", error);
 		refreshError = "Failed to load feed. Please try again.";
@@ -384,6 +396,7 @@ function handleHopClick(index: number) {
 		activeStreamControllers = new Map();
 		articleTagsCache = new Map();
 		loadingArticleTags = new Set();
+		failedArticleTags = new Set();
 	} else if (index < hops.length - 1) {
 		// Go back to a previous hop
 		const targetHop = hops[index];
@@ -479,6 +492,7 @@ function handleBack() {
 						}}
 						tags={feedTags}
 						isLoadingTags={isLoadingFeedTags}
+						tagsFailed={feedTagsError !== null}
 						onTagClick={handleTagClick}
 						onRefresh={handleRefresh}
 					/>
@@ -519,6 +533,8 @@ function handleBack() {
 				onRetry={handleRetryArticles}
 				{getArticleTags}
 				{loadingArticleTags}
+				{failedArticleTags}
+				onRetryArticleTags={retryArticleTags}
 			/>
 		{/if}
 	</div>
