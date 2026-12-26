@@ -41,9 +41,7 @@ func NewImportGateway(store FeedLinkBulkStore, subscriptionPort subscription_por
 	return &ImportGateway{store: store, subscriptionPort: subscriptionPort}
 }
 
-// RegisterFeedLinkBulk validates and sanitises here, registers in one call, and
-// subscribes the signed-in reader to every accepted feed that registered (new
-// or already existing).
+// RegisterFeedLinkBulk validates, registers, and subscribes the reader to every registered feed.
 //
 // The SSRF check, the tracking-parameter strip and the batch-level dedupe are
 // pure functions over strings and stay on this side (ADR-000954 D4). They also

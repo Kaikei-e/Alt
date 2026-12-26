@@ -15,6 +15,10 @@ func TestArticleSeedFilesUseCompositeConflictTarget(t *testing.T) {
 	require.True(t, ok)
 	repoRoot := filepath.Clean(filepath.Join(filepath.Dir(self), "..", "..", "..", "..", ".."))
 
+	root, err := os.OpenRoot(repoRoot)
+	require.NoError(t, err)
+	defer func() { _ = root.Close() }()
+
 	legacyClause := regexp.MustCompile(`(?i)ON\s+CONFLICT\s*\(\s*url\s*\)`)
 	compositeClause := regexp.MustCompile(`(?i)ON\s+CONFLICT\s*\(\s*url\s*,\s*user_id\s*\)`)
 
@@ -23,7 +27,7 @@ func TestArticleSeedFilesUseCompositeConflictTarget(t *testing.T) {
 		"db/init/02-seed-sample-data.sql",
 	} {
 		t.Run(rel, func(t *testing.T) {
-			raw, err := os.ReadFile(filepath.Join(repoRoot, rel)) // #nosec G304 -- reads fixed repo seed files
+			raw, err := root.ReadFile(rel)
 			require.NoError(t, err)
 			sqlText := string(raw)
 			require.Contains(t, sqlText, "INSERT INTO articles", "expected articles insert in %s", rel)

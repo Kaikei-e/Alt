@@ -18,8 +18,7 @@ import (
 // "database connection not available". With the bulk registration served by
 // alt-data-hub there is no repository to be nil, and the behaviour worth
 // pinning is what this gateway still owns: the SSRF check, the tracking
-// parameter strip, the batch-level dedupe, and subscribing the signed-in
-// reader to every registered feed.
+// parameter strip, batch-level dedupe, and subscribing the signed-in reader.
 
 type bulkStoreStub struct {
 	gotURLs  []string
