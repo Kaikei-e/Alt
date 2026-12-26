@@ -377,6 +377,22 @@ export const CONNECT_MARK_AS_READ_RESPONSE = {
 	message: "Feed marked as read",
 };
 
+/** A search hit as Meilisearch holds it: HTML, no date and no author. */
+export const CONNECT_SEARCH_HTML_RESPONSE = {
+	data: [
+		{
+			id: "search-html",
+			title: "Memory<T> and friends",
+			description: "<p>She said &#34;ship it&#34; &amp; left</p>",
+			link: "https://example.com/html-hit",
+			published: "",
+			createdAt: "",
+			author: "",
+		},
+	],
+	hasMore: false,
+};
+
 export const CONNECT_SEARCH_RESPONSE = {
 	data: [
 		{
@@ -1070,7 +1086,8 @@ export const CONNECT_TAG_TRAIL_FEED_RESPONSE = {
 	id: "trail-feed-1",
 	url: "https://example.com/trail-feed",
 	title: "Random Trail Feed",
-	description: "A randomly selected feed for tag exploration.",
+	description:
+		'<p class="lead">Drawn by <b>hand</b> &amp; about Vec&lt;T&gt;&#8230;</p>',
 	tags: [
 		{ id: "tag-1", name: "AI", createdAt: "2026-01-01T00:00:00Z" },
 		{

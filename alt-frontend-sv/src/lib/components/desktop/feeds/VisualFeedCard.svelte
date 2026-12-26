@@ -2,6 +2,7 @@
 import { Eye } from "@lucide/svelte";
 import type { RenderFeed } from "#lib/schema/feed.js";
 import { ogImageOverlay } from "#lib/stores/ogImageOverlay.svelte.js";
+import { formatPublishedDate } from "#lib/utils/feed.js";
 import { ogImageResolver } from "#lib/utils/ogImageResolver.js";
 import { createProxyImage } from "#lib/utils/proxyImage.svelte.js";
 import { cn } from "#lib/utils.js";
@@ -13,6 +14,10 @@ interface Props {
 }
 
 let { feed, onSelect, isRead = false }: Props = $props();
+
+const arrivedAt = $derived(
+	formatPublishedDate(feed.created_at || feed.published),
+);
 
 // idle/loading -> shimmer; loaded -> <img>; absent -> fallback gradient.
 // A transient rate-limit (429) is retried inside the loader and stays "loading",
@@ -118,9 +123,9 @@ const tags = $derived(
 						{feed.author}
 					</p>
 				{/if}
-				{#if feed.publishedAtFormatted}
+				{#if arrivedAt}
 					<p class="text-xs text-[var(--text-muted)]">
-						{feed.publishedAtFormatted}
+						{arrivedAt}
 					</p>
 				{/if}
 			</div>

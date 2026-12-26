@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
+import { formatPublishedDate } from "#lib/utils/feed.js";
 import { renderFeedFixture } from "../../../../../tests/fixtures/feeds";
 import DesktopFeedCard from "./DesktopFeedCard.svelte";
 
@@ -19,7 +20,11 @@ describe("DesktopFeedCard", () => {
 		});
 
 		// Dateline shows date · author in a single span
-		await expect.element(page.getByText("Dec 22, 2025")).toBeInTheDocument();
+		await expect
+			.element(
+				page.getByText(formatPublishedDate(renderFeedFixture.created_at)),
+			)
+			.toBeInTheDocument();
 	});
 
 	it("renders excerpt", async () => {

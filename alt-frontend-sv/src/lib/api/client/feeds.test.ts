@@ -1,8 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConnectFeedItem } from "#lib/connect/feeds.js";
 
 const getUnreadFeedsMock = vi.fn();
 const searchFeedsMock = vi.fn();
+const getUnreadCountMock = vi.fn();
 
 vi.mock("#lib/connect/transport-client.js", () => ({
 	createClientTransport: () => ({}),
@@ -17,6 +18,7 @@ vi.mock("#lib/connect/feeds.js", () => ({
 	getFavoriteFeeds: vi.fn(),
 	getFeedInflowStats: vi.fn(),
 	getReadFeeds: vi.fn(),
+	getUnreadCount: (...args: unknown[]) => getUnreadCountMock(...args),
 	getUnreadFeeds: (...args: unknown[]) => getUnreadFeedsMock(...args),
 	listSubscriptions: vi.fn(),
 	markAsRead: vi.fn(),
@@ -24,7 +26,11 @@ vi.mock("#lib/connect/feeds.js", () => ({
 	setSubscriptionDailyCap: vi.fn(),
 }));
 
-import { getFeedsWithCursorClient, searchFeedsClient } from "./feeds";
+import {
+	getFeedsWithCursorClient,
+	getUnreadCountClient,
+	searchFeedsClient,
+} from "./feeds";
 
 function makeFeedItem(link: string): ConnectFeedItem {
 	return {
@@ -78,5 +84,62 @@ describe("client feed URL sanitization", () => {
 
 		expect(result.results[0]?.link).toBe("");
 		expect(result.results[1]?.link).toBe("https://example.com/search-hit");
+	});
+});
+
+describe("feed list text", () => {
+	it("shows the title and the summary as the article wrote them", async () => {
+		getUnreadFeedsMock.mockResolvedValue({
+			data: [
+				{
+					...makeFeedItem("https://example.com/post"),
+					title: "Vec<T> &amp; friends: it&#8217;s fine",
+					description: "Unstyled <img> tags &#8230; and Arc<Mutex<State>>",
+				},
+			],
+			nextCursor: null,
+			hasMore: false,
+		});
+
+		const [feed] = (await getFeedsWithCursorClient()).data;
+
+		expect(feed?.title).toBe("Vec<T> & friends: it\u2019s fine");
+		expect(feed?.description).toBe(
+			"Unstyled <img> tags \u2026 and Arc<Mutex<State>>",
+		);
+		expect(feed?.excerpt).toBe(feed?.description);
+	});
+});
+
+describe("today's unread count", () => {
+	beforeEach(() => {
+		vi.useFakeTimers({ toFake: ["Date"] });
+		getUnreadCountMock.mockResolvedValue({ count: 5 });
+	});
+
+	afterEach(() => {
+		vi.useRealTimers();
+		vi.unstubAllEnvs();
+	});
+
+	it.each([
+		{ zone: "Asia/Tokyo", now: "2026-12-25T15:30:00Z", since: "2026-12-25T15" },
+		{ zone: "Asia/Tokyo", now: "2026-12-26T00:30:00Z", since: "2026-12-25T15" },
+		{
+			zone: "America/Los_Angeles",
+			now: "2026-12-26T00:30:00Z",
+			since: "2026-12-25T08",
+		},
+		{ zone: "UTC", now: "2026-12-26T00:30:00Z", since: "2026-12-26T00" },
+	])("starts at the reader's midnight in $zone at $now", async (reader) => {
+		vi.stubEnv("TZ", reader.zone);
+		vi.setSystemTime(new Date(reader.now));
+
+		await expect(getUnreadCountClient()).resolves.toEqual({ count: 5 });
+
+		expect(getUnreadCountMock).toHaveBeenLastCalledWith(
+			expect.anything(),
+			new Date(`${reader.since}:00:00Z`),
+		);
 	});
 });

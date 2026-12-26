@@ -13,11 +13,14 @@ import {
 	toBinary,
 	toJson,
 } from "@bufbuild/protobuf";
+import { createConnectTransport } from "@connectrpc/connect-web";
 import { describe, expect, it } from "vitest";
+import { getUnreadCount } from "#lib/connect/feeds.js";
 import {
 	GetAllFeedsResponseSchema,
 	GetDetailedFeedStatsResponseSchema,
 	GetFeedStatsResponseSchema,
+	GetUnreadCountRequestSchema,
 	GetUnreadFeedsResponseSchema,
 	MarkAsReadResponseSchema,
 	ResolveOgImagesResponseSchema,
@@ -110,6 +113,28 @@ describe("Feed API Contract", () => {
 		expect(response.feedAmount).toBe(12n);
 		expect(response.articleAmount).toBe(345n);
 		expect(response.unsummarizedFeedAmount).toBe(7n);
+	});
+
+	it("GetUnreadCount sends where the reader's day began", async () => {
+		let sent = "";
+		const transport = createConnectTransport({
+			baseUrl: "http://127.0.0.1/api/v2",
+			fetch: async (_input, init) => {
+				sent = new TextDecoder().decode(init?.body as Uint8Array<ArrayBuffer>);
+				return Response.json({ count: "42" });
+			},
+		});
+
+		const { count } = await getUnreadCount(
+			transport,
+			new Date("2026-12-25T15:00:00Z"),
+		);
+
+		expect(count).toBe(42);
+		expect(JSON.parse(sent)).toEqual({ since: "2026-12-25T15:00:00Z" });
+		expect(() =>
+			fromJson(GetUnreadCountRequestSchema, JSON.parse(sent)),
+		).not.toThrow();
 	});
 
 	it("MarkAsReadResponse has message field", () => {

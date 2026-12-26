@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { sanitizeFeed } from "./sanitize";
+import {
+	decodeHtmlEntities,
+	sanitizeFeed,
+	stripHtmlToText,
+	toRenderFeed,
+} from "./sanitize";
 
 function makeFeed(overrides: Record<string, unknown> = {}) {
 	return {
@@ -118,10 +123,58 @@ describe("sanitizeFeed HTML entity decoding", () => {
 		expect(sanitizeFeed(feed).title).toBe("It's fine");
 	});
 
-	it("strips tags and decodes entities", () => {
-		const feed = makeFeed({
-			description: "<p>It&#39;s &amp; more</p>",
-		});
-		expect(sanitizeFeed(feed).description).toBe("It's & more");
+	it("keeps type parameters and element names in the title", () => {
+		const feed = makeFeed({ title: "Memory<T> &amp; the <img> cache" });
+		expect(sanitizeFeed(feed).title).toBe("Memory<T> & the <img> cache");
+	});
+
+	it("keeps the words an article writes between angle brackets", () => {
+		const text = "Unstyled <img> tags shift the page, says Result<T, !>.";
+		const feed = toRenderFeed(sanitizeFeed(makeFeed({ description: text })));
+		expect(feed.description).toBe(text);
+		expect(feed.excerpt).toBe(text);
+	});
+});
+
+describe("decodeHtmlEntities", () => {
+	it.each([
+		["Wait&#8230;", "Wait\u2026"],
+		["R&#038;D", "R&D"],
+		["It&#8217;s", "It\u2019s"],
+		["Wait&#x2026;", "Wait\u2026"],
+		["&#34;Hi&#34;", '"Hi"'],
+		["&#128640;", "\u{1F680}"],
+		["a&nbsp;b", "a\u00a0b"],
+		[
+			"&ldquo;It&rsquo;s &lsquo;on&rsquo;&hellip;&rdquo;",
+			"\u201cIt\u2019s \u2018on\u2019\u2026\u201d",
+		],
+	])("shows %s as the characters it stands for", (written, shown) => {
+		expect(decodeHtmlEntities(written)).toBe(shown);
+	});
+
+	it.each(["-> &str;", "&#0;", "&#xD800;", "&#1114112;", "AT&T; R&D"])(
+		"leaves %s as written",
+		(written) => {
+			expect(decodeHtmlEntities(written)).toBe(written);
+		},
+	);
+
+	it.each([
+		["&amp;lt;script&amp;gt;", "&lt;script&gt;"],
+		["&#38;lt;", "&lt;"],
+		["&amp;#60;", "&#60;"],
+	])("decodes %s once, not twice", (written, shown) => {
+		expect(decodeHtmlEntities(written)).toBe(shown);
+	});
+});
+
+describe("stripHtmlToText", () => {
+	it("drops the markup and keeps the markup an article quotes", () => {
+		expect(
+			stripHtmlToText(
+				'<p class="lead">Use &lt;b&gt;&#8230;</p>\n<p>It&#8217;s fine</p>',
+			),
+		).toBe("Use <b>\u2026 It\u2019s fine");
 	});
 });

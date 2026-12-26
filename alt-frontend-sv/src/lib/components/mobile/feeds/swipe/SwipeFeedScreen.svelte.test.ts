@@ -141,7 +141,6 @@ function makeFeed(overrides: Partial<RenderFeed> = {}): RenderFeed {
 		published: "2026-04-01T12:00:00Z",
 		created_at: "2026-04-01T12:00:00Z",
 		author: "Alice",
-		publishedAtFormatted: "Apr 1, 2026",
 		mergedTagsLabel: "distributed-systems",
 		excerpt: "Consensus and replication notes",
 		isRead: false,

@@ -9,7 +9,6 @@ export const renderFeedFixture: RenderFeed = {
 	published: "2025-12-22T14:00:00Z",
 	created_at: "2025-12-22T13:00:00Z",
 	author: "Alt AI Team",
-	publishedAtFormatted: "Dec 22, 2025",
 	mergedTagsLabel: "AI / Research",
 	normalizedUrl: "https://alt.ai/research/daily-ai-recap",
 	excerpt:
@@ -25,7 +24,6 @@ export function createRenderFeed(id: string, url: string): RenderFeed {
 		published: "2025-12-22T14:00:00Z",
 		created_at: "2025-12-22T13:00:00Z",
 		author: "Test Author",
-		publishedAtFormatted: "Dec 22, 2025",
 		mergedTagsLabel: "Test / Tag",
 		normalizedUrl: url,
 		excerpt: `Excerpt for feed ${id}`,

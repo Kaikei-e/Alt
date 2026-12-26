@@ -47,12 +47,8 @@ const image = createProxyImage({
 // resolution settles, and only a settled "absent" reaches the fallback.
 const showFallback = $derived(image.state === "absent");
 
-// The shared `publishedAtFormatted` carries a time of day, which wraps to a
-// second line at half a phone's width and pulls weight away from the image.
-const dateline = $derived(
-	formatCompactDate(feed.created_at || feed.published) ||
-		feed.publishedAtFormatted,
-);
+// No time of day: it wraps to a second line at half a phone's width.
+const dateline = $derived(formatCompactDate(feed.created_at || feed.published));
 </script>
 
 <button

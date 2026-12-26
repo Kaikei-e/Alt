@@ -1,9 +1,11 @@
-import type { Transport } from "@connectrpc/connect";
+import { createRouterTransport, type Transport } from "@connectrpc/connect";
 import { describe, expect, it } from "vitest";
+import { ArticleService } from "#lib/gen/alt/articles/v2/articles_pb.js";
 
 import {
 	batchPrefetchArticleContent,
 	fetchArticleContent,
+	fetchRandomFeed,
 	fetchTagCloud,
 } from "./articles";
 
@@ -132,6 +134,27 @@ describe("fetchArticleContent", () => {
 		await fetchArticleContent(recordingTransport(calls), "https://a.example/1");
 
 		expect(calls[0]?.header.get("x-alt-fetch-priority")).toBeNull();
+	});
+});
+
+describe("fetchRandomFeed", () => {
+	it("returns text, because this RPC sends the publisher's HTML", async () => {
+		const transport = createRouterTransport(({ service }) => {
+			service(ArticleService, {
+				fetchRandomFeed: () => ({
+					id: "feed-1",
+					url: "https://example.com/post",
+					title: "Memory<T> &amp; friends",
+					description:
+						'<p class="lead">Use &lt;b&gt;&#8230;</p><p>It&#8217;s fine</p>',
+				}),
+			});
+		});
+
+		await expect(fetchRandomFeed(transport)).resolves.toMatchObject({
+			title: "Memory<T> & friends",
+			description: "Use <b>\u2026 It\u2019s fine",
+		});
 	});
 });
 

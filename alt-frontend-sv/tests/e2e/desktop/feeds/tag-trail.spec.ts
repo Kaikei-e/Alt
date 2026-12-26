@@ -55,6 +55,19 @@ test.describe("Desktop Tag Trail", () => {
 		);
 	});
 
+	test("shows the feed's HTML description as text, first and refreshed", async ({
+		page,
+		desktopTagTrailPage,
+	}) => {
+		await desktopTagTrailPage.goto();
+		await desktopTagTrailPage.waitForFeedLoaded();
+		const description = page.locator(".feed-desc");
+		await expect(description).toHaveText("A random feed & its Vec<T>\u2026");
+
+		await desktopTagTrailPage.refreshButton.click();
+		await expect(description).toHaveText("Drawn by hand & about Vec<T>\u2026");
+	});
+
 	test("shows tag buttons after tags stream", async ({
 		desktopTagTrailPage,
 	}) => {

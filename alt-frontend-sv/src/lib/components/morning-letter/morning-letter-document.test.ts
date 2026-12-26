@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import * as morningLetterDoc from "./morning-letter-document";
 import {
 	deriveWithinHours,
@@ -226,10 +226,17 @@ describe("isLetterStale removal", () => {
 });
 
 describe("deriveWithinHours", () => {
-	it("returns 24 for today", () => {
-		const today = new Date().toISOString().split("T")[0];
+	afterEach(() => {
+		vi.useRealTimers();
+		vi.unstubAllEnvs();
+	});
 
-		expect(deriveWithinHours(today)).toBe(24);
+	it("counts from the reader's day, not from the UTC day", () => {
+		vi.stubEnv("TZ", "Asia/Tokyo");
+		vi.useFakeTimers({ now: new Date("2026-12-26T08:00:00+09:00") });
+
+		expect(deriveWithinHours("2026-12-26")).toBe(24);
+		expect(deriveWithinHours("2026-12-25")).toBe(26);
 	});
 
 	it("returns 24 for undefined", () => {

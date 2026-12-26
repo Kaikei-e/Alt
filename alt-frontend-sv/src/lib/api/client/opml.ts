@@ -3,6 +3,12 @@ import type { OPMLImportResult } from "#lib/schema/opml.js";
 import { browser } from "$app/env";
 import { resolve } from "$app/paths";
 
+/** The export's file name, dated with the reader's own day. */
+export function opmlFileName(now: Date): string {
+	// The Swedish locale writes a local date as YYYY-MM-DD.
+	return `alt-feeds-${now.toLocaleDateString("sv-SE")}.opml`;
+}
+
 /**
  * Export all feeds as OPML 2.0 XML.
  * Returns a Blob for client-side download.

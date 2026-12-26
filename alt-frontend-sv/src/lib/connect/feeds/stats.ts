@@ -2,6 +2,7 @@
  * Feed statistics functions via Connect-RPC
  */
 
+import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import type { Transport } from "@connectrpc/connect";
 import type {
 	GetDetailedFeedStatsResponse,
@@ -75,13 +76,17 @@ export async function getDetailedFeedStats(
  * Gets the count of unread articles for today via Connect-RPC.
  *
  * @param transport - The Connect transport to use
+ * @param since - The reader's local midnight
  * @returns The unread article count
  */
 export async function getUnreadCount(
 	transport: Transport,
+	since: Date,
 ): Promise<UnreadCount> {
 	const client = createFeedClient(transport);
-	const response = (await client.getUnreadCount({})) as GetUnreadCountResponse;
+	const response = (await client.getUnreadCount({
+		since: timestampFromDate(since),
+	})) as GetUnreadCountResponse;
 
 	return {
 		count: Number(response.count),

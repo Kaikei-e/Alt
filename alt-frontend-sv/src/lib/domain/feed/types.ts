@@ -43,7 +43,6 @@ export type SanitizedFeed = {
 };
 
 export type RenderFeed = Feed & {
-	publishedAtFormatted: string;
 	mergedTagsLabel: string;
 	normalizedUrl: string;
 	excerpt: string;

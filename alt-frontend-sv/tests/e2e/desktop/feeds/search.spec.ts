@@ -1,4 +1,9 @@
+import {
+	CONNECT_RPC_PATHS,
+	CONNECT_SEARCH_HTML_RESPONSE,
+} from "../../fixtures/mockData";
 import { expect, test } from "../../fixtures/pomFixtures";
+import { fulfillJson } from "../../utils/mockHelpers";
 
 /**
  * Desktop Feeds Search E2E Tests
@@ -63,6 +68,18 @@ test.describe("Desktop Feeds Search - Error Handling", () => {
 		await expect(page.getByText(/error searching/i)).toBeVisible({
 			timeout: 10000,
 		});
+	});
+
+	test("shows an HTML hit as text", async ({ page }) => {
+		await page.route(CONNECT_RPC_PATHS.searchFeeds, (route) =>
+			fulfillJson(route, CONNECT_SEARCH_HTML_RESPONSE),
+		);
+
+		await page.getByPlaceholder(/search by title/i).fill("memory");
+		await page.getByRole("button", { name: /search/i }).click();
+
+		await expect(page.getByText("Memory<T> and friends")).toBeVisible();
+		await expect(page.getByText('She said "ship it" & left')).toBeVisible();
 	});
 
 	test("error message contains Error ID for debugging", async ({ page }) => {

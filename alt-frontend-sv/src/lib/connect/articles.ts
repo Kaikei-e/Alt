@@ -7,6 +7,10 @@
 import type { Client, Transport } from "@connectrpc/connect";
 import { createClient } from "@connectrpc/connect";
 import {
+	decodeHtmlEntities,
+	stripHtmlToText,
+} from "#lib/domain/feed/sanitize.js";
+import {
 	type ArchiveArticleResponse,
 	ArticleService,
 	type BatchPrefetchArticleContentResponse,
@@ -501,8 +505,9 @@ export async function fetchRandomFeed(
 	return {
 		id: response.id,
 		url: response.url,
-		title: response.title,
-		description: response.description,
+		title: decodeHtmlEntities(response.title),
+		// This RPC sends the publisher's HTML, unlike the feed lists.
+		description: stripHtmlToText(response.description),
 		tags: (response.tags || []).map(
 			(item: ProtoArticleTagItem): TagTrailTag => ({
 				id: item.id,

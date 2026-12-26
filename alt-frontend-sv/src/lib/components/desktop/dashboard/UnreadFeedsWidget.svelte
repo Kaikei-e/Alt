@@ -1,5 +1,6 @@
 <script lang="ts">
 import type { RenderFeed } from "#lib/schema/feed.js";
+import { formatPublishedDate } from "#lib/utils/feed.js";
 
 interface Props {
 	feeds: RenderFeed[];
@@ -38,7 +39,7 @@ const { feeds, isLoading, error }: Props = $props();
 						class="dispatch-link"
 					>
 						<span class="dispatch-dateline">
-							{feed.publishedAtFormatted}{feed.author ? ` \u00b7 ${feed.author}` : ""}
+							{formatPublishedDate(feed.created_at || feed.published)}{feed.author ? ` \u00b7 ${feed.author}` : ""}
 						</span>
 						<span class="dispatch-title">{feed.title}</span>
 						{#if feed.excerpt}
