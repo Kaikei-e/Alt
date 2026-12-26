@@ -63,6 +63,7 @@ paths = [
   "src/params",
   "src/lib/config/navigation.ts",
   "src/lib/components/desktop/layout/Sidebar.svelte",
+  "src/lib/components/layout/LogoutForm.svelte",
   "src/lib/components/mobile/MobileMenuPage.svelte",
 ]
 specs = [

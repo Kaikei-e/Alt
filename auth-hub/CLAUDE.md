@@ -74,4 +74,4 @@ docker compose -f compose/compose.yaml -p alt exec auth-hub /auth-hub healthchec
 4. **Error Wrapping with Domain Sentinels**: Use `fmt.Errorf("context: %w", err)` with domain sentinel errors
 5. **Domain Errors**: Use `errors.Is()` with `internal/domain/errors.go` sentinels, not string matching
 6. **Timing Safety**: Use `crypto/subtle.ConstantTimeCompare` for secret comparisons
-7. **Rate Limiting**: All endpoints have IP-based rate limits via middleware
+7. **Rate Limiting**: All endpoints have IP-based rate limits via middleware. `/session` and `/session/invalidate` give each session that has proven valid its own limit; every other cookie spends the caller's IP limit ([[001141]])

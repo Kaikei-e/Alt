@@ -7,11 +7,15 @@ interface PageData {
 	error?: string;
 }
 
-export const load: ServerLoad = async ({ request, fetch }) => {
+export const load: ServerLoad = async ({ request, fetch, locals }) => {
 	const cookieHeader = request.headers.get("cookie") || "";
 
 	try {
-		const feedLinks = await getFeedLinks(cookieHeader, fetch);
+		const feedLinks = await getFeedLinks(
+			cookieHeader,
+			fetch,
+			locals.backendToken,
+		);
 
 		return {
 			feedLinks,

@@ -92,6 +92,20 @@ describe("POST /logout", () => {
 		).rejects.toMatchObject({ status: 303, location: "/login" });
 	});
 
+	it("does not spend auth-hub's shared limit on a cookie Kratos refuses", async () => {
+		createBrowserLogoutFlow.mockRejectedValueOnce(
+			Object.assign(new Error("Request failed with status code 401"), {
+				response: { status: 401 },
+			}),
+		);
+
+		await expect(
+			POST(makeRequestEvent("ory_kratos_session=made-up", null)),
+		).rejects.toMatchObject({ status: 303, location: "/login" });
+
+		expect(invalidateSessionCache).not.toHaveBeenCalled();
+	});
+
 	it("returns 500 if flow creation fails (no false OK)", async () => {
 		const cookieHeader = "ory_kratos_session=to-be-logged-out";
 		createBrowserLogoutFlow.mockRejectedValueOnce(

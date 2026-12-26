@@ -38,6 +38,15 @@ describe("createBrowserSubscription", () => {
 		expect(unsubscribe).toHaveBeenCalledTimes(1);
 	});
 
+	it("keeps the current subscription when there is no server key to subscribe with", async () => {
+		const unsubscribe = vi.fn(async () => true);
+		browserHolding(subscriptionAt("https://push.test/current", unsubscribe));
+
+		await expect(createBrowserSubscription("")).rejects.toThrow();
+
+		expect(unsubscribe).not.toHaveBeenCalled();
+	});
+
 	it("subscribes a browser that holds nothing", async () => {
 		browserHolding(null);
 

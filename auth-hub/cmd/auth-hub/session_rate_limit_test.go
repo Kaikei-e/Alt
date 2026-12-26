@@ -23,8 +23,7 @@ import (
 
 const sessionBurstPerBucket = 5
 
-// newSessionRouter wires the production routes against a Kratos that accepts
-// only cookies starting with "reader-".
+// newSessionRouter uses a Kratos that accepts only cookies starting with "reader-".
 func newSessionRouter(t *testing.T) *echo.Echo {
 	t.Helper()
 	kratos := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -68,8 +67,7 @@ func newSessionRouter(t *testing.T) *echo.Echo {
 	return e
 }
 
-// sendFromFrontend makes the request the way the frontend server does: every
-// reader arrives from the same address.
+// sendFromFrontend sends every reader from one address, as the frontend server does.
 func sendFromFrontend(t *testing.T, e *echo.Echo, method, path, cookie string) int {
 	t.Helper()
 	req := httptest.NewRequestWithContext(t.Context(), method, path, nil)

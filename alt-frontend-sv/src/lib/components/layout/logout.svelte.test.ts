@@ -11,10 +11,13 @@ vi.mock("$app/state", () => ({
 
 import Sidebar from "#lib/components/desktop/layout/Sidebar.svelte";
 import MobileMenuPage from "#lib/components/mobile/MobileMenuPage.svelte";
+import { ReadingSurface } from "#lib/gen/alt/reading/v1/reading_pb.js";
+import { attachWindowReadingSession } from "#lib/reading/instrumentation.js";
 
 const RECENT_QUERIES = "knowledge-home-recent-queries";
 const ENDPOINT = "https://push.test/this-browser";
 const DELETE_RPC = "/api/v2/alt.push.v1.PushService/DeleteSubscription";
+const READING_RPC = "/api/v2/alt.reading.v1.ReadingService/RecordReadingEvents";
 
 const never = () => new Promise<never>(() => {});
 
@@ -102,6 +105,35 @@ describe("Log out", () => {
 
 		await vi.waitFor(() => expect(submitted).toHaveLength(1));
 		expect(submitted[0]?.after).toEqual([DELETE_RPC, "unsubscribe"]);
+	});
+
+	it("records what was being read while the session is still valid", async () => {
+		const detach = attachWindowReadingSession({
+			articleId: "01938e82-7c00-7a7b-9b10-000000000001",
+			surface: ReadingSurface.GALLERY,
+			bodyElement: document.body,
+			endSentinel: document.body,
+		});
+		await openSidebarSettings();
+
+		await page.getByRole("button", { name: "Log out" }).click();
+
+		await vi.waitFor(() => expect(submitted).toHaveLength(1));
+		expect(submitted[0]?.after).toEqual([READING_RPC]);
+		detach?.();
+	});
+
+	it("says so when this browser's notifications could not be ended", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		browserSubscribed();
+		serverAnswers(async () => new Response("", { status: 500 }));
+		unsubscribe.mockRejectedValue(new Error("no"));
+		await openSidebarSettings();
+
+		await page.getByRole("button", { name: "Log out" }).click();
+
+		await vi.waitFor(() => expect(submitted).toHaveLength(1));
+		expect(warn).toHaveBeenCalled();
 	});
 
 	it("leaves no search history for the next reader", async () => {

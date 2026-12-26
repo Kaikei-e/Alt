@@ -1,4 +1,6 @@
 <script lang="ts">
+import { LogOut } from "@lucide/svelte";
+import LogoutForm from "#lib/components/layout/LogoutForm.svelte";
 import { getVisibleSections } from "./menu-page";
 
 let {
@@ -55,6 +57,25 @@ const sections = $derived(getVisibleSections(isAdmin));
 							{/if}
 						</a>
 					{/each}
+					{#if section.title === "Settings"}
+						<LogoutForm>
+							<button
+								type="submit"
+								class="flex h-full min-h-[72px] w-full flex-col items-center justify-center gap-1.5 rounded-xl border border-[var(--surface-border)] bg-[var(--surface-bg)] p-3 transition-colors active:bg-[var(--surface-hover)]"
+							>
+								<LogOut
+									size={24}
+									strokeWidth={1.8}
+									class="text-[var(--text-secondary)]"
+								/>
+								<span
+									class="text-center font-[var(--font-body)] text-xs leading-tight text-[var(--text-primary)]"
+								>
+									Log out
+								</span>
+							</button>
+						</LogoutForm>
+					{/if}
 				</div>
 			</section>
 		{/each}

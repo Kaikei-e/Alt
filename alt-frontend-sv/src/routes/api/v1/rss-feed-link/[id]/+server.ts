@@ -1,7 +1,12 @@
 import type { RequestHandler } from "@sveltejs/kit";
 import { deleteFeedLink, verifyCsrfToken } from "#lib/api.js";
 
-export const DELETE: RequestHandler = async ({ request, params, cookies }) => {
+export const DELETE: RequestHandler = async ({
+	request,
+	params,
+	cookies,
+	locals,
+}) => {
 	const cookieHeader = request.headers.get("cookie") || "";
 	const id = params.id;
 
@@ -17,7 +22,7 @@ export const DELETE: RequestHandler = async ({ request, params, cookies }) => {
 	}
 
 	try {
-		await deleteFeedLink(cookieHeader, id);
+		await deleteFeedLink(cookieHeader, id, locals.backendToken);
 		return Response.json({ success: true });
 	} catch (error) {
 		const errorMessage = error instanceof Error ? error.message : String(error);

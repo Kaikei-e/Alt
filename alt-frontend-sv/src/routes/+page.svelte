@@ -33,12 +33,6 @@ const auth = getAuthStore();
             Open Today →
           </Button>
         </div>
-
-        <div class="pt-4 border-t">
-          <form action="/logout" method="POST">
-            <Button type="submit" variant="destructive">Logout</Button>
-          </form>
-        </div>
       </div>
     {:else}
       <div class="space-y-4">

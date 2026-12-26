@@ -131,16 +131,17 @@ export async function currentBrowserSubscription(): Promise<PushSubscriptionJSON
 export async function createBrowserSubscription(
 	vapidPublicKey: string,
 ): Promise<PushSubscriptionJSON> {
+	const applicationServerKey = decodeVapidPublicKey(vapidPublicKey);
 	const manager = await pushManager();
-	const existing = await manager.getSubscription();
-	if (existing) return existing.toJSON();
+	// The server holds none for this reader, so one found here is a previous reader's.
+	await (await manager.getSubscription())?.unsubscribe();
 
 	const subscription = await manager.subscribe({
 		// Required by Chrome and Edge, and honest besides: this worker always
 		// shows a notification, because Safari revokes permission for a push
 		// that does not.
 		userVisibleOnly: true,
-		applicationServerKey: decodeVapidPublicKey(vapidPublicKey),
+		applicationServerKey,
 	});
 	return subscription.toJSON();
 }
@@ -148,4 +149,20 @@ export async function createBrowserSubscription(
 export async function dropBrowserSubscription(): Promise<void> {
 	const existing = await (await pushManager()).getSubscription();
 	await existing?.unsubscribe();
+}
+
+// Either half stops delivery on its own, so neither waits for the other.
+export async function endSubscription(): Promise<void> {
+	if (!pushSupported()) return;
+	// Not `ready`, which never settles in a browser without a worker.
+	const registration = await navigator.serviceWorker.getRegistration();
+	const existing = await registration?.pushManager.getSubscription();
+	if (!existing) return;
+	const halves = await Promise.allSettled([
+		deleteSubscription(existing.endpoint),
+		existing.unsubscribe(),
+	]);
+	if (halves.every((half) => half.status === "rejected")) {
+		throw new Error("Notifications to this browser could not be ended");
+	}
 }

@@ -81,7 +81,7 @@
         "auth-hub/middleware.SecurityHeaders.func1",
         "github.com/labstack/echo/v5/middleware.RequestLoggerConfig.ToMiddleware.func1",
         "github.com/labstack/echo/v5/middleware.RecoverConfig.ToMiddleware.func1",
-        "auth-hub/middleware.(*RateLimiter).Middleware.func1"
+        "auth-hub/middleware.(*SessionLimiter).middleware.func1"
       ],
       "path": "/session"
     },
@@ -91,7 +91,7 @@
         "auth-hub/middleware.SecurityHeaders.func1",
         "github.com/labstack/echo/v5/middleware.RequestLoggerConfig.ToMiddleware.func1",
         "github.com/labstack/echo/v5/middleware.RecoverConfig.ToMiddleware.func1",
-        "auth-hub/middleware.(*RateLimiter).Middleware.func1"
+        "auth-hub/middleware.(*SessionLimiter).middleware.func1"
       ],
       "path": "/session/invalidate"
     },

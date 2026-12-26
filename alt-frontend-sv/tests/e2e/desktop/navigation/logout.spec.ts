@@ -2,8 +2,7 @@ import { expect, test } from "../../fixtures/pomFixtures";
 
 const FEEDS_RPC = "/api/v2/alt.feeds.v2.FeedService/GetAllFeeds";
 
-// The mock Kratos is on another port, which `form-action 'self'` refuses.
-// In production it shares the app's origin.
+// Only the mock Kratos is on another origin, which `form-action 'self'` refuses.
 test.use({ bypassCSP: true });
 
 test("a reader logs out from the sidebar", async ({ page, sidebar }) => {

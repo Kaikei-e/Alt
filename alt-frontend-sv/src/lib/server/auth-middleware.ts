@@ -29,6 +29,7 @@ const sessionCache = new Map<
 	string,
 	{ result: SessionResult; expiresAt: number }
 >();
+const runningChecks = new Map<string, Promise<SessionResult>>();
 
 // Extracts the session cookie's value from a raw `Cookie` header by parsing
 // individual cookie pairs, not by taking a positional substring — another
@@ -66,6 +67,7 @@ export async function invalidateSessionCache(
 	const cacheKey = getCacheKey(cookieHeader);
 	if (cacheKey) {
 		sessionCache.delete(cacheKey);
+		runningChecks.delete(cacheKey);
 	}
 
 	try {
@@ -108,44 +110,55 @@ export async function validateSession(
 	// Requests without an actual session cookie (e.g. only unrelated cookies)
 	// are never cached — there is nothing safe to key them on.
 	const cacheKey = getCacheKey(cookie);
+	if (!cacheKey) {
+		return checkSession(cookie);
+	}
+
 	const now = Date.now();
-
-	// Check cache
-	if (cacheKey) {
-		const cached = sessionCache.get(cacheKey);
-		if (cached && cached.expiresAt > now) {
-			return cached.result;
-		}
+	const cached = sessionCache.get(cacheKey);
+	if (cached && cached.expiresAt > now) {
+		return cached.result;
 	}
 
-	// Fetch session and backend token in parallel
-	const [sessionResponse, backendToken] = await Promise.all([
-		ory.toSession({ cookie }),
-		fetchBackendToken(cookie),
-	]);
+	const running = runningChecks.get(cacheKey);
+	if (running !== undefined) {
+		return running;
+	}
 
-	const result: SessionResult = {
-		session: sessionResponse.data,
-		user: sessionResponse.data.identity ?? null,
-		backendToken,
+	const check = checkSession(cookie);
+	runningChecks.set(cacheKey, check);
+	try {
+		const result = await check;
+
+		// Caching a tokenless or logged-out result would outlive its cause by the whole TTL.
+		if (result.backendToken && runningChecks.get(cacheKey) === check) {
+			sessionCache.set(cacheKey, {
+				result,
+				expiresAt: now + SESSION_CACHE_TTL_MS,
+			});
+
+			// Periodically prune expired entries (keep cache size bounded)
+			if (sessionCache.size > 100) {
+				pruneExpiredEntries();
+			}
+		}
+
+		return result;
+	} finally {
+		if (runningChecks.get(cacheKey) === check) {
+			runningChecks.delete(cacheKey);
+		}
+	}
+}
+
+// Kratos first: auth-hub charges unproven cookies to this server, which all readers share.
+async function checkSession(cookie: string): Promise<SessionResult> {
+	const { data: session } = await ory.toSession({ cookie });
+	return {
+		session,
+		user: session.identity ?? null,
+		backendToken: await fetchBackendToken(cookie),
 	};
-
-	// A result without a backend token is never cached: a momentary auth-hub
-	// failure would otherwise pin this session to a tokenless result for the
-	// whole TTL, 401-ing every /api/v2 call long after auth-hub recovered.
-	if (cacheKey && result.backendToken) {
-		sessionCache.set(cacheKey, {
-			result,
-			expiresAt: now + SESSION_CACHE_TTL_MS,
-		});
-
-		// Periodically prune expired entries (keep cache size bounded)
-		if (sessionCache.size > 100) {
-			pruneExpiredEntries();
-		}
-	}
-
-	return result;
 }
 
 async function fetchBackendToken(cookie: string): Promise<string | null> {
@@ -155,6 +168,9 @@ async function fetchBackendToken(cookie: string): Promise<string | null> {
 			signal: AbortSignal.timeout(AUTH_HUB_TIMEOUT_MS),
 		});
 		if (!response.ok) {
+			console.error(
+				`[auth-middleware] auth-hub token fetch returned ${response.status}`,
+			);
 			return null;
 		}
 		return response.headers.get("X-Alt-Backend-Token");
