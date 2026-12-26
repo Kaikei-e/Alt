@@ -142,6 +142,33 @@ export function createKratosServer(): http.Server {
 			return;
 		}
 
+		// Logout flow - hands out the one-time URL that ends the session
+		if (path === "/self-service/logout/browser") {
+			if (!hasSessionCookie(req.headers.cookie)) {
+				res.writeHead(401, { "Content-Type": "application/json" });
+				res.end(JSON.stringify({ error: { code: 401 } }));
+				return;
+			}
+			const token = "e2e-logout-token";
+			res.writeHead(200, { "Content-Type": "application/json" });
+			res.end(
+				JSON.stringify({
+					logout_token: token,
+					logout_url: `http://${req.headers.host}/self-service/logout?token=${token}`,
+				}),
+			);
+			return;
+		}
+
+		if (path === "/self-service/logout") {
+			res.writeHead(303, {
+				Location: `http://127.0.0.1:${configuredPreviewPort ?? "4174"}/`,
+				"Set-Cookie": `${KRATOS_SESSION_COOKIE_NAME}=; Path=/; HttpOnly; Max-Age=0`,
+			});
+			res.end();
+			return;
+		}
+
 		// Login POST - handle form submission
 		if (req.method === "POST" && path.startsWith("/self-service/login")) {
 			log("POST login - setting session cookie");
