@@ -247,7 +247,9 @@ Write 3-5 paragraphs in Japanese with specific facts, numbers, dates, and proper
 <|turn>model
 """)
 
-SHORT_ARTICLE_MAX_CHARS = 1000
+# Below this length most summaries in production were longer than their article.
+SHORT_ARTICLE_MAX_CHARS = 700
+_VERY_SHORT_ARTICLE_MAX_CHARS = 300
 
 SHORT_SUMMARY_PROMPT_TEMPLATE = PromptTemplate("""<|turn>user
 You are an expert multilingual journalist specializing in Japanese news summarization.
@@ -259,7 +261,7 @@ TASK:
 RULES AND CONSTRAINTS:
 - Style: 常体（〜だ／である）、見出しなし、箇条書き禁止、本文のみ
 - Length: at most {max_chars} characters. Shorter is fine if the article has few facts.
-- Write 1-2 short sentences.
+- Write {sentences} short sentences.
 - Use ONLY facts stated in the article. Do NOT add background, speculation, or extra details.
 - Do NOT write 「未提示」 to fill space.
 - 数字は半角。日付は「YYYY年M月D日」。固有名詞の初出は原文表記を併記してよい。
@@ -285,6 +287,7 @@ def format_summary_prompt(content: str, current_date: str) -> str:
             content=content,
             current_date=current_date,
             max_chars=source_len,
+            sentences="1-2" if source_len < _VERY_SHORT_ARTICLE_MAX_CHARS else "2-4",
         )
     return SUMMARY_PROMPT_TEMPLATE.format(
         content=content,
