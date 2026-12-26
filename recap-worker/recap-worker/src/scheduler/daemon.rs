@@ -7,6 +7,7 @@ use tracing::{error, info, warn};
 use uuid::Uuid;
 
 use crate::config::KnowledgeOwnerIds;
+use crate::error::RecapError;
 use crate::scheduler::{JobContext, Scheduler, cadence::DailyCadence};
 
 const JST_OFFSET_HOURS: i32 = 9;
@@ -163,66 +164,18 @@ impl BatchDaemon {
         }
     }
 
-    async fn wait_for_next_scheduled_slot(&self) -> std::ops::ControlFlow<()> {
-        let now = Utc::now();
-        let next = self.schedule.cadence.next_run_from(now);
-        let wait = duration_until(next, now);
-        let next_local = next.with_timezone(&JST_TZ);
-        info!(
-            next_run_utc = %next.to_rfc3339(),
-            next_run_jst = %next_local.to_rfc3339(),
-            wait_seconds = wait.as_secs(),
-            window_days = self.window_days,
-            "scheduled automatic {}-day recap batch", self.window_days
-        );
-        if sleep_or_shutdown(wait, &self.shutdown).await {
-            std::ops::ControlFlow::Continue(())
-        } else {
-            info!("shutdown requested during wait, stopping jst batch daemon");
-            std::ops::ControlFlow::Break(())
-        }
-    }
-
-    async fn run_scheduled_batch(&self) {
-        let job_id = Uuid::new_v4();
-        let job = apply_knowledge_owner(
-            JobContext::new_with_window(job_id, self.genres.clone(), self.window_days),
-            self.owner,
-        );
-        match self.scheduler.run_job(job).await {
-            Ok(()) => info!(
-                %job_id,
-                genres = self.genres.len(),
-                "automatic recap batch completed"
-            ),
-            Err(err) => error!(%job_id, error = %err, "automatic recap batch failed"),
-        }
-    }
-
-    async fn cleanup_old_jobs_after_batch(&self) {
-        if let Err(err) = self.scheduler.cleanup_old_jobs().await {
-            error!(error = %err, "failed to cleanup old jobs");
-        }
-    }
-
     async fn run(self) {
         if let Some(target) = self.run_boot_hygiene().await {
             self.resume_interrupted_job(target).await;
         }
 
-        loop {
-            if self.shutdown.is_cancelled() {
-                info!("shutdown requested, stopping jst batch daemon");
-                break;
-            }
-
-            if self.wait_for_next_scheduled_slot().await.is_break() {
-                break;
-            }
-
-            self.run_scheduled_batch().await;
-            self.cleanup_old_jobs_after_batch().await;
-        }
+        let target = RecapBatchTarget {
+            scheduler: self.scheduler,
+            genres: self.genres,
+            window_days: self.window_days,
+            owner: self.owner,
+        };
+        run_daily_batch_daemon(target, self.schedule, self.shutdown).await;
     }
 }
 
@@ -305,37 +258,6 @@ fn duration_until(next: chrono::DateTime<Utc>, now: chrono::DateTime<Utc>) -> Du
 
 pub use crate::pipeline::cards::CardsJobRunner;
 pub use crate::pipeline::themes::ThemesJobRunner;
-
-fn latest_scheduled_slot_for_time(
-    now: chrono::DateTime<Utc>,
-    slot_time: chrono::NaiveTime,
-) -> chrono::DateTime<Utc> {
-    let today_slot = now.date_naive().and_time(slot_time).and_utc();
-
-    if today_slot <= now {
-        today_slot
-    } else {
-        let yesterday = now.date_naive() - chrono::Duration::days(1);
-        yesterday.and_time(slot_time).and_utc()
-    }
-}
-
-/// Compute the latest scheduled slot <= now for a daily UTC cadence.
-/// If today's slot has already passed, it is today's slot.
-/// Otherwise, it is yesterday's slot.
-#[expect(
-    clippy::expect_used,
-    reason = "callers pass validated UTC hour (0..24) and minute (0..60)"
-)]
-pub fn latest_scheduled_slot(
-    now: chrono::DateTime<Utc>,
-    utc_hour: u32,
-    utc_minute: u32,
-) -> chrono::DateTime<Utc> {
-    let slot_time = chrono::NaiveTime::from_hms_opt(utc_hour, utc_minute, 0)
-        .expect("callers pass validated UTC hour (0..24) and minute (0..60)");
-    latest_scheduled_slot_for_time(now, slot_time)
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CatchupDecision {
@@ -512,15 +434,53 @@ impl ScheduledBatchTarget for ThemesBatchTarget {
     }
 }
 
+struct RecapBatchTarget {
+    scheduler: Scheduler,
+    genres: Vec<String>,
+    window_days: u32,
+    owner: Option<KnowledgeOwnerIds>,
+}
+
+#[async_trait::async_trait]
+impl ScheduledBatchTarget for RecapBatchTarget {
+    fn kind(&self) -> &'static str {
+        "recap"
+    }
+
+    async fn has_completed_since(&self, since: chrono::DateTime<Utc>) -> anyhow::Result<bool> {
+        self.scheduler
+            .has_recap_since(self.window_days, since)
+            .await
+    }
+
+    async fn run_once(&self) -> anyhow::Result<Option<Uuid>> {
+        let Some(permit) = self.scheduler.try_acquire_run_permit() else {
+            return Ok(None);
+        };
+        let job_id = Uuid::new_v4();
+        let job = apply_knowledge_owner(
+            JobContext::new_with_window(job_id, self.genres.clone(), self.window_days),
+            self.owner,
+        );
+        let outcome = self.scheduler.run_job_locked(job, permit).await;
+        if let Err(err) = self.scheduler.cleanup_old_jobs().await {
+            error!(error = %err, "failed to cleanup old jobs");
+        }
+        outcome.map(|()| Some(job_id))
+    }
+
+    fn is_fatal_error(&self, err: &anyhow::Error) -> bool {
+        crate::clients::subworker::is_subworker_auth_error(err)
+            || matches!(
+                err.downcast_ref::<RecapError>(),
+                Some(RecapError::NoArticles { .. })
+            )
+    }
+}
+
 enum RetryStep {
     ContinueWithAttempt(u32),
     Break,
-}
-
-fn current_in_flight_id(in_flight: &std::sync::Mutex<Option<Uuid>>) -> Option<Uuid> {
-    *in_flight
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// Returns `true` if `duration` elapsed, or `false` if `shutdown` was cancelled.
@@ -579,7 +539,7 @@ async fn handle_target_failure(
             attempt,
             max_attempts,
             error = %format!("{err:#}"),
-            "subworker authentication error is fatal; aborting batch retry"
+            "batch failure cannot be fixed by a retry; aborting batch retry"
         );
         return RetryStep::Break;
     }
@@ -587,39 +547,14 @@ async fn handle_target_failure(
     wait_for_retry_slot(kind, attempt, max_attempts, retry_delay_minutes, shutdown).await
 }
 
-fn should_skip_retry_for_in_flight(
-    kind: &'static str,
-    attempt: u32,
-    in_flight: &std::sync::Mutex<Option<Uuid>>,
-) -> bool {
-    if attempt <= 1 {
-        return false;
-    }
-    if let Some(running_id) = current_in_flight_id(in_flight) {
-        warn!(
-            kind,
-            attempt,
-            running_id = %running_id,
-            "retry skipped: another run is in flight"
-        );
-        return true;
-    }
-    false
-}
-
 async fn run_single_retry_attempt(
     target: &dyn ScheduledBatchTarget,
-    in_flight: &std::sync::Mutex<Option<Uuid>>,
     attempt: u32,
     max_attempts: u32,
     retry_delay_minutes: u64,
     shutdown: &CancellationToken,
 ) -> RetryStep {
     let kind = target.kind();
-    if should_skip_retry_for_in_flight(kind, attempt, in_flight) {
-        return RetryStep::Break;
-    }
-
     match target.run_once().await {
         Ok(Some(run_id)) => {
             info!(kind, %run_id, attempt, "automatic batch completed");
@@ -645,7 +580,6 @@ async fn run_single_retry_attempt(
 
 async fn run_target_with_retry(
     target: &dyn ScheduledBatchTarget,
-    in_flight: &std::sync::Mutex<Option<Uuid>>,
     retry_delay_minutes: u64,
     max_attempts: u32,
     shutdown: &CancellationToken,
@@ -656,15 +590,8 @@ async fn run_target_with_retry(
             break;
         }
 
-        match run_single_retry_attempt(
-            target,
-            in_flight,
-            attempt,
-            max_attempts,
-            retry_delay_minutes,
-            shutdown,
-        )
-        .await
+        match run_single_retry_attempt(target, attempt, max_attempts, retry_delay_minutes, shutdown)
+            .await
         {
             RetryStep::ContinueWithAttempt(next_attempt) => attempt = next_attempt,
             RetryStep::Break => break,
@@ -681,7 +608,6 @@ struct DailyBatchSchedule {
 
 async fn run_catchup_after_grace<T: ScheduledBatchTarget>(
     target: &T,
-    in_flight: &std::sync::Mutex<Option<Uuid>>,
     schedule: &DailyBatchSchedule,
     slot: chrono::DateTime<Utc>,
     shutdown: &CancellationToken,
@@ -696,7 +622,6 @@ async fn run_catchup_after_grace<T: ScheduledBatchTarget>(
                 CatchupDecision::Run { .. } => {
                     run_target_with_retry(
                         target,
-                        in_flight,
                         schedule.retry_delay_minutes,
                         schedule.max_attempts,
                         shutdown,
@@ -717,7 +642,6 @@ async fn run_catchup_after_grace<T: ScheduledBatchTarget>(
 
 async fn execute_catchup_after_grace<T: ScheduledBatchTarget>(
     target: &T,
-    in_flight: &std::sync::Mutex<Option<Uuid>>,
     schedule: &DailyBatchSchedule,
     slot: chrono::DateTime<Utc>,
     shutdown: &CancellationToken,
@@ -734,19 +658,18 @@ async fn execute_catchup_after_grace<T: ScheduledBatchTarget>(
         info!(kind, "shutdown requested during catch-up grace delay");
         return std::ops::ControlFlow::Break(());
     }
-    run_catchup_after_grace(target, in_flight, schedule, slot, shutdown).await;
+    run_catchup_after_grace(target, schedule, slot, shutdown).await;
     std::ops::ControlFlow::Continue(())
 }
 
 async fn run_startup_catchup<T: ScheduledBatchTarget>(
     target: &T,
-    in_flight: &std::sync::Mutex<Option<Uuid>>,
     schedule: &DailyBatchSchedule,
     now: chrono::DateTime<Utc>,
     shutdown: &CancellationToken,
 ) -> std::ops::ControlFlow<()> {
     let kind = target.kind();
-    let slot = latest_scheduled_slot_for_time(now, schedule.cadence.target());
+    let slot = schedule.cadence.latest_run_until(now);
     match target.has_completed_since(slot).await {
         Err(err) => {
             error!(kind, error = %err, reason = "ledger_query_failed", "batch_catchup_skipped");
@@ -754,7 +677,7 @@ async fn run_startup_catchup<T: ScheduledBatchTarget>(
         }
         Ok(has_completed) => match should_catchup(schedule.catchup_enabled, slot, has_completed) {
             CatchupDecision::Run { slot } => {
-                execute_catchup_after_grace(target, in_flight, schedule, slot, shutdown).await
+                execute_catchup_after_grace(target, schedule, slot, shutdown).await
             }
             CatchupDecision::Skip { reason } => {
                 info!(kind, reason, "batch_catchup_skipped");
@@ -789,14 +712,13 @@ async fn wait_for_next_daily_run(
 
 async fn run_daily_batch_daemon<T: ScheduledBatchTarget>(
     target: T,
-    in_flight: std::sync::Arc<std::sync::Mutex<Option<Uuid>>>,
     schedule: DailyBatchSchedule,
     shutdown: CancellationToken,
 ) {
     let kind = target.kind();
     let now = Utc::now();
     if schedule.catchup_enabled {
-        if run_startup_catchup(&target, &in_flight, &schedule, now, &shutdown)
+        if run_startup_catchup(&target, &schedule, now, &shutdown)
             .await
             .is_break()
         {
@@ -825,7 +747,6 @@ async fn run_daily_batch_daemon<T: ScheduledBatchTarget>(
 
         run_target_with_retry(
             &target,
-            &in_flight,
             schedule.retry_delay_minutes,
             schedule.max_attempts,
             &shutdown,
@@ -974,25 +895,17 @@ impl CardsBatchDaemon {
             in_flight,
             window_days,
         };
-        run_target_with_retry(
-            &target,
-            in_flight,
-            retry_delay_minutes,
-            max_attempts,
-            shutdown,
-        )
-        .await;
+        run_target_with_retry(&target, retry_delay_minutes, max_attempts, shutdown).await;
     }
 
     async fn run(self) {
-        let in_flight = std::sync::Arc::clone(&self.in_flight);
         let target = CardsBatchTarget {
             runner: self.runner,
-            in_flight: std::sync::Arc::clone(&in_flight),
+            in_flight: self.in_flight,
             ledger: self.ledger,
             window_days: self.window_days,
         };
-        run_daily_batch_daemon(target, in_flight, self.schedule, self.shutdown).await;
+        run_daily_batch_daemon(target, self.schedule, self.shutdown).await;
     }
 }
 
@@ -1013,7 +926,7 @@ pub fn spawn_themes_batch_daemon(
         .unwrap_or_else(|e| panic!("themes batch cadence: {e}"));
     let target = ThemesBatchTarget {
         runner,
-        in_flight: std::sync::Arc::clone(&in_flight),
+        in_flight,
         ledger,
         owner_user_id,
     };
@@ -1023,9 +936,7 @@ pub fn spawn_themes_batch_daemon(
         max_attempts,
         catchup_enabled,
     };
-    tokio::spawn(run_daily_batch_daemon(
-        target, in_flight, schedule, shutdown,
-    ))
+    tokio::spawn(run_daily_batch_daemon(target, schedule, shutdown))
 }
 
 struct ThemesBatchDaemon;
@@ -1090,14 +1001,7 @@ impl ThemesBatchDaemon {
             }
         }
         let target = RefThemesTarget { runner, in_flight };
-        run_target_with_retry(
-            &target,
-            in_flight,
-            retry_delay_minutes,
-            max_attempts,
-            shutdown,
-        )
-        .await;
+        run_target_with_retry(&target, retry_delay_minutes, max_attempts, shutdown).await;
     }
 }
 
@@ -1389,12 +1293,16 @@ mod tests {
         assert_eq!(next, expected);
     }
 
+    fn utc_cadence(hour: u32, minute: u32) -> DailyCadence {
+        DailyCadence::new(UTC_TZ, hour, minute).expect("valid cadence")
+    }
+
     #[test]
     fn test_latest_scheduled_slot_after_today_slot() {
         let now = chrono::DateTime::parse_from_rfc3339("2026-10-01T15:30:00Z")
             .unwrap()
             .with_timezone(&Utc);
-        let slot = latest_scheduled_slot(now, 14, 0);
+        let slot = utc_cadence(14, 0).latest_run_until(now);
         let expected = chrono::DateTime::parse_from_rfc3339("2026-10-01T14:00:00Z")
             .unwrap()
             .with_timezone(&Utc);
@@ -1406,7 +1314,7 @@ mod tests {
         let now = chrono::DateTime::parse_from_rfc3339("2026-10-01T12:00:00Z")
             .unwrap()
             .with_timezone(&Utc);
-        let slot = latest_scheduled_slot(now, 14, 0);
+        let slot = utc_cadence(14, 0).latest_run_until(now);
         let expected = chrono::DateTime::parse_from_rfc3339("2026-09-30T14:00:00Z")
             .unwrap()
             .with_timezone(&Utc);
@@ -1418,7 +1326,7 @@ mod tests {
         let now = chrono::DateTime::parse_from_rfc3339("2026-10-01T00:15:00Z")
             .unwrap()
             .with_timezone(&Utc);
-        let slot = latest_scheduled_slot(now, 23, 30);
+        let slot = utc_cadence(23, 30).latest_run_until(now);
         let expected = chrono::DateTime::parse_from_rfc3339("2026-09-30T23:30:00Z")
             .unwrap()
             .with_timezone(&Utc);
@@ -1497,7 +1405,7 @@ mod tests {
         let now = chrono::DateTime::parse_from_rfc3339("2026-10-01T14:00:00Z")
             .unwrap()
             .with_timezone(&Utc);
-        let slot = latest_scheduled_slot(now, 14, 0);
+        let slot = utc_cadence(14, 0).latest_run_until(now);
         assert_eq!(slot, now);
     }
 
@@ -2148,6 +2056,10 @@ mod tests {
         use chrono::Timelike;
 
         let dao = std::sync::Arc::new(crate::store::dao::mock::MockRecapDao::new());
+        dao.set_latest_completed_job(Some(recap_finished_at(
+            Uuid::new_v4(),
+            Utc::now() - chrono::Duration::hours(22),
+        )));
         let metrics = std::sync::Arc::new(
             crate::observability::metrics::Metrics::new(prometheus::Registry::new().into())
                 .expect("metrics"),
@@ -2352,7 +2264,7 @@ mod tests {
         )
         .expect("utf8");
         assert!(logs.contains("resumed job failed"));
-        assert!(logs.contains("shutdown requested, stopping jst batch daemon"));
+        assert!(logs.contains("batch_catchup_scheduled"));
     }
 
     #[tokio::test]

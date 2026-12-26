@@ -76,6 +76,10 @@ pub(crate) enum RecapError {
     /// completion state, not a failure.
     #[error("no evidence: no articles assigned to genre")]
     NoEvidence,
+
+    /// The whole window held no article, so there is nothing to recap.
+    #[error("no articles in the last {window_days} days")]
+    NoArticles { window_days: u32 },
 }
 
 impl RecapError {
@@ -100,7 +104,9 @@ impl RecapError {
                 retry_after_secs,
             },
             Self::Db(m) => Self::Db(format!("{msg}: {m}")),
-            e @ (Self::InsufficientDocuments { .. } | Self::NoEvidence) => e,
+            e @ (Self::InsufficientDocuments { .. }
+            | Self::NoEvidence
+            | Self::NoArticles { .. }) => e,
         }
     }
 

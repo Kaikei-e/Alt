@@ -257,6 +257,19 @@ impl Scheduler {
         Arc::clone(&self.morning_run_lock).try_acquire_owned().ok()
     }
 
+    /// Asks for the run the recap screen shows, so a manual or a resumed run counts too.
+    pub(crate) async fn has_recap_since(
+        &self,
+        window_days: u32,
+        since: chrono::DateTime<chrono::Utc>,
+    ) -> Result<bool> {
+        let shown = self
+            .recap_dao
+            .get_latest_completed_job(i32::try_from(window_days)?)
+            .await?;
+        Ok(shown.is_some_and(|recap| recap.window_end >= since))
+    }
+
     pub(crate) async fn run_job(&self, context: JobContext) -> Result<()> {
         // Non-blocking: a concurrent trigger must fail loudly and
         // immediately rather than queue up behind an in-flight pipeline run

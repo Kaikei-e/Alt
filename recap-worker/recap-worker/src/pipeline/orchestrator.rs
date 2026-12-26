@@ -10,6 +10,7 @@ use crate::{
     clients::mtls::{self, MtlsPaths},
     clients::{NewsCreatorClient, SubworkerClient, TagGeneratorClient},
     config::Config,
+    error::RecapError,
     observability::metrics::Metrics,
     queue::ClassificationJobQueue,
     scheduler::JobContext,
@@ -406,6 +407,14 @@ impl PipelineOrchestrator {
         resume_stage_idx: usize,
     ) -> Result<executor::StageInput<super::select::SelectedSummary>> {
         let fetched = executor.execute_fetch_stage(job, resume_stage_idx).await?;
+        if let executor::StageInput::Ready(corpus) = &fetched
+            && corpus.articles.is_empty()
+        {
+            return Err(RecapError::NoArticles {
+                window_days: job.window_days(),
+            }
+            .into());
+        }
         let preprocessed = executor
             .execute_preprocess_stage(job, resume_stage_idx, fetched)
             .await?;
