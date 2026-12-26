@@ -617,24 +617,17 @@ func TestFetchTagCloud_PresentButInvalidUserIDIsRejected(t *testing.T) {
 	}
 }
 
-func TestFetchTagCloud_UsesExecuteCountsOnly(t *testing.T) {
-	fake := &fakeFetchTagCloudPort{
-		items: []*domain.TagCloudItem{
-			{TagName: "golang", ArticleCount: 42},
-			{TagName: "rust", ArticleCount: 21},
-		},
-	}
-	h := NewHandler(nil, nil, nil, nil, nil, &fakeSystemUser{}, &fakeRecentArticles{}, slog.Default(),
-		WithRAGToolPorts(fake, nil))
+func TestFetchTagCloud_MissingUserIDIsRejected(t *testing.T) {
+	instance := &fakeFetchTagCloudPort{}
+	tagRead := &fakeTagReadPort{}
+	h := tagCloudHandler(instance, tagRead)
 
-	resp, err := h.FetchTagCloud(context.Background(), connect.NewRequest(&datahubv1.FetchTagCloudRequest{
+	_, err := h.FetchTagCloud(context.Background(), connect.NewRequest(&datahubv1.FetchTagCloudRequest{
 		Limit: 150,
 	}))
-	require.NoError(t, err)
-	assert.Equal(t, 150, fake.sawLimit)
-	require.Len(t, resp.Msg.GetTags(), 2)
-	assert.Equal(t, "golang", resp.Msg.GetTags()[0].GetTagName())
-	assert.Equal(t, int32(42), resp.Msg.GetTags()[0].GetArticleCount())
+	require.Error(t, err)
+	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+	assert.Zero(t, tagRead.calls+instance.instanceHit)
 }
 
 type fakeFetchArticlesByTagPort struct {

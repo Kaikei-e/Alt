@@ -591,10 +591,13 @@ func TestGetInoreaderSummariesByURLsContract(t *testing.T) {
 		Given("alt-data-hub has imported inoreader articles for the urls").
 		UponReceiving("a GetInoreaderSummariesByURLs request from alt-backend").
 		WithCompleteRequest(consumer.Request{
-			Method:  "POST",
-			Path:    matchers.String("/services.datahub.v1.DataHubService/GetInoreaderSummariesByURLs"),
-			Headers: jsonHeaders(),
-			Body:    map[string]interface{}{"urls": []string{"https://example.com/post"}},
+			Method: "POST",
+			Path:   matchers.String("/services.datahub.v1.DataHubService/GetInoreaderSummariesByURLs"),
+			Headers: matchers.MapMatcher{
+				"Content-Type":  matchers.String("application/json"),
+				"X-Alt-User-Id": matchers.String(testUserID),
+			},
+			Body: map[string]interface{}{"urls": []string{"https://example.com/post"}},
 		}).
 		WithCompleteResponse(consumer.Response{
 			Status:  200,
@@ -613,7 +616,7 @@ func TestGetInoreaderSummariesByURLsContract(t *testing.T) {
 		}).
 		ExecuteTest(t, func(config consumer.MockServerConfig) error {
 			gw := datahub_gateway.NewFeedGateway(newDataHubServiceClient(config))
-			summaries, err := gw.FetchInoreaderSummariesByURLs(context.Background(), []string{"https://example.com/post"})
+			summaries, err := gw.FetchInoreaderSummariesByURLs(authedContext(testUserID), []string{"https://example.com/post"})
 			if err != nil {
 				return fmt.Errorf("FetchInoreaderSummariesByURLs failed: %w", err)
 			}

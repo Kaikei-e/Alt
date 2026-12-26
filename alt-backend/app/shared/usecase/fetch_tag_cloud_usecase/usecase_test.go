@@ -1178,3 +1178,32 @@ func TestFetchTagCloudUsecase_RejectsMissingUser(t *testing.T) {
 		t.Fatalf("expected 0 port calls without user context, got %d", port.callCount.Load())
 	}
 }
+
+func TestFetchTagCloudUsecase_SetCacheEvictsEntriesOlderThanMaxStale(t *testing.T) {
+	logger.InitLogger()
+	usecase := NewFetchTagCloudUsecase(&mockFetchTagCloudPort{}, 5*time.Minute)
+	usecase.maxStale = 1 * time.Hour
+
+	t0 := time.Date(2026, 12, 26, 0, 0, 0, 0, time.UTC)
+	usecase.now = func() time.Time { return t0 }
+	keyExpired := cacheKey{userID: tagCloudTestUserA, limit: 300}
+	usecase.setCache(keyExpired, []*domain.TagCloudItem{{TagName: "old", ArticleCount: 1}}, nil)
+
+	usecase.now = func() time.Time { return t0.Add(30 * time.Minute) }
+	keyFresh := cacheKey{userID: tagCloudTestUserB, limit: 300}
+	usecase.setCache(keyFresh, []*domain.TagCloudItem{{TagName: "fresh", ArticleCount: 1}}, nil)
+
+	usecase.now = func() time.Time { return t0.Add(61 * time.Minute) }
+	keyNew := cacheKey{userID: uuid.New(), limit: 300}
+	usecase.setCache(keyNew, []*domain.TagCloudItem{{TagName: "new", ArticleCount: 1}}, nil)
+
+	if _, exists := usecase.cache[keyExpired]; exists {
+		t.Fatal("expected entry older than maxStale to be evicted on setCache")
+	}
+	if _, exists := usecase.cache[keyFresh]; !exists {
+		t.Fatal("expected entry within maxStale to remain in cache")
+	}
+	if _, exists := usecase.cache[keyNew]; !exists {
+		t.Fatal("expected newly stored entry to remain in cache")
+	}
+}

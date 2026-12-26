@@ -106,6 +106,7 @@ type fakeFeedPort struct {
 	err         error
 	gotScope    datahub_capability_port.FeedScope
 	gotUser     uuid.UUID
+	gotCtxUser  *domain.UserContext
 	gotCursor   *time.Time
 	gotLimit    int
 	gotExcludes []uuid.UUID
@@ -162,7 +163,10 @@ func (f *fakeFeedPort) BatchGetTitlesByIDs(context.Context, []uuid.UUID) (map[uu
 	return f.titles, f.err
 }
 
-func (f *fakeFeedPort) GetInoreaderSummariesByURLs(context.Context, []string) ([]*domain.InoreaderSummary, error) {
+func (f *fakeFeedPort) GetInoreaderSummariesByURLs(ctx context.Context, _ []string) ([]*domain.InoreaderSummary, error) {
+	if u, err := domain.GetUserFromContext(ctx); err == nil {
+		f.gotCtxUser = u
+	}
 	return nil, f.err
 }
 func (f *fakeFeedPort) GetFeedInflowByUser(context.Context, uuid.UUID, time.Time, time.Time) ([]domain.FeedInflow, error) {
@@ -587,6 +591,34 @@ func TestListFeedsCursor_UserBFeedListingNeverCarriesUserAArticleID(t *testing.T
 	assert.Nil(t, respB.Msg.GetFeeds()[0].ArticleId, "user B's feed listing must never carry user A's article_id")
 	assert.NotEqual(t, articleA, respB.Msg.GetFeeds()[0].GetArticleId())
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestGetInoreaderSummariesByURLs_RequiresAndPropagatesUserIDHeader(t *testing.T) {
+	for _, bad := range []string{"", "not-a-uuid", uuid.Nil.String()} {
+		h, fakes := newFeedHandler(feedFakes{})
+		req := connect.NewRequest(&datahubv1.GetInoreaderSummariesByURLsRequest{
+			Urls: []string{"https://example.com/post"},
+		})
+		if bad != "" {
+			req.Header().Set("X-Alt-User-Id", bad)
+		}
+		_, err := h.GetInoreaderSummariesByURLs(context.Background(), req)
+		require.Error(t, err, "header %q", bad)
+		assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+		assert.Nil(t, fakes.feed.gotCtxUser)
+	}
+
+	userID := uuid.MustParse("11111111-1111-4111-8111-111111111111")
+	h, fakes := newFeedHandler(feedFakes{})
+	req := connect.NewRequest(&datahubv1.GetInoreaderSummariesByURLsRequest{
+		Urls: []string{"https://example.com/post"},
+	})
+	req.Header().Set("X-Alt-User-Id", userID.String())
+
+	_, err := h.GetInoreaderSummariesByURLs(context.Background(), req)
+	require.NoError(t, err)
+	require.NotNil(t, fakes.feed.gotCtxUser)
+	assert.Equal(t, userID, fakes.feed.gotCtxUser.UserID)
 }
 
 func strPtr(s string) *string { return &s }

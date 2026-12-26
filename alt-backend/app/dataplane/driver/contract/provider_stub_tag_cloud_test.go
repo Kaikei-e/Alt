@@ -12,24 +12,17 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// cmd/datahub wires the unscoped tag cloud for callers that send no user id,
-// which is what the rag-orchestrator deployed before per-user scoping sends.
-// The stub has to answer them the same way or its deployed pact verifies red
-// against a provider that serves it.
-func TestProviderStub_FetchTagCloudAnswersCallersWithoutUserID(t *testing.T) {
+func TestProviderStub_FetchTagCloudRejectsCallersWithoutUserID(t *testing.T) {
 	url := fmt.Sprintf("http://127.0.0.1:%d/services.datahub.v1.DataHubService/FetchTagCloud", startStubServer(t))
 
 	resp, err := http.Post(url, "application/json", strings.NewReader(`{"limit":300}`))
 	require.NoError(t, err)
 	defer func() { _ = resp.Body.Close() }()
-	require.Equal(t, http.StatusOK, resp.StatusCode)
+	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
 
 	var body struct {
-		Tags []struct {
-			TagName      string `json:"tagName"`
-			ArticleCount int    `json:"articleCount"`
-		} `json:"tags"`
+		Code string `json:"code"`
 	}
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
-	require.NotEmpty(t, body.Tags)
+	require.Equal(t, "invalid_argument", body.Code)
 }

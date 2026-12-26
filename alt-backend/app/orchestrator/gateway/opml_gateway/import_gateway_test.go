@@ -163,6 +163,17 @@ func TestMergeImportResults(t *testing.T) {
 	assert.Equal(t, []string{"bad"}, merged.FailedURLs)
 }
 
+func TestImportGateway_RequiresUserContextForAcceptedURLs(t *testing.T) {
+	logger.InitLogger()
+	t.Setenv("FEED_ALLOWED_HOSTS", "example.com")
+	store := &bulkStoreStub{}
+	gateway := NewImportGateway(store)
+
+	_, err := gateway.RegisterFeedLinkBulk(context.Background(), []string{"https://example.com/feed.xml"})
+	require.Error(t, err)
+	assert.Empty(t, store.gotURLs)
+}
+
 func TestFillMissingExportTitles(t *testing.T) {
 	links := []*domain.FeedLinkForExport{
 		{URL: "https://example.com/rss", Title: ""},
