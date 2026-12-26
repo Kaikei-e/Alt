@@ -10,15 +10,17 @@ import { render } from "vitest-browser-svelte";
 
 const CONVERSATION_ID = "conv-77";
 
-const { pageState } = vi.hoisted(() => ({
-	pageState: {
+let openConversation = $state(CONVERSATION_ID);
+
+vi.mock("$app/state", () => ({
+	page: {
 		data: {},
 		url: new URL("http://localhost/augur/conv-77"),
-		params: { conversationId: "conv-77" },
+		get params() {
+			return { conversationId: openConversation };
+		},
 	},
 }));
-
-vi.mock("$app/state", () => ({ page: pageState }));
 vi.mock("$app/navigation", () => ({ goto: vi.fn() }));
 
 type StreamCall = {
@@ -73,8 +75,9 @@ async function settle() {
 describe("Augur conversation page", () => {
 	beforeEach(() => {
 		streamCalls.length = 0;
-		getAugurConversation.mockResolvedValue({
-			id: CONVERSATION_ID,
+		openConversation = CONVERSATION_ID;
+		getAugurConversation.mockImplementation(async (_transport, id) => ({
+			id,
 			title: "Tell me about quantum chips",
 			createdAt: null,
 			messages: [
@@ -93,7 +96,7 @@ describe("Augur conversation page", () => {
 					relatedCitations: [],
 				},
 			],
-		});
+		}));
 	});
 
 	afterEach(() => {
@@ -157,5 +160,20 @@ describe("Augur conversation page", () => {
 
 		expect(calls()).toHaveLength(1);
 		expect(calls()[0]?.options.conversationId).toBe(CONVERSATION_ID);
+	});
+
+	it("keeps an unsent follow-up with its conversation", async () => {
+		await render(Page);
+		const input = page.getByPlaceholder("What would you like to know?");
+		await input.fill("And the error rates?");
+		await settle();
+
+		openConversation = "conv-78";
+		await settle();
+		await expect.element(input).toHaveValue("");
+
+		openConversation = CONVERSATION_ID;
+		await settle();
+		await expect.element(input).toHaveValue("And the error rates?");
 	});
 });

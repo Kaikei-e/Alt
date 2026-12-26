@@ -784,6 +784,68 @@ describe("/today page", () => {
 		await expect.element(section.getByRole("textbox")).toHaveValue("");
 	});
 
+	const TWO_QUESTIONS = [
+		revisitFixture({
+			stance: AnnotationStance.QUESTION,
+			reason: RevisitReason.OPEN_QUESTION,
+			articleTitle: "Arena allocators",
+		}),
+		revisitFixture({
+			annotationId: "01938e82-7c00-7a7b-9b20-000000000002",
+			stance: AnnotationStance.QUESTION,
+			reason: RevisitReason.OPEN_QUESTION,
+			articleTitle: "Chip supply",
+		}),
+	];
+	const resolveButton = (title: string) =>
+		page.getByRole("button", { name: `Resolve "${title}"` });
+	const resolutionNote = () =>
+		page.getByRole("textbox", { name: "Resolution note" });
+
+	it("keeps an unsent resolve note with its question", async () => {
+		mockRevisit(TWO_QUESTIONS);
+		await render(Page);
+		await settle();
+		await resolveButton("Arena allocators").click();
+		await resolutionNote().fill("The second report settles it.");
+
+		await resolveButton("Chip supply").click();
+		await expect.element(resolutionNote()).toHaveValue("");
+
+		await resolveButton("Arena allocators").click();
+		await expect
+			.element(resolutionNote())
+			.toHaveValue("The second report settles it.");
+	});
+
+	it("leaves the note being written alone when the question before it is resolved late", async () => {
+		mockRevisit(TWO_QUESTIONS);
+		let resolved: () => void = () => {};
+		vi.mocked(resolveTakeawayQuestion).mockReturnValueOnce(
+			new Promise((resolve) => {
+				resolved = () => resolve(undefined as never);
+			}),
+		);
+		await render(Page);
+		await settle();
+		await resolveButton("Arena allocators").click();
+		await resolutionNote().fill("The second report settles it.");
+		await page.getByRole("button", { name: "Save" }).click();
+		await resolveButton("Chip supply").click();
+		await resolutionNote().fill("Still open in the north.");
+
+		resolved();
+		await settle();
+
+		await expect
+			.element(resolveButton("Arena allocators"))
+			.not.toBeInTheDocument();
+		await expect
+			.element(resolutionNote())
+			.toHaveValue("Still open in the north.");
+		await expect.element(resolutionNote()).toHaveFocus();
+	});
+
 	it("renders the stance label in the shared takeaway style, not the source kicker", async () => {
 		mockRevisit([revisitFixture()]);
 		await render(Page);

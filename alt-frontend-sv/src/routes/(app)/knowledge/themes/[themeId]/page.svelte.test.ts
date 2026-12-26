@@ -102,6 +102,7 @@ import {
 	listThemeCurations,
 	recordThemeOpened,
 	removeThemeCuration,
+	type ThemeCurationItem,
 	ThemeCurationKind,
 } from "#lib/connect/reading.js";
 import ArticleReaderOverlay from "#lib/reader/ArticleReaderOverlay.svelte";
@@ -567,5 +568,151 @@ describe("/knowledge/themes/[themeId] page", () => {
 		await openBoth();
 		await expect.element(composer).toHaveValue("");
 		await expect.element(resolve).toHaveValue("");
+	});
+
+	const OTHER_THEME = "01938e82-7c00-7a7b-9b10-100000000002";
+	const OTHER_DATA: ThemePageData = {
+		...VERSION_2_DATA,
+		themeId: OTHER_THEME,
+		title: "Build Caches",
+		openQuestions: [
+			{ text: "Who evicts a shared cache?", sourceArticleIds: [SRC_1] },
+		],
+	};
+	const composer = () =>
+		page.getByPlaceholder("Add an open question to explore…");
+	const resolveNote = () => page.getByPlaceholder("Optional resolution note…");
+	const openResolve = () =>
+		page
+			.getByTestId("theme-section-open-questions")
+			.getByRole("button", { name: "Resolve" })
+			.click();
+	const goToTheme = async (themeId: string) => {
+		currentParams = { themeId };
+		await settle();
+	};
+
+	it("keeps unsent texts with their theme when the reader moves to another one and back", async () => {
+		vi.mocked(getTheme).mockImplementation(async (_transport, id) =>
+			id === THEME_ID ? VERSION_2_DATA : OTHER_DATA,
+		);
+		await render(Page);
+		await settle();
+		await page.getByTestId("theme-add-curation-toggle").click();
+		await composer().fill("Does caching help?");
+		await openResolve();
+		await resolveNote().fill("Settled by the second report.");
+
+		await goToTheme(OTHER_THEME);
+		await page.getByTestId("theme-add-curation-toggle").click();
+		await openResolve();
+		await expect.element(composer()).toHaveValue("");
+		await expect.element(resolveNote()).toHaveValue("");
+		await composer().fill("Is eviction fair?");
+
+		await goToTheme(THEME_ID);
+		await page.getByTestId("theme-add-curation-toggle").click();
+		await openResolve();
+		await expect.element(composer()).toHaveValue("Does caching help?");
+		await expect
+			.element(resolveNote())
+			.toHaveValue("Settled by the second report.");
+	});
+
+	it("keeps an unsent text when the reader opens an older version of the same theme", async () => {
+		vi.mocked(getTheme).mockResolvedValue(VERSION_2_DATA);
+		await render(Page);
+		await settle();
+		await page.getByTestId("theme-add-curation-toggle").click();
+		await composer().fill("Does caching help?");
+
+		currentPageURL = new URL(
+			`http://localhost/knowledge/themes/${THEME_ID}?version=1`,
+		);
+		await settle();
+		await page.getByTestId("theme-add-curation-toggle").click();
+
+		await expect.element(composer()).toHaveValue("Does caching help?");
+	});
+
+	it("leaves the text of the theme on the screen alone when the one before it is saved late", async () => {
+		vi.mocked(getTheme).mockImplementation(async (_transport, id) =>
+			id === THEME_ID ? VERSION_2_DATA : OTHER_DATA,
+		);
+		let saved: (item: ThemeCurationItem) => void = () => {};
+		vi.mocked(curateThemeItem).mockReturnValueOnce(
+			new Promise((resolve) => {
+				saved = resolve;
+			}),
+		);
+		await render(Page);
+		await settle();
+		await page.getByTestId("theme-add-curation-toggle").click();
+		await composer().fill("Does caching help?");
+		await page.getByRole("button", { name: "Save", exact: true }).click();
+
+		await goToTheme(OTHER_THEME);
+		await page.getByTestId("theme-add-curation-toggle").click();
+		await composer().fill("Is eviction fair?");
+		saved({
+			curationId: "01938e82-7c00-7a7b-9b10-300000000001",
+			themeId: THEME_ID,
+			kind: ThemeCurationKind.ADD_QUESTION,
+			targetHash: "",
+			targetText: "Does caching help?",
+			userNote: "",
+			augurConversationId: "",
+			createdAt: new Date("2026-11-20T00:00:00Z"),
+		});
+		await settle();
+
+		await expect.element(composer()).toHaveValue("Is eviction fair?");
+		await expect
+			.element(page.getByText("Does caching help?"))
+			.not.toBeInTheDocument();
+
+		await goToTheme(THEME_ID);
+		await page.getByTestId("theme-add-curation-toggle").click();
+		await expect.element(composer()).toHaveValue("");
+	});
+
+	it("leaves the resolve note on the screen alone when the one before it is saved late", async () => {
+		vi.mocked(getTheme).mockImplementation(async (_transport, id) =>
+			id === THEME_ID ? VERSION_2_DATA : OTHER_DATA,
+		);
+		let saved: (item: ThemeCurationItem) => void = () => {};
+		vi.mocked(curateThemeItem).mockReturnValueOnce(
+			new Promise((resolve) => {
+				saved = resolve;
+			}),
+		);
+		await render(Page);
+		await settle();
+		await openResolve();
+		await resolveNote().fill("Settled by the second report.");
+		await page.getByRole("button", { name: "Mark resolved" }).click();
+
+		await goToTheme(OTHER_THEME);
+		await openResolve();
+		await resolveNote().fill("The oldest entry goes first.");
+		saved({
+			curationId: "01938e82-7c00-7a7b-9b10-300000000002",
+			themeId: THEME_ID,
+			kind: ThemeCurationKind.RESOLVE_QUESTION,
+			targetHash: "",
+			targetText: "How do remote caches handle stale object files?",
+			userNote: "Settled by the second report.",
+			augurConversationId: "",
+			createdAt: new Date("2026-11-20T00:00:00Z"),
+		});
+		await settle();
+
+		await expect
+			.element(resolveNote())
+			.toHaveValue("The oldest entry goes first.");
+
+		await goToTheme(THEME_ID);
+		await openResolve();
+		await expect.element(resolveNote()).toHaveValue("");
 	});
 });

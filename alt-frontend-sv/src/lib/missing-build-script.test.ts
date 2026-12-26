@@ -6,10 +6,16 @@ import {
 
 const KEY = "alt:chunk-reload-attempts";
 
-async function run(options: { started: boolean; attempts?: string }) {
+/** One page load that finds `missing` of its scripts gone. */
+async function load(options: {
+	started?: boolean;
+	attempts?: string;
+	missing?: number;
+}) {
 	const store = new Map<string, string>();
 	if (options.attempts) store.set(KEY, options.attempts);
 	const reload = vi.fn();
+	const bodyClasses = new Set(options.started ? ["hydrated"] : []);
 	const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
 	const script = new AsyncFunction(
 		"document",
@@ -17,21 +23,32 @@ async function run(options: { started: boolean; attempts?: string }) {
 		"location",
 		await missingBuildScriptResponse().text(),
 	);
-	const outcome = await Promise.race([
-		script(
-			{ body: { classList: { contains: () => options.started } } },
-			{
-				getItem: (key: string) => store.get(key) ?? null,
-				setItem: (key: string, value: string) => store.set(key, value),
-			},
-			{ reload },
-		).then(
-			() => "loaded",
-			(error: Error) => error.message,
+	const outcomes = await Promise.all(
+		Array.from({ length: options.missing ?? 1 }, () =>
+			Promise.race([
+				script(
+					{
+						body: {
+							classList: {
+								contains: (name: string) => bodyClasses.has(name),
+								add: (name: string) => bodyClasses.add(name),
+							},
+						},
+					},
+					{
+						getItem: (key: string) => store.get(key) ?? null,
+						setItem: (key: string, value: string) => store.set(key, value),
+					},
+					{ reload },
+				).then(
+					() => "loaded",
+					(error: Error) => error.message,
+				),
+				new Promise((resolve) => setTimeout(resolve, 20, "waiting")),
+			]),
 		),
-		new Promise((resolve) => setTimeout(resolve, 20, "waiting")),
-	]);
-	return { outcome, reload, attempts: store.get(KEY) };
+	);
+	return { outcomes, reload, attempts: store.get(KEY) };
 }
 
 describe("isBuildScript", () => {
@@ -57,25 +74,46 @@ describe("missingBuildScriptResponse", () => {
 	});
 
 	it("fails the import while the app runs, so the router can open the tapped screen", async () => {
-		const { outcome, reload, attempts } = await run({ started: true });
+		const { outcomes, reload, attempts } = await load({ started: true });
 
-		expect(outcome).toMatch(/Failed to load module script/);
+		expect(outcomes).toEqual([
+			expect.stringMatching(/Failed to load module script/),
+		]);
 		expect(reload).not.toHaveBeenCalled();
 		expect(attempts).toBeUndefined();
 	});
 
 	it("starts the page over while the app has not started, and lets nothing run after that", async () => {
-		const { outcome, reload, attempts } = await run({ started: false });
+		const { outcomes, reload, attempts } = await load({});
 
 		expect(reload).toHaveBeenCalledTimes(1);
 		expect(attempts).toBe("1");
-		expect(outcome).toBe("waiting");
+		expect(outcomes).toEqual(["waiting"]);
 	});
 
+	it.each([
+		["the first", undefined, "1"],
+		["the last", "2", "3"],
+	])(
+		"counts %s page load once, however many of its files are gone",
+		async (_name, before, after) => {
+			const { outcomes, reload, attempts } = await load({
+				attempts: before,
+				missing: 3,
+			});
+
+			expect(reload).toHaveBeenCalledTimes(1);
+			expect(attempts).toBe(after);
+			expect(outcomes).toEqual(["waiting", "waiting", "waiting"]);
+		},
+	);
+
 	it("gives up after three attempts", async () => {
-		const { outcome, reload } = await run({ started: false, attempts: "3" });
+		const { outcomes, reload } = await load({ attempts: "3" });
 
 		expect(reload).not.toHaveBeenCalled();
-		expect(outcome).toMatch(/Failed to load module script/);
+		expect(outcomes).toEqual([
+			expect.stringMatching(/Failed to load module script/),
+		]);
 	});
 });

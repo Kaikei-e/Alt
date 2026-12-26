@@ -49,6 +49,33 @@ describe("watchSession", () => {
 		expect(session.ended).toBe(false);
 	});
 
+	it("does not take an answer that was on its way before the refusal for a new session", async () => {
+		const answers: ((status: number) => void)[] = [];
+		const target = watched(
+			() =>
+				new Promise((resolve) => {
+					answers.push((status) => {
+						const response = new Response("{}", { status });
+						Object.defineProperty(response, "url", { value: API });
+						resolve(response);
+					});
+				}),
+		);
+		const slow = target.fetch();
+		const refused = target.fetch();
+		answers[1]?.(401);
+		await refused;
+
+		answers[0]?.(200);
+		await slow;
+		expect(session.ended).toBe(true);
+
+		const later = target.fetch();
+		answers[2]?.(200);
+		await later;
+		expect(session.ended).toBe(false);
+	});
+
 	it("keeps the state when the API cannot be reached", async () => {
 		session.ended = true;
 		const target = watched(
