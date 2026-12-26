@@ -3,6 +3,7 @@ package metrics
 import (
 	"bytes"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -81,10 +82,24 @@ func TestCoverageSampler_AdvancesScrapeTimestamp(t *testing.T) {
 	assert.Greater(t, testutil.ToFloat64(coverageScrapeTimestamp), 0.0)
 }
 
-func TestCoverageSampler_ChunkEmbeddingsQueryUsesCurrentVersionAndNullFilter(t *testing.T) {
-	assert.Contains(t, chunkEmbeddingsQuery, "JOIN rag_documents d ON d.current_version_id = c.version_id")
-	assert.Contains(t, chunkEmbeddingsQuery, "COUNT(*) - COUNT(*) FILTER (WHERE c.embedding IS NULL)")
-	assert.NotContains(t, chunkEmbeddingsQuery, "count(embedding)")
+func TestCoverageSampler_ChunkEmbeddingsQuerySeparatesTotalAndMissingCounts(t *testing.T) {
+	q := strings.Join(strings.Fields(chunkEmbeddingsQuery), " ")
+	lower := strings.ToLower(q)
+
+	assert.NotContains(t, lower, "filter",
+		"total and NULL counts must not share an aggregate; a FILTER forces heap reads for every current chunk")
+	assert.NotContains(t, lower, "count(embedding)")
+	assert.NotContains(t, lower, "count(c.embedding)")
+
+	assert.Contains(t, q, "WITH counts AS MATERIALIZED")
+	assert.Equal(t, 2, strings.Count(q, "SELECT COUNT(*)"),
+		"expected two scalar sub-queries: one for total current chunks and one for NULL embeddings")
+	assert.Equal(t, 2, strings.Count(q, "JOIN rag_documents d ON d.current_version_id = c.version_id"),
+		"both scalar sub-queries must scope to current document versions")
+	assert.Contains(t, q, "WHERE c.embedding IS NULL")
+	assert.Equal(t, 1, strings.Count(lower, "embedding"),
+		"only the missing-count predicate should reference embedding so total can avoid it")
+	assert.Contains(t, q, "SELECT total, total - missing FROM counts")
 }
 
 // Null-owner rows are excluded by tenant-scoped retrieval and must be split by target pair for backfill alerting.
