@@ -1,5 +1,5 @@
 <script lang="ts">
-import { onMount } from "svelte";
+import { onMount, untrack } from "svelte";
 // Desktop
 import DesktopChat from "#lib/components/desktop/morning-letter/MorningLetterChat.svelte";
 // Mobile
@@ -19,7 +19,17 @@ import { evaluateSurfaceStatus } from "#lib/utils/surface-status.js";
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
 
-const ml = useMorningLetter(page.data.letter ?? null);
+const ml = useMorningLetter();
+
+// Moving to another edition keeps this component mounted, so follow what the route loads
+$effect.pre(() => {
+	const { letter, requestedDate, error } = page.data;
+	untrack(() => {
+		// A letter generated here is on screen before the route loads its date
+		if (requestedDate && requestedDate === ml.letter?.targetDate) return;
+		ml.showEdition(letter ?? null, Boolean(error));
+	});
+});
 
 const targetDate = $derived(
 	ml.letter?.targetDate ?? page.data.requestedDate ?? undefined,
@@ -43,9 +53,6 @@ onMount(() => {
 	requestAnimationFrame(() => {
 		revealed = true;
 	});
-	if (page.data.error && !ml.letter) {
-		loadRequestedLetter();
-	}
 });
 
 function loadRequestedLetter() {

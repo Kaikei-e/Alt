@@ -522,6 +522,8 @@ export const CONNECT_RPC_PATHS = {
 		"**/api/v2/alt.morning_letter.v2.MorningLetterReadService/GetLetterByDate",
 	morningLetterGetSources:
 		"**/api/v2/alt.morning_letter.v2.MorningLetterReadService/GetLetterSources",
+	morningLetterRegenerate:
+		"**/api/v2/alt.morning_letter.v2.MorningLetterReadService/RegenerateLatest",
 	// Recap service
 	getThreeDayRecap: "**/alt.recap.v2.RecapService/GetThreeDayRecap",
 	getTopicCards: "**/alt.recap.v2.RecapService/GetTopicCards",

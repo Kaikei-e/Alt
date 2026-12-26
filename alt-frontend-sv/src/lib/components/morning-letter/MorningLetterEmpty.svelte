@@ -52,7 +52,7 @@ const canRegenerate = $derived(Boolean(onRegenerate) && !regenerating);
 			{#if regenerating}Composing…{:else}Generate today's letter{/if}
 		</button>
 		{#if regenerateDisabledReason}
-			<p class="empty-disabled-reason">{regenerateDisabledReason}</p>
+			<p class="empty-disabled-reason" role="alert">{regenerateDisabledReason}</p>
 		{/if}
 	{/if}
 
@@ -122,6 +122,7 @@ const canRegenerate = $derived(Boolean(onRegenerate) && !regenerating);
 	}
 
 	.empty-cta {
+		min-height: 44px;
 		margin-top: 0.4rem;
 		font-family: var(--font-body, "Source Sans 3", sans-serif);
 		font-size: 0.78rem;

@@ -466,6 +466,10 @@ $effect(() => {
 		margin-bottom: 1rem;
 	}
 
+	.trend-error .reconnect-btn {
+		min-height: 44px;
+	}
+
 	.trend-error-text {
 		font-family: var(--font-body);
 		font-size: 0.85rem;

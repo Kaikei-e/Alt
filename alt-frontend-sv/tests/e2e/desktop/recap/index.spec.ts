@@ -4,6 +4,7 @@ import {
 	CONNECT_RPC_PATHS,
 } from "../../fixtures/mockData";
 import { expect, test } from "../../fixtures/pomFixtures";
+import { textContrast } from "../../helpers/a11y";
 import { DesktopRecapPage } from "../../pages/desktop/DesktopRecapPage";
 import { fulfillConnectError, fulfillJson } from "../../utils/mockHelpers";
 
@@ -121,6 +122,9 @@ test.describe("Desktop Recap", () => {
 
 		await expect(recapPage.errorMessage).toBeVisible();
 		await expect(recapPage.emptyState).toHaveCount(0);
+		expect(
+			await textContrast(page.getByRole("button", { name: "Retry" })),
+		).toBeGreaterThanOrEqual(4.5);
 
 		failing = false;
 		await page.getByRole("button", { name: "Retry" }).click();

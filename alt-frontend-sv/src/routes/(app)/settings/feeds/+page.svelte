@@ -55,6 +55,8 @@ let isDeleteDialogOpen = $state(false);
 // Subscription state; null while unknown, so a feed is never shown as "off" by default
 let subscriptions = $state<ConnectFeedSource[] | null>(null);
 let subscriptionsFailed = $state(false);
+let subscriptionsRequest = 0;
+let isLoadingSubscriptions = false;
 let togglingIds = $state<Set<string>>(new Set());
 
 // Feed inflow stats state
@@ -115,12 +117,18 @@ async function loadFeedLinks() {
 }
 
 async function loadSubscriptions() {
+	const request = ++subscriptionsRequest;
+	isLoadingSubscriptions = true;
 	subscriptionsFailed = false;
 	try {
-		subscriptions = await listSubscriptionsClient();
+		const loaded = await listSubscriptionsClient();
+		if (request === subscriptionsRequest) subscriptions = loaded;
 	} catch {
+		if (request !== subscriptionsRequest) return;
 		subscriptions = null;
 		subscriptionsFailed = true;
+	} finally {
+		if (request === subscriptionsRequest) isLoadingSubscriptions = false;
 	}
 }
 
@@ -186,6 +194,7 @@ async function handleToggleSubscription(linkId: string) {
 	if (togglingIds.has(linkId)) return;
 
 	togglingIds = new Set([...togglingIds, linkId]);
+	actionMessage = null;
 	try {
 		const isCurrentlySubscribed = getSubscriptionStatus(linkId);
 		if (isCurrentlySubscribed) {
@@ -195,6 +204,8 @@ async function handleToggleSubscription(linkId: string) {
 			await subscribeClient(linkId);
 			setSubscriptionStatus(linkId, true);
 		}
+		// The list on its way may have been read before this change
+		if (isLoadingSubscriptions) void loadSubscriptions();
 		void loadInflowStats();
 	} catch (err) {
 		const message =
@@ -322,6 +333,7 @@ function handleBackToHome() {
 	{#if actionMessage}
 		<div
 			class="mb-6 rounded-none p-4 text-sm"
+			role={actionMessage.type === "error" ? "alert" : undefined}
 			style="
 				background: {actionMessage.type === 'success'
 					? 'var(--alt-success)'
@@ -666,6 +678,7 @@ function handleBackToHome() {
 					<section>
 						<div
 							class="rounded-none p-4 text-sm"
+							role={actionMessage.type === "error" ? "alert" : undefined}
 							style="
 								background: {actionMessage.type === 'success'
 									? 'var(--alt-success)'

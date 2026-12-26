@@ -4,6 +4,7 @@ import {
 	CONNECT_RPC_PATHS,
 } from "../../fixtures/mockData";
 import { expect, test } from "../../fixtures/pomFixtures";
+import { textContrast } from "../../helpers/a11y";
 import { fulfillError, fulfillJson } from "../../utils/mockHelpers";
 
 test.describe("Mobile 3-Day Recap", () => {
@@ -59,6 +60,27 @@ test.describe("Mobile 3-Day Recap", () => {
 		await mobile3DayRecapPage.waitForRecapLoaded();
 		await expect(mobile3DayRecapPage.errorMessage).toBeVisible();
 		await expect(mobile3DayRecapPage.retryButton).toBeVisible();
+	});
+
+	test("announces the error with a Retry that can be read and tapped", async ({
+		page,
+		mobile3DayRecapPage,
+	}) => {
+		await page.route(CONNECT_RPC_PATHS.getThreeDayRecap, (route) =>
+			fulfillError(route, "Server error", 500),
+		);
+		await mobile3DayRecapPage.goto();
+
+		await expect(mobile3DayRecapPage.retryButton).toBeVisible();
+		expect
+			.soft(await textContrast(mobile3DayRecapPage.retryButton))
+			.toBeGreaterThanOrEqual(4.5);
+		expect
+			.soft((await mobile3DayRecapPage.retryButton.boundingBox())?.height)
+			.toBeGreaterThanOrEqual(44);
+		await expect(
+			page.getByRole("alert").filter({ hasText: "Error loading recap" }),
+		).toBeVisible();
 	});
 
 	test("retry re-fetches data", async ({ page, mobile3DayRecapPage }) => {

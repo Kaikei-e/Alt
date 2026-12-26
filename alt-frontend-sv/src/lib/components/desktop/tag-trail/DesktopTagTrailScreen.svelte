@@ -403,9 +403,13 @@ function handleOpenArticle(index: number) {
 </script>
 
 {#snippet articlesLoadError()}
-	<div class="error-stripe">
+	<div class="error-stripe" role="alert">
 		<p class="error-text">{articlesError}</p>
-		<button type="button" onclick={handleRetryArticles} class="error-link">
+		<button
+			type="button"
+			onclick={handleRetryArticles}
+			class="error-link min-h-[44px]"
+		>
 			Try again
 		</button>
 	</div>
@@ -638,12 +642,12 @@ function handleOpenArticle(index: number) {
 												{/each}
 											</div>
 										{:else if failedArticleTags.has(article.id)}
-											<p class="error-text">
+											<p class="error-text" role="alert">
 												Failed to load tags.
 												<button
 													type="button"
 													onclick={() => retryArticleTags(article.id)}
-													class="error-link"
+													class="error-link min-h-[44px]"
 												>
 													Try again
 												</button>

@@ -205,6 +205,7 @@ onMount(() => {
 		<div
 			class="p-6 rounded-lg border text-center"
 			style="background: var(--surface-bg); border-color: hsl(var(--destructive));"
+			role="alert"
 		>
 			<p
 				class="font-semibold mb-2"
@@ -221,8 +222,7 @@ onMount(() => {
 			<Button
 				onclick={() => void retry()}
 				disabled={isRetrying}
-				class="px-4 py-2 rounded disabled:opacity-50"
-				style="background: var(--alt-primary); color: var(--text-primary);"
+				class="min-h-[44px] px-4 py-2 rounded disabled:opacity-50"
 			>
 				{isRetrying ? "Retrying..." : "Retry"}
 			</Button>
