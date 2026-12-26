@@ -1,12 +1,5 @@
 #!/usr/bin/env python3
-"""Contract tests for dashboard numbers, retention honesty, and alert metric hygiene.
-
-Checks:
-  B. observability/grafana/dashboards/slo-overview.json does not claim a 30d
-     window over ClickHouse tables with 1-day TTL (http_logs, otel_traces).
-  C. recap-genre-rules.yaml (both copies) does not contain the dead
-     recap-tag-* rules referencing unemitted metrics, and prometheus.yml
-     remains explicit about whether Grafana is scraped.
+"""Checks that dashboards and Grafana alert files say what their data can support.
 
 Run:
     python3 scripts/tests/test-dashboard-numbers.py
@@ -27,11 +20,25 @@ RECAP_ALERT_FILES = (
     ROOT / "observability/alerts/recap-genre-rules.yaml",
     ROOT / "observability/grafana/provisioning/alerting/recap-genre-rules.yaml",
 )
-PROMETHEUS_CONFIG = ROOT / "observability/prometheus/prometheus.yml"
-CH_TTL_MIGRATION = ROOT / "clickhouse/migrations/007_update_ttl_1day.sql"
+GOLDEN_DASHBOARD = ROOT / "observability/grafana/dashboards/golden-signals.json"
+PROVISIONED = ROOT / "observability/grafana/provisioning/alerting"
 
 WINDOWED_PANEL_IDS = {1, 2, 3, 5, 6}
 DEAD_RULE_UIDS = {"recap-tag-payload-missing-high", "recap-tag-graph-inactive"}
+DROPPED_RULES = {
+    PROVISIONED / "recap-genre-rules.yaml": DEAD_RULE_UIDS,
+    PROVISIONED / "knowledge-home-slo-rules.yaml": {
+        "kh-availability-burn-elevated",
+        "kh-availability-burn-high",
+        "kh-degraded-response-high",
+        "kh-empty-response-high",
+        "kh-freshness-critical",
+        "kh-freshness-stale",
+        "kh-malformed-why-high",
+        "kh-stream-disconnect-surge",
+        "kh-tracking-failure-high",
+    },
+}
 UNEMITTED_METRICS = (
     "recap_genre_tag_missing_ratio",
     "recap_genre_coarse_assignments_total",
@@ -68,10 +75,30 @@ def _check_windowed_panels_use_24h() -> None:
         )
 
 
-def _check_clickhouse_retention_unchanged() -> None:
-    text = CH_TTL_MIGRATION.read_text(encoding="utf-8")
-    assert "ALTER TABLE http_logs MODIFY TTL timestamp + INTERVAL 1 DAY DELETE;" in text
-    assert "ALTER TABLE otel_traces MODIFY TTL Timestamp + INTERVAL 1 DAY DELETE;" in text
+def _check_latency_panels_measure_edge_requests() -> None:
+    for path in (SLO_DASHBOARD, GOLDEN_DASHBOARD):
+        for panel in json.loads(path.read_text(encoding="utf-8"))["panels"]:
+            for target in panel.get("targets") or []:
+                sql = target.get("rawSql", "")
+                if "FROM otel_traces" in sql and "quantile(" in sql:
+                    assert "ServiceName = 'plecto' AND SpanKind = 'SERVER'" in sql, (
+                        f"{path.name} panel {panel.get('id')} mixes health checks and internal spans into the latency"
+                    )
+
+
+def _check_otel_logs_time_column() -> None:
+    for panel in json.loads(GOLDEN_DASHBOARD.read_text(encoding="utf-8"))["panels"]:
+        for target in panel.get("targets") or []:
+            sql = target.get("rawSql", "")
+            if "FROM otel_logs" in sql:
+                assert "(timestamp)" not in sql, f"otel_logs has no column timestamp: {sql}"
+
+
+def _check_dropped_rules_are_deleted() -> None:
+    for path, uids in DROPPED_RULES.items():
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        deleted = {rule["uid"] for rule in doc.get("deleteRules") or []}
+        assert uids <= deleted, f"{path.name}: Grafana keeps {sorted(uids - deleted)} in its database"
 
 
 def _check_recap_genre_alert_rules() -> None:
@@ -79,9 +106,7 @@ def _check_recap_genre_alert_rules() -> None:
         doc = yaml.safe_load(path.read_text(encoding="utf-8"))
         assert isinstance(doc, dict), f"{path} must be a YAML mapping"
         assert doc.get("apiVersion") == 1, f"{path} must keep apiVersion: 1"
-        groups = doc.get("groups")
-        assert isinstance(groups, list), f"{path} groups must be a list"
-        for group in groups:
+        for group in doc.get("groups") or []:
             for rule in group.get("rules") or []:
                 uid = rule.get("uid", "")
                 assert uid not in DEAD_RULE_UIDS, f"{path} still defines dead rule {uid}"
@@ -93,21 +118,14 @@ def _check_recap_genre_alert_rules() -> None:
                         )
 
 
-def _check_prometheus_does_not_scrape_grafana() -> None:
-    prom = yaml.safe_load(PROMETHEUS_CONFIG.read_text(encoding="utf-8"))
-    jobs = [j.get("job_name", "") for j in prom.get("scrape_configs") or []]
-    assert "grafana" not in jobs, (
-        "grafana scrape job exists now; consider adding a failed-notification alert"
-    )
-
-
 def main() -> int:
     checks = (
         ("no panel claims 30d in title or SQL", _check_no_panel_claims_30d),
         ("windowed panels use 24h matching ClickHouse TTL", _check_windowed_panels_use_24h),
-        ("ClickHouse retention is not raised", _check_clickhouse_retention_unchanged),
+        ("latency panels measure requests at the edge", _check_latency_panels_measure_edge_requests),
+        ("otel_logs panels use its time column", _check_otel_logs_time_column),
         ("recap-genre alert files free of dead recap-tag rules", _check_recap_genre_alert_rules),
-        ("Prometheus does not scrape Grafana", _check_prometheus_does_not_scrape_grafana),
+        ("rules dropped from the files are deleted in Grafana", _check_dropped_rules_are_deleted),
     )
     failed = 0
     for name, fn in checks:

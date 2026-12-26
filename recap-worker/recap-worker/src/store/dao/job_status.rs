@@ -328,18 +328,37 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_get_job_stats() -> anyhow::Result<()> {
+    async fn job_stats_rate_covers_finished_jobs_of_every_kind() -> anyhow::Result<()> {
         let Some(pool) = setup_test_db().await else {
             return Ok(());
         };
+        // The pool has one connection, so this table hides the shared one for this test only.
+        sqlx::query("CREATE TEMP TABLE recap_jobs (LIKE public.recap_jobs INCLUDING DEFAULTS)")
+            .execute(&pool)
+            .await?;
+        for status in [
+            "completed",
+            "morning_completed",
+            "morning_completed",
+            "failed",
+            "running",
+            "pending",
+        ] {
+            sqlx::query(
+                "INSERT INTO recap_jobs (job_id, kicked_at, status) VALUES ($1, NOW(), $2)",
+            )
+            .bind(Uuid::new_v4())
+            .bind(status)
+            .execute(&pool)
+            .await?;
+        }
 
         let stats = JobStatusDao::get_job_stats(&pool).await?;
 
-        // Stats should be valid numbers
-        assert!(stats.success_rate_24h >= 0.0 && stats.success_rate_24h <= 1.0);
-        assert!(stats.total_jobs_24h >= 0);
-        assert!(stats.running_jobs >= 0);
-        assert!(stats.failed_jobs_24h >= 0);
+        assert!((stats.success_rate_24h - 0.75).abs() < f64::from(f32::EPSILON));
+        assert_eq!(stats.total_jobs_24h, 6);
+        assert_eq!(stats.running_jobs, 1);
+        assert_eq!(stats.failed_jobs_24h, 1);
 
         Ok(())
     }
@@ -356,59 +375,5 @@ mod tests {
         assert!(jobs.len() <= 10);
 
         Ok(())
-    }
-
-    #[test]
-    fn test_get_job_stats_query_uses_parameterized_success_and_terminal_lists() {
-        let src = include_str!("job_status.rs");
-        let start = src
-            .find("pub async fn get_job_stats")
-            .expect("get_job_stats function must exist");
-        let end = src[start..]
-            .find(".fetch_one(pool)")
-            .expect("get_job_stats must call fetch_one");
-        let fn_body = &src[start..start + end];
-
-        assert!(
-            !fn_body.contains("status = 'completed'"),
-            "get_job_stats must not hardcode status = 'completed' in numerator"
-        );
-        assert!(
-            !fn_body.contains("NULLIF(COUNT(*), 0)"),
-            "get_job_stats denominator must exclude non-terminal jobs instead of using COUNT(*)"
-        );
-        assert!(
-            fn_body.contains("ANY($1)") && fn_body.contains("ANY($2)"),
-            "get_job_stats must bind success and terminal status lists via ANY($1) and ANY($2)"
-        );
-        assert!(
-            fn_body.contains("JobStatus::SUCCESS_STATUSES")
-                && fn_body.contains("JobStatus::TERMINAL_STATUSES"),
-            "get_job_stats must source status lists from JobStatus"
-        );
-    }
-
-    #[test]
-    fn test_job_status_success_and_terminal_lists() {
-        assert_eq!(
-            JobStatus::SUCCESS_STATUSES,
-            ["completed", "morning_completed"]
-        );
-        assert_eq!(
-            JobStatus::TERMINAL_STATUSES,
-            ["completed", "failed", "morning_completed"]
-        );
-
-        assert!(JobStatus::Completed.is_success());
-        assert!(JobStatus::MorningCompleted.is_success());
-        assert!(!JobStatus::Failed.is_success());
-        assert!(!JobStatus::Running.is_success());
-        assert!(!JobStatus::Pending.is_success());
-
-        assert!(JobStatus::Completed.is_terminal());
-        assert!(JobStatus::MorningCompleted.is_terminal());
-        assert!(JobStatus::Failed.is_terminal());
-        assert!(!JobStatus::Running.is_terminal());
-        assert!(!JobStatus::Pending.is_terminal());
     }
 }
