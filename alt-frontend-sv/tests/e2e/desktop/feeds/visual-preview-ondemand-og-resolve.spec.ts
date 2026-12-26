@@ -31,7 +31,15 @@ const PNG_1x1 = Buffer.from(
 	"base64",
 );
 
-function feedWithoutOg(feedId: string, title: string, slug: string) {
+// The grid sorts by createdAt, so rows stamped by the clock can swap places.
+const NEWEST = Date.UTC(2026, 0, 1, 12);
+
+function feedWithoutOg(
+	feedId: string,
+	title: string,
+	slug: string,
+	minutesOlder: number,
+) {
 	return {
 		// Deliberately NOT the feed id. The server derives `id` from articles.id,
 		// or mints a fresh UUID when there is no article row — it is a render key
@@ -47,7 +55,7 @@ function feedWithoutOg(feedId: string, title: string, slug: string) {
 		description: "Deep dive into the ecosystem.",
 		link: `https://example.com/${slug}`,
 		published: "2 hours ago",
-		createdAt: new Date().toISOString(),
+		createdAt: new Date(NEWEST - minutesOlder * 60_000).toISOString(),
 		author: "Alice",
 		ogImageProxyUrl: "",
 	};
@@ -55,8 +63,8 @@ function feedWithoutOg(feedId: string, title: string, slug: string) {
 
 const FEEDS_WITHOUT_OG = {
 	data: [
-		feedWithoutOg("feed-1", "AI Trends", "ai-trends"),
-		feedWithoutOg("feed-2", "Svelte 5 Tips", "svelte-5"),
+		feedWithoutOg("feed-1", "AI Trends", "ai-trends", 0),
+		feedWithoutOg("feed-2", "Svelte 5 Tips", "svelte-5", 1),
 	],
 	nextCursor: "",
 	hasMore: false,
@@ -170,7 +178,7 @@ test.describe("Visual Preview — on-demand OG image resolution", () => {
 		const manyFeeds = {
 			data: Array.from({ length: 24 }, (_, i) => {
 				const n = String(i + 1).padStart(2, "0");
-				return feedWithoutOg(`feed-${n}`, `Article ${n}`, `article-${n}`);
+				return feedWithoutOg(`feed-${n}`, `Article ${n}`, `article-${n}`, i);
 			}),
 			nextCursor: "",
 			hasMore: false,

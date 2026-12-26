@@ -23,6 +23,7 @@ function makeConnectFeed(overrides: {
 	articleId?: string;
 	title: string;
 	link: string;
+	createdAt: string;
 	isRead?: boolean;
 }) {
 	return {
@@ -33,7 +34,7 @@ function makeConnectFeed(overrides: {
 		description: `Description for ${overrides.title}`,
 		link: overrides.link,
 		published: "2 hours ago",
-		createdAt: new Date().toISOString(),
+		createdAt: overrides.createdAt,
 		author: "Alice",
 		isRead: overrides.isRead ?? false,
 		ogImageProxyUrl: "",
@@ -48,6 +49,7 @@ const UNREAD_FEEDS_RESPONSE = {
 			articleId: UUID_1,
 			title: "Unread First",
 			link: "https://example.com/unread-1",
+			createdAt: "2026-01-01T11:00:00Z",
 		}),
 		makeConnectFeed({
 			id: "render-u2",
@@ -55,6 +57,7 @@ const UNREAD_FEEDS_RESPONSE = {
 			articleId: "",
 			title: "Unread Prefetched Second",
 			link: "https://example.com/unread-2",
+			createdAt: "2026-01-01T10:00:00Z",
 		}),
 		makeConnectFeed({
 			id: "render-u3",
@@ -62,6 +65,7 @@ const UNREAD_FEEDS_RESPONSE = {
 			articleId: "",
 			title: "Unread Third",
 			link: "https://example.com/unread-3",
+			createdAt: "2026-01-01T09:00:00Z",
 		}),
 	],
 	nextCursor: "",
@@ -76,6 +80,7 @@ const ALL_FEEDS_RESPONSE = {
 			articleId: "01938e82-7c00-7a7b-9b10-000000009001",
 			title: "Already Read Alpha",
 			link: "https://example.com/read-alpha",
+			createdAt: "2026-01-01T12:00:00Z",
 			isRead: true,
 		}),
 		...UNREAD_FEEDS_RESPONSE.data,
