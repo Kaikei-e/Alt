@@ -98,6 +98,9 @@ class RunEvaluationUsecase:
             if run.cluster_metrics:
                 cluster_alerts = [m.alert_level for m in run.cluster_metrics.values()]
                 alert_levels.append(AlertResolver.resolve(cluster_alerts))
+            else:
+                run.unmeasured_dimensions["cluster"] = "no_result"
+                alert_levels.append(AlertLevel.WARN)
 
         if include_summary:
             await self._evaluate_summary_dimension(run, alert_levels, job_ids, sample_per_job)
@@ -139,10 +142,15 @@ class RunEvaluationUsecase:
             job_ids, sample_per_job=sample_per_job
         )
         if not run.summary_metrics:
+            run.unmeasured_dimensions["summary"] = "no_result"
+            alert_levels.append(AlertLevel.WARN)
             return
         if run.summary_metrics.unmeasured_output_count > 0:
             run.unmeasured_dimensions["summary"] = (
                 f"outputs_without_evidence:{run.summary_metrics.unmeasured_output_count}"
             )
+            alert_levels.append(AlertLevel.WARN)
+        elif run.summary_metrics.sample_count == 0:
+            run.unmeasured_dimensions["summary"] = "no_result"
             alert_levels.append(AlertLevel.WARN)
         alert_levels.append(run.summary_metrics.alert_level)

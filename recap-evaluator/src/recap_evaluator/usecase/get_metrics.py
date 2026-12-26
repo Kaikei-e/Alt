@@ -8,6 +8,7 @@ from uuid import UUID
 import structlog
 
 from recap_evaluator.config import AlertThresholds
+from recap_evaluator.domain.models import GenreEvaluationError
 from recap_evaluator.evaluator.cluster_evaluator import ClusterEvaluator
 from recap_evaluator.evaluator.genre_evaluator import GenreEvaluator
 from recap_evaluator.evaluator.pipeline_evaluator import PipelineEvaluator
@@ -58,7 +59,11 @@ class GetMetricsUsecase:
         """Get latest metrics summary across all dimensions."""
         result: dict = {}
 
-        genre_result = await self._genre.fetch_latest_evaluation()
+        genre_result = None
+        try:
+            genre_result = await self._genre.fetch_latest_evaluation()
+        except GenreEvaluationError as e:
+            logger.warning("genre_evaluation_fetch_failed", error=str(e))
         if genre_result:
             result["genre_macro_f1"] = genre_result.macro_f1
             result["genre_alert_level"] = genre_result.alert_level.value

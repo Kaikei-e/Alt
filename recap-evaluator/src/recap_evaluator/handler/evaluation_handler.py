@@ -6,6 +6,7 @@ from uuid import UUID
 import structlog
 from fastapi import APIRouter, HTTPException, Query, Request
 
+from recap_evaluator.domain.models import GenreEvaluationError
 from recap_evaluator.handler.schemas import (
     ClusterEvaluationRequest,
     ClusterMetricsResponse,
@@ -41,6 +42,7 @@ async def list_evaluations(
             created_at=run["created_at"],
             window_days=run.get("metrics", {}).get("window_days", 14),
             overall_alert_level=run.get("metrics", {}).get("overall_alert_level", "ok"),
+            unmeasured_dimensions=run.get("metrics", {}).get("unmeasured_dimensions") or {},
         )
         for run in history
     ]
@@ -90,6 +92,7 @@ async def run_full_evaluation(request: Request, body: EvaluationRequest) -> Eval
             if run.pipeline_metrics
             else None
         ),
+        unmeasured_dimensions=dict(run.unmeasured_dimensions),
     )
 
 
@@ -99,12 +102,17 @@ async def run_genre_evaluation(
 ) -> GenreEvaluationResponse:
     genre_eval: Any = request.app.state.genre_evaluator
 
-    if body.trigger_new:
-        result = await genre_eval.trigger_evaluation()
-        if not result:
-            raise HTTPException(status_code=500, detail="Failed to trigger genre evaluation")
+    try:
+        if body.trigger_new:
+            await genre_eval.trigger_evaluation()
+        genre_result = await genre_eval.fetch_latest_evaluation()
+    except GenreEvaluationError as e:
+        logger.warning("genre_evaluation_failed", error=str(e))
+        raise HTTPException(
+            status_code=503,
+            detail="Genre evaluation upstream unavailable",
+        ) from e
 
-    genre_result = await genre_eval.fetch_latest_evaluation()
     if not genre_result:
         raise HTTPException(status_code=404, detail="No genre evaluation results available")
 
@@ -160,4 +168,5 @@ async def get_evaluation(request: Request, evaluation_id: UUID) -> EvaluationRun
         created_at=run["created_at"],
         window_days=metrics.get("window_days", 14),
         overall_alert_level=metrics.get("overall_alert_level", "ok"),
+        unmeasured_dimensions=metrics.get("unmeasured_dimensions") or {},
     )

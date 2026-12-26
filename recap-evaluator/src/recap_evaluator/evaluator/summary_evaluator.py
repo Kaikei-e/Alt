@@ -244,7 +244,7 @@ class SummaryEvaluator:
 
         if not all_eval_items and not all_outputs_flat:
             logger.warning("No summaries found for batch evaluation")
-            return SummaryMetrics()
+            return SummaryMetrics(alert_level=AlertLevel.WARN)
 
         logger.info(
             "Starting multi-dimensional batch evaluation",
@@ -511,6 +511,9 @@ class SummaryEvaluator:
         # The G-Eval axes and the composite sit at 0.0 both when nothing was
         # measured and when the judge scored the batch at rock bottom, so
         # measurement is decided here and never inferred from a value.
+        if metrics.sample_count == 0 and not measured_axes:
+            return AlertLevel.WARN
+
         geval_measured = "geval" in measured_axes
 
         if metrics.sample_count > 0 and not geval_measured:
