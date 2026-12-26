@@ -210,13 +210,13 @@ async fn flush_loop(
         tokio::select! {
             // Periodic flush
             _ = flush_interval.tick() => {
-                flush_rows(&client, "otel_logs", &mut otel_log_buf, MAX_FLUSH_ATTEMPTS).await;
-                flush_rows(&client, "otel_traces", &mut otel_trace_buf, MAX_FLUSH_ATTEMPTS).await;
+                flush_rows(&client, "otel_logs", &mut otel_log_buf, MAX_FLUSH_ATTEMPTS, &shutdown_token).await;
+                flush_rows(&client, "otel_traces", &mut otel_trace_buf, MAX_FLUSH_ATTEMPTS, &shutdown_token).await;
             }
 
             // Commit the log requests that arrived in this window
             _ = log_commit_interval.tick() => {
-                flush_logs(&client, &mut log_batches, MAX_FLUSH_ATTEMPTS).await;
+                flush_logs(&client, &mut log_batches, MAX_FLUSH_ATTEMPTS, &shutdown_token).await;
             }
 
             // Drain log rows
@@ -224,7 +224,7 @@ async fn flush_loop(
                 log_batches.push((rows, ack));
                 let buffered_rows: usize = log_batches.iter().map(|(r, _)| r.len()).sum();
                 if buffered_rows >= LOG_COMMIT_ROWS {
-                    flush_logs(&client, &mut log_batches, MAX_FLUSH_ATTEMPTS).await;
+                    flush_logs(&client, &mut log_batches, MAX_FLUSH_ATTEMPTS, &shutdown_token).await;
                 }
             }
 
@@ -232,7 +232,7 @@ async fn flush_loop(
             Some(rows) = otel_log_rx.recv() => {
                 otel_log_buf.extend(rows);
                 if otel_log_buf.len() >= MAX_BATCH_SIZE {
-                    flush_rows(&client, "otel_logs", &mut otel_log_buf, MAX_FLUSH_ATTEMPTS).await;
+                    flush_rows(&client, "otel_logs", &mut otel_log_buf, MAX_FLUSH_ATTEMPTS, &shutdown_token).await;
                 }
             }
 
@@ -240,19 +240,20 @@ async fn flush_loop(
             Some(rows) = otel_trace_rx.recv() => {
                 otel_trace_buf.extend(rows);
                 if otel_trace_buf.len() >= MAX_BATCH_SIZE {
-                    flush_rows(&client, "otel_traces", &mut otel_trace_buf, MAX_FLUSH_ATTEMPTS).await;
+                    flush_rows(&client, "otel_traces", &mut otel_trace_buf, MAX_FLUSH_ATTEMPTS, &shutdown_token).await;
                 }
             }
 
             // Shutdown signal
             () = shutdown_token.cancelled() => {
                 info!("BatchWriter shutting down: draining channels before final flush");
+                let uninterrupted = CancellationToken::new();
                 drain_log_channel(&mut log_rx, &mut log_batches);
                 drain_channel(&mut otel_log_rx, &mut otel_log_buf);
                 drain_channel(&mut otel_trace_rx, &mut otel_trace_buf);
-                flush_logs(&client, &mut log_batches, SHUTDOWN_FLUSH_ATTEMPTS).await;
-                flush_rows(&client, "otel_logs", &mut otel_log_buf, SHUTDOWN_FLUSH_ATTEMPTS).await;
-                flush_rows(&client, "otel_traces", &mut otel_trace_buf, SHUTDOWN_FLUSH_ATTEMPTS).await;
+                flush_logs(&client, &mut log_batches, SHUTDOWN_FLUSH_ATTEMPTS, &uninterrupted).await;
+                flush_rows(&client, "otel_logs", &mut otel_log_buf, SHUTDOWN_FLUSH_ATTEMPTS, &uninterrupted).await;
+                flush_rows(&client, "otel_traces", &mut otel_trace_buf, SHUTDOWN_FLUSH_ATTEMPTS, &uninterrupted).await;
                 let unwritten_logs: usize = log_batches.iter().map(|(r, _)| r.len()).sum();
                 let unwritten = unwritten_logs + otel_log_buf.len() + otel_trace_buf.len();
                 if unwritten > 0 {
@@ -295,12 +296,17 @@ fn drain_log_channel(rx: &mut mpsc::Receiver<LogBatch>, batches: &mut Vec<LogBat
 /// is removed so its rows are not written after the forwarder timed out and
 /// reclaimed the retry. Remaining callers are answered Ok once written, or Err
 /// when the retry budget is exhausted.
-async fn flush_logs(client: &Client, batches: &mut Vec<LogBatch>, max_attempts: u32) {
+async fn flush_logs(
+    client: &Client,
+    batches: &mut Vec<LogBatch>,
+    max_attempts: u32,
+    stop: &CancellationToken,
+) {
     let sink = ClickHouseSink {
         client,
         table: "logs",
     };
-    flush_logs_via(&sink, batches, max_attempts).await;
+    flush_logs_via(&sink, batches, max_attempts, stop).await;
 }
 
 /// The sink-generic half of `flush_logs`, so the ack contract can be exercised
@@ -309,6 +315,7 @@ async fn flush_logs_via<S: FlushSink<LogRow>>(
     sink: &S,
     batches: &mut Vec<LogBatch>,
     max_attempts: u32,
+    stop: &CancellationToken,
 ) {
     if batches.is_empty() {
         return;
@@ -352,7 +359,9 @@ async fn flush_logs_via<S: FlushSink<LogRow>>(
                     table = "logs", count, attempt, error = %e,
                     "Failed to flush batch to ClickHouse, retrying"
                 );
-                tokio::time::sleep(retry_backoff(attempt)).await;
+                if wait_or_stop(retry_backoff(attempt), stop).await {
+                    return;
+                }
             }
             Err(e) => {
                 error!(
@@ -386,9 +395,10 @@ async fn flush_rows<T: clickhouse::Row + RowOwned + RowWrite + serde::Serialize>
     table: &str,
     buf: &mut Vec<T>,
     max_attempts: u32,
+    stop: &CancellationToken,
 ) {
     let sink = ClickHouseSink { client, table };
-    flush_with_retry(table, buf, &sink, max_attempts).await;
+    flush_with_retry(table, buf, &sink, max_attempts, stop).await;
 }
 
 /// Destination for a batch flush. Exists so `flush_with_retry` can be
@@ -418,6 +428,11 @@ fn retry_backoff(attempt: u32) -> Duration {
         .min(MAX_RETRY_BACKOFF)
 }
 
+/// Wait before the next attempt; `true` when `stop` ended the wait and the rows go to the final flush.
+async fn wait_or_stop(delay: Duration, stop: &CancellationToken) -> bool {
+    tokio::time::timeout(delay, stop.cancelled()).await.is_ok()
+}
+
 /// Flush `buf` via `sink`, retrying up to `max_attempts` times on failure.
 ///
 /// Used by fire-and-forget channels (`otel_logs`, `otel_traces`) whose callers
@@ -431,6 +446,7 @@ async fn flush_with_retry<T>(
     buf: &mut Vec<T>,
     sink: &impl FlushSink<T>,
     max_attempts: u32,
+    stop: &CancellationToken,
 ) {
     if buf.is_empty() {
         return;
@@ -449,7 +465,9 @@ async fn flush_with_retry<T>(
                     table, count, attempt, error = %e,
                     "Failed to flush batch to ClickHouse, retrying"
                 );
-                tokio::time::sleep(retry_backoff(attempt)).await;
+                if wait_or_stop(retry_backoff(attempt), stop).await {
+                    return;
+                }
             }
             Err(e) => {
                 const MAX_RETAINED_BUFFER_ROWS: usize = 50_000;
@@ -497,6 +515,10 @@ mod tests {
     use crate::domain::{LogLevel, OTelLog, OTelTrace, SpanKind, StatusCode};
     use crate::port::{LogExporter, OTelExporter};
     use std::collections::HashMap;
+
+    fn never() -> CancellationToken {
+        CancellationToken::new()
+    }
 
     fn make_enriched_log() -> EnrichedLogEntry {
         EnrichedLogEntry {
@@ -788,7 +810,7 @@ mod tests {
                 Ok(())
             },
         };
-        flush_with_retry("t", &mut buf, &sink, MAX_FLUSH_ATTEMPTS).await;
+        flush_with_retry("t", &mut buf, &sink, MAX_FLUSH_ATTEMPTS, &never()).await;
 
         assert_eq!(buf, [] as [i32; 0]);
         assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
@@ -805,7 +827,7 @@ mod tests {
                 Ok(())
             },
         };
-        flush_with_retry("t", &mut buf, &sink, MAX_FLUSH_ATTEMPTS).await;
+        flush_with_retry("t", &mut buf, &sink, MAX_FLUSH_ATTEMPTS, &never()).await;
 
         assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);
     }
@@ -832,7 +854,7 @@ mod tests {
                 }
             },
         };
-        flush_with_retry("t", &mut buf, &sink, MAX_FLUSH_ATTEMPTS).await;
+        flush_with_retry("t", &mut buf, &sink, MAX_FLUSH_ATTEMPTS, &never()).await;
 
         assert!(buf.is_empty(), "buffer clears once the retry succeeds");
         assert_eq!(attempt.load(std::sync::atomic::Ordering::SeqCst), 2);
@@ -858,7 +880,7 @@ mod tests {
                 }
             },
         };
-        flush_with_retry("t", &mut buf, &sink, MAX_FLUSH_ATTEMPTS).await;
+        flush_with_retry("t", &mut buf, &sink, MAX_FLUSH_ATTEMPTS, &never()).await;
 
         let ts = timestamps.into_inner().unwrap();
         assert_eq!(ts.len(), MAX_FLUSH_ATTEMPTS as usize);
@@ -884,7 +906,7 @@ mod tests {
                 ))
             },
         };
-        flush_with_retry("t", &mut buf, &sink, MAX_FLUSH_ATTEMPTS).await;
+        flush_with_retry("t", &mut buf, &sink, MAX_FLUSH_ATTEMPTS, &never()).await;
 
         assert_eq!(
             buf,
@@ -913,7 +935,7 @@ mod tests {
             },
         };
         let start = tokio::time::Instant::now();
-        flush_with_retry("t", &mut buf, &sink, MAX_FLUSH_ATTEMPTS).await;
+        flush_with_retry("t", &mut buf, &sink, MAX_FLUSH_ATTEMPTS, &never()).await;
         let spent = start.elapsed();
 
         assert!(
@@ -936,7 +958,7 @@ mod tests {
                 ))
             },
         };
-        flush_with_retry("t", &mut buf, &sink, MAX_FLUSH_ATTEMPTS).await;
+        flush_with_retry("t", &mut buf, &sink, MAX_FLUSH_ATTEMPTS, &never()).await;
 
         let ts = timestamps.into_inner().unwrap();
         let gaps: Vec<Duration> = ts.windows(2).map(|p| p[1] - p[0]).collect();
@@ -964,7 +986,7 @@ mod tests {
         let mut batches = vec![(vec![LogRow::from(make_enriched_log())], ack_tx)];
 
         let sink = FailingLogSink;
-        flush_logs_via(&sink, &mut batches, 2).await;
+        flush_logs_via(&sink, &mut batches, 2, &never()).await;
 
         assert!(
             ack_rx.await.unwrap().is_err(),
@@ -1004,12 +1026,12 @@ mod tests {
 
         let (first_tx, first_ack) = oneshot::channel();
         batches.push((batch_a.clone(), first_tx));
-        flush_logs_via(&sink, &mut batches, 2).await;
+        flush_logs_via(&sink, &mut batches, 2, &never()).await;
         assert!(first_ack.await.unwrap().is_err());
 
         let (retry_tx, retry_ack) = oneshot::channel();
         batches.push((batch_a, retry_tx));
-        flush_logs_via(&sink, &mut batches, 2).await;
+        flush_logs_via(&sink, &mut batches, 2, &never()).await;
         assert!(retry_ack.await.unwrap().is_ok());
 
         assert_eq!(
@@ -1046,7 +1068,7 @@ mod tests {
             },
         };
 
-        flush_logs_via(&sink, &mut batches, 5).await;
+        flush_logs_via(&sink, &mut batches, 5, &never()).await;
 
         assert_eq!(
             accepted_rows.load(std::sync::atomic::Ordering::SeqCst),
@@ -1076,7 +1098,7 @@ mod tests {
             },
         };
 
-        flush_logs_via(&live_sink, &mut live_batches, 5).await;
+        flush_logs_via(&live_sink, &mut live_batches, 5, &never()).await;
 
         assert!(live_rx.await.unwrap().is_ok());
         assert_eq!(live_accepted.load(std::sync::atomic::Ordering::SeqCst), 1);
@@ -1110,7 +1132,7 @@ mod tests {
             },
         };
 
-        flush_logs_via(&sink, &mut batches, 2).await;
+        flush_logs_via(&sink, &mut batches, 2, &never()).await;
 
         assert!(open_rx.await.unwrap().is_ok());
         assert!(batches.is_empty());
@@ -1126,7 +1148,7 @@ mod tests {
         let (ack_tx, ack_rx) = oneshot::channel();
         let mut batches = vec![(vec![LogRow::from(make_enriched_log())], ack_tx)];
 
-        flush_logs_via(&AcceptingLogSink, &mut batches, 2).await;
+        flush_logs_via(&AcceptingLogSink, &mut batches, 2, &never()).await;
 
         assert!(ack_rx.await.unwrap().is_ok());
         assert!(batches.is_empty(), "a written batch must leave the buffer");
