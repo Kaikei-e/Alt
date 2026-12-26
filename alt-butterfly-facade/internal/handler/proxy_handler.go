@@ -127,7 +127,7 @@ func (h *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_, err := h.authInterceptor.ValidateToken(token)
 	if err != nil {
 		h.logError("authentication failed", err)
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		h.writeError(w, r, http.StatusUnauthorized, "Unauthorized")
 		return
 	}
 
@@ -138,7 +138,7 @@ func (h *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if r.Body != nil {
 			if r.ContentLength > maxRequestBodyBytes {
 				h.logError("request body too large", &http.MaxBytesError{Limit: maxRequestBodyBytes})
-				http.Error(w, "Request Entity Too Large", http.StatusRequestEntityTooLarge)
+				h.writeError(w, r, http.StatusRequestEntityTooLarge, "Request Entity Too Large")
 				return
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, maxRequestBodyBytes)
@@ -150,11 +150,11 @@ func (h *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		var maxBytesErr *http.MaxBytesError
 		if errors.As(err, &maxBytesErr) {
 			h.logError("request body too large", err)
-			http.Error(w, "Request Entity Too Large", http.StatusRequestEntityTooLarge)
+			h.writeError(w, r, http.StatusRequestEntityTooLarge, "Request Entity Too Large")
 			return
 		}
 		h.logError("backend request failed", err)
-		http.Error(w, "Bad Gateway", http.StatusBadGateway)
+		h.writeError(w, r, http.StatusBadGateway, "Bad Gateway")
 		return
 	}
 	defer func() { _ = resp.Body.Close() }()
@@ -239,6 +239,8 @@ func copyResponseHeaders(src, dst http.Header) {
 		"Connect-Content-Encoding",
 		"Connect-Accept-Encoding",
 		"Trailer",
+		"Retry-After",
+		FailureScopeHeader,
 	}
 
 	for _, h := range headersToForward {
@@ -246,6 +248,16 @@ func copyResponseHeaders(src, dst http.Header) {
 			dst.Set(h, v)
 		}
 	}
+}
+
+func (h *ProxyHandler) writeError(w http.ResponseWriter, r *http.Request, statusCode int, message string) {
+	if isConnectRequest(r) {
+		if writeErr := writeConnectStatusError(w, statusCode, ""); writeErr != nil {
+			h.logError("failed to write connect error response", writeErr)
+		}
+		return
+	}
+	http.Error(w, message, statusCode)
 }
 
 // logError logs an error with context.

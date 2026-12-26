@@ -3,9 +3,14 @@ package handler
 
 import (
 	"encoding/json"
+	"mime"
 	"net/http"
 	"strconv"
+	"strings"
 )
+
+// Cap upstream error body reads so oversized responses cannot exhaust memory.
+const maxErrorBodyBytes = 64 << 10
 
 // NormalizedError represents a standardized error response for the frontend.
 // It provides consistent error information including retry guidance.
@@ -209,8 +214,114 @@ type ConnectError struct {
 
 // Connect error codes (lowercase snake_case, as they appear on the wire).
 const (
-	ConnectCodeUnavailable = "unavailable"
+	ConnectCodeCanceled           = "canceled"
+	ConnectCodeUnknown            = "unknown"
+	ConnectCodeInvalidArgument    = "invalid_argument"
+	ConnectCodeDeadlineExceeded   = "deadline_exceeded"
+	ConnectCodeNotFound           = "not_found"
+	ConnectCodeAlreadyExists      = "already_exists"
+	ConnectCodePermissionDenied   = "permission_denied"
+	ConnectCodeResourceExhausted  = "resource_exhausted"
+	ConnectCodeFailedPrecondition = "failed_precondition"
+	ConnectCodeAborted            = "aborted"
+	ConnectCodeOutOfRange         = "out_of_range"
+	ConnectCodeUnimplemented      = "unimplemented"
+	ConnectCodeInternal           = "internal"
+	ConnectCodeUnavailable        = "unavailable"
+	ConnectCodeDataLoss           = "data_loss"
+	ConnectCodeUnauthenticated    = "unauthenticated"
 )
+
+var validConnectCodes = map[string]struct{}{
+	ConnectCodeCanceled:           {},
+	ConnectCodeUnknown:            {},
+	ConnectCodeInvalidArgument:    {},
+	ConnectCodeDeadlineExceeded:   {},
+	ConnectCodeNotFound:           {},
+	ConnectCodeAlreadyExists:      {},
+	ConnectCodePermissionDenied:   {},
+	ConnectCodeResourceExhausted:  {},
+	ConnectCodeFailedPrecondition: {},
+	ConnectCodeAborted:            {},
+	ConnectCodeOutOfRange:         {},
+	ConnectCodeUnimplemented:      {},
+	ConnectCodeInternal:           {},
+	ConnectCodeUnavailable:        {},
+	ConnectCodeDataLoss:           {},
+	ConnectCodeUnauthenticated:    {},
+}
+
+func isConnectRequest(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	if r.Header.Get("Connect-Protocol-Version") == "1" {
+		return true
+	}
+	ct := strings.ToLower(r.Header.Get("Content-Type"))
+	return strings.HasPrefix(ct, "application/connect+")
+}
+
+func isValidConnectErrorBody(contentType string, body []byte) bool {
+	mediaType, _, err := mime.ParseMediaType(contentType)
+	if err != nil || mediaType != "application/json" {
+		return false
+	}
+	var parsed struct {
+		Code string `json:"code"`
+	}
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		return false
+	}
+	_, ok := validConnectCodes[parsed.Code]
+	return ok
+}
+
+func connectCodeForStatus(statusCode int) string {
+	switch statusCode {
+	case http.StatusBadRequest:
+		return ConnectCodeInvalidArgument
+	case http.StatusUnauthorized:
+		return ConnectCodeUnauthenticated
+	case http.StatusForbidden:
+		return ConnectCodePermissionDenied
+	case http.StatusNotFound:
+		return ConnectCodeNotFound
+	case http.StatusRequestEntityTooLarge:
+		return ConnectCodeResourceExhausted
+	case http.StatusInternalServerError:
+		return ConnectCodeInternal
+	case http.StatusTooManyRequests,
+		http.StatusBadGateway,
+		http.StatusServiceUnavailable,
+		http.StatusGatewayTimeout:
+		return ConnectCodeUnavailable
+	default:
+		return ConnectCodeUnknown
+	}
+}
+
+func connectMessageForStatus(statusCode int) string {
+	if mapping, ok := errorMapping[statusCode]; ok {
+		return mapping.message
+	}
+	return "An unexpected error occurred"
+}
+
+func writeConnectStatusError(w http.ResponseWriter, statusCode int, requestID string) error {
+	return writeConnectError(w, statusCode, connectCodeForStatus(statusCode), connectMessageForStatus(statusCode), requestID)
+}
+
+func writeConnectError(w http.ResponseWriter, statusCode int, code, message, requestID string) error {
+	w.Header().Set("Content-Type", "application/json")
+	if requestID != "" {
+		w.Header().Set("X-Request-Id", requestID)
+	}
+	w.WriteHeader(statusCode)
+	jsonBytes, _ := (&ConnectError{Code: code, Message: message}).ToJSON()
+	_, err := w.Write(jsonBytes)
+	return err
+}
 
 // ToJSON serializes the Connect error body.
 func (e *ConnectError) ToJSON() ([]byte, error) {

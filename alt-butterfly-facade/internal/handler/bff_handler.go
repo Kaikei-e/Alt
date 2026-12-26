@@ -256,7 +256,7 @@ func (h *BFFHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	token := r.Header.Get(middleware.BackendTokenHeader)
 	userCtx, err := h.authInterceptor.ValidateToken(token)
 	if err != nil {
-		h.handleError(w, http.StatusUnauthorized, "Unauthorized", requestID)
+		h.handleRequestError(w, r, http.StatusUnauthorized, "Unauthorized", requestID)
 		return
 	}
 
@@ -283,7 +283,7 @@ func (h *BFFHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if r.ContentLength > maxRequestBodyBytes {
 			_ = r.Body.Close()
 			h.logError("request body too large", &http.MaxBytesError{Limit: maxRequestBodyBytes})
-			h.handleError(w, http.StatusRequestEntityTooLarge, "Request Entity Too Large", requestID)
+			h.handleRequestError(w, r, http.StatusRequestEntityTooLarge, "Request Entity Too Large", requestID)
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, maxRequestBodyBytes)
@@ -294,10 +294,10 @@ func (h *BFFHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			var maxBytesErr *http.MaxBytesError
 			if errors.As(err, &maxBytesErr) {
 				h.logError("request body too large", err)
-				h.handleError(w, http.StatusRequestEntityTooLarge, "Request Entity Too Large", requestID)
+				h.handleRequestError(w, r, http.StatusRequestEntityTooLarge, "Request Entity Too Large", requestID)
 				return
 			}
-			h.handleError(w, http.StatusBadRequest, "Failed to read request body", requestID)
+			h.handleRequestError(w, r, http.StatusBadRequest, "Failed to read request body", requestID)
 			return
 		}
 		r.Body = io.NopCloser(bytes.NewReader(body))
@@ -338,7 +338,7 @@ func (h *BFFHandler) serveStreaming(w http.ResponseWriter, r *http.Request) {
 
 	token := r.Header.Get(middleware.BackendTokenHeader)
 	if _, err := h.authInterceptor.ValidateToken(token); err != nil {
-		h.handleError(w, http.StatusUnauthorized, "Unauthorized", requestID)
+		h.handleRequestError(w, r, http.StatusUnauthorized, "Unauthorized", requestID)
 		return
 	}
 
@@ -357,23 +357,15 @@ func (h *BFFHandler) serveStreaming(w http.ResponseWriter, r *http.Request) {
 		if callerCtx.Err() == nil {
 			h.recordFailure(endpoint)
 		}
-		h.handleBackendError(w, err, requestID)
+		h.handleRequestBackendError(w, r, err, requestID)
 		return
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	h.recordOutcome(endpoint, resp.StatusCode, resp.Header)
 
-	// Error-normalization only ever rewrites the initial status; once we
-	// decide to stream (below), the body is copied verbatim and untouched.
-	if h.config.EnableErrorNormalization && IsErrorResponse(resp.StatusCode) {
-		normalized := NormalizeError(resp, requestID)
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(resp.StatusCode)
-		jsonBytes, _ := normalized.ToJSON()
-		if _, writeErr := w.Write(jsonBytes); writeErr != nil {
-			h.logError("failed to write error response", writeErr)
-		}
+	if IsErrorResponse(resp.StatusCode) && (h.config.EnableErrorNormalization || isConnectRequest(r)) {
+		h.writeStreamingErrorResponse(w, resp, requestID)
 		return
 	}
 
@@ -410,7 +402,7 @@ func (h *BFFHandler) handleWithDedup(w http.ResponseWriter, r *http.Request, use
 	})
 
 	if err != nil {
-		h.handleBackendError(w, err, requestID)
+		h.handleRequestBackendError(w, r, err, requestID)
 		return
 	}
 
@@ -495,7 +487,7 @@ func (h *BFFHandler) executeRequest(r *http.Request, callerCtx context.Context, 
 func (h *BFFHandler) forwardRequest(w http.ResponseWriter, r *http.Request, callerCtx context.Context, userID, endpoint string, body []byte, token, requestID string) {
 	result, err := h.executeRequest(r, callerCtx, userID, endpoint, body, token, requestID)
 	if err != nil {
-		h.handleBackendError(w, err, requestID)
+		h.handleRequestBackendError(w, r, err, requestID)
 		return
 	}
 
@@ -603,6 +595,52 @@ func (h *BFFHandler) writeResult(w http.ResponseWriter, result *DedupResult) {
 	// #nosec G705 -- transparent proxy forwards backend response bytes verbatim with backend Content-Type.
 	if _, err := w.Write(result.Body); err != nil {
 		h.logError("failed to write response", err)
+	}
+}
+
+func (h *BFFHandler) handleRequestError(w http.ResponseWriter, r *http.Request, statusCode int, message, requestID string) {
+	if isConnectRequest(r) {
+		if err := writeConnectStatusError(w, statusCode, requestID); err != nil {
+			h.logError("failed to write connect error response", err)
+		}
+		return
+	}
+	h.handleError(w, statusCode, message, requestID)
+}
+
+func (h *BFFHandler) handleRequestBackendError(w http.ResponseWriter, r *http.Request, err error, requestID string) {
+	if isConnectRequest(r) {
+		h.logError("backend request failed", err)
+		if writeErr := writeConnectError(w, http.StatusBadGateway, ConnectCodeUnavailable, "Unable to connect to backend service", requestID); writeErr != nil {
+			h.logError("failed to write connect backend error response", writeErr)
+		}
+		return
+	}
+	h.handleBackendError(w, err, requestID)
+}
+
+func (h *BFFHandler) writeStreamingErrorResponse(w http.ResponseWriter, resp *http.Response, requestID string) {
+	copyResponseHeaders(resp.Header, w.Header())
+
+	body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodyBytes+1))
+	if readErr == nil && len(body) <= maxErrorBodyBytes && isValidConnectErrorBody(resp.Header.Get("Content-Type"), body) {
+		if w.Header().Get("X-Request-Id") == "" && requestID != "" {
+			w.Header().Set("X-Request-Id", requestID)
+		}
+		w.WriteHeader(resp.StatusCode)
+		if _, writeErr := w.Write(body); writeErr != nil {
+			h.logError("failed to write streaming error response", writeErr)
+		}
+		return
+	}
+	if readErr != nil {
+		h.logError("failed to read upstream streaming error body", readErr)
+	}
+
+	// Clear upstream encoding before replacing the body with plain JSON.
+	w.Header().Del("Connect-Content-Encoding")
+	if writeErr := writeConnectStatusError(w, resp.StatusCode, requestID); writeErr != nil {
+		h.logError("failed to write synthesized streaming error response", writeErr)
 	}
 }
 
