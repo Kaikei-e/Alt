@@ -135,70 +135,17 @@ func ExtractArticleText(raw string) ArticleText {
 	return ArticleText(extractParagraphs(trimmed))
 }
 
-// extractParagraphs extracts text from HTML while preserving paragraph structure.
-// Paragraphs are separated by double newlines.
-// It extracts paragraphs, headers, code blocks, and list items.
+// extractParagraphs extracts text from HTML in document order, preserving paragraph structure.
 func extractParagraphs(html string) string {
-	doc, err := goquery.NewDocumentFromReader(strings.NewReader(html))
+	blocks, err := extractOrderedBlockList(html, "")
 	if err != nil {
-		// Fallback to simple tag stripping
 		return normalizeWhitespace(StripTags(html))
 	}
-
-	var paragraphs []string
-
-	// Extract headers (h1-h6)
-	doc.Find("h1, h2, h3, h4, h5, h6").Each(func(i int, s *goquery.Selection) {
-		text := strings.TrimSpace(s.Text())
-		if text != "" {
-			paragraphs = append(paragraphs, text)
-		}
-	})
-
-	// Extract paragraphs
-	doc.Find("p").Each(func(i int, s *goquery.Selection) {
-		text := strings.TrimSpace(s.Text())
-		if text != "" {
-			paragraphs = append(paragraphs, text)
-		}
-	})
-
-	// Extract code blocks
-	doc.Find("pre code, pre").Each(func(i int, s *goquery.Selection) {
-		text := strings.TrimSpace(s.Text())
-		if text != "" {
-			paragraphs = append(paragraphs, text)
-		}
-	})
-
-	// Extract list items
-	doc.Find("li").Each(func(i int, s *goquery.Selection) {
-		text := strings.TrimSpace(s.Text())
-		if text != "" {
-			paragraphs = append(paragraphs, text)
-		}
-	})
-
-	// If no structured content found, try to extract from other block elements
-	if len(paragraphs) == 0 {
-		doc.Find("div, article, section").Each(func(i int, s *goquery.Selection) {
-			text := strings.TrimSpace(s.Text())
-			// Only include meaningful content (at least 10 chars)
-			if text != "" && len(text) > 10 {
-				paragraphs = append(paragraphs, text)
-			}
-		})
-	}
-
-	// If still no content, fallback to simple tag stripping
-	// If still no content, fallback to simple tag stripping
-	if len(paragraphs) == 0 {
+	if len(blocks) == 0 {
 		p := bluemonday.StrictPolicy()
 		return normalizeWhitespace(p.Sanitize(html))
 	}
-
-	// Join paragraphs with double newlines
-	return strings.Join(paragraphs, "\n\n")
+	return strings.Join(blocks, "\n\n")
 }
 
 // StripTags removes HTML tags from a string and returns plain text.
