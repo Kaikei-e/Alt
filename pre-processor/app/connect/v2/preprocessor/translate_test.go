@@ -52,7 +52,7 @@ func TestHandler_StreamTranslate(t *testing.T) {
 				"high",
 			).
 			DoAndReturn(func(_ context.Context, art *domain.Article, _ string, _ bool, _ string) (io.ReadCloser, error) {
-				assert.Equal(t, "art-1", art.ID)
+				assert.Equal(t, "<h2>Heading</h2><p>Paragraph body.</p>", art.Content)
 				return io.NopCloser(strings.NewReader("data: \"見出し\"\n\ndata: \"本文\"\n\n")), nil
 			})
 
