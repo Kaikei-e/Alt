@@ -95,7 +95,7 @@ export const MOCK_CONNECT_FEEDS: ConnectFeed[] = [
 		description: "Deep dive into the ecosystem.",
 		link: "https://example.com/ai-trends",
 		published: "2 hours ago",
-		createdAt: new Date().toISOString(),
+		createdAt: "2026-12-25T16:30:00Z",
 		author: "Alice",
 	},
 	{
@@ -106,7 +106,7 @@ export const MOCK_CONNECT_FEEDS: ConnectFeed[] = [
 		description: "Runes-first patterns for fast interfaces.",
 		link: "https://example.com/svelte-5",
 		published: "1 day ago",
-		createdAt: new Date().toISOString(),
+		createdAt: "2026-12-25T16:30:00Z",
 		author: "Bob",
 	},
 ];

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 
+import { formatPublishedDate } from "#lib/utils/feed.js";
 import { renderFeedFixture } from "../../../../tests/fixtures/feeds";
 import FeedCard from "./FeedCard.svelte";
 
@@ -23,6 +24,22 @@ describe("FeedCard", () => {
 			.toBeInTheDocument();
 		await expect
 			.element(page.getByRole("button", { name: /^mark as read:/i }))
+			.toBeInTheDocument();
+	});
+
+	it("shows when the article arrived", async () => {
+		await render(FeedCard, {
+			props: {
+				feed: renderFeedFixture,
+				isReadStatus: false,
+				setIsReadStatus: vi.fn(),
+			},
+		});
+
+		await expect
+			.element(
+				page.getByText(formatPublishedDate(renderFeedFixture.created_at)),
+			)
 			.toBeInTheDocument();
 	});
 

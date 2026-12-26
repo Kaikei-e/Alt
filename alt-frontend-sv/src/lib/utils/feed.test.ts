@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	canonicalize,
 	formatCompactDate,
@@ -16,16 +16,6 @@ describe("formatCompactDate", () => {
 		expect(formatCompactDate("2025-11-23T10:30:00Z")).toBe("Nov 23, 2025");
 	});
 
-	it("formats a date-only string", () => {
-		expect(formatCompactDate("2024-01-15")).toBe("Jan 15, 2024");
-	});
-
-	it("pins the timezone so SSR and hydration agree", () => {
-		// 23:30 UTC is the previous day in any negative offset. Pinning to UTC is
-		// what keeps the server's string and the browser's string identical.
-		expect(formatCompactDate("2025-11-23T23:30:00Z")).toBe("Nov 23, 2025");
-	});
-
 	it("returns empty string for missing or invalid input", () => {
 		expect(formatCompactDate(null)).toBe("");
 		expect(formatCompactDate(undefined)).toBe("");
@@ -39,12 +29,6 @@ describe("formatPublishedDate", () => {
 		const result = formatPublishedDate("2025-11-23T10:30:00Z");
 		// Should include date and time (timezone-dependent)
 		expect(result).toMatch(/^Nov 23, 2025,? \d{1,2}:\d{2}\s?(AM|PM)?$/);
-	});
-
-	it("formats date without time correctly", () => {
-		const result = formatPublishedDate("2024-01-15");
-		// Should include date and time (midnight in local timezone)
-		expect(result).toMatch(/^Jan 15, 2024,? \d{1,2}:\d{2}\s?(AM|PM)?$/);
 	});
 
 	it("returns empty string for null", () => {
@@ -61,6 +45,24 @@ describe("formatPublishedDate", () => {
 
 	it("returns empty string for invalid date", () => {
 		expect(formatPublishedDate("not-a-date")).toBe("");
+	});
+});
+
+describe("feed dates are the reader's own", () => {
+	afterEach(() => {
+		vi.unstubAllEnvs();
+	});
+
+	it.each([
+		{ zone: "Asia/Tokyo", day: "Dec 26, 2026", time: "1:30 AM" },
+		{ zone: "America/Los_Angeles", day: "Dec 25, 2026", time: "8:30 AM" },
+		{ zone: "UTC", day: "Dec 25, 2026", time: "4:30 PM" },
+	])("shows 16:30Z as $day, $time in $zone", ({ zone, day, time }) => {
+		vi.stubEnv("TZ", zone);
+		const arrived = "2026-12-25T16:30:00Z";
+
+		expect(formatCompactDate(arrived)).toBe(day);
+		expect(formatPublishedDate(arrived)).toBe(`${day}, ${time}`);
 	});
 });
 
@@ -177,9 +179,15 @@ describe("generateExcerptFromDescription", () => {
 		expect(result.length).toBeLessThanOrEqual(53); // 50 + "..."
 	});
 
-	it("strips HTML tags", () => {
-		const html = "<p>Hello <strong>world</strong></p>";
-		expect(generateExcerptFromDescription(html)).toBe("Hello world");
+	it("keeps the words an article writes between angle brackets", () => {
+		const text = "Rust ends up as a few Arc<Mutex<State>> values in a <table>.";
+		expect(generateExcerptFromDescription(text)).toBe(text);
+	});
+
+	it("does not decode text that was decoded already", () => {
+		expect(generateExcerptFromDescription("Write &lt; for <")).toBe(
+			"Write &lt; for <",
+		);
 	});
 
 	it("normalizes whitespace", () => {
@@ -199,22 +207,6 @@ describe("generateExcerptFromDescription", () => {
 
 	it("returns empty string for empty string", () => {
 		expect(generateExcerptFromDescription("")).toBe("");
-	});
-
-	it("decodes HTML entities", () => {
-		expect(generateExcerptFromDescription("Here&#39;s the news")).toBe(
-			"Here's the news",
-		);
-	});
-
-	it("decodes &amp; entity", () => {
-		expect(generateExcerptFromDescription("A &amp; B")).toBe("A & B");
-	});
-
-	it("strips tags and decodes entities together", () => {
-		expect(generateExcerptFromDescription("<p>It&#39;s &amp; more</p>")).toBe(
-			"It's & more",
-		);
 	});
 
 	it("respects custom maxLength parameter", () => {

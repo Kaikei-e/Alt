@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("$app/env", () => ({ browser: true }));
 vi.mock("$app/paths", () => ({
@@ -133,5 +133,21 @@ describe("importOPMLClient CSRF handling", () => {
 			]),
 		).resolves.toEqual([IMPORT_RESULT, { ok: true }]);
 		expect(bff.issuedTokens).toHaveLength(1);
+	});
+});
+
+describe("opmlFileName", () => {
+	afterEach(() => {
+		vi.unstubAllEnvs();
+	});
+
+	it.each([
+		{ zone: "Asia/Tokyo", name: "alt-feeds-2026-12-26.opml" },
+		{ zone: "America/Los_Angeles", name: "alt-feeds-2026-12-25.opml" },
+	])("carries the reader's date in $zone", async ({ zone, name }) => {
+		vi.stubEnv("TZ", zone);
+		const { opmlFileName } = await import("./opml");
+
+		expect(opmlFileName(new Date("2026-12-25T16:30:00Z"))).toBe(name);
 	});
 });

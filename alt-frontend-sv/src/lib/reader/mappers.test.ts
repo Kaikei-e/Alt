@@ -1,6 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { KnowledgeHomeItemData } from "#lib/connect/knowledge_home.js";
-import { knowledgeHomeItemToReaderItem } from "./mappers.js";
+import { renderFeedFixture } from "../../../tests/fixtures/feeds";
+import {
+	knowledgeHomeItemToReaderItem,
+	renderFeedToReaderItem,
+} from "./mappers.js";
 
 function makeHomeItem(
 	overrides: Partial<KnowledgeHomeItemData> = {},
@@ -20,6 +24,23 @@ function makeHomeItem(
 		...overrides,
 	};
 }
+
+describe("renderFeedToReaderItem", () => {
+	afterEach(() => {
+		vi.unstubAllEnvs();
+	});
+
+	it.each([
+		{ zone: "Asia/Tokyo", shown: "Dec 26, 2026, 1:30 AM" },
+		{ zone: "America/Los_Angeles", shown: "Dec 25, 2026, 8:30 AM" },
+		{ zone: "UTC", shown: "Dec 25, 2026, 4:30 PM" },
+	])("shows the arrival time of the reader in $zone", ({ zone, shown }) => {
+		vi.stubEnv("TZ", zone);
+		const feed = { ...renderFeedFixture, created_at: "2026-12-25T16:30:00Z" };
+
+		expect(renderFeedToReaderItem(feed).publishedAt).toBe(shown);
+	});
+});
 
 describe("knowledgeHomeItemToReaderItem", () => {
 	it("maps a ready Japanese summary to initialSummary and leaves excerpt/fallbackDescription null", () => {
