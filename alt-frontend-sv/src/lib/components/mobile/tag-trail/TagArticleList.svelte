@@ -10,9 +10,11 @@ interface Props {
 	articles: TagTrailArticle[];
 	isLoading: boolean;
 	hasMore: boolean;
+	error?: string | null;
 	selectedTagName: string;
 	onTagClick: (tag: TagTrailTag) => void;
 	onLoadMore: () => void;
+	onRetry?: () => void;
 	getArticleTags: (articleId: string) => TagTrailTag[];
 	loadingArticleTags: Set<string>;
 }
@@ -21,9 +23,11 @@ const {
 	articles,
 	isLoading,
 	hasMore,
+	error = null,
 	selectedTagName,
 	onTagClick,
 	onLoadMore,
+	onRetry,
 	getArticleTags,
 	loadingArticleTags,
 }: Props = $props();
@@ -112,7 +116,22 @@ function handleOpenArticle(index: number) {
 			</div>
 		{/if}
 
-		{#if !isLoading && hasMore}
+		{#if !isLoading && error}
+			<div class="error-stripe mt-3">
+				<p class="error-text">{error}</p>
+				{#if onRetry}
+					<button
+						type="button"
+						onclick={onRetry}
+						class="error-link"
+					>
+						Try again
+					</button>
+				{/if}
+			</div>
+		{/if}
+
+		{#if !isLoading && !error && hasMore}
 			<button
 				type="button"
 				class="load-more-btn"
@@ -122,7 +141,7 @@ function handleOpenArticle(index: number) {
 			</button>
 		{/if}
 
-		{#if !isLoading && articles.length === 0}
+		{#if !isLoading && !error && articles.length === 0}
 			<div class="empty-state">
 				<p class="empty-text">No articles found with this tag</p>
 			</div>
@@ -271,6 +290,32 @@ function handleOpenArticle(index: number) {
 		font-size: 0.85rem;
 		font-style: italic;
 		color: var(--alt-ash, #999);
+	}
+
+	.error-stripe {
+		padding: 0.5rem 0.75rem;
+		border-left: 3px solid var(--alt-terracotta, #b85450);
+		background: #fef2f2;
+	}
+
+	.error-text {
+		font-family: var(--font-body, "Source Sans 3", sans-serif);
+		font-size: 0.8rem;
+		color: var(--alt-terracotta, #b85450);
+		margin: 0;
+	}
+
+	.error-link {
+		font-family: var(--font-body, "Source Sans 3", sans-serif);
+		font-size: 0.7rem;
+		color: var(--alt-primary, #2f4f4f);
+		background: transparent;
+		border: none;
+		cursor: pointer;
+		text-decoration: underline;
+		text-underline-offset: 2px;
+		padding: 0;
+		margin-top: 0.25rem;
 	}
 
 	.empty-state {
