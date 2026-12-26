@@ -1,5 +1,6 @@
 import {
 	CONNECT_RPC_PATHS,
+	CONNECT_SEARCH_HTML_RESPONSE,
 	CONNECT_SEARCH_RESPONSE,
 } from "../../fixtures/mockData";
 import { expect, test } from "../../fixtures/pomFixtures";
@@ -30,6 +31,26 @@ test.describe("mobile feeds routes - search", () => {
 		await expect(mobileSearchPage.resultItems).toHaveCount(1);
 		await expect(page.getByRole("link", { name: "AI Weekly" })).toBeVisible();
 		await expect(page.getByText("Search Results (1)")).toBeVisible();
+	});
+
+	test("search page shows an HTML hit as text", async ({
+		page,
+		mobileSearchPage,
+	}) => {
+		await page.route(CONNECT_RPC_PATHS.searchFeeds, (route) =>
+			fulfillJson(route, CONNECT_SEARCH_HTML_RESPONSE),
+		);
+
+		await mobileSearchPage.goto();
+		await mobileSearchPage.searchInput.click();
+		await mobileSearchPage.searchInput.pressSequentially("memory", {
+			delay: 50,
+		});
+		await expect(mobileSearchPage.searchButton).toBeEnabled();
+		await mobileSearchPage.searchButton.click();
+
+		await expect(page.getByText("Memory<T> and friends")).toBeVisible();
+		await expect(page.getByText('She said "ship it" & left')).toBeVisible();
 	});
 
 	test("search page shows validation errors on short queries", async ({

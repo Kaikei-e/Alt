@@ -47,7 +47,7 @@ func convertFeedsToProto(feeds []*domain.FeedItem) []*feedsv2.FeedItem {
 			Description:     feed.Description,
 			Link:            feed.Link, // domain.FeedItem keeps RSS-spec Link
 			Published:       formatTimeAgo(feed.PublishedParsed),
-			CreatedAt:       feed.PublishedParsed.Format(time.RFC3339),
+			CreatedAt:       formatRFC3339(feed.PublishedParsed),
 			Author:          formatAuthor(feed.Author, feed.Authors),
 			IsRead:          feed.IsRead,
 			OgImageUrl:      feed.OgImageURL,
@@ -113,6 +113,14 @@ func deriveSortKeyNextCursor(feeds []*domain.FeedItem, hasMore bool) (*string, e
 	}
 	cursor := lastFeed.CursorAt.Format(time.RFC3339Nano)
 	return &cursor, nil
+}
+
+// formatRFC3339 leaves an unknown time empty; clients would show it as Jan 1, 1.
+func formatRFC3339(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.Format(time.RFC3339)
 }
 
 // formatTimeAgo formats the time as a relative string (e.g., "2 hours ago").

@@ -18,15 +18,6 @@ export interface TagTrailHop {
 	name: string;
 }
 
-export interface RandomFeedResponse {
-	feed: {
-		id: string;
-		url: string;
-		title?: string;
-		description?: string;
-	} | null;
-}
-
 export interface ArticlesByTagResponse {
 	articles: Array<{
 		id: string;

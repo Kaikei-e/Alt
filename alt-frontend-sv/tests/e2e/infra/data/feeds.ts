@@ -157,7 +157,8 @@ export const CONNECT_TAG_TRAIL_FEED = {
 	id: "trail-feed-1",
 	url: "https://example.com/trail-feed",
 	title: "Random Trail Feed",
-	description: "A randomly selected feed for tag exploration.",
+	description:
+		'<p class="lead">A <b>random</b> feed &amp; its Vec&lt;T&gt;&#8230;</p>',
 	tags: [
 		{ id: "tag-1", name: "AI", createdAt: "2026-01-01T00:00:00Z" },
 		{

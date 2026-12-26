@@ -155,6 +155,9 @@ func (h *Handler) GetUnreadCount(
 // maxUnreadCountAge covers every time zone and a 25-hour day, but not the whole archive.
 const maxUnreadCountAge = 48 * time.Hour
 
+// maxClockLead forgives a small clock error. A later start would always count 0.
+const maxClockLead = 5 * time.Minute
+
 func unreadCountSince(requested *timestamppb.Timestamp, now time.Time) (time.Time, error) {
 	if requested == nil {
 		return now.UTC().Truncate(24 * time.Hour), nil
@@ -163,8 +166,8 @@ func unreadCountSince(requested *timestamppb.Timestamp, now time.Time) (time.Tim
 		return time.Time{}, fmt.Errorf("since: %w", err)
 	}
 	since := requested.AsTime()
-	if now.Sub(since) > maxUnreadCountAge {
-		return time.Time{}, fmt.Errorf("since must be within the last %s", maxUnreadCountAge)
+	if age := now.Sub(since); age > maxUnreadCountAge || age < -maxClockLead {
+		return time.Time{}, fmt.Errorf("since must be within the last %s and not in the future", maxUnreadCountAge)
 	}
 	return since, nil
 }

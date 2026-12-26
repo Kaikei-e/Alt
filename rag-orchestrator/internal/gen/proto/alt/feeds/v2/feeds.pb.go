@@ -221,7 +221,8 @@ type GetUnreadCountRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Lower bound (inclusive) for the arrival time of the counted articles: the
 	// reader's local midnight. Absent means 00:00 UTC. A time more than 48 hours
-	// in the past is rejected with INVALID_ARGUMENT.
+	// in the past or more than 5 minutes in the future is rejected with
+	// INVALID_ARGUMENT.
 	Since         *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=since,proto3" json:"since,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

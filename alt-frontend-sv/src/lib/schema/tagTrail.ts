@@ -3,7 +3,6 @@ export type {
 	ArticlesByTagResponse,
 	ArticleTagsResponse,
 	FeedTagsResponse,
-	RandomFeedResponse,
 	TagTrailArticle,
 	TagTrailHop,
 	TagTrailTag,

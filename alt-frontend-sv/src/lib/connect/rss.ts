@@ -7,14 +7,9 @@
 import type { Client, Transport } from "@connectrpc/connect";
 import { createClient } from "@connectrpc/connect";
 import {
-	decodeHtmlEntities,
-	stripHtmlToText,
-} from "#lib/domain/feed/sanitize.js";
-import {
 	type DeleteRSSFeedLinkResponse,
 	type ListRSSFeedLinksResponse,
 	type RSSFeedLink as ProtoRSSFeedLink,
-	type RandomSubscriptionResponse,
 	type RegisterFavoriteFeedResponse,
 	type RegisterRSSFeedResponse,
 	type RemoveFavoriteFeedResponse,
@@ -197,38 +192,5 @@ export async function removeFavoriteFeed(
 
 	return {
 		message: response.message,
-	};
-}
-
-/**
- * Random subscribed feed for Tag Trail discovery.
- */
-export interface RandomSubscription {
-	id: string;
-	title: string;
-	description: string;
-	link: string;
-	publishedAt: string;
-}
-
-/**
- * Fetches one random subscribed feed via Connect-RPC.
- * Replaces GET /v1/rss-feed-link/random for the Tag Trail feature.
- */
-export async function randomSubscription(
-	transport: Transport,
-): Promise<RandomSubscription> {
-	const client = createRSSClient(transport);
-	const response = (await client.randomSubscription(
-		{},
-	)) as RandomSubscriptionResponse;
-
-	return {
-		id: response.id,
-		title: decodeHtmlEntities(response.title),
-		// This RPC sends the publisher's HTML, unlike the feed lists.
-		description: stripHtmlToText(response.description),
-		link: response.link,
-		publishedAt: response.publishedAt,
 	};
 }

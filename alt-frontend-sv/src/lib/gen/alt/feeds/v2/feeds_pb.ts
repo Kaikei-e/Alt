@@ -117,7 +117,8 @@ export type GetUnreadCountRequest = Message<"alt.feeds.v2.GetUnreadCountRequest"
   /**
    * Lower bound (inclusive) for the arrival time of the counted articles: the
    * reader's local midnight. Absent means 00:00 UTC. A time more than 48 hours
-   * in the past is rejected with INVALID_ARGUMENT.
+   * in the past or more than 5 minutes in the future is rejected with
+   * INVALID_ARGUMENT.
    *
    * @generated from field: google.protobuf.Timestamp since = 1;
    */

@@ -47,5 +47,4 @@ export {
 	getArticlesByTagClient,
 	getArticleTagsClient,
 	getFeedTagsByIdClient,
-	getRandomSubscriptionClient,
 } from "./tagTrail";
