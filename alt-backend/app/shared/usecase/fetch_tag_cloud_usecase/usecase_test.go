@@ -828,31 +828,32 @@ func TestFetchTagCloudUsecase_StaleWhileRevalidate(t *testing.T) {
 
 		// Advance into stale window
 		currentTime = currentTime.Add(31 * time.Minute)
+		key := cacheKey{userID: tagCloudTestUserA, limit: 300}
 
-		items1, _, state1, start1 := usecase.getCached(300)
+		items1, _, state1, start1 := usecase.getCached(key)
 		if len(items1) != 1 || state1 != cacheStateStale || !start1 {
 			t.Fatalf("first stale getCached = (%v, %q, %v), want (len 1, %q, true)", items1, state1, start1, cacheStateStale)
 		}
 
-		items2, _, state2, start2 := usecase.getCached(300)
+		items2, _, state2, start2 := usecase.getCached(key)
 		if len(items2) != 1 || state2 != cacheStateStale || start2 {
 			t.Fatalf("second stale getCached = (%v, %q, %v), want (len 1, %q, false)", items2, state2, start2, cacheStateStale)
 		}
 
-		// Failed synchronous refreshInBackground must reset u.refreshing to false
+		// Failed synchronous refreshInBackground must reset entry.refreshing to false
 		port.items = nil
 		port.err = errors.New("upstream failure")
 		usecase.mu.Lock()
-		usecase.refreshing = true
+		usecase.cache[key].refreshing = true
 		usecase.mu.Unlock()
 
-		usecase.refreshInBackground(ctx, 300)
+		usecase.refreshInBackground(ctx, key)
 
 		usecase.mu.Lock()
-		refreshing := usecase.refreshing
+		refreshing := usecase.cache[key].refreshing
 		usecase.mu.Unlock()
 		if refreshing {
-			t.Fatal("expected u.refreshing to be false after failed refreshInBackground")
+			t.Fatal("expected entry.refreshing to be false after failed refreshInBackground")
 		}
 	})
 
@@ -864,17 +865,18 @@ func TestFetchTagCloudUsecase_StaleWhileRevalidate(t *testing.T) {
 		}
 
 		usecase := NewFetchTagCloudUsecase(port, 30*time.Minute)
+		key := cacheKey{userID: tagCloudTestUserA, limit: 300}
 		usecase.mu.Lock()
-		usecase.refreshing = true
+		usecase.cache[key] = &cacheEntry{refreshing: true}
 		usecase.mu.Unlock()
 
-		usecase.refreshInBackground(ctx, 300)
+		usecase.refreshInBackground(ctx, key)
 
 		usecase.mu.Lock()
-		refreshing := usecase.refreshing
+		refreshing := usecase.cache[key].refreshing
 		usecase.mu.Unlock()
 		if refreshing {
-			t.Fatal("expected u.refreshing to be false after panic in refreshInBackground")
+			t.Fatal("expected entry.refreshing to be false after panic in refreshInBackground")
 		}
 	})
 

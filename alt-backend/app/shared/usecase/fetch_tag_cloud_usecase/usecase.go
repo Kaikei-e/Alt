@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"golang.org/x/sync/singleflight"
 )
 
@@ -27,19 +28,27 @@ const (
 	cacheStateRefresh cacheState = "refresh"
 )
 
+type cacheKey struct {
+	userID uuid.UUID
+	limit  int
+}
+
+type cacheEntry struct {
+	items      []*domain.TagCloudItem
+	edges      []*domain.TagCloudEdge
+	cachedAt   time.Time
+	refreshing bool
+}
+
 // FetchTagCloudUsecase orchestrates fetching tag cloud data with in-memory caching.
 type FetchTagCloudUsecase struct {
 	fetchTagCloudPort fetch_tag_cloud_port.FetchTagCloudPort
 
-	mu          sync.Mutex
-	cachedItems []*domain.TagCloudItem
-	cachedEdges []*domain.TagCloudEdge
-	cachedLimit int
-	cachedAt    time.Time
-	cacheTTL    time.Duration
-	maxStale    time.Duration
-	refreshing  bool
-	now         func() time.Time
+	mu       sync.Mutex
+	cache    map[cacheKey]*cacheEntry
+	cacheTTL time.Duration
+	maxStale time.Duration
+	now      func() time.Time
 
 	sf singleflight.Group
 }
@@ -53,10 +62,19 @@ type computedTagCloud struct {
 func NewFetchTagCloudUsecase(port fetch_tag_cloud_port.FetchTagCloudPort, cacheTTL time.Duration) *FetchTagCloudUsecase {
 	return &FetchTagCloudUsecase{
 		fetchTagCloudPort: port,
+		cache:             make(map[cacheKey]*cacheEntry),
 		cacheTTL:          cacheTTL,
 		maxStale:          defaultMaxStale,
 		now:               time.Now,
 	}
+}
+
+func requireTagCloudUserID(ctx context.Context) (uuid.UUID, error) {
+	user, err := domain.GetUserFromContext(ctx)
+	if err != nil || user == nil || user.UserID == uuid.Nil {
+		return uuid.Nil, errors.New("user id is required")
+	}
+	return user.UserID, nil
 }
 
 // Execute fetches tag cloud data with validation and caching.
@@ -75,6 +93,9 @@ func (u *FetchTagCloudUsecase) Refresh(ctx context.Context, limit int) ([]*domai
 // fetching tag cooccurrences or computing the 3D force-directed layout.
 // Used by the data-plane RPC handler where only tag names and counts are returned.
 func (u *FetchTagCloudUsecase) ExecuteCountsOnly(ctx context.Context, limit int) ([]*domain.TagCloudItem, error) {
+	if _, err := requireTagCloudUserID(ctx); err != nil {
+		return nil, err
+	}
 	if limit <= 0 {
 		limit = 300
 	}
@@ -93,6 +114,10 @@ func (u *FetchTagCloudUsecase) ExecuteCountsOnly(ctx context.Context, limit int)
 }
 
 func (u *FetchTagCloudUsecase) execute(ctx context.Context, limit int, forceRefresh bool) ([]*domain.TagCloudItem, []*domain.TagCloudEdge, error) {
+	userID, err := requireTagCloudUserID(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
 	if limit <= 0 {
 		limit = 300
 	}
@@ -101,12 +126,12 @@ func (u *FetchTagCloudUsecase) execute(ctx context.Context, limit int, forceRefr
 		return nil, nil, errors.New("limit cannot exceed 500")
 	}
 
-	// Check cache (skip when force-refreshing)
+	key := cacheKey{userID: userID, limit: limit}
 	if !forceRefresh {
-		if cachedItems, cachedEdges, state, startRefresh := u.getCached(limit); cachedItems != nil {
+		if cachedItems, cachedEdges, state, startRefresh := u.getCached(key); cachedItems != nil {
 			logger.Logger.InfoContext(ctx, "tag cloud cache hit", "limit", limit, "cache_state", string(state))
 			if startRefresh {
-				go u.refreshInBackground(ctx, limit)
+				go u.refreshInBackground(ctx, key)
 			}
 			return cachedItems, cachedEdges, nil
 		}
@@ -116,39 +141,43 @@ func (u *FetchTagCloudUsecase) execute(ctx context.Context, limit int, forceRefr
 	if forceRefresh {
 		state = cacheStateRefresh
 	}
-	items, edges, err := u.computeCoalesced(ctx, limit, forceRefresh, state)
+	items, edges, err := u.computeCoalesced(ctx, key, forceRefresh, state)
 	if err != nil {
 		return nil, nil, err
 	}
 	return deepCopyItems(items), deepCopyEdges(edges), nil
 }
 
-func (u *FetchTagCloudUsecase) refreshInBackground(reqCtx context.Context, limit int) {
+func (u *FetchTagCloudUsecase) refreshInBackground(reqCtx context.Context, key cacheKey) {
 	defer func() {
 		if r := recover(); r != nil {
-			u.mu.Lock()
-			u.refreshing = false
-			u.mu.Unlock()
-			logger.Logger.ErrorContext(reqCtx, "panic during background tag cloud refresh", "limit", limit, "panic", r)
+			u.clearRefreshing(key)
+			logger.Logger.ErrorContext(reqCtx, "panic during background tag cloud refresh", "limit", key.limit, "panic", r)
 		}
 	}()
 
-	if _, _, err := u.computeCoalesced(reqCtx, limit, false, cacheStateRefresh); err != nil {
-		u.mu.Lock()
-		u.refreshing = false
-		u.mu.Unlock()
-		logger.Logger.WarnContext(reqCtx, "failed to refresh tag cloud in background", "limit", limit, "error", err)
+	if _, _, err := u.computeCoalesced(reqCtx, key, false, cacheStateRefresh); err != nil {
+		u.clearRefreshing(key)
+		logger.Logger.WarnContext(reqCtx, "failed to refresh tag cloud in background", "limit", key.limit, "error", err)
 	}
 }
 
-func (u *FetchTagCloudUsecase) computeCoalesced(ctx context.Context, limit int, forceRefresh bool, state cacheState) ([]*domain.TagCloudItem, []*domain.TagCloudEdge, error) {
-	key := strconv.Itoa(limit)
-	val, err, _ := u.sf.Do(key, func() (any, error) {
+func (u *FetchTagCloudUsecase) clearRefreshing(key cacheKey) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if entry, ok := u.cache[key]; ok {
+		entry.refreshing = false
+	}
+}
+
+func (u *FetchTagCloudUsecase) computeCoalesced(ctx context.Context, key cacheKey, forceRefresh bool, state cacheState) ([]*domain.TagCloudItem, []*domain.TagCloudEdge, error) {
+	sfKey := key.userID.String() + ":" + strconv.Itoa(key.limit)
+	val, err, _ := u.sf.Do(sfKey, func() (any, error) {
 		// Detach from the first caller's cancellation so one client disconnect
 		// does not abort coalesced cold callers or background revalidation.
 		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), computeTimeout)
 		defer cancel()
-		return u.compute(cctx, limit, forceRefresh, state)
+		return u.compute(cctx, key, forceRefresh, state)
 	})
 	if err != nil {
 		return nil, nil, err
@@ -157,10 +186,10 @@ func (u *FetchTagCloudUsecase) computeCoalesced(ctx context.Context, limit int, 
 	return res.items, res.edges, nil
 }
 
-func (u *FetchTagCloudUsecase) compute(ctx context.Context, limit int, forceRefresh bool, state cacheState) (computedTagCloud, error) {
-	logger.Logger.InfoContext(ctx, "fetching tag cloud", "limit", limit, "forceRefresh", forceRefresh, "cache_state", string(state))
+func (u *FetchTagCloudUsecase) compute(ctx context.Context, key cacheKey, forceRefresh bool, state cacheState) (computedTagCloud, error) {
+	logger.Logger.InfoContext(ctx, "fetching tag cloud", "limit", key.limit, "forceRefresh", forceRefresh, "cache_state", string(state))
 
-	items, err := u.fetchTagCloudPort.FetchTagCloud(ctx, limit)
+	items, err := u.fetchTagCloudPort.FetchTagCloud(ctx, key.limit)
 	if err != nil {
 		logger.Logger.ErrorContext(ctx, "failed to fetch tag cloud", "error", err)
 		return computedTagCloud{}, err
@@ -169,7 +198,6 @@ func (u *FetchTagCloudUsecase) compute(ctx context.Context, limit int, forceRefr
 	logger.Logger.InfoContext(ctx, "successfully fetched tag cloud", "count", len(items))
 
 	var edges []*domain.TagCloudEdge
-	// Compute 3D layout, communities, and edges using co-occurrences
 	if len(items) > 0 {
 		tagNames := make([]string, len(items))
 		for i, item := range items {
@@ -202,47 +230,48 @@ func (u *FetchTagCloudUsecase) compute(ctx context.Context, limit int, forceRefr
 		)
 	}
 
-	// Store in cache
-	u.setCache(limit, items, edges)
+	u.setCache(key, items, edges)
 
 	return computedTagCloud{items: items, edges: edges}, nil
 }
 
-// getCached returns deep copies of cached items and edges if within maxStale,
-// the cache state, and whether the caller should start a background refresh.
-func (u *FetchTagCloudUsecase) getCached(limit int) ([]*domain.TagCloudItem, []*domain.TagCloudEdge, cacheState, bool) {
+func (u *FetchTagCloudUsecase) getCached(key cacheKey) ([]*domain.TagCloudItem, []*domain.TagCloudEdge, cacheState, bool) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 
 	now := u.now()
-	if u.cachedItems == nil || u.cachedLimit != limit {
+	entry, ok := u.cache[key]
+	if !ok || entry.items == nil {
 		return nil, nil, cacheStateMiss, false
 	}
 
-	age := now.Sub(u.cachedAt)
+	age := now.Sub(entry.cachedAt)
 	if age <= u.cacheTTL {
-		return deepCopyItems(u.cachedItems), deepCopyEdges(u.cachedEdges), cacheStateFresh, false
+		return deepCopyItems(entry.items), deepCopyEdges(entry.edges), cacheStateFresh, false
 	}
 	if age <= u.maxStale {
-		startRefresh := !u.refreshing
+		startRefresh := !entry.refreshing
 		if startRefresh {
-			u.refreshing = true
+			entry.refreshing = true
 		}
-		return deepCopyItems(u.cachedItems), deepCopyEdges(u.cachedEdges), cacheStateStale, startRefresh
+		return deepCopyItems(entry.items), deepCopyEdges(entry.edges), cacheStateStale, startRefresh
 	}
 	return nil, nil, cacheStateMiss, false
 }
 
-// setCache stores the items and edges in the cache.
-func (u *FetchTagCloudUsecase) setCache(limit int, items []*domain.TagCloudItem, edges []*domain.TagCloudEdge) {
+func (u *FetchTagCloudUsecase) setCache(key cacheKey, items []*domain.TagCloudItem, edges []*domain.TagCloudEdge) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 
-	u.cachedItems = items
-	u.cachedEdges = edges
-	u.cachedLimit = limit
-	u.refreshing = false
-	u.cachedAt = u.now()
+	if u.cache == nil {
+		u.cache = make(map[cacheKey]*cacheEntry)
+	}
+	u.cache[key] = &cacheEntry{
+		items:      items,
+		edges:      edges,
+		cachedAt:   u.now(),
+		refreshing: false,
+	}
 }
 
 // deepCopyItems creates a deep copy of TagCloudItem slice.

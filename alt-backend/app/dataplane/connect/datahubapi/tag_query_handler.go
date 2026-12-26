@@ -111,6 +111,11 @@ func (h *Handler) GetTagCooccurrences(ctx context.Context, req *connect.Request[
 		return nil, connect.NewError(connect.CodeInvalidArgument,
 			fmt.Errorf("tag_names exceeds the %d entry limit", maxTagLimit))
 	}
+	userID, err := requiredUserID(req.Header().Get("X-Alt-User-Id"))
+	if err != nil {
+		return nil, err
+	}
+	ctx = attachHeaderUserContext(ctx, userID.String())
 
 	items, err := h.tagRead.Cooccurrences(ctx, names)
 	if err != nil {

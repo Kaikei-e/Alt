@@ -290,9 +290,16 @@ func NewLatestArticleGateway(client datahubv1connect.DataHubServiceClient) *Late
 // FetchLatestArticleByFeedID returns (nil, nil) for a feed with no articles,
 // which is the ordinary state of a feed registered but not yet crawled.
 func (g *LatestArticleGateway) FetchLatestArticleByFeedID(ctx context.Context, feedID uuid.UUID) (*domain.ArticleContent, error) {
-	resp, err := g.client.GetLatestArticleByFeedID(ctx, connect.NewRequest(&datahubv1.GetLatestArticleByFeedIDRequest{
+	user, err := domain.GetUserFromContext(ctx)
+	if err != nil || user == nil || user.UserID == uuid.Nil {
+		return nil, fmt.Errorf("authentication required: user_id is empty")
+	}
+
+	req := connect.NewRequest(&datahubv1.GetLatestArticleByFeedIDRequest{
 		FeedId: feedID.String(),
-	}))
+	})
+	req.Header().Set("X-Alt-User-Id", user.UserID.String())
+	resp, err := g.client.GetLatestArticleByFeedID(ctx, req)
 	if err != nil {
 		return nil, fmt.Errorf("get latest article for feed %s: %w", feedID, err)
 	}

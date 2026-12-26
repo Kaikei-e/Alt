@@ -361,6 +361,11 @@ func (h *Handler) GetLatestArticleByFeedID(ctx context.Context, req *connect.Req
 	if err != nil {
 		return nil, err
 	}
+	userID, err := requiredUserID(req.Header().Get("X-Alt-User-Id"))
+	if err != nil {
+		return nil, err
+	}
+	ctx = attachHeaderUserContext(ctx, userID.String())
 
 	article, err := h.articleRead.GetLatestByFeedID(ctx, feedID)
 	if err != nil {

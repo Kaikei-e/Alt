@@ -124,8 +124,15 @@ func (g *TagGateway) UpsertArticleTags(ctx context.Context, articleID, feedID st
 // fetch_tag_cloud_usecase, along with its 30-minute cache: a pure function
 // over the numbers, and a TTL, are both the caller's (ADR-000954 D4).
 func (g *TagGateway) FetchTagCloud(ctx context.Context, limit int) ([]*domain.TagCloudItem, error) {
+	user, err := domain.GetUserFromContext(ctx)
+	if err != nil || user == nil || user.UserID == uuid.Nil {
+		return nil, errors.New("authentication required: user_id is empty")
+	}
+	userID := user.UserID.String()
+
 	resp, err := g.client.FetchTagCloud(ctx, connect.NewRequest(&datahubv1.FetchTagCloudRequest{
-		Limit: safeconv.Int32(limit),
+		Limit:  safeconv.Int32(limit),
+		UserId: &userID,
 	}))
 	if err != nil {
 		return nil, fmt.Errorf("fetch tag cloud: %w", err)
@@ -145,10 +152,16 @@ func (g *TagGateway) FetchTagCooccurrences(ctx context.Context, tagNames []strin
 	if len(tagNames) == 0 {
 		return nil, nil
 	}
+	user, err := domain.GetUserFromContext(ctx)
+	if err != nil || user == nil || user.UserID == uuid.Nil {
+		return nil, errors.New("authentication required: user_id is empty")
+	}
 
-	resp, err := g.client.GetTagCooccurrences(ctx, connect.NewRequest(&datahubv1.GetTagCooccurrencesRequest{
+	req := connect.NewRequest(&datahubv1.GetTagCooccurrencesRequest{
 		TagNames: tagNames,
-	}))
+	})
+	req.Header().Set("X-Alt-User-Id", user.UserID.String())
+	resp, err := g.client.GetTagCooccurrences(ctx, req)
 	if err != nil {
 		return nil, fmt.Errorf("get tag cooccurrences for %d tags: %w", len(tagNames), err)
 	}

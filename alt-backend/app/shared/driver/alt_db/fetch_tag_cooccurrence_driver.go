@@ -5,13 +5,27 @@ import (
 	"alt/utils/logger"
 	"context"
 	"errors"
+
+	"github.com/google/uuid"
 )
 
-// FetchTagCooccurrences fetches pairs of tags that share articles.
-// Only returns pairs where both tag names are in the provided list and share at least 2 articles.
 func (r *TagRepository) FetchTagCooccurrences(ctx context.Context, tagNames []string) ([]*domain.TagCooccurrence, error) {
 	if len(tagNames) == 0 {
 		return nil, nil
+	}
+	userID := userIDFromContext(ctx)
+	if userID == nil || *userID == uuid.Nil {
+		return nil, errors.New("user id is required")
+	}
+	return r.FetchTagCooccurrencesForUser(ctx, *userID, tagNames)
+}
+
+func (r *TagRepository) FetchTagCooccurrencesForUser(ctx context.Context, userID uuid.UUID, tagNames []string) ([]*domain.TagCooccurrence, error) {
+	if len(tagNames) == 0 {
+		return nil, nil
+	}
+	if userID == uuid.Nil {
+		return nil, errors.New("user id is required")
 	}
 
 	// Filter feed_tags first to bound the self-join scope, then rank pairs by
@@ -25,6 +39,9 @@ func (r *TagRepository) FetchTagCooccurrences(ctx context.Context, tagNames []st
 			SELECT tt.tag_name, COUNT(DISTINCT at.article_id) AS article_count
 			FROM target_tags tt
 			INNER JOIN article_tags at ON at.feed_tag_id = tt.id
+			INNER JOIN articles a ON a.id = at.article_id
+			WHERE a.user_id = $2
+			  AND a.deleted_at IS NULL
 			GROUP BY tt.tag_name
 		),
 		pair_counts AS (
@@ -33,10 +50,13 @@ func (r *TagRepository) FetchTagCooccurrences(ctx context.Context, tagNames []st
 			       COUNT(DISTINCT at1.article_id) AS shared_count
 			FROM article_tags at1
 			INNER JOIN target_tags tt1 ON at1.feed_tag_id = tt1.id
+			INNER JOIN articles a ON a.id = at1.article_id
 			INNER JOIN article_tags at2
 			  ON at1.article_id = at2.article_id AND at1.feed_tag_id <> at2.feed_tag_id
 			INNER JOIN target_tags tt2
 			  ON at2.feed_tag_id = tt2.id AND tt1.tag_name < tt2.tag_name
+			WHERE a.user_id = $2
+			  AND a.deleted_at IS NULL
 			GROUP BY tt1.tag_name, tt2.tag_name
 			HAVING COUNT(DISTINCT at1.article_id) >= 2
 		)
@@ -51,7 +71,7 @@ func (r *TagRepository) FetchTagCooccurrences(ctx context.Context, tagNames []st
 		LIMIT 2000
 	`
 
-	rows, err := r.pool.Query(ctx, query, tagNames)
+	rows, err := r.pool.Query(ctx, query, tagNames, userID)
 	if err != nil {
 		logger.Logger.ErrorContext(ctx, "error fetching tag cooccurrences", "error", err)
 		return nil, errors.New("error fetching tag cooccurrences")

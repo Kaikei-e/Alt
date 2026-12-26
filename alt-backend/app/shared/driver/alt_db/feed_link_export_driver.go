@@ -41,10 +41,6 @@ const feedLinksForExportByUserQuery = `
 			SELECT 1 FROM user_feed_subscriptions ufs
 			WHERE ufs.feed_link_id = fl.id AND ufs.user_id = $1
 		)
-		OR NOT EXISTS (
-			SELECT 1 FROM user_feed_subscriptions ufs_any
-			WHERE ufs_any.user_id = $1
-		)
 		ORDER BY fl.url ASC
 	`
 

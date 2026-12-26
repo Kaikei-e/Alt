@@ -13,7 +13,7 @@ import (
 const fetchLatestArticleByFeedQuery = `
 	SELECT id, title, content, url
 	FROM articles
-	WHERE feed_id = $1
+	WHERE feed_id = $1 AND user_id = $2 AND deleted_at IS NULL
 	ORDER BY created_at DESC
 	LIMIT 1
 `
@@ -24,9 +24,13 @@ func (r *ArticleRepository) FetchLatestArticleByFeedID(ctx context.Context, feed
 	if r == nil || r.pool == nil {
 		return nil, errors.New("database connection not available")
 	}
+	userID := userIDFromContext(ctx)
+	if userID == nil || *userID == uuid.Nil {
+		return nil, errors.New("user id is required")
+	}
 
 	var article domain.ArticleContent
-	err := r.pool.QueryRow(ctx, fetchLatestArticleByFeedQuery, feedID).Scan(
+	err := r.pool.QueryRow(ctx, fetchLatestArticleByFeedQuery, feedID, *userID).Scan(
 		&article.ID,
 		&article.Title,
 		&article.Content,
