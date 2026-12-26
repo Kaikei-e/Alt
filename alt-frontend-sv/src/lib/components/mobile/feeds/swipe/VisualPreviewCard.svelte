@@ -76,10 +76,7 @@ const cardStyle = $derived.by(() => {
 
 const hasDescription = $derived(Boolean(feed.description));
 const publishedLabel = $derived(
-	formatCompactDate(feed.created_at) ||
-		formatCompactDate(feed.published) ||
-		feed.publishedAtFormatted ||
-		null,
+	formatCompactDate(feed.created_at || feed.published),
 );
 
 $effect(() => {

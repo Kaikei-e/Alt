@@ -1,5 +1,6 @@
 <script lang="ts">
 import type { RenderFeed } from "#lib/schema/feed.js";
+import { formatPublishedDate } from "#lib/utils/feed.js";
 
 interface Props {
 	feed: RenderFeed;
@@ -53,7 +54,7 @@ const handleRemove = async () => {
 		</p>
 
 		<span class="clipping-dateline">
-			{feed.publishedAtFormatted ?? ""}{feed.author ? ` \u00b7 ${feed.author}` : ""}
+			{formatPublishedDate(feed.created_at || feed.published)}{feed.author ? ` \u00b7 ${feed.author}` : ""}
 		</span>
 
 		<div class="clipping-actions">

@@ -1,5 +1,4 @@
 import {
-	formatPublishedDate,
 	generateExcerptFromDescription,
 	mergeTagsLabel,
 	normalizeUrl,
@@ -11,16 +10,38 @@ function sanitizeUrl(url: string): string {
 	return sanitizeHrefUrl(url) ?? "";
 }
 
-/** Decode common HTML entities. SSR-safe (no DOMParser). */
+// The names that occur in our feeds. Any other name stays as written.
+const NAMED_ENTITIES = new Map([
+	["amp", "&"],
+	["lt", "<"],
+	["gt", ">"],
+	["quot", '"'],
+	["apos", "'"],
+	["nbsp", "\u00a0"],
+	["lsquo", "\u2018"],
+	["rsquo", "\u2019"],
+	["ldquo", "\u201c"],
+	["rdquo", "\u201d"],
+	["hellip", "\u2026"],
+]);
+
+function isCharacter(codePoint: number): boolean {
+	const isSurrogate = codePoint >= 0xd800 && codePoint <= 0xdfff;
+	return codePoint > 0 && codePoint <= 0x10ffff && !isSurrogate;
+}
+
+/** One pass, so nothing is decoded twice. The result is for text nodes, never `{@html}`. */
 export function decodeHtmlEntities(text: string): string {
-	return text
-		.replace(/&lt;/g, "<")
-		.replace(/&gt;/g, ">")
-		.replace(/&quot;/g, '"')
-		.replace(/&#0?39;/g, "'")
-		.replace(/&apos;/g, "'")
-		.replace(/&#x27;/g, "'")
-		.replace(/&amp;/g, "&");
+	return text.replace(
+		/&(?:#(\d+)|#x([\da-f]+)|([a-z]+));/gi,
+		(written, decimal?: string, hex?: string, name?: string) => {
+			if (name) return NAMED_ENTITIES.get(name) ?? written;
+			const codePoint = decimal
+				? Number.parseInt(decimal, 10)
+				: Number.parseInt(hex ?? "", 16);
+			return isCharacter(codePoint) ? String.fromCodePoint(codePoint) : written;
+		},
+	);
 }
 
 /**
@@ -41,22 +62,16 @@ export function stripHtmlToText(content: string | null | undefined): string {
 	return decodeHtmlEntities(textOnly);
 }
 
-function sanitizeContent(
-	content: string | null | undefined,
-	maxLength = 1000,
-): string {
-	const decoded = stripHtmlToText(content);
-	return decoded.length > maxLength ? decoded.slice(0, maxLength) : decoded;
-}
-
-export function sanitizeFeed(rawFeed: BackendFeedItem): SanitizedFeed {
+/** List RPCs send text, so a `<T>` is a word; search hits are HTML and need `stripHtmlToText`. */
+export function sanitizeFeed(
+	rawFeed: BackendFeedItem,
+	descriptionToText: (description: string) => string = decodeHtmlEntities,
+): SanitizedFeed {
+	const author = rawFeed.author?.name || rawFeed.authors?.[0]?.name || "";
 	const sanitized = {
-		title: sanitizeContent(rawFeed.title || "", 200),
-		description: sanitizeContent(rawFeed.description || "", 500),
-		author: sanitizeContent(
-			rawFeed.author?.name || rawFeed.authors?.[0]?.name || "",
-			100,
-		),
+		title: decodeHtmlEntities(rawFeed.title || "").slice(0, 200),
+		description: descriptionToText(rawFeed.description || "").slice(0, 500),
+		author: decodeHtmlEntities(author).slice(0, 100),
 		link: sanitizeUrl(rawFeed.link || ""),
 	};
 
@@ -81,9 +96,6 @@ export function sanitizeFeed(rawFeed: BackendFeedItem): SanitizedFeed {
 export function toRenderFeed(feed: SanitizedFeed, tags?: string[]): RenderFeed {
 	return {
 		...feed,
-		publishedAtFormatted: formatPublishedDate(
-			feed.published || feed.created_at,
-		),
 		mergedTagsLabel: mergeTagsLabel(tags),
 		normalizedUrl: normalizeUrl(feed.link),
 		excerpt: generateExcerptFromDescription(feed.description),

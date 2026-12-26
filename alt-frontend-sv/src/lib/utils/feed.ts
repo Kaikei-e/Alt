@@ -1,12 +1,8 @@
-/**
- * Server-side feed formatting utilities for LCP optimization
- * These functions generate render-ready values on the server to reduce client-side processing
- */
-
-import { decodeHtmlEntities } from "#lib/domain/feed/sanitize.js";
+/** Render-ready values for feed cards. */
 
 /**
  * Formats a date string to a human-readable format with time
+ * in the runtime's time zone, so call it where the date is drawn, not in a load.
  * @param dateString - ISO date string or RFC3339 format
  * @returns Formatted date string (e.g., "Nov 23, 2025, 2:30 PM")
  */
@@ -23,16 +19,12 @@ export function formatPublishedDate(
 			return "";
 		}
 
-		// Format as "Nov 23, 2025, 2:30 PM". `timeZone` is pinned explicitly so
-		// SSR (server TZ) and hydration (browser TZ) always agree — otherwise
-		// this runs once per environment and produces two different strings.
 		return date.toLocaleString("en-US", {
 			year: "numeric",
 			month: "short",
 			day: "numeric",
 			hour: "numeric",
 			minute: "2-digit",
-			timeZone: "UTC",
 		});
 	} catch {
 		return "";
@@ -62,14 +54,10 @@ export function formatCompactDate(
 			return "";
 		}
 
-		// `timeZone` pinned for the same reason as formatPublishedDate: an
-		// unpinned format renders one string on the server and another in the
-		// browser, and hydration reports the mismatch.
 		return date.toLocaleDateString("en-US", {
 			year: "numeric",
 			month: "short",
 			day: "numeric",
-			timeZone: "UTC",
 		});
 	} catch {
 		return "";
@@ -147,13 +135,7 @@ export function generateExcerptFromDescription(
 		return "";
 	}
 
-	// Remove HTML tags and decode entities
-	const textOnly = decodeHtmlEntities(
-		description
-			.replace(/<[^>]*>/g, " ")
-			.replace(/\s+/g, " ")
-			.trim(),
-	);
+	const textOnly = description.replace(/\s+/g, " ").trim();
 
 	if (textOnly.length <= maxLength) {
 		return textOnly;

@@ -25,7 +25,6 @@ function makeFeed(
 		published: "2026-11-18T12:00:00Z",
 		created_at: `2026-11-18T12:${String(index).padStart(2, "0")}:00Z`,
 		author: "Alt",
-		publishedAtFormatted: "Nov 18, 2026",
 		mergedTagsLabel: "Tech",
 		excerpt: `Excerpt ${index}`,
 		isRead: false,

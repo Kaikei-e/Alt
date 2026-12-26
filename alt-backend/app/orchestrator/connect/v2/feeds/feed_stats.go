@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"golang.org/x/sync/errgroup"
 	"golang.org/x/sync/singleflight"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	feedsv2 "alt/gen/proto/alt/feeds/v2"
 
@@ -136,9 +137,10 @@ func (h *Handler) GetUnreadCount(
 		return nil, connect.NewError(connect.CodeUnauthenticated, nil)
 	}
 
-	// Default to start of today (00:00:00 UTC)
-	now := time.Now().UTC()
-	since := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	since, err := unreadCountSince(req.Msg.GetSince(), time.Now())
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+	}
 
 	count, err := h.deps.TodayUnreadCount.Execute(ctx, since)
 	if err != nil {
@@ -148,6 +150,23 @@ func (h *Handler) GetUnreadCount(
 	return connect.NewResponse(&feedsv2.GetUnreadCountResponse{
 		Count: int64(count),
 	}), nil
+}
+
+// maxUnreadCountAge covers every time zone and a 25-hour day, but not the whole archive.
+const maxUnreadCountAge = 48 * time.Hour
+
+func unreadCountSince(requested *timestamppb.Timestamp, now time.Time) (time.Time, error) {
+	if requested == nil {
+		return now.UTC().Truncate(24 * time.Hour), nil
+	}
+	if err := requested.CheckValid(); err != nil {
+		return time.Time{}, fmt.Errorf("since: %w", err)
+	}
+	since := requested.AsTime()
+	if now.Sub(since) > maxUnreadCountAge {
+		return time.Time{}, fmt.Errorf("since must be within the last %s", maxUnreadCountAge)
+	}
+	return since, nil
 }
 
 // StreamFeedStats streams real-time feed statistics updates.

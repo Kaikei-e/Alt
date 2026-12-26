@@ -3,6 +3,7 @@ syntax = "proto3";
 package alt.feeds.v2;
 
 import "alt/api/v1/visibility.proto";
+import "google/protobuf/timestamp.proto";
 
 option go_package = "alt/gen/proto/alt/feeds/v2;feedsv2";
 
@@ -35,7 +36,12 @@ message GetDetailedFeedStatsResponse {
 }
 
 // GetUnreadCountRequest is the request for getting unread article count
-message GetUnreadCountRequest {}
+message GetUnreadCountRequest {
+  // Lower bound (inclusive) for the arrival time of the counted articles: the
+  // reader's local midnight. Absent means 00:00 UTC. A time more than 48 hours
+  // in the past is rejected with INVALID_ARGUMENT.
+  google.protobuf.Timestamp since = 1;
+}
 
 // GetUnreadCountResponse contains the unread article count
 message GetUnreadCountResponse {

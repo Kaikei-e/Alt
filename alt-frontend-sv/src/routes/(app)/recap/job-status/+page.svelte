@@ -188,11 +188,12 @@ function handleCloseDetailSheet() {
 	selectedJob = null;
 }
 
-const successRate = $derived(
-	jobProgress.data?.stats.success_rate_24h
-		? `${(jobProgress.data.stats.success_rate_24h * 100).toFixed(1)}%`
-		: "—",
-);
+// The rate is also 0 on a day without jobs, so the job count decides.
+const successRate = $derived.by(() => {
+	const stats = jobProgress.data?.stats;
+	if (!stats?.total_jobs_24h) return "—";
+	return `${(stats.success_rate_24h * 100).toFixed(1)}%`;
+});
 
 const avgDuration = $derived.by(() => {
 	const secs = jobProgress.data?.stats.avg_duration_secs;

@@ -24,8 +24,7 @@ func (p *recordingUnreadCountPort) Execute(_ context.Context, since time.Time) (
 	return 42, nil
 }
 
-// getUnreadCount decodes the body as connect does, unknown fields included, so
-// the test speaks the JSON that the browser sends.
+// getUnreadCount takes the JSON that the browser sends and decodes it as connect does.
 func getUnreadCount(t *testing.T, body string) (*recordingUnreadCountPort, *connect.Response[feedsv2.GetUnreadCountResponse], error) {
 	t.Helper()
 	msg := &feedsv2.GetUnreadCountRequest{}

@@ -12,6 +12,7 @@ import { ReadingSurface } from "#lib/reading/instrumentation.js";
 import {
 	type RenderFeed,
 	sanitizeFeed,
+	stripHtmlToText,
 	toRenderFeed,
 } from "#lib/schema/feed.js";
 import { isDesktop } from "#lib/stores/viewport.svelte.js";
@@ -98,7 +99,7 @@ async function handleSearch() {
 
 		const rawResults = result.results ?? [];
 		const mapped = rawResults.map((item) =>
-			toRenderFeed(sanitizeFeed(item), item.tags),
+			toRenderFeed(sanitizeFeed(item, stripHtmlToText), item.tags),
 		);
 		// Dedupe the initial page too: Meilisearch hybrid scoring rarely but
 		// occasionally returns the same id twice within a single response (the
@@ -142,7 +143,7 @@ async function loadMore() {
 			return;
 		}
 		const newFeeds = (result.results ?? []).map((item) =>
-			toRenderFeed(sanitizeFeed(item), item.tags),
+			toRenderFeed(sanitizeFeed(item, stripHtmlToText), item.tags),
 		);
 		if (newFeeds.length === 0) {
 			hasMore = false;
