@@ -42,7 +42,16 @@ groups:
 
       - alert: PkiEnrollmentRenewalFailing
         expr: |
-          rate(pki_enrollment_renewal_total{result="failure"}[15m]) > 0
+          (
+            rate(pki_enrollment_renewal_total{result="failure"}[15m]) > 0
+            or (
+              pki_enrollment_renewal_total{result="failure"} > 0
+              and on(subject)
+              present_over_time(pki_enrollment_healthy[15m] offset 20m)
+              unless on(subject)
+              present_over_time(pki_enrollment_renewal_total{result="failure"}[2h] offset 20m)
+            )
+          )
           unless on(subject)
           rate(pki_enrollment_renewal_total{result="success"}[15m]) > 0
         for: 15m

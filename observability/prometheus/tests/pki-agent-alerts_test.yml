@@ -424,3 +424,113 @@ tests:
         alertname: PkiEnrollmentRenewalFailing
         exp_alerts: []
 
+  # Renewal: first failure appears at 1 with no prior 0 sample while enrollment
+  # has been healthy for 25m; stays pending before 15m, fires at 41m, and resolves.
+  - interval: 30s
+    input_series:
+      - series: 'pki_enrollment_healthy{subject="auth-hub"}'
+        values: '1x110'
+      - series: 'pki_enrollment_renewal_total{subject="auth-hub",result="failure"}'
+        values: '_x50 1x60'
+    alert_rule_test:
+      - eval_time: 35m
+        alertname: PkiEnrollmentRenewalFailing
+        exp_alerts: []
+      - eval_time: 41m
+        alertname: PkiEnrollmentRenewalFailing
+        exp_alerts:
+          - exp_labels:
+              severity: page
+              stack: mtls
+              subject: auth-hub
+              result: failure
+            exp_annotations:
+              summary: "auth-hub in-process renewal loop failing"
+              description: |
+                Renewal attempts are failing and no success in the last 15m.
+                Check step-ca health and the subject-scoped JWK provisioner.
+                Runbook: docs/runbooks/pki-agent-recovery.md
+      - eval_time: 46m
+        alertname: PkiEnrollmentRenewalFailing
+        exp_alerts: []
+
+  # Renewal control case: constant 0 stays quiet.
+  - interval: 30s
+    input_series:
+      - series: 'pki_enrollment_healthy{subject="auth-hub"}'
+        values: '1x110'
+      - series: 'pki_enrollment_renewal_total{subject="auth-hub",result="failure"}'
+        values: '0x110'
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: PkiEnrollmentRenewalFailing
+        exp_alerts: []
+
+  # Renewal control case: first failure at 1 is suppressed when success rises.
+  - interval: 30s
+    input_series:
+      - series: 'pki_enrollment_healthy{subject="auth-hub"}'
+        values: '1x110'
+      - series: 'pki_enrollment_renewal_total{subject="auth-hub",result="failure"}'
+        values: '_x50 1x60'
+      - series: 'pki_enrollment_renewal_total{subject="auth-hub",result="success"}'
+        values: '0+1x110'
+    alert_rule_test:
+      - eval_time: 41m
+        alertname: PkiEnrollmentRenewalFailing
+        exp_alerts: []
+
+  # Renewal restart control case: flat 1 before and after a Prometheus scrape
+  # gap must not page again.
+  - interval: 30s
+    input_series:
+      - series: 'pki_enrollment_healthy{subject="auth-hub"}'
+        values: '1x360 _x10 1x120'
+      - series: 'pki_enrollment_renewal_total{subject="auth-hub",result="failure"}'
+        values: '1x360 _x10 1x120'
+    alert_rule_test:
+      - eval_time: 205m
+        alertname: PkiEnrollmentRenewalFailing
+        exp_alerts: []
+      - eval_time: 230m
+        alertname: PkiEnrollmentRenewalFailing
+        exp_alerts: []
+
+  # Renewal long outage control case: service is down (up == 0, metrics absent)
+  # for more than 2h 20m and returns with the same old counter value; must not
+  # page again.
+  - interval: 30s
+    input_series:
+      - series: 'up{job="auth-hub"}'
+        values: '1x60 0x320 1x120'
+      - series: 'pki_enrollment_healthy{subject="auth-hub"}'
+        values: '1x60 _x320 1x120'
+      - series: 'pki_enrollment_renewal_total{subject="auth-hub",result="failure"}'
+        values: '1x60 _x320 1x120'
+    alert_rule_test:
+      - eval_time: 207m
+        alertname: PkiEnrollmentRenewalFailing
+        exp_alerts: []
+      - eval_time: 210m
+        alertname: PkiEnrollmentRenewalFailing
+        exp_alerts: []
+      - eval_time: 230m
+        alertname: PkiEnrollmentRenewalFailing
+        exp_alerts: []
+
+  # Renewal fresh Prometheus start control case: no earlier healthy history,
+  # flat 1 stays quiet.
+  - interval: 30s
+    input_series:
+      - series: 'pki_enrollment_healthy{subject="auth-hub"}'
+        values: '1x120'
+      - series: 'pki_enrollment_renewal_total{subject="auth-hub",result="failure"}'
+        values: '1x120'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: PkiEnrollmentRenewalFailing
+        exp_alerts: []
+      - eval_time: 45m
+        alertname: PkiEnrollmentRenewalFailing
+        exp_alerts: []
+
