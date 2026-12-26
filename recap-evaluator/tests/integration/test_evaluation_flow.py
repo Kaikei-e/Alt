@@ -36,7 +36,6 @@ def _build_mock_db() -> AsyncMock:
     mock_pool.fetchval.return_value = 1
     mock_db._pool = mock_pool
     mock_db.fetch_recent_jobs.return_value = [SAMPLE_JOB]
-    mock_db.fetch_job_articles.return_value = [SAMPLE_ARTICLE]
     mock_db.fetch_genre_evidence_articles.return_value = [SAMPLE_ARTICLE]
     mock_db.fetch_outputs.return_value = [SAMPLE_OUTPUT]
     mock_db.fetch_stage_logs.return_value = SAMPLE_STAGE_LOGS

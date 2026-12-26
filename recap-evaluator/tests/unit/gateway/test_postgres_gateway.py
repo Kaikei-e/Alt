@@ -54,19 +54,6 @@ class TestPostgresGateway:
         assert "make_interval" in call_args[0][0]
         assert result == []
 
-    async def test_fetch_job_articles_returns_full_html_without_left_truncation(
-        self, mock_pool: tuple[MagicMock, AsyncMock]
-    ) -> None:
-        pool, conn = mock_pool
-        conn.fetch.return_value = []
-        gw = PostgresGateway(pool)
-
-        await gw.fetch_job_articles(uuid4())
-
-        query = conn.fetch.call_args[0][0]
-        assert "fulltext_html" in query
-        assert "LEFT(fulltext_html" not in query
-
     async def test_fetch_genre_evidence_articles_queries_latest_succeeded_run_by_rank(
         self, mock_pool: tuple[MagicMock, AsyncMock]
     ) -> None:

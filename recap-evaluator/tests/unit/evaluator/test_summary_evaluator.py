@@ -491,13 +491,11 @@ def _make_long_body(marker: str, total_chars: int = 5340, marker_offset: int = 2
 async def _run_evaluator_with_evidence(
     outputs: list[dict[str, Any]],
     evidence_by_genre: dict[str, list[dict[str, Any]]],
-    job_articles: list[dict[str, Any]] | None = None,
     sample_per_job: int = 5,
 ) -> tuple[SummaryMetrics, list[str], list[str], list[list[str]], AsyncMock]:
     job_id = uuid4()
     db = AsyncMock()
     db.fetch_outputs.return_value = outputs
-    db.fetch_job_articles.return_value = job_articles if job_articles is not None else []
 
     async def fake_fetch_genre_evidence(
         _job_id: UUID, genre: str, limit: int = 5
@@ -587,18 +585,12 @@ class TestSummaryEvaluatorEvidenceSelection:
                 )
             ],
         }
-        unrelated_job_articles = [
-            _make_evidence_article("other-1", "無関係", "UNRELATED_JOB_MARKER 別のジャンルの記事。")
-        ]
-
-        metrics, prompts, rouge_sources, faith_sources, db = await _run_evaluator_with_evidence(
+        metrics, prompts, rouge_sources, faith_sources, _ = await _run_evaluator_with_evidence(
             outputs=outputs,
             evidence_by_genre=evidence_by_genre,
-            job_articles=unrelated_job_articles,
         )
 
         assert metrics.sample_count == EXPECTED_GENRE_OUTPUT_COUNT
-        db.fetch_job_articles.assert_not_called()
         assert len(prompts) == EXPECTED_GENRE_OUTPUT_COUNT
 
         by_summary: dict[str, str] = {}
@@ -684,15 +676,11 @@ class TestSummaryEvaluatorEvidenceSelection:
 
     async def test_output_without_evidence_is_skipped_and_never_ok(self) -> None:
         outputs = [{"genre": "missing", "summary_ja": "証拠のない要約。", "body_json": {}}]
-        unrelated = [_make_evidence_article("other-1", "無関係", "UNRELATED_JOB_MARKER")]
-
-        metrics, prompts, rouge_sources, faith_sources, db = await _run_evaluator_with_evidence(
+        metrics, prompts, rouge_sources, faith_sources, _ = await _run_evaluator_with_evidence(
             outputs=outputs,
             evidence_by_genre={},
-            job_articles=unrelated,
         )
 
-        db.fetch_job_articles.assert_not_called()
         assert prompts == []
         assert rouge_sources == []
         assert faith_sources == []
@@ -709,13 +697,11 @@ class TestSummaryEvaluatorEvidenceSelection:
             "ai": [_make_evidence_article("ai-1", "AI記事", "AI_ONLY_MARKER 本文。")],
         }
 
-        metrics, prompts, rouge_sources, faith_sources, db = await _run_evaluator_with_evidence(
+        metrics, prompts, rouge_sources, faith_sources, _ = await _run_evaluator_with_evidence(
             outputs=outputs,
             evidence_by_genre=evidence_by_genre,
-            job_articles=[_make_evidence_article("x-1", "他", "WRONG_MARKER")],
         )
 
-        db.fetch_job_articles.assert_not_called()
         assert metrics.sample_count == 1
         assert metrics.unmeasured_output_count == 1
         assert metrics.alert_level != AlertLevel.OK
@@ -777,3 +763,102 @@ class TestSummaryEvaluatorEvidenceSelection:
         assert len(rouge_sources) == 1
         assert len(faith_sources) == 1
         assert metrics.alert_level == AlertLevel.OK
+
+    async def test_blank_evidence_rows_are_treated_as_missing_evidence(self) -> None:
+        outputs = [{"genre": "blank", "summary_ja": "空根拠の要約。", "body_json": {}}]
+        evidence_by_genre = {
+            "blank": [
+                {"article_id": "b-1", "title": "", "fulltext_html": "<p>   </p>"},
+                {
+                    "article_id": "b-2",
+                    "title": "   ",
+                    "fulltext_html": "<script>alert(1)</script><div><br/></div>",
+                },
+                {"article_id": "b-3", "title": None, "fulltext_html": ""},
+            ]
+        }
+
+        metrics, prompts, rouge_sources, faith_sources, _ = await _run_evaluator_with_evidence(
+            outputs=outputs,
+            evidence_by_genre=evidence_by_genre,
+        )
+
+        assert prompts == []
+        assert rouge_sources == []
+        assert faith_sources == []
+        assert metrics.sample_count == 0
+        assert metrics.unmeasured_output_count == 1
+        assert metrics.alert_level != AlertLevel.OK
+
+    async def test_blank_evidence_rows_are_skipped_without_dropping_usable_articles(self) -> None:
+        outputs = [{"genre": "mixed", "summary_ja": "混在根拠の要約。", "body_json": {}}]
+        evidence_by_genre = {
+            "mixed": [
+                {"article_id": "b-1", "title": "", "fulltext_html": "<p> </p>"},
+                {"article_id": "u-1", "title": "Title Only", "fulltext_html": ""},
+                {"article_id": "u-2", "title": "", "fulltext_html": "<p>BODY_ONLY_MARKER</p>"},
+            ]
+        }
+
+        metrics, prompts, rouge_sources, faith_sources, _ = await _run_evaluator_with_evidence(
+            outputs=outputs,
+            evidence_by_genre=evidence_by_genre,
+        )
+
+        assert metrics.sample_count == 1
+        assert metrics.unmeasured_output_count == 0
+        article_section = _extract_article_section(prompts[0])
+        assert "Title Only" in article_section
+        assert "BODY_ONLY_MARKER" in article_section
+        assert article_section.count("Title:") == EXPECTED_GENRE_OUTPUT_COUNT
+        assert len(rouge_sources) == 1
+        assert len(faith_sources) == 1
+
+
+class TestSummaryEvaluatorRedundancy:
+    async def test_outputs_with_fewer_than_two_non_empty_bullets_are_excluded_from_average(
+        self,
+        summary_evaluator: SummaryEvaluator,
+        mock_db: AsyncMock,
+    ) -> None:
+        mock_db.fetch_outputs.return_value = [
+            {
+                "genre": "ai",
+                "summary_ja": "要約A",
+                "body_json": {
+                    "bullets": [
+                        {"text": "同じ内容の箇条書きです。"},
+                        {"text": "同じ内容の箇条書きです。"},
+                    ]
+                },
+            },
+            {
+                "genre": "tech",
+                "summary_ja": "要約B",
+                "body_json": {"bullets": ["一件だけ", "   ", ""]},
+            },
+            {
+                "genre": "sci",
+                "summary_ja": "要約C",
+                "body_json": {"bullets": [{"text": "一件だけ"}, {"text": "  "}]},
+            },
+            {
+                "genre": "fin",
+                "summary_ja": "要約D",
+                "body_json": {"bullets": ["", "   "]},
+            },
+        ]
+        mock_db.fetch_genre_evidence_articles.return_value = [SAMPLE_ARTICLE]
+
+        def fake_compute(bullets: list[str], lang: str | None = None) -> float:
+            del lang
+            non_empty = [b for b in bullets if b and b.strip()]
+            return 1.0 if len(non_empty) >= EXPECTED_GENRE_OUTPUT_COUNT else 0.0
+
+        compute_mock = MagicMock(side_effect=fake_compute)
+        summary_evaluator._redundancy.compute = compute_mock
+
+        result = await summary_evaluator.evaluate_batch([uuid4()])
+
+        assert compute_mock.call_count == 1
+        assert result.redundancy_score == pytest.approx(1.0, abs=1e-6)
