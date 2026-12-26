@@ -56,8 +56,7 @@ const (
 	NamespaceImageProxy = "image_proxy"
 )
 
-// RetryAfterUnknown is the retryAfter of a slot whose remaining time the store
-// could not tell. It is distinct from zero, which says the slot is free by now.
+// RetryAfterUnknown is the retryAfter of a slot with no known end; zero means it is free by now.
 const RetryAfterUnknown time.Duration = -1
 
 const (
@@ -82,10 +81,9 @@ const (
 //
 // AcquireSlot returns acquired=true when the caller now owns the slot. When it
 // returns false, retryAfter is how long the current owner's slot still has to
-// run: zero if it lapsed while we were asking, RetryAfterUnknown if the store
-// could not say. An error means the store could not be reached — callers
-// degrade to their local interval rather than failing the request, because a
-// Redis outage must not stop the product from fetching.
+// run (RetryAfterUnknown if it cannot say). An error means the store could not be
+// reached — callers degrade to their local interval rather than failing the
+// request, because a Redis outage must not stop the product from fetching.
 //
 // Slots are TTL-based and never explicitly released: a process that crashes
 // mid-fetch leaves a slot that expires on its own, which is the behaviour we
@@ -175,8 +173,7 @@ func (h *HostRateLimiter) waitForSlot(ctx context.Context, host string) error {
 
 		wait := retryAfter
 		if wait < 0 || wait > ttl {
-			// The arbiter could not say, or another process widened its slot
-			// after a 429. Either way, ask again once per interval.
+			// Unknown, or widened by another process after a 429: ask again once per interval.
 			wait = ttl
 		}
 		if wait < slotRetryFloor {

@@ -271,10 +271,7 @@ func TestHostRateLimiter_LocalModeNeverTouchesAStore(t *testing.T) {
 	require.NoError(t, limiter.WaitForHost(context.Background(), "https://example.com/a"))
 }
 
-// redisClockSlotStore answers the way Redis does at the edge of an expiry. Its
-// clock ticks in whole milliseconds, and a key is still held during the
-// millisecond it expires in, with nothing left of its TTL. It reads time.Now,
-// so inside a synctest bubble that edge is hit exactly.
+// redisClockSlotStore holds a key through the whole millisecond it expires in, as Redis does.
 type redisClockSlotStore struct {
 	mu       sync.Mutex
 	expiries map[string]int64
@@ -300,8 +297,7 @@ func (s *redisClockSlotStore) AcquireSlot(_ context.Context, key, _ string, ttl 
 	return true, 0, nil
 }
 
-// shippingIntervals are the two rate-limit classes as the composition roots
-// build them.
+// shippingIntervals are the two rate-limit classes as the composition roots build them.
 var shippingIntervals = []struct {
 	namespace string
 	interval  time.Duration
@@ -385,8 +381,7 @@ func TestHostRateLimiter_TurnsAcrossProcessesAreNeverCloserThanTheInterval(t *te
 	}
 }
 
-// A slot with no known end must not be polled at the retry floor: that would
-// be fifty round trips a second for as long as the caller is willing to wait.
+// Polling a slot with no known end at the retry floor would be fifty round trips a second.
 func TestHostRateLimiter_UnknownRemainderIsAskedOncePerInterval(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		attempts := 0
@@ -413,8 +408,7 @@ func (f slotStoreFunc) AcquireSlot(context.Context, string, string, time.Duratio
 	return f()
 }
 
-// Another process that saw a 429 holds a slot longer than this process's own
-// interval. The wait has to outlast that slot, not this process's interval.
+// Another process that saw a 429 holds its slot longer than this process's own interval.
 func TestHostRateLimiter_SlotLongerThanOurIntervalIsWaitedOut(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		const widened = 30 * time.Second

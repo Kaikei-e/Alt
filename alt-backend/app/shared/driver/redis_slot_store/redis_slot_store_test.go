@@ -93,8 +93,7 @@ func TestStore_AcquireSlot(t *testing.T) {
 	})
 }
 
-// beforePTTL runs between the SET that lost the slot and the PTTL that asks how
-// long is left, which is where the key can lapse.
+// beforePTTL runs between the lost SET and the PTTL, which is where the key can lapse.
 type beforePTTL func() error
 
 func (beforePTTL) DialHook(next redis.DialHook) redis.DialHook { return next }
@@ -115,9 +114,7 @@ func (f beforePTTL) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
 	}
 }
 
-// Zero tells the caller the slot is free or about to be, so it may ask again
-// at once. That is only true when Redis said so. A key that never expires and a
-// PTTL that failed are "unknown", which is negative.
+// Zero lets the caller ask again at once, so only Redis may say it; anything unknown is negative.
 func TestStore_AcquireSlot_TellsAFreedSlotFromAnUnknownRemainder(t *testing.T) {
 	const slot = "image_proxy:cdn.example.com"
 

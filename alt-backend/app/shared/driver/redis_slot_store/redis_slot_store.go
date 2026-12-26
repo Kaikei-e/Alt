@@ -44,8 +44,7 @@ const (
 	opTimeout   = 1 * time.Second
 )
 
-// go-redis passes PTTL's two sentinel replies through without scaling them to
-// milliseconds.
+// go-redis passes PTTL's sentinel replies through without scaling them to milliseconds.
 const (
 	pttlNoExpiry time.Duration = -1
 	pttlKeyGone  time.Duration = -2
