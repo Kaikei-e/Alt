@@ -21,7 +21,7 @@ from news_creator.domain.output_guard import (
 from news_creator.domain.prompts import (
     _THINKING_BLOCK_RE,
     CHUNK_SUMMARY_PROMPT_TEMPLATE,
-    SUMMARY_PROMPT_TEMPLATE,
+    format_summary_prompt,
 )
 from news_creator.port.llm_provider_port import LLMProviderPort
 from news_creator.usecase.control_token_filter import ControlTokenFilter
@@ -294,9 +294,7 @@ def _prepare_stream_prompt(article_id: str, content: str) -> str:
     # Build prompt: Ensure we use truncated_content and enforce limit again just in case
     safe_content = sanitize_for_prompt(truncated_content[:_MAX_CONTENT_LENGTH])
     current_date_str = datetime.now(_JST_TZ).strftime("%Y-%m-%d")
-    prompt = SUMMARY_PROMPT_TEMPLATE.format(
-        content=safe_content, current_date=current_date_str
-    )
+    prompt = format_summary_prompt(content=safe_content, current_date=current_date_str)
     prompt_length = len(prompt)
 
     logger.info(
@@ -531,7 +529,7 @@ class SummarizeUsecase:
         # Build prompt from template
         current_date_str = datetime.now(_JST_TZ).strftime("%Y-%m-%d")
         sanitized_content = sanitize_for_prompt(truncated_content)
-        prompt = SUMMARY_PROMPT_TEMPLATE.format(
+        prompt = format_summary_prompt(
             content=sanitized_content, current_date=current_date_str
         )
         prompt_length = len(prompt)
@@ -1106,7 +1104,7 @@ class SummarizeUsecase:
             },
         )
 
-        prompt = SUMMARY_PROMPT_TEMPLATE.format(
+        prompt = format_summary_prompt(
             content=sanitize_for_prompt(combined_text),
             current_date=datetime.now(timezone(timedelta(hours=9))).strftime(
                 "%Y-%m-%d"

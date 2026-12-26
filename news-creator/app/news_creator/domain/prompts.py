@@ -247,6 +247,51 @@ Write 3-5 paragraphs in Japanese with specific facts, numbers, dates, and proper
 <|turn>model
 """)
 
+SHORT_ARTICLE_MAX_CHARS = 1000
+
+SHORT_SUMMARY_PROMPT_TEMPLATE = PromptTemplate("""<|turn>user
+You are an expert multilingual journalist specializing in Japanese news summarization.
+
+TASK:
+- Read the article and produce a concise, faithful Japanese summary.
+- Work in two silent steps: (1) extract facts; (2) write the summary. Do NOT show notes.
+
+RULES AND CONSTRAINTS:
+- Style: 常体（〜だ／である）、見出しなし、箇条書き禁止、本文のみ
+- Length: at most {max_chars} characters. Shorter is fine if the article has few facts.
+- Write 1-2 short sentences.
+- Use ONLY facts stated in the article. Do NOT add background, speculation, or extra details.
+- Do NOT write 「未提示」 to fill space.
+- 数字は半角。日付は「YYYY年M月D日」。固有名詞の初出は原文表記を併記してよい。
+- End with a complete sentence (ending with 。、！、or ？). No preamble.
+
+ARTICLE TO SUMMARIZE:
+---
+Current Date: {current_date}
+{content}
+---
+
+Write a faithful Japanese summary of at most {max_chars} characters using only facts in the article. Shorter is fine. End with a complete sentence.
+<turn|>
+<|turn>model
+""")
+
+
+def format_summary_prompt(content: str, current_date: str) -> str:
+    """Format the summary prompt, bounding target length for short articles."""
+    source_len = len(content.strip())
+    if source_len < SHORT_ARTICLE_MAX_CHARS:
+        return SHORT_SUMMARY_PROMPT_TEMPLATE.format(
+            content=content,
+            current_date=current_date,
+            max_chars=source_len,
+        )
+    return SUMMARY_PROMPT_TEMPLATE.format(
+        content=content,
+        current_date=current_date,
+    )
+
+
 CHUNK_SUMMARY_PROMPT_TEMPLATE = PromptTemplate("""<|turn>user
 You are an expert editor extracting key information for a later summarization task.
 
