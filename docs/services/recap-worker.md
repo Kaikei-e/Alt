@@ -316,7 +316,7 @@ Configuration is handled via `src/config.rs` (env vars) and dynamic DB overrides
 *   `RECAP_GENRE_REFINE_ENABLED`: Enable/disable local graph refinement (default: false).
 *   `RECAP_GENRE_REFINE_REQUIRE_TAGS`: Require tag data for refinement (default: true).
 *   `RECAP_GENRE_REFINE_ROLLOUT_PERCENT`: Gradual rollout control for refinement (default: 100).
-*   `RECAP_MIN_DOCUMENTS_PER_GENRE`: Minimum articles required to generate a recap for a genre (default: 3).
+*   `RECAP_MIN_DOCUMENTS_PER_GENRE`: Minimum articles required to cluster a genre (default: 3). With fewer, or when clustering finds only noise, the worker sends the opening sentences of the articles as one cluster and stores that cluster itself.
 
 #### Database & Connection Pool
 *   `RECAP_DB_DSN`: PostgreSQL connection string (constructed from `RECAP_DB_HOST`, `RECAP_DB_PORT`, `RECAP_DB_USER`, `RECAP_DB_PASSWORD_FILE`, `RECAP_DB_NAME` in Compose).

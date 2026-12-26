@@ -363,6 +363,18 @@ fn align_width_accounting(text: &str) -> String {
         .collect()
 }
 
+/// Wider than any paragraph, so that html2text never wraps a line.
+const UNWRAPPED_WIDTH: usize = 1_000_000;
+
+/// How html2text writes a superscript footnote link, for example `^{[2]}`.
+#[expect(
+    clippy::expect_used,
+    reason = "compile-time literal regex is valid by construction"
+)]
+static FOOTNOTE_MARK: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\^\{\[[^\]]*\]\}").expect("compile-time literal regex is valid by construction")
+});
+
 /// HTMLをサニタイズしてプレーンテキストに変換する。
 ///
 /// # Returns
@@ -375,11 +387,13 @@ pub(crate) fn clean_html(text: &str) -> Result<(String, bool)> {
     // ammoniaで安全にHTMLタグを除去
     let sanitized = align_width_accounting(&clean(text));
 
-    // html2textでよりクリーンなプレーンテキストに変換
-    let plain = html2text::from_read(sanitized.as_bytes(), 80)
+    // `html2text::from_read` adds Markdown and wraps; each wrapped line would become a "sentence".
+    let plain = html2text::config::with_decorator(html2text::render::TrivialDecorator::new())
+        .raw_mode(true)
+        .string_from_read(sanitized.as_bytes(), UNWRAPPED_WIDTH)
         .map_err(|e| anyhow::anyhow!("html2text conversion failed: {e}"))?;
 
-    Ok((plain, true))
+    Ok((FOOTNOTE_MARK.replace_all(&plain, "").into_owned(), true))
 }
 
 /// テキストがHTMLタグを含むかどうかを簡易チェック。

@@ -13,6 +13,7 @@ use crate::error::{RecapError, Result};
 use crate::pipeline::evidence::{EvidenceBundle, EvidenceCorpus};
 use crate::scheduler::JobContext;
 use crate::store::dao::RecapDao;
+use crate::store::models::{PersistedCluster, PersistedSentence};
 
 /// Clustering operations helper.
 pub(crate) struct ClusteringOps<'a> {
@@ -159,6 +160,11 @@ impl ClusteringOps<'_> {
 
         // Update the response with the real DB ID
         clustering_response.run_id = new_run_id;
+
+        self.dao
+            .insert_clusters(new_run_id, &persisted_clusters(clustering_response))
+            .await
+            .map_err(|e| e.context("failed to store fallback clusters"))?;
 
         // Also mark it as success with the cluster count
         self.dao
@@ -365,6 +371,36 @@ impl ClusteringOps<'_> {
             })
             .unwrap_or_else(|| "unknown panic payload".to_string())
     }
+}
+
+fn persisted_clusters(response: &ClusteringResponse) -> Vec<PersistedCluster> {
+    response
+        .clusters
+        .iter()
+        .map(|cluster| {
+            let sentences = (0..)
+                .zip(&cluster.representatives)
+                .map(|(sentence_id, r)| {
+                    PersistedSentence::new(
+                        r.article_id.clone(),
+                        sentence_id,
+                        r.text.clone(),
+                        r.lang.clone().unwrap_or_else(|| "unknown".to_string()),
+                        r.paragraph_idx,
+                        r.score.unwrap_or(0.0),
+                    )
+                })
+                .collect();
+            PersistedCluster::new(
+                cluster.cluster_id,
+                i32::try_from(cluster.size).unwrap_or(i32::MAX),
+                cluster.label.clone(),
+                serde_json::json!(cluster.top_terms),
+                cluster.stats.clone(),
+                sentences,
+            )
+        })
+        .collect()
 }
 
 #[cfg(test)]

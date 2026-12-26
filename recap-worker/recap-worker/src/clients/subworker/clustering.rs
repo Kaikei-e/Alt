@@ -15,11 +15,17 @@ use super::types::{
 use super::utils::{summarize_validation_errors, truncate_error_message};
 use crate::clients::subworker::SubworkerClient;
 use crate::error::{RecapError, Result};
-use crate::pipeline::evidence::EvidenceCorpus;
+use crate::pipeline::evidence::{EvidenceArticle, EvidenceCorpus};
 use crate::schema::{subworker::CLUSTERING_RESPONSE_SCHEMA, validate_json};
 use crate::util::retry::{RetryConfig, is_retryable_error};
+use crate::util::text::is_finished_sentence;
 use serde_json::Value;
 use xxhash_rust::xxh3::xxh3_64;
+
+/// news-creator rejects a cluster that carries more sentences than this.
+const MAX_SENTENCES_PER_CLUSTER: usize = 20;
+/// news-creator shows the model 8,000 characters; each sentence brings up to 290 of metadata.
+const MAX_FALLBACK_CHARS: usize = 2_000;
 
 impl SubworkerClient {
     /// フォールバック用の単一クラスタレスポンスを生成する。
@@ -27,19 +33,17 @@ impl SubworkerClient {
         job_id: Uuid,
         corpus: &EvidenceCorpus,
     ) -> ClusteringResponse {
-        let mut representatives = Vec::new();
-        for article in &corpus.articles {
-            if let Some(first_sentence) = article.sentences.first() {
-                representatives.push(ClusterRepresentative {
-                    article_id: article.article_id.clone(),
-                    paragraph_idx: Some(0),
-                    text: first_sentence.clone(),
-                    lang: Some(article.language.clone()),
-                    score: Some(1.0),
-                    reasons: vec!["fallback".to_string()],
-                });
-            }
-        }
+        let representatives = select_fallback_sentences(&corpus.articles)
+            .into_iter()
+            .map(|(article, sentence)| ClusterRepresentative {
+                article_id: article.article_id.clone(),
+                paragraph_idx: Some(0),
+                text: sentence.to_string(),
+                lang: Some(article.language.clone()),
+                score: Some(1.0),
+                reasons: vec!["fallback".to_string()],
+            })
+            .collect();
 
         let cluster = ClusterInfo {
             cluster_id: 0,
@@ -521,6 +525,47 @@ fn build_run_url(base: &Url, run_id: i64) -> Result<Url> {
     Ok(url)
 }
 
+/// Takes opening sentences from each article in turn; if none is finished, one line keeps the genre visible.
+fn select_fallback_sentences(articles: &[EvidenceArticle]) -> Vec<(&EvidenceArticle, &str)> {
+    let mut picked: Vec<(usize, usize, &str)> = articles
+        .iter()
+        .enumerate()
+        .flat_map(|(article, a)| {
+            a.sentences
+                .iter()
+                .map(String::as_str)
+                .filter(|s| is_finished_sentence(s))
+                .enumerate()
+                .map(move |(turn, sentence)| (turn, article, sentence))
+        })
+        .collect();
+    picked.sort_by_key(|&(turn, article, _)| (turn, article));
+    picked.truncate(MAX_SENTENCES_PER_CLUSTER);
+
+    let mut chars = 0;
+    let fitting = picked
+        .iter()
+        .take_while(|(_, _, sentence)| {
+            chars += sentence.chars().count();
+            chars <= MAX_FALLBACK_CHARS
+        })
+        .count();
+    picked.truncate(fitting.max(1));
+
+    if picked.is_empty() {
+        return articles
+            .iter()
+            .find_map(|a| a.sentences.first().map(|s| (a, s.as_str())))
+            .into_iter()
+            .collect();
+    }
+    picked.sort_by_key(|&(turn, article, _)| (article, turn));
+    picked
+        .into_iter()
+        .map(|(_, article, sentence)| (&articles[article], sentence))
+        .collect()
+}
+
 fn build_cluster_job_request(corpus: &EvidenceCorpus) -> ClusterJobRequest<'_> {
     let max_sentences_total = corpus
         .total_sentences
@@ -545,7 +590,7 @@ fn build_cluster_job_request(corpus: &EvidenceCorpus) -> ClusterJobRequest<'_> {
     ClusterJobRequest {
         params: ClusterJobParams {
             max_sentences_total,
-            max_sentences_per_cluster: 20,
+            max_sentences_per_cluster: MAX_SENTENCES_PER_CLUSTER,
             umap_n_components: DEFAULT_UMAP_N_COMPONENTS,
             hdbscan_min_cluster_size: DEFAULT_HDBSCAN_MIN_CLUSTER_SIZE,
             mmr_lambda: DEFAULT_MMR_LAMBDA,
