@@ -22,6 +22,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"alt/dataplane/connect/datahubapi"
+	"alt/domain"
 	datahubv1 "alt/gen/proto/services/datahub/v1"
 	mqhubv1 "alt/gen/proto/services/mqhub/v1"
 	"alt/gen/proto/services/mqhub/v1/mqhubv1connect"
@@ -44,8 +45,8 @@ type savedArticle struct {
 	created bool
 }
 
-func (s savedArticle) Archive(context.Context, string, string, string, uuid.UUID) (string, bool, error) {
-	return "22222222-2222-4222-8222-222222222222", s.created, nil
+func (s savedArticle) Archive(context.Context, string, string, string, uuid.UUID) (domain.SavedArticle, error) {
+	return domain.SavedArticle{ID: "22222222-2222-4222-8222-222222222222", FeedID: "33333333-3333-4333-8333-333333333333", Created: s.created}, nil
 }
 
 // eventFromSave saves an article through the production handler and returns its event in mq-hub's stream format.

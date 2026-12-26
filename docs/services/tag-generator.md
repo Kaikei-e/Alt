@@ -175,7 +175,7 @@ PostgreSQL 直接アクセスは [[ADR-000397]] で撤去され、さらに本�
 | `CONSUMER_CLAIM_IDLE_TIME_MS` | 30000 | アイドル時間 (ms) |
 
 **Events:**
-- `ArticleCreated`: 新規記事作成時にタグ生成トリガー
+- `ArticleCreated`: 新規記事作成時にタグ生成トリガー。`feed_id` はイベントの値を使う (空だとタグを保存できない)
 - `alt:events:articles` ストリームを購読
 
 ## Endpoints & Behavior

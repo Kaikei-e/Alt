@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	datahubv1 "alt/gen/proto/services/datahub/v1"
+	"alt/shared/port/event_publisher_port"
 
 	"connectrpc.com/connect"
 )
@@ -14,7 +15,7 @@ import (
 // ---------------------------------------------------------------------------
 
 // ArchiveArticle upserts the article and appends its outbox row in one
-// transaction.
+// transaction, then publishes the save to mq-hub.
 //
 // user_id is required and must parse. The driver refuses the zero UUID, but
 // rejecting it here as well means a caller that omitted the field learns so
@@ -33,14 +34,22 @@ func (h *Handler) ArchiveArticle(ctx context.Context, req *connect.Request[datah
 		return nil, err
 	}
 
-	articleID, created, err := h.articleWrite.Archive(ctx, req.Msg.GetUrl(), req.Msg.GetTitle(), req.Msg.GetContent(), userID)
+	saved, err := h.articleWrite.Archive(ctx, req.Msg.GetUrl(), req.Msg.GetTitle(), req.Msg.GetContent(), userID)
 	if err != nil {
 		h.logger.ErrorContext(ctx, "ArchiveArticle failed", "error", err, "url", req.Msg.GetUrl())
 		return nil, connect.NewError(connect.CodeInternal, errors.New("failed to archive article"))
 	}
 
+	h.publishArticleSaved(ctx, saved.Created, event_publisher_port.ArticleCreatedEvent{
+		ArticleID: saved.ID,
+		UserID:    userID.String(),
+		FeedID:    saved.FeedID,
+		Title:     req.Msg.GetTitle(),
+		URL:       req.Msg.GetUrl(),
+	})
+
 	return connect.NewResponse(&datahubv1.ArchiveArticleResponse{
-		ArticleId: articleID,
-		Created:   created,
+		ArticleId: saved.ID,
+		Created:   saved.Created,
 	}), nil
 }

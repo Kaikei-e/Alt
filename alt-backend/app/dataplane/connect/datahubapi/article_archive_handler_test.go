@@ -35,9 +35,9 @@ type fakeArticleWritePort struct {
 	err        error
 }
 
-func (f *fakeArticleWritePort) Archive(_ context.Context, url, title, content string, userID uuid.UUID) (string, bool, error) {
+func (f *fakeArticleWritePort) Archive(_ context.Context, url, title, content string, userID uuid.UUID) (domain.SavedArticle, error) {
 	f.gotURL, f.gotTitle, f.gotContent, f.gotUser = url, title, content, userID
-	return f.articleID, f.created, f.err
+	return domain.SavedArticle{ID: f.articleID, Created: f.created}, f.err
 }
 
 type fakeArticleReadPort struct {

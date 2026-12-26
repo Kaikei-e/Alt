@@ -14,9 +14,13 @@
 #     handed to a consumer group that it has not acknowledged yet. While a
 #     downstream is failing, pre-processor and search-indexer keep their events
 #     here for 72h before dead-lettering them.
-#   - Seeded at mq-hub startup and refreshed on STREAM_TRIM_INTERVAL_SECONDS
-#     using XINFO STREAM / XINFO GROUPS under the existing streams_producer
-#     Redis ACL.
+#   - mqhub_stream_last_publish_timestamp_seconds{stream}, from the same endpoint:
+#     when the newest event on a stream was published, 0 if it has none.
+#   - alt_harvester_outbox_events_processed_total: every article a reader saves
+#     leaves the alt-db outbox once, whether or not it was published.
+#   - The mq-hub gauges are seeded at mq-hub startup and refreshed on
+#     STREAM_TRIM_INTERVAL_SECONDS using XINFO STREAM / XINFO GROUPS under the
+#     existing streams_producer Redis ACL.
 #
 # Routing convention:
 #   - All rules use severity: warning, routing via Alertmanager
@@ -89,5 +93,25 @@ groups:
           description: |
             mqhub_consumer_group_pending{stream="{{ $labels.stream }}",group="{{ $labels.group }}"} has not returned to 0 for 1h (current: {{ $value | printf "%.0f" }}).
             The service behind the group keeps failing on these events, usually because something it calls is down. They are retried for 72h and then move to the DLQ.
+            Runbook: docs/runbooks/stream-dlq-triage.md
+          runbook_url: "docs/runbooks/stream-dlq-triage.md"
+
+      # Comparing with saves instead of counting publishes keeps this quiet while the reader
+      # is away: the longest gap between two saves so far is four days.
+      - alert: ArticleEventsNotPublished
+        expr: |
+          sum(increase(alt_harvester_outbox_events_processed_total{job="alt-harvester"}[6h])) > 0
+          unless on()
+          (time() - mqhub_stream_last_publish_timestamp_seconds{job="mq-hub",stream="alt:events:articles"} < 6 * 3600)
+        for: 1h
+        labels:
+          severity: warning
+          service: alt-data-hub
+          stack: mq
+        annotations:
+          summary: "Articles are being saved without an event on alt:events:articles"
+          description: |
+            {{ $value | printf "%.0f" }} saved article(s) left the alt-db outbox in the last 6h, and mq-hub has published nothing to alt:events:articles in that time.
+            Summaries, tags and search still arrive through the 5-minute sweeps, but late. Check alt_datahub_article_publish_failed_total and the alt-data-hub log.
             Runbook: docs/runbooks/stream-dlq-triage.md
           runbook_url: "docs/runbooks/stream-dlq-triage.md"

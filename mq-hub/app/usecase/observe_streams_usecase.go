@@ -10,7 +10,7 @@ import (
 	"mq-hub/port"
 )
 
-// ObserveStreamsUsecase exports what each consumer group has yet to finish, which a downstream outage raises long before the DLQ.
+// ObserveStreamsUsecase exports when each live stream last received an event and what its consumer groups have yet to finish.
 type ObserveStreamsUsecase struct {
 	reader port.StreamInfoReader
 }
@@ -30,6 +30,12 @@ func (u *ObserveStreamsUsecase) Execute(ctx context.Context) error {
 			failures = append(failures, fmt.Errorf("observe stream %s: %w", stream, err))
 			continue
 		}
+		published, err := info.LastPublishMilli()
+		if err != nil {
+			failures = append(failures, fmt.Errorf("observe stream %s: %w", stream, err))
+			continue
+		}
+		metrics.SetStreamLastPublish(stream.String(), published)
 		for _, group := range info.Groups {
 			metrics.SetConsumerGroupPending(stream.String(), group.Name, group.Pending)
 		}

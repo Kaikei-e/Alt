@@ -67,7 +67,7 @@ mq-hub 自体はどの stream にも `EventType` の意味を紐付けない、�
 
 | Event | Producer | Stream | Consumer | Note |
 |-------|----------|--------|----------|------|
-| ArticleCreated / ArticleUpdated | alt-data-hub (`cmd/datahub`, `DataHubService.CreateArticle`、[[000954]]) | `alt:events:articles` | search-indexer (自身の consumer group で購読)、pre-processor / tag-generator も同じストリームを別 consumer group で購読 (tag-generator は `tag-generator-group`。`alt:events:tags` 用の `tag-generator-tags-group` とは別グループ) | consumer 側 ([[000953]] 段階3) は完了。producer 側は段階4未実施で `content`/`tags` を今も同梱 (下記「Article payload」参照) |
+| ArticleCreated / ArticleUpdated | alt-data-hub (`cmd/datahub`)。読者の保存は `DataHubService.ArchiveArticle` ([[001133]])、外部記事の同期は `CreateArticle` ([[000954]])。初めての保存は ArticleCreated、保存し直しは ArticleUpdated | `alt:events:articles` | search-indexer (自身の consumer group で購読)、pre-processor / tag-generator も同じストリームを別 consumer group で購読 (tag-generator は `tag-generator-group`。`alt:events:tags` 用の `tag-generator-tags-group` とは別グループ) | consumer 側 ([[000953]] 段階3) は完了。producer 側は `ArchiveArticle` が本文なし、`CreateArticle` は段階4未実施で `content` を今も同梱 (下記「Article payload」参照) |
 | SummarizeRequested | alt-backend (client method のみ実装、呼び出し箇所なし) | `alt:events:articles` | pre-processor (ハンドラは存在するが、発火元がないため実質未使用) | `PublishSummarizeRequested` は client/gateway/port に実装済みだが、alt-backend / alt-data-hub のどこからも呼ばれていない (2026-09 時点) |
 | ArticleSummarized | pre-processor — client method (`PublishArticleSummarized`) のみ実装、呼び出し箇所も DI 配線も見当たらない | `alt:events:summaries` | なし — `alt:events:summaries` を読むコンシューマーはリポジトリ全体に存在しない | producer・consumer とも実装だけで生きていない可能性が高い。publish されている確証はない |
 | IndexArticle | alt-backend (client method のみ実装、呼び出し箇所なし) | `alt:events:index` | search-indexer は `consumer/event_handler.go` に `IndexArticle` ケースを持つが、デフォルトの consumer 設定は `alt:events:articles` のみを購読するため未到達 | `PublishIndexArticle` を実際に呼ぶプロダクションコードは無く、`alt:events:index` に生きた producer はいない (2026-09 時点) |
@@ -97,10 +97,11 @@ mq-hub 自体はどの stream にも `EventType` の意味を紐付けない、�
 は完了**しており、唯一の本文 consumer だった search-indexer は `article_id` だけをバッファリング
 し、alt-data-hub ([[000954]]) へ都度問い合わせて本文を取得する (claim-check パターン。この参照は
 "latest" 解決であり、イベント発生時点のバイト列を指すものではない)。**段階4 (producer から
-`content`/`tags` を削除) は未実施** — producer である alt-data-hub は今も
-`ArticleCreatedEvent.Content` / `.Tags` を payload に同梱しており、ストリームの 1 件あたり
-バイト量はまだ縮んでいない。`redis-streams` の `maxmemory` 圧迫を調査する際は、この残存 fat
-payload が実際の主要因であり続けている点に注意する。
+`content`/`tags` を削除) は `CreateArticle` だけ未実施** — 読者の保存 (`ArchiveArticle`) は本文を
+入れずに発行する ([[001133]])。外部記事の同期が使う `CreateArticle` は今も
+`ArticleCreatedEvent.Content` を payload に同梱するので、同期を再開すると 1 件あたりの
+バイト量は元に戻る。`redis-streams` の `maxmemory` 圧迫を調べるときは、stream に残る 2026-11-12
+以前の fat payload も主な要因になる。
 
 ## Stream Keys
 
@@ -239,6 +240,7 @@ curl http://localhost:9500/health
   - `mqhub_redis_connection_status` (gauge): Redis 接続状態 (1=接続, 0=切断)
   - `mqhub_dlq_stream_length` (gauge): DLQ の件数 (labels: stream)
   - `mqhub_consumer_group_pending` (gauge): consumer group が受け取ってまだ ACK していない件数 (labels: stream, group)
+  - `mqhub_stream_last_publish_timestamp_seconds` (gauge): 最後に発行された時刻。Redis のエントリ ID から読むので mq-hub の再起動をまたいで残る。0 は 1 件もないこと (labels: stream)
 - **SLI 監視**: 各ストリームの queue depth / backlog (`XLEN` および consumer group lag) を Prometheus/Grafana で監視し、遅延や滞留を早期検知する
 
 ## Known failure patterns
@@ -264,4 +266,4 @@ Cross-cutting incident patterns are catalogued in [[runbooks/crystallized-knowle
 - イベント駆動アーキテクチャの中核サービス。ただし mq-hub 自身は publish 専業のブローカーで、`XREADGROUP` は使わない
 - at-least-once 配信を前提に設計 (冪等性必須)
 - Clean Architecture (5層) を採用
-- `alt:events:articles` の payload: consumer 側 (search-indexer) は `article_id` 参照のみを読み、fat event 分岐を復活させない ([[000953]] 段階3)。producer 側 (alt-data-hub) は段階4が未実施で `content`/`tags` を今も同梱している (未解決の既知ギャップ)
+- `alt:events:articles` の payload: consumer 側 (search-indexer) は `article_id` 参照のみを読み、fat event 分岐を復活させない ([[000953]] 段階3)。producer 側 (alt-data-hub) は `ArchiveArticle` が本文なしで、`CreateArticle` だけ `content` を今も同梱している (未解決の既知ギャップ)

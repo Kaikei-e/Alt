@@ -45,10 +45,10 @@ func TestSaveArticleForUser_UpsertsAndEnqueuesInOneTransaction(t *testing.T) {
 		WillReturnResult(pgxmock.NewResult("INSERT", 1))
 	mock.ExpectCommit()
 
-	gotID, created, err := repo.SaveArticleForUser(context.Background(), "https://example.com/a", "Title", content, userID)
+	saved, err := repo.SaveArticleForUser(context.Background(), "https://example.com/a", "Title", content, userID)
 	require.NoError(t, err)
-	assert.Equal(t, articleID.String(), gotID)
-	assert.True(t, created, "xmax = 0 means this call inserted the row")
+	assert.Equal(t, articleID.String(), saved.ID)
+	assert.True(t, saved.Created, "xmax = 0 means this call inserted the row")
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -62,7 +62,7 @@ func TestSaveArticleForUser_RejectsZeroUser(t *testing.T) {
 
 	repo := &ArticleRepository{pool: mock}
 
-	_, _, err = repo.SaveArticleForUser(context.Background(), "https://example.com/a", "Title", strings.Repeat("x", 120), uuid.Nil)
+	_, err = repo.SaveArticleForUser(context.Background(), "https://example.com/a", "Title", strings.Repeat("x", 120), uuid.Nil)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "user id")
 	require.NoError(t, mock.ExpectationsWereMet())

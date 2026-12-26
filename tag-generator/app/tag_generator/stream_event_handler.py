@@ -159,6 +159,7 @@ class TagGeneratorEventHandler(EventHandler):
             article_id,
             extraction.tag_names,
             article.get("feed_id") or "",
+            tag_confidences=extraction.tag_confidences,
         )
         if not result.get("success"):
             # Retryable: the tags exist, only persisting them failed. Raise so

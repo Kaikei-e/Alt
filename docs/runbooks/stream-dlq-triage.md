@@ -12,7 +12,7 @@ tags:
 
 # Redis Streams デッドレターキュー (DLQ) 滞留・増加・観測欠落のトリアージ
 
-`alt:events:articles:dlq` または `alt:events:tags:dlq` にポイズンメッセージが滞留・増加したとき、あるいは `mq-hub` の DLQ 長メトリクス自体が欠落したときの調査・対処手順。関連: [[001087]], [[001132]], [[000083]], [[000326]], [[observability-config-reload]]
+`alt:events:articles:dlq` または `alt:events:tags:dlq` にポイズンメッセージが滞留・増加したとき、あるいは `mq-hub` の DLQ 長メトリクス自体が欠落したときの調査・対処手順。関連: [[001087]], [[001132]], [[001133]], [[000083]], [[000326]], [[observability-config-reload]]
 
 > **前提**: `alt:events:*:dlq` を読む自動 consumer は存在しない。各 consumer（`pre-processor` / `search-indexer` / `tag-generator`）は `XAUTOCLAIM` による再配信回数が上限（`MaxDeliveries`）を超えたエントリを DLQ へ `XADD` し、元ストリームを `XACK` する。DLQ を放置すると `MAXLEN` 上限で古いエントリから黙って切り捨てられる。
 >
@@ -52,6 +52,7 @@ docker compose -f compose/compose.yaml -p alt exec -T redis-streams \
 | `StreamDLQMessagesPresent` | `mqhub_dlq_stream_length{job="mq-hub"} > 0` (`5m`) | `alt:events:articles:dlq` または `alt:events:tags:dlq` に 1 件以上ポイズンメッセージが残存している |
 | `StreamDLQGrowing` | `delta(mqhub_dlq_stream_length{job="mq-hub"}[15m]) >= 5` (`5m`) | 15 分間で 5 件以上のペースで継続的に DLQ が増えている（下流障害・スキーマ不整合の進行中） |
 | `StreamConsumerGroupStuck` | `mqhub_consumer_group_pending{job="mq-hub"} > 0` (`1h`) | ある consumer group の未処理が 1 時間 0 に戻らない（下流の停止が続いている。イベントはまだ失われていない） |
+| `ArticleEventsNotPublished` | 直近 6 時間に outbox から出た保存があるのに、`mqhub_stream_last_publish_timestamp_seconds{stream="alt:events:articles"}` が 6 時間以上前 (`1h`) | 記事は保存されているがイベントが出ていない。要約・タグ・検索索引は 5 分おきの巡回だけで進み、始まりが遅れる |
 | `StreamDLQMetricsAbsent` | `up{job="mq-hub"} == 1` なのに 2 系列のいずれかが欠落 (`15m`) | `mq-hub` は稼働中だが DLQ 観測ループの未配線・停止・Redis 読み取り失敗で盲点化している |
 
 ---
@@ -143,6 +144,23 @@ docker compose -f compose/compose.yaml -p alt exec -T redis-streams \
    ```
 2. 失敗している下流（`alt-data-hub` / Meilisearch / `pre-processor-db` など）を復旧させる。イベントの再投入は要らない。
 3. 復旧後、`mqhub_consumer_group_pending` が 0 に戻ることを確認する。1〜数件だけが残る場合は、特定の記事を下流が拒んでいる。その `article_id` をログで特定して調べる。
+
+### ケース D: `ArticleEventsNotPublished` が発火した
+
+記事は失われていない。巡回が処理を続けているので、急いで止めるものはない。
+
+1. `alt-data-hub` が発行を試みて失敗していないかを見る:
+   ```bash
+   curl -s http://127.0.0.1:9090/api/v1/query \
+     --data-urlencode 'query=increase(alt_datahub_article_publish_failed_total[6h])'
+   docker compose -f compose/compose.yaml -p alt logs --since 6h alt-data-hub \
+     | grep -E 'event_publisher|mqhub|failed to publish' | tail -n 50
+   ```
+2. ログの内容で分ける:
+   - `datahub.event_publisher_disabled`: `MQHUB_ENABLED` が false になっている。意図した停止でなければ戻す。
+   - `failed to publish saved article`: mq-hub に届いていない。mq-hub の稼働と、`MTLS_ALLOWED_PEERS` に `alt-data-hub` があることを確認する。
+   - どちらもない: 保存が `ArchiveArticle` を通らなくなった疑いがある。記事を保存する経路の変更を調べる。
+3. 直したら記事を 1 本開き、`mqhub_stream_last_publish_timestamp_seconds{stream="alt:events:articles"}` が今の時刻に進むことを確認する。取りこぼした記事の再投入は要らない。
 
 ---
 

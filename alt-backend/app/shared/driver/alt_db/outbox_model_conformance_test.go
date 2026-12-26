@@ -95,7 +95,7 @@ func TestModelConformance_Save(t *testing.T) {
 		WillReturnResult(pgxmock.NewResult("INSERT", 1))
 	mock.ExpectCommit()
 
-	_, _, err := (&ArticleRepository{pool: mock}).SaveArticleForUser(context.Background(), "https://example.com/a", "t", text, user)
+	_, err := (&ArticleRepository{pool: mock}).SaveArticleForUser(context.Background(), "https://example.com/a", "t", text, user)
 	require.NoError(t, err)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
@@ -136,7 +136,7 @@ func TestModelConformance_SavedAt(t *testing.T) {
 			WillReturnResult(pgxmock.NewResult("INSERT", 1))
 		mock.ExpectCommit()
 
-		_, _, err := (&ArticleRepository{pool: mock}).SaveArticleForUser(context.Background(), "https://example.com/a", "t", text, user)
+		_, err := (&ArticleRepository{pool: mock}).SaveArticleForUser(context.Background(), "https://example.com/a", "t", text, user)
 		require.NoError(t, err)
 		savedAt := saved.got[len(saved.got)-1]
 		require.GreaterOrEqual(t, savedAt.Sub(previous), lockWait)

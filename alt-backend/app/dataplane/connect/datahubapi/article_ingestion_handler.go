@@ -99,47 +99,15 @@ func (h *Handler) CreateArticle(ctx context.Context, req *connect.Request[datahu
 		return nil, err
 	}
 
-	// A publisher that reports itself off is a deployment without
-	// notifications; a nil one is a composition root that dropped the option,
-	// and skipping it would write the article, answer 200, and leave
-	// summarisation and indexing with nothing to consume — the two states must
-	// not look alike from in here (CLAUDE.md rule 8 / ADR-000928).
-	if h.eventPublisher == nil {
-		panic("datahubapi: event_publisher_port.EventPublisherPort is nil — " +
-			"DataHubService.CreateArticle is where mq-hub learns about an ingested article; " +
-			"wire it at the composition root, and wire a disabled publisher to turn it off " +
-			"(see .claude/rules/di-wiring.md)")
-	}
-
-	if h.eventPublisher.IsEnabled() {
-		if created {
-			if pubErr := h.eventPublisher.PublishArticleCreated(ctx, event_publisher_port.ArticleCreatedEvent{
-				ArticleID:   articleID,
-				UserID:      req.Msg.GetUserId(),
-				FeedID:      req.Msg.GetFeedId(),
-				Title:       req.Msg.GetTitle(),
-				URL:         req.Msg.GetUrl(),
-				Content:     req.Msg.GetContent(),
-				PublishedAt: publishedAtOrZero,
-			}); pubErr != nil {
-				h.logger.Warn("failed to publish ArticleCreated event (non-fatal)",
-					"article_id", articleID, "error", pubErr)
-				recordArticlePublishFailure(ctx, "article_created")
-			}
-		} else if pubErr := h.eventPublisher.PublishArticleUpdated(ctx, event_publisher_port.ArticleUpdatedEvent{
-			ArticleID:   articleID,
-			UserID:      req.Msg.GetUserId(),
-			FeedID:      req.Msg.GetFeedId(),
-			Title:       req.Msg.GetTitle(),
-			URL:         req.Msg.GetUrl(),
-			Content:     req.Msg.GetContent(),
-			PublishedAt: publishedAtOrZero,
-		}); pubErr != nil {
-			h.logger.Warn("failed to publish ArticleUpdated event (non-fatal)",
-				"article_id", articleID, "error", pubErr)
-			recordArticlePublishFailure(ctx, "article_updated")
-		}
-	}
+	h.publishArticleSaved(ctx, created, event_publisher_port.ArticleCreatedEvent{
+		ArticleID:   articleID,
+		UserID:      req.Msg.GetUserId(),
+		FeedID:      req.Msg.GetFeedId(),
+		Title:       req.Msg.GetTitle(),
+		URL:         req.Msg.GetUrl(),
+		Content:     req.Msg.GetContent(),
+		PublishedAt: publishedAtOrZero,
+	})
 
 	return connect.NewResponse(&datahubv1.CreateArticleResponse{
 		ArticleId: articleID,
