@@ -67,7 +67,7 @@ async def _check_pooled_connection(conn: AsyncConnection) -> None:
     try:
         await AsyncConnectionPool.check_connection(conn)
     except OperationalError:
-        await _pool.drain()
+        await _pool.check()
         raise
 
 

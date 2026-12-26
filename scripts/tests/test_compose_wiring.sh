@@ -401,9 +401,11 @@ for name in ("redis-streams", "redis-cache", "embedding-proxy", "generation-prox
 # ── 3f. No fixed address where Docker hands out addresses ────────────────────
 def handed_out(network, address):
     """Whether another container that starts first can take this address, which keeps its owner down."""
+    address = ip_address(address)
     pools = (network.get("ipam") or {}).get("config") or []
-    ranges = [p.get("ip_range") or p.get("subnet") for p in pools]
-    return not any(ranges) or any(ip_address(address) in ip_network(r) for r in ranges if r)
+    ranges = [ip_network(r) for r in (p.get("ip_range") or p.get("subnet") for p in pools) if r]
+    same_family = [r for r in ranges if r.version == address.version]
+    return not same_family or any(address in r for r in same_family)
 
 WITH_RANGE = {"ipam": {"config": [{"subnet": "10.0.0.0/24", "ip_range": "10.0.0.128/25"}]}}
 check(handed_out(WITH_RANGE, "10.0.0.130") and not handed_out(WITH_RANGE, "10.0.0.2")
