@@ -382,3 +382,82 @@ class TestInputSanitizerHTMLReadability:
         assert result.is_valid is True
         assert result.sanitized_input is not None
         assert "Machine learning article content" in result.sanitized_input.content
+
+    def test_unclosed_code_tag_keeps_subsequent_article_text(self, sanitizer: InputSanitizer) -> None:
+        """An unclosed <code> tag must not drop the rest of the article."""
+        html_content = (
+            "<div>"
+            "<h1>Consensus Systems</h1>"
+            "<p>Start of the article with <code>unclosed_identifier</p>"
+            "<p>Distributed consensus algorithms remain essential for reliable storage systems.</p>"
+            "</div>"
+        )
+
+        result = sanitizer.sanitize(title="Consensus", content=html_content)
+
+        assert result.is_valid is True
+        assert result.sanitized_input is not None
+        assert "distributed consensus algorithms" in result.sanitized_input.content.lower()
+
+    def test_unclosed_pre_tag_keeps_subsequent_article_text(self, sanitizer: InputSanitizer) -> None:
+        """An unclosed <pre> tag must not drop the rest of the article."""
+        html_content = (
+            "<div>"
+            "<h1>Storage Engines</h1>"
+            "<p>Example header</p>"
+            "<pre>unclosed_block_sample"
+            "<p>Write ahead logging guarantees durability across unexpected crashes.</p>"
+            "</div>"
+        )
+
+        result = sanitizer.sanitize(title="Storage", content=html_content)
+
+        assert result.is_valid is True
+        assert result.sanitized_input is not None
+        assert "write ahead logging" in result.sanitized_input.content.lower()
+
+    def test_unclosed_code_before_closed_code_keeps_intervening_text(self, sanitizer: InputSanitizer) -> None:
+        """An unclosed <code> followed later by a closed <code> must keep the prose between them."""
+        html_content = (
+            "<div>"
+            "<p>Mention <code> without closing it here.</p>"
+            "<p>Intervening prose about database indexing strategies stays intact.</p>"
+            "<p>Snippet: <code>SELECT_SENTINEL = 1</code></p>"
+            "<p>Final paragraph about query planning completes the article.</p>"
+            "</div>"
+        )
+
+        result = sanitizer.sanitize(title="Indexing", content=html_content)
+
+        assert result.is_valid is True
+        assert result.sanitized_input is not None
+        content = result.sanitized_input.content
+        assert "intervening prose" in content.lower()
+        assert "query planning" in content.lower()
+        assert "SELECT_SENTINEL" not in content
+
+    def test_embed_void_tag_keeps_subsequent_article_text(self, sanitizer: InputSanitizer) -> None:
+        """<embed> is a void HTML element and must not swallow the rest of the article."""
+        html_content = (
+            '<embed src="http://evil.example/widget">'
+            "<p>Subsequent article text about ownership and lifetimes remains readable.</p>"
+        )
+
+        result = sanitizer.sanitize(title="Systems", content=html_content)
+
+        assert result.is_valid is True
+        assert result.sanitized_input is not None
+        content = result.sanitized_input.content
+        assert "http://evil.example" not in content
+        assert "ownership and lifetimes" in content.lower()
+
+    def test_unclosed_script_tag_still_drops_payload(self, sanitizer: InputSanitizer) -> None:
+        """Unclosed script tags must still have their payload dropped for safety."""
+        html_content = "<p>Safe intro paragraph.</p><script>alert('xss')"
+
+        result = sanitizer.sanitize(title="Security", content=html_content)
+
+        assert result.is_valid is True
+        assert result.sanitized_input is not None
+        assert "alert('xss')" not in result.sanitized_input.content
+        assert "Safe intro" in result.sanitized_input.content
