@@ -563,6 +563,59 @@ mod tests {
         assert_eq!(cleaned, plain);
     }
 
+    #[test]
+    fn clean_html_emits_text_without_markup() {
+        let html = concat!(
+            "<h2>記事の見出し</h2>",
+            "<p>これは<strong>強調</strong>を含む<a href=\"https://example.com/a\">最初の段落</a>です",
+            "<sup><a href=\"https://example.com/note\">[1]</a></sup>。</p>",
+            "<ul><li>一つ目の項目</li><li>二つ目の項目</li></ul>",
+            "<ol><li>最初の手順</li></ol>",
+            "<blockquote><p>引用した発言です。</p></blockquote>",
+            "<table><tr><td>左の値</td><td>右の値</td></tr></table>",
+            "<p>面積は10<sup>2</sup>です。</p>",
+        );
+
+        let (cleaned, was_html) = clean_html(html).unwrap();
+
+        assert!(was_html);
+        let lines: Vec<&str> = cleaned
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .collect();
+        assert_eq!(
+            lines,
+            vec![
+                "記事の見出し",
+                "これは強調を含む最初の段落です。",
+                "一つ目の項目",
+                "二つ目の項目",
+                "最初の手順",
+                "引用した発言です。",
+                "左の値",
+                "右の値",
+                "面積は10²です。",
+            ]
+        );
+    }
+
+    #[test]
+    fn clean_html_keeps_a_long_sentence_in_one_piece() {
+        let sentence = format!(
+            "{}は、来年度の計画を公表した。",
+            "架空の自治体と企業".repeat(12)
+        );
+        let html = format!("<p>{sentence}</p><p>次の段落です。</p>");
+
+        let (cleaned, _) = clean_html(&html).unwrap();
+
+        assert_eq!(
+            crate::util::text::split_sentences(&cleaned),
+            vec![sentence, "次の段落です。".to_string()]
+        );
+    }
+
     /// html2text 0.17.1 subtracts an unsigned string width from a budget it
     /// decremented by per-character widths, and the two disagree for an emoji
     /// presentation sequence: `\u{26A0}\u{FE0F}` is two cells as a string but

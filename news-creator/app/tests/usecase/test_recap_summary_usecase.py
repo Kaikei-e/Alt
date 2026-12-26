@@ -1,6 +1,7 @@
 import asyncio as _asyncio
 import json
 import logging
+import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
@@ -2539,6 +2540,120 @@ async def test_fallback_filters_short_sentences() -> None:
     # The short sentence should not appear in any bullet
     for bullet in response.summary.bullets:
         assert "Short." not in bullet
+
+
+_FALLBACK_NOTICE = (
+    "関連する更新が確認されたが、要約の自動生成には失敗した。出典の再処理が必要である。"
+)
+
+
+def _three_day_request(genre: str, *texts: str) -> RecapSummaryRequest:
+    return RecapSummaryRequest(
+        job_id=uuid4(),
+        genre=genre,
+        clusters=[
+            RecapClusterInput(
+                cluster_id=0,
+                representative_sentences=[
+                    RepresentativeSentence(
+                        text=text,
+                        source_url="https://example.com/1",
+                        article_id="art1",
+                    )
+                    for text in texts
+                ],
+            )
+        ],
+        window_days=3,
+    )
+
+
+def _usecase_with_unusable_llm() -> RecapSummaryUsecase:
+    config = _create_mock_config()
+    config.max_repetition_retries = 0
+    llm_provider = AsyncMock()
+    llm_provider.generate.return_value = LLMGenerateResponse(
+        response="not json", model="test-model"
+    )
+    return RecapSummaryUsecase(config=config, llm_provider=llm_provider)
+
+
+@pytest.mark.asyncio
+async def test_excerpt_uses_finished_sentences_in_reading_order() -> None:
+    """Headings, captions and cut lines are shorter than prose; they must not win."""
+    first = (
+        "架空の学校は、来年度から地域の施設を使った新しい授業を週に一度行うと発表した。"
+    )
+    second = "参加する生徒の数は、これから決める予定である。"
+    request = _three_day_request(
+        "education",
+        "架空の学校が始めた新しい授業についてのまとめ",
+        first,
+        "この授業の詳しい内容は次のページで紹介します...",
+        second,
+        "架空の学校は、来年度から地域の施設を使った新しい授業を週に一度",
+    )
+
+    response = await _usecase_with_unusable_llm().generate_summary(request)
+
+    assert response.metadata.model == "cluster-fallback"
+    assert response.metadata.is_degraded is True
+    assert response.summary.bullets == [f"{first} [1]", f"{second} [2]"]
+
+
+@pytest.mark.asyncio
+async def test_thin_evidence_without_a_finished_sentence_says_so() -> None:
+    """The genre stays in the banner count, with the notice instead of a scrap."""
+    request = _three_day_request(
+        "education", "架空の人気記事ランキングの第1位に入った話題の一覧"
+    )
+
+    response = await _usecase_with_unusable_llm().generate_summary(request)
+
+    assert response.metadata.model == "low-evidence-extractive"
+    assert response.metadata.is_degraded is True
+    assert response.summary.bullets == [_FALLBACK_NOTICE]
+
+
+@pytest.mark.asyncio
+async def test_highlight_excerpt_uses_finished_sentences_only() -> None:
+    sentence = "架空の学校は、来年度から新しい授業を始めると発表した。"
+    highlights = [
+        RepresentativeSentence(text="架空の学校が始めた新しい授業についてのまとめ"),
+        RepresentativeSentence(text=sentence),
+    ]
+    request = _three_day_request("education", sentence, sentence).model_copy(
+        update={"genre_highlights": highlights}
+    )
+
+    response = await _usecase_with_unusable_llm().generate_summary(request)
+
+    assert response.metadata.model == "extractive-fallback"
+    assert response.summary.bullets == [sentence]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("genre", ["society_demographics", "consumer_products"])
+async def test_every_genre_the_worker_sends_has_a_japanese_title(genre: str) -> None:
+    request = _three_day_request(genre, "架空の自治体の人口が増えたと発表された。")
+
+    response = await _usecase_with_unusable_llm().generate_summary(request)
+
+    assert genre.replace("_", " ") not in response.summary.title
+    assert re.search(r"[ぁ-んァ-ヶ一-龠]+の直近更新", response.summary.title)
+
+
+@pytest.mark.asyncio
+async def test_a_single_oversized_cluster_still_reaches_the_model() -> None:
+    """Dropping the only cluster fails the render, and the genre disappears."""
+    texts = [f"{n:02}番目の{'長い説明を続ける文' * 60}である。" for n in range(20)]
+    usecase = _usecase_with_unusable_llm()
+
+    await usecase.generate_summary(_three_day_request("education", *texts))
+
+    prompt = str(usecase.llm_provider.generate.await_args)
+    assert "00番目の" in prompt
+    assert "19番目の" not in prompt
 
 
 @pytest.mark.asyncio

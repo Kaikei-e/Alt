@@ -55,6 +55,19 @@ async fn setup_subworker_tables(pool: &PgPool) -> anyhow::Result<()> {
             UNIQUE (cluster_row_id, source_article_id, sentence_id)
         );
 
+        CREATE TABLE IF NOT EXISTS recap_cluster_evidence (
+            id BIGSERIAL PRIMARY KEY,
+            cluster_row_id BIGINT NOT NULL REFERENCES recap_subworker_clusters(id) ON DELETE CASCADE,
+            article_id TEXT NOT NULL,
+            title TEXT,
+            source_url TEXT,
+            published_at TIMESTAMPTZ,
+            lang TEXT,
+            rank SMALLINT NOT NULL DEFAULT 0,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            UNIQUE (cluster_row_id, article_id)
+        );
+
         CREATE TABLE IF NOT EXISTS recap_subworker_diagnostics (
             run_id BIGINT NOT NULL REFERENCES recap_subworker_runs(id) ON DELETE CASCADE,
             metric TEXT NOT NULL,
@@ -370,17 +383,38 @@ async fn insert_clusters_with_sentences() -> anyhow::Result<()> {
         serde_json::json!({"avg_sim": 0.73}),
         vec![
             PersistedSentence::new("art_1", 1, "Sentence A", "ja", Some(0), 0.9),
-            PersistedSentence::new("art_2", 2, "Sentence B", "ja", Some(1), 0.8),
+            PersistedSentence::new("art_1", 2, "Sentence B", "ja", Some(1), 0.8),
+            PersistedSentence::new("art_2", 3, "Sentence C", "en", Some(0), 0.7),
         ],
     )];
 
     dao.insert_clusters(run_id, &clusters).await?;
+    dao.insert_clusters(run_id, &clusters).await?;
 
-    let row = sqlx::query("SELECT COUNT(*) as count FROM recap_subworker_sentences")
-        .fetch_one(&pool)
-        .await?;
-    let count: i64 = row.get("count");
-    assert_eq!(count, 2);
+    let sentences: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM recap_subworker_sentences s \
+         JOIN recap_subworker_clusters c ON c.id = s.cluster_row_id WHERE c.run_id = $1",
+    )
+    .bind(run_id)
+    .fetch_one(&pool)
+    .await?;
+    assert_eq!(sentences, 3);
+
+    let evidence: Vec<(String, Option<String>, i16)> = sqlx::query_as(
+        "SELECT ce.article_id, ce.lang, ce.rank FROM recap_cluster_evidence ce \
+         JOIN recap_subworker_clusters c ON c.id = ce.cluster_row_id \
+         WHERE c.run_id = $1 ORDER BY ce.rank",
+    )
+    .bind(run_id)
+    .fetch_all(&pool)
+    .await?;
+    assert_eq!(
+        evidence,
+        vec![
+            ("art_1".to_string(), Some("ja".to_string()), 0),
+            ("art_2".to_string(), Some("en".to_string()), 1),
+        ]
+    );
 
     Ok(())
 }

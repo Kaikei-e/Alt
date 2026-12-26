@@ -673,6 +673,165 @@ fn compute_corpus_digest(request: &ClusterJobRequest<'_>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pipeline::evidence::{CorpusMetadata, EvidenceArticle};
+    use std::collections::HashMap;
+
+    fn corpus(articles: Vec<(&str, Vec<String>)>) -> EvidenceCorpus {
+        let articles: Vec<EvidenceArticle> = articles
+            .into_iter()
+            .map(|(article_id, sentences)| EvidenceArticle {
+                article_id: article_id.to_string(),
+                title: None,
+                sentences,
+                language: "ja".to_string(),
+                published_at: None,
+                source_url: None,
+                score: 0.9,
+                genre_scores: None,
+                confidence: None,
+                signals: None,
+            })
+            .collect();
+        let sentence_count = articles.iter().map(|a| a.sentences.len()).sum();
+        EvidenceCorpus {
+            genre: "education".to_string(),
+            total_sentences: sentence_count,
+            metadata: CorpusMetadata {
+                article_count: articles.len(),
+                sentence_count,
+                primary_language: "ja".to_string(),
+                language_distribution: HashMap::new(),
+                character_count: 0,
+                classifier: None,
+            },
+            articles,
+        }
+    }
+
+    fn statements(article: &str, count: usize) -> Vec<String> {
+        (0..count)
+            .map(|n| format!("{article}の{n:02}番目の文は、架空の学校の取り組みを説明している。"))
+            .collect()
+    }
+
+    fn fallback_representatives(corpus: &EvidenceCorpus) -> Vec<(String, String)> {
+        let response = SubworkerClient::create_fallback_response(Uuid::new_v4(), corpus);
+        assert_eq!(response.clusters.len(), 1);
+        response.clusters[0]
+            .representatives
+            .iter()
+            .map(|r| (r.article_id.clone(), r.text.clone()))
+            .collect()
+    }
+
+    #[test]
+    fn fallback_sends_the_opening_sentences_of_a_single_article() {
+        let sentences = statements("甲", 30);
+        let corpus = corpus(vec![("a", sentences.clone())]);
+
+        let texts: Vec<String> = fallback_representatives(&corpus)
+            .into_iter()
+            .map(|(_, text)| text)
+            .collect();
+
+        // 20 is the most sentences news-creator accepts in one cluster.
+        assert_eq!(texts, sentences[..20].to_vec());
+    }
+
+    #[test]
+    fn fallback_sends_every_sentence_of_a_short_article() {
+        let sentences = statements("甲", 3);
+        let corpus = corpus(vec![("a", sentences.clone())]);
+
+        let texts: Vec<String> = fallback_representatives(&corpus)
+            .into_iter()
+            .map(|(_, text)| text)
+            .collect();
+
+        assert_eq!(texts, sentences);
+    }
+
+    #[test]
+    fn fallback_shares_the_room_between_articles_and_keeps_each_one_together() {
+        let corpus = corpus(vec![
+            ("a", statements("甲", 30)),
+            ("b", statements("乙", 4)),
+            ("c", statements("丙", 30)),
+        ]);
+
+        let representatives = fallback_representatives(&corpus);
+
+        let articles: Vec<&str> = representatives.iter().map(|(id, _)| id.as_str()).collect();
+        let expected: Vec<&str> = [vec!["a"; 8], vec!["b"; 4], vec!["c"; 8]].concat();
+        assert_eq!(articles, expected);
+        assert_eq!(representatives[0].1, statements("甲", 1)[0]);
+        assert_eq!(representatives[12].1, statements("丙", 1)[0]);
+    }
+
+    #[test]
+    fn fallback_never_exceeds_the_receivers_sentence_limit() {
+        let ids: Vec<String> = (0..25).map(|n| format!("art-{n}")).collect();
+        let corpus = corpus(
+            ids.iter()
+                .map(|id| (id.as_str(), statements(id, 2)))
+                .collect(),
+        );
+
+        assert_eq!(fallback_representatives(&corpus).len(), 20);
+    }
+
+    #[test]
+    fn fallback_keeps_the_text_inside_the_prompt_section() {
+        let long = |n: usize| format!("{n}番目の文は{}。", "とても長い説明を続ける".repeat(30));
+        let corpus = corpus(vec![("a", (0..20).map(long).collect())]);
+
+        let representatives = fallback_representatives(&corpus);
+
+        let chars: usize = representatives.iter().map(|(_, t)| t.chars().count()).sum();
+        assert!(representatives.len() >= 2, "{}", representatives.len());
+        assert!(chars <= 2_000, "{chars}");
+    }
+
+    #[test]
+    fn fallback_skips_headings_and_teasers() {
+        let corpus = corpus(vec![(
+            "a",
+            vec![
+                "架空の学校が始めた新しい取り組みについてのまとめ".to_string(),
+                "架空の学校は、来年度から新しい授業を始めると発表した。".to_string(),
+                "この取り組みの詳しい内容は次のページで紹介しています...".to_string(),
+                "授業は週に一度、地域の施設で行われる予定である。".to_string(),
+            ],
+        )]);
+
+        let texts: Vec<String> = fallback_representatives(&corpus)
+            .into_iter()
+            .map(|(_, text)| text)
+            .collect();
+
+        assert_eq!(
+            texts,
+            vec![
+                "架空の学校は、来年度から新しい授業を始めると発表した。",
+                "授業は週に一度、地域の施設で行われる予定である。",
+            ]
+        );
+    }
+
+    #[test]
+    fn fallback_sends_one_line_when_no_article_has_a_finished_sentence() {
+        let headline = |n: usize| format!("架空の人気記事ランキングの第{n}位に入った話題");
+        let corpus = corpus(vec![
+            ("a", (0..5).map(headline).collect()),
+            ("b", (5..9).map(headline).collect()),
+        ]);
+
+        // Two lines would count as enough evidence for a story written from headlines.
+        assert_eq!(
+            fallback_representatives(&corpus),
+            vec![("a".to_string(), headline(0))]
+        );
+    }
 
     #[test]
     fn build_paragraph_uses_newlines_and_extends_length() {

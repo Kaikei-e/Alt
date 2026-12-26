@@ -85,6 +85,8 @@ pub(crate) struct MockRecapDao {
     article_metadata: Arc<Mutex<ArticleMetadataMap>>,
     /// `get_sentence_ids_by_run` の応答。
     sentence_ids: Arc<Mutex<SentenceIdsByRun>>,
+    /// `insert_clusters` 呼び出しの記録。
+    inserted_clusters: Arc<Mutex<Vec<PersistedCluster>>>,
     /// `find_resumable_job` の次回応答（1回だけ消費）。未設定なら `Ok(None)`。
     find_resumable_job_result: Arc<Mutex<Option<Result<Option<ResumableJob>>>>>,
     /// `find_most_recent_failed_job` の次回応答（1回だけ消費）。未設定なら `Ok(None)`。
@@ -136,6 +138,14 @@ impl MockRecapDao {
     /// 記録された `upsert_recap_output` 呼び出しのスナップショットを取得する。
     pub(crate) fn outputs(&self) -> Vec<crate::store::models::RecapOutput> {
         self.outputs.lock().expect("outputs mutex poisoned").clone()
+    }
+
+    /// 記録された `insert_clusters` 呼び出しのスナップショットを取得する。
+    pub(crate) fn inserted_clusters(&self) -> Vec<PersistedCluster> {
+        self.inserted_clusters
+            .lock()
+            .expect("inserted_clusters mutex poisoned")
+            .clone()
     }
 
     /// テスト用に `get_article_metadata` の応答をセットする。
@@ -781,7 +791,11 @@ impl RecapDao for MockRecapDao {
     }
 
     #[allow(dead_code)]
-    async fn insert_clusters(&self, _run_id: i64, _clusters: &[PersistedCluster]) -> Result<()> {
+    async fn insert_clusters(&self, _run_id: i64, clusters: &[PersistedCluster]) -> Result<()> {
+        self.inserted_clusters
+            .lock()
+            .expect("inserted_clusters mutex poisoned")
+            .extend_from_slice(clusters);
         Ok(())
     }
 

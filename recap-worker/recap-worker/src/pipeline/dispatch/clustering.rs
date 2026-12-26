@@ -597,6 +597,76 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn cluster_genre_stores_the_evidence_of_a_fallback_run() {
+        let server = MockServer::start().await;
+        let subworker_client =
+            Arc::new(SubworkerClient::new(server.uri(), 5, None).expect("subworker client builds"));
+        let mock_dao = MockRecapDao::new();
+        let dao: Arc<dyn RecapDao> = Arc::new(mock_dao.clone());
+        let config = test_config(&server.uri(), "30");
+        let semaphore = Arc::new(Semaphore::new(2));
+        let ops = ClusteringOps {
+            subworker_client: &subworker_client,
+            dao: &dao,
+            config: &config,
+            concurrency_semaphore: &semaphore,
+        };
+
+        let response = ops
+            .cluster_genre(Uuid::new_v4(), "ai", &sample_corpus("ai", 2))
+            .await
+            .expect("client fallback should succeed without HTTP");
+
+        let stored = mock_dao.inserted_clusters();
+        assert_eq!(stored.len(), 1);
+        assert_eq!(stored[0].cluster_id, 0);
+        assert_eq!(stored[0].size, 2);
+        assert_eq!(stored[0].top_terms, json!([]));
+        let stored_sentences: Vec<(&str, &str)> = stored[0]
+            .sentences
+            .iter()
+            .map(|s| (s.article_id.as_str(), s.text.as_str()))
+            .collect();
+        let sent_sentences: Vec<(&str, &str)> = response.clusters[0]
+            .representatives
+            .iter()
+            .map(|r| (r.article_id.as_str(), r.text.as_str()))
+            .collect();
+        assert_eq!(stored_sentences.len(), 2);
+        assert_eq!(stored_sentences, sent_sentences);
+    }
+
+    #[tokio::test]
+    async fn cluster_genre_leaves_storing_a_real_run_to_the_subworker() {
+        let server = MockServer::start().await;
+        let job_id = Uuid::new_v4();
+        let body = subworker_response_json(42, job_id, "ai", single_cluster_json("ai-art-0"));
+        Mock::given(method("POST"))
+            .and(path("/v1/runs"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(body))
+            .mount(&server)
+            .await;
+        let subworker_client =
+            Arc::new(SubworkerClient::new(server.uri(), 2, None).expect("subworker client builds"));
+        let mock_dao = MockRecapDao::new();
+        let dao: Arc<dyn RecapDao> = Arc::new(mock_dao.clone());
+        let config = test_config(&server.uri(), "30");
+        let semaphore = Arc::new(Semaphore::new(2));
+        let ops = ClusteringOps {
+            subworker_client: &subworker_client,
+            dao: &dao,
+            config: &config,
+            concurrency_semaphore: &semaphore,
+        };
+
+        ops.cluster_genre(job_id, "ai", &sample_corpus("ai", 2))
+            .await
+            .expect("cluster_genre should succeed");
+
+        assert!(mock_dao.inserted_clusters().is_empty());
+    }
+
+    #[tokio::test]
     async fn cluster_genre_preserves_insufficient_documents_when_corpus_is_empty() {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
