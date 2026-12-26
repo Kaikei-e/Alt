@@ -72,9 +72,12 @@ func TestBulkRegisterFeedLinksContract(t *testing.T) {
 		Given("alt-data-hub accepts bulk feed link registrations").
 		UponReceiving("a BulkRegisterFeedLinks request from alt-backend").
 		WithCompleteRequest(consumer.Request{
-			Method:  "POST",
-			Path:    matchers.String("/services.datahub.v1.DataHubService/BulkRegisterFeedLinks"),
-			Headers: jsonHeaders(),
+			Method: "POST",
+			Path:   matchers.String("/services.datahub.v1.DataHubService/BulkRegisterFeedLinks"),
+			Headers: matchers.MapMatcher{
+				"Content-Type":  matchers.String("application/json"),
+				"X-Alt-User-Id": matchers.String(testUserID),
+			},
 			Body: map[string]interface{}{
 				"urls": []string{"https://a.example.com/feed.xml", "https://b.example.com/feed.xml"},
 			},
@@ -89,7 +92,7 @@ func TestBulkRegisterFeedLinksContract(t *testing.T) {
 		}).
 		ExecuteTest(t, func(config consumer.MockServerConfig) error {
 			gw := datahub_gateway.NewFeedLinkGateway(newDataHubServiceClient(config))
-			result, err := gw.RegisterFeedLinkBulk(context.Background(),
+			result, err := gw.RegisterFeedLinkBulk(authedContext(testUserID),
 				[]string{"https://a.example.com/feed.xml", "https://b.example.com/feed.xml"})
 			if err != nil {
 				return fmt.Errorf("RegisterFeedLinkBulk failed: %w", err)

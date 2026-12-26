@@ -39,6 +39,8 @@ type fakeFeedLinkPort struct {
 	resolvedID     *string
 	err            error
 	gotURL         string
+	gotBulkURLs    []string
+	gotCtxUser     *domain.UserContext
 }
 
 func (f *fakeFeedLinkPort) Register(_ context.Context, url string) (bool, error) {
@@ -46,7 +48,11 @@ func (f *fakeFeedLinkPort) Register(_ context.Context, url string) (bool, error)
 	return f.alreadyExisted, f.err
 }
 
-func (f *fakeFeedLinkPort) BulkRegister(_ context.Context, urls []string) (int, int, []string, error) {
+func (f *fakeFeedLinkPort) BulkRegister(ctx context.Context, urls []string) (int, int, []string, error) {
+	f.gotBulkURLs = urls
+	if u, err := domain.GetUserFromContext(ctx); err == nil {
+		f.gotCtxUser = u
+	}
 	return len(urls), 0, nil, f.err
 }
 
@@ -249,6 +255,40 @@ func TestRegisterFeedLinkReportsTheDuplicateRatherThanFailing(t *testing.T) {
 	require.NoError(t, err, "subscribing twice is a normal outcome, not an error")
 	assert.True(t, resp.Msg.GetAlreadyExisted())
 	assert.Equal(t, "https://example.com/feed.xml", f.feedLink.gotURL)
+}
+
+func TestBulkRegisterFeedLinks_RejectsMissingOrInvalidUserHeader(t *testing.T) {
+	for _, bad := range []string{"", "not-a-uuid", uuid.Nil.String()} {
+		feedLink := &fakeFeedLinkPort{}
+		h, _ := newFeedHandler(feedFakes{feedLink: feedLink})
+		req := connect.NewRequest(&datahubv1.BulkRegisterFeedLinksRequest{
+			Urls: []string{"https://example.com/feed.xml"},
+		})
+		if bad != "" {
+			req.Header().Set("X-Alt-User-Id", bad)
+		}
+		_, err := h.BulkRegisterFeedLinks(context.Background(), req)
+		require.Error(t, err)
+		assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+		assert.Empty(t, feedLink.gotBulkURLs)
+	}
+}
+
+func TestBulkRegisterFeedLinks_AttachesUserContext(t *testing.T) {
+	userID := uuid.MustParse(testFeedUserID)
+	feedLink := &fakeFeedLinkPort{}
+	h, _ := newFeedHandler(feedFakes{feedLink: feedLink})
+	req := connect.NewRequest(&datahubv1.BulkRegisterFeedLinksRequest{
+		Urls: []string{"https://example.com/feed.xml"},
+	})
+	req.Header().Set("X-Alt-User-Id", userID.String())
+
+	resp, err := h.BulkRegisterFeedLinks(context.Background(), req)
+	require.NoError(t, err)
+	assert.Equal(t, int32(1), resp.Msg.GetRegistered())
+	require.NotNil(t, feedLink.gotCtxUser)
+	assert.Equal(t, userID, feedLink.gotCtxUser.UserID)
+	assert.Equal(t, []string{"https://example.com/feed.xml"}, feedLink.gotBulkURLs)
 }
 
 // An unsubscribed URL is an unset field, not an empty string. The registration
