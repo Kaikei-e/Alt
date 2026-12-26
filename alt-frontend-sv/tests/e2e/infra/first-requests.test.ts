@@ -22,7 +22,10 @@ describe("pagePaths", () => {
 			"(app)/today/+page.svelte",
 			"(app)/today/+page.server.ts",
 			"(app)/articles/[id]/+page.svelte",
+			"(app)/print/+page@.svelte",
+			"(app)/range/[from]-[to]/+page@(app).svelte",
 			"[...path=frontendPath]/+page.svelte",
+			"[[lang]]/about/+page.svelte",
 			"health/+server.ts",
 		]) {
 			const target = path.join(routesDir, file);
@@ -34,6 +37,9 @@ describe("pagePaths", () => {
 			"/",
 			"/articles/e2e",
 			"/e2e",
+			"/e2e/about",
+			"/print",
+			"/range/e2e-e2e",
 			"/today",
 		]);
 	});

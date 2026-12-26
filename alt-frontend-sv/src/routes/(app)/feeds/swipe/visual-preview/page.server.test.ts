@@ -36,12 +36,17 @@ function feedRow(overrides: Record<string, unknown> = {}) {
 	};
 }
 
-const loadEvent = () =>
+const loadEvent = ({ isDataRequest = false, headers = {} } = {}) =>
 	({
-		request: new Request("http://localhost/feeds/swipe/visual-preview"),
+		request: new Request("http://localhost/feeds/swipe/visual-preview", {
+			headers,
+		}),
 		locals: { backendToken: "token" },
 		fetch: globalThis.fetch,
+		isDataRequest,
 	}) as unknown as Parameters<typeof load>[0];
+
+type Loaded = { initialFeeds: unknown[]; firstText?: Promise<unknown> };
 
 describe("swipe page server load", () => {
 	beforeEach(() => {
@@ -104,5 +109,57 @@ describe("swipe page server load", () => {
 			nextCursor: null,
 		});
 		logged.mockRestore();
+	});
+
+	describe("when the reader comes from another screen", () => {
+		const open = async (headers = {}) =>
+			(await load(loadEvent({ isDataRequest: true, headers }))) as Loaded;
+
+		it("answers with the list at once and lets the text of a card without a picture follow", async () => {
+			const text =
+				Promise.withResolvers<
+					Awaited<ReturnType<typeof fetchArticleContent>>
+				>();
+			fetchArticleContent.mockReturnValue(text.promise);
+
+			const { initialFeeds, firstText } = await open();
+			expect(initialFeeds).toHaveLength(1);
+
+			text.resolve({
+				content: "<p>Body.</p>",
+				articleId: "article-1",
+				ogImageUrl: RAW_OG_IMAGE,
+				ogImageProxyUrl: FEED_PROXY_URL,
+			});
+			expect(await firstText).toEqual({
+				content: "<p>Body.</p>",
+				article_id: "article-1",
+				og_image_url: "",
+				og_image_proxy_url: FEED_PROXY_URL,
+			});
+		});
+
+		it("lets nothing follow when the text cannot be fetched", async () => {
+			fetchArticleContent.mockRejectedValue(new Error("upstream unavailable"));
+
+			expect(await (await open()).firstText).toBeNull();
+		});
+
+		it("leaves the text to the browser when the row has a picture", async () => {
+			getFeedsWithCursor.mockResolvedValue({
+				data: [feedRow({ og_image_proxy_url: FEED_PROXY_URL })],
+				next_cursor: null,
+			});
+
+			expect((await open()).firstText).toBeUndefined();
+			expect(fetchArticleContent).not.toHaveBeenCalled();
+		});
+
+		it("leaves the text alone for a desktop browser, which is shown no card", async () => {
+			expect(
+				(await open({ "sec-ch-ua-mobile": "?0" })).firstText,
+			).toBeUndefined();
+			expect(fetchArticleContent).not.toHaveBeenCalled();
+		});
 	});
 });

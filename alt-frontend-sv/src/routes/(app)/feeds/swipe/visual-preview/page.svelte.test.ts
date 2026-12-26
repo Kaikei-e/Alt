@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
-import { getFeedContentOnTheFlyClient } from "#lib/api/client/index.js";
+import {
+	batchPrefetchImagesClient,
+	getFeedContentOnTheFlyClient,
+} from "#lib/api/client/index.js";
 import { recordReadingEvents } from "#lib/connect/reading.js";
 import {
 	flushReadingEvents,
@@ -86,14 +89,19 @@ describe("Swipe visual preview page first card", () => {
 	const ROW_IMAGE = "/v1/images/proxy/testsig/cm93";
 	const TEXT_IMAGE = "/v1/images/proxy/testsig/dGV4dA";
 	const getText = vi.mocked(getFeedContentOnTheFlyClient);
+	const getPictures = vi.mocked(batchPrefetchImagesClient);
 	type TextResponse = Awaited<ReturnType<typeof getFeedContentOnTheFlyClient>>;
 
-	function makeFeed(slug: string, ogImageProxyUrl: string): RenderFeed {
+	function makeFeed(
+		slug: string,
+		ogImageProxyUrl: string,
+		title = "First Card",
+	): RenderFeed {
 		const url = `https://example.com/${slug}`;
 		return {
 			id: slug,
 			feedId: `row-${slug}`,
-			title: "First Card",
+			title,
 			description: "Shown without its text.",
 			link: url,
 			normalizedUrl: url,
@@ -113,12 +121,12 @@ describe("Swipe visual preview page first card", () => {
 		og_image_proxy_url: ogImageProxyUrl,
 	});
 
-	async function openPage(feed: RenderFeed) {
+	async function openPage(...feeds: RenderFeed[]) {
 		const text = Promise.withResolvers<TextResponse>();
 		getText.mockReturnValue(text.promise);
 		await page.viewport(393, 851);
 		await render(Page, {
-			props: { data: { initialFeeds: [feed], nextCursor: null } },
+			props: { data: { initialFeeds: feeds, nextCursor: null } },
 		});
 		await expect
 			.element(page.getByRole("heading", { name: "First Card" }))
@@ -130,6 +138,8 @@ describe("Swipe visual preview page first card", () => {
 
 	beforeEach(() => {
 		getText.mockReset();
+		getPictures.mockReset();
+		getPictures.mockResolvedValue([]);
 		resolveOgImage.mockReset();
 		resolveOgImage.mockResolvedValue({ status: "absent" });
 		loadProxyImageDefault.mockReset();
@@ -207,5 +217,71 @@ describe("Swipe visual preview page first card", () => {
 		expect(resolveOgImage).toHaveBeenCalledExactlyOnceWith(
 			"row-image-resolved",
 		);
+	});
+
+	it.each([
+		{ slug: "known-from-row", rowImage: ROW_IMAGE, textImage: "" },
+		{ slug: "known-from-text", rowImage: "", textImage: TEXT_IMAGE },
+	])(
+		"does not look up a picture that is $slug",
+		async ({ slug, rowImage, textImage }) => {
+			const text = await openPage(makeFeed(slug, rowImage));
+
+			text.resolve(body(textImage));
+
+			await expect
+				.element(page.getByTestId("thumbnail-image"))
+				.toHaveAttribute("src", rowImage || textImage);
+			await settle();
+			expect(getPictures).not.toHaveBeenCalled();
+		},
+	);
+
+	it("looks up the picture by article when neither the row nor the text names one", async () => {
+		const text = await openPage(makeFeed("unknown-image", ""));
+
+		text.resolve(body());
+
+		await expect.poll(() => getPictures.mock.calls).toEqual([[["article-1"]]]);
+	});
+
+	it("does not ask for its picture any more once it was swiped away", async () => {
+		const text = await openPage(
+			makeFeed("swiped-away", ""),
+			makeFeed("after-swiped-away", ROW_IMAGE, "Second Card"),
+		);
+		await settle();
+
+		await page.getByTestId("swipe-pass-button").click();
+		await expect
+			.element(page.getByRole("heading", { name: "Second Card" }))
+			.toBeVisible();
+		text.resolve(body());
+		await settle();
+
+		expect(resolveOgImage).not.toHaveBeenCalled();
+		expect(getPictures).not.toHaveBeenCalled();
+	});
+
+	it("leaves its text alone on a wide screen until the deck is shown", async () => {
+		getText.mockResolvedValue(body());
+		await page.viewport(1280, 720);
+		await render(Page, {
+			props: {
+				data: {
+					initialFeeds: [makeFeed("wide-screen", ROW_IMAGE)],
+					nextCursor: null,
+				},
+			},
+		});
+		await expect.element(page.getByText("optimized for mobile")).toBeVisible();
+		await settle();
+		expect(getText).not.toHaveBeenCalled();
+
+		await page.viewport(393, 851);
+
+		await expect
+			.poll(() => getText.mock.calls.map(([url]) => url))
+			.toEqual(["https://example.com/wide-screen"]);
 	});
 });

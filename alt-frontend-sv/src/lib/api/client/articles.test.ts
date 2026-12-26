@@ -17,6 +17,7 @@ vi.mock("#lib/connect/articles.js", () => ({
 
 import { FETCH_PRIORITY_HEADER } from "#lib/connect/transport-client.js";
 import {
+	adoptFeedContent,
 	batchPrefetchArticleContentClient,
 	getFeedContentOnTheFlyClient,
 } from "./articles";
@@ -112,6 +113,58 @@ describe("getFeedContentOnTheFlyClient", () => {
 
 			expect(fetchArticleContent).toHaveBeenCalledTimes(3);
 		});
+	});
+});
+
+describe("adoptFeedContent", () => {
+	const url = "https://a.example/on-its-way";
+	const own = {
+		content: "<p>own</p>",
+		article_id: "art-own",
+		og_image_url: "",
+		og_image_proxy_url: "",
+	};
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		fetchArticleContent.mockResolvedValue({
+			url,
+			content: own.content,
+			articleId: own.article_id,
+			ogImageUrl: "",
+			ogImageProxyUrl: "",
+		});
+	});
+
+	it("gives callers the text that is already on its way", async () => {
+		const streamed = { ...own, content: "<p>streamed</p>" };
+		adoptFeedContent(url, Promise.resolve(streamed));
+
+		expect(await getFeedContentOnTheFlyClient(url)).toEqual(streamed);
+		expect(fetchArticleContent).not.toHaveBeenCalled();
+
+		expect(await getFeedContentOnTheFlyClient(url)).toEqual(own);
+	});
+
+	it("asks for the text itself when none came", async () => {
+		adoptFeedContent(url, Promise.resolve(null));
+
+		expect(await getFeedContentOnTheFlyClient(url)).toEqual(own);
+		expect(fetchArticleContent).toHaveBeenCalledOnce();
+	});
+
+	it("asks for the text itself when the connection was cut before it came", async () => {
+		vi.useFakeTimers();
+		try {
+			adoptFeedContent(url, new Promise(() => {}));
+			const text = getFeedContentOnTheFlyClient(url);
+
+			await vi.advanceTimersByTimeAsync(10_000);
+
+			expect(await text).toEqual(own);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });
 

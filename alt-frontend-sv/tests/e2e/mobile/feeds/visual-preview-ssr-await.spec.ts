@@ -55,4 +55,29 @@ test.describe("visual-preview SSR returns a non-streamed payload", () => {
 		// Safari sees a complete document.
 		expect(body.trim().endsWith("</html>")).toBe(true);
 	});
+
+	test("coming from another screen, the first card's text follows in the same answer", async ({
+		page,
+	}) => {
+		const askedByBrowser: string[] = [];
+		await page.route(CONNECT_RPC_PATHS.fetchArticleContent, (route) => {
+			askedByBrowser.push(route.request().postDataJSON().url);
+			return fulfillJson(route, { content: "", articleId: "", url: "" });
+		});
+		await page.route(CONNECT_RPC_PATHS.getReadTodayQueue, (route) =>
+			fulfillJson(route, { items: [], cap: 7, readCountSince: 0 }),
+		);
+		await gotoMobileRoute(page, "/today");
+
+		const answer = page.waitForResponse(/swipe\/visual-preview\/__data\.json/);
+		await page.getByRole("link", { name: "Swipe" }).first().click();
+
+		await expect(
+			page.getByRole("heading", { name: "AI Trends" }),
+		).toBeVisible();
+		expect(await (await answer).text()).toContain(
+			"This is a mocked article content",
+		);
+		expect(askedByBrowser).not.toContain("https://example.com/ai-trends");
+	});
 });
