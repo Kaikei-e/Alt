@@ -8,6 +8,7 @@ import pytest
 
 from news_creator.config.config import NewsCreatorConfig
 from news_creator.domain.models import LLMGenerateResponse
+from news_creator.domain.prompts import SUMMARY_PROMPT_TEMPLATE
 from news_creator.usecase.summarize_usecase import SummarizeUsecase
 
 
@@ -167,3 +168,61 @@ class TestGenerateSummaryStream:
         ):
             async for _ in usecase.generate_summary_stream("art-zero", "A" * 200):
                 pass
+
+    @pytest.mark.asyncio
+    async def test_short_article_uses_bounded_prompt(self) -> None:
+        async def _stream() -> AsyncIterator[LLMGenerateResponse]:
+            yield LLMGenerateResponse(
+                response="短い要約です。",
+                model="gemma4-e4b-12k",
+                done=True,
+            )
+
+        llm_provider = Mock()
+        llm_provider.generate = AsyncMock(return_value=_stream())
+        usecase = SummarizeUsecase(config=_make_config(), llm_provider=llm_provider)
+
+        _ = [
+            token
+            async for token in usecase.generate_summary_stream(
+                "art-stream-short", "A" * 150
+            )
+        ]
+
+        sent_prompt = llm_provider.generate.call_args.args[0]
+        assert "at most 150 characters" in sent_prompt
+        assert "300-1000" not in sent_prompt
+        assert "cannot reach 1000" not in sent_prompt
+
+    @pytest.mark.asyncio
+    async def test_normal_article_uses_unchanged_prompt_bytes(self) -> None:
+        async def _stream() -> AsyncIterator[LLMGenerateResponse]:
+            yield LLMGenerateResponse(
+                response="通常要約です。",
+                model="gemma4-e4b-12k",
+                done=True,
+            )
+
+        llm_provider = Mock()
+        llm_provider.generate = AsyncMock(return_value=_stream())
+        usecase = SummarizeUsecase(config=_make_config(), llm_provider=llm_provider)
+
+        content = "B" * 1500
+        _ = [
+            token
+            async for token in usecase.generate_summary_stream(
+                "art-stream-normal", content
+            )
+        ]
+
+        sent_prompt = llm_provider.generate.call_args.args[0]
+        date_line = next(
+            line
+            for line in sent_prompt.splitlines()
+            if line.startswith("Current Date: ")
+        )
+        current_date = date_line.removeprefix("Current Date: ")
+        expected = SUMMARY_PROMPT_TEMPLATE.format(
+            content=content, current_date=current_date
+        )
+        assert sent_prompt == expected

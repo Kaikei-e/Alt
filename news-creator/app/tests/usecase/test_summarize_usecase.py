@@ -10,6 +10,7 @@ import pytest
 from news_creator.config.config import NewsCreatorConfig
 from news_creator.domain.errors import PreemptedException, QueueFullError
 from news_creator.domain.models import LLMGenerateResponse
+from news_creator.domain.prompts import SUMMARY_PROMPT_TEMPLATE
 from news_creator.usecase.summarize_usecase import SummarizeUsecase
 
 
@@ -988,3 +989,90 @@ class TestRetryParameterAdjustment:
         # Call 3 (retry after empty): base params
         assert calls[2].kwargs["options"]["repeat_penalty"] == config.llm_repeat_penalty
         assert calls[2].kwargs["options"]["temperature"] == config.summary_temperature
+
+
+class TestShortArticlePromptLength:
+    """Batch and hierarchical reduce paths bound prompt length for short inputs."""
+
+    @pytest.mark.asyncio
+    async def test_short_article_uses_bounded_prompt(self) -> None:
+        config = _make_config()
+        llm_provider = Mock()
+
+        @asynccontextmanager
+        async def mock_hold_slot(
+            is_high_priority: bool = False,
+        ) -> AsyncIterator[tuple[float, None, None]]:
+            yield 0.0, None, None
+
+        llm_provider.hold_slot = mock_hold_slot
+        llm_provider.generate_raw = AsyncMock(return_value=_make_llm_response())
+
+        usecase = SummarizeUsecase(config=config, llm_provider=llm_provider)
+        await usecase.generate_summary("short-article", "A" * 150)
+
+        sent_prompt = llm_provider.generate_raw.call_args.args[0]
+        assert "at most 150 characters" in sent_prompt
+        assert "300-1000" not in sent_prompt
+        assert "cannot reach 1000" not in sent_prompt
+
+    @pytest.mark.asyncio
+    async def test_normal_article_uses_unchanged_prompt_bytes(self) -> None:
+        config = _make_config()
+        llm_provider = Mock()
+
+        @asynccontextmanager
+        async def mock_hold_slot(
+            is_high_priority: bool = False,
+        ) -> AsyncIterator[tuple[float, None, None]]:
+            yield 0.0, None, None
+
+        llm_provider.hold_slot = mock_hold_slot
+        llm_provider.generate_raw = AsyncMock(return_value=_make_llm_response())
+
+        content = "B" * 1500
+        usecase = SummarizeUsecase(config=config, llm_provider=llm_provider)
+        await usecase.generate_summary("normal-article", content)
+
+        sent_prompt = llm_provider.generate_raw.call_args.args[0]
+        date_line = next(
+            line
+            for line in sent_prompt.splitlines()
+            if line.startswith("Current Date: ")
+        )
+        current_date = date_line.removeprefix("Current Date: ")
+        expected = SUMMARY_PROMPT_TEMPLATE.format(
+            content=content, current_date=current_date
+        )
+        assert sent_prompt == expected
+
+    @pytest.mark.asyncio
+    async def test_hierarchical_reduce_uses_bounded_prompt_for_short_combined_text(
+        self,
+    ) -> None:
+        config = _make_config()
+        config.hierarchical_single_article_threshold = 1_000
+        config.hierarchical_single_article_chunk_size = 2_000
+        llm_provider = Mock()
+
+        @asynccontextmanager
+        async def mock_hold_slot(
+            is_high_priority: bool = False,
+        ) -> AsyncIterator[tuple[float, None, None]]:
+            yield 0.0, None, None
+
+        short_facts = "短い抽出事実。" * 20
+        llm_provider.hold_slot = mock_hold_slot
+        llm_provider.generate_raw = AsyncMock(
+            side_effect=[
+                _make_llm_response(short_facts),
+                _make_llm_response("最終要約。"),
+            ]
+        )
+
+        usecase = SummarizeUsecase(config=config, llm_provider=llm_provider)
+        await usecase.generate_summary("hier-short", "C" * 1_500)
+
+        reduce_prompt = llm_provider.generate_raw.call_args_list[1].args[0]
+        assert f"at most {len(short_facts)} characters" in reduce_prompt
+        assert "300-1000" not in reduce_prompt
