@@ -3,7 +3,6 @@ package html_parser
 import (
 	"strings"
 
-	"codeberg.org/readeck/go-readability/v2"
 	"github.com/PuerkitoBio/goquery"
 	"github.com/microcosm-cc/bluemonday"
 )
@@ -64,7 +63,7 @@ func ExtractArticleHTML(raw string) string {
 	}
 
 	// Use go-readability to extract main content
-	article, err := readability.FromReader(strings.NewReader(trimmed), nil)
+	article, err := parseMainContent(trimmed)
 	if err == nil {
 		var htmlBuf strings.Builder
 		if err := article.RenderHTML(&htmlBuf); err == nil {
