@@ -83,6 +83,26 @@ func (rl *RateLimiter) getLimiter(ip string) *rate.Limiter {
 	return limiter
 }
 
+// knownLimiter returns the limiter for key, or nil if there is none.
+func (rl *RateLimiter) knownLimiter(key string) *rate.Limiter {
+	rl.mu.Lock()
+	defer rl.mu.Unlock()
+
+	l, exists := rl.limiters[key]
+	if !exists {
+		return nil
+	}
+	l.lastSeen = time.Now()
+	return l.limiter
+}
+
+func (rl *RateLimiter) forget(key string) {
+	rl.mu.Lock()
+	defer rl.mu.Unlock()
+
+	delete(rl.limiters, key)
+}
+
 // cleanupLoop removes stale entries every 3 minutes.
 func (rl *RateLimiter) cleanupLoop() {
 	ticker := time.NewTicker(3 * time.Minute)
@@ -158,22 +178,25 @@ func NewTrustedProxyIPExtractor(cidrs []netip.Prefix) echo.IPExtractor {
 
 var directIPExtractor = NewTrustedProxyIPExtractor(nil)
 
+func callerAddress(c *echo.Context) string {
+	if c.Echo() != nil && c.Echo().IPExtractor != nil {
+		return c.RealIP()
+	}
+	return directIPExtractor(c.Request())
+}
+
+func tooManyRequests(c *echo.Context, r rate.Limit) error {
+	retryAfter := max(int(1.0/float64(r)), 1)
+	c.Response().Header().Set("Retry-After", strconv.Itoa(retryAfter))
+	return echo.NewHTTPError(http.StatusTooManyRequests, "rate limit exceeded")
+}
+
 // Middleware returns an Echo middleware that enforces the rate limit.
 func (rl *RateLimiter) Middleware() echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c *echo.Context) error {
-			var ip string
-			if c.Echo() != nil && c.Echo().IPExtractor != nil {
-				ip = c.RealIP()
-			} else {
-				ip = directIPExtractor(c.Request())
-			}
-			limiter := rl.getLimiter(ip)
-
-			if !limiter.Allow() {
-				retryAfter := max(int(1.0/float64(rl.rate)), 1)
-				c.Response().Header().Set("Retry-After", strconv.Itoa(retryAfter))
-				return echo.NewHTTPError(http.StatusTooManyRequests, "rate limit exceeded")
+			if !rl.getLimiter(callerAddress(c)).Allow() {
+				return tooManyRequests(c, rl.rate)
 			}
 
 			return next(c)

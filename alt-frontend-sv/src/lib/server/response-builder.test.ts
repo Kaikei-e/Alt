@@ -24,6 +24,15 @@ describe("buildApiErrorResponse", () => {
 		expect(body.error).toBe("Forbidden");
 	});
 
+	it("should not tell the reader to authenticate when the check itself failed", async () => {
+		const response = buildApiErrorResponse({
+			status: 503,
+			isStreamEndpoint: false,
+		});
+		expect(response.status).toBe(503);
+		expect((await response.json()).error).toBe("Service unavailable");
+	});
+
 	it("should add streaming headers for SSE endpoints", () => {
 		const response = buildApiErrorResponse({
 			status: 401,

@@ -22,6 +22,8 @@ export function classifyOryError(error: unknown): ClassifiedError {
 			if (typeof response.status === "number") {
 				status = response.status;
 			}
+		} else if (errorObj.isAxiosError) {
+			status = 503;
 		} else if (message.includes("403") || message.includes("Forbidden")) {
 			status = 403;
 		}

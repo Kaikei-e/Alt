@@ -14,6 +14,7 @@ import {
 	Gauge,
 	Home,
 	LinkIcon,
+	LogOut,
 	MessagesSquare,
 	Newspaper,
 	Orbit,
@@ -25,6 +26,7 @@ import {
 	Star,
 	Tag,
 } from "@lucide/svelte";
+import LogoutForm from "#lib/components/layout/LogoutForm.svelte";
 import { cn } from "#lib/utils.js";
 import { page } from "$app/state";
 
@@ -309,6 +311,19 @@ function isParentActive(children?: { href: string }[]): boolean {
 										</a>
 									</li>
 								{/each}
+								{#if item.category === "settings"}
+									<li>
+										<LogoutForm>
+											<button
+												type="submit"
+												class="flex w-full items-center gap-2 px-3 py-2 text-sm text-[var(--text-secondary)] transition-colors duration-200 hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
+											>
+												<LogOut class="h-3.5 w-3.5" />
+												<span>Log out</span>
+											</button>
+										</LogoutForm>
+									</li>
+								{/if}
 							</ul>
 						{/if}
 					</li>

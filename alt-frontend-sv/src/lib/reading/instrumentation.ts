@@ -363,6 +363,10 @@ export function flushReadingEvents(options?: FlushOptions): Promise<void> {
 	return defaultInstrumentation.flush(options);
 }
 
+export function endReading(): Promise<void> {
+	return defaultInstrumentation.endOpenSessionsAndFlushKeepalive();
+}
+
 export function registerReadingLifecycle(): () => void {
 	return defaultInstrumentation.registerLifecycle();
 }

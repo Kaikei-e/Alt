@@ -46,6 +46,8 @@ specs = [
   "tests/e2e/auth/login.spec.ts",
   "tests/e2e/auth/register.spec.ts",
   "tests/e2e/auth/route-guard.spec.ts",
+  "tests/e2e/desktop/navigation/logout.spec.ts",
+  "tests/e2e/mobile/logout.spec.ts",
 ]
 
 [[rules]]
@@ -61,11 +63,15 @@ paths = [
   "src/params",
   "src/lib/config/navigation.ts",
   "src/lib/components/desktop/layout/Sidebar.svelte",
+  "src/lib/components/layout/LogoutForm.svelte",
+  "src/lib/components/mobile/MobileMenuPage.svelte",
 ]
 specs = [
   "tests/e2e/desktop/navigation/error-pages.spec.ts",
   "tests/e2e/desktop/navigation/legacy-redirects.spec.ts",
+  "tests/e2e/desktop/navigation/logout.spec.ts",
   "tests/e2e/desktop/navigation/sidebar.spec.ts",
+  "tests/e2e/mobile/logout.spec.ts",
 ]
 
 [[rules]]
