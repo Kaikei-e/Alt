@@ -27,7 +27,7 @@ It runs as a **FastAPI** application on Uvicorn (single-process mode to avoid CU
 
 | Layer | Details |
 | --- | --- |
-| **HTTP Edge** | `uvicorn` in single-process mode (default) or `gunicorn` + `uvicorn.workers.UvicornWorker` (optional). Gunicorn is available with configurable workers (`GUNICORN_WORKERS`, default: `2*CPU+1`) and request recycling, but disabled by default to avoid CUDA fork issues. |
+| **HTTP Edge** | `uvicorn` in single-process mode, because forked workers break CUDA. |
 | **Orchestration** | `RunManager` handles async job submission (`/v1/runs`, `/v1/classify-runs`), idempotency checks (via `XXH3`), and background task scheduling. |
 | **Pipeline Execution** | `PipelineTaskRunner` spawns dedicated processes (via `ProcessPoolExecutor`) for CPU-intensive tasks. Supports `inprocess` or `processpool` modes with configurable `max_tasks_per_child` to prevent memory leaks. |
 | **ML Engine - Embeddings** | Multiple backends: `sentence-transformers` (BGE-M3/Distill), `onnx`, `hash`, `ollama-remote`. LRU caching for embeddings. |
