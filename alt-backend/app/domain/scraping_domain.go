@@ -35,6 +35,11 @@ type RobotsTxt struct {
 	DisallowPaths []string  `json:"disallow_paths"`
 }
 
+// Unreachable reports a 5xx answer, which says nothing about the site's rules (RFC 9309, 2.3.1.4).
+func (r *RobotsTxt) Unreachable() bool {
+	return r.StatusCode >= 500
+}
+
 // ScrapingPolicyUpdate represents a partial update to a scraping domain policy
 type ScrapingPolicyUpdate struct {
 	AllowFetchBody     *bool `json:"allow_fetch_body,omitempty"`

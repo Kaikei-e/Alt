@@ -6,13 +6,16 @@ import (
 	"alt/utils/rate_limiter"
 	"alt/utils/security"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/temoto/robotstxt"
 )
@@ -55,6 +58,9 @@ func NewRobotsTxtGateway(rateLimiter *rate_limiter.HostRateLimiter, httpClient *
 
 // NewRobotsTxtGatewayWithDeps creates a new RobotsTxtGateway with explicit dependencies (for testing)
 func NewRobotsTxtGatewayWithDeps(rateLimiter *rate_limiter.HostRateLimiter, httpClient *http.Client, ssrfValidator *security.SSRFValidator) *RobotsTxtGateway {
+	if rateLimiter == nil {
+		panic("robots_txt_gateway: a host rate limiter is required; robots.txt shares the per-host interval with every other fetch")
+	}
 	return &RobotsTxtGateway{
 		rateLimiter:   rateLimiter,
 		httpClient:    httpClient,
@@ -73,7 +79,11 @@ func (g *RobotsTxtGateway) FetchRobotsTxt(ctx context.Context, domainName, schem
 	// SSRF protection: validate + reconstruct so the request URL is policy-gated.
 	safeURL, err := g.ssrfValidator.CanonicalRequestURL(ctx, parsedURL)
 	if err != nil {
-		return nil, fmt.Errorf("ssrf validation failed: %w", err)
+		return nil, asUpstreamError(robotsURL, fmt.Errorf("ssrf validation failed: %w", err))
+	}
+
+	if err := g.rateLimiter.WaitForHost(ctx, safeURL); err != nil {
+		return nil, fmt.Errorf("robots.txt host slot: %w", err)
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, safeURL, nil)
@@ -88,7 +98,7 @@ func (g *RobotsTxtGateway) FetchRobotsTxt(ctx context.Context, domainName, schem
 	// codeql[go/request-forgery] - URL reconstructed by SSRFValidator.CanonicalRequestURL
 	resp, err := g.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("failed to fetch robots.txt: %w", err)
+		return nil, asUpstreamError(robotsURL, fmt.Errorf("failed to fetch robots.txt: %w", err))
 	}
 	defer func() {
 		if closeErr := resp.Body.Close(); closeErr != nil {
@@ -99,11 +109,51 @@ func (g *RobotsTxtGateway) FetchRobotsTxt(ctx context.Context, domainName, schem
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxRobotsTxtBytes))
 	if err != nil {
-		return nil, fmt.Errorf("failed to read robots.txt body: %w", err)
+		return nil, asUpstreamError(robotsURL, fmt.Errorf("failed to read robots.txt body: %w", err))
 	}
 
 	content := string(body)
 	return buildRobotsTxt(robotsURL, content, resp.StatusCode, time.Now()), nil
+}
+
+// asUpstreamError marks err as the site's failure, unless our own SSRF policy or something unknown caused it.
+func asUpstreamError(robotsURL string, err error) error {
+	var refused *security.ValidationError
+	var connErr *net.OpError
+	var netErr net.Error
+	siteFailed := false
+	switch {
+	case errors.As(err, &refused):
+		siteFailed = refused.Type == "DNS_RESOLUTION_ERROR"
+	case errors.As(err, &connErr):
+		siteFailed = true
+	case errors.As(err, &netErr):
+		siteFailed = netErr.Timeout()
+	}
+	if !siteFailed {
+		return err
+	}
+	return &domain.UpstreamFetchError{URL: robotsURL, Cause: err}
+}
+
+// storableText replaces what a protobuf string (invalid UTF-8) or PostgreSQL text (NUL) refuses.
+func storableText(s string) string {
+	return strings.ReplaceAll(strings.ToValidUTF8(s, "\uFFFD"), "\x00", "\uFFFD")
+}
+
+// storablePath percent-encodes the octets storableText would replace, so the rule keeps its meaning (RFC 9309, 2.2.2).
+func storablePath(path string) string {
+	var b strings.Builder
+	for i := 0; i < len(path); {
+		r, size := utf8.DecodeRuneInString(path[i:])
+		if r == 0 || (r == utf8.RuneError && size == 1) {
+			fmt.Fprintf(&b, "%%%02X", path[i])
+		} else {
+			b.WriteString(path[i : i+size])
+		}
+		i += size
+	}
+	return b.String()
 }
 
 // parseResult holds parsed robots.txt information
@@ -170,7 +220,7 @@ func parseRobotsTxt(content string) *parseResult {
 			if len(parts) == 2 {
 				path := strings.TrimSpace(parts[1])
 				if path != "" {
-					result.DisallowPaths = append(result.DisallowPaths, path)
+					result.DisallowPaths = append(result.DisallowPaths, storablePath(path))
 				}
 			}
 			continue
@@ -214,7 +264,7 @@ func (g *RobotsTxtGateway) IsPathAllowed(ctx context.Context, targetURL *url.URL
 func buildRobotsTxt(robotsURL, content string, statusCode int, fetchedAt time.Time) *domain.RobotsTxt {
 	robotsTxt := &domain.RobotsTxt{
 		URL:           robotsURL,
-		Content:       content,
+		Content:       storableText(content),
 		FetchedAt:     fetchedAt,
 		StatusCode:    statusCode,
 		DisallowPaths: []string{},
