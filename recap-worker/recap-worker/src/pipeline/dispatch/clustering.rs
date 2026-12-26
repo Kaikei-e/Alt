@@ -673,6 +673,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn fallback_run_does_not_count_as_succeeded_before_its_evidence_is_stored() {
+        let server = MockServer::start().await;
+        let subworker_client =
+            Arc::new(SubworkerClient::new(server.uri(), 5, None).expect("subworker client builds"));
+        let mock_dao = MockRecapDao::new();
+        let dao: Arc<dyn RecapDao> = Arc::new(mock_dao.clone());
+        let config = test_config(&server.uri(), "30");
+        let semaphore = Arc::new(Semaphore::new(2));
+        let ops = ClusteringOps {
+            subworker_client: &subworker_client,
+            dao: &dao,
+            config: &config,
+            concurrency_semaphore: &semaphore,
+        };
+
+        ops.cluster_genre(Uuid::new_v4(), "ai", &sample_corpus("ai", 2))
+            .await
+            .expect("client fallback should succeed without HTTP");
+
+        let runs = mock_dao.inserted_runs();
+        assert_eq!(runs.len(), 1);
+        assert_eq!(
+            runs[0].status,
+            crate::store::models::SubworkerRunStatus::Running
+        );
+    }
+
+    #[tokio::test]
     async fn cluster_genre_leaves_storing_a_real_run_to_the_subworker() {
         let server = MockServer::start().await;
         let job_id = Uuid::new_v4();

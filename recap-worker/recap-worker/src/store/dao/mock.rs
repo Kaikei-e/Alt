@@ -87,6 +87,8 @@ pub(crate) struct MockRecapDao {
     sentence_ids: Arc<Mutex<SentenceIdsByRun>>,
     /// `insert_clusters` 呼び出しの記録。
     inserted_clusters: Arc<Mutex<Vec<PersistedCluster>>>,
+    /// `insert_subworker_run` 呼び出しの記録。
+    inserted_runs: Arc<Mutex<Vec<NewSubworkerRun>>>,
     /// `find_resumable_job` の次回応答（1回だけ消費）。未設定なら `Ok(None)`。
     find_resumable_job_result: Arc<Mutex<Option<Result<Option<ResumableJob>>>>>,
     /// `find_most_recent_failed_job` の次回応答（1回だけ消費）。未設定なら `Ok(None)`。
@@ -145,6 +147,14 @@ impl MockRecapDao {
         self.inserted_clusters
             .lock()
             .expect("inserted_clusters mutex poisoned")
+            .clone()
+    }
+
+    /// 記録された `insert_subworker_run` 呼び出しのスナップショットを取得する。
+    pub(crate) fn inserted_runs(&self) -> Vec<NewSubworkerRun> {
+        self.inserted_runs
+            .lock()
+            .expect("inserted_runs mutex poisoned")
             .clone()
     }
 
@@ -766,7 +776,11 @@ impl RecapDao for MockRecapDao {
 
     // Subworker
     #[allow(dead_code)]
-    async fn insert_subworker_run(&self, _run: &NewSubworkerRun) -> Result<i64> {
+    async fn insert_subworker_run(&self, run: &NewSubworkerRun) -> Result<i64> {
+        self.inserted_runs
+            .lock()
+            .expect("inserted_runs mutex poisoned")
+            .push(run.clone());
         Ok(0)
     }
 

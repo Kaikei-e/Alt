@@ -838,6 +838,21 @@ mod tests {
     }
 
     #[test]
+    fn fallback_passes_over_a_sentence_longer_than_the_whole_room() {
+        let run_on = format!("{}。", "句点のない長い説明".repeat(300));
+        let mut sentences = vec![run_on];
+        sentences.extend(statements("甲", 3));
+        let corpus = corpus(vec![("a", sentences)]);
+
+        let texts: Vec<String> = fallback_representatives(&corpus)
+            .into_iter()
+            .map(|(_, text)| text)
+            .collect();
+
+        assert_eq!(texts, statements("甲", 3));
+    }
+
+    #[test]
     fn fallback_skips_headings_and_teasers() {
         let corpus = corpus(vec![(
             "a",

@@ -47,6 +47,18 @@ class TestClusterEvaluator:
 
         assert result == {}
 
+    async def test_evaluate_job_does_not_grade_a_genre_that_was_too_small_to_cluster(
+        self, cluster_evaluator: ClusterEvaluator, mock_db: AsyncMock
+    ) -> None:
+        mock_db.fetch_subworker_runs.return_value = [
+            {**SAMPLE_SUBWORKER_RUN, "request_payload": {"fallback": True, "article_count": 1}}
+        ]
+        mock_db.fetch_clusters_for_run.return_value = [{**SAMPLE_CLUSTER, "size": 1}]
+
+        result = await cluster_evaluator.evaluate_job(uuid4())
+
+        assert result == {}
+
     async def test_evaluate_job_warns_on_few_clusters(
         self, cluster_evaluator: ClusterEvaluator, mock_db: AsyncMock
     ) -> None:
