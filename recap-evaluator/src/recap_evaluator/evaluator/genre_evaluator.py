@@ -47,6 +47,7 @@ class GenreEvaluator:
         return self._parse_evaluation_response(data)
 
     def _parse_evaluation_response(self, data: dict) -> GenreEvaluationResult:
+        run = data["run"]
         per_genre = [
             GenreMetrics(
                 genre=genre_data.get("genre", ""),
@@ -58,19 +59,19 @@ class GenreEvaluator:
                 f1_score=genre_data.get("f1_score", 0.0),
                 support=genre_data.get("tp", 0) + genre_data.get("fn_count", 0),
             )
-            for genre_data in data.get("per_genre_metrics", [])
+            for genre_data in data["metrics"]
         ]
 
         result = GenreEvaluationResult(
-            macro_precision=data.get("macro_precision", 0.0),
-            macro_recall=data.get("macro_recall", 0.0),
-            macro_f1=data.get("macro_f1", 0.0),
-            micro_precision=data.get("micro_precision", 0.0),
-            micro_recall=data.get("micro_recall", 0.0),
-            micro_f1=data.get("micro_f1", 0.0),
-            weighted_f1=data.get("weighted_f1", 0.0),
+            macro_precision=run["macro_precision"],
+            macro_recall=run["macro_recall"],
+            macro_f1=run["macro_f1"],
+            micro_precision=run.get("micro_precision") or 0.0,
+            micro_recall=run.get("micro_recall") or 0.0,
+            micro_f1=run.get("micro_f1") or 0.0,
+            weighted_f1=run.get("weighted_f1") or 0.0,
             per_genre_metrics=per_genre,
-            total_samples=data.get("total_items", 0),
+            total_samples=run["total_items"],
         )
 
         warn = self._thresholds.get_warn("genre_macro_f1")

@@ -294,6 +294,8 @@ func helperTests(target string) []string {
 	patterns := []string{
 		"tests/test-*-helpers.py",
 		"tests/test-genre-report-on-error-stop.py",
+		"tests/test-check-no-service-token.py",
+		"tests/test_safe_log.py",
 	}
 	var matches []string
 	seen := map[string]struct{}{}

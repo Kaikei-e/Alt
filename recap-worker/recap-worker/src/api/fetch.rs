@@ -15,7 +15,7 @@ use crate::app::AppState;
 use crate::store::dao::surface::SurfaceDaoOps;
 use crate::store::models::MorningLetterContent;
 pub use crate::store::models::{
-    ClusterEvidence, ClusterWithEvidence, GenreWithSummary, MorningLetter, RecapJob,
+    ClusterEvidence, ClusterWithEvidence, GenreWithSummary, MorningLetter, RecapJob, RecapSearchHit,
 };
 
 #[derive(Debug, Serialize)]
@@ -260,6 +260,22 @@ pub(crate) struct RecapSearchHitResponse {
     bullets: Vec<String>,
 }
 
+impl From<RecapSearchHit> for RecapSearchHitResponse {
+    fn from(hit: RecapSearchHit) -> Self {
+        let payload = hit.summary_ja.as_deref().unwrap_or_default();
+        Self {
+            job_id: hit.job_id.to_string(),
+            executed_at: hit.executed_at.to_rfc3339(),
+            window_days: hit.window_days,
+            genre: hit.genre,
+            summary: normalize_summary_text(payload),
+            bullets: extract_bullets_from_payload(payload),
+            top_terms: hit.top_terms,
+            tags: hit.tags,
+        }
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub(crate) struct SearchRecapsResponse {
     results: Vec<RecapSearchHitResponse>,
@@ -297,22 +313,7 @@ pub(crate) async fn search_recaps(
                 .into_iter()
                 .skip(offset_usize)
                 .take(limit_usize)
-                .map(|hit| {
-                    let summary =
-                        normalize_summary_text(hit.summary_ja.as_deref().unwrap_or_default());
-                    let bullets =
-                        extract_bullets_from_payload(hit.summary_ja.as_deref().unwrap_or_default());
-                    RecapSearchHitResponse {
-                        job_id: hit.job_id.to_string(),
-                        executed_at: hit.executed_at.to_rfc3339(),
-                        window_days: hit.window_days,
-                        genre: hit.genre,
-                        summary,
-                        top_terms: hit.top_terms,
-                        tags: hit.tags,
-                        bullets,
-                    }
-                })
+                .map(RecapSearchHitResponse::from)
                 .collect();
 
             info!(
@@ -346,9 +347,19 @@ pub(crate) struct IndexableGenresQuery {
 }
 
 #[derive(Debug, Serialize)]
-pub(crate) struct IndexableGenresResponse {
+pub struct IndexableGenresResponse {
     results: Vec<RecapSearchHitResponse>,
     has_more: bool,
+}
+
+impl IndexableGenresResponse {
+    #[must_use]
+    pub fn new(hits: Vec<RecapSearchHit>, limit: i32) -> Self {
+        Self {
+            has_more: hits.len() == usize::try_from(limit).unwrap_or(0),
+            results: hits.into_iter().map(RecapSearchHitResponse::from).collect(),
+        }
+    }
 }
 
 /// GET /v1/recaps/genres/indexable?since=<RFC3339>&limit=200
@@ -378,38 +389,15 @@ pub(crate) async fn get_indexable_genres(
 
     match crate::store::dao::output::RecapDao::fetch_indexable_genres(pool, since, limit).await {
         Ok(hits) => {
-            let has_more = hits.len() == usize::try_from(limit).unwrap_or(0);
-            let results: Vec<RecapSearchHitResponse> = hits
-                .into_iter()
-                .map(|hit| {
-                    let summary =
-                        normalize_summary_text(hit.summary_ja.as_deref().unwrap_or_default());
-                    let bullets =
-                        extract_bullets_from_payload(hit.summary_ja.as_deref().unwrap_or_default());
-                    RecapSearchHitResponse {
-                        job_id: hit.job_id.to_string(),
-                        executed_at: hit.executed_at.to_rfc3339(),
-                        window_days: hit.window_days,
-                        genre: hit.genre,
-                        summary,
-                        top_terms: hit.top_terms,
-                        tags: hit.tags,
-                        bullets,
-                    }
-                })
-                .collect();
+            let response = IndexableGenresResponse::new(hits, limit);
 
             info!(
                 "Indexable genres: since={:?}, returned {} results, has_more={}",
                 query.since,
-                results.len(),
-                has_more
+                response.results.len(),
+                response.has_more
             );
-            (
-                StatusCode::OK,
-                Json(IndexableGenresResponse { results, has_more }),
-            )
-                .into_response()
+            (StatusCode::OK, Json(response)).into_response()
         }
         Err(e) => {
             error!("Failed to fetch indexable genres: {}", e);

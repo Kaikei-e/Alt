@@ -143,7 +143,7 @@ func TestVerifyAltBackendRagProviderContracts(t *testing.T) {
 	pactFile := resolveRagProviderPact()
 
 	if brokerURL == "" && pactFile == "" {
-		t.Skipf("no broker URL set and local pact not found at %s or %s", altBackendRagPactCandidate1, altBackendRagPactCandidate2)
+		t.Fatalf("no broker URL set and local pact not found at %s or %s", altBackendRagPactCandidate1, altBackendRagPactCandidate2)
 	}
 
 	similarityUC := &providerFakeCandidateSimilarityUsecase{}

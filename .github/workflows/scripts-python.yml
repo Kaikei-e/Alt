@@ -43,3 +43,5 @@ jobs:
         scripts
         .github/workflows/scripts
       job-type: lint
+      # check-no-service-token.sh searches with rg.
+      apt-package: ripgrep

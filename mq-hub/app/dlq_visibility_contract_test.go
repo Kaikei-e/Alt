@@ -14,9 +14,8 @@ import (
 func TestStreamDLQVisibilityContract(t *testing.T) {
 	repoRoot, err := filepath.Abs(filepath.Join("..", ".."))
 	require.NoError(t, err)
-	if _, statErr := os.Stat(filepath.Join(repoRoot, "compose")); statErr != nil {
-		t.Skip("repo root not available in isolated module context")
-	}
+	_, err = os.Stat(filepath.Join(repoRoot, "compose"))
+	require.NoError(t, err, "this test reads files outside mq-hub; check out the paths in scanRoots, the alert rules and the runbook")
 
 	rootFS, err := os.OpenRoot(repoRoot)
 	require.NoError(t, err)

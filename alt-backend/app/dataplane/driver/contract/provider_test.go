@@ -240,8 +240,11 @@ func verifyConsumer(t *testing.T, consumer, providerPacticipant, pactPath string
 	brokerURL := os.Getenv("PACT_BROKER_BASE_URL")
 	if brokerURL == "" {
 		if _, err := os.Stat(pactPath); os.IsNotExist(err) {
-			t.Skipf("No Broker URL set and pact file not found: %s. "+
-				"Run the %s consumer tests first.", pactPath, consumer)
+			if failIfNoPactsFound {
+				t.Fatalf("No Broker URL set and pact file not found: %s. "+
+					"Run the %s consumer tests first.", pactPath, consumer)
+			}
+			t.Skipf("No Broker URL set and pact file not found: %s.", pactPath)
 		}
 	}
 

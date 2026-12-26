@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from recap_evaluator.config import AlertThresholds, EvaluatorWeights, Settings
+from tests.fixtures.evaluation_data import SAMPLE_GENRE_API_RESPONSE
 from tests.fixtures.job_data import (
     SAMPLE_ARTICLE,
     SAMPLE_CLUSTER,
@@ -106,26 +107,6 @@ def mock_recap_worker() -> AsyncMock:
     """Mock RecapWorkerPort."""
     rw = AsyncMock()
     rw.trigger_genre_evaluation.return_value = {"run_id": "test-run-001"}
-    rw.fetch_latest_genre_evaluation.return_value = {
-        "macro_precision": 0.85,
-        "macro_recall": 0.80,
-        "macro_f1": 0.82,
-        "micro_precision": 0.88,
-        "micro_recall": 0.83,
-        "micro_f1": 0.85,
-        "weighted_f1": 0.84,
-        "total_items": 88,
-        "per_genre_metrics": [
-            {
-                "genre": "technology",
-                "tp": 50,
-                "fp": 5,
-                "fn_count": 3,
-                "precision": 0.91,
-                "recall": 0.94,
-                "f1_score": 0.92,
-            },
-        ],
-    }
+    rw.fetch_latest_genre_evaluation.return_value = SAMPLE_GENRE_API_RESPONSE
     rw.fetch_genre_evaluation_by_id.return_value = None
     return rw

@@ -21,6 +21,7 @@ class RecapWorkerGateway:
         try:
             response = await self._client.post(
                 f"{self._base_url}/v1/evaluation/genres",
+                json={},  # recap-worker answers 415 to a request without a JSON body
             )
             response.raise_for_status()
             return response.json()

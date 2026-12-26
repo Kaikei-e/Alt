@@ -77,7 +77,7 @@ func resolvePactFile(candidates ...string) string {
 //
 // FailIfNoPactsFound accompanies it so a selector that matches nothing fails
 // instead of reporting a green verification of zero interactions. The
-// file-mode branch always supplies a pact — the test skips earlier when none
+// file-mode branch always supplies a pact — the test fails earlier when none
 // exists — so the flag can only fire when the Broker genuinely holds no pact
 // for this consumer, which is a result worth failing on rather than passing.
 
@@ -86,7 +86,7 @@ func TestVerifyAltBackendConsumerContract(t *testing.T) {
 	localPact := resolvePactFile(altBackendPactFile, altBackendPactAtRoot)
 
 	if brokerURL == "" && localPact == "" {
-		t.Skipf("No Broker URL set and no local pact file found at %s or %s. "+
+		t.Fatalf("No Broker URL set and no local pact file found at %s or %s. "+
 			"Run alt-backend consumer tests first: "+
 			"cd alt-backend/app && CGO_ENABLED=1 go test -tags=contract ./driver/sovereign_client/contract/ -v",
 			altBackendPactFile, altBackendPactAtRoot)
@@ -270,7 +270,7 @@ func TestVerifyRagOrchestratorConsumerContract(t *testing.T) {
 	localPact := resolvePactFile(ragOrchPactFile, ragOrchPactAtRoot)
 
 	if brokerURL == "" && localPact == "" {
-		t.Skipf("No Broker URL set and no local pact file found at %s or %s. "+
+		t.Fatalf("No Broker URL set and no local pact file found at %s or %s. "+
 			"Run rag-orchestrator consumer tests first: "+
 			"cd rag-orchestrator && CGO_ENABLED=1 go test -tags=contract ./internal/adapter/contract/ -v",
 			ragOrchPactFile, ragOrchPactAtRoot)
@@ -335,7 +335,7 @@ func TestVerifyRecapWorkerConsumerContract(t *testing.T) {
 	localPact := resolvePactFile(recapWorkerPactFile, recapWorkerPactAtRoot)
 
 	if brokerURL == "" && localPact == "" {
-		t.Skipf("No Broker URL set and no local pact file found at %s or %s. "+
+		t.Fatalf("No Broker URL set and no local pact file found at %s or %s. "+
 			"Run recap-worker consumer tests first: "+
 			"cd recap-worker/recap-worker && cargo test contract -- --ignored",
 			recapWorkerPactFile, recapWorkerPactAtRoot)
@@ -399,7 +399,7 @@ func TestVerifyAltctlConsumerContract(t *testing.T) {
 	localPact := resolvePactFile(altctlPactFile, altctlPactAtAlt)
 
 	if brokerURL == "" && localPact == "" {
-		t.Skipf("No Broker URL set and no local pact file found at %s or %s. "+
+		t.Fatalf("No Broker URL set and no local pact file found at %s or %s. "+
 			"Run altctl consumer tests first: "+
 			"cd altctl && CGO_ENABLED=1 go test -tags=contract ./internal/sovereignclient/contract/ -v",
 			altctlPactFile, altctlPactAtAlt)

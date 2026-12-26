@@ -24,14 +24,14 @@ pub struct GenreWithSummary {
 
 /// Recap search hit — a genre from a completed job matching a search term.
 #[derive(Debug, Clone, Serialize)]
-pub(crate) struct RecapSearchHit {
-    pub(crate) job_id: Uuid,
-    pub(crate) executed_at: DateTime<Utc>,
-    pub(crate) window_days: i32,
-    pub(crate) genre: String,
-    pub(crate) summary_ja: Option<String>,
-    pub(crate) top_terms: Vec<String>,
-    pub(crate) tags: Vec<String>,
+pub struct RecapSearchHit {
+    pub job_id: Uuid,
+    pub executed_at: DateTime<Utc>,
+    pub window_days: i32,
+    pub genre: String,
+    pub summary_ja: Option<String>,
+    pub top_terms: Vec<String>,
+    pub tags: Vec<String>,
 }
 
 // Cluster with evidence
@@ -534,29 +534,29 @@ impl GenreLearningRecord {
 
 /// ジャンル評価実行のメタデータ。
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct GenreEvaluationRun {
-    pub(crate) run_id: Uuid,
-    pub(crate) dataset_path: String,
-    pub(crate) total_items: i32,
-    pub(crate) macro_precision: f64,
-    pub(crate) macro_recall: f64,
-    pub(crate) macro_f1: f64,
-    pub(crate) summary_tp: i32,
-    pub(crate) summary_fp: i32,
-    pub(crate) summary_fn: i32,
-    pub(crate) micro_precision: Option<f64>,
-    pub(crate) micro_recall: Option<f64>,
-    pub(crate) micro_f1: Option<f64>,
-    pub(crate) weighted_f1: Option<f64>,
-    pub(crate) macro_f1_valid: Option<f64>,
-    pub(crate) valid_genre_count: Option<i32>,
-    pub(crate) undefined_genre_count: Option<i32>,
+pub struct GenreEvaluationRun {
+    pub run_id: Uuid,
+    pub dataset_path: String,
+    pub total_items: i32,
+    pub macro_precision: f64,
+    pub macro_recall: f64,
+    pub macro_f1: f64,
+    pub summary_tp: i32,
+    pub summary_fp: i32,
+    pub summary_fn: i32,
+    pub micro_precision: Option<f64>,
+    pub micro_recall: Option<f64>,
+    pub micro_f1: Option<f64>,
+    pub weighted_f1: Option<f64>,
+    pub macro_f1_valid: Option<f64>,
+    pub valid_genre_count: Option<i32>,
+    pub undefined_genre_count: Option<i32>,
 }
 
 impl GenreEvaluationRun {
     #[must_use]
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn new(
+    pub fn new(
         dataset_path: impl Into<String>,
         total_items: usize,
         macro_precision: f64,
@@ -588,7 +588,7 @@ impl GenreEvaluationRun {
 
     #[must_use]
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn with_extended_metrics(
+    pub fn with_extended_metrics(
         mut self,
         micro_precision: f64,
         micro_recall: f64,
@@ -611,19 +611,19 @@ impl GenreEvaluationRun {
 
 /// ジャンルごとの評価メトリクス。
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct GenreEvaluationMetric {
-    pub(crate) genre: String,
-    pub(crate) tp: i32,
-    pub(crate) fp: i32,
-    pub(crate) fn_count: i32,
-    pub(crate) precision: f64,
-    pub(crate) recall: f64,
-    pub(crate) f1_score: f64,
+pub struct GenreEvaluationMetric {
+    pub genre: String,
+    pub tp: i32,
+    pub fp: i32,
+    pub fn_count: i32,
+    pub precision: f64,
+    pub recall: f64,
+    pub f1_score: f64,
 }
 
 impl GenreEvaluationMetric {
     #[must_use]
-    pub(crate) fn new(
+    pub fn new(
         genre: impl Into<String>,
         tp: usize,
         fp: usize,

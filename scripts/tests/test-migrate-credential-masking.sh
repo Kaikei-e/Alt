@@ -16,8 +16,8 @@ SCRIPTS=(
 )
 
 if ! command -v busybox >/dev/null; then
-  echo "SKIP: busybox not installed"
-  exit 0
+  echo "FAIL: busybox not installed; the migrate.sh runners use its sh" >&2
+  exit 1
 fi
 
 work="$(mktemp -d)"

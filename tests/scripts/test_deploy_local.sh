@@ -18,6 +18,8 @@ SUT="$REPO_ROOT/deploy-system/deploy-local.sh"
 
 tc_fails_fast_when_docker_group_id_unset() {
   make_stub c2quay 0 ""
+  make_stub git 1 ""
+  make_stub docker 1 ""
 
   run_output=$(env -u DOCKER_GROUP_ID bash "$SUT" 2>&1); rc=$?
   assert_ne "$rc" "0" "must exit non-zero when DOCKER_GROUP_ID is unset" || { echo "$run_output"; return 1; }
@@ -27,6 +29,8 @@ tc_fails_fast_when_docker_group_id_unset() {
 
 tc_fails_fast_when_docker_group_id_empty() {
   make_stub c2quay 0 ""
+  make_stub git 1 ""
+  make_stub docker 1 ""
 
   run_output=$(DOCKER_GROUP_ID="" bash "$SUT" 2>&1); rc=$?
   assert_ne "$rc" "0" "must exit non-zero when DOCKER_GROUP_ID is empty" || { echo "$run_output"; return 1; }
@@ -34,6 +38,8 @@ tc_fails_fast_when_docker_group_id_empty() {
 
 tc_guard_runs_before_git_operations() {
   make_stub c2quay 0 ""
+  make_stub git 1 ""
+  make_stub docker 1 ""
 
   # A missing c2quay binary is checked before the guard, so remove the stub
   # from PATH for this case is not needed -- what matters is that with

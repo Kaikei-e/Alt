@@ -97,15 +97,17 @@ SAMPLE_PIPELINE_METRICS = PipelineMetrics(
 )
 
 SAMPLE_GENRE_API_RESPONSE = {
-    "macro_precision": 0.85,
-    "macro_recall": 0.80,
-    "macro_f1": 0.82,
-    "micro_precision": 0.88,
-    "micro_recall": 0.83,
-    "micro_f1": 0.85,
-    "weighted_f1": 0.84,
-    "total_items": 88,
-    "per_genre_metrics": [
+    "run": {
+        "macro_precision": 0.85,
+        "macro_recall": 0.80,
+        "macro_f1": 0.82,
+        "micro_precision": 0.88,
+        "micro_recall": 0.83,
+        "micro_f1": 0.85,
+        "weighted_f1": 0.84,
+        "total_items": 88,
+    },
+    "metrics": [
         {
             "genre": "technology",
             "tp": 50,
