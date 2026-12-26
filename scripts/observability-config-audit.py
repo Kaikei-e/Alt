@@ -471,9 +471,10 @@ def audit_grafana_alerting(docs: list[dict], prom_cfg: dict, am_cfg: dict) -> li
 
 
 def load_grafana_alerting(root: str) -> list[dict]:
+    alerting = Path(root) / GRAFANA_PROVISIONING_DIR / "alerting"
     return [
         load_yaml(path) or {}
-        for path in sorted((Path(root) / GRAFANA_PROVISIONING_DIR / "alerting").glob("*.yaml"))
+        for path in sorted(p for ext in ("*.yaml", "*.yml") for p in alerting.rglob(ext))
     ]
 
 

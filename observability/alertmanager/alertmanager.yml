@@ -206,8 +206,12 @@ inhibit_rules:
   #
   # Sidecar pki-agent inhibit rules were removed with that alert group.
   # Leftover sidecars are a Docker-label gate; live cert alerts are in-process.
+  #
+  # Grafana gives a rule that it could not evaluate that rule's own severity.
+  # A failed query is not an outage, so it must not hide a real ticket.
   - source_matchers:
       - severity=~"page|critical"
+      - alertname!~"DatasourceError|DatasourceNoData"
     target_matchers:
       - severity=~"warning|ticket"
       - alertname!="Watchdog"
