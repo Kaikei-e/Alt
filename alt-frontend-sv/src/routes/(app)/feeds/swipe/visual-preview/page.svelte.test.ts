@@ -10,7 +10,7 @@ import {
 	flushReadingEvents,
 	ReadingSurface,
 } from "#lib/reading/instrumentation.js";
-import type { RenderFeed } from "#lib/schema/feed.js";
+import { type RenderFeed, toRenderFeed } from "#lib/schema/feed.js";
 
 const { loadProxyImageDefault, resolveOgImage } = vi.hoisted(() => ({
 	loadProxyImageDefault: vi.fn(),
@@ -97,19 +97,15 @@ describe("Swipe visual preview page first card", () => {
 		ogImageProxyUrl: string,
 		title = "First Card",
 	): RenderFeed {
-		const url = `https://example.com/${slug}`;
 		return {
-			id: slug,
-			feedId: `row-${slug}`,
-			title,
-			description: "Shown without its text.",
-			link: url,
-			normalizedUrl: url,
-			published: "2026-04-01T12:00:00Z",
-			created_at: "2026-04-01T12:00:00Z",
-			publishedAtFormatted: "Apr 1, 2026",
-			mergedTagsLabel: "",
-			excerpt: "Shown without its text.",
+			...toRenderFeed({
+				id: slug,
+				feedId: `row-${slug}`,
+				title,
+				description: "Shown without its text.",
+				link: `https://example.com/${slug}`,
+				published: "2026-04-01T12:00:00Z",
+			}),
 			ogImageProxyUrl,
 		};
 	}
