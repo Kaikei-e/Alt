@@ -1,6 +1,6 @@
 """Tests for batch processor mutual recursion prevention."""
 
-from typing import TypedDict
+from typing import Any, TypedDict
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -111,7 +111,7 @@ class TestBatchProcessorRecursionGuard:
             "2024-01-01T00:00:00Z",
             "test-id",
         )
-        mock_dependencies["article_fetcher"].count_untagged_articles.return_value = 0
+        mock_dependencies["article_fetcher"].fetch_articles.return_value = []
 
         mock_conn = MagicMock()
         mock_conn.autocommit = True
@@ -119,9 +119,9 @@ class TestBatchProcessorRecursionGuard:
         # Spy on the forward method to check the argument
         call_args_list = []
 
-        def capturing_forward(*args: object, **kwargs: object) -> dict[str, int]:
+        def capturing_forward(*args: object, **kwargs: object) -> dict[str, Any]:
             call_args_list.append((args, kwargs))
-            return {"successful": 0, "total_processed": 0}
+            return {"successful": 0, "total_processed": 0, "has_more_pending": False}
 
         with patch.object(batch_processor, "process_article_batch_forward", side_effect=capturing_forward):
             batch_processor.process_article_batch_backfill(mock_conn, mock_dependencies["cursor_manager"])
@@ -151,7 +151,6 @@ class TestBatchProcessorRecursionGuard:
         # Both fetch methods return empty
         mock_dependencies["article_fetcher"].fetch_new_articles.return_value = []
         mock_dependencies["article_fetcher"].fetch_articles.return_value = []
-        mock_dependencies["article_fetcher"].count_untagged_articles.return_value = 0
 
         mock_conn = MagicMock()
         mock_conn.autocommit = True

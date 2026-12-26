@@ -341,7 +341,6 @@ class TestExtractionExceptionHandling:
         h.cursor_manager.forward_cursor_created_at = None
         h.cursor_manager.forward_cursor_id = None
         h.cursor_manager.get_initial_cursor_position.return_value = ("2026-03-23T00:00:00Z", "init")
-        h.article_fetcher.count_untagged_articles.return_value = 1
 
         poison = {**_make_article("poison-err"), "created_at": "2026-03-22T10:00:00Z"}
         h.tag_extractor.extract_tags_with_metrics.side_effect = RuntimeError("deterministic article crash")

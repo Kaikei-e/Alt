@@ -20,6 +20,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -35,6 +36,7 @@ import (
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
 	"github.com/testcontainers/testcontainers-go/network"
 	"github.com/testcontainers/testcontainers-go/wait"
+	"gopkg.in/yaml.v3"
 )
 
 const (
@@ -74,6 +76,7 @@ type harness struct {
 	// inside a transaction and cannot target the database you are connected
 	// to, so cloning the template needs a session outside both.
 	adminDSN string
+	pg       *postgres.PostgresContainer
 }
 
 // NewDB returns a pool bound to a fresh database cloned from the migrated
@@ -85,10 +88,77 @@ func NewDB(t *testing.T) *pgxpool.Pool {
 	if startErr != nil {
 		t.Fatalf("pgtest: start postgres: %v", startErr)
 	}
+	return shared.newDB(t)
+}
 
+// NewDeployedDB is NewDB on a server of its own, started with the arguments
+// and configuration files compose/db.yaml gives alt-db. The second result
+// returns everything that server has logged so far.
+func NewDeployedDB(t *testing.T) (*pgxpool.Pool, func() string) {
+	t.Helper()
+
+	args, files, err := deployedServer()
+	if err != nil {
+		t.Fatalf("pgtest: read the deployed server configuration: %v", err)
+	}
+	h, err := start(testcontainers.WithCmd(args...), testcontainers.WithFiles(files...))
+	if err != nil {
+		t.Fatalf("pgtest: start postgres as deployed: %v", err)
+	}
+	t.Cleanup(func() { _ = h.pg.Terminate(context.Background()) })
+
+	return h.newDB(t), func() string {
+		logs, err := h.pg.Logs(context.Background())
+		if err != nil {
+			t.Fatalf("pgtest: open the server log: %v", err)
+		}
+		defer func() { _ = logs.Close() }()
+		out, err := io.ReadAll(logs)
+		if err != nil {
+			t.Fatalf("pgtest: read the server log: %v", err)
+		}
+		return string(out)
+	}
+}
+
+func deployedServer() ([]string, []testcontainers.ContainerFile, error) {
+	path, err := repoPath("compose", "db.yaml")
+	if err != nil {
+		return nil, nil, err
+	}
+	raw, err := os.ReadFile(path) //#nosec G304 -- fixed repository path
+	if err != nil {
+		return nil, nil, fmt.Errorf("read compose file: %w", err)
+	}
+	var compose struct {
+		Services struct {
+			DB struct {
+				Command []string `yaml:"command"`
+			} `yaml:"db"`
+		} `yaml:"services"`
+	}
+	if err := yaml.Unmarshal(raw, &compose); err != nil {
+		return nil, nil, fmt.Errorf("parse %s: %w", path, err)
+	}
+
+	var files []testcontainers.ContainerFile
+	for _, name := range []string{"postgresql.conf", "pg_hba.conf"} {
+		host, err := repoPath("docker", "postgres", name)
+		if err != nil {
+			return nil, nil, err
+		}
+		files = append(files, testcontainers.ContainerFile{
+			HostFilePath: host, ContainerFilePath: "/etc/postgresql/" + name, FileMode: 0o444,
+		})
+	}
+	return compose.Services.DB.Command, files, nil
+}
+
+func (h *harness) newDB(t *testing.T) *pgxpool.Pool {
+	t.Helper()
 	ctx := context.Background()
 
-	admin, err := pgxpool.New(ctx, shared.adminDSN)
+	admin, err := pgxpool.New(ctx, h.adminDSN)
 	if err != nil {
 		t.Fatalf("pgtest: connect admin database: %v", err)
 	}
@@ -101,7 +171,7 @@ func NewDB(t *testing.T) *pgxpool.Pool {
 		t.Fatalf("pgtest: clone template into %s: %v", name, err)
 	}
 
-	cfg, err := pgxpool.ParseConfig(dsn(shared.adminDSN, name))
+	cfg, err := pgxpool.ParseConfig(dsn(h.adminDSN, name))
 	if err != nil {
 		t.Fatalf("pgtest: parse dsn for %s: %v", name, err)
 	}
@@ -122,7 +192,7 @@ func NewDB(t *testing.T) *pgxpool.Pool {
 	t.Cleanup(func() {
 		pool.Close()
 
-		drop, err := pgxpool.New(context.Background(), shared.adminDSN)
+		drop, err := pgxpool.New(context.Background(), h.adminDSN)
 		if err != nil {
 			t.Logf("pgtest: reconnect to drop %s: %v", name, err)
 			return
@@ -140,7 +210,7 @@ func NewDB(t *testing.T) *pgxpool.Pool {
 	return pool
 }
 
-func start() (*harness, error) {
+func start(overrides ...testcontainers.ContainerCustomizer) (*harness, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
 	defer cancel()
 
@@ -159,7 +229,7 @@ func start() (*harness, error) {
 		return nil, err
 	}
 
-	pg, err := postgres.Run(ctx, postgresImage,
+	pg, err := postgres.Run(ctx, postgresImage, append([]testcontainers.ContainerCustomizer{
 		postgres.WithDatabase(templateDB),
 		postgres.WithUsername(adminUser),
 		postgres.WithPassword(adminPass),
@@ -169,7 +239,7 @@ func start() (*harness, error) {
 			wait.ForListeningPort("5432/tcp"),
 			wait.ForLog("database system is ready to accept connections").WithOccurrence(2),
 		),
-	)
+	}, overrides...)...)
 	if err != nil {
 		return nil, fmt.Errorf("run postgres: %w", err)
 	}
@@ -188,6 +258,7 @@ func start() (*harness, error) {
 	}
 
 	return &harness{
+		pg: pg,
 		adminDSN: fmt.Sprintf("postgres://%s:%s@%s:%s/%s?sslmode=disable",
 			adminUser, adminPass, host, port.Port(), adminDB),
 	}, nil
