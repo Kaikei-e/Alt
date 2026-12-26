@@ -5,12 +5,7 @@ import (
 	"unicode"
 )
 
-// DetectLanguage returns one of "ja", "en", or "und".
-//
-// The classifier counts letters (CJK/Kana + Latin) and ignores whitespace,
-// digits, and punctuation so that "OpenAI releases o3 in 2026" is treated as
-// English rather than being diluted by the year. "und" is returned when the
-// text has no letters or is too short to judge.
+// DetectLanguage returns "ja", "en" or "und" by the same rule as pre-processor (ADR-000776).
 func DetectLanguage(text string) string {
 	if strings.TrimSpace(text) == "" {
 		return "und"
@@ -31,9 +26,7 @@ func DetectLanguage(text string) string {
 		return "und"
 	}
 
-	// CJK characters are information-dense — even a minority of CJK letters is
-	// a strong Japanese signal. Threshold tuned so "The word 寿司 is popular"
-	// stays English while "東京オリンピック 2028 開催地決定" stays Japanese.
+	// A minority of CJK letters is already a strong sign, because each one carries a whole word or syllable.
 	if jpLetters*3 >= totalLetters {
 		return "ja"
 	}
