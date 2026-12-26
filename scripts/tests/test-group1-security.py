@@ -11,7 +11,6 @@ Covers:
 - Secrets Declaration & altctl Discovery Alignment
 """
 
-import ast
 import fnmatch
 import hashlib
 import json
@@ -873,68 +872,27 @@ class TestGroup1Security(unittest.TestCase):
         ), acl_cache
         assert "cache_secret_pass" not in acl_cache, acl_cache
         assert "user streams" not in acl_cache, acl_cache
+        self._assert_cache_acl_covers_news_creator_prefixes(acl_cache)
         return cmd_streams
 
-    def test_b05_cache_acl_covers_news_creator_prefixes(self) -> None:
+    def _assert_cache_acl_covers_news_creator_prefixes(self, acl_cache: str) -> None:
         """Every news-creator cache key prefix must match a ~pattern on the cache ACL."""
-        entrypoint_path = REPO_ROOT / "docker" / "redis" / "entrypoint.sh"
         usecase_dir = REPO_ROOT / "news-creator" / "app" / "news_creator" / "usecase"
-
-        with tempfile.TemporaryDirectory() as tmpdir:
-            tmp = Path(tmpdir)
-            cache_pass = tmp / "cache_pass"
-            cache_pass.write_text("cache_secret_pass\n", encoding="utf-8")
-            fake_redis = tmp / "redis-server"
-            fake_redis.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-            fake_redis.chmod(0o755)
-            acl_path = tmp / "users.acl"
-            env = {
-                "PATH": f"{tmp}:" + os.environ.get("PATH", ""),
-                "REDIS_CACHE_PASSWORD_FILE": str(cache_pass),
-                "REDIS_ACL_FILE": str(acl_path),
-            }
-            subprocess.run(  # noqa: S603 - fixed argv built in this test
-                ["/bin/sh", str(entrypoint_path), "cache"],
-                env=env,
-                capture_output=True,
-                text=True,
-                check=True,
-            )
-            cache_line = next(
-                line
-                for line in acl_path.read_text(encoding="utf-8").splitlines()
-                if line.startswith("user cache ")
-            )
+        cache_line = next(line for line in acl_cache.splitlines() if line.startswith("user cache "))
 
         patterns = [tok[1:] for tok in cache_line.split() if tok.startswith("~")]
+        # Regex (not ast.parse) so this runs on Python 3.13 despite PEP 758 syntax in news-creator.
+        prefix_const_re = re.compile(r'^_CACHE_KEY_PREFIX\s*=\s*"([^"]+)"', re.MULTILINE)
+        return_fstr_re = re.compile(r'^\s*return\s+f"([a-z0-9_:-]+:)\{', re.MULTILINE)
         discovered: set[str] = set()
         for path in sorted(usecase_dir.glob("*.py")):
             source = path.read_text(encoding="utf-8")
             if "self.cache." not in source:
                 continue
-            tree = ast.parse(source, filename=str(path))
-            for node in ast.walk(tree):
-                if (
-                    isinstance(node, ast.Assign)
-                    and any(
-                        isinstance(t, ast.Name) and t.id == "_CACHE_KEY_PREFIX"
-                        for t in node.targets
-                    )
-                    and isinstance(node.value, ast.Constant)
-                    and isinstance(node.value.value, str)
-                ):
-                    discovered.add(f"{node.value.value}:")
-                if isinstance(node, ast.FunctionDef) and "cache_key" in node.name:
-                    for sub in ast.walk(node):
-                        if (
-                            isinstance(sub, ast.Return)
-                            and isinstance(sub.value, ast.JoinedStr)
-                            and sub.value.values
-                            and isinstance(sub.value.values[0], ast.Constant)
-                            and isinstance(sub.value.values[0].value, str)
-                            and sub.value.values[0].value.endswith(":")
-                        ):
-                            discovered.add(sub.value.values[0].value)
+            for match in prefix_const_re.finditer(source):
+                discovered.add(f"{match.group(1)}:")
+            for match in return_fstr_re.finditer(source):
+                discovered.add(match.group(1))
 
         expected_minimum = {"recap_card:", "recap:summary:", "translate:v1:"}
         assert expected_minimum.issubset(discovered), discovered
@@ -948,9 +906,7 @@ class TestGroup1Security(unittest.TestCase):
                     f"known gap {prefix} is now granted in cache ACL; remove from known_ungranted"
                 )
                 continue
-            assert matched, (
-                f"cache ACL {patterns} does not match news-creator prefix {prefix}"
-            )
+            assert matched, f"cache ACL {patterns} does not match news-creator prefix {prefix}"
 
     def _assert_redis_missing_and_consumer_secrets(
         self,
