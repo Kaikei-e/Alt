@@ -623,16 +623,16 @@ export class ArticlePrefetcher {
 				this.contentCache.delete(cacheKey);
 			}
 
-			if (response.article_id) {
-				this.articleIdCache.set(cacheKey, response.article_id);
-				this.onArticleIdCached?.(cacheKey, response.article_id);
-			}
-
 			// The proxy URL alone. `og_image_url` is the publisher's own URL and
 			// is deliberately not a fallback: an article whose image the signer
 			// could not or would not sign has no thumbnail on this surface.
 			this.ogImageCache.set(cacheKey, response.og_image_proxy_url || null);
 			this.onOgImageFetched?.();
+
+			if (response.article_id) {
+				this.articleIdCache.set(cacheKey, response.article_id);
+				this.onArticleIdCached?.(cacheKey, response.article_id);
+			}
 
 			this.evictOldEntries();
 			return response.content || null;

@@ -127,6 +127,25 @@ export async function getFeedContentOnTheFlyClient(
 	return request;
 }
 
+const ADOPTED_CONTENT_TIMEOUT_MS = 10_000;
+
+/** Lets callers join a text that is already on its way with the page's own data. */
+export function adoptFeedContent(
+	feedUrl: string,
+	arriving: Promise<FeedContentOnTheFlyResponse | null>,
+): void {
+	// SvelteKit never settles a streamed value when the connection is cut before it arrives.
+	const cut = new Promise<null>((resolve) => {
+		setTimeout(() => resolve(null), ADOPTED_CONTENT_TIMEOUT_MS);
+	});
+	const request = Promise.race([arriving, cut])
+		.then((text) => text ?? requestFeedContent(feedUrl, { priority: "high" }))
+		.finally(() => pendingFeedContent.delete(feedUrl));
+	// A preloaded page may never be opened, and then nobody handles a failure.
+	request.catch(() => {});
+	pendingFeedContent.set(feedUrl, request);
+}
+
 async function requestFeedContent(
 	feedUrl: string,
 	options: Parameters<typeof getFeedContentOnTheFlyClient>[1],

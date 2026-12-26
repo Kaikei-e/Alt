@@ -8,13 +8,13 @@ const REQUEST_TIMEOUT_MS = 30_000;
 export function pagePaths(routesDir: string): string[] {
 	return fs
 		.readdirSync(routesDir, { recursive: true, encoding: "utf8" })
-		.filter((file) => path.basename(file) === "+page.svelte")
+		.filter((file) => /^\+page(@.*)?\.svelte$/.test(path.basename(file)))
 		.map((file) => {
 			const segments = path
 				.dirname(file)
 				.split(path.sep)
 				.filter((segment) => segment !== "." && !/^\(.*\)$/.test(segment))
-				.map((segment) => segment.replace(/\[.*\]/, PARAMETER_VALUE));
+				.map((segment) => segment.replace(/\[+[^\]]*\]+/g, PARAMETER_VALUE));
 			return `/${segments.join("/")}`;
 		})
 		.sort();

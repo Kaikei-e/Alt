@@ -59,7 +59,7 @@ export function ensureStorageState(
 }
 
 async function checkFirstRequests(config: FullConfig): Promise<void> {
-	if (process.env.ALT_RUNTIME_URL) {
+	if (process.env.ALT_RUNTIME_URL && process.env.PW_NO_WEBSERVER) {
 		console.log(
 			"First-request check skipped: ALT_RUNTIME_URL points at a running stack.",
 		);

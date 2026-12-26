@@ -1,5 +1,6 @@
 <script lang="ts">
 import { SquareArrowOutUpRight } from "@lucide/svelte";
+import { onDestroy } from "svelte";
 import { Spring } from "svelte/motion";
 import { type SwipeDirection, swipe } from "#lib/actions/swipe.js";
 import type { RenderFeed } from "#lib/schema/feed.js";
@@ -38,6 +39,10 @@ const {
 }: Props = $props();
 
 let thumbnailArea = $state<HTMLElement | null>(null);
+let isGone = false;
+onDestroy(() => {
+	isGone = true;
+});
 
 const image = createProxyImage({
 	url: () => thumbnailProxyUrl,
@@ -49,6 +54,8 @@ const image = createProxyImage({
 async function resolveThumbnail(): Promise<OgImageOutcome> {
 	const url = await articlePrefetcher.settledOgImage(feed.normalizedUrl);
 	if (url) return { status: "resolved", url };
+	// Once this card is gone, `feed` is the feed of the card that replaced it.
+	if (isGone) return { status: "unavailable", retryAfterMs: null };
 	return ogImageResolver().resolve(feed.feedId ?? "");
 }
 

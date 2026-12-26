@@ -7,7 +7,6 @@ import {
 } from "#lib/reading/instrumentation.js";
 import type { RenderFeed } from "#lib/schema/feed.js";
 import { isDesktop } from "#lib/stores/viewport.svelte.js";
-import { articlePrefetcher } from "#lib/utils/articlePrefetcher.js";
 
 interface PageData {
 	initialFeeds: RenderFeed[];
@@ -20,7 +19,6 @@ const firstFeed = $derived(data.initialFeeds[0]);
 
 onMount(() => {
 	recordSurfaceViewed(ReadingSurface.SWIPE);
-	if (firstFeed) void articlePrefetcher.ensureContent(firstFeed.normalizedUrl);
 });
 </script>
 

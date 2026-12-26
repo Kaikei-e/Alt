@@ -299,6 +299,9 @@ onMount(() => {
 		void loadMore();
 	} else {
 		isInitialLoading = false;
+		if (activeFeed) {
+			void articlePrefetcher.ensureContent(activeFeed.normalizedUrl);
+		}
 	}
 });
 
@@ -354,6 +357,9 @@ onMount(() => {
 	if (!isVisualPreview) return;
 
 	articlePrefetcher.setOnArticleIdCached((feedUrl, articleId) => {
+		const index = feeds.findIndex((f) => f.normalizedUrl === feedUrl);
+		if (index < activeIndex) return;
+		if (index === activeIndex && currentOgImage) return;
 		batchPrefetchImagesClient([articleId])
 			.then((results) => {
 				for (const info of results) {
