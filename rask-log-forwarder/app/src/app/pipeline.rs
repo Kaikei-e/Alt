@@ -245,7 +245,10 @@ impl Forwarder {
                 _ = flush_ticker.tick() => {
                     // A send outlasts the interval, so this tick can fire before the queue was read.
                     self.fill(pending, log_rx);
-                    delivered = self.flush(pending, stop).await;
+                    // With nothing to send, the answer to the last batch still stands.
+                    if !pending.entries.is_empty() {
+                        delivered = self.flush(pending, stop).await;
+                    }
                 }
 
                 maybe_entry = log_rx.recv() => {

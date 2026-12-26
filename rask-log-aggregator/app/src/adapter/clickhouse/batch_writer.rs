@@ -254,8 +254,8 @@ async fn flush_loop(
                 flush_logs(&client, &mut log_batches, SHUTDOWN_FLUSH_ATTEMPTS, &uninterrupted).await;
                 flush_rows(&client, "otel_logs", &mut otel_log_buf, SHUTDOWN_FLUSH_ATTEMPTS, &uninterrupted).await;
                 flush_rows(&client, "otel_traces", &mut otel_trace_buf, SHUTDOWN_FLUSH_ATTEMPTS, &uninterrupted).await;
-                let unwritten_logs: usize = log_batches.iter().map(|(r, _)| r.len()).sum();
-                let unwritten = unwritten_logs + otel_log_buf.len() + otel_trace_buf.len();
+                // `logs` rows are not counted: their senders got an error and keep them.
+                let unwritten = otel_log_buf.len() + otel_trace_buf.len();
                 if unwritten > 0 {
                     error!(unwritten, "Exiting with rows ClickHouse never accepted");
                 }
