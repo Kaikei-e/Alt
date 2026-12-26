@@ -4,13 +4,11 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"strings"
 	"sync"
 	"time"
 
 	"pre-processor/domain"
 	"pre-processor/repository"
-	"pre-processor/utils/html_parser"
 )
 
 // processingLock holds lock metadata for timeout-based duplicate-request
@@ -86,7 +84,6 @@ func ReleaseTranslateLock(key string) {
 // OnDemandService handles on-demand article summarization.
 // It consolidates the common flow shared by REST, ConnectRPC, and queue worker:
 //   - Fetch article from DB (if needed)
-//   - Extract text from HTML (Zero Trust)
 //   - Call API to summarize
 //   - Save summary to DB
 type OnDemandService struct {
@@ -133,7 +130,7 @@ type ResolvedArticle struct {
 	UserID    string
 }
 
-// ResolveArticle fetches the article from DB and resolves content, applying Zero Trust text extraction.
+// ResolveArticle fetches the article from DB and resolves content as stored; the driver extracts its text.
 // Returns the resolved article data needed for summarization.
 func (s *OnDemandService) ResolveArticle(ctx context.Context, req SummarizeRequest) (*ResolvedArticle, error) {
 	// Fetch article from DB
@@ -159,50 +156,6 @@ func (s *OnDemandService) ResolveArticle(ctx context.Context, req SummarizeReque
 
 	if title == "" {
 		title = article.Title
-	}
-
-	// Zero Trust: Extract text from HTML
-	content = extractText(content, s.logger, ctx, req.ArticleID)
-
-	if content == "" {
-		return nil, domain.ErrEmptyContent
-	}
-
-	return &ResolvedArticle{
-		ArticleID: req.ArticleID,
-		Content:   content,
-		Title:     title,
-		UserID:    article.UserID,
-	}, nil
-}
-
-// ResolveArticleOrdered fetches the article from DB and extracts paragraphs in strict
-// DOM document order for translation, preserving paragraph boundaries.
-func (s *OnDemandService) ResolveArticleOrdered(ctx context.Context, req SummarizeRequest) (*ResolvedArticle, error) {
-	article, err := s.articleRepo.FindByID(ctx, req.ArticleID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to fetch article: %w", err)
-	}
-	if article == nil {
-		return nil, domain.ErrArticleNotFound
-	}
-
-	content := req.Content
-	title := req.Title
-
-	if content == "" {
-		if article.Content == "" {
-			return nil, domain.ErrArticleContentEmpty
-		}
-		content = article.Content
-	}
-	if title == "" {
-		title = article.Title
-	}
-
-	content = html_parser.ExtractArticleTextOrdered(content)
-	if content == "" {
-		return nil, domain.ErrEmptyContent
 	}
 
 	return &ResolvedArticle{
@@ -261,37 +214,4 @@ func (s *OnDemandService) Summarize(ctx context.Context, req SummarizeRequest) (
 		Summary:   summarized.SummaryJapanese,
 		ArticleID: resolved.ArticleID,
 	}, nil
-}
-
-// extractText applies Zero Trust text extraction from potentially HTML content.
-func extractText(content string, logger *slog.Logger, ctx context.Context, articleID string) string {
-	// First extraction pass
-	originalLength := len(content)
-	extractedText := html_parser.ExtractArticleText(content)
-
-	if extractedText != "" {
-		content = extractedText
-		extractedLength := len(extractedText)
-		reductionRatio := (1.0 - float64(extractedLength)/float64(originalLength)) * 100.0
-		logger.InfoContext(ctx, "text extraction completed",
-			"article_id", articleID,
-			"original_length", originalLength,
-			"extracted_length", extractedLength,
-			"reduction_ratio", fmt.Sprintf("%.2f%%", reductionRatio))
-	} else {
-		logger.WarnContext(ctx, "text extraction returned empty, using original content",
-			"article_id", articleID, "original_length", originalLength)
-	}
-
-	// Zero Trust re-extraction: if content still contains HTML
-	if strings.Contains(content, "<") && strings.Contains(content, ">") {
-		logger.WarnContext(ctx, "content still contains HTML, re-extracting",
-			"article_id", articleID, "content_length", len(content))
-		reExtracted := html_parser.ExtractArticleText(content)
-		if reExtracted != "" {
-			content = reExtracted
-		}
-	}
-
-	return content
 }

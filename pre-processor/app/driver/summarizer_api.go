@@ -43,10 +43,10 @@ type SummarizedContent struct {
 
 // SummarizeRequest represents the request to news-creator /api/v1/summarize endpoint
 type SummarizeRequest struct {
-	ArticleID string `json:"article_id"`
-	Content   string `json:"content"`
-	Stream    bool   `json:"stream"`
-	Priority  string `json:"priority,omitempty"`
+	ArticleID string                  `json:"article_id"`
+	Content   html_parser.ArticleText `json:"content"`
+	Stream    bool                    `json:"stream"`
+	Priority  string                  `json:"priority,omitempty"`
 }
 
 // SummarizeResponse represents the response from news-creator /api/v1/summarize endpoint
@@ -61,6 +61,7 @@ type SummarizeResponse struct {
 }
 
 // ArticlePayload contains the article data needed for summarization.
+// Content is the article as stored, HTML or text; the clients below extract the text.
 type ArticlePayload struct {
 	ID      string
 	Title   string
@@ -90,11 +91,11 @@ const (
 )
 
 // prepareSummarizeContent extracts plain text from raw article HTML (Zero
-// Trust: news-creator must never receive raw HTML, even if it was already
+// Trust: news-creator must never receive raw HTML; content must not be
 // extracted upstream) and validates its length. logContext names the calling
 // path ("sending to news-creator" / "streaming summary") for log messages.
 // Shared by the blocking and streaming summarizer clients below.
-func prepareSummarizeContent(ctx context.Context, article ArticlePayload, cfg *config.Config, logger *slog.Logger, logContext string) (string, error) {
+func prepareSummarizeContent(ctx context.Context, article ArticlePayload, cfg *config.Config, logger *slog.Logger, logContext string) (html_parser.ArticleText, error) {
 	originalLength := len(article.Content)
 	logger.InfoContext(ctx, "extracting text from content before "+logContext+" (Zero Trust validation)",
 		"article_id", article.ID,
@@ -124,7 +125,7 @@ func prepareSummarizeContent(ctx context.Context, article ArticlePayload, cfg *c
 		}
 	}
 
-	runeCount := utf8.RuneCountInString(extractedContent)
+	runeCount := utf8.RuneCountInString(string(extractedContent))
 	if runeCount < minContentRunes {
 		// Fallback: if content is too short but title is long enough, use title as content
 		titleRuneCount := utf8.RuneCountInString(article.Title)
@@ -140,7 +141,7 @@ func prepareSummarizeContent(ctx context.Context, article ArticlePayload, cfg *c
 			"article_id", article.ID,
 			"content_rune_count", runeCount,
 			"title_rune_count", titleRuneCount)
-		extractedContent = article.Title
+		extractedContent = html_parser.ArticleText(article.Title)
 		runeCount = titleRuneCount
 	}
 	if runeCount > maxContentRunes {

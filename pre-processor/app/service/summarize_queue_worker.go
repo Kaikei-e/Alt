@@ -5,14 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"pre-processor/domain"
 	"pre-processor/repository"
-	"pre-processor/utils/html_parser"
 )
 
 const (
@@ -325,23 +323,10 @@ func (w *SummarizeQueueWorker) processJob(ctx context.Context, job *domain.Summa
 		return fmt.Errorf("article content is empty: %s", job.ArticleID)
 	}
 
-	// Extract text from HTML if needed
-	content := article.Content
-	if strings.Contains(content, "<") && strings.Contains(content, ">") {
-		w.logger.InfoContext(ctx, "detected HTML content, extracting text", "article_id", job.ArticleID)
-		extractedText := html_parser.ExtractArticleText(content)
-		if extractedText != "" {
-			content = extractedText
-			w.logger.InfoContext(ctx, "HTML content extracted successfully", "article_id", job.ArticleID, "original_length", len(article.Content), "extracted_length", len(extractedText))
-		} else {
-			w.logger.WarnContext(ctx, "HTML extraction returned empty, using original content", "article_id", job.ArticleID)
-		}
-	}
-
 	// Create article model for summarization
 	articleModel := &domain.Article{
 		ID:      job.ArticleID,
-		Content: content,
+		Content: article.Content,
 	}
 
 	// Call summarization service with LOW priority (queue worker is a background job)

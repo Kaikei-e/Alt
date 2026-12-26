@@ -93,6 +93,10 @@ def clean_html_content(content: str, article_id: str = "") -> tuple[str, bool]:
     if not content:
         return "", False
 
+    # Markup starts with a tag. The tags in any other text are code samples of the article.
+    if not content.lstrip().startswith("<"):
+        return content, False
+
     original_length = len(content)
 
     # Check if content appears to be HTML

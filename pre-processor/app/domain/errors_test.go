@@ -20,7 +20,6 @@ func TestSentinelErrors_Defined(t *testing.T) {
 		{"ErrJobNotFound", ErrJobNotFound},
 		{"ErrInvalidRequest", ErrInvalidRequest},
 		{"ErrMissingArticleID", ErrMissingArticleID},
-		{"ErrEmptyContent", ErrEmptyContent},
 		{"ErrNewsCreatorUnavailable", ErrNewsCreatorUnavailable},
 	}
 
@@ -101,7 +100,6 @@ func TestSentinelErrors_UniqueMessages(t *testing.T) {
 		ErrJobNotFound,
 		ErrInvalidRequest,
 		ErrMissingArticleID,
-		ErrEmptyContent,
 		ErrNewsCreatorUnavailable,
 	}
 

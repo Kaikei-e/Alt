@@ -40,9 +40,6 @@ var (
 
 	// ErrMissingArticleID indicates article_id field is required but missing
 	ErrMissingArticleID = errors.New("article ID is required")
-
-	// ErrEmptyContent indicates content field is required but empty
-	ErrEmptyContent = errors.New("content cannot be empty")
 )
 
 // External service errors
