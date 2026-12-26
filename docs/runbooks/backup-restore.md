@@ -38,12 +38,13 @@ Every script except `restore-verify.sh` runs inside the `alt-backup` container, 
    - `BACKUP_RECAP_DB`, `BACKUP_RAG_DB`, `BACKUP_PACT_DB` and `BACKUP_ACOLYTE_DB` to `true` on a host that runs these databases. The default `auto` skips a database that is not running, and the run still succeeds
 
    The health check URLs (`HEALTHCHECK_HOURLY_URL`, `HEALTHCHECK_DAILY_URL`, `HEALTHCHECK_OFFSITE_URL`) go into the host's `.env` instead. Compose sets them from there, so a value in `alt-backup.env` has no effect.
-3. Decide how many ClickHouse backups to keep. Every run, hourly ones too, writes a new full `backup_<timestamp>` to `CLICKHOUSE_BACKUP_HOST_PATH`, and nothing removes old ones. `BACKUP_CLICKHOUSE=false` turns them off.
+3. Decide how many ClickHouse backups to keep. Every daily run writes a new full `backup_<timestamp>` to `CLICKHOUSE_BACKUP_HOST_PATH`, and nothing removes old ones. `BACKUP_CLICKHOUSE=false` turns them off.
 4. Start it and prove one complete cycle by hand:
 
    ```bash
    docker compose -f compose/compose.yaml -p alt --profile backup up -d --build restic-backup
    docker exec alt-backup /scripts/backup-all.sh --init
+   docker exec alt-backup restic cat config   # "version" must be 2; version 1 does not compress. See `restic migrate upgrade_repo_v2`
    docker exec alt-backup /scripts/sync-offsite.sh --verify
    docker exec alt-backup cat /backups/metrics/backup_metrics.prom
    ```
@@ -56,7 +57,7 @@ Every script except `restore-verify.sh` runs inside the `alt-backup` container, 
 | Priority | Data | RPO | RTO |
 |----------|------|-----|-----|
 | CRITICAL | alt-db, kratos-db, recap-db, rag-db, pact-db, knowledge-sovereign-db, pre-processor-db, acolyte-db | 1 hour | 4 hours |
-| HIGH | Meilisearch, ClickHouse | 6 hours | 8 hours |
+| HIGH | Meilisearch, ClickHouse | 24 hours | 8 hours |
 | MEDIUM | Redis Streams, OAuth tokens | 24 hours | 4 hours |
 | LOW | Prometheus, Grafana, Ollama models | N/A | Regenerable |
 
@@ -161,13 +162,19 @@ docker exec alt-backup restic snapshots --tag scheduled
 docker compose -f compose/compose.yaml -p alt stop grafana
 
 # 3. Copy the files back
+#    This replaces everything in the volume, and leaves it as it was when the copy cannot be read
 restore_volume() {
+    local copy status
+    copy="$(mktemp -p "${TMPDIR:-/var/tmp}")"
     docker exec alt-backup restic restore latest --tag scheduled --include "/data/$1" --target /tmp/restore &&
-        docker cp "alt-backup:/tmp/restore/data/$1/." - |
-        docker run --rm -i -v "alt_$1:/data" busybox tar -x -C /data
+        docker cp "alt-backup:/tmp/restore/data/$1/." - > "$copy" &&
+        docker run --rm -i -v "alt_$1:/data" busybox sh -c 'find /data -mindepth 1 -delete && tar -xp -C /data' < "$copy"
+    status=$?
+    rm -f "$copy"
     docker exec alt-backup rm -rf /tmp/restore
+    return $status
 }
-restore_volume grafana_data
+restore_volume grafana_data && echo restored
 
 # 4. Start the service
 docker compose -f compose/compose.yaml -p alt start grafana
@@ -186,13 +193,14 @@ docker compose -f compose/compose.yaml -p alt run -d --build --no-deps --name al
     --entrypoint sleep restic-backup infinity
 
 # 3. If the local repository is lost, fetch it from the offsite copy
-docker exec alt-backup restic init
-docker exec alt-backup sh -c 'RESTIC_FROM_PASSWORD_FILE="$RESTIC_PASSWORD_FILE" \
-    restic copy --from-repo sftp:backup-server:/backups/alt/restic-repo'
+docker exec alt-backup sh -ec '
+    export RESTIC_FROM_PASSWORD_FILE="$RESTIC_PASSWORD_FILE" RESTIC_FROM_REPOSITORY=sftp:backup-server:/backups/alt/restic-repo
+    restic init --copy-chunker-params
+    restic copy'
 
 # 4. Copy the volumes that are not databases (restore_volume from Scenario 2)
 for vol in meili_data clickhouse_data redis-streams-data oauth_token_data prometheus_data grafana_data; do
-    restore_volume "$vol"
+    restore_volume "$vol" && echo "restored $vol" || echo "FAILED $vol"
 done
 
 # 5. Start the empty databases
@@ -292,7 +300,7 @@ Until it has run once, `backup_restore_verify_last_timestamp` is 0.
 
 ### Monitoring
 
-Prometheus metrics are written to `/backups/metrics/backup_restore_verify.prom`:
+The result is written to `/backups/metrics/backup_restore_verify.result`. The next run of `backup-metrics.sh` copies it into `backup_metrics.prom`:
 - `backup_restore_verify_last_timestamp` - When the last verification ran
 - `backup_restore_verify_success` - Whether it passed (0/1)
 - `backup_restore_verify_duration_seconds` - How long it took
@@ -309,7 +317,7 @@ ls -lt /backups/logs/restore-verify-*.log | head -5
 tail -100 /backups/logs/restore-verify-*.log
 
 # Check metrics
-cat /backups/metrics/backup_restore_verify.prom
+cat /backups/metrics/backup_restore_verify.result
 
 # Run with verbose output
 ./scripts/backup/restore-verify.sh 2>&1 | tee /tmp/verify-debug.log

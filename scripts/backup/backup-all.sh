@@ -171,7 +171,7 @@ init_repo() {
         if run_restic -r "$RESTIC_REPOSITORY" cat config >/dev/null 2>&1; then
             log_warn "Repository already initialized"
         else
-            run_restic -r "$RESTIC_REPOSITORY" init
+            run_restic -r "$RESTIC_REPOSITORY" init || { log_error "Repository could not be created"; return 1; }
             log_success "Repository initialized"
         fi
     fi
@@ -193,6 +193,7 @@ discard_dump_snapshot() {
 
 backup_postgres() {
     log_info "Starting PostgreSQL backups..."
+    # Dumps are not compressed: restic does that, and it finds known chunks only in plain data.
 
     local default_alt_user="${ALT_DB_USER:-alt_db_user}"
     local default_alt_pwd="/run/secrets/postgres_password"
@@ -265,7 +266,7 @@ backup_postgres() {
         if PGPASSFILE="$PGPASS_PATH" run_restic -r "$RESTIC_REPOSITORY" backup \
             --stdin-filename "$stream_name" --tag "$stream_tag" --tag pg-dump --tag "pg-${name}" \
             --stdin-from-command -- \
-            pg_dump -h "$host" -U "$user" -d "$dbname" --format=custom --compress=6 --verbose >> "$LOG_FILE" 2>&1; then
+            pg_dump -h "$host" -U "$user" -d "$dbname" --format=custom --compress=0 --verbose >> "$LOG_FILE" 2>&1; then
             log_success "Streamed $name into the Restic repository as $stream_name"
             pg_verified=$((pg_verified + 1))
         else
@@ -548,8 +549,10 @@ dry_run() {
     verify_prerequisites || return 1
     if [[ "$VOLUMES_ONLY" != true ]]; then
         backup_postgres
-        backup_meilisearch
-        backup_clickhouse
+        if [[ "$PG_ONLY" != true ]]; then
+            backup_meilisearch
+            backup_clickhouse
+        fi
     fi
     if [[ "$PG_ONLY" != true ]]; then backup_volumes; fi
     if [[ "$PRUNE" == true ]]; then log_info "[DRY-RUN] Would prune old snapshots"; fi
@@ -575,15 +578,19 @@ main() {
 
     verify_prerequisites || { backup_failed=true; ready=false; }
     if [[ "$ready" == true ]]; then
-        init_repo
+        init_repo || { backup_failed=true; ready=false; }
+    fi
+    if [[ "$ready" == true ]]; then
         # Removes only locks whose owner is gone, for example after a reboot in the middle of a prune.
         run_restic -r "$RESTIC_REPOSITORY" unlock >> "$LOG_FILE" 2>&1
     fi
 
     if [[ "$backup_failed" != true && "$VOLUMES_ONLY" != true ]]; then
         backup_postgres || backup_failed=true
-        backup_meilisearch || backup_failed=true
-        backup_clickhouse || backup_failed=true
+        if [[ "$PG_ONLY" != true ]]; then
+            backup_meilisearch || backup_failed=true
+            backup_clickhouse || backup_failed=true
+        fi
     fi
 
     if [[ "$backup_failed" != true && "$PG_ONLY" != true ]]; then

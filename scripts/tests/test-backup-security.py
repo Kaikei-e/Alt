@@ -1874,9 +1874,9 @@ class TestBackupRunbookCoverage(unittest.TestCase):
 
     def test_runbook_volume_restore_reports_a_failure_and_keeps_the_volume(self) -> None:
         content = (REPO_ROOT / "docs/runbooks/backup-restore.md").read_text()
-        function = "restore_volume() {" + content.partition("restore_volume() {")[2].partition(
-            "\n}\n"
-        )[0]
+        function = (
+            "restore_volume() {" + content.partition("restore_volume() {")[2].partition("\n}\n")[0]
+        )
         for failing in ("restic", "cp", ""):
             with tempfile.TemporaryDirectory() as tmpdir:
                 volume = Path(tmpdir) / "volume"

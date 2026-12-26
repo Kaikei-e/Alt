@@ -179,7 +179,7 @@ init_remote_repo() {
         return 0
     fi
 
-    run_restic -r "$REMOTE_REPO" init
+    run_restic -r "$REMOTE_REPO" init || { log_error "Remote repository could not be created"; return 1; }
     log_success "Remote repository initialized"
 }
 
@@ -330,8 +330,10 @@ main() {
     if [[ "$sync_failed" != true ]]; then
         sync_snapshots || sync_failed=true
     fi
-    prune_remote || sync_failed=true
-    verify_remote || sync_failed=true
+    if [[ "$sync_failed" != true ]]; then
+        prune_remote || sync_failed=true
+        verify_remote || sync_failed=true
+    fi
 
     if [[ "$sync_failed" != true ]]; then
         show_summary

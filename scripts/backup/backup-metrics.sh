@@ -27,6 +27,7 @@ METRICS_DIR="${METRICS_DIR:-/backups/metrics}"
 
 METRICS_FILE="${METRICS_DIR}/backup_metrics.prom"
 TEMP_FILE="${METRICS_FILE}.tmp.$$"
+trap 'rm -f "$TEMP_FILE"' EXIT
 
 # Create metrics directory
 mkdir -p "$METRICS_DIR"
@@ -64,7 +65,7 @@ add_metric() {
 
 # .time becomes a Unix timestamp: neither BusyBox date nor jq reads RFC 3339 with nanoseconds and an offset.
 list_snapshots() {
-    restic --no-lock -r "$1" snapshots --json | jq -c '
+    timeout "${REMOTE_TIMEOUT:-120}" restic --no-lock -r "$1" snapshots --json | jq -c '
         def epoch:
             capture("^(?<t>[0-9-]+T[0-9:]+)([.][0-9]+)?(Z|(?<sign>[+-])(?<h>[0-9]{2}):(?<m>[0-9]{2}))$")
             | ((.h // "0" | tonumber) * 3600 + (.m // "0" | tonumber) * 60) as $offset
@@ -156,7 +157,7 @@ if [[ -n "$REMOTE_REPO" ]]; then
 fi
 
 # Restore verification metrics (from restore-verify.sh output)
-VERIFY_METRICS_FILE="${METRICS_DIR}/backup_restore_verify.prom"
+VERIFY_METRICS_FILE="${METRICS_DIR}/backup_restore_verify.result"
 if [[ -f "$VERIFY_METRICS_FILE" ]]; then
     echo "# Restore verification metrics (from restore-verify.sh)" >> "$TEMP_FILE"
     cat "$VERIFY_METRICS_FILE" >> "$TEMP_FILE"

@@ -167,11 +167,12 @@ cleanup() {
 write_metrics() {
     local success="$1"
     local duration="$2"
-    local metrics_file="${METRICS_DIR}/backup_restore_verify.prom"
+    # Not *.prom: backup-metrics.sh copies it, and the collector rejects a metric declared in two files.
+    local metrics_file="${METRICS_DIR}/backup_restore_verify.result"
 
     mkdir -p "$METRICS_DIR"
 
-    cat > "$metrics_file" << EOF
+    cat > "${metrics_file}.tmp" << EOF
 # HELP backup_restore_verify_last_timestamp Unix timestamp of last restore verification
 # TYPE backup_restore_verify_last_timestamp gauge
 backup_restore_verify_last_timestamp $(date +%s)
@@ -184,6 +185,7 @@ backup_restore_verify_success ${success}
 # TYPE backup_restore_verify_duration_seconds gauge
 backup_restore_verify_duration_seconds ${duration}
 EOF
+    mv "${metrics_file}.tmp" "$metrics_file"
 
     log_info "Metrics written to $metrics_file"
 }
@@ -321,8 +323,10 @@ verify_pg_restore() {
 
         if ! run_restic -r "$RESTIC_REPOSITORY" dump latest "/postgres/${db}.dump" --tag "pg-${db}" > "$dump_file" 2>> "$LOG_FILE"; then
             rm -f "$dump_file"
-            if [[ "$db" == "alt-db" || "$db" == "kratos-db" || "$db" == "knowledge-sovereign-db" || "$db" == "pre-processor-db" ]]; then
-                log_error "Required database dump snapshot (pg-${db}) not found or unreadable for $db"
+            local found
+            found=$(run_restic -r "$RESTIC_REPOSITORY" snapshots --json --tag "pg-${db}" 2>> "$LOG_FILE" | jq 'length') || found=unknown
+            if [[ "$found" != 0 || "$db" == "alt-db" || "$db" == "kratos-db" || "$db" == "knowledge-sovereign-db" || "$db" == "pre-processor-db" ]]; then
+                log_error "Database dump snapshot (pg-${db}) not found or unreadable for $db"
                 pg_failed=$((pg_failed + 1))
             else
                 log_warn "No dump snapshot (pg-${db}) found for optional database $db (skipping)"

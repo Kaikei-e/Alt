@@ -45,7 +45,7 @@ docker exec alt-backup /scripts/backup-all.sh
 # Initialize repository (first run)
 docker exec alt-backup /scripts/backup-all.sh --init
 
-# PostgreSQL only (for hourly backups)
+# PostgreSQL only (hourly; Meilisearch and ClickHouse belong to the daily run)
 docker exec alt-backup /scripts/backup-all.sh --pg-only
 
 # Volumes only
