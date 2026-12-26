@@ -32,21 +32,22 @@ VOID_DANGEROUS_TAG_PATTERN = re.compile(r"<embed\b[^>]*>", re.IGNORECASE)
 def _strip_closed_code_blocks(html_text: str) -> str:
     """Remove only matched <pre>/<code> pairs so unclosed tags preserve later prose."""
     stack: list[tuple[str, int]] = []
+    open_counts = {"pre": 0, "code": 0}
     spans: list[tuple[int, int]] = []
 
     for match in _CODE_TAG_PATTERN.finditer(html_text):
-        is_closing = bool(match.group(1))
         tag = match.group(2).lower()
-        if not is_closing:
-            if match.group(0).rstrip().endswith("/>"):
-                continue
+        if not match.group(1):
             stack.append((tag, match.start()))
+            open_counts[tag] += 1
+            continue
+        if not open_counts[tag]:
             continue
 
-        for idx in range(len(stack) - 1, -1, -1):
-            if stack[idx][0] == tag:
-                start = stack[idx][1]
-                del stack[idx:]
+        while True:
+            opened, start = stack.pop()
+            open_counts[opened] -= 1
+            if opened == tag:
                 spans.append((start, match.end()))
                 break
 
