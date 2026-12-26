@@ -43,8 +43,11 @@ func TestDataHubComponents_OmitsWhatItsBinaryDoesNotBuild(t *testing.T) {
 		"AltDBRepository", "KratosClient", "EventPublisher",
 		"ArticleCatalogGateway", "FeedCatalogGateway", "TagCatalogGateway",
 		"RecapArticlesUsecase", "FeedsInWindowUsecase",
-		"FetchRecentArticlesUsecase", "CreateSummaryVersionUsecase",
+		"FetchRecentArticlesUsecase",
 		"CreateTagSetVersionUsecase", "SovereignClient",
+		// The only sender of summary events. Without it every summary is
+		// saved and none of them reaches Knowledge Home.
+		"SummaryEventRelay",
 		"FetchTagCloudUsecase", "FetchArticlesByTagUsecase",
 		// Asserted positively rather than left
 		// implicit: these two are what alt-backend gave up its pool for, so a

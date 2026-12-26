@@ -84,42 +84,37 @@ func TestSaveArticleSummary_ForwardsArticleTitle(t *testing.T) {
 	}
 }
 
-// The summary_versions row and its SummaryVersionCreated event are one write
-// as far as the caller is concerned. When the append fails after the row
-// lands, the version exists in a state no projection can ever reach and no
-// repair path visits, so answering Success=true makes the loss permanent —
-// pre-processor reads only Success and never sends the summary again.
-// Unavailable rather than Internal because the caller's correct response is to
-// re-send, which supersession makes safe, exactly as on the ArticleCreated
-// path.
-func TestSaveArticleSummary_SummaryVersionEventFailureFailsRPC(t *testing.T) {
+// Once the summary is durable, a sovereign outage is not the caller's problem.
+// The only remedy a caller has is to send the summary again, and for
+// pre-processor that means running the model again and, after three attempts,
+// giving the article up for good.
+func TestSaveArticleSummary_AcknowledgesTheSaveDuringASovereignOutage(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	mockSave := mocks.NewMockSaveArticleSummaryPort(ctrl)
 	mockVersion := mocks.NewMockCreateSummaryVersionPort(ctrl)
-	stub := &stubKnowledgeEventPort{err: errors.New("sovereign unavailable")}
+	sovereignDown := &stubKnowledgeEventPort{err: errors.New("sovereign unavailable")}
 
 	h := NewHandler(nil, nil, nil, nil, nil, &fakeSystemUser{}, &fakeRecentArticles{}, nil,
 		WithArticleIngestionPorts(nil, nil, mockSave, nil, nil, nil),
+		WithKnowledgeEventPort(sovereignDown),
 		WithKnowledgeVersionUsecases(
-			create_summary_version_usecase.NewCreateSummaryVersionUsecase(mockVersion, stub, &fakeSummaryVersionPort{}),
+			create_summary_version_usecase.NewCreateSummaryVersionUsecase(mockVersion, sovereignDown, &fakeSummaryVersionPort{}),
 			nil,
 		))
 
 	mockSave.EXPECT().SaveArticleSummary(gomock.Any(), gomock.Any()).Return(nil)
-	mockVersion.EXPECT().CreateSummaryVersion(gomock.Any(), gomock.Any()).Return(nil)
+	mockVersion.EXPECT().CreateSummaryVersion(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
 
-	req := connect.NewRequest(&datahubv1.SaveArticleSummaryRequest{
+	resp, err := h.SaveArticleSummary(context.Background(), connect.NewRequest(&datahubv1.SaveArticleSummaryRequest{
 		ArticleId: "11111111-1111-1111-1111-111111111111",
 		UserId:    testTenantID,
 		Summary:   "This is a summary",
-	})
-
-	resp, err := h.SaveArticleSummary(context.Background(), req)
-	if err == nil {
-		t.Fatalf("expected SaveArticleSummary to fail when the SummaryVersionCreated append fails, got success=%v", resp.Msg.GetSuccess())
+	}))
+	if err != nil {
+		t.Fatalf("the summary is saved, so the RPC must not ask for it again: %v", err)
 	}
-	if connect.CodeOf(err) != connect.CodeUnavailable {
-		t.Errorf("expected CodeUnavailable so the caller retries, got %v", connect.CodeOf(err))
+	if !resp.Msg.GetSuccess() {
+		t.Error("expected success")
 	}
 }
 
