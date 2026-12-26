@@ -225,3 +225,217 @@ func TestExtractArticleText_ReadabilityFallback(t *testing.T) {
 		t.Errorf("Result too short: %d chars. Expected > 100.", len(result))
 	}
 }
+
+func TestExtractArticleText_Figcaption(t *testing.T) {
+	t.Run("photo article with most text in figcaptions stays above 100 runes", func(t *testing.T) {
+		input := `<html><body><article>
+			<p>A brief note on the exhibit.</p>
+			<figure><img src="a.jpg" alt="a"><figcaption>Stone arch bridge standing over a calm river at dawn with mist lifting from the water.</figcaption></figure>
+			<figure><img src="b.jpg" alt="b"><figcaption>Narrow wooden walkway following the cliff edge above pine trees in late autumn.</figcaption></figure>
+		</article></body></html>`
+
+		result := string(ExtractArticleText(input))
+		if !strings.Contains(result, "Stone arch bridge") {
+			t.Errorf("Expected first figcaption text, got: %q", result)
+		}
+		if !strings.Contains(result, "Narrow wooden walkway") {
+			t.Errorf("Expected second figcaption text, got: %q", result)
+		}
+		if len([]rune(result)) < 100 {
+			t.Errorf("Expected extracted text >= 100 runes, got %d: %q", len([]rune(result)), result)
+		}
+	})
+
+	t.Run("figcaption with nested paragraphs does not duplicate or join words", func(t *testing.T) {
+		input := `<html><body><figure><img src="c.jpg"><figcaption><p>Harbor cranes at sunset.</p><p>Photographed from the west pier.</p></figcaption></figure></body></html>`
+
+		result := string(ExtractArticleText(input))
+		if strings.Count(result, "Harbor cranes at sunset.") != 1 {
+			t.Errorf("Expected first caption paragraph once, got: %q", result)
+		}
+		if strings.Count(result, "Photographed from the west pier.") != 1 {
+			t.Errorf("Expected second caption paragraph once, got: %q", result)
+		}
+		if strings.Contains(result, "sunset.Photographed") {
+			t.Errorf("Expected separation between nested caption paragraphs, got: %q", result)
+		}
+	})
+
+	t.Run("figcaption with direct text and paragraph keeps both once in order", func(t *testing.T) {
+		input := `<html><body><figure><figcaption>Lead caption.<p>Detail line.</p></figcaption></figure></body></html>`
+
+		result := string(ExtractArticleText(input))
+		lead := strings.Index(result, "Lead caption.")
+		detail := strings.Index(result, "Detail line.")
+		if lead < 0 || detail < 0 || lead >= detail {
+			t.Errorf("Expected both caption parts in order, got: %q", result)
+		}
+		if strings.Count(result, "Detail line.") != 1 {
+			t.Errorf("Expected detail line once, got: %q", result)
+		}
+	})
+
+	t.Run("long photo article with figcaptions passes through readability", func(t *testing.T) {
+		cap1 := "Stone arch bridge standing over a calm river at dawn with mist lifting from the quiet valley water below."
+		cap2 := "Narrow wooden walkway following the rocky cliff edge above dark green pine trees in crisp late autumn light."
+		cap3 := "Small fishing boats tied along the weathered timber dock before sunrise while lanterns reflect on the harbor."
+		input := `<html><head><title>Photo Essay</title></head><body><article>` +
+			`<p>A short gallery introduction.</p>` +
+			`<figure><img src="a.jpg" alt="a"><figcaption>` + cap1 + `</figcaption></figure>` +
+			`<figure><img src="b.jpg" alt="b"><figcaption>` + cap2 + `</figcaption></figure>` +
+			`<figure><img src="c.jpg" alt="c"><figcaption>` + cap3 + `</figcaption></figure>` +
+			`</article></body></html>`
+
+		result := string(ExtractArticleText(input))
+		for _, want := range []string{"A short gallery introduction.", cap1, cap2, cap3} {
+			if strings.Count(result, want) != 1 {
+				t.Errorf("Expected %q once, got: %q", want, result)
+			}
+		}
+	})
+}
+
+func TestExtractArticleText_Table(t *testing.T) {
+	t.Run("data table preserves caption, rows, and cell separation", func(t *testing.T) {
+		input := `<html><body><p>Summary below.</p><table>
+			<caption>Quarterly counts</caption>
+			<thead><tr><th>Quarter</th><th>Items</th></tr></thead>
+			<tbody><tr><td>Q1</td><td>12</td></tr><tr><td>Q2</td><td>18</td></tr></tbody>
+		</table><p>End note.</p></body></html>`
+
+		result := string(ExtractArticleText(input))
+		wantParts := []string{
+			"Summary below.",
+			"Quarterly counts",
+			"Quarter | Items",
+			"Q1 | 12",
+			"Q2 | 18",
+			"End note.",
+		}
+		last := -1
+		for _, part := range wantParts {
+			idx := strings.Index(result, part)
+			if idx < 0 {
+				t.Fatalf("Missing %q in extracted output: %q", part, result)
+			}
+			if idx <= last {
+				t.Fatalf("Out of document order at %q in extracted output: %q", part, result)
+			}
+			last = idx
+		}
+	})
+
+	t.Run("layout table with paragraphs inside cells emits text once", func(t *testing.T) {
+		input := `<html><body><table><tr>
+			<td></td>
+			<td><p>First cell line.</p><p>Second cell line.</p></td>
+			<td>Side note.</td>
+		</tr></table></body></html>`
+
+		result := string(ExtractArticleText(input))
+		for _, want := range []string{"First cell line.", "Second cell line.", "Side note."} {
+			if strings.Count(result, want) != 1 {
+				t.Errorf("Expected %q exactly once, got: %q", want, result)
+			}
+		}
+		if strings.Contains(result, "line.Second") {
+			t.Errorf("Expected whitespace between cell paragraphs, got: %q", result)
+		}
+		if strings.HasPrefix(result, "|") {
+			t.Errorf("Expected empty leading cell omitted, got: %q", result)
+		}
+	})
+
+	t.Run("nested table does not duplicate text and keeps document order", func(t *testing.T) {
+		input := `<html><body><table>
+			<tr><td>Outer before</td></tr>
+			<tr><td><table><tr><th>Key</th><th>Val</th></tr><tr><td>Alpha</td><td>1</td></tr></table></td></tr>
+			<tr><td>Outer after</td></tr>
+		</table></body></html>`
+
+		result := string(ExtractArticleText(input))
+		for _, want := range []string{"Outer before", "Key | Val", "Alpha | 1", "Outer after"} {
+			if strings.Count(result, want) != 1 {
+				t.Fatalf("Expected %q exactly once, got: %q", want, result)
+			}
+		}
+		before := strings.Index(result, "Outer before")
+		inner := strings.Index(result, "Alpha | 1")
+		after := strings.Index(result, "Outer after")
+		if before >= inner || inner >= after {
+			t.Fatalf("Expected document order across nested table, got: %q", result)
+		}
+	})
+
+	t.Run("table inside readability-sized article stays intact", func(t *testing.T) {
+		intro := strings.Repeat("This article summarizes the measured results from the trial run. ", 4)
+		input := `<html><head><title>Trial Report</title></head><body><article>` +
+			`<p>` + intro + `</p>` +
+			`<table><caption>Trial summary</caption><thead><tr><th>Metric</th><th>Value</th></tr></thead>` +
+			`<tbody><tr><td>Latency</td><td>12ms</td></tr><tr><td>Errors</td><td>0</td></tr></tbody></table>` +
+			`<p>Conclusion follows the table.</p></article></body></html>`
+
+		result := string(ExtractArticleText(input))
+		for _, want := range []string{"Trial summary", "Metric | Value", "Latency | 12ms", "Errors | 0", "Conclusion follows the table."} {
+			if strings.Count(result, want) != 1 {
+				t.Fatalf("Expected %q once, got: %q", want, result)
+			}
+		}
+	})
+}
+
+func TestExtractArticleText_PreCodeAppearsOnce(t *testing.T) {
+	input := `<html><body><p>Example code follows.</p><pre><code>func add(a, b int) int {
+	return a + b
+}</code></pre><p>Done.</p></body></html>`
+
+	result := string(ExtractArticleText(input))
+	snippet := "func add(a, b int) int"
+	if count := strings.Count(result, snippet); count != 1 {
+		t.Fatalf("Expected code block once, got %d times in: %q", count, result)
+	}
+}
+
+func TestExtractArticleText_PreservesDocumentOrderAndDropsChrome(t *testing.T) {
+	input := `<html><body>
+		<nav>Menu links</nav>
+		<div class="social-share">Share now</div>
+		<h2>Part One</h2>
+		<p>Opening paragraph.</p>
+		<figure><figcaption>Diagram note.</figcaption></figure>
+		<pre><code>x := 1</code></pre>
+		<table><tr><td>Col A</td><td>Col B</td></tr></table>
+		<h2>Part Two</h2>
+		<ul><li><p>Item text.</p></li></ul>
+		<p>Closing paragraph.</p>
+		<footer>Footer links</footer>
+	</body></html>`
+
+	result := string(ExtractArticleText(input))
+	for _, dropped := range []string{"Menu links", "Share now", "Footer links"} {
+		if strings.Contains(result, dropped) {
+			t.Errorf("Expected %q dropped, got: %q", dropped, result)
+		}
+	}
+	ordered := []string{
+		"Part One",
+		"Opening paragraph.",
+		"Diagram note.",
+		"x := 1",
+		"Col A | Col B",
+		"Part Two",
+		"Item text.",
+		"Closing paragraph.",
+	}
+	last := -1
+	for _, want := range ordered {
+		if strings.Count(result, want) != 1 {
+			t.Fatalf("Expected %q once, got: %q", want, result)
+		}
+		idx := strings.Index(result, want)
+		if idx <= last {
+			t.Fatalf("Expected %q in document order, got: %q", want, result)
+		}
+		last = idx
+	}
+}
