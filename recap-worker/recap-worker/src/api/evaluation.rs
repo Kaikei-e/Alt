@@ -23,20 +23,20 @@ use crate::pipeline::genre_refine::{
     TagProfile,
 };
 use crate::scheduler::JobContext;
-use crate::store::models::{GenreEvaluationMetric, GenreEvaluationRun};
+pub use crate::store::models::{GenreEvaluationMetric, GenreEvaluationRun};
 use uuid::Uuid;
 
 #[derive(Deserialize, Debug)]
-pub(crate) struct EvaluateRequest {
+pub struct EvaluateRequest {
     /// Path to golden dataset JSON file (optional, defaults to /app/data/golden_classification.json)
     #[serde(default)]
     data_path: Option<String>,
 }
 
 #[derive(Serialize, Debug)]
-pub(crate) struct EvaluateResponse {
-    run_id: uuid::Uuid,
-    created_at: chrono::DateTime<chrono::Utc>,
+pub struct EvaluateResponse {
+    pub run_id: uuid::Uuid,
+    pub created_at: chrono::DateTime<chrono::Utc>,
 }
 
 #[derive(Serialize, Debug)]
@@ -1154,13 +1154,25 @@ pub(crate) async fn evaluate_genres(
 }
 
 #[derive(Serialize, Debug)]
-pub(crate) struct EvaluationResultResponse {
+pub struct EvaluationResultResponse {
     run: GenreEvaluationRun,
     metrics: Vec<GenreEvaluationMetric>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     metrics_by_lang: Vec<LanguageSpecificMetrics>,
     #[serde(skip_serializing_if = "Option::is_none")]
     quality_report: Option<DatasetQualityReport>,
+}
+
+impl EvaluationResultResponse {
+    #[must_use]
+    pub fn stored(run: GenreEvaluationRun, metrics: Vec<GenreEvaluationMetric>) -> Self {
+        Self {
+            run,
+            metrics,
+            metrics_by_lang: Vec::new(), // DBから取得する場合は言語別メトリクスは保存されていない
+            quality_report: None,
+        }
+    }
 }
 
 /// GET /v1/evaluation/genres/{run_id}
@@ -1171,12 +1183,7 @@ pub(crate) async fn get_evaluation_result(
 ) -> impl IntoResponse {
     match state.dao().get_genre_evaluation(run_id).await {
         Ok(Some((run, metrics))) => {
-            let response = EvaluationResultResponse {
-                run,
-                metrics,
-                metrics_by_lang: Vec::new(), // DBから取得する場合は言語別メトリクスは保存されていない
-                quality_report: None,
-            };
+            let response = EvaluationResultResponse::stored(run, metrics);
             (StatusCode::OK, Json(response)).into_response()
         }
         Ok(None) => (
@@ -1212,12 +1219,7 @@ pub(crate) async fn get_latest_evaluation_result(
 ) -> impl IntoResponse {
     match state.dao().get_latest_genre_evaluation().await {
         Ok(Some((run, metrics))) => {
-            let response = EvaluationResultResponse {
-                run,
-                metrics,
-                metrics_by_lang: Vec::new(), // DBから取得する場合は言語別メトリクスは保存されていない
-                quality_report: None,
-            };
+            let response = EvaluationResultResponse::stored(run, metrics);
             (StatusCode::OK, Json(response)).into_response()
         }
         Ok(None) => (

@@ -26,10 +26,14 @@ use recap_worker::api::cards::{
     CardsDao, LatestCardsRun, PreviousCardsJobMeta, RecapCard, RecapCardJobStats,
     get_topic_cards_with_clock,
 };
+use recap_worker::api::evaluation::{
+    EvaluateRequest, EvaluateResponse, EvaluationResultResponse, GenreEvaluationMetric,
+    GenreEvaluationRun,
+};
 use recap_worker::api::fetch::{
-    ClusterEvidence, ClusterWithEvidence, GenreWithSummary, MorningLetter, MorningLetterReadDao,
-    RecapJob, RecapReadDao, get_3days_recap_impl, get_latest_morning_letter_impl,
-    get_morning_letter_by_date_impl,
+    ClusterEvidence, ClusterWithEvidence, GenreWithSummary, IndexableGenresResponse, MorningLetter,
+    MorningLetterReadDao, RecapJob, RecapReadDao, RecapSearchHit, get_3days_recap_impl,
+    get_latest_morning_letter_impl, get_morning_letter_by_date_impl,
 };
 use recap_worker::api::surface_status::SurfaceRun;
 use recap_worker::api::themes::{
@@ -530,6 +534,7 @@ impl RecapReadDao for ThreeDayRecapFixtureDao {
 }
 
 struct MorningLetterFixtureDao {
+    published: bool,
     id: Uuid,
     target_date: NaiveDate,
     edition_timezone: String,
@@ -566,7 +571,7 @@ impl MorningLetterFixtureDao {
 #[async_trait::async_trait]
 impl MorningLetterReadDao for MorningLetterFixtureDao {
     async fn get_latest_morning_letter(&self) -> Result<Option<MorningLetter>, String> {
-        Ok(Some(self.to_model()))
+        Ok(self.published.then(|| self.to_model()))
     }
 
     async fn get_morning_letter_by_id(&self, id: Uuid) -> Result<Option<MorningLetter>, String> {
@@ -663,6 +668,7 @@ fn morning_letter_fixture_for_state(
     let target_date = target_date_override.unwrap_or_else(|| fixture_date(2026, 4, 15));
 
     MorningLetterFixtureDao {
+        published: state_name != Some("no morning letter has been published yet"),
         id: fixture_uuid("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"),
         target_date,
         edition_timezone: "Asia/Tokyo".to_string(),
@@ -753,6 +759,37 @@ fn check_provider_state(state: &StubState, expected: &str, route: &str) {
     }
 }
 
+fn indexable_hit() -> RecapSearchHit {
+    RecapSearchHit {
+        job_id: fixture_uuid("11111111-2222-3333-4444-555555555555"),
+        executed_at: fixture_utc("2026-09-22T06:00:00Z"),
+        window_days: 3,
+        genre: "technology".to_string(),
+        summary_ja: Some(
+            json!({"title": "Technology", "bullets": ["A runtime was released."], "language": "en"})
+                .to_string(),
+        ),
+        top_terms: vec!["runtime".to_string()],
+        tags: vec!["technology".to_string()],
+    }
+}
+
+fn stored_evaluation(state: &StubState, route: &str) -> Json<EvaluationResultResponse> {
+    check_provider_state(state, "a completed genre evaluation exists", route);
+    let run = GenreEvaluationRun::new("golden.json", 88, 0.85, 0.8, 0.82, 72, 9, 7)
+        .with_extended_metrics(0.88, 0.83, 0.855, 0.84, 0.86, 9, 1);
+    let metrics = vec![GenreEvaluationMetric::new(
+        "technology",
+        50,
+        5,
+        3,
+        0.91,
+        0.94,
+        0.92,
+    )];
+    Json(EvaluationResultResponse::stored(run, metrics))
+}
+
 /// Build a stub Router that matches the endpoints asserted by
 /// recap-worker's consumer pacts. Each handler returns a canned response
 /// that satisfies the pact's expected body shape.
@@ -786,47 +823,60 @@ fn stub_router_with_state(state: StubState) -> Router {
         // search-indexer-recap-worker.json
         .route(
             "/v1/recaps/genres/indexable",
-            get(|| async {
-                Json(json!({
-                    "genres": [
-                        {"genre": "technology", "last_indexed_at": "2026-04-10T00:00:00Z"}
-                    ]
-                }))
+            get({
+                let state = state.clone();
+                move || {
+                    let state = state.clone();
+                    async move {
+                        check_provider_state(
+                            &state,
+                            "indexable recap genres exist",
+                            "/v1/recaps/genres/indexable",
+                        );
+                        Json(IndexableGenresResponse::new(vec![indexable_hit()], 100))
+                    }
+                }
             }),
         )
-        // recap-evaluator-recap-worker.json — literal-segment routes first
-        // so /latest is matched as a static path rather than parsed as the
-        // `{run_id}` integer path parameter (an i64 parse of "latest" returns
-        // 400 and trips the pact assertion).
+        // recap-evaluator-recap-worker.json
         .route(
             "/v1/evaluation/genres",
-            post(|| async {
-                Json(json!({
-                    "run_id": 1,
-                    "status": "running",
-                }))
+            post({
+                let state = state.clone();
+                move |Json(_): Json<EvaluateRequest>| {
+                    let state = state.clone();
+                    async move {
+                        check_provider_state(
+                            &state,
+                            "the recap-worker is ready for evaluation",
+                            "/v1/evaluation/genres",
+                        );
+                        Json(EvaluateResponse {
+                            run_id: fixture_uuid("5f0c1f52-6f0b-4c43-9a55-0c2f3f1f7a11"),
+                            created_at: fixture_utc("2026-09-22T06:00:00Z"),
+                        })
+                    }
+                }
             }),
         )
         .route(
             "/v1/evaluation/genres/latest",
-            get(|| async {
-                Json(json!({
-                    "run_id": 42,
-                    "status": "succeeded",
-                    "accuracy": 0.85,
-                    "macro_f1": 0.82,
-                }))
+            get({
+                let state = state.clone();
+                move || {
+                    let state = state.clone();
+                    async move { stored_evaluation(&state, "/v1/evaluation/genres/latest") }
+                }
             }),
         )
         .route(
             "/v1/evaluation/genres/{run_id}",
-            get(|Path(run_id): Path<i64>| async move {
-                Json(json!({
-                    "run_id": run_id,
-                    "status": "succeeded",
-                    "accuracy": 0.85,
-                    "macro_f1": 0.82,
-                }))
+            get({
+                let state = state.clone();
+                move |Path(_): Path<Uuid>| {
+                    let state = state.clone();
+                    async move { stored_evaluation(&state, "/v1/evaluation/genres/{run_id}") }
+                }
             }),
         )
         // rag-orchestrator-recap-worker.json & alt-backend-recap-worker.json

@@ -32,10 +32,7 @@ func TestVerifyRAGOrchestratorDataHubContract(t *testing.T) {
 		), true)
 }
 
-// services.yaml keeps alt-harvester as a runtime rather than a pacticipant, so
-// the production broker holds no pact under that consumer name by design and
-// this selector legitimately resolves to nothing there. The throwaway broker
-// of proto-contract.yaml does receive the pact, and a missing one fails there.
+// alt-harvester is no pacticipant, so only the broker of proto-contract.yaml holds its pact.
 func TestVerifyAltHarvesterDataHubContract(t *testing.T) {
 	verifyConsumer(t, "alt-harvester", dataHubProviderName,
 		filepath.Join(altBackendPactDir, altHarvesterDataHubPactFile),

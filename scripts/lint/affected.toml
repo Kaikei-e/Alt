@@ -86,20 +86,31 @@ name = "compose"
 paths = [
   ".env.example",
   ".github/workflows/compose-audit.yaml",
+  ".github/workflows/proto-contract.yaml",
+  ".github/workflows/reusable-*.yaml",
   "acolyte-orchestrator/acolyte/infra/pki/start.py",
   "alt-backend/app/cmd/*/main.go",
   "alt-backend/app/config/binary_backend.go",
   "alt-butterfly-facade/main.go",
+  "alt-perf/k6/**",
   "altctl/CLAUDE.md",
+  "backup-postgres-docker.sh",
+  "clickhouse/config/backup_disk.xml",
   "clickhouse/entrypoint-wrapper.sh",
   "compose.augur.yaml",
   "db/init/**",
   "deploy/desired-env.lkal",
+  "docker/backup/Dockerfile",
+  "docker/compose/audit/**",
+  "docker/inference-proxy/Dockerfile",
+  "docker/otel-relay/Dockerfile",
+  "docker/postgres/pg_hba.conf",
   "docker/redis/entrypoint.sh",
   "docs/ADR/000978.md",
   "docs/ADR/000979.md",
   "docs/ADR/000980.md",
   "docs/runbooks/README.md",
+  "docs/runbooks/backup-restore.md",
   "docs/runbooks/compose-bind-mount-policy.md",
   "docs/runbooks/health-deep-contract.md",
   "docs/runbooks/kisage-env.md",
@@ -110,10 +121,12 @@ paths = [
   "docs/services/MICROSERVICES.md",
   "docs/services/acolyte-orchestrator.md",
   "for-development/start-dev.sh",
+  "irodori-tts/bench/**",
   "knowledge-sovereign/app/config/config.go",
   "knowledge-sovereign/app/main.go",
   "kratos/entrypoint.sh",
   "kratos/kratos_template.yml",
+  "migrations-atlas/docker/scripts/migrate.sh",
   "migrations-atlas/migrations/**",
   "news-creator/app/news_creator/infra/pki/start.py",
   "pki-agent/CLAUDE.md",
@@ -126,6 +139,7 @@ paths = [
   "recap-subworker/recap_subworker/app/infra/pki/start.py",
   "recap-worker/recap-worker/src/pki/start.rs",
   "scripts/altharness/internal/lang/compose.go",
+  "scripts/backup/**",
   "scripts/cascade-pki-sidecars.sh",
   "scripts/check-compose-variables.sh",
   "scripts/check-env-overrides.py",
@@ -140,14 +154,17 @@ paths = [
   "scripts/compose-pre-start-audit.py",
   "scripts/compose-reachability-audit.py",
   "scripts/compose-restart-policy-audit.py",
+  "scripts/docker-cleanup.sh",
   "scripts/kisage-env.py",
   "scripts/lint/**",
   "scripts/ops-surface-baseline.json",
   "scripts/ops-surface-inventory.yaml",
+  "scripts/pact-check.sh",
   "scripts/retire-alt-pki-agent-leftovers.sh",
   "scripts/seed-llamacpp-models-inner.sh",
   "scripts/seed-llamacpp-models.sh",
   "scripts/seed-reranker-model.sh",
+  "scripts/tests/test-backup-security.py",
   "scripts/tests/test-check-env-overrides.py",
   "scripts/tests/test-clickhouse-entrypoint-wrapper.py",
   "scripts/tests/test-compose-feature-gate.py",
@@ -163,8 +180,11 @@ paths = [
   "scripts/tests/test-compose-sovereign-knobs.py",
   "scripts/tests/test-db-migration-role-parity.py",
   "scripts/tests/test-group1-security.py",
+  "scripts/tests/test-group7-logging-perf-security.py",
   "scripts/tests/test-health-deep-contract.py",
   "scripts/tests/test-kisage-env.py",
+  "scripts/tests/test-ops-script-secret-hygiene.py",
+  "scripts/tests/test-otlp-export-wiring.py",
   "scripts/tests/test-p2-doc-contracts.py",
   "scripts/tests/test-pki-agent-recovery-runbook.py",
   "scripts/tests/test-pki-subject-scoped-provisioners.py",
@@ -174,10 +194,14 @@ paths = [
   "scripts/tests/test-retire-pki-writers.py",
   "scripts/tests/test-seed-llamacpp-models.py",
   "scripts/tests/test-seed-reranker-model.py",
+  "scripts/tests/test-wave3e-security.py",
   "scripts/tests/test_compose_wiring.sh",
+  "tag-generator/Dockerfile.tag-generator",
+  "tag-generator/app/main.py",
   "tag-generator/app/tag_generator/infra/pki/start.py",
   "tests/scripts/test_cascade_pki_sidecars.sh",
   "tests/scripts/test_ci_install_compose.py",
+  "tests/scripts/test_docker_cleanup.sh",
   "tests/scripts/test_kisage_clean_checkout.py",
 ]
 targets = ["compose"]
@@ -218,7 +242,12 @@ targets = ["monitors/utilizer"]
 
 [[rules]]
 name = "mq-hub-app"
-paths = [".github/workflows/mq-hub-go.yaml", "mq-hub/**"]
+paths = [
+  ".github/workflows/mq-hub-go.yaml",
+  "docs/runbooks/stream-dlq-triage.md",
+  "mq-hub/**",
+  "observability/prometheus/rules/stream-dlq-alerts.yml",
+]
 targets = ["mq-hub/app"]
 
 [[rules]]
@@ -286,7 +315,11 @@ targets = ["pre-processor/app"]
 
 [[rules]]
 name = "rag-orchestrator"
-paths = [".github/workflows/rag-orchestrator.yml"]
+paths = [
+  ".github/workflows/rag-orchestrator.yml",
+  "rag-db/**",
+  "rag-migration-atlas/**",
+]
 targets = ["rag-orchestrator"]
 
 [[rules]]
@@ -514,6 +547,8 @@ paths = [
   "alt-backend/app/dataplane/driver/contract/**",
   "alt-backend/app/orchestrator/driver/preprocessor_connect/contract/**",
   "alt-backend/app/orchestrator/driver/search_indexer_connect/contract/**",
+  "alt-backend/app/orchestrator/gateway/rag_gateway/contract/**",
+  "alt-backend/app/orchestrator/gateway/recap_gateway/contract/**",
   "alt-backend/app/shared/driver/sovereign_client/contract/**",
   "alt-backend/app/shared/gateway/datahub_gateway/contract/**",
   "alt-butterfly-facade/internal/handler/contract/**",
@@ -529,11 +564,15 @@ paths = [
   "pre-processor/app/driver/contract/**",
   "proto/**",
   "rag-orchestrator/internal/adapter/contract/**",
+  "recap-evaluator/src/recap_evaluator/evaluator/genre_evaluator.py",
+  "recap-evaluator/src/recap_evaluator/gateway/recap_worker_gateway.py",
   "recap-evaluator/tests/contract/**",
   "recap-subworker/tests/contract/**",
+  "recap-worker/recap-worker/src/api/**",
   "recap-worker/recap-worker/src/clients/**/contract.rs",
   "recap-worker/recap-worker/src/clients/*contract*",
   "recap-worker/recap-worker/tests/datahub_provider_name.rs",
+  "recap-worker/recap-worker/tests/provider_verification.rs",
   "scripts/altharness/internal/lang/proto.go",
   "scripts/ci/**",
   "scripts/lint/pact.sh",
@@ -543,6 +582,7 @@ paths = [
   "scripts/tests/test-pact-artifacts.py",
   "scripts/tests/test-pact-check-ffi.sh",
   "scripts/tests/test-pact-check-filter.sh",
+  "scripts/tests/test-pact-ci-legs.py",
   "scripts/tests/test-pact-datahub-provider.py",
   "scripts/tests/test-publish-pact-bridge.py",
   "search-indexer/app/driver/contract/**",
@@ -648,6 +688,8 @@ paths = [".github/workflows/reusable-test-go.yaml"]
 targets = [
   "alt-backend/app",
   "alt-butterfly-facade",
+  "alt-perf",
+  "alt-perf/k6/mock-rss-server",
   "altctl",
   "auth-hub",
   "knowledge-sovereign/app",

@@ -72,8 +72,7 @@ PostgreSQL のテストは `integration` タグの下にあり、このゲート
 
 ```bash
 cd alt-backend/app && go test -tags integration -run TestSaveArticleForUserPG ./shared/driver/alt_db/       # Docker が要る
-cd rag-orchestrator && RAG_TEST_DATABASE_URL=<migration 済みの空の rag-db> \
-  go test -race -tags integration -run TestUpsertIndexPG ./internal/adapter/rag_http/
+cd rag-orchestrator && scripts/with-rag-db.sh go test -race -count=1 -timeout 3m -tags integration ./internal/adapter/rag_http/   # Docker が要る
 ```
 
 次の中継は「呼び出しをそのまま渡す」と仮定しただけで、照合していない。変えたら読んで確かめる:

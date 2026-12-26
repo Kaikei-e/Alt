@@ -117,6 +117,7 @@ func repoSteps(repo, base string) ([]Step, error) {
 			return ForbiddenTriggers(ctx, repo)
 		}},
 		inProc("workflow-safety-check", "workflow:"+repo, true, workflow.Run, "--repo-root", repo),
+		inProc("every-test-has-a-job", "test-jobs:"+repo, true, workflow.RunTestJobs, "--repo-root", repo),
 		{Name: "lint-run-tests", Parallel: true, Cache: true, Args: []string{"bash", "scripts/tests/test-lint-run.sh"}},
 		inProc("suppression-governance", "suppressions:"+repo+":"+base, true, suppress.RunCheck, "--repo-root", repo, "--base", base),
 		inProc("suppression-ratchet", "ratchet:"+repo, true, ratchet.Run, "--repo-root", repo),
@@ -144,6 +145,17 @@ func repoSteps(repo, base string) ([]Step, error) {
 		inProc("comment-check", "comment-check:"+repo+":"+base, true, commentcheck.Run, "--repo-root", repo, "--base", base),
 		inProc("worktree-hygiene", "hygiene:"+repo, true, hygiene.Run, "--repo-root", repo),
 	)
+	for _, script := range []string{
+		".claude/skills/clean-architecture/scripts/check_layers_test.sh",
+		"clickhouse/tests/http_logs_mv_shape_test.sh",
+		"docker/redis/test_entrypoint.sh",
+		"knowledge-embedder/tests/test_entrypoint.sh",
+		"scripts/tests/test-migrate-credential-masking.sh",
+		"tests/scripts/test_deploy_local.sh",
+		"tests/scripts/test_smoke.sh",
+	} {
+		steps = append(steps, Step{Name: script, Parallel: true, Cache: true, Args: []string{"bash", script}})
+	}
 	return steps, nil
 }
 

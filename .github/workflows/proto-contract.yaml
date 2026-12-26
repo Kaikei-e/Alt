@@ -12,8 +12,8 @@
 #   - "Proto & Contract Validation / Contract Conformance Tests (FE)"
 #
 # `Pact Publish & Provider Verification` is an aggregator that waits on
-# `pact-verify-go` and `pact-verify-python` (matrix). Those two jobs carry the
-# actual publish + verify work; the aggregator keeps the historical required-
+# `pact-verify-go`, `pact-verify-python` (matrix) and `pact-verify-rust`. Those
+# jobs carry the actual publish + verify work; the aggregator keeps the historical required-
 # check name stable so branch-protection does not need to be re-wired on every
 # split.
 #
@@ -43,6 +43,8 @@ on:
       # deploy gate to resolve alt-data-hub as unknown.
       - 'alt-backend/app/shared/gateway/datahub_gateway/contract/**'
       - 'alt-backend/app/shared/driver/sovereign_client/contract/**'
+      - 'alt-backend/app/orchestrator/gateway/rag_gateway/contract/**'
+      - 'alt-backend/app/orchestrator/gateway/recap_gateway/contract/**'
       - 'pre-processor/app/driver/contract/**'
       - 'rag-orchestrator/internal/adapter/contract/**'
       - 'search-indexer/app/driver/contract/**'
@@ -52,11 +54,15 @@ on:
       - 'recap-subworker/tests/contract/**'
       - 'tag-generator/app/tests/contract/**'
       - 'recap-evaluator/tests/contract/**'
+      - 'recap-evaluator/src/recap_evaluator/evaluator/genre_evaluator.py'
+      - 'recap-evaluator/src/recap_evaluator/gateway/recap_worker_gateway.py'
       - 'recap-worker/recap-worker/src/clients/*contract*'
       # The glob above matches only files directly under clients/; the datahub
       # contract lives a directory deeper.
       - 'recap-worker/recap-worker/src/clients/**/contract.rs'
       - 'recap-worker/recap-worker/tests/datahub_provider_name.rs'
+      - 'recap-worker/recap-worker/tests/provider_verification.rs'
+      - 'recap-worker/recap-worker/src/api/**'
       - 'alt-butterfly-facade/internal/handler/contract/**'
       - 'altctl/internal/sovereignclient/contract/**'
       - 'acolyte-orchestrator/tests/contract/**'
@@ -74,6 +80,7 @@ on:
       - 'scripts/tests/test-publish-pact-bridge.py'
       - 'scripts/tests/test-pact-artifacts.py'
       - 'scripts/tests/test-pact-datahub-provider.py'
+      - 'scripts/tests/test-pact-ci-legs.py'
       - 'scripts/lint/pact.sh'
       - 'scripts/altharness/internal/lang/simple.go'
       - 'scripts/ci/**'
@@ -104,6 +111,8 @@ on:
       # deploy gate to resolve alt-data-hub as unknown.
       - 'alt-backend/app/shared/gateway/datahub_gateway/contract/**'
       - 'alt-backend/app/shared/driver/sovereign_client/contract/**'
+      - 'alt-backend/app/orchestrator/gateway/rag_gateway/contract/**'
+      - 'alt-backend/app/orchestrator/gateway/recap_gateway/contract/**'
       - 'pre-processor/app/driver/contract/**'
       - 'rag-orchestrator/internal/adapter/contract/**'
       - 'search-indexer/app/driver/contract/**'
@@ -113,11 +122,15 @@ on:
       - 'recap-subworker/tests/contract/**'
       - 'tag-generator/app/tests/contract/**'
       - 'recap-evaluator/tests/contract/**'
+      - 'recap-evaluator/src/recap_evaluator/evaluator/genre_evaluator.py'
+      - 'recap-evaluator/src/recap_evaluator/gateway/recap_worker_gateway.py'
       - 'recap-worker/recap-worker/src/clients/*contract*'
       # The glob above matches only files directly under clients/; the datahub
       # contract lives a directory deeper.
       - 'recap-worker/recap-worker/src/clients/**/contract.rs'
       - 'recap-worker/recap-worker/tests/datahub_provider_name.rs'
+      - 'recap-worker/recap-worker/tests/provider_verification.rs'
+      - 'recap-worker/recap-worker/src/api/**'
       - 'alt-butterfly-facade/internal/handler/contract/**'
       - 'altctl/internal/sovereignclient/contract/**'
       - 'acolyte-orchestrator/tests/contract/**'
@@ -135,6 +148,7 @@ on:
       - 'scripts/tests/test-publish-pact-bridge.py'
       - 'scripts/tests/test-pact-artifacts.py'
       - 'scripts/tests/test-pact-datahub-provider.py'
+      - 'scripts/tests/test-pact-ci-legs.py'
       - 'scripts/lint/pact.sh'
       - 'scripts/altharness/internal/lang/simple.go'
       - 'scripts/ci/**'
@@ -271,7 +285,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Leg 1: alt-backend (4 consumer contract packages writing to alt-backend/pacts).
+          # Leg 1: alt-backend (6 consumer contract packages; recap_gateway writes to pacts/).
           - leg: alt-backend
             sparse-checkout: |
               alt-backend
@@ -341,6 +355,8 @@ jobs:
           ./orchestrator/driver/search_indexer_connect/contract/
           ./shared/gateway/datahub_gateway/contract/
           ./shared/driver/sovereign_client/contract/
+          ./orchestrator/gateway/rag_gateway/contract/
+          ./orchestrator/gateway/recap_gateway/contract/
           -v
 
       - name: Upload alt-backend pact files
@@ -351,17 +367,26 @@ jobs:
           path: alt-backend/pacts/*.json
           if-no-files-found: error
 
+      - name: Upload alt-backend's recap-worker pact file
+        if: matrix.leg == 'alt-backend'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: pacts-alt-backend-root
+          path: pacts/*.json
+          if-no-files-found: error
+
       - name: Run Go consumer contract tests (6 modules)
         if: matrix.leg == 'consumers'
         env:
           CGO_ENABLED: "1"
         run: |
           set -euo pipefail
-          (cd pre-processor/app && go test -tags=contract -count=1 ./driver/contract/ -v)
-          (cd rag-orchestrator && go test -tags=contract -count=1 ./internal/adapter/contract/ -v)
-          (cd search-indexer/app && go test -tags=contract -count=1 ./driver/contract/ -v)
+          # TestVerify* need the pacts of the other consumers; pact-verify-go runs them.
+          (cd pre-processor/app && go test -tags=contract -count=1 -skip '^TestVerify' ./driver/contract/ -v)
+          (cd rag-orchestrator && go test -tags=contract -count=1 -skip '^TestVerify' ./internal/adapter/contract/ -v)
+          (cd search-indexer/app && go test -tags=contract -count=1 -skip '^TestVerify' ./driver/contract/ -v)
           # mq-hub no longer emits consumer pacts (wire-format check only).
-          (cd mq-hub/app && go test -tags=contract -count=1 ./driver/contract/ -v)
+          (cd mq-hub/app && go test -tags=contract -count=1 -skip '^TestVerify' ./driver/contract/ -v)
           (cd alt-butterfly-facade && go test -tags=contract -count=1 ./internal/handler/contract/ -v)
           # altctl's operator surface against knowledge-sovereign.
           (cd altctl && go test -tags=contract -count=1 ./internal/sovereignclient/contract/ -v)
@@ -395,6 +420,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     needs: [pact-cdc-go, pact-cdc-rust, pact-cdc-python-consumer]
+    env:
+      # The broker starts empty, so every pact is pending and a mismatch would only be a warning.
+      PACT_DISABLE_PENDING: "true"
+      PACT_BROKER_IS_THROWAWAY: "true"
     services:
       pact-db:
         image: postgres:16-alpine@sha256:aa6cb33cf4c19c765cefcf48d96176258800870a9a1e930ad126200f9d825139
@@ -546,6 +575,8 @@ jobs:
             knowledge-sovereign/app/go.sum
             search-indexer/app/go.sum
             mq-hub/app/go.sum
+            pre-processor/app/go.sum
+            rag-orchestrator/go.sum
 
       - name: Restore pact FFI library cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
@@ -611,13 +642,39 @@ jobs:
           PACT_BROKER_PASSWORD: pact
           PACT_PROVIDER_VERSION: ${{ github.sha }}
           PACT_PROVIDER_BRANCH: ${{ github.head_ref || github.ref_name }}
-        run: go test -tags=contract -count=1 -run TestVerifySearchIndexerMqHubMessagePact ./driver/contract/ -v
+        run: go test -tags=contract -count=1 -run '^TestVerify' ./driver/contract/ -v
+
+      - name: Run pre-processor provider verification
+        working-directory: pre-processor/app
+        env:
+          CGO_ENABLED: "1"
+          PACT_BROKER_BASE_URL: http://localhost:9292
+          PACT_BROKER_USERNAME: pact
+          PACT_BROKER_PASSWORD: pact
+          PACT_PROVIDER_VERSION: ${{ github.sha }}
+          PACT_PROVIDER_BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: go test -tags=contract -count=1 -run '^TestVerify' ./driver/contract/ -v
+
+      - name: Run rag-orchestrator provider verification
+        working-directory: rag-orchestrator
+        env:
+          CGO_ENABLED: "1"
+          PACT_BROKER_BASE_URL: http://localhost:9292
+          PACT_BROKER_USERNAME: pact
+          PACT_BROKER_PASSWORD: pact
+          PACT_PROVIDER_VERSION: ${{ github.sha }}
+          PACT_PROVIDER_BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: go test -tags=contract -count=1 -run '^TestVerify' ./internal/adapter/contract/ -v
 
   pact-verify-python:
     name: Pact Provider Verify (Python)
     runs-on: ubuntu-latest
     timeout-minutes: 25
     needs: [pact-cdc-go, pact-cdc-rust, pact-cdc-python-consumer]
+    env:
+      # The broker starts empty, so every pact is pending and a mismatch would only be a warning.
+      PACT_DISABLE_PENDING: "true"
+      PACT_BROKER_IS_THROWAWAY: "true"
     strategy:
       fail-fast: false
       matrix:
@@ -781,24 +838,71 @@ jobs:
 
   pact-publish-and-verify:
     # Aggregator that preserves the existing required-status-check name.
-    # Actual work happens in pact-verify-go and pact-verify-python (matrix);
+    # Actual work happens in pact-verify-go, pact-verify-python (matrix) and pact-verify-rust;
     # if: always() ensures upstream failures fail this check instead of skipping it.
     name: Pact Publish & Provider Verification
     runs-on: ubuntu-slim
     timeout-minutes: 5
-    needs: [pact-verify-go, pact-verify-python]
+    needs: [pact-verify-go, pact-verify-python, pact-verify-rust]
     if: always()
     steps:
       - name: All provider verifications passed
         env:
           GO_RESULT: ${{ needs.pact-verify-go.result }}
           PYTHON_RESULT: ${{ needs.pact-verify-python.result }}
+          RUST_RESULT: ${{ needs.pact-verify-rust.result }}
         run: |
-          if [[ "${GO_RESULT}" != "success" ]] || [[ "${PYTHON_RESULT}" != "success" ]]; then
-            echo "::error::Provider verification failed (pact-verify-go=${GO_RESULT}, pact-verify-python=${PYTHON_RESULT})"
+          if [[ "${GO_RESULT}" != "success" ]] || [[ "${PYTHON_RESULT}" != "success" ]] || [[ "${RUST_RESULT}" != "success" ]]; then
+            echo "::error::Provider verification failed (pact-verify-go=${GO_RESULT}, pact-verify-python=${PYTHON_RESULT}, pact-verify-rust=${RUST_RESULT})"
             exit 1
           fi
-          echo "Go + Python provider verifications succeeded."
+          echo "Go + Python + Rust provider verifications succeeded."
+
+  pact-verify-rust:
+    name: Pact Provider Verify (Rust)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    needs: [pact-cdc-go, pact-cdc-python-consumer]
+    steps:
+      # pacts/ is left out, so a pact that no consumer job uploaded fails the verification.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            recap-worker
+            compose
+            scripts
+            recap-migration-atlas
+          sparse-checkout-cone-mode: true
+
+      # Keep toolchain in lockstep with recap-worker/rust-toolchain.toml.
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4  # 2026-07-16
+        with:
+          toolchain: "1.100.1"
+
+      - name: Restore Rust build of the consumer job
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
+        with:
+          workspaces: recap-worker/recap-worker
+          shared-key: recap-worker-contract
+          save-if: false
+
+      - name: Download the pact files of the root pacts directory
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          path: pacts
+          pattern: pacts-*
+          merge-multiple: true
+
+      - name: Download the rag-orchestrator pact files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: pacts-rag-orchestrator
+          path: rag-orchestrator/pacts
+
+      - name: Run recap-worker provider verification
+        working-directory: recap-worker/recap-worker
+        run: cargo test --test provider_verification -- --ignored
 
   pact-cdc-rust:
     name: Pact CDC Consumer Tests (Rust)
@@ -824,7 +928,7 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
         with:
           workspaces: recap-worker/recap-worker
-          key: contract
+          shared-key: recap-worker-contract
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Run Pact consumer tests
@@ -849,6 +953,7 @@ jobs:
           sparse-checkout: |
             recap-evaluator
             acolyte-orchestrator
+            tag-generator
           sparse-checkout-cone-mode: true
 
       - name: Install uv
@@ -874,7 +979,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: ~/.cache/uv
-          key: uv-pact-consumers-${{ runner.os }}-py3.14-${{ hashFiles('recap-evaluator/uv.lock', 'acolyte-orchestrator/uv.lock') }}
+          key: uv-pact-consumers-${{ runner.os }}-py3.14-${{ hashFiles('recap-evaluator/uv.lock', 'acolyte-orchestrator/uv.lock', 'tag-generator/app/uv.lock') }}
           restore-keys: |
             uv-pact-consumers-${{ runner.os }}-py3.14-
 
@@ -882,8 +987,8 @@ jobs:
         run: uv python install 3.14
 
       - name: Install recap-evaluator contract test dependencies
-        # Consumer contract tests only import pytest, httpx, and pact-python;
-        # pruning heavy ML/app deps avoids downloading PyTorch & Transformers
+        # The consumer tests drive the real gateway and evaluator, so its light
+        # runtime packages stay; pruning the rest avoids PyTorch & Transformers
         # while keeping every package hash-pinned to uv.lock.
         # --no-config prevents uv from merging unpinned [tool.uv]
         # constraint-dependencies from pyproject.toml under --require-hashes.
@@ -895,13 +1000,12 @@ jobs:
             --prune torch --prune transformers \
             --prune scikit-learn --prune numpy --prune rouge-score \
             --prune fastapi --prune uvicorn --prune asyncpg \
-            --prune apscheduler --prune jinja2 --prune structlog \
+            --prune apscheduler --prune jinja2 \
             --prune opentelemetry-sdk \
             --prune opentelemetry-exporter-otlp-proto-http \
             --prune opentelemetry-instrumentation-logging \
             --prune opentelemetry-instrumentation-fastapi \
             --prune cryptography --prune jwcrypto --prune prometheus-client \
-            --prune pydantic --prune pydantic-settings \
             --prune ruff --prune pyrefly \
             --output-file "$REQUIREMENTS"
           uv venv --quiet --python 3.14 .venv
@@ -949,6 +1053,35 @@ jobs:
           path: pacts/acolyte-orchestrator-*.json
           if-no-files-found: error
 
+      - name: Install tag-generator contract test dependencies
+        # Same shape as acolyte-orchestrator above, without the text and database packages.
+        working-directory: tag-generator/app
+        env:
+          REQUIREMENTS: ${{ runner.temp }}/tag-generator-contract-reqs.txt
+        run: |
+          uv export --quiet --frozen --no-emit-project \
+            --prune fugashi --prune unidic-lite --prune nltk --prune langdetect \
+            --prune readability-lxml --prune lxml --prune nh3 \
+            --prune psycopg --prune psycopg-pool --prune psycopg2-binary \
+            --prune types-psycopg2 \
+            --prune ruff --prune pyrefly --prune bandit --prune hypothesis \
+            --output-file "$REQUIREMENTS"
+          uv venv --quiet --python 3.14 .venv
+          uv pip sync --no-config --quiet --python .venv/bin/python \
+            --require-hashes "$REQUIREMENTS"
+
+      - name: Run tag-generator consumer tests
+        working-directory: tag-generator/app
+        # The provider tests in this directory need a broker; pact-verify-python runs them.
+        run: .venv/bin/pytest --noconftest tests/contract/ -k consumer -v --no-cov
+
+      - name: Upload pact files (tag-generator)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: pacts-tag-generator
+          path: pacts/tag-generator-*.json
+          if-no-files-found: error
+
       - name: Save uv Python interpreter cache
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.uv-python-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
@@ -965,4 +1098,4 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: ~/.cache/uv
-          key: uv-pact-consumers-${{ runner.os }}-py3.14-${{ hashFiles('recap-evaluator/uv.lock', 'acolyte-orchestrator/uv.lock') }}
+          key: uv-pact-consumers-${{ runner.os }}-py3.14-${{ hashFiles('recap-evaluator/uv.lock', 'acolyte-orchestrator/uv.lock', 'tag-generator/app/uv.lock') }}

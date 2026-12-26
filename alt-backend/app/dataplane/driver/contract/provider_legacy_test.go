@@ -24,10 +24,7 @@ import (
 // elsewhere. Every verification in this package passed that way while the
 // Broker held nothing at all for alt-backend.
 //
-// It is off for the consumers that ADR-001092 moved to alt-data-hub, until
-// their versions that still name alt-backend as the provider are retired, and
-// for alt-harvester against the production Broker; the reason is at that call
-// site.
+// It is off for the consumers that ADR-001092 moved to alt-data-hub: their old pacts may be gone.
 func recapWorkerLegacyStates() models.StateHandlers {
 	return withStates(noopStates(
 		"articles exist in the recap window",

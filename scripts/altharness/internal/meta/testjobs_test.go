@@ -13,8 +13,7 @@ import (
 
 const testJobsStep = "every-test-has-a-job"
 
-// coveredFixture is a repository whose test files are each run by one of the
-// forms the real workflows and lint targets use.
+// coveredFixture holds one test file for each form in which a job runs tests.
 func coveredFixture() map[string]string {
 	return map[string]string{
 		"scripts/lint/tests-without-a-job.toml": "",
@@ -89,7 +88,7 @@ var steps = [][]string{
 		"scripts/tests/test-one.sh":             "",
 		"tests/scripts/test_two.py":             "",
 		"scripts/tests/test-three-helpers.py":   "",
-		"scripts/validate.sh":                   "python3 scripts/tests/test-four.py\n",
+		"scripts/validate.sh":                   "if ! python3 \"$ROOT/scripts/tests/test-four.py\"; then exit 1; fi\n",
 		"scripts/altharness/internal/lang/observability.go": `package lang
 
 const validate = "scripts/validate.sh"

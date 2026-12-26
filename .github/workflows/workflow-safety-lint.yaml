@@ -158,6 +158,9 @@ jobs:
             exit 1
           fi
 
+      - name: Install busybox for the migrate.sh tests
+        run: command -v busybox || sudo apt-get install -y --no-install-recommends busybox-static
+
       - name: Resolve lint base
         id: lint_base
         env:
