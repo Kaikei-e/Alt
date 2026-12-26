@@ -264,6 +264,7 @@ The pipeline supports resume capability for fault tolerance:
 *   **Stage State Persistence**: Stage execution state is persisted to the `recap_stage_state` table.
 *   **Lightweight Checkpoints**: The fetch stage uses lightweight checkpoints to track progress.
 *   **Automatic Resume**: On restart, the pipeline automatically resumes from the last successful stage.
+*   **Missed or Failed 3-Day Recap**: `spawn_jst_batch_daemon` runs at 02:00 JST on the same `run_daily_batch_daemon` as Topic Cards and Theme Pages. Once an interrupted job has been resumed, and if `GET /v1/recaps/3days` still has nothing newer than the latest 02:00 JST, it waits 15 minutes and runs the recap. A failed run is tried up to 3 times, 15 minutes apart. An authentication error and a window without articles are not tried again.
 
 ## Data Flow Overview
 
