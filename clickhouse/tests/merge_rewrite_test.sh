@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Asserts that small inserts do not make merges rewrite the big part (throwaway server, needs Docker).
+# Asserts that small inserts do not rewrite the big part, and that a burst of big ones is still merged (needs Docker).
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -12,6 +12,11 @@ MIN_FAN_IN=10
 declare -A BIG_ROWS=([growing]=10000 [grown]=60000)
 declare -A DAY=([growing]="$(date -u -d '+1 day' +%F)" [grown]="$(date -u -d '+2 day' +%F)")
 TABLES=(logs otel_logs otel_traces)
+# Each of these inserts is over a sixteenth of the size cap, so sixteen of them never fit under it.
+BURST_INSERTS=32
+BURST_ROWS=4000
+BURST_FORCE_AGE=20
+DAY[burst]="$(date -u -d '+3 day' +%F)"
 
 PW_DIR="$(mktemp -d)"
 cleanup() {
@@ -62,7 +67,7 @@ columns() {
   esac
 }
 
-# $1 = table, $2 = growing | grown
+# $1 = table, $2 = growing | grown | burst
 values() {
   local ts="toDateTime64('${DAY[$2]} 12:00:00', 3, 'UTC')"
   case "$1" in
@@ -117,6 +122,33 @@ for t in "${TABLES[@]}"; do
       echo "PASS  $detail"
     fi
   done
+done
+
+for t in "${TABLES[@]}"; do
+  for _ in $(seq 1 "$BURST_INSERTS"); do
+    echo "INSERT INTO $t ($(columns "$t")) SELECT $(values "$t" burst) FROM numbers($BURST_ROWS);"
+  done
+done | ch
+for t in "${TABLES[@]}"; do
+  force_age="$(echo "SELECT extract(engine_full, 'min_age_to_force_merge_seconds = (\\d+)') FROM system.tables WHERE database = 'rask_logs' AND name = '$t'" | ch)"
+  if [ "${force_age:-0}" -eq 0 ]; then
+    echo "FAIL  $t (burst): the table never merges parts by age"
+    fail=1
+  else
+    # The real age is too long to wait for; the mechanism is the same.
+    echo "ALTER TABLE $t MODIFY SETTING min_age_to_force_merge_seconds = $BURST_FORCE_AGE;" | ch
+  fi
+done
+sleep $((BURST_FORCE_AGE + 60))
+for t in "${TABLES[@]}"; do
+  parts="$(echo "SELECT count() FROM system.parts WHERE active AND database = 'rask_logs' AND table = '$t' AND partition = '${DAY[burst]}'" | ch)"
+  detail="$t (burst): $BURST_INSERTS inserts of $BURST_ROWS rows left $parts parts"
+  if [ "$parts" -ge $((BURST_INSERTS / 2)) ]; then
+    echo "FAIL  $detail"
+    fail=1
+  else
+    echo "PASS  $detail"
+  fi
 done
 
 if [ "$fail" -ne 0 ]; then
