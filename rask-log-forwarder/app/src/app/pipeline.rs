@@ -183,9 +183,7 @@ impl Forwarder {
     ) -> bool {
         let mut log_batch: Vec<EnrichedLogEntry> = Vec::with_capacity(self.batch_size);
 
-        // Fire flush ticks on a fixed cadence, created once outside the loop so a
-        // steady stream of incoming logs (faster than flush_interval) can never
-        // starve the periodic-flush branch of `select!`.
+        // Created outside the loop, so that a steady stream of lines cannot starve the flush.
         let mut flush_ticker = tokio::time::interval(self.flush_interval);
         flush_ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
@@ -221,8 +219,7 @@ impl Forwarder {
                     // Cancel the collector to stop log streaming
                     cancel_token.cancel();
 
-                    // Drain any entries already buffered in the channel before the
-                    // final flush - otherwise logs in flight at shutdown are lost.
+                    // Lines still in the channel would be lost without this.
                     log_rx.close();
                     while let Ok(log_entry) = log_rx.try_recv() {
                         log_batch.push(self.enrich(&log_entry));

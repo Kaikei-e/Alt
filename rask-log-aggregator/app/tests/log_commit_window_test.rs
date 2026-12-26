@@ -1,7 +1,4 @@
-//! What `ClickHouse` receives for logs, and when callers are answered, seen from a stand-in server.
-//!
-//! The server sits behind an in-memory pipe, so the paused clock drives every exchange and no
-//! assertion depends on how busy the host is.
+//! What a stand-in `ClickHouse` receives and when callers are answered, on a paused clock and an in-memory pipe.
 
 use axum::Router;
 use axum::body::Bytes;
