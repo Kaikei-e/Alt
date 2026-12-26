@@ -7,6 +7,8 @@ import (
 	"github.com/google/uuid"
 )
 
+const ogImageRetentionDays = "7"
+
 // ogImageSelectExpr resolves the OG image for a feed row in the read path,
 // preferring the most specific answer available.
 //
@@ -21,7 +23,7 @@ import (
 // The image is only surfaced when the feed is within the 7-day copyright
 // retention window; older feeds return NULL so the frontend renders a
 // placeholder. Aliased as og_image_url so existing row scans are unchanged.
-const ogImageSelectExpr = `CASE WHEN f.created_at >= NOW() - INTERVAL '7 days' THEN COALESCE(
+const ogImageSelectExpr = `CASE WHEN f.created_at >= NOW() - INTERVAL '` + ogImageRetentionDays + ` days' THEN COALESCE(
 		       (SELECT ah.og_image_url FROM article_heads ah
 		          JOIN articles a2 ON a2.id = ah.article_id
 		         WHERE a2.feed_id = f.id AND a2.deleted_at IS NULL

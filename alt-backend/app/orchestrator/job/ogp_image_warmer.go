@@ -76,11 +76,9 @@ func ogpImageWarmerJobFn(fetcher ogpUnwarmedFetcher, warmer imageWarmer, holds *
 		attempts, held := 0, 0
 		var holdErr error
 		for _, u := range urls {
-			select {
-			case <-ctx.Done():
+			if ctx.Err() != nil {
 				slog.InfoContext(ctx, "OGP image warmer: context cancelled, stopping early", "warmed", count[domain.ImageWarmed])
-				return nil
-			default:
+				break
 			}
 			if attempts == ogpWarmerBatchLimit {
 				break
@@ -90,13 +88,14 @@ func ogpImageWarmerJobFn(fetcher ogpUnwarmedFetcher, warmer imageWarmer, holds *
 			}
 
 			id := image_proxy.URLHash(u)
-			barred, err := holds.Held(ctx, id)
-			if err != nil {
-				holdErr = err
-			}
-			if barred {
-				held++
-				continue
+			if holdErr == nil {
+				barred, err := holds.Held(ctx, id)
+				if err != nil {
+					holdErr = err
+				} else if barred {
+					held++
+					continue
+				}
 			}
 
 			outcome, reason := warmer.WarmCache(ctx, u)
@@ -109,7 +108,7 @@ func ogpImageWarmerJobFn(fetcher ogpUnwarmedFetcher, warmer imageWarmer, holds *
 			if outcome != domain.ImageWarmed {
 				slog.WarnContext(ctx, "OGP image warmer: image not warmed", "url", u, "outcome", outcome, "error", reason)
 			}
-			if d := outcome.RetryAfter(); d > 0 {
+			if d := outcome.RetryAfter(); d > 0 && holdErr == nil {
 				if err := holds.Hold(ctx, id, d); err != nil {
 					holdErr = err
 				}
@@ -117,7 +116,7 @@ func ogpImageWarmerJobFn(fetcher ogpUnwarmedFetcher, warmer imageWarmer, holds *
 		}
 
 		if holdErr != nil {
-			slog.WarnContext(ctx, "OGP image warmer: holds unavailable, failed images are asked for again next run", "error", holdErr)
+			slog.WarnContext(ctx, "OGP image warmer: holds unavailable, skipping holds for the rest of this run; failed images are asked for again next run", "error", holdErr)
 		}
 		slog.InfoContext(ctx, "OGP image warmer: completed",
 			"total", len(urls),

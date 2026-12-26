@@ -20,6 +20,7 @@ func (r *ImageRepository) FetchUnwarmedOgImageURLs(ctx context.Context, limit in
 		    WHERE f.og_image_url IS NOT NULL
 		      AND f.og_image_url != ''
 		      AND f.updated_at >= NOW() - INTERVAL '2 hours'
+		      AND f.created_at >= NOW() - INTERVAL '` + ogImageRetentionDays + ` days'
 		)
 		SELECT live.og_image_url
 		FROM live
