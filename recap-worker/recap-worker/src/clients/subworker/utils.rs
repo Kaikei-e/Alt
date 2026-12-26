@@ -1,10 +1,6 @@
 use anyhow::Result;
-use std::time::Duration;
 
-use super::types::{
-    EXTRACTION_TIMEOUT_SECS, ExtractRequest, ExtractResponse, MAX_ERROR_MESSAGE_LENGTH,
-    SubworkerAuthError,
-};
+use super::types::MAX_ERROR_MESSAGE_LENGTH;
 use crate::clients::subworker::SubworkerClient;
 
 /// エラーメッセージを要約して切り詰める。
@@ -39,47 +35,6 @@ impl SubworkerClient {
             .context("subworker health endpoint returned error status")?;
 
         Ok(())
-    }
-
-    /// Extract content from HTML
-    pub(crate) async fn extract_content(&self, html: &str) -> Result<String> {
-        let url = self
-            .base_url
-            .join("v1/extract")
-            .context("failed to build extract URL")?;
-
-        let request = ExtractRequest {
-            html,
-            include_comments: false,
-        };
-
-        let response = self
-            .client
-            .post(url)
-            .json(&request)
-            .timeout(Duration::from_secs(EXTRACTION_TIMEOUT_SECS))
-            .send()
-            .await
-            .context("extract request failed")?;
-
-        if !response.status().is_success() {
-            let status = response.status();
-            let body = response.text().await.unwrap_or_default();
-            if SubworkerAuthError::is_auth_status(status) {
-                return Err(SubworkerAuthError::new("extract", status, &body).into());
-            }
-            return Err(anyhow::anyhow!(
-                "extract endpoint error {}: {}",
-                status,
-                body
-            ));
-        }
-
-        let body: ExtractResponse = response
-            .json()
-            .await
-            .context("failed to parse extract response")?;
-        Ok(body.text)
     }
 }
 

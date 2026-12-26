@@ -20,7 +20,6 @@ use crate::store::{dao::RecapDao, models::PreprocessMetrics};
 
 use super::fetch::{FetchedArticle, FetchedCorpus};
 use super::tag_signal::TagSignal;
-use crate::clients::SubworkerClient;
 use serde::{Deserialize, Serialize};
 
 /// 前処理後の記事データ。
@@ -60,7 +59,6 @@ pub(crate) trait PreprocessStage: Send + Sync {
 pub struct TextPreprocessStage {
     semaphore: Arc<Semaphore>,
     dao: Arc<dyn RecapDao>,
-    subworker: Arc<SubworkerClient>,
 }
 
 impl TextPreprocessStage {
@@ -69,15 +67,10 @@ impl TextPreprocessStage {
     /// # Arguments
     /// * `max_concurrent` - 同時に処理できる記事の最大数
     /// * `dao` - データベースアクセスオブジェクト
-    pub(crate) fn new(
-        max_concurrent: usize,
-        dao: Arc<dyn RecapDao>,
-        subworker: Arc<SubworkerClient>,
-    ) -> Self {
+    pub(crate) fn new(max_concurrent: usize, dao: Arc<dyn RecapDao>) -> Self {
         Self {
             semaphore: Arc::new(Semaphore::new(max_concurrent)),
             dao,
-            subworker,
         }
     }
 }
@@ -101,8 +94,6 @@ impl PreprocessStage for TextPreprocessStage {
         for article in corpus.articles {
             let semaphore = Arc::clone(&self.semaphore);
 
-            let subworker = Arc::clone(&self.subworker);
-
             let task = tokio::spawn(async move {
                 // セマフォで同時実行数を制限
                 #[expect(clippy::expect_used, reason = "private semaphore is never closed")]
@@ -111,7 +102,7 @@ impl PreprocessStage for TextPreprocessStage {
                     .await
                     .expect("private semaphore is never closed");
 
-                preprocess_article(article, subworker).await
+                tokio::task::spawn_blocking(move || preprocess_article(article)).await?
             });
 
             tasks.push(task);
@@ -152,9 +143,6 @@ impl PreprocessStage for TextPreprocessStage {
                 }
                 Ok(Ok(None)) => {
                     dropped_count += 1;
-                }
-                Ok(Err(e)) if crate::clients::subworker::is_subworker_auth_error(&e) => {
-                    return Err(e.context("text preprocessing failed"));
                 }
                 Ok(Err(e)) => {
                     warn!(error = ?e, "article preprocessing failed, dropping");
@@ -201,47 +189,9 @@ impl PreprocessStage for TextPreprocessStage {
 }
 
 /// 単一記事の前処理を実行する。
-///
-/// 1. Subworkerによる抽出 (Trafilatura)
-/// 2. フォールバック処理 (Ammonia + html2text)
-/// 3. Unicode正規化など
-pub(crate) async fn preprocess_article(
-    mut article: FetchedArticle,
-    subworker: Arc<SubworkerClient>,
-) -> Result<Option<PreprocessedArticle>> {
-    // 1. Subworkerによる抽出
-    let (cleaned_body, is_html_cleaned) = match subworker.extract_content(&article.body).await {
-        Ok(text) if !text.trim().is_empty() => (text, true),
-        Ok(_) => {
-            // Extraction succeeded but returned nothing usable — fall back
-            // to local cleaning (use spawn_blocking for CPU-bound work).
-            let body = std::mem::take(&mut article.body);
-            let (text, cleaned) = tokio::task::spawn_blocking(move || clean_html(&body)).await??;
-            (text, cleaned)
-        }
-        Err(e) if crate::clients::subworker::is_subworker_auth_error(&e) => {
-            return Err(e.context(format!(
-                "subworker content extraction failed for article {}",
-                article.id
-            )));
-        }
-        Err(e) => {
-            // Surface subworker extraction failures — silently falling back
-            // here made a total subworker outage invisible.
-            warn!(
-                article_id = %article.id,
-                error = %e,
-                "subworker content extraction failed, falling back to local cleaning"
-            );
-            let body = std::mem::take(&mut article.body);
-            let (text, cleaned) = tokio::task::spawn_blocking(move || clean_html(&body)).await??;
-            (text, cleaned)
-        }
-    };
+pub(crate) fn preprocess_article(article: FetchedArticle) -> Result<Option<PreprocessedArticle>> {
+    let (cleaned_body, is_html_cleaned) = clean_html(&article.body)?;
 
-    // CPUバインド処理: 正規化、トークナイズ
-    // 短いのでインラインで実行するか、必要ならブロック化
-    // ここでは単純化のためインライン実行（必要に応じて最適化）
     let normalized = cleaned_body.nfc().collect::<String>();
     let trimmed = normalized.trim();
 
@@ -249,7 +199,7 @@ pub(crate) async fn preprocess_article(
         return Ok(None);
     }
 
-    // 3. 言語検出（linguaベース）
+    // 言語検出（linguaベース）
     let language = article
         .language
         .clone()
@@ -265,7 +215,7 @@ pub(crate) async fn preprocess_article(
         })
         .unwrap_or_else(|| "und".to_string());
 
-    // 4. タイトル処理
+    // タイトル処理
     let title = article.title.clone().map(|t| {
         let cleaned_title = if contains_html_tags(&t) { clean(&t) } else { t };
         cleaned_title.nfc().collect::<String>()
@@ -501,14 +451,12 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn preprocess_article_trims_and_detects_language_case_1() {
+    #[test]
+    fn preprocess_article_trims_and_detects_language_case_1() {
         let body = "  正規化テキストの処理を実行します。これは日本語のテストです。  ";
         let language = Some("ja");
-        let subworker = Arc::new(SubworkerClient::new("http://127.0.0.1:9", 10, None).unwrap());
         let fetched = article("art-1", body, Some("Title"), language);
-        let result = preprocess_article(fetched, subworker)
-            .await
+        let result = preprocess_article(fetched)
             .expect("preprocessing should succeed")
             .expect("article should remain");
         assert_eq!(result.body, body.trim());
@@ -520,14 +468,12 @@ mod tests {
         assert!(!result.tokens.is_empty());
     }
 
-    #[tokio::test]
-    async fn preprocess_article_trims_and_detects_language_case_2() {
+    #[test]
+    fn preprocess_article_trims_and_detects_language_case_2() {
         let body = "This is a longer text with spaces that meets the minimum length requirement for English content.";
         let language = None;
-        let subworker = Arc::new(SubworkerClient::new("http://127.0.0.1:9", 10, None).unwrap());
         let fetched = article("art-2", body, Some("Title"), language);
-        let result = preprocess_article(fetched, subworker)
-            .await
+        let result = preprocess_article(fetched)
             .expect("preprocessing should succeed")
             .expect("article should remain");
         assert_eq!(result.body, body.trim());
@@ -535,26 +481,22 @@ mod tests {
         assert!(!result.tokens.is_empty());
     }
 
-    #[tokio::test]
-    async fn preprocess_article_drops_empty() {
-        let subworker = Arc::new(SubworkerClient::new("http://127.0.0.1:9", 10, None).unwrap());
-        let result = preprocess_article(article("art-1", "   ", None, None), subworker)
-            .await
+    #[test]
+    fn preprocess_article_drops_empty() {
+        let result = preprocess_article(article("art-1", "   ", None, None))
             .expect("preprocessing should succeed");
         assert!(result.is_none());
     }
 
-    #[tokio::test]
-    async fn preprocess_article_tokenizes_japanese() {
-        let subworker = Arc::new(SubworkerClient::new("http://127.0.0.1:9", 10, None).unwrap());
+    #[test]
+    fn preprocess_article_tokenizes_japanese() {
         let fetched = article(
             "art-ja",
             "東京大学で量子コンピューターの研究が進んでいます。",
             Some("タイトル"),
             Some("ja"),
         );
-        let result = preprocess_article(fetched, subworker)
-            .await
+        let result = preprocess_article(fetched)
             .expect("preprocessing should succeed")
             .expect("article should remain");
         assert!(result.tokens.iter().any(|t| t.contains("東京")));
@@ -717,8 +659,7 @@ mod tests {
         use crate::store::dao::mock::MockRecapDao;
 
         let dao: Arc<dyn RecapDao> = Arc::new(MockRecapDao::new());
-        let subworker = Arc::new(SubworkerClient::new("http://127.0.0.1:9", 10, None).unwrap());
-        let stage = TextPreprocessStage::new(4, dao, subworker);
+        let stage = TextPreprocessStage::new(4, dao);
 
         let job_id = Uuid::new_v4();
         let job = JobContext::new(job_id, vec!["general".to_string()]);
@@ -750,18 +691,13 @@ mod tests {
     }
 
     /// `TextPreprocessStage::preprocess` を通した記事にHTMLタグが含まれる場合、
-    /// サブワーカーが到達不能な環境ではローカルfallback(`clean_html`)を経由して
     /// `is_html_cleaned = true` になり、タグが本文から除去されることを検証する。
     #[tokio::test]
     async fn preprocess_handles_html_content() {
         use crate::store::dao::mock::MockRecapDao;
 
         let dao: Arc<dyn RecapDao> = Arc::new(MockRecapDao::new());
-        // Unreachable subworker forces the local ammonia/html2text fallback
-        // path in `preprocess_article`, exercising the same branch other
-        // preprocess_article_* tests rely on.
-        let subworker = Arc::new(SubworkerClient::new("http://127.0.0.1:9", 10, None).unwrap());
-        let stage = TextPreprocessStage::new(4, dao, subworker);
+        let stage = TextPreprocessStage::new(4, dao);
 
         let job_id = Uuid::new_v4();
         let job = JobContext::new(job_id, vec!["general".to_string()]);
@@ -801,31 +737,12 @@ mod tests {
         );
     }
 
-    #[rstest::rstest]
-    #[case::answers_with_less_text(200, r#"{"text":"The second paragraph has the numbers."}"#)]
-    #[case::answers_with_nothing(200, r#"{"text":""}"#)]
-    #[case::refuses_the_token(401, r#"{"detail":"Unauthorized"}"#)]
-    #[case::is_broken(500, r#"{"detail":"Internal Server Error"}"#)]
     #[tokio::test]
-    async fn preprocess_takes_the_text_from_the_stored_html_when_the_subworker(
-        #[case] status: u16,
-        #[case] answer: &str,
-    ) {
+    async fn preprocess_takes_the_text_from_the_stored_html() {
         use crate::store::dao::mock::MockRecapDao;
-        use wiremock::{Mock, MockServer, ResponseTemplate, matchers::any};
-
-        let server = MockServer::start().await;
-        Mock::given(any())
-            .respond_with(
-                ResponseTemplate::new(status).set_body_raw(answer.to_string(), "application/json"),
-            )
-            .expect(0)
-            .mount(&server)
-            .await;
 
         let dao: Arc<dyn RecapDao> = Arc::new(MockRecapDao::new());
-        let subworker = Arc::new(SubworkerClient::new(server.uri(), 10, None).unwrap());
-        let stage = TextPreprocessStage::new(4, dao, subworker);
+        let stage = TextPreprocessStage::new(4, dao);
 
         let job_id = Uuid::new_v4();
         let job = JobContext::new(job_id, vec!["general".to_string()]);
@@ -847,7 +764,7 @@ mod tests {
         let result = stage
             .preprocess(&job, corpus)
             .await
-            .expect("the text is already here, so nobody can refuse it");
+            .expect("preprocess should succeed for HTML content");
 
         let lines: Vec<&str> = result.articles[0]
             .body
@@ -864,6 +781,5 @@ mod tests {
                 "The second paragraph has the numbers.",
             ]
         );
-        server.verify().await;
     }
 }

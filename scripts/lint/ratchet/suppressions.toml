@@ -95,7 +95,7 @@ python_noqa = 34
 python_noqa = 246
 
 [targets."recap-worker/recap-worker"]
-rust_allow = 359
+rust_allow = 357
 
 [targets.rerank-server]
 python_noqa = 3

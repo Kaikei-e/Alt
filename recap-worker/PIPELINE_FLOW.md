@@ -19,7 +19,7 @@ flowchart TB
 
     FetchDetails --> Preprocess["Preprocess Stage<br/>TextPreprocessStage"]
 
-    Preprocess --> PreprocessDetails["Preprocess Articles<br/>Subworker Trafilatura extraction<br/>Fallback: ammonia + html2text<br/>Language detection (lingua)<br/>Tokenization (Japanese bi-gram / Latin words)<br/>Tag signal extraction<br/>CPU offload via spawn_blocking"]
+    Preprocess --> PreprocessDetails["Preprocess Articles<br/>HTML cleaning (ammonia + html2text)<br/>Language detection (lingua)<br/>Tokenization (Japanese bi-gram / Latin words)<br/>Tag signal extraction<br/>CPU offload via spawn_blocking"]
 
     PreprocessDetails --> Dedup["Dedup Stage<br/>HashDedupStage"]
 

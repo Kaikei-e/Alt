@@ -313,23 +313,6 @@ async def admin_build_graph_status(job_id: str) -> dict[str, Any]:
     return _admin_job_status(job_id)
 
 
-@app.post("/v1/extract")
-async def extract_v1(req: Request) -> dict[str, str]:
-    payload: dict[str, Any] = {}
-    try:
-        payload = await req.json()
-    except Exception:
-        pass
-    html: str = payload.get("html") or ""
-    # Return the original text when HTML is trivial — the upstream
-    # preprocessor uses this to normalise article bodies. Stub just
-    # strips tags the cheap way.
-    text = html.replace("<", " ").replace(">", " ") or (
-        "Synthetic extracted text from recap-pipeline-stub."
-    )
-    return {"text": text}
-
-
 # ---------------------------------------------------------------------------
 # news-creator (FastAPI service in production; we mimic its routes)
 # ---------------------------------------------------------------------------

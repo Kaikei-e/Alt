@@ -109,13 +109,11 @@ mod tests {
     #[tokio::test]
     async fn injected_client_preserves_probe_header_and_sends_authorization() {
         let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/v1/extract"))
+        Mock::given(method("GET"))
+            .and(path("/health"))
             .and(header("x-mtls-probe", "mtls-identity-present"))
             .and(header("authorization", "Bearer test-injected-token"))
-            .respond_with(
-                ResponseTemplate::new(200).set_body_string(r#"{"text":"extracted body"}"#),
-            )
+            .respond_with(ResponseTemplate::new(200))
             .expect(1)
             .mount(&server)
             .await;
@@ -135,20 +133,19 @@ mod tests {
         )
         .unwrap();
 
-        let text = client
-            .extract_content("<p>hello</p>")
+        client
+            .ping()
             .await
             .expect("injected client must preserve probe header and send Authorization");
-        assert_eq!(text, "extracted body");
     }
 
     #[tokio::test]
     async fn plain_constructor_sends_authorization() {
         let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/v1/extract"))
+        Mock::given(method("GET"))
+            .and(path("/health"))
             .and(header("authorization", "Bearer test-plain-token"))
-            .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"text":"plain body"}"#))
+            .respond_with(ResponseTemplate::new(200))
             .expect(1)
             .mount(&server)
             .await;
@@ -156,10 +153,9 @@ mod tests {
         let client =
             SubworkerClient::new(server.uri(), 10, Some("test-plain-token".to_string())).unwrap();
 
-        let text = client
-            .extract_content("<p>hello</p>")
+        client
+            .ping()
             .await
             .expect("plain constructor must send Authorization");
-        assert_eq!(text, "plain body");
     }
 }

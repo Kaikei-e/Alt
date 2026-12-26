@@ -2078,7 +2078,6 @@ mod tests {
                         std::sync::Arc::clone(&config),
                         std::sync::Arc::clone(&recap_dao),
                         news_creator,
-                        std::sync::Arc::clone(&subworker),
                     )
                     .expect("morning pipeline builds"),
                 )

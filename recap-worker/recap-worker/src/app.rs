@@ -171,7 +171,6 @@ impl ComponentRegistry {
             Arc::clone(&config),
             Arc::clone(&recap_dao),
             Arc::clone(&news_creator_client),
-            Arc::clone(&subworker_client),
         )?);
         let scheduler = Scheduler::new(
             Arc::clone(&pipeline),
@@ -319,7 +318,6 @@ impl ComponentRegistry {
             Arc::clone(&self.config),
             Arc::clone(&dao),
             Arc::clone(&self.news_creator_client),
-            Arc::clone(&self.subworker_client),
         )
         .expect("morning pipeline must build when rewiring recap_dao in tests");
         self.scheduler = self

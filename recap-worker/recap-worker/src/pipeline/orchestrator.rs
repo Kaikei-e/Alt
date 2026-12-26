@@ -135,7 +135,6 @@ impl PipelineOrchestrator {
             .with_preprocess_stage(Arc::new(TextPreprocessStage::new(
                 max_concurrent.max(2),
                 Arc::clone(&recap_dao),
-                Arc::clone(&subworker_client),
             )))
             .with_dedup_stage(Arc::new(HashDedupStage::new(cpu_count.max(2), 0.8, 100)))
             .with_genre_stage(genre_stage)

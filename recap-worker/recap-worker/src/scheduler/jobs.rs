@@ -1706,13 +1706,8 @@ mod tests {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             temp_env::with_vars([("MTLS_ENFORCE", None::<&str>)], || {
                 Arc::new(
-                    MorningPipeline::new(
-                        Arc::clone(&config),
-                        Arc::clone(&recap_dao),
-                        news_creator,
-                        Arc::clone(&subworker),
-                    )
-                    .expect("morning pipeline builds"),
+                    MorningPipeline::new(Arc::clone(&config), Arc::clone(&recap_dao), news_creator)
+                        .expect("morning pipeline builds"),
                 )
             })
         };
@@ -2046,13 +2041,8 @@ mod tests {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             temp_env::with_vars([("MTLS_ENFORCE", None::<&str>)], || {
                 Arc::new(
-                    MorningPipeline::new(
-                        Arc::clone(&config),
-                        Arc::clone(&recap_dao),
-                        news_creator,
-                        Arc::clone(&subworker),
-                    )
-                    .expect("morning pipeline builds"),
+                    MorningPipeline::new(Arc::clone(&config), Arc::clone(&recap_dao), news_creator)
+                        .expect("morning pipeline builds"),
                 )
             })
         };

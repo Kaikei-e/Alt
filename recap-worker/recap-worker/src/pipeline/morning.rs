@@ -1,5 +1,4 @@
 use crate::clients::NewsCreatorClient;
-use crate::clients::SubworkerClient;
 use crate::clients::alt_backend::{AltBackendClient, AltBackendConfig};
 use crate::clients::mtls::{self, MtlsPaths};
 use crate::clients::news_creator::models::{
@@ -57,17 +56,10 @@ impl MorningPipeline {
     /// alt-backend client cannot be constructed — never panics, so a bad
     /// env cannot abort the process under the release `panic = "abort"`
     /// profile.
-    ///
-    /// `subworker_client` is the same mTLS-aware client `ComponentRegistry::build`
-    /// already constructed for the main pipeline; reusing it (instead of
-    /// building a second, independent plaintext one) is what keeps
-    /// `extract_content` calls under `MTLS_ENFORCE=true` consistent with the
-    /// orchestrator pipeline.
     pub(crate) fn new(
         config: Arc<Config>,
         recap_dao: Arc<dyn RecapDao>,
         news_creator_client: Arc<NewsCreatorClient>,
-        subworker_client: Arc<SubworkerClient>,
     ) -> Result<Self> {
         let mtls_paths = MtlsPaths::from_env().context("mTLS env configuration (fail-closed)")?;
         let alt_backend_url = if mtls_paths.is_some() {
@@ -117,7 +109,6 @@ impl MorningPipeline {
         let preprocess = Arc::new(TextPreprocessStage::new(
             max_concurrent.max(2),
             Arc::clone(&recap_dao),
-            Arc::clone(&subworker_client),
         ));
 
         let dedup = Arc::new(HashDedupStage::with_defaults());
@@ -925,17 +916,7 @@ mod tests {
             let recap_dao: Arc<dyn RecapDao> = Arc::new(MockRecapDao::new());
             let news_creator_client =
                 Arc::new(NewsCreatorClient::new_for_test("http://localhost:8001"));
-            let subworker_client = Arc::new(
-                SubworkerClient::new(
-                    config.subworker_base_url(),
-                    config.min_documents_per_genre(),
-                    None,
-                )
-                .expect("subworker client builds without network I/O"),
-            );
-
-            let result =
-                MorningPipeline::new(config, recap_dao, news_creator_client, subworker_client);
+            let result = MorningPipeline::new(config, recap_dao, news_creator_client);
 
             assert!(
                 result.is_err(),

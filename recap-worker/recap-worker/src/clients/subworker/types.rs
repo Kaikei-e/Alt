@@ -16,7 +16,6 @@ pub(crate) const INITIAL_POLL_INTERVAL_MS: u64 = 2_000;
 pub(crate) const MAX_POLL_INTERVAL_MS: u64 = 30_000;
 pub(crate) const SUBWORKER_TIMEOUT_SECS: u64 = 3600;
 pub(crate) const MAX_ERROR_MESSAGE_LENGTH: usize = 500;
-pub(crate) const EXTRACTION_TIMEOUT_SECS: u64 = 30;
 /// Lower bound on document count below which we refuse to run clustering.
 /// Set to 1 so a single-article genre still produces a summarizable
 /// single-cluster fallback (see `SubworkerClient::create_fallback_response`)
@@ -231,17 +230,6 @@ pub(crate) struct AdminJobStatusResponse {
 }
 
 // Utility request/response types
-#[derive(Debug, Clone, Serialize)]
-pub(crate) struct ExtractRequest<'a> {
-    pub(crate) html: &'a str,
-    pub(crate) include_comments: bool,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub(crate) struct ExtractResponse {
-    pub(crate) text: String,
-}
-
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct CoarseClassifyRequest<'a> {
     pub(crate) text: &'a str,

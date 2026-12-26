@@ -163,49 +163,6 @@ async fn contract_subworker_coarse_classify() {
     assert!(scores.contains_key("technology"));
 }
 
-/// HTML body extraction: POST /v1/extract → 200 OK
-#[tokio::test]
-#[ignore = "CDC contract test"]
-async fn contract_subworker_extract() {
-    let pact = PactBuilder::new("recap-worker", "recap-subworker")
-        .interaction("a content extraction request", "", |mut i| {
-            i.given("the content extractor is ready");
-            i.request.method("POST");
-            i.request.path("/v1/extract");
-            i.request.content_type("application/json");
-            i.request.header(
-                "Authorization",
-                term!("^Bearer \\S+$", "Bearer test-recap-subworker-token-42"),
-            );
-            i.request.json_body(json_pattern!({
-                "html": like!("<html><body><p>Extracted article body text.</p></body></html>"),
-                "include_comments": like!(false),
-            }));
-            i.response.status(200);
-            i.response.content_type("application/json");
-            i.response.json_body(json_pattern!({
-                "text": like!("Extracted article body text."),
-            }));
-            i
-        })
-        .with_output_dir(PACT_DIR)
-        .start_mock_server(None, None);
-
-    let client = SubworkerClient::new(
-        pact.path("/").as_str(),
-        10,
-        Some(TEST_ADMIN_TOKEN.to_string()),
-    )
-    .expect("client creation should succeed");
-
-    let extracted = client
-        .extract_content("<html><body><p>Extracted article body text.</p></body></html>")
-        .await
-        .expect("request should succeed");
-
-    assert_eq!(extracted, "Extracted article body text.");
-}
-
 /// Genre classification evaluation: POST /v1/evaluation/genres → 200 OK
 #[tokio::test]
 #[ignore = "CDC contract test"]
