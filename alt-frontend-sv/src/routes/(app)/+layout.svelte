@@ -14,10 +14,11 @@ const loadingStore = getLoadingStore();
 
 onMount(() => registerReadingLifecycle());
 
-// Buttons import these when pressed, and after a deploy the files are gone.
+// Buttons and pictures import these only when they need them, and after a deploy the files are gone.
 onMount(() => {
 	void import("#lib/connect/articles.js");
 	void import("#lib/connect/rss.js");
+	void import("#lib/connect/feeds/ogImages.js");
 });
 
 // Safety net: if navigation stays stuck for too long, hide the loader

@@ -6,11 +6,17 @@ export function watchSession(
 ): void {
 	const original = browser.fetch;
 	const api = `${browser.location.origin}/api/`;
+	let refusals = 0;
 	browser.fetch = async (...args) => {
+		const refusalsBefore = refusals;
 		const response = await original.apply(browser, args);
 		if (response.url.startsWith(api)) {
-			if (response.status === 401) session.ended = true;
-			else if (response.ok) session.ended = false;
+			if (response.status === 401) {
+				refusals++;
+				session.ended = true;
+			} else if (response.ok && refusals === refusalsBefore) {
+				session.ended = false;
+			}
 		}
 		return response;
 	};

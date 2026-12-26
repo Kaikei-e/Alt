@@ -84,27 +84,6 @@ async function handleSubmit() {
 	submitting = false;
 }
 
-async function handleMobileSubmit(
-	titleVal: string,
-	reportTypeVal: string,
-	topicVal: string,
-) {
-	submitting = true;
-	error = null;
-	const scope: Record<string, string> = {};
-	if (topicVal) scope.topic = topicVal;
-	const result = await createAndAutostart(
-		{ createReport, startReportRun, goto: openReport },
-		titleVal,
-		reportTypeVal,
-		scope,
-	);
-	if (!result.ok && !result.reportId) {
-		error = result.error ?? "Failed to create report";
-	}
-	submitting = false;
-}
-
 onMount(() => {
 	requestAnimationFrame(() => {
 		revealed = true;
@@ -114,7 +93,10 @@ onMount(() => {
 
 {#if isMobile()}
 <MobileAcolyteNew
-	onSubmit={handleMobileSubmit}
+	bind:title
+	bind:reportType
+	bind:topic
+	onSubmit={handleSubmit}
 	{error}
 	{submitting}
 />

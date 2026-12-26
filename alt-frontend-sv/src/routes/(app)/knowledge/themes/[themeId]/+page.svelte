@@ -68,15 +68,16 @@ keepDraft(
 	},
 );
 keepDraft(
-	() => `theme-note:${page.params.themeId}`,
+	() => `theme-note:${themeId}`,
 	() => addText,
 	(text) => {
 		addText = text;
 	},
 );
 
-function closeResolve() {
-	dropDraft(`resolve:${resolvingQuestionHash}`);
+function closeResolve(hash = resolvingQuestionHash) {
+	dropDraft(`resolve:${hash}`);
+	if (hash !== resolvingQuestionHash) return;
 	resolvingQuestionHash = null;
 	resolveNote = "";
 }
@@ -295,6 +296,7 @@ async function handleAddCuration() {
 	if (!theme || isSubmittingAdd) return;
 	const cleaned = clampMicroText(addText, MAX_CURATION_TEXT_LENGTH);
 	if (!cleaned) return;
+	const target = themeId;
 	isSubmittingAdd = true;
 	curationError = null;
 	try {
@@ -306,6 +308,8 @@ async function handleAddCuration() {
 					: ThemeCurationKind.ADD_SEED_NOTE,
 			targetText: cleaned,
 		});
+		dropDraft(`theme-note:${target}`);
+		if (target !== themeId) return;
 		curations = [saved, ...curations];
 		addText = "";
 		showAddComposer = false;
@@ -318,6 +322,7 @@ async function handleAddCuration() {
 
 async function handleResolveQuestion(text: string, hash: string) {
 	if (!theme || isSubmittingResolve) return;
+	const target = themeId;
 	isSubmittingResolve = true;
 	curationError = null;
 	try {
@@ -328,8 +333,8 @@ async function handleResolveQuestion(text: string, hash: string) {
 			targetText: clampMicroText(text),
 			userNote: clampMicroText(resolveNote, MAX_CURATION_TEXT_LENGTH),
 		});
-		curations = [saved, ...curations];
-		closeResolve();
+		closeResolve(hash);
+		if (target === themeId) curations = [saved, ...curations];
 	} catch {
 		curationError = "Could not resolve open question.";
 	} finally {
@@ -770,7 +775,7 @@ async function handleResolveQuestion(text: string, hash: string) {
 											<button
 												type="button"
 												class="quiet-btn"
-												onclick={closeResolve}
+												onclick={() => closeResolve()}
 											>
 												Cancel
 											</button>

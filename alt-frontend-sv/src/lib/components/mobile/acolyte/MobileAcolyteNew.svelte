@@ -1,32 +1,21 @@
 <script lang="ts">
-import { keepDraft } from "#lib/stores/draft.svelte.js";
-
 interface Props {
-	onSubmit: (title: string, reportType: string, topic: string) => void;
+	title?: string;
+	reportType?: string;
+	topic?: string;
+	onSubmit: () => void;
 	error?: string | null;
 	submitting?: boolean;
 }
 
-const { onSubmit, error = null, submitting = false }: Props = $props();
-
-let title = $state("");
-let reportType = $state("weekly_briefing");
-let topic = $state("");
-
-keepDraft(
-	() => "report:title",
-	() => title,
-	(text) => {
-		title = text;
-	},
-);
-keepDraft(
-	() => "report:topic",
-	() => topic,
-	(text) => {
-		topic = text;
-	},
-);
+let {
+	title = $bindable(""),
+	reportType = $bindable("weekly_briefing"),
+	topic = $bindable(""),
+	onSubmit,
+	error = null,
+	submitting = false,
+}: Props = $props();
 
 const reportTypes = [
 	{
@@ -50,11 +39,6 @@ const reportTypes = [
 		desc: "Free-form topic with full pipeline",
 	},
 ] as const;
-
-function handleSubmit() {
-	if (!title.trim()) return;
-	onSubmit(title.trim(), reportType, topic.trim());
-}
 </script>
 
 <div class="min-h-screen pb-[calc(2.75rem+env(safe-area-inset-bottom,0px))] px-4 pt-4">
@@ -85,7 +69,7 @@ function handleSubmit() {
 		</div>
 	{/if}
 
-	<form onsubmit={(e) => { e.preventDefault(); handleSubmit(); }} class="flex flex-col gap-6">
+	<form onsubmit={(e) => { e.preventDefault(); onSubmit(); }} class="flex flex-col gap-6">
 		<!-- Title -->
 		<div class="flex flex-col gap-1.5">
 			<label

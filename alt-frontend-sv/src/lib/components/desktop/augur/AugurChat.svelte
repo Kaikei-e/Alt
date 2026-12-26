@@ -480,7 +480,8 @@ keepDraft(
 	() => `augur:${conversationId || `new:${initialContext}`}`,
 	() => inputValue,
 	(text) => {
-		inputValue = text;
+		// Without a saved text, the box keeps what the effect above put there.
+		if (text) inputValue = text;
 	},
 );
 

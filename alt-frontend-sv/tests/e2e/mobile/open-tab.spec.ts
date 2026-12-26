@@ -1,7 +1,15 @@
 import type { Page, Route } from "@playwright/test";
+import {
+	buildResolveOgImagesResponse,
+	CONNECT_RPC_PATHS,
+} from "../fixtures/mockData";
 import { expect, test } from "../fixtures/pomFixtures";
 
 const QUESTION = "How do these two reports disagree?";
+const PIXEL = Buffer.from(
+	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+	"base64",
+);
 
 function documentsRequested(page: Page): string[] {
 	const paths: string[] = [];
@@ -116,6 +124,44 @@ test.describe("a tab that stays open across deploys", () => {
 		expect(documents).toEqual([]);
 	});
 
+	test("pictures still appear while scrolling after a deploy", async ({
+		page,
+	}) => {
+		const tiles = Array.from({ length: 16 }, (_, index) => ({
+			id: `tile-${index}`,
+			feedId: `feed-${index}`,
+			title: `Gallery Story ${index}`,
+			description: "An example.",
+			link: `https://example.com/story-${index}`,
+			createdAt: "2026-12-01T00:00:00Z",
+			ogImageProxyUrl: index < 15 ? "/v1/images/proxy/known/example" : "",
+		}));
+		await page.route(CONNECT_RPC_PATHS.getAllFeeds, (route) =>
+			route.fulfill({
+				json: { data: tiles, nextCursor: "", hasMore: false },
+			}),
+		);
+		await page.route(CONNECT_RPC_PATHS.resolveOgImages, (route) =>
+			route.fulfill({
+				json: buildResolveOgImagesResponse({
+					resolved: route.request().postDataJSON().feedIds,
+				}),
+			}),
+		);
+		await page.route("**/v1/images/proxy/**", (route) =>
+			route.fulfill({ contentType: "image/png", body: PIXEL }),
+		);
+		await page.goto("/feeds/visual-preview");
+		await started(page);
+		const last = page.getByRole("button", { name: "Open Gallery Story 15" });
+		await expect(last).toBeAttached();
+		await deploy(page);
+
+		await last.scrollIntoViewIfNeeded();
+
+		await expect(last.getByTestId("tile-image")).toBeVisible();
+	});
+
 	test("a new version leaves the screen alone until the reader moves on", async ({
 		page,
 	}) => {
@@ -180,6 +226,18 @@ test.describe("a tab that stays open across deploys", () => {
 			await page.goto("/today", { waitUntil: "commit" });
 
 			await gaveUp;
+			expect(documents).toHaveLength(4);
+		});
+
+		test("makes as many attempts when several files of the screen are gone", async ({
+			page,
+		}) => {
+			await page.route("**/_app/immutable/nodes/*.js", answerAsMissing);
+			const documents = documentsRequested(page);
+
+			await page.goto("/today", { waitUntil: "commit" });
+
+			await expect(page.getByText("Internal error (client)")).toBeVisible();
 			expect(documents).toHaveLength(4);
 		});
 	});

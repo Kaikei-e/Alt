@@ -15,7 +15,7 @@ import {
 } from "#lib/reading/curation-helpers.js";
 import { isUuid } from "#lib/reading/reading-events.js";
 import TakeawayEntry from "#lib/reading/TakeawayEntry.svelte";
-import { keepDraft } from "#lib/stores/draft.svelte.js";
+import { dropDraft, keepDraft } from "#lib/stores/draft.svelte.js";
 
 interface Props {
 	articleId: string | null;
@@ -54,9 +54,6 @@ const canSave = $derived(
 $effect(() => {
 	const id = validArticleId;
 	const seq = ++loadSeq;
-	activeStance = null;
-	excerpt = "";
-	note = "";
 	errorMessage = null;
 
 	if (!id) {
@@ -78,11 +75,18 @@ $effect(() => {
 const draftName = (field: string) =>
 	validArticleId && `takeaway:${validArticleId}:${field}`;
 
+function forgetTakeaway(id: string) {
+	for (const field of ["stance", "excerpt", "note"]) {
+		dropDraft(`takeaway:${id}:${field}`);
+	}
+	if (id === validArticleId) handleCancel();
+}
+
 keepDraft(
 	() => draftName("stance"),
 	() => (activeStance === null ? "" : String(activeStance)),
 	(saved) => {
-		activeStance = Number(saved);
+		activeStance = saved ? Number(saved) : null;
 	},
 );
 keepDraft(
@@ -136,7 +140,8 @@ function handleCancel() {
 }
 
 async function handleSave() {
-	if (!validArticleId || activeStance === null || isSaving) return;
+	const id = validArticleId;
+	if (!id || activeStance === null || isSaving) return;
 	const cleanedExcerpt = clampMicroText(excerpt, MAX_CURATION_TEXT_LENGTH);
 	const cleanedNote = clampMicroText(note, MAX_CURATION_TEXT_LENGTH);
 	if (!cleanedExcerpt && !cleanedNote) {
@@ -148,15 +153,13 @@ async function handleSave() {
 	errorMessage = null;
 	try {
 		const saved = await saveArticleAnnotation(getReadingTransport(), {
-			articleId: validArticleId,
+			articleId: id,
 			stance: activeStance,
 			excerpt: cleanedExcerpt,
 			note: cleanedNote,
 		});
-		annotations = [saved, ...annotations];
-		activeStance = null;
-		excerpt = "";
-		note = "";
+		if (id === validArticleId) annotations = [saved, ...annotations];
+		forgetTakeaway(id);
 	} catch {
 		errorMessage = "Could not save takeaway. Please try again.";
 	} finally {

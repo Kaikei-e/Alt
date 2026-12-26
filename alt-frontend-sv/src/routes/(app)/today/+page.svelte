@@ -156,6 +156,7 @@ async function removeRevisitRow(annotationId: string) {
 		titles && titles.length > 0
 			? titles[Math.min(index, titles.length - 1)]
 			: null;
+	if (document.activeElement === resolveInputEl) return;
 	(next ?? revisitHeadingEl)?.focus();
 }
 
@@ -201,7 +202,8 @@ async function submitResolve(item: RevisitTakeawayView) {
 			item.annotationId,
 			resolveNote.trim(),
 		);
-		cancelResolve();
+		if (resolvingId === item.annotationId) cancelResolve();
+		else dropDraft(`resolve:${item.annotationId}`);
 		liveMessage = "Question marked as resolved";
 		await removeRevisitRow(item.annotationId);
 	} catch {
