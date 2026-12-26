@@ -97,6 +97,7 @@ paths = [
 specs = [
   "tests/e2e/mobile/pwa/installability.spec.ts",
   "tests/e2e/mobile/pwa/notification-settings.spec.ts",
+  "tests/e2e/mobile/first-paint.spec.ts",
   "tests/e2e/mobile/open-tab.spec.ts",
 ]
 
