@@ -12,6 +12,8 @@ use crate::scheduler::{JobContext, Scheduler, cadence::DailyCadence};
 const JST_OFFSET_HOURS: i32 = 9;
 const BATCH_HOUR: u32 = 2;
 const BATCH_MINUTE: u32 = 0;
+const BATCH_RETRY_DELAY_MINUTES: u64 = 15;
+const BATCH_MAX_ATTEMPTS: u32 = 3;
 
 const fn fixed_offset_from_hours(hours: i32) -> FixedOffset {
     match FixedOffset::east_opt(hours * 3600) {
@@ -66,17 +68,21 @@ pub fn spawn_jst_batch_daemon(
     shutdown: CancellationToken,
 ) -> JoinHandle<()> {
     log_topic_snapshot_emit_wiring(owner, "jst_batch");
-    let tz = JST_TZ;
-    let cadence = DailyCadence::new(tz, BATCH_HOUR, BATCH_MINUTE)
+    let cadence = DailyCadence::new(JST_TZ, BATCH_HOUR, BATCH_MINUTE)
         .unwrap_or_else(|e| panic!("batch cadence: {e}"));
-    BatchDaemon::new(scheduler, cadence, genres, tz, window_days, owner, shutdown).spawn()
+    let schedule = DailyBatchSchedule {
+        cadence,
+        retry_delay_minutes: BATCH_RETRY_DELAY_MINUTES,
+        max_attempts: BATCH_MAX_ATTEMPTS,
+        catchup_enabled: true,
+    };
+    BatchDaemon::new(scheduler, schedule, genres, window_days, owner, shutdown).spawn()
 }
 
 struct BatchDaemon {
     scheduler: Scheduler,
-    cadence: DailyCadence,
+    schedule: DailyBatchSchedule,
     genres: Vec<String>,
-    tz: FixedOffset,
     window_days: u32,
     owner: Option<KnowledgeOwnerIds>,
     shutdown: CancellationToken,
@@ -85,18 +91,16 @@ struct BatchDaemon {
 impl BatchDaemon {
     fn new(
         scheduler: Scheduler,
-        cadence: DailyCadence,
+        schedule: DailyBatchSchedule,
         genres: Vec<String>,
-        tz: FixedOffset,
         window_days: u32,
         owner: Option<KnowledgeOwnerIds>,
         shutdown: CancellationToken,
     ) -> Self {
         Self {
             scheduler,
-            cadence,
+            schedule,
             genres,
-            tz,
             window_days,
             owner,
             shutdown,
@@ -161,9 +165,9 @@ impl BatchDaemon {
 
     async fn wait_for_next_scheduled_slot(&self) -> std::ops::ControlFlow<()> {
         let now = Utc::now();
-        let next = self.cadence.next_run_from(now);
+        let next = self.schedule.cadence.next_run_from(now);
         let wait = duration_until(next, now);
-        let next_local = next.with_timezone(&self.tz);
+        let next_local = next.with_timezone(&JST_TZ);
         info!(
             next_run_utc = %next.to_rfc3339(),
             next_run_jst = %next_local.to_rfc3339(),
@@ -1846,6 +1850,27 @@ mod tests {
         }
     }
 
+    fn daily_schedule(cadence: DailyCadence) -> DailyBatchSchedule {
+        DailyBatchSchedule {
+            cadence,
+            retry_delay_minutes: 0,
+            max_attempts: BATCH_MAX_ATTEMPTS,
+            catchup_enabled: true,
+        }
+    }
+
+    fn test_article() -> crate::pipeline::fetch::FetchedArticle {
+        crate::pipeline::fetch::FetchedArticle {
+            id: "article-1".to_string(),
+            title: None,
+            body: "An article saved inside the window.".to_string(),
+            language: None,
+            published_at: None,
+            source_url: None,
+            tags: Vec::new(),
+        }
+    }
+
     struct StubFetchStage {
         notify: std::sync::Arc<tokio::sync::Notify>,
         calls: std::sync::Arc<std::sync::atomic::AtomicUsize>,
@@ -1867,7 +1892,7 @@ mod tests {
             }
             Ok(crate::pipeline::fetch::FetchedCorpus {
                 job_id: job.job_id,
-                articles: Vec::new(),
+                articles: vec![test_article()],
             })
         }
     }
@@ -2147,9 +2172,8 @@ mod tests {
             .expect("valid cadence");
         let daemon = BatchDaemon::new(
             scheduler,
-            cadence,
+            daily_schedule(cadence),
             vec!["ai".into()],
-            JST_TZ,
             3,
             None,
             shutdown.clone(),
@@ -2228,9 +2252,8 @@ mod tests {
         });
         let daemon = BatchDaemon::new(
             scheduler,
-            cadence,
+            daily_schedule(cadence),
             vec!["ai".into()],
-            JST_TZ,
             3,
             owner,
             shutdown,
@@ -2299,9 +2322,8 @@ mod tests {
         let cadence = DailyCadence::new(JST_TZ, BATCH_HOUR, BATCH_MINUTE).expect("valid cadence");
         let daemon = BatchDaemon::new(
             scheduler,
-            cadence,
+            daily_schedule(cadence),
             vec!["ai".into()],
-            JST_TZ,
             3,
             None,
             shutdown,
@@ -2363,9 +2385,8 @@ mod tests {
         let cadence = DailyCadence::new(JST_TZ, BATCH_HOUR, BATCH_MINUTE).expect("valid cadence");
         let daemon = BatchDaemon::new(
             scheduler,
-            cadence,
+            daily_schedule(cadence),
             vec!["ai".into()],
-            JST_TZ,
             3,
             None,
             shutdown,
@@ -2379,5 +2400,292 @@ mod tests {
             Some(JobStatus::Completed)
         );
         assert!((metrics.jobs_completed.get() - 1.0).abs() < f64::EPSILON);
+    }
+
+    #[derive(Clone, Copy)]
+    enum Fetched {
+        Article,
+        NoArticles,
+        Unavailable,
+    }
+
+    /// Answers with each entry of the script once, then repeats the last one.
+    struct ScriptedFetchStage {
+        script: std::sync::Mutex<Vec<Fetched>>,
+        calls: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    #[async_trait::async_trait]
+    impl crate::pipeline::fetch::FetchStage for ScriptedFetchStage {
+        async fn fetch(
+            &self,
+            job: &JobContext,
+        ) -> crate::error::Result<crate::pipeline::fetch::FetchedCorpus> {
+            self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let mut script = self.script.lock().unwrap();
+            let answer = script[0];
+            if script.len() > 1 {
+                script.remove(0);
+            }
+            let articles = match answer {
+                Fetched::Article => vec![test_article()],
+                Fetched::NoArticles => Vec::new(),
+                Fetched::Unavailable => {
+                    return Err(crate::error::RecapError::Fetch("upstream is down".into()));
+                }
+            };
+            Ok(crate::pipeline::fetch::FetchedCorpus {
+                job_id: job.job_id,
+                articles,
+            })
+        }
+    }
+
+    /// Stores a recap the way the real stage does, so the ledger the daemon reads sees it.
+    struct LedgerPersistStage {
+        dao: std::sync::Arc<crate::store::dao::mock::MockRecapDao>,
+    }
+
+    #[async_trait::async_trait]
+    impl crate::pipeline::persist::PersistStage for LedgerPersistStage {
+        async fn persist(
+            &self,
+            job: &JobContext,
+            _result: crate::pipeline::dispatch::DispatchResult,
+        ) -> crate::error::Result<crate::pipeline::persist::PersistResult> {
+            self.dao
+                .set_latest_completed_job(Some(recap_finished_at(job.job_id, Utc::now())));
+            Ok(crate::pipeline::persist::PersistResult {
+                job_id: job.job_id,
+                genres_stored: 1,
+                genres_failed: 0,
+                genres_skipped: 0,
+                genres_no_evidence: 0,
+                total_genres: 1,
+            })
+        }
+    }
+
+    fn recap_finished_at(
+        job_id: Uuid,
+        finished_at: chrono::DateTime<Utc>,
+    ) -> crate::store::models::RecapJob {
+        crate::store::models::RecapJob {
+            job_id,
+            started_at: finished_at,
+            window_start: finished_at - chrono::Duration::days(3),
+            window_end: finished_at,
+            total_articles: Some(1),
+        }
+    }
+
+    /// A recap-worker that starts one hour after the daily slot.
+    struct LateStart {
+        dao: std::sync::Arc<crate::store::dao::mock::MockRecapDao>,
+        scheduler: Scheduler,
+        slot: chrono::DateTime<Utc>,
+        fetches: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    impl LateStart {
+        fn new(script: &[Fetched]) -> Self {
+            use chrono::Timelike;
+
+            let dao = std::sync::Arc::new(crate::store::dao::mock::MockRecapDao::new());
+            let fetches = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let scheduler = build_batch_daemon_test_scheduler(
+                std::sync::Arc::clone(&dao),
+                std::sync::Arc::new(
+                    crate::observability::metrics::Metrics::new(prometheus::Registry::new().into())
+                        .expect("metrics"),
+                ),
+                std::sync::Arc::new(ScriptedFetchStage {
+                    script: std::sync::Mutex::new(script.to_vec()),
+                    calls: std::sync::Arc::clone(&fetches),
+                }),
+                std::sync::Arc::new(LedgerPersistStage {
+                    dao: std::sync::Arc::clone(&dao),
+                }),
+            );
+            let slot = (Utc::now() - chrono::Duration::hours(1))
+                .with_second(0)
+                .and_then(|slot| slot.with_nanosecond(0))
+                .expect("whole minute");
+            Self {
+                dao,
+                scheduler,
+                slot,
+                fetches,
+            }
+        }
+
+        fn last_recap_finished(self, relative_to_slot: chrono::Duration) -> Self {
+            self.dao.set_latest_completed_job(Some(recap_finished_at(
+                Uuid::new_v4(),
+                self.slot + relative_to_slot,
+            )));
+            self
+        }
+
+        /// Runs the daemon until it has started nothing new for a while, and counts its new runs.
+        async fn runs_started(&self) -> usize {
+            use chrono::Timelike;
+            use std::sync::atomic::Ordering;
+
+            let slot = self.slot.with_timezone(&JST_TZ);
+            let cadence =
+                DailyCadence::new(JST_TZ, slot.hour(), slot.minute()).expect("valid cadence");
+            let shutdown = CancellationToken::new();
+            let daemon = BatchDaemon::new(
+                self.scheduler.clone(),
+                daily_schedule(cadence),
+                vec!["ai".into()],
+                3,
+                None,
+                shutdown.clone(),
+            );
+            let handle = tokio::spawn(daemon.run());
+            let mut seen = usize::MAX;
+            while seen != self.fetches.load(Ordering::SeqCst) {
+                seen = self.fetches.load(Ordering::SeqCst);
+                tokio::time::sleep(Duration::from_millis(500)).await;
+            }
+            assert!(!handle.is_finished(), "daemon must wait for the next slot");
+            shutdown.cancel();
+            handle.await.expect("daemon stops");
+            seen
+        }
+
+        fn final_states(&self) -> Vec<(crate::store::dao::JobStatus, Option<String>)> {
+            self.dao
+                .status_transitions()
+                .into_iter()
+                .filter(|t| t.status != crate::store::dao::JobStatus::Running)
+                .map(|t| (t.status, t.reason))
+                .collect()
+        }
+    }
+
+    #[tokio::test]
+    async fn a_slot_missed_while_the_worker_was_down_is_made_up_once() {
+        use crate::store::dao::JobStatus;
+
+        let start =
+            LateStart::new(&[Fetched::Article]).last_recap_finished(chrono::Duration::minutes(-30));
+
+        assert_eq!(start.runs_started().await, 1);
+        assert_eq!(start.final_states(), vec![(JobStatus::Completed, None)]);
+    }
+
+    #[tokio::test]
+    async fn a_slot_that_already_has_its_recap_is_left_alone() {
+        let start =
+            LateStart::new(&[Fetched::Article]).last_recap_finished(chrono::Duration::minutes(7));
+
+        assert_eq!(start.runs_started().await, 0);
+        assert!(start.final_states().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_failed_run_is_tried_again_until_the_recap_is_stored() {
+        use crate::store::dao::JobStatus;
+
+        let start = LateStart::new(&[Fetched::Unavailable, Fetched::Unavailable, Fetched::Article]);
+
+        assert_eq!(start.runs_started().await, 3);
+        let states: Vec<_> = start.final_states().into_iter().map(|(s, _)| s).collect();
+        assert_eq!(
+            states,
+            vec![JobStatus::Failed, JobStatus::Failed, JobStatus::Completed]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_run_that_keeps_failing_stops_after_the_last_attempt() {
+        let start = LateStart::new(&[Fetched::Unavailable]);
+
+        assert_eq!(start.runs_started().await, BATCH_MAX_ATTEMPTS as usize);
+    }
+
+    #[tokio::test]
+    async fn a_window_without_articles_is_tried_once_and_says_so() {
+        use crate::store::dao::JobStatus;
+
+        let start = LateStart::new(&[Fetched::NoArticles]);
+
+        assert_eq!(start.runs_started().await, 1);
+        assert_eq!(
+            start.final_states(),
+            vec![(
+                JobStatus::Failed,
+                Some("no articles in the last 3 days".to_string())
+            )]
+        );
+    }
+
+    #[tokio::test]
+    async fn an_interrupted_run_that_finishes_after_the_start_is_the_recap_of_the_day() {
+        use crate::store::dao::{JobStatus, RecapDao};
+
+        let start = LateStart::new(&[Fetched::Article]);
+        let interrupted = Uuid::new_v4();
+        let dispatched = crate::pipeline::dispatch::DispatchResult {
+            job_id: interrupted,
+            genre_results: std::collections::HashMap::new(),
+            success_count: 1,
+            failure_count: 0,
+            all_genres: vec!["ai".to_string()],
+        }
+        .to_lightweight();
+        start
+            .dao
+            .save_stage_state(
+                interrupted,
+                "dispatch",
+                &serde_json::to_value(&dispatched).expect("serialize dispatch state"),
+            )
+            .await
+            .expect("save dispatch state");
+        start.dao.set_find_resumable_job_result(Ok(Some((
+            interrupted,
+            JobStatus::Running,
+            Some("dispatch".to_string()),
+            3,
+        ))));
+
+        assert_eq!(start.runs_started().await, 0);
+        assert_eq!(start.final_states(), vec![(JobStatus::Completed, None)]);
+    }
+
+    #[tokio::test]
+    async fn an_interrupted_run_that_cannot_be_finished_is_replaced_by_a_new_one() {
+        use crate::store::dao::JobStatus;
+
+        let start = LateStart::new(&[Fetched::Article]);
+        let interrupted = Uuid::new_v4();
+        start.dao.set_find_resumable_job_result(Ok(Some((
+            interrupted,
+            JobStatus::Running,
+            Some("dispatch".to_string()),
+            3,
+        ))));
+
+        assert_eq!(start.runs_started().await, 1);
+        let states: Vec<_> = start.final_states().into_iter().map(|(s, _)| s).collect();
+        assert_eq!(states, vec![JobStatus::Failed, JobStatus::Completed]);
+        let transitions = start.dao.status_transitions();
+        assert_ne!(transitions.last().map(|t| t.job_id), Some(interrupted));
+    }
+
+    #[tokio::test]
+    async fn a_missed_slot_is_not_made_up_while_another_recap_is_running() {
+        let start = LateStart::new(&[Fetched::Article]);
+        let _running = start
+            .scheduler
+            .try_acquire_run_permit()
+            .expect("run permit is free");
+
+        assert_eq!(start.runs_started().await, 0);
+        assert!(start.final_states().is_empty());
     }
 }
