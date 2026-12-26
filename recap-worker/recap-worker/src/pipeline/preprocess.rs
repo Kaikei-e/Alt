@@ -801,19 +801,25 @@ mod tests {
         );
     }
 
+    #[rstest::rstest]
+    #[case::answers_with_less_text(200, r#"{"text":"The second paragraph has the numbers."}"#)]
+    #[case::answers_with_nothing(200, r#"{"text":""}"#)]
+    #[case::refuses_the_token(401, r#"{"detail":"Unauthorized"}"#)]
+    #[case::is_broken(500, r#"{"detail":"Internal Server Error"}"#)]
     #[tokio::test]
-    async fn preprocess_fails_on_subworker_401_without_local_cleaning_fallback() {
+    async fn preprocess_takes_the_text_from_the_stored_html_when_the_subworker(
+        #[case] status: u16,
+        #[case] answer: &str,
+    ) {
         use crate::store::dao::mock::MockRecapDao;
-        use wiremock::matchers::{method, path};
-        use wiremock::{Mock, MockServer, ResponseTemplate};
+        use wiremock::{Mock, MockServer, ResponseTemplate, matchers::any};
 
         let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/v1/extract"))
+        Mock::given(any())
             .respond_with(
-                ResponseTemplate::new(401).set_body_string(r#"{"detail":"Unauthorized"}"#),
+                ResponseTemplate::new(status).set_body_raw(answer.to_string(), "application/json"),
             )
-            .expect(1)
+            .expect(0)
             .mount(&server)
             .await;
 
@@ -827,50 +833,12 @@ mod tests {
             job_id,
             articles: vec![article(
                 "html-art",
-                "<p>This is <strong>bold</strong> article content with enough length.</p>",
-                Some("Title"),
-                Some("en"),
-            )],
-        };
-
-        let err = stage.preprocess(&job, corpus).await.expect_err(
-            "401 from subworker extract must fail preprocessing instead of falling back",
-        );
-
-        assert!(crate::clients::subworker::is_subworker_auth_error(&err));
-        let chain = format!("{err:#}");
-        assert!(chain.contains("401"));
-        assert!(chain.contains("Unauthorized"));
-        server.verify().await;
-    }
-
-    #[tokio::test]
-    async fn preprocess_falls_back_to_local_cleaning_on_non_auth_error() {
-        use crate::store::dao::mock::MockRecapDao;
-        use wiremock::matchers::{method, path};
-        use wiremock::{Mock, MockServer, ResponseTemplate};
-
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/v1/extract"))
-            .respond_with(
-                ResponseTemplate::new(500).set_body_string(r#"{"detail":"Internal Server Error"}"#),
-            )
-            .expect(1)
-            .mount(&server)
-            .await;
-
-        let dao: Arc<dyn RecapDao> = Arc::new(MockRecapDao::new());
-        let subworker = Arc::new(SubworkerClient::new(server.uri(), 10, None).unwrap());
-        let stage = TextPreprocessStage::new(4, dao, subworker);
-
-        let job_id = Uuid::new_v4();
-        let job = JobContext::new(job_id, vec!["general".to_string()]);
-        let corpus = FetchedCorpus {
-            job_id,
-            articles: vec![article(
-                "html-art",
-                "<p>This is <strong>bold</strong> article content with enough length.</p>",
+                concat!(
+                    "<div><h2>What changed</h2>",
+                    "<p>The <strong>first</strong> paragraph has the reason.</p>",
+                    "<ul><li>One item of the list</li></ul>",
+                    "<p>The second paragraph has the numbers.</p></div>",
+                ),
                 Some("Title"),
                 Some("en"),
             )],
@@ -879,10 +847,23 @@ mod tests {
         let result = stage
             .preprocess(&job, corpus)
             .await
-            .expect("non-auth subworker error must still fall back to local cleaning");
+            .expect("the text is already here, so nobody can refuse it");
 
-        assert_eq!(result.articles.len(), 1);
-        assert!(result.articles[0].is_html_cleaned);
+        let lines: Vec<&str> = result.articles[0]
+            .body
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .collect();
+        assert_eq!(
+            lines,
+            vec![
+                "What changed",
+                "The first paragraph has the reason.",
+                "One item of the list",
+                "The second paragraph has the numbers.",
+            ]
+        );
         server.verify().await;
     }
 }
