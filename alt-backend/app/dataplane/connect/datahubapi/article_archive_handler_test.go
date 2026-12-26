@@ -248,7 +248,7 @@ func TestArchiveArticle_EventNamesTheFeed(t *testing.T) {
 	db.ExpectQuery("SELECT id FROM feeds").WithArgs("https://example.com/a").
 		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(feedID))
 	db.ExpectBegin()
-	db.ExpectQuery("INSERT INTO articles").WithArgs(pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg()).
+	db.ExpectQuery("INSERT INTO articles").WithArgs(pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg()).
 		WillReturnRows(pgxmock.NewRows([]string{"id", "created"}).AddRow(uuid.New(), true))
 	db.ExpectExec("INSERT INTO outbox_events").WithArgs(pgxmock.AnyArg(), pgxmock.AnyArg()).
 		WillReturnResult(pgxmock.NewResult("INSERT", 1))
