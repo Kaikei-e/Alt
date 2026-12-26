@@ -28,9 +28,11 @@ type summaryVersionDriver interface {
 	MarkSummaryVersionSuperseded(ctx context.Context, articleID, newVersionID, userID uuid.UUID) (*domain.SummaryVersion, error)
 	GetSummaryVersionByID(ctx context.Context, summaryVersionID, userID uuid.UUID) (domain.SummaryVersion, error)
 	GetLatestSummaryVersionForUser(ctx context.Context, articleID uuid.UUID, userID *uuid.UUID) (domain.SummaryVersion, error)
+	ListOwedSummaryVersions(ctx context.Context, limit int) ([]domain.OwedSummaryVersion, error)
+	SettleSummaryVersionEvent(ctx context.Context, summaryVersionID uuid.UUID) error
 }
 
-// SummaryVersionGateway implements datahub_capability_port.SummaryVersionPort.
+// SummaryVersionGateway serves the version RPCs and the summary event relay.
 type SummaryVersionGateway struct {
 	db summaryVersionDriver
 }
@@ -74,6 +76,21 @@ func (g *SummaryVersionGateway) GetLatestSummaryVersion(ctx context.Context, art
 		return domain.SummaryVersion{}, fmt.Errorf("get latest summary version for article %s: %w", articleID, err)
 	}
 	return sv, nil
+}
+
+func (g *SummaryVersionGateway) ListOwedSummaryVersions(ctx context.Context, limit int) ([]domain.OwedSummaryVersion, error) {
+	owed, err := g.db.ListOwedSummaryVersions(ctx, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list owed summary versions: %w", err)
+	}
+	return owed, nil
+}
+
+func (g *SummaryVersionGateway) SettleSummaryVersionEvent(ctx context.Context, summaryVersionID uuid.UUID) error {
+	if err := g.db.SettleSummaryVersionEvent(ctx, summaryVersionID); err != nil {
+		return fmt.Errorf("settle summary version %s: %w", summaryVersionID, err)
+	}
+	return nil
 }
 
 // tagSetVersionDriver is the tag-set half, with the same advisory-lock note as

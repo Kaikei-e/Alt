@@ -51,20 +51,7 @@ func (s *stubSummaryVersions) CreateSummaryVersion(_ context.Context, sv domain.
 	return nil
 }
 
-func (s *stubSummaryVersions) MarkSummaryVersionSuperseded(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) (*domain.SummaryVersion, error) {
-	return nil, nil
-}
-
-func (s *stubSummaryVersions) AppendKnowledgeEvent(context.Context, domain.KnowledgeEvent) (int64, error) {
-	return 1, nil
-}
-
-func newStreamVersionUsecase(versions *stubSummaryVersions) *create_summary_version_usecase.CreateSummaryVersionUsecase {
-	return create_summary_version_usecase.NewCreateSummaryVersionUsecase(versions, versions, versions)
-}
-
-// streamSummary runs StreamSummarize against a real pre-processor stream and
-// returns the text the reader ends up with.
+// streamSummary runs StreamSummarize against a pre-processor stream and returns the text the reader ends up with.
 func streamSummary(t *testing.T, articleID string, versions *stubSummaryVersions) (*stubArticleStore, string) {
 	t.Helper()
 	logger.InitLogger()
@@ -84,7 +71,7 @@ func streamSummary(t *testing.T, articleID string, versions *stubSummaryVersions
 		ArticleStore:         store,
 		ResolveArticle:       resolve_article_usecase.New(store, &stubExtractor{}),
 		PreProcessorClient:   preprocessor_connect.NewConnectPreProcessorClientWithHTTPClient(pp.URL, pp.Client()),
-		CreateSummaryVersion: newStreamVersionUsecase(versions),
+		CreateSummaryVersion: create_summary_version_usecase.NewCreateSummaryVersionUsecase(versions),
 	}, &config.Config{}, slog.Default())
 
 	userCtx, err := domain.GetUserFromContext(createAuthContext())
@@ -123,8 +110,7 @@ func TestStreamSummarize_SavesTheSummaryAndItsVersion(t *testing.T) {
 	assert.Equal(t, streamedSummary, versions.created[0].SummaryText)
 }
 
-// A saved summary takes the article off the unsummarized list for good, so one
-// saved without a version could never reach Knowledge Home.
+// No path picks a summarized article up again, so one saved without a version could never reach Knowledge Home.
 func TestStreamSummarize_LeavesTheArticleUnsummarizedWhenItsVersionCannotBeWritten(t *testing.T) {
 	versions := &stubSummaryVersions{err: errors.New("data hub unavailable")}
 

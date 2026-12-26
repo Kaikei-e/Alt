@@ -24,12 +24,7 @@ import (
 // summary_version_port.{Create,GetLatest,GetByID,MarkSuperseded} and
 // tag_set_version_port.{Create,GetByID,MarkSuperseded}.
 //
-// What does not move here is the knowledge event. create_summary_version_usecase
-// writes the version, appends SummaryVersionCreated to knowledge-sovereign, then
-// supersedes and appends SummarySuperseded; the two appends are calls to another
-// service and stay with the caller (ADR-000954 D4). The order between them is
-// the caller's too, which is why this gateway offers no combined procedure that
-// would make that order invisible.
+// The knowledge event of a summary version is sent by alt-data-hub's relay, not by the caller.
 // versionDataHubClient isolates the data-hub RPCs called by VersionGateway.
 type versionDataHubClient interface {
 	CreateSummaryVersion(context.Context, *connect.Request[datahubv1.CreateSummaryVersionRequest]) (*connect.Response[datahubv1.CreateSummaryVersionResponse], error)
@@ -49,8 +44,7 @@ func NewVersionGateway(client datahubv1connect.DataHubServiceClient) *VersionGat
 	if client == nil {
 		panic("datahub_gateway: VersionGateway requires a DataHubService client — " +
 			"a nil client would make every summary and tag-set version fail to " +
-			"persist while the knowledge events describing them were still " +
-			"appended, leaving sovereign pointing at versions that do not exist " +
+			"persist, and Knowledge Home would never hear of them " +
 			"(see .claude/rules/di-wiring.md)")
 	}
 	return &VersionGateway{client: client}
@@ -63,9 +57,7 @@ func NewVersionGateway(client datahubv1connect.DataHubServiceClient) *VersionGat
 // CreateSummaryVersion appends one version. Append-only: there is no update
 // beside it, here or on the wire.
 //
-// sv.ArticleTitle is deliberately not sent. It is transport for the
-// SummaryVersionCreated event payload rather than a column, and the caller that
-// set it is the same one that builds the event.
+// sv.ArticleTitle is deliberately not sent: it is not a column, and the event relay reads the title from the article.
 func (g *VersionGateway) CreateSummaryVersion(ctx context.Context, sv domain.SummaryVersion) error {
 	_, err := g.client.CreateSummaryVersion(ctx, connect.NewRequest(&datahubv1.CreateSummaryVersionRequest{
 		Version: summaryVersionToProto(sv),

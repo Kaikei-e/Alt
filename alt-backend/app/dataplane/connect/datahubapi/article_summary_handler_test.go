@@ -14,7 +14,6 @@ import (
 	"alt/domain"
 	datahubv1 "alt/gen/proto/services/datahub/v1"
 	"alt/mocks"
-	"alt/shared/usecase/create_summary_version_usecase"
 )
 
 func TestSaveArticleSummary_Success(t *testing.T) {
@@ -26,10 +25,11 @@ func TestSaveArticleSummary_Success(t *testing.T) {
 
 	mockSave.EXPECT().
 		SaveArticleSummary(gomock.Any(), internal_article_port.SaveArticleSummaryParams{
-			ArticleID: "article-1",
-			UserID:    "user-uuid-1",
-			Summary:   "This is a summary",
-			Language:  "ja",
+			ArticleID:    "article-1",
+			UserID:       "user-uuid-1",
+			Summary:      "This is a summary",
+			VersionModel: "pre-processor",
+			Language:     "ja",
 		}).
 		Return(nil)
 
@@ -77,6 +77,8 @@ func TestSaveArticleSummary_ForwardsArticleTitle(t *testing.T) {
 		UserId:       "user-uuid-1",
 		ArticleTitle: "The article",
 		Summary:      "This is a summary",
+
+		SummaryVersioning: datahubv1.SummaryVersioning_SUMMARY_VERSIONING_SKIP,
 	})
 
 	if _, err := h.SaveArticleSummary(context.Background(), req); err != nil {
@@ -84,26 +86,17 @@ func TestSaveArticleSummary_ForwardsArticleTitle(t *testing.T) {
 	}
 }
 
-// Once the summary is durable, a sovereign outage is not the caller's problem.
-// The only remedy a caller has is to send the summary again, and for
-// pre-processor that means running the model again and, after three attempts,
-// giving the article up for good.
+// A caller can only answer an error by running the model again, so a sovereign outage must not become one.
 func TestSaveArticleSummary_AcknowledgesTheSaveDuringASovereignOutage(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	mockSave := mocks.NewMockSaveArticleSummaryPort(ctrl)
-	mockVersion := mocks.NewMockCreateSummaryVersionPort(ctrl)
 	sovereignDown := &stubKnowledgeEventPort{err: errors.New("sovereign unavailable")}
 
 	h := NewHandler(nil, nil, nil, nil, nil, &fakeSystemUser{}, &fakeRecentArticles{}, nil,
 		WithArticleIngestionPorts(nil, nil, mockSave, nil, nil, nil),
-		WithKnowledgeEventPort(sovereignDown),
-		WithKnowledgeVersionUsecases(
-			create_summary_version_usecase.NewCreateSummaryVersionUsecase(mockVersion, sovereignDown, &fakeSummaryVersionPort{}),
-			nil,
-		))
+		WithKnowledgeEventPort(sovereignDown))
 
 	mockSave.EXPECT().SaveArticleSummary(gomock.Any(), gomock.Any()).Return(nil)
-	mockVersion.EXPECT().CreateSummaryVersion(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
 
 	resp, err := h.SaveArticleSummary(context.Background(), connect.NewRequest(&datahubv1.SaveArticleSummaryRequest{
 		ArticleId: "11111111-1111-1111-1111-111111111111",
@@ -331,18 +324,15 @@ func TestSaveArticleSummary_PlaceholderSkipsVersioning(t *testing.T) {
 		t.Run(text, func(t *testing.T) {
 			ctrl := gomock.NewController(t)
 			mockSave := mocks.NewMockSaveArticleSummaryPort(ctrl)
-			mockVersion := mocks.NewMockCreateSummaryVersionPort(ctrl)
-			stubEvents := &stubKnowledgeEventPort{}
 
 			h := NewHandler(nil, nil, nil, nil, nil, &fakeSystemUser{}, &fakeRecentArticles{}, nil,
-				WithArticleIngestionPorts(nil, nil, mockSave, nil, nil, nil),
-				WithKnowledgeVersionUsecases(
-					create_summary_version_usecase.NewCreateSummaryVersionUsecase(mockVersion, stubEvents, &fakeSummaryVersionPort{}),
-					nil,
-				))
+				WithArticleIngestionPorts(nil, nil, mockSave, nil, nil, nil))
 
-			mockSave.EXPECT().SaveArticleSummary(gomock.Any(), gomock.Any()).Return(nil)
-			// Expect ZERO calls to CreateSummaryVersion and ZERO knowledge events emitted.
+			mockSave.EXPECT().SaveArticleSummary(gomock.Any(), internal_article_port.SaveArticleSummaryParams{
+				ArticleID: "11111111-1111-1111-1111-111111111111",
+				UserID:    testTenantID,
+				Summary:   text,
+			}).Return(nil)
 
 			req := connect.NewRequest(&datahubv1.SaveArticleSummaryRequest{
 				ArticleId: "11111111-1111-1111-1111-111111111111",
@@ -356,9 +346,6 @@ func TestSaveArticleSummary_PlaceholderSkipsVersioning(t *testing.T) {
 			}
 			if !resp.Msg.GetSuccess() {
 				t.Fatal("expected success")
-			}
-			if stubEvents.called {
-				t.Fatalf("expected 0 knowledge events for placeholder summary, got %+v", stubEvents.lastEvent)
 			}
 		})
 	}

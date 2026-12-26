@@ -26,3 +26,12 @@ type SummaryVersion struct {
 	SupersededBy     *uuid.UUID `json:"superseded_by" db:"superseded_by"`
 	ArticleTitle     string     `json:"-" db:"-"`
 }
+
+// OwedSummaryVersion is a summary version whose knowledge event is not yet known to be in the event log.
+type OwedSummaryVersion struct {
+	SummaryVersion
+	// SavedText is the summary as it is saved now; quality control may have replaced it with a placeholder.
+	SavedText string
+	// Previous is the version this one replaces, with only its ID and text set.
+	Previous *SummaryVersion
+}

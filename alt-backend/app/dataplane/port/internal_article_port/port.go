@@ -96,6 +96,8 @@ type SaveArticleSummaryParams struct {
 	// did not know it; pre-processor never does.
 	ArticleTitle string
 	Summary      string
+	// VersionModel, when set, also records the summary as a new version by that model in the same transaction.
+	VersionModel string
 	// Language is accepted and not persisted — article_summaries has no such
 	// column. Kept on the way in rather than dropped at the wire so that the
 	// place where it stops is the driver, where the absent column is visible.

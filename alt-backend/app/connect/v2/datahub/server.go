@@ -86,7 +86,7 @@ func SetupConnectHandlers(mux *http.ServeMux, container *datahubdi.DataHubCompon
 		datahubapi.WithSummarizationPorts(articleGw, articleGw),
 		datahubapi.WithBackfillPorts(feedGw),
 		datahubapi.WithEventPublisher(container.EventPublisher),
-		datahubapi.WithKnowledgeVersionUsecases(container.CreateSummaryVersionUsecase, container.CreateTagSetVersionUsecase),
+		datahubapi.WithTagSetVersionUsecase(container.CreateTagSetVersionUsecase),
 		datahubapi.WithKnowledgeEventPort(container.SovereignClient),
 		datahubapi.WithRAGToolPorts(container.FetchTagCloudUsecase, container.FetchArticlesByTagUsecase),
 		datahubapi.WithRecapArticlesUsecase(container.RecapArticlesUsecase),

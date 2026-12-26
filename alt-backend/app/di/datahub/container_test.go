@@ -45,8 +45,7 @@ func TestDataHubComponents_OmitsWhatItsBinaryDoesNotBuild(t *testing.T) {
 		"RecapArticlesUsecase", "FeedsInWindowUsecase",
 		"FetchRecentArticlesUsecase",
 		"CreateTagSetVersionUsecase", "SovereignClient",
-		// The only sender of summary events. Without it every summary is
-		// saved and none of them reaches Knowledge Home.
+		// Without it every summary is saved and none of them reaches Knowledge Home.
 		"SummaryEventRelay",
 		"FetchTagCloudUsecase", "FetchArticlesByTagUsecase",
 		// Asserted positively rather than left

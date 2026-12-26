@@ -12,6 +12,7 @@ import (
 )
 
 type mockSummaryVersionDriver struct {
+	summaryVersionDriver
 	gotSupersedeArticleID uuid.UUID
 	gotSupersedeNewID     uuid.UUID
 	gotSupersedeUserID    uuid.UUID

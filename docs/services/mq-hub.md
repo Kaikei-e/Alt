@@ -74,7 +74,7 @@ mq-hub 自体はどの stream にも `EventType` の意味を紐付けない、�
 | TagGenerationRequested | mq-hub | `alt:events:tags` | tag-generator (`tag-generator-tags-group`。`alt:events:articles` 用の `tag-generator-group` とは別グループ) | 同期タグ生成の request-reply パターン (`GenerateTagsForArticle` RPC)。専用の返信ストリーム `alt:replies:tags:<correlation_id>` を都度作成し、応答後に削除する。削除失敗時や、遅れて返信が届き `XADD` でストリームが再生成された場合に備え、削除処理と同時に TTL 5m を必ず付与する (`REPLY_STREAM_SWEEP_ENABLED` の周期 sweep はこの TTL 付与を取りこぼしたストリームに再適用する保険) |
 | TagGenerationCompleted | tag-generator | `alt:replies:tags:<correlation_id>` | mq-hub | `TagGenerationRequested` への応答。タイムアウトは `TimeoutMs` 未指定/0 のとき既定 60s、呼び出し側指定値でも 120s に clamp される (`usecase/generate_tags_usecase.go`) |
 
-> **Note:** Knowledge Home events (`SummaryVersionCreated`, `TagSetVersionCreated`, etc.) are internal to alt-backend's event sourcing system (`knowledge_events` table) and do NOT flow through mq-hub or Redis Streams. They are created as side effects when `SaveArticleSummary` or `UpsertArticleTags` is called via the Internal API.
+> **Note:** Knowledge Home events (`SummaryVersionCreated`, `TagSetVersionCreated`, etc.) are internal to alt-backend's event sourcing system (`knowledge_events` table) and do NOT flow through mq-hub or Redis Streams. `TagSetVersionCreated` is appended while `UpsertArticleTags` runs; the summary events are appended by alt-data-hub's relay from the stored `summary_versions` rows ([[001151]]).
 
 ## Event Structure
 

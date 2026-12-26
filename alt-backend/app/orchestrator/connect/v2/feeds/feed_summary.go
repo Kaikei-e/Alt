@@ -163,25 +163,10 @@ waitLoop:
 	}
 
 	if fullSummary != "" && resolvedArticleID != "" {
-		if err := h.deps.ArticleStore.SaveArticleSummary(ctx, resolvedArticleID, userCtx.UserID.String(), resolvedTitle, fullSummary); err != nil {
+		if err := h.saveStreamedSummary(ctx, resolvedArticleID, userCtx.UserID, resolvedTitle, fullSummary); err != nil {
 			h.logger.ErrorContext(ctx, "failed to save summary", "error", err, "article_id", resolvedArticleID)
 		} else {
 			h.logger.InfoContext(ctx, "summary saved", "article_id", resolvedArticleID, "summary_length", len(fullSummary))
-
-			if h.deps.CreateSummaryVersion != nil {
-				articleUUID, parseErr := uuid.Parse(resolvedArticleID)
-				if parseErr == nil {
-					sv := domain.SummaryVersion{
-						ArticleID:   articleUUID,
-						UserID:      userCtx.UserID,
-						SummaryText: fullSummary,
-						Model:       "stream-summarize",
-					}
-					if svErr := h.deps.CreateSummaryVersion.Execute(ctx, sv); svErr != nil {
-						h.logger.ErrorContext(ctx, "failed to create summary version", "error", svErr, "article_id", resolvedArticleID)
-					}
-				}
-			}
 		}
 	}
 
@@ -192,4 +177,21 @@ waitLoop:
 		IsCached:    false,
 		FullSummary: &fullSummary,
 	})
+}
+
+// saveStreamedSummary writes the version first: a summary saved without one would never reach Knowledge Home.
+func (h *Handler) saveStreamedSummary(ctx context.Context, articleID string, userID uuid.UUID, title, summary string) error {
+	articleUUID, err := uuid.Parse(articleID)
+	if err != nil {
+		return fmt.Errorf("article id: %w", err)
+	}
+	if err := h.deps.CreateSummaryVersion.Execute(ctx, domain.SummaryVersion{
+		ArticleID:   articleUUID,
+		UserID:      userID,
+		SummaryText: summary,
+		Model:       "stream-summarize",
+	}); err != nil {
+		return err
+	}
+	return h.deps.ArticleStore.SaveArticleSummary(ctx, articleID, userID.String(), title, summary)
 }

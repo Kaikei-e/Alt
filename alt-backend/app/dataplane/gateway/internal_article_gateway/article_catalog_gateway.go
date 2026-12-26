@@ -6,7 +6,10 @@ import (
 	"time"
 
 	"alt/dataplane/port/internal_article_port"
+	"alt/domain"
 	"alt/shared/driver/alt_db"
+
+	"github.com/google/uuid"
 )
 
 // ArticleCatalogGateway implements internal article API ports using AltDBRepository.
@@ -99,8 +102,29 @@ func (g *ArticleCatalogGateway) CreateArticle(ctx context.Context, params intern
 // Language stops here. article_summaries has no language column, so this is the
 // layer that knows the field has nowhere to go.
 func (g *ArticleCatalogGateway) SaveArticleSummary(ctx context.Context, params internal_article_port.SaveArticleSummaryParams) error {
-	err := g.repo.SaveArticleSummary(ctx, params.ArticleID, params.UserID, params.ArticleTitle, params.Summary)
+	if params.VersionModel == "" {
+		if err := g.repo.SaveArticleSummary(ctx, params.ArticleID, params.UserID, params.ArticleTitle, params.Summary); err != nil {
+			return fmt.Errorf("SaveArticleSummary: %w", err)
+		}
+		return nil
+	}
+
+	articleID, err := uuid.Parse(params.ArticleID)
 	if err != nil {
+		return fmt.Errorf("SaveArticleSummary article id: %w", err)
+	}
+	userID, err := uuid.Parse(params.UserID)
+	if err != nil {
+		return fmt.Errorf("SaveArticleSummary user id: %w", err)
+	}
+	if err := g.repo.SaveVersionedArticleSummary(ctx, params.ArticleTitle, domain.SummaryVersion{
+		SummaryVersionID: uuid.New(),
+		ArticleID:        articleID,
+		UserID:           userID,
+		GeneratedAt:      time.Now(),
+		Model:            params.VersionModel,
+		SummaryText:      params.Summary,
+	}); err != nil {
 		return fmt.Errorf("SaveArticleSummary: %w", err)
 	}
 	return nil

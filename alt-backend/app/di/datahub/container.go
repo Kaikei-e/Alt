@@ -35,6 +35,8 @@ import (
 	"alt/dataplane/usecase/outbox_usecase"
 	"alt/dataplane/usecase/push_delivery_usecase"
 	"alt/dataplane/usecase/recap_articles_usecase"
+	"alt/dataplane/usecase/relay_summary_events_usecase"
+	"alt/dataplane/worker/summary_event_relay"
 	"alt/di"
 	"alt/orchestrator/usecase/fetch_recent_articles_usecase"
 	"alt/shared/driver/alt_db"
@@ -42,7 +44,6 @@ import (
 	"alt/shared/driver/sovereign_client"
 	"alt/shared/gateway/event_publisher_gateway"
 	"alt/shared/port/event_publisher_port"
-	"alt/shared/usecase/create_summary_version_usecase"
 	"alt/shared/usecase/fetch_articles_by_tag_usecase"
 	"alt/shared/usecase/fetch_tag_cloud_usecase"
 
@@ -80,8 +81,8 @@ type DataHubComponents struct {
 
 	// Versioned artifacts (append-first: summaries and tag sets are versioned,
 	// never overwritten).
-	CreateSummaryVersionUsecase *create_summary_version_usecase.CreateSummaryVersionUsecase
-	CreateTagSetVersionUsecase  *create_tag_set_version_usecase.CreateTagSetVersionUsecase
+	SummaryEventRelay          *summary_event_relay.Runner
+	CreateTagSetVersionUsecase *create_tag_set_version_usecase.CreateTagSetVersionUsecase
 
 	// RAG tool reads
 	FetchTagCloudUsecase      *fetch_tag_cloud_usecase.FetchTagCloudUsecase
@@ -215,7 +216,7 @@ func NewDataHubComponents(pool *pgxpool.Pool, cfg *config.Config, mtlsClient *ht
 	// Versioned artifacts.
 	//
 	// The same two gateways serve the DataHubService procedures and the
-	// in-process usecases behind SaveArticleSummary / UpsertArticleTags. One
+	// in-process work of the summary event relay and of UpsertArticleTags. One
 	// object per table, so a version written through the RPC and one written
 	// through the chained usecase take the identical path, advisory lock
 	// included — and the capability port names its methods after the artifact
@@ -223,8 +224,9 @@ func NewDataHubComponents(pool *pgxpool.Pool, cfg *config.Config, mtlsClient *ht
 	// satisfied by the same type, with no adapter in between.
 	summaryVersionGw := datahub_capability_gateway.NewSummaryVersionGateway(altDB)
 	tagSetVersionGw := datahub_capability_gateway.NewTagSetVersionGateway(altDB)
-	createSummaryVersionUC := create_summary_version_usecase.NewCreateSummaryVersionUsecase(
-		summaryVersionGw, sovereignCli, summaryVersionGw,
+	summaryEventRelay := summary_event_relay.NewRunner(
+		relay_summary_events_usecase.NewUsecase(summaryVersionGw, sovereignCli, summaryVersionGw),
+		slog.Default(),
 	)
 	createTagSetVersionUC := create_tag_set_version_usecase.NewCreateTagSetVersionUsecase(
 		tagSetVersionGw, sovereignCli, tagSetVersionGw,
@@ -335,22 +337,22 @@ func NewDataHubComponents(pool *pgxpool.Pool, cfg *config.Config, mtlsClient *ht
 		"procedures", 10)
 
 	return &DataHubComponents{
-		Config:                      cfg,
-		AltDBRepository:             altDB,
-		KratosClient:                kratosCli,
-		MQHubClient:                 mqhubClient,
-		EventPublisher:              eventPublisher,
-		SovereignClient:             sovereignCli,
-		ArticleCatalogGateway:       articleCatalogGw,
-		FeedCatalogGateway:          feedCatalogGw,
-		TagCatalogGateway:           tagCatalogGw,
-		CreateSummaryVersionUsecase: createSummaryVersionUC,
-		CreateTagSetVersionUsecase:  createTagSetVersionUC,
-		FetchTagCloudUsecase:        fetchTagCloudUC,
-		FetchArticlesByTagUsecase:   fetchArticlesByTagUC,
-		RecapArticlesUsecase:        recapArticlesUC,
-		FeedsInWindowUsecase:        feedsInWindowUC,
-		FetchRecentArticlesUsecase:  fetchRecentArticlesUC,
+		Config:                     cfg,
+		AltDBRepository:            altDB,
+		KratosClient:               kratosCli,
+		MQHubClient:                mqhubClient,
+		EventPublisher:             eventPublisher,
+		SovereignClient:            sovereignCli,
+		ArticleCatalogGateway:      articleCatalogGw,
+		FeedCatalogGateway:         feedCatalogGw,
+		TagCatalogGateway:          tagCatalogGw,
+		SummaryEventRelay:          summaryEventRelay,
+		CreateTagSetVersionUsecase: createTagSetVersionUC,
+		FetchTagCloudUsecase:       fetchTagCloudUC,
+		FetchArticlesByTagUsecase:  fetchArticlesByTagUC,
+		RecapArticlesUsecase:       recapArticlesUC,
+		FeedsInWindowUsecase:       feedsInWindowUC,
+		FetchRecentArticlesUsecase: fetchRecentArticlesUC,
 
 		OutboxUsecase:          outboxUC,
 		OgImageGateway:         ogImageGw,

@@ -33,7 +33,7 @@ func TestBatchUpsertArticleTags_Success(t *testing.T) {
 
 	h := NewHandler(nil, nil, nil, nil, nil, &fakeSystemUser{}, &fakeRecentArticles{}, nil,
 		WithTagCatalogPorts(nil, mockBatchUpsert, nil),
-		WithKnowledgeVersionUsecases(nil, uc))
+		WithTagSetVersionUsecase(uc))
 
 	mockBatchUpsert.EXPECT().
 		BatchUpsertArticleTags(gomock.Any(), gomock.Any()).
@@ -85,7 +85,7 @@ func TestUpsertArticleTags_ValidationAndSuccess(t *testing.T) {
 
 	h := NewHandler(nil, nil, nil, nil, nil, &fakeSystemUser{}, &fakeRecentArticles{}, nil,
 		WithTagCatalogPorts(mockUpsert, nil, nil),
-		WithKnowledgeVersionUsecases(nil, uc))
+		WithTagSetVersionUsecase(uc))
 
 	t.Run("missing article_id returns CodeInvalidArgument", func(t *testing.T) {
 		_, err := h.UpsertArticleTags(context.Background(), connect.NewRequest(&datahubv1.UpsertArticleTagsRequest{}))
@@ -129,7 +129,7 @@ func TestUpsertArticleTags_OwnerResolutionAndErrors(t *testing.T) {
 
 		h := NewHandler(nil, nil, nil, nil, mockGetByID, &fakeSystemUser{}, &fakeRecentArticles{}, testLogger(),
 			WithTagCatalogPorts(mockUpsert, nil, nil),
-			WithKnowledgeVersionUsecases(nil, uc),
+			WithTagSetVersionUsecase(uc),
 		)
 
 		mockUpsert.EXPECT().
@@ -160,7 +160,7 @@ func TestUpsertArticleTags_OwnerResolutionAndErrors(t *testing.T) {
 
 		h := NewHandler(nil, nil, nil, nil, mockGetByID, &fakeSystemUser{}, &fakeRecentArticles{}, testLogger(),
 			WithTagCatalogPorts(mockUpsert, nil, nil),
-			WithKnowledgeVersionUsecases(nil, uc),
+			WithTagSetVersionUsecase(uc),
 		)
 
 		mockUpsert.EXPECT().
@@ -194,7 +194,7 @@ func TestUpsertArticleTags_OwnerResolutionAndErrors(t *testing.T) {
 
 		h := NewHandler(nil, nil, nil, nil, mockGetByID, &fakeSystemUser{}, &fakeRecentArticles{}, logger,
 			WithTagCatalogPorts(mockUpsert, nil, nil),
-			WithKnowledgeVersionUsecases(nil, uc),
+			WithTagSetVersionUsecase(uc),
 		)
 
 		mockUpsert.EXPECT().
@@ -226,7 +226,7 @@ func TestUpsertArticleTags_OwnerResolutionAndErrors(t *testing.T) {
 
 		h := NewHandler(nil, nil, nil, nil, mockGetByID, &fakeSystemUser{}, &fakeRecentArticles{}, testLogger(),
 			WithTagCatalogPorts(mockUpsert, nil, nil),
-			WithKnowledgeVersionUsecases(nil, uc),
+			WithTagSetVersionUsecase(uc),
 		)
 
 		mockUpsert.EXPECT().
@@ -255,7 +255,7 @@ func TestUpsertArticleTags_OwnerResolutionAndErrors(t *testing.T) {
 
 		h := NewHandler(nil, nil, nil, nil, mockGetByID, &fakeSystemUser{}, &fakeRecentArticles{}, testLogger(),
 			WithTagCatalogPorts(mockUpsert, nil, nil),
-			WithKnowledgeVersionUsecases(nil, uc),
+			WithTagSetVersionUsecase(uc),
 		)
 
 		mockUpsert.EXPECT().
@@ -295,7 +295,7 @@ func TestUpsertArticleTags_OwnerResolutionAndErrors(t *testing.T) {
 
 		h := NewHandler(nil, nil, nil, nil, nil, &fakeSystemUser{}, &fakeRecentArticles{}, testLogger(),
 			WithTagCatalogPorts(mockUpsert, nil, nil),
-			WithKnowledgeVersionUsecases(nil, uc),
+			WithTagSetVersionUsecase(uc),
 		)
 
 		mockUpsert.EXPECT().
@@ -329,7 +329,7 @@ func TestBatchUpsertArticleTags_OwnerResolutionAndErrors(t *testing.T) {
 
 		h := NewHandler(nil, nil, nil, nil, mockGetByID, &fakeSystemUser{}, &fakeRecentArticles{}, testLogger(),
 			WithTagCatalogPorts(nil, mockBatchUpsert, nil),
-			WithKnowledgeVersionUsecases(nil, uc),
+			WithTagSetVersionUsecase(uc),
 		)
 
 		mockBatchUpsert.EXPECT().
@@ -365,7 +365,7 @@ func TestBatchUpsertArticleTags_OwnerResolutionAndErrors(t *testing.T) {
 
 		h := NewHandler(nil, nil, nil, nil, mockGetByID, &fakeSystemUser{}, &fakeRecentArticles{}, testLogger(),
 			WithTagCatalogPorts(nil, mockBatchUpsert, nil),
-			WithKnowledgeVersionUsecases(nil, uc),
+			WithTagSetVersionUsecase(uc),
 		)
 
 		mockBatchUpsert.EXPECT().
@@ -396,7 +396,7 @@ func TestBatchUpsertArticleTags_OwnerResolutionAndErrors(t *testing.T) {
 
 		h := NewHandler(nil, nil, nil, nil, mockGetByID, &fakeSystemUser{}, &fakeRecentArticles{}, testLogger(),
 			WithTagCatalogPorts(nil, mockBatchUpsert, nil),
-			WithKnowledgeVersionUsecases(nil, uc),
+			WithTagSetVersionUsecase(uc),
 		)
 
 		mockBatchUpsert.EXPECT().
@@ -425,7 +425,7 @@ func TestBatchUpsertArticleTags_OwnerResolutionAndErrors(t *testing.T) {
 
 		h := NewHandler(nil, nil, nil, nil, mockGetByID, &fakeSystemUser{}, &fakeRecentArticles{}, testLogger(),
 			WithTagCatalogPorts(nil, mockBatchUpsert, nil),
-			WithKnowledgeVersionUsecases(nil, uc),
+			WithTagSetVersionUsecase(uc),
 		)
 
 		batchReq := &datahubv1.BatchUpsertArticleTagsRequest{
@@ -455,7 +455,7 @@ func TestBatchUpsertArticleTags_OwnerResolutionAndErrors(t *testing.T) {
 		ucAfterRestart := create_tag_set_version_usecase.NewCreateTagSetVersionUsecase(tagSetPort, eventPort, tagSetPort)
 		hAfterRestart := NewHandler(nil, nil, nil, nil, mockGetByID, &fakeSystemUser{}, &fakeRecentArticles{}, testLogger(),
 			WithTagCatalogPorts(nil, mockBatchUpsert, nil),
-			WithKnowledgeVersionUsecases(nil, ucAfterRestart),
+			WithTagSetVersionUsecase(ucAfterRestart),
 		)
 
 		mockBatchUpsert.EXPECT().

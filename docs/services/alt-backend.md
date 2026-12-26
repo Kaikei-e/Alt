@@ -18,7 +18,7 @@ _Split note added: July 31, 2026_
 > | `alt-backend` | `cmd/backend` | ユーザ向け API。BFF が叩く面 | REST `:9000` / Connect `:9101` / オペレータ `:9102` / ops `:9110` |
 > | `alt-harvester` | `cmd/harvester` | `orchestrator/job/registry.go` の定期ジョブ | ops `:9110` のみ |
 > | `alt-notifier` | `cmd/notifier` | Web Push 配信ディスパッチャ（`push_deliveries` をドレインして送信、VAPID 秘密鍵はこのコンテナにのみマウント） | ops `:9110` のみ |
-> | `alt-data-hub` | `cmd/datahub` | **alt-db の唯一のオーナー**。`services.datahub.v1.DataHubService` を serve | mTLS `:9443` + ops `:9110`、publish ゼロ |
+> | `alt-data-hub` | `cmd/datahub` | **alt-db の唯一のオーナー**。`services.datahub.v1.DataHubService` を serve。要約の版を knowledge event にして送る relay もここで動く ([[001151]]) | mTLS `:9443` + ops `:9110`、publish ゼロ |
 >
 > `go build ./cmd/...` はこの 4 つに加えて `cmd/fix_article_titles`（one-shot の運用スクリプト、
 > 常駐サービスではなくコンテナ化もされていない）もビルドする。「4 バイナリ」という記述は

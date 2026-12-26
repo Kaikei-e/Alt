@@ -85,8 +85,7 @@ type ArticleStore interface {
 	SaveArticle(ctx context.Context, url, title, content string) (string, error)
 	// SaveArticleSummary upserts article_summaries. The gateway behind it tells
 	// the provider not to append a summary version of its own, because
-	// StreamSummarize appends one under its own model name immediately after —
-	// see CreateSummaryVersion below.
+	// StreamSummarize writes one itself, before it calls this.
 	SaveArticleSummary(ctx context.Context, articleID, userID, articleTitle, summary string) error
 }
 

@@ -30,6 +30,14 @@ func (h *Handler) SaveArticleSummary(ctx context.Context, req *connect.Request[d
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("user_id is required"))
 	}
 
+	// SKIP means the caller records its own version; a placeholder is not a summary and gets none.
+	versionModel := "pre-processor"
+	if req.Msg.GetSummaryVersioning() == datahubv1.SummaryVersioning_SUMMARY_VERSIONING_SKIP ||
+		domain.IsPlaceholderSummary(req.Msg.GetSummary()) {
+		versionModel = ""
+	}
+
+	// The knowledge event is the relay's job: an error here would make the caller run the model again for a saved summary.
 	err := h.saveArticleSummary.SaveArticleSummary(ctx, internal_article_port.SaveArticleSummaryParams{
 		ArticleID: req.Msg.GetArticleId(),
 		UserID:    req.Msg.GetUserId(),
@@ -37,62 +45,12 @@ func (h *Handler) SaveArticleSummary(ctx context.Context, req *connect.Request[d
 		// alt-backend's summarise paths, which do (ADR-000954 Wave 3 batch 5).
 		ArticleTitle: req.Msg.GetArticleTitle(),
 		Summary:      req.Msg.GetSummary(),
+		VersionModel: versionModel,
 		Language:     req.Msg.GetLanguage(),
 	})
 	if err != nil {
 		h.logger.Error("SaveArticleSummary failed", "error", err)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("failed to save article summary"))
-	}
-
-	// Also create summary version + knowledge event for Knowledge Home —
-	// unless the caller says it owns its own versioning.
-	//
-	// Chaining the version onto this write is right for pre-processor, which
-	// has no other way to record one, and wrong for a caller that appends its
-	// own: alt-backend's stream-summarise path does exactly that, under its own
-	// model name, and would otherwise get two versions and two
-	// SummaryVersionCreated events for one summary. The only symptom would be a
-	// duplicated entry in the Knowledge Home timeline, which no test on either
-	// side reads. SUMMARY_VERSIONING_SKIP makes the caller say so.
-	if req.Msg.GetSummaryVersioning() != datahubv1.SummaryVersioning_SUMMARY_VERSIONING_SKIP &&
-		!domain.IsPlaceholderSummary(req.Msg.GetSummary()) &&
-		h.createSummaryVersionUsecase != nil {
-		articleUUID, parseErr := uuid.Parse(req.Msg.GetArticleId())
-		userUUID, userParseErr := uuid.Parse(req.Msg.GetUserId())
-		if parseErr == nil && userParseErr == nil {
-			sv := domain.SummaryVersion{
-				ArticleID:   articleUUID,
-				UserID:      userUUID,
-				SummaryText: req.Msg.GetSummary(),
-				Model:       "pre-processor",
-			}
-			// Capture the article title at event-emission time so the
-			// Knowledge Loop projector's reproject-safe enricher can render a
-			// real card narrative (e.g. "{title} — fresh summary ready to
-			// read.") instead of falling back to the generic feed-level
-			// sentence. The lookup happens here at the handler boundary —
-			// projection time stays pure (event payload only).
-			if h.getArticleByID != nil {
-				if article, lookupErr := h.getArticleByID.GetArticleByID(ctx, req.Msg.GetArticleId()); lookupErr == nil && article != nil {
-					sv.ArticleTitle = article.Title
-				}
-			}
-			// Execute writes the summary_versions row and then appends
-			// SummaryVersionCreated, so a failure can leave a version row that
-			// no projection ever sees and no repair path visits. The RPC
-			// result is the only acknowledgement this write has — callers read
-			// nothing but Success — so it is what gets withheld, exactly as on
-			// the ArticleCreated path. Unavailable rather than Internal
-			// because the caller's correct response is to send the summary
-			// again: the re-send supersedes the orphaned version and appends
-			// the event that was lost.
-			if svErr := h.createSummaryVersionUsecase.Execute(ctx, sv); svErr != nil {
-				h.logger.Error("failed to create summary version; refusing to acknowledge the write",
-					"error", svErr, "article_id", req.Msg.GetArticleId())
-				return nil, connect.NewError(connect.CodeUnavailable,
-					errors.New("summary written but its version could not be recorded; retry"))
-			}
-		}
 	}
 
 	return connect.NewResponse(&datahubv1.SaveArticleSummaryResponse{

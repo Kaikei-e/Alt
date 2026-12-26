@@ -119,7 +119,7 @@ func (g *ArticleStoreGateway) FetchArticlesByURLs(ctx context.Context, urls []st
 // field would have blanked every title alt-backend had written.
 //
 // The versioning flag is the other, and it is the more interesting of the two.
-// The procedure appends a summary_versions row and a SummaryVersionCreated
+// The procedure appends a summary_versions row and so causes a SummaryVersionCreated
 // event as part of the write. Both callers on this side already own their
 // versioning: the stream-summarise path appends its own version under its own
 // model, and the legacy summarise usecase deliberately appends none. Letting

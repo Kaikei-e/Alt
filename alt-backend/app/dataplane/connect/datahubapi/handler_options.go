@@ -15,7 +15,6 @@ import (
 	"alt/domain"
 	"alt/shared/port/event_publisher_port"
 	"alt/shared/port/knowledge_event_port"
-	"alt/shared/usecase/create_summary_version_usecase"
 )
 
 // HandlerOption configures optional ports on the Handler.
@@ -127,13 +126,9 @@ func WithKnowledgeEventPort(port knowledge_event_port.AppendKnowledgeEventPort) 
 	}
 }
 
-// WithKnowledgeVersionUsecases configures usecases for Knowledge Home version tracking.
-func WithKnowledgeVersionUsecases(
-	summaryVersion *create_summary_version_usecase.CreateSummaryVersionUsecase,
-	tagSetVersion *create_tag_set_version_usecase.CreateTagSetVersionUsecase,
-) HandlerOption {
+// WithTagSetVersionUsecase configures the versioning of tag writes; a summary save writes its own version row.
+func WithTagSetVersionUsecase(tagSetVersion *create_tag_set_version_usecase.CreateTagSetVersionUsecase) HandlerOption {
 	return func(h *Handler) {
-		h.createSummaryVersionUsecase = summaryVersion
 		h.createTagSetVersionUsecase = tagSetVersion
 	}
 }
@@ -288,11 +283,7 @@ func WithReadStateAndTagCapabilities(
 //
 // Nil panics, as in every option before it, and the summary-version port is the
 // one where a silent Unimplemented would do the most damage. Every summary
-// alt-backend writes is accompanied by a SummaryVersionCreated event appended
-// to knowledge-sovereign by the caller; if the version write behind it
-// answered Unimplemented, the events would keep flowing and sovereign would
-// accumulate references to versions that were never persisted. Nothing would
-// look broken until somebody replayed the log (CLAUDE.md rule 8, ADR-000928).
+// alt-backend streams is saved only after its version, so all of them would be lost (CLAUDE.md rule 8, ADR-000928).
 func WithVersionAndStatsCapabilities(
 	summaryVersion datahub_capability_port.SummaryVersionPort,
 	tagSetVersion datahub_capability_port.TagSetVersionPort,
@@ -300,7 +291,7 @@ func WithVersionAndStatsCapabilities(
 ) HandlerOption {
 	switch {
 	case summaryVersion == nil:
-		panic("datahubapi: SummaryVersionPort is required — summary_versions has no other route, and the knowledge events describing those versions are appended regardless")
+		panic("datahubapi: SummaryVersionPort is required — summary_versions has no other route, and Knowledge Home learns of a summary only from its version")
 	case tagSetVersion == nil:
 		panic("datahubapi: TagSetVersionPort is required — tag_set_versions has no other route, and TagSetVersionCreated is appended regardless")
 	case stats == nil:

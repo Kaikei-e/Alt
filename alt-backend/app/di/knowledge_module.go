@@ -151,11 +151,7 @@ func newKnowledgeModule(infra *InfraModule, article *ArticleModule) *KnowledgeMo
 	//
 	// The two versioned artifacts come from alt-data-hub since ADR-000954
 	// Wave 3 batch 5 (catalog §2.K). One gateway satisfies both sets of ports
-	// because they are the same three operations asked of two tables; what it
-	// deliberately does not carry is the knowledge event, which
-	// create_summary_version_usecase still appends through sovereignCli below.
-	// The order between "write the version" and "announce it" stays here, where
-	// a reader can see it (ADR-000954 D4).
+	// because they are the same three operations asked of two tables.
 	versionGw := infra.VersionGateway
 	featureFlagGw := feature_flag_gateway.NewGateway(&cfg.KnowledgeHome)
 	// Catalog §2.N and §2.C W3-C8, served by alt-data-hub since ADR-000954
@@ -274,7 +270,7 @@ func newKnowledgeModule(infra *InfraModule, article *ArticleModule) *KnowledgeMo
 	resolveTakeawayQuestionUC := reading_curation_usecase.NewResolveTakeawayQuestionUsecase(sovereignCli, readingCurationGw, time.Now)
 	slog.Info("reading_takeaway_usecases_enabled", "revisit_connections_lane", readingConnections.Enabled)
 	appendKnowledgeEventUC := append_knowledge_event_usecase.NewAppendKnowledgeEventUsecase(sovereignCli)
-	createSummaryVersionUC := create_summary_version_usecase.NewCreateSummaryVersionUsecase(versionGw, sovereignCli, versionGw)
+	createSummaryVersionUC := create_summary_version_usecase.NewCreateSummaryVersionUsecase(versionGw)
 	knowledgeBackfillUC := knowledge_backfill_usecase.NewUsecase(
 		sovereignCli,
 		sovereignCli,

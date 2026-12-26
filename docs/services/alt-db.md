@@ -158,7 +158,7 @@ alt-db held the Knowledge Home event-sourcing/CQRS tables (`knowledge_events`, `
 | Domain | `scraping_domains`, `declined_domains` | Domain management and scraping policy |
 | Jobs | `outbox_events` (now with a lease column), `feed_link_availability` | Async job queues |
 | Images | `feed_og_images`, `image_proxy_cache` | OG-image / image-proxy caching for the Visual Preview and image-proxy pipelines |
-| Versioned artifacts | `summary_versions`, `tag_set_versions` | Append-first versioned summaries/tag-sets (immutable data model) |
+| Versioned artifacts | `summary_versions`, `tag_set_versions` | Append-first versioned summaries/tag-sets (immutable data model). `summary_versions.event_settled_at IS NULL` means the knowledge event of that version is still owed; alt-data-hub's relay sends it and stamps the row ([[001151]]) |
 | Push | `push_subscriptions`, `push_deliveries` | Web Push device registrations and `cmd/notifier`'s delivery queue. `push_deliveries` has more than one enqueuer: alt-harvester's `today-entrance-notifier` job and acolyte-orchestrator (relaying its own `notification_outbox` — see [[acolyte-db]]), both through `services.datahub.v1.DataHubService` (knowledge-sovereign `recall_echo_ready` notifications were planned in [[000970]] but not implemented) |
 | Legacy / Orphan (unused) | `summarize_job_queue`, `reports`, `report_versions`, `report_change_items`, `report_jobs`, `report_runs`, `report_sections`, `report_section_versions` | Orphan tables in alt-db scheduled for DROP per ADR [[000960]]. See Table Ownership below |
 

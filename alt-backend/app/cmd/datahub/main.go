@@ -146,6 +146,8 @@ func main() {
 	opsSrv := bootstrap.NewOpsServer(opsAddr, bootstrap.NewOpsHandler(serviceName, rt.MetricsHandler), cfg)
 
 	sup := bootstrap.NewSupervisor(log)
+	container.SummaryEventRelay.Start(ctx)
+	sup.AddTask("summary-event-relay", container.SummaryEventRelay.Stop)
 	sup.AddServer("mtls", func() error { return srv.ListenAndServeTLS("", "") }, srv.Shutdown)
 	sup.AddServer("ops", opsSrv.ListenAndServe, opsSrv.Shutdown)
 	sup.Start(ctx)

@@ -31,7 +31,6 @@ import (
 	"alt/orchestrator/usecase/fetch_recent_articles_usecase"
 	"alt/shared/port/event_publisher_port"
 	"alt/shared/port/knowledge_event_port"
-	"alt/shared/usecase/create_summary_version_usecase"
 )
 
 const maxLimit = 500
@@ -118,9 +117,7 @@ type Handler struct {
 	// option was never passed.
 	knowledgeEventPort knowledge_event_port.AppendKnowledgeEventPort
 
-	// Knowledge version usecases
-	createSummaryVersionUsecase *create_summary_version_usecase.CreateSummaryVersionUsecase
-	createTagSetVersionUsecase  *create_tag_set_version_usecase.CreateTagSetVersionUsecase
+	createTagSetVersionUsecase *create_tag_set_version_usecase.CreateTagSetVersionUsecase
 
 	// Media and cache capabilities (ADR-000954 D3, catalog §2.A / §2.D / §2.E / §2.L /
 	// §2.O): the capabilities alt-backend and alt-harvester used to reach by
@@ -247,7 +244,7 @@ func NewHandler(
 	}
 	if (h.upsertArticleTags != nil || h.batchUpsertArticleTags != nil) && h.createTagSetVersionUsecase == nil {
 		panic("datahubapi: CreateTagSetVersionUsecase is nil — " +
-			"wire it via WithKnowledgeVersionUsecases (see .claude/rules/di-wiring.md)")
+			"wire it via WithTagSetVersionUsecase (see .claude/rules/di-wiring.md)")
 	}
 	return h
 }

@@ -21,9 +21,7 @@ var (
 	reader  = uuid.MustParse("00000000-0000-0000-0000-000000000001")
 )
 
-// world is the state that outlives a crash: the versions table and an event
-// log that keeps the first event per dedupe key, like the real one. Every
-// outside call goes through step, so a test can stop the process at any call.
+// world is the state that outlives a crash; every outside call goes through step, so a test can stop at any of them.
 type world struct {
 	owed       []domain.OwedSummaryVersion
 	settled    map[uuid.UUID]bool
@@ -219,8 +217,7 @@ func TestRelayOnce_ConvergesAfterACrashAtAnyCall(t *testing.T) {
 	}
 }
 
-// Quality control replaces a rejected summary with a placeholder. The rejected
-// text must not come back to the reader through a late event.
+// Quality control replaces a rejected summary with a placeholder; a late event must not bring the text back.
 func TestRelayOnce_SettlesARejectedSummaryWithoutSendingIt(t *testing.T) {
 	v := owedVersion("Rejected summary.")
 	v.SavedText = "品質基準を満たす要約を生成できなかったため要約できませんでした。"

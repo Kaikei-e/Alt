@@ -110,8 +110,7 @@ func TestListOwedSummaryVersions_CarriesWhatTheEventNeeds(t *testing.T) {
 	require.Equal(t, "First summary.", owed[0].Previous.SummaryText)
 }
 
-// The projection keeps the text of the last event it reads, so sending an
-// older version after a newer one would take the reader back to the old text.
+// The projection keeps the last text it reads, so an older version sent late would take the reader back to it.
 func TestListOwedSummaryVersions_NeverOffersAVersionThatHasASuccessor(t *testing.T) {
 	repo := NewSummaryRepository(pgtest.NewDB(t))
 	userID := uuid.New()
@@ -137,8 +136,7 @@ func TestListOwedSummaryVersions_NewestFirstUpToTheLimit(t *testing.T) {
 	require.Equal(t, []uuid.UUID{ids[2], ids[1]}, owedIDs(t, repo, 2))
 }
 
-// alt-backend writes the version before the summary. Until the summary is
-// saved the version is not a fact the reader should hear about.
+// alt-backend writes the version first; the reader hears about it only once the summary is saved.
 func TestListOwedSummaryVersions_WaitsForTheSummaryToBeSaved(t *testing.T) {
 	repo := NewSummaryRepository(pgtest.NewDB(t))
 	ctx := context.Background()

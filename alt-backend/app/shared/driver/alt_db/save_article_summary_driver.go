@@ -4,11 +4,22 @@ import (
 	"alt/utils/logger"
 	"context"
 	"fmt"
+
+	"github.com/jackc/pgx/v5/pgconn"
 )
+
+// execer is satisfied by the pool and by a transaction on it.
+type execer interface {
+	Exec(ctx context.Context, sql string, arguments ...any) (pgconn.CommandTag, error)
+}
 
 // SaveArticleSummary saves an article summary to the database
 // If a summary already exists for the article and user, it will be updated
 func (r *SummaryRepository) SaveArticleSummary(ctx context.Context, articleID string, userID string, articleTitle string, summary string) error {
+	return upsertArticleSummary(ctx, r.pool, articleID, userID, articleTitle, summary)
+}
+
+func upsertArticleSummary(ctx context.Context, db execer, articleID, userID, articleTitle, summary string) error {
 	if articleID == "" {
 		return fmt.Errorf("article_id is required")
 	}
@@ -29,7 +40,7 @@ func (r *SummaryRepository) SaveArticleSummary(ctx context.Context, articleID st
 			created_at = CURRENT_TIMESTAMP
 	`
 
-	commandTag, err := r.pool.Exec(ctx, query, articleID, userID, articleTitle, summary)
+	commandTag, err := db.Exec(ctx, query, articleID, userID, articleTitle, summary)
 	if err != nil {
 		logger.Logger.ErrorContext(ctx, "Failed to save article summary", "error", err, "article_id", articleID)
 		return fmt.Errorf("failed to save article summary: %w", err)
