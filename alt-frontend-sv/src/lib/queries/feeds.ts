@@ -27,6 +27,7 @@ import {
 	searchFeeds,
 } from "#lib/connect/feeds.js";
 import { createClientTransport } from "#lib/connect/transport-client.js";
+import { getLocalMidnight } from "#lib/reading/read-today-queue.svelte.js";
 import { feedKeys } from "./keys";
 
 // =============================================================================
@@ -64,7 +65,7 @@ export function createUnreadCountQuery() {
 	const transport = createClientTransport();
 	return createQuery(() => ({
 		queryKey: feedKeys.unreadCount(),
-		queryFn: () => getUnreadCount(transport),
+		queryFn: () => getUnreadCount(transport, getLocalMidnight()),
 		staleTime: 1000 * 60, // 1 minute
 	}));
 }

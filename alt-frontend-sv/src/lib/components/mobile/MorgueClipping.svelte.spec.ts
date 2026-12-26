@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 
+import { formatPublishedDate } from "#lib/utils/feed.js";
 import { renderFeedFixture } from "../../../../tests/fixtures/feeds";
 import MorgueClipping from "./MorgueClipping.svelte";
 
@@ -20,7 +21,7 @@ describe("MorgueClipping", () => {
 		await expect
 			.element(
 				page.getByText(
-					`${renderFeedFixture.publishedAtFormatted} · ${renderFeedFixture.author}`,
+					`${formatPublishedDate(renderFeedFixture.created_at)} · ${renderFeedFixture.author}`,
 				),
 			)
 			.toBeInTheDocument();

@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import type { Result, RunOptions } from "axe-core";
 import { checkA11y, getViolations, injectAxe } from "axe-playwright";
 
@@ -123,4 +123,25 @@ export async function getAccessibilityViolations(
 		help: v.help,
 		helpUrl: v.helpUrl,
 	}));
+}
+
+/** WCAG contrast ratio between an element's text and its own opaque background. */
+export async function textContrast(locator: Locator): Promise<number> {
+	return locator.evaluate((element) => {
+		const luminance = (color: string) => {
+			const [r = 0, g = 0, b = 0] = (color.match(/[\d.]+/g) ?? []).map((v) => {
+				const channel = Number(v) / 255;
+				return channel <= 0.04045
+					? channel / 12.92
+					: ((channel + 0.055) / 1.055) ** 2.4;
+			});
+			return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+		};
+		const style = getComputedStyle(element);
+		const [dark = 0, light = 0] = [
+			luminance(style.color),
+			luminance(style.backgroundColor),
+		].sort((a, b) => a - b);
+		return (light + 0.05) / (dark + 0.05);
+	});
 }

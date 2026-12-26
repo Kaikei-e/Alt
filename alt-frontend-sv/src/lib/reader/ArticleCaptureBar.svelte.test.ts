@@ -176,4 +176,112 @@ describe("ArticleCaptureBar", () => {
 			container.querySelector('[data-testid="article-capture-bar"]'),
 		).toBeNull();
 	});
+
+	it("gives an unsaved takeaway back when its article opens again, and no other", async () => {
+		const first = await render(ArticleCaptureBar, {
+			props: { articleId: ARTICLE_ID },
+		});
+		const note = page.getByPlaceholder("What question did this raise?");
+		await page.getByRole("button", { name: "Question" }).click();
+		await note.fill("Does this hold under backpressure?");
+		await settle();
+
+		await first.rerender({ articleId: "01938e82-7c00-7a7b-9b10-100000000012" });
+		await expect.element(note).not.toBeInTheDocument();
+		await first.unmount();
+		await render(ArticleCaptureBar, { props: { articleId: ARTICLE_ID } });
+
+		await expect
+			.element(note)
+			.toHaveValue("Does this hold under backpressure?");
+	});
+
+	const OTHER_ARTICLE = "01938e82-7c00-7a7b-9b10-100000000012";
+	const noteField = () =>
+		page.getByPlaceholder("What question did this raise?");
+	const quoteField = () =>
+		page.getByPlaceholder("Optional quote from the article");
+
+	it("shows the next article an empty form, and gives the first one its takeaway back", async () => {
+		const view = await render(ArticleCaptureBar, {
+			props: { articleId: ARTICLE_ID },
+		});
+		await page.getByRole("button", { name: "Question" }).click();
+		await quoteField().fill("Allocations fall by 40%.");
+		await noteField().fill("Does this hold under backpressure?");
+
+		await view.rerender({ articleId: OTHER_ARTICLE });
+		await expect.element(noteField()).not.toBeInTheDocument();
+		await page.getByRole("button", { name: "Question" }).click();
+		await expect.element(quoteField()).toHaveValue("");
+		await expect.element(noteField()).toHaveValue("");
+
+		await view.rerender({ articleId: ARTICLE_ID });
+		await expect.element(quoteField()).toHaveValue("Allocations fall by 40%.");
+		await expect
+			.element(noteField())
+			.toHaveValue("Does this hold under backpressure?");
+	});
+
+	it("leaves the note of the article on the screen alone when the one before it is saved late", async () => {
+		let saved: (item: ArticleAnnotationItem) => void = () => {};
+		vi.mocked(saveArticleAnnotation).mockReturnValueOnce(
+			new Promise((resolve) => {
+				saved = resolve;
+			}),
+		);
+		const view = await render(ArticleCaptureBar, {
+			props: { articleId: ARTICLE_ID },
+		});
+		await page.getByRole("button", { name: "Question" }).click();
+		await noteField().fill("Does this hold under backpressure?");
+		await page.getByRole("button", { name: "Save takeaway" }).click();
+
+		await view.rerender({ articleId: OTHER_ARTICLE });
+		await page.getByRole("button", { name: "Question" }).click();
+		await noteField().fill("Who pays for the copy?");
+		saved({
+			annotationId: "01938e82-7c00-7a7b-9b10-900000000002",
+			articleId: ARTICLE_ID,
+			stance: AnnotationStance.QUESTION,
+			excerpt: "",
+			note: "Does this hold under backpressure?",
+			createdAt: new Date("2026-11-28T05:00:00Z"),
+		});
+		await settle();
+
+		await expect.element(noteField()).toHaveValue("Who pays for the copy?");
+		await expect
+			.element(page.getByText("Does this hold under backpressure?"))
+			.not.toBeInTheDocument();
+
+		await view.rerender({ articleId: ARTICLE_ID });
+		await settle();
+		await expect.element(noteField()).not.toBeInTheDocument();
+	});
+
+	it("still moves on to the next article when the browser has no room for the text", async () => {
+		const full = vi
+			.spyOn(Storage.prototype, "setItem")
+			.mockImplementation(() => {
+				throw new DOMException("No room", "QuotaExceededError");
+			});
+		try {
+			const view = await render(ArticleCaptureBar, {
+				props: { articleId: ARTICLE_ID },
+			});
+			await page.getByRole("button", { name: "Question" }).click();
+			await noteField().fill("Does this hold under backpressure?");
+			await settle();
+			await expect
+				.element(noteField())
+				.toHaveValue("Does this hold under backpressure?");
+
+			await view.rerender({ articleId: OTHER_ARTICLE });
+			await settle();
+			await expect.element(noteField()).not.toBeInTheDocument();
+		} finally {
+			full.mockRestore();
+		}
+	});
 });

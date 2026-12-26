@@ -15,6 +15,7 @@ let currentPageURL = $state(new URL(DEFAULT_PAGE_URL));
 
 vi.mock("$app/state", () => ({
 	page: {
+		data: {},
 		get params() {
 			return { id: currentArticleId };
 		},

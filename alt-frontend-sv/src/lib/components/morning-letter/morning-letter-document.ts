@@ -153,9 +153,6 @@ export function deriveWithinHours(targetDate: string | undefined): number {
 	const targetStart = new Date(year, month, day, 6, 0, 0); // 6 AM
 	const now = Date.now();
 
-	const todayStr = new Date().toISOString().split("T")[0];
-	if (targetDate === todayStr) return 24;
-
 	const hoursSinceTarget = (now - targetStart.getTime()) / (1000 * 60 * 60);
 	const clamped = Math.max(24, Math.min(168, Math.round(hoursSinceTarget)));
 

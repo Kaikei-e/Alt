@@ -36,6 +36,7 @@ vi.mock("$app/navigation", () => ({
 
 vi.mock("$app/state", () => ({
 	page: {
+		data: {},
 		get state() {
 			return currentPageState;
 		},
@@ -564,6 +565,54 @@ describe("/today page", () => {
 		expect(page.getByText("Arena allocators").elements()).toHaveLength(0);
 	});
 
+	it("says the takeaways could not be loaded and loads them again", async () => {
+		mockRevisit([revisitFixture()]);
+		vi.mocked(listRevisitTakeaways).mockRejectedValueOnce(
+			new Error("upstream"),
+		);
+
+		await render(Page);
+
+		const section = page.getByTestId("today-recall-section");
+		await expect
+			.element(section.getByText("Could not load takeaways."))
+			.toBeInTheDocument();
+		expect(section.getByText("Nothing to revisit today.").elements()).toEqual(
+			[],
+		);
+		expect(page.getByTestId("today-recall-count").elements()).toHaveLength(0);
+
+		await section.getByRole("button", { name: "Retry" }).click();
+
+		await expect
+			.element(section.getByText("Arena allocators").first())
+			.toBeInTheDocument();
+		expect(
+			section.getByText("Could not load takeaways.").elements(),
+		).toHaveLength(0);
+	});
+
+	it("keeps the rows on screen when a later reload fails", async () => {
+		mockRevisit([revisitFixture()]);
+		await render(Page);
+		await render(ArticleReaderOverlay);
+		await settle();
+		vi.mocked(listRevisitTakeaways).mockRejectedValueOnce(
+			new Error("upstream"),
+		);
+
+		await page
+			.getByTestId("today-recall-section")
+			.getByRole("button", { name: "Arena allocators", exact: true })
+			.click();
+		await expect.element(page.getByTestId("reader-overlay")).toBeVisible();
+		currentPageState = {};
+		await settle();
+
+		expect(listRevisitTakeaways).toHaveBeenCalledTimes(2);
+		expect(page.getByTestId("today-recall-row").elements()).toHaveLength(1);
+	});
+
 	it("opens a revisit row's article in the reader overlay with the revisit surface and item url/title", async () => {
 		mockRevisit([revisitFixture()]);
 
@@ -752,6 +801,97 @@ describe("/today page", () => {
 		await section.getByRole("button", { name: "Cancel" }).click();
 		expect(section.getByRole("textbox").elements()).toHaveLength(0);
 		expect(resolveTakeawayQuestion).not.toHaveBeenCalled();
+	});
+
+	it("gives an unsent resolve note back when the page opens again, and forgets it on Cancel", async () => {
+		mockRevisit([
+			revisitFixture({
+				stance: AnnotationStance.QUESTION,
+				reason: RevisitReason.OPEN_QUESTION,
+			}),
+		]);
+		const section = page.getByTestId("today-recall-section");
+		const openResolve = async () => {
+			const view = await render(Page);
+			await settle();
+			await section.getByRole("button", { name: /^Resolve / }).click();
+			return view;
+		};
+		const first = await openResolve();
+		await section.getByRole("textbox").fill("The second report settles it.");
+		await first.unmount();
+
+		const second = await openResolve();
+		await expect
+			.element(section.getByRole("textbox"))
+			.toHaveValue("The second report settles it.");
+		await section.getByRole("button", { name: "Cancel" }).click();
+		await second.unmount();
+
+		await openResolve();
+		await expect.element(section.getByRole("textbox")).toHaveValue("");
+	});
+
+	const TWO_QUESTIONS = [
+		revisitFixture({
+			stance: AnnotationStance.QUESTION,
+			reason: RevisitReason.OPEN_QUESTION,
+			articleTitle: "Arena allocators",
+		}),
+		revisitFixture({
+			annotationId: "01938e82-7c00-7a7b-9b20-000000000002",
+			stance: AnnotationStance.QUESTION,
+			reason: RevisitReason.OPEN_QUESTION,
+			articleTitle: "Chip supply",
+		}),
+	];
+	const resolveButton = (title: string) =>
+		page.getByRole("button", { name: `Resolve "${title}"` });
+	const resolutionNote = () =>
+		page.getByRole("textbox", { name: "Resolution note" });
+
+	it("keeps an unsent resolve note with its question", async () => {
+		mockRevisit(TWO_QUESTIONS);
+		await render(Page);
+		await settle();
+		await resolveButton("Arena allocators").click();
+		await resolutionNote().fill("The second report settles it.");
+
+		await resolveButton("Chip supply").click();
+		await expect.element(resolutionNote()).toHaveValue("");
+
+		await resolveButton("Arena allocators").click();
+		await expect
+			.element(resolutionNote())
+			.toHaveValue("The second report settles it.");
+	});
+
+	it("leaves the note being written alone when the question before it is resolved late", async () => {
+		mockRevisit(TWO_QUESTIONS);
+		let resolved: () => void = () => {};
+		vi.mocked(resolveTakeawayQuestion).mockReturnValueOnce(
+			new Promise((resolve) => {
+				resolved = () => resolve(undefined as never);
+			}),
+		);
+		await render(Page);
+		await settle();
+		await resolveButton("Arena allocators").click();
+		await resolutionNote().fill("The second report settles it.");
+		await page.getByRole("button", { name: "Save" }).click();
+		await resolveButton("Chip supply").click();
+		await resolutionNote().fill("Still open in the north.");
+
+		resolved();
+		await settle();
+
+		await expect
+			.element(resolveButton("Arena allocators"))
+			.not.toBeInTheDocument();
+		await expect
+			.element(resolutionNote())
+			.toHaveValue("Still open in the north.");
+		await expect.element(resolutionNote()).toHaveFocus();
 	});
 
 	it("renders the stance label in the shared takeaway style, not the source kicker", async () => {

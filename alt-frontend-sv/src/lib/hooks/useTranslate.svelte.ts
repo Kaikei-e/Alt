@@ -37,6 +37,7 @@ export function useTranslate(): UseTranslate {
 	let targetLanguage = $state("ja");
 	let abortController = $state<AbortController | null>(null);
 	let retryCount = $state(0);
+	let retryTimer: ReturnType<typeof setTimeout> | null = null;
 
 	const buttonState = $derived.by(() => {
 		if (isTranslating) return "loading" as const;
@@ -53,9 +54,7 @@ export function useTranslate(): UseTranslate {
 		forceRefresh = false,
 		isRetry = false,
 	) {
-		if (abortController) {
-			abortController.abort();
-		}
+		abort();
 
 		isTranslating = true;
 		translationError = null;
@@ -103,7 +102,11 @@ export function useTranslate(): UseTranslate {
 					if (isTransientError(error) && retryCount < 1) {
 						retryCount++;
 						abortController = null;
-						setTimeout(() => {
+						if (retryTimer !== null) {
+							clearTimeout(retryTimer);
+						}
+						retryTimer = setTimeout(() => {
+							retryTimer = null;
 							isTranslating = false;
 							translate(feedUrl, articleId, title, lang, forceRefresh, true);
 						}, 500);
@@ -136,6 +139,10 @@ export function useTranslate(): UseTranslate {
 	}
 
 	function abort() {
+		if (retryTimer !== null) {
+			clearTimeout(retryTimer);
+			retryTimer = null;
+		}
 		if (abortController) {
 			abortController.abort();
 			abortController = null;

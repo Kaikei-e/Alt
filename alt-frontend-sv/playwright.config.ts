@@ -195,7 +195,7 @@ export default defineConfig({
 	webServer: process.env.PW_NO_WEBSERVER
 		? undefined
 		: {
-				command: "bun run build && node build",
+				command: "bun run build && bun build/index.js",
 				url: `${previewOrigin}/health`,
 				reuseExistingServer: !isCI,
 				stdout: "pipe",

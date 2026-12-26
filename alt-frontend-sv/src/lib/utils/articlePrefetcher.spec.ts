@@ -66,7 +66,6 @@ describe("ArticlePrefetcher", () => {
 				link: feedUrl,
 				published: "2024-01-01",
 				normalizedUrl: feedUrl,
-				publishedAtFormatted: "Jan 1, 2024",
 				mergedTagsLabel: "",
 				excerpt: "Test description",
 			};
@@ -101,7 +100,6 @@ describe("ArticlePrefetcher", () => {
 				link: feedUrl,
 				published: "2024-01-01",
 				normalizedUrl: feedUrl,
-				publishedAtFormatted: "Jan 1, 2024",
 				mergedTagsLabel: "",
 				excerpt: "Test description",
 			};
@@ -144,7 +142,6 @@ describe("ArticlePrefetcher", () => {
 				link: feedUrl,
 				published: "2024-01-01",
 				normalizedUrl: feedUrl,
-				publishedAtFormatted: "Jan 1, 2024",
 				mergedTagsLabel: "",
 				excerpt: "Test description",
 			};
@@ -176,7 +173,6 @@ describe("ArticlePrefetcher", () => {
 				link: feedUrl,
 				published: "2024-01-01",
 				normalizedUrl: feedUrl,
-				publishedAtFormatted: "Jan 1, 2024",
 				mergedTagsLabel: "",
 				excerpt: "Test description",
 			};
@@ -207,7 +203,6 @@ describe("ArticlePrefetcher", () => {
 				link: feedUrl,
 				published: "2024-01-01",
 				normalizedUrl: feedUrl,
-				publishedAtFormatted: "Jan 1, 2024",
 				mergedTagsLabel: "",
 				excerpt: "Test description",
 			};
@@ -237,7 +232,6 @@ describe("ArticlePrefetcher", () => {
 				link: feedUrl,
 				published: "2024-01-01",
 				normalizedUrl: feedUrl,
-				publishedAtFormatted: "Jan 1, 2024",
 				mergedTagsLabel: "",
 				excerpt: "Test description",
 			};
@@ -267,7 +261,6 @@ describe("ArticlePrefetcher", () => {
 				link: feedUrl,
 				published: "2024-01-01",
 				normalizedUrl: feedUrl,
-				publishedAtFormatted: "Jan 1, 2024",
 				mergedTagsLabel: "",
 				excerpt: "Test description",
 			};
@@ -351,7 +344,6 @@ describe("ArticlePrefetcher", () => {
 					link: activeFeedUrl,
 					published: "",
 					normalizedUrl: activeFeedUrl,
-					publishedAtFormatted: "",
 					mergedTagsLabel: "",
 					excerpt: "",
 				},
@@ -365,7 +357,6 @@ describe("ArticlePrefetcher", () => {
 					link: url,
 					published: "",
 					normalizedUrl: url,
-					publishedAtFormatted: "",
 					mergedTagsLabel: "",
 					excerpt: "",
 				});
@@ -416,7 +407,6 @@ describe("ArticlePrefetcher", () => {
 				link: linkWithTracking, // link has tracking params
 				published: "2024-01-01",
 				normalizedUrl: normalizedUrl, // normalizedUrl is clean
-				publishedAtFormatted: "Jan 1, 2024",
 				mergedTagsLabel: "",
 				excerpt: "Test description",
 			};
@@ -446,7 +436,6 @@ describe("ArticlePrefetcher", () => {
 				link: "https://example.com/article-a?utm=1",
 				published: "2024-01-01",
 				normalizedUrl: "https://example.com/article-a",
-				publishedAtFormatted: "Jan 1, 2024",
 				mergedTagsLabel: "",
 				excerpt: "Description A",
 			};
@@ -458,7 +447,6 @@ describe("ArticlePrefetcher", () => {
 				link: "https://example.com/article-b?utm=2",
 				published: "2024-01-02",
 				normalizedUrl: "https://example.com/article-b",
-				publishedAtFormatted: "Jan 2, 2024",
 				mergedTagsLabel: "",
 				excerpt: "Description B",
 			};
@@ -512,7 +500,6 @@ describe("ArticlePrefetcher", () => {
 				link: linkWithTracking,
 				published: "2024-01-01",
 				normalizedUrl: normalizedUrl,
-				publishedAtFormatted: "Jan 1, 2024",
 				mergedTagsLabel: "",
 				excerpt: "Test description",
 			};

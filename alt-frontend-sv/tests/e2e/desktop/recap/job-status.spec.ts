@@ -127,6 +127,25 @@ test.describe("Desktop Recap Job Status", () => {
 		).toBeVisible();
 	});
 
+	test("shows 0.0% when every job of the day failed and a dash when none ran", async ({
+		page,
+		desktopJobStatusPage,
+	}) => {
+		let stats = { ...JOB_PROGRESS_EMPTY.stats, total_jobs_24h: 3 };
+		await page.route(JOB_DASHBOARD_PATHS.jobProgress, (route) =>
+			fulfillJson(route, { ...JOB_PROGRESS_EMPTY, stats }),
+		);
+
+		await page.goto("./recap/job-status");
+		await expect(desktopJobStatusPage.successRateCard).toBeVisible();
+		await expect(page.getByText("0.0%")).toBeVisible();
+
+		stats = JOB_PROGRESS_EMPTY.stats;
+		await page.reload();
+		await expect(desktopJobStatusPage.successRateCard).toBeVisible();
+		await expect(page.getByText("0.0%")).toHaveCount(0);
+	});
+
 	test("shows no active job message when no active job", async ({
 		page,
 		desktopJobStatusPage,

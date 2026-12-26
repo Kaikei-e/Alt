@@ -1,4 +1,7 @@
-import { stripHtmlToText } from "#lib/domain/feed/sanitize.js";
+import {
+	decodeHtmlEntities,
+	stripHtmlToText,
+} from "#lib/domain/feed/sanitize.js";
 import type { FeedSearchResult, SearchFeedItem } from "#lib/schema/search.js";
 
 /**
@@ -14,7 +17,7 @@ import type { FeedSearchResult, SearchFeedItem } from "#lib/schema/search.js";
  */
 const toReadableText = (item: SearchFeedItem): SearchFeedItem => ({
 	...item,
-	title: stripHtmlToText(item.title),
+	title: decodeHtmlEntities(item.title),
 	description: stripHtmlToText(item.description),
 });
 

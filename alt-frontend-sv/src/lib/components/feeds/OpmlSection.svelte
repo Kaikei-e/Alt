@@ -1,6 +1,10 @@
 <script lang="ts">
 import { Download, FileUp, Upload } from "@lucide/svelte";
-import { exportOPMLClient, importOPMLClient } from "#lib/api/client/index.js";
+import {
+	exportOPMLClient,
+	importOPMLClient,
+	opmlFileName,
+} from "#lib/api/client/index.js";
 import { Button } from "#lib/components/ui/button/index.js";
 import * as Dialog from "#lib/components/ui/dialog/index.js";
 import type { OPMLImportResult } from "#lib/schema/opml.js";
@@ -30,8 +34,7 @@ async function handleExport() {
 		const url = URL.createObjectURL(blob);
 		const a = document.createElement("a");
 		a.href = url;
-		const date = new Date().toISOString().slice(0, 10);
-		a.download = `alt-feeds-${date}.opml`;
+		a.download = opmlFileName(new Date());
 		document.body.appendChild(a);
 		a.click();
 		document.body.removeChild(a);

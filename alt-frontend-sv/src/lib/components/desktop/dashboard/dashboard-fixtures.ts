@@ -11,7 +11,6 @@ export const MOCK_FEEDS: RenderFeed[] = [
 		published: "2026-04-10T08:30:00Z",
 		author: "Reuters",
 		articleId: "art-001",
-		publishedAtFormatted: "Apr 10",
 		mergedTagsLabel: "semiconductors, AI",
 		normalizedUrl: "example.com/tsmc-3nm",
 		excerpt:
@@ -25,7 +24,6 @@ export const MOCK_FEEDS: RenderFeed[] = [
 		published: "2026-04-10T07:15:00Z",
 		author: "TechCrunch",
 		articleId: "art-002",
-		publishedAtFormatted: "Apr 10",
 		mergedTagsLabel: "LLM, AI",
 		normalizedUrl: "example.com/gpt5",
 		excerpt:
@@ -39,7 +37,6 @@ export const MOCK_FEEDS: RenderFeed[] = [
 		published: "2026-04-09T18:00:00Z",
 		author: "Ars Technica",
 		articleId: "art-003",
-		publishedAtFormatted: "Apr 9",
 		mergedTagsLabel: "regulation, policy",
 		normalizedUrl: "example.com/eu-ai-act",
 		excerpt:

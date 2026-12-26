@@ -1,5 +1,9 @@
-import { redirect } from "@sveltejs/kit";
+import { error as httpError, redirect } from "@sveltejs/kit";
 import type { Handle, HandleServerError } from "@sveltejs/kit/hooks";
+import {
+	isBuildScript,
+	missingBuildScriptResponse,
+} from "#lib/missing-build-script.js";
 import { classifySafari, extractChunkHash } from "#lib/safari-error-utils.js";
 import { validateSession } from "#lib/server/auth-middleware.js";
 import { classifyOryError } from "#lib/server/error-classifier.js";
@@ -25,6 +29,11 @@ const resolveOptions = {
 export const handle: Handle = async ({ event, resolve: resolveEvent }) => {
 	const { url } = event;
 	const pathname = url.pathname;
+
+	if (isBuildScript(pathname)) {
+		console.warn("[hooks.server] Missing build script", { pathname });
+		return missingBuildScriptResponse();
+	}
 
 	// Redirect old path-based routes to unified responsive routes (preserving query params).
 	// 303 (See Other) so that iOS Safari does not pin the redirect to its cache
@@ -56,6 +65,11 @@ export const handle: Handle = async ({ event, resolve: resolveEvent }) => {
 		if (!result.session && !isPublic && isApiRoute(pathname)) {
 			throw new Error("No active session");
 		}
+		if (result.session && !result.backendToken && !isPublic) {
+			throw Object.assign(new Error("No backend token for a valid session"), {
+				statusCode: 503,
+			});
+		}
 		event.locals.session = result.session;
 		event.locals.user = result.user;
 		event.locals.backendToken = result.backendToken;
@@ -72,9 +86,12 @@ export const handle: Handle = async ({ event, resolve: resolveEvent }) => {
 			...classified.safeLogInfo,
 		});
 
+		// The reader may well be signed in: only a refusal sends them to the login.
+		const noVerdict = classified.status === 429 || classified.status >= 500;
+
 		if (isApiRoute(pathname) && !isPublic) {
 			return buildApiErrorResponse({
-				status: classified.status,
+				status: noVerdict ? 503 : classified.status,
 				isStreamEndpoint: isStreamEndpoint(pathname),
 			});
 		}
@@ -84,6 +101,10 @@ export const handle: Handle = async ({ event, resolve: resolveEvent }) => {
 			applyHtmlCacheControl(response);
 			applyApiCacheControl(response, pathname);
 			return response;
+		}
+
+		if (noVerdict) {
+			throw httpError(503, "Alt is busy. Please reload in a moment.");
 		}
 
 		throw redirect(303, buildRedirectUrl(pathname, url.origin));

@@ -167,7 +167,7 @@ IP ベースの per-endpoint レート制限 (`golang.org/x/time/rate` トーク
 | Endpoint Group | Rate | Burst | Rationale |
 |---------------|------|-------|-----------|
 | `/validate` | 100 req/min | 10 | (historical) 元々 nginx `auth_request` の高頻度呼び出しを想定した値。`/validate` route 自体は現在ライブ経路から呼ばれない (上記参照) |
-| `/session` | 30 req/min | 5 | フロントエンドからのセッション取得 |
+| `/session`, `/session/invalidate` | 30 req/min | 5 | フロントエンドからのセッション取得とログアウト。有効と確かめたセッションは専用の枠、それ以外の Cookie は呼び出し元 IP の枠を使う ([[001141]]) |
 | `/csrf` | 100 req/s | 1000 | `CSRF_RATE_LIMIT` で調整可能 (requests per second) |
 | `/internal/*` | 10 req/min | 3 | 内部サービス間通信 |
 

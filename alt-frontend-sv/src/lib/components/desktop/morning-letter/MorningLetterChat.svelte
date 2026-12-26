@@ -7,6 +7,7 @@ import {
 	type MorningLetterMeta,
 	streamMorningLetterChat,
 } from "#lib/connect/index.js";
+import { keepDraft } from "#lib/stores/draft.svelte.js";
 import { parseMarkdown } from "#lib/utils/simpleMarkdown.js";
 import { sanitizeHrefUrl } from "#lib/utils/urlSafety.js";
 
@@ -51,6 +52,14 @@ let inputValue = $state("");
 let threadContainer: HTMLDivElement;
 let currentAbortController: AbortController | null = null;
 let scrollTimer: ReturnType<typeof setTimeout> | null = null;
+
+keepDraft(
+	() => "morning-letter",
+	() => inputValue,
+	(text) => {
+		inputValue = text;
+	},
+);
 
 async function scrollToBottom() {
 	await tick();
@@ -177,6 +186,7 @@ async function handleSend() {
 			},
 			(error) => {
 				console.error("Chat error:", error);
+				if (!bufferedContent) inputValue ||= messageText;
 				patchAssistantMessage(() => ({
 					message: `Error: ${error.message}. Please try again.`,
 				}));
@@ -189,6 +199,7 @@ async function handleSend() {
 		);
 	} catch (error) {
 		console.error("Chat error:", error);
+		if (!bufferedContent) inputValue ||= messageText;
 		patchAssistantMessage(() => ({
 			message: `Error: ${error instanceof Error ? error.message : "Unknown error"}. Please try again.`,
 		}));

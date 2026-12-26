@@ -3,14 +3,12 @@
  * Follows the useKnowledgeHome.svelte.ts Runes pattern.
  */
 
-import { Code, ConnectError } from "@connectrpc/connect";
 import {
 	type GlobalSearchOptions,
 	type GlobalSearchResult,
 	searchEverything,
 } from "#lib/connect/global_search.js";
 import { createClientTransport } from "#lib/connect/index.js";
-import { goto } from "$app/navigation";
 
 export function useGlobalSearch() {
 	let query = $state("");
@@ -39,12 +37,6 @@ export function useGlobalSearch() {
 			const searchResult = await searchEverything(transport, trimmed, options);
 			result = searchResult;
 		} catch (err) {
-			if (err instanceof ConnectError) {
-				if (err.code === Code.Unauthenticated) {
-					goto("/login");
-					return;
-				}
-			}
 			error = err instanceof Error ? err : new Error("Unknown error");
 			result = null;
 		} finally {

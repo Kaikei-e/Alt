@@ -155,6 +155,79 @@ describe("validateSession cache key derivation", () => {
 		void second;
 	});
 
+	it("joins parallel checks of one session", async () => {
+		const { validateSession } = await import("./auth-middleware");
+		toSession.mockResolvedValue(identityFor("reader"));
+
+		const results = await Promise.all(
+			["a=1", "b=2", "c=3", "d=4"].map((other) =>
+				validateSession(`${other}; ory_kratos_session=opening-a-page`),
+			),
+		);
+
+		expect(results.map((result) => result.backendToken)).toEqual(
+			Array(4).fill("token"),
+		);
+		expect(toSession).toHaveBeenCalledTimes(1);
+		expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+	});
+
+	it("checks different sessions separately", async () => {
+		const { validateSession } = await import("./auth-middleware");
+		toSession.mockImplementation(async ({ cookie }: { cookie: string }) =>
+			identityFor(cookie.split("=")[1] ?? ""),
+		);
+
+		const results = await Promise.all([
+			validateSession("ory_kratos_session=reader-a"),
+			validateSession("ory_kratos_session=reader-b"),
+		]);
+
+		expect(results.map((result) => result.user?.id)).toEqual([
+			"reader-a",
+			"reader-b",
+		]);
+	});
+
+	it("does not remember a check that failed", async () => {
+		const { validateSession } = await import("./auth-middleware");
+		const cookie = "ory_kratos_session=kratos-restarting";
+		toSession.mockRejectedValueOnce(new Error("socket hang up"));
+		toSession.mockResolvedValue(identityFor("reader"));
+
+		await expect(validateSession(cookie)).rejects.toThrow("socket hang up");
+
+		expect((await validateSession(cookie)).user?.id).toBe("reader");
+	});
+
+	it("does not ask auth-hub about a cookie Kratos refuses", async () => {
+		const { validateSession } = await import("./auth-middleware");
+		toSession.mockRejectedValue(new Error("no active session"));
+
+		await expect(validateSession("ory_kratos_session=guess")).rejects.toThrow(
+			"no active session",
+		);
+
+		expect(globalThis.fetch).not.toHaveBeenCalled();
+	});
+
+	it("does not cache a check that was still running when the reader logged out", async () => {
+		const { validateSession, invalidateSessionCache } = await import(
+			"./auth-middleware"
+		);
+		const cookie = "ory_kratos_session=leaving-reader";
+		const kratos = Promise.withResolvers<ReturnType<typeof identityFor>>();
+		toSession.mockReturnValueOnce(kratos.promise);
+		toSession.mockRejectedValue(new Error("no active session"));
+
+		const running = validateSession(cookie);
+		await invalidateSessionCache(cookie);
+		kratos.resolve(identityFor("leaving-reader"));
+		await running;
+
+		await expect(validateSession(cookie)).rejects.toThrow("no active session");
+	});
+
 	it("notifies auth-hub to invalidate remote session cache on logout", async () => {
 		const { invalidateSessionCache } = await import("./auth-middleware");
 		const cookie = "ory_kratos_session=logout-user-token";

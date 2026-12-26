@@ -46,6 +46,22 @@ describe("transformFeedSearchResult", () => {
 		expect(hit?.description).not.toContain("&amp;");
 	});
 
+	it("keeps an element name in the title", () => {
+		const [hit] = transformFeedSearchResult([
+			{ ...RAW_HTML_HIT, title: "Memory<T> &amp; the <img> cache" },
+		]);
+
+		expect(hit?.title).toBe("Memory<T> & the <img> cache");
+	});
+
+	it("shows the quotes our article sanitizer writes as &#34;", () => {
+		const [hit] = transformFeedSearchResult([
+			{ ...RAW_HTML_HIT, description: "<p>She said &#34;ship it&#34;</p>" },
+		]);
+
+		expect(hit?.description).toBe('She said "ship it"');
+	});
+
 	it("keeps the full description rather than truncating it", () => {
 		// SearchFeedItem.description is contractually the untruncated text —
 		// SearchResultItem does its own 200-char cut for READ MORE, and a

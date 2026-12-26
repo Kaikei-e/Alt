@@ -83,14 +83,14 @@ func (r *FeedRepository) FetchAllFeedsListCursor(ctx context.Context, cursor *ti
 		logger.Logger.ErrorContext(ctx, "user context not found", "error", err)
 		return nil, errors.New("authentication required")
 	}
-	return r.FetchAllFeedsListCursorForUser(ctx, user.UserID, cursor, limit, excludeFeedLinkIDs)
+	return r.FetchAllFeedsListCursorForUser(ctx, user.UserID, cursor, nil, limit, excludeFeedLinkIDs)
 }
 
-func (r *FeedRepository) FetchAllFeedsListCursorForUser(ctx context.Context, userID uuid.UUID, cursor *time.Time, limit int, excludeFeedLinkIDs []uuid.UUID) ([]*models.Feed, error) {
+func (r *FeedRepository) FetchAllFeedsListCursorForUser(ctx context.Context, userID uuid.UUID, cursor *time.Time, cursorID *uuid.UUID, limit int, excludeFeedLinkIDs []uuid.UUID) ([]*models.Feed, error) {
 	ctx, span := otel.Tracer("alt-backend").Start(ctx, "db.FetchAllFeedsListCursorForUser")
 	defer span.End()
 
-	query, args := buildAllFeedsCursorQuery(cursor, excludeFeedLinkIDs, limit, userID)
+	query, args := buildAllFeedsCursorQuery(cursor, cursorID, excludeFeedLinkIDs, limit, userID)
 
 	rows, err := r.pool.Query(ctx, query, args...)
 	if err != nil {

@@ -8,32 +8,7 @@
  */
 
 import { createClientTransport } from "#lib/connect/transport-client.js";
-import type {
-	RandomFeedResponse,
-	TagTrailArticle,
-	TagTrailTag,
-} from "#lib/schema/tagTrail.js";
-
-/**
- * Get a random subscription feed for Tag Trail.
- * Uses RSSService.RandomSubscription.
- */
-export async function getRandomSubscriptionClient(): Promise<RandomFeedResponse> {
-	const transport = createClientTransport();
-	const { randomSubscription } = await import("#lib/connect/rss.js");
-	const feed = await randomSubscription(transport);
-	if (!feed.id) {
-		return { feed: null };
-	}
-	return {
-		feed: {
-			id: feed.id,
-			url: feed.link,
-			title: feed.title || undefined,
-			description: feed.description || undefined,
-		},
-	};
-}
+import type { TagTrailArticle, TagTrailTag } from "#lib/schema/tagTrail.js";
 
 /**
  * Get articles by tag for Tag Trail.

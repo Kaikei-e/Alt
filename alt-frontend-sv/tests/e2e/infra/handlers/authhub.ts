@@ -84,6 +84,12 @@ export function createAuthHubServer(
 			return;
 		}
 
+		if (path === "/session/invalidate" && req.method === "POST") {
+			res.writeHead(200);
+			res.end();
+			return;
+		}
+
 		// Not found
 		res.writeHead(404);
 		res.end("Not Found");

@@ -36,6 +36,11 @@ type FeedCursorPort interface {
 	FetchFeedsListCursor(ctx context.Context, cursor *time.Time, limit int, excludeFeedLinkIDs []uuid.UUID) ([]*domain.FeedItem, error)
 }
 
+// FeedCursorWithIDPort adds feed id tie-breaking without altering FeedCursorPort's generated mocks.
+type FeedCursorWithIDPort interface {
+	FetchFeedsListCursorWithID(ctx context.Context, cursor *time.Time, cursorID *uuid.UUID, limit int, excludeFeedLinkIDs []uuid.UUID) ([]*domain.FeedItem, error)
+}
+
 type UnreadFeedCursorPort interface {
 	FetchUnreadFeedsListCursor(ctx context.Context, cursor *time.Time, limit int, excludeFeedLinkIDs []uuid.UUID) ([]*domain.FeedItem, error)
 	FetchUnreadFeedsListCursorWithID(ctx context.Context, cursor *time.Time, cursorID *uuid.UUID, limit int, excludeFeedLinkIDs []uuid.UUID) ([]*domain.FeedItem, error)

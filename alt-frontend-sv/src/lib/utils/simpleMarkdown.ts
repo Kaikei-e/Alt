@@ -13,7 +13,7 @@
  * - Horizontal Rules (---, ***, ___)
  * - Paragraphs
  */
-import DOMPurify from "isomorphic-dompurify";
+import { purify } from "./purify";
 
 export function parseMarkdown(text: string): string {
 	if (!text) return "";
@@ -215,7 +215,7 @@ export function parseMarkdown(text: string): string {
 		html += "</code></pre>\n";
 	}
 
-	return DOMPurify.sanitize(html, {
+	return purify(html, {
 		ALLOWED_TAGS: [
 			"h1",
 			"h2",

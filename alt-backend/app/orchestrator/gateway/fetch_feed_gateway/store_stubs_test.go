@@ -43,6 +43,10 @@ func (s *feedListStoreStub) FetchAllFeedsListCursor(context.Context, *time.Time,
 	return s.feeds, s.err
 }
 
+func (s *feedListStoreStub) FetchAllFeedsListCursorWithID(context.Context, *time.Time, *uuid.UUID, int, []uuid.UUID) ([]*models.Feed, error) {
+	return s.feeds, s.err
+}
+
 func (s *feedListStoreStub) FetchUnreadFeedsListCursor(context.Context, *time.Time, int, []uuid.UUID) ([]*models.Feed, error) {
 	return s.feeds, s.err
 }

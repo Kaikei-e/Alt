@@ -24,7 +24,6 @@ function makeFeed(overrides: Partial<RenderFeed> = {}): RenderFeed {
 		description: "desc",
 		link: "https://example.com/a",
 		published: "2026-06-02",
-		publishedAtFormatted: "2h ago",
 		mergedTagsLabel: "",
 		normalizedUrl: "https://example.com/a",
 		excerpt: "",

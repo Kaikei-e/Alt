@@ -15,7 +15,7 @@
         "bits-ui": "^2.24.1",
         "chart.js": "^4.6.3",
         "clsx": "^2.1.1",
-        "isomorphic-dompurify": "^4.10.0",
+        "dompurify": "^3.5.1",
         "svelte-chartjs": "^4.0.1",
         "tailwind-merge": "^3.7.3",
         "tailwind-variants": "^4.1.0",
@@ -647,8 +647,6 @@
     "is-reference": ["is-reference@3.0.3", "", { "dependencies": { "@types/estree": "^1.0.6" } }, "sha512-ixkJoqQvAP88E6wLydLGGqCJsrFUnqoH6HnaczB8XmDH1oaWU+xxdptvikTgaEhtZ53Ky6YXiBuUI2WXLMCwjw=="],
 
     "is-wsl": ["is-wsl@3.1.1", "", { "dependencies": { "is-inside-container": "^1.0.0" } }, "sha512-e6rvdUCiQCAuumZslxRJWR/Doq4VpPR82kqclvcS0efgt430SlGIk05vdCN58+VrzgtIcfNODjozVielycD4Sw=="],
-
-    "isomorphic-dompurify": ["isomorphic-dompurify@4.10.0", "", { "dependencies": { "dompurify": "^3.5.1", "jsdom": "^31.0.1" } }, "sha512-MBjPsm6nXPjhsKevHmS4f4QewSrplcjJbBEXG96rb//NSMSGoBqKcFAaC3E66BL86qMIppLwA9evMCE3Dw+CCA=="],
 
     "jiti": ["jiti@2.7.0", "", { "bin": { "jiti": "lib/jiti-cli.mjs" } }, "sha512-AC/7JofJvZGrrneWNaEnJeOLUx+JlGt7tNa0wZiRPT4MY1wmfKjt2+6O2p2uz2+skll8OZZmJMNqeke7kKbNgQ=="],
 

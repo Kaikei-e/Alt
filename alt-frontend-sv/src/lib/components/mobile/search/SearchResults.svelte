@@ -101,14 +101,27 @@ const loadMore = async () => {
 				setCursor(null);
 			}
 		} else {
-			setResults([...results, ...newResults]);
-			setCursor(
-				searchResult.next_cursor !== null &&
-					searchResult.next_cursor !== undefined
-					? String(searchResult.next_cursor)
-					: null,
+			const seenArticleIds = new Set(
+				results
+					.map((item) => item.article_id)
+					.filter((id): id is string => Boolean(id)),
 			);
-			setHasMore(searchResult.next_cursor !== null);
+			const uniqueNewResults = newResults.filter((item) => {
+				if (!item.article_id) return true;
+				if (seenArticleIds.has(item.article_id)) return false;
+				seenArticleIds.add(item.article_id);
+				return true;
+			});
+			if (uniqueNewResults.length > 0) {
+				setResults([...results, ...uniqueNewResults]);
+			}
+			const nextCursor =
+				searchResult.next_cursor !== null &&
+				searchResult.next_cursor !== undefined
+					? String(searchResult.next_cursor)
+					: null;
+			setCursor(nextCursor);
+			setHasMore(nextCursor !== null);
 		}
 	} catch (error) {
 		console.error("Error loading more results:", error);

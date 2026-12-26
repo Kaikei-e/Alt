@@ -9,7 +9,12 @@ interface ApiErrorOptions {
 
 export function buildApiErrorResponse(options: ApiErrorOptions): Response {
 	const { status, isStreamEndpoint } = options;
-	const errorLabel = status === 403 ? "Forbidden" : "Authentication required";
+	const errorLabel =
+		status === 503
+			? "Service unavailable"
+			: status === 403
+				? "Forbidden"
+				: "Authentication required";
 
 	return new Response(
 		JSON.stringify({

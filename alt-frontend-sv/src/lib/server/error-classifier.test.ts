@@ -27,6 +27,14 @@ describe("classifyOryError", () => {
 		expect(result.safeLogInfo.responseStatusText).toBe("Internal Server Error");
 	});
 
+	it("should report an identity provider that never answered as unavailable", () => {
+		const error = Object.assign(new Error("connect ECONNREFUSED"), {
+			isAxiosError: true,
+			code: "ECONNREFUSED",
+		});
+		expect(classifyOryError(error).status).toBe(503);
+	});
+
 	it("should detect 403 from error message", () => {
 		const result = classifyOryError(new Error("403 Forbidden"));
 		expect(result.status).toBe(403);

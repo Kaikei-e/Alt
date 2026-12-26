@@ -52,8 +52,11 @@ let isDeleting = $state(false);
 let actionMessage = $state<ActionMessage | null>(null);
 let isDeleteDialogOpen = $state(false);
 
-// Subscription state
-let subscriptions = $state<ConnectFeedSource[]>([]);
+// Subscription state; null while unknown, so a feed is never shown as "off" by default
+let subscriptions = $state<ConnectFeedSource[] | null>(null);
+let subscriptionsFailed = $state(false);
+let subscriptionsRequest = 0;
+let isLoadingSubscriptions = false;
 let togglingIds = $state<Set<string>>(new Set());
 
 // Feed inflow stats state
@@ -114,11 +117,18 @@ async function loadFeedLinks() {
 }
 
 async function loadSubscriptions() {
+	const request = ++subscriptionsRequest;
+	isLoadingSubscriptions = true;
+	subscriptionsFailed = false;
 	try {
-		subscriptions = await listSubscriptionsClient();
+		const loaded = await listSubscriptionsClient();
+		if (request === subscriptionsRequest) subscriptions = loaded;
 	} catch {
-		// Subscriptions are non-critical; fall back to empty
-		subscriptions = [];
+		if (request !== subscriptionsRequest) return;
+		subscriptions = null;
+		subscriptionsFailed = true;
+	} finally {
+		if (request === subscriptionsRequest) isLoadingSubscriptions = false;
 	}
 }
 
@@ -151,11 +161,12 @@ function handleCapCommitted(feedLinkId: string, dailyCap?: number) {
 }
 
 function getSubscriptionStatus(linkId: string): boolean {
-	const sub = subscriptions.find((s) => s.id === linkId);
+	const sub = subscriptions?.find((s) => s.id === linkId);
 	return sub?.isSubscribed ?? false;
 }
 
 function setSubscriptionStatus(linkId: string, isSubscribed: boolean) {
+	if (!subscriptions) return;
 	const existing = subscriptions.find((s) => s.id === linkId);
 	if (existing) {
 		subscriptions = subscriptions.map((s) =>
@@ -183,6 +194,7 @@ async function handleToggleSubscription(linkId: string) {
 	if (togglingIds.has(linkId)) return;
 
 	togglingIds = new Set([...togglingIds, linkId]);
+	actionMessage = null;
 	try {
 		const isCurrentlySubscribed = getSubscriptionStatus(linkId);
 		if (isCurrentlySubscribed) {
@@ -192,6 +204,8 @@ async function handleToggleSubscription(linkId: string) {
 			await subscribeClient(linkId);
 			setSubscriptionStatus(linkId, true);
 		}
+		// The list on its way may have been read before this change
+		if (isLoadingSubscriptions) void loadSubscriptions();
 		void loadInflowStats();
 	} catch (err) {
 		const message =
@@ -289,6 +303,26 @@ function handleBackToHome() {
 	<title>Settings - Alt</title>
 </svelte:head>
 
+{#snippet subscriptionsLoadError()}
+	<div
+		class="flex items-center justify-between gap-3 rounded-none p-3 mb-4 text-sm"
+		style="
+			background: var(--alt-error);
+			color: white;
+		"
+		role="alert"
+	>
+		<span>Could not load subscriptions.</span>
+		<button
+			type="button"
+			class="min-h-[44px] px-3 font-semibold underline"
+			onclick={() => void loadSubscriptions()}
+		>
+			Retry
+		</button>
+	</div>
+{/snippet}
+
 {#if isDesktop()}
 	<PageHeader
 		title="Manage Feed Links"
@@ -299,6 +333,7 @@ function handleBackToHome() {
 	{#if actionMessage}
 		<div
 			class="mb-6 rounded-none p-4 text-sm"
+			role={actionMessage.type === "error" ? "alert" : undefined}
 			style="
 				background: {actionMessage.type === 'success'
 					? 'var(--alt-success)'
@@ -435,6 +470,9 @@ function handleBackToHome() {
 				</Button>
 			</div>
 
+			{#if subscriptionsFailed}
+				{@render subscriptionsLoadError()}
+			{/if}
 			{#if isLoadingLinks}
 				<div class="flex items-center justify-center py-12">
 					<span
@@ -486,21 +524,23 @@ function handleBackToHome() {
 								</p>
 							</div>
 							<div class="flex items-center gap-2 shrink-0">
-								<button
-									type="button"
-									role="switch"
-									aria-checked={getSubscriptionStatus(link.id)}
-									aria-label={getSubscriptionStatus(link.id) ? "Unsubscribe" : "Subscribe"}
-									disabled={togglingIds.has(link.id)}
-									onclick={() => handleToggleSubscription(link.id)}
-									class="relative inline-flex h-6 w-11 items-center rounded-full transition-colors duration-200 focus:outline-none"
-									style="background: {getSubscriptionStatus(link.id) ? 'var(--alt-primary)' : 'var(--surface-border)'}; opacity: {togglingIds.has(link.id) ? '0.5' : '1'};"
-								>
-									<span
-										class="inline-block h-4 w-4 rounded-full bg-white transition-transform duration-200 shadow-sm"
-										style="transform: translateX({getSubscriptionStatus(link.id) ? '1.375rem' : '0.25rem'});"
-									></span>
-								</button>
+								{#if subscriptions}
+									<button
+										type="button"
+										role="switch"
+										aria-checked={getSubscriptionStatus(link.id)}
+										aria-label={getSubscriptionStatus(link.id) ? "Unsubscribe" : "Subscribe"}
+										disabled={togglingIds.has(link.id)}
+										onclick={() => handleToggleSubscription(link.id)}
+										class="relative inline-flex h-6 w-11 items-center rounded-full transition-colors duration-200 focus:outline-none"
+										style="background: {getSubscriptionStatus(link.id) ? 'var(--alt-primary)' : 'var(--surface-border)'}; opacity: {togglingIds.has(link.id) ? '0.5' : '1'};"
+									>
+										<span
+											class="inline-block h-4 w-4 rounded-full bg-white transition-transform duration-200 shadow-sm"
+											style="transform: translateX({getSubscriptionStatus(link.id) ? '1.375rem' : '0.25rem'});"
+										></span>
+									</button>
+								{/if}
 								<Button
 									variant="ghost"
 									size="icon"
@@ -533,7 +573,7 @@ function handleBackToHome() {
 		<FeedInflowSection
 			stats={inflowStats}
 			{feedLinks}
-			{subscriptions}
+			subscriptions={subscriptions ?? []}
 			isLoading={isLoadingInflow}
 			error={inflowError}
 			onRetry={loadInflowStats}
@@ -638,6 +678,7 @@ function handleBackToHome() {
 					<section>
 						<div
 							class="rounded-none p-4 text-sm"
+							role={actionMessage.type === "error" ? "alert" : undefined}
 							style="
 								background: {actionMessage.type === 'success'
 									? 'var(--alt-success)'
@@ -798,6 +839,9 @@ function handleBackToHome() {
 							</Button>
 						</div>
 
+						{#if subscriptionsFailed}
+							{@render subscriptionsLoadError()}
+						{/if}
 						{#if isLoadingLinks}
 							<div class="flex items-center justify-center py-10">
 								<span
@@ -848,21 +892,23 @@ function handleBackToHome() {
 											</p>
 										</div>
 										<div class="flex items-center gap-2 shrink-0">
-											<button
-												type="button"
-												role="switch"
-												aria-checked={getSubscriptionStatus(link.id)}
-												aria-label={getSubscriptionStatus(link.id) ? "Unsubscribe" : "Subscribe"}
-												disabled={togglingIds.has(link.id)}
-												onclick={() => handleToggleSubscription(link.id)}
-												class="relative inline-flex h-6 w-11 items-center rounded-full transition-colors duration-200 focus:outline-none"
-												style="background: {getSubscriptionStatus(link.id) ? 'var(--alt-primary)' : 'var(--surface-border)'}; opacity: {togglingIds.has(link.id) ? '0.5' : '1'};"
-											>
-												<span
-													class="inline-block h-4 w-4 rounded-full bg-white transition-transform duration-200 shadow-sm"
-													style="transform: translateX({getSubscriptionStatus(link.id) ? '1.375rem' : '0.25rem'});"
-												></span>
-											</button>
+											{#if subscriptions}
+												<button
+													type="button"
+													role="switch"
+													aria-checked={getSubscriptionStatus(link.id)}
+													aria-label={getSubscriptionStatus(link.id) ? "Unsubscribe" : "Subscribe"}
+													disabled={togglingIds.has(link.id)}
+													onclick={() => handleToggleSubscription(link.id)}
+													class="relative inline-flex h-6 w-11 items-center rounded-full transition-colors duration-200 focus:outline-none"
+													style="background: {getSubscriptionStatus(link.id) ? 'var(--alt-primary)' : 'var(--surface-border)'}; opacity: {togglingIds.has(link.id) ? '0.5' : '1'};"
+												>
+													<span
+														class="inline-block h-4 w-4 rounded-full bg-white transition-transform duration-200 shadow-sm"
+														style="transform: translateX({getSubscriptionStatus(link.id) ? '1.375rem' : '0.25rem'});"
+													></span>
+												</button>
+											{/if}
 											<Button
 												variant="ghost"
 												size="icon"
@@ -884,7 +930,7 @@ function handleBackToHome() {
 				<FeedInflowSection
 					stats={inflowStats}
 					{feedLinks}
-					{subscriptions}
+					subscriptions={subscriptions ?? []}
 					isLoading={isLoadingInflow}
 					error={inflowError}
 					onRetry={loadInflowStats}

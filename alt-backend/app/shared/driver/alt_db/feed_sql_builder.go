@@ -143,7 +143,7 @@ func buildUnreadFeedsCursorQuery(cursor *time.Time, cursorID *uuid.UUID, exclude
 }
 
 // Builds the SQL query and arguments for fetching all feeds with cursor pagination.
-func buildAllFeedsCursorQuery(cursor *time.Time, excludeFeedLinkIDs []uuid.UUID, limit int, userID uuid.UUID) (string, []any) {
+func buildAllFeedsCursorQuery(cursor *time.Time, cursorID *uuid.UUID, excludeFeedLinkIDs []uuid.UUID, limit int, userID uuid.UUID) (string, []any) {
 	var query string
 	var args []any
 	var excludeClause string
@@ -163,7 +163,7 @@ func buildAllFeedsCursorQuery(cursor *time.Time, excludeFeedLinkIDs []uuid.UUID,
 			ORDER BY f.created_at DESC, f.id DESC
 			LIMIT $1
 		`, ogImageSelectExpr, excludeClause)
-	} else {
+	} else if cursorID == nil {
 		args = []any{cursor, limit, userID}
 		excludeClause, args = buildExcludeClauseMultiple(args, excludeFeedLinkIDs)
 		query = fmt.Sprintf(`
@@ -178,6 +178,22 @@ func buildAllFeedsCursorQuery(cursor *time.Time, excludeFeedLinkIDs []uuid.UUID,
 			%s
 			ORDER BY f.created_at DESC, f.id DESC
 			LIMIT $2
+		`, ogImageSelectExpr, excludeClause)
+	} else {
+		args = []any{cursor, *cursorID, limit, userID}
+		excludeClause, args = buildExcludeClauseMultiple(args, excludeFeedLinkIDs)
+		query = fmt.Sprintf(`
+			SELECT f.id, f.title, f.description, f.website_url, f.pub_date, f.created_at, f.updated_at,
+			       (SELECT a.id FROM articles a WHERE a.feed_id = f.id AND a.user_id = $4 AND a.deleted_at IS NULL ORDER BY a.created_at DESC LIMIT 1) AS article_id,
+			       COALESCE(rs.is_read, FALSE) AS is_read,
+			       %s
+			FROM feeds f
+			LEFT JOIN read_status rs ON rs.feed_id = f.id AND rs.user_id = $4
+			WHERE f.feed_link_id IN (SELECT feed_link_id FROM user_feed_subscriptions WHERE user_id = $4)
+			AND (f.created_at, f.id) < ($1, $2)
+			%s
+			ORDER BY f.created_at DESC, f.id DESC
+			LIMIT $3
 		`, ogImageSelectExpr, excludeClause)
 	}
 

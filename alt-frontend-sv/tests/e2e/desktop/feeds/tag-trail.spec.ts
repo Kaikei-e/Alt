@@ -9,6 +9,7 @@ import { expect, test } from "../../fixtures/pomFixtures";
 import {
 	fulfillConnectError,
 	fulfillConnectStream,
+	fulfillConnectStreamError,
 	fulfillJson,
 } from "../../utils/mockHelpers";
 
@@ -55,6 +56,19 @@ test.describe("Desktop Tag Trail", () => {
 		);
 	});
 
+	test("shows the feed's HTML description as text, first and refreshed", async ({
+		page,
+		desktopTagTrailPage,
+	}) => {
+		await desktopTagTrailPage.goto();
+		await desktopTagTrailPage.waitForFeedLoaded();
+		const description = page.locator(".feed-desc");
+		await expect(description).toHaveText("A random feed & its Vec<T>\u2026");
+
+		await desktopTagTrailPage.refreshButton.click();
+		await expect(description).toHaveText("Drawn by hand & about Vec<T>\u2026");
+	});
+
 	test("shows tag buttons after tags stream", async ({
 		desktopTagTrailPage,
 	}) => {
@@ -82,6 +96,47 @@ test.describe("Desktop Tag Trail", () => {
 
 		await desktopTagTrailPage.clickTag("AI");
 		await expect(page.getByText("AI Trends in 2026")).toBeVisible();
+	});
+
+	test("announces articles that failed to load, with a retry a phone held sideways can tap", async ({
+		page,
+		desktopTagTrailPage,
+	}) => {
+		await page.route(CONNECT_TAG_TRAIL_PATHS.fetchArticlesByTag, (route) =>
+			fulfillConnectError(route, "upstream"),
+		);
+		await page.setViewportSize({ width: 851, height: 393 });
+		await desktopTagTrailPage.goto();
+		await desktopTagTrailPage.clickTag("AI");
+
+		const retry = page.getByRole("button", { name: "Try again" });
+		await expect(retry).toBeVisible();
+		expect.soft((await retry.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+		await expect(
+			page.getByRole("alert").filter({ hasText: "Failed to load articles." }),
+		).toBeVisible();
+	});
+
+	test("announces an article whose tags failed to load, with a retry a phone held sideways can tap", async ({
+		page,
+		desktopTagTrailPage,
+	}) => {
+		await page.route(CONNECT_TAG_TRAIL_PATHS.streamArticleTags, (route) =>
+			fulfillConnectStreamError(route, "internal", "upstream"),
+		);
+		await page.setViewportSize({ width: 851, height: 393 });
+		await desktopTagTrailPage.goto();
+		await desktopTagTrailPage.clickTag("AI");
+
+		const retry = page.getByRole("button", { name: "Try again" }).first();
+		await expect(retry).toBeVisible();
+		expect.soft((await retry.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+		await expect(
+			page
+				.getByRole("alert")
+				.filter({ hasText: "Failed to load tags." })
+				.first(),
+		).toBeVisible();
 	});
 
 	test("New Random Feed button reloads", async ({

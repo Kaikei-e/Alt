@@ -155,4 +155,127 @@ describe("streamAugurChat terminal events", () => {
 			relatedCitations: [],
 		});
 	});
+
+	it("preserves and completes a clarification that includes a question", async () => {
+		emits([
+			{
+				kind: "clarification",
+				payload: { case: "delta", value: "Which topic?" },
+			},
+		]);
+
+		const onDelta = vi.fn();
+		const onComplete = vi.fn();
+		streamAugurChat(
+			transport,
+			options,
+			onDelta,
+			undefined,
+			undefined,
+			onComplete,
+		);
+		await settle();
+
+		expect(onDelta).toHaveBeenCalledTimes(1);
+		expect(onDelta).toHaveBeenCalledWith("Which topic?");
+		expect(onComplete).toHaveBeenCalledTimes(1);
+		expect(onComplete).toHaveBeenCalledWith({
+			answer: "Which topic?",
+			citations: [],
+			relatedCitations: [],
+		});
+	});
+
+	it("completes with a default question when clarification delta is empty", async () => {
+		emits([
+			{
+				kind: "clarification",
+				payload: { case: "delta", value: "" },
+			},
+		]);
+
+		const onDelta = vi.fn();
+		const onComplete = vi.fn();
+		streamAugurChat(
+			transport,
+			options,
+			onDelta,
+			undefined,
+			undefined,
+			onComplete,
+		);
+		await settle();
+
+		expect(onDelta).toHaveBeenCalledTimes(1);
+		const text = String(onDelta.mock.calls[0]?.[0] ?? "");
+		expect(text.trim().length).toBeGreaterThan(0);
+		expect(onComplete).toHaveBeenCalledTimes(1);
+		expect(onComplete).toHaveBeenCalledWith({
+			answer: text,
+			citations: [],
+			relatedCitations: [],
+		});
+	});
+
+	it("completes with a default question when clarification delta is whitespace", async () => {
+		emits([
+			{
+				kind: "clarification",
+				payload: { case: "delta", value: "   " },
+			},
+		]);
+
+		const onDelta = vi.fn();
+		const onComplete = vi.fn();
+		streamAugurChat(
+			transport,
+			options,
+			onDelta,
+			undefined,
+			undefined,
+			onComplete,
+		);
+		await settle();
+
+		expect(onDelta).toHaveBeenCalledTimes(1);
+		const text = String(onDelta.mock.calls[0]?.[0] ?? "");
+		expect(text.trim().length).toBeGreaterThan(0);
+		expect(onComplete).toHaveBeenCalledTimes(1);
+		expect(onComplete).toHaveBeenCalledWith({
+			answer: text,
+			citations: [],
+			relatedCitations: [],
+		});
+	});
+
+	it("completes with a default question when clarification has no delta payload", async () => {
+		emits([
+			{
+				kind: "clarification",
+				payload: { case: undefined },
+			},
+		]);
+
+		const onDelta = vi.fn();
+		const onComplete = vi.fn();
+		streamAugurChat(
+			transport,
+			options,
+			onDelta,
+			undefined,
+			undefined,
+			onComplete,
+		);
+		await settle();
+
+		expect(onDelta).toHaveBeenCalledTimes(1);
+		const text = String(onDelta.mock.calls[0]?.[0] ?? "");
+		expect(text.trim().length).toBeGreaterThan(0);
+		expect(onComplete).toHaveBeenCalledTimes(1);
+		expect(onComplete).toHaveBeenCalledWith({
+			answer: text,
+			citations: [],
+			relatedCitations: [],
+		});
+	});
 });

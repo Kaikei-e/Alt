@@ -172,7 +172,7 @@ func TestBuildAllFeedsCursorQuery_NilCursor(t *testing.T) {
 	limit := 25
 
 	t.Run("without exclusions", func(t *testing.T) {
-		gotSQL, gotArgs := buildAllFeedsCursorQuery(nil, nil, limit, userID)
+		gotSQL, gotArgs := buildAllFeedsCursorQuery(nil, nil, nil, limit, userID)
 
 		wantSQL := fmt.Sprintf(`
 			SELECT f.id, f.title, f.description, f.website_url, f.pub_date, f.created_at, f.updated_at,
@@ -195,7 +195,7 @@ func TestBuildAllFeedsCursorQuery_NilCursor(t *testing.T) {
 
 	t.Run("with exclusions", func(t *testing.T) {
 		exID := uuid.MustParse("33333333-3333-3333-3333-333333333333")
-		gotSQL, gotArgs := buildAllFeedsCursorQuery(nil, []uuid.UUID{exID}, limit, userID)
+		gotSQL, gotArgs := buildAllFeedsCursorQuery(nil, nil, []uuid.UUID{exID}, limit, userID)
 
 		wantSQL := fmt.Sprintf(`
 			SELECT f.id, f.title, f.description, f.website_url, f.pub_date, f.created_at, f.updated_at,
@@ -224,7 +224,7 @@ func TestBuildAllFeedsCursorQuery_WithCursor(t *testing.T) {
 	limit := 35
 
 	t.Run("without exclusions", func(t *testing.T) {
-		gotSQL, gotArgs := buildAllFeedsCursorQuery(&cursor, nil, limit, userID)
+		gotSQL, gotArgs := buildAllFeedsCursorQuery(&cursor, nil, nil, limit, userID)
 
 		wantSQL := fmt.Sprintf(`
 			SELECT f.id, f.title, f.description, f.website_url, f.pub_date, f.created_at, f.updated_at,
@@ -249,7 +249,7 @@ func TestBuildAllFeedsCursorQuery_WithCursor(t *testing.T) {
 
 	t.Run("with exclusions", func(t *testing.T) {
 		exID := uuid.MustParse("33333333-3333-3333-3333-333333333333")
-		gotSQL, gotArgs := buildAllFeedsCursorQuery(&cursor, []uuid.UUID{exID}, limit, userID)
+		gotSQL, gotArgs := buildAllFeedsCursorQuery(&cursor, nil, []uuid.UUID{exID}, limit, userID)
 
 		wantSQL := fmt.Sprintf(`
 			SELECT f.id, f.title, f.description, f.website_url, f.pub_date, f.created_at, f.updated_at,
@@ -271,6 +271,20 @@ func TestBuildAllFeedsCursorQuery_WithCursor(t *testing.T) {
 		assert.Equal(t, limit, gotArgs[1])
 		assert.Equal(t, userID, gotArgs[2])
 		assert.Equal(t, []string{exID.String()}, gotArgs[3])
+	})
+
+	t.Run("with cursorID tie-breaker", func(t *testing.T) {
+		cursorID := uuid.MustParse("44444444-4444-4444-4444-444444444444")
+		gotSQL, gotArgs := buildAllFeedsCursorQuery(&cursor, &cursorID, nil, limit, userID)
+
+		assert.Contains(t, gotSQL, "AND (f.created_at, f.id) < ($1, $2)")
+		assert.Contains(t, gotSQL, "WHERE f.feed_link_id IN (SELECT feed_link_id FROM user_feed_subscriptions WHERE user_id = $4)")
+		assert.Contains(t, gotSQL, "LIMIT $3")
+		require.Len(t, gotArgs, 4)
+		assert.Equal(t, &cursor, gotArgs[0])
+		assert.Equal(t, cursorID, gotArgs[1])
+		assert.Equal(t, limit, gotArgs[2])
+		assert.Equal(t, userID, gotArgs[3])
 	})
 }
 

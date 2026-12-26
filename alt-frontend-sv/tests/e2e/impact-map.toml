@@ -46,6 +46,8 @@ specs = [
   "tests/e2e/auth/login.spec.ts",
   "tests/e2e/auth/register.spec.ts",
   "tests/e2e/auth/route-guard.spec.ts",
+  "tests/e2e/desktop/navigation/logout.spec.ts",
+  "tests/e2e/mobile/logout.spec.ts",
 ]
 
 [[rules]]
@@ -61,11 +63,15 @@ paths = [
   "src/params",
   "src/lib/config/navigation.ts",
   "src/lib/components/desktop/layout/Sidebar.svelte",
+  "src/lib/components/layout/LogoutForm.svelte",
+  "src/lib/components/mobile/MobileMenuPage.svelte",
 ]
 specs = [
   "tests/e2e/desktop/navigation/error-pages.spec.ts",
   "tests/e2e/desktop/navigation/legacy-redirects.spec.ts",
+  "tests/e2e/desktop/navigation/logout.spec.ts",
   "tests/e2e/desktop/navigation/sidebar.spec.ts",
+  "tests/e2e/mobile/logout.spec.ts",
 ]
 
 [[rules]]
@@ -79,14 +85,20 @@ routes = [
 paths = [
   "src/app.html",
   "src/hooks.client.ts",
+  "src/hooks.ts",
   "src/service-worker",
-  "src/lib/safari-error-bootstrap.ts",
+  "src/lib/missing-build-script.ts",
+  "src/lib/new-build.ts",
   "src/lib/safari-error-utils.ts",
+  "src/lib/components/layout/SessionEndedNotice.svelte",
+  "src/lib/stores/draft.svelte.ts",
+  "src/lib/stores/session.svelte.ts",
 ]
 specs = [
   "tests/e2e/mobile/pwa/installability.spec.ts",
   "tests/e2e/mobile/pwa/notification-settings.spec.ts",
-  "tests/e2e/mobile/safari-chunk-recovery.spec.ts",
+  "tests/e2e/mobile/first-paint.spec.ts",
+  "tests/e2e/mobile/open-tab.spec.ts",
 ]
 
 [[rules]]
@@ -183,6 +195,7 @@ specs = [
   "tests/e2e/mobile/feeds/index.spec.ts",
   "tests/e2e/mobile/feeds/pagination.spec.ts",
   "tests/e2e/mobile/feeds/reading-events.spec.ts",
+  "tests/e2e/mobile/feeds/reader-time-zone.spec.ts",
   "tests/e2e/mobile/feeds/feed-detail-summary-speech.spec.ts",
 ]
 
@@ -243,6 +256,7 @@ specs = [
   "tests/e2e/desktop/feeds/visual-preview-late-og-resolve.spec.ts",
   "tests/e2e/desktop/feeds/visual-preview-ondemand-og-resolve.spec.ts",
   "tests/e2e/desktop/feeds/visual-preview-unread-close.spec.ts",
+  "tests/e2e/mobile/feeds/reader-time-zone.spec.ts",
   "tests/e2e/mobile/feeds/rotation-continuity.spec.ts",
   "tests/e2e/mobile/feeds/swipe-pom.spec.ts",
   "tests/e2e/mobile/feeds/swipe.spec.ts",
@@ -265,6 +279,7 @@ paths = [
 ]
 specs = [
   "tests/e2e/desktop/morning-letter/chat.spec.ts",
+  "tests/e2e/desktop/morning-letter/editions.spec.ts",
   "tests/e2e/desktop/recap/cards.spec.ts",
   "tests/e2e/desktop/recap/index.spec.ts",
   "tests/e2e/desktop/recap/job-status.spec.ts",
@@ -303,6 +318,7 @@ paths = [
 ]
 specs = [
   "tests/e2e/desktop/stats.spec.ts",
+  "tests/e2e/mobile/feeds/reader-time-zone.spec.ts",
   "tests/e2e/mobile/feeds/stats.spec.ts",
 ]
 

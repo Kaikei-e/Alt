@@ -3,6 +3,7 @@ package fetch_feed_gateway
 import (
 	"alt/domain"
 	"alt/orchestrator/driver/models"
+	"alt/orchestrator/port/fetch_feed_port"
 	"alt/utils/logger"
 	"context"
 	"errors"
@@ -11,6 +12,8 @@ import (
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel"
 )
+
+var _ fetch_feed_port.FeedCursorWithIDPort = (*FetchFeedsGateway)(nil)
 
 // FeedListStore is the set of feed reads this gateway renders (ADR-000954
 // Wave 3 batch 3, capability catalog §2.H).
@@ -25,6 +28,7 @@ type FeedListStore interface {
 	FetchFeedsListLimit(ctx context.Context, limit int) ([]*models.Feed, error)
 	FetchUnreadFeedsListPage(ctx context.Context, page int) ([]*models.Feed, error)
 	FetchAllFeedsListCursor(ctx context.Context, cursor *time.Time, limit int, excludeFeedLinkIDs []uuid.UUID) ([]*models.Feed, error)
+	FetchAllFeedsListCursorWithID(ctx context.Context, cursor *time.Time, cursorID *uuid.UUID, limit int, excludeFeedLinkIDs []uuid.UUID) ([]*models.Feed, error)
 	FetchUnreadFeedsListCursor(ctx context.Context, cursor *time.Time, limit int, excludeFeedLinkIDs []uuid.UUID) ([]*models.Feed, error)
 	FetchUnreadFeedsListCursorWithID(ctx context.Context, cursor *time.Time, cursorID *uuid.UUID, limit int, excludeFeedLinkIDs []uuid.UUID) ([]*models.Feed, error)
 	FetchReadFeedsListCursor(ctx context.Context, cursor *time.Time, limit int) ([]*models.Feed, error)
@@ -86,6 +90,23 @@ func (g *FetchFeedsGateway) FetchFeedsListCursor(ctx context.Context, cursor *ti
 		return nil, errors.New("error fetching feeds with cursor")
 	}
 
+	return mapAllFeedItems(ctx, feeds)
+}
+
+func (g *FetchFeedsGateway) FetchFeedsListCursorWithID(ctx context.Context, cursor *time.Time, cursorID *uuid.UUID, limit int, excludeFeedLinkIDs []uuid.UUID) ([]*domain.FeedItem, error) {
+	ctx, span := otel.Tracer("alt-backend").Start(ctx, "gateway.FetchFeedsListCursorWithID")
+	defer span.End()
+
+	feeds, err := g.store.FetchAllFeedsListCursorWithID(ctx, cursor, cursorID, limit, excludeFeedLinkIDs)
+	if err != nil {
+		logger.SafeErrorContext(ctx, "Error fetching all feeds with cursor", "error", err)
+		return nil, errors.New("error fetching feeds with cursor")
+	}
+
+	return mapAllFeedItems(ctx, feeds)
+}
+
+func mapAllFeedItems(ctx context.Context, feeds []*models.Feed) ([]*domain.FeedItem, error) {
 	var feedItems []*domain.FeedItem
 	for _, feed := range feeds {
 		feedItem, err := mapFeedCursor(feed, true)

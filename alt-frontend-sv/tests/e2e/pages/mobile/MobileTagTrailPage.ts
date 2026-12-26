@@ -20,7 +20,7 @@ export class MobileTagTrailPage extends BasePage {
 
 		this.feedTitle = page.getByRole("heading").first();
 		this.refreshButton = page.getByRole("button", {
-			name: /new random feed/i,
+			name: /another random feed/i,
 		});
 		this.tagButtons = page.getByRole("button").filter({
 			hasNotText: /new random feed|back|open floating/i,

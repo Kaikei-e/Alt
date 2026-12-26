@@ -34,23 +34,12 @@ import VisualPreviewCard from "./VisualPreviewCard.svelte";
 interface Props {
 	initialFeeds?: RenderFeed[];
 	initialNextCursor?: string | null;
-	initialArticleContent?: string | null;
-	initialArticleId?: string | null;
-	/**
-	 * The SSR-resolved og:image for the first card, as a signed
-	 * `/v1/images/proxy/...` path. Never a publisher URL — see
-	 * `+page.server.ts`, which drops the raw fallback it used to end with.
-	 */
-	initialOgImageProxyUrl?: string | null;
 	mode?: "default" | "visual-preview";
 }
 
 const {
 	initialFeeds = [],
 	initialNextCursor,
-	initialArticleContent: _initialArticleContent,
-	initialArticleId: _initialArticleId,
-	initialOgImageProxyUrl,
 	mode = "visual-preview",
 }: Props = $props();
 
@@ -60,6 +49,7 @@ const isVisualPreview = $derived(mode === "visual-preview");
 const prefetchAhead = $derived(isVisualPreview ? 4 : 2);
 
 const PAGE_SIZE = 20;
+const MAX_EMPTY_FILTERED_PAGES = 5;
 
 // State
 // svelte-ignore state_referenced_locally
@@ -72,6 +62,7 @@ let isLoading = $state(false);
 let error = $state<string | null>(null);
 let readFeeds = $state<Set<string>>(new Set());
 let dismissedLinks = new Set<string>();
+let failedPassLinks = new Set<string>();
 let activeIndex = $state(0);
 // svelte-ignore state_referenced_locally
 let isInitialLoading = $state((initialFeeds ?? []).length === 0);
@@ -80,6 +71,7 @@ let noticeMessage = $state<string | null>(null);
 let dismissingCardId = $state<string | null>(null);
 let inFlightQueueCount = 0;
 let isMounted = true;
+let loadGeneration = 0;
 
 interface PreparedQueueTarget {
 	title: string;
@@ -107,10 +99,7 @@ function syncPendingQueueCount(hasPendingQueueSlot: boolean) {
 
 // Session bookkeeping: deferred pass/queue flush + one-card undo window
 const session = createDispatchSession({
-	onPass: (link, opts) =>
-		opts?.keepalive
-			? updateFeedReadStatusClient(link, { keepalive: true })
-			: updateFeedReadStatusClient(link),
+	onPass: (link, opts) => commitPass(link, opts),
 	onQueue: (link, opts) => commitQueue(link, opts),
 	onPendingChange: (pending) => {
 		syncPendingQueueCount(pending?.kind === "queue");
@@ -134,6 +123,63 @@ function isFeedQueued(feed: RenderFeed): boolean {
 
 function fullQueueNotice(cap: number): string {
 	return `Read today is full (${cap}). Read or remove one first.`;
+}
+
+function passFailureNotice(title?: string | null): string {
+	const trimmed = title?.trim();
+	return trimmed
+		? `Could not mark "${trimmed}" as read.`
+		: "Could not mark article as read.";
+}
+
+function passSkippedNotice(title?: string | null): string {
+	const trimmed = title?.trim();
+	return trimmed
+		? `Could not mark "${trimmed}" as read again. It stays passed for this session and unread on the server.`
+		: "Could not mark article as read again. It stays passed for this session and unread on the server.";
+}
+
+function failDeferredPass(link: string, message: string) {
+	if (failedPassLinks.has(link)) {
+		if (isMounted) {
+			readFeeds.delete(link);
+			readFeeds = new Set(readFeeds);
+			noticeMessage = message;
+			liveRegionMessage = message;
+		} else {
+			readTodayQueue.setPendingNotice(message);
+		}
+		return;
+	}
+	failedPassLinks.add(link);
+	if (isMounted) {
+		readFeeds.delete(link);
+		readFeeds = new Set(readFeeds);
+		restoreFailedQueueCard(link, message);
+	} else {
+		readTodayQueue.setPendingNotice(message);
+	}
+}
+
+async function commitPass(
+	link: string,
+	commitOptions?: { keepalive?: boolean },
+): Promise<void> {
+	const feed = feeds.find(
+		(f) =>
+			canonicalize(f.link) === link || canonicalize(f.normalizedUrl) === link,
+	);
+	const title = feed?.title;
+	try {
+		await (commitOptions?.keepalive
+			? updateFeedReadStatusClient(link, { keepalive: true })
+			: updateFeedReadStatusClient(link));
+	} catch {
+		const message = failedPassLinks.has(link)
+			? passSkippedNotice(title)
+			: passFailureNotice(title);
+		failDeferredPass(link, message);
+	}
 }
 
 function queueFailureNotice(title?: string | null): string {
@@ -310,6 +356,9 @@ onMount(() => {
 		void loadMore();
 	} else {
 		isInitialLoading = false;
+		if (activeFeed) {
+			void articlePrefetcher.ensureContent(activeFeed.normalizedUrl);
+		}
 	}
 });
 
@@ -365,6 +414,9 @@ onMount(() => {
 	if (!isVisualPreview) return;
 
 	articlePrefetcher.setOnArticleIdCached((feedUrl, articleId) => {
+		const index = feeds.findIndex((f) => f.normalizedUrl === feedUrl);
+		if (index < activeIndex) return;
+		if (index === activeIndex && currentOgImage) return;
 		batchPrefetchImagesClient([articleId])
 			.then((results) => {
 				for (const info of results) {
@@ -405,13 +457,10 @@ $effect(() => {
 const currentOgImage = $derived.by(() => {
 	void ogImageVersion;
 	if (!activeFeed) return null;
-	const cached = articlePrefetcher.getCachedOgImage(activeFeed.normalizedUrl);
-	if (cached) return cached;
-	if (activeFeed.ogImageProxyUrl) return activeFeed.ogImageProxyUrl;
-	if (activeIndex === 0 && initialOgImageProxyUrl) {
-		return initialOgImageProxyUrl;
-	}
-	return null;
+	return (
+		activeFeed.ogImageProxyUrl ||
+		articlePrefetcher.getCachedOgImage(activeFeed.normalizedUrl)
+	);
 });
 
 // Prefetch next feeds.
@@ -423,94 +472,107 @@ $effect(() => {
 
 // Load more when running low
 $effect(() => {
-	if (
-		!isLoading &&
-		hasMore &&
-		feeds.length - activeIndex < 5 &&
-		feeds.length > 0
-	) {
+	if (!isLoading && !error && hasMore && feeds.length - activeIndex < 5) {
 		void loadMore();
 	}
 });
 
 function filterIncomingFeeds(newFeeds: RenderFeed[]): RenderFeed[] {
+	const seenLinks = new Set(feeds.map((f) => canonicalize(f.link)));
 	return newFeeds.filter((f) => {
 		const link = canonicalize(f.link);
-		return (
-			!readFeeds.has(link) && !dismissedLinks.has(link) && !isFeedQueued(f)
-		);
+		if (
+			seenLinks.has(link) ||
+			readFeeds.has(link) ||
+			dismissedLinks.has(link) ||
+			isFeedQueued(f)
+		) {
+			return false;
+		}
+		seenLinks.add(link);
+		return true;
 	});
 }
 
 async function loadMore() {
 	if (isLoading || !hasMore) return;
+	const generation = ++loadGeneration;
 	isLoading = true;
 	error = null;
 
 	const isFirstLoad = feeds.length === 0;
+	const requestExcludedIds =
+		excludedFeedLinkIds.length > 0 ? [...excludedFeedLinkIds] : undefined;
+	let emptyPages = 0;
 
 	try {
-		if (isFirstLoad) {
+		while (hasMore) {
+			const requestCursor = cursor ?? undefined;
 			const res = await getFeedsWithCursorClient(
-				cursor ?? undefined,
+				requestCursor,
 				PAGE_SIZE,
-				excludedFeedLinkIds.length > 0 ? excludedFeedLinkIds : undefined,
+				requestExcludedIds,
 			);
+			if (generation !== loadGeneration) return;
 			const newFeeds = res.data.map((f: SanitizedFeed) => toRenderFeed(f));
 			const filtered = filterIncomingFeeds(newFeeds);
 
-			feeds = [...feeds, ...filtered];
-			cursor = res.next_cursor;
-			hasMore = res.next_cursor !== null;
-			isInitialLoading = false;
+			cursor = res.next_cursor || null;
+			hasMore = Boolean(res.next_cursor);
 
-			const firstFeed = filtered[0];
-			if (firstFeed) {
-				const cacheKey = firstFeed.normalizedUrl;
+			if (filtered.length > 0) {
+				feeds = [...feeds, ...filtered];
+				isInitialLoading = false;
 
-				if (!articlePrefetcher.getCachedContent(cacheKey)) {
-					getFeedContentOnTheFlyClient(cacheKey)
-						.then((articleRes) => {
-							if (articleRes.content) {
-								articlePrefetcher.seedCache(
-									cacheKey,
-									articleRes.content,
-									articleRes.article_id || "",
-									articleRes.og_image_proxy_url || null,
-								);
-							}
-						})
-						.catch((err) => {
-							console.warn(
-								`[SwipeFeedScreen] Failed to fetch article content for first feed: ${cacheKey}`,
-								err,
-							);
-						});
+				if (isFirstLoad) {
+					const firstFeed = filtered[0];
+					if (firstFeed) {
+						const cacheKey = firstFeed.normalizedUrl;
+
+						if (!articlePrefetcher.getCachedContent(cacheKey)) {
+							getFeedContentOnTheFlyClient(cacheKey)
+								.then((articleRes) => {
+									if (articleRes.content) {
+										articlePrefetcher.seedCache(
+											cacheKey,
+											articleRes.content,
+											articleRes.article_id || "",
+											articleRes.og_image_proxy_url || null,
+										);
+									}
+								})
+								.catch((err) => {
+									console.warn(
+										`[SwipeFeedScreen] Failed to fetch article content for first feed: ${cacheKey}`,
+										err,
+									);
+								});
+						}
+					}
+				} else if (isVisualPreview) {
+					triggerBatchImagePrefetch(filtered);
 				}
+				break;
 			}
-		} else {
-			const res = await getFeedsWithCursorClient(
-				cursor ?? undefined,
-				PAGE_SIZE,
-				excludedFeedLinkIds.length > 0 ? excludedFeedLinkIds : undefined,
-			);
-			const newFeeds = res.data.map((f: SanitizedFeed) => toRenderFeed(f));
-			const filtered = filterIncomingFeeds(newFeeds);
 
-			feeds = [...feeds, ...filtered];
-			cursor = res.next_cursor;
-			hasMore = res.next_cursor !== null;
-
-			if (isVisualPreview && filtered.length > 0) {
-				triggerBatchImagePrefetch(filtered);
+			emptyPages++;
+			if (!hasMore) {
+				break;
+			}
+			if (emptyPages >= MAX_EMPTY_FILTERED_PAGES) {
+				error = "No new feeds found after checking several pages";
+				break;
 			}
 		}
 	} catch (err) {
+		if (generation !== loadGeneration) return;
 		console.warn("Error loading feeds:", err);
 		error = "Failed to load feeds";
 	} finally {
-		isLoading = false;
-		isInitialLoading = false;
+		if (generation === loadGeneration) {
+			isLoading = false;
+			isInitialLoading = false;
+		}
 	}
 }
 
@@ -555,6 +617,9 @@ function handleClearExclusion() {
 }
 
 function resetAndReload() {
+	loadGeneration++;
+	isLoading = false;
+	error = null;
 	feeds = [];
 	activeIndex = 0;
 	cursor = null;
@@ -723,7 +788,7 @@ function handleOpenArticle() {
 			<div class="loading-dot" aria-hidden="true"></div>
 			<p class="loading-text">Loading feeds...</p>
 		</div>
-	{:else if error && feeds.length === 0}
+	{:else if error && !activeFeed}
 		<div class="empty-state">
 			<p class="error-title">Error loading feeds</p>
 			<p class="error-message">{error}</p>

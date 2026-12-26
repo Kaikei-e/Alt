@@ -248,3 +248,331 @@ describe("/feeds/tag-trail page", () => {
 		expect(mobileCtx?.items?.[0]?.url).toBe(firstArticle.link);
 	});
 });
+
+describe("/feeds/tag-trail page when a request fails", () => {
+	const DESKTOP = { name: "desktop", width: 1280, height: 800 };
+	const MOBILE = { name: "mobile", width: 393, height: 851 };
+	const VIEWPORTS = [DESKTOP, MOBILE];
+
+	const FEED_WITHOUT_TAGS = {
+		id: "feed-a",
+		url: "https://example.com/a",
+		title: "Feed Without Tags",
+		tags: [],
+		latestArticleId: "art-a",
+	};
+	const NEXT_FEED = {
+		id: "feed-b",
+		url: "https://example.com/b",
+		title: "Next Feed",
+		tags: [{ id: "tag-b", name: "Databases" }],
+	};
+	const SECOND_ARTICLE: TagTrailArticle = {
+		id: "trail-art-2",
+		title: "Storage Engines",
+		link: "https://example.com/storage-engines",
+		publishedAt: "2026-04-02T12:00:00Z",
+		feedTitle: "TechBlog",
+	};
+
+	type TagEvent = {
+		articleId: string;
+		tags: TagTrailTag[];
+		eventType: string;
+		message?: string;
+	};
+	type TagStream = {
+		send: (event: Omit<TagEvent, "articleId">) => void;
+		fail: () => void;
+	};
+	/** Open streams by article; like the client, an aborted one stays silent. */
+	let tagStreams: Map<string, TagStream>;
+
+	beforeEach(() => {
+		tagStreams = new Map();
+		fetchArticlesByTagMock.mockReset();
+		fetchRandomFeedMock.mockReset();
+		streamArticleTagsMock.mockReset();
+		streamArticleTagsMock.mockImplementation(((
+			_transport: unknown,
+			articleId: string,
+			onEvent: (event: TagEvent) => void,
+			onError: (error: Error) => void,
+		) => {
+			const controller = new AbortController();
+			tagStreams.set(articleId, {
+				send: (event) => {
+					if (!controller.signal.aborted) onEvent({ articleId, ...event });
+				},
+				fail: () => {
+					if (!controller.signal.aborted) onError(new Error("stream failed"));
+				},
+			});
+			return controller;
+		}) as never);
+	});
+
+	const streamFor = (articleId: string) =>
+		assertDefined(tagStreams.get(articleId), `no tag stream for ${articleId}`);
+
+	it.each(VIEWPORTS)(
+		"shows the next feed's tags when the previous feed's tags failed on the way on $name",
+		async ({ name, width, height }) => {
+			let deliverNext: (feed: typeof NEXT_FEED) => void = () => {};
+			fetchRandomFeedMock.mockImplementationOnce(
+				() => new Promise((resolve) => (deliverNext = resolve)),
+			);
+
+			await page.viewport(width, height);
+			await render(Page, {
+				props: { data: { initialFeed: FEED_WITHOUT_TAGS } },
+			});
+			await settle(50);
+
+			await page
+				.getByRole("button", {
+					name:
+						name === "desktop" ? "New Random Feed" : "Get another random feed",
+				})
+				.click();
+			streamFor("art-a").fail();
+			deliverNext(NEXT_FEED);
+
+			await expect
+				.element(page.getByRole("button", { name: "Databases" }))
+				.toBeInTheDocument();
+			expect(
+				page.getByText("Failed to load tags. Please refresh.").elements(),
+			).toHaveLength(0);
+		},
+	);
+
+	it.each(VIEWPORTS)(
+		"does not say a feed has no tags when loading them failed on $name",
+		async ({ width, height }) => {
+			await page.viewport(width, height);
+			await render(Page, {
+				props: { data: { initialFeed: FEED_WITHOUT_TAGS } },
+			});
+			await settle(50);
+			streamFor("art-a").fail();
+
+			await expect
+				.element(page.getByText("Failed to load tags. Please refresh."))
+				.toBeInTheDocument();
+			expect(page.getByText("No tags available").elements()).toHaveLength(0);
+		},
+	);
+
+	it.each(VIEWPORTS)(
+		"says a feed has no tags when the server found none on $name",
+		async ({ width, height }) => {
+			await page.viewport(width, height);
+			await render(Page, {
+				props: { data: { initialFeed: FEED_WITHOUT_TAGS } },
+			});
+			await settle(50);
+			streamFor("art-a").send({ tags: [], eventType: "completed" });
+
+			await expect
+				.element(page.getByText("No tags available"))
+				.toBeInTheDocument();
+		},
+	);
+
+	it("keeps the tag failure on the phone when the next feed cannot be loaded", async () => {
+		fetchRandomFeedMock.mockRejectedValueOnce(new Error("upstream"));
+
+		await page.viewport(MOBILE.width, MOBILE.height);
+		await render(Page, { props: { data: { initialFeed: FEED_WITHOUT_TAGS } } });
+		await settle(50);
+		streamFor("art-a").fail();
+		await page.getByRole("button", { name: "Refresh", exact: true }).click();
+
+		await expect
+			.element(page.getByText("Failed to load feed. Please try again."))
+			.toBeInTheDocument();
+		await expect
+			.element(page.getByText("Failed to load tags. Please refresh."))
+			.toBeInTheDocument();
+		expect(page.getByText("No tags available").elements()).toHaveLength(0);
+	});
+
+	it.each(
+		VIEWPORTS.flatMap((viewport) => [
+			{ ...viewport, how: "an error event" },
+			{ ...viewport, how: "a broken stream" },
+		]),
+	)(
+		"offers to load an article's tags again after $how on $name",
+		async ({ width, height, how }) => {
+			fetchArticlesByTagMock.mockResolvedValue({
+				articles: ARTICLES,
+				nextCursor: null,
+				hasMore: false,
+			});
+
+			await page.viewport(width, height);
+			await render(Page, { props: { data: { initialFeed: INITIAL_FEED } } });
+			await page.getByRole("button", { name: "AI" }).click();
+			await expect
+				.element(page.getByText("AI Trends in 2026"))
+				.toBeInTheDocument();
+			if (how === "an error event") {
+				streamFor("trail-art-1").send({ tags: [], eventType: "error" });
+			} else {
+				streamFor("trail-art-1").fail();
+			}
+
+			await expect
+				.element(page.getByText("Failed to load tags."))
+				.toBeInTheDocument();
+			expect(
+				page.getByText("No tags", { exact: true }).elements(),
+			).toHaveLength(0);
+			expect(streamArticleTagsMock).toHaveBeenCalledTimes(1);
+
+			await page.getByRole("button", { name: "Try again" }).click();
+			streamFor("trail-art-1").send({
+				tags: [{ id: "tag-c", name: "Compilers" }],
+				eventType: "completed",
+			});
+
+			await expect
+				.element(page.getByRole("button", { name: "Compilers" }))
+				.toBeInTheDocument();
+			expect(page.getByText("Failed to load tags.").elements()).toHaveLength(0);
+		},
+	);
+
+	it("says an article has no tags on the desktop when the server found none", async () => {
+		fetchArticlesByTagMock.mockResolvedValue({
+			articles: ARTICLES,
+			nextCursor: null,
+			hasMore: false,
+		});
+
+		await page.viewport(DESKTOP.width, DESKTOP.height);
+		await render(Page, { props: { data: { initialFeed: INITIAL_FEED } } });
+		await page.getByRole("button", { name: "AI" }).click();
+		await expect
+			.element(page.getByText("AI Trends in 2026"))
+			.toBeInTheDocument();
+		streamFor("trail-art-1").send({ tags: [], eventType: "completed" });
+
+		await expect
+			.element(page.getByText("No tags", { exact: true }))
+			.toBeInTheDocument();
+	});
+
+	it("shows an error on the desktop and loads the articles again", async () => {
+		fetchArticlesByTagMock
+			.mockRejectedValueOnce(new Error("upstream"))
+			.mockResolvedValueOnce({
+				articles: ARTICLES,
+				nextCursor: null,
+				hasMore: false,
+			});
+
+		await page.viewport(DESKTOP.width, DESKTOP.height);
+		await render(Page, { props: { data: { initialFeed: INITIAL_FEED } } });
+		await page.getByRole("button", { name: "AI" }).click();
+
+		await expect
+			.element(page.getByText("Failed to load articles. Please try again."))
+			.toBeInTheDocument();
+		expect(
+			page.getByText("No articles found with this tag").elements(),
+		).toHaveLength(0);
+
+		await page.getByRole("button", { name: "Try again" }).click();
+
+		await expect
+			.element(page.getByText("AI Trends in 2026"))
+			.toBeInTheDocument();
+		expect(
+			page.getByText("Failed to load articles. Please try again.").elements(),
+		).toHaveLength(0);
+	});
+
+	it("keeps the desktop articles and loads the same page again when loading more fails", async () => {
+		fetchArticlesByTagMock
+			.mockResolvedValueOnce({
+				articles: ARTICLES,
+				nextCursor: "cursor-1",
+				hasMore: true,
+			})
+			.mockRejectedValueOnce(new Error("upstream"))
+			.mockResolvedValueOnce({
+				articles: [SECOND_ARTICLE],
+				nextCursor: null,
+				hasMore: false,
+			});
+
+		await page.viewport(DESKTOP.width, DESKTOP.height);
+		await render(Page, { props: { data: { initialFeed: INITIAL_FEED } } });
+		await page.getByRole("button", { name: "AI" }).click();
+		await page.getByRole("button", { name: "Load More Articles" }).click();
+
+		await expect
+			.element(page.getByText("Failed to load articles. Please try again."))
+			.toBeInTheDocument();
+		await expect
+			.element(page.getByText("AI Trends in 2026"))
+			.toBeInTheDocument();
+
+		await page.getByRole("button", { name: "Try again" }).click();
+
+		await expect.element(page.getByText("Storage Engines")).toBeInTheDocument();
+		expect(fetchArticlesByTagMock).toHaveBeenLastCalledWith(
+			expect.anything(),
+			"AI",
+			undefined,
+			"cursor-1",
+		);
+	});
+
+	it.each(["an answer", "a failure"])(
+		"does not mix %s for the previous tag into the desktop list",
+		async (late) => {
+			let resolveFirst: (value: unknown) => void = () => {};
+			let rejectFirst: (reason: Error) => void = () => {};
+			fetchArticlesByTagMock
+				.mockImplementationOnce(
+					() =>
+						new Promise((resolve, reject) => {
+							resolveFirst = resolve;
+							rejectFirst = reject;
+						}),
+				)
+				.mockResolvedValueOnce({
+					articles: [SECOND_ARTICLE],
+					nextCursor: null,
+					hasMore: false,
+				});
+
+			await page.viewport(DESKTOP.width, DESKTOP.height);
+			await render(Page, { props: { data: { initialFeed: INITIAL_FEED } } });
+			await page.getByRole("button", { name: "AI" }).click();
+			await page.getByRole("button", { name: "Systems" }).click();
+			await expect
+				.element(page.getByText("Storage Engines"))
+				.toBeInTheDocument();
+
+			if (late === "an answer") {
+				resolveFirst({ articles: ARTICLES, nextCursor: null, hasMore: false });
+			} else {
+				rejectFirst(new Error("upstream"));
+			}
+			await settle(100);
+
+			expect(page.getByText("AI Trends in 2026").elements()).toHaveLength(0);
+			expect(
+				page.getByText("Failed to load articles. Please try again.").elements(),
+			).toHaveLength(0);
+			await expect
+				.element(page.getByText("Storage Engines"))
+				.toBeInTheDocument();
+		},
+	);
+});

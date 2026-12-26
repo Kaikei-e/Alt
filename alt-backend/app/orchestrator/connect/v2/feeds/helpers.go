@@ -47,7 +47,7 @@ func convertFeedsToProto(feeds []*domain.FeedItem) []*feedsv2.FeedItem {
 			Description:     feed.Description,
 			Link:            feed.Link, // domain.FeedItem keeps RSS-spec Link
 			Published:       formatTimeAgo(feed.PublishedParsed),
-			CreatedAt:       feed.PublishedParsed.Format(time.RFC3339),
+			CreatedAt:       formatRFC3339(feed.PublishedParsed),
 			Author:          formatAuthor(feed.Author, feed.Authors),
 			IsRead:          feed.IsRead,
 			OgImageUrl:      feed.OgImageURL,
@@ -65,38 +65,56 @@ func convertFeedsToProto(feeds []*domain.FeedItem) []*feedsv2.FeedItem {
 	return result
 }
 
-// deriveNextCursor extracts the next created_at cursor from an UNREAD or ALL
-// feed list (where the SQL query orders and filters by `f.created_at < $1`).
-//
-// The cursor is formatted with sub-second precision because created_at is
-// microsecond precision and one harvester transaction stamps a whole batch
-// inside the same second, so a cursor truncated to the second skips every
-// remaining row of that second permanently.
-//
-// READ and FAVORITE lists sort by rs.read_at and ff.created_at respectively and
-// must use deriveSortKeyNextCursor instead.
+const feedCursorSeparator = "|"
+
+// deriveNextCursor returns `<RFC3339Nano>|<feed_id>` for UNREAD/ALL lists (or RFC3339Nano when FeedID is nil).
 func deriveNextCursor(feeds []*domain.FeedItem, hasMore bool) *string {
 	if !hasMore || len(feeds) == 0 {
 		return nil
 	}
 	lastFeed := feeds[len(feeds)-1]
+	var ts string
 	if !lastFeed.PublishedParsed.IsZero() {
-		cursor := lastFeed.PublishedParsed.Format(time.RFC3339Nano)
+		ts = lastFeed.PublishedParsed.Format(time.RFC3339Nano)
+	} else {
+		published := strings.TrimSpace(lastFeed.Published)
+		if published == "" {
+			return nil
+		}
+
+		parsed, err := time.Parse(time.RFC3339, published)
+		if err != nil {
+			return nil
+		}
+
+		ts = parsed.Format(time.RFC3339Nano)
+	}
+
+	if lastFeed.FeedID != uuid.Nil {
+		cursor := ts + feedCursorSeparator + lastFeed.FeedID.String()
 		return &cursor
 	}
+	return &ts
+}
 
-	published := strings.TrimSpace(lastFeed.Published)
-	if published == "" {
-		return nil
-	}
-
-	parsed, err := time.Parse(time.RFC3339, published)
+// parseFeedCursor parses `<RFC3339Nano>|<feed_id>` or a legacy plain RFC3339 timestamp cursor.
+func parseFeedCursor(raw string) (*time.Time, *uuid.UUID, error) {
+	tsPart, idPart, hasID := strings.Cut(raw, feedCursorSeparator)
+	parsed, err := time.Parse(time.RFC3339, tsPart)
 	if err != nil {
-		return nil
+		return nil, nil, err
 	}
-
-	cursor := parsed.Format(time.RFC3339Nano)
-	return &cursor
+	if !hasID {
+		return &parsed, nil, nil
+	}
+	id, err := uuid.Parse(idPart)
+	if err != nil {
+		return nil, nil, fmt.Errorf("invalid cursor feed id: %w", err)
+	}
+	if id == uuid.Nil {
+		return nil, nil, fmt.Errorf("cursor feed id must not be nil uuid")
+	}
+	return &parsed, &id, nil
 }
 
 // deriveSortKeyNextCursor extracts the next cursor for READ and FAVORITE feed
@@ -113,6 +131,14 @@ func deriveSortKeyNextCursor(feeds []*domain.FeedItem, hasMore bool) (*string, e
 	}
 	cursor := lastFeed.CursorAt.Format(time.RFC3339Nano)
 	return &cursor, nil
+}
+
+// formatRFC3339 leaves an unknown time empty; clients would show it as Jan 1, 1.
+func formatRFC3339(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.Format(time.RFC3339)
 }
 
 // formatTimeAgo formats the time as a relative string (e.g., "2 hours ago").

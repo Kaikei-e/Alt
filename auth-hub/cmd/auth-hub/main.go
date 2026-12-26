@@ -152,7 +152,7 @@ func configureAuthHubEcho(ctx context.Context, e *echo.Echo, cfg *config.Config,
 	if sessionBurst < 5 {
 		sessionBurst = 5
 	}
-	sessionRL := appmiddleware.NewRateLimiter(rate.Limit(cfg.SessionRateLimit), sessionBurst)
+	sessionRL := appmiddleware.NewSessionLimiter(rate.Limit(cfg.SessionRateLimit), sessionBurst)
 	csrfBurst := int(cfg.CSRFRateLimit * 10)
 	if csrfBurst < 10 {
 		csrfBurst = 10
@@ -172,7 +172,7 @@ func configureAuthHubEcho(ctx context.Context, e *echo.Echo, cfg *config.Config,
 
 	// Public routes
 	e.GET("/validate", h.validate.Handle, validateRL.Middleware())
-	e.GET("/session", h.session.Handle, sessionRL.Middleware())
+	e.GET("/session", h.session.Handle, sessionRL.Validating())
 	e.POST("/session/invalidate", h.session.HandleInvalidate, sessionRL.Middleware())
 	e.POST("/csrf", h.csrf.Handle, csrfRL.Middleware())
 	e.GET("/health", h.health.Handle)

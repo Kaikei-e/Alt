@@ -25,6 +25,7 @@ import { readTodayQueue } from "#lib/reading/read-today-queue.svelte.js";
 import { ReadingSurface } from "#lib/reading/reading-events.js";
 import TakeawayEntry from "#lib/reading/TakeawayEntry.svelte";
 import { sourceTitleOf } from "#lib/reading/themes-format.js";
+import { dropDraft, keepDraft } from "#lib/stores/draft.svelte.js";
 import { page } from "$app/state";
 
 let removeError = $state<string | null>(null);
@@ -33,9 +34,18 @@ let liveMessage = $state("");
 let revisitItems = $state<RevisitTakeawayView[]>([]);
 let revisitTotal = $state(0);
 let revisitCapped = $state(false);
+let revisitLoadFailed = $state(false);
 let revisitError = $state<string | null>(null);
 let resolvingId = $state<string | null>(null);
 let resolveNote = $state("");
+
+keepDraft(
+	() => resolvingId && `resolve:${resolvingId}`,
+	() => resolveNote,
+	(text) => {
+		resolveNote = text;
+	},
+);
 let isResolving = $state(false);
 let wasReaderOverlayOpen = false;
 let revisitSeq = 0;
@@ -85,12 +95,11 @@ function loadRevisit() {
 			revisitItems = result.items;
 			revisitTotal = result.totalCount;
 			revisitCapped = result.totalCountCapped;
+			revisitLoadFailed = false;
 		})
 		.catch(() => {
 			if (seq !== revisitSeq) return;
-			revisitItems = [];
-			revisitTotal = 0;
-			revisitCapped = false;
+			revisitLoadFailed = true;
 		});
 }
 
@@ -147,6 +156,7 @@ async function removeRevisitRow(annotationId: string) {
 		titles && titles.length > 0
 			? titles[Math.min(index, titles.length - 1)]
 			: null;
+	if (document.activeElement === resolveInputEl) return;
 	(next ?? revisitHeadingEl)?.focus();
 }
 
@@ -170,6 +180,7 @@ async function startResolve(item: RevisitTakeawayView) {
 }
 
 function cancelResolve(returnFocusTo?: string) {
+	dropDraft(`resolve:${resolvingId}`);
 	resolvingId = null;
 	resolveNote = "";
 	if (returnFocusTo) {
@@ -191,7 +202,8 @@ async function submitResolve(item: RevisitTakeawayView) {
 			item.annotationId,
 			resolveNote.trim(),
 		);
-		cancelResolve();
+		if (resolvingId === item.annotationId) cancelResolve();
+		else dropDraft(`resolve:${item.annotationId}`);
 		liveMessage = "Question marked as resolved";
 		await removeRevisitRow(item.annotationId);
 	} catch {
@@ -323,7 +335,7 @@ async function handleRemove(item: ReadTodayQueueItem) {
 		{/if}
 	</section>
 
-	{#if revisitItems.length > 0 || revisitTotal > 0}
+	{#if revisitItems.length > 0 || revisitTotal > 0 || revisitLoadFailed}
 		<section
 			class="today-section"
 			aria-labelledby={revisitHeadingId}
@@ -338,21 +350,30 @@ async function handleRemove(item: ReadTodayQueueItem) {
 				>
 					Revisit your takeaways
 				</h2>
-				<a
-					href="/knowledge/takeaways"
-					class="section-count section-count-link"
-					aria-label="All takeaways, {formatRevisitCount(revisitTotal, revisitCapped)}"
-					data-testid="today-recall-count"
-				>
-					{formatRevisitCount(revisitTotal, revisitCapped)}
-				</a>
+				{#if revisitTotal > 0}
+					<a
+						href="/knowledge/takeaways"
+						class="section-count section-count-link"
+						aria-label="All takeaways, {formatRevisitCount(revisitTotal, revisitCapped)}"
+						data-testid="today-recall-count"
+					>
+						{formatRevisitCount(revisitTotal, revisitCapped)}
+					</a>
+				{/if}
 			</div>
 			{#if revisitError}
 				<p class="inline-error" role="alert" data-testid="today-recall-error">
 					{revisitError}
 				</p>
 			{/if}
-			{#if revisitItems.length === 0}
+			{#if revisitLoadFailed && revisitItems.length === 0}
+				<div class="state-block state-error" role="alert" data-testid="today-recall-load-error">
+					<p class="error-text">Could not load takeaways.</p>
+					<button type="button" class="action-btn" onclick={loadRevisit}>
+						Retry
+					</button>
+				</div>
+			{:else if revisitItems.length === 0}
 				<p class="empty-sentence recall-empty" data-testid="today-recall-empty">
 					Nothing to revisit today.
 				</p>

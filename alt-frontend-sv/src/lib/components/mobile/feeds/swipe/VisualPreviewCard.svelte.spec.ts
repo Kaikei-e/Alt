@@ -34,7 +34,6 @@ const mockFeed: RenderFeed = {
 	published: "2025-01-15T10:00:00Z",
 	created_at: "2025-01-15T09:00:00Z",
 	author: "Test Author",
-	publishedAtFormatted: "Jan 15, 2025",
 	mergedTagsLabel: "Test / Svelte",
 	normalizedUrl: "https://example.com/test-article",
 	excerpt: "This is a test excerpt for the article content.",

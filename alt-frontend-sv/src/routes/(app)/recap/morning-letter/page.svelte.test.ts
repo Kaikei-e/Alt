@@ -53,6 +53,7 @@ let currentLetterState = $state({
 	error: null as Error | null,
 	regenerating: false,
 	regenerateCooldownMsg: null as string | null,
+	showEdition: vi.fn(),
 	fetchLetter: vi.fn(),
 	fetchByDate: vi.fn(),
 	regenerate: vi.fn(),

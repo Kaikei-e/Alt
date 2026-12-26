@@ -34,7 +34,6 @@ const clipping: RenderFeed = {
 	description: "kept for later",
 	link: "https://example.com/clipped",
 	published: "2026-08-01T00:00:00Z",
-	publishedAtFormatted: "Aug 1, 2026",
 	mergedTagsLabel: "",
 	normalizedUrl: "https://example.com/clipped",
 	excerpt: "kept for later",

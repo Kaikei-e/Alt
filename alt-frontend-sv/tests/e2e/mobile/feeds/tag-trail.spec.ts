@@ -43,6 +43,19 @@ test.describe("Mobile Tag Trail", () => {
 		await expect(page.getByText("Random Trail Feed")).toBeVisible();
 	});
 
+	test("shows the feed's HTML description as text, first and refreshed", async ({
+		page,
+		mobileTagTrailPage,
+	}) => {
+		await mobileTagTrailPage.goto();
+		await mobileTagTrailPage.waitForFeedLoaded();
+		const description = page.locator(".feed-desc");
+		await expect(description).toHaveText("A random feed & its Vec<T>\u2026");
+
+		await mobileTagTrailPage.refreshButton.click();
+		await expect(description).toHaveText("Drawn by hand & about Vec<T>\u2026");
+	});
+
 	test("tags load after feed", async ({ mobileTagTrailPage }) => {
 		await mobileTagTrailPage.goto();
 		await mobileTagTrailPage.waitForFeedLoaded();

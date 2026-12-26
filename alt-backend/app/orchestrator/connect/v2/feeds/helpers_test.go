@@ -59,6 +59,14 @@ func TestConvertFeedsToProto_IDPriority(t *testing.T) {
 	}
 }
 
+func TestConvertFeedsToProto_UnknownTimeIsEmpty(t *testing.T) {
+	result := convertFeedsToProto([]*domain.FeedItem{{Link: "https://example.com/feed"}})
+
+	assert.Len(t, result, 1)
+	assert.Empty(t, result[0].GetPublished())
+	assert.Empty(t, result[0].GetCreatedAt(), "a zero time would be shown as Jan 1, 1")
+}
+
 func TestConvertFeedsToProto_DuplicateLinksUniqueIDs(t *testing.T) {
 	// Simulates the favorites scenario: multiple feed items from the same source
 	// have the same Link and no ArticleID — UUID fallback guarantees unique keys.
@@ -158,6 +166,9 @@ func (s *cursorFilteringStoreStub) FetchUnreadFeedsListPage(context.Context, int
 	return nil, nil
 }
 func (s *cursorFilteringStoreStub) FetchAllFeedsListCursor(context.Context, *time.Time, int, []uuid.UUID) ([]*models.Feed, error) {
+	return nil, nil
+}
+func (s *cursorFilteringStoreStub) FetchAllFeedsListCursorWithID(context.Context, *time.Time, *uuid.UUID, int, []uuid.UUID) ([]*models.Feed, error) {
 	return nil, nil
 }
 func (s *cursorFilteringStoreStub) FetchUnreadFeedsListCursor(context.Context, *time.Time, int, []uuid.UUID) ([]*models.Feed, error) {

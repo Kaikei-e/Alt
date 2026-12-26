@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("#lib/connect/index.js", () => ({
 	createClientTransport: vi.fn(() => ({})),
@@ -360,6 +360,110 @@ describe("useSummarize", () => {
 			onComplete({ articleId: "art-1", wasCached: false });
 
 			expect(s.summary).toBe("再生成された要約");
+			expect(s.buttonState).toBe("success");
+		});
+	});
+
+	describe("retry timer cancellation", () => {
+		beforeEach(() => {
+			vi.mocked(isTransientError).mockReturnValue(true);
+			vi.mocked(streamSummarizeWithAbortAdapter).mockImplementation(
+				() => new AbortController(),
+			);
+			vi.useFakeTimers();
+		});
+
+		afterEach(() => {
+			vi.useRealTimers();
+			vi.mocked(isTransientError).mockReturnValue(false);
+		});
+
+		it("retries once after 500ms on transient error when not cancelled", () => {
+			const s = useSummarize();
+			s.summarize("https://example.com/article-1", "art-1", "Article 1");
+
+			const first = captureAdapterCallbacks();
+			first.onError(new Error("503 Service Unavailable"));
+
+			vi.advanceTimersByTime(500);
+
+			expect(streamSummarizeWithAbortAdapter).toHaveBeenCalledTimes(2);
+			const retry = captureAdapterCallbacks();
+			expect(retry.options.articleId).toBe("art-1");
+
+			retry.updateState("Recovered summary");
+			retry.onComplete({ articleId: "art-1", wasCached: false });
+
+			expect(s.summary).toBe("Recovered summary");
+			expect(s.buttonState).toBe("success");
+		});
+
+		it("does not start the old article retry stream or clear state after reset()", () => {
+			const s = useSummarize();
+			s.summarize("https://example.com/article-1", "art-1", "Article 1");
+
+			const first = captureAdapterCallbacks();
+			first.onError(new Error("503 Service Unavailable"));
+
+			s.reset();
+			const summaryAfterReset = s.summary;
+			vi.advanceTimersByTime(500);
+
+			expect(streamSummarizeWithAbortAdapter).toHaveBeenCalledTimes(1);
+			expect(s.isSummarizing).toBe(false);
+			expect(s.summary).toBe(summaryAfterReset);
+			expect(s.summary).toBeNull();
+			expect(s.buttonState).toBe("idle");
+		});
+
+		it("does not start the old article retry stream after abort()", () => {
+			const s = useSummarize();
+			s.summarize("https://example.com/article-1", "art-1", "Article 1");
+
+			const first = captureAdapterCallbacks();
+			first.onError(new Error("503 Service Unavailable"));
+
+			s.abort();
+			vi.advanceTimersByTime(500);
+
+			expect(streamSummarizeWithAbortAdapter).toHaveBeenCalledTimes(1);
+		});
+
+		it("does not start the old article retry stream or overwrite the new summary after seed()", () => {
+			const s = useSummarize();
+			s.summarize("https://example.com/article-1", "art-1", "Article 1");
+
+			const first = captureAdapterCallbacks();
+			first.onError(new Error("503 Service Unavailable"));
+
+			s.seed("Summary for article 2");
+			const summaryAfterSeed = s.summary;
+			vi.advanceTimersByTime(500);
+
+			expect(streamSummarizeWithAbortAdapter).toHaveBeenCalledTimes(1);
+			expect(s.summary).toBe(summaryAfterSeed);
+			expect(s.summary).toBe("Summary for article 2");
+			expect(s.isSummarizing).toBe(false);
+			expect(s.buttonState).toBe("success");
+		});
+
+		it("does not let a pending retry overwrite a new article started directly with summarize()", () => {
+			const s = useSummarize();
+			s.summarize("https://example.com/article-1", "art-1", "Article 1");
+
+			const first = captureAdapterCallbacks();
+			first.onError(new Error("503 Service Unavailable"));
+
+			s.summarize("https://example.com/article-2", "art-2", "Article 2");
+			const second = captureAdapterCallbacks();
+			second.updateState("Summary for article 2");
+			second.onComplete({ articleId: "art-2", wasCached: false });
+
+			vi.advanceTimersByTime(500);
+
+			expect(streamSummarizeWithAbortAdapter).toHaveBeenCalledTimes(2);
+			expect(s.summary).toBe("Summary for article 2");
+			expect(s.isSummarizing).toBe(false);
 			expect(s.buttonState).toBe("success");
 		});
 	});

@@ -4,6 +4,7 @@ import {
 	CONNECT_RPC_PATHS,
 } from "../../fixtures/mockData";
 import { expect, test } from "../../fixtures/pomFixtures";
+import { textContrast } from "../../helpers/a11y";
 import { DesktopRecapPage } from "../../pages/desktop/DesktopRecapPage";
 import { fulfillConnectError, fulfillJson } from "../../utils/mockHelpers";
 
@@ -106,16 +107,30 @@ test.describe("Desktop Recap", () => {
 		await expect(recapPage.emptyState).toBeVisible();
 	});
 
-	test("shows error state on API failure", async ({ page }) => {
+	test("shows error state on API failure and recovers on Retry", async ({
+		page,
+	}) => {
+		let failing = true;
 		await page.route(CONNECT_RPC_PATHS.getThreeDayRecap, (route) =>
-			fulfillConnectError(route, "Server error", "internal"),
+			failing
+				? fulfillConnectError(route, "Server error", "internal")
+				: fulfillJson(route, CONNECT_RECAP_RESPONSE),
 		);
 
 		await recapPage.goto();
 		await recapPage.waitForRecapLoaded();
 
-		// Verify error message
 		await expect(recapPage.errorMessage).toBeVisible();
+		await expect(recapPage.emptyState).toHaveCount(0);
+		expect(
+			await textContrast(page.getByRole("button", { name: "Retry" })),
+		).toBeGreaterThanOrEqual(4.5);
+
+		failing = false;
+		await page.getByRole("button", { name: "Retry" }).click();
+
+		await expect(recapPage.getGenreByName("Technology")).toBeVisible();
+		await expect(recapPage.errorMessage).toHaveCount(0);
 	});
 
 	test("shows loading spinner while fetching", async ({ page }) => {

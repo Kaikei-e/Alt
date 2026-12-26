@@ -12,7 +12,7 @@ import {
 	Tooltip,
 } from "chart.js";
 import { onDestroy } from "svelte";
-import type { TrendDataPoint } from "#lib/schema/stats.js";
+import type { TrendDataPoint, TrendDataResponse } from "#lib/schema/stats.js";
 
 // Register Chart.js components
 Chart.register(
@@ -36,16 +36,23 @@ const CHART_COLORS: Record<string, string> = {
 interface Props {
 	title: string;
 	dataPoints: TrendDataPoint[];
+	granularity?: TrendDataResponse["granularity"];
 	dataKey: "articles" | "summarized" | "feed_activity";
 	loading?: boolean;
 }
 
-let { title, dataPoints, dataKey, loading = false }: Props = $props();
+let {
+	title,
+	dataPoints,
+	granularity = "hourly",
+	dataKey,
+	loading = false,
+}: Props = $props();
 
 let canvas = $state<HTMLCanvasElement | undefined>(undefined);
 let chart: Chart | null = null;
 
-function formatTimestamp(timestamp: string, granularity: string): string {
+function formatTimestamp(timestamp: string): string {
 	const date = new Date(timestamp);
 	if (granularity === "hourly") {
 		return date.toLocaleTimeString("ja-JP", {
@@ -73,9 +80,7 @@ function createChart() {
 	const lineColor = CHART_COLORS[dataKey] ?? "#1a1a1a";
 	const fillColor = `${lineColor}14`;
 
-	const labels = dataPoints.map((p) =>
-		formatTimestamp(p.timestamp, dataPoints.length > 7 ? "hourly" : "daily"),
-	);
+	const labels = dataPoints.map((p) => formatTimestamp(p.timestamp));
 	const data = dataPoints.map(getDataValue);
 
 	chart = new Chart(canvas, {

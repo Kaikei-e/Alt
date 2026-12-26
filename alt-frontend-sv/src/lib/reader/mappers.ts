@@ -2,6 +2,7 @@ import type { TagTrailArticle } from "#lib/connect/index.js";
 import type { KnowledgeHomeItemData } from "#lib/connect/knowledge_home.js";
 import type { RenderFeed } from "#lib/schema/feed.js";
 import type { SearchFeedItem } from "#lib/schema/search.js";
+import { formatPublishedDate } from "#lib/utils/feed.js";
 import type { ReaderArticleItem } from "./types.js";
 
 export function renderFeedToReaderItem(feed: RenderFeed): ReaderArticleItem {
@@ -10,7 +11,10 @@ export function renderFeedToReaderItem(feed: RenderFeed): ReaderArticleItem {
 		url: feed.normalizedUrl || feed.link,
 		title: feed.title ?? null,
 		author: feed.author ?? null,
-		publishedAt: feed.publishedAtFormatted || feed.published || null,
+		publishedAt:
+			formatPublishedDate(feed.created_at || feed.published) ||
+			feed.published ||
+			null,
 		tagsLabel: feed.mergedTagsLabel || null,
 		fallbackDescription: feed.description || null,
 		excerpt: feed.excerpt || null,

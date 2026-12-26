@@ -15,7 +15,10 @@ vi.mock("#lib/ory.js", () => ({
 
 import { POST } from "./+server";
 
-function makeRequestEvent(cookieHeader: string | null) {
+function makeRequestEvent(
+	cookieHeader: string | null,
+	session: { id: string } | null = { id: "session-1" },
+) {
 	const headers = new Headers();
 	if (cookieHeader) headers.set("cookie", cookieHeader);
 	return {
@@ -23,7 +26,7 @@ function makeRequestEvent(cookieHeader: string | null) {
 			method: "POST",
 			headers,
 		}),
-		locals: { session: { id: "session-1" } },
+		locals: { session },
 	} as unknown as Parameters<typeof POST>[0];
 }
 
@@ -66,6 +69,41 @@ describe("POST /logout", () => {
 
 		expect(invalidateSessionCache).toHaveBeenCalledWith(cookieHeader);
 		expect(createBrowserLogoutFlow).toHaveBeenCalled();
+	});
+
+	it("logs the reader out even when their session could not be checked", async () => {
+		await expect(
+			POST(makeRequestEvent("ory_kratos_session=to-be-logged-out", null)),
+		).rejects.toMatchObject({
+			status: 303,
+			location: "http://kratos.test/logout",
+		});
+	});
+
+	it("sends a reader whose session is already over to the login page", async () => {
+		createBrowserLogoutFlow.mockRejectedValueOnce(
+			Object.assign(new Error("Request failed with status code 401"), {
+				response: { status: 401 },
+			}),
+		);
+
+		await expect(
+			POST(makeRequestEvent("ory_kratos_session=expired", null)),
+		).rejects.toMatchObject({ status: 303, location: "/login" });
+	});
+
+	it("does not spend auth-hub's shared limit on a cookie Kratos refuses", async () => {
+		createBrowserLogoutFlow.mockRejectedValueOnce(
+			Object.assign(new Error("Request failed with status code 401"), {
+				response: { status: 401 },
+			}),
+		);
+
+		await expect(
+			POST(makeRequestEvent("ory_kratos_session=made-up", null)),
+		).rejects.toMatchObject({ status: 303, location: "/login" });
+
+		expect(invalidateSessionCache).not.toHaveBeenCalled();
 	});
 
 	it("returns 500 if flow creation fails (no false OK)", async () => {

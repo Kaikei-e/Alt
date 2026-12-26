@@ -5,7 +5,7 @@ import {
 	validateUrlForSSRF,
 } from "#lib/server/ssrf-validator.js";
 
-export const POST: RequestHandler = async ({ request, cookies }) => {
+export const POST: RequestHandler = async ({ request, cookies, locals }) => {
 	const cookieHeader = request.headers.get("cookie") || "";
 
 	// V-004: CSRF validation for state-changing operations
@@ -32,7 +32,7 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
 			throw err;
 		}
 
-		await registerRssFeed(cookieHeader, url);
+		await registerRssFeed(cookieHeader, url, locals.backendToken);
 
 		return Response.json({ success: true });
 	} catch (error) {

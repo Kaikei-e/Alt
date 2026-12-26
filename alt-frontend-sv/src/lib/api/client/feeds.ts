@@ -15,6 +15,8 @@ import {
 } from "#lib/connect/feeds.js";
 import { createKeepaliveTransport } from "#lib/connect/reading-transport.js";
 import { createClientTransport } from "#lib/connect/transport-client.js";
+import { decodeHtmlEntities } from "#lib/domain/feed/sanitize.js";
+import { getLocalMidnight } from "#lib/reading/read-today-queue.svelte.js";
 import type { RenderFeed } from "#lib/schema/feed.js";
 import type { FeedSearchResult, SearchFeedItem } from "#lib/schema/search.js";
 import type {
@@ -24,7 +26,6 @@ import type {
 } from "#lib/schema/stats.js";
 import type { CursorResponse } from "#lib/server/feed-api.js";
 import {
-	formatPublishedDate,
 	generateExcerptFromDescription,
 	normalizeUrl,
 } from "#lib/utils/feed.js";
@@ -36,10 +37,11 @@ import { sanitizeHrefUrl } from "#lib/utils/urlSafety.js";
  */
 function connectFeedToRenderFeed(item: ConnectFeedItem): RenderFeed {
 	const safeLink = sanitizeHrefUrl(item.link) ?? "";
+	const description = decodeHtmlEntities(item.description);
 	return {
 		id: item.id,
-		title: item.title,
-		description: item.description,
+		title: decodeHtmlEntities(item.title),
+		description,
 		link: safeLink,
 		published: item.published, // Already formatted as "2h ago" etc.
 		created_at: item.createdAt,
@@ -50,10 +52,9 @@ function connectFeedToRenderFeed(item: ConnectFeedItem): RenderFeed {
 		feedId: item.feedId,
 		isRead: item.isRead,
 		// Generate display values from the already-sanitized data
-		publishedAtFormatted: formatPublishedDate(item.createdAt || item.published),
 		mergedTagsLabel: "", // Tags not available in Connect-RPC response
 		normalizedUrl: normalizeUrl(safeLink),
-		excerpt: generateExcerptFromDescription(item.description),
+		excerpt: generateExcerptFromDescription(description),
 		ogImageProxyUrl: item.ogImageProxyUrl,
 	};
 }
@@ -269,7 +270,7 @@ export async function getDetailedFeedStatsClient(): Promise<DetailedFeedStatsSum
 export async function getUnreadCountClient(): Promise<UnreadCountResponse> {
 	const transport = createClientTransport();
 	const { getUnreadCount } = await import("#lib/connect/feeds.js");
-	const response = await getUnreadCount(transport);
+	const response = await getUnreadCount(transport, getLocalMidnight());
 
 	return {
 		count: response.count,

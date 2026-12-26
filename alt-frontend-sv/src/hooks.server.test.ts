@@ -144,3 +144,24 @@ describe("server handle — missing session cookie enforcement", () => {
 		expect(resolve).toHaveBeenCalledTimes(1);
 	});
 });
+
+describe("server handle for a build script that is gone", () => {
+	it("answers itself, without a session, and logs which file was asked for", async () => {
+		const { handle } = await import("./hooks.server");
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const resolve = vi.fn(async () => new Response("resolved"));
+		const pathname = "/_app/immutable/nodes/12.gone.js";
+		const url = new URL(pathname, "http://localhost:4173");
+
+		const response = await handle({
+			event: { url, request: new Request(url), locals: {} } as never,
+			resolve,
+		});
+
+		expect(response.status).toBe(200);
+		expect(response.headers.get("x-stale-chunk-reload")).toBe("1");
+		expect(resolve).not.toHaveBeenCalled();
+		expect(warn).toHaveBeenCalledWith(expect.any(String), { pathname });
+		warn.mockRestore();
+	});
+});

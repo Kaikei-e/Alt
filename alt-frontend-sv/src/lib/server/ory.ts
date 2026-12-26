@@ -7,6 +7,7 @@ export const ory = new FrontendApi(
 	new Configuration({
 		basePath: kratosInternalUrl,
 		baseOptions: {
+			timeout: 3000,
 			withCredentials: true,
 		},
 	}),

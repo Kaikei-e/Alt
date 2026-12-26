@@ -1,43 +1,26 @@
-import { isRedirect, type RequestHandler, redirect } from "@sveltejs/kit";
+import { type RequestHandler, redirect } from "@sveltejs/kit";
 import { ory } from "#lib/ory.js";
 import { invalidateSessionCache } from "#lib/server/auth-middleware.js";
 
-export const POST: RequestHandler = async ({ request, locals, cookies }) => {
-	if (!locals.session) {
+export const POST: RequestHandler = async ({ request, cookies }) => {
+	const cookieHeader = request.headers.get("cookie");
+	if (!cookieHeader) {
 		throw redirect(303, "/login");
 	}
 
 	cookies?.delete("csrf_token", { path: "/" });
 
-	const cookieHeader = request.headers.get("cookie");
-	// Bust the short-term session cache first so the cookie can no longer
-	// authenticate via a stale cache hit even if the logout flow below fails.
-	if (cookieHeader) {
-		try {
-			await invalidateSessionCache(cookieHeader);
-		} catch (error) {
-			// A01 revised: Even if auth-hub cache invalidation fails, we must
-			// continue to revoke the Kratos session. The cache bounds are 60s/5m.
-			// Returning 500 here would trap the user with a permanent Kratos session.
-			console.error(
-				"auth-hub session cache invalidation failed during logout",
-				{ error: error instanceof Error ? error.message : "Unknown error" },
-			);
-		}
-	}
-
+	// Kratos before auth-hub: a made-up cookie must not spend the limit all readers share.
+	let logoutUrl: string;
 	try {
-		// Create logout flow
 		const { data } = await ory.createBrowserLogoutFlow({
-			cookie: cookieHeader || undefined,
+			cookie: cookieHeader,
 		});
-
-		// Redirect to logout URL
-		throw redirect(303, data.logout_url, { external: true });
+		logoutUrl = data.logout_url;
 	} catch (error) {
-		// If redirect was thrown, rethrow it
-		if (isRedirect(error)) {
-			throw error;
+		const refusal = error as { response?: { status?: number } };
+		if (refusal.response?.status === 401) {
+			throw redirect(303, "/login");
 		}
 
 		console.error("kratos browser logout flow creation failed", {
@@ -47,4 +30,15 @@ export const POST: RequestHandler = async ({ request, locals, cookies }) => {
 			status: 500,
 		});
 	}
+
+	try {
+		await invalidateSessionCache(cookieHeader);
+	} catch (error) {
+		// Stopping here would leave the reader with a live Kratos session.
+		console.error("auth-hub session cache invalidation failed during logout", {
+			error: error instanceof Error ? error.message : "Unknown error",
+		});
+	}
+
+	throw redirect(303, logoutUrl, { external: true });
 };

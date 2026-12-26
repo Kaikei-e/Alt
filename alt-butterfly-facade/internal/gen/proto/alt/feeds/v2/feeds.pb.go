@@ -10,6 +10,7 @@ import (
 	_ "alt/gen/proto/alt/api/v1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
@@ -217,7 +218,12 @@ func (x *GetDetailedFeedStatsResponse) GetUnsummarizedFeedAmount() int64 {
 
 // GetUnreadCountRequest is the request for getting unread article count
 type GetUnreadCountRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Lower bound (inclusive) for the arrival time of the counted articles: the
+	// reader's local midnight. Absent means 00:00 UTC. A time more than 48 hours
+	// in the past or more than 5 minutes in the future is rejected with
+	// INVALID_ARGUMENT.
+	Since         *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=since,proto3" json:"since,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -250,6 +256,13 @@ func (x *GetUnreadCountRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use GetUnreadCountRequest.ProtoReflect.Descriptor instead.
 func (*GetUnreadCountRequest) Descriptor() ([]byte, []int) {
 	return file_alt_feeds_v2_feeds_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *GetUnreadCountRequest) GetSince() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Since
+	}
+	return nil
 }
 
 // GetUnreadCountResponse contains the unread article count
@@ -2808,7 +2821,7 @@ var File_alt_feeds_v2_feeds_proto protoreflect.FileDescriptor
 
 const file_alt_feeds_v2_feeds_proto_rawDesc = "" +
 	"\n" +
-	"\x18alt/feeds/v2/feeds.proto\x12\falt.feeds.v2\x1a\x1balt/api/v1/visibility.proto\"\x15\n" +
+	"\x18alt/feeds/v2/feeds.proto\x12\falt.feeds.v2\x1a\x1balt/api/v1/visibility.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x15\n" +
 	"\x13GetFeedStatsRequest\"m\n" +
 	"\x14GetFeedStatsResponse\x12\x1f\n" +
 	"\vfeed_amount\x18\x01 \x01(\x03R\n" +
@@ -2819,8 +2832,9 @@ const file_alt_feeds_v2_feeds_proto_rawDesc = "" +
 	"\vfeed_amount\x18\x01 \x01(\x03R\n" +
 	"feedAmount\x12%\n" +
 	"\x0earticle_amount\x18\x02 \x01(\x03R\rarticleAmount\x128\n" +
-	"\x18unsummarized_feed_amount\x18\x03 \x01(\x03R\x16unsummarizedFeedAmount\"\x17\n" +
-	"\x15GetUnreadCountRequest\".\n" +
+	"\x18unsummarized_feed_amount\x18\x03 \x01(\x03R\x16unsummarizedFeedAmount\"I\n" +
+	"\x15GetUnreadCountRequest\x120\n" +
+	"\x05since\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x05since\".\n" +
 	"\x16GetUnreadCountResponse\x12\x14\n" +
 	"\x05count\x18\x01 \x01(\x03R\x05count\"\x18\n" +
 	"\x16StreamFeedStatsRequest\"\xd7\x01\n" +
@@ -3118,62 +3132,64 @@ var file_alt_feeds_v2_feeds_proto_goTypes = []any{
 	(*ResolveOgImage)(nil),                  // 42: alt.feeds.v2.ResolveOgImage
 	(*UnresolvedOgImage)(nil),               // 43: alt.feeds.v2.UnresolvedOgImage
 	(*ResolveOgImagesResponse)(nil),         // 44: alt.feeds.v2.ResolveOgImagesResponse
+	(*timestamppb.Timestamp)(nil),           // 45: google.protobuf.Timestamp
 }
 var file_alt_feeds_v2_feeds_proto_depIdxs = []int32{
-	8,  // 0: alt.feeds.v2.StreamFeedStatsResponse.metadata:type_name -> alt.feeds.v2.ResponseMetadata
-	9,  // 1: alt.feeds.v2.GetUnreadFeedsResponse.data:type_name -> alt.feeds.v2.FeedItem
-	9,  // 2: alt.feeds.v2.GetAllFeedsResponse.data:type_name -> alt.feeds.v2.FeedItem
-	9,  // 3: alt.feeds.v2.GetReadFeedsResponse.data:type_name -> alt.feeds.v2.FeedItem
-	9,  // 4: alt.feeds.v2.GetFavoriteFeedsResponse.data:type_name -> alt.feeds.v2.FeedItem
-	9,  // 5: alt.feeds.v2.SearchFeedsResponse.data:type_name -> alt.feeds.v2.FeedItem
-	26, // 6: alt.feeds.v2.ListSubscriptionsResponse.sources:type_name -> alt.feeds.v2.FeedSource
-	36, // 7: alt.feeds.v2.GetFeedInflowStatsResponse.stats:type_name -> alt.feeds.v2.FeedInflowStat
-	39, // 8: alt.feeds.v2.GetFeedTagsResponse.tags:type_name -> alt.feeds.v2.FeedTag
-	42, // 9: alt.feeds.v2.ResolveOgImagesResponse.images:type_name -> alt.feeds.v2.ResolveOgImage
-	43, // 10: alt.feeds.v2.ResolveOgImagesResponse.unresolved:type_name -> alt.feeds.v2.UnresolvedOgImage
-	0,  // 11: alt.feeds.v2.FeedService.GetFeedStats:input_type -> alt.feeds.v2.GetFeedStatsRequest
-	2,  // 12: alt.feeds.v2.FeedService.GetDetailedFeedStats:input_type -> alt.feeds.v2.GetDetailedFeedStatsRequest
-	4,  // 13: alt.feeds.v2.FeedService.GetUnreadCount:input_type -> alt.feeds.v2.GetUnreadCountRequest
-	6,  // 14: alt.feeds.v2.FeedService.StreamFeedStats:input_type -> alt.feeds.v2.StreamFeedStatsRequest
-	10, // 15: alt.feeds.v2.FeedService.GetUnreadFeeds:input_type -> alt.feeds.v2.GetUnreadFeedsRequest
-	12, // 16: alt.feeds.v2.FeedService.GetAllFeeds:input_type -> alt.feeds.v2.GetAllFeedsRequest
-	14, // 17: alt.feeds.v2.FeedService.GetReadFeeds:input_type -> alt.feeds.v2.GetReadFeedsRequest
-	16, // 18: alt.feeds.v2.FeedService.GetFavoriteFeeds:input_type -> alt.feeds.v2.GetFavoriteFeedsRequest
-	18, // 19: alt.feeds.v2.FeedService.SearchFeeds:input_type -> alt.feeds.v2.SearchFeedsRequest
-	20, // 20: alt.feeds.v2.FeedService.StreamSummarize:input_type -> alt.feeds.v2.StreamSummarizeRequest
-	22, // 21: alt.feeds.v2.FeedService.StreamTranslate:input_type -> alt.feeds.v2.StreamTranslateRequest
-	24, // 22: alt.feeds.v2.FeedService.MarkAsRead:input_type -> alt.feeds.v2.MarkAsReadRequest
-	27, // 23: alt.feeds.v2.FeedService.ListSubscriptions:input_type -> alt.feeds.v2.ListSubscriptionsRequest
-	29, // 24: alt.feeds.v2.FeedService.Subscribe:input_type -> alt.feeds.v2.SubscribeRequest
-	31, // 25: alt.feeds.v2.FeedService.Unsubscribe:input_type -> alt.feeds.v2.UnsubscribeRequest
-	33, // 26: alt.feeds.v2.FeedService.SetSubscriptionDailyCap:input_type -> alt.feeds.v2.SetSubscriptionDailyCapRequest
-	35, // 27: alt.feeds.v2.FeedService.GetFeedInflowStats:input_type -> alt.feeds.v2.GetFeedInflowStatsRequest
-	38, // 28: alt.feeds.v2.FeedService.GetFeedTags:input_type -> alt.feeds.v2.GetFeedTagsRequest
-	41, // 29: alt.feeds.v2.FeedService.ResolveOgImages:input_type -> alt.feeds.v2.ResolveOgImagesRequest
-	1,  // 30: alt.feeds.v2.FeedService.GetFeedStats:output_type -> alt.feeds.v2.GetFeedStatsResponse
-	3,  // 31: alt.feeds.v2.FeedService.GetDetailedFeedStats:output_type -> alt.feeds.v2.GetDetailedFeedStatsResponse
-	5,  // 32: alt.feeds.v2.FeedService.GetUnreadCount:output_type -> alt.feeds.v2.GetUnreadCountResponse
-	7,  // 33: alt.feeds.v2.FeedService.StreamFeedStats:output_type -> alt.feeds.v2.StreamFeedStatsResponse
-	11, // 34: alt.feeds.v2.FeedService.GetUnreadFeeds:output_type -> alt.feeds.v2.GetUnreadFeedsResponse
-	13, // 35: alt.feeds.v2.FeedService.GetAllFeeds:output_type -> alt.feeds.v2.GetAllFeedsResponse
-	15, // 36: alt.feeds.v2.FeedService.GetReadFeeds:output_type -> alt.feeds.v2.GetReadFeedsResponse
-	17, // 37: alt.feeds.v2.FeedService.GetFavoriteFeeds:output_type -> alt.feeds.v2.GetFavoriteFeedsResponse
-	19, // 38: alt.feeds.v2.FeedService.SearchFeeds:output_type -> alt.feeds.v2.SearchFeedsResponse
-	21, // 39: alt.feeds.v2.FeedService.StreamSummarize:output_type -> alt.feeds.v2.StreamSummarizeResponse
-	23, // 40: alt.feeds.v2.FeedService.StreamTranslate:output_type -> alt.feeds.v2.StreamTranslateResponse
-	25, // 41: alt.feeds.v2.FeedService.MarkAsRead:output_type -> alt.feeds.v2.MarkAsReadResponse
-	28, // 42: alt.feeds.v2.FeedService.ListSubscriptions:output_type -> alt.feeds.v2.ListSubscriptionsResponse
-	30, // 43: alt.feeds.v2.FeedService.Subscribe:output_type -> alt.feeds.v2.SubscribeResponse
-	32, // 44: alt.feeds.v2.FeedService.Unsubscribe:output_type -> alt.feeds.v2.UnsubscribeResponse
-	34, // 45: alt.feeds.v2.FeedService.SetSubscriptionDailyCap:output_type -> alt.feeds.v2.SetSubscriptionDailyCapResponse
-	37, // 46: alt.feeds.v2.FeedService.GetFeedInflowStats:output_type -> alt.feeds.v2.GetFeedInflowStatsResponse
-	40, // 47: alt.feeds.v2.FeedService.GetFeedTags:output_type -> alt.feeds.v2.GetFeedTagsResponse
-	44, // 48: alt.feeds.v2.FeedService.ResolveOgImages:output_type -> alt.feeds.v2.ResolveOgImagesResponse
-	30, // [30:49] is the sub-list for method output_type
-	11, // [11:30] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	45, // 0: alt.feeds.v2.GetUnreadCountRequest.since:type_name -> google.protobuf.Timestamp
+	8,  // 1: alt.feeds.v2.StreamFeedStatsResponse.metadata:type_name -> alt.feeds.v2.ResponseMetadata
+	9,  // 2: alt.feeds.v2.GetUnreadFeedsResponse.data:type_name -> alt.feeds.v2.FeedItem
+	9,  // 3: alt.feeds.v2.GetAllFeedsResponse.data:type_name -> alt.feeds.v2.FeedItem
+	9,  // 4: alt.feeds.v2.GetReadFeedsResponse.data:type_name -> alt.feeds.v2.FeedItem
+	9,  // 5: alt.feeds.v2.GetFavoriteFeedsResponse.data:type_name -> alt.feeds.v2.FeedItem
+	9,  // 6: alt.feeds.v2.SearchFeedsResponse.data:type_name -> alt.feeds.v2.FeedItem
+	26, // 7: alt.feeds.v2.ListSubscriptionsResponse.sources:type_name -> alt.feeds.v2.FeedSource
+	36, // 8: alt.feeds.v2.GetFeedInflowStatsResponse.stats:type_name -> alt.feeds.v2.FeedInflowStat
+	39, // 9: alt.feeds.v2.GetFeedTagsResponse.tags:type_name -> alt.feeds.v2.FeedTag
+	42, // 10: alt.feeds.v2.ResolveOgImagesResponse.images:type_name -> alt.feeds.v2.ResolveOgImage
+	43, // 11: alt.feeds.v2.ResolveOgImagesResponse.unresolved:type_name -> alt.feeds.v2.UnresolvedOgImage
+	0,  // 12: alt.feeds.v2.FeedService.GetFeedStats:input_type -> alt.feeds.v2.GetFeedStatsRequest
+	2,  // 13: alt.feeds.v2.FeedService.GetDetailedFeedStats:input_type -> alt.feeds.v2.GetDetailedFeedStatsRequest
+	4,  // 14: alt.feeds.v2.FeedService.GetUnreadCount:input_type -> alt.feeds.v2.GetUnreadCountRequest
+	6,  // 15: alt.feeds.v2.FeedService.StreamFeedStats:input_type -> alt.feeds.v2.StreamFeedStatsRequest
+	10, // 16: alt.feeds.v2.FeedService.GetUnreadFeeds:input_type -> alt.feeds.v2.GetUnreadFeedsRequest
+	12, // 17: alt.feeds.v2.FeedService.GetAllFeeds:input_type -> alt.feeds.v2.GetAllFeedsRequest
+	14, // 18: alt.feeds.v2.FeedService.GetReadFeeds:input_type -> alt.feeds.v2.GetReadFeedsRequest
+	16, // 19: alt.feeds.v2.FeedService.GetFavoriteFeeds:input_type -> alt.feeds.v2.GetFavoriteFeedsRequest
+	18, // 20: alt.feeds.v2.FeedService.SearchFeeds:input_type -> alt.feeds.v2.SearchFeedsRequest
+	20, // 21: alt.feeds.v2.FeedService.StreamSummarize:input_type -> alt.feeds.v2.StreamSummarizeRequest
+	22, // 22: alt.feeds.v2.FeedService.StreamTranslate:input_type -> alt.feeds.v2.StreamTranslateRequest
+	24, // 23: alt.feeds.v2.FeedService.MarkAsRead:input_type -> alt.feeds.v2.MarkAsReadRequest
+	27, // 24: alt.feeds.v2.FeedService.ListSubscriptions:input_type -> alt.feeds.v2.ListSubscriptionsRequest
+	29, // 25: alt.feeds.v2.FeedService.Subscribe:input_type -> alt.feeds.v2.SubscribeRequest
+	31, // 26: alt.feeds.v2.FeedService.Unsubscribe:input_type -> alt.feeds.v2.UnsubscribeRequest
+	33, // 27: alt.feeds.v2.FeedService.SetSubscriptionDailyCap:input_type -> alt.feeds.v2.SetSubscriptionDailyCapRequest
+	35, // 28: alt.feeds.v2.FeedService.GetFeedInflowStats:input_type -> alt.feeds.v2.GetFeedInflowStatsRequest
+	38, // 29: alt.feeds.v2.FeedService.GetFeedTags:input_type -> alt.feeds.v2.GetFeedTagsRequest
+	41, // 30: alt.feeds.v2.FeedService.ResolveOgImages:input_type -> alt.feeds.v2.ResolveOgImagesRequest
+	1,  // 31: alt.feeds.v2.FeedService.GetFeedStats:output_type -> alt.feeds.v2.GetFeedStatsResponse
+	3,  // 32: alt.feeds.v2.FeedService.GetDetailedFeedStats:output_type -> alt.feeds.v2.GetDetailedFeedStatsResponse
+	5,  // 33: alt.feeds.v2.FeedService.GetUnreadCount:output_type -> alt.feeds.v2.GetUnreadCountResponse
+	7,  // 34: alt.feeds.v2.FeedService.StreamFeedStats:output_type -> alt.feeds.v2.StreamFeedStatsResponse
+	11, // 35: alt.feeds.v2.FeedService.GetUnreadFeeds:output_type -> alt.feeds.v2.GetUnreadFeedsResponse
+	13, // 36: alt.feeds.v2.FeedService.GetAllFeeds:output_type -> alt.feeds.v2.GetAllFeedsResponse
+	15, // 37: alt.feeds.v2.FeedService.GetReadFeeds:output_type -> alt.feeds.v2.GetReadFeedsResponse
+	17, // 38: alt.feeds.v2.FeedService.GetFavoriteFeeds:output_type -> alt.feeds.v2.GetFavoriteFeedsResponse
+	19, // 39: alt.feeds.v2.FeedService.SearchFeeds:output_type -> alt.feeds.v2.SearchFeedsResponse
+	21, // 40: alt.feeds.v2.FeedService.StreamSummarize:output_type -> alt.feeds.v2.StreamSummarizeResponse
+	23, // 41: alt.feeds.v2.FeedService.StreamTranslate:output_type -> alt.feeds.v2.StreamTranslateResponse
+	25, // 42: alt.feeds.v2.FeedService.MarkAsRead:output_type -> alt.feeds.v2.MarkAsReadResponse
+	28, // 43: alt.feeds.v2.FeedService.ListSubscriptions:output_type -> alt.feeds.v2.ListSubscriptionsResponse
+	30, // 44: alt.feeds.v2.FeedService.Subscribe:output_type -> alt.feeds.v2.SubscribeResponse
+	32, // 45: alt.feeds.v2.FeedService.Unsubscribe:output_type -> alt.feeds.v2.UnsubscribeResponse
+	34, // 46: alt.feeds.v2.FeedService.SetSubscriptionDailyCap:output_type -> alt.feeds.v2.SetSubscriptionDailyCapResponse
+	37, // 47: alt.feeds.v2.FeedService.GetFeedInflowStats:output_type -> alt.feeds.v2.GetFeedInflowStatsResponse
+	40, // 48: alt.feeds.v2.FeedService.GetFeedTags:output_type -> alt.feeds.v2.GetFeedTagsResponse
+	44, // 49: alt.feeds.v2.FeedService.ResolveOgImages:output_type -> alt.feeds.v2.ResolveOgImagesResponse
+	31, // [31:50] is the sub-list for method output_type
+	12, // [12:31] is the sub-list for method input_type
+	12, // [12:12] is the sub-list for extension type_name
+	12, // [12:12] is the sub-list for extension extendee
+	0,  // [0:12] is the sub-list for field type_name
 }
 
 func init() { file_alt_feeds_v2_feeds_proto_init() }
