@@ -327,7 +327,9 @@ class TestRestoreHintAndDailyAlerts(unittest.TestCase):
             with self.subTest(fmt=fmt), tempfile.TemporaryDirectory() as tmp:
                 work = Path(tmp)
                 shutil.copy(REPO_ROOT / "backup-postgres-docker.sh", work)
-                (work / ".env").write_text("POSTGRES_USER=app\nPOSTGRES_DB=appdb\nPOSTGRES_PASSWORD=unused\n")
+                (work / ".env").write_text(
+                    "POSTGRES_USER=app\nPOSTGRES_DB=appdb\nPOSTGRES_PASSWORD=unused\n"
+                )
                 bin_dir = work / "bin"
                 bin_dir.mkdir()
                 docker = bin_dir / "docker"

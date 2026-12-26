@@ -265,23 +265,23 @@ groups:
           team: platform
           component: backup
 
-      # Warning: Offsite sync not completed in 24 hours
-      - uid: backup-offsite-stale
-        title: Offsite Backup Stale (24 hours)
+      # Critical: the daily full backup (volumes, prune, check) was missed
+      - uid: backup-full-stale
+        title: Daily Full Backup Stale (30 hours)
         condition: C
         data:
           - refId: A
             relativeTimeRange:
-              from: 86400
+              from: 108000
               to: 0
             datasourceUid: DS_PROMETHEUS
             model:
-              expr: time() - backup_offsite_last_success_timestamp
+              expr: time() - backup_last_success_timestamp{type="full"}
               intervalMs: 1000
               maxDataPoints: 43200
           - refId: B
             relativeTimeRange:
-              from: 86400
+              from: 108000
               to: 0
             datasourceUid: __expr__
             model:
@@ -290,14 +290,14 @@ groups:
               type: reduce
           - refId: C
             relativeTimeRange:
-              from: 86400
+              from: 108000
               to: 0
             datasourceUid: __expr__
             model:
               conditions:
                 - evaluator:
                     params:
-                      - 86400  # 24 hours
+                      - 108000  # 30 hours: one daily run plus its duration
                     type: gt
                   operator:
                     type: and
@@ -313,7 +313,69 @@ groups:
         execErrState: Error
         for: 30m
         annotations:
-          summary: "Offsite backup sync not completed in 24 hours"
+          summary: "Daily full backup not completed in over 30 hours"
+          description: |
+            The last successful full backup was {{ $values.B.Value | humanizeDuration }} ago.
+            The hourly PostgreSQL dumps can still be healthy.
+
+            Check /backups/logs/ for the run of 03:00.
+
+            Runbook: docs/runbooks/backup-restore.md
+        labels:
+          severity: critical
+          stack: backup
+          team: platform
+          component: backup
+
+      # Warning: Offsite sync not completed in a day
+      - uid: backup-offsite-stale
+        title: Offsite Backup Stale (30 hours)
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 108000
+              to: 0
+            datasourceUid: DS_PROMETHEUS
+            model:
+              expr: time() - backup_offsite_last_success_timestamp
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: B
+            relativeTimeRange:
+              from: 108000
+              to: 0
+            datasourceUid: __expr__
+            model:
+              expression: A
+              reducer: last
+              type: reduce
+          - refId: C
+            relativeTimeRange:
+              from: 108000
+              to: 0
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator:
+                    params:
+                      - 108000  # 30 hours: one daily run plus its duration
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params: []
+                  reducer:
+                    params: []
+                    type: last
+                  type: query
+              expression: B
+              type: threshold
+        noDataState: OK
+        execErrState: Error
+        for: 30m
+        annotations:
+          summary: "Offsite backup sync not completed in over 30 hours"
           description: |
             Last offsite sync was {{ $values.B | humanizeDuration }} ago.
 
