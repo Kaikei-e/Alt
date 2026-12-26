@@ -35,6 +35,10 @@ SQL
 }
 
 version="$(query "$running" <<<"SELECT max(version) FROM atlas_schema_revisions WHERE version ~ '^[0-9]+\$';")"
+if [ -z "$version" ]; then
+  echo "$running has no applied migration on record" >&2
+  exit 2
+fi
 actual="$(constraints "$running")"
 
 # The new database gets the image and the security profile of the running one.
