@@ -20,11 +20,11 @@
     "@std/testing/mock": "jsr:@std/testing@^1.0.21/mock",
     "@opentelemetry/api": "npm:@opentelemetry/api@1.10.0",
     "@opentelemetry/api-logs": "npm:@opentelemetry/api-logs@0.223.2",
-    "@opentelemetry/sdk-logs": "npm:@opentelemetry/sdk-logs@3.1.1",
-    "@opentelemetry/exporter-logs-otlp-proto": "npm:@opentelemetry/exporter-logs-otlp-proto@0.301.2",
-    "@opentelemetry/exporter-trace-otlp-proto": "npm:@opentelemetry/exporter-trace-otlp-proto@0.301.2",
-    "@opentelemetry/sdk-trace": "npm:@opentelemetry/sdk-trace@3.1.1",
-    "@opentelemetry/resources": "npm:@opentelemetry/resources@3.1.1",
+    "@opentelemetry/sdk-logs": "npm:@opentelemetry/sdk-logs@3.1.2",
+    "@opentelemetry/exporter-logs-otlp-proto": "npm:@opentelemetry/exporter-logs-otlp-proto@0.302.0",
+    "@opentelemetry/exporter-trace-otlp-proto": "npm:@opentelemetry/exporter-trace-otlp-proto@0.302.0",
+    "@opentelemetry/sdk-trace": "npm:@opentelemetry/sdk-trace@3.1.2",
+    "@opentelemetry/resources": "npm:@opentelemetry/resources@3.1.2",
     "@opentelemetry/semantic-conventions": "npm:@opentelemetry/semantic-conventions@1.45.0"
   }
 }
