@@ -1,0 +1,28 @@
+# Every Grafana-managed alert goes to the same Alertmanager Prometheus uses
+# (observability/alertmanager/alertmanager.yml). Tiers, grouping, inhibition
+# and how often the operator is re-notified are decided there; this file only
+# forwards.
+#
+# repeat_interval is a keep-alive, not a notification interval. A forwarded
+# alert carries no end time, so Alertmanager declares it resolved once
+# resolve_timeout (10m) passes without hearing about it again. 1m + 3m leaves
+# room for one lost send.
+
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: alertmanager
+    receivers:
+      - uid: alertmanager
+        type: prometheus-alertmanager
+        settings:
+          url: http://alertmanager:9093
+
+policies:
+  - orgId: 1
+    receiver: alertmanager
+    group_by: ['grafana_folder', 'alertname']
+    group_wait: 10s
+    group_interval: 1m
+    repeat_interval: 3m

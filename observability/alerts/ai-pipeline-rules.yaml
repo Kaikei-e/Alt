@@ -26,8 +26,6 @@ groups:
               rawSql: |
                 SELECT
                   ServiceName,
-                  countIf(SeverityNumber >= 17) as error_count,
-                  count() as total_count,
                   countIf(SeverityNumber >= 17) / count() as error_rate
                 FROM otel_logs
                 WHERE Timestamp >= now() - INTERVAL 5 MINUTE
@@ -70,10 +68,11 @@ groups:
         annotations:
           summary: "AI Pipeline {{ $labels.ServiceName }} has error rate above 15%"
           description: |
-            The AI service {{ $labels.ServiceName }} has an error rate of {{ $values.B }}.
+            The AI service {{ $labels.ServiceName }} has an error rate of {{ $values.B.Value | humanizePercentage }}.
             Check logs for rate limit failures, LLM timeouts, or model errors.
         labels:
           severity: warning
+          stack: ai-pipeline
           team: ai-platform
 
       - uid: ai-news-creator-no-activity
@@ -134,6 +133,7 @@ groups:
             Check if the Ollama backend is healthy and accessible.
         labels:
           severity: warning
+          stack: ai-pipeline
           team: ai-platform
 
       - uid: ai-pre-processor-no-activity
@@ -194,11 +194,12 @@ groups:
             Feed processing may be stalled. Check service health and database connectivity.
         labels:
           severity: warning
+          stack: ai-pipeline
           team: platform
 
       - uid: ai-rate-limit-errors
         title: Rate Limit Errors Detected
-        condition: B
+        condition: C
         data:
           - refId: A
             relativeTimeRange:
@@ -221,6 +222,15 @@ groups:
               to: 0
             datasourceUid: __expr__
             model:
+              expression: A
+              reducer: sum
+              type: reduce
+          - refId: C
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: __expr__
+            model:
               conditions:
                 - evaluator:
                     params:
@@ -234,17 +244,17 @@ groups:
                     params: []
                     type: last
                   type: query
-              expression: A
-              reducer: sum
-              type: reduce
+              expression: B
+              type: threshold
         noDataState: OK
         execErrState: Error
         for: 5m
         annotations:
-          summary: "Rate limit errors detected ({{ $values.A }} in last 5 min)"
+          summary: "Rate limit errors detected ({{ $values.B }} in last 5 min)"
           description: |
             Multiple rate limit errors have been detected.
             Consider adjusting rate limit settings or increasing wait intervals.
         labels:
           severity: warning
+          stack: ai-pipeline
           team: platform

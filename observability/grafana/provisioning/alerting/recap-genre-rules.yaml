@@ -63,6 +63,7 @@ groups:
             Tag Generator feed is likely delayed or failing.
         labels:
           severity: warning
+          stack: recap-genre
           service: recap-worker
 
       - uid: recap-tag-graph-inactive
@@ -118,4 +119,5 @@ groups:
             Check recap-worker logs for tag_label_graph load errors or stale cache.
         labels:
           severity: critical
+          stack: recap-genre
           service: recap-worker

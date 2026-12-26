@@ -80,6 +80,18 @@ route:
       group_interval: 1m
       repeat_interval: 1m
 
+    # A Grafana rule that could not be evaluated. Grafana sends these with the
+    # rule's own severity and summary, so without this route a ClickHouse
+    # restart would arrive as an Emergency "Fatal log detected". One ticket per
+    # outage, and none when it clears within group_wait.
+    - matchers:
+        - alertname=~"DatasourceError|DatasourceNoData"
+      receiver: pushover-ticket
+      group_by: ['alertname']
+      group_wait: 5m
+      group_interval: 30m
+      repeat_interval: 24h
+
     # Wake-the-operator tier. `critical` is included because
     # KnowledgeLoopCrossUserIsolationViolation uses it and is strictly more
     # severe than anything labelled `page`.
@@ -194,8 +206,12 @@ inhibit_rules:
   #
   # Sidecar pki-agent inhibit rules were removed with that alert group.
   # Leftover sidecars are a Docker-label gate; live cert alerts are in-process.
+  #
+  # Grafana gives a rule that it could not evaluate that rule's own severity.
+  # A failed query is not an outage, so it must not hide a real ticket.
   - source_matchers:
       - severity=~"page|critical"
+      - alertname!~"DatasourceError|DatasourceNoData"
     target_matchers:
       - severity=~"warning|ticket"
       - alertname!="Watchdog"
