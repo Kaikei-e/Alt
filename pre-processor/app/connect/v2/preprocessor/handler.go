@@ -201,7 +201,7 @@ func (h *Handler) StreamTranslate(
 	}
 	defer summarizeuc.ReleaseTranslateLock(lockKey)
 
-	resolved, err := h.onDemand.ResolveArticleOrdered(ctx, summarizeuc.SummarizeRequest{
+	resolved, err := h.onDemand.ResolveArticle(ctx, summarizeuc.SummarizeRequest{
 		ArticleID: articleID,
 		Content:   req.Msg.GetContent(),
 		Title:     req.Msg.GetTitle(),
@@ -264,7 +264,7 @@ func mapDomainError(err error, articleID string) error {
 	switch {
 	case errors.Is(err, domain.ErrArticleNotFound):
 		return connect.NewError(connect.CodeNotFound, fmt.Errorf("article not found"))
-	case errors.Is(err, domain.ErrArticleContentEmpty), errors.Is(err, domain.ErrEmptyContent):
+	case errors.Is(err, domain.ErrArticleContentEmpty):
 		return connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("article content is empty"))
 	case errors.Is(err, domain.ErrContentTooShort):
 		return connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("content too short"))

@@ -22,19 +22,19 @@ const (
 
 // TranslateRequest represents the payload sent to news-creator /api/v1/translate.
 type TranslateRequest struct {
-	ArticleID      string `json:"article_id"`
-	Content        string `json:"content"`
-	TargetLanguage string `json:"target_language"`
-	Stream         bool   `json:"stream"`
-	Priority       string `json:"priority,omitempty"`
-	ForceRefresh   bool   `json:"force_refresh,omitempty"`
+	ArticleID      string                  `json:"article_id"`
+	Content        html_parser.ArticleText `json:"content"`
+	TargetLanguage string                  `json:"target_language"`
+	Stream         bool                    `json:"stream"`
+	Priority       string                  `json:"priority,omitempty"`
+	ForceRefresh   bool                    `json:"force_refresh,omitempty"`
 }
 
-func prepareTranslateContent(ctx context.Context, article ArticlePayload, logger *slog.Logger) (string, error) {
+func prepareTranslateContent(ctx context.Context, article ArticlePayload, logger *slog.Logger) (html_parser.ArticleText, error) {
 	originalLength := len(article.Content)
 	extractedContent := html_parser.ExtractArticleTextOrdered(article.Content)
 
-	runeCount := utf8.RuneCountInString(extractedContent)
+	runeCount := utf8.RuneCountInString(string(extractedContent))
 	if runeCount < minTranslateContentRunes {
 		logger.InfoContext(ctx, "skipping translation: content too short after extraction",
 			"article_id", article.ID,

@@ -12,15 +12,14 @@ import (
 // while strictly preserving DOM document order (unlike ExtractArticleText which
 // groups all headings before all paragraphs). Plain-text inputs preserve existing
 // paragraph breaks (\n\n).
-func ExtractArticleTextOrdered(raw string) string {
+func ExtractArticleTextOrdered(raw string) ArticleText {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return ""
 	}
 
-	// Short-circuit if the payload is already plain text, preserving paragraph breaks.
-	if !strings.Contains(trimmed, "<") {
-		return normalizeParagraphWhitespace(trimmed)
+	if isExtractedText(trimmed) {
+		return ArticleText(normalizeParagraphWhitespace(trimmed))
 	}
 
 	doc, err := goquery.NewDocumentFromReader(strings.NewReader(trimmed))
@@ -47,15 +46,15 @@ func ExtractArticleTextOrdered(raw string) string {
 				if htmlErr := article.RenderHTML(&htmlBuf); htmlErr == nil {
 					html := strings.TrimSpace(htmlBuf.String())
 					if html != "" {
-						return extractOrderedBlocks(html)
+						return ArticleText(extractOrderedBlocks(html))
 					}
 				}
-				return normalizeParagraphWhitespace(text)
+				return ArticleText(normalizeParagraphWhitespace(text))
 			}
 		}
 	}
 
-	return extractOrderedBlocks(trimmed)
+	return ArticleText(extractOrderedBlocks(trimmed))
 }
 
 func extractOrderedBlocks(html string) string {

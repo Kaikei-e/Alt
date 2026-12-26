@@ -17,7 +17,7 @@ func TestExtractArticleTextOrdered_PreservesDocumentOrder(t *testing.T) {
 		<footer>Skip footer</footer>
 	</body></html>`
 
-	got := ExtractArticleTextOrdered(input)
+	got := string(ExtractArticleTextOrdered(input))
 
 	firstHeading := strings.Index(got, "First Section")
 	firstPara := strings.Index(got, "First paragraph text.")
@@ -38,7 +38,7 @@ func TestExtractArticleTextOrdered_PreservesDocumentOrder(t *testing.T) {
 
 func TestExtractArticleTextOrdered_PreservesPlainTextParagraphBreaks(t *testing.T) {
 	input := "Paragraph one.\n\nParagraph two.\n\nParagraph three."
-	got := ExtractArticleTextOrdered(input)
+	got := string(ExtractArticleTextOrdered(input))
 	if got != input {
 		t.Fatalf("expected plain text paragraphs preserved, got %q", got)
 	}
@@ -46,7 +46,7 @@ func TestExtractArticleTextOrdered_PreservesPlainTextParagraphBreaks(t *testing.
 
 func TestExtractArticleTextOrdered_AvoidsNestedParagraphDuplication(t *testing.T) {
 	input := `<div><ul><li><p>Nested list paragraph</p></li></ul><pre><code>fmt.Println("hi")</code></pre></div>`
-	got := ExtractArticleTextOrdered(input)
+	got := string(ExtractArticleTextOrdered(input))
 	if strings.Count(got, "Nested list paragraph") != 1 {
 		t.Fatalf("expected nested paragraph once, got %q", got)
 	}

@@ -9,19 +9,26 @@ import (
 	"github.com/microcosm-cc/bluemonday"
 )
 
+// ArticleText is its own type so that extracting twice does not compile: a second pass reads code samples as markup.
+type ArticleText string
+
+// isExtractedText relies on stored HTML starting with a tag; elsewhere a "<" belongs to the article.
+func isExtractedText(trimmed string) bool {
+	return !strings.HasPrefix(trimmed, "<")
+}
+
 // ExtractArticleText converts raw article HTML into plain text paragraphs.
 // It removes non-content elements (script/style/navigation) and normalizes
 // whitespace so the returned string contains only readable sentences.
 // It uses go-readability to extract the main content and then converts it to plain text.
-func ExtractArticleText(raw string) string {
+func ExtractArticleText(raw string) ArticleText {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return ""
 	}
 
-	// Short-circuit if the payload is already plain text.
-	if !strings.Contains(trimmed, "<") {
-		return normalizeWhitespace(trimmed)
+	if isExtractedText(trimmed) {
+		return ArticleText(normalizeWhitespace(trimmed))
 	}
 
 	// Prepare goquery document for further inspection
@@ -48,9 +55,9 @@ func ExtractArticleText(raw string) string {
 								text := extractParagraphs(bodyHtml)
 								if len(text) > 0 {
 									if title != "" {
-										return title + "\n\n" + text
+										return ArticleText(title + "\n\n" + text)
 									}
-									return text
+									return ArticleText(text)
 								}
 							}
 						}
@@ -115,17 +122,17 @@ func ExtractArticleText(raw string) string {
 				if err := article.RenderHTML(&htmlBuf); err == nil {
 					html := strings.TrimSpace(htmlBuf.String())
 					if html != "" {
-						return extractParagraphs(html)
+						return ArticleText(extractParagraphs(html))
 					}
 				}
-				return normalizeWhitespace(text)
+				return ArticleText(normalizeWhitespace(text))
 			}
 			// Fall through to fallback if text is too short
 		}
 	}
 
 	// 4. Final fallback: Strip tags from the original HTML
-	return extractParagraphs(trimmed)
+	return ArticleText(extractParagraphs(trimmed))
 }
 
 // extractParagraphs extracts text from HTML while preserving paragraph structure.
