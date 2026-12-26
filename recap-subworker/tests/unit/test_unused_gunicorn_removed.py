@@ -20,9 +20,6 @@ def test_gunicorn_settings_and_conf_removed() -> None:
         assert field_name not in Settings.model_fields, f"{field_name} should be removed"
 
     gunicorn_conf = (
-        Path(__file__).resolve().parents[2]
-        / "recap_subworker"
-        / "infra"
-        / "gunicorn_conf.py"
+        Path(__file__).resolve().parents[2] / "recap_subworker" / "infra" / "gunicorn_conf.py"
     )
     assert not gunicorn_conf.exists(), f"{gunicorn_conf} should be removed"
