@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Sequence
+import time
+from collections.abc import Callable, Sequence
 
 import numpy as np
+import pytest
 
 from recap_subworker.domain.models import (
     ClusterDocument,
@@ -216,6 +218,50 @@ def test_normalize_text_empty_string() -> None:
     """Test that empty strings are handled."""
     assert normalize_text("") == ""
     assert normalize_text("   ") == ""
+
+
+@pytest.mark.parametrize(
+    "factory",
+    [
+        lambda n: "a" * n,
+        lambda n: "a" * n + "@",
+        lambda n: "a@" + "a." * (n // 2),
+        lambda n: "a@b.www." * (n // 8) + "x",
+    ],
+)
+def test_normalize_text_scales_linearly_on_email_like_inputs(
+    factory: Callable[[int], str],
+) -> None:
+    """Comparing 8*f(n) with f(8n) is ~1x for linear time and ~8x for quadratic time."""
+    n = 2_500
+    small_payload = factory(n)
+    large_payload = factory(n * 8)
+
+    def _min_elapsed(payload: str, repeats: int) -> float:
+        best = float("inf")
+        for _ in range(3):
+            start = time.perf_counter()
+            for _ in range(repeats):
+                normalize_text(payload)
+            best = min(best, time.perf_counter() - start)
+        return best
+
+    t_small_x8 = _min_elapsed(small_payload, repeats=8)
+    t_large = _min_elapsed(large_payload, repeats=1)
+
+    assert t_large < 3.5 * t_small_x8
+
+
+def test_normalize_text_url_and_email_overlap_edge_cases() -> None:
+    """Pin URL/email precedence and adjacent-match boundaries."""
+    assert normalize_text("a@b.com1c@d.com") == "<EMAIL><EMAIL>"
+    assert normalize_text("a@b.https://example.com") == "<EMAIL>://example.com"
+    assert normalize_text("abcwww.example.com@x.com") == "<EMAIL>"
+    assert normalize_text("https://example.com/a@b.com") == "<URL>"
+    assert normalize_text("www.example.com/a@b.com") == "<URL>"
+    assert normalize_text("a@b.cd.1") == "<EMAIL>.1"
+    assert normalize_text("a@.bc") == "a@.bc"
+    assert normalize_text("a@b..bc") == "<EMAIL>"
 
 
 def test_adjust_dedup_threshold_genre_override() -> None:
