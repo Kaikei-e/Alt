@@ -88,11 +88,10 @@ func (h *Handler) PublishBatch(ctx context.Context, req *connect.Request[mqhubv1
 		FailureCount: result.FailureCount,
 		Errors:       protoErrors,
 	})
-	if partialErr != nil {
-		// Some events in the batch failed; report the partial result but
-		// still surface a non-OK status so at-least-once clients retry.
+	if partialErr != nil && result.SuccessCount == 0 {
 		return response, mapPublishErr(err)
 	}
+	// Connect unary drops the response body on error, so partial failures return OK with per-event results.
 	return response, nil
 }
 
