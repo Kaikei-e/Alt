@@ -164,13 +164,7 @@ cache_prefixes=$(
         sed -n 's/^[[:space:]]*return f"\([a-z0-9_:-]*:\){.*/\1/p' "$f"
     done | sort -u
 )
-# Known gap tracked in ADR-001139 and intentionally left out of this minimal fix.
-KNOWN_UNGRANTED_PREFIXES="theme_page:v1:"
 for prefix in $cache_prefixes; do
-    if echo " $KNOWN_UNGRANTED_PREFIXES " | grep -qF -- " $prefix "; then
-        check "known ungranted prefix $prefix is still absent from cache ACL" '! matches_cache_acl "${prefix}sample"'
-        continue
-    fi
     check "cache ACL matches news-creator prefix $prefix" 'matches_cache_acl "${prefix}sample"'
 done
 

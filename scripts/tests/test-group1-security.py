@@ -867,7 +867,7 @@ class TestGroup1Security(unittest.TestCase):
         assert "user default off -@all" in acl_cache, acl_cache
         cache_hash = hashlib.sha256(b"cache_secret_pass").hexdigest()
         assert (
-            f"user cache on #{cache_hash} resetkeys ~recap_card:* ~recap:summary:* ~translate:v1:* -@all +hello +client|setinfo +client|setname +ping +get +set +del"
+            f"user cache on #{cache_hash} resetkeys ~recap_card:* ~recap:summary:* ~translate:v1:* ~theme_page:v1:* -@all +hello +client|setinfo +client|setname +ping +get +set +del"
             in acl_cache
         ), acl_cache
         assert "cache_secret_pass" not in acl_cache, acl_cache
@@ -894,18 +894,11 @@ class TestGroup1Security(unittest.TestCase):
             for match in return_fstr_re.finditer(source):
                 discovered.add(match.group(1))
 
-        expected_minimum = {"recap_card:", "recap:summary:", "translate:v1:"}
+        expected_minimum = {"recap_card:", "recap:summary:", "translate:v1:", "theme_page:v1:"}
         assert expected_minimum.issubset(discovered), discovered
 
-        # Known gap tracked in ADR-001139 and intentionally left out of this minimal fix.
-        known_ungranted = {"theme_page:v1:"}
         for prefix in sorted(discovered):
             matched = any(fnmatch.fnmatchcase(f"{prefix}sample", pat) for pat in patterns)
-            if prefix in known_ungranted:
-                assert not matched, (
-                    f"known gap {prefix} is now granted in cache ACL; remove from known_ungranted"
-                )
-                continue
             assert matched, f"cache ACL {patterns} does not match news-creator prefix {prefix}"
 
     def _assert_redis_missing_and_consumer_secrets(

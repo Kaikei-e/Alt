@@ -155,7 +155,7 @@ EOF
 
         cat <<EOF > "$TMP_ACL"
 user default off -@all
-user cache on #${CACHE_HASH} resetkeys ~recap_card:* ~recap:summary:* ~translate:v1:* -@all +hello +client|setinfo +client|setname +ping +get +set +del
+user cache on #${CACHE_HASH} resetkeys ~recap_card:* ~recap:summary:* ~translate:v1:* ~theme_page:v1:* -@all +hello +client|setinfo +client|setname +ping +get +set +del
 EOF
         ;;
 
