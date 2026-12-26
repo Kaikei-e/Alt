@@ -57,46 +57,167 @@ func ExtractArticleTextOrdered(raw string) ArticleText {
 	return ArticleText(extractOrderedBlocks(trimmed))
 }
 
+const blockBreakSelector = "h1, h2, h3, h4, h5, h6, p, li, blockquote, pre, figcaption, caption, table, div, section, article, main, figure, br, hr"
+
 func extractOrderedBlocks(html string) string {
-	doc, err := goquery.NewDocumentFromReader(strings.NewReader(html))
+	blocks, err := extractOrderedBlockList(html, "- ")
 	if err != nil {
 		return normalizeWhitespace(StripTags(html))
 	}
-
-	const blockSelector = "h1, h2, h3, h4, h5, h6, p, li, blockquote, pre"
-	var blocks []string
-
-	doc.Find(blockSelector).Each(func(_ int, s *goquery.Selection) {
-		// Skip nested block elements (e.g. <p> inside <li> or <blockquote>) so text is not duplicated.
-		if s.ParentsFiltered(blockSelector).Length() > 0 {
-			return
-		}
-		tag := goquery.NodeName(s)
-		text := strings.TrimSpace(s.Text())
-		if text == "" {
-			return
-		}
-		if tag == "pre" {
-			blocks = append(blocks, text)
-			return
-		}
-		normalized := normalizeWhitespace(text)
-		if normalized == "" {
-			return
-		}
-		if tag == "li" {
-			blocks = append(blocks, "- "+normalized)
-			return
-		}
-		blocks = append(blocks, normalized)
-	})
-
 	if len(blocks) == 0 {
 		p := bluemonday.StrictPolicy()
 		return normalizeParagraphWhitespace(p.Sanitize(html))
 	}
-
 	return strings.Join(blocks, "\n\n")
+}
+
+func extractOrderedBlockList(html string, listPrefix string) ([]string, error) {
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(html))
+	if err != nil {
+		return nil, err
+	}
+	var blocks []string
+	walkBlockNodes(doc.Contents(), listPrefix, &blocks)
+	return blocks, nil
+}
+
+func walkBlockNodes(nodes *goquery.Selection, listPrefix string, blocks *[]string) {
+	var inlineBuf strings.Builder
+	flushInline := func() {
+		if norm := normalizeWhitespace(inlineBuf.String()); norm != "" {
+			*blocks = append(*blocks, norm)
+		}
+		inlineBuf.Reset()
+	}
+
+	nodes.Each(func(_ int, s *goquery.Selection) {
+		tag := goquery.NodeName(s)
+		switch tag {
+		case "#comment", "head", "script", "style", "noscript":
+			return
+		case "#text":
+			inlineBuf.WriteString(s.Text())
+		case "br", "hr":
+			flushInline()
+		case "pre":
+			flushInline()
+			// Emit <pre> once without descending into inner <code>.
+			if text := strings.TrimSpace(s.Text()); text != "" {
+				*blocks = append(*blocks, text)
+			}
+		case "h1", "h2", "h3", "h4", "h5", "h6", "p", "li", "blockquote":
+			flushInline()
+			if s.Find("table, figcaption, caption").Length() > 0 {
+				walkBlockNodes(s.Contents(), listPrefix, blocks)
+				return
+			}
+			if norm := normalizeWhitespace(s.Text()); norm != "" {
+				if tag == "li" && listPrefix != "" {
+					*blocks = append(*blocks, listPrefix+norm)
+				} else {
+					*blocks = append(*blocks, norm)
+				}
+			}
+		case "figcaption", "caption":
+			flushInline()
+			if s.Find(blockBreakSelector).Length() > 0 {
+				walkBlockNodes(s.Contents(), listPrefix, blocks)
+				return
+			}
+			if norm := normalizeWhitespace(s.Text()); norm != "" {
+				*blocks = append(*blocks, norm)
+			}
+		case "table":
+			flushInline()
+			walkTable(s, listPrefix, blocks)
+		case "div", "section", "article", "main", "figure", "body":
+			flushInline()
+			if s.Find(blockBreakSelector).Length() > 0 {
+				walkBlockNodes(s.Contents(), listPrefix, blocks)
+				return
+			}
+			if norm := normalizeWhitespace(s.Text()); norm != "" {
+				*blocks = append(*blocks, norm)
+			}
+		default:
+			if s.Find(blockBreakSelector).Length() > 0 {
+				flushInline()
+				walkBlockNodes(s.Contents(), listPrefix, blocks)
+				return
+			}
+			inlineBuf.WriteString(s.Text())
+		}
+	})
+	flushInline()
+}
+
+func walkTable(table *goquery.Selection, listPrefix string, blocks *[]string) {
+	var rows []string
+	flushRows := func() {
+		if len(rows) > 0 {
+			*blocks = append(*blocks, strings.Join(rows, "\n"))
+			rows = nil
+		}
+	}
+
+	var walkChildren func(nodes *goquery.Selection)
+	walkChildren = func(nodes *goquery.Selection) {
+		nodes.Each(func(_ int, s *goquery.Selection) {
+			switch goquery.NodeName(s) {
+			case "caption":
+				flushRows()
+				if s.Find(blockBreakSelector).Length() > 0 {
+					walkBlockNodes(s.Contents(), listPrefix, blocks)
+				} else if norm := normalizeWhitespace(s.Text()); norm != "" {
+					*blocks = append(*blocks, norm)
+				}
+			case "thead", "tbody", "tfoot":
+				walkChildren(s.Contents())
+			case "tr":
+				walkTableRow(s, listPrefix, &rows, flushRows, blocks)
+			case "table":
+				flushRows()
+				walkTable(s, listPrefix, blocks)
+			}
+		})
+	}
+
+	walkChildren(table.Contents())
+	flushRows()
+}
+
+func walkTableRow(tr *goquery.Selection, listPrefix string, rows *[]string, flushRows func(), blocks *[]string) {
+	var cells []string
+	flushCells := func() {
+		if len(cells) > 0 {
+			*rows = append(*rows, strings.Join(cells, " | "))
+			cells = nil
+		}
+	}
+
+	tr.Contents().Each(func(_ int, cell *goquery.Selection) {
+		tag := goquery.NodeName(cell)
+		if tag != "td" && tag != "th" {
+			return
+		}
+		if cell.Find("table").Length() == 0 {
+			if text := collectCellText(cell); text != "" {
+				cells = append(cells, text)
+			}
+			return
+		}
+		// Flush outer row content around nested tables so text stays ordered once.
+		flushCells()
+		flushRows()
+		walkBlockNodes(cell.Contents(), listPrefix, blocks)
+	})
+	flushCells()
+}
+
+func collectCellText(cell *goquery.Selection) string {
+	var parts []string
+	walkBlockNodes(cell.Contents(), "", &parts)
+	return strings.Join(parts, " ")
 }
 
 func normalizeParagraphWhitespace(s string) string {
