@@ -350,6 +350,12 @@ class AcolyteConnectService:
         c_tok_jwt = current_user_jwt.set(token)
         try:
             await self._run_pipeline(report_id, run_id, brief_dict, user_id=report.user_id)
+        except asyncio.CancelledError:
+            if self._jobs is not None:
+                await self._jobs.fail_run(
+                    UUID(run_id), "resume_cancelled", "The resumed run was stopped by an operator."
+                )
+            raise
         finally:
             current_user_id.reset(c_tok_id)
             current_user_jwt.reset(c_tok_jwt)

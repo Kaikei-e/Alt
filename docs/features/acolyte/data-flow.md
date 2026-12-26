@@ -52,6 +52,7 @@ A run that ends without a version is recorded with a `failure_code` (`GetRunStat
 | `pipeline_error` | A node recorded an error without a more specific code | Trips the circuit breaker |
 | `pipeline_crashed` | An exception escaped the graph | Depends on the log; not in the breaker set |
 | `orphaned_after_restart` | The process restarted while the run was in flight | Yes |
+| `resume_cancelled` | An operator stopped `scripts/resume_run.py` (Ctrl-C, kill or a closed terminal) before the run finished | Yes: resume it again or start a new run |
 
 `StartReportRun` refuses (`failed_precondition`) a report whose stored `time_range` is not a bounded ISO 8601 duration; `CreateReport` rejects such a value, so this only concerns rows written before the check.
 
