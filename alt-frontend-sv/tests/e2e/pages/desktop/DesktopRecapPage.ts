@@ -29,7 +29,7 @@ export class DesktopRecapPage extends BasePage {
 		this.topicCardsLink = page.getByRole("link", { name: "Topic cards" });
 		this.loadingSpinner = page.locator(".animate-spin").first();
 		this.emptyState = page.getByText("No recap data available");
-		this.errorMessage = page.getByText(/No recap data available yet/i);
+		this.errorMessage = page.getByText("Error loading recap");
 
 		// Layout sections
 		this.genreList = page.locator(".col-span-1");

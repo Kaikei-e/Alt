@@ -564,6 +564,54 @@ describe("/today page", () => {
 		expect(page.getByText("Arena allocators").elements()).toHaveLength(0);
 	});
 
+	it("says the takeaways could not be loaded and loads them again", async () => {
+		mockRevisit([revisitFixture()]);
+		vi.mocked(listRevisitTakeaways).mockRejectedValueOnce(
+			new Error("upstream"),
+		);
+
+		await render(Page);
+
+		const section = page.getByTestId("today-recall-section");
+		await expect
+			.element(section.getByText("Could not load takeaways."))
+			.toBeInTheDocument();
+		expect(section.getByText("Nothing to revisit today.").elements()).toEqual(
+			[],
+		);
+		expect(page.getByTestId("today-recall-count").elements()).toHaveLength(0);
+
+		await section.getByRole("button", { name: "Retry" }).click();
+
+		await expect
+			.element(section.getByText("Arena allocators").first())
+			.toBeInTheDocument();
+		expect(
+			section.getByText("Could not load takeaways.").elements(),
+		).toHaveLength(0);
+	});
+
+	it("keeps the rows on screen when a later reload fails", async () => {
+		mockRevisit([revisitFixture()]);
+		await render(Page);
+		await render(ArticleReaderOverlay);
+		await settle();
+		vi.mocked(listRevisitTakeaways).mockRejectedValueOnce(
+			new Error("upstream"),
+		);
+
+		await page
+			.getByTestId("today-recall-section")
+			.getByRole("button", { name: "Arena allocators", exact: true })
+			.click();
+		await expect.element(page.getByTestId("reader-overlay")).toBeVisible();
+		currentPageState = {};
+		await settle();
+
+		expect(listRevisitTakeaways).toHaveBeenCalledTimes(2);
+		expect(page.getByTestId("today-recall-row").elements()).toHaveLength(1);
+	});
+
 	it("opens a revisit row's article in the reader overlay with the revisit surface and item url/title", async () => {
 		mockRevisit([revisitFixture()]);
 

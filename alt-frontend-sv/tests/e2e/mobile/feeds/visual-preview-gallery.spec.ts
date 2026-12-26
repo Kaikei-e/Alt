@@ -68,6 +68,27 @@ test.describe("mobile feeds — visual preview gallery", () => {
 		).toHaveCount(0);
 	});
 
+	test("opens from another screen without waiting for the page server", async ({
+		page,
+	}) => {
+		await page.route(CONNECT_RPC_PATHS.getReadTodayQueue, (route) =>
+			fulfillJson(route, { items: [], cap: 7, readCountSince: 0 }),
+		);
+		// A server load would hold the navigation until this request is answered.
+		await page.route("**/feeds/visual-preview/__data.json*", () => {});
+		await gotoMobileRoute(page, "today");
+		await expect(
+			page.getByRole("heading", { level: 1, name: "Today" }),
+		).toBeVisible();
+
+		await page
+			.getByRole("navigation", { name: "Main navigation" })
+			.getByRole("link", { name: "Gallery" })
+			.click();
+
+		await expect(page.getByTestId("gallery-tile")).toHaveCount(2);
+	});
+
 	test("lays the gallery out in two columns at phone width", async ({
 		page,
 	}) => {
