@@ -12,6 +12,7 @@ import (
 
 	// Note: driver/gateway imports are used to construct the usecase, not for direct handler access.
 	"alt/utils/logger"
+	"alt/utils/rate_limiter"
 	"alt/utils/security"
 	"context"
 	"encoding/json"
@@ -108,7 +109,7 @@ func TestHandleFetchArticle_Compliance(t *testing.T) {
 	ssrfValidator := security.NewSSRFValidator()
 
 	repo := &stubArticleRepository{savedArticleID: uuid.New().String()}
-	gw := robots_txt_gateway.NewRobotsTxtGatewayWithDeps(mockHttpClient, ssrfValidator)
+	gw := robots_txt_gateway.NewRobotsTxtGatewayWithDeps(rate_limiter.NewHostRateLimiter(time.Nanosecond), mockHttpClient, ssrfValidator)
 	// Inject Gateway with deps (injecting mockHttpClient allows intercepting fetch article request)
 	fetchGw := fetch_article_gateway.NewFetchArticleGatewayWithDeps(nil, mockHttpClient, ssrfValidator)
 

@@ -3,6 +3,7 @@ package robots_txt_gateway
 import (
 	"alt/domain"
 	"alt/orchestrator/port/robots_txt_port"
+	"alt/utils/rate_limiter"
 	"alt/utils/security"
 	"context"
 	"fmt"
@@ -21,6 +22,7 @@ import (
 const maxRobotsTxtBytes = 512 * 1024
 
 type RobotsTxtGateway struct {
+	rateLimiter   *rate_limiter.HostRateLimiter
 	httpClient    *http.Client
 	ssrfValidator *security.SSRFValidator
 }
@@ -31,7 +33,7 @@ var (
 )
 
 // NewRobotsTxtGateway creates a new RobotsTxtGateway
-func NewRobotsTxtGateway(httpClient *http.Client) *RobotsTxtGateway {
+func NewRobotsTxtGateway(rateLimiter *rate_limiter.HostRateLimiter, httpClient *http.Client) *RobotsTxtGateway {
 	ssrfValidator := security.NewSSRFValidator()
 	var secureClient *http.Client
 	if httpClient != nil {
@@ -48,15 +50,13 @@ func NewRobotsTxtGateway(httpClient *http.Client) *RobotsTxtGateway {
 		secureClient = ssrfValidator.CreateSecureHTTPClient(10 * time.Second)
 	}
 
-	return &RobotsTxtGateway{
-		httpClient:    secureClient,
-		ssrfValidator: ssrfValidator,
-	}
+	return NewRobotsTxtGatewayWithDeps(rateLimiter, secureClient, ssrfValidator)
 }
 
 // NewRobotsTxtGatewayWithDeps creates a new RobotsTxtGateway with explicit dependencies (for testing)
-func NewRobotsTxtGatewayWithDeps(httpClient *http.Client, ssrfValidator *security.SSRFValidator) *RobotsTxtGateway {
+func NewRobotsTxtGatewayWithDeps(rateLimiter *rate_limiter.HostRateLimiter, httpClient *http.Client, ssrfValidator *security.SSRFValidator) *RobotsTxtGateway {
 	return &RobotsTxtGateway{
+		rateLimiter:   rateLimiter,
 		httpClient:    httpClient,
 		ssrfValidator: ssrfValidator,
 	}

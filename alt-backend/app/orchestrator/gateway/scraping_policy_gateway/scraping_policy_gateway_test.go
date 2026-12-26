@@ -50,6 +50,35 @@ func TestScrapingPolicyGateway_CanFetchArticle_Allowed(t *testing.T) {
 	mockRepo.AssertExpectations(t)
 }
 
+func TestScrapingPolicyGateway_CanFetchArticle_EncodedDisallowPaths(t *testing.T) {
+	tests := map[string]struct {
+		rule       string
+		articleURL string
+		want       bool
+	}{
+		"octet that is not UTF-8":        {rule: "/caf%E9/", articleURL: "https://example.com/caf%E9/1", want: false},
+		"encoded UTF-8":                  {rule: "/caf%C3%A9/", articleURL: "https://example.com/caf%C3%A9/1", want: false},
+		"another path":                   {rule: "/caf%E9/", articleURL: "https://example.com/cafe/1", want: true},
+		"a percent sign that is no code": {rule: "/100%/", articleURL: "https://example.com/100%25/1", want: false},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			mockRepo := new(MockScrapingDomainPort)
+			mockRepo.On("GetByDomain", mock.Anything, "example.com").Return(&domain.ScrapingDomain{
+				Domain:              "example.com",
+				AllowFetchBody:      true,
+				ForceRespectRobots:  true,
+				RobotsDisallowPaths: []string{tt.rule},
+			}, nil)
+
+			canFetch, err := NewScrapingPolicyGateway(mockRepo).CanFetchArticle(t.Context(), tt.articleURL)
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, canFetch)
+		})
+	}
+}
+
 func TestScrapingPolicyGateway_CanFetchArticle_NotAllowed(t *testing.T) {
 	mockRepo := new(MockScrapingDomainPort)
 

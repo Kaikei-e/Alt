@@ -1,21 +1,138 @@
 package robots_txt_gateway
 
 import (
+	"alt/domain"
 	"alt/orchestrator/port/robots_txt_port"
 	"alt/utils"
+	"alt/utils/rate_limiter"
 	"alt/utils/security"
 	"context"
+	"crypto/tls"
 	"errors"
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// unhurried is a limiter that never makes a test wait.
+func unhurried() *rate_limiter.HostRateLimiter {
+	return rate_limiter.NewHostRateLimiter(time.Nanosecond)
+}
+
+func TestRobotsTxtGateway_FetchRobotsTxt_WaitsForTheHostSlot(t *testing.T) {
+	requested := map[string]int{}
+	client := &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+		requested[req.URL.Host]++
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("")), Header: make(http.Header)}, nil
+	})}
+	limiter := rate_limiter.NewHostRateLimiter(time.Hour)
+	gateway := NewRobotsTxtGateway(limiter, client)
+	require.NoError(t, limiter.WaitForHost(t.Context(), "https://93.184.216.34/feed.xml"))
+
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	_, err := gateway.FetchRobotsTxt(ctx, "93.184.216.34", "https")
+	assert.Zero(t, requested["93.184.216.34"], "robots.txt was requested right after the feed")
+	require.Error(t, err, "the feed request has just taken this host's turn")
+
+	_, err = gateway.FetchRobotsTxt(ctx, "93.184.216.35", "https")
+	require.NoError(t, err, "another host has its own turn")
+	assert.Equal(t, 1, requested["93.184.216.35"])
+}
+
+func TestNewRobotsTxtGateway_RequiresARateLimiter(t *testing.T) {
+	assert.Panics(t, func() { NewRobotsTxtGateway(nil, &http.Client{}) })
+}
+
+func TestRobotsTxtGateway_FetchRobotsTxt_InvalidBytes(t *testing.T) {
+	longLine := "User-agent: *\nDisallow: /private/\n#"
+	tests := map[string]struct {
+		body        string
+		wantContent string
+		wantPaths   []string
+	}{
+		"valid UTF-8 is kept as it is": {
+			body:        "# caf\u00e9\nUser-agent: *\nDisallow: /caf\u00e9/\n",
+			wantContent: "# caf\u00e9\nUser-agent: *\nDisallow: /caf\u00e9/\n",
+			wantPaths:   []string{"/caf\u00e9/"},
+		},
+		"Latin-1 comment": {
+			body:        "# caf\xe9\nUser-agent: *\nDisallow: /private/\n",
+			wantContent: "# caf\ufffd\nUser-agent: *\nDisallow: /private/\n",
+			wantPaths:   []string{"/private/"},
+		},
+		"Latin-1 path": {
+			body:        "User-agent: *\nDisallow: /caf\xe9/\nDisallow: /private/\n",
+			wantContent: "User-agent: *\nDisallow: /caf\ufffd/\nDisallow: /private/\n",
+			wantPaths:   []string{"/caf%E9/", "/private/"},
+		},
+		"an image instead of a text file": {
+			body:        "GIF89a\x01\x00\x80\xff;",
+			wantContent: "GIF89a\x01\ufffd\ufffd;",
+			wantPaths:   []string{},
+		},
+		"the size limit cuts a character in half": {
+			body:        longLine + strings.Repeat("a", maxRobotsTxtBytes-len(longLine)-1) + "\u00e9",
+			wantContent: longLine + strings.Repeat("a", maxRobotsTxtBytes-len(longLine)-1) + "\ufffd",
+			wantPaths:   []string{"/private/"},
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			client := &http.Client{Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(tt.body)), Header: make(http.Header)}, nil
+			})}
+
+			got, err := NewRobotsTxtGateway(unhurried(), client).FetchRobotsTxt(t.Context(), "93.184.216.34", "https")
+
+			require.NoError(t, err)
+			for _, stored := range append([]string{got.Content}, got.DisallowPaths...) {
+				assert.True(t, utf8.ValidString(stored), "protobuf refuses invalid UTF-8")
+				assert.NotContains(t, stored, "\x00", "PostgreSQL text refuses NUL")
+			}
+			assert.Equal(t, tt.wantContent, got.Content)
+			assert.Equal(t, tt.wantPaths, got.DisallowPaths)
+		})
+	}
+}
+
+func TestRobotsTxtGateway_FetchRobotsTxt_TellsASilentSiteFromOurOwnRefusal(t *testing.T) {
+	site := httptest.NewUnstartedServer(http.NotFoundHandler())
+	site.TLS = &tls.Config{MinVersion: tls.VersionTLS13, GetConfigForClient: func(*tls.ClientHelloInfo) (*tls.Config, error) {
+		return nil, errors.New("refused")
+	}}
+	site.StartTLS()
+	defer site.Close()
+
+	tests := map[string]struct {
+		host     string
+		upstream bool
+	}{
+		"the name does not exist":          {host: "robots.invalid", upstream: true},
+		"the site refuses the TLS session": {host: strings.TrimPrefix(site.URL, "https://"), upstream: true},
+		"our SSRF policy refuses the host": {host: "192.168.1.1", upstream: false},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			validator := security.NewSSRFValidator()
+			validator.SetTestingMode(true)
+
+			_, err := NewRobotsTxtGatewayWithDeps(unhurried(), &http.Client{}, validator).FetchRobotsTxt(t.Context(), tt.host, "https")
+
+			require.Error(t, err)
+			var upstream *domain.UpstreamFetchError
+			assert.Equal(t, tt.upstream, errors.As(err, &upstream), "error: %v", err)
+		})
+	}
+}
 
 func TestRobotsTxtGateway_FetchRobotsTxt_Success(t *testing.T) {
 	// Use RoundTripper to mock HTTP responses and avoid SSRF validation issues
@@ -44,7 +161,7 @@ Crawl-delay: 10`
 	}
 	// Use test-friendly constructor that preserves Transport
 	ssrfValidator := security.NewSSRFValidator()
-	gateway := NewRobotsTxtGatewayWithDeps(httpClient, ssrfValidator)
+	gateway := NewRobotsTxtGatewayWithDeps(unhurried(), httpClient, ssrfValidator)
 
 	// Execute with a valid public IP (SSRF validation will pass without DNS)
 	ctx := context.Background()
@@ -73,7 +190,7 @@ func TestRobotsTxtGateway_FetchRobotsTxt_NotFound(t *testing.T) {
 	})
 
 	httpClient := &http.Client{Timeout: 5 * time.Second, Transport: rt}
-	gateway := NewRobotsTxtGateway(httpClient)
+	gateway := NewRobotsTxtGateway(unhurried(), httpClient)
 
 	ctx := context.Background()
 	result, err := gateway.FetchRobotsTxt(ctx, "93.184.216.34", "https")
@@ -97,7 +214,7 @@ func TestRobotsTxtGateway_FetchRobotsTxt_EmptyRobotsTxt(t *testing.T) {
 	})
 
 	httpClient := &http.Client{Timeout: 5 * time.Second, Transport: rt}
-	gateway := NewRobotsTxtGateway(httpClient)
+	gateway := NewRobotsTxtGateway(unhurried(), httpClient)
 
 	ctx := context.Background()
 	result, err := gateway.FetchRobotsTxt(ctx, "93.184.216.34", "https")
@@ -112,7 +229,7 @@ func TestRobotsTxtGateway_FetchRobotsTxt_EmptyRobotsTxt(t *testing.T) {
 
 func TestRobotsTxtGateway_FetchRobotsTxt_InvalidDomain(t *testing.T) {
 	httpClient := &http.Client{Timeout: 5 * time.Second}
-	gateway := NewRobotsTxtGateway(httpClient)
+	gateway := NewRobotsTxtGateway(unhurried(), httpClient)
 
 	ctx := context.Background()
 	// Invalid domain that should fail SSRF validation
@@ -148,7 +265,7 @@ func TestRobotsTxtGateway_ReusesFactoryTransportAndGuardedDialer(t *testing.T) {
 	})
 
 	factoryClient := utils.NewHTTPClientFactory().WithResolver(fakeResolver).CreateHTTPClient()
-	gateway := NewRobotsTxtGateway(factoryClient)
+	gateway := NewRobotsTxtGateway(unhurried(), factoryClient)
 
 	// 1. Verify gateway reuses factoryClient's transport and does not use http.DefaultTransport
 	require.NotNil(t, gateway.httpClient.Transport)
@@ -220,7 +337,7 @@ func TestRobotsTxtGateway_FetchRobotsTxt_CapsResponseSizeAt512KB(t *testing.T) {
 	})
 
 	httpClient := &http.Client{Timeout: 5 * time.Second, Transport: rt}
-	gateway := NewRobotsTxtGatewayWithDeps(httpClient, security.NewSSRFValidator())
+	gateway := NewRobotsTxtGatewayWithDeps(unhurried(), httpClient, security.NewSSRFValidator())
 
 	result, err := gateway.FetchRobotsTxt(context.Background(), "93.184.216.34", "https")
 	require.NoError(t, err)

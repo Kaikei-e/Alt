@@ -144,7 +144,7 @@ func NewHarvesterComponents(cfg *config.Config) *HarvesterComponents {
 	hostRateLimiter := rateLimiterCoordinator.Limiter(
 		rate_limiter.NamespaceExternalAPI, rateLimitInterval, cfg.RateLimit.ExternalAPIBurst)
 	httpClient := utils.NewHTTPClientFactory().CreateHTTPClient()
-	robotsTxtGw := robots_txt_gateway.NewRobotsTxtGateway(httpClient)
+	robotsTxtGw := robots_txt_gateway.NewRobotsTxtGateway(hostRateLimiter, httpClient)
 
 	// daily-scraping-policy. The robots.txt fetch stays here (external HTTP,
 	// ADR-000954 D4); only the recorded result crosses to alt-data-hub.

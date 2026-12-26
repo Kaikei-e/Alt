@@ -151,7 +151,7 @@ func newInfraModule(cfg *config.Config) (*InfraModule, error) {
 	httpClient := utils.NewHTTPClientFactory().CreateHTTPClient()
 
 	// Robots.txt gateway (used by multiple components)
-	robotsTxtGw := robots_txt_gateway.NewRobotsTxtGateway(httpClient)
+	robotsTxtGw := robots_txt_gateway.NewRobotsTxtGateway(hostRateLimiter, httpClient)
 
 	// MQ-Hub client. The backend uses it for on-the-fly tag generation only;
 	// event publishing moved to cmd/datahub.
