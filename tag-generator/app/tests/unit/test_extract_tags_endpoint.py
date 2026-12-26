@@ -175,9 +175,16 @@ class TestExtractTagsEndpoint:
         )
         assert resp.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
 
-    def test_code_block_stripper_unclosed_tag_no_redos(self) -> None:
-        """Unclosed <pre>/<code> tags must run in linear time without dropping trailing text."""
-        payload = "<pre>" + ("a" * 50_000) + "<pre>" + ("b" * 50_000)
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            "<pre>" + ("a" * 50_000) + "<pre>" + ("b" * 50_000),
+            ("<pre>" * 10_000) + ("</code>" * 7_000),
+        ],
+        ids=["two-unclosed-tags", "many-unmatched-closing-tags"],
+    )
+    def test_code_block_stripper_unclosed_tag_no_redos(self, payload: str) -> None:
+        """Unmatched <pre>/<code> tags must run in linear time without dropping trailing text."""
         start = time.perf_counter()
         result = _strip_closed_code_blocks(payload)
         elapsed = time.perf_counter() - start

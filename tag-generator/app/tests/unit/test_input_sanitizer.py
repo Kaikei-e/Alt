@@ -436,6 +436,18 @@ class TestInputSanitizerHTMLReadability:
         assert "query planning" in content.lower()
         assert "SELECT_SENTINEL" not in content
 
+    def test_slash_in_an_opening_code_tag_does_not_leak_the_code(self, sanitizer: InputSanitizer) -> None:
+        """HTML ignores the slash in <code/>, so the block runs to </code>."""
+        prose = "<p>Real prose about storage engines and how they keep pages on disk.</p>" * 5
+        html = f"<html><body><article>{prose}<code/>leaked_identifier = 42</code>{prose}</article></body></html>"
+
+        result = sanitizer.sanitize("Storage engines", html, "https://example.com/a")
+
+        assert result.is_valid
+        assert result.sanitized_input is not None
+        assert "leaked_identifier" not in result.sanitized_input.content
+        assert "storage engines" in result.sanitized_input.content
+
     def test_embed_void_tag_keeps_subsequent_article_text(self, sanitizer: InputSanitizer) -> None:
         """<embed> is a void HTML element and must not swallow the rest of the article."""
         html_content = (
