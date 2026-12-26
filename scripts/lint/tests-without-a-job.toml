@@ -1,0 +1,21 @@
+# Test files that no workflow and no lint target runs, each with the reason (ADR-001156).
+
+[[tests]]
+path = "alt-backend/app/integration_tests/"
+reason = "Does not pass: it calls a Connect handler without a backend token and expects success."
+
+[[tests]]
+path = "clickhouse/tests/"
+reason = "Needs a running ClickHouse, so run it by hand when its version or the migrations change; http_logs_mv_shape_test.sh is static and has a job."
+
+[[tests]]
+path = "recap-worker/tests/golden_eval.rs"
+reason = "Outside the recap-worker crate, so cargo never builds it; its only test is also marked #[ignore]."
+
+[[tests]]
+path = "scripts/harness/corpus/"
+reason = "Defect fixtures for the evaluation of review agents, not tests of this repository."
+
+[[tests]]
+path = "scripts/harness/eval/scenarios/"
+reason = "Defect fixtures for the evaluation of review agents, not tests of this repository."

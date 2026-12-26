@@ -278,23 +278,15 @@ func findProviderPacts(t *testing.T) []string {
 		filepath.Join(providerPactDirAltBackend, "alt-backend-search-indexer.json"),
 		filepath.Join(providerPactDirRoot, "acolyte-orchestrator-search-indexer.json"),
 	}
-	found := make([]string, 0, len(candidates))
 	for _, c := range candidates {
-		if _, err := os.Stat(c); err == nil {
-			found = append(found, c)
-		} else {
-			t.Logf("skipping missing pact: %s", c)
+		if _, err := os.Stat(c); err != nil {
+			t.Fatalf("no Broker URL set and pact file not found: %s", c)
 		}
 	}
-	return found
+	return candidates
 }
 
 func TestVerifySearchIndexerProviderContracts(t *testing.T) {
-	pactFiles := findProviderPacts(t)
-	if len(pactFiles) == 0 {
-		t.Skip("no consumer pacts found — run consumer tests first")
-	}
-
 	port := startProviderStub(t)
 
 	stateHandlers := models.StateHandlers{
@@ -343,19 +335,15 @@ func TestVerifySearchIndexerProviderContracts(t *testing.T) {
 	// error` and reports a green verification of zero interactions, so a Broker
 	// that never received these pacts — or selectors that resolve to nothing —
 	// is indistinguishable from a provider that satisfies every consumer.
-	// The file-mode branch always supplies a pact, because the test skips
-	// earlier when none exists, so the flag can only fire against the Broker.
 	verifyRequest := provider.VerifyRequest{
 		Provider:           "search-indexer",
 		ProviderBaseURL:    fmt.Sprintf("http://127.0.0.1:%d", port),
-		PactFiles:          pactFiles,
 		StateHandlers:      stateHandlers,
 		FailIfNoPactsFound: true,
 		RequestFilter:      contractAuthFilter,
 	}
 
 	if brokerURL := os.Getenv("PACT_BROKER_BASE_URL"); brokerURL != "" {
-		verifyRequest.PactFiles = nil
 		verifyRequest.BrokerURL = brokerURL
 		verifyRequest.BrokerUsername = os.Getenv("PACT_BROKER_USERNAME")
 		verifyRequest.BrokerPassword = os.Getenv("PACT_BROKER_PASSWORD")
@@ -387,6 +375,8 @@ func TestVerifySearchIndexerProviderContracts(t *testing.T) {
 				verifyRequest.IncludeWIPPactsSince = &t
 			}
 		}
+	} else {
+		verifyRequest.PactFiles = findProviderPacts(t)
 	}
 
 	verifier := provider.NewVerifier()

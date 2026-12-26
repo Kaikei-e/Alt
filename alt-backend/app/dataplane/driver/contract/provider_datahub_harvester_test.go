@@ -3,6 +3,7 @@
 package contract
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -31,12 +32,7 @@ func TestVerifyRAGOrchestratorDataHubContract(t *testing.T) {
 		), true)
 }
 
-// Verified without failIfNoPactsFound, unlike its siblings: services.yaml keeps
-// alt-harvester as a runtime rather than a pacticipant until wave 3, so the
-// production broker holds no pact under that consumer name by design and this
-// selector legitimately resolves to nothing there. The throwaway broker in the
-// Alt repo's own workflow does receive the pact, so the contract is still
-// replayed on every push. Restore the flag when alt-harvester is promoted.
+// alt-harvester is no pacticipant, so only the broker of proto-contract.yaml holds its pact.
 func TestVerifyAltHarvesterDataHubContract(t *testing.T) {
 	verifyConsumer(t, "alt-harvester", dataHubProviderName,
 		filepath.Join(altBackendPactDir, altHarvesterDataHubPactFile),
@@ -62,7 +58,7 @@ func TestVerifyAltHarvesterDataHubContract(t *testing.T) {
 
 			// The daily-entrance digest the today-entrance job enqueues.
 			"alt-data-hub accepts notification enqueues",
-		), backlogStates()), false)
+		), backlogStates()), os.Getenv("PACT_BROKER_IS_THROWAWAY") == "true")
 }
 
 // TestVerifyRecapWorkerDataHubContract verifies the notification enqueue the
@@ -96,10 +92,9 @@ func TestVerifySearchIndexerDataHubContract(t *testing.T) {
 }
 
 func TestVerifyTagGeneratorDataHubContract(t *testing.T) {
-	// proto-contract.yaml does not run tag-generator's Python consumer job.
 	verifyConsumer(t, "tag-generator", dataHubProviderName,
 		filepath.Join(pactDir, tagGeneratorDataHubPactFile),
-		tagGeneratorStates(), false)
+		tagGeneratorStates(), true)
 }
 
 // TestVerifyAcolyteOrchestratorDataHubContract verifies the article body read

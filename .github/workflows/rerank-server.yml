@@ -37,11 +37,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  lint:
-    name: Lint
+  test:
+    name: Test and lint
     uses: ./.github/workflows/reusable-test-python.yaml
     with:
       working-directory: rerank-server
       python-version: "3.14"
       sparse-checkout: rerank-server
-      job-type: lint
+      job-type: all
+      dependency-group: onnx
+      test-command: "pytest -v"

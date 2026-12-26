@@ -26,10 +26,14 @@ use recap_worker::api::cards::{
     CardsDao, LatestCardsRun, PreviousCardsJobMeta, RecapCard, RecapCardJobStats,
     get_topic_cards_with_clock,
 };
+use recap_worker::api::evaluation::{
+    EvaluateRequest, EvaluateResponse, EvaluationResultResponse, GenreEvaluationMetric,
+    GenreEvaluationRun,
+};
 use recap_worker::api::fetch::{
-    ClusterEvidence, ClusterWithEvidence, GenreWithSummary, MorningLetter, MorningLetterReadDao,
-    RecapJob, RecapReadDao, get_3days_recap_impl, get_latest_morning_letter_impl,
-    get_morning_letter_by_date_impl,
+    ClusterEvidence, ClusterWithEvidence, GenreWithSummary, IndexableGenresResponse, MorningLetter,
+    MorningLetterReadDao, RecapJob, RecapReadDao, RecapSearchHit, get_3days_recap_impl,
+    get_latest_morning_letter_impl, get_morning_letter_by_date_impl,
 };
 use recap_worker::api::surface_status::SurfaceRun;
 use recap_worker::api::themes::{
@@ -530,6 +534,7 @@ impl RecapReadDao for ThreeDayRecapFixtureDao {
 }
 
 struct MorningLetterFixtureDao {
+    published: bool,
     id: Uuid,
     target_date: NaiveDate,
     edition_timezone: String,
@@ -566,7 +571,7 @@ impl MorningLetterFixtureDao {
 #[async_trait::async_trait]
 impl MorningLetterReadDao for MorningLetterFixtureDao {
     async fn get_latest_morning_letter(&self) -> Result<Option<MorningLetter>, String> {
-        Ok(Some(self.to_model()))
+        Ok(self.published.then(|| self.to_model()))
     }
 
     async fn get_morning_letter_by_id(&self, id: Uuid) -> Result<Option<MorningLetter>, String> {
@@ -663,6 +668,7 @@ fn morning_letter_fixture_for_state(
     let target_date = target_date_override.unwrap_or_else(|| fixture_date(2026, 4, 15));
 
     MorningLetterFixtureDao {
+        published: state_name != Some("no morning letter has been published yet"),
         id: fixture_uuid("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"),
         target_date,
         edition_timezone: "Asia/Tokyo".to_string(),
@@ -753,6 +759,37 @@ fn check_provider_state(state: &StubState, expected: &str, route: &str) {
     }
 }
 
+fn indexable_hit() -> RecapSearchHit {
+    RecapSearchHit {
+        job_id: fixture_uuid("11111111-2222-3333-4444-555555555555"),
+        executed_at: fixture_utc("2026-09-22T06:00:00Z"),
+        window_days: 3,
+        genre: "technology".to_string(),
+        summary_ja: Some(
+            json!({"title": "Technology", "bullets": ["A runtime was released."], "language": "en"})
+                .to_string(),
+        ),
+        top_terms: vec!["runtime".to_string()],
+        tags: vec!["technology".to_string()],
+    }
+}
+
+fn stored_evaluation(state: &StubState, route: &str) -> Json<EvaluationResultResponse> {
+    check_provider_state(state, "a completed genre evaluation exists", route);
+    let run = GenreEvaluationRun::new("golden.json", 88, 0.85, 0.8, 0.82, 72, 9, 7)
+        .with_extended_metrics(0.88, 0.83, 0.855, 0.84, 0.86, 9, 1);
+    let metrics = vec![GenreEvaluationMetric::new(
+        "technology",
+        50,
+        5,
+        3,
+        0.91,
+        0.94,
+        0.92,
+    )];
+    Json(EvaluationResultResponse::stored(run, metrics))
+}
+
 /// Build a stub Router that matches the endpoints asserted by
 /// recap-worker's consumer pacts. Each handler returns a canned response
 /// that satisfies the pact's expected body shape.
@@ -786,47 +823,60 @@ fn stub_router_with_state(state: StubState) -> Router {
         // search-indexer-recap-worker.json
         .route(
             "/v1/recaps/genres/indexable",
-            get(|| async {
-                Json(json!({
-                    "genres": [
-                        {"genre": "technology", "last_indexed_at": "2026-04-10T00:00:00Z"}
-                    ]
-                }))
+            get({
+                let state = state.clone();
+                move || {
+                    let state = state.clone();
+                    async move {
+                        check_provider_state(
+                            &state,
+                            "indexable recap genres exist",
+                            "/v1/recaps/genres/indexable",
+                        );
+                        Json(IndexableGenresResponse::new(vec![indexable_hit()], 100))
+                    }
+                }
             }),
         )
-        // recap-evaluator-recap-worker.json — literal-segment routes first
-        // so /latest is matched as a static path rather than parsed as the
-        // `{run_id}` integer path parameter (an i64 parse of "latest" returns
-        // 400 and trips the pact assertion).
+        // recap-evaluator-recap-worker.json
         .route(
             "/v1/evaluation/genres",
-            post(|| async {
-                Json(json!({
-                    "run_id": 1,
-                    "status": "running",
-                }))
+            post({
+                let state = state.clone();
+                move |Json(_): Json<EvaluateRequest>| {
+                    let state = state.clone();
+                    async move {
+                        check_provider_state(
+                            &state,
+                            "the recap-worker is ready for evaluation",
+                            "/v1/evaluation/genres",
+                        );
+                        Json(EvaluateResponse {
+                            run_id: fixture_uuid("5f0c1f52-6f0b-4c43-9a55-0c2f3f1f7a11"),
+                            created_at: fixture_utc("2026-09-22T06:00:00Z"),
+                        })
+                    }
+                }
             }),
         )
         .route(
             "/v1/evaluation/genres/latest",
-            get(|| async {
-                Json(json!({
-                    "run_id": 42,
-                    "status": "succeeded",
-                    "accuracy": 0.85,
-                    "macro_f1": 0.82,
-                }))
+            get({
+                let state = state.clone();
+                move || {
+                    let state = state.clone();
+                    async move { stored_evaluation(&state, "/v1/evaluation/genres/latest") }
+                }
             }),
         )
         .route(
             "/v1/evaluation/genres/{run_id}",
-            get(|Path(run_id): Path<i64>| async move {
-                Json(json!({
-                    "run_id": run_id,
-                    "status": "succeeded",
-                    "accuracy": 0.85,
-                    "macro_f1": 0.82,
-                }))
+            get({
+                let state = state.clone();
+                move |Path(_): Path<Uuid>| {
+                    let state = state.clone();
+                    async move { stored_evaluation(&state, "/v1/evaluation/genres/{run_id}") }
+                }
             }),
         )
         // rag-orchestrator-recap-worker.json & alt-backend-recap-worker.json
@@ -1128,10 +1178,23 @@ fn request_path_with_query(req: &Value) -> String {
     }
 }
 
+/// Pact V4 wraps a JSON body in `{content, contentType, encoded}`; V3 stores it bare.
+fn pact_body(message: &Value) -> Option<&Value> {
+    let body = message.get("body")?;
+    match body.get("encoded") {
+        Some(encoded) => {
+            assert_eq!(encoded, false, "encoded pact bodies are not supported");
+            body.get("content")
+        }
+        None => Some(body),
+    }
+}
+
 async fn verify_interaction(
     addr: SocketAddr,
     method: &str,
     path: &str,
+    request_body: Option<&Value>,
     expected_status: u16,
     expected_body: Option<&Value>,
 ) -> Value {
@@ -1141,6 +1204,10 @@ async fn verify_interaction(
         "GET" => client.get(&url),
         "POST" => client.post(&url),
         _ => panic!("unsupported method {method}"),
+    };
+    let req = match request_body {
+        Some(body) => req.json(body),
+        None => req,
     };
     let resp = req
         .send()
@@ -1164,6 +1231,45 @@ async fn verify_interaction(
         assert_shape_matches(&body, expected, "$");
     }
     body
+}
+
+async fn replay_interaction(addr: SocketAddr, interaction: &Value) -> Value {
+    for state in interaction["providerStates"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
+        set_provider_state(addr, state["name"].as_str().unwrap()).await;
+    }
+    let req = &interaction["request"];
+    let resp = &interaction["response"];
+    verify_interaction(
+        addr,
+        req["method"].as_str().unwrap(),
+        &request_path_with_query(req),
+        pact_body(req),
+        resp["status"].as_u64().unwrap() as u16,
+        pact_body(resp),
+    )
+    .await
+}
+
+async fn replay_pact(consumer: &str, path: &str) {
+    let addr = start_stub_server().await;
+    let pact = load_pact(path);
+    let mut verified = 0usize;
+    for interaction in pact["interactions"].as_array().unwrap() {
+        replay_interaction(addr, interaction).await;
+        verified += 1;
+    }
+    assert!(verified > 0, "pact contained no interactions to replay");
+    record_evidence(&Evidence {
+        provider: "recap-worker",
+        consumer,
+        implementation: EVIDENCE_IMPLEMENTATION,
+        interactions_verified: verified,
+        interactions_skipped: 0,
+    });
 }
 
 #[cfg(test)]
@@ -1318,7 +1424,7 @@ mod evidence_tests {
             "a completed 3-day recap job with one extractive genre exists",
         )
         .await;
-        let recap_body = verify_interaction(addr, "GET", "/v1/recaps/3days", 200, None).await;
+        let recap_body = verify_interaction(addr, "GET", "/v1/recaps/3days", None, 200, None).await;
         assert_eq!(
             recap_body["surface_status"]["degradation_reasons"][0]["code"],
             "extractive_genres"
@@ -1326,7 +1432,7 @@ mod evidence_tests {
 
         set_provider_state(addr, "a degraded morning letter version exists").await;
         let morning_body =
-            verify_interaction(addr, "GET", "/v1/morning/letters/latest", 200, None).await;
+            verify_interaction(addr, "GET", "/v1/morning/letters/latest", None, 200, None).await;
         assert_eq!(
             morning_body["surface_status"]["degradation_reasons"][0]["code"],
             "placeholder_output"
@@ -1337,7 +1443,7 @@ mod evidence_tests {
             "a failed topic cards run is newer than the latest completed run",
         )
         .await;
-        let cards_body = verify_interaction(addr, "GET", "/v1/topic-cards", 200, None).await;
+        let cards_body = verify_interaction(addr, "GET", "/v1/topic-cards", None, 200, None).await;
         assert!(
             !cards_body.as_object().unwrap().contains_key("latest_run"),
             "top-level latest_run must not be present on /v1/topic-cards"
@@ -1352,98 +1458,31 @@ mod evidence_tests {
 #[tokio::test]
 #[ignore = "provider verification: run with --ignored"]
 async fn verify_search_indexer_pact() {
-    let addr = start_stub_server().await;
-    let pact = load_pact("../../pacts/search-indexer-recap-worker.json");
-    let mut verified = 0usize;
-    for interaction in pact["interactions"].as_array().unwrap() {
-        let req = &interaction["request"];
-        let resp = &interaction["response"];
-        verify_interaction(
-            addr,
-            req["method"].as_str().unwrap(),
-            req["path"].as_str().unwrap(),
-            resp["status"].as_u64().unwrap() as u16,
-            None,
-        )
-        .await;
-        verified += 1;
-    }
-    assert!(verified > 0, "pact contained no interactions to replay");
-    record_evidence(&Evidence {
-        provider: "recap-worker",
-        consumer: "search-indexer",
-        implementation: EVIDENCE_IMPLEMENTATION,
-        interactions_verified: verified,
-        interactions_skipped: 0,
-    });
+    replay_pact(
+        "search-indexer",
+        "../../pacts/search-indexer-recap-worker.json",
+    )
+    .await;
 }
 
 #[tokio::test]
 #[ignore = "provider verification: run with --ignored"]
 async fn verify_recap_evaluator_pact() {
-    let addr = start_stub_server().await;
-    let pact = load_pact("../../pacts/recap-evaluator-recap-worker.json");
-    let mut verified = 0usize;
-    for interaction in pact["interactions"].as_array().unwrap() {
-        let req = &interaction["request"];
-        let resp = &interaction["response"];
-        verify_interaction(
-            addr,
-            req["method"].as_str().unwrap(),
-            req["path"].as_str().unwrap(),
-            resp["status"].as_u64().unwrap() as u16,
-            None,
-        )
-        .await;
-        verified += 1;
-    }
-    assert!(verified > 0, "pact contained no interactions to replay");
-    record_evidence(&Evidence {
-        provider: "recap-worker",
-        consumer: "recap-evaluator",
-        implementation: EVIDENCE_IMPLEMENTATION,
-        interactions_verified: verified,
-        interactions_skipped: 0,
-    });
+    replay_pact(
+        "recap-evaluator",
+        "../../pacts/recap-evaluator-recap-worker.json",
+    )
+    .await;
 }
 
 #[tokio::test]
 #[ignore = "provider verification: run with --ignored"]
 async fn verify_rag_orchestrator_pact() {
-    let addr = start_stub_server().await;
-    let pact = load_pact("../../rag-orchestrator/pacts/rag-orchestrator-recap-worker.json");
-    let mut verified = 0usize;
-    let mut skipped = 0usize;
-    for interaction in pact["interactions"].as_array().unwrap() {
-        let req = &interaction["request"];
-        let resp = &interaction["response"];
-        let status = resp["status"].as_u64().unwrap() as u16;
-        // Skip 404 interactions — stub always returns 200; a real verifier
-        // would switch handlers by providerStates, which is out of scope
-        // for this lightweight replay. The count is carried into the
-        // evidence so the broker record does not overstate what was checked.
-        if status == 404 {
-            skipped += 1;
-            continue;
-        }
-        verify_interaction(
-            addr,
-            req["method"].as_str().unwrap(),
-            req["path"].as_str().unwrap(),
-            status,
-            None,
-        )
-        .await;
-        verified += 1;
-    }
-    assert!(verified > 0, "pact contained no interactions to replay");
-    record_evidence(&Evidence {
-        provider: "recap-worker",
-        consumer: "rag-orchestrator",
-        implementation: EVIDENCE_IMPLEMENTATION,
-        interactions_verified: verified,
-        interactions_skipped: skipped,
-    });
+    replay_pact(
+        "rag-orchestrator",
+        "../../rag-orchestrator/pacts/rag-orchestrator-recap-worker.json",
+    )
+    .await;
 }
 
 #[tokio::test]
@@ -1454,26 +1493,10 @@ async fn verify_alt_backend_pact() {
     let pact = load_pact("../../pacts/alt-backend-recap-worker.json");
     let mut verified = 0usize;
     for interaction in pact["interactions"].as_array().unwrap() {
-        let mut state_name = "";
-        if let Some(states) = interaction.get("providerStates").and_then(|s| s.as_array()) {
-            for state in states {
-                if let Some(name) = state.get("name").and_then(|n| n.as_str()) {
-                    set_provider_state(addr, name).await;
-                    state_name = name;
-                }
-            }
-        }
-        let req = &interaction["request"];
-        let resp = &interaction["response"];
-        let full_path = request_path_with_query(req);
-        let body = verify_interaction(
-            addr,
-            req["method"].as_str().unwrap(),
-            &full_path,
-            resp["status"].as_u64().unwrap() as u16,
-            resp.get("body"),
-        )
-        .await;
+        let state_name = interaction["providerStates"][0]["name"]
+            .as_str()
+            .unwrap_or_default();
+        let body = replay_interaction(addr, interaction).await;
 
         match state_name {
             "a completed cards job with cards exists" => {

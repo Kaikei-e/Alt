@@ -5,29 +5,41 @@ on:
   push:
     branches: [main, master]
     paths:
-      - "alt-frontend-sv/src/**/*.ts"
-      - "alt-frontend-sv/src/**/*.js"
-      - "alt-frontend-sv/src/**/*.svelte"
+      - "**/*.ts"
+      - "**/*.js"
+      - "**/*.svelte"
       - "alt-frontend-sv/package.json"
       - "alt-frontend-sv/bun.lock"
+      - "auth-token-manager/deno.json"
+      - "auth-token-manager/deno.lock"
       - ".github/workflows/codeql-ts.yaml"
       - ".github/codeql/codeql-config.yml"
-      - "!alt-frontend-sv/src/test/**"
       - "!**/*.test.ts"
       - "!**/*.spec.ts"
+      - "!**/test/**"
+      - "!**/tests/**"
+      - "!**/gen/**"
+      - "!alt-perf/**"
+      - "!e2e/**"
   pull_request:
     branches: [main, master]
     paths:
-      - "alt-frontend-sv/src/**/*.ts"
-      - "alt-frontend-sv/src/**/*.js"
-      - "alt-frontend-sv/src/**/*.svelte"
+      - "**/*.ts"
+      - "**/*.js"
+      - "**/*.svelte"
       - "alt-frontend-sv/package.json"
       - "alt-frontend-sv/bun.lock"
+      - "auth-token-manager/deno.json"
+      - "auth-token-manager/deno.lock"
       - ".github/workflows/codeql-ts.yaml"
       - ".github/codeql/codeql-config.yml"
-      - "!alt-frontend-sv/src/test/**"
       - "!**/*.test.ts"
       - "!**/*.spec.ts"
+      - "!**/test/**"
+      - "!**/tests/**"
+      - "!**/gen/**"
+      - "!alt-perf/**"
+      - "!e2e/**"
 
 permissions:
   actions: read

@@ -34,6 +34,11 @@ on:
         type: string
         default: "test"
         description: "Job type: test, lint, all"
+      dependency-group:
+        required: false
+        type: string
+        default: ""
+        description: "Extra uv dependency group the tests need besides dev"
 
 jobs:
   python-job:
@@ -111,8 +116,10 @@ jobs:
       - name: Sync project dependencies
         if: ${{ inputs.job-type == 'test' || inputs.job-type == 'all' }}
         working-directory: ${{ github.workspace }}/${{ inputs.working-directory }}
+        env:
+          DEPENDENCY_GROUP: ${{ inputs.dependency-group }}
         run: |
-          uv sync --frozen --all-extras --dev
+          uv sync --frozen --all-extras --dev ${DEPENDENCY_GROUP:+--group "$DEPENDENCY_GROUP"}
 
       - name: Python env (diagnostics)
         if: ${{ inputs.job-type == 'test' || inputs.job-type == 'all' }}

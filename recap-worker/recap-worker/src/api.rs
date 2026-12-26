@@ -2,7 +2,7 @@ pub(crate) mod admin;
 pub(crate) mod auth;
 pub mod cards;
 pub(crate) mod dashboard;
-pub(crate) mod evaluation;
+pub mod evaluation;
 pub mod fetch;
 pub(crate) mod generate;
 pub(crate) mod health;

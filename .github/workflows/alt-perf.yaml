@@ -13,6 +13,7 @@ on:
       - ".golangci.yml"
       - ".github/workflows/alt-perf.yaml"
       - ".github/workflows/reusable-test-deno.yaml"
+      - ".github/workflows/reusable-test-go.yaml"
       - ".github/workflows/reusable-go-quality-gates.yaml"
       - "!**/CLAUDE.md"
       - "!**/AGENTS.md"
@@ -29,6 +30,7 @@ on:
       - ".golangci.yml"
       - ".github/workflows/alt-perf.yaml"
       - ".github/workflows/reusable-test-deno.yaml"
+      - ".github/workflows/reusable-test-go.yaml"
       - ".github/workflows/reusable-go-quality-gates.yaml"
       - "!**/CLAUDE.md"
       - "!**/AGENTS.md"
@@ -56,7 +58,13 @@ jobs:
     with:
       working-directory: "alt-perf"
       sparse-checkout: "alt-perf"
-      test-command: "deno test --allow-all tests/"
+      test-command: "deno test --allow-all tests/ scripts/"
+
+  test-mock-rss-server:
+    uses: ./.github/workflows/reusable-test-go.yaml
+    with:
+      working-directory: "alt-perf/k6/mock-rss-server"
+      sparse-checkout: "alt-perf/k6/mock-rss-server"
 
   quality-mock-rss-server:
     permissions:

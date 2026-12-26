@@ -4,24 +4,41 @@
   },
   "interactions": [
     {
-      "description": "a request for genre evaluation by run_id 42",
+      "description": "a request for a genre evaluation by run_id",
       "pending": false,
       "providerStates": [
         {
-          "name": "genre evaluation with run_id 42 exists"
+          "name": "a completed genre evaluation exists"
         }
       ],
       "request": {
         "method": "GET",
-        "path": "/v1/evaluation/genres/42"
+        "path": "/v1/evaluation/genres/5f0c1f52-6f0b-4c43-9a55-0c2f3f1f7a11"
       },
       "response": {
         "body": {
           "content": {
-            "accuracy": 0.85,
-            "macro_f1": 0.82,
-            "run_id": 42,
-            "status": "succeeded"
+            "metrics": [
+              {
+                "f1_score": 0.92,
+                "fn_count": 3,
+                "fp": 5,
+                "genre": "technology",
+                "precision": 0.91,
+                "recall": 0.94,
+                "tp": 50
+              }
+            ],
+            "run": {
+              "macro_f1": 0.82,
+              "macro_precision": 0.85,
+              "macro_recall": 0.8,
+              "micro_f1": 0.855,
+              "micro_precision": 0.88,
+              "micro_recall": 0.83,
+              "total_items": 88,
+              "weighted_f1": 0.84
+            }
           },
           "contentType": "application/json",
           "encoded": false
@@ -50,10 +67,27 @@
       "response": {
         "body": {
           "content": {
-            "accuracy": 0.85,
-            "macro_f1": 0.82,
-            "run_id": 42,
-            "status": "succeeded"
+            "metrics": [
+              {
+                "f1_score": 0.92,
+                "fn_count": 3,
+                "fp": 5,
+                "genre": "technology",
+                "precision": 0.91,
+                "recall": 0.94,
+                "tp": 50
+              }
+            ],
+            "run": {
+              "macro_f1": 0.82,
+              "macro_precision": 0.85,
+              "macro_recall": 0.8,
+              "micro_f1": 0.855,
+              "micro_precision": 0.88,
+              "micro_recall": 0.83,
+              "total_items": 88,
+              "weighted_f1": 0.84
+            }
           },
           "contentType": "application/json",
           "encoded": false
@@ -76,14 +110,23 @@
         }
       ],
       "request": {
+        "body": {
+          "content": {},
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
         "method": "POST",
         "path": "/v1/evaluation/genres"
       },
       "response": {
         "body": {
           "content": {
-            "run_id": 1,
-            "status": "running"
+            "run_id": "5f0c1f52-6f0b-4c43-9a55-0c2f3f1f7a11"
           },
           "contentType": "application/json",
           "encoded": false

@@ -35,6 +35,20 @@ class TestGenreEvaluator:
         assert result.total_samples == EXPECTED_TOTAL_SAMPLES
         assert len(result.per_genre_metrics) == 1
 
+    async def test_metrics_the_run_did_not_store_count_as_zero(
+        self, genre_evaluator: GenreEvaluator, mock_recap_worker: AsyncMock
+    ) -> None:
+        mock_recap_worker.fetch_latest_genre_evaluation.return_value = {
+            **SAMPLE_GENRE_API_RESPONSE,
+            "run": {**SAMPLE_GENRE_API_RESPONSE["run"], "micro_f1": None, "weighted_f1": None},
+        }
+
+        result = await genre_evaluator.fetch_latest_evaluation()
+
+        assert result is not None
+        assert (result.micro_f1, result.weighted_f1) == (0.0, 0.0)
+        assert result.macro_f1 == EXPECTED_MACRO_F1
+
     async def test_fetch_latest_evaluation_returns_none_on_error(
         self, genre_evaluator: GenreEvaluator, mock_recap_worker: AsyncMock
     ) -> None:
@@ -49,7 +63,7 @@ class TestGenreEvaluator:
     ) -> None:
         mock_recap_worker.fetch_latest_genre_evaluation.return_value = {
             **SAMPLE_GENRE_API_RESPONSE,
-            "macro_f1": 0.85,
+            "run": {**SAMPLE_GENRE_API_RESPONSE["run"], "macro_f1": 0.85},
         }
 
         result = await genre_evaluator.fetch_latest_evaluation()
@@ -62,7 +76,7 @@ class TestGenreEvaluator:
     ) -> None:
         mock_recap_worker.fetch_latest_genre_evaluation.return_value = {
             **SAMPLE_GENRE_API_RESPONSE,
-            "macro_f1": 0.65,
+            "run": {**SAMPLE_GENRE_API_RESPONSE["run"], "macro_f1": 0.65},
         }
 
         result = await genre_evaluator.fetch_latest_evaluation()
@@ -75,7 +89,7 @@ class TestGenreEvaluator:
     ) -> None:
         mock_recap_worker.fetch_latest_genre_evaluation.return_value = {
             **SAMPLE_GENRE_API_RESPONSE,
-            "macro_f1": 0.55,
+            "run": {**SAMPLE_GENRE_API_RESPONSE["run"], "macro_f1": 0.55},
         }
 
         result = await genre_evaluator.fetch_latest_evaluation()

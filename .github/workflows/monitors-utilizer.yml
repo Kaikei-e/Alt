@@ -37,11 +37,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  lint:
-    name: Lint
+  test:
+    name: Test and lint
     uses: ./.github/workflows/reusable-test-python.yaml
     with:
       working-directory: monitors/utilizer
       python-version: "3.14"
       sparse-checkout: monitors/utilizer
-      job-type: lint
+      job-type: all
+      test-command: "pytest -v"

@@ -79,3 +79,7 @@ jobs:
         env:
           TARGET: plecto
         run: ./scripts/lint/run.sh "$TARGET"
+
+      - name: Test plecto
+        working-directory: plecto
+        run: cargo test --locked

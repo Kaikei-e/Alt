@@ -7,6 +7,8 @@ on:
     branches: [main, develop]
     paths:
       - "rag-orchestrator/**"
+      - "rag-db/**"
+      - "rag-migration-atlas/**"
       - ".github/workflows/rag-orchestrator.yml"
       - ".github/workflows/reusable-test-go.yaml"
       - ".github/workflows/reusable-go-quality-gates.yaml"
@@ -21,6 +23,8 @@ on:
     branches: [main, develop]
     paths:
       - "rag-orchestrator/**"
+      - "rag-db/**"
+      - "rag-migration-atlas/**"
       - ".github/workflows/rag-orchestrator.yml"
       - ".github/workflows/reusable-test-go.yaml"
       - ".github/workflows/reusable-go-quality-gates.yaml"
@@ -47,6 +51,71 @@ jobs:
       upload-coverage: true
     permissions:
       contents: read
+
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout (sparse)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+          sparse-checkout: |
+            rag-orchestrator
+            rag-db
+            rag-migration-atlas
+          sparse-checkout-cone-mode: true
+
+      - name: Set up Go
+        id: setup-go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: 'rag-orchestrator/go.mod'
+          check-latest: true
+          # Disabled so integration does not collide with quality's non-race cache.
+          cache: false
+
+      - name: Go env
+        id: go-env
+        run: |
+          {
+            echo "gocache=$(go env GOCACHE)"
+            echo "gomodcache=$(go env GOMODCACHE)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Restore Go module cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ steps.go-env.outputs.gomodcache }}
+          key: go-mod-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-rag-orchestrator-${{ hashFiles('rag-orchestrator/go.sum', 'rag-orchestrator/go.mod') }}
+          restore-keys: |
+            go-mod-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-rag-orchestrator-
+
+      - name: Restore Go race build cache
+        id: cache-go-build-race
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ steps.go-env.outputs.gocache }}
+          key: go-build-race-integration-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-rag-orchestrator-${{ github.sha }}
+          restore-keys: |
+            go-build-race-integration-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-rag-orchestrator-
+            go-build-race-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-rag-orchestrator-
+
+      - name: Integration tests (real PostgreSQL + Atlas migrations)
+        working-directory: rag-orchestrator
+        env:
+          CGO_ENABLED: "1"
+        run: scripts/with-rag-db.sh go test -race -count=1 -timeout 3m -tags integration ./internal/adapter/rag_http/
+
+      - name: Save Go race build cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache-go-build-race.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ steps.go-env.outputs.gocache }}
+          key: go-build-race-integration-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-rag-orchestrator-${{ github.sha }}
 
   quality-gates:
     uses: ./.github/workflows/reusable-go-quality-gates.yaml

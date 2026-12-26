@@ -11,9 +11,9 @@ FAILED_CASES=()
 CURRENT_CASE=""
 
 setup_sandbox() {
-  SANDBOX="$(mktemp -d -t alt-deploy-test.XXXXXX)"
+  SANDBOX="$(mktemp -d -t alt-deploy-test.XXXXXX)" || exit 1
   STUB_BIN="$SANDBOX/bin"
-  mkdir -p "$STUB_BIN"
+  mkdir -p "$STUB_BIN" || exit 1
   STUB_LOG="$SANDBOX/log"
   : >"$STUB_LOG"
   # Preserve real PATH tail so built-ins like bash, sed resolve.
@@ -43,7 +43,14 @@ make_stub() {
     [[ -n "$out" ]] && echo "printf '%s\n' \"$out\""
     echo "exit $code"
   } >"$path"
-  chmod +x "$path"
+  install_stub "$path" "exit $code"
+}
+
+# Without its stub a script under test reaches the real docker or git, so stop here.
+install_stub() {
+  chmod +x "$1" && [[ "$(tail -n 1 "$1")" == "$(tail -n 1 <<<"$2")" ]] && return 0
+  echo "FATAL: could not write the stub $1" >&2
+  exit 1
 }
 
 # make_conditional_stub NAME dispatch_body
@@ -57,7 +64,7 @@ make_conditional_stub() {
     echo "echo \"[stub] $name \$*\" >> \"$STUB_LOG\""
     echo "$body"
   } >"$path"
-  chmod +x "$path"
+  install_stub "$path" "$body"
 }
 
 stub_called_with() {
