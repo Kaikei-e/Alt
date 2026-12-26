@@ -61,6 +61,7 @@ class MockDockerConfig:
         "alt-db kratos-db knowledge-sovereign-db pre-processor-db "
         "recap-db rag-db pact-db acolyte-db"
     )
+    unreadable_dbs: str = ""
     volume_id: str = "volsnap1"
     restore_rc: int = 0
     cp_rc: int = 0
@@ -81,8 +82,12 @@ if [[ "$args" =~ exec\ alt-backup\ restic ]]; then
                 else
                     echo '[]'
                 fi
-            else
-                echo '[{"short_id":"pgsnap1","time":"2026-10-03T12:00:00Z"}]'
+            elif [[ "$args" =~ --tag\ pg-([a-z-]+) ]]; then
+                if [[ " @DUMP_DBS@ @UNREADABLE_DBS@ " == *" ${BASH_REMATCH[1]} "* ]]; then
+                    echo '[{"short_id":"pgsnap1","time":"2026-10-03T12:00:00Z"}]'
+                else
+                    echo '[]'
+                fi
             fi
         fi
         exit 0
@@ -171,6 +176,7 @@ def run_restore_verify(
         "@LOG@": str(mock_log),
         "@VOLUME_ID@": cfg.volume_id,
         "@DUMP_DBS@": cfg.dump_dbs,
+        "@UNREADABLE_DBS@": cfg.unreadable_dbs,
         "@CONTAINER_ROOT@": str(container_root),
         "@RESTORE_RC@": str(cfg.restore_rc),
         "@CP_RC@": str(cfg.cp_rc),
@@ -243,6 +249,9 @@ class TestBackupComposeConfig(unittest.TestCase):
         """docker-socket-proxy service must be removed."""
         assert "docker-socket-proxy" not in self.content, self.content
         assert "backup-docker-proxy" not in self.content, self.content
+
+    def test_retention_counts_one_host_across_container_recreation(self) -> None:
+        assert "hostname: alt-backup" in self.content
 
     def test_no_docker_host_env(self) -> None:
         """DOCKER_HOST env var must not be present."""
@@ -374,6 +383,19 @@ class TestRestoreVerifyScript(unittest.TestCase):
             assert res.returncode == 0, f"{res.stdout}\n{res.stderr}"
             assert "PostgreSQL restore verification passed for alt-db" in res.stdout, res.stdout
             assert "pg_restore stdin: pgdump:rag-db" not in log, log
+
+    def test_optional_database_with_an_unreadable_dump_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            res, _log = run_restore_verify(
+                self.script_path,
+                tmpdir,
+                [],
+                config=MockDockerConfig(
+                    dump_dbs="alt-db kratos-db knowledge-sovereign-db pre-processor-db",
+                    unreadable_dbs="rag-db",
+                ),
+            )
+            assert res.returncode != 0, res.stdout + res.stderr
 
     def test_required_database_without_dump_snapshot_fails(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -1850,6 +1872,39 @@ class TestBackupRunbookCoverage(unittest.TestCase):
             if line.strip().startswith("for vol in "):
                 assert "db" not in line, line
 
+    def test_runbook_volume_restore_reports_a_failure_and_keeps_the_volume(self) -> None:
+        content = (REPO_ROOT / "docs/runbooks/backup-restore.md").read_text()
+        function = "restore_volume() {" + content.partition("restore_volume() {")[2].partition(
+            "\n}\n"
+        )[0]
+        for failing in ("restic", "cp", ""):
+            with tempfile.TemporaryDirectory() as tmpdir:
+                volume = Path(tmpdir) / "volume"
+                volume.mkdir()
+                (volume / "stale").touch()
+                script = Path(tmpdir) / "restore.sh"
+                script.write_text(
+                    f"""docker() {{
+                        case "$1 $3" in
+                            "exec restic") [[ "{failing}" != restic ]] ;;
+                            "cp "*) [[ "{failing}" != cp ]] && tar -c -C /etc hostname ;;
+                            "run "*) sh -c "$(sed 's#/data#{volume}#g' <<< "${{@: -1}}")" ;;
+                        esac
+                    }}
+                    {function}
+                    }}
+                    restore_volume grafana_data
+                    """
+                )
+                res = run_script(script, [], dict(os.environ), timeout=20)
+                kept = sorted(p.name for p in volume.iterdir())
+            if failing:
+                assert res.returncode != 0, failing
+                assert kept == ["stale"], (failing, kept)
+            else:
+                assert res.returncode == 0, res.stderr
+                assert kept == ["hostname"], kept
+
     def test_runbook_never_takes_an_untagged_latest_snapshot(self) -> None:
         """The newest snapshot is an hourly dump, whatever the reader wants to restore."""
         content = (REPO_ROOT / "docs/runbooks/backup-restore.md").read_text()
@@ -1860,7 +1915,7 @@ class TestBackupRunbookCoverage(unittest.TestCase):
 
 FAKE_RESTIC = r'''#!/usr/bin/env python3
 """restic with just enough state: snapshots per repository, and the lock rules of restic 0.17."""
-import json, os, pathlib, subprocess, sys
+import json, os, pathlib, subprocess, sys, time
 
 state = pathlib.Path(os.environ["FAKE_RESTIC_STATE"])
 args = sys.argv[1:]
@@ -1914,6 +1969,10 @@ if (state / "broken").exists():
     sys.exit("Fatal: wrong password or no key found")
 if stale.exists() and "--no-lock" not in args and command != "init":
     sys.exit("Fatal: unable to create lock in backend: repository is already locked exclusively")
+if (state / f"{command}-fails").exists():
+    sys.exit(f"Fatal: {command} failed")
+if (state / "remote-hangs").exists() and repo.startswith("sftp:"):
+    time.sleep(60)
 exclusive = command in {"check", "forget", "tag"}
 if (state / "other-reader").exists() and exclusive and not values("--retry-lock"):
     sys.exit("Fatal: unable to create lock in backend: repository is already locked")
@@ -1957,6 +2016,7 @@ exec /usr/bin/date "$@"
 """
 
 REQUIRED_DATABASES = ("alt-db", "kratos-db", "knowledge-sovereign-db", "pre-processor-db")
+RESTORE_VERIFY_RESULT = "backup_restore_verify.result"
 SNAPSHOT_EPOCH = 1798239600  # 2026-12-26T08:00:00+09:00
 
 
@@ -2108,6 +2168,38 @@ class TestBackupRunsNextToOtherJobs(SandboxTestCase):
         self.box.backup("--pg-only")
 
 
+class TestHourlyRunIsCheap(SandboxTestCase):
+    def test_hourly_run_copies_postgres_only(self) -> None:
+        reachable = {"MEILI_HOST": "127.0.0.1", "CLICKHOUSE_HOST": "127.0.0.1"}
+        self.box.backup("--pg-only", **reachable)
+        assert "http://127.0.0.1" not in self.box.commands(), self.box.commands()
+        self.box.run("backup-all.sh", **reachable)
+        assert "http://127.0.0.1" in self.box.commands(), self.box.commands()
+
+    def test_compression_is_left_to_restic(self) -> None:
+        """restic finds no known chunks behind the first changed row of a compressed table."""
+        self.box.backup("--pg-only")
+        dumps = [line for line in self.box.commands().splitlines() if " pg_dump " in line]
+        assert len(dumps) == EXPECTED_REQUIRED_PG_DUMPS, dumps
+        assert all(" --compress=0 " in line for line in dumps), dumps
+
+
+class TestFailedStepStopsTheStepsThatNeedIt(SandboxTestCase):
+    def test_repository_that_cannot_be_created_fails_the_run(self) -> None:
+        (self.box.state / "cat-fails").touch()
+        (self.box.state / "init-fails").touch()
+        res = self.box.run("backup-all.sh", "--init")
+        assert res.returncode != 0, res.stdout
+        assert "pg_dump" not in self.box.commands(), self.box.commands()
+
+    def test_failed_copy_does_not_prune_the_offsite_repository(self) -> None:
+        self.box.backup("--pg-only")
+        (self.box.state / "copy-fails").touch()
+        res = self.box.run("sync-offsite.sh", "--prune-remote", REMOTE_REPO=self.box.remote_repo)
+        assert res.returncode != 0, res.stdout
+        assert "--prune" not in self.box.commands(), self.box.commands()
+
+
 class TestVolumeCopyOfLiveDirectories(SandboxTestCase):
     GONE = "error: lstat /data/clickhouse_data/part_1: no such file or directory"
 
@@ -2143,7 +2235,7 @@ class TestHttpRequestsHaveATimeLimit(SandboxTestCase):
                     "CLICKHOUSE_BACKUP_TIMEOUT": "1",
                 },
             ):
-                res = self.box.run("backup-all.sh", "--pg-only", **env)
+                res = self.box.run("backup-all.sh", **env)
                 assert res.returncode != 0, res.stdout
 
 
@@ -2292,11 +2384,25 @@ class TestBackupMetricsShowTheRealState(SandboxTestCase):
         assert metrics["backup_offsite_reachable"] == 1
         assert metrics["backup_offsite_last_success_timestamp"] == SNAPSHOT_EPOCH
 
+    def test_offsite_host_that_never_answers_does_not_block_the_exporter(self) -> None:
+        self.box.backup("--pg-only")
+        (self.box.state / "remote-hangs").touch()
+        metrics = self.box.metrics(REMOTE_REPO=self.box.remote_repo, REMOTE_TIMEOUT="1")
+        assert metrics["backup_offsite_reachable"] == 0
+
+    def test_failed_export_leaves_no_partial_file(self) -> None:
+        self.box.backup("--pg-only")
+        self.box.tool("df", "#!/bin/bash\nexit 1\n")
+        assert self.box.run("backup-metrics.sh").returncode != 0
+        assert [p.name for p in self.box.metrics_file.parent.iterdir()] == [
+            self.box.metrics_file.name
+        ]
+
     def test_restore_verification_that_never_ran_is_visible(self) -> None:
         self.box.backup("--pg-only")
         key = "backup_restore_verify_last_timestamp"
         assert self.box.metrics()[key] == 0
-        recorded = self.box.metrics_file.parent / "backup_restore_verify.prom"
+        recorded = self.box.metrics_file.parent / RESTORE_VERIFY_RESULT
         recorded.write_text(f"{key} {SNAPSHOT_EPOCH}\nbackup_restore_verify_success 1\n")
         assert self.box.metrics()[key] == SNAPSHOT_EPOCH
 
@@ -2310,6 +2416,13 @@ class TestRestoreVerifyOnTheHost(unittest.TestCase):
                 self.SCRIPT, tmpdir, [], MockDockerConfig(dump_dbs="alt-db", tcp_ready_after=1)
             )
             assert "verification passed for alt-db" in res.stdout, res.stdout
+
+    def test_result_reaches_the_collector_only_through_the_exporter(self) -> None:
+        """The collector rejects a metric that two *.prom files declare."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            run_restore_verify(self.SCRIPT, tmpdir, [])
+            written = list((Path(tmpdir) / "backups/metrics").iterdir())
+            assert [p.name for p in written] == [RESTORE_VERIFY_RESULT], written
 
     def test_restored_data_goes_to_tmpdir(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
