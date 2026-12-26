@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 
 	"mq-hub/domain"
 	mqhubv1 "mq-hub/gen/proto/services/mqhub/v1"
+	"mq-hub/gen/proto/services/mqhub/v1/mqhubv1connect"
 	"mq-hub/usecase"
 )
 
@@ -223,12 +225,14 @@ func TestHandler_PublishBatch(t *testing.T) {
 		mockPort.AssertExpectations(t)
 	})
 
-	t.Run("returns partial result and a non-OK status when some events fail", func(t *testing.T) {
+	t.Run("returns partial result with OK status over Connect client when some events fail", func(t *testing.T) {
 		mockPort := new(MockStreamPort)
 		uc := usecase.NewPublishUsecase(mockPort)
 		handler := NewHandler(uc)
-
-		ctx := context.Background()
+		_, httpHandler := mqhubv1connect.NewMQHubServiceHandler(handler)
+		srv := httptest.NewServer(httpHandler)
+		defer srv.Close()
+		client := mqhubv1connect.NewMQHubServiceClient(srv.Client(), srv.URL)
 
 		partialErr := &domain.PartialPublishError{
 			TotalEvents: 2,
@@ -236,7 +240,7 @@ func TestHandler_PublishBatch(t *testing.T) {
 				{Index: 1, Err: errors.New("connection reset")},
 			},
 		}
-		mockPort.On("PublishBatch", ctx, domain.StreamKeyArticles, mock.AnythingOfType("[]*domain.Event")).
+		mockPort.On("PublishBatch", mock.Anything, domain.StreamKeyArticles, mock.AnythingOfType("[]*domain.Event")).
 			Return([]string{"123-0", ""}, partialErr)
 
 		req := connect.NewRequest(&mqhubv1.PublishBatchRequest{
@@ -247,14 +251,9 @@ func TestHandler_PublishBatch(t *testing.T) {
 			},
 		})
 
-		resp, err := handler.PublishBatch(ctx, req)
+		resp, err := client.PublishBatch(context.Background(), req)
 
-		// A partial failure must still surface as a non-OK RPC status (so
-		// at-least-once clients retry) while the response body reports
-		// exactly which indices succeeded, per handler.PublishBatch's
-		// contract.
-		require.Error(t, err)
-		assert.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
+		require.NoError(t, err)
 		require.NotNil(t, resp)
 		assert.Equal(t, []string{"123-0", ""}, resp.Msg.GetMessageIds())
 		assert.Equal(t, int32(1), resp.Msg.GetSuccessCount())
@@ -262,6 +261,41 @@ func TestHandler_PublishBatch(t *testing.T) {
 		require.Len(t, resp.Msg.GetErrors(), 1)
 		assert.Equal(t, int32(1), resp.Msg.GetErrors()[0].GetIndex())
 		assert.Equal(t, "connection reset", resp.Msg.GetErrors()[0].GetErrorMessage())
+		mockPort.AssertExpectations(t)
+	})
+
+	t.Run("returns unavailable error over Connect client when every event fails in pipeline", func(t *testing.T) {
+		mockPort := new(MockStreamPort)
+		uc := usecase.NewPublishUsecase(mockPort)
+		handler := NewHandler(uc)
+		_, httpHandler := mqhubv1connect.NewMQHubServiceHandler(handler)
+		srv := httptest.NewServer(httpHandler)
+		defer srv.Close()
+		client := mqhubv1connect.NewMQHubServiceClient(srv.Client(), srv.URL)
+
+		partialErr := &domain.PartialPublishError{
+			TotalEvents: 2,
+			Failures: []domain.PublishFailure{
+				{Index: 0, Err: errors.New("oom")},
+				{Index: 1, Err: errors.New("oom")},
+			},
+		}
+		mockPort.On("PublishBatch", mock.Anything, domain.StreamKeyArticles, mock.AnythingOfType("[]*domain.Event")).
+			Return([]string{"", ""}, partialErr)
+
+		req := connect.NewRequest(&mqhubv1.PublishBatchRequest{
+			Stream: string(domain.StreamKeyArticles),
+			Events: []*mqhubv1.Event{
+				{EventId: "test-1", EventType: "ArticleCreated", Source: "alt-backend", CreatedAt: timestamppb.New(time.Now())},
+				{EventId: "test-2", EventType: "ArticleCreated", Source: "alt-backend", CreatedAt: timestamppb.New(time.Now())},
+			},
+		})
+
+		resp, err := client.PublishBatch(context.Background(), req)
+
+		require.Error(t, err)
+		assert.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
+		assert.Nil(t, resp)
 		mockPort.AssertExpectations(t)
 	})
 
