@@ -65,7 +65,7 @@ type fakeMinter struct {
 }
 
 func (m *fakeMinter) GenerateProxyURL(imageURL string) string { return "/proxy/" + imageURL }
-func (m *fakeMinter) WarmCache(ctx context.Context, imageURL string) {
+func (m *fakeMinter) WarmCache(ctx context.Context, imageURL string) (domain.ImageWarmOutcome, error) {
 	if m.block != nil {
 		select {
 		case <-m.block:
@@ -75,6 +75,7 @@ func (m *fakeMinter) WarmCache(ctx context.Context, imageURL string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.warmed = append(m.warmed, imageURL)
+	return domain.ImageWarmed, nil
 }
 
 func (m *fakeMinter) warmedURLs() []string {

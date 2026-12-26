@@ -81,6 +81,20 @@ func NewImageFetchGateway(httpClient *http.Client) *ImageFetchGateway {
 	return gateway
 }
 
+func withCause(cause error, err *errors.AppContextError) error {
+	err.Cause = cause
+	return err
+}
+
+// urlRejectionCause tells a URL we always reject from a name that did not resolve this time.
+func urlRejectionCause(err error) error {
+	var rejection *security.ValidationError
+	if stderrors.As(err, &rejection) && rejection.Type == "DNS_RESOLUTION_ERROR" {
+		return err
+	}
+	return domain.ErrImageUnusable
+}
+
 // FetchImage fetches an image from external URL through HTTP client
 func (g *ImageFetchGateway) FetchImage(ctx context.Context, imageURL *url.URL, options *domain.ImageFetchOptions) (*domain.ImageFetchResult, error) {
 	return g.fetchImageWithTestingOverride(ctx, imageURL, options, false)
@@ -113,7 +127,7 @@ func (g *ImageFetchGateway) fetchImageWithTestingOverride(ctx context.Context, i
 	// - Validates ports (only 80, 443, 8080, 8443 allowed)
 	// - Prevents path traversal and Unicode/Punycode bypass attacks
 	if err := g.ssrfValidator.ValidateURL(ctx, imageURL); err != nil {
-		return nil, errors.NewValidationContextError(
+		return nil, withCause(urlRejectionCause(err), errors.NewValidationContextError(
 			fmt.Sprintf("URL validation failed: %v", err),
 			"gateway",
 			"ImageFetchGateway",
@@ -121,7 +135,7 @@ func (g *ImageFetchGateway) fetchImageWithTestingOverride(ctx context.Context, i
 			map[string]interface{}{
 				"url": imageURL.String(),
 			},
-		)
+		))
 	}
 
 	// Convert to proxy URL if proxy strategy is enabled using shared proxy package
@@ -190,7 +204,7 @@ func (g *ImageFetchGateway) fetchImageWithTestingOverride(ctx context.Context, i
 	} else {
 		canonical, err := g.ssrfValidator.CanonicalRequestURL(ctx, parsedReqURL)
 		if err != nil {
-			return nil, errors.NewValidationContextError(
+			return nil, withCause(urlRejectionCause(err), errors.NewValidationContextError(
 				fmt.Sprintf("request URL validation failed: %v", err),
 				"gateway",
 				"ImageFetchGateway",
@@ -198,7 +212,7 @@ func (g *ImageFetchGateway) fetchImageWithTestingOverride(ctx context.Context, i
 				map[string]interface{}{
 					"url": parsedReqURL.String(),
 				},
-			)
+			))
 		}
 		safeReqURL = canonical
 	}
@@ -275,7 +289,7 @@ func (g *ImageFetchGateway) fetchImageWithTestingOverride(ctx context.Context, i
 			"gateway",
 			"ImageFetchGateway",
 			"http_response",
-			fmt.Errorf("status code: %d", resp.StatusCode),
+			statusCause(resp.StatusCode),
 			map[string]interface{}{
 				"url":         imageURL.String(),
 				"status_code": resp.StatusCode,
@@ -288,7 +302,7 @@ func (g *ImageFetchGateway) fetchImageWithTestingOverride(ctx context.Context, i
 	// (br/zstd/etc.). Must run before reading the body so we do not consume
 	// bytes we cannot interpret.
 	if err := validateResponseEncoding(resp); err != nil {
-		return nil, errors.NewValidationContextError(
+		return nil, withCause(domain.ErrImageUnusable, errors.NewValidationContextError(
 			"response encoding not supported",
 			"gateway",
 			"ImageFetchGateway",
@@ -297,7 +311,7 @@ func (g *ImageFetchGateway) fetchImageWithTestingOverride(ctx context.Context, i
 				"url":              imageURL.String(),
 				"content_encoding": resp.Header.Get("Content-Encoding"),
 			},
-		)
+		))
 	}
 
 	// Validate content type and content length headers
@@ -306,7 +320,7 @@ func (g *ImageFetchGateway) fetchImageWithTestingOverride(ctx context.Context, i
 	contentLength, err := validateImageHeaders(contentType, contentLengthHeader, options.MaxSize)
 	if err != nil {
 		if stderrors.Is(err, errInvalidContentType) {
-			return nil, errors.NewValidationContextError(
+			return nil, withCause(domain.ErrImageUnusable, errors.NewValidationContextError(
 				"response is not an image",
 				"gateway",
 				"ImageFetchGateway",
@@ -315,9 +329,9 @@ func (g *ImageFetchGateway) fetchImageWithTestingOverride(ctx context.Context, i
 					"url":          imageURL.String(),
 					"content_type": contentType,
 				},
-			)
+			))
 		}
-		return nil, errors.NewValidationContextError(
+		return nil, withCause(domain.ErrImageUnusable, errors.NewValidationContextError(
 			"image too large",
 			"gateway",
 			"ImageFetchGateway",
@@ -327,7 +341,7 @@ func (g *ImageFetchGateway) fetchImageWithTestingOverride(ctx context.Context, i
 				"content_length": contentLength,
 				"max_size":       options.MaxSize,
 			},
-		)
+		))
 	}
 
 	// Read the response body with size limit
@@ -348,7 +362,7 @@ func (g *ImageFetchGateway) fetchImageWithTestingOverride(ctx context.Context, i
 
 	// Check actual size
 	if len(imageData) > options.MaxSize {
-		return nil, errors.NewValidationContextError(
+		return nil, withCause(domain.ErrImageUnusable, errors.NewValidationContextError(
 			"image too large",
 			"gateway",
 			"ImageFetchGateway",
@@ -358,7 +372,7 @@ func (g *ImageFetchGateway) fetchImageWithTestingOverride(ctx context.Context, i
 				"actual_size": len(imageData),
 				"max_size":    options.MaxSize,
 			},
-		)
+		))
 	}
 
 	// Create and return the result

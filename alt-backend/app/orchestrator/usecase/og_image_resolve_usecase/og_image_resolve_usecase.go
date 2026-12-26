@@ -48,7 +48,7 @@ type OgImageFetcher interface {
 // pull the bytes into the proxy cache ahead of that request.
 type ProxyURLMinter interface {
 	GenerateProxyURL(imageURL string) string
-	WarmCache(ctx context.Context, imageURL string)
+	WarmCache(ctx context.Context, imageURL string) (domain.ImageWarmOutcome, error)
 }
 
 type Usecase struct {
@@ -206,7 +206,7 @@ func (u *Usecase) Execute(ctx context.Context, feedIDs []string) (map[string]str
 					defer func() { <-u.warmSem }()
 					warmCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), warmCacheTimeout)
 					defer cancel()
-					u.minter.WarmCache(warmCtx, imageURL)
+					_, _ = u.minter.WarmCache(warmCtx, imageURL)
 				}()
 			default:
 			}

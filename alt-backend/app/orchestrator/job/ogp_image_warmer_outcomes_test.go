@@ -12,11 +12,14 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"alt/domain"
 	"alt/orchestrator/gateway/image_proxy_gateway"
 	"alt/orchestrator/usecase/image_proxy_usecase"
 	"alt/utils/image_proxy"
+	"alt/utils/rate_limiter"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -28,8 +31,7 @@ const (
 	undecodableBody = "<!doctype html><title>not an image</title>"
 )
 
-// warmerWorld is everything the warmer talks to, held in memory: the origins,
-// the cache table, and the unwarmed list that follows from the two.
+// warmerWorld is what the warmer talks to: the origins, the cache, and the unwarmed list that follows from both.
 type warmerWorld struct {
 	listed   []string
 	origin   map[string]any // []byte body, or error
@@ -99,9 +101,13 @@ func (w *warmerWorld) totalRequests() int {
 
 // warmerJob builds the job as the harvester runs it, over the world above.
 func warmerJob(w *warmerWorld) func(context.Context) error {
+	return warmerJobWithHolds(w, rate_limiter.NewLocalHoldStore())
+}
+
+func warmerJobWithHolds(w *warmerWorld, store rate_limiter.HoldStore) func(context.Context) error {
 	uc := image_proxy_usecase.NewImageProxyUsecase(
 		w, image_proxy_gateway.NewProcessingGateway(), w, image_proxy.NewSigner("test-secret"), w, nil, 600, 80, 0)
-	return OgpImageWarmerJob(w, uc)
+	return OgpImageWarmerJob(w, uc, rate_limiter.NewHolds(store, "test", "test"))
 }
 
 // completionLog runs fn and returns the fields of its completion line.
@@ -213,4 +219,78 @@ func TestOgpImageWarmerJob_AsksOriginsAtMostTheBatchLimitPerRun(t *testing.T) {
 
 	require.NoError(t, run(t.Context()))
 	assert.Equal(t, ogpWarmerBatchLimit+5, w.totalRequests(), "the next run picks up the rest")
+}
+
+func TestOgpImageWarmerJob_AsksAgainOnceTheAnswerCanHaveChanged(t *testing.T) {
+	for name, tt := range map[string]struct {
+		answer any
+		after  time.Duration
+	}{
+		"an answer that cannot be used": {[]byte(undecodableBody), 24 * time.Hour},
+		"no answer":                     {errors.New("connection refused"), 6 * time.Hour},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				w := newWarmerWorld()
+				u := warmerImageURL(allowedHost, 1)
+				w.serve(tt.answer, u)
+				run := warmerJob(w)
+				require.NoError(t, run(t.Context()))
+
+				time.Sleep(tt.after - time.Minute)
+				require.NoError(t, run(t.Context()))
+				assert.Equal(t, 1, w.requests[u], "too early")
+
+				w.origin[u] = pngBody(t)
+				time.Sleep(time.Minute)
+				require.NoError(t, run(t.Context()))
+				assert.Equal(t, 2, w.requests[u])
+				assert.True(t, w.cache[image_proxy.URLHash(u)], "the image is there now")
+			})
+		})
+	}
+}
+
+func TestOgpImageWarmerJob_AFaultOnOurSideDoesNotBarTheImage(t *testing.T) {
+	w := newWarmerWorld()
+	u := warmerImageURL(allowedHost, 1)
+	w.serve(pngBody(t), u)
+	w.saveErr = errors.New("alt-data-hub is restarting")
+	run := warmerJob(w)
+	require.NoError(t, run(t.Context()))
+
+	w.saveErr = nil
+	require.NoError(t, run(t.Context()))
+
+	assert.True(t, w.cache[image_proxy.URLHash(u)])
+}
+
+func TestOgpImageWarmerJob_NamesTheHostsItMayNotFetch(t *testing.T) {
+	w := newWarmerWorld()
+	w.serve(pngBody(t), warmerImageURL(unknownHost, 1), warmerImageURL(unknownHost, 2))
+
+	got := completionLog(t, warmerJob(w))
+
+	assert.EqualValues(t, 2, got["blocked_domain"])
+	assert.Equal(t, map[string]any{unknownHost: float64(2)}, got["blocked_hosts"])
+	assert.Zero(t, w.totalRequests())
+}
+
+type brokenHoldStore struct{}
+
+func (brokenHoldStore) SetHold(context.Context, string, string, time.Duration) error {
+	return errors.New("redis is down")
+}
+
+func (brokenHoldStore) HoldRemaining(context.Context, string) (time.Duration, error) {
+	return 0, errors.New("redis is down")
+}
+
+func TestOgpImageWarmerJob_StillWarmsWhenHoldsAreUnavailable(t *testing.T) {
+	w := newWarmerWorld()
+	w.serve(pngBody(t), warmerImageURL(allowedHost, 1))
+
+	got := completionLog(t, warmerJobWithHolds(w, brokenHoldStore{}))
+
+	assert.EqualValues(t, 1, got["warmed"])
 }

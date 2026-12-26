@@ -34,6 +34,7 @@ import (
 // coordinator per process; one limiter per rate-limit class.
 type HostRateLimiterCoordinator struct {
 	store rate_limiter.SlotStore
+	holds rate_limiter.HoldStore
 	owner string
 	// closer is non-nil in distributed mode, for a caller that wants to release
 	// the pool on shutdown.
@@ -59,7 +60,7 @@ func NewHostRateLimiterCoordinator(binary, redisURL, redisPassword string) *Host
 			"binary", binary,
 			"reason", "HOST_RATE_LIMITER_REDIS_URL is unset",
 			"impact", "the per-host interval holds inside this process only; another alt-backend binary fetching the same host can double the effective rate (CLAUDE.md rule 2)")
-		return &HostRateLimiterCoordinator{owner: owner}
+		return &HostRateLimiterCoordinator{holds: rate_limiter.NewLocalHoldStore(), owner: owner}
 	}
 
 	store, err := redis_slot_store.NewFromURL(redisURL, redisPassword)
@@ -88,7 +89,7 @@ func NewHostRateLimiterCoordinator(binary, redisURL, redisPassword string) *Host
 			"impact", "starting in distributed mode but degrading to the local interval until the arbiter answers")
 	}
 
-	return &HostRateLimiterCoordinator{store: store, owner: owner, closer: store}
+	return &HostRateLimiterCoordinator{store: store, holds: store, owner: owner, closer: store}
 }
 
 const hostRateLimiterPingTimeout = 2 * time.Second
@@ -113,6 +114,11 @@ func (c *HostRateLimiterCoordinator) Limiter(namespace string, interval time.Dur
 		Namespace: namespace,
 		Owner:     c.owner,
 	})
+}
+
+// Holds builds one namespace's holds in the limiters' store; only distributed mode keeps them across a restart.
+func (c *HostRateLimiterCoordinator) Holds(namespace string) *rate_limiter.Holds {
+	return rate_limiter.NewHolds(c.holds, namespace, c.owner)
 }
 
 // Close releases the arbiter connection pool. A no-op in local mode.

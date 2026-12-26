@@ -1,6 +1,9 @@
 package job
 
 import (
+	"alt/domain"
+	"alt/orchestrator/usecase/image_proxy_usecase"
+	"alt/utils/rate_limiter"
 	"bytes"
 	"context"
 	"errors"
@@ -26,10 +29,11 @@ type mockImageWarmer struct {
 	warmed []string
 }
 
-func (m *mockImageWarmer) WarmCache(ctx context.Context, imageURL string) {
+func (m *mockImageWarmer) WarmCache(ctx context.Context, imageURL string) (domain.ImageWarmOutcome, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.warmed = append(m.warmed, imageURL)
+	return domain.ImageWarmed, nil
 }
 
 func (m *mockImageWarmer) GenerateProxyURL(imageURL string) string {
@@ -39,11 +43,15 @@ func (m *mockImageWarmer) GenerateProxyURL(imageURL string) string {
 	return "/v1/images/proxy/sig/" + imageURL
 }
 
+func noHolds() *rate_limiter.Holds {
+	return rate_limiter.NewHolds(rate_limiter.NewLocalHoldStore(), "test", "test")
+}
+
 func TestOgpImageWarmerJob_NoURLs(t *testing.T) {
 	fetcher := &mockUnwarmedFetcher{urls: nil}
 	warmer := &mockImageWarmer{}
 
-	fn := ogpImageWarmerJobFn(fetcher, warmer)
+	fn := ogpImageWarmerJobFn(fetcher, warmer, noHolds())
 	if err := fn(context.Background()); err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
@@ -61,7 +69,7 @@ func TestOgpImageWarmerJob_WarmsAllURLs(t *testing.T) {
 	fetcher := &mockUnwarmedFetcher{urls: urls}
 	warmer := &mockImageWarmer{}
 
-	fn := ogpImageWarmerJobFn(fetcher, warmer)
+	fn := ogpImageWarmerJobFn(fetcher, warmer, noHolds())
 	if err := fn(context.Background()); err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
@@ -79,7 +87,7 @@ func TestOgpImageWarmerJob_FetchError(t *testing.T) {
 	fetcher := &mockUnwarmedFetcher{err: errors.New("db error")}
 	warmer := &mockImageWarmer{}
 
-	fn := ogpImageWarmerJobFn(fetcher, warmer)
+	fn := ogpImageWarmerJobFn(fetcher, warmer, noHolds())
 	err := fn(context.Background())
 	if err == nil {
 		t.Fatal("expected error, got nil")
@@ -100,7 +108,7 @@ func TestOgpImageWarmerJob_ContextCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel() // Cancel immediately
 
-	fn := ogpImageWarmerJobFn(fetcher, warmer)
+	fn := ogpImageWarmerJobFn(fetcher, warmer, noHolds())
 	err := fn(ctx)
 	// Should return early without error when context is cancelled
 	if err != nil {
@@ -121,7 +129,7 @@ func TestOgpImageWarmerJob_SkipsEmptyURLs(t *testing.T) {
 	fetcher := &mockUnwarmedFetcher{urls: urls}
 	warmer := &mockImageWarmer{}
 
-	fn := ogpImageWarmerJobFn(fetcher, warmer)
+	fn := ogpImageWarmerJobFn(fetcher, warmer, noHolds())
 	if err := fn(context.Background()); err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
@@ -148,7 +156,7 @@ func TestOgpImageWarmerJob_NilImageProxy_LogsWarnWithDisabledReason(t *testing.T
 	// paths: an unwired fetcher is a composition-root bug and panics
 	// (see TestOgpImageWarmerJob_NilFetcherPanics), while a disabled image
 	// proxy is a supported configuration and logs.
-	fn := OgpImageWarmerJob(&mockUnwarmedFetcher{}, nil)
+	fn := OgpImageWarmerJob(&mockUnwarmedFetcher{}, nil, noHolds())
 	if err := fn(context.Background()); err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
@@ -173,5 +181,15 @@ func TestOgpImageWarmerJob_NilFetcherPanics(t *testing.T) {
 			t.Fatal("expected a panic for a nil unwarmed-image fetcher")
 		}
 	}()
-	OgpImageWarmerJob(nil, nil)
+	OgpImageWarmerJob(nil, nil, noHolds())
+}
+
+// Without holds the job would still log success while asking every broken origin hourly.
+func TestOgpImageWarmerJob_NilHoldsPanics(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("expected a panic for nil holds")
+		}
+	}()
+	OgpImageWarmerJob(&mockUnwarmedFetcher{}, &image_proxy_usecase.ImageProxyUsecase{}, nil)
 }

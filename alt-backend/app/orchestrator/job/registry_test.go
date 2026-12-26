@@ -12,6 +12,7 @@ func harvesterComponents(imageProxy *image_proxy_usecase.ImageProxyUsecase) *di.
 	return &di.HarvesterComponents{
 		Config:            &config.Config{},
 		ImageProxyUsecase: imageProxy,
+		ImageWarmHolds:    noHolds(),
 	}
 }
 

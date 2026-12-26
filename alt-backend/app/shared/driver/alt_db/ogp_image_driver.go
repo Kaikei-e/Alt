@@ -12,16 +12,22 @@ import (
 // the url_hash column used by the image proxy cache.
 func (r *ImageRepository) FetchUnwarmedOgImageURLs(ctx context.Context, limit int) ([]string, error) {
 	const query = `
-		SELECT DISTINCT f.og_image_url
-		FROM feeds f
-		WHERE f.og_image_url IS NOT NULL
-		  AND f.og_image_url != ''
-		  AND f.updated_at >= NOW() - INTERVAL '2 hours'
-		  AND NOT EXISTS (
-		      SELECT 1 FROM image_proxy_cache ipc
-		      WHERE ipc.url_hash = encode(sha256(f.og_image_url::bytea), 'hex')
-		        AND ipc.expires_at > NOW()
-		  )
+		-- MATERIALIZED: planned with the feeds scan, the lookup reads all of image_proxy_cache per feed.
+		WITH live AS MATERIALIZED (
+		    SELECT DISTINCT f.og_image_url,
+		           encode(sha256(f.og_image_url::bytea), 'hex') AS url_hash
+		    FROM feeds f
+		    WHERE f.og_image_url IS NOT NULL
+		      AND f.og_image_url != ''
+		      AND f.updated_at >= NOW() - INTERVAL '2 hours'
+		)
+		SELECT live.og_image_url
+		FROM live
+		WHERE NOT EXISTS (
+		    SELECT 1 FROM image_proxy_cache ipc
+		    WHERE ipc.url_hash = live.url_hash
+		      AND ipc.expires_at > NOW()
+		)
 		LIMIT $1
 	`
 

@@ -7,6 +7,7 @@ import (
 	"alt/utils/image_proxy"
 	"alt/utils/logger"
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"strings"
@@ -18,6 +19,18 @@ import (
 )
 
 const singleflightTimeout = 30 * time.Second
+
+var (
+	errDomainNotAllowed = errors.New("domain not allowed")
+	errFetchImage       = errors.New("fetch image")
+	errProcessImage     = errors.New("process image")
+)
+
+// proxiedImage is what one flight produced; image is good to serve even when saveErr kept it out of the cache.
+type proxiedImage struct {
+	image   *domain.ImageProxyResult
+	saveErr error
+}
 
 // ImageProxyUsecase orchestrates image proxy operations.
 type ImageProxyUsecase struct {
@@ -68,6 +81,14 @@ func NewImageProxyUsecase(
 // single fetch/encode/cache-save flight so they do not double-consume the
 // per-host rate limiter or race on INSERT INTO image_proxy_cache ON CONFLICT.
 func (u *ImageProxyUsecase) ProxyImage(ctx context.Context, sig, encodedURL string) (*domain.ImageProxyResult, error) {
+	proxied, err := u.proxyImage(ctx, sig, encodedURL)
+	if err != nil {
+		return nil, err
+	}
+	return proxied.image, nil
+}
+
+func (u *ImageProxyUsecase) proxyImage(ctx context.Context, sig, encodedURL string) (*proxiedImage, error) {
 	// 1. Verify HMAC signature + decode URL
 	originalURL, err := u.signer.VerifyAndDecode(sig, encodedURL)
 	if err != nil {
@@ -86,13 +107,13 @@ func (u *ImageProxyUsecase) ProxyImage(ctx context.Context, sig, encodedURL stri
 		if res.Err != nil {
 			return nil, res.Err
 		}
-		return res.Val.(*domain.ImageProxyResult), nil
+		return res.Val.(*proxiedImage), nil
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
 }
 
-func (u *ImageProxyUsecase) proxyImageByHash(ctx context.Context, originalURL, urlHash string) (*domain.ImageProxyResult, error) {
+func (u *ImageProxyUsecase) proxyImageByHash(ctx context.Context, originalURL, urlHash string) (*proxiedImage, error) {
 	// 2. Check cache
 	cached, err := u.cache.GetCachedImage(ctx, urlHash)
 	if err != nil {
@@ -100,7 +121,7 @@ func (u *ImageProxyUsecase) proxyImageByHash(ctx context.Context, originalURL, u
 		// Continue to fetch on cache error
 	}
 	if cached != nil && time.Now().Before(cached.ExpiresAt) {
-		return &domain.ImageProxyResult{
+		return &proxiedImage{image: &domain.ImageProxyResult{
 			Data:        cached.Data,
 			ContentType: cached.ContentType,
 			Width:       cached.Width,
@@ -108,7 +129,7 @@ func (u *ImageProxyUsecase) proxyImageByHash(ctx context.Context, originalURL, u
 			SizeBytes:   cached.SizeBytes,
 			ETag:        cached.ETag,
 			ExpiresAt:   cached.ExpiresAt,
-		}, nil
+		}}, nil
 	}
 
 	// 3. Dynamic domain check
@@ -122,7 +143,7 @@ func (u *ImageProxyUsecase) proxyImageByHash(ctx context.Context, originalURL, u
 		return nil, fmt.Errorf("domain check failed: %w", err)
 	}
 	if !allowed {
-		return nil, fmt.Errorf("domain not allowed: %s", parsedURL.Hostname())
+		return nil, fmt.Errorf("%w: %s", errDomainNotAllowed, parsedURL.Hostname())
 	}
 
 	// 4. Rate limit
@@ -135,13 +156,13 @@ func (u *ImageProxyUsecase) proxyImageByHash(ctx context.Context, originalURL, u
 	// 5. Fetch image using existing SSRF-protected fetcher
 	fetchResult, err := u.imageFetchPort.FetchImage(ctx, parsedURL, domain.NewImageFetchOptions())
 	if err != nil {
-		return nil, fmt.Errorf("fetch image: %w", err)
+		return nil, fmt.Errorf("%w: %w", errFetchImage, err)
 	}
 
 	// 6. Process: resize + WebP encode
 	processed, err := u.processing.ProcessImage(ctx, fetchResult.Data, fetchResult.ContentType, u.maxWidth, u.webpQuality)
 	if err != nil {
-		return nil, fmt.Errorf("process image: %w", err)
+		return nil, fmt.Errorf("%w: %w", errProcessImage, err)
 	}
 
 	// 7. Save to cache (best effort)
@@ -156,11 +177,12 @@ func (u *ImageProxyUsecase) proxyImageByHash(ctx context.Context, originalURL, u
 		ETag:        processed.ETag,
 		ExpiresAt:   time.Now().Add(u.cacheTTL),
 	}
-	if err := u.cache.SaveCachedImage(ctx, cacheEntry); err != nil {
-		logger.SafeErrorContext(ctx, "failed to cache image", "error", err, "url", originalURL)
+	saveErr := u.cache.SaveCachedImage(ctx, cacheEntry)
+	if saveErr != nil {
+		logger.SafeErrorContext(ctx, "failed to cache image", "error", saveErr, "url", originalURL)
 	}
 
-	return processed, nil
+	return &proxiedImage{image: processed, saveErr: saveErr}, nil
 }
 
 // GenerateProxyURL generates an HMAC-signed proxy URL for an image.
@@ -183,30 +205,42 @@ func (u *ImageProxyUsecase) BatchGenerateProxyURLs(ctx context.Context, ogImageU
 	return result
 }
 
-// WarmCache prefetches and caches an image (fire-and-forget).
-func (u *ImageProxyUsecase) WarmCache(ctx context.Context, imageURL string) {
-	if imageURL == "" {
-		return
-	}
-
+// WarmCache prefetches an image and says whether the cache now holds it; the error is the reason when it does not.
+func (u *ImageProxyUsecase) WarmCache(ctx context.Context, imageURL string) (domain.ImageWarmOutcome, error) {
 	urlHash := image_proxy.URLHash(imageURL)
 	cached, _ := u.cache.GetCachedImage(ctx, urlHash)
 	if cached != nil {
-		return // Already cached
-	}
-
-	proxyURL := u.signer.GenerateProxyURL(imageURL)
-	if proxyURL == "" {
-		return
+		return domain.ImageWarmed, nil
 	}
 
 	// Extract sig and encodedURL from the proxy URL path
 	// Format: /v1/images/proxy/{sig}/{encodedURL}
-	sig, encoded, ok := parseProxyURLPath(proxyURL)
+	sig, encoded, ok := parseProxyURLPath(u.signer.GenerateProxyURL(imageURL))
 	if !ok {
-		return
+		return domain.ImageWarmInternalFailure, fmt.Errorf("no signed proxy URL for %q", imageURL)
 	}
-	_, _ = u.ProxyImage(ctx, sig, encoded)
+	proxied, err := u.proxyImage(ctx, sig, encoded)
+	if err != nil {
+		return warmFailure(err), err
+	}
+	if proxied.saveErr != nil {
+		return domain.ImageWarmInternalFailure, fmt.Errorf("cache image: %w", proxied.saveErr)
+	}
+	return domain.ImageWarmed, nil
+}
+
+// warmFailure counts a failure against the image only when the step that failed had asked the origin.
+func warmFailure(err error) domain.ImageWarmOutcome {
+	switch {
+	case errors.Is(err, errDomainNotAllowed):
+		return domain.ImageWarmBlockedDomain
+	case errors.Is(err, errProcessImage), errors.Is(err, domain.ErrImageUnusable):
+		return domain.ImageWarmPermanentFailure
+	case errors.Is(err, errFetchImage):
+		return domain.ImageWarmTransientFailure
+	default:
+		return domain.ImageWarmInternalFailure
+	}
 }
 
 // parseProxyURLPath extracts the signature and encoded URL from a proxy URL path.
