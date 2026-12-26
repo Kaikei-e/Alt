@@ -30,7 +30,8 @@ umask 077
 
 # Configuration
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-TIMESTAMP=$(date +%Y%m%d_%H%M%S)
+# Two jobs can start in the same second; the PID keeps their dump tags, logs and ClickHouse backups apart.
+TIMESTAMP="$(date +%Y%m%d_%H%M%S)_$$"
 
 BACKUP_ROOT="${BACKUP_ROOT:-/backups}"
 RESTIC_REPOSITORY="${RESTIC_REPOSITORY:-${BACKUP_ROOT}/restic-repo}"
@@ -66,7 +67,7 @@ log_error() { log "${RED}ERROR${NC}" "$*"; }
 log_success() { log "${GREEN}SUCCESS${NC}" "$*"; }
 
 run_restic() {
-    restic "$@"
+    restic --retry-lock 1h "$@"
 }
 
 WORK_DIR=""
@@ -170,29 +171,29 @@ init_repo() {
         if run_restic -r "$RESTIC_REPOSITORY" cat config >/dev/null 2>&1; then
             log_warn "Repository already initialized"
         else
-            run_restic -r "$RESTIC_REPOSITORY" init
+            run_restic -r "$RESTIC_REPOSITORY" init || { log_error "Repository could not be created"; return 1; }
             log_success "Repository initialized"
         fi
     fi
 }
 
-# Snapshots only gain the pg-dump / pg-<name> tags that restore and metrics select on
-# after the dump succeeded, so a snapshot left behind here is never picked up as good.
+# restic saves no snapshot when pg_dump fails, but it does save one when it reads no data at all.
 discard_dump_snapshot() {
     local tag="$1" ids id
     if ! ids=$(run_restic -r "$RESTIC_REPOSITORY" snapshots --tag "$tag" --json 2>> "$LOG_FILE" | jq -r '.[].id'); then
-        log_error "Failed to look up incomplete dump snapshot (tag $tag); it carries no selectable tag but needs manual removal"
+        log_error "Failed to look up incomplete dump snapshot (tag $tag); restore would pick it, remove it by hand"
         return 1
     fi
     for id in $ids; do
         if ! run_restic -r "$RESTIC_REPOSITORY" forget "$id" >> "$LOG_FILE" 2>&1; then
-            log_error "Failed to remove incomplete dump snapshot $id; it carries no selectable tag but needs manual removal"
+            log_error "Failed to remove incomplete dump snapshot $id; restore would pick it, remove it by hand"
         fi
     done
 }
 
 backup_postgres() {
     log_info "Starting PostgreSQL backups..."
+    # Dumps are not compressed: restic does that, and it finds known chunks only in plain data.
 
     local default_alt_user="${ALT_DB_USER:-alt_db_user}"
     local default_alt_pwd="/run/secrets/postgres_password"
@@ -261,12 +262,11 @@ backup_postgres() {
 
         write_pgpass "$host" "$dbname" "$user" "$pwd_file"
         local stream_tag="pgdump-${name}-${TIMESTAMP}"
-        PGPASSFILE="$PGPASS_PATH" pg_dump -h "$host" -U "$user" -d "$dbname" --format=custom --compress=6 --verbose 2>> "$LOG_FILE" \
-            | run_restic -r "$RESTIC_REPOSITORY" backup --stdin --stdin-filename "$stream_name" \
-                --tag "$stream_tag" >> "$LOG_FILE" 2>&1
-        local dump_rc=("${PIPESTATUS[@]}")
-        if [[ ${dump_rc[0]} -eq 0 && ${dump_rc[1]} -eq 0 ]] \
-            && run_restic -r "$RESTIC_REPOSITORY" tag --tag "$stream_tag" --add pg-dump --add "pg-${name}" >> "$LOG_FILE" 2>&1; then
+        # Tag here, not with "restic tag" afterwards: that needs an exclusive lock and fails while another job runs.
+        if PGPASSFILE="$PGPASS_PATH" run_restic -r "$RESTIC_REPOSITORY" backup \
+            --stdin-filename "$stream_name" --tag "$stream_tag" --tag pg-dump --tag "pg-${name}" \
+            --stdin-from-command -- \
+            pg_dump -h "$host" -U "$user" -d "$dbname" --format=custom --compress=0 --verbose >> "$LOG_FILE" 2>&1; then
             log_success "Streamed $name into the Restic repository as $stream_name"
             pg_verified=$((pg_verified + 1))
         else
@@ -320,10 +320,11 @@ backup_meilisearch() {
     local meili_cfg
     meili_cfg=$(write_curl_config meili "header = \"Authorization: Bearer $(cfg_quote "$meili_key")\"")
 
+    local timeout="${MEILI_POLL_TIMEOUT:-120}"
     local snap_out
     snap_out=$(mktemp -p "$WORK_DIR")
     local http_code
-    http_code=$(curl -s -w "%{http_code}" -o "$snap_out" -X POST -K "$meili_cfg" \
+    http_code=$(curl -s --max-time "$timeout" -w "%{http_code}" -o "$snap_out" -X POST -K "$meili_cfg" \
         "http://${meili_host}:${meili_port}/snapshots" \
         -H "Content-Type: application/json" 2>&1 || echo "curl_failed")
 
@@ -344,16 +345,15 @@ backup_meilisearch() {
     fi
     log_info "Meilisearch snapshot triggered (taskUid: $task_uid). Waiting for completion..."
 
-    local elapsed=0
-    local timeout="${MEILI_POLL_TIMEOUT:-120}"
+    local started=$SECONDS elapsed=0
     local poll_interval="${MEILI_POLL_INTERVAL:-5}"
     while [[ $elapsed -lt $timeout ]]; do
         sleep "$poll_interval"
-        elapsed=$((elapsed + poll_interval))
+        elapsed=$((SECONDS - started))
         local task_out
         task_out=$(mktemp -p "$WORK_DIR")
         local t_code
-        t_code=$(curl -s -w "%{http_code}" -o "$task_out" -K "$meili_cfg" \
+        t_code=$(curl -s --max-time "$timeout" -w "%{http_code}" -o "$task_out" -K "$meili_cfg" \
             "http://${meili_host}:${meili_port}/tasks/${task_uid}" 2>&1 || echo "curl_failed")
         if [[ "$t_code" == "200" ]]; then
             local status
@@ -425,7 +425,7 @@ backup_clickhouse() {
     local ch_out
     ch_out=$(mktemp -p "$WORK_DIR")
     local resp_code
-    resp_code=$(curl -s -w "%{http_code}" -o "$ch_out" -X POST \
+    resp_code=$(curl -s --max-time "${CLICKHOUSE_BACKUP_TIMEOUT:-3600}" -w "%{http_code}" -o "$ch_out" -X POST \
         -K "$ch_cfg" \
         --data-binary "$query" \
         "http://${ch_host}:${ch_port}/" 2>&1 || echo "curl_failed")
@@ -493,11 +493,20 @@ backup_volumes() {
         return 1
     fi
 
-    if ! run_restic -r "$RESTIC_REPOSITORY" backup \
+    local restic_out restic_rc gone unreadable
+    restic_out=$(mktemp -p "$WORK_DIR")
+    run_restic -r "$RESTIC_REPOSITORY" backup \
         --tag "scheduled" \
         --tag "$(date +%Y%m%d)" \
         "${exclude_args[@]}" \
-        "${paths_to_backup[@]}" 2>&1 | tee -a "$LOG_FILE"; then
+        "${paths_to_backup[@]}" 2>&1 | tee -a "$LOG_FILE" "$restic_out"
+    restic_rc=${PIPESTATUS[0]}
+    # Exit code 3 saves the snapshot; live services remove paths during the walk, any other read error is a failure.
+    gone=$(grep -c '^error: .*no such file or directory$' "$restic_out")
+    unreadable=$(grep '^error: ' "$restic_out" | grep -vc 'no such file or directory$')
+    if [[ $restic_rc -eq 3 && $gone -gt 0 && $unreadable -eq 0 ]]; then
+        log_warn "$gone paths disappeared while restic read the volumes"
+    elif [[ $restic_rc -ne 0 ]]; then
         log_error "Restic volume backup failed"
         return 1
     fi
@@ -530,44 +539,58 @@ verify_backup() {
     return 0
 }
 
-generate_metrics() {
-    local metrics_file="${METRICS_DIR}/backup_metrics.prom"
-    mkdir -p "$(dirname "$metrics_file")"
-    local snapshot_count
-    snapshot_count=$(run_restic -r "$RESTIC_REPOSITORY" snapshots --json 2>/dev/null | jq 'length' || echo 0)
-    local repo_stats
-    repo_stats=$(run_restic -r "$RESTIC_REPOSITORY" stats --json 2>/dev/null || echo '{}')
-    local total_size
-    total_size=$(echo "$repo_stats" | jq -r '.total_size // 0')
+# backup-metrics.sh is the only writer of the metrics file; it reads the state from the repository.
+export_metrics() {
+    RESTIC_REPOSITORY="$RESTIC_REPOSITORY" METRICS_DIR="$METRICS_DIR" \
+        "${SCRIPT_DIR}/backup-metrics.sh" >> "$LOG_FILE" 2>&1 || log_warn "Backup metrics were not updated"
+}
 
-    cat > "$metrics_file" << MEOF
-# HELP backup_last_success_timestamp Unix timestamp of last successful backup
-# TYPE backup_last_success_timestamp gauge
-backup_last_success_timestamp{type="full"} $(date +%s)
-# HELP backup_restic_snapshot_count Number of Restic snapshots
-# TYPE backup_restic_snapshot_count gauge
-backup_restic_snapshot_count $snapshot_count
-# HELP backup_total_size_bytes Total size of backup repository in bytes
-# TYPE backup_total_size_bytes gauge
-backup_total_size_bytes $total_size
-MEOF
+dry_run() {
+    verify_prerequisites || return 1
+    if [[ "$VOLUMES_ONLY" != true ]]; then
+        backup_postgres
+        if [[ "$PG_ONLY" != true ]]; then
+            backup_meilisearch
+            backup_clickhouse
+        fi
+    fi
+    if [[ "$PG_ONLY" != true ]]; then backup_volumes; fi
+    if [[ "$PRUNE" == true ]]; then log_info "[DRY-RUN] Would prune old snapshots"; fi
+    if [[ "$VERIFY" == true ]]; then log_info "[DRY-RUN] Would check the repository"; fi
 }
 
 main() {
     parse_args "$@"
+    if [[ "$DRY_RUN" == true ]]; then
+        dry_run
+        return
+    fi
+    if [[ "$PG_ONLY" == true ]]; then
+        HEALTHCHECK_URL="${HEALTHCHECK_HOURLY_URL:-${HEALTHCHECK_URL:-}}"
+    else
+        HEALTHCHECK_URL="${HEALTHCHECK_DAILY_URL:-${HEALTHCHECK_URL:-}}"
+    fi
     WORK_DIR="$(mktemp -d)"
     trap cleanup_work_dir EXIT
     ping_healthcheck "start"
-    local backup_failed=false
+    local backup_failed=false ready=true
     set +e
 
-    verify_prerequisites || backup_failed=true
-    if [[ "$backup_failed" != true ]]; then init_repo; fi
+    verify_prerequisites || { backup_failed=true; ready=false; }
+    if [[ "$ready" == true ]]; then
+        init_repo || { backup_failed=true; ready=false; }
+    fi
+    if [[ "$ready" == true ]]; then
+        # Removes only locks whose owner is gone, for example after a reboot in the middle of a prune.
+        run_restic -r "$RESTIC_REPOSITORY" unlock >> "$LOG_FILE" 2>&1
+    fi
 
     if [[ "$backup_failed" != true && "$VOLUMES_ONLY" != true ]]; then
         backup_postgres || backup_failed=true
-        backup_meilisearch || backup_failed=true
-        backup_clickhouse || backup_failed=true
+        if [[ "$PG_ONLY" != true ]]; then
+            backup_meilisearch || backup_failed=true
+            backup_clickhouse || backup_failed=true
+        fi
     fi
 
     if [[ "$backup_failed" != true && "$PG_ONLY" != true ]]; then
@@ -617,8 +640,8 @@ main() {
     if [[ "$backup_failed" != true ]]; then
         prune_snapshots || backup_failed=true
         verify_backup || backup_failed=true
-        generate_metrics || true
     fi
+    if [[ "$ready" == true ]]; then export_metrics; fi
     set -e
 
     if [[ "$backup_failed" == true ]]; then

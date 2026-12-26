@@ -68,5 +68,6 @@ docker compose -f compose/db.yaml run --rm clickhouse-migrator apply
 Cross-cutting incident patterns are catalogued in [[runbooks/crystallized-knowledge]].
 
 - **RowBinary / Native protocol 接続時の型厳格性**: ClickHouse のバイナリプロトコル接続では、スキーマ定義とクライアント側の型が完全に一致している必要がある (`FixedString(N)` は正確なバイト長、`Enum8` は i8、`DateTime64` は i64)。不一致時は接続エラーまたは不正なデータ投入となる ([[000074]])。
+- **小さい表のマージ規則**: `logs` / `otel_logs` / `otel_traces` は 1 日数 MB しかないので、既定のマージ規則では数行の挿入のたびに 1 日分を書き直す。`013_merge_rules_for_small_tables.sql` が表設定でこれを止めている。大きな挿入が続いても part がたまらないよう、10 分たった part は大きさに関係なくまとめる。戻し方は [[001128]]。確認は `clickhouse/tests/merge_rewrite_test.sh` (Docker が必要、使い捨てコンテナ)。
 - **Retention と Compaction 遅延**: TTL を設定していても、バックグラウンドの merge/compaction が走るまで実ディスク上から即時削除されない場合がある。ディスク逼迫時には注意を要する。
 - **ログへの機微情報混入防止**: ClickHouse はログ分析基盤であるため、各サービスおよびログフォワーダー側でマスキング・redaction を徹底し、資格情報やトークンを投入しない。

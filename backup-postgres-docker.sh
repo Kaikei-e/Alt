@@ -233,25 +233,25 @@ if [[ -f "$BACKUP_PATH" ]] || [[ -d "$BACKUP_PATH" ]]; then
     fi
 
     echo ""
-    echo "📋 復元方法:"
+    echo "📋 復元方法 (データベース $POSTGRES_DB を削除して作り直します。接続中のサービスを止めてから実行してください):"
     case "$BACKUP_FORMAT" in
         sql)
             if [[ "$COMPRESS" == true ]]; then
-                echo "   gunzip -c $BACKUP_PATH | docker compose exec -T $SERVICE_NAME psql -U $POSTGRES_USER -d $POSTGRES_DB"
+                echo "   gunzip -c $BACKUP_PATH | docker compose exec -T $SERVICE_NAME psql -v ON_ERROR_STOP=1 -U $POSTGRES_USER -d postgres"
             else
-                echo "   docker compose exec -T $SERVICE_NAME psql -U $POSTGRES_USER -d $POSTGRES_DB < $BACKUP_PATH"
+                echo "   docker compose exec -T $SERVICE_NAME psql -v ON_ERROR_STOP=1 -U $POSTGRES_USER -d postgres < $BACKUP_PATH"
             fi
             ;;
         custom)
             if [[ "$COMPRESS" == true ]]; then
-                echo "   gunzip -c $BACKUP_PATH | docker compose exec -T $SERVICE_NAME pg_restore -U $POSTGRES_USER -d $POSTGRES_DB"
+                echo "   gunzip -c $BACKUP_PATH | docker compose exec -T $SERVICE_NAME pg_restore --exit-on-error --clean --if-exists --create -U $POSTGRES_USER -d postgres"
             else
-                echo "   docker compose exec -T $SERVICE_NAME pg_restore -U $POSTGRES_USER -d $POSTGRES_DB < $BACKUP_PATH"
+                echo "   docker compose exec -T $SERVICE_NAME pg_restore --exit-on-error --clean --if-exists --create -U $POSTGRES_USER -d postgres < $BACKUP_PATH"
             fi
             ;;
         directory)
             echo "   docker compose cp $BACKUP_PATH $SERVICE_NAME:/tmp/restore"
-            echo "   docker compose exec $SERVICE_NAME pg_restore -U $POSTGRES_USER -d $POSTGRES_DB /tmp/restore"
+            echo "   docker compose exec $SERVICE_NAME pg_restore --exit-on-error --clean --if-exists --create -U $POSTGRES_USER -d postgres /tmp/restore"
             ;;
     esac
 else

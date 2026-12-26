@@ -7,6 +7,8 @@ pub mod pipeline;
 pub mod protocol;
 pub mod service;
 pub mod shutdown;
+#[cfg(test)]
+mod stop_and_resume_tests;
 
 pub use application_initializer::{
     ApplicationInitializer, InitializationResult, InitializationStrategy,

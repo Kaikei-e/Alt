@@ -53,6 +53,9 @@ axum-test = "21"
 proptest = "1.12"
 criterion = { version = "0.8", features = ["html_reports"] }
 flate2 = "1.1.11"
+hyper = { version = "1.13", features = ["http1", "server"] }
+hyper-util = { version = "0.1.22", features = ["client-legacy", "http1", "server", "service", "tokio"] }
+tower = { version = "0.5.3", features = ["util"] }
 
 [[bench]]
 name = "otlp_pipeline"

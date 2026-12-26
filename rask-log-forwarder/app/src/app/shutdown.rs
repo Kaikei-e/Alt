@@ -12,12 +12,12 @@ use tracing::{error, info, warn};
 const STOP_GRACE_PERIOD: Duration = Duration::from_secs(12);
 
 /// Deadline for the processing loop to drain the channel and flush its last
-/// batch. That final flush goes through the retry ladder before it reaches
-/// disk fallback, so it needs as much of the grace period as we can give it -
-/// a shorter deadline drops the batch without sending it or persisting it.
-/// The remaining headroom is for the runtime to unwind and the tracing
+/// batch. The remaining headroom is for the runtime to unwind and the tracing
 /// subscriber to flush before Docker SIGKILLs us.
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(STOP_GRACE_PERIOD.as_secs() - 2);
+
+/// Leaves time after the last send for the disk fallback and for noting where the next start reads on.
+pub(super) const SEND_DEADLINE: Duration = Duration::from_secs(SHUTDOWN_TIMEOUT.as_secs() - 2);
 
 #[derive(Debug)]
 pub struct ShutdownHandle {

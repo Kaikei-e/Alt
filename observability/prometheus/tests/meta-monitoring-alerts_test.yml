@@ -277,3 +277,87 @@ tests:
       - eval_time: 11m
         alertname: PrometheusNotificationsBacklog
         exp_alerts: []
+
+  # cAdvisor is up with named container CPU series: stays quiet past 15m.
+  - interval: 30s
+    input_series:
+      - series: 'up{job="cadvisor",service="cadvisor",instance="cadvisor:8080"}'
+        values: '1x40'
+      - series: 'container_cpu_usage_seconds_total{job="cadvisor",service="cadvisor",instance="cadvisor:8080",name="alt-backend-1"}'
+        values: '10+1x40'
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: CadvisorContainerNamesMissing
+        exp_alerts: []
+
+  # cAdvisor is up but every CPU series lacks a name label for >15m: fires.
+  - interval: 30s
+    input_series:
+      - series: 'up{job="cadvisor",service="cadvisor",instance="cadvisor:8080"}'
+        values: '1x40'
+      - series: 'container_cpu_usage_seconds_total{job="cadvisor",service="cadvisor",instance="cadvisor:8080",id="/docker/abc"}'
+        values: '10+1x40'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: CadvisorContainerNamesMissing
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: CadvisorContainerNamesMissing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              stack: monitoring
+              job: cadvisor
+            exp_annotations:
+              summary: "No container CPU series has carried a name for 15m"
+              description: |
+                Container panels and admin CPU/memory metrics are empty while
+                this holds. If up{job="cadvisor"} is 0, cAdvisor itself is down.
+                Otherwise check the docker-socket-proxy-ro allowlist (/info,
+                /version, inspect) and the layerdb/mounts mount of cAdvisor.
+
+  # cAdvisor is down: the names are gone as well, and no other rule reports it.
+  - interval: 30s
+    input_series:
+      - series: 'up{job="cadvisor",service="cadvisor",instance="cadvisor:8080"}'
+        values: '0x40'
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: CadvisorContainerNamesMissing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              stack: monitoring
+              job: cadvisor
+            exp_annotations:
+              summary: "No container CPU series has carried a name for 15m"
+              description: |
+                Container panels and admin CPU/memory metrics are empty while
+                this holds. If up{job="cadvisor"} is 0, cAdvisor itself is down.
+                Otherwise check the docker-socket-proxy-ro allowlist (/info,
+                /version, inspect) and the layerdb/mounts mount of cAdvisor.
+
+  # Empty name label counts as missing; named series from another job do not mask it.
+  - interval: 30s
+    input_series:
+      - series: 'up{job="cadvisor",service="cadvisor",instance="cadvisor:8080"}'
+        values: '1x40'
+      - series: 'container_cpu_usage_seconds_total{job="cadvisor",service="cadvisor",instance="cadvisor:8080",name=""}'
+        values: '10+1x40'
+      - series: 'container_cpu_usage_seconds_total{job="other",name="some-container"}'
+        values: '10+1x40'
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: CadvisorContainerNamesMissing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              stack: monitoring
+              job: cadvisor
+            exp_annotations:
+              summary: "No container CPU series has carried a name for 15m"
+              description: |
+                Container panels and admin CPU/memory metrics are empty while
+                this holds. If up{job="cadvisor"} is 0, cAdvisor itself is down.
+                Otherwise check the docker-socket-proxy-ro allowlist (/info,
+                /version, inspect) and the layerdb/mounts mount of cAdvisor.

@@ -59,8 +59,8 @@ groups:
               conditions:
                 - evaluator:
                     params:
-                      - 0
-                    type: eq
+                      - 1
+                    type: lt
                   operator:
                     type: and
                   query:
@@ -81,8 +81,11 @@ groups:
             This may indicate the service is down or experiencing issues.
         labels:
           severity: warning
+          stack: rask
           team: platform
 
+      # The three AI services are left to ai-pipeline-high-error-rate, so one
+      # failing service is one alert.
       - uid: rask-high-error-rate
         title: High Error Rate (> 10%)
         condition: C
@@ -99,11 +102,10 @@ groups:
               rawSql: |
                 SELECT
                   ServiceName as service_name,
-                  countIf(SeverityText IN ('Error', 'Fatal')) as error_count,
-                  count() as total_count,
-                  countIf(SeverityText IN ('Error', 'Fatal')) / count() as error_rate
+                  countIf(SeverityNumber >= 17) / count() as error_rate
                 FROM otel_logs
                 WHERE Timestamp >= now() - INTERVAL 5 MINUTE
+                  AND ServiceName NOT IN ('pre-processor', 'news-creator', 'tag-generator')
                 GROUP BY ServiceName
                 HAVING count() > 10
           - refId: B
@@ -142,10 +144,11 @@ groups:
         annotations:
           summary: "Service {{ $labels.service_name }} has error rate above 10%"
           description: |
-            The service {{ $labels.service_name }} has an error rate of {{ $values.B }}%.
+            The service {{ $labels.service_name }} has an error rate of {{ $values.B.Value | humanizePercentage }}.
             Check the error logs for details.
         labels:
           severity: warning
+          stack: rask
           team: platform
 
       - uid: rask-fatal-log
@@ -165,7 +168,7 @@ groups:
                 SELECT ServiceName as service_name, count() as fatal_count
                 FROM otel_logs
                 WHERE Timestamp >= now() - INTERVAL 1 MINUTE
-                  AND SeverityText = 'Fatal'
+                  AND SeverityNumber >= 21
                 GROUP BY ServiceName
           - refId: B
             relativeTimeRange:
@@ -199,4 +202,5 @@ groups:
             Immediate investigation required.
         labels:
           severity: critical
+          stack: rask
           team: platform

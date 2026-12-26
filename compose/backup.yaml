@@ -15,6 +15,8 @@ services:
       context: ../docker/backup
       dockerfile: Dockerfile
     container_name: alt-backup
+    # restic counts the snapshots to keep per host name; the default changes with every container.
+    hostname: alt-backup
     env_file:
       - ../scripts/backup/alt-backup.env
     environment:
@@ -67,8 +69,8 @@ services:
       - ../backups:/backups
       # Share the exact native BACKUP disk with ClickHouse. The existing
       # restic repository stays under ../backups; only the native CH payload
-      # uses this host directory. Restic's retention removes old CH payloads,
-      # so both containers need write access to this dedicated directory.
+      # uses this host directory. Nothing removes old CH payloads yet; Restic's
+      # retention only covers the copies inside its repository.
       - type: bind
         source: ${CLICKHOUSE_BACKUP_HOST_PATH:-../.alt-data/clickhouse-backups}
         target: /backups/clickhouse

@@ -219,6 +219,7 @@ mod tests {
             metrics_port: 9090,
             enable_disk_fallback: false,
             disk_fallback_path: PathBuf::from("/tmp/test"),
+            resume_point_path: PathBuf::from("/tmp/test-resume-point"),
             max_disk_usage_mb: 1000,
             connection_timeout_secs: 30,
             max_connections: 10,

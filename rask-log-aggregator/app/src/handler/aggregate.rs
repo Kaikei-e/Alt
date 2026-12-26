@@ -31,11 +31,7 @@ fn truncate_for_log(s: &str, max_len: usize) -> &str {
 /// 1. Never answer before `LogExporter::export_batch` has resolved, and
 ///    answer 5xx when it fails, so the forwarder retries from its own copy.
 /// 2. `export_batch` returning `Ok` must mean "durably written", not
-///    "buffered". `BatchWriter` currently resolves `Ok` on channel send and
-///    flushes up to `FLUSH_INTERVAL_SECS` later, so a SIGKILL/OOM between
-///    the two loses the batch. Fixing that needs a durability ack on the
-///    port itself and belongs in `port::LogExporter` /
-///    `adapter::clickhouse::BatchWriter`, not in this layer.
+///    "buffered". `BatchWriter` resolves once the insert with its rows is done.
 pub async fn aggregate_handler(
     State(exporter): State<Arc<dyn LogExporter>>,
     body: String,

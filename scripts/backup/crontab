@@ -10,10 +10,11 @@
 # Daily at 05:00: Offsite sync with remote prune
 0 5 * * *   /scripts/sync-offsite.sh --prune-remote
 
-# Every 30 min: Update Prometheus metrics
+# Hourly at :30: Update Prometheus metrics (backup-all.sh also updates them when it ends)
 30 * * * *  /scripts/backup-metrics.sh
 
-# Weekly Sunday at 06:00: Automated restore verification
+# Restore verification is not scheduled here: restore-verify.sh needs the host's Docker.
+# Schedule it on the host, see docs/runbooks/backup-restore.md.
 
 # Daily at 04:00: Rotate old logs
 0 4 * * *   find /backups/logs/ -name "*.log" -mtime +30 -delete

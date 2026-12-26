@@ -1,9 +1,11 @@
 package job
 
 import (
+	"context"
 	"sync"
 
 	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 )
 
@@ -32,5 +34,17 @@ func initOutboxMetrics() {
 			metric.WithDescription("Outbox events marked terminally FAILED, labeled by reason"))
 		outboxReleaseFailedCounter, _ = meter.Int64Counter("alt_harvester_outbox_events_release_failed_total",
 			metric.WithDescription("Outbox events where the release-to-PENDING RPC itself failed after a transient upsert failure, leaving the row stuck PROCESSING — invisible to both the PENDING claim query and a FAILED-status audit"))
+
+		ctx := context.Background()
+		for _, reason := range []string{
+			"missing_user_id",
+			"unmarshal_error",
+			"unknown_event_type",
+			"retries_exhausted",
+			"non_retryable_error",
+			"article_created_retries_exhausted",
+		} {
+			outboxFailedCounter.Add(ctx, 0, metric.WithAttributes(attribute.String("reason", reason)))
+		}
 	})
 }

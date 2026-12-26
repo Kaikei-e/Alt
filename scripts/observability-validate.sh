@@ -144,6 +144,9 @@ python3 scripts/tests/test-user-journey-slo-counters.py
 stage "SLO evaluator contract — scripts/tests/test-slo-evaluator-contract.py"
 python3 scripts/tests/test-slo-evaluator-contract.py
 
+stage "dashboard numbers — scripts/tests/test-dashboard-numbers.py"
+python3 scripts/tests/test-dashboard-numbers.py
+
 stage "compose tool image pins — scripts/tests/test-observability-compose-tool-images.py"
 python3 scripts/tests/test-observability-compose-tool-images.py
 

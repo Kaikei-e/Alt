@@ -14,7 +14,7 @@ ARG SUPERCRONIC_VERSION=v0.2.33
 ARG SUPERCRONIC_AMD64_SHA256=feefa310da569c81b99e1027b86b27b51e6ee9ab647747b49099645120cfc671
 ARG SUPERCRONIC_ARM64_SHA256=f1f8585c66de020fef494dd636058f99949d108f569fef00016a1c8b9eb145b3
 
-RUN apk add --no-cache curl bash jq && \
+RUN apk add --no-cache curl bash jq openssh-client && \
   ARCH="$(uname -m)" && \
   if [ "$ARCH" = "aarch64" ]; then \
   SC_ARCH=arm64; SC_SHA256="$SUPERCRONIC_ARM64_SHA256"; \

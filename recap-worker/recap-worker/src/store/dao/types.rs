@@ -22,13 +22,34 @@ pub enum JobStatus {
 }
 
 impl JobStatus {
+    /// Terminal statuses that count as a successful job outcome.
+    pub const SUCCESS_STATUSES: [&'static str; 2] = [
+        JobStatus::Completed.as_db_str(),
+        JobStatus::MorningCompleted.as_db_str(),
+    ];
+
+    /// All terminal statuses included in the success-rate denominator.
+    pub const TERMINAL_STATUSES: [&'static str; 3] = [
+        JobStatus::Completed.as_db_str(),
+        JobStatus::Failed.as_db_str(),
+        JobStatus::MorningCompleted.as_db_str(),
+    ];
+
+    /// Canonical textual representation stored in `recap_jobs.status`.
+    pub const fn as_db_str(&self) -> &'static str {
+        match self {
+            JobStatus::Pending => "pending",
+            JobStatus::Running => "running",
+            JobStatus::Completed => "completed",
+            JobStatus::Failed => "failed",
+            JobStatus::MorningCompleted => "morning_completed",
+        }
+    }
+
     /// `true` when the job has reached a terminal state and `updated_at` is the
     /// finish time.
     pub fn is_terminal(&self) -> bool {
-        matches!(
-            self,
-            JobStatus::Completed | JobStatus::Failed | JobStatus::MorningCompleted
-        )
+        Self::TERMINAL_STATUSES.contains(&self.as_db_str())
     }
 
     /// Parse the textual representation stored in `recap_jobs.status` /
@@ -47,13 +68,7 @@ impl JobStatus {
 
 impl AsRef<str> for JobStatus {
     fn as_ref(&self) -> &str {
-        match self {
-            JobStatus::Pending => "pending",
-            JobStatus::Running => "running",
-            JobStatus::Completed => "completed",
-            JobStatus::Failed => "failed",
-            JobStatus::MorningCompleted => "morning_completed",
-        }
+        self.as_db_str()
     }
 }
 

@@ -147,7 +147,7 @@
           "editorType": "sql",
           "format": 1,
           "queryType": "table",
-          "rawSql": "SELECT quantile(0.95)(Duration / 1000000) as p95_ms FROM otel_traces WHERE $__timeFilter(Timestamp)",
+          "rawSql": "SELECT quantile(0.95)(Duration / 1000000) as p95_ms FROM otel_traces WHERE $__timeFilter(Timestamp) AND ServiceName = 'plecto' AND SpanKind = 'SERVER'",
           "refId": "A"
         }
       ],
@@ -365,7 +365,7 @@
           "editorType": "sql",
           "format": 1,
           "queryType": "timeseries",
-          "rawSql": "SELECT toStartOfMinute(timestamp) as time, ServiceName, countIf(SeverityNumber >= 17) * 100.0 / count() as error_pct FROM otel_logs WHERE $__timeFilter(Timestamp) GROUP BY time, ServiceName ORDER BY time",
+          "rawSql": "SELECT toStartOfMinute(Timestamp) as time, ServiceName, countIf(SeverityNumber >= 17) * 100.0 / count() as error_pct FROM otel_logs WHERE $__timeFilter(Timestamp) GROUP BY time, ServiceName ORDER BY time",
           "refId": "A"
         }
       ],
@@ -566,7 +566,7 @@
           "editorType": "sql",
           "format": 1,
           "queryType": "timeseries",
-          "rawSql": "SELECT toStartOfMinute(Timestamp) as time, quantile(0.50)(Duration / 1000000) as p50, quantile(0.95)(Duration / 1000000) as p95, quantile(0.99)(Duration / 1000000) as p99 FROM otel_traces WHERE $__timeFilter(Timestamp) GROUP BY time ORDER BY time",
+          "rawSql": "SELECT toStartOfMinute(Timestamp) as time, quantile(0.50)(Duration / 1000000) as p50, quantile(0.95)(Duration / 1000000) as p95, quantile(0.99)(Duration / 1000000) as p99 FROM otel_traces WHERE $__timeFilter(Timestamp) AND ServiceName = 'plecto' AND SpanKind = 'SERVER' GROUP BY time ORDER BY time",
           "refId": "A"
         }
       ],
@@ -620,7 +620,7 @@
           "editorType": "sql",
           "format": 1,
           "queryType": "timeseries",
-          "rawSql": "SELECT toStartOfMinute(Timestamp) as time, Duration / 1000000 as latency_ms FROM otel_traces WHERE $__timeFilter(Timestamp) ORDER BY time",
+          "rawSql": "SELECT toStartOfMinute(Timestamp) as time, Duration / 1000000 as latency_ms FROM otel_traces WHERE $__timeFilter(Timestamp) AND ServiceName = 'plecto' AND SpanKind = 'SERVER' ORDER BY time",
           "refId": "A"
         }
       ],

@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log"
 	"log/slog"
 	"net"
@@ -14,11 +16,12 @@ import (
 	pathpkg "path"
 	"readonly-proxy/internal/httpserver"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
 
-var allowedPathRegex = regexp.MustCompile(`^/(v[0-9]+\.[0-9]+/)?(containers/json|containers/[a-zA-Z0-9_.-]+/logs|_ping)$`)
+var allowedPathRegex = regexp.MustCompile(`^/(v[0-9]+\.[0-9]+/)?(containers/json|containers/[a-zA-Z0-9_.-]+/logs|containers/[0-9a-f]{64}/json|info|version|_ping)$`)
 
 func sanitizeLogValue(s string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(s, "\n", ""), "\r", "")
@@ -59,18 +62,59 @@ func isAllowed(r *http.Request) bool {
 		return false
 	}
 
-	return allowedPathRegex.MatchString(path)
+	if !allowedPathRegex.MatchString(path) {
+		return false
+	}
+
+	// Container inspect is GET only.
+	if containerInspectRegex.MatchString(path) && r.Method != http.MethodGet {
+		return false
+	}
+
+	return true
 }
 
 const (
 	projectLabelKey = "com.docker.compose.project"
 	optInLabelKey   = "rask.group"
+
+	maxScopeLookupBytes int64 = 1 * 1024 * 1024
+	maxInfoBodyBytes    int64 = 1 * 1024 * 1024
+	maxInspectBodyBytes int64 = 4 * 1024 * 1024
 )
 
 var (
-	containerListRegex   = regexp.MustCompile(`^/(v[0-9]+\.[0-9]+/)?containers/json$`)
-	fullContainerIDRegex = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	containerLogsRegex   = regexp.MustCompile(`^/(v[0-9]+\.[0-9]+/)?containers/([a-zA-Z0-9_.-]+)/logs$`)
+	containerListRegex    = regexp.MustCompile(`^/(v[0-9]+\.[0-9]+/)?containers/json$`)
+	fullContainerIDRegex  = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	containerLogsRegex    = regexp.MustCompile(`^/(v[0-9]+\.[0-9]+/)?containers/([a-zA-Z0-9_.-]+)/logs$`)
+	containerInspectRegex = regexp.MustCompile(`^/(v[0-9]+\.[0-9]+/)?containers/([0-9a-f]{64})/json$`)
+	infoPathRegex         = regexp.MustCompile(`^/(v[0-9]+\.[0-9]+/)?info$`)
+
+	allowedInfoFields = []string{
+		"Driver", "DriverStatus", "DockerRootDir", "ServerVersion",
+		"OSType", "CgroupDriver", "CgroupVersion", "NCPU", "MemTotal",
+		"Containers", "Images", "OperatingSystem", "KernelVersion", "SecurityOptions",
+	}
+	allowedInspectTopScalars = []string{"Id", "Created", "Name", "Image"}
+	allowedStateFields       = []string{
+		"Status", "Running", "Paused", "Restarting", "OOMKilled",
+		"Dead", "Pid", "ExitCode", "StartedAt", "FinishedAt",
+	}
+	allowedInspectLabelKeys = []string{
+		"com.docker.compose.project",
+		"com.docker.compose.service",
+		"com.docker.compose.container-number",
+		"rask.group",
+	}
+	allowedHostConfigFields = []string{
+		"CpuShares", "NanoCpus", "CpuPeriod", "CpuQuota",
+		"CpuRealtimePeriod", "CpuRealtimeRuntime", "CpusetCpus", "CpusetMems",
+		"Memory", "MemoryReservation", "MemorySwap", "MemorySwappiness",
+		"KernelMemory", "KernelMemoryTCP", "NetworkMode", "ReadonlyRootfs", "CgroupParent",
+	}
+	allowedGraphDriverFields     = []string{"Name", "Data"}
+	allowedNetworkSettingsFields = []string{"Bridge", "IPAddress", "IPPrefixLen", "Gateway", "MacAddress"}
+	allowedNetworkFields         = []string{"NetworkID", "EndpointID", "IPAddress", "IPPrefixLen", "Gateway", "MacAddress"}
 )
 
 // scopedListQuery rewrites a container-list query so only containers of the
@@ -96,17 +140,19 @@ func scopedListQuery(q url.Values, project string) url.Values {
 	return out
 }
 
-// logsAllowed requires a full container id so the daemon cannot resolve the
+// containerInProject requires a full container id so the daemon cannot resolve the
 // segment to a different container by name or id prefix than the one checked.
-// It asks the daemon whether the container id belongs to the project
-// and carries the opt-in label.
-func logsAllowed(ctx context.Context, client *http.Client, base *url.URL, id, project string) bool {
+func containerInProject(ctx context.Context, client *http.Client, base *url.URL, id, project string, requireOptIn bool) bool {
 	if !fullContainerIDRegex.MatchString(id) {
 		return false
 	}
+	labels := []string{projectLabelKey + "=" + project}
+	if requireOptIn {
+		labels = append(labels, optInLabelKey)
+	}
 	filters, _ := json.Marshal(map[string][]string{
 		"id":    {id},
-		"label": {projectLabelKey + "=" + project, optInLabelKey},
+		"label": labels,
 	})
 	u := *base
 	u.Path = "/containers/json"
@@ -134,7 +180,7 @@ func logsAllowed(ctx context.Context, client *http.Client, base *url.URL, id, pr
 	var found []struct {
 		ID string `json:"Id"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&found); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxScopeLookupBytes)).Decode(&found); err != nil {
 		return false
 	}
 	for _, c := range found {
@@ -145,10 +191,240 @@ func logsAllowed(ctx context.Context, client *http.Client, base *url.URL, id, pr
 	return false
 }
 
+func logsAllowed(ctx context.Context, client *http.Client, base *url.URL, id, project string) bool {
+	return containerInProject(ctx, client, base, id, project, true)
+}
+
+func inspectAllowed(ctx context.Context, client *http.Client, base *url.URL, id, project string) bool {
+	return containerInProject(ctx, client, base, id, project, false)
+}
+
+func isJSONNull(raw json.RawMessage) bool {
+	return bytes.Equal(bytes.TrimSpace(raw), []byte("null"))
+}
+
+func decodeJSONObject(raw []byte) (map[string]json.RawMessage, error) {
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &obj); err != nil {
+		return nil, err
+	}
+	if obj == nil {
+		return nil, errors.New("expected JSON object")
+	}
+	return obj, nil
+}
+
+func copyAllowed(src map[string]json.RawMessage, allowed []string) map[string]json.RawMessage {
+	out := make(map[string]json.RawMessage, len(allowed))
+	for _, key := range allowed {
+		if val, ok := src[key]; ok {
+			out[key] = val
+		}
+	}
+	return out
+}
+
+func filterSubObject(src map[string]json.RawMessage, key string, allowed []string) (map[string]json.RawMessage, bool, error) {
+	raw, ok := src[key]
+	if !ok || isJSONNull(raw) {
+		return nil, false, nil
+	}
+	sub, err := decodeJSONObject(raw)
+	if err != nil {
+		return nil, false, err
+	}
+	return copyAllowed(sub, allowed), true, nil
+}
+
+func filterInfoJSON(raw []byte) ([]byte, error) {
+	src, err := decodeJSONObject(raw)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(copyAllowed(src, allowedInfoFields))
+}
+
+func filterInspectJSON(raw []byte) ([]byte, error) {
+	src, err := decodeJSONObject(raw)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]json.RawMessage, 9)
+	for _, key := range allowedInspectTopScalars {
+		if val, ok := src[key]; ok {
+			out[key] = val
+		}
+	}
+
+	if state, ok, err := filterSubObject(src, "State", allowedStateFields); err != nil {
+		return nil, err
+	} else if ok {
+		b, err := json.Marshal(state)
+		if err != nil {
+			return nil, err
+		}
+		out["State"] = b
+	}
+
+	if rawCfg, ok := src["Config"]; ok && !isJSONNull(rawCfg) {
+		cfg, err := decodeJSONObject(rawCfg)
+		if err != nil {
+			return nil, err
+		}
+		filteredCfg := copyAllowed(cfg, []string{"Image"})
+		if labels, ok, err := filterSubObject(cfg, "Labels", allowedInspectLabelKeys); err != nil {
+			return nil, err
+		} else if ok {
+			b, err := json.Marshal(labels)
+			if err != nil {
+				return nil, err
+			}
+			filteredCfg["Labels"] = b
+		}
+		b, err := json.Marshal(filteredCfg)
+		if err != nil {
+			return nil, err
+		}
+		out["Config"] = b
+	}
+
+	if hc, ok, err := filterSubObject(src, "HostConfig", allowedHostConfigFields); err != nil {
+		return nil, err
+	} else if ok {
+		b, err := json.Marshal(hc)
+		if err != nil {
+			return nil, err
+		}
+		out["HostConfig"] = b
+	}
+
+	if gd, ok, err := filterSubObject(src, "GraphDriver", allowedGraphDriverFields); err != nil {
+		return nil, err
+	} else if ok {
+		b, err := json.Marshal(gd)
+		if err != nil {
+			return nil, err
+		}
+		out["GraphDriver"] = b
+	}
+
+	if rawNS, ok := src["NetworkSettings"]; ok && !isJSONNull(rawNS) {
+		ns, err := decodeJSONObject(rawNS)
+		if err != nil {
+			return nil, err
+		}
+		filteredNS := copyAllowed(ns, allowedNetworkSettingsFields)
+		if rawNets, ok := ns["Networks"]; ok && !isJSONNull(rawNets) {
+			nets, err := decodeJSONObject(rawNets)
+			if err != nil {
+				return nil, err
+			}
+			filteredNets := make(map[string]map[string]json.RawMessage, len(nets))
+			for name, rawNet := range nets {
+				if isJSONNull(rawNet) {
+					continue
+				}
+				netObj, err := decodeJSONObject(rawNet)
+				if err != nil {
+					return nil, err
+				}
+				filteredNets[name] = copyAllowed(netObj, allowedNetworkFields)
+			}
+			b, err := json.Marshal(filteredNets)
+			if err != nil {
+				return nil, err
+			}
+			filteredNS["Networks"] = b
+		}
+		b, err := json.Marshal(filteredNS)
+		if err != nil {
+			return nil, err
+		}
+		out["NetworkSettings"] = b
+	}
+
+	return json.Marshal(out)
+}
+
+func readBoundedBody(body io.ReadCloser, limitBytes int64) ([]byte, error) {
+	defer func() {
+		if err := body.Close(); err != nil {
+			log.Printf("Failed to close upstream response body: %v", err)
+		}
+	}()
+	data, err := io.ReadAll(io.LimitReader(body, limitBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > limitBytes {
+		return nil, errors.New("upstream response exceeds size limit")
+	}
+	return data, nil
+}
+
+func replaceResponseBody(resp *http.Response, body []byte) {
+	resp.Body = io.NopCloser(bytes.NewReader(body))
+	resp.ContentLength = int64(len(body))
+	resp.Header.Set("Content-Length", strconv.Itoa(len(body)))
+	resp.Header.Set("Content-Type", "application/json")
+	resp.Header.Del("Content-Encoding")
+	resp.Header.Del("Etag")
+}
+
+func modifyFilteredResponse(resp *http.Response) error {
+	if resp.Request == nil {
+		return nil
+	}
+	path := resp.Request.URL.Path
+	var (
+		limitBytes int64
+		filterFn   func([]byte) ([]byte, error)
+	)
+	switch {
+	case infoPathRegex.MatchString(path):
+		limitBytes = maxInfoBodyBytes
+		filterFn = filterInfoJSON
+	case containerInspectRegex.MatchString(path):
+		limitBytes = maxInspectBodyBytes
+		filterFn = filterInspectJSON
+	default:
+		return nil
+	}
+
+	if resp.Request.Method == http.MethodHead {
+		resp.Header.Del("Content-Length")
+		return nil
+	}
+
+	if resp.StatusCode != http.StatusOK {
+		if err := resp.Body.Close(); err != nil {
+			log.Printf("Failed to close upstream error response body: %v", err)
+		}
+		safeErr, err := json.Marshal(map[string]string{"message": http.StatusText(resp.StatusCode)})
+		if err != nil {
+			return err
+		}
+		replaceResponseBody(resp, safeErr)
+		return nil
+	}
+
+	raw, err := readBoundedBody(resp.Body, limitBytes)
+	if err != nil {
+		return err
+	}
+	filtered, err := filterFn(raw)
+	if err != nil {
+		return err
+	}
+	replaceResponseBody(resp, filtered)
+	return nil
+}
+
 func newProxyHandler(parsedURL *url.URL, transport http.RoundTripper, project string) http.Handler {
 	// #nosec G704 -- parsedURL is operator-configured DOCKER_HOST_URL at startup, not derived from incoming requests.
 	proxy := httputil.NewSingleHostReverseProxy(parsedURL)
 	proxy.Transport = transport
+	proxy.ModifyResponse = modifyFilteredResponse
 	lookupClient := &http.Client{Transport: transport, Timeout: 5 * time.Second}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -170,6 +446,16 @@ func newProxyHandler(parsedURL *url.URL, transport http.RoundTripper, project st
 				http.Error(w, "Forbidden", http.StatusForbidden)
 				return
 			}
+		} else if m := containerInspectRegex.FindStringSubmatch(r.URL.Path); m != nil {
+			if !inspectAllowed(r.Context(), lookupClient, parsedURL, m[2], project) {
+				slog.Warn("Denied out-of-scope inspect request", "path", sanitizeLogValue(r.URL.Path))
+				http.Error(w, "Forbidden", http.StatusForbidden)
+				return
+			}
+			// Let http.Transport transparently decompress gzip before ModifyResponse parses JSON.
+			r.Header.Del("Accept-Encoding")
+		} else if infoPathRegex.MatchString(r.URL.Path) && r.Method == http.MethodGet {
+			r.Header.Del("Accept-Encoding")
 		}
 
 		slog.Info("Allowed request", "method", sanitizeLogValue(r.Method), "path", sanitizeLogValue(r.URL.Path))
@@ -214,6 +500,18 @@ func runHealthcheck(ctx context.Context, addr string) int {
 	return 0
 }
 
+// parseDockerHost refuses a base path: the response filter matches the path sent upstream, so a prefix would disable it.
+func parseDockerHost(target string) (*url.URL, error) {
+	u, err := url.Parse(target)
+	if err != nil {
+		return nil, err
+	}
+	if u.Path != "" && u.Path != "/" {
+		return nil, errors.New("must not have a path")
+	}
+	return u, nil
+}
+
 func projectFromEnv(getenv func(string) string) (string, error) {
 	project := strings.TrimSpace(getenv("ALLOWED_COMPOSE_PROJECT"))
 	if project == "" {
@@ -251,7 +549,7 @@ func main() {
 		}
 		parsedURL, _ = url.Parse("http://localhost") // Dummy host for http requests
 	} else {
-		parsedURL, err = url.Parse(targetURL)
+		parsedURL, err = parseDockerHost(targetURL)
 		if err != nil {
 			log.Fatalf("Invalid DOCKER_HOST_URL: %v", err)
 		}

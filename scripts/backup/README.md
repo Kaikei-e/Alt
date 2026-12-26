@@ -4,31 +4,23 @@ Comprehensive backup system implementing 3-2-1 backup strategy for the Alt platf
 
 ## Quick Start
 
-### 1. Initialize Restic Repository
+The scripts run inside the `alt-backup` container. Before you start it, read "Turning the Schedule On" in `docs/runbooks/backup-restore.md`.
+
+### 1. Initialize Restic Repository and Run the First Backup
 
 ```bash
 # Generate Restic password
 openssl rand -base64 32 > secrets/restic_password.txt
 
-# Create backup directory
-sudo mkdir -p /backups/{restic-repo,logs,metrics}
-sudo chown -R $USER:$USER /backups
-
-# Initialize repository
-./scripts/backup/backup-all.sh --init
+docker compose -f compose/compose.yaml -p alt --profile backup up -d --build restic-backup
+docker exec alt-backup /scripts/backup-all.sh --init
 ```
 
-### 2. Run First Backup
+### 2. Check the Backup
 
 ```bash
-./scripts/backup/backup-all.sh
-```
-
-### 3. Verify Backup
-
-```bash
-restic -r /backups/restic-repo snapshots
-restic -r /backups/restic-repo check
+docker exec alt-backup restic snapshots
+docker exec alt-backup restic check
 ```
 
 ## Scripts
@@ -38,7 +30,7 @@ restic -r /backups/restic-repo check
 | `backup-all.sh` | Master backup script for all databases and volumes |
 | `sync-offsite.sh` | Sync to offsite backup server via Tailscale |
 | `backup-metrics.sh` | Generate Prometheus-compatible metrics |
-| `restore-verify.sh` | Automated restore verification (runs weekly) |
+| `restore-verify.sh` | Restore verification (runs on the host, not scheduled by the container) |
 | `crontab` | supercronic schedule for container-based scheduling |
 | `alt-backup.env` | Shared environment configuration |
 
@@ -48,41 +40,41 @@ restic -r /backups/restic-repo check
 
 ```bash
 # Full backup
-./scripts/backup/backup-all.sh
+docker exec alt-backup /scripts/backup-all.sh
 
 # Initialize repository (first run)
-./scripts/backup/backup-all.sh --init
+docker exec alt-backup /scripts/backup-all.sh --init
 
-# PostgreSQL only (for hourly backups)
-./scripts/backup/backup-all.sh --pg-only
+# PostgreSQL only (hourly; Meilisearch and ClickHouse belong to the daily run)
+docker exec alt-backup /scripts/backup-all.sh --pg-only
 
 # Volumes only
-./scripts/backup/backup-all.sh --volumes-only
+docker exec alt-backup /scripts/backup-all.sh --volumes-only
 
 # With prune (remove old snapshots)
-./scripts/backup/backup-all.sh --prune
+docker exec alt-backup /scripts/backup-all.sh --prune
 
 # Verify after backup
-./scripts/backup/backup-all.sh --verify
+docker exec alt-backup /scripts/backup-all.sh --verify
 
 # Dry run
-./scripts/backup/backup-all.sh --dry-run
+docker exec alt-backup /scripts/backup-all.sh --dry-run
 ```
 
 ### sync-offsite.sh
 
 ```bash
 # Check connectivity
-./scripts/backup/sync-offsite.sh --check-only
+docker exec alt-backup /scripts/sync-offsite.sh --check-only
 
 # Full sync
-./scripts/backup/sync-offsite.sh
+docker exec alt-backup /scripts/sync-offsite.sh
 
 # With remote prune
-./scripts/backup/sync-offsite.sh --prune-remote
+docker exec alt-backup /scripts/sync-offsite.sh --prune-remote
 
 # Verify remote
-./scripts/backup/sync-offsite.sh --verify
+docker exec alt-backup /scripts/sync-offsite.sh --verify
 ```
 
 ### restore-verify.sh
@@ -102,31 +94,6 @@ restic -r /backups/restic-repo check
 ```
 
 ## Installation
-
-### systemd Timers
-
-Install the systemd timers for automated backups:
-
-```bash
-# Copy service and timer files
-sudo cp scripts/backup/systemd/*.service /etc/systemd/system/
-sudo cp scripts/backup/systemd/*.timer /etc/systemd/system/
-
-# Update paths in service and timer files: templates ship with the /path/to/Alt placeholder, replace with your own Alt checkout path
-TARGET_PATH="/path/to/your/Alt/checkout"
-sudo sed -i "s|/path/to/Alt|${TARGET_PATH}|g" /etc/systemd/system/alt-backup*.service /etc/systemd/system/alt-backup*.timer
-
-# Reload systemd
-sudo systemctl daemon-reload
-
-# Enable and start timers
-sudo systemctl enable --now alt-backup-hourly.timer
-sudo systemctl enable --now alt-backup-daily.timer
-sudo systemctl enable --now alt-backup-offsite.timer
-
-# Verify timers
-systemctl list-timers | grep alt-backup
-```
 
 ### Docker Compose Profile
 
@@ -152,7 +119,8 @@ docker exec -it alt-backup sh
 | `RESTIC_REPOSITORY` | Restic repo path | `/backups/restic-repo` |
 | `RESTIC_PASSWORD_FILE` | Password file | `/run/secrets/restic_password` |
 | `BACKUP_DIR` | Base backup directory | `/backups` |
-| `HEALTHCHECK_URL` | Healthchecks.io URL | (none) |
+| `HEALTHCHECK_HOURLY_URL`, `HEALTHCHECK_DAILY_URL` | Healthchecks.io URLs of `--pg-only` runs and of all other runs | `HEALTHCHECK_URL` |
+| `HEALTHCHECK_URL` | Healthchecks.io URL for both, when they are not separate | (none) |
 | `TAILSCALE_HOST` | Offsite server | `backup-server` |
 | `REMOTE_REPO` | Remote Restic repo | `sftp:${TAILSCALE_HOST}:/backups/alt/restic-repo` |
 | `REMOTE_KEEP_DAILY` | Remote daily retention | `30` |
@@ -168,9 +136,11 @@ Set up monitoring at https://healthchecks.io:
    - `alt-backup-daily` (24 hour interval, 2 hour grace)
    - `alt-backup-offsite` (24 hour interval, 4 hour grace)
 
-2. Add URLs to environment:
+2. Add the URLs to the host's `.env`; compose ignores them in `alt-backup.env`. With one shared URL, an hourly success hides a failed daily run:
    ```bash
-   export HEALTHCHECK_URL="https://hc-ping.com/your-uuid"
+   HEALTHCHECK_HOURLY_URL="https://hc-ping.com/your-uuid"
+   HEALTHCHECK_DAILY_URL="https://hc-ping.com/your-uuid"
+   HEALTHCHECK_OFFSITE_URL="https://hc-ping.com/your-uuid"
    ```
 
 ## Monitoring
@@ -180,8 +150,8 @@ Set up monitoring at https://healthchecks.io:
 The `backup-metrics.sh` script generates Prometheus-compatible metrics:
 
 ```bash
-./scripts/backup/backup-metrics.sh
-cat /backups/metrics/backup_metrics.prom
+docker exec alt-backup /scripts/backup-metrics.sh
+docker exec alt-backup cat /backups/metrics/backup_metrics.prom
 ```
 
 Configure Prometheus to scrape via node_exporter textfile collector:
@@ -219,20 +189,20 @@ See the full runbook at `docs/runbooks/backup-restore.md`.
 
 **Repository locked**:
 ```bash
-restic -r /backups/restic-repo unlock
+docker exec alt-backup restic unlock
 ```
 
 **Disk space full**:
 ```bash
 # Emergency prune
-restic -r /backups/restic-repo forget --keep-last 3 --prune
+docker exec alt-backup restic forget --keep-last 3 --prune
 ```
 
 **Offsite unreachable**:
 ```bash
 tailscale status
 tailscale ping backup-server
-ssh backup-server 'echo OK'
+docker exec alt-backup ssh backup-server 'echo OK'
 ```
 
 ## Security

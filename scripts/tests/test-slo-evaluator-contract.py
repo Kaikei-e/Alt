@@ -36,6 +36,18 @@ DEAD_SIDECAR_ALERTS = {
     "PkiAgentMetricsAbsent",
 }
 
+RETIRED_KH_RULES = {
+    "kh-availability-burn-high",
+    "kh-availability-burn-elevated",
+    "kh-freshness-stale",
+    "kh-freshness-critical",
+    "kh-tracking-failure-high",
+    "kh-stream-disconnect-surge",
+    "kh-empty-response-high",
+    "kh-malformed-why-high",
+    "kh-degraded-response-high",
+}
+
 
 def check(name: str, condition: bool, detail: str = "") -> None:
     if condition:
@@ -87,6 +99,12 @@ check(
     equal == ["stack", "sli", "service", "journey"],
     f"equal={equal!r} — matching on alertname cannot collapse 14.4x page onto 6x ticket",
 )
+sources = page_ticket[0].get("source_matchers") if page_ticket else []
+check(
+    "a rule that could not be evaluated silences no real ticket",
+    'alertname!~"DatasourceError|DatasourceNoData"' in sources,
+    f"source_matchers={sources!r} — Grafana sends these with the failed rule's own severity",
+)
 
 grafana_kh = load(
     ROOT
@@ -109,6 +127,13 @@ for rule in g_rules:
         str(rule.get("noDataState", "")).upper() != "OK",
         "re-enabling a paused copy with noDataState: OK silently drops missing series",
     )
+
+deleted = {entry.get("uid") for entry in (grafana_kh or {}).get("deleteRules") or []}
+check(
+    "retired Grafana KH rules are deleted, not merely omitted",
+    deleted == RETIRED_KH_RULES,
+    f"Grafana keeps evaluating a rule that only left the file: {sorted(RETIRED_KH_RULES - deleted)}",
+)
 
 alerts_kh = ROOT / "observability" / "alerts" / "knowledge-home-slo-rules.yaml"
 if alerts_kh.is_file():

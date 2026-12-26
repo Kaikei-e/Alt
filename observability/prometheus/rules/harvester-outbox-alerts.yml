@@ -32,8 +32,9 @@
 #     respecting quiet hours). Requiring >= 3 failed events over 1h held for
 #     15m avoids firing on a single isolated bad payload or one exhausted
 #     retry budget while still catching a sustained indexing stall.
-#   - The counter is created on its first increment, so its series is absent
-#     on a process that has never failed an event; absence is the healthy state.
+#   - All six known reasons are seeded at 0 at startup, so plain increase()
+#     counts the first failure after the first scrape. A failure before the
+#     first scrape after a start is not seen.
 
 groups:
   - name: harvester_outbox_alerts

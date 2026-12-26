@@ -63,6 +63,7 @@ func OutboxWorkerJob(repo outboxRepository, ragIntegration rag_integration_port.
 	if repo == nil {
 		panic("outbox-worker: outbox repository is nil — must be wired unconditionally at composition root (see .claude/rules/di-wiring.md)")
 	}
+	initOutboxMetrics()
 	// retries lives here, not inside processOutboxEvents, so the attempt
 	// count survives from one 5s tick to the next for the life of this
 	// job's closure — the whole point of bounding retries at

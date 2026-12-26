@@ -19,6 +19,9 @@ import pathlib
 import sys
 import tempfile
 import textwrap
+from collections.abc import Callable
+
+import yaml
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "scripts"
@@ -372,6 +375,139 @@ check(
     "a fleet pin that still says 14 is detected",
     any("exactly 17" in v for v in audit.audit_pki_ops_surface(prom, fleet14)),
 )
+
+sys.stdout.write("grafana alerting\n")
+
+GRAFANA_DOC = yaml.safe_load(
+    """
+contactPoints:
+  - name: am
+    receivers:
+      - type: prometheus-alertmanager
+        settings: {url: "http://alertmanager:9093"}
+policies:
+  - {receiver: am, group_interval: 1m, repeat_interval: 3m}
+groups:
+  - rules:
+      - uid: log-rule
+        condition: C
+        labels: {stack: logs}
+        data:
+          - refId: A
+            relativeTimeRange: {from: 300, to: 0}
+            model:
+              rawSql: |
+                SELECT ServiceName, countIf(SeverityNumber >= 17) / count() AS ratio
+                FROM otel_logs GROUP BY ServiceName
+          - refId: C
+            model: {type: threshold, conditions: [{evaluator: {params: [5], type: gt}}]}
+      - uid: metric-rule
+        condition: C
+        labels: {stack: backup}
+        data:
+          - refId: A
+            relativeTimeRange: {from: 604800, to: 0}
+            model: {expr: up}
+          - refId: C
+            model: {type: threshold, conditions: [{evaluator: {params: [1], type: lt}}]}
+"""
+)
+GRAFANA_PROM = {
+    "alerting": {"alertmanagers": [{"static_configs": [{"targets": ["alertmanager:9093"]}]}]}
+}
+GRAFANA_AM = {"global": {"resolve_timeout": "10m"}}
+
+
+def grafana_violations(mutate: Callable[[dict, dict, dict], object]) -> list[str]:
+    doc = copy.deepcopy(GRAFANA_DOC)
+    log_rule, metric_rule = doc["groups"][0]["rules"]
+    mutate(doc, log_rule, metric_rule)
+    return audit.audit_grafana_alerting([doc], GRAFANA_PROM, GRAFANA_AM)
+
+
+def set_sql(rule: dict, sql: str) -> None:
+    rule["data"][0]["model"]["rawSql"] = sql
+
+
+check("a routed, evaluable rule set is clean", grafana_violations(lambda *_: None) == [])
+for name, needle, mutate in (
+    (
+        "no notification policy at all is a violation",
+        "nobody is told",
+        lambda doc, *_: doc.pop("policies"),
+    ),
+    (
+        "a policy whose contact point is not Alertmanager is a violation",
+        "nobody is told",
+        lambda doc, *_: doc["contactPoints"][0]["receivers"][0].update(type="email"),
+    ),
+    (
+        "an Alertmanager Prometheus does not use is a violation",
+        "nobody is told",
+        lambda doc, *_: doc["contactPoints"][0]["receivers"][0]["settings"].update(
+            url="http://elsewhere:9093"
+        ),
+    ),
+    (
+        "re-sending slower than resolve_timeout is a violation",
+        "resolve_timeout",
+        lambda doc, *_: doc["policies"][0].update(repeat_interval="9m"),
+    ),
+    (
+        "three numeric columns are a violation",
+        "exactly one numeric column",
+        lambda _, rule, __: set_sql(rule, "SELECT s, countIf(a, b), count(), sum(c) FROM t"),
+    ),
+    (
+        "matching the severity spelling is a violation",
+        "SeverityNumber",
+        lambda _, rule, __: set_sql(rule, "SELECT count() FROM t WHERE SeverityText = 'Fatal'"),
+    ),
+    (
+        "an 8 day range query is a violation",
+        "11,000 points",
+        lambda _, __, rule: rule["data"][0]["relativeTimeRange"].update({"from": 691200}),
+    ),
+    (
+        "a limit on a reduce condition is a violation",
+        "ignores its evaluator",
+        lambda _, rule, __: rule["data"][1]["model"].update(type="reduce"),
+    ),
+    (
+        "a rule without a stack label is a violation",
+        "inhibits it",
+        lambda _, rule, __: rule["labels"].pop("stack"),
+    ),
+):
+    found = grafana_violations(mutate)
+    check(name, len(found) == 1 and needle in found[0])
+
+
+def make_instant(_: dict, __: dict, rule: dict) -> None:
+    rule["data"][0]["relativeTimeRange"]["from"] = 691200
+    rule["data"][0]["model"]["instant"] = True
+
+
+check("an instant query may look back 8 days", grafana_violations(make_instant) == [])
+
+with tempfile.TemporaryDirectory() as root:
+    nested = pathlib.Path(root) / audit.GRAFANA_PROVISIONING_DIR / "alerting" / "team"
+    nested.mkdir(parents=True)
+    (nested / "new-rules.yml").write_text("groups: [{name: from-yml}]\n")
+    loaded = audit.load_grafana_alerting(root)
+check(
+    "rules in a .yml file or a subfolder are audited",
+    [group["name"] for doc in loaded for group in doc["groups"]] == ["from-yml"],
+)
+
+prod_violations = audit.audit_grafana_alerting(
+    audit.load_grafana_alerting(str(ROOT)),
+    audit.load_yaml(str(ROOT / "observability/prometheus/prometheus.yml")),
+    audit.load_yaml(str(ROOT / "observability/alertmanager/alertmanager.yml")),
+)
+check("production Grafana alerts can all reach the operator", prod_violations == [])
+for violation in prod_violations:
+    sys.stdout.write(f"        {violation}\n")
 
 sys.stdout.write(f"\n{RESULTS.passed} passed, {RESULTS.failed} failed\n")
 sys.exit(1 if RESULTS.failed else 0)
