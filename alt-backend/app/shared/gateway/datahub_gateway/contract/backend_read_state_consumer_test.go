@@ -757,10 +757,13 @@ func TestGetTagCooccurrencesContract(t *testing.T) {
 		Given("alt-data-hub has tag cooccurrences").
 		UponReceiving("a GetTagCooccurrences request from alt-backend").
 		WithCompleteRequest(consumer.Request{
-			Method:  "POST",
-			Path:    matchers.String("/services.datahub.v1.DataHubService/GetTagCooccurrences"),
-			Headers: jsonHeaders(),
-			Body:    map[string]interface{}{"tagNames": []string{"AI", "Go"}},
+			Method: "POST",
+			Path:   matchers.String("/services.datahub.v1.DataHubService/GetTagCooccurrences"),
+			Headers: matchers.MapMatcher{
+				"Content-Type":  matchers.String("application/json"),
+				"X-Alt-User-Id": matchers.String(readStateUserID),
+			},
+			Body: map[string]interface{}{"tagNames": []string{"AI", "Go"}},
 		}).
 		WithCompleteResponse(consumer.Response{
 			Status:  200,
@@ -775,7 +778,7 @@ func TestGetTagCooccurrencesContract(t *testing.T) {
 		}).
 		ExecuteTest(t, func(config consumer.MockServerConfig) error {
 			gw := datahub_gateway.NewTagGateway(newDataHubServiceClient(config))
-			items, err := gw.FetchTagCooccurrences(context.Background(), []string{"AI", "Go"})
+			items, err := gw.FetchTagCooccurrences(authedContext(readStateUserID), []string{"AI", "Go"})
 			if err != nil {
 				return fmt.Errorf("FetchTagCooccurrences failed: %w", err)
 			}

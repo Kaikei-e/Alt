@@ -487,10 +487,13 @@ func TestGetLatestArticleByFeedIDContract(t *testing.T) {
 		Given("alt-data-hub has articles for the feed").
 		UponReceiving("a GetLatestArticleByFeedID request from alt-backend").
 		WithCompleteRequest(consumer.Request{
-			Method:  "POST",
-			Path:    matchers.String("/services.datahub.v1.DataHubService/GetLatestArticleByFeedID"),
-			Headers: jsonHeaders(),
-			Body:    map[string]interface{}{"feedId": testFeedID},
+			Method: "POST",
+			Path:   matchers.String("/services.datahub.v1.DataHubService/GetLatestArticleByFeedID"),
+			Headers: matchers.MapMatcher{
+				"Content-Type":  matchers.String("application/json"),
+				"X-Alt-User-Id": matchers.String(testUserID),
+			},
+			Body: map[string]interface{}{"feedId": testFeedID},
 		}).
 		WithCompleteResponse(consumer.Response{
 			Status:  200,
@@ -506,7 +509,7 @@ func TestGetLatestArticleByFeedIDContract(t *testing.T) {
 		}).
 		ExecuteTest(t, func(config consumer.MockServerConfig) error {
 			gw := datahub_gateway.NewLatestArticleGateway(newDataHubServiceClient(config))
-			article, err := gw.FetchLatestArticleByFeedID(context.Background(), uuid.MustParse(testFeedID))
+			article, err := gw.FetchLatestArticleByFeedID(authedContext(testUserID), uuid.MustParse(testFeedID))
 			if err != nil {
 				return fmt.Errorf("FetchLatestArticleByFeedID failed: %w", err)
 			}
