@@ -4,12 +4,14 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"errors"
+	"net/http"
 
 	"github.com/labstack/echo/v5"
 	"golang.org/x/time/rate"
 )
 
-// SessionLimiter gives proven sessions their own allowance; all other cookies share their caller's.
+// SessionLimiter gives proven sessions their own allowance until they are refused; all other cookies share their caller's.
 type SessionLimiter struct {
 	callers  *RateLimiter
 	sessions *RateLimiter
@@ -53,13 +55,15 @@ func (sl *SessionLimiter) middleware(successProvesSession bool) echo.MiddlewareF
 				return tooManyRequests(c, limiter.Limit())
 			}
 
-			if err := next(c); err != nil {
-				return err
-			}
-			if successProvesSession {
+			err := next(c)
+			var refused *echo.HTTPError
+			switch {
+			case err == nil && successProvesSession:
 				sl.sessions.getLimiter(session)
+			case errors.As(err, &refused) && refused.Code == http.StatusUnauthorized:
+				sl.sessions.forget(session)
 			}
-			return nil
+			return err
 		}
 	}
 }

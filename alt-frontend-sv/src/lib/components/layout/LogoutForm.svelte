@@ -10,8 +10,15 @@ let leaving = $state(false);
 
 // Has to finish before the form is sent, while the server still accepts this reader.
 async function forgetReader(): Promise<void> {
-	localStorage.clear();
-	await Promise.all([endSubscription(), endReading()]);
+	const steps = await Promise.allSettled([
+		(async () => localStorage.clear())(),
+		endSubscription(),
+		endReading(),
+	]);
+	const failures = steps.flatMap((step) =>
+		step.status === "rejected" ? [step.reason] : [],
+	);
+	if (failures.length > 0) throw new AggregateError(failures);
 }
 
 async function leave(event: SubmitEvent & { currentTarget: HTMLFormElement }) {

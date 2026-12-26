@@ -96,6 +96,13 @@ func (rl *RateLimiter) knownLimiter(key string) *rate.Limiter {
 	return l.limiter
 }
 
+func (rl *RateLimiter) forget(key string) {
+	rl.mu.Lock()
+	defer rl.mu.Unlock()
+
+	delete(rl.limiters, key)
+}
+
 // cleanupLoop removes stale entries every 3 minutes.
 func (rl *RateLimiter) cleanupLoop() {
 	ticker := time.NewTicker(3 * time.Minute)
