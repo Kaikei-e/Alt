@@ -500,6 +500,18 @@ func runHealthcheck(ctx context.Context, addr string) int {
 	return 0
 }
 
+// parseDockerHost refuses a base path: the response filter matches the path sent upstream, so a prefix would disable it.
+func parseDockerHost(target string) (*url.URL, error) {
+	u, err := url.Parse(target)
+	if err != nil {
+		return nil, err
+	}
+	if u.Path != "" && u.Path != "/" {
+		return nil, errors.New("must not have a path")
+	}
+	return u, nil
+}
+
 func projectFromEnv(getenv func(string) string) (string, error) {
 	project := strings.TrimSpace(getenv("ALLOWED_COMPOSE_PROJECT"))
 	if project == "" {
@@ -537,7 +549,7 @@ func main() {
 		}
 		parsedURL, _ = url.Parse("http://localhost") // Dummy host for http requests
 	} else {
-		parsedURL, err = url.Parse(targetURL)
+		parsedURL, err = parseDockerHost(targetURL)
 		if err != nil {
 			log.Fatalf("Invalid DOCKER_HOST_URL: %v", err)
 		}

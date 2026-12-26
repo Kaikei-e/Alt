@@ -211,7 +211,7 @@ services:
   cadvisor:
     image: gcr.io/cadvisor/cadvisor:v0.51.0
     restart: unless-stopped
-    # Runs as root (no caps) to read root-only /var/lib/docker/image/overlay2/layerdb (ADR-001129).
+    # Runs as root (no caps) to read root-only overlay2 layer mount ids (ADR-001129).
     user: "0:0"
     read_only: true
     security_opt:
@@ -229,8 +229,8 @@ services:
     volumes:
       # Host cgroup v1/v2 controller hierarchy for CPU, memory, and I/O metrics
       - /sys:/sys:ro
-      # Docker image layerdb metadata only (needed to resolve container names)
-      - /var/lib/docker/image:/var/lib/docker/image:ro
+      # Layer mount ids only (needed to resolve container names); the rest of the image store holds image configs
+      - /var/lib/docker/image/overlay2/layerdb/mounts:/var/lib/docker/image/overlay2/layerdb/mounts:ro
       # Physical block device identification for disk I/O metrics mapping
       - /dev/disk/:/dev/disk:ro
     # Host loopback metrics publishing (same pattern as prometheus / pact-broker).

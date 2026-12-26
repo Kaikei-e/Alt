@@ -248,15 +248,15 @@ host_paths:
 
   - id: docker-data-root
     env: null
-    path: /var/lib/docker/image
+    path: /var/lib/docker/image/overlay2/layerdb/mounts
     kind: dir
     owner: null
     mode: null
     create_host_path: true
     mounts:
-      - {service: cadvisor, target: /var/lib/docker/image, read_only: true}
+      - {service: cadvisor, target: /var/lib/docker/image/overlay2/layerdb/mounts, read_only: true}
     provision: |
-      Docker Engine's image layer metadata, read by cAdvisor to resolve
+      Docker Engine's layer mount ids, read by cAdvisor to resolve
       overlay2 read-write layer IDs and container names (ADR-001129).
 
   - id: sysfs
