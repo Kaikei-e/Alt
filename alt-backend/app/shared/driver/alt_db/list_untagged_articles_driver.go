@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"time"
+
+	"alt/utils/safeconv"
 )
 
 // InternalUntaggedArticle represents an article without tags.
@@ -19,26 +21,13 @@ type InternalUntaggedArticle struct {
 // ListUntaggedArticles returns articles that have no entries in article_tags,
 // using backward keyset pagination (created_at DESC, id DESC).
 // Articles with NULL feed_id are excluded since they cannot receive tags.
+// The total is reported on the first page only.
 func (r *InternalRepository) ListUntaggedArticles(ctx context.Context, lastCreatedAt *time.Time, lastID string, limit int) ([]InternalUntaggedArticle, *time.Time, string, int32, error) {
-	var totalCount int32
 	var query string
 	var args []any
+	firstPage := lastCreatedAt == nil || lastCreatedAt.IsZero()
 
-	if lastCreatedAt == nil || lastCreatedAt.IsZero() {
-		// Count total untagged articles only on the first page (no cursor)
-		err := r.pool.QueryRow(ctx, `
-			SELECT COUNT(*)
-			FROM articles a
-			WHERE NOT EXISTS (
-				SELECT 1 FROM article_tags at WHERE at.article_id = a.id
-			)
-			AND a.feed_id IS NOT NULL
-			AND a.deleted_at IS NULL
-		`).Scan(&totalCount)
-		if err != nil {
-			return nil, nil, "", 0, fmt.Errorf("count untagged: %w", err)
-		}
-
+	if firstPage {
 		query = `
 			WITH page_ids AS (
 				SELECT a.id, a.created_at
@@ -97,6 +86,26 @@ func (r *InternalRepository) ListUntaggedArticles(ctx context.Context, lastCreat
 
 	if err = rows.Err(); err != nil {
 		return nil, nil, "", 0, fmt.Errorf("iterate untagged: %w", err)
+	}
+
+	if !firstPage {
+		return articles, nextCreatedAt, nextID, 0, nil
+	}
+	// A page that is not full is the whole backlog. Counting scans every article_tags row.
+	totalCount := safeconv.Int32(len(articles))
+	if len(articles) >= limit {
+		err := r.pool.QueryRow(ctx, `
+			SELECT COUNT(*)
+			FROM articles a
+			WHERE NOT EXISTS (
+				SELECT 1 FROM article_tags at WHERE at.article_id = a.id
+			)
+			AND a.feed_id IS NOT NULL
+			AND a.deleted_at IS NULL
+		`).Scan(&totalCount)
+		if err != nil {
+			return nil, nil, "", 0, fmt.Errorf("count untagged: %w", err)
+		}
 	}
 
 	return articles, nextCreatedAt, nextID, totalCount, nil

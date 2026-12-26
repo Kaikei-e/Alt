@@ -120,7 +120,6 @@ class TestProcessArticleBatchBackfill:
         """Backfill fetches pages until batch_limit is reached and updates both cursors."""
         batch_limit = 3
         processor, mocks = _build_processor(batch_limit=batch_limit)
-        mocks["fetcher"].count_untagged_articles.return_value = 10
 
         page1 = [
             _article("art-1", "2026-10-23T10:00:00Z"),
@@ -155,7 +154,6 @@ class TestProcessArticleBatchBackfill:
     def test_transitions_to_backfill_completed_after_three_consecutive_empty_fetches(self) -> None:
         """Three consecutive empty fetch_articles calls mark backfill_completed = True."""
         processor, mocks = _build_processor(batch_limit=5)
-        mocks["fetcher"].count_untagged_articles.return_value = 5
         mocks["fetcher"].fetch_articles.return_value = []
 
         empty_fetches_threshold = 3
@@ -168,13 +166,12 @@ class TestProcessArticleBatchBackfill:
         assert processor.consecutive_empty_backfill_fetches == empty_fetches_threshold
         assert processor.backfill_completed is True
 
-    def test_hybrid_mode_merges_forward_stats_when_no_untagged_articles_remain(self) -> None:
-        """When hybrid forward pass processes articles and count_untagged_articles is 0,
-        backfill returns the forward processing counts instead of zeros."""
+    def test_hybrid_mode_ends_the_cycle_when_forward_saw_the_whole_backlog(self) -> None:
+        """A forward page that was not full leaves nothing for backfill to look for."""
         processor, mocks = _build_processor(batch_limit=5)
         mocks["cursor_manager"].forward_cursor_created_at = "2026-10-23T00:00:00Z"
         mocks["cursor_manager"].forward_cursor_id = "art-fwd-1"
-        mocks["fetcher"].count_untagged_articles.return_value = 0
+        mocks["fetcher"].fetch_articles.return_value = []
 
         expected_forward_processed = 2
         with patch.object(
@@ -184,6 +181,7 @@ class TestProcessArticleBatchBackfill:
                 "total_processed": expected_forward_processed,
                 "successful": expected_forward_processed,
                 "failed": 0,
+                "has_more_pending": False,
             },
         ) as mock_forward:
             stats = processor.process_article_batch_backfill(None, mocks["cursor_manager"])
@@ -193,6 +191,7 @@ class TestProcessArticleBatchBackfill:
         assert stats["successful"] == expected_forward_processed
         assert stats["failed"] == 0
         assert stats["has_more_pending"] is False
+        mocks["fetcher"].fetch_articles.assert_not_called()
 
     def test_hybrid_mode_returns_early_when_forward_reaches_batch_limit(self) -> None:
         """When hybrid forward pass fills the entire batch_limit, backfill returns immediately."""
@@ -205,28 +204,17 @@ class TestProcessArticleBatchBackfill:
             stats = processor.process_article_batch_backfill(None, mocks["cursor_manager"])
 
         assert stats is forward_result
-        mocks["fetcher"].count_untagged_articles.assert_not_called()
+        mocks["fetcher"].fetch_articles.assert_not_called()
 
     def test_hybrid_mode_continues_backfill_on_unexpected_forward_error(self) -> None:
         """Unexpected non-ModelLoadError errors in hybrid forward pass must not abort backfill."""
         processor, mocks = _build_processor(batch_limit=2)
         mocks["cursor_manager"].forward_cursor_created_at = "2026-10-23T00:00:00Z"
         mocks["cursor_manager"].forward_cursor_id = "art-fwd-1"
-        mocks["fetcher"].count_untagged_articles.return_value = 0
+        mocks["fetcher"].fetch_articles.return_value = []
 
         with patch.object(processor, "process_article_batch_forward", side_effect=AttributeError("unexpected")):
             stats = processor.process_article_batch_backfill(None, mocks["cursor_manager"])
-
-        assert stats["failed"] == 0
-        mocks["fetcher"].count_untagged_articles.assert_called_once()
-
-    def test_backfill_continues_when_count_untagged_raises_unexpected_error(self) -> None:
-        """Unexpected errors from count_untagged_articles pre-check must not abort backfill."""
-        processor, mocks = _build_processor(batch_limit=2)
-        mocks["fetcher"].count_untagged_articles.side_effect = AttributeError("unexpected")
-        mocks["fetcher"].fetch_articles.return_value = []
-
-        stats = processor.process_article_batch_backfill(None, mocks["cursor_manager"])
 
         assert stats["failed"] == 0
         mocks["fetcher"].fetch_articles.assert_called_once()

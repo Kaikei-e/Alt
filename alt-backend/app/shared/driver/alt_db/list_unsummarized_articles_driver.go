@@ -18,18 +18,21 @@ type InternalUnsummarizedArticle struct {
 
 // ListUnsummarizedArticles returns articles that have no entries in article_summaries,
 // using backward keyset pagination (created_at DESC, id DESC).
+// MATERIALIZED keeps LIMIT away from the anti join: beside it, the planner probes one article at a time until the page fills.
 func (r *InternalRepository) ListUnsummarizedArticles(ctx context.Context, lastCreatedAt *time.Time, lastID string, limit int) ([]InternalUnsummarizedArticle, *time.Time, string, error) {
 	var query string
 	var args []any
 
 	if lastCreatedAt == nil || lastCreatedAt.IsZero() {
 		query = `
-			WITH page_ids AS (
+			WITH unsummarized AS MATERIALIZED (
 				SELECT a.id, a.created_at
 				FROM articles a
 				WHERE NOT EXISTS (SELECT 1 FROM article_summaries s WHERE s.article_id = a.id)
 				  AND a.deleted_at IS NULL
-				ORDER BY a.created_at DESC, a.id DESC
+			), page_ids AS (
+				SELECT id, created_at FROM unsummarized
+				ORDER BY created_at DESC, id DESC
 				LIMIT $1
 			)
 			SELECT a.id, a.title, a.content, a.url, a.created_at, a.user_id
@@ -40,13 +43,15 @@ func (r *InternalRepository) ListUnsummarizedArticles(ctx context.Context, lastC
 		args = []any{limit}
 	} else {
 		query = `
-			WITH page_ids AS (
+			WITH unsummarized AS MATERIALIZED (
 				SELECT a.id, a.created_at
 				FROM articles a
 				WHERE NOT EXISTS (SELECT 1 FROM article_summaries s WHERE s.article_id = a.id)
 				  AND a.deleted_at IS NULL
 				  AND (a.created_at, a.id) < ($1, $2)
-				ORDER BY a.created_at DESC, a.id DESC
+			), page_ids AS (
+				SELECT id, created_at FROM unsummarized
+				ORDER BY created_at DESC, id DESC
 				LIMIT $3
 			)
 			SELECT a.id, a.title, a.content, a.url, a.created_at, a.user_id

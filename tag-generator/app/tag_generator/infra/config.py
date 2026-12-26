@@ -31,7 +31,7 @@ class BatchConfig(BaseSettings):
 
     model_config = SettingsConfigDict(env_prefix="TAG_")
 
-    batch_limit: int = Field(default=75, gt=0, le=1000)
+    batch_limit: int = Field(default=75, gt=0, le=500)
     progress_log_interval: int = Field(default=10, gt=0)
     enable_gc_collection: bool = True
     memory_cleanup_interval: int = Field(default=25, gt=0)
@@ -51,7 +51,8 @@ class TagGeneratorConfig(BaseSettings):
         default=180, gt=0, description="Seconds between processing batches when work is pending"
     )
     error_retry_interval: int = Field(default=60, gt=0, description="Seconds to wait after errors")
-    batch_limit: int = Field(default=75, gt=0, le=1000, description="Articles per processing cycle")
+    # ListUntaggedArticles never returns more than 500; a shorter page has to mean the end of the backlog.
+    batch_limit: int = Field(default=75, gt=0, le=500, description="Articles per processing cycle")
     progress_log_interval: int = Field(default=10, gt=0, description="Log progress every N articles")
     enable_gc_collection: bool = Field(default=True, description="Enable manual garbage collection")
     memory_cleanup_interval: int = Field(default=25, gt=0, description="Articles between memory cleanup")
