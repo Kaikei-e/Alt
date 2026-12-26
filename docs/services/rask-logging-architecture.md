@@ -117,7 +117,7 @@ _Last reviewed: September 5, 2026_
 3. **Exporter Abstraction**:
    - `LogExporter` trait (`port/log_exporter.rs`) - for legacy logs
    - `OTelExporter` trait (`port/otel_exporter.rs`) - for OTel logs/traces
-   - `BatchWriter` (`adapter/clickhouse/batch_writer.rs`) - implements both traits, buffers on a channel and flushes to ClickHouse every 5s
+   - `BatchWriter` (`adapter/clickhouse/batch_writer.rs`) - implements both traits, buffers on a channel and flushes to ClickHouse every 5s for OTel; legacy logs are committed in 2s windows and acknowledged after the insert
 
 **OTel Dependencies** (Cargo.toml):
 ```toml

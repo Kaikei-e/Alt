@@ -166,6 +166,9 @@ SQL
     # copy of its DDL here.
     echo "Re-applying http_logs_mv from migrations/003_create_http_logs_mv.sql..."
     ch --database "${CLICKHOUSE_DB}" --multiquery < "${MIGRATIONS_DIR}/003_create_http_logs_mv.sql"
+    # The merge rules were set on the table that was just dropped.
+    echo "Re-applying merge rules from migrations/013_merge_rules_for_small_tables.sql..."
+    ch --database "${CLICKHOUSE_DB}" --multiquery < "${MIGRATIONS_DIR}/013_merge_rules_for_small_tables.sql"
     echo "'logs' table rebuilt with date-aligned partition."
 }
 

@@ -1,7 +1,4 @@
-//! How many `INSERT`s `ClickHouse` receives for logs, and when callers are answered.
-//!
-//! Runs the public `BatchWriter` against a local HTTP server standing in for
-//! `ClickHouse`, so the assertions are about what the database sees.
+//! What `ClickHouse` receives for logs, and when callers are answered, seen from a stand-in HTTP server.
 
 use axum::Router;
 use axum::body::Bytes;
@@ -33,8 +30,7 @@ impl Received {
         self.0.lock().unwrap_or_else(PoisonError::into_inner).len()
     }
 
-    /// When the only insert carrying `message` was stored. Panics if the
-    /// message is missing or was stored more than once.
+    /// When `message` was stored; panics unless it was stored exactly once.
     fn stored_at(&self, message: &str) -> Instant {
         let inserts = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let needle = message.as_bytes();
@@ -88,8 +84,7 @@ async fn start() -> Fixture {
         .with_compression(Compression::None);
     let shutdown = CancellationToken::new();
     let (writer, flush_loop) = BatchWriter::spawn(client, shutdown.clone());
-    // The loop's timers fire once immediately; let that pass so every test
-    // starts between two flushes, as a running process does.
+    // The loop's timers fire once immediately; start between two flushes, as a running process does.
     tokio::time::sleep(Duration::from_millis(50)).await;
     Fixture {
         writer: Arc::new(writer),
@@ -122,8 +117,7 @@ fn entry(message: &str) -> EnrichedLogEntry {
     }
 }
 
-/// Every insert becomes a part that `ClickHouse` has to merge into the day's
-/// data, so callers a fraction of a second apart must not each cost one.
+/// Every insert is a part `ClickHouse` has to merge, so callers close together must not each cost one.
 #[tokio::test]
 async fn callers_close_together_share_an_insert_and_are_answered_after_it() {
     let fx = start().await;
@@ -153,8 +147,7 @@ async fn callers_close_together_share_an_insert_and_are_answered_after_it() {
     );
 }
 
-/// A forwarder has one request in flight at a time. If a full batch had to sit
-/// out the window, a backlog would drain at one batch per window.
+/// A forwarder has one request in flight, so a held full batch would throttle its backlog.
 #[tokio::test]
 async fn a_full_forwarder_batch_is_written_without_waiting() {
     let fx = start().await;
@@ -171,8 +164,7 @@ async fn a_full_forwarder_batch_is_written_without_waiting() {
     fx.received.stored_at("row-0999");
 }
 
-/// The process has a few seconds to exit. Callers still waiting for their
-/// window must be written and answered at once.
+/// The process has a few seconds to exit and must not spend them on the window.
 #[tokio::test]
 async fn shutdown_stores_and_answers_waiting_callers_at_once() {
     let fx = start().await;

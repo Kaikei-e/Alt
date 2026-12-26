@@ -1,19 +1,5 @@
 #!/usr/bin/env bash
-# Write-amplification guard for the ClickHouse log and trace tables.
-#
-# With the stock merge rules, a table that holds only a few MB per day rewrites
-# the whole day each time one or two tiny inserts arrive: the selector treats
-# every small part as costing 5 MiB, then trims the small parts off the range it
-# picked, so what is left is "the big part plus one".
-#
-# Applies the repo's own migrations to a throwaway server and trickles small
-# inserts next to one large part, in two partitions per table:
-#   growing  a part still under the merge size cap. Rewriting it is fine, but
-#            each rewrite must absorb at least MIN_FAN_IN inserts.
-#   grown    a part over the cap. It must not be rewritten at all.
-#
-# Needs Docker. Touches no running stack: own container, no published port,
-# removed on exit.
+# Asserts that small inserts do not make merges rewrite the big part (throwaway server, needs Docker).
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -22,6 +8,7 @@ NAME="${CLICKHOUSE_TEST_NAME:-alt-clickhouse-merge-rewrite-$$}"
 SMALL_INSERTS=80
 SMALL_ROWS=5
 MIN_FAN_IN=10
+# growing: under the merge size cap, may be rewritten once per MIN_FAN_IN inserts; grown: over it, never.
 declare -A BIG_ROWS=([growing]=10000 [grown]=60000)
 declare -A DAY=([growing]="$(date -u -d '+1 day' +%F)" [grown]="$(date -u -d '+2 day' +%F)")
 TABLES=(logs otel_logs otel_traces)
@@ -46,16 +33,17 @@ docker run -d --name "$NAME" --memory 1500m --cpus 2 --ulimit nofile=262144:2621
   -v "$REPO_ROOT/clickhouse/config/system_tables.xml:/etc/clickhouse-server/config.d/system_tables.xml:ro" \
   "$IMAGE" >/dev/null
 
+# A fresh data directory gets its `logs` table rebuilt after the migrations.
 ready=0
 for _ in $(seq 1 120); do
-  if docker logs "$NAME" 2>&1 | grep "Migrations completed" >/dev/null; then
+  if docker logs "$NAME" 2>&1 | grep "'logs' table rebuilt" >/dev/null; then
     ready=1
     break
   fi
   sleep 0.5
 done
 if [ "$ready" -ne 1 ]; then
-  echo "FAIL  migrations did not complete"
+  echo "FAIL  schema was not applied"
   docker logs "$NAME" 2>&1 | tail -20
   exit 1
 fi
@@ -63,7 +51,7 @@ fi
 # Runs the statements on stdin.
 ch() {
   docker exec -i "$NAME" clickhouse-client -u lab --password "$(cat "$PW_DIR/pw")" \
-    -d rask_logs --multiquery "$@"
+    -d rask_logs --multiquery
 }
 
 columns() {
