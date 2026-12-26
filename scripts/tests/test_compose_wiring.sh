@@ -406,8 +406,9 @@ def handed_out(network, address):
     return not any(ranges) or any(ip_address(address) in ip_network(r) for r in ranges if r)
 
 WITH_RANGE = {"ipam": {"config": [{"subnet": "10.0.0.0/24", "ip_range": "10.0.0.128/25"}]}}
-check(handed_out(WITH_RANGE, "10.0.0.130") and not handed_out(WITH_RANGE, "10.0.0.2"),
-      "self-check: a fixed address is accepted only outside the network's ip_range")
+check(handed_out(WITH_RANGE, "10.0.0.130") and not handed_out(WITH_RANGE, "10.0.0.2")
+      and handed_out(WITH_RANGE, "fd00::2"),
+      "self-check: a fixed address is accepted only outside the ip_range of its own address family")
 pinned = [f"{name} {address} on {net}"
           for name, svc in sorted(services.items())
           for net, attachment in (svc.get("networks") or {}).items()
@@ -420,6 +421,9 @@ admin_host = env("kratos").get("SERVE_ADMIN_HOST")
 aliases = {net: (attachment or {}).get("aliases") or [] for net, attachment in services["kratos"]["networks"].items()}
 check([net for net, names in aliases.items() if admin_host in names] == ["kratos-admin"],
       f"kratos SERVE_ADMIN_HOST is an alias that exists on the kratos-admin network only (got {admin_host})")
+check(cfg["networks"]["kratos-admin"].get("internal") is True, "the kratos-admin network is internal")
+members = sorted(name for name, svc in services.items() if "kratos-admin" in (svc.get("networks") or {}))
+check(members == ["auth-hub", "kratos"], f"only auth-hub and kratos join the kratos-admin network (got {members})")
 
 # ── 3h. The poolers notice within a second that a database is back ───────────
 for name in ("pgbouncer", "pgbouncer-kratos"):

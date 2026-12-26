@@ -26,8 +26,10 @@ class _FakePostgres:
     """Enough of the PostgreSQL wire protocol to log in and to answer statements without parameters."""
 
     def __init__(self) -> None:
-        self._clients: set[asyncio.StreamWriter] = set()
+        self._clients: list[asyncio.StreamWriter] = []
         self._server: asyncio.Server | None = None
+        self.refusals = 0
+        self.closed_by_client = 0
 
     @property
     def dsn(self) -> str:
@@ -37,11 +39,11 @@ class _FakePostgres:
     async def start(self) -> None:
         self._server = await asyncio.start_server(self._serve, "127.0.0.1", 0)
 
-    def cut_connections(self) -> None:
-        """What a restarted database looks like to its clients: every session is gone, new ones are welcome."""
-        for writer in self._clients:
+    def cut_connections(self, count: int | None = None) -> None:
+        """What a restarted database looks like to its clients: old sessions are gone, new ones are welcome."""
+        for writer in self._clients[:count]:
             writer.close()
-        self._clients.clear()
+        del self._clients[:count]
 
     async def stop(self) -> None:
         self.cut_connections()
@@ -50,7 +52,7 @@ class _FakePostgres:
         await self._server.wait_closed()
 
     async def _serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        self._clients.add(writer)
+        self._clients.append(writer)
         with contextlib.suppress(asyncio.IncompleteReadError, ConnectionError):
             await self._log_in(reader, writer)
             while True:
@@ -58,7 +60,10 @@ class _FakePostgres:
                 body = await reader.readexactly(int.from_bytes(await reader.readexactly(4), "big") - 4)
                 if kind == b"Q":
                     writer.write(self._answer(body.rstrip(b"\0")))
-        self._clients.discard(writer)
+                elif kind == b"X":
+                    self.closed_by_client += 1
+        if writer in self._clients:
+            self._clients.remove(writer)
         writer.close()
 
     @staticmethod
@@ -76,8 +81,10 @@ class _FakePostgres:
             + _message(b"Z", b"I")
         )
 
-    @staticmethod
-    def _answer(statement: bytes) -> bytes:
+    def _answer(self, statement: bytes) -> bytes:
+        if self.refusals:
+            self.refusals -= 1
+            return _message(b"E", b"SERROR\0C57014\0Mcanceling statement\0\0") + _message(b"Z", b"I")
         if not statement:
             return _message(b"I") + _message(b"Z", b"I")
         status = b"I" if statement.startswith((b"COMMIT", b"ROLLBACK")) else b"T"
@@ -98,6 +105,8 @@ async def main_module(database: _FakePostgres, monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setenv("ACOLYTE_DB_DSN", database.dsn)
     monkeypatch.delitem(sys.modules, "main", raising=False)
     module = importlib.import_module("main")
+    # A repeated statement would switch to the extended protocol, which the fake server does not speak.
+    module._pool.kwargs = {"prepare_threshold": None}
     await module._pool.open()
     yield module
     await module._pool.close()
@@ -110,12 +119,16 @@ async def _statement(module: ModuleType, together: asyncio.Barrier | None = None
             await together.wait()
 
 
+async def _concurrent_statements(module: ModuleType) -> None:
+    together = asyncio.Barrier(_POOLED)
+    await asyncio.gather(*(_statement(module, together) for _ in range(_POOLED)))
+
+
 @pytest.mark.asyncio
 async def test_reads_after_a_database_restart_are_answered_within_two_seconds(
     main_module: ModuleType, database: _FakePostgres
 ) -> None:
-    together = asyncio.Barrier(_POOLED)
-    await asyncio.gather(*(_statement(main_module, together) for _ in range(_POOLED)))
+    await _concurrent_statements(main_module)
     assert main_module._pool.get_stats()["pool_available"] == _POOLED
 
     database.cut_connections()
@@ -123,3 +136,30 @@ async def test_reads_after_a_database_restart_are_answered_within_two_seconds(
     async with asyncio.timeout(2):
         for _ in range(_POOLED):
             await _statement(main_module)
+
+
+@pytest.mark.asyncio
+async def test_recovery_from_an_outage_never_closes_a_working_connection(
+    main_module: ModuleType, database: _FakePostgres
+) -> None:
+    await _concurrent_statements(main_module)
+
+    async with asyncio.timeout(2):
+        for _ in range(3):
+            database.cut_connections(2)
+            await _concurrent_statements(main_module)
+
+    assert database.closed_by_client == 0
+
+
+@pytest.mark.asyncio
+async def test_an_error_on_a_living_connection_closes_no_connection(
+    main_module: ModuleType, database: _FakePostgres
+) -> None:
+    await _concurrent_statements(main_module)
+
+    database.refusals = 1
+    await _statement(main_module)
+
+    assert database.refusals == 0
+    assert database.closed_by_client == 0
