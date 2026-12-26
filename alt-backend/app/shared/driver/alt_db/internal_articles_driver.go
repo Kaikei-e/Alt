@@ -23,6 +23,8 @@ type InternalArticleWithTags struct {
 	// PublishedAt mirrors the nullable articles.published_at column. nil means
 	// the row carries no source publication timestamp.
 	PublishedAt *time.Time
+	// FeedPubDate is feeds.pub_date of the article's feed item: nil without an item, the zero time when the feed gave no date.
+	FeedPubDate *time.Time
 }
 
 // InternalDeletedArticle is the driver-level model for deleted articles.
@@ -38,15 +40,16 @@ func (r *InternalRepository) ListArticlesWithTags(ctx context.Context, lastCreat
 
 	if lastCreatedAt == nil || lastCreatedAt.IsZero() {
 		query = `
-			SELECT a.id, a.title, a.content, a.created_at, a.user_id, a.language,
+			SELECT a.id, a.title, a.content, a.created_at, a.published_at, f.pub_date, a.user_id, a.language,
 				   COALESCE(tags.tag_names, '{}') as tag_names
 			FROM (
-				SELECT id, title, content, created_at, user_id, language
+				SELECT id, title, content, created_at, published_at, feed_id, user_id, language
 				FROM articles
 				WHERE deleted_at IS NULL
 				ORDER BY created_at DESC, id DESC
 				LIMIT $1
 			) a
+			LEFT JOIN feeds f ON f.id = a.feed_id
 			LEFT JOIN LATERAL (
 				SELECT ARRAY_AGG(t.tag_name ORDER BY t.tag_name) as tag_names
 				FROM article_tags at
@@ -58,16 +61,17 @@ func (r *InternalRepository) ListArticlesWithTags(ctx context.Context, lastCreat
 		args = []interface{}{limit}
 	} else {
 		query = `
-			SELECT a.id, a.title, a.content, a.created_at, a.user_id, a.language,
+			SELECT a.id, a.title, a.content, a.created_at, a.published_at, f.pub_date, a.user_id, a.language,
 				   COALESCE(tags.tag_names, '{}') as tag_names
 			FROM (
-				SELECT id, title, content, created_at, user_id, language
+				SELECT id, title, content, created_at, published_at, feed_id, user_id, language
 				FROM articles
 				WHERE deleted_at IS NULL
 				  AND (created_at, id) < ($1, $2)
 				ORDER BY created_at DESC, id DESC
 				LIMIT $3
 			) a
+			LEFT JOIN feeds f ON f.id = a.feed_id
 			LEFT JOIN LATERAL (
 				SELECT ARRAY_AGG(t.tag_name ORDER BY t.tag_name) as tag_names
 				FROM article_tags at
@@ -93,7 +97,7 @@ func (r *InternalRepository) ListArticlesWithTags(ctx context.Context, lastCreat
 		var article InternalArticleWithTags
 		var tagNames []string
 
-		if err := rows.Scan(&article.ID, &article.Title, &article.Content, &article.CreatedAt, &article.UserID, &article.Language, &tagNames); err != nil {
+		if err := rows.Scan(&article.ID, &article.Title, &article.Content, &article.CreatedAt, &article.PublishedAt, &article.FeedPubDate, &article.UserID, &article.Language, &tagNames); err != nil {
 			return nil, nil, "", err
 		}
 
@@ -117,16 +121,17 @@ func (r *InternalRepository) ListArticlesWithTagsForward(ctx context.Context, in
 
 	if lastCreatedAt == nil || lastCreatedAt.IsZero() {
 		query = `
-			SELECT a.id, a.title, a.content, a.created_at, a.user_id, a.language,
+			SELECT a.id, a.title, a.content, a.created_at, a.published_at, f.pub_date, a.user_id, a.language,
 				   COALESCE(tags.tag_names, '{}') as tag_names
 			FROM (
-				SELECT id, title, content, created_at, user_id, language
+				SELECT id, title, content, created_at, published_at, feed_id, user_id, language
 				FROM articles
 				WHERE deleted_at IS NULL
 				  AND created_at > $1
 				ORDER BY created_at ASC, id ASC
 				LIMIT $2
 			) a
+			LEFT JOIN feeds f ON f.id = a.feed_id
 			LEFT JOIN LATERAL (
 				SELECT ARRAY_AGG(t.tag_name ORDER BY t.tag_name) as tag_names
 				FROM article_tags at
@@ -138,10 +143,10 @@ func (r *InternalRepository) ListArticlesWithTagsForward(ctx context.Context, in
 		args = []interface{}{*incrementalMark, limit}
 	} else {
 		query = `
-			SELECT a.id, a.title, a.content, a.created_at, a.user_id, a.language,
+			SELECT a.id, a.title, a.content, a.created_at, a.published_at, f.pub_date, a.user_id, a.language,
 				   COALESCE(tags.tag_names, '{}') as tag_names
 			FROM (
-				SELECT id, title, content, created_at, user_id, language
+				SELECT id, title, content, created_at, published_at, feed_id, user_id, language
 				FROM articles
 				WHERE deleted_at IS NULL
 				  AND created_at > $1
@@ -149,6 +154,7 @@ func (r *InternalRepository) ListArticlesWithTagsForward(ctx context.Context, in
 				ORDER BY created_at ASC, id ASC
 				LIMIT $4
 			) a
+			LEFT JOIN feeds f ON f.id = a.feed_id
 			LEFT JOIN LATERAL (
 				SELECT ARRAY_AGG(t.tag_name ORDER BY t.tag_name) as tag_names
 				FROM article_tags at
@@ -174,7 +180,7 @@ func (r *InternalRepository) ListArticlesWithTagsForward(ctx context.Context, in
 		var article InternalArticleWithTags
 		var tagNames []string
 
-		if err := rows.Scan(&article.ID, &article.Title, &article.Content, &article.CreatedAt, &article.UserID, &article.Language, &tagNames); err != nil {
+		if err := rows.Scan(&article.ID, &article.Title, &article.Content, &article.CreatedAt, &article.PublishedAt, &article.FeedPubDate, &article.UserID, &article.Language, &tagNames); err != nil {
 			return nil, nil, "", err
 		}
 
@@ -256,23 +262,24 @@ func (r *InternalRepository) GetLatestArticleTimestamp(ctx context.Context) (*ti
 // GetArticleWithTagsByID retrieves a single article with tags by ID.
 func (r *InternalRepository) GetArticleWithTagsByID(ctx context.Context, articleID string) (*InternalArticleWithTags, error) {
 	query := `
-		SELECT a.id, a.title, a.content, a.created_at, a.published_at, a.user_id, a.language,
+		SELECT a.id, a.title, a.content, a.created_at, a.published_at, f.pub_date, a.user_id, a.language,
 			   COALESCE(
 				   array_agg(t.tag_name ORDER BY t.tag_name) FILTER (WHERE t.tag_name IS NOT NULL),
 				   '{}'
 			   ) as tag_names
 		FROM articles a
+		LEFT JOIN feeds f ON f.id = a.feed_id
 		LEFT JOIN article_tags at ON a.id = at.article_id
 		LEFT JOIN feed_tags t ON at.feed_tag_id = t.id
 		WHERE a.id = $1 AND a.deleted_at IS NULL
-		GROUP BY a.id
+		GROUP BY a.id, f.pub_date
 	`
 
 	var article InternalArticleWithTags
 	var tagNames []string
 
 	err := r.pool.QueryRow(ctx, query, articleID).Scan(
-		&article.ID, &article.Title, &article.Content, &article.CreatedAt, &article.PublishedAt, &article.UserID, &article.Language, &tagNames,
+		&article.ID, &article.Title, &article.Content, &article.CreatedAt, &article.PublishedAt, &article.FeedPubDate, &article.UserID, &article.Language, &tagNames,
 	)
 	if err != nil {
 		return nil, err

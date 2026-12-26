@@ -43,6 +43,7 @@ func searchIndexerStates() models.StateHandlers {
 	return noopStates(
 		"articles exist in the database",
 		"articles with tags exist for backward pagination",
+		"articles with tags exist after the incremental mark",
 		"an article with a source publication timestamp exists",
 	)
 }

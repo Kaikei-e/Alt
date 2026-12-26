@@ -185,6 +185,7 @@ func startStubServer(t *testing.T) int {
 		})
 	dataHubProcedure(mux, "GetLatestArticleTimestamp", latestArticleTimestampHandler)
 
+	// Serves both list procedures. publishedAt differs from createdAt for the reason given on GetArticleByID.
 	listArticlesWithTagsHandler := http.HandlerFunc(
 		func(w http.ResponseWriter, r *http.Request) {
 			if r.Method != http.MethodPost {
@@ -196,19 +197,21 @@ func startStubServer(t *testing.T) int {
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{
 				"articles": []map[string]interface{}{
 					{
-						"id":        "art-001",
-						"title":     "Test Article",
-						"content":   "Article content.",
-						"tags":      []string{"technology"},
-						"createdAt": "2026-03-26T00:00:00Z",
-						"userId":    "user-001",
-						"feedId":    "feed-001",
+						"id":          "art-001",
+						"title":       "Test Article",
+						"content":     "Article content.",
+						"tags":        []string{"technology"},
+						"createdAt":   "2026-03-26T00:00:00Z",
+						"userId":      "user-001",
+						"feedId":      "feed-001",
+						"publishedAt": "2026-03-20T09:30:00Z",
 					},
 				},
 				"nextId": "art-002",
 			})
 		})
 	dataHubProcedure(mux, "ListArticlesWithTags", listArticlesWithTagsHandler)
+	dataHubProcedure(mux, "ListArticlesWithTagsForward", listArticlesWithTagsHandler)
 
 	// search-indexer-alt-backend.json: "a GetArticleByID request".
 	// published_at is deliberately a different instant from created_at: the
