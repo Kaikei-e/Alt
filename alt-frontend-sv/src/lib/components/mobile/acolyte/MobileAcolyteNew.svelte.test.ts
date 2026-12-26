@@ -95,4 +95,19 @@ describe("MobileAcolyteNew", () => {
 
 		await expect.element(page.getByText(/creating/i)).toBeInTheDocument();
 	});
+
+	it("gives the unsent report back when the page opens again", async () => {
+		sessionStorage.clear();
+		const first = await render(MobileAcolyteNew, {
+			props: { onSubmit: vi.fn() },
+		});
+		const topic = page.getByLabelText("Topic / Scope", { exact: true });
+		await topic.fill("Semiconductor supply chain");
+		await expect.element(topic).toHaveValue("Semiconductor supply chain");
+		await first.unmount();
+
+		await render(MobileAcolyteNew, { props: { onSubmit: vi.fn() } });
+
+		await expect.element(topic).toHaveValue("Semiconductor supply chain");
+	});
 });

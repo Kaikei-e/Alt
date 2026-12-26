@@ -27,7 +27,8 @@ vi.mock("#lib/gen/alt/search/v2/global_search_pb.js", () => ({
 	GlobalSearchService: {},
 }));
 
-import { createClient } from "@connectrpc/connect";
+import { Code, ConnectError, createClient } from "@connectrpc/connect";
+import { goto } from "$app/navigation";
 import { useGlobalSearch } from "./useGlobalSearch.svelte.ts";
 
 type SearchResult = ReturnType<typeof useGlobalSearch>;
@@ -149,6 +150,19 @@ describe("useGlobalSearch", () => {
 		expect(search.error?.message).toBe("Network error");
 		expect(search.result).toBeNull();
 		expect(search.hasResults).toBe(false);
+
+		cleanup();
+	});
+
+	it("leaves the reader on the results screen when the session has ended", async () => {
+		const ended = new ConnectError("HTTP 401", Code.Unauthenticated);
+		mockSearchFn.mockRejectedValue(ended);
+		const { search, cleanup } = createHook();
+
+		await search.search("example");
+
+		expect(goto).not.toHaveBeenCalled();
+		expect(search.error).toBe(ended);
 
 		cleanup();
 	});

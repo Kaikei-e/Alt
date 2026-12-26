@@ -363,3 +363,63 @@ describe.each([
 		}
 	});
 });
+
+describe("AugurChat and the text that was not sent", () => {
+	const QUESTION = "How do these two reports disagree?";
+
+	beforeEach(() => {
+		streamCalls.length = 0;
+		sessionStorage.clear();
+	});
+
+	it("gives the text back when the page opens again", async () => {
+		const first = await render(AugurChat);
+		await input().fill(QUESTION);
+		await settle();
+		await first.unmount();
+
+		await render(AugurChat);
+
+		await expect.element(input()).toHaveValue(QUESTION);
+	});
+
+	it("forgets the text once it is sent", async () => {
+		const first = await render(AugurChat);
+		await input().fill(QUESTION);
+		await submit().click();
+		await settle();
+		await first.unmount();
+
+		await render(AugurChat);
+
+		await expect.element(input()).toHaveValue("");
+	});
+
+	it("puts the question back when nothing came of it, and asks it only once again", async () => {
+		await render(AugurChat);
+		await input().fill(QUESTION);
+		await submit().click();
+		await settle();
+		calls()[0]?.onError?.(new Error("[unauthenticated] HTTP 401"));
+
+		await expect.element(input()).toHaveValue(QUESTION);
+		await submit().click();
+		await settle();
+
+		expect(calls()[1]?.options.messages).toEqual([
+			{ role: "user", content: QUESTION },
+		]);
+	});
+
+	it("keeps the box empty when part of the answer arrived", async () => {
+		await render(AugurChat);
+		await input().fill(QUESTION);
+		await submit().click();
+		await settle();
+		calls()[0]?.onDelta?.("They");
+		calls()[0]?.onError?.(new Error("connection lost"));
+		await settle();
+
+		await expect.element(input()).toHaveValue("");
+	});
+});

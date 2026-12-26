@@ -176,4 +176,24 @@ describe("ArticleCaptureBar", () => {
 			container.querySelector('[data-testid="article-capture-bar"]'),
 		).toBeNull();
 	});
+
+	it("gives an unsaved takeaway back when its article opens again, and no other", async () => {
+		sessionStorage.clear();
+		const first = await render(ArticleCaptureBar, {
+			props: { articleId: ARTICLE_ID },
+		});
+		const note = page.getByPlaceholder("What question did this raise?");
+		await page.getByRole("button", { name: "Question" }).click();
+		await note.fill("Does this hold under backpressure?");
+		await settle();
+
+		await first.rerender({ articleId: "01938e82-7c00-7a7b-9b10-100000000012" });
+		await expect.element(note).not.toBeInTheDocument();
+		await first.unmount();
+		await render(ArticleCaptureBar, { props: { articleId: ARTICLE_ID } });
+
+		await expect
+			.element(note)
+			.toHaveValue("Does this hold under backpressure?");
+	});
 });

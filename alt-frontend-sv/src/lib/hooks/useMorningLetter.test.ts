@@ -208,7 +208,7 @@ describe("useMorningLetter", () => {
 		expect(ml.regenerateCooldownMsg).toMatch(/10 minutes/);
 	});
 
-	it("redirects to /login on Unauthenticated error", async () => {
+	it("leaves the reader on the screen when the session has ended", async () => {
 		const unauthError = Object.assign(new Error("unauthenticated"), {
 			code: 16,
 			name: "ConnectError",
@@ -218,6 +218,7 @@ describe("useMorningLetter", () => {
 		const ml = useMorningLetter();
 		await ml.fetchLetter();
 
-		expect(goto).toHaveBeenCalledWith("/login");
+		expect(goto).not.toHaveBeenCalled();
+		expect(ml.error).toBe(unauthError);
 	});
 });
