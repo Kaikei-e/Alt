@@ -39,7 +39,7 @@ func (r *ImageRepository) GetImageProxyCache(ctx context.Context, urlHash string
 	return &entry, nil
 }
 
-// SaveImageProxyCache upserts a cached image entry.
+// SaveImageProxyCache upserts a cached image entry; retention counts from the bytes it stores, not those it replaces.
 func (r *ImageRepository) SaveImageProxyCache(ctx context.Context, entry *domain.ImageProxyCacheEntry) error {
 	_, err := r.pool.Exec(ctx,
 		`INSERT INTO image_proxy_cache (url_hash, original_url, image_data, content_type, width, height, size_bytes, etag, expires_at)
@@ -51,7 +51,8 @@ func (r *ImageRepository) SaveImageProxyCache(ctx context.Context, entry *domain
 		   height = EXCLUDED.height,
 		   size_bytes = EXCLUDED.size_bytes,
 		   etag = EXCLUDED.etag,
-		   expires_at = EXCLUDED.expires_at`,
+		   expires_at = EXCLUDED.expires_at,
+		   created_at = CURRENT_TIMESTAMP`,
 		entry.URLHash,
 		entry.OriginalURL,
 		entry.Data,
@@ -83,7 +84,7 @@ func (r *ImageRepository) CleanupExpiredImageProxyCache(ctx context.Context) (in
 }
 
 // CleanupImageProxyCacheOlderThan enforces a hard copyright retention cap on
-// cached image bytes by first-acquisition time (created_at), independent of each
+// cached image bytes by acquisition time (created_at), independent of each
 // entry's TTL-based expires_at. Returns the number of rows deleted.
 func (r *ImageRepository) CleanupImageProxyCacheOlderThan(ctx context.Context, ttl time.Duration) (int64, error) {
 	cutoff := time.Now().Add(-ttl)

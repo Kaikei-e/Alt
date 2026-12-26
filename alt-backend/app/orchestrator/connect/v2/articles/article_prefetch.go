@@ -139,7 +139,7 @@ func (h *Handler) BatchPrefetchImages(
 			defer func() { <-h.warmSlots }()
 			warmCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 60*time.Second)
 			defer cancel()
-			h.deps.ImageProxy.WarmCache(warmCtx, ogURLCopy)
+			_, _ = h.deps.ImageProxy.WarmCache(warmCtx, ogURLCopy)
 		}()
 	}
 

@@ -65,7 +65,9 @@ func (f *resolveFakeFetcher) FetchOgImage(_ context.Context, pageURL string) (st
 type resolveFakeMinter struct{}
 
 func (resolveFakeMinter) GenerateProxyURL(imageURL string) string { return "/proxy?u=" + imageURL }
-func (resolveFakeMinter) WarmCache(_ context.Context, _ string)   {}
+func (resolveFakeMinter) WarmCache(context.Context, string) (domain.ImageWarmOutcome, error) {
+	return domain.ImageWarmed, nil
+}
 
 func resolveTestHandler(uc *og_image_resolve_usecase.Usecase) *Handler {
 	return NewHandler(

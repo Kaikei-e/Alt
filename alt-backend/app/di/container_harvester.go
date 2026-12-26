@@ -76,6 +76,8 @@ type HarvesterComponents struct {
 	// starts: NewHarvesterComponents refuses to build otherwise, because two
 	// of the eight jobs exist only to run the image pipeline.
 	ImageProxyUsecase *image_proxy_usecase.ImageProxyUsecase
+	// ImageWarmHolds bars ogp-image-warmer from asking a failed image's origin again too soon.
+	ImageWarmHolds *rate_limiter.Holds
 
 	// Read model shared with the RAG tool surface. The harvester holds it for
 	// completeness of the article read path; it does not run the tag-cloud
@@ -201,6 +203,7 @@ func NewHarvesterComponents(cfg *config.Config) *HarvesterComponents {
 		FetchArticleGateway:    fetchArticleGw,
 		HostRateLimiter:        hostRateLimiter,
 		ImageProxyUsecase:      imageProxyUC,
+		ImageWarmHolds:         rateLimiterCoordinator.Holds(rate_limiter.NamespaceImageWarm),
 		FetchTagCloudUsecase:   fetchTagCloudUC,
 		RagIntegration:         ragAdapter,
 		SovereignClient:        sovereignCli,
