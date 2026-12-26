@@ -208,4 +208,130 @@ describe("/settings/feeds page when subscriptions cannot be loaded", () => {
 			.toBeInTheDocument();
 		expect(subscribeClient).toHaveBeenCalledWith(SUBSCRIBED.id);
 	});
+
+	describe("when requests overlap", () => {
+		const SECOND_LINK = {
+			...FEED_LINKS[0],
+			id: "22222222-2222-4222-8222-222222222222",
+			url: "https://example.com/second.xml",
+		};
+		const SECOND = {
+			...SUBSCRIBED,
+			id: SECOND_LINK.id,
+			url: SECOND_LINK.url,
+		};
+		const LINKS = [...FEED_LINKS, SECOND_LINK] as typeof FEED_LINKS;
+		type Subscriptions = (typeof SUBSCRIBED)[];
+
+		/** The next request for the subscriptions stays open until the test answers it. */
+		function heldSubscriptions() {
+			let resolve: (subscriptions: Subscriptions) => void = () => {};
+			let reject: (reason: Error) => void = () => {};
+			vi.mocked(listSubscriptionsClient).mockImplementationOnce(
+				() =>
+					new Promise((res, rej) => {
+						resolve = res;
+						reject = rej;
+					}),
+			);
+			return {
+				answer: (subscriptions: Subscriptions) => resolve(subscriptions),
+				fail: () => reject(new Error("upstream")),
+			};
+		}
+
+		const settle = () => new Promise((resolve) => setTimeout(resolve, 80));
+		const switchOf = (index: number) => page.getByRole("switch").nth(index);
+		const off = (subscription: typeof SUBSCRIBED) => ({
+			...subscription,
+			isSubscribed: false,
+		});
+
+		beforeEach(async () => {
+			vi.mocked(listSubscriptionsClient).mockResolvedValueOnce([
+				SUBSCRIBED,
+				SECOND,
+			]);
+			await page.viewport(1280, 800);
+		});
+
+		it.each(["an older list", "a failure"])(
+			"keeps the newest subscriptions when an earlier reload brings %s late",
+			async (late) => {
+				vi.mocked(unsubscribeClient).mockRejectedValue(new Error("upstream"));
+				const earlier = heldSubscriptions();
+				vi.mocked(listSubscriptionsClient).mockResolvedValueOnce([
+					SUBSCRIBED,
+					off(SECOND),
+				]);
+
+				await render(Page, { data: { feedLinks: LINKS } });
+				await switchOf(0).click();
+				await switchOf(1).click();
+				await expect.element(switchOf(1)).not.toBeChecked();
+
+				if (late === "a failure") earlier.fail();
+				else earlier.answer([SUBSCRIBED, SECOND]);
+				await settle();
+
+				expect(subscriptionAlert().elements()).toHaveLength(0);
+				await expect.element(switchOf(0)).toBeChecked();
+				await expect.element(switchOf(1)).not.toBeChecked();
+			},
+		);
+
+		it("keeps a change that succeeded while the reload after a failed one was open", async () => {
+			vi.mocked(unsubscribeClient)
+				.mockRejectedValueOnce(new Error("upstream"))
+				.mockResolvedValueOnce("ok");
+			const reload = heldSubscriptions();
+			vi.mocked(listSubscriptionsClient).mockResolvedValue([
+				SUBSCRIBED,
+				off(SECOND),
+			]);
+
+			await render(Page, { data: { feedLinks: LINKS } });
+			await switchOf(0).click();
+			await switchOf(1).click();
+			await expect.element(switchOf(1)).not.toBeChecked();
+
+			reload.answer([SUBSCRIBED, SECOND]);
+			await settle();
+
+			await expect.element(switchOf(0)).toBeChecked();
+			await expect.element(switchOf(1)).not.toBeChecked();
+		});
+	});
+
+	it.each(VIEWPORTS)(
+		"announces a failed change, and drops the message once the change goes through on $name",
+		async ({ width, height }) => {
+			vi.mocked(listSubscriptionsClient).mockResolvedValue([SUBSCRIBED]);
+			vi.mocked(unsubscribeClient)
+				.mockRejectedValueOnce(new Error("The change was not saved."))
+				.mockResolvedValueOnce("ok");
+
+			await page.viewport(width, height);
+			await render(Page, { data: { feedLinks: FEED_LINKS } });
+			await page.getByRole("switch", { name: "Unsubscribe" }).click();
+
+			await expect
+				.element(page.getByText("The change was not saved."))
+				.toBeInTheDocument();
+			const announced = page
+				.getByRole("alert")
+				.filter({ hasText: "The change was not saved." })
+				.elements().length;
+
+			await page.getByRole("switch", { name: "Unsubscribe" }).click();
+			await expect
+				.element(page.getByRole("switch", { name: "Subscribe", exact: true }))
+				.toBeInTheDocument();
+
+			expect.soft(announced).toBe(1);
+			expect(
+				page.getByText("The change was not saved.").elements(),
+			).toHaveLength(0);
+		},
+	);
 });

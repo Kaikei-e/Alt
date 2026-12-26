@@ -230,6 +230,43 @@ describe("Stats page", () => {
 		expect(axisLabels()).toHaveLength(8);
 	});
 
+	it.each(["answer", "failure"])(
+		"ignores a late %s for the same window asked twice",
+		async (late) => {
+			let deliverOld: (value: TrendDataResponse) => void = () => {};
+			let failOld: (reason: Error) => void = () => {};
+			vi.mocked(getTrendStats)
+				.mockResolvedValueOnce(trend("hourly", 24))
+				.mockImplementationOnce(
+					() =>
+						new Promise((resolve, reject) => {
+							deliverOld = resolve;
+							failOld = reject;
+						}),
+				)
+				.mockResolvedValueOnce(trend("daily", 8))
+				.mockResolvedValueOnce(trend("hourly", 4));
+
+			await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
+			await render(Page);
+			await vi.waitFor(() => expect(axisLabels()).toHaveLength(24));
+			await page.getByRole("button", { name: "4H", exact: true }).click();
+			await page.getByRole("button", { name: "7D" }).click();
+			await page.getByRole("button", { name: "4H", exact: true }).click();
+			await vi.waitFor(() => expect(axisLabels()).toHaveLength(4));
+
+			if (late === "answer") {
+				deliverOld(trend("hourly", 5));
+			} else {
+				failOld(new Error("Trend request failed"));
+			}
+			await settle();
+
+			expect(page.getByText("Trend request failed").elements()).toHaveLength(0);
+			expect(axisLabels()).toHaveLength(4);
+		},
+	);
+
 	it("shows zero on the phone when a live counter falls to zero", async () => {
 		vi.mocked(useFeedStats).mockReset();
 		let send: (stats: StreamingFeedStats) => void = () => {};

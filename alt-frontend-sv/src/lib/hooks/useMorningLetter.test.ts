@@ -183,6 +183,129 @@ describe("useMorningLetter", () => {
 		expect(mockGetLetterSources).toHaveBeenCalledTimes(2);
 	});
 
+	describe("when an older request answers after a newer one", () => {
+		const newerLetter = {
+			...fakeLetter,
+			id: "letter-002",
+			targetDate: "2026-04-06",
+		};
+
+		function heldOnce(rpc: typeof mockGetLetterByDate) {
+			let resolve: (value: unknown) => void = () => {};
+			let reject: (reason: Error) => void = () => {};
+			rpc.mockImplementationOnce(
+				() =>
+					new Promise((res, rej) => {
+						resolve = res;
+						reject = rej;
+					}),
+			);
+			return {
+				answer: (how: "failure" | "success", value: unknown) =>
+					how === "failure" ? reject(new Error("late")) : resolve(value),
+			};
+		}
+
+		const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+		beforeEach(() => {
+			mockGetLetterSources.mockResolvedValue([]);
+		});
+
+		it.each(["failure", "success"] as const)(
+			"keeps the newer letter after a late %s",
+			async (how) => {
+				const older = heldOnce(mockGetLetterByDate);
+				mockGetLetterByDate.mockResolvedValueOnce(newerLetter);
+				const ml = useMorningLetter();
+				void ml.fetchByDate("2026-04-07");
+				await ml.fetchByDate("2026-04-06");
+
+				older.answer(how, fakeLetter);
+				await settle();
+
+				expect(ml.letter).toEqual(newerLetter);
+				expect(ml.error).toBeNull();
+			},
+		);
+
+		it("keeps loading while the newer request is still open", async () => {
+			const older = heldOnce(mockGetLetterByDate);
+			heldOnce(mockGetLetterByDate);
+			const ml = useMorningLetter();
+			void ml.fetchByDate("2026-04-07");
+			void ml.fetchByDate("2026-04-06");
+
+			older.answer("failure", null);
+			await settle();
+
+			expect(ml.letterLoading).toBe(true);
+			expect(ml.error).toBeNull();
+		});
+
+		it.each(["failure", "success"] as const)(
+			"keeps the newer letter's sources after a late %s",
+			async (how) => {
+				const newerSources = [{ ...fakeSources[0], letterId: "letter-002" }];
+				const older = heldOnce(mockGetLetterSources);
+				mockGetLetterSources.mockResolvedValueOnce(newerSources);
+				mockGetLetterByDate
+					.mockResolvedValueOnce(fakeLetter)
+					.mockResolvedValueOnce(newerLetter);
+				const ml = useMorningLetter();
+				await ml.fetchByDate("2026-04-07");
+				await ml.fetchByDate("2026-04-06");
+				await settle();
+
+				older.answer(how, fakeSources);
+				await settle();
+
+				expect(ml.sources).toEqual(newerSources);
+				expect(ml.sourcesError).toBe(false);
+			},
+		);
+
+		it.each(["failure", "success"] as const)(
+			"keeps the newer letter's related stories after a late %s",
+			async (how) => {
+				const newerStories = [{ articleId: "art-2" }];
+				const older = heldOnce(mockGetLetterEnrichment);
+				mockGetLetterEnrichment.mockResolvedValueOnce(newerStories);
+				mockGetLetterByDate
+					.mockResolvedValueOnce(fakeLetter)
+					.mockResolvedValueOnce(newerLetter);
+				const ml = useMorningLetter();
+				await ml.fetchByDate("2026-04-07");
+				await ml.fetchByDate("2026-04-06");
+				await settle();
+
+				older.answer(how, [{ articleId: "art-1" }]);
+				await settle();
+
+				expect(ml.enrichments).toEqual(newerStories);
+				expect(ml.enrichmentsError).toBe(false);
+			},
+		);
+
+		it("does not show one letter's sources and related stories under the next", async () => {
+			mockGetLetterSources.mockResolvedValueOnce(fakeSources);
+			mockGetLetterEnrichment.mockResolvedValueOnce([{ articleId: "art-1" }]);
+			mockGetLetterByDate
+				.mockResolvedValueOnce(fakeLetter)
+				.mockResolvedValueOnce(newerLetter);
+			const ml = useMorningLetter();
+			await ml.fetchByDate("2026-04-07");
+			await settle();
+			heldOnce(mockGetLetterSources);
+			heldOnce(mockGetLetterEnrichment);
+			await ml.fetchByDate("2026-04-06");
+			await settle();
+
+			expect(ml.sources).toEqual([]);
+			expect(ml.enrichments).toEqual([]);
+		});
+	});
+
 	it("regenerate() sets letter and surfaces cooldown when rate-limited", async () => {
 		const fakeLetter = { id: "fresh", targetDate: "2026-04-13" };
 

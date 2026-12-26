@@ -65,9 +65,7 @@ describe("Morning Letter page when a request fails", () => {
 		async ({ width, height }) => {
 			await page.viewport(width, height);
 			pageState.data = { letter: null, requestedDate: null, error: true };
-			vi.mocked(getLatestLetter)
-				.mockRejectedValueOnce(new Error("upstream"))
-				.mockResolvedValueOnce(LETTER);
+			vi.mocked(getLatestLetter).mockResolvedValueOnce(LETTER);
 
 			await render(Page);
 
@@ -77,6 +75,7 @@ describe("Morning Letter page when a request fails", () => {
 			expect(
 				page.getByText("Letter Not Yet Published").elements(),
 			).toHaveLength(0);
+			expect(getLatestLetter).not.toHaveBeenCalled();
 
 			await page.getByRole("button", { name: "Retry" }).click();
 
@@ -107,6 +106,7 @@ describe("Morning Letter page when a request fails", () => {
 		);
 
 		await render(Page);
+		await page.getByRole("button", { name: "Retry" }).click();
 
 		await expect
 			.element(page.getByText("Databases got smaller."))
@@ -122,10 +122,8 @@ describe("Morning Letter page when a request fails", () => {
 		await page.getByRole("button", { name: "Generate today's letter" }).click();
 
 		await expect
-			.element(
-				page.getByText("Could not generate the letter. Please try again."),
-			)
-			.toBeInTheDocument();
+			.element(page.getByRole("alert"))
+			.toHaveTextContent("Could not generate the letter. Please try again.");
 	});
 
 	it("says sources could not be loaded and loads them again", async () => {
