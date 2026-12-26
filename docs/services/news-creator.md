@@ -94,7 +94,7 @@ The `HybridPrioritySemaphore` replaces the original `PrioritySemaphore` with a r
 
 ### 4. Resilience & Zero-Trust
 - **OOM Recovery**: `OOMDetector` catches "Out of Memory" errors or timeouts and automatically retries with a smaller model or fallback strategy.
-- **Repetition Detection**: `detect_repetition()` scans outputs for loops. If detected, retries with higher `repeat_penalty` and lower `temperature`.
+- **Repetition Detection**: `detect_repetition()` scans outputs for loops. If detected, retries with higher `repeat_penalty` and lower `temperature`. Recap JSON goes through `detect_repetition_ignoring_layout()`, which does not count indentation ([[001110]]).
 - **Zero-Trust Cleaning**: `html_cleaner` strips HTML tags before processing to prevent token waste and injection, even if input claims to be text.
 - **Retry Logic**: Exponential backoff with jitter for transient failures (up to 3 retries).
 

@@ -1,6 +1,7 @@
 """Repetition detection utility for LLM-generated text."""
 
 import logging
+import math
 import re
 from dataclasses import dataclass
 
@@ -28,6 +29,13 @@ _MIN_TEXT_LENGTH = 10
 _MIN_URL_REPETITIONS = 3
 _HTTP_PREFIX = "http://"
 _HTTPS_PREFIX = "https://"
+_CITATION_MARKER_RE = re.compile(r"\[\d+\]")
+_PROBE_CHARS = 14
+# Three copies, where the last item of a JSON list lacks the separator.
+_MIN_CONSECUTIVE_UNITS = 2.5
+# Wider than any indentation of recap JSON, which nests three levels deep.
+_MIN_CONSECUTIVE_CHARS = 40
+_MAX_UNIT_CHARS = 2000
 
 
 def _is_url_token(token: str) -> bool:
@@ -73,6 +81,22 @@ def _find_repeated_urls(text: str) -> list[str]:
         idx += 1
         offset = 0
     return matches
+
+
+def _find_consecutive_unit(text: str) -> str | None:
+    """Return a unit that ``text`` repeats with nothing in between, in linear time."""
+    last_seen: dict[str, int] = {}
+    for start in range(len(text) - _PROBE_CHARS + 1):
+        probe = text[start : start + _PROBE_CHARS]
+        previous = last_seen.get(probe)
+        last_seen[probe] = start
+        if previous is None or start - previous > _MAX_UNIT_CHARS:
+            continue
+        unit = text[previous:start]
+        span = max(_MIN_CONSECUTIVE_CHARS, int(len(unit) * _MIN_CONSECUTIVE_UNITS))
+        if text.startswith((unit * math.ceil(span / len(unit)))[:span], previous):
+            return unit
+    return None
 
 
 def _apply_rule(
@@ -141,21 +165,45 @@ def detect_repetition(
         return False, 0.0, []
 
     # Use maximum score rather than average (if any pattern is severe, flag it)
-    overall_score = max(scores)
-    has_repetition = overall_score >= threshold
+    return _judge(text, max(scores), threshold, patterns)
+
+
+def _judge(
+    text: str, score: float, threshold: float, patterns: list[str]
+) -> tuple[bool, float, list[str]]:
+    has_repetition = score >= threshold
 
     if has_repetition:
         logger.warning(
             "Repetition detected in text",
             extra={
-                "score": overall_score,
+                "score": score,
                 "threshold": threshold,
                 "patterns": patterns,
                 "text_preview": text[:200],
             },
         )
 
-    return has_repetition, overall_score, patterns
+    return has_repetition, score, patterns
+
+
+def detect_repetition_ignoring_layout(
+    text: str, threshold: float = 0.3
+) -> tuple[bool, float, list[str]]:
+    """
+    Detect repetition in text that is indented, such as pretty-printed JSON.
+
+    Indentation never counts. Any unit repeated back to back does, from a single
+    character to a whole JSON string, and so does whitespace that fills the output.
+    Arguments and return value are those of ``detect_repetition``.
+    """
+    for candidate in (text, _CITATION_MARKER_RE.sub("", text)):
+        unit = _find_consecutive_unit(candidate)
+        if unit is not None:
+            return _judge(
+                text, 1.0, threshold, [f"Consecutive repetition: {unit[:40]!r}"]
+            )
+    return detect_repetition(" ".join(text.split()), threshold)
 
 
 def has_severe_repetition(text: str, threshold: float = 0.3) -> bool:
