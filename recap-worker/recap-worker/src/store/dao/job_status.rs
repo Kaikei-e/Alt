@@ -105,7 +105,7 @@ impl JobStatusDao {
         let row = sqlx::query(
             r"
             SELECT
-                COUNT(*) FILTER (WHERE status = 'completed')::float / NULLIF(COUNT(*), 0)::float as success_rate,
+                COUNT(*) FILTER (WHERE status = ANY($1))::float / NULLIF(COUNT(*) FILTER (WHERE status = ANY($2)), 0)::float as success_rate,
                 AVG(EXTRACT(EPOCH FROM (updated_at - kicked_at)))::bigint as avg_duration,
                 COUNT(*) as total_jobs,
                 COUNT(*) FILTER (WHERE status = 'running') as running_jobs,
@@ -114,6 +114,8 @@ impl JobStatusDao {
             WHERE kicked_at > NOW() - INTERVAL '24 hours'
             ",
         )
+        .bind(&JobStatus::SUCCESS_STATUSES[..])
+        .bind(&JobStatus::TERMINAL_STATUSES[..])
         .fetch_one(pool)
         .await
         .map_err(|e| RecapError::Db(format!("failed to fetch job stats: {e}")))?;
@@ -326,18 +328,37 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_get_job_stats() -> anyhow::Result<()> {
+    async fn job_stats_rate_covers_finished_jobs_of_every_kind() -> anyhow::Result<()> {
         let Some(pool) = setup_test_db().await else {
             return Ok(());
         };
+        // The pool has one connection, so this table hides the shared one for this test only.
+        sqlx::query("CREATE TEMP TABLE recap_jobs (LIKE public.recap_jobs INCLUDING DEFAULTS)")
+            .execute(&pool)
+            .await?;
+        for status in [
+            "completed",
+            "morning_completed",
+            "morning_completed",
+            "failed",
+            "running",
+            "pending",
+        ] {
+            sqlx::query(
+                "INSERT INTO recap_jobs (job_id, kicked_at, status) VALUES ($1, NOW(), $2)",
+            )
+            .bind(Uuid::new_v4())
+            .bind(status)
+            .execute(&pool)
+            .await?;
+        }
 
         let stats = JobStatusDao::get_job_stats(&pool).await?;
 
-        // Stats should be valid numbers
-        assert!(stats.success_rate_24h >= 0.0 && stats.success_rate_24h <= 1.0);
-        assert!(stats.total_jobs_24h >= 0);
-        assert!(stats.running_jobs >= 0);
-        assert!(stats.failed_jobs_24h >= 0);
+        assert!((stats.success_rate_24h - 0.75).abs() < f64::from(f32::EPSILON));
+        assert_eq!(stats.total_jobs_24h, 6);
+        assert_eq!(stats.running_jobs, 1);
+        assert_eq!(stats.failed_jobs_24h, 1);
 
         Ok(())
     }
