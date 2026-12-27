@@ -17,7 +17,7 @@ _Last reviewed: September 5, 2026_
 | Image | `oryd/kratos:v1.3.0` (`compose/auth.yaml`) |
 | Public Port | 4433 (host: `127.0.0.1:4433`, health `/health/ready`) |
 | Admin Port | 4434 (internal network `kratos-admin`, reachable by auth-hub) |
-| Dedicated DB | `kratos-db` (`postgres:16.15-alpine`, host port 5434, [[kratos-db]]) |
+| Dedicated DB | `kratos-db` (`postgres:16.16-alpine`, host port 5434, [[kratos-db]]) |
 | Connection Pool | `pgbouncer-kratos` (port 6432, transaction pooling) |
 | Configuration | `../kratos:/etc/config/kratos:ro` (`kratos.yml`, `identity.schema.json`) |
 | Secrets | `kratos_db_password`, `kratos_cookie_secret`, `kratos_cipher_secret` |

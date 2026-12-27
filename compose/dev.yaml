@@ -221,7 +221,7 @@ services:
 
   # PostgreSQL database
   db:
-    image: postgres:17.11-alpine
+    image: postgres:17.12-alpine
     restart: always
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-devdb}

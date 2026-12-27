@@ -180,6 +180,63 @@ make recap-migrate-hash     # recap-db (recap-migration-atlas/)
 make acolyte-migrate-hash   # acolyte-db (acolyte-migration-atlas/)
 ```
 
+### 2.1 PostgreSQL / PgBouncer の版を上げるとき
+
+アプリの自動の反映は、基盤のコンテナを入れ替えない。`compose/` の版を上げた変更を
+取り込んだあと、ここの手順で 1 つずつ入れ替える。同じ大きな版の中の更新
+(17.11 → 17.12 など) だけが対象で、ボリュームはそのまま使う。測った停止時間と
+戻し方の根拠は [[001252]]。
+
+`scripts/deploy.sh` は中で全サービスの `up -d` を実行するので、版の変わった DB が
+一斉に止まる。版上げを取り込んだら、先にこの手順を済ませる。
+
+1. 全 DB の控えを取り、取れたことを確かめる ([[backup-restore]] の Manual Backup と
+   Verify Backup Status)。取れないうちは先へ進まない。
+2. 止める前に image をそろえる。取得とビルドの時間を停止時間に入れないため。
+
+   ```bash
+   docker compose -f compose/compose.yaml -p alt pull \
+     db pre-processor-db kratos-db knowledge-sovereign-db acolyte-db pact-db pgbouncer pgbouncer-kratos
+   docker compose -f compose/compose.yaml -p alt build recap-db rag-db restic-backup
+   ```
+
+3. 1 サービスずつ入れ替える。`--timeout 120` を必ず付ける。Docker の既定は 10 秒で、
+   それまでに PostgreSQL が止まりきらないと強制終了になり、次の起動で復旧が走る。
+
+   ```bash
+   docker compose -f compose/compose.yaml -p alt up -d --no-deps --no-build --pull never \
+     --timeout 120 --wait --wait-timeout 180 <service>
+   docker compose -f compose/compose.yaml -p alt exec -T --user postgres <service> \
+     sh -c 'exec psql -X -U "$POSTGRES_USER" -d "${POSTGRES_DB:-$POSTGRES_USER}" -Atc "SHOW server_version"'
+   ```
+
+   順番は `pact-db` → `acolyte-db` → `knowledge-sovereign-db` → `pre-processor-db` →
+   `recap-db` → `rag-db` → `kratos-db` → `db`。1 つの機能だけが止まる物から
+   始め、ログインと全画面に関わる 2 つを最後に置く。
+4. PgBouncer を入れ替える。こちらは `--timeout` を付けない。止まるまでの間、新しい接続を
+   断るので、猶予を延ばすほど影響が長くなる。
+
+   ```bash
+   docker compose -f compose/compose.yaml -p alt up -d --no-deps --no-build --pull never \
+     --wait --wait-timeout 60 pgbouncer-kratos
+   docker compose -f compose/compose.yaml -p alt up -d --no-deps --no-build --pull never \
+     --wait --wait-timeout 60 pgbouncer
+   ```
+
+5. `restic-backup` を使っているホストでは、同じ形で入れ替える (止まるのは控えの予定だけ)。
+6. 「4. 検証チェックリスト」を実行する。
+
+戻すときは版の行を元に戻し、2 から同じ順で実行する。古い版は、新しい版が書いた
+データをそのまま開ける (同じ大きな版の中に限る)。
+
+更新のあとに GIN 索引の検索で行が抜ける、無関係な行が返る、または
+`missing chunk number` のエラーが出たときは、公式の案内どおり、その索引を作り直す。
+
+```sql
+REINDEX INDEX CONCURRENTLY <index>;   -- GIN 索引
+REINDEX TABLE CONCURRENTLY <table>;   -- missing chunk number (TOAST の索引も作り直す)
+```
+
 ## 3. Broker が落ちているとき
 
 Pact Broker が dead の場合 `pact-check.sh --broker` (deploy step 2) が

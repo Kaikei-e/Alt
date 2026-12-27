@@ -350,7 +350,7 @@ atlas migrate apply --url "postgresql://acolyte_user:pass@localhost:5439/acolyte
 ```yaml
 services:
   acolyte-db:
-    image: postgres:18.6-alpine
+    image: postgres:18.7-alpine
     environment:
       POSTGRES_DB: ${ACOLYTE_DB_NAME:-acolyte}
       POSTGRES_USER: ${ACOLYTE_DB_USER:-acolyte_user}

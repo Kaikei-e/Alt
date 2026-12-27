@@ -31,7 +31,7 @@ Expected Target Artifacts & Interfaces
        * `DOCKER_BIN` (default: `docker`)
        * `TIMEOUT_BIN` (default: `timeout`)
        * `APPARMOR_PROFILE_NAME` (default: `alt-docker-postgres`)
-       * `PROBE_IMAGE` (default: `postgres:17.11-alpine`)
+       * `PROBE_IMAGE` (default: `postgres:17.12-alpine`)
        * `PROBE_TIMEOUT_SECONDS` (default: `15`)
        * `APPARMOR_ATTR_PATH` (default inside container:
          `/proc/self/attr/apparmor/current`, fallback `/proc/self/attr/current`)
@@ -381,7 +381,7 @@ class TestAppArmorRuntimeProbeScript(unittest.TestCase):
             "  exit 2\n"
             "fi\n"
             f'if [[ ! -f "{state_file}" ]]; then\n'
-            '  echo "docker: Error response from daemon: No such image: postgres:17.11-alpine" >&2\n'
+            '  echo "docker: Error response from daemon: No such image: postgres:17.12-alpine" >&2\n'
             "  exit 125\n"
             "fi\n"
             'while [[ $# -gt 0 ]]; do\n'
@@ -405,7 +405,7 @@ class TestAppArmorRuntimeProbeScript(unittest.TestCase):
             **os.environ,
             "PATH": f"{self.bin_dir}:{os.environ.get('PATH', '')}",
             "APPARMOR_PROFILE_NAME": "alt-docker-postgres",
-            "PROBE_IMAGE": "postgres:17.11-alpine",
+            "PROBE_IMAGE": "postgres:17.12-alpine",
             "PROBE_TIMEOUT_SECONDS": "10",
             "APPARMOR_ATTR_PATH": str(self.attr_file),
         }
@@ -420,7 +420,7 @@ class TestAppArmorRuntimeProbeScript(unittest.TestCase):
             "DOCKER_BIN": str(self.bin_dir / "docker"),
             "TIMEOUT_BIN": str(self.bin_dir / "timeout"),
             "APPARMOR_PROFILE_NAME": "alt-docker-postgres",
-            "PROBE_IMAGE": "postgres:17.11-alpine",
+            "PROBE_IMAGE": "postgres:17.12-alpine",
             "PROBE_TIMEOUT_SECONDS": "10",
             "APPARMOR_ATTR_PATH": str(self.attr_file),
         }
@@ -562,11 +562,11 @@ class TestAppArmorRuntimeProbeScript(unittest.TestCase):
         )
         log_lines = self.log_file.read_text(encoding="utf-8").splitlines()
         inspect_idx = next(
-            (i for i, line in enumerate(log_lines) if line == "docker image inspect postgres:17.11-alpine"),
+            (i for i, line in enumerate(log_lines) if line == "docker image inspect postgres:17.12-alpine"),
             None,
         )
         pull_idx = next(
-            (i for i, line in enumerate(log_lines) if line == "docker pull postgres:17.11-alpine"),
+            (i for i, line in enumerate(log_lines) if line == "docker pull postgres:17.12-alpine"),
             None,
         )
         timeout_idx = next(
@@ -608,7 +608,7 @@ class TestAppArmorRuntimeProbeScript(unittest.TestCase):
         )
         log_lines = self.log_file.read_text(encoding="utf-8").splitlines()
         self.assertIn(
-            "docker image inspect postgres:17.11-alpine",
+            "docker image inspect postgres:17.12-alpine",
             log_lines,
             f"Expected docker image inspect check in log: {log_lines}",
         )
@@ -633,12 +633,12 @@ class TestAppArmorRuntimeProbeScript(unittest.TestCase):
         self.assertNotEqual(proc.returncode, 0, "Probe must exit non-zero when docker pull fails")
         log_lines = self.log_file.read_text(encoding="utf-8").splitlines()
         self.assertIn(
-            "docker image inspect postgres:17.11-alpine",
+            "docker image inspect postgres:17.12-alpine",
             log_lines,
             f"Expected docker image inspect in log: {log_lines}",
         )
         self.assertIn(
-            "docker pull postgres:17.11-alpine",
+            "docker pull postgres:17.12-alpine",
             log_lines,
             f"Expected docker pull attempt in log: {log_lines}",
         )
@@ -652,7 +652,7 @@ class TestAppArmorRuntimeProbeScript(unittest.TestCase):
         )
         stderr_lower = proc.stderr.lower()
         self.assertIn("pull", stderr_lower, f"Expected pull failure explanation in stderr: {proc.stderr}")
-        self.assertIn("postgres:17.11-alpine", proc.stderr, f"Expected image name in stderr: {proc.stderr}")
+        self.assertIn("postgres:17.12-alpine", proc.stderr, f"Expected image name in stderr: {proc.stderr}")
         self.assertIn(
             "not an apparmor profile failure",
             stderr_lower,
@@ -998,7 +998,7 @@ class TestInstallAppArmorProfileScript(unittest.TestCase):
             **self._env(),
             "CHECK_SCRIPT": str(CHECK_SCRIPT),
             "PROBE_SCRIPT": str(PROBE_SCRIPT),
-            "PROBE_IMAGE": "postgres:17.11-alpine",
+            "PROBE_IMAGE": "postgres:17.12-alpine",
         }
         env.pop("DOCKER_BIN", None)
         env.pop("TIMEOUT_BIN", None)
@@ -1016,7 +1016,7 @@ class TestInstallAppArmorProfileScript(unittest.TestCase):
         )
         stderr_lower = proc.stderr.lower()
         self.assertIn("not an apparmor profile failure", stderr_lower, proc.stderr)
-        self.assertIn("postgres:17.11-alpine", proc.stderr, proc.stderr)
+        self.assertIn("postgres:17.12-alpine", proc.stderr, proc.stderr)
         log_lines = docker_log.read_text(encoding="utf-8").splitlines()
         self.assertFalse(
             any(line.startswith("docker run") for line in log_lines),

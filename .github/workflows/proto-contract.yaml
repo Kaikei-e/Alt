@@ -428,7 +428,7 @@ jobs:
       PACT_BROKER_IS_THROWAWAY: "true"
     services:
       pact-db:
-        image: postgres:16-alpine@sha256:aa6cb33cf4c19c765cefcf48d96176258800870a9a1e930ad126200f9d825139
+        image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
         env:
           POSTGRES_USER: pact
           POSTGRES_PASSWORD: pact
@@ -693,7 +693,7 @@ jobs:
             lock: tag-generator/app/uv.lock
     services:
       pact-db:
-        image: postgres:16-alpine@sha256:aa6cb33cf4c19c765cefcf48d96176258800870a9a1e930ad126200f9d825139
+        image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
         env:
           POSTGRES_USER: pact
           POSTGRES_PASSWORD: pact

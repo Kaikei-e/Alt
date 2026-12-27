@@ -1,4 +1,4 @@
-FROM postgres:18.6
+FROM postgres:18.7
 
 # Build tools + pgvector compile + purge must share one RUN so the
 # removed packages never land in a persisted layer (image-size).
