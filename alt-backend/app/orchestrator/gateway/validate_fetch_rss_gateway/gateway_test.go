@@ -1,6 +1,7 @@
 package validate_fetch_rss_gateway
 
 import (
+	"alt/utils/logger"
 	"alt/utils/metrics"
 	"alt/utils/rate_limiter"
 	"alt/utils/resilience"
@@ -154,6 +155,25 @@ func TestValidateAndFetchRSSGateway_EmptyFeedLink_UsesInputURL(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, "https://example.com/rss", result.FeedLink)
+}
+
+func TestValidateAndFetchRSSGateway_PermalinkOnlyInGUID(t *testing.T) {
+	logger.InitLogger()
+	const feedURL = "https://example.com/rss.xml"
+	fetcher := newMockFetcher()
+	fetcher.feeds[feedURL] = &gofeed.Feed{Items: []*gofeed.Item{
+		{Title: "guid only", GUID: "https://example.com/posts/1"},
+		{Title: "both", GUID: "https://example.com/?p=2", Link: "https://example.com/posts/2"},
+		{Title: "opaque guid", GUID: "0f8b"},
+	}}
+
+	parsed, err := NewValidateAndFetchRSSGatewayWithFetcher(fetcher).ValidateAndFetch(t.Context(), feedURL)
+
+	require.NoError(t, err)
+	require.Len(t, parsed.Items, 3)
+	assert.Equal(t, "https://example.com/posts/1", parsed.Items[0].Link)
+	assert.Equal(t, "https://example.com/posts/2", parsed.Items[1].Link)
+	assert.Empty(t, parsed.Items[2].Link)
 }
 
 func TestValidateAndFetchRSSGateway_SecurityValidation(t *testing.T) {
