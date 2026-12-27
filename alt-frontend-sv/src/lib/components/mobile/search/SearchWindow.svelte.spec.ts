@@ -17,6 +17,7 @@ const baseProps = (): {
 	searchQuery: SearchQuery;
 	setSearchQuery: (query: SearchQuery) => void;
 	onSearch: (words: string) => () => boolean;
+	setError: (message: string) => void;
 	setFeedResults: (results: SearchFeedItem[]) => void;
 	setCursor: (cursor: string | null) => void;
 	setHasMore: (hasMore: boolean) => void;
@@ -26,6 +27,7 @@ const baseProps = (): {
 	searchQuery: { query: "" },
 	setSearchQuery: vi.fn(),
 	onSearch: () => () => true,
+	setError: vi.fn(),
 	setFeedResults: vi.fn(),
 	setCursor: vi.fn(),
 	setHasMore: vi.fn(),

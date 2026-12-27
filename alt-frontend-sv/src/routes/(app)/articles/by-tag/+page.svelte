@@ -11,6 +11,7 @@ import { createLatestRequest } from "#lib/lists/latest-request.js";
 import { createLoadMore } from "#lib/lists/load-more.svelte.js";
 import { rememberList } from "#lib/lists/remember-list.js";
 import { isDesktop } from "#lib/stores/viewport.svelte.js";
+import { serverMessage } from "#lib/utils/errorClassification.js";
 import { browser } from "$app/env";
 import { page } from "$app/state";
 
@@ -52,7 +53,7 @@ async function loadFirstPage(tag: string) {
 		hasMore = result.hasMore;
 	} catch (e) {
 		if (!isCurrent()) return;
-		error = e instanceof Error ? e.message : "Failed to load articles";
+		error = serverMessage(e);
 	} finally {
 		if (isCurrent()) isLoading = false;
 	}

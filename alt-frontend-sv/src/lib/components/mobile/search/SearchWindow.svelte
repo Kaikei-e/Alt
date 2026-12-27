@@ -12,6 +12,7 @@ interface Props {
 	setSearchQuery: (query: SearchQuery) => void;
 	/** Called with the words each time a search is sent. */
 	onSearch: (words: string) => IsCurrent;
+	setError: (message: string) => void;
 	setFeedResults: (results: SearchFeedItem[]) => void;
 	setCursor: (cursor: string | null) => void;
 	setHasMore: (hasMore: boolean) => void;
@@ -25,6 +26,7 @@ const {
 	autoSearch = false,
 	setSearchQuery,
 	onSearch,
+	setError,
 	setFeedResults,
 	setCursor,
 	setHasMore,
@@ -39,7 +41,6 @@ onMount(() => {
 	}
 });
 
-let error = $state<string | null>(null);
 let validationError = $state<string | null>(null);
 
 const searchQuerySchema = v.object({
@@ -76,7 +77,6 @@ const handleSearch = async () => {
 
 	const startTime = Date.now();
 	setIsLoading(true);
-	error = null;
 	validationError = null;
 
 	setFeedResults([]);
@@ -97,7 +97,7 @@ const handleSearch = async () => {
 		if (!isCurrent()) return;
 
 		if (searchResult.error) {
-			error = searchResult.error;
+			setError(searchResult.error);
 			return;
 		}
 
@@ -119,8 +119,7 @@ const handleSearch = async () => {
 	} catch (err) {
 		if (!isCurrent()) return;
 		console.error("Search error:", err);
-		error =
-			err instanceof Error ? err.message : "Search failed. Please try again.";
+		setError("Search failed. Please try again.");
 	} finally {
 		if (isCurrent()) setIsLoading(false);
 	}
@@ -154,8 +153,6 @@ const handleInputChange = (e: Event) => {
 	const target = e.target as HTMLInputElement;
 	const newQuery = target.value;
 	setSearchQuery({ query: newQuery });
-
-	if (error) error = null;
 
 	if (newQuery.trim().length >= 2) {
 		validationError = null;
@@ -202,10 +199,6 @@ const handleInputChange = (e: Event) => {
 
 			{#if validationError}
 				<div class="error-stripe">{validationError}</div>
-			{/if}
-
-			{#if error}
-				<div class="error-stripe">{error}</div>
 			{/if}
 		</div>
 	</form>

@@ -14,6 +14,8 @@ import SearchResultItem from "./SearchResultItem.svelte";
 interface Props {
 	results: SearchFeedItem[];
 	isLoading: boolean;
+	/** Why the search failed. */
+	error?: string | null;
 	/** The words the results answer, not the ones being typed. */
 	searchQuery: string;
 	searchTime?: number;
@@ -28,6 +30,7 @@ interface Props {
 const {
 	results,
 	isLoading,
+	error = null,
 	searchQuery,
 	searchTime,
 	cursor,
@@ -116,6 +119,8 @@ function handleSelectResult(result: SearchFeedItem) {
 			<span class="archive-loading-text">Searching feeds...</span>
 		</div>
 	</div>
+{:else if error}
+	<div class="error-stripe" role="alert">{error}</div>
 {:else if results.length === 0}
 	<div class="archive-empty">
 		<p class="archive-empty-label">No results found</p>
@@ -183,6 +188,14 @@ function handleSelectResult(result: SearchFeedItem) {
 {/if}
 
 <style>
+	.error-stripe {
+		padding: 0.5rem 0.75rem;
+		border-left: 3px solid var(--alt-terracotta);
+		font-family: var(--font-body);
+		font-size: 0.8rem;
+		color: var(--alt-terracotta);
+	}
+
 	.archive-stats-row {
 		display: flex;
 		justify-content: space-between;

@@ -65,8 +65,12 @@ onMount(() => {
 				onSearch={(words) => {
 					session.more.reset();
 					session.searched = words;
+					session.error = null;
 					onSearch(words);
 					return session.latest.next();
+				}}
+				setError={(message) => {
+					session.error = message;
 				}}
 				setFeedResults={(newResults) => {
 					session.results = newResults;
@@ -90,6 +94,7 @@ onMount(() => {
 		<SearchResults
 			results={session.results}
 			isLoading={session.isLoading}
+			error={session.error}
 			searchQuery={session.searched}
 			searchTime={session.searchTime}
 			cursor={session.cursor}

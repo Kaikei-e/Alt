@@ -419,7 +419,7 @@ function handleBackToHome() {
 						class="w-full rounded-none shadow-none font-semibold text-sm"
 						style="
 							background: var(--alt-primary);
-							color: black;
+							color: white;
 						"
 						disabled={isSubmitting}
 					>
@@ -738,7 +738,7 @@ function handleBackToHome() {
 							class="w-full rounded-none shadow-none min-h-[48px] font-semibold text-base transition-colors"
 							style="
 								background: var(--alt-primary);
-								color: black;
+								color: white;
 							"
 							onclick={() => (showAddForm = true)}
 						>
@@ -801,7 +801,7 @@ function handleBackToHome() {
 										class="w-full rounded-none shadow-none min-h-[44px] font-semibold text-sm transition-colors"
 										style="
 											background: var(--alt-primary);
-											color: black;
+											color: white;
 										"
 										disabled={isSubmitting}
 									>

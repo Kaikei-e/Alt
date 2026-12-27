@@ -13,6 +13,7 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 	import { rememberList } from "#lib/lists/remember-list.js";
 	import { readTodayQueue } from "#lib/reading/read-today-queue.svelte.js";
 	import type { RenderFeed } from "#lib/schema/feed.js";
+	import { serverMessage } from "#lib/utils/errorClassification.js";
 	import type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 	import DesktopFeedCard from "./DesktopFeedCard.svelte";
 	import { onDestroy, onMount, untrack } from "svelte";
@@ -461,7 +462,7 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 
 {#snippet restOfList()}
 	{#if error}
-		<LoadFailed message={error.message} onRetry={() => void retry()} />
+		<LoadFailed message={serverMessage(error)} onRetry={() => void retry()} />
 	{:else if more.failed}
 		<LoadFailed onRetry={() => void loadMore()} />
 	{:else}

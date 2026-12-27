@@ -27,6 +27,8 @@ export interface MobileSearchSession {
 	searched: string;
 	results: SearchFeedItem[];
 	isLoading: boolean;
+	/** Why the search for `searched` failed. */
+	error: string | null;
 	searchTime: number | undefined;
 	cursor: string | null;
 	hasMore: boolean;
@@ -48,6 +50,7 @@ export function createMobileSearchSession(): MobileSearchSession {
 		searched: "",
 		results: [],
 		isLoading: false,
+		error: null,
 		searchTime: undefined,
 		cursor: null,
 		hasMore: false,
