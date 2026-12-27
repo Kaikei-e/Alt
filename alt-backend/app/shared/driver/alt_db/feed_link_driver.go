@@ -46,8 +46,7 @@ const feedLinkSpellingsQuery = `
 		WHERE rtrim(split_part(split_part(url, '#', 1), '?', 1), '/') = $1
 		ORDER BY url`
 
-// FetchFeedLinkIDByURL returns the feed_link ID for a given URL, or nil if not found. The exact
-// URL wins; otherwise a row that registration would store under the same spelling matches.
+// FetchFeedLinkIDByURL returns the feed_link ID for a URL, or nil. The exact URL wins over the spelling registration would store.
 func (r *FeedRepository) FetchFeedLinkIDByURL(ctx context.Context, feedURL string) (*string, error) {
 	var id string
 	err := r.pool.QueryRow(ctx, "SELECT id FROM feed_links WHERE url = $1", feedURL).Scan(&id)
@@ -62,9 +61,9 @@ func (r *FeedRepository) FetchFeedLinkIDByURL(ctx context.Context, feedURL strin
 }
 
 func (r *FeedRepository) fetchFeedLinkIDBySpelling(ctx context.Context, feedURL string) (*string, error) {
-	want, err := utils.StripTrackingParams(feedURL)
-	if err != nil {
-		return nil, nil //nolint:nilerr // a URL registration cannot parse has no stored spelling
+	want, _ := utils.StripTrackingParams(feedURL)
+	if want == "" { // registration cannot parse it either, so it was never stored
+		return nil, nil
 	}
 	path, _, _ := strings.Cut(want, "?")
 
