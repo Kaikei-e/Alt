@@ -50,6 +50,7 @@ type QueryIntent struct {
 	UserQuestion  string // Metadata-stripped question body
 	OriginalQuery string
 	SearchQueries []string // Planner-generated search queries (topic-aware)
+	Period        *domain.Period
 }
 
 // ParseQueryIntent parses a raw query to determine intent and extract metadata.

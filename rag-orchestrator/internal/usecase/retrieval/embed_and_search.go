@@ -33,8 +33,7 @@ const BM25MaxConcurrency = 4
 // Candidate-scoped retrieval runs the vector arm alone. SearchBM25 takes no
 // article filter, so a BM25 arm would search the whole corpus and
 // fuseHybridResults would inject its out-of-scope hits — a 24h Morning Letter
-// citing a half-year-old article, dated year 1 because a BM25-only hit has no
-// Chunk.CreatedAt.
+// citing a half-year-old article.
 func EmbedAndSearch(
 	ctx context.Context,
 	sc *StageContext,
@@ -85,57 +84,17 @@ func EmbedAndSearch(
 		g.Go(func() error {
 			bm25Start := time.Now()
 
-			// BM25 results are fused into HitsOriginal, so tag queries must stay out to avoid polluting the original-query ranking.
 			queries := bm25Queries(sc.Query, sc.ExpandedQueries)
-
-			// One HTTP round-trip per query, run together rather than in
-			// sequence: a nine-query expansion used to serialise nine
-			// search-indexer calls into the critical path.
-			perQuery := make([][]domain.BM25SearchResult, len(queries))
-			var failed atomic.Int32
-
-			qg, qctx := errgroup.WithContext(gctx)
-			qg.SetLimit(min(BM25MaxConcurrency, len(queries)))
-			for i, q := range queries {
-				idx, query := i, q
-				qg.Go(func() error {
-					results, err := bm25Searcher.SearchBM25(qctx, query, bm25Limit, sc.UserID)
-					if err != nil {
-						logger.Warn("hybrid_bm25_search_failed",
-							slog.String("retrieval_id", sc.RetrievalID),
-							slog.String("query_preview", queryLogPreview(query)),
-							slog.String("error", err.Error()))
-						failed.Add(1)
-						return nil // non-fatal per query
-					}
-					perQuery[idx] = results
-					return nil
-				})
-			}
-			// A per-query lexical failure is non-fatal and already logged in
-			// place, so no goroutine returns an error: Wait is a join here.
-			_ = qg.Wait()
-
-			// Merge in query order, first occurrence wins — the same result
-			// attribution the sequential loop produced.
-			var allResults []domain.BM25SearchResult
-			seen := make(map[string]struct{})
-			for _, results := range perQuery {
-				for _, r := range results {
-					if _, exists := seen[r.ArticleID]; exists {
-						continue
-					}
-					seen[r.ArticleID] = struct{}{}
-					allResults = append(allResults, r)
-				}
-			}
+			allResults, failed := searchLexical(gctx, sc, queries, func(ctx context.Context, query string) ([]domain.BM25SearchResult, error) {
+				return bm25Searcher.SearchBM25(ctx, query, bm25Limit, sc.UserID)
+			}, logger)
 			sc.BM25Results = allResults
 
 			bm25Duration := time.Since(bm25Start)
 			logger.Info("hybrid_bm25_search_completed",
 				slog.String("retrieval_id", sc.RetrievalID),
 				slog.Int("bm25_queries", len(queries)),
-				slog.Int("bm25_failed_queries", int(failed.Load())),
+				slog.Int("bm25_failed_queries", failed),
 				slog.Int("bm25_hits", len(allResults)),
 				slog.Int64("duration_ms", bm25Duration.Milliseconds()))
 			return nil
@@ -176,6 +135,95 @@ func EmbedAndSearch(
 	}
 
 	return g.Wait()
+}
+
+// scopeToPeriod limits the retrieval to the articles published within a period
+// (ADR-001212). rag-db holds no publication date, so the lexical search, which
+// can filter on it, names the articles and the vector search stays within them.
+// It reports whether the period holds no matching article at all.
+func scopeToPeriod(
+	ctx context.Context,
+	sc *StageContext,
+	searcher domain.PeriodSearcher,
+	period domain.Period,
+	limit int,
+	logger *slog.Logger,
+) (empty bool) {
+	if searcher == nil {
+		panic("retrieval: a question about a period reached a graph without a PeriodSearcher")
+	}
+	queries := bm25Queries(sc.Query, sc.ExpandedQueries)
+	results, failed := searchLexical(ctx, sc, queries, func(ctx context.Context, query string) ([]domain.BM25SearchResult, error) {
+		return searcher.SearchPeriod(ctx, query, period, limit, sc.UserID)
+	}, logger)
+	if failed == len(queries) {
+		logger.Error("period_search_unavailable",
+			slog.String("retrieval_id", sc.RetrievalID),
+			slog.String("degraded_mode", "period_checked_on_selected_articles_only"))
+		return false
+	}
+
+	logger.Info("retrieval_scoped_to_period",
+		slog.String("retrieval_id", sc.RetrievalID),
+		slog.Time("from", period.From),
+		slog.Time("to", period.To),
+		slog.Int("failed_queries", failed),
+		slog.Int("articles", len(results)))
+	sc.BM25Results = results
+	for _, r := range results {
+		sc.CandidateArticleIDs = append(sc.CandidateArticleIDs, r.ArticleID)
+	}
+	return len(results) == 0
+}
+
+// searchLexical runs one lexical search per query and merges the results in
+// query order, keeping an article's first occurrence. A failed query is logged
+// and counted, never fatal.
+//
+// One HTTP round-trip per query, run together rather than in sequence: a
+// nine-query expansion used to serialise nine search-indexer calls into the
+// critical path. The results are fused into HitsOriginal, so tag queries must
+// stay out to avoid polluting the original-query ranking.
+func searchLexical(
+	ctx context.Context,
+	sc *StageContext,
+	queries []string,
+	search func(ctx context.Context, query string) ([]domain.BM25SearchResult, error),
+	logger *slog.Logger,
+) (merged []domain.BM25SearchResult, failed int) {
+	perQuery := make([][]domain.BM25SearchResult, len(queries))
+	var failures atomic.Int32
+
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(min(BM25MaxConcurrency, len(queries)))
+	for i, query := range queries {
+		g.Go(func() error {
+			results, err := search(gctx, query)
+			if err != nil {
+				logger.Warn("hybrid_bm25_search_failed",
+					slog.String("retrieval_id", sc.RetrievalID),
+					slog.String("query_preview", queryLogPreview(query)),
+					slog.String("error", err.Error()))
+				failures.Add(1)
+				return nil
+			}
+			perQuery[i] = results
+			return nil
+		})
+	}
+	_ = g.Wait()
+
+	seen := make(map[string]struct{})
+	for _, results := range perQuery {
+		for _, r := range results {
+			if _, exists := seen[r.ArticleID]; exists {
+				continue
+			}
+			seen[r.ArticleID] = struct{}{}
+			merged = append(merged, r)
+		}
+	}
+	return merged, int(failures.Load())
 }
 
 // bm25Queries builds a deduplicated list of queries for BM25 search.

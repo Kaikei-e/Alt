@@ -153,6 +153,9 @@ func TestArticlesByTagTool_NoResults(t *testing.T) {
 	if !containsString(result.Data, "no articles") {
 		t.Error("expected 'no articles' message")
 	}
+	if !result.NothingFound {
+		t.Error("expected the result to say that nothing was found")
+	}
 }
 
 func TestArticlesByTagTool_ClientError(t *testing.T) {

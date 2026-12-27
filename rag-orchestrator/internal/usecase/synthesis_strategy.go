@@ -56,7 +56,7 @@ func (s *SynthesisStrategy) Retrieve(ctx context.Context, input RetrieveContextI
 	var supplementary []string
 	var toolsUsed []string
 	for _, r := range toolResults {
-		if r.Success && r.Data != "" {
+		if r.Success && r.Data != "" && !r.NothingFound {
 			supplementary = append(supplementary, r.Data)
 		}
 		toolsUsed = append(toolsUsed, r.ToolName)

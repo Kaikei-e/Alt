@@ -38,7 +38,7 @@ func (t *TagSearchTool) Execute(ctx context.Context, params map[string]string) (
 	}
 
 	if len(hits) == 0 {
-		return &domain.ToolResult{Data: "no results", Success: true}, nil
+		return &domain.ToolResult{Data: "no results", Success: true, NothingFound: true}, nil
 	}
 
 	var sb strings.Builder

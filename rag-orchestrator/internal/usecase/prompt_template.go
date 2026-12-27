@@ -145,8 +145,7 @@ func buildUserMessage(input PromptInput) string {
 		fmt.Fprintf(&sb, "## 記事: %s\n\n", escapeContextTags(runeTruncate(input.ArticleContext.Title, retrievedTitleRuneLimit)))
 	}
 
-	// Supplementary info carries tool results — and, on the agentic path, the
-	// agent's own notes about retrieved articles. It is untrusted for the same
+	// Supplementary info carries tool results. It is untrusted for the same
 	// reason chunk text is, so it gets the same wrapper + escaping treatment.
 	if len(input.SupplementaryInfo) > 0 {
 		sb.WriteString("### 補足情報\n")

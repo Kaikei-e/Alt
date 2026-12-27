@@ -366,9 +366,6 @@ func (p *incrementalAnswerParser) Feed(chunk string) string {
 			advanceBytes = i + charLen
 		}
 	scanDone:
-		if !p.completed && p.isEscaped {
-			advanceBytes -= 1
-		}
 		extracted = contentBuilder.String()
 		processed += advanceBytes
 	}

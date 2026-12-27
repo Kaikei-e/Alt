@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"testing"
+	"time"
 
 	"rag-orchestrator/internal/domain"
 
@@ -238,4 +239,27 @@ func TestBuildRelatedCitations_NoSearcher_ReturnsNil(t *testing.T) {
 
 	related := u.buildRelatedCitations(context.Background(), direct, "user query", uuid.New().String())
 	assert.Nil(t, related)
+}
+
+type fixedPublicationDates map[string]time.Time
+
+func (f fixedPublicationDates) PublicationDates(context.Context, []string) map[string]time.Time {
+	return f
+}
+
+func TestBuildRelatedCitations_DatesAreThePublicationDatesNotTheIndexDates(t *testing.T) {
+	indexedAt := time.Date(2026, 12, 20, 3, 0, 0, 0, time.UTC)
+	dated, undated := uuid.New().String(), uuid.New().String()
+	u := newTestUsecaseWithNeighbor(&fakeNeighborSearcher{hits: []domain.SearchResult{
+		{ArticleID: dated, Title: "Neighbor X", Chunk: domain.RagChunk{CreatedAt: indexedAt}},
+		{ArticleID: undated, Title: "Neighbor Y", Chunk: domain.RagChunk{CreatedAt: indexedAt}},
+	}})
+	u.dates = fixedPublicationDates{dated: time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)}
+
+	related := u.buildRelatedCitations(context.Background(),
+		[]Citation{{ArticleID: uuid.New().String(), Title: "Direct"}}, "user query", uuid.New().String())
+
+	require.Len(t, related, 2)
+	assert.Equal(t, "2026-03-01T00:00:00Z", related[0].PublishedAt)
+	assert.Empty(t, related[1].PublishedAt)
 }

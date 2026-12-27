@@ -83,7 +83,7 @@ func totals(t *testing.T, runner *Runner) map[string]int {
 	t.Helper()
 	var logged bytes.Buffer
 	runner.logger = slog.New(slog.NewJSONHandler(&logged, nil))
-	require.NoError(t, runner.Run(context.Background()))
+	runErr := runner.Run(context.Background())
 
 	for line := range strings.Lines(logged.String()) {
 		var entry map[string]any
@@ -97,6 +97,7 @@ func totals(t *testing.T, runner *Runner) map[string]int {
 				got[key] = int(number)
 			}
 		}
+		require.Equal(t, got["total_failed"] > 0, runErr != nil, "%v", runErr)
 		return got
 	}
 	t.Fatalf("no completion log in:\n%s", logged.String())

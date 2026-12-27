@@ -3,7 +3,6 @@ package retrieval_test
 import (
 	"context"
 	"log/slog"
-	"strings"
 	"testing"
 	"time"
 
@@ -23,8 +22,7 @@ func TestRetrievalGraph_Execute_CandidateScoped_DoesNotLeakCorpusWideBM25Hits(t 
 	// Morning Letter scopes retrieval to the article IDs of a 24h window.
 	// SearchBM25 carries no article filter, so a corpus-wide BM25 arm fuses
 	// hits from outside the window into the original-query results, and the
-	// letter ends up citing a months-old article — dated year 1, because a
-	// BM25-only hit has no Chunk.CreatedAt.
+	// letter ends up citing a months-old article.
 	expander := new(mockQueryExpander)
 	search := new(mockSearchClient)
 	encoder := new(mockVectorEncoder)
@@ -84,8 +82,6 @@ func TestRetrievalGraph_Execute_CandidateScoped_DoesNotLeakCorpusWideBM25Hits(t 
 	for _, c := range result.Contexts {
 		assert.Contains(t, articleIDs, c.ArticleID,
 			"candidate-scoped retrieval must not return an article outside the requested scope")
-		assert.False(t, strings.HasPrefix(c.PublishedAt, "0001-"),
-			"a context with a zero-value CreatedAt would be cited as a year-1 publication date")
 	}
 
 	// A corpus-wide BM25 query cannot contribute anything usable to a scoped
