@@ -350,7 +350,7 @@ check(
     "README and quickstart.sh ask for the Compose version CI installs, and README names the AppArmor installer",
     CI_COMPOSE_VERSION is not None
     and f"Compose {CI_COMPOSE_VERSION[1]} or newer" in readme_qs
-    and f"Docker Compose >= {CI_COMPOSE_VERSION[1].removeprefix('v')} is required" in qs_text
+    and f"readonly MIN_COMPOSE_VERSION={CI_COMPOSE_VERSION[1].removeprefix('v')}\n" in qs_text
     and "5.4" not in readme_qs
     and "sudo ./scripts/install-apparmor-profile.sh" in readme_qs,
 )

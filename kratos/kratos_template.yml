@@ -149,8 +149,7 @@ session:
     persistent: true
     same_site: Lax
     path: /
-    # Note: Kratos v1.2.0 automatically sets Secure flag based on X-Forwarded-Proto header
-    # When X-Forwarded-Proto is 'https', cookies will have Secure flag set
+    # Kratos sets the Secure flag even over plain HTTP, so sign-in works over HTTPS or on localhost only.
   whoami:
     required_aal: aal1
   # Ensure sessions survive page reloads

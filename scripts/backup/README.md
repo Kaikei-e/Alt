@@ -169,10 +169,7 @@ scrape_configs:
 
 ### Grafana Alerts
 
-Import alert rules from `observability/alerts/backup-rules.yaml` via Grafana UI:
-1. Go to Alerting > Alert rules
-2. Click Import
-3. Upload or paste the YAML file
+Grafana loads the rules from `observability/grafana/provisioning/alerting/backup-rules.yaml` when it starts. No import is needed.
 
 ## Retention Policy
 

@@ -79,7 +79,8 @@ Every screenshot is the real UI rendered with synthetic fixtures and composed in
 
 You need:
 
-- Docker with Compose v5.4 or newer
+- An x86-64 Linux machine (the log relay image is built for that architecture only)
+- Docker with Compose v5.6.1 or newer
 - A GPU: an NVIDIA GPU with the NVIDIA Container Toolkit (`--gpu cuda`) or a Vulkan-capable GPU with `/dev/dri` (`--gpu vulkan`)
 - On Linux hosts with AppArmor: load the `alt-docker-postgres` profile once before the first start with `sudo ./scripts/install-apparmor-profile.sh` (see [docs/runbooks/postgres-apparmor.md](docs/runbooks/postgres-apparmor.md))
 
@@ -90,7 +91,7 @@ git clone https://github.com/Kaikei-e/Alt.git && cd Alt
 
 The script is idempotent and safe to re-run after any failure. It:
 
-- Checks Docker, Compose (>= 5.4), GPU readiness and AppArmor confinement.
+- Checks Docker, Compose, GPU readiness and AppArmor confinement.
 - Builds `./bin/altctl` inside a container (no host Go toolchain or `sudo` needed).
 - Initializes `.env`, `secrets/` and `.alt-data/` via `./bin/altctl init --gpu <gpu> --open-registration --sync-env` (enables local registration in `.env`; defaults stay closed).
 - Starts the internal PKI (`step-ca`) and provisions per-service mTLS credentials.
@@ -99,7 +100,9 @@ The script is idempotent and safe to re-run after any failure. It:
 - Seeds the local LLM, embedding and reranker models into their Docker volumes.
 - Starts the `core`, `workers`, `bff` and `ai` stacks.
 
-Open <http://localhost/> and create an account. To check the stack from a terminal:
+Open <http://localhost/> and create an account, then add your first feed under Settings → Feeds. This setup only works at `http://localhost` on the same machine: from another device, sign-in needs HTTPS and matching `KRATOS_*` URLs in `.env`.
+
+To check the stack from a terminal:
 
 ```bash
 ./bin/altctl status
@@ -145,7 +148,7 @@ Set the values in `.env`, then run `./bin/altctl up recap` again. This prints th
 
 Prompt lengths are counted in characters until `secrets/hugging_face_token.txt` holds a token that may read [google/gemma-3-4b-it](https://huggingface.co/google/gemma-3-4b-it).
 
-`./bin/altctl list` shows every stack, `./bin/altctl down` stops them, and `./bin/altctl down --volumes` also deletes the data. The full CLI is described in [altctl/README.md](altctl/README.md).
+`./bin/altctl list` shows every stack, `./bin/altctl down` stops them, and `./bin/altctl down --volumes` also deletes the data. After `--volumes`, run `./quickstart.sh` again instead of `altctl up`: the certificates and models are gone too. The full CLI is described in [altctl/README.md](altctl/README.md).
 
 ## How it works
 

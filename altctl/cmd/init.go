@@ -325,6 +325,7 @@ func runInit(cmd *cobra.Command, args []string) error {
 	}
 
 	pendingActions := 0
+	needsCertificates := false
 	if !dryRun {
 		printer.Success("All generated files present")
 		pending, err := setup.FindPendingSecrets(secretsDir, specs)
@@ -336,6 +337,7 @@ func runInit(cmd *cobra.Command, args []string) error {
 			}
 		}
 		pendingActions = reportPendingSecrets(printer, pending)
+		needsCertificates = len(pending.PKIProvisioner) > 0
 	} else {
 		printer.Info("[dry-run] Validation skipped")
 	}
@@ -349,6 +351,10 @@ func runInit(cmd *cobra.Command, args []string) error {
 	}
 	fmt.Println()
 	printer.Info("Next steps:")
+	if needsCertificates {
+		printer.Info("  ./quickstart.sh --gpu <cuda|vulkan>   # Issue certificates, fetch models and start Alt")
+		return nil
+	}
 	printer.Info("  altctl up          # Start default stacks (db, auth, core, workers)")
 	printer.Info("  altctl up --all    # Start all stacks")
 	printer.Info("  altctl status      # Check service status")
