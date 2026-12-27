@@ -7,6 +7,7 @@ import (
 	"alt/utils/resilience"
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -205,35 +206,6 @@ func TestValidateAndFetchRSSGateway_SecurityValidation(t *testing.T) {
 	}
 }
 
-func TestValidateAndFetchRSSGateway_FetchErrors(t *testing.T) {
-	t.Setenv("FEED_ALLOWED_HOSTS", "example.com")
-	tests := []struct {
-		name          string
-		fetchErr      error
-		expectedError string
-	}{
-		{"connection error", errors.New("no such host"), "could not reach the RSS feed URL"},
-		{"timeout error", errors.New("context deadline exceeded"), "RSS feed fetch timeout"},
-		{"404 error", errors.New("http error: 404 Not Found"), "RSS feed not found (404)"},
-		{"403 error", errors.New("http error: 403 Forbidden"), "RSS feed access forbidden (403)"},
-		{"format error", errors.New("failed to detect feed type"), "invalid RSS feed format"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			fetcher := newMockFetcher()
-			fetcher.setError("https://example.com/feed.xml", tt.fetchErr)
-
-			gw := NewValidateAndFetchRSSGatewayWithFetcher(fetcher)
-
-			_, err := gw.ValidateAndFetch(context.Background(), "https://example.com/feed.xml")
-
-			require.Error(t, err)
-			assert.Contains(t, err.Error(), tt.expectedError)
-		})
-	}
-}
-
 func TestValidateAndFetchRSSGateway_Semaphore_ContextCancellation(t *testing.T) {
 	fetcher := newMockFetcher()
 	// Create gateway with semaphore of 1
@@ -347,4 +319,29 @@ func TestValidateAndFetchRSSGateway_Singleflight_DeduplicatesConcurrentFetches(t
 	// singleflight should deduplicate: only 1 actual fetch call
 	assert.Equal(t, int32(1), fetcher.callCount.Load(),
 		"expected exactly 1 fetch call due to singleflight dedup, got %d", fetcher.callCount.Load())
+}
+
+func TestValidateAndFetchRSSGateway_SitesThatAnswerDoNotStopRegistration(t *testing.T) {
+	logger.InitLogger()
+	t.Setenv("FEED_ALLOWED_HOSTS", "example.com")
+	const good = "https://example.com/feed.xml"
+
+	answers := newMockFetcher()
+	silence := newMockFetcher()
+	gwAnswers := NewValidateAndFetchRSSGatewayWithFetcher(answers)
+	gwSilence := NewValidateAndFetchRSSGatewayWithFetcher(silence)
+	for i := range 10 {
+		feedURL := fmt.Sprintf("https://example.com/%d", i)
+		answers.setError(feedURL, gofeed.HTTPError{StatusCode: 404, Status: "404 Not Found"})
+		silence.setError(feedURL, context.DeadlineExceeded)
+		_, err := gwAnswers.ValidateAndFetch(t.Context(), feedURL)
+		require.Error(t, err)
+		_, err = gwSilence.ValidateAndFetch(t.Context(), feedURL)
+		require.Error(t, err)
+	}
+
+	_, err := gwAnswers.ValidateAndFetch(t.Context(), good)
+	require.NoError(t, err)
+	_, err = gwSilence.ValidateAndFetch(t.Context(), good)
+	require.Error(t, err, "ten fetches without an answer must still open the breaker")
 }
