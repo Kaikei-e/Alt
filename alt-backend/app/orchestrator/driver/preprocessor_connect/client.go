@@ -3,6 +3,7 @@ package preprocessor_connect
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -18,6 +19,14 @@ import (
 	"alt/tlsutil"
 	"alt/utils/authcontext"
 )
+
+const (
+	unaryTimeout = 60 * time.Second
+	// news-creator sends a heartbeat every 10 to 15 seconds, so this much silence means the upstream is gone.
+	streamIdleTimeout = 60 * time.Second
+)
+
+var errStreamIdle = fmt.Errorf("pre-processor sent nothing for %s", streamIdleTimeout)
 
 type SummarizeOrigin string
 
@@ -48,7 +57,8 @@ type SummarizeStatus struct {
 
 // ConnectPreProcessorClient provides Connect-RPC client for pre-processor.
 type ConnectPreProcessorClient struct {
-	client preprocessorv2connect.PreProcessorServiceClient
+	client       preprocessorv2connect.PreProcessorServiceClient
+	streamClient preprocessorv2connect.PreProcessorServiceClient
 }
 
 type authInterceptor struct{}
@@ -99,7 +109,7 @@ func defaultPreProcessorHTTPClient(baseURL string) (connect.HTTPClient, error) {
 	}
 	tlsCfg.ServerName = serverName
 	return &http.Client{
-		Timeout: 60 * time.Second,
+		Timeout: unaryTimeout,
 		Transport: &http.Transport{
 			TLSClientConfig:     tlsCfg,
 			ForceAttemptHTTP2:   true,
@@ -119,24 +129,55 @@ func NewConnectPreProcessorClient(baseURL, _ string) (*ConnectPreProcessorClient
 	if err != nil {
 		return nil, err
 	}
-	client := preprocessorv2connect.NewPreProcessorServiceClient(
-		httpClient,
-		baseURL,
-		connect.WithProtoJSON(),
-		connect.WithInterceptors(&authInterceptor{}, connectguard.NewUnaryNilResponseInterceptor()),
-	)
-	return &ConnectPreProcessorClient{client: client}, nil
+	return NewConnectPreProcessorClientWithHTTPClient(baseURL, httpClient), nil
 }
 
-// NewConnectPreProcessorClientWithHTTPClient creates a client with an injected HTTP client, for tests only.
+// NewConnectPreProcessorClientWithHTTPClient creates a client with an injected HTTP client.
 func NewConnectPreProcessorClientWithHTTPClient(baseURL string, httpClient connect.HTTPClient) *ConnectPreProcessorClient {
-	client := preprocessorv2connect.NewPreProcessorServiceClient(
-		httpClient,
-		baseURL,
-		connect.WithProtoJSON(),
-		connect.WithInterceptors(&authInterceptor{}, connectguard.NewUnaryNilResponseInterceptor()),
-	)
-	return &ConnectPreProcessorClient{client: client}
+	newClient := func(httpClient connect.HTTPClient) preprocessorv2connect.PreProcessorServiceClient {
+		return preprocessorv2connect.NewPreProcessorServiceClient(
+			httpClient,
+			baseURL,
+			connect.WithProtoJSON(),
+			connect.WithInterceptors(&authInterceptor{}, connectguard.NewUnaryNilResponseInterceptor()),
+		)
+	}
+	return &ConnectPreProcessorClient{
+		client:       newClient(httpClient),
+		streamClient: newClient(withoutTimeout(httpClient)),
+	}
+}
+
+// withoutTimeout drops the request timeout, which also covers the body; streamIdleTimeout bounds streams instead.
+func withoutTimeout(httpClient connect.HTTPClient) connect.HTTPClient {
+	client, ok := httpClient.(*http.Client)
+	if !ok {
+		return httpClient
+	}
+	streaming := *client
+	streaming.Timeout = 0
+	return &streaming
+}
+
+// idleGuard cancels a stream when one wait for the upstream exceeds streamIdleTimeout.
+type idleGuard struct {
+	ctx    context.Context
+	cancel context.CancelCauseFunc
+}
+
+func newIdleGuard(ctx context.Context) *idleGuard {
+	ctx, cancel := context.WithCancelCause(ctx)
+	return &idleGuard{ctx: ctx, cancel: cancel}
+}
+
+func (g *idleGuard) wait(receive func() error) error {
+	timer := time.AfterFunc(streamIdleTimeout, func() { g.cancel(errStreamIdle) })
+	defer timer.Stop()
+	err := receive()
+	if err != nil && errors.Is(context.Cause(g.ctx), errStreamIdle) {
+		return connect.NewError(connect.CodeDeadlineExceeded, errStreamIdle)
+	}
+	return err
 }
 
 // Summarize performs synchronous article summarization via Connect-RPC.
@@ -155,31 +196,43 @@ func (c *ConnectPreProcessorClient) Summarize(ctx context.Context, content, arti
 // StreamSummarize performs streaming article summarization via Connect-RPC.
 // Returns an io.ReadCloser that can be used to read the streaming response.
 func (c *ConnectPreProcessorClient) StreamSummarize(ctx context.Context, content, articleID, title string) (io.ReadCloser, error) {
-	stream, err := c.client.StreamSummarize(ctx, connect.NewRequest(&ppv2.StreamSummarizeRequest{
-		ArticleId: articleID,
-		Title:     title,
-		Content:   content,
-	}))
+	guard := newIdleGuard(ctx)
+	var stream *connect.ServerStreamForClient[ppv2.StreamSummarizeResponse]
+	err := guard.wait(func() (err error) {
+		stream, err = c.streamClient.StreamSummarize(guard.ctx, connect.NewRequest(&ppv2.StreamSummarizeRequest{
+			ArticleId: articleID,
+			Title:     title,
+			Content:   content,
+		}))
+		return err
+	})
 	if err != nil {
+		guard.cancel(nil)
 		return nil, err
 	}
-	return &streamAdapter{stream: stream}, nil
+	return &streamAdapter{stream: stream, guard: guard}, nil
 }
 
 // StreamTranslate performs streaming article translation via Connect-RPC.
 // Returns an io.ReadCloser that can be used to read the streaming response.
 func (c *ConnectPreProcessorClient) StreamTranslate(ctx context.Context, content, articleID, title, targetLanguage string, forceRefresh bool) (io.ReadCloser, error) {
-	stream, err := c.client.StreamTranslate(ctx, connect.NewRequest(&ppv2.StreamTranslateRequest{
-		ArticleId:      articleID,
-		Title:          title,
-		Content:        content,
-		TargetLanguage: targetLanguage,
-		ForceRefresh:   forceRefresh,
-	}))
+	guard := newIdleGuard(ctx)
+	var stream *connect.ServerStreamForClient[ppv2.StreamTranslateResponse]
+	err := guard.wait(func() (err error) {
+		stream, err = c.streamClient.StreamTranslate(guard.ctx, connect.NewRequest(&ppv2.StreamTranslateRequest{
+			ArticleId:      articleID,
+			Title:          title,
+			Content:        content,
+			TargetLanguage: targetLanguage,
+			ForceRefresh:   forceRefresh,
+		}))
+		return err
+	})
 	if err != nil {
+		guard.cancel(nil)
 		return nil, err
 	}
-	return &translateStreamAdapter{stream: stream}, nil
+	return &translateStreamAdapter{stream: stream, guard: guard}, nil
 }
 
 // QueueSummarize submits an article for async summarization via Connect-RPC.
@@ -219,6 +272,7 @@ func (c *ConnectPreProcessorClient) GetSummarizeStatus(ctx context.Context, jobI
 // streamAdapter adapts the Connect-RPC server stream to io.ReadCloser.
 type streamAdapter struct {
 	stream *connect.ServerStreamForClient[ppv2.StreamSummarizeResponse]
+	guard  *idleGuard
 	buf    []byte
 }
 
@@ -231,10 +285,14 @@ func (a *streamAdapter) Read(p []byte) (n int, err error) {
 	}
 
 	// Get next message from stream
-	if !a.stream.Receive() {
-		if err := a.stream.Err(); err != nil {
-			return 0, err
-		}
+	received := false
+	if err := a.guard.wait(func() error {
+		received = a.stream.Receive()
+		return a.stream.Err()
+	}); err != nil {
+		return 0, err
+	}
+	if !received {
 		return 0, io.EOF
 	}
 
@@ -253,12 +311,14 @@ func (a *streamAdapter) Read(p []byte) (n int, err error) {
 }
 
 func (a *streamAdapter) Close() error {
+	a.guard.cancel(nil)
 	return a.stream.Close()
 }
 
 // translateStreamAdapter adapts the Connect-RPC translation server stream to io.ReadCloser.
 type translateStreamAdapter struct {
 	stream *connect.ServerStreamForClient[ppv2.StreamTranslateResponse]
+	guard  *idleGuard
 	buf    []byte
 }
 
@@ -269,10 +329,14 @@ func (a *translateStreamAdapter) Read(p []byte) (n int, err error) {
 		return n, nil
 	}
 
-	if !a.stream.Receive() {
-		if err := a.stream.Err(); err != nil {
-			return 0, err
-		}
+	received := false
+	if err := a.guard.wait(func() error {
+		received = a.stream.Receive()
+		return a.stream.Err()
+	}); err != nil {
+		return 0, err
+	}
+	if !received {
 		return 0, io.EOF
 	}
 
@@ -290,5 +354,6 @@ func (a *translateStreamAdapter) Read(p []byte) (n int, err error) {
 }
 
 func (a *translateStreamAdapter) Close() error {
+	a.guard.cancel(nil)
 	return a.stream.Close()
 }

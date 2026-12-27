@@ -185,18 +185,7 @@ func (h *Handler) streamPreProcessorTranslate(
 		return nil, fmt.Errorf("article_id is required")
 	}
 
-	streamCtx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-	go func() {
-		select {
-		case <-ctx.Done():
-			h.logger.InfoContext(ctx, "client disconnected, cancelling pre-processor translate stream",
-				"article_id", articleID,
-				"reason", ctx.Err())
-			cancel()
-		case <-streamCtx.Done():
-		}
-	}()
-
+	streamCtx, cancel := context.WithCancel(ctx)
 	stream, err := h.deps.PreProcessorClient.StreamTranslate(streamCtx, content, articleID, title, targetLanguage, forceRefresh)
 	if err != nil {
 		cancel()
@@ -255,17 +244,16 @@ func (h *Handler) streamTranslateAndCapture(
 					h.logger.ErrorContext(ctx, "upstream translate SSE error event received", "error", sseErr, "article_id", articleID)
 					return "", sseErr
 				}
-				if dataContent != "" {
-					translationBuf.WriteString(dataContent)
-					if sendErr := stream.Send(&feedsv2.StreamTranslateResponse{
-						Chunk:          dataContent,
-						IsFinal:        false,
-						ArticleId:      articleID,
-						IsCached:       false,
-						TargetLanguage: targetLang,
-					}); sendErr != nil {
-						return "", sendErr
-					}
+				translationBuf.WriteString(dataContent)
+				// An upstream heartbeat has no text. It is still sent, so that proxies see traffic between two chunks.
+				if sendErr := stream.Send(&feedsv2.StreamTranslateResponse{
+					Chunk:          dataContent,
+					IsFinal:        false,
+					ArticleId:      articleID,
+					IsCached:       false,
+					TargetLanguage: targetLang,
+				}); sendErr != nil {
+					return "", sendErr
 				}
 			}
 		}
