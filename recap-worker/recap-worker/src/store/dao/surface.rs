@@ -43,8 +43,25 @@ impl SurfaceDaoOps {
     }
 
     /// Genres of a job that failed and still have no output.
-    pub async fn get_failed_genres(_pool: &PgPool, _job_id: Uuid) -> Result<Vec<String>> {
-        Ok(Vec::new())
+    pub async fn get_failed_genres(pool: &PgPool, job_id: Uuid) -> Result<Vec<String>> {
+        sqlx::query_scalar(
+            r"
+            SELECT DISTINCT f.payload->>'genre' AS genre
+            FROM recap_failed_tasks f
+            WHERE f.job_id = $1
+              AND f.payload->>'genre' IS NOT NULL
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM recap_outputs o
+                  WHERE o.job_id = f.job_id AND o.genre = f.payload->>'genre'
+              )
+            ORDER BY genre
+            ",
+        )
+        .bind(job_id)
+        .fetch_all(pool)
+        .await
+        .context("failed to fetch failed genres")
     }
 
     pub async fn get_latest_morning_run(pool: &PgPool) -> Result<Option<SurfaceRunRecord>> {

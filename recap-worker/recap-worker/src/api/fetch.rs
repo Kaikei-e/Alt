@@ -695,6 +695,19 @@ async fn fetch_latest_three_day_run(
     })
 }
 
+async fn fetch_failed_genres(
+    dao: &impl RecapReadDao,
+    job_id: uuid::Uuid,
+) -> Result<Vec<String>, RecapHttpError> {
+    dao.get_failed_genres(job_id).await.map_err(|e| {
+        error!("Failed to fetch failed genres for job {}: {}", job_id, e);
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to fetch recap data".to_string(),
+        )
+    })
+}
+
 /// 3日間Recapデータを取得する
 async fn get_3days_recap_response(
     dao: &impl RecapReadDao,
@@ -730,11 +743,15 @@ async fn get_3days_recap_response(
         Ok(run) => run,
         Err(err) => return recap_error_response(err),
     };
+    let failed_genres = match fetch_failed_genres(dao, job.job_id).await {
+        Ok(genres) => genres,
+        Err(err) => return recap_error_response(err),
+    };
     let surface_status = Some(build_surface_status(
         job.window_end,
         Some((job.window_start, job.window_end)),
         latest_run,
-        three_day_recap_reasons(degraded_genres, total_genres),
+        three_day_recap_reasons(degraded_genres, total_genres, &failed_genres),
         freshness_budget,
         now,
     ));

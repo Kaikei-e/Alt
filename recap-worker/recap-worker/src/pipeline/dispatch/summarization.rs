@@ -35,6 +35,9 @@ const BATCH_SUMMARY_CHUNK_RETRY: RetryConfig = RetryConfig::new(3, 500, 5_000);
 /// upstream stalling the whole job on an oversized hint.
 const MAX_DEFERRED_ROUND_WAIT: Duration = Duration::from_mins(2);
 
+/// How often to ask a news-creator that stopped answering whether it is back.
+const NEWS_CREATOR_POLL_INTERVAL: Duration = Duration::from_secs(2);
+
 /// A batch-summary chunk that failed its most recent attempt and is queued
 /// for a later deferred round.
 struct DeferredChunk {
@@ -42,6 +45,13 @@ struct DeferredChunk {
     chunk: Vec<SummaryRequest>,
     attempts: usize,
     retry_after: Option<Duration>,
+    /// The attempt ended without an HTTP response, as when the server is
+    /// being replaced.
+    unanswered: bool,
+}
+
+fn is_unanswered(error: &RecapError) -> bool {
+    !matches!(error, RecapError::SummaryHttpStatus { .. })
 }
 
 /// How long to wait before the next deferred round: the larger of the
@@ -54,6 +64,20 @@ fn deferred_round_wait(round: usize, retry_after: Option<Duration>) -> Duration 
     backoff
         .max(retry_after.unwrap_or_default())
         .min(MAX_DEFERRED_ROUND_WAIT)
+}
+
+async fn wait_until_news_creator_answers(client: &NewsCreatorClient, job_id: Uuid) {
+    let answered = async {
+        while client.health_check().await.is_err() {
+            tokio::time::sleep(NEWS_CREATOR_POLL_INTERVAL).await;
+        }
+    };
+    if tokio::time::timeout(MAX_DEFERRED_ROUND_WAIT, answered)
+        .await
+        .is_err()
+    {
+        warn!(job_id = %job_id, "news-creator did not come back before the deferred round");
+    }
 }
 
 /// Logs a chunk's genres as permanently degraded. The caller
@@ -113,6 +137,9 @@ async fn run_batch_summary_chunks(
             "waiting before deferred batch summary retry round"
         );
         tokio::time::sleep(wait).await;
+        if deferred.iter().any(|c| c.unanswered) {
+            wait_until_news_creator_answers(news_creator_client, job_id).await;
+        }
 
         let round_size = deferred.len();
         let (still_pending, failures_this_round) =
@@ -173,6 +200,7 @@ async fn run_first_pass_chunks(
                     chunk,
                     attempts: 1,
                     retry_after: e.retry_after(),
+                    unanswered: is_unanswered(&e),
                 });
             }
         }
@@ -202,6 +230,7 @@ async fn run_deferred_retry_round(
                 failures_this_round += 1;
                 task.attempts += 1;
                 task.retry_after = e.retry_after();
+                task.unanswered = is_unanswered(&e);
                 if BATCH_SUMMARY_CHUNK_RETRY.can_retry(task.attempts) {
                     still_pending.push(task);
                 } else {

@@ -109,16 +109,29 @@ pub fn is_body_json_degraded(body_json: &Value) -> bool {
 pub fn three_day_recap_reasons(
     degraded_genres: usize,
     total_genres: usize,
+    failed_genres: &[String],
 ) -> Vec<DegradationReason> {
-    if degraded_genres == 0 {
-        return Vec::new();
+    let mut reasons = Vec::new();
+    if degraded_genres > 0 {
+        reasons.push(DegradationReason::new(
+            "extractive_genres",
+            format!(
+                "{degraded_genres} of {total_genres} genres are extractive excerpts, not AI summaries"
+            ),
+        ));
     }
-    vec![DegradationReason::new(
-        "extractive_genres",
-        format!(
-            "{degraded_genres} of {total_genres} genres are extractive excerpts, not AI summaries"
-        ),
-    )]
+    if !failed_genres.is_empty() {
+        reasons.push(DegradationReason::new(
+            "missing_genres",
+            format!(
+                "{} of {} genres have no summary: {}",
+                failed_genres.len(),
+                total_genres + failed_genres.len(),
+                failed_genres.join(", ")
+            ),
+        ));
+    }
+    reasons
 }
 
 #[must_use]
@@ -248,9 +261,9 @@ mod tests {
 
     #[test]
     fn degradation_reason_builders_follow_contract_codes_and_details() {
-        assert!(three_day_recap_reasons(0, 5).is_empty());
+        assert!(three_day_recap_reasons(0, 5, &[]).is_empty());
         assert_eq!(
-            three_day_recap_reasons(2, 5),
+            three_day_recap_reasons(2, 5, &[]),
             vec![DegradationReason::new(
                 "extractive_genres",
                 "2 of 5 genres are extractive excerpts, not AI summaries"
