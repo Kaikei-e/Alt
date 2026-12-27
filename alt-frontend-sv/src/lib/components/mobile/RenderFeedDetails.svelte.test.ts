@@ -94,6 +94,19 @@ describe("RenderFeedDetails article body", () => {
 		expect(Number.parseFloat(marginBottom)).toBeGreaterThanOrEqual(16);
 	});
 
+	it("sets a caption apart from the text around it", async () => {
+		const body = await show(
+			"<p>Before</p><figure><img src='https://example.com/a.png' alt=''><figcaption>What it shows</figcaption></figure><p>After</p>",
+		);
+		const text = getComputedStyle(find(body, "p"));
+		const caption = getComputedStyle(find(body, "figcaption"));
+
+		expect(Number.parseFloat(caption.fontSize)).toBeLessThan(
+			Number.parseFloat(text.fontSize),
+		);
+		expect(caption.color).not.toBe(text.color);
+	});
+
 	it("points a relative link at the article's own site", async () => {
 		const body = await show('<p><a href="/about">About</a></p>');
 		expect(find(body, "a").getAttribute("href")).toBe(
