@@ -226,6 +226,7 @@ export function streamMorningLetterChat(
 			// Only report error if not aborted
 			if (
 				!abortController.signal.aborted &&
+				!completeCalled &&
 				onError &&
 				error instanceof Error
 			) {
