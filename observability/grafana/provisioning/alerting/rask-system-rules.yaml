@@ -10,8 +10,14 @@ groups:
     folder: Rask
     interval: 1m
     rules:
+      # A service that stopped logging has no rows, so the services are listed
+      # here and compared with their last line. The limit is at least three
+      # times the longest silence measured over a normal day. Services that
+      # write only when something happens are left out: ContainerMissing and
+      # ContainerRestartLooping watch those.
+      # clickhouse/tests/service_silence_alert_test.py runs this query.
       - uid: rask-service-no-logs
-        title: Service No Logs (5 min)
+        title: Service stopped logging
         condition: C
         data:
           - refId: A
@@ -24,31 +30,52 @@ groups:
               format: 1
               queryType: table
               rawSql: |
-                SELECT ServiceName as service_name, count() as log_count
-                FROM otel_logs
-                WHERE Timestamp >= now() - INTERVAL 5 MINUTE
-                GROUP BY ServiceName
+                SELECT
+                  expected.log_table AS log_table,
+                  expected.service_name AS service_name,
+                  dateDiff('minute', seen.last_at, now()) / expected.max_silent_minutes AS silence_ratio
+                FROM values(
+                  'log_table String, service_name String, max_silent_minutes UInt16',
+                  ('otel_logs', 'acolyte-orchestrator', 30),
+                  ('otel_logs', 'alt-data-hub', 30),
+                  ('otel_logs', 'alt-harvester', 180),
+                  ('otel_logs', 'news-creator', 120),
+                  ('otel_logs', 'pre-processor', 30),
+                  ('otel_logs', 'rag-orchestrator', 60),
+                  ('otel_logs', 'search-indexer', 30),
+                  ('otel_logs', 'tag-generator', 30),
+                  ('logs', 'alt-data-hub', 30),
+                  ('logs', 'alt-harvester', 180),
+                  ('logs', 'dashboard', 30),
+                  ('logs', 'news-creator', 30),
+                  ('logs', 'news-creator-backend', 120),
+                  ('logs', 'pre-processor', 30),
+                  ('logs', 'rag-orchestrator', 60),
+                  ('logs', 'recap-evaluator', 30),
+                  ('logs', 'recap-subworker', 30),
+                  ('logs', 'recap-worker', 30),
+                  ('logs', 'search-indexer', 30),
+                  ('logs', 'tag-generator', 30)
+                ) AS expected
+                LEFT JOIN (
+                  SELECT 'otel_logs' AS log_table, toString(ServiceName) AS service_name, max(Timestamp) AS last_at
+                  FROM otel_logs
+                  WHERE Timestamp >= now() - INTERVAL 1 DAY
+                  GROUP BY service_name
+                  UNION ALL
+                  SELECT 'logs', toString(logs.service_name) AS service_name, max(timestamp)
+                  FROM logs
+                  WHERE timestamp >= now() - INTERVAL 1 DAY
+                  GROUP BY service_name
+                ) AS seen USING (log_table, service_name)
           - refId: B
             relativeTimeRange:
               from: 300
               to: 0
             datasourceUid: __expr__
             model:
-              conditions:
-                - evaluator:
-                    params: []
-                    type: gt
-                  operator:
-                    type: and
-                  query:
-                    params:
-                      - B
-                  reducer:
-                    params: []
-                    type: last
-                  type: query
               expression: A
-              reducer: count
+              reducer: last
               type: reduce
           - refId: C
             relativeTimeRange:
@@ -60,7 +87,7 @@ groups:
                 - evaluator:
                     params:
                       - 1
-                    type: lt
+                    type: gt
                   operator:
                     type: and
                   query:
@@ -75,10 +102,11 @@ groups:
         execErrState: Error
         for: 5m
         annotations:
-          summary: "Service {{ $labels.service_name }} has not emitted logs for 5 minutes"
+          summary: "{{ $labels.service_name }} has stopped logging to {{ $labels.log_table }}"
           description: |
-            The service {{ $labels.service_name }} has stopped producing logs.
-            This may indicate the service is down or experiencing issues.
+            {{ $labels.service_name }} has been silent for {{ printf "%.1f" $values.B.Value }} times the longest silence it is allowed.
+            otel_logs comes over OTLP, logs from the container's stdout. If only
+            one of them is quiet, that path is broken and not the service.
         labels:
           severity: warning
           stack: rask

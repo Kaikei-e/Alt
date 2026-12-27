@@ -147,7 +147,7 @@ func (r *Repository) AdvanceProjectionCheckpointIfUnchanged(
 
 // projectionLagQuery measures the lag as a duration, because that is what the
 // field it fills means: GetProjectionLagResponse.lag_seconds, which alt-backend
-// multiplies by time.Second and publishes as alt_home_projector_lag_seconds,
+// multiplies by time.Second, and of the gauge knowledge_projection_lag_seconds,
 // alerted on at > 600 (ticket) and > 1800 (page).
 //
 // The duration is the age of the oldest event no live projector has folded yet

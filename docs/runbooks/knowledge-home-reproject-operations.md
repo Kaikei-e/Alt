@@ -126,7 +126,7 @@ After the swap, monitor the Knowledge Home SLO dashboard for 30 minutes:
 
 - `alt_home_empty_responses_total` rate should not spike.
 - `alt_home_malformed_why_total` rate should remain near zero. **Not a live signal** -- the counter is declared but nothing in alt-backend increments it, so it always reads zero.
-- `alt_home_projector_lag_seconds` should stabilize below 60. **Not a live signal** -- `RecordProjectorLag` has no call site either, so this series is absent from `/metrics`. Check freshness instead via `altctl home slo` (`GetSLOStatus`, backed by `knowledge_projection_checkpoints`).
+- `knowledge_projection_lag_seconds` should stabilize below 60. Or check freshness via `altctl home slo` (`GetSLOStatus`, backed by `knowledge_projection_checkpoints`).
 - `alt_home_degraded_responses_total` should not increase.
 - `alt_home_request_duration_seconds` should remain within the normal p95 band for `knowledge_home_get_latency`.
 - `alt_home_stream_connections_total` should not show an abnormal reconnect surge if stream clients are active.

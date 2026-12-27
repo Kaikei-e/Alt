@@ -5,8 +5,12 @@
 #
 # repeat_interval is a keep-alive, not a notification interval. A forwarded
 # alert carries no end time, so Alertmanager declares it resolved once
-# resolve_timeout (10m) passes without hearing about it again. 1m + 3m leaves
+# resolve_timeout (1h) passes without hearing about it again. 1m + 28m leaves
 # room for one lost send.
+#
+# Not shorter than it has to be: this version of Grafana opens a new connection
+# for every send and never closes it, and Alertmanager has no idle timeout.
+# Every send costs Alertmanager about 29 KB of its 128 MB until it restarts.
 
 apiVersion: 1
 
@@ -25,4 +29,4 @@ policies:
     group_by: ['grafana_folder', 'alertname']
     group_wait: 10s
     group_interval: 1m
-    repeat_interval: 3m
+    repeat_interval: 28m

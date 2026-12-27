@@ -23,6 +23,13 @@ export_sut_env() {
     export COMPOSE_PROJECT="alt-test"
     mkdir -p "$DOCKER_ROOT_DIR"
     : >"$COMPOSE_FILE"
+    host_has_free 500
+}
+
+# A 1000 GB filesystem with $1 GB left for ordinary users.
+host_has_free() {
+    make_stub df 0 "      Avail     1B-blocks
+$1000000000 1000000000000"
 }
 
 # A stopped compose service whose image is referenced by nothing else.
@@ -188,9 +195,9 @@ tc_dry_run_removes_nothing() {
     fi
 }
 
-tc_reports_what_must_be_deleted_when_over_budget() {
+tc_reports_what_must_be_deleted_when_space_is_short() {
     export_sut_env
-    export MAX_DOCKER_SIZE_GB=0
+    host_has_free 60
     make_conditional_stub docker '
 case "$1" in
   info) exit 0 ;;
@@ -220,14 +227,11 @@ case "$1" in
     exit 0 ;;
   *) exit 0 ;;
 esac'
-    # 200 MB of fake docker root so du reports something over the 0GB budget.
-    dd if=/dev/zero of="$DOCKER_ROOT_DIR/blob" bs=1M count=200 >/dev/null 2>&1
-
     "$SUT" --report >/dev/null 2>&1
     rc=$?
     assert_eq "$rc" "0" "--report must exit 0" || { cat "$LOG_FILE"; return 1; }
 
-    for needle in "OVER BUDGET by" "alt_meili_data" "unattached_db_data" "SUMMARY: need"; do
+    for needle in "SHORT OF FREE SPACE by 38GiB" "alt_meili_data" "unattached_db_data" "SUMMARY: need"; do
         grep -qF "$needle" "$LOG_FILE" || {
             echo "  FAIL: shortfall report missing '$needle'"
             cat "$LOG_FILE"
@@ -238,7 +242,71 @@ esac'
         echo "  FAIL: still emits the non-actionable message"
         return 1
     fi
-    unset MAX_DOCKER_SIZE_GB
+}
+
+tc_verdict_follows_the_hosts_free_space() {
+    local free want rc
+    # Docker's own size must not decide: the first host has a huge one and room to spare.
+    while read -r free want; do
+        export_sut_env
+        make_docker_stub ok
+        make_stub du 0 "900000000000 $DOCKER_ROOT_DIR"
+        host_has_free "$free"
+        "$SUT" >/dev/null 2>&1
+        rc=$?
+        assert_eq "$rc" "$want" "exit code with ${free} GB of 1000 GB free" || return 1
+    done <<<'101 0
+99 1'
+}
+
+tc_unreadable_free_space_is_a_failure() {
+    export_sut_env
+    make_docker_stub ok
+    make_stub df 1
+
+    "$SUT" >/dev/null 2>&1
+    assert_ne "$?" "0" "a run that cannot read the free space must fail"
+}
+
+tc_measuring_docker_stays_on_its_filesystem() {
+    export_sut_env
+    make_docker_stub ok
+    make_stub du 0 "1000000000 $DOCKER_ROOT_DIR"
+
+    "$SUT" >/dev/null 2>&1
+    assert_eq "$(stub_call_count du)" "0" "du calls in a run that has room" || return 1
+
+    host_has_free 60
+    "$SUT" --report >/dev/null 2>&1
+    grep -qE "^\[stub\] du -[a-z]*x" "$STUB_LOG" || {
+        echo "  FAIL: du follows the overlay mounts of running containers and counts their layers again"
+        grep "du" "$STUB_LOG"
+        return 1
+    }
+}
+
+tc_failed_unit_tells_alertmanager() {
+    export_sut_env
+    local unit
+    unit="$(sed -n 's/^OnFailure=//p' "$REPO_ROOT/scripts/docker-cleanup.service")"
+    assert_ne "$unit" "" "docker-cleanup.service names a unit in OnFailure" || return 1
+
+    python3 - "$REPO_ROOT/scripts/$unit" <<'PY'
+import json, shlex, sys
+
+argv = next(
+    shlex.split(line.removeprefix("ExecStart="))
+    for line in open(sys.argv[1], encoding="utf-8")
+    if line.startswith("ExecStart=")
+)
+assert argv[-1] == "http://127.0.0.1:9093/api/v2/alerts", argv[-1]
+assert "--fail" in argv, "a rejected alert must fail the unit"
+(alert,) = json.loads(argv[argv.index("--data-binary") + 1])
+labels = alert["labels"]
+assert labels["alertname"] == "DockerCleanupFailed", labels
+assert labels["severity"] == "warning" and labels["stack"], labels
+assert "endsAt" not in alert, "Alertmanager's resolve_timeout has to end it"
+PY
 }
 
 main() {
@@ -249,7 +317,11 @@ main() {
     run_case "never calls image prune" tc_never_calls_unfiltered_image_prune
     run_case "image protection survives compose unavailable" tc_container_protection_survives_compose_unavailable
     run_case "--dry-run removes nothing" tc_dry_run_removes_nothing
-    run_case "reports what must be deleted when over budget" tc_reports_what_must_be_deleted_when_over_budget
+    run_case "reports what must be deleted when space is short" tc_reports_what_must_be_deleted_when_space_is_short
+    run_case "the host's free space decides the verdict" tc_verdict_follows_the_hosts_free_space
+    run_case "unreadable free space is a failure" tc_unreadable_free_space_is_a_failure
+    run_case "du stays on docker's filesystem" tc_measuring_docker_stays_on_its_filesystem
+    run_case "a failed run tells Alertmanager" tc_failed_unit_tells_alertmanager
     summary
 }
 

@@ -1,0 +1,44 @@
+# One alert for every scheduled job, instead of one per job.
+#
+# Metric contract (ADR-001221). A job is covered as soon as its process exports:
+#   alt_job_last_progress_timestamp_seconds{job_name}
+#       set when a run handled at least one item, or found nothing waiting;
+#       left alone when a run had work and finished none of it
+#   alt_job_max_silence_seconds{job_name}
+#       how old the timestamp may get; exported from process start
+#
+# Emitted today by alt-harvester and alt-notifier through
+# alt-backend/app/orchestrator/job/scheduler.go.
+
+groups:
+  - name: scheduled_jobs
+    interval: 1m
+    rules:
+      # last_over_time carries the timestamp across a restart, after which the
+      # new process exports none until its first good run. A job that has never
+      # had one is measured from when its limit first appeared.
+      # push-dispatcher has its own page, PushDispatcherStalled.
+      - alert: ScheduledJobNotProgressing
+        expr: |
+          (
+            time()
+            - (
+              max by (job, job_name) (last_over_time(alt_job_last_progress_timestamp_seconds[3d]))
+              or
+              min by (job, job_name) (min_over_time(timestamp(alt_job_max_silence_seconds)[3d:5m]))
+            )
+          )
+          > on (job, job_name)
+          max by (job, job_name) (alt_job_max_silence_seconds{job_name!="push-dispatcher"})
+        for: 10m
+        labels:
+          severity: warning
+          stack: platform
+        annotations:
+          summary: "{{ $labels.job_name }} has not got anywhere for {{ $value | humanizeDuration }}"
+          description: |
+            Two runs in a row handled nothing although something was waiting,
+            or the job no longer runs. A job with nothing to do still reports
+            progress, so this is not an idle one.
+            Check: docker compose -f compose/compose.yaml -p alt logs {{ $labels.job }}
+            and look for "job failed" with job={{ $labels.job_name }}.

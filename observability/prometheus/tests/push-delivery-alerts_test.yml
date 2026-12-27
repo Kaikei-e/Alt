@@ -44,9 +44,10 @@ tests:
             exp_annotations:
               summary: "alt-notifier has not ticked for 5m"
               description: |
-                The dispatcher publishes its tick timestamp on every pass,
-                including passes that claim zero rows, so this fires on a wedged
-                loop and not merely on an idle one.
+                The dispatcher publishes its tick timestamp on every pass the
+                data plane accepts, including passes that claim zero rows. So
+                this is a wedged loop or a refused claim, not an idle queue:
+                look for push_dispatch_claim_failed.
                 Check: docker compose -f compose/compose.yaml -p alt logs alt-notifier
 
   # A dispatcher ticking every minute — the current production steady state. The
@@ -69,6 +70,8 @@ tests:
     input_series:
       - series: 'notification_outbox_last_tick_timestamp_seconds{job="pre-processor",service="pre-processor"}'
         values: '0+60x30'
+      - series: 'notification_outbox_last_tick_timestamp_seconds{job="recap-worker",service="recap-worker"}'
+        values: '0+60x30'
     alert_rule_test:
       - eval_time: 20m
         alertname: NotificationRelayStalled
@@ -82,6 +85,8 @@ tests:
     input_series:
       - series: 'notification_outbox_last_tick_timestamp_seconds{job="recap-worker",service="recap-worker"}'
         values: '0x30'
+      - series: 'notification_outbox_last_tick_timestamp_seconds{job="pre-processor",service="pre-processor"}'
+        values: '0+60x30'
     alert_rule_test:
       - eval_time: 20m
         alertname: NotificationRelayStalled
@@ -96,7 +101,33 @@ tests:
               description: |
                 Rows are still being written into that service's notification_outbox
                 in the same transaction as the job completions, but nothing is
-                forwarding them to alt-data-hub.
+                forwarding them to alt-data-hub. A tick counts only when the relay
+                could read its outbox, so this is a stuck loop or a database it
+                cannot reach, not an empty outbox.
+
+  # recap-worker's series is gone while pre-processor keeps ticking. absent()
+  # over the bare metric name stays false as long as any relay is left.
+  - interval: 1m
+    input_series:
+      - series: 'notification_outbox_last_tick_timestamp_seconds{job="pre-processor",service="pre-processor"}'
+        values: '0+60x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: NotificationRelayStalled
+        exp_alerts:
+          - exp_labels:
+              severity: page
+              stack: push
+              job: recap-worker
+              service: recap-worker
+            exp_annotations:
+              summary: "recap-worker notification relay has not ticked for 5m"
+              description: |
+                Rows are still being written into that service's notification_outbox
+                in the same transaction as the job completions, but nothing is
+                forwarding them to alt-data-hub. A tick counts only when the relay
+                could read its outbox, so this is a stuck loop or a database it
+                cannot reach, not an empty outbox.
 
   # --- push_delivery_freshness -----------------------------------------------
 

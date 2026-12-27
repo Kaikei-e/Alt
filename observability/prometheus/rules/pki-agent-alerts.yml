@@ -12,9 +12,11 @@ groups:
   - name: pki_enrollment_cert_lifecycle
     interval: 30s
     rules:
-      # PAGE: in-process manager reports <4h remaining on a Go parent leaf.
+      # PAGE: <4h remaining on a parent leaf. Computed from not_after because
+      # the renewal loop writes the remaining-seconds gauge: when the loop dies,
+      # that gauge keeps its last value.
       - alert: PkiEnrollmentCertExpirySoon
-        expr: pki_enrollment_cert_remaining_seconds < 4 * 3600
+        expr: pki_enrollment_cert_not_after_seconds - time() < 4 * 3600
         for: 2m
         labels:
           severity: page

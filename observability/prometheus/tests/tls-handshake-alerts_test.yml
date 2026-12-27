@@ -759,7 +759,7 @@ tests:
             exp_annotations:
               summary: "news-creator in-process mTLS cert expires in under 4h"
               description: |
-                news-creator reports only 10ks left
+                news-creator reports only 9.82ks left
                 on the leaf certificate (in-process enrollment, not pki-agent).
                 Check: docker logs alt-news-creator-1
                 Runbook: docs/runbooks/pki-agent-recovery.md

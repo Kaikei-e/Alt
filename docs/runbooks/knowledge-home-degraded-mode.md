@@ -141,6 +141,6 @@ If the burn rate alert fired but degraded mode is not the cause:
 
 After resolution, confirm:
 - `alt_home_degraded_responses_total` rate returns to near zero.
-- Projector lag (via the `knowledge_projection_checkpoints` query in step 1; `alt_home_projector_lag_seconds` is declared but never recorded) is below 60 seconds.
+- Projector lag (`knowledge_projection_lag_seconds`, or the `knowledge_projection_checkpoints` query in step 1) is below 60 seconds.
 - Knowledge Home UI no longer shows the degraded banner.
 - `curl http://localhost:9000/v1/health` returns 200.

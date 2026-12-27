@@ -202,8 +202,8 @@ tests:
   # In-process expiry still pages.
   - interval: 30s
     input_series:
-      - series: 'pki_enrollment_cert_remaining_seconds{subject="alt-backend"}'
-        values: '3599x30'
+      - series: 'pki_enrollment_cert_not_after_seconds{subject="alt-backend"}'
+        values: '3779x30'
       - series: 'pki_enrollment_healthy{subject="alt-backend"}'
         values: '1x30'
       - series: 'pki_enrollment_healthy{subject="alt-harvester"}'
@@ -224,6 +224,33 @@ tests:
                 alt-backend reports only 3.599ks left
                 on the leaf certificate (in-process enrollment, not pki-agent).
                 Check: docker logs alt-alt-backend-1
+                Runbook: docs/runbooks/pki-agent-recovery.md
+
+  # The renewal loop died. It also writes the remaining-seconds gauge, which
+  # therefore keeps saying 20h while the certificate runs out.
+  - interval: 5m
+    input_series:
+      - series: 'pki_enrollment_cert_remaining_seconds{subject="mq-hub"}'
+        values: '72000x200'
+      - series: 'pki_enrollment_cert_not_after_seconds{subject="mq-hub"}'
+        values: '54000x200'
+    alert_rule_test:
+      - eval_time: 10h
+        alertname: PkiEnrollmentCertExpirySoon
+        exp_alerts: []
+      - eval_time: 12h
+        alertname: PkiEnrollmentCertExpirySoon
+        exp_alerts:
+          - exp_labels:
+              severity: page
+              stack: mtls
+              subject: mq-hub
+            exp_annotations:
+              summary: "mq-hub in-process mTLS cert expires in under 4h"
+              description: |
+                mq-hub reports only 10.8ks left
+                on the leaf certificate (in-process enrollment, not pki-agent).
+                Check: docker logs alt-mq-hub-1
                 Runbook: docs/runbooks/pki-agent-recovery.md
 
   # Unhealthy leaf (healthy==0) must page even when remaining is still positive.

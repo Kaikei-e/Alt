@@ -23,7 +23,8 @@
 #   push_dispatcher_last_tick_timestamp_seconds   alt-backend/app/orchestrator/job/push_dispatcher.go
 #   push_delivery_oldest_pending_age_seconds      same file
 #   push_delivery_pending_count                   same file
-#   push_send_total                               same file — 401/403 seeded at 0;
+#   push_send_total                               same file — sent/201 and dead/401, dead/403
+#                                                 seeded at 0;
 #                                                 other series absent until the
 #                                                 first send
 #   push_delivery_dead_total                      same file — seeded at 0 on startup
@@ -69,20 +70,24 @@ groups:
         annotations:
           summary: "alt-notifier has not ticked for 5m"
           description: |
-            The dispatcher publishes its tick timestamp on every pass,
-            including passes that claim zero rows, so this fires on a wedged
-            loop and not merely on an idle one.
+            The dispatcher publishes its tick timestamp on every pass the
+            data plane accepts, including passes that claim zero rows. So
+            this is a wedged loop or a refused claim, not an idle queue:
+            look for push_dispatch_claim_failed.
             Check: docker compose -f compose/compose.yaml -p alt logs alt-notifier
 
       # PAGE: a relay stopped forwarding its own outbox.
       #
-      # One rule covers all three producers via the `service` label. A relay can
-      # die without its service dying — the notification path is a small loop
-      # inside a much larger process — so process liveness does not imply this.
+      # A relay can die without its service dying — the notification path is a
+      # small loop inside a much larger process — so process liveness does not
+      # imply this. absent() is written once per relay: over the bare metric
+      # name it stays false while any one of them is left. acolyte-orchestrator
+      # exports no relay series, so it is not listed.
       - alert: NotificationRelayStalled
         expr: |
           (time() - notification_outbox_last_tick_timestamp_seconds > 300)
-          or absent(notification_outbox_last_tick_timestamp_seconds)
+          or absent(notification_outbox_last_tick_timestamp_seconds{job="pre-processor",service="pre-processor"})
+          or absent(notification_outbox_last_tick_timestamp_seconds{job="recap-worker",service="recap-worker"})
         for: 5m
         labels:
           severity: page
@@ -92,7 +97,9 @@ groups:
           description: |
             Rows are still being written into that service's notification_outbox
             in the same transaction as the job completions, but nothing is
-            forwarding them to alt-data-hub.
+            forwarding them to alt-data-hub. A tick counts only when the relay
+            could read its outbox, so this is a stuck loop or a database it
+            cannot reach, not an empty outbox.
 
   - name: push_delivery_freshness
     interval: 30s
@@ -191,12 +198,12 @@ groups:
       # Three things about this expression are load-bearing and none is
       # cosmetic, because each names a way the earlier versions were wrong.
       #
-      # `or vector(0)` on the left. push_send_total{result="sent"} is absent
-      # until the first send (only the 401 and 403 series are seeded at 0 at
-      # startup), and an untouched counter is absent rather than zero. Over an
-      # empty vector `sum(...) == 0` yields an empty vector rather than true — so
-      # the plain form went silent for precisely the never-sent-anything state
-      # it was written to catch.
+      # `or vector(0)` on the left. alt-notifier seeds
+      # push_send_total{result="sent",status_code="201"} at 0 so that the very
+      # first send counts, but the series is absent while no alt-notifier has
+      # started. Over an empty vector `sum(...) == 0` yields an empty vector
+      # rather than true — so the plain form went silent for precisely the
+      # never-sent-anything state it was written to catch.
       #
       # The first guard is the device population, and it replaced the outbox's
       # oldest-pending age. The age gauge answered "producers put work in",

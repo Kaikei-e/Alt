@@ -75,6 +75,9 @@ func OutboxWorkerJob(repo outboxRepository, ragIntegration rag_integration_port.
 	}
 }
 
+// errNothingDelivered keeps a tick that claimed rows and delivered none from counting as progress (see Job.Fn).
+var errNothingDelivered = errors.New("no claimed outbox event was delivered")
+
 func processOutboxEvents(ctx context.Context, repo outboxRepository, ragIntegration rag_integration_port.ArticleUpsertPort, knowledgeEventPort knowledge_event_port.AppendKnowledgeEventPort, retries *outboxRetryTracker) error {
 	initOutboxMetrics()
 
@@ -90,6 +93,8 @@ func processOutboxEvents(ctx context.Context, repo outboxRepository, ragIntegrat
 
 	logger.Logger.InfoContext(ctx, "Processing outbox events", "count", len(events))
 
+	delivered := 0
+batch:
 	for i, event := range events {
 		select {
 		case <-ctx.Done():
@@ -101,7 +106,7 @@ func processOutboxEvents(ctx context.Context, repo outboxRepository, ragIntegrat
 			logger.Logger.WarnContext(ctx, "outbox worker: context canceled mid-batch, releasing unattempted events to PENDING",
 				"remaining", len(events)-i)
 			resetClaimedEventsToPending(ctx, repo, events[i:])
-			return nil
+			break batch
 		default:
 		}
 
@@ -165,6 +170,7 @@ func processOutboxEvents(ctx context.Context, repo outboxRepository, ragIntegrat
 			}
 
 			retries.clear(event.ID)
+			delivered++
 			if markProcessed(ctx, repo, event, domain.OutboxProcessed, "") {
 				logger.Logger.InfoContext(ctx, "Successfully processed outbox event", "event_id", event.ID)
 				outboxProcessedCounter.Add(ctx, 1)
@@ -176,6 +182,9 @@ func processOutboxEvents(ctx context.Context, repo outboxRepository, ragIntegrat
 			logger.Logger.WarnContext(ctx, "Unknown event type", "event_type", event.EventType, "event_id", event.ID)
 			failEvent(ctx, repo, event, "Unknown event type", "unknown_event_type")
 		}
+	}
+	if delivered == 0 {
+		return fmt.Errorf("%w (%d claimed)", errNothingDelivered, len(events))
 	}
 	return nil
 }

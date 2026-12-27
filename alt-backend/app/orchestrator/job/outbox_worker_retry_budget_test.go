@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -62,13 +63,13 @@ func TestProcessOutboxEvents_RagUpsertLands_RefreshesTheAttemptBudget(t *testing
 	retries := newOutboxRetryTracker()
 
 	for tick := 1; tick < maxOutboxUpsertAttempts; tick++ {
-		require.NoError(t, processOutboxEvents(context.Background(), repo, rag, knowledgePort, retries))
+		require.ErrorIs(t, processOutboxEvents(context.Background(), repo, rag, knowledgePort, retries), errNothingDelivered)
 		require.Equal(t, "PENDING", repo.statusOf(eventID),
 			"tick %d: the RAG outage is still inside the %d-attempt budget", tick, maxOutboxUpsertAttempts)
 	}
 
 	// The tick rag-orchestrator comes back: the upsert lands, the append does not.
-	require.NoError(t, processOutboxEvents(context.Background(), repo, rag, knowledgePort, retries))
+	require.ErrorIs(t, processOutboxEvents(context.Background(), repo, rag, knowledgePort, retries), errNothingDelivered)
 	require.Equal(t, maxOutboxUpsertAttempts, rag.upserts, "the last tick's upsert must have been attempted and succeeded")
 
 	assert.Equal(t, "PENDING", repo.statusOf(eventID),
@@ -94,11 +95,11 @@ func TestProcessOutboxEvents_RefreshedAttemptBudget_IsStillBounded(t *testing.T)
 
 	// One tick of RAG outage, so the shared counter is already non-zero when
 	// the upsert lands on the next one.
-	require.NoError(t, processOutboxEvents(context.Background(), repo, rag, knowledgePort, retries))
+	require.ErrorIs(t, processOutboxEvents(context.Background(), repo, rag, knowledgePort, retries), errNothingDelivered)
 	require.Equal(t, "PENDING", repo.statusOf(eventID))
 
 	for attempt := 1; attempt <= maxOutboxUpsertAttempts; attempt++ {
-		require.NoError(t, processOutboxEvents(context.Background(), repo, rag, knowledgePort, retries))
+		require.ErrorIs(t, processOutboxEvents(context.Background(), repo, rag, knowledgePort, retries), errNothingDelivered)
 		if attempt < maxOutboxUpsertAttempts {
 			require.Equal(t, "PENDING", repo.statusOf(eventID),
 				"ArticleCreated attempt %d of %d must still be retried", attempt, maxOutboxUpsertAttempts)
@@ -109,4 +110,39 @@ func TestProcessOutboxEvents_RefreshedAttemptBudget_IsStillBounded(t *testing.T)
 		"a sovereign outage outliving the ArticleCreated leg's own budget must still end the row")
 	assert.Equal(t, 2, rag.upserts,
 		"the delivered upsert must not be re-run once per tick while only the append is failing")
+}
+
+// Both downstream services have been down for hours before, not minutes.
+func TestOutboxWorkerJob_DeliversAfterADayOfDownstreamFailures(t *testing.T) {
+	logger.InitLogger()
+
+	ticksPerDay := int(24 * time.Hour / outboxWorkerTickInterval)
+	unavailable := fmt.Errorf("%w: RAG UpsertIndex returned status 503", rag_integration_port.ErrRagUpsertTransient)
+
+	eventID := uuid.New().String()
+	repo := &mockOutboxRepo{events: []domain.OutboxEvent{outboxUpsertEventFixture(eventID)}}
+	tick := OutboxWorkerJob(repo, &recoveringRagIntegration{failures: ticksPerDay, err: unavailable}, &stubKnowledgeEventPort{})
+
+	for range ticksPerDay {
+		require.Error(t, tick(context.Background()), "a tick that delivered nothing it claimed is not progress")
+	}
+	require.Equal(t, "PENDING", repo.statusOf(eventID))
+
+	require.NoError(t, tick(context.Background()))
+	assert.Equal(t, "PROCESSED", repo.statusOf(eventID))
+}
+
+func TestOutboxWorkerJob_ReportsProgressWhenAnythingWasDeliveredOrNothingWaited(t *testing.T) {
+	logger.InitLogger()
+
+	oneOfTwo := &mockOutboxRepo{events: []domain.OutboxEvent{
+		outboxUpsertEventFixture(uuid.New().String()), outboxUpsertEventFixture(uuid.New().String()),
+	}}
+	rag := &recoveringRagIntegration{
+		failures: 1,
+		err:      fmt.Errorf("%w: RAG UpsertIndex returned status 503", rag_integration_port.ErrRagUpsertTransient),
+	}
+	require.NoError(t, OutboxWorkerJob(oneOfTwo, rag, &stubKnowledgeEventPort{})(context.Background()))
+
+	require.NoError(t, OutboxWorkerJob(&mockOutboxRepo{}, rag, &stubKnowledgeEventPort{})(context.Background()))
 }

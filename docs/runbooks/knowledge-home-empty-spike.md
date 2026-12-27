@@ -100,7 +100,7 @@ If `total_items` is zero or very low, the projection is likely corrupt or was re
 
 ### Projector is behind
 
-1. Wait for the projector to catch up. `alt_home_projector_lag_seconds` is declared but never recorded, so monitor lag via the `knowledge_projection_checkpoints` query in Investigation step 1 instead.
+1. Wait for the projector to catch up. Monitor `knowledge_projection_lag_seconds` (sampled once a minute), or the `knowledge_projection_checkpoints` query in Investigation step 1.
 2. If the projector is stuck (lag not decreasing), check `knowledge-sovereign` logs for a poison-pill event before restarting (see [[knowledge-home-projection-recovery]]'s Poison-Pill Events section):
    ```bash
    docker compose -f compose/compose.yaml -p alt restart knowledge-sovereign

@@ -2,6 +2,7 @@ package job
 
 import (
 	"sync"
+	"time"
 )
 
 // maxOutboxUpsertAttempts bounds how many times a row is released back to
@@ -15,22 +16,8 @@ import (
 //
 // There is no attempt_count column on outbox_events, so this count lives in
 // process memory (outboxRetryTracker) and resets on every harvester restart.
-// The budget is sized in ticks of outboxWorkerTickInterval:
-// (attempts-1) * outboxWorkerTickInterval is the minimum downtime a row
-// survives before going terminal. A first cut at 3 attempts covered only
-// ~10s of a 5s-interval job — far short of a real redeploy (observed 20-60s)
-// — and reproduced the exact incident this fix exists to prevent for any
-// outage longer than a few seconds. 24 attempts covers >=115s, comfortably
-// above the observed 60s ceiling with margin for tick jitter under batch
-// backlog.
-//
-// This is still bounded, not unbounded: a sustained outage (rag-orchestrator
-// crash-looping, a multi-day incident) exhausts it exactly like the old
-// budget did and frees the row instead of occupying the front of the
-// oldest-first claim query forever. Recovering that case is an operational
-// decision (re-queue the FAILED rows), not something this worker should do
-// unbounded and unattended.
-const maxOutboxUpsertAttempts = 24
+// 72 hours outlasts a weekend outage (ADR-001221), and the bound frees the claim slot of a row that is refused for ever.
+const maxOutboxUpsertAttempts = int(72 * time.Hour / outboxWorkerTickInterval)
 
 // isRetryBudgetExhausted reports whether the attempt count has reached or exceeded maxAttempts.
 func isRetryBudgetExhausted(attempt int, maxAttempts int) bool {
@@ -66,7 +53,7 @@ func (t *outboxRetryTracker) recordFailure(id string) int {
 // the attempt budget to full.
 //
 // Reaching the index is progress, and the budget is sized to outlast one
-// downstream service being redeployed (see maxOutboxUpsertAttempts). The row's
+// downstream service's outage (see maxOutboxUpsertAttempts). The row's
 // two legs talk to two different services, so carrying a budget spent on a
 // rag-orchestrator outage over to the ArticleCreated leg hands that leg a
 // window far shorter than the one it was sized for — at worst a single attempt

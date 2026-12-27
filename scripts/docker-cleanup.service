@@ -2,6 +2,7 @@
 Description=Docker Disk Space Cleanup Service
 After=docker.service
 Requires=docker.service
+OnFailure=docker-cleanup-failed.service
 
 [Service]
 Type=oneshot

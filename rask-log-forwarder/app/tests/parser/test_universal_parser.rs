@@ -77,3 +77,61 @@ async fn test_universal_parser_with_unknown_service() {
     assert_eq!(entry.log_type, "plain");
     assert!(entry.message.contains("Some random log message"));
 }
+
+#[tokio::test]
+async fn test_json_error_of_an_unmapped_service_keeps_its_level() {
+    let container_info = ContainerInfo {
+        id: "scheduler".to_string(),
+        service_name: "some-new-service".to_string(),
+        labels: HashMap::new(),
+        group: None,
+    };
+    let parser = UniversalParser::new();
+
+    for (word, level, want) in [
+        (
+            "DNS_RESOLUTION_ERROR: no such host",
+            "ERROR",
+            LogLevel::Error,
+        ),
+        (
+            "FATAL: the database system is shutting down",
+            "ERROR",
+            LogLevel::Error,
+        ),
+        ("HINT: see the server log", "WARN", LogLevel::Warn),
+    ] {
+        let line = serde_json::json!({"time": "2024-01-01T00:00:00Z", "level": level, "msg": "refresh failed", "error": word});
+        let docker_log = serde_json::json!({
+            "log": format!("{line}\n"), "stream": "stdout", "time": "2024-01-01T00:00:00Z"
+        });
+
+        let entry = parser
+            .parse_docker_log(docker_log.to_string().as_bytes(), &container_info)
+            .unwrap();
+
+        assert_eq!(entry.level, Some(want), "{word}");
+        assert_eq!(entry.message, "refresh failed");
+    }
+}
+
+#[tokio::test]
+async fn test_postgres_text_of_an_unmapped_service_is_still_recognised() {
+    let container_info = ContainerInfo {
+        id: "db".to_string(),
+        service_name: "some-new-db".to_string(),
+        labels: HashMap::new(),
+        group: None,
+    };
+    let docker_log = serde_json::json!({
+        "log": "2024-01-01 00:00:00.000 UTC [42] ERROR:  relation \"missing\" does not exist\n",
+        "stream": "stderr", "time": "2024-01-01T00:00:00Z"
+    });
+
+    let entry = UniversalParser::new()
+        .parse_docker_log(docker_log.to_string().as_bytes(), &container_info)
+        .unwrap();
+
+    assert_eq!(entry.level, Some(LogLevel::Error));
+    assert_eq!(entry.log_type, "database");
+}

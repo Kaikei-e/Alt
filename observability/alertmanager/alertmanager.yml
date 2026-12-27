@@ -19,11 +19,12 @@
 # Docker secrets at notify time (Alertmanager >= v0.27.0).
 
 global:
-  # An alert stops being re-sent by Prometheus when it resolves; this is the
-  # fallback for when Prometheus itself goes away mid-alert. Kept longer than
-  # the 30s pki-agent scrape interval by a wide margin so a slow scrape cycle
-  # never manufactures a spurious "resolved".
-  resolve_timeout: 10m
+  # Applies only to alerts sent without an end time, which are Grafana's.
+  # Prometheus sets one on every alert. Grafana sends the resolution itself, so
+  # this is the fallback for when Grafana goes away mid-alert. It has to exceed
+  # two of its re-sends (observability/grafana/provisioning/alerting/
+  # notification-policy.yaml).
+  resolve_timeout: 1h
 
 route:
   # Root receiver is the non-emergency one on purpose. An alert that reaches
