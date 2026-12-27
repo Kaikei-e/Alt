@@ -202,6 +202,14 @@ fi
 ) &
 CLICKHOUSE_PID=$!
 
+# PID 1 ignores a signal it has no handler for, and bash does not pass one on.
+stop_server() {
+    kill -TERM "$CLICKHOUSE_PID" 2>/dev/null || true
+    wait "$CLICKHOUSE_PID"
+    exit "$?"
+}
+trap stop_server TERM INT
+
 wait_for_clickhouse 0
 apply_schema
 rebuild_legacy_logs_table

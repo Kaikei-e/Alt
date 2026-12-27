@@ -2,6 +2,7 @@
 import { onMount, setContext } from "svelte";
 import "./layout.css";
 import favicon from "#lib/assets/favicon.svg";
+import { forgetReloadAttempts } from "#lib/missing-build-script.js";
 import { openInNewBuild } from "#lib/new-build.js";
 import { AUTH_STORE_KEY, createAuthStore } from "#lib/stores/auth.svelte.js";
 import {
@@ -39,7 +40,7 @@ $effect(() => {
 // Signal hydration completion to hide splash screen
 onMount(() => {
 	document.body.classList.add("hydrated");
-	sessionStorage.removeItem("alt:chunk-reload-attempts");
+	forgetReloadAttempts();
 });
 
 beforeNavigate((navigation) =>

@@ -593,7 +593,10 @@ describe("reading-instrumentation", () => {
 		session?.endAndFlush();
 		await vi.waitFor(() => expect(onGlobalRead).toHaveBeenCalledTimes(1));
 
-		expect(onGlobalRead).toHaveBeenCalledWith([artOpenId]);
+		expect(onGlobalRead).toHaveBeenCalledWith(
+			[artOpenId],
+			new Map([[artOpenId, expect.any(Number)]]),
+		);
 		expect(onSessionRead).toHaveBeenCalledWith([artOpenId]);
 		const events = send.mock.calls[0]?.[0] ?? [];
 		expect(events.map((e: ReadingEvent) => e.event.case)).toEqual([

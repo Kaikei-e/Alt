@@ -12,6 +12,7 @@ import {
 } from "#lib/connect/index.js";
 import { prefersReducedMotion } from "#lib/stores/motion.svelte.js";
 import { formatAugurFallbackMessage } from "#lib/utils/augurFallback.js";
+import { chatErrorMessage } from "#lib/utils/errorClassification.js";
 import {
 	createTypewriterReveal,
 	type TypewriterReveal,
@@ -269,7 +270,7 @@ export function useAugurPane(options: UseAugurPaneOptions = {}) {
 				reveal?.stop();
 				isProvisional = false;
 				patchAssistantMessage(() => ({
-					message: `Error: ${error.message}. Please try again.`,
+					message: chatErrorMessage(error),
 					retryable: true,
 				}));
 				finalize();

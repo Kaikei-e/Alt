@@ -180,6 +180,12 @@ try:
 finally:
     shutdown()
 """
+    _run_in_subprocess(code, token_file=token_file, endpoint=endpoint, extra_env=extra_env)
+
+
+def _run_in_subprocess(
+    code: str, *, token_file: str, endpoint: str, extra_env: dict[str, str] | None = None
+) -> str:
     env = os.environ.copy()
     src_dir = Path("src").resolve()
     env["PYTHONPATH"] = f"{src_dir}:{os.pathsep.join(sys.path)}"
@@ -205,6 +211,7 @@ finally:
             f"STDOUT: {res.stdout}\nSTDERR: {res.stderr}"
         )
         raise RuntimeError(msg)
+    return res.stdout
 
 
 def _decode_spans(body: bytes, content_encoding: str | None) -> list[str]:
@@ -263,6 +270,38 @@ def test_init_otel_provider_sends_bearer_to_traces_and_logs(
     logs = _decode_logs(lr["body"], lr["content_encoding"])
     assert "test-span-evaluator-wire" in spans, f"Expected span not found; got {spans}"
     assert "test-log-evaluator-wire" in logs, f"Expected log not found; got {logs}"
+
+
+def test_service_logs_reach_the_collector_and_stdout(
+    rask_token_file: Path, otlp_server: HTTPServer
+) -> None:
+    """A log call after configure_logging() is exported once and still printed once."""
+    stdout = _run_in_subprocess(
+        """
+import logging
+import structlog
+from recap_evaluator.utils.logging import configure_logging, shutdown_logging
+
+configure_logging()
+structlog.get_logger("evaluator").info("evaluation-finished", job_id="job-1")
+logging.getLogger("uvicorn.error").warning("plain-stdlib-line")
+logging.getLogger("uvicorn.error").debug("below-the-level")
+shutdown_logging()
+""",
+        token_file=str(rask_token_file),
+        endpoint=f"http://127.0.0.1:{otlp_server.server_port}",
+    )
+
+    exported = [
+        body
+        for request in otlp_server.requests
+        if request["path"] == "/v1/logs"
+        for body in _decode_logs(request["body"], request["content_encoding"])
+    ]
+    for line in ("evaluation-finished", "plain-stdlib-line"):
+        assert sum(line in body for body in exported) == 1, exported
+        assert stdout.count(line) == 1, stdout
+    assert not any("below-the-level" in body for body in exported)
 
 
 def test_redirect_307_hits_destination_zero_times(

@@ -111,6 +111,11 @@ func TestPushClassCommandsBlockedAndBenignAllowed(t *testing.T) {
 		"gh repo sync",
 		"gh workflow run ci.yml",
 		"gh run rerun 999",
+		"gh -R example/repo pr merge 1",
+		"gh --repo example/repo workflow run ci.yml",
+		"gh --repo=example/repo pr create --title test",
+		"gh pr -R example/repo merge 1",
+		"gh run --repo example/repo rerun 999",
 		`bash -c "git push origin main"`,
 		`echo "$(git push)"`,
 	}
@@ -132,6 +137,8 @@ func TestPushClassCommandsBlockedAndBenignAllowed(t *testing.T) {
 		`rg "gh pr create" docs/`,
 		"gh pr list",
 		"gh pr view 123",
+		"gh -R example/repo pr view 123",
+		"gh pr -R example/repo list",
 		"git remote -v",
 	}
 	for _, cmd := range allowed {

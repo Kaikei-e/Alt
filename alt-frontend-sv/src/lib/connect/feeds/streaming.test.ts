@@ -62,6 +62,28 @@ describe("connect/feeds/streaming", () => {
 	});
 
 	describe("streamTranslateWithAbort", () => {
+		it("does not finish a translation that was stopped on its last part", async () => {
+			let ended = false;
+			mockClient.streamTranslate.mockReturnValue(
+				(async function* () {
+					yield { articleId: "art-3", chunk: "text", isFinal: true };
+					ended = true;
+				})(),
+			);
+			const onComplete = vi.fn();
+
+			const controller: AbortController = streamTranslateWithAbort(
+				mockTransport,
+				{ articleId: "art-3" },
+				() => controller.abort(),
+				onComplete,
+			);
+			await vi.waitFor(() => expect(ended).toBe(true));
+			await new Promise((resolve) => setTimeout(resolve));
+
+			expect(onComplete).not.toHaveBeenCalled();
+		});
+
 		it.each([true, false])(
 			"reports whether only the first part was translated: %s",
 			async (isTruncated) => {

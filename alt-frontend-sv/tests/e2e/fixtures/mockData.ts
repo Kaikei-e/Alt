@@ -1137,11 +1137,28 @@ export const CONNECT_TREND_STATS_PATH = "**/api/v1/feeds/stats/trends*";
  * Trend stats response
  */
 export const CONNECT_TREND_STATS_RESPONSE = {
-	trends: [
-		{ date: "2025-12-14", articles: 45, summarized: 40, feeds: 12 },
-		{ date: "2025-12-15", articles: 52, summarized: 48, feeds: 14 },
-		{ date: "2025-12-16", articles: 38, summarized: 35, feeds: 11 },
+	data_points: [
+		{
+			timestamp: "2025-12-14T00:00:00Z",
+			articles: 45,
+			summarized: 40,
+			feed_activity: 12,
+		},
+		{
+			timestamp: "2025-12-15T00:00:00Z",
+			articles: 52,
+			summarized: 48,
+			feed_activity: 14,
+		},
+		{
+			timestamp: "2025-12-16T00:00:00Z",
+			articles: 38,
+			summarized: 35,
+			feed_activity: 11,
+		},
 	],
+	granularity: "daily",
+	window: "7d",
 };
 
 // =============================================================================

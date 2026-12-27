@@ -65,7 +65,7 @@ test.describe("feeds — rotation continuity", () => {
 			fulfillJson(route, {}),
 		);
 		await page.route(LIST_SUBSCRIPTIONS, (route) =>
-			fulfillJson(route, { subscriptions: [] }),
+			fulfillJson(route, { sources: [] }),
 		);
 		await page.route(CONNECT_RPC_PATHS.fetchArticleContent, (route) =>
 			fulfillJson(route, { content: "", articleId: "", url: "" }),

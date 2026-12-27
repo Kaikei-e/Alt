@@ -7,7 +7,7 @@ import { expect, test } from "../../fixtures/pomFixtures";
 import { gotoMobileRoute } from "../../helpers/navigation";
 import { fulfillJson } from "../../utils/mockHelpers";
 
-const SUBSCRIPTIONS_EMPTY = { subscriptions: [] };
+const SUBSCRIPTIONS_EMPTY = { sources: [] };
 const LIST_SUBSCRIPTIONS =
 	"**/api/v2/alt.feeds.v2.FeedService/ListSubscriptions";
 const GET_ARTICLE_SOURCE_URL =

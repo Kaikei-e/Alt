@@ -40,7 +40,7 @@ describe("parseMarkdown", () => {
 			const result = parseMarkdown("### Subsection");
 			expect(result).toContain("<h3");
 			expect(result).toContain("Subsection");
-			expect(result).toContain("text-md");
+			expect(result).toContain("text-base");
 		});
 
 		it("handles headers with inline formatting", () => {

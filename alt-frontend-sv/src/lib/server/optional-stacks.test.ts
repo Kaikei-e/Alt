@@ -57,6 +57,7 @@ describe("optional stacks", () => {
 			["optional_stack_enabled", "rag", "all"],
 			["optional_stack_enabled", "recap", "all"],
 			["optional_stack_enabled", "acolyte", "all"],
+			["optional_stack_enabled", "tts", "all"],
 		]);
 	});
 
@@ -64,7 +65,7 @@ describe("optional stacks", () => {
 		running = ["recap-worker"];
 		const { getAbsentStacks } = await load();
 
-		expect(await getAbsentStacks()).toEqual(["rag", "acolyte"]);
+		expect(await getAbsentStacks()).toEqual(["rag", "acolyte", "tts"]);
 	});
 
 	it("says at startup which stacks it found and which it did not", async () => {
@@ -79,12 +80,18 @@ describe("optional stacks", () => {
 		).toEqual([
 			"optional_stack_disabled acolyte detect",
 			"optional_stack_disabled rag detect",
+			"optional_stack_disabled tts detect",
 			"optional_stack_enabled recap detect",
 		]);
 	});
 
 	it("does not call a stack absent that stops after it was seen", async () => {
-		running = ["rag-orchestrator", "recap-worker", "acolyte-orchestrator"];
+		running = [
+			"rag-orchestrator",
+			"recap-worker",
+			"acolyte-orchestrator",
+			"tts-speaker",
+		];
 		const { getAbsentStacks } = await load();
 		expect(await getAbsentStacks()).toEqual([]);
 
@@ -100,11 +107,11 @@ describe("optional stacks", () => {
 		running = ["rag-orchestrator"];
 
 		vi.advanceTimersByTime(9_000);
-		expect(await getAbsentStacks()).toEqual(["rag", "recap", "acolyte"]);
-		expect(lookup).toHaveBeenCalledTimes(3);
+		expect(await getAbsentStacks()).toEqual(["rag", "recap", "acolyte", "tts"]);
+		expect(lookup).toHaveBeenCalledTimes(4);
 
 		vi.advanceTimersByTime(1_000);
-		expect(await getAbsentStacks()).toEqual(["recap", "acolyte"]);
+		expect(await getAbsentStacks()).toEqual(["recap", "acolyte", "tts"]);
 		expect(logged()).toEqual([
 			expect.objectContaining({
 				event: "optional_stack_enabled",
@@ -120,6 +127,6 @@ describe("optional stacks", () => {
 		const absent = getAbsentStacks();
 		await vi.advanceTimersByTimeAsync(500);
 
-		expect(await absent).toEqual(["rag", "recap", "acolyte"]);
+		expect(await absent).toEqual(["rag", "recap", "acolyte", "tts"]);
 	});
 });

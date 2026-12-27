@@ -226,10 +226,16 @@ describe.each([
 		await input().fill("Test question");
 		await submit().click();
 
-		calls()[0]?.onError?.(new Error("upstream unavailable"));
+		calls()[0]?.onError?.(
+			new Error("The request took too long. Please try again."),
+		);
 
 		await expect
-			.element(page.getByText(/upstream unavailable/))
+			.element(
+				page.getByText("Error: The request took too long. Please try again.", {
+					exact: true,
+				}),
+			)
 			.toBeInTheDocument();
 	});
 

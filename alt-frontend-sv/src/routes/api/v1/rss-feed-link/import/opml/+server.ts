@@ -5,6 +5,8 @@ import { BACKEND_CONNECT_URL, BACKEND_REST_URL } from "$app/env/private";
 
 const BACKEND_URL =
 	BACKEND_REST_URL || BACKEND_CONNECT_URL || "http://alt-butterfly-facade:9250";
+// Longer than the 30 s the BFF allows itself, so that its own answer arrives.
+const IMPORT_TIMEOUT_MS = 35_000;
 
 export const POST: RequestHandler = async ({ request, cookies, locals }) => {
 	const cookieHeader = request.headers.get("cookie") || "";
@@ -44,6 +46,7 @@ export const POST: RequestHandler = async ({ request, cookies, locals }) => {
 				method: "POST",
 				headers,
 				body: backendFormData,
+				signal: AbortSignal.timeout(IMPORT_TIMEOUT_MS),
 			},
 		);
 

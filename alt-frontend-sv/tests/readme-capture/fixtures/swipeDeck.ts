@@ -267,9 +267,11 @@ export async function mockSwipeRoutes(page: Page): Promise<void> {
 			const images = feedIds
 				.map((feedId) => {
 					const match = SWIPE_DECK_ITEMS.find((item) => item.feedId === feedId);
-					return match ? { feedId, proxyUrl: match.ogImageProxyUrl } : null;
+					return match
+						? { feedId, ogImageProxyUrl: match.ogImageProxyUrl }
+						: null;
 				})
-				.filter((entry): entry is { feedId: string; proxyUrl: string } =>
+				.filter((entry): entry is { feedId: string; ogImageProxyUrl: string } =>
 					Boolean(entry),
 				);
 			return fulfillJson(route, { images, unresolved: [] });
@@ -320,7 +322,12 @@ export async function mockSwipeRoutes(page: Page): Promise<void> {
 			return fulfillJson(route, { images });
 		}),
 		page.route(SWIPE_RPCS.batchPrefetchArticleContent, (route) =>
-			fulfillJson(route, { warmedCount: 0, skippedCount: 0 }),
+			fulfillJson(route, {
+				acceptedCount: 0,
+				shedCount: 0,
+				rejectedCount: 0,
+				skippedSameHostCount: 0,
+			}),
 		),
 		page.route(SWIPE_RPCS.imageProxy, (route) => {
 			const url = route.request().url();

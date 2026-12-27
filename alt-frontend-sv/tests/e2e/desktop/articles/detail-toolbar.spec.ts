@@ -9,7 +9,7 @@ test.describe("Desktop Article Detail — toolbar layout", () => {
 		await page.route(FETCH_CONTENT, (route) =>
 			fulfillJson(route, {
 				content: "<p>body</p>",
-				article_id: "art-tb-1",
+				articleId: "art-tb-1",
 			}),
 		);
 		await page.route("**/api/client/articles/content**", (route) =>

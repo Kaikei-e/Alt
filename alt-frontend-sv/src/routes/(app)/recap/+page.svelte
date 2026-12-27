@@ -26,6 +26,7 @@ import { createLatestRequest } from "#lib/lists/latest-request.js";
 import type { RecapGenre, RecapSummary } from "#lib/schema/recap.js";
 import { getLoadingStore } from "#lib/stores/loading.svelte.js";
 import { isDesktop } from "#lib/stores/viewport.svelte.js";
+import { serverMessage } from "#lib/utils/errorClassification.js";
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
 
@@ -332,7 +333,7 @@ $effect(() => {
 	{#if isLoading}
 		<!-- Loading state handled by SystemLoader via loadingStore -->
 	{:else if error}
-		{@render loadError(error.message)}
+		{@render loadError(serverMessage(error))}
 	{:else if genres.length === 0}
 		<div class="text-center py-12">
 			<p class="text-[var(--text-secondary)] text-sm">No recap data available</p>
@@ -381,7 +382,7 @@ $effect(() => {
 				</div>
 			</div>
 		{:else if error}
-			{@render loadError(error.message)}
+			{@render loadError(serverMessage(error))}
 		{:else if !recapData || recapData.genres.length === 0}
 			<RecapEmptyState />
 		{:else}

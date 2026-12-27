@@ -118,6 +118,15 @@ describe("Archive Desk search continuity across a rotation", () => {
 		await expect.element(page.getByRole("searchbox")).toHaveValue("runes");
 	});
 
+	it("names only the fields that the search looks at", async () => {
+		await page.viewport(LANDSCAPE.width, LANDSCAPE.height);
+		await render(Page);
+
+		await expect
+			.element(page.getByRole("searchbox"))
+			.toHaveAttribute("placeholder", "Search by title or content...");
+	});
+
 	it("opens the unified reader overlay on desktop search result click", async () => {
 		await page.viewport(1280, 800);
 		await render(Page);

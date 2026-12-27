@@ -80,16 +80,7 @@ export function useSummarize(): UseSummarize {
 					abortController = null;
 				},
 				(error) => {
-					// Ignore abort/cancel errors (user navigation)
 					if (error.name === "AbortError") {
-						isSummarizing = false;
-						abortController = null;
-						return;
-					}
-					if (
-						error.message?.includes("abort") ||
-						error.message?.includes("cancel")
-					) {
 						isSummarizing = false;
 						abortController = null;
 						return;
@@ -116,11 +107,6 @@ export function useSummarize(): UseSummarize {
 				},
 			);
 		} catch (err) {
-			if (err instanceof Error) {
-				if (err.name === "AbortError") return;
-				if (err.message.includes("abort") || err.message.includes("cancel"))
-					return;
-			}
 			summaryError = summaryErrorMessage(err);
 			isSummarizing = false;
 			abortController = null;

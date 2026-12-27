@@ -556,6 +556,7 @@ export function streamTranslateWithAbort(
 				processTranslateStreamResponse(response, acc);
 				onChunk(toTranslateChunk(response));
 			}
+			if (abortController.signal.aborted) return;
 
 			onComplete({
 				articleId: acc.articleId,

@@ -36,6 +36,14 @@ export function serverMessage(err: unknown): string {
 	return ConnectError.from(err).rawMessage;
 }
 
+/** What a chat shows for an answer that failed. The server's sentence often asks to try again already. */
+export function chatErrorMessage(err: unknown): string {
+	const reason = serverMessage(err);
+	return /try again/i.test(reason)
+		? `Error: ${reason}`
+		: `Error: ${reason.replace(/\.$/, "")}. Please try again.`;
+}
+
 /**
  * Header naming how far a failure reaches. alt-backend stamps it on errors it
  * has attributed to a third-party publisher; the BFF stamps it on the one

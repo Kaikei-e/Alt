@@ -33,7 +33,10 @@ export async function getCSRFToken(
 			signal: AbortSignal.timeout(AUTH_HUB_TIMEOUT_MS),
 		});
 
-		if (!response.ok) return null;
+		if (!response.ok) {
+			void response.body?.cancel();
+			return null;
+		}
 
 		const data: unknown = await response.json();
 		return parseAuthHubCsrfToken(data);
@@ -101,6 +104,7 @@ export async function getBackendToken(
 			cache: "no-store",
 			signal: AbortSignal.timeout(AUTH_HUB_TIMEOUT_MS),
 		});
+		void response.body?.cancel();
 
 		if (!response.ok) {
 			console.warn(

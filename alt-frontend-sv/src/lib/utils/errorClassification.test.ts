@@ -2,6 +2,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { describe, expect, it } from "vitest";
 import {
 	articleContentErrorMessage,
+	chatErrorMessage,
 	isRetryableContentError,
 	isTransientError,
 } from "./errorClassification";
@@ -250,5 +251,27 @@ describe("isRetryableContentError", () => {
 		);
 		expect(isTransientError(breaker)).toBe(false);
 		expect(isRetryableContentError(breaker)).toBe(true);
+	});
+});
+
+describe("chatErrorMessage", () => {
+	it.each([
+		[
+			new ConnectError(
+				"The request took too long. Please try again.",
+				Code.DeadlineExceeded,
+			),
+			"Error: The request took too long. Please try again.",
+		],
+		[
+			new ConnectError("HTTP 401", Code.Unauthenticated),
+			"Error: HTTP 401. Please try again.",
+		],
+		[
+			new Error("The stream ended early."),
+			"Error: The stream ended early. Please try again.",
+		],
+	])("asks to try again exactly once: %s", (error, message) => {
+		expect(chatErrorMessage(error)).toBe(message);
 	});
 });

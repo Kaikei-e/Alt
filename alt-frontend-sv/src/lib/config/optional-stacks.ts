@@ -1,5 +1,5 @@
 /** A stack the quick start leaves out, by the name `altctl up` takes. */
-export type OptionalStack = "acolyte" | "rag" | "recap";
+export type OptionalStack = "acolyte" | "rag" | "recap" | "tts";
 
 export interface OptionalFeature {
 	name: string;

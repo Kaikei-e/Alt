@@ -26,7 +26,11 @@ describe("error +page.server load", () => {
 
 		const result = await callLoad("?id=err-0");
 
-		expect(result).toEqual({ errorId: "err-0", registrationClosed: true });
+		expect(result).toEqual({
+			errorId: "err-0",
+			registrationClosed: true,
+			expired: false,
+		});
 	});
 
 	it("does not trust the message when a different stable id is present", async () => {
@@ -42,7 +46,11 @@ describe("error +page.server load", () => {
 
 		const result = await callLoad("?id=err-4");
 
-		expect(result).toEqual({ errorId: "err-4", registrationClosed: false });
+		expect(result).toEqual({
+			errorId: "err-4",
+			registrationClosed: false,
+			expired: false,
+		});
 	});
 
 	it("falls back to the message when the error carries no id", async () => {
@@ -59,7 +67,11 @@ describe("error +page.server load", () => {
 		const result = await callLoad("?id=err-1");
 
 		expect(getFlowError).toHaveBeenCalledWith({ id: "err-1" });
-		expect(result).toEqual({ errorId: "err-1", registrationClosed: true });
+		expect(result).toEqual({
+			errorId: "err-1",
+			registrationClosed: true,
+			expired: false,
+		});
 	});
 
 	it("does not report closed registration for other Kratos errors", async () => {
@@ -69,7 +81,11 @@ describe("error +page.server load", () => {
 
 		const result = await callLoad("?id=err-2");
 
-		expect(result).toEqual({ errorId: "err-2", registrationClosed: false });
+		expect(result).toEqual({
+			errorId: "err-2",
+			registrationClosed: false,
+			expired: false,
+		});
 	});
 
 	it("still renders when the error lookup fails", async () => {
@@ -77,13 +93,30 @@ describe("error +page.server load", () => {
 
 		const result = await callLoad("?id=err-3");
 
-		expect(result).toEqual({ errorId: "err-3", registrationClosed: false });
+		expect(result).toEqual({
+			errorId: "err-3",
+			registrationClosed: false,
+			expired: false,
+		});
 	});
 
 	it("skips the lookup when there is no error id", async () => {
 		const result = await callLoad("");
 
 		expect(getFlowError).not.toHaveBeenCalled();
-		expect(result).toEqual({ errorId: null, registrationClosed: false });
+		expect(result).toEqual({
+			errorId: null,
+			registrationClosed: false,
+			expired: false,
+		});
+	});
+
+	it("knows a page that expired, and nothing else the address may say", async () => {
+		expect(await callLoad("?reason=expired")).toMatchObject({ expired: true });
+		expect(await callLoad("?reason=Call+this+number")).toEqual({
+			errorId: null,
+			registrationClosed: false,
+			expired: false,
+		});
 	});
 });

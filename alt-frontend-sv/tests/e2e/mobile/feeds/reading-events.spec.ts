@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import {
 	buildResolveOgImagesResponse,
 	CONNECT_FEEDS_RESPONSE,
@@ -47,6 +48,38 @@ const LONG_ARTICLE_HTML = Array.from(
 		`<p>Paragraph ${index + 1}: Detailed analytical prose covering modern feed architecture, client reading telemetry, scroll progression, and durable event projections across mobile viewports.</p>`,
 ).join("");
 
+async function routeGallery(page: Page) {
+	await page.route(CONNECT_RPC_PATHS.getAllFeeds, (route) =>
+		fulfillJson(route, CONNECT_FEEDS_RESPONSE),
+	);
+	await page.route(CONNECT_RPC_PATHS.getUnreadFeeds, (route) =>
+		fulfillJson(route, CONNECT_FEEDS_RESPONSE),
+	);
+	await page.route(CONNECT_RPC_PATHS.getReadFeeds, (route) =>
+		fulfillJson(route, CONNECT_READ_FEEDS_EMPTY_RESPONSE),
+	);
+	await page.route(LIST_SUBSCRIPTIONS, (route) =>
+		fulfillJson(route, { sources: [] }),
+	);
+	await page.route(BATCH_PREFETCH_IMAGES, (route) =>
+		fulfillJson(route, { results: [] }),
+	);
+	await page.route(CONNECT_RPC_PATHS.resolveOgImages, async (route) => {
+		const body = route.request().postDataJSON() as { feedIds?: string[] };
+		await fulfillJson(
+			route,
+			buildResolveOgImagesResponse({ settled: body?.feedIds ?? [] }),
+		);
+	});
+	await page.route(CONNECT_RPC_PATHS.fetchArticleContent, (route) =>
+		fulfillJson(route, {
+			url: "https://example.com/ai-trends",
+			content: LONG_ARTICLE_HTML,
+			articleId: GALLERY_ARTICLE_UUID,
+		}),
+	);
+}
+
 test.describe("Gallery reading events", () => {
 	test("records surface view, reached end, and session ended when reading an article in the gallery modal", async ({
 		page,
@@ -54,39 +87,11 @@ test.describe("Gallery reading events", () => {
 		const recordedRequests: RecordReadingEventsRequestJson[] = [];
 		let openTracked = false;
 
-		await page.route(CONNECT_RPC_PATHS.getAllFeeds, (route) =>
-			fulfillJson(route, CONNECT_FEEDS_RESPONSE),
-		);
-		await page.route(CONNECT_RPC_PATHS.getUnreadFeeds, (route) =>
-			fulfillJson(route, CONNECT_FEEDS_RESPONSE),
-		);
-		await page.route(CONNECT_RPC_PATHS.getReadFeeds, (route) =>
-			fulfillJson(route, CONNECT_READ_FEEDS_EMPTY_RESPONSE),
-		);
-		await page.route(LIST_SUBSCRIPTIONS, (route) =>
-			fulfillJson(route, { subscriptions: [] }),
-		);
+		await routeGallery(page);
 		await page.route(TRACK_HOME_ACTION, async (route) => {
 			openTracked = true;
 			await fulfillJson(route, {});
 		});
-		await page.route(BATCH_PREFETCH_IMAGES, (route) =>
-			fulfillJson(route, { results: [] }),
-		);
-		await page.route(CONNECT_RPC_PATHS.resolveOgImages, async (route) => {
-			const body = route.request().postDataJSON() as { feedIds?: string[] };
-			await fulfillJson(
-				route,
-				buildResolveOgImagesResponse({ settled: body?.feedIds ?? [] }),
-			);
-		});
-		await page.route(CONNECT_RPC_PATHS.fetchArticleContent, (route) =>
-			fulfillJson(route, {
-				url: "https://example.com/ai-trends",
-				content: LONG_ARTICLE_HTML,
-				articleId: GALLERY_ARTICLE_UUID,
-			}),
-		);
 		await page.route(CONNECT_RPC_PATHS.recordReadingEvents, async (route) => {
 			const body = route
 				.request()
@@ -163,5 +168,79 @@ test.describe("Gallery reading events", () => {
 		expect(Number(sessionEnded?.activeDwellMs ?? 0)).toBeGreaterThan(0);
 		expect(sessionEnded?.maxScrollRatio ?? 0).toBeGreaterThan(0);
 		expect(sessionEnded?.bodyLengthChars ?? 0).toBeGreaterThan(0);
+	});
+
+	test("keeps an article that was put on Read today while reading it", async ({
+		page,
+	}) => {
+		let queued: {
+			articleId: string;
+			title: string;
+			url: string;
+			queuedAt: string;
+		}[] = [];
+		let countedAsRead = false;
+		await routeGallery(page);
+		await page.route(TRACK_HOME_ACTION, (route) => fulfillJson(route, {}));
+		await page.route(CONNECT_RPC_PATHS.getReadTodayQueue, (route) =>
+			fulfillJson(route, { items: queued, cap: 7, readCountSince: 0 }),
+		);
+		await page.route(CONNECT_RPC_PATHS.queueArticle, (route) => {
+			const body = route.request().postDataJSON() as {
+				articleId: string;
+				occurredAt: string;
+			};
+			queued = [
+				{
+					articleId: body.articleId,
+					title: "AI Trends",
+					url: "https://example.com/ai-trends",
+					queuedAt: body.occurredAt,
+				},
+			];
+			return fulfillJson(route, {
+				outcome: "QUEUE_ARTICLE_OUTCOME_QUEUED",
+				items: queued,
+				cap: 7,
+			});
+		});
+		await page.route(CONNECT_RPC_PATHS.recordReadingEvents, (route) => {
+			const body = route
+				.request()
+				.postDataJSON() as RecordReadingEventsRequestJson;
+			const readArticleIds: string[] = [];
+			for (const { sessionEnded, occurredAt } of body.events ?? []) {
+				if (!sessionEnded?.articleId) continue;
+				readArticleIds.push(sessionEnded.articleId);
+				const startedAt =
+					Date.parse(occurredAt ?? "") - Number(sessionEnded.activeDwellMs);
+				queued = queued.filter((item) => Date.parse(item.queuedAt) > startedAt);
+			}
+			countedAsRead ||= readArticleIds.length > 0;
+			return fulfillJson(route, { accepted: 1, duplicates: 0, readArticleIds });
+		});
+
+		await gotoMobileRoute(page, "/feeds/visual-preview");
+		await page.getByRole("button", { name: "Open AI Trends" }).click();
+		const dialog = page.getByRole("dialog");
+		await expect(dialog.getByText(/Paragraph 1:/)).toBeVisible();
+		await dialog.getByTestId("reader-overlay-body").evaluate((el) => {
+			el.scrollTop = el.scrollHeight;
+		});
+		const toggle = dialog.getByTestId("read-today-toggle-button");
+		await toggle.click();
+		await expect(toggle).toHaveAttribute("aria-pressed", "true");
+		await dialog.getByTestId("reader-overlay-close").click();
+		await expect(dialog).toBeHidden();
+		await expect.poll(() => countedAsRead).toBe(true);
+
+		await page
+			.getByRole("navigation", { name: "Main navigation" })
+			.getByRole("link", { name: "Today" })
+			.click();
+		await expect(page.getByTestId("today-queue-count")).toContainText("1 / 7");
+		await expect(page.getByTestId("today-queue-row")).toContainText(
+			"AI Trends",
+		);
 	});
 });

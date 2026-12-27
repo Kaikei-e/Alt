@@ -20,6 +20,7 @@ RECAP_ALERT_FILES = (
     ROOT / "observability/alerts/recap-genre-rules.yaml",
     ROOT / "observability/grafana/provisioning/alerting/recap-genre-rules.yaml",
 )
+EDGE_DASHBOARD = ROOT / "observability/grafana/dashboards/nginx-metrics.json"
 GOLDEN_DASHBOARD = ROOT / "observability/grafana/dashboards/golden-signals.json"
 PROVISIONED = ROOT / "observability/grafana/provisioning/alerting"
 
@@ -94,6 +95,19 @@ def _check_otel_logs_time_column() -> None:
                 assert "(timestamp)" not in sql, f"otel_logs has no column timestamp: {sql}"
 
 
+def _check_edge_dashboard_reads_what_plecto_reports() -> None:
+    dashboard = json.loads(EDGE_DASHBOARD.read_text(encoding="utf-8"))
+    for panel in dashboard["panels"]:
+        for target in panel.get("targets") or []:
+            query = target.get("expr") or target.get("rawSql") or ""
+            assert "nginx_" not in query, f"panel {panel['id']} asks for an nginx metric: {query}"
+            assert "response_size" not in query, (
+                f"panel {panel['id']} shows a response size that no log line carries"
+            )
+    exprs = [t["expr"] for p in dashboard["panels"] for t in p.get("targets") or [] if "expr" in t]
+    assert any("plecto_requests_total" in expr for expr in exprs), "no panel reads the edge"
+
+
 def _check_dropped_rules_are_deleted() -> None:
     for path, uids in DROPPED_RULES.items():
         doc = yaml.safe_load(path.read_text(encoding="utf-8"))
@@ -129,6 +143,7 @@ def main() -> int:
             _check_latency_panels_measure_edge_requests,
         ),
         ("otel_logs panels use its time column", _check_otel_logs_time_column),
+        ("edge panels read what Plecto reports", _check_edge_dashboard_reads_what_plecto_reports),
         ("recap-genre alert files free of dead recap-tag rules", _check_recap_genre_alert_rules),
         ("rules dropped from the files are deleted in Grafana", _check_dropped_rules_are_deleted),
     )

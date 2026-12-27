@@ -76,6 +76,7 @@ export async function invalidateSessionCache(
 			headers: { cookie: cookieHeader },
 			signal: AbortSignal.timeout(AUTH_HUB_TIMEOUT_MS),
 		});
+		void response.body?.cancel();
 
 		if (!response.ok) {
 			const msg = `[auth-middleware] auth-hub session invalidation returned ${response.status}`;
@@ -167,6 +168,7 @@ async function fetchBackendToken(cookie: string): Promise<string | null> {
 			headers: { cookie },
 			signal: AbortSignal.timeout(AUTH_HUB_TIMEOUT_MS),
 		});
+		void response.body?.cancel();
 		if (!response.ok) {
 			console.error(
 				`[auth-middleware] auth-hub token fetch returned ${response.status}`,

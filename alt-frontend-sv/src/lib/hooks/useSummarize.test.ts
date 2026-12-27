@@ -217,24 +217,32 @@ describe("useSummarize", () => {
 			expect(s.buttonState).toBe("idle");
 		});
 
-		it("ignores errors with abort in message", () => {
+		it.each(["[canceled] context canceled", "BodyStreamBuffer was aborted"])(
+			"does not pass off a stream cut by the network as a finished summary: %s",
+			(message) => {
+				const s = useSummarize();
+				s.summarize("https://example.com/feed");
+
+				const { updateState, onError } = captureAdapterCallbacks();
+				updateState("途中まで");
+				onError(new Error(message));
+
+				expect(s.isSummarizing).toBe(false);
+				expect(s.summary).toBe("途中まで");
+				expect(s.summaryError).toBe("Could not summarize this article.");
+				expect(s.buttonState).toBe("error");
+			},
+		);
+
+		it("does not stay busy when the request cannot even start", () => {
+			vi.mocked(streamSummarizeWithAbortAdapter).mockImplementationOnce(() => {
+				throw new Error("The transport was aborted");
+			});
 			const s = useSummarize();
 			s.summarize("https://example.com/feed");
 
-			const { onError } = captureAdapterCallbacks();
-			onError(new Error("The request was aborted"));
-
-			expect(s.summaryError).toBeNull();
-		});
-
-		it("ignores errors with cancel in message", () => {
-			const s = useSummarize();
-			s.summarize("https://example.com/feed");
-
-			const { onError } = captureAdapterCallbacks();
-			onError(new Error("Operation was cancelled"));
-
-			expect(s.summaryError).toBeNull();
+			expect(s.isSummarizing).toBe(false);
+			expect(s.buttonState).toBe("error");
 		});
 
 		it("retries once on transient error", () => {

@@ -17,6 +17,9 @@ interface Props {
 
 const { feedCount, isDesktop, onImportComplete }: Props = $props();
 
+// alt-backend's maxOPMLImportURLs: it reports the feeds after these as failed.
+const MAX_IMPORT_FEEDS = 500;
+
 let isExporting = $state(false);
 let isImporting = $state(false);
 let importResult = $state<OPMLImportResult | null>(null);
@@ -195,7 +198,7 @@ function handleResultDialogClose(open: boolean) {
 						Drop OPML file here or click to browse
 					</span>
 					<span class="text-xs" style="color: var(--text-muted);">
-						Supports .opml and .xml files (max 1MB)
+						Supports .opml and .xml files (max 1MB, {MAX_IMPORT_FEEDS} feeds)
 					</span>
 				</div>
 			{/if}
@@ -298,6 +301,12 @@ function handleResultDialogClose(open: boolean) {
 								<span style="color: var(--text-muted);">Already existed</span>
 								<span class="font-semibold" style="color: var(--text-muted);">{importResult.skipped}</span>
 							</div>
+							{#if importResult.total > MAX_IMPORT_FEEDS}
+								<p class="text-sm" style="color: var(--text-secondary);">
+									Only the first {MAX_IMPORT_FEEDS} feeds of a file are read. Put
+									the rest in another file and import it.
+								</p>
+							{/if}
 							{#if importResult.failed > 0}
 								<div class="flex justify-between items-center py-2 border-b" style="border-color: var(--surface-border);">
 									<span style="color: var(--alt-error);">Failed</span>

@@ -11,7 +11,7 @@ export function getStageLabel(stage: PipelineStage): string {
 		dispatch: "Dispatch",
 		persist: "Persist",
 	};
-	return labels[stage];
+	return labels[stage] ?? stage;
 }
 
 export function getStatusColor(status: JobStatus | GenreStatusType): string {

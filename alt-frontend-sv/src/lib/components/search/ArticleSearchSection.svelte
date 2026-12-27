@@ -1,5 +1,6 @@
 <script lang="ts">
 import type { ArticleSectionData } from "#lib/connect/global_search.js";
+import { formatCompactDate } from "#lib/utils/feed.js";
 import { goto } from "$app/navigation";
 
 interface Props {
@@ -40,6 +41,7 @@ function seeAll() {
 	{:else}
 		<div class="ref-hits">
 			{#each section.hits as hit, i (hit.id)}
+				{@const date = formatCompactDate(hit.publishedAt)}
 				<button
 					type="button"
 					onclick={() => navigateToArticle(hit.id, hit.link, hit.title)}
@@ -48,6 +50,9 @@ function seeAll() {
 					data-role="article-hit"
 				>
 					<h3 class="ref-hit-title">{hit.title}</h3>
+					{#if date}
+						<span class="ref-hit-date">{date}</span>
+					{/if}
 					{#if hit.snippet}
 						<p class="ref-hit-snippet">{hit.snippet}</p>
 					{/if}
@@ -139,6 +144,13 @@ function seeAll() {
 		line-clamp: 2;
 		-webkit-box-orient: vertical;
 		overflow: hidden;
+	}
+
+	.ref-hit-date {
+		font-family: var(--font-mono);
+		font-size: 0.65rem;
+		color: var(--alt-ash);
+		letter-spacing: 0.04em;
 	}
 
 	.ref-hit-snippet {

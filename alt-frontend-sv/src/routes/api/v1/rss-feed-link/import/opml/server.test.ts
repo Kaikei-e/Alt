@@ -84,6 +84,7 @@ describe("POST /api/v1/rss-feed-link/import/opml", () => {
 				"X-Alt-Backend-Token"
 			],
 		).toBe("locals-jwt");
+		expect(init?.signal).toBeInstanceOf(AbortSignal);
 	});
 
 	it("returns a generic 500 error without leaking raw exception details", async () => {

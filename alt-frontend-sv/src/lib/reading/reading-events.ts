@@ -3,6 +3,7 @@ import {
 	type Timestamp,
 	timestampFromDate,
 	timestampFromMs,
+	timestampMs,
 } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError, type Transport } from "@connectrpc/connect";
 import { recordReadingEvents } from "#lib/connect/reading.js";
@@ -78,7 +79,10 @@ export interface ReadingEventQueueOptions {
 		events: ReadingEvent[],
 		options: { keepalive: boolean },
 	) => Promise<unknown>;
-	onReadArticleIds?: (articleIds: string[]) => void;
+	onReadArticleIds?: (
+		articleIds: string[],
+		readingStartedAtMs: ReadonlyMap<string, number>,
+	) => void;
 }
 
 export interface ReadingEventQueue {
@@ -118,6 +122,21 @@ function normalizeBodyLengthChars(value: number): number {
 		return 0;
 	}
 	return Math.trunc(value);
+}
+
+// The reply does not say which session counted, so a repeated article keeps its earliest start.
+function readingStartTimes(events: ReadingEvent[]): Map<string, number> {
+	const starts = new Map<string, number>();
+	for (const { event, occurredAt } of events) {
+		if (event.case !== "sessionEnded" || !occurredAt) continue;
+		const { articleId, activeDwellMs } = event.value;
+		const startedAt = timestampMs(occurredAt) - Number(activeDwellMs);
+		starts.set(
+			articleId,
+			Math.min(starts.get(articleId) ?? startedAt, startedAt),
+		);
+	}
+	return starts;
 }
 
 export function createReadingEventQueue(
@@ -327,7 +346,7 @@ export function createReadingEventQueue(
 								typeof id === "string" && id.trim().length > 0,
 						);
 						if (ids.length > 0) {
-							options.onReadArticleIds?.(ids);
+							options.onReadArticleIds?.(ids, readingStartTimes(batch.events));
 						}
 					}
 				} catch (err) {

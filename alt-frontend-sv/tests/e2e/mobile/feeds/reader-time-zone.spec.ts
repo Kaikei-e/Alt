@@ -34,7 +34,7 @@ test.describe("mobile feeds — the reader's own clock", () => {
 		);
 		await page.route(
 			"**/api/v2/alt.feeds.v2.FeedService/ListSubscriptions",
-			(route) => fulfillJson(route, { subscriptions: [] }),
+			(route) => fulfillJson(route, { sources: [] }),
 		);
 		await page.route(CONNECT_RPC_PATHS.fetchArticleContent, (route) =>
 			fulfillJson(route, { content: "", articleId: "", url: "" }),

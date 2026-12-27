@@ -27,5 +27,6 @@ export const load: PageServerLoad = async ({ url }: { url: URL }) => {
 	return {
 		errorId,
 		registrationClosed,
+		expired: url.searchParams.get("reason") === "expired",
 	};
 };

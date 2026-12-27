@@ -159,7 +159,7 @@ describe("login +page.server load", () => {
 				request: makeRequest(),
 			});
 
-			expect(location.startsWith("/error?error=")).toBe(true);
+			expect(location).toBe("/error?reason=expired");
 		});
 	});
 });

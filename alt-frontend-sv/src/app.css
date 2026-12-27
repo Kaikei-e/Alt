@@ -393,6 +393,9 @@ pre {
 	--text-secondary: #333333;
 	--text-tertiary: #888888;
 	--text-muted: #666666;
+	--accent-primary: var(--alt-primary);
+	--alt-text-secondary: var(--text-secondary);
+	--border-color: var(--surface-border);
 	--interactive-text: #2f4f4f;
 	--interactive-text-hover: #223b3b;
 	--chip-bg: #ebe7df;

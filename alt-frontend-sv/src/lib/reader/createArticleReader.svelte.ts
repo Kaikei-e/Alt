@@ -31,6 +31,7 @@ import {
 import { articlePrefetcher } from "#lib/utils/articlePrefetcher.js";
 import { articleContentErrorMessage } from "#lib/utils/errorClassification.js";
 import { safeArticleHref } from "#lib/utils/safeHref.js";
+import { page } from "$app/state";
 
 interface ReaderScrollContainer extends ElementScrollTarget {
 	scrollTop: number;
@@ -173,7 +174,8 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 	});
 
 	const canPlaySpeech = $derived(
-		!summarizer.isSummarizing &&
+		!page.data.absentStacks?.includes("tts") &&
+			!summarizer.isSummarizing &&
 			!summarizer.summaryError &&
 			Boolean(summarizer.summary?.trim()),
 	);

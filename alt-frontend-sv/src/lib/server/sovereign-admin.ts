@@ -16,6 +16,10 @@ import type {
 } from "#lib/types/sovereign-admin.js";
 import { BACKEND_CONNECT_URL, BACKEND_REST_URL } from "$app/env/private";
 
+const READ_TIMEOUT_MS = 10_000;
+// Longer than the 30 s the BFF allows itself, so that its own answer arrives.
+const RUN_TIMEOUT_MS = 35_000;
+
 function bffBaseUrl(): string {
 	const raw =
 		BACKEND_REST_URL ||
@@ -38,6 +42,7 @@ async function fetchJSON<T>(path: string, backendToken: string): Promise<T> {
 	const url = `${bffBaseUrl()}${path}`;
 	const response = await fetch(url, {
 		headers: backendHeaders(backendToken),
+		signal: AbortSignal.timeout(READ_TIMEOUT_MS),
 	});
 	if (!response.ok) {
 		throw new Error(`Sovereign API error: ${response.status} ${url}`);
@@ -86,7 +91,11 @@ export async function createSovereignSnapshot(
 ): Promise<SnapshotMetadata> {
 	const response = await fetch(
 		`${bffBaseUrl()}/v1/dashboard/sovereign/snapshots/create`,
-		{ method: "POST", headers: backendHeaders(backendToken) },
+		{
+			method: "POST",
+			headers: backendHeaders(backendToken),
+			signal: AbortSignal.timeout(RUN_TIMEOUT_MS),
+		},
 	);
 	if (!response.ok) {
 		throw new Error(`Failed to create snapshot: ${response.status}`);
@@ -106,6 +115,7 @@ export async function runSovereignRetention(
 				"Content-Type": "application/json",
 			}),
 			body: JSON.stringify({ dry_run: dryRun }),
+			signal: AbortSignal.timeout(RUN_TIMEOUT_MS),
 		},
 	);
 	if (!response.ok) {

@@ -31,6 +31,13 @@ const homePath = resolve("/");
 					New account registration is closed on this instance.
 				</CardDescription>
 			</CardHeader>
+		{:else if data.expired}
+			<CardHeader>
+				<CardTitle>Page Expired</CardTitle>
+				<CardDescription>
+					This page has expired. Please start again.
+				</CardDescription>
+			</CardHeader>
 		{:else}
 			<CardHeader>
 				<CardTitle>Error Occurred</CardTitle>

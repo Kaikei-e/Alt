@@ -25,27 +25,34 @@ export function useJobProgress(options: UseJobProgressOptions = {}) {
 	let currentWindow = $state<TimeWindow>(initialWindow);
 	let isPolling = $state(false);
 	let pollTimeoutId: ReturnType<typeof setTimeout> | null = null;
+	let newestRequest = 0;
 
-	async function fetchData(window?: TimeWindow) {
-		const targetWindow = window ?? currentWindow;
-		loading = true;
-		error = null;
-
+	async function load() {
+		const request = ++newestRequest;
 		try {
 			const response = await getJobProgress(fetch, {
 				userId,
-				windowSeconds: TIME_WINDOWS[targetWindow],
+				windowSeconds: TIME_WINDOWS[currentWindow],
 				limit: 50,
 			});
+			if (request !== newestRequest) return;
 			data = response;
-			currentWindow = targetWindow;
+			error = null;
 		} catch (err) {
+			if (request !== newestRequest) return;
 			error =
 				err instanceof Error ? err.message : "Failed to fetch job progress";
 			console.error("useJobProgress error:", err);
 		} finally {
-			loading = false;
+			if (request === newestRequest) loading = false;
 		}
+	}
+
+	function fetchData(window: TimeWindow = currentWindow) {
+		currentWindow = window;
+		loading = true;
+		error = null;
+		return load();
 	}
 
 	function setWindow(window: TimeWindow) {
@@ -62,17 +69,7 @@ export function useJobProgress(options: UseJobProgressOptions = {}) {
 		const poll = async () => {
 			if (!isPolling) return;
 
-			try {
-				const response = await getJobProgress(fetch, {
-					userId,
-					windowSeconds: TIME_WINDOWS[currentWindow],
-					limit: 50,
-				});
-				data = response;
-				error = null;
-			} catch (err) {
-				console.error("useJobProgress polling error:", err);
-			}
+			await load();
 
 			if (isPolling) {
 				pollTimeoutId = setTimeout(poll, pollInterval);

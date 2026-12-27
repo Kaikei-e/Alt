@@ -728,7 +728,11 @@ export function createBackendServer(): http.Server {
 						seenReadIds.add(articleId);
 						readArticleIds.push(articleId);
 					}
-					readTodayQueue.delete(articleId);
+					const startedAt = Date.parse(String(evt.occurredAt)) - dwellMs;
+					const queuedAt = readTodayQueue.get(articleId)?.queuedAt;
+					if (queuedAt && Date.parse(queuedAt) <= startedAt) {
+						readTodayQueue.delete(articleId);
+					}
 					readArticles.add(articleId);
 				}
 			}
@@ -782,7 +786,10 @@ export function createBackendServer(): http.Server {
 			const feedMatch = MOCK_CONNECT_FEEDS.find(
 				(f) => f.articleId === articleId,
 			);
-			const now = Date.now();
+			const now =
+				typeof body.occurredAt === "string"
+					? Date.parse(body.occurredAt)
+					: Date.now();
 			readTodayQueue.set(articleId, {
 				articleId,
 				title: feedMatch?.title ?? `Article ${articleId}`,
@@ -965,7 +972,7 @@ export function createBackendServer(): http.Server {
 				stance:
 					typeof body.stance === "string"
 						? body.stance
-						: "ANNOTATION_STANCE_TAKEAWAY",
+						: "ANNOTATION_STANCE_INSIGHT",
 				excerpt: typeof body.excerpt === "string" ? body.excerpt : "",
 				note: typeof body.note === "string" ? body.note : "",
 				createdAt:
