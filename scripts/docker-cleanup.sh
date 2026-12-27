@@ -23,8 +23,10 @@
 # Nothing younger than the keep-age is removed on either path. A freshly pulled
 # image with no container yet is a deploy in flight, not garbage.
 #
-# When the budget cannot be met, the script reports what would have to be
-# deleted to meet it, and deletes none of it. That judgement is the operator's.
+# The run succeeds when the filesystem docker lives on ends up with enough free
+# space, whoever filled it. When it does not, the script reports what would have
+# to be deleted, deletes none of it, and exits 1. That judgement is the
+# operator's. docker-cleanup-failed.service passes the failure on.
 #
 # Usage:
 #   docker-cleanup.sh             # reclaim
@@ -35,14 +37,18 @@
 set -euo pipefail
 
 # Configuration
-MAX_DOCKER_SIZE_GB=${MAX_DOCKER_SIZE_GB:-100}
+# Free space ordinary users have left, in percent of the filesystem. 10 is where
+# the HostDiskFilling alert starts too: it counts root's reserved 5% as free, so
+# its 85% used is the same point.
+MIN_FREE_PERCENT=${MIN_FREE_PERCENT:-10}
 DOCKER_ROOT_DIR=${DOCKER_ROOT_DIR:-/var/lib/docker}
 LOG_FILE=${LOG_FILE:-/var/log/docker-cleanup.log}
 
 # Age floor for the routine path.
 KEEP_AGE_HOURS=${DOCKER_CLEANUP_KEEP_AGE_HOURS:-24}
-# The over-budget path may reach further back, but never to zero. An unbounded
-# sweep buys a few hundred MB and risks the image of whatever restarted last.
+# The path taken when space is short may reach further back, but never to zero.
+# An unbounded sweep buys a few hundred MB and risks the image of whatever
+# restarted last.
 AGGRESSIVE_KEEP_AGE_HOURS=${DOCKER_CLEANUP_AGGRESSIVE_KEEP_AGE_HOURS:-6}
 
 # The compose project whose declared images are protected even when no
@@ -60,9 +66,6 @@ REPORT_STAMP=${DOCKER_CLEANUP_REPORT_STAMP:-/var/run/docker-cleanup.report-stamp
 DRY_RUN=false
 REPORT_ONLY=false
 COMPOSE_PROTECTION=unavailable
-
-# Convert GB to bytes
-MAX_SIZE_BYTES=$((MAX_DOCKER_SIZE_GB * 1024 * 1024 * 1024))
 
 declare -A PROTECTED_IMAGE_IDS=()
 
@@ -100,9 +103,22 @@ to_bytes() {
     numfmt --from=si --round=nearest "$s" 2>/dev/null || echo 0
 }
 
-# Get current Docker disk usage in bytes
+# Sets FREE_BYTES and TARGET_BYTES.
+measure_free_space() {
+    local size=""
+    FREE_BYTES=""
+    read -r FREE_BYTES size < <(df -B1 --output=avail,size "$DOCKER_ROOT_DIR" 2>/dev/null | tail -n 1) || true
+    if ! [[ "$FREE_BYTES" =~ ^[0-9]+$ && "$size" =~ ^[0-9]+$ ]]; then
+        log "ERROR: cannot read the free space of ${DOCKER_ROOT_DIR}"
+        exit 1
+    fi
+    TARGET_BYTES=$((size * MIN_FREE_PERCENT / 100))
+}
+
+# Slow, so it is only for the shortfall report. -x keeps it off the overlay
+# mounts of running containers, whose layers it would count a second time.
 get_docker_size() {
-    du -sb "$DOCKER_ROOT_DIR" 2>/dev/null | cut -f1 || echo "0"
+    du -sxb "$DOCKER_ROOT_DIR" 2>/dev/null | cut -f1 || true
 }
 
 # -----------------------------------------------------------------------------
@@ -344,7 +360,7 @@ docker_accounted_total() {
 }
 
 # Prints the largest candidates first with a running total, so the operator can
-# read straight off "these three get me back under budget".
+# read straight off "these three are enough".
 print_ranked() {
     local heading="$1" shortfall="$2"
     local total=0 shown=0 bytes human label covered=false
@@ -363,7 +379,7 @@ print_ranked() {
         shown=$((shown + 1))
         if [ "$shown" -le 12 ]; then
             if [ "$covered" = false ] && [ "$total" -ge "$shortfall" ] && [ "$shortfall" -gt 0 ]; then
-                log "    $(printf '%10s' "$human")  running=$(fmt "$total")  ${label}   <== budget met here"
+                log "    $(printf '%10s' "$human")  running=$(fmt "$total")  ${label}   <== enough from here"
                 covered=true
             else
                 log "    $(printf '%10s' "$human")  running=$(fmt "$total")  ${label}"
@@ -379,16 +395,15 @@ print_ranked() {
 # Replaces "Manual intervention may be required" with the list of things whose
 # deletion would actually close the gap, and what each one costs.
 report_shortfall() {
-    local current="$1"
-    local shortfall=$((current - MAX_SIZE_BYTES))
-    local safe=0 unattached=0 attached=0 layers=0 accounted=0 unreclaimable=0
+    local shortfall=$((TARGET_BYTES - FREE_BYTES))
+    local safe=0 unattached=0 attached=0 layers=0 accounted=0 current=0
 
     log "----------------------------------------------------------------"
-    log "OVER BUDGET by $(fmt "$shortfall") (${DOCKER_ROOT_DIR}=$(fmt "$current"), limit=${MAX_DOCKER_SIZE_GB}GB)."
+    log "SHORT OF FREE SPACE by $(fmt "$shortfall") (free=$(fmt "$FREE_BYTES"), target=$(fmt "$TARGET_BYTES"), ${MIN_FREE_PERCENT}% of the filesystem)."
     log "This script has removed everything it can remove safely. What is left"
-    log "is in use or is application data, so closing the gap is an operator"
-    log "decision. To reach the target, delete from the lists below (largest"
-    log "first) or raise MAX_DOCKER_SIZE_GB."
+    log "of docker is in use or is application data, so closing the gap is an"
+    log "operator decision. Delete from the lists below (largest first), or"
+    log "look for what else has grown on this filesystem."
 
     log "[1] No data loss - images no container refers to, plus build cache:"
     print_ranked "unreferenced images" "$shortfall" < <(unreferenced_images)
@@ -410,13 +425,16 @@ report_shortfall() {
     layers="$RANKED_TOTAL"
 
     accounted=$(docker_accounted_total)
-    unreclaimable=$((current - accounted))
-    log "[5] Outside docker's own accounting: $(fmt "$unreclaimable")."
-    log "    du reports $(fmt "$current") for ${DOCKER_ROOT_DIR}; docker accounts"
-    log "    for $(fmt "$accounted") across images, containers, volumes and build"
-    log "    cache. The remainder is container logs, overlay2 metadata and daemon"
-    log "    state, which no prune command reaches. If it is large, the budget"
-    log "    cannot be met by pruning at all and the limit is the wrong lever."
+    current=$(get_docker_size)
+    if [ "${current:-0}" -gt 0 ]; then
+        log "[5] Outside docker's own accounting: $(fmt $((current - accounted)))."
+        log "    du reports $(fmt "$current") for ${DOCKER_ROOT_DIR}; docker accounts"
+        log "    for $(fmt "$accounted") across images, containers, volumes and build"
+        log "    cache. The remainder is container logs, overlay2 metadata and daemon"
+        log "    state, which no prune command reaches."
+    else
+        log "[5] Outside docker's own accounting: unknown, only root can read ${DOCKER_ROOT_DIR}."
+    fi
 
     log "SUMMARY: need $(fmt "$shortfall")."
     log "    [1] costs nothing:        $(fmt "$safe")"
@@ -427,8 +445,7 @@ report_shortfall() {
         log "    [1] alone closes the gap."
     else
         log "    [1] is not enough. Closing the gap means deleting from [2]/[3]/[4]"
-        log "    - all of which is data - or raising MAX_DOCKER_SIZE_GB above"
-        log "    $(((current / 1024 / 1024 / 1024) + 1))GB."
+        log "    - all of which is data - or from outside docker."
     fi
     log "----------------------------------------------------------------"
 }
@@ -488,46 +505,43 @@ main() {
         exit 0
     fi
 
-    local current_size
-    current_size=$(get_docker_size)
-
-    log "Current Docker disk usage: $(fmt "$current_size")"
-    log "Maximum allowed: ${MAX_DOCKER_SIZE_GB}GB ($(fmt "$MAX_SIZE_BYTES"))"
+    measure_free_space
+    log "Free space: $(fmt "$FREE_BYTES"), target $(fmt "$TARGET_BYTES") (${MIN_FREE_PERCENT}% of the filesystem of ${DOCKER_ROOT_DIR})"
 
     if [ "$REPORT_ONLY" = "true" ]; then
-        if [ "$current_size" -gt "$MAX_SIZE_BYTES" ]; then
-            report_shortfall "$current_size"
+        if [ "$FREE_BYTES" -lt "$TARGET_BYTES" ]; then
+            report_shortfall
         else
-            log "Disk usage is within limits; nothing to report."
+            log "Enough free space; nothing to report."
         fi
         return 0
     fi
 
-    if [ "$current_size" -gt "$MAX_SIZE_BYTES" ]; then
-        log "WARNING: Docker disk usage exceeds ${MAX_DOCKER_SIZE_GB}GB limit."
+    if [ "$FREE_BYTES" -lt "$TARGET_BYTES" ]; then
+        log "WARNING: less than ${MIN_FREE_PERCENT}% of the filesystem is free."
         reclaim "$AGGRESSIVE_KEEP_AGE_HOURS"
     else
-        log "Disk usage is within limits. Performing regular maintenance cleanup..."
+        log "Enough free space. Performing regular maintenance cleanup..."
         reclaim "$KEEP_AGE_HOURS"
     fi
 
     sleep 2
-    current_size=$(get_docker_size)
-    log "Disk usage after cleanup: $(fmt "$current_size")"
+    measure_free_space
+    log "Free space after cleanup: $(fmt "$FREE_BYTES")"
 
     local status=0
-    if [ "$current_size" -gt "$MAX_SIZE_BYTES" ]; then
+    if [ "$FREE_BYTES" -lt "$TARGET_BYTES" ]; then
         if should_print_full_report; then
-            report_shortfall "$current_size"
+            report_shortfall
             date +%s >"$REPORT_STAMP" 2>/dev/null || true
         else
-            log "OVER BUDGET by $(fmt $((current_size - MAX_SIZE_BYTES)))."
+            log "SHORT OF FREE SPACE by $(fmt $((TARGET_BYTES - FREE_BYTES)))."
             log "Full reclamation report throttled to every ${REPORT_INTERVAL_HOURS}h."
             log "Run '$(basename "$0") --report' for it now."
         fi
         status=1
     else
-        log "SUCCESS: Disk usage is now within limits"
+        log "SUCCESS: enough free space"
     fi
 
     log "Final Docker disk usage summary:"

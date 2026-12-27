@@ -219,8 +219,8 @@ docker-cleanup:
 
 docker-cleanup-install:
 	@echo "Installing Docker cleanup systemd timer..."
-	@sudo cp scripts/docker-cleanup.service /etc/systemd/system/
-	@sudo cp scripts/docker-cleanup.timer /etc/systemd/system/
+	@sed 's|/opt/alt/|$(CURDIR)/|' scripts/docker-cleanup.service | sudo tee /etc/systemd/system/docker-cleanup.service >/dev/null
+	@sudo cp scripts/docker-cleanup-failed.service scripts/docker-cleanup.timer /etc/systemd/system/
 	@sudo systemctl daemon-reload
 	@sudo systemctl enable docker-cleanup.timer
 	@sudo systemctl start docker-cleanup.timer
@@ -232,7 +232,7 @@ docker-cleanup-uninstall:
 	@echo "Uninstalling Docker cleanup systemd timer..."
 	@sudo systemctl stop docker-cleanup.timer || true
 	@sudo systemctl disable docker-cleanup.timer || true
-	@sudo rm -f /etc/systemd/system/docker-cleanup.service
+	@sudo rm -f /etc/systemd/system/docker-cleanup.service /etc/systemd/system/docker-cleanup-failed.service
 	@sudo rm -f /etc/systemd/system/docker-cleanup.timer
 	@sudo systemctl daemon-reload
 	@echo "Docker cleanup timer uninstalled."

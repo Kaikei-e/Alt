@@ -1,0 +1,8 @@
+[Unit]
+Description=Tell Alertmanager that docker-cleanup.service failed
+
+[Service]
+Type=oneshot
+# No end time: the timer retries every 30 minutes, so the alert stays up while
+# runs keep failing and Alertmanager ends it one resolve_timeout after the last.
+ExecStart=/usr/bin/curl --fail --silent --show-error --max-time 10 --retry 5 --retry-connrefused --header "Content-Type: application/json" --data-binary '[{"labels":{"alertname":"DockerCleanupFailed","severity":"warning","stack":"platform","service":"docker-cleanup"},"annotations":{"summary":"The disk cleanup on the docker host is failing","description":"Either it removed everything it safely can and less than 10 percent of the disk is free, or it could not run at all. Check: journalctl -u docker-cleanup.service -n 80"}}]' http://127.0.0.1:9093/api/v2/alerts

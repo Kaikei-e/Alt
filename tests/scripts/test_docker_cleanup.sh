@@ -195,7 +195,7 @@ tc_dry_run_removes_nothing() {
     fi
 }
 
-tc_reports_what_must_be_deleted_when_over_budget() {
+tc_reports_what_must_be_deleted_when_space_is_short() {
     export_sut_env
     host_has_free 60
     make_conditional_stub docker '
@@ -317,7 +317,7 @@ main() {
     run_case "never calls image prune" tc_never_calls_unfiltered_image_prune
     run_case "image protection survives compose unavailable" tc_container_protection_survives_compose_unavailable
     run_case "--dry-run removes nothing" tc_dry_run_removes_nothing
-    run_case "reports what must be deleted when over budget" tc_reports_what_must_be_deleted_when_over_budget
+    run_case "reports what must be deleted when space is short" tc_reports_what_must_be_deleted_when_space_is_short
     run_case "the host's free space decides the verdict" tc_verdict_follows_the_hosts_free_space
     run_case "unreadable free space is a failure" tc_unreadable_free_space_is_a_failure
     run_case "du stays on docker's filesystem" tc_measuring_docker_stays_on_its_filesystem
