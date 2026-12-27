@@ -10,8 +10,14 @@ import (
 )
 
 type fakeRepo struct {
-	ages map[string]float64
-	err  error
+	ages   map[string]float64
+	err    error
+	lag    float64
+	lagErr error
+}
+
+func (f fakeRepo) GetProjectionLag(context.Context) (float64, error) {
+	return f.lag, f.lagErr
 }
 
 func (f fakeRepo) GetKnowledgeEventLastOccurrenceAges(_ context.Context, _ []string) (map[string]float64, error) {
@@ -77,4 +83,26 @@ func TestRunOnce_RepositoryErrorPropagates(t *testing.T) {
 	err := New(repo, nil).RunOnce(context.Background())
 	require.Error(t, err)
 	require.ErrorIs(t, err, repoErr)
+}
+
+func TestRunOnce_PublishesHowFarTheProjectorsAreBehind(t *testing.T) {
+	require.NoError(t, New(fakeRepo{lag: 900}, nil).RunOnce(context.Background()))
+	require.InDelta(t, 900.0, testutil.ToFloat64(projectionLag), 0)
+
+	require.NoError(t, New(fakeRepo{lag: 0}, nil).RunOnce(context.Background()))
+	require.Equal(t, 1, testutil.CollectAndCount(projectionLag), "caught up is 0, not an absent series")
+	require.InDelta(t, 0.0, testutil.ToFloat64(projectionLag), 0)
+}
+
+func TestRunOnce_AnUnreadableLagIsUnknownAndNotTheLastValue(t *testing.T) {
+	require.NoError(t, New(fakeRepo{lag: 0}, nil).RunOnce(context.Background()))
+
+	lagErr := errors.New("db connection refused")
+	repo := fakeRepo{ages: map[string]float64{"SummaryVersionCreated": 45}, lagErr: lagErr}
+	err := New(repo, nil).RunOnce(context.Background())
+
+	require.ErrorIs(t, err, lagErr)
+	require.Zero(t, testutil.CollectAndCount(projectionLag), "a 0 from before the outage would read as caught up")
+	require.InEpsilon(t, 45.0, testutil.ToFloat64(eventLastOccurrenceAge.WithLabelValues("SummaryVersionCreated")), 1e-9,
+		"the other gauges do not depend on the lag")
 }
