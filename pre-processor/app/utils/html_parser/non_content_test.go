@@ -111,3 +111,39 @@ func TestExtract_StillDropsWhatSurroundsAShortArticle(t *testing.T) {
 		t.Run(name, func(t *testing.T) { assertArticleOnly(t, p.page, 2, p.unwanted) })
 	}
 }
+
+func TestExtract_DoesNotJudgeThePartsOfTheTextByName(t *testing.T) {
+	quote := func(s string) string {
+		return `<blockquote class="twitter-tweet"><p>` + s + `</p></blockquote>`
+	}
+	page := `<html><head><title>題名</title></head><body><article class="post">` + paragraphs("本文", 3, 5) + `
+<div class="section-header"><h2 id="share-memory">共有メモリの節</h2><a class="anchor" href="#share-memory">#</a></div>
+<p>前置き。<span class="comment-marker" id="comment-1">校正の印が付いた文。</span></p>
+<pre class="code"><span class="synComment"># 色付けされた注釈</span>
+<span class="comment">// 注釈その2</span>
+run()</pre>` + quote("引用した投稿の文。") + `
+<figure class="wp-block-embed is-provider-twitter"><div class="wp-block-embed__wrapper">` + quote("枠つきで引用した投稿の文。") + `</div></figure>
+<aside class="msg message"><span class="msg-symbol">!</span><div class="msg-content"><p>枠で囲んだ注意の文。</p></div></aside>
+<aside class="a-callout"><div class="a-callout__content">枠で囲んだ補足の文。</div></aside>
+<ul><li>画面を開く<ul><li><img src="/1.png">設定の手順その1</li><li><img src="/2.png">設定の手順その2</li></ul></li></ul>` + paragraphs("続き", 2, 5) + `
+<div class="footnote"><p class="footnote"><a href="#fn-1" id="f-1">*1</a><span class="footnote-text"><a href="https://example.com/a">架空の手引き</a>の注釈</span></p></div>
+</article><aside class="sidebar"><p>側欄の案内を短く載せる。</p></aside></body></html>`
+
+	for name, extract := range extractors {
+		t.Run(name, func(t *testing.T) {
+			got := extract(page)
+			for _, want := range []string{
+				"共有メモリの節", "校正の印が付いた文", "# 色付けされた注釈", "// 注釈その2",
+				"引用した投稿の文", "枠つきで引用した投稿の文", "枠で囲んだ注意の文", "枠で囲んだ補足の文",
+				"設定の手順その1", "設定の手順その2", "の注釈",
+			} {
+				if !strings.Contains(got, want) {
+					t.Errorf("lost %q, got: %q", want, got)
+				}
+			}
+			if strings.Contains(got, "側欄の") {
+				t.Errorf("kept the sidebar, got: %q", got)
+			}
+		})
+	}
+}
