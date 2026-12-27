@@ -85,7 +85,7 @@ def _request(genre: str = "software_dev_006") -> RecapSummaryRequest:
             RecapClusterInput(
                 cluster_id=72,
                 representative_sentences=[
-                    _sentence("図書館は利用者に尋ねた。", LIBRARY_URL, LIBRARY_ID),
+                    _sentence("図書館は利用者に尋ねた。[2]", LIBRARY_URL, LIBRARY_ID),
                     _sentence("渡し船の航路が変わる。", FERRY_URL, FERRY_ID),
                 ],
             ),
@@ -133,7 +133,7 @@ async def test_the_prompt_numbers_articles_and_hides_internal_identifiers() -> N
     material = prompt[prompt.rindex("### 入力") :]
     assert "- [1] 図書館の開館時間が延びる。" in material
     assert "- [2] 橋の部品を取り替える。" in material
-    assert "- [1] 図書館は利用者に尋ねた。" in material
+    assert "- [1] 図書館は利用者に尋ねた。\n" in material
     assert "- [3] 渡し船の航路が変わる。" in material
     for hidden in (LIBRARY_ID, BRIDGE_ID, FERRY_ID, "example.com", "71", "72"):
         assert hidden not in material
@@ -172,7 +172,7 @@ async def test_article_ids_in_the_text_become_numbers_or_disappear() -> None:
         _answer(
             f"{LIBRARY_BULLET}[{LIBRARY_ID}]",
             f"{BRIDGE_BULLET}(article_id: {BRIDGE_ID})[{UNKNOWN_ID}]",
-            f"町は渡し船の時刻も見直すと発表し、来月の会議で決めるとした。{UNKNOWN_ID} [3, 1]",
+            f"架空の町は渡し船の時刻も見直すと発表し、住民の意見を聞いたうえで来月の会議で決めるとした。{UNKNOWN_ID} [3, 1]",
         )
     )
 
@@ -181,7 +181,7 @@ async def test_article_ids_in_the_text_become_numbers_or_disappear() -> None:
     assert response.summary.bullets == [
         f"{LIBRARY_BULLET}[1]",
         f"{BRIDGE_BULLET}[2]",
-        "町は渡し船の時刻も見直すと発表し、来月の会議で決めるとした。[3][1]",
+        "架空の町は渡し船の時刻も見直すと発表し、住民の意見を聞いたうえで来月の会議で決めるとした。 [3][1]",
     ]
     assert [link[2] for link in _links(response)] == [LIBRARY_ID, BRIDGE_ID, FERRY_ID]
 
@@ -236,8 +236,48 @@ async def test_a_single_source_needs_no_guess() -> None:
 
     response = await usecase.generate_summary(request)
 
-    assert response.summary.bullets == [f"{LIBRARY_BULLET}[1]"]
+    assert response.summary.bullets == [f"{LIBRARY_BULLET} [1]"]
     assert _links(response) == [(1, LIBRARY_URL, LIBRARY_ID)]
+
+
+@pytest.mark.asyncio
+async def test_an_unsafe_url_is_never_offered_as_a_source() -> None:
+    request = _request()
+    unsafe = _sentence("渡し船の航路が変わる。", "javascript:alert(1)", FERRY_ID)
+    cluster = request.clusters[1].model_copy(
+        update={"representative_sentences": [unsafe]}
+    )
+    clusters = [request.clusters[0], cluster]
+    usecase = _usecase(_answer(f"{LIBRARY_BULLET}[1]", f"{BRIDGE_BULLET}[2][3]"))
+
+    response = await usecase.generate_summary(
+        request.model_copy(update={"clusters": clusters})
+    )
+
+    assert "- 渡し船の航路が変わる。" in _user_prompt(usecase)
+    assert [ref.url for ref in response.summary.references or []] == [
+        LIBRARY_URL,
+        BRIDGE_URL,
+    ]
+
+
+@pytest.mark.asyncio
+async def test_genre_highlights_carry_the_same_numbers() -> None:
+    request = _request().model_copy(
+        update={
+            "genre_highlights": [
+                _sentence("渡し船の航路が変わる。", FERRY_URL, FERRY_ID),
+                _sentence("図書館の開館時間が延びる。", LIBRARY_URL, LIBRARY_ID),
+            ]
+        }
+    )
+    usecase = _usecase(_answer(f"{LIBRARY_BULLET}[1]", f"{BRIDGE_BULLET}[3]"))
+
+    response = await usecase.generate_summary(request)
+
+    assert "[3] 渡し船の航路が変わる。" in _user_prompt(usecase)
+    assert "[1] 図書館の開館時間が延びる。" in _user_prompt(usecase)
+    assert [link[2] for link in _links(response)] == [LIBRARY_ID, FERRY_ID]
 
 
 def _hierarchical_usecase(
@@ -276,7 +316,7 @@ async def test_a_two_stage_summary_links_to_the_original_articles() -> None:
     map_prompt = usecase.llm_provider.generate_raw.call_args.args[0]
     assert "- [3] 渡し船の航路が変わる。" in map_prompt
     assert FERRY_ID not in map_prompt
-    assert "- 渡し船の航路が変わる。[3]" in _user_prompt(usecase)
+    assert "渡し船の航路が変わる。[3]" in _user_prompt(usecase)
     assert _links(response) == [
         (1, LIBRARY_URL, LIBRARY_ID),
         (2, FERRY_URL, FERRY_ID),

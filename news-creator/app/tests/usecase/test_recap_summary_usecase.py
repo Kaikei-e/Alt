@@ -4,7 +4,6 @@ import logging
 import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import Any
 from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
@@ -25,6 +24,7 @@ from news_creator.usecase.recap_summary_usecase import (
     GEMMA_RECAP_SYSTEM_PROMPT,
     RecapSummaryUsecase,
     _is_safe_url_scheme,
+    _SourceList,
 )
 
 
@@ -1840,10 +1840,6 @@ async def test_3days_prompt_contains_contract_examples_and_forbidden_patterns() 
                     "Google は 新モデルを公開し、API 提供時期も明示した [2]",
                 ],
                 "language": "ja",
-                "references": [
-                    {"id": 1, "url": "https://example.com/1", "domain": "example.com"},
-                    {"id": 2, "url": "https://example.com/2", "domain": "example.com"},
-                ],
             }
         ),
         model="gemma4-e4b-q4km",
@@ -1889,7 +1885,7 @@ async def test_3days_prompt_contains_contract_examples_and_forbidden_patterns() 
     prompt = call_args.args[0] if call_args.args else call_args.kwargs.get("prompt", "")
     assert "良い例" in prompt
     assert "不正な例" in prompt
-    assert '"references"' in prompt
+    assert '"references"' not in prompt
     assert "... [1]" in prompt
 
 
@@ -3162,233 +3158,6 @@ async def test_single_shot_uses_chat_generate_for_recap() -> None:
 
 
 @pytest.mark.asyncio
-async def test_sanitize_auto_injects_reference_markers() -> None:
-    """Bullets without [n] markers should get auto-injected references."""
-    config = _create_mock_config()
-    llm_provider = AsyncMock()
-
-    # LLM returns valid JSON but bullets lack [n] markers
-    llm_provider.chat_generate.return_value = {
-        "message": {
-            "content": json.dumps(
-                {
-                    "title": "テスト要約タイトル",
-                    "bullets": [
-                        "Googleは新しいAIモデルを発表し、推論速度が従来比30%向上した。同社は企業向けAPIの提供も開始した。",
-                        "日本政府はAI安全性に関する新ガイドラインを公開し、生成AIの出力に対する責任範囲を初めて明文化した。",
-                    ],
-                    "language": "ja",
-                    "references": [
-                        {
-                            "id": 1,
-                            "url": "https://example.com/1",
-                            "domain": "example.com",
-                            "article_id": "art1",
-                        },
-                        {
-                            "id": 2,
-                            "url": "https://example.com/2",
-                            "domain": "example.com",
-                            "article_id": "art2",
-                        },
-                    ],
-                }
-            ),
-        },
-        "model": "gemma4-e4b-12k",
-        "prompt_eval_count": 100,
-        "eval_count": 50,
-        "total_duration": 500_000_000,
-    }
-
-    request = RecapSummaryRequest(
-        job_id=uuid4(),
-        genre="ai_data",
-        clusters=[
-            RecapClusterInput(
-                cluster_id=0,
-                representative_sentences=[
-                    RepresentativeSentence(
-                        text="Google released new AI model.",
-                        source_url="https://example.com/1",
-                        article_id="art1",
-                    ),
-                    RepresentativeSentence(
-                        text="Japan published AI guidelines.",
-                        source_url="https://example.com/2",
-                        article_id="art2",
-                    ),
-                ],
-            )
-        ],
-        window_days=3,
-    )
-
-    usecase = RecapSummaryUsecase(config=config, llm_provider=llm_provider)
-    response = await usecase.generate_summary(request)
-
-    # Should NOT be degraded — auto-injection should fix the missing markers
-    assert response.metadata.is_degraded is False
-    # Every bullet should now have a [n] marker
-    for bullet in response.summary.bullets:
-        assert "[" in bullet
-        assert "]" in bullet
-
-
-# ============================================================================
-# Reference Sanitization Tests (ADR-890 followup)
-#
-# In production the LLM started returning `article_id="dev.to"` and `url="dev.to"`
-# (domain strings instead of UUIDs and full URLs). The downstream citation
-# reconciler in recap-worker treated `Some(article_id)` as authoritative and
-# stopped grounding bullets — `recap_outputs.bullets_ja[].source_sentence_ids`
-# was `[]` for every row from 2026-05-05 onward.
-#
-# The sanitizer must drop values the reconciler cannot use:
-# - `article_id` that is not a UUID shape (production article_ids are always UUID)
-# - `url` that is a bare domain with no scheme and no path (useless for matching)
-# ============================================================================
-
-
-def _sanitize_via_usecase(
-    payload: dict[str, Any], max_bullets: int = 5
-) -> dict[str, Any]:
-    """Drive RecapSummaryUsecase._sanitize_summary_payload directly."""
-    config = _create_mock_config()
-    llm_provider = AsyncMock()
-    usecase = RecapSummaryUsecase(config=config, llm_provider=llm_provider)
-    return usecase._sanitize_summary_payload(payload, max_bullets)
-
-
-def test_sanitize_nulls_out_non_uuid_article_id() -> None:
-    """LLM が article_id=ドメイン文字列を返したら None に倒す。reference 自体は残す。"""
-    payload = {
-        "title": "テスト",
-        "bullets": ["事実 [1]"],
-        "language": "ja",
-        "references": [
-            {
-                "id": 1,
-                "url": "https://dev.to/foo/bar",
-                "domain": "dev.to",
-                "article_id": "dev.to",  # non-UUID
-            }
-        ],
-    }
-    sanitized = _sanitize_via_usecase(payload)
-    refs = sanitized.get("references")
-    assert refs is not None, "reference must be kept; url is usable"
-    assert len(refs) == 1, "reference must be kept; url is usable"
-    assert refs[0]["article_id"] is None, "non-UUID article_id must be nulled out"
-
-
-def test_sanitize_preserves_valid_uuid_article_id() -> None:
-    valid_uuid = "1dce453b-e23d-4a32-9030-7e4529fad645"
-    payload = {
-        "title": "テスト",
-        "bullets": ["事実 [1]"],
-        "language": "ja",
-        "references": [
-            {
-                "id": 1,
-                "url": "https://example.com/article",
-                "domain": "example.com",
-                "article_id": valid_uuid,
-            }
-        ],
-    }
-    sanitized = _sanitize_via_usecase(payload)
-    refs = sanitized["references"]
-    assert refs[0]["article_id"] == valid_uuid, (
-        "UUID-shape article_id must pass through unchanged"
-    )
-
-
-def test_sanitize_drops_reference_with_bare_domain_url() -> None:
-    """url='dev.to' (scheme/path 無しの純ドメイン) は reconciler が disambiguate できないので drop。"""
-    valid_ref_id = 2
-    payload = {
-        "title": "テスト",
-        "bullets": ["事実 [1]"],
-        "language": "ja",
-        "references": [
-            {
-                "id": 1,
-                "url": "dev.to",  # bare domain — useless downstream
-                "domain": "dev.to",
-                "article_id": None,
-            },
-            {
-                "id": valid_ref_id,
-                "url": "https://example.com/x",
-                "domain": "example.com",
-                "article_id": None,
-            },
-        ],
-    }
-    sanitized = _sanitize_via_usecase(payload)
-    refs = sanitized.get("references")
-    assert refs is not None, "bare-domain url must be dropped"
-    assert len(refs) == 1, "bare-domain url must be dropped"
-    assert refs[0]["id"] == valid_ref_id, "only the well-formed reference survives"
-
-
-def test_render_prompt_body_exposes_full_source_url_and_uuid_article_id() -> None:
-    """ADR-890 followup: prompt は LLM が `references[].article_id` を verbatim 出力できるよう
-    full source_url と UUID-shape article_id を sentence 行に含める。
-    現状 prompt は domain だけ ("(出典: dev.to)") を渡しており、LLM がドメイン文字列を
-    article_id にコピーするのは prompt から見て合理的な挙動。
-    """
-    config = _create_mock_config()
-    llm_provider = AsyncMock()
-    usecase = RecapSummaryUsecase(config=config, llm_provider=llm_provider)
-
-    valid_uuid = "1dce453b-e23d-4a32-9030-7e4529fad645"
-    full_url = "https://dev.to/foo/bar-baz"
-
-    request = RecapSummaryRequest(
-        job_id=uuid4(),
-        genre="ai_data",
-        clusters=[
-            RecapClusterInput(
-                cluster_id=0,
-                representative_sentences=[
-                    RepresentativeSentence(
-                        text="Google released new AI model.",
-                        source_url=full_url,
-                        article_id=valid_uuid,
-                    ),
-                ],
-                top_terms=["AI", "model"],
-            )
-        ],
-        window_days=3,
-    )
-
-    prompt_body, _cluster_section = usecase._render_prompt_body(request, max_bullets=3)
-    assert full_url in prompt_body, (
-        f"prompt must include full source_url, not just domain: {prompt_body[:500]!r}"
-    )
-    assert valid_uuid in prompt_body, (
-        f"prompt must include UUID article_id so LLM can echo it: {prompt_body[:500]!r}"
-    )
-
-
-def test_sanitize_returns_none_references_when_all_dropped() -> None:
-    """全 ref が drop されたら references キーごと None で消える。"""
-    payload = {
-        "title": "テスト",
-        "bullets": ["事実"],
-        "language": "ja",
-        "references": [
-            {"id": 1, "url": "dev.to", "domain": "dev.to", "article_id": "dev.to"},
-        ],
-    }
-    sanitized = _sanitize_via_usecase(payload)
-    assert "references" not in sanitized, "all-dropped → references key absent"
-
-
-@pytest.mark.asyncio
 async def test_thin_evidence_allows_single_bullet() -> None:
     """With thin evidence (<= 3 sentences), a single bullet should be accepted."""
     config = _create_mock_config()
@@ -3902,10 +3671,11 @@ def test_sanitized_payload_drops_dangerous_links_from_title_and_bullets() -> Non
             "language": "ja",
         },
         max_bullets=5,
+        sources=_SourceList([]),
     )
 
     assert sanitized["title"] == "買収の詳細"
-    assert sanitized["bullets"] == ["発表された "]
+    assert sanitized["bullets"] == ["発表された"]
 
 
 def test_degraded_response_bullets_are_guarded() -> None:
@@ -3935,8 +3705,8 @@ def test_degraded_response_bullets_are_guarded() -> None:
     assert response.summary.bullets == ["買収を発表した 詳細"]
 
 
-def test_sanitize_summary_payload_strips_javascript_and_data_source_urls() -> None:
-    """Verify javascript: and data: URLs in references and source_url are stripped."""
+def test_sanitize_summary_payload_strips_unsafe_source_url() -> None:
+    """Verify javascript: and data: URLs never pass as a source link."""
     assert _is_safe_url_scheme("https://example.com/news") is True
     assert _is_safe_url_scheme("http://example.com/news") is True
     assert _is_safe_url_scheme("javascript:alert(1)") is False
@@ -3945,43 +3715,17 @@ def test_sanitize_summary_payload_strips_javascript_and_data_source_urls() -> No
     usecase = RecapSummaryUsecase(
         config=_create_mock_config(), llm_provider=AsyncMock()
     )
-    valid_ref_id = 3
     sanitized = usecase._sanitize_summary_payload(
         {
             "title": "セキュリティ更新",
             "bullets": ["脆弱性が修正された。"],
             "language": "ja",
             "source_url": "javascript:alert(1)",
-            "references": [
-                {
-                    "id": 1,
-                    "url": "javascript:alert(1)",
-                    "domain": "evil.example",
-                    "source_url": "javascript:alert(1)",
-                },
-                {
-                    "id": 2,
-                    "url": "data:text/html,<script>alert(1)</script>",
-                    "domain": "evil.example",
-                    "source_url": "data:text/html,<script>alert(1)</script>",
-                },
-                {
-                    "id": valid_ref_id,
-                    "url": "https://example.com/valid",
-                    "domain": "example.com",
-                    "source_url": "javascript:alert(1)",
-                },
-            ],
         },
         max_bullets=5,
+        sources=_SourceList([]),
     )
     assert "source_url" not in sanitized
-    refs = sanitized.get("references")
-    assert refs is not None
-    assert len(refs) == 1
-    assert refs[0]["id"] == valid_ref_id
-    assert refs[0]["url"] == "https://example.com/valid"
-    assert "source_url" not in refs[0]
 
 
 def test_parse_summary_json_strips_unterminated_thinking_block() -> None:
@@ -3996,14 +3740,14 @@ def test_parse_summary_json_strips_unterminated_thinking_block() -> None:
         'Drafting candidate: {"title": "思考中", "bullets": ["推論テキスト"], "language": "ja"}'
     )
     with pytest.raises(RuntimeError):
-        usecase._parse_summary_json(thinking_only, max_bullets=5)
+        usecase._parse_summary_json(thinking_only, 5, _SourceList([]))
 
     json_then_unterminated = (
         '{"title": "確定タイトル", "bullets": ["確定した要点"], "language": "ja"}'
         '<|channel>thought\nUnfinished trailing thought {"title": "漏洩"}'
     )
     parsed, parse_errors = usecase._parse_summary_json(
-        json_then_unterminated, max_bullets=5
+        json_then_unterminated, 5, _SourceList([])
     )
     assert parse_errors == 0
     assert parsed["title"] == "確定タイトル"

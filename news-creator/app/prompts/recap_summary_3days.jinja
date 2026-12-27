@@ -7,7 +7,8 @@
 - 出力は JSON オブジェクト 1 つのみ。
 - Markdown、コードブロック、説明文、前置きは禁止。
 - 入力にない事実・数値・因果関係は書かない。
-- bullet 内で使った **すべての [n]** は `references.id` に存在しなければならない。
+- 入力の各文には出典番号 `[n]` が付いている。各 bullet の最後に、根拠にした文の番号を `[1]` や `[2][5]` の形で必ず付ける。
+- 入力に無い番号は使わない。出典は番号だけで示し、URL や ID は書かない。
 - `language` は必ず `"ja"`。
 - `title` と `bullets` 本文は日本語で書く。英語だけの title / bullet は禁止。
 - 根拠が薄い場合でも `"..."` や placeholder を出さず、関連する変化を統合して密度を上げる。
@@ -17,8 +18,8 @@
 - 形式（中間要約）:
 {
   "bullets": [
-    "日本語の要点1",
-    "日本語の要点2"
+    "日本語の要点1 [1]",
+    "日本語の要点2 [2]"
   ],
   "language": "ja"
 }
@@ -30,20 +31,10 @@
   "bullets": [
     "... [1]"
   ],
-  "language": "ja",
-  "references": [
-    {"id": 1, "url": "https://...", "domain": "example.com", "article_id": "..."}
-  ]
+  "language": "ja"
 }
-- 必須フィールドは `title` / `bullets` / `language` / `references`。
+- 必須フィールドは `title` / `bullets` / `language`。
 - `bullets` は **2〜4 個**。空配列や `"..."` のようなダミーは禁止。
-- 各 bullet の末尾に **出典リンク [n] を必須で付ける**。
-- `references` は bullets 内で参照された出典のリスト（最大50件）。
-- 入力に含まれる `source_url` / `article_id` のみを使い、入力にない URL や article_id を参照に入れない。
-- `references[].url` は必ず `http://` または `https://` で始まる **完全 URL** を入力からそのままコピーする（ドメインだけにしない）。
-- `references[].article_id` は入力の `(article_id: …)` に書かれた **UUID 文字列** をそのままコピーする。
-  - 入力に article_id が無い場合は `null` を入れる。
-  - **絶対にドメイン名 (`"dev.to"` など) や短い置き換え文字列 (`"art1"`) を article_id に入れない**。
 
 ### 良い例（この長さを目標にする）
 {
@@ -52,11 +43,7 @@
     "Microsoftは2026年4月5日にAzure AIプラットフォームの大規模アップデートを発表し、GPT-4oベースの推論最適化エンジン「Azure AI Turbo」を正式リリースした。同エンジンにより企業向けAPIの応答速度が従来比30%向上し、1リクエストあたりの推論コストも約15%削減される見込みである。これにより、AWSのBedrockやGoogle CloudのVertex AIとの価格競争が一段と激化する構図となった。Microsoftはさらに、日本・東南アジア地域での新データセンター開設を年内に計画しており、アジア太平洋市場でのシェア拡大を狙う方針を示している [1]",
     "日本政府の内閣府AI戦略会議は2026年4月4日、生成AIの出力に対する開発者・運用者の責任範囲を法的根拠に基づき初めて明文化した包括的な「AI安全性ガイドライン」を公開した。ガイドラインは全8章・42条で構成され、特にハルシネーション（事実と異なる出力）や著作権侵害リスクへの対応義務が詳細に規定されている。施行は2026年6月1日を予定しており、違反企業には段階的な是正勧告および最大500万円の制裁金が科される可能性がある。欧州AI規制法（EU AI Act）との整合性も意識した設計で、国際的な相互認証の基盤となることが期待されている [2]"
   ],
-  "language": "ja",
-  "references": [
-    {"id": 1, "url": "https://azure.microsoft.com/blog/ai-update", "domain": "azure.microsoft.com", "article_id": "1dce453b-e23d-4a32-9030-7e4529fad645"},
-    {"id": 2, "url": "https://cas.go.jp/ai-safety", "domain": "cas.go.jp", "article_id": "5ab015b7-1060-4e79-910d-c3e19acbb5cc"}
-  ]
+  "language": "ja"
 }
 
 ### 不正な例
@@ -65,10 +52,7 @@
   "bullets": [
     "Microsoftが新機能を発表した [1]"
   ],
-  "language": "en",
-  "references": [
-    {"id": 1, "url": "https://example.com/x", "domain": "example.com"}
-  ]
+  "language": "en"
 }
 - 不正理由:
   - `language` が `"ja"` ではない
