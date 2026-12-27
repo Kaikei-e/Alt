@@ -278,8 +278,7 @@ func WithNeighborLimit(limit int) AnswerUsecaseOption {
 	}
 }
 
-// WithRelatedPublicationDates sets the source of the dates the related
-// citations carry.
+// WithRelatedPublicationDates sets the source of the dates the related citations carry.
 func WithRelatedPublicationDates(d domain.PublicationDates) AnswerUsecaseOption {
 	return func(cfg *answerUsecaseConfig) {
 		cfg.dates = d

@@ -18,23 +18,18 @@ const (
 	publicationDatesTimeout     = 3 * time.Second
 )
 
-// DataHubPublicationDatesClient implements domain.PublicationDates on top of
-// services.datahub.v1.DataHubService/GetArticleByID, the RPC whose published_at
-// is the source publication date. BatchGetArticlesByIDs and ListRecentArticles
-// put the save time in the same field.
+// DataHubPublicationDatesClient asks GetArticleByID, the one RPC whose published_at is the source date; the batch and recent ones put the save time there.
 type DataHubPublicationDatesClient struct {
 	client datahubv1connect.DataHubServiceClient
 	logger *slog.Logger
 }
 
-// NewDataHubPublicationDatesClient creates a publication date lookup over
-// DataHubService.
+// NewDataHubPublicationDatesClient creates a publication date lookup over DataHubService.
 func NewDataHubPublicationDatesClient(client datahubv1connect.DataHubServiceClient, logger *slog.Logger) *DataHubPublicationDatesClient {
 	return &DataHubPublicationDatesClient{client: client, logger: logger}
 }
 
-// PublicationDates returns the known publication dates, keyed by article ID.
-// A failed lookup is logged and leaves its article undated.
+// PublicationDates returns the known publication dates by article ID. A failed lookup is logged and leaves its article undated.
 func (c *DataHubPublicationDatesClient) PublicationDates(ctx context.Context, articleIDs []string) map[string]time.Time {
 	ctx, cancel := context.WithTimeout(ctx, publicationDatesTimeout)
 	defer cancel()

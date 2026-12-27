@@ -18,8 +18,7 @@
 // What this pins:
 //
 //   - POST /services.datahub.v1.DataHubService/{ListRecentArticles,
-//     FetchTagCloud,FetchArticlesByTag,GetArticleByID} — the Connect-RPC
-//     unary path shape,
+//     FetchTagCloud,FetchArticlesByTag,GetArticleByID} — the Connect-RPC unary path shape,
 //     i.e. the package name ADR-000955 settled on is the one on the wire, and
 //     not the legacy services.backend.v1 one. The paths are written out as
 //     literals rather than taken from datahubv1connect's generated constants
@@ -253,10 +252,7 @@ func TestDataHubFetchArticlesByTagContract(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// TestDataHubPublicationDatesContract pins where Augur's citation dates come
-// from. GetArticleByID is the RPC whose publishedAt is the source publication
-// date (ADR-001137); the batch and recent-article RPCs put the save time in the
-// same field.
+// TestDataHubPublicationDatesContract pins Augur's citation dates to GetArticleByID, whose publishedAt is the source publication date (ADR-001137).
 func TestDataHubPublicationDatesContract(t *testing.T) {
 	mockProvider := newDataHubPact(t)
 

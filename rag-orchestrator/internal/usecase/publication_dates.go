@@ -31,9 +31,7 @@ func datelineOf(dates map[string]time.Time, articleID string) string {
 	return at.UTC().Format(time.RFC3339)
 }
 
-// withoutKnownOutsiders drops the contexts whose article is known to have been
-// published outside the period. The search index can still hold an older date
-// for an article, and does not filter at all when it is down.
+// withoutKnownOutsiders drops contexts known to be from outside the period: the index can hold an older date, and filters nothing when it is down.
 func withoutKnownOutsiders(contexts []ContextItem, dates map[string]time.Time, period domain.Period, logger *slog.Logger) []ContextItem {
 	kept := make([]ContextItem, 0, len(contexts))
 	for _, c := range contexts {

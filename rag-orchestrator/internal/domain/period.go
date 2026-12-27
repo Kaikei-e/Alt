@@ -16,8 +16,7 @@ func (p Period) Contains(at time.Time) bool {
 	return !at.Before(p.From) && at.Before(p.To)
 }
 
-// PeriodSearcher runs the lexical search over the articles published within a
-// period only.
+// PeriodSearcher runs the lexical search over the articles published within a period only.
 type PeriodSearcher interface {
 	SearchPeriod(ctx context.Context, query string, period Period, limit int, userID string) ([]BM25SearchResult, error)
 }

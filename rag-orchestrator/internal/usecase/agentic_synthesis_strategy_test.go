@@ -117,8 +117,7 @@ func TestAgenticSynthesisStrategy_DeduplicatesRepeatedToolCalls(t *testing.T) {
 	assert.Len(t, output.SupplementaryInfo, 1)
 }
 
-// agentTurns answers each tool-calling turn from a script and keeps the
-// messages it was sent.
+// agentTurns answers each tool-calling turn from a script and keeps the messages it was sent.
 type agentTurns struct {
 	responses []*domain.LLMResponse
 	took      time.Duration
@@ -142,8 +141,7 @@ func callTool(name, query string) domain.ToolCall {
 	return domain.ToolCall{Function: domain.ToolCallFunction{Name: name, Arguments: map[string]any{"query": query}}}
 }
 
-// synthesizeWithAgent runs the strategy with a planner that plans no tools, so
-// every supplementary item comes from the agent loop.
+// synthesizeWithAgent runs the strategy with a planner that plans no tools, so every supplementary item comes from the agent loop.
 func synthesizeWithAgent(t *testing.T, agent *agentTurns, tools ...*mockTool) *RetrieveContextOutput {
 	t.Helper()
 	toolMap := make(map[string]domain.Tool, len(tools))

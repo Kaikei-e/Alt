@@ -46,13 +46,10 @@ func Allocate(
 	return contexts
 }
 
-// chunksPerArticleFirst is how many chunks of one article take a slot before
-// the chunks of other articles have had their turn.
+// chunksPerArticleFirst is how many chunks of one article take a slot before the chunks of other articles have had their turn.
 const chunksPerArticleFirst = 2
 
-// takeAcrossArticles cuts a ranked list to limit. From the third chunk of an
-// article on, a chunk only fills the slots the other articles leave free, so
-// a list from a single article is cut exactly as if this rule did not exist.
+// takeAcrossArticles cuts a ranked list to limit; an article's third chunk and later ones only fill the slots the other articles leave free.
 func takeAcrossArticles[T any](ranked []T, limit int, articleID func(T) string) []T {
 	taken := make([]T, 0, min(limit, len(ranked)))
 	var deferred []T

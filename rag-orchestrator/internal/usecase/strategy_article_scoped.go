@@ -29,8 +29,7 @@ type articleScopedStrategy struct {
 // ArticleScopedOption configures the article-scoped strategy.
 type ArticleScopedOption func(*articleScopedStrategy)
 
-// WithArticlePublicationDates sets the source of the date the article's
-// contexts carry.
+// WithArticlePublicationDates sets the source of the date the article's contexts carry.
 func WithArticlePublicationDates(d domain.PublicationDates) ArticleScopedOption {
 	return func(s *articleScopedStrategy) {
 		s.dates = d

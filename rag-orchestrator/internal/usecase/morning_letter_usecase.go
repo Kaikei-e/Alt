@@ -153,8 +153,7 @@ func (u *morningLetterUsecase) Execute(ctx context.Context, input MorningLetterI
 		}, nil
 	}
 
-	// 3. Extract article IDs for context retrieval and index the times
-	// alt-backend reports for them, which the boost and the citations use.
+	// 3. Extract article IDs and index the times alt-backend reports for them, which the boost and the citations use.
 	// A zero value means alt-backend could not report one (see
 	// adapter/altdb/article_client.go) and must stay "unknown".
 	articleIDs := make([]string, len(articles))
@@ -267,9 +266,7 @@ func (u *morningLetterUsecase) Execute(ctx context.Context, input MorningLetterI
 // time and increases the scores of recent ones using the configurable boost
 // factors from TemporalBoostConfig.
 //
-// publishedAt carries alt-backend's article metadata, keyed by article ID. A
-// context whose article has no known publication date keeps its raw score and
-// carries no date at all rather than an invented one.
+// publishedAt is keyed by article ID. A context without a known date keeps its raw score and carries no date rather than an invented one.
 func (u *morningLetterUsecase) applyTemporalBoost(contexts []ContextItem, publishedAt map[string]time.Time, now time.Time) []ContextItem {
 	unresolved := 0
 	for i := range contexts {

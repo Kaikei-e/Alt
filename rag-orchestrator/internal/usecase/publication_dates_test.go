@@ -15,8 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// fakePublicationDates answers from a fixed table; an article outside it has
-// no known date.
+// fakePublicationDates answers from a fixed table; an article outside it has no known date.
 type fakePublicationDates map[string]time.Time
 
 func (f fakePublicationDates) PublicationDates(_ context.Context, ids []string) map[string]time.Time {

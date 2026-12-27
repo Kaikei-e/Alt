@@ -220,8 +220,7 @@ func hasTopicIncoherence(contexts []ContextItem) bool {
 	return totalPairs > 0 && sharedPairs == 0
 }
 
-// titlesShareWord checks if two titles share a significant word. A Japanese
-// one also counts inside a longer compound (半導体, 半導体株).
+// titlesShareWord checks if two titles share a significant word; a Japanese one also counts inside a longer compound (半導体, 半導体株).
 func titlesShareWord(a, b string) bool {
 	wordsB := extractQueryKeywords(b)
 	return slices.ContainsFunc(extractQueryKeywords(a), func(x string) bool {
@@ -236,8 +235,7 @@ func containsAnyKeyword(text string, keywords []string) bool {
 	return slices.ContainsFunc(keywords, func(kw string) bool { return containsKeyword(lower, kw) })
 }
 
-// containsKeyword looks for a keyword from extractQueryKeywords in a lowercase
-// text. A short Latin one has to be a word of its own, or "ai" is in "said".
+// containsKeyword looks for a keyword in a lowercase text. A short Latin one has to be a word of its own, or "ai" is in "said".
 func containsKeyword(lowerText, keyword string) bool {
 	if utf8.RuneCountInString(keyword) > maxWholeWordLen || containsCJK(keyword) {
 		return strings.Contains(lowerText, keyword)

@@ -435,8 +435,7 @@ func TestSelectContexts_DynamicAllocation(t *testing.T) {
 	}
 }
 
-// articleHits returns count chunks per article, all of the first article's
-// chunks ranked above the second's, and so on.
+// articleHits returns count chunks per article, all of the first article's ranked above the second's, and so on.
 func articleHits(count int, articles ...string) []domain.SearchResult {
 	var hits []domain.SearchResult
 	for _, article := range articles {

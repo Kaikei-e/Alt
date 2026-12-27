@@ -13,9 +13,7 @@ import (
 // questionTimeZone is where the reader's "today" begins and ends.
 var questionTimeZone = time.FixedZone("JST", 9*60*60)
 
-// questionPeriodPattern matches one period expression with the words around it
-// that change its meaning. "Today" is only a date when it is not part of a
-// name ("USA Today"), hence the case-sensitive alternatives.
+// questionPeriodPattern also matches the words around a period that change its meaning. "Today" may be part of a name ("USA Today"), hence the case.
 var questionPeriodPattern = regexp.MustCompile(
 	`(一昨日|おととい|昨日|今日|本日|今週|先週|今月|先月)(から|以降|以来|まで|以前|より|に比べ|と比べ)?` +
 		`|(?:過去|直近|ここ)\s*([0-9０-９]{1,3})\s*(日|週|[かヶカヵケ箇]月)` +
@@ -27,8 +25,7 @@ var unlimitedIntents = []IntentType{
 	IntentCausalExplanation, IntentComparison, IntentFactCheck, IntentArticleScoped,
 }
 
-// questionPeriod returns the span of publication time a question asks about,
-// or nil when it names none, or more than one.
+// questionPeriod returns the span of publication time a question asks about, or nil when it names none, or more than one.
 func questionPeriod(question string, intent IntentType, now time.Time) *domain.Period {
 	if slices.Contains(unlimitedIntents, intent) {
 		return nil

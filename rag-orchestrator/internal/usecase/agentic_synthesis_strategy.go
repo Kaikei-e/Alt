@@ -12,12 +12,10 @@ import (
 )
 
 const (
-	// agentLoopTimeout covers all turns together; the model client alone would
-	// allow its own limit for each of them before the answer starts.
+	// agentLoopTimeout covers all turns together; the model client alone would allow its own limit for each.
 	agentLoopTimeout = 60 * time.Second
 
-	// maxSupplementaryResults keeps room for the articles: supplementary text is
-	// charged to the prompt budget first, and six results leave one chunk of ten.
+	// maxSupplementaryResults keeps room for the articles: supplementary text is charged first, and six results leave one chunk of ten.
 	maxSupplementaryResults = 3
 )
 

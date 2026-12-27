@@ -154,8 +154,7 @@ func TestSearchIndexerSearchBM25Contract(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// TestSearchIndexerSearchPeriodContract pins the publication window a question
-// about a period sends. search-indexer reads both ends as inclusive.
+// TestSearchIndexerSearchPeriodContract pins the publication window of a question about a period; search-indexer reads both ends as inclusive.
 func TestSearchIndexerSearchPeriodContract(t *testing.T) {
 	mockProvider := newSearchIndexerPact(t)
 

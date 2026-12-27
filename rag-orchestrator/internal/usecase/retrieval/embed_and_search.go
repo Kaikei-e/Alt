@@ -137,10 +137,7 @@ func EmbedAndSearch(
 	return g.Wait()
 }
 
-// scopeToPeriod limits the retrieval to the articles published within a period
-// (ADR-001212). rag-db holds no publication date, so the lexical search, which
-// can filter on it, names the articles and the vector search stays within them.
-// It reports whether the period holds no matching article at all.
+// scopeToPeriod keeps the vector search within the articles the lexical one, which can filter by date, names. It reports whether there are none.
 func scopeToPeriod(
 	ctx context.Context,
 	sc *StageContext,
@@ -176,14 +173,7 @@ func scopeToPeriod(
 	return len(results) == 0
 }
 
-// searchLexical runs one lexical search per query and merges the results in
-// query order, keeping an article's first occurrence. A failed query is logged
-// and counted, never fatal.
-//
-// One HTTP round-trip per query, run together rather than in sequence: a
-// nine-query expansion used to serialise nine search-indexer calls into the
-// critical path. The results are fused into HitsOriginal, so tag queries must
-// stay out to avoid polluting the original-query ranking.
+// searchLexical runs one search per query side by side and merges them in query order. A failed query is logged and counted, never fatal.
 func searchLexical(
 	ctx context.Context,
 	sc *StageContext,

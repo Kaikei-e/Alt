@@ -10,8 +10,7 @@ type temporalStrategy struct {
 	logger   *slog.Logger
 }
 
-// NewTemporalStrategy creates the strategy for temporal queries. It is the
-// general retrieval; a period named in the question arrives as input.Period.
+// NewTemporalStrategy is the general retrieval for temporal queries; a period named in the question arrives as input.Period.
 func NewTemporalStrategy(retrieve RetrieveContextUsecase, logger *slog.Logger) RetrievalStrategy {
 	return &temporalStrategy{retrieve: retrieve, logger: logger}
 }

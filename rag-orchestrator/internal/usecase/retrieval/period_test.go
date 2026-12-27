@@ -39,8 +39,7 @@ var testPeriod = domain.Period{
 	To:   time.Date(2026, 12, 14, 0, 0, 0, 0, time.UTC),
 }
 
-// periodGraph answers an unscoped vector search with an article from outside
-// the period, and a scoped one with a chunk of the article it was given.
+// periodGraph answers an unscoped vector search with an article from outside the period, and a scoped one with a chunk of its article.
 func periodGraph(searcher *fakePeriodSearcher) (*retrieval.RetrievalGraph, *mockChunkRepo) {
 	encoder := new(mockVectorEncoder)
 	encoder.On("Encode", mock.Anything, mock.Anything).Return([][]float32{{0.1}}, nil)

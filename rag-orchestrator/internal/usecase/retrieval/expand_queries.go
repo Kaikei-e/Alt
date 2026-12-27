@@ -173,8 +173,7 @@ func expandQuery(ctx context.Context, query string, history []domain.Message, qu
 // maxExpandedQueries caps the number of expanded queries to limit embedding + vector search cost.
 const maxExpandedQueries = 8
 
-// minQueryRuneLen is the rune length from which a search query is useful
-// whatever it says. isShortWord decides on the two-character ones.
+// minQueryRuneLen is the length from which a search query is useful whatever it says; isShortWord decides on two characters.
 const minQueryRuneLen = 3
 
 // maxQueryRuneLen is the maximum rune length before a query is considered prompt leakage.
@@ -231,9 +230,7 @@ func filterTagQueries(tags []string, originalQuery string) []string {
 
 var latinWordPattern = regexp.MustCompile(`[\p{Latin}0-9][\p{Latin}0-9+#]*(?:[.'’\-][\p{Latin}0-9+#]+)*`)
 
-// LatinWords returns the Latin words and product names in a text, as written.
-// Japanese puts no space around them ("Dockerの構築"), so they end where the
-// script changes. A bare number is not a word.
+// LatinWords returns the Latin words and product names in a text. Japanese puts no space around them ("Dockerの構築"), so they end where the script does.
 func LatinWords(s string) []string {
 	return slices.DeleteFunc(latinWordPattern.FindAllString(s, -1), isPureDigits)
 }
@@ -242,9 +239,7 @@ func containsLatinWord(text, word string) bool {
 	return slices.ContainsFunc(LatinWords(text), func(w string) bool { return strings.EqualFold(w, word) })
 }
 
-// isShortWord reports whether a two-character query is a word: two kanji or
-// katakana (円安), or a Latin one the question itself uses (AI, Go, 5G) as
-// opposed to a stray "OK" from the model.
+// isShortWord reports whether two characters are a word: two kanji or katakana (円安), or Latin the question itself uses (AI, Go), not a stray "OK".
 func isShortWord(q, question string) bool {
 	if utf8.RuneCountInString(q) != 2 {
 		return false
@@ -513,8 +508,7 @@ var romajiPattern = regexp.MustCompile(`^(?:(?:k?ky?|s?sh?|t?t|tsu?|t?ch|ny?|hy?
 
 // isRomanizedJapanese detects romanized Japanese strings like "Sei-sai naiyō Rosia Amerika".
 // Uses two signals: (1) macron diacritics (ō, ū, ā) typical of romaji long vowels,
-// (2) multiple hyphenated words, all of them made of Japanese syllables: English
-// technical queries hyphenate too ("real-time cross-origin").
+// (2) multiple hyphenated words made of Japanese syllables only, because English queries hyphenate too ("real-time cross-origin").
 func isRomanizedJapanese(q string) bool {
 	if q == "" {
 		return false

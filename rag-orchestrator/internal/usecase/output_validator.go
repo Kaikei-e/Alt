@@ -309,8 +309,7 @@ func checkKeywordCoverage(answer, query string) bool {
 	// The full query format is: "Regarding the article: TITLE [articleId: UUID]\n\nQuestion:\nUSER_QUESTION"
 	effectiveQuery := extractUserQuestion(query)
 
-	// The keywords of a Japanese sentence are long compounds an answer rightly
-	// rephrases, so their coverage says little. Skip for CJK-dominant queries.
+	// The keywords of a Japanese sentence are long compounds an answer rightly rephrases, so their coverage says little.
 	if isCJKDominant(effectiveQuery) {
 		return true
 	}

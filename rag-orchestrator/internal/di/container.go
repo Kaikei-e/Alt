@@ -222,16 +222,7 @@ func NewApplicationComponents(cfg *config.Config, pool *pgxpool.Pool, log *slog.
 		}
 	}
 
-	// Connect-RPC client for alt-data-hub — the single owner of alt_db
-	// (ADR-000954 D3) and the only route this service has to it. Every
-	// alt_db-backed adapter below shares this one client: they all speak
-	// services.datahub.v1.DataHubService to the same mTLS listener.
-	//
-	// Failing to build the transport is fatal by design. The predecessor of
-	// this call dialled http://alt-backend:9102 in plaintext, and that
-	// surface no longer exists — carrying on without a client would mean
-	// every tag-cloud and morning-letter request erroring at request time
-	// instead of the container refusing to start (CLAUDE.md rules 8/9).
+	// The one client for alt-data-hub, the only route to alt_db. Failing to build it is fatal, or every request would fail instead of the start.
 	dataHubHTTP, err := httpclient.NewPeerMTLSClient(httpclient.PeerMTLSConfig{
 		CertFile:   cfg.DataHub.CertFile,
 		KeyFile:    cfg.DataHub.KeyFile,

@@ -18,9 +18,7 @@ type DateRangeSearcher interface {
 // dateRangeLimit is how many articles the tool lists.
 const dateRangeLimit = 5
 
-// DateRangeFilterTool lists articles for a temporal question. The dispatcher
-// passes the question's period, when it names one, as published_from (inside
-// the period) and published_to (outside it), both RFC3339.
+// DateRangeFilterTool lists articles for a temporal question. A period it names arrives as published_from (inclusive) and published_to (exclusive).
 type DateRangeFilterTool struct {
 	client DateRangeSearcher
 }
