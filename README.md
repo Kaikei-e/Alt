@@ -100,7 +100,7 @@ The script is idempotent and safe to re-run after any failure. It:
 - Seeds the local LLM, embedding and reranker models into their Docker volumes.
 - Starts the `core`, `workers`, `bff` and `ai` stacks.
 
-Open <http://localhost/> and create an account, then add your first feed under Settings → Feeds. This setup only works at `http://localhost` on the same machine: from another device, sign-in needs HTTPS and matching `KRATOS_*` URLs in `.env`.
+Open <http://localhost/> and create an account, then add your first feed at <http://localhost/settings/feeds>. This setup only works at `http://localhost` on the same machine: from another device, sign-in needs HTTPS and matching `KRATOS_*` URLs in `.env`.
 
 To check the stack from a terminal:
 
@@ -114,7 +114,7 @@ curl -fsS http://localhost:7700/health                               # Meilisear
 
 If port 8080 is already in use, `altctl init` selects another free port for `PLECTO_ADMIN_HOST_PORT` and writes it to `.env`.
 
-The quick start already runs `ai`. Add more capabilities one stack at a time with `./bin/altctl up <stack>`. The menu lists Ask Augur, Recap, Themes and Acolyte only after you add their stack:
+The quick start already runs `ai`. Add more capabilities one stack at a time with `./bin/altctl up <stack>`. The menu leaves out Ask Augur, Acolyte and the recap pages until you add their stack:
 
 | Stack | Adds | GPU |
 | :--- | :--- | :--- |
