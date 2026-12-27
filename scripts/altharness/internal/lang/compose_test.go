@@ -25,6 +25,8 @@ func TestComposeStepsIncludesQuickstartAndClickHouseTests(t *testing.T) {
 		{"test-seed-reranker-model", "scripts/tests/test-seed-reranker-model.py"},
 		{"test-seed-llamacpp-models", "scripts/tests/test-seed-llamacpp-models.py"},
 		{"test-clickhouse-entrypoint-wrapper", "scripts/tests/test-clickhouse-entrypoint-wrapper.py"},
+		{"test-compose-env-file-audit", "scripts/tests/test-compose-env-file-audit.py"},
+		{"compose-env-file-audit", "scripts/compose-env-file-audit.py"},
 	}
 	for _, tc := range want {
 		step, ok := byName[tc.name]
@@ -58,6 +60,8 @@ func TestComposeStepsIncludesQuickstartAndClickHouseTests(t *testing.T) {
 		"scripts/tests/test-seed-reranker-model.py",
 		"scripts/tests/test-seed-llamacpp-models.py",
 		"scripts/tests/test-clickhouse-entrypoint-wrapper.py",
+		"scripts/tests/test-compose-env-file-audit.py",
+		"scripts/compose-env-file-audit.py",
 	}
 	for _, p := range wantPaths {
 		needle := "      - '" + p + "'"
