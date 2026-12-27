@@ -14,6 +14,7 @@ from news_creator.config.config import NewsCreatorConfig
 from news_creator.domain.models import (
     ALLOWED_TARGET_LANGUAGES,
     LLMGenerateResponse,
+    StreamSignal,
     TranslationMetadata,
 )
 from news_creator.domain.output_guard import (
@@ -141,7 +142,7 @@ def _build_cache_key(
 
 def _validate_and_prepare(
     article_id: str, content: str, target_language: str
-) -> tuple[str, str]:
+) -> tuple[str, str, bool]:
     if not article_id or not article_id.strip():
         msg = "article_id cannot be empty"
         raise ValueError(msg)
@@ -161,8 +162,21 @@ def _validate_and_prepare(
         )
         raise ValueError(msg)
 
-    truncated = cleaned_content[:_MAX_TRANSLATE_CONTENT_LENGTH]
-    return truncated, _LANGUAGE_LABELS[target_language]
+    is_truncated = len(cleaned_content) > _MAX_TRANSLATE_CONTENT_LENGTH
+    if is_truncated:
+        logger.warning(
+            "Article is too long, translating only its first part",
+            extra={
+                "article_id": article_id,
+                "content_length": len(cleaned_content),
+                "max_length": _MAX_TRANSLATE_CONTENT_LENGTH,
+            },
+        )
+    return (
+        cleaned_content[:_MAX_TRANSLATE_CONTENT_LENGTH],
+        _LANGUAGE_LABELS[target_language],
+        is_truncated,
+    )
 
 
 def _ensure_stream_iterator(
@@ -207,7 +221,7 @@ class TranslateUsecase:
         force_refresh: bool = False,
     ) -> tuple[str, TranslationMetadata]:
         """Translate article content synchronously (used for non-streaming / contract calls)."""
-        prepared, language_label = _validate_and_prepare(
+        prepared, language_label, _ = _validate_and_prepare(
             article_id, content, target_language
         )
         cache_key = _build_cache_key(article_id, target_language, prepared)
@@ -292,8 +306,12 @@ class TranslateUsecase:
         priority: str = "high",
         force_refresh: bool = False,
     ) -> AsyncGenerator[str]:
-        """Translate article content with real-time token streaming and Redis caching."""
-        prepared, language_label = _validate_and_prepare(
+        """Translate article content with real-time token streaming and Redis caching.
+
+        The last item is ``StreamSignal.TRUNCATED`` when only the first part of the
+        article was translated.
+        """
+        prepared, language_label, is_truncated = _validate_and_prepare(
             article_id, content, target_language
         )
         cache_key = _build_cache_key(article_id, target_language, prepared)
@@ -310,6 +328,8 @@ class TranslateUsecase:
                     },
                 )
                 yield cached
+                if is_truncated:
+                    yield StreamSignal.TRUNCATED
                 return
 
         chunks = split_content_for_translation(
@@ -348,6 +368,8 @@ class TranslateUsecase:
             raise RuntimeError(msg)
 
         await self.cache.set(cache_key, full_translation)
+        if is_truncated:
+            yield StreamSignal.TRUNCATED
 
     async def _stream_single_chunk(
         self,

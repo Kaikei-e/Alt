@@ -161,7 +161,7 @@ waitLoop:
 		}
 	}()
 
-	fullTranslation, err := h.streamTranslateAndCaptureWithHeartbeat(ctx, stream, preProcessorStream, resolvedArticleID, targetLang)
+	fullTranslation, truncated, err := h.streamTranslateAndCaptureWithHeartbeat(ctx, stream, preProcessorStream, resolvedArticleID, targetLang)
 	if err != nil {
 		return errorhandler.HandleUpstreamError(ctx, h.logger, err, "StreamTranslate.Streaming")
 	}
@@ -173,6 +173,7 @@ waitLoop:
 		IsCached:        false,
 		FullTranslation: &fullTranslation,
 		TargetLanguage:  targetLang,
+		IsTruncated:     truncated,
 	})
 }
 
@@ -212,7 +213,7 @@ func (h *Handler) streamTranslateAndCapture(
 	preProcessorStream io.Reader,
 	articleID string,
 	targetLang string,
-) (string, error) {
+) (translation string, truncated bool, err error) {
 	var translationBuf strings.Builder
 	var sseBuf strings.Builder
 	responseBuf := make([]byte, 512)
@@ -220,7 +221,7 @@ func (h *Handler) streamTranslateAndCapture(
 	for {
 		select {
 		case <-ctx.Done():
-			return translationBuf.String(), ctx.Err()
+			return translationBuf.String(), truncated, ctx.Err()
 		default:
 		}
 
@@ -242,8 +243,9 @@ func (h *Handler) streamTranslateAndCapture(
 				dataContent, sseErr := extractSSEEvent(eventStr)
 				if sseErr != nil {
 					h.logger.ErrorContext(ctx, "upstream translate SSE error event received", "error", sseErr, "article_id", articleID)
-					return "", sseErr
+					return "", false, sseErr
 				}
+				truncated = truncated || isTruncatedSSEEvent(eventStr)
 				translationBuf.WriteString(dataContent)
 				// An upstream heartbeat has no text. It is still sent, so that proxies see traffic between two chunks.
 				if sendErr := stream.Send(&feedsv2.StreamTranslateResponse{
@@ -253,7 +255,7 @@ func (h *Handler) streamTranslateAndCapture(
 					IsCached:       false,
 					TargetLanguage: targetLang,
 				}); sendErr != nil {
-					return "", sendErr
+					return "", false, sendErr
 				}
 			}
 		}
@@ -263,7 +265,7 @@ func (h *Handler) streamTranslateAndCapture(
 				if sseBuf.Len() > 0 {
 					dataContent, sseErr := extractSSEEvent(sseBuf.String())
 					if sseErr != nil {
-						return "", sseErr
+						return "", false, sseErr
 					}
 					if dataContent != "" {
 						translationBuf.WriteString(dataContent)
@@ -278,11 +280,11 @@ func (h *Handler) streamTranslateAndCapture(
 				}
 				break
 			}
-			return "", err
+			return "", false, err
 		}
 	}
 
-	return translationBuf.String(), nil
+	return translationBuf.String(), truncated, nil
 }
 
 func (h *Handler) streamTranslateAndCaptureWithHeartbeat(
@@ -291,7 +293,7 @@ func (h *Handler) streamTranslateAndCaptureWithHeartbeat(
 	preProcessorStream io.Reader,
 	articleID string,
 	targetLang string,
-) (string, error) {
+) (translation string, truncated bool, err error) {
 	type readResult struct {
 		buf []byte
 		n   int
@@ -320,16 +322,16 @@ func (h *Handler) streamTranslateAndCaptureWithHeartbeat(
 				ArticleId:      articleID,
 				TargetLanguage: targetLang,
 			}); sendErr != nil {
-				return "", sendErr
+				return "", false, sendErr
 			}
 		case <-ctx.Done():
-			return "", ctx.Err()
+			return "", false, ctx.Err()
 		}
 	}
 	heartbeatTicker.Stop()
 
 	if first.err != nil && !errors.Is(first.err, io.EOF) && first.n == 0 {
-		return "", first.err
+		return "", false, first.err
 	}
 
 	var combinedReader io.Reader
