@@ -229,7 +229,8 @@ func (r *Runner) saveCursor(cursor Cursor) {
 	}
 }
 
-func (r *Runner) logCompleted(cursorHeld bool) {
+// complete logs the totals and fails the run if an article is not indexed.
+func (r *Runner) complete(cursorHeld bool) error {
 	r.logger.Info("backfill completed",
 		slog.Int64("total_processed", atomic.LoadInt64(&r.stats.Processed)),
 		slog.Int64("total_dropped", atomic.LoadInt64(&r.stats.Dropped)),
@@ -237,6 +238,10 @@ func (r *Runner) logCompleted(cursorHeld bool) {
 		slog.Int64("total_skipped", atomic.LoadInt64(&r.stats.Skipped)),
 		slog.Bool("cursor_held", cursorHeld),
 	)
+	if failed := atomic.LoadInt64(&r.stats.Failed); failed > 0 {
+		return fmt.Errorf("%d article(s) not indexed; the cursor stays in front of them, so the same command retries them", failed)
+	}
+	return nil
 }
 
 // runByDateRange processes the cursor's date range, day by day.
@@ -301,8 +306,7 @@ func (r *Runner) runByDateRange(ctx context.Context, cursor Cursor) error {
 		r.saveCursor(cursor)
 	}
 
-	r.logCompleted(cursorHeld)
-	return nil
+	return r.complete(cursorHeld)
 }
 
 // processDay processes all articles for a single day.
@@ -359,8 +363,7 @@ func (r *Runner) runAll(ctx context.Context, cursor Cursor) error {
 		return r.skippedRangeError("says that the whole table is done")
 	}
 
-	r.logCompleted(cursorHeld)
-	return nil
+	return r.complete(cursorHeld)
 }
 
 // processBatches processes articles in batches from the given query.
@@ -380,6 +383,7 @@ func (r *Runner) processBatches(ctx context.Context, query string, args []interf
 
 	for {
 		batch := make([]Article, 0, r.cfg.BatchSize)
+		failed := make([]bool, 0, r.cfg.BatchSize)
 
 		// Fetch batch
 		for i := 0; i < r.cfg.BatchSize && rows.Next(); i++ {
@@ -387,12 +391,14 @@ func (r *Runner) processBatches(ctx context.Context, query string, args []interf
 			var rawUserID sql.NullString
 			if err := rows.Scan(&a.ID, &a.Title, &a.Body, &a.URL, &rawUserID, &a.CreatedAt, &a.AsOf); err != nil {
 				r.logger.Warn("failed to scan article", slog.String("error", err.Error()))
+				atomic.AddInt64(&r.stats.Failed, 1)
+				batch, failed = append(batch, a), append(failed, true)
 				continue
 			}
 			if rawUserID.Valid {
 				a.UserID = strings.TrimSpace(rawUserID.String)
 			}
-			batch = append(batch, a)
+			batch, failed = append(batch, a), append(failed, false)
 		}
 
 		if len(batch) == 0 {
@@ -400,17 +406,15 @@ func (r *Runner) processBatches(ctx context.Context, query string, args []interf
 		}
 
 		// Process batch concurrently
-		failed := make([]bool, len(batch))
 		var wg sync.WaitGroup
 		for i, a := range batch {
-			select {
-			case <-ctx.Done():
-				return totalCount, cursorHeld, ctx.Err()
-			default:
+			if failed[i] {
+				continue
 			}
 
 			// Rate limit
 			if err := r.limiter.Wait(ctx); err != nil {
+				wg.Wait()
 				return totalCount, cursorHeld, err
 			}
 

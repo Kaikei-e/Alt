@@ -438,7 +438,7 @@ func TestRunner_AttachesAuthorizationBearerToken(t *testing.T) {
 	// 1. Without APIToken -> 401 failure
 	runnerNoAuth := newTestRunner(t, cursorPath, srv.URL, rows)
 	err := runnerNoAuth.Run(context.Background())
-	require.NoError(t, err) // Run handles per-article errors by recording failure
+	require.ErrorContains(t, err, "1 article")
 	assert.Equal(t, int64(1), atomic.LoadInt64(&runnerNoAuth.stats.Failed))
 
 	// 2. With APIToken -> 200 OK
