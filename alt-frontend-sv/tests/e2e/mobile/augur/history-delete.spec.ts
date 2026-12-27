@@ -1,5 +1,6 @@
 import { setTimeout } from "node:timers/promises";
-import { expect, type Locator, test } from "../../fixtures/pomFixtures";
+import type { Locator } from "@playwright/test";
+import { expect, test } from "../../fixtures/pomFixtures";
 import { fulfillJson } from "../../utils/mockHelpers";
 
 const AUGUR_RPC = "**/api/v2/alt.augur.v2.AugurService";

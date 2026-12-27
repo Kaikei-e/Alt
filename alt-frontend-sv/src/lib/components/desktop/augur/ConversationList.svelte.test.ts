@@ -2,6 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import type { AugurConversationSummary } from "#lib/connect/index.js";
+
+vi.mock("$app/navigation", () => ({ goto: vi.fn() }));
+vi.mock("$app/state", () => ({ page: { data: {}, state: {} } }));
+
 import ConversationList from "./ConversationList.svelte";
 
 const sampleConversations: AugurConversationSummary[] = [

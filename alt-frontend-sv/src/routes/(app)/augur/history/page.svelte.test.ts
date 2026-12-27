@@ -8,6 +8,7 @@ import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 
 vi.mock("$app/navigation", () => ({ goto: vi.fn() }));
+vi.mock("$app/state", () => ({ page: { data: {}, state: {} } }));
 
 const { listAugurConversations, deleteAugurConversation } = vi.hoisted(() => ({
 	listAugurConversations: vi.fn(),
