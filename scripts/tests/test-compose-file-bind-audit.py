@@ -715,6 +715,22 @@ check(
     and any("gone.env" in v for v in found),
 )
 
+for declared, clean in (([{"path": ".env", "provision": "x"}], True), ([], False)):
+    check(
+        f"interpolation needs .env on the host: {'declared' if clean else 'undeclared'}",
+        (
+            audit.env_file_violations(
+                [],
+                {"env_files": declared},
+                is_ignored=ignored_env,
+                repo_root=pathlib.Path("/repo"),
+                interpolates=True,
+            )
+            == []
+        )
+        is clean,
+    )
+
 sys.stdout.write("production\n")
 prod = audit.audit_production()
 check("production compose has 0 unguarded file binds", prod == [])

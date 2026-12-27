@@ -17,10 +17,14 @@ services:
     build:
       context: ../alt-perf
       dockerfile: Dockerfile
-    env_file:
-      - ../.env
     environment:
       - PERF_BASE_URL=http://plecto-proxy
+      # Names without a value: either login pair may be left out of .env.
+      - PERF_TEST_EMAIL
+      - PERF_TEST_PASSWORD
+      - TEST_EMAIL
+      - TEST_USER
+      - TEST_PASSWORD
       # Use Google Chrome Stable (installed via Puppeteer Docker guide)
       - DISPLAY=:99
       - CHROME_BIN=/usr/bin/google-chrome-stable
@@ -59,8 +63,6 @@ services:
   k6:
     image: grafana/k6:0.55.0
     # user: "0:0" removed; k6 runs as non-root
-    env_file:
-      - ../.env
     environment:
       - K6_BASE_URL=http://alt-backend:9000
       - K6_TEST_USER_ID=${K6_TEST_USER_ID:-}

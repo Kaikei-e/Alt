@@ -320,7 +320,7 @@ Configuration is handled via `src/config.rs` (env vars) and dynamic DB overrides
 *   `RECAP_MIN_DOCUMENTS_PER_GENRE`: Minimum articles required to cluster a genre (default: 3). With fewer, or when clustering finds only noise, the worker sends the opening sentences of the articles as one cluster and stores that cluster itself.
 
 #### Database & Connection Pool
-*   `RECAP_DB_DSN`: PostgreSQL connection string (constructed from `RECAP_DB_HOST`, `RECAP_DB_PORT`, `RECAP_DB_USER`, `RECAP_DB_PASSWORD_FILE`, `RECAP_DB_NAME` in Compose).
+*   `RECAP_DB_DSN`: PostgreSQL connection string. Compose passes it by name when `.env` sets it; otherwise it is built from `RECAP_DB_HOST`, `RECAP_DB_PORT`, `RECAP_DB_USER`, `RECAP_DB_PASSWORD_FILE`, `RECAP_DB_NAME`.
 *   `RECAP_DB_MAX_CONNECTIONS`: Max connections in pool (default 50; sized for multi-worker scaling within DB limit).
 *   `RECAP_DB_MIN_CONNECTIONS`: Min idle connections in pool (default 5).
 *   `RECAP_DB_ACQUIRE_TIMEOUT_SECS`: Connection acquire timeout (default 60s).

@@ -6,7 +6,7 @@
 #   - scripts/compose-file-bind-audit.py (compose-audit / file-bind-invariant)
 #     keeps it in lockstep with compose/compose.yaml's include chain: every
 #     host-path bind, socket group, GPU consumer, undefaulted interpolation and
-#     gitignored env_file compose uses must be declared here, and every entry
+#     gitignored env file compose uses must be declared here, and every entry
 #     here must still be used by compose.
 #   - scripts/tests/test-compose-prod-env-wiring.py (compose-audit /
 #     wiring-invariant) runs the env rules at the bottom against the repo env
@@ -346,8 +346,9 @@ required_env:
   - TAG_LABEL_GRAPH_WINDOW
   - TRUSTED_PROXY_CIDRS
 
-# Repo-relative env_files that are gitignored, so a fresh deploy checkout lacks
-# them and the deploy has to stage them next to compose/.
+# Repo-relative env files that are gitignored, so a fresh deploy checkout lacks
+# them and the deploy has to stage them next to compose/. Compose interpolates
+# ${VAR} from .env; no service receives the file itself.
 env_files:
   - path: .env
     provision: |

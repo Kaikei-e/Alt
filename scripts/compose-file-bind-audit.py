@@ -577,9 +577,15 @@ def env_file_violations(
     manifest: dict,
     is_ignored: Callable[[Path], bool] = _default_is_ignored,
     repo_root: Path = REPO_ROOT,
+    *,
+    interpolates: bool = False,
 ) -> list[str]:
-    """Required env_files a fresh checkout lacks must be declared."""
-    actual: dict[str, set[str]] = {}
+    """Required env_files a fresh checkout lacks must be declared.
+
+    The root .env counts while compose interpolates a variable without a
+    default, even when no service loads it.
+    """
+    actual: dict[str, set[str]] = {".env": {"interpolation"}} if interpolates else {}
     for compose_dir, name, svc in entries:
         for rel in _env_file_paths(svc.get("env_file")):
             resolved = Path(os.path.normpath(compose_dir / rel))
@@ -613,7 +619,11 @@ def audit_host_prereqs(manifest_path: Path = MANIFEST_PATH) -> list[str]:
     found.extend(gpu_violations(services, manifest))
     found.extend(required_env_violations(texts, manifest))
     found.extend(
-        env_file_violations(((path.parent, name, svc) for path, name, svc in entries), manifest)
+        env_file_violations(
+            ((path.parent, name, svc) for path, name, svc in entries),
+            manifest,
+            interpolates=bool(undefaulted_env_keys(texts)),
+        )
     )
     return found
 

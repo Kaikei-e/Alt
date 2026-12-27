@@ -122,8 +122,6 @@ services:
 
   # Real backend with JWT validation (verifies with the public half of mock-auth's dev-only key)
   alt-backend:
-    env_file:
-      - ../.env
     build:
       context: ../alt-backend
       dockerfile: Dockerfile.backend
@@ -148,6 +146,26 @@ services:
     volumes:
       - dev_secrets:/secrets:ro
     environment:
+      # Names without a value: .env decides, and the code default applies to
+      # whatever it leaves out.
+      - APP_ENV
+      - IMAGE_PROXY_ENABLED
+      - MEILISEARCH_HOST
+      - KNOWLEDGE_HOME_ENABLE_PAGE
+      - KNOWLEDGE_HOME_ENABLE_TRACKING
+      - KNOWLEDGE_HOME_ENABLE_PROJECTION_V2
+      - KNOWLEDGE_HOME_ROLLOUT_PERCENTAGE
+      - KNOWLEDGE_HOME_ENABLE_LENS
+      - KNOWLEDGE_HOME_ENABLE_STREAM_UPDATES
+      - KNOWLEDGE_HOME_ENABLE_SUPERSEDE_UX
+      - KNOWLEDGE_HOME_ALLOWED_USER_IDS
+      - ADMIN_MONITOR_ENABLED
+      - ADMIN_MONITOR_PROMETHEUS_URL
+      - ADMIN_MONITOR_QUERY_TIMEOUT
+      - ADMIN_MONITOR_CACHE_TTL
+      - ADMIN_MONITOR_RATE_LIMIT_RPS
+      - ADMIN_MONITOR_RATE_LIMIT_BURST
+      - ADMIN_MONITOR_STREAM_INTERVAL
       - CONNECT_PORT=9101
       - DB_HOST=db
       - DB_PORT=5432
@@ -228,8 +246,6 @@ services:
 
   # Database migrations
   migrate:
-    env_file:
-      - ../.env
     build:
       context: ../migrations-atlas
       dockerfile: docker/Dockerfile
@@ -237,6 +253,7 @@ services:
     command: ["apply"]
     environment:
       DATABASE_URL: "postgres://${POSTGRES_USER:-devuser}:${POSTGRES_PASSWORD:-devpassword}@db:5432/${POSTGRES_DB:-devdb}?sslmode=disable&search_path=public"
+      MIGRATE_BASELINE_VERSION: ${MIGRATE_BASELINE_VERSION:-}
     networks:
       - alt-network
     depends_on:
