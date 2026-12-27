@@ -220,6 +220,47 @@ describe("Clippings File continuity across a rotation", () => {
 		expect(cardCount()).toBe(MANY.length - 1);
 	});
 
+	it("removes one clipping when Remove is pressed twice", async () => {
+		await page.viewport(PORTRAIT.width, PORTRAIT.height);
+		await render(Page);
+		await settle(400);
+
+		const box = page
+			.getByRole("button", { name: "Remove from clippings" })
+			.first()
+			.element()
+			.getBoundingClientRect();
+		for (const pause of [120, 0]) {
+			document
+				.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
+				?.dispatchEvent(
+					new MouseEvent("click", { bubbles: true, cancelable: true }),
+				);
+			await settle(pause);
+		}
+
+		expect(vi.mocked(removeFavoriteFeedClient).mock.calls).toEqual([
+			["https://example.com/clip-1"],
+		]);
+	});
+
+	it("says so when the server refuses to remove a clipping", async () => {
+		vi.mocked(removeFavoriteFeedClient).mockRejectedValue(new Error("boom"));
+		await page.viewport(PORTRAIT.width, PORTRAIT.height);
+		await render(Page);
+		await settle(400);
+
+		await page
+			.getByRole("button", { name: "Remove from clippings" })
+			.first()
+			.click();
+
+		await expect
+			.element(page.getByRole("alert"))
+			.toHaveTextContent("Couldn't remove. The clipping is still here.");
+		expect(cardCount()).toBe(MANY.length);
+	});
+
 	it("opens the unified reader overlay on mobile Details and desktop card click", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
 		await render(Page);

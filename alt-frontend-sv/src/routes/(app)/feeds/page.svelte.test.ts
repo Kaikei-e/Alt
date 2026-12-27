@@ -142,6 +142,47 @@ describe("Feeds page continuity across a rotation", () => {
 		expect(cardTitles()).toHaveLength(afterRead);
 	});
 
+	it("marks one article read when the card's button is pressed twice", async () => {
+		await page.viewport(PORTRAIT.width, PORTRAIT.height);
+		await renderPage();
+		await settle(400);
+
+		const box = page
+			.getByRole("button", {
+				name: `Mark as Read: ${FIRST.title}`,
+				exact: true,
+			})
+			.element()
+			.getBoundingClientRect();
+		for (const pause of [120, 0]) {
+			document
+				.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
+				?.dispatchEvent(
+					new MouseEvent("click", { bubbles: true, cancelable: true }),
+				);
+			await settle(pause);
+		}
+
+		expect(vi.mocked(updateFeedReadStatusClient).mock.calls).toEqual([
+			[FIRST.normalizedUrl],
+		]);
+	});
+
+	it("dates a card on the phone, though the list never names an author", async () => {
+		const { author: _author, ...anonymous } = FIRST;
+		vi.mocked(getFeedsWithCursorClient).mockResolvedValue({
+			data: [{ ...anonymous, created_at: "2026-11-18T03:00:00Z" }],
+			next_cursor: undefined,
+			has_more: false,
+		} as unknown as Awaited<ReturnType<typeof getFeedsWithCursorClient>>);
+		await page.viewport(PORTRAIT.width, PORTRAIT.height);
+		await renderPage();
+
+		await expect
+			.element(page.getByTestId("feed-card-container"))
+			.toHaveTextContent(/Nov 1[78], 2026/);
+	});
+
 	it("announces a mark-as-read to a screen reader", async () => {
 		await page.viewport(PORTRAIT.width, PORTRAIT.height);
 		await renderPage();
