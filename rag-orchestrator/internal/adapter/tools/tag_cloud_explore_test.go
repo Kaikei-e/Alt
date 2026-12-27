@@ -142,6 +142,9 @@ func TestTagCloudExploreTool_NoMatchingTags(t *testing.T) {
 	if !containsString(result.Data, "no matching tags") {
 		t.Error("expected 'no matching tags' message")
 	}
+	if !result.NothingFound {
+		t.Error("expected the result to say that nothing was found")
+	}
 }
 
 func TestTagCloudExploreTool_ClientError(t *testing.T) {
