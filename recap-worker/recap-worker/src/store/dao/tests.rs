@@ -192,6 +192,16 @@ async fn setup_job_tables(pool: &PgPool) -> anyhow::Result<()> {
             note TEXT,
             window_days INTEGER NOT NULL
         );
+
+        CREATE TABLE IF NOT EXISTS recap_job_stage_logs (
+            id BIGSERIAL PRIMARY KEY,
+            job_id UUID NOT NULL REFERENCES recap_jobs(job_id) ON DELETE CASCADE,
+            stage TEXT NOT NULL,
+            status TEXT NOT NULL,
+            started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            finished_at TIMESTAMPTZ,
+            message TEXT
+        );
         ",
     )
     .await?;
@@ -320,6 +330,42 @@ async fn upsert_recap_output_inserts() -> anyhow::Result<()> {
     assert_eq!(summary, "箇条書き1\n箇条書き2");
     assert_eq!(bullets[0]["text"], "箇条書き1");
     assert_eq!(body["title"], "サマリータイトル");
+    Ok(())
+}
+
+#[tokio::test]
+async fn completed_stage_log_carries_its_end_time() -> anyhow::Result<()> {
+    let Ok(database_url) = std::env::var("DATABASE_URL") else {
+        return Ok(());
+    };
+    let pool = PgPoolOptions::new()
+        .max_connections(1)
+        .connect(&database_url)
+        .await?;
+    setup_job_tables(&pool).await?;
+    let job_id = Uuid::new_v4();
+    sqlx::query("INSERT INTO recap_jobs (job_id) VALUES ($1)")
+        .bind(job_id)
+        .execute(&pool)
+        .await?;
+
+    let dao = UnifiedDao::new(pool.clone());
+    for (stage, status) in [("fetch", "completed"), ("dedup", "started")] {
+        dao.insert_stage_log(job_id, stage, status, None).await?;
+    }
+
+    let ended: Vec<(String, bool)> = sqlx::query_as(
+        r"SELECT stage, finished_at IS NOT NULL FROM recap_job_stage_logs
+          WHERE job_id = $1 ORDER BY id",
+    )
+    .bind(job_id)
+    .fetch_all(&pool)
+    .await?;
+
+    assert_eq!(
+        ended,
+        [("fetch".to_string(), true), ("dedup".to_string(), false)]
+    );
     Ok(())
 }
 

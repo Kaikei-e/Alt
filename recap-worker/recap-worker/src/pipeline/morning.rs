@@ -1066,6 +1066,26 @@ mod tests {
     }
 
     #[test]
+    fn through_line_without_new_threads_claims_no_night() {
+        for (labels, genres, expected) in [
+            (
+                &["AI tooling", "data pipelines"][..],
+                &["AI"][..],
+                "AI tooling and data pipelines lead this edition.",
+            ),
+            (&["AI tooling"], &[], "AI tooling leads this edition."),
+            (
+                &[],
+                &["Tech", "Data"],
+                "Tech and Data topics lead this edition.",
+            ),
+            (&[], &["Tech"], "Tech coverage leads this edition."),
+        ] {
+            assert_eq!(super::build_through_line(labels, genres, 0), expected);
+        }
+    }
+
+    #[test]
     fn through_line_is_deterministic() {
         let a = super::build_through_line(&["AI", "Data"], &["Tech"], 3);
         let b = super::build_through_line(&["AI", "Data"], &["Tech"], 3);
