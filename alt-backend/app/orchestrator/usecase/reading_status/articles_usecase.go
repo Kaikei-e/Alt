@@ -7,9 +7,13 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"time"
 
 	"github.com/google/uuid"
 )
+
+// The read is already saved when the home sync starts, so its waits together must end before the 5s after which the screen reports a failure.
+const homeSyncTimeout = 2 * time.Second
 
 // ArticleByURLLookupPort looks up an archived article by URL.
 type ArticleByURLLookupPort interface {
@@ -59,6 +63,8 @@ func syncHomeDismiss(ctx context.Context, lookup ArticleByURLLookupPort, dismiss
 	if rawURL == "" {
 		return
 	}
+	ctx, cancel := context.WithTimeout(ctx, homeSyncTimeout)
+	defer cancel()
 	article, err := lookup.FetchArticleByURL(ctx, rawURL)
 	if err != nil {
 		logger.Logger.WarnContext(ctx, "failed to look up article by URL for home dismiss sync",
