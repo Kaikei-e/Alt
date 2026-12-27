@@ -45,7 +45,9 @@ async function prepareFeedSettings(page: Page) {
 }
 
 async function showFeedLinks(page: Page) {
-	const remove = page.getByRole("button", { name: "Delete feed link" }).first();
+	const remove = page
+		.getByRole("button", { name: "Unsubscribe from feed" })
+		.first();
 	if (await remove.isVisible()) return remove;
 	await page.getByRole("button", { name: "Refresh", exact: true }).click();
 	return remove;
@@ -116,7 +118,8 @@ const PANELS: Panel[] = [
 		route: "settings/feeds",
 		prepare: prepareFeedSettings,
 		open: async (page) => (await showFeedLinks(page)).click(),
-		panel: (page) => page.getByRole("heading", { name: "Delete feed link?" }),
+		panel: (page) =>
+			page.getByRole("heading", { name: "Unsubscribe from this feed?" }),
 		close: (page) => page.getByRole("button", { name: "Cancel" }).click(),
 	},
 	{
@@ -260,7 +263,9 @@ test.describe("back with a panel open", () => {
 		await arrive(page, confirm);
 		await confirm.open(page);
 		await expect(confirm.panel(page)).toBeVisible();
-		const turned = page.getByRole("dialog", { name: "Delete Feed Link?" });
+		const turned = page.getByRole("dialog", {
+			name: "Unsubscribe from this feed?",
+		});
 		for (let i = 0; i < 2; i++) {
 			await page.setViewportSize({ width: 851, height: 393 });
 			await expect(turned).toBeVisible();
