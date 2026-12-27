@@ -32,6 +32,11 @@ const find = (container: Element, selector: string): Element => {
 	return found;
 };
 
+const settle = () =>
+	new Promise((resolve) =>
+		requestAnimationFrame(() => requestAnimationFrame(resolve)),
+	);
+
 /** Latin words that a table cell splits over two lines. */
 function splitWords(table: Element): string[] {
 	const split: string[] = [];
@@ -94,5 +99,41 @@ describe("RenderFeedDetails article body", () => {
 		expect(find(body, "a").getAttribute("href")).toBe(
 			"https://example.com/about",
 		);
+	});
+
+	it("lays out what is near the screen, and the rest as the reader gets there", async () => {
+		const text = "A sentence written for this test. ".repeat(12);
+		const body = await show(
+			`${`<p>${text}</p>`.repeat(60)}<pre>${text}</pre>${WIDE_TABLE}<p>Last</p>`,
+		);
+		await settle();
+		const isLaidOut = (element: Element) =>
+			element.firstElementChild?.checkVisibility({
+				contentVisibilityAuto: true,
+			});
+		const paragraphs = [...body.querySelectorAll("p")];
+		for (const element of [...paragraphs, find(body, "pre")]) {
+			element.prepend(document.createElement("span"));
+		}
+		const [first, last] = [paragraphs[0], paragraphs.at(-1)];
+		if (!first || !last) throw new Error("No paragraphs");
+
+		expect(isLaidOut(first)).toBe(true);
+		expect(isLaidOut(last)).toBe(false);
+		expect(isLaidOut(find(body, "pre"))).toBe(false);
+		expect(isLaidOut(find(body, "table"))).toBe(false);
+
+		last.scrollIntoView();
+		await settle();
+		expect(isLaidOut(last)).toBe(true);
+	});
+
+	it("keeps a list, its markers and its paragraphs outside of that", async () => {
+		const body = await show("<ul><li><p>One</p></li></ul>");
+		for (const selector of ["ul", "li", "li p"]) {
+			expect(getComputedStyle(find(body, selector)).contentVisibility).toBe(
+				"visible",
+			);
+		}
 	});
 });
