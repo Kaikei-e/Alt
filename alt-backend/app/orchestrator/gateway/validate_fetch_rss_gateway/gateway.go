@@ -202,7 +202,7 @@ func (g *ValidateAndFetchRSSGateway) hostTurnError(link string, err error) error
 	}
 	return &domain.RateLimitedError{
 		Message:    "Alt visited this site moments ago. Please try again shortly.",
-		RetryAfter: g.rateLimiter.RetryAfterFor(link),
+		RetryAfter: g.rateLimiter.RetryAfterOf(err, link),
 	}
 }
 

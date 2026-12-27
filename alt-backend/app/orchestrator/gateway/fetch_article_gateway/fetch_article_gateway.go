@@ -236,7 +236,7 @@ func (g *FetchArticleGateway) waitForHostSlot(ctx context.Context, articleURL st
 
 	return &domain.RateLimitedError{
 		Message:    "This site is busy with another request. Please try again shortly.",
-		RetryAfter: g.rateLimiter.RetryAfterFor(articleURL),
+		RetryAfter: g.rateLimiter.RetryAfterOf(err, articleURL),
 	}
 }
 
