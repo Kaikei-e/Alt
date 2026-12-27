@@ -94,7 +94,7 @@ func initDispatchMetrics() {
 		pushClaimFailures, _ = meter.Int64Counter("push_dispatcher_claim_failures_total",
 			metric.WithDescription("Passes where claiming from the data plane failed. Without this, an unreachable data plane is indistinguishable from an empty queue"))
 		pushLastTickGauge, _ = meter.Float64Gauge("push_dispatcher_last_tick_timestamp_seconds",
-			metric.WithDescription("Wall-clock time of the last dispatcher pass, set on every pass including ones that claim nothing"))
+			metric.WithDescription("Wall-clock time of the last dispatcher pass whose claim the data plane accepted, including ones that claimed nothing"))
 		pushBacklogAgeGauge, _ = meter.Float64Gauge("push_delivery_oldest_pending_age_seconds",
 			metric.WithDescription("Age of the oldest non-terminal push delivery, counting rows in 'sending' as well as 'pending' so a row orphaned by a crashed dispatcher is not invisible"))
 		pushPendingGauge, _ = meter.Float64Gauge("push_delivery_pending_count",
@@ -109,6 +109,10 @@ func initDispatchMetrics() {
 				attribute.Int("status_code", statusCode),
 			))
 		}
+		pushSendCounter.Add(ctx, 0, metric.WithAttributes(
+			attribute.String("result", "sent"),
+			attribute.Int("status_code", 201),
+		))
 		pushDeadCounter.Add(ctx, 0)
 	})
 }
@@ -153,19 +157,17 @@ func RegisterNotifierJobs(scheduler *JobScheduler, container *di.NotifierCompone
 
 // recordDispatchPass publishes one pass's outcome.
 //
-// The tick gauge is set unconditionally, before anything else and including on
-// the failure path. A gauge that is only written when there is something to
-// report keeps serving its last value for as long as the target is up, so a
-// wedged dispatcher would read healthy forever — which is the exact detector
-// failure the alert file warns about.
+// The tick gauge moves on every pass whose claim was accepted, including one
+// that claimed nothing, so an idle dispatcher stays fresh. A refused claim must
+// not move it: PushDispatcherStalled reads its age, and a dispatcher that is
+// refused every two seconds delivers as little as one that is wedged.
 func recordDispatchPass(ctx context.Context, stats push_dispatch_usecase.Stats, err error) {
-	pushLastTickGauge.Record(ctx, float64(time.Now().Unix()))
-
 	if err != nil {
 		pushClaimFailures.Add(ctx, 1)
 		slog.ErrorContext(ctx, "push_dispatch_claim_failed", "error", err)
 		return
 	}
+	pushLastTickGauge.Record(ctx, float64(time.Now().Unix()))
 
 	for _, attempt := range stats.Attempts {
 		pushSendCounter.Add(ctx, 1, metric.WithAttributes(
