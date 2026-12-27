@@ -87,6 +87,7 @@ type retrieveContextUsecase struct {
 	reranker       domain.Reranker       // Optional: cross-encoder reranking
 	bm25Searcher   domain.BM25Searcher   // Optional: BM25 search for hybrid fusion
 	hybridSearcher domain.HybridSearcher // Optional: in-DB hybrid search (replaces bm25Searcher)
+	dates          domain.PublicationDates
 	config         RetrievalConfig
 	logger         *slog.Logger
 	graph          *retrieval.RetrievalGraph
@@ -116,6 +117,13 @@ func WithBM25Searcher(s domain.BM25Searcher) RetrieveContextOption {
 func WithHybridSearcher(h domain.HybridSearcher) RetrieveContextOption {
 	return func(u *retrieveContextUsecase) {
 		u.hybridSearcher = h
+	}
+}
+
+// WithContextPublicationDates sets the source of the dates the contexts carry.
+func WithContextPublicationDates(d domain.PublicationDates) RetrieveContextOption {
+	return func(u *retrieveContextUsecase) {
+		u.dates = d
 	}
 }
 

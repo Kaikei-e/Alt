@@ -23,7 +23,19 @@ type articleScopedStrategy struct {
 	encoder              domain.VectorEncoder
 	ranker               port.VersionChunkRanker
 	vectorRankingEnabled bool
+	dates                domain.PublicationDates
 	logger               *slog.Logger
+}
+
+// ArticleScopedOption configures the article-scoped strategy.
+type ArticleScopedOption func(*articleScopedStrategy)
+
+// WithArticlePublicationDates sets the source of the date the article's
+// contexts carry.
+func WithArticlePublicationDates(d domain.PublicationDates) ArticleScopedOption {
+	return func(s *articleScopedStrategy) {
+		s.dates = d
+	}
 }
 
 // NewArticleScopedStrategy creates a strategy that retrieves all chunks for a specific article.
@@ -57,6 +69,7 @@ func NewArticleScopedStrategyWithRanker(
 	queryExpander domain.QueryExpander,
 	encoder domain.VectorEncoder,
 	ranker port.VersionChunkRanker,
+	opts ...ArticleScopedOption,
 ) RetrievalStrategy {
 	if encoder == nil {
 		panic("NewArticleScopedStrategyWithRanker: encoder must not be nil")
@@ -64,7 +77,7 @@ func NewArticleScopedStrategyWithRanker(
 	if ranker == nil {
 		panic("NewArticleScopedStrategyWithRanker: ranker must not be nil")
 	}
-	return &articleScopedStrategy{
+	s := &articleScopedStrategy{
 		docRepo:              docRepo,
 		chunkRepo:            chunkRepo,
 		queryExpander:        queryExpander,
@@ -73,6 +86,10 @@ func NewArticleScopedStrategyWithRanker(
 		vectorRankingEnabled: true,
 		logger:               logger,
 	}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
 }
 
 func (s *articleScopedStrategy) Name() string { return "article_scoped" }

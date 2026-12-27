@@ -60,6 +60,8 @@ type answerWithRAGUsecase struct {
 	// neighborLimit caps how many related citations the FE may render. Default
 	// 3 matches the rail's compact pencil-margin design.
 	neighborLimit int
+	// dates supplies the publication dates the related citations carry.
+	dates domain.PublicationDates
 }
 
 // NewAnswerWithRAGUsecase wires together the components needed to generate a RAG answer.
@@ -133,6 +135,7 @@ func NewAnswerWithRAGUsecase(
 		neighborSearcher:     cfg.neighborSearcher,
 		neighborEncoder:      cfg.neighborEncoder,
 		neighborLimit:        neighborLimit,
+		dates:                cfg.dates,
 	}
 }
 
@@ -158,6 +161,7 @@ type answerUsecaseConfig struct {
 	neighborSearcher     domain.HybridSearcher
 	neighborEncoder      domain.VectorEncoder
 	neighborLimit        int
+	dates                domain.PublicationDates
 }
 
 // WithCacheConfig sets the cache size and TTL.
@@ -271,6 +275,14 @@ func WithNeighborEncoder(e domain.VectorEncoder) AnswerUsecaseOption {
 func WithNeighborLimit(limit int) AnswerUsecaseOption {
 	return func(cfg *answerUsecaseConfig) {
 		cfg.neighborLimit = limit
+	}
+}
+
+// WithRelatedPublicationDates sets the source of the dates the related
+// citations carry.
+func WithRelatedPublicationDates(d domain.PublicationDates) AnswerUsecaseOption {
+	return func(cfg *answerUsecaseConfig) {
+		cfg.dates = d
 	}
 }
 
