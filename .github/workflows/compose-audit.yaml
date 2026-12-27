@@ -364,6 +364,9 @@ jobs:
           test -x "$HOME/.local/bin/kisage"
           test -x "$HOME/.docker/cli-plugins/docker-compose"
 
+      - name: Pull the image of the live pre_start fixtures
+        run: docker pull --quiet alpine:3.21
+
       - name: Run compose static checks
         env:
           TARGET: compose
