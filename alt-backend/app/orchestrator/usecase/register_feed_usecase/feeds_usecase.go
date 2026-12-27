@@ -80,7 +80,7 @@ func (r *RegisterFeedsUsecase) Execute(ctx context.Context, link string) error {
 	parsedFeed, err := r.validateAndFetchPort.ValidateAndFetch(ctx, link)
 	if err != nil {
 		logger.Logger.ErrorContext(ctx, "Failed to validate and fetch RSS feed", "error", err)
-		return errors.New("failed to register RSS feed link")
+		return fmt.Errorf("failed to register RSS feed link: %w", err)
 	}
 
 	// Validate rel="self" URL before persisting. If validation fails, fall back to

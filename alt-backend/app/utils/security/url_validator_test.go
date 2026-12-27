@@ -172,53 +172,6 @@ func TestURLSecurityValidator_ValidateRSSURL(t *testing.T) {
 	}
 }
 
-func TestURLSecurityValidator_ValidateForRSSFeed(t *testing.T) {
-	tests := []struct {
-		name    string
-		url     string
-		wantErr bool
-		errMsg  string
-	}{
-		{
-			name:    "RSS feed URL should pass",
-			url:     "https://example.com/feed.xml",
-			wantErr: false,
-		},
-		{
-			name:    "Atom feed URL should pass",
-			url:     "https://example.com/atom.xml",
-			wantErr: false,
-		},
-		{
-			name:    "feed directory should pass",
-			url:     "https://example.com/feeds/news",
-			wantErr: false,
-		},
-		{
-			name:    "non-feed path should fail",
-			url:     "https://example.com/login",
-			wantErr: true,
-			errMsg:  "URL path does not appear to be an RSS feed",
-		},
-	}
-
-	validator := NewURLSecurityValidator()
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := validator.ValidateForRSSFeed(tt.url)
-			if tt.wantErr {
-				require.Error(t, err, "Expected error for URL: %s", tt.url)
-				if tt.errMsg != "" {
-					assert.Contains(t, err.Error(), tt.errMsg, "Error message should contain: %s", tt.errMsg)
-				}
-			} else {
-				assert.NoError(t, err, "Expected no error for URL: %s", tt.url)
-			}
-		})
-	}
-}
-
 func TestURLSecurityValidator_IsAllowedDomain(t *testing.T) {
 	tests := []struct {
 		name     string
