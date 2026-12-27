@@ -17,6 +17,7 @@ const sectionFixture: ArticleSectionData = {
 			link: "https://example.com/ai-research",
 			tags: ["AI", "ML"],
 			matchedFields: ["title", "content"],
+			publishedAt: "2026-04-18T12:00:00Z",
 		},
 		{
 			id: "a2",
@@ -71,6 +72,17 @@ describe("ArticleSearchSection Alt-Paper compliance", () => {
 		await expect
 			.element(page.getByText("Web Development Trends"))
 			.toBeInTheDocument();
+	});
+
+	it("shows the date of a hit like the list search does, and nothing for a hit without one", async () => {
+		const { container } = await render(ArticleSearchSection, {
+			props: { section: sectionFixture, query: "AI" },
+		});
+
+		const hits = [...container.querySelectorAll("[data-role='article-hit']")];
+		expect(
+			hits.map((hit) => hit.querySelector(".ref-hit-date")?.textContent),
+		).toEqual(["Apr 18, 2026", undefined]);
 	});
 
 	it("renders field badges and tag tokens", async () => {
