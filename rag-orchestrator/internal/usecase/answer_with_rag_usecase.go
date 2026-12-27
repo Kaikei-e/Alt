@@ -1873,9 +1873,14 @@ func (u *answerWithRAGUsecase) buildPromptWithQueryPlanner(
 	if u.toolDispatcher != nil {
 		toolResults := u.toolDispatcher.Dispatch(ctx, plannerIntent, qPlan.ResolvedQuery)
 		for _, tr := range toolResults {
-			supplementary = append(supplementary, tr.Data)
 			result.toolsUsed = append(result.toolsUsed, tr.ToolName)
+			if !tr.NothingFound {
+				supplementary = append(supplementary, tr.Data)
+			}
 		}
+	}
+	if len(contexts) == 0 && len(supplementary) == 0 {
+		return result, ErrNoContextRetrieved
 	}
 
 	locale := strings.TrimSpace(input.Locale)

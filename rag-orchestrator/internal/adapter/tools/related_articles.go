@@ -38,7 +38,7 @@ func (t *RelatedArticlesTool) Execute(ctx context.Context, params map[string]str
 	}
 
 	if len(hits) == 0 {
-		return &domain.ToolResult{Data: "no related articles found", Success: true}, nil
+		return &domain.ToolResult{Data: "no related articles found", Success: true, NothingFound: true}, nil
 	}
 
 	var sb strings.Builder

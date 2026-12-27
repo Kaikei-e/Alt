@@ -68,7 +68,7 @@ func (t *DateRangeFilterTool) Execute(ctx context.Context, params map[string]str
 	}
 
 	if sb.Len() == 0 {
-		return &domain.ToolResult{Data: "no recent results", Success: true}, nil
+		return &domain.ToolResult{Data: "no recent results", Success: true, NothingFound: true}, nil
 	}
 	return &domain.ToolResult{Data: sb.String(), Success: true}, nil
 }

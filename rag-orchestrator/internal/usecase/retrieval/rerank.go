@@ -159,10 +159,7 @@ func rerankedHits(hits []domain.SearchResult, scores map[string]float32, topK in
 		kept = append(kept, hit)
 	}
 	sort.SliceStable(kept, func(i, j int) bool { return kept[i].Score > kept[j].Score })
-	if len(kept) > topK {
-		kept = kept[:topK]
-	}
-	return kept
+	return takeAcrossArticles(kept, topK, hitArticleID)
 }
 
 func rerankedItems(items []ContextItem, scores map[string]float32, topK int) []ContextItem {
@@ -179,8 +176,5 @@ func rerankedItems(items []ContextItem, scores map[string]float32, topK int) []C
 		kept = append(kept, item)
 	}
 	sort.SliceStable(kept, func(i, j int) bool { return kept[i].Score > kept[j].Score })
-	if len(kept) > topK {
-		kept = kept[:topK]
-	}
-	return kept
+	return takeAcrossArticles(kept, topK, itemArticleID)
 }

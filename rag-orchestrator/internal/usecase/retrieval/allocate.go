@@ -46,11 +46,40 @@ func Allocate(
 	return contexts
 }
 
+// chunksPerArticleFirst is how many chunks of one article take a slot before
+// the chunks of other articles have had their turn.
+const chunksPerArticleFirst = 2
+
+// takeAcrossArticles cuts a ranked list to limit. From the third chunk of an
+// article on, a chunk only fills the slots the other articles leave free, so
+// a list from a single article is cut exactly as if this rule did not exist.
+func takeAcrossArticles[T any](ranked []T, limit int, articleID func(T) string) []T {
+	taken := make([]T, 0, min(limit, len(ranked)))
+	var deferred []T
+	perArticle := make(map[string]int)
+	for _, hit := range ranked {
+		if len(taken) == limit {
+			return taken
+		}
+		id := articleID(hit)
+		if id != "" && perArticle[id] == chunksPerArticleFirst {
+			deferred = append(deferred, hit)
+			continue
+		}
+		perArticle[id]++
+		taken = append(taken, hit)
+	}
+	return append(taken, deferred[:min(limit-len(taken), len(deferred))]...)
+}
+
+func hitArticleID(hit domain.SearchResult) string { return hit.ArticleID }
+func itemArticleID(item ContextItem) string       { return item.ArticleID }
+
 // SelectContextsDynamic merges and selects top N contexts from all sources by score.
 func SelectContextsDynamic(hitsOriginal []domain.SearchResult, hitsExpanded []ContextItem, totalQuota int, rerankApplied bool) []ContextItem {
 	if !rerankApplied {
 		// Rank-interleave original and expanded hits when not reranked so incompatible RRF scales are not compared.
-		return interleaveHits(hitsOriginal, hitsExpanded, totalQuota, false)
+		return takeAcrossArticles(interleaveHits(hitsOriginal, hitsExpanded, -1, false), totalQuota, itemArticleID)
 	}
 
 	allCandidates := interleaveHits(hitsOriginal, hitsExpanded, -1, true)
@@ -62,11 +91,7 @@ func SelectContextsDynamic(hitsOriginal []domain.SearchResult, hitsExpanded []Co
 		return allCandidates[i].Score > allCandidates[j].Score
 	})
 
-	if len(allCandidates) > totalQuota {
-		allCandidates = allCandidates[:totalQuota]
-	}
-
-	return allCandidates
+	return takeAcrossArticles(allCandidates, totalQuota, itemArticleID)
 }
 
 // interleaveHits merges original and expanded hits in rank-interleaved order (original first at each rank), deduplicating by hitIdentity.
