@@ -6,9 +6,12 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"knowledge-sovereign/driver/sovereign_db"
 )
 
 type stubDeepPinger struct {
@@ -76,6 +79,27 @@ func TestDeepHealth_ProjectorNotReadyIs200Warn(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("missing projector check")
+	}
+}
+
+type recordingDeepPinger struct {
+	stubDeepPinger
+	names []string
+}
+
+func (r *recordingDeepPinger) PingProjectors(_ context.Context, names []string) (bool, error) {
+	r.names = names
+	return true, nil
+}
+
+func TestDeepHealth_WatchesEveryRebuildableProjector(t *testing.T) {
+	pinger := &recordingDeepPinger{}
+	rec := httptest.NewRecorder()
+	NewDeepHealthHandler(pinger).ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/health/deep", nil))
+	for _, target := range sovereign_db.RebuildTargets() {
+		if !slices.Contains(pinger.names, target.ProjectorName()) {
+			t.Errorf("deep health does not watch %q, only %v", target.ProjectorName(), pinger.names)
+		}
 	}
 }
 

@@ -13,10 +13,11 @@ const (
 	MaxReadingEventsBatchSize = 50
 	MaxReadingClockSkew       = 24 * time.Hour
 
-	ReadRuleVersionV1              = 1
-	ReadRuleV1MinReachedEndDwellMs = int64(5000)
-	ReadRuleV1MinDwellMs           = int64(30000)
-	ReadRuleV1MsPerChar            = int64(30)
+	ReadRuleVersionV2              = 2
+	ReadRuleV2MinReachedEndDwellMs = int64(5000)
+	ReadRuleV2ReachedEndDivisor    = int64(4)
+	ReadRuleV2MinDwellMs           = int64(30000)
+	ReadRuleV2MsPerChar            = int64(30)
 )
 
 // ClampReadingOccurredAt guards monthly event partitioning against wildly
@@ -34,22 +35,13 @@ func ClampReadingOccurredAt(clientOccurredAt, receivedAt time.Time) (time.Time, 
 	return utcClient, ""
 }
 
-// EvaluateReadRuleV1 determines whether a reading session counts as read under
-// read_rule_version = 1.
-func EvaluateReadRuleV1(reachedEnd bool, activeDwellMs int64, bodyLengthChars int32) bool {
-	if reachedEnd && activeDwellMs >= ReadRuleV1MinReachedEndDwellMs {
+// EvaluateReadRuleV2 must stay equal to the rule in knowledge-sovereign's reading_projector, which records read_rule_version 2.
+func EvaluateReadRuleV2(reachedEnd bool, activeDwellMs int64, bodyLengthChars int32) bool {
+	fullDwellMs := int64(bodyLengthChars) * ReadRuleV2MsPerChar
+	if reachedEnd && activeDwellMs >= max(ReadRuleV2MinReachedEndDwellMs, fullDwellMs/ReadRuleV2ReachedEndDivisor) {
 		return true
 	}
-	if bodyLengthChars > 0 {
-		threshold := int64(bodyLengthChars) * ReadRuleV1MsPerChar
-		if threshold < ReadRuleV1MinDwellMs {
-			threshold = ReadRuleV1MinDwellMs
-		}
-		if activeDwellMs >= threshold {
-			return true
-		}
-	}
-	return false
+	return bodyLengthChars > 0 && activeDwellMs >= max(ReadRuleV2MinDwellMs, fullDwellMs)
 }
 
 var ErrInvalidReadingEvent = errors.New("invalid reading event")

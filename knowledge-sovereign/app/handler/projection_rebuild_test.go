@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -106,6 +107,18 @@ func TestProjectionRebuildHandler_RepositoryFailureIsServerError(t *testing.T) {
 	assert.Equal(t, http.StatusInternalServerError, rec.Code)
 	assert.Contains(t, rec.Body.String(), `"error":"projection rebuild failed"`)
 	assertNoInternalLeak(t, rec.Body.String())
+}
+
+func TestProjectionRebuildHandler_RefusalTellsTheOperatorWhy(t *testing.T) {
+	repo := &fakeRebuildRepo{err: fmt.Errorf("RebuildProjection: %w", sovereign_db.ErrRebuildLosesSummaries)}
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/admin/projections/rebuild",
+		strings.NewReader(`{"target":"knowledge-home"}`))
+	rec := httptest.NewRecorder()
+	rebuildMux(repo).ServeHTTP(rec, req)
+
+	assert.Equal(t, http.StatusConflict, rec.Code)
+	assert.JSONEq(t, `{"error":"rebuild refused: summary events without summary_text would leave their articles without a summary"}`, rec.Body.String())
 }
 
 // The targets endpoint is the operator's preview: it says exactly which tables

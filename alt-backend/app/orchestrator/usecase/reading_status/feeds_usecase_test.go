@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/url"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/google/uuid"
@@ -261,4 +262,60 @@ func TestReadingStatus_HomeDismissLookupErrorLogging(t *testing.T) {
 		require.NoError(t, err)
 		assert.Empty(t, buf.String())
 	})
+}
+
+func TestReadingStatus_SavedReadIsReportedBeforeTheScreenGivesUp(t *testing.T) {
+	const screenDeadline = 5 * time.Second
+	targetURL := url.URL{Scheme: "https", Host: "example.com", Path: "/post-123"}
+	lookup := &stubArticleLookup{article: &domain.ArticleContent{ID: "art-123"}}
+
+	for _, tc := range []struct {
+		name        string
+		hopDelay    time.Duration
+		wantElapsed time.Duration
+		wantDone    bool
+	}{
+		{"home sync answers at once", 3 * time.Millisecond, 12 * time.Millisecond, true},
+		{"home sync is slow but fits", 400 * time.Millisecond, 1600 * time.Millisecond, true},
+		{"each call is slow and the waits add up", time.Second, 2 * time.Second, false},
+		{"home sync never answers", time.Hour, 2 * time.Second, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var buf bytes.Buffer
+				origLogger := logger.Logger
+				logger.Logger = slog.New(slog.NewJSONHandler(&buf, nil))
+				defer func() { logger.Logger = origLogger }()
+
+				ctx, cancel := context.WithTimeout(domain.SetUserContext(t.Context(), &domain.UserContext{
+					UserID:    uuid.New(),
+					TenantID:  uuid.New(),
+					Email:     "test@example.com",
+					Role:      domain.UserRoleUser,
+					ExpiresAt: time.Now().Add(time.Hour),
+				}), screenDeadline)
+				defer cancel()
+
+				dismissed := false
+				u := NewArticlesReadingStatusUsecase(&stubUpdateArticleStatus{}).
+					WithHomeDismiss(lookup, func(ctx context.Context, _, _ uuid.UUID, _ string) error {
+						for range 4 {
+							select {
+							case <-ctx.Done():
+								return ctx.Err()
+							case <-time.After(tc.hopDelay):
+							}
+						}
+						dismissed = true
+						return nil
+					})
+
+				start := time.Now()
+				require.NoError(t, u.Execute(ctx, targetURL))
+				assert.Equal(t, tc.wantElapsed, time.Since(start))
+				assert.Equal(t, tc.wantDone, dismissed)
+				assert.Equal(t, !tc.wantDone, bytes.Contains(buf.Bytes(), []byte(`"error_kind":"dismiss_sync_failed"`)))
+			})
+		})
+	}
 }

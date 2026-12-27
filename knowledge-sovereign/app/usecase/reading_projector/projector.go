@@ -26,7 +26,7 @@ type Repository interface {
 	ReadSequenceGapFrontier(ctx context.Context, firstSeq, lastSeq int64) (sovereign_db.SequenceGapFrontier, error)
 	UpsertReadingSource(ctx context.Context, src sovereign_db.ReadingSource) error
 	UpsertReadingQueueItem(ctx context.Context, item sovereign_db.ReadingQueueItem) error
-	RemoveReadingQueueItem(ctx context.Context, userID, articleID uuid.UUID, removedAt time.Time, reason string, eventSeq int64) error
+	RemoveReadingQueueItem(ctx context.Context, userID, articleID uuid.UUID, removedAt time.Time, reason string, eventSeq int64, queuedBy *time.Time) error
 	UpsertReadingThemeVersion(ctx context.Context, theme sovereign_db.ReadingTheme, memberArticleIDs []uuid.UUID) error
 	MarkReadingThemeOpened(ctx context.Context, userID, themeID uuid.UUID, openedAt time.Time, version int) error
 	UpsertReadingAnnotation(ctx context.Context, ann sovereign_db.ReadingAnnotation) error

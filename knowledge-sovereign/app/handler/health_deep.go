@@ -76,7 +76,7 @@ type DeepHealthHandler struct {
 
 // NewDeepHealthHandler wires DB (critical) and projector checkpoint (warn) probes.
 func NewDeepHealthHandler(pinger DeepPinger) *DeepHealthHandler {
-	names := []string{"knowledge-home-projector", "knowledge-trail-projector"}
+	names := []string{"knowledge-home-projector", "knowledge-trail-projector", "reading-projector"}
 	return &DeepHealthHandler{
 		service: "knowledge-sovereign",
 		ttl:     3 * time.Second,

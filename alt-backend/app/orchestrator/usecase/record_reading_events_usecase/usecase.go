@@ -122,7 +122,7 @@ func (u *RecordReadingEventsUsecase) Execute(
 		}
 
 		if se, ok := ev.Payload.(domain.SessionEndedInput); ok {
-			if domain.EvaluateReadRuleV1(se.ReachedEnd, se.ActiveDwellMs, se.BodyLengthChars) {
+			if domain.EvaluateReadRuleV2(se.ReachedEnd, se.ActiveDwellMs, se.BodyLengthChars) {
 				canonicalArticleID := uuid.MustParse(se.ArticleID).String()
 				if _, already := seenRead[canonicalArticleID]; !already {
 					seenRead[canonicalArticleID] = struct{}{}
