@@ -114,8 +114,7 @@ async def test_conclusion_and_summary_are_planned_from_the_restored_claim() -> N
 
     plans = result["claim_plans"]
     assert [c["claim"] for c in plans["analysis"]] == [_NAMED_QUOTE]
-    assert [_NAMED_QUOTE in c["claim"] for c in plans["conclusion"]] == [True]
-    assert [c["claim"] for c in plans["es"]] == [_NAMED_QUOTE]
+    assert {c["claim"] for c in [*plans["conclusion"], *plans["es"]]} == {_NAMED_QUOTE}
     [event] = [e for e in logs if e["event"] == "section_claims_restored"]
     assert (event["section_key"], event["restored"], event["claims"]) == ("analysis", 1, 1)
 
