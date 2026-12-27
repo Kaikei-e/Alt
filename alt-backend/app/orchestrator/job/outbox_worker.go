@@ -74,6 +74,10 @@ func OutboxWorkerJob(repo outboxRepository, ragIntegration rag_integration_port.
 	}
 }
 
+// errNothingDelivered keeps a tick that claimed rows and delivered none from
+// counting as progress (see Job.Fn).
+var errNothingDelivered = errors.New("no claimed outbox event was delivered")
+
 func processOutboxEvents(ctx context.Context, repo outboxRepository, ragIntegration rag_integration_port.ArticleUpsertPort, knowledgeEventPort knowledge_event_port.AppendKnowledgeEventPort, retries *outboxRetryTracker) error {
 	initOutboxMetrics()
 
@@ -89,6 +93,8 @@ func processOutboxEvents(ctx context.Context, repo outboxRepository, ragIntegrat
 
 	logger.Logger.InfoContext(ctx, "Processing outbox events", "count", len(events))
 
+	delivered := 0
+batch:
 	for i, event := range events {
 		select {
 		case <-ctx.Done():
@@ -100,7 +106,7 @@ func processOutboxEvents(ctx context.Context, repo outboxRepository, ragIntegrat
 			logger.Logger.WarnContext(ctx, "outbox worker: context canceled mid-batch, releasing unattempted events to PENDING",
 				"remaining", len(events)-i)
 			resetClaimedEventsToPending(ctx, repo, events[i:])
-			return nil
+			break batch
 		default:
 		}
 
@@ -169,6 +175,7 @@ func processOutboxEvents(ctx context.Context, repo outboxRepository, ragIntegrat
 			logger.Logger.InfoContext(ctx, "Successfully processed outbox event", "event_id", event.ID)
 			markProcessed(ctx, repo, event.ID, domain.OutboxProcessed, "")
 			outboxProcessedCounter.Add(ctx, 1)
+			delivered++
 		} else {
 			// An event type this worker was never taught to handle will
 			// never become one it handles by retrying — terminal, same as
@@ -177,6 +184,9 @@ func processOutboxEvents(ctx context.Context, repo outboxRepository, ragIntegrat
 			markProcessed(ctx, repo, event.ID, domain.OutboxFailed, "Unknown event type")
 			outboxFailedCounter.Add(ctx, 1, metric.WithAttributes(attribute.String("reason", "unknown_event_type")))
 		}
+	}
+	if delivered == 0 {
+		return fmt.Errorf("%w (%d claimed)", errNothingDelivered, len(events))
 	}
 	return nil
 }

@@ -163,7 +163,7 @@ func TestProcessOutboxEvents_RagOK_SovereignAppendFails_DoesNotMarkProcessed(t *
 	knowledgePort := &stubKnowledgeEventPort{err: fmt.Errorf("sovereign AppendKnowledgeEvent: unavailable")}
 
 	err := processOutboxEvents(context.Background(), repo, rag, knowledgePort, newOutboxRetryTracker())
-	require.NoError(t, err)
+	require.ErrorIs(t, err, errNothingDelivered)
 
 	assert.Equal(t, "PENDING", repo.statusOf(eventID),
 		"RAG OK + sovereign append failure must release for retry, not leave terminal PROCESSED without ArticleCreated")
@@ -200,7 +200,7 @@ func TestProcessOutboxEvents_SovereignAppendFailsThenSucceeds_RetriesAndAcks(t *
 	knowledgePort := &stubKnowledgeEventPort{err: fmt.Errorf("sovereign AppendKnowledgeEvent: unavailable")}
 	retries := newOutboxRetryTracker()
 
-	require.NoError(t, processOutboxEvents(context.Background(), repo, rag, knowledgePort, retries))
+	require.ErrorIs(t, processOutboxEvents(context.Background(), repo, rag, knowledgePort, retries), errNothingDelivered)
 	assert.Equal(t, "PENDING", repo.statusOf(eventID))
 	require.Len(t, knowledgePort.events, 1)
 
@@ -354,7 +354,7 @@ func TestProcessOutboxEvents_CancelMidProcessing_ReleasesInFlightEventForRetry(t
 
 	select {
 	case err := <-done:
-		require.NoError(t, err)
+		require.ErrorIs(t, err, errNothingDelivered)
 	case <-time.After(5 * time.Second):
 		t.Fatal("processOutboxEvents did not return promptly after context cancellation")
 	}
@@ -405,7 +405,7 @@ func TestProcessOutboxEvents_JobCanceledMidUpsert_ThroughRealAdapter_ReleasesFor
 
 	select {
 	case err := <-done:
-		require.NoError(t, err)
+		require.ErrorIs(t, err, errNothingDelivered)
 	case <-time.After(5 * time.Second):
 		t.Fatal("processOutboxEvents did not return promptly after context cancellation")
 	}
@@ -444,7 +444,7 @@ func TestProcessOutboxEvents_CancelMidBatch_ResetsUnattemptedClaimedEventsToPend
 
 	select {
 	case err := <-done:
-		require.NoError(t, err)
+		require.ErrorIs(t, err, errNothingDelivered)
 	case <-time.After(5 * time.Second):
 		t.Fatal("processOutboxEvents did not return promptly after context cancellation")
 	}
@@ -471,7 +471,7 @@ func TestProcessOutboxEvents_TransientRagFailure_ReleasesForRetry(t *testing.T) 
 
 	err := processOutboxEvents(context.Background(), repo, rag, knowledgePort, newOutboxRetryTracker())
 
-	require.NoError(t, err)
+	require.ErrorIs(t, err, errNothingDelivered)
 	assert.Equal(t, "PENDING", repo.statusOf(eventID),
 		"a transient RAG failure must be released for retry, not marked terminally FAILED")
 }
@@ -490,7 +490,7 @@ func TestProcessOutboxEvents_NonTransientRagFailure_StaysFailed(t *testing.T) {
 
 	err := processOutboxEvents(context.Background(), repo, rag, knowledgePort, newOutboxRetryTracker())
 
-	require.NoError(t, err)
+	require.ErrorIs(t, err, errNothingDelivered)
 	assert.Equal(t, "FAILED", repo.statusOf(eventID), "a non-transient RAG failure must stay terminally FAILED")
 }
 
@@ -509,7 +509,7 @@ func TestProcessOutboxEvents_TransientRagFailure_ExhaustsRetriesThenFails(t *tes
 	retries := newOutboxRetryTracker()
 
 	for attempt := 1; attempt <= maxOutboxUpsertAttempts; attempt++ {
-		require.NoError(t, processOutboxEvents(context.Background(), repo, rag, knowledgePort, retries))
+		require.ErrorIs(t, processOutboxEvents(context.Background(), repo, rag, knowledgePort, retries), errNothingDelivered)
 		if attempt < maxOutboxUpsertAttempts {
 			require.Equal(t, "PENDING", repo.statusOf(eventID), "attempt %d of %d must still be retried", attempt, maxOutboxUpsertAttempts)
 		}
@@ -539,7 +539,7 @@ func TestProcessOutboxEvents_TransientRagFailure_SurvivesRealisticRedeployWindow
 	ticksInWindow := int(observedWorstCaseRedeploy / outboxWorkerTickInterval)
 
 	for tick := 0; tick < ticksInWindow; tick++ {
-		require.NoError(t, processOutboxEvents(context.Background(), repo, rag, knowledgePort, retries))
+		require.ErrorIs(t, processOutboxEvents(context.Background(), repo, rag, knowledgePort, retries), errNothingDelivered)
 	}
 
 	assert.Equal(t, "PENDING", repo.statusOf(eventID),
@@ -564,7 +564,7 @@ func TestProcessOutboxEvents_ArticleCreatedFailure_ExhaustsRetryBudgetThenFails(
 	retries := newOutboxRetryTracker()
 
 	for attempt := 1; attempt <= maxOutboxUpsertAttempts; attempt++ {
-		require.NoError(t, processOutboxEvents(context.Background(), repo, rag, knowledgePort, retries))
+		require.ErrorIs(t, processOutboxEvents(context.Background(), repo, rag, knowledgePort, retries), errNothingDelivered)
 		if attempt < maxOutboxUpsertAttempts {
 			require.Equal(t, "PENDING", repo.statusOf(eventID), "attempt %d of %d must still be retried", attempt, maxOutboxUpsertAttempts)
 		}
@@ -589,7 +589,7 @@ func TestProcessOutboxEvents_ArticleCreatedRetry_DoesNotReUpsertToRag(t *testing
 	knowledgePort := &stubKnowledgeEventPort{err: fmt.Errorf("sovereign AppendKnowledgeEvent: unavailable")}
 	retries := newOutboxRetryTracker()
 
-	require.NoError(t, processOutboxEvents(context.Background(), repo, rag, knowledgePort, retries))
+	require.ErrorIs(t, processOutboxEvents(context.Background(), repo, rag, knowledgePort, retries), errNothingDelivered)
 	require.Equal(t, "PENDING", repo.statusOf(eventID))
 	require.Equal(t, 1, rag.upserts)
 
@@ -663,7 +663,7 @@ func TestHandleUpsertFailure_ReleaseRPCFailure_NotCountedAsRetried(t *testing.T)
 	knowledgePort := &stubKnowledgeEventPort{}
 
 	err := processOutboxEvents(context.Background(), repo, rag, knowledgePort, newOutboxRetryTracker())
-	require.NoError(t, err)
+	require.ErrorIs(t, err, errNothingDelivered)
 
 	var rm metricdata.ResourceMetrics
 	require.NoError(t, reader.Collect(context.Background(), &rm))
@@ -765,8 +765,8 @@ func TestProcessOutboxEvents_MissingUserID_FailsLoudly(t *testing.T) {
 		},
 	}
 
-	require.NoError(t, processOutboxEvents(context.Background(), repo,
-		augur_adapter.NewAugurAdapter(client), &stubKnowledgeEventPort{}, newOutboxRetryTracker()))
+	require.ErrorIs(t, processOutboxEvents(context.Background(), repo,
+		augur_adapter.NewAugurAdapter(client), &stubKnowledgeEventPort{}, newOutboxRetryTracker()), errNothingDelivered)
 
 	assert.False(t, called, "RAG upsert must never be called for an unowned article")
 	assert.Equal(t, "FAILED", repo.statusOf(eventID), "outbox row missing owner must be marked FAILED immediately")

@@ -2,6 +2,7 @@ package job
 
 import (
 	"sync"
+	"time"
 )
 
 // maxOutboxUpsertAttempts bounds how many times a row is released back to
@@ -11,26 +12,20 @@ import (
 // append — because what it rations is claim slots, and a row occupies one
 // whichever leg sent it back. Delivering one of them refreshes it (see
 // markRagUpserted): the two legs talk to two different services, and a budget
-// sized to outlast one service's redeploy is not a budget they can split.
+// sized to outlast one service's outage is not a budget they can split.
+//
+// 72 hours, the same patience the stream consumers have for a downstream
+// failure (ADR-001132). It covers a weekend. FAILED is never retried, so a
+// shorter budget turns an ordinary outage into articles missing from the index
+// until somebody re-queues them. The outage itself is reported within minutes
+// by ScheduledJobNotProgressing, not by rows running out of attempts.
+//
+// Still bounded, so that a row one service refuses for ever does not hold one
+// of the claim's ten oldest-first slots for ever.
 //
 // There is no attempt_count column on outbox_events, so this count lives in
 // process memory (outboxRetryTracker) and resets on every harvester restart.
-// The budget is sized in ticks of outboxWorkerTickInterval:
-// (attempts-1) * outboxWorkerTickInterval is the minimum downtime a row
-// survives before going terminal. A first cut at 3 attempts covered only
-// ~10s of a 5s-interval job — far short of a real redeploy (observed 20-60s)
-// — and reproduced the exact incident this fix exists to prevent for any
-// outage longer than a few seconds. 24 attempts covers >=115s, comfortably
-// above the observed 60s ceiling with margin for tick jitter under batch
-// backlog.
-//
-// This is still bounded, not unbounded: a sustained outage (rag-orchestrator
-// crash-looping, a multi-day incident) exhausts it exactly like the old
-// budget did and frees the row instead of occupying the front of the
-// oldest-first claim query forever. Recovering that case is an operational
-// decision (re-queue the FAILED rows), not something this worker should do
-// unbounded and unattended.
-const maxOutboxUpsertAttempts = 24
+const maxOutboxUpsertAttempts = int(72 * time.Hour / outboxWorkerTickInterval)
 
 // isRetryBudgetExhausted reports whether the attempt count has reached or exceeded maxAttempts.
 func isRetryBudgetExhausted(attempt int, maxAttempts int) bool {
@@ -66,7 +61,7 @@ func (t *outboxRetryTracker) recordFailure(id string) int {
 // the attempt budget to full.
 //
 // Reaching the index is progress, and the budget is sized to outlast one
-// downstream service being redeployed (see maxOutboxUpsertAttempts). The row's
+// downstream service's outage (see maxOutboxUpsertAttempts). The row's
 // two legs talk to two different services, so carrying a budget spent on a
 // rag-orchestrator outage over to the ArticleCreated leg hands that leg a
 // window far shorter than the one it was sized for — at worst a single attempt

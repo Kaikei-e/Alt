@@ -163,7 +163,12 @@ func TestModelConformance_OutboxTick(t *testing.T) {
 				tick := &scriptedTick{t: t, cancel: cancel, rows: strings.Count(before, ",") + 1, script: strings.Split(script, ";")}
 				tracker := trackerFromModel(t, before, skipped)
 
-				require.NoError(t, processOutboxEvents(ctx, tick, augur_adapter.NewAugurAdapter(scriptedRagClient{scriptedTick: tick}), tick, tracker))
+				err := processOutboxEvents(ctx, tick, augur_adapter.NewAugurAdapter(scriptedRagClient{scriptedTick: tick}), tick, tracker)
+				if strings.Contains(script, string(domain.OutboxProcessed)) {
+					require.NoError(t, err)
+				} else {
+					require.ErrorIs(t, err, errNothingDelivered)
+				}
 
 				require.Empty(t, tick.script, "the model expects more calls")
 				require.Equal(t, after, modelView(tracker, tick.rows, skipped))
@@ -198,7 +203,7 @@ func TestModelConformance_AttemptsSurviveTicks(t *testing.T) {
 	repo := &refusingRow{row: modelRow(t, "1")}
 	tick := OutboxWorkerJob(repo, &alwaysFailRagIntegration{err: rag_integration_port.ErrRagUpsertTransient}, &stubKnowledgeEventPort{})
 	for range maxOutboxUpsertAttempts {
-		require.NoError(t, tick(t.Context()))
+		require.ErrorIs(t, tick(t.Context()), errNothingDelivered)
 	}
 
 	want := make([]domain.OutboxEventStatus, maxOutboxUpsertAttempts)

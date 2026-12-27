@@ -3,7 +3,7 @@ EXTENDS Naturals, Sequences, FiniteSets
 
 CONSTANTS
   Saves,           \* how many times one article is saved, each time with another text
-  MaxAttempts,     \* maxOutboxUpsertAttempts in outbox_retry_tracker.go, where it is 24
+  MaxAttempts,     \* maxOutboxUpsertAttempts in outbox_retry_tracker.go, where it is 72 hours of ticks
   MaxFaults,       \* kills, timeouts, lost status writes and requeues in one run, in total
   MayHappen        \* which kinds of trouble a run may contain, a subset of Trouble
 

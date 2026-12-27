@@ -63,13 +63,13 @@ func TestProcessOutboxEvents_RagUpsertLands_RefreshesTheAttemptBudget(t *testing
 	retries := newOutboxRetryTracker()
 
 	for tick := 1; tick < maxOutboxUpsertAttempts; tick++ {
-		require.NoError(t, processOutboxEvents(context.Background(), repo, rag, knowledgePort, retries))
+		require.ErrorIs(t, processOutboxEvents(context.Background(), repo, rag, knowledgePort, retries), errNothingDelivered)
 		require.Equal(t, "PENDING", repo.statusOf(eventID),
 			"tick %d: the RAG outage is still inside the %d-attempt budget", tick, maxOutboxUpsertAttempts)
 	}
 
 	// The tick rag-orchestrator comes back: the upsert lands, the append does not.
-	require.NoError(t, processOutboxEvents(context.Background(), repo, rag, knowledgePort, retries))
+	require.ErrorIs(t, processOutboxEvents(context.Background(), repo, rag, knowledgePort, retries), errNothingDelivered)
 	require.Equal(t, maxOutboxUpsertAttempts, rag.upserts, "the last tick's upsert must have been attempted and succeeded")
 
 	assert.Equal(t, "PENDING", repo.statusOf(eventID),
@@ -95,11 +95,11 @@ func TestProcessOutboxEvents_RefreshedAttemptBudget_IsStillBounded(t *testing.T)
 
 	// One tick of RAG outage, so the shared counter is already non-zero when
 	// the upsert lands on the next one.
-	require.NoError(t, processOutboxEvents(context.Background(), repo, rag, knowledgePort, retries))
+	require.ErrorIs(t, processOutboxEvents(context.Background(), repo, rag, knowledgePort, retries), errNothingDelivered)
 	require.Equal(t, "PENDING", repo.statusOf(eventID))
 
 	for attempt := 1; attempt <= maxOutboxUpsertAttempts; attempt++ {
-		require.NoError(t, processOutboxEvents(context.Background(), repo, rag, knowledgePort, retries))
+		require.ErrorIs(t, processOutboxEvents(context.Background(), repo, rag, knowledgePort, retries), errNothingDelivered)
 		if attempt < maxOutboxUpsertAttempts {
 			require.Equal(t, "PENDING", repo.statusOf(eventID),
 				"ArticleCreated attempt %d of %d must still be retried", attempt, maxOutboxUpsertAttempts)
