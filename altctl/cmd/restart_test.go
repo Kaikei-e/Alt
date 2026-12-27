@@ -3,6 +3,9 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"errors"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -144,5 +147,58 @@ func TestRestart_UnsetTimeoutUsesMaxStartupTimeout(t *testing.T) {
 
 	if gotWaitTimeout != 1200*time.Second {
 		t.Errorf("readiness wait timeout = %v, want 1200s (ai stack maxStartupTimeout)", gotWaitTimeout)
+	}
+}
+
+// composeSubcommands returns the docker compose subcommand of every call.
+func composeSubcommands(fake *fakeComposeExecutor) []string {
+	known := []string{"pull", "build", "stop", "rm", "up"}
+	var out []string
+	for _, call := range fake.calls {
+		if i := slices.IndexFunc(call, func(arg string) bool { return slices.Contains(known, arg) }); i >= 0 {
+			out = append(out, call[i])
+		}
+	}
+	return out
+}
+
+func TestRestart_StopsServicesOnlyOnceTheirImagesAreReady(t *testing.T) {
+	origWaitFn := pullWaitFunc
+	pullWaitFunc = func(context.Context, time.Duration) error { return nil }
+	origWait := waitForReadyFunc
+	waitForReadyFunc = func(context.Context, *output.Printer, *compose.Client, []string, []*stack.Stack, time.Duration) (*health.Result, error) {
+		return &health.Result{Ready: true}, nil
+	}
+	t.Cleanup(func() {
+		pullWaitFunc = origWaitFn
+		waitForReadyFunc = origWait
+	})
+
+	for _, tc := range []struct {
+		fails   string
+		want    []string
+		wantErr bool
+	}{
+		{fails: "", want: []string{"pull", "build", "stop", "rm", "up"}},
+		{fails: "pull", want: []string{"pull"}, wantErr: true},
+		{fails: "build", want: []string{"pull", "build"}, wantErr: true},
+	} {
+		t.Run("fails="+tc.fails, func(t *testing.T) {
+			setupRestartTest(t)
+			dryRun = false
+			fake := installFakeComposeClient(t)
+			fake.runFn = func(_ context.Context, _ string, args []string) error {
+				if tc.fails != "" && strings.Contains(strings.Join(args, " "), " "+tc.fails+" ") {
+					return errors.New("exit status 1")
+				}
+				return nil
+			}
+
+			rootCmd.SetArgs([]string{"restart", "core", "--build"})
+			err := rootCmd.Execute()
+
+			require.Equal(t, tc.wantErr, err != nil, "err = %v", err)
+			require.Equal(t, tc.want, slices.Compact(composeSubcommands(fake)))
+		})
 	}
 }
