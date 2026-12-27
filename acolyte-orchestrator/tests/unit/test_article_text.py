@@ -74,6 +74,37 @@ def test_plain_text_passes_through() -> None:
     assert html_to_text("Plain body.") == "Plain body."
 
 
+def test_lines_that_are_only_a_link_are_dropped() -> None:
+    html = (
+        "<p>The council of Exampleville approved the harbour plan on Monday.</p>"
+        "<h2>Related</h2>"
+        '<ul><li><a href="/a"><span>Example Airport reopens</span><time>18:10</time></a></li>'
+        '<li>・<a href="/b">Example Museum extends hours</a> / <a href="/c">Example Zoo closes</a></li></ul>'
+    )
+    assert html_to_text(html).split("\n") == [
+        "The council of Exampleville approved the harbour plan on Monday.",
+        "Related",
+    ]
+
+
+def test_a_link_inside_a_sentence_keeps_the_whole_line() -> None:
+    html = '<p><a href="/corp">Example Corp</a> opened a plant in <a href="/city">Exampleville</a>.</p>'
+    assert html_to_text(html) == "Example Corp opened a plant in Exampleville."
+
+
+def test_link_text_broken_over_several_lines_is_dropped() -> None:
+    assert html_to_text('<p>Body.</p><a href="/a">\n  Example Airport\n  reopens\n</a>') == "Body."
+
+
+def test_an_anchor_without_a_target_is_not_a_link() -> None:
+    assert html_to_text('<p><a id="top">Example Corp opened a plant.</a></p>') == "Example Corp opened a plant."
+
+
+def test_an_unclosed_link_does_not_swallow_the_text_after_it() -> None:
+    html = '<p><a href="/a">Example Corp</p><p>The plan passed.</p><p><a href="/b">Example Zoo closes</a></p>'
+    assert html_to_text(html) == "Example Corp\nThe plan passed."
+
+
 def test_truncate_cuts_at_the_last_sentence_boundary() -> None:
     text = "First sentence here. Second sentence here. Third sentence is long."
     assert truncate_at_sentence(text, max_chars=45) == "First sentence here. Second sentence here."
