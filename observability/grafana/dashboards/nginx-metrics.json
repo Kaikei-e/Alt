@@ -59,12 +59,12 @@
       "targets": [
         {
           "datasource": { "type": "prometheus", "uid": "DS_PROMETHEUS" },
-          "expr": "nginx_connections_active",
-          "legendFormat": "Active",
+          "expr": "plecto_requests_in_flight",
+          "legendFormat": "In flight",
           "refId": "A"
         }
       ],
-      "title": "Active Connections",
+      "title": "Requests in Flight",
       "type": "stat"
     },
     {
@@ -97,7 +97,7 @@
       "targets": [
         {
           "datasource": { "type": "prometheus", "uid": "DS_PROMETHEUS" },
-          "expr": "rate(nginx_http_requests_total[1m])",
+          "expr": "sum(rate(plecto_requests_total[1m]))",
           "legendFormat": "Requests/sec",
           "refId": "A"
         }
@@ -261,8 +261,8 @@
       "targets": [
         {
           "datasource": { "type": "prometheus", "uid": "DS_PROMETHEUS" },
-          "expr": "nginx_up",
-          "legendFormat": "Nginx",
+          "expr": "up{job=\"plecto-proxy\"}",
+          "legendFormat": "Plecto",
           "refId": "A"
         }
       ],
@@ -339,7 +339,7 @@
             "axisBorderShow": false,
             "axisCenteredZero": false,
             "axisColorMode": "text",
-            "axisLabel": "Connections",
+            "axisLabel": "In flight",
             "axisPlacement": "auto",
             "barAlignment": 0,
             "fillOpacity": 30,
@@ -363,30 +363,18 @@
       "targets": [
         {
           "datasource": { "type": "prometheus", "uid": "DS_PROMETHEUS" },
-          "expr": "nginx_connections_active",
-          "legendFormat": "Active",
+          "expr": "plecto_requests_in_flight",
+          "legendFormat": "Requests",
           "refId": "A"
         },
         {
           "datasource": { "type": "prometheus", "uid": "DS_PROMETHEUS" },
-          "expr": "nginx_connections_reading",
-          "legendFormat": "Reading",
+          "expr": "plecto_tunnels_active",
+          "legendFormat": "Tunnels",
           "refId": "B"
-        },
-        {
-          "datasource": { "type": "prometheus", "uid": "DS_PROMETHEUS" },
-          "expr": "nginx_connections_writing",
-          "legendFormat": "Writing",
-          "refId": "C"
-        },
-        {
-          "datasource": { "type": "prometheus", "uid": "DS_PROMETHEUS" },
-          "expr": "nginx_connections_waiting",
-          "legendFormat": "Waiting",
-          "refId": "D"
         }
       ],
-      "title": "Connection States",
+      "title": "Requests and Tunnels in Flight",
       "type": "timeseries"
     },
     {
@@ -407,7 +395,7 @@
           { "matcher": { "id": "byName", "options": "5xx" }, "properties": [{ "id": "color", "value": { "fixedColor": "red", "mode": "fixed" } }] }
         ]
       },
-      "gridPos": { "h": 8, "w": 6, "x": 0, "y": 14 },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 14 },
       "id": 9,
       "options": {
         "legend": { "displayMode": "table", "placement": "right", "values": ["value", "percent"] },
@@ -427,56 +415,6 @@
       ],
       "title": "Status Code Distribution",
       "type": "piechart"
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "DS_PROMETHEUS"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "color": { "mode": "palette-classic" },
-          "custom": {
-            "axisBorderShow": false,
-            "axisCenteredZero": false,
-            "axisColorMode": "text",
-            "axisLabel": "Connections/sec",
-            "axisPlacement": "auto",
-            "barAlignment": 0,
-            "fillOpacity": 30,
-            "gradientMode": "opacity",
-            "lineInterpolation": "smooth",
-            "lineWidth": 2,
-            "pointSize": 5,
-            "showPoints": "never",
-            "stacking": { "group": "A", "mode": "none" }
-          },
-          "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }] }
-        },
-        "overrides": []
-      },
-      "gridPos": { "h": 8, "w": 9, "x": 6, "y": 14 },
-      "id": 10,
-      "options": {
-        "legend": { "calcs": ["mean", "max"], "displayMode": "table", "placement": "bottom" },
-        "tooltip": { "mode": "multi", "sort": "desc" }
-      },
-      "targets": [
-        {
-          "datasource": { "type": "prometheus", "uid": "DS_PROMETHEUS" },
-          "expr": "rate(nginx_connections_accepted[1m])",
-          "legendFormat": "Accepted/sec",
-          "refId": "A"
-        },
-        {
-          "datasource": { "type": "prometheus", "uid": "DS_PROMETHEUS" },
-          "expr": "rate(nginx_connections_handled[1m])",
-          "legendFormat": "Handled/sec",
-          "refId": "B"
-        }
-      ],
-      "title": "Connection Rates",
-      "type": "timeseries"
     },
     {
       "datasource": {
@@ -504,7 +442,7 @@
         },
         "overrides": []
       },
-      "gridPos": { "h": 8, "w": 9, "x": 15, "y": 14 },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 14 },
       "id": 11,
       "options": {
         "barRadius": 0,
@@ -537,217 +475,6 @@
     {
       "collapsed": false,
       "gridPos": { "h": 1, "w": 24, "x": 0, "y": 22 },
-      "id": 102,
-      "panels": [],
-      "title": "Response Details",
-      "type": "row"
-    },
-    {
-      "datasource": {
-        "type": "grafana-clickhouse-datasource",
-        "uid": "DS_CLICKHOUSE"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "color": { "mode": "thresholds" },
-          "custom": {
-            "align": "auto",
-            "cellOptions": { "type": "auto" },
-            "inspect": false
-          },
-          "mappings": [],
-          "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }] }
-        },
-        "overrides": [
-          { "matcher": { "id": "byName", "options": "avg_size" }, "properties": [{ "id": "unit", "value": "decbytes" }] },
-          { "matcher": { "id": "byName", "options": "max_size" }, "properties": [{ "id": "unit", "value": "decbytes" }] },
-          { "matcher": { "id": "byName", "options": "total_size" }, "properties": [{ "id": "unit", "value": "decbytes" }] }
-        ]
-      },
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 23 },
-      "id": 12,
-      "options": {
-        "cellHeight": "sm",
-        "footer": { "countRows": false, "fields": "", "reducer": ["sum"], "show": false },
-        "showHeader": true,
-        "sortBy": [{ "desc": true, "displayName": "requests" }]
-      },
-      "targets": [
-        {
-          "datasource": { "type": "grafana-clickhouse-datasource", "uid": "DS_CLICKHOUSE" },
-          "editorType": "sql",
-          "format": 1,
-          "queryType": "table",
-          "rawSql": "SELECT path, count() as requests, avg(response_size) as avg_size, max(response_size) as max_size, sum(response_size) as total_size FROM http_logs WHERE $__timeFilter(timestamp) GROUP BY path ORDER BY requests DESC LIMIT 20",
-          "refId": "A"
-        }
-      ],
-      "title": "Response Size by Path",
-      "type": "table"
-    },
-    {
-      "datasource": {
-        "type": "grafana-clickhouse-datasource",
-        "uid": "DS_CLICKHOUSE"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "color": { "mode": "thresholds" },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [{ "color": "green", "value": null }]
-          },
-          "unit": "decbytes"
-        },
-        "overrides": []
-      },
-      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 23 },
-      "id": 13,
-      "options": {
-        "colorMode": "value",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "reduceOptions": { "calcs": ["sum"], "fields": "", "values": false },
-        "textMode": "auto"
-      },
-      "targets": [
-        {
-          "datasource": { "type": "grafana-clickhouse-datasource", "uid": "DS_CLICKHOUSE" },
-          "editorType": "sql",
-          "format": 1,
-          "queryType": "table",
-          "rawSql": "SELECT sum(response_size) as total_bytes FROM http_logs WHERE $__timeFilter(timestamp)",
-          "refId": "A"
-        }
-      ],
-      "title": "Total Response Size",
-      "type": "stat"
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "DS_PROMETHEUS"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "color": { "mode": "thresholds" },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [{ "color": "green", "value": null }]
-          }
-        },
-        "overrides": []
-      },
-      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 23 },
-      "id": 14,
-      "options": {
-        "colorMode": "value",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
-        "textMode": "auto"
-      },
-      "targets": [
-        {
-          "datasource": { "type": "prometheus", "uid": "DS_PROMETHEUS" },
-          "expr": "nginx_connections_accepted",
-          "legendFormat": "Accepted",
-          "refId": "A"
-        }
-      ],
-      "title": "Total Accepted Connections",
-      "type": "stat"
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "DS_PROMETHEUS"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "color": { "mode": "thresholds" },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [{ "color": "green", "value": null }]
-          }
-        },
-        "overrides": []
-      },
-      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 27 },
-      "id": 15,
-      "options": {
-        "colorMode": "value",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
-        "textMode": "auto"
-      },
-      "targets": [
-        {
-          "datasource": { "type": "prometheus", "uid": "DS_PROMETHEUS" },
-          "expr": "nginx_connections_handled",
-          "legendFormat": "Handled",
-          "refId": "A"
-        }
-      ],
-      "title": "Total Handled Connections",
-      "type": "stat"
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "DS_PROMETHEUS"
-      },
-      "description": "Shows connection saturation - ratio of active to handled connections",
-      "fieldConfig": {
-        "defaults": {
-          "color": { "mode": "thresholds" },
-          "mappings": [],
-          "max": 1,
-          "min": 0,
-          "thresholds": {
-            "mode": "percentage",
-            "steps": [
-              { "color": "green", "value": null },
-              { "color": "yellow", "value": 70 },
-              { "color": "red", "value": 90 }
-            ]
-          },
-          "unit": "percentunit"
-        },
-        "overrides": []
-      },
-      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 27 },
-      "id": 16,
-      "options": {
-        "minVizHeight": 75,
-        "minVizWidth": 75,
-        "orientation": "auto",
-        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
-        "showThresholdLabels": false,
-        "showThresholdMarkers": true,
-        "sizing": "auto"
-      },
-      "targets": [
-        {
-          "datasource": { "type": "prometheus", "uid": "DS_PROMETHEUS" },
-          "expr": "nginx_connections_active / (nginx_connections_handled + 1)",
-          "legendFormat": "Saturation",
-          "refId": "A"
-        }
-      ],
-      "title": "Connection Saturation",
-      "type": "gauge"
-    },
-    {
-      "collapsed": false,
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 31 },
       "id": 103,
       "panels": [],
       "title": "Errors",
@@ -780,7 +507,7 @@
           { "matcher": { "id": "byName", "options": "status_code" }, "properties": [{ "id": "custom.cellOptions", "value": { "mode": "basic", "type": "color-background" } }] }
         ]
       },
-      "gridPos": { "h": 10, "w": 24, "x": 0, "y": 32 },
+      "gridPos": { "h": 10, "w": 24, "x": 0, "y": 23 },
       "id": 17,
       "options": {
         "cellHeight": "sm",
@@ -804,7 +531,7 @@
   ],
   "refresh": "30s",
   "schemaVersion": 39,
-  "tags": ["nginx", "prometheus", "metrics", "logs", "observability"],
+  "tags": ["plecto", "prometheus", "metrics", "logs", "observability"],
   "templating": {
     "list": [
       {
@@ -840,7 +567,7 @@
   "time": { "from": "now-1h", "to": "now" },
   "timepicker": {},
   "timezone": "browser",
-  "title": "Nginx Overview",
+  "title": "Edge Overview",
   "uid": "nginx-metrics",
   "version": 1,
   "weekStart": ""
