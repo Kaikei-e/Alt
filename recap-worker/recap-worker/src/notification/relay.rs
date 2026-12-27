@@ -171,7 +171,12 @@ impl NotificationRelay {
     /// Returns how many rows the provider accepted.
     pub(crate) async fn tick(&self) -> Result<usize> {
         let result = self.forward_one_batch().await;
-        self.publish_gauges().await;
+        self.publish_backlog_age().await;
+        if result.is_ok() {
+            self.metrics
+                .notification_outbox_last_tick_timestamp
+                .set(unix_time_seconds());
+        }
         result
     }
 
@@ -295,8 +300,7 @@ impl NotificationRelay {
         Ok(false)
     }
 
-    /// Both gauges, every tick. See the comment on their registration.
-    async fn publish_gauges(&self) {
+    async fn publish_backlog_age(&self) {
         match NotificationOutboxDao::oldest_pending_age_seconds(&self.pool).await {
             Ok(age) => self.metrics.notification_outbox_oldest_pending_age.set(age),
             Err(e) => error!(
@@ -304,14 +308,11 @@ impl NotificationRelay {
                 "failed to read notification outbox backlog age; the age gauge is now stale"
             ),
         }
-        self.metrics
-            .notification_outbox_last_tick_timestamp
-            .set(unix_time_seconds());
     }
 }
 
 /// Observability time, not a business fact: this is "when did the loop last
-/// run", which is precisely a wall-clock question.
+/// succeed", which is precisely a wall-clock question.
 fn unix_time_seconds() -> f64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

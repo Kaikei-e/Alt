@@ -226,7 +226,7 @@ impl Metrics {
             )?,
             notification_outbox_last_tick_timestamp: register_gauge_with_registry!(
                 "notification_outbox_last_tick_timestamp_seconds",
-                "Unix time of the last notification outbox relay tick",
+                "Unix time of the last successful notification outbox relay tick",
                 registry
             )?,
             surface_last_success_timestamp_seconds: {
