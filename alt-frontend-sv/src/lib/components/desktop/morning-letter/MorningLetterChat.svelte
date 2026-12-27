@@ -8,6 +8,7 @@ import {
 	streamMorningLetterChat,
 } from "#lib/connect/index.js";
 import { keepDraft } from "#lib/stores/draft.svelte.js";
+import { chatErrorMessage } from "#lib/utils/errorClassification.js";
 import { isImeKey } from "#lib/utils/ime.js";
 import { parseMarkdown } from "#lib/utils/simpleMarkdown.js";
 import { sanitizeHrefUrl } from "#lib/utils/urlSafety.js";
@@ -189,7 +190,7 @@ async function handleSend() {
 				console.error("Chat error:", error);
 				if (!bufferedContent) inputValue ||= messageText;
 				patchAssistantMessage(() => ({
-					message: `Error: ${error.message}. Please try again.`,
+					message: chatErrorMessage(error),
 				}));
 				isLoading = false;
 				currentAbortController = null;
@@ -202,7 +203,7 @@ async function handleSend() {
 		console.error("Chat error:", error);
 		if (!bufferedContent) inputValue ||= messageText;
 		patchAssistantMessage(() => ({
-			message: `Error: ${error instanceof Error ? error.message : "Unknown error"}. Please try again.`,
+			message: chatErrorMessage(error),
 		}));
 		isLoading = false;
 		await scrollToBottom();

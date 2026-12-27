@@ -27,6 +27,7 @@ import { keepDraft } from "#lib/stores/draft.svelte.js";
 import { prefersReducedMotion } from "#lib/stores/motion.svelte.js";
 import { parseAugurUserMessage } from "#lib/utils/augur-entry.js";
 import { formatAugurFallbackMessage } from "#lib/utils/augurFallback.js";
+import { chatErrorMessage } from "#lib/utils/errorClassification.js";
 import { isImeKey } from "#lib/utils/ime.js";
 import {
 	createTypewriterReveal,
@@ -404,7 +405,7 @@ async function handleSend(messageText: string) {
 				console.error("Chat error:", error);
 				returnQuestion();
 				patchAssistantMessage(() => ({
-					message: `Error: ${error.message}. Please try again.`,
+					message: chatErrorMessage(error),
 					failed: true,
 				}));
 				isLoading = false;
@@ -436,7 +437,7 @@ async function handleSend(messageText: string) {
 		console.error("Chat error:", error);
 		returnQuestion();
 		patchAssistantMessage(() => ({
-			message: `Error: ${error instanceof Error ? error.message : "Unknown error"}. Please try again.`,
+			message: chatErrorMessage(error),
 			failed: true,
 		}));
 		isLoading = false;
