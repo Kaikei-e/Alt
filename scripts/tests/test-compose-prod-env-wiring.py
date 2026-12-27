@@ -929,5 +929,106 @@ check(
     lambda: render(env_map(search_indexer)["MEILI_HYBRID_EMBEDDER"], {}) == "bge-m3",
 )
 
+sys.stdout.write("fresh clone: the recap stack\n")
+
+# Read by containers through these compose files only; both need artefacts the
+# operator installs first (docs/runbooks/backup-restore.md, README stack table).
+OPERATOR_INSTALLED_BINDS = {"backup.yaml", "tts.yaml"}
+INIT_DATA_DIR = re.compile(r'\{Name: "([^"]+)", Owner: "([^"]+)", Mode: "([^"]+)"\}')
+
+recap_worker = services["recap-worker"]
+recap_subworker = services["recap-subworker"]
+
+
+def recap_worker_accepts(env: dict[str, str]) -> bool:
+    """The two startup rejections in recap-worker/src/config.rs."""
+    seen = {key: render(value, env) for key, value in env_map(recap_worker).items()}
+    cards_ok = seen["RECAP_CARDS_JOB"] == "disabled" or seen["RECAP_CARDS_USER_ID"] != ""
+    themes_ok = seen["RECAP_THEMES_ENABLED"] == "false" or seen["RECAP_KNOWLEDGE_EMIT"] == "true"
+    return cards_ok and themes_ok
+
+
+def guarded_binds() -> list[tuple[str, str, str]]:
+    """(compose file, service, source) for every bind Compose refuses to create."""
+    return [
+        (path.name, name, volume["source"])
+        for path in production_compose_files()
+        for name, svc in (load_yaml(path).get("services") or {}).items()
+        for volume in svc.get("volumes") or []
+        if isinstance(volume, dict)
+        and (volume.get("bind") or {}).get("create_host_path") is False
+    ]
+
+
+def dirs_init_must_create() -> dict[str, tuple[str, str]]:
+    """{.alt-data name: (owner, mode)} that .env.example points host-prereqs entries at."""
+    entries = load_yaml(MANIFEST)["host_paths"]
+    defaults = {source for _, _, source in guarded_binds()}
+    wanted: dict[str, tuple[str, str]] = {}
+    for entry in entries:
+        for source in defaults:
+            if entry["env"] and "${" + str(entry["env"]) + ":" in source:
+                target = pathlib.PurePosixPath(render(source, fresh_env))
+                if target.parent.name == ".alt-data":
+                    wanted[target.name] = (entry["owner"], entry["mode"])
+    return wanted
+
+
+check(
+    "recap-worker accepts the .env.example job switches",
+    lambda: recap_worker_accepts(fresh_env),
+)
+check(
+    "recap-worker still refuses cards without a user id",
+    lambda: not recap_worker_accepts({**fresh_env, "RECAP_CARDS_JOB": "enabled"}),
+)
+check(
+    "cards and themes stay on where the operator .env does not mention them",
+    lambda: (
+        render(env_map(recap_worker)["RECAP_CARDS_JOB"], {}) == "enabled"
+        and render(env_map(recap_worker)["RECAP_THEMES_ENABLED"], {}) == "true"
+    ),
+)
+check(
+    "recap-worker starts without a Hugging Face token on a fresh clone only",
+    lambda: (
+        render(env_map(recap_worker)["TOKEN_COUNTER_ALLOW_DUMMY_FALLBACK"], fresh_env) == "true"
+        and render(env_map(recap_worker)["TOKEN_COUNTER_ALLOW_DUMMY_FALLBACK"], {}) == "false"
+    ),
+)
+check(
+    "recap-subworker reports the embedding model Topic Cards and Themes require",
+    lambda: (
+        render(env_map(recap_subworker)["RECAP_SUBWORKER_MODEL_BACKEND"], fresh_env)
+        == "ollama-remote"
+        and render(env_map(recap_subworker)["RECAP_SUBWORKER_OLLAMA_EMBED_MODEL"], fresh_env)
+        == "bge-m3"
+    ),
+)
+check(
+    "every bind Compose refuses to create points inside a fresh clone",
+    lambda: (
+        [
+            bind
+            for bind in guarded_binds()
+            if bind[0] not in OPERATOR_INSTALLED_BINDS
+            and not render(bind[2], fresh_env).startswith(("../", "/var/run/docker.sock"))
+        ]
+        == []
+    ),
+)
+check(
+    "altctl init creates exactly those directories with the owner and mode the images need",
+    lambda: (
+        dirs_init_must_create()
+        == {
+            name: (owner, mode)
+            for name, owner, mode in INIT_DATA_DIR.findall(
+                (ROOT / "altctl/internal/setup/datadir.go").read_text(encoding="utf-8")
+            )
+        }
+    ),
+)
+
 sys.stdout.write(f"\n{RESULTS.passed} passed, {RESULTS.failed} failed\n")
 sys.exit(1 if RESULTS.failed else 0)

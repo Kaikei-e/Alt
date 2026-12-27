@@ -21,6 +21,7 @@ import (
 
 	"github.com/alt-project/altctl/internal/fsperm"
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 )
 
 // repoBaseComposeFile resolves compose/base.yaml from this test file's own
@@ -116,6 +117,8 @@ func TestDefaultSecretSpecs_ContainsAllRequired(t *testing.T) {
 			want = SecretClassVAPIDPublicKey
 		case operatorProvided[name]:
 			want = SecretClassOperatorProvided
+		case name == deadmanPingURLFile:
+			want = "operator-file"
 		case name == meiliSearchKeyFile:
 			want = "meili-search-key"
 		case strings.HasPrefix(name, "pki-agent-") && strings.HasSuffix(name, "-jwk.txt"):
@@ -1505,4 +1508,57 @@ func TestGenerateSecrets_ForceRotatesSearchKeyWithMasterKey(t *testing.T) {
 	after := readSecretFixture(t, dir, meiliSearchKeyFile)
 	require.NotEqual(t, before, after)
 	require.Equal(t, registeredSearchKey(readSecretFixture(t, dir, meiliMasterKeyFile)), after)
+}
+
+const deadmanPingURLFile = "deadman_ping_url.txt"
+
+// A secret declared only in a stack's own compose file was never created, so
+// that stack could not start on a fresh clone.
+func TestDefaultSecretSpecs_CoversEverySecretTheAggregateDeclares(t *testing.T) {
+	composeDir := filepath.Dir(repoBaseComposeFile(t))
+	data, err := os.ReadFile(filepath.Join(composeDir, "compose.yaml")) // #nosec G304 -- repo-relative test input
+	require.NoError(t, err)
+	var aggregate struct {
+		Include []string `yaml:"include"`
+	}
+	require.NoError(t, yaml.Unmarshal(data, &aggregate))
+	require.NotEmpty(t, aggregate.Include)
+
+	specs, err := DefaultSecretSpecs()
+	require.NoError(t, err)
+	provisioned := map[string]bool{}
+	for _, spec := range specs {
+		provisioned[spec.Filename] = true
+	}
+
+	for _, file := range aggregate.Include {
+		stackData, err := os.ReadFile(filepath.Join(composeDir, file)) // #nosec G304 -- repo-relative test input
+		require.NoError(t, err)
+		var stack struct {
+			Secrets map[string]secretFileEntry `yaml:"secrets"`
+		}
+		require.NoError(t, yaml.Unmarshal(stackData, &stack))
+		for name, entry := range stack.Secrets {
+			if !provisioned[filepath.Base(entry.File)] {
+				t.Errorf("%s declares secret %s, which altctl init neither creates nor reports", file, name)
+			}
+		}
+	}
+}
+
+// An empty heartbeat URL would let Alertmanager start with a watchdog that
+// goes nowhere, so init reports the file instead of creating a placeholder.
+func TestGenerateSecrets_ReportsMissingHeartbeatURLWithoutPlaceholder(t *testing.T) {
+	dir := t.TempDir()
+	specs, err := specsFromNames([]string{deadmanPingURLFile})
+	require.NoError(t, err)
+
+	result, err := GenerateSecrets(dir, specs, true)
+	require.NoError(t, err)
+	require.Empty(t, result.Created)
+	require.NoFileExists(t, filepath.Join(dir, deadmanPingURLFile))
+
+	pending, err := FindPendingSecrets(dir, specs)
+	require.NoError(t, err)
+	require.Len(t, pending.OperatorProvided, 1)
 }

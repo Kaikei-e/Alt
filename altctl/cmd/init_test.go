@@ -379,6 +379,23 @@ func TestInit_ReportsReplacedSearchKey(t *testing.T) {
 	require.NotContains(t, run(), "Replaced secrets/meili_search_key.txt")
 }
 
+func TestInit_AsksForMissingHeartbeatURL(t *testing.T) {
+	tmpDir := setupInitTest(t)
+	dryRun = false
+	_ = installPassingInitSeams(t)
+
+	rootCmd.SetArgs([]string{"init", "--project-dir", tmpDir})
+	var err error
+	out := captureStdout(t, func() {
+		err = rootCmd.Execute()
+	})
+	require.NoError(t, err)
+
+	require.Contains(t, out, "secrets/deadman_ping_url.txt is missing")
+	require.Contains(t, out, "secrets/hugging_face_token.txt is empty")
+	require.NoFileExists(t, filepath.Join(tmpDir, "secrets", "deadman_ping_url.txt"))
+}
+
 func TestInit_SyncEnv_AppendsOnlyMissingKeysAndNamesThem(t *testing.T) {
 	tmpDir := setupInitTest(t)
 	dryRun = false
