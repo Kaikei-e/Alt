@@ -94,7 +94,7 @@ groups:
       # observes: a revoked token, an exhausted monthly quota, or no egress
       # from the host all surface here and only here.
       #
-      # Two details in the expression are not decoration:
+      # Three details in the expression are not decoration:
       #
       #   sum by (integration)   alertmanager_notifications_failed_total is
       #                          broken down by `reason` and
@@ -102,22 +102,24 @@ groups:
       #                          bare division matches nothing at all and the
       #                          rule would be permanently, invisibly false.
       #
-      #   and ... > 0            Alertmanager pre-registers every integration
-      #                          it knows about — 16 series at zero on a stack
-      #                          that only uses pushover. Without the guard the
-      #                          ratio is 0/0 for fifteen of them; NaN happens
-      #                          to suppress the alert, but "correct because of
-      #                          IEEE 754" is not something anyone should have
-      #                          to rediscover at 03:00.
+      #   [1h]                   a rejected page is retried after 5 minutes and
+      #                          a rejected ticket after 30, so a shorter
+      #                          window empties between two attempts and `for`
+      #                          never completes.
+      #
+      #   and ... >= 2           one timeout is not a dead channel. It also
+      #                          drops the integrations Alertmanager
+      #                          pre-registers and never uses, whose ratio
+      #                          is 0/0.
       - alert: AlertmanagerNotificationsFailing
         expr: |
           (
-            sum by (integration) (rate(alertmanager_notifications_failed_total[5m]))
+            sum by (integration) (increase(alertmanager_notifications_failed_total[1h]))
             /
-            sum by (integration) (rate(alertmanager_notifications_total[5m]))
-          ) > 0.01
+            sum by (integration) (increase(alertmanager_notifications_total[1h]))
+          ) >= 0.5
           and
-          sum by (integration) (rate(alertmanager_notifications_total[5m])) > 0
+          sum by (integration) (increase(alertmanager_notifications_failed_total[1h])) >= 2
         for: 5m
         labels:
           severity: page
