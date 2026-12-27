@@ -216,6 +216,7 @@ pub struct Config {
     subgenre_max_docs_per_genre: usize,
     subgenre_target_docs_per_subgenre: usize,
     subgenre_max_k: usize,
+    evidence_max_articles_per_genre: NonZeroUsize,
     subworker_coarse_classify_timeout: Duration,
     recap_pre_refresh_graph: FeatureToggle,
     recap_pre_refresh_timeout: Duration,
@@ -386,6 +387,7 @@ struct SubworkerConfig {
     subgenre_max_docs_per_genre: usize,
     subgenre_target_docs_per_subgenre: usize,
     subgenre_max_k: usize,
+    evidence_max_articles_per_genre: NonZeroUsize,
     coarse_classify_timeout: Duration,
 }
 
@@ -607,6 +609,7 @@ impl Config {
             subgenre_max_docs_per_genre: subworker.subgenre_max_docs_per_genre,
             subgenre_target_docs_per_subgenre: subworker.subgenre_target_docs_per_subgenre,
             subgenre_max_k: subworker.subgenre_max_k,
+            evidence_max_articles_per_genre: subworker.evidence_max_articles_per_genre,
             subworker_coarse_classify_timeout: subworker.coarse_classify_timeout,
             recap_pre_refresh_graph: pre_refresh.recap_pre_refresh_graph,
             recap_pre_refresh_timeout: pre_refresh.recap_pre_refresh_timeout,
@@ -846,6 +849,11 @@ impl Config {
     #[must_use]
     pub fn subgenre_max_k(&self) -> usize {
         self.subgenre_max_k
+    }
+
+    #[must_use]
+    pub fn evidence_max_articles_per_genre(&self) -> NonZeroUsize {
+        self.evidence_max_articles_per_genre
     }
 
     /// Per-call timeout for `SubworkerClient::classify_coarse`. Bounds how
@@ -1370,6 +1378,8 @@ fn load_subworker_config() -> Result<SubworkerConfig, ConfigError> {
     let subgenre_max_docs = parse_usize("RECAP_SUBGENRE_MAX_DOCS_PER_GENRE", 200)?;
     let subgenre_target_docs = parse_usize("RECAP_SUBGENRE_TARGET_DOCS_PER_SUBGENRE", 50)?;
     let subgenre_max_k = parse_usize("RECAP_SUBGENRE_MAX_K", 10)?;
+    let evidence_max_articles_per_genre =
+        parse_non_zero_usize("RECAP_EVIDENCE_MAX_ARTICLES_PER_GENRE", 10)?;
     let coarse_classify_timeout =
         parse_duration_secs("RECAP_SUBWORKER_COARSE_CLASSIFY_TIMEOUT_SECS", 30)?;
     Ok(SubworkerConfig {
@@ -1378,6 +1388,7 @@ fn load_subworker_config() -> Result<SubworkerConfig, ConfigError> {
         subgenre_max_docs_per_genre: subgenre_max_docs,
         subgenre_target_docs_per_subgenre: subgenre_target_docs,
         subgenre_max_k,
+        evidence_max_articles_per_genre,
         coarse_classify_timeout,
     })
 }
@@ -2362,6 +2373,7 @@ mod tests {
             assert_eq!(config.llm_prompt_version(), "recap-ja-v2");
             assert!((config.recap_summary_temperature() - 0.0).abs() < f64::EPSILON);
             assert_eq!(config.llm_max_concurrency().get(), 1);
+            assert_eq!(config.evidence_max_articles_per_genre().get(), 10);
             assert_eq!(
                 config.http_bind(),
                 "0.0.0.0:9005".parse::<SocketAddr>().unwrap()
@@ -3529,6 +3541,26 @@ mod tests {
             assert_eq!(config.cards_catchup(), CardsCatchupConfig::Disabled);
             assert!(!config.cards_catchup_enabled());
         });
+    }
+
+    #[test]
+    fn from_env_rejects_zero_evidence_articles_per_genre() {
+        let res = {
+            let _lock = ENV_MUTEX.lock().expect("env mutex");
+            let mut vars = required_base();
+            vars.push(("RECAP_EVIDENCE_MAX_ARTICLES_PER_GENRE", Some("0")));
+            temp_env::with_vars(vars, Config::from_env)
+        };
+        assert!(
+            matches!(
+                res,
+                Err(ConfigError::Invalid {
+                    name: "RECAP_EVIDENCE_MAX_ARTICLES_PER_GENRE",
+                    ..
+                })
+            ),
+            "RECAP_EVIDENCE_MAX_ARTICLES_PER_GENRE=0 must be rejected, got: {res:?}"
+        );
     }
 
     #[test]

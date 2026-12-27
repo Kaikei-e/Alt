@@ -347,6 +347,7 @@ Configuration is handled via `src/config.rs` (env vars) and dynamic DB overrides
 *   `LLM_PROMPT_VERSION`: Prompt blueprint version sent to news-creator (default: `recap-ja-v2`).
 *   `LLM_SUMMARY_TIMEOUT_SECS`: Timeout for a single genre's summary generation (default: 900s in Compose `compose/recap.yaml`, 600s in code `config.rs`; increased for hierarchical Map-Reduce).
 *   `RECAP_BATCH_SUMMARY_CHUNK_SIZE`: Number of summary requests per batch call (default: 3; reduced from 25→10→3 to avoid batch HTTP timeouts).
+*   `RECAP_EVIDENCE_MAX_ARTICLES_PER_GENRE`: Most articles of one genre that feed its summary (default: 10; `0` is rejected at startup; `other` never takes more than 5).
 *   `RECAP_MAX_DEGRADED_GENRE_RATIO`: Maximum tolerated ratio of failed genres before marking the job `failed` instead of `completed` (default: 0.5).
 
 #### HTTP Retry & Backpressure

@@ -1,3 +1,5 @@
+use std::num::NonZeroUsize;
+
 use anyhow::{Context, Result};
 use uuid::Uuid;
 
@@ -445,6 +447,7 @@ impl StageExecutor<'_> {
         job: &JobContext,
         resume_stage_idx: usize,
         selected: StageInput<SelectedSummary>,
+        max_articles_per_genre: NonZeroUsize,
     ) -> Result<EvidenceBundle> {
         if resume_stage_idx <= 5 {
             let selected = selected.require("evidence")?;
@@ -455,6 +458,7 @@ impl StageExecutor<'_> {
                     assignments: selected.assignments,
                     genre_distribution: std::collections::HashMap::new(),
                 },
+                max_articles_per_genre,
             ))
         } else {
             Ok(EvidenceBundle {

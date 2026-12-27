@@ -436,8 +436,12 @@ impl PipelineOrchestrator {
         resume_stage_idx: usize,
         selected: executor::StageInput<super::select::SelectedSummary>,
     ) -> Result<persist::PersistResult> {
-        let evidence_bundle =
-            executor::StageExecutor::build_evidence_bundle(job, resume_stage_idx, selected)?;
+        let evidence_bundle = executor::StageExecutor::build_evidence_bundle(
+            job,
+            resume_stage_idx,
+            selected,
+            self.config.evidence_max_articles_per_genre(),
+        )?;
         // evidence ステージの状態遷移を記録（実際の状態保存は不要だが、Status History への記録が必要）
         if resume_stage_idx <= 5 {
             executor

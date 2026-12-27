@@ -3,7 +3,7 @@
 /// GenreStageの出力から、各ジャンルごとに記事をグループ化し、
 /// Subworkerに送信するための証拠コーパスを構築します。
 use std::collections::{HashMap, HashSet};
-use std::convert::TryFrom;
+use std::num::NonZeroUsize;
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -15,6 +15,8 @@ use super::genre::{GenreAssignment, GenreBundle};
 
 /// Subworkerが受け付ける文の最小文字数（空白除外）。
 const MIN_SENTENCE_LENGTH_CHARS: usize = 20;
+
+const MAX_OTHER_ARTICLES: usize = 5;
 
 /// ジャンル別の証拠コーパス。
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -86,7 +88,11 @@ struct ScoredAssignment<'a> {
 
 impl EvidenceBundle {
     /// GenreBundleから証拠コーパスを構築する。
-    pub(crate) fn from_genre_bundle(job_id: Uuid, bundle: GenreBundle) -> Self {
+    pub(crate) fn from_genre_bundle(
+        job_id: Uuid,
+        bundle: GenreBundle,
+        max_articles_per_genre: NonZeroUsize,
+    ) -> Self {
         let genre_groups = group_assignments_by_genre(&bundle.assignments);
 
         let total_genres = genre_groups.len();
@@ -105,7 +111,7 @@ impl EvidenceBundle {
         let mut completed_genres = 0usize;
 
         for (genre, assignments) in &genre_groups {
-            let corpus = build_genre_corpus(genre, assignments, now);
+            let corpus = build_genre_corpus(genre, assignments, now, max_articles_per_genre.get());
 
             completed_genres += 1;
             info!(
@@ -179,9 +185,9 @@ fn group_assignments_by_genre(
 ) -> HashMap<String, Vec<&GenreAssignment>> {
     let mut genre_groups: HashMap<String, Vec<&GenreAssignment>> = HashMap::new();
     for assignment in assignments {
-        for genre in &assignment.genres {
+        if let Some(genre) = assignment.primary_genre() {
             genre_groups
-                .entry(genre.clone())
+                .entry(genre.to_string())
                 .or_default()
                 .push(assignment);
         }
@@ -189,29 +195,29 @@ fn group_assignments_by_genre(
     genre_groups
 }
 
-fn dynamic_min_docs(genre: &str, n_g: usize) -> usize {
+fn article_limit(genre: &str, max_articles_per_genre: usize) -> usize {
+    // "other" mixes unrelated stories, so a longer list only dilutes the summary.
     if genre == "other" {
-        return 5;
-    }
-    let computed_f64 = (n_g as f64 * 0.2).ceil().max(0.0);
-    // computed_f64は既に非負（.max(0.0)で保証）かつusize::MAX以下であることを確認済み
-    let computed = if computed_f64 <= usize::MAX as f64 && computed_f64 >= 0.0 {
-        // f64をfloor()で整数に丸めてからi64に変換し、usizeに変換（符号損失を回避）
-        let value_i64 = computed_f64.floor() as i64;
-        usize::try_from(value_i64).unwrap_or(0)
+        max_articles_per_genre.min(MAX_OTHER_ARTICLES)
     } else {
-        usize::MAX
-    };
-    computed.clamp(3, 20)
+        max_articles_per_genre
+    }
 }
 
 fn build_genre_corpus(
     genre: &str,
     assignments: &[&GenreAssignment],
     now: DateTime<Utc>,
+    max_articles_per_genre: usize,
 ) -> EvidenceCorpus {
     let mut scored_assignments: Vec<ScoredAssignment> = assignments
         .iter()
+        .filter(|a| {
+            a.article
+                .sentences
+                .iter()
+                .any(|sentence| sentence_has_required_length(sentence))
+        })
         .map(|&a| {
             let score = calculate_score(a, genre, now, assignments);
             ScoredAssignment {
@@ -228,10 +234,9 @@ fn build_genre_corpus(
     });
 
     let deduplicated = deduplicate_assignments(scored_assignments);
-    let min_docs = dynamic_min_docs(genre, assignments.len());
     let selected: Vec<&GenreAssignment> = deduplicated
         .into_iter()
-        .take(min_docs)
+        .take(article_limit(genre, max_articles_per_genre))
         .map(|sa| sa.assignment)
         .collect();
 
@@ -524,6 +529,8 @@ mod tests {
     use super::super::genre::{FeatureProfile, GenreCandidate};
     use super::*;
 
+    const LIMIT: NonZeroUsize = NonZeroUsize::new(10).unwrap();
+
     fn create_assignment(
         id: &str,
         genres: Vec<&str>,
@@ -586,7 +593,7 @@ mod tests {
         let assignments = vec![
             create_assignment(
                 "art-1",
-                vec!["ai", "tech"],
+                vec!["ai"],
                 vec!["This sentence is sufficiently descriptive for clustering validation."],
                 "en",
             ),
@@ -613,7 +620,7 @@ mod tests {
             genre_distribution: HashMap::new(),
         };
 
-        let evidence = EvidenceBundle::from_genre_bundle(job_id, bundle);
+        let evidence = EvidenceBundle::from_genre_bundle(job_id, bundle, LIMIT);
 
         // aiとtechの2つのジャンルがある
         assert_eq!(evidence.corpora.len(), 2);
@@ -637,10 +644,10 @@ mod tests {
             .sum();
         assert_eq!(ai_corpus.metadata.character_count, expected_ai_chars);
 
-        // techジャンルには2つの記事（art-1とart-2）
+        // techジャンルには1つの記事（art-2）
         let tech_corpus = evidence.get_corpus("tech").unwrap();
-        assert_eq!(tech_corpus.articles.len(), 2);
-        assert_eq!(tech_corpus.total_sentences, 3);
+        assert_eq!(tech_corpus.articles.len(), 1);
+        assert_eq!(tech_corpus.total_sentences, 2);
         let expected_tech_chars: usize = tech_corpus
             .articles
             .iter()
@@ -687,7 +694,7 @@ mod tests {
             genre_distribution: HashMap::new(),
         };
 
-        let evidence = EvidenceBundle::from_genre_bundle(job_id, bundle);
+        let evidence = EvidenceBundle::from_genre_bundle(job_id, bundle, LIMIT);
         let ai_corpus = evidence.get_corpus("ai").unwrap();
 
         assert_eq!(ai_corpus.metadata.article_count, 3);
@@ -736,7 +743,7 @@ mod tests {
             genre_distribution: HashMap::new(),
         };
 
-        let evidence = EvidenceBundle::from_genre_bundle(job_id, bundle);
+        let evidence = EvidenceBundle::from_genre_bundle(job_id, bundle, LIMIT);
 
         assert_eq!(evidence.genres().len(), 2);
         assert_eq!(evidence.total_articles(), 2);
@@ -772,7 +779,7 @@ mod tests {
             genre_distribution: HashMap::new(),
         };
 
-        let evidence = EvidenceBundle::from_genre_bundle(job_id, bundle);
+        let evidence = EvidenceBundle::from_genre_bundle(job_id, bundle, LIMIT);
         let ai_corpus = evidence.get_corpus("ai").unwrap();
         let article = &ai_corpus.articles[0];
 
@@ -803,7 +810,7 @@ mod tests {
             genre_distribution: HashMap::new(),
         };
 
-        let evidence = EvidenceBundle::from_genre_bundle(job_id, bundle);
+        let evidence = EvidenceBundle::from_genre_bundle(job_id, bundle, LIMIT);
         let ai_corpus = evidence.get_corpus("ai").unwrap();
 
         assert_eq!(ai_corpus.articles.len(), 1);
@@ -848,7 +855,8 @@ mod tests {
             })
             .collect();
 
-        let evidence = EvidenceBundle::from_genre_bundle(Uuid::nil(), bundle_of(assignments));
+        let evidence =
+            EvidenceBundle::from_genre_bundle(Uuid::nil(), bundle_of(assignments), LIMIT);
 
         assert_eq!(articles_in(&evidence, "ai").len(), 8);
     }
@@ -862,7 +870,8 @@ mod tests {
             })
             .collect();
 
-        let evidence = EvidenceBundle::from_genre_bundle(Uuid::nil(), bundle_of(assignments));
+        let evidence =
+            EvidenceBundle::from_genre_bundle(Uuid::nil(), bundle_of(assignments), LIMIT);
 
         assert_eq!(articles_in(&evidence, "ai").len(), 10);
     }
@@ -884,7 +893,8 @@ mod tests {
             "en",
         ));
 
-        let evidence = EvidenceBundle::from_genre_bundle(Uuid::nil(), bundle_of(assignments));
+        let evidence =
+            EvidenceBundle::from_genre_bundle(Uuid::nil(), bundle_of(assignments), LIMIT);
 
         assert_eq!(articles_in(&evidence, "other"), vec!["usable"]);
     }
@@ -901,7 +911,8 @@ mod tests {
             create_assignment("kept", vec!["software_dev"], vec![USABLE_SENTENCE], "en"),
         ];
 
-        let evidence = EvidenceBundle::from_genre_bundle(Uuid::nil(), bundle_of(assignments));
+        let evidence =
+            EvidenceBundle::from_genre_bundle(Uuid::nil(), bundle_of(assignments), LIMIT);
 
         assert_eq!(articles_in(&evidence, "software_dev_001"), vec!["split"]);
         assert_eq!(articles_in(&evidence, "software_dev"), vec!["kept"]);
