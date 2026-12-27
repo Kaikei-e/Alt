@@ -424,17 +424,17 @@ func (m *MockSummarizeJobRepository) EXPECT() *MockSummarizeJobRepositoryMockRec
 }
 
 // CompleteJobWithNotification mocks base method.
-func (m *MockSummarizeJobRepository) CompleteJobWithNotification(ctx context.Context, jobID, summary, userID, articleID string) error {
+func (m *MockSummarizeJobRepository) CompleteJobWithNotification(ctx context.Context, job *domain.SummarizeJob, summary, userID string) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "CompleteJobWithNotification", ctx, jobID, summary, userID, articleID)
+	ret := m.ctrl.Call(m, "CompleteJobWithNotification", ctx, job, summary, userID)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // CompleteJobWithNotification indicates an expected call of CompleteJobWithNotification.
-func (mr *MockSummarizeJobRepositoryMockRecorder) CompleteJobWithNotification(ctx, jobID, summary, userID, articleID any) *gomock.Call {
+func (mr *MockSummarizeJobRepositoryMockRecorder) CompleteJobWithNotification(ctx, job, summary, userID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CompleteJobWithNotification", reflect.TypeOf((*MockSummarizeJobRepository)(nil).CompleteJobWithNotification), ctx, jobID, summary, userID, articleID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CompleteJobWithNotification", reflect.TypeOf((*MockSummarizeJobRepository)(nil).CompleteJobWithNotification), ctx, job, summary, userID)
 }
 
 // CountInvalidatedCompletedJobs mocks base method.
@@ -572,6 +572,21 @@ func (mr *MockSummarizeJobRepositoryMockRecorder) HasRecentSuccessfulJob(ctx, ar
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "HasRecentSuccessfulJob", reflect.TypeOf((*MockSummarizeJobRepository)(nil).HasRecentSuccessfulJob), ctx, articleID, since)
 }
 
+// HoldsLease mocks base method.
+func (m *MockSummarizeJobRepository) HoldsLease(ctx context.Context, job *domain.SummarizeJob) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "HoldsLease", ctx, job)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// HoldsLease indicates an expected call of HoldsLease.
+func (mr *MockSummarizeJobRepositoryMockRecorder) HoldsLease(ctx, job any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "HoldsLease", reflect.TypeOf((*MockSummarizeJobRepository)(nil).HoldsLease), ctx, job)
+}
+
 // InvalidateCompletedJobSummary mocks base method.
 func (m *MockSummarizeJobRepository) InvalidateCompletedJobSummary(ctx context.Context, articleID string) error {
 	m.ctrl.T.Helper()
@@ -602,15 +617,15 @@ func (mr *MockSummarizeJobRepositoryMockRecorder) RecoverStuckJobs(ctx any) *gom
 }
 
 // UpdateJobStatus mocks base method.
-func (m *MockSummarizeJobRepository) UpdateJobStatus(ctx context.Context, jobID string, status domain.SummarizeJobStatus, summary, errorMessage string) error {
+func (m *MockSummarizeJobRepository) UpdateJobStatus(ctx context.Context, job *domain.SummarizeJob, status domain.SummarizeJobStatus, summary, errorMessage string) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "UpdateJobStatus", ctx, jobID, status, summary, errorMessage)
+	ret := m.ctrl.Call(m, "UpdateJobStatus", ctx, job, status, summary, errorMessage)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // UpdateJobStatus indicates an expected call of UpdateJobStatus.
-func (mr *MockSummarizeJobRepositoryMockRecorder) UpdateJobStatus(ctx, jobID, status, summary, errorMessage any) *gomock.Call {
+func (mr *MockSummarizeJobRepositoryMockRecorder) UpdateJobStatus(ctx, job, status, summary, errorMessage any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateJobStatus", reflect.TypeOf((*MockSummarizeJobRepository)(nil).UpdateJobStatus), ctx, jobID, status, summary, errorMessage)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateJobStatus", reflect.TypeOf((*MockSummarizeJobRepository)(nil).UpdateJobStatus), ctx, job, status, summary, errorMessage)
 }

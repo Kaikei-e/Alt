@@ -52,19 +52,19 @@ func dequeueOne(t *testing.T, repo SummarizeJobRepository) *domain.SummarizeJob 
 // summarizeWrites is every way a worker can end its hold on a job.
 var summarizeWrites = map[string]func(context.Context, SummarizeJobRepository, *domain.SummarizeJob) error{
 	"complete": func(ctx context.Context, repo SummarizeJobRepository, job *domain.SummarizeJob) error {
-		return repo.UpdateJobStatus(ctx, job.JobID.String(), domain.SummarizeJobStatusCompleted, "late summary", "")
+		return repo.UpdateJobStatus(ctx, job, domain.SummarizeJobStatusCompleted, "late summary", "")
 	},
 	"complete with notification": func(ctx context.Context, repo SummarizeJobRepository, job *domain.SummarizeJob) error {
-		return repo.CompleteJobWithNotification(ctx, job.JobID.String(), "late summary", uuid.NewString(), job.ArticleID)
+		return repo.CompleteJobWithNotification(ctx, job, "late summary", uuid.NewString())
 	},
 	"fail": func(ctx context.Context, repo SummarizeJobRepository, job *domain.SummarizeJob) error {
-		return repo.UpdateJobStatus(ctx, job.JobID.String(), domain.SummarizeJobStatusFailed, "", "late failure")
+		return repo.UpdateJobStatus(ctx, job, domain.SummarizeJobStatusFailed, "", "late failure")
 	},
 	"dead letter": func(ctx context.Context, repo SummarizeJobRepository, job *domain.SummarizeJob) error {
-		return repo.UpdateJobStatus(ctx, job.JobID.String(), domain.SummarizeJobStatusDeadLetter, "", "late failure")
+		return repo.UpdateJobStatus(ctx, job, domain.SummarizeJobStatusDeadLetter, "", "late failure")
 	},
 	"release": func(ctx context.Context, repo SummarizeJobRepository, job *domain.SummarizeJob) error {
-		return repo.UpdateJobStatus(ctx, job.JobID.String(), domain.SummarizeJobStatusPending, "", "")
+		return repo.UpdateJobStatus(ctx, job, domain.SummarizeJobStatusPending, "", "")
 	},
 }
 
@@ -92,14 +92,14 @@ func TestSummarizeJobLease_LateWorkerCannotOverwriteNewHolder(t *testing.T) {
 				require.Equal(t, jobID, holder.JobID.String())
 
 				if newHolderDone {
-					require.NoError(t, repo.UpdateJobStatus(t.Context(), holder.JobID.String(), domain.SummarizeJobStatusCompleted, "new summary", ""))
+					require.NoError(t, repo.UpdateJobStatus(t.Context(), holder, domain.SummarizeJobStatusCompleted, "new summary", ""))
 				}
 				const snapshot = `SELECT to_jsonb(q) FROM summarize_job_queue q WHERE job_id = $1`
 				before := rowState(t, pool, snapshot, jobID)
 
 				err = lateWrite(t.Context(), repo, late)
 
-				assert.Error(t, err)
+				require.ErrorIs(t, err, domain.ErrLeaseLost)
 				assert.JSONEq(t, before, rowState(t, pool, snapshot, jobID))
 				var notifications int
 				require.NoError(t, pool.QueryRow(t.Context(), `SELECT count(*) FROM notification_outbox`).Scan(&notifications))
@@ -162,13 +162,13 @@ func TestRecoverStuckJobs_WaitsOutTheSlowestModelCall(t *testing.T) {
 // by the state it leaves behind.
 var outboxWrites = map[string]func(context.Context, NotificationOutboxRepository, domain.NotificationOutboxRow) error{
 	"forwarded": func(ctx context.Context, repo NotificationOutboxRepository, row domain.NotificationOutboxRow) error {
-		return repo.MarkForwarded(ctx, row.ID)
+		return repo.MarkForwarded(ctx, row)
 	},
 	"pending": func(ctx context.Context, repo NotificationOutboxRepository, row domain.NotificationOutboxRow) error {
-		return repo.MarkAttemptFailed(ctx, row.ID, time.Minute, "late failure")
+		return repo.MarkAttemptFailed(ctx, row, time.Minute, "late failure")
 	},
 	"dead": func(ctx context.Context, repo NotificationOutboxRepository, row domain.NotificationOutboxRow) error {
-		return repo.MarkDead(ctx, row.ID, "late failure")
+		return repo.MarkDead(ctx, row, "late failure")
 	},
 }
 
@@ -205,14 +205,14 @@ func TestNotificationOutboxLease_LateRelayCannotOverwriteNewHolder(t *testing.T)
 				require.NoError(t, err)
 				holder := claimOne(t, repo, "relay-b")
 				if newHolderDone {
-					require.NoError(t, repo.MarkForwarded(t.Context(), holder.ID))
+					require.NoError(t, repo.MarkForwarded(t.Context(), holder))
 				}
 				const snapshot = `SELECT to_jsonb(o) FROM notification_outbox o`
 				before := rowState(t, pool, snapshot)
 
 				err = lateWrite(t.Context(), repo, late)
 
-				assert.Error(t, err)
+				require.ErrorIs(t, err, domain.ErrLeaseLost)
 				assert.JSONEq(t, before, rowState(t, pool, snapshot))
 			})
 		}

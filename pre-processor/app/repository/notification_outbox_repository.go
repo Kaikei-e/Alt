@@ -26,9 +26,11 @@ type NotificationOutboxRepository interface {
 	// the claim already committed, so the caller can never hold a transaction
 	// open across the forward RPC.
 	ClaimBatch(ctx context.Context, lockedBy string, limit int, lease time.Duration) ([]domain.NotificationOutboxRow, error)
-	MarkForwarded(ctx context.Context, id string) error
-	MarkAttemptFailed(ctx context.Context, id string, retryIn time.Duration, reason string) error
-	MarkDead(ctx context.Context, id string, reason string) error
+	// The Mark methods end the caller's hold on a row it claimed. They return
+	// domain.ErrLeaseLost, and write nothing, when another relay took the row.
+	MarkForwarded(ctx context.Context, row domain.NotificationOutboxRow) error
+	MarkAttemptFailed(ctx context.Context, row domain.NotificationOutboxRow, retryIn time.Duration, reason string) error
+	MarkDead(ctx context.Context, row domain.NotificationOutboxRow, reason string) error
 	// OldestPendingAge reports how long the oldest un-forwarded row has been
 	// waiting, or 0 when the backlog is empty.
 	OldestPendingAge(ctx context.Context) (time.Duration, error)
@@ -61,10 +63,14 @@ const claimNotificationBatchQuery = `
 		RETURNING id, dedupe_key, user_id, kind, payload, occurred_at, attempts
 	`
 
+// Every closing write matches attempts as well as the id. The claim advances
+// attempts, so the count a relay was handed identifies its own hold: once the
+// lease expires and another relay claims the row, the old count matches
+// nothing.
 const markNotificationForwardedQuery = `
 		UPDATE notification_outbox
 		SET state = 'forwarded', forwarded_at = clock_timestamp(), locked_by = NULL, last_error = NULL
-		WHERE id = $1
+		WHERE id = $1 AND state = 'forwarding' AND attempts = $2
 	`
 
 const markNotificationAttemptFailedQuery = `
@@ -73,13 +79,13 @@ const markNotificationAttemptFailedQuery = `
 		    next_attempt_at = clock_timestamp() + make_interval(secs => $1),
 		    last_error = $2,
 		    locked_by = NULL
-		WHERE id = $3
+		WHERE id = $3 AND state = 'forwarding' AND attempts = $4
 	`
 
 const markNotificationDeadQuery = `
 		UPDATE notification_outbox
 		SET state = 'dead', last_error = $1, locked_by = NULL
-		WHERE id = $2
+		WHERE id = $2 AND state = 'forwarding' AND attempts = $3
 	`
 
 // oldestPendingNotificationAgeQuery reports the backlog age as a number in
@@ -158,35 +164,31 @@ func (r *notificationOutboxRepository) ClaimBatch(ctx context.Context, lockedBy 
 	return claimed, nil
 }
 
-func (r *notificationOutboxRepository) MarkForwarded(ctx context.Context, id string) error {
-	if r.db == nil {
-		return fmt.Errorf("database connection is nil")
-	}
-	if _, err := r.db.Exec(ctx, markNotificationForwardedQuery, id); err != nil {
-		return fmt.Errorf("mark notification forwarded: %w", err)
-	}
-	return nil
+func (r *notificationOutboxRepository) MarkForwarded(ctx context.Context, row domain.NotificationOutboxRow) error {
+	return r.endLease(ctx, "mark notification forwarded", markNotificationForwardedQuery, row.ID, row.Attempts)
 }
 
-func (r *notificationOutboxRepository) MarkAttemptFailed(ctx context.Context, id string, retryIn time.Duration, reason string) error {
-	if r.db == nil {
-		return fmt.Errorf("database connection is nil")
-	}
+func (r *notificationOutboxRepository) MarkAttemptFailed(ctx context.Context, row domain.NotificationOutboxRow, retryIn time.Duration, reason string) error {
 	if retryIn < 0 {
 		retryIn = 0
 	}
-	if _, err := r.db.Exec(ctx, markNotificationAttemptFailedQuery, retryIn.Seconds(), reason, id); err != nil {
-		return fmt.Errorf("mark notification attempt failed: %w", err)
-	}
-	return nil
+	return r.endLease(ctx, "mark notification attempt failed", markNotificationAttemptFailedQuery, retryIn.Seconds(), reason, row.ID, row.Attempts)
 }
 
-func (r *notificationOutboxRepository) MarkDead(ctx context.Context, id string, reason string) error {
+func (r *notificationOutboxRepository) MarkDead(ctx context.Context, row domain.NotificationOutboxRow, reason string) error {
+	return r.endLease(ctx, "mark notification dead", markNotificationDeadQuery, reason, row.ID, row.Attempts)
+}
+
+func (r *notificationOutboxRepository) endLease(ctx context.Context, action, query string, args ...any) error {
 	if r.db == nil {
 		return fmt.Errorf("database connection is nil")
 	}
-	if _, err := r.db.Exec(ctx, markNotificationDeadQuery, reason, id); err != nil {
-		return fmt.Errorf("mark notification dead: %w", err)
+	result, err := r.db.Exec(ctx, query, args...)
+	if err != nil {
+		return fmt.Errorf("%s: %w", action, err)
+	}
+	if result.RowsAffected() == 0 {
+		return fmt.Errorf("%s: %w", action, domain.ErrLeaseLost)
 	}
 	return nil
 }

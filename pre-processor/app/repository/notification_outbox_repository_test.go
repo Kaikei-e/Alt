@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"pre-processor/domain"
+
 	"github.com/pashagolub/pgxmock/v6"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -64,14 +66,16 @@ func TestClaimBatchQuery_ShapeInvariants(t *testing.T) {
 		"due-ness is decided by the database clock, not by the relay host's")
 }
 
+var heldNotification = domain.NotificationOutboxRow{ID: "row-1", Attempts: 3}
+
 func TestMarkForwarded_ClearsTheLease(t *testing.T) {
 	repo, mock := newMockOutboxRepo(t)
 
 	mock.ExpectExec(`UPDATE notification_outbox`).
-		WithArgs("row-1").
+		WithArgs("row-1", 3).
 		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
 
-	require.NoError(t, repo.MarkForwarded(context.Background(), "row-1"))
+	require.NoError(t, repo.MarkForwarded(context.Background(), heldNotification))
 	require.NoError(t, mock.ExpectationsWereMet())
 	assert.Contains(t, markNotificationForwardedQuery, "locked_by = NULL")
 }
@@ -82,10 +86,10 @@ func TestMarkAttemptFailed_SchedulesTheRetry(t *testing.T) {
 	repo, mock := newMockOutboxRepo(t)
 
 	mock.ExpectExec(`UPDATE notification_outbox`).
-		WithArgs((40 * time.Second).Seconds(), "connection refused", "row-1").
+		WithArgs((40 * time.Second).Seconds(), "connection refused", "row-1", 3).
 		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
 
-	require.NoError(t, repo.MarkAttemptFailed(context.Background(), "row-1", 40*time.Second, "connection refused"))
+	require.NoError(t, repo.MarkAttemptFailed(context.Background(), heldNotification, 40*time.Second, "connection refused"))
 	require.NoError(t, mock.ExpectationsWereMet())
 	assert.Contains(t, markNotificationAttemptFailedQuery, "state = 'pending'")
 	assert.Contains(t, markNotificationAttemptFailedQuery, "clock_timestamp() + make_interval")
@@ -95,12 +99,39 @@ func TestMarkDead_IsTerminal(t *testing.T) {
 	repo, mock := newMockOutboxRepo(t)
 
 	mock.ExpectExec(`UPDATE notification_outbox`).
-		WithArgs("gave up after 8 attempts", "row-1").
+		WithArgs("gave up after 8 attempts", "row-1", 3).
 		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
 
-	require.NoError(t, repo.MarkDead(context.Background(), "row-1", "gave up after 8 attempts"))
+	require.NoError(t, repo.MarkDead(context.Background(), heldNotification, "gave up after 8 attempts"))
 	require.NoError(t, mock.ExpectationsWereMet())
 	assert.Contains(t, markNotificationDeadQuery, "state = 'dead'")
+}
+
+func TestMark_ReportsALeaseAnotherRelayTook(t *testing.T) {
+	for name, tc := range map[string]struct {
+		mark    func(*notificationOutboxRepository) error
+		setArgs []any
+	}{
+		"forwarded": {mark: func(r *notificationOutboxRepository) error {
+			return r.MarkForwarded(context.Background(), heldNotification)
+		}},
+		"attempt failed": {setArgs: []any{1.0, "boom"}, mark: func(r *notificationOutboxRepository) error {
+			return r.MarkAttemptFailed(context.Background(), heldNotification, time.Second, "boom")
+		}},
+		"dead": {setArgs: []any{"boom"}, mark: func(r *notificationOutboxRepository) error {
+			return r.MarkDead(context.Background(), heldNotification, "boom")
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo, mock := newMockOutboxRepo(t)
+			mock.ExpectExec(`UPDATE notification_outbox[\s\S]+WHERE id = \$\d AND state = 'forwarding' AND attempts = \$\d\s*$`).
+				WithArgs(append(tc.setArgs, heldNotification.ID, heldNotification.Attempts)...).
+				WillReturnResult(pgxmock.NewResult("UPDATE", 0))
+
+			require.ErrorIs(t, tc.mark(repo), domain.ErrLeaseLost)
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
 }
 
 // TestOldestPendingAge_ReturnsZeroOnEmptyBacklog matters because the relay

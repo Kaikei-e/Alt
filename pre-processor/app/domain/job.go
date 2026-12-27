@@ -17,6 +17,11 @@ const (
 	SummarizeJobStatusDeadLetter SummarizeJobStatus = "dead_letter"
 )
 
+// SummarizeJobLease is how long a dequeued job belongs to its worker. It has to
+// outlast the slowest job that can still succeed: the article read, a model
+// call that runs up to NEWS_CREATOR_TIMEOUT, and the summary save.
+const SummarizeJobLease = 15 * time.Minute
+
 type SummarizeOrigin string
 
 const (

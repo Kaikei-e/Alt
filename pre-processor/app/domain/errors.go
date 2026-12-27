@@ -31,6 +31,10 @@ var (
 	ErrJobNotFound = errors.New("job not found")
 
 	ErrInvalidSummarizeOrigin = errors.New("summarize origin must be user or system")
+
+	// ErrLeaseLost indicates the caller's lease on a queue row expired and the
+	// row now belongs to another worker, or has already been closed by one.
+	ErrLeaseLost = errors.New("lease lost to another worker")
 )
 
 // Validation errors

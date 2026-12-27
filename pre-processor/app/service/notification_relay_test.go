@@ -1,8 +1,10 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"strings"
@@ -34,6 +36,7 @@ type fakeOutbox struct {
 	forwarded  []string
 	failed     []failedAttempt
 	dead       []string
+	markErr    error
 	// afterClaim runs when ClaimBatch returns, so a test can observe what the
 	// relay had already done by the time it owned rows.
 	afterClaim func()
@@ -50,19 +53,19 @@ func (f *fakeOutbox) ClaimBatch(_ context.Context, _ string, _ int, _ time.Durat
 	return f.claimed, nil
 }
 
-func (f *fakeOutbox) MarkForwarded(_ context.Context, id string) error {
-	f.forwarded = append(f.forwarded, id)
-	return nil
+func (f *fakeOutbox) MarkForwarded(_ context.Context, row domain.NotificationOutboxRow) error {
+	f.forwarded = append(f.forwarded, row.ID)
+	return f.markErr
 }
 
-func (f *fakeOutbox) MarkAttemptFailed(_ context.Context, id string, retryIn time.Duration, reason string) error {
-	f.failed = append(f.failed, failedAttempt{id: id, retryIn: retryIn, reason: reason})
-	return nil
+func (f *fakeOutbox) MarkAttemptFailed(_ context.Context, row domain.NotificationOutboxRow, retryIn time.Duration, reason string) error {
+	f.failed = append(f.failed, failedAttempt{id: row.ID, retryIn: retryIn, reason: reason})
+	return f.markErr
 }
 
-func (f *fakeOutbox) MarkDead(_ context.Context, id string, _ string) error {
-	f.dead = append(f.dead, id)
-	return nil
+func (f *fakeOutbox) MarkDead(_ context.Context, row domain.NotificationOutboxRow, _ string) error {
+	f.dead = append(f.dead, row.ID)
+	return f.markErr
 }
 
 func (f *fakeOutbox) OldestPendingAge(context.Context) (time.Duration, error) {
@@ -257,4 +260,35 @@ func TestNotificationBackoffBound(t *testing.T) {
 func TestNotificationRelayStartupLogIsExplicit(t *testing.T) {
 	assert.True(t, strings.HasSuffix(notificationRelayEnabledLog, "_enabled"),
 		"startup must state the relay's wiring state loudly (CLAUDE.md rule 8)")
+}
+
+// TestNotificationRelay_LostLeaseIsAWarning keeps one row that another relay
+// took over from failing the batch or being logged as an error.
+func TestNotificationRelay_LostLeaseIsAWarning(t *testing.T) {
+	for name, tc := range map[string]struct {
+		attempts   int
+		forwardErr error
+	}{
+		"after a forward":        {attempts: 1},
+		"after a failed forward": {attempts: 1, forwardErr: errors.New("timed out")},
+		"after the last allowed": {attempts: relayMaxAttempts, forwardErr: errors.New("timed out")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			outbox := &fakeOutbox{
+				claimed: []domain.NotificationOutboxRow{outboxRow("row-1", tc.attempts), outboxRow("row-2", tc.attempts)},
+				markErr: fmt.Errorf("mark: %w", domain.ErrLeaseLost),
+			}
+			fwd := &fakeForwarder{err: tc.forwardErr}
+			relay, _ := newTestRelay(t, outbox, fwd)
+			var logged bytes.Buffer
+			relay.logger = slog.New(slog.NewTextHandler(&logged, nil))
+
+			require.NoError(t, relay.Tick(context.Background()))
+
+			assert.Len(t, fwd.rows, 2, "the rest of the batch still goes out")
+			assert.Equal(t, 2, strings.Count(logged.String(), `level=WARN msg="notification lease lost`))
+			assert.NotContains(t, logged.String(), "failed to mark")
+			assert.NotContains(t, logged.String(), "failed to record")
+		})
+	}
 }

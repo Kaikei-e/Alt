@@ -59,6 +59,7 @@ func TestSummarizeQueueWorker_ProcessQueue_ContinuousDispatchWithoutBatchBarrier
 	ctrl := gomock.NewController(t)
 
 	jobRepo := mocks.NewMockSummarizeJobRepository(ctrl)
+	jobRepo.EXPECT().HoldsLease(gomock.Any(), gomock.Any()).Return(true, nil).AnyTimes()
 	articleRepo := mocks.NewMockArticleRepository(ctrl)
 	apiRepo := mocks.NewMockExternalAPIRepository(ctrl)
 	summaryRepo := mocks.NewMockSummaryRepository(ctrl)
@@ -137,10 +138,10 @@ func TestSummarizeQueueWorker_ProcessQueue_ContinuousDispatchWithoutBatchBarrier
 
 	summaryRepo.EXPECT().Create(gomock.Any(), gomock.Any()).Return(nil).Times(5)
 
-	jobRepo.EXPECT().CompleteJobWithNotification(gomock.Any(), gomock.Any(), gomock.Any(), "u1", gomock.Any()).
-		DoAndReturn(func(_ context.Context, _, _, _, articleID string) error {
+	jobRepo.EXPECT().CompleteJobWithNotification(gomock.Any(), gomock.Any(), gomock.Any(), "u1").
+		DoAndReturn(func(_ context.Context, job *domain.SummarizeJob, _, _ string) error {
 			runningInDB.Add(-1)
-			if articleID != "straggler-1" {
+			if job.ArticleID != "straggler-1" {
 				if fastCompleted.Add(1) == 4 {
 					close(fast4And5Done)
 				}
@@ -189,6 +190,7 @@ func TestSummarizeQueueWorker_ProcessQueue_RefillOnDrainedWhileStragglerRuns(t *
 	ctrl := gomock.NewController(t)
 
 	jobRepo := mocks.NewMockSummarizeJobRepository(ctrl)
+	jobRepo.EXPECT().HoldsLease(gomock.Any(), gomock.Any()).Return(true, nil).AnyTimes()
 	articleRepo := mocks.NewMockArticleRepository(ctrl)
 	apiRepo := mocks.NewMockExternalAPIRepository(ctrl)
 	summaryRepo := mocks.NewMockSummaryRepository(ctrl)
@@ -241,9 +243,9 @@ func TestSummarizeQueueWorker_ProcessQueue_RefillOnDrainedWhileStragglerRuns(t *
 	}).Times(3)
 
 	summaryRepo.EXPECT().Create(gomock.Any(), gomock.Any()).Return(nil).Times(3)
-	jobRepo.EXPECT().CompleteJobWithNotification(gomock.Any(), gomock.Any(), gomock.Any(), "u1", gomock.Any()).
-		DoAndReturn(func(_ context.Context, _, _, _, articleID string) error {
-			if articleID == "refilled-3" {
+	jobRepo.EXPECT().CompleteJobWithNotification(gomock.Any(), gomock.Any(), gomock.Any(), "u1").
+		DoAndReturn(func(_ context.Context, job *domain.SummarizeJob, _, _ string) error {
+			if job.ArticleID == "refilled-3" {
 				close(refillJobCompleted)
 			}
 			return nil
@@ -297,6 +299,7 @@ func TestSummarizeQueueWorker_ProcessQueue_OverloadStopsAndReleasesUnstartedJob(
 	ctrl := gomock.NewController(t)
 
 	jobRepo := mocks.NewMockSummarizeJobRepository(ctrl)
+	jobRepo.EXPECT().HoldsLease(gomock.Any(), gomock.Any()).Return(true, nil).AnyTimes()
 	articleRepo := mocks.NewMockArticleRepository(ctrl)
 	apiRepo := mocks.NewMockExternalAPIRepository(ctrl)
 	summaryRepo := mocks.NewMockSummaryRepository(ctrl)
@@ -341,9 +344,9 @@ func TestSummarizeQueueWorker_ProcessQueue_OverloadStopsAndReleasesUnstartedJob(
 		return nil, domain.ErrUpstreamBusy
 	}).Times(1)
 
-	jobRepo.EXPECT().UpdateJobStatus(gomock.Any(), job1.JobID.String(), domain.SummarizeJobStatusFailed, "", gomock.Any()).
+	jobRepo.EXPECT().UpdateJobStatus(gomock.Any(), job1, domain.SummarizeJobStatusFailed, "", gomock.Any()).
 		Return(nil).Times(1)
-	jobRepo.EXPECT().UpdateJobStatus(gomock.Any(), job2.JobID.String(), domain.SummarizeJobStatusPending, "", "").
+	jobRepo.EXPECT().UpdateJobStatus(gomock.Any(), job2, domain.SummarizeJobStatusPending, "", "").
 		Return(nil).Times(1)
 
 	log := newSignalLogger("downstream service busy, backing off queue worker", func() {
@@ -363,6 +366,7 @@ func TestSummarizeQueueWorker_ProcessQueue_ContextCancelStopsAndReleasesUnstarte
 	ctrl := gomock.NewController(t)
 
 	jobRepo := mocks.NewMockSummarizeJobRepository(ctrl)
+	jobRepo.EXPECT().HoldsLease(gomock.Any(), gomock.Any()).Return(true, nil).AnyTimes()
 	articleRepo := mocks.NewMockArticleRepository(ctrl)
 	apiRepo := mocks.NewMockExternalAPIRepository(ctrl)
 	summaryRepo := mocks.NewMockSummaryRepository(ctrl)
@@ -409,9 +413,9 @@ func TestSummarizeQueueWorker_ProcessQueue_ContextCancelStopsAndReleasesUnstarte
 	}).Times(1)
 
 	summaryRepo.EXPECT().Create(gomock.Any(), gomock.Any()).Return(nil).Times(1)
-	jobRepo.EXPECT().CompleteJobWithNotification(gomock.Any(), job1.JobID.String(), "要約", "u1", "job-1").Return(nil).Times(1)
-	jobRepo.EXPECT().UpdateJobStatus(gomock.Any(), job2.JobID.String(), domain.SummarizeJobStatusPending, "", "").
-		DoAndReturn(func(relCtx context.Context, _ string, _ domain.SummarizeJobStatus, _, _ string) error {
+	jobRepo.EXPECT().CompleteJobWithNotification(gomock.Any(), job1, "要約", "u1").Return(nil).Times(1)
+	jobRepo.EXPECT().UpdateJobStatus(gomock.Any(), job2, domain.SummarizeJobStatusPending, "", "").
+		DoAndReturn(func(relCtx context.Context, _ *domain.SummarizeJob, _ domain.SummarizeJobStatus, _, _ string) error {
 			assert.NoError(t, relCtx.Err(), "releaseJob must use a non-canceled context")
 			return nil
 		}).Times(1)
@@ -429,6 +433,7 @@ func TestSummarizeQueueWorker_ProcessQueue_RefillErrorStopsWorkersAndPropagates(
 	ctrl := gomock.NewController(t)
 
 	jobRepo := mocks.NewMockSummarizeJobRepository(ctrl)
+	jobRepo.EXPECT().HoldsLease(gomock.Any(), gomock.Any()).Return(true, nil).AnyTimes()
 	articleRepo := mocks.NewMockArticleRepository(ctrl)
 	apiRepo := mocks.NewMockExternalAPIRepository(ctrl)
 	summaryRepo := mocks.NewMockSummaryRepository(ctrl)
@@ -452,6 +457,7 @@ func TestSummarizeQueueWorker_ProcessQueue_PendingReportedByOnDrainedPickedUpOnL
 	ctrl := gomock.NewController(t)
 
 	jobRepo := mocks.NewMockSummarizeJobRepository(ctrl)
+	jobRepo.EXPECT().HoldsLease(gomock.Any(), gomock.Any()).Return(true, nil).AnyTimes()
 	articleRepo := mocks.NewMockArticleRepository(ctrl)
 	apiRepo := mocks.NewMockExternalAPIRepository(ctrl)
 	summaryRepo := mocks.NewMockSummaryRepository(ctrl)
@@ -500,9 +506,9 @@ func TestSummarizeQueueWorker_ProcessQueue_PendingReportedByOnDrainedPickedUpOnL
 	}).AnyTimes()
 
 	summaryRepo.EXPECT().Create(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
-	jobRepo.EXPECT().CompleteJobWithNotification(gomock.Any(), gomock.Any(), gomock.Any(), "u1", gomock.Any()).
-		DoAndReturn(func(_ context.Context, _, _, _, articleID string) error {
-			if articleID == "missed-2" {
+	jobRepo.EXPECT().CompleteJobWithNotification(gomock.Any(), gomock.Any(), gomock.Any(), "u1").
+		DoAndReturn(func(_ context.Context, job *domain.SummarizeJob, _, _ string) error {
+			if job.ArticleID == "missed-2" {
 				missedCompletedOnce.Do(func() { close(missedCompleted) })
 			}
 			return nil
@@ -549,6 +555,7 @@ func TestSummarizeQueueWorker_ProcessQueue_OutOfBandEnqueueProcessedWhileStraggl
 	ctrl := gomock.NewController(t)
 
 	jobRepo := mocks.NewMockSummarizeJobRepository(ctrl)
+	jobRepo.EXPECT().HoldsLease(gomock.Any(), gomock.Any()).Return(true, nil).AnyTimes()
 	articleRepo := mocks.NewMockArticleRepository(ctrl)
 	apiRepo := mocks.NewMockExternalAPIRepository(ctrl)
 	summaryRepo := mocks.NewMockSummaryRepository(ctrl)
@@ -596,9 +603,9 @@ func TestSummarizeQueueWorker_ProcessQueue_OutOfBandEnqueueProcessedWhileStraggl
 	}).AnyTimes()
 
 	summaryRepo.EXPECT().Create(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
-	jobRepo.EXPECT().CompleteJobWithNotification(gomock.Any(), gomock.Any(), gomock.Any(), "u1", gomock.Any()).
-		DoAndReturn(func(_ context.Context, _, _, _, articleID string) error {
-			if articleID == "oob-2" {
+	jobRepo.EXPECT().CompleteJobWithNotification(gomock.Any(), gomock.Any(), gomock.Any(), "u1").
+		DoAndReturn(func(_ context.Context, job *domain.SummarizeJob, _, _ string) error {
+			if job.ArticleID == "oob-2" {
 				oobCompletedOnce.Do(func() { close(oobCompleted) })
 			}
 			return nil
@@ -659,6 +666,7 @@ func TestSummarizeQueueWorker_ProcessQueue_DequeueErrorStopsWorkersAndWaitsForIn
 	ctrl := gomock.NewController(t)
 
 	jobRepo := mocks.NewMockSummarizeJobRepository(ctrl)
+	jobRepo.EXPECT().HoldsLease(gomock.Any(), gomock.Any()).Return(true, nil).AnyTimes()
 	articleRepo := mocks.NewMockArticleRepository(ctrl)
 	apiRepo := mocks.NewMockExternalAPIRepository(ctrl)
 	summaryRepo := mocks.NewMockSummaryRepository(ctrl)
@@ -708,8 +716,8 @@ func TestSummarizeQueueWorker_ProcessQueue_DequeueErrorStopsWorkersAndWaitsForIn
 	}).Times(1)
 
 	summaryRepo.EXPECT().Create(gomock.Any(), gomock.Any()).Return(nil).Times(1)
-	jobRepo.EXPECT().CompleteJobWithNotification(gomock.Any(), job1.JobID.String(), "要約", "u1", "job-1").
-		DoAndReturn(func(_ context.Context, _, _, _, _ string) error {
+	jobRepo.EXPECT().CompleteJobWithNotification(gomock.Any(), job1, "要約", "u1").
+		DoAndReturn(func(_ context.Context, _ *domain.SummarizeJob, _, _ string) error {
 			job1Completed.Store(true)
 			return nil
 		}).Times(1)
@@ -756,6 +764,7 @@ func TestSummarizeQueueWorker_ProcessQueue_TerminatesWhenOnDrainedAlwaysTrueAndQ
 	ctrl := gomock.NewController(t)
 
 	jobRepo := mocks.NewMockSummarizeJobRepository(ctrl)
+	jobRepo.EXPECT().HoldsLease(gomock.Any(), gomock.Any()).Return(true, nil).AnyTimes()
 	articleRepo := mocks.NewMockArticleRepository(ctrl)
 	apiRepo := mocks.NewMockExternalAPIRepository(ctrl)
 	summaryRepo := mocks.NewMockSummaryRepository(ctrl)

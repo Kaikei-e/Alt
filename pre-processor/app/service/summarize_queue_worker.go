@@ -281,12 +281,25 @@ func (w *SummarizeQueueWorker) releaseJob(ctx context.Context, job *domain.Summa
 	releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 
-	if err := w.jobRepo.UpdateJobStatus(releaseCtx, job.JobID.String(), domain.SummarizeJobStatusPending, "", ""); err != nil {
-		w.logger.ErrorContext(releaseCtx, "failed to release unprocessed job back to pending",
-			"error", err,
-			"job_id", job.JobID,
-			"article_id", job.ArticleID)
+	_ = w.endLease(releaseCtx, job, domain.SummarizeJobStatusPending, "", "")
+}
+
+// endLease records how a job ended. A job that was taken over meanwhile is a
+// warning and not an error: its new holder decides the outcome.
+func (w *SummarizeQueueWorker) endLease(ctx context.Context, job *domain.SummarizeJob, status domain.SummarizeJobStatus, summary, errorMsg string) error {
+	err := w.jobRepo.UpdateJobStatus(ctx, job, status, summary, errorMsg)
+	if errors.Is(err, domain.ErrLeaseLost) {
+		w.warnLeaseLost(ctx, job)
+	} else if err != nil {
+		w.logger.ErrorContext(ctx, "failed to update job status",
+			"error", err, "job_id", job.JobID, "article_id", job.ArticleID, "target_status", status)
 	}
+	return err
+}
+
+func (w *SummarizeQueueWorker) warnLeaseLost(ctx context.Context, job *domain.SummarizeJob) {
+	w.logger.WarnContext(ctx, "summarize job lease lost, discarding this worker's result",
+		"job_id", job.JobID, "article_id", job.ArticleID, "started_at", job.StartedAt)
 }
 
 // processJob processes a single summarization job.
@@ -299,27 +312,21 @@ func (w *SummarizeQueueWorker) processJob(ctx context.Context, job *domain.Summa
 	if err != nil {
 		errorMsg := fmt.Sprintf("Failed to fetch article: %v", err)
 		w.logger.ErrorContext(ctx, "failed to fetch article", "error", err, "article_id", job.ArticleID)
-		if updateErr := w.jobRepo.UpdateJobStatus(ctx, job.JobID.String(), domain.SummarizeJobStatusFailed, "", errorMsg); updateErr != nil {
-			w.logger.ErrorContext(ctx, "failed to update job status to failed", "error", updateErr, "job_id", job.JobID)
-		}
+		_ = w.endLease(ctx, job, domain.SummarizeJobStatusFailed, "", errorMsg)
 		return fmt.Errorf("failed to fetch article: %w", err)
 	}
 
 	if article == nil {
 		errorMsg := "Article not found in database"
 		w.logger.WarnContext(ctx, "article not found", "article_id", job.ArticleID)
-		if updateErr := w.jobRepo.UpdateJobStatus(ctx, job.JobID.String(), domain.SummarizeJobStatusFailed, "", errorMsg); updateErr != nil {
-			w.logger.ErrorContext(ctx, "failed to update job status to failed", "error", updateErr, "job_id", job.JobID)
-		}
+		_ = w.endLease(ctx, job, domain.SummarizeJobStatusFailed, "", errorMsg)
 		return fmt.Errorf("article not found: %s", job.ArticleID)
 	}
 
 	if article.Content == "" {
 		errorMsg := "Article content is empty"
 		w.logger.WarnContext(ctx, "article content is empty", "article_id", job.ArticleID)
-		if updateErr := w.jobRepo.UpdateJobStatus(ctx, job.JobID.String(), domain.SummarizeJobStatusFailed, "", errorMsg); updateErr != nil {
-			w.logger.ErrorContext(ctx, "failed to update job status to failed", "error", updateErr, "job_id", job.JobID)
-		}
+		_ = w.endLease(ctx, job, domain.SummarizeJobStatusFailed, "", errorMsg)
 		return fmt.Errorf("article content is empty: %s", job.ArticleID)
 	}
 
@@ -334,6 +341,19 @@ func (w *SummarizeQueueWorker) processJob(ctx context.Context, job *domain.Summa
 	summarized, err := w.apiRepo.SummarizeArticle(ctx, articleModel, "low")
 	summarizeDuration := time.Since(summarizeStartTime)
 
+	// The summary lives in another database, so the job row cannot guard it:
+	// confirm the lease before saving anything.
+	if err == nil || errors.Is(err, domain.ErrContentTooShort) || errors.Is(err, domain.ErrContentTooLong) {
+		held, leaseErr := w.jobRepo.HoldsLease(ctx, job)
+		if leaseErr != nil {
+			return fmt.Errorf("failed to confirm job lease before saving summary: %w", leaseErr)
+		}
+		if !held {
+			w.warnLeaseLost(ctx, job)
+			return nil
+		}
+	}
+
 	if err != nil {
 		errorMsg := fmt.Sprintf("Failed to generate summary: %v", err)
 
@@ -347,9 +367,7 @@ func (w *SummarizeQueueWorker) processJob(ctx context.Context, job *domain.Summa
 				"article_id", job.ArticleID,
 				"duration_ms", summarizeDuration.Milliseconds())
 			_ = w.savePlaceholderSummary(ctx, job.ArticleID, article.UserID, article.Title, domain.PlaceholderTooShort, true)
-			if updateErr := w.jobRepo.UpdateJobStatus(ctx, job.JobID.String(), domain.SummarizeJobStatusCompleted, "", "skipped: content too short for summarization"); updateErr != nil {
-				w.logger.ErrorContext(ctx, "failed to update job status", "error", updateErr, "job_id", job.JobID)
-			}
+			_ = w.endLease(ctx, job, domain.SummarizeJobStatusCompleted, "", "skipped: content too short for summarization")
 			return nil
 		}
 		if errors.Is(err, domain.ErrContentTooLong) {
@@ -359,9 +377,7 @@ func (w *SummarizeQueueWorker) processJob(ctx context.Context, job *domain.Summa
 				"article_id", job.ArticleID,
 				"duration_ms", summarizeDuration.Milliseconds())
 			_ = w.savePlaceholderSummary(ctx, job.ArticleID, article.UserID, article.Title, domain.PlaceholderTooLong, true)
-			if updateErr := w.jobRepo.UpdateJobStatus(ctx, job.JobID.String(), domain.SummarizeJobStatusCompleted, "", "skipped: content too long for summarization"); updateErr != nil {
-				w.logger.ErrorContext(ctx, "failed to update job status", "error", updateErr, "job_id", job.JobID)
-			}
+			_ = w.endLease(ctx, job, domain.SummarizeJobStatusCompleted, "", "skipped: content too long for summarization")
 			return nil
 		}
 		w.logger.ErrorContext(ctx, "failed to summarize article",
@@ -412,9 +428,7 @@ func (w *SummarizeQueueWorker) processJob(ctx context.Context, job *domain.Summa
 				"max_retries", job.MaxRetries)
 		}
 
-		if updateErr := w.jobRepo.UpdateJobStatus(ctx, job.JobID.String(), targetStatus, "", errorMsg); updateErr != nil {
-			w.logger.ErrorContext(ctx, "failed to update job status", "error", updateErr, "job_id", job.JobID, "target_status", targetStatus)
-		}
+		_ = w.endLease(ctx, job, targetStatus, "", errorMsg)
 		if targetStatus == domain.SummarizeJobStatusDeadLetter {
 			return nil
 		}
@@ -445,9 +459,7 @@ func (w *SummarizeQueueWorker) processJob(ctx context.Context, job *domain.Summa
 		// Do NOT mark completed without a persisted summary.
 		errorMsg := fmt.Sprintf("Failed to save summary: %v", err)
 		w.logger.ErrorContext(ctx, "failed to save summary to database", "error", err, "article_id", job.ArticleID)
-		if updateErr := w.jobRepo.UpdateJobStatus(ctx, job.JobID.String(), domain.SummarizeJobStatusFailed, "", errorMsg); updateErr != nil {
-			w.logger.ErrorContext(ctx, "failed to update job status to failed after save failure", "error", updateErr, "job_id", job.JobID)
-		}
+		_ = w.endLease(ctx, job, domain.SummarizeJobStatusFailed, "", errorMsg)
 		return fmt.Errorf("failed to save summary: %w", err)
 	}
 	saveSummaryDuration := time.Since(saveSummaryStartTime)
@@ -463,13 +475,21 @@ func (w *SummarizeQueueWorker) processJob(ctx context.Context, job *domain.Summa
 			w.logger.ErrorContext(ctx, "failed to complete job and enqueue notification", "error", err, "job_id", job.JobID)
 			return fmt.Errorf("failed to update job status: %w", err)
 		}
-		if err := w.jobRepo.CompleteJobWithNotification(ctx, job.JobID.String(), summarized.SummaryJapanese, article.UserID, job.ArticleID); err != nil {
+		err := w.jobRepo.CompleteJobWithNotification(ctx, job, summarized.SummaryJapanese, article.UserID)
+		if errors.Is(err, domain.ErrLeaseLost) {
+			w.warnLeaseLost(ctx, job)
+			return nil
+		}
+		if err != nil {
 			w.logger.ErrorContext(ctx, "failed to complete job and enqueue notification", "error", err, "job_id", job.JobID)
 			return fmt.Errorf("failed to update job status: %w", err)
 		}
 	case domain.SummarizeOriginSystem:
-		if err := w.jobRepo.UpdateJobStatus(ctx, job.JobID.String(), domain.SummarizeJobStatusCompleted, summarized.SummaryJapanese, ""); err != nil {
-			w.logger.ErrorContext(ctx, "failed to update job status to completed", "error", err, "job_id", job.JobID)
+		err := w.endLease(ctx, job, domain.SummarizeJobStatusCompleted, summarized.SummaryJapanese, "")
+		if errors.Is(err, domain.ErrLeaseLost) {
+			return nil
+		}
+		if err != nil {
 			return fmt.Errorf("failed to update job status: %w", err)
 		}
 	default:
@@ -538,9 +558,7 @@ func (w *SummarizeQueueWorker) recheckSummaryExistsBeforeExhausting(ctx context.
 		"job_id", job.JobID,
 		"article_id", job.ArticleID,
 		"upstream_error", upstreamErr)
-	if updateErr := w.jobRepo.UpdateJobStatus(ctx, job.JobID.String(), domain.SummarizeJobStatusCompleted, "", "upstream completed concurrently"); updateErr != nil {
-		w.logger.ErrorContext(ctx, "failed to update job status to completed after recheck", "error", updateErr, "job_id", job.JobID)
-	}
+	_ = w.endLease(ctx, job, domain.SummarizeJobStatusCompleted, "", "upstream completed concurrently")
 	if errors.Is(upstreamErr, domain.ErrUpstreamBusy) {
 		return true, domain.ErrUpstreamBusy
 	}

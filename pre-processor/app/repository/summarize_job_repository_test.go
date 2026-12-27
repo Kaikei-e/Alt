@@ -28,6 +28,11 @@ func newMockJobRepo(t *testing.T) (*summarizeJobRepository, pgxmock.PgxPoolIface
 	return &summarizeJobRepository{db: mock, logger: testSummarizeJobLogger()}, mock
 }
 
+func dequeuedJob() *domain.SummarizeJob {
+	startedAt := time.Date(2026, 8, 8, 9, 0, 0, 0, time.UTC)
+	return &domain.SummarizeJob{JobID: uuid.New(), ArticleID: "article-1", StartedAt: &startedAt}
+}
+
 func testSummarizeJobLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{
 		Level: slog.LevelError, // Only errors in tests
@@ -341,7 +346,7 @@ func TestSummarizeJobRepository_UpdateJobStatus(t *testing.T) {
 	t.Run("should handle nil database gracefully", func(t *testing.T) {
 		repo := NewSummarizeJobRepository(nil, testSummarizeJobLogger())
 
-		err := repo.UpdateJobStatus(context.Background(), "test-job-id", domain.SummarizeJobStatusRunning, "", "")
+		err := repo.UpdateJobStatus(context.Background(), dequeuedJob(), domain.SummarizeJobStatusCompleted, "", "")
 
 		assert.Error(t, err)
 	})
@@ -349,7 +354,7 @@ func TestSummarizeJobRepository_UpdateJobStatus(t *testing.T) {
 	t.Run("should reject empty job ID", func(t *testing.T) {
 		repo := NewSummarizeJobRepository(nil, testSummarizeJobLogger())
 
-		err := repo.UpdateJobStatus(context.Background(), "", domain.SummarizeJobStatusRunning, "", "")
+		err := repo.UpdateJobStatus(context.Background(), &domain.SummarizeJob{}, domain.SummarizeJobStatusCompleted, "", "")
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "job ID cannot be empty")
@@ -358,7 +363,7 @@ func TestSummarizeJobRepository_UpdateJobStatus(t *testing.T) {
 	t.Run("should handle dead_letter status with error message on nil database", func(t *testing.T) {
 		repo := NewSummarizeJobRepository(nil, testSummarizeJobLogger())
 
-		err := repo.UpdateJobStatus(context.Background(), "test-job-id", domain.SummarizeJobStatusDeadLetter, "", "max retries exceeded")
+		err := repo.UpdateJobStatus(context.Background(), dequeuedJob(), domain.SummarizeJobStatusDeadLetter, "", "max retries exceeded")
 
 		assert.Error(t, err)
 	})
@@ -371,12 +376,13 @@ func TestSummarizeJobRepository_UpdateJobStatus(t *testing.T) {
 	// bounded cooldown vs. HasDeadLetterJob's permanent block.
 	t.Run("writes 'failed' (not dead_letter) when retries are exhausted for a generic error", func(t *testing.T) {
 		repo, mock := newMockJobRepo(t)
+		job := dequeuedJob()
 
 		mock.ExpectExec(`UPDATE summarize_job_queue\s+SET\s+status = CASE\s+WHEN retry_count \+ 1 >= max_retries THEN 'failed'\s+ELSE 'pending'\s+END`).
-			WithArgs("boom", pgxmock.AnyArg(), "job-exhausted").
+			WithArgs("boom", pgxmock.AnyArg(), job.JobID.String(), *job.StartedAt).
 			WillReturnResult(pgxmock.NewResult("UPDATE", 1))
 
-		err := repo.UpdateJobStatus(context.Background(), "job-exhausted", domain.SummarizeJobStatusFailed, "", "boom")
+		err := repo.UpdateJobStatus(context.Background(), job, domain.SummarizeJobStatusFailed, "", "boom")
 
 		require.NoError(t, err)
 		require.NoError(t, mock.ExpectationsWereMet())
@@ -384,14 +390,43 @@ func TestSummarizeJobRepository_UpdateJobStatus(t *testing.T) {
 
 	t.Run("releases running job back to pending without incrementing retry_count", func(t *testing.T) {
 		repo, mock := newMockJobRepo(t)
+		job := dequeuedJob()
 
-		mock.ExpectExec(`UPDATE summarize_job_queue\s+SET status = \$1, started_at = NULL\s+WHERE job_id = \$2 AND status = 'running'`).
-			WithArgs(string(domain.SummarizeJobStatusPending), "job-unprocessed").
+		mock.ExpectExec(`UPDATE summarize_job_queue\s+SET status = \$1, started_at = NULL\s+WHERE job_id = \$2 AND status = 'running' AND started_at = \$3`).
+			WithArgs(string(domain.SummarizeJobStatusPending), job.JobID.String(), *job.StartedAt).
 			WillReturnResult(pgxmock.NewResult("UPDATE", 1))
 
-		err := repo.UpdateJobStatus(context.Background(), "job-unprocessed", domain.SummarizeJobStatusPending, "", "")
+		err := repo.UpdateJobStatus(context.Background(), job, domain.SummarizeJobStatusPending, "", "")
 
 		require.NoError(t, err)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("every way to end a lease matches the holder's started_at", func(t *testing.T) {
+		anyArg := pgxmock.AnyArg()
+		for status, setArgs := range map[domain.SummarizeJobStatus][]any{
+			domain.SummarizeJobStatusPending:    {anyArg},
+			domain.SummarizeJobStatusCompleted:  {anyArg, anyArg, anyArg},
+			domain.SummarizeJobStatusFailed:     {anyArg, anyArg},
+			domain.SummarizeJobStatusDeadLetter: {anyArg, anyArg, anyArg},
+		} {
+			repo, mock := newMockJobRepo(t)
+			job := dequeuedJob()
+			mock.ExpectExec(`UPDATE summarize_job_queue[\s\S]+WHERE job_id = \$\d AND status = 'running' AND started_at = \$\d\s*$`).
+				WithArgs(append(setArgs, job.JobID.String(), *job.StartedAt)...).
+				WillReturnResult(pgxmock.NewResult("UPDATE", 0))
+
+			err := repo.UpdateJobStatus(context.Background(), job, status, "", "")
+
+			require.ErrorIs(t, err, domain.ErrLeaseLost, "status %s", status)
+			require.NoError(t, mock.ExpectationsWereMet())
+		}
+	})
+
+	t.Run("rejects a status that does not end a lease", func(t *testing.T) {
+		repo, mock := newMockJobRepo(t)
+
+		require.Error(t, repo.UpdateJobStatus(context.Background(), dequeuedJob(), domain.SummarizeJobStatusRunning, "", ""))
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
@@ -507,11 +542,6 @@ func TestSummarizeJobRepository_RecoverStuckJobs(t *testing.T) {
 		assert.Equal(t, int64(0), recovered)
 	})
 
-	// Note: Integration tests should verify:
-	// - Jobs stuck in 'running' for >10 minutes are reset to 'pending'
-	// - Jobs running for <10 minutes are not affected
-	// - started_at is set to NULL on recovery
-	// - Returns count of recovered jobs
 }
 
 func TestSummarizeJobRepository_InvalidateCompletedJobSummary(t *testing.T) {
