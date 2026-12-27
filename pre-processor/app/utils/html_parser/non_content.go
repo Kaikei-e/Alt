@@ -1,0 +1,148 @@
+package html_parser
+
+import (
+	"slices"
+	"strings"
+	"unicode"
+
+	"github.com/PuerkitoBio/goquery"
+	"golang.org/x/net/html"
+	"golang.org/x/net/html/atom"
+)
+
+// minArticleProse separates a short article with comments from a commentary whose own box is named after comments.
+const minArticleProse = 100
+
+var (
+	remarkNames     = []string{"comment", "discussion"}
+	peripheralNames = []string{"social", "share", "twitter", "facebook", "instagram", "linkedin", "menu", "sidebar", "widget"}
+
+	// Page builders wrap every block of the article itself in widgets, and a commentary is an article.
+	articleNames = strings.NewReplacer("elementor-widget", "", "so-panel widget", "", "widget_", "", "commentary", "")
+)
+
+// removeNonContentElements removes what surrounds an article: scripts, embeds, navigation, comments, share bars and sidebars.
+// A name alone cannot tell a sidebar from a page that has one, so an element that frames the article always stays.
+func removeNonContentElements(doc *goquery.Document) {
+	doc.Find("head, script, style, noscript, title, nav, [role='navigation']").Remove()
+	doc.Find("iframe, embed, object, video, audio, canvas, svg, .skip-link").Remove()
+
+	body := doc.Find("body")
+	if body.Length() == 0 {
+		return
+	}
+	root := body.Nodes[0]
+
+	removeAround(root, isLandmark)
+
+	remarks := 0
+	isRemark := func(n *html.Node) bool { return hasName(n, remarkNames) && !holdsMain(n) }
+	visitElements(root, func(n *html.Node) bool {
+		if isRemark(n) {
+			remarks += countProse(n)
+			return false
+		}
+		return true
+	})
+	if rest := countProse(root) - remarks; rest >= minArticleProse || rest*4 >= remarks {
+		removeElements(root, isRemark)
+	}
+
+	removeAround(root, func(n *html.Node) bool { return hasName(n, peripheralNames) })
+}
+
+// removeAround removes the elements that match, except the page's main part and what holds more than four fifths of its prose.
+func removeAround(root *html.Node, match func(*html.Node) bool) {
+	prose := make(map[*html.Node]int)
+	total := measureProse(root, prose)
+	removeElements(root, func(n *html.Node) bool {
+		return match(n) && !holdsMain(n) && prose[n]*5 <= total*4
+	})
+}
+
+func isLandmark(n *html.Node) bool {
+	switch n.DataAtom {
+	case atom.Aside, atom.Header, atom.Footer, atom.Form:
+		return true
+	}
+	role := attr(n, "role")
+	return role == "banner" || role == "contentinfo"
+}
+
+func holdsMain(n *html.Node) bool {
+	if n.DataAtom == atom.Article {
+		return !slices.Contains(strings.Fields(attr(n, "class")), "comment")
+	}
+	found := isMain(n)
+	visitElements(n, func(c *html.Node) bool {
+		found = found || isMain(c)
+		return !found
+	})
+	return found
+}
+
+func isMain(n *html.Node) bool {
+	return n.DataAtom == atom.Main || attr(n, "role") == "main"
+}
+
+func hasName(n *html.Node, words []string) bool {
+	names := articleNames.Replace(attr(n, "class") + " " + attr(n, "id"))
+	return slices.ContainsFunc(words, func(w string) bool { return strings.Contains(names, w) })
+}
+
+func attr(n *html.Node, key string) string {
+	for _, a := range n.Attr {
+		if a.Key == key {
+			return a.Val
+		}
+	}
+	return ""
+}
+
+// visitElements calls visit for each element below n and goes deeper only where visit returns true.
+func visitElements(n *html.Node, visit func(*html.Node) bool) {
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		if c.Type == html.ElementNode && visit(c) {
+			visitElements(c, visit)
+		}
+	}
+}
+
+func removeElements(n *html.Node, drop func(*html.Node) bool) {
+	for c := n.FirstChild; c != nil; {
+		next := c.NextSibling
+		if c.Type == html.ElementNode {
+			if drop(c) {
+				n.RemoveChild(c)
+			} else {
+				removeElements(c, drop)
+			}
+		}
+		c = next
+	}
+}
+
+func countProse(n *html.Node) int {
+	return measureProse(n, make(map[*html.Node]int))
+}
+
+// measureProse counts the non-space characters outside links, for n and for every element below it.
+func measureProse(n *html.Node, counts map[*html.Node]int) int {
+	if n.DataAtom == atom.A {
+		return 0
+	}
+	count := 0
+	if n.Type == html.TextNode {
+		for _, r := range n.Data {
+			if !unicode.IsSpace(r) {
+				count++
+			}
+		}
+		return count
+	}
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		count += measureProse(c, counts)
+	}
+	counts[n] = count
+	return count
+}
