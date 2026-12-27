@@ -170,3 +170,76 @@ func TestExcludedDBVolumes_StillReferencedByCompose(t *testing.T) {
 		}
 	}
 }
+
+// composeServiceVolumes returns the named volumes each compose service mounts,
+// leaving out backup.yaml: it mounts volumes to copy them, not to use them.
+func composeServiceVolumes(t *testing.T) map[string]bool {
+	t.Helper()
+	dir := repoComposeDir(t)
+	files, err := filepath.Glob(filepath.Join(dir, "*.yaml"))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("listing compose files in %s: %v (%d found)", dir, err, len(files))
+	}
+
+	mounted := make(map[string]bool)
+	for _, file := range files {
+		if filepath.Base(file) == "backup.yaml" {
+			continue
+		}
+		var doc struct {
+			Services map[string]struct {
+				Volumes []yaml.Node `yaml:"volumes"`
+			} `yaml:"services"`
+		}
+		if err := yaml.Unmarshal(readFileIn(t, dir, filepath.Base(file)), &doc); err != nil {
+			t.Fatalf("parsing %s: %v", file, err)
+		}
+		for _, svc := range doc.Services {
+			for _, v := range svc.Volumes {
+				if v.Kind == yaml.ScalarNode {
+					source, _, _ := strings.Cut(v.Value, ":")
+					mounted[source] = true
+					continue
+				}
+				var long struct {
+					Type   string `yaml:"type"`
+					Source string `yaml:"source"`
+				}
+				if err := v.Decode(&long); err != nil {
+					t.Fatalf("parsing a volume of %s: %v", file, err)
+				}
+				if long.Type == "volume" {
+					mounted[long.Source] = true
+				}
+			}
+		}
+	}
+	return mounted
+}
+
+// A volume no service mounts is never created, so backing it up always fails.
+func TestRegisteredVolumes_AreMountedByAService(t *testing.T) {
+	mounted := composeServiceVolumes(t)
+	for _, spec := range NewVolumeRegistry().All() {
+		if !mounted[spec.Name] {
+			t.Errorf("volume %q is registered for backup but no compose service mounts it", spec.Name)
+		}
+	}
+}
+
+// Losing the CA means re-registering and restarting every mTLS service.
+func TestEssentialProfile_IncludesInternalCA(t *testing.T) {
+	volumes, err := ResolveVolumes(NewVolumeRegistry(), ProfileEssential, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, spec := range volumes {
+		if spec.Name == "step_ca_data" {
+			if spec.Service != "step-ca" || spec.BackupType != BackupTypeTar {
+				t.Errorf("step_ca_data spec = %+v, want service step-ca backed up with tar", spec)
+			}
+			return
+		}
+	}
+	t.Error("the essential profile does not back up step_ca_data")
+}
