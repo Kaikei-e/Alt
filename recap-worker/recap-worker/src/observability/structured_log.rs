@@ -85,6 +85,16 @@ where
         };
         event.record(&mut visitor);
 
+        // An event without a message field is named by its call site.
+        visitor.values.insert(
+            "message".to_string(),
+            json!(
+                visitor
+                    .message
+                    .unwrap_or_else(|| event.metadata().name().to_string())
+            ),
+        );
+
         // ADR 98: Always include ai_pipeline for recap-worker
         visitor
             .values
@@ -94,10 +104,6 @@ where
             "timestamp": chrono::Utc::now().to_rfc3339(),
             "level": event.metadata().level().as_str(),
             "target": event.metadata().target(),
-            // The visited `message` field is the actual log message; falling
-            // back to the event's metadata name (`event src/foo.rs:123`) only
-            // when a caller emits an event with no message field at all.
-            "message": visitor.message.unwrap_or_else(|| event.metadata().name().to_string()),
             "fields": visitor.values,
         });
 
