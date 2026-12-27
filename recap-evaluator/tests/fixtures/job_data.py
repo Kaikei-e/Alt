@@ -27,11 +27,11 @@ SAMPLE_JOB_2 = {
 
 SAMPLE_ARTICLE = {
     "article_id": UUID("00000000-0000-0000-0000-000000000100"),
-    "title": "AI Advances in 2025",
-    "fulltext_html": "<p>Artificial intelligence continues to advance rapidly.</p>",
+    "title": "2025年の人工知能の進展",
+    "fulltext_html": "<p>人工知能の技術は急速に発展を続けている。</p>",
     "published_at": datetime(2025, 1, 1, 0, 0, 0, tzinfo=UTC),
     "source_url": "https://example.com/ai-2025",
-    "lang_hint": "en",
+    "lang_hint": "ja",
 }
 
 SAMPLE_OUTPUT = {

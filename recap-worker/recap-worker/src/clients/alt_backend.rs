@@ -34,6 +34,7 @@ pub(crate) struct AltBackendTag {
 pub(crate) struct AltBackendArticle {
     pub(crate) article_id: String,
     pub(crate) title: Option<String>,
+    #[serde(default)]
     pub(crate) fulltext: String,
     pub(crate) published_at: Option<DateTime<Utc>>,
     pub(crate) source_url: Option<String>,
@@ -47,9 +48,11 @@ pub(crate) struct AltBackendArticle {
 #[serde(rename_all = "camelCase")]
 pub struct AltBackendFeed {
     pub id: String,
+    #[serde(default)]
     pub title: String,
     #[serde(default)]
     pub description: Option<String>,
+    #[serde(default)]
     pub website_url: String,
     #[serde(default)]
     pub pub_date: Option<DateTime<Utc>>,
@@ -939,6 +942,69 @@ mod tests {
         assert_eq!(feeds.len(), 2);
         assert_eq!(feeds[0].id, "feed-001");
         assert_eq!(feeds[1].id, "feed-002");
+    }
+
+    /// The provider's JSON leaves out empty strings.
+    #[tokio::test]
+    async fn a_feed_without_title_or_url_does_not_fail_the_window() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path(format!("/{LIST_FEEDS_IN_WINDOW_PATH}")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "feeds": [
+                    { "id": "feed-001", "title": "Headline", "websiteUrl": "https://example.com/1" },
+                    { "id": "feed-002", "websiteUrl": "https://example.com/2" },
+                    { "id": "feed-003", "title": "No link" },
+                ]
+            })))
+            .mount(&server)
+            .await;
+
+        let client = AltBackendClient::new(test_config(server.uri())).expect("client should build");
+        let feeds = client
+            .fetch_all_feeds_in_window(Utc::now(), Utc::now())
+            .await
+            .expect("fetch should succeed");
+
+        let read: Vec<(&str, &str, &str)> = feeds
+            .iter()
+            .map(|f| (f.id.as_str(), f.title.as_str(), f.website_url.as_str()))
+            .collect();
+        assert_eq!(
+            read,
+            [
+                ("feed-001", "Headline", "https://example.com/1"),
+                ("feed-002", "", "https://example.com/2"),
+                ("feed-003", "No link", ""),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn an_article_without_a_body_does_not_fail_the_window() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path(RPC_PATH))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "articles": [
+                    { "articleId": "art-1", "fulltext": "Content 1" },
+                    { "articleId": "art-2" },
+                ]
+            })))
+            .mount(&server)
+            .await;
+
+        let client = AltBackendClient::new(test_config(server.uri())).expect("client should build");
+        let articles = client
+            .fetch_articles(Utc::now(), Utc::now())
+            .await
+            .expect("fetch should succeed");
+
+        let read: Vec<(&str, &str)> = articles
+            .iter()
+            .map(|a| (a.article_id.as_str(), a.fulltext.as_str()))
+            .collect();
+        assert_eq!(read, [("art-1", "Content 1"), ("art-2", "")]);
     }
 
     #[tokio::test]

@@ -1793,6 +1793,105 @@ async fn morning_letter_saves_are_append_only_and_readers_return_highest_revisio
 }
 
 #[tokio::test]
+async fn morning_letter_readers_prefer_a_written_edition_over_an_extract() -> anyhow::Result<()> {
+    with_isolated_morning_schema(|pool| async move {
+        let dao = UnifiedDao::new(pool.clone());
+        let tz = "Asia/Tokyo";
+        let day = |d| chrono::NaiveDate::from_ymd_opt(2099, 11, d).expect("valid date");
+        let edition = |date, model: &str, is_degraded| {
+            let mut letter = sample_morning_letter(Uuid::new_v4(), date, tz, "Lead", Utc::now());
+            letter.model = Some(model.to_string());
+            letter.is_degraded = is_degraded;
+            letter
+        };
+
+        dao.save_morning_letter(&edition(day(8), "gemma4-e4b-12k", false))
+            .await?;
+        // Built on a stale recap: degraded, but still written by the model.
+        let written = dao
+            .save_morning_letter(&edition(day(8), "gemma4-e4b-12k", true))
+            .await?;
+        dao.save_morning_letter(&edition(day(8), "extractive-fallback", true))
+            .await?;
+
+        let by_date = dao.get_morning_letter_by_date(day(8)).await?;
+        assert_eq!(by_date.map(|l| l.id), Some(written));
+        let latest = dao.get_latest_morning_letter().await?;
+        assert_eq!(latest.map(|l| l.id), Some(written));
+        let previous = dao.get_previous_morning_letter(tz, day(9)).await?;
+        assert_eq!(previous.map(|l| l.id), Some(written));
+
+        // With nothing written yet, today's extract is still today's edition.
+        dao.save_morning_letter(&edition(day(9), "extractive-fallback", true))
+            .await?;
+        let extract = dao
+            .save_morning_letter(&edition(day(9), "extractive-fallback", true))
+            .await?;
+        let latest = dao.get_latest_morning_letter().await?;
+        assert_eq!(latest.map(|l| l.id), Some(extract));
+
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+async fn genres_carry_the_number_of_articles_assigned_to_them() -> anyhow::Result<()> {
+    with_isolated_morning_schema(|pool| async move {
+        setup_recap_tables(&pool).await?;
+        setup_learning_tables(&pool).await?;
+        let job_id = Uuid::new_v4();
+        for (job, article, genre) in [
+            (job_id, "a", "software_dev"),
+            (job_id, "b", "software_dev"),
+            (job_id, "c", "film_tv"),
+            (Uuid::new_v4(), "d", "film_tv"),
+        ] {
+            sqlx::query(
+                r"INSERT INTO recap_genre_learning_results
+                  (job_id, article_id, coarse_candidates, refine_decision, tag_profile, timestamps)
+                  VALUES ($1, $2, '[]', $3, '{}', '{}')",
+            )
+            .bind(job)
+            .bind(article)
+            .bind(serde_json::json!({ "final_genre": genre }))
+            .execute(&pool)
+            .await?;
+        }
+        for genre in ["education", "film_tv", "software_dev", "software_dev_002"] {
+            sqlx::query(
+                r"INSERT INTO recap_outputs
+                  (job_id, genre, response_id, title_ja, summary_ja, bullets_ja, body_json)
+                  VALUES ($1, $2, 'r', 't', 's', '[]', '{}')",
+            )
+            .bind(job_id)
+            .bind(genre)
+            .execute(&pool)
+            .await?;
+        }
+
+        let counts: Vec<(String, i64)> = UnifiedDao::new(pool.clone())
+            .get_genres_by_job(job_id)
+            .await?
+            .into_iter()
+            .map(|g| (g.genre_name, g.article_count))
+            .collect();
+
+        assert_eq!(
+            counts,
+            [
+                ("education".to_string(), 0),
+                ("film_tv".to_string(), 1),
+                ("software_dev".to_string(), 2),
+                ("software_dev_002".to_string(), 2),
+            ]
+        );
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
 async fn morning_letter_save_retries_once_on_revision_conflict_and_surfaces_repeated_23505()
 -> anyhow::Result<()> {
     with_isolated_morning_schema(|pool| async move {

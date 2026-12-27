@@ -474,6 +474,7 @@ impl RecapReadDao for ThreeDayRecapFixtureDao {
             .iter()
             .map(|g| GenreWithSummary {
                 genre_name: g.genre_name.clone(),
+                article_count: 1,
                 summary_ja: Some(g.summary_ja.clone()),
                 title_ja: None,
                 bullets_ja: None,
@@ -524,6 +525,10 @@ impl RecapReadDao for ThreeDayRecapFixtureDao {
 
     async fn get_latest_three_day_recap_run(&self) -> Result<Option<SurfaceRun>, String> {
         Ok(self.latest_run.clone())
+    }
+
+    async fn get_failed_genres(&self, _job_id: Uuid) -> Result<Vec<String>, String> {
+        Ok(Vec::new())
     }
 
     fn observe_cluster_query_duration(&self, _duration_secs: f64) {}

@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 use super::super::models::{
     ClusterEvidence, ClusterWithEvidence, GenreWithSummary, RecapJob, RecapSearchHit,
+    merge_top_terms,
 };
 
 pub(crate) struct RecapDao;
@@ -220,10 +221,19 @@ impl RecapDao {
     ) -> Result<Vec<GenreWithSummary>> {
         let rows = sqlx::query(
             r"
-            SELECT genre AS genre_name, summary_ja, title_ja, bullets_ja
-            FROM recap_outputs
-            WHERE job_id = $1
-            ORDER BY genre
+            WITH assigned AS (
+                SELECT refine_decision->>'final_genre' AS genre, COUNT(*) AS article_count
+                FROM recap_genre_learning_results
+                WHERE job_id = $1
+                GROUP BY 1
+            )
+            SELECT ro.genre AS genre_name, ro.summary_ja, ro.title_ja, ro.bullets_ja,
+                   COALESCE(a.article_count, 0) AS article_count
+            FROM recap_outputs ro
+            LEFT JOIN assigned a
+                ON a.genre = regexp_replace(ro.genre, '_[0-9]{3}$', '')
+            WHERE ro.job_id = $1
+            ORDER BY ro.genre
             ",
         )
         .bind(job_id)
@@ -238,6 +248,7 @@ impl RecapDao {
                 summary_ja: row.try_get("summary_ja").ok(),
                 title_ja: row.try_get("title_ja").ok(),
                 bullets_ja: row.try_get("bullets_ja").ok(),
+                article_count: row.try_get("article_count")?,
             });
         }
 
@@ -334,25 +345,34 @@ impl RecapDao {
             SELECT sub.job_id, sub.kicked_at, sub.window_days,
                    sub.genre, sub.summary_ja, sub.output_tags, sub.top_terms
             FROM (
-                SELECT DISTINCT ON (rj.job_id, ro.genre)
+                SELECT
                     rj.job_id,
                     rj.kicked_at,
                     rj.window_days,
                     ro.genre,
                     ro.summary_ja,
                     ro.tags AS output_tags,
-                    c.top_terms
+                    clusters.top_terms
                 FROM recap_jobs rj
                 JOIN recap_outputs ro ON rj.job_id = ro.job_id
-                JOIN recap_subworker_runs sr
-                    ON rj.job_id = sr.job_id AND ro.genre = sr.genre AND sr.status = 'succeeded'
-                JOIN recap_subworker_clusters c ON c.run_id = sr.id
+                CROSS JOIN LATERAL (
+                    SELECT COALESCE(jsonb_agg(c.top_terms ORDER BY c.cluster_id), '[]') AS top_terms
+                    FROM recap_subworker_clusters c
+                    WHERE c.run_id = (
+                        SELECT sr.id
+                        FROM recap_subworker_runs sr
+                        WHERE sr.job_id = rj.job_id AND sr.genre = ro.genre AND sr.status = 'succeeded'
+                        ORDER BY sr.started_at DESC
+                        LIMIT 1
+                    )
+                ) clusters
                 WHERE rj.status = 'completed'
                   AND EXISTS (
-                    SELECT 1 FROM jsonb_array_elements_text(c.top_terms) AS t
+                    SELECT 1
+                    FROM jsonb_array_elements(clusters.top_terms) AS terms,
+                         jsonb_array_elements_text(terms) AS t
                     WHERE t ILIKE $1 ESCAPE '\'
                   )
-                ORDER BY rj.job_id, ro.genre, rj.kicked_at DESC
             ) sub
             ORDER BY sub.kicked_at DESC, sub.job_id ASC, sub.genre COLLATE "C" ASC
             LIMIT $2
@@ -366,9 +386,7 @@ impl RecapDao {
 
         let mut hits = Vec::new();
         for row in rows {
-            let top_terms_json: Json<Value> = row.try_get("top_terms")?;
-            let top_terms: Vec<String> =
-                serde_json::from_value(top_terms_json.0).unwrap_or_default();
+            let top_terms: Json<Vec<Vec<String>>> = row.try_get("top_terms")?;
             let tags: Vec<String> = row
                 .try_get::<Option<Json<Value>>, _>("output_tags")
                 .ok()
@@ -381,7 +399,7 @@ impl RecapDao {
                 window_days: row.try_get::<Option<i32>, _>("window_days")?.unwrap_or(7),
                 genre: row.try_get("genre")?,
                 summary_ja: row.try_get("summary_ja").ok(),
-                top_terms,
+                top_terms: merge_top_terms(top_terms.0),
                 tags,
             });
         }
@@ -406,81 +424,48 @@ impl RecapDao {
         limit: i32,
     ) -> Result<Vec<RecapSearchHit>> {
         let limit = limit.clamp(1, 1000);
-        let rows = if let Some(since_ts) = since {
-            sqlx::query(
-                r#"
-                SELECT sub.job_id, sub.kicked_at, sub.window_days,
-                       sub.genre, sub.summary_ja, sub.output_tags, sub.top_terms
-                FROM (
-                    SELECT DISTINCT ON (rj.job_id, ro.genre)
-                        rj.job_id,
-                        rj.kicked_at,
-                        rj.window_days,
-                        ro.genre,
-                        ro.summary_ja,
-                        ro.tags AS output_tags,
-                        c.top_terms
-                    FROM recap_jobs rj
-                    JOIN recap_outputs ro ON rj.job_id = ro.job_id
-                    JOIN recap_subworker_runs sr
-                        ON rj.job_id = sr.job_id AND ro.genre = sr.genre AND sr.status = 'succeeded'
-                    JOIN recap_subworker_clusters c ON c.run_id = sr.id
-                    WHERE rj.status = 'completed'
-                      AND rj.kicked_at >= $1
-                    ORDER BY rj.job_id, ro.genre, rj.kicked_at DESC
-                ) sub
-                ORDER BY sub.kicked_at ASC, sub.job_id ASC, sub.genre COLLATE "C" ASC
-                LIMIT $2
-                "#,
-            )
-            .bind(since_ts)
-            .bind(limit)
-            .fetch_all(pool)
-            .await
-            .map_err(|e| {
-                RecapError::Db(format!(
-                    "failed to fetch indexable genres (incremental): {e}"
-                ))
-            })?
-        } else {
-            sqlx::query(
-                r#"
-                SELECT sub.job_id, sub.kicked_at, sub.window_days,
-                       sub.genre, sub.summary_ja, sub.output_tags, sub.top_terms
-                FROM (
-                    SELECT DISTINCT ON (rj.job_id, ro.genre)
-                        rj.job_id,
-                        rj.kicked_at,
-                        rj.window_days,
-                        ro.genre,
-                        ro.summary_ja,
-                        ro.tags AS output_tags,
-                        c.top_terms
-                    FROM recap_jobs rj
-                    JOIN recap_outputs ro ON rj.job_id = ro.job_id
-                    JOIN recap_subworker_runs sr
-                        ON rj.job_id = sr.job_id AND ro.genre = sr.genre AND sr.status = 'succeeded'
-                    JOIN recap_subworker_clusters c ON c.run_id = sr.id
-                    WHERE rj.status = 'completed'
-                    ORDER BY rj.job_id, ro.genre, rj.kicked_at DESC
-                ) sub
-                ORDER BY sub.kicked_at ASC, sub.job_id ASC, sub.genre COLLATE "C" ASC
-                LIMIT $1
-                "#,
-            )
-            .bind(limit)
-            .fetch_all(pool)
-            .await
-            .map_err(|e| {
-                RecapError::Db(format!("failed to fetch indexable genres (backfill): {e}"))
-            })?
-        };
+        let rows = sqlx::query(
+            r#"
+            SELECT sub.job_id, sub.kicked_at, sub.window_days,
+                   sub.genre, sub.summary_ja, sub.output_tags, sub.top_terms
+            FROM (
+                SELECT
+                    rj.job_id,
+                    rj.kicked_at,
+                    rj.window_days,
+                    ro.genre,
+                    ro.summary_ja,
+                    ro.tags AS output_tags,
+                    clusters.top_terms
+                FROM recap_jobs rj
+                JOIN recap_outputs ro ON rj.job_id = ro.job_id
+                CROSS JOIN LATERAL (
+                    SELECT COALESCE(jsonb_agg(c.top_terms ORDER BY c.cluster_id), '[]') AS top_terms
+                    FROM recap_subworker_clusters c
+                    WHERE c.run_id = (
+                        SELECT sr.id
+                        FROM recap_subworker_runs sr
+                        WHERE sr.job_id = rj.job_id AND sr.genre = ro.genre AND sr.status = 'succeeded'
+                        ORDER BY sr.started_at DESC
+                        LIMIT 1
+                    )
+                ) clusters
+                WHERE rj.status = 'completed'
+                  AND ($1::timestamptz IS NULL OR rj.kicked_at >= $1)
+            ) sub
+            ORDER BY sub.kicked_at ASC, sub.job_id ASC, sub.genre COLLATE "C" ASC
+            LIMIT $2
+            "#,
+        )
+        .bind(since)
+        .bind(limit)
+        .fetch_all(pool)
+        .await
+        .map_err(|e| RecapError::Db(format!("failed to fetch indexable genres: {e}")))?;
 
         let mut hits = Vec::new();
         for row in rows {
-            let top_terms_json: Json<Value> = row.try_get("top_terms")?;
-            let top_terms: Vec<String> =
-                serde_json::from_value(top_terms_json.0).unwrap_or_default();
+            let top_terms: Json<Vec<Vec<String>>> = row.try_get("top_terms")?;
             let tags: Vec<String> = row
                 .try_get::<Option<Json<Value>>, _>("output_tags")
                 .ok()
@@ -493,7 +478,7 @@ impl RecapDao {
                 window_days: row.try_get::<Option<i32>, _>("window_days")?.unwrap_or(7),
                 genre: row.try_get("genre")?,
                 summary_ja: row.try_get("summary_ja").ok(),
-                top_terms,
+                top_terms: merge_top_terms(top_terms.0),
                 tags,
             });
         }
@@ -1064,13 +1049,7 @@ mod tests {
             normalized.contains(
                 r#"ORDER BY sub.kicked_at ASC, sub.job_id ASC, sub.genre COLLATE "C" ASC LIMIT $2"#
             ),
-            "fetch_indexable_genres incremental SQL must order by (kicked_at ASC, job_id ASC, genre COLLATE \"C\" ASC)"
-        );
-        assert!(
-            normalized.contains(
-                r#"ORDER BY sub.kicked_at ASC, sub.job_id ASC, sub.genre COLLATE "C" ASC LIMIT $1"#
-            ),
-            "fetch_indexable_genres backfill SQL must order by (kicked_at ASC, job_id ASC, genre COLLATE \"C\" ASC)"
+            "fetch_indexable_genres SQL must order by (kicked_at ASC, job_id ASC, genre COLLATE \"C\" ASC)"
         );
         assert!(
             !normalized.contains("sort_by_key(|b| std::cmp::Reverse(b.executed_at))"),
@@ -1203,6 +1182,139 @@ mod tests {
                 Some(b_max)
             );
             assert_eq!(RecapDao::get_job_completed_at(&pool, job_empty).await?, None);
+            Ok(())
+        })
+        .await
+    }
+
+    /// `tech` has an outdated run and a two-cluster run; `travel` is too small to cluster.
+    async fn insert_completed_recap(pool: &sqlx::PgPool) -> anyhow::Result<Uuid> {
+        use sqlx::Executor;
+
+        for migration in [
+            include_str!(
+                "../../../../../recap-migration-atlas/migrations/20251212000000_add_job_state_tracking.sql"
+            ),
+            include_str!(
+                "../../../../../recap-migration-atlas/migrations/20260203000000_add_window_days_to_recap_jobs.sql"
+            ),
+            include_str!(
+                "../../../../../recap-migration-atlas/migrations/20260311000000_add_tags_to_recap_outputs.sql"
+            ),
+        ] {
+            pool.execute(migration).await?;
+        }
+
+        let job_id = Uuid::new_v4();
+        sqlx::query(
+            r"INSERT INTO recap_jobs (job_id, kicked_at, status, window_days)
+              VALUES ($1, '2026-12-01T00:00:00Z', 'completed', 3)",
+        )
+        .bind(job_id)
+        .execute(pool)
+        .await?;
+        for genre in ["tech", "travel"] {
+            sqlx::query(
+                r"INSERT INTO recap_outputs
+                  (job_id, genre, response_id, title_ja, summary_ja, bullets_ja, body_json)
+                  VALUES ($1, $2, 'r', 't', 's', '[]', '{}')",
+            )
+            .bind(job_id)
+            .bind(genre)
+            .execute(pool)
+            .await?;
+        }
+        for (genre, started_at, clusters) in [
+            (
+                "tech",
+                "2026-12-01T00:10:00Z",
+                vec![serde_json::json!(["outdated"])],
+            ),
+            (
+                "tech",
+                "2026-12-01T00:20:00Z",
+                vec![
+                    serde_json::json!(["compiler", "linker"]),
+                    serde_json::json!(["battery", "compiler", "charger"]),
+                ],
+            ),
+            ("travel", "2026-12-01T00:20:00Z", vec![]),
+        ] {
+            let run_id: i64 = sqlx::query_scalar(
+                r"INSERT INTO recap_subworker_runs
+                  (job_id, genre, status, started_at, request_payload)
+                  VALUES ($1, $2, 'succeeded', $3::timestamptz, '{}') RETURNING id",
+            )
+            .bind(job_id)
+            .bind(genre)
+            .bind(DateTime::parse_from_rfc3339(started_at)?)
+            .fetch_one(pool)
+            .await?;
+            for (cluster_id, top_terms) in (0i32..).zip(clusters) {
+                sqlx::query(
+                    r"INSERT INTO recap_subworker_clusters (run_id, cluster_id, size, top_terms, stats)
+                      VALUES ($1, $2, 3, $3, '{}')",
+                )
+                .bind(run_id)
+                .bind(cluster_id)
+                .bind(top_terms)
+                .execute(pool)
+                .await?;
+            }
+        }
+        Ok(job_id)
+    }
+
+    #[tokio::test]
+    async fn indexable_genres_carry_the_terms_of_every_cluster() -> anyhow::Result<()> {
+        with_isolated_output_schema(|pool| async move {
+            insert_completed_recap(&pool).await?;
+            let since = DateTime::parse_from_rfc3339("2026-12-01T00:00:00Z")?.with_timezone(&Utc);
+
+            for since in [None, Some(since)] {
+                let indexed: Vec<(String, Vec<String>)> =
+                    RecapDao::fetch_indexable_genres(&pool, since, 100)
+                        .await?
+                        .into_iter()
+                        .map(|hit| (hit.genre, hit.top_terms))
+                        .collect();
+                assert_eq!(
+                    indexed,
+                    [
+                        (
+                            "tech".to_string(),
+                            ["compiler", "battery", "linker", "charger"]
+                                .map(String::from)
+                                .to_vec()
+                        ),
+                        ("travel".to_string(), vec![]),
+                    ]
+                );
+            }
+
+            let later = since + chrono::Duration::seconds(1);
+            let newer = RecapDao::fetch_indexable_genres(&pool, Some(later), 100).await?;
+            assert!(newer.is_empty());
+            Ok(())
+        })
+        .await
+    }
+
+    #[tokio::test]
+    async fn term_search_returns_the_terms_of_every_cluster() -> anyhow::Result<()> {
+        with_isolated_output_schema(|pool| async move {
+            insert_completed_recap(&pool).await?;
+
+            let hits = RecapDao::search_recaps_by_term(&pool, "charg", 10).await?;
+            assert_eq!(hits.len(), 1);
+            assert_eq!(hits[0].genre, "tech");
+            assert_eq!(
+                hits[0].top_terms,
+                ["compiler", "battery", "linker", "charger"]
+            );
+
+            let none = RecapDao::search_recaps_by_term(&pool, "harbor", 10).await?;
+            assert!(none.is_empty());
             Ok(())
         })
         .await

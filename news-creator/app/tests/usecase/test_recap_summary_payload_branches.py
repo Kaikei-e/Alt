@@ -16,7 +16,7 @@ from news_creator.domain.models import (
     RecapSummaryRequest,
     RepresentativeSentence,
 )
-from news_creator.usecase.recap_summary_usecase import RecapSummaryUsecase
+from news_creator.usecase.recap_summary_usecase import RecapSummaryUsecase, _SourceList
 
 MAX_REPETITION_RETRIES = 2
 MIN_AVG_BULLET_LENGTH = 50
@@ -49,7 +49,11 @@ def _make_request(*, window_days: int | None = 7) -> RecapSummaryRequest:
             RecapClusterInput(
                 cluster_id=0,
                 representative_sentences=[
-                    RepresentativeSentence(text="AI技術に関する重要な発表があった。")
+                    RepresentativeSentence(
+                        text="AI技術に関する重要な発表があった。",
+                        source_url=f"https://news.example.com/{i}",
+                    )
+                    for i in range(1, 16)
                 ],
                 top_terms=["AI"],
             )
@@ -67,35 +71,25 @@ def test_sanitize_summary_payload_edge_cases() -> None:
                 "title": "```json",
                 "bullets": ["最初の要点です。ここで区切るテキストです。"],
                 "language": "",
-                "references": [
-                    "not-a-dict",
-                    {"id": 0, "url": "https://a.example/1"},
-                    {
-                        "id": 1,
-                        "url": "https://a.example/post",
-                        "domain": "",
-                        "source_url": "https://src.example/p",
-                    },
-                    {"id": 2, "url": "", "domain": ""},
-                    {"id": 3, "url": "bare.domain", "domain": "bare.domain"},
-                    {"id": 4, "url": "javascript:alert(1)", "domain": "bad"},
-                ],
                 "source_url": "https://top.example/article",
             }
         },
         max_bullets=3,
+        sources=_SourceList([]),
         strict_contract=False,
     )
     assert nested["title"] == "最初の要点です。ここで区切るテキストです。"
     assert nested["language"] == "ja"
     assert nested["source_url"] == "https://top.example/article"
-    assert len(nested["references"]) == 1
-    assert nested["references"][0]["domain"] == "a.example"
-    assert nested["references"][0]["source_url"] == "https://src.example/p"
 
     empty_non_strict = usecase._sanitize_summary_payload(
-        {"title": "", "bullets": [], "references": "not-a-list"},
+        {
+            "title": "",
+            "bullets": [],
+            "references": [{"id": 1, "url": "https://a.example/1"}],
+        },
         max_bullets=3,
+        sources=_SourceList([]),
         strict_contract=False,
     )
     assert empty_non_strict["title"] == "主要トピックのまとめ"
@@ -105,6 +99,7 @@ def test_sanitize_summary_payload_edge_cases() -> None:
     non_list_bullets = usecase._sanitize_summary_payload(
         {"title": "見出し", "bullets": "not-a-list"},
         max_bullets=3,
+        sources=_SourceList([]),
         strict_contract=False,
     )
     assert non_list_bullets["bullets"] == ["見出し"]
@@ -112,6 +107,7 @@ def test_sanitize_summary_payload_edge_cases() -> None:
     empty_strict = usecase._sanitize_summary_payload(
         {"title": None, "bullets": [], "language": None},
         max_bullets=3,
+        sources=_SourceList([]),
         strict_contract=True,
     )
     assert empty_strict["title"] == ""
@@ -154,7 +150,10 @@ async def test_single_shot_retries_repetition_and_short_bullets_then_falls_back(
 
     usecase = RecapSummaryUsecase(config=cfg, llm_provider=llm_provider)
     resp = await usecase._generate_single_shot_summary(
-        _make_request(window_days=7), max_bullets=3, temperature_override=None
+        _make_request(window_days=7),
+        max_bullets=3,
+        temperature_override=None,
+        sources=_SourceList([]),
     )
 
     assert resp.metadata.model == "cluster-fallback"

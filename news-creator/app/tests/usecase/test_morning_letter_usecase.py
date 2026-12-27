@@ -382,6 +382,17 @@ def test_prompt_keeps_section_key_constraints_as_text() -> None:
 # ============================================================================
 
 
+@pytest.mark.parametrize("is_degraded", [True, False])
+def test_prompt_asks_for_figures_only_when_the_input_has_them(
+    is_degraded: bool,
+) -> None:
+    prompt = _render_prompt(is_degraded=is_degraded)
+
+    assert "必ず含める" not in prompt
+    assert "具体的な事実・固有名詞・数値を含む" not in prompt
+    assert "入力にあるときに書く。入力に無い数値は作らない" in prompt
+
+
 def _forged_request() -> MorningLetterRequest:
     return MorningLetterRequest(
         target_date="2026-04-07",

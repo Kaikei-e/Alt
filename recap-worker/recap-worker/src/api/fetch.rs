@@ -13,10 +13,10 @@ use crate::api::surface_status::{
 };
 use crate::app::AppState;
 use crate::store::dao::surface::SurfaceDaoOps;
-use crate::store::models::MorningLetterContent;
 pub use crate::store::models::{
     ClusterEvidence, ClusterWithEvidence, GenreWithSummary, MorningLetter, RecapJob, RecapSearchHit,
 };
+use crate::store::models::{MorningLetterContent, merge_top_terms};
 
 #[derive(Debug, Serialize)]
 pub(crate) struct RecapGenreResponse {
@@ -426,6 +426,7 @@ pub trait RecapReadDao: Send + Sync {
         genre: &str,
     ) -> Result<Option<Value>, String>;
     async fn get_latest_three_day_recap_run(&self) -> Result<Option<SurfaceRun>, String>;
+    async fn get_failed_genres(&self, job_id: uuid::Uuid) -> Result<Vec<String>, String>;
     fn observe_cluster_query_duration(&self, duration_secs: f64);
     fn inc_evidence_duplicates(&self, removed: usize);
     fn observe_latest_fetch_duration(&self, duration_secs: f64);
@@ -472,6 +473,12 @@ impl RecapReadDao for AppState {
         SurfaceDaoOps::get_latest_three_day_recap_run(self.pool())
             .await
             .map(|opt| opt.map(|r| SurfaceRun::new(r.job_id, &r.status, r.kicked_at, r.updated_at)))
+            .map_err(|e| e.to_string())
+    }
+
+    async fn get_failed_genres(&self, job_id: uuid::Uuid) -> Result<Vec<String>, String> {
+        SurfaceDaoOps::get_failed_genres(self.pool(), job_id)
+            .await
             .map_err(|e| e.to_string())
     }
 
@@ -579,21 +586,11 @@ async fn fetch_job_clusters(
 
 fn collect_genre_cluster_stats(clusters: &[ClusterWithEvidence]) -> GenreClusterStats {
     // トップターム、記事数、クラスター数を集計
-    let mut all_top_terms = Vec::new();
-    let mut total_article_count = 0;
+    let mut article_ids = std::collections::HashSet::new();
     let mut evidence_links = Vec::new();
 
     for cluster in clusters {
-        // top_termsを収集
-        if let Some(terms) = &cluster.top_terms {
-            all_top_terms.extend(terms.iter().cloned());
-        }
-
-        // 記事数をカウント
-        #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
-        {
-            total_article_count += cluster.evidence.len() as i32;
-        }
+        article_ids.extend(cluster.evidence.iter().map(|e| e.article_id.as_str()));
 
         // Evidence Links（最初の5件程度）
         for evidence in cluster.evidence.iter().take(5) {
@@ -610,18 +607,17 @@ fn collect_genre_cluster_stats(clusters: &[ClusterWithEvidence]) -> GenreCluster
         }
     }
 
-    // 重複除去して最大5個のトップタームを取得
-    all_top_terms.sort();
-    all_top_terms.dedup();
-    all_top_terms.truncate(10);
+    let mut top_terms = merge_top_terms(clusters.iter().filter_map(|c| c.top_terms.clone()));
+    top_terms.truncate(10);
 
     let before = evidence_links.len();
     let deduped_links = dedupe_evidence_links(evidence_links);
     let duplicates_removed = before.saturating_sub(deduped_links.len());
 
     GenreClusterStats {
-        top_terms: all_top_terms,
-        total_article_count,
+        top_terms,
+        #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
+        total_article_count: article_ids.len() as i32,
         deduped_links,
         duplicates_removed,
     }
@@ -699,6 +695,19 @@ async fn fetch_latest_three_day_run(
     })
 }
 
+async fn fetch_failed_genres(
+    dao: &impl RecapReadDao,
+    job_id: uuid::Uuid,
+) -> Result<Vec<String>, RecapHttpError> {
+    dao.get_failed_genres(job_id).await.map_err(|e| {
+        error!("Failed to fetch failed genres for job {}: {}", job_id, e);
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to fetch recap data".to_string(),
+        )
+    })
+}
+
 /// 3日間Recapデータを取得する
 async fn get_3days_recap_response(
     dao: &impl RecapReadDao,
@@ -734,11 +743,15 @@ async fn get_3days_recap_response(
         Ok(run) => run,
         Err(err) => return recap_error_response(err),
     };
+    let failed_genres = match fetch_failed_genres(dao, job.job_id).await {
+        Ok(genres) => genres,
+        Err(err) => return recap_error_response(err),
+    };
     let surface_status = Some(build_surface_status(
         job.window_end,
         Some((job.window_start, job.window_end)),
         latest_run,
-        three_day_recap_reasons(degraded_genres, total_genres),
+        three_day_recap_reasons(degraded_genres, total_genres, &failed_genres),
         freshness_budget,
         now,
     ));
@@ -1056,11 +1069,56 @@ mod tests {
         }
     }
 
+    #[test]
+    fn genre_stats_count_each_article_once_and_keep_the_heaviest_terms() {
+        let evidence = |article_id: &str| crate::store::models::ClusterEvidence {
+            article_id: article_id.to_string(),
+            title: String::new(),
+            source_url: format!("https://news.example.com/{article_id}"),
+            published_at: chrono::DateTime::UNIX_EPOCH,
+            lang: None,
+        };
+        let cluster = |cluster_id, terms: [&str; 5], articles: &[&str]| ClusterWithEvidence {
+            cluster_id,
+            top_terms: Some(terms.map(String::from).to_vec()),
+            evidence: articles.iter().map(|id| evidence(id)).collect(),
+        };
+        let clusters = [
+            cluster(
+                0,
+                ["reactor", "turbine", "zinc", "alloy", "bolt"],
+                &["a", "b"],
+            ),
+            cluster(
+                1,
+                ["orbit", "reactor", "apogee", "cable", "dock"],
+                &["b", "c"],
+            ),
+            cluster(
+                2,
+                ["valve", "pump", "yard", "crane", "arch"],
+                &["a", "b", "c"],
+            ),
+        ];
+
+        let stats = collect_genre_cluster_stats(&clusters);
+
+        assert_eq!(stats.total_article_count, 3);
+        assert_eq!(
+            stats.top_terms,
+            [
+                "reactor", "orbit", "valve", "turbine", "pump", "zinc", "apogee", "yard", "alloy",
+                "cable"
+            ]
+        );
+    }
+
     struct MockRecapReadDao {
         job: Option<crate::store::models::RecapJob>,
         genres: Vec<crate::store::models::GenreWithSummary>,
         body_jsons: std::collections::HashMap<String, Value>,
         latest_run: Option<crate::api::surface_status::SurfaceRun>,
+        failed_genres: Vec<String>,
     }
 
     #[async_trait::async_trait]
@@ -1103,6 +1161,10 @@ mod tests {
             Ok(self.latest_run.clone())
         }
 
+        async fn get_failed_genres(&self, _job_id: uuid::Uuid) -> Result<Vec<String>, String> {
+            Ok(self.failed_genres.clone())
+        }
+
         fn observe_cluster_query_duration(&self, _duration_secs: f64) {}
 
         fn inc_evidence_duplicates(&self, _removed: usize) {}
@@ -1111,7 +1173,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn get_3days_recap_serves_surface_status_and_extractive_genres_reason() {
+    async fn get_3days_recap_serves_surface_status_and_degradation_reasons() {
         use chrono::{DateTime, Utc};
         use serde_json::json;
         use uuid::Uuid;
@@ -1154,12 +1216,14 @@ mod tests {
             genres: vec![
                 crate::store::models::GenreWithSummary {
                     genre_name: "ai_data".to_string(),
+                    article_count: 1,
                     summary_ja: Some("AI summary".to_string()),
                     title_ja: None,
                     bullets_ja: None,
                 },
                 crate::store::models::GenreWithSummary {
                     genre_name: "space_astronomy".to_string(),
+                    article_count: 1,
                     summary_ja: Some("Space summary".to_string()),
                     title_ja: None,
                     bullets_ja: None,
@@ -1172,6 +1236,7 @@ mod tests {
                 kicked_at: "2026-11-08T12:00:00Z".to_string(),
                 updated_at: "2026-11-08T12:05:00Z".to_string(),
             }),
+            failed_genres: vec!["education".to_string(), "law_crime".to_string()],
         };
 
         let now = DateTime::parse_from_rfc3339("2026-11-09T00:00:00Z")
@@ -1206,6 +1271,10 @@ mod tests {
                 {
                     "code": "extractive_genres",
                     "detail": "1 of 2 genres are extractive excerpts, not AI summaries"
+                },
+                {
+                    "code": "missing_genres",
+                    "detail": "2 of 4 genres have no summary: education, law_crime"
                 }
             ])
         );

@@ -20,6 +20,8 @@ pub struct GenreWithSummary {
     pub summary_ja: Option<String>,
     pub title_ja: Option<String>,
     pub bullets_ja: Option<Value>,
+    /// Articles assigned to the genre; a split genre carries its parent's count.
+    pub article_count: i64,
 }
 
 /// Recap search hit — a genre from a completed job matching a search term.
@@ -40,6 +42,21 @@ pub struct ClusterWithEvidence {
     pub cluster_id: i32,
     pub top_terms: Option<Vec<String>>,
     pub evidence: Vec<ClusterEvidence>,
+}
+
+/// Merge clusters' terms by rank, first terms before second ones, without repeats.
+pub(crate) fn merge_top_terms(clusters: impl IntoIterator<Item = Vec<String>>) -> Vec<String> {
+    let mut ranked: Vec<(usize, String)> = clusters
+        .into_iter()
+        .flat_map(|terms| terms.into_iter().enumerate())
+        .collect();
+    ranked.sort_by_key(|(rank, _)| *rank);
+    let mut seen = std::collections::HashSet::new();
+    ranked
+        .into_iter()
+        .map(|(_, term)| term)
+        .filter(|term| seen.insert(term.clone()))
+        .collect()
 }
 
 // Evidence link
