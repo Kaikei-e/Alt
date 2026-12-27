@@ -213,9 +213,8 @@ func (u *ArticleUsecaseImpl) FetchCompliantArticleWithRefresh(ctx context.Contex
 		contentStr := html_parser.ExtractArticleHTML(htmlContent)
 
 		if contentStr == "" {
-			logger.Logger.WarnContext(fetchCtx, "failed to extract article HTML from content, falling back to sanitized HTML",
+			logger.Logger.WarnContext(fetchCtx, "no article body found in the page, nothing to save",
 				"url", urlStr, "html_size_bytes", len(htmlContent))
-			contentStr = html_parser.SanitizeHTML(htmlContent)
 		}
 
 		return &fetchResult{
@@ -239,6 +238,9 @@ func (u *ArticleUsecaseImpl) FetchCompliantArticleWithRefresh(ctx context.Contex
 		return "", "", "", err
 	}
 	result := res.Val.(*fetchResult)
+	if result.content == "" {
+		return "", "", result.ogImageURL, nil
+	}
 
 	// 7. Save to Database per caller so each user gets their own article row and outbox event.
 	newID, saveErr := u.repo.SaveArticle(ctx, urlStr, result.title, result.content)

@@ -14,6 +14,7 @@ import (
 	"alt/utils/logger"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -52,7 +53,7 @@ func NewUsecase(repo ArticleRepository, preprocessor preprocessor_summarize_port
 
 // EnsureArticle resolves feedURL to an article ID and title, fetching the
 // page from the web and persisting it when it is not already in the
-// database.
+// database. A page without an article is an error: there is no ID to return.
 func (u *Usecase) EnsureArticle(ctx context.Context, feedURL string) (articleID string, title string, existed bool, err error) {
 	if u.repo == nil {
 		return "", "", false, fmt.Errorf("article repository not available")
@@ -69,6 +70,9 @@ func (u *Usecase) EnsureArticle(ctx context.Context, feedURL string) (articleID 
 	content, fetchedTitle, err := u.fetchAndExtract(ctx, feedURL)
 	if err != nil {
 		return "", "", false, fmt.Errorf("fetch article content: %w", err)
+	}
+	if content == "" {
+		return "", "", false, errors.New("article content is empty")
 	}
 
 	id, err := u.repo.SaveArticle(ctx, feedURL, fetchedTitle, content)
@@ -113,7 +117,8 @@ func (u *Usecase) EnsureSummary(ctx context.Context, articleID, userID, title st
 // (a missing article is not an error — the caller validates content
 // afterwards). With only a feedURL it reuses the stored article, or persists
 // the caller-provided content, or fetches the page from the web and persists
-// that.
+// that. A fetched page without an article is not persisted and comes back with
+// neither ID nor content.
 func (u *Usecase) ResolveStreamArticle(ctx context.Context, articleID, feedURL, title, content string) (resolvedID, resolvedTitle, resolvedContent string, err error) {
 	if u.repo == nil {
 		return "", "", "", fmt.Errorf("article repository not available")
@@ -166,6 +171,9 @@ func (u *Usecase) ResolveStreamArticle(ctx context.Context, articleID, feedURL, 
 	fetchedContent, fetchedTitle, err := u.fetchAndExtract(ctx, feedURL)
 	if err != nil {
 		return "", "", "", fmt.Errorf("fetch article content: %w", err)
+	}
+	if fetchedContent == "" {
+		return "", fetchedTitle, "", nil
 	}
 	id, err := u.repo.SaveArticle(ctx, feedURL, fetchedTitle, fetchedContent)
 	if err != nil {
@@ -264,9 +272,8 @@ func (u *Usecase) SummaryStatus(ctx context.Context, jobID string) (*preprocesso
 }
 
 // fetchAndExtract fetches urlStr via the SSRF-safe article fetch port and
-// extracts its title and readable text. Falls back to the raw HTML when
-// text extraction yields nothing (matches legacy fetchArticleContent
-// behavior).
+// extracts its title and readable text. The text is empty when the page has
+// no article.
 func (u *Usecase) fetchAndExtract(ctx context.Context, urlStr string) (content string, title string, err error) {
 	contentPtr, err := u.fetcher.FetchArticleContents(ctx, urlStr)
 	if err != nil {
@@ -281,9 +288,8 @@ func (u *Usecase) fetchAndExtract(ctx context.Context, urlStr string) (content s
 	extractedTitle := html_parser.ExtractTitle(htmlContent)
 	extractedText := html_parser.ExtractArticleText(htmlContent)
 	if extractedText == "" {
-		logger.Logger.WarnContext(ctx, "failed to extract article text from HTML, falling back to raw HTML",
+		logger.Logger.WarnContext(ctx, "no article text found in the page, nothing to summarize",
 			"url", urlStr, "html_size_bytes", len(htmlContent))
-		return htmlContent, extractedTitle, nil
 	}
 
 	return extractedText, extractedTitle, nil

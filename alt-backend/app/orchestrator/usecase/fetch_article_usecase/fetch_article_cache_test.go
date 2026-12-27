@@ -588,3 +588,38 @@ func TestFetchCompliantArticle_SingleflightUserScopeAndCancelIsolation(t *testin
 		}
 	})
 }
+
+func TestFetchCompliantArticle_SavesNothingWhenThePageHasNoArticle(t *testing.T) {
+	page := `<html><head><meta property="og:image" content="https://example.com/og.png"></head><body><nav><ul>` +
+		strings.Repeat(`<li><a href="/topics">A menu entry of the site that is not an article</a></li>`, 20) +
+		`</ul></nav><p>Page not found.</p></body></html>`
+
+	for name, forceRefresh := range map[string]bool{"first read": false, "refresh of a stored article": true} {
+		t.Run(name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			fetcher := mocks.NewMockFetchArticlePort(ctrl)
+			robots := mocks.NewMockRobotsTxtPolicyPort(ctrl)
+			repo := mocks.NewMockArticleRepository(ctrl)
+			articleURL, _ := url.Parse("https://example.com/gone")
+			user := domain.UserContext{UserID: uuid.MustParse("00000000-0000-0000-0000-000000000001")}
+
+			repo.EXPECT().FetchArticleByURL(gomock.Any(), gomock.Any()).Return(nil, nil).AnyTimes()
+			repo.EXPECT().IsDomainDeclined(gomock.Any(), gomock.Any(), gomock.Any()).Return(false, nil)
+			robots.EXPECT().IsPathAllowed(gomock.Any(), gomock.Any(), gomock.Any()).Return(true, nil)
+			fetcher.EXPECT().FetchArticleContents(gomock.Any(), articleURL.String()).Return(&page, nil)
+			repo.EXPECT().SaveArticle(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
+
+			content, articleID, ogImage, err := NewArticleUsecase(fetcher, robots, repo).
+				FetchCompliantArticleWithRefresh(context.Background(), articleURL, user, forceRefresh)
+			if err != nil {
+				t.Fatalf("an empty page is an answer, not a failure: %v", err)
+			}
+			if content != "" || articleID != "" {
+				t.Errorf("want no content and no article, got id %q and %q", articleID, content)
+			}
+			if ogImage != "https://example.com/og.png" {
+				t.Errorf("want the page's image kept, got %q", ogImage)
+			}
+		})
+	}
+}

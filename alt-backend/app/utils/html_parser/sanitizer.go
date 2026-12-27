@@ -1,22 +1,14 @@
 package html_parser
 
 import (
+	"regexp"
 	"strings"
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/microcosm-cc/bluemonday"
 )
 
-// SanitizeHTML strips unsafe tags and scripts but preserves structural HTML using bluemonday.
-func SanitizeHTML(raw string) string {
-	p := bluemonday.UGCPolicy()
-	// Allow common structural elements that might contain content
-	p.AllowElements("article", "section", "div", "p", "span", "br", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "blockquote", "pre", "code", "b", "strong", "i", "em", "u", "a", "img")
-	p.AllowAttrs("href").OnElements("a")
-	p.AllowAttrs("src", "alt", "title").OnElements("img")
-
-	return p.Sanitize(raw)
-}
+var footnoteID = regexp.MustCompile(`^[\p{L}\p{N}_:.-]+$`)
 
 // ExtractArticleHTML extracts main article content and returns sanitized HTML.
 // Unlike ExtractArticleText which returns plain text, this preserves structural HTML
@@ -38,23 +30,11 @@ func ExtractArticleHTML(raw string) string {
 
 	// Pre-process: Remove non-content elements before go-readability
 	doc, err := goquery.NewDocumentFromReader(strings.NewReader(trimmed))
+	var lead articleLead
 	if err == nil {
-		// Remove navigation, header, footer, aside
-		doc.Find("head, script, style, noscript, title, aside, nav, header, footer").Remove()
-
-		// Remove media and embedded content (ads, tracking, etc.)
-		doc.Find("iframe, embed, object, video, audio, canvas, svg, math, form").Remove()
-
-		// Remove social media elements
-		doc.Find("[class*='social'], [class*='share'], [class*='twitter'], [class*='facebook'], [class*='instagram'], [class*='linkedin']").Remove()
-		doc.Find("[id*='social'], [id*='share'], [id*='twitter'], [id*='facebook']").Remove()
-
-		// Remove comment sections
-		doc.Find("[class*='comment'], [id*='comment'], [class*='discussion'], [id*='discussion']").Remove()
-
-		// Remove common non-content containers (menus, sidebars)
-		doc.Find("[class*='menu'], [id*='menu'], [class*='sidebar'], [id*='sidebar'], [class*='widget'], [id*='widget']").Remove()
-		doc.Find("[role='navigation'], [role='banner'], [role='contentinfo']").Remove()
+		lead = findLead(doc)
+		removeNonContentElements(doc)
+		doc.Find("math").Remove()
 
 		cleanedHTML, _ := doc.Html()
 		if cleanedHTML != "" {
@@ -64,7 +44,8 @@ func ExtractArticleHTML(raw string) string {
 
 	// Use go-readability to extract main content
 	article, err := parseMainContent(trimmed)
-	if err == nil {
+	if err == nil && article.Node != nil {
+		lead.addTo(article.Node)
 		var htmlBuf strings.Builder
 		if err := article.RenderHTML(&htmlBuf); err == nil {
 			html := strings.TrimSpace(htmlBuf.String())
@@ -119,6 +100,12 @@ func sanitizeArticleHTML(raw string) string {
 
 	// Tables
 	p.AllowElements("table", "thead", "tbody", "tfoot", "tr", "th", "td", "caption", "colgroup", "col")
+
+	p.AllowAttrs("colspan", "rowspan").Matching(bluemonday.Integer).OnElements("th", "td")
+	p.AllowAttrs("start").Matching(bluemonday.Integer).OnElements("ol")
+	p.AllowAttrs("value").Matching(bluemonday.Integer).OnElements("li")
+	// Targets of the links between a footnote and its number
+	p.AllowAttrs("id").Matching(footnoteID).OnElements("a", "li", "p", "sup")
 
 	// Horizontal rule
 	p.AllowElements("hr")

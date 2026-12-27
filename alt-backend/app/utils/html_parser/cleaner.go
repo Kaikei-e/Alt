@@ -29,12 +29,14 @@ func ExtractArticleText(raw string) string {
 
 	// Prepare goquery document for further inspection
 	doc, err := goquery.NewDocumentFromReader(strings.NewReader(trimmed))
+	var lead articleLead
 	if err == nil {
 		// Strategy 1: Try Next.js __NEXT_DATA__ extraction (highest priority)
 		if text := extractFromNextData(doc); text != "" {
 			return checkLength(text)
 		}
 
+		lead = findLead(doc)
 		// Pre-process: Remove non-content elements before go-readability
 		removeNonContentElements(doc)
 
@@ -45,7 +47,7 @@ func ExtractArticleText(raw string) string {
 	}
 
 	// Strategy 2: Try go-readability on the cleaned document
-	if text := extractWithReadability(trimmed); text != "" {
+	if text := extractWithReadability(trimmed, lead); text != "" {
 		return checkLength(text)
 	}
 
@@ -98,56 +100,14 @@ func extractFromNextData(doc *goquery.Document) string {
 	return text
 }
 
-// removeNonContentElements removes common non-content elements from the HTML document.
-// This includes navigation, headers, footers, scripts, styles, social media widgets, etc.
-func removeNonContentElements(doc *goquery.Document) {
-	// Remove navigation, header, footer, aside
-	doc.Find("head, script, style, noscript, title, aside, nav, header, footer").Remove()
-
-	// Remove media and embedded content (ads, tracking, etc.)
-	doc.Find("iframe, embed, object, video, audio, canvas").Remove()
-
-	// Remove social media elements
-	doc.Find("[class*='social'], [class*='share'], [class*='twitter'], [class*='facebook'], [class*='instagram'], [class*='linkedin']").Remove()
-	doc.Find("[id*='social'], [id*='share'], [id*='twitter'], [id*='facebook']").Remove()
-
-	// Remove comment sections
-	doc.Find("[class*='comment'], [id*='comment'], [class*='discussion'], [id*='discussion']").Remove()
-
-	// Remove common non-content containers (menus, sidebars)
-	doc.Find("[class*='menu'], [id*='menu'], [class*='sidebar'], [id*='sidebar'], [class*='widget'], [id*='widget']").Remove()
-	doc.Find("[role='navigation'], [role='banner'], [role='contentinfo']").Remove()
-
-	// Remove metadata and resource links
-	doc.Find("meta, link[rel='stylesheet'], link[rel='preload'], link[rel='prefetch'], link[rel='dns-prefetch']").Remove()
-
-	// Remove inline styles and event handlers from all elements
-	removeEventHandlers(doc)
-}
-
-// removeEventHandlers strips inline styles and event handler attributes from all elements.
-func removeEventHandlers(doc *goquery.Document) {
-	doc.Find("*").Each(func(i int, s *goquery.Selection) {
-		s.RemoveAttr("style")
-		s.RemoveAttr("onclick")
-		s.RemoveAttr("onload")
-		s.RemoveAttr("onerror")
-		s.RemoveAttr("onmouseover")
-		s.RemoveAttr("onmouseout")
-		s.RemoveAttr("onfocus")
-		s.RemoveAttr("onblur")
-		s.RemoveAttr("onchange")
-		s.RemoveAttr("onsubmit")
-	})
-}
-
 // extractWithReadability uses go-readability to extract the main article content.
 // Returns the extracted text, or empty string if extraction fails.
-func extractWithReadability(html string) string {
+func extractWithReadability(html string, lead articleLead) string {
 	article, err := parseMainContent(html)
-	if err != nil {
+	if err != nil || article.Node == nil {
 		return ""
 	}
+	lead.addTo(article.Node)
 
 	// First, render plain text and ensure it's non-empty.
 	var textBuf strings.Builder
@@ -155,21 +115,7 @@ func extractWithReadability(html string) string {
 		return ""
 	}
 
-	text := strings.TrimSpace(textBuf.String())
-	if len(text) == 0 {
-		return ""
-	}
-
-	// Prefer the cleaned-up HTML from go-readability to preserve structure,
-	// then fall back to plain text if needed.
-	var htmlBuf strings.Builder
-	if err := article.RenderHTML(&htmlBuf); err == nil {
-		renderedHTML := strings.TrimSpace(htmlBuf.String())
-		if renderedHTML != "" {
-			return extractParagraphs(renderedHTML)
-		}
-	}
-	return normalizeWhitespace(text)
+	return strings.TrimSpace(textBuf.String())
 }
 
 func checkLength(text string) string {

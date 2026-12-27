@@ -262,3 +262,25 @@ func TestExtractArticleText_NextJSSynthetic(t *testing.T) {
 		t.Errorf("expected content to contain 'Synthetic Content Paragraph 2', got %q", got)
 	}
 }
+
+func TestExtractArticleText_KeepsDocumentOrderAndEveryBlockOnce(t *testing.T) {
+	filler := "<p>" + strings.Repeat("A plain sentence that makes the article long enough. ", 6) + "</p>"
+	raw := `<html><body><article>` + filler + `<h2>First part</h2><p>Opening remark.</p><pre><code>run --once</code></pre>
+		<table><tr><th>Season</th><th>Total</th></tr><tr><td>Spring</td><td>Twelve</td></tr></table>
+		<blockquote>Quoted without a paragraph.</blockquote><figure><figcaption>Caption of the figure.</figcaption></figure>
+		<h2>Second part</h2><ul><li><p>Only bullet.</p></li></ul>` + filler + `</article></body></html>`
+
+	got := ExtractArticleText(raw)
+
+	at := -1
+	for _, want := range []string{"First part", "Opening remark.", "run --once", "Season", "Twelve", "Quoted without a paragraph.", "Caption of the figure.", "Second part", "Only bullet."} {
+		if n := strings.Count(got, want); n != 1 {
+			t.Errorf("want %q once, got it %d times in %q", want, n, got)
+		}
+		if i := strings.Index(got, want); i < at {
+			t.Errorf("%q is out of order in %q", want, got)
+		} else {
+			at = i
+		}
+	}
+}

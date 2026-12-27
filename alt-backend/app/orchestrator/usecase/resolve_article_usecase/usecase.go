@@ -35,6 +35,7 @@ func New(repo ArticleRepository, extractor article_content_extractor_port.Articl
 }
 
 // ResolveArticle resolves article ID and content using DB cache, request fallback, or URL scraping.
+// A scraped page without an article is not saved and comes back with neither ID nor content.
 func (u *Usecase) ResolveArticle(ctx context.Context, feedURL, articleID, content, title string) (string, string, string, error) {
 	if articleID != "" {
 		article, err := u.repo.FetchArticleByID(ctx, articleID)
@@ -98,6 +99,9 @@ func (u *Usecase) ResolveArticle(ctx context.Context, feedURL, articleID, conten
 
 	if title == "" {
 		title = fetchedTitle
+	}
+	if fetchedContent == "" {
+		return "", title, "", nil
 	}
 
 	newArticleID, err := u.repo.SaveArticle(ctx, feedURL, title, fetchedContent)

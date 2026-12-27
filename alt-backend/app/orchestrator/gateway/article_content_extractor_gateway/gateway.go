@@ -39,6 +39,7 @@ func (g *Gateway) SetTestingMode(enabled bool) {
 var _ article_content_extractor_port.ArticleContentExtractorPort = (*Gateway)(nil)
 
 // ExtractArticleContent fetches and extracts content from a URL with SSRF protection.
+// The content is empty when the page has no article.
 func (g *Gateway) ExtractArticleContent(ctx context.Context, urlStr string) (string, string, error) {
 	parsedURL, err := url.Parse(urlStr)
 	if err != nil {
@@ -87,8 +88,7 @@ func (g *Gateway) ExtractArticleContent(ctx context.Context, urlStr string) (str
 	extractedText := html_parser.ExtractArticleText(htmlContent)
 
 	if extractedText == "" {
-		g.logger.WarnContext(ctx, "failed to extract article text, using raw HTML", "url", urlStr)
-		return htmlContent, title, nil
+		g.logger.WarnContext(ctx, "no article text found in the page", "url", urlStr, "html_size_bytes", len(htmlContent))
 	}
 
 	return extractedText, title, nil

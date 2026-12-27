@@ -409,3 +409,26 @@ func TestExtractArticleHTML_ReturnsHTMLNotPlainText(t *testing.T) {
 		t.Errorf("expected HTML with p tags, got %q", got)
 	}
 }
+
+func TestExtractArticleHTML_KeepsWhatMakesTablesListsAndFootnotesReadable(t *testing.T) {
+	raw := `<html><body><article><p>` + longContent + `</p>
+		<table><thead><tr><th colspan="2">Season</th><th rowspan="2">Total</th></tr><tr><th>Spring</th><th>Autumn</th></tr></thead>
+		<tbody><tr><td>12</td><td>30</td><td>42</td></tr><tr><td colspan="2" onclick="steal()">closed</td><td colspan="x">0</td></tr></tbody></table>
+		<ol start="4"><li>Fourth step</li><li value="9">Ninth step</li></ol>
+		<p>` + longContent + `<sup id="fnref1"><a href="#fn1">1</a></sup></p>
+		<ol><li id="fn1">The note itself <a href="#fnref1">back</a></li><li id="x y"><p id="a&quot;b">` + longContent + `</p></li></ol>
+	</article></body></html>`
+
+	got := ExtractArticleHTML(raw)
+
+	for _, want := range []string{`<th colspan="2">`, `<th rowspan="2">`, `<td colspan="2">`, `<ol start="4">`, `<li value="9">`, `<sup id="fnref1">`, `<li id="fn1">`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("expected %q to be preserved, got %q", want, got)
+		}
+	}
+	for _, unwanted := range []string{"onclick", `colspan="x"`, `id="x y"`, `id="a`} {
+		if strings.Contains(got, unwanted) {
+			t.Errorf("expected %q to be removed, got %q", unwanted, got)
+		}
+	}
+}

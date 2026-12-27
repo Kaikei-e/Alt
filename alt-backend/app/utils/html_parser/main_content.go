@@ -25,7 +25,7 @@ func parseMainContent(cleanedHTML string) (readability.Article, error) {
 		return article, nil
 	}
 	if linked, plain := countLinkText(article.Node); linked <= plain {
-		return article, nil
+		return rejoinSplitArticle(cleanedHTML, article)
 	}
 
 	// go-readability scores paragraphs inside a linked card as prose, so a list of other stories can outscore a short lead.
@@ -54,6 +54,63 @@ func parseMainContent(cleanedHTML string) (readability.Article, error) {
 		return article, nil
 	}
 	return prose, nil
+}
+
+// rejoinSplitArticle re-reads a page whose article element wraps every few paragraphs in boxes of their own:
+// go-readability takes one box and leaves the rest.
+func rejoinSplitArticle(cleanedHTML string, picked readability.Article) (readability.Article, error) {
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(cleanedHTML))
+	if err != nil {
+		return readability.Article{}, fmt.Errorf("parse page for split article: %w", err)
+	}
+	var whole *html.Node
+	most := 0
+	doc.Find("article").Each(func(_ int, s *goquery.Selection) {
+		if prose := countPlainProse(s.Nodes[0]); prose > most {
+			whole, most = s.Nodes[0], prose
+		}
+	})
+	if whole == nil || countPlainProse(picked.Node)*5 >= most*4 {
+		return picked, nil
+	}
+	goquery.NewDocumentFromNode(whole).Find("div, section, ul, ol").FilterFunction(func(_ int, s *goquery.Selection) bool {
+		linked, plain := countLinkText(s.Nodes[0])
+		return linked > plain && countPlainProse(s.Nodes[0]) == 0
+	}).Remove()
+	unwrapBoxes(whole)
+	joined, err := readability.FromDocument(doc.Nodes[0], nil)
+	if err != nil {
+		return readability.Article{}, fmt.Errorf("parse main content of split article: %w", err)
+	}
+	if joined.Node == nil || countPlainProse(joined.Node) <= countPlainProse(picked.Node) {
+		return picked, nil
+	}
+	return joined, nil
+}
+
+// unwrapBoxes replaces each div or section below n that adds no text of its own with its children.
+func unwrapBoxes(n *html.Node) {
+	for c := n.FirstChild; c != nil; {
+		next := c.NextSibling
+		unwrapBoxes(c)
+		if (c.DataAtom == atom.Div || c.DataAtom == atom.Section) && !hasOwnText(c) {
+			for g := c.FirstChild; g != nil; g = c.FirstChild {
+				c.RemoveChild(g)
+				n.InsertBefore(g, c)
+			}
+			n.RemoveChild(c)
+		}
+		c = next
+	}
+}
+
+func hasOwnText(n *html.Node) bool {
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		if c.Type == html.TextNode && strings.TrimSpace(c.Data) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // countLinkText splits the non-space characters under n into those inside an a[href] and those outside.
