@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"go.uber.org/mock/gomock"
 )
@@ -256,5 +257,13 @@ func TestArticleSearchGateway_SnippetKeepsAngleBracketsThatAreNotTags(t *testing
 		if !containsStr(hits[0].MatchedFields, "content") {
 			t.Errorf("MatchedFields = %v, want content for %q", hits[0].MatchedFields, content)
 		}
+	}
+}
+
+func TestArticleSearchGateway_CarriesThePublicationDate(t *testing.T) {
+	published := time.Date(2026, 4, 18, 9, 0, 0, 0, time.UTC)
+	hits := mapHitsToGlobalArticleHits([]domain.SearchIndexerArticleHit{{ID: "a1", PublishedAt: published}}, nil, "q")
+	if !hits[0].PublishedAt.Equal(published) {
+		t.Errorf("PublishedAt = %v, want %v", hits[0].PublishedAt, published)
 	}
 }

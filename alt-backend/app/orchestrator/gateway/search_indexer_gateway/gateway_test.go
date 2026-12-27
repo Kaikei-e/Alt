@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"alt/orchestrator/driver/search_indexer_connect"
 )
@@ -18,9 +19,12 @@ func TestSearchIndexerGateway_ArticlesMapping(t *testing.T) {
 				"id": "art-1",
 				"title": "Title 1",
 				"content": "Content 1",
-				"tags": ["go", "clean-arch"]
+				"tags": ["go", "clean-arch"],
+				"publishedAt": "2026-04-18T09:00:00Z"
+			}, {
+				"id": "art-undated"
 			}],
-			"estimatedTotalHits": "1"
+			"estimatedTotalHits": "2"
 		}`))
 	}))
 	defer ts.Close()
@@ -32,11 +36,24 @@ func TestSearchIndexerGateway_ArticlesMapping(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if len(hits) != 1 {
-		t.Fatalf("expected 1 hit, got %d", len(hits))
+	if len(hits) != 2 {
+		t.Fatalf("expected 2 hits, got %d", len(hits))
 	}
 	if hits[0].ID != "art-1" || hits[0].Title != "Title 1" {
 		t.Errorf("unexpected hit mapping: %+v", hits[0])
+	}
+	if want := time.Date(2026, 4, 18, 9, 0, 0, 0, time.UTC); !hits[0].PublishedAt.Equal(want) {
+		t.Errorf("PublishedAt = %v, want %v", hits[0].PublishedAt, want)
+	}
+	if !hits[1].PublishedAt.IsZero() {
+		t.Errorf("PublishedAt = %v, want zero for a hit without a date", hits[1].PublishedAt)
+	}
+	paged, _, err := gw.SearchArticlesWithPagination(context.Background(), "query", "user-1", 0, 20)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !paged[0].PublishedAt.Equal(hits[0].PublishedAt) || paged[0].PublishedAt.IsZero() {
+		t.Errorf("paged PublishedAt = %v, want the same date", paged[0].PublishedAt)
 	}
 }
 

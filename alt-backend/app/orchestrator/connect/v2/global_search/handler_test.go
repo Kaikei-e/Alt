@@ -312,3 +312,12 @@ func TestSearchEverything_AllSectionsFail_ReturnsInternalError(t *testing.T) {
 	require.Error(t, err)
 	assert.Equal(t, connect.CodeInternal, connect.CodeOf(err))
 }
+
+func TestToArticleSection_ReturnsThePublicationDate(t *testing.T) {
+	section := toArticleSection(&domain.ArticleSearchSection{Hits: []domain.GlobalArticleHit{
+		{ID: "dated", PublishedAt: time.Date(2026, 4, 18, 9, 0, 0, 0, time.UTC)},
+		{ID: "undated"},
+	}})
+	assert.Equal(t, "2026-04-18T09:00:00Z", section.GetHits()[0].GetPublishedAt())
+	assert.Empty(t, section.GetHits()[1].GetPublishedAt())
+}

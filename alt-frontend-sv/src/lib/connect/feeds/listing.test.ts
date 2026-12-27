@@ -18,6 +18,7 @@ import {
 	getFavoriteFeeds,
 	getReadFeeds,
 	getUnreadFeeds,
+	searchFeeds,
 } from "./listing";
 
 const mockedCreateClient = vi.mocked(createClient);
@@ -79,5 +80,20 @@ describe("feeds listing — Connect-Timeout-Ms enforcement", () => {
 		const call = unaryClient.listSubscriptions.mock.calls[0];
 		if (!call) throw new Error("expected listSubscriptions call");
 		expect(call[1]).toMatchObject({ timeoutMs: 5000 });
+	});
+});
+
+describe("search hits", () => {
+	it("keeps the tags the server sent", async () => {
+		mockedCreateClient.mockReturnValue({
+			searchFeeds: vi.fn().mockResolvedValue({
+				data: [{ id: "a1", tags: ["go", "search"] }],
+				hasMore: false,
+			}),
+		} as never);
+
+		const { data } = await searchFeeds({} as Transport, "go");
+
+		expect(data[0]?.tags).toEqual(["go", "search"]);
 	});
 });

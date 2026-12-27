@@ -27,6 +27,7 @@ type GlobalArticleHit struct {
 	Link          string
 	Tags          []string
 	MatchedFields []string
+	PublishedAt   time.Time
 }
 
 // RecapSearchSection contains recap search results for the overview.
