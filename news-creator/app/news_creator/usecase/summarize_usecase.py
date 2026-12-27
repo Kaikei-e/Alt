@@ -12,10 +12,11 @@ from typing import Protocol, runtime_checkable
 import aiohttp
 
 from news_creator.config.config import NewsCreatorConfig
-from news_creator.domain.errors import PreemptedException
+from news_creator.domain.errors import PreemptedException, SummaryRefusedError
 from news_creator.domain.models import LLMGenerateResponse, SummaryMetadata
 from news_creator.domain.output_guard import (
     StreamingOutputGuard,
+    is_summary_refusal,
     sanitize_output_markdown,
 )
 from news_creator.domain.prompts import (
@@ -226,6 +227,12 @@ def _check_abnormal_prompt_size(
 
 def _published_on(published_at: datetime | None) -> date | None:
     return published_at.astimezone(_JST_TZ).date() if published_at else None
+
+
+def _reject_refusal(article_id: str, summary: str) -> None:
+    if is_summary_refusal(summary):
+        msg = f"LLM declined to summarize article {article_id}"
+        raise SummaryRefusedError(msg)
 
 
 def _prepare_stream_prompt(
@@ -940,6 +947,8 @@ class SummarizeUsecase:
                 article_id, prompt, raw_summary
             )
 
+        _reject_refusal(article_id, cleaned_summary)
+
         # Enforce 2000 character max (quality priority - allow slight exceed of 1500 target)
         truncated_summary = cleaned_summary[:_MAX_FINAL_SUMMARY_CHARS]
 
@@ -1147,6 +1156,7 @@ class SummarizeUsecase:
 
         raw_summary = final_resp.response
         cleaned_summary = self._clean_summary_text(raw_summary, article_id)
+        _reject_refusal(article_id, cleaned_summary)
 
         # Enforce character limit
         truncated_summary = cleaned_summary[:2000]

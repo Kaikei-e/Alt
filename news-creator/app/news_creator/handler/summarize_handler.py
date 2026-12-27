@@ -5,7 +5,11 @@ import logging
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from news_creator.domain.errors import PreemptedException, QueueFullError
+from news_creator.domain.errors import (
+    PreemptedException,
+    QueueFullError,
+    SummaryRefusedError,
+)
 from news_creator.domain.models import SummarizeRequest, SummarizeResponse
 from news_creator.handler.sse_stream import create_sse_response
 from news_creator.usecase.summarize_usecase import SummarizeUsecase
@@ -154,6 +158,13 @@ async def _handle_summarize_request(
             extra={"article_id": request.article_id, "error": str(exc)},
         )
         raise HTTPException(status_code=502, detail="Upstream service error") from exc
+
+    except SummaryRefusedError as exc:
+        logger.warning(
+            "Model declined to summarize the article",
+            extra={"article_id": request.article_id},
+        )
+        raise HTTPException(status_code=422, detail="Content not processable") from exc
 
     except RuntimeError as exc:
         error_detail = str(exc)
