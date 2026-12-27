@@ -11,21 +11,21 @@ Run:
 
 from __future__ import annotations
 
+import importlib
 import importlib.util
 import pathlib
 import re
-import subprocess
 import sys
 import tempfile
+from collections.abc import Iterator
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from compose_include import (  # noqa: E402 - needs the sys.path entry added above
-    load_yaml,
-    production_services,
-)
+compose_include = importlib.import_module("compose_include")
+load_yaml = compose_include.load_yaml
+production_services = compose_include.production_services
 
 spec = importlib.util.spec_from_file_location(
     "env_file_audit", SCRIPTS / "compose-env-file-audit.py"
@@ -116,8 +116,7 @@ def passed_through(*names: str) -> dict[str, str | None]:
     return dict.fromkeys(names)
 
 
-# deploy/desired-env.lkal turns these on while the code default is off, so the
-# compose file carries neither value.
+# On in deploy/desired-env.lkal, off in the code: compose carries neither value.
 KNOWLEDGE_HOME_FLAGS = (
     "KNOWLEDGE_HOME_ENABLE_PAGE",
     "KNOWLEDGE_HOME_ENABLE_TRACKING",
@@ -131,8 +130,7 @@ DEPLOYMENT = defaulted(DEPLOYMENT_ENV="development")
 GO_BINARY = defaulted(APP_ENV="development") | DEPLOYMENT
 OTLP = defaulted(OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf")
 
-# What each service reads from the host dotenv beyond the names compose always
-# declared. The default equals the code's own default.
+# Read from the host dotenv, with the code's own default, or None for a bare name.
 READS: dict[str, dict[str, str | None]] = {
     "alt-frontend-sv": {},
     "alt-backend": GO_BINARY
@@ -207,7 +205,18 @@ NOT_SHIPPED = re.compile(
     r"(^|/)(tests?|__tests__|e2e|testdata|mocks|scripts|benches|examples)/"
     r"|_test\.go$|/(test_[^/]*|conftest)\.py$|\.(test|spec|config)\.[jt]s$"
 )
+GENERATED = {"node_modules", ".venv", "target", "build", "dist", ".svelte-kit", "__pycache__"}
 NAME_IN_CODE = re.compile(r"""["'`]([A-Z][A-Z0-9_]+)["'`]|\benv\.([A-Z][A-Z0-9_]+)""")
+
+
+def shipped_files(source: str) -> Iterator[pathlib.Path]:
+    for folder, subfolders, names in (ROOT / source).walk():
+        subfolders[:] = [name for name in subfolders if name not in GENERATED]
+        for name in names:
+            path = (folder / name).relative_to(ROOT).as_posix()
+            if CODE.search(path) and not NOT_SHIPPED.search(path):
+                yield ROOT / path
+
 
 # Names in the source that have no effect in that container.
 ALT_DB = ("DB_HOST", "DB_NAME", "DB_PASSWORD", "DB_PORT", "DB_USER")
@@ -268,22 +277,12 @@ documented = {
     for row in (ROOT / template).read_text(encoding="utf-8").splitlines()
     if re.match(r"[A-Za-z_]\w*=", row)
 }
-tracked = subprocess.run(
-    ["git", "ls-files"],  # noqa: S607 - git from PATH, fixed arguments
-    cwd=ROOT,
-    capture_output=True,
-    text=True,
-    check=True,
-).stdout.splitlines()
-shipped = [path for path in tracked if CODE.search(path) and not NOT_SHIPPED.search(path)]
 for name, source in SOURCES.items():
+    files = list(shipped_files(source))
     named = {
-        a or b
-        for path in shipped
-        if path.startswith(source)
-        for a, b in NAME_IN_CODE.findall((ROOT / path).read_text(encoding="utf-8"))
+        a or b for path in files for a, b in NAME_IN_CODE.findall(path.read_text(encoding="utf-8"))
     }
-    check(f"{name} source is found", any(path.startswith(source) for path in shipped))
+    check(f"{name} source is found", bool(files))
     unexplained = sorted(
         named.intersection(documented)
         .difference(env_map(services[name]))
@@ -292,14 +291,24 @@ for name, source in SOURCES.items():
     check(f"{name} is not missing a documented variable", not unexplained, unexplained)
 
 sys.stdout.write("development and load-test stacks\n")
-dev = env_map(load_yaml(ROOT / "compose" / "dev.yaml")["services"]["alt-backend"])
+dev = load_yaml(ROOT / "compose" / "dev.yaml")["services"]
 missing = sorted(
-    {*KNOWLEDGE_HOME_FLAGS, "APP_ENV", "IMAGE_PROXY_ENABLED", "MEILISEARCH_HOST"}.difference(dev)
+    {*BACKEND_ONLY, "APP_ENV", "IMAGE_PROXY_ENABLED"}.difference(env_map(dev["alt-backend"]))
 )
-check("the dev alt-backend keeps its feature flags", not missing, missing)
+check("the dev alt-backend keeps its settings", not missing, missing)
+check(
+    "the dev migrate keeps its baseline version",
+    "MIGRATE_BASELINE_VERSION" in env_map(dev["migrate"]),
+)
 perf = env_map(load_yaml(ROOT / "compose" / "perf.yaml")["services"]["alt-perf"])
 missing = sorted(
-    {"PERF_TEST_EMAIL", "PERF_TEST_PASSWORD", "TEST_EMAIL", "TEST_PASSWORD"}.difference(perf)
+    {
+        "PERF_TEST_EMAIL",
+        "PERF_TEST_PASSWORD",
+        "TEST_EMAIL",
+        "TEST_PASSWORD",
+        "TEST_USER",
+    }.difference(perf)
 )
 check("alt-perf keeps its login", not missing, missing)
 
