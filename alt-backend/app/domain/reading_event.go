@@ -35,8 +35,7 @@ func ClampReadingOccurredAt(clientOccurredAt, receivedAt time.Time) (time.Time, 
 	return utcClient, ""
 }
 
-// EvaluateReadRuleV2 determines whether a reading session counts as read under
-// read_rule_version = 2.
+// EvaluateReadRuleV2 must stay equal to the rule in knowledge-sovereign's reading_projector, which records read_rule_version 2.
 func EvaluateReadRuleV2(reachedEnd bool, activeDwellMs int64, bodyLengthChars int32) bool {
 	fullDwellMs := int64(bodyLengthChars) * ReadRuleV2MsPerChar
 	if reachedEnd && activeDwellMs >= max(ReadRuleV2MinReachedEndDwellMs, fullDwellMs/ReadRuleV2ReachedEndDivisor) {

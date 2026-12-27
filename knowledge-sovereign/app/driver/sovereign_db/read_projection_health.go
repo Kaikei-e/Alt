@@ -23,11 +23,7 @@ import (
 // contributes no row (CROSS JOIN, not LEFT JOIN) and stays omitted from the
 // result, so the caller's never-seen sentinel path is unchanged. Ages stay
 // exact at any age; there is no lookback window to clamp them to.
-//
-// The type match is a range with event_type leading the sort because, given an
-// equality, the planner may walk a partition's occurred_at index and filter out
-// every other type. Only the (event_type, occurred_at DESC) index can serve this
-// ordering.
+// The type match is a range sorted by event_type first because, given an equality, the planner may walk an occurred_at index and filter every other type.
 const knowledgeEventLastOccurrenceAgesQuery = `
 SELECT t.event_type,
        EXTRACT(EPOCH FROM (now() - latest.occurred_at))::float8 AS age_seconds

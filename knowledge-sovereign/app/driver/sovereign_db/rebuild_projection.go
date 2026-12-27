@@ -142,8 +142,7 @@ type ProjectionRebuildResult struct {
 	CheckpointBefore int64    `json:"checkpoint_before"`
 }
 
-// ErrRebuildLosesSummaries refuses a knowledge-home rebuild while the event log
-// holds summary events written before they carried their text.
+// ErrRebuildLosesSummaries refuses a knowledge-home rebuild while the log holds summary events written before they carried their text.
 var ErrRebuildLosesSummaries = errors.New("summary events without summary_text would leave their articles without a summary")
 
 // RebuildProjection empties a projection's read models and resets its projector

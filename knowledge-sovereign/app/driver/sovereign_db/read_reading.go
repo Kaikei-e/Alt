@@ -93,8 +93,8 @@ WHERE reading_queue_items.last_event_seq <= EXCLUDED.last_event_seq`
 }
 
 // RemoveReadingQueueItem marks an active queue entry removed when the article is
-// explicitly unqueued or becomes read. A non-nil queuedBy leaves entries queued
-// after that instant in place; nil removes the entry whenever it was queued.
+// explicitly unqueued or becomes read.
+// Entries queued after queuedBy stay; nil removes the entry whenever it was queued.
 func (r *Repository) RemoveReadingQueueItem(
 	ctx context.Context,
 	userID, articleID uuid.UUID,
