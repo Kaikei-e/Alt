@@ -10,6 +10,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"alt-butterfly-facade/internal/client"
 )
 
 // newSilentBackend accepts every request and answers only once release is closed.
@@ -144,5 +146,31 @@ func TestBFFHandler_Dedup_DisconnectedLeaderStopsWaiting(t *testing.T) {
 	case <-done:
 	case <-time.After(3 * time.Second):
 		t.Fatal("the handler still waits for the backend 3 s after its caller hung up")
+	}
+}
+
+func TestRequestDeduplicator_Do_PanicBecomesAnError(t *testing.T) {
+	dedup := NewRequestDeduplicator(100 * time.Millisecond)
+
+	_, err := dedup.Do(t.Context(), "key1", func() (*DedupResult, error) { panic("boom") })
+
+	require.ErrorContains(t, err, "boom")
+	assert.Equal(t, 0, dedup.Size())
+}
+
+func TestProxyHandler_BackendTimeout_IsNotReportedAsUnreachable(t *testing.T) {
+	backend, _, release := newSilentBackend(t)
+	defer close(release)
+	backendClient := client.NewBackendClientWithTransport(backend.URL, 2*time.Second, 2*time.Second, http.DefaultTransport)
+	handler := NewProxyHandler(backendClient, testPublicKey, "auth-hub", "alt-backend", nil, 2*time.Second, 2*time.Second)
+
+	for _, connect := range []bool{true, false} {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, newUnaryRequest(t.Context(), t, "50", connect))
+
+		assert.Equal(t, http.StatusGatewayTimeout, rec.Code)
+		if connect {
+			assert.Equal(t, "deadline_exceeded", decodeCode(t, rec))
+		}
 	}
 }

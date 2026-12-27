@@ -3,11 +3,14 @@ package handler
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
+	"runtime/debug"
 	"sync"
 	"time"
 
@@ -83,29 +86,44 @@ func (d *RequestDeduplicator) cleanupLoop() {
 // Do executes the function, deduplicating concurrent requests with the same key.
 // If another request with the same key is in progress, the caller waits for
 // that request to complete and receives the same result via singleflight.
-func (d *RequestDeduplicator) Do(key string, fn func() (*DedupResult, error)) (*DedupResult, error) {
+// A caller whose ctx ends stops waiting; fn runs on for the callers that remain.
+func (d *RequestDeduplicator) Do(ctx context.Context, key string, fn func() (*DedupResult, error)) (*DedupResult, error) {
 	d.mu.Lock()
-	d.pending[key] = struct{}{}
 	d.lastUsed[key] = time.Now()
 	d.mu.Unlock()
 
-	v, err, _ := d.group.Do(key, func() (any, error) {
-		return fn()
+	flight := d.group.DoChan(key, func() (any, error) {
+		return d.runFlight(key, fn)
 	})
 
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case res := <-flight:
+		if res.Err != nil {
+			return nil, res.Err
+		}
+		result, _ := res.Val.(*DedupResult)
+		return result.Clone(), nil
+	}
+}
+
+func (d *RequestDeduplicator) runFlight(key string, fn func() (*DedupResult, error)) (result *DedupResult, err error) {
 	d.mu.Lock()
-	delete(d.pending, key)
+	d.pending[key] = struct{}{}
 	d.mu.Unlock()
 
-	if err != nil {
-		return nil, err
-	}
-
-	result, _ := v.(*DedupResult)
-	if result == nil {
-		return nil, nil
-	}
-	return result.Clone(), nil
+	defer func() {
+		d.mu.Lock()
+		delete(d.pending, key)
+		d.mu.Unlock()
+		// The flight has its own goroutine, where net/http cannot recover a panic and the process would exit.
+		if p := recover(); p != nil {
+			slog.Error("panic in deduplicated request", "panic", p, "stack", string(debug.Stack()))
+			err = fmt.Errorf("panic in deduplicated request: %v", p)
+		}
+	}()
+	return fn()
 }
 
 // Size returns the number of requests currently in flight.
@@ -162,7 +180,7 @@ func DedupMiddleware(dedup *RequestDeduplicator, userIDExtractor UserIDExtractor
 			key := BuildDedupKey(userID, r.Method, r.URL.Path, body)
 
 			// Execute with deduplication
-			result, err := dedup.Do(key, func() (*DedupResult, error) {
+			result, err := dedup.Do(r.Context(), key, func() (*DedupResult, error) {
 				// Create a new request with the body
 				newReq := CreateDedupRequest(r, body)
 

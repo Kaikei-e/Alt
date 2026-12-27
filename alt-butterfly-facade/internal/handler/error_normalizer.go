@@ -2,7 +2,9 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"mime"
 	"net/http"
 	"strconv"
@@ -321,6 +323,25 @@ func writeConnectError(w http.ResponseWriter, statusCode int, code, message, req
 	jsonBytes, _ := (&ConnectError{Code: code, Message: message}).ToJSON()
 	_, err := w.Write(jsonBytes)
 	return err
+}
+
+// statusClientClosedRequest is the nginx status for a caller that hung up before the answer.
+const statusClientClosedRequest = 499
+
+// backendErrorStatus tells a backend that ran out of time from one that could not be reached.
+func backendErrorStatus(err error) int {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return http.StatusGatewayTimeout
+	}
+	return http.StatusBadGateway
+}
+
+func writeConnectBackendError(w http.ResponseWriter, err error, requestID string) error {
+	status := backendErrorStatus(err)
+	if status == http.StatusGatewayTimeout {
+		return writeConnectError(w, status, ConnectCodeDeadlineExceeded, "Backend service timed out", requestID)
+	}
+	return writeConnectError(w, status, ConnectCodeUnavailable, "Unable to connect to backend service", requestID)
 }
 
 // ToJSON serializes the Connect error body.

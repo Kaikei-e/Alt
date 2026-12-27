@@ -154,7 +154,14 @@ func (h *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		h.logError("backend request failed", err)
-		h.writeError(w, r, http.StatusBadGateway, "Bad Gateway")
+		if isConnectRequest(r) {
+			if writeErr := writeConnectBackendError(w, err, ""); writeErr != nil {
+				h.logError("failed to write connect error response", writeErr)
+			}
+			return
+		}
+		status := backendErrorStatus(err)
+		http.Error(w, http.StatusText(status), status)
 		return
 	}
 	defer func() { _ = resp.Body.Close() }()
