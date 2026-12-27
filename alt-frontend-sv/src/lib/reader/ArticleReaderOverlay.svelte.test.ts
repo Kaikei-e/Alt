@@ -1070,4 +1070,153 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 		currentPageState = {};
 		await unmount();
 	});
+
+	describe("in the middle of a long article", () => {
+		const ID = "01938e82-7c00-7a7b-9b10-000000000901";
+
+		async function openMidArticle(scrollTop = 2000): Promise<HTMLElement> {
+			await testPage.viewport(390, 800);
+			mockGetFeedContent.mockResolvedValue({
+				content: "<p>A long paragraph.</p>".repeat(150),
+				article_id: ID,
+			});
+			await render(ArticleReaderOverlay);
+			openReaderOverlay({
+				surface: ReadingSurface.GALLERY,
+				items: [
+					{ articleId: ID, url: "https://example.com/long", title: "Long" },
+				],
+				currentIndex: 0,
+			});
+			await expect
+				.element(testPage.getByTestId("article-content-surface"))
+				.toBeInTheDocument();
+			const scroller = testPage
+				.getByTestId("reader-overlay-body")
+				.element() as HTMLElement;
+			scroller.scrollTop = scrollTop;
+			await vi.waitFor(() => expect(scroller.scrollTop).toBe(scrollTop));
+			return scroller;
+		}
+
+		const isOnScreen = (el: Element) => {
+			const { top, bottom, left, right } = el.getBoundingClientRect();
+			return el.contains(
+				document.elementFromPoint((left + right) / 2, (top + bottom) / 2),
+			);
+		};
+
+		const streamsSummary = (
+			finish: (calls: {
+				update: (chunk: string) => void;
+				complete: (result: unknown) => void;
+				fail: (error: Error) => void;
+			}) => void,
+		) =>
+			mockStreamSummarize.mockImplementationOnce(
+				(
+					_transport: unknown,
+					_options: unknown,
+					update: (chunk: string) => void,
+					_rendererOptions: unknown,
+					complete: (result: unknown) => void,
+					fail: (error: Error) => void,
+				) => {
+					finish({ update, complete, fail });
+					return new AbortController();
+				},
+			);
+
+		it("shows a failed Read today add where the reader is", async () => {
+			vi.mocked(queueArticle).mockRejectedValueOnce(new Error("down"));
+			await openMidArticle();
+
+			await testPage.getByTestId("read-today-toggle-button").click();
+
+			const error = testPage.getByText("Could not add to Read today.");
+			await expect.element(error).toBeInTheDocument();
+			expect(isOnScreen(error.element())).toBe(true);
+		});
+
+		it("offers the way to a summary that landed off screen", async () => {
+			streamsSummary(({ update, complete }) => {
+				update("A short summary.");
+				complete({});
+			});
+			await openMidArticle();
+
+			await testPage.getByTestId("summarize-button").click();
+
+			const goThere = testPage.getByRole("button", { name: "Show summary" });
+			await expect.element(goThere).toBeInTheDocument();
+			expect(isOnScreen(goThere.element())).toBe(true);
+
+			await goThere.click();
+			await vi.waitFor(() =>
+				expect(isOnScreen(testPage.getByText("A short summary.").element())).toBe(
+					true,
+				),
+			);
+			await expect.element(goThere).not.toBeInTheDocument();
+		});
+
+		it("says a summary failed when its error landed off screen", async () => {
+			streamsSummary(({ fail }) => fail(new Error("Model refused")));
+			await openMidArticle();
+
+			await testPage.getByTestId("summarize-button").click();
+
+			const notice = testPage.getByTestId("reader-summary-notice");
+			await expect
+				.element(notice)
+				.toMatchTextContent("Could not summarize this article.");
+			expect(isOnScreen(notice.element())).toBe(true);
+		});
+
+		it("adds no pointer to a summary that is already on screen", async () => {
+			streamsSummary(({ update, complete }) => {
+				update("A short summary.");
+				complete({});
+			});
+			const scroller = await openMidArticle(0);
+
+			await testPage.getByTestId("summarize-button").click();
+			await expect
+				.element(testPage.getByText("A short summary."))
+				.toBeVisible();
+			await new Promise((resolve) => setTimeout(resolve, 100));
+			scroller.scrollTop = 2000;
+			await new Promise((resolve) => setTimeout(resolve, 100));
+
+			expect(
+				testPage.getByRole("button", { name: "Show summary" }).query(),
+			).toBeNull();
+		});
+
+		it("returns to the same place in the original after reading the translation", async () => {
+			mockStreamTranslate.mockImplementationOnce(
+				(
+					_transport: unknown,
+					_options: unknown,
+					update: (chunk: string) => void,
+					_rendererOptions: unknown,
+					complete: (result: unknown) => void,
+				) => {
+					update("Translated paragraph.");
+					complete({ targetLanguage: "ja" });
+					return new AbortController();
+				},
+			);
+			const scroller = await openMidArticle();
+
+			await testPage.getByTestId("translate-button").click();
+			await expect
+				.element(testPage.getByTestId("article-translation-body"))
+				.toBeInTheDocument();
+			expect(scroller.scrollTop).toBeLessThan(500);
+
+			await testPage.getByTestId("translation-show-original").click();
+			await vi.waitFor(() => expect(scroller.scrollTop).toBe(2000));
+		});
+	});
 });
