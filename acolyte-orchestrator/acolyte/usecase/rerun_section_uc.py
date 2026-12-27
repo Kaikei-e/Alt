@@ -11,7 +11,7 @@ from acolyte.domain.quality_gate import evaluate_quality_gate, visible_citation_
 from acolyte.domain.report import ChangeItem
 from acolyte.domain.source_map import SourceMap
 from acolyte.port.run_state import CheckpointingDisabledError
-from acolyte.usecase.graph.nodes.finalizer_node import render_sources_footer
+from acolyte.usecase.graph.nodes.finalizer_node import describe_citation_sources, render_sources_footer
 
 if TYPE_CHECKING:
     from contextlib import AbstractAsyncContextManager
@@ -108,9 +108,10 @@ class RerunSectionUsecase:
             msg = f"Section '{section_key}' was not regenerated: {_GATE_REASONS[code]}"
             raise RerunQualityError(msg)
 
-        body = (
-            render_sources_footer(body, SourceMap.from_dict(state["source_map"])) if state.get("source_map") else body
-        )
+        if source_map_data := state.get("source_map"):
+            source_map = SourceMap.from_dict(source_map_data)
+            body = render_sources_footer(body, source_map)
+            citations = describe_citation_sources(citations, source_map)
 
         # The writer call above takes tens of seconds; the report version read
         # before it is what a concurrent writer has since moved, so re-read it

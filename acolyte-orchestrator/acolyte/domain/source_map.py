@@ -6,7 +6,7 @@ references short IDs. Finalizer resolves short IDs to titles/URLs.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 
 @dataclass(frozen=True)
@@ -60,6 +60,11 @@ class SourceMap:
         self._entries[short_id] = entry
         self._id_to_short[source_id] = short_id
         return short_id
+
+    def set_url(self, source_id: str, url: str) -> None:
+        """Record where a registered source can be read; its short ID stays the same."""
+        short_id = self._id_to_short[source_id]
+        self._entries[short_id] = replace(self._entries[short_id], url=url)
 
     def resolve(self, short_id: str) -> SourceEntry | None:
         """Resolve a short ID to its full source entry."""

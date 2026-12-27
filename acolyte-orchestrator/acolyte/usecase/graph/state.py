@@ -18,6 +18,11 @@ class SectionCitationDict(TypedDict, total=False):
     quote: str
     offset_start: int
     offset_end: int
+    # Added when the citation is stored; reports stored earlier have only source_id.
+    short_id: str
+    title: str
+    url: str
+    published_at: str
 
 
 class PlannedClaimDict(TypedDict, total=False):
