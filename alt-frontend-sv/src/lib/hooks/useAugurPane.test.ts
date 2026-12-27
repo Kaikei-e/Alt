@@ -337,10 +337,12 @@ describe("useAugurPane", () => {
 			const pane = useAugurPane();
 			pane.sendMessage("Hello");
 
-			capturedCallbacks.onError?.(new Error("Network failure"));
+			capturedCallbacks.onError?.(
+				new Error("The request took too long. Please try again."),
+			);
 
-			expect(assertDefined(pane.messages[1]).message).toContain(
-				"Network failure",
+			expect(assertDefined(pane.messages[1]).message).toBe(
+				"Error: The request took too long. Please try again.",
 			);
 			expect(pane.isLoading).toBe(false);
 		});

@@ -77,8 +77,15 @@ describe("Desktop MorningLetterChat and the text that was not sent", () => {
 		const onError = streamMorningLetterChat.mock.calls[0]?.[6] as (
 			error: Error,
 		) => void;
-		onError(new Error("[unauthenticated] HTTP 401"));
+		onError(new Error("The request took too long. Please try again."));
 
+		await expect
+			.element(
+				page.getByText("Error: The request took too long. Please try again.", {
+					exact: true,
+				}),
+			)
+			.toBeInTheDocument();
 		await expect.element(box()).toHaveValue(QUESTION);
 		await first.unmount();
 		await render(MorningLetterChat);
