@@ -125,7 +125,7 @@ func Execute(ctx context.Context, opts RunOptions) RunResult {
 		}
 	}
 
-	beforeStatus := snapshotTrackedStatus(ctx, opts.RepoRoot)
+	beforeStatus, beforeErr := snapshotTrackedStatus(ctx, opts.RepoRoot)
 	env := buildIsolatedEnv(opts.Env, port)
 
 	runner := opts.PlaywrightRunner
@@ -133,7 +133,7 @@ func Execute(ctx context.Context, opts RunOptions) RunResult {
 		runner = defaultPlaywrightRunner
 	}
 	exitCode, output, runErr := runner(ctx, frontendDir, env, pwArgs)
-	afterStatus := snapshotTrackedStatus(ctx, opts.RepoRoot)
+	afterStatus, afterErr := snapshotTrackedStatus(ctx, opts.RepoRoot)
 
 	result := RunResult{
 		OK:         runErr == nil && exitCode == 0,
@@ -156,7 +156,7 @@ func Execute(ctx context.Context, opts RunOptions) RunResult {
 		result.Error = fmt.Sprintf("playwright exited with code %d", exitCode)
 	}
 
-	if result.OK && beforeStatus != "" && afterStatus != "" && beforeStatus != afterStatus {
+	if result.OK && beforeErr == nil && afterErr == nil && beforeStatus != afterStatus {
 		result.OK = false
 		result.ExitCode = ExitFail
 		result.Error = "ARCH-05 violation: Playwright E2E modified tracked repository files"
@@ -386,17 +386,13 @@ func defaultPlaywrightRunner(ctx context.Context, frontendDir string, env []stri
 	return ExitFail, buf.String(), err
 }
 
-func snapshotTrackedStatus(ctx context.Context, repoRoot string) string {
+func snapshotTrackedStatus(ctx context.Context, repoRoot string) (string, error) {
 	gitBin, err := exec.LookPath("git")
 	if err != nil {
-		return ""
+		return "", err
 	}
-	cmd := exec.CommandContext(ctx, gitBin, "-C", repoRoot, "--no-optional-locks", "status", "--porcelain", "--untracked-files=no")
-	out, err := cmd.Output()
-	if err != nil {
-		return ""
-	}
-	return string(out)
+	out, err := exec.CommandContext(ctx, gitBin, "-C", repoRoot, "--no-optional-locks", "status", "--porcelain", "--untracked-files=no").Output()
+	return string(out), err
 }
 
 func resolveGitHead(ctx context.Context, repoRoot string) string {

@@ -27,6 +27,7 @@ var (
 	makeValueFlags    = map[string]struct{}{"-C": {}, "-f": {}, "-I": {}, "-j": {}, "-l": {}, "-o": {}, "-W": {}, "--directory": {}, "--file": {}, "--makefile": {}, "--jobs": {}}
 	gitValueFlags     = map[string]struct{}{"-C": {}, "-c": {}, "--git-dir": {}, "--work-tree": {}, "--namespace": {}, "--super-prefix": {}, "--config-env": {}, "--exec-path": {}}
 	gitAttachedFlags  = []string{"-C", "-c"}
+	ghValueFlags      = map[string]struct{}{"-R": {}, "--repo": {}}
 	wrapperValueFlags = map[string]map[string]struct{}{
 		"env":     {"-u": {}, "--unset": {}, "-C": {}, "--chdir": {}},
 		"sudo":    {"-u": {}, "-g": {}, "-C": {}, "-h": {}, "-p": {}, "-r": {}, "-t": {}, "-T": {}, "-U": {}, "--user": {}, "--group": {}},
@@ -596,11 +597,11 @@ func checkGitPushCmd(args []string) string {
 }
 
 func checkGhPushCmd(args []string) string {
-	group, next := firstPositional(args, 0, map[string]struct{}{})
+	group, next := firstPositional(args, 0, ghValueFlags)
 	if group == "" {
 		return ""
 	}
-	action, _ := firstPositional(args, next, map[string]struct{}{})
+	action, _ := firstPositional(args, next, ghValueFlags)
 	switch group {
 	case "pr":
 		if action == "create" || action == "merge" {
