@@ -702,7 +702,7 @@ class TestJapaneseNoiseFilteringEndToEnd:
         sanitized = InputSanitizer().sanitize(SYNTHETIC_JAPANESE_TITLE, SYNTHETIC_JAPANESE_CONTENT).sanitized_input
         assert sanitized is not None
         analyzer_vocab = set(
-            make_japanese_analyzer(real_tagger, ["Android"])(f"{sanitized.title}\n{sanitized.content}")
+            make_japanese_analyzer(real_tagger, ["android"])(f"{sanitized.title}\n{sanitized.content}")
         )
 
         tag_set = set(outcome.tags)
@@ -722,7 +722,7 @@ class TestJapaneseNoiseFilteringEndToEnd:
         assert not leaked, f"Semantic Japanese path leaked noise/stopwords: {leaked} (tags={outcome.tags})"
         assert tag_set <= analyzer_vocab, f"Semantic path emitted token outside unigram analyzer: {outcome.tags}"
         assert all(len(list(real_tagger(tag))) == 1 for tag in outcome.tags)
-        assert {"セキュリティ", "データベース", "Android"} <= tag_set, (
+        assert {"セキュリティ", "データベース", "android"} <= tag_set, (
             f"Expected unigram topical tags missing from semantic Japanese output: {outcome.tags}"
         )
 

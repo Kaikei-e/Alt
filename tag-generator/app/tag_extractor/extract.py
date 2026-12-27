@@ -65,6 +65,7 @@ from .japanese_extractor import (
     score_japanese_candidates_with_keybert,
 )
 from .model_manager import ModelManager, get_model_manager
+from .tag_validator import canonical_tag
 from .tag_validator import is_valid_japanese_tag as _shared_is_valid_japanese_tag
 
 logger = structlog.get_logger(__name__)
@@ -180,7 +181,12 @@ class TagExtractor:
 
         lang = self._detect_language(raw_text)
         logger.debug("Detected language", lang=lang)
-        tags, tag_confidences = self._run_extraction(raw_text, lang)
+        extracted, raw_confidences = self._run_extraction(raw_text, lang)
+        tag_confidences: dict[str, float] = {}
+        for tag in extracted:
+            name = canonical_tag(tag)
+            tag_confidences[name] = max(raw_confidences[tag], tag_confidences.get(name, 0.0))
+        tags = list(tag_confidences)
         inference_ms = (time.perf_counter() - start_time) * 1000
 
         confidence = self._compute_confidence(tags, sanitized_length)
