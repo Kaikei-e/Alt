@@ -151,6 +151,7 @@ func repoSteps(repo, base string) ([]Step, error) {
 		"docker/redis/test_entrypoint.sh",
 		"knowledge-embedder/tests/test_entrypoint.sh",
 		"scripts/tests/test-migrate-credential-masking.sh",
+		"scripts/tests/test-migrate-rollback.sh",
 		"tests/scripts/test_deploy_local.sh",
 		"tests/scripts/test_smoke.sh",
 	} {

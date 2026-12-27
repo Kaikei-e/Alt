@@ -240,11 +240,11 @@ var defaultVolumes = []VolumeSpec{
 		Description: "Redis Streams message queue data",
 	},
 	{
-		Name:        "rask_log_aggregator_data",
-		Service:     "rask-log-aggregator",
+		Name:        "step_ca_data",
+		Service:     "step-ca",
 		BackupType:  BackupTypeTar,
 		Category:    CategoryData,
-		Description: "Rask log aggregator data",
+		Description: "Internal CA keys, their password and certificate database",
 	},
 	// Search index — CategorySearch (rebuildable)
 	{

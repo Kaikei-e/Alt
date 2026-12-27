@@ -6,6 +6,9 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
+	"github.com/alt-project/altctl/internal/compose"
 	"github.com/alt-project/altctl/internal/output"
 )
 
@@ -75,4 +78,22 @@ func TestStatus_NoWatch(t *testing.T) {
 	if err := rootCmd.Execute(); err != nil {
 		t.Fatalf("status (no watch) failed: %v", err)
 	}
+}
+
+// Migrators and init jobs stay listed after they finished.
+func TestStatusTable_CountsOnlyRunningServices(t *testing.T) {
+	setupStatusTest(t)
+	registry, err := loadRegistry()
+	require.NoError(t, err)
+
+	out := captureStdout(t, func() {
+		err = outputStatusTable(newPrinter(), registry, map[string]compose.ServiceStatus{
+			"db":          {Name: "alt-db", Service: "db", State: "running"},
+			"alt-backend": {Name: "alt-alt-backend-1", Service: "alt-backend", State: "restarting"},
+			"migrate":     {Name: "alt-migrate-1", Service: "migrate", State: "exited"},
+		})
+	})
+
+	require.NoError(t, err)
+	require.Contains(t, out, "Total: 1 of 3 service(s) running")
 }

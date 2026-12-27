@@ -380,6 +380,24 @@ func (c *Client) ProjectPublishedPorts(ctx context.Context, project string) ([]b
 	return c.executor.RunWithOutput(ctx, "docker", args)
 }
 
+// ProjectVolumes also matches by name: compose uses and removes a volume that was created by hand, without a label.
+func (c *Client) ProjectVolumes(ctx context.Context, project string) ([]string, error) {
+	out, err := c.executor.RunWithOutput(ctx, "docker", []string{
+		"volume", "ls", "--format", `{{.Name}}{{"\t"}}{{.Label "com.docker.compose.project"}}`,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("listing volumes: %w", err)
+	}
+	var names []string
+	for line := range strings.Lines(string(out)) {
+		name, label, _ := strings.Cut(strings.TrimRight(line, "\n"), "\t")
+		if label == project || strings.HasPrefix(name, project+"_") {
+			names = append(names, name)
+		}
+	}
+	return names, nil
+}
+
 // Exec runs a command in a running container.
 //
 // files is the -f argument list (H2 fix: this used to be omitted entirely,

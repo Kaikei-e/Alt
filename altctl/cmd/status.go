@@ -173,11 +173,16 @@ func outputStatusTable(printer *output.Printer, registry *stack.Registry, status
 	}
 
 	// Summary
-	totalRunning := len(statusMap)
-	if totalRunning == 0 {
+	running := 0
+	for _, status := range statusMap {
+		if status.State == "running" {
+			running++
+		}
+	}
+	if running == 0 {
 		printer.Warning("No services running")
 	} else {
-		printer.Info("Total: %d service(s) running", totalRunning)
+		printer.Info("Total: %d of %d service(s) running", running, len(statusMap))
 	}
 
 	printer.PrintHints("status")

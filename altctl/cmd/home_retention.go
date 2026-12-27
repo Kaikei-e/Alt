@@ -36,6 +36,10 @@ func runRetentionRun(cmd *cobra.Command, args []string) error {
 		"dry_run": !live,
 	}
 
+	if previewWrite(cmd, "sovereign-url", "POST /admin/retention/run", reqBody) {
+		return nil
+	}
+
 	// Field names mirror sovereign's retentionRunResponse (dry_run/actions/
 	// error) — the server always answers 200 OK and reports failure via the
 	// error field, not the HTTP status, so it must be read explicitly.

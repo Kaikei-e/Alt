@@ -460,6 +460,7 @@ backup_volumes() {
         "/data/knowledge-sovereign-db-data"
         "/data/pre_processor_db_data"
         "/data/acolyte_db_data"
+        "/data/step_ca_data"
         "${BACKUP_ROOT}/clickhouse"
     )
 

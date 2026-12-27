@@ -30,7 +30,8 @@ After initialization, run 'altctl up' to start the platform.
 The command is idempotent: it creates only what is missing and keeps existing
 files. --force overwrites .env and regenerates the random secrets, which
 rotates database passwords and service tokens; operator-provided secrets and
-step-ca provisioner secrets are never rewritten.
+step-ca provisioner secrets are never rewritten. It names the files and asks
+first; a script has to pass --yes.
 
 Examples:
   altctl init                # Initialize environment, creating missing files
@@ -45,6 +46,7 @@ func init() {
 	rootCmd.AddCommand(initCmd)
 
 	initCmd.Flags().Bool("force", false, "overwrite .env and regenerate random secrets (operator-provided secrets are kept)")
+	addYesFlag(initCmd)
 	initCmd.Flags().Bool("skip-secrets", false, "skip secret file generation")
 	initCmd.Flags().String("gpu", "", "inference GPU backend to record in .env (cuda or vulkan)")
 	initCmd.Flags().Bool("sync-env", false, "append .env.example keys that an existing .env does not set (for local quickstart)")
@@ -100,6 +102,16 @@ func runInit(cmd *cobra.Command, args []string) error {
 		}
 	}
 	fmt.Println()
+
+	if force && !dryRun {
+		files, err := filesInitForceOverwrites(root, skipSecrets)
+		if err != nil {
+			return err
+		}
+		if err := confirmLoss(cmd, "--force overwrites these files. Existing databases keep the old passwords:", files); err != nil {
+			return err
+		}
+	}
 
 	// Phase 2: Environment file
 	printer.Header("Environment File")
@@ -391,4 +403,29 @@ func missingFilesError(missing int) *output.CLIError {
 		Suggestion: "Run 'altctl init' again: it creates the missing files and keeps every existing secret",
 		ExitCode:   output.ExitConfigError,
 	}
+}
+
+// filesInitForceOverwrites lists the existing files, relative to root, that `init --force` writes anew.
+func filesInitForceOverwrites(root string, skipSecrets bool) ([]string, error) {
+	candidates := []string{".env"}
+	if !skipSecrets {
+		specs, err := setup.DefaultSecretSpecs()
+		if err != nil {
+			return nil, fmt.Errorf("deriving required secrets: %w", err)
+		}
+		for _, spec := range specs {
+			if spec.Class == setup.SecretClassRandom {
+				candidates = append(candidates, filepath.Join("secrets", spec.Filename))
+			}
+		}
+	}
+	var existing []string
+	for _, name := range candidates {
+		if _, err := os.Lstat(filepath.Join(root, name)); err == nil {
+			existing = append(existing, name)
+		} else if !os.IsNotExist(err) {
+			return nil, fmt.Errorf("checking %s: %w", name, err)
+		}
+	}
+	return existing, nil
 }

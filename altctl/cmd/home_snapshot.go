@@ -125,6 +125,11 @@ var snapshotCreateCmd = &cobra.Command{
 }
 
 func runSnapshotCreate(cmd *cobra.Command, args []string) error {
+	reqBody := map[string]interface{}{}
+	if previewWrite(cmd, "sovereign-url", "POST /admin/snapshots/create", reqBody) {
+		return nil
+	}
+
 	client := newSovereignClient(cmd)
 
 	var resp struct {
@@ -137,7 +142,7 @@ func runSnapshotCreate(cmd *cobra.Command, args []string) error {
 	ctx, cancel := context.WithTimeout(cmd.Context(), 60*time.Second)
 	defer cancel()
 
-	if err := client.Post(ctx, "/admin/snapshots/create", map[string]interface{}{}, &resp); err != nil {
+	if err := client.Post(ctx, "/admin/snapshots/create", reqBody, &resp); err != nil {
 		return fmt.Errorf("create snapshot: %w", err)
 	}
 

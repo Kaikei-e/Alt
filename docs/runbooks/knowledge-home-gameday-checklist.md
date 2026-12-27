@@ -120,32 +120,37 @@ watch -n5 'docker exec alt-knowledge-sovereign-db-1 \
 docker exec alt-knowledge-sovereign-db-1 \
   psql -U sovereign -d knowledge_sovereign -P pager=off -c \
   "SELECT count(*) FROM knowledge_home_items;"
-
-# Simulate stale projection by deleting items for a test user
-# (Use a known test user ID)
-docker exec alt-knowledge-sovereign-db-1 \
-  psql -U sovereign -d knowledge_sovereign -c \
-  "DELETE FROM knowledge_home_items WHERE user_id = '<test-user-id>';"
 ```
 
-To trigger a broader empty response spike (for alert testing), temporarily
-increase the threshold by deleting more items. `knowledge_home_items` has no
-`id` column -- its primary key is `(user_id, item_key, projection_version)`:
+Move rows out of the projection into a table of their own. It has to be a
+real table: a `TEMP` one disappears when `psql -c` ends. One statement
+deletes the rows and saves exactly those, so nothing is lost in between.
+Rebuilding the projection does **not** bring them back, see
+[[knowledge-home-projection-recovery]].
 
 ```bash
+# One test user:   WHERE user_id = '<test-user-id>'
+# A broader spike: WHERE ctid IN (SELECT ctid FROM knowledge_home_items ORDER BY random() LIMIT 100)
 docker exec alt-knowledge-sovereign-db-1 \
-  psql -U sovereign -d knowledge_sovereign -c \
+  psql -X -v ON_ERROR_STOP=1 -U sovereign -d knowledge_sovereign -c \
   "BEGIN;
-   -- Save backup
-   CREATE TEMP TABLE khi_backup AS SELECT * FROM knowledge_home_items;
-   -- Delete a percentage of items to trigger empty responses
-   DELETE FROM knowledge_home_items
-   WHERE (user_id, item_key, projection_version) IN (
-     SELECT user_id, item_key, projection_version
-     FROM knowledge_home_items ORDER BY random() LIMIT 100
-   );
+   CREATE TABLE gameday_khi_backup (LIKE knowledge_home_items);
+   WITH moved AS (
+     DELETE FROM knowledge_home_items
+     WHERE user_id = '<test-user-id>'
+     RETURNING *
+   )
+   INSERT INTO gameday_khi_backup SELECT * FROM moved;
    COMMIT;"
+
+# Must be the number of rows you meant to move
+docker exec alt-knowledge-sovereign-db-1 \
+  psql -U sovereign -d knowledge_sovereign -P pager=off -c \
+  "SELECT count(*) FROM gameday_khi_backup;"
 ```
+
+If `CREATE TABLE` says the table already exists, an earlier GameDay was not
+cleaned up. Run the Cleanup below first; do not drop the table.
 
 ### Expected Behavior
 
@@ -165,19 +170,25 @@ docker exec alt-knowledge-sovereign-db-1 \
 ```bash
 # Restarting knowledge-sovereign does NOT restore the deleted rows -- the
 # projector's checkpoint has already advanced past the events that produced
-# them, so it will not re-derive them on its own. Restore from the backup
-# table created above (composite PK, no single "id" column):
+# them. Put them back; a row that the projector wrote meanwhile is newer and stays.
 docker exec alt-knowledge-sovereign-db-1 \
-  psql -U sovereign -d knowledge_sovereign -c \
-  "INSERT INTO knowledge_home_items SELECT * FROM khi_backup
+  psql -X -v ON_ERROR_STOP=1 -U sovereign -d knowledge_sovereign -c \
+  "INSERT INTO knowledge_home_items SELECT * FROM gameday_khi_backup
    ON CONFLICT (user_id, item_key, projection_version) DO NOTHING;"
-```
 
-If the backup table was not created (e.g. only the single-user delete above
-ran): `altctl home reproject`/`altctl home backfill trigger` currently fail
-immediately regardless of flags (no executor wired since ADR-000944, see
-[[knowledge-home-reproject-operations]]), so restore via
-[[knowledge-home-projection-recovery]]'s admin rebuild endpoint (preferred) or its direct-SQL fallback instead.
+# Must be 0
+docker exec alt-knowledge-sovereign-db-1 \
+  psql -U sovereign -d knowledge_sovereign -P pager=off -c \
+  "SELECT count(*) AS not_restored FROM gameday_khi_backup b
+   WHERE NOT EXISTS (
+     SELECT 1 FROM knowledge_home_items k
+     WHERE (k.user_id, k.item_key, k.projection_version)
+         = (b.user_id, b.item_key, b.projection_version));"
+
+# Only when it is 0
+docker exec alt-knowledge-sovereign-db-1 \
+  psql -U sovereign -d knowledge_sovereign -c "DROP TABLE gameday_khi_backup;"
+```
 
 - [ ] `alt_home_empty_responses_total` rate returns to baseline.
 - [ ] Alert resolves.
@@ -250,68 +261,20 @@ docker compose -f compose/compose.yaml -p alt restart alt-backend
 
 **Goal**: Verify SLI-E correctness alert fires for malformed why explanations.
 
-> **This scenario cannot currently be validated end-to-end.**
+> **Do not run this scenario.** Earlier versions inserted test rows into
+> `knowledge_events` and deleted them again afterwards. That table is the
+> append-only source of truth for every projection, so a rehearsal neither
+> writes test events to it nor deletes from it.
+>
+> The injection could not have exercised the alert either.
 > `alt_home_malformed_why_total` (`alt-backend/app/utils/otel/knowledge_home_metrics.go`)
-> and its `MetricsSnapshot.RecordMalformedWhy()` counterpart
+> and `MetricsSnapshot.RecordMalformedWhy()`
 > (`alt-backend/app/utils/otel/metrics_snapshot.go`) are declared but have no
-> call site anywhere in the codebase today -- nothing increments either one,
-> so `KnowledgeHomeMalformedWhyHigh` cannot fire regardless of what is
-> injected. Run this scenario only to confirm that gap (it should stay flat
-> at zero), not to exercise the alert.
+> call site, so `KnowledgeHomeMalformedWhyHigh` cannot fire, and the event
+> type that was injected is not one that the projector folds.
 
-`knowledge_events` also has several `NOT NULL` columns this scenario's event
-must supply (`tenant_id`, `actor_type`, `aggregate_type`, `aggregate_id`,
-`dedupe_key`) and no `created_at` column (use `occurred_at`), and the
-projector only folds known `event_type` values (`ArticleCreated`,
-`SummaryVersionCreated`, `HomeItemDismissed`, …) -- `article_recommended`
-below is not one of them, so even the injected rows will not be projected.
-A runnable insert (against `knowledge-sovereign-db`) looks like:
-
-```bash
-for i in $(seq 1 20); do
-  docker exec alt-knowledge-sovereign-db-1 \
-    psql -U sovereign -d knowledge_sovereign -c \
-    "INSERT INTO knowledge_events
-       (occurred_at, tenant_id, user_id, actor_type, event_type,
-        aggregate_type, aggregate_id, dedupe_key, payload)
-     VALUES (
-       now(), '<test-tenant-id>', '<test-user-id>', 'user', 'article_recommended',
-       'article', 'test-gd-$(printf '%03d' $i)',
-       'gameday-malformed-why-$(printf '%03d' $i)',
-       '{\"article_id\": \"test-gd-$(printf '%03d' $i)\", \"why\": \"\", \"score\": 0.9}'::jsonb
-     );"
-done
-```
-
-### Expected Behavior
-
-| Time | Expected |
-|------|----------|
-| +0m | Projector processes malformed events |
-| +1m | `alt_home_malformed_why_total` counter increases |
-| +10m | `KnowledgeHomeMalformedWhyHigh` alert fires (> 0.1% for 10m) |
-
-### Verification
-
-- [ ] `alt_home_malformed_why_total` counter increases in Grafana.
-- [ ] `KnowledgeHomeMalformedWhyHigh` alert fires.
-- [ ] Affected items show fallback text (not garbled content).
-
-### Cleanup
-
-```bash
-# Remove test events. Since event_type 'article_recommended' is not one the
-# projector folds (see the note in Setup above), no knowledge_home_items rows
-# should exist to clean up from this scenario as currently written.
-docker exec alt-knowledge-sovereign-db-1 \
-  psql -U sovereign -d knowledge_sovereign -c \
-  "DELETE FROM knowledge_events
-   WHERE payload->>'article_id' LIKE 'test-gd-%';"
-```
-
-- [ ] `alt_home_malformed_why_total` rate returns to zero.
-- [ ] Alert resolves.
-- [ ] No test data remains in projection tables.
+Once a call site exists, test the alert with a Prometheus rule unit test, or
+with events in a throwaway database.
 
 ---
 

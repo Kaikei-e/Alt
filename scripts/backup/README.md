@@ -31,6 +31,7 @@ docker exec alt-backup restic check
 | `sync-offsite.sh` | Sync to offsite backup server via Tailscale |
 | `backup-metrics.sh` | Generate Prometheus-compatible metrics |
 | `restore-verify.sh` | Restore verification (runs on the host, not scheduled by the container) |
+| `healthcheck.sh` | Container healthcheck: unhealthy when no backup has succeeded for 3 hours |
 | `crontab` | supercronic schedule for container-based scheduling |
 | `alt-backup.env` | Shared environment configuration |
 
@@ -205,6 +206,7 @@ docker exec alt-backup ssh backup-server 'echo OK'
 ## Security
 
 - Restic repository is encrypted with the password in `secrets/restic_password.txt`
+- The daily run includes `step_ca_data`, which holds the internal CA's private key and its password. Whoever has the repository and the Restic password can sign certificates for every service
 - Store a copy of the password in a secure location (password manager, safe)
 - Without the password, backups cannot be restored
 - Offsite sync uses SSH key authentication over Tailscale VPN

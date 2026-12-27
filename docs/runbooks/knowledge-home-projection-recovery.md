@@ -5,12 +5,20 @@ tags:
   - runbook
   - knowledge-home
   - projection
-updated: 2026-09-05
+updated: 2026-12-27
 ---
 
 # Knowledge Home Projection Recovery
 
 This runbook restores Knowledge Home when the append-only event log is healthy but the read model is empty, stale, or malformed.
+
+> **Do not rebuild this projection. The Recovery Procedure below loses data.**
+> It was rehearsed on 2026-12-27 on a copy of the complete event log:
+>
+> - The replay stopped after 6 % of the events with `tenant_id is required and cannot be empty` (`event_seq` 87713). 8,300 `TagSetVersionCreated` events from 2026-03 and 2026-04 have no tenant, and the projector never passes a failing event. No summary, tag, dismissal or recall candidate was left, and no newer event was folded.
+> - With those events out of the way the replay reached the end, but 65,322 of 79,480 summaries and 62,952 of 79,509 tag lists were gone. Older events do not carry the text, and the fold reads only the payload.
+>
+> The screen that read this projection is retired ([[001043]]), so an empty or stale read model is not worth the loss. The sections on inspecting, poison-pill events and triage remain valid. Rebuild only after both causes are fixed and a rehearsal on a copy passes the comparison in Verify Recovery.
 
 ## Model
 
@@ -115,6 +123,25 @@ Read it as:
 
 ## Recovery Procedure
 
+> **Blocked:** see the warning at the top of this page.
+
+Record what the projection holds before you touch it. Without these numbers a loss goes unnoticed:
+
+```bash
+kh_counts() {
+  docker exec alt-knowledge-sovereign-db-1 \
+    psql -X -U sovereign -d knowledge_sovereign -P pager=off -c \
+    "SELECT count(*) AS items,
+            count(*) FILTER (WHERE summary_state = 'ready') AS summaries,
+            count(*) FILTER (WHERE tags_json <> '[]') AS tagged,
+            count(dismissed_at) AS dismissed,
+            (SELECT count(*) FROM recall_candidate_view) AS recall_candidates,
+            (SELECT count(*) FROM today_digest_view) AS digest_days
+       FROM knowledge_home_items;"
+}
+kh_counts | tee kh-before.txt
+```
+
 0. **First rule out a poison-pill event (previous section).** If one is wedging the checkpoint, the reset below replays straight back into it and the read model stalls at the same `seq` again — clearing state does not help until the fold that rejects the event is fixed.
 
 ### Preferred: admin rebuild endpoint
@@ -180,19 +207,25 @@ docker exec alt-knowledge-sovereign-db-1 \
 
 ## Verify Recovery
 
+A growing row count proves nothing: in the rehearsal it grew for two and a half minutes before the replay stopped for good. Wait until the projector has read the whole log:
+
 ```bash
 docker exec alt-knowledge-sovereign-db-1 \
   psql -U sovereign -d knowledge_sovereign -P pager=off -c \
-  "SELECT count(*) AS events FROM knowledge_events;
-   SELECT count(*) AS home_items FROM knowledge_home_items;
-   SELECT projector_name, last_event_seq, updated_at FROM knowledge_projection_checkpoints;"
+  "SELECT last_event_seq, (SELECT max(event_seq) FROM knowledge_events) AS newest, updated_at
+     FROM knowledge_projection_checkpoints
+    WHERE projector_name = 'knowledge-home-projector';"
 ```
 
-Also confirm:
+Then compare with the numbers from before:
 
+```bash
+kh_counts | diff -y kh-before.txt -
+```
+
+- `last_event_seq` has reached `newest`.
+- No count is lower than before. If one is, data was lost; report it instead of continuing.
 - `knowledge-sovereign` logs no longer show `knowledge_home_projector batch failed`.
-- `knowledge_home_items` count increases.
-- Knowledge Home UI no longer shows the warming-up empty state for affected users.
 
 ## Notes
 

@@ -452,23 +452,29 @@ verify_pg_restore() {
 # Note: Raw volume backups exclude pg_wal and live scan mutable volumes without snapshot.
 # They are auxiliary best-effort copies, NOT crash-consistent physical recovery or PITR guarantees.
 verify_volume_data() {
-    log_info "Verifying restored volume data integrity..."
-
-    local verified=0
-    local failed=0
-
-    if [[ ! -d "$RESTORE_DIR/data" ]]; then
-        log_warn "No restored data directory found, skipping volume verification"
+    if [[ "$DRY_RUN" == true ]]; then
+        log_info "[DRY-RUN] Would check the files of every restored volume"
         return 0
     fi
 
-    for vol_dir in "$RESTORE_DIR/data/"*/; do
-        local vol_name
-        vol_name=$(basename "$vol_dir")
+    log_info "Verifying restored volume data integrity..."
 
-        if [[ ! -d "$vol_dir" ]]; then
-            continue
+    # Every running host has data in these. A mount that lost its volume is backed up as an empty directory.
+    local required=" db_data_17 kratos_db_data knowledge-sovereign-db-data pre_processor_db_data step_ca_data "
+    local verified=0
+    local empty=0
+    local failed=0
+    local vol_name
+
+    for vol_name in $required; do
+        if [[ ! -d "$RESTORE_DIR/data/$vol_name" ]]; then
+            log_error "Volume $vol_name: missing from the snapshot"
+            failed=$((failed + 1))
         fi
+    done
+
+    for vol_dir in "$RESTORE_DIR/data/"*/; do
+        vol_name=$(basename "$vol_dir")
 
         # Check if directory has content
         local file_count
@@ -477,13 +483,16 @@ verify_volume_data() {
         if [[ "$file_count" -gt 0 ]]; then
             log_success "Volume $vol_name: $file_count files found"
             verified=$((verified + 1))
+        elif [[ "$required" == *" $vol_name "* ]]; then
+            log_error "Volume $vol_name: empty"
+            failed=$((failed + 1))
         else
-            log_warn "Volume $vol_name: empty (may be expected for some volumes)"
-            verified=$((verified + 1))
+            log_warn "Volume $vol_name: empty (expected when the service is not used here)"
+            empty=$((empty + 1))
         fi
     done
 
-    log_info "Volume data verification: $verified verified, $failed failed"
+    log_info "Volume data verification: $verified verified, $empty empty, $failed failed"
 
     if [[ $failed -gt 0 ]]; then
         return 1

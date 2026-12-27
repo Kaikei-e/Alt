@@ -1,15 +1,21 @@
 package migrate
 
 import (
+	"bytes"
 	"context"
+	_ "embed"
 	"fmt"
 	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"github.com/alt-project/altctl/internal/fsperm"
 )
+
+//go:embed restore_volume.sh
+var restoreVolumeScript string
 
 // VolumeBackuper handles tar-based volume backup and restore operations
 type VolumeBackuper struct {
@@ -106,7 +112,7 @@ func (v *VolumeBackuper) Backup(ctx context.Context, spec VolumeSpec, outputPath
 	return nil
 }
 
-// Restore restores a tar.gz backup to a Docker volume
+// Restore replaces the contents of a Docker volume with a tar.gz backup, or leaves them as they were on error.
 func (v *VolumeBackuper) Restore(ctx context.Context, spec VolumeSpec, inputPath string) error {
 	if spec.BackupType != BackupTypeTar {
 		return fmt.Errorf("volume %s is not a tar-based volume", spec.Name)
@@ -150,29 +156,19 @@ func (v *VolumeBackuper) Restore(ctx context.Context, spec VolumeSpec, inputPath
 		return err
 	}
 
-	// Clear any pre-existing contents first so files from a previous volume
-	// state don't linger alongside (or shadow) what this restore extracts.
-	if err := v.ClearVolume(ctx, spec.Name); err != nil {
-		return fmt.Errorf("clearing volume before restore: %w", err)
-	}
-
-	// Use busybox to extract tar archive
-	// docker run --rm -v <volume>:/data -v <input_dir>:/backup busybox tar xzvf /backup/<filename> -C /data
-	args := []string{
+	// #nosec G204 -- constant binary "docker" and embedded script; volume and file names are separate argv elements
+	cmd := exec.CommandContext(ctx, "docker",
 		"run", "--rm",
-		"-v", volumeName + ":/data",
-		"-v", inputDir + ":/backup:ro",
+		"-v", volumeName+":/data",
+		"-v", inputDir+":/backup:ro",
 		"busybox",
-		"tar", "xzvf", "/backup/" + inputFilename,
-		"-C", "/data",
-	}
-
-	// #nosec G204 -- constant binary "docker" with separate busybox tar argv elements; no shell
-	cmd := exec.CommandContext(ctx, "docker", args...)
-	cmd.Stderr = v.logWriter("tar stderr")
+		"sh", "-c", restoreVolumeScript, "restore_volume.sh", "/data", "/backup/"+inputFilename,
+	)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
 
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("tar restore failed: %w", err)
+		return fmt.Errorf("restoring volume %s: %w: %s", volumeName, err, strings.TrimSpace(stderr.String()))
 	}
 
 	v.logger.Info("volume restore complete",
@@ -259,30 +255,4 @@ func (w *logWriter) Write(data []byte) (int, error) {
 // logWriter returns a writer that logs to the logger
 func (v *VolumeBackuper) logWriter(prefix string) *logWriter {
 	return &logWriter{logger: v.logger, prefix: prefix}
-}
-
-// ClearVolume removes all data from a Docker volume
-func (v *VolumeBackuper) ClearVolume(ctx context.Context, volumeName string) error {
-	fullName := v.fullVolumeName(volumeName)
-
-	v.logger.Warn("clearing volume", "volume", fullName)
-
-	if v.dryRun {
-		v.logger.Info("[dry-run] would clear volume", "volume", fullName)
-		return nil
-	}
-
-	// Use busybox to remove all files
-	// #nosec G204 -- constant binary "docker" with separate argv elements and fixed container command; no Go variable reaches sh -c
-	cmd := exec.CommandContext(ctx, "docker", "run", "--rm",
-		"-v", fullName+":/data",
-		"busybox",
-		"sh", "-c", "rm -rf /data/* /data/.[!.]* 2>/dev/null || true",
-	)
-
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("clearing volume: %w", err)
-	}
-
-	return nil
 }

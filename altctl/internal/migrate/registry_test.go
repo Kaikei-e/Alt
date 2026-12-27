@@ -95,14 +95,14 @@ func TestVolumeRegistry_Tar(t *testing.T) {
 	}
 
 	expectedNames := map[string]bool{
-		"meili_data":               true,
-		"clickhouse_data":          true,
-		"news_creator_models":      true,
-		"rask_log_aggregator_data": true,
-		"oauth_token_data":         true,
-		"redis-streams-data":       true,
-		"prometheus_data":          true,
-		"grafana_data":             true,
+		"meili_data":          true,
+		"clickhouse_data":     true,
+		"news_creator_models": true,
+		"step_ca_data":        true,
+		"oauth_token_data":    true,
+		"redis-streams-data":  true,
+		"prometheus_data":     true,
+		"grafana_data":        true,
 	}
 
 	for _, v := range tarVolumes {

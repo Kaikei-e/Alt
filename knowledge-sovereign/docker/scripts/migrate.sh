@@ -227,6 +227,13 @@ apply_migrations() {
     log_success "All migrations applied successfully"
 }
 
+# The migrations have no down scripts.
+rollback_migrations() {
+    log_error "Rollback is not supported; the database was not changed"
+    log_error "Write a new forward migration, or restore a dump (docs/runbooks/backup-restore.md)"
+    exit 1
+}
+
 main() {
     local command="${1:-status}"
 
@@ -261,9 +268,7 @@ main() {
             apply_migrations
             ;;
         "rollback")
-            check_requirements
-            test_connection
-            log_warn "Manual rollback may be required - check Atlas documentation"
+            rollback_migrations
             ;;
         "help")
             echo "Usage: $0 {status|validate|syntax-check|init|apply|rollback|help}"

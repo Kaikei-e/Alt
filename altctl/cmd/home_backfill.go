@@ -40,6 +40,10 @@ func runBackfillTrigger(cmd *cobra.Command, args []string) error {
 		"projectionVersion": projVersion,
 	}
 
+	if previewWrite(cmd, "backend-url", "TriggerBackfill", reqBody) {
+		return nil
+	}
+
 	var resp struct {
 		Job struct {
 			JobID             string `json:"jobId"`
@@ -152,10 +156,15 @@ func runBackfillPause(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("required flag \"job-id\" not set")
 	}
 
+	reqBody := map[string]string{"jobId": jobID}
+	if previewWrite(cmd, "backend-url", "PauseBackfill", reqBody) {
+		return nil
+	}
+
 	ctx, cancel := context.WithTimeout(cmd.Context(), 30*time.Second)
 	defer cancel()
 
-	if err := client.Call(ctx, "PauseBackfill", map[string]string{"jobId": jobID}, nil); err != nil {
+	if err := client.Call(ctx, "PauseBackfill", reqBody, nil); err != nil {
 		return fmt.Errorf("pause backfill: %w", err)
 	}
 
@@ -181,10 +190,15 @@ func runBackfillResume(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("required flag \"job-id\" not set")
 	}
 
+	reqBody := map[string]string{"jobId": jobID}
+	if previewWrite(cmd, "backend-url", "ResumeBackfill", reqBody) {
+		return nil
+	}
+
 	ctx, cancel := context.WithTimeout(cmd.Context(), 30*time.Second)
 	defer cancel()
 
-	if err := client.Call(ctx, "ResumeBackfill", map[string]string{"jobId": jobID}, nil); err != nil {
+	if err := client.Call(ctx, "ResumeBackfill", reqBody, nil); err != nil {
 		return fmt.Errorf("resume backfill: %w", err)
 	}
 

@@ -57,7 +57,7 @@ Every script except `restore-verify.sh` runs inside the `alt-backup` container, 
 | Priority | Data | RPO | RTO |
 |----------|------|-----|-----|
 | CRITICAL | alt-db, kratos-db, recap-db, rag-db, pact-db, knowledge-sovereign-db, pre-processor-db, acolyte-db | 1 hour | 4 hours |
-| HIGH | Meilisearch, ClickHouse | 24 hours | 8 hours |
+| HIGH | Meilisearch, ClickHouse, the internal CA (`step_ca_data`) | 24 hours | 8 hours |
 | MEDIUM | Redis Streams, OAuth tokens | 24 hours | 4 hours |
 | LOW | Prometheus, Grafana, Ollama models | N/A | Regenerable |
 
@@ -199,7 +199,10 @@ docker exec alt-backup sh -ec '
     restic copy'
 
 # 4. Copy the volumes that are not databases (restore_volume from Scenario 2)
-for vol in meili_data clickhouse_data redis-streams-data oauth_token_data prometheus_data grafana_data; do
+#    step_ca_data has to be back before anything starts step-ca, which would otherwise create a new CA.
+#    It goes with the pki-agent-*-jwk.txt files in ./secrets/ of the same age. When they do not match,
+#    services cannot enroll until you run pki-agent/scripts/bootstrap-pki-provisioner.sh
+for vol in step_ca_data meili_data clickhouse_data redis-streams-data oauth_token_data prometheus_data grafana_data; do
     restore_volume "$vol" && echo "restored $vol" || echo "FAILED $vol"
 done
 
@@ -226,7 +229,7 @@ EOF
 docker compose -f compose/compose.yaml -p alt up -d
 curl http://localhost:9000/v1/health
 curl http://localhost:7700/health
-curl http://localhost:3000/api/health
+curl http://127.0.0.1:3001/api/health
 docker rm -f alt-backup
 docker compose -f compose/compose.yaml -p alt --profile backup up -d restic-backup
 ```
@@ -239,7 +242,9 @@ Not available. No WAL is archived, so the latest hourly dump is the best recover
 
 ## Using altctl for Backup/Restore
 
-The `altctl` CLI provides simplified backup management.
+The `altctl` CLI makes plain copies of the volumes on the same host. They are **not encrypted**, and they contain the databases, the OAuth tokens and the internal CA's private key with its password. Do not copy `./backups/<timestamp>/` anywhere without encrypting it first. The offsite copy comes from Restic, which encrypts.
+
+Build `altctl` from the current checkout before you use it (`cd altctl && make build`). Older builds empty a volume before they read the archive.
 
 ```bash
 # Create backup
@@ -257,6 +262,8 @@ altctl migrate restore --from ./backups/20260131_030000
 # Full restore with force
 altctl migrate restore --from ./backups/20260131_030000 --force
 ```
+
+A volume is replaced only after its archive has been extracted completely next to the current data, so it needs free space for both. When a restore fails, the volume keeps what it had; when it was interrupted, the next restore of that volume first puts the old data back.
 
 ---
 
@@ -276,7 +283,7 @@ Until it has run once, `backup_restore_verify_last_timestamp` is 0.
 
 1. **Restic Snapshot**: Restores the latest volume snapshot (tag `scheduled`, or the one given with `--snapshot`) to a temporary directory
 2. **PostgreSQL Dumps**: Fetches `postgres/<name>.dump` from the latest `pg-<name>` snapshot of each database into a private temporary directory, spins up temporary PostgreSQL containers and attempts `pg_restore`
-3. **Volume Data**: Checks that restored volume directories contain data
+3. **Volume Data**: Fails when `db_data_17`, `kratos_db_data`, `knowledge-sovereign-db-data`, `pre_processor_db_data` or `step_ca_data` is missing or empty. Other empty volumes are listed and counted separately
 4. **Metrics**: Writes Prometheus metrics for monitoring
 
 ### Manual Verification
@@ -333,8 +340,9 @@ cat /backups/metrics/backup_restore_verify.result
 
 **Check**:
 ```bash
-# Is the container running?
+# Is the container running? "unhealthy" means that no backup has succeeded for 3 hours
 docker ps --filter name=alt-backup
+docker inspect --format '{{range .State.Health.Log}}{{.Output}}{{end}}' alt-backup
 
 # What did the scheduler run?
 docker logs --since 24h alt-backup
@@ -478,7 +486,9 @@ docker exec alt-backup sh -c '
 | `RESTIC_REPOSITORY` | Path to Restic repository | `/backups/restic-repo` |
 | `RESTIC_PASSWORD_FILE` | Path to password file | `/run/secrets/restic_password` |
 | `BACKUP_DIR` | Base backup directory | `/backups` |
-| `HEALTHCHECK_URL` | Healthchecks.io ping URL | (none) |
+| `HEALTHCHECK_HOURLY_URL`, `HEALTHCHECK_DAILY_URL` | Healthchecks.io ping URLs of the hourly and the daily run | `HEALTHCHECK_URL` |
+| `HEALTHCHECK_OFFSITE_URL` | Healthchecks.io ping URL of the offsite copy | (none) |
+| `HEALTHCHECK_URL` | One ping URL for the hourly and the daily run | (none) |
 | `TAILSCALE_HOST` | Offsite backup server | `backup-server` |
 | `REMOTE_REPO` | Remote Restic repository | `sftp:${TAILSCALE_HOST}:/backups/alt/restic-repo` |
 | `REMOTE_KEEP_DAILY` | Remote daily retention | `30` |

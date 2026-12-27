@@ -90,7 +90,31 @@ func runRestart(cmd *cobra.Command, args []string) error {
 
 	build, _ := cmd.Flags().GetBool("build")
 
-	// Phase 1: Down -- stop + remove scoped to just the resolved stacks'
+	// Phase 1: Pull and Build while the services still run, so that a failure stops nothing.
+	printer.Header("Pulling Images")
+	if err := pullImagesWithRetry(cmd.Context(), printer, client, compose.PullOptions{
+		Files:           files,
+		Services:        inv.Services,
+		Profiles:        inv.Profiles,
+		IgnoreBuildable: true,
+	}); err != nil {
+		printer.Error("Failed to pull images: %v", err)
+		return err
+	}
+
+	if build {
+		printer.Header("Building Stacks")
+		if err := client.Build(cmd.Context(), compose.BuildOptions{
+			Files:    files,
+			Services: inv.Services,
+			Profiles: inv.Profiles,
+		}); err != nil {
+			printer.Error("Failed to build stacks: %v", err)
+			return err
+		}
+	}
+
+	// Phase 2: Down -- stop + remove scoped to just the resolved stacks'
 	// own services, never a plain `docker compose down`, which (now that
 	// Files may be just the aggregate compose.yaml) would tear down the
 	// *entire* project instead of only what was asked to restart. See
@@ -123,32 +147,7 @@ func runRestart(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	// Phase 2: Pull, optional Build, and Up — all on cmd.Context() with no
-	// kill deadline (Ctrl-C still cancels); --timeout bounds only the Ready-wait.
-	printer.Header("Pulling Images")
-	if err := pullImagesWithRetry(cmd.Context(), printer, client, compose.PullOptions{
-		Files:           files,
-		Services:        inv.Services,
-		Profiles:        inv.Profiles,
-		IgnoreBuildable: true,
-	}); err != nil {
-		printer.Error("Failed to pull images: %v", err)
-		return err
-	}
-
-	if build {
-		printer.Header("Building Stacks")
-		if err := client.Build(cmd.Context(), compose.BuildOptions{
-			Files:    files,
-			Services: inv.Services,
-			Profiles: inv.Profiles,
-		}); err != nil {
-			printer.Error("Failed to build stacks: %v", err)
-			return err
-		}
-		build = false
-	}
-
+	// Phase 3: Up. --timeout bounds only the Ready-wait, never the pull, build or up.
 	printer.Header("Starting Stacks")
 	for _, s := range stacks {
 		printer.Info("  • %s: %s", printer.Bold(s.Name), s.Description)
@@ -160,7 +159,6 @@ func runRestart(cmd *cobra.Command, args []string) error {
 		Services: inv.Services,
 		Profiles: inv.Profiles,
 		Detach:   true,
-		Build:    build,
 	})
 	if err != nil {
 		printer.Error("Failed to start stacks: %v", err)
