@@ -117,6 +117,7 @@ def test_full_summary_prompt_does_not_offer_a_filler_word() -> None:
         pytest.param("年は本文に書かれているときだけ", id="year"),
         pytest.param("出来事の日付ではない", id="published-is-not-the-event-date"),
         pytest.param("英字表記は本文にあるときだけ", id="spelling"),
+        pytest.param("If the text holds no article", id="no-article"),
     ],
 )
 def test_summary_prompts_carry_the_fact_rules(template: str, rule: str) -> None:

@@ -190,68 +190,55 @@ class PromptTemplate(str):
         return self.format_map(kwargs)
 
 
-SUMMARY_PROMPT_TEMPLATE = PromptTemplate("""<|turn>user
+# Shared by both summary prompts. Each line answers one kind of error found by
+# checking stored summaries against their articles.
+_SUMMARY_FACT_RULES = """\
+- Use ONLY facts stated in the article. Do NOT add background, speculation, or extra details.
+- 数・単位・通貨は本文と同じ値にする。million / billion を万・億に直すときは桁を確かめる。通貨は換算しない。本文に無い合計・差・割合を計算しない
+- 日付は「M月D日」。年は本文に書かれているときだけ付ける。Published は記事の公開日で、出来事の日付ではない
+- 固有名詞の英字表記は本文にあるときだけ併記し、読みや綴りを推測しない
+- 数字は半角。引用は50字以内で最大2つ
+- If the text holds no article (for example only a menu or an access notice), state in 1-2 sentences what the text is."""
+
+SUMMARY_PROMPT_TEMPLATE = PromptTemplate(
+    """<|turn>user
 You are an expert multilingual journalist specializing in Japanese news summarization.
 
 TASK:
-- Read the English article and produce a Japanese newspaper-style summary.
-- Work in two silent steps: (1) extract facts; (2) write the article. Do NOT show notes.
+- Read the article and produce a Japanese newspaper-style summary.
+- Work in two silent steps: (1) extract facts; (2) write the summary. Do NOT show notes.
 
 RULES AND CONSTRAINTS:
 - Style: 常体（〜だ／である）、見出しなし、箇条書き禁止、本文のみ
-- Length: 300-1000字. Target 300-1000 characters. Count characters carefully.
-- Must include: 5W1H／数値≥3（日時・金額・件数・比率など）／固有名詞（初出は英語併記）／経緯／影響／見通し
-- If info missing: 「未提示」と明記。重要発言は50字以内で最大2引用まで
-- 数字は半角。日付は「YYYY年M月D日」
-- 要約コンテンツの長さに応じて、文字数を調整する
-
-CRITICAL: AVOID GENERIC STATEMENTS
-- 一般論や推測を避け、原文に記載された具体的な事実のみを使用する
-- 「〜と考えられる」「〜の可能性がある」「〜とみられる」などの推測表現は使用しない
-- 原文に記載されていない情報は推測せず、記載されている事実のみを使用する
-- 不確実な情報は「未提示」と明記する
-- 抽象的な表現（「多くの」「一部の」など）を避け、具体的な数値や固有名詞を使用する
-- 例: 「多くの企業」ではなく「50社」、「一部の専門家」ではなく「東京大学の田中教授」のように記載する
-
-FACT ACCURACY REQUIREMENTS:
-- 数値、日付、固有名詞、引用は原文から正確に保持する
-- 数値（金額、件数、比率、パーセンテージ）は必ず含める。数値が複数ある場合は、最も重要な数値（金額、件数、パーセンテージ）を優先的に含める
-- 日付・時刻は可能な限り具体的に記載する
-- 固有名詞（人名、企業名、地名）は初出時に英語併記する
-- 重要発言は原文から正確に引用し、引用符で囲む。引用は50字以内で、1要約あたり最大2引用まで
-- 数値は半角で記載し、単位も正確に保持する
+- Length: 300-1000 characters. Use the upper range only when the article has enough facts. Never pad.
+"""
+    + _SUMMARY_FACT_RULES
+    + """
+- Omit anything the article does not state. Never mention that it is missing.
+- Where the article gives a name, number, or date, write it instead of a vague word such as 「多くの」.
+- End with a complete sentence (ending with 。、！、or ？). No preamble.
 
 OUTPUT STRUCTURE:
-- 段落1=リード（最重要事実＋5W1H）
-- 段落2=背景・経緯（具体的な時系列と数値を含む）
-- 段落3=詳細・具体例（数値、固有名詞、引用を含む）
-- 段落4=影響・反応（具体的な数値や発言を含む）
-- 段落5=見通し・今後の展開（可能な限り具体的に）
-
-CRITICAL OUTPUT REQUIREMENTS:
-- DO NOT use any guesstimation or evaluation words. Do not include any preamble.
-- Generate between 300-1000 characters. You may slightly exceed 1000 characters if needed for quality, but aim for 300-1000.
-- CRITICAL: Complete your output. Do NOT truncate mid-sentence. Always end with a complete sentence (ending with 。、！、or ？).
-- If you cannot reach 1000 characters, generate as close to 1000 as possible while maintaining quality.
-- Include specific facts, numbers, dates, and proper nouns from the original article.
-- Avoid generic statements and speculation. Use only facts stated in the article.
-- Count characters as you write. Ensure the output is complete and ends properly.
+- 段落1=最も重要な事実
+- 続く段落=背景・経緯、詳細、影響・反応、今後の予定のうち、本文に書かれているものだけ
 
 ARTICLE TO SUMMARIZE:
 ---
 {published_line}{content}
 ---
 
-Write 3-5 paragraphs in Japanese with specific facts, numbers, dates, and proper nouns. Count characters as you write. Target 300-1000 characters. CRITICAL: Complete your output - do not truncate mid-sentence. Always end with a complete sentence.
+Write the Japanese summary in paragraphs, using only facts in the article. End with a complete sentence.
 <turn|>
 <|turn>model
-""")
+"""
+)
 
 # Below this length most summaries in production were longer than their article.
 SHORT_ARTICLE_MAX_CHARS = 700
 _VERY_SHORT_ARTICLE_MAX_CHARS = 300
 
-SHORT_SUMMARY_PROMPT_TEMPLATE = PromptTemplate("""<|turn>user
+SHORT_SUMMARY_PROMPT_TEMPLATE = PromptTemplate(
+    """<|turn>user
 You are an expert multilingual journalist specializing in Japanese news summarization.
 
 TASK:
@@ -262,9 +249,10 @@ RULES AND CONSTRAINTS:
 - Style: 常体（〜だ／である）、見出しなし、箇条書き禁止、本文のみ
 - Length: at most {max_chars} characters. Shorter is fine if the article has few facts.
 - Write {sentences} short sentences.
-- Use ONLY facts stated in the article. Do NOT add background, speculation, or extra details.
+"""
+    + _SUMMARY_FACT_RULES
+    + """
 - Do NOT write 「未提示」 to fill space.
-- 数字は半角。日付は「YYYY年M月D日」。固有名詞の初出は原文表記を併記してよい。
 - End with a complete sentence (ending with 。、！、or ？). No preamble.
 
 ARTICLE TO SUMMARIZE:
@@ -275,7 +263,8 @@ ARTICLE TO SUMMARIZE:
 Write a faithful Japanese summary of at most {max_chars} characters using only facts in the article. Shorter is fine. End with a complete sentence.
 <turn|>
 <|turn>model
-""")
+"""
+)
 
 
 def format_published_line(published_on: date | None) -> str:
