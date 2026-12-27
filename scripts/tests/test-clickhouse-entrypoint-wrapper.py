@@ -279,11 +279,61 @@ def test_server_mode_refuses_non_local_migrate_host() -> None:
         assert res.client_calls == []
 
 
+async def _terminate_when_ready(
+    cmd: list[str], env: dict[str, str], ready: pathlib.Path
+) -> int | None:
+    proc = await asyncio.create_subprocess_exec(*cmd, env=env, stdout=asyncio.subprocess.DEVNULL)
+    async with asyncio.timeout(20):
+        while not ready.exists():
+            await asyncio.sleep(0.02)
+        proc.terminate()
+        return await proc.wait()
+
+
+def test_server_mode_passes_a_stop_signal_on_and_waits_for_the_server() -> None:
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp = pathlib.Path(tmpdir)
+        (tmp / "bin").mkdir()
+        (tmp / "migrations").mkdir()
+        (tmp / "migrations" / "001_sample.sql").write_text(SAMPLE_SQL, encoding="utf-8")
+        (tmp / "ch_auth").write_text(AUTH_VALUE, encoding="utf-8")
+        flushed = tmp / "flushed"
+        ready = tmp / "ready"
+        # The last query of the start-up is the one that asks for the partition key.
+        _write_executable(
+            tmp / "bin" / "clickhouse-client",
+            f'#!/bin/sh\ncase "$*" in *partition_key*) : > "{ready}";; esac\n',
+        )
+        server = tmp / "server.sh"
+        _write_executable(
+            server,
+            "#!/bin/bash\n"
+            f"trap 'sleep 0.3; : > \"{flushed}\"; exit {UPSTREAM_EXIT_CODE}' TERM\n"
+            "for _ in $(seq 200); do sleep 0.05; done\n",
+        )
+        env = dict(os.environ)
+        env.update(
+            PATH=f"{tmp / 'bin'}:{env.get('PATH', '')}",
+            CLICKHOUSE_USER=CH_USER,
+            CLICKHOUSE_DB=CH_DB,
+            CLICKHOUSE_PASSWORD_FILE=str(tmp / "ch_auth"),
+            CLICKHOUSE_MIGRATIONS_DIR=str(tmp / "migrations"),
+            CLICKHOUSE_UPSTREAM_ENTRYPOINT=str(server),
+        )
+        env.pop("CLICKHOUSE_MIGRATE_HOST", None)
+
+        rc = asyncio.run(_terminate_when_ready([BASH_BIN, str(WRAPPER_SCRIPT)], env, ready))
+
+        assert flushed.exists(), "the wrapper ended before the server had finished"
+        assert rc == UPSTREAM_EXIT_CODE, f"expected the server's exit status, got {rc}"
+
+
 ALL_TESTS: list[Callable[[], None]] = [
     test_server_mode_strips_clickhouse_db_from_upstream_and_applies_schema,
     test_server_mode_waits_for_upstream_exit_status,
     test_apply_mode_applies_schema_without_starting_upstream,
     test_server_mode_refuses_non_local_migrate_host,
+    test_server_mode_passes_a_stop_signal_on_and_waits_for_the_server,
 ]
 
 
