@@ -2,12 +2,9 @@ package stream_article_tags_usecase
 
 import (
 	"alt/domain"
-	"alt/orchestrator/port/article_tags_quota_port"
 	"alt/orchestrator/port/cached_article_tags_port"
 	"alt/orchestrator/port/fetch_article_tags_port"
 	"context"
-	"errors"
-	"log/slog"
 )
 
 // TagsResult holds the result of tag fetching with source info.
@@ -50,12 +47,8 @@ func (u *StreamArticleTagsUsecase) Execute(ctx context.Context, articleID string
 	// 2. Trigger on-the-fly generation via full port (includes DB check + mq-hub)
 	if u.generatorPort != nil {
 		tags, err := u.generatorPort.FetchArticleTags(ctx, articleID)
-		if errors.Is(err, article_tags_quota_port.ErrBudgetExhausted) || errors.Is(err, domain.ErrInvalidUserContext) {
-			return nil, err
-		}
 		if err != nil {
-			slog.WarnContext(ctx, "stream_article_tags_usecase: tag generation failed, returning empty tags", "article_id", articleID, "error", err)
-			return &TagsResult{Tags: []*domain.FeedTag{}, IsCached: false}, nil //nolint:nilerr // non-quota/auth tag generation errors degrade to empty tags
+			return nil, err
 		}
 		return &TagsResult{Tags: tags, IsCached: false}, nil
 	}

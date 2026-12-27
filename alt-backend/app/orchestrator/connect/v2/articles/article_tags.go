@@ -108,6 +108,9 @@ func (h *Handler) FetchArticleTags(
 				"articleID", articleID, "reason", ctx.Err())
 			return nil, connect.NewError(connect.CodeCanceled, errors.New("request cancelled"))
 		}
+		if errors.Is(err, domain.ErrArticleNotFound) {
+			return nil, connect.NewError(connect.CodeNotFound, domain.ErrArticleNotFound)
+		}
 		return nil, errorhandler.HandleUpstreamError(ctx, h.logger, err, "FetchArticleTags")
 	}
 
@@ -161,11 +164,15 @@ func (h *Handler) StreamArticleTags(
 	}
 	if err != nil {
 		h.logger.WarnContext(ctx, "tag resolution failed", "articleID", articleID, "error", err)
+		message := "Tag generation failed. Please try again."
+		if errors.Is(err, domain.ErrArticleNotFound) {
+			message = "Article not found"
+		}
 		return stream.Send(&articlesv2.StreamArticleTagsResponse{
 			ArticleId: articleID,
 			Tags:      []*articlesv2.ArticleTagItem{},
-			EventType: articlesv2.StreamArticleTagsResponse_EVENT_TYPE_COMPLETED,
-			Message:   stringPtr("Tag generation temporarily unavailable"),
+			EventType: articlesv2.StreamArticleTagsResponse_EVENT_TYPE_ERROR,
+			Message:   stringPtr(message),
 		})
 	}
 

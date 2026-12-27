@@ -12,7 +12,7 @@ python_noqa = 206
 python_nosec = 30
 
 [targets."alt-backend/app"]
-go_nolint = 13
+go_nolint = 12
 go_nosec = 42
 
 [targets."alt-backend/sidecar-proxy"]
