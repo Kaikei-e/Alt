@@ -1,6 +1,8 @@
 # Prometheus alerting rules for Knowledge Home SLO monitoring
 # These rules use OTel metrics exported by alt-backend via /metrics endpoint.
-# Metric source: alt-backend/app/utils/otel/knowledge_home_metrics.go
+# Metric source: alt-backend/app/utils/otel/knowledge_home_metrics.go,
+# except the projection lag, which knowledge-sovereign reads from its database
+# once a minute (app/usecase/projection_health/exporter.go).
 #
 # SLO budget: 99.5% availability (30-day window)
 # Related: ADR-418, docs/runbooks/knowledge-home-*.md
@@ -74,34 +76,52 @@ groups:
 
       # Ticket: lag > 10 minutes
       - alert: KnowledgeHomeFreshnessStale
-        expr: alt_home_projector_lag_seconds > 600
+        expr: knowledge_projection_lag_seconds > 600
         for: 5m
         labels:
           severity: ticket
           sli: freshness
-          service: alt-backend
+          service: knowledge-sovereign
           domain: knowledge-home
           stack: knowledge-home
           journey: knowledge-home
         annotations:
-          summary: "Knowledge Home projection lag exceeds 10 minutes"
-          description: "Projector lag is {{ $value | humanizeDuration }}. Users may see stale Knowledge Home data. Check projector logs and DB connectivity."
+          summary: "Knowledge projections are more than 10 minutes behind"
+          description: "The oldest event a live projector has not folded yet is {{ $value | humanizeDuration }} old. Users may see stale Knowledge Home and Trail data. Check knowledge-sovereign logs and its database."
           runbook_url: "docs/runbooks/knowledge-home-projection-recovery.md"
 
       # Page: lag > 30 minutes
       - alert: KnowledgeHomeFreshnessCritical
-        expr: alt_home_projector_lag_seconds > 1800
+        expr: knowledge_projection_lag_seconds > 1800
         for: 2m
         labels:
           severity: page
           sli: freshness
-          service: alt-backend
+          service: knowledge-sovereign
           domain: knowledge-home
           stack: knowledge-home
           journey: knowledge-home
         annotations:
-          summary: "Knowledge Home projection lag exceeds 30 minutes"
-          description: "Projector lag is {{ $value | humanizeDuration }}. Degraded mode likely active. Immediate investigation required."
+          summary: "Knowledge projections are more than 30 minutes behind"
+          description: "The oldest event a live projector has not folded yet is {{ $value | humanizeDuration }} old. Check knowledge-sovereign logs and its database. A rebuild an operator started also looks like this until it finishes."
+          runbook_url: "docs/runbooks/knowledge-home-projection-recovery.md"
+
+      # Ticket: the lag itself is not known. It is withdrawn when it cannot be read.
+      - alert: KnowledgeProjectionLagUnknown
+        expr: |
+          absent(knowledge_projection_lag_seconds{job="knowledge-sovereign"})
+          and on() up{job="knowledge-sovereign"} == 1
+        for: 10m
+        labels:
+          severity: ticket
+          sli: freshness
+          service: knowledge-sovereign
+          domain: knowledge-home
+          stack: knowledge-home
+          journey: knowledge-home
+        annotations:
+          summary: "knowledge-sovereign cannot tell how far its projections are behind"
+          description: "It is up but has not published knowledge_projection_lag_seconds for 10 minutes, so the two freshness alerts cannot fire. Look for projection_health in its logs."
           runbook_url: "docs/runbooks/knowledge-home-projection-recovery.md"
 
       # ---------------------------------------------------------------

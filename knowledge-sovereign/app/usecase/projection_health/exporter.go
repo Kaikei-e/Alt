@@ -7,6 +7,7 @@ package projection_health
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 
@@ -39,11 +40,18 @@ var (
 		Name:      "last_occurrence_age_seconds",
 		Help:      "Age in seconds of the most recent event of this type (producer liveness). A large value for recap.topic_snapshotted.v1 / augur.conversation_linked.v1 while SummaryVersionCreated stays fresh signals a dead producer, not no usage.",
 	}, []string{"event_type"})
+
+	// A vector without labels, because a plain gauge cannot be withdrawn.
+	projectionLag = promauto.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "knowledge_projection_lag_seconds",
+		Help: "Age in seconds of the oldest event that a live projector has not folded yet; 0 when all are caught up, absent when it could not be read.",
+	}, nil)
 )
 
 // Repository is the narrow read surface the exporter needs.
 type Repository interface {
 	GetKnowledgeEventLastOccurrenceAges(ctx context.Context, eventTypes []string) (map[string]float64, error)
+	GetProjectionLag(ctx context.Context) (float64, error)
 }
 
 // Exporter samples the projection-health queries and publishes the gauges.
@@ -62,7 +70,22 @@ func New(repo Repository, logger *slog.Logger) *Exporter {
 // RunOnce samples both signals and updates the gauges. Returns an error if a
 // query fails (the caller logs it); a transient DB error just means the gauges
 // hold their last value until the next tick.
+// The lag is the exception: an old 0 would read as caught up, so it is withdrawn.
 func (e *Exporter) RunOnce(ctx context.Context) error {
+	return errors.Join(e.sampleLag(ctx), e.sampleEventAges(ctx))
+}
+
+func (e *Exporter) sampleLag(ctx context.Context) error {
+	lag, err := e.repo.GetProjectionLag(ctx)
+	if err != nil {
+		projectionLag.Reset()
+		return fmt.Errorf("projection_health: lag: %w", err)
+	}
+	projectionLag.WithLabelValues().Set(lag)
+	return nil
+}
+
+func (e *Exporter) sampleEventAges(ctx context.Context) error {
 	ages, err := e.repo.GetKnowledgeEventLastOccurrenceAges(ctx, WatchedEventTypes)
 	if err != nil {
 		return fmt.Errorf("projection_health: event ages: %w", err)

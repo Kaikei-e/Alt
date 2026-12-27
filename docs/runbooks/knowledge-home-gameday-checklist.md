@@ -41,8 +41,7 @@ Journey-level feeds / login / search burn-rate pages: [[user-journey-slo-gameday
 
 ```bash
 # Record baseline projection lag from knowledge_projection_checkpoints
-# (alt_home_projector_lag_seconds is never recorded -- see the note below --
-# so this SQL query is the only working baseline):
+# (knowledge_projection_lag_seconds is the same signal as a metric):
 docker exec alt-knowledge-sovereign-db-1 \
   psql -U sovereign -d knowledge_sovereign -P pager=off -c \
   "SELECT projector_name, EXTRACT(EPOCH FROM (now() - updated_at)) AS lag_seconds
@@ -73,15 +72,11 @@ docker compose -f compose/compose.yaml -f /tmp/gameday-tick-freeze.yaml \
 
 ### Expected Behavior
 
-> **`alt_home_projector_lag_seconds` is never recorded.** The gauge is
-> declared (`alt-backend/app/utils/otel/knowledge_home_metrics.go`) and has a
-> setter (`MetricsSnapshot.RecordProjectorLag`), but nothing in the codebase
-> calls the setter, so the series is absent from `/metrics` and
-> `KnowledgeHomeFreshnessStale`/`FreshnessCritical` (which alert on it) can
-> never fire regardless of how stale the projection gets. Track freshness via
-> `altctl home slo` (backed by `GetSLOStatus`, `knowledge_slo_usecase`) or the
-> `knowledge_projection_checkpoints.updated_at` lag query from
-> [[knowledge-home-degraded-mode]] step 1 instead.
+> **Read `knowledge_projection_lag_seconds`.** knowledge-sovereign publishes it
+> once a minute and `KnowledgeHomeFreshnessStale`/`FreshnessCritical` alert on
+> it. It only grows while an event is waiting, so with no new event a stopped
+> projector stays at 0. `alt_home_projector_lag_seconds` is declared in
+> alt-backend but never recorded.
 
 | Time | Expected |
 |------|----------|
@@ -91,7 +86,7 @@ docker compose -f compose/compose.yaml -f /tmp/gameday-tick-freeze.yaml \
 
 ### Verification
 
-- [ ] `knowledge_projection_checkpoints.updated_at` lag is climbing (see query in [[knowledge-home-degraded-mode]] step 1; `alt_home_projector_lag_seconds` is not recorded, so do not rely on it).
+- [ ] `knowledge_projection_lag_seconds` is climbing (it needs at least one event that arrived after the projector stopped).
 - [ ] Knowledge Home UI shows amber degraded banner.
 - [ ] `alt_home_degraded_responses_total` counter is incrementing.
 
@@ -102,8 +97,7 @@ docker compose -f compose/compose.yaml -f /tmp/gameday-tick-freeze.yaml \
 docker compose -f compose/compose.yaml -p alt up -d --force-recreate knowledge-sovereign
 rm -f /tmp/gameday-tick-freeze.yaml
 
-# Verify projector catches up (alt_home_projector_lag_seconds is not
-# recorded -- read the checkpoint lag directly instead)
+# Verify projector catches up
 watch -n5 'docker exec alt-knowledge-sovereign-db-1 \
   psql -U sovereign -d knowledge_sovereign -P pager=off -c \
   "SELECT projector_name, EXTRACT(EPOCH FROM (now() - updated_at)) AS lag_seconds
@@ -373,7 +367,7 @@ Save the returned `run-id`.
 altctl home reproject status --run-id=<uuid>
 ```
 
-- [ ] Projector lag (via `knowledge_projection_checkpoints`; `alt_home_projector_lag_seconds` is not recorded) remains under 600 seconds throughout reproject.
+- [ ] `knowledge_projection_lag_seconds` remains under 600 seconds throughout reproject.
 - [ ] No `KnowledgeHomeDegradedResponseHigh` alert fires during reproject.
 - [ ] Request latency (`alt_home_request_duration_seconds`) does not regress significantly.
 - [ ] Reproject completes successfully.

@@ -119,6 +119,8 @@ Read it as:
 
 ### Preferred: admin rebuild endpoint
 
+A rebuild resets the checkpoint, so `knowledge_projection_lag_seconds` jumps to the age of the oldest event and `KnowledgeHomeFreshnessCritical` pages until the projector has caught up. Silence it first.
+
 `knowledge-sovereign` ships an admin endpoint that does exactly what Steps
 1–3 below do by hand, but in one transaction and with a table allowlist
 that refuses to touch `knowledge_events` / `knowledge_event_dedupes` /
