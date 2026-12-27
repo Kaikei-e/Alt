@@ -814,4 +814,96 @@ mod tests {
         );
         assert_eq!(ai_corpus.total_sentences, 1);
     }
+
+    const USABLE_SENTENCE: &str =
+        "This sentence is long enough to survive the subworker length filter.";
+
+    fn bundle_of(assignments: Vec<GenreAssignment>) -> GenreBundle {
+        GenreBundle {
+            job_id: Uuid::nil(),
+            assignments,
+            genre_distribution: HashMap::new(),
+        }
+    }
+
+    fn articles_in(evidence: &EvidenceBundle, genre: &str) -> Vec<String> {
+        evidence
+            .get_corpus(genre)
+            .map(|corpus| {
+                corpus
+                    .articles
+                    .iter()
+                    .map(|article| article.article_id.clone())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn every_selected_article_of_a_small_genre_reaches_the_corpus() {
+        let assignments = (0..8)
+            .map(|i| {
+                let id = format!("art-{i}");
+                create_assignment(&id, vec!["ai"], vec![USABLE_SENTENCE], "en")
+            })
+            .collect();
+
+        let evidence = EvidenceBundle::from_genre_bundle(Uuid::nil(), bundle_of(assignments));
+
+        assert_eq!(articles_in(&evidence, "ai").len(), 8);
+    }
+
+    #[test]
+    fn a_large_genre_stops_at_the_article_limit() {
+        let assignments = (0..14)
+            .map(|i| {
+                let id = format!("art-{i}");
+                create_assignment(&id, vec!["ai"], vec![USABLE_SENTENCE], "en")
+            })
+            .collect();
+
+        let evidence = EvidenceBundle::from_genre_bundle(Uuid::nil(), bundle_of(assignments));
+
+        assert_eq!(articles_in(&evidence, "ai").len(), 10);
+    }
+
+    #[test]
+    fn an_article_without_usable_sentences_does_not_take_a_slot() {
+        let mut assignments: Vec<GenreAssignment> = (0..5)
+            .map(|i| {
+                let id = format!("empty-{i}");
+                let mut empty = create_assignment(&id, vec!["other"], vec!["Short."], "en");
+                empty.genre_confidence.insert("other".to_string(), 1.0);
+                empty
+            })
+            .collect();
+        assignments.push(create_assignment(
+            "usable",
+            vec!["other"],
+            vec![USABLE_SENTENCE],
+            "en",
+        ));
+
+        let evidence = EvidenceBundle::from_genre_bundle(Uuid::nil(), bundle_of(assignments));
+
+        assert_eq!(articles_in(&evidence, "other"), vec!["usable"]);
+    }
+
+    #[test]
+    fn a_subgenre_article_is_not_counted_again_under_its_parent() {
+        let assignments = vec![
+            create_assignment(
+                "split",
+                vec!["software_dev_001", "software_dev"],
+                vec![USABLE_SENTENCE],
+                "en",
+            ),
+            create_assignment("kept", vec!["software_dev"], vec![USABLE_SENTENCE], "en"),
+        ];
+
+        let evidence = EvidenceBundle::from_genre_bundle(Uuid::nil(), bundle_of(assignments));
+
+        assert_eq!(articles_in(&evidence, "software_dev_001"), vec!["split"]);
+        assert_eq!(articles_in(&evidence, "software_dev"), vec!["kept"]);
+    }
 }
