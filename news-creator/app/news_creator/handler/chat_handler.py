@@ -30,11 +30,28 @@ logger = logging.getLogger(__name__)
 _KEEP_ALIVE_RE = re.compile(r"^(?:\d+[smh]|-1|0)$")
 
 
+class ChatToolCallFunction(BaseModel):
+    model_config = ConfigDict(strict=True, frozen=True)
+
+    name: str
+    arguments: dict[str, Any] = Field(default_factory=dict)
+
+
+class ChatToolCall(BaseModel):
+    model_config = ConfigDict(strict=True, frozen=True)
+
+    function: ChatToolCallFunction
+
+
 class ChatMessage(BaseModel):
     model_config = ConfigDict(strict=True, frozen=True)
 
     role: str
     content: str
+    # On a tool result: the tool that produced it and the call it answers.
+    name: str | None = None
+    tool_call_id: str | None = None
+    tool_calls: list[ChatToolCall] | None = None
 
 
 class ChatRequest(BaseModel):
@@ -51,6 +68,7 @@ class ChatRequest(BaseModel):
     # models that support graded thinking effort.
     think: bool | str | None = None
     options: dict[str, Any] | None = None
+    tools: list[dict[str, Any]] | None = None
 
     @field_validator("keep_alive")
     @classmethod
@@ -78,14 +96,31 @@ def _validate_chat_model(request: ChatRequest, config: NewsCreatorConfig) -> Non
         raise HTTPException(status_code=400, detail="Unknown model")
 
 
+def _neutralize_strings(value: Any) -> tuple[Any, int]:  # noqa: ANN401 - walks arbitrary JSON
+    """Neutralize every string in a JSON value and count the removed tokens."""
+    if isinstance(value, str):
+        return neutralize_control_tokens(value)
+    if isinstance(value, list):
+        items = [_neutralize_strings(item) for item in value]
+        return [item for item, _ in items], sum(removed for _, removed in items)
+    if isinstance(value, dict):
+        entries = [
+            (_neutralize_strings(key), _neutralize_strings(item))
+            for key, item in value.items()
+        ]
+        return (
+            {key: item for (key, _), (item, _) in entries},
+            sum(k_removed + v_removed for (_, k_removed), (_, v_removed) in entries),
+        )
+    return value, 0
+
+
 def _build_chat_payload(request: ChatRequest, *, stream: bool) -> dict[str, Any]:
-    sanitized_messages: list[dict[str, str]] = []
-    removed_total = 0
-    for m in request.messages:
-        role, role_removed = neutralize_control_tokens(m.role)
-        content, content_removed = neutralize_control_tokens(m.content)
-        removed_total += role_removed + content_removed
-        sanitized_messages.append({"role": role, "content": content})
+    sanitized_messages, removed_total = _neutralize_strings(
+        [m.model_dump(exclude_none=True) for m in request.messages]
+    )
+    sanitized_tools, tools_removed = _neutralize_strings(request.tools or [])
+    removed_total += tools_removed
     if removed_total:
         logger.warning(
             "Removed control token sequences from /api/chat payload",
@@ -106,6 +141,8 @@ def _build_chat_payload(request: ChatRequest, *, stream: bool) -> dict[str, Any]
         payload["think"] = request.think
     if request.options is not None:
         payload["options"] = request.options
+    if sanitized_tools:
+        payload["tools"] = sanitized_tools
     return payload
 
 

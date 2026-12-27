@@ -58,6 +58,8 @@ class LLMConfig:
     temperature: float = 0.7
     top_p: float = 0.85
     top_k: int = 40
+    # Sent explicitly because the backends' own defaults differ.
+    min_p: float = 0.05
     repeat_penalty: float = 1.15
     # num_keep bounds what Ollama protects when a prompt overflows num_ctx.
     # A negative value resolves to len(tokens) (llm/llama_server.go), which keeps
@@ -101,6 +103,7 @@ class LLMConfig:
             "temperature": self.temperature,
             "top_p": self.top_p,
             "top_k": self.top_k,
+            "min_p": self.min_p,
             "repeat_penalty": self.repeat_penalty,
             "num_keep": self.num_keep,
             "stop": list(self.stop_tokens),
@@ -141,6 +144,7 @@ class LLMConfig:
             temperature=_get_float("LLM_TEMPERATURE", 0.7),
             top_p=_get_float("LLM_TOP_P", 0.85),
             top_k=_get_int("LLM_TOP_K", 40),
+            min_p=_get_float("LLM_MIN_P", 0.05),
             repeat_penalty=_get_float("LLM_REPEAT_PENALTY", 1.15),
             num_keep=_get_int("LLM_NUM_KEEP", 0),
             stop_tokens=stop_tokens,
