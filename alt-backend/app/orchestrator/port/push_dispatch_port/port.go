@@ -48,9 +48,7 @@ type DeliveryPort interface {
 	// next_attempt_at itself, so a row abandoned by a crashed dispatcher is
 	// re-claimed by the same query rather than by a separate sweeper.
 	ClaimBatch(ctx context.Context, limit int) ([]domain.PushDelivery, error)
-	// MarkSent, MarkDead and Release close the claim that delivery came from.
-	// They return domain.ErrLeaseLost when another dispatcher has claimed the
-	// row since: nothing was written, and the outcome is the other's to record.
+	// MarkSent, MarkDead and Release return domain.ErrLeaseLost when another dispatcher has claimed the row since.
 	MarkSent(ctx context.Context, delivery domain.PushDelivery, statusCode int) error
 	// MarkDead ends the row's life. reason is kept short and free of the
 	// endpoint, which is a capability URL.

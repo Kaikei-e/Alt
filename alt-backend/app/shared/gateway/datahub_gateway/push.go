@@ -209,9 +209,7 @@ func (g *PushDeliveryGateway) ClaimBatch(ctx context.Context, lockedBy string, l
 
 // MarkSent records delivery. statusCode is the push service's, kept even on
 // success as the forensic record of which service accepted it.
-//
-// attempt is the claimed row's attempt count. This, Release and MarkDead return
-// domain.ErrLeaseLost when another dispatcher has claimed the row since.
+// It returns domain.ErrLeaseLost, as Release and MarkDead do, unless attempt is still the row's current claim.
 func (g *PushDeliveryGateway) MarkSent(ctx context.Context, id string, attempt, statusCode int) error {
 	_, err := g.client.MarkNotificationSent(ctx, connect.NewRequest(&datahubv1.MarkNotificationSentRequest{
 		Id:         id,

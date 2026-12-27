@@ -9,8 +9,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// ErrLeaseLost means a claimed row was not written because its lease ran out
-// and another worker claimed it.
+// ErrLeaseLost means the row was not written because another worker has claimed it since.
 var ErrLeaseLost = errors.New("lease lost to another worker")
 
 const insertOutboxQuery = `
@@ -113,11 +112,7 @@ func (r *OutboxRepository) FetchAndLockPendingOutboxEvents(ctx context.Context, 
 	return events, nil
 }
 
-// UpdateOutboxEventStatus ends the claim that leaseExpiresAt names, and returns
-// ErrLeaseLost when another worker holds the row or has closed it.
-//
-// A zero leaseExpiresAt comes from a harvester built before claims were named.
-// It can only be held to the row still being PROCESSING.
+// UpdateOutboxEventStatus ends the claim leaseExpiresAt names; a zero one, from a harvester that names none, is held to the state only.
 func (r *OutboxRepository) UpdateOutboxEventStatus(ctx context.Context, id string, leaseExpiresAt time.Time, status string, errorMessage *string) error {
 	var lease *time.Time
 	if !leaseExpiresAt.IsZero() {

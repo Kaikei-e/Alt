@@ -18,9 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// leaseDB needs PRE_PROCESSOR_TEST_DATABASE_URL: a migrated pre-processor-db
-// that nothing else uses. Both queues are emptied before every test, so
-// packages sharing the database must run with -p 1.
+// leaseDB empties both queues, so packages sharing the database must run with -p 1.
 func leaseDB(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 	dsn := os.Getenv("PRE_PROCESSOR_TEST_DATABASE_URL")
@@ -158,8 +156,7 @@ func TestRecoverStuckJobs_WaitsOutTheSlowestModelCall(t *testing.T) {
 	}
 }
 
-// outboxWrites is every way a relay can end its hold on a notification, keyed
-// by the state it leaves behind.
+// outboxWrites is every way a relay can end its hold on a notification, by the state it leaves.
 var outboxWrites = map[string]func(context.Context, NotificationOutboxRepository, domain.NotificationOutboxRow) error{
 	"forwarded": func(ctx context.Context, repo NotificationOutboxRepository, row domain.NotificationOutboxRow) error {
 		return repo.MarkForwarded(ctx, row)

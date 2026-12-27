@@ -135,8 +135,7 @@ func TestLeaseOwnership_PushDeliveries(t *testing.T) {
 	}
 }
 
-// A harvester or notifier built before claims were named sends no mark. It must
-// still be able to close its row, and still not reopen a closed one.
+// A harvester or notifier built before claims were named sends no mark.
 func TestLeaseOwnership_CallersThatDoNotNameTheirClaim(t *testing.T) {
 	ctx := context.Background()
 	pool := pgtest.NewDB(t)

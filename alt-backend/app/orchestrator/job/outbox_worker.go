@@ -255,8 +255,7 @@ func releaseForRetry(ctx context.Context, repo outboxRepository, event domain.Ou
 	case errors.Is(err, domain.ErrLeaseLost):
 		warnLeaseLost(ctx, event)
 	default:
-		// The row is still PROCESSING, not PENDING, so it is not a retry the
-		// next tick will pick up.
+		// The row is still PROCESSING, so this is not a retry the next tick will pick up.
 		logger.Logger.ErrorContext(ctx, "Failed to release outbox event for retry", "event_id", event.ID, "error", err)
 		outboxReleaseFailedCounter.Add(ctx, 1)
 	}
@@ -269,8 +268,7 @@ func failEvent(ctx context.Context, repo outboxRepository, event domain.OutboxEv
 	}
 }
 
-// warnLeaseLost reports an outcome that was not recorded because another worker
-// has the event. There is nothing to retry: that worker records its own.
+// warnLeaseLost is a warning because there is nothing to retry: the new holder records its own outcome.
 func warnLeaseLost(ctx context.Context, event domain.OutboxEvent) {
 	logger.Logger.WarnContext(ctx, "outbox lease lost, leaving the event to its new holder",
 		"event_id", event.ID, "lease_expired_at", event.LeaseExpiresAt)
@@ -346,7 +344,6 @@ func emitArticleCreatedEvent(ctx context.Context, port knowledge_event_port.Appe
 // alt-data-hub, so a cancelled context aborts it at the transport before the
 // provider ever sees it. ctx is still used for logging so a cancellation shows
 // up in the right trace/log context.
-//
 // It reports whether the status was written.
 func markProcessed(ctx context.Context, repo outboxRepository, event domain.OutboxEvent, status domain.OutboxEventStatus, errMsg string) bool {
 	detachedCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), statusUpdateTimeout)

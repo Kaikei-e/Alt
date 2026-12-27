@@ -284,8 +284,7 @@ func (w *SummarizeQueueWorker) releaseJob(ctx context.Context, job *domain.Summa
 	_ = w.endLease(releaseCtx, job, domain.SummarizeJobStatusPending, "", "")
 }
 
-// endLease records how a job ended. A job that was taken over meanwhile is a
-// warning and not an error: its new holder decides the outcome.
+// endLease only warns about a job that was taken over: its new holder decides the outcome.
 func (w *SummarizeQueueWorker) endLease(ctx context.Context, job *domain.SummarizeJob, status domain.SummarizeJobStatus, summary, errorMsg string) error {
 	err := w.jobRepo.UpdateJobStatus(ctx, job, status, summary, errorMsg)
 	if errors.Is(err, domain.ErrLeaseLost) {
@@ -341,8 +340,7 @@ func (w *SummarizeQueueWorker) processJob(ctx context.Context, job *domain.Summa
 	summarized, err := w.apiRepo.SummarizeArticle(ctx, articleModel, "low")
 	summarizeDuration := time.Since(summarizeStartTime)
 
-	// The summary lives in another database, so the job row cannot guard it:
-	// confirm the lease before saving anything.
+	// The summary lives in another database, so the guarded job row cannot protect it.
 	if err == nil || errors.Is(err, domain.ErrContentTooShort) || errors.Is(err, domain.ErrContentTooLong) {
 		held, leaseErr := w.jobRepo.HoldsLease(ctx, job)
 		if leaseErr != nil {

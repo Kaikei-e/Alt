@@ -36,10 +36,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// These run the real worker and the real dispatcher against the real provider
-// and a real PostgreSQL. A lease runs out while the first holder is still at
-// work, a second holder takes the row, and the first one reports afterwards.
-
 // serveQueues starts the provider's two queues on top of pool.
 func serveQueues(t *testing.T, pool *pgxpool.Pool) (datahubv1connect.DataHubServiceClient, *alt_db.AltDBRepository) {
 	t.Helper()
@@ -111,8 +107,7 @@ func expireLease(t *testing.T, pool *pgxpool.Pool, table string) {
 	require.NoError(t, err)
 }
 
-// requireNamedClaims fails when a worker of this build closed a row without
-// saying which claim it was closing, which would leave only the state to guard it.
+// requireNamedClaims fails when a worker of this build left only the row's state to guard its write.
 func requireNamedClaims(t *testing.T, logs *lockedBuffer) {
 	t.Helper()
 	require.Zero(t, countLogs(t, logs, "WARN", "queue row closed without naming its claim"))

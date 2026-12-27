@@ -488,8 +488,7 @@ func TestMarkNotificationSentContract(t *testing.T) {
 				"id": deliveryID,
 				// int32 is a JSON number, unlike leaseSeconds above.
 				"statusCode": 201,
-				// Names the claim this outcome belongs to. Without it a
-				// dispatcher whose lease ran out closes the next holder's row.
+				// Without it a dispatcher whose lease ran out closes the next holder's row.
 				"attempt": 2,
 			},
 		}).

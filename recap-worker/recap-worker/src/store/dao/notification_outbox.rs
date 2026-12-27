@@ -147,10 +147,7 @@ impl NotificationOutboxDao {
     }
 
     /// Record a forward the provider accepted.
-    ///
-    /// This and the other two closing writes return whether they landed. The
-    /// claim advances `attempts`, so the count in `row` names this caller's own
-    /// hold: once another relay claims the row, it matches nothing.
+    /// Every claim advances `attempts`, so `false` means another relay has the row.
     pub(crate) async fn mark_forwarded(pool: &PgPool, row: &ClaimedNotification) -> Result<bool> {
         let done = sqlx::query(
             r"

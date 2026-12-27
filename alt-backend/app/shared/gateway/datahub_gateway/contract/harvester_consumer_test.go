@@ -80,8 +80,7 @@ func jsonHeaders() matchers.MapMatcher {
 // §2.A Outbox
 // ---------------------------------------------------------------------------
 
-// claimedLease carries microseconds because the provider matches it against the
-// column exactly: a consumer that rounded it could never close its own claim.
+// claimedLease carries microseconds: a consumer that rounded it could never close its own claim.
 const claimedLease = "2026-07-31T00:15:00.123456Z"
 
 func claimedOutboxEvent() domain.OutboxEvent {
@@ -163,8 +162,7 @@ func TestMarkOutboxProcessedContract(t *testing.T) {
 				// The enum name, not its number: protojson emits names, and a
 				// consumer that sent 3 would be silently rejected.
 				"status": "OUTBOX_EVENT_STATUS_PROCESSED",
-				// Names the claim this outcome belongs to. Without it a worker
-				// whose lease ran out overwrites the next holder's row.
+				// Without it a worker whose lease ran out overwrites the next holder's row.
 				"leaseExpiresAt": claimedLease,
 			},
 		}).

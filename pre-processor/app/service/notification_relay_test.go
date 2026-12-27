@@ -262,8 +262,6 @@ func TestNotificationRelayStartupLogIsExplicit(t *testing.T) {
 		"startup must state the relay's wiring state loudly (CLAUDE.md rule 8)")
 }
 
-// TestNotificationRelay_LostLeaseIsAWarning keeps one row that another relay
-// took over from failing the batch or being logged as an error.
 func TestNotificationRelay_LostLeaseIsAWarning(t *testing.T) {
 	for name, tc := range map[string]struct {
 		attempts   int

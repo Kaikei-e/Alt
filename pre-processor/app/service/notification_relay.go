@@ -139,8 +139,7 @@ func (r *NotificationRelay) forward(ctx context.Context, row domain.Notification
 
 	err := r.forwarder.EnqueueNotification(ctx, row, row.OccurredAt.Add(notificationTTL))
 	if err == nil {
-		// If this fails the row stays claimed and its lease will expire, so the
-		// next relay re-forwards it. dedupe_key makes that harmless.
+		// If this fails the next relay forwards the row again; dedupe_key makes that harmless.
 		r.logMarkFailure(ctx, row, "forwarded notification but failed to mark it", r.outbox.MarkForwarded(ctx, row))
 		return
 	}
@@ -159,8 +158,7 @@ func (r *NotificationRelay) forward(ctx context.Context, row domain.Notification
 	r.logMarkFailure(ctx, row, "failed to record notification retry", r.outbox.MarkAttemptFailed(ctx, row, retryIn, err.Error()))
 }
 
-// logMarkFailure reports a closing write that did not land. A row another
-// relay took over is a warning: that relay decides its outcome.
+// logMarkFailure only warns about a row another relay took over: that relay decides its outcome.
 func (r *NotificationRelay) logMarkFailure(ctx context.Context, row domain.NotificationOutboxRow, msg string, err error) {
 	if errors.Is(err, domain.ErrLeaseLost) {
 		r.logger.WarnContext(ctx, "notification lease lost, leaving the row to its new holder",

@@ -323,8 +323,7 @@ impl NotificationRelay {
     }
 }
 
-/// Another relay took the row over. Its outcome is that relay's to record, and
-/// the rest of this batch goes on.
+/// Another relay took the row over, and records its own outcome.
 fn warn_lease_lost(row: &ClaimedNotification) {
     warn!(
         notification_id = %row.id,
@@ -696,8 +695,7 @@ mod tests {
         Ok(())
     }
 
-    /// Relay A's call outlives its lease, relay B forwards the row, and only
-    /// then does A learn that its own call failed.
+    /// Relay A learns that its own call failed only after relay B has forwarded the row.
     #[tokio::test]
     async fn late_failure_does_not_send_a_forwarded_notification_again() -> anyhow::Result<()> {
         use tracing::instrument::WithSubscriber;

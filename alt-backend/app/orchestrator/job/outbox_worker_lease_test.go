@@ -117,8 +117,6 @@ func TestProcessOutboxEvents_CountsOnlyOutcomesThatReachedTheRow(t *testing.T) {
 	}
 }
 
-// A cancelled tick hands back what it did not start. One event another worker
-// already took must not stop the others from being handed back.
 func TestProcessOutboxEvents_CancelledTickReleasesPastALostLease(t *testing.T) {
 	logger.InitLogger()
 	first, second := uuid.NewString(), uuid.NewString()

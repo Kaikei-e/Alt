@@ -180,13 +180,7 @@ func (r *PushRepository) ClaimPushDeliveryBatch(ctx context.Context, lockedBy st
 	return deliveries, nil
 }
 
-// endPushLease runs a statement that closes one claim, and returns
-// ErrLeaseLost when it matches no row.
-//
-// Every such statement pins state = 'sending' and the attempt the claim
-// counted. The state alone is not enough: a row another dispatcher has
-// re-claimed is 'sending' too. An attempt of 0 comes from a dispatcher built
-// before claims were named, and can only be held to the state.
+// endPushLease closes one claim. Its statements pin the attempt too, because a re-claimed row is 'sending' as well; 0 comes from a dispatcher that names none.
 func (r *PushRepository) endPushLease(ctx context.Context, query string, args ...any) error {
 	tag, err := r.pool.Exec(ctx, query, args...)
 	if err != nil {

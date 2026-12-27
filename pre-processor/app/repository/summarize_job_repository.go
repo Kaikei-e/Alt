@@ -355,8 +355,7 @@ func (r *summarizeJobRepository) GetJob(ctx context.Context, jobID string) (*dom
 	return &job, nil
 }
 
-// requireLease rejects a job that did not come from DequeueJobs: without
-// started_at there is no proof of who holds the row.
+// requireLease rejects a job that did not come from DequeueJobs: only started_at proves who holds the row.
 func requireLease(job *domain.SummarizeJob) error {
 	if job == nil || job.JobID == uuid.Nil {
 		return fmt.Errorf("job ID cannot be empty")
@@ -390,9 +389,7 @@ func (r *summarizeJobRepository) HoldsLease(ctx context.Context, job *domain.Sum
 	return held, nil
 }
 
-// UpdateJobStatus ends the caller's hold on a job it dequeued. started_at
-// changes on every dequeue, so matching it keeps a worker whose lease expired
-// from writing over the worker that took the job next.
+// UpdateJobStatus matches started_at because every dequeue changes it: an old one means another worker has the job.
 func (r *summarizeJobRepository) UpdateJobStatus(ctx context.Context, job *domain.SummarizeJob, status domain.SummarizeJobStatus, summary string, errorMessage string) error {
 	if err := requireLease(job); err != nil {
 		r.logger.ErrorContext(ctx, "cannot update summarization job status", "error", err)

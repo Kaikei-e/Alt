@@ -65,9 +65,7 @@ func (g *OutboxGateway) ClaimBatch(ctx context.Context, limit int) ([]domain.Out
 // The status is checked here rather than only on the provider so a caller that
 // passes PENDING gets an error naming Release instead of a Connect
 // InvalidArgument from three layers away.
-//
-// It returns domain.ErrLeaseLost, as Release does, when another worker has
-// claimed the event since.
+// It returns domain.ErrLeaseLost, as Release does, when another worker has claimed the event since.
 func (g *OutboxGateway) MarkProcessed(ctx context.Context, event domain.OutboxEvent, status domain.OutboxEventStatus, errorMessage string) error {
 	if !status.IsTerminal() {
 		return fmt.Errorf("mark outbox event %s processed: status %q is not terminal "+
@@ -102,8 +100,7 @@ func (g *OutboxGateway) Release(ctx context.Context, event domain.OutboxEvent) e
 	return nil
 }
 
-// leaseError names the one refusal a queue's worker handles differently from a
-// failure: the row is another worker's now, so there is nothing left to retry.
+// leaseError names the one refusal that leaves a queue's worker nothing to retry.
 func leaseError(err error) error {
 	if connect.CodeOf(err) == connect.CodeFailedPrecondition {
 		return domain.ErrLeaseLost

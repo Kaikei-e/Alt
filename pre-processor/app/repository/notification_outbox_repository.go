@@ -26,8 +26,7 @@ type NotificationOutboxRepository interface {
 	// the claim already committed, so the caller can never hold a transaction
 	// open across the forward RPC.
 	ClaimBatch(ctx context.Context, lockedBy string, limit int, lease time.Duration) ([]domain.NotificationOutboxRow, error)
-	// The Mark methods end the caller's hold on a row it claimed. They return
-	// domain.ErrLeaseLost, and write nothing, when another relay took the row.
+	// The Mark methods return domain.ErrLeaseLost, and write nothing, when another relay took the row.
 	MarkForwarded(ctx context.Context, row domain.NotificationOutboxRow) error
 	MarkAttemptFailed(ctx context.Context, row domain.NotificationOutboxRow, retryIn time.Duration, reason string) error
 	MarkDead(ctx context.Context, row domain.NotificationOutboxRow, reason string) error
@@ -63,10 +62,7 @@ const claimNotificationBatchQuery = `
 		RETURNING id, dedupe_key, user_id, kind, payload, occurred_at, attempts
 	`
 
-// Every closing write matches attempts as well as the id. The claim advances
-// attempts, so the count a relay was handed identifies its own hold: once the
-// lease expires and another relay claims the row, the old count matches
-// nothing.
+// The closing writes match attempts because every claim advances it: an old count means another relay has the row.
 const markNotificationForwardedQuery = `
 		UPDATE notification_outbox
 		SET state = 'forwarded', forwarded_at = clock_timestamp(), locked_by = NULL, last_error = NULL

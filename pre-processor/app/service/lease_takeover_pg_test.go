@@ -21,8 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// takeoverDB needs PRE_PROCESSOR_TEST_DATABASE_URL: a migrated pre-processor-db
-// that nothing else uses. Packages sharing it must run with -p 1.
+// takeoverDB empties both queues, so packages sharing the database must run with -p 1.
 func takeoverDB(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 	dsn := os.Getenv("PRE_PROCESSOR_TEST_DATABASE_URL")

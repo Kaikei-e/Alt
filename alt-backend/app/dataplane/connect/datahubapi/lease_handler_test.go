@@ -57,8 +57,6 @@ func (p *leasePorts) MarkDead(_ context.Context, _ string, attempt, _ int, _ str
 	return p.err
 }
 
-// Every procedure that closes a claimed row takes the caller's mark, says so
-// when the row is another worker's now, and reports a caller that sent none.
 func TestClosingAClaimedRow(t *testing.T) {
 	lease := time.Date(2026, 7, 31, 0, 15, 0, 123456000, time.UTC)
 	const attempt = 2

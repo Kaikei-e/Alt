@@ -87,9 +87,7 @@ func (h *Handler) ReleaseOutboxEvent(ctx context.Context, req *connect.Request[d
 	return connect.NewResponse(&datahubv1.ReleaseOutboxEventResponse{}), nil
 }
 
-// warnUnnamedLease reports a caller that did not say which claim it is closing.
-// Its write is held to the row's state only, so while such callers exist one
-// whose lease ran out can still close the row under the next holder.
+// warnUnnamedLease reports a caller whose write only the row's state guards, so it can still close the next holder's row.
 func (h *Handler) warnUnnamedLease(ctx context.Context, procedure, id string, unnamed bool) {
 	if unnamed {
 		h.logger.WarnContext(ctx, "queue row closed without naming its claim", "procedure", procedure, "id", id)

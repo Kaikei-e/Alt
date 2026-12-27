@@ -310,8 +310,7 @@ func (s *Stats) record(statusCode int, result string) {
 	s.Attempts = append(s.Attempts, Attempt{StatusCode: statusCode, Result: result})
 }
 
-// logUnwritten reports an outcome that did not reach the row. A lost lease is
-// not a failure: another dispatcher has the row and records its own outcome.
+// logUnwritten warns about a lost lease instead of failing: the new holder records its own outcome.
 func logUnwritten(ctx context.Context, failure string, delivery domain.PushDelivery, err error, attrs ...any) {
 	if errors.Is(err, domain.ErrLeaseLost) {
 		slog.WarnContext(ctx, "push_delivery_lease_lost",

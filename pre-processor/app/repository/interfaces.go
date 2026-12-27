@@ -75,18 +75,16 @@ type SummarizeJobRepository interface {
 	// permanent.
 	HasRecentFailedJob(ctx context.Context, articleID string, since time.Time) (bool, error)
 	GetJob(ctx context.Context, jobID string) (*domain.SummarizeJob, error)
-	// HoldsLease reports whether job, as DequeueJobs returned it, still belongs
-	// to the caller.
+	// HoldsLease reports whether job, as DequeueJobs returned it, still belongs to the caller.
 	HoldsLease(ctx context.Context, job *domain.SummarizeJob) (bool, error)
-	// UpdateJobStatus ends the caller's hold on a dequeued job. It returns
-	// domain.ErrLeaseLost, and writes nothing, when the job was taken over.
+	// UpdateJobStatus returns domain.ErrLeaseLost, and writes nothing, when the job was taken over.
 	UpdateJobStatus(ctx context.Context, job *domain.SummarizeJob, status domain.SummarizeJobStatus, summary string, errorMessage string) error
 	// CompleteJobWithNotification completes the job and enqueues its
 	// summary_ready notification_outbox row in one local transaction, so the
 	// notification exists if and only if the completion committed. Callers
 	// that have a real summary and a recipient must use this instead of
-	// UpdateJobStatus(..., Completed, ...). It returns domain.ErrLeaseLost, and
-	// enqueues nothing, when the job was taken over.
+	// UpdateJobStatus(..., Completed, ...).
+	// It returns domain.ErrLeaseLost, and enqueues nothing, when the job was taken over.
 	CompleteJobWithNotification(ctx context.Context, job *domain.SummarizeJob, summary, userID string) error
 	GetPendingJobs(ctx context.Context, limit int) ([]*domain.SummarizeJob, error)
 	// DequeueJobs atomically selects pending jobs and transitions them to running
