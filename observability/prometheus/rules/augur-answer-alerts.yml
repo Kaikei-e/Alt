@@ -31,9 +31,12 @@
 # that would page in a datacentre is normal here, and an alert that fires
 # during ordinary operation is an alert that gets ignored during a real one.
 #
-# Every rate rule carries an observation gate (`increase(...) >= N`). Ask Augur
-# is a low-traffic surface; without one, a single fallback in an otherwise idle
-# hour reads as a 100% fallback rate.
+# Every rate rule carries an observation gate, because a single fallback in an
+# otherwise idle hour reads as a 100% fallback rate. The gate has to fit the
+# traffic, though: of 70 recorded sessions 44 were a single question and only 3
+# reached the 10 answers in 30 minutes these rules used to ask for, so a total
+# outage was silent in the other 67. The quality rules therefore count over 6h
+# and 24h (ADR-001220).
 
 groups:
   - name: augur_answer_latency
@@ -54,7 +57,7 @@ groups:
           sum(increase(rag_orchestrator_augur_stream_ttft_seconds_count[30m])) >= 5
         for: 15m
         labels:
-          severity: warn
+          severity: warning
           service: rag-orchestrator
           stack: rag
         annotations:
@@ -79,7 +82,7 @@ groups:
           sum(increase(rag_orchestrator_augur_stream_duration_seconds_count{outcome="success"}[30m])) >= 5
         for: 15m
         labels:
-          severity: warn
+          severity: warning
           service: rag-orchestrator
           stack: rag
         annotations:
@@ -91,54 +94,97 @@ groups:
   - name: augur_answer_quality
     interval: 30s
     rules:
-      # WARN: fallback rate. A fallback is an answer the pipeline declined to
-      # stand behind, and the user sees a degraded response. A third of
-      # requests is well above the steady state and well below the noise floor
-      # of a quiet hour with two bad questions in it.
+      # answer_total and empty_fallback_total have no series until their first
+      # event, and increase() does not count the sample a series appears with.
+      # A series that did not exist at the start of the window is therefore
+      # taken at its current value. Cancelled streams are the reader's choice
+      # and count on neither side.
+      - record: rag_orchestrator:augur_answers_failed:increase6h
+        expr: |
+          sum(
+            (
+              rag_orchestrator_augur_answer_total{outcome=~"fallback|error"}
+              unless rag_orchestrator_augur_answer_total offset 6h
+            )
+            or increase(rag_orchestrator_augur_answer_total{outcome=~"fallback|error"}[6h])
+          )
+
+      - record: rag_orchestrator:augur_answers:increase6h
+        expr: |
+          sum(
+            (
+              rag_orchestrator_augur_answer_total{outcome!="cancelled"}
+              unless rag_orchestrator_augur_answer_total offset 6h
+            )
+            or increase(rag_orchestrator_augur_answer_total{outcome!="cancelled"}[6h])
+          )
+
+      - record: rag_orchestrator:augur_answers_failed:increase24h
+        expr: |
+          sum(
+            (
+              rag_orchestrator_augur_answer_total{outcome=~"fallback|error"}
+              unless rag_orchestrator_augur_answer_total offset 24h
+            )
+            or increase(rag_orchestrator_augur_answer_total{outcome=~"fallback|error"}[24h])
+          )
+
+      - record: rag_orchestrator:augur_answers:increase24h
+        expr: |
+          sum(
+            (
+              rag_orchestrator_augur_answer_total{outcome!="cancelled"}
+              unless rag_orchestrator_augur_answer_total offset 24h
+            )
+            or increase(rag_orchestrator_augur_answer_total{outcome!="cancelled"}[24h])
+          )
+
+      # WARN: a fallback is an answer the pipeline declined to stand behind; an
+      # error is one the reader never got. Two of them and more than a third of
+      # the day's answers is above the steady state.
       - alert: AugurFallbackRateHigh
         expr: |
           (
-            sum(rate(rag_orchestrator_augur_answer_total{outcome="fallback"}[30m]))
+            rag_orchestrator:augur_answers_failed:increase24h
             /
-            sum(rate(rag_orchestrator_augur_answer_total[30m]))
+            rag_orchestrator:augur_answers:increase24h
           ) > 0.33
           and
-          sum(increase(rag_orchestrator_augur_answer_total[30m])) >= 10
-        for: 15m
+          rag_orchestrator:augur_answers_failed:increase24h >= 2
         labels:
-          severity: warn
+          severity: warning
           service: rag-orchestrator
           stack: rag
         annotations:
-          summary: "Over a third of Ask Augur answers are falling back"
+          summary: "Over a third of Ask Augur answers are failing"
           description: |
-            Fallback share over 30m is {{ $value | humanizePercentage }}.
-            Break it down by production path:
-            sum by (path) (increase(rag_orchestrator_augur_answer_total{outcome="fallback"}[30m]))
+            {{ $value | humanizePercentage }} of the answers in the last 24h fell back or
+            errored. Break it down by production path:
+            sum by (path, outcome) (rag_orchestrator_augur_answer_total)
             The 2026-04-11 regression had this shape: retrieval scores read
             against thresholds calibrated for a different score space.
 
-      # PAGE: a fallback rate this high means the surface is effectively down
+      # PAGE: a failure rate this high means the surface is effectively down
       # even though every request returns 200 and the stream completes.
       - alert: AugurFallbackRateCritical
         expr: |
           (
-            sum(rate(rag_orchestrator_augur_answer_total{outcome="fallback"}[30m]))
+            rag_orchestrator:augur_answers_failed:increase6h
             /
-            sum(rate(rag_orchestrator_augur_answer_total[30m]))
+            rag_orchestrator:augur_answers:increase6h
           ) > 0.66
           and
-          sum(increase(rag_orchestrator_augur_answer_total[30m])) >= 10
-        for: 15m
+          rag_orchestrator:augur_answers_failed:increase6h >= 3
         labels:
           severity: page
           service: rag-orchestrator
           stack: rag
         annotations:
-          summary: "Two thirds of Ask Augur answers are falling back"
+          summary: "Two thirds of Ask Augur answers are failing"
           description: |
-            Fallback share over 30m is {{ $value | humanizePercentage }}.
-            Nothing errors in this state; the surface answers, badly.
+            {{ $value | humanizePercentage }} of the answers in the last 6h fell back or
+            errored. Requests still return 200 in this state; the surface
+            answers, badly.
 
       # WARN: the cross-encoder stopped ranking. Contexts then carry RRF or
       # BM25 scores, which the quality gates are not calibrated against — the
@@ -148,15 +194,14 @@ groups:
       - alert: AugurRerankFallbackRateHigh
         expr: |
           (
-            sum(rate(rag_orchestrator_augur_rerank_fallback_total[30m]))
+            sum(increase(rag_orchestrator_augur_rerank_fallback_total[24h]))
             /
-            sum(rate(rag_orchestrator_augur_rerank_expected_total[30m]))
+            sum(increase(rag_orchestrator_augur_rerank_expected_total[24h]))
           ) > 0.25
           and
-          sum(increase(rag_orchestrator_augur_rerank_expected_total[30m])) >= 10
-        for: 15m
+          sum(increase(rag_orchestrator_augur_rerank_fallback_total[24h])) >= 2
         labels:
-          severity: warn
+          severity: warning
           service: rag-orchestrator
           stack: rag
         annotations:
@@ -171,19 +216,25 @@ groups:
       # WARN: degraded turns where the pipeline produced no LLM answer text and
       # persisted canned fallback prose instead.
       - alert: AugurEmptyFallbacksRising
-        expr: sum(increase(rag_orchestrator_augur_empty_fallback_total[1h])) > 10
-        for: 15m
+        expr: |
+          sum(
+            (
+              rag_orchestrator_augur_empty_fallback_total
+              unless rag_orchestrator_augur_empty_fallback_total offset 24h
+            )
+            or increase(rag_orchestrator_augur_empty_fallback_total[24h])
+          ) >= 3
         labels:
-          severity: warn
+          severity: warning
           service: rag-orchestrator
           stack: rag
         annotations:
-          summary: "Ask Augur produced {{ $value }} answerless fallbacks in an hour"
+          summary: "Ask Augur produced {{ printf \"%.0f\" $value }} answerless fallbacks in a day"
           description: |
             Fallbacks that produced no LLM answer text were persisted with
             canned fallback prose instead of a grounded answer.
             Break down by cause:
-            sum by (fallback_code) (increase(rag_orchestrator_augur_empty_fallback_total[1h]))
+            sum by (fallback_code) (rag_orchestrator_augur_empty_fallback_total)
 
   - name: augur_corpus_health
     interval: 60s
@@ -208,7 +259,7 @@ groups:
           sum(rag_orchestrator_rag_document_coverage) > 0
         for: 2h
         labels:
-          severity: warn
+          severity: warning
           service: rag-orchestrator
           stack: rag
         annotations:
@@ -240,7 +291,7 @@ groups:
           sum(rag_orchestrator_rag_chunk_embedding_coverage) > 0
         for: 2h
         labels:
-          severity: warn
+          severity: warning
           service: rag-orchestrator
           stack: rag
         annotations:
@@ -265,7 +316,7 @@ groups:
           sum(rag_orchestrator_rag_document_owner_coverage{target="true"}) > 0
         for: 2h
         labels:
-          severity: warn
+          severity: warning
           service: rag-orchestrator
           stack: rag
         annotations:
