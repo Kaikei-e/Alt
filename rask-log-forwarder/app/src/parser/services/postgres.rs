@@ -129,6 +129,11 @@ impl ServiceParser for PostgresParser {
     }
 
     fn can_parse(&self, log: &str) -> bool {
+        // A JSON line can quote these words in a value, and has a level of its own.
+        if log.trim_start().starts_with('{') {
+            return false;
+        }
+
         // Check for PostgreSQL log level indicators
         log.contains("LOG:")
             || log.contains("ERROR:")
