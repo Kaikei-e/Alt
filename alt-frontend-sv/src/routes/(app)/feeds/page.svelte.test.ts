@@ -23,7 +23,6 @@ import {
 } from "#lib/api/client/feeds.js";
 import { getReadTodayQueue } from "#lib/connect/reading.js";
 import {
-	closeReaderOverlay,
 	openReaderOverlay,
 	replaceReaderOverlayItems,
 } from "#lib/reader/reader-overlay.svelte.js";
@@ -39,7 +38,6 @@ vi.mock("#lib/connect/transport-client.js", { spy: true });
 vi.mock("#lib/reader/reader-overlay.svelte.js", () => ({
 	openReaderOverlay: vi.fn(),
 	replaceReaderOverlayItems: vi.fn(),
-	closeReaderOverlay: vi.fn(),
 	updateReaderOverlayArticleId: vi.fn(),
 	navigateReaderOverlay: vi.fn(),
 	getReaderOverlaySession: vi.fn(),
@@ -110,7 +108,6 @@ describe("Feeds page continuity across a rotation", () => {
 
 		vi.mocked(openReaderOverlay).mockReset();
 		vi.mocked(replaceReaderOverlayItems).mockReset();
-		vi.mocked(closeReaderOverlay).mockReset();
 	});
 
 	it("keeps an article the reader marked read off the wire after a rotation", async () => {
@@ -277,6 +274,7 @@ describe("Feeds page continuity across a rotation", () => {
 				expect.objectContaining({ url: WIRE[1]?.normalizedUrl }),
 			]),
 			0,
+			FIRST.normalizedUrl,
 		);
 		expect(document.querySelector('[role="dialog"]')).toBeNull();
 	});

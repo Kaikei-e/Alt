@@ -24,6 +24,9 @@ interface Props {
 
 const { overlayState }: Props = $props();
 
+// The second half of a double press lands on the article the first one opened.
+const DOUBLE_PRESS_MS = 500;
+
 const session = $derived(getReaderOverlaySession(overlayState.sessionId));
 const items = $derived(session?.items ?? [overlayState.article]);
 const hasPrevious = $derived(overlayState.currentIndex > 0);
@@ -124,6 +127,8 @@ function handleKeydown(event: KeyboardEvent) {
 
 async function handleMarkAsRead() {
 	if (!session?.onMarkAsRead) return;
+	const sinceAdvance = performance.now() - (session.advancedAt ?? -Infinity);
+	if (sinceAdvance < DOUBLE_PRESS_MS) return;
 	await session.onMarkAsRead(overlayState.article);
 }
 </script>

@@ -15,6 +15,8 @@ interface ReaderOverlaySession {
 	onArticleIdResolved?: (url: string, articleId: string) => void;
 	onSelectItem?: (item: ReaderArticleItem, index: number) => void;
 	onArticlesRead?: (articleIds: string[]) => void;
+	/** When a finished read last moved the reader on by itself. */
+	advancedAt?: number;
 }
 
 const sessions = new Map<string, ReaderOverlaySession>();
@@ -134,6 +136,7 @@ export function navigateReaderOverlay(index: number): void {
 	if (!session) return;
 	const nextRaw = session.items[index];
 	if (!nextRaw) return;
+	session.advancedAt = undefined;
 
 	const hadArticleId = Boolean(nextRaw.articleId?.trim());
 	const nextArticle = toPlainReaderItem(nextRaw);
@@ -154,29 +157,40 @@ export function navigateReaderOverlay(index: number): void {
 	});
 }
 
+/** `nextIndex` is where to go from the article just read, or -1 to close. */
 export function replaceReaderOverlayItems(
 	items: ReaderArticleItem[],
 	nextIndex: number,
+	readUrl: string,
 ): void {
 	const current = page.state.reader;
 	if (!current) return;
-	const session = sessions.get(current.sessionId);
 	const plainItems = items.map(toPlainReaderItem);
-	if (session) {
-		session.items = plainItems;
-		syncCachedArticleIds(items, plainItems, session.onArticleIdResolved);
-	}
-	const nextArticle = plainItems[nextIndex];
-	if (!nextArticle) {
-		closeReaderOverlay();
+	// The reader may have moved to another article while the read was being saved.
+	const isReadArticleOpen = current.article.url === readUrl;
+	const index = isReadArticleOpen
+		? nextIndex
+		: plainItems.findIndex((item) => item.url === current.article.url);
+	const article = plainItems[index];
+	if (!article) {
+		if (isReadArticleOpen) closeReaderOverlay();
 		return;
+	}
+	const session = sessions.get(current.sessionId);
+	if (session) {
+		sessions.set(current.sessionId, {
+			...session,
+			items: plainItems,
+			advancedAt: isReadArticleOpen ? performance.now() : session.advancedAt,
+		});
+		syncCachedArticleIds(items, plainItems, session.onArticleIdResolved);
 	}
 	const updatedState: ReaderOverlayRouteState = {
 		...current,
-		currentIndex: nextIndex,
-		article: nextArticle,
+		currentIndex: index,
+		article,
 	};
-	replaceState(buildOverlayPath(nextArticle.articleId), {
+	replaceState(buildOverlayPath(article.articleId), {
 		reader: updatedState,
 	});
 }

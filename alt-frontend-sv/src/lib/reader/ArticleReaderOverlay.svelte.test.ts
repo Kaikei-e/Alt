@@ -910,6 +910,7 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 				},
 			],
 			0,
+			"https://example.com/cached-next",
 		);
 
 		expect(onArticleIdResolved).toHaveBeenCalledWith(

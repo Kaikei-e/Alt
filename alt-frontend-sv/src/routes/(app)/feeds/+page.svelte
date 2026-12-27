@@ -16,7 +16,6 @@ import type { ConnectFeedSource } from "#lib/connect/feeds.js";
 import { MARK_AS_READ_FAILED_MESSAGE } from "#lib/feeds/mark-as-read-feedback.js";
 import { renderFeedToReaderItem } from "#lib/reader/mappers.js";
 import {
-	closeReaderOverlay,
 	openReaderOverlay,
 	replaceReaderOverlayItems,
 } from "#lib/reader/reader-overlay.svelte.js";
@@ -219,17 +218,15 @@ function handleMarkAsRead(feedUrl: string, fromOverlay = false) {
 	const remainingFeeds = feedGridApi.getVisibleFeeds();
 
 	if (fromOverlay) {
-		if (totalCount === 0 || isLastFeed || nextFeedUrl === null) {
-			closeReaderOverlay();
-		} else {
-			const nextIdx = remainingFeeds.findIndex(
-				(f: RenderFeed) => f.normalizedUrl === nextFeedUrl,
-			);
-			replaceReaderOverlayItems(
-				remainingFeeds.map(renderFeedToReaderItem),
-				Math.max(nextIdx, 0),
-			);
-		}
+		const isEnd = totalCount === 0 || isLastFeed || nextFeedUrl === null;
+		const nextIdx = remainingFeeds.findIndex(
+			(f: RenderFeed) => f.normalizedUrl === nextFeedUrl,
+		);
+		replaceReaderOverlayItems(
+			remainingFeeds.map(renderFeedToReaderItem),
+			isEnd ? -1 : Math.max(nextIdx, 0),
+			feedUrl,
+		);
 	}
 
 	feedGridApi.fetchReplacementFeed();
