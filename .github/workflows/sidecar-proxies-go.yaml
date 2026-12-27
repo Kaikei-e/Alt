@@ -82,6 +82,7 @@ jobs:
           {
             echo "gocache=$(go env GOCACHE)"
             echo "gomodcache=$(go env GOMODCACHE)"
+            echo "week=$(date -u +%G-W%V)"
           } >> "$GITHUB_OUTPUT"
 
       - name: Restore Go module cache
@@ -98,7 +99,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: ${{ steps.go-env.outputs.gocache }}
-          key: go-build-race-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-sidecar-proxies-${{ github.sha }}
+          key: go-build-race-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-sidecar-proxies-${{ hashFiles('alt-backend/sidecar-proxy/go.*', 'docker/readonly-proxy/go.*', 'docker/otel-relay/go.*', 'docker/inference-proxy/go.*') }}-${{ steps.go-env.outputs.week }}
           restore-keys: |
             go-build-race-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-sidecar-proxies-
 
@@ -113,7 +114,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: ~/.cache/golangci-lint
-          key: golangci-lint-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-sidecar-proxies-${{ github.sha }}
+          key: golangci-lint-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-sidecar-proxies-${{ hashFiles('alt-backend/sidecar-proxy/go.*', 'docker/readonly-proxy/go.*', 'docker/otel-relay/go.*', 'docker/inference-proxy/go.*') }}-${{ steps.go-env.outputs.week }}
           restore-keys: |
             golangci-lint-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-sidecar-proxies-
 
@@ -161,14 +162,14 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: ${{ steps.go-env.outputs.gocache }}
-          key: go-build-race-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-sidecar-proxies-${{ github.sha }}
+          key: go-build-race-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-sidecar-proxies-${{ hashFiles('alt-backend/sidecar-proxy/go.*', 'docker/readonly-proxy/go.*', 'docker/otel-relay/go.*', 'docker/inference-proxy/go.*') }}-${{ steps.go-env.outputs.week }}
 
       - name: Save golangci-lint cache
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache-golangci-lint.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: ~/.cache/golangci-lint
-          key: golangci-lint-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-sidecar-proxies-${{ github.sha }}
+          key: golangci-lint-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-sidecar-proxies-${{ hashFiles('alt-backend/sidecar-proxy/go.*', 'docker/readonly-proxy/go.*', 'docker/otel-relay/go.*', 'docker/inference-proxy/go.*') }}-${{ steps.go-env.outputs.week }}
 
       - name: Upload SARIF (gosec - sidecar-proxy)
         if: ${{ always() && hashFiles('alt-backend/sidecar-proxy/_reports/gosec.sarif') != '' }}
