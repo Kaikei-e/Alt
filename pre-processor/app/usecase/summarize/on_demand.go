@@ -28,30 +28,11 @@ var processingArticles sync.Map
 // the handler's context ever completing).
 const processingLockTimeout = 5 * time.Minute
 
-// TryAcquireLock attempts to acquire the dedup lock for articleID. Returns
-// true if acquired, false if another request for the same article is
-// already in flight. Stale locks (older than processingLockTimeout) are
-// automatically replaced.
-func TryAcquireLock(articleID string) bool {
-	now := time.Now()
-	newLock := &processingLock{startTime: now}
-
-	if actual, loaded := processingArticles.LoadOrStore(articleID, newLock); loaded {
-		existingLock := actual.(*processingLock)
-		if time.Since(existingLock.startTime) > processingLockTimeout {
-			if processingArticles.CompareAndSwap(articleID, existingLock, newLock) {
-				return true
-			}
-			return TryAcquireLock(articleID)
-		}
-		return false
-	}
-	return true
-}
-
-// ReleaseLock releases the dedup lock for articleID.
-func ReleaseLock(articleID string) {
-	processingArticles.Delete(articleID)
+// TryAcquireLock attempts to acquire the dedup lock for articleID. ok is false
+// if another request for the same article is already in flight. Stale locks
+// (older than processingLockTimeout) are automatically replaced.
+func TryAcquireLock(articleID string) (release func(), ok bool) {
+	return tryAcquire(&processingArticles, articleID)
 }
 
 // translatingArticles tracks in-flight translations keyed by articleID:targetLanguage,
@@ -59,26 +40,26 @@ func ReleaseLock(articleID string) {
 var translatingArticles sync.Map
 
 // TryAcquireTranslateLock attempts to acquire the dedup lock for a translation key.
-func TryAcquireTranslateLock(key string) bool {
-	now := time.Now()
-	newLock := &processingLock{startTime: now}
-
-	if actual, loaded := translatingArticles.LoadOrStore(key, newLock); loaded {
-		existingLock := actual.(*processingLock)
-		if time.Since(existingLock.startTime) > processingLockTimeout {
-			if translatingArticles.CompareAndSwap(key, existingLock, newLock) {
-				return true
-			}
-			return TryAcquireTranslateLock(key)
-		}
-		return false
-	}
-	return true
+func TryAcquireTranslateLock(key string) (release func(), ok bool) {
+	return tryAcquire(&translatingArticles, key)
 }
 
-// ReleaseTranslateLock releases the translation dedup lock for key.
-func ReleaseTranslateLock(key string) {
-	translatingArticles.Delete(key)
+// tryAcquire returns a release that frees only the lock taken here, because a stale lock may have a new owner by then.
+func tryAcquire(locks *sync.Map, key string) (release func(), ok bool) {
+	lock := &processingLock{startTime: time.Now()}
+	for {
+		actual, held := locks.LoadOrStore(key, lock)
+		if held {
+			existing := actual.(*processingLock)
+			if time.Since(existing.startTime) <= processingLockTimeout {
+				return nil, false
+			}
+			if !locks.CompareAndSwap(key, existing, lock) {
+				continue
+			}
+		}
+		return func() { locks.CompareAndDelete(key, lock) }, true
+	}
 }
 
 // OnDemandService handles on-demand article summarization.
