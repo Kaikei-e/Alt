@@ -203,15 +203,32 @@ func TestNotificationRelay_PublishesGaugesOnEveryTick(t *testing.T) {
 	assert.NotContains(t, exposition, "NaN")
 }
 
-func TestNotificationRelay_PublishesGaugesEvenWhenTheClaimFails(t *testing.T) {
-	outbox := &fakeOutbox{claimErr: errors.New("db down"), oldestAge: 5 * time.Minute}
-	relay, m := newTestRelay(t, outbox, &fakeForwarder{})
+// TestNotificationRelay_FailedTickLeavesBothGaugesAlone: the stall alert fires
+// on an old last-tick time, so a relay that cannot read its outbox must let
+// that time grow old instead of reporting a fresh tick and an empty backlog.
+func TestNotificationRelay_FailedTickLeavesBothGaugesAlone(t *testing.T) {
+	tests := map[string]struct {
+		claimErr error
+		ageErr   error
+	}{
+		"claim fails":                {claimErr: errors.New("db down")},
+		"backlog age cannot be read": {ageErr: errors.New("db down")},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			outbox := &fakeOutbox{oldestAge: 5 * time.Minute}
+			relay, m := newTestRelay(t, outbox, &fakeForwarder{})
+			require.NoError(t, relay.Tick(context.Background()))
+			healthy := m.Prometheus()
+			require.Contains(t, healthy, "notification_outbox_oldest_pending_age_seconds 300")
 
-	err := relay.Tick(context.Background())
+			outbox.claimErr, outbox.ageErr, outbox.oldestAge = tt.claimErr, tt.ageErr, 0
+			relay.clock = func() time.Time { return relayNow.Add(time.Hour) }
+			_ = relay.Tick(context.Background())
 
-	require.Error(t, err)
-	assert.Contains(t, m.Prometheus(), "notification_outbox_last_tick_timestamp_seconds",
-		"a tick that failed still happened, and the freshness gauge must say so")
+			assert.Equal(t, healthy, m.Prometheus())
+		})
+	}
 }
 
 // TestNewNotificationRelay_RefusesUnwiredDependencies keeps a half-wired relay
