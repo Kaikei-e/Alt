@@ -44,8 +44,8 @@ altctl list
 | Command | Description |
 |---------|-------------|
 | `altctl up [stacks...]` | Start stacks with dependency resolution, and **wait until every service is Ready** before reporting success |
-| `altctl down [stacks...]` | Stop running stacks (no args = full aggregate teardown; named stacks = scoped stop+remove) |
-| `altctl restart [stacks...]` | Restart stacks (down then up), waiting for Ready the same way `up` does |
+| `altctl down [stacks...]` | Stop running stacks (no args = full aggregate teardown; named stacks = scoped stop+remove). `--volumes` without a stack also deletes all data, see [below](#commands-that-lose-data) |
+| `altctl restart [stacks...]` | Pull (and with `--build` build), then stop and start stacks, waiting for Ready the same way `up` does. A failed pull or build stops nothing |
 | `altctl rebuild <service\|stack> [more...]` | Rebuild images and **force-recreate** just the named services/stacks, then wait for Ready |
 | `altctl status` | Show service status by stack |
 | `altctl list` | List available stacks |
@@ -194,6 +194,22 @@ same diagnostic table + tail-20 logs + exit code 5/3.
 | `altctl migrate restore` | Restore volumes from backup |
 | `altctl migrate list` | List available backups |
 | `altctl migrate verify` | Verify backup integrity |
+
+A restore extracts the archive next to the current contents of the volume and
+swaps the two only when that succeeded. A broken archive or a full disk leaves
+the volume as it was. The archives are not encrypted and include the internal
+CA's private key (`step_ca_data`).
+
+### Commands that lose data
+
+`altctl down --volumes` (no stack named) and `altctl init --force` list what
+they are about to delete or overwrite, and go ahead only when you type `yes`.
+When stdin is not a terminal they refuse with exit code 2; a script has to pass
+`--yes`. After `down --volumes`, start again with `./quickstart.sh`: the
+certificate authority is gone too, and `altctl up` does not set up a new one.
+
+With `--dry-run`, `altctl home` commands that would change something print the
+request instead of sending it.
 
 ## Stack Reference
 
