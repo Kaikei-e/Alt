@@ -22,13 +22,12 @@ Two origins are told apart with a second, uninterpolated render:
 
 * a variable the service declares in `environment:` is wiring someone wrote
   for that service, so an unreachable host there fails the audit;
-* a variable that only arrives through `env_file: ../.env` is the shared
-  template injected into every such service, read by few of them. Those are
-  reported once per variable and host, with how many services cannot reach
-  it, and do not change the exit status.
+* a variable that only arrives through an `env_file` was not wired for that
+  service by name. Those are reported once per variable and host, with how
+  many services cannot reach it, and do not change the exit status.
+  scripts/compose-env-file-audit.py keeps the shared `.env` out of this group.
 
-`env_file` entries resolve against the files on disk (the repo-root `.env`),
-not against --env-file; CI stages `.env` from the same template.
+`env_file` entries resolve against the files on disk, not against --env-file.
 
 Output names only services, variables and hosts — never a value, which may
 carry credentials.

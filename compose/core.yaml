@@ -58,10 +58,6 @@ x-pki-cert-volume-chown: &pki-cert-volume-chown
     - -c
     - mkdir -p /certs && chown -R 65532:65532 /certs && chmod 0750 /certs
 
-# APP_ENV is delivered by `env_file: ../.env` and deliberately absent here —
-# see the comment on alt-backend's environment block for why an `environment:`
-# entry would silently pin the operator's setting back to the default.
-
 # The database connection, and the one service that gets it.
 #
 # This anchor was merged into all three of alt-backend, alt-harvester and
@@ -162,8 +158,6 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    env_file:
-      - ../.env
     image: ghcr.io/${GHCR_OWNER:-kaikei-e}/alt-alt-frontend-sv:${IMAGE_TAG:-main}
     build:
       context: ../alt-frontend-sv
@@ -225,8 +219,6 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    env_file:
-      - ../.env
     image: ghcr.io/${GHCR_OWNER:-kaikei-e}/alt-alt-backend:${IMAGE_TAG:-main}
     build:
       context: ../alt-backend
@@ -282,13 +274,22 @@ services:
       step-ca-bootstrap:
         condition: service_completed_successfully
     environment:
-      # APP_ENV (development | staging | production, validated at startup) is
-      # delivered by the `env_file: ../.env` above and deliberately NOT repeated
-      # here. An `environment:` entry wins over env_file, and `${APP_ENV}` would
-      # interpolate from the compose project directory — not from the root .env
-      # that .env.example tells operators to edit — so an operator setting
-      # APP_ENV=production in .env would find it silently pinned back to
-      # development. One documented knob, one source.
+      # APP_ENV is development | staging | production, validated at startup.
+      - APP_ENV=${APP_ENV:-development}
+      - DEPLOYMENT_ENV=${DEPLOYMENT_ENV:-development}
+      - MEILISEARCH_HOST=${MEILISEARCH_HOST:-http://meilisearch:7700}
+      - IMAGE_PROXY_ENABLED=${IMAGE_PROXY_ENABLED:-true}
+      # Names without a value: compose passes what .env sets and leaves the rest
+      # unset. deploy/desired-env.lkal turns these on while the code default is
+      # off, so writing a default here would contradict one of the two.
+      - KNOWLEDGE_HOME_ENABLE_PAGE
+      - KNOWLEDGE_HOME_ENABLE_TRACKING
+      - KNOWLEDGE_HOME_ENABLE_PROJECTION_V2
+      - KNOWLEDGE_HOME_ROLLOUT_PERCENTAGE
+      - KNOWLEDGE_HOME_ENABLE_LENS
+      - KNOWLEDGE_HOME_ENABLE_STREAM_UPDATES
+      - KNOWLEDGE_HOME_ENABLE_SUPERSEDE_UX
+      - KNOWLEDGE_HOME_ALLOWED_USER_IDS=${KNOWLEDGE_HOME_ALLOWED_USER_IDS:-}
       - CONNECT_PORT=9101
       # INTERNAL_PORT is deliberately absent: the listener it used to
       # configure is now spelled OPERATOR_LISTEN_ADDR below, and nothing reads
@@ -485,8 +486,6 @@ services:
     security_opt:
       - no-new-privileges:true
     <<: *alt-go-common
-    env_file:
-      - ../.env
     image: ghcr.io/${GHCR_OWNER:-kaikei-e}/alt-alt-harvester:${IMAGE_TAG:-main}
     build:
       context: ../alt-backend
@@ -515,6 +514,8 @@ services:
       # preconditions and the `alt-data-hub: service_healthy` edge above
       # already covers them.
     environment:
+      APP_ENV: ${APP_ENV:-development}
+      DEPLOYMENT_ENV: ${DEPLOYMENT_ENV:-development}
       # No DB_* block: cmd/harvester does not link the driver.
       # --- ops listener (never published) ---------------------------------
       # The only socket this binary opens. /health for the healthcheck below,
@@ -579,6 +580,7 @@ services:
       # ogp-image-warmer / og-image-backfill mint proxy URLs, so the signing
       # secret follows the jobs. alt-backend keeps its own copy for the
       # serving-side signature check.
+      IMAGE_PROXY_ENABLED: ${IMAGE_PROXY_ENABLED:-true}
       IMAGE_PROXY_SECRET_FILE: /run/secrets/image_proxy_secret
       # Same arbiter, same value as alt-backend above — that is what makes the
       # per-host interval hold across the two internet-facing binaries instead
@@ -638,8 +640,6 @@ services:
     security_opt:
       - no-new-privileges:true
     <<: *alt-go-common
-    env_file:
-      - ../.env
     image: ghcr.io/${GHCR_OWNER:-kaikei-e}/alt-alt-notifier:${IMAGE_TAG:-main}
     build:
       context: ../alt-backend
@@ -657,6 +657,8 @@ services:
       step-ca-bootstrap:
         condition: service_completed_successfully
     environment:
+      APP_ENV: ${APP_ENV:-development}
+      DEPLOYMENT_ENV: ${DEPLOYMENT_ENV:-development}
       # No DB_* block: cmd/notifier does not link the driver, same as the other
       # two non-datahub binaries.
       OPS_LISTEN: ":9110"
@@ -684,9 +686,9 @@ services:
       VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:ops@example.com}
       VAPID_PRIVATE_KEY_FILE: /run/secrets/vapid_private_key
       # Same line, same reason, as alt-data-hub above: IMAGE_PROXY_ENABLED
-      # defaults to true, env_file pulls it in from the shared .env, and
-      # validateImageProxyConfig then demands a signing secret at boot. This
-      # binary neither serves the proxy nor mints its URLs, so disable it
+      # defaults to true, and validateImageProxyConfig then demands a signing
+      # secret at boot. This binary neither serves the proxy nor mints its
+      # URLs, so disable it
       # explicitly (CLAUDE.md rule 9) rather than mounting a secret it would
       # never read. Omitting it crashlooped alt-data-hub on the first rollout
       # of the three-binary split, and omitting it here crashlooped
@@ -745,8 +747,6 @@ services:
     security_opt:
       - no-new-privileges:true
     <<: *alt-go-common
-    env_file:
-      - ../.env
     image: ghcr.io/${GHCR_OWNER:-kaikei-e}/alt-alt-data-hub:${IMAGE_TAG:-main}
     build:
       context: ../alt-backend
@@ -773,6 +773,8 @@ services:
         condition: service_completed_successfully
     environment:
       <<: *alt-db-env
+      APP_ENV: ${APP_ENV:-development}
+      DEPLOYMENT_ENV: ${DEPLOYMENT_ENV:-development}
       # --- the only east-west listener (config.LoadDataHubConfig) ---------
       # Every DATAHUB_* value below is required: LoadDataHubConfig has no
       # defaults, so a forgotten line is a non-zero exit rather than a
@@ -890,8 +892,6 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    env_file:
-      - ../.env
     build:
       context: ../migrations-atlas
       dockerfile: docker/Dockerfile

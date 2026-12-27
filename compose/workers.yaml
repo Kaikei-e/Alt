@@ -30,8 +30,6 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    env_file:
-      - ../.env
     mem_limit: 128m
     image: ghcr.io/${GHCR_OWNER:-kaikei-e}/alt-pre-processor-sidecar:${IMAGE_TAG:-main}
     build:
@@ -85,8 +83,6 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    env_file:
-      - ../.env
     # Meilisearch batch indexer + Connect-RPC; aligned with other Go workers.
     mem_limit: 512m
     image: ghcr.io/${GHCR_OWNER:-kaikei-e}/alt-search-indexer:${IMAGE_TAG:-main}
@@ -152,6 +148,7 @@ services:
       # Recap indexing (polls recap-worker for Meilisearch indexing)
       - RECAP_WORKER_URL=https://recap-worker:9443
       # OpenTelemetry
+      - DEPLOYMENT_ENV=${DEPLOYMENT_ENV:-development}
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://rask-log-aggregator:4318
       - OTEL_SERVICE_NAME=search-indexer
       - RASK_INGEST_TOKEN_FILE=/run/secrets/rask_ingest_token
@@ -198,8 +195,6 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    env_file:
-      - ../.env
     mem_limit: 3g
     image: ghcr.io/${GHCR_OWNER:-kaikei-e}/alt-tag-generator:${IMAGE_TAG:-main}
     build:
@@ -258,7 +253,11 @@ services:
       - OMP_NUM_THREADS=4
       - MKL_NUM_THREADS=4
       - TOKENIZERS_PARALLELISM=false
+      # Name without a value: a credential has no default to fall back to.
+      - HF_TOKEN
       # OpenTelemetry
+      - DEPLOYMENT_ENV=${DEPLOYMENT_ENV:-development}
+      - OTEL_EXPORTER_OTLP_PROTOCOL=${OTEL_EXPORTER_OTLP_PROTOCOL:-http/protobuf}
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://rask-log-aggregator:4318
       - OTEL_SERVICE_NAME=tag-generator
       - RASK_INGEST_TOKEN_FILE=/run/secrets/rask_ingest_token

@@ -102,8 +102,6 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    env_file:
-      - ../.env
     mem_limit: 2048m
     image: ghcr.io/${GHCR_OWNER:-kaikei-e}/alt-recap-worker:${IMAGE_TAG:-main}
     build:
@@ -118,6 +116,9 @@ services:
       - RECAP_DB_USER=${RECAP_DB_USER}
       - RECAP_DB_PASSWORD_FILE=/run/secrets/recap_db_password
       - RECAP_DB_NAME=${RECAP_DB_NAME}
+      # Name without a value: when .env sets a whole DSN it wins over the parts
+      # above; an empty string here would be taken for one.
+      - RECAP_DB_DSN
       - NEWS_CREATOR_BASE_URL=https://news-creator:9443
       - SUBWORKER_BASE_URL=https://recap-subworker:9443
       - ALT_BACKEND_BASE_URL=${ALT_BACKEND_BASE_URL}
@@ -172,7 +173,17 @@ services:
       # Per-genre LLM summary timeout (hierarchical Map-Reduce needs sufficient margin)
       - LLM_SUMMARY_TIMEOUT_SECS=${LLM_SUMMARY_TIMEOUT_SECS:-900}
       - MORNING_DAEMON_ENABLED=${MORNING_DAEMON_ENABLED:-true}
+      - TAG_GENERATOR_BASE_URL=${TAG_GENERATOR_BASE_URL:-http://tag-generator:9400}
+      - RECAP_GENRE_REFINE_ENABLED=${RECAP_GENRE_REFINE_ENABLED:-false}
+      - RECAP_GENRE_REFINE_ROLLOUT_PERCENT=${RECAP_GENRE_REFINE_ROLLOUT_PERCENT:-100}
+      - RECAP_SUBGENRE_MAX_DOCS_PER_GENRE=${RECAP_SUBGENRE_MAX_DOCS_PER_GENRE:-200}
+      - RECAP_SUBGENRE_TARGET_DOCS_PER_SUBGENRE=${RECAP_SUBGENRE_TARGET_DOCS_PER_SUBGENRE:-50}
+      - RECAP_SUBGENRE_MAX_K=${RECAP_SUBGENRE_MAX_K:-10}
+      - RECAP_CLUSTERING_GENRE_TIMEOUT_SECS=${RECAP_CLUSTERING_GENRE_TIMEOUT_SECS:-1500}
+      # Name without a value: a credential has no default to fall back to.
+      - HF_TOKEN
       # OpenTelemetry
+      - OTEL_EXPORTER_OTLP_PROTOCOL=${OTEL_EXPORTER_OTLP_PROTOCOL:-http/protobuf}
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://rask-log-aggregator:4318
       - OTEL_SERVICE_NAME=recap-worker
       - RASK_INGEST_TOKEN_FILE=/run/secrets/rask_ingest_token
@@ -264,8 +275,6 @@ services:
         max-file: "3"
 
   recap-subworker:
-    env_file:
-      - ../.env
     mem_limit: 8192m
     image: ghcr.io/${GHCR_OWNER:-kaikei-e}/alt-recap-subworker:${IMAGE_TAG:-main}
     build:
@@ -334,6 +343,8 @@ services:
       - RENEW_AT_FRACTION=0.66
       - OPS_LISTEN=:9110
       # OpenTelemetry
+      - DEPLOYMENT_ENV=${DEPLOYMENT_ENV:-development}
+      - OTEL_EXPORTER_OTLP_PROTOCOL=${OTEL_EXPORTER_OTLP_PROTOCOL:-http/protobuf}
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://rask-log-aggregator:4318
       - OTEL_SERVICE_NAME=recap-subworker
       - RASK_INGEST_TOKEN_FILE=/run/secrets/rask_ingest_token
@@ -422,8 +433,6 @@ services:
         max-file: "3"
 
   dashboard:
-    env_file:
-      - ../.env
     mem_limit: 128m
     image: ghcr.io/${GHCR_OWNER:-kaikei-e}/alt-dashboard:${IMAGE_TAG:-main}
     build:
@@ -447,6 +456,9 @@ services:
       - RECAP_DB_USER=${RECAP_DB_USER}
       - RECAP_DB_PASSWORD_FILE=/run/secrets/recap_db_password
       - RECAP_DB_NAME=${RECAP_DB_NAME}
+      # Name without a value: when .env sets a whole DSN it wins over the parts
+      # above; an empty string here would be taken for one.
+      - RECAP_DB_DSN
       - SSE_PORT=8000
       - SSE_AUTH_TOKEN_FILE=/run/secrets/dashboard_sse_token
       # Streamlit UI origin allowed to connect to SSE stream

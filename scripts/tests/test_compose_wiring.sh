@@ -15,7 +15,7 @@
 #     sovereign roles, and the embedding-proxy callers' token mounts
 #
 # Rendered config (`docker compose config` against COMPOSE_ENV_FILE, default
-# .env.template), which is where `${VAR:-default}` and env_file overrides land:
+# .env.template), which is where `${VAR:-default}` overrides land:
 #   - embedding / generation / rerank callers resolve to their proxy hosts, and the
 #     frontend's Connect calls resolve to the BFF
 #   - every inference caller mounts inference_service_token and none disables it
@@ -29,8 +29,7 @@
 # Usage (from anywhere): bash scripts/tests/test_compose_wiring.sh
 #   COMPOSE_ENV_FILE   env file passed to --env-file (default: <repo>/.env.template)
 #   COMPOSE_REPO_ROOT  repo/staging root containing compose/ (default: <repo>)
-# Requirements: python3 with PyYAML, docker compose, and <repo>/.env present for the
-# services' `env_file: ../.env` (CI / compose.sh stages a temp tree from .env.template).
+# Requirements: python3 with PyYAML and docker compose.
 # Rendered values are written to a 0600 temp file and never printed.
 
 set -uo pipefail
@@ -54,7 +53,7 @@ if docker compose --env-file "$ENV_FILE" -f "$COMPOSE_DIR/compose.yaml" \
   echo "  [PASS]  docker compose config renders"
   RENDERED=1
 else
-  echo "  [FAIL]  docker compose config failed (missing $REPO_ROOT/.env? CI stages it from .env.template)"
+  echo "  [FAIL]  docker compose config failed (does $ENV_FILE set every variable without a default?)"
   STATUS=1
   RENDERED=0
 fi

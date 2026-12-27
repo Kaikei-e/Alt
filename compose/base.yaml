@@ -261,10 +261,6 @@ x-rask-env: &rask-env
 # so YAML anchors stay in the same file as <<: merges (include does not
 # export anchors across files).
 
-x-shared-env-file: &shared-env-file
-  env_file:
-    - ../.env
-
 x-logging-config: &logging-config
   logging:
     driver: "json-file"

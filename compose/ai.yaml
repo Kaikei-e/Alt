@@ -156,8 +156,6 @@ services:
       - no-new-privileges:true
     container_name: news-creator
     mem_limit: 3g
-    env_file:
-      - ../.env
     image: ghcr.io/${GHCR_OWNER:-kaikei-e}/alt-news-creator:${IMAGE_TAG:-main}
     build:
       context: ../news-creator
@@ -234,7 +232,12 @@ services:
       - STEP_CA_PROVISIONER_PASSWORD_FILE=/run/secrets/pki-agent-news-creator-jwk
       - RENEW_AT_FRACTION=0.66
       - OPS_LISTEN=:9110
+      - LLM_TIMEOUT_SECONDS=${LLM_TIMEOUT_SECONDS:-300}
+      # Name without a value: a credential has no default to fall back to.
+      - HF_TOKEN
       # OpenTelemetry
+      - DEPLOYMENT_ENV=${DEPLOYMENT_ENV:-development}
+      - OTEL_EXPORTER_OTLP_PROTOCOL=${OTEL_EXPORTER_OTLP_PROTOCOL:-http/protobuf}
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://rask-log-aggregator:4318
       - OTEL_SERVICE_NAME=news-creator
       - RASK_INGEST_TOKEN_FILE=/run/secrets/rask_ingest_token
@@ -281,8 +284,6 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    env_file:
-      - ../.env
     mem_limit: 128m
     image: ghcr.io/${GHCR_OWNER:-kaikei-e}/alt-pre-processor:${IMAGE_TAG:-main}
     build:
@@ -348,6 +349,7 @@ services:
       - NEWS_CREATOR_TIMEOUT=600s
       - NEWS_CREATOR_MIN_INTERVAL=${NEWS_CREATOR_MIN_INTERVAL:-1s}
       # OpenTelemetry
+      - DEPLOYMENT_ENV=${DEPLOYMENT_ENV:-development}
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://rask-log-aggregator:4318
       - OTEL_SERVICE_NAME=pre-processor
       - RASK_INGEST_TOKEN_FILE=/run/secrets/rask_ingest_token

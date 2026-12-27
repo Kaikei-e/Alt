@@ -157,6 +157,8 @@ func composeSteps(root, stage, dummy string) []composeStep {
 		sh("test_cascade_pki_sidecars", nil, "tests/scripts/test_cascade_pki_sidecars.sh"),
 		py("test-compose-file-bind-audit", "scripts/tests/test-compose-file-bind-audit.py"),
 		py("compose-file-bind-audit", "scripts/compose-file-bind-audit.py"),
+		py("test-compose-env-file-audit", "scripts/tests/test-compose-env-file-audit.py"),
+		py("compose-env-file-audit", "scripts/compose-env-file-audit.py"),
 		py("test-compose-init-edge-audit", "scripts/tests/test-compose-init-edge-audit.py"),
 		py("test-compose-pre-start-audit", "scripts/tests/test-compose-pre-start-audit.py"),
 		py("compose-init-edge-audit", "scripts/compose-init-edge-audit.py"),

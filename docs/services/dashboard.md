@@ -141,7 +141,7 @@ The browser client uses the `EventSource` API with:
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `RECAP_DB_DSN` | `postgresql://recap:recap@localhost:5435/recap_db` | Full DSN (used in `utils.py` for local dev) |
+| `RECAP_DB_DSN` | (none) | Full DSN. Wins over the parts above; Compose passes it by name when `.env` sets it |
 | `SSE_PORT` | `8000` | SSE server listen port |
 
 ### Time Windows
