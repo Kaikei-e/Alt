@@ -6,6 +6,7 @@ import {
 } from "../fixtures/mockData";
 import { expect, test } from "../fixtures/pomFixtures";
 import { gotoMobileRoute } from "../helpers/navigation";
+import { frontCard } from "../pages/mobile/MobileSwipePage";
 import { fulfillConnectStream, fulfillJson } from "../utils/mockHelpers";
 
 function deckUuid(index: number): string {
@@ -34,8 +35,9 @@ async function swipeCard(
 	page: import("@playwright/test").Page,
 	direction: "left" | "right",
 ) {
-	const card = page.getByTestId("visual-preview-card");
-	await expect(card).toBeVisible();
+	const card = frontCard(page);
+	// Undo springs a card back from where it was let go; hover waits until it is at rest.
+	await card.hover();
 	const box = await card.boundingBox();
 	if (!box) throw new Error("Card bounding box missing");
 	const cx = box.x + box.width / 2;
@@ -107,7 +109,7 @@ test.describe("Read today mobile flow", () => {
 		});
 
 		await gotoMobileRoute(page, "feeds/swipe/visual-preview");
-		const card = page.getByTestId("visual-preview-card");
+		const card = frontCard(page);
 		await expect(
 			card.getByRole("heading", { name: "AI Trends" }),
 		).toBeVisible();
@@ -166,7 +168,7 @@ test.describe("Read today mobile flow", () => {
 		});
 
 		await gotoMobileRoute(page, "feeds/swipe/visual-preview");
-		const card = page.getByTestId("visual-preview-card");
+		const card = frontCard(page);
 		await expect(
 			card.getByRole("heading", { name: "AI Trends" }),
 		).toBeVisible();
@@ -251,7 +253,7 @@ test.describe("Read today mobile flow", () => {
 		});
 
 		await gotoMobileRoute(page, "feeds/swipe/visual-preview");
-		const card = page.getByTestId("visual-preview-card");
+		const card = frontCard(page);
 
 		for (let i = 0; i < 7; i++) {
 			await expect(card).toBeVisible();
@@ -300,7 +302,7 @@ test.describe("Read today mobile flow", () => {
 		});
 
 		await gotoMobileRoute(page, "feeds/swipe/visual-preview");
-		const card = page.getByTestId("visual-preview-card");
+		const card = frontCard(page);
 		await expect(
 			card.getByRole("heading", { name: "AI Trends" }),
 		).toBeVisible();
@@ -311,8 +313,13 @@ test.describe("Read today mobile flow", () => {
 		).toBeVisible();
 		await expect(page.getByTestId("dispatch-counter")).toHaveText("№ 1");
 
-		await page.getByTestId("swipe-pass-button").click();
-		await expect(page.getByText("No more feeds")).toBeVisible();
+		// The buttons drop the second half of a double press for half a second.
+		await expect(async () => {
+			await page.getByTestId("swipe-pass-button").click();
+			await expect(page.getByText("No more feeds")).toBeVisible({
+				timeout: 200,
+			});
+		}).toPass();
 
 		await expect
 			.poll(() => queuedIds)
@@ -474,7 +481,7 @@ test.describe("Read today mobile flow", () => {
 
 		// Queue card 1 ("AI Trends") via swipe -> flush on card 2 pass
 		await gotoMobileRoute(page, "feeds/swipe/visual-preview");
-		const card = page.getByTestId("visual-preview-card");
+		const card = frontCard(page);
 		await expect(
 			card.getByRole("heading", { name: "AI Trends" }),
 		).toBeVisible();
@@ -538,7 +545,7 @@ test.describe("Read today mobile flow", () => {
 		);
 
 		await gotoMobileRoute(page, "feeds/swipe/visual-preview");
-		const card = page.getByTestId("visual-preview-card");
+		const card = frontCard(page);
 		await expect(
 			card.getByRole("heading", { name: "AI Trends" }),
 		).toBeVisible();

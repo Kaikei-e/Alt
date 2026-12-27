@@ -270,7 +270,7 @@ async function handleRemove(item: ReadTodayQueueItem) {
 			</p>
 		{/if}
 
-		{#if readTodayQueue.isLoading && !readTodayQueue.hasLoaded}
+		{#if !readTodayQueue.hasLoaded && !readTodayQueue.error}
 			<div class="state-block state-loading" data-testid="today-loading">
 				<span class="loading-dot" aria-hidden="true"></span>
 				<span class="state-text">Loading queue...</span>

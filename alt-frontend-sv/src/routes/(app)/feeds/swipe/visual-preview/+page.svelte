@@ -6,7 +6,7 @@ import {
 	recordSurfaceViewed,
 } from "#lib/reading/instrumentation.js";
 import type { RenderFeed } from "#lib/schema/feed.js";
-import { isDesktop } from "#lib/stores/viewport.svelte.js";
+import { isMobile } from "#lib/stores/viewport.svelte.js";
 
 interface PageData {
 	initialFeeds: RenderFeed[];
@@ -16,6 +16,13 @@ interface PageData {
 const { data }: { data: PageData } = $props();
 
 const firstFeed = $derived(data.initialFeeds[0]);
+
+// A phone turned on its side is wide too, and must not lose the pile it was going through.
+let wasNarrow = false;
+const showsDeck = $derived.by(() => {
+	wasNarrow ||= isMobile();
+	return wasNarrow;
+});
 
 onMount(() => {
 	recordSurfaceViewed(ReadingSurface.SWIPE);
@@ -29,7 +36,13 @@ onMount(() => {
 	{/if}
 </svelte:head>
 
-{#if isDesktop()}
+{#if showsDeck}
+	<SwipeFeedScreen
+		initialFeeds={data.initialFeeds}
+		initialNextCursor={data.nextCursor}
+		mode="visual-preview"
+	/>
+{:else}
 	<div class="desktop-fallback">
 		<p class="fallback-heading">
 			Visual Preview mode is optimized for mobile
@@ -41,12 +54,6 @@ onMount(() => {
 			Go to Feeds
 		</a>
 	</div>
-{:else}
-	<SwipeFeedScreen
-		initialFeeds={data.initialFeeds}
-		initialNextCursor={data.nextCursor}
-		mode="visual-preview"
-	/>
 {/if}
 
 <style>

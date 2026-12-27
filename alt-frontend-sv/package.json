@@ -33,7 +33,6 @@
 		"@connectrpc/connect": "^2.4.1",
 		"@connectrpc/connect-web": "^2.4.1",
 		"@ory/client": "^1.22.66",
-		"@tanstack/svelte-query": "^6.4.10",
 		"@threlte/core": "^8.7.0",
 		"@threlte/extras": "^9.24.0",
 		"bits-ui": "^2.24.1",
@@ -42,7 +41,6 @@
 		"dompurify": "^3.5.1",
 		"svelte-chartjs": "^4.0.1",
 		"tailwind-merge": "^3.7.3",
-		"tailwind-variants": "^4.1.0",
 		"three": "^0.187.0",
 		"three-mesh-bvh": "^0.10.1",
 		"valibot": "^1.6.0"

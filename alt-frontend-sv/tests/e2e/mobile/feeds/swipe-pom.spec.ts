@@ -170,6 +170,65 @@ test.describe("Mobile Swipe Feed - Page Object Model Tests", () => {
 		});
 	});
 
+	test.describe("fast and turned", () => {
+		const passed: string[] = [];
+
+		test.beforeEach(async ({ page }) => {
+			passed.length = 0;
+			await page.route(CONNECT_RPC_PATHS.markAsRead, (route) => {
+				passed.push(route.request().postDataJSON().articleUrl);
+				return fulfillJson(route, CONNECT_MARK_AS_READ_RESPONSE);
+			});
+			await swipePage.goto();
+			await swipePage.waitForPageReady();
+		});
+
+		test("two flicks in a row pass the two cards once each", async ({
+			page,
+		}) => {
+			await swipePage.swipeLeft();
+			await swipePage.swipeLeft();
+
+			await expect(page.getByText("No more feeds")).toBeVisible();
+			await expect
+				.poll(() => passed)
+				.toEqual([
+					"https://example.com/ai-trends",
+					"https://example.com/svelte-5",
+				]);
+		});
+
+		test("two taps on Pass in a row pass one card", async ({ page }) => {
+			await swipePage.passButton.dblclick();
+
+			await expect(swipePage.swipeCard.locator("h2")).toContainText(
+				"Svelte 5 Tips",
+			);
+			await expect(page.getByTestId("dispatch-counter")).toHaveText("№ 1");
+		});
+
+		test("turning the phone on its side and back keeps the pile where it was", async ({
+			page,
+		}) => {
+			const upright = page.viewportSize();
+			if (!upright) throw new Error("expected a fixed viewport");
+			await swipePage.swipeLeft();
+			const title = swipePage.swipeCard.locator("h2");
+			await expect(title).toContainText("Svelte 5 Tips");
+
+			await page.setViewportSize({ width: 851, height: 393 });
+			await expect(title).toContainText("Svelte 5 Tips");
+			await expect(swipePage.passButton).toBeInViewport({ ratio: 1 });
+			await expect(swipePage.queueButton).toBeInViewport({ ratio: 1 });
+
+			await page.setViewportSize(upright);
+			await expect(title).toContainText("Svelte 5 Tips");
+			await page.getByTestId("dispatch-undo").click();
+			await expect(title).toContainText("AI Trends");
+			expect(passed).toEqual([]);
+		});
+	});
+
 	test.describe("button interactions", () => {
 		test("tapping card opens reader overlay and Back restores the card", async ({
 			page,

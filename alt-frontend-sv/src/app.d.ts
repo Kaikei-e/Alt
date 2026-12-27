@@ -1,6 +1,11 @@
 // See https://svelte.dev/docs/kit/types#app.d.ts
 // for information about these interfaces
 declare global {
+	/** The list app.html asked for before the app started. */
+	var firstRequest:
+		| { url: string; body: string; response: Promise<Response> }
+		| undefined;
+
 	namespace App {
 		// interface Error {}
 		interface Locals {

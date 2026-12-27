@@ -3,11 +3,12 @@ import { ChevronDown, ChevronUp, Link as LinkIcon } from "@lucide/svelte";
 import { Spring } from "svelte/motion";
 import { type SwipeDirection, swipe } from "#lib/actions/swipe.js";
 import type { RecapGenre } from "#lib/schema/recap.js";
+import { createFling, slidBy } from "#lib/transitions/fling.js";
 import { sanitizeHrefUrl } from "#lib/utils/urlSafety.js";
 
 interface Props {
 	genre: RecapGenre;
-	onDismiss: (direction: number) => Promise<void> | void;
+	onDismiss: (direction: number) => void;
 	isBusy?: boolean;
 }
 
@@ -17,21 +18,14 @@ const { genre, onDismiss, isBusy = false }: Props = $props();
 const SWIPE_THRESHOLD = 60;
 let x = new Spring(0, { stiffness: 0.18, damping: 0.85 });
 let isDragging = $state(false);
-let hasSwiped = $state(false);
+const fling = createFling();
 let swipeElement: HTMLDivElement | null = $state(null);
 let scrollAreaRef: HTMLDivElement | null = $state(null);
 
 // Derived styles
-const cardStyle = $derived.by(() => {
-	const translate = x.current;
-	const opacity = Math.max(0.4, 1 - Math.abs(translate) / 500);
-
-	return [
-		`transform: translate3d(${translate}px, 0, 0)`,
-		`opacity: ${opacity}`,
-		"will-change: transform, opacity",
-	].join("; ");
-});
+const cardStyle = $derived(
+	`${slidBy(x.current)}; will-change: transform, opacity`,
+);
 
 // State
 let isExpanded = $state(false);
@@ -56,12 +50,7 @@ $effect(() => {
 	if (!swipeElement) return;
 
 	const swipeHandler = (event: Event) => {
-		if (hasSwiped) return;
-		void handleSwipe(event as CustomEvent<{ direction: SwipeDirection }>).catch(
-			(err) => {
-				console.error("Swipe handler failed:", err);
-			},
-		);
+		handleSwipe(event as CustomEvent<{ direction: SwipeDirection }>);
 	};
 
 	const swipeMoveHandler = (event: Event) => {
@@ -93,25 +82,13 @@ $effect(() => {
 	};
 });
 
-async function handleSwipe(event: CustomEvent<{ direction: SwipeDirection }>) {
+function handleSwipe(event: CustomEvent<{ direction: SwipeDirection }>) {
 	const dir = event.detail.direction;
 	if (dir !== "left" && dir !== "right") return;
 
-	hasSwiped = true;
-	isDragging = false;
-
 	const width = swipeElement?.clientWidth ?? window.innerWidth;
-	const target = dir === "left" ? -width : width;
-
-	try {
-		await x.set(target, { preserveMomentum: 120 });
-		await onDismiss(dir === "left" ? -1 : 1);
-	} catch (err) {
-		console.error("Failed to dismiss recap card:", err);
-	} finally {
-		hasSwiped = false;
-		await x.set(0, { instant: true });
-	}
+	fling.aim(x.current, dir === "left" ? -width : width);
+	onDismiss(dir === "left" ? -1 : 1);
 }
 </script>
 
@@ -120,6 +97,7 @@ async function handleSwipe(event: CustomEvent<{ direction: SwipeDirection }>) {
 	class="recap-card"
 	style="max-width: calc(100% - 1rem); {cardStyle}; touch-action: none;"
 	use:swipe={{ threshold: SWIPE_THRESHOLD, restraint: 120, allowedTime: 500 }}
+	out:fling.leave
 	aria-busy={isBusy}
 	data-testid="swipe-recap-card"
 >
