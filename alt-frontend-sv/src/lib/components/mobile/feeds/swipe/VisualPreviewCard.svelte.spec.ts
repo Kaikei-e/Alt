@@ -360,5 +360,35 @@ describe("VisualPreviewCard", () => {
 			expect(onDismiss).toHaveBeenCalledTimes(1);
 			expect(onDismiss).toHaveBeenCalledWith(-1, mockFeed.id);
 		});
+
+		it("does not open the article with the click that ends a flick too short for a move", async () => {
+			const onOpenArticle = vi.fn();
+			await render(VisualPreviewCard, {
+				props: {
+					...defaultProps,
+					onDismiss: vi.fn().mockReturnValue(true),
+					onOpenArticle,
+				},
+			});
+			const card = page.getByTestId("visual-preview-card").element();
+			const at = (type: string, clientX: number) =>
+				card.dispatchEvent(
+					new PointerEvent(type, {
+						bubbles: true,
+						pointerId: 7,
+						clientX,
+						clientY: 200,
+					}),
+				);
+
+			at("pointerdown", 200);
+			at("pointerup", 80);
+			(card as HTMLElement).click();
+			expect(onOpenArticle).not.toHaveBeenCalled();
+
+			await settle();
+			(card as HTMLElement).click();
+			expect(onOpenArticle).toHaveBeenCalledTimes(1);
+		});
 	});
 });

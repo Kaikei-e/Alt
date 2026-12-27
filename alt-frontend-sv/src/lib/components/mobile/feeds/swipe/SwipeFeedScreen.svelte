@@ -13,6 +13,7 @@ import {
 	isQueueSuccessOutcome,
 	QueueArticleOutcome,
 } from "#lib/connect/reading.js";
+import { createPressHold } from "#lib/lists/press-hold.js";
 import { renderFeedToReaderItem } from "#lib/reader/mappers.js";
 import { openReaderOverlay } from "#lib/reader/reader-overlay.svelte.js";
 import { readTodayQueue } from "#lib/reading/read-today-queue.svelte.js";
@@ -68,7 +69,6 @@ let activeIndex = $state(0);
 let isInitialLoading = $state((initialFeeds ?? []).length === 0);
 let liveRegionMessage = $state("");
 let noticeMessage = $state<string | null>(null);
-let dismissingCardId = $state<string | null>(null);
 let inFlightQueueCount = 0;
 let isMounted = true;
 let loadGeneration = 0;
@@ -83,6 +83,7 @@ interface PreparedQueueTarget {
 }
 
 const pendingQueueTargets = new Map<string, PreparedQueueTarget>();
+const presses = createPressHold();
 
 // Filter & sort state
 let excludedFeedLinkIds = $state<string[]>([]);
@@ -628,21 +629,9 @@ function resetAndReload() {
 	void loadMore();
 }
 
-function handleDismissingChange(dismissing: boolean, cardId: string) {
-	if (dismissing) {
-		dismissingCardId = cardId;
-	} else if (dismissingCardId === cardId) {
-		dismissingCardId = null;
-	}
-}
-
-async function handleDismiss(
-	direction: number,
-	cardId?: string,
-): Promise<boolean> {
+function handleDismiss(direction: number, cardId?: string): boolean {
 	if (!activeFeed) return false;
 	if (cardId !== undefined && cardId !== activeFeed.id) return false;
-	if (cardId === undefined && dismissingCardId === activeFeed.id) return false;
 
 	noticeMessage = null;
 	const kind: DismissKind = direction > 0 ? "queue" : "pass";
@@ -654,10 +643,7 @@ async function handleDismiss(
 		return false;
 	}
 
-	if (dismissingCardId === activeFeed.id) {
-		dismissingCardId = null;
-	}
-
+	presses.start();
 	const currentLink = canonicalize(activeFeed.link);
 	dismissedLinks.add(currentLink);
 
@@ -816,22 +802,24 @@ function handleOpenArticle() {
 					feed={activeFeed}
 					statusMessage={liveRegionMessage}
 					onDismiss={handleDismiss}
-					onDismissingChange={handleDismissingChange}
 					onOpenArticle={handleOpenArticle}
 					thumbnailProxyUrl={currentOgImage}
 					isBusy={isLoading}
 					isLcp={activeIndex === 0}
-					{canQueue}
 				/>
 			{/key}
 		</div>
 
-		<div class="swipe-actions" data-testid="swipe-actions">
+		<div
+			class="swipe-actions"
+			data-testid="swipe-actions"
+			onclickcapture={presses.drop}
+		>
 			<button
 				type="button"
 				class="swipe-action-btn swipe-action-btn--pass"
 				data-testid="swipe-pass-button"
-				onclick={() => void handleDismiss(-1)}
+				onclick={() => handleDismiss(-1)}
 			>
 				Pass
 			</button>
@@ -840,7 +828,7 @@ function handleOpenArticle() {
 				class="swipe-action-btn swipe-action-btn--queue"
 				aria-disabled={!canQueue ? "true" : undefined}
 				data-testid="swipe-queue-button"
-				onclick={() => void handleDismiss(1)}
+				onclick={() => handleDismiss(1)}
 			>
 				Read today
 			</button>

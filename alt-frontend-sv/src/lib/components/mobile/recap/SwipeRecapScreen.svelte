@@ -1,5 +1,4 @@
 <script lang="ts">
-import { fly } from "svelte/transition";
 import { SurfaceStatusBanner } from "#lib/components/recap/index.js";
 import type { RecapGenre, RecapSummary } from "#lib/schema/recap.js";
 import SwipeRecapCard from "./SwipeRecapCard.svelte";
@@ -23,7 +22,7 @@ const prevGenre = $derived(
 const currentPosition = $derived(activeIndex + 1);
 const totalCount = $derived(genres.length);
 
-async function handleSwipe(direction: number) {
+function handleSwipe(direction: number) {
 	if (direction > 0) {
 		activeIndex = activeIndex === 0 ? genres.length - 1 : activeIndex - 1;
 	} else {
@@ -73,17 +72,11 @@ async function handleSwipe(direction: number) {
 
       <!-- Active card -->
       {#key activeGenre.genre}
-        <div
-          class="card-wrapper"
-          in:fly={{ x: 0, y: 0, duration: 300 }}
-          out:fly={{ x: 0, y: 0, duration: 300 }}
-        >
-          <SwipeRecapCard
-            genre={activeGenre}
-            onDismiss={handleSwipe}
-            isBusy={false}
-          />
-        </div>
+        <SwipeRecapCard
+          genre={activeGenre}
+          onDismiss={handleSwipe}
+          isBusy={false}
+        />
       {/key}
     </div>
   {/if}
@@ -157,12 +150,6 @@ async function handleSwipe(direction: number) {
     border: 1px solid var(--surface-border);
     opacity: 0.3;
     pointer-events: none;
-  }
-
-  .card-wrapper {
-    position: absolute;
-    width: 100%;
-    height: 100%;
   }
 
   .empty-state {
