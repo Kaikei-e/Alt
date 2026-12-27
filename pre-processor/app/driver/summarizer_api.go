@@ -20,8 +20,8 @@ import (
 
 // isTransportBusyError reports whether the error from http.Client.Do is likely
 // caused by the upstream pipeline being busy processing an in-flight request
-// for the same article (response header timeout, context deadline) or being
-// away (net dial errors), as opposed to a permanent failure.
+// for the same article (response header timeout, context deadline, net dial
+// errors), as opposed to a permanent failure.
 func isTransportBusyError(err error) bool {
 	if err == nil {
 		return false

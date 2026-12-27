@@ -54,8 +54,7 @@ type AuthInterceptor struct {
 // The verify key is mandatory: a missing key is indistinguishable from a
 // missing wiring/config step (vs. "auth intentionally disabled"), so this
 // fails closed at startup instead of constructing an interceptor that would
-// silently reject every request. The issuer and the audience are mandatory too:
-// an empty one would accept a token that names no issuer or audience.
+// silently reject every request.
 func NewAuthInterceptor(logger *slog.Logger, key ed25519.PublicKey, issuer, audience string) *AuthInterceptor {
 	if len(key) != ed25519.PublicKeySize {
 		if logger != nil {
@@ -63,6 +62,7 @@ func NewAuthInterceptor(logger *slog.Logger, key ed25519.PublicKey, issuer, audi
 		}
 		panic("alt-butterfly-facade: JWT backend token verify key is missing or not Ed25519; refusing to start auth interceptor (fail-closed)")
 	}
+	// An empty issuer would accept a token that names none.
 	if strings.TrimSpace(issuer) == "" || strings.TrimSpace(audience) == "" {
 		panic("alt-butterfly-facade: BACKEND_TOKEN_ISSUER and BACKEND_TOKEN_AUDIENCE must not be blank; refusing to start auth interceptor (fail-closed)")
 	}

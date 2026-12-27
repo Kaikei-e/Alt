@@ -28,9 +28,7 @@ var processingArticles sync.Map
 // the handler's context ever completing).
 const processingLockTimeout = 5 * time.Minute
 
-// TryAcquireLock attempts to acquire the dedup lock for articleID. ok is false
-// if another request for the same article is already in flight. Stale locks
-// (older than processingLockTimeout) are automatically replaced.
+// TryAcquireLock takes the dedup lock for articleID, replacing a stale one; ok is false while another request holds it.
 func TryAcquireLock(articleID string) (release func(), ok bool) {
 	return tryAcquire(&processingArticles, articleID)
 }

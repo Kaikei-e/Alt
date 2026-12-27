@@ -599,6 +599,7 @@ impl MorningPipeline {
 /// deterministic signals we already have. Pure / idempotent so the line
 /// is reproducible on reproject. The `is_degraded` flag is surfaced by
 /// the UI badge separately — no need to prefix the prose with "Partial".
+/// Without new threads, 1-3 name "this edition" instead of the night.
 ///
 /// Precedence:
 /// 1. Two or more labels → "X and Y led overnight — N new threads surfaced."
@@ -608,8 +609,6 @@ impl MorningPipeline {
 /// 4. No labels, no genres, overnight_count > 0 →
 ///    "Overnight brought N new threads across your feeds."
 /// 5. Nothing at all → "A quiet day across your feeds …"
-///
-/// Without new threads, 1-3 say what leads this edition instead of the night.
 fn build_through_line(
     section_labels: &[&str],
     dominant_genres: &[&str],
