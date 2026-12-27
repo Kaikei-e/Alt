@@ -105,14 +105,6 @@ def configure_logging(
     otel_config = OTelConfig()
     _otel_shutdown_holder[0] = init_otel_provider(otel_config)
 
-    # Instrument stdlib logging with OTel (set_logging_format=False preserves structlog formatting)
-    if otel_config.enabled:
-        try:
-            instrumentor = LoggingInstrumentor()
-            instrumentor.instrument(set_logging_format=False)  # pyrefly: ignore[missing-attribute]
-        except Exception as e:  # noqa: BLE001 — optional OTel logging instrumentation must not block startup
-            sys.stderr.write(f"Failed to initialize OTel LoggingInstrumentor: {e}\n")
-
     # Determine processors based on format
     if log_format == "json":
         renderer = structlog.processors.JSONRenderer()
@@ -150,6 +142,14 @@ def configure_logging(
     root_logger.handlers.clear()
     root_logger.addHandler(handler)
     root_logger.setLevel(getattr(logging, log_level.upper()))
+
+    # Adds its handler to the root logger, so it has to follow handlers.clear() above.
+    if otel_config.enabled:
+        try:
+            instrumentor = LoggingInstrumentor()
+            instrumentor.instrument(set_logging_format=False)  # pyrefly: ignore[missing-attribute]
+        except Exception as e:  # noqa: BLE001 — optional OTel logging instrumentation must not block startup
+            sys.stderr.write(f"Failed to initialize OTel LoggingInstrumentor: {e}\n")
 
     # Reduce noise from third-party libraries
     logging.getLogger("httpx").setLevel(logging.WARNING)
