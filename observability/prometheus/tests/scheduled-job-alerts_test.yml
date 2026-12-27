@@ -1,0 +1,111 @@
+# promtool unit tests for the shared "a scheduled job stopped getting anywhere" alert.
+#
+#   ./scripts/observability-validate.sh
+
+rule_files:
+  - ../rules/scheduled-job-alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  # Progress every hour, allowed silence 2h30m. Then two runs fail.
+  - interval: 5m
+    input_series:
+      - series: 'alt_job_max_silence_seconds{job="alt-harvester",service="alt-harvester",job_name="hourly-feed-collector"}'
+        values: '9000x120'
+      - series: 'alt_job_last_progress_timestamp_seconds{job="alt-harvester",service="alt-harvester",job_name="hourly-feed-collector"}'
+        values: '0x11 3600x11 7200x90'
+    alert_rule_test:
+      # 2h20m after the last progress: one run has failed, the next is due.
+      - eval_time: 4h20m
+        alertname: ScheduledJobNotProgressing
+        exp_alerts: []
+      - eval_time: 4h45m
+        alertname: ScheduledJobNotProgressing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              stack: platform
+              job: alt-harvester
+              job_name: hourly-feed-collector
+            exp_annotations:
+              summary: "hourly-feed-collector has not got anywhere for 2h 45m 0s"
+              description: |
+                Two runs in a row handled nothing although something was waiting,
+                or the job no longer runs. A job with nothing to do still reports
+                progress, so this is not an idle one.
+                Check: docker compose -f compose/compose.yaml -p alt logs alt-harvester
+                and look for "job failed" with job=hourly-feed-collector.
+
+  # The process restarts in the middle of an outage. The new process has not
+  # made progress yet, so it exports no timestamp, and the silence before the
+  # restart still counts.
+  - interval: 5m
+    input_series:
+      - series: 'alt_job_max_silence_seconds{job="alt-harvester",service="alt-harvester",job_name="hourly-feed-collector"}'
+        values: '9000x30 _ 9000x60'
+      - series: 'alt_job_last_progress_timestamp_seconds{job="alt-harvester",service="alt-harvester",job_name="hourly-feed-collector"}'
+        values: '3600x30 stale'
+    alert_rule_test:
+      - eval_time: 3h
+        alertname: ScheduledJobNotProgressing
+        exp_alerts: []
+      - eval_time: 4h
+        alertname: ScheduledJobNotProgressing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              stack: platform
+              job: alt-harvester
+              job_name: hourly-feed-collector
+            exp_annotations:
+              summary: "hourly-feed-collector has not got anywhere for 3h 0m 0s"
+              description: |
+                Two runs in a row handled nothing although something was waiting,
+                or the job no longer runs. A job with nothing to do still reports
+                progress, so this is not an idle one.
+                Check: docker compose -f compose/compose.yaml -p alt logs alt-harvester
+                and look for "job failed" with job=hourly-feed-collector.
+
+  # A job that has failed ever since it was first deployed, two hours in.
+  - interval: 5m
+    input_series:
+      - series: 'alt_job_max_silence_seconds{job="alt-harvester",service="alt-harvester",job_name="ogp-image-warmer"}'
+        values: '_x24 8400x60'
+    alert_rule_test:
+      - eval_time: 4h
+        alertname: ScheduledJobNotProgressing
+        exp_alerts: []
+      - eval_time: 5h
+        alertname: ScheduledJobNotProgressing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              stack: platform
+              job: alt-harvester
+              job_name: ogp-image-warmer
+            exp_annotations:
+              summary: "ogp-image-warmer has not got anywhere for 3h 0m 0s"
+              description: |
+                Two runs in a row handled nothing although something was waiting,
+                or the job no longer runs. A job with nothing to do still reports
+                progress, so this is not an idle one.
+                Check: docker compose -f compose/compose.yaml -p alt logs alt-harvester
+                and look for "job failed" with job=ogp-image-warmer.
+
+  # Nothing to do all day. The job confirms that every hour.
+  - interval: 5m
+    input_series:
+      - series: 'alt_job_max_silence_seconds{job="alt-harvester",service="alt-harvester",job_name="ogp-image-warmer"}'
+        values: '8400x240'
+      - series: 'alt_job_last_progress_timestamp_seconds{job="alt-harvester",service="alt-harvester",job_name="ogp-image-warmer"}'
+        values: '0+300x240'
+      # The dispatcher has its own page.
+      - series: 'alt_job_max_silence_seconds{job="alt-notifier",service="alt-notifier",job_name="push-dispatcher"}'
+        values: '34x240'
+      - series: 'alt_job_last_progress_timestamp_seconds{job="alt-notifier",service="alt-notifier",job_name="push-dispatcher"}'
+        values: '0x240'
+    alert_rule_test:
+      - eval_time: 20h
+        alertname: ScheduledJobNotProgressing
+        exp_alerts: []

@@ -430,3 +430,38 @@ func TestOgpImageWarmerJob_StopsAskingBrokenHoldStoreAfterFirstFailure(t *testin
 		})
 	}
 }
+
+func TestOgpImageWarmerJob_FailsWhenNoImageCouldBeFetchedOrStored(t *testing.T) {
+	unreachable := errors.New("dial tcp: connection refused")
+	for name, tc := range map[string]struct {
+		arrange func(w *warmerWorld)
+		failed  bool
+	}{
+		"every origin is unreachable": {func(w *warmerWorld) {
+			w.serve(unreachable, warmerImageURL(allowedHost, 1), warmerImageURL(allowedHost, 2))
+		}, true},
+		"the cache refuses every image": {func(w *warmerWorld) {
+			w.serve(pngBody(t), warmerImageURL(allowedHost, 1))
+			w.saveErr = errors.New("alt-data-hub is restarting")
+		}, true},
+		"one image arrives": {func(w *warmerWorld) {
+			w.serve(unreachable, warmerImageURL(allowedHost, 1))
+			w.serve(pngBody(t), warmerImageURL(allowedHost, 2))
+		}, false},
+		"the origin answers with something that is not an image": {func(w *warmerWorld) {
+			w.serve([]byte(undecodableBody), warmerImageURL(allowedHost, 1))
+		}, false},
+		"only hosts we may not ask": {func(w *warmerWorld) {
+			w.serve(pngBody(t), warmerImageURL(unknownHost, 1))
+		}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWarmerWorld()
+			tc.arrange(w)
+
+			err := warmerJob(w)(t.Context())
+
+			assert.Equal(t, tc.failed, err != nil, "err = %v", err)
+		})
+	}
+}
