@@ -341,3 +341,33 @@ async def test_a_failed_second_stage_keeps_the_links_of_the_first() -> None:
         (1, LIBRARY_URL, LIBRARY_ID),
         (2, FERRY_URL, FERRY_ID),
     ]
+
+
+@pytest.mark.asyncio
+async def test_the_prompt_dates_articles_by_their_day_in_japan() -> None:
+    usecase = _usecase(_answer(f"{LIBRARY_BULLET}[1]", f"{BRIDGE_BULLET}[2]"))
+
+    await usecase.generate_summary(_request())
+
+    material = _user_prompt(usecase)
+    # 16:30 UTC is already the next day in Japan.
+    assert "図書館の開館時間が延びる。 (公開日: 2026年12月27日)" in material
+    assert "橋の部品を取り替える。 (公開日: 2026年12月26日)" in material
+    assert "16:30" not in material
+    assert "2026-12-26" not in material
+    assert "出来事の日付は入力の文に書かれているときだけ書く" in material
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_publication_date_is_left_out() -> None:
+    request = _request()
+    sentence = _sentence("図書館が開く。", LIBRARY_URL, LIBRARY_ID, "someday")
+    cluster = request.clusters[0].model_copy(
+        update={"representative_sentences": [sentence, sentence]}
+    )
+    usecase = _usecase(_answer(f"{LIBRARY_BULLET}[1]"))
+
+    await usecase.generate_summary(request.model_copy(update={"clusters": [cluster]}))
+
+    assert "図書館が開く。 (公開日" not in _user_prompt(usecase)
+    assert "someday" not in _user_prompt(usecase)
