@@ -795,28 +795,31 @@ mod tests {
             relay.run(task_cancel).with_subscriber(subscriber).await;
         });
 
+        let logs = || {
+            String::from_utf8(
+                buf.0
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .clone(),
+            )
+            .expect("utf8")
+        };
         let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
-        while metrics.notification_outbox_last_tick_timestamp.get() <= 0.0
+        while !logs().contains("the age gauge is now stale")
             && tokio::time::Instant::now() < deadline
         {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
-        assert!(
-            metrics.notification_outbox_last_tick_timestamp.get() > 0.0,
-            "first failing tick must publish last_tick_timestamp"
-        );
 
         cancel.cancel();
         handle.await.expect("relay task exits on cancel");
 
-        let logs = String::from_utf8(
-            buf.0
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .clone(),
-        )
-        .expect("utf8");
+        let logs = logs();
         assert!(logs.contains("notification outbox relay tick failed"));
+        assert!(
+            metrics.notification_outbox_last_tick_timestamp.get() <= 0.0,
+            "a failing relay must not look like a running one"
+        );
         assert!(logs.contains("shutdown requested, stopping notification outbox relay"));
     }
 
