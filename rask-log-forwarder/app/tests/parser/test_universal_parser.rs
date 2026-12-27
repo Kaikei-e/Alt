@@ -89,8 +89,16 @@ async fn test_json_error_of_an_unmapped_service_keeps_its_level() {
     let parser = UniversalParser::new();
 
     for (word, level, want) in [
-        ("DNS_RESOLUTION_ERROR: no such host", "ERROR", LogLevel::Error),
-        ("FATAL: the database system is shutting down", "ERROR", LogLevel::Error),
+        (
+            "DNS_RESOLUTION_ERROR: no such host",
+            "ERROR",
+            LogLevel::Error,
+        ),
+        (
+            "FATAL: the database system is shutting down",
+            "ERROR",
+            LogLevel::Error,
+        ),
         ("HINT: see the server log", "WARN", LogLevel::Warn),
     ] {
         let line = serde_json::json!({"time": "2024-01-01T00:00:00Z", "level": level, "msg": "refresh failed", "error": word});
