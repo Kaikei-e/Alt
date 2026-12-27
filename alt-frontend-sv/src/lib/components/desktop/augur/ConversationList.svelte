@@ -1,5 +1,6 @@
 <script lang="ts">
 import { MessagesSquare, Trash2 } from "@lucide/svelte";
+import ConfirmActionDialog from "#lib/components/knowledge-home-admin/ConfirmActionDialog.svelte";
 import type { AugurConversationSummary } from "#lib/connect/index.js";
 import { formatAugurConversationLabel } from "#lib/utils/augur-entry.js";
 
@@ -49,10 +50,18 @@ function formatDateline(date: Date | null): string {
 	return `${m} ${d} · ${hh}:${mm}`;
 }
 
-async function handleDelete(event: MouseEvent, id: string) {
-	event.stopPropagation();
+let deleteTarget = $state<AugurConversationSummary | null>(null);
+let confirmOpen = $state(false);
+
+function labelOf(conv: AugurConversationSummary): string {
+	return formatAugurConversationLabel(conv.title) || "Untitled chat";
+}
+
+async function confirmDelete() {
+	if (!confirmOpen || !deleteTarget) return;
+	confirmOpen = false;
 	try {
-		await onDelete(id);
+		await onDelete(deleteTarget.id);
 	} catch {
 		/* surfaced via errorMessage */
 	}
@@ -103,7 +112,7 @@ async function handleDelete(event: MouseEvent, id: string) {
               onclick={() => onOpen(conv.id)}
             >
               <p class="item-title">
-                {formatAugurConversationLabel(conv.title) || "Untitled chat"}
+                {labelOf(conv)}
               </p>
               {#if conv.lastMessagePreview}
                 <p class="item-preview">
@@ -126,7 +135,10 @@ async function handleDelete(event: MouseEvent, id: string) {
               type="button"
               class="delete-button"
               aria-label="Delete conversation"
-              onclick={(e) => handleDelete(e, conv.id)}
+              onclick={() => {
+                deleteTarget = conv;
+                confirmOpen = true;
+              }}
             >
               <Trash2 size={16} strokeWidth={1.8} />
             </button>
@@ -149,6 +161,20 @@ async function handleDelete(event: MouseEvent, id: string) {
     {/if}
   {/if}
 </section>
+
+<ConfirmActionDialog
+  open={confirmOpen}
+  title="Delete conversation?"
+  description={deleteTarget
+    ? `“${labelOf(deleteTarget)}” will be deleted permanently.`
+    : ""}
+  confirmLabel="Delete"
+  variant="danger"
+  onConfirm={() => void confirmDelete()}
+  onCancel={() => {
+    confirmOpen = false;
+  }}
+/>
 
 <style>
   .conversation-list {
