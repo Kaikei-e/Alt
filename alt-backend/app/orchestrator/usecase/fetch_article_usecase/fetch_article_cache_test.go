@@ -604,7 +604,6 @@ func TestFetchCompliantArticle_SavesNothingWhenThePageHasNoArticle(t *testing.T)
 			user := domain.UserContext{UserID: uuid.MustParse("00000000-0000-0000-0000-000000000001")}
 
 			repo.EXPECT().FetchArticleByURL(gomock.Any(), gomock.Any()).Return(nil, nil).AnyTimes()
-			repo.EXPECT().IsDomainDeclined(gomock.Any(), gomock.Any(), gomock.Any()).Return(false, nil)
 			robots.EXPECT().IsPathAllowed(gomock.Any(), gomock.Any(), gomock.Any()).Return(true, nil)
 			fetcher.EXPECT().FetchArticleContents(gomock.Any(), articleURL.String()).Return(&page, nil)
 			repo.EXPECT().SaveArticle(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
