@@ -87,6 +87,8 @@ type ArticleHit struct {
 	Title   string
 	Content string
 	Tags    []string
+	// PublishedAt is RFC3339, empty when search-indexer does not know the date.
+	PublishedAt string
 }
 
 // RecapHit represents a raw recap search result from search-indexer.

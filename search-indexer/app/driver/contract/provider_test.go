@@ -176,10 +176,11 @@ func (f *fakeContractSearchEngine) SearchByUserID(ctx context.Context, query str
 	}
 	return []domain.SearchDocument{
 		{
-			ID:      "article-1",
-			Title:   "An LLM primer",
-			Content: "Some content",
-			Tags:    []string{"ai"},
+			ID:          "article-1",
+			Title:       "An LLM primer",
+			Content:     "Some content",
+			Tags:        []string{"ai"},
+			PublishedAt: time.Date(2026, 4, 18, 9, 0, 0, 0, time.UTC),
 		},
 	}, nil
 }
