@@ -155,6 +155,7 @@ export const connectSearchHitSchema = z
 		title: z.string().optional(),
 		content: z.string().optional(),
 		tags: z.array(z.string()).optional(),
+		publishedAt: timestampSchema.optional(),
 	})
 	.passthrough();
 

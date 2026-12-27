@@ -179,6 +179,7 @@ export async function searchFeedsClient(
 			published: item.published,
 			author: item.author ? { name: item.author } : undefined,
 			article_id: item.articleId,
+			tags: item.tags,
 		}));
 
 		return {

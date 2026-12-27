@@ -188,6 +188,7 @@ func mapHitsToGlobalArticleHits(hits []domain.SearchIndexerArticleHit, urlMap ma
 			Link:          urlMap[hit.ID],
 			Tags:          hit.Tags,
 			MatchedFields: matchedFields,
+			PublishedAt:   hit.PublishedAt,
 		}
 	}
 	return articleHits

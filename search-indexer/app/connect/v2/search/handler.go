@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -101,10 +102,11 @@ func (h *Handler) SearchArticles(
 			tags = []string{}
 		}
 		hits = append(hits, &searchv2.SearchHit{
-			Id:      doc.ID,
-			Title:   doc.Title,
-			Content: doc.Content,
-			Tags:    tags,
+			Id:          doc.ID,
+			Title:       doc.Title,
+			Content:     doc.Content,
+			Tags:        tags,
+			PublishedAt: formatPublishedAt(doc.PublishedAt),
 		})
 	}
 
@@ -115,6 +117,14 @@ func (h *Handler) SearchArticles(
 		Hits:               hits,
 		EstimatedTotalHits: result.EstimatedTotalHits,
 	}), nil
+}
+
+// formatPublishedAt leaves an unknown date empty instead of sending year 1.
+func formatPublishedAt(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.UTC().Format(time.RFC3339)
 }
 
 // SearchRecaps searches recap genres by tag name via Meilisearch.
