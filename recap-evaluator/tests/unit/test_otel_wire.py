@@ -154,11 +154,8 @@ def _run_client_in_subprocess(
     extra_env: dict[str, str] | None = None,
     span_name: str = "evaluator-wire-span",
     log_body: str = "evaluator-wire-log",
-    code: str | None = None,
-) -> str:
-    code = (
-        code
-        or f"""
+) -> None:
+    code = f"""
 import os, sys
 import opentelemetry.trace as trace_api
 import opentelemetry._logs as logs_api
@@ -183,7 +180,12 @@ try:
 finally:
     shutdown()
 """
-    )
+    _run_in_subprocess(code, token_file=token_file, endpoint=endpoint, extra_env=extra_env)
+
+
+def _run_in_subprocess(
+    code: str, *, token_file: str, endpoint: str, extra_env: dict[str, str] | None = None
+) -> str:
     env = os.environ.copy()
     src_dir = Path("src").resolve()
     env["PYTHONPATH"] = f"{src_dir}:{os.pathsep.join(sys.path)}"
@@ -274,10 +276,8 @@ def test_service_logs_reach_the_collector_and_stdout(
     rask_token_file: Path, otlp_server: HTTPServer
 ) -> None:
     """A log call after configure_logging() is exported once and still printed once."""
-    stdout = _run_client_in_subprocess(
-        token_file=str(rask_token_file),
-        endpoint=f"http://127.0.0.1:{otlp_server.server_port}",
-        code="""
+    stdout = _run_in_subprocess(
+        """
 import logging
 import structlog
 from recap_evaluator.utils.logging import configure_logging, shutdown_logging
@@ -288,6 +288,8 @@ logging.getLogger("uvicorn.error").warning("plain-stdlib-line")
 logging.getLogger("uvicorn.error").debug("below-the-level")
 shutdown_logging()
 """,
+        token_file=str(rask_token_file),
+        endpoint=f"http://127.0.0.1:{otlp_server.server_port}",
     )
 
     exported = [

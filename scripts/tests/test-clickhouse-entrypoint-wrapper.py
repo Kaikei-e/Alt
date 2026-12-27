@@ -279,13 +279,11 @@ def test_server_mode_refuses_non_local_migrate_host() -> None:
         assert res.client_calls == []
 
 
-async def _terminate_when_ready(
-    cmd: list[str], env: dict[str, str], ready: pathlib.Path
-) -> int | None:
-    proc = await asyncio.create_subprocess_exec(*cmd, env=env, stdout=asyncio.subprocess.DEVNULL)
+async def _terminate_once_started(cmd: list[str], env: dict[str, str]) -> int | None:
+    proc = await asyncio.create_subprocess_exec(*cmd, env=env, stdout=asyncio.subprocess.PIPE)
+    assert proc.stdout is not None
     async with asyncio.timeout(20):
-        while not ready.exists():
-            await asyncio.sleep(0.02)
+        await proc.stdout.readuntil(b"schema-applied\n")
         proc.terminate()
         return await proc.wait()
 
@@ -309,7 +307,7 @@ def test_server_mode_passes_a_stop_signal_on_and_waits_for_the_server() -> None:
             server,
             "#!/bin/bash\n"
             f"trap 'sleep 0.3; : > \"{flushed}\"; exit {UPSTREAM_EXIT_CODE}' TERM\n"
-            "for _ in $(seq 200); do sleep 0.05; done\n",
+            f'for _ in $(seq 200); do [ -e "{ready}" ] && echo schema-applied; sleep 0.05; done\n',
         )
         env = dict(os.environ)
         env.update(
@@ -322,7 +320,7 @@ def test_server_mode_passes_a_stop_signal_on_and_waits_for_the_server() -> None:
         )
         env.pop("CLICKHOUSE_MIGRATE_HOST", None)
 
-        rc = asyncio.run(_terminate_when_ready([BASH_BIN, str(WRAPPER_SCRIPT)], env, ready))
+        rc = asyncio.run(_terminate_once_started([BASH_BIN, str(WRAPPER_SCRIPT)], env))
 
         assert flushed.exists(), "the wrapper ended before the server had finished"
         assert rc == UPSTREAM_EXIT_CODE, f"expected the server's exit status, got {rc}"
