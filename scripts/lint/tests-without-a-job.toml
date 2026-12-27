@@ -1,4 +1,5 @@
-# Test files that no workflow and no lint target runs, each with the reason (ADR-001156).
+# Test files that no workflow and no lint target runs, each with the reason (ADR-001156), and
+# variables without which a test skips and that no job sets (ADR-001232).
 
 [[tests]]
 path = "alt-backend/app/integration_tests/"
@@ -19,3 +20,15 @@ reason = "Defect fixtures for the evaluation of review agents, not tests of this
 [[tests]]
 path = "scripts/harness/eval/scenarios/"
 reason = "Defect fixtures for the evaluation of review agents, not tests of this repository."
+
+[[variables]]
+name = "ALT_VERIFY06_CAPTURE_DIR"
+reason = "Writes evidence files to the directory it names, so run it by hand when that evidence is renewed."
+
+[[variables]]
+name = "RECAP_WORKER_EMBEDDING_MODEL_DIR"
+reason = "Needs the all-MiniLM-L12-v2 weights (over 100 MB), which only the image build downloads."
+
+[[variables]]
+name = "VERIFY_GOLDEN_REAL_REPO"
+reason = "Lints seven real Go modules again; the job of each module already does."

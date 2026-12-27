@@ -270,6 +270,7 @@ jobs:
 }
 
 // gatedFixture adds tests that skip, or do not compile, without something the job provides.
+// The check reads this file too, so no message here is whole on one line.
 func gatedFixture() map[string]string {
 	files := coveredFixture()
 	maps.Copy(files, map[string]string{
@@ -277,7 +278,7 @@ func gatedFixture() map[string]string {
 
 func TestLive(t *testing.T) {
 	if os.Getenv("LIVE_CA") != "1" {
-		t.Skip("set LIVE_CA=1 to run a disposable CA")
+		t.Skip("set ` + "LIVE_CA" + `=1 to run a disposable CA")
 	}
 }
 `,
@@ -286,7 +287,7 @@ func TestLive(t *testing.T) {
 		"svc-py/tests/unit/test_db.py": `_DSN = os.getenv("SVC_TEST_DSN", "")
 pytestmark = pytest.mark.skipif(
     not _DSN,
-    reason="SVC_TEST_DSN not set (needs a disposable database)",
+    reason="` + "SVC_TEST_DSN" + ` not set (needs a disposable database)",
 )
 `,
 		"svc-py/scripts/with-db.sh": "SVC_TEST_DSN=\"postgresql://127.0.0.1/svc\" \"$@\"\n",
@@ -295,7 +296,7 @@ pytestmark = pytest.mark.skipif(
 		"svc-rs/app/src/live.rs": `#[test]
 fn live() {
     if std::env::var("LIVE_CA").is_err() {
-        eprintln!("skipping: set LIVE_CA=1 to run a disposable CA");
+        eprintln!("skipping: set ` + "LIVE_CA" + `=1 to run a disposable CA");
         return;
     }
 }
@@ -323,6 +324,11 @@ func TestEveryTestHasAJobReportsWhatTheJobSkips(t *testing.T) {
 			map[string]string{".github/workflows/reusable-test-go.yaml": reusableWorkflow("go test -count=1 ./...", "        # LIVE_CA: \"1\"\n")}, "svc-go/app/live_test.go"},
 		{"python test whose job does not use the wrapper that sets the variable",
 			map[string]string{".github/workflows/py.yaml": pyWorkflow("all", "pytest -v")}, "svc-py/tests/unit/test_db.py"},
+		{"go test that skips when a variable is set, next to one that needs it",
+			map[string]string{
+				"svc-go/app/default_test.go":              "package main\n\nfunc TestDefault(t *testing.T) {\n\tt.Skip(\"SVC_URL is set, so the default does not apply\")\n}\n",
+				".github/workflows/reusable-test-go.yaml": reusableWorkflow("go test -count=1 ./...", ""),
+			}, "svc-go/app/live_test.go"},
 		{"rust unit test whose variable no job sets",
 			map[string]string{".github/workflows/reusable-test-rust.yaml": reusableWorkflow("cargo test --all", "")}, "svc-rs/app/src/live.rs"},
 		{"feature that only the image is built with",
