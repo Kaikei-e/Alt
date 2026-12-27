@@ -13,6 +13,7 @@ export type TranslateButtonState = "idle" | "loading" | "error" | "success";
 export interface UseTranslate {
 	readonly translation: string | null;
 	readonly isTranslating: boolean;
+	readonly isPartial: boolean;
 	readonly translationError: string | null;
 	readonly showTranslation: boolean;
 	readonly targetLanguage: string;
@@ -31,6 +32,7 @@ export interface UseTranslate {
 
 export function useTranslate(): UseTranslate {
 	let isTranslating = $state(false);
+	let isPartial = $state(false);
 	let translation = $state<string | null>(null);
 	let translationError = $state<string | null>(null);
 	let showTranslation = $state(false);
@@ -57,6 +59,7 @@ export function useTranslate(): UseTranslate {
 		abort();
 
 		isTranslating = true;
+		isPartial = false;
 		translationError = null;
 		translation = "";
 		targetLanguage = lang;
@@ -80,20 +83,13 @@ export function useTranslate(): UseTranslate {
 					translation = (translation || "") + chunk;
 				},
 				{},
-				(_result) => {
+				(result) => {
+					isPartial = result.isTruncated;
 					isTranslating = false;
 					abortController = null;
 				},
 				(error) => {
 					if (error.name === "AbortError") {
-						isTranslating = false;
-						abortController = null;
-						return;
-					}
-					if (
-						error.message?.includes("abort") ||
-						error.message?.includes("cancel")
-					) {
 						isTranslating = false;
 						abortController = null;
 						return;
@@ -119,12 +115,6 @@ export function useTranslate(): UseTranslate {
 				},
 			);
 		} catch (err) {
-			if (err instanceof Error) {
-				if (err.name === "AbortError") return;
-				if (err.message.includes("abort") || err.message.includes("cancel")) {
-					return;
-				}
-			}
 			translationError =
 				err instanceof Error ? err.message : "Failed to translate article";
 			isTranslating = false;
@@ -152,6 +142,7 @@ export function useTranslate(): UseTranslate {
 	function reset() {
 		abort();
 		isTranslating = false;
+		isPartial = false;
 		translation = null;
 		translationError = null;
 		showTranslation = false;
@@ -165,6 +156,9 @@ export function useTranslate(): UseTranslate {
 		},
 		get isTranslating() {
 			return isTranslating;
+		},
+		get isPartial() {
+			return isPartial;
 		},
 		get translationError() {
 			return translationError;

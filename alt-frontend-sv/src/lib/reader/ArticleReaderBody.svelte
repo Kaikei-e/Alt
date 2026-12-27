@@ -36,6 +36,11 @@ const translatedParagraphs = $derived.by(() => {
 		.map((paragraph) => paragraph.trim())
 		.filter(Boolean);
 });
+
+const translationLabel = $derived.by(() => {
+	if (reader.translator.translationError) return "TRANSLATION INTERRUPTED";
+	return reader.translator.isPartial ? "PARTIALLY TRANSLATED" : "TRANSLATED";
+});
 </script>
 
 <PageKicker
@@ -126,7 +131,7 @@ const translatedParagraphs = $derived.by(() => {
 						<span>TRANSLATION ERROR</span>
 					{:else}
 						<Languages class="h-3.5 w-3.5" />
-						<span>TRANSLATED · {reader.translator.targetLanguage.toUpperCase()}</span>
+						<span>{translationLabel} · {reader.translator.targetLanguage.toUpperCase()}</span>
 					{/if}
 				</div>
 				<div class="translation-banner__controls">
@@ -184,6 +189,10 @@ const translatedParagraphs = $derived.by(() => {
 						>
 							Stream interrupted. Translation may be incomplete.
 						</p>
+					{:else if reader.translator.isPartial}
+						<p class="translation-partial" data-testid="translation-partial">
+							This article is too long to translate in full. Only the first part is shown.
+						</p>
 					{/if}
 				</div>
 			{/if}
@@ -200,6 +209,7 @@ const translatedParagraphs = $derived.by(() => {
 		{/if}
 		<div
 			class="reading-end-sentinel"
+			hidden={reader.translator.showTranslation && reader.translator.isTranslating}
 			bind:this={reader.endSentinelEl}
 			aria-hidden="true"
 		></div>
@@ -362,6 +372,15 @@ const translatedParagraphs = $derived.by(() => {
 
 	.translation-error p {
 		margin: 0;
+	}
+
+	.translation-partial {
+		margin: 1rem 0 0;
+		padding-left: 0.75rem;
+		border-left: 3px solid var(--alt-primary, #2f4f4f);
+		font-family: var(--font-body);
+		font-size: 0.85rem;
+		color: var(--alt-slate, #555555);
 	}
 
 	.translation-interrupted {
