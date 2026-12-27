@@ -7,6 +7,7 @@ import pytest
 
 from news_creator.config.config import NewsCreatorConfig
 from news_creator.config.llm_config import LLMConfig
+from news_creator.driver._llamacpp_common import build_completions_payload
 
 pytestmark = pytest.mark.usefixtures("dummy_redis_password_file")
 
@@ -117,3 +118,19 @@ def test_llm_backend_logs_selected_backend_at_startup(
         f"Expected INFO startup log containing {expected_marker!r}, "
         f"got: {info_messages}"
     )
+
+
+@pytest.mark.parametrize(("configured", "sent"), [(None, 0.05), ("0.1", 0.1)])
+def test_min_p_reaches_the_llama_server_request(
+    monkeypatch: pytest.MonkeyPatch, configured: str | None, sent: float
+) -> None:
+    """The sampler must not depend on whatever default the backend ships with."""
+    monkeypatch.delenv("LLM_MIN_P", raising=False)
+    if configured is not None:
+        monkeypatch.setenv("LLM_MIN_P", configured)
+
+    payload = build_completions_payload(
+        {"prompt": "x", "options": NewsCreatorConfig().get_llm_options()}, "model"
+    )
+
+    assert payload["min_p"] == pytest.approx(sent)
