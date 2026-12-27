@@ -990,6 +990,28 @@ mod tests {
     }
 
     #[test]
+    fn the_headline_names_topics_and_not_fixed_sections() {
+        let section = |key: &str, title: &str| {
+            serde_json::from_value::<
+                crate::clients::news_creator::models::MorningLetterResponseSection,
+            >(serde_json::json!({ "key": key, "title": title, "bullets": ["b"] }))
+            .expect("section should deserialize")
+        };
+        let sections = [
+            section("top3", "Top 3 Stories"),
+            section("what_changed", "What Moved Overnight"),
+            section("by_genre:law_crime", "Top 3 Stories"),
+            section("by_genre:education", "Education Updates"),
+            section("by_genre:film_tv", "Film & TV Updates"),
+        ];
+
+        assert_eq!(
+            super::editorial_labels_for(&sections, 2),
+            ["Education Updates", "Film & TV Updates"]
+        );
+    }
+
+    #[test]
     fn through_line_quiet_day() {
         let line = super::build_through_line(&[], &[], 0);
         assert!(
@@ -1087,6 +1109,7 @@ mod tests {
     fn genre(name: &str) -> GenreWithSummary {
         GenreWithSummary {
             genre_name: name.to_string(),
+            article_count: 1,
             summary_ja: None,
             title_ja: None,
             bullets_ja: None,
@@ -1216,6 +1239,75 @@ mod tests {
         }];
         let capped = cap_recap_inputs_for_prompt(inputs);
         assert!(capped.is_empty());
+    }
+
+    #[test]
+    fn topics_with_the_most_articles_survive_the_genre_cap() {
+        let genres: Vec<GenreWithSummary> = [
+            ("ai_data", 2),
+            ("cybersecurity", 1),
+            ("education", 1),
+            ("film_tv", 5),
+            ("games_esports", 1),
+            ("health_medicine", 1),
+            ("internet_platforms", 1),
+            ("law_crime", 1),
+            ("software_dev", 9),
+            ("space_astronomy", 3),
+        ]
+        .into_iter()
+        .map(|(name, article_count)| GenreWithSummary {
+            bullets_ja: Some(serde_json::json!(["新しい計画が発表された"])),
+            article_count,
+            ..genre(name)
+        })
+        .collect();
+
+        let kept: Vec<String> = cap_recap_inputs_for_prompt(super::build_recap_inputs(&genres, 3))
+            .into_iter()
+            .map(|input| input.genre)
+            .collect();
+
+        assert_eq!(
+            kept,
+            [
+                "software_dev",
+                "film_tv",
+                "space_astronomy",
+                "ai_data",
+                "cybersecurity",
+                "education",
+                "games_esports",
+                "health_medicine",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_busy_night_keeps_the_newest_articles_in_order() {
+        let articles: Vec<crate::pipeline::dedup::DeduplicatedArticle> = (0..60)
+            .map(|i| crate::pipeline::dedup::DeduplicatedArticle {
+                id: Uuid::new_v4().to_string(),
+                title: Some(format!("headline {i}")),
+                sentences: vec![],
+                sentence_hashes: vec![],
+                language: "ja".to_string(),
+                published_at: None,
+                source_url: None,
+                tags: vec![],
+                duplicates: vec![],
+            })
+            .collect();
+
+        let (groups, overnight) = super::build_overnight_groups(&articles);
+
+        assert_eq!(groups.len(), 60);
+        let kept: Vec<&str> = overnight
+            .iter()
+            .map(|group| group.articles[0].text.as_str())
+            .collect();
+        let newest: Vec<String> = (0..40).map(|i| format!("headline {i}")).collect();
+        assert_eq!(kept, newest);
     }
 
     #[test]
@@ -1459,6 +1551,7 @@ mod tests {
     fn sample_valid_genres() -> Vec<GenreWithSummary> {
         vec![GenreWithSummary {
             genre_name: "ai_data".to_string(),
+            article_count: 1,
             summary_ja: None,
             title_ja: Some("AI動向".to_string()),
             bullets_ja: Some(serde_json::json!(["新しいモデルが公開された"])),

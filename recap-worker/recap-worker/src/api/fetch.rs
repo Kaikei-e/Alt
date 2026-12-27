@@ -1154,12 +1154,14 @@ mod tests {
             genres: vec![
                 crate::store::models::GenreWithSummary {
                     genre_name: "ai_data".to_string(),
+                    article_count: 1,
                     summary_ja: Some("AI summary".to_string()),
                     title_ja: None,
                     bullets_ja: None,
                 },
                 crate::store::models::GenreWithSummary {
                     genre_name: "space_astronomy".to_string(),
+                    article_count: 1,
                     summary_ja: Some("Space summary".to_string()),
                     title_ja: None,
                     bullets_ja: None,

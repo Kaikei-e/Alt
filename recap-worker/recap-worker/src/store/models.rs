@@ -20,6 +20,8 @@ pub struct GenreWithSummary {
     pub summary_ja: Option<String>,
     pub title_ja: Option<String>,
     pub bullets_ja: Option<Value>,
+    /// Articles assigned to the genre; a split genre carries its parent's count.
+    pub article_count: i64,
 }
 
 /// Recap search hit — a genre from a completed job matching a search term.

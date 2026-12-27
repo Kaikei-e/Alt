@@ -238,6 +238,7 @@ impl RecapDao {
                 summary_ja: row.try_get("summary_ja").ok(),
                 title_ja: row.try_get("title_ja").ok(),
                 bullets_ja: row.try_get("bullets_ja").ok(),
+                article_count: 0,
             });
         }
 

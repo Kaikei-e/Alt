@@ -474,6 +474,7 @@ impl RecapReadDao for ThreeDayRecapFixtureDao {
             .iter()
             .map(|g| GenreWithSummary {
                 genre_name: g.genre_name.clone(),
+                article_count: 1,
                 summary_ja: Some(g.summary_ja.clone()),
                 title_ja: None,
                 bullets_ja: None,
