@@ -26,9 +26,7 @@ const excerptId = `${uid}-excerpt`;
 const noteId = `${uid}-note`;
 
 const validArticleId = $derived(isUuid(articleId) ? articleId : null);
-const takeaways = $derived(
-	validArticleId ? takeawaysOf(validArticleId) : null,
-);
+const takeaways = $derived(validArticleId ? takeawaysOf(validArticleId) : null);
 
 let activeStance = $state<AnnotationStance | null>(null);
 let excerpt = $state("");

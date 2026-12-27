@@ -74,48 +74,54 @@ describe("ArticleReaderOverlay layout", () => {
 		);
 	});
 
-	it.each([
-		180, 206, 277, 360, 640, 985,
-	])("keeps every overlay control on screen when zoom leaves %ipx of width", async (width) => {
-		await testPage.viewport(width, 600);
-		mockGetFeedContent.mockResolvedValue({
-			content: "<p>Zoomed bar test.</p>",
-			article_id: "art-zoom-2",
-		});
-		await render(ArticleReaderOverlay);
-		openReaderOverlay({
-			surface: ReadingSurface.GALLERY,
-			items: [1, 2, 3].map((n) => ({
-				articleId: `art-zoom-${n}`,
-				url: `https://example.com/zoom-${n}`,
-				title: `Zoom ${n}`,
-			})),
-			currentIndex: 1,
-			onMarkAsRead: vi.fn(),
-		});
-		await expect
-			.element(testPage.getByText("Zoomed bar test."))
-			.toBeInTheDocument();
+	it.each([180, 206, 277, 360, 640, 985])(
+		"keeps every overlay control on screen when zoom leaves %ipx of width",
+		async (width) => {
+			await testPage.viewport(width, 600);
+			mockGetFeedContent.mockResolvedValue({
+				content: "<p>Zoomed bar test.</p>",
+				article_id: "art-zoom-2",
+			});
+			await render(ArticleReaderOverlay);
+			openReaderOverlay({
+				surface: ReadingSurface.GALLERY,
+				items: [1, 2, 3].map((n) => ({
+					articleId: `art-zoom-${n}`,
+					url: `https://example.com/zoom-${n}`,
+					title: `Zoom ${n}`,
+				})),
+				currentIndex: 1,
+				onMarkAsRead: vi.fn(),
+			});
+			await expect
+				.element(testPage.getByText("Zoomed bar test."))
+				.toBeInTheDocument();
 
-		const bar = testPage.getByRole("banner", { name: "Article actions" });
-		const controls = [
-			...bar.getByRole("button").elements(),
-			...bar.getByRole("link").elements(),
-		];
-		expect(controls).toHaveLength(9);
-		for (const control of controls) {
-			const { left, right, top, bottom, width: w } =
-				control.getBoundingClientRect();
-			expect(left).toBeGreaterThanOrEqual(0);
-			expect(right).toBeLessThanOrEqual(width);
-			expect(w).toBeGreaterThanOrEqual(36);
-			expect(
-				control.contains(
-					document.elementFromPoint((left + right) / 2, (top + bottom) / 2),
-				),
-			).toBe(true);
-		}
-	});
+			const bar = testPage.getByRole("banner", { name: "Article actions" });
+			const controls = [
+				...bar.getByRole("button").elements(),
+				...bar.getByRole("link").elements(),
+			];
+			expect(controls).toHaveLength(9);
+			for (const control of controls) {
+				const {
+					left,
+					right,
+					top,
+					bottom,
+					width: w,
+				} = control.getBoundingClientRect();
+				expect(left).toBeGreaterThanOrEqual(0);
+				expect(right).toBeLessThanOrEqual(width);
+				expect(w).toBeGreaterThanOrEqual(36);
+				expect(
+					control.contains(
+						document.elementFromPoint((left + right) / 2, (top + bottom) / 2),
+					),
+				).toBe(true);
+			}
+		},
+	);
 
 	it("shows a failure notice on top of the open reader", async () => {
 		await testPage.viewport(390, 800);
@@ -145,8 +151,8 @@ describe("ArticleReaderOverlay layout", () => {
 
 		const notice = testPage.getByText("It failed.").element();
 		const { left, top, width, height } = notice.getBoundingClientRect();
-		expect(
-			document.elementFromPoint(left + width / 2, top + height / 2),
-		).toBe(notice);
+		expect(document.elementFromPoint(left + width / 2, top + height / 2)).toBe(
+			notice,
+		);
 	});
 });

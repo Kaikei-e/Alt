@@ -451,7 +451,7 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 
 	function handleTranslate() {
 		if (translator.buttonState === "success") {
-			toggleTranslationView();
+			void toggleTranslationView();
 			return;
 		}
 		if (!articleUrl) return;

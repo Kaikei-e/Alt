@@ -704,9 +704,7 @@ describe("Visual Preview page continuity across a rotation", () => {
 				await pause(600);
 			}
 
-			expect(readUrls()).toEqual(
-				[1, 2, 3].map((n) => feed(n).normalizedUrl),
-			);
+			expect(readUrls()).toEqual([1, 2, 3].map((n) => feed(n).normalizedUrl));
 			await expectOpen(4);
 		});
 

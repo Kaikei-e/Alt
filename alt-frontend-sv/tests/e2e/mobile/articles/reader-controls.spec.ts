@@ -17,10 +17,9 @@ test.describe("Reader controls on a narrow screen", () => {
 		);
 		await mobileViewedPage.goto();
 
-		const button = page
-			.getByTestId("feed-list")
-			.getByRole("button", { name: /details/i })
-			.first();
+		const button = mobileViewedPage.feedList.getByRole("button", {
+			name: "Show details for Read Article",
+		});
 		await expect(button).toBeVisible();
 		const overflow = await button.evaluate((el) => {
 			const label = document.createRange();
@@ -50,7 +49,7 @@ test.describe("Reader controls on a narrow screen", () => {
 		);
 		await expect(page.getByText("Zoomed article body.")).toBeVisible();
 
-		const bar = page.getByRole("banner", { name: "Article actions" });
+		const bar = page.getByLabel("Article actions");
 		const controls = [
 			...(await bar.getByRole("button").all()),
 			...(await bar.getByRole("link").all()),

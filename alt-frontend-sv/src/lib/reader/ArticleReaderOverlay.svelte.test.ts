@@ -1065,7 +1065,9 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 		expect(railRect.width).toBeGreaterThanOrEqual(380);
 
 		// Verify exact vertical action ordering: Read today -> Re-fetch -> Translate -> Summarize -> Open original
-		const actionCluster = rail.element().querySelector(".reader-actions-cluster");
+		const actionCluster = rail
+			.element()
+			.querySelector(".reader-actions-cluster");
 		expect(actionCluster).not.toBeNull();
 		const orderedTestIds = Array.from(actionCluster?.children ?? []).map(
 			(el) =>
@@ -1245,9 +1247,9 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 
 			await goThere.click();
 			await vi.waitFor(() =>
-				expect(isOnScreen(testPage.getByText("A short summary.").element())).toBe(
-					true,
-				),
+				expect(
+					isOnScreen(testPage.getByText("A short summary.").element()),
+				).toBe(true),
 			);
 			await expect.element(goThere).not.toBeInTheDocument();
 		});
