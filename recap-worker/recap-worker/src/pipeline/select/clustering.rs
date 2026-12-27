@@ -72,10 +72,7 @@ pub(crate) async fn subcluster_others(
                 for (i, &cluster_id) in kmeans.assignments.iter().enumerate() {
                     if let Some(assignment) = others.get_mut(i) {
                         let new_genre = format!("other.{}", cluster_id);
-                        // Insert at index 0 to make it primary
-                        assignment.genres.insert(0, new_genre.clone());
-                        assignment.genre_scores.insert(new_genre.clone(), 100);
-                        assignment.genre_confidence.insert(new_genre, 1.0);
+                        relabel_as_subgenre(assignment, "other", new_genre);
                     }
                 }
             }
@@ -191,6 +188,19 @@ async fn split_large_genre(
     genre_assignments
 }
 
+/// Makes `subgenre` the primary genre while the parent's score keeps ranking the article.
+fn relabel_as_subgenre(assignment: &mut GenreAssignment, parent: &str, subgenre: String) {
+    if let Some(score) = assignment.genre_scores.get(parent).copied() {
+        assignment.genre_scores.insert(subgenre.clone(), score);
+    }
+    if let Some(confidence) = assignment.genre_confidence.get(parent).copied() {
+        assignment
+            .genre_confidence
+            .insert(subgenre.clone(), confidence);
+    }
+    assignment.genres.insert(0, subgenre);
+}
+
 fn apply_subgenre_labels(
     genre: &str,
     genre_assignments: &mut [GenreAssignment],
@@ -232,10 +242,7 @@ fn apply_subgenre_labels(
         }
         // Format: base_001, base_002, etc. (1-indexed)
         let subgenre = format!("{}_{:03}", genre, cluster_id + 1);
-        // Insert at index 0 to make it primary
-        assignment.genres.insert(0, subgenre.clone());
-        assignment.genre_scores.insert(subgenre.clone(), 100);
-        assignment.genre_confidence.insert(subgenre, 1.0);
+        relabel_as_subgenre(assignment, genre, subgenre);
         labeled += 1;
     }
 

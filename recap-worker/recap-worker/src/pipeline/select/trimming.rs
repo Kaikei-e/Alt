@@ -1,7 +1,8 @@
 //! Assignment trimming for the select stage.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
+use crate::pipeline::evidence::extract_domain;
 use crate::pipeline::genre::{GenreAssignment, GenreBundle};
 
 use super::scoring::calculate_score;
@@ -24,18 +25,20 @@ pub(crate) fn trim_assignments(
         by_genre.entry(g).or_default().push(assignment);
     }
 
-    for (genre, mut candidates) in by_genre {
-        // Sort by score descending
-        candidates.sort_by(|a, b| {
-            let score_a = calculate_score(a);
-            let score_b = calculate_score(b);
+    for (genre, candidates) in by_genre {
+        let mut scored: Vec<(f32, GenreAssignment)> = candidates
+            .into_iter()
+            .map(|assignment| (calculate_score(&assignment), assignment))
+            .collect();
+        scored.sort_by(|(score_a, a), (score_b, b)| {
             score_b
-                .partial_cmp(&score_a)
-                .unwrap_or(std::cmp::Ordering::Equal)
+                .total_cmp(score_a)
+                .then_with(|| b.article.published_at.cmp(&a.article.published_at))
+                .then_with(|| a.article.id.cmp(&b.article.id))
         });
 
         // Determine limits
-        let total_in_genre = candidates.len() as f64;
+        let total_in_genre = scored.len() as f64;
         let computed_f64 = (total_in_genre * 0.1).ceil().max(0.0);
         // computed_f64は既に非負（.max(0.0)で保証）かつusize::MAX以下であることを確認済み
         let dynamic_min = if computed_f64 <= usize::MAX as f64 && computed_f64 >= 0.0 {
@@ -53,60 +56,27 @@ pub(crate) fn trim_assignments(
         let effective_min = base_min.max(dynamic_min);
         let adjusted_max = max_articles_per_genre.max(effective_min * 2);
 
-        // Group by source for Round-Robin
-        let mut by_source: HashMap<String, std::collections::VecDeque<GenreAssignment>> =
-            HashMap::new();
-        for c in candidates {
-            // simple hostname extraction or just use source_url as is
-            let source = c
-                .article
-                .source_url
-                .as_deref()
-                .unwrap_or("unknown")
-                .to_string();
-            by_source.entry(source).or_default().push_back(c);
+        // Publishers take turns, in the order of their best article.
+        let mut publishers: Vec<VecDeque<GenreAssignment>> = Vec::new();
+        let mut publisher_index: HashMap<Option<String>, usize> = HashMap::new();
+        for (_, assignment) in scored {
+            let host = extract_domain(assignment.article.source_url.as_deref());
+            let index = *publisher_index.entry(host).or_insert_with(|| {
+                publishers.push(VecDeque::new());
+                publishers.len() - 1
+            });
+            publishers[index].push_back(assignment);
         }
 
-        // Round-robin selection
         let mut genre_selected = Vec::new();
-        let mut sources: Vec<String> = by_source.keys().cloned().collect();
-        // Sort sources to be deterministic? Or random?
-        // Deterministic is better. Sort by best article score in that source?
-        // For now just sort by name for stability.
-        sources.sort();
-
-        while genre_selected.len() < adjusted_max && !by_source.is_empty() {
-            let mut articles_picked_this_round = 0;
-            let mut empty_sources = Vec::new();
-
-            for source in &sources {
-                if let Some(deque) = by_source.get_mut(source) {
-                    if let Some(article) = deque.pop_front() {
-                        genre_selected.push(article);
-                        articles_picked_this_round += 1;
-                    }
-                    if deque.is_empty() {
-                        empty_sources.push(source.clone());
-                    }
-                }
-                if genre_selected.len() >= adjusted_max {
-                    break;
-                }
+        while genre_selected.len() < adjusted_max && !publishers.is_empty() {
+            for queue in publishers
+                .iter_mut()
+                .take(adjusted_max - genre_selected.len())
+            {
+                genre_selected.extend(queue.pop_front());
             }
-
-            // Cleanup empty sources
-            for s in empty_sources {
-                by_source.remove(&s);
-            }
-
-            // Remove keys from sources list effectively?
-            // We just rebuild sources list or ignore missing ones?
-            // Efficiency: sources list is small (dozens).
-            sources.retain(|s| by_source.contains_key(s));
-
-            if articles_picked_this_round == 0 {
-                break;
-            }
+            publishers.retain(|queue| !queue.is_empty());
         }
         selected.append(&mut genre_selected);
     }

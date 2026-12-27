@@ -297,7 +297,7 @@ fn calculate_score(
     final_score.max(0.0)
 }
 
-fn extract_domain(url: Option<&str>) -> Option<String> {
+pub(crate) fn extract_domain(url: Option<&str>) -> Option<String> {
     url.and_then(|u| {
         u.split("://")
             .nth(1)
