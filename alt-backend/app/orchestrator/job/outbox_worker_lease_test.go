@@ -56,16 +56,17 @@ func TestProcessOutboxEvents_CountsOnlyOutcomesThatReachedTheRow(t *testing.T) {
 		message string
 		// otherCounter is where the unwritten event shows up, if anywhere.
 		otherCounter string
+		tickErr      error
 	}{
 		{name: "delivered, lease lost", rag: &alwaysFailRagIntegration{}, writeErr: domain.ErrLeaseLost,
 			counter: "alt_harvester_outbox_events_processed_total", level: "WARN", message: lostMessage},
-		{name: "released, lease lost", rag: transient, writeErr: domain.ErrLeaseLost,
+		{name: "released, lease lost", rag: transient, writeErr: domain.ErrLeaseLost, tickErr: errNothingDelivered,
 			counter: "alt_harvester_outbox_events_retried_total", level: "WARN", message: lostMessage},
-		{name: "failed, lease lost", rag: rejected, writeErr: domain.ErrLeaseLost,
+		{name: "failed, lease lost", rag: rejected, writeErr: domain.ErrLeaseLost, tickErr: errNothingDelivered,
 			counter: "alt_harvester_outbox_events_failed_total", level: "WARN", message: lostMessage},
 		{name: "delivered, provider unreachable", rag: &alwaysFailRagIntegration{}, writeErr: errors.New("connection refused"),
 			counter: "alt_harvester_outbox_events_processed_total", level: "ERROR", message: "Failed to update outbox event status"},
-		{name: "released, provider unreachable", rag: transient, writeErr: errors.New("connection refused"),
+		{name: "released, provider unreachable", rag: transient, writeErr: errors.New("connection refused"), tickErr: errNothingDelivered,
 			counter: "alt_harvester_outbox_events_retried_total", level: "ERROR", message: "Failed to release outbox event for retry",
 			otherCounter: "alt_harvester_outbox_events_release_failed_total"},
 	}
@@ -93,7 +94,8 @@ func TestProcessOutboxEvents_CountsOnlyOutcomesThatReachedTheRow(t *testing.T) {
 				lost: map[string]error{unwritten: tt.writeErr},
 			}
 
-			require.NoError(t, processOutboxEvents(context.Background(), repo, tt.rag, &stubKnowledgeEventPort{}, newOutboxRetryTracker()))
+			err := processOutboxEvents(context.Background(), repo, tt.rag, &stubKnowledgeEventPort{}, newOutboxRetryTracker())
+			require.ErrorIs(t, err, tt.tickErr)
 
 			assert.Empty(t, repo.statusOf(unwritten))
 			assert.NotEmpty(t, repo.statusOf(ours), "the rest of the batch still runs")
@@ -129,7 +131,8 @@ func TestProcessOutboxEvents_CancelledTickReleasesPastALostLease(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	require.NoError(t, processOutboxEvents(ctx, repo, &alwaysFailRagIntegration{}, &stubKnowledgeEventPort{}, newOutboxRetryTracker()))
+	err := processOutboxEvents(ctx, repo, &alwaysFailRagIntegration{}, &stubKnowledgeEventPort{}, newOutboxRetryTracker())
+	require.ErrorIs(t, err, errNothingDelivered)
 
 	assert.Empty(t, repo.statusOf(first))
 	assert.Equal(t, string(domain.OutboxPending), repo.statusOf(second))
