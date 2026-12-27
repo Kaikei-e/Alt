@@ -460,12 +460,12 @@ function handleOpenArticle(index: number) {
 						<span class="loading-text">Discovering&hellip;</span>
 					</div>
 				{:else if refreshError}
-					<div class="error-stripe">
+					<div class="error-stripe" role="alert">
 						<p class="error-text">{refreshError}</p>
 						<button
 							type="button"
 							onclick={handleRefresh}
-							class="error-link"
+							class="error-link min-h-[44px]"
 						>
 							Try again
 						</button>
