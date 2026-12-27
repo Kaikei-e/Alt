@@ -239,16 +239,11 @@ syntax_check_migrations() {
     log_success "All migration syntax validated successfully"
 }
 
+# The migrations have no down scripts.
 rollback_migrations() {
-    local target_version="${1:-}"
-
-    if [ -z "$target_version" ]; then
-        log_error "Rollback target version required"
-        exit 1
-    fi
-
-    log_warn "Rolling back to version: $target_version"
-    log_warn "Manual rollback may be required - check Atlas documentation"
+    log_error "Rollback is not supported; the database was not changed"
+    log_error "Write a new forward migration, or restore a dump (docs/runbooks/backup-restore.md)"
+    exit 1
 }
 
 main() {
@@ -284,17 +279,15 @@ main() {
             apply_migrations
             ;;
         "rollback")
-            check_requirements
-            test_connection
-            rollback_migrations "${2:-}"
+            rollback_migrations
             ;;
         "help")
-            echo "Usage: $0 {status|validate|syntax-check|init|apply|rollback <version>|help}"
+            echo "Usage: $0 {status|validate|syntax-check|init|apply|rollback|help}"
             exit 0
             ;;
         *)
             log_error "Unknown command: $command"
-            echo "Usage: $0 {status|validate|syntax-check|init|apply|rollback <version>|help}"
+            echo "Usage: $0 {status|validate|syntax-check|init|apply|rollback|help}"
             exit 1
             ;;
     esac

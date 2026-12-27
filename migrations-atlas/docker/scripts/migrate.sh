@@ -256,19 +256,11 @@ syntax_check_migrations() {
     log_success "All migration syntax validated successfully"
 }
 
-# Rollback migrations (if supported)
+# The migrations have no down scripts.
 rollback_migrations() {
-    local target_version="${1:-}"
-
-    if [ -z "$target_version" ]; then
-        log_error "Rollback target version required"
-        exit 1
-    fi
-
-    log_warn "Rolling back to version: $target_version"
-
-    # Note: Atlas rollback depends on version and configuration
-    log_warn "Manual rollback may be required - check Atlas documentation"
+    log_error "Rollback is not supported; the database was not changed"
+    log_error "Write a new forward migration, or restore a dump (docs/runbooks/backup-restore.md)"
+    exit 1
 }
 
 # Main execution
@@ -305,12 +297,10 @@ main() {
             apply_migrations
             ;;
         "rollback")
-            check_requirements
-            test_connection
-            rollback_migrations "${2:-}"
+            rollback_migrations
             ;;
         "help")
-            echo "Usage: $0 {status|validate|syntax-check|init|apply|rollback <version>|help}"
+            echo "Usage: $0 {status|validate|syntax-check|init|apply|rollback|help}"
             echo ""
             echo "Commands:"
             echo "  status       - Check migration status (requires database)"
@@ -318,13 +308,13 @@ main() {
             echo "  syntax-check - Check migration syntax offline (no database required)"
             echo "  init         - Initialize migration tracking"
             echo "  apply        - Apply migrations to database"
-            echo "  rollback     - Rollback to specified version"
+            echo "  rollback     - Not supported; explains the alternatives"
             echo "  help         - Show this help message"
             exit 0
             ;;
         *)
             log_error "Unknown command: $command"
-            echo "Usage: $0 {status|validate|syntax-check|init|apply|rollback <version>|help}"
+            echo "Usage: $0 {status|validate|syntax-check|init|apply|rollback|help}"
             exit 1
             ;;
     esac
