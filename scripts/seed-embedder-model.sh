@@ -34,8 +34,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BEFORE='manifest="${MODELS_DIR%/blobs}/manifests/registry.ollama.ai/library/bge-m3/latest"
 if [ -f "$manifest" ]; then echo "bge-m3: already present"; exit 0; fi
 mkdir -p "$MODELS_DIR" "${manifest%/*}"'
-# Written last: Ollama lists the model as soon as this file exists.
-# shellcheck disable=SC2016 # expands inside the container
+# shellcheck disable=SC2016 # expands inside the container; last, because Ollama lists the model once this file exists
 AFTER='printf "%s" "$MANIFEST" > "$manifest"'
 
 docker run --rm -v "${VOLUME}:/models" -e MODELS_DIR=/models/blobs -e MANIFEST="$MANIFEST" \

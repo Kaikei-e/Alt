@@ -132,7 +132,7 @@ Article search matches keywords until the `rag` stack runs. To add semantic matc
 
 ### Prepare the recap stack
 
-`./bin/altctl up recap` starts with the values in `.env.example`, and the Morning Letter works from there. The other three features stay off until you prepare them:
+`./bin/altctl up recap` starts with the values in `.env.example`, and the Morning Letter works from there. The other three features need preparation first:
 
 | Feature | What it needs |
 | :--- | :--- |

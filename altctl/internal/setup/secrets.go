@@ -63,6 +63,9 @@ const (
 // meiliSearchKeyUID must match SEARCH_KEY_UID in scripts/quickstart-meilisearch-inner.sh.
 const meiliSearchKeyUID = "b7f1c3a2-5d64-4e0b-9a57-2c8e6d1f0a43"
 
+// deadmanPingURLFile is declared in compose/observability.yaml, the only stack that needs it.
+const deadmanPingURLFile = "deadman_ping_url.txt"
+
 // PKIBootstrapScript is the repo-relative script that provisions every
 // SecretClassPKIProvisioner secret.
 const PKIBootstrapScript = "pki-agent/scripts/bootstrap-pki-provisioner.sh"
@@ -170,7 +173,7 @@ var knownSecretMeta = map[string]secretMeta{
 	"k6_api_token.txt":                    operatorSecret("k6 load test API token (issued AuthHub JWT)"),
 	"pushover_user_key.txt":               operatorSecret("Pushover user key for Alertmanager notifications"),
 	"pushover_token.txt":                  operatorSecret("Pushover application token for Alertmanager notifications"),
-	"deadman_ping_url.txt":                {Description: "off-host heartbeat URL on one line without a trailing newline; the observability stack does not start without it", Class: SecretClassOperatorFile},
+	deadmanPingURLFile:                    {Description: "off-host heartbeat URL on one line without a trailing newline; the observability stack does not start without it", Class: SecretClassOperatorFile},
 	"vapid_private_key.txt":               {Description: "Web Push VAPID private key (raw P-256 scalar, base64url)", Class: SecretClassVAPIDPrivateKey, Partner: "vapid_public_key.txt"},
 	"vapid_public_key.txt":                {Description: "Web Push VAPID public key (uncompressed P-256 point, base64url)", Class: SecretClassVAPIDPublicKey, Partner: "vapid_private_key.txt"},
 }
@@ -333,7 +336,11 @@ func DefaultSecretSpecs() ([]SecretSpec, error) {
 	if err != nil {
 		return nil, fmt.Errorf("deriving secret specs from %s: %w", path, err)
 	}
-	return specs, nil
+	optional, err := specsFromNames([]string{deadmanPingURLFile})
+	if err != nil {
+		return nil, err
+	}
+	return append(specs, optional...), nil
 }
 
 // secretFileMode is the mode every generated secret file gets. It is

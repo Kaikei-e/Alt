@@ -118,8 +118,6 @@ func TestDefaultSecretSpecs_ContainsAllRequired(t *testing.T) {
 			want = SecretClassVAPIDPublicKey
 		case operatorProvided[name]:
 			want = SecretClassOperatorProvided
-		case name == deadmanPingURLFile:
-			want = "operator-file"
 		case name == meiliSearchKeyFile:
 			want = "meili-search-key"
 		case strings.HasPrefix(name, "pki-agent-") && strings.HasSuffix(name, "-jwk.txt"):
@@ -190,6 +188,9 @@ func TestDefaultSecretSpecs_ExactlyMatchesBaseYAML(t *testing.T) {
 	for _, n := range required {
 		requiredSet[n] = true
 	}
+	// doctor reports every missing base.yaml secret as an error, so one that a single optional stack needs stays out of it.
+	require.NotContains(t, requiredSet, deadmanPingURLFile)
+	requiredSet[deadmanPingURLFile] = true
 
 	specs, err := DefaultSecretSpecs()
 	if err != nil {
@@ -1509,8 +1510,6 @@ func TestGenerateSecrets_ForceRotatesSearchKeyWithMasterKey(t *testing.T) {
 	require.NotEqual(t, before, after)
 	require.Equal(t, registeredSearchKey(readSecretFixture(t, dir, meiliMasterKeyFile)), after)
 }
-
-const deadmanPingURLFile = "deadman_ping_url.txt"
 
 // A secret declared only in a stack's own compose file was never created, so that stack could not start.
 func TestDefaultSecretSpecs_CoversEverySecretTheAggregateDeclares(t *testing.T) {
