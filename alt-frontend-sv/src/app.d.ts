@@ -12,6 +12,7 @@ declare global {
 		interface PageData {
 			user: import("@ory/client").Identity | null;
 			userRole?: "admin" | "user";
+			absentStacks?: import("#lib/config/optional-stacks.js").OptionalStack[];
 		}
 		interface PageState {
 			reader?: import("#lib/reader/types.js").ReaderOverlayRouteState;

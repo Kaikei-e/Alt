@@ -1,11 +1,13 @@
 <script lang="ts">
 import { onMount } from "svelte";
+import StackNotSetUp from "#lib/components/layout/StackNotSetUp.svelte";
 import { listThemes, type ThemeSummaryItem } from "#lib/connect/reading.js";
 import { getReadingTransport } from "#lib/connect/reading-transport.js";
 import {
 	formatThemeListMeta,
 	formatThemeStatusLabel,
 } from "#lib/reading/themes-format.js";
+import { page } from "$app/state";
 
 let themes = $state<ThemeSummaryItem[]>([]);
 let isLoading = $state(true);
@@ -68,6 +70,10 @@ onMount(() => {
 				>
 					Retry
 				</button>
+			</div>
+		{:else if themes.length === 0 && page.data.absentStacks?.includes("recap")}
+			<div class="empty-block">
+				<StackNotSetUp stack="recap" />
 			</div>
 		{:else if themes.length === 0}
 			<div class="empty-block" data-testid="themes-empty">

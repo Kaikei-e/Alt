@@ -33,4 +33,4 @@ onMount(() => {
 	<title>Menu - Alt</title>
 </svelte:head>
 
-<MobileMenuPage {isAdmin} />
+<MobileMenuPage {isAdmin} absentStacks={page.data?.absentStacks} />

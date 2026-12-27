@@ -24,6 +24,15 @@ export const variables = defineEnvVars({
 			throw new Error("KRATOS_PUBLIC_URL must be set");
 		},
 	},
+	OPTIONAL_STACKS: {
+		schema: (value) => {
+			if (!value || value === "all") return "all";
+			if (value === "detect") return "detect";
+			throw new Error(
+				`OPTIONAL_STACKS must be "all" or "detect", got: ${value}`,
+			);
+		},
+	},
 	ORIGIN: {
 		schema: (value) => {
 			if (value) return value;

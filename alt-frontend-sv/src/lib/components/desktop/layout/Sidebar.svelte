@@ -27,6 +27,7 @@ import {
 	Tag,
 } from "@lucide/svelte";
 import LogoutForm from "#lib/components/layout/LogoutForm.svelte";
+import { absentFeatureAt } from "#lib/config/optional-stacks.js";
 import { cn } from "#lib/utils.js";
 import { page } from "$app/state";
 
@@ -204,10 +205,19 @@ const baseMenuItems = [
 
 const showAdmin = $derived(isAdmin ?? page.data?.userRole === "admin");
 
+const isSetUp = (item: { href?: string }) =>
+	!item.href || !absentFeatureAt(item.href, page.data?.absentStacks);
+
 const menuItems = $derived(
-	showAdmin
-		? baseMenuItems
-		: baseMenuItems.filter((item) => item.category !== "admin"),
+	baseMenuItems
+		.filter((item) => showAdmin || item.category !== "admin")
+		.filter(isSetUp)
+		.map((item) =>
+			item.children
+				? { ...item, children: item.children.filter(isSetUp) }
+				: item,
+		)
+		.filter((item) => !item.children || item.children.length > 0),
 );
 
 let expandedSections = $state<string[]>([]);
