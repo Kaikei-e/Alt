@@ -33,6 +33,8 @@ type declarativeNotification struct {
 	// server's RFC 8030 Topic header collapses the still-queued ones; neither
 	// covers the other's window.
 	Kind string `json:"kind"`
+	// Tag does the same where Safari shows the notification without the worker.
+	Tag string `json:"tag"`
 }
 
 type declarativeEnvelope struct {
@@ -108,6 +110,7 @@ func renderNotification(kind string, payload []byte) ([]byte, error) {
 			Body:     body,
 			Navigate: safeNavigate(parsed.URL),
 			Kind:     kind,
+			Tag:      kind,
 		},
 	})
 }

@@ -56,7 +56,7 @@ func (r *FeedRepository) FetchFeedOgImageTargets(ctx context.Context, feedIDs []
 		    )                                                  AS suppressed,
 		    COALESCE(foi.attempts, 0)                          AS attempts,
 		    COALESCE(
-		        GREATEST(0, EXTRACT(EPOCH FROM (foi.retry_after - NOW())))::bigint,
+		        GREATEST(0, CEIL(EXTRACT(EPOCH FROM (foi.retry_after - NOW()))))::bigint,
 		        0
 		    )                                                  AS retry_after_seconds
 		FROM feeds f

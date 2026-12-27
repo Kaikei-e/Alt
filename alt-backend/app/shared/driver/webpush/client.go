@@ -102,7 +102,7 @@ func NewClient(signer *VAPIDSigner, httpClient *http.Client) (*Client, error) {
 		}
 	} else if httpClient.Timeout <= 0 {
 		return nil, fmt.Errorf("webpush client requires an http.Client with an explicit timeout")
-	} else if httpClient.CheckRedirect == nil {
+	} else {
 		cloned := *httpClient
 		cloned.CheckRedirect = func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
