@@ -274,6 +274,46 @@ func TestReceiptVerificationAndGitCommitGate(t *testing.T) {
 	}
 }
 
+func TestRunFailsWhenPlaywrightChangesATrackedFile(t *testing.T) {
+	const pageRel = "alt-frontend-sv/src/routes/(app)/feeds/+page.svelte"
+	const otherRel = "alt-frontend-sv/src/app.css"
+	for _, tc := range []struct {
+		name       string
+		dirtyFirst bool
+		mutate     bool
+		wantOK     bool
+	}{
+		{"clean before, file changed", false, true, false},
+		{"dirty before, file changed", true, true, false},
+		{"clean before, nothing changed", false, false, true},
+		{"dirty before, nothing changed", true, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := makeSyntheticFrontendRepo(t)
+			initGitRepo(t, root)
+			if tc.dirtyFirst {
+				writeFixtureFile(t, root, otherRel, ":root { --rail: 20rem; }\n")
+			}
+			res := Execute(context.Background(), RunOptions{
+				RepoRoot:      root,
+				ExplicitSpecs: []string{"tests/e2e/desktop/feeds/index.spec.ts"},
+				PlaywrightRunner: func(context.Context, string, []string, []string) (int, string, error) {
+					if tc.mutate {
+						writeFixtureFile(t, root, pageRel, "<p>changed by a spec</p>\n")
+					}
+					return 0, "1 passed\n", nil
+				},
+			})
+			if res.OK != tc.wantOK {
+				t.Fatalf("OK = %v, want %v (error %q)", res.OK, tc.wantOK, res.Error)
+			}
+			if !tc.wantOK && (!strings.Contains(res.Error, "modified tracked repository files") || res.ReceiptPath != "") {
+				t.Fatalf("want a tracked-file error and no receipt, got error %q receipt %q", res.Error, res.ReceiptPath)
+			}
+		})
+	}
+}
+
 func TestIsolationRejectsProductionProjectAndPort(t *testing.T) {
 	if err := CheckIsolation(map[string]string{"COMPOSE_PROJECT_NAME": "alt"}); err == nil {
 		t.Fatal("expected COMPOSE_PROJECT_NAME=alt to be rejected")
