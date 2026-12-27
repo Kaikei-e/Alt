@@ -86,6 +86,23 @@ describe("client feed URL sanitization", () => {
 		expect(result.results[0]?.link).toBe("");
 		expect(result.results[1]?.link).toBe("https://example.com/search-hit");
 	});
+
+	it("carries the tags of a search hit", async () => {
+		searchFeedsMock.mockResolvedValue({
+			data: [
+				{
+					...makeFeedItem("https://example.com/tagged"),
+					tags: ["go", "search"],
+				},
+			],
+			nextCursor: null,
+			hasMore: false,
+		});
+
+		const [hit] = (await searchFeedsClient("tagged")).results;
+
+		expect(hit?.tags).toEqual(["go", "search"]);
+	});
 });
 
 describe("a search that fails", () => {

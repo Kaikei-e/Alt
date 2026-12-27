@@ -437,3 +437,9 @@ func TestGetFeedTags_CursorRoundTripKeepsSubSecondPrecision(t *testing.T) {
 	require.NotNil(t, store.lastCursor)
 	assert.True(t, store.lastCursor.Equal(wholeSec))
 }
+
+func TestConvertFeedsToProto_CarriesTags(t *testing.T) {
+	result := convertFeedsToProto([]*domain.FeedItem{{Tags: []string{"go", "search"}}, {}})
+	assert.Equal(t, []string{"go", "search"}, result[0].GetTags())
+	assert.Empty(t, result[1].GetTags())
+}

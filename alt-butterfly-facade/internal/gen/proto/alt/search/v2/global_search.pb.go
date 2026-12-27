@@ -265,6 +265,8 @@ type GlobalArticleHit struct {
 	Tags []string `protobuf:"bytes,5,rep,name=tags,proto3" json:"tags,omitempty"`
 	// Which fields matched the query (e.g. "title", "content", "tags")
 	MatchedFields []string `protobuf:"bytes,6,rep,name=matched_fields,json=matchedFields,proto3" json:"matched_fields,omitempty"`
+	// RFC3339 publication date of the article; empty when unknown
+	PublishedAt   string `protobuf:"bytes,7,opt,name=published_at,json=publishedAt,proto3" json:"published_at,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -339,6 +341,13 @@ func (x *GlobalArticleHit) GetMatchedFields() []string {
 		return x.MatchedFields
 	}
 	return nil
+}
+
+func (x *GlobalArticleHit) GetPublishedAt() string {
+	if x != nil {
+		return x.PublishedAt
+	}
+	return ""
 }
 
 // RecapSection contains recap search results.
@@ -647,14 +656,15 @@ const file_alt_search_v2_global_search_proto_rawDesc = "" +
 	"\x0eArticleSection\x123\n" +
 	"\x04hits\x18\x01 \x03(\v2\x1f.alt.search.v2.GlobalArticleHitR\x04hits\x12'\n" +
 	"\x0festimated_total\x18\x02 \x01(\x03R\x0eestimatedTotal\x12\x19\n" +
-	"\bhas_more\x18\x03 \x01(\bR\ahasMore\"\xa1\x01\n" +
+	"\bhas_more\x18\x03 \x01(\bR\ahasMore\"\xc4\x01\n" +
 	"\x10GlobalArticleHit\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x18\n" +
 	"\asnippet\x18\x03 \x01(\tR\asnippet\x12\x12\n" +
 	"\x04link\x18\x04 \x01(\tR\x04link\x12\x12\n" +
 	"\x04tags\x18\x05 \x03(\tR\x04tags\x12%\n" +
-	"\x0ematched_fields\x18\x06 \x03(\tR\rmatchedFields\"\x85\x01\n" +
+	"\x0ematched_fields\x18\x06 \x03(\tR\rmatchedFields\x12!\n" +
+	"\fpublished_at\x18\a \x01(\tR\vpublishedAt\"\x85\x01\n" +
 	"\fRecapSection\x121\n" +
 	"\x04hits\x18\x01 \x03(\v2\x1d.alt.search.v2.GlobalRecapHitR\x04hits\x12'\n" +
 	"\x0festimated_total\x18\x02 \x01(\x03R\x0eestimatedTotal\x12\x19\n" +

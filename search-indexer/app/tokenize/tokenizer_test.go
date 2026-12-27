@@ -43,6 +43,22 @@ func TestProcessTagToSynonyms_SkipsSingleTokenSelfSynonyms(t *testing.T) {
 	assert.Empty(t, result, "single-token tags must not register self-synonyms")
 }
 
+func TestProcessTagToSynonyms_NeverSplitsAKatakanaWord(t *testing.T) {
+	tok, err := InitTokenizer()
+	require.NoError(t, err)
+
+	whole := []string{"プロキシ", "クラウド", "リージョン", "フレームワーク", "エコシステム", "チェックリスト", "アップロード"}
+	assert.Empty(t, ProcessTagToSynonyms(tok, whole))
+
+	mixed := ProcessTagToSynonyms(tok, []string{"プロキシ設定", "GPUクラウド", "データ投入", "防犯カメラ"})
+	assert.Equal(t, map[string][]string{
+		"プロキシ設定":  {"プロキシ", "設定"},
+		"GPUクラウド": {"GPU", "クラウド"},
+		"データ投入":   {"データ", "投入"},
+		"防犯カメラ":   {"防犯", "カメラ"},
+	}, mixed)
+}
+
 func TestProcessTagToSynonyms_SkipsLongAndPollutedTags(t *testing.T) {
 	tok, err := tokenizer.New(ipa.Dict(), tokenizer.OmitBosEos())
 	require.NoError(t, err)

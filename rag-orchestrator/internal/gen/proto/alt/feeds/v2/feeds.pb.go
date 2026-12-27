@@ -520,7 +520,9 @@ type FeedItem struct {
 	// a zero UUID: the client skips an empty key without a request, whereas a
 	// zero UUID would clear the `::uuid[]` cast and arrive as an ordinary miss,
 	// which is exactly the silence this field exists to end.
-	FeedId        string `protobuf:"bytes,12,opt,name=feed_id,json=feedId,proto3" json:"feed_id,omitempty"`
+	FeedId string `protobuf:"bytes,12,opt,name=feed_id,json=feedId,proto3" json:"feed_id,omitempty"`
+	// Tags associated with the article. Only SearchFeeds fills this.
+	Tags          []string `protobuf:"bytes,13,rep,name=tags,proto3" json:"tags,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -637,6 +639,13 @@ func (x *FeedItem) GetFeedId() string {
 		return x.FeedId
 	}
 	return ""
+}
+
+func (x *FeedItem) GetTags() []string {
+	if x != nil {
+		return x.Tags
+	}
+	return nil
 }
 
 // GetUnreadFeedsRequest is the request for fetching unread feeds with cursor
@@ -2856,7 +2865,7 @@ const file_alt_feeds_v2_feeds_proto_rawDesc = "" +
 	"\bmetadata\x18\x04 \x01(\v2\x1e.alt.feeds.v2.ResponseMetadataR\bmetadata\"S\n" +
 	"\x10ResponseMetadata\x12\x1c\n" +
 	"\ttimestamp\x18\x01 \x01(\x03R\ttimestamp\x12!\n" +
-	"\fis_heartbeat\x18\x02 \x01(\bR\visHeartbeat\"\xef\x02\n" +
+	"\fis_heartbeat\x18\x02 \x01(\bR\visHeartbeat\"\x83\x03\n" +
 	"\bFeedItem\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12 \n" +
@@ -2873,7 +2882,8 @@ const file_alt_feeds_v2_feeds_proto_rawDesc = "" +
 	" \x01(\tR\n" +
 	"ogImageUrl\x12+\n" +
 	"\x12og_image_proxy_url\x18\v \x01(\tR\x0fogImageProxyUrl\x12\x17\n" +
-	"\afeed_id\x18\f \x01(\tR\x06feedIdB\r\n" +
+	"\afeed_id\x18\f \x01(\tR\x06feedId\x12\x12\n" +
+	"\x04tags\x18\r \x03(\tR\x04tagsB\r\n" +
 	"\v_article_id\"\xf9\x01\n" +
 	"\x15GetUnreadFeedsRequest\x12\x1b\n" +
 	"\x06cursor\x18\x01 \x01(\tH\x00R\x06cursor\x88\x01\x01\x12\x14\n" +

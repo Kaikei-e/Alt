@@ -181,6 +181,7 @@ export async function searchFeedsClient(
 			created_at: item.createdAt,
 			author: item.author ? { name: item.author } : undefined,
 			article_id: item.articleId,
+			tags: item.tags,
 		}));
 
 		return {

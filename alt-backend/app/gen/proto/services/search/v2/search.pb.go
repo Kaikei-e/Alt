@@ -104,7 +104,9 @@ type SearchHit struct {
 	// Article content snippet
 	Content string `protobuf:"bytes,3,opt,name=content,proto3" json:"content,omitempty"`
 	// Tags associated with the article
-	Tags          []string `protobuf:"bytes,4,rep,name=tags,proto3" json:"tags,omitempty"`
+	Tags []string `protobuf:"bytes,4,rep,name=tags,proto3" json:"tags,omitempty"`
+	// RFC3339 publication date of the article; empty when the index has none
+	PublishedAt   string `protobuf:"bytes,5,opt,name=published_at,json=publishedAt,proto3" json:"published_at,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -165,6 +167,13 @@ func (x *SearchHit) GetTags() []string {
 		return x.Tags
 	}
 	return nil
+}
+
+func (x *SearchHit) GetPublishedAt() string {
+	if x != nil {
+		return x.PublishedAt
+	}
+	return ""
 }
 
 // SearchArticlesResponse contains search results
@@ -477,12 +486,13 @@ const file_services_search_v2_search_proto_rawDesc = "" +
 	"\x05query\x18\x01 \x01(\tR\x05query\x12\x17\n" +
 	"\auser_id\x18\x02 \x01(\tR\x06userId\x12\x14\n" +
 	"\x05limit\x18\x03 \x01(\x05R\x05limit\x12\x16\n" +
-	"\x06offset\x18\x04 \x01(\x05R\x06offset\"_\n" +
+	"\x06offset\x18\x04 \x01(\x05R\x06offset\"\x82\x01\n" +
 	"\tSearchHit\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x18\n" +
 	"\acontent\x18\x03 \x01(\tR\acontent\x12\x12\n" +
-	"\x04tags\x18\x04 \x03(\tR\x04tags\"\x93\x01\n" +
+	"\x04tags\x18\x04 \x03(\tR\x04tags\x12!\n" +
+	"\fpublished_at\x18\x05 \x01(\tR\vpublishedAt\"\x93\x01\n" +
 	"\x16SearchArticlesResponse\x12\x14\n" +
 	"\x05query\x18\x01 \x01(\tR\x05query\x121\n" +
 	"\x04hits\x18\x02 \x03(\v2\x1d.services.search.v2.SearchHitR\x04hits\x120\n" +

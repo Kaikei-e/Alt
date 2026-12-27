@@ -52,6 +52,7 @@ func convertFeedsToProto(feeds []*domain.FeedItem) []*feedsv2.FeedItem {
 			IsRead:          feed.IsRead,
 			OgImageUrl:      feed.OgImageURL,
 			OgImageProxyUrl: feed.OgImageProxyURL,
+			Tags:            feed.Tags,
 		}
 
 		// Set ArticleId if article exists in database

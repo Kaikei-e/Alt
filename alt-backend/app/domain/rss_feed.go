@@ -74,6 +74,8 @@ type FeedItem struct {
 	OgImageURL string `json:"ogImageUrl,omitempty"`
 	// OgImageProxyURL is the HMAC-signed proxy URL for the OGP image (populated at response time).
 	OgImageProxyURL string `json:"ogImageProxyUrl,omitempty"`
+	// Tags are the article's tags. Only search results carry them.
+	Tags []string `json:"tags,omitempty"`
 	// CursorAt is the sort-key timestamp used to derive next_cursor when a list is ordered by a column other than feeds.created_at.
 	CursorAt time.Time `json:"-"`
 	// DailyRank is the 1-based rank of this item within its feed and UTC day (created_at ASC, id ASC).
@@ -132,6 +134,8 @@ type SearchArticleHit struct {
 	Title   string   `json:"title"`
 	Content string   `json:"content"`
 	Tags    []string `json:"tags"`
+	// PublishedAt is zero when the index does not know the date.
+	PublishedAt time.Time `json:"published_at,omitzero"`
 }
 
 type SearchIndexerArticleHit struct {
@@ -139,4 +143,6 @@ type SearchIndexerArticleHit struct {
 	Title   string   `json:"title"`
 	Content string   `json:"content"`
 	Tags    []string `json:"tags"`
+	// PublishedAt is zero when the index does not know the date.
+	PublishedAt time.Time `json:"published_at,omitzero"`
 }

@@ -2,7 +2,9 @@ package search_feed_usecase
 
 import (
 	"alt/domain"
+	"slices"
 	"testing"
+	"time"
 )
 
 func TestConvertHitsToFeedItems(t *testing.T) {
@@ -128,5 +130,22 @@ func TestHasMoreSearchResults(t *testing.T) {
 				t.Errorf("hasMoreSearchResults(%d, %d, %d) = %v, want %v", tt.returnedCount, tt.limit, tt.offset, got, tt.expected)
 			}
 		})
+	}
+}
+
+func TestConvertHitsToFeedItems_CarriesDateAndTags(t *testing.T) {
+	published := time.Date(2026, 4, 18, 9, 0, 0, 0, time.UTC)
+	items := convertHitsToFeedItems([]domain.SearchArticleHit{
+		{ID: "dated", PublishedAt: published, Tags: []string{"go", "search"}},
+		{ID: "undated"},
+	}, nil)
+	if !items[0].PublishedParsed.Equal(published) {
+		t.Errorf("PublishedParsed = %v, want %v", items[0].PublishedParsed, published)
+	}
+	if !slices.Equal(items[0].Tags, []string{"go", "search"}) {
+		t.Errorf("Tags = %v, want [go search]", items[0].Tags)
+	}
+	if !items[1].PublishedParsed.IsZero() || len(items[1].Tags) != 0 {
+		t.Errorf("undated item = %v %v, want no date and no tags", items[1].PublishedParsed, items[1].Tags)
 	}
 }

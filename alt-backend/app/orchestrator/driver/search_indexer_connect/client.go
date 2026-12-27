@@ -87,6 +87,8 @@ type ArticleHit struct {
 	Title   string
 	Content string
 	Tags    []string
+	// PublishedAt is RFC3339, empty when search-indexer does not know the date.
+	PublishedAt string
 }
 
 // RecapHit represents a raw recap search result from search-indexer.
@@ -143,17 +145,21 @@ func (d *Client) SearchArticles(ctx context.Context, query string, userID string
 		return nil, err
 	}
 
-	hits := make([]ArticleHit, len(resp.Msg.GetHits()))
-	for i, hit := range resp.Msg.GetHits() {
+	return toArticleHits(resp.Msg.GetHits()), nil
+}
+
+func toArticleHits(protoHits []*searchv2.SearchHit) []ArticleHit {
+	hits := make([]ArticleHit, len(protoHits))
+	for i, hit := range protoHits {
 		hits[i] = ArticleHit{
-			ID:      hit.GetId(),
-			Title:   hit.GetTitle(),
-			Content: hit.GetContent(),
-			Tags:    hit.GetTags(),
+			ID:          hit.GetId(),
+			Title:       hit.GetTitle(),
+			Content:     hit.GetContent(),
+			Tags:        hit.GetTags(),
+			PublishedAt: hit.GetPublishedAt(),
 		}
 	}
-
-	return hits, nil
+	return hits
 }
 
 // SearchArticlesWithPagination searches for articles with pagination support via Connect-RPC.
@@ -168,17 +174,7 @@ func (d *Client) SearchArticlesWithPagination(ctx context.Context, query string,
 		return nil, 0, err
 	}
 
-	hits := make([]ArticleHit, len(resp.Msg.GetHits()))
-	for i, hit := range resp.Msg.GetHits() {
-		hits[i] = ArticleHit{
-			ID:      hit.GetId(),
-			Title:   hit.GetTitle(),
-			Content: hit.GetContent(),
-			Tags:    hit.GetTags(),
-		}
-	}
-
-	return hits, resp.Msg.GetEstimatedTotalHits(), nil
+	return toArticleHits(resp.Msg.GetHits()), resp.Msg.GetEstimatedTotalHits(), nil
 }
 
 // SearchRecapsByTag searches recap genres by tag name via search-indexer's Meilisearch.

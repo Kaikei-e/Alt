@@ -424,3 +424,27 @@ func TestHandler_SearchRecaps_NeitherQueryNorTagName(t *testing.T) {
 		t.Errorf("Error code = %v, want InvalidArgument", connectErr.Code())
 	}
 }
+
+func TestHandler_SearchArticles_ReturnsThePublicationDate(t *testing.T) {
+	jst := time.FixedZone("JST", 9*60*60)
+	se := &mockSearchEngine{
+		docs: []domain.SearchDocument{
+			{ID: "dated", PublishedAt: time.Date(2026, 4, 18, 18, 0, 0, 0, jst)},
+			{ID: "undated"},
+		},
+		estimatedTotal: 2,
+	}
+	handler := NewHandler(usecase.NewSearchByUserUsecase(se), nil, usecase.NewAuthUsecase(&fakeAuthHub{}))
+	req := connect.NewRequest(&searchv2.SearchArticlesRequest{Query: "test", UserId: "user1", Limit: 10})
+	req.Header().Set("Authorization", "Bearer user1")
+
+	resp, err := handler.SearchArticles(context.Background(), req)
+	if err != nil {
+		t.Fatalf("SearchArticles() error = %v", err)
+	}
+	for i, want := range []string{"2026-04-18T09:00:00Z", ""} {
+		if hit := resp.Msg.GetHits()[i]; hit.GetPublishedAt() != want {
+			t.Errorf("%s: PublishedAt = %q, want %q", hit.GetId(), hit.GetPublishedAt(), want)
+		}
+	}
+}
