@@ -12,19 +12,11 @@ import (
 // append — because what it rations is claim slots, and a row occupies one
 // whichever leg sent it back. Delivering one of them refreshes it (see
 // markRagUpserted): the two legs talk to two different services, and a budget
-// sized to outlast one service's outage is not a budget they can split.
-//
-// 72 hours, the same patience the stream consumers have for a downstream
-// failure (ADR-001132). It covers a weekend. FAILED is never retried, so a
-// shorter budget turns an ordinary outage into articles missing from the index
-// until somebody re-queues them. The outage itself is reported within minutes
-// by ScheduledJobNotProgressing, not by rows running out of attempts.
-//
-// Still bounded, so that a row one service refuses for ever does not hold one
-// of the claim's ten oldest-first slots for ever.
+// sized to outlast one service's redeploy is not a budget they can split.
 //
 // There is no attempt_count column on outbox_events, so this count lives in
 // process memory (outboxRetryTracker) and resets on every harvester restart.
+// 72 hours outlasts a weekend outage (ADR-001221), and the bound frees the claim slot of a row that is refused for ever.
 const maxOutboxUpsertAttempts = int(72 * time.Hour / outboxWorkerTickInterval)
 
 // isRetryBudgetExhausted reports whether the attempt count has reached or exceeded maxAttempts.

@@ -112,8 +112,7 @@ func TestProcessOutboxEvents_RefreshedAttemptBudget_IsStillBounded(t *testing.T)
 		"the delivered upsert must not be re-run once per tick while only the append is failing")
 }
 
-// Both downstream services have been down for hours before, not minutes. The
-// row must still be there when they come back.
+// Both downstream services have been down for hours before, not minutes.
 func TestOutboxWorkerJob_DeliversAfterADayOfDownstreamFailures(t *testing.T) {
 	logger.InitLogger()
 

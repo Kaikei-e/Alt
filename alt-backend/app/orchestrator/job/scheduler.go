@@ -16,8 +16,7 @@ type Job struct {
 	Name     string
 	Interval time.Duration
 	Timeout  time.Duration
-	// Fn must return an error when there was work and none of it got done. nil
-	// counts as progress, which is what ScheduledJobNotProgressing watches.
+	// Fn must fail when there was work and none of it got done: nil counts as progress for ScheduledJobNotProgressing.
 	Fn           func(ctx context.Context) error
 	NextInterval func() time.Duration
 }

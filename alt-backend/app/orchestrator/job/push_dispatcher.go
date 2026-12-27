@@ -157,10 +157,7 @@ func RegisterNotifierJobs(scheduler *JobScheduler, container *di.NotifierCompone
 
 // recordDispatchPass publishes one pass's outcome.
 //
-// The tick gauge moves on every pass whose claim was accepted, including one
-// that claimed nothing, so an idle dispatcher stays fresh. A refused claim must
-// not move it: PushDispatcherStalled reads its age, and a dispatcher that is
-// refused every two seconds delivers as little as one that is wedged.
+// Only an accepted claim, even an empty one, moves the tick gauge: PushDispatcherStalled must see a refused dispatcher.
 func recordDispatchPass(ctx context.Context, stats push_dispatch_usecase.Stats, err error) {
 	if err != nil {
 		pushClaimFailures.Add(ctx, 1)

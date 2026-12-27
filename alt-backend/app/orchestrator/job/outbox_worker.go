@@ -74,8 +74,7 @@ func OutboxWorkerJob(repo outboxRepository, ragIntegration rag_integration_port.
 	}
 }
 
-// errNothingDelivered keeps a tick that claimed rows and delivered none from
-// counting as progress (see Job.Fn).
+// errNothingDelivered keeps a tick that claimed rows and delivered none from counting as progress (see Job.Fn).
 var errNothingDelivered = errors.New("no claimed outbox event was delivered")
 
 func processOutboxEvents(ctx context.Context, repo outboxRepository, ragIntegration rag_integration_port.ArticleUpsertPort, knowledgeEventPort knowledge_event_port.AppendKnowledgeEventPort, retries *outboxRetryTracker) error {

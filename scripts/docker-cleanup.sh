@@ -23,10 +23,9 @@
 # Nothing younger than the keep-age is removed on either path. A freshly pulled
 # image with no container yet is a deploy in flight, not garbage.
 #
-# The run succeeds when the filesystem docker lives on ends up with enough free
-# space, whoever filled it. When it does not, the script reports what would have
-# to be deleted, deletes none of it, and exits 1. That judgement is the
-# operator's. docker-cleanup-failed.service passes the failure on.
+# When the budget cannot be met, the script reports what would have to be
+# deleted to meet it, and deletes none of it. That judgement is the operator's.
+# The budget is free space on docker's filesystem, whoever filled it (ADR-001223).
 #
 # Usage:
 #   docker-cleanup.sh             # reclaim
@@ -37,18 +36,15 @@
 set -euo pipefail
 
 # Configuration
-# Free space ordinary users have left, in percent of the filesystem. 10 is where
-# the HostDiskFilling alert starts too: it counts root's reserved 5% as free, so
-# its 85% used is the same point.
+# Percent left for ordinary users. HostDiskFilling's 85% is the same point, as it counts root's reserved 5% as free.
 MIN_FREE_PERCENT=${MIN_FREE_PERCENT:-10}
 DOCKER_ROOT_DIR=${DOCKER_ROOT_DIR:-/var/lib/docker}
 LOG_FILE=${LOG_FILE:-/var/log/docker-cleanup.log}
 
 # Age floor for the routine path.
 KEEP_AGE_HOURS=${DOCKER_CLEANUP_KEEP_AGE_HOURS:-24}
-# The path taken when space is short may reach further back, but never to zero.
-# An unbounded sweep buys a few hundred MB and risks the image of whatever
-# restarted last.
+# The over-budget path may reach further back, but never to zero. An unbounded
+# sweep buys a few hundred MB and risks the image of whatever restarted last.
 AGGRESSIVE_KEEP_AGE_HOURS=${DOCKER_CLEANUP_AGGRESSIVE_KEEP_AGE_HOURS:-6}
 
 # The compose project whose declared images are protected even when no
@@ -115,8 +111,7 @@ measure_free_space() {
     TARGET_BYTES=$((size * MIN_FREE_PERCENT / 100))
 }
 
-# Slow, so it is only for the shortfall report. -x keeps it off the overlay
-# mounts of running containers, whose layers it would count a second time.
+# -x keeps it off the overlay mounts of running containers, whose layers it would count a second time.
 get_docker_size() {
     du -sxb "$DOCKER_ROOT_DIR" 2>/dev/null | cut -f1 || true
 }
@@ -360,7 +355,7 @@ docker_accounted_total() {
 }
 
 # Prints the largest candidates first with a running total, so the operator can
-# read straight off "these three are enough".
+# read straight off "these three get me back under budget".
 print_ranked() {
     local heading="$1" shortfall="$2"
     local total=0 shown=0 bytes human label covered=false
