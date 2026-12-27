@@ -13,6 +13,7 @@ vi.mock("#lib/api/client/index.js", async (importOriginal) => {
 		...actual,
 		deleteFeedLinkClient: vi.fn(),
 		getFeedInflowStatsClient: vi.fn(),
+		importOPMLClient: vi.fn(),
 		listFeedLinksClient: vi.fn(),
 		listSubscriptionsClient: vi.fn(),
 		registerRssFeedClient: vi.fn(),
@@ -25,6 +26,7 @@ vi.mock("#lib/api/client/index.js", async (importOriginal) => {
 import {
 	deleteFeedLinkClient,
 	getFeedInflowStatsClient,
+	importOPMLClient,
 	listFeedLinksClient,
 	listSubscriptionsClient,
 	registerRssFeedClient,
@@ -370,6 +372,40 @@ describe("/settings/feeds page tells the reader what happened", () => {
 			"https://example.com/releases.atom",
 		);
 	});
+
+	it.each([
+		["desktop", 1280],
+		["mobile", 390],
+	])(
+		"shows an import in every list and says where it stopped on %s",
+		async (_name, width) => {
+			vi.mocked(importOPMLClient).mockResolvedValue({
+				total: 501,
+				imported: 500,
+				skipped: 0,
+				failed: 1,
+			});
+			await page.viewport(width, 800);
+			await render(Page, { data: { feedLinks: FEED_LINKS } });
+			await vi.waitFor(() => {
+				expect(listSubscriptionsClient).toHaveBeenCalled();
+				expect(getFeedInflowStatsClient).toHaveBeenCalled();
+			});
+			vi.mocked(listSubscriptionsClient).mockClear();
+			vi.mocked(getFeedInflowStatsClient).mockClear();
+
+			await page
+				.getByLabelText("Select OPML file")
+				.upload(new File(["<opml/>"], "feeds.opml"));
+
+			await expect
+				.element(page.getByText(/Only the first 500 feeds of a file are read/))
+				.toBeInTheDocument();
+			expect(listFeedLinksClient).toHaveBeenCalled();
+			expect(listSubscriptionsClient).toHaveBeenCalledTimes(1);
+			expect(getFeedInflowStatsClient).toHaveBeenCalledTimes(1);
+		},
+	);
 
 	it.each([
 		["desktop", 1280],
