@@ -43,6 +43,14 @@ func (r *FeedRepository) FetchRandomFeedLink(ctx context.Context) (*domain.FeedL
 	return &domain.FeedLink{ID: id, URL: url}, nil
 }
 
+const fetchRandomFeedQuery = `
+	SELECT f.id, f.title, f.description, f.website_url
+	FROM feeds f
+	WHERE EXISTS (SELECT 1 FROM feed_tags ft WHERE ft.feed_id = f.id)
+	ORDER BY RANDOM()
+	LIMIT 1
+`
+
 // FetchRandomFeed retrieves a random feed that has at least one tagged article.
 // JOINs with articles and article_tags to guarantee tags exist for the feed.
 // Returns the feed with title, description, and link for Tag Trail feature.
@@ -51,15 +59,7 @@ func (r *FeedRepository) FetchRandomFeed(ctx context.Context) (*domain.Feed, err
 		return nil, errors.New("database connection not available")
 	}
 
-	query := `
-		SELECT f.id, f.title, f.description, f.website_url
-		FROM feeds f
-		WHERE EXISTS (SELECT 1 FROM feed_tags ft WHERE ft.feed_id = f.id)
-		ORDER BY RANDOM()
-		LIMIT 1
-	`
-
-	row := r.pool.QueryRow(ctx, query)
+	row := r.pool.QueryRow(ctx, fetchRandomFeedQuery)
 
 	var id uuid.UUID
 	var title string
