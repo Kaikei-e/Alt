@@ -103,7 +103,12 @@ export const MOBILE_MENU_SECTIONS: MobileMenuSection[] = [
 			},
 			{ label: "Acolyte Reports", href: "/acolyte", icon: ScrollText },
 			{ label: "Statistics", href: "/stats", icon: BarChart3 },
-			{ label: "Daily Pulse", href: "/dashboard", icon: Sparkles },
+			{
+				label: "Daily Pulse",
+				href: "/dashboard",
+				icon: Sparkles,
+				badge: "Desktop",
+			},
 		],
 	},
 	{
