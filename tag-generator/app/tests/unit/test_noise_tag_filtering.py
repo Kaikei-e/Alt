@@ -965,6 +965,46 @@ class TestProductNamesInJapaneseArticles:
         assert "java" not in lowered
 
 
+def _extract_english(title: str, content: str) -> TagExtractionOutcome:
+    manager = ModelManager()
+    with (
+        patch.object(manager, "get_models", return_value=(MagicMock(), _TitleSimilarityKeyBERT(), MagicMock())),
+        patch("nltk.corpus.stopwords.words", return_value=_NLTK_REALISTIC_ENGLISH_STOPWORDS),
+        patch("nltk.word_tokenize", side_effect=wordpunct_tokenize),
+        patch("tag_extractor.extract.detect", return_value="en"),
+    ):
+        return TagExtractor(model_manager=manager).extract_tags_with_metrics(title, content)
+
+
+@pytest.mark.usefixtures("minimal_sklearn_vectorizer")
+class TestNamesAndRankingInEnglishArticles:
+    """The model, not the word count alone, decides which English terms become tags."""
+
+    def test_name_repeated_in_prose_becomes_one_tag(self) -> None:
+        outcome = _extract_english(
+            "Moving delivery to Cloudflare Workers",
+            "Last spring we moved delivery to Cloudflare Workers and kept the old proxy. "
+            "Every request now reaches Cloudflare Workers first, while the proxy waits. "
+            "Our colleague, Jane Example, wrote the proxy and still watches the delivery graphs.",
+        )
+
+        assert "cloudflare workers" in outcome.tags
+        assert not {"cloudflare", "workers"} & set(outcome.tags)
+        assert "jane example" not in outcome.tags
+        assert {"delivery", "proxy"} <= set(outcome.tags)
+
+    def test_frequent_but_unrelated_word_ranks_below_the_topic(self) -> None:
+        outcome = _extract_english(
+            "Upgrading Kubernetes without downtime",
+            "On Monday morning we started. By Tuesday morning the first nodes ran the new release. "
+            "Wednesday morning brought a failed probe, and Thursday morning brought the fix. "
+            "Another morning went to kubernetes certificates, and one more morning to kubernetes storage.",
+        )
+
+        assert outcome.tag_confidences["kubernetes"] > outcome.tag_confidences["morning"]
+        assert outcome.tags.index("kubernetes") < outcome.tags.index("morning")
+
+
 class TestStopwordLoadingFailFast:
     """Missing stopword resources must fail fast rather than silently disabling filtering."""
 
