@@ -378,3 +378,43 @@ func TestRebuildProjection_CheckpointFailureAfterTruncateRollsTheTruncateBack(t 
 	_, _, ok := pgReadCheckpoint(ctx, t, db, pgHomeProjector)
 	assert.False(t, ok, "a rolled-back rebuild must not leave a checkpoint row behind")
 }
+
+func TestRebuildProjectionPG_RefusesHomeWhenItsSummariesCannotComeBack(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	for _, tc := range []struct {
+		name       string
+		target     ProjectionRebuildTarget
+		payload    string
+		wantRefuse bool
+	}{
+		{"home, a summary event without its text", RebuildTargetKnowledgeHome, `{"article_id": "a"}`, true},
+		{"home, a summary event with an empty text", RebuildTargetKnowledgeHome, `{"article_id": "a", "summary_text": ""}`, true},
+		{"home, every summary event has its text", RebuildTargetKnowledgeHome, `{"article_id": "a", "summary_text": "A short summary."}`, false},
+		{"trail does not read summaries", RebuildTargetKnowledgeTrail, `{"article_id": "a"}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := pgtest.NewDB(t)
+			pgSeedProjections(ctx, t, db, 100, 200)
+			pgExec(ctx, t, db, `INSERT INTO knowledge_events
+				(occurred_at, tenant_id, actor_type, event_type, aggregate_type, aggregate_id, dedupe_key, payload)
+				VALUES ($1, $2, 'service', 'SummaryVersionCreated', 'article', 'a', 'summary-a', $3)`,
+				pgSeedAt, uuid.New(), tc.payload)
+
+			_, err := NewRepository(db).RebuildProjection(ctx, tc.target)
+
+			seq, _, _ := pgReadCheckpoint(ctx, t, db, tc.target.ProjectorName())
+			if !tc.wantRefuse {
+				require.NoError(t, err)
+				assert.Zero(t, seq)
+				return
+			}
+			assert.Error(t, err)
+			assert.NotZero(t, seq, "a refused rebuild must leave the checkpoint alone")
+			for _, table := range tc.target.Tables() {
+				assert.EqualValues(t, pgSeedRows, pgCountRows(ctx, t, db, table), "a refused rebuild must leave %s alone", table)
+			}
+		})
+	}
+}
