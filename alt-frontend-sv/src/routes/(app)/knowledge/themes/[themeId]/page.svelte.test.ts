@@ -715,4 +715,97 @@ describe("/knowledge/themes/[themeId] page", () => {
 		await openResolve();
 		await expect.element(resolveNote()).toHaveValue("");
 	});
+
+	describe.each([
+		{
+			action: "Pin",
+			start: () =>
+				page
+					.getByTestId("theme-keypoint-actions")
+					.getByRole("button", { name: "Pin" })
+					.click(),
+		},
+		{
+			action: "Dismiss",
+			start: () =>
+				page
+					.getByTestId("theme-keypoint-actions")
+					.getByRole("button", { name: "Dismiss" })
+					.click(),
+		},
+		{
+			action: "an added question",
+			start: async () => {
+				await page.getByTestId("theme-add-curation-toggle").click();
+				await composer().fill("Does caching help?");
+				await page.getByRole("button", { name: "Save", exact: true }).click();
+			},
+		},
+		{
+			action: "a resolved question",
+			start: async () => {
+				await openResolve();
+				await page.getByRole("button", { name: "Mark resolved" }).click();
+			},
+		},
+	])("when $action fails", ({ start }) => {
+		async function failLate(move: () => Promise<void>) {
+			vi.mocked(getTheme).mockImplementation(async (_transport, id) =>
+				id === THEME_ID ? VERSION_2_DATA : OTHER_DATA,
+			);
+			let fail: (reason: Error) => void = () => {};
+			vi.mocked(curateThemeItem).mockReturnValueOnce(
+				new Promise((_resolve, reject) => {
+					fail = reject;
+				}),
+			);
+			await render(Page);
+			await settle();
+			await start();
+			await move();
+			fail(new Error("unavailable"));
+			await settle();
+		}
+
+		it("says so on the theme it happened on", async () => {
+			await failLate(async () => {});
+			await expect
+				.element(page.getByTestId("theme-curation-error"))
+				.toBeVisible();
+		});
+
+		it("does not blame the theme the reader moved to", async () => {
+			await failLate(() => goToTheme(OTHER_THEME));
+			await expect
+				.element(page.getByRole("heading", { name: "Build Caches" }))
+				.toBeVisible();
+			await expect
+				.element(page.getByTestId("theme-curation-error"))
+				.not.toBeInTheDocument();
+		});
+	});
+
+	it.each([
+		{ name: "pins, questions and notes", list: listThemeCurations },
+		{ name: "article takeaways", list: listArticleAnnotations },
+	])(
+		"says that $name did not load instead of showing none, and reads them again on Retry",
+		async ({ list }) => {
+			vi.mocked(getTheme).mockResolvedValue(VERSION_2_DATA);
+			vi.mocked(list).mockRejectedValueOnce(new Error("unavailable"));
+			await render(Page);
+			await settle();
+
+			const failure = page.getByTestId("theme-reader-items-error");
+			await expect.element(failure).toBeVisible();
+			await expect
+				.element(page.getByRole("heading", { name: "Compiler Toolchains" }))
+				.toBeVisible();
+
+			await failure.getByRole("button", { name: "Retry" }).click();
+			await expect.element(failure).not.toBeInTheDocument();
+			expect(getTheme).toHaveBeenCalledTimes(1);
+			expect(list).toHaveBeenCalledTimes(2);
+		},
+	);
 });

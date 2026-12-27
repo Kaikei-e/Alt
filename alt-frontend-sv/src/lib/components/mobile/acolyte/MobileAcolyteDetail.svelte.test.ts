@@ -154,6 +154,7 @@ describe("MobileAcolyteDetail", () => {
 	});
 
 	describe("citation overflow on narrow viewports", () => {
+		const LONG_TITLE = "example.com/".padEnd(200, "x");
 		const LONG_CITATION_SECTIONS: AcolyteSection[] = [
 			{
 				sectionKey: "executive_summary",
@@ -165,6 +166,7 @@ describe("MobileAcolyteDetail", () => {
 						claim_id: "executive_summary-accepted-1",
 						source_type: "article",
 						source_id: "936a9156-a70b-48ee-9efa-a8c6f4d4a538",
+						title: LONG_TITLE,
 						quote:
 							'<p><img src="https://imgu.web.nhk/news/u/news/html/20260317/K10015077511_2603170417_0317045358_01_02.jpg" alt="K10015077">',
 					},
@@ -172,14 +174,12 @@ describe("MobileAcolyteDetail", () => {
 			},
 		];
 
-		it("wraps long UUID source ids instead of overflowing horizontally", async () => {
+		it("wraps a long title without breaks instead of overflowing horizontally", async () => {
 			await render(MobileAcolyteDetail, {
 				props: { ...baseProps, sections: LONG_CITATION_SECTIONS },
 			});
 
-			const locator = page.getByText(
-				"article:936a9156-a70b-48ee-9efa-a8c6f4d4a538",
-			);
+			const locator = page.getByText(LONG_TITLE);
 			await expect.element(locator).toBeInTheDocument();
 			const el = locator.element() as HTMLElement;
 			const styles = window.getComputedStyle(el);
@@ -211,9 +211,7 @@ describe("MobileAcolyteDetail", () => {
 				props: { ...baseProps, sections: LONG_CITATION_SECTIONS },
 			});
 
-			const locator = page.getByText(
-				"article:936a9156-a70b-48ee-9efa-a8c6f4d4a538",
-			);
+			const locator = page.getByText(LONG_TITLE);
 			const span = locator.element() as HTMLElement;
 			const li = span.closest("li") as HTMLElement;
 			expect(li).not.toBeNull();
