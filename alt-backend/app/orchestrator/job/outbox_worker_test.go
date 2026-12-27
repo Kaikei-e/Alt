@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -248,13 +249,12 @@ func (m *mockOutboxRepo) Release(_ context.Context, id string) error {
 func (m *mockOutboxRepo) statusOf(id string) string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	status := ""
-	for _, u := range m.statusUpdates {
+	for _, u := range slices.Backward(m.statusUpdates) {
 		if u.id == id {
-			status = u.status
+			return u.status
 		}
 	}
-	return status
+	return ""
 }
 
 // blockingRagIntegration simulates the local embedder still working when the

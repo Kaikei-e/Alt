@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -109,4 +110,40 @@ func TestProcessOutboxEvents_RefreshedAttemptBudget_IsStillBounded(t *testing.T)
 		"a sovereign outage outliving the ArticleCreated leg's own budget must still end the row")
 	assert.Equal(t, 2, rag.upserts,
 		"the delivered upsert must not be re-run once per tick while only the append is failing")
+}
+
+// Both downstream services have been down for hours before, not minutes. The
+// row must still be there when they come back.
+func TestOutboxWorkerJob_DeliversAfterADayOfDownstreamFailures(t *testing.T) {
+	logger.InitLogger()
+
+	ticksPerDay := int(24 * time.Hour / outboxWorkerTickInterval)
+	unavailable := fmt.Errorf("%w: RAG UpsertIndex returned status 503", rag_integration_port.ErrRagUpsertTransient)
+
+	eventID := uuid.New().String()
+	repo := &mockOutboxRepo{events: []domain.OutboxEvent{outboxUpsertEventFixture(eventID)}}
+	tick := OutboxWorkerJob(repo, &recoveringRagIntegration{failures: ticksPerDay, err: unavailable}, &stubKnowledgeEventPort{})
+
+	for range ticksPerDay {
+		require.Error(t, tick(context.Background()), "a tick that delivered nothing it claimed is not progress")
+	}
+	require.Equal(t, "PENDING", repo.statusOf(eventID))
+
+	require.NoError(t, tick(context.Background()))
+	assert.Equal(t, "PROCESSED", repo.statusOf(eventID))
+}
+
+func TestOutboxWorkerJob_ReportsProgressWhenAnythingWasDeliveredOrNothingWaited(t *testing.T) {
+	logger.InitLogger()
+
+	oneOfTwo := &mockOutboxRepo{events: []domain.OutboxEvent{
+		outboxUpsertEventFixture(uuid.New().String()), outboxUpsertEventFixture(uuid.New().String()),
+	}}
+	rag := &recoveringRagIntegration{
+		failures: 1,
+		err:      fmt.Errorf("%w: RAG UpsertIndex returned status 503", rag_integration_port.ErrRagUpsertTransient),
+	}
+	require.NoError(t, OutboxWorkerJob(oneOfTwo, rag, &stubKnowledgeEventPort{})(context.Background()))
+
+	require.NoError(t, OutboxWorkerJob(&mockOutboxRepo{}, rag, &stubKnowledgeEventPort{})(context.Background()))
 }
