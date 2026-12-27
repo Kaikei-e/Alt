@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 use super::super::models::{
     ClusterEvidence, ClusterWithEvidence, GenreWithSummary, RecapJob, RecapSearchHit,
+    merge_top_terms,
 };
 
 pub(crate) struct RecapDao;
@@ -344,25 +345,34 @@ impl RecapDao {
             SELECT sub.job_id, sub.kicked_at, sub.window_days,
                    sub.genre, sub.summary_ja, sub.output_tags, sub.top_terms
             FROM (
-                SELECT DISTINCT ON (rj.job_id, ro.genre)
+                SELECT
                     rj.job_id,
                     rj.kicked_at,
                     rj.window_days,
                     ro.genre,
                     ro.summary_ja,
                     ro.tags AS output_tags,
-                    c.top_terms
+                    clusters.top_terms
                 FROM recap_jobs rj
                 JOIN recap_outputs ro ON rj.job_id = ro.job_id
-                JOIN recap_subworker_runs sr
-                    ON rj.job_id = sr.job_id AND ro.genre = sr.genre AND sr.status = 'succeeded'
-                JOIN recap_subworker_clusters c ON c.run_id = sr.id
+                CROSS JOIN LATERAL (
+                    SELECT COALESCE(jsonb_agg(c.top_terms ORDER BY c.cluster_id), '[]') AS top_terms
+                    FROM recap_subworker_clusters c
+                    WHERE c.run_id = (
+                        SELECT sr.id
+                        FROM recap_subworker_runs sr
+                        WHERE sr.job_id = rj.job_id AND sr.genre = ro.genre AND sr.status = 'succeeded'
+                        ORDER BY sr.started_at DESC
+                        LIMIT 1
+                    )
+                ) clusters
                 WHERE rj.status = 'completed'
                   AND EXISTS (
-                    SELECT 1 FROM jsonb_array_elements_text(c.top_terms) AS t
+                    SELECT 1
+                    FROM jsonb_array_elements(clusters.top_terms) AS terms,
+                         jsonb_array_elements_text(terms) AS t
                     WHERE t ILIKE $1 ESCAPE '\'
                   )
-                ORDER BY rj.job_id, ro.genre, rj.kicked_at DESC
             ) sub
             ORDER BY sub.kicked_at DESC, sub.job_id ASC, sub.genre COLLATE "C" ASC
             LIMIT $2
@@ -376,9 +386,7 @@ impl RecapDao {
 
         let mut hits = Vec::new();
         for row in rows {
-            let top_terms_json: Json<Value> = row.try_get("top_terms")?;
-            let top_terms: Vec<String> =
-                serde_json::from_value(top_terms_json.0).unwrap_or_default();
+            let top_terms: Json<Vec<Vec<String>>> = row.try_get("top_terms")?;
             let tags: Vec<String> = row
                 .try_get::<Option<Json<Value>>, _>("output_tags")
                 .ok()
@@ -391,7 +399,7 @@ impl RecapDao {
                 window_days: row.try_get::<Option<i32>, _>("window_days")?.unwrap_or(7),
                 genre: row.try_get("genre")?,
                 summary_ja: row.try_get("summary_ja").ok(),
-                top_terms,
+                top_terms: merge_top_terms(top_terms.0),
                 tags,
             });
         }
@@ -416,81 +424,48 @@ impl RecapDao {
         limit: i32,
     ) -> Result<Vec<RecapSearchHit>> {
         let limit = limit.clamp(1, 1000);
-        let rows = if let Some(since_ts) = since {
-            sqlx::query(
-                r#"
-                SELECT sub.job_id, sub.kicked_at, sub.window_days,
-                       sub.genre, sub.summary_ja, sub.output_tags, sub.top_terms
-                FROM (
-                    SELECT DISTINCT ON (rj.job_id, ro.genre)
-                        rj.job_id,
-                        rj.kicked_at,
-                        rj.window_days,
-                        ro.genre,
-                        ro.summary_ja,
-                        ro.tags AS output_tags,
-                        c.top_terms
-                    FROM recap_jobs rj
-                    JOIN recap_outputs ro ON rj.job_id = ro.job_id
-                    JOIN recap_subworker_runs sr
-                        ON rj.job_id = sr.job_id AND ro.genre = sr.genre AND sr.status = 'succeeded'
-                    JOIN recap_subworker_clusters c ON c.run_id = sr.id
-                    WHERE rj.status = 'completed'
-                      AND rj.kicked_at >= $1
-                    ORDER BY rj.job_id, ro.genre, rj.kicked_at DESC
-                ) sub
-                ORDER BY sub.kicked_at ASC, sub.job_id ASC, sub.genre COLLATE "C" ASC
-                LIMIT $2
-                "#,
-            )
-            .bind(since_ts)
-            .bind(limit)
-            .fetch_all(pool)
-            .await
-            .map_err(|e| {
-                RecapError::Db(format!(
-                    "failed to fetch indexable genres (incremental): {e}"
-                ))
-            })?
-        } else {
-            sqlx::query(
-                r#"
-                SELECT sub.job_id, sub.kicked_at, sub.window_days,
-                       sub.genre, sub.summary_ja, sub.output_tags, sub.top_terms
-                FROM (
-                    SELECT DISTINCT ON (rj.job_id, ro.genre)
-                        rj.job_id,
-                        rj.kicked_at,
-                        rj.window_days,
-                        ro.genre,
-                        ro.summary_ja,
-                        ro.tags AS output_tags,
-                        c.top_terms
-                    FROM recap_jobs rj
-                    JOIN recap_outputs ro ON rj.job_id = ro.job_id
-                    JOIN recap_subworker_runs sr
-                        ON rj.job_id = sr.job_id AND ro.genre = sr.genre AND sr.status = 'succeeded'
-                    JOIN recap_subworker_clusters c ON c.run_id = sr.id
-                    WHERE rj.status = 'completed'
-                    ORDER BY rj.job_id, ro.genre, rj.kicked_at DESC
-                ) sub
-                ORDER BY sub.kicked_at ASC, sub.job_id ASC, sub.genre COLLATE "C" ASC
-                LIMIT $1
-                "#,
-            )
-            .bind(limit)
-            .fetch_all(pool)
-            .await
-            .map_err(|e| {
-                RecapError::Db(format!("failed to fetch indexable genres (backfill): {e}"))
-            })?
-        };
+        let rows = sqlx::query(
+            r#"
+            SELECT sub.job_id, sub.kicked_at, sub.window_days,
+                   sub.genre, sub.summary_ja, sub.output_tags, sub.top_terms
+            FROM (
+                SELECT
+                    rj.job_id,
+                    rj.kicked_at,
+                    rj.window_days,
+                    ro.genre,
+                    ro.summary_ja,
+                    ro.tags AS output_tags,
+                    clusters.top_terms
+                FROM recap_jobs rj
+                JOIN recap_outputs ro ON rj.job_id = ro.job_id
+                CROSS JOIN LATERAL (
+                    SELECT COALESCE(jsonb_agg(c.top_terms ORDER BY c.cluster_id), '[]') AS top_terms
+                    FROM recap_subworker_clusters c
+                    WHERE c.run_id = (
+                        SELECT sr.id
+                        FROM recap_subworker_runs sr
+                        WHERE sr.job_id = rj.job_id AND sr.genre = ro.genre AND sr.status = 'succeeded'
+                        ORDER BY sr.started_at DESC
+                        LIMIT 1
+                    )
+                ) clusters
+                WHERE rj.status = 'completed'
+                  AND ($1::timestamptz IS NULL OR rj.kicked_at >= $1)
+            ) sub
+            ORDER BY sub.kicked_at ASC, sub.job_id ASC, sub.genre COLLATE "C" ASC
+            LIMIT $2
+            "#,
+        )
+        .bind(since)
+        .bind(limit)
+        .fetch_all(pool)
+        .await
+        .map_err(|e| RecapError::Db(format!("failed to fetch indexable genres: {e}")))?;
 
         let mut hits = Vec::new();
         for row in rows {
-            let top_terms_json: Json<Value> = row.try_get("top_terms")?;
-            let top_terms: Vec<String> =
-                serde_json::from_value(top_terms_json.0).unwrap_or_default();
+            let top_terms: Json<Vec<Vec<String>>> = row.try_get("top_terms")?;
             let tags: Vec<String> = row
                 .try_get::<Option<Json<Value>>, _>("output_tags")
                 .ok()
@@ -503,7 +478,7 @@ impl RecapDao {
                 window_days: row.try_get::<Option<i32>, _>("window_days")?.unwrap_or(7),
                 genre: row.try_get("genre")?,
                 summary_ja: row.try_get("summary_ja").ok(),
-                top_terms,
+                top_terms: merge_top_terms(top_terms.0),
                 tags,
             });
         }
@@ -1074,13 +1049,7 @@ mod tests {
             normalized.contains(
                 r#"ORDER BY sub.kicked_at ASC, sub.job_id ASC, sub.genre COLLATE "C" ASC LIMIT $2"#
             ),
-            "fetch_indexable_genres incremental SQL must order by (kicked_at ASC, job_id ASC, genre COLLATE \"C\" ASC)"
-        );
-        assert!(
-            normalized.contains(
-                r#"ORDER BY sub.kicked_at ASC, sub.job_id ASC, sub.genre COLLATE "C" ASC LIMIT $1"#
-            ),
-            "fetch_indexable_genres backfill SQL must order by (kicked_at ASC, job_id ASC, genre COLLATE \"C\" ASC)"
+            "fetch_indexable_genres SQL must order by (kicked_at ASC, job_id ASC, genre COLLATE \"C\" ASC)"
         );
         assert!(
             !normalized.contains("sort_by_key(|b| std::cmp::Reverse(b.executed_at))"),

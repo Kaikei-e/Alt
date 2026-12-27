@@ -44,6 +44,22 @@ pub struct ClusterWithEvidence {
     pub evidence: Vec<ClusterEvidence>,
 }
 
+/// Merge the terms of several clusters: the first term of each, then the second
+/// of each, and so on, without repeats.
+pub(crate) fn merge_top_terms(clusters: impl IntoIterator<Item = Vec<String>>) -> Vec<String> {
+    let mut ranked: Vec<(usize, String)> = clusters
+        .into_iter()
+        .flat_map(|terms| terms.into_iter().enumerate())
+        .collect();
+    ranked.sort_by_key(|(rank, _)| *rank);
+    let mut seen = std::collections::HashSet::new();
+    ranked
+        .into_iter()
+        .map(|(_, term)| term)
+        .filter(|term| seen.insert(term.clone()))
+        .collect()
+}
+
 // Evidence link
 #[derive(Debug, Clone, Serialize)]
 pub struct ClusterEvidence {

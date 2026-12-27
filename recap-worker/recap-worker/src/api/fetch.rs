@@ -13,10 +13,10 @@ use crate::api::surface_status::{
 };
 use crate::app::AppState;
 use crate::store::dao::surface::SurfaceDaoOps;
-use crate::store::models::MorningLetterContent;
 pub use crate::store::models::{
     ClusterEvidence, ClusterWithEvidence, GenreWithSummary, MorningLetter, RecapJob, RecapSearchHit,
 };
+use crate::store::models::{MorningLetterContent, merge_top_terms};
 
 #[derive(Debug, Serialize)]
 pub(crate) struct RecapGenreResponse {
@@ -579,21 +579,11 @@ async fn fetch_job_clusters(
 
 fn collect_genre_cluster_stats(clusters: &[ClusterWithEvidence]) -> GenreClusterStats {
     // トップターム、記事数、クラスター数を集計
-    let mut all_top_terms = Vec::new();
-    let mut total_article_count = 0;
+    let mut article_ids = std::collections::HashSet::new();
     let mut evidence_links = Vec::new();
 
     for cluster in clusters {
-        // top_termsを収集
-        if let Some(terms) = &cluster.top_terms {
-            all_top_terms.extend(terms.iter().cloned());
-        }
-
-        // 記事数をカウント
-        #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
-        {
-            total_article_count += cluster.evidence.len() as i32;
-        }
+        article_ids.extend(cluster.evidence.iter().map(|e| e.article_id.as_str()));
 
         // Evidence Links（最初の5件程度）
         for evidence in cluster.evidence.iter().take(5) {
@@ -610,18 +600,17 @@ fn collect_genre_cluster_stats(clusters: &[ClusterWithEvidence]) -> GenreCluster
         }
     }
 
-    // 重複除去して最大5個のトップタームを取得
-    all_top_terms.sort();
-    all_top_terms.dedup();
-    all_top_terms.truncate(10);
+    let mut top_terms = merge_top_terms(clusters.iter().filter_map(|c| c.top_terms.clone()));
+    top_terms.truncate(10);
 
     let before = evidence_links.len();
     let deduped_links = dedupe_evidence_links(evidence_links);
     let duplicates_removed = before.saturating_sub(deduped_links.len());
 
     GenreClusterStats {
-        top_terms: all_top_terms,
-        total_article_count,
+        top_terms,
+        #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
+        total_article_count: article_ids.len() as i32,
         deduped_links,
         duplicates_removed,
     }
