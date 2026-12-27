@@ -109,7 +109,7 @@ export async function getRecapJobs(
 	);
 
 	if (!res.ok) {
-		throw new Error("Failed to fetch recap jobs");
+		throw new Error(`Failed to fetch recap jobs: ${res.status}`);
 	}
 	const data: unknown = await res.json();
 	if (!Array.isArray(data)) {
@@ -143,7 +143,7 @@ export async function getJobProgress(
 
 	const res = await fetch(url);
 	if (!res.ok) {
-		throw new Error("Failed to fetch job progress");
+		throw new Error(`Failed to fetch job progress: ${res.status}`);
 	}
 	const data: unknown = await res.json();
 	if (data === null || typeof data !== "object") {
@@ -157,7 +157,7 @@ export async function getJobStats(
 ): Promise<JobStats> {
 	const res = await fetch(resolve(`api/v1/dashboard/job-stats`));
 	if (!res.ok) {
-		throw new Error("Failed to fetch job stats");
+		throw new Error(`Failed to fetch job stats: ${res.status}`);
 	}
 	const data: unknown = await res.json();
 	if (data === null || typeof data !== "object") {
@@ -176,6 +176,22 @@ export interface TriggerJobResponse {
 	status: string;
 }
 
+async function triggerFailure(res: Response): Promise<Error> {
+	const body: unknown = await res
+		.text()
+		.then(JSON.parse)
+		.catch(() => null);
+	const reason = (body as { error?: unknown } | null)?.error;
+	return Object.assign(
+		new Error(
+			typeof reason === "string"
+				? reason
+				: `Failed to trigger job: ${res.status}`,
+		),
+		{ status: res.status },
+	);
+}
+
 export async function triggerRecapJob(
 	fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>,
 	genres?: string[],
@@ -192,8 +208,7 @@ export async function triggerRecapJob(
 		body: JSON.stringify(genres ? { genres } : {}),
 	});
 	if (!res.ok) {
-		const error = await res.text();
-		throw new Error(`Failed to trigger job: ${error}`);
+		throw await triggerFailure(res);
 	}
 	return res.json();
 }
@@ -212,25 +227,7 @@ export async function triggerTopicCardsJob(
 		body: JSON.stringify({}),
 	});
 	if (!res.ok) {
-		const rawText = await res.text().catch(() => "");
-		let errorMessage = rawText;
-		try {
-			const parsed = JSON.parse(rawText);
-			if (
-				parsed &&
-				typeof parsed === "object" &&
-				typeof parsed.error === "string"
-			) {
-				errorMessage = parsed.error;
-			}
-		} catch {
-			// empty
-		}
-		const err = new Error(
-			errorMessage || `Failed to trigger job: ${res.status}`,
-		);
-		(err as { status?: number }).status = res.status;
-		throw err;
+		throw await triggerFailure(res);
 	}
 	return res.json();
 }

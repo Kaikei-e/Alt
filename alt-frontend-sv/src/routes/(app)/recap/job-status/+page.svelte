@@ -379,7 +379,7 @@ const windowLabel = $derived(jobProgress.currentWindow.toUpperCase());
 					{/each}
 				</div>
 			</div>
-		{:else if jobProgress.error}
+		{:else if jobProgress.error && !jobProgress.data}
 			<div class="mobile-error">
 				<p class="mobile-error-title">Error loading job data</p>
 				<p class="mobile-error-detail">{jobProgress.error}</p>
@@ -396,6 +396,13 @@ const windowLabel = $derived(jobProgress.currentWindow.toUpperCase());
 				currentWindow={jobProgress.currentWindow}
 				onWindowChange={handleWindowChange}
 			/>
+
+			{#if jobProgress.error}
+				<p class="banner banner--error mobile-banner" data-role="load-error">
+					<span class="glyph" aria-hidden="true">✗</span>
+					Error loading job data: {jobProgress.error}
+				</p>
+			{/if}
 
 			<MobileStatsRow
 				successRate={successRate}
