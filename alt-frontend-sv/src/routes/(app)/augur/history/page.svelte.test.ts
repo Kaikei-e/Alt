@@ -104,4 +104,25 @@ describe("Augur history page", () => {
 		await deleteButton.click();
 		await expect.element(dialog).toBeVisible();
 	});
+
+	it("says why the list is missing instead of claiming there is none, and can retry", async () => {
+		listAugurConversations
+			.mockReset()
+			.mockRejectedValueOnce(new Error("Service unavailable"))
+			.mockResolvedValue({
+				conversations: IDS.map(conversation),
+				nextPageToken: "",
+			});
+		await page.viewport(1280, 800);
+		await render(Page);
+
+		await expect
+			.element(page.getByRole("alert"))
+			.toHaveTextContent("Service unavailable");
+		expect(page.getByText("No conversations yet").elements()).toHaveLength(0);
+
+		await page.getByRole("button", { name: "Retry" }).click();
+		await expect.element(page.getByText("Conversation first")).toBeVisible();
+		expect(page.getByRole("alert").elements()).toHaveLength(0);
+	});
 });
