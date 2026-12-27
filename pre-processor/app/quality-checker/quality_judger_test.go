@@ -1419,3 +1419,50 @@ func TestQualityChecker_SharesNewsCreatorLimiterWithSummarizerAtMinInterval(t *t
 	assert.GreaterOrEqual(t, elapsed, 45*time.Millisecond, "summarizer and quality checker must share the news-creator limiter and wait MinInterval")
 	assert.Less(t, elapsed, 1*time.Second, "news-creator calls must use NewsCreator.MinInterval (50ms), not the 2s external interval")
 }
+
+func TestConfigure_AppliesTheConfiguredTimeout(t *testing.T) {
+	originalTimeout, originalClient := qualityCheckerHTTPTimeout, httpClient
+	t.Cleanup(func() {
+		qualityCheckerHTTPTimeout, httpClient = originalTimeout, originalClient
+	})
+
+	Configure(&config.Config{
+		QualityChecker: config.QualityCheckerConfig{Timeout: 42 * time.Second},
+	}, &http.Client{})
+
+	assert.Equal(t, 42*time.Second, httpClient.Timeout)
+}
+
+// TestDefaultTimeout_IsTheOneAlreadyInEffect guards the length of a judging
+// call: the configured default must not be shorter than the built-in one.
+func TestDefaultTimeout_IsTheOneAlreadyInEffect(t *testing.T) {
+	cfg, err := config.LoadConfig()
+	require.NoError(t, err)
+
+	assert.Equal(t, 300*time.Second, cfg.QualityChecker.Timeout)
+}
+
+// TestJudgeSystemPrompt_JudgesOnlyWhatTheArticleStates: a faithful summary of
+// a short article must not lose points for facts the article never had.
+func TestJudgeSystemPrompt_JudgesOnlyWhatTheArticleStates(t *testing.T) {
+	for _, demand := range []string{
+		"5W1H",
+		"numerical values",
+		"with English notation",
+		"implications",
+		"English source",
+	} {
+		assert.False(t, strings.Contains(JudgeSystemPrompt, demand), "still demands %q", demand)
+	}
+	for _, rule := range []string{
+		"Judge only against what the Article states",
+		"A short Article needs only a short Summary",
+		"Never lower the score because the Article itself lacks",
+		"that the Article does not contain is a factual error",
+		"<score>X</score>",
+		"integer score from 1 to 10",
+	} {
+		assert.True(t, strings.Contains(JudgeSystemPrompt, rule), "lacks the rule %q", rule)
+	}
+	assert.Less(t, len(JudgeSystemPrompt), 2_600, "the instructions share the context window with the article")
+}
