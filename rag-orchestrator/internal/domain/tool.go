@@ -15,6 +15,9 @@ type ToolResult struct {
 	Data     string // Text or JSON data
 	Success  bool
 	Error    string
+	// NothingFound marks a result whose Data only says that the tool ran and
+	// found nothing, which is no material to answer from.
+	NothingFound bool
 }
 
 // ToolDescriptor provides metadata about a tool for the LLM planner.

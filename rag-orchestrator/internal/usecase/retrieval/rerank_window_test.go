@@ -297,3 +297,38 @@ func TestRerank_EnabledWithoutReranker_LogsTheWiringGap(t *testing.T) {
 	assert.Equal(t, "ERROR", rec["level"])
 	assert.False(t, sc.RerankApplied)
 }
+
+func TestRerank_CutToTopKKeepsOtherArticles(t *testing.T) {
+	expanded := make([]retrieval.ContextItem, 0, 12)
+	for _, hit := range articleHits(6, "long-expanded", "other-expanded") {
+		expanded = append(expanded, retrieval.ContextItem{ChunkID: hit.Chunk.ID, ArticleID: hit.ArticleID, ChunkText: hit.Chunk.Content})
+	}
+	sc := &retrieval.StageContext{
+		Query:        "why did this happen",
+		HitsOriginal: articleHits(6, "long", "other"),
+		HitsExpanded: expanded,
+	}
+
+	retrieval.Rerank(context.Background(), sc, &capturingReranker{}, retrieval.RerankConfig{
+		Enabled: true, TopK: 5, MaxCandidates: 40, Timeout: time.Second,
+	}, discardLogger())
+
+	var original []string
+	for _, hit := range sc.HitsOriginal {
+		original = append(original, hit.Chunk.Content)
+	}
+	assert.Equal(t, []string{"long-0", "long-1", "other-0", "other-1", "long-2"}, original)
+	assert.Equal(t, []string{
+		"long-expanded-0", "long-expanded-1", "other-expanded-0", "other-expanded-1", "long-expanded-2",
+	}, contentsOf(sc.HitsExpanded))
+}
+
+func TestRerank_OneArticleKeepsTopKChunks(t *testing.T) {
+	sc := &retrieval.StageContext{Query: "why did this happen", HitsOriginal: articleHits(8, "only")}
+
+	retrieval.Rerank(context.Background(), sc, &capturingReranker{}, retrieval.RerankConfig{
+		Enabled: true, TopK: 5, MaxCandidates: 40, Timeout: time.Second,
+	}, discardLogger())
+
+	assert.Len(t, sc.HitsOriginal, 5)
+}
