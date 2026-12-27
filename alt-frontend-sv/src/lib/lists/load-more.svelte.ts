@@ -42,3 +42,5 @@ export function createLoadMore(latest: LatestRequest) {
 		},
 	};
 }
+
+export type LoadMore = ReturnType<typeof createLoadMore>;

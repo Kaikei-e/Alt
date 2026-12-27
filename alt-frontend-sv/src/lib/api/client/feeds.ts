@@ -177,6 +177,7 @@ export async function searchFeedsClient(
 			description: item.description,
 			link: sanitizeHrefUrl(item.link) ?? "",
 			published: item.published,
+			created_at: item.createdAt,
 			author: item.author ? { name: item.author } : undefined,
 			article_id: item.articleId,
 		}));

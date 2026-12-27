@@ -9,6 +9,8 @@ interface Props {
 	searchQuery: SearchQuery;
 	autoSearch?: boolean;
 	setSearchQuery: (query: SearchQuery) => void;
+	/** Called with the words each time a search is sent. */
+	onSearch: (words: string) => void;
 	setFeedResults: (results: SearchFeedItem[]) => void;
 	setCursor: (cursor: string | null) => void;
 	setHasMore: (hasMore: boolean) => void;
@@ -21,6 +23,7 @@ const {
 	searchQuery,
 	autoSearch = false,
 	setSearchQuery,
+	onSearch,
 	setFeedResults,
 	setCursor,
 	setHasMore,
@@ -96,6 +99,7 @@ const handleSearch = async () => {
 		}
 
 		const validatedQuery = searchQuery.query.trim();
+		onSearch(validatedQuery);
 
 		const searchResult = await searchFeedsClient(validatedQuery);
 
