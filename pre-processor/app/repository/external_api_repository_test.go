@@ -134,7 +134,7 @@ func TestExternalAPIRepository_SummarizeArticle(t *testing.T) {
 			wantErr:     true,
 			errContains: "article content cannot be empty",
 		},
-		"should handle valid article but expect driver error": {
+		"should report an unreachable summarizer as busy": {
 			article: &domain.Article{
 				ID:      "test-123",
 				Title:   "Test Article",
@@ -143,7 +143,7 @@ func TestExternalAPIRepository_SummarizeArticle(t *testing.T) {
 			},
 
 			wantErr:     true,
-			errContains: "failed to summarize article",
+			errContains: domain.ErrUpstreamBusy.Error(),
 		},
 	}
 
@@ -443,8 +443,7 @@ func TestExternalAPIRepository_TableDriven(t *testing.T) {
 				return repo, article
 			},
 			validate: func(t *testing.T, result interface{}, err error) {
-				require.Error(t, err)
-				assert.Contains(t, err.Error(), "failed to summarize article")
+				require.ErrorIs(t, err, domain.ErrUpstreamBusy)
 			},
 		},
 		{
