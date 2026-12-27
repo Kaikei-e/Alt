@@ -33,6 +33,8 @@ const (
 	// API credentials, a keypair whose halves must match). altctl creates an
 	// empty placeholder and keeps reporting it until the operator fills it.
 	SecretClassOperatorProvided SecretClass = "operator-provided"
+	// SecretClassOperatorFile is reported but never created: a service relies on its absence to refuse to start.
+	SecretClassOperatorFile SecretClass = "operator-file"
 	// SecretClassPKIProvisioner secrets are step-ca JWK provisioner
 	// passwords. The bytes only work once a provisioner is registered with
 	// them, so altctl never writes one; PKIBootstrapScript creates the file
@@ -54,8 +56,7 @@ const (
 	// (base64url, no padding) public half, written by the same step as its
 	// private key Partner.
 	SecretClassVAPIDPublicKey SecretClass = "vapid-public-key"
-	// SecretClassMeiliSearchKey is computed from its Partner, the Meilisearch
-	// master key, so it equals the key quickstart registers under meiliSearchKeyUID.
+	// SecretClassMeiliSearchKey is computed from its Partner, the Meilisearch master key.
 	SecretClassMeiliSearchKey SecretClass = "meili-search-key"
 )
 
@@ -160,6 +161,7 @@ var knownSecretMeta = map[string]secretMeta{
 	"rask_ingest_token.txt":               randomSecret("Rask log ingestion token"),
 	"inference_service_token.txt":         randomSecret("Inference service auth token"),
 	"rag_api_token.txt":                   randomSecret("rag-orchestrator API Bearer token"),
+	"dashboard_sse_token.txt":             randomSecret("Recap dashboard server-sent-events Bearer token"),
 	"evaluator_api_token.txt":             randomSecret("recap-evaluator evaluations API Bearer token"),
 	"irodori_api_key.txt":                 randomSecret("Irodori-TTS API key"),
 	"hugging_face_token.txt":              operatorSecret("Hugging Face API token (for AI features)"),
@@ -168,6 +170,7 @@ var knownSecretMeta = map[string]secretMeta{
 	"k6_api_token.txt":                    operatorSecret("k6 load test API token (issued AuthHub JWT)"),
 	"pushover_user_key.txt":               operatorSecret("Pushover user key for Alertmanager notifications"),
 	"pushover_token.txt":                  operatorSecret("Pushover application token for Alertmanager notifications"),
+	"deadman_ping_url.txt":                {Description: "off-host heartbeat URL on one line without a trailing newline; the observability stack does not start without it", Class: SecretClassOperatorFile},
 	"vapid_private_key.txt":               {Description: "Web Push VAPID private key (raw P-256 scalar, base64url)", Class: SecretClassVAPIDPrivateKey, Partner: "vapid_public_key.txt"},
 	"vapid_public_key.txt":                {Description: "Web Push VAPID public key (uncompressed P-256 point, base64url)", Class: SecretClassVAPIDPublicKey, Partner: "vapid_private_key.txt"},
 }
@@ -376,7 +379,7 @@ func GenerateSecrets(dir string, specs []SecretSpec, force bool) (*SecretsResult
 			}
 		}
 
-		if spec.Class == SecretClassPKIProvisioner {
+		if spec.Class == SecretClassPKIProvisioner || spec.Class == SecretClassOperatorFile {
 			continue
 		}
 		if spec.Class == SecretClassEd25519VerifyKey || spec.Class == SecretClassVAPIDPublicKey {
@@ -464,10 +467,7 @@ func GenerateSecrets(dir string, specs []SecretSpec, force bool) (*SecretsResult
 // meiliKeyValue matches every key value Meilisearch can issue.
 var meiliKeyValue = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
-// ensureMeiliSearchKey writes the value Meilisearch gives the key registered
-// under meiliSearchKeyUID: hex(HMAC-SHA256(master key, uid)). An existing
-// Meilisearch-shaped value is kept because an operator may have copied it from
-// GET /keys; any other value is refused by Meilisearch, so it is replaced.
+// ensureMeiliSearchKey writes hex(HMAC-SHA256(master key, uid)), keeping a key-shaped value an operator may have copied from GET /keys.
 func ensureMeiliSearchKey(root *os.Root, spec SecretSpec, force bool, result *SecretsResult) error {
 	exists, err := inspectSecretTarget(root, spec.Filename)
 	if err != nil {

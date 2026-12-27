@@ -360,7 +360,11 @@ func runInit(cmd *cobra.Command, args []string) error {
 // returns how many secret files are pending.
 func reportPendingSecrets(printer *output.Printer, pending setup.PendingSecrets) int {
 	for _, spec := range pending.OperatorProvided {
-		printer.Warning("Operator-provided: secrets/%s is empty — fill it in: %s", spec.Filename, spec.Description)
+		state := "is empty — fill it in"
+		if spec.Class == setup.SecretClassOperatorFile {
+			state = "is missing — create it"
+		}
+		printer.Warning("Operator-provided: secrets/%s %s: %s", spec.Filename, state, spec.Description)
 	}
 	if len(pending.PKIProvisioner) > 0 {
 		printer.Warning("%d step-ca provisioner secret(s) missing; altctl never generates these, the password must match a registered provisioner:", len(pending.PKIProvisioner))

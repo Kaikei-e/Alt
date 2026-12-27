@@ -53,6 +53,9 @@ func DefaultDataDirs() []DataDirSpec {
 		{Name: "clickhouse-backups", Owner: "101:101", Mode: "0700"},
 		{Name: "knowledge-sovereign-snapshots", Owner: "65532:65532", Mode: "0700"},
 		{Name: "tag-generator-onnx", Owner: "1000:1000", Mode: "0700"},
+		{Name: "rustbert-cache", Owner: "999:999", Mode: "0700"},
+		{Name: "recap-subworker-data", Owner: "999:999", Mode: "0700"},
+		{Name: "recap-subworker-artifacts", Owner: "999:999", Mode: "0700"},
 	}
 }
 

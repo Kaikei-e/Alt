@@ -931,8 +931,7 @@ check(
 
 sys.stdout.write("fresh clone: the recap stack\n")
 
-# Read by containers through these compose files only; both need artefacts the
-# operator installs first (docs/runbooks/backup-restore.md, README stack table).
+# These two stacks need artefacts the operator installs first (backup-restore runbook, README stack table).
 OPERATOR_INSTALLED_BINDS = {"backup.yaml", "tts.yaml"}
 INIT_DATA_DIR = re.compile(r'\{Name: "([^"]+)", Owner: "([^"]+)", Mode: "([^"]+)"\}')
 
@@ -955,8 +954,7 @@ def guarded_binds() -> list[tuple[str, str, str]]:
         for path in production_compose_files()
         for name, svc in (load_yaml(path).get("services") or {}).items()
         for volume in svc.get("volumes") or []
-        if isinstance(volume, dict)
-        and (volume.get("bind") or {}).get("create_host_path") is False
+        if isinstance(volume, dict) and (volume.get("bind") or {}).get("create_host_path") is False
     ]
 
 

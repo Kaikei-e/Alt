@@ -117,13 +117,31 @@ The quick start already runs `ai`. Add more capabilities one stack at a time wit
 | :--- | :--- | :--- |
 | `ai` | Article summaries: `pre-processor`, `news-creator` and a local llama-server runtime | Yes |
 | `rag` | Ask Augur: `rag-orchestrator`, pgvector, a local embedder and reranker | Yes |
-| `recap` | 3-Day Recap, Topic Cards, Morning Letter and Themes | Yes |
+| `recap` | Morning Letter; Topic Cards, Themes and 3-Day Recap [need extra preparation](#prepare-the-recap-stack) | Yes |
 | `acolyte` | Acolyte reports (uses the `ai` stack for generation) | No |
 | `logging` | Structured logs from every container into ClickHouse | No |
 | `observability` | Prometheus, Alertmanager, Grafana and cAdvisor | No |
 | `tts` | Japanese text-to-speech for listening to articles | Yes |
 
 Article search matches keywords until the `rag` stack runs. To add semantic matching, set `MEILI_HYBRID_EMBEDDER=bge-m3` in `.env` once `rag` is up, then run `./bin/altctl up workers`.
+
+### Prepare the recap stack
+
+`./bin/altctl up recap` starts with the values in `.env.example`, and the Morning Letter works from there. The other three features stay off until you prepare them:
+
+| Feature | What it needs |
+| :--- | :--- |
+| Topic Cards | The `ai` and `rag` stacks, `RECAP_CARDS_JOB=enabled` and your account id in `RECAP_CARDS_USER_ID` |
+| Themes | The `ai` and `rag` stacks, `RECAP_THEMES_ENABLED=true`, `RECAP_KNOWLEDGE_EMIT=true` and your account id in both `RECAP_KNOWLEDGE_OWNER_USER_ID` and `RECAP_KNOWLEDGE_OWNER_TENANT_ID` |
+| 3-Day Recap | Trained genre classifier files in `.alt-data/recap-subworker-data`. They are not part of this repository, and without them each 3-Day Recap run fails at the genre step |
+
+Set the values in `.env`, then run `./bin/altctl up recap` again. This prints the account ids:
+
+```bash
+./bin/altctl exec kratos-db -- psql -U kratos_user -d kratos -Atc "SELECT id, traits->>'email' FROM identities"
+```
+
+Prompt lengths are counted in characters until `secrets/hugging_face_token.txt` holds a token that may read [google/gemma-3-4b-it](https://huggingface.co/google/gemma-3-4b-it).
 
 `./bin/altctl list` shows every stack, `./bin/altctl down` stops them, and `./bin/altctl down --volumes` also deletes the data. The full CLI is described in [altctl/README.md](altctl/README.md).
 

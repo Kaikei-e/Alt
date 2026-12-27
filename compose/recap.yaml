@@ -155,6 +155,8 @@ services:
       - TAG_LABEL_GRAPH_WINDOW=${TAG_LABEL_GRAPH_WINDOW}
       - TAG_LABEL_GRAPH_TTL_SECONDS=${TAG_LABEL_GRAPH_TTL_SECONDS}
       - HUGGING_FACE_TOKEN_PATH=/run/secrets/hugging_face_token
+      # true = count characters when the gated Gemma tokenizer cannot be fetched, instead of refusing to start.
+      - TOKEN_COUNTER_ALLOW_DUMMY_FALLBACK=${TOKEN_COUNTER_ALLOW_DUMMY_FALLBACK:-false}
       # RUSTBERT_CACHE / HF_HOME は Dockerfile ENV で /opt/rustbert-cache に
       # 固定済。ホストの /opt/rustbert-cache を read-only bind-mount することで、
       # 再起動時の HF 再ダウンロード (約 130 MB) を回避し、staging と同じ
@@ -225,7 +227,7 @@ services:
       # Long syntax so a host without the populated directory fails at create
       # instead of getting an empty root-owned one (PM-2026-036).
       - type: bind
-        source: /opt/rustbert-cache
+        source: ${RECAP_RUSTBERT_CACHE_HOST_PATH:-/opt/rustbert-cache}
         target: /opt/rustbert-cache
         bind:
           create_host_path: false
@@ -561,7 +563,3 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
-
-secrets:
-  dashboard_sse_token:
-    file: ../secrets/dashboard_sse_token.txt

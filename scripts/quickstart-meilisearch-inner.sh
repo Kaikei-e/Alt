@@ -1,20 +1,13 @@
 #!/bin/sh
-# Runs inside the meilisearch container and registers the search-only API key
-# whose value `altctl init` wrote to secrets/meili_search_key.txt.
-#
-# $1 is MEILI_HYBRID_EMBEDDER. When it is empty, an embedder left on the
-# articles index is removed: nothing serves it, and Meilisearch waits about nine
-# minutes for it before failing each batch of articles.
+# Runs inside the meilisearch container; $1 is MEILI_HYBRID_EMBEDDER.
 set -eu
 
-# Meilisearch derives a key's value from the master key and this uid; keep it
-# equal to meiliSearchKeyUID in altctl/internal/setup/secrets.go.
+# Meilisearch derives the key value from this uid: keep it equal to meiliSearchKeyUID in altctl/internal/setup/secrets.go.
 SEARCH_KEY_UID="b7f1c3a2-5d64-4e0b-9a57-2c8e6d1f0a43"
 MEILI_URL="${MEILI_URL:-http://127.0.0.1:7700}"
 MASTER_KEY="$(cat "${MEILI_MASTER_KEY_FILE:-/run/secrets/meili_master_key}")"
 
-# Prints the response body followed by the HTTP status on its own line. The key
-# goes through stdin so it never appears in the process list.
+# Prints the body, then the HTTP status on its own line. The key goes through stdin to stay out of the process list.
 call() {
   method="$1"
   path="$2"
@@ -34,6 +27,7 @@ case "$response" in
     ;;
 esac
 
+# With no embedder configured, one left on the index stalls every batch of articles for about nine minutes.
 [ -z "${1:-}" ] || exit 0
 
 EMBEDDERS_PATH="/indexes/articles/settings/embedders"

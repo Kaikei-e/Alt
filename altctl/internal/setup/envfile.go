@@ -127,9 +127,7 @@ func readEnvExample(root *os.Root, projectRoot string) ([]byte, error) {
 	return content, nil
 }
 
-// SyncEnvFile appends every active key of .env.example that .env does not set,
-// with the example's value, and returns the keys it added. Keys .env already
-// sets, even to an empty value, are left alone.
+// SyncEnvFile appends the .env.example keys .env lacks and returns them; a key set to an empty value counts as present.
 func SyncEnvFile(projectRoot string) ([]string, error) {
 	root, err := os.OpenRoot(projectRoot)
 	if err != nil {

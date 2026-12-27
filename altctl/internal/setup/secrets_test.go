@@ -11,6 +11,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/pem"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1424,7 +1425,7 @@ func registeredSearchKey(master string) string {
 
 func TestQuickstartRegistersTheSearchKeyUIDInitDerivesFrom(t *testing.T) {
 	repoRoot := filepath.Dir(filepath.Dir(repoBaseComposeFile(t)))
-	script, err := os.ReadFile(filepath.Join(repoRoot, "scripts", "quickstart-meilisearch-inner.sh")) // #nosec G304 -- repo-relative test input
+	script, err := fs.ReadFile(os.DirFS(repoRoot), "scripts/quickstart-meilisearch-inner.sh")
 	require.NoError(t, err)
 	require.Contains(t, string(script), "\nSEARCH_KEY_UID=\""+registeredSearchKeyUID+"\"\n")
 }
@@ -1443,13 +1444,12 @@ func writeSecretFixture(t *testing.T, dir, name, value string) {
 
 func readSecretFixture(t *testing.T, dir, name string) string {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(dir, name)) // #nosec G304 -- test temp dir
+	data, err := fs.ReadFile(os.DirFS(dir), name)
 	require.NoError(t, err)
 	return string(data)
 }
 
-// A random search key matches no key Meilisearch knows, so every article
-// search on a fresh clone was refused with 403.
+// A random search key matches no key Meilisearch knows, so it refused every article search with 403.
 func TestGenerateSecrets_SearchKeyMatchesTheKeyMeilisearchRegisters(t *testing.T) {
 	dir := t.TempDir()
 
@@ -1512,11 +1512,10 @@ func TestGenerateSecrets_ForceRotatesSearchKeyWithMasterKey(t *testing.T) {
 
 const deadmanPingURLFile = "deadman_ping_url.txt"
 
-// A secret declared only in a stack's own compose file was never created, so
-// that stack could not start on a fresh clone.
+// A secret declared only in a stack's own compose file was never created, so that stack could not start.
 func TestDefaultSecretSpecs_CoversEverySecretTheAggregateDeclares(t *testing.T) {
-	composeDir := filepath.Dir(repoBaseComposeFile(t))
-	data, err := os.ReadFile(filepath.Join(composeDir, "compose.yaml")) // #nosec G304 -- repo-relative test input
+	composeDir := os.DirFS(filepath.Dir(repoBaseComposeFile(t)))
+	data, err := fs.ReadFile(composeDir, "compose.yaml")
 	require.NoError(t, err)
 	var aggregate struct {
 		Include []string `yaml:"include"`
@@ -1532,7 +1531,7 @@ func TestDefaultSecretSpecs_CoversEverySecretTheAggregateDeclares(t *testing.T) 
 	}
 
 	for _, file := range aggregate.Include {
-		stackData, err := os.ReadFile(filepath.Join(composeDir, file)) // #nosec G304 -- repo-relative test input
+		stackData, err := fs.ReadFile(composeDir, file)
 		require.NoError(t, err)
 		var stack struct {
 			Secrets map[string]secretFileEntry `yaml:"secrets"`
@@ -1546,8 +1545,7 @@ func TestDefaultSecretSpecs_CoversEverySecretTheAggregateDeclares(t *testing.T) 
 	}
 }
 
-// An empty heartbeat URL would let Alertmanager start with a watchdog that
-// goes nowhere, so init reports the file instead of creating a placeholder.
+// An empty heartbeat URL would let Alertmanager start with a watchdog that goes nowhere.
 func TestGenerateSecrets_ReportsMissingHeartbeatURLWithoutPlaceholder(t *testing.T) {
 	dir := t.TempDir()
 	specs, err := specsFromNames([]string{deadmanPingURLFile})
