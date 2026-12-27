@@ -267,6 +267,7 @@ and news-creator has no env var to flip it, unlike acolyte-orchestrator's `PEER_
 | `LLM_NUM_BATCH` | `1024` | Batch size (tuned for the deployed consumer GPU; see the private hardware note) |
 | `LLM_NUM_PREDICT` | `1200` | Max tokens to generate |
 | `LLM_TEMPERATURE` | `0.7` | Generation temperature (CJK optimized) |
+| `LLM_MIN_P` | `0.05` | min-p sampling cutoff, sent on every generation |
 | `LLM_REPEAT_PENALTY` | `1.15` | Repetition penalty |
 | `SUMMARY_NUM_PREDICT` | `1000` | Summary-specific max tokens |
 
