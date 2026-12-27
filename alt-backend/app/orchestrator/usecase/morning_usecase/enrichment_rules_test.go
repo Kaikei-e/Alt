@@ -2,14 +2,18 @@ package morning_usecase
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"alt/domain"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/wrapperspb"
 )
 
 func TestCheckCooldown(t *testing.T) {
@@ -237,6 +241,40 @@ func TestBuildExcerpt(t *testing.T) {
 	assert.Equal(t, "Only content available", buildExcerpt(art2))
 
 	assert.Empty(t, buildExcerpt(&domain.Article{}))
+}
+
+func TestBuildExcerpt_CutsBetweenCharacters(t *testing.T) {
+	sentence := strings.Repeat("記事の本文です。", 60)
+	for _, prefix := range []string{"", "a", "ab"} {
+		excerpt := buildExcerpt(&domain.Article{Content: prefix + sentence})
+
+		_, err := proto.Marshal(wrapperspb.String(excerpt))
+		require.NoError(t, err, "one broken excerpt fails the whole enrichment response")
+		assert.Equal(t, summaryExcerptChars+1, utf8.RuneCountInString(excerpt))
+		assert.True(t, strings.HasSuffix(excerpt, "…"))
+	}
+}
+
+func TestBuildExcerpt_CutsEnglishBetweenWords(t *testing.T) {
+	excerpt := buildExcerpt(&domain.Article{Content: strings.Repeat("morning ", 60)})
+
+	assert.Equal(t, strings.TrimSpace(strings.Repeat("morning ", 27))+"…", excerpt)
+}
+
+func TestBuildExcerpt_ShowsTheTextOfHTMLContent(t *testing.T) {
+	tests := map[string]struct{ content, want string }{
+		"blocks":          {"<div><div><p>First.</p><p>Second &amp; third<br>line.</p></div></div>", "First. Second & third line."},
+		"inline":          {`<p>日本語の<a href="https://example.com">リンク</a>です。</p>`, "日本語のリンクです。"},
+		"script":          {"<script>let a = 1</script><p>Body</p>", "Body"},
+		"only an image":   {`<img src="https://example.com/a.png">`, ""},
+		"no markup":       {"a < b and c > d", "a < b and c > d"},
+		"markup past cut": {"<p>" + strings.Repeat(`<a href="https://example.com/a/long/link">w</a>`, 50) + "</p>", strings.Repeat("w", 50)},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tt.want, buildExcerpt(&domain.Article{Content: tt.content}))
+		})
+	}
 }
 
 func TestCollapseWhitespace(t *testing.T) {
