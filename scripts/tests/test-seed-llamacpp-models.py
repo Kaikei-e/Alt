@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import os
 import pathlib
 import sys
@@ -24,6 +25,8 @@ from dataclasses import dataclass
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 WRAPPER_SCRIPT = ROOT / "scripts" / "seed-llamacpp-models.sh"
 INNER_SCRIPT = ROOT / "scripts" / "seed-llamacpp-models-inner.sh"
+EMBEDDER_SCRIPT = ROOT / "scripts" / "seed-embedder-model.sh"
+OLLAMA_MANIFEST = "manifests/registry.ollama.ai/library/bge-m3/latest"
 SH_BIN = "/bin/sh"
 BASH_BIN = "/bin/bash"
 
@@ -625,7 +628,84 @@ def test_outer_wrapper_passes_inner_script_and_retry_env_to_docker() -> None:
         assert run_cmd[-1].strip() == INNER_SCRIPT.read_text(encoding="utf-8").strip()
 
 
+def _seed_embedder(tmp: pathlib.Path, wget_body: str) -> tuple[int, str, pathlib.Path]:
+    """Runs the program the embedder script hands to its container against a local store."""
+    bin_dir = tmp / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    docker_log = tmp / "docker.log"
+    _write_executable(
+        bin_dir / "docker",
+        f'#!/bin/sh\nprintf "%s\\0" "$@" >> "{docker_log}"\nprintf "\\036" >> "{docker_log}"\nexit 0\n',
+    )
+    env = {**os.environ, "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}"}
+    rc, _out, err = asyncio.run(_exec(["bash", str(EMBEDDER_SCRIPT), "--project", "demo"], env))
+    assert rc == 0, err
+    run_cmd = next(c for c in reversed(_read_nul_records(docker_log)) if c[0] == "run")
+    assert "demo_knowledge_embedder_local_models:/models" in run_cmd
+
+    store = tmp / "store"
+    (store / "blobs").mkdir(parents=True, exist_ok=True)
+    _write_executable(bin_dir / "wget", wget_body.format(wget_log=tmp / "wget.log"))
+    _make_stub_sleep(bin_dir, tmp / "sleep.log")
+    _write_executable(
+        bin_dir / "sha256sum",
+        '#!/bin/sh\n[ "$(cat "$1")" = good ] || { echo "bad  $1"; exit 0; }\n'
+        'name="${1##*/sha256-}"\necho "${name%.part}  $1"\n',
+    )
+    env.update(a.split("=", 1) for a in run_cmd if a.startswith("MANIFEST="))
+    env["MODELS_DIR"] = str(store / "blobs")
+    program = run_cmd[run_cmd.index("-euc") + 1 :]
+    rc, _out, err = asyncio.run(_exec([SH_BIN, "-euc", *program], env))
+    return rc, err, store
+
+
+WGET_WRITES = """#!/bin/sh
+printf '%s\\0' "$@" >> "{wget_log}"; printf '\\036' >> "{wget_log}"
+while [ $# -gt 1 ]; do [ "$1" = -O ] && printf '%s' BODY > "$2"; shift; done
+"""
+
+
+def test_embedder_seed_writes_the_store_ollama_reads() -> None:
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp = pathlib.Path(tmpdir)
+        rc, err, store = _seed_embedder(tmp, WGET_WRITES.replace("BODY", "good"))
+        assert rc == 0, err
+        manifest = json.loads((store / OLLAMA_MANIFEST).read_text(encoding="utf-8"))
+        digests = {part["digest"] for part in [manifest["config"], *manifest["layers"]]}
+        assert {f.name for f in (store / "blobs").iterdir()} == {
+            digest.replace(":", "-") for digest in digests
+        }
+        urls = {call[-1] for call in _read_nul_records(tmp / "wget.log")}
+        assert urls == {
+            f"https://registry.ollama.ai/v2/library/bge-m3/blobs/{digest}" for digest in digests
+        }
+
+
+def test_embedder_seed_leaves_an_existing_model_alone() -> None:
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp = pathlib.Path(tmpdir)
+        manifest = tmp / "store" / OLLAMA_MANIFEST
+        manifest.parent.mkdir(parents=True)
+        manifest.write_text("pulled earlier", encoding="utf-8")
+        rc, err, _store = _seed_embedder(tmp, WGET_WRITES.replace("BODY", "good"))
+        assert rc == 0, err
+        assert manifest.read_text(encoding="utf-8") == "pulled earlier"
+        assert _read_nul_records(tmp / "wget.log") == []
+
+
+def test_embedder_seed_never_announces_a_corrupt_model() -> None:
+    with tempfile.TemporaryDirectory() as tmpdir:
+        rc, _err, store = _seed_embedder(
+            pathlib.Path(tmpdir), WGET_WRITES.replace("BODY", "corrupt")
+        )
+        assert rc != 0
+        assert not (store / OLLAMA_MANIFEST).exists()
+
+
 ALL_TESTS: list[Callable[[], None]] = [
+    test_embedder_seed_writes_the_store_ollama_reads,
+    test_embedder_seed_leaves_an_existing_model_alone,
+    test_embedder_seed_never_announces_a_corrupt_model,
     test_existing_valid_files_are_left_alone,
     test_resumes_partial_download_with_continue_and_60s_timeout,
     test_sha256_mismatch_deletes_part_and_retries_from_zero,

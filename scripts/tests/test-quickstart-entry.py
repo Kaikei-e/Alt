@@ -231,6 +231,7 @@ ordered_markers = [
     ("stop-search-indexer", "compose/compose.yaml stop search-indexer"),
     ("search-key", "./bin/altctl exec meilisearch -- sh -c "),
     ("seed-llamacpp", "scripts/seed-llamacpp-models.sh --project alt"),
+    ("seed-embedder", "scripts/seed-embedder-model.sh --project alt"),
     ("pull-news-creator", "pull news-creator"),
     ("seed-reranker", "scripts/seed-reranker-model.sh --project alt --image"),
     ("up", "./bin/altctl up core workers bff ai"),
@@ -421,6 +422,9 @@ def _setup_pull_stubs(
     stub_llama = scripts_dir / "seed-llamacpp-models.sh"
     stub_llama.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
     stub_llama.chmod(0o755)
+    stub_embedder = scripts_dir / "seed-embedder-model.sh"
+    stub_embedder.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    stub_embedder.chmod(0o755)
 
     stub_reranker = scripts_dir / "seed-reranker-model.sh"
     stub_reranker.write_text(

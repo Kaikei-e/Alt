@@ -646,6 +646,24 @@ check(
     ),
 )
 
+check(
+    "knowledge-embedder-local sits only on an internal network, so it cannot download its model itself",
+    lambda: (
+        list(services["knowledge-embedder-local"]["networks"]) == ["embedding-raw-network"]
+        and load_yaml(ROOT / "compose/rag.yaml")["networks"]["embedding-raw-network"]["internal"]
+    ),
+)
+check(
+    "scripts/seed-embedder-model.sh seeds the volume and the only model knowledge-embedder-local requires",
+    lambda: (
+        services["knowledge-embedder-local"]["volumes"]
+        == ["knowledge_embedder_local_models:/home/ollama-user/.ollama"]
+        and env_map(services["knowledge-embedder-local"])["EMBEDDING_MODELS"] == "bge-m3"
+        and "knowledge_embedder_local_models"
+        in (ROOT / "scripts/seed-embedder-model.sh").read_text(encoding="utf-8")
+    ),
+)
+
 sys.stdout.write("quickstart defaults, Vulkan overlay, and news-creator HF cache (ADR-001070)\n")
 check(
     "plecto-proxy admin port is loopback-bound and configurable via PLECTO_ADMIN_HOST_PORT",
@@ -724,6 +742,24 @@ if vulkan_overlay_path.is_file():
             and "deploy: !override {}" in vulkan_raw
             and "environment: !override" in vulkan_raw
         ),
+    )
+
+    def keeps_nvidia(name: str) -> bool:
+        """Whether the merged service still asks Docker for an NVIDIA runtime or device."""
+        layer = (vulkan_overlay.get("services") or {}).get(name, {})
+        reservations = ((services[name].get("deploy") or {}).get("resources") or {}).get(
+            "reservations"
+        )
+        dropped = layer.get("deploy") == {} or (
+            "reservations: !override {}" in vulkan_raw
+            and ((layer.get("deploy") or {}).get("resources") or {}).get("reservations") == {}
+        )
+        runtime = layer.get("runtime", services[name].get("runtime"))
+        return runtime == "nvidia" or (bool(reservations) and not dropped)
+
+    check(
+        "under the Vulkan overlay only the text-to-speech stack still needs NVIDIA",
+        lambda: [name for name in services if keeps_nvidia(name)] in ([], ["irodori-tts"]),
     )
 
 altctl_cfg = load_yaml(ROOT / ".altctl.yaml")
