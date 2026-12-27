@@ -1085,6 +1085,45 @@ mod tests {
         );
     }
 
+    /// A deploy replaces news-creator while the batch runs: every chunk is
+    /// refused until the new process listens. That is a wait, not an overload.
+    #[tokio::test]
+    async fn run_batch_summary_chunks_waits_for_a_restarting_news_creator() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("port is free");
+        let address = listener.local_addr().expect("listener has an address");
+        drop(listener);
+
+        let restart = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            let listener = std::net::TcpListener::bind(address).expect("port is still free");
+            let server = MockServer::builder().listener(listener).start().await;
+            Mock::given(method("GET"))
+                .and(path("/health"))
+                .respond_with(ResponseTemplate::new(200))
+                .mount(&server)
+                .await;
+            for genre in ["g1", "g2"] {
+                Mock::given(method("POST"))
+                    .and(path("/v1/summary/generate/batch"))
+                    .and(body_string_contains(format!("\"genre\":\"{genre}\"")))
+                    .respond_with(ResponseTemplate::new(200).set_body_json(success_body(genre)))
+                    .mount(&server)
+                    .await;
+            }
+            server
+        });
+
+        let client = NewsCreatorClient::new_for_test(format!("http://{address}"));
+        let chunks = vec![vec![single_request("g1")], vec![single_request("g2")]];
+        let (responses, errors) = run_batch_summary_chunks(&client, Uuid::new_v4(), chunks).await;
+
+        assert!(errors.is_empty());
+        let mut genres: Vec<&str> = responses.iter().map(|r| r.genre.as_str()).collect();
+        genres.sort_unstable();
+        assert_eq!(genres, ["g1", "g2"]);
+        restart.await.expect("replacement server starts");
+    }
+
     /// Companion: a single struggling chunk is not "widespread failure" — it
     /// must still get its full per-chunk attempt budget (3) instead of
     /// being cut short by the overload circuit, which only makes sense with

@@ -426,6 +426,7 @@ pub trait RecapReadDao: Send + Sync {
         genre: &str,
     ) -> Result<Option<Value>, String>;
     async fn get_latest_three_day_recap_run(&self) -> Result<Option<SurfaceRun>, String>;
+    async fn get_failed_genres(&self, job_id: uuid::Uuid) -> Result<Vec<String>, String>;
     fn observe_cluster_query_duration(&self, duration_secs: f64);
     fn inc_evidence_duplicates(&self, removed: usize);
     fn observe_latest_fetch_duration(&self, duration_secs: f64);
@@ -472,6 +473,12 @@ impl RecapReadDao for AppState {
         SurfaceDaoOps::get_latest_three_day_recap_run(self.pool())
             .await
             .map(|opt| opt.map(|r| SurfaceRun::new(r.job_id, &r.status, r.kicked_at, r.updated_at)))
+            .map_err(|e| e.to_string())
+    }
+
+    async fn get_failed_genres(&self, job_id: uuid::Uuid) -> Result<Vec<String>, String> {
+        SurfaceDaoOps::get_failed_genres(self.pool(), job_id)
+            .await
             .map_err(|e| e.to_string())
     }
 
@@ -1094,6 +1101,7 @@ mod tests {
         genres: Vec<crate::store::models::GenreWithSummary>,
         body_jsons: std::collections::HashMap<String, Value>,
         latest_run: Option<crate::api::surface_status::SurfaceRun>,
+        failed_genres: Vec<String>,
     }
 
     #[async_trait::async_trait]
@@ -1136,6 +1144,10 @@ mod tests {
             Ok(self.latest_run.clone())
         }
 
+        async fn get_failed_genres(&self, _job_id: uuid::Uuid) -> Result<Vec<String>, String> {
+            Ok(self.failed_genres.clone())
+        }
+
         fn observe_cluster_query_duration(&self, _duration_secs: f64) {}
 
         fn inc_evidence_duplicates(&self, _removed: usize) {}
@@ -1144,7 +1156,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn get_3days_recap_serves_surface_status_and_extractive_genres_reason() {
+    async fn get_3days_recap_serves_surface_status_and_degradation_reasons() {
         use chrono::{DateTime, Utc};
         use serde_json::json;
         use uuid::Uuid;
@@ -1207,6 +1219,7 @@ mod tests {
                 kicked_at: "2026-11-08T12:00:00Z".to_string(),
                 updated_at: "2026-11-08T12:05:00Z".to_string(),
             }),
+            failed_genres: vec!["education".to_string(), "law_crime".to_string()],
         };
 
         let now = DateTime::parse_from_rfc3339("2026-11-09T00:00:00Z")
@@ -1241,6 +1254,10 @@ mod tests {
                 {
                     "code": "extractive_genres",
                     "detail": "1 of 2 genres are extractive excerpts, not AI summaries"
+                },
+                {
+                    "code": "missing_genres",
+                    "detail": "2 of 4 genres have no summary: education, law_crime"
                 }
             ])
         );

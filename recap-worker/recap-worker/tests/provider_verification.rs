@@ -527,6 +527,10 @@ impl RecapReadDao for ThreeDayRecapFixtureDao {
         Ok(self.latest_run.clone())
     }
 
+    async fn get_failed_genres(&self, _job_id: Uuid) -> Result<Vec<String>, String> {
+        Ok(Vec::new())
+    }
+
     fn observe_cluster_query_duration(&self, _duration_secs: f64) {}
 
     fn inc_evidence_duplicates(&self, _removed: usize) {}
