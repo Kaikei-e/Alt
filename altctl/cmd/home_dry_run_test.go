@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/spf13/pflag"
 	"github.com/stretchr/testify/require"
 )
 
@@ -48,25 +47,11 @@ func startCountingServer(t *testing.T) (string, *[]string) {
 	return server.URL, &requests
 }
 
-// resetHomeFlags puts the command's flags back to their defaults afterwards:
-// cobra keeps parsed values between executions.
-func resetHomeFlags(t *testing.T, args []string) {
-	t.Helper()
-	command, _, err := homeCmd.Find(args)
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		command.Flags().Visit(func(f *pflag.Flag) {
-			require.NoError(t, f.Value.Set(f.DefValue))
-			f.Changed = false
-		})
-	})
-}
-
 func TestHomeWriteCommands_DryRunSendsNothing(t *testing.T) {
 	for _, tc := range homeWriteCommands {
 		t.Run(tc.name, func(t *testing.T) {
 			setupHomeTest(t)
-			resetHomeFlags(t, tc.args)
+			resetFlags(t, append([]string{"home"}, tc.args...))
 			url, requests := startCountingServer(t)
 
 			args := append([]string{"--dry-run", "home"}, tc.args...)
@@ -87,7 +72,7 @@ func TestHomeWriteCommands_WithoutDryRunSendOneRequest(t *testing.T) {
 	for _, tc := range homeWriteCommands {
 		t.Run(tc.name, func(t *testing.T) {
 			setupHomeTest(t)
-			resetHomeFlags(t, tc.args)
+			resetFlags(t, append([]string{"home"}, tc.args...))
 			url, requests := startCountingServer(t)
 
 			args := append([]string{"home"}, tc.args...)
@@ -115,7 +100,7 @@ func TestHomeReadCommands_DryRunStillReads(t *testing.T) {
 	} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			setupHomeTest(t)
-			resetHomeFlags(t, args)
+			resetFlags(t, append([]string{"home"}, args...))
 			url, requests := startCountingServer(t)
 
 			full := append([]string{"--dry-run", "home"}, args...)

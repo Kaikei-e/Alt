@@ -11,6 +11,7 @@ import (
 	"github.com/alt-project/altctl/internal/compose"
 	"github.com/alt-project/altctl/internal/config"
 	"github.com/alt-project/altctl/internal/fsperm"
+	"github.com/spf13/pflag"
 	"github.com/stretchr/testify/require"
 )
 
@@ -175,4 +176,18 @@ func installFakeComposeClient(t *testing.T) *fakeComposeExecutor {
 		newComposeClient = defaultComposeClient
 	})
 	return fake
+}
+
+// resetFlags puts the flags of the command that args name back to their
+// defaults afterwards: cobra keeps parsed values between executions.
+func resetFlags(t *testing.T, args []string) {
+	t.Helper()
+	command, _, err := rootCmd.Find(args)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		command.Flags().Visit(func(f *pflag.Flag) {
+			require.NoError(t, f.Value.Set(f.DefValue))
+			f.Changed = false
+		})
+	})
 }
