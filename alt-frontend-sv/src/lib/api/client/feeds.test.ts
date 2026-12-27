@@ -89,7 +89,10 @@ describe("client feed URL sanitization", () => {
 	it("carries the tags of a search hit", async () => {
 		searchFeedsMock.mockResolvedValue({
 			data: [
-				{ ...makeFeedItem("https://example.com/tagged"), tags: ["go", "search"] },
+				{
+					...makeFeedItem("https://example.com/tagged"),
+					tags: ["go", "search"],
+				},
 			],
 			nextCursor: null,
 			hasMore: false,
