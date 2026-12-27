@@ -214,8 +214,8 @@ func TestStream_FetchedPage(t *testing.T) {
 		t.Run(name+" refuses a page without an article", func(t *testing.T) {
 			store, modelCalls, err := run(t, &stubExtractor{title: "Gone"}, call.open)
 
+			require.ErrorContains(t, err, "content cannot be empty")
 			assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
-			assert.ErrorContains(t, err, "content cannot be empty")
 			assert.Zero(t, modelCalls)
 			assert.Empty(t, store.savedURL)
 			assert.Empty(t, store.savedSummaryID)
