@@ -22,7 +22,7 @@ from opentelemetry.sdk.trace.export import BatchSpanProcessor
 _RFC6750_B64TOKEN = re.compile(r"^[A-Za-z0-9\-._~+/]+=*\Z")
 
 _DEFAULT_TIMEOUT_S = 7.0  # finite cap; SDK supplies its own value when calling post()
-_SHUTDOWN_TIMEOUT_S = 3.0
+_SHUTDOWN_TIMEOUT_S = 2.0
 
 
 def _cap_timeout(timeout: object) -> object:
