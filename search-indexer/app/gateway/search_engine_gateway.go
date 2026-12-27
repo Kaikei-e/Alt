@@ -41,7 +41,7 @@ func (g *SearchEngineGateway) IndexDocuments(ctx context.Context, docs []domain.
 		driverDocs[i] = driver.SearchDocumentDriver{
 			ID:          domainDoc.ID,
 			Title:       domainDoc.Title,
-			Content:     domainDoc.Content,
+			Content:     indexableText(domainDoc.Content),
 			Tags:        domainDoc.Tags,
 			UserID:      domainDoc.UserID,
 			Language:    domainDoc.Language,

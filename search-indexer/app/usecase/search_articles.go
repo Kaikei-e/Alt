@@ -37,10 +37,10 @@ func validateQuerySecurity(query string) error {
 	return nil
 }
 
-// sanitizeQuery applies Unicode NFC normalization and whitespace folding so
+// sanitizeQuery applies Unicode NFKC normalization and whitespace folding so
 // equivalent Unicode representations produce the same Meilisearch query.
 func sanitizeQuery(query string) string {
-	query = norm.NFC.String(query)
+	query = norm.NFKC.String(query)
 	query = zeroWidthPattern.ReplaceAllString(query, "")
 	query = strings.TrimSpace(query)
 	query = whitespaceRun.ReplaceAllString(query, " ")
@@ -56,7 +56,7 @@ func sanitizeQuery(query string) string {
 }
 
 // validateAndSanitizeQuery runs the length/control-character/zero-width
-// checks and NFC sanitization shared by every search entry point so which
+// checks and NFKC sanitization shared by every search entry point so which
 // operation a request happens to go through never changes what input is accepted.
 func validateAndSanitizeQuery(query string, limit int) (string, error) {
 	if query == "" {

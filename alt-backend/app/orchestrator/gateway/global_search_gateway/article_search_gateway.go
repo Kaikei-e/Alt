@@ -5,10 +5,12 @@ import (
 	"alt/orchestrator/port/feed_url_link_port"
 	"alt/orchestrator/port/search_indexer_port"
 	"context"
-	"html"
 	"log/slog"
 	"strings"
 	"unicode/utf8"
+
+	"golang.org/x/net/html"
+	"golang.org/x/net/html/atom"
 )
 
 // ArticleSearchGateway implements global_search_port.SearchArticlesPort.
@@ -69,29 +71,24 @@ func (g *ArticleSearchGateway) SearchArticlesForGlobal(ctx context.Context, quer
 }
 
 // stripHTMLTags removes HTML tags, decodes HTML entities, and collapses whitespace.
+// Angle brackets that name no HTML element, such as List<String>, are text.
 func stripHTMLTags(s string) string {
-	if s == "" {
-		return ""
-	}
 	var b strings.Builder
-	b.Grow(len(s))
-	inTag := false
-	for _, r := range s {
-		switch {
-		case r == '<':
-			inTag = true
-		case r == '>':
-			if inTag {
-				inTag = false
-				continue
+	z := html.NewTokenizer(strings.NewReader(s))
+	for {
+		switch z.Next() {
+		case html.ErrorToken:
+			return strings.Join(strings.Fields(b.String()), " ")
+		case html.TextToken:
+			b.Write(z.Text())
+		case html.StartTagToken, html.EndTagToken, html.SelfClosingTagToken:
+			raw := string(z.Raw())
+			if name, _ := z.TagName(); atom.Lookup(name) == 0 {
+				b.WriteString(raw)
 			}
-			b.WriteRune(r)
-		case !inTag:
-			b.WriteRune(r)
+		case html.CommentToken, html.DoctypeToken:
 		}
 	}
-	unescaped := html.UnescapeString(b.String())
-	return strings.Join(strings.Fields(unescaped), " ")
 }
 
 func containsAnyToken(textLower string, tokens []string) bool {
