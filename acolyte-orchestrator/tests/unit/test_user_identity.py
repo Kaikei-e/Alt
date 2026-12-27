@@ -222,7 +222,7 @@ def test_empty_verify_key_path_raises_at_startup() -> None:
         backend_token_verify_key_file="",
         backend_token_verification="enabled",  # noqa: S106 - test fixture value, not a credential
     )
-    with pytest.raises(RuntimeError, match="BACKEND_TOKEN_VERIFY_KEY_FILE"):
+    with pytest.raises(RuntimeError, match="is not configured"):
         settings.resolve_backend_token_verify_key()
 
 
