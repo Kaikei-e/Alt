@@ -42,6 +42,7 @@ jobs:
     with:
       working-directory: 'rask-log-forwarder/app'
       coverage-flags: 'rask-log-forwarder'
+      features: 'otlp'
       # shutdown.rs tests read compose/logging.yaml to verify stop_grace_period.
       sparse-checkout: |
         rask-log-forwarder
