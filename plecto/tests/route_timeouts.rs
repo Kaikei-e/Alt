@@ -4,9 +4,7 @@ use toml::Table;
 
 const PLECTO_DEFAULT_MS: i64 = 30_000;
 
-// The longest each RPC may legitimately take before its first response byte.
-// BFF_STREAMING_TIMEOUT (40 min) bounds the first two; alt-backend's tag
-// generation budget (two 30 s reads plus 200.5 s) bounds the third.
+// Upstream budget before the first byte: the BFF's 40 min cap, and alt-backend's two 30 s reads plus 200.5 s.
 const SLOW_FIRST_BYTE: [(&str, i64); 3] = [
     ("/api/v2/alt.tts.v1.TTSService/SynthesizeStream", 2_400_000),
     (
