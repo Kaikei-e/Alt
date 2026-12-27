@@ -190,8 +190,7 @@ class PromptTemplate(str):
         return self.format_map(kwargs)
 
 
-# Shared by both summary prompts. Each line answers one kind of error found by
-# checking stored summaries against their articles.
+# Each rule answers one kind of error found by checking summaries against articles.
 _SUMMARY_FACT_RULES = """\
 - Use ONLY facts stated in the article. Do NOT add background, speculation, or extra details.
 - 数・単位・通貨は本文と同じ値にする。million / billion を万・億に直すときは桁を確かめる。通貨は換算しない。本文に無い合計・差・割合を計算しない

@@ -51,8 +51,7 @@ _HREF_ATTR_RE = re.compile(
 )
 
 
-# A refusal talks about its input and then says the task cannot be done. Either
-# half alone also occurs in ordinary summaries.
+# Both must match: either one alone also occurs in ordinary summaries.
 _REFUSAL_OPENING_RE = re.compile(
     r"\s*(?:提供|提示|入力|与え)(?:された|られた)"
     r"[^。]{0,40}(?:記事|本文|テキスト|コンテンツ|情報|内容)"

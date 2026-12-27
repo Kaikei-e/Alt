@@ -109,8 +109,7 @@ func (r *NotificationRelay) Interval() time.Duration { return relayInterval }
 
 // Tick claims one batch and forwards it.
 //
-// A tick that cannot read the outbox returns before the gauges are published:
-// the stall alert fires on an old last-tick time, so it has to grow old.
+// A failed tick publishes no gauges: the stall alert fires once the last-tick time grows old.
 func (r *NotificationRelay) Tick(ctx context.Context) error {
 	claimed, err := r.outbox.ClaimBatch(ctx, r.name, relayBatchSize, relayLease)
 	if err != nil {
@@ -163,9 +162,7 @@ func (r *NotificationRelay) forward(ctx context.Context, row domain.Notification
 	}
 }
 
-// publishGauges writes both series, including a backlog age of 0 when the
-// outbox was read and is empty. An age that could not be read is not 0, so
-// neither series is written then.
+// publishGauges writes both series, or neither when the age cannot be read: unknown is not 0.
 func (r *NotificationRelay) publishGauges(ctx context.Context) {
 	age, err := r.outbox.OldestPendingAge(ctx)
 	if err != nil {

@@ -14,8 +14,8 @@
 // failure until the legacy namespace is retired — the pact is what makes it
 // fail now instead.
 //
-// Six of the twelve RPCs pre-processor calls get a full interaction. The
-// remaining six are covered by TestDataHubProcedurePathsAreNamespaced, which pins every
+// Six of the twelve RPCs pre-processor calls get a full interaction. The remaining six are
+// covered by TestDataHubProcedurePathsAreNamespaced, which pins every
 // procedure constant the generated client routes on; pinning all twelve as
 // pact interactions would oblige alt-data-hub to keep answering example bodies
 // that add nothing over the path assertion.
@@ -360,8 +360,7 @@ func TestDataHubSaveArticleSummarySkipVersioningContract(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// TestDataHubGetArticleContentContract pins the read every summary starts from,
-// including the date the source published the article.
+// TestDataHubGetArticleContentContract pins the read every summary starts from, published date included.
 func TestDataHubGetArticleContentContract(t *testing.T) {
 	mockProvider := newDataHubPact(t)
 

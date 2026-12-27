@@ -246,8 +246,7 @@ func TestNewsCreatorSummarizeWithPriorityContract(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// TestNewsCreatorSummarizeWithPublishedDateContract drives the real driver, so
-// the recorded field name and format are the ones production sends.
+// TestNewsCreatorSummarizeWithPublishedDateContract records what the real driver sends.
 func TestNewsCreatorSummarizeWithPublishedDateContract(t *testing.T) {
 	mockProvider := newNewsCreatorPact(t)
 

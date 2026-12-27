@@ -1433,8 +1433,7 @@ func TestConfigure_AppliesTheConfiguredTimeout(t *testing.T) {
 	assert.Equal(t, 42*time.Second, httpClient.Timeout)
 }
 
-// TestDefaultTimeout_IsTheOneAlreadyInEffect guards the length of a judging
-// call: the configured default must not be shorter than the built-in one.
+// The configured default now takes effect, so it must not be shorter than the built-in one.
 func TestDefaultTimeout_IsTheOneAlreadyInEffect(t *testing.T) {
 	cfg, err := config.LoadConfig()
 	require.NoError(t, err)
@@ -1442,8 +1441,7 @@ func TestDefaultTimeout_IsTheOneAlreadyInEffect(t *testing.T) {
 	assert.Equal(t, 300*time.Second, cfg.QualityChecker.Timeout)
 }
 
-// TestJudgeSystemPrompt_JudgesOnlyWhatTheArticleStates: a faithful summary of
-// a short article must not lose points for facts the article never had.
+// A faithful summary of a short article must not lose points for facts the article never had.
 func TestJudgeSystemPrompt_JudgesOnlyWhatTheArticleStates(t *testing.T) {
 	for _, demand := range []string{
 		"5W1H",
@@ -1452,7 +1450,7 @@ func TestJudgeSystemPrompt_JudgesOnlyWhatTheArticleStates(t *testing.T) {
 		"implications",
 		"English source",
 	} {
-		assert.False(t, strings.Contains(JudgeSystemPrompt, demand), "still demands %q", demand)
+		assert.NotContains(t, JudgeSystemPrompt, demand)
 	}
 	for _, rule := range []string{
 		"Judge only against what the Article states",
@@ -1462,7 +1460,7 @@ func TestJudgeSystemPrompt_JudgesOnlyWhatTheArticleStates(t *testing.T) {
 		"<score>X</score>",
 		"integer score from 1 to 10",
 	} {
-		assert.True(t, strings.Contains(JudgeSystemPrompt, rule), "lacks the rule %q", rule)
+		assert.Contains(t, JudgeSystemPrompt, rule)
 	}
 	assert.Less(t, len(JudgeSystemPrompt), 2_600, "the instructions share the context window with the article")
 }

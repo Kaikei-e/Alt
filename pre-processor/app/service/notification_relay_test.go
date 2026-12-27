@@ -203,9 +203,7 @@ func TestNotificationRelay_PublishesGaugesOnEveryTick(t *testing.T) {
 	assert.NotContains(t, exposition, "NaN")
 }
 
-// TestNotificationRelay_FailedTickLeavesBothGaugesAlone: the stall alert fires
-// on an old last-tick time, so a relay that cannot read its outbox must let
-// that time grow old instead of reporting a fresh tick and an empty backlog.
+// The stall alert fires on an old last-tick time, so a failed tick must not refresh it.
 func TestNotificationRelay_FailedTickLeavesBothGaugesAlone(t *testing.T) {
 	tests := map[string]struct {
 		claimErr error

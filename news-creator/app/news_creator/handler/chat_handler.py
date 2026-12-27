@@ -96,7 +96,7 @@ def _validate_chat_model(request: ChatRequest, config: NewsCreatorConfig) -> Non
         raise HTTPException(status_code=400, detail="Unknown model")
 
 
-def _neutralize_strings(value: Any) -> tuple[Any, int]:  # noqa: ANN401 - walks arbitrary JSON
+def _neutralize_strings(value: object) -> tuple[object, int]:
     """Neutralize every string in a JSON value and count the removed tokens."""
     if isinstance(value, str):
         return neutralize_control_tokens(value)

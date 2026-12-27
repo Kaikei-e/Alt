@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
 from prometheus_client import REGISTRY, Gauge
+
+logger = logging.getLogger(__name__)
 
 Status = Literal["pass", "warn", "fail"]
 Reason = Literal["timeout", "unavailable", "not_ready"]
@@ -180,7 +183,8 @@ class DeepHealthRunner:
             if not fut.done():
                 fut.set_exception(asyncio.CancelledError())
             raise
-        except Exception as exc:  # noqa: BLE001 - an unsettled future wedges every later caller
+        except Exception as exc:
+            logger.exception("Deep health check failed")
             async with self._lock:
                 self._inflight = None
             if not fut.done():
