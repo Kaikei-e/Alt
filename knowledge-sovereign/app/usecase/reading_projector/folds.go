@@ -124,7 +124,7 @@ func (p *Projector) foldSessionEnded(ctx context.Context, evt sovereign_db.Knowl
 			slog.String("article_id", payload.ArticleID))
 		return nil //nolint:nilerr // invalid article_id in append-only event must be skipped so projector advances
 	}
-	if !EvaluateReadRuleV1(payload.ReachedEnd, payload.ActiveDwellMs, payload.BodyLengthChars) {
+	if !EvaluateReadRuleV2(payload.ReachedEnd, payload.ActiveDwellMs, payload.BodyLengthChars) {
 		return nil
 	}
 	if err := p.repo.UpsertReadingSource(ctx, sovereign_db.ReadingSource{
@@ -132,7 +132,7 @@ func (p *Projector) foldSessionEnded(ctx context.Context, evt sovereign_db.Knowl
 		TenantID:        evt.TenantID,
 		ArticleID:       articleID,
 		FirstReadAt:     evt.OccurredAt,
-		ReadRuleVersion: ReadRuleVersionV1,
+		ReadRuleVersion: ReadRuleVersionV2,
 	}); err != nil {
 		return err
 	}

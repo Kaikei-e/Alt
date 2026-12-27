@@ -2,7 +2,7 @@ package reading_projector
 
 import "testing"
 
-func TestEvaluateReadRuleV1(t *testing.T) {
+func TestEvaluateReadRuleV2(t *testing.T) {
 	tests := []struct {
 		name            string
 		reachedEnd      bool
@@ -105,9 +105,9 @@ func TestEvaluateReadRuleV1(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := EvaluateReadRuleV1(tt.reachedEnd, tt.activeDwellMs, tt.bodyLengthChars)
+			got := EvaluateReadRuleV2(tt.reachedEnd, tt.activeDwellMs, tt.bodyLengthChars)
 			if got != tt.want {
-				t.Errorf("EvaluateReadRuleV1(%v, %d, %d) = %v, want %v",
+				t.Errorf("EvaluateReadRuleV2(%v, %d, %d) = %v, want %v",
 					tt.reachedEnd, tt.activeDwellMs, tt.bodyLengthChars, got, tt.want)
 			}
 		})
