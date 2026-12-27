@@ -263,8 +263,17 @@ provision_streams_group() {
   run_cmd ./bin/altctl exec redis-streams -- sh -c "$cmd"
 }
 
-register_search_key() {
-  run_cmd ./bin/altctl exec meilisearch -- sh -c "$(<scripts/quickstart-meilisearch-inner.sh)"
+prepare_meilisearch() {
+  local hybrid_embedder="${MEILI_HYBRID_EMBEDDER:-}"
+  if [[ -z "${MEILI_HYBRID_EMBEDDER+set}" && -r .env ]]; then
+    hybrid_embedder="$(sed -n 's/^MEILI_HYBRID_EMBEDDER=//p' .env | tail -n 1)"
+  fi
+  if [[ -z "$hybrid_embedder" ]]; then
+    # A container from an earlier run would declare its embedder again on restart.
+    run_cmd docker compose --env-file .env -f compose/compose.yaml stop search-indexer
+  fi
+  run_cmd ./bin/altctl exec meilisearch -- \
+    sh -c "$(<scripts/quickstart-meilisearch-inner.sh)" sh "$hybrid_embedder"
 }
 
 seed_models() {
@@ -336,8 +345,8 @@ main() {
   step 2 "Build ./bin/altctl in container (${GOLANG_IMAGE})"
   build_altctl
 
-  step 3 "Initialize .env, secrets/, and .alt-data/ (--gpu ${GPU}, --open-registration)"
-  run_cmd ./bin/altctl init --gpu "$GPU" --open-registration
+  step 3 "Initialize .env, secrets/, and .alt-data/ (--gpu ${GPU}, --open-registration, --sync-env)"
+  run_cmd ./bin/altctl init --gpu "$GPU" --open-registration --sync-env
 
   step 4 "Start internal PKI and bootstrap per-service provisioners"
   run_cmd ./bin/altctl up pki
@@ -349,7 +358,7 @@ main() {
 
   step 6 "Start databases and register the Meilisearch search key"
   run_cmd ./bin/altctl up db
-  register_search_key
+  prepare_meilisearch
 
   step 7 "Seed llama.cpp and reranker model volumes"
   seed_models

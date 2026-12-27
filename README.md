@@ -92,9 +92,10 @@ The script is idempotent and safe to re-run after any failure. It:
 
 - Checks Docker, Compose (>= 5.4), GPU readiness and AppArmor confinement.
 - Builds `./bin/altctl` inside a container (no host Go toolchain or `sudo` needed).
-- Initializes `.env`, `secrets/` and `.alt-data/` via `./bin/altctl init --gpu <gpu> --open-registration` (enables local registration in `.env`; defaults stay closed).
+- Initializes `.env`, `secrets/` and `.alt-data/` via `./bin/altctl init --gpu <gpu> --open-registration --sync-env` (enables local registration in `.env`; defaults stay closed).
 - Starts the internal PKI (`step-ca`) and provisions per-service mTLS credentials.
 - Starts Redis Streams and creates the `search-indexer` consumer group.
+- Starts the databases and registers the search-only Meilisearch key.
 - Seeds the local LLM and reranker models into their Docker volumes.
 - Starts the `core`, `workers`, `bff` and `ai` stacks.
 
@@ -121,6 +122,8 @@ The quick start already runs `ai`. Add more capabilities one stack at a time wit
 | `logging` | Structured logs from every container into ClickHouse | No |
 | `observability` | Prometheus, Alertmanager, Grafana and cAdvisor | No |
 | `tts` | Japanese text-to-speech for listening to articles | Yes |
+
+Article search matches keywords until the `rag` stack runs. To add semantic matching, set `MEILI_HYBRID_EMBEDDER=bge-m3` in `.env` once `rag` is up, then run `./bin/altctl up workers`.
 
 `./bin/altctl list` shows every stack, `./bin/altctl down` stops them, and `./bin/altctl down --volumes` also deletes the data. The full CLI is described in [altctl/README.md](altctl/README.md).
 

@@ -127,6 +127,56 @@ func readEnvExample(root *os.Root, projectRoot string) ([]byte, error) {
 	return content, nil
 }
 
+// SyncEnvFile appends every active key of .env.example that .env does not set,
+// with the example's value, and returns the keys it added. Keys .env already
+// sets, even to an empty value, are left alone.
+func SyncEnvFile(projectRoot string) ([]string, error) {
+	root, err := os.OpenRoot(projectRoot)
+	if err != nil {
+		return nil, fmt.Errorf("opening project root %s: %w", projectRoot, err)
+	}
+	defer func() { _ = root.Close() }()
+
+	example, err := readEnvExample(root, projectRoot)
+	if err != nil {
+		return nil, err
+	}
+	current, err := root.ReadFile(envFilename)
+	if err != nil {
+		return nil, fmt.Errorf("reading %s: %w", envFilename, err)
+	}
+
+	present := map[string]bool{}
+	for line := range strings.Lines(string(current)) {
+		if key, _, ok := activeEnvLine(line); ok {
+			present[key] = true
+		}
+	}
+	var added []string
+	for line := range strings.Lines(string(example)) {
+		key, value, ok := activeEnvLine(line)
+		if !ok || present[key] {
+			continue
+		}
+		if err := SetEnvKey(projectRoot, key, value); err != nil {
+			return added, err
+		}
+		present[key] = true
+		added = append(added, key)
+	}
+	return added, nil
+}
+
+// activeEnvLine splits a KEY=value line; comments and blank lines are not active.
+func activeEnvLine(line string) (key, value string, ok bool) {
+	line = strings.TrimSpace(line)
+	if strings.HasPrefix(line, "#") {
+		return "", "", false
+	}
+	key, value, ok = strings.Cut(line, "=")
+	return strings.TrimSpace(key), value, ok
+}
+
 // SetEnvKey sets or replaces key=value in projectRoot/.env while preserving
 // unrelated lines, rejecting symlinks or non-regular targets, and enforcing
 // fsperm.SecretFile (0600) permissions.
@@ -200,15 +250,12 @@ func upsertEnvLine(content, key, value string) string {
 	out := make([]string, 0, len(rawLines)+1)
 	replaced := false
 	for _, line := range rawLines {
-		trimmed := strings.TrimSpace(line)
-		if !strings.HasPrefix(trimmed, "#") {
-			if k, _, ok := strings.Cut(trimmed, "="); ok && strings.TrimSpace(k) == key {
-				if !replaced {
-					out = append(out, targetLine)
-					replaced = true
-				}
-				continue
+		if k, _, ok := activeEnvLine(line); ok && k == key {
+			if !replaced {
+				out = append(out, targetLine)
+				replaced = true
 			}
+			continue
 		}
 		out = append(out, line)
 	}

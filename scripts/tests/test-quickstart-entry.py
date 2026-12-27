@@ -17,6 +17,7 @@ import json
 import os
 import pathlib
 import re
+import shlex
 import stat
 import subprocess
 import sys
@@ -629,7 +630,14 @@ class _MeiliStub:
                 self.end_headers()
                 self.wfile.write(payload)
 
-            do_GET = do_POST = do_DELETE = _serve
+            def do_GET(self) -> None:
+                self._serve()
+
+            def do_POST(self) -> None:
+                self._serve()
+
+            def do_DELETE(self) -> None:
+                self._serve()
 
             def log_message(self, *_args: object) -> None:
                 pass
@@ -642,22 +650,17 @@ class _MeiliStub:
         with tempfile.TemporaryDirectory() as tmpdir:
             key_file = pathlib.Path(tmpdir) / "master"
             key_file.write_text(MEILI_MASTER_KEY + "\n", encoding="utf-8")
-            done = subprocess.run(
-                ["/bin/sh", str(MEILI_SCRIPT), self.hybrid_embedder],
-                env={
-                    "MEILI_POLL_SECS": "0",
-                    "PATH": os.environ.get("PATH", ""),
-                    "MEILI_URL": self.url,
-                    "MEILI_MASTER_KEY_FILE": str(key_file),
-                },
-                capture_output=True,
-                text=True,
-                check=False,
-                timeout=30,
-            )
+            env = {
+                "PATH": os.environ.get("PATH", ""),
+                "MEILI_POLL_SECS": "0",
+                "MEILI_URL": self.url,
+                "MEILI_MASTER_KEY_FILE": str(key_file),
+            }
+            command = shlex.join(["/bin/sh", str(MEILI_SCRIPT), self.hybrid_embedder])
+            rc, stdout, stderr = asyncio.run(_exec_bash_script(command, ROOT, env))
         self.server.shutdown()
         self.server.server_close()
-        return done.returncode, done.stdout + done.stderr
+        return rc, stdout + stderr
 
 
 created = _MeiliStub({("POST", "/keys"): (201, {"key": "returned-key-value"})})

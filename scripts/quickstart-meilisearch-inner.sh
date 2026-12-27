@@ -1,6 +1,10 @@
 #!/bin/sh
 # Runs inside the meilisearch container and registers the search-only API key
 # whose value `altctl init` wrote to secrets/meili_search_key.txt.
+#
+# $1 is MEILI_HYBRID_EMBEDDER. When it is empty, an embedder left on the
+# articles index is removed: nothing serves it, and Meilisearch waits about nine
+# minutes for it before failing each batch of articles.
 set -eu
 
 # Meilisearch derives a key's value from the master key and this uid; keep it
@@ -29,3 +33,36 @@ case "$response" in
     exit 1
     ;;
 esac
+
+[ -z "${1:-}" ] || exit 0
+
+EMBEDDERS_PATH="/indexes/articles/settings/embedders"
+response="$(call GET "$EMBEDDERS_PATH")"
+case "$response" in
+  '{}
+200' | *'"index_not_found"'*) exit 0 ;;
+  *'
+200') ;;
+  *)
+    printf 'Error: cannot read the articles embedder settings: %s\n' "$response" >&2
+    exit 1
+    ;;
+esac
+
+echo "Removing the hybrid-search embedder no service answers for (up to 15 minutes while Meilisearch gives up on queued articles)"
+# search-indexer indexes every article again when it starts, so queued additions can go.
+call POST '/tasks/cancel?indexUids=articles&statuses=enqueued,processing' >/dev/null
+response="$(call DELETE "$EMBEDDERS_PATH")"
+task="$(printf '%s' "$response" | sed -n 's/.*"taskUid":\([0-9][0-9]*\).*/\1/p')"
+polls=0
+while [ -n "$task" ] && [ "$polls" -lt 180 ]; do
+  response="$(call GET "/tasks/${task}")"
+  case "$response" in
+    *'"status":"succeeded"'*) exit 0 ;;
+    *'"status":"failed"'* | *'"status":"canceled"'*) break ;;
+  esac
+  polls=$((polls + 1))
+  sleep "${MEILI_POLL_SECS:-5}"
+done
+printf 'Error: Meilisearch did not remove the embedder: %s\n' "$response" >&2
+exit 1

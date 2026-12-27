@@ -33,7 +33,12 @@ v1.27.0。全文検索 index。
 
 ## Key ローテーション手順
 
-`meili_search_key` (`secrets/meili_search_key.txt`) は独立した値ではなく、Meilisearch の Default Search API Key — **master key から導出される** ため、master key をローテーションすると自動的に値が変わる。旧 `meili_search_key.txt` を使い回すと search 専用キーが無効化され、read path が全滅する。
+Meilisearch のキーの値は `HMAC-SHA256(master key, キーの uid)` で決まる。検索専用のキーは次の 2 通りで、どちらも master key をローテーションすると値が変わる。旧 `meili_search_key.txt` を使い回すと search 専用キーが無効化され、read path が全滅する。
+
+- **`altctl init` が書いたキー**: 固定の uid から計算した値。`quickstart.sh` が `scripts/quickstart-meilisearch-inner.sh` で同じ uid のキーを Meilisearch に登録する ([[001224]])。`altctl init --force` は master key と一緒に書き換える。volume を消したら、`./quickstart.sh` を再実行して登録し直す
+- **Default Search API Key**: Meilisearch が volume を作るときに乱数の uid で用意するキー。master key だけからは計算できないので、下の手順で取り出す。`altctl init` は 64 文字の 16 進の値を残すので、上書きされない
+
+Default Search API Key を使う環境の手順:
 
 1. `meili_master_key.txt` を新しい値に更新し、`meilisearch` サービスを再作成して新 master key を反映
 2. 新 master key で `GET /keys` を叩き、`name == "Default Search API Key"` の `key` を取得（値そのものは記録しない。取得直後にファイルへ書き込むのみ）

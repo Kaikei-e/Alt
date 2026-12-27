@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -46,6 +47,7 @@ func init() {
 	initCmd.Flags().Bool("force", false, "overwrite .env and regenerate random secrets (operator-provided secrets are kept)")
 	initCmd.Flags().Bool("skip-secrets", false, "skip secret file generation")
 	initCmd.Flags().String("gpu", "", "inference GPU backend to record in .env (cuda or vulkan)")
+	initCmd.Flags().Bool("sync-env", false, "append .env.example keys that an existing .env does not set (for local quickstart)")
 	initCmd.Flags().Bool("open-registration", false, "enable Kratos self-service registration with immediate session in .env (for local quickstart)")
 }
 
@@ -61,6 +63,7 @@ func runInit(cmd *cobra.Command, args []string) error {
 	skipSecrets, _ := cmd.Flags().GetBool("skip-secrets")
 	gpu, _ := cmd.Flags().GetString("gpu")
 	openRegistration, _ := cmd.Flags().GetBool("open-registration")
+	syncEnv, _ := cmd.Flags().GetBool("sync-env")
 
 	if gpu != "" {
 		if err := setup.ValidateGPU(gpu); err != nil {
@@ -102,6 +105,9 @@ func runInit(cmd *cobra.Command, args []string) error {
 	printer.Header("Environment File")
 	if dryRun {
 		printer.Info("[dry-run] Would copy .env.example → .env")
+		if syncEnv {
+			printer.Info("[dry-run] Would append .env.example keys missing from an existing .env")
+		}
 		if gpu != "" {
 			printer.Info("[dry-run] Would set %s=%s in .env", setup.InferenceGPUEnvKey, gpu)
 		}
@@ -123,6 +129,20 @@ func runInit(cmd *cobra.Command, args []string) error {
 			printer.Success("Created .env from .env.example")
 		} else {
 			printer.Info("Skipped .env (already exists, use --force to overwrite)")
+		}
+		if syncEnv {
+			added, err := setup.SyncEnvFile(root)
+			if err != nil {
+				return &output.CLIError{
+					Summary:    "failed to add missing keys to .env",
+					Detail:     err.Error(),
+					Suggestion: "Check permissions on .env in project root",
+					ExitCode:   output.ExitConfigError,
+				}
+			}
+			if len(added) > 0 {
+				printer.Success("Added %d missing keys to .env with their .env.example values: %s", len(added), strings.Join(added, ", "))
+			}
 		}
 		if gpu != "" {
 			if err := setup.SetEnvKey(root, setup.InferenceGPUEnvKey, gpu); err != nil {
