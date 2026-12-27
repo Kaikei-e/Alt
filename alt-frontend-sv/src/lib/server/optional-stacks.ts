@@ -7,6 +7,7 @@ const PEERS: Record<OptionalStack, string> = {
 	rag: "rag-orchestrator",
 	recap: "recap-worker",
 	acolyte: "acolyte-orchestrator",
+	tts: "tts-speaker",
 };
 const STACKS = Object.keys(PEERS) as OptionalStack[];
 const LOOKUP_LIMIT_MS = 500;
