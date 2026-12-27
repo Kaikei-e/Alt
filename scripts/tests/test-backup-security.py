@@ -22,6 +22,7 @@ import shutil
 import socket
 import subprocess
 import tempfile
+import time
 import unittest
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
@@ -35,6 +36,13 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 BASH_BIN = shutil.which("bash")
 EXPECTED_REQUIRED_PG_DUMPS = 4
 EXPECTED_ALL_DATABASES = 8
+REQUIRED_VOLUMES = (
+    "db_data_17",
+    "kratos_db_data",
+    "knowledge-sovereign-db-data",
+    "pre_processor_db_data",
+    "step_ca_data",
+)
 
 
 def _require_bash() -> str:
@@ -69,6 +77,8 @@ class MockDockerConfig:
     pg_restore_rc: int = 0
     table_count: int = 10
     tcp_ready_after: int = 0
+    volumes: Sequence[str] = REQUIRED_VOLUMES
+    empty_volumes: Sequence[str] = ()
 
 
 DOCKER_MOCK_TEMPLATE = r"""#!/bin/bash
@@ -114,8 +124,8 @@ if [[ "$args" =~ exec\ alt-backup\ restic ]]; then
         done
         if [[ -n "$target" ]]; then
             rel="${target#/}"
-            mkdir -p "@CONTAINER_ROOT@/$rel/data"
-            touch "@CONTAINER_ROOT@/$rel/data/vol1"
+            for v in @VOLUMES@ @EMPTY_VOLUMES@; do mkdir -p "@CONTAINER_ROOT@/$rel/data/$v"; done
+            for v in @VOLUMES@; do touch "@CONTAINER_ROOT@/$rel/data/$v/file"; done
         fi
         exit @RESTORE_RC@
     fi
@@ -184,6 +194,8 @@ def run_restore_verify(
         "@PG_RESTORE_RC@": str(cfg.pg_restore_rc),
         "@TABLE_COUNT@": str(cfg.table_count),
         "@TCP_READY_AFTER@": str(cfg.tcp_ready_after),
+        "@VOLUMES@": " ".join(cfg.volumes),
+        "@EMPTY_VOLUMES@": " ".join(cfg.empty_volumes),
     }.items():
         body = body.replace(key, value)
     docker = mock_bin / "docker"
@@ -281,10 +293,15 @@ class TestBackupComposeConfig(unittest.TestCase):
             "knowledge-sovereign-db-data:/data/knowledge-sovereign-db-data:ro",
             "pre_processor_db_data:/data/pre_processor_db_data:ro",
             "acolyte_db_data:/data/acolyte_db_data:ro",
+            "step_ca_data:/data/step_ca_data:ro",
         ):
             assert f"- {mount}" in self.content, (
                 f"Volume {mount} must be mounted in compose/backup.yaml"
             )
+
+    def test_healthcheck_asks_whether_backups_are_made(self) -> None:
+        assert 'test: ["CMD", "/scripts/healthcheck.sh"]' in self.content, self.content
+        assert os.access(REPO_ROOT / "scripts/backup/healthcheck.sh", os.X_OK)
 
 
 class TestClickHouseBackupDiskConfig(unittest.TestCase):
@@ -603,6 +620,34 @@ class TestRestoreVerifyScript(unittest.TestCase):
                 assert "Restore verification FAILED" in res.stdout + res.stderr, (
                     res.stdout + res.stderr
                 )
+
+    def test_missing_or_empty_required_volume_fails(self) -> None:
+        for broken in REQUIRED_VOLUMES:
+            kept = tuple(v for v in REQUIRED_VOLUMES if v != broken)
+            for empty in ((), (broken,)):
+                with (
+                    self.subTest(volume=broken, empty=empty),
+                    tempfile.TemporaryDirectory() as tmpdir,
+                ):
+                    res, _log = run_restore_verify(
+                        self.script_path,
+                        tmpdir,
+                        ["--skip-pg"],
+                        MockDockerConfig(volumes=kept, empty_volumes=empty),
+                    )
+                    assert res.returncode != 0, res.stdout
+                    assert re.search(rf"ERROR.*{broken}", res.stdout), res.stdout
+
+    def test_empty_volume_is_not_counted_as_verified(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            res, _log = run_restore_verify(
+                self.script_path,
+                tmpdir,
+                ["--skip-pg"],
+                MockDockerConfig(empty_volumes=("grafana_data",)),
+            )
+            assert res.returncode == 0, res.stdout + res.stderr
+            assert f"{len(REQUIRED_VOLUMES)} verified, 1 empty, 0 failed" in res.stdout, res.stdout
 
     def test_fetched_dumps_live_in_private_temp_dir(self) -> None:
         content = self.script_path.read_text()
@@ -2268,6 +2313,70 @@ class TestVolumeCopyOfLiveDirectories(SandboxTestCase):
         denied = "error: open /data/db_data_17/base/1: permission denied"
         res = self.box.run("backup-all.sh", FAKE_RESTIC_VOLUME_ERRORS=f"{self.GONE}\n{denied}")
         assert res.returncode != 0, res.stdout
+
+
+    def test_every_mounted_volume_is_copied(self) -> None:
+        compose = (REPO_ROOT / "compose/backup.yaml").read_text()
+        mounted = re.findall(r"^\s+- [\w-]+:/data/([\w-]+):ro$", compose, re.MULTILINE)
+        assert set(REQUIRED_VOLUMES) <= set(mounted), mounted
+        res = self.box.run("backup-all.sh", "--dry-run")
+        copied = re.findall(r"/data/([\w-]+)$", res.stdout, re.MULTILINE)
+        assert sorted(copied) == sorted(mounted)
+
+
+class TestContainerHealthcheck(SandboxTestCase):
+    """Docker shows the container as unhealthy once no backup has succeeded for three hours."""
+
+    HOUR = 3600
+
+    def check(self, container_age: int) -> subprocess.CompletedProcess[str]:
+        proc = self.box.root / "proc"
+        (proc / "1").mkdir(parents=True, exist_ok=True)
+        uptime = 1_000_000
+        started = (uptime - container_age) * 100
+        fields = ["1", "(super cronic)", "S", *["0"] * 18, str(started), "0"]
+        (proc / "1/stat").write_text(" ".join(fields) + "\n")
+        (proc / "uptime").write_text(f"{uptime}.25 5000000.00\n")
+        return self.box.run("healthcheck.sh", PROC_DIR=str(proc))
+
+    def record_success(self, age: int) -> None:
+        self.box.metrics_file.parent.mkdir(exist_ok=True)
+        last = int(time.time()) - age
+        self.box.metrics_file.write_text(
+            f'backup_last_success_timestamp{{type="restic"}} {last}\n'
+            f'backup_last_success_timestamp{{type="full"}} {int(time.time())}\n'
+        )
+
+    def test_recent_backup_is_healthy(self) -> None:
+        self.record_success(age=2 * self.HOUR)
+        res = self.check(container_age=48 * self.HOUR)
+        assert res.returncode == 0, res.stdout + res.stderr
+
+    def test_old_backup_is_unhealthy(self) -> None:
+        self.record_success(age=4 * self.HOUR)
+        res = self.check(container_age=48 * self.HOUR)
+        assert res.returncode == 1, res.stdout + res.stderr
+        assert "last successful backup was 4 hours ago" in res.stdout, res.stdout
+
+    def test_no_backup_at_all_is_unhealthy(self) -> None:
+        for content in (None, "", 'backup_last_success_timestamp{type="restic"} 0\n'):
+            with self.subTest(content=content):
+                self.box.metrics_file.parent.mkdir(exist_ok=True)
+                if content is not None:
+                    self.box.metrics_file.write_text(content)
+                res = self.check(container_age=4 * self.HOUR)
+                assert res.returncode == 1, res.stdout + res.stderr
+                assert "no successful backup" in res.stdout, res.stdout
+
+    def test_container_that_just_started_has_time_for_the_first_backup(self) -> None:
+        assert self.check(container_age=2 * self.HOUR).returncode == 0
+        self.record_success(age=48 * self.HOUR)
+        assert self.check(container_age=2 * self.HOUR).returncode == 0
+
+    def test_values_written_by_the_exporter_are_understood(self) -> None:
+        self.box.backup("--pg-only", FAKE_RESTIC_TIME="2026-01-01T00:00:00Z")
+        res = self.check(container_age=48 * self.HOUR)
+        assert "hours ago" in res.stdout, res.stdout + res.stderr
 
 
 class TestHttpRequestsHaveATimeLimit(SandboxTestCase):
