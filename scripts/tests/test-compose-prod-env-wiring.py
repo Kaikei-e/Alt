@@ -15,7 +15,9 @@ from __future__ import annotations
 import importlib.util
 import pathlib
 import re
+import subprocess
 import sys
+import tempfile
 from collections.abc import Callable
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -1063,6 +1065,63 @@ check(
             )
         }
     ),
+)
+
+sys.stdout.write("step-ca keeps the CA password out of its log\n")
+
+STEP_CA_CMD = "/usr/local/bin/step-ca --password-file /home/step/secrets/password /home/step/config/ca.json"
+# Stands in for the image's /entrypoint.sh, which prints the password when it creates the CA.
+FAKE_STEP_CA_ENTRYPOINT = """
+echo "entrypoint $*" >> "$ROOT/calls"
+if [ ! -f "$ROOT/home/step/config/ca.json" ]; then
+  [ -z "$INIT_FAILS" ] || exit 3
+  echo "Your CA administrative password is: hunter2"
+  touch "$ROOT/home/step/config/ca.json"
+fi
+[ "$1" = true ] || echo "serving $*"
+"""
+
+
+def start_step_ca(*, existing_ca: bool, init_fails: bool = False) -> tuple[int, str, list[str]]:
+    """Runs what Compose starts, with the image's entrypoint script replaced; (rc, stdout, calls)."""
+    svc = services["step-ca"]
+    argv = [*(svc.get("entrypoint") or ["/bin/bash", "/entrypoint.sh"])]
+    argv += svc.get("command") or STEP_CA_CMD.split()
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp)
+        (root / "home/step/config").mkdir(parents=True)
+        (root / "entrypoint.sh").write_text(FAKE_STEP_CA_ENTRYPOINT, encoding="utf-8")
+        if existing_ca:
+            (root / "home/step/config/ca.json").touch()
+        local = [
+            arg.replace("/entrypoint.sh", f"{root}/entrypoint.sh").replace(
+                "[ -f /home/step", f"[ -f {root}/home/step"
+            )
+            for arg in argv
+        ]
+        env = {"PATH": "/usr/bin:/bin", "ROOT": tmp, "INIT_FAILS": "1" if init_fails else ""}
+        done = subprocess.run(local, capture_output=True, text=True, check=False, env=env)
+        calls = (root / "calls").read_text(encoding="utf-8").splitlines()
+        return done.returncode, done.stdout, calls
+
+
+check(
+    "the first start creates the CA and serves without printing the password",
+    lambda: (
+        start_step_ca(existing_ca=False)
+        == (0, f"serving {STEP_CA_CMD}\n", ["entrypoint true", f"entrypoint {STEP_CA_CMD}"])
+    ),
+)
+check(
+    "an existing CA starts with the image's own command and no extra step",
+    lambda: (
+        start_step_ca(existing_ca=True)
+        == (0, f"serving {STEP_CA_CMD}\n", [f"entrypoint {STEP_CA_CMD}"])
+    ),
+)
+check(
+    "a failed CA creation stops the container instead of serving",
+    lambda: start_step_ca(existing_ca=False, init_fails=True)[0::2] == (3, ["entrypoint true"]),
 )
 
 sys.stdout.write(f"\n{RESULTS.passed} passed, {RESULTS.failed} failed\n")

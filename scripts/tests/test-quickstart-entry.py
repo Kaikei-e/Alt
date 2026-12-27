@@ -2,7 +2,7 @@
 """Contract tests for the ADR-001070 §1 quickstart entry point.
 
 Tests CLI parsing, dry-run step order and side-effect isolation, golang image
-digest pinning against repo Dockerfiles, Compose >= 5.4.0 semver checks,
+digest pinning against repo Dockerfiles, Compose version checks,
 .gitignore entries, and README Quick start content without calling Docker.
 
 Run:
@@ -297,12 +297,16 @@ semver_fn = extract_shell_function(qs_text, "compose_version_ok")
 check("compose_version_ok helper is defined in quickstart.sh", bool(semver_fn))
 if semver_fn:
     for version, expected_ok in (
-        ("5.4.0", True),
-        ("v5.4.0", True),
+        ("5.6.1", True),
         ("v5.6.1", True),
+        ("5.6.10", True),
+        ("5.7.0", True),
         ("6.0.0", True),
-        ("5.4.0-desktop.1", True),
-        ("5.3.9", False),
+        ("5.6.1-desktop.1", True),
+        ("5.6.0", False),
+        ("5.6", False),
+        ("5.5.0", False),
+        ("v5.4.0", False),
         ("v2.29.2", False),
         ("4.99.0", False),
         ("", False),
@@ -319,7 +323,7 @@ if semver_fn:
             (probe.returncode == 0) == expected_ok,
         )
 else:
-    for _ in range(9):
+    for _ in range(13):
         check("compose_version_ok check skipped", False)
 
 sys.stdout.write("gitignore and README Quick start contract\n")
@@ -329,6 +333,10 @@ check(".gitignore ignores /bin/", "/bin/" in gitignore_lines)
 check(".gitignore ignores /.alt-data/", "/.alt-data/" in gitignore_lines)
 
 readme_qs = extract_readme_quickstart(README.read_text(encoding="utf-8"))
+CI_COMPOSE_VERSION = re.search(
+    r"COMPOSE_VERSION:-(v[0-9.]+)}",
+    (ROOT / "scripts/ci-install-compose.sh").read_text(encoding="utf-8"),
+)
 check("README has Quick start section", bool(readme_qs))
 check(
     "README Quick start invokes ./quickstart.sh --gpu vulkan and mentions --gpu cuda",
@@ -339,8 +347,23 @@ check(
     "Go 1.27" not in readme_qs,
 )
 check(
-    "README Quick start lists Compose >= 5.4 and AppArmor installer",
-    "5.4" in readme_qs and "sudo ./scripts/install-apparmor-profile.sh" in readme_qs,
+    "README and quickstart.sh ask for the Compose version CI installs, and README names the AppArmor installer",
+    CI_COMPOSE_VERSION is not None
+    and f"Compose {CI_COMPOSE_VERSION[1]} or newer" in readme_qs
+    and f"Docker Compose >= {CI_COMPOSE_VERSION[1].removeprefix('v')} is required" in qs_text
+    and "5.4" not in readme_qs
+    and "sudo ./scripts/install-apparmor-profile.sh" in readme_qs,
+)
+check(
+    "README Quick start says where it works and how to come back from down --volumes",
+    all(
+        phrase in " ".join(readme_qs.split())
+        for phrase in (
+            "x86-64 Linux",
+            "only works at `http://localhost` on the same machine",
+            "run `./quickstart.sh` again",
+        )
+    ),
 )
 check(
     "README verify commands use ${PLECTO_ADMIN_HOST_PORT:-8080}",

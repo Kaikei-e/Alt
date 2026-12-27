@@ -379,6 +379,24 @@ func TestInit_ReportsReplacedSearchKey(t *testing.T) {
 	require.NotContains(t, run(), "Replaced secrets/meili_search_key.txt")
 }
 
+func TestInit_PointsToQuickstartWhileCertificatesAreMissing(t *testing.T) {
+	tmpDir := setupInitTest(t)
+	dryRun = false
+	_ = installPassingInitSeams(t)
+
+	rootCmd.SetArgs([]string{"init", "--project-dir", tmpDir})
+	var err error
+	out := captureStdout(t, func() {
+		err = rootCmd.Execute()
+	})
+	require.NoError(t, err)
+
+	_, nextSteps, found := strings.Cut(out, "Next steps:")
+	require.True(t, found)
+	require.Contains(t, nextSteps, "./quickstart.sh --gpu")
+	require.NotContains(t, nextSteps, "altctl up ")
+}
+
 func TestInit_AsksForMissingHeartbeatURL(t *testing.T) {
 	tmpDir := setupInitTest(t)
 	dryRun = false
