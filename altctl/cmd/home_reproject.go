@@ -101,6 +101,10 @@ func runReprojectStart(cmd *cobra.Command, args []string) error {
 		reqBody["rangeEnd"] = rangeEnd
 	}
 
+	if previewWrite(cmd, "backend-url", "StartReproject", reqBody) {
+		return nil
+	}
+
 	var resp struct {
 		RunID     string `json:"runId"`
 		Status    string `json:"status"`
@@ -297,6 +301,10 @@ func runReprojectSwap(cmd *cobra.Command, args []string) error {
 	}
 
 	reqBody := map[string]string{"runId": runID}
+	if previewWrite(cmd, "backend-url", "SwapReproject", reqBody) {
+		return nil
+	}
+
 	var resp struct {
 		RunID     string `json:"runId"`
 		Status    string `json:"status"`
@@ -355,6 +363,10 @@ func runReprojectRollback(cmd *cobra.Command, args []string) error {
 	}
 
 	reqBody := map[string]string{"runId": runID}
+	if previewWrite(cmd, "backend-url", "RollbackReproject", reqBody) {
+		return nil
+	}
+
 	var resp struct {
 		RunID        string `json:"runId"`
 		Status       string `json:"status"`

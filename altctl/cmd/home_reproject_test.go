@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/alt-project/altctl/internal/config"
 )
 
@@ -21,6 +23,7 @@ func setupHomeTest(t *testing.T) {
 	}
 	dryRun = false
 	quiet = false
+	require.NoError(t, retentionRunCmd.Flags().Set("live", "false"))
 }
 
 // captureStdout redirects both os.Stdout and os.Stderr for the duration of

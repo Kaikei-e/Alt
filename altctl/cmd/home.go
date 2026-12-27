@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -124,6 +125,19 @@ func addAdminFlags(cmd *cobra.Command) {
 // addSovereignFlags adds sovereign-url flag to a command.
 func addSovereignFlags(cmd *cobra.Command) {
 	cmd.Flags().String("sovereign-url", "http://localhost:9511", "knowledge-sovereign metrics API URL")
+}
+
+// previewWrite reports whether --dry-run is set, after printing the request
+// the command would have sent. Every home command that writes must return
+// without calling the server when this is true.
+func previewWrite(cmd *cobra.Command, urlFlag, operation string, body any) bool {
+	if !dryRun {
+		return false
+	}
+	baseURL, _ := cmd.Flags().GetString(urlFlag)
+	payload, _ := json.Marshal(body)
+	newPrinter().Info("[dry-run] Would send %s to %s: %s", operation, baseURL, payload)
+	return true
 }
 
 // callAdminRPC invokes an admin Connect-RPC method with a 30s timeout.

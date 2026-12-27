@@ -45,6 +45,10 @@ func runAudit(cmd *cobra.Command, args []string) error {
 		} `json:"audit"`
 	}
 
+	if previewWrite(cmd, "backend-url", "RunProjectionAudit", reqBody) {
+		return nil
+	}
+
 	// Audit can take longer than the default 30s RPC helper.
 	client, err := newAdminClient(cmd)
 	if err != nil {
