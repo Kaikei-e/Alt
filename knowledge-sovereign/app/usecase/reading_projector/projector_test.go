@@ -384,14 +384,14 @@ func TestReadingProjector_FoldsSessionQueuedUnqueuedAndLegacyOpen(t *testing.T) 
 		// 3. Skimmed session (does NOT count as read -> no reading_source, stays in queue if queued)
 		readingEvt(t, 3, eventSessionEnded, t0.Add(2*time.Minute), tenantID, userID, "article:"+artSkimmed.String(), map[string]any{
 			"article_id":        artSkimmed.String(),
-			"active_dwell_ms":   2000,
+			"active_dwell_ms":   11_000,
 			"body_length_chars": 1500,
 			"reached_end":       true,
 		}),
 		// 4. Qualifying session on artRead -> inserts reading_source v1 and removes from queue
 		readingEvt(t, 4, eventSessionEnded, t0.Add(3*time.Minute), tenantID, userID, "article:"+artRead.String(), map[string]any{
 			"article_id":        artRead.String(),
-			"active_dwell_ms":   6000,
+			"active_dwell_ms":   12_000,
 			"body_length_chars": 1500,
 			"reached_end":       true,
 		}),
@@ -592,7 +592,7 @@ func TestReadingProjector_ReadingSourceMergeOrderIndependent(t *testing.T) {
 	v1Evt := func(seq int64, articleID uuid.UUID, occurredAt time.Time) sovereign_db.KnowledgeEvent {
 		return readingEvt(t, seq, eventSessionEnded, occurredAt, tenantID, userID, "article:"+articleID.String(), map[string]any{
 			"article_id":        articleID.String(),
-			"active_dwell_ms":   6000,
+			"active_dwell_ms":   12_000,
 			"body_length_chars": 1500,
 			"reached_end":       true,
 		})
