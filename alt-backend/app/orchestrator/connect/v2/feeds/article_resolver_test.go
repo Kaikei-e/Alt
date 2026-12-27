@@ -3,14 +3,20 @@ package feeds
 import (
 	"context"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"alt/config"
 	"alt/domain"
+	feedsv2 "alt/gen/proto/alt/feeds/v2"
+	"alt/gen/proto/alt/feeds/v2/feedsv2connect"
+	"alt/orchestrator/driver/preprocessor_connect"
 	"alt/orchestrator/usecase/resolve_article_usecase"
 	"alt/utils/logger"
 )
@@ -22,7 +28,7 @@ type stubExtractor struct {
 }
 
 func (e *stubExtractor) ExtractArticleContent(_ context.Context, _ string) (string, string, error) {
-	return e.title, e.content, e.err
+	return e.content, e.title, e.err
 }
 
 type stubArticleStore struct {
@@ -147,4 +153,81 @@ func TestNewHandler_NilResolveArticlePanics(t *testing.T) {
 			ResolveArticle: nil,
 		}, &config.Config{}, slog.Default())
 	})
+}
+
+func TestStream_FetchedPage(t *testing.T) {
+	logger.InitLogger()
+	feedURL := "https://example.com/fetched"
+
+	type streamed interface {
+		Receive() bool
+		Err() error
+		Close() error
+	}
+	calls := map[string]struct {
+		open           func(feedsv2connect.FeedServiceClient) (streamed, error)
+		savedSummaryID string
+	}{
+		"summarize": {func(c feedsv2connect.FeedServiceClient) (streamed, error) {
+			force := true
+			return c.StreamSummarize(context.Background(), connect.NewRequest(&feedsv2.StreamSummarizeRequest{FeedUrl: &feedURL, ForceRefresh: &force}))
+		}, "saved-id"},
+		"translate": {func(c feedsv2connect.FeedServiceClient) (streamed, error) {
+			return c.StreamTranslate(context.Background(), connect.NewRequest(&feedsv2.StreamTranslateRequest{FeedUrl: &feedURL}))
+		}, ""},
+	}
+
+	run := func(t *testing.T, page *stubExtractor, open func(feedsv2connect.FeedServiceClient) (streamed, error)) (*stubArticleStore, int, error) {
+		t.Helper()
+		modelCalls := 0
+		model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			modelCalls++
+			w.Header().Set("Content-Type", "application/connect+json")
+			_, _ = w.Write(encodeConnectFrame(t, 0, `{"chunk":"data: \"generated\"\n\n","isFinal":false}`))
+			_, _ = w.Write(encodeConnectFrame(t, 2, `{}`))
+		}))
+		defer model.Close()
+
+		store := &stubArticleStore{savedID: "saved-id"}
+		handler := NewHandler(FeedHandlerDeps{
+			ArticleStore:       store,
+			ResolveArticle:     resolve_article_usecase.New(store, page),
+			PreProcessorClient: preprocessor_connect.NewConnectPreProcessorClientWithHTTPClient(model.URL, model.Client()),
+		}, &config.Config{}, slog.Default())
+		userCtx, err := domain.GetUserFromContext(createAuthContext())
+		require.NoError(t, err)
+		path, svc := feedsv2connect.NewFeedServiceHandler(handler, connect.WithInterceptors(&streamSummarizeTestInterceptor{userCtx: userCtx}))
+		mux := http.NewServeMux()
+		mux.Handle(path, svc)
+		srv := httptest.NewServer(mux)
+		defer srv.Close()
+
+		stream, err := open(feedsv2connect.NewFeedServiceClient(srv.Client(), srv.URL))
+		require.NoError(t, err)
+		defer func() { _ = stream.Close() }()
+		for stream.Receive() {
+		}
+		return store, modelCalls, stream.Err()
+	}
+
+	for name, call := range calls {
+		t.Run(name+" refuses a page without an article", func(t *testing.T) {
+			store, modelCalls, err := run(t, &stubExtractor{title: "Gone"}, call.open)
+
+			assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+			assert.ErrorContains(t, err, "content cannot be empty")
+			assert.Zero(t, modelCalls)
+			assert.Empty(t, store.savedURL)
+			assert.Empty(t, store.savedSummaryID)
+			assert.Empty(t, store.savedSummary, "nothing may be stored without an article to store it for")
+		})
+		t.Run(name+" reads a page with an article", func(t *testing.T) {
+			store, modelCalls, err := run(t, &stubExtractor{title: "Title", content: "The body of the article."}, call.open)
+
+			require.NoError(t, err)
+			assert.Equal(t, 1, modelCalls)
+			assert.Equal(t, feedURL, store.savedURL)
+			assert.Equal(t, call.savedSummaryID, store.savedSummaryID)
+		})
+	}
 }

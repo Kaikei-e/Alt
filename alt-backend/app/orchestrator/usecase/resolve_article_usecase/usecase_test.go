@@ -184,6 +184,20 @@ func TestResolveArticle_FetchesViaExtractorWhenContentEmpty(t *testing.T) {
 	assert.Equal(t, "Extracted Title", title)
 	assert.Equal(t, "Extracted Body", content)
 	assert.Equal(t, "https://example.com/feed", extractor.url)
+	assert.Equal(t, "https://example.com/feed", repo.savedURL)
+}
+
+func TestResolveArticle_SavesNothingWhenThePageHasNoArticle(t *testing.T) {
+	repo := &stubArticleRepo{savedID: "must-not-be-used"}
+	uc := New(repo, &stubExtractor{title: "Gone"})
+
+	id, title, content, err := uc.ResolveArticle(context.Background(), "https://example.com/gone", "", "", "")
+
+	require.NoError(t, err)
+	assert.Empty(t, content)
+	assert.Empty(t, id)
+	assert.Equal(t, "Gone", title)
+	assert.Empty(t, repo.savedURL, "a page without an article must not be saved as one")
 }
 
 func TestResolveArticle_ExtractorError(t *testing.T) {
