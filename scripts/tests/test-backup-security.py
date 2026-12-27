@@ -2314,7 +2314,6 @@ class TestVolumeCopyOfLiveDirectories(SandboxTestCase):
         res = self.box.run("backup-all.sh", FAKE_RESTIC_VOLUME_ERRORS=f"{self.GONE}\n{denied}")
         assert res.returncode != 0, res.stdout
 
-
     def test_every_mounted_volume_is_copied(self) -> None:
         compose = (REPO_ROOT / "compose/backup.yaml").read_text()
         mounted = re.findall(r"^\s+- [\w-]+:/data/([\w-]+):ro$", compose, re.MULTILINE)

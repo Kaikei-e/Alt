@@ -85,7 +85,7 @@ func TestHomeWriteCommands_WithoutDryRunSendOneRequest(t *testing.T) {
 			for _, want := range tc.preview {
 				require.Contains(t, (*requests)[0], want)
 			}
-			require.False(t, strings.Contains(out, "[dry-run]"), "output: %s", out)
+			require.NotContains(t, out, "[dry-run]")
 		})
 	}
 }
