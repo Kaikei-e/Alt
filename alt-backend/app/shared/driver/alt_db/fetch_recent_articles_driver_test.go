@@ -35,14 +35,15 @@ func TestAltDBRepository_FetchRecentArticles_Success(t *testing.T) {
 
 	articleID := uuid.New()
 	feedID := uuid.New()
-	publishedAt := time.Now().Add(-2 * time.Hour)
+	publishedAt := time.Now().Add(-6 * time.Hour)
+	savedAt := time.Now().Add(-2 * time.Hour)
 	tags := []string{"tech", "news"}
 
 	// Mock article query with tags
 	articleRows := pgxmock.NewRows([]string{
-		"id", "feed_id", "title", "url", "content", "published_at", "created_at", "tags",
+		"id", "feed_id", "title", "url", "content", "published_at", "pub_date", "created_at", "tags",
 	}).AddRow(
-		articleID, feedID, "Test Article", "https://example.com/article", "Article content", publishedAt, publishedAt, tags,
+		articleID, feedID, "Test Article", "https://example.com/article", "Article content", nil, &publishedAt, savedAt, tags,
 	)
 
 	mock.ExpectQuery("SELECT").
@@ -58,6 +59,8 @@ func TestAltDBRepository_FetchRecentArticles_Success(t *testing.T) {
 	assert.Equal(t, feedID, articles[0].FeedID)
 	assert.Contains(t, articles[0].Tags, "tech")
 	assert.Contains(t, articles[0].Tags, "news")
+	assert.Equal(t, publishedAt, articles[0].PublishedAt)
+	assert.Equal(t, savedAt, articles[0].CreatedAt)
 
 	require.NoError(t, mock.ExpectationsWereMet())
 }
@@ -80,10 +83,10 @@ func TestAltDBRepository_FetchRecentArticles_MultipleArticles(t *testing.T) {
 	time2 := time.Now().Add(-2 * time.Hour)
 
 	articleRows := pgxmock.NewRows([]string{
-		"id", "feed_id", "title", "url", "content", "published_at", "created_at", "tags",
+		"id", "feed_id", "title", "url", "content", "published_at", "pub_date", "created_at", "tags",
 	}).
-		AddRow(article1ID, feedID, "Article 1", "https://example.com/1", "Content 1", time1, time1, []string{"tech"}).
-		AddRow(article2ID, feedID, "Article 2", "https://example.com/2", "Content 2", time2, time2, []string{})
+		AddRow(article1ID, feedID, "Article 1", "https://example.com/1", "Content 1", &time1, nil, time1, []string{"tech"}).
+		AddRow(article2ID, feedID, "Article 2", "https://example.com/2", "Content 2", nil, nil, time2, []string{})
 
 	mock.ExpectQuery("SELECT").
 		WithArgs(pgxmock.AnyArg(), limit).
@@ -94,6 +97,7 @@ func TestAltDBRepository_FetchRecentArticles_MultipleArticles(t *testing.T) {
 	assert.Len(t, articles, 2)
 	assert.Equal(t, "Article 1", articles[0].Title)
 	assert.Equal(t, "Article 2", articles[1].Title)
+	assert.True(t, articles[1].PublishedAt.IsZero(), "an unknown date must not be filled with the save time")
 
 	require.NoError(t, mock.ExpectationsWereMet())
 }
@@ -110,7 +114,7 @@ func TestAltDBRepository_FetchRecentArticles_EmptyResult(t *testing.T) {
 	limit := 10
 
 	articleRows := pgxmock.NewRows([]string{
-		"id", "feed_id", "title", "url", "content", "published_at", "created_at", "tags",
+		"id", "feed_id", "title", "url", "content", "published_at", "pub_date", "created_at", "tags",
 	})
 
 	mock.ExpectQuery("SELECT").
@@ -157,7 +161,7 @@ func TestAltDBRepository_FetchRecentArticles_LimitBounds(t *testing.T) {
 
 	t.Run("negative limit fetches all articles (no limit)", func(t *testing.T) {
 		articleRows := pgxmock.NewRows([]string{
-			"id", "feed_id", "title", "url", "content", "published_at", "created_at", "tags",
+			"id", "feed_id", "title", "url", "content", "published_at", "pub_date", "created_at", "tags",
 		})
 
 		// When limit <= 0, no LIMIT clause is applied (only time constraint)
@@ -173,7 +177,7 @@ func TestAltDBRepository_FetchRecentArticles_LimitBounds(t *testing.T) {
 	t.Run("zero limit means no limit - only time constraint", func(t *testing.T) {
 
 		articleRows := pgxmock.NewRows([]string{
-			"id", "feed_id", "title", "url", "content", "published_at", "created_at", "tags",
+			"id", "feed_id", "title", "url", "content", "published_at", "pub_date", "created_at", "tags",
 		})
 
 		// When limit=0, query should only have 'since' parameter (no LIMIT clause)
@@ -188,7 +192,7 @@ func TestAltDBRepository_FetchRecentArticles_LimitBounds(t *testing.T) {
 
 	t.Run("positive limit applies LIMIT clause", func(t *testing.T) {
 		articleRows := pgxmock.NewRows([]string{
-			"id", "feed_id", "title", "url", "content", "published_at", "created_at", "tags",
+			"id", "feed_id", "title", "url", "content", "published_at", "pub_date", "created_at", "tags",
 		})
 
 		mock.ExpectQuery("SELECT").
