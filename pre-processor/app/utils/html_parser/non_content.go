@@ -52,12 +52,20 @@ func removeNonContentElements(doc *goquery.Document) {
 	removeAround(root, func(n *html.Node) bool { return hasName(n, peripheralNames) })
 }
 
-// removeAround removes the elements that match, except the page's main part and what holds more than four fifths of its prose.
+// removeAround removes the elements that match, except what frames the article: it holds the page's main part,
+// or more than four fifths of the prose. An aside, a footer or anything outside an existing main part frames nothing,
+// however short the article beside it is.
 func removeAround(root *html.Node, match func(*html.Node) bool) {
 	prose := make(map[*html.Node]int)
 	total := measureProse(root, prose)
+	pageHasMain := holdsMain(root)
 	removeElements(root, func(n *html.Node) bool {
-		return match(n) && !holdsMain(n) && prose[n]*5 <= total*4
+		if !match(n) || holdsMain(n) {
+			return false
+		}
+		canFrame := n.DataAtom != atom.Aside && n.DataAtom != atom.Footer && attr(n, "role") != "contentinfo" &&
+			(!pageHasMain || insideMain(n))
+		return !canFrame || prose[n]*5 <= total*4
 	})
 }
 
@@ -81,12 +89,8 @@ func keepPartsOfTheText(doc *goquery.Document) {
 }
 
 func isLandmark(n *html.Node) bool {
-	switch n.DataAtom {
-	case atom.Aside, atom.Header, atom.Footer, atom.Form:
-		return true
-	}
-	role := attr(n, "role")
-	return role == "banner" || role == "contentinfo"
+	return slices.Contains([]atom.Atom{atom.Aside, atom.Header, atom.Footer, atom.Form}, n.DataAtom) ||
+		slices.Contains([]string{"banner", "contentinfo"}, attr(n, "role"))
 }
 
 func holdsMain(n *html.Node) bool {
@@ -99,6 +103,15 @@ func holdsMain(n *html.Node) bool {
 		return !found
 	})
 	return found
+}
+
+func insideMain(n *html.Node) bool {
+	for p := n.Parent; p != nil; p = p.Parent {
+		if isMain(p) {
+			return true
+		}
+	}
+	return false
 }
 
 func isMain(n *html.Node) bool {
