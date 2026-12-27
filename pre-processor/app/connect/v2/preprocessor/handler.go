@@ -66,12 +66,13 @@ func (h *Handler) Summarize(
 	// requests. The lock is shared with the REST handler (usecase/summarize)
 	// so a concurrent request via either transport for the same article is
 	// rejected consistently instead of only the REST path enforcing it.
-	if !summarizeuc.TryAcquireLock(articleID) {
+	release, ok := summarizeuc.TryAcquireLock(articleID)
+	if !ok {
 		h.logger.WarnContext(ctx, "article is already being processed, rejecting duplicate request",
 			"article_id", articleID)
 		return nil, connect.NewError(connect.CodeAlreadyExists, fmt.Errorf("article is already being processed"))
 	}
-	defer summarizeuc.ReleaseLock(articleID)
+	defer release()
 
 	// Delegate to shared on-demand summarization usecase
 	result, err := h.onDemand.Summarize(ctx, summarizeuc.SummarizeRequest{
@@ -106,12 +107,13 @@ func (h *Handler) StreamSummarize(
 
 	// Check if this article is already being processed to prevent duplicate
 	// requests, shared with the REST streaming handler via usecase/summarize.
-	if !summarizeuc.TryAcquireLock(articleID) {
+	release, ok := summarizeuc.TryAcquireLock(articleID)
+	if !ok {
 		h.logger.WarnContext(ctx, "article is already being processed (stream), rejecting duplicate request",
 			"article_id", articleID)
 		return connect.NewError(connect.CodeAlreadyExists, fmt.Errorf("article is already being processed"))
 	}
-	defer summarizeuc.ReleaseLock(articleID)
+	defer release()
 
 	// Resolve article content using shared usecase
 	resolved, err := h.onDemand.ResolveArticle(ctx, summarizeuc.SummarizeRequest{
@@ -194,13 +196,14 @@ func (h *Handler) StreamTranslate(
 	}
 
 	lockKey := articleID + ":" + targetLanguage
-	if !summarizeuc.TryAcquireTranslateLock(lockKey) {
+	release, ok := summarizeuc.TryAcquireTranslateLock(lockKey)
+	if !ok {
 		h.logger.WarnContext(ctx, "article translation already in progress, rejecting duplicate request",
 			"article_id", articleID,
 			"target_language", targetLanguage)
 		return connect.NewError(connect.CodeAlreadyExists, fmt.Errorf("article translation is already in progress"))
 	}
-	defer summarizeuc.ReleaseTranslateLock(lockKey)
+	defer release()
 
 	resolved, err := h.onDemand.ResolveArticle(ctx, summarizeuc.SummarizeRequest{
 		ArticleID: articleID,

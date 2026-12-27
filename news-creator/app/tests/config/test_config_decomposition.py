@@ -140,6 +140,15 @@ class TestLLMConfig:
         assert config.model_name == "custom-model"
         assert config.timeout_seconds == expected_timeout_seconds
 
+    def test_llm_config_caps_repetition_retries_by_default(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv("MAX_REPETITION_RETRIES", raising=False)
+        default_retries = 2
+
+        assert LLMConfig.from_env().max_repetition_retries == default_retries
+        assert LLMConfig.max_repetition_retries == default_retries
+
     def test_llm_config_from_env_invalid_int_raises(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:

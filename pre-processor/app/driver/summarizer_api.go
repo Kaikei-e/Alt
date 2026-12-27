@@ -33,6 +33,10 @@ func isTransportBusyError(err error) bool {
 	if errors.As(err, &netErr) && netErr.Timeout() {
 		return true
 	}
+	var opErr *net.OpError
+	if errors.As(err, &opErr) && opErr.Op == "dial" {
+		return true
+	}
 	// net/http emits this wrapped string when ResponseHeaderTimeout fires.
 	return strings.Contains(err.Error(), "timeout awaiting response headers")
 }

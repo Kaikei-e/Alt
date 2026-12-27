@@ -6,6 +6,8 @@ from collections.abc import Sequence
 from typing import Any
 
 import numpy as np
+import pytest
+import structlog
 
 from recap_subworker.domain.models import (
     ClusterDocument,
@@ -113,6 +115,35 @@ def test_pipeline_run_other_genre_calls_subcluster_other_and_truncates_partial()
     assert not recorder.optimize_calls
     assert response.diagnostics.partial is True
     assert response.diagnostics.total_sentences == EXPECTED_PARTIAL_DIAGNOSTICS
+
+
+@pytest.mark.parametrize(("tokens_budget", "over"), [(256, True), (6000, False)])
+def test_pipeline_run_reports_documents_the_token_budget_cut(
+    monkeypatch: pytest.MonkeyPatch, tokens_budget: int, over: bool
+) -> None:
+    # A logger another test already used keeps the processors of that test.
+    monkeypatch.setattr("recap_subworker.services.pipeline._LOGGER", structlog.get_logger())
+    pipeline = EvidencePipeline(
+        settings=Settings(model_id="fake"), embedder=_FakeEmbedder(), process_pool=None
+    )
+    pipeline.clusterer = _RecordingClusterer()  # type: ignore[assignment]
+    pipeline._compute_topics = lambda corpora: [["topic"] for _ in corpora]  # type: ignore[assignment]
+    request = EvidenceRequest(
+        job_id="job-budget",
+        genre="tech",
+        documents=_make_documents(MEDIUM_CORPUS_SENTENCES * 2),
+        constraints=EvidenceConstraints(max_tokens_budget=tokens_budget),
+    )
+
+    with structlog.testing.capture_logs() as logs:
+        response = pipeline.run(request)
+
+    cut = len(request.documents) - response.diagnostics.total_sentences
+    reported = [
+        e["documents_cut"] for e in logs if e["event"] == "pipeline.sentences.over_token_budget"
+    ]
+    assert (cut > 0) is over
+    assert reported == ([cut] if over else [])
 
 
 def test_pipeline_run_selects_medium_and_large_parameter_ranges() -> None:

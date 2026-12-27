@@ -3,6 +3,7 @@ package rest
 import (
 	"alt/config"
 	"alt/di"
+	"alt/domain"
 	"context"
 	"errors"
 	"log/slog"
@@ -63,6 +64,9 @@ func handleImageProxy(container *di.ApplicationComponents) echo.HandlerFunc {
 				return c.NoContent(http.StatusTooManyRequests)
 			}
 			slog.WarnContext(c.Request().Context(), "image proxy error", "error", err)
+			if errors.Is(err, domain.ErrImageUnusable) {
+				return c.NoContent(http.StatusNotFound)
+			}
 			return c.NoContent(http.StatusBadGateway)
 		}
 

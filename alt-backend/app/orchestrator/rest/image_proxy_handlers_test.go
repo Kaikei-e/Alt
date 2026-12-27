@@ -136,6 +136,28 @@ func TestHandleImageProxy_FetchError_Returns502(t *testing.T) {
 	assert.Empty(t, rec.Body.Bytes(), "should return no content body")
 }
 
+func TestHandleImageProxy_OriginRefusal_Returns404(t *testing.T) {
+	e := echo.New()
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/images/proxy/sig/url", nil)
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+	c.SetPathValues(echo.PathValues{{Name: "sig", Value: "testsig"}, {Name: "url", Value: "dGVzdA"}})
+
+	container := newTestContainer(
+		&stubSigner{verifyURL: "https://example.com/image.jpg"},
+		&stubCache{},
+		&stubProcessing{},
+		&stubDomain{allowed: true},
+		&stubFetcher{err: fmt.Errorf("status code: 403: %w", domain.ErrImageUnusable)},
+	)
+
+	handler := handleImageProxy(container)
+	require.NoError(t, handler(c))
+
+	assert.Equal(t, http.StatusNotFound, rec.Code, "the origin answered, so no gateway failed")
+	assert.Empty(t, rec.Body.Bytes(), "should return no content body")
+}
+
 func TestHandleImageProxy_SignatureError_Returns403(t *testing.T) {
 	e := echo.New()
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/images/proxy/sig/url", nil)

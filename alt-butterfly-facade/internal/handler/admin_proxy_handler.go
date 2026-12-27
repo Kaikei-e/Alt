@@ -60,7 +60,8 @@ func (h *AdminProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	resp, err := h.backendClient.ForwardServiceRequest(r, h.serviceSecret)
 	if err != nil {
 		h.logError("admin proxy backend request failed", err)
-		http.Error(w, "Bad Gateway", http.StatusBadGateway)
+		status := backendErrorStatus(err)
+		http.Error(w, http.StatusText(status), status)
 		return
 	}
 	defer func() { _ = resp.Body.Close() }()

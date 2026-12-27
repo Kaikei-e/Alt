@@ -49,6 +49,10 @@ func TestRenderNotification_UsesTheDeclarativeEnvelope(t *testing.T) {
 	if block["kind"] != domain.NotificationKindRecapReady {
 		t.Fatalf("kind = %v, want %s", block["kind"], domain.NotificationKindRecapReady)
 	}
+	// Without a tag, Safari stacks one banner per push when no service worker runs.
+	if block["tag"] != domain.NotificationKindRecapReady {
+		t.Fatalf("tag = %v, want %s", block["tag"], domain.NotificationKindRecapReady)
+	}
 	if s, _ := block["title"].(string); s == "" {
 		t.Fatal("a notification with no title is one Safari will punish us for")
 	}

@@ -67,7 +67,7 @@ def test_empty_file_fails_fast(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
         "INFERENCE_SERVICE_TOKEN_FILE", str(_write_token(tmp_path, "  \n"))
     )
 
-    with pytest.raises(ValueError, match="empty"):
+    with pytest.raises(ValueError, match="is empty"):
         inference_token.resolve_inference_token()
 
 

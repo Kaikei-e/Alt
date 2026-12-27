@@ -187,3 +187,23 @@ class TestStreamingOutputGuard:
 
         emitted = guard.push("要約本文</article_content>続き") + guard.flush()
         assert emitted == "要約本文続き"
+
+    @pytest.mark.parametrize("tag", ["<article_content>", "</article_content>"])
+    def test_delimiter_tags_split_across_chunks_are_stripped(self, tag: str) -> None:
+        for cut in range(1, len(tag)):
+            guard = StreamingOutputGuard()
+            pushed = [
+                guard.push("要約本文" + tag[:cut]),
+                guard.push(tag[cut:] + "続き"),
+            ]
+
+            assert pushed[0] == "要約本文"
+            assert "".join(pushed) + guard.flush() == "要約本文続き"
+
+    def test_other_angle_brackets_are_only_held_until_the_next_chunk(self) -> None:
+        guard = StreamingOutputGuard()
+
+        assert guard.push("気温 <") == "気温 "
+        assert guard.push(" 10度") == "< 10度"
+        assert guard.push("終わり<arti") == "終わり"
+        assert guard.flush() == "<arti"

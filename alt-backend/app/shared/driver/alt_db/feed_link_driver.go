@@ -142,12 +142,17 @@ func (r *FeedRepository) FetchFeedLinksWithAvailability(ctx context.Context) ([]
 
 func (r *FeedRepository) DeleteFeedLink(ctx context.Context, id uuid.UUID) error {
 	if user, err := domain.GetUserFromContext(ctx); err == nil && user != nil && user.UserID != uuid.Nil {
-		if _, err := r.pool.Exec(ctx, deleteSubscriptionQuery, user.UserID, id); err != nil {
-			logger.SafeErrorContext(ctx, "Error deleting user feed subscription", "error", err, "id", id, "user_id", user.UserID)
-			return errors.New("error deleting feed link")
-		}
-		if _, err := r.pool.Exec(ctx, deleteOrphanFeedLinkQuery, id); err != nil {
-			logger.SafeErrorContext(ctx, "Error deleting orphan feed link", "error", err, "id", id)
+		err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+			if _, err := tx.Exec(ctx, deleteSubscriptionQuery, user.UserID, id); err != nil {
+				return fmt.Errorf("delete subscription: %w", err)
+			}
+			if _, err := tx.Exec(ctx, deleteOrphanFeedLinkQuery, id); err != nil {
+				return fmt.Errorf("delete orphan feed link: %w", err)
+			}
+			return nil
+		})
+		if err != nil {
+			logger.SafeErrorContext(ctx, "Error unsubscribing user from feed link", "error", err, "id", id, "user_id", user.UserID)
 			return errors.New("error deleting feed link")
 		}
 		logger.SafeInfoContext(ctx, "Feed link unsubscribed for user", "id", id, "user_id", user.UserID)

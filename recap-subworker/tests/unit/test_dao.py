@@ -148,6 +148,7 @@ async def test_fail_orphaned_runs_updates_every_running_row() -> None:
     assert "WHERE recap_subworker_runs.status = " in str(compiled)
     assert "failed" in compiled.params.values()
     assert "running" in compiled.params.values()
+    assert "finished_at=clock_timestamp()" in str(compiled)
     assert "orphaned by restart" in compiled.params.values()
 
 
@@ -189,3 +190,14 @@ async def test_mark_run_failure_only_updates_running_run() -> None:
     assert "WHERE recap_subworker_runs.id = " in str(compiled)
     assert "AND recap_subworker_runs.status = " in str(compiled)
     assert "running" in compiled.params.values()
+    assert "finished_at=clock_timestamp()" in str(compiled)
+
+
+@pytest.mark.asyncio
+async def test_mark_run_success_records_the_end_of_the_run() -> None:
+    session = AsyncMock()
+
+    await SubworkerDAO(session).mark_run_success(42, 3, {}, "partial")
+
+    compiled = session.execute.await_args.args[0].compile()
+    assert "finished_at=clock_timestamp()" in str(compiled)

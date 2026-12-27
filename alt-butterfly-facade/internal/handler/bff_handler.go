@@ -390,17 +390,19 @@ func (h *BFFHandler) handleWithDedup(w http.ResponseWriter, r *http.Request, use
 	// (defaultTimeout) so the shared call still cannot run unbounded, and so the
 	// budget does not depend on whichever caller happened to be the leader nor
 	// on its Connect-Timeout-Ms header.
-	upstreamCtx, cancelUpstream := context.WithTimeout(
-		context.WithoutCancel(r.Context()),
-		h.defaultTimeout,
-	)
-	defer cancelUpstream()
-	dedupReq := r.WithContext(upstreamCtx)
-
-	result, err := h.deduplicator.Do(dedupKey, func() (*DedupResult, error) {
-		return h.executeRequest(dedupReq, context.Background(), userID, endpoint, body, token, requestID)
+	result, err := h.deduplicator.Do(r.Context(), dedupKey, func() (*DedupResult, error) {
+		upstreamCtx, cancelUpstream := context.WithTimeout(
+			context.WithoutCancel(r.Context()),
+			h.defaultTimeout,
+		)
+		defer cancelUpstream()
+		return h.executeRequest(r.WithContext(upstreamCtx), context.Background(), userID, endpoint, body, token, requestID)
 	})
 
+	if errors.Is(r.Context().Err(), context.Canceled) {
+		w.WriteHeader(statusClientClosedRequest)
+		return
+	}
 	if err != nil {
 		h.handleRequestBackendError(w, r, err, requestID)
 		return
@@ -611,7 +613,7 @@ func (h *BFFHandler) handleRequestError(w http.ResponseWriter, r *http.Request, 
 func (h *BFFHandler) handleRequestBackendError(w http.ResponseWriter, r *http.Request, err error, requestID string) {
 	if isConnectRequest(r) {
 		h.logError("backend request failed", err)
-		if writeErr := writeConnectError(w, http.StatusBadGateway, ConnectCodeUnavailable, "Unable to connect to backend service", requestID); writeErr != nil {
+		if writeErr := writeConnectBackendError(w, err, requestID); writeErr != nil {
 			h.logError("failed to write connect backend error response", writeErr)
 		}
 		return
@@ -666,10 +668,14 @@ func (h *BFFHandler) handleError(w http.ResponseWriter, statusCode int, message,
 
 // handleBackendError handles a backend error.
 func (h *BFFHandler) handleBackendError(w http.ResponseWriter, err error, requestID string) {
+	status := backendErrorStatus(err)
 	if h.config.EnableErrorNormalization {
 		normalized := NormalizeNetworkError(err.Error(), requestID)
+		if status == http.StatusGatewayTimeout {
+			normalized = NormalizeError(&http.Response{StatusCode: status, Header: make(http.Header)}, requestID)
+		}
 		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusBadGateway)
+		w.WriteHeader(status)
 		jsonBytes, _ := normalized.ToJSON()
 		if _, writeErr := w.Write(jsonBytes); writeErr != nil {
 			h.logError("failed to write normalized backend error response", writeErr)
@@ -678,7 +684,7 @@ func (h *BFFHandler) handleBackendError(w http.ResponseWriter, err error, reques
 	}
 
 	h.logError("backend request failed", err)
-	http.Error(w, "Bad Gateway", http.StatusBadGateway)
+	http.Error(w, http.StatusText(status), status)
 }
 
 // handleCircuitOpen rejects a request whose dependency class has an open

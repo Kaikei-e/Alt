@@ -75,7 +75,8 @@ func (h *RESTProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if h.logger != nil {
 			h.logger.Error("REST proxy backend request failed", "error", err, "path", r.URL.Path)
 		}
-		http.Error(w, "Bad Gateway", http.StatusBadGateway)
+		status := backendErrorStatus(err)
+		http.Error(w, http.StatusText(status), status)
 		return
 	}
 	defer func() { _ = resp.Body.Close() }()

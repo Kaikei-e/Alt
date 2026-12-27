@@ -599,6 +599,7 @@ impl MorningPipeline {
 /// deterministic signals we already have. Pure / idempotent so the line
 /// is reproducible on reproject. The `is_degraded` flag is surfaced by
 /// the UI badge separately — no need to prefix the prose with "Partial".
+/// Without new threads, 1-3 name "this edition" instead of the night.
 ///
 /// Precedence:
 /// 1. Two or more labels → "X and Y led overnight — N new threads surfaced."
@@ -617,29 +618,43 @@ fn build_through_line(
         return "A quiet day across your feeds — nothing new surfaced overnight.".to_string();
     }
 
-    let thread_tail = match overnight_count {
-        0 => String::new(),
-        1 => " — 1 new thread surfaced".to_string(),
-        n => format!(" — {n} new threads surfaced"),
+    let (lead, dominate, thread_tail) = match overnight_count {
+        0 => ("lead this edition", "leads this edition", String::new()),
+        1 => (
+            "led overnight",
+            "dominated overnight",
+            " — 1 new thread surfaced".to_string(),
+        ),
+        n => (
+            "led overnight",
+            "dominated overnight",
+            format!(" — {n} new threads surfaced"),
+        ),
     };
 
     if section_labels.len() >= 2 {
         let a = section_labels[0];
         let b = section_labels[1];
-        return format!("{a} and {b} led overnight{thread_tail}.");
+        return format!("{a} and {b} {lead}{thread_tail}.");
     }
 
     if let Some(only) = section_labels.first() {
-        return format!("{only} dominated overnight{thread_tail}.");
+        return format!("{only} {dominate}{thread_tail}.");
     }
 
     if !dominant_genres.is_empty() {
-        let topics = if dominant_genres.len() >= 2 {
+        let several = dominant_genres.len() >= 2;
+        let topics = if several {
             format!("{} and {} topics", dominant_genres[0], dominant_genres[1])
         } else {
             format!("{} coverage", dominant_genres[0])
         };
-        return format!("{topics} dominated overnight{thread_tail}.");
+        let verb = if several && overnight_count == 0 {
+            lead
+        } else {
+            dominate
+        };
+        return format!("{topics} {verb}{thread_tail}.");
     }
 
     match overnight_count {
@@ -1063,6 +1078,26 @@ mod tests {
             line, "Overnight brought 4 new threads across your feeds.",
             "got: {line}"
         );
+    }
+
+    #[test]
+    fn through_line_without_new_threads_claims_no_night() {
+        for (labels, genres, expected) in [
+            (
+                &["AI tooling", "data pipelines"][..],
+                &["AI"][..],
+                "AI tooling and data pipelines lead this edition.",
+            ),
+            (&["AI tooling"], &[], "AI tooling leads this edition."),
+            (
+                &[],
+                &["Tech", "Data"],
+                "Tech and Data topics lead this edition.",
+            ),
+            (&[], &["Tech"], "Tech coverage leads this edition."),
+        ] {
+            assert_eq!(super::build_through_line(labels, genres, 0), expected);
+        }
     }
 
     #[test]

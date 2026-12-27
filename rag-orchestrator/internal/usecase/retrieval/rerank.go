@@ -3,6 +3,8 @@ package retrieval
 import (
 	"context"
 	"log/slog"
+	"maps"
+	"slices"
 	"sort"
 	"time"
 
@@ -139,8 +141,15 @@ func Rerank(
 		slog.Int("top_k", topK),
 		slog.Int("max_candidates", maxCandidates),
 		slog.Int("dropped_below_top_k", dropped),
+		slog.Any("top_scores", topScores(rerankScores, 3)),
 		slog.String("model", reranker.ModelName()),
 		slog.Int64("duration_ms", rerankDuration.Milliseconds()))
+}
+
+func topScores(scores map[string]float32, n int) []float32 {
+	sorted := slices.Sorted(maps.Values(scores))
+	slices.Reverse(sorted)
+	return sorted[:min(n, len(sorted))]
 }
 
 // rerankedHits keeps the hits the cross-encoder actually scored, moves them

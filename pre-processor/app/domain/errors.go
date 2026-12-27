@@ -55,7 +55,7 @@ var (
 
 	// ErrUpstreamBusy indicates the downstream summarization pipeline is likely
 	// still processing an earlier request for the same article (502/503/504 or
-	// client-side header/context timeout). Treated as retryable with backoff,
+	// client-side header/context timeout), or cannot be reached. Treated as retryable with backoff,
 	// and signals the worker to re-check whether the original request
 	// succeeded before moving the job to dead_letter.
 	ErrUpstreamBusy = errors.New("upstream summarization pipeline busy")

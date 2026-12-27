@@ -40,6 +40,19 @@ func TestNewAuthInterceptor_NilKey_FailsClosed(t *testing.T) {
 	}, "NewAuthInterceptor must fail closed (panic) when the verify key is nil, even without a logger")
 }
 
+func TestNewAuthInterceptor_MissingIssuerOrAudience_FailsClosed(t *testing.T) {
+	for name, pair := range map[string][2]string{
+		"no issuer":      {"", "alt-backend"},
+		"blank issuer":   {" ", "alt-backend"},
+		"no audience":    {"auth-hub", ""},
+		"blank audience": {"auth-hub", " "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.Panics(t, func() { NewAuthInterceptor(nil, testPublicKey, pair[0], pair[1]) })
+		})
+	}
+}
+
 func TestNewAuthInterceptor_WrongSizeKey_FailsClosed(t *testing.T) {
 	assert.Panics(t, func() {
 		NewAuthInterceptor(nil, ed25519.PublicKey(make([]byte, 16)), "auth-hub", "alt-backend")
@@ -192,6 +205,7 @@ func TestAuthInterceptor_ValidateToken_RejectsUnusableIdentity(t *testing.T) {
 
 			require.Error(t, err)
 			assert.Nil(t, userCtx)
+			assert.NotContains(t, err.Error(), "%!", "the message wraps an error that is not there")
 		})
 	}
 }

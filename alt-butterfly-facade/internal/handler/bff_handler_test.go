@@ -1997,8 +1997,10 @@ func TestBFFHandler_CircuitBreaker_BackendTimeoutRecordsFailure(t *testing.T) {
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, req)
 
-		stats := handler.GetCircuitBreakerStats()
-		require.NotNil(t, stats)
-		assert.Equal(t, int64(1), stats.TotalFailures, "backend timeout on dedup path must record a breaker failure")
+		// The shared call records its own outcome, and may end just after the caller has left.
+		assert.Eventually(t, func() bool {
+			stats := handler.GetCircuitBreakerStats()
+			return stats != nil && stats.TotalFailures == 1
+		}, 2*time.Second, 5*time.Millisecond, "backend timeout on dedup path must record a breaker failure")
 	})
 }

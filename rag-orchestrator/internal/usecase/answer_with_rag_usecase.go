@@ -2411,9 +2411,5 @@ func mergeContexts(article, general *RetrieveContextOutput) *RetrieveContextOutp
 }
 
 func dedupeKey(ctx ContextItem) string {
-	text := ctx.ChunkText
-	if len(text) > 80 {
-		text = text[:80]
-	}
-	return ctx.URL + "|" + text
+	return ctx.URL + "|" + ctx.ChunkText
 }

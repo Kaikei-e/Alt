@@ -69,7 +69,7 @@ func TestFeedRepository_FetchFeedOgImageTargets_ProjectsRemainingSeconds(t *test
 	repo := &FeedRepository{pool: mock}
 	feedID := "44444444-4444-4444-4444-444444444444"
 
-	mock.ExpectQuery(`(?s)GREATEST\(0, EXTRACT\(EPOCH FROM \(foi\.retry_after - NOW\(\)\)\)\)`).
+	mock.ExpectQuery(`(?s)GREATEST\(0, CEIL\(EXTRACT\(EPOCH FROM \(foi\.retry_after - NOW\(\)\)\)\)\)`).
 		WithArgs([]string{feedID}).
 		WillReturnRows(pgxmock.NewRows([]string{"feed_id", "page_url", "og_image_url", "suppressed", "attempts", "retry_after_seconds"}).
 			AddRow(feedID, "https://example.com/a", "", false, int32(0), int64(0)))

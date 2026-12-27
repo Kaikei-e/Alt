@@ -324,8 +324,8 @@ func ConvertFeedToFeedItem(feeds []*rssFeed.Feed) []*domain.FeedItem {
 				continue
 			}
 
-			// Skip items with suspicious content that indicates 404 errors
-			if strings.Contains(strings.ToLower(item.Description), "404 page not found") ||
+			// Skip error pages that were published as items
+			if strings.EqualFold(strings.TrimSpace(item.Description), "404 page not found") ||
 				isErrorPageTitle(item.Title) {
 				logger.SafeWarn("Skipping feed item with 404/not found content",
 					"title", item.Title,

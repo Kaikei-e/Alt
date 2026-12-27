@@ -4,7 +4,8 @@
 # rag-orchestrator keeps the article text that was saved last (ADR-001106). When
 # a text arrives that differs from the one it holds, it compares the save times
 # and drops the older one. That is the wanted outcome for
-# reason="older_than_held". For the two other reasons one of the times is not
+# reason="older_than_held", and for reason="no_searchable_text", where the
+# arriving text has nothing to search. For the two other reasons one of the times is not
 # known, so the dropped text may have been the newest, and the index keeps an
 # old text until somebody backfills the article. The delivery itself succeeds:
 # the caller gets HTTP 200 and the outbox row becomes PROCESSED, so neither

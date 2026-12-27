@@ -431,6 +431,7 @@ Steps 5–7 run in one transaction that first creates or locks the `rag_document
 | `older_than_held` | Saved before the text the index holds | None |
 | `held_time_unknown` | Saved before the held text was indexed, and the save time of the held text is not recorded | Backfill the article: [Repairing the index](#repairing-the-index) |
 | `save_time_missing` | The caller did not send `updated_at` | Fix the caller, then backfill the article |
+| `no_searchable_text` | Gives no chunk while the held text has some; the held text stays searchable | None |
 
 #### 2. Retrieve Context (`retrieve_context_usecase.go` → `usecase/retrieval.RetrievalGraph`)
 

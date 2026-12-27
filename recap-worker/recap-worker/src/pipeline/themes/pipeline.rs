@@ -390,7 +390,7 @@ impl ThemesPipeline {
                         owner.user_id,
                         &ThemeRunFinish {
                             status: ThemeRunStatus::Completed,
-                            finished_at: run_time,
+                            finished_at: Utc::now(),
                             source_count: i32::try_from(result.source_count).unwrap_or(i32::MAX),
                             versions_created: i32::try_from(result.versions_created)
                                 .unwrap_or(i32::MAX),
@@ -418,7 +418,7 @@ impl ThemesPipeline {
                         owner.user_id,
                         &ThemeRunFinish {
                             status: ThemeRunStatus::Failed,
-                            finished_at: run_time,
+                            finished_at: Utc::now(),
                             source_count: i32::try_from(progress.source_count).unwrap_or(i32::MAX),
                             versions_created: i32::try_from(progress.versions_created)
                                 .unwrap_or(i32::MAX),
@@ -2060,6 +2060,7 @@ mod tests {
         );
 
         let run_id = Uuid::new_v4();
+        let started = Utc::now();
         let res = pipeline
             .run(run_id, owner(), run_clock(), &test_params())
             .await
@@ -2079,6 +2080,7 @@ mod tests {
         assert_eq!(finishes[0].2.status, ThemeRunStatus::Completed);
         assert_eq!(finishes[0].2.versions_created, 0);
         assert_eq!(finishes[0].2.versions_deferred, 0);
+        assert!(finishes[0].2.finished_at >= started);
     }
 
     #[tokio::test]
@@ -3627,6 +3629,7 @@ mod tests {
             dao.clone(),
         );
 
+        let started = Utc::now();
         let err = pipeline
             .run(Uuid::new_v4(), owner(), run_clock(), &test_params())
             .await
@@ -3637,6 +3640,7 @@ mod tests {
         assert_eq!(finishes.len(), 1);
         assert_eq!(finishes[0].2.status, ThemeRunStatus::Failed);
         assert_eq!(finishes[0].2.source_count, 12);
+        assert!(finishes[0].2.finished_at >= started);
         assert_eq!(finishes[0].2.versions_created, 1);
         assert_eq!(finishes[0].2.generation_rejected, 1);
         assert_eq!(finishes[0].2.verification_dropped, 0);

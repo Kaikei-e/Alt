@@ -74,7 +74,7 @@ func TestRequestDeduplicator_Do_SingleRequest(t *testing.T) {
 	dedup := NewRequestDeduplicator(100 * time.Millisecond)
 	executed := false
 
-	result, err := dedup.Do("key1", func() (*DedupResult, error) {
+	result, err := dedup.Do(t.Context(), "key1", func() (*DedupResult, error) {
 		executed = true
 		return &DedupResult{
 			Body:       []byte("response"),
@@ -105,7 +105,7 @@ func TestRequestDeduplicator_Do_DeduplicatesConcurrent(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			result, err := dedup.Do("same-key", func() (*DedupResult, error) {
+			result, err := dedup.Do(t.Context(), "same-key", func() (*DedupResult, error) {
 				atomic.AddInt32(&executionCount, 1)
 				time.Sleep(50 * time.Millisecond) // Simulate work
 				return &DedupResult{
@@ -149,7 +149,7 @@ func TestRequestDeduplicator_Do_MoreThanTenConcurrentWaitersAllGetResult(t *test
 		go func(idx int) {
 			defer wg.Done()
 			<-start
-			result, err := dedup.Do("same-key-many-waiters", func() (*DedupResult, error) {
+			result, err := dedup.Do(t.Context(), "same-key-many-waiters", func() (*DedupResult, error) {
 				atomic.AddInt32(&executionCount, 1)
 				time.Sleep(50 * time.Millisecond) // Simulate work so all waiters queue up.
 				return &DedupResult{
@@ -189,7 +189,7 @@ func TestRequestDeduplicator_Do_DifferentKeysExecuteSeparately(t *testing.T) {
 		go func(k string) {
 			defer wg.Done()
 			<-start
-			_, err := dedup.Do(k, func() (*DedupResult, error) {
+			_, err := dedup.Do(t.Context(), k, func() (*DedupResult, error) {
 				atomic.AddInt32(&executionCount, 1)
 				time.Sleep(10 * time.Millisecond)
 				return &DedupResult{
@@ -220,7 +220,7 @@ func TestRequestDeduplicator_Do_AllReceiveSameResult(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			result, _ := dedup.Do("same-key", func() (*DedupResult, error) {
+			result, _ := dedup.Do(t.Context(), "same-key", func() (*DedupResult, error) {
 				time.Sleep(50 * time.Millisecond)
 				return &DedupResult{
 					Body:       []byte("shared-result"),
@@ -258,7 +258,7 @@ func TestRequestDeduplicator_Do_AllReceiveError(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			_, err := dedup.Do("same-key", func() (*DedupResult, error) {
+			_, err := dedup.Do(t.Context(), "same-key", func() (*DedupResult, error) {
 				time.Sleep(50 * time.Millisecond)
 				return nil, http.ErrHandlerTimeout
 			})
@@ -283,7 +283,7 @@ func TestRequestDeduplicator_Cleanup_RemovesExpiredEntries(t *testing.T) {
 	dedup := NewRequestDeduplicator(50 * time.Millisecond)
 
 	// Execute a request
-	_, err := dedup.Do("key1", func() (*DedupResult, error) {
+	_, err := dedup.Do(t.Context(), "key1", func() (*DedupResult, error) {
 		return &DedupResult{Body: []byte("test")}, nil
 	})
 	require.NoError(t, err)

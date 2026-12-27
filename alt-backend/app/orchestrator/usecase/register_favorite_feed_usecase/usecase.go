@@ -8,9 +8,13 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 )
+
+// The favorite is already saved when the home sync starts, so its waits must end before the screen reports a failure.
+const homeSyncTimeout = 2 * time.Second
 
 // ArticleByURLLookupPort looks up an archived article by URL.
 type ArticleByURLLookupPort interface {
@@ -52,6 +56,8 @@ func (u *RegisterFavoriteFeedUsecase) Execute(ctx context.Context, url string) e
 	if u.articleLookup == nil || u.openFn == nil {
 		panic("register_favorite_feed_usecase: home-open hook is not wired (use WithHomeOpen)")
 	}
+	ctx, cancel := context.WithTimeout(ctx, homeSyncTimeout)
+	defer cancel()
 	article, lookupErr := u.articleLookup.FetchArticleByURL(ctx, url)
 	if lookupErr != nil {
 		logger.Logger.WarnContext(ctx, "failed to look up article by URL for favorite feed home open sync",

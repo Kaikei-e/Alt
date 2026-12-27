@@ -17,8 +17,8 @@ impl RecapDao {
     ) -> Result<()> {
         sqlx::query(
             r"
-            INSERT INTO recap_job_stage_logs (job_id, stage, status, message)
-            VALUES ($1, $2, $3, $4)
+            INSERT INTO recap_job_stage_logs (job_id, stage, status, message, finished_at)
+            VALUES ($1, $2, $3, $4, CASE WHEN $3 = 'completed' THEN NOW() END)
             ",
         )
         .bind(job_id)

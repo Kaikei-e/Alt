@@ -76,7 +76,8 @@ func (h *SummarizeHandler) HandleSummarize(c *echo.Context) error {
 	}
 
 	// Check if this article is already being processed to prevent duplicate requests.
-	if !summarizeuc.TryAcquireLock(req.ArticleID) {
+	release, ok := summarizeuc.TryAcquireLock(req.ArticleID)
+	if !ok {
 		h.logger.WarnContext(ctx, "article is already being processed, rejecting duplicate request",
 			"article_id", req.ArticleID)
 		return apperrors.NewConflictContextError(
@@ -85,7 +86,7 @@ func (h *SummarizeHandler) HandleSummarize(c *echo.Context) error {
 			map[string]interface{}{"article_id": req.ArticleID},
 		)
 	}
-	defer summarizeuc.ReleaseLock(req.ArticleID)
+	defer release()
 
 	// Delegate to shared on-demand summarization usecase
 	result, err := h.onDemand.Summarize(ctx, summarizeuc.SummarizeRequest{
@@ -174,7 +175,8 @@ func (h *SummarizeHandler) HandleStreamSummarize(c *echo.Context) error {
 	}
 
 	// Check if this article is already being processed to prevent duplicate requests.
-	if !summarizeuc.TryAcquireLock(req.ArticleID) {
+	release, ok := summarizeuc.TryAcquireLock(req.ArticleID)
+	if !ok {
 		h.logger.WarnContext(ctx, "article is already being processed (stream), rejecting duplicate request",
 			"article_id", req.ArticleID)
 		return apperrors.NewConflictContextError(
@@ -183,7 +185,7 @@ func (h *SummarizeHandler) HandleStreamSummarize(c *echo.Context) error {
 			map[string]interface{}{"article_id": req.ArticleID},
 		)
 	}
-	defer summarizeuc.ReleaseLock(req.ArticleID)
+	defer release()
 
 	// Resolve article content using shared usecase
 	resolved, err := h.onDemand.ResolveArticle(ctx, summarizeuc.SummarizeRequest{

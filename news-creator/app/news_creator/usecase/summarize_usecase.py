@@ -27,7 +27,10 @@ from news_creator.domain.prompts import (
 from news_creator.port.llm_provider_port import LLMProviderPort
 from news_creator.usecase.control_token_filter import ControlTokenFilter
 from news_creator.utils.html_cleaner import clean_html_content, sanitize_for_prompt
-from news_creator.utils.repetition_detector import detect_repetition
+from news_creator.utils.repetition_detector import (
+    detect_repetition,
+    detect_repetition_ignoring_layout,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +56,7 @@ _CHARS_PER_TOKEN_ESTIMATE = 4
 _PERCENT_SCALE = 100
 _CONTEXT_USAGE_WARNING_RATIO = 0.9
 _MAX_FINAL_SUMMARY_CHARS = 2000
+_SENTENCE_END_RE = re.compile(r"[。！？!?][」』）)]*|\.(?=\s)|\n")
 _RETRY_MIN_TEMPERATURE = 0.05
 _RETRY_TEMP_STEP = 0.05
 _RETRY_MAX_REPEAT_PENALTY = 1.2
@@ -233,6 +237,28 @@ def _reject_refusal(article_id: str, summary: str) -> None:
     if is_summary_refusal(summary):
         msg = f"LLM declined to summarize article {article_id}"
         raise SummaryRefusedError(msg)
+
+
+def _without_half_sentence(
+    article_id: str, summary: str, done_reason: str | None
+) -> str:
+    """Return the summary up to its last whole sentence when a limit cut it."""
+    over_limit = len(summary) > _MAX_FINAL_SUMMARY_CHARS
+    if not over_limit and done_reason != "length":
+        return summary
+
+    kept = summary[:_MAX_FINAL_SUMMARY_CHARS]
+    ends = [match.end() for match in _SENTENCE_END_RE.finditer(kept)]
+    whole = kept[: ends[-1]].rstrip() if ends else kept
+    logger.warning(
+        "Summary was cut by a limit: article_id=%s, done_reason=%s, "
+        "generated_chars=%s, kept_chars=%s",
+        article_id,
+        done_reason,
+        len(summary),
+        len(whole),
+    )
+    return whole
 
 
 def _prepare_stream_prompt(
@@ -682,7 +708,7 @@ class SummarizeUsecase:
             "LLM generation completed: article_id=%s, elapsed=%ss, "
             "prompt_eval_count=%s, eval_count=%s, "
             "prompt_length=%s chars, estimated_tokens=%s, "
-            "num_predict=%s, tokens_per_second=%s",
+            "num_predict=%s, tokens_per_second=%s, done_reason=%s",
             article_id,
             round(elapsed_time, 2),
             llm_response.prompt_eval_count,
@@ -691,6 +717,7 @@ class SummarizeUsecase:
             prepared.estimated_prompt_tokens,
             self.config.summary_num_predict,
             tokens_per_second,
+            llm_response.done_reason,
         )
 
     def _response_to_metadata(
@@ -784,7 +811,7 @@ class SummarizeUsecase:
                     state.consecutive_empty_count = 0
 
                 state.has_repetition, state.rep_score, state.rep_patterns = (
-                    detect_repetition(
+                    detect_repetition_ignoring_layout(
                         state.raw_summary, threshold=self.config.repetition_threshold
                     )
                 )
@@ -949,8 +976,11 @@ class SummarizeUsecase:
 
         _reject_refusal(article_id, cleaned_summary)
 
-        # Enforce 2000 character max (quality priority - allow slight exceed of 1500 target)
-        truncated_summary = cleaned_summary[:_MAX_FINAL_SUMMARY_CHARS]
+        final_summary = _without_half_sentence(
+            article_id,
+            cleaned_summary,
+            llm_response.done_reason if llm_response else None,
+        )
 
         if llm_response:
             metadata = self._response_to_metadata(llm_response)
@@ -964,12 +994,12 @@ class SummarizeUsecase:
             article_id,
             extra={
                 "article_id": article_id,
-                "summary_length": len(truncated_summary),
+                "summary_length": len(final_summary),
                 "model": metadata.model,
             },
         )
 
-        return truncated_summary, metadata
+        return final_summary, metadata
 
     async def generate_summary(
         self,
@@ -1158,8 +1188,9 @@ class SummarizeUsecase:
         cleaned_summary = self._clean_summary_text(raw_summary, article_id)
         _reject_refusal(article_id, cleaned_summary)
 
-        # Enforce character limit
-        truncated_summary = cleaned_summary[:2000]
+        final_summary = _without_half_sentence(
+            article_id, cleaned_summary, final_resp.done_reason
+        )
 
         elapsed_ms = (time.time() - start_time) * 1000
         total_prompt_tokens += final_resp.prompt_eval_count or 0
@@ -1173,7 +1204,7 @@ class SummarizeUsecase:
             strategy="hierarchical",
         )
 
-        return truncated_summary, metadata
+        return final_summary, metadata
 
     async def generate_summary_stream(
         self,

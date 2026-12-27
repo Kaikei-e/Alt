@@ -115,14 +115,43 @@ func TestDeleteFeedLink_ScopedByUserDeletesSubscriptionAndOrphanFeedLinkOnly(t *
 		ExpiresAt: time.Now().Add(time.Hour),
 	})
 
+	mock.ExpectBegin()
 	mock.ExpectExec(regexp.QuoteMeta(deleteSubscriptionQuery)).
 		WithArgs(userID, feedLinkID).
 		WillReturnResult(pgxmock.NewResult("DELETE", 1))
 	mock.ExpectExec(regexp.QuoteMeta(deleteOrphanFeedLinkQuery)).
 		WithArgs(feedLinkID).
 		WillReturnResult(pgxmock.NewResult("DELETE", 0)) // Another subscriber still exists
+	mock.ExpectCommit()
 
 	err = repo.DeleteFeedLink(ctx, feedLinkID)
 	require.NoError(t, err)
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestDeleteFeedLink_FailureHalfwayKeepsTheSubscription(t *testing.T) {
+	mock, err := pgxmock.NewPool()
+	require.NoError(t, err)
+	defer mock.Close()
+
+	repo := &FeedRepository{pool: mock}
+	userID, feedLinkID := uuid.New(), uuid.New()
+	ctx := domain.SetUserContext(t.Context(), &domain.UserContext{
+		UserID:    userID,
+		Email:     "alice@example.com",
+		TenantID:  userID,
+		ExpiresAt: time.Now().Add(time.Hour),
+	})
+
+	mock.ExpectBegin()
+	mock.ExpectExec(regexp.QuoteMeta(deleteSubscriptionQuery)).
+		WithArgs(userID, feedLinkID).
+		WillReturnResult(pgxmock.NewResult("DELETE", 1))
+	mock.ExpectExec(regexp.QuoteMeta(deleteOrphanFeedLinkQuery)).
+		WithArgs(feedLinkID).
+		WillReturnError(errors.New("connection reset"))
+	mock.ExpectRollback()
+
+	require.Error(t, repo.DeleteFeedLink(ctx, feedLinkID))
 	require.NoError(t, mock.ExpectationsWereMet())
 }

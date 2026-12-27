@@ -117,6 +117,30 @@ func TestConvertFeedToFeedItem(t *testing.T) {
 			description:    "Should skip items with '404 page not found' in description",
 		},
 		{
+			name: "article that only mentions the 404 text is kept",
+			feeds: []*rssFeed.Feed{
+				{
+					Items: []*rssFeed.Item{
+						{
+							Title:           "Why the router answers with plain text",
+							Description:     "The default handler prints \"404 page not found\". Here is how to replace it.",
+							Link:            "https://example.com/router",
+							PublishedParsed: &time.Time{},
+						},
+						{
+							Title:           "Gone",
+							Description:     "\n404 Page Not Found\n",
+							Link:            "https://example.com/gone",
+							PublishedParsed: &time.Time{},
+						},
+					},
+				},
+			},
+			expectedCount:  1,
+			expectedTitles: []string{"Why the router answers with plain text"},
+			description:    "Should skip only items whose whole description is the error text",
+		},
+		{
 			name: "404 in title should be skipped",
 			feeds: []*rssFeed.Feed{
 				{
@@ -538,9 +562,7 @@ func TestTruncateString(t *testing.T) {
 
 // Helper function to check if content contains suspicious patterns
 func containsSuspiciousContent(title, description string) bool {
-	descLower := strings.ToLower(description)
-
-	return strings.Contains(descLower, "404 page not found") ||
+	return strings.EqualFold(strings.TrimSpace(description), "404 page not found") ||
 		isErrorPageTitle(title)
 }
 
