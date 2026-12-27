@@ -45,8 +45,7 @@ struct DeferredChunk {
     chunk: Vec<SummaryRequest>,
     attempts: usize,
     retry_after: Option<Duration>,
-    /// The attempt ended without an HTTP response, as when the server is
-    /// being replaced.
+    /// The attempt ended without an HTTP response.
     unanswered: bool,
 }
 
@@ -1114,8 +1113,7 @@ mod tests {
         );
     }
 
-    /// A deploy replaces news-creator while the batch runs: every chunk is
-    /// refused until the new process listens. That is a wait, not an overload.
+    /// A deploy replaces news-creator mid-batch: that is a wait, not an overload.
     #[tokio::test]
     async fn run_batch_summary_chunks_waits_for_a_restarting_news_creator() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("port is free");

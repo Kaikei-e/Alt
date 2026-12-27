@@ -188,14 +188,15 @@ async def test_article_ids_in_the_text_become_numbers_or_disappear() -> None:
 
 @pytest.mark.asyncio
 async def test_a_number_no_article_has_asks_for_one_rewrite() -> None:
-    usecase = _usecase(
+    answers = [
         _answer(f"{LIBRARY_BULLET}[8]", f"{BRIDGE_BULLET}[2]"),
         _answer(f"{LIBRARY_BULLET}[1]", f"{BRIDGE_BULLET}[2]"),
-    )
+    ]
+    usecase = _usecase(*answers)
 
     response = await usecase.generate_summary(_request())
 
-    assert usecase.llm_provider.chat_generate.await_count == 2  # noqa: PLR2004
+    assert usecase.llm_provider.chat_generate.await_count == len(answers)
     assert _links(response) == [
         (1, LIBRARY_URL, LIBRARY_ID),
         (2, BRIDGE_URL, BRIDGE_ID),

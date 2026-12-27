@@ -44,8 +44,7 @@ pub struct ClusterWithEvidence {
     pub evidence: Vec<ClusterEvidence>,
 }
 
-/// Merge the terms of several clusters: the first term of each, then the second
-/// of each, and so on, without repeats.
+/// Merge clusters' terms by rank, first terms before second ones, without repeats.
 pub(crate) fn merge_top_terms(clusters: impl IntoIterator<Item = Vec<String>>) -> Vec<String> {
     let mut ranked: Vec<(usize, String)> = clusters
         .into_iter()

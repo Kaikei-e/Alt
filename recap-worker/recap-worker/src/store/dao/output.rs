@@ -1187,8 +1187,7 @@ mod tests {
         .await
     }
 
-    /// A completed job with one split genre (`tech`: an outdated run, then a run
-    /// with two clusters) and one genre too small to cluster (`travel`).
+    /// `tech` has an outdated run and a two-cluster run; `travel` is too small to cluster.
     async fn insert_completed_recap(pool: &sqlx::PgPool) -> anyhow::Result<Uuid> {
         use sqlx::Executor;
 

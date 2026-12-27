@@ -525,8 +525,7 @@ class EvidencePipeline:
         return sentences
 
     def _split_paragraph(self, paragraph: str) -> list[str]:
-        # Normalization collapses line breaks, so headings and list items can only
-        # be told from sentences line by line.
+        # Split into lines first: normalization would glue headings to sentences.
         by_line = [part for line in paragraph.splitlines() for part in self._split_text(line)]
         finished = [part for part in by_line if _FINISHED_SENTENCE_RE.search(part)]
         return finished or self._split_text(paragraph)

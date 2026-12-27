@@ -208,8 +208,7 @@ impl RecapDao {
         }
     }
 
-    /// Fetch the newest Morning Letter for the specified date. An edition the
-    /// model wrote wins over the extracts that stand in when writing fails.
+    /// Fetch the newest Morning Letter of a date, preferring written editions to extracts.
     pub(crate) async fn get_morning_letter_by_date(
         pool: &PgPool,
         date: NaiveDate,
@@ -269,8 +268,7 @@ impl RecapDao {
         Ok(sources)
     }
 
-    /// Fetch the edition readers saw on the newest date before `before` in the
-    /// same edition timezone, or `None` when none exists.
+    /// Fetch the edition readers saw on the newest date before `before` in the timezone.
     pub(crate) async fn get_previous_morning_letter(
         pool: &PgPool,
         edition_timezone: &str,
