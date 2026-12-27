@@ -112,6 +112,21 @@ func TestExtract_StillDropsWhatSurroundsAShortArticle(t *testing.T) {
 	}
 }
 
+func TestExtract_DoesNotTakeASiteBlurbForAShortPost(t *testing.T) {
+	post := `<div class="post"><h1>題名の見出し</h1><p>短い投稿です。</p></div>`
+	blurb := paragraphs("運営", 2, 4)
+	pages := map[string]string{
+		"footer element":                 `<body><main>` + post + `</main><footer>` + blurb + `</footer></body>`,
+		"footer without a main element":  `<body>` + post + `<footer>` + blurb + `</footer></body>`,
+		"aside without a main element":   `<body>` + post + `<aside>` + blurb + `</aside></body>`,
+		"header above the main element":  `<body><header>` + blurb + `</header><main>` + post + `</main></body>`,
+		"widget beside the main element": `<body><main>` + post + `</main><div class="footer-widget">` + blurb + `</div></body>`,
+	}
+	for name, page := range pages {
+		t.Run(name, func(t *testing.T) { assertArticleOnly(t, page, 0, "運営の") })
+	}
+}
+
 func TestExtract_DoesNotJudgeThePartsOfTheTextByName(t *testing.T) {
 	quote := func(s string) string {
 		return `<blockquote class="twitter-tweet"><p>` + s + `</p></blockquote>`
