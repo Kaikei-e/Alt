@@ -1,0 +1,304 @@
+# promtool unit tests for the edge, container and host-disk alerts.
+#
+#   ./scripts/observability-validate.sh
+#
+# Each rule is pinned from both sides: the outage it exists for, and the ordinary
+# event that looks most like it (a deploy, one manual restart, a third-party
+# image host failing, a one-shot migration container).
+
+rule_files:
+  - ../rules/platform-alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  # Edge proxy stopped: the target stays in the scrape config and reads 0.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="plecto-proxy",service="plecto-proxy",instance="plecto-proxy:8080"}'
+        values: '1x10 0x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: EdgeProxyDown
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: EdgeProxyDown
+        exp_alerts:
+          - exp_labels:
+              severity: page
+              stack: edge
+              job: plecto-proxy
+              service: plecto-proxy
+              instance: plecto-proxy:8080
+            exp_annotations:
+              summary: "plecto-proxy is down; no reader request can reach Alt"
+              description: |
+                Every page and API call enters through this proxy. The journey
+                SLOs count at the BFF behind it, so they stay green when no
+                request arrives.
+                Check: docker compose -f compose/compose.yaml -p alt logs plecto-proxy
+
+  # Edge proxy gone from the scrape config: `up` is absent rather than 0.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="prometheus"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: EdgeProxyDown
+        exp_alerts:
+          - exp_labels:
+              severity: page
+              stack: edge
+              job: plecto-proxy
+            exp_annotations:
+              summary: "plecto-proxy is down; no reader request can reach Alt"
+              description: |
+                Every page and API call enters through this proxy. The journey
+                SLOs count at the BFF behind it, so they stay green when no
+                request arrives.
+                Check: docker compose -f compose/compose.yaml -p alt logs plecto-proxy
+
+  # A deploy recreates the proxy and misses two scrapes.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="plecto-proxy",service="plecto-proxy",instance="plecto-proxy:8080"}'
+        values: '1x10 0x1 1x20'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: EdgeProxyDown
+        exp_alerts: []
+      - eval_time: 14m
+        alertname: EdgeProxyDown
+        exp_alerts: []
+
+  # The edge answers 5xx on a page route.
+  - interval: 1m
+    input_series:
+      - series: 'plecto_requests_total{job="plecto-proxy",route="/",status_class="5xx"}'
+        values: '0x10 0+1x20'
+      - series: 'plecto_requests_total{job="plecto-proxy",route="/v1/images/proxy/",status_class="5xx"}'
+        values: '0x31'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: EdgeServerErrors
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: EdgeServerErrors
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              stack: edge
+              route: /
+            exp_annotations:
+              summary: "The edge answered 10 requests on / with 5xx in 10m"
+              description: |
+                Readers are seeing errors on this route. Image proxying is
+                excluded: its 5xx copies the failure of a third-party host.
+
+  # The image proxy copies a third-party failure. Not our outage.
+  - interval: 1m
+    input_series:
+      - series: 'plecto_requests_total{job="plecto-proxy",route="/v1/images/proxy/",status_class="5xx"}'
+        values: '0+5x30'
+      - series: 'plecto_requests_total{job="plecto-proxy",route="/",status_class="5xx"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: EdgeServerErrors
+        exp_alerts: []
+
+  # The application port hangs while the PKI ops port on the same process answers.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="mq-hub",service="mq-hub",instance="mq-hub:9500"}'
+        values: '1x10 0x20'
+      - series: 'up{job="mq-hub-ops",service="mq-hub",instance="mq-hub:9110"}'
+        values: '1x30'
+      # Reported by PkiEnrollmentOpsDown, so it must not be reported twice.
+      - series: 'up{job="auth-hub",service="auth-hub",instance="auth-hub:9110"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 13m
+        alertname: AppMetricsPortDown
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: AppMetricsPortDown
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              stack: platform
+              job: mq-hub
+              service: mq-hub
+              instance: mq-hub:9500
+            exp_annotations:
+              summary: "mq-hub does not answer on mq-hub:9500"
+              description: |
+                The process may be alive (its PKI ops port is a separate
+                listener), but the port that serves its work does not answer.
+                Check: docker compose -f compose/compose.yaml -p alt logs mq-hub
+
+  # Crash loop: the process lives 12 s, so `up` and container_last_seen look
+  # healthy. The cumulative CPU counter starts again from zero each time.
+  - interval: 15s
+    input_series:
+      - series: 'container_cpu_usage_seconds_total{job="cadvisor",cpu="total",id="/a",name="alt-search-indexer-1",container_label_com_docker_compose_project="alt",container_label_com_docker_compose_service="search-indexer",container_label_com_docker_compose_container_number="1"}'
+        values: '0.03 0.02 0.03 0.02 0.03 0.02 0.03 0.02 0.03x20'
+      # One manual restart.
+      - series: 'container_cpu_usage_seconds_total{job="cadvisor",cpu="total",id="/b",name="alt-db",container_label_com_docker_compose_project="alt",container_label_com_docker_compose_service="db",container_label_com_docker_compose_container_number="1"}'
+        values: '100 101 0.5 1 2 3 4 5x20'
+      # Somebody else's throwaway container on the same host.
+      - series: 'container_cpu_usage_seconds_total{job="cadvisor",cpu="total",id="/c",name="scratch",container_label_com_docker_compose_project="",container_label_com_docker_compose_container_number=""}'
+        values: '0.03 0.02 0.03 0.02 0.03 0.02 0.03 0.02 0.03x20'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: ContainerRestartLooping
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: ContainerRestartLooping
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              stack: platform
+              name: alt-search-indexer-1
+            exp_annotations:
+              summary: "alt-search-indexer-1 keeps restarting (4 times in the last hour)"
+              description: |
+                The container starts and dies again, so a scrape between two
+                crashes still finds it up.
+                Check: docker logs --tail 200 alt-search-indexer-1
+
+  # Three deploys in half an hour recreate the container: a new id is a new
+  # series, and nothing is reset.
+  - interval: 1m
+    input_series:
+      - series: 'container_cpu_usage_seconds_total{job="cadvisor",cpu="total",id="/a",name="alt-search-indexer-1",container_label_com_docker_compose_project="alt",container_label_com_docker_compose_container_number="1"}'
+        values: '5+1x9 stale'
+      - series: 'container_cpu_usage_seconds_total{job="cadvisor",cpu="total",id="/b",name="alt-search-indexer-1",container_label_com_docker_compose_project="alt",container_label_com_docker_compose_container_number="1"}'
+        values: '_x10 0+1x9 stale'
+      - series: 'container_cpu_usage_seconds_total{job="cadvisor",cpu="total",id="/c",name="alt-search-indexer-1",container_label_com_docker_compose_project="alt",container_label_com_docker_compose_container_number="1"}'
+        values: '_x20 0+1x9 stale'
+      - series: 'container_cpu_usage_seconds_total{job="cadvisor",cpu="total",id="/d",name="alt-search-indexer-1",container_label_com_docker_compose_project="alt",container_label_com_docker_compose_container_number="1"}'
+        values: '_x30 0+1x9'
+    alert_rule_test:
+      - eval_time: 39m
+        alertname: ContainerRestartLooping
+        exp_alerts: []
+
+  # A container without a scrape job stops and stays stopped.
+  - interval: 1m
+    input_series:
+      - series: 'container_last_seen{job="cadvisor",id="/kratos",name="alt-kratos-1",container_label_com_docker_compose_project="alt",container_label_com_docker_compose_service="kratos",container_label_com_docker_compose_container_number="1"}'
+        values: '1x90 stale'
+      # Recreated by a deploy: the old id ends, a new one carries on.
+      - series: 'container_last_seen{job="cadvisor",id="/old",name="alt-auth-hub-1",container_label_com_docker_compose_project="alt",container_label_com_docker_compose_service="auth-hub",container_label_com_docker_compose_container_number="1"}'
+        values: '1x90 stale'
+      - series: 'container_last_seen{job="cadvisor",id="/new",name="alt-auth-hub-1",container_label_com_docker_compose_project="alt",container_label_com_docker_compose_service="auth-hub",container_label_com_docker_compose_container_number="1"}'
+        values: '_x92 1x60'
+      # One-shot migration that runs for a minute on every deploy.
+      - series: 'container_last_seen{job="cadvisor",id="/mig",name="alt-migrate-1",container_label_com_docker_compose_project="alt",container_label_com_docker_compose_service="migrate",container_label_com_docker_compose_container_number="1"}'
+        values: '_x40 1x1 stale'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: ContainerMissing
+        exp_alerts: []
+      - eval_time: 110m
+        alertname: ContainerMissing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              stack: platform
+              container_label_com_docker_compose_service: kratos
+            exp_annotations:
+              summary: "kratos has no running container"
+              description: |
+                The compose service was running an hour ago and is not now.
+                Databases, caches and Kratos expose no scrape target, so this
+                is the only rule that sees them stop.
+                Check: docker compose -f compose/compose.yaml -p alt ps -a kratos
+
+  # cAdvisor itself stops. Every container vanishes at once, and that is
+  # CadvisorContainerNamesMissing, not seventy missing services.
+  - interval: 1m
+    input_series:
+      - series: 'container_last_seen{job="cadvisor",id="/a",name="alt-kratos-1",container_label_com_docker_compose_project="alt",container_label_com_docker_compose_service="kratos",container_label_com_docker_compose_container_number="1"}'
+        values: '1x90 stale'
+    alert_rule_test:
+      - eval_time: 110m
+        alertname: ContainerMissing
+        exp_alerts: []
+
+  # Disk: past 85 %, then past 90 %.
+  - interval: 1m
+    input_series:
+      - series: 'alt_host:filesystem_utilization:ratio{device="/dev/sda1"}'
+        values: '0.84x30 0.86x60 0.91x60'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: HostDiskFilling
+        exp_alerts: []
+      - eval_time: 50m
+        alertname: HostDiskFilling
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              stack: host
+              device: /dev/sda1
+            exp_annotations:
+              summary: "Host disk is 86% used"
+              description: |
+                The ratio counts the filesystem's reserved blocks as free, so
+                writes start failing at about 95%, not at 100%.
+                What to delete: scripts/README-docker-cleanup.md
+      - eval_time: 80m
+        alertname: HostDiskAlmostFull
+        exp_alerts: []
+      - eval_time: 100m
+        alertname: HostDiskAlmostFull
+        exp_alerts:
+          - exp_labels:
+              severity: page
+              stack: host
+              device: /dev/sda1
+            exp_annotations:
+              summary: "Host disk is 91% used; writes fail at about 95%"
+              description: |
+                Postgres, ClickHouse and Redis stop accepting writes when this
+                filesystem is full, and every service on the host shares it.
+                What to delete: scripts/README-docker-cleanup.md
+
+  # Disk: 70 % used but filling at 1.5 points an hour, so full in under a day.
+  - interval: 1m
+    input_series:
+      - series: 'alt_host:filesystem_utilization:ratio{device="/dev/sda1"}'
+        values: '0.70+0.00025x480'
+    alert_rule_test:
+      - eval_time: 7h30m
+        alertname: HostDiskFullWithinADay
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              stack: host
+              device: /dev/sda1
+            exp_annotations:
+              summary: "Host disk is on course to fill within a day"
+              description: |
+                At the rate of the last 6 hours the filesystem reaches the
+                level at which writes fail within 24 hours.
+                What to delete: scripts/README-docker-cleanup.md
+
+  # Disk: a build writes 2 % in ten minutes and stops. Steady otherwise.
+  - interval: 1m
+    input_series:
+      - series: 'alt_host:filesystem_utilization:ratio{device="/dev/sda1"}'
+        values: '0.70x360 0.70+0.002x10 0.72x300'
+    alert_rule_test:
+      - eval_time: 6h30m
+        alertname: HostDiskFullWithinADay
+        exp_alerts: []
+      - eval_time: 7h30m
+        alertname: HostDiskFullWithinADay
+        exp_alerts: []
+      - eval_time: 9h
+        alertname: HostDiskFullWithinADay
+        exp_alerts: []
