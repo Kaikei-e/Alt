@@ -24,6 +24,10 @@ _PUBLISHED_ON = date(2026, 12, 26)
 _PUBLISHED_LINE = "Published: 2026-12-26\n"
 
 
+_FULL_PROMPT_MAX_CHARS = 1_800
+_SHORT_PROMPT_MAX_CHARS = 1_400
+
+
 def _boundary_block(body: str) -> str:
     """The exact block the boundary helper is expected to produce."""
     return (
@@ -60,13 +64,70 @@ def test_summary_prompt_template_contains_japanese_instructions() -> None:
 
 def test_summary_prompt_template_contains_requirements() -> None:
     """Test that summary prompt template includes key requirements."""
-    # Should include requirements about length, style, etc.
-    assert "5W1H" in SUMMARY_PROMPT_TEMPLATE
-    assert "300-1000" in SUMMARY_PROMPT_TEMPLATE or "1000" in SUMMARY_PROMPT_TEMPLATE
-    assert (
-        "RULES AND CONSTRAINTS" in SUMMARY_PROMPT_TEMPLATE
-        or "CONSTRAINTS" in SUMMARY_PROMPT_TEMPLATE
-    )
+    assert "300-1000" in SUMMARY_PROMPT_TEMPLATE
+    assert "RULES AND CONSTRAINTS" in SUMMARY_PROMPT_TEMPLATE
+
+
+_BOTH_SUMMARY_TEMPLATES = pytest.mark.parametrize(
+    "template",
+    [
+        pytest.param(SUMMARY_PROMPT_TEMPLATE, id="full"),
+        pytest.param(SHORT_SUMMARY_PROMPT_TEMPLATE, id="short"),
+    ],
+)
+
+
+@_BOTH_SUMMARY_TEMPLATES
+@pytest.mark.parametrize(
+    "demand",
+    [
+        "5W1H",
+        "数値≥3",
+        "必ず含める",
+        "英語併記",
+        "と明記",
+        "50社",
+        "田中教授",
+        "YYYY年",
+        "as close to 1000 as possible",
+        "Write 3-5 paragraphs",
+        "English article",
+    ],
+)
+def test_summary_prompts_do_not_demand_what_an_article_may_lack(
+    template: str, demand: str
+) -> None:
+    """A demand the article cannot meet is answered with filler or an invented fact."""
+    assert demand not in template
+
+
+def test_full_summary_prompt_does_not_offer_a_filler_word() -> None:
+    """The model copies the word itself into summaries when the prompt names it."""
+    assert "未提示" not in SUMMARY_PROMPT_TEMPLATE
+    assert "Never mention that it is missing" in SUMMARY_PROMPT_TEMPLATE
+
+
+@_BOTH_SUMMARY_TEMPLATES
+@pytest.mark.parametrize(
+    "rule",
+    [
+        pytest.param("ONLY facts stated in the article", id="grounding"),
+        pytest.param("million", id="scale-conversion"),
+        pytest.param("通貨は換算しない", id="currency"),
+        pytest.param("年は本文に書かれているときだけ", id="year"),
+        pytest.param("出来事の日付ではない", id="published-is-not-the-event-date"),
+        pytest.param("英字表記は本文にあるときだけ", id="spelling"),
+    ],
+)
+def test_summary_prompts_carry_the_fact_rules(template: str, rule: str) -> None:
+    """Each rule answers one measured kind of factual error."""
+    assert template.count(rule) == 1
+
+
+def test_summary_prompts_stay_short() -> None:
+    """The instructions share the context window with the article."""
+    assert len(SUMMARY_PROMPT_TEMPLATE) <= _FULL_PROMPT_MAX_CHARS
+    assert len(SHORT_SUMMARY_PROMPT_TEMPLATE) <= _SHORT_PROMPT_MAX_CHARS
 
 
 # --- Gemma 4 chat template token tests ---
