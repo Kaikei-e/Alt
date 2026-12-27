@@ -278,6 +278,7 @@ prepare_meilisearch() {
 
 seed_models() {
   run_cmd bash scripts/seed-llamacpp-models.sh --project "$PROJECT"
+  run_cmd bash scripts/seed-embedder-model.sh --project "$PROJECT"
   run_cmd_with_retry docker compose --env-file .env -f compose/compose.yaml pull news-creator
 
   local news_creator_image
@@ -360,7 +361,7 @@ main() {
   run_cmd ./bin/altctl up db
   prepare_meilisearch
 
-  step 7 "Seed llama.cpp and reranker model volumes"
+  step 7 "Seed llama.cpp, embedding and reranker model volumes"
   seed_models
 
   step 8 "Start core, workers, bff, and ai stacks"

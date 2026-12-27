@@ -84,5 +84,12 @@ seed() {
   return 1
 }
 
-seed gemma-4-E4B_q4_0-it.gguf "$GGUF_URL" "$GGUF_SHA256_EXPECTED"
-seed mtp-gemma-4-E4B-it-Q4_0.gguf "$MTP_GGUF_URL" "$MTP_SHA256_EXPECTED"
+if [ "$#" -eq 0 ]; then
+  seed gemma-4-E4B_q4_0-it.gguf "$GGUF_URL" "$GGUF_SHA256_EXPECTED"
+  seed mtp-gemma-4-E4B-it-Q4_0.gguf "$MTP_GGUF_URL" "$MTP_SHA256_EXPECTED"
+fi
+# scripts/seed-embedder-model.sh passes name, url, sha256 triples.
+while [ "$#" -gt 0 ]; do
+  seed "$1" "$2" "$3"
+  shift 3
+done

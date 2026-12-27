@@ -749,17 +749,18 @@ if vulkan_overlay_path.is_file():
         layer = (vulkan_overlay.get("services") or {}).get(name, {})
         reservations = ((services[name].get("deploy") or {}).get("resources") or {}).get(
             "reservations"
-        )
+        ) or {}
+        reserved = any(d.get("driver") == "nvidia" for d in reservations.get("devices") or [])
         dropped = layer.get("deploy") == {} or (
             "reservations: !override {}" in vulkan_raw
             and ((layer.get("deploy") or {}).get("resources") or {}).get("reservations") == {}
         )
         runtime = layer.get("runtime", services[name].get("runtime"))
-        return runtime == "nvidia" or (bool(reservations) and not dropped)
+        return runtime == "nvidia" or (reserved and not dropped)
 
     check(
         "under the Vulkan overlay only the text-to-speech stack still needs NVIDIA",
-        lambda: [name for name in services if keeps_nvidia(name)] in ([], ["irodori-tts"]),
+        lambda: [name for name in services if keeps_nvidia(name)] == ["irodori-tts"],
     )
 
 altctl_cfg = load_yaml(ROOT / ".altctl.yaml")

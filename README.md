@@ -96,7 +96,7 @@ The script is idempotent and safe to re-run after any failure. It:
 - Starts the internal PKI (`step-ca`) and provisions per-service mTLS credentials.
 - Starts Redis Streams and creates the `search-indexer` consumer group.
 - Starts the databases and registers the search-only Meilisearch key.
-- Seeds the local LLM and reranker models into their Docker volumes.
+- Seeds the local LLM, embedding and reranker models into their Docker volumes.
 - Starts the `core`, `workers`, `bff` and `ai` stacks.
 
 Open <http://localhost/> and create an account. To check the stack from a terminal:
@@ -115,13 +115,15 @@ The quick start already runs `ai`. Add more capabilities one stack at a time wit
 
 | Stack | Adds | GPU |
 | :--- | :--- | :--- |
-| `ai` | Article summaries: `pre-processor`, `news-creator` and a local llama-server runtime | Yes |
-| `rag` | Ask Augur: `rag-orchestrator`, pgvector, a local embedder and reranker | Yes |
-| `recap` | Morning Letter; Topic Cards, Themes and 3-Day Recap [need extra preparation](#prepare-the-recap-stack) | Yes |
+| `ai` | Article summaries: `pre-processor`, `news-creator` and a local llama-server runtime | NVIDIA or Vulkan |
+| `rag` | Ask Augur: `rag-orchestrator`, pgvector, a local embedder and reranker | NVIDIA; the CPU after `--gpu vulkan` |
+| `recap` | Morning Letter; Topic Cards, Themes and 3-Day Recap [need extra preparation](#prepare-the-recap-stack) | No |
 | `acolyte` | Acolyte reports (uses the `ai` stack for generation) | No |
 | `logging` | Structured logs from every container into ClickHouse | No |
-| `observability` | Prometheus, Alertmanager, Grafana and cAdvisor | No |
-| `tts` | Japanese text-to-speech for listening to articles | Yes |
+| `observability` | Prometheus, Alertmanager, Grafana and cAdvisor. Needs `secrets/deadman_ping_url.txt` first: one line with the ping URL of an off-host heartbeat monitor | No |
+| `tts` | Japanese text-to-speech for listening to articles. Needs model and voice files first: see `irodori-models` and `irodori-voices` in [deploy/host-prereqs.yaml](deploy/host-prereqs.yaml) | NVIDIA only |
+
+Ask Augur answers from articles saved while `rag` is running. To add the ones you saved earlier, run the backfill in [Repairing the index](docs/services/rag-orchestrator.md#repairing-the-index).
 
 Article search matches keywords until the `rag` stack runs. To add semantic matching, set `MEILI_HYBRID_EMBEDDER=bge-m3` in `.env` once `rag` is up, then run `./bin/altctl up workers`.
 

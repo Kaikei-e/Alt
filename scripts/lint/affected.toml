@@ -161,6 +161,8 @@ paths = [
   "scripts/ops-surface-inventory.yaml",
   "scripts/pact-check.sh",
   "scripts/retire-alt-pki-agent-leftovers.sh",
+  "scripts/quickstart-meilisearch-inner.sh",
+  "scripts/seed-embedder-model.sh",
   "scripts/seed-llamacpp-models-inner.sh",
   "scripts/seed-llamacpp-models.sh",
   "scripts/seed-reranker-model.sh",
