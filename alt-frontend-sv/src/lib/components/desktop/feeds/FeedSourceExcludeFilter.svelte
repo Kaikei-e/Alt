@@ -7,6 +7,7 @@ import {
 	getEffectiveDomain,
 	groupSourcesByDomain,
 } from "#lib/utils/feed-source-filter.js";
+import { isImeKey } from "#lib/utils/ime.js";
 
 interface Props {
 	sources: ConnectFeedSource[];
@@ -64,6 +65,7 @@ function handleClear() {
 }
 
 function handleKeydown(e: KeyboardEvent) {
+	if (isImeKey(e)) return;
 	if (e.key === "ArrowDown") {
 		e.preventDefault();
 		if (!isOpen && query.trim().length > 0) {
