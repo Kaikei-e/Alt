@@ -114,6 +114,10 @@ func (r *RegisterFeedsUsecase) Execute(ctx context.Context, link string) error {
 			logger.Logger.ErrorContext(ctx, "Failed to resolve feed link ID", "feed_link", parsedFeed.FeedLink, "error", err)
 			return fmt.Errorf("failed to resolve feed link id: %w", err)
 		}
+		if feedLinkID == nil {
+			logger.Logger.ErrorContext(ctx, "Registered feed link cannot be found", "feed_link", parsedFeed.FeedLink)
+			return errors.New("registered feed link cannot be found")
+		}
 	}
 
 	// 4. Set FeedLinkID on all items
