@@ -207,4 +207,28 @@ describe("ArticleReaderBody + createArticleReader", () => {
 		await unmount();
 		cleanup();
 	});
+
+	it("opens a relative link in the body on the article's own site", async () => {
+		mockGetFeedContent.mockResolvedValueOnce({
+			content: '<p><a href="/about">About the author</a></p>',
+			article_id: "art-4",
+		});
+		let reader!: ReturnType<typeof createArticleReader>;
+		const cleanup = $effect.root(() => {
+			reader = createArticleReader({
+				getArticleId: () => "art-4",
+				getUrl: () => "https://example.com/posts/4",
+				getTitle: () => "Links",
+				getSurface: () => ReadingSurface.ARTICLE_PAGE,
+			});
+		});
+		const { unmount } = await render(ArticleReaderBody, { props: { reader } });
+
+		await expect
+			.element(testPage.getByRole("link", { name: "About the author" }))
+			.toHaveAttribute("href", "https://example.com/about");
+
+		await unmount();
+		cleanup();
+	});
 });

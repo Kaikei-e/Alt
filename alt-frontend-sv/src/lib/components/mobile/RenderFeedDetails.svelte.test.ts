@@ -1,0 +1,98 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { page } from "vitest/browser";
+import { render } from "vitest-browser-svelte";
+
+// Tailwind's reset is what strips list markers, so it has to be here.
+import "../../../routes/layout.css";
+import RenderFeedDetails from "./RenderFeedDetails.svelte";
+
+const row = (cell: "th" | "td", texts: string[]) =>
+	`<tr>${texts.map((text) => `<${cell}>${text}</${cell}>`).join("")}</tr>`;
+
+const WIDE_TABLE = `<table><thead>${row("th", ["Model", "Architecture", "Encoding", "Reasoning", "Hydrogen"])}</thead><tbody>${row("td", ["Tiny", "Transformer", "推論の方式", "Encoder", "比較の結果"])}${row("td", ["Small", "Convolutional", "推論の方式", "Decoder", "比較の結果"])}</tbody></table>`;
+
+async function show(content: string) {
+	const { container } = await render(RenderFeedDetails, {
+		props: {
+			feedDetails: {
+				content,
+				article_id: "a-1",
+				og_image_url: "",
+				og_image_proxy_url: "",
+			},
+			articleUrl: "https://example.com/posts/1",
+		},
+	});
+	return container;
+}
+
+const find = (container: Element, selector: string): Element => {
+	const found = container.querySelector(selector);
+	if (!found) throw new Error(`No ${selector} in the article`);
+	return found;
+};
+
+/** Latin words that a table cell splits over two lines. */
+function splitWords(table: Element): string[] {
+	const split: string[] = [];
+	const walker = document.createTreeWalker(table, NodeFilter.SHOW_TEXT);
+	for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+		for (const match of (node.textContent ?? "").matchAll(/[A-Za-z]+/g)) {
+			const range = document.createRange();
+			range.setStart(node, match.index);
+			range.setEnd(node, match.index + match[0].length);
+			const lines = new Set([...range.getClientRects()].map((r) => r.top));
+			if (lines.size > 1) split.push(match[0]);
+		}
+	}
+	return split;
+}
+
+describe("RenderFeedDetails article body", () => {
+	beforeEach(async () => {
+		await page.viewport(390, 800);
+	});
+
+	it("numbers ordered lists and marks unordered ones", async () => {
+		const body = await show(
+			"<ol><li>One</li></ol><ul><li>Dot<ul><li>Nested</li></ul></li></ul>",
+		);
+		const marker = (selector: string) =>
+			getComputedStyle(find(body, selector)).listStyleType;
+		expect(marker("ol")).toBe("decimal");
+		expect(marker("ul")).toBe("disc");
+		expect(marker("ul ul")).toBe("circle");
+	});
+
+	it("keeps the words of a wide table whole and scrolls the table, not the page", async () => {
+		const body = await show(WIDE_TABLE);
+		const table = find(body, "table");
+
+		expect(splitWords(table)).toEqual([]);
+		expect(table.scrollWidth).toBeGreaterThan(table.clientWidth);
+		expect(table.getBoundingClientRect().right).toBeLessThanOrEqual(390);
+		expect(document.documentElement.scrollWidth).toBe(390);
+	});
+
+	it("leaves a table that fits without a scrollbar", async () => {
+		const body = await show(
+			`<table><tbody>${row("td", ["1", "2"])}</tbody></table>`,
+		);
+		const table = find(body, "table");
+		expect(table.scrollWidth).toBe(table.clientWidth);
+	});
+
+	it("gives a rule room above and below", async () => {
+		const body = await show("<p>Before</p><hr><p>After</p>");
+		const { marginTop, marginBottom } = getComputedStyle(find(body, "hr"));
+		expect(Number.parseFloat(marginTop)).toBeGreaterThanOrEqual(16);
+		expect(Number.parseFloat(marginBottom)).toBeGreaterThanOrEqual(16);
+	});
+
+	it("points a relative link at the article's own site", async () => {
+		const body = await show('<p><a href="/about">About</a></p>');
+		expect(find(body, "a").getAttribute("href")).toBe(
+			"https://example.com/about",
+		);
+	});
+});

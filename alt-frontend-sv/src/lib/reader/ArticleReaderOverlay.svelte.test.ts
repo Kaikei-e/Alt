@@ -698,6 +698,28 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 		await unmount();
 	});
 
+	it.each([
+		["Japanese text", `<p>${"記事の本文、です。".repeat(400)}</p>`, "6 min"],
+		["English text", `<p>${"word ".repeat(1200)}</p>`, "5 min"],
+		[
+			"mixed text",
+			`<p>${"漢字とかな".repeat(200)} ${"word ".repeat(480)}</p>`,
+			"4 min",
+		],
+	])("estimates the reading time of %s", async (_name, content, minutes) => {
+		await testPage.viewport(1440, 900);
+		mockGetFeedContent.mockResolvedValue({ content, article_id: "art-time" });
+		await render(ArticleReaderOverlay);
+		openReaderOverlay({
+			surface: ReadingSurface.GALLERY,
+			items: [{ url: "https://example.com/time", title: "Time" }],
+			currentIndex: 0,
+		});
+		await expect
+			.element(testPage.getByTestId("article-rail"))
+			.toMatchTextContent(minutes);
+	});
+
 	it("triggers prefetch for the next 2 articles when opened on a list", async () => {
 		const triggerSpy = vi.spyOn(articlePrefetcher, "triggerPrefetch");
 		mockGetFeedContent.mockResolvedValue({

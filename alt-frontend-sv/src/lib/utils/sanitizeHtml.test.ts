@@ -206,4 +206,57 @@ describe("sanitizeHtml", () => {
 		expect(result).not.toContain("<img");
 		expect(result).toContain("Text");
 	});
+
+	it("keeps the number an ordered list continues from", () => {
+		const result = sanitizeHtml(
+			'<ol start="4"><li>Four</li><li value="9">Nine</li></ol>',
+		);
+		expect(result).toContain('<ol start="4">');
+		expect(result).toContain('<li value="9">');
+	});
+
+	describe("with the URL the content came from", () => {
+		const BASE = "https://example.com/posts/1?ref=feed";
+		const hrefOf = (href: string, base?: string) => {
+			const holder = document.createElement("div");
+			holder.innerHTML = sanitizeHtml(`<a href="${href}">Link</a>`, base);
+			return holder.querySelector("a")?.getAttribute("href") ?? null;
+		};
+
+		it.each([
+			["/about", "https://example.com/about"],
+			["next", "https://example.com/posts/next"],
+			["#notes", "https://example.com/posts/1?ref=feed#notes"],
+			["//cdn.example.org/x", "https://cdn.example.org/x"],
+			["https://example.org/x", "https://example.org/x"],
+			["mailto:desk@example.com", "mailto:desk@example.com"],
+		])("resolves %s to %s", (href, resolved) => {
+			expect(hrefOf(href, BASE)).toBe(resolved);
+		});
+
+		it.each([
+			"javascript:alert(1)",
+			"&#1;javascript:alert(1)",
+			"java&#10;script:alert(1)",
+			"data:text/html,x",
+			"ftp://example.com/x",
+			"https://",
+		])("drops the target of %s", (href) => {
+			expect(hrefOf(href, BASE)).toBeNull();
+		});
+
+		it("does not carry the URL over to the next call", () => {
+			hrefOf("/about", BASE);
+			expect(hrefOf("/about")).toBe("/about");
+		});
+
+		it("marks a link as external only when it has text to mark", () => {
+			const result = sanitizeHtml(
+				'<h2><a href="#setup"></a>Setup</h2><p><a href="/about">About</a></p>',
+				BASE,
+			);
+			expect(result.match(/external-link/g)).toHaveLength(1);
+			expect(result).toMatch(/class="external-link"[^>]*>About</);
+		});
+	});
 });
