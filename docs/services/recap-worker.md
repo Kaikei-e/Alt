@@ -370,7 +370,7 @@ Configuration is handled via `src/config.rs` (env vars) and dynamic DB overrides
 *   `RECAP_JOB_RETENTION_DAYS`: Number of days to retain job data (default: 14).
 
 #### Notification Outbox Relay
-*   `RECAP_NOTIFICATION_RELAY_ENABLED`: Enables the relay that forwards `notification_outbox` rows to `alt-data-hub` over mTLS (default: enabled — the relay runs unless this is explicitly set to a false-like value; an unparseable value fails startup rather than silently defaulting). When off, startup logs `notification_outbox_relay_disabled` and the outbox accumulates unforwarded rows. Exposes `notification_outbox_oldest_pending_age_seconds` and `notification_outbox_last_tick_timestamp_seconds` Prometheus gauges to distinguish a disabled relay from a wedged one.
+*   `RECAP_NOTIFICATION_RELAY_ENABLED`: Enables the relay that forwards `notification_outbox` rows to `alt-data-hub` over mTLS (default: enabled — the relay runs unless this is explicitly set to a false-like value; an unparseable value fails startup rather than silently defaulting). When off, startup logs `notification_outbox_relay_disabled` and the outbox accumulates unforwarded rows. Exposes `notification_outbox_oldest_pending_age_seconds` and `notification_outbox_last_tick_timestamp_seconds` (stamped only after a successful tick) Prometheus gauges to distinguish a disabled relay from a wedged one.
 
 #### Classification Evaluation
 *   `RECAP_CLASSIFICATION_EVAL_ENABLED`: Enable classification evaluation (default: true).
