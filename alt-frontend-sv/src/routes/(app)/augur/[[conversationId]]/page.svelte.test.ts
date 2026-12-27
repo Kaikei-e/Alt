@@ -10,6 +10,7 @@ const { pageState } = vi.hoisted(() => {
 	return {
 		pageState: {
 			data: {},
+			params: {},
 			get url() {
 				return value.url;
 			},
@@ -22,7 +23,7 @@ const { pageState } = vi.hoisted(() => {
 
 vi.mock("$app/state", () => ({ page: pageState }));
 
-// Shallow routing needs a live router; in browser mode there is none.
+// `goto` needs a live router; in browser mode there is none.
 const { goto } = vi.hoisted(() => ({ goto: vi.fn() }));
 vi.mock("$app/navigation", () => ({ goto }));
 
@@ -262,9 +263,8 @@ describe("Augur page, question arriving in the URL", () => {
 		calls()[0]?.onConversationId?.("conv-42");
 
 		expect(goto).toHaveBeenCalledWith("/augur/conv-42", {
-			shallow: true,
 			replace: true,
-			state: {},
+			reset: false,
 		});
 	});
 

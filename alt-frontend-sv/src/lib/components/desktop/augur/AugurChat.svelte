@@ -27,6 +27,7 @@ import { keepDraft } from "#lib/stores/draft.svelte.js";
 import { prefersReducedMotion } from "#lib/stores/motion.svelte.js";
 import { parseAugurUserMessage } from "#lib/utils/augur-entry.js";
 import { formatAugurFallbackMessage } from "#lib/utils/augurFallback.js";
+import { isImeKey } from "#lib/utils/ime.js";
 import {
 	createTypewriterReveal,
 	type TypewriterReveal,
@@ -240,8 +241,7 @@ function stageStatus(stage: string): string {
 }
 
 function handleKeydown(event: KeyboardEvent) {
-	// Ignore Enter during IME composition (e.g. Japanese input)
-	if (event.isComposing) return;
+	if (isImeKey(event)) return;
 	if (event.key === "Enter" && !event.shiftKey) {
 		event.preventDefault();
 		void handleSubmit();

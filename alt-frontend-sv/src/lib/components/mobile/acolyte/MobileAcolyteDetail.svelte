@@ -1,27 +1,24 @@
 <script lang="ts">
+import {
+	citationArticleHref,
+	citationDate,
+	citationMarker,
+	parseCitations,
+} from "#lib/components/acolyte/acolyteCitations.js";
 import RunStatusPill from "#lib/components/acolyte/RunStatusPill.svelte";
 import {
 	type RunStatus as BackendRunStatus,
 	deriveRunStatusKind,
 } from "#lib/components/acolyte/runStatusPill.js";
 import type {
-	AcolyteCitation,
 	AcolyteReport,
 	AcolyteSection,
 	AcolyteVersionSummary,
 } from "#lib/connect/acolyte.js";
 import { parseMarkdown } from "#lib/utils/simpleMarkdown.js";
+import { sanitizeHrefUrl } from "#lib/utils/urlSafety.js";
 import MobileAcolyteHistorySheet from "./MobileAcolyteHistorySheet.svelte";
 import MobileAcolyteSectionTabs from "./MobileAcolyteSectionTabs.svelte";
-
-function parseCitations(citationsJson: string): AcolyteCitation[] {
-	try {
-		const parsed = JSON.parse(citationsJson || "[]");
-		return Array.isArray(parsed) ? parsed : [];
-	} catch {
-		return [];
-	}
-}
 
 interface Props {
 	report: AcolyteReport | null;
@@ -30,6 +27,7 @@ interface Props {
 	loading: boolean;
 	error: string | null;
 	generating: boolean;
+	rerunningKey: string | null;
 	pendingUpdate: boolean;
 	runStatus: BackendRunStatus | null;
 	confirmingDelete: boolean;
@@ -50,6 +48,7 @@ const {
 	loading,
 	error,
 	generating,
+	rerunningKey,
 	pendingUpdate,
 	runStatus,
 	confirmingDelete,
@@ -339,11 +338,13 @@ const formattedDate = $derived(
 								{currentSection.sectionKey.replace(/_/g, " ")}
 							</h2>
 							<button
-								class="font-[var(--font-body)] text-[0.7rem] px-2 min-h-[44px] border border-[var(--surface-border,#c8c8c8)] bg-transparent text-[var(--alt-slate,#666)] cursor-pointer transition-colors duration-150 active:border-[var(--alt-charcoal,#1a1a1a)] active:text-[var(--alt-charcoal,#1a1a1a)]"
+								class="font-[var(--font-body)] text-[0.7rem] px-2 min-h-[44px] border border-[var(--surface-border,#c8c8c8)] bg-transparent text-[var(--alt-slate,#666)] cursor-pointer transition-colors duration-150 active:border-[var(--alt-charcoal,#1a1a1a)] active:text-[var(--alt-charcoal,#1a1a1a)] disabled:opacity-40 disabled:cursor-not-allowed"
 								onclick={() => onRerun(currentSection.sectionKey)}
-								aria-label="Rerun section"
+								disabled={generating || rerunningKey !== null}
+								aria-busy={rerunningKey === currentSection.sectionKey}
+								aria-label={rerunningKey === currentSection.sectionKey ? "Rerunning section" : "Rerun section"}
 							>
-								&#8635; Rerun
+								&#8635; {rerunningKey === currentSection.sectionKey ? "Rerunning\u2026" : "Rerun"}
 							</button>
 						</div>
 						<div class="section-prose">
@@ -360,10 +361,23 @@ const formattedDate = $derived(
 								</h4>
 								<ol class="list-none p-0 m-0 flex flex-col gap-2 source-list">
 									{#each currentCitations as cite, i (i)}
+										{@const articleHref = citationArticleHref(cite)}
+										{@const originalHref = sanitizeHrefUrl(cite.url)}
+										{@const published = citationDate(cite)}
 										<li class="source-item font-[var(--font-body)] text-[0.75rem] leading-relaxed text-[var(--alt-slate,#666)]">
 											<div class="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 source-ref-row">
-												<span class="source-claim-id font-[var(--font-mono)] text-[0.65rem] font-semibold text-[var(--alt-charcoal,#1a1a1a)]">[{cite.claim_id}]</span>
-												<span class="source-ref font-[var(--font-mono)] text-[0.65rem] text-[var(--alt-ash,#999)]">{cite.source_type}:{cite.source_id}</span>
+												<span class="source-claim-id font-[var(--font-mono)] text-[0.65rem] font-semibold text-[var(--alt-charcoal,#1a1a1a)]">[{citationMarker(cite)}]</span>
+												{#if articleHref}
+													<a class="source-ref inline-flex items-center min-h-[44px] text-[0.8rem] font-semibold text-[var(--alt-charcoal,#1a1a1a)] underline underline-offset-2" href={articleHref}>{cite.title || "Open article"}</a>
+												{:else}
+													<span class="source-ref font-[var(--font-mono)] text-[0.65rem] text-[var(--alt-ash,#999)]">{cite.title || `${cite.source_type}:${cite.source_id}`}</span>
+												{/if}
+												{#if published}
+													<span class="text-[0.65rem] text-[var(--alt-ash,#999)]">{published}</span>
+												{/if}
+												{#if originalHref}
+													<a class="inline-flex items-center min-h-[44px] px-1 text-[0.7rem] text-[var(--alt-slate,#666)] underline underline-offset-2" href={originalHref} target="_blank" rel="noopener noreferrer">Original</a>
+												{/if}
 											</div>
 											{#if cite.quote}
 												<span class="source-quote block italic text-[var(--alt-slate,#666)] text-[0.72rem] mt-1">&ldquo;{cite.quote}&rdquo;</span>

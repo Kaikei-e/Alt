@@ -136,4 +136,24 @@ describe("getVisibleMobileMenuSections", () => {
 			expect(section.items.length).toBeGreaterThan(0);
 		}
 	});
+
+	it("leaves out the screens of stacks that are not set up, and nothing else", () => {
+		const shown = (absent: ("acolyte" | "rag" | "recap")[]) =>
+			getVisibleMobileMenuSections(true, absent).flatMap((s) =>
+				s.items.map((i) => i.href),
+			);
+		const hidden = (absent: ("acolyte" | "rag" | "recap")[]) =>
+			shown([]).filter((href) => !shown(absent).includes(href));
+
+		expect(hidden(["rag"])).toEqual(["/augur", "/augur/history"]);
+		expect(hidden(["recap"])).toEqual([
+			"/recap",
+			"/recap/morning-letter",
+			"/recap/job-status",
+		]);
+		expect(hidden(["acolyte"])).toEqual(["/acolyte"]);
+		expect(
+			getVisibleMobileMenuSections(true, ["recap"]).map((s) => s.title),
+		).not.toContain("Recap");
+	});
 });

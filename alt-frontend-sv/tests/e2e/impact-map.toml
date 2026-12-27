@@ -163,6 +163,7 @@ specs = [
   "tests/e2e/mobile/back-closes-panel.spec.ts",
   "tests/e2e/desktop/acolyte/new-autostart.spec.ts",
   "tests/e2e/desktop/acolyte/resume-on-mount.spec.ts",
+  "tests/e2e/mobile/acolyte/open-source.spec.ts",
 ]
 
 [[rules]]
@@ -192,11 +193,13 @@ paths = [
   "src/lib/connect/augur.ts",
 ]
 specs = [
+  "tests/e2e/desktop/augur/back-to-conversation.spec.ts",
   "tests/e2e/desktop/augur/chat.spec.ts",
   "tests/e2e/desktop/augur/citation-link.spec.ts",
   "tests/e2e/desktop/augur/citation-no-uuid-exposure.spec.ts",
   "tests/e2e/desktop/augur/citation-related-section.spec.ts",
   "tests/e2e/desktop/augur/history.spec.ts",
+  "tests/e2e/mobile/augur/history-delete.spec.ts",
 ]
 
 [[rules]]

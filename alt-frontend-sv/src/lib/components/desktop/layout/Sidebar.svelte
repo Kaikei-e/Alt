@@ -27,6 +27,7 @@ import {
 	Tag,
 } from "@lucide/svelte";
 import LogoutForm from "#lib/components/layout/LogoutForm.svelte";
+import { absentFeatureAt } from "#lib/config/optional-stacks.js";
 import { cn } from "#lib/utils.js";
 import { page } from "$app/state";
 
@@ -204,10 +205,19 @@ const baseMenuItems = [
 
 const showAdmin = $derived(isAdmin ?? page.data?.userRole === "admin");
 
+const isSetUp = (item: { href?: string }) =>
+	!item.href || !absentFeatureAt(item.href, page.data?.absentStacks);
+
 const menuItems = $derived(
-	showAdmin
-		? baseMenuItems
-		: baseMenuItems.filter((item) => item.category !== "admin"),
+	baseMenuItems
+		.filter((item) => showAdmin || item.category !== "admin")
+		.filter(isSetUp)
+		.map((item) =>
+			item.children
+				? { ...item, children: item.children.filter(isSetUp) }
+				: item,
+		)
+		.filter((item) => !item.children || item.children.length > 0),
 );
 
 let expandedSections = $state<string[]>([]);
@@ -274,7 +284,7 @@ function isParentActive(children?: { href: string }[]): boolean {
 								"w-full flex items-center justify-between px-3 py-2 text-sm font-medium transition-colors duration-200",
 								"hover:bg-[var(--surface-hover)]",
 								isParentActive(item.children)
-									? "text-[var(--accent-primary)]"
+									? "text-[var(--alt-primary)]"
 									: "text-[var(--text-primary)]",
 							)}
 						>
@@ -302,7 +312,7 @@ function isParentActive(children?: { href: string }[]): boolean {
 											class={cn(
 												"flex items-center gap-2 px-3 py-2 text-sm transition-colors duration-200",
 												isActive(child.href)
-													? "bg-[var(--surface-hover)] text-[var(--accent-primary)] font-medium"
+													? "bg-[var(--surface-hover)] text-[var(--alt-primary)] font-medium"
 													: "text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]",
 											)}
 										>
@@ -336,7 +346,7 @@ function isParentActive(children?: { href: string }[]): boolean {
 							class={cn(
 								"flex items-center gap-2 px-3 py-2 text-sm font-medium transition-colors duration-200",
 								isActive(item.href)
-									? "bg-[var(--surface-hover)] text-[var(--accent-primary)]"
+									? "bg-[var(--surface-hover)] text-[var(--alt-primary)]"
 									: "text-[var(--text-primary)] hover:bg-[var(--surface-hover)]",
 							)}
 						>

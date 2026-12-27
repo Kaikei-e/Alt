@@ -21,6 +21,7 @@ import {
 } from "#lib/schema/feed.js";
 import type { FeedSearchResult } from "#lib/schema/search.js";
 import { isDesktop } from "#lib/stores/viewport.svelte.js";
+import { isImeKey } from "#lib/utils/ime.js";
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
 
@@ -198,7 +199,7 @@ rememberList(
 );
 
 function handleKeyDown(event: KeyboardEvent) {
-	if (event.key === "Enter") {
+	if (event.key === "Enter" && !isImeKey(event)) {
 		event.preventDefault();
 		void handleSearch();
 	}

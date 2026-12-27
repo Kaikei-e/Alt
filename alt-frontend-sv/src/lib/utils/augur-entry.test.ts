@@ -232,6 +232,14 @@ describe("formatAugurConversationLabel", () => {
 		expect(label).not.toContain("[");
 	});
 
+	it("strips a marker the 80-character title cut in half", () => {
+		expect(
+			formatAugurConversationLabel(
+				`Regarding the article: Harbour lights return after the storm [articleId: ${ARTICLE_ID.slice(0, 8)}…`,
+			),
+		).toBe("Harbour lights return after the storm");
+	});
+
 	it("unwraps the free-form context envelope too", () => {
 		expect(
 			formatAugurConversationLabel(

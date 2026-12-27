@@ -3,7 +3,8 @@ import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 
 const { pageState } = vi.hoisted(() => {
-	const value: { url: URL; data: { userRole?: string } } = {
+	type Data = { userRole?: string; absentStacks?: string[] };
+	const value: { url: URL; data: Data } = {
 		url: new URL("http://localhost/home"),
 		data: { userRole: "user" },
 	};
@@ -18,7 +19,7 @@ const { pageState } = vi.hoisted(() => {
 			get data() {
 				return value.data;
 			},
-			set data(next: { userRole?: string }) {
+			set data(next: Data) {
 				value.data = next;
 			},
 		},
@@ -143,5 +144,26 @@ describe("Desktop Sidebar", () => {
 		const monitorLink = page.getByRole("link", { name: "System Monitor" });
 		await expect.element(monitorLink).toBeInTheDocument();
 		await expect.element(monitorLink).toHaveAttribute("href", "/admin/monitor");
+	});
+
+	it("leaves out the screens of stacks that are not set up", async () => {
+		pageState.data = {
+			userRole: "user",
+			absentStacks: ["rag", "recap", "acolyte"],
+		};
+		const { container } = await render(Sidebar);
+
+		await expect
+			.element(page.getByRole("link", { name: "Today" }))
+			.toBeVisible();
+		await page.getByRole("button", { name: "Recap" }).click();
+		const hrefs = [...container.querySelectorAll("a")].map((a) =>
+			a.getAttribute("href"),
+		);
+		expect(hrefs).toContain("/dashboard");
+		expect(
+			hrefs.filter((href) => /^\/(augur|recap|acolyte)/.test(href ?? "")),
+		).toEqual([]);
+		expect(page.getByRole("button", { name: "Augur" }).elements()).toEqual([]);
 	});
 });

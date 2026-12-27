@@ -91,6 +91,25 @@ describe("parseMarkdown", () => {
 			expect(result).toContain("<li><strong>Bold</strong> item</li>");
 			expect(result).toContain("<li><em>Italic</em> item</li>");
 		});
+
+		it("converts * items to one <ul>, also without a blank line before them", () => {
+			const result = parseMarkdown(
+				"Three points:\n* **Cost** fell\n* *Demand* rose\n    * in Asia",
+			);
+			expect(result).toContain(
+				'<p class="mb-2 leading-relaxed">Three points:</p>',
+			);
+			expect(result.match(/<ul/g)).toHaveLength(1);
+			expect(result).toContain("<li><strong>Cost</strong> fell</li>");
+			expect(result).toContain("<li><em>Demand</em> rose</li>");
+			expect(result).toContain("<li>in Asia</li>");
+		});
+
+		it("does not take emphasis at the start of a line for a list item", () => {
+			const result = parseMarkdown("*Italic* opens the line\n**Bold** too");
+			expect(result).not.toContain("<li>");
+			expect(result).toContain("<em>Italic</em> opens the line");
+		});
 	});
 
 	describe("ordered lists", () => {

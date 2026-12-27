@@ -76,27 +76,29 @@ describe("Augur conversation page", () => {
 	beforeEach(() => {
 		streamCalls.length = 0;
 		openConversation = CONVERSATION_ID;
-		getAugurConversation.mockImplementation(async (_transport, id) => ({
-			id,
-			title: "Tell me about quantum chips",
-			createdAt: null,
-			messages: [
-				{
-					role: "user",
-					content: "Tell me about quantum chips",
-					createdAt: null,
-					citations: [],
-					relatedCitations: [],
-				},
-				{
-					role: "assistant",
-					content: "Quantum chips use qubits.",
-					createdAt: null,
-					citations: [],
-					relatedCitations: [],
-				},
-			],
-		}));
+		getAugurConversation
+			.mockReset()
+			.mockImplementation(async (_transport, id) => ({
+				id,
+				title: "Tell me about quantum chips",
+				createdAt: null,
+				messages: [
+					{
+						role: "user",
+						content: "Tell me about quantum chips",
+						createdAt: null,
+						citations: [],
+						relatedCitations: [],
+					},
+					{
+						role: "assistant",
+						content: "Quantum chips use qubits.",
+						createdAt: null,
+						citations: [],
+						relatedCitations: [],
+					},
+				],
+			}));
 	});
 
 	afterEach(() => {
@@ -175,5 +177,60 @@ describe("Augur conversation page", () => {
 		openConversation = CONVERSATION_ID;
 		await settle();
 		await expect.element(input).toHaveValue("And the error rates?");
+	});
+
+	it("asks once for a conversation it cannot load, and again only on Retry", async () => {
+		const load = getAugurConversation.getMockImplementation();
+		getAugurConversation.mockImplementation(async () => {
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			throw new Error("Service unavailable");
+		});
+		await render(Page);
+
+		await new Promise((resolve) => setTimeout(resolve, 500));
+		expect(getAugurConversation).toHaveBeenCalledTimes(1);
+		await expect
+			.element(page.getByRole("alert"))
+			.toHaveTextContent("Service unavailable");
+
+		if (load) getAugurConversation.mockImplementation(load);
+		await page.getByRole("button", { name: "Retry" }).click();
+		await expect
+			.element(page.getByText("Quantum chips use qubits."))
+			.toBeInTheDocument();
+		expect(getAugurConversation).toHaveBeenCalledTimes(2);
+	});
+
+	it("ignores a conversation that arrives after the reader opened another", async () => {
+		const load = getAugurConversation.getMockImplementation();
+		let answerLate!: () => void;
+		const late = new Promise<void>((resolve) => {
+			answerLate = resolve;
+		});
+		getAugurConversation.mockImplementation(async (transport, id) => {
+			const conversation = await load?.(transport, id);
+			if (id !== CONVERSATION_ID) return conversation;
+			await late;
+			conversation.messages[1].content = "The answer of the other chat.";
+			return conversation;
+		});
+		await render(Page);
+		await settle();
+
+		openConversation = "conv-78";
+		await expect
+			.element(page.getByText("Quantum chips use qubits."))
+			.toBeInTheDocument();
+		answerLate();
+		await settle();
+
+		// It used to take the place of the open chat, which then loaded again.
+		expect(getAugurConversation).toHaveBeenCalledTimes(2);
+		expect(
+			page.getByText("The answer of the other chat.").elements(),
+		).toHaveLength(0);
+		await expect
+			.element(page.getByText("Quantum chips use qubits."))
+			.toBeInTheDocument();
 	});
 });

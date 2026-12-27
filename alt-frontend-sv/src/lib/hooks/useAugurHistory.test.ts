@@ -113,4 +113,109 @@ describe("useAugurHistory", () => {
 		expect(history.conversations.map((c) => c.id)).toEqual(["c-1", "c-2"]);
 		expect(history.errorMessage).toBe("Delete RPC failed");
 	});
+
+	it("lists a conversation once when a new one pushed it onto the next page", async () => {
+		vi.mocked(listAugurConversations).mockResolvedValueOnce({
+			conversations: [makeSummary("c-2"), makeSummary("c-3")],
+			nextPageToken: "",
+		});
+
+		const history = useAugurHistory({
+			initialConversations: [makeSummary("c-1"), makeSummary("c-2")],
+			initialNextPageToken: "page-2",
+		});
+		await history.loadMore();
+
+		expect(history.conversations.map((c) => c.id)).toEqual([
+			"c-1",
+			"c-2",
+			"c-3",
+		]);
+	});
+
+	it("does not bring back a conversation deleted while a page was loading", async () => {
+		let resolvePage!: (page: {
+			conversations: AugurConversationSummary[];
+			nextPageToken: string;
+		}) => void;
+		vi.mocked(listAugurConversations).mockImplementationOnce(
+			() =>
+				new Promise((resolve) => {
+					resolvePage = resolve;
+				}),
+		);
+		vi.mocked(deleteAugurConversation).mockResolvedValueOnce(undefined);
+
+		const history = useAugurHistory({
+			initialConversations: [makeSummary("c-1"), makeSummary("c-2")],
+		});
+		const refreshed = history.refresh();
+		await history.remove("c-1");
+		resolvePage({
+			conversations: [makeSummary("c-1"), makeSummary("c-2")],
+			nextPageToken: "",
+		});
+		await refreshed;
+
+		expect(history.conversations.map((c) => c.id)).toEqual(["c-2"]);
+	});
+
+	it("restores only the conversation whose deletion failed", async () => {
+		let rejectFirst!: (err: Error) => void;
+		vi.mocked(deleteAugurConversation)
+			.mockImplementationOnce(
+				() =>
+					new Promise<void>((_resolve, reject) => {
+						rejectFirst = reject;
+					}),
+			)
+			.mockResolvedValueOnce(undefined);
+
+		const history = useAugurHistory({
+			initialConversations: [
+				makeSummary("c-1"),
+				makeSummary("c-2"),
+				makeSummary("c-3"),
+			],
+		});
+		const first = history.remove("c-1");
+		await history.remove("c-2");
+		rejectFirst(new Error("Delete c-1 failed"));
+		await expect(first).rejects.toThrow("Delete c-1 failed");
+
+		expect(history.conversations.map((c) => c.id)).toEqual(["c-1", "c-3"]);
+	});
+
+	it("drops an older response that arrives after a newer refresh", async () => {
+		let resolveOlder!: (page: {
+			conversations: AugurConversationSummary[];
+			nextPageToken: string;
+		}) => void;
+		vi.mocked(listAugurConversations)
+			.mockImplementationOnce(
+				() =>
+					new Promise((resolve) => {
+						resolveOlder = resolve;
+					}),
+			)
+			.mockResolvedValueOnce({
+				conversations: [makeSummary("fresh-1")],
+				nextPageToken: "",
+			});
+
+		const history = useAugurHistory({
+			initialConversations: [makeSummary("old-1")],
+			initialNextPageToken: "page-2",
+		});
+		const older = history.loadMore();
+		await history.refresh();
+		resolveOlder({
+			conversations: [makeSummary("old-2")],
+			nextPageToken: "page-3",
+		});
+		await older;
+
+		expect(history.conversations.map((c) => c.id)).toEqual(["fresh-1"]);
+		expect(history.hasMore).toBe(false);
+	});
 });

@@ -1,15 +1,18 @@
 <script lang="ts">
 import { LogOut } from "@lucide/svelte";
 import LogoutForm from "#lib/components/layout/LogoutForm.svelte";
+import type { OptionalStack } from "#lib/config/optional-stacks.js";
 import { getVisibleSections } from "./menu-page";
 
 let {
 	isAdmin = false,
+	absentStacks = [],
 }: {
 	isAdmin?: boolean;
+	absentStacks?: OptionalStack[];
 } = $props();
 
-const sections = $derived(getVisibleSections(isAdmin));
+const sections = $derived(getVisibleSections(isAdmin, absentStacks));
 </script>
 
 <div
