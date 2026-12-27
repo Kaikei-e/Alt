@@ -8,6 +8,7 @@ import re
 import textwrap
 import time
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -51,6 +52,7 @@ from news_creator.utils.repetition_detector import (
 
 logger = logging.getLogger(__name__)
 
+_JST = timezone(timedelta(hours=9))
 _THREE_DAYS_WINDOW_DAYS = 3
 _LOOKS_JAPANESE_RATIO_THRESHOLD = 0.15
 _ABNORMAL_PROMPT_PREVIEW_MIN_CHARS = 1000
@@ -118,6 +120,17 @@ def _is_safe_url_scheme(url: str) -> bool:
         return urlparse(url.strip()).scheme.lower() in ("http", "https")
     except ValueError:
         return False
+
+
+def _day_in_japan(published_at: str | None) -> str | None:
+    try:
+        published = datetime.fromisoformat(published_at or "")
+    except ValueError:
+        return None
+    if published.tzinfo is None:
+        published = published.replace(tzinfo=UTC)
+    day = published.astimezone(_JST)
+    return f"{day.year}年{day.month}月{day.day}日"
 
 
 class _SourceList:
@@ -1738,10 +1751,9 @@ class RecapSummaryUsecase:
             main_point = "[Main Point] " if sentence.is_centroid else ""
             # A footnote mark in the article would read as one of our numbers.
             text = REFERENCE_MARKER_RE.sub("", sentence.text)
-            parts: list[str] = [f"- {citation}{main_point}{text}"]
-            if sentence.published_at:
-                parts.append(f"  (公開日: {sentence.published_at})")
-            sentence_lines.append(" ".join(parts))
+            published = _day_in_japan(sentence.published_at)
+            dated = f" (公開日: {published})" if published else ""
+            sentence_lines.append(f"- {citation}{main_point}{text}{dated}")
         sentences = "\n".join(sentence_lines)
         return textwrap.dedent(
             f"""
