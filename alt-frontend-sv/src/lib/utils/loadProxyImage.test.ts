@@ -100,6 +100,20 @@ describe("loadProxyImage", () => {
 		expect(sleeps).toEqual([]);
 	});
 
+	it.each([500, 502, 503, 504])(
+		"asks once when the proxy could not get the picture: %i",
+		async (status) => {
+			const fetch = vi.fn(async () => new Response("", { status }));
+			const { deps, sleeps } = makeDeps({ fetch });
+
+			const out = await loadProxyImage("/v1/images/proxy/s/abc", deps);
+
+			expect(out).toEqual({ status: "absent" });
+			expect(fetch).toHaveBeenCalledTimes(1);
+			expect(sleeps).toEqual([]);
+		},
+	);
+
 	it("retries a network error then resolves", async () => {
 		const fetch = vi
 			.fn()
@@ -117,14 +131,14 @@ describe("loadProxyImage", () => {
 		const acquire = vi.fn(async () => release);
 		const fetch = vi
 			.fn()
-			.mockResolvedValueOnce(new Response("", { status: 502 }))
+			.mockResolvedValueOnce(new Response("", { status: 429 }))
 			.mockResolvedValueOnce(new Response(new Blob(), { status: 200 }));
 		const { deps } = makeDeps({ acquire, fetch });
 
 		await loadProxyImage("/v1/images/proxy/s/abc", deps);
 
 		expect(acquire).toHaveBeenCalledTimes(2);
-		expect(release).toHaveBeenCalledTimes(2); // released even after the 502
+		expect(release).toHaveBeenCalledTimes(2); // released even after the 429
 	});
 
 	it("stops immediately when the signal is already aborted", async () => {
