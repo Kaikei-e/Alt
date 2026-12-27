@@ -114,6 +114,11 @@ function handleUrlChange(event: Event) {
 	actionMessage = null;
 }
 
+/** Everything on this page that a new or removed feed changes. */
+async function reloadFeeds() {
+	await Promise.all([loadFeedLinks(), loadSubscriptions(), loadInflowStats()]);
+}
+
 async function loadFeedLinks() {
 	isLoadingLinks = true;
 	loadingError = null;
@@ -256,11 +261,7 @@ async function handleSubmit(event: Event) {
 			text: "Feed registered successfully.",
 		};
 		resetForm();
-		await Promise.all([
-			loadFeedLinks(),
-			loadSubscriptions(),
-			loadInflowStats(),
-		]);
+		await reloadFeeds();
 	} catch (err) {
 		actionMessage = {
 			type: "error",
@@ -286,11 +287,7 @@ async function handleDeleteConfirmed() {
 			type: "success",
 			text: "Unsubscribed. You can subscribe again from this list.",
 		};
-		await Promise.all([
-			loadFeedLinks(),
-			loadSubscriptions(),
-			loadInflowStats(),
-		]);
+		await reloadFeeds();
 	} catch (err) {
 		actionMessage = {
 			type: "error",
@@ -584,7 +581,7 @@ function handleBackToHome() {
 		<OpmlSection
 			feedCount={sortedLinks.length}
 			isDesktop={isDesktop()}
-			onImportComplete={() => loadFeedLinks()}
+			onImportComplete={reloadFeeds}
 		/>
 	</div>
 
@@ -735,7 +732,7 @@ function handleBackToHome() {
 					<OpmlSection
 						feedCount={sortedLinks.length}
 						isDesktop={isDesktop()}
-						onImportComplete={() => loadFeedLinks()}
+						onImportComplete={reloadFeeds}
 					/>
 				</section>
 
