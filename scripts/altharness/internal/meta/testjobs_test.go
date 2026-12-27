@@ -252,3 +252,120 @@ func TestEveryTestHasAJobAllowsOnlyExplainedAndLiveExceptions(t *testing.T) {
 		})
 	}
 }
+
+const liveEnv = "        env:\n          LIVE_CA: \"1\"\n"
+
+func reusableWorkflow(command, env string) string {
+	return "\non:\n  workflow_call:\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: " + command + "\n" + env
+}
+
+func rustWorkflow(with string) string {
+	return `
+jobs:
+  test:
+    uses: ./.github/workflows/reusable-test-rust.yaml
+    with:
+      working-directory: svc-rs/app
+` + with
+}
+
+// gatedFixture adds tests that skip, or do not compile, without something the job provides.
+func gatedFixture() map[string]string {
+	files := coveredFixture()
+	maps.Copy(files, map[string]string{
+		"svc-go/app/live_test.go": `package main
+
+func TestLive(t *testing.T) {
+	if os.Getenv("LIVE_CA") != "1" {
+		t.Skip("set LIVE_CA=1 to run a disposable CA")
+	}
+}
+`,
+		".github/workflows/reusable-test-go.yaml": reusableWorkflow("go test -count=1 ./...", liveEnv),
+
+		"svc-py/tests/unit/test_db.py": `_DSN = os.getenv("SVC_TEST_DSN", "")
+pytestmark = pytest.mark.skipif(
+    not _DSN,
+    reason="SVC_TEST_DSN not set (needs a disposable database)",
+)
+`,
+		"svc-py/scripts/with-db.sh": "SVC_TEST_DSN=\"postgresql://127.0.0.1/svc\" \"$@\"\n",
+		".github/workflows/py.yaml": pyWorkflow("all", "scripts/with-db.sh pytest -v"),
+
+		"svc-rs/app/src/live.rs": `#[test]
+fn live() {
+    if std::env::var("LIVE_CA").is_err() {
+        eprintln!("skipping: set LIVE_CA=1 to run a disposable CA");
+        return;
+    }
+}
+`,
+		".github/workflows/reusable-test-rust.yaml": reusableWorkflow("cargo test --all", liveEnv),
+
+		"svc-rs/Dockerfile":           "RUN cargo build --release --features otlp --bin svc && \\\n    strip svc\n",
+		".github/workflows/rust.yaml": rustWorkflow("      features: otlp\n"),
+	})
+	return files
+}
+
+func TestEveryTestHasAJobReportsWhatTheJobSkips(t *testing.T) {
+	if out, code := runTestJobsStep(t, gatedFixture()); code != 0 {
+		t.Fatalf("each condition of a fixture test is met by its job, yet the check failed:\n%s", out)
+	}
+	cases := []struct {
+		name   string
+		change map[string]string
+		want   string
+	}{
+		{"go test whose variable no job sets",
+			map[string]string{".github/workflows/reusable-test-go.yaml": reusableWorkflow("go test -count=1 ./...", "")}, "svc-go/app/live_test.go"},
+		{"variable named only in a comment",
+			map[string]string{".github/workflows/reusable-test-go.yaml": reusableWorkflow("go test -count=1 ./...", "        # LIVE_CA: \"1\"\n")}, "svc-go/app/live_test.go"},
+		{"python test whose job does not use the wrapper that sets the variable",
+			map[string]string{".github/workflows/py.yaml": pyWorkflow("all", "pytest -v")}, "svc-py/tests/unit/test_db.py"},
+		{"rust unit test whose variable no job sets",
+			map[string]string{".github/workflows/reusable-test-rust.yaml": reusableWorkflow("cargo test --all", "")}, "svc-rs/app/src/live.rs"},
+		{"feature that only the image is built with",
+			map[string]string{".github/workflows/rust.yaml": rustWorkflow("")}, "svc-rs/Dockerfile"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			files := gatedFixture()
+			maps.Copy(files, tc.change)
+			out, code := runTestJobsStep(t, files)
+			if code == 0 {
+				t.Fatalf("CI skips %s, yet the check passed:\n%s", tc.want, out)
+			}
+			if got := strings.Count(out, "::error"); got != 1 || !strings.Contains(out, "file="+tc.want+"::") {
+				t.Fatalf("want exactly one error, for %s, got:\n%s", tc.want, out)
+			}
+		})
+	}
+}
+
+func TestEveryTestHasAJobAllowsOnlyExplainedAndLiveVariables(t *testing.T) {
+	entry := func(name, reason string) string {
+		return "[[variables]]\nname = \"" + name + "\"\nreason = \"" + reason + "\"\n"
+	}
+	cases := []struct {
+		name   string
+		ledger string
+		ok     bool
+	}{
+		{"variable with a reason", entry("SVC_TEST_DSN", "needs a database that no runner has"), true},
+		{"no reason", entry("SVC_TEST_DSN", ""), false},
+		{"entry for a variable that a job does set",
+			entry("SVC_TEST_DSN", "needs a database that no runner has") + entry("LIVE_CA", "needs a database that no runner has"), false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			files := gatedFixture()
+			files[".github/workflows/py.yaml"] = pyWorkflow("all", "pytest -v")
+			files["scripts/lint/tests-without-a-job.toml"] = tc.ledger
+			out, code := runTestJobsStep(t, files)
+			if (code == 0) != tc.ok {
+				t.Fatalf("exit %d, want ok=%v:\n%s", code, tc.ok, out)
+			}
+		})
+	}
+}
