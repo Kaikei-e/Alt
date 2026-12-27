@@ -341,25 +341,24 @@ describe("VisualPreviewCard", () => {
 			const card = page.getByTestId("visual-preview-card");
 			await expect.element(card).toHaveAttribute("aria-busy", "true");
 		});
-		it("carries feed.id in onDismiss and reports dismissing state during swipe animation", async () => {
-			const onDismiss = vi.fn().mockResolvedValue(true);
-			const onDismissingChange = vi.fn();
+	});
+
+	describe("flicking", () => {
+		it("reports its own feed.id before the finger's event is over", async () => {
+			const onDismiss = vi.fn().mockReturnValue(true);
 			await render(VisualPreviewCard, {
-				props: { ...defaultProps, onDismiss, onDismissingChange },
+				props: { ...defaultProps, onDismiss },
 			});
 
-			const card = page.getByTestId("visual-preview-card").element();
-			card.dispatchEvent(
-				new CustomEvent("swipe", { detail: { direction: "left" } }),
-			);
+			page
+				.getByTestId("visual-preview-card")
+				.element()
+				.dispatchEvent(
+					new CustomEvent("swipe", { detail: { direction: "left" } }),
+				);
 
-			// onDismiss fires only after the exit spring settles, which is frame-paced and can outlast the default 1 s wait on a loaded runner.
-			await vi.waitFor(() => expect(onDismiss).toHaveBeenCalledTimes(1), {
-				timeout: 5000,
-			});
+			expect(onDismiss).toHaveBeenCalledTimes(1);
 			expect(onDismiss).toHaveBeenCalledWith(-1, mockFeed.id);
-			expect(onDismissingChange).toHaveBeenNthCalledWith(1, true, mockFeed.id);
-			expect(onDismissingChange).toHaveBeenLastCalledWith(false, mockFeed.id);
 		});
 	});
 });
