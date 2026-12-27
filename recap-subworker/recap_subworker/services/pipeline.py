@@ -482,7 +482,7 @@ class EvidencePipeline:
             allow_low_confidence_filter and total_documents > _MIN_DOCUMENTS_PER_GENRE
         )
         skipped_low_confidence = 0
-        for document in request.documents:
+        for document_idx, document in enumerate(request.documents):
             confidence = getattr(document, "confidence", None)
             if (
                 filter_low_confidence
@@ -499,6 +499,15 @@ class EvidencePipeline:
                         continue
                     estimate = self._estimate_tokens(sentence)
                     if accumulated_tokens + estimate > tokens_budget:
+                        # Not `partial`: recap-worker shows evidence of `succeeded` runs only.
+                        _LOGGER.warning(
+                            "pipeline.sentences.over_token_budget",
+                            job_id=request.job_id,
+                            genre=request.genre,
+                            tokens_budget=tokens_budget,
+                            sentences_kept=len(sentences),
+                            documents_cut=total_documents - document_idx,
+                        )
                         return sentences
                     if sentence_counter >= self.settings.max_sentences_per_doc:
                         break

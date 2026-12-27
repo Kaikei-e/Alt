@@ -390,7 +390,7 @@ impl ThemesPipeline {
                         owner.user_id,
                         &ThemeRunFinish {
                             status: ThemeRunStatus::Completed,
-                            finished_at: run_time,
+                            finished_at: Utc::now(),
                             source_count: i32::try_from(result.source_count).unwrap_or(i32::MAX),
                             versions_created: i32::try_from(result.versions_created)
                                 .unwrap_or(i32::MAX),
@@ -418,7 +418,7 @@ impl ThemesPipeline {
                         owner.user_id,
                         &ThemeRunFinish {
                             status: ThemeRunStatus::Failed,
-                            finished_at: run_time,
+                            finished_at: Utc::now(),
                             source_count: i32::try_from(progress.source_count).unwrap_or(i32::MAX),
                             versions_created: i32::try_from(progress.versions_created)
                                 .unwrap_or(i32::MAX),

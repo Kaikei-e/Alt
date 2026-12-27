@@ -608,6 +608,8 @@ impl MorningPipeline {
 /// 4. No labels, no genres, overnight_count > 0 →
 ///    "Overnight brought N new threads across your feeds."
 /// 5. Nothing at all → "A quiet day across your feeds …"
+///
+/// Without new threads, 1-3 say what leads this edition instead of the night.
 fn build_through_line(
     section_labels: &[&str],
     dominant_genres: &[&str],
@@ -617,29 +619,43 @@ fn build_through_line(
         return "A quiet day across your feeds — nothing new surfaced overnight.".to_string();
     }
 
-    let thread_tail = match overnight_count {
-        0 => String::new(),
-        1 => " — 1 new thread surfaced".to_string(),
-        n => format!(" — {n} new threads surfaced"),
+    let (lead, dominate, thread_tail) = match overnight_count {
+        0 => ("lead this edition", "leads this edition", String::new()),
+        1 => (
+            "led overnight",
+            "dominated overnight",
+            " — 1 new thread surfaced".to_string(),
+        ),
+        n => (
+            "led overnight",
+            "dominated overnight",
+            format!(" — {n} new threads surfaced"),
+        ),
     };
 
     if section_labels.len() >= 2 {
         let a = section_labels[0];
         let b = section_labels[1];
-        return format!("{a} and {b} led overnight{thread_tail}.");
+        return format!("{a} and {b} {lead}{thread_tail}.");
     }
 
     if let Some(only) = section_labels.first() {
-        return format!("{only} dominated overnight{thread_tail}.");
+        return format!("{only} {dominate}{thread_tail}.");
     }
 
     if !dominant_genres.is_empty() {
-        let topics = if dominant_genres.len() >= 2 {
+        let several = dominant_genres.len() >= 2;
+        let topics = if several {
             format!("{} and {} topics", dominant_genres[0], dominant_genres[1])
         } else {
             format!("{} coverage", dominant_genres[0])
         };
-        return format!("{topics} dominated overnight{thread_tail}.");
+        let verb = if several && overnight_count == 0 {
+            lead
+        } else {
+            dominate
+        };
+        return format!("{topics} {verb}{thread_tail}.");
     }
 
     match overnight_count {

@@ -19,6 +19,7 @@ from sqlalchemy import (
     String,
     Table,
     Text,
+    func,
     insert,
     select,
     text,
@@ -43,6 +44,7 @@ runs_table = Table(
     Column("request_payload", JSONB, nullable=False),
     Column("response_payload", JSONB),
     Column("error_message", Text),
+    Column("finished_at", DateTime(timezone=True)),
 )
 
 clusters_table = Table(
@@ -328,6 +330,7 @@ class SubworkerDAO:
                 cluster_count=cluster_count,
                 response_payload=response_payload,
                 error_message=None,
+                finished_at=func.clock_timestamp(),
             )
         )
         await self.session.execute(stmt)
@@ -337,7 +340,7 @@ class SubworkerDAO:
             update(runs_table)
             .where(runs_table.c.id == run_id)
             .where(runs_table.c.status == "running")
-            .values(status=status, error_message=error_message)
+            .values(status=status, error_message=error_message, finished_at=func.clock_timestamp())
             .returning(runs_table.c.id)
         )
         result = await self.session.execute(stmt)
@@ -353,7 +356,9 @@ class SubworkerDAO:
         stmt = (
             update(runs_table)
             .where(runs_table.c.status == "running")
-            .values(status="failed", error_message=error_message)
+            .values(
+                status="failed", error_message=error_message, finished_at=func.clock_timestamp()
+            )
             .returning(runs_table.c.id)
         )
         result = await self.session.execute(stmt)
