@@ -968,6 +968,19 @@ check(
     lambda: render(env_map(search_indexer)["MEILI_HYBRID_EMBEDDER"], {}) == "bge-m3",
 )
 
+frontend_env = env_map(services["alt-frontend-sv"])
+check(
+    "a fresh clone tells the frontend to hide features whose stack was never added",
+    lambda: (
+        render(frontend_env["OPTIONAL_STACKS"], fresh_env) == "detect"
+        and {"acolyte-orchestrator", "rag-orchestrator", "recap-worker"}.isdisjoint(quickstart)
+    ),
+)
+check(
+    "every feature stays in the menu where the operator .env does not mention it",
+    lambda: render(frontend_env["OPTIONAL_STACKS"], {}) == "all",
+)
+
 sys.stdout.write("fresh clone: the recap stack\n")
 
 # These two stacks need artefacts the operator installs first (backup-restore runbook, README stack table).
