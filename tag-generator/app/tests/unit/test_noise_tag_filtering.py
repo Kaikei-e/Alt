@@ -1007,6 +1007,42 @@ class TestNamesAndRankingInEnglishArticles:
         assert outcome.tags.index("kubernetes") < outcome.tags.index("morning")
 
 
+@pytest.mark.usefixtures("minimal_sklearn_vectorizer")
+class TestOneSpellingPerTag:
+    """New tags share one spelling, whichever language path produced them."""
+
+    def test_japanese_and_english_articles_give_a_product_the_same_tag(self) -> None:
+        japanese = _extract_japanese(
+            "GitHubとDockerの使い方", "GitHubで配送を見直す。GitHubとDockerを使う。dockerの倉庫を点検する。"
+        )
+        english = _extract_english(
+            "Using GitHub with Docker", "We keep GitHub and Docker side by side. GitHub hosts the Docker files."
+        )
+
+        assert {"github", "docker"} <= set(japanese.tags) & set(english.tags)
+        assert len(japanese.tags) == len({tag.lower() for tag in japanese.tags}) == japanese.tag_count
+        assert set(japanese.tag_confidences) == set(japanese.tags)
+
+    def test_full_width_letters_join_the_plain_spelling(self) -> None:
+        outcome = _extract_japanese("ＡＩで配送を見直す", "ＡＩを使う。ＡＩの点検を続ける。AIの倉庫を決める。")
+
+        assert "ai" in outcome.tags
+        assert not {"ＡＩ", "AI"} & set(outcome.tags)
+
+    def test_japanese_compound_keeps_its_capitals(self) -> None:
+        manager = ModelManager()
+        with (
+            patch.object(manager, "get_models", return_value=(MagicMock(), MagicMock(), FugashiTagger())),
+            patch("nltk.corpus.stopwords.words", return_value=_NLTK_REALISTIC_ENGLISH_STOPWORDS),
+            patch("tag_extractor.extract.detect", return_value="ja"),
+        ):
+            outcome = TagExtractor(
+                config=TagExtractionConfig(use_japanese_semantic=False), model_manager=manager
+            ).extract_tags_with_metrics("生成AIの展示", "生成AIを展示する。生成AIの受付を決める。")
+
+        assert "生成AI" in outcome.tags
+
+
 class TestStopwordLoadingFailFast:
     """Missing stopword resources must fail fast rather than silently disabling filtering."""
 
