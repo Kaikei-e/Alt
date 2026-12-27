@@ -353,4 +353,20 @@ func TestJWTIssuer_IntrospectBackendToken(t *testing.T) {
 		require.Error(t, err)
 		assert.False(t, res.Active)
 	})
+
+	t.Run("signed token whose identity is not a UUID rejected", func(t *testing.T) {
+		for name, change := range map[string]func(*backendClaims){
+			"user":   func(c *backendClaims) { c.Subject = "user-1" },
+			"tenant": func(c *backendClaims) { c.TenantID = "tenant-1" },
+		} {
+			c := validClaims()
+			change(&c)
+			tok, err := jwt.NewWithClaims(jwt.SigningMethodEdDSA, c).SignedString(priv)
+			require.NoError(t, err)
+
+			res, err := issuer.IntrospectBackendToken(tok)
+			require.Error(t, err, name)
+			assert.False(t, res.Active, name)
+		}
+	})
 }

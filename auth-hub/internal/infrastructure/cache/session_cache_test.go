@@ -78,6 +78,20 @@ func TestSessionCache_NotYetExpired_StaysValid(t *testing.T) {
 	assert.NotNil(t, got)
 }
 
+func TestSessionCache_FollowsTheSessionsOwnExpiry(t *testing.T) {
+	c := NewSessionCache(5 * time.Minute)
+
+	c.Set("sess-1", domain.CachedSession{UserID: "user-1", ExpiresAt: time.Now().Add(time.Hour)})
+	got, found := c.Get("sess-1")
+	if assert.True(t, found, "a session that is still valid must be served from the cache") {
+		assert.Equal(t, "user-1", got.UserID)
+	}
+
+	c.Set("sess-1", domain.CachedSession{UserID: "user-1", ExpiresAt: time.Now().Add(-time.Second)})
+	_, found = c.Get("sess-1")
+	assert.False(t, found, "a session reported as expired must leave the cache")
+}
+
 func TestSessionCache_Delete(t *testing.T) {
 	c := NewSessionCache(60 * time.Second)
 	c.Set("sess-to-delete", domain.CachedSession{UserID: "user-1"})

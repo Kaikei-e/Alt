@@ -80,6 +80,18 @@ func TestSessionHandler_HandleInvalidate(t *testing.T) {
 	})
 }
 
+func TestSessionHandler_HandleInvalidate_NotWired(t *testing.T) {
+	e := echo.New()
+	e.POST("/session/invalidate", NewSessionHandler(nil, nil).HandleInvalidate)
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/session/invalidate", nil)
+	req.Header.Set("Cookie", "ory_kratos_session=cookie-val-123")
+	rec := httptest.NewRecorder()
+	e.ServeHTTP(rec, req)
+
+	assert.Equal(t, http.StatusInternalServerError, rec.Code)
+}
+
 func TestInternalHandler_HandleInvalidateSession(t *testing.T) {
 	e := echo.New()
 
