@@ -5,8 +5,11 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/hmac"
+	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/pem"
 	"os"
 	"os/exec"
@@ -113,6 +116,8 @@ func TestDefaultSecretSpecs_ContainsAllRequired(t *testing.T) {
 			want = SecretClassVAPIDPublicKey
 		case operatorProvided[name]:
 			want = SecretClassOperatorProvided
+		case name == meiliSearchKeyFile:
+			want = "meili-search-key"
 		case strings.HasPrefix(name, "pki-agent-") && strings.HasSuffix(name, "-jwk.txt"):
 			want = SecretClassPKIProvisioner
 		}
@@ -1397,4 +1402,107 @@ func TestFindPendingSecrets_IgnoresVAPIDKeyPair(t *testing.T) {
 	if len(pending.OperatorProvided) != 0 || len(pending.PKIProvisioner) != 0 {
 		t.Errorf("VAPID key pair reported as pending: %+v", pending)
 	}
+}
+
+const (
+	meiliMasterKeyFile = "meili_master_key.txt"
+	meiliSearchKeyFile = "meili_search_key.txt"
+)
+
+// registeredSearchKeyUID is the uid quickstart registers in Meilisearch.
+const registeredSearchKeyUID = "b7f1c3a2-5d64-4e0b-9a57-2c8e6d1f0a43"
+
+// registeredSearchKey is the value Meilisearch gives a key: HMAC-SHA256(master, uid).
+func registeredSearchKey(master string) string {
+	mac := hmac.New(sha256.New, []byte(master))
+	mac.Write([]byte(registeredSearchKeyUID))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+func TestQuickstartRegistersTheSearchKeyUIDInitDerivesFrom(t *testing.T) {
+	repoRoot := filepath.Dir(filepath.Dir(repoBaseComposeFile(t)))
+	script, err := os.ReadFile(filepath.Join(repoRoot, "scripts", "quickstart-meilisearch-inner.sh")) // #nosec G304 -- repo-relative test input
+	require.NoError(t, err)
+	require.Contains(t, string(script), "\nSEARCH_KEY_UID=\""+registeredSearchKeyUID+"\"\n")
+}
+
+func meiliSpecs(t *testing.T) []SecretSpec {
+	t.Helper()
+	specs, err := specsFromNames([]string{meiliSearchKeyFile, meiliMasterKeyFile})
+	require.NoError(t, err)
+	return specs
+}
+
+func writeSecretFixture(t *testing.T, dir, name, value string) {
+	t.Helper()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(value), fsperm.SecretFile))
+}
+
+func readSecretFixture(t *testing.T, dir, name string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(dir, name)) // #nosec G304 -- test temp dir
+	require.NoError(t, err)
+	return string(data)
+}
+
+// A random search key matches no key Meilisearch knows, so every article
+// search on a fresh clone was refused with 403.
+func TestGenerateSecrets_SearchKeyMatchesTheKeyMeilisearchRegisters(t *testing.T) {
+	dir := t.TempDir()
+
+	_, err := GenerateSecrets(dir, meiliSpecs(t), false)
+	require.NoError(t, err)
+
+	master := readSecretFixture(t, dir, meiliMasterKeyFile)
+	require.Equal(t, registeredSearchKey(master), readSecretFixture(t, dir, meiliSearchKeyFile))
+}
+
+func TestGenerateSecrets_SearchKeyIgnoresTrailingNewlineInMasterKey(t *testing.T) {
+	dir := t.TempDir()
+	writeSecretFixture(t, dir, meiliMasterKeyFile, "operator-chosen-master-key\n")
+
+	_, err := GenerateSecrets(dir, meiliSpecs(t), false)
+	require.NoError(t, err)
+
+	require.Equal(t, registeredSearchKey("operator-chosen-master-key"), readSecretFixture(t, dir, meiliSearchKeyFile))
+}
+
+func TestGenerateSecrets_ReplacesUnusableRandomSearchKey(t *testing.T) {
+	dir := t.TempDir()
+	unusable, err := generateRandomSecret(32)
+	require.NoError(t, err)
+	writeSecretFixture(t, dir, meiliMasterKeyFile, "existing-master-key")
+	writeSecretFixture(t, dir, meiliSearchKeyFile, unusable)
+
+	_, err = GenerateSecrets(dir, meiliSpecs(t), false)
+	require.NoError(t, err)
+
+	require.Equal(t, "existing-master-key", readSecretFixture(t, dir, meiliMasterKeyFile))
+	require.Equal(t, registeredSearchKey("existing-master-key"), readSecretFixture(t, dir, meiliSearchKeyFile))
+}
+
+func TestGenerateSecrets_KeepsSearchKeyTheOperatorTookFromMeilisearch(t *testing.T) {
+	dir := t.TempDir()
+	fromMeilisearch := strings.Repeat("0a", 32)
+	writeSecretFixture(t, dir, meiliMasterKeyFile, "existing-master-key")
+	writeSecretFixture(t, dir, meiliSearchKeyFile, fromMeilisearch+"\n")
+
+	_, err := GenerateSecrets(dir, meiliSpecs(t), false)
+	require.NoError(t, err)
+
+	require.Equal(t, fromMeilisearch+"\n", readSecretFixture(t, dir, meiliSearchKeyFile))
+}
+
+func TestGenerateSecrets_ForceRotatesSearchKeyWithMasterKey(t *testing.T) {
+	dir := t.TempDir()
+	_, err := GenerateSecrets(dir, meiliSpecs(t), false)
+	require.NoError(t, err)
+	before := readSecretFixture(t, dir, meiliSearchKeyFile)
+
+	_, err = GenerateSecrets(dir, meiliSpecs(t), true)
+	require.NoError(t, err)
+
+	after := readSecretFixture(t, dir, meiliSearchKeyFile)
+	require.NotEqual(t, before, after)
+	require.Equal(t, registeredSearchKey(readSecretFixture(t, dir, meiliMasterKeyFile)), after)
 }

@@ -12,6 +12,8 @@ Run:
 from __future__ import annotations
 
 import asyncio
+import http.server
+import json
 import os
 import pathlib
 import re
@@ -19,6 +21,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 
 import safe_log
 from safe_log import check
@@ -37,6 +40,8 @@ README = ROOT / "README.md"
 GITIGNORE = ROOT / ".gitignore"
 REF_DOCKERFILE = ROOT / "alt-backend" / "Dockerfile.backend"
 APPARMOR_SCRIPT = ROOT / "scripts" / "install-apparmor-profile.sh"
+MEILI_SCRIPT = ROOT / "scripts" / "quickstart-meilisearch-inner.sh"
+MEILI_MASTER_KEY = "stub-master-key-for-tests"
 
 
 def extract_readme_quickstart(text: str) -> str:
@@ -204,6 +209,8 @@ ordered_markers = [
     ("bootstrap", "pki-agent/scripts/bootstrap-pki-provisioner.sh"),
     ("mq", "./bin/altctl up mq"),
     ("group", "XGROUP CREATE alt:events:articles search-indexer-group 0 MKSTREAM"),
+    ("db", "./bin/altctl up db"),
+    ("search-key", "./bin/altctl exec meilisearch -- sh -c "),
     ("seed-llamacpp", "scripts/seed-llamacpp-models.sh --project alt"),
     ("pull-news-creator", "pull news-creator"),
     ("seed-reranker", "scripts/seed-reranker-model.sh --project alt --image"),
@@ -215,7 +222,7 @@ check(
     all(pos >= 0 for pos in positions),
 )
 check(
-    "step order is init -> pki -> bootstrap -> mq -> group -> seeds -> up",
+    "step order is init -> pki -> bootstrap -> mq -> group -> db -> search key -> seeds -> up",
     all(positions[i] < positions[i + 1] for i in range(len(positions) - 1)),
 )
 
@@ -571,6 +578,92 @@ if qs_exists:
 else:
     for _ in range(5):
         check("ready summary check skipped (quickstart.sh missing)", False)
+
+sys.stdout.write("Meilisearch search-key registration (scripts/quickstart-meilisearch-inner.sh)\n")
+
+
+class _MeiliStub:
+    """Loopback HTTP stub that records requests and replays canned answers."""
+
+    def __init__(self, answers: dict[tuple[str, str], tuple[int, dict]]) -> None:
+        self.requests: list[tuple[str, str, str, dict | None]] = []
+        stub = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def _serve(self) -> None:
+                length = int(self.headers.get("Content-Length") or 0)
+                raw = self.rfile.read(length)
+                stub.requests.append(
+                    (
+                        self.command,
+                        self.path,
+                        self.headers.get("Authorization", ""),
+                        json.loads(raw) if raw else None,
+                    )
+                )
+                status, body = answers.get((self.command, self.path), (404, {"code": "not_found"}))
+                payload = json.dumps(body, separators=(",", ":")).encode()
+                self.send_response(status)
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+            do_GET = do_POST = do_DELETE = _serve
+
+            def log_message(self, *_args: object) -> None:
+                pass
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+
+    def run(self) -> tuple[int, str]:
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            key_file = pathlib.Path(tmpdir) / "master"
+            key_file.write_text(MEILI_MASTER_KEY + "\n", encoding="utf-8")
+            done = subprocess.run(
+                ["/bin/sh", str(MEILI_SCRIPT)],
+                env={
+                    "PATH": os.environ.get("PATH", ""),
+                    "MEILI_URL": self.url,
+                    "MEILI_MASTER_KEY_FILE": str(key_file),
+                },
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=30,
+            )
+        self.server.shutdown()
+        self.server.server_close()
+        return done.returncode, done.stdout + done.stderr
+
+
+created = _MeiliStub({("POST", "/keys"): (201, {"key": "returned-key-value"})})
+rc, out = created.run()
+key_posts = [r for r in created.requests if r[:2] == ("POST", "/keys")]
+check("registering the search key succeeds", rc == 0 and len(key_posts) == 1)
+check(
+    "the registered key can only search",
+    bool(key_posts)
+    and key_posts[0][3] is not None
+    and key_posts[0][3].get("actions") == ["search"]
+    and key_posts[0][3].get("expiresAt", "") is None,
+)
+check(
+    "the master key authenticates the call and no key value is printed",
+    bool(key_posts)
+    and key_posts[0][2] == f"Bearer {MEILI_MASTER_KEY}"
+    and MEILI_MASTER_KEY not in out
+    and "returned-key-value" not in out,
+)
+
+rerun = _MeiliStub({("POST", "/keys"): (409, {"code": "api_key_already_exists"})})
+rc, _ = rerun.run()
+check("a key registered by an earlier run is accepted", rc == 0 and len(rerun.requests) >= 1)
+
+refused = _MeiliStub({("POST", "/keys"): (403, {"code": "invalid_api_key"})})
+rc, out = refused.run()
+check("a refused registration fails loudly", rc != 0 and "invalid_api_key" in out)
 
 sys.stdout.write(f"\n{safe_log.PASS} passed, {safe_log.FAIL} failed\n")
 sys.exit(1 if safe_log.FAIL else 0)

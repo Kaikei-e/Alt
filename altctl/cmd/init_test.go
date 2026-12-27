@@ -352,6 +352,29 @@ func TestInit_DryRun_OpenRegistration_PrintsKeys(t *testing.T) {
 	require.ErrorIs(t, statErr, os.ErrNotExist)
 }
 
+func TestInit_ReportsReplacedSearchKey(t *testing.T) {
+	tmpDir := setupInitTest(t)
+	dryRun = false
+	_ = installPassingInitSeams(t)
+
+	secretsDir := filepath.Join(tmpDir, "secrets")
+	require.NoError(t, os.MkdirAll(secretsDir, fsperm.PrivateDir))
+	require.NoError(t, os.WriteFile(filepath.Join(secretsDir, "meili_search_key.txt"), []byte("not-a-meilisearch-key"), fsperm.SecretFile))
+
+	run := func() string {
+		rootCmd.SetArgs([]string{"init", "--project-dir", tmpDir})
+		var err error
+		out := captureStdout(t, func() {
+			err = rootCmd.Execute()
+		})
+		require.NoError(t, err)
+		return out
+	}
+
+	require.Contains(t, run(), "Replaced secrets/meili_search_key.txt")
+	require.NotContains(t, run(), "Replaced secrets/meili_search_key.txt")
+}
+
 func installInitPortCheckSeams(t *testing.T, tcpContent, tcp6Content string, owned []portcheck.Listener) {
 	t.Helper()
 	installProcNetFixtures(t, tcpContent, tcp6Content)
