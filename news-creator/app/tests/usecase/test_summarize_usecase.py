@@ -1017,7 +1017,7 @@ class TestShortArticlePromptLength:
         assert "cannot reach 1000" not in sent_prompt
 
     @pytest.mark.asyncio
-    async def test_normal_article_uses_unchanged_prompt_bytes(self) -> None:
+    async def test_normal_article_uses_the_full_prompt(self) -> None:
         config = _make_config()
         llm_provider = Mock()
 
@@ -1035,16 +1035,9 @@ class TestShortArticlePromptLength:
         await usecase.generate_summary("normal-article", content)
 
         sent_prompt = llm_provider.generate_raw.call_args.args[0]
-        date_line = next(
-            line
-            for line in sent_prompt.splitlines()
-            if line.startswith("Current Date: ")
+        assert sent_prompt == SUMMARY_PROMPT_TEMPLATE.format(
+            content=content, published_line=""
         )
-        current_date = date_line.removeprefix("Current Date: ")
-        expected = SUMMARY_PROMPT_TEMPLATE.format(
-            content=content, current_date=current_date
-        )
-        assert sent_prompt == expected
 
     @pytest.mark.asyncio
     async def test_hierarchical_reduce_uses_bounded_prompt_for_short_combined_text(

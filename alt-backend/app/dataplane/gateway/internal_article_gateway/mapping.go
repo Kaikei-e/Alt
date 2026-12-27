@@ -57,11 +57,12 @@ func toPortArticleContent(ac *alt_db.InternalArticleContent) *internal_article_p
 		return nil
 	}
 	return &internal_article_port.ArticleContent{
-		ID:      ac.ID,
-		Title:   ac.Title,
-		Content: ac.Content,
-		URL:     ac.URL,
-		UserID:  ac.UserID,
+		ID:          ac.ID,
+		Title:       ac.Title,
+		Content:     ac.Content,
+		URL:         ac.URL,
+		UserID:      ac.UserID,
+		PublishedAt: domain.SourcePublishedAt(ac.PublishedAt, ac.FeedPubDate, ac.CreatedAt),
 	}
 }
 

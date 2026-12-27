@@ -52,9 +52,10 @@ func (r *externalAPIRepository) SummarizeArticle(ctx context.Context, article *d
 	r.logger.InfoContext(ctx, "summarizing article", "article_id", article.ID)
 
 	payload := driver.ArticlePayload{
-		ID:      article.ID,
-		Title:   article.Title,
-		Content: article.Content,
+		ID:          article.ID,
+		Title:       article.Title,
+		Content:     article.Content,
+		PublishedAt: article.PublishedAt,
 	}
 
 	// Use existing driver function
@@ -123,9 +124,10 @@ func (r *externalAPIRepository) StreamSummarizeArticle(ctx context.Context, arti
 	r.logger.InfoContext(ctx, "streaming summary for article", "article_id", article.ID)
 
 	payload := driver.ArticlePayload{
-		ID:      article.ID,
-		Title:   article.Title,
-		Content: article.Content,
+		ID:          article.ID,
+		Title:       article.Title,
+		Content:     article.Content,
+		PublishedAt: article.PublishedAt,
 	}
 
 	// Use driver function for streaming

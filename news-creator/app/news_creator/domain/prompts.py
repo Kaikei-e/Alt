@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
+from datetime import date
 from typing import Protocol
 
 logger = logging.getLogger(__name__)
@@ -238,8 +239,7 @@ CRITICAL OUTPUT REQUIREMENTS:
 
 ARTICLE TO SUMMARIZE:
 ---
-Current Date: {current_date}
-{content}
+{published_line}{content}
 ---
 
 Write 3-5 paragraphs in Japanese with specific facts, numbers, dates, and proper nouns. Count characters as you write. Target 300-1000 characters. CRITICAL: Complete your output - do not truncate mid-sentence. Always end with a complete sentence.
@@ -269,8 +269,7 @@ RULES AND CONSTRAINTS:
 
 ARTICLE TO SUMMARIZE:
 ---
-Current Date: {current_date}
-{content}
+{published_line}{content}
 ---
 
 Write a faithful Japanese summary of at most {max_chars} characters using only facts in the article. Shorter is fine. End with a complete sentence.
@@ -279,19 +278,25 @@ Write a faithful Japanese summary of at most {max_chars} characters using only f
 """)
 
 
-def format_summary_prompt(content: str, current_date: str) -> str:
+def format_published_line(published_on: date | None) -> str:
+    """Render the date line of a summary prompt; empty when the date is unknown."""
+    return f"Published: {published_on.isoformat()}\n" if published_on else ""
+
+
+def format_summary_prompt(content: str, published_on: date | None) -> str:
     """Format the summary prompt, bounding target length for short articles."""
+    published_line = format_published_line(published_on)
     source_len = len(content.strip())
     if source_len < SHORT_ARTICLE_MAX_CHARS:
         return SHORT_SUMMARY_PROMPT_TEMPLATE.format(
             content=content,
-            current_date=current_date,
+            published_line=published_line,
             max_chars=source_len,
             sentences="1-2" if source_len < _VERY_SHORT_ARTICLE_MAX_CHARS else "2-4",
         )
     return SUMMARY_PROMPT_TEMPLATE.format(
         content=content,
-        current_date=current_date,
+        published_line=published_line,
     )
 
 

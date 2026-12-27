@@ -57,6 +57,7 @@ def _create_streaming_response(
             article_id=request.article_id,
             content=request.content,
             priority=request.priority,
+            published_at=request.published_at,
         )
         logger.info(
             "Stream generator created, creating StreamingResponse with heartbeat",
@@ -119,6 +120,7 @@ async def _handle_summarize_request(
             article_id=request.article_id,
             content=request.content,
             priority=request.priority,
+            published_at=request.published_at,
         )
 
         return SummarizeResponse(
