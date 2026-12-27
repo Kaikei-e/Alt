@@ -193,7 +193,7 @@ def setup_logging(enable_otel: bool = True) -> None:
         if otel_config.enabled:
             instrumentor = LoggingInstrumentor()
             if not instrumentor.is_instrumented_by_opentelemetry:
-                instrumentor.instrument(set_logging_format=False)
+                instrumentor.instrument(set_logging_format=False, enable_log_auto_instrumentation=False)
             otel_handler = get_otel_logging_handler()
             if otel_handler is not None:
                 root_logger.addHandler(otel_handler)

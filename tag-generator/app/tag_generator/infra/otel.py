@@ -1,7 +1,9 @@
 """OpenTelemetry provider for tag-generator service."""
 
+import logging
 import os
 import re
+import threading
 from collections.abc import Callable
 from pathlib import Path
 
@@ -20,6 +22,7 @@ from opentelemetry.sdk.trace.export import BatchSpanProcessor
 _RFC6750_B64TOKEN = re.compile(r"^[A-Za-z0-9\-._~+/]+=*\Z")
 
 _DEFAULT_TIMEOUT_S = 7.0  # finite cap; SDK supplies its own value when calling post()
+_SHUTDOWN_TIMEOUT_S = 3.0
 
 
 def _cap_timeout(timeout: object) -> object:
@@ -181,11 +184,24 @@ def init_otel_provider(config: OTelConfig | None = None) -> Callable[[], None]:
     )
 
     def shutdown() -> None:
-        """Shutdown OTel providers gracefully."""
-        tracer_provider.force_flush()
-        logger_provider.force_flush()
-        tracer_provider.shutdown()
-        logger_provider.shutdown()
+        """Send what is queued, but give up after _SHUTDOWN_TIMEOUT_S."""
+        # A failed export logs an error; that must not land in the queue being emptied.
+        root_logger = logging.getLogger()
+        for handler in root_logger.handlers[:]:
+            if isinstance(handler, LoggingHandler):
+                root_logger.removeHandler(handler)
+
+        def send_remaining() -> None:
+            tracer_provider.shutdown()
+            logger_provider.shutdown()
+
+        sender = threading.Thread(target=send_remaining, name="otel-shutdown", daemon=True)
+        sender.start()
+        sender.join(_SHUTDOWN_TIMEOUT_S)
+        if sender.is_alive():
+            log.warning("otel_shutdown_timed_out", timeout_seconds=_SHUTDOWN_TIMEOUT_S)
+            trace_exporter.shutdown()
+            log_exporter.shutdown()
         trace_session.close()
         log_session.close()
 
