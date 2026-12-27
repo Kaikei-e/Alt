@@ -109,6 +109,7 @@ function handleKeydown(event: KeyboardEvent) {
 	) {
 		return;
 	}
+	if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
 	if (event.key === "Escape") {
 		event.preventDefault();
 		closeReaderOverlay();
