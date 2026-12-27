@@ -3,7 +3,6 @@ package retrieval
 import (
 	"log/slog"
 	"sort"
-	"time"
 
 	"rag-orchestrator/internal/domain"
 )
@@ -101,7 +100,6 @@ func interleaveHits(hitsOriginal []domain.SearchResult, hitsExpanded []ContextIt
 				ChunkText:       res.Chunk.Content,
 				URL:             res.URL,
 				Title:           res.Title,
-				PublishedAt:     res.Chunk.CreatedAt.Format(time.RFC3339),
 				Score:           res.Score,
 				ScoreKind:       res.ScoreKind,
 				DocumentVersion: res.DocumentVersion,
@@ -138,7 +136,6 @@ func allocateLegacy(hitsOriginal []domain.SearchResult, hitsExpanded []ContextIt
 				ChunkText:       res.Chunk.Content,
 				URL:             res.URL,
 				Title:           res.Title,
-				PublishedAt:     res.Chunk.CreatedAt.Format(time.RFC3339),
 				Score:           res.Score,
 				ScoreKind:       res.ScoreKind,
 				DocumentVersion: res.DocumentVersion,

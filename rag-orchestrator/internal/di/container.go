@@ -222,34 +222,6 @@ func NewApplicationComponents(cfg *config.Config, pool *pgxpool.Pool, log *slog.
 		}
 	}
 
-	// Retrieve usecase
-	retrieveUsecase := usecase.NewRetrieveContextUsecase(
-		chunkRepo, docRepo, embedder, generator, searchClient, queryExpander,
-		retrievalConfig, log, opts...,
-	)
-
-	// Answer usecase
-	promptBuilder := usecase.NewXMLPromptBuilder("Answer in Japanese.")
-	articleScopedStrategy := usecase.NewArticleScopedStrategyWithRanker(
-		docRepo, chunkRepo, log, queryExpander, embedder, versionChunkRanker,
-	)
-	log.Info("article_scoped_vector_ranking_enabled",
-		slog.String("embedder_model", cfg.Embedder.Model))
-	var causalAssessor *usecase.RetrievalQualityAssessor
-
-	// Agentic RAG options (ADR-000568)
-	answerOpts := []usecase.AnswerUsecaseOption{
-		usecase.WithCacheConfig(cfg.Cache.Size, time.Duration(cfg.Cache.TTL)*time.Minute),
-		usecase.WithStrategy(usecase.IntentArticleScoped, articleScopedStrategy),
-		usecase.WithStrategy(usecase.IntentTemporal, usecase.NewTemporalStrategy(retrieveUsecase, log)),
-		usecase.WithStrategy(usecase.IntentComparison, usecase.NewComparisonStrategy(retrieveUsecase, log)),
-		usecase.WithStrategy(usecase.IntentTopicDeepDive, usecase.NewTopicDeepDiveStrategy(retrieveUsecase, log)),
-		usecase.WithStrategy(usecase.IntentFactCheck, usecase.NewFactCheckStrategy(retrieveUsecase, log)),
-		usecase.WithQueryClassifier(usecase.NewQueryClassifier(nil, 0)),
-	}
-	// Tool dispatcher (Agentic RAG: subintent-driven tool selection + synthesis tools)
-	relatedArticlesTool := tools.NewRelatedArticlesTool(searchClient)
-
 	// Connect-RPC client for alt-data-hub — the single owner of alt_db
 	// (ADR-000954 D3) and the only route this service has to it. Every
 	// alt_db-backed adapter below shares this one client: they all speak
@@ -275,6 +247,39 @@ func NewApplicationComponents(cfg *config.Config, pool *pgxpool.Pool, log *slog.
 		slog.String("url", cfg.DataHub.MTLSURL),
 		slog.String("server_name", cfg.DataHub.ServerName),
 		slog.Int("timeout_seconds", cfg.DataHub.Timeout))
+
+	publicationDates := altdb.NewDataHubPublicationDatesClient(dataHubClient, log)
+	opts = append(opts, usecase.WithContextPublicationDates(publicationDates))
+	log.Info("publication_dates_enabled", slog.String("source", "alt-data-hub"))
+
+	// Retrieve usecase
+	retrieveUsecase := usecase.NewRetrieveContextUsecase(
+		chunkRepo, docRepo, embedder, generator, searchClient, queryExpander,
+		retrievalConfig, log, opts...,
+	)
+
+	// Answer usecase
+	promptBuilder := usecase.NewXMLPromptBuilder("Answer in Japanese.")
+	articleScopedStrategy := usecase.NewArticleScopedStrategyWithRanker(
+		docRepo, chunkRepo, log, queryExpander, embedder, versionChunkRanker,
+		usecase.WithArticlePublicationDates(publicationDates),
+	)
+	log.Info("article_scoped_vector_ranking_enabled",
+		slog.String("embedder_model", cfg.Embedder.Model))
+	var causalAssessor *usecase.RetrievalQualityAssessor
+
+	// Agentic RAG options (ADR-000568)
+	answerOpts := []usecase.AnswerUsecaseOption{
+		usecase.WithCacheConfig(cfg.Cache.Size, time.Duration(cfg.Cache.TTL)*time.Minute),
+		usecase.WithStrategy(usecase.IntentArticleScoped, articleScopedStrategy),
+		usecase.WithStrategy(usecase.IntentTemporal, usecase.NewTemporalStrategy(retrieveUsecase, log)),
+		usecase.WithStrategy(usecase.IntentComparison, usecase.NewComparisonStrategy(retrieveUsecase, log)),
+		usecase.WithStrategy(usecase.IntentTopicDeepDive, usecase.NewTopicDeepDiveStrategy(retrieveUsecase, log)),
+		usecase.WithStrategy(usecase.IntentFactCheck, usecase.NewFactCheckStrategy(retrieveUsecase, log)),
+		usecase.WithQueryClassifier(usecase.NewQueryClassifier(nil, 0)),
+	}
+	// Tool dispatcher (Agentic RAG: subintent-driven tool selection + synthesis tools)
+	relatedArticlesTool := tools.NewRelatedArticlesTool(searchClient)
 
 	tagCloudClient := altdb.NewDataHubTagCloudClient(dataHubClient, log)
 	articlesByTagClient := altdb.NewDataHubArticlesByTagClient(dataHubClient, log)
@@ -350,6 +355,7 @@ func NewApplicationComponents(cfg *config.Config, pool *pgxpool.Pool, log *slog.
 	answerOpts = append(answerOpts,
 		usecase.WithNeighborSearcher(neighborSearcher),
 		usecase.WithNeighborEncoder(embedder),
+		usecase.WithRelatedPublicationDates(publicationDates),
 	)
 	log.Info("neighbor_searcher_enabled",
 		slog.String("bm25_source", cfg.Hybrid.BM25Source),

@@ -126,7 +126,6 @@ func FuseResults(
 						ChunkText:       res.Chunk.Content,
 						URL:             res.URL,
 						Title:           res.Title,
-						PublishedAt:     res.Chunk.CreatedAt.Format(time.RFC3339),
 						DocumentVersion: res.DocumentVersion,
 						ChunkID:         res.Chunk.ID,
 						ArticleID:       res.ArticleID,

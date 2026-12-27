@@ -33,8 +33,7 @@ const BM25MaxConcurrency = 4
 // Candidate-scoped retrieval runs the vector arm alone. SearchBM25 takes no
 // article filter, so a BM25 arm would search the whole corpus and
 // fuseHybridResults would inject its out-of-scope hits — a 24h Morning Letter
-// citing a half-year-old article, dated year 1 because a BM25-only hit has no
-// Chunk.CreatedAt.
+// citing a half-year-old article.
 func EmbedAndSearch(
 	ctx context.Context,
 	sc *StageContext,

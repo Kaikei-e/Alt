@@ -242,7 +242,7 @@ func TestXMLPromptBuilder_V1BoundsContextTitle(t *testing.T) {
 	assert.Contains(t, user, strings.Repeat("あ", retrievedTitleRuneLimit)+"...")
 }
 
-// PublishedAt is formatted from Chunk.CreatedAt by every producer today, so
+// PublishedAt is formatted from a parsed timestamp by every producer today, so
 // this is defence-in-depth: the attribute is interpolated with %q next to the
 // title and must not be the one slot left able to close the wrapper.
 func TestPromptBuilders_PublishedAtCannotEscapeItsWrapper(t *testing.T) {

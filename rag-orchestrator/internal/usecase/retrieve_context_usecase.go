@@ -55,7 +55,7 @@ type ContextItem struct {
 	ChunkText   string
 	URL         string
 	Title       string
-	PublishedAt string // ISO8601 string
+	PublishedAt string // ISO8601 publication date, "" when unknown
 	Score       float32
 	// ScoreKind declares which space Score lives in. Only a cross-encoder
 	// score may be compared against the calibrated quality thresholds; a
@@ -206,8 +206,14 @@ func (u *retrieveContextUsecase) Execute(ctx context.Context, input RetrieveCont
 		return nil, err
 	}
 
+	contexts := convertContextItems(out.Contexts)
+	dates := lookUpPublicationDates(ctx, u.dates, contextArticleIDs(contexts), u.logger)
+	for i := range contexts {
+		contexts[i].PublishedAt = datelineOf(dates, contexts[i].ArticleID)
+	}
+
 	return &RetrieveContextOutput{
-		Contexts:        convertContextItems(out.Contexts),
+		Contexts:        contexts,
 		ExpandedQueries: out.ExpandedQueries,
 		BM25HitCount:    out.BM25HitCount,
 		PreRerankOrder:  out.PreRerankOrder,
@@ -222,7 +228,6 @@ func convertContextItems(items []retrieval.ContextItem) []ContextItem {
 			ChunkText:       item.ChunkText,
 			URL:             item.URL,
 			Title:           item.Title,
-			PublishedAt:     item.PublishedAt,
 			Score:           item.Score,
 			ScoreKind:       item.ScoreKind,
 			RerankScore:     item.RerankScore,

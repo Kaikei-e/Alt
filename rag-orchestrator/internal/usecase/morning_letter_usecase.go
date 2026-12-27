@@ -153,10 +153,8 @@ func (u *morningLetterUsecase) Execute(ctx context.Context, input MorningLetterI
 		}, nil
 	}
 
-	// 3. Extract article IDs for context retrieval and index the authoritative
-	// publication times. ContextItem.PublishedAt is derived from
-	// rag_chunks.created_at (the index time), so alt-backend's published_at is
-	// the only real publication date available to the boost and the citations.
+	// 3. Extract article IDs for context retrieval and index the times
+	// alt-backend reports for them, which the boost and the citations use.
 	// A zero value means alt-backend could not report one (see
 	// adapter/altdb/article_client.go) and must stay "unknown".
 	articleIDs := make([]string, len(articles))
@@ -269,13 +267,9 @@ func (u *morningLetterUsecase) Execute(ctx context.Context, input MorningLetterI
 // time and increases the scores of recent ones using the configurable boost
 // factors from TemporalBoostConfig.
 //
-// The PublishedAt the retrieval pipeline fills in is rag_chunks.created_at
-// (see retrieval/allocate.go), i.e. the index time: after a re-index every
-// chunk carries the same instant, which makes the boost a no-op and hands the
-// prompt and the citations an index date dressed up as a publication date.
-// publishedAt therefore carries alt-backend's article metadata, keyed by
-// article ID. A context whose article has no known publication date keeps its
-// raw score and carries no date at all rather than an invented one.
+// publishedAt carries alt-backend's article metadata, keyed by article ID. A
+// context whose article has no known publication date keeps its raw score and
+// carries no date at all rather than an invented one.
 func (u *morningLetterUsecase) applyTemporalBoost(contexts []ContextItem, publishedAt map[string]time.Time, now time.Time) []ContextItem {
 	unresolved := 0
 	for i := range contexts {

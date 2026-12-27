@@ -1027,6 +1027,12 @@ func (u *answerWithRAGUsecase) buildRelatedCitations(
 		return nil
 	}
 
+	hitIDs := make([]string, len(hits))
+	for i, h := range hits {
+		hitIDs[i] = h.ArticleID
+	}
+	dates := lookUpPublicationDates(ctx, u.dates, hitIDs, u.logger)
+
 	related := make([]Citation, 0, len(hits))
 	for _, h := range hits {
 		related = append(related, Citation{
@@ -1037,7 +1043,7 @@ func (u *answerWithRAGUsecase) buildRelatedCitations(
 			Score:           h.Score,
 			DocumentVersion: h.DocumentVersion,
 			ArticleID:       h.ArticleID,
-			PublishedAt:     h.Chunk.CreatedAt.Format(time.RFC3339),
+			PublishedAt:     datelineOf(dates, h.ArticleID),
 		})
 	}
 	return related
