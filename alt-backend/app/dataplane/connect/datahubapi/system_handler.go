@@ -63,11 +63,15 @@ func (h *Handler) ListRecentArticles(ctx context.Context, req *connect.Request[d
 
 	items := make([]*datahubv1.RecentArticleItem, len(out.Articles))
 	for i, a := range out.Articles {
+		publishedAt := ""
+		if !a.PublishedAt.IsZero() {
+			publishedAt = a.PublishedAt.Format(time.RFC3339)
+		}
 		items[i] = &datahubv1.RecentArticleItem{
 			Id:          a.ID.String(),
 			Title:       a.Title,
 			Url:         a.URL,
-			PublishedAt: a.PublishedAt.Format(time.RFC3339),
+			PublishedAt: publishedAt,
 			FeedId:      a.FeedID.String(),
 			Tags:        a.Tags,
 		}

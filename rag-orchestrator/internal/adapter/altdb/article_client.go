@@ -93,8 +93,10 @@ func (c *DataHubArticleClient) GetRecentArticles(ctx context.Context, withinHour
 		// "just published".
 		publishedAt, err := time.Parse(time.RFC3339, item.GetPublishedAt())
 		if err != nil {
-			c.logger.Warn("invalid published_at, keeping zero value",
-				slog.String("published_at", item.GetPublishedAt()))
+			if item.GetPublishedAt() != "" {
+				c.logger.Warn("invalid published_at, keeping zero value",
+					slog.String("published_at", item.GetPublishedAt()))
+			}
 			publishedAt = time.Time{}
 		}
 

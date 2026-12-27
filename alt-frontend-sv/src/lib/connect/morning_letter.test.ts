@@ -114,6 +114,23 @@ describe("morning_letter read service client", () => {
 	// =========================================================================
 
 	describe("streamMorningLetterChat", () => {
+		it.each(["2026-04-07", undefined])(
+			"asks about the edition that is open: %s",
+			(targetDate) => {
+				mockChatClient.streamChat.mockReturnValue(makeAsyncStream([]));
+
+				streamMorningLetterChat(mockTransport, {
+					messages: [{ role: "user", content: "What happened?" }],
+					withinHours: 48,
+					targetDate,
+				});
+
+				const request = mockChatClient.streamChat.mock.calls[0]?.[0];
+				expect(request.withinHours).toBe(48);
+				expect(request.targetDate).toBe(targetDate);
+			},
+		);
+
 		it("calls onComplete exactly once when delta events are followed by a done event", async () => {
 			mockChatClient.streamChat.mockReturnValue(
 				makeAsyncStream([

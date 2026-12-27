@@ -742,7 +742,7 @@ type ArticleRef struct {
 	ID          string    `json:"id"`
 	Title       string    `json:"title"`
 	URL         string    `json:"url"`
-	PublishedAt time.Time `json:"published_at"`
+	PublishedAt time.Time `json:"published_at,omitzero"`
 }
 
 // TimeWindowResponse represents the time range in the response

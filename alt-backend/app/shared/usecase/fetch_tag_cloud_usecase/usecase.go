@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	defaultMaxStale = 24 * time.Hour
+	defaultMaxStale = 7 * 24 * time.Hour
 	computeTimeout  = 30 * time.Second
 )
 

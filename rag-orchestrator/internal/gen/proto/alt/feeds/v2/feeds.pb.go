@@ -1558,8 +1558,11 @@ type StreamTranslateResponse struct {
 	FullTranslation *string `protobuf:"bytes,5,opt,name=full_translation,json=fullTranslation,proto3,oneof" json:"full_translation,omitempty"`
 	// Target language ISO-639-1 code of the translation
 	TargetLanguage string `protobuf:"bytes,6,opt,name=target_language,json=targetLanguage,proto3" json:"target_language,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Whether the article was too long and only its first part was translated.
+	// Set on the final response.
+	IsTruncated   bool `protobuf:"varint,7,opt,name=is_truncated,json=isTruncated,proto3" json:"is_truncated,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *StreamTranslateResponse) Reset() {
@@ -1632,6 +1635,13 @@ func (x *StreamTranslateResponse) GetTargetLanguage() string {
 		return x.TargetLanguage
 	}
 	return ""
+}
+
+func (x *StreamTranslateResponse) GetIsTruncated() bool {
+	if x != nil {
+		return x.IsTruncated
+	}
+	return false
 }
 
 // MarkAsReadRequest is the request for marking an article as read
@@ -2960,7 +2970,7 @@ const file_alt_feeds_v2_feeds_proto_rawDesc = "" +
 	"\b_contentB\b\n" +
 	"\x06_titleB\x12\n" +
 	"\x10_target_languageB\x10\n" +
-	"\x0e_force_refresh\"\xf4\x01\n" +
+	"\x0e_force_refresh\"\x97\x02\n" +
 	"\x17StreamTranslateResponse\x12\x14\n" +
 	"\x05chunk\x18\x01 \x01(\tR\x05chunk\x12\x19\n" +
 	"\bis_final\x18\x02 \x01(\bR\aisFinal\x12\x1d\n" +
@@ -2968,7 +2978,8 @@ const file_alt_feeds_v2_feeds_proto_rawDesc = "" +
 	"article_id\x18\x03 \x01(\tR\tarticleId\x12\x1b\n" +
 	"\tis_cached\x18\x04 \x01(\bR\bisCached\x12.\n" +
 	"\x10full_translation\x18\x05 \x01(\tH\x00R\x0ffullTranslation\x88\x01\x01\x12'\n" +
-	"\x0ftarget_language\x18\x06 \x01(\tR\x0etargetLanguageB\x13\n" +
+	"\x0ftarget_language\x18\x06 \x01(\tR\x0etargetLanguage\x12!\n" +
+	"\fis_truncated\x18\a \x01(\bR\visTruncatedB\x13\n" +
 	"\x11_full_translation\"4\n" +
 	"\x11MarkAsReadRequest\x12\x1f\n" +
 	"\varticle_url\x18\x01 \x01(\tR\n" +

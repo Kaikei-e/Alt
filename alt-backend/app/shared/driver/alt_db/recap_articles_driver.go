@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 )
@@ -147,5 +148,9 @@ func clampFullText(ctx context.Context, articleID uuid.UUID, body string) string
 		"original_bytes", len(body),
 		"max_bytes", constants.MaxRecapArticleBytes,
 	)
-	return body[:constants.MaxRecapArticleBytes]
+	end := constants.MaxRecapArticleBytes
+	for !utf8.RuneStart(body[end]) {
+		end--
+	}
+	return body[:end]
 }

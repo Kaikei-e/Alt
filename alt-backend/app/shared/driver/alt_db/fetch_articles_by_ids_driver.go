@@ -5,6 +5,7 @@ import (
 	"alt/utils/logger"
 	"context"
 	"errors"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -37,6 +38,8 @@ func (r *ArticleRepository) FetchArticlesByIDs(ctx context.Context, articleIDs [
 			a.title,
 			a.content,
 			a.url,
+			a.published_at,
+			(SELECT f.pub_date FROM feeds f WHERE f.id = a.feed_id) as pub_date,
 			a.created_at,
 			COALESCE(ARRAY_AGG(ft.tag_name) FILTER (WHERE ft.tag_name IS NOT NULL), '{}') as tags
 		FROM articles a
@@ -58,17 +61,19 @@ func (r *ArticleRepository) FetchArticlesByIDs(ctx context.Context, articleIDs [
 	for rows.Next() {
 		var a domain.Article
 		var tags []string
+		var onArticle, onFeedItem *time.Time
 
 		err := rows.Scan(
-			&a.ID, &a.FeedID, &a.Title, &a.Content, &a.URL, &a.CreatedAt, &tags,
+			&a.ID, &a.FeedID, &a.Title, &a.Content, &a.URL, &onArticle, &onFeedItem, &a.CreatedAt, &tags,
 		)
 		if err != nil {
 			logger.Logger.ErrorContext(ctx, "Failed to scan article row", "error", err)
 			return nil, errors.New("error scanning article")
 		}
 
-		// Set defaults for missing fields
-		a.PublishedAt = a.CreatedAt
+		if at := domain.SourcePublishedAt(onArticle, onFeedItem, a.CreatedAt); at != nil {
+			a.PublishedAt = *at
+		}
 		a.UpdatedAt = a.CreatedAt
 		a.Tags = tags
 		// Summary, Author, Language, TenantID remain as zero values (empty string/UUID)

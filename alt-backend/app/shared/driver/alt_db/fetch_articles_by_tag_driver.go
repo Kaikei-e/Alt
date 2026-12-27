@@ -10,48 +10,66 @@ import (
 	"github.com/google/uuid"
 )
 
+// LIMIT must not reach the tag join: the planner would walk every newer article looking for a tag used long ago.
+
 const fetchArticlesByTagFirstPageWithUserQuery = `
+	WITH tagged AS MATERIALIZED (
+		SELECT a.id, a.created_at
+		FROM article_tags at
+		INNER JOIN articles a ON a.id = at.article_id
+		WHERE at.feed_tag_id = $1 AND a.user_id = $2 AND a.deleted_at IS NULL
+	)
 	SELECT a.id, a.title, a.url, a.created_at, a.feed_id, COALESCE(f.title, '') as feed_title
-	FROM articles a
-	INNER JOIN article_tags at ON a.id = at.article_id
+	FROM (SELECT id FROM tagged ORDER BY created_at DESC, id DESC LIMIT $3) page
+	INNER JOIN articles a ON a.id = page.id
 	LEFT JOIN feeds f ON a.feed_id = f.id
-	WHERE at.feed_tag_id = $1 AND a.user_id = $2 AND a.deleted_at IS NULL
 	ORDER BY a.created_at DESC, a.id DESC
-	LIMIT $3
 `
 
 const fetchArticlesByTagPaginatedWithUserQuery = `
+	WITH tagged AS MATERIALIZED (
+		SELECT a.id, a.created_at
+		FROM article_tags at
+		INNER JOIN articles a ON a.id = at.article_id
+		WHERE at.feed_tag_id = $1 AND a.user_id = $2 AND a.deleted_at IS NULL
+		AND a.created_at < $3
+	)
 	SELECT a.id, a.title, a.url, a.created_at, a.feed_id, COALESCE(f.title, '') as feed_title
-	FROM articles a
-	INNER JOIN article_tags at ON a.id = at.article_id
+	FROM (SELECT id FROM tagged ORDER BY created_at DESC, id DESC LIMIT $4) page
+	INNER JOIN articles a ON a.id = page.id
 	LEFT JOIN feeds f ON a.feed_id = f.id
-	WHERE at.feed_tag_id = $1 AND a.user_id = $2 AND a.deleted_at IS NULL
-	AND a.created_at < $3
 	ORDER BY a.created_at DESC, a.id DESC
-	LIMIT $4
 `
 
 const fetchArticlesByTagNameFirstPageWithUserQuery = `
-	SELECT DISTINCT a.id, a.title, a.url, a.created_at, a.feed_id, COALESCE(f.title, '') as feed_title
-	FROM articles a
-	INNER JOIN article_tags at ON a.id = at.article_id
-	INNER JOIN feed_tags ft ON at.feed_tag_id = ft.id
+	WITH tagged AS MATERIALIZED (
+		SELECT DISTINCT a.id, a.created_at
+		FROM feed_tags ft
+		INNER JOIN article_tags at ON at.feed_tag_id = ft.id
+		INNER JOIN articles a ON a.id = at.article_id
+		WHERE ft.tag_name = $1 AND a.user_id = $2 AND a.deleted_at IS NULL
+	)
+	SELECT a.id, a.title, a.url, a.created_at, a.feed_id, COALESCE(f.title, '') as feed_title
+	FROM (SELECT id FROM tagged ORDER BY created_at DESC, id DESC LIMIT $3) page
+	INNER JOIN articles a ON a.id = page.id
 	LEFT JOIN feeds f ON a.feed_id = f.id
-	WHERE ft.tag_name = $1 AND a.user_id = $2 AND a.deleted_at IS NULL
 	ORDER BY a.created_at DESC, a.id DESC
-	LIMIT $3
 `
 
 const fetchArticlesByTagNamePaginatedWithUserQuery = `
-	SELECT DISTINCT a.id, a.title, a.url, a.created_at, a.feed_id, COALESCE(f.title, '') as feed_title
-	FROM articles a
-	INNER JOIN article_tags at ON a.id = at.article_id
-	INNER JOIN feed_tags ft ON at.feed_tag_id = ft.id
+	WITH tagged AS MATERIALIZED (
+		SELECT DISTINCT a.id, a.created_at
+		FROM feed_tags ft
+		INNER JOIN article_tags at ON at.feed_tag_id = ft.id
+		INNER JOIN articles a ON a.id = at.article_id
+		WHERE ft.tag_name = $1 AND a.user_id = $2 AND a.deleted_at IS NULL
+		AND a.created_at < $3
+	)
+	SELECT a.id, a.title, a.url, a.created_at, a.feed_id, COALESCE(f.title, '') as feed_title
+	FROM (SELECT id FROM tagged ORDER BY created_at DESC, id DESC LIMIT $4) page
+	INNER JOIN articles a ON a.id = page.id
 	LEFT JOIN feeds f ON a.feed_id = f.id
-	WHERE ft.tag_name = $1 AND a.user_id = $2 AND a.deleted_at IS NULL
-	AND a.created_at < $3
 	ORDER BY a.created_at DESC, a.id DESC
-	LIMIT $4
 `
 
 // FetchArticlesByTag retrieves articles associated with a specific tag for the Tag Trail feature.

@@ -83,6 +83,59 @@ describe("useTranslate", () => {
 		expect(t.translation).toBe("最初の段落です。\n\n二番目の段落です。");
 	});
 
+	it("tells a translation of the first part from a whole one", () => {
+		const t = useTranslate();
+		t.translate("https://example.com/article", "art-1");
+		const first = captureAdapterCallbacks();
+		first.updateState("最初の部分");
+		first.onComplete({ articleId: "art-1", isTruncated: true });
+		expect(t.isPartial).toBe(true);
+
+		t.translate("https://example.com/article", "art-1", "Title", "ja", true);
+		expect(t.isPartial).toBe(false);
+		const second = captureAdapterCallbacks();
+		second.updateState("全文");
+		second.onComplete({ articleId: "art-1", isTruncated: false });
+		expect(t.isPartial).toBe(false);
+	});
+
+	it("forgets a partial translation on reset()", () => {
+		const t = useTranslate();
+		t.translate("https://example.com/article", "art-1");
+		captureAdapterCallbacks().onComplete({
+			articleId: "art-1",
+			isTruncated: true,
+		});
+		t.reset();
+		expect(t.isPartial).toBe(false);
+	});
+
+	it.each(["[canceled] context canceled", "BodyStreamBuffer was aborted"])(
+		"does not pass off a stream cut by the network as a finished translation: %s",
+		(message) => {
+			const t = useTranslate();
+			t.translate("https://example.com/article", "art-1");
+			const { updateState, onError } = captureAdapterCallbacks();
+			updateState("途中まで");
+			onError(new Error(message));
+
+			expect(t.isTranslating).toBe(false);
+			expect(t.translation).toBe("途中まで");
+			expect(t.translationError).toBe(message);
+			expect(t.buttonState).toBe("error");
+		},
+	);
+
+	it("keeps quiet when the reader stopped the translation", () => {
+		const t = useTranslate();
+		t.translate("https://example.com/article", "art-1");
+		const { onError } = captureAdapterCallbacks();
+		onError(new DOMException("The operation was aborted.", "AbortError"));
+
+		expect(t.isTranslating).toBe(false);
+		expect(t.translationError).toBeNull();
+	});
+
 	it("toggles between translated and original view without restarting stream", () => {
 		const t = useTranslate();
 		t.translate("https://example.com/article", "art-1");

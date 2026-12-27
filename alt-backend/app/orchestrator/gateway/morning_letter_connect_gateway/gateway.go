@@ -43,10 +43,14 @@ func (g *Gateway) StreamChat(
 	ctx context.Context,
 	messages []*morningletterv2.ChatMessage,
 	withinHours int32,
+	targetDate string,
 ) (*connect.ServerStreamForClient[morningletterv2.StreamChatResponse], error) {
 	req := &morningletterv2.StreamChatRequest{
 		Messages:    messages,
 		WithinHours: withinHours,
+	}
+	if targetDate != "" {
+		req.TargetDate = &targetDate
 	}
 
 	g.logger.Info("calling rag-orchestrator MorningLetter.StreamChat",

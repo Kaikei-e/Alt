@@ -62,6 +62,7 @@ from news_creator.domain.models import (
     RecapSummaryRequest,
     RecapSummaryResponse,
     Reference,
+    StreamSignal,
     SummaryMetadata,
     ThemeGenerateRequest,
     ThemeGenerateResponse,
@@ -165,7 +166,14 @@ def _register_translate_routes(app: FastAPI, provider_state: dict[str, Any]) -> 
             ),
         )
 
+    async def _stream_partial_translation(
+        *_args: object, **_kwargs: object
+    ) -> AsyncIterator[str]:
+        yield "First part."
+        yield StreamSignal.TRUNCATED
+
     mock_translate_usecase.translate = AsyncMock(side_effect=_dynamic_translate)
+    mock_translate_usecase.translate_stream = _stream_partial_translation
     app.include_router(translate_mod.create_translate_router(mock_translate_usecase))
 
 
@@ -476,6 +484,7 @@ def _create_provider_app() -> FastAPI:
         "the LLM model is loaded and ready for morning letter generation": _set_default,
         "card generation fails validation and is rejected": _set_card_generation_rejected,
         "theme generation fails validation and is rejected": _set_theme_generation_rejected,
+        "the article is longer than one translation can cover": _set_default,
         "the LLM queue is full": _set_queue_full,
         # acolyte-orchestrator's provider state for /api/v1/summarize replay.
         "news-creator is ready": _set_default,

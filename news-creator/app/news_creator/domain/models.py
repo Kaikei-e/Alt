@@ -3,6 +3,7 @@
 import re
 from dataclasses import dataclass
 from datetime import date
+from enum import StrEnum
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -76,6 +77,12 @@ class SummaryMetadata:
 
 
 ALLOWED_TARGET_LANGUAGES: frozenset[str] = frozenset({"ja", "en"})
+
+
+class StreamSignal(StrEnum):
+    """An item of a text stream that tells the reader something about the text."""
+
+    TRUNCATED = "truncated"
 
 
 class TranslateRequest(StrictFrozenModel):

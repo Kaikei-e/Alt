@@ -61,6 +61,16 @@ func extractSSEEvent(eventStr string) (string, error) {
 	return result.String(), nil
 }
 
+// isTruncatedSSEEvent reports whether news-creator marks the translation as covering only the first part of the article.
+func isTruncatedSSEEvent(eventStr string) bool {
+	for line := range strings.Lines(eventStr) {
+		if name, ok := strings.CutPrefix(line, "event:"); ok && strings.TrimSpace(name) == "truncated" {
+			return true
+		}
+	}
+	return false
+}
+
 // extractSSEData extracts data content from an SSE event string, decoding JSON if possible.
 func extractSSEData(eventStr string) string {
 	data, err := extractSSEEvent(eventStr)

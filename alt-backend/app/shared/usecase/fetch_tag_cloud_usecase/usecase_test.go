@@ -524,9 +524,9 @@ func TestFetchTagCloudUsecase_StaleWhileRevalidate(t *testing.T) {
 			t.Fatalf("initial Execute: %v", err)
 		}
 
-		// Advance past maxStale (24h)
+		// Advance past maxStale
 		nowMu.Lock()
-		currentTime = currentTime.Add(24*time.Hour + time.Minute)
+		currentTime = currentTime.Add(defaultMaxStale + time.Minute)
 		nowMu.Unlock()
 
 		got, _, err := usecase.Execute(ctx, 300)

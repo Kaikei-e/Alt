@@ -65,6 +65,46 @@ vi.mock("#lib/hooks/useSummarize.svelte.js", () => ({
 	}),
 }));
 
+const idleTranslator = {
+	translation: null as string | null,
+	isTranslating: false,
+	isPartial: false,
+	translationError: null as string | null,
+	showTranslation: false,
+	targetLanguage: "ja",
+	buttonState: "idle" as "idle" | "loading" | "error" | "success",
+};
+let translatorState = $state({ ...idleTranslator });
+vi.mock("#lib/hooks/useTranslate.svelte.js", () => ({
+	useTranslate: () => ({
+		get translation() {
+			return translatorState.translation;
+		},
+		get isTranslating() {
+			return translatorState.isTranslating;
+		},
+		get isPartial() {
+			return translatorState.isPartial;
+		},
+		get translationError() {
+			return translatorState.translationError;
+		},
+		get showTranslation() {
+			return translatorState.showTranslation;
+		},
+		get targetLanguage() {
+			return translatorState.targetLanguage;
+		},
+		get buttonState() {
+			return translatorState.buttonState;
+		},
+		translate: vi.fn(),
+		toggleView: vi.fn(),
+		abort: vi.fn(),
+		reset: vi.fn(),
+	}),
+}));
+
 import ArticleReaderBody from "./ArticleReaderBody.svelte";
 import { createArticleReader } from "./createArticleReader.svelte.js";
 
@@ -88,6 +128,7 @@ describe("ArticleReaderBody + createArticleReader", () => {
 		);
 		summarizerOverride = {};
 		speechStateOverride = "idle";
+		translatorState = { ...idleTranslator };
 	});
 
 	it("renders fetched content, retries unstamped ResourceExhausted once, and ends reading session on unmount", async () => {
@@ -206,5 +247,100 @@ describe("ArticleReaderBody + createArticleReader", () => {
 
 		await unmount();
 		cleanup();
+	});
+
+	async function renderTranslation(state: Partial<typeof idleTranslator>) {
+		translatorState = { ...idleTranslator, showTranslation: true, ...state };
+		mockGetFeedContent.mockResolvedValueOnce({
+			content: "<p>Original body.</p>",
+			article_id: "art-tr",
+		});
+		let reader!: ReturnType<typeof createArticleReader>;
+		const cleanup = $effect.root(() => {
+			reader = createArticleReader({
+				getArticleId: () => "art-tr",
+				getUrl: () => "https://example.com/translate",
+				getTitle: () => "Translated Article",
+				getSurface: () => ReadingSurface.ARTICLE_PAGE,
+			});
+		});
+		const view = await render(ArticleReaderBody, { props: { reader } });
+		const banner = testPage.getByTestId("article-translation-banner");
+		await expect.element(banner).toBeInTheDocument();
+		return {
+			label: (text: string) => banner.getByText(text, { exact: true }),
+			partialNotice: testPage.getByTestId("translation-partial"),
+			sentinel: () =>
+				view.container.querySelector<HTMLElement>(".reading-end-sentinel"),
+			leave: async () => {
+				await view.unmount();
+				cleanup();
+			},
+		};
+	}
+
+	it("says when only the first part of a long article was translated", async () => {
+		const view = await renderTranslation({
+			translation: "最初の部分です。",
+			isPartial: true,
+			buttonState: "success",
+		});
+
+		await expect
+			.element(view.label("PARTIALLY TRANSLATED · JA"))
+			.toBeInTheDocument();
+		await expect
+			.element(view.partialNotice)
+			.toHaveTextContent(
+				"This article is too long to translate in full. Only the first part is shown.",
+			);
+		await view.leave();
+	});
+
+	it("calls a whole translation translated and adds no notice", async () => {
+		const view = await renderTranslation({
+			translation: "全文です。",
+			buttonState: "success",
+		});
+
+		await expect.element(view.label("TRANSLATED · JA")).toBeInTheDocument();
+		await expect.element(view.partialNotice).not.toBeInTheDocument();
+		await view.leave();
+	});
+
+	it("does not call an interrupted translation translated", async () => {
+		const view = await renderTranslation({
+			translation: "途中まで",
+			translationError: "[internal] stream cut",
+			buttonState: "error",
+		});
+
+		await expect
+			.element(view.label("TRANSLATION INTERRUPTED · JA"))
+			.toBeInTheDocument();
+		await expect
+			.element(testPage.getByTestId("translation-interrupted"))
+			.toBeInTheDocument();
+		await view.leave();
+	});
+
+	it("does not offer the end of the article to the reading record while a translation is arriving", async () => {
+		const view = await renderTranslation({
+			translation: "",
+			isTranslating: true,
+			buttonState: "loading",
+		});
+		expect(view.sentinel()?.getClientRects().length).toBe(0);
+
+		translatorState = {
+			...translatorState,
+			translation: "全文です。",
+			isTranslating: false,
+			buttonState: "success",
+		};
+		await vi.waitFor(() =>
+			expect(view.sentinel()?.getClientRects().length).toBe(1),
+		);
+		await view.leave();
 	});
 });

@@ -25,6 +25,7 @@ import (
 
 	appconfig "pre-processor/config"
 	"pre-processor/domain"
+	"pre-processor/driver"
 	"pre-processor/repository"
 )
 
@@ -391,6 +392,48 @@ func TestNewsCreatorTranslateContract(t *testing.T) {
 			assert.Equal(t, "article-tr-001", apiResp.ArticleID)
 			assert.Equal(t, "ja", apiResp.TargetLanguage)
 			assert.NotEmpty(t, apiResp.Translation)
+			return nil
+		})
+	require.NoError(t, err)
+}
+
+func TestNewsCreatorPartialTranslateStreamContract(t *testing.T) {
+	const stream = "data: \"First part.\"\n\nevent: truncated\ndata: \"\"\n\n"
+	mockProvider := newNewsCreatorPact(t)
+
+	err := mockProvider.
+		AddInteraction().
+		Given("the article is longer than one translation can cover").
+		UponReceiving("a streaming translate request for an article that is too long").
+		WithRequest(http.MethodPost, "/api/v1/translate", func(b *consumer.V3RequestBuilder) {
+			b.JSONBody(matchers.MapMatcher{
+				"article_id":      matchers.Like("article-tr-002"),
+				"content":         matchers.Like("This is an English article to translate into Japanese."),
+				"target_language": matchers.String("ja"),
+				"stream":          matchers.Equality(true),
+				"priority":        matchers.String("high"),
+			})
+		}).
+		WillRespondWith(http.StatusOK, func(b *consumer.V3ResponseBuilder) {
+			b.Body("text/event-stream; charset=utf-8", []byte(stream))
+		}).
+		ExecuteTest(t, func(config consumer.MockServerConfig) error {
+			cfg := &appconfig.Config{NewsCreator: appconfig.NewsCreatorConfig{
+				Host: fmt.Sprintf("http://%s:%d", config.Host, config.Port),
+			}}
+			body, err := driver.StreamArticleTranslatorAPIClient(
+				context.Background(),
+				driver.ArticlePayload{ID: "article-tr-002", Content: "<p>This is an English article to translate into Japanese.</p>"},
+				"ja", false, cfg, slog.New(slog.DiscardHandler), "high", http.DefaultClient,
+			)
+			if err != nil {
+				return fmt.Errorf("translate request failed: %w", err)
+			}
+			defer body.Close()
+
+			received, err := io.ReadAll(body)
+			require.NoError(t, err)
+			assert.Equal(t, stream, string(received))
 			return nil
 		})
 	require.NoError(t, err)

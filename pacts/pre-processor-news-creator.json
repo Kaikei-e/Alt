@@ -4,6 +4,63 @@
   },
   "interactions": [
     {
+      "description": "a streaming translate request for an article that is too long",
+      "providerStates": [
+        {
+          "name": "the article is longer than one translation can cover"
+        }
+      ],
+      "request": {
+        "body": {
+          "article_id": "article-tr-002",
+          "content": "This is an English article to translate into Japanese.",
+          "priority": "high",
+          "stream": true,
+          "target_language": "ja"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "matchingRules": {
+          "body": {
+            "$.article_id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.content": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.stream": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "equality"
+                }
+              ]
+            }
+          }
+        },
+        "method": "POST",
+        "path": "/api/v1/translate"
+      },
+      "response": {
+        "body": "data: \"First part.\"\n\nevent: truncated\ndata: \"\"\n\n",
+        "headers": {
+          "Content-Type": "text/event-stream;charset=utf-8"
+        },
+        "status": 200
+      }
+    },
+    {
       "description": "a summarize request for a normal article",
       "providerStates": [
         {
