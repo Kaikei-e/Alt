@@ -7,6 +7,8 @@ import (
 	"search-indexer/logger"
 	"search-indexer/port"
 	"search-indexer/usecase"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -122,6 +124,9 @@ func TestHandler_SearchArticles_Success(t *testing.T) {
 	}
 	if resp.Msg.GetHits()[0].GetId() != "1" {
 		t.Errorf("Hit ID = %q, want %q", resp.Msg.GetHits()[0].GetId(), "1")
+	}
+	if got := resp.Msg.GetHits()[0].GetTags(); !slices.Equal(got, []string{"go", "test"}) {
+		t.Errorf("Tags = %v, want the indexed tags", got)
 	}
 	if resp.Msg.GetEstimatedTotalHits() != 1 {
 		t.Errorf("EstimatedTotalHits = %d, want 1", resp.Msg.GetEstimatedTotalHits())
@@ -339,8 +344,18 @@ func TestHandler_SearchRecaps_WithQuery(t *testing.T) {
 	if len(resp.Msg.GetHits()) != 1 {
 		t.Fatalf("Hits count = %d, want 1", len(resp.Msg.GetHits()))
 	}
-	if resp.Msg.GetHits()[0].GetGenre() != "tech" {
-		t.Errorf("Genre = %q, want %q", resp.Msg.GetHits()[0].GetGenre(), "tech")
+	hit := resp.Msg.GetHits()[0]
+	if hit.GetGenre() != "tech" {
+		t.Errorf("Genre = %q, want %q", hit.GetGenre(), "tech")
+	}
+	if got := hit.GetTopTerms(); !slices.Equal(got, []string{"ai", "golang"}) {
+		t.Errorf("TopTerms = %v, want the indexed terms", got)
+	}
+	if got := hit.GetBullets(); !slices.Equal(got, []string{"bullet1"}) {
+		t.Errorf("Bullets = %v, want the indexed bullets", got)
+	}
+	if got := hit.GetTags(); !slices.Equal(got, []string{"artificial-intelligence"}) {
+		t.Errorf("Tags = %v, want the indexed tags", got)
 	}
 	if resp.Msg.GetEstimatedTotalHits() != 1 {
 		t.Errorf("EstimatedTotalHits = %d, want 1", resp.Msg.GetEstimatedTotalHits())
@@ -422,5 +437,112 @@ func TestHandler_SearchRecaps_NeitherQueryNorTagName(t *testing.T) {
 	}
 	if connectErr.Code() != connect.CodeInvalidArgument {
 		t.Errorf("Error code = %v, want InvalidArgument", connectErr.Code())
+	}
+}
+
+type recordingAuthHub struct {
+	fakeAuthHub
+	tokens []string
+}
+
+func (r *recordingAuthHub) IntrospectToken(ctx context.Context, token string) (*port.TokenIntrospection, error) {
+	r.tokens = append(r.tokens, token)
+	return r.fakeAuthHub.IntrospectToken(ctx, token)
+}
+
+type countingSearchEngine struct {
+	mockSearchEngine
+	searches int
+}
+
+func (c *countingSearchEngine) SearchByUserIDWithPagination(ctx context.Context, query string, userID string, offset, limit int64) ([]domain.SearchDocument, int64, error) {
+	c.searches++
+	return c.mockSearchEngine.SearchByUserIDWithPagination(ctx, query, userID, offset, limit)
+}
+
+// The stub hub answers with the token itself as the subject.
+func TestHandler_SearchArticles_TokenSource(t *testing.T) {
+	tests := []struct {
+		name          string
+		authorization string
+		backendToken  string
+		wantCode      connect.Code
+		wantVerified  []string
+	}{
+		{name: "bearer token", authorization: "Bearer user1", wantVerified: []string{"user1"}},
+		{name: "backend token only", backendToken: "user1", wantVerified: []string{"user1"}},
+		{name: "backend token beside a non-bearer header", authorization: "Basic dXNlcjE=", backendToken: "user1", wantVerified: []string{"user1"}},
+		{name: "bearer token of another user", authorization: "Bearer user2", wantCode: connect.CodePermissionDenied, wantVerified: []string{"user2"}},
+		{name: "non-bearer header only", authorization: "user1", wantCode: connect.CodeUnauthenticated},
+		{name: "no header", wantCode: connect.CodeUnauthenticated},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			engine := &countingSearchEngine{}
+			hub := &recordingAuthHub{}
+			handler := NewHandler(usecase.NewSearchByUserUsecase(engine), nil, usecase.NewAuthUsecase(hub))
+			req := connect.NewRequest(&searchv2.SearchArticlesRequest{Query: "test", UserId: "user1", Limit: 10})
+			if tt.authorization != "" {
+				req.Header().Set("Authorization", tt.authorization)
+			}
+			if tt.backendToken != "" {
+				req.Header().Set("X-Alt-Backend-Token", tt.backendToken)
+			}
+
+			_, err := handler.SearchArticles(context.Background(), req)
+
+			wantSearches := 0
+			if tt.wantCode == 0 {
+				wantSearches = 1
+				if err != nil {
+					t.Errorf("SearchArticles() error = %v, want nil", err)
+				}
+			} else if got := connect.CodeOf(err); got != tt.wantCode {
+				t.Errorf("code = %v, want %v (err = %v)", got, tt.wantCode, err)
+			}
+			if engine.searches != wantSearches {
+				t.Errorf("searches = %d, want %d", engine.searches, wantSearches)
+			}
+			if !slices.Equal(hub.tokens, tt.wantVerified) {
+				t.Errorf("verified tokens = %q, want %q", hub.tokens, tt.wantVerified)
+			}
+		})
+	}
+}
+
+func TestHandler_SearchRecaps_InputLengthLimit(t *testing.T) {
+	longest := strings.Repeat("a", 1000)
+	tooLong := longest + "a"
+
+	tests := []struct {
+		name     string
+		req      *searchv2.SearchRecapsRequest
+		wantCode connect.Code
+		wantSent string
+	}{
+		{name: "longest query", req: &searchv2.SearchRecapsRequest{Query: &longest}, wantSent: longest},
+		{name: "longest tag", req: &searchv2.SearchRecapsRequest{TagName: longest}, wantSent: longest},
+		{name: "query one byte over", req: &searchv2.SearchRecapsRequest{Query: &tooLong}, wantCode: connect.CodeInvalidArgument},
+		{name: "tag one byte over", req: &searchv2.SearchRecapsRequest{TagName: tooLong}, wantCode: connect.CodeInvalidArgument},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			engine := &mockRecapSearchEngine{}
+			handler := NewHandler(nil, usecase.NewSearchRecapsUsecase(engine), usecase.NewAuthUsecase(&fakeAuthHub{}))
+
+			_, err := handler.SearchRecaps(context.Background(), connect.NewRequest(tt.req))
+
+			if tt.wantCode == 0 && err != nil {
+				t.Errorf("SearchRecaps() error = %v, want nil", err)
+			}
+			if tt.wantCode != 0 && connect.CodeOf(err) != tt.wantCode {
+				t.Errorf("code = %v, want %v", connect.CodeOf(err), tt.wantCode)
+			}
+			if engine.lastQuery != tt.wantSent {
+				t.Errorf("the search engine received %d bytes, want %d", len(engine.lastQuery), len(tt.wantSent))
+			}
+		})
 	}
 }
