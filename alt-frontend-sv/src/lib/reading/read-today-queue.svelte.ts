@@ -40,6 +40,23 @@ interface OverlayAdd {
 	untilMs: number;
 }
 
+interface OverlayRemove {
+	untilMs: number;
+	queuedUpToMs: number;
+}
+
+function queuedAtMs(item: ReadTodayQueueItem): number {
+	return item.queuedAt?.getTime() ?? 0;
+}
+
+function isRemoved(
+	item: ReadTodayQueueItem,
+	localRemoves: Map<string, OverlayRemove>,
+): boolean {
+	const removal = localRemoves.get(item.articleId);
+	return removal !== undefined && queuedAtMs(item) <= removal.queuedUpToMs;
+}
+
 export function getLocalMidnight(date: Date = new Date()): Date {
 	return new Date(
 		date.getFullYear(),
@@ -55,7 +72,7 @@ export function getLocalMidnight(date: Date = new Date()): Date {
 function mergeOverlay(
 	serverItems: ReadTodayQueueItem[],
 	localAdds: Map<string, OverlayAdd>,
-	localRemoves: Map<string, number>,
+	localRemoves: Map<string, OverlayRemove>,
 	nowMs: number,
 ): ReadTodayQueueItem[] {
 	for (const [id, entry] of localAdds) {
@@ -63,8 +80,8 @@ function mergeOverlay(
 			localAdds.delete(id);
 		}
 	}
-	for (const [id, untilMs] of localRemoves) {
-		if (untilMs <= nowMs) {
+	for (const [id, entry] of localRemoves) {
+		if (entry.untilMs <= nowMs) {
 			localRemoves.delete(id);
 		}
 	}
@@ -73,13 +90,13 @@ function mergeOverlay(
 	const seenIds = new Set<string>();
 
 	for (const item of serverItems) {
-		if (localRemoves.has(item.articleId)) continue;
+		if (isRemoved(item, localRemoves)) continue;
 		result.push(item);
 		seenIds.add(item.articleId);
 	}
 
 	for (const [id, entry] of localAdds) {
-		if (localRemoves.has(id) || seenIds.has(id)) continue;
+		if (isRemoved(entry.item, localRemoves) || seenIds.has(id)) continue;
 		result.push(entry.item);
 		seenIds.add(id);
 	}
@@ -116,7 +133,7 @@ export function createReadTodayQueueStore(deps: ReadTodayQueueStoreDeps = {}) {
 	let pendingNotice = $state<string | null>(null);
 
 	const localAdds = new Map<string, OverlayAdd>();
-	const localRemoves = new Map<string, number>();
+	const localRemoves = new Map<string, OverlayRemove>();
 	let refreshToken = 0;
 
 	function recompute() {
@@ -176,6 +193,7 @@ export function createReadTodayQueueStore(deps: ReadTodayQueueStoreDeps = {}) {
 		if (!articleId) {
 			throw new Error("articleId is required to queue an article");
 		}
+		const sentAt = new Date(now());
 		const result = await sendQueue({ ...input, articleId });
 		if (result.cap > 0) {
 			cap = result.cap;
@@ -192,11 +210,11 @@ export function createReadTodayQueueStore(deps: ReadTodayQueueStoreDeps = {}) {
 				url: input.url?.trim() || "",
 				sourceName: input.sourceName?.trim() || "",
 				imageUrl: input.imageUrl?.trim() || "",
-				queuedAt: new Date(nowMs),
+				queuedAt: sentAt,
 				expiresAt: new Date(nowMs + FORTY_EIGHT_HOURS_MS),
 			};
 			localAdds.set(articleId, {
-				item: fromServer ?? fallbackItem,
+				item: { ...(fromServer ?? fallbackItem), queuedAt: sentAt },
 				untilMs: nowMs + LOCAL_OVERLAY_TTL_MS,
 			});
 			hasLoaded = true;
@@ -215,7 +233,10 @@ export function createReadTodayQueueStore(deps: ReadTodayQueueStoreDeps = {}) {
 		const previousRemove = localRemoves.get(targetId);
 
 		localAdds.delete(targetId);
-		localRemoves.set(targetId, nowMs + LOCAL_OVERLAY_TTL_MS);
+		localRemoves.set(targetId, {
+			untilMs: nowMs + LOCAL_OVERLAY_TTL_MS,
+			queuedUpToMs: Number.POSITIVE_INFINITY,
+		});
 		recompute();
 
 		try {
@@ -223,7 +244,7 @@ export function createReadTodayQueueStore(deps: ReadTodayQueueStoreDeps = {}) {
 			serverItems = serverItems.filter((item) => item.articleId !== targetId);
 		} catch (err) {
 			localRemoves.delete(targetId);
-			if (previousRemove !== undefined && previousRemove > now()) {
+			if (previousRemove !== undefined && previousRemove.untilMs > now()) {
 				localRemoves.set(targetId, previousRemove);
 			}
 			if (previousAdd !== undefined) {
@@ -234,19 +255,27 @@ export function createReadTodayQueueStore(deps: ReadTodayQueueStoreDeps = {}) {
 		}
 	}
 
-	function applyReadArticleIds(articleIds: readonly string[]): void {
-		if (!articleIds || articleIds.length === 0) return;
-		const nowMs = now();
-		const idSet = new Set<string>();
-		for (const rawId of articleIds) {
-			const id = rawId.trim();
-			if (!id) continue;
-			idSet.add(id);
+	// Same rule as the server: only a reading that began after the article was queued takes it off.
+	function applyReadArticleIds(
+		articleIds: readonly string[],
+		readingStartedAtMs: ReadonlyMap<string, number>,
+	): void {
+		const untilMs = now() + LOCAL_OVERLAY_TTL_MS;
+		for (const id of articleIds) {
+			const startedAtMs = readingStartedAtMs.get(id);
+			if (startedAtMs === undefined) continue;
+			const added = localAdds.get(id);
+			if (added && queuedAtMs(added.item) > startedAtMs) continue;
 			localAdds.delete(id);
-			localRemoves.set(id, nowMs + LOCAL_OVERLAY_TTL_MS);
+			localRemoves.set(id, {
+				untilMs,
+				queuedUpToMs: Math.max(
+					localRemoves.get(id)?.queuedUpToMs ?? startedAtMs,
+					startedAtMs,
+				),
+			});
 		}
-		if (idSet.size === 0) return;
-		serverItems = serverItems.filter((item) => !idSet.has(item.articleId));
+		serverItems = serverItems.filter((item) => !isRemoved(item, localRemoves));
 		recompute();
 	}
 

@@ -469,7 +469,7 @@ describe("createReadingEventQueue", () => {
 				surface: ReadingSurface.SWIPE,
 			},
 		});
-		expect(onReadArticleIds).toHaveBeenCalledWith([artOpenedId]);
+		expect(onReadArticleIds).toHaveBeenCalledWith([artOpenedId], new Map());
 	});
 
 	it("hands over when the reading of each reported article began, the earliest one if there are several", async () => {
@@ -551,7 +551,7 @@ describe("createReadingEventQueue", () => {
 
 		expect(queue.size).toBe(0);
 		expect(send.mock.calls[1]?.[0]?.[0]?.clientEventId).toBe("id-1");
-		expect(onReadArticleIds).toHaveBeenCalledWith([artRetryId]);
+		expect(onReadArticleIds).toHaveBeenCalledWith([artRetryId], new Map());
 	});
 
 	it("ignores non-UUID articleIds at the enqueue boundary for every article event type", async () => {

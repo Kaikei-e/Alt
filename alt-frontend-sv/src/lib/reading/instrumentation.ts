@@ -172,8 +172,11 @@ export function createReadingInstrumentation(
 		string,
 		(articleIds: string[]) => void
 	>();
-	const handleReadArticleIds = (ids: string[]) => {
-		options.onReadArticleIds?.(ids);
+	const handleReadArticleIds = (
+		ids: string[],
+		readingStartedAtMs: ReadonlyMap<string, number>,
+	) => {
+		options.onReadArticleIds?.(ids, readingStartedAtMs);
 		const invoked = new Set<(articleIds: string[]) => void>();
 		for (const id of ids) {
 			const cb = articleReadListeners.get(id);
@@ -338,8 +341,8 @@ export function createReadingInstrumentation(
 }
 
 const defaultInstrumentation = createReadingInstrumentation({
-	onReadArticleIds: (ids) => {
-		readTodayQueue.applyReadArticleIds(ids);
+	onReadArticleIds: (ids, readingStartedAtMs) => {
+		readTodayQueue.applyReadArticleIds(ids, readingStartedAtMs);
 	},
 });
 

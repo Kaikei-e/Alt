@@ -208,7 +208,10 @@ describe("E2E mock backend server", () => {
 			await fetch(`${baseUrl}/alt.reading.v1.ReadingService/QueueArticle`, {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ articleId }),
+				body: JSON.stringify({
+					articleId,
+					occurredAt: new Date(Date.now() - 60_000).toISOString(),
+				}),
 			});
 
 			const res = await fetch(
