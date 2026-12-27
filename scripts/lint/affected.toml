@@ -53,6 +53,7 @@ targets = ["alt-frontend-sv"]
 [[rules]]
 name = "altctl"
 paths = [
+  ".altctl.yaml",
   ".github/workflows/altctl-go.yaml",
   "kratos/**",
   "pki-agent/scripts/bootstrap-pki-provisioner.sh",
