@@ -176,6 +176,32 @@ def test_pipeline_basic_flow() -> None:
     assert response.evidence_budget.sentences > 0
 
 
+def test_headings_and_list_items_are_not_glued_to_a_sentence() -> None:
+    documents = [
+        _document(
+            "en",
+            "How the city library changes its opening hours\n"
+            "Visitors can now borrow up to ten books at a time.\n"
+            "Related: the best reading rooms in town",
+        ),
+        _document(
+            "ja",
+            "図書館の開館時間と貸出の決まりが来月から変わります\n"
+            "市は利用者の声を受けて開館時間を延ばすと発表した。\n"
+            "関連記事 市内の読書室を比べてみました",
+        ),
+        _document("list", "Opening hours of the reading rooms\nA list of the rooms by district"),
+    ]
+
+    cluster = _run_single_cluster(documents)
+
+    assert {rep.source.source_id: rep.text for rep in cluster.representatives} == {
+        "en": "Visitors can now borrow up to ten books at a time.",
+        "ja": "市は利用者の声を受けて開館時間を延ばすと発表した。",
+        "list": "Opening hours of the reading rooms A list of the rooms by district",
+    }
+
+
 def test_pipeline_keeps_clusters_non_empty_even_when_articles_reused() -> None:
     settings = Settings(model_id="fake", max_sentences_per_cluster=1)
     pipeline = EvidencePipeline(settings=settings, embedder=FakeEmbedder(), process_pool=None)
