@@ -212,6 +212,7 @@ describe("Swipe visual preview page first card", () => {
 			.toHaveAttribute("src", ROW_IMAGE);
 		expect(resolveOgImage).toHaveBeenCalledExactlyOnceWith(
 			"row-image-resolved",
+			"https://example.com/image-resolved",
 		);
 	});
 

@@ -281,8 +281,9 @@ describe("VisualPreviewCard", () => {
 			});
 
 			await vi.waitFor(() => expect(resolveOgImage).toHaveBeenCalled());
-			expect(resolveOgImage).toHaveBeenCalledWith("feeds-row-uuid-1");
-			expect(resolveOgImage).not.toHaveBeenCalledWith(mockFeed.id);
+			expect(resolveOgImage.mock.calls).toEqual([
+				["feeds-row-uuid-1", mockFeed.link],
+			]);
 
 			await expect
 				.element(page.getByTestId("thumbnail-image"))

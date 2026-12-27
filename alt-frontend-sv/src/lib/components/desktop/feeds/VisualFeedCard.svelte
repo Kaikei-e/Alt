@@ -42,7 +42,7 @@ const image = createProxyImage({
 	// back as "no feed has an image". Absent on surfaces built without a
 	// feeds.id (search results come from Meilisearch hits), and the resolver
 	// settles an empty key on `absent` without a request.
-	resolve: () => ogImageResolver().resolve(feed.feedId ?? ""),
+	resolve: () => ogImageResolver().resolve(feed.feedId ?? "", feed.link),
 });
 
 function handleClick() {

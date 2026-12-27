@@ -55,7 +55,7 @@ async function resolveThumbnail(): Promise<OgImageOutcome> {
 	if (url) return { status: "resolved", url };
 	// Once this card is gone, `feed` is the feed of the card that replaced it.
 	if (isGone) return { status: "unavailable", retryAfterMs: null };
-	return ogImageResolver().resolve(feed.feedId ?? "");
+	return ogImageResolver().resolve(feed.feedId ?? "", feed.link);
 }
 
 const SWIPE_THRESHOLD = 60;

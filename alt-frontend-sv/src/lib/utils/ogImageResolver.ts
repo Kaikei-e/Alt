@@ -4,9 +4,9 @@
  * Cards enter the viewport and request resolution independently as singletons.
  * Instead of an all-or-nothing batch await barrier where a slow publisher
  * scrape or politeness wait freezes all cards in the batch, requests are
- * dispatched independently via a work-conserving queue with a concurrency cap
- * (`maxConcurrent`, default 4). When any request completes, the next queued card
- * begins immediately.
+ * dispatched independently, two to a site and eight in all. The server asks one
+ * site one page at a time, so a third request to the same site would only hold a
+ * slot that another site's card could use.
  *
  * What is *not* remembered is an answer that says "not yet". Two different
  * things say it. One is a failure to ask at all: `ResolveOgImages` fetches the
@@ -27,8 +27,8 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { OgImageResolution } from "#lib/connect/feeds/ogImages.js";
 import { FAILURE_SCOPE_HEADER } from "./errorClassification";
+import { ImageLoadQueue } from "./imageLoadQueue";
 import { OG_RETRY_CEILING_MS } from "./ogImageRetry";
-import { createRequestQueue } from "./requestQueue";
 import { parseRetryAfter } from "./retryAfter";
 
 /**
@@ -53,13 +53,11 @@ export type OgImageOutcome =
 export interface OgImageResolverOptions {
 	/** Sends one singleton request. Returns the server's two lists for those feeds. */
 	send: (feedIds: string[]) => Promise<OgImageResolution>;
-	/** Maximum concurrent in-flight requests. Defaults to 4. */
-	maxConcurrent?: number;
 }
 
 export interface OgImageResolver {
-	/** Asks about this feed, bounded by the resolver's concurrency cap. */
-	resolve: (feedId: string) => Promise<OgImageOutcome>;
+	/** Asks about this feed, in turn with the other articles of the site `pageUrl` is on. */
+	resolve: (feedId: string, pageUrl: string) => Promise<OgImageOutcome>;
 }
 
 const ABSENT: OgImageOutcome = { status: "absent" };
@@ -179,7 +177,7 @@ function classifyFailure(err: unknown): OgImageOutcome {
 export function createOgImageResolver(
 	options: OgImageResolverOptions,
 ): OgImageResolver {
-	const queue = createRequestQueue({ concurrency: options.maxConcurrent });
+	const queue = new ImageLoadQueue({ perHost: 2, global: 8 });
 
 	// Feeds whose answer is settled, with that answer. An `absent` value is
 	// "asked, and there is nothing to be had" — kept precisely so scrolling back
@@ -188,7 +186,34 @@ export function createOgImageResolver(
 	const settled = new Map<string, OgImageOutcome>();
 	const inFlight = new Map<string, Promise<OgImageOutcome>>();
 
-	function resolve(feedId: string): Promise<OgImageOutcome> {
+	async function ask(feedId: string, site: string): Promise<OgImageOutcome> {
+		const release = await queue.acquireHost(site);
+		try {
+			const outcome = outcomeFor(feedId, await options.send([feedId]));
+			// Only the server's settled answers are remembered.
+			// `unavailable` is a bar that will lift, so recording it
+			// would turn a five-second wait into a permanent blank.
+			if (outcome.status !== "unavailable") {
+				settled.set(feedId, outcome);
+			}
+			return outcome;
+		} catch (err) {
+			// A transport failure is ours, not the origin's answer. Only a
+			// classification that says "this will answer the same way
+			// forever" is remembered; anything else leaves the feed
+			// unsettled so the caller's ladder may ask again.
+			const outcome = classifyFailure(err);
+			if (outcome.status === "absent") {
+				settled.set(feedId, outcome);
+			}
+			return outcome;
+		} finally {
+			inFlight.delete(feedId);
+			release();
+		}
+	}
+
+	function resolve(feedId: string, pageUrl: string): Promise<OgImageOutcome> {
 		if (!feedId) return Promise.resolve(ABSENT);
 
 		const known = settled.get(feedId);
@@ -197,49 +222,12 @@ export function createOgImageResolver(
 		const pending = inFlight.get(feedId);
 		if (pending !== undefined) return pending;
 
-		let settle!: (outcome: OgImageOutcome) => void;
-		let fail!: (err: unknown) => void;
-		const promise = new Promise<OgImageOutcome>((s, f) => {
-			settle = s;
-			fail = f;
-		});
-
-		// Register inFlight BEFORE queueing/dispatching to prevent stale registration
-		// if send throws synchronously.
-		inFlight.set(feedId, promise);
-
-		queue
-			.add(async () => {
-				try {
-					const answer = await options.send([feedId]);
-					const outcome = outcomeFor(feedId, answer);
-					// Only the server's settled answers are remembered.
-					// `unavailable` is a bar that will lift, so recording it
-					// would turn a five-second wait into a permanent blank.
-					if (outcome.status !== "unavailable") {
-						settled.set(feedId, outcome);
-					}
-					return outcome;
-				} catch (err) {
-					// A transport failure is ours, not the origin's answer. Only a
-					// classification that says "this will answer the same way
-					// forever" is remembered; anything else leaves the feed
-					// unsettled so the caller's ladder may ask again.
-					const outcome = classifyFailure(err);
-					if (outcome.status === "absent") {
-						settled.set(feedId, outcome);
-					}
-					return outcome;
-				} finally {
-					inFlight.delete(feedId);
-				}
-			})
-			.then(settle, (err) => {
-				inFlight.delete(feedId);
-				fail(err);
-			});
-
-		return promise;
+		const asked = ask(
+			feedId,
+			URL.canParse(pageUrl) ? new URL(pageUrl).host : "",
+		);
+		inFlight.set(feedId, asked);
+		return asked;
 	}
 
 	return { resolve };

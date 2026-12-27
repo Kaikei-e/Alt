@@ -6,6 +6,8 @@ import { OG_RETRY_CEILING_MS } from "./ogImageRetry";
 
 const flush = () => new Promise((r) => setTimeout(r, 30));
 
+const PAGE = "https://site.example.com/story";
+
 /** One server answer, in the two-list shape `resolveOgImages` returns. */
 const answer = (
 	resolved: Record<string, string> = {},
@@ -24,8 +26,8 @@ describe("createOgImageResolver", () => {
 		const resolver = createOgImageResolver({ send });
 
 		const [a, b] = await Promise.all([
-			resolver.resolve("a"),
-			resolver.resolve("b"),
+			resolver.resolve("a", PAGE),
+			resolver.resolve("b", PAGE),
 		]);
 
 		expect(send).toHaveBeenCalledTimes(2);
@@ -39,12 +41,12 @@ describe("createOgImageResolver", () => {
 		const send = vi.fn().mockResolvedValue(answer({ a: "/proxy/a" }));
 		const resolver = createOgImageResolver({ send });
 
-		expect(await resolver.resolve("a")).toEqual({
+		expect(await resolver.resolve("a", PAGE)).toEqual({
 			status: "resolved",
 			url: "/proxy/a",
 		});
 		await flush();
-		expect(await resolver.resolve("a")).toEqual({
+		expect(await resolver.resolve("a", PAGE)).toEqual({
 			status: "resolved",
 			url: "/proxy/a",
 		});
@@ -100,7 +102,7 @@ describe("createOgImageResolver", () => {
 		expect(asked.slice(9)).toEqual(["busy-3"]);
 	});
 
-	it("bounds concurrent in-flight requests to maxConcurrent", async () => {
+	it("bounds concurrent in-flight requests to one site", async () => {
 		let inFlight = 0;
 		let maxObserved = 0;
 		const deferreds = new Map<
@@ -129,10 +131,10 @@ describe("createOgImageResolver", () => {
 				});
 			});
 		});
-		const resolver = createOgImageResolver({ send, maxConcurrent: 2 });
+		const resolver = createOgImageResolver({ send });
 
 		const promises = ["a", "b", "c", "d", "e"].map((id) =>
-			resolver.resolve(id),
+			resolver.resolve(id, PAGE),
 		);
 		await whenStarted("a");
 		await whenStarted("b");
@@ -173,8 +175,8 @@ describe("createOgImageResolver", () => {
 		});
 		const resolver = createOgImageResolver({ send });
 
-		const slowPromise = resolver.resolve("slow");
-		const fastPromise = resolver.resolve("fast");
+		const slowPromise = resolver.resolve("slow", PAGE);
+		const fastPromise = resolver.resolve("fast", PAGE);
 
 		// Fast card MUST resolve independently without waiting for slow card
 		const fastResult = await fastPromise;
@@ -212,14 +214,13 @@ describe("createOgImageResolver", () => {
 			return Promise.resolve(answer());
 		});
 
-		// Concurrency cap = 2
-		const resolver = createOgImageResolver({ send, maxConcurrent: 2 });
+		const resolver = createOgImageResolver({ send });
 
-		const pA = resolver.resolve("a");
-		const pB = resolver.resolve("b");
-		const pC = resolver.resolve("c");
+		const pA = resolver.resolve("a", PAGE);
+		const pB = resolver.resolve("b", PAGE);
+		const pC = resolver.resolve("c", PAGE);
 
-		await Promise.resolve();
+		await flush();
 		// Slots 1 and 2 are filled with "a" and "b"
 		expect(send).toHaveBeenCalledWith(["a"]);
 		expect(send).toHaveBeenCalledWith(["b"]);
@@ -228,7 +229,7 @@ describe("createOgImageResolver", () => {
 		// Slot 2 ("b") completes. "c" MUST start immediately while "a" is still pending in slot 1
 		resolveSlotB(answer({ b: "/proxy/b" }));
 		await pB;
-		await Promise.resolve();
+		await flush();
 
 		expect(send).toHaveBeenCalledWith(["c"]);
 		expect(await pC).toEqual({ status: "resolved", url: "/proxy/c" });
@@ -250,61 +251,16 @@ describe("createOgImageResolver", () => {
 		});
 		const resolver = createOgImageResolver({ send });
 
-		const firstAttempt = await resolver.resolve("retry-feed");
+		const firstAttempt = await resolver.resolve("retry-feed", PAGE);
 		expect(firstAttempt.status).toBe("unavailable");
 
 		// Retry must not be blocked by a stale inFlight promise
-		const secondAttempt = await resolver.resolve("retry-feed");
+		const secondAttempt = await resolver.resolve("retry-feed", PAGE);
 		expect(secondAttempt).toEqual({
 			status: "resolved",
 			url: "/proxy/retry-feed",
 		});
 		expect(send).toHaveBeenCalledTimes(2);
-	});
-
-	it("normalizes invalid or degenerate maxConcurrent options to safe positive integer", async () => {
-		for (const invalid of [NaN, Infinity, -3, 0, undefined]) {
-			const send = vi.fn().mockImplementation((ids: string[]) => {
-				const id = assertDefined(ids[0]);
-				return Promise.resolve(answer({ [id]: `/proxy/${id}` }));
-			});
-			const resolver = createOgImageResolver({ send, maxConcurrent: invalid });
-			const result = await resolver.resolve("test");
-			expect(result.status).toBe("resolved");
-		}
-
-		// Fractional should truncate to integer floor (e.g. 2.9 -> 2)
-		let inFlight = 0;
-		let maxObserved = 0;
-		const deferreds = new Map<
-			string,
-			(val: ReturnType<typeof answer>) => void
-		>();
-		const send = vi.fn().mockImplementation((ids: string[]) => {
-			inFlight++;
-			maxObserved = Math.max(maxObserved, inFlight);
-			const id = assertDefined(ids[0]);
-			return new Promise<ReturnType<typeof answer>>((resolve) => {
-				deferreds.set(id, resolve);
-			});
-		});
-		const resolver = createOgImageResolver({ send, maxConcurrent: 2.9 });
-		const p1 = resolver.resolve("f1");
-		const p2 = resolver.resolve("f2");
-		const p3 = resolver.resolve("f3");
-
-		await Promise.resolve();
-		expect(maxObserved).toBe(2);
-		expect(send).toHaveBeenCalledTimes(2);
-
-		assertDefined(deferreds.get("f1"))(answer({ f1: "/proxy/f1" }));
-		await p1;
-		await Promise.resolve();
-
-		expect(send).toHaveBeenCalledWith(["f3"]);
-		assertDefined(deferreds.get("f2"))(answer({ f2: "/proxy/f2" }));
-		assertDefined(deferreds.get("f3"))(answer({ f3: "/proxy/f3" }));
-		await Promise.all([p2, p3]);
 	});
 
 	it("releases concurrency slot when a request fails and continues processing queue", async () => {
@@ -318,12 +274,13 @@ describe("createOgImageResolver", () => {
 			if (ids.includes("fail")) return slotADeferred;
 			if (ids.includes("next"))
 				return Promise.resolve(answer({ next: "/proxy/next" }));
-			return Promise.resolve(answer());
+			return new Promise<never>(() => {});
 		});
-		const resolver = createOgImageResolver({ send, maxConcurrent: 1 });
+		const resolver = createOgImageResolver({ send });
 
-		const pFail = resolver.resolve("fail");
-		const pNext = resolver.resolve("next");
+		void resolver.resolve("still-asking", PAGE);
+		const pFail = resolver.resolve("fail", PAGE);
+		const pNext = resolver.resolve("next", PAGE);
 
 		await flush();
 		expect(send).toHaveBeenCalledWith(["fail"]);
@@ -348,8 +305,9 @@ describe("createOgImageResolver", () => {
 		const send = vi.fn().mockImplementation(() => pendingDeferred);
 		const resolver = createOgImageResolver({ send });
 
-		const p1 = resolver.resolve("same-feed");
-		const p2 = resolver.resolve("same-feed");
+		const p1 = resolver.resolve("same-feed", PAGE);
+		const p2 = resolver.resolve("same-feed", PAGE);
+		await flush();
 
 		expect(send).toHaveBeenCalledTimes(1);
 		expect(send).toHaveBeenCalledWith(["same-feed"]);
@@ -365,12 +323,12 @@ describe("createOgImageResolver", () => {
 			const send = vi.fn().mockResolvedValue(answer({ a: "/proxy/a" }));
 			const resolver = createOgImageResolver({ send });
 
-			expect(await resolver.resolve("a")).toEqual({
+			expect(await resolver.resolve("a", PAGE)).toEqual({
 				status: "resolved",
 				url: "/proxy/a",
 			});
 			await flush();
-			expect(await resolver.resolve("a")).toEqual({
+			expect(await resolver.resolve("a", PAGE)).toEqual({
 				status: "resolved",
 				url: "/proxy/a",
 			});
@@ -385,9 +343,9 @@ describe("createOgImageResolver", () => {
 			const send = vi.fn().mockResolvedValue(answer({}, { a: 0 }));
 			const resolver = createOgImageResolver({ send });
 
-			expect(await resolver.resolve("a")).toEqual({ status: "absent" });
+			expect(await resolver.resolve("a", PAGE)).toEqual({ status: "absent" });
 			await flush();
-			expect(await resolver.resolve("a")).toEqual({ status: "absent" });
+			expect(await resolver.resolve("a", PAGE)).toEqual({ status: "absent" });
 			await flush();
 
 			expect(send).toHaveBeenCalledTimes(1);
@@ -400,7 +358,7 @@ describe("createOgImageResolver", () => {
 				.mockResolvedValueOnce(answer({ a: "/proxy/a" }));
 			const resolver = createOgImageResolver({ send });
 
-			expect(await resolver.resolve("a")).toEqual({
+			expect(await resolver.resolve("a", PAGE)).toEqual({
 				status: "unavailable",
 				retryAfterMs: 5_000,
 			});
@@ -408,7 +366,7 @@ describe("createOgImageResolver", () => {
 
 			// Not remembered — the whole point of the bar is that the question
 			// may be put again once it lifts.
-			expect(await resolver.resolve("a")).toEqual({
+			expect(await resolver.resolve("a", PAGE)).toEqual({
 				status: "resolved",
 				url: "/proxy/a",
 			});
@@ -421,7 +379,7 @@ describe("createOgImageResolver", () => {
 				.mockResolvedValue(answer({}, { a: OG_RETRY_CEILING_MS }));
 			const resolver = createOgImageResolver({ send });
 
-			expect(await resolver.resolve("a")).toEqual({
+			expect(await resolver.resolve("a", PAGE)).toEqual({
 				status: "unavailable",
 				retryAfterMs: OG_RETRY_CEILING_MS,
 			});
@@ -435,9 +393,9 @@ describe("createOgImageResolver", () => {
 				.mockResolvedValue(answer({}, { a: OG_RETRY_CEILING_MS + 1 }));
 			const resolver = createOgImageResolver({ send });
 
-			expect(await resolver.resolve("a")).toEqual({ status: "absent" });
+			expect(await resolver.resolve("a", PAGE)).toEqual({ status: "absent" });
 			await flush();
-			expect(await resolver.resolve("a")).toEqual({ status: "absent" });
+			expect(await resolver.resolve("a", PAGE)).toEqual({ status: "absent" });
 			await flush();
 
 			expect(send).toHaveBeenCalledTimes(1);
@@ -467,14 +425,14 @@ describe("createOgImageResolver", () => {
 			const resolver = createOgImageResolver({ send });
 
 			const [a, b] = await Promise.all([
-				resolver.resolve("a"),
-				resolver.resolve("b"),
+				resolver.resolve("a", PAGE),
+				resolver.resolve("b", PAGE),
 			]);
 			expect(a).toEqual({ status: "unavailable", retryAfterMs: null });
 			expect(b).toEqual({ status: "resolved", url: "/proxy/b" });
 			await flush();
 
-			expect(await resolver.resolve("a")).toEqual({
+			expect(await resolver.resolve("a", PAGE)).toEqual({
 				status: "resolved",
 				url: "/proxy/a",
 			});
@@ -489,7 +447,7 @@ describe("createOgImageResolver", () => {
 				.mockResolvedValue(answer({ a: "/proxy/a" }, { a: 5_000 }));
 			const resolver = createOgImageResolver({ send });
 
-			expect(await resolver.resolve("a")).toEqual({
+			expect(await resolver.resolve("a", PAGE)).toEqual({
 				status: "resolved",
 				url: "/proxy/a",
 			});
@@ -503,7 +461,7 @@ describe("createOgImageResolver", () => {
 		const send = vi.fn().mockRejectedValue(new Error("network"));
 		const resolver = createOgImageResolver({ send });
 
-		expect(await resolver.resolve("a")).toEqual({
+		expect(await resolver.resolve("a", PAGE)).toEqual({
 			status: "unavailable",
 			retryAfterMs: null,
 		});
@@ -516,9 +474,9 @@ describe("createOgImageResolver", () => {
 			.mockResolvedValueOnce(answer({ a: "/proxy/a" }));
 		const resolver = createOgImageResolver({ send });
 
-		expect((await resolver.resolve("a")).status).toBe("unavailable");
+		expect((await resolver.resolve("a", PAGE)).status).toBe("unavailable");
 		await flush();
-		expect(await resolver.resolve("a")).toEqual({
+		expect(await resolver.resolve("a", PAGE)).toEqual({
 			status: "resolved",
 			url: "/proxy/a",
 		});
@@ -533,7 +491,7 @@ describe("createOgImageResolver", () => {
 		const send = vi.fn().mockRejectedValue(err);
 		const resolver = createOgImageResolver({ send });
 
-		expect(await resolver.resolve("a")).toEqual({
+		expect(await resolver.resolve("a", PAGE)).toEqual({
 			status: "unavailable",
 			retryAfterMs: 8000,
 		});
@@ -549,7 +507,7 @@ describe("createOgImageResolver", () => {
 			.mockRejectedValue(new ConnectError("deadline", Code.DeadlineExceeded));
 		const resolver = createOgImageResolver({ send });
 
-		expect((await resolver.resolve("a")).status).toBe("unavailable");
+		expect((await resolver.resolve("a", PAGE)).status).toBe("unavailable");
 	});
 
 	it("treats a refusal we cannot argue with as absent, and remembers it", async () => {
@@ -560,9 +518,9 @@ describe("createOgImageResolver", () => {
 			.mockRejectedValue(new ConnectError("disabled", Code.Unimplemented));
 		const resolver = createOgImageResolver({ send });
 
-		expect(await resolver.resolve("a")).toEqual({ status: "absent" });
+		expect(await resolver.resolve("a", PAGE)).toEqual({ status: "absent" });
 		await flush();
-		expect(await resolver.resolve("a")).toEqual({ status: "absent" });
+		expect(await resolver.resolve("a", PAGE)).toEqual({ status: "absent" });
 
 		expect(send).toHaveBeenCalledTimes(1);
 	});
@@ -577,6 +535,6 @@ describe("createOgImageResolver", () => {
 		const send = vi.fn().mockRejectedValue(err);
 		const resolver = createOgImageResolver({ send });
 
-		expect(await resolver.resolve("a")).toEqual({ status: "absent" });
+		expect(await resolver.resolve("a", PAGE)).toEqual({ status: "absent" });
 	});
 });
