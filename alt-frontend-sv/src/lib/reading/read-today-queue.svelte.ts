@@ -194,11 +194,14 @@ export function createReadTodayQueueStore(deps: ReadTodayQueueStoreDeps = {}) {
 			throw new Error("articleId is required to queue an article");
 		}
 		const sentAt = new Date(now());
+		const listAtSend = refreshToken;
 		const result = await sendQueue({ ...input, articleId });
 		if (result.cap > 0) {
 			cap = result.cap;
 		}
-		serverItems = result.items;
+		if (listAtSend === refreshToken) {
+			serverItems = result.items;
+		}
 
 		if (isQueueSuccessOutcome(result.outcome)) {
 			const nowMs = now();
