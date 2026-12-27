@@ -607,6 +607,56 @@ func TestGoTestRequiresCount1(t *testing.T) {
 	}
 }
 
+func TestReusableWorkflowNamesTheCallerInItsSarifCategory(t *testing.T) {
+	t.Parallel()
+	pin := "@" + strings.Repeat("a", 40)
+	upload := func(trigger, category string) string {
+		steps := "      - uses: github/codeql-action/upload-sarif" + pin + "\n        with:\n          sarif_file: out.sarif\n" + category
+		return strings.Replace(baseWorkflowYAML(steps), "  pull_request:\n", trigger, 1)
+	}
+	cases := []struct {
+		name, trigger, category string
+		ok                      bool
+	}{
+		{"fixed category in a reusable workflow", "  workflow_call:\n", "          category: gosec\n", false},
+		{"no category in a reusable workflow", "  workflow_call:\n", "", false},
+		{"category with an input", "  workflow_call:\n", "          category: gosec-${{ inputs.working-directory }}\n", true},
+		{"fixed category in a workflow that runs once", "  pull_request:\n", "          category: gosec\n", true},
+	}
+	for _, tc := range cases {
+		doc, err := parseYAML(upload(tc.trigger, tc.category))
+		if err != nil {
+			t.Fatal(err)
+		}
+		errs := checkWorkflowDoc("sample.yaml", doc)
+		if tc.ok && len(errs) != 0 || !tc.ok && (len(errs) != 1 || !containsAll(errs, "category", "inputs")) {
+			t.Errorf("%s: want ok=%v, got %#v", tc.name, tc.ok, errs)
+		}
+	}
+}
+
+func TestCacheKeyDoesNotChangeWithEveryRun(t *testing.T) {
+	t.Parallel()
+	pin := "@" + strings.Repeat("a", 40)
+	for _, action := range []string{"actions/cache", "actions/cache/save", "actions/cache/restore"} {
+		for key, ok := range map[string]bool{
+			"go-build-${{ github.sha }}":                                      false,
+			"go-build-${{ github.run_id }}":                                   false,
+			"go-build-${{ github.event.pull_request.head.sha }}":              false,
+			"go-build-${{ hashFiles('go.sum') }}-${{ steps.w.outputs.week }}": true,
+		} {
+			doc, err := parseYAML(baseWorkflowYAML("      - uses: " + action + pin + "\n        with:\n          path: ~/x\n          key: " + key + "\n"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			errs := checkWorkflowDoc("sample.yaml", doc)
+			if ok && len(errs) != 0 || !ok && (len(errs) != 1 || !containsAll(errs, "cache", "key")) {
+				t.Errorf("%s with key %s: want ok=%v, got %#v", action, key, ok, errs)
+			}
+		}
+	}
+}
+
 func baseWorkflowYAML(steps string) string {
 	return "name: sample\non:\n  pull_request:\npermissions:\n  contents: read\njobs:\n  test:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n" + steps
 }
