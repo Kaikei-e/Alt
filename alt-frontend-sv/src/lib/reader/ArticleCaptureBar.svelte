@@ -2,11 +2,7 @@
 import {
 	type AnnotationStance,
 	type ArticleAnnotationItem,
-	deleteArticleAnnotation,
-	listArticleAnnotations,
-	saveArticleAnnotation,
 } from "#lib/connect/reading.js";
-import { getReadingTransport } from "#lib/connect/reading-transport.js";
 import {
 	ANNOTATION_STANCE_OPTIONS,
 	buildArticleAugurHref,
@@ -16,6 +12,7 @@ import {
 import { isUuid } from "#lib/reading/reading-events.js";
 import TakeawayEntry from "#lib/reading/TakeawayEntry.svelte";
 import { dropDraft, keepDraft } from "#lib/stores/draft.svelte.js";
+import { takeawaysOf } from "./article-takeaways.svelte.js";
 
 interface Props {
 	articleId: string | null;
@@ -29,14 +26,13 @@ const excerptId = `${uid}-excerpt`;
 const noteId = `${uid}-note`;
 
 const validArticleId = $derived(isUuid(articleId) ? articleId : null);
+const takeaways = $derived(
+	validArticleId ? takeawaysOf(validArticleId) : null,
+);
 
-let annotations = $state<ArticleAnnotationItem[]>([]);
 let activeStance = $state<AnnotationStance | null>(null);
 let excerpt = $state("");
 let note = $state("");
-let isSaving = $state(false);
-let errorMessage = $state<string | null>(null);
-let loadSeq = 0;
 
 const activeOption = $derived(
 	ANNOTATION_STANCE_OPTIONS.find((opt) => opt.stance === activeStance) ?? null,
@@ -44,32 +40,15 @@ const activeOption = $derived(
 
 const canSave = $derived(
 	Boolean(
-		validArticleId &&
+		takeaways &&
 			activeStance !== null &&
-			!isSaving &&
+			!takeaways.isSaving &&
 			(excerpt.trim().length > 0 || note.trim().length > 0),
 	),
 );
 
 $effect(() => {
-	const id = validArticleId;
-	const seq = ++loadSeq;
-	errorMessage = null;
-
-	if (!id) {
-		annotations = [];
-		return;
-	}
-
-	void Promise.resolve(listArticleAnnotations(getReadingTransport(), [id], 20))
-		.then((list) => {
-			if (seq !== loadSeq) return;
-			annotations = Array.isArray(list) ? list : [];
-		})
-		.catch(() => {
-			if (seq !== loadSeq) return;
-			annotations = [];
-		});
+	void takeaways?.load();
 });
 
 const draftName = (field: string) =>
@@ -111,7 +90,7 @@ function readWindowSelection(): string {
 }
 
 function selectStance(stance: AnnotationStance) {
-	errorMessage = null;
+	if (takeaways) takeaways.errorMessage = null;
 	if (activeStance === stance && !excerpt.trim() && !note.trim()) {
 		activeStance = null;
 		return;
@@ -136,45 +115,25 @@ function handleCancel() {
 	activeStance = null;
 	excerpt = "";
 	note = "";
-	errorMessage = null;
+	if (takeaways) takeaways.errorMessage = null;
 }
 
 async function handleSave() {
-	const id = validArticleId;
-	if (!id || activeStance === null || isSaving) return;
+	const target = takeaways;
+	if (!target || activeStance === null || target.isSaving) return;
 	const cleanedExcerpt = clampMicroText(excerpt, MAX_CURATION_TEXT_LENGTH);
 	const cleanedNote = clampMicroText(note, MAX_CURATION_TEXT_LENGTH);
 	if (!cleanedExcerpt && !cleanedNote) {
-		errorMessage = "Add a quote or a short note before saving.";
+		target.errorMessage = "Add a quote or a short note before saving.";
 		return;
 	}
 
-	isSaving = true;
-	errorMessage = null;
-	try {
-		const saved = await saveArticleAnnotation(getReadingTransport(), {
-			articleId: id,
-			stance: activeStance,
-			excerpt: cleanedExcerpt,
-			note: cleanedNote,
-		});
-		if (id === validArticleId) annotations = [saved, ...annotations];
-		forgetTakeaway(id);
-	} catch {
-		errorMessage = "Could not save takeaway. Please try again.";
-	} finally {
-		isSaving = false;
-	}
-}
-
-async function handleDelete(annotationId: string) {
-	errorMessage = null;
-	try {
-		await deleteArticleAnnotation(getReadingTransport(), annotationId);
-		annotations = annotations.filter((a) => a.annotationId !== annotationId);
-	} catch {
-		errorMessage = "Could not remove takeaway. Please try again.";
-	}
+	const isSaved = await target.save({
+		stance: activeStance,
+		excerpt: cleanedExcerpt,
+		note: cleanedNote,
+	});
+	if (isSaved) forgetTakeaway(target.articleId);
 }
 
 function augurHrefFor(ann: ArticleAnnotationItem): string {
@@ -187,7 +146,7 @@ function augurHrefFor(ann: ArticleAnnotationItem): string {
 }
 </script>
 
-{#if validArticleId}
+{#if takeaways}
 	<section
 		class="capture-bar"
 		aria-label="Article takeaways"
@@ -236,6 +195,7 @@ function augurHrefFor(ann: ArticleAnnotationItem): string {
 						rows={2}
 						maxlength={MAX_CURATION_TEXT_LENGTH}
 						placeholder="Optional quote from the article"
+						readonly={takeaways.isSaving}
 						bind:value={excerpt}
 					></textarea>
 				</div>
@@ -248,6 +208,7 @@ function augurHrefFor(ann: ArticleAnnotationItem): string {
 						class="field-input"
 						maxlength={MAX_CURATION_TEXT_LENGTH}
 						placeholder={activeOption.placeholder}
+						readonly={takeaways.isSaving}
 						bind:value={note}
 					/>
 				</div>
@@ -258,7 +219,7 @@ function augurHrefFor(ann: ArticleAnnotationItem): string {
 						class="save-btn"
 						disabled={!canSave}
 					>
-						{isSaving ? "Saving…" : "Save takeaway"}
+						{takeaways.isSaving ? "Saving…" : "Save takeaway"}
 					</button>
 					<button
 						type="button"
@@ -271,15 +232,28 @@ function augurHrefFor(ann: ArticleAnnotationItem): string {
 			</form>
 		{/if}
 
-		{#if errorMessage}
+		{#if takeaways.errorMessage}
 			<p class="capture-error" role="alert" data-testid="article-capture-error">
-				{errorMessage}
+				{takeaways.errorMessage}
 			</p>
 		{/if}
 
-		{#if annotations.length > 0}
+		{#if takeaways.hasLoadFailed}
+			<div class="capture-error" role="alert">
+				Could not load takeaways.
+				<button
+					type="button"
+					class="quiet-action"
+					onclick={() => void takeaways.load()}
+				>
+					Retry
+				</button>
+			</div>
+		{/if}
+
+		{#if takeaways.items.length > 0}
 			<ul class="takeaway-list" data-testid="article-takeaway-list">
-				{#each annotations as ann (ann.annotationId)}
+				{#each takeaways.items as ann (ann.annotationId)}
 					<li class="takeaway-item">
 						<TakeawayEntry
 							stance={ann.stance}
@@ -292,7 +266,8 @@ function augurHrefFor(ann: ArticleAnnotationItem): string {
 									type="button"
 									class="quiet-action"
 									aria-label="Remove takeaway"
-									onclick={() => void handleDelete(ann.annotationId)}
+									aria-disabled={takeaways.removingId === ann.annotationId}
+									onclick={() => void takeaways.remove(ann.annotationId)}
 								>
 									Remove
 								</button>

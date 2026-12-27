@@ -81,6 +81,7 @@ describe("ArticleCaptureBar", () => {
 			stance: AnnotationStance.QUESTION,
 			excerpt: "Zero-copy parsing cuts allocations by 40%.",
 			note: "Does this hold under backpressure?",
+			clientEventId: expect.any(String),
 		});
 
 		await expect

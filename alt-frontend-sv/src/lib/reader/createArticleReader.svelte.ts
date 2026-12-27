@@ -1,4 +1,5 @@
 import { tick, untrack } from "svelte";
+import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import {
 	getArticleSourceURLClient,
 	getFeedContentOnTheFlyClient,
@@ -48,6 +49,9 @@ export interface CreateArticleReaderOptions {
 	getOnArticlesRead?: () => ((articleIds: string[]) => void) | undefined;
 }
 
+const queueFullMessage = (cap: number) =>
+	`Read today is full (${cap}). Read or remove one first.`;
+
 export function createArticleReader(options: CreateArticleReaderOptions) {
 	const suppliedArticleId = $derived(options.getArticleId()?.trim() || null);
 	const rawUrl = $derived(safeArticleHref(options.getUrl()));
@@ -76,8 +80,8 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 	let contentToken = 0;
 	let openedEmittedFor: string | null = null;
 	let queueRefreshAttempted = false;
-	let isTogglingQueue = $state(false);
-	let queueError = $state<string | null>(null);
+	const togglingQueueIds = new SvelteSet<string>();
+	const queueErrors = new SvelteMap<string, string>();
 	let summaryBlockEl = $state<HTMLElement | null>(null);
 	let isAwaitingSummary = $state(false);
 	let isSummaryOffScreen = $state(false);
@@ -100,6 +104,12 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 	const isQueued = $derived(
 		readTodayQueue.isQueued(effectiveArticleId) ||
 			readTodayQueue.isQueued(articleUrl),
+	);
+	const isTogglingQueue = $derived(
+		effectiveArticleId !== null && togglingQueueIds.has(effectiveArticleId),
+	);
+	const queueError = $derived(
+		effectiveArticleId ? (queueErrors.get(effectiveArticleId) ?? null) : null,
 	);
 	const canToggleQueue = $derived(
 		Boolean(effectiveArticleId) && !isTogglingQueue,
@@ -241,7 +251,6 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 		contentPhase = "idle";
 		foregroundRetrySpent = false;
 		openedEmittedFor = null;
-		queueError = null;
 		isAwaitingSummary = false;
 		readingPosition.original = 0;
 		readingPosition.translation = 0;
@@ -513,15 +522,15 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 	async function toggleReadToday() {
 		const id = effectiveArticleId;
 		if (!id || isTogglingQueue) return;
-		isTogglingQueue = true;
-		queueError = null;
+		togglingQueueIds.add(id);
+		queueErrors.delete(id);
 		const currentlyQueued = isQueued;
 		try {
 			if (currentlyQueued) {
 				await readTodayQueue.unqueue(id);
 			} else {
 				if (readTodayQueue.remainingSlots <= 0) {
-					queueError = `Read today is full (${readTodayQueue.cap}). Read or remove one first.`;
+					queueErrors.set(id, queueFullMessage(readTodayQueue.cap));
 					return;
 				}
 				const result = await readTodayQueue.queue({
@@ -533,17 +542,20 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 				});
 				if (result.outcome === QueueArticleOutcome.QUEUE_FULL) {
 					const cap = result.cap > 0 ? result.cap : readTodayQueue.cap;
-					queueError = `Read today is full (${cap}). Read or remove one first.`;
+					queueErrors.set(id, queueFullMessage(cap));
 				} else if (!isQueueSuccessOutcome(result.outcome)) {
-					queueError = "Could not add to Read today.";
+					queueErrors.set(id, "Could not add to Read today.");
 				}
 			}
 		} catch {
-			queueError = currentlyQueued
-				? "Could not remove from Read today."
-				: "Could not add to Read today.";
+			queueErrors.set(
+				id,
+				currentlyQueued
+					? "Could not remove from Read today."
+					: "Could not add to Read today.",
+			);
 		} finally {
-			isTogglingQueue = false;
+			togglingQueueIds.delete(id);
 		}
 	}
 
