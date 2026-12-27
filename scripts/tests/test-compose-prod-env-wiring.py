@@ -15,6 +15,7 @@ from __future__ import annotations
 import importlib.util
 import pathlib
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -1082,7 +1083,9 @@ check(
 
 sys.stdout.write("step-ca keeps the CA password out of its log\n")
 
-STEP_CA_CMD = "/usr/local/bin/step-ca --password-file /home/step/secrets/password /home/step/config/ca.json"
+STEP_CA_CMD = (
+    "/usr/local/bin/step-ca --password-file /home/step/secrets/password /home/step/config/ca.json"
+)
 # Stands in for the image's /entrypoint.sh, which prints the password when it creates the CA.
 FAKE_STEP_CA_ENTRYPOINT = """
 echo "entrypoint $*" >> "$ROOT/calls"
@@ -1113,7 +1116,14 @@ def start_step_ca(*, existing_ca: bool, init_fails: bool = False) -> tuple[int, 
             for arg in argv
         ]
         env = {"PATH": "/usr/bin:/bin", "ROOT": tmp, "INIT_FAILS": "1" if init_fails else ""}
-        done = subprocess.run(local, capture_output=True, text=True, check=False, env=env)
+        done = subprocess.run(
+            ["/bin/bash"],
+            input=shlex.join(local),
+            capture_output=True,
+            text=True,
+            check=False,
+            env=env,
+        )
         calls = (root / "calls").read_text(encoding="utf-8").splitlines()
         return done.returncode, done.stdout, calls
 
