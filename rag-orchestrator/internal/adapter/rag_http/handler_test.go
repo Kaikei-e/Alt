@@ -474,6 +474,40 @@ func TestUpsertIndex_RejectsEmbedderOverrideOriginThatOnlyPartiallyMatches(t *te
 	assert.False(t, factoryCalled)
 }
 
+// The allowlist holds a hostless entry, which must not admit every hostless URL.
+func TestUpsertIndex_RejectsEmbedderOverrideWithoutAUsableHost(t *testing.T) {
+	for _, embedderURL := range []string{"http:///v1/embeddings", "http://[::1", "backfill-hyperboost:11434"} {
+		t.Run(embedderURL, func(t *testing.T) {
+			defaultUsecase, overrideUsecase := &dummyIndexUsecase{}, &dummyIndexUsecase{}
+			var factoryCalled bool
+			handler := newOverrideHandler(defaultUsecase, overrideUsecase, &factoryCalled, nil,
+				[]string{"http://", "http://backfill-hyperboost:11434"})
+
+			c, rec := upsertReqWithEmbedderOverride(t, embedderURL)
+			require.NoError(t, handler.UpsertIndex(c))
+
+			assert.Equal(t, http.StatusBadRequest, rec.Code)
+			assert.False(t, factoryCalled)
+			assert.Empty(t, defaultUsecase.capturedURL)
+		})
+	}
+}
+
+func TestUpsertIndex_WithoutOverrideHeaderUsesTheDefaultEmbedder(t *testing.T) {
+	defaultUsecase, overrideUsecase := &dummyIndexUsecase{}, &dummyIndexUsecase{}
+	var factoryCalled bool
+	handler := newOverrideHandler(defaultUsecase, overrideUsecase, &factoryCalled, nil,
+		[]string{"http://backfill-hyperboost:11434"})
+
+	c, rec := upsertReqWithEmbedderOverride(t, "")
+	require.NoError(t, handler.UpsertIndex(c))
+
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "https://example.com/test-article", defaultUsecase.capturedURL)
+	assert.False(t, factoryCalled)
+	assert.Empty(t, overrideUsecase.capturedURL)
+}
+
 // TestUpsertIndex_AllowsAllowlistedEmbedderOverrideOrigin is the GREEN
 // counterpart: a genuinely allowlisted hyper-boost origin must still work.
 func TestUpsertIndex_AllowsAllowlistedEmbedderOverrideOrigin(t *testing.T) {

@@ -171,6 +171,59 @@ func validClaims(exp time.Time) jwt.MapClaims {
 	}
 }
 
+func validateClaims(t *testing.T, change func(jwt.MapClaims)) (*domain.UserContext, error) {
+	t.Helper()
+	claims := validClaims(time.Now().Add(time.Hour))
+	change(claims)
+	signed, err := jwt.NewWithClaims(jwt.SigningMethodEdDSA, claims).SignedString(testPrivateKey)
+	require.NoError(t, err)
+	return NewAuthInterceptor(nil, testPublicKey, "auth-hub", "alt-backend").ValidateToken(signed)
+}
+
+func TestAuthInterceptor_ValidateToken_RejectsUnusableIdentity(t *testing.T) {
+	for name, claim := range map[string][2]string{
+		"nil user ID":         {"sub", uuid.Nil.String()},
+		"malformed user ID":   {"sub", "user-1"},
+		"nil tenant ID":       {"tenant_id", uuid.Nil.String()},
+		"malformed tenant ID": {"tenant_id", "tenant-1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			userCtx, err := validateClaims(t, func(c jwt.MapClaims) { c[claim[0]] = claim[1] })
+
+			require.Error(t, err)
+			assert.Nil(t, userCtx)
+		})
+	}
+}
+
+func TestAuthInterceptor_ValidateToken_Tenant(t *testing.T) {
+	userID, tenantID := uuid.New(), uuid.New()
+
+	withTenant, err := validateClaims(t, func(c jwt.MapClaims) {
+		c["sub"] = userID.String()
+		c["tenant_id"] = tenantID.String()
+	})
+	require.NoError(t, err)
+	assert.Equal(t, userID, withTenant.UserID)
+	assert.Equal(t, tenantID, withTenant.TenantID)
+
+	withoutTenant, err := validateClaims(t, func(c jwt.MapClaims) { c["sub"] = userID.String() })
+	require.NoError(t, err)
+	assert.Equal(t, userID, withoutTenant.TenantID, "without a tenant claim the user is their own tenant")
+}
+
+func TestAuthInterceptor_ValidateToken_LoginTime(t *testing.T) {
+	issuedAt := time.Now().Add(-10 * time.Minute).Truncate(time.Second)
+
+	withIssuedAt, err := validateClaims(t, func(c jwt.MapClaims) { c["iat"] = issuedAt.Unix() })
+	require.NoError(t, err)
+	assert.True(t, withIssuedAt.LoginAt.Equal(issuedAt), "LoginAt = %v, want %v", withIssuedAt.LoginAt, issuedAt)
+
+	withoutIssuedAt, err := validateClaims(t, func(c jwt.MapClaims) { delete(c, "iat") })
+	require.NoError(t, err)
+	assert.True(t, withoutIssuedAt.LoginAt.IsZero())
+}
+
 func TestAuthInterceptor_GetRawToken(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	interceptor := NewAuthInterceptor(logger, testPublicKey, "auth-hub", "alt-backend")

@@ -12,6 +12,7 @@ import (
 
 	"rag-orchestrator/internal/adapter/connect/morning_letter"
 	"rag-orchestrator/internal/domain"
+	"rag-orchestrator/internal/domain/authcontext"
 	"rag-orchestrator/internal/usecase"
 
 	"connectrpc.com/connect"
@@ -158,4 +159,40 @@ func TestMorningLetterHandler_StreamChat_PassesUserID(t *testing.T) {
 	require.NoError(t, stream.Err())
 
 	mockAnswer.AssertExpectations(t)
+}
+
+func TestMorningLetterHandler_StreamChat_ForwardsTheCallersToken(t *testing.T) {
+	mockArticle := new(mockArticleClient)
+	mockAnswer := new(mockAnswerWithRAGUsecase)
+	mux := http.NewServeMux()
+	mux.Handle(morningletterv2connect.NewMorningLetterServiceHandler(
+		morning_letter.NewHandler(mockArticle, mockAnswer, nil, slog.New(slog.DiscardHandler))))
+	server := httptest.NewServer(mux)
+	defer server.Close()
+
+	forwarded := map[string]string{}
+	record := func(step string) func(mock.Arguments) {
+		return func(args mock.Arguments) {
+			forwarded[step], _ = authcontext.JWTFromContext(args.Get(0).(context.Context))
+		}
+	}
+	events := make(chan usecase.StreamEvent)
+	close(events)
+	mockArticle.On("GetRecentArticles", mock.Anything, mock.Anything, mock.Anything).
+		Run(record("articles")).Return([]domain.ArticleMetadata{{ID: uuid.New()}}, nil)
+	mockAnswer.On("Stream", mock.Anything, mock.Anything).
+		Run(record("answer")).Return((<-chan usecase.StreamEvent)(events))
+
+	req := connect.NewRequest(&morningletterv2.StreamChatRequest{
+		Messages: []*morningletterv2.ChatMessage{{Role: "user", Content: "What happened today?"}},
+	})
+	req.Header().Set("X-Alt-User-Id", uuid.NewString())
+	req.Header().Set("X-Alt-Backend-Token", "caller-token")
+
+	stream, err := morningletterv2connect.NewMorningLetterServiceClient(server.Client(), server.URL).StreamChat(context.Background(), req)
+	require.NoError(t, err)
+	for stream.Receive() {
+	}
+
+	assert.Equal(t, map[string]string{"articles": "caller-token", "answer": "caller-token"}, forwarded)
 }

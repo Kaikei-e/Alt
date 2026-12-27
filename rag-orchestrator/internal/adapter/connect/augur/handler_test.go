@@ -1000,3 +1000,41 @@ func TestStreamChat_ArticleScopedEnglishTitleJapaneseQuestion_DetectsJapaneseLoc
 	assert.Equal(t, "ja", capturedInput.Locale,
 		"locale detection must inspect the user question after stripping the article envelope")
 }
+
+func TestStreamChat_NewConversationIsNamedAfterTheFirstQuestion(t *testing.T) {
+	mockAnswer := new(MockAnswerWithRAGUsecase)
+	mockConv := new(MockAugurConversationUsecase)
+	conv := &domain.AugurConversation{ID: uuid.New(), UserID: uuid.New()}
+
+	var name string
+	mockConv.On("EnsureConversation", mock.Anything, conv.UserID, uuid.Nil, mock.Anything).
+		Run(func(args mock.Arguments) { name = args.String(3) }).Return(conv, nil)
+	mockConv.On("AppendUserTurn", mock.Anything, conv.ID, mock.Anything).Return(nil)
+	mockConv.On("AppendAssistantTurn", mock.Anything, conv.ID, mock.Anything, mock.Anything, mock.Anything).Return(nil)
+	events := make(chan usecase.StreamEvent, 1)
+	events <- usecase.StreamEvent{Kind: usecase.StreamEventKindDone, Payload: &usecase.AnswerWithRAGOutput{Answer: "the answer"}}
+	close(events)
+	mockAnswer.On("Stream", mock.Anything, mock.Anything).Return((<-chan usecase.StreamEvent)(events))
+
+	mux := http.NewServeMux()
+	mux.Handle(augurv2connect.NewAugurServiceHandler(
+		augur.NewHandler(mockAnswer, new(MockRetrieveContextUsecase), mockConv, nil, slog.New(slog.DiscardHandler))))
+	server := httptest.NewServer(mux)
+	defer server.Close()
+
+	req := connect.NewRequest(&augurv2.StreamChatRequest{Messages: []*augurv2.ChatMessage{
+		{Role: "assistant", Content: "Ask me anything."},
+		{Role: "user", Content: "  "},
+		{Role: "user", Content: "first question"},
+		{Role: "assistant", Content: "first answer"},
+		{Role: "user", Content: "second question"},
+	}})
+	req.Header().Set("X-Alt-User-Id", conv.UserID.String())
+	stream, err := augurv2connect.NewAugurServiceClient(server.Client(), server.URL).StreamChat(context.Background(), req)
+	require.NoError(t, err)
+	for stream.Receive() {
+	}
+	require.NoError(t, stream.Err())
+
+	assert.Equal(t, "first question", name)
+}

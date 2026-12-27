@@ -115,6 +115,14 @@ func TestEmitArticleCreatedEvent(t *testing.T) {
 		assert.Empty(t, stub.events)
 	})
 
+	t.Run("returns an error for a payload it cannot read", func(t *testing.T) {
+		stub := &stubKnowledgeEventPort{}
+
+		require.Error(t, emitArticleCreatedEvent(context.Background(), stub, []byte(`{"article_id":`)))
+
+		assert.Empty(t, stub.events)
+	})
+
 	t.Run("returns append error so the caller can withhold PROCESSED", func(t *testing.T) {
 		stub := &stubKnowledgeEventPort{err: assert.AnError}
 		payload, _ := json.Marshal(map[string]any{

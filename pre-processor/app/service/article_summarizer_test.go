@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -338,6 +339,40 @@ func TestArticleSummarizerService_SavePlaceholder_SkipsVersioning(t *testing.T) 
 			assert.Equal(t, tc.wantPlaceholder, summaryRepo.created[0].SummaryJapanese)
 			assert.True(t, summaryRepo.created[0].SkipVersioning,
 				"placeholder summary must skip SummaryVersionCreated emission")
+		})
+	}
+}
+
+type failingSummaryRepo struct {
+	repository.SummaryRepository
+	err error
+}
+
+func (m *failingSummaryRepo) Create(context.Context, *domain.ArticleSummary) error {
+	return m.err
+}
+
+func TestArticleSummarizerService_UnsavedSummaryIsNotCountedAsSuccess(t *testing.T) {
+	down := errors.New("database unavailable")
+	for name, api := range map[string]repository.ExternalAPIRepository{
+		"summary":     &trackingAPIRepo{},
+		"placeholder": &fixedErrorAPIRepo{err: domain.ErrContentTooShort},
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc := NewArticleSummarizerService(
+				&stubArticleRepo{articles: []*domain.Article{{ID: "art-1", Content: "x", UserID: "user-1", Title: "Title"}}},
+				&failingSummaryRepo{err: down},
+				api,
+				testLoggerSummarizer(),
+			)
+
+			res, err := svc.SummarizeArticles(context.Background(), 10)
+
+			require.NoError(t, err)
+			assert.Equal(t, 0, res.SuccessCount)
+			assert.Equal(t, 1, res.ErrorCount)
+			require.Len(t, res.Errors, 1)
+			assert.ErrorIs(t, res.Errors[0], down)
 		})
 	}
 }
