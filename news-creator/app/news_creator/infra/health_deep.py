@@ -180,7 +180,7 @@ class DeepHealthRunner:
             if not fut.done():
                 fut.set_exception(asyncio.CancelledError())
             raise
-        except RuntimeError as exc:
+        except Exception as exc:  # noqa: BLE001 - an unsettled future wedges every later caller
             async with self._lock:
                 self._inflight = None
             if not fut.done():

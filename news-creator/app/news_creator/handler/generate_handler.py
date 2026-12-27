@@ -23,6 +23,7 @@ _OUTER_TURNS_RE = re.compile(
     r"^(\s*<\|turn>(?:system|user|model|assistant)\n)(.*)(<turn\|>\s*)$",
     flags=re.DOTALL,
 )
+_FIRST_TURN_RE = re.compile(r"^\s*<\|turn>\w*\n")
 _TURN_BOUNDARY_RE = re.compile(r"(<turn\|>\s*<\|turn>(?:user|model|assistant)\n)")
 
 
@@ -40,7 +41,11 @@ def _neutralize_templated_prompt(raw_prompt: str) -> tuple[str, int]:
 
     outer_match = _OUTER_TURNS_RE.match(body)
     if outer_match is None:
-        return raw_prompt, 0
+        if not trailer:
+            # Without a model turn the gateway rejects the prompt with a 400.
+            return raw_prompt, 0
+        cleaned, removed = neutralize_control_tokens(_FIRST_TURN_RE.sub("", body))
+        return wrap_gemma_prompt(cleaned), removed
 
     head, inner, tail = outer_match.groups()
     parts = _TURN_BOUNDARY_RE.split(inner)
