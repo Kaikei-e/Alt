@@ -189,6 +189,7 @@ const translatedParagraphs = $derived.by(() => {
 					og_image_url: "",
 					og_image_proxy_url: "",
 				}}
+				articleUrl={reader.articleUrl}
 				error={null}
 			/>
 		{/if}

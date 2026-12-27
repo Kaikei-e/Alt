@@ -17,9 +17,16 @@ interface Props {
 		| null;
 	isLoading?: boolean;
 	error?: string | null;
+	/** The article's own URL, which its relative links are written against. */
+	articleUrl?: string | null;
 }
 
-const { feedDetails, isLoading = false, error = null }: Props = $props();
+const {
+	feedDetails,
+	isLoading = false,
+	error = null,
+	articleUrl = null,
+}: Props = $props();
 
 // The two "nothing to show" branches below are the same condition every other
 // surface calls "the body is not there": route them through the one formatter
@@ -31,13 +38,13 @@ const safeArticleContent = $derived(
 	feedDetails &&
 		"matched_articles" in feedDetails &&
 		feedDetails.matched_articles?.[0]?.content
-		? sanitizeHtml(feedDetails.matched_articles[0].content)
+		? sanitizeHtml(feedDetails.matched_articles[0].content, articleUrl)
 		: "",
 );
 
 const safeOnTheFlyContent = $derived(
 	feedDetails && "content" in feedDetails && feedDetails.content
-		? sanitizeHtml(feedDetails.content)
+		? sanitizeHtml(feedDetails.content, articleUrl)
 		: "",
 );
 </script>
@@ -184,6 +191,7 @@ const safeOnTheFlyContent = $derived(
 	:global(.article-content ul),
 	:global(.article-content ol) {
 		margin: 0 0 1em 1.4em;
+		list-style: revert;
 	}
 
 	:global(.article-content li) {
@@ -240,17 +248,30 @@ const safeOnTheFlyContent = $derived(
 		color: inherit;
 	}
 
+	:global(.article-content hr) {
+		margin: 2em 0;
+		border-color: var(--surface-border, #c8c8c8);
+	}
+
+	/* A block box, so a wide table scrolls inside itself. */
 	:global(.article-content table) {
+		display: block;
+		width: max-content;
+		max-width: 100%;
+		overflow-x: auto;
 		border-collapse: collapse;
-		width: 100%;
 		margin: 1em 0;
 		font-size: 0.9em;
 	}
 
 	:global(.article-content th),
 	:global(.article-content td) {
+		min-width: 7em;
+		max-width: 20em;
 		border: 1px solid var(--surface-border, #c8c8c8);
 		padding: 0.5em 0.75em;
+		word-break: normal;
+		overflow-wrap: break-word;
 		text-align: left;
 		color: var(--alt-charcoal, #1a1a1a);
 	}

@@ -49,6 +49,9 @@ export interface CreateArticleReaderOptions {
 	getOnArticlesRead?: () => ((articleIds: string[]) => void) | undefined;
 }
 
+const JAPANESE_CHARACTER =
+	/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]/gu;
+
 const queueFullMessage = (cap: number) =>
 	`Read today is full (${cap}). Read or remove one first.`;
 
@@ -157,12 +160,15 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 
 	const readingTimeMinutes = $derived.by<number | null>(() => {
 		if (!articleContent) return null;
-		const words = articleContent
-			.replace(/<[^>]+>/g, " ")
-			.trim()
+		const text = articleContent.replace(/<[^>]+>/g, " ");
+		// Japanese puts no spaces between words, so it is counted by character.
+		const characters = text.match(JAPANESE_CHARACTER)?.length ?? 0;
+		const words = text
+			.replace(JAPANESE_CHARACTER, " ")
 			.split(/\s+/)
-			.filter(Boolean).length;
-		return words > 0 ? Math.max(1, Math.round(words / 240)) : null;
+			.filter((token) => /[\p{L}\p{N}]/u.test(token)).length;
+		if (characters + words === 0) return null;
+		return Math.max(1, Math.round(characters / 500 + words / 240));
 	});
 
 	const canPlaySpeech = $derived(
