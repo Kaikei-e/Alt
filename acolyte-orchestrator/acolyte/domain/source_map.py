@@ -7,6 +7,7 @@ references short IDs. Finalizer resolves short IDs to titles/URLs.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from datetime import datetime, timedelta, timezone
 
 
 @dataclass(frozen=True)
@@ -21,6 +22,13 @@ class SourceEntry:
     source_type: str = "article"
     language: str = "und"
     published_at: str | None = None
+
+    def published_day(self, utc_offset_hours: int) -> str:
+        """Publication day (YYYY-MM-DD) at the given UTC offset, or "" when unknown."""
+        if not self.published_at:
+            return ""
+        local = timezone(timedelta(hours=utc_offset_hours))
+        return datetime.fromisoformat(self.published_at).astimezone(local).date().isoformat()
 
 
 class SourceMap:
