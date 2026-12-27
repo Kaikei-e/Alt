@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
-	"encoding/json"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -286,8 +285,7 @@ type chatCall struct {
 
 func startChat(t *testing.T, handler *augur.Handler, userID uuid.UUID) *chatCall {
 	t.Helper()
-	body, err := json.Marshal(map[string]any{"messages": []map[string]string{{"role": "user", "content": "What is the alpha report?"}}})
-	require.NoError(t, err)
+	const body = `{"messages":[{"role":"user","content":"What is the alpha report?"}]}`
 	framed := binary.BigEndian.AppendUint32([]byte{0}, uint32(len(body)))
 	ctx, leave := context.WithCancel(t.Context())
 	req := httptest.NewRequestWithContext(ctx, http.MethodPost, augurv2connect.AugurServiceStreamChatProcedure, bytes.NewReader(append(framed, body...)))

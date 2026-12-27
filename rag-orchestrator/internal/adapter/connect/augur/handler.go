@@ -72,6 +72,7 @@ type Handler struct {
 	conversationUsecase usecase.AugurConversationUsecase
 	eventEmitter        usecase.KnowledgeEventEmitter
 	logger              *slog.Logger
+	generations         *generations
 }
 
 // Ensure Handler implements the interface
@@ -99,7 +100,13 @@ func NewHandler(
 		conversationUsecase: conversationUsecase,
 		eventEmitter:        eventEmitter,
 		logger:              logger,
+		generations:         newGenerations(),
 	}
+}
+
+// Shutdown ends every running answer and returns once they are saved. Call it before the database closes.
+func (h *Handler) Shutdown(ctx context.Context) error {
+	return h.generations.shutdown(ctx)
 }
 
 // extractUserID reads the authenticated caller from the X-Alt-User-Id header.
@@ -191,11 +198,15 @@ func (h *Handler) StreamChat(
 	if firstMsg == "" {
 		firstMsg = query
 	}
-	// Detach persistence writes from the request ctx. When the Knowledge Home
-	// AskSheet closes while a stream is in flight the client-side abort
-	// propagates into the handler; we must not let that orphan the conversation
-	// or the user turn. AppendAssistantTurn uses the same pattern on the
-	// completion path.
+	// The answer is finished and saved even if the reader leaves, so nothing
+	// below may use the request ctx except to notice that they left.
+	genCtx, finish, err := h.generations.start(ctx, userID)
+	if err != nil {
+		h.logger.Warn("augur stream chat refused", slog.String("error", err.Error()))
+		return err
+	}
+	defer finish()
+
 	persistCtx, persistCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer persistCancel()
 
@@ -212,7 +223,7 @@ func (h *Handler) StreamChat(
 		var fallbackContents map[string]struct{}
 		// Reloaded conversations carry persisted fallback prose as ordinary assistant messages; strip them before windowing.
 		if requestedConvID != uuid.Nil {
-			storedMsgs, listErr := h.conversationUsecase.ListMessages(ctx, conv.ID)
+			storedMsgs, listErr := h.conversationUsecase.ListMessages(genCtx, conv.ID)
 			if listErr != nil {
 				h.logger.Error("failed to load conversation messages for fallback history filter",
 					slog.String("conversation_id", conv.ID.String()),
@@ -274,41 +285,47 @@ func (h *Handler) StreamChat(
 	}
 
 	// Stream answer using AnswerWithRAGUsecase
-	events := h.answerUsecase.Stream(ctx, input)
+	events := h.answerUsecase.Stream(genCtx, input)
+
+	var (
+		assistantBuffer    strings.Builder
+		lastCitations      []domain.AugurCitation
+		authoritativeSaved bool
+		fallbackSeen       bool
+		// clientStreamClosed marks that nothing further may be written to the
+		// wire: a terminal frame (fallback, error, clarification) was delivered,
+		// or the reader left. The loop keeps draining after it so the terminal
+		// Done event, the only carrier of the final answer and its fallback
+		// reason, still reaches persistence.
+		clientStreamClosed bool
+		sendErr            error
+		drainTimer         *time.Timer
+		drainTimeout       <-chan time.Time
+	)
+	send := func(msg *augurv2.StreamChatResponse) {
+		if clientStreamClosed {
+			return
+		}
+		if sendErr = stream.Send(msg); sendErr != nil {
+			clientStreamClosed = true
+			h.logger.Warn("failed to send event, finishing the answer unread",
+				slog.String("conversation_id", conv.ID.String()),
+				slog.String("error", sendErr.Error()))
+		}
+	}
 
 	// Emit a leading meta event so the client can learn the persisted
 	// conversation id before any content deltas arrive.
-	if err := stream.Send(&augurv2.StreamChatResponse{
+	send(&augurv2.StreamChatResponse{
 		Kind: "meta",
 		Payload: &augurv2.StreamChatResponse_Meta{
 			Meta: &augurv2.MetaPayload{
 				ConversationId: conv.ID.String(),
 			},
 		},
-	}); err != nil {
-		return connect.NewError(connect.CodeInternal, err)
-	}
+	})
 
-	// Buffer the streaming assistant content so a mid-stream client abort still
-	// produces an assistant turn. Knowledge Home's AskSheet auto-aborts on
-	// close; without this buffer the conversation row survived with zero
-	// messages, violating the append-only invariant that every conversation
-	// carries at least the turns the user saw.
-	var (
-		assistantBuffer    strings.Builder
-		lastCitations      []domain.AugurCitation
-		authoritativeSaved bool
-		fallbackSeen       bool
-		// clientStreamClosed marks that a terminal frame (fallback, error,
-		// clarification) has already been delivered. The loop keeps draining
-		// after it so the terminal Done event — the only carrier of the final
-		// answer and its fallback reason — still reaches persistence, but
-		// nothing further is written to the wire.
-		clientStreamClosed bool
-		drainTimer         *time.Timer
-		drainTimeout       <-chan time.Time
-	)
-	reqDone := ctx.Done()
+	readerLeft := ctx.Done()
 	defer func() {
 		if drainTimer != nil {
 			drainTimer.Stop()
@@ -342,16 +359,20 @@ func (h *Handler) StreamChat(
 loop:
 	for {
 		select {
-		case <-reqDone:
-			h.logger.Info("stream chat cancelled by client")
-			tel.outcome = metrics.OutcomeCancelled
-			return nil
+		case <-readerLeft:
+			h.logger.Info("reader left, finishing the answer unread",
+				slog.String("conversation_id", conv.ID.String()))
+			readerLeft = nil
+			clientStreamClosed = true
+		case <-genCtx.Done():
+			break loop
 		case <-drainTimeout:
 			h.logger.Warn("timed out waiting for done event after fallback",
 				slog.String("conversation_id", conv.ID.String()))
 			break loop
 		case event, ok := <-events:
-			if !ok {
+			// A pipeline that was cut off ends with an empty Done, which would read as a finished answer.
+			if !ok || genCtx.Err() != nil {
 				break loop
 			}
 
@@ -365,7 +386,6 @@ loop:
 			}
 			if event.Kind == usecase.StreamEventKindFallback {
 				fallbackSeen = true
-				reqDone = nil
 				if drainTimer == nil {
 					drainTimer = time.NewTimer(usecase.DoneSendTimeout)
 					drainTimeout = drainTimer.C
@@ -374,7 +394,7 @@ loop:
 			tel.observeEvent(event)
 
 			protoEvent, shouldContinue, donePayload := h.convertStreamEvent(event)
-			if protoEvent != nil && !clientStreamClosed {
+			if protoEvent != nil {
 				// Echo the persisted id on every meta event the usecase emits.
 				if meta := protoEvent.GetMeta(); meta != nil {
 					meta.ConversationId = conv.ID.String()
@@ -382,14 +402,7 @@ loop:
 						lastCitations = citationsFromProto(meta.GetCitations())
 					}
 				}
-				if err := stream.Send(protoEvent); err != nil {
-					if !fallbackSeen {
-						h.logger.Error("failed to send event", slog.String("error", err.Error()))
-						tel.outcome = metrics.OutcomeError
-						return connect.NewError(connect.CodeInternal, err)
-					}
-					clientStreamClosed = true
-				}
+				send(protoEvent)
 			}
 
 			// Persist the terminal assistant turn — including empty-answer fallbacks,
@@ -410,8 +423,31 @@ loop:
 		}
 	}
 
+	if genCtx.Err() != nil && !authoritativeSaved {
+		// The deferred flush must not store the same text again as a finished answer.
+		authoritativeSaved = true
+		tel.outcome = metrics.OutcomeCancelled
+		h.saveInterruptedTurn(conv.ID, assistantBuffer.String(), lastCitations, genCtx.Err())
+		return connect.NewError(connect.CodeUnavailable, errors.New("the answer was interrupted"))
+	}
+	if sendErr != nil {
+		return connect.NewError(connect.CodeInternal, sendErr)
+	}
 	h.logger.Info("augur stream chat completed")
 	return nil
+}
+
+// saveInterruptedTurn stores an answer cut off by its deadline or by shutdown, marked so that later questions do not build on it.
+func (h *Handler) saveInterruptedTurn(convID uuid.UUID, partial string, citations []domain.AugurCitation, cause error) {
+	h.logger.Warn("answer interrupted before it finished",
+		slog.String("conversation_id", convID.String()),
+		slog.String("cause", cause.Error()))
+	saveCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := h.conversationUsecase.AppendFallbackAssistantTurn(
+		saveCtx, convID, partial, citations, nil, usecase.FallbackCodeLLMStreamFailed, "interrupted: "+cause.Error()); err != nil {
+		h.logger.Error("failed to persist interrupted assistant turn", slog.String("error", err.Error()))
+	}
 }
 
 // persistAssistantTurn writes the terminal answer, degraded or not.
