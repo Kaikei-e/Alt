@@ -12,10 +12,13 @@ const DEFAULT_PAGE_URL =
 // exercise the same handoff.
 let currentArticleId = $state("test-123");
 let currentPageURL = $state(new URL(DEFAULT_PAGE_URL));
+let absentStacks: string[] = [];
 
 vi.mock("$app/state", () => ({
 	page: {
-		data: {},
+		get data() {
+			return { absentStacks };
+		},
 		get params() {
 			return { id: currentArticleId };
 		},
@@ -415,6 +418,26 @@ describe("Article page Alt-Paper mobile layout", () => {
 		await expect
 			.element(testPage.getByRole("link", { name: /open original/i }))
 			.toBeInTheDocument();
+	});
+
+	it("offers no read-aloud control where nothing can speak", async () => {
+		absentStacks = ["tts"];
+		summarizerOverride = {
+			summary: "Read aloud summary text.",
+			isSummarizing: false,
+			summaryError: null,
+			buttonState: "success",
+		};
+
+		await renderPage();
+
+		await expect
+			.element(testPage.getByText("Read aloud summary text."))
+			.toBeInTheDocument();
+		expect(
+			testPage.getByTestId("summary-speech-button").elements(),
+		).toHaveLength(0);
+		absentStacks = [];
 	});
 
 	it("renders read-aloud control when summary is complete and calls createSummarySpeech", async () => {
