@@ -7,6 +7,9 @@ import (
 	"strings"
 )
 
+// ErrPrivateNetwork also covers a host that does not resolve: the check fails closed.
+var ErrPrivateNetwork = errors.New("private network access denied")
+
 // URLSecurityValidator provides comprehensive URL security validation functionality
 // for RSS feed registration endpoints. It implements multiple layers of security
 // validation including scheme validation, private network detection, and
@@ -67,7 +70,7 @@ func (v *URLSecurityValidator) ValidateParsedRSSURL(parsedURL *url.URL) error {
 
 	// Validate host for private networks
 	if v.isPrivateNetwork(parsedURL.Hostname()) {
-		return errors.New("private network access denied")
+		return ErrPrivateNetwork
 	}
 
 	return nil
@@ -97,27 +100,6 @@ func (v *URLSecurityValidator) ValidateRSSURL(rawURL string) error {
 	}
 
 	return v.ValidateParsedRSSURL(parsedURL)
-}
-
-// ValidateForRSSFeed performs RSS-specific validation
-func (v *URLSecurityValidator) ValidateForRSSFeed(rawURL string) error {
-	// First perform basic URL validation
-	if err := v.ValidateRSSURL(rawURL); err != nil {
-		return err
-	}
-
-	// Parse URL for RSS-specific checks
-	parsedURL, err := url.Parse(rawURL)
-	if err != nil {
-		return errors.New("invalid URL format")
-	}
-
-	// Check if path appears to be RSS-related
-	if !v.isValidRSSPath(parsedURL.Path) {
-		return errors.New("URL path does not appear to be an RSS feed")
-	}
-
-	return nil
 }
 
 // IsAllowedDomain checks if a domain is allowed for RSS feed access.
@@ -174,22 +156,4 @@ func (v *URLSecurityValidator) isPrivateNetwork(hostname string) bool {
 	// 169.254.169.254 (cloud metadata) sails through unresolved. Fail closed
 	// (treat as private) when resolution fails, matching IsPrivateHost.
 	return IsPrivateHost(hostname)
-}
-
-// isValidRSSPath checks if the URL path appears to be RSS-related
-func (v *URLSecurityValidator) isValidRSSPath(path string) bool {
-	path = strings.ToLower(path)
-
-	// Common RSS/Atom/Feed patterns
-	validPatterns := []string{
-		"rss", "feed", "atom", "xml", "feeds",
-	}
-
-	for _, pattern := range validPatterns {
-		if strings.Contains(path, pattern) {
-			return true
-		}
-	}
-
-	return false
 }

@@ -486,6 +486,29 @@ func TestRegisterFeedUsecase_FailsWhenFeedLinkIDLookupFails(t *testing.T) {
 	require.Error(t, err)
 }
 
+// A reader told "registered" while nothing was subscribed has no way to notice, let alone retry.
+func TestRegisterFeedUsecase_FailsWhenTheRegisteredLinkCannotBeFound(t *testing.T) {
+	logger.InitLogger()
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	const feedURL = "https://example.com/rss/news/"
+	mockValidateFetch := mocks.NewMockValidateAndFetchRSSPort(ctrl)
+	mockRegisterFeedLinkPort := mocks.NewMockRegisterFeedLinkPort(ctrl)
+	mockResolver := mocks.NewMockFeedLinkIDResolver(ctrl)
+	mockValidateFetch.EXPECT().ValidateAndFetch(gomock.Any(), feedURL).Return(mockParsedFeed(feedURL, testutil.CreateMockFeedItems()), nil)
+	mockRegisterFeedLinkPort.EXPECT().RegisterFeedLink(gomock.Any(), feedURL).Return(nil)
+	mockResolver.EXPECT().FetchFeedLinkIDByURL(gomock.Any(), feedURL).Return(nil, nil)
+
+	r := NewRegisterFeedsUsecase(mockValidateFetch, mockRegisterFeedLinkPort, mocks.NewMockRegisterFeedsPort(ctrl), &RegisterFeedsOpts{
+		FeedLinkIDResolver: mockResolver,
+		SubscriptionPort:   mocks.NewMockSubscriptionPort(ctrl),
+		URLValidator:       &stubURLValidator{},
+	})
+
+	require.Error(t, r.Execute(createUserContext(uuid.New()), feedURL))
+}
+
 func TestRegisterFeedUsecase_InitializesAvailabilityOnSuccessfulRegistration(t *testing.T) {
 	logger.InitLogger()
 	ctrl := gomock.NewController(t)

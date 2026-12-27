@@ -95,29 +95,3 @@ func TestCollectFeedsJob_NoAutoFulltextFetch(t *testing.T) {
 		t.Fatal("CollectFeedsJob should return a non-nil function")
 	}
 }
-
-// TestNormalizeURLFallback verifies that invalid URLs fall back to original
-func TestNormalizeURLFallback(t *testing.T) {
-	// Invalid URLs should not cause panic and should fall back to original
-	invalidURLs := []string{
-		"not-a-valid-url",
-		"",
-		"://missing-scheme.com",
-	}
-
-	for _, inputURL := range invalidURLs {
-		t.Run(inputURL, func(t *testing.T) {
-			// This simulates the fallback behavior in HourlyJobRunner
-			normalizedLink, err := utils.NormalizeURL(inputURL)
-			if err != nil {
-				// Fallback to original URL on error (as done in HourlyJobRunner)
-				normalizedLink = inputURL
-			}
-
-			// Verify we got a result (either normalized or fallback)
-			if normalizedLink == "" && inputURL != "" {
-				t.Errorf("Expected non-empty result for non-empty input")
-			}
-		})
-	}
-}

@@ -3,13 +3,11 @@ package job
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"alt/domain"
 
 	"alt/orchestrator/driver/models"
 	"alt/orchestrator/port/feed_link_availability_port"
-	"alt/utils"
 	"alt/utils/logger"
 	"alt/utils/rate_limiter"
 )
@@ -56,32 +54,7 @@ func CollectFeedsJob(r FeedCollectorStore, rateLimiter *rate_limiter.HostRateLim
 
 		logger.Logger.InfoContext(ctx, "Feed collection completed", "feed_count", len(feedItems))
 
-		feedModels := make([]models.Feed, len(feedItems))
-		for i, feedItem := range feedItems {
-			pubDate := feedItem.PublishedParsed
-			if pubDate.IsZero() {
-				pubDate = time.Now().UTC()
-			}
-			normalizedLink, err := utils.NormalizeURL(feedItem.Link)
-			if err != nil {
-				logger.Logger.WarnContext(ctx, "Failed to normalize feed link, using original",
-					"link", feedItem.Link,
-					"error", err)
-				normalizedLink = feedItem.Link
-			}
-			feedModels[i] = models.Feed{
-				Title:       feedItem.Title,
-				Description: feedItem.Description,
-				WebsiteURL:  normalizedLink,
-				PubDate:     pubDate,
-				CreatedAt:   time.Now().UTC(),
-				UpdatedAt:   time.Now().UTC(),
-				FeedLinkID:  feedItem.FeedLinkID,
-				OgImageURL:  stringPtrOrNil(feedItem.OgImageURL),
-			}
-		}
-
-		if _, err := r.RegisterMultipleFeeds(ctx, feedModels); err != nil {
+		if err := registerCollectedItems(ctx, r, feedItems); err != nil {
 			return fmt.Errorf("register multiple feeds: %w", err)
 		}
 

@@ -13,6 +13,10 @@ vi.mock("./auth", () => ({
 	getBackendToken,
 }));
 
+vi.mock("./backend-csrf", () => ({
+	issueBackendCsrfToken: async () => "backend-csrf",
+}));
+
 import { callBackendAPI, callBackendAPIWithBody } from "./backend-rest-client";
 
 describe("backend-rest-client", () => {

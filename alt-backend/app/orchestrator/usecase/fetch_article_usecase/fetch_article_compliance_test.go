@@ -32,9 +32,7 @@ func TestFetchCompliantArticle_ScrapingPolicyDenied(t *testing.T) {
 	userContext := domain.UserContext{UserID: userID}
 
 	mockRepo.EXPECT().FetchArticleByURL(gomock.Any(), articleURLStr).Return(nil, nil)
-	mockRepo.EXPECT().IsDomainDeclined(gomock.Any(), gomock.Any(), gomock.Any()).Return(false, nil)
 	mockScrapingPolicy.EXPECT().CanFetchArticle(gomock.Any(), articleURLStr).Return(false, nil)
-	mockRepo.EXPECT().SaveDeclinedDomain(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
 
 	_, _, _, err := usecase.FetchCompliantArticle(context.Background(), articleURL, userContext)
 
@@ -47,7 +45,7 @@ func TestFetchCompliantArticle_ScrapingPolicyDenied(t *testing.T) {
 	}
 }
 
-func TestFetchCompliantArticle_CrawlDelayIsTransientAndNotDeclined(t *testing.T) {
+func TestFetchCompliantArticle_CrawlDelayIsTransient(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
 
@@ -67,7 +65,6 @@ func TestFetchCompliantArticle_CrawlDelayIsTransientAndNotDeclined(t *testing.T)
 	}
 
 	mockRepo.EXPECT().FetchArticleByURL(gomock.Any(), articleURLStr).Return(nil, nil)
-	mockRepo.EXPECT().IsDomainDeclined(gomock.Any(), gomock.Any(), gomock.Any()).Return(false, nil)
 
 	mockScrapingPolicy.EXPECT().
 		CanFetchArticle(gomock.Any(), articleURLStr).
@@ -112,7 +109,6 @@ func TestFetchCompliantArticle_ScrapingPolicyAllowed(t *testing.T) {
 	articleID := "article-456"
 
 	mockRepo.EXPECT().FetchArticleByURL(gomock.Any(), articleURLStr).Return(nil, nil)
-	mockRepo.EXPECT().IsDomainDeclined(gomock.Any(), gomock.Any(), gomock.Any()).Return(false, nil)
 	mockScrapingPolicy.EXPECT().CanFetchArticle(gomock.Any(), articleURLStr).Return(true, nil)
 	mockArticleFetcher.EXPECT().FetchArticleContents(gomock.Any(), articleURLStr).Return(&rawHTML, nil)
 	mockRepo.EXPECT().SaveArticle(gomock.Any(), articleURLStr, gomock.Any(), expectedContentHTML).Return(articleID, nil)
@@ -149,7 +145,6 @@ func TestFetchCompliantArticle_ScrapingPolicyNil_FallbackToRobotsTxt(t *testing.
 	articleID := "article-789"
 
 	mockRepo.EXPECT().FetchArticleByURL(gomock.Any(), articleURLStr).Return(nil, nil)
-	mockRepo.EXPECT().IsDomainDeclined(gomock.Any(), gomock.Any(), gomock.Any()).Return(false, nil)
 	mockRobotsTxt.EXPECT().IsPathAllowed(gomock.Any(), gomock.Any(), gomock.Any()).Return(true, nil)
 	mockArticleFetcher.EXPECT().FetchArticleContents(gomock.Any(), articleURLStr).Return(&rawHTML, nil)
 	mockRepo.EXPECT().SaveArticle(gomock.Any(), articleURLStr, gomock.Any(), expectedContentHTML).Return(articleID, nil)
@@ -186,7 +181,6 @@ func TestFetchArticleUsecase_FetchCompliantArticle_DefersRAGToOutbox(t *testing.
 	articleID := "article-123"
 
 	mockRepo.EXPECT().FetchArticleByURL(gomock.Any(), articleURLStr).Return(nil, nil)
-	mockRepo.EXPECT().IsDomainDeclined(gomock.Any(), gomock.Any(), gomock.Any()).Return(false, nil)
 	mockRobotsTxt.EXPECT().IsPathAllowed(gomock.Any(), gomock.Any(), gomock.Any()).Return(true, nil)
 	mockArticleFetcher.EXPECT().FetchArticleContents(gomock.Any(), articleURLStr).Return(&rawHTML, nil)
 	mockRepo.EXPECT().SaveArticle(gomock.Any(), articleURLStr, gomock.Any(), expectedContentHTML).Return(articleID, nil)
@@ -223,7 +217,6 @@ func TestFetchCompliantArticle_DoesNotCallRAGDirectly(t *testing.T) {
 	articleID := "article-async"
 
 	mockRepo.EXPECT().FetchArticleByURL(gomock.Any(), articleURLStr).Return(nil, nil)
-	mockRepo.EXPECT().IsDomainDeclined(gomock.Any(), gomock.Any(), gomock.Any()).Return(false, nil)
 	mockRobotsTxt.EXPECT().IsPathAllowed(gomock.Any(), gomock.Any(), gomock.Any()).Return(true, nil)
 	mockArticleFetcher.EXPECT().FetchArticleContents(gomock.Any(), articleURLStr).Return(&rawHTML, nil)
 	mockRepo.EXPECT().SaveArticle(gomock.Any(), articleURLStr, gomock.Any(), gomock.Any()).Return(articleID, nil)

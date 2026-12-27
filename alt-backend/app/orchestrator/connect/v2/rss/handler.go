@@ -70,11 +70,14 @@ func (h *Handler) RegisterRSSFeed(
 	// Check for allowed URLs (SSRF protection)
 	if err := security.NewURLSecurityValidator().ValidateParsedRSSURL(parsedURL); err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument,
-			fmt.Errorf("URL not allowed: %w", err))
+			errors.New(refusedURLMessage(err)))
 	}
 
 	// Call usecase
 	if err := h.container.RegisterFeedsUsecase.Execute(ctx, req.Msg.GetUrl()); err != nil {
+		if connectErr := mapRegistrationFailure(err); connectErr != nil {
+			return nil, connectErr
+		}
 		return nil, errorhandler.HandleUpstreamError(ctx, h.logger, err, "RegisterRSSFeed")
 	}
 

@@ -16,6 +16,10 @@ vi.mock("#lib/api.js", async (importOriginal) => {
 	return { ...actual, getBackendToken };
 });
 
+vi.mock("#lib/server/backend-csrf.js", () => ({
+	issueBackendCsrfToken: async () => "backend-csrf",
+}));
+
 import { POST } from "./+server";
 
 function makeEvent(

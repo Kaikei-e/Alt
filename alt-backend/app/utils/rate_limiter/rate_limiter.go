@@ -35,6 +35,7 @@ type HostRateLimiter struct {
 	// A host absent from this map is still at the base interval.
 	currentIntervals map[string]time.Duration
 	lastSeen         map[string]time.Time
+	turns            map[string]hostTurn
 	mu               sync.RWMutex
 	interval         time.Duration
 	burst            int
@@ -63,6 +64,7 @@ func NewHostRateLimiter(interval time.Duration, burst ...int) *HostRateLimiter {
 		limiters:         make(map[string]*rate.Limiter),
 		currentIntervals: make(map[string]time.Duration),
 		lastSeen:         make(map[string]time.Time),
+		turns:            make(map[string]hostTurn),
 		interval:         interval,
 		burst:            b,
 		now:              time.Now,
@@ -80,8 +82,8 @@ func NewHostRateLimiter(interval time.Duration, burst ...int) *HostRateLimiter {
 //     rather than one per caller;
 //  2. the shared slot, when coordination is configured.
 //
-// Step 2 degrades to a no-op (with a loud warning) if the arbiter is
-// unreachable, leaving step 1's guarantee intact.
+// Step 2 degrades (with a loud warning) to one request per interval in this
+// process if the arbiter is unreachable. Step 1 alone would let a burst through.
 func (h *HostRateLimiter) WaitForHost(ctx context.Context, urlStr string) error {
 	parsedURL, err := url.Parse(urlStr)
 	if err != nil {
@@ -149,6 +151,7 @@ func (h *HostRateLimiter) evictIdleLocked(now time.Time) {
 		if last, ok := h.lastSeen[host]; ok && now.Sub(last) > idleTTL {
 			delete(h.limiters, host)
 			delete(h.lastSeen, host)
+			delete(h.turns, host)
 		}
 	}
 }
@@ -225,6 +228,7 @@ func (h *HostRateLimiter) RecordSuccess(host string) {
 	}
 
 	delete(h.currentIntervals, host)
-	h.limiters[host] = rate.NewLimiter(rate.Every(h.interval), h.burst)
+	// A new limiter would hand back a full burst; see RecordRateLimitHit.
+	h.limiters[host].SetLimit(rate.Every(h.interval))
 	h.lastSeen[host] = now
 }

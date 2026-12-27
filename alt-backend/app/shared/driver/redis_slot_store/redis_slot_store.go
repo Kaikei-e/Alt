@@ -39,9 +39,10 @@ const (
 	// dialTimeout / opTimeout keep a wedged or overloaded Redis from turning
 	// into a fetch that hangs. A slot decision is worth a few milliseconds, not
 	// a stalled scheduler tick — past these, the caller degrades to its local
-	// interval and says so.
-	dialTimeout = 2 * time.Second
-	opTimeout   = 1 * time.Second
+	// interval and says so. A reader waits two seconds at most for the whole
+	// decision, so nothing here is retried either.
+	dialTimeout = 300 * time.Millisecond
+	opTimeout   = 300 * time.Millisecond
 )
 
 // go-redis passes PTTL's sentinel replies through without scaling them to milliseconds.
@@ -86,6 +87,9 @@ func NewFromURL(rawURL, password string) (*Store, error) {
 	opt.DialTimeout = dialTimeout
 	opt.ReadTimeout = opTimeout
 	opt.WriteTimeout = opTimeout
+	opt.PoolTimeout = opTimeout
+	opt.MaxRetries = -1
+	opt.DialerRetries = 1
 	// One slot decision per fetch is a trickle; a large pool would only hold
 	// idle connections open on a box that runs everything on one host.
 	if opt.PoolSize == 0 {

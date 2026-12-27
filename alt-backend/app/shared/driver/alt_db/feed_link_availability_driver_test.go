@@ -50,6 +50,50 @@ func TestResetFeedLinkFailures_CreatesRowIfMissing(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
+func TestResetFeedLinkFailures_ReachesTheStoredSpelling(t *testing.T) {
+	mock, err := pgxmock.NewPool()
+	require.NoError(t, err)
+	defer mock.Close()
+
+	asked := "https://example.com/feed/"
+	storedID := uuid.NewString()
+	mock.ExpectExec(regexp.QuoteMeta(resetFeedLinkFailuresQuery)).
+		WithArgs(asked).
+		WillReturnResult(pgxmock.NewResult("INSERT", 0))
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT id FROM feed_links WHERE url = $1")).
+		WithArgs(asked).
+		WillReturnError(pgx.ErrNoRows)
+	mock.ExpectQuery("SELECT id, url FROM feed_links").
+		WithArgs("https://example.com/feed").
+		WillReturnRows(pgxmock.NewRows([]string{"id", "url"}).AddRow(storedID, "https://example.com/feed"))
+	mock.ExpectExec("INSERT INTO feed_link_availability").
+		WithArgs(storedID).
+		WillReturnResult(pgxmock.NewResult("INSERT", 1))
+
+	require.NoError(t, (&FeedRepository{pool: mock}).ResetFeedLinkFailures(context.Background(), asked))
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestResetFeedLinkFailures_UnknownFeedIsAnError(t *testing.T) {
+	mock, err := pgxmock.NewPool()
+	require.NoError(t, err)
+	defer mock.Close()
+
+	asked := "https://example.com/unknown"
+	mock.ExpectExec(regexp.QuoteMeta(resetFeedLinkFailuresQuery)).
+		WithArgs(asked).
+		WillReturnResult(pgxmock.NewResult("INSERT", 0))
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT id FROM feed_links WHERE url = $1")).
+		WithArgs(asked).
+		WillReturnError(pgx.ErrNoRows)
+	mock.ExpectQuery("SELECT id, url FROM feed_links").
+		WithArgs(asked).
+		WillReturnRows(pgxmock.NewRows([]string{"id", "url"}))
+
+	require.Error(t, (&FeedRepository{pool: mock}).ResetFeedLinkFailures(context.Background(), asked))
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
 func TestDisableFeedLink_DuplicateURLs(t *testing.T) {
 	mock, err := pgxmock.NewPool()
 	require.NoError(t, err)

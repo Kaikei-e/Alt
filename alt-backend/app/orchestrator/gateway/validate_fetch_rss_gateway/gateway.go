@@ -2,22 +2,27 @@ package validate_fetch_rss_gateway
 
 import (
 	"alt/domain"
+	"alt/utils"
 	"alt/utils/logger"
 	"alt/utils/metrics"
 	"alt/utils/rate_limiter"
 	"alt/utils/resilience"
 	"alt/utils/security"
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
+	"io"
+	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"strconv"
-	"strings"
 	"time"
 
 	"alt/orchestrator/gateway/register_feed_gateway"
 
+	"github.com/mmcdole/gofeed"
 	"golang.org/x/sync/singleflight"
 )
 
@@ -81,13 +86,7 @@ func (g *ValidateAndFetchRSSGateway) ValidateAndFetch(ctx context.Context, link 
 			g.metricsCollector.RecordFailure()
 			g.metricsCollector.RecordResponseTime(time.Since(start))
 			logger.SafeWarnContext(ctx, "URL security validation failed", "url", link, "error", err.Error())
-			return nil, err
-		}
-		if err := g.urlValidator.ValidateForRSSFeed(link); err != nil {
-			g.metricsCollector.RecordFailure()
-			g.metricsCollector.RecordResponseTime(time.Since(start))
-			logger.SafeWarnContext(ctx, "RSS-specific validation failed", "url", link, "error", err.Error())
-			return nil, err
+			return nil, &domain.FeedRegistrationError{Reason: domain.FeedURLRefused, Message: "This URL cannot be used for a feed.", Cause: err}
 		}
 	}
 
@@ -101,69 +100,25 @@ func (g *ValidateAndFetchRSSGateway) ValidateAndFetch(ctx context.Context, link 
 			return nil, ctx.Err()
 		}
 
+		// The breaker is shared by every site, so it only counts sites that did not
+		// answer: a 404 or a page that is not a feed says nothing about the next one.
 		var result *domain.ParsedFeed
-
-		// Circuit breaker wrapping
-		cbErr := g.circuitBreaker.Execute(ctx, func() error {
-			parsedURL, err := url.Parse(link)
-			if err != nil {
-				return errors.New("invalid URL format")
-			}
-			if parsedURL.Scheme == "" {
-				return errors.New("URL must include a scheme (http or https)")
-			}
-
-			// Rule 2: throttle the external fetch per host, shared with the
-			// harvester's feed collector. Skipped for FEED_ALLOWED_HOSTS hosts —
-			// operator-trusted internal/test sources are not third-party publishers
-			// the politeness interval protects, the same escape hatch the SSRF guard
-			// and CheckRedirect already honor. Also nil under the WithFetcher test
-			// constructor (mock fetcher, no real external call).
-			if g.rateLimiter != nil && !security.IsFeedHostAllowed(parsedURL.Hostname()) {
-				if waitErr := g.rateLimiter.WaitForHost(ctx, link); waitErr != nil {
-					return waitErr
-				}
-			}
-
-			feed, err := g.feedFetcher.FetchRSSFeed(ctx, link)
-			if err != nil {
-				return classifyFetchError(ctx, link, err)
-			}
-
-			feedLink := feed.FeedLink
-			if feedLink == "" {
-				feedLink = link
-			}
-
-			// Convert gofeed items to domain FeedItems
-			items := make([]*domain.FeedItem, 0, len(feed.Items))
-			for _, item := range feed.Items {
-				fi := &domain.FeedItem{
-					Title:       item.Title,
-					Description: item.Description,
-					Link:        item.Link,
-					Published:   item.Published,
-					Links:       item.Links,
-				}
-				if item.PublishedParsed != nil {
-					fi.PublishedParsed = *item.PublishedParsed
-				}
-				if item.Author != nil {
-					fi.Author = domain.Author{Name: item.Author.Name}
-					fi.Authors = []domain.Author{{Name: item.Author.Name}}
-				}
-				items = append(items, fi)
-			}
-
-			result = &domain.ParsedFeed{
-				FeedLink: feedLink,
-				Items:    items,
+		var fetchErr error
+		breakerErr := g.circuitBreaker.Execute(ctx, func() error {
+			result, fetchErr = g.fetch(ctx, link)
+			if isUnreachable(fetchErr) {
+				return fetchErr
 			}
 			return nil
 		})
-
-		if cbErr != nil {
-			return nil, cbErr
+		if fetchErr != nil {
+			return nil, fetchErr
+		}
+		if breakerErr != nil {
+			return nil, &domain.RateLimitedError{
+				Message:    "Alt cannot check new feeds right now. Please try again in a minute.",
+				RetryAfter: time.Minute,
+			}
 		}
 		return result, nil
 	})
@@ -186,41 +141,121 @@ func (g *ValidateAndFetchRSSGateway) ValidateAndFetch(ctx context.Context, link 
 	return result, nil
 }
 
-// classifyFetchError converts raw fetch errors into user-friendly messages.
-func classifyFetchError(ctx context.Context, link string, err error) error {
-	errStr := err.Error()
-
-	if strings.Contains(errStr, "no such host") || strings.Contains(errStr, "connection refused") {
-		logger.SafeErrorContext(ctx, "RSS feed connection error", "url", link, "error", errStr)
-		return errors.New("could not reach the RSS feed URL")
+func (g *ValidateAndFetchRSSGateway) fetch(ctx context.Context, link string) (*domain.ParsedFeed, error) {
+	parsedURL, err := url.Parse(link)
+	if err != nil {
+		return nil, errors.New("invalid URL format")
 	}
-	if strings.Contains(errStr, "timeout") || strings.Contains(errStr, "deadline exceeded") {
-		logger.SafeErrorContext(ctx, "RSS feed timeout error", "url", link, "error", errStr)
-		return errors.New("RSS feed fetch timeout - server took too long to respond")
-	}
-	if strings.Contains(errStr, "404") || strings.Contains(errStr, "Not Found") || strings.Contains(errStr, "not found") {
-		logger.SafeErrorContext(ctx, "RSS feed not found (404)", "url", link, "error", errStr)
-		return errors.New("RSS feed not found (404)")
-	}
-	if strings.Contains(errStr, "403") || strings.Contains(errStr, "Forbidden") || strings.Contains(errStr, "forbidden") {
-		logger.SafeErrorContext(ctx, "RSS feed access forbidden (403)", "url", link, "error", errStr)
-		return errors.New("RSS feed access forbidden (403)")
-	}
-	if strings.Contains(errStr, "400") || strings.Contains(errStr, "Bad request") || strings.Contains(errStr, "bad request") {
-		logger.SafeErrorContext(ctx, "RSS feed bad request (400)", "url", link, "error", errStr)
-		return errors.New("RSS feed URL returned bad request (400)")
-	}
-	if strings.Contains(errStr, "stopped after") && strings.Contains(errStr, "redirects") {
-		logger.SafeErrorContext(ctx, "RSS feed redirect loop", "url", link, "error", errStr)
-		return errors.New("RSS feed URL redirects too many times")
-	}
-	if strings.Contains(errStr, "tls: failed to verify certificate") || strings.Contains(errStr, "x509: certificate is valid for") {
-		logger.SafeErrorContext(ctx, "RSS feed TLS certificate error", "url", link, "error", errStr)
-		return fmt.Errorf("このURLの証明書に問題があります。別のURLを試してください")
+	if parsedURL.Scheme == "" {
+		return nil, errors.New("URL must include a scheme (http or https)")
 	}
 
-	logger.SafeErrorContext(ctx, "RSS feed format error", "url", link, "error", errStr)
-	return errors.New("invalid RSS feed format")
+	// Rule 2: throttle the external fetch per host, shared with the
+	// harvester's feed collector. Skipped for FEED_ALLOWED_HOSTS hosts —
+	// operator-trusted internal/test sources are not third-party publishers
+	// the politeness interval protects, the same escape hatch the SSRF guard
+	// and CheckRedirect already honor. Also nil under the WithFetcher test
+	// constructor (mock fetcher, no real external call).
+	if g.rateLimiter != nil && !security.IsFeedHostAllowed(parsedURL.Hostname()) {
+		if waitErr := g.rateLimiter.WaitForHost(ctx, link); waitErr != nil {
+			return nil, g.hostTurnError(link, waitErr)
+		}
+	}
+
+	feed, err := g.feedFetcher.FetchRSSFeed(ctx, link)
+	if err != nil {
+		return nil, classifyFetchError(err)
+	}
+
+	feedLink := feed.FeedLink
+	if feedLink == "" {
+		feedLink = link
+	}
+
+	// Convert gofeed items to domain FeedItems
+	items := make([]*domain.FeedItem, 0, len(feed.Items))
+	for _, item := range feed.Items {
+		fi := &domain.FeedItem{
+			Title:       item.Title,
+			Description: item.Description,
+			Link:        utils.FeedItemURL(item.Link, item.GUID),
+			Published:   item.Published,
+			Links:       item.Links,
+		}
+		if item.PublishedParsed != nil {
+			fi.PublishedParsed = *item.PublishedParsed
+		}
+		if item.Author != nil {
+			fi.Author = domain.Author{Name: item.Author.Name}
+			fi.Authors = []domain.Author{{Name: item.Author.Name}}
+		}
+		items = append(items, fi)
+	}
+
+	return &domain.ParsedFeed{FeedLink: feedLink, Items: items}, nil
+}
+
+// hostTurnError keeps our own politeness gate apart from the site's answers.
+func (g *ValidateAndFetchRSSGateway) hostTurnError(link string, err error) error {
+	if errors.Is(err, context.Canceled) {
+		return err
+	}
+	return &domain.RateLimitedError{
+		Message:    "Alt visited this site moments ago. Please try again shortly.",
+		RetryAfter: g.rateLimiter.RetryAfterOf(err, link),
+	}
+}
+
+func isUnreachable(err error) bool {
+	var rejected *domain.FeedRegistrationError
+	return errors.As(err, &rejected) && rejected.Reason == domain.FeedSiteUnreachable
+}
+
+// classifyFetchError turns a failed fetch into the reason the reader is shown.
+func classifyFetchError(err error) error {
+	if errors.Is(err, context.Canceled) {
+		return err
+	}
+	rejected := func(reason domain.FeedRejection, message string) error {
+		return &domain.FeedRegistrationError{Reason: reason, Message: message, Cause: err}
+	}
+
+	var httpErr gofeed.HTTPError
+	if errors.As(err, &httpErr) {
+		status := httpErr.StatusCode
+		switch status {
+		case http.StatusNotFound, http.StatusGone:
+			return rejected(domain.FeedNotFound, fmt.Sprintf("No feed was found at this URL (%d).", status))
+		case http.StatusUnauthorized, http.StatusForbidden:
+			return rejected(domain.FeedAccessRefused, fmt.Sprintf("The site refused access to this feed (%d).", status))
+		case http.StatusTooManyRequests:
+			return rejected(domain.FeedSiteRateLimited, fmt.Sprintf("The site is limiting requests (%d). Please try again later.", status))
+		default:
+			return rejected(domain.FeedSiteFailed, fmt.Sprintf("The site answered with an error (%d). Please try again later.", status))
+		}
+	}
+
+	var blocked *security.ValidationError
+	if errors.As(err, &blocked) {
+		return rejected(domain.FeedURLRefused, "This URL leads to an address Alt does not visit.")
+	}
+	var certErr *tls.CertificateVerificationError
+	if errors.As(err, &certErr) {
+		return rejected(domain.FeedSiteMisconfigured, "The site's certificate is not valid.")
+	}
+	if errors.Is(err, register_feed_gateway.ErrTooManyRedirects) {
+		return rejected(domain.FeedSiteMisconfigured, "This URL redirects too many times.")
+	}
+	if errors.Is(err, gofeed.ErrResponseTooLarge) {
+		return rejected(domain.FeedNotRecognized, "This feed is too large to read.")
+	}
+
+	var urlErr *url.Error
+	var netErr net.Error
+	if errors.As(err, &urlErr) || errors.As(err, &netErr) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return rejected(domain.FeedSiteUnreachable, "The site could not be reached. Check the URL, or try again later.")
+	}
+	return rejected(domain.FeedNotRecognized, "No RSS or Atom feed was found at this URL.")
 }
 
 // GetMetrics returns the current metrics collector for monitoring and testing.

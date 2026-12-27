@@ -93,8 +93,6 @@ func TestURLSecurityValidator_AllowlistedHostBypassesPrivateCheck(t *testing.T) 
 
 	require.NoError(t, v.ValidateRSSURL("http://stub.invalid/alt-backend/e2e/feed-register-1.xml"),
 		"allow-listed host must pass the SSRF private-network gate even when DNS-unresolvable")
-	require.NoError(t, v.ValidateForRSSFeed("http://stub.invalid/alt-backend/e2e/feed-register-1.xml"),
-		"allow-listed host must pass RSS-specific validation")
 
 	// A loopback host that is NOT allow-listed stays blocked.
 	require.Error(t, v.ValidateRSSURL("http://127.0.0.1:9000/evil-feed.xml"),

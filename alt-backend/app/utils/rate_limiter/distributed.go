@@ -2,6 +2,7 @@ package rate_limiter
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -69,6 +70,26 @@ const (
 	// occurrences it stands for.
 	degradedLogInterval = 30 * time.Second
 )
+
+// SlotBusyError says the host's turn comes later than the caller can wait.
+type SlotBusyError struct {
+	Host       string
+	RetryAfter time.Duration
+}
+
+func (e *SlotBusyError) Error() string {
+	return fmt.Sprintf("host %q is taken for another %s", e.Host, e.RetryAfter)
+}
+
+func (e *SlotBusyError) Unwrap() error { return context.DeadlineExceeded }
+
+// hostTurn is when a host may be contacted again, as far as this process knows.
+// It is what holds the interval while the arbiter cannot answer.
+type hostTurn struct {
+	next time.Time
+	// unshared marks a turn taken while the arbiter was away, so it has no slot for it.
+	unshared bool
+}
 
 // SlotStore is the cross-process half of the per-host interval. One slot per
 // (namespace, host) exists at a time; whoever creates it may make the request,
@@ -141,8 +162,9 @@ func (h *HostRateLimiter) slotKey(host string) string {
 	return h.coord.Namespace + ":" + host
 }
 
-// waitForSlot blocks until this process owns the shared slot for host, the
-// context ends, or the arbiter turns out to be unreachable.
+// waitForSlot blocks until this process owns the shared slot for host or, with
+// the arbiter unreachable, until the host's turn comes round in this process.
+// A turn that cannot come before the context ends is a SlotBusyError at once.
 func (h *HostRateLimiter) waitForSlot(ctx context.Context, host string) error {
 	if h.coord.Store == nil {
 		return nil
@@ -151,56 +173,109 @@ func (h *HostRateLimiter) waitForSlot(ctx context.Context, host string) error {
 	key := h.slotKey(host)
 
 	for {
+		if err := h.waitForNextTurn(ctx, host); err != nil {
+			return err
+		}
 		ttl := h.slotTTL(host)
 
 		acquired, retryAfter, err := h.coord.Store.AcquireSlot(ctx, key, h.coord.Owner, ttl)
 		if err != nil {
-			// A cancelled caller is not a broken arbiter; report it as what it is.
-			if ctxErr := ctx.Err(); ctxErr != nil {
+			ctxErr := ctx.Err()
+			// A caller who left is not a broken arbiter; one who ran out of time waiting for it is.
+			if !errors.Is(ctxErr, context.Canceled) {
+				h.logDegraded(ctx, host, err)
+			}
+			if ctxErr != nil {
 				return fmt.Errorf("wait for host slot %q: %w", host, ctxErr)
 			}
-			h.logDegraded(ctx, host, err)
-			// Fail degraded, not closed: the in-process interval was already
-			// held before we got here, so the caller keeps exactly the
-			// guarantee it had before the split.
-			return nil
+			if h.claimTurn(host, ttl, false) {
+				return nil
+			}
+			continue
 		}
 
 		if acquired {
 			h.logRecovered(ctx, host)
-			return nil
+			if h.claimTurn(host, ttl, true) {
+				return nil
+			}
+			continue
 		}
 
-		wait := retryAfter
-		if wait < 0 || wait > ttl {
-			// Unknown, or widened by another process after a 429: ask again once per interval.
-			wait = ttl
+		if retryAfter < 0 {
+			retryAfter = ttl
 		}
-		if wait < slotRetryFloor {
-			wait = slotRetryFloor
-		}
-		// Jitter keeps two processes that started blocked on the same host
-		// from retrying in lockstep forever. crypto/rand failure skips the
-		// extra jitter rather than crashing the limiter — the computed wait
-		// still holds.
-		extra, jitterErr := randutil.JitterInt64(int64(wait / 8))
-		if jitterErr != nil {
-			h.log().WarnContext(ctx, "host_rate_limiter.jitter_unavailable",
-				"host", host,
-				"error", jitterErr.Error(),
-				"impact", "retrying without extra jitter; processes may align")
-		} else {
-			wait += time.Duration(extra)
-		}
-
-		timer := time.NewTimer(wait)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return fmt.Errorf("wait for host slot %q: %w", host, ctx.Err())
-		case <-timer.C:
-		}
+		h.holdFor(host, max(retryAfter, slotRetryFloor))
 	}
+}
+
+// waitForNextTurn sleeps until the time this process last learned for host.
+func (h *HostRateLimiter) waitForNextTurn(ctx context.Context, host string) error {
+	h.mu.RLock()
+	left := time.Until(h.turns[host].next)
+	h.mu.RUnlock()
+	if left <= 0 {
+		return nil
+	}
+
+	// A slot widened by another process after a 429 is asked about once per interval.
+	wait := min(left, h.slotTTL(host))
+	// Jitter keeps two processes that started blocked on the same host
+	// from retrying in lockstep forever. crypto/rand failure skips the
+	// extra jitter rather than crashing the limiter — the computed wait
+	// still holds.
+	extra, jitterErr := randutil.JitterInt64(int64(wait / 8))
+	if jitterErr != nil {
+		h.log().WarnContext(ctx, "host_rate_limiter.jitter_unavailable",
+			"host", host,
+			"error", jitterErr.Error(),
+			"impact", "retrying without extra jitter; processes may align")
+	} else {
+		wait += time.Duration(extra)
+	}
+
+	if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) <= max(left, wait) {
+		return &SlotBusyError{Host: host, RetryAfter: left}
+	}
+
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return fmt.Errorf("wait for host slot %q: %w", host, ctx.Err())
+	case <-timer.C:
+		return nil
+	}
+}
+
+func (h *HostRateLimiter) holdFor(host string, wait time.Duration) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if next := time.Now().Add(wait); next.After(h.turns[host].next) {
+		h.turns[host] = hostTurn{next: next}
+	}
+}
+
+// claimTurn takes host's turn. The arbiter's word (shared) is final except over a turn it never saw.
+func (h *HostRateLimiter) claimTurn(host string, ttl time.Duration, shared bool) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	now := time.Now()
+	turn := h.turns[host]
+	if now.Before(turn.next) && (!shared || turn.unshared) {
+		return false
+	}
+	h.turns[host] = hostTurn{next: now.Add(ttl), unshared: !shared}
+	return true
+}
+
+// RetryAfterOf is what is left of the host's slot when err says so, and RetryAfterFor otherwise.
+func (h *HostRateLimiter) RetryAfterOf(err error, urlStr string) time.Duration {
+	var busy *SlotBusyError
+	if errors.As(err, &busy) {
+		return busy.RetryAfter
+	}
+	return h.RetryAfterFor(urlStr)
 }
 
 // slotTTL is how long this host's slot should hold — the base interval, or the

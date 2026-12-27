@@ -6,18 +6,25 @@ import (
 	"strings"
 )
 
-// NormalizeURL normalizes a URL by removing all query parameters, fragments, and trailing slashes.
-// This ensures consistent URL comparison and storage for feed URLs.
+// itemNoiseParams are the parameters that never tell two feed items apart. They stay out of
+// trackingParams because a feed source may select its content with them (`hl` does).
+var itemNoiseParams = map[string]bool{
+	"at_medium":   true,
+	"at_campaign": true,
+	"hl":          true,
+}
+
+// NormalizeURL gives a feed item's URL the form it is stored and looked up under.
 //
 // Modifications applied:
-//   - Removes ALL query parameters (they are noise for feed URLs)
+//   - Removes tracking parameters; every other parameter keeps its order and spelling
 //   - Removes URL fragments (#anchor)
-//   - Removes trailing slashes (including root path "/" for consistency)
+//   - Removes trailing slashes, except the root "/" in front of a query
 //
 // Example:
 //
-//	input:  "https://example.com/article?utm_source=rss&q=test#section"
-//	output: "https://example.com/article"
+//	input:  "https://example.com/article/?utm_source=rss&p=12#section"
+//	output: "https://example.com/article?p=12"
 func NormalizeURL(rawURL string) (string, error) {
 	parsedURL, err := url.Parse(rawURL)
 	if err != nil {
@@ -31,20 +38,39 @@ func NormalizeURL(rawURL string) (string, error) {
 		return "", fmt.Errorf("URL host cannot be empty")
 	}
 
-	// Remove ALL query parameters (they are noise for feed URLs)
-	parsedURL.RawQuery = ""
+	parsedURL.RawQuery = stripItemNoise(parsedURL.RawQuery)
 
 	// Remove fragment
 	parsedURL.Fragment = ""
 
-	// Remove trailing slash (including root path for consistency)
-	if parsedURL.Path == "/" {
-		parsedURL.Path = ""
-	} else if strings.HasSuffix(parsedURL.Path, "/") {
-		parsedURL.Path = strings.TrimRight(parsedURL.Path, "/")
+	parsedURL.Path = strings.TrimRight(parsedURL.Path, "/")
+	if parsedURL.Path == "" && parsedURL.RawQuery != "" {
+		parsedURL.Path = "/"
 	}
 
 	return parsedURL.String(), nil
+}
+
+func stripItemNoise(rawQuery string) string {
+	if rawQuery == "" {
+		return ""
+	}
+	kept := make([]string, 0, strings.Count(rawQuery, "&")+1)
+	for pair := range strings.SplitSeq(rawQuery, "&") {
+		name, value, _ := strings.Cut(pair, "=")
+		if pair == "" || isItemNoise(strings.ToLower(name), strings.ToLower(value)) {
+			continue
+		}
+		kept = append(kept, pair)
+	}
+	return strings.Join(kept, "&")
+}
+
+func isItemNoise(name, value string) bool {
+	if trackingParams[name] || itemNoiseParams[name] {
+		return true
+	}
+	return (name == "source" || name == "src") && strings.HasPrefix(value, "rss")
 }
 
 // URLsEqual compares two normalized URLs with case-insensitive percent-encoding.

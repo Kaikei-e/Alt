@@ -4,6 +4,7 @@ import {
 } from "#lib/api/handle-api-response.js";
 import { BACKEND_CONNECT_URL, BACKEND_REST_URL } from "$app/env/private";
 import { getBackendToken } from "./auth";
+import { issueBackendCsrfToken } from "./backend-csrf";
 
 // Independent from src/lib/connect/transport-server.ts's BACKEND_CONNECT_URL
 // (Connect-RPC endpoint) so the REST facade and the Connect-RPC backend can
@@ -106,6 +107,11 @@ export async function callBackendAPIWithBody(
 	const url = `${BACKEND_URL}${endpoint}`;
 
 	try {
+		headers["X-CSRF-Token"] = await issueBackendCsrfToken(
+			BACKEND_URL,
+			token,
+			fetchFn,
+		);
 		const response = await fetchFn(url, {
 			method,
 			headers,

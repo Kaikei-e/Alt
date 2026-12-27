@@ -48,15 +48,15 @@ func TestNormalizeURL(t *testing.T) {
 			wantErr:  false,
 		},
 		{
-			name:     "URL with normal query parameters (all removed)",
+			name:     "content parameters are kept as written",
 			input:    "https://example.com/search?q=golang&page=2",
-			expected: "https://example.com/search",
+			expected: "https://example.com/search?q=golang&page=2",
 			wantErr:  false,
 		},
 		{
-			name:     "URL with mixed parameters (all removed)",
+			name:     "tracking parameters are removed from between content parameters",
 			input:    "https://example.com/search?q=golang&utm_source=rss&page=2",
-			expected: "https://example.com/search",
+			expected: "https://example.com/search?q=golang&page=2",
 			wantErr:  false,
 		},
 		{
@@ -310,6 +310,41 @@ func TestURLsEqual_WithNormalization(t *testing.T) {
 			if result != tt.expected {
 				t.Errorf("URLsEqual(NormalizeURL(%q), NormalizeURL(%q)) = %v, want %v\nnormalized1: %s\nnormalized2: %s",
 					tt.url1, tt.url2, result, tt.expected, normalized1, normalized2)
+			}
+		})
+	}
+}
+
+func TestNormalizeURL_ItemsIdentifiedByQueryStayDistinct(t *testing.T) {
+	tests := []struct {
+		name     string
+		input    string
+		expected string
+	}{
+		{"post id on the site root", "https://example.com/?p=1", "https://example.com/?p=1"},
+		{"post id on a root written without its slash", "https://example.com?p=1", "https://example.com/?p=1"},
+		{"video id", "https://example.com/watch?v=aB3", "https://example.com/watch?v=aB3"},
+		{"trailing slash before the query", "https://example.com/article/?p=1", "https://example.com/article?p=1"},
+		{"order and escaping are left alone", "https://example.com/a?z=1&a=%E3%81%82+b", "https://example.com/a?z=1&a=%E3%81%82+b"},
+		{"feed marker in source", "https://example.com/a?source=rss----abc---4", "https://example.com/a"},
+		{"feed marker in src", "https://example.com/a?src=RSS", "https://example.com/a"},
+		{"a source that names something else", "https://example.com/a?source=archive", "https://example.com/a?source=archive"},
+		{"campaign markers", "https://example.com/a?at_medium=RSS&at_campaign=RSS", "https://example.com/a"},
+		{"interface language", "https://example.com/a?hl=en", "https://example.com/a"},
+		{"tracking names in any case", "https://example.com/a?UTM_Source=x&id=7", "https://example.com/a?id=7"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := NormalizeURL(tt.input)
+			if err != nil {
+				t.Fatalf("NormalizeURL(%q): %v", tt.input, err)
+			}
+			if got != tt.expected {
+				t.Errorf("NormalizeURL(%q) = %q, want %q", tt.input, got, tt.expected)
+			}
+			again, err := NormalizeURL(got)
+			if err != nil || again != got {
+				t.Errorf("NormalizeURL is not idempotent: %q -> %q (err %v)", got, again, err)
 			}
 		})
 	}
