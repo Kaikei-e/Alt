@@ -3,6 +3,7 @@ package usecase_test
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -799,4 +800,15 @@ func TestOutputValidator_Validate_MarkersPointAtCitationPositions(t *testing.T) 
 
 	got := resolveCitationIndices(t, result.Citations, contexts)
 	assert.Equal(t, []int{7, 2, 9, 4}, got, "citation list order must match marker numbering, uncited JSON entries last")
+}
+
+func TestAssessAnswerQuality_MixedQuestionIsNotOneWord(t *testing.T) {
+	const query = "KubernetesのIngressControllerとServiceMeshの違い"
+	for answer, flagged := range map[string]bool{
+		"Kubernetes の Ingress は外部からの入口、ServiceMesh は内部の通信を受け持ちます。この違いで使い分けます。": false,
+		"家庭菜園では、土の水はけと日当たりを先に確かめます。":                                           true,
+	} {
+		flags := usecase.AssessAnswerQuality(answer, query, []usecase.LLMCitation{{ChunkID: "1"}}, usecase.IntentGeneral, []string{"dummy"})
+		assert.Equal(t, flagged, slices.Contains(flags, "low_keyword_coverage"), answer)
+	}
 }

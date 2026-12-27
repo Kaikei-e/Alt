@@ -58,7 +58,7 @@ func ExpandQueries(
 		}
 		if len(expanded) > 0 {
 			preFilterCount := len(expanded)
-			expanded = filterExpandedQueries(expanded)
+			expanded = filterExpandedQueries(expanded, sc.Query)
 			if len(expanded) == 0 {
 				logger.Warn("expansion_all_filtered",
 					slog.String("retrieval_id", sc.RetrievalID),
@@ -248,7 +248,7 @@ func isASCII(s string) bool {
 // filterExpandedQueries removes useless queries and caps the result count.
 // Filters applied in order: markdown scaffolding, romanized Japanese, instruction
 // leaks, length, dedup.
-func filterExpandedQueries(queries []string) []string {
+func filterExpandedQueries(queries []string, _ string) []string {
 	if len(queries) == 0 {
 		return []string{}
 	}
@@ -326,7 +326,7 @@ var instructionMetaWords = map[string]struct{}{
 // It removes date-only, too-short, and instruction leak queries, then falls back
 // to resolvedQuery if all queries were filtered out.
 func FilterSearchQueries(queries []string, resolvedQuery string) []string {
-	filtered := filterExpandedQueries(queries)
+	filtered := filterExpandedQueries(queries, resolvedQuery)
 	if len(filtered) == 0 && resolvedQuery != "" {
 		return []string{resolvedQuery}
 	}

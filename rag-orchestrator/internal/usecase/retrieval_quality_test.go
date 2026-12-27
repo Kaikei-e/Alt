@@ -1,6 +1,7 @@
 package usecase
 
 import (
+	"slices"
 	"testing"
 
 	"rag-orchestrator/internal/domain"
@@ -517,4 +518,57 @@ func TestAssess_ScoreKindVector_DoesNotReturnGood(t *testing.T) {
 	intentVerdict := assessor.AssessWithIntent(contexts, IntentArticleScoped, "第12条の通行料上限は？")
 	assert.NotEqual(t, QualityGood, intentVerdict)
 	assert.Equal(t, QualityMarginal, intentVerdict)
+}
+
+func TestExtractQueryKeywords_SplitsJapaneseFromLatin(t *testing.T) {
+	for query, want := range map[string][]string{
+		"Dockerの構築手順":                         {"構築手順", "docker"},
+		"KubernetesのIngressController設定":      {"設定", "kubernetes", "ingresscontroller"},
+		"AIとGoの求人は？":                          {"求人", "ai", "go"},
+		"Node.jsとC++、GPT-5の比較":                {"比較", "node.js", "c++", "gpt-5"},
+		"人々の働き方":                              {"人々"},
+		"What is the IT market in the US?":    {"it", "market", "us"},
+		"How is it going to be done in 2026?": {"going", "done"},
+		"5Gは2026年にどうなる":                       {"5g"},
+	} {
+		if got := extractQueryKeywords(query); !slices.Equal(got, want) {
+			t.Errorf("%q: got %q, want %q", query, got, want)
+		}
+	}
+}
+
+func TestHasQueryContextMismatch_ShortLatinWordsMatchWholeWordsOnly(t *testing.T) {
+	for text, want := range map[string]bool{
+		"The chair said rain again":       true,
+		"生成AIの導入が進む":                      false,
+		"New AIs are released every week": false,
+	} {
+		if got := hasQueryContextMismatch("AIとは？", []ContextItem{{Title: "t", ChunkText: text}}); got != want {
+			t.Errorf("%q: mismatch = %v, want %v", text, got, want)
+		}
+	}
+}
+
+func TestHasTopicIncoherence_ReadsJapaneseTitles(t *testing.T) {
+	titles := func(titles ...string) []ContextItem {
+		contexts := make([]ContextItem, len(titles))
+		for i, title := range titles {
+			contexts[i] = ContextItem{Title: title}
+		}
+		return contexts
+	}
+	for name, tc := range map[string]struct {
+		contexts []ContextItem
+		want     bool
+	}{
+		"a shared word":              {titles("半導体の輸出規制が強まる", "輸出規制で株価が下落"), false},
+		"a word inside a compound":   {titles("半導体の新工場", "半導体株が続伸"), false},
+		"a shared product name":      {titles("Dockerの構築", "Dockerを監視する"), false},
+		"unrelated Japanese titles":  {titles("半導体の新工場", "春の山歩き入門", "家庭菜園の土作り"), true},
+		"only a stop word in common": {titles("The harbor festival", "The compiler release"), true},
+	} {
+		if got := hasTopicIncoherence(tc.contexts); got != tc.want {
+			t.Errorf("%s: incoherent = %v, want %v", name, got, tc.want)
+		}
+	}
 }
