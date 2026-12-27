@@ -269,6 +269,10 @@ jobs:
 ` + with
 }
 
+func rustDBWorkflow(command string) string {
+	return "\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - working-directory: svc-db/app\n        run: " + command + "\n"
+}
+
 // gatedFixture adds tests that skip without the job's help; the check reads this file too, so their messages are split.
 func gatedFixture() map[string]string {
 	files := coveredFixture()
@@ -302,6 +306,11 @@ fn live() {
 `,
 		".github/workflows/reusable-test-rust.yaml": reusableWorkflow("cargo test --all", liveEnv),
 
+		"svc-db/app/Cargo.toml":       "",
+		"svc-db/app/tests/it.rs":      "",
+		"svc-db/app/src/store.rs":     "eprintln!(\"skipping: " + "SVC_DB_URL" + " not set\");\n",
+		"svc-db/scripts/with-db.sh":   "SVC_DB_URL=\"postgres://127.0.0.1/svc\" \"$@\"\n",
+		".github/workflows/db.yaml":   rustDBWorkflow("../scripts/with-db.sh cargo test --all"),
 		"svc-rs/Dockerfile":           "RUN cargo build --release --features otlp --bin svc && \\\n    strip svc\n",
 		".github/workflows/rust.yaml": rustWorkflow("      features: otlp\n"),
 	})
@@ -330,6 +339,8 @@ func TestEveryTestHasAJobReportsWhatTheJobSkips(t *testing.T) {
 			}, "svc-go/app/live_test.go"},
 		{"rust unit test whose variable no job sets",
 			map[string]string{".github/workflows/reusable-test-rust.yaml": reusableWorkflow("cargo test --all", "")}, "svc-rs/app/src/live.rs"},
+		{"rust unit test whose job does not use the wrapper that sets the variable",
+			map[string]string{".github/workflows/db.yaml": rustDBWorkflow("cargo test --all")}, "svc-db/app/src/store.rs"},
 		{"feature that only the image is built with",
 			map[string]string{".github/workflows/rust.yaml": rustWorkflow("")}, "svc-rs/Dockerfile"},
 	}

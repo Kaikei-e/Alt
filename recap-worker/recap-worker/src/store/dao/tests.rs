@@ -1,6 +1,6 @@
 //! DAO integration tests
 //!
-//! These tests require a DATABASE_URL environment variable to run.
+//! These tests need the migrated database that `scripts/with-recap-db.sh` provides.
 
 use super::JobStatus;
 use super::compat::RecapDao;
@@ -173,6 +173,10 @@ async fn setup_evaluation_tables(pool: &PgPool) -> anyhow::Result<()> {
         ",
     )
     .await?;
+    pool.execute(include_str!(
+        "../../../../../recap-migration-atlas/migrations/20251126000000_add_evaluation_metrics.sql"
+    ))
+    .await?;
     Ok(())
 }
 
@@ -185,7 +189,8 @@ async fn setup_job_tables(pool: &PgPool) -> anyhow::Result<()> {
             last_stage TEXT,
             kicked_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
             updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-            note TEXT
+            note TEXT,
+            window_days INTEGER NOT NULL
         );
         ",
     )
@@ -313,7 +318,7 @@ async fn upsert_recap_output_inserts() -> anyhow::Result<()> {
     assert_eq!(response_id, "resp-123");
     assert_eq!(title, "サマリータイトル");
     assert_eq!(summary, "箇条書き1\n箇条書き2");
-    assert_eq!(bullets["0"]["text"], "箇条書き1");
+    assert_eq!(bullets[0]["text"], "箇条書き1");
     assert_eq!(body["title"], "サマリータイトル");
     Ok(())
 }
@@ -656,8 +661,8 @@ async fn update_job_status_updates_existing_job() -> anyhow::Result<()> {
     // Insert a job first
     sqlx::query(
         r"
-        INSERT INTO recap_jobs (job_id, status, kicked_at, updated_at)
-        VALUES ($1, 'pending', NOW(), NOW())
+        INSERT INTO recap_jobs (job_id, status, kicked_at, updated_at, window_days)
+        VALUES ($1, 'pending', NOW(), NOW(), 3)
         ON CONFLICT (job_id) DO NOTHING
         ",
     )
@@ -728,8 +733,8 @@ async fn record_status_transition_creates_immutable_record() -> anyhow::Result<(
 
     // Insert a job first
     sqlx::query(
-        r"INSERT INTO recap_jobs (job_id, status, kicked_at, updated_at)
-          VALUES ($1, 'pending', NOW(), NOW())",
+        r"INSERT INTO recap_jobs (job_id, status, kicked_at, updated_at, window_days)
+          VALUES ($1, 'pending', NOW(), NOW(), 3)",
     )
     .bind(job_id)
     .execute(&pool)
@@ -786,8 +791,8 @@ async fn status_history_preserves_all_transitions() -> anyhow::Result<()> {
 
     // Insert a job
     sqlx::query(
-        r"INSERT INTO recap_jobs (job_id, status, kicked_at, updated_at)
-          VALUES ($1, 'pending', NOW(), NOW())",
+        r"INSERT INTO recap_jobs (job_id, status, kicked_at, updated_at, window_days)
+          VALUES ($1, 'pending', NOW(), NOW(), 3)",
     )
     .bind(job_id)
     .execute(&pool)
@@ -853,8 +858,8 @@ async fn update_job_status_with_history_is_atomic() -> anyhow::Result<()> {
 
     // Insert a job
     sqlx::query(
-        r"INSERT INTO recap_jobs (job_id, status, kicked_at, updated_at)
-          VALUES ($1, 'pending', NOW(), NOW())",
+        r"INSERT INTO recap_jobs (job_id, status, kicked_at, updated_at, window_days)
+          VALUES ($1, 'pending', NOW(), NOW(), 3)",
     )
     .bind(job_id)
     .execute(&pool)
@@ -904,8 +909,8 @@ async fn update_job_status_with_history_records_error_reason() -> anyhow::Result
 
     // Insert a job
     sqlx::query(
-        r"INSERT INTO recap_jobs (job_id, status, kicked_at, updated_at)
-          VALUES ($1, 'pending', NOW(), NOW())",
+        r"INSERT INTO recap_jobs (job_id, status, kicked_at, updated_at, window_days)
+          VALUES ($1, 'pending', NOW(), NOW(), 3)",
     )
     .bind(job_id)
     .execute(&pool)
@@ -995,8 +1000,8 @@ async fn recap_completion_enqueues_outbox_row_in_the_same_transaction() -> anyho
     let dedupe_key = format!("recap:{job_id}");
 
     sqlx::query(
-        r"INSERT INTO recap_jobs (job_id, status, kicked_at, updated_at, user_id)
-          VALUES ($1, 'pending', NOW(), NOW(), $2)",
+        r"INSERT INTO recap_jobs (job_id, status, kicked_at, updated_at, user_id, window_days)
+          VALUES ($1, 'pending', NOW(), NOW(), $2, 3)",
     )
     .bind(job_id)
     .bind(user_id)
@@ -1112,8 +1117,8 @@ async fn recap_completion_enqueue_is_idempotent_across_retries() -> anyhow::Resu
     let dedupe_key = format!("recap:{job_id}");
 
     sqlx::query(
-        r"INSERT INTO recap_jobs (job_id, status, kicked_at, updated_at, user_id)
-          VALUES ($1, 'pending', NOW(), NOW(), $2)",
+        r"INSERT INTO recap_jobs (job_id, status, kicked_at, updated_at, user_id, window_days)
+          VALUES ($1, 'pending', NOW(), NOW(), $2, 3)",
     )
     .bind(job_id)
     .bind(user_id)
@@ -1168,8 +1173,8 @@ async fn recap_completion_without_user_enqueues_nothing() -> anyhow::Result<()> 
     let dedupe_key = format!("recap:{job_id}");
 
     sqlx::query(
-        r"INSERT INTO recap_jobs (job_id, status, kicked_at, updated_at)
-          VALUES ($1, 'pending', NOW(), NOW())",
+        r"INSERT INTO recap_jobs (job_id, status, kicked_at, updated_at, window_days)
+          VALUES ($1, 'pending', NOW(), NOW(), 3)",
     )
     .bind(job_id)
     .execute(&pool)
@@ -1225,8 +1230,8 @@ async fn non_completion_transitions_enqueue_nothing() -> anyhow::Result<()> {
     let dedupe_key = format!("recap:{job_id}");
 
     sqlx::query(
-        r"INSERT INTO recap_jobs (job_id, status, kicked_at, updated_at, user_id)
-          VALUES ($1, 'pending', NOW(), NOW(), $2)",
+        r"INSERT INTO recap_jobs (job_id, status, kicked_at, updated_at, user_id, window_days)
+          VALUES ($1, 'pending', NOW(), NOW(), $2, 3)",
     )
     .bind(job_id)
     .bind(user_id)
@@ -1281,6 +1286,7 @@ async fn setup_delete_old_jobs_tables(pool: &PgPool) -> anyhow::Result<()> {
             previous_job_id UUID,
             previous_cards JSONB NOT NULL DEFAULT '[]',
             params_version TEXT NOT NULL,
+            params JSONB NOT NULL,
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
         CREATE TABLE IF NOT EXISTS recap_card_candidates (
@@ -1351,8 +1357,8 @@ async fn test_delete_old_jobs_preserves_card_snapshots() -> anyhow::Result<()> {
     // Reference preserved_job_id in recap_card_snapshots with all NOT NULL columns
     sqlx::query(
         r"
-        INSERT INTO recap_card_snapshots (job_id, from_ts, to_ts, feed_ids, params_version)
-        VALUES ($1, NOW() - INTERVAL '30 days', NOW() - INTERVAL '27 days', ARRAY[]::uuid[], 'v1')
+        INSERT INTO recap_card_snapshots (job_id, from_ts, to_ts, feed_ids, params_version, params)
+        VALUES ($1, NOW() - INTERVAL '30 days', NOW() - INTERVAL '27 days', ARRAY[]::uuid[], 'v1', '{}')
         ON CONFLICT (job_id) DO NOTHING
         ",
     )
@@ -1550,6 +1556,7 @@ where
     use futures::FutureExt;
 
     let Ok(database_url) = std::env::var("DATABASE_URL") else {
+        eprintln!("skipping: DATABASE_URL not set");
         return Ok(());
     };
     let admin_pool = PgPoolOptions::new()

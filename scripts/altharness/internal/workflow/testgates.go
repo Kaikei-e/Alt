@@ -111,14 +111,17 @@ func assigned(script string) []string {
 	return names
 }
 
-// wrapperEnv returns the variables that a repository script such as with-rag-db.sh sets.
-func (t *testTree) wrapperEnv(dir, command string) ([]string, error) {
-	rel := path.Join(dir, command)
+// unwrap returns the command that a repository script such as with-rag-db.sh runs, and the variables the script sets.
+func (t *testTree) unwrap(dir string, words []string) ([]string, []string, error) {
+	rel := path.Join(dir, words[0])
 	if !strings.HasSuffix(rel, ".sh") || !t.tracked[rel] {
-		return nil, nil
+		return words, nil, nil
 	}
 	script, err := t.read(rel)
-	return assigned(script), err
+	if strings.Contains(script, `"$@"`) {
+		words = words[1:]
+	}
+	return words, assigned(script), err
 }
 
 // envNames returns the keys of the env block of a workflow, a job or a step.

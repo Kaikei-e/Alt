@@ -294,11 +294,11 @@ func (t *testTree) add(dir, script string, env []string) error {
 			}
 		case len(words) > 0:
 			for _, d := range dirs {
-				wrapper, err := t.wrapperEnv(d, words[0])
+				command, wrapper, err := t.unwrap(d, words)
 				if err != nil {
 					return err
 				}
-				t.commands = append(t.commands, testCommand{dir: d, words: words, env: slices.Concat(env, wrapper)})
+				t.commands = append(t.commands, testCommand{dir: d, words: command, env: slices.Concat(env, wrapper)})
 			}
 		}
 	}
@@ -460,10 +460,6 @@ func after(words []string, tool, sub string) ([]string, bool) {
 
 func (t *testTree) goTestRuns(c testCommand, f string) (bool, error) {
 	words, dir := c.words, c.dir
-	// A wrapper such as with-rag-db.sh may come before the command.
-	if i := slices.Index(words, "go"); i > 0 {
-		words = words[i:]
-	}
 	if len(words) > 3 && words[1] == "-C" {
 		dir = path.Join(dir, words[2])
 		words = append([]string{words[0]}, words[3:]...)

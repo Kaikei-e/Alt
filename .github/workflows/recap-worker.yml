@@ -7,6 +7,7 @@ on:
       - "recap-worker/**"
       - "compose/recap.yaml"
       - "recap-migration-atlas/migrations/**"
+      - "docker/postgres/Dockerfile.recap-db"
       - "scripts/lint/rust.sh"
       - "scripts/altharness/internal/lang/rust.go"
       - "scripts/altharness/alt-harness"
@@ -20,6 +21,7 @@ on:
       - "recap-worker/**"
       - "compose/recap.yaml"
       - "recap-migration-atlas/migrations/**"
+      - "docker/postgres/Dockerfile.recap-db"
       - "scripts/lint/rust.sh"
       - "scripts/altharness/internal/lang/rust.go"
       - "scripts/altharness/alt-harness"
@@ -53,10 +55,12 @@ jobs:
           fetch-depth: 1
           # recap-worker tests read compose/recap.yaml and include_str! SQL
           # migrations from recap-migration-atlas/migrations/.
+          # with-recap-db.sh builds the database image from docker/postgres.
           sparse-checkout: |
             recap-worker
             compose
             recap-migration-atlas
+            docker/postgres
             scripts/lint
             scripts/altharness
           sparse-checkout-cone-mode: true
@@ -109,7 +113,7 @@ jobs:
       - name: Run unit tests
         working-directory: recap-worker/recap-worker
         run: |
-          cargo test --all --verbose -- --nocapture
+          ../scripts/with-recap-db.sh cargo test --all --verbose -- --nocapture
         env:
           # The certificate tests start their own disposable step-ca container.
           PKI_NATIVE_LIVE_CA: "1"
