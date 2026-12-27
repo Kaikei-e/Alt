@@ -750,6 +750,27 @@ describe("/today page", () => {
 		expect(unqueueArticle).toHaveBeenCalledTimes(2);
 	});
 
+	it("says on screen that a row far down the list could not be removed", async () => {
+		await page.viewport(360, 400);
+		vi.mocked(getReadTodayQueue).mockResolvedValue(queueOf(7));
+		vi.mocked(unqueueArticle).mockRejectedValue(new Error("The line dropped"));
+		await render(Page);
+		await settle();
+
+		const remove = page.getByRole("button", {
+			name: "Remove Queued story 7",
+			exact: true,
+		});
+		remove.element().scrollIntoView({ block: "center" });
+		await remove.click();
+
+		await expect
+			.element(page.getByRole("alert"))
+			.toMatchTextContent("Could not remove article. Please try again.");
+		await expect.element(page.getByRole("alert")).toBeInViewport();
+		await expect.element(remove).toBeInViewport();
+	});
+
 	it("hides one takeaway when Hide is pressed twice", async () => {
 		mockRevisit(
 			[1, 2, 3].map((n) =>
