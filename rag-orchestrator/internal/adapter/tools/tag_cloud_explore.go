@@ -60,9 +60,10 @@ func (t *TagCloudExploreTool) Execute(ctx context.Context, params map[string]str
 
 	if len(matched) == 0 {
 		return &domain.ToolResult{
-			ToolName: t.Name(),
-			Data:     "no matching tags found for topic: " + topic,
-			Success:  true,
+			ToolName:     t.Name(),
+			Data:         "no matching tags found for topic: " + topic,
+			Success:      true,
+			NothingFound: true,
 		}, nil
 	}
 
