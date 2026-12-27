@@ -358,6 +358,7 @@ targets = ["recap-subworker"]
 name = "recap-worker-recap-worker"
 paths = [
   ".github/workflows/recap-worker.yml",
+  "docker/postgres/Dockerfile.recap-db",
   "recap-migration-atlas/migrations/**",
   "recap-worker/**",
 ]

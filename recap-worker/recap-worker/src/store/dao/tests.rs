@@ -1556,6 +1556,7 @@ where
     use futures::FutureExt;
 
     let Ok(database_url) = std::env::var("DATABASE_URL") else {
+        eprintln!("skipping: DATABASE_URL not set");
         return Ok(());
     };
     let admin_pool = PgPoolOptions::new()
