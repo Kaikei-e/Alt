@@ -156,13 +156,17 @@ func (h *Handler) GetArticleContent(ctx context.Context, req *connect.Request[da
 		return nil, connect.NewError(connect.CodeNotFound, errors.New("article not found"))
 	}
 
-	return connect.NewResponse(&datahubv1.GetArticleContentResponse{
+	resp := &datahubv1.GetArticleContentResponse{
 		ArticleId: content.ID,
 		Title:     content.Title,
 		Content:   content.Content,
 		Url:       content.URL,
 		UserId:    content.UserID,
-	}), nil
+	}
+	if content.PublishedAt != nil {
+		resp.PublishedAt = timestamppb.New(*content.PublishedAt)
+	}
+	return connect.NewResponse(resp), nil
 }
 
 // ---------------------------------------------------------------------------

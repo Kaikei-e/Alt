@@ -198,8 +198,9 @@ func (h *SummarizeHandler) HandleStreamSummarize(c *echo.Context) error {
 	h.logger.InfoContext(ctx, "processing streaming summarization request", "article_id", req.ArticleID, "content_length", len(resolved.Content))
 
 	article := &domain.Article{
-		ID:      req.ArticleID,
-		Content: resolved.Content,
+		ID:          req.ArticleID,
+		Content:     resolved.Content,
+		PublishedAt: resolved.PublishedAt,
 	}
 
 	// Call streaming service with HIGH priority for UI-triggered requests

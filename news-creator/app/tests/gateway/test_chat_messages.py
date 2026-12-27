@@ -81,7 +81,7 @@ def test_renders_real_summary_prompt_template_with_sample_article() -> None:
     )
     rendered = SUMMARY_PROMPT_TEMPLATE.format(
         content=article_text,
-        current_date="2026-11-07",
+        published_line="Published: 2026-11-07\n",
     )
 
     messages = _convert(rendered)

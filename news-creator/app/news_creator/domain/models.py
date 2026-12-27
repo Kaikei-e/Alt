@@ -7,6 +7,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from pydantic import (
+    AwareDatetime,
     BaseModel,
     BeforeValidator,
     ConfigDict,
@@ -45,6 +46,8 @@ class SummarizeRequest(StrictFrozenModel):
     content: str = Field(min_length=1)
     stream: bool = False
     priority: str = Field(default="low", pattern="^(high|low)$")
+    # JSON has no date type, so this one field accepts the RFC 3339 string.
+    published_at: Annotated[AwareDatetime, Field(strict=False)] | None = None
 
 
 class SummarizeResponse(StrictFrozenModel):

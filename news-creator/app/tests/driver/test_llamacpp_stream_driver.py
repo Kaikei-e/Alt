@@ -1043,6 +1043,58 @@ class TestChatGenerate:
         assert result["message"]["thinking"] == "Let me analyze the constraints first."
 
     @pytest.mark.asyncio
+    async def test_sends_an_earlier_tool_turn_in_the_openai_shape(
+        self, driver: LlamaCppStreamDriver
+    ) -> None:
+        """llama-server rejects a tool call without a type or arguments."""
+        session, captured = _make_mock_session(
+            json_body={
+                "model": TEST_MODEL,
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {"role": "assistant", "content": "ok"},
+                        "finish_reason": "stop",
+                    }
+                ],
+            }
+        )
+        driver.session = session
+        user = {"role": "user", "content": "What changed?"}
+        tool = {
+            "role": "tool",
+            "name": "search",
+            "tool_call_id": "search|query=x",
+            "content": "one article",
+        }
+        calls = [
+            {"function": {"name": "search", "arguments": {"query": "図書館"}}},
+            {"function": {"name": "latest"}},
+        ]
+
+        await driver.chat_generate(
+            {
+                "model": TEST_MODEL,
+                "messages": [
+                    user,
+                    {"role": "assistant", "content": "", "tool_calls": calls},
+                    tool,
+                ],
+            }
+        )
+
+        sent = captured["json"]["messages"]
+        assert sent[0] == user
+        assert sent[2] == tool
+        assert sent[1]["tool_calls"] == [
+            {
+                "type": "function",
+                "function": {"name": "search", "arguments": '{"query": "図書館"}'},
+            },
+            {"type": "function", "function": {"name": "latest", "arguments": "{}"}},
+        ]
+
+    @pytest.mark.asyncio
     async def test_forwards_tools_and_decodes_tool_call_arguments_to_dict(
         self, driver: LlamaCppStreamDriver
     ) -> None:

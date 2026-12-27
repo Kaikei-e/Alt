@@ -85,6 +85,27 @@ async def test_cache_and_singleflight_do_not_amplify_probes() -> None:
 
 
 @pytest.mark.asyncio
+async def test_unexpected_probe_error_reaches_the_caller_and_does_not_wedge() -> None:
+    """One surprising exception type must not leave every later check waiting."""
+    failures = [TypeError("bad probe")]
+
+    async def probe() -> None:
+        if failures:
+            raise failures.pop()
+
+    runner = DeepHealthRunner(
+        "news-creator", [Check(name="dep", critical=True, probe=probe)]
+    )
+
+    async with asyncio.timeout(1):
+        with pytest.raises(TypeError, match="bad probe"):
+            await runner.run()
+        report = await runner.run()
+
+    assert report.status == "pass"
+
+
+@pytest.mark.asyncio
 async def test_cancelled_waiter_does_not_abort_inflight() -> None:
     calls = 0
     started = asyncio.Event()

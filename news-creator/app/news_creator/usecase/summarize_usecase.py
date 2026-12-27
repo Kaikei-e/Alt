@@ -6,16 +6,17 @@ import time
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import AsyncExitStack, aclosing
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Protocol, runtime_checkable
 
 import aiohttp
 
 from news_creator.config.config import NewsCreatorConfig
-from news_creator.domain.errors import PreemptedException
+from news_creator.domain.errors import PreemptedException, SummaryRefusedError
 from news_creator.domain.models import LLMGenerateResponse, SummaryMetadata
 from news_creator.domain.output_guard import (
     StreamingOutputGuard,
+    is_summary_refusal,
     sanitize_output_markdown,
 )
 from news_creator.domain.prompts import (
@@ -224,7 +225,19 @@ def _check_abnormal_prompt_size(
         )
 
 
-def _prepare_stream_prompt(article_id: str, content: str) -> str:
+def _published_on(published_at: datetime | None) -> date | None:
+    return published_at.astimezone(_JST_TZ).date() if published_at else None
+
+
+def _reject_refusal(article_id: str, summary: str) -> None:
+    if is_summary_refusal(summary):
+        msg = f"LLM declined to summarize article {article_id}"
+        raise SummaryRefusedError(msg)
+
+
+def _prepare_stream_prompt(
+    article_id: str, content: str, published_on: date | None
+) -> str:
     logger.info(
         "Starting stream summary generation",
         extra={
@@ -293,8 +306,7 @@ def _prepare_stream_prompt(article_id: str, content: str) -> str:
 
     # Build prompt: Ensure we use truncated_content and enforce limit again just in case
     safe_content = sanitize_for_prompt(truncated_content[:_MAX_CONTENT_LENGTH])
-    current_date_str = datetime.now(_JST_TZ).strftime("%Y-%m-%d")
-    prompt = format_summary_prompt(content=safe_content, current_date=current_date_str)
+    prompt = format_summary_prompt(content=safe_content, published_on=published_on)
     prompt_length = len(prompt)
 
     logger.info(
@@ -476,7 +488,7 @@ class SummarizeUsecase:
         self.llm_provider = llm_provider
 
     def _prepare_summary_prompt(
-        self, article_id: str, content: str
+        self, article_id: str, content: str, published_on: date | None
     ) -> _PreparedSummaryPrompt:
         # Truncate content to fit within context window
         # Context window is 16K tokens (16384) for normal AI Summary
@@ -527,10 +539,9 @@ class SummarizeUsecase:
         )
 
         # Build prompt from template
-        current_date_str = datetime.now(_JST_TZ).strftime("%Y-%m-%d")
         sanitized_content = sanitize_for_prompt(truncated_content)
         prompt = format_summary_prompt(
-            content=sanitized_content, current_date=current_date_str
+            content=sanitized_content, published_on=published_on
         )
         prompt_length = len(prompt)
         template_length = prompt_length - len(truncated_content)
@@ -936,6 +947,8 @@ class SummarizeUsecase:
                 article_id, prompt, raw_summary
             )
 
+        _reject_refusal(article_id, cleaned_summary)
+
         # Enforce 2000 character max (quality priority - allow slight exceed of 1500 target)
         truncated_summary = cleaned_summary[:_MAX_FINAL_SUMMARY_CHARS]
 
@@ -959,7 +972,11 @@ class SummarizeUsecase:
         return truncated_summary, metadata
 
     async def generate_summary(
-        self, article_id: str, content: str, priority: str = "low"
+        self,
+        article_id: str,
+        content: str,
+        priority: str = "low",
+        published_at: datetime | None = None,
     ) -> tuple[str, SummaryMetadata]:
         """
         Generate a Japanese summary for an article.
@@ -967,6 +984,7 @@ class SummarizeUsecase:
         Args:
             article_id: Article identifier
             content: Article content to summarize
+            published_at: When the source published the article, when known
 
         Returns:
             Tuple of (summary text, metadata dict)
@@ -976,10 +994,13 @@ class SummarizeUsecase:
             RuntimeError: If LLM generation fails
         """
         cleaned_content = _validate_and_clean_summary_input(article_id, content)
-        prepared = self._prepare_summary_prompt(article_id, cleaned_content)
+        published_on = _published_on(published_at)
+        prepared = self._prepare_summary_prompt(
+            article_id, cleaned_content, published_on
+        )
         if prepared.needs_hierarchical:
             return await self._generate_hierarchical_summary(
-                article_id, cleaned_content, priority=priority
+                article_id, cleaned_content, published_on, priority=priority
             )
         state = await self._generate_with_repetition_retries(
             article_id, prepared, priority
@@ -987,7 +1008,11 @@ class SummarizeUsecase:
         return self._finalize_generated_summary(article_id, prepared.prompt, state)
 
     async def _generate_hierarchical_summary(
-        self, article_id: str, content: str, priority: str = "low"
+        self,
+        article_id: str,
+        content: str,
+        published_on: date | None,
+        priority: str = "low",
     ) -> tuple[str, SummaryMetadata]:
         """
         Generate a summary for a large article using Hierarchical (Map-Reduce) strategy.
@@ -998,6 +1023,7 @@ class SummarizeUsecase:
         Args:
             article_id: Article identifier
             content: Full article content
+            published_on: Day the source published the article, when known
             priority: Request priority ("high" or "low")
 
         Returns:
@@ -1105,10 +1131,7 @@ class SummarizeUsecase:
         )
 
         prompt = format_summary_prompt(
-            content=sanitize_for_prompt(combined_text),
-            current_date=datetime.now(timezone(timedelta(hours=9))).strftime(
-                "%Y-%m-%d"
-            ),
+            content=sanitize_for_prompt(combined_text), published_on=published_on
         )
 
         # Use standard summary configuration
@@ -1133,6 +1156,7 @@ class SummarizeUsecase:
 
         raw_summary = final_resp.response
         cleaned_summary = self._clean_summary_text(raw_summary, article_id)
+        _reject_refusal(article_id, cleaned_summary)
 
         # Enforce character limit
         truncated_summary = cleaned_summary[:2000]
@@ -1152,7 +1176,11 @@ class SummarizeUsecase:
         return truncated_summary, metadata
 
     async def generate_summary_stream(
-        self, article_id: str, content: str, priority: str = "low"
+        self,
+        article_id: str,
+        content: str,
+        priority: str = "low",
+        published_at: datetime | None = None,
     ) -> AsyncGenerator[str]:
         """
         Generate a Japanese summary for an article as a stream of tokens.
@@ -1160,11 +1188,14 @@ class SummarizeUsecase:
         Args:
             article_id: Article identifier
             content: Article content to summarize
+            published_at: When the source published the article, when known
 
         Yields:
             Summary tokens
         """
-        prompt = _prepare_stream_prompt(article_id, content)
+        prompt = _prepare_stream_prompt(
+            article_id, content, _published_on(published_at)
+        )
 
         # Call LLM provider with streaming
         llm_options = {

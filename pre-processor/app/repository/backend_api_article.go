@@ -232,13 +232,18 @@ func (r *articleRepository) FindByID(ctx context.Context, articleID string) (*do
 		return nil, fmt.Errorf("GetArticleContent: %w", err)
 	}
 
-	return &domain.Article{
+	article := &domain.Article{
 		ID:      resp.Msg.GetArticleId(),
 		Title:   resp.Msg.GetTitle(),
 		Content: resp.Msg.GetContent(),
 		URL:     resp.Msg.GetUrl(),
 		UserID:  resp.Msg.GetUserId(),
-	}, nil
+	}
+	// AsTime on an unset timestamp is the Unix epoch, not the zero time that means "unknown" here.
+	if resp.Msg.GetPublishedAt() != nil {
+		article.PublishedAt = resp.Msg.GetPublishedAt().AsTime()
+	}
+	return article, nil
 }
 
 // FetchInoreaderArticles fetches articles from the pre-processor's own inoreader_articles table.

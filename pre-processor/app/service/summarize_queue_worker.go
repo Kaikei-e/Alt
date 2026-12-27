@@ -325,8 +325,9 @@ func (w *SummarizeQueueWorker) processJob(ctx context.Context, job *domain.Summa
 
 	// Create article model for summarization
 	articleModel := &domain.Article{
-		ID:      job.ArticleID,
-		Content: article.Content,
+		ID:          job.ArticleID,
+		Content:     article.Content,
+		PublishedAt: article.PublishedAt,
 	}
 
 	// Call summarization service with LOW priority (queue worker is a background job)

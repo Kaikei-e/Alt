@@ -96,6 +96,20 @@ func TestArticleReadsPG_PublishedAtIsTheSourceDate(t *testing.T) {
 			}
 			return articles, nil
 		},
+		"article content": func(ctx context.Context) ([]*internal_article_port.ArticleWithTags, error) {
+			articles := make([]*internal_article_port.ArticleWithTags, 0, len(ids))
+			for _, id := range ids {
+				content, err := g.GetArticleContent(ctx, id)
+				if err != nil {
+					return nil, err
+				}
+				// The content read does not return created_at, so the loop below only checks its date.
+				articles = append(articles, &internal_article_port.ArticleWithTags{
+					ID: content.ID, CreatedAt: saved, PublishedAt: content.PublishedAt,
+				})
+			}
+			return articles, nil
+		},
 	}
 
 	for readName, read := range reads {

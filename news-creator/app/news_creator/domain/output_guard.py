@@ -51,6 +51,22 @@ _HREF_ATTR_RE = re.compile(
 )
 
 
+# Both must match: either one alone also occurs in ordinary summaries.
+_REFUSAL_OPENING_RE = re.compile(
+    r"\s*(?:提供|提示|入力|与え)(?:された|られた)"
+    r"[^。]{0,40}(?:記事|本文|テキスト|コンテンツ|情報|内容)"
+)
+_REFUSAL_REASON_RE = re.compile(
+    r"(?:要約|サマリー|記事|事実|抽出|作成|生成|形式)"
+    r"[^。]{0,60}(?:不可能|できません|できない|困難)"
+)
+
+
+def is_summary_refusal(text: str) -> bool:
+    """Return whether the text explains why there is no summary."""
+    return bool(_REFUSAL_OPENING_RE.match(text) and _REFUSAL_REASON_RE.search(text))
+
+
 def _is_safe_url_scheme(url: str) -> bool:
     """Check if URL uses a scheme the frontend renderer keeps (see simpleMarkdown.ts)."""
     clean_url = url.strip().lower()

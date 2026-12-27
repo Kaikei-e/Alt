@@ -128,6 +128,8 @@ type ResolvedArticle struct {
 	Content   string
 	Title     string
 	UserID    string
+	// PublishedAt is the zero time when the source gave no date.
+	PublishedAt time.Time
 }
 
 // ResolveArticle fetches the article from DB and resolves content as stored; the driver extracts its text.
@@ -159,10 +161,11 @@ func (s *OnDemandService) ResolveArticle(ctx context.Context, req SummarizeReque
 	}
 
 	return &ResolvedArticle{
-		ArticleID: req.ArticleID,
-		Content:   content,
-		Title:     title,
-		UserID:    article.UserID,
+		ArticleID:   req.ArticleID,
+		Content:     content,
+		Title:       title,
+		UserID:      article.UserID,
+		PublishedAt: article.PublishedAt,
 	}, nil
 }
 
@@ -175,8 +178,9 @@ func (s *OnDemandService) Summarize(ctx context.Context, req SummarizeRequest) (
 
 	// Call summarization API
 	article := &domain.Article{
-		ID:      resolved.ArticleID,
-		Content: resolved.Content,
+		ID:          resolved.ArticleID,
+		Content:     resolved.Content,
+		PublishedAt: resolved.PublishedAt,
 	}
 
 	summarized, err := s.apiRepo.SummarizeArticle(ctx, article, req.Priority)

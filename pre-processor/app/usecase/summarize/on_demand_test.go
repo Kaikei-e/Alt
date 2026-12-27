@@ -74,10 +74,12 @@ type stubAPIRepo struct {
 	summarizeResult *domain.SummarizedContent
 	summarizeErr    error
 	summarizeCalled bool
+	summarized      *domain.Article
 }
 
-func (s *stubAPIRepo) SummarizeArticle(_ context.Context, _ *domain.Article, _ string) (*domain.SummarizedContent, error) {
+func (s *stubAPIRepo) SummarizeArticle(_ context.Context, article *domain.Article, _ string) (*domain.SummarizedContent, error) {
 	s.summarizeCalled = true
+	s.summarized = article
 	return s.summarizeResult, s.summarizeErr
 }
 func (s *stubAPIRepo) StreamSummarizeArticle(_ context.Context, _ *domain.Article, _ string) (io.ReadCloser, error) {
@@ -163,12 +165,14 @@ func TestOnDemandService_ResolveArticle(t *testing.T) {
 
 func TestOnDemandService_Summarize(t *testing.T) {
 	t.Run("should summarize article and save to DB", func(t *testing.T) {
+		publishedAt := time.Date(2026, 3, 25, 9, 30, 0, 0, time.UTC)
 		articleRepo := &stubArticleRepo{
 			findByIDResult: &domain.Article{
-				ID:      "art-1",
-				Content: "This is a long enough article content for testing.",
-				Title:   "Test Article",
-				UserID:  "user-1",
+				ID:          "art-1",
+				Content:     "This is a long enough article content for testing.",
+				Title:       "Test Article",
+				UserID:      "user-1",
+				PublishedAt: publishedAt,
 			},
 		}
 		summaryRepo := &stubSummaryRepo{}
@@ -190,6 +194,7 @@ func TestOnDemandService_Summarize(t *testing.T) {
 		assert.Equal(t, "art-1", result.ArticleID)
 		assert.True(t, summaryRepo.createCalled)
 		assert.True(t, apiRepo.summarizeCalled)
+		assert.Equal(t, publishedAt, apiRepo.summarized.PublishedAt)
 	})
 
 	t.Run("should fail the request when DB save fails", func(t *testing.T) {

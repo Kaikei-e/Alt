@@ -11,15 +11,21 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pact-foundation/pact-go/v2/consumer"
 	"github.com/pact-foundation/pact-go/v2/matchers"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	appconfig "pre-processor/config"
+	"pre-processor/domain"
+	"pre-processor/repository"
 )
 
 const pactDir = "../../../../pacts"
@@ -239,6 +245,63 @@ func TestNewsCreatorSummarizeWithPriorityContract(t *testing.T) {
 		})
 	require.NoError(t, err)
 }
+
+// TestNewsCreatorSummarizeWithPublishedDateContract records what the real driver sends.
+func TestNewsCreatorSummarizeWithPublishedDateContract(t *testing.T) {
+	mockProvider := newNewsCreatorPact(t)
+
+	err := mockProvider.
+		AddInteraction().
+		Given("the LLM model is loaded and ready").
+		UponReceiving("a summarize request for an article with a known published date").
+		WithCompleteRequest(consumer.Request{
+			Method: "POST",
+			Path:   matchers.String("/api/v1/summarize"),
+			Headers: matchers.MapMatcher{
+				"Content-Type": matchers.String("application/json"),
+			},
+			Body: matchers.MapMatcher{
+				"article_id":   matchers.Like("article-dated"),
+				"content":      matchers.Like(datedArticleContent),
+				"stream":       matchers.Like(false),
+				"priority":     matchers.String("low"),
+				"published_at": matchers.Regex("2026-03-25T09:30:00Z", `^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$`),
+			},
+		}).
+		WithCompleteResponse(consumer.Response{
+			Status: 200,
+			Headers: matchers.MapMatcher{
+				"Content-Type": matchers.String("application/json"),
+			},
+			Body: matchers.MapMatcher{
+				"success":    matchers.Like(true),
+				"article_id": matchers.Like("article-dated"),
+				"summary":    matchers.Like("これはテスト記事の要約です。"),
+				"model":      matchers.Like("gemma4-e4b-q4km"),
+			},
+		}).
+		ExecuteTest(t, func(config consumer.MockServerConfig) error {
+			cfg := &appconfig.Config{NewsCreator: appconfig.NewsCreatorConfig{
+				Host:    fmt.Sprintf("http://%s:%d", config.Host, config.Port),
+				APIPath: "/api/v1/summarize",
+				Timeout: 5 * time.Second,
+			}}
+			repo := repository.NewExternalAPIRepository(cfg, slog.New(slog.DiscardHandler), http.DefaultClient)
+			summary, err := repo.SummarizeArticle(context.Background(), &domain.Article{
+				ID:          "article-dated",
+				Content:     datedArticleContent,
+				PublishedAt: time.Date(2026, 3, 25, 18, 30, 0, 0, time.FixedZone("JST", 9*60*60)),
+			}, "low")
+			if err != nil {
+				return err
+			}
+			assert.NotEmpty(t, summary.SummaryJapanese)
+			return nil
+		})
+	require.NoError(t, err)
+}
+
+const datedArticleContent = "The city council approved a new library on Wednesday. Construction will start in June and the building will open to the public two years later."
 
 // TranslateRequest mirrors driver.TranslateRequest
 type TranslateRequest struct {
