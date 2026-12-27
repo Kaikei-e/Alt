@@ -136,7 +136,9 @@ func (p *Projector) foldSessionEnded(ctx context.Context, evt sovereign_db.Knowl
 	}); err != nil {
 		return err
 	}
-	return p.repo.RemoveReadingQueueItem(ctx, *evt.UserID, articleID, evt.OccurredAt, "read", evt.EventSeq)
+	// An article queued while it was being read is wanted for later, so only a reading that began afterwards clears it.
+	startedAt := evt.OccurredAt.Add(-time.Duration(payload.ActiveDwellMs) * time.Millisecond)
+	return p.repo.RemoveReadingQueueItem(ctx, *evt.UserID, articleID, evt.OccurredAt, "read", evt.EventSeq, &startedAt)
 }
 
 func (p *Projector) foldHomeItemOpened(ctx context.Context, evt sovereign_db.KnowledgeEvent) error {
@@ -224,7 +226,7 @@ func (p *Projector) foldReadingUnqueued(ctx context.Context, evt sovereign_db.Kn
 	if err != nil {
 		return fmt.Errorf("invalid article_id in %s: %w", eventReadingUnqueue, err)
 	}
-	return p.repo.RemoveReadingQueueItem(ctx, *evt.UserID, articleID, evt.OccurredAt, "unqueued", evt.EventSeq)
+	return p.repo.RemoveReadingQueueItem(ctx, *evt.UserID, articleID, evt.OccurredAt, "unqueued", evt.EventSeq, nil)
 }
 
 func (p *Projector) foldThemeVersionCreated(ctx context.Context, evt sovereign_db.KnowledgeEvent) error {

@@ -26,8 +26,8 @@ func pgDumpReadingTable(ctx context.Context, t *testing.T, db *pgxpool.Pool, tab
 	return out
 }
 
+// Not parallel: a sibling writing to the shared cluster delays when a sequence hole may be abandoned.
 func TestProjector_QueueRemovalOnRealPostgresIsTheSameAfterARebuild(t *testing.T) {
-	t.Parallel()
 	ctx := context.Background()
 
 	tenantID, userID, articleID := uuid.New(), uuid.New(), uuid.New()

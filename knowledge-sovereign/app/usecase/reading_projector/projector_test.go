@@ -227,10 +227,10 @@ func (r *fakeReadingRepo) UpsertReadingQueueItem(_ context.Context, item soverei
 	return nil
 }
 
-func (r *fakeReadingRepo) RemoveReadingQueueItem(_ context.Context, userID, articleID uuid.UUID, removedAt time.Time, reason string, eventSeq int64) error {
+func (r *fakeReadingRepo) RemoveReadingQueueItem(_ context.Context, userID, articleID uuid.UUID, removedAt time.Time, reason string, eventSeq int64, queuedBy *time.Time) error {
 	k := queueKey{userID: userID, articleID: articleID}
 	cur, ok := r.queue[k]
-	if !ok || cur.removedAt != nil || cur.item.LastEventSeq > eventSeq {
+	if !ok || cur.removedAt != nil || cur.item.LastEventSeq > eventSeq || (queuedBy != nil && cur.item.QueuedAt.After(*queuedBy)) {
 		return nil
 	}
 	t := removedAt
