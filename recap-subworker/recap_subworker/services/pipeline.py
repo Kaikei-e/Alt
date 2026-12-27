@@ -59,12 +59,99 @@ _HIGH_CLASSIFIER_COVERAGE = 0.6
 _MIN_REPRESENTATIVE_CHARS = 20
 _MAX_CODE_SYMBOL_RATIO = 0.3
 
-# URL and email regex patterns
-_URL_PATTERN = re.compile(
-    r"https?://[^\s]+|www\.[^\s]+|[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}"
+# URL and email matching patterns (scanned linearly to avoid quadratic backtracking)
+_URL_ONLY_PATTERN = re.compile(r"https?://[^\s]+|www\.[^\s]+")
+_URL_PREFIX_PATTERN = re.compile(r"https?://|www\.")
+_WS_CHAR_PATTERN = re.compile(r"\s")
+_EMAIL_LOCAL_CHARS = frozenset(
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._%+-"
 )
+_EMAIL_DOMAIN_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-")
+_EMAIL_DOMAIN_PATTERN = re.compile(r"[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}")
 # Punctuation repetition pattern (3+ consecutive identical punctuation marks)
 _PUNCT_REPEAT_PATTERN = re.compile(r"([。！？!?])\1{2,}")
+# Match what a runtime prints, not single words: "at", "line" and "error" are ordinary English.
+_STACK_TRACE_PATTERNS = tuple(
+    re.compile(pattern, re.ASCII)
+    for pattern in (
+        r"Traceback \(most recent call last\)",
+        r'File "[^"]+", line \d+',
+        r"\bat [\w.$<>/@-]+\((?:[\w$-]+\.\w+:\d+|Native Method|Unknown Source)\)",
+        r"\bat (?:[^\s()]+ ){0,4}\(?(?:[^\s()]*\.[A-Za-z]\w*|node:[\w/.-]+):\d+:\d+",
+        r"(?:\bat (?:[^\s()]+ ){0,4}\(?<URL>\s*){2}",
+        r"\bgoroutine \d+ \[",
+        r'^(?:Exception in thread "[^"]*" |Caused by: |Uncaught (?:\(in promise\) )?)?'
+        r"(?:panic|fatal error|error|[\w.$]*(?:Error|Exception))"
+        r"(?::|$|(?: .*\b(?:at|on)|(?: .*)?,) line \d+\b)",
+        r"\b(?:throw new|raise) [\w.$]*(?:Error|Exception)\s?\(",
+        r"(?m)^[ \t]*except (?:\( ?)?[\w.]*(?:Error|Exception)\b[^.:\n]{0,80}:",
+    )
+)
+
+
+def _find_next_url(text: str, pos: int, cached_end: int) -> tuple[int, int] | None:
+    search_from = pos
+    while True:
+        prefix = _URL_PREFIX_PATTERN.search(text, search_from)
+        if prefix is None:
+            return None
+        start = prefix.start()
+        if start < cached_end:
+            end = cached_end
+        else:
+            ws = _WS_CHAR_PATTERN.search(text, prefix.end())
+            end = ws.start() if ws is not None else len(text)
+            cached_end = end
+        if prefix.end() < end:
+            return start, end
+        search_from = prefix.end()
+
+
+def _replace_urls_and_emails(text: str) -> str:
+    if "@" not in text:
+        return _URL_ONLY_PATTERN.sub("<URL>", text)
+    parts: list[str] = []
+    pos = 0
+    length = len(text)
+    url = _find_next_url(text, 0, -1)
+    at = text.find("@", 0)
+    while url is not None or at != -1:
+        if at == -1:
+            if url is None:
+                break
+            parts.append(text[pos : url[0]])
+            parts.append("<URL>")
+            pos = url[1]
+            url = _find_next_url(text, pos, url[1])
+            continue
+        local_start = at
+        while local_start > pos and text[local_start - 1] in _EMAIL_LOCAL_CHARS:
+            local_start -= 1
+        if url is not None and url[0] <= local_start:
+            parts.append(text[pos : url[0]])
+            parts.append("<URL>")
+            pos = url[1]
+            url = _find_next_url(text, pos, url[1])
+            if at < pos:
+                at = text.find("@", pos)
+            continue
+        if local_start < at:
+            dom_end = at + 1
+            while dom_end < length and text[dom_end] in _EMAIL_DOMAIN_CHARS:
+                dom_end += 1
+            dom_match = _EMAIL_DOMAIN_PATTERN.match(text, at + 1, dom_end)
+            if dom_match is not None:
+                email_end = dom_match.end()
+                parts.append(text[pos:local_start])
+                parts.append("<EMAIL>")
+                pos = email_end
+                if url is not None and url[0] < pos:
+                    url = _find_next_url(text, pos, url[1])
+                at = text.find("@", pos)
+                continue
+        at = text.find("@", at + 1)
+    parts.append(text[pos:])
+    return "".join(parts)
 
 
 def normalize_text(text: str, enable_sudachi: bool = False) -> str:
@@ -91,10 +178,7 @@ def normalize_text(text: str, enable_sudachi: bool = False) -> str:
     normalized = unicodedata.normalize("NFKC", text)
 
     # Step 2: Replace URLs and emails with placeholders
-    normalized = _URL_PATTERN.sub(
-        lambda m: "<URL>" if "://" in m.group(0) or m.group(0).startswith("www.") else "<EMAIL>",
-        normalized,
-    )
+    normalized = _replace_urls_and_emails(normalized)
 
     # Step 3: Reduce excessive punctuation repetition (e.g., "。。。" -> "。")
     normalized = _PUNCT_REPEAT_PATTERN.sub(r"\1", normalized)
@@ -206,11 +290,14 @@ class EvidencePipeline:
 
         # Merge excessive clusters if > 10
         if cluster_result.labels.size > 0:
-            cluster_result.labels = self._merge_excessive_clusters(
-                cluster_result.labels, embeddings, max_clusters=10
-            )
-            noise = int((cluster_result.labels < 0).sum())
-            response.diagnostics.noise_ratio = noise / float(cluster_result.labels.size)
+            if not cluster_result.found_clusters:
+                response.diagnostics.noise_ratio = 1.0
+            else:
+                cluster_result.labels = self._merge_excessive_clusters(
+                    cluster_result.labels, embeddings, max_clusters=10
+                )
+                noise = int((cluster_result.labels < 0).sum())
+                response.diagnostics.noise_ratio = noise / float(cluster_result.labels.size)
 
         return cluster_result
 
@@ -559,20 +646,7 @@ class EvidencePipeline:
         if not text or len(text) < _MIN_REPRESENTATIVE_CHARS:
             return False
 
-        text_lower = text.lower()
-
-        # Check for stack trace / code fragment indicators
-        stack_trace_keywords = [
-            "stacktrace",
-            "traceback",
-            "exception",
-            'file "',
-            "line ",
-            "at ",
-            "error:",
-            "error ",
-        ]
-        if any(keyword in text_lower for keyword in stack_trace_keywords):
+        if any(pattern.search(text) for pattern in _STACK_TRACE_PATTERNS):
             return False
 
         # Check for excessive code-like symbols (brackets, braces, semicolons, etc.)
@@ -654,6 +728,7 @@ class EvidencePipeline:
                     if len(representatives) >= max_sentences_per_cluster:
                         break
 
+            if len(representatives) < max_sentences_per_cluster:
                 for sentence_idx in indices:
                     tokens_added = _push_sentence(sentence_idx)
                     if tokens_added:

@@ -137,7 +137,7 @@ def test_cluster_non_positive_hdbscan_params_use_settings_defaults_for_fit() -> 
     assert result.params.min_samples == FAKE_MIN_SAMPLES_ZERO
 
 
-def test_cluster_all_noise_labels_reassigns_sequential_ids_and_clears_umap() -> None:
+def test_cluster_all_noise_labels_returns_single_unstructured_cluster_and_clears_umap() -> None:
     settings = _make_settings()
     settings.enable_umap_force = True
     clusterer = Clusterer(settings)
@@ -161,8 +161,9 @@ def test_cluster_all_noise_labels_reassigns_sequential_ids_and_clears_umap() -> 
         result = clusterer.cluster(embeddings, min_cluster_size=2, min_samples=1)
 
     assert result.used_umap is False
-    np.testing.assert_array_equal(result.labels, np.arange(SIX_POINTS, dtype=int))
-    np.testing.assert_array_equal(result.probabilities, np.ones(SIX_POINTS, dtype=float))
+    assert result.found_clusters is False
+    np.testing.assert_array_equal(result.labels, np.zeros(SIX_POINTS, dtype=int))
+    np.testing.assert_array_equal(result.probabilities, np.zeros(SIX_POINTS, dtype=float))
 
 
 def test_cluster_noise_recluster_skips_when_max_k_below_two() -> None:

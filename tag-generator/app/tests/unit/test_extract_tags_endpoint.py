@@ -13,7 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tag_extractor.extract import TagExtractionOutcome
-from tag_extractor.input_sanitizer import _CODE_BLOCK_PATTERN
+from tag_extractor.input_sanitizer import _strip_closed_code_blocks
 
 
 @pytest.fixture
@@ -175,13 +175,19 @@ class TestExtractTagsEndpoint:
         )
         assert resp.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
 
-    def test_code_block_pattern_unclosed_tag_no_redos(self) -> None:
-        """G7-07: Unclosed <pre>/<code> tags must be stripped in linear time without backtracking."""
-        payload = "<pre>" + ("a" * 50_000) + "<pre>" + ("b" * 50_000)
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            "<pre>" + ("a" * 50_000) + "<pre>" + ("b" * 50_000),
+            ("<pre>" * 10_000) + ("</code>" * 7_000),
+        ],
+        ids=["two-unclosed-tags", "many-unmatched-closing-tags"],
+    )
+    def test_code_block_stripper_unclosed_tag_no_redos(self, payload: str) -> None:
+        """Unmatched <pre>/<code> tags must run in linear time without dropping trailing text."""
         start = time.perf_counter()
-        result = _CODE_BLOCK_PATTERN.sub(" ", payload)
+        result = _strip_closed_code_blocks(payload)
         elapsed = time.perf_counter() - start
         max_linear_elapsed_seconds = 0.2
-        assert result == " "
+        assert result == payload
         assert elapsed < max_linear_elapsed_seconds
-        assert _CODE_BLOCK_PATTERN.pattern == r"<(pre|code)\b[^>]*>.*?(?:</\1\s*>|$)"

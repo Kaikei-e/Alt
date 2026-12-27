@@ -159,8 +159,8 @@ flowchart TB
 ## HTTP surface
 
 - **POST /api/v1/summarize** (`handler/summarize_handler.go`):
-  - Requires `article_id`; `content`/`title` optional. Missing text is fetched from Postgres, passed through `html_parser.ExtractArticleText`, and re-extracted if `<`/`>` linger.
-  - All requests use the same `models.Article` → `repository.ExternalAPIRepository.SummarizeArticle`, which duplicates the HTML clean-up before `news-creator`.
+  - Requires `article_id`; `content`/`title` optional. Missing content is read as stored, HTML or text, and passed on unchanged.
+  - All requests use the same `models.Article` → `repository.ExternalAPIRepository.SummarizeArticle`; the driver behind it extracts the text once.
   - The response always returns the Japanese summary and saves it to `article_summaries` (`summaryRepo.Create`), but saves are non-blocking—failure is logged and the user still receives the summary.
 
 - **POST /api/v1/summarize/stream**:
@@ -278,11 +278,11 @@ stateDiagram-v2
 
 ## Zero trust & sanitization
 
-Every summary path re-extracts text to make sure no HTML reaches the LLM:
+The text of an article is extracted exactly once, in the driver, right before the request to `news-creator` ([[001136]]):
 
-1. `SummarizeHandler` runs `html_parser.ExtractArticleText` inside handler logic, re-extracts if `<`/`>` remain, and only uses plain text for the `models.Article`.
-2. `SummarizeQueueWorker` doubles down with the same extractor before calling the repository.
-3. `driver.ArticleSummarizerAPIClient`/`StreamArticleSummarizerAPIClient` re-run extraction and enforce a hard minimum of 100 characters (`ErrContentTooShort`).
+1. Handlers, usecases and `SummarizeQueueWorker` pass the content as stored. They never extract.
+2. `driver.ArticleSummarizerAPIClient`/`StreamArticleSummarizerAPIClient` (and the translation client) extract the text and enforce the length limits on it: fewer than 100 characters is `ErrContentTooShort`.
+3. The extractors return `html_parser.ArticleText`, the only type the request body accepts. A second extraction, or sending stored HTML, does not compile. Content that does not start with `<` is text already and is not parsed.
 4. `ArticleSyncService` sanitizes Inoreader payloads via `utils.Sanitizer.SanitizeHTMLAndTrim` before saving.
 
 Short articles trigger a Japanese placeholder summary inside `ArticleSummarizerService` and a `400` (sync/stream) or a failed job (queue) elsewhere.

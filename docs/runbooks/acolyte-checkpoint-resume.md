@@ -88,6 +88,8 @@ export CHECKPOINT_ENABLED=true
 uv run python scripts/resume_run.py --run-id <run_id>
 ```
 
+途中でやめるときは Ctrl-C か `kill` で止める。run は `failed`（`resume_cancelled`）になり、同じ `run_id` でもう一度 resume できる。`kill -9` で止めた run は `running` のまま残り、サービスの次の起動で `failed` になる。
+
 ### 4. 結果の確認
 
 ```bash

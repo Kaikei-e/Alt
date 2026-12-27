@@ -12,8 +12,10 @@ from news_creator.domain.prompt_boundary import (
 from news_creator.domain.prompts import (
     CHUNK_SUMMARY_PROMPT_TEMPLATE,
     RECAP_CLUSTER_SUMMARY_PROMPT,
+    SHORT_SUMMARY_PROMPT_TEMPLATE,
     SUMMARY_PROMPT_TEMPLATE,
     PromptTemplate,
+    format_summary_prompt,
     neutralize_control_tokens,
 )
 
@@ -353,3 +355,84 @@ def test_positional_format_is_rejected() -> None:
         SUMMARY_PROMPT_TEMPLATE.format(
             "positional", content="benign", current_date="2026-07-31"
         )
+
+
+def test_short_summary_prompt_uses_gemma4_turn_tokens() -> None:
+    """SHORT_SUMMARY_PROMPT_TEMPLATE must use Gemma 4 turn tokens."""
+    assert isinstance(SHORT_SUMMARY_PROMPT_TEMPLATE, PromptTemplate)
+    assert "<|turn>user" in SHORT_SUMMARY_PROMPT_TEMPLATE
+    assert "<|turn>model" in SHORT_SUMMARY_PROMPT_TEMPLATE
+    assert "<turn|>" in SHORT_SUMMARY_PROMPT_TEMPLATE
+    assert "<start_of_turn>" not in SHORT_SUMMARY_PROMPT_TEMPLATE
+    assert "<end_of_turn>" not in SHORT_SUMMARY_PROMPT_TEMPLATE
+
+
+def test_short_summary_prompt_drops_forged_turn_boundaries(
+    forged_turn_article: str,
+) -> None:
+    """Short summary prompts must neutralize untrusted content like normal ones."""
+    formatted = format_summary_prompt(
+        content=forged_turn_article, current_date="2026-12-26"
+    )
+
+    assert formatted.count("<|turn>") == SHORT_SUMMARY_PROMPT_TEMPLATE.count("<|turn>")
+    assert formatted.count("<turn|>") == SHORT_SUMMARY_PROMPT_TEMPLATE.count("<turn|>")
+    assert f"<{DEFAULT_DELIMITER_TAG}>" in formatted
+
+
+@pytest.mark.parametrize("article_len", [100, 150, 299, 300, 699])
+def test_format_summary_prompt_bounds_length_for_short_article(
+    article_len: int,
+) -> None:
+    """Short articles receive a proportional character cap and no 1000-char demand."""
+    content = "a" * article_len
+    formatted = format_summary_prompt(content=content, current_date="2026-12-26")
+
+    assert f"at most {article_len} characters" in formatted
+    assert "300-1000" not in formatted
+    assert "cannot reach 1000" not in formatted
+    assert "3-5 paragraphs" not in formatted
+    assert "Shorter is fine" in formatted
+
+
+def test_format_summary_prompt_strips_whitespace_when_measuring_short_article() -> None:
+    """Leading and trailing whitespace must not inflate max_chars."""
+    body = "b" * 150
+    formatted = format_summary_prompt(
+        content=f"  \n{body}\n  ", current_date="2026-12-26"
+    )
+
+    assert "at most 150 characters" in formatted
+
+
+@pytest.mark.parametrize(
+    ("article_len", "sentences"),
+    [(100, "1-2"), (299, "1-2"), (300, "2-4"), (699, "2-4")],
+)
+def test_format_summary_prompt_allows_more_sentences_for_longer_short_article(
+    article_len: int, sentences: str
+) -> None:
+    """An article of several sentences keeps more than its lead."""
+    formatted = format_summary_prompt(
+        content="a" * article_len, current_date="2026-12-26"
+    )
+
+    assert f"Write {sentences} short sentences." in formatted
+
+
+@pytest.mark.parametrize("article_len", [700, 999, 2927])
+def test_format_summary_prompt_is_byte_identical_for_normal_article(
+    article_len: int,
+) -> None:
+    """Normal articles must produce the exact same prompt bytes as before."""
+    content = "a" * article_len
+    current_date = "2026-12-26"
+    expected = str.format(
+        SUMMARY_PROMPT_TEMPLATE,
+        content=_boundary_block(content),
+        current_date=current_date,
+    )
+
+    formatted = format_summary_prompt(content=content, current_date=current_date)
+
+    assert formatted == expected

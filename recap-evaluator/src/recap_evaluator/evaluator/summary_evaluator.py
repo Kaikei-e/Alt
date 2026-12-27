@@ -1,9 +1,11 @@
 """Summary quality evaluator — orchestrates G-Eval, ROUGE, Faithfulness."""
 
 import asyncio
+import html as html_lib
 import random
 import re
 from concurrent.futures import ThreadPoolExecutor
+from html.parser import HTMLParser
 from typing import Any, Final, Literal
 from uuid import UUID
 
@@ -30,6 +32,136 @@ logger = structlog.get_logger()
 # reason success_count exists for the G-Eval axis.
 _COMPOSITE_AXES: Final[frozenset[str]] = frozenset({"geval", "faithfulness", "rouge"})
 _MIN_BULLETS_FOR_REDUNDANCY: Final[int] = 2
+_MAX_SOURCE_ARTICLES: Final[int] = 5
+_MAX_SOURCE_CHARS: Final[int] = 4000
+_ARTICLE_SEPARATOR: Final[str] = "\n\n"
+_BLOCK_TAGS: Final[frozenset[str]] = frozenset(
+    {
+        "p",
+        "div",
+        "br",
+        "li",
+        "ul",
+        "ol",
+        "tr",
+        "table",
+        "section",
+        "article",
+        "header",
+        "footer",
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "h5",
+        "h6",
+        "blockquote",
+        "pre",
+        "hr",
+        "figure",
+        "figcaption",
+        "caption",
+        "dl",
+        "main",
+        "nav",
+        "aside",
+        "details",
+        "summary",
+    }
+)
+_CELL_TAGS: Final[frozenset[str]] = frozenset({"td", "th", "dt", "dd"})
+_SKIPPED_TAGS: Final[frozenset[str]] = frozenset({"script", "style", "noscript", "template"})
+_INLINE_SPACE_RE: Final[re.Pattern[str]] = re.compile(r"[ \t\r\f\v\u00a0\u3000]+")
+_REAL_TAG_RE: Final[re.Pattern[str]] = re.compile(r"<[A-Za-z]")
+_ENCODED_TAG_RE: Final[re.Pattern[str]] = re.compile(r"&lt;[A-Za-z]")
+
+
+class _TextExtractor(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self._parts: list[str] = []
+        self._skip_depth = 0
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        del attrs
+        if tag in _SKIPPED_TAGS:
+            self._skip_depth += 1
+        elif tag in _BLOCK_TAGS:
+            self._parts.append("\n")
+        elif tag in _CELL_TAGS:
+            self._parts.append(" ")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in _SKIPPED_TAGS:
+            self._skip_depth = max(0, self._skip_depth - 1)
+        elif tag in _BLOCK_TAGS:
+            self._parts.append("\n")
+        elif tag in _CELL_TAGS:
+            self._parts.append(" ")
+
+    def handle_data(self, data: str) -> None:
+        if self._skip_depth == 0:
+            self._parts.append(data)
+
+    def text(self) -> str:
+        return "".join(self._parts)
+
+
+def _strip_html(raw: str) -> str:
+    """Strip HTML tags using stdlib HTMLParser while keeping block boundaries."""
+    if not raw:
+        return ""
+    source = (
+        html_lib.unescape(raw)
+        if not _REAL_TAG_RE.search(raw) and _ENCODED_TAG_RE.search(raw)
+        else raw
+    )
+    extractor = _TextExtractor()
+    extractor.feed(source)
+    extractor.close()
+    lines = (_INLINE_SPACE_RE.sub(" ", line).strip() for line in extractor.text().split("\n"))
+    return "\n".join(line for line in lines if line)
+
+
+def _pack_source_articles(
+    articles: list[dict[str, Any]],
+    max_chars: int = _MAX_SOURCE_CHARS,
+) -> str:
+    """Pack articles into max_chars with equal shares and unused-share redistribution."""
+    blocks: list[str] = []
+    for article in articles:
+        title = (article.get("title") or "").strip()
+        body = _strip_html(article.get("fulltext_html") or "")
+        if not title and not body:
+            continue
+        blocks.append(f"Title: {title}\n{body}")
+        if len(blocks) == _MAX_SOURCE_ARTICLES:
+            break
+    if not blocks:
+        return ""
+
+    sep_total = len(_ARTICLE_SEPARATOR) * (len(blocks) - 1)
+    remaining_budget = max(0, max_chars - sep_total)
+    allocations = [0] * len(blocks)
+    remaining_indices = list(range(len(blocks)))
+
+    while remaining_indices and remaining_budget > 0:
+        share, extra = divmod(remaining_budget, len(remaining_indices))
+        short_indices = [idx for idx in remaining_indices if len(blocks[idx]) <= share]
+        if not short_indices:
+            for pos, idx in enumerate(remaining_indices):
+                allocations[idx] = share + (1 if pos < extra else 0)
+            break
+        for idx in short_indices:
+            allocations[idx] = len(blocks[idx])
+            remaining_budget -= len(blocks[idx])
+        remaining_indices = [idx for idx in remaining_indices if len(blocks[idx]) > share]
+
+    return _ARTICLE_SEPARATOR.join(
+        block[:alloc] for block, alloc in zip(blocks, allocations, strict=True)
+    )
+
+
 _HALLUCINATION_CRITICAL_THRESHOLD: Final[float] = 0.5
 _HALLUCINATION_WARN_THRESHOLD: Final[float] = 0.3
 _COMPOSITE_CRITICAL_THRESHOLD: Final[float] = 0.3
@@ -75,6 +207,7 @@ class SummaryEvaluator:
     ) -> SummaryMetrics:
         all_eval_items: list[tuple[str, str]] = []
         all_outputs_flat: list[dict[str, Any]] = []
+        unmeasured_output_count = 0
 
         for job_id in job_ids:
             outputs = await self._db.fetch_outputs(job_id)
@@ -82,7 +215,6 @@ class SummaryEvaluator:
                 continue
             all_outputs_flat.extend(outputs)
 
-            articles = await self._db.fetch_job_articles(job_id)
             sampled_outputs = random.sample(outputs, min(sample_per_job, len(outputs)))
 
             for output in sampled_outputs:
@@ -90,9 +222,26 @@ class SummaryEvaluator:
                 if not summary:
                     continue
 
-                source_text = "\n\n".join(
-                    f"Title: {a['title']}\n{a.get('fulltext_html', '')[:500]}" for a in articles[:5]
+                genre = output.get("genre", "")
+                articles = (
+                    await self._db.fetch_genre_evidence_articles(
+                        job_id,
+                        genre,
+                        limit=_MAX_SOURCE_ARTICLES,
+                    )
+                    if genre
+                    else []
                 )
+                source_text = _pack_source_articles(articles)
+                if not source_text:
+                    unmeasured_output_count += 1
+                    logger.warning(
+                        "summary_output_missing_evidence",
+                        job_id=str(job_id),
+                        genre=genre,
+                    )
+                    continue
+
                 all_eval_items.append((source_text, summary))
 
         if len(all_eval_items) > self._sample_size:
@@ -100,11 +249,12 @@ class SummaryEvaluator:
 
         if not all_eval_items and not all_outputs_flat:
             logger.warning("No summaries found for batch evaluation")
-            return SummaryMetrics()
+            return SummaryMetrics(alert_level=AlertLevel.WARN)
 
         logger.info(
             "Starting multi-dimensional batch evaluation",
             total_items=len(all_eval_items),
+            unmeasured_output_count=unmeasured_output_count,
             job_count=len(job_ids),
         )
 
@@ -114,6 +264,8 @@ class SummaryEvaluator:
             metrics = SummaryMetrics(sample_count=0, success_count=0)
             measured_axes = frozenset()
 
+        metrics.unmeasured_output_count = unmeasured_output_count
+
         await self._apply_morning_letter_axes(metrics, all_outputs_flat)
 
         metrics.alert_level = self._determine_alert_level(metrics, measured_axes)
@@ -121,6 +273,7 @@ class SummaryEvaluator:
         logger.info(
             "Multi-dimensional batch evaluation completed",
             sample_count=metrics.sample_count,
+            unmeasured_output_count=metrics.unmeasured_output_count,
             overall_quality_score=metrics.overall_quality_score,
             # The composite is only comparable between runs when the same
             # axes fed it, and SummaryMetrics has nowhere to carry that, so
@@ -257,7 +410,9 @@ class SummaryEvaluator:
         for output in outputs:
             bullet_texts = self._extract_bullet_texts(output)
             if len(bullet_texts) >= _MIN_BULLETS_FOR_REDUNDANCY:
-                per_output_redundancy.append(self._redundancy.compute(bullet_texts))
+                per_output_redundancy.append(
+                    self._redundancy.compute(bullet_texts, lang=self._lang)
+                )
         metrics.redundancy_score = (
             sum(per_output_redundancy) / len(per_output_redundancy)
             if per_output_redundancy
@@ -281,11 +436,11 @@ class SummaryEvaluator:
         bullets = body.get("bullets") or []
         texts: list[str] = []
         for bullet in bullets:
-            if isinstance(bullet, str):
+            if isinstance(bullet, str) and bullet.strip():
                 texts.append(bullet)
             elif isinstance(bullet, dict):
                 text = bullet.get("text")
-                if isinstance(text, str):
+                if isinstance(text, str) and text.strip():
                     texts.append(text)
         return texts
 
@@ -361,6 +516,9 @@ class SummaryEvaluator:
         # The G-Eval axes and the composite sit at 0.0 both when nothing was
         # measured and when the judge scored the batch at rock bottom, so
         # measurement is decided here and never inferred from a value.
+        if metrics.sample_count == 0 and not measured_axes:
+            return AlertLevel.WARN
+
         geval_measured = "geval" in measured_axes
 
         if metrics.sample_count > 0 and not geval_measured:
@@ -408,6 +566,10 @@ class SummaryEvaluator:
 
         if critical_count >= _MIN_BREACHES_FOR_ALERT:
             return AlertLevel.CRITICAL
-        if critical_count >= 1 or warn_count >= _MIN_BREACHES_FOR_ALERT:
+        if (
+            critical_count >= 1
+            or warn_count >= _MIN_BREACHES_FOR_ALERT
+            or metrics.unmeasured_output_count > 0
+        ):
             return AlertLevel.WARN
         return AlertLevel.OK

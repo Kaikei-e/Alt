@@ -64,6 +64,10 @@ class ClusterEvaluator:
                 )
                 continue
 
+            # Too few articles to cluster: one stored cluster says nothing about quality.
+            if (run["request_payload"] or {}).get("fallback"):
+                continue
+
             clusters = await self._db.fetch_clusters_for_run(run_id)
             if not clusters:
                 continue

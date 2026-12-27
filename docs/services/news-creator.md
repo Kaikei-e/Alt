@@ -94,8 +94,8 @@ The `HybridPrioritySemaphore` replaces the original `PrioritySemaphore` with a r
 
 ### 4. Resilience & Zero-Trust
 - **OOM Recovery**: `OOMDetector` catches "Out of Memory" errors or timeouts and automatically retries with a smaller model or fallback strategy.
-- **Repetition Detection**: `detect_repetition()` scans outputs for loops. If detected, retries with higher `repeat_penalty` and lower `temperature`.
-- **Zero-Trust Cleaning**: `html_cleaner` strips HTML tags before processing to prevent token waste and injection, even if input claims to be text.
+- **Repetition Detection**: `detect_repetition()` scans outputs for loops. If detected, retries with higher `repeat_penalty` and lower `temperature`. Recap JSON goes through `detect_repetition_ignoring_layout()`, which does not count indentation ([[001110]]).
+- **Zero-Trust Cleaning**: `html_cleaner` strips HTML tags from content that starts with a tag, to prevent token waste. Other content is article text whose tags are code samples ([[001136]]); `sanitize_for_prompt` guards both against injection.
 - **Retry Logic**: Exponential backoff with jitter for transient failures (up to 3 retries).
 
 ### 5. Query Expansion (RAG Support)
@@ -143,6 +143,8 @@ A multi-layer backpressure mechanism that prevents unbounded queue growth and pr
   - `base_url` must be a bare origin (`http://` or `https://` host and optional port only — no path such as `/v1`, no credentials, query, or fragment).
   - A prompt is dispatched to a remote target only if its estimated input tokens plus the completion budget (`num_predict`) and safety margin fit the target's declared `num_ctx`; otherwise the next fitting idle target or the local gateway is used.
   - Dispatch failures start an exponential cooldown (starting at `DISTRIBUTED_BE_COOLDOWN_SECONDS`, capped) that only a successful dispatch clears; `/v1/models` health probes do not clear an active dispatch cooldown.
+  - A reply whose `model` is not the declared model counts as a dispatch failure of that target (the router answered for it with another model); the summary itself is still returned. The gateway prefix, a missing tag, and letter case are ignored. Declare the model name that the backend reports in its replies: a router-side alias looks like another model and keeps the target excluded. A reply without a model name counts as a success.
+  - A target whose last dispatch failed is tried again only after its cooldown and only when no other fitting target is free. Until it answers a dispatch itself, `/queue/status` reports it as `healthy: false`. Exclusion is logged as WARNING (`excluded for ...`), recovery as INFO (`recovered after ...`).
   - Request-level rejections (HTTP 4xx other than 408/429, or empty assistant content) move to the next fitting target without triggering a cooldown.
   - Remote response bodies are bounded (`4 MiB` for `/v1/chat/completions`, `1 MiB` for `/v1/models`).
   - Once a deferred batch slot falls back to the local gateway, it holds that single local BE slot and stays local across any retries in the same `hold_slot(False)` scope.

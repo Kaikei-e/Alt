@@ -1,4 +1,4 @@
-use chrono::{DateTime, FixedOffset, LocalResult, NaiveDate, NaiveTime, TimeZone, Utc};
+use chrono::{DateTime, Duration, FixedOffset, LocalResult, NaiveDate, NaiveTime, TimeZone, Utc};
 
 #[derive(Debug, Clone)]
 pub(crate) struct DailyCadence {
@@ -11,10 +11,6 @@ impl DailyCadence {
         let target = NaiveTime::from_hms_opt(hour, minute, 0)
             .ok_or_else(|| format!("invalid time: {hour:02}:{minute:02}"))?;
         Ok(Self { tz, target })
-    }
-
-    pub(crate) fn target(&self) -> NaiveTime {
-        self.target
     }
 
     pub(crate) fn next_run_from(&self, now: DateTime<Utc>) -> DateTime<Utc> {
@@ -30,6 +26,15 @@ impl DailyCadence {
             LocalResult::Single(dt) => dt.with_timezone(&Utc),
             LocalResult::Ambiguous(first, _) => first.with_timezone(&Utc),
             LocalResult::None => unreachable!("fixed offset should not produce nonexistent times"),
+        }
+    }
+
+    pub(crate) fn latest_run_until(&self, now: DateTime<Utc>) -> DateTime<Utc> {
+        let next = self.next_run_from(now);
+        if next > now {
+            next - Duration::days(1)
+        } else {
+            next
         }
     }
 }

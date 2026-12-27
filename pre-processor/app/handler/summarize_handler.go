@@ -120,12 +120,6 @@ func mapDomainErrorToHTTP(err error, articleID string) error {
 			"handler", "SummarizeHandler", "HandleSummarize",
 			map[string]interface{}{"article_id": articleID},
 		)
-	case errors.Is(err, domain.ErrEmptyContent):
-		return apperrors.NewValidationContextError(
-			domain.ErrEmptyContent.Error(),
-			"handler", "SummarizeHandler", "HandleSummarize",
-			map[string]interface{}{"article_id": articleID},
-		)
 	case errors.Is(err, domain.ErrContentTooShort):
 		return apperrors.NewValidationContextError(
 			domain.ErrContentTooShort.Error(),

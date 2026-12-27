@@ -1,6 +1,6 @@
 """Type definitions used by tag insertion ports."""
 
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 
 class DatabaseError(Exception):
@@ -15,3 +15,5 @@ class BatchResult(TypedDict):
     failed_articles: int
     errors: list[str]
     message: str | None
+    skipped_articles: NotRequired[int]
+    skipped_reasons: NotRequired[dict[str, int]]

@@ -53,6 +53,7 @@ class HdbscanClustererGateway:
             dbcv_score=result.dbcv_score,
             silhouette_score=result.silhouette_score,
             used_fallback=result.used_fallback,
+            found_clusters=result.found_clusters,
         )
 
     def optimize_clustering(  # noqa: PLR0913 - port signature; implementers outside this change
@@ -85,6 +86,7 @@ class HdbscanClustererGateway:
             dbcv_score=result.dbcv_score,
             silhouette_score=result.silhouette_score,
             used_fallback=result.used_fallback,
+            found_clusters=result.found_clusters,
         )
 
     def subcluster_other(
@@ -101,6 +103,7 @@ class HdbscanClustererGateway:
             dbcv_score=result.dbcv_score,
             silhouette_score=result.silhouette_score,
             used_fallback=result.used_fallback,
+            found_clusters=result.found_clusters,
         )
 
     def recursive_cluster(

@@ -44,7 +44,10 @@ from news_creator.domain.prompts import _THINKING_BLOCK_RE, wrap_gemma_prompt
 from news_creator.port.cache_port import CachePort
 from news_creator.port.llm_provider_port import LLMProviderPort
 from news_creator.usecase.prompt_builder import PromptBuilderFactory
-from news_creator.utils.repetition_detector import detect_repetition
+from news_creator.utils.repetition_detector import (
+    detect_repetition,
+    detect_repetition_ignoring_layout,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -124,6 +127,7 @@ GEMMA_RECAP_SYSTEM_PROMPT = PromptBuilderFactory.system().build(
 GENRE_JA_MAP: dict[str, str] = {
     "ai_data": "AI・データ",
     "climate_environment": "気候・環境",
+    "consumer_products": "消費・生活用品",
     "consumer_tech": "家電・テクノロジー",
     "culture_arts": "文化・芸術",
     "cybersecurity": "サイバーセキュリティ",
@@ -145,6 +149,7 @@ GENRE_JA_MAP: dict[str, str] = {
     "mobility_automotive": "モビリティ・自動車",
     "music_audio": "音楽・オーディオ",
     "politics_government": "政治",
+    "society_demographics": "社会・人口",
     "software_dev": "ソフトウェア開発",
     "space_astronomy": "宇宙・天文",
     "sports": "スポーツ",
@@ -153,6 +158,9 @@ GENRE_JA_MAP: dict[str, str] = {
 }
 
 _MIN_FALLBACK_SENTENCE_LEN = 20
+
+# Headings, captions and "read more..." teasers do not end like this.
+_FINISHED_SENTENCE_RE = re.compile(r"(?<![.])[。．.][」』）)\]】”’\"'\s]*$")
 
 
 class RecapSummaryUsecase:
@@ -1236,7 +1244,8 @@ class RecapSummaryUsecase:
         *,
         parsed: bool,
     ) -> RuntimeError | None:
-        has_rep, score, patterns = detect_repetition(
+        detect = detect_repetition if parsed else detect_repetition_ignoring_layout
+        has_rep, score, patterns = detect(
             text, threshold=self.config.repetition_threshold
         )
         if not (has_rep and attempt < max_retries):
@@ -1402,6 +1411,7 @@ class RecapSummaryUsecase:
                 "topic_label": request.genre.replace("_", " "),
             }
             for highlight in highlights
+            if _FINISHED_SENTENCE_RE.search(highlight.text)
         ]
         return self._create_degraded_response(
             request,
@@ -1461,7 +1471,7 @@ class RecapSummaryUsecase:
         for cluster in sorted_clusters:
             ordered_sentences = sorted(
                 cluster.representative_sentences,
-                key=lambda sentence: (not sentence.is_centroid, len(sentence.text)),
+                key=lambda sentence: not sentence.is_centroid,
             )
             topic_label = self._genre_to_japanese(request.genre)
             for sentence in ordered_sentences:
@@ -1469,6 +1479,8 @@ class RecapSummaryUsecase:
                 if not normalized_text or normalized_text in seen_texts:
                     continue
                 if len(normalized_text) < _MIN_FALLBACK_SENTENCE_LEN:
+                    continue
+                if not _FINISHED_SENTENCE_RE.search(normalized_text):
                     continue
                 # Filter code-heavy sentences (>30% backticks)
                 if normalized_text.count("`") > len(normalized_text) * 0.3:
@@ -1655,7 +1667,7 @@ class RecapSummaryUsecase:
             estimated_length = (
                 cluster_section_length + len(cluster_block) + 2
             )  # +2 for "\n\n"
-            if estimated_length > max_cluster_section_length:
+            if cluster_lines and estimated_length > max_cluster_section_length:
                 logger.warning(
                     "Cluster section truncated to fit context window",
                     extra={
@@ -1776,8 +1788,8 @@ class RecapSummaryUsecase:
         abnormal_prompt_threshold = 100_000  # characters (>25K tokens)
         if prompt_length > abnormal_prompt_threshold:
             # Check for repetition in the prompt
-            has_repetition, repetition_score, repetition_patterns = detect_repetition(
-                prompt, threshold=0.3
+            has_repetition, repetition_score, repetition_patterns = (
+                detect_repetition_ignoring_layout(prompt, threshold=0.3)
             )
 
             logger.error(

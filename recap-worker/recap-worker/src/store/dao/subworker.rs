@@ -120,12 +120,12 @@ impl RecapDao {
 
     /// Insert clusters and their sentences using batch operations.
     ///
-    /// Uses two-phase batch insert:
+    /// Uses three-phase batch insert:
     /// 1. Batch upsert all clusters, returning their row IDs
     /// 2. Batch upsert all sentences with mapped cluster_row_ids
+    /// 3. Batch upsert one evidence row per article, in order of first appearance
     ///
-    /// This reduces N+M queries to 2 queries for better performance.
-    #[allow(dead_code)]
+    /// This reduces N+M queries to 3 queries for better performance.
     #[allow(clippy::too_many_lines)]
     pub(crate) async fn insert_clusters(
         pool: &PgPool,
@@ -196,13 +196,26 @@ impl RecapDao {
         let mut sentence_texts: Vec<String> = Vec::new();
         let mut sentence_langs: Vec<String> = Vec::new();
         let mut sentence_scores: Vec<f32> = Vec::new();
+        let mut evidence_cluster_row_ids: Vec<i64> = Vec::new();
+        let mut evidence_article_ids: Vec<String> = Vec::new();
+        let mut evidence_langs: Vec<String> = Vec::new();
+        let mut evidence_ranks: Vec<i16> = Vec::new();
 
         for cluster in clusters {
             let cluster_row_id = *cluster_id_to_row_id
                 .get(&cluster.cluster_id)
                 .ok_or_else(|| RecapError::Db("missing cluster_row_id mapping".to_string()))?;
+            let mut seen_articles = std::collections::HashSet::new();
+            let mut next_rank = 0;
 
             for sentence in &cluster.sentences {
+                if seen_articles.insert(&sentence.article_id) {
+                    evidence_cluster_row_ids.push(cluster_row_id);
+                    evidence_article_ids.push(sentence.article_id.clone());
+                    evidence_langs.push(sentence.lang.clone());
+                    evidence_ranks.push(next_rank);
+                    next_rank += 1;
+                }
                 sentence_cluster_row_ids.push(cluster_row_id);
                 sentence_article_ids.push(sentence.article_id.clone());
                 sentence_paragraph_idxs.push(sentence.paragraph_idx);
@@ -238,6 +251,29 @@ impl RecapDao {
             .execute(&mut *tx)
             .await
             .map_err(|e| RecapError::Db(format!("failed to batch insert recap_subworker_sentences: {e}")))?;
+
+            sqlx::query(
+                r"
+                INSERT INTO recap_cluster_evidence (cluster_row_id, article_id, lang, rank)
+                SELECT cluster_row_id, article_id, lang, rank
+                FROM UNNEST($1::bigint[], $2::text[], $3::text[], $4::smallint[])
+                    AS t(cluster_row_id, article_id, lang, rank)
+                ON CONFLICT (cluster_row_id, article_id) DO UPDATE
+                SET lang = EXCLUDED.lang,
+                    rank = EXCLUDED.rank
+                ",
+            )
+            .bind(&evidence_cluster_row_ids)
+            .bind(&evidence_article_ids)
+            .bind(&evidence_langs)
+            .bind(&evidence_ranks)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| {
+                RecapError::Db(format!(
+                    "failed to batch insert recap_cluster_evidence: {e}"
+                ))
+            })?;
         }
 
         tx.commit().await.map_err(|e| {

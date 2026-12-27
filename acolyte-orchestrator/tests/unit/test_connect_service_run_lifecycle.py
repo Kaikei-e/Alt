@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, cast
@@ -273,3 +274,40 @@ async def test_run_pipeline_does_not_execute_graph_when_mark_running_changes_no_
     settled = await jobs.get_run(cancelled_id)
     assert settled is not None
     assert settled.run_status == "cancelled"
+
+
+@pytest.mark.asyncio
+async def test_cancelling_a_resume_closes_the_run_so_it_can_be_started_again() -> None:
+    report_id = uuid4()
+    signing_key = Ed25519PrivateKey.generate()
+    settings = SimpleNamespace(
+        checkpoint_enabled=False,
+        default_model="gemma4-e4b-12k",
+        resolve_backend_token_verify_key=signing_key.public_key,
+    )
+    jobs = MemoryJobGateway()
+    run = await jobs.create_run(report_id, 1)
+    repo = MagicMock()
+    repo.get_report = AsyncMock(return_value=SimpleNamespace(user_id=TEST_USER_ID))
+    generating = asyncio.Event()
+
+    async def generate(*_args: object, **_kwargs: object) -> None:
+        generating.set()
+        await asyncio.Event().wait()
+
+    service = AcolyteConnectService(settings, repo, job_queue=jobs, graph=SimpleNamespace(ainvoke=generate))  # type: ignore[bad-argument-type]
+    token = sign_backend_token(signing_key, TEST_USER_ID)
+    resume = asyncio.create_task(service.resume_pipeline(str(report_id), str(run.run_id), {"topic": "AI"}, token=token))
+    await asyncio.wait_for(generating.wait(), timeout=1)
+    active = await jobs.get_active_run_for_report(report_id)
+    assert active is not None
+    assert active.run_status == "running"
+
+    resume.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await resume
+
+    assert await jobs.get_active_run_for_report(report_id) is None
+    settled = await jobs.get_run(run.run_id)
+    assert settled is not None
+    assert (settled.run_status, settled.failure_code) == ("failed", "resume_cancelled")

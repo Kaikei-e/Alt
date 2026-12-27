@@ -72,9 +72,8 @@ groups:
 
       # WARNING: a daily recap surface has failed at least twice in a row since its last success.
       #
-      # Fires before the 36h staleness window for surfaces that retry within a daily cycle
-      # (Topic Cards), and after the second daily failure (~48h after last success) for
-      # once-a-day job (3-day Recap).
+      # Fires before the 36h staleness window, because both surfaces retry within a daily
+      # cycle. Attempts are 15m apart, so a real failure shows up about 20m after the slot.
       - alert: RecapSurfaceConsecutiveFailures
         expr: recap_surface_consecutive_failures{surface=~"three_day_recap|topic_cards"} >= 2
         for: 5m

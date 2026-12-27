@@ -243,18 +243,3 @@ func TestOnDemandService_Summarize(t *testing.T) {
 		assert.Contains(t, err.Error(), "failed to generate summary")
 	})
 }
-
-func TestExtractText(t *testing.T) {
-	t.Run("should extract text from HTML content", func(t *testing.T) {
-		content := "<html><body><p>Hello World</p></body></html>"
-		result := extractText(content, testLogger(), context.Background(), "test-id")
-		assert.NotContains(t, result, "<html>")
-		assert.NotContains(t, result, "<body>")
-	})
-
-	t.Run("should return plain text unchanged", func(t *testing.T) {
-		content := "This is plain text without HTML."
-		result := extractText(content, testLogger(), context.Background(), "test-id")
-		assert.Equal(t, content, result)
-	})
-}

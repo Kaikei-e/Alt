@@ -11,6 +11,7 @@ Covers:
 - Secrets Declaration & altctl Discovery Alignment
 """
 
+import fnmatch
 import hashlib
 import json
 import os
@@ -866,12 +867,39 @@ class TestGroup1Security(unittest.TestCase):
         assert "user default off -@all" in acl_cache, acl_cache
         cache_hash = hashlib.sha256(b"cache_secret_pass").hexdigest()
         assert (
-            f"user cache on #{cache_hash} resetkeys ~recap_card:* ~recap:summary:* -@all +hello +client|setinfo +client|setname +ping +get +set +del"
+            f"user cache on #{cache_hash} resetkeys ~recap_card:* ~recap:summary:* ~translate:v1:* ~theme_page:v1:* -@all +hello +client|setinfo +client|setname +ping +get +set +del"
             in acl_cache
         ), acl_cache
         assert "cache_secret_pass" not in acl_cache, acl_cache
         assert "user streams" not in acl_cache, acl_cache
+        self._assert_cache_acl_covers_news_creator_prefixes(acl_cache)
         return cmd_streams
+
+    def _assert_cache_acl_covers_news_creator_prefixes(self, acl_cache: str) -> None:
+        """Every news-creator cache key prefix must match a ~pattern on the cache ACL."""
+        usecase_dir = REPO_ROOT / "news-creator" / "app" / "news_creator" / "usecase"
+        cache_line = next(line for line in acl_cache.splitlines() if line.startswith("user cache "))
+
+        patterns = [tok[1:] for tok in cache_line.split() if tok.startswith("~")]
+        # Regex (not ast.parse) so this runs on Python 3.13 despite PEP 758 syntax in news-creator.
+        prefix_const_re = re.compile(r'^_CACHE_KEY_PREFIX\s*=\s*"([^"]+)"', re.MULTILINE)
+        return_fstr_re = re.compile(r'^\s*return\s+f"([a-z0-9_:-]+:)\{', re.MULTILINE)
+        discovered: set[str] = set()
+        for path in sorted(usecase_dir.glob("*.py")):
+            source = path.read_text(encoding="utf-8")
+            if "self.cache." not in source:
+                continue
+            for match in prefix_const_re.finditer(source):
+                discovered.add(f"{match.group(1)}:")
+            for match in return_fstr_re.finditer(source):
+                discovered.add(match.group(1))
+
+        expected_minimum = {"recap_card:", "recap:summary:", "translate:v1:", "theme_page:v1:"}
+        assert expected_minimum.issubset(discovered), discovered
+
+        for prefix in sorted(discovered):
+            matched = any(fnmatch.fnmatchcase(f"{prefix}sample", pat) for pat in patterns)
+            assert matched, f"cache ACL {patterns} does not match news-creator prefix {prefix}"
 
     def _assert_redis_missing_and_consumer_secrets(
         self,

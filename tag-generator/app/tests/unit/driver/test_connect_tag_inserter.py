@@ -180,6 +180,139 @@ class TestBatchUpsertTagsNoCommit:
         assert result["failed_articles"] == 1
         assert len(result["errors"]) == 1
 
+    def test_counts_articles_not_tags_when_multiple_tags_per_article(
+        self,
+        inserter: ConnectTagInserter,
+        mock_client: MagicMock,
+    ) -> None:
+        """total_upserted is a tag count, so processed/failed must count articles."""
+        article_tags = [
+            {"article_id": "a1", "feed_id": "f1", "tags": ["t1", "t2", "t3"], "tag_confidences": {}},
+            {"article_id": "a2", "feed_id": "f2", "tags": ["t4", "t5"], "tag_confidences": {}},
+        ]
+        mock_client.batch_upsert_article_tags.return_value = datahub_pb2.BatchUpsertArticleTagsResponse(
+            success=True, total_upserted=5
+        )
+
+        result = inserter.batch_upsert_tags_no_commit(None, article_tags)
+
+        assert result["success"] is True
+        assert result["processed_articles"] == len(article_tags)
+        assert result["failed_articles"] == 0
+        assert result["skipped_articles"] == 0
+        assert result["errors"] == []
+
+    def test_reports_empty_feed_id_article_as_skipped_with_reason(
+        self,
+        inserter: ConnectTagInserter,
+        mock_client: MagicMock,
+    ) -> None:
+        """Articles without feed_id are not sent and are reported as skipped with reason."""
+        article_tags = [
+            {"article_id": "a-missing", "feed_id": "", "tags": ["t1"], "tag_confidences": {}},
+            {"article_id": "a-ok", "feed_id": "f1", "tags": ["t1", "t2", "t3"], "tag_confidences": {}},
+        ]
+        mock_client.batch_upsert_article_tags.return_value = datahub_pb2.BatchUpsertArticleTagsResponse(
+            success=True, total_upserted=3
+        )
+
+        result = inserter.batch_upsert_tags_no_commit(None, article_tags)
+
+        sent_req = mock_client.batch_upsert_article_tags.call_args[0][0]
+        assert [item.article_id for item in sent_req.items] == ["a-ok"]
+        assert result["success"] is True
+        assert result["processed_articles"] == 1
+        assert result["failed_articles"] == 0
+        assert result["skipped_articles"] == 1
+        assert result["skipped_reasons"] == {"missing_feed_id": 1}
+        assert result["errors"] == []
+
+    def test_skips_rpc_when_all_articles_missing_feed_id(
+        self,
+        inserter: ConnectTagInserter,
+        mock_client: MagicMock,
+    ) -> None:
+        """When every article lacks feed_id, no RPC is sent and all are skipped."""
+        article_tags = [
+            {"article_id": "a1", "feed_id": "", "tags": ["t1"], "tag_confidences": {}},
+            {"article_id": "a2", "feed_id": "", "tags": ["t2"], "tag_confidences": {}},
+        ]
+
+        result = inserter.batch_upsert_tags_no_commit(None, article_tags)
+
+        mock_client.batch_upsert_article_tags.assert_not_called()
+        assert result["success"] is True
+        assert result["processed_articles"] == 0
+        assert result["failed_articles"] == 0
+        assert result["skipped_articles"] == len(article_tags)
+        assert result["skipped_reasons"] == {"missing_feed_id": 2}
+        assert result["errors"] == []
+
+    def test_reports_empty_tags_article_as_skipped_with_reason(
+        self,
+        inserter: ConnectTagInserter,
+        mock_client: MagicMock,
+    ) -> None:
+        """Articles with no tags are skipped with reason empty_tags."""
+        article_tags = [
+            {"article_id": "a-empty", "feed_id": "f1", "tags": [], "tag_confidences": {}},
+            {"article_id": "a-ok", "feed_id": "f1", "tags": ["rust"], "tag_confidences": {}},
+        ]
+        mock_client.batch_upsert_article_tags.return_value = datahub_pb2.BatchUpsertArticleTagsResponse(
+            success=True, total_upserted=1
+        )
+
+        result = inserter.batch_upsert_tags_no_commit(None, article_tags)
+
+        sent_req = mock_client.batch_upsert_article_tags.call_args[0][0]
+        assert [item.article_id for item in sent_req.items] == ["a-ok"]
+        assert result["processed_articles"] == 1
+        assert result["failed_articles"] == 0
+        assert result["skipped_articles"] == 1
+        assert result["skipped_reasons"] == {"empty_tags": 1}
+
+    def test_reports_all_sent_articles_failed_when_response_success_is_false(
+        self,
+        inserter: ConnectTagInserter,
+        mock_client: MagicMock,
+    ) -> None:
+        """When the server responds success=False, sent articles are failed and skipped stay skipped."""
+        article_tags = [
+            {"article_id": "a-missing", "feed_id": "", "tags": ["t1"], "tag_confidences": {}},
+            {"article_id": "a-ok", "feed_id": "f1", "tags": ["t1", "t2"], "tag_confidences": {}},
+        ]
+        mock_client.batch_upsert_article_tags.return_value = datahub_pb2.BatchUpsertArticleTagsResponse(
+            success=False, total_upserted=2
+        )
+
+        result = inserter.batch_upsert_tags_no_commit(None, article_tags)
+
+        assert result["success"] is False
+        assert result["processed_articles"] == 0
+        assert result["failed_articles"] == 1
+        assert result["skipped_articles"] == 1
+        assert result["skipped_reasons"] == {"missing_feed_id": 1}
+
+    def test_connect_error_excludes_skipped_articles_from_failed_count(
+        self,
+        inserter: ConnectTagInserter,
+        mock_client: MagicMock,
+    ) -> None:
+        """ConnectError fails only the articles actually sent, not pre-skipped ones."""
+        mock_client.batch_upsert_article_tags.side_effect = ConnectError(Code.UNAVAILABLE, "Service unavailable")
+        article_tags = [
+            {"article_id": "a-missing", "feed_id": "", "tags": ["t1"], "tag_confidences": {}},
+            {"article_id": "a-ok", "feed_id": "f1", "tags": ["t1"], "tag_confidences": {}},
+        ]
+
+        result = inserter.batch_upsert_tags_no_commit(None, article_tags)
+
+        assert result["success"] is False
+        assert result["processed_articles"] == 0
+        assert result["failed_articles"] == 1
+        assert result["skipped_articles"] == 1
+        assert result["skipped_reasons"] == {"missing_feed_id": 1}
+
 
 class TestBatchUpsertTagsWithComparison:
     """Tests for batch_upsert_tags_with_comparison method."""

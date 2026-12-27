@@ -84,6 +84,17 @@ class TestHTMLCleaner:
         assert was_html is True
         assert "Some text" in cleaned
 
+    def test_text_full_of_code_samples_is_kept(self) -> None:
+        """An article that shows markup is text, however much markup it shows."""
+        content = "\n\n".join(
+            [
+                "部品の使い方: 次の例をそのまま貼り付ける。",
+                "<li>item</li>" * 40,
+                "最後に、読み上げの順番を確かめる。",
+            ]
+        )
+        assert clean_html_content(content) == (content, False)
+
     def test_clean_html_with_attributes(self) -> None:
         """Test cleaning HTML with attributes."""
         # Use enough HTML to trigger detection

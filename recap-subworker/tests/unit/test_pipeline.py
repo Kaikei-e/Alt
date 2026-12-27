@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Sequence
+import time
+from collections.abc import Callable, Sequence
 
 import numpy as np
+import pytest
 
 from recap_subworker.domain.models import (
     ClusterDocument,
     CorpusClassifierStats,
     CorpusMetadata,
+    EvidenceCluster,
+    EvidenceConstraints,
     EvidenceRequest,
 )
 from recap_subworker.infra.config import Settings
@@ -26,6 +30,7 @@ MIN_DEDUP_THRESHOLD = 0.82
 HIGH_SIMILARITY_MIN = 0.9
 LOW_SIMILARITY_MAX = 0.1
 LAMBDA_TOLERANCE = 0.01
+MAX_STACK_TRACE_CHECK_SECONDS = 0.1
 
 
 class FakeEmbedder:
@@ -95,6 +100,49 @@ class SplitClusterer:
         return self.cluster(
             embeddings, min_cluster_size=min_cluster_size_range[0], min_samples=min_samples_range[0]
         )
+
+
+class RisingCentralityEmbedder(FakeEmbedder):
+    """Places each sentence closer to the cluster centre than the one before it.
+
+    MMR therefore ranks the cluster in the reverse of its sentence order.
+    """
+
+    def encode(self, sentences: Sequence[str]) -> np.ndarray:
+        centrality = np.linspace(0.2, 0.7, len(sentences), dtype=np.float32)
+        own_direction = np.diag(np.sqrt(1.0 - centrality**2))
+        return np.hstack([centrality[:, None], own_direction]).astype(np.float32)
+
+
+def _document(article_id: str, paragraph: str) -> ClusterDocument:
+    return ClusterDocument(article_id=article_id, paragraphs=[paragraph])
+
+
+def _run_single_cluster(
+    documents: list[ClusterDocument],
+    *,
+    embedder: FakeEmbedder | None = None,
+    max_sentences_per_cluster: int = 7,
+) -> EvidenceCluster:
+    pipeline = EvidencePipeline(
+        settings=Settings(model_id="fake"), embedder=embedder or FakeEmbedder(), process_pool=None
+    )
+    pipeline.clusterer = FakeClusterer()  # type: ignore[assignment]
+    pipeline._compute_topics = lambda corpora: [[] for _ in corpora]  # type: ignore[attr-defined]
+    response = pipeline.run(
+        EvidenceRequest(
+            job_id="job",
+            genre="ai",
+            documents=documents,
+            constraints=EvidenceConstraints(max_sentences_per_cluster=max_sentences_per_cluster),
+        )
+    )
+    (cluster,) = response.clusters
+    return cluster
+
+
+def _representative_articles(cluster: EvidenceCluster) -> list[str]:
+    return [representative.source.source_id for representative in cluster.representatives]
 
 
 def test_pipeline_basic_flow() -> None:
@@ -216,6 +264,50 @@ def test_normalize_text_empty_string() -> None:
     """Test that empty strings are handled."""
     assert normalize_text("") == ""
     assert normalize_text("   ") == ""
+
+
+@pytest.mark.parametrize(
+    "factory",
+    [
+        lambda n: "a" * n,
+        lambda n: "a" * n + "@",
+        lambda n: "a@" + "a." * (n // 2),
+        lambda n: "a@b.www." * (n // 8) + "x",
+    ],
+)
+def test_normalize_text_scales_linearly_on_email_like_inputs(
+    factory: Callable[[int], str],
+) -> None:
+    """Comparing 8*f(n) with f(8n) is ~1x for linear time and ~8x for quadratic time."""
+    n = 2_500
+    small_payload = factory(n)
+    large_payload = factory(n * 8)
+
+    def _min_elapsed(payload: str, repeats: int) -> float:
+        best = float("inf")
+        for _ in range(3):
+            start = time.perf_counter()
+            for _ in range(repeats):
+                normalize_text(payload)
+            best = min(best, time.perf_counter() - start)
+        return best
+
+    t_small_x8 = _min_elapsed(small_payload, repeats=8)
+    t_large = _min_elapsed(large_payload, repeats=1)
+
+    assert t_large < 3.5 * t_small_x8
+
+
+def test_normalize_text_url_and_email_overlap_edge_cases() -> None:
+    """Pin URL/email precedence and adjacent-match boundaries."""
+    assert normalize_text("a@b.com1c@d.com") == "<EMAIL><EMAIL>"
+    assert normalize_text("a@b.https://example.com") == "<EMAIL>://example.com"
+    assert normalize_text("abcwww.example.com@x.com") == "<EMAIL>"
+    assert normalize_text("https://example.com/a@b.com") == "<URL>"
+    assert normalize_text("www.example.com/a@b.com") == "<URL>"
+    assert normalize_text("a@b.cd.1") == "<EMAIL>.1"
+    assert normalize_text("a@.bc") == "a@.bc"
+    assert normalize_text("a@b..bc") == "<EMAIL>"
 
 
 def test_adjust_dedup_threshold_genre_override() -> None:
@@ -465,6 +557,209 @@ def test_is_valid_representative_text_code_fragments() -> None:
     assert not pipeline._is_valid_representative_text("stackTrace, }){ ...")
     assert not pipeline._is_valid_representative_text("});")
     assert not pipeline._is_valid_representative_text("() { }")
+
+
+ORDINARY_PROSE = [
+    pytest.param("The airline said that profits rose twelve percent this year.", id="that"),
+    pytest.param("Regulators want to know what the company did with the money.", id="what"),
+    pytest.param("Shares closed higher at the end of a volatile trading week.", id="at"),
+    pytest.param("Shoppers moved online as the holiday weekend approached.", id="online"),
+    pytest.param("Hundreds of people stood in line for the new library.", id="line"),
+    pytest.param("Investigators blamed human error for the train delay.", id="error"),
+    pytest.param(
+        "The review found one cause of the outage, human error: a typo.", id="error-colon"
+    ),
+    pytest.param("The mayor made an exception for small family businesses.", id="exception"),
+    pytest.param("Terror: how the city rebuilt after the attack.", id="terror-colon"),
+    pytest.param(
+        "Error handling in the subway disrupted line 3 service during rush hour.",
+        id="error-line-prose",
+    ),
+    pytest.param(
+        "Every case works except ValueError: the caller is notified immediately.",
+        id="except-prose",
+    ),
+    pytest.param("The museum is easy to reach (the 9:30 train stops at noon).", id="parentheses"),
+    pytest.param("The rocket lifted off at 12:30:45 and reached orbit safely.", id="clock-time"),
+    pytest.param(
+        "新しいスマートフォンは、au Online Shopで来週の木曜日から予約を受け付けます。",
+        id="ja-online-shop",
+    ),
+    pytest.param(
+        "開発元は、Example Chat に会話の要約機能を加えたと発表しました。", id="ja-latin-name"
+    ),
+    pytest.param(
+        "接続が切れると、エラー（java.net.SocketException: Connection reset）が記録されます。",
+        id="ja-quoted-exception",
+    ),
+    pytest.param(
+        "すべてのケースが動作するが、except ValueError: の場合のみ呼び出し元に通知します。",
+        id="ja-except-prose",
+    ),
+    pytest.param(
+        "アプリは起動時に ValueError や TimeoutError を検知すると安全に停止します。",
+        id="ja-error-names",
+    ),
+    pytest.param(
+        "市は来年度の予算案をまとめ、子育て支援と防災に重点を置く方針を示した。", id="ja-plain"
+    ),
+]
+
+
+@pytest.mark.parametrize("sentence", ORDINARY_PROSE)
+def test_ordinary_prose_can_be_a_representative(sentence: str) -> None:
+    cluster = _run_single_cluster([_document("prose", sentence)])
+
+    assert _representative_articles(cluster) == ["prose"]
+
+
+def test_stack_trace_patterns_finish_quickly_on_repeated_except_text() -> None:
+    pipeline = EvidencePipeline(
+        settings=Settings(model_id="fake"), embedder=FakeEmbedder(), process_pool=None
+    )
+    text = ("except ValueError " * 3334)[:60000]
+
+    start = time.perf_counter()
+    result = pipeline._is_valid_representative_text(text)
+    elapsed = time.perf_counter() - start
+
+    assert result is True
+    assert elapsed < MAX_STACK_TRACE_CHECK_SECONDS
+
+
+PYTHON_TRACE = """Traceback (most recent call last):
+  File "/srv/app/main.py", line 10, in <module>
+    main()
+  File "/srv/app/main.py", line 6, in main
+    return total / count
+ZeroDivisionError: division by zero"""
+
+JAVA_TRACE = """Exception in thread "main" java.lang.IllegalStateException: order is closed
+    at com.example.shop.OrderService.load(OrderService.java:42)
+    at jdk.internal.reflect.GeneratedMethodAccessor1.invoke(Unknown Source)
+    at java.base/java.lang.Thread.run(Thread.java:1583)
+Caused by: java.io.IOException: No space left on device
+    at java.base/java.io.FileOutputStream.writeBytes(Native Method)
+    ... 12 more"""
+
+NODE_TRACE = """TypeError: Cannot read properties of undefined (reading 'total')
+    at renderOrder (/srv/app/src/order.js:42:17)
+    at Array.map (<anonymous>)
+    at async handleRequest (file:///srv/app/src/server.mjs:88:9)
+    at Module._compile (node:internal/modules/cjs/loader:1376:14)"""
+
+BROWSER_TRACE = """TypeError: Cannot read properties of undefined (reading 'total')
+    at renderOrder (https://shop.example.com/assets/order.js:42:17)
+    at renderPage (https://shop.example.com/assets/page.js:7:3)"""
+
+GO_TRACE = """panic: runtime error: index out of range [5] with length 3
+
+goroutine 1 [running]:
+main.pick(0xc000012345, 0x5)
+	/srv/app/main.go:12 +0x1d
+main.main()
+	/srv/app/main.go:25 +0x85
+exit status 2"""
+
+
+@pytest.mark.parametrize("heading", ["", "Console output "], ids=["alone", "after-heading"])
+@pytest.mark.parametrize(
+    "trace",
+    [PYTHON_TRACE, JAVA_TRACE, NODE_TRACE, BROWSER_TRACE, GO_TRACE],
+    ids=["python", "java", "node", "browser", "go"],
+)
+def test_stack_trace_is_never_a_representative(trace: str, heading: str) -> None:
+    cluster = _run_single_cluster(
+        [
+            _document("trace", heading + trace),
+            _document("prose", "The team fixed the crash and shipped a new release."),
+        ]
+    )
+
+    assert _representative_articles(cluster) == ["prose"]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'File "/srv/app/main.py", line 10, in <module>',
+        "at com.example.shop.OrderService.load(OrderService.java:42)",
+        "at jdk.internal.reflect.GeneratedMethodAccessor1.invoke(Unknown Source)",
+        "at java.base/java.io.FileOutputStream.writeBytes(Native Method)",
+        "at Object.<anonymous> (/srv/app/src/index.js:10:3)",
+        "at async handleRequest (file:///srv/app/src/server.mjs:88:9)",
+        "at Module._compile (node:internal/modules/cjs/loader:1376:14)",
+        "at /srv/app/src/background/worker.js:10:3",
+        "Caused by: java.io.IOException: No space left on device",
+        'Exception in thread "main" java.lang.NullPointerException: name is null',
+        "Uncaught (in promise) TypeError: Failed to fetch dynamically",
+        "requests.exceptions.ConnectionError: connection refused by peer",
+        "panic: runtime error: index out of range [5] with length 3",
+        "fatal error: all goroutines are asleep - deadlock!",
+    ],
+)
+def test_single_stack_trace_line_is_never_a_representative(line: str) -> None:
+    cluster = _run_single_cluster([_document("trace", line)])
+
+    assert not cluster.representatives
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "if (items.length > 0) { return renderItems(items); }",
+        "const total = await loadOrders(customerId); render(total);",
+        "if err := run(ctx); err != nil { log.Fatal(err) }",
+        'throw new IllegalStateException("order is already closed")',
+        'raise InvalidImageException("unsupported image header")',
+        "except (OSError, HTTPException): return fallback_response",
+    ],
+)
+def test_code_fragment_is_never_a_representative(code: str) -> None:
+    cluster = _run_single_cluster([_document("code", code)])
+
+    assert not cluster.representatives
+
+
+@pytest.mark.parametrize(
+    ("cap", "expected"),
+    [
+        (1, ["art-5"]),
+        (3, ["art-5", "art-4", "art-3"]),
+        (20, ["art-5", "art-4", "art-3", "art-2", "art-1", "art-0"]),
+    ],
+)
+def test_representatives_follow_mmr_order_up_to_the_cap(cap: int, expected: list[str]) -> None:
+    documents = [
+        _document(f"art-{i}", f"Report number {i} covers a separate topic in detail.")
+        for i in range(6)
+    ]
+
+    cluster = _run_single_cluster(
+        documents, embedder=RisingCentralityEmbedder(), max_sentences_per_cluster=cap
+    )
+
+    assert _representative_articles(cluster) == expected
+
+
+def test_representatives_backfill_only_the_shortfall_after_mmr() -> None:
+    documents = [
+        _document(f"art-{i}", f"Report number {i} covers a separate topic in detail.")
+        for i in range(4)
+    ]
+    documents.append(
+        _document(
+            "art-pair",
+            "The last report opens with its main finding. It then repeats the finding in full.",
+        )
+    )
+
+    cluster = _run_single_cluster(
+        documents, embedder=RisingCentralityEmbedder(), max_sentences_per_cluster=3
+    )
+
+    # MMR picks both art-pair sentences, then art-3; one per article leaves one backfill slot.
+    assert _representative_articles(cluster) == ["art-pair", "art-3", "art-0"]
 
 
 def test_pipeline_filters_short_sentences() -> None:

@@ -5,11 +5,13 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
+import structlog
 
 from recap_evaluator.config import AlertThresholds
 from recap_evaluator.domain.models import (
     AlertLevel,
     ClusterMetrics,
+    GenreEvaluationError,
     GenreEvaluationResult,
     PipelineMetrics,
 )
@@ -193,3 +195,33 @@ class TestGetMetricsUsecase:
         cluster_trend = next(t for t in trends if t["metric_name"] == "cluster_avg_silhouette")
         assert cluster_trend["current_value"] == pytest.approx(0.4)
         assert cluster_trend["data_points"] == [{"timestamp": ts, "value": pytest.approx(0.4)}]
+
+    async def test_get_latest_keeps_other_metrics_and_warns_when_genre_fails(
+        self, get_metrics_uc: GetMetricsUsecase, mock_db: AsyncMock
+    ) -> None:
+        mock_db.fetch_recent_jobs.return_value = [SAMPLE_JOB]
+        get_metrics_uc._genre.fetch_latest_evaluation.side_effect = GenreEvaluationError(  # type: ignore[attr-defined]
+            "HTTP 503"
+        )
+
+        with structlog.testing.capture_logs() as logs:
+            result = await get_metrics_uc.get_latest()
+
+        assert "genre_macro_f1" not in result
+        assert "genre_alert_level" not in result
+        assert "cluster_avg_silhouette" in result
+        assert "pipeline_success_rate" in result
+        assert "last_evaluation_at" in result
+        assert any(entry.get("log_level") == "warning" for entry in logs)
+
+    async def test_get_latest_includes_genre_without_warning_when_available(
+        self, get_metrics_uc: GetMetricsUsecase, mock_db: AsyncMock
+    ) -> None:
+        mock_db.fetch_recent_jobs.return_value = [SAMPLE_JOB]
+
+        with structlog.testing.capture_logs() as logs:
+            result = await get_metrics_uc.get_latest()
+
+        assert result["genre_macro_f1"] == EXPECTED_LATEST_MACRO_F1
+        assert result["genre_alert_level"] == "ok"
+        assert not [entry for entry in logs if entry.get("log_level") == "warning"]
