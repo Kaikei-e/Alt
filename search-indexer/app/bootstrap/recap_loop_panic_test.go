@@ -13,8 +13,7 @@ import (
 	"search-indexer/usecase"
 )
 
-// panicOnceRecapRepo serves one recap, records every cursor it is asked for,
-// and panics on the call whose number is panicOn.
+// panicOnceRecapRepo serves one recap and panics on the call whose number is panicOn.
 type panicOnceRecapRepo struct {
 	panicOn int
 	cursors []string

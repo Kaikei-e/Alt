@@ -468,8 +468,7 @@ func (u *IndexArticlesUsecase) registerBatchSynonyms(ctx context.Context, docs [
 	u.synonymsDirty = true
 }
 
-// capSynonyms keeps the shortest headwords, ties in code-point order, so the
-// surviving entries never depend on the order articles arrive in.
+// capSynonyms ranks by the headword alone, so what survives never depends on the order articles arrive in.
 func capSynonyms(synonyms map[string][]string) {
 	if len(synonyms) <= MaxSynonymsEntries {
 		return
