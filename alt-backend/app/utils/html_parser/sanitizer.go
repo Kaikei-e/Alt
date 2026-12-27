@@ -27,7 +27,9 @@ func ExtractArticleHTML(raw string) string {
 
 	// Pre-process: Remove non-content elements before go-readability
 	doc, err := goquery.NewDocumentFromReader(strings.NewReader(trimmed))
+	var lead articleLead
 	if err == nil {
+		lead = findLead(doc)
 		removeNonContentElements(doc)
 		doc.Find("math").Remove()
 
@@ -39,7 +41,8 @@ func ExtractArticleHTML(raw string) string {
 
 	// Use go-readability to extract main content
 	article, err := parseMainContent(trimmed)
-	if err == nil {
+	if err == nil && article.Node != nil {
+		lead.addTo(article.Node)
 		var htmlBuf strings.Builder
 		if err := article.RenderHTML(&htmlBuf); err == nil {
 			html := strings.TrimSpace(htmlBuf.String())

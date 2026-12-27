@@ -29,12 +29,14 @@ func ExtractArticleText(raw string) string {
 
 	// Prepare goquery document for further inspection
 	doc, err := goquery.NewDocumentFromReader(strings.NewReader(trimmed))
+	var lead articleLead
 	if err == nil {
 		// Strategy 1: Try Next.js __NEXT_DATA__ extraction (highest priority)
 		if text := extractFromNextData(doc); text != "" {
 			return checkLength(text)
 		}
 
+		lead = findLead(doc)
 		// Pre-process: Remove non-content elements before go-readability
 		removeNonContentElements(doc)
 
@@ -45,7 +47,7 @@ func ExtractArticleText(raw string) string {
 	}
 
 	// Strategy 2: Try go-readability on the cleaned document
-	if text := extractWithReadability(trimmed); text != "" {
+	if text := extractWithReadability(trimmed, lead); text != "" {
 		return checkLength(text)
 	}
 
@@ -100,11 +102,12 @@ func extractFromNextData(doc *goquery.Document) string {
 
 // extractWithReadability uses go-readability to extract the main article content.
 // Returns the extracted text, or empty string if extraction fails.
-func extractWithReadability(html string) string {
+func extractWithReadability(html string, lead articleLead) string {
 	article, err := parseMainContent(html)
-	if err != nil {
+	if err != nil || article.Node == nil {
 		return ""
 	}
+	lead.addTo(article.Node)
 
 	// First, render plain text and ensure it's non-empty.
 	var textBuf strings.Builder
