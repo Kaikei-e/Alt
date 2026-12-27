@@ -6,7 +6,10 @@ import {
 	createClientTransport,
 	streamSummarizeWithAbortAdapter,
 } from "#lib/connect/index.js";
-import { isTransientError } from "#lib/utils/errorClassification.js";
+import {
+	isTransientError,
+	summaryErrorMessage,
+} from "#lib/utils/errorClassification.js";
 
 export type SummarizeButtonState = "idle" | "loading" | "error" | "success";
 
@@ -107,7 +110,7 @@ export function useSummarize(): UseSummarize {
 						return;
 					}
 
-					summaryError = error.message || "Failed to generate summary";
+					summaryError = summaryErrorMessage(error);
 					isSummarizing = false;
 					abortController = null;
 				},
@@ -118,8 +121,7 @@ export function useSummarize(): UseSummarize {
 				if (err.message.includes("abort") || err.message.includes("cancel"))
 					return;
 			}
-			summaryError =
-				err instanceof Error ? err.message : "Failed to generate summary";
+			summaryError = summaryErrorMessage(err);
 			isSummarizing = false;
 			abortController = null;
 		}

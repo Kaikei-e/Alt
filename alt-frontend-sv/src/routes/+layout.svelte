@@ -1,7 +1,6 @@
 <script lang="ts">
 import { onMount, setContext } from "svelte";
 import "./layout.css";
-import { QueryClient, QueryClientProvider } from "@tanstack/svelte-query";
 import favicon from "#lib/assets/favicon.svg";
 import { openInNewBuild } from "#lib/new-build.js";
 import { AUTH_STORE_KEY, createAuthStore } from "#lib/stores/auth.svelte.js";
@@ -48,25 +47,10 @@ beforeNavigate((navigation) =>
 		window.location.href = href;
 	}),
 );
-
-// Create QueryClient for TanStack Query with Safari-friendly defaults.
-const queryClient = new QueryClient({
-	defaultOptions: {
-		queries: {
-			staleTime: 1000 * 60 * 5, // 5 minutes
-			retry: 2,
-			retryDelay: (attemptIndex) => Math.min(1000 * 2 ** attemptIndex, 10000),
-			refetchOnWindowFocus: true,
-			refetchOnReconnect: true,
-		},
-	},
-});
 </script>
 
 <svelte:head>
   <link rel="icon" href={favicon} />
 </svelte:head>
 
-<QueryClientProvider client={queryClient}>
-	{@render children()}
-</QueryClientProvider>
+{@render children()}

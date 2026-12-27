@@ -35,11 +35,9 @@ const handleReadStatus = () => {
 
 			<p class="dispatch-excerpt">{feed.excerpt}</p>
 
-			{#if feed.author}
-				<span class="dispatch-dateline">
-					{formatPublishedDate(feed.created_at || feed.published)}{feed.author ? ` \u00b7 ${feed.author}` : ""}
-				</span>
-			{/if}
+			<span class="dispatch-dateline">
+				{formatPublishedDate(feed.created_at || feed.published)}{feed.author ? ` \u00b7 ${feed.author}` : ""}
+			</span>
 
 			<div class="dispatch-actions">
 				<button

@@ -104,4 +104,42 @@ test.describe("Mobile 3-Day Recap", () => {
 			timeout: 15000,
 		});
 	});
+
+	test("a link to a recap search shows what it found, and leads back to the recap", async ({
+		page,
+	}) => {
+		const words: string[] = [];
+		await page.route(
+			"**/alt.recap.v2.RecapService/SearchRecapsByTag",
+			(route) => {
+				const { query } = route.request().postDataJSON() as { query: string };
+				words.push(query);
+				return fulfillJson(route, {
+					results: [
+						{
+							jobId: "job-1",
+							genre: "Systems",
+							windowDays: 3,
+							executedAt: "2026-03-20T12:00:00Z",
+							summary: `What happened with ${query}.`,
+						},
+					],
+				});
+			},
+		);
+
+		await page.goto("./recap?q=compilers");
+		await expect(page.getByText("What happened with compilers.")).toBeVisible();
+
+		await page.getByRole("textbox").fill("runtimes");
+		await page.getByRole("textbox").press("Enter");
+		await expect(page.getByText("What happened with runtimes.")).toBeVisible();
+		await expect(page).toHaveURL(/\/recap\?q=runtimes$/);
+		expect(words).toEqual(["compilers", "runtimes"]);
+
+		await page.getByRole("button", { name: "Back to latest" }).click();
+		await expect(page).toHaveURL(/\/recap$/);
+		await expect(page.getByRole("textbox")).toHaveCount(0);
+		await expect(page.getByTestId("recap-skeleton-container")).toHaveCount(0);
+	});
 });

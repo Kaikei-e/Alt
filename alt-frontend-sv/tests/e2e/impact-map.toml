@@ -108,13 +108,33 @@ routes = [
 ]
 paths = [
   "src/lib/reader",
+  "src/lib/components/mobile/RenderFeedDetails.svelte",
+  "src/lib/utils/sanitizeHtml.ts",
   "src/lib/hooks/useTranslate.svelte.ts",
   "src/lib/hooks/useSummarize.svelte.ts",
 ]
 specs = [
   "tests/e2e/desktop/articles/detail.spec.ts",
   "tests/e2e/desktop/articles/detail-toolbar.spec.ts",
+  "tests/e2e/mobile/articles/footnotes.spec.ts",
   "tests/e2e/mobile/articles/masthead-title.spec.ts",
+  "tests/e2e/mobile/articles/reader-controls.spec.ts",
+]
+
+[[rules]]
+name = "panels-close-on-back"
+paths = [
+  "src/lib/panels",
+  "src/lib/components/ui/dialog/dialog.svelte",
+  "src/lib/components/ui/sheet/sheet.svelte",
+]
+specs = [
+  "tests/e2e/mobile/back-closes-panel.spec.ts",
+  "tests/e2e/desktop/admin/knowledge-home.spec.ts",
+  "tests/e2e/desktop/feeds/tag-verse.spec.ts",
+  "tests/e2e/desktop/settings/feeds.spec.ts",
+  "tests/e2e/mobile/feeds/swipe.spec.ts",
+  "tests/e2e/mobile/recap/job-status.spec.ts",
 ]
 
 [[rules]]
@@ -126,6 +146,7 @@ paths = [
   "src/routes/api/articles/by-tag",
 ]
 specs = [
+  "tests/e2e/mobile/back-to-list.spec.ts",
   "tests/e2e/desktop/articles/by-tag.spec.ts",
   "tests/e2e/mobile/articles/by-tag.spec.ts",
 ]
@@ -139,6 +160,7 @@ paths = [
   "src/lib/connect/acolyteAutostart.ts",
 ]
 specs = [
+  "tests/e2e/mobile/back-closes-panel.spec.ts",
   "tests/e2e/desktop/acolyte/new-autostart.spec.ts",
   "tests/e2e/desktop/acolyte/resume-on-mount.spec.ts",
 ]
@@ -185,10 +207,10 @@ routes = [
 ]
 paths = [
   "src/lib/connect/feeds.ts",
-  "src/lib/queries/feeds.ts",
   "src/lib/feeds/mark-as-read-feedback.ts",
 ]
 specs = [
+  "tests/e2e/mobile/back-to-list.spec.ts",
   "tests/e2e/desktop/feeds/index.spec.ts",
   "tests/e2e/desktop/feeds/streaming-summary.spec.ts",
   "tests/e2e/desktop/resilience/failure-modes.spec.ts",
@@ -206,6 +228,7 @@ routes = [
   "src/routes/(app)/feeds/viewed",
 ]
 specs = [
+  "tests/e2e/mobile/back-to-list.spec.ts",
   "tests/e2e/desktop/feeds/favorites.spec.ts",
   "tests/e2e/desktop/feeds/viewed.spec.ts",
   "tests/e2e/mobile/feeds/viewed.spec.ts",
@@ -221,6 +244,7 @@ paths = [
   "src/lib/schema/search.ts",
 ]
 specs = [
+  "tests/e2e/mobile/back-to-list.spec.ts",
   "tests/e2e/desktop/feeds/search.spec.ts",
   "tests/e2e/desktop/search/global-search.spec.ts",
   "tests/e2e/mobile/feeds/search.spec.ts",
@@ -233,7 +257,6 @@ routes = [
   "src/routes/(app)/feeds/tag-verse",
 ]
 paths = [
-  "src/lib/queries/tag-trail.ts",
   "src/lib/schema/tagTrail.ts",
 ]
 specs = [
@@ -252,6 +275,7 @@ paths = [
   "src/lib/stores/ogImageOverlay.svelte.ts",
 ]
 specs = [
+  "tests/e2e/mobile/back-to-list.spec.ts",
   "tests/e2e/desktop/feeds/visual-preview-image-resilience.spec.ts",
   "tests/e2e/desktop/feeds/visual-preview-late-og-resolve.spec.ts",
   "tests/e2e/desktop/feeds/visual-preview-ondemand-og-resolve.spec.ts",
@@ -274,7 +298,6 @@ routes = [
 ]
 paths = [
   "src/lib/connect/morning_letter.ts",
-  "src/lib/queries/recap.ts",
   "src/lib/schema/recap.ts",
 ]
 specs = [
@@ -296,11 +319,11 @@ routes = [
   "src/routes/(app)/settings/feeds",
 ]
 paths = [
-  "src/lib/queries/rss.ts",
   "src/lib/schema/feedLink.ts",
   "src/lib/schema/opml.ts",
 ]
 specs = [
+  "tests/e2e/mobile/back-closes-panel.spec.ts",
   "tests/e2e/desktop/settings/feeds.spec.ts",
   "tests/e2e/mobile/feeds/manage.spec.ts",
   "tests/e2e/mobile/settings/feeds-inflow.spec.ts",
@@ -330,6 +353,7 @@ routes = [
   "src/routes/(app)/today",
 ]
 specs = [
+  "tests/e2e/mobile/back-to-list.spec.ts",
   "tests/e2e/desktop/takeaways.spec.ts",
   "tests/e2e/mobile/knowledge/themes.spec.ts",
   "tests/e2e/mobile/takeaways.spec.ts",

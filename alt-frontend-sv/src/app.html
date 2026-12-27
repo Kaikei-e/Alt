@@ -31,6 +31,40 @@
 		<meta name="apple-mobile-web-app-title" content="Alt" />
 		<link rel="preconnect" href="https://fonts.googleapis.com" />
 		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+		<!-- Asks for the list these screens open with while the app's scripts are still on
+		     their way. transport-client.ts hands the answer to the screen, which must ask
+		     for exactly the same thing: first-request.test.ts checks that it does. -->
+		<script nonce="%sveltekit.nonce%">
+			{
+				const midnight = new Date();
+				midnight.setHours(0, 0, 0, 0);
+				const request = {
+					"/today": [
+						"alt.reading.v1.ReadingService/GetReadTodayQueue",
+						{ readSince: midnight.toISOString().replace(".000Z", "Z") },
+					],
+					"/feeds/visual-preview": [
+						"alt.feeds.v2.FeedService/GetAllFeeds",
+						{ limit: 20 },
+					],
+				}[location.pathname];
+				if (request) {
+					const url = `/api/v2/${request[0]}`;
+					const body = JSON.stringify(request[1]);
+					const response = fetch(url, {
+						method: "POST",
+						headers: {
+							"content-type": "application/json",
+							"connect-protocol-version": "1",
+						},
+						body,
+					});
+					// The screen reports a failure when it picks the answer up.
+					response.catch(() => {});
+					window.firstRequest = { url, body, response };
+				}
+			}
+		</script>
 		%sveltekit.head%
 		<style>
 			/* Splash screen styles - inline for immediate availability */

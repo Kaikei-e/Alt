@@ -6,6 +6,7 @@ import SearchSectionSkeleton from "#lib/components/search/SearchSectionSkeleton.
 import TagSearchSection from "#lib/components/search/TagSearchSection.svelte";
 import { useGlobalSearch } from "#lib/hooks/useGlobalSearch.svelte.js";
 import { isDesktop } from "#lib/stores/viewport.svelte.js";
+import { serverMessage } from "#lib/utils/errorClassification.js";
 import { browser } from "$app/env";
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
@@ -112,7 +113,7 @@ function clearSearch() {
 	{#if gs.error}
 		<div class="error-stripe" role="alert">
 			<p class="error-stripe-title">Search failed</p>
-			<p>{gs.error.message}</p>
+			<p>{serverMessage(gs.error)}</p>
 		</div>
 	{/if}
 

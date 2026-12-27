@@ -281,8 +281,9 @@ describe("VisualPreviewCard", () => {
 			});
 
 			await vi.waitFor(() => expect(resolveOgImage).toHaveBeenCalled());
-			expect(resolveOgImage).toHaveBeenCalledWith("feeds-row-uuid-1");
-			expect(resolveOgImage).not.toHaveBeenCalledWith(mockFeed.id);
+			expect(resolveOgImage.mock.calls).toEqual([
+				["feeds-row-uuid-1", mockFeed.link],
+			]);
 
 			await expect
 				.element(page.getByTestId("thumbnail-image"))
@@ -341,25 +342,54 @@ describe("VisualPreviewCard", () => {
 			const card = page.getByTestId("visual-preview-card");
 			await expect.element(card).toHaveAttribute("aria-busy", "true");
 		});
-		it("carries feed.id in onDismiss and reports dismissing state during swipe animation", async () => {
-			const onDismiss = vi.fn().mockResolvedValue(true);
-			const onDismissingChange = vi.fn();
+	});
+
+	describe("flicking", () => {
+		it("reports its own feed.id before the finger's event is over", async () => {
+			const onDismiss = vi.fn().mockReturnValue(true);
 			await render(VisualPreviewCard, {
-				props: { ...defaultProps, onDismiss, onDismissingChange },
+				props: { ...defaultProps, onDismiss },
 			});
 
-			const card = page.getByTestId("visual-preview-card").element();
-			card.dispatchEvent(
-				new CustomEvent("swipe", { detail: { direction: "left" } }),
-			);
+			page
+				.getByTestId("visual-preview-card")
+				.element()
+				.dispatchEvent(
+					new CustomEvent("swipe", { detail: { direction: "left" } }),
+				);
 
-			// onDismiss fires only after the exit spring settles, which is frame-paced and can outlast the default 1 s wait on a loaded runner.
-			await vi.waitFor(() => expect(onDismiss).toHaveBeenCalledTimes(1), {
-				timeout: 5000,
-			});
+			expect(onDismiss).toHaveBeenCalledTimes(1);
 			expect(onDismiss).toHaveBeenCalledWith(-1, mockFeed.id);
-			expect(onDismissingChange).toHaveBeenNthCalledWith(1, true, mockFeed.id);
-			expect(onDismissingChange).toHaveBeenLastCalledWith(false, mockFeed.id);
+		});
+
+		it("does not open the article with the click that ends a flick too short for a move", async () => {
+			const onOpenArticle = vi.fn();
+			await render(VisualPreviewCard, {
+				props: {
+					...defaultProps,
+					onDismiss: vi.fn().mockReturnValue(true),
+					onOpenArticle,
+				},
+			});
+			const card = page.getByTestId("visual-preview-card").element();
+			const at = (type: string, clientX: number) =>
+				card.dispatchEvent(
+					new PointerEvent(type, {
+						bubbles: true,
+						pointerId: 7,
+						clientX,
+						clientY: 200,
+					}),
+				);
+
+			at("pointerdown", 200);
+			at("pointerup", 80);
+			(card as HTMLElement).click();
+			expect(onOpenArticle).not.toHaveBeenCalled();
+
+			await settle();
+			(card as HTMLElement).click();
+			expect(onOpenArticle).toHaveBeenCalledTimes(1);
 		});
 	});
 });

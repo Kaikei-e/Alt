@@ -4,6 +4,7 @@ import { renderFeedFixture } from "../../../tests/fixtures/feeds";
 import {
 	knowledgeHomeItemToReaderItem,
 	renderFeedToReaderItem,
+	searchFeedItemToReaderItem,
 } from "./mappers.js";
 
 function makeHomeItem(
@@ -39,6 +40,32 @@ describe("renderFeedToReaderItem", () => {
 		const feed = { ...renderFeedFixture, created_at: "2026-12-25T16:30:00Z" };
 
 		expect(renderFeedToReaderItem(feed).publishedAt).toBe(shown);
+	});
+});
+
+describe("searchFeedItemToReaderItem", () => {
+	afterEach(() => {
+		vi.unstubAllEnvs();
+	});
+
+	const hit = {
+		title: "Hit",
+		description: "Found",
+		link: "https://example.com/hit",
+		published: "2 days ago",
+	};
+
+	it("shows when the article arrived, not how long ago that was", () => {
+		vi.stubEnv("TZ", "UTC");
+		const item = searchFeedItemToReaderItem({
+			...hit,
+			created_at: "2026-12-25T16:30:00Z",
+		});
+		expect(item.publishedAt).toBe("Dec 25, 2026, 4:30 PM");
+	});
+
+	it("keeps the server's words when it sent no time", () => {
+		expect(searchFeedItemToReaderItem(hit).publishedAt).toBe("2 days ago");
 	});
 });
 

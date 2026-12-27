@@ -16,7 +16,7 @@ _Last reviewed: September 5, 2026_
 | --- | --- |
 | **Routing** | File-system based routing in `src/routes`. Served at the **root (`/`)** base path (configured in `vite.config.ts`). |
 | **State Management** | **Svelte 5 Runes** (`$state`, `$derived`, `$effect`) for reactive state. `src/lib/stores` contains global stores (e.g., `auth.svelte.ts`). |
-| **Data Fetching** | `src/lib/api.ts` wraps `fetch` for REST. `src/lib/connect/` handles Connect-RPC. Server-side calls (`transport-server.ts`, `backend-rest-client.ts`) target `BACKEND_CONNECT_URL` / `BACKEND_REST_URL`, which in the Compose deployment (`compose/core.yaml`) default to `alt-butterfly-facade:9250` — i.e. through the BFF, not straight to alt-backend. TanStack Svelte Query (`src/lib/queries/`) for caching. Token exchange with `auth-hub` provides `X-Alt-Backend-Token` (JWT). |
+| **Data Fetching** | `src/lib/api.ts` wraps `fetch` for REST. `src/lib/connect/` handles Connect-RPC. Server-side calls (`transport-server.ts`, `backend-rest-client.ts`) target `BACKEND_CONNECT_URL` / `BACKEND_REST_URL`, which in the Compose deployment (`compose/core.yaml`) default to `alt-butterfly-facade:9250` — i.e. through the BFF, not straight to alt-backend. Token exchange with `auth-hub` provides `X-Alt-Backend-Token` (JWT). |
 | **Real-time** | Connect-RPC server streaming via `src/lib/connect/streamingAdapter.ts` is now the typed stream path and has replaced the REST SSE fallback for feed stats (`useFeedStats.svelte.ts` delegates to `useStreamingFeedStats.svelte.ts`). Raw SSE parsing helpers remain at `src/lib/utils/sse-parser.ts` / `sse-processors.ts`; the only remaining `EventSource` consumer is the dashboard's `SystemMonitorTab.svelte`. |
 | **Styling** | **TailwindCSS v4** (using the new Vite plugin) with `bits-ui` for primitives and `lucide-svelte` for icons. |
 | **Middleware** | `src/hooks.server.ts` validates Ory sessions, populates `event.locals.User` / `Session`, and handles redirects for protected routes. |
@@ -159,7 +159,6 @@ Most of these server routes call out to `BACKEND_CONNECT_URL` / `BACKEND_REST_UR
     - `api.ts`: REST API client. Handles token exchange and error normalization.
     - `connect/`: Connect-RPC transport and client setup. `transport-server.ts` (server-side) and `backend-rest-client.ts` target `BACKEND_CONNECT_URL` / `BACKEND_REST_URL` — the BFF (`alt-butterfly-facade:9250`) in production.
     - `gen/`: Generated protobuf definitions (feeds, articles, augur, rss, recap, morning_letter, knowledge_home, admin_monitor, etc.).
-    - `queries/`: TanStack Svelte Query hooks for data fetching and caching.
     - `actions/`: Svelte actions (swipe, infinite-scroll).
     - `schema/`: Validation schemas using Valibot.
     - `components/`: Reusable UI components (Atomic design-ish).

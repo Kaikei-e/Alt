@@ -63,7 +63,11 @@ export class ImageLoadQueue {
 
 	/** Acquire a slot for the given proxy URL. Resolves with a release callback. */
 	acquire(proxyUrl: string): Promise<() => void> {
-		const host = extractImageHost(proxyUrl) ?? UNKNOWN_HOST;
+		return this.acquireHost(extractImageHost(proxyUrl) ?? UNKNOWN_HOST);
+	}
+
+	/** Acquire a slot for a request that will wait on this site. */
+	acquireHost(host: string): Promise<() => void> {
 		return new Promise((resolve) => {
 			this.waiters.push({ host, resolve });
 			this.pump();

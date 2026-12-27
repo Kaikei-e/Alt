@@ -66,7 +66,8 @@ afterNavigate(({ shallow }) => {
 			"min-w-0 outline-none md:flex-1",
 			// Desktop padding, previously `className || (isFullBleed ? "p-0" : "p-6")`:
 			// an explicit `class` prop replaced the default padding outright.
-			!className && (isFullBleed ? "md:p-0" : "md:p-6"),
+			// Immersive routes fill the screen, which a phone on its side makes `md`-wide.
+			!className && (isFullBleed || isImmersive ? "md:p-0" : "md:p-6"),
 			// Mobile clearance for the fixed bottom nav; immersive routes drop
 			// the bar, so they drop the reservation with it.
 			!isImmersive &&

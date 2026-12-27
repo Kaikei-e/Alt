@@ -1,3 +1,4 @@
+import { Code, ConnectError } from "@connectrpc/connect";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
@@ -366,24 +367,14 @@ describe("FeedGrid unreadOnly safety, request generation guards, and next-feed o
 		await settle(150);
 	});
 
-	it("computes removeFeedByUrl nextFeedUrl from sorted and queued-filtered visibleFeeds", async () => {
-		const feeds = [
-			makeFeed(1, {
-				title: "Charlie",
-				created_at: "2026-11-18T12:03:00Z",
-			}),
-			makeFeed(2, {
-				title: "Alpha",
-				created_at: "2026-11-18T12:02:00Z",
-			}),
-			makeFeed(3, {
-				title: "Bravo",
-				created_at: "2026-11-18T12:01:00Z",
-			}),
-		];
-
+	it("computes removeFeedByUrl nextFeedUrl from the rows on screen, in the server's order", async () => {
+		const [first, hidden, third] = [
+			makeFeed(1),
+			makeFeed(2, { isRead: true }),
+			makeFeed(3),
+		] as const;
 		const fetchFn = vi.fn().mockResolvedValueOnce({
-			data: feeds,
+			data: [first, hidden, third],
 			next_cursor: "",
 			has_more: false,
 		});
@@ -392,7 +383,6 @@ describe("FeedGrid unreadOnly safety, request generation guards, and next-feed o
 		await render(FeedGrid, {
 			props: {
 				unreadOnly: true,
-				sortBy: "title_asc",
 				fetchFn,
 				onSelectFeed: vi.fn(),
 				onReady: (api: FeedGridApi) => {
@@ -400,22 +390,180 @@ describe("FeedGrid unreadOnly safety, request generation guards, and next-feed o
 				},
 			},
 		});
-
 		await vi.waitFor(() => expect(gridApi).not.toBeNull());
 
-		const alphaFeed = feeds[1];
-		const bravoFeed = feeds[2];
-		expect(alphaFeed).toBeDefined();
-		expect(bravoFeed).toBeDefined();
-		if (!alphaFeed || !bravoFeed) return;
-
-		// Sorted order is Alpha (0), Bravo (1), Charlie (2). Removing Alpha should advance to Bravo.
 		const result = (gridApi as FeedGridApi | null)?.removeFeedByUrl(
-			alphaFeed.normalizedUrl,
+			first.normalizedUrl,
 		);
 		expect(result).toEqual({
-			nextFeedUrl: bravoFeed.normalizedUrl,
-			totalCount: 2,
+			nextFeedUrl: third.normalizedUrl,
+			totalCount: 1,
 		});
+	});
+});
+
+function titlesOnScreen(): string[] {
+	return Array.from(document.querySelectorAll(".dispatch-title")).map(
+		(el) => el.textContent?.trim() ?? "",
+	);
+}
+
+describe("FeedGrid when a page does not arrive", () => {
+	const okPage = (data: RenderFeed[], next_cursor = "") => ({
+		data,
+		next_cursor,
+		has_more: next_cursor !== "",
+	});
+
+	beforeEach(async () => {
+		readTodayQueue.reset();
+		await page.viewport(1280, 800);
+	});
+
+	it("keeps the rows already read, asks once, and goes on from the same cursor on Retry", async () => {
+		const fetchFn = vi
+			.fn()
+			.mockResolvedValueOnce(okPage([makeFeed(1), makeFeed(2)], "cursor-2"))
+			.mockRejectedValueOnce(new Error("connection lost"))
+			.mockResolvedValueOnce(okPage([makeFeed(3)]));
+		await render(FeedGrid, { props: { fetchFn, onSelectFeed: vi.fn() } });
+
+		await expect
+			.element(page.getByRole("alert"))
+			.toMatchTextContent("Could not load more.");
+		expect(titlesOnScreen()).toEqual(["Dispatch 1", "Dispatch 2"]);
+		await settle(500);
+		expect(fetchFn).toHaveBeenCalledTimes(2);
+
+		await page.getByRole("button", { name: "Retry" }).click();
+		await expect
+			.element(page.getByText("Dispatch 3", { exact: true }))
+			.toBeInTheDocument();
+		expect(fetchFn.mock.calls.map(([cursor]) => cursor)).toEqual([
+			undefined,
+			"cursor-2",
+			"cursor-2",
+		]);
+		expect(titlesOnScreen()).toEqual([
+			"Dispatch 1",
+			"Dispatch 2",
+			"Dispatch 3",
+		]);
+		expect(page.getByRole("alert").query()).toBeNull();
+	});
+
+	it("shows the server's sentence without the code in front", async () => {
+		const fetchFn = vi
+			.fn()
+			.mockRejectedValue(
+				new ConnectError(
+					"Please try again. (Error ID: abc123)",
+					Code.Unavailable,
+				),
+			);
+		await render(FeedGrid, { props: { fetchFn, onSelectFeed: vi.fn() } });
+
+		await expect
+			.element(
+				page.getByText("Please try again. (Error ID: abc123)", { exact: true }),
+			)
+			.toBeInTheDocument();
+	});
+
+	it("keeps server-rendered rows when page one fails, and loads page one on Retry", async () => {
+		const fetchFn = vi
+			.fn()
+			.mockRejectedValueOnce(new Error("connection lost"))
+			.mockResolvedValueOnce(okPage([makeFeed(1), makeFeed(2)]));
+		await render(FeedGrid, {
+			props: { fetchFn, onSelectFeed: vi.fn(), initialFeeds: [makeFeed(1)] },
+		});
+
+		await expect.element(page.getByRole("alert")).toBeInTheDocument();
+		expect(titlesOnScreen()).toEqual(["Dispatch 1"]);
+
+		await page.getByRole("button", { name: "Retry" }).click();
+		await expect
+			.element(page.getByText("Dispatch 2", { exact: true }))
+			.toBeInTheDocument();
+		expect(fetchFn.mock.calls.map(([cursor]) => cursor)).toEqual([
+			undefined,
+			undefined,
+		]);
+	});
+
+	it("stops offering more once a replacement request finds the wire is finished", async () => {
+		const fetchFn = vi
+			.fn()
+			.mockResolvedValueOnce(
+				okPage(
+					Array.from({ length: 20 }, (_, i) => makeFeed(i + 1)),
+					"cursor-2",
+				),
+			)
+			.mockResolvedValue(okPage([]));
+		let gridApi: FeedGridApi | null = null;
+		await page.viewport(1280, 400);
+		await render(FeedGrid, {
+			props: {
+				fetchFn,
+				onSelectFeed: vi.fn(),
+				onReady: (api: FeedGridApi) => {
+					gridApi = api;
+				},
+			},
+		});
+		await vi.waitFor(() => expect(gridApi).not.toBeNull());
+
+		(gridApi as FeedGridApi | null)?.fetchReplacementFeed();
+
+		await expect.element(page.getByText("End of wire")).toBeInTheDocument();
+		expect(fetchFn).toHaveBeenCalledTimes(2);
+	});
+});
+
+describe("FeedGrid order", () => {
+	beforeEach(() => readTodayQueue.reset());
+
+	it("shows the rows in the order the server sent them", async () => {
+		const fetchFn = vi.fn().mockResolvedValueOnce({
+			data: [makeFeed(2), makeFeed(9), makeFeed(5)],
+			next_cursor: "",
+			has_more: false,
+		});
+		await render(FeedGrid, { props: { fetchFn, onSelectFeed: vi.fn() } });
+
+		await expect
+			.element(page.getByText("Dispatch 5", { exact: true }))
+			.toBeInTheDocument();
+		expect(titlesOnScreen()).toEqual([
+			"Dispatch 2",
+			"Dispatch 9",
+			"Dispatch 5",
+		]);
+	});
+
+	it("puts a row that arrived after the server render at the top", async () => {
+		const fetchFn = vi.fn().mockResolvedValueOnce({
+			data: [makeFeed(9), makeFeed(5)],
+			next_cursor: "",
+			has_more: false,
+		});
+		await render(FeedGrid, {
+			props: {
+				fetchFn,
+				onSelectFeed: vi.fn(),
+				initialFeeds: [makeFeed(5), makeFeed(2)],
+			},
+		});
+
+		await expect
+			.element(page.getByText("Dispatch 9", { exact: true }))
+			.toBeInTheDocument();
+		expect(titlesOnScreen()).toEqual([
+			"Dispatch 9",
+			"Dispatch 5",
+			"Dispatch 2",
+		]);
 	});
 });

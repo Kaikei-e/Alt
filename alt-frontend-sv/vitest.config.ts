@@ -136,7 +136,6 @@ export default mergeConfig(
 				"@lucide/svelte",
 				"@threlte/core",
 				"@threlte/extras",
-				"@tanstack/svelte-query",
 			],
 		},
 		test: {

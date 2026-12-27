@@ -25,6 +25,7 @@ import type {
 	UnreadCountResponse,
 } from "#lib/schema/stats.js";
 import type { CursorResponse } from "#lib/server/feed-api.js";
+import { serverMessage } from "#lib/utils/errorClassification.js";
 import {
 	generateExcerptFromDescription,
 	normalizeUrl,
@@ -177,6 +178,7 @@ export async function searchFeedsClient(
 			description: item.description,
 			link: sanitizeHrefUrl(item.link) ?? "",
 			published: item.published,
+			created_at: item.createdAt,
 			author: item.author ? { name: item.author } : undefined,
 			article_id: item.articleId,
 		}));
@@ -188,11 +190,9 @@ export async function searchFeedsClient(
 			has_more: response.hasMore,
 		};
 	} catch (error) {
-		const errorMessage =
-			error instanceof Error ? error.message : "Search failed";
 		return {
 			results: [],
-			error: errorMessage,
+			error: serverMessage(error),
 			next_cursor: null,
 			has_more: false,
 		};

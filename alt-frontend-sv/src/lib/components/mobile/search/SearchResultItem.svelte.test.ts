@@ -205,3 +205,57 @@ describe("SearchResultItem reader overlay trigger", () => {
 			.not.toBeInTheDocument();
 	});
 });
+
+describe("SearchResultItem dateline", () => {
+	const dateline = () => document.querySelector(".result-dateline");
+
+	it("dates the hit from its timestamp, not from the words the list shows", async () => {
+		await render(SearchResultItem, {
+			props: {
+				result: {
+					...searchResultFixture,
+					published: "2 days ago",
+					created_at: "2026-11-18T12:00:00Z",
+				},
+			},
+		});
+
+		await expect
+			.element(page.getByText("Nov 18, 2026 \u00b7 Svelte Team"))
+			.toBeVisible();
+	});
+
+	it("shows the tags of the hit", async () => {
+		await render(SearchResultItem, { props: { result: searchResultFixture } });
+
+		await expect
+			.element(page.getByText("svelte \u00b7 javascript"))
+			.toBeVisible();
+	});
+
+	it("draws no dateline when neither the date nor the author is known", async () => {
+		await render(SearchResultItem, {
+			props: {
+				result: {
+					...searchResultNoDescFixture,
+					published: "",
+					created_at: "",
+				},
+			},
+		});
+
+		await expect.element(page.getByText("Quick Update")).toBeVisible();
+		expect(dateline()).toBeNull();
+	});
+
+	it("shows the author alone when the date is unknown", async () => {
+		await render(SearchResultItem, {
+			props: {
+				result: { ...searchResultFixture, published: "", created_at: "" },
+			},
+		});
+
+		await expect.element(page.getByText("Svelte Team")).toBeVisible();
+		expect(dateline()?.textContent?.trim()).toBe("Svelte Team");
+	});
+});

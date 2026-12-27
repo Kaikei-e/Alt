@@ -6,6 +6,7 @@ import {
 } from "../../fixtures/mockData";
 import { expect, test } from "../../fixtures/pomFixtures";
 import { gotoMobileRoute } from "../../helpers/navigation";
+import { frontCard } from "../../pages/mobile/MobileSwipePage";
 import { fulfillError, fulfillJson } from "../../utils/mockHelpers";
 
 const SWIPE_FEEDS_RESPONSE = {
@@ -235,7 +236,7 @@ test.describe("mobile feeds routes - swipe", () => {
 		});
 
 		await gotoMobileRoute(page, "feeds/swipe/visual-preview");
-		const card = page.getByTestId("visual-preview-card");
+		const card = frontCard(page);
 		await expect(card).toBeVisible();
 
 		// SSR loads 2 cards ("AI Trends", "Svelte 5 Tips") and client loadMore

@@ -24,6 +24,9 @@ interface Props {
 
 const { overlayState }: Props = $props();
 
+// The second half of a double press lands on the article the first one opened.
+const DOUBLE_PRESS_MS = 500;
+
 const session = $derived(getReaderOverlaySession(overlayState.sessionId));
 const items = $derived(session?.items ?? [overlayState.article]);
 const hasPrevious = $derived(overlayState.currentIndex > 0);
@@ -34,7 +37,7 @@ const hasNext = $derived(
 
 let scrollEl = $state<HTMLDivElement | null>(null);
 let lastScrollUrl: string | null = null;
-const railQuery = new MediaQuery("(min-width: 1024px)", false);
+const railQuery = new MediaQuery("(min-width: 64rem)", false);
 const hasRail = $derived(railQuery.current);
 
 const reader = createArticleReader({
@@ -109,6 +112,7 @@ function handleKeydown(event: KeyboardEvent) {
 	) {
 		return;
 	}
+	if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
 	if (event.key === "Escape") {
 		event.preventDefault();
 		closeReaderOverlay();
@@ -123,6 +127,8 @@ function handleKeydown(event: KeyboardEvent) {
 
 async function handleMarkAsRead() {
 	if (!session?.onMarkAsRead) return;
+	const sinceAdvance = performance.now() - (session.advancedAt ?? -Infinity);
+	if (sinceAdvance < DOUBLE_PRESS_MS) return;
 	await session.onMarkAsRead(overlayState.article);
 }
 </script>
@@ -143,10 +149,10 @@ async function handleMarkAsRead() {
 			aria-label="Close reader"
 			data-testid="reader-overlay-close"
 			onclick={closeReaderOverlay}
-			class="action-btn action-btn--back"
+			class="reader-action-btn reader-action-btn--back"
 		>
 			<ArrowLeft class="h-4 w-4" />
-			<span class="action-label">Back</span>
+			<span class="reader-action-label">Back</span>
 		</Button>
 
 		{#if items.length > 1}
@@ -158,10 +164,10 @@ async function handleMarkAsRead() {
 					data-testid="reader-prev-button"
 					onclick={handlePrevious}
 					disabled={!hasPrevious}
-					class="action-btn"
+					class="reader-action-btn"
 				>
 					<ChevronLeft class="h-4 w-4" />
-					<span class="action-label">Prev</span>
+					<span class="reader-action-label">Prev</span>
 				</Button>
 				<Button
 					variant="outline"
@@ -170,10 +176,10 @@ async function handleMarkAsRead() {
 					data-testid="reader-next-button"
 					onclick={handleNext}
 					disabled={!hasNext}
-					class="action-btn"
+					class="reader-action-btn"
 				>
 					<ChevronRight class="h-4 w-4" />
-					<span class="action-label">Next</span>
+					<span class="reader-action-label">Next</span>
 				</Button>
 			</div>
 		{/if}
@@ -186,10 +192,10 @@ async function handleMarkAsRead() {
 				data-testid="reader-mark-read-button"
 				onclick={() => void handleMarkAsRead()}
 				disabled={session.isMarkingAsRead?.() ?? false}
-				class="action-btn"
+				class="reader-action-btn"
 			>
 				<Check class="h-4 w-4" />
-				<span class="action-label">Mark as Read</span>
+				<span class="reader-action-label">Mark as Read</span>
 			</Button>
 		{/if}
 
@@ -241,6 +247,7 @@ async function handleMarkAsRead() {
 
 	.overlay-bar {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		gap: 0.125rem;
 		min-height: 56px;
@@ -296,7 +303,7 @@ async function handleMarkAsRead() {
 		}
 	}
 
-	@media (min-width: 1024px) {
+	@media (min-width: 64rem) {
 		.overlay-layout {
 			max-width: min(100%, 96rem);
 			margin: 0 auto;

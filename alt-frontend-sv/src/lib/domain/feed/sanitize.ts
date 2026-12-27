@@ -44,6 +44,11 @@ export function decodeHtmlEntities(text: string): string {
 	);
 }
 
+// A search excerpt is cut by words, so it can start or end inside a tag.
+const TAG_CUT_AT_START = /^(\s*\u2026?)(?:\/?[a-z][\w-]*|[^<>]*["'/])>/i;
+const TAG_CUT_AT_END =
+	/<(?:\/?[a-z][\w-]*(?:\s(?:[^<>=]*=[^<>\u2026]*|[\w-]*))?|\/)?(\u2026?)$/i;
+
 /**
  * Reduce a feed's HTML blob to the text a reader can actually read.
  *
@@ -56,8 +61,11 @@ export function decodeHtmlEntities(text: string): string {
 export function stripHtmlToText(content: string | null | undefined): string {
 	if (!content) return "";
 	const textOnly = content
+		.replace(TAG_CUT_AT_START, "$1 ")
 		.replace(/<[^>]*>/g, " ")
 		.replace(/\s+/g, " ")
+		.trim()
+		.replace(TAG_CUT_AT_END, "$1")
 		.trim();
 	return decodeHtmlEntities(textOnly);
 }

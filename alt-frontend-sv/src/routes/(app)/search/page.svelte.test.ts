@@ -1,3 +1,4 @@
+import { Code, ConnectError } from "@connectrpc/connect";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
@@ -15,6 +16,7 @@ const { pageState } = vi.hoisted(() => {
 			set url(next: URL) {
 				value.url = next;
 			},
+			state: {},
 		},
 	};
 });
@@ -126,5 +128,16 @@ describe("/search/+page.svelte", () => {
 			.toMatchTextContent(
 				/Some sections are unavailable: recaps, tags\.\s*Results may be incomplete\./,
 			);
+	});
+
+	it("shows the server's sentence without the code in front when it fails", async () => {
+		searchEverythingMock.mockRejectedValueOnce(
+			new ConnectError("Please try again.", Code.Unavailable),
+		);
+		await render(Page);
+
+		await expect
+			.element(page.getByText("Please try again.", { exact: true }))
+			.toBeInTheDocument();
 	});
 });

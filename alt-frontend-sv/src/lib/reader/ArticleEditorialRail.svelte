@@ -97,23 +97,23 @@ const visibleExcerpt = $derived.by(() => {
 		word-break: break-word;
 	}
 
-	.rail-section--actions :global(.actions-cluster) {
+	.rail-section--actions :global(.reader-actions-cluster) {
 		flex-direction: column;
 		align-items: stretch;
 		gap: 0.5rem;
 		margin-left: 0;
 	}
 
-	.rail-section--actions :global(.action-btn) {
+	.rail-section--actions :global(.reader-action-btn) {
 		width: 100%;
 		justify-content: flex-start;
 	}
 
-	.rail-section--actions .rail-kicker + :global(.actions-cluster) {
+	.rail-section--actions .rail-kicker + :global(.reader-actions-cluster) {
 		margin-top: 0.1rem;
 	}
 
-	.rail-section--actions :global(.actions-cluster) > :global(*) {
+	.rail-section--actions :global(.reader-actions-cluster) > :global(*) {
 		width: 100%;
 	}
 

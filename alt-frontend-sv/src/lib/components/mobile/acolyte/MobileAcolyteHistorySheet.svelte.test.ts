@@ -4,6 +4,8 @@ import { render } from "vitest-browser-svelte";
 import { MOCK_VERSIONS } from "./acolyte-fixtures";
 import MobileAcolyteHistorySheet from "./MobileAcolyteHistorySheet.svelte";
 
+vi.mock("$app/navigation", () => ({ goto: vi.fn() }));
+
 describe("MobileAcolyteHistorySheet", () => {
 	it("renders Editions heading when open", async () => {
 		await render(MobileAcolyteHistorySheet, {

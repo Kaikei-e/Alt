@@ -1,6 +1,6 @@
 <script lang="ts">
 import { AlertTriangle } from "@lucide/svelte";
-import { SurfaceStatusBanner } from "#lib/components/recap/index.js";
+import SurfaceStatusBanner from "#lib/components/recap/SurfaceStatusBanner.svelte";
 import { convertProtoSurfaceStatus } from "#lib/connect/recap.js";
 import type {
 	MorningLetterBulletEnrichment,

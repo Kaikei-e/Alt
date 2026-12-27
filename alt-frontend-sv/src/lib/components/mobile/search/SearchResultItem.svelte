@@ -1,5 +1,6 @@
 <script lang="ts">
 import type { SearchFeedItem } from "#lib/schema/search.js";
+import { formatCompactDate } from "#lib/utils/feed.js";
 import { sanitizeHrefUrl } from "#lib/utils/urlSafety.js";
 
 interface Props {
@@ -22,12 +23,15 @@ const displayDescription = $derived(
 			: descriptionText,
 );
 
-const authorName = $derived(
-	result.author?.name || result.authors?.[0]?.name || "Unknown",
+const dateline = $derived(
+	[
+		formatCompactDate(result.created_at || result.published),
+		result.author?.name || result.authors?.[0]?.name,
+	]
+		.filter(Boolean)
+		.join(" \u00b7 "),
 );
-const publishedDate = $derived(
-	result.published ? new Date(result.published).toLocaleDateString() : null,
-);
+const tags = $derived((result.tags ?? []).slice(0, 3).join(" \u00b7 "));
 </script>
 
 <article class="archive-result" data-role="archive-result-item" data-testid="search-result-item">
@@ -40,10 +44,8 @@ const publishedDate = $derived(
 		{result.title}
 	</a>
 
-	{#if result.published}
-		<span class="result-dateline">
-			{authorName}{publishedDate ? ` \u00b7 ${publishedDate}` : ""}
-		</span>
+	{#if dateline}
+		<span class="result-dateline">{dateline}</span>
 	{/if}
 
 	{#if hasDescription}
@@ -57,6 +59,10 @@ const publishedDate = $derived(
 				{isDescriptionExpanded ? "SHOW LESS" : "READ MORE"}
 			</button>
 		{/if}
+	{/if}
+
+	{#if tags}
+		<span class="result-tags">{tags}</span>
 	{/if}
 
 	{#if result.link}
@@ -108,7 +114,8 @@ const publishedDate = $derived(
 		text-underline-offset: 2px;
 	}
 
-	.result-dateline {
+	.result-dateline,
+	.result-tags {
 		font-family: var(--font-mono);
 		font-size: 0.65rem;
 		color: var(--alt-ash);

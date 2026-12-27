@@ -25,6 +25,7 @@ import type {
 	ConnectFeedSource,
 	FeedInflowStatItem,
 } from "#lib/connect/feeds.js";
+import { closeOnBack } from "#lib/panels/close-on-back.svelte.js";
 import type { FeedLink } from "#lib/schema/feedLink.js";
 import { feedUrlSchema } from "#lib/schema/validation/feedUrlSchema.js";
 import { isDesktop } from "#lib/stores/viewport.svelte.js";
@@ -67,6 +68,17 @@ let inflowError = $state<string | null>(null);
 
 // Mobile-only state
 let showAddForm = $state(false);
+
+closeOnBack(
+	() => showAddForm,
+	() => {
+		showAddForm = false;
+	},
+);
+closeOnBack(
+	() => isDeleteDialogOpen && !isDesktop(),
+	() => handleDialogOpenChange(false),
+);
 
 onMount(() => {
 	void loadSubscriptions();
@@ -415,7 +427,7 @@ function handleBackToHome() {
 						class="w-full rounded-none shadow-none font-semibold text-sm"
 						style="
 							background: var(--alt-primary);
-							color: black;
+							color: white;
 						"
 						disabled={isSubmitting}
 					>
@@ -734,7 +746,7 @@ function handleBackToHome() {
 							class="w-full rounded-none shadow-none min-h-[48px] font-semibold text-base transition-colors"
 							style="
 								background: var(--alt-primary);
-								color: black;
+								color: white;
 							"
 							onclick={() => (showAddForm = true)}
 						>
@@ -797,7 +809,7 @@ function handleBackToHome() {
 										class="w-full rounded-none shadow-none min-h-[44px] font-semibold text-sm transition-colors"
 										style="
 											background: var(--alt-primary);
-											color: black;
+											color: white;
 										"
 										disabled={isSubmitting}
 									>
