@@ -5,7 +5,7 @@
 # Integrity Failures / CWE-494). This bakes the download into the image
 # build instead, verified with sha256sum -c (same pattern as
 # recap-worker/Dockerfile.recap-worker's libtorch fetch).
-FROM postgres:18.6-alpine
+FROM postgres:18.7-alpine
 
 # Copy restic binary from official restic image
 COPY --from=restic/restic:0.17.3 /usr/bin/restic /usr/local/bin/restic

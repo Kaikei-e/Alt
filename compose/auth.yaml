@@ -17,7 +17,7 @@ x-pki-cert-volume-chown: &pki-cert-volume-chown
 
 services:
   kratos-db:
-    image: postgres:16.15-alpine
+    image: postgres:16.16-alpine
     user: postgres
     restart: always
     security_opt:

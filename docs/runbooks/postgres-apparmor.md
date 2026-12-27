@@ -75,7 +75,7 @@ Alternatively, `sudo ./scripts/install-apparmor-profile.sh` wraps the pre-instal
 
 What `scripts/check-apparmor-profile.sh` and `scripts/probe-apparmor-postgres.sh` verify:
 - Confirms `/etc/apparmor.d/alt-docker-postgres` exists, is readable, matches `deploy/apparmor/alt-docker-postgres` byte-for-byte, and compiles cleanly with `apparmor_parser --preprocess -K` and `apparmor_parser -Q -K`.
-- Starts a bounded-timeout ephemeral container (`--pull=never --network=none --user postgres --security-opt apparmor=alt-docker-postgres postgres:17.11-alpine`).
+- Starts a bounded-timeout ephemeral container (`--pull=never --network=none --user postgres --security-opt apparmor=alt-docker-postgres postgres:17.12-alpine`).
 - Asserts `/proc/self/attr/apparmor/current` is `alt-docker-postgres (enforce)` or `alt-docker-postgres//&unconfined (enforce)` (rejecting `unconfined` or `docker-default`).
 - Delivers `SIGUSR1` from the parent shell to a distinct child process and verifies actual signal receipt.
 

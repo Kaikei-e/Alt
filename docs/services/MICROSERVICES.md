@@ -122,7 +122,7 @@ ops `:9110` も同様）。edge の認証委譲は plecto-proxy 側に **移植�
 | Service | Language | Host Port(s) | Compose File | Health Endpoint |
 |---------|----------|--------------|--------------|-----------------|
 | acolyte-orchestrator | Python 3.14 (Starlette + Connect-RPC + LangGraph) | - (コンテナ内 `:8090` `/health` のみ; Connect は mTLS `:9443`) | acolyte.yaml | `/health`（Connect は BFF `:9250` → mTLS `:9443` 経由） |
-| acolyte-db | PostgreSQL 18.6 | 5439 → 5432 | acolyte.yaml | `pg_isready` |
+| acolyte-db | PostgreSQL 18.7 | 5439 → 5432 | acolyte.yaml | `pg_isready` |
 | acolyte-db-migrator | Atlas（`acolyte-migration-atlas/`） | - | acolyte.yaml | - |
 
 acolyte-orchestrator はホストポートを公開せず、平文 `:8090` はコンテナ内 `/health` 専用
@@ -171,16 +171,16 @@ Knowledge Home / Knowledge Trail の projector はこのサービスが持つ
 ### Data Stores
 | Service | Type | Host Port(s) | Compose File | Health Endpoint |
 |---------|------|--------------|--------------|-----------------|
-| db | PostgreSQL 17.11-alpine | 5432 | db.yaml | `pg_isready` |
-| pgbouncer | pgbouncer v1.25.1 (db 前段) | なし | pgbouncer.yaml | `pg_isready -p 6432` |
-| kratos-db | PostgreSQL 16.15-alpine | 5434 → 5432 | auth.yaml | `pg_isready` |
-| pgbouncer-kratos | pgbouncer v1.25.1 (kratos-db 前段) | なし | pgbouncer.yaml | `pg_isready -p 6432` |
-| recap-db | PostgreSQL 18.6 + pg_cron（`docker/postgres/Dockerfile.recap-db`） | 5435 → 5432 | recap.yaml | `pg_isready` |
-| rag-db | PostgreSQL 18.6 + pgvector（`rag-db/Dockerfile`） | 5436 → 5432 | rag.yaml | `pg_isready` |
-| pre-processor-db | PostgreSQL 17.11-alpine | 5437 → 5432 | db.yaml | `pg_isready` |
-| knowledge-sovereign-db | PostgreSQL 16.15-alpine | 5438 → 5432 | sovereign.yaml | `pg_isready` |
-| acolyte-db | PostgreSQL 18.6-alpine | 5439 → 5432 | acolyte.yaml | `pg_isready` |
-| pact-db | PostgreSQL 16.15-alpine | なし | pact.yaml | `pg_isready` |
+| db | PostgreSQL 17.12-alpine | 5432 | db.yaml | `pg_isready` |
+| pgbouncer | pgbouncer v1.26.2 (db 前段) | なし | pgbouncer.yaml | `pg_isready -p 6432` |
+| kratos-db | PostgreSQL 16.16-alpine | 5434 → 5432 | auth.yaml | `pg_isready` |
+| pgbouncer-kratos | pgbouncer v1.26.2 (kratos-db 前段) | なし | pgbouncer.yaml | `pg_isready -p 6432` |
+| recap-db | PostgreSQL 18.7 + pg_cron（`docker/postgres/Dockerfile.recap-db`） | 5435 → 5432 | recap.yaml | `pg_isready` |
+| rag-db | PostgreSQL 18.7 + pgvector（`rag-db/Dockerfile`） | 5436 → 5432 | rag.yaml | `pg_isready` |
+| pre-processor-db | PostgreSQL 17.12-alpine | 5437 → 5432 | db.yaml | `pg_isready` |
+| knowledge-sovereign-db | PostgreSQL 16.16-alpine | 5438 → 5432 | sovereign.yaml | `pg_isready` |
+| acolyte-db | PostgreSQL 18.7-alpine | 5439 → 5432 | acolyte.yaml | `pg_isready` |
+| pact-db | PostgreSQL 16.16-alpine | なし | pact.yaml | `pg_isready` |
 | meilisearch | Meilisearch v1.27.0 | 7700 | db.yaml | `/health` |
 | clickhouse | ClickHouse 25.9 | 8123, 9009 → 9000 | db.yaml | `/ping` |
 | redis-streams | Redis 8.4.5-alpine | 6380 → 6379 | mq.yaml | `REDISCLI_AUTH="$(cat /run/secrets/redis_streams_password)" redis-cli --user streams ping` |
@@ -216,7 +216,7 @@ forwarder は 16 本ちょうどで、これが accidental OSU cap そのもの�
 | Service | Image | Host Port(s) | Compose File | Health Endpoint |
 |---------|-------|--------------|--------------|-----------------|
 | pact-broker | pactfoundation/pact-broker 2.139.0 | 9292（`127.0.0.1` と `${PROD_TAILNET_IP}` の 2 箇所に bind） | pact.yaml | Basic 認証付き HTTP probe |
-| pact-db | PostgreSQL 16.15-alpine | なし | pact.yaml | `pg_isready` |
+| pact-db | PostgreSQL 16.16-alpine | なし | pact.yaml | `pg_isready` |
 
 `compose/pact.yaml` はかつて `profiles: [pact]` の opt-in だったが、常時起動に
 昇格しており、いまは profile を宣言していない。
@@ -499,13 +499,13 @@ and nowhere else. `(→ N)` is the in-container port when it differs from the ho
 3001    → grafana (→ 3000)                        [all NICs]
 4173    → alt-frontend-sv (SvelteKit)
 4433    → kratos (public API)
-5432    → db (alt-db, PostgreSQL 17.11)
-5434    → kratos-db (PostgreSQL 16.15, → 5432)
-5435    → recap-db (PostgreSQL 18.6 + pg_cron, → 5432)
-5436    → rag-db (PostgreSQL 18.6 + pgvector, → 5432)
-5437    → pre-processor-db (PostgreSQL 17.11, → 5432)
-5438    → knowledge-sovereign-db (PostgreSQL 16.15, → 5432)
-5439    → acolyte-db (PostgreSQL 18.6, → 5432)
+5432    → db (alt-db, PostgreSQL 17.12)
+5434    → kratos-db (PostgreSQL 16.16, → 5432)
+5435    → recap-db (PostgreSQL 18.7 + pg_cron, → 5432)
+5436    → rag-db (PostgreSQL 18.7 + pgvector, → 5432)
+5437    → pre-processor-db (PostgreSQL 17.12, → 5432)
+5438    → knowledge-sovereign-db (PostgreSQL 16.16, → 5432)
+5439    → acolyte-db (PostgreSQL 18.7, → 5432)
 6380    → redis-streams (→ 6379)
 7700    → meilisearch
 8002    → recap-subworker

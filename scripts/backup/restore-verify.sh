@@ -344,7 +344,7 @@ verify_pg_restore() {
         fi
 
         # Determine appropriate pinned PostgreSQL 18 container image matching database requirements
-        local pg_image="postgres:18.6-alpine"
+        local pg_image="postgres:18.7-alpine"
         local pg_extra_args=()
         if [[ "$db" == "rag-db" ]]; then
             # rag-db requires pgvector extension on PG 18 (matching rag-db / alt-rag-db from Compose)

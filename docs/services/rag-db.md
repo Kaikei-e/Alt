@@ -8,7 +8,7 @@ _Last reviewed: September 5, 2026_
 **Secrets:** `rag_db_password`  
 
 ## Purpose & Scope
-Dedicated PostgreSQL 18.6 database with pgvector for storing RAG documents, chunk embeddings, and Ask Augur conversation history (`augur_conversations`, `augur_messages`).
+Dedicated PostgreSQL 18.7 database with pgvector for storing RAG documents, chunk embeddings, and Ask Augur conversation history (`augur_conversations`, `augur_messages`).
 - **pgvector Extension Invariant**: The pgvector extension must be explicitly enabled via Atlas migration.
 - **Embedding Dimension Invariant**: Embedding dimension changes require an explicit ADR to prevent model/index drift. Widened in 2026-08 from `embeddinggemma` (768-dim) to `bge-m3` (1024-dim) via `20260802120000_widen_embedding_to_bge_m3.sql`, with legacy vectors discarded for re-indexing ([[000987]], [[000951]]). The current production model is `bge-m3`.
 
@@ -42,10 +42,10 @@ rag-migration-atlas/
 
 ### Dockerfile
 
-Pinned to `postgres:18.6` and pgvector `v0.8.6`, with the exact commit hash checked before build ([[000987]]: postgres 18.6 fixes 28 CVEs relative to the untagged `postgres:18` this used to build from).
+Pinned to `postgres:18.7` and pgvector `v0.8.6`, with the exact commit hash checked before build ([[000987]], version raised in [[001252]]).
 
 ```dockerfile
-FROM postgres:18.6
+FROM postgres:18.7
 
 # Build tools + pgvector compile + purge must share one RUN so the
 # removed packages never land in a persisted layer (image-size).

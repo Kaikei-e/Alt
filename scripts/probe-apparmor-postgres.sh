@@ -11,7 +11,7 @@ set -euo pipefail
 DOCKER_BIN="${DOCKER_BIN:-docker}"
 TIMEOUT_BIN="${TIMEOUT_BIN:-timeout}"
 APPARMOR_PROFILE_NAME="${APPARMOR_PROFILE_NAME:-alt-docker-postgres}"
-PROBE_IMAGE="${PROBE_IMAGE:-postgres:17.11-alpine}"
+PROBE_IMAGE="${PROBE_IMAGE:-postgres:17.12-alpine}"
 PROBE_TIMEOUT_SECONDS="${PROBE_TIMEOUT_SECONDS:-15}"
 CONTAINER_NAME="alt-apparmor-probe-$$-${RANDOM:-0}"
 

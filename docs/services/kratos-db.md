@@ -6,14 +6,14 @@ _Last reviewed: September 5, 2026_
 **Port:** 5434 (host, bound to `127.0.0.1`) → 5432 (container)
 
 ## Role
-- Ory Kratos 専用の PostgreSQL 16 データベース (`postgres:16.15-alpine`)
+- Ory Kratos 専用の PostgreSQL 16 データベース (`postgres:16.16-alpine`)
 - ユーザーアイデンティティ、認証クレデンシャル、セッションデータの永続化ストア
 
 ## Architecture & Compose Integration
 
 | Property | Value |
 | --- | --- |
-| Image | `postgres:16.15-alpine` (`compose/auth.yaml`) |
+| Image | `postgres:16.16-alpine` (`compose/auth.yaml`) |
 | Container Port | 5432 |
 | Host Port | `127.0.0.1:5434:5432` |
 | Volume | `kratos_db_data` (`/var/lib/postgresql/data`) |
