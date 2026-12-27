@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -19,8 +19,11 @@ from uuid import UUID, uuid4
 
 import psycopg
 import pytest
+from structlog.testing import capture_logs
 
+from acolyte.domain.notification import PendingNotification
 from acolyte.gateway.postgres_notification_outbox_gw import PostgresNotificationOutboxGateway
+from acolyte.usecase.relay_notifications_uc import RelayNotificationsUsecase
 
 _DSN = os.getenv("ACOLYTE_TEST_DB_DSN", "")
 BACKLOG_AGE_SECONDS = 90.0
@@ -165,3 +168,90 @@ async def test_a_row_a_crashed_relay_left_behind_eventually_dies() -> None:
 
         with pytest.raises(_RollbackError):
             await _exercise_expired_lease_death(conn, gw)
+
+
+async def _snapshot(conn: psycopg.AsyncConnection[Any], notification_id: UUID) -> dict[str, Any]:
+    cur = await conn.execute("SELECT to_jsonb(o) FROM notification_outbox o WHERE id = %s", [notification_id])
+    row = await cur.fetchone()
+    assert row is not None
+    return row[0]
+
+
+async def _expire_leases(conn: psycopg.AsyncConnection[Any]) -> None:
+    await conn.execute("UPDATE notification_outbox SET next_attempt_at = clock_timestamp() - make_interval(secs => 1)")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("late_write", ["forwarded", "failed"])
+@pytest.mark.parametrize("new_holder_done", [False, True])
+async def test_a_relay_whose_lease_expired_cannot_overwrite_the_new_holder(
+    late_write: str, new_holder_done: bool
+) -> None:
+    async def exercise(conn: psycopg.AsyncConnection[Any]) -> None:
+        gw = PostgresNotificationOutboxGateway(_SingleConnectionPool(conn))  # type: ignore[arg-type]
+        async with conn.transaction():
+            row_id = await _insert_row(conn, f"acolyte:{uuid4()}", datetime.now(UTC))
+            (late,) = await gw.claim_batch("relay-a", 10)
+            await _expire_leases(conn)
+            (holder,) = await gw.claim_batch("relay-b", 10)
+            assert holder.notification_id == row_id
+            if new_holder_done:
+                await gw.mark_forwarded(holder.notification_id)
+            before = await _snapshot(conn, row_id)
+
+            if late_write == "forwarded":
+                await gw.mark_forwarded(late.notification_id)
+            else:
+                await gw.mark_failed(late.notification_id, late.attempts, "timed out")
+
+            assert await _snapshot(conn, row_id) == before
+            raise _RollbackError
+
+    async with await psycopg.AsyncConnection.connect(_DSN, autocommit=False) as conn:
+        with pytest.raises(_RollbackError):
+            await exercise(conn)
+
+
+class _Forwarder:
+    def __init__(self, on_forward: Callable[[], Awaitable[None]]) -> None:
+        self._on_forward = on_forward
+        self.calls = 0
+
+    async def forward(self, _notification: PendingNotification) -> None:
+        self.calls += 1
+        await self._on_forward()
+
+
+async def _accept() -> None:
+    return None
+
+
+@pytest.mark.asyncio
+async def test_a_late_relay_does_not_cause_a_second_notification() -> None:
+    async def exercise(conn: psycopg.AsyncConnection[Any]) -> None:
+        gw = PostgresNotificationOutboxGateway(_SingleConnectionPool(conn))  # type: ignore[arg-type]
+        holder = _Forwarder(_accept)
+        holder_relay = RelayNotificationsUsecase(gw, holder, worker_id="relay-b", batch_size=10)
+
+        async def taken_over() -> None:
+            await _expire_leases(conn)
+            assert await holder_relay.tick() == 1
+            raise TimeoutError
+
+        late_relay = RelayNotificationsUsecase(gw, _Forwarder(taken_over), worker_id="relay-a", batch_size=10)
+        async with conn.transaction():
+            row_id = await _insert_row(conn, f"acolyte:{uuid4()}", datetime.now(UTC))
+
+            with capture_logs() as logs:
+                assert await late_relay.tick() == 0
+            await conn.execute("UPDATE notification_outbox SET next_attempt_at = clock_timestamp()")
+            await holder_relay.tick()
+
+            assert holder.calls == 1
+            assert (await _state_of(conn, row_id))[0] == "forwarded"
+            assert [e["log_level"] for e in logs if e["event"] == "notification_lease_lost"] == ["warning"]
+            raise _RollbackError
+
+    async with await psycopg.AsyncConnection.connect(_DSN, autocommit=False) as conn:
+        with pytest.raises(_RollbackError):
+            await exercise(conn)
