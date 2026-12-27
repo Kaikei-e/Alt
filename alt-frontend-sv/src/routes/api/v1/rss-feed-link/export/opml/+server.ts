@@ -4,6 +4,7 @@ import { BACKEND_CONNECT_URL, BACKEND_REST_URL } from "$app/env/private";
 
 const BACKEND_URL =
 	BACKEND_REST_URL || BACKEND_CONNECT_URL || "http://alt-butterfly-facade:9250";
+const FETCH_TIMEOUT_MS = 10_000;
 
 export const GET: RequestHandler = async ({ request, locals }) => {
 	const cookieHeader = request.headers.get("cookie") || "";
@@ -18,7 +19,11 @@ export const GET: RequestHandler = async ({ request, locals }) => {
 
 		const response = await fetch(
 			`${BACKEND_URL}/v1/rss-feed-link/export/opml`,
-			{ headers, cache: "no-store" },
+			{
+				headers,
+				cache: "no-store",
+				signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+			},
 		);
 
 		if (!response.ok) {
@@ -39,6 +44,7 @@ export const GET: RequestHandler = async ({ request, locals }) => {
 			status: 200,
 			headers: {
 				"Content-Type": "application/xml",
+				"Cache-Control": "private, no-store",
 				"Content-Disposition": 'attachment; filename="alt-feeds.opml"',
 			},
 		});
