@@ -26,6 +26,7 @@ var (
 func removeNonContentElements(doc *goquery.Document) {
 	doc.Find("head, script, style, noscript, title, nav, [role='navigation']").Remove()
 	doc.Find("iframe, embed, object, video, audio, canvas, svg, .skip-link").Remove()
+	keepPartsOfTheText(doc)
 
 	body := doc.Find("body")
 	if body.Length() == 0 {
@@ -58,6 +59,25 @@ func removeAround(root *html.Node, match func(*html.Node) bool) {
 	removeElements(root, func(n *html.Node) bool {
 		return match(n) && !holdsMain(n) && prose[n]*5 <= total*4
 	})
+}
+
+// keepPartsOfTheText rewrites the parts of an article that a name, or go-readability after it, would mistake for page furniture.
+func keepPartsOfTheText(doc *goquery.Document) {
+	// "section-header" around a heading and its permalink.
+	doc.Find("div[class*='header'] > h2[id], div[class*='header'] > h3[id], div[class*='header'] > h4[id]").Each(func(_ int, heading *goquery.Selection) {
+		if box := heading.Parent(); countProse(box.Nodes[0]) == countProse(heading.Nodes[0]) {
+			box.ReplaceWithSelection(heading)
+		}
+	})
+	doc.Find("figure:has(blockquote.twitter-tweet), blockquote.twitter-tweet").RemoveAttr("class")
+	// Highlighters name a code comment "comment", and a heading's id repeats its words.
+	doc.Find("pre *, code *, p span, h1, h2, h3, h4, h5, h6").RemoveAttr("class").RemoveAttr("id")
+	// go-readability drops a list with several screenshots, every aside, and every div with many links.
+	doc.Find("li img, li picture").Remove()
+	doc.Find("aside.msg, aside.note, aside[role='note'], aside[class*='callout'], aside[class*='admonition'], aside[class*='footnote'], div[class*='footnote']").
+		Each(func(_ int, s *goquery.Selection) {
+			s.Nodes[0].Data, s.Nodes[0].DataAtom = "section", atom.Section
+		})
 }
 
 func isLandmark(n *html.Node) bool {

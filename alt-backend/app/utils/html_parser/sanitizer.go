@@ -1,11 +1,14 @@
 package html_parser
 
 import (
+	"regexp"
 	"strings"
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/microcosm-cc/bluemonday"
 )
+
+var footnoteID = regexp.MustCompile(`^[\p{L}\p{N}_:.-]+$`)
 
 // ExtractArticleHTML extracts main article content and returns sanitized HTML.
 // Unlike ExtractArticleText which returns plain text, this preserves structural HTML
@@ -97,6 +100,12 @@ func sanitizeArticleHTML(raw string) string {
 
 	// Tables
 	p.AllowElements("table", "thead", "tbody", "tfoot", "tr", "th", "td", "caption", "colgroup", "col")
+
+	p.AllowAttrs("colspan", "rowspan").Matching(bluemonday.Integer).OnElements("th", "td")
+	p.AllowAttrs("start").Matching(bluemonday.Integer).OnElements("ol")
+	p.AllowAttrs("value").Matching(bluemonday.Integer).OnElements("li")
+	// Targets of the links between a footnote and its number
+	p.AllowAttrs("id").Matching(footnoteID).OnElements("a", "li", "p", "sup")
 
 	// Horizontal rule
 	p.AllowElements("hr")

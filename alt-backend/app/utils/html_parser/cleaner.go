@@ -115,21 +115,7 @@ func extractWithReadability(html string, lead articleLead) string {
 		return ""
 	}
 
-	text := strings.TrimSpace(textBuf.String())
-	if len(text) == 0 {
-		return ""
-	}
-
-	// Prefer the cleaned-up HTML from go-readability to preserve structure,
-	// then fall back to plain text if needed.
-	var htmlBuf strings.Builder
-	if err := article.RenderHTML(&htmlBuf); err == nil {
-		renderedHTML := strings.TrimSpace(htmlBuf.String())
-		if renderedHTML != "" {
-			return extractParagraphs(renderedHTML)
-		}
-	}
-	return normalizeWhitespace(text)
+	return strings.TrimSpace(textBuf.String())
 }
 
 func checkLength(text string) string {
