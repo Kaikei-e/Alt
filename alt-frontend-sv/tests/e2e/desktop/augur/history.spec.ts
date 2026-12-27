@@ -87,7 +87,12 @@ test.describe("Desktop Augur History & Conversation Detail", () => {
 			name: "Delete conversation",
 		});
 		await expect(deleteButtons).toHaveCount(2);
-		await deleteButtons.first().click();
+		// The second click of an impatient double click must not reach the next row.
+		await deleteButtons.first().dblclick();
+		const dialog = page.getByRole("dialog");
+		await expect(dialog).toContainText("What changed in Rust 2024?");
+		expect(deletedId).toBeNull();
+		await dialog.getByRole("button", { name: "Delete" }).click();
 
 		await expect.poll(() => deletedId, { timeout: 10000 }).toBe("conv-101");
 		await expect(

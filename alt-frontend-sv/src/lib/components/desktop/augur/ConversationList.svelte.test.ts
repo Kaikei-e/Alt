@@ -100,7 +100,7 @@ describe("ConversationList", () => {
 		expect(onDelete).not.toHaveBeenCalled();
 	});
 
-	it("calls onDelete(id) with stopPropagation when delete button is clicked without triggering onOpen", async () => {
+	it("calls onDelete(id) once the deletion is confirmed, without triggering onOpen", async () => {
 		const onOpen = vi.fn();
 		const onDelete = vi.fn();
 
@@ -121,6 +121,12 @@ describe("ConversationList", () => {
 			name: "Delete conversation",
 		});
 		await deleteBtn.click();
+		expect(onDelete).not.toHaveBeenCalled();
+
+		await page
+			.getByRole("dialog")
+			.getByRole("button", { name: "Delete" })
+			.click();
 
 		expect(onDelete).toHaveBeenCalledWith("conv-1");
 		expect(onOpen).not.toHaveBeenCalled();
