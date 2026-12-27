@@ -192,7 +192,10 @@ class TestStreamingOutputGuard:
     def test_delimiter_tags_split_across_chunks_are_stripped(self, tag: str) -> None:
         for cut in range(1, len(tag)):
             guard = StreamingOutputGuard()
-            pushed = [guard.push("要約本文" + tag[:cut]), guard.push(tag[cut:] + "続き")]
+            pushed = [
+                guard.push("要約本文" + tag[:cut]),
+                guard.push(tag[cut:] + "続き"),
+            ]
 
             assert pushed[0] == "要約本文"
             assert "".join(pushed) + guard.flush() == "要約本文続き"

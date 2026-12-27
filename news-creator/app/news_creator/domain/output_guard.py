@@ -175,10 +175,10 @@ def sanitize_output_markdown(
 class StreamingOutputGuard:
     """Run the output guard over a token stream without buffering the whole summary.
 
-    Only markdown link syntax has to be withheld: a link cannot be judged before
-    its URL is complete, so text flows straight through except between an
-    unclosed "[" and its ")". Constructs that a single chunk cannot contain --
-    an HTML anchor split across chunks, say -- stay the frontend sanitizer's job.
+    Only two things have to be withheld: a markdown link, which cannot be judged
+    before its URL is complete, and a tail that may still become a delimiter tag.
+    Constructs that a single chunk cannot contain -- an HTML anchor split across
+    chunks, say -- stay the frontend sanitizer's job.
     """
 
     MAX_PENDING_CHARS: int = 512
@@ -197,8 +197,9 @@ class StreamingOutputGuard:
         while self._pending:
             start = self._pending.find("[")
             if start == -1:
-                emitted.append(self._guard(self._pending))
-                self._pending = ""
+                safe = self._delimiter_start(self._pending)
+                emitted.append(self._guard(self._pending[:safe]))
+                self._pending = self._pending[safe:]
                 break
             if start > 0:
                 emitted.append(self._guard(self._pending[:start]))
@@ -227,6 +228,14 @@ class StreamingOutputGuard:
         """Release and guard whatever is still pending (end of stream)."""
         pending, self._pending = self._pending, ""
         return self._guard(pending) if pending else ""
+
+    def _delimiter_start(self, text: str) -> int:
+        """Index where a delimiter tag may have begun at the end, or len(text)."""
+        start = text.rfind("<")
+        name = text[start + 1 :].removeprefix("/").strip().lower()
+        if start == -1 or len(text) - start > self.MAX_PENDING_CHARS:
+            return len(text)
+        return start if self._tag.lower().startswith(name) else len(text)
 
     @staticmethod
     def _construct_end(text: str) -> int | None:

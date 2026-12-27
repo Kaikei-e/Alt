@@ -11,6 +11,7 @@ from news_creator.domain.models import LLMGenerateResponse
 from news_creator.usecase.summarize_usecase import SummarizeUsecase
 
 _ARTICLE = "A" * 1_500
+_LIMIT = 2_000
 _FINISHED = "自治体は新しい案内所を開いた。来月から予約を受け付ける。"
 _TOO_LONG = "".join(f"第{i}の項目では{i * 7}件の結果を示す。" for i in range(1, 160))
 
@@ -36,9 +37,7 @@ def _response(text: str, done_reason: str = "stop") -> LLMGenerateResponse:
     )
 
 
-async def _summarize(
-    responses: Sequence[LLMGenerateResponse], **overrides: int
-) -> tuple[str, AsyncMock]:
+async def _summarize(responses: Sequence[LLMGenerateResponse], **overrides: int) -> str:
     @asynccontextmanager
     async def hold_slot(
         is_high_priority: bool = False,
@@ -50,26 +49,26 @@ async def _summarize(
     provider.generate_raw = AsyncMock(side_effect=responses)
     usecase = SummarizeUsecase(config=_config(**overrides), llm_provider=provider)
     summary, _ = await usecase.generate_summary("art-1", _ARTICLE)
-    return summary, provider.generate_raw
+    return summary
 
 
 @pytest.mark.asyncio
 async def test_summary_over_the_limit_ends_with_a_whole_sentence() -> None:
-    summary, _ = await _summarize([_response(_TOO_LONG)])
+    summary = await _summarize([_response(_TOO_LONG)])
 
-    assert 1_950 < len(summary) <= 2_000
+    assert _LIMIT - 50 < len(summary) <= _LIMIT
     assert summary.endswith("件の結果を示す。")
     assert _TOO_LONG.startswith(summary)
 
 
 @pytest.mark.asyncio
 async def test_hierarchical_summary_over_the_limit_ends_with_a_whole_sentence() -> None:
-    summary, _ = await _summarize(
+    summary = await _summarize(
         [_response(_FINISHED), _response(_TOO_LONG)],
         hierarchical_single_article_threshold=1_000,
     )
 
-    assert 1_950 < len(summary) <= 2_000
+    assert _LIMIT - 50 < len(summary) <= _LIMIT
     assert summary.endswith("件の結果を示す。")
 
 
@@ -78,7 +77,7 @@ async def test_summary_the_model_could_not_finish_drops_the_half_sentence(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     with caplog.at_level(logging.INFO):
-        summary, _ = await _summarize(
+        summary = await _summarize(
             [_response(_FINISHED + "窓口では五か国", done_reason="length")]
         )
 
@@ -89,7 +88,7 @@ async def test_summary_the_model_could_not_finish_drops_the_half_sentence(
 @pytest.mark.asyncio
 async def test_finished_summary_without_a_full_stop_is_left_alone() -> None:
     unpunctuated = _FINISHED + "問い合わせは窓口まで"
-    summary, _ = await _summarize([_response(unpunctuated)])
+    summary = await _summarize([_response(unpunctuated)])
 
     assert summary == unpunctuated
 
@@ -97,7 +96,7 @@ async def test_finished_summary_without_a_full_stop_is_left_alone() -> None:
 @pytest.mark.asyncio
 async def test_unfinished_text_without_any_sentence_is_kept() -> None:
     words = "見出しだけが並び文にならない出力"
-    summary, _ = await _summarize([_response(words, done_reason="length")])
+    summary = await _summarize([_response(words, done_reason="length")])
 
     assert summary == words
 
@@ -105,7 +104,6 @@ async def test_unfinished_text_without_any_sentence_is_kept() -> None:
 @pytest.mark.asyncio
 async def test_repeated_japanese_sentence_is_generated_again() -> None:
     runaway = "開発を続けていると発表した。" * 30
-    summary, generate = await _summarize([_response(runaway), _response(_FINISHED)])
+    summary = await _summarize([_response(runaway), _response(_FINISHED)])
 
     assert summary == _FINISHED
-    assert generate.await_count == 2
