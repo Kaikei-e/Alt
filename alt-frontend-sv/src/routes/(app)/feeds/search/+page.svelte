@@ -233,7 +233,7 @@ function handleSelectFeed(_feed: RenderFeed, index: number) {
 				data-role="archive-search-input"
 				bind:value={searchQuery}
 				onkeydown={handleKeyDown}
-				placeholder="Search by title, content, or author..."
+				placeholder="Search by title or content..."
 				disabled={isLoading}
 			/>
 			<button
