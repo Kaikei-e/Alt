@@ -284,4 +284,227 @@ describe("ArticleCaptureBar", () => {
 			full.mockRestore();
 		}
 	});
+
+	describe("when the answer belongs to another moment or another article", () => {
+		let articleCount = 0;
+		const newArticleId = () =>
+			`01938e82-7c00-7a7b-9b10-2${String(++articleCount).padStart(11, "0")}`;
+		const takeaway = (
+			articleId: string,
+			note: string,
+			annotationId: string = crypto.randomUUID(),
+		): ArticleAnnotationItem => ({
+			annotationId,
+			articleId,
+			stance: AnnotationStance.QUESTION,
+			excerpt: "",
+			note,
+			createdAt: new Date("2026-11-28T05:00:00Z"),
+		});
+		const show = (articleId: string) =>
+			render(ArticleCaptureBar, { props: { articleId } });
+		const write = async (note: string) => {
+			const question = page.getByRole("button", { name: "Question" });
+			if (question.element().getAttribute("aria-pressed") !== "true") {
+				await question.click();
+			}
+			await noteField().fill(note);
+		};
+		const saveButton = page.getByRole("button", { name: "Save takeaway" });
+		const removeButtons = page.getByRole("button", { name: "Remove takeaway" });
+		const rows = () =>
+			page
+				.getByTestId("takeaway-entry")
+				.elements()
+				.map((row) => row.textContent ?? "");
+		const sentIds = () =>
+			vi
+				.mocked(saveArticleAnnotation)
+				.mock.calls.map(([, params]) => params.clientEventId);
+
+		it("keeps a saved takeaway while the list has not caught up, and shows it once after", async () => {
+			const articleId = newArticleId();
+			const saved = takeaway(articleId, "Kept through the lag");
+			vi.mocked(saveArticleAnnotation).mockResolvedValueOnce(saved);
+			const view = await show(articleId);
+			await write(saved.note);
+			await saveButton.click();
+			await vi.waitFor(() => expect(rows()).toHaveLength(1));
+
+			await view.rerender({ articleId: newArticleId() });
+			await view.rerender({ articleId });
+			await settle();
+			expect(rows()).toHaveLength(1);
+			expect(rows()[0]).toContain(saved.note);
+
+			vi.mocked(listArticleAnnotations).mockResolvedValue([saved]);
+			await view.rerender({ articleId: newArticleId() });
+			await view.rerender({ articleId });
+			await settle();
+			expect(rows()).toHaveLength(1);
+		});
+
+		it("does not bring a removed takeaway back while the list has not caught up", async () => {
+			const articleId = newArticleId();
+			vi.mocked(listArticleAnnotations).mockImplementation(async (_t, ids) =>
+				ids?.[0] === articleId
+					? [takeaway(articleId, "Going away", "ann-going-away")]
+					: [],
+			);
+			vi.mocked(deleteArticleAnnotation).mockResolvedValue(undefined);
+			const view = await show(articleId);
+			await removeButtons.click();
+			await vi.waitFor(() => expect(rows()).toHaveLength(0));
+
+			await view.rerender({ articleId: newArticleId() });
+			await view.rerender({ articleId });
+			await settle();
+
+			expect(rows()).toHaveLength(0);
+		});
+
+		it("retries the same takeaway under the same event id, and a changed one under a new id", async () => {
+			const articleId = newArticleId();
+			vi.mocked(saveArticleAnnotation)
+				.mockRejectedValueOnce(new Error("answer lost"))
+				.mockRejectedValueOnce(new Error("answer lost"))
+				.mockResolvedValueOnce(takeaway(articleId, "Second thought"));
+			await show(articleId);
+
+			await write("First thought");
+			await saveButton.click();
+			await expect
+				.element(page.getByTestId("article-capture-error"))
+				.toBeInTheDocument();
+			await saveButton.click();
+			await vi.waitFor(() => expect(sentIds()).toHaveLength(2));
+			await expect.element(saveButton).toBeEnabled();
+			await write("Second thought");
+			await saveButton.click();
+			await vi.waitFor(() => expect(sentIds()).toHaveLength(3));
+
+			const [first, retry, changed] = sentIds();
+			expect(first).toBeTruthy();
+			expect(retry).toBe(first);
+			expect(changed).toBeTruthy();
+			expect(changed).not.toBe(first);
+		});
+
+		it("takes no more text into the note while it is being saved", async () => {
+			const articleId = newArticleId();
+			const answer = Promise.withResolvers<ArticleAnnotationItem>();
+			vi.mocked(saveArticleAnnotation).mockReturnValueOnce(answer.promise);
+			await show(articleId);
+			await write("Written before the press");
+			await expect.element(noteField()).not.toHaveAttribute("readonly");
+			await saveButton.click();
+
+			await expect.element(noteField()).toHaveAttribute("readonly");
+			await expect.element(quoteField()).toHaveAttribute("readonly");
+			answer.resolve(takeaway(articleId, "Written before the press"));
+			await expect.element(noteField()).not.toBeInTheDocument();
+		});
+
+		it("shows a failed save on the article it was for, and on no other", async () => {
+			const articleId = newArticleId();
+			const answer = Promise.withResolvers<ArticleAnnotationItem>();
+			vi.mocked(saveArticleAnnotation).mockReturnValueOnce(answer.promise);
+			const view = await show(articleId);
+			await write("Did not make it");
+			await saveButton.click();
+
+			await view.rerender({ articleId: newArticleId() });
+			answer.reject(new Error("down"));
+			await settle();
+			const error = page.getByTestId("article-capture-error");
+			await expect.element(error).not.toBeInTheDocument();
+			await write("The next article can still be saved");
+			await expect.element(saveButton).toBeEnabled();
+
+			await view.rerender({ articleId });
+			await expect.element(error).toBeInTheDocument();
+			await expect.element(noteField()).toHaveValue("Did not make it");
+		});
+
+		it("does not show a failed removal on the next article", async () => {
+			const articleId = newArticleId();
+			vi.mocked(listArticleAnnotations).mockImplementation(async (_t, ids) =>
+				ids?.[0] === articleId ? [takeaway(articleId, "Stays")] : [],
+			);
+			const answer = Promise.withResolvers<void>();
+			vi.mocked(deleteArticleAnnotation).mockReturnValueOnce(answer.promise);
+			const view = await show(articleId);
+			await removeButtons.click();
+
+			await view.rerender({ articleId: newArticleId() });
+			answer.reject(new Error("down"));
+			await settle();
+
+			await expect
+				.element(page.getByTestId("article-capture-error"))
+				.not.toBeInTheDocument();
+		});
+
+		it("drops the previous article's takeaways before the next list arrives", async () => {
+			const articleId = newArticleId();
+			vi.mocked(listArticleAnnotations).mockResolvedValueOnce([
+				takeaway(articleId, "Belongs to the first article"),
+			]);
+			const view = await show(articleId);
+			await vi.waitFor(() => expect(rows()).toHaveLength(1));
+
+			vi.mocked(listArticleAnnotations).mockReturnValueOnce(
+				new Promise(() => {}),
+			);
+			await view.rerender({ articleId: newArticleId() });
+			await settle();
+
+			expect(rows()).toHaveLength(0);
+		});
+
+		it("removes one takeaway on a double press, and the next one on a later press", async () => {
+			const articleId = newArticleId();
+			vi.mocked(listArticleAnnotations).mockResolvedValue([
+				takeaway(articleId, "First", "ann-first"),
+				takeaway(articleId, "Second", "ann-second"),
+			]);
+			const answer = Promise.withResolvers<void>();
+			vi.mocked(deleteArticleAnnotation)
+				.mockReturnValueOnce(answer.promise)
+				.mockResolvedValue(undefined);
+			const removedIds = () =>
+				vi.mocked(deleteArticleAnnotation).mock.calls.map(([, id]) => id);
+			await show(articleId);
+			await vi.waitFor(() => expect(rows()).toHaveLength(2));
+			const topRemove = () => removeButtons.first().element() as HTMLElement;
+
+			topRemove().click();
+			topRemove().click();
+			answer.resolve();
+			await vi.waitFor(() => expect(rows()).toHaveLength(1));
+			topRemove().click();
+			await settle();
+			expect(removedIds()).toEqual(["ann-first"]);
+
+			await settle(600);
+			topRemove().click();
+			await vi.waitFor(() => expect(rows()).toHaveLength(0));
+			expect(removedIds()).toEqual(["ann-first", "ann-second"]);
+		});
+
+		it("says when takeaways could not be loaded, and loads them on Retry", async () => {
+			const articleId = newArticleId();
+			vi.mocked(listArticleAnnotations)
+				.mockRejectedValueOnce(new Error("down"))
+				.mockResolvedValueOnce([takeaway(articleId, "Was there all along")]);
+			await show(articleId);
+
+			const failure = page.getByText("Could not load takeaways.");
+			await expect.element(failure).toBeInTheDocument();
+			await page.getByRole("button", { name: "Retry" }).click();
+
+			await vi.waitFor(() => expect(rows()).toHaveLength(1));
+			await expect.element(failure).not.toBeInTheDocument();
+		});
+	});
 });

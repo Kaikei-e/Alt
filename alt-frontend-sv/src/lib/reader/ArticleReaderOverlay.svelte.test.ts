@@ -586,6 +586,43 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 		await expect.element(toggleBtn).toHaveAttribute("aria-pressed", "false");
 	});
 
+	it("shows a late Read today failure on the article it was for, and on no other", async () => {
+		const ids = [1, 2].map((n) => `01938e82-7c00-7a7b-9b10-00000000070${n}`);
+		mockGetFeedContent.mockImplementation(async (url: string) => ({
+			content: `<p>Body of ${url}</p>`,
+			article_id: ids[Number(url.slice(-1)) - 1],
+		}));
+		const answer = Promise.withResolvers<never>();
+		vi.mocked(queueArticle).mockReturnValueOnce(answer.promise);
+		await render(ArticleReaderOverlay);
+		openReaderOverlay({
+			surface: ReadingSurface.GALLERY,
+			items: ids.map((articleId, i) => ({
+				articleId,
+				url: `https://example.com/late-${i + 1}`,
+				title: `Late ${i + 1}`,
+			})),
+			currentIndex: 0,
+		});
+		const toggle = testPage.getByTestId("read-today-toggle-button");
+		await toggle.click();
+		await testPage.getByTestId("reader-next-button").click();
+		await expect
+			.element(testPage.getByRole("heading", { level: 1 }))
+			.toHaveTextContent("Late 2");
+		await expect.element(toggle).toBeEnabled();
+
+		answer.reject(new Error("down"));
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		const error = testPage.getByTestId("reader-queue-error");
+		await expect.element(error).not.toBeInTheDocument();
+
+		await testPage.getByTestId("reader-prev-button").click();
+		await expect
+			.element(error)
+			.toHaveTextContent("Could not add to Read today.");
+	});
+
 	it("treats UNSPECIFIED outcome from queueArticle as a failure in reader toggle", async () => {
 		const targetId = "01938e82-7c00-7a7b-9b10-000000000556";
 		vi.mocked(queueArticle).mockResolvedValueOnce({
