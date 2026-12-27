@@ -11,6 +11,12 @@ import {
 	getLocalMidnight,
 } from "./read-today-queue.svelte.js";
 
+const QUEUED_AT = Date.parse("2026-11-18T10:00:00.000Z");
+
+function readFrom(articleId: string, startedAtMs: number) {
+	return new Map([[articleId, startedAtMs]]);
+}
+
 function makeQueueItem(
 	articleId: string,
 	overrides: Partial<ReadTodayQueueItem> = {},
@@ -21,7 +27,7 @@ function makeQueueItem(
 		url: `https://example.com/${articleId}`,
 		sourceName: "Example Source",
 		imageUrl: "",
-		queuedAt: new Date("2026-11-18T10:00:00.000Z"),
+		queuedAt: new Date(QUEUED_AT),
 		expiresAt: new Date("2026-11-20T10:00:00.000Z"),
 		...overrides,
 	};
@@ -279,12 +285,84 @@ describe("createReadTodayQueueStore", () => {
 		});
 
 		await store.refresh();
-		store.applyReadArticleIds(["art-1"]);
+		store.applyReadArticleIds(["art-1"], readFrom("art-1", QUEUED_AT));
 
 		expect(store.isQueued("art-1")).toBe(false);
 		expect(store.items.map((i) => i.articleId)).toEqual(["art-2"]);
 
 		nowMs += 5_000;
+		await store.refresh();
+		expect(store.isQueued("art-1")).toBe(false);
+	});
+
+	it("keeps an article that was queued while it was being read, also after a refetch", async () => {
+		const serverItems = [makeQueueItem("art-1"), makeQueueItem("art-2")];
+		const store = createReadTodayQueueStore({
+			now: () => QUEUED_AT + 60_000,
+			getQueue: vi.fn(async () => ({
+				items: serverItems,
+				cap: 7,
+				readCountSince: 0,
+			})),
+			queueItem: vi.fn(),
+			unqueueItem: vi.fn(),
+		});
+
+		await store.refresh();
+		store.applyReadArticleIds(["art-1"], readFrom("art-1", QUEUED_AT - 1));
+		expect(store.isQueued("art-1")).toBe(true);
+
+		await store.refresh();
+		expect(store.isQueued("art-1")).toBe(true);
+	});
+
+	it("keeps an article put back during the reading although the reply still carries its old queue time", async () => {
+		let nowMs = QUEUED_AT + 60_000;
+		const store = createReadTodayQueueStore({
+			now: () => nowMs,
+			getQueue: vi.fn(async () => ({
+				items: [makeQueueItem("art-1")],
+				cap: 7,
+				readCountSince: 0,
+			})),
+			queueItem: vi.fn(async () => ({
+				outcome: QueueArticleOutcome.ALREADY_QUEUED,
+				items: [makeQueueItem("art-1")],
+				cap: 7,
+			})),
+			unqueueItem: vi.fn(async () => {}),
+		});
+		await store.refresh();
+		const readingStartedAt = nowMs;
+
+		nowMs += 1_000;
+		await store.unqueue("art-1");
+		nowMs += 1_000;
+		await store.queue({
+			articleId: "art-1",
+			surface: ReadingSurface.TODAY_QUEUE,
+		});
+		nowMs += 1_000;
+		store.applyReadArticleIds(["art-1"], readFrom("art-1", readingStartedAt));
+
+		expect(store.isQueued("art-1")).toBe(true);
+	});
+
+	it("keeps an article out that was removed by hand during the reading", async () => {
+		const store = createReadTodayQueueStore({
+			now: () => QUEUED_AT + 60_000,
+			getQueue: vi.fn(async () => ({
+				items: [makeQueueItem("art-1")],
+				cap: 7,
+				readCountSince: 0,
+			})),
+			queueItem: vi.fn(),
+			unqueueItem: vi.fn(async () => {}),
+		});
+		await store.refresh();
+		await store.unqueue("art-1");
+		store.applyReadArticleIds(["art-1"], readFrom("art-1", QUEUED_AT - 1));
+
 		await store.refresh();
 		expect(store.isQueued("art-1")).toBe(false);
 	});

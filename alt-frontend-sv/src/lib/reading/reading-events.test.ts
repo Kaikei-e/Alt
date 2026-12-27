@@ -472,6 +472,42 @@ describe("createReadingEventQueue", () => {
 		expect(onReadArticleIds).toHaveBeenCalledWith([artOpenedId]);
 	});
 
+	it("hands over when the reading of each reported article began, the earliest one if there are several", async () => {
+		const readId = testArticleUuid(511);
+		const twiceId = testArticleUuid(512);
+		const onReadArticleIds = vi.fn();
+		let nowMs = 0;
+		const queue = createReadingEventQueue({
+			clock: () => nowMs,
+			send: async () => ({ readArticleIds: [readId, twiceId] }),
+			onReadArticleIds,
+		});
+		const endSession = (articleId: string, atMs: number, dwellMs: number) => {
+			nowMs = atMs;
+			queue.enqueueSessionEnded({
+				articleId,
+				surface: ReadingSurface.GALLERY,
+				activeDwellMs: dwellMs,
+				maxScrollRatio: 1,
+				bodyLengthChars: 500,
+				reachedEnd: true,
+			});
+		};
+		endSession(readId, 100_000, 40_000);
+		endSession(twiceId, 200_000, 50_000);
+		endSession(twiceId, 260_000, 10_000);
+
+		await queue.flush();
+
+		expect(onReadArticleIds).toHaveBeenCalledWith(
+			[readId, twiceId],
+			new Map([
+				[readId, 60_000],
+				[twiceId, 150_000],
+			]),
+		);
+	});
+
 	it("retains batch on Code.Unavailable and delivers readArticleIds on retry flush within cap", async () => {
 		const artRetryId = testArticleUuid(502);
 		const onReadArticleIds = vi.fn();
