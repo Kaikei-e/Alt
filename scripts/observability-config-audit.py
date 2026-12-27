@@ -370,6 +370,7 @@ DURATION_RE = re.compile(r"(\d+)([smhd])")
 DURATION_UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
 # Grafana steps by 1m here, and Prometheus rejects more than 11,000 points: 7d is 10,080, 8d 11,520.
 GRAFANA_MAX_RANGE_SECONDS = 7 * 86400
+GRAFANA_MIN_RESEND_SECONDS = 1200
 
 
 def _duration_seconds(text: object) -> int:
@@ -408,15 +409,24 @@ def _audit_grafana_delivery(docs: list[dict], prom_cfg: dict, am_cfg: dict) -> l
         ]
 
     resolve_timeout = _duration_seconds((am_cfg.get("global") or {}).get("resolve_timeout", "5m"))
-    return [
-        f"policy {policy['receiver']!r} re-sends too rarely: group_interval + repeat_interval "
-        f"must stay under Alertmanager's resolve_timeout ({resolve_timeout}s), or a firing "
-        f"alert is reported as resolved between two sends"
-        for policy in policies
-        if _duration_seconds(policy.get("group_interval", "5m"))
-        + _duration_seconds(policy.get("repeat_interval", "4h"))
-        >= resolve_timeout
-    ]
+    violations = []
+    for policy in policies:
+        between_sends = _duration_seconds(policy.get("group_interval", "5m")) + _duration_seconds(
+            policy.get("repeat_interval", "4h")
+        )
+        if between_sends >= resolve_timeout:
+            violations.append(
+                f"policy {policy['receiver']!r} re-sends too rarely: group_interval + "
+                f"repeat_interval must stay under Alertmanager's resolve_timeout "
+                f"({resolve_timeout}s), or a firing alert is reported as resolved between two sends"
+            )
+        if between_sends < GRAFANA_MIN_RESEND_SECONDS:
+            violations.append(
+                f"policy {policy['receiver']!r} re-sends every {between_sends}s: each send leaves "
+                f"one open connection (about 29 KB) in Alertmanager until it restarts, so keep "
+                f"group_interval + repeat_interval at {GRAFANA_MIN_RESEND_SECONDS}s or more"
+            )
+    return violations
 
 
 def _audit_grafana_rule(rule: dict) -> list[str]:
