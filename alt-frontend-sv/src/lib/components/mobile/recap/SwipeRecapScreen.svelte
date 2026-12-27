@@ -1,5 +1,5 @@
 <script lang="ts">
-import { SurfaceStatusBanner } from "#lib/components/recap/index.js";
+import SurfaceStatusBanner from "#lib/components/recap/SurfaceStatusBanner.svelte";
 import type { RecapGenre, RecapSummary } from "#lib/schema/recap.js";
 import SwipeRecapCard from "./SwipeRecapCard.svelte";
 

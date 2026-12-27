@@ -185,7 +185,6 @@ routes = [
 ]
 paths = [
   "src/lib/connect/feeds.ts",
-  "src/lib/queries/feeds.ts",
   "src/lib/feeds/mark-as-read-feedback.ts",
 ]
 specs = [
@@ -233,7 +232,6 @@ routes = [
   "src/routes/(app)/feeds/tag-verse",
 ]
 paths = [
-  "src/lib/queries/tag-trail.ts",
   "src/lib/schema/tagTrail.ts",
 ]
 specs = [
@@ -274,7 +272,6 @@ routes = [
 ]
 paths = [
   "src/lib/connect/morning_letter.ts",
-  "src/lib/queries/recap.ts",
   "src/lib/schema/recap.ts",
 ]
 specs = [
@@ -296,7 +293,6 @@ routes = [
   "src/routes/(app)/settings/feeds",
 ]
 paths = [
-  "src/lib/queries/rss.ts",
   "src/lib/schema/feedLink.ts",
   "src/lib/schema/opml.ts",
 ]
