@@ -5,26 +5,44 @@ import (
 	"log/slog"
 	"sync"
 	"time"
+
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
 )
 
 // Job defines a periodic background job.
 type Job struct {
-	Name         string
-	Interval     time.Duration
-	Timeout      time.Duration
+	Name     string
+	Interval time.Duration
+	Timeout  time.Duration
+	// Fn must return an error when there was work and none of it got done. nil
+	// counts as progress, which is what ScheduledJobNotProgressing watches.
 	Fn           func(ctx context.Context) error
 	NextInterval func() time.Duration
 }
 
+// maxSilence is how long the job may go without progress: two missed runs.
+func (j Job) maxSilence() time.Duration {
+	return 2*j.Interval + j.Timeout
+}
+
 // JobScheduler manages periodic background jobs with context-aware shutdown.
 type JobScheduler struct {
-	jobs []Job
-	wg   sync.WaitGroup
+	jobs         []Job
+	wg           sync.WaitGroup
+	lastProgress metric.Float64Gauge
+	maxSilence   metric.Float64Gauge
 }
 
 // NewJobScheduler creates a new scheduler.
 func NewJobScheduler() *JobScheduler {
-	return &JobScheduler{}
+	meter := otel.Meter("alt.job-scheduler")
+	lastProgress, _ := meter.Float64Gauge("alt_job_last_progress_timestamp_seconds",
+		metric.WithDescription("Wall-clock time of the job's last run that handled something or found nothing waiting"))
+	maxSilence, _ := meter.Float64Gauge("alt_job_max_silence_seconds",
+		metric.WithDescription("How old the job's last progress may get before it counts as stopped"))
+	return &JobScheduler{lastProgress: lastProgress, maxSilence: maxSilence}
 }
 
 // Add registers a job to be run when Start is called.
@@ -49,6 +67,7 @@ func (s *JobScheduler) JobNames() []string {
 // is cancelled.
 func (s *JobScheduler) Start(ctx context.Context) {
 	for _, j := range s.jobs {
+		s.maxSilence.Record(ctx, j.maxSilence().Seconds(), jobNameAttr(j))
 		s.wg.Add(1)
 		go s.runJob(ctx, j)
 	}
@@ -113,7 +132,13 @@ func (s *JobScheduler) executeJob(ctx context.Context, j Job) {
 
 	if err := j.Fn(jobCtx); err != nil {
 		slog.ErrorContext(ctx, "job failed", "job", j.Name, "error", err)
+		return
 	}
+	s.lastProgress.Record(ctx, float64(time.Now().Unix()), jobNameAttr(j))
+}
+
+func jobNameAttr(j Job) metric.MeasurementOption {
+	return metric.WithAttributes(attribute.String("job_name", j.Name))
 }
 
 // Shutdown blocks until all running jobs complete.

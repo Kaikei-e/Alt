@@ -110,7 +110,7 @@ func warmerJobWithHolds(w *warmerWorld, store rate_limiter.HoldStore) func(conte
 	return OgpImageWarmerJob(w, uc, rate_limiter.NewHolds(store, "test", "test"))
 }
 
-// completionLog runs fn and returns the fields of its completion line.
+// completionLog runs fn, whether or not the run got anywhere, and returns the fields of its completion line.
 func completionLog(t *testing.T, fn func(context.Context) error) map[string]any {
 	t.Helper()
 	var buf bytes.Buffer
@@ -118,7 +118,9 @@ func completionLog(t *testing.T, fn func(context.Context) error) map[string]any 
 	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
 	defer slog.SetDefault(prev)
 
-	require.NoError(t, fn(t.Context()))
+	if err := fn(t.Context()); err != nil {
+		t.Logf("run failed: %v", err)
+	}
 
 	for line := range strings.Lines(buf.String()) {
 		var rec map[string]any
@@ -223,11 +225,12 @@ func TestOgpImageWarmerJob_AsksOriginsAtMostTheBatchLimitPerRun(t *testing.T) {
 
 func TestOgpImageWarmerJob_AsksAgainOnceTheAnswerCanHaveChanged(t *testing.T) {
 	for name, tt := range map[string]struct {
-		answer any
-		after  time.Duration
+		answer    any
+		after     time.Duration
+		runFailed bool
 	}{
-		"an answer that cannot be used": {[]byte(undecodableBody), 24 * time.Hour},
-		"no answer":                     {errors.New("connection refused"), 6 * time.Hour},
+		"an answer that cannot be used": {[]byte(undecodableBody), 24 * time.Hour, false},
+		"no answer":                     {errors.New("connection refused"), 6 * time.Hour, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -235,7 +238,7 @@ func TestOgpImageWarmerJob_AsksAgainOnceTheAnswerCanHaveChanged(t *testing.T) {
 				u := warmerImageURL(allowedHost, 1)
 				w.serve(tt.answer, u)
 				run := warmerJob(w)
-				require.NoError(t, run(t.Context()))
+				require.Equal(t, tt.runFailed, run(t.Context()) != nil)
 
 				time.Sleep(tt.after - time.Minute)
 				require.NoError(t, run(t.Context()))
@@ -257,7 +260,7 @@ func TestOgpImageWarmerJob_AFaultOnOurSideDoesNotBarTheImage(t *testing.T) {
 	w.serve(pngBody(t), u)
 	w.saveErr = errors.New("alt-data-hub is restarting")
 	run := warmerJob(w)
-	require.NoError(t, run(t.Context()))
+	require.Error(t, run(t.Context()))
 
 	w.saveErr = nil
 	require.NoError(t, run(t.Context()))

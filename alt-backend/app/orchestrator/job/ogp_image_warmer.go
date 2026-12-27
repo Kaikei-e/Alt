@@ -127,6 +127,10 @@ func ogpImageWarmerJobFn(fetcher ogpUnwarmedFetcher, warmer imageWarmer, holds *
 			"held", held,
 			"blocked_domain", count[domain.ImageWarmBlockedDomain],
 			"blocked_hosts", blockedHosts)
+		// A permanent failure is an origin that answered, so the way out works.
+		if attempts > 0 && count[domain.ImageWarmed]+count[domain.ImageWarmPermanentFailure] == 0 {
+			return fmt.Errorf("none of %d images could be fetched and stored", attempts)
+		}
 		return nil
 	}
 }
