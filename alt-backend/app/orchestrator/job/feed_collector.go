@@ -352,7 +352,7 @@ func ConvertFeedToFeedItem(feeds []*rssFeed.Feed) []*domain.FeedItem {
 			feedItems = append(feedItems, &domain.FeedItem{
 				Title:           strings.TrimSpace(item.Title),
 				Description:     item.Description,
-				Link:            item.Link,
+				Link:            utils.FeedItemURL(item.Link, item.GUID),
 				PublishedParsed: publishedParsed,
 				Author:          author,
 				Authors:         authors,

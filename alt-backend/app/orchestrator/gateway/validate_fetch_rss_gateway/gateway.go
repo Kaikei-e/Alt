@@ -2,6 +2,7 @@ package validate_fetch_rss_gateway
 
 import (
 	"alt/domain"
+	"alt/utils"
 	"alt/utils/logger"
 	"alt/utils/metrics"
 	"alt/utils/rate_limiter"
@@ -141,7 +142,7 @@ func (g *ValidateAndFetchRSSGateway) ValidateAndFetch(ctx context.Context, link 
 				fi := &domain.FeedItem{
 					Title:       item.Title,
 					Description: item.Description,
-					Link:        item.Link,
+					Link:        utils.FeedItemURL(item.Link, item.GUID),
 					Published:   item.Published,
 					Links:       item.Links,
 				}

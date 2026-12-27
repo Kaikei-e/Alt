@@ -33,30 +33,26 @@ func NewRegisterFeedsGateway(store FeedWriteStore) *RegisterFeedsGateway {
 func buildFeedModels(ctx context.Context, feeds []*domain.FeedItem) []models.Feed {
 	var items []models.Feed
 	for _, feedItem := range feeds {
-		// Additional validation: Skip feeds with empty titles as a safety net
-		if strings.TrimSpace(feedItem.Title) == "" {
-			logger.Logger.WarnContext(ctx, "Skipping feed registration with empty title",
-				"link", feedItem.Link,
-				"description", feedItem.Description)
+		title := strings.TrimSpace(utils.StorableText(feedItem.Title))
+		normalizedLink, err := utils.NormalizeURL(feedItem.Link)
+		if err != nil || title == "" {
+			logger.Logger.WarnContext(ctx, "Skipping a feed item without a usable title or URL",
+				"link", feedItem.Link, "title", title, "error", err)
 			continue
 		}
 
-		// Zero-trust: Normalize URL to remove tracking parameters (UTM, etc.)
-		normalizedLink, err := utils.NormalizeURL(feedItem.Link)
-		if err != nil {
-			logger.Logger.WarnContext(ctx, "Failed to normalize feed link, using original",
-				"link", feedItem.Link,
-				"error", err)
-			normalizedLink = feedItem.Link
+		now := time.Now()
+		pubDate := feedItem.PublishedParsed
+		if pubDate.IsZero() {
+			pubDate = now
 		}
-
 		feedModel := &models.Feed{
-			Title:       strings.TrimSpace(feedItem.Title),
-			Description: feedItem.Description,
+			Title:       title,
+			Description: utils.StorableText(feedItem.Description),
 			WebsiteURL:  normalizedLink,
-			PubDate:     feedItem.PublishedParsed,
-			CreatedAt:   time.Now(),
-			UpdatedAt:   time.Now(),
+			PubDate:     pubDate,
+			CreatedAt:   now,
+			UpdatedAt:   now,
 			FeedLinkID:  feedItem.FeedLinkID,
 		}
 		if feedItem.OgImageURL != "" {
