@@ -141,6 +141,7 @@ paths = [
 specs = [
   "tests/e2e/desktop/acolyte/new-autostart.spec.ts",
   "tests/e2e/desktop/acolyte/resume-on-mount.spec.ts",
+  "tests/e2e/mobile/acolyte/open-source.spec.ts",
 ]
 
 [[rules]]

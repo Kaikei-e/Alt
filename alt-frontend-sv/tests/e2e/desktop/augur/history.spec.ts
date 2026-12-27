@@ -101,6 +101,28 @@ test.describe("Desktop Augur History & Conversation Detail", () => {
 		await expect(page.getByText("Summarize today's AI papers")).toBeVisible();
 	});
 
+	test("marks the current screen in the sidebar and the focused conversation in the list", async ({
+		page,
+	}) => {
+		await page.route(LIST_CONVERSATIONS_PATH, (route) =>
+			fulfillJson(route, {
+				conversations: MOCK_CONVERSATIONS,
+				nextPageToken: "",
+			}),
+		);
+		await page.goto("./augur/history");
+
+		const current = page.locator("nav a[aria-current='page']");
+		await expect(current).toHaveCSS("color", "rgb(47, 79, 79)");
+
+		const row = page.getByRole("button", { name: /What changed in Rust/ });
+		await row.focus();
+		await page.keyboard.press("Tab");
+		await page.keyboard.press("Shift+Tab");
+		await expect(row).toBeFocused();
+		await expect(row).toHaveCSS("outline-style", "solid");
+	});
+
 	test("navigates from history to /augur/[id] and renders stored messages via GetConversation", async ({
 		page,
 	}) => {
