@@ -9,8 +9,10 @@
 #
 # What these pin, in the order the alerts are worth trusting:
 #   - the fallback rate fires on a sustained degradation
-#   - the observation gate keeps a quiet hour with two bad answers silent,
-#     which is the failure mode that gets a low-traffic alert muted forever
+#   - a normal day (a handful of answers) is enough for the fallback alerts to
+#     fire, and one declined answer on an idle day is not
+#   - an answer that ended in an error counts as a failure; one the reader
+#     cancelled does not count at all
 #   - the rerank denominator counts only answers reranking was configured for,
 #     so RERANK_ENABLED=false cannot make the rate alert fire
 #   - corpus coverage fires on the real production split (~4% on target) and
@@ -36,15 +38,15 @@ tests:
         alertname: AugurFallbackRateHigh
         exp_alerts:
           - exp_labels:
-              severity: warn
+              severity: warning
               service: rag-orchestrator
               stack: rag
             exp_annotations:
-              summary: "Over a third of Ask Augur answers are falling back"
+              summary: "Over a third of Ask Augur answers are failing"
               description: |
-                Fallback share over 30m is 50%.
-                Break it down by production path:
-                sum by (path) (increase(rag_orchestrator_augur_answer_total{outcome="fallback"}[30m]))
+                50% of the answers in the last 24h fell back or
+                errored. Break it down by production path:
+                sum by (path, outcome) (rag_orchestrator_augur_answer_total)
                 The 2026-04-11 regression had this shape: retrieval scores read
                 against thresholds calibrated for a different score space.
       # 50% is above the warn threshold but below the page one.
@@ -52,17 +54,159 @@ tests:
         alertname: AugurFallbackRateCritical
         exp_alerts: []
 
-  # Three fallbacks in half an hour on an otherwise idle surface. The ratio is
-  # 100%; the observation gate is the only thing standing between that and a
-  # permanently firing alert.
+  # One declined answer on an otherwise idle day. The share is 100 %, and it is
+  # still one answer.
   - interval: 1m
     input_series:
       - series: 'rag_orchestrator_augur_answer_total{path="normal",outcome="fallback"}'
-        values: '0+1x3 3+0x40'
+        values: '_x30 1x200'
     alert_rule_test:
-      - eval_time: 25m
+      - eval_time: 3h
         alertname: AugurFallbackRateHigh
         exp_alerts: []
+      - eval_time: 3h
+        alertname: AugurFallbackRateCritical
+        exp_alerts: []
+
+  # The generator is down and the reader asks three times. The series does not
+  # exist before the first failure, so increase() alone would see two.
+  - interval: 1m
+    input_series:
+      - series: 'rag_orchestrator_augur_answer_total{path="normal",outcome="error"}'
+        values: '_x30 1x9 2x9 3x200'
+    alert_rule_test:
+      - eval_time: 35m
+        alertname: AugurFallbackRateHigh
+        exp_alerts: []
+      - eval_time: 45m
+        alertname: AugurFallbackRateHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: rag-orchestrator
+              stack: rag
+            exp_annotations:
+              summary: "Over a third of Ask Augur answers are failing"
+              description: |
+                100% of the answers in the last 24h fell back or
+                errored. Break it down by production path:
+                sum by (path, outcome) (rag_orchestrator_augur_answer_total)
+                The 2026-04-11 regression had this shape: retrieval scores read
+                against thresholds calibrated for a different score space.
+      - eval_time: 45m
+        alertname: AugurFallbackRateCritical
+        exp_alerts: []
+      - eval_time: 1h
+        alertname: AugurFallbackRateCritical
+        exp_alerts:
+          - exp_labels:
+              severity: page
+              service: rag-orchestrator
+              stack: rag
+            exp_annotations:
+              summary: "Two thirds of Ask Augur answers are failing"
+              description: |
+                100% of the answers in the last 6h fell back or
+                errored. Requests still return 200 in this state; the surface
+                answers, badly.
+
+  # Three failures last week, still on the counter. Nothing new.
+  - interval: 5m
+    input_series:
+      - series: 'rag_orchestrator_augur_answer_total{path="normal",outcome="fallback"}'
+        values: '0 3x600'
+    alert_rule_test:
+      - eval_time: 30h
+        alertname: AugurFallbackRateHigh
+        exp_alerts: []
+      - eval_time: 30h
+        alertname: AugurFallbackRateCritical
+        exp_alerts: []
+
+  # The reader stopped three answers. Neither a failure nor an answer.
+  - interval: 1m
+    input_series:
+      - series: 'rag_orchestrator_augur_answer_total{path="normal",outcome="cancelled"}'
+        values: '_x30 3x200'
+      - series: 'rag_orchestrator_augur_answer_total{path="normal",outcome="success"}'
+        values: '_x30 2x200'
+    alert_rule_test:
+      - eval_time: 3h
+        alertname: AugurFallbackRateHigh
+        exp_alerts: []
+
+  # A session of cancelled answers must not dilute three real failures.
+  - interval: 1m
+    input_series:
+      - series: 'rag_orchestrator_augur_answer_total{path="normal",outcome="cancelled"}'
+        values: '_x30 9x200'
+      - series: 'rag_orchestrator_augur_answer_total{path="normal",outcome="fallback"}'
+        values: '_x30 3x200'
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: AugurFallbackRateCritical
+        exp_alerts:
+          - exp_labels:
+              severity: page
+              service: rag-orchestrator
+              stack: rag
+            exp_annotations:
+              summary: "Two thirds of Ask Augur answers are failing"
+              description: |
+                100% of the answers in the last 6h fell back or
+                errored. Requests still return 200 in this state; the surface
+                answers, badly.
+
+  # Three answerless fallbacks inside a day of otherwise good answers.
+  - interval: 1m
+    input_series:
+      - series: 'rag_orchestrator_augur_empty_fallback_total{fallback_code="empty_answer"}'
+        values: '_x30 1x59 2x59 3x200'
+    alert_rule_test:
+      - eval_time: 2h
+        alertname: AugurEmptyFallbacksRising
+        exp_alerts: []
+      - eval_time: 3h
+        alertname: AugurEmptyFallbacksRising
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: rag-orchestrator
+              stack: rag
+            exp_annotations:
+              summary: "Ask Augur produced 3 answerless fallbacks in a day"
+              description: |
+                Fallbacks that produced no LLM answer text were persisted with
+                canned fallback prose instead of a grounded answer.
+                Break down by cause:
+                sum by (fallback_code) (rag_orchestrator_augur_empty_fallback_total)
+
+  # The reranker is down and the reader asks twice.
+  - interval: 1m
+    input_series:
+      - series: 'rag_orchestrator_augur_rerank_expected_total'
+        values: '0x30 1x9 2x200'
+      - series: 'rag_orchestrator_augur_rerank_fallback_total'
+        values: '0x30 1x9 2x200'
+    alert_rule_test:
+      - eval_time: 35m
+        alertname: AugurRerankFallbackRateHigh
+        exp_alerts: []
+      - eval_time: 1h
+        alertname: AugurRerankFallbackRateHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: rag-orchestrator
+              stack: rag
+            exp_annotations:
+              summary: "Cross-encoder reranking is failing on a quarter of Ask Augur answers"
+              description: |
+                100% of answers that should have been
+                reranked were served on retrieval scores instead.
+                Check: docker compose -f compose/compose.yaml -p alt logs rerank-server
+                and grep rag-orchestrator for rerank_fallback_original_scores, which
+                carries the specific reason (timeout, unmatched ids, empty response).
 
   # Reranking configured and failing on half the answers.
   - interval: 1m
@@ -76,7 +220,7 @@ tests:
         alertname: AugurRerankFallbackRateHigh
         exp_alerts:
           - exp_labels:
-              severity: warn
+              severity: warning
               service: rag-orchestrator
               stack: rag
             exp_annotations:
@@ -113,7 +257,7 @@ tests:
         alertname: AugurEmbeddingCoverageLow
         exp_alerts:
           - exp_labels:
-              severity: warn
+              severity: warning
               service: rag-orchestrator
               stack: rag
             exp_annotations:
@@ -150,7 +294,7 @@ tests:
         alertname: AugurChunkEmbeddingCoverageLow
         exp_alerts:
           - exp_labels:
-              severity: warn
+              severity: warning
               service: rag-orchestrator
               stack: rag
             exp_annotations:
@@ -190,7 +334,7 @@ tests:
         alertname: AugurDocumentOwnerCoverageLow
         exp_alerts:
           - exp_labels:
-              severity: warn
+              severity: warning
               service: rag-orchestrator
               stack: rag
             exp_annotations:
