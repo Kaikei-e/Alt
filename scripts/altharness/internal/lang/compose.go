@@ -178,6 +178,7 @@ func composeSteps(root, stage, dummy string) []composeStep {
 		py("test-backup-security", "scripts/tests/test-backup-security.py"),
 		py("test-ops-script-secret-hygiene", "scripts/tests/test-ops-script-secret-hygiene.py"),
 		py("test-otlp-export-wiring", "scripts/tests/test-otlp-export-wiring.py"),
+		py("test-pact-broker-cleanup", "scripts/tests/test-pact-broker-cleanup.py"),
 		py("test_security_audit", "docker/compose/audit/test_security_audit.py"),
 		sh("test_docker_cleanup", nil, "tests/scripts/test_docker_cleanup.sh"),
 		py("irodori-tts-bench", "-m", "unittest", "discover", "-s", "irodori-tts/bench/tests", "-t", "irodori-tts/bench"),

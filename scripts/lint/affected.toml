@@ -187,6 +187,7 @@ paths = [
   "scripts/tests/test-kisage-env.py",
   "scripts/tests/test-ops-script-secret-hygiene.py",
   "scripts/tests/test-otlp-export-wiring.py",
+  "scripts/tests/test-pact-broker-cleanup.py",
   "scripts/tests/test-p2-doc-contracts.py",
   "scripts/tests/test-pki-agent-recovery-runbook.py",
   "scripts/tests/test-pki-subject-scoped-provisioners.py",
