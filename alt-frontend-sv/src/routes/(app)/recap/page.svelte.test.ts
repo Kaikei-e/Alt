@@ -52,6 +52,9 @@ const RECAP = {
 	],
 };
 
+/** What `goto` moves; the app itself only ever reads it. */
+const address = appPage.url as unknown as URL;
+
 /** The root layout provides this store to every page. */
 const layoutContext = () =>
 	new Map([[LOADING_STORE_KEY, createLoadingStore()]]);
@@ -60,9 +63,9 @@ describe("Recap page", () => {
 	beforeEach(() => {
 		vi.mocked(getThreeDayRecap).mockReset();
 		vi.mocked(searchRecaps).mockReset();
-		appPage.url.href = "http://localhost/recap";
+		address.href = "http://localhost/recap";
 		vi.mocked(goto).mockImplementation(async (to) => {
-			appPage.url.href = new URL(to, appPage.url).href;
+			address.href = new URL(to, address).href;
 		});
 	});
 
@@ -119,7 +122,7 @@ describe("Recap page", () => {
 	it.each(VIEWPORTS)(
 		"shows what a link to a recap search found on $name",
 		async ({ width, height }) => {
-			appPage.url.href = "http://localhost/recap?q=compilers";
+			address.href = "http://localhost/recap?q=compilers";
 			vi.mocked(searchRecaps).mockResolvedValue([found("Technology")]);
 
 			await page.viewport(width, height);
@@ -139,7 +142,7 @@ describe("Recap page", () => {
 	it.each(VIEWPORTS)(
 		"keeps the search box while its words are deleted, and searches again, on $name",
 		async ({ width, height }) => {
-			appPage.url.href = "http://localhost/recap?q=compilers";
+			address.href = "http://localhost/recap?q=compilers";
 			vi.mocked(searchRecaps)
 				.mockResolvedValueOnce([found("Technology")])
 				.mockResolvedValueOnce([found("Science")]);
@@ -158,12 +161,12 @@ describe("Recap page", () => {
 			expect(
 				vi.mocked(searchRecaps).mock.calls.map(([, words]) => words),
 			).toEqual(["compilers", "telescopes"]);
-			expect(appPage.url.search).toBe("?q=telescopes");
+			expect(address.search).toBe("?q=telescopes");
 		},
 	);
 
 	it("asks again when the same words are sent after a failure", async () => {
-		appPage.url.href = "http://localhost/recap?q=compilers";
+		address.href = "http://localhost/recap?q=compilers";
 		vi.mocked(searchRecaps)
 			.mockRejectedValueOnce(new Error("The line dropped"))
 			.mockResolvedValueOnce([found("Technology")]);
@@ -181,7 +184,7 @@ describe("Recap page", () => {
 	});
 
 	it("keeps the latest recap search when an older answer arrives last", async () => {
-		appPage.url.href = "http://localhost/recap?q=older";
+		address.href = "http://localhost/recap?q=older";
 		const older = Promise.withResolvers<RecapSearchResultItem[]>();
 		vi.mocked(searchRecaps)
 			.mockReturnValueOnce(older.promise)
@@ -206,7 +209,7 @@ describe("Recap page", () => {
 	it.each(VIEWPORTS)(
 		"goes back to the latest recap from a search on $name",
 		async ({ width, height }) => {
-			appPage.url.href = "http://localhost/recap?q=compilers";
+			address.href = "http://localhost/recap?q=compilers";
 			vi.mocked(searchRecaps).mockResolvedValue([found("Technology")]);
 			vi.mocked(getThreeDayRecap).mockResolvedValue(RECAP);
 			await page.viewport(width, height);
@@ -217,7 +220,7 @@ describe("Recap page", () => {
 				.element(page.getByText("Compilers got faster.").first())
 				.toBeVisible();
 			expect(getThreeDayRecap).toHaveBeenCalledTimes(1);
-			expect(appPage.url.search).toBe("");
+			expect(address.search).toBe("");
 		},
 	);
 
