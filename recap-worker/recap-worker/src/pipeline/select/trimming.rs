@@ -112,3 +112,87 @@ pub(crate) fn trim_assignments(
     }
     selected
 }
+
+#[cfg(test)]
+mod tests {
+    use chrono::{Duration, Utc};
+    use uuid::Uuid;
+
+    use super::*;
+    use crate::pipeline::dedup::DeduplicatedArticle;
+    use crate::pipeline::genre::FeatureProfile;
+
+    fn candidate(id: &str, url: &str, confidence: f32) -> GenreAssignment {
+        GenreAssignment {
+            genres: vec!["software_dev".to_string()],
+            candidates: vec![],
+            genre_scores: HashMap::new(),
+            genre_confidence: HashMap::from([("software_dev".to_string(), confidence)]),
+            feature_profile: FeatureProfile::default(),
+            article: DeduplicatedArticle {
+                id: id.to_string(),
+                published_at: Some(Utc::now() - Duration::minutes(5)),
+                source_url: Some(url.to_string()),
+                ..Default::default()
+            },
+            embedding: None,
+        }
+    }
+
+    fn trim(max: usize, assignments: Vec<GenreAssignment>) -> Vec<String> {
+        let bundle = GenreBundle {
+            job_id: Uuid::nil(),
+            assignments,
+            genre_distribution: HashMap::new(),
+        };
+        trim_assignments(max, 1, bundle, &HashMap::new())
+            .into_iter()
+            .map(|assignment| assignment.article.id)
+            .collect()
+    }
+
+    #[test]
+    fn an_oversized_genre_keeps_its_highest_scoring_articles() {
+        let kept = trim(
+            2,
+            vec![
+                candidate("weak-a", "https://a.example.com/1", 0.1),
+                candidate("weak-b", "https://b.example.com/1", 0.2),
+                candidate("strong-y", "https://y.example.com/1", 0.9),
+                candidate("strong-z", "https://z.example.com/1", 0.8),
+            ],
+        );
+
+        assert_eq!(kept, vec!["strong-y", "strong-z"]);
+    }
+
+    #[test]
+    fn one_publisher_does_not_fill_a_genre_while_others_wait() {
+        let kept = trim(
+            2,
+            vec![
+                candidate("busy-1", "https://busy.example.com/1", 0.9),
+                candidate("busy-2", "https://busy.example.com/2", 0.8),
+                candidate("busy-3", "https://busy.example.com/3", 0.7),
+                candidate("quiet-1", "https://quiet.example.com/1", 0.3),
+            ],
+        );
+
+        assert_eq!(kept, vec!["busy-1", "quiet-1"]);
+    }
+
+    #[test]
+    fn a_genre_under_the_limit_keeps_every_article() {
+        let mut kept = trim(
+            20,
+            vec![
+                candidate("one", "https://a.example.com/1", 0.1),
+                candidate("two", "https://a.example.com/2", 0.9),
+                candidate("three", "https://b.example.com/1", 0.5),
+            ],
+        );
+        kept.sort();
+
+        assert_eq!(kept, vec!["one", "three", "two"]);
+    }
+}

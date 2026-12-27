@@ -475,6 +475,43 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn splitting_a_large_genre_keeps_each_article_score() {
+        let embedding_service: Option<Arc<dyn crate::pipeline::embedding::Embedder>> =
+            Some(Arc::new(MockEmbedder));
+        let assignments: Vec<super::super::genre::GenreAssignment> = (0..60_u8)
+            .map(|i| {
+                let mut a = assignment("software_dev");
+                a.article.id = format!("art-{i}");
+                a.genre_scores = HashMap::from([("software_dev".to_string(), 0)]);
+                a.genre_confidence =
+                    HashMap::from([("software_dev".to_string(), f32::from(i) / 100.0)]);
+                a
+            })
+            .collect();
+        let score_by_id = |items: &[super::super::genre::GenreAssignment]| {
+            items
+                .iter()
+                .map(|a| {
+                    let score = format!("{:.4}", scoring::calculate_score(a));
+                    (a.article.id.clone(), score)
+                })
+                .collect::<std::collections::BTreeMap<String, String>>()
+        };
+        let before = score_by_id(&assignments);
+
+        let split = clustering::subcluster_large_genres(
+            embedding_service.as_ref(),
+            &SubgenreConfig::new(20, 20, 10),
+            assignments,
+        )
+        .await
+        .expect("split");
+
+        assert!(split.iter().any(|a| a.genres.len() == 2));
+        assert_eq!(score_by_id(&split), before);
+    }
+
+    #[tokio::test]
     async fn subcluster_large_genres_does_not_split_small_genres() {
         let embedding_service: Option<Arc<dyn crate::pipeline::embedding::Embedder>> =
             Some(Arc::new(MockEmbedder));
