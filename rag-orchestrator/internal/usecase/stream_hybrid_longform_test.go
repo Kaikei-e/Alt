@@ -285,3 +285,30 @@ func TestStreamHybridLongForm_ContextCancellation_DoesNotHang(t *testing.T) {
 		t.Fatal("Stream did not close its events channel after ctx cancellation")
 	}
 }
+
+func TestStreamHybridLongForm_StreamErrorReleasesTheProducer(t *testing.T) {
+	_, mockLLM, uc, _, _ := setupHybridLongFormTest(t)
+
+	chunkCh := make(chan domain.LLMStreamChunk)
+	errCh := make(chan error)
+	released := make(chan struct{})
+	mockLLM.On("ChatStream", mock.Anything, mock.Anything, mock.Anything).
+		Run(func(mock.Arguments) {
+			go func() {
+				errCh <- assert.AnError
+				chunkCh <- domain.LLMStreamChunk{Response: "too late"}
+				close(released)
+				close(chunkCh)
+				close(errCh)
+			}()
+		}).
+		Return((<-chan domain.LLMStreamChunk)(chunkCh), (<-chan error)(errCh), nil)
+
+	collectStreamEvents(uc.Stream(context.Background(), usecase.AnswerWithRAGInput{Query: detailedQuery, UserID: testHybridUserID}))
+
+	select {
+	case <-released:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the producer is still blocked on a chunk nobody reads")
+	}
+}
