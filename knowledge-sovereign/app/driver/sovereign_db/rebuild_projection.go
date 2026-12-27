@@ -142,6 +142,10 @@ type ProjectionRebuildResult struct {
 	CheckpointBefore int64    `json:"checkpoint_before"`
 }
 
+// ErrRebuildLosesSummaries refuses a knowledge-home rebuild while the event log
+// holds summary events written before they carried their text.
+var ErrRebuildLosesSummaries = errors.New("summary events without summary_text would leave their articles without a summary")
+
 // RebuildProjection empties a projection's read models and resets its projector
 // checkpoint to 0 in a single transaction, so the in-process projector re-folds
 // the whole event log on its next tick.
@@ -183,6 +187,18 @@ func (r *Repository) RebuildProjection(ctx context.Context, target ProjectionReb
 			return ProjectionRebuildResult{}, fmt.Errorf(
 				"RebuildProjection: refusing to rebuild %q: %s is the source of truth, not a projection",
 				target.name, table)
+		}
+	}
+
+	if target.name == RebuildTargetKnowledgeHome.name {
+		const lossQuery = `SELECT EXISTS (SELECT 1 FROM knowledge_events
+			WHERE event_type = 'SummaryVersionCreated' AND COALESCE(payload->>'summary_text', '') = '')`
+		var loses bool
+		if err := r.pool.QueryRow(ctx, lossQuery).Scan(&loses); err != nil {
+			return ProjectionRebuildResult{}, fmt.Errorf("RebuildProjection check summary events: %w", err)
+		}
+		if loses {
+			return ProjectionRebuildResult{}, fmt.Errorf("RebuildProjection %q: %w", target.name, ErrRebuildLosesSummaries)
 		}
 	}
 
