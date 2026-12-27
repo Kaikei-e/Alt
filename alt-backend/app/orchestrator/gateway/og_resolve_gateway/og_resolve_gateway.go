@@ -30,6 +30,7 @@ import (
 	"alt/utils/rate_limiter"
 
 	"github.com/temoto/robotstxt"
+	"golang.org/x/sync/singleflight"
 )
 
 // userAgent identifies Alt to publishers. It is a truthful token, and the
@@ -39,6 +40,9 @@ const userAgent = "AltBot/1.0 (RSS reader; on-demand link preview)"
 // maxPageBytes bounds what one preview can pull from an origin. og:image lives
 // in <head>, so anything past this is markup we would parse and discard.
 const maxPageBytes = 2 << 20 // 2 MiB
+
+// robotsFetchTimeout bounds a robots.txt fetch that several cards may be waiting for.
+const robotsFetchTimeout = 15 * time.Second
 
 // robotsTTL bounds how long a cached robots.txt stands. Long enough that a grid
 // of one publisher's articles costs one robots fetch, short enough that a site
@@ -63,8 +67,9 @@ type Gateway struct {
 	rateLimiter *rate_limiter.HostRateLimiter
 	validator   urlValidator
 
-	mu     sync.Mutex
-	robots map[string]robotsEntry
+	mu           sync.Mutex
+	robots       map[string]robotsEntry
+	robotsFlight singleflight.Group
 }
 
 func NewGateway(rateLimiter *rate_limiter.HostRateLimiter, httpClient *http.Client, validator urlValidator) *Gateway {
@@ -135,14 +140,38 @@ func (g *Gateway) robotsAllows(ctx context.Context, target *url.URL) (bool, erro
 
 func (g *Gateway) robotsGroup(ctx context.Context, target *url.URL) (*robotstxt.Group, error) {
 	host := target.Scheme + "://" + target.Host
-
-	g.mu.Lock()
-	entry, ok := g.robots[host]
-	g.mu.Unlock()
-	if ok && time.Since(entry.fetched) < robotsTTL {
+	if entry, ok := g.cachedRobots(host); ok {
 		return entry.group, nil
 	}
 
+	fetched := g.robotsFlight.DoChan(host, func() (any, error) {
+		if entry, ok := g.cachedRobots(host); ok {
+			return entry.group, nil
+		}
+		// The card that happened to ask first may scroll away while the others still wait.
+		fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), robotsFetchTimeout)
+		defer cancel()
+		return g.fetchRobotsGroup(fetchCtx, host, target.Host)
+	})
+	select {
+	case <-ctx.Done():
+		return nil, fmt.Errorf("og resolve: robots.txt of %s: %w", target.Host, ctx.Err())
+	case res := <-fetched:
+		if res.Err != nil {
+			return nil, res.Err
+		}
+		return res.Val.(*robotstxt.Group), nil
+	}
+}
+
+func (g *Gateway) cachedRobots(host string) (robotsEntry, bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	entry, ok := g.robots[host]
+	return entry, ok && time.Since(entry.fetched) < robotsTTL
+}
+
+func (g *Gateway) fetchRobotsGroup(ctx context.Context, host, name string) (*robotstxt.Group, error) {
 	robotsURL, err := url.Parse(host + "/robots.txt")
 	if err != nil {
 		return nil, fmt.Errorf("og resolve: robots url for %s: %w", host, err)
@@ -155,7 +184,7 @@ func (g *Gateway) robotsGroup(ctx context.Context, target *url.URL) (*robotstxt.
 
 	// A 5xx is the host failing rather than answering. A 4xx means "no robots.txt" and is permission to proceed.
 	if status >= http.StatusInternalServerError {
-		return nil, fmt.Errorf("og resolve: robots.txt of %s answered %d", target.Host, status)
+		return nil, fmt.Errorf("og resolve: robots.txt of %s answered %d", name, status)
 	}
 	var group *robotstxt.Group
 	if status == http.StatusOK {
