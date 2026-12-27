@@ -10,12 +10,11 @@ import (
 // OutboxRelayMetrics holds the two gauges the notification-outbox relay
 // publishes, in the Prometheus exposition names every outbox producer shares.
 //
-// Both are written on every tick, including a backlog age of 0. A gauge that
-// stops being written keeps reporting its last value, so a relay that wedges
-// while the backlog was empty would otherwise look permanently healthy — and
-// one that wedges while the backlog was deep would look permanently broken
-// even after an operator drained it. Nothing is exposed before the first tick,
-// so "the relay never ran" stays distinguishable from "the relay reports zero".
+// Both are written on every tick that read the outbox, including a backlog age
+// of 0. A relay that wedges or cannot read the outbox stops writing them, and
+// the last-tick time growing old is what the stall alert fires on. Nothing is
+// exposed before the first tick, so "the relay never ran" stays
+// distinguishable from "the relay reports zero".
 type OutboxRelayMetrics struct {
 	mu                      sync.RWMutex
 	ticked                  bool
@@ -28,9 +27,8 @@ func NewOutboxRelayMetrics() *OutboxRelayMetrics {
 	return &OutboxRelayMetrics{}
 }
 
-// ObserveTick records one relay tick. Callers must call it for every tick,
-// successful or not: the last-tick gauge is a freshness signal, and a failed
-// tick is still evidence the loop is alive.
+// ObserveTick records one relay tick that read the outbox. Callers must not
+// call it for a tick that could not: a fresh time would hide the outage.
 func (m *OutboxRelayMetrics) ObserveTick(oldestPendingAge time.Duration, tickAt time.Time) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
