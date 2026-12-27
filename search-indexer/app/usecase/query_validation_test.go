@@ -221,3 +221,22 @@ func TestSearchByUserUsecase_ExecuteWithSecurityValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateAndSanitizeQuery_FoldsWidthVariants(t *testing.T) {
+	for in, want := range map[string]string{
+		"ＧｉｔＨｕｂ":       "GitHub",
+		"生成ＡＩ　エージェント":  "生成AI エージェント",
+		"ﾌﾟﾛｷｼ":        "プロキシ",
+		"２０２６年":        "2026年",
+		"\u304b\u3099": "が",
+		"機械学習 GitHub":  "機械学習 GitHub",
+	} {
+		got, err := validateAndSanitizeQuery(in, 10)
+		if err != nil {
+			t.Fatalf("validateAndSanitizeQuery(%q): %v", in, err)
+		}
+		if got != want {
+			t.Errorf("validateAndSanitizeQuery(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
