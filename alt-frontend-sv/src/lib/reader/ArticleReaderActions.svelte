@@ -152,6 +152,7 @@ const { reader }: Props = $props();
 <style>
 	:global(.reader-actions-cluster) {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		gap: 0;
 		margin-left: auto;

@@ -34,7 +34,7 @@ const hasNext = $derived(
 
 let scrollEl = $state<HTMLDivElement | null>(null);
 let lastScrollUrl: string | null = null;
-const railQuery = new MediaQuery("(min-width: 1024px)", false);
+const railQuery = new MediaQuery("(min-width: 64rem)", false);
 const hasRail = $derived(railQuery.current);
 
 const reader = createArticleReader({
@@ -242,6 +242,7 @@ async function handleMarkAsRead() {
 
 	.overlay-bar {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		gap: 0.125rem;
 		min-height: 56px;
@@ -297,7 +298,7 @@ async function handleMarkAsRead() {
 		}
 	}
 
-	@media (min-width: 1024px) {
+	@media (min-width: 64rem) {
 		.overlay-layout {
 			max-width: min(100%, 96rem);
 			margin: 0 auto;
