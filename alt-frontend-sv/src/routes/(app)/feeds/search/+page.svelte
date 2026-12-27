@@ -16,6 +16,7 @@ import {
 	toRenderFeed,
 } from "#lib/schema/feed.js";
 import { isDesktop } from "#lib/stores/viewport.svelte.js";
+import { isImeKey } from "#lib/utils/ime.js";
 import { page } from "$app/state";
 
 const initialQuery = page.url.searchParams.get("q")?.trim() ?? "";
@@ -173,7 +174,7 @@ async function loadMore() {
 }
 
 function handleKeyDown(event: KeyboardEvent) {
-	if (event.key === "Enter") {
+	if (event.key === "Enter" && !isImeKey(event)) {
 		event.preventDefault();
 		void handleSearch();
 	}

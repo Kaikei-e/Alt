@@ -3,6 +3,7 @@ import { onMount } from "svelte";
 import * as v from "valibot";
 import { searchFeedsClient } from "#lib/api/client/index.js";
 import type { SearchFeedItem, SearchQuery } from "#lib/schema/search.js";
+import { isImeKey } from "#lib/utils/ime.js";
 import { transformFeedSearchResult } from "#lib/utils/transformFeedSearchResult.js";
 
 interface Props {
@@ -151,7 +152,7 @@ const handleFormSubmit = (e: Event) => {
 };
 
 const handleKeyPress = (e: KeyboardEvent) => {
-	if (e.key === "Enter") {
+	if (e.key === "Enter" && !isImeKey(e)) {
 		e.preventDefault();
 		const validationResult = validateQuery(searchQuery.query || "");
 

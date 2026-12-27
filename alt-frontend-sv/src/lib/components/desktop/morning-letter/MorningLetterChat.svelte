@@ -8,6 +8,7 @@ import {
 	streamMorningLetterChat,
 } from "#lib/connect/index.js";
 import { keepDraft } from "#lib/stores/draft.svelte.js";
+import { isImeKey } from "#lib/utils/ime.js";
 import { parseMarkdown } from "#lib/utils/simpleMarkdown.js";
 import { sanitizeHrefUrl } from "#lib/utils/urlSafety.js";
 
@@ -209,6 +210,7 @@ async function handleSend() {
 }
 
 function handleKeydown(event: KeyboardEvent) {
+	if (isImeKey(event)) return;
 	if (event.key === "Enter" && !event.shiftKey) {
 		event.preventDefault();
 		void handleSend().catch((err) => {
