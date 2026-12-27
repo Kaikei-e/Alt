@@ -30,6 +30,8 @@ message SearchHit {
   string content = 3;
   // Tags associated with the article
   repeated string tags = 4;
+  // RFC3339 publication date of the article; empty when the index has none
+  string published_at = 5;
 }
 
 // SearchArticlesResponse contains search results

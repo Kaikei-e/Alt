@@ -73,6 +73,8 @@ message GlobalArticleHit {
   repeated string tags = 5;
   // Which fields matched the query (e.g. "title", "content", "tags")
   repeated string matched_fields = 6;
+  // RFC3339 publication date of the article; empty when unknown
+  string published_at = 7;
 }
 
 // =============================================================================

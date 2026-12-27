@@ -127,6 +127,8 @@ message FeedItem {
   // zero UUID would clear the `::uuid[]` cast and arrive as an ordinary miss,
   // which is exactly the silence this field exists to end.
   string feed_id = 12;
+  // Tags associated with the article. Only SearchFeeds fills this.
+  repeated string tags = 13;
 }
 
 // =============================================================================
