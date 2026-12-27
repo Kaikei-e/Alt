@@ -42,13 +42,14 @@ def _content_length(text: str) -> int:
     return sum(1 for ch in text if not unicodedata.category(ch).startswith("P"))
 
 
-def is_quotable(sentence: str, policy: QuoteCandidatePolicy) -> bool:
+def is_quotable(sentence: str, policy: QuoteCandidatePolicy, *, is_lead: bool = False) -> bool:
     text = sentence.strip()
     if not text or len(text) > policy.max_chars or _content_length(text) < policy.min_chars:
         return False
     if _COPYRIGHT.search(text):
         return False
-    if text.startswith(_ELLIPSIS_PREFIXES) or text.endswith(_ELLIPSIS_SUFFIXES):
+    # Some sites deliver only the opening of an article, so a cut-off lead may be its only sentence.
+    if text.startswith(_ELLIPSIS_PREFIXES) or (text.endswith(_ELLIPSIS_SUFFIXES) and not is_lead):
         return False
     if _MARKUP.search(text) or _symbol_ratio(text) > policy.max_symbol_ratio:
         return False
@@ -60,5 +61,5 @@ def is_quotable(sentence: str, policy: QuoteCandidatePolicy) -> bool:
 
 
 def is_quotable_as_fallback(sentence: str, policy: QuoteCandidatePolicy) -> bool:
-    """Stricter bar for sentences picked by position alone, with no relevance to the query."""
-    return is_quotable(sentence, policy) and _content_length(sentence.strip()) >= policy.fallback_min_chars
+    """Stricter bar for quotable sentences picked by position alone, with no relevance to the query."""
+    return _content_length(sentence.strip()) >= policy.fallback_min_chars
