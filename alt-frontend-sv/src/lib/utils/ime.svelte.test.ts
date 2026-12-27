@@ -14,7 +14,11 @@ const { pageState, send } = vi.hoisted(() => ({
 }));
 
 vi.mock("$app/state", () => ({ page: pageState }));
-vi.mock("$app/navigation", () => ({ goto: vi.fn() }));
+vi.mock("$app/navigation", () => ({
+	afterNavigate: vi.fn(),
+	goto: vi.fn(),
+	snapshot: vi.fn(),
+}));
 vi.mock("#lib/connect/index.js", () => {
 	const stream = () => {
 		send();
