@@ -345,7 +345,7 @@ mod tests {
             "pending",
         ] {
             sqlx::query(
-                "INSERT INTO recap_jobs (job_id, kicked_at, status) VALUES ($1, NOW(), $2)",
+                "INSERT INTO recap_jobs (job_id, kicked_at, status, window_days) VALUES ($1, NOW(), $2, 3)",
             )
             .bind(Uuid::new_v4())
             .bind(status)
