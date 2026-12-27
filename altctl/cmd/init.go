@@ -183,6 +183,7 @@ func runInit(cmd *cobra.Command, args []string) error {
 			printer.Info("[dry-run] Would generate %d random secret files in secrets/", counts[setup.SecretClassRandom])
 			printer.Info("[dry-run] Would generate %d Ed25519 key files in secrets/", counts[setup.SecretClassEd25519SigningKey]+counts[setup.SecretClassEd25519VerifyKey])
 			printer.Info("[dry-run] Would generate %d VAPID key files in secrets/", counts[setup.SecretClassVAPIDPrivateKey]+counts[setup.SecretClassVAPIDPublicKey])
+			printer.Info("[dry-run] Would derive %d Meilisearch search key in secrets/", counts[setup.SecretClassMeiliSearchKey])
 			printer.Info("[dry-run] Would create %d operator-provided placeholder files", counts[setup.SecretClassOperatorProvided])
 			printer.Info("[dry-run] Would leave %d step-ca provisioner secrets to %s", counts[setup.SecretClassPKIProvisioner], setup.PKIBootstrapScript)
 		} else {
@@ -201,6 +202,9 @@ func runInit(cmd *cobra.Command, args []string) error {
 			}
 			if len(result.Skipped) > 0 {
 				printer.Info("Skipped %d existing files (--force regenerates random secrets only)", len(result.Skipped))
+			}
+			for _, name := range result.Replaced {
+				printer.Warning("Replaced secrets/%s: Meilisearch refused the old value; run ./quickstart.sh again so running services pick up the new one", name)
 			}
 		}
 		fmt.Println()
@@ -280,7 +284,8 @@ func runInit(cmd *cobra.Command, args []string) error {
 			spec.Class == setup.SecretClassEd25519SigningKey ||
 			spec.Class == setup.SecretClassEd25519VerifyKey ||
 			spec.Class == setup.SecretClassVAPIDPrivateKey ||
-			spec.Class == setup.SecretClassVAPIDPublicKey {
+			spec.Class == setup.SecretClassVAPIDPublicKey ||
+			spec.Class == setup.SecretClassMeiliSearchKey {
 			path := filepath.Join(secretsDir, spec.Filename)
 			if _, err := os.Stat(path); err != nil {
 				printer.Error("Missing: secrets/%s", spec.Filename)

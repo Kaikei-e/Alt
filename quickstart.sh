@@ -8,7 +8,7 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$REPO_ROOT"
 
-readonly TOTAL_STEPS=8
+readonly TOTAL_STEPS=9
 readonly PROJECT="alt"
 readonly ALPINE_IMAGE="alpine:3.21"
 readonly GOLANG_IMAGE="golang:1.27.5-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1"
@@ -263,6 +263,10 @@ provision_streams_group() {
   run_cmd ./bin/altctl exec redis-streams -- sh -c "$cmd"
 }
 
+register_search_key() {
+  run_cmd ./bin/altctl exec meilisearch -- sh -c "$(<scripts/quickstart-meilisearch-inner.sh)"
+}
+
 seed_models() {
   run_cmd bash scripts/seed-llamacpp-models.sh --project "$PROJECT"
   run_cmd_with_retry docker compose --env-file .env -f compose/compose.yaml pull news-creator
@@ -343,13 +347,17 @@ main() {
   run_cmd ./bin/altctl up mq
   provision_streams_group
 
-  step 6 "Seed llama.cpp and reranker model volumes"
+  step 6 "Start databases and register the Meilisearch search key"
+  run_cmd ./bin/altctl up db
+  register_search_key
+
+  step 7 "Seed llama.cpp and reranker model volumes"
   seed_models
 
-  step 7 "Start core, workers, bff, and ai stacks"
+  step 8 "Start core, workers, bff, and ai stacks"
   run_cmd ./bin/altctl up core workers bff ai
 
-  step 8 "Ready"
+  step 9 "Ready"
   print_ready_summary
 }
 
