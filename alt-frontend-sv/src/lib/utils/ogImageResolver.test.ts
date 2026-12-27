@@ -53,6 +53,53 @@ describe("createOgImageResolver", () => {
 		expect(send).toHaveBeenCalledTimes(1);
 	});
 
+	it("lets no site take more than two of the eight slots, so other sites' cards do not wait for it", async () => {
+		const asked: string[] = [];
+		const answers = new Map<string, () => void>();
+		const send = vi.fn(([id]: string[]) => {
+			const feedId = assertDefined(id);
+			asked.push(feedId);
+			return new Promise<ReturnType<typeof answer>>((settle) => {
+				answers.set(feedId, () =>
+					settle(answer({ [feedId]: `/proxy/${feedId}` })),
+				);
+			});
+		});
+		const resolver = createOgImageResolver({ send });
+		const cards = [
+			...["busy-1", "busy-2", "busy-3", "busy-4", "busy-5"].map((id) => ({
+				id,
+				page: `https://busy.example.com/${id}`,
+			})),
+			...["quiet-1", "quiet-2", "quiet-3", "quiet-4", "quiet-5", "quiet-6"].map(
+				(id) => ({ id, page: `https://${id}.example.com/story` }),
+			),
+			{ id: "quiet-7", page: "https://quiet-7.example.com/story" },
+		];
+
+		for (const { id, page } of cards) void resolver.resolve(id, page);
+		await flush();
+
+		expect(asked).toEqual([
+			"busy-1",
+			"busy-2",
+			"quiet-1",
+			"quiet-2",
+			"quiet-3",
+			"quiet-4",
+			"quiet-5",
+			"quiet-6",
+		]);
+
+		assertDefined(answers.get("quiet-1"))();
+		await flush();
+		expect(asked.slice(8)).toEqual(["quiet-7"]);
+
+		assertDefined(answers.get("busy-1"))();
+		await flush();
+		expect(asked.slice(9)).toEqual(["busy-3"]);
+	});
+
 	it("bounds concurrent in-flight requests to maxConcurrent", async () => {
 		let inFlight = 0;
 		let maxObserved = 0;
