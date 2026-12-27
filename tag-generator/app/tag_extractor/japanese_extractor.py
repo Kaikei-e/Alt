@@ -7,6 +7,7 @@ from collections.abc import Callable, Sequence
 import structlog
 
 from .config import JapaneseTaggerLike, JapaneseTokenLike, KeyBERTLike, TagExtractionConfig
+from .keybert_vectorizer import make_keybert_vectorizer
 from .tag_validator import is_valid_japanese_tag as _shared_is_valid_japanese_tag
 
 logger = structlog.get_logger(__name__)
@@ -288,8 +289,7 @@ def make_japanese_analyzer(
             # Fallback to simple split if tagger not available
             return text.split()
 
-        # Exclude single-token numerals, counters, and temporal/adverbial nouns
-        # (数詞, 助動詞語幹, 副詞可能, 助数詞可能) from the KeyBERT vectorizer vocabulary.
+        # Topical excludes numerals, counters and temporal/adverbial nouns (数詞, 助動詞語幹, 副詞可能, 助数詞可能).
         nouns = [word.surface for word in tagger(text) if is_topical_japanese_noun(word)]
         return [*latin_terms, *(noun for noun in nouns if not noun.isascii())]
 
@@ -329,17 +329,8 @@ def score_japanese_candidates_with_keybert(  # noqa: PLR0913, PLR0917 - language
     if keybert is None:
         raise _KeyBERTNotInitializedError
 
-    # CRITICAL FIX (ADR-176, Phase 2): Use custom CountVectorizer with:
-    # 1. lowercase=False - Preserve case to match uppercase candidates (GitHub, AWS, etc.)
-    # 2. analyzer=make_japanese_analyzer() - Use Fugashi for Japanese tokenization
-    #    (the default token_pattern uses word boundaries \b which don't work for Japanese)
-    from sklearn.feature_extraction.text import (  # noqa: PLC0415 - optional ml dependency loaded lazily
-        CountVectorizer,
-    )
-
-    vectorizer = CountVectorizer(
-        analyzer=make_japanese_analyzer(ja_tagger, [term for term in candidates if term.isascii()]),
-        lowercase=False,  # Preserve case to match uppercase candidates
+    vectorizer = make_keybert_vectorizer(
+        make_japanese_analyzer(ja_tagger, [term for term in candidates if term.isascii()])
     )
 
     keywords = keybert.extract_keywords(

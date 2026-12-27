@@ -6,8 +6,8 @@ from collections import Counter
 import nltk
 import structlog
 
-from .candidate_vectorizer import make_candidate_vectorizer
 from .config import KeyBERTLike, TagExtractionConfig
+from .keybert_vectorizer import make_keybert_vectorizer
 from .tag_validator import is_valid_english_tag
 
 logger = structlog.get_logger(__name__)
@@ -433,7 +433,7 @@ def extract_keywords_english(
     scored = [
         (term, _SEMANTIC_WEIGHT * similarity + _FREQUENCY_WEIGHT * candidates[term] / max_freq)
         for term, similarity in keybert.extract_keywords(
-            text, top_n=len(candidates), vectorizer=make_candidate_vectorizer(list(candidates))
+            text, top_n=len(candidates), vectorizer=make_keybert_vectorizer(lambda _text: list(candidates))
         )
         if term in candidates and similarity >= config.min_score_threshold
     ]

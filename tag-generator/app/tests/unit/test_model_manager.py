@@ -6,7 +6,7 @@ Tests model loading, shared instance management, and error handling.
 import re
 import threading
 from pathlib import Path
-from unittest.mock import MagicMock, mock_open, patch
+from unittest.mock import DEFAULT, MagicMock, mock_open, patch
 
 import pytest
 
@@ -332,18 +332,8 @@ class TestModelRevisionPinning:
         onnx_config = mock_onnx.call_args.args[0]
         assert onnx_config.tokenizer_revision == config.onnx_tokenizer_revision
 
-    @patch("tag_extractor.model_manager.OnnxEmbeddingModel")
-    @patch("tag_extractor.model_manager.SentenceTransformer")
-    @patch("tag_extractor.model_manager.KeyBERT")
-    @patch("tag_extractor.model_manager.Tagger")
-    def test_default_extractor_ranks_with_the_pinned_model_it_reports(  # noqa: PLR0913, PLR0917 - one mock per loader
-        self,
-        mock_tagger: MagicMock,
-        mock_keybert: MagicMock,
-        mock_st: MagicMock,
-        mock_onnx: MagicMock,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
+    def test_default_extractor_ranks_with_the_pinned_model_it_reports(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """KeyBERT swaps an embedder type it does not know for an unpinned download, so none may reach it."""
         onnx_file = tmp_path / "model.onnx"
@@ -351,9 +341,16 @@ class TestModelRevisionPinning:
         monkeypatch.setenv("TAG_ONNX_MODEL_PATH", str(onnx_file))
         manager = ModelManager()
 
-        TagExtractor(model_manager=manager).warmup()
+        with patch.multiple(
+            "tag_extractor.model_manager",
+            Tagger=DEFAULT,
+            KeyBERT=DEFAULT,
+            SentenceTransformer=DEFAULT,
+            OnnxEmbeddingModel=DEFAULT,
+        ) as loaders:
+            TagExtractor(model_manager=manager).warmup()
 
-        mock_onnx.assert_not_called()
-        mock_keybert.assert_called_once_with(mock_st.return_value)
-        assert mock_st.call_args.kwargs["revision"] == ModelConfig().model_revision
+        loaders["OnnxEmbeddingModel"].assert_not_called()
+        loaders["KeyBERT"].assert_called_once_with(loaders["SentenceTransformer"].return_value)
+        assert loaders["SentenceTransformer"].call_args.kwargs["revision"] == ModelConfig().model_revision
         assert manager.get_runtime_metadata()["embedder_backend"] == "sentence_transformer"

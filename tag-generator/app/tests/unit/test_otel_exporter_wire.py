@@ -196,6 +196,18 @@ try:
 finally:
     shutdown()
 """
+    _run_child(code, token_file=token_file, endpoint=endpoint, extra_env=extra_env)
+
+
+def _run_child(
+    code: str,
+    *,
+    token_file: str,
+    endpoint: str,
+    extra_env: dict[str, str] | None = None,
+    timeout: float | None = None,
+) -> None:
+    """Run code with telemetry enabled, in the directory of the token file."""
     env = os.environ.copy()
     env["PYTHONPATH"] = os.pathsep.join(sys.path)
     env["OTEL_ENABLED"] = "true"
@@ -210,8 +222,10 @@ finally:
     res = subprocess.run(  # noqa: S603 - fixed argv built in this test
         [sys.executable, "-c", code],
         env=env,
+        cwd=Path(token_file).parent,
         capture_output=True,
         text=True,
+        timeout=timeout,
         check=False,
     )
     if res.returncode != 0:
@@ -413,20 +427,7 @@ def _run_logging_service_in_subprocess(token_file: Path, endpoint: str, *, timeo
         with open("elapsed", "w") as f:
             f.write(str(time.monotonic() - started))
     """
-    subprocess.run(  # noqa: S603 - fixed argv built in this test
-        [sys.executable, "-c", textwrap.dedent(code)],
-        env=os.environ
-        | {
-            "PYTHONPATH": os.pathsep.join(sys.path),
-            "OTEL_ENABLED": "true",
-            "RASK_INGEST_TOKEN_FILE": str(token_file),
-            "OTEL_EXPORTER_OTLP_ENDPOINT": endpoint,
-        },
-        cwd=token_file.parent,
-        capture_output=True,
-        timeout=timeout,
-        check=True,
-    )
+    _run_child(textwrap.dedent(code), token_file=str(token_file), endpoint=endpoint, timeout=timeout)
     return float((token_file.parent / "elapsed").read_text())
 
 
