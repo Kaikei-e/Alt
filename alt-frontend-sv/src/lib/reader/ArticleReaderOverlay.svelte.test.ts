@@ -623,6 +623,38 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 			.toHaveTextContent("Could not add to Read today.");
 	});
 
+	it("hands a Read today failure on when the reader closed before it came", async () => {
+		const id = "01938e82-7c00-7a7b-9b10-000000000711";
+		mockGetFeedContent.mockResolvedValue({
+			content: "<p>Closing body.</p>",
+			article_id: id,
+		});
+		const answer = Promise.withResolvers<never>();
+		vi.mocked(queueArticle).mockReturnValueOnce(answer.promise);
+		await render(ArticleReaderOverlay);
+		openReaderOverlay({
+			surface: ReadingSurface.GALLERY,
+			items: [
+				{ articleId: id, url: "https://example.com/c", title: "Closed early" },
+			],
+			currentIndex: 0,
+		});
+		await testPage.getByTestId("read-today-toggle-button").click();
+		currentPageState = {};
+		await expect
+			.element(testPage.getByTestId("reader-overlay"))
+			.not.toBeInTheDocument();
+		expect(readTodayQueue.pendingNotice).toBeNull();
+
+		answer.reject(new Error("down"));
+
+		await vi.waitFor(() =>
+			expect(readTodayQueue.pendingNotice).toBe(
+				"Closed early: Could not add to Read today.",
+			),
+		);
+	});
+
 	it("treats UNSPECIFIED outcome from queueArticle as a failure in reader toggle", async () => {
 		const targetId = "01938e82-7c00-7a7b-9b10-000000000556";
 		vi.mocked(queueArticle).mockResolvedValueOnce({
