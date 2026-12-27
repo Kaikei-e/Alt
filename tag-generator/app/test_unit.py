@@ -127,7 +127,7 @@ class TestTagExtractor:
             )
 
             assert len(result) > 0
-            assert mock_keybert.extract_keywords.call_count == 1  # Single call with (1,3) ngram range
+            assert mock_keybert.extract_keywords.call_count == 1  # One call ranks every candidate
 
     def test_should_extract_japanese_compound_words(self):
         """Should extract compound words from Japanese text."""

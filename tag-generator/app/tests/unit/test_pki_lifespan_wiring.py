@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
+import time
 from unittest.mock import AsyncMock
 
 import pytest
@@ -222,3 +223,31 @@ async def test_lifespan_shutdown_iterates_snapshot_of_consumers_and_threads(
     finally:
         auth_service._stream_consumers.clear()
         auth_service._consumer_threads.clear()
+
+
+@pytest.mark.asyncio
+async def test_lifespan_shutdown_gives_all_consumers_one_shared_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Two consumers that do not finish must not double the time that shutdown takes."""
+
+    async def _no_tls(_app: object, _bind: object) -> None:
+        return None
+
+    monkeypatch.setattr(auth_service, "start_enrollment", AsyncMock(return_value=None))
+    monkeypatch.setattr(auth_service, "start_inbound_tls_listener", _no_tls)
+    monkeypatch.setattr(auth_service.tag_service, "initialize", AsyncMock())
+    monkeypatch.setattr(auth_service.tag_service, "cleanup", AsyncMock())
+    monkeypatch.setattr(auth_service, "_run_background_tag_generation", lambda: None)
+    monkeypatch.setattr(auth_service, "_CONSUMER_SHUTDOWN_TIMEOUT_SECONDS", 1.0)
+    less_than_two_deadlines = 1.6
+
+    release = threading.Event()
+    stuck = [threading.Thread(target=release.wait, daemon=True) for _ in range(2)]
+    for thread in stuck:
+        thread.start()
+    try:
+        async with auth_service.app.router.lifespan_context(auth_service.app):
+            auth_service._consumer_threads.extend(stuck)
+            started = time.monotonic()
+        assert time.monotonic() - started < less_than_two_deadlines
+    finally:
+        release.set()

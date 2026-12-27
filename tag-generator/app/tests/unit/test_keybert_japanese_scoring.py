@@ -419,7 +419,7 @@ class TestMakeJapaneseAnalyzer:
         mock_tagger = MagicMock()
         extractor._ja_tagger = mock_tagger
 
-        analyzer = extractor._make_japanese_analyzer()
+        analyzer = extractor._make_japanese_analyzer([])
         assert callable(analyzer), "Analyzer should be callable"
 
     def test_analyzer_extracts_nouns_from_japanese_text(self, extractor: TagExtractor) -> None:
@@ -450,7 +450,7 @@ class TestMakeJapaneseAnalyzer:
 
         extractor._ja_tagger = mock_tagger_call
 
-        analyzer = extractor._make_japanese_analyzer()
+        analyzer = extractor._make_japanese_analyzer(["AI"])
         tokens = analyzer("機械学習とAI")
 
         # Should extract nouns: 機械, 学習, AI
@@ -460,8 +460,8 @@ class TestMakeJapaneseAnalyzer:
         assert "AI" in tokens
         assert "と" not in tokens
 
-    def test_analyzer_preserves_english_words(self, extractor: TagExtractor) -> None:
-        """Test that analyzer preserves English words in mixed text."""
+    def test_analyzer_emits_the_given_latin_terms_once(self, extractor: TagExtractor) -> None:
+        """Latin terms come from the candidates, not from what the tagger cut out of them."""
         mock_word1 = MagicMock()
         mock_word1.surface = "GitHub"
         mock_word1.feature = MagicMock()
@@ -482,18 +482,16 @@ class TestMakeJapaneseAnalyzer:
 
         extractor._ja_tagger = mock_tagger_call
 
-        analyzer = extractor._make_japanese_analyzer()
+        analyzer = extractor._make_japanese_analyzer(["GitHub"])
         tokens = analyzer("GitHubでコード")
 
-        assert "GitHub" in tokens
-        assert "コード" in tokens
-        assert "で" not in tokens
+        assert tokens == ["GitHub", "コード"]
 
     def test_analyzer_fallback_when_tagger_is_none(self, extractor: TagExtractor) -> None:
         """Test that analyzer falls back to split() when tagger is None."""
         extractor._ja_tagger = None
 
-        analyzer = extractor._make_japanese_analyzer()
+        analyzer = extractor._make_japanese_analyzer([])
         tokens = analyzer("hello world test")
 
         # Should fall back to simple split

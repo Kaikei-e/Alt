@@ -5,9 +5,11 @@ external downloads.
 """
 
 import builtins
+import importlib.util
 import inspect
 import logging
 import os
+import sys
 import tempfile
 import typing
 from collections.abc import Callable, Iterator
@@ -127,6 +129,16 @@ def mock_ml_models() -> Iterator[dict[str, MagicMock]]:
             "keybert": mock_keybert,
             "tagger": mock_tagger,
         }
+
+
+@pytest.fixture(autouse=True)
+def _install_mock_sklearn(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stand in for scikit-learn, which only the ml dependency group installs."""
+    if importlib.util.find_spec("sklearn") is None:
+        mock_sklearn = MagicMock()
+        monkeypatch.setitem(sys.modules, "sklearn", mock_sklearn)
+        monkeypatch.setitem(sys.modules, "sklearn.feature_extraction", mock_sklearn.feature_extraction)
+        monkeypatch.setitem(sys.modules, "sklearn.feature_extraction.text", mock_sklearn.feature_extraction.text)
 
 
 @pytest.fixture(scope="session", autouse=True)

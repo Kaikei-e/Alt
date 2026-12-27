@@ -7,7 +7,7 @@ _Last reviewed: September 5, 2026_
 ## Role
 - Python 3.14+ FastAPI サービスで未タグ記事をバッチ処理し ML タグを抽出
 - Redis Streams コンシューマーとしてイベント駆動タグ生成
-- ONNX / SentenceTransformer + KeyBERT によるタグ抽出
+- SentenceTransformer + KeyBERT によるタグ抽出
 - メモリ使用量を一定に保つ最適化設計
 - Hybrid 処理戦略による効率的なバックフィル・フォワード処理
 - **設計原則 & データ境界**:
@@ -29,7 +29,7 @@ flowchart TD
         Scheduler[ProcessingScheduler]
         BatchProc[BatchProcessor]
         Fetcher[ArticleFetcher]
-        Extractor["TagExtractor (+ONNX)"]
+        Extractor["TagExtractor"]
         Cascade[CascadeController]
         Inserter[TagInserter]
         CursorMgr[CursorManager]
@@ -111,7 +111,7 @@ tag-generator/app/
 │   ├── model_manager.py        # ModelManager (Singleton)
 │   ├── lazy_model_manager.py   # 遅延ロードマネージャ
 │   ├── input_sanitizer.py      # InputSanitizer
-│   └── onnx_embedder.py        # ONNX Embedder
+│   └── onnx_embedder.py        # ONNX Embedder (既定では使わない、[[001209]])
 ├── tag_inserter/
 │   └── upsert_tags.py          # TagInserter
 ├── article_fetcher/
@@ -211,7 +211,7 @@ PostgreSQL 直接アクセスは [[ADR-000397]] で撤去され、さらに本�
 
 1. **ArticleFetcher**: カーソルベースで記事取得
 2. **InputSanitizer**: HTML サニタイズ + バリデーション
-3. **TagExtractor**: ONNX (存在時) or SentenceTransformer + KeyBERT
+3. **TagExtractor**: SentenceTransformer + KeyBERT。ASCII だけのタグは小文字で保存する ([[001208]])
 4. **CascadeController**: 信頼度、レイテンシ、レート予算で判定
 5. **TagInserter**: バッチ upsert
 
@@ -272,7 +272,7 @@ else:
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `TAG_ONNX_MODEL_PATH` | /models/onnx/model.onnx | ONNX モデルパス |
+| `TAG_ONNX_MODEL_PATH` | /models/onnx/model.onnx | ONNX モデルパス。`use_onnx_runtime` が既定の `False` の間は読まれない ([[001209]]) |
 | `TAG_USE_FP16` | false | FP16 有効化 |
 | `CUDA_VISIBLE_DEVICES` | "" | GPU 無効化 (CPU 使用) |
 | `OMP_NUM_THREADS` | 4 | OpenMP スレッド数制限 (CPU 爆発防止) |
@@ -338,13 +338,11 @@ Cost-Sensitive Cascade / EERO-style gating heuristic による判定:
 | Setting | Effect | Memory Impact |
 |---------|--------|---------------|
 | `TAG_USE_FP16=true` | FP16 重み変換 | ~200-300MB 削減 |
-| ONNX Runtime | 最適化推論エンジン | ~100MB 削減 + 高速化 |
 | `MEMORY_CLEANUP_INTERVAL` | GC 頻度 | 蓄積防止 |
 
 **メモリフットプリント:**
 - デフォルト (FP32): ~2GB
 - FP16: ~1.6-1.8GB
-- FP16 + ONNX: ~1.4-1.6GB
 
 ## Dependencies
 
@@ -466,7 +464,7 @@ uv run bandit -r . -x tests
 
 4. メモリ最適化: `TAG_USE_FP16=true` 設定
 
-5. カーソルポイズニング警告時は recovery クエリに切り替え
+5. `cursor_poisoning_detected` の警告は、カーソルが未来の時刻であることを示す。`backfill_pass_finished` は巡回が最後まで進んだ正常な記録 ([[001210]])
 
 ## Known failure patterns
 
@@ -507,7 +505,7 @@ uv run bandit -r . -x tests
 
 - `TagGeneratorService` がサイクル統計をログ出力
 - `MAX_CONSECUTIVE_EMPTY_CYCLES` (20) 超過で診断ログ + カーソルポイズニング警告
-- 将来タイムスタンプ (>1時間) or >365日古いカーソルで recovery クエリ発動
+- 将来タイムスタンプ (>1時間) は警告、365 日より古いカーソルは巡回の終わりとして info で記録し、どちらも今の時刻から読み直す ([[001210]])
 
 ## Input Sanitization
 

@@ -8,6 +8,7 @@ import asyncio
 import inspect
 import os
 import threading
+import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import AsyncExitStack, aclosing, asynccontextmanager
 from dataclasses import dataclass
@@ -300,7 +301,7 @@ tag_service = AuthenticatedTagGeneratorService()
 
 # Background tag generation service
 _background_tag_service = None
-_CONSUMER_SHUTDOWN_TIMEOUT_SECONDS = 10.0
+_CONSUMER_SHUTDOWN_TIMEOUT_SECONDS = 6.0
 _stream_consumers: list[Any] = []
 _consumer_threads: list[threading.Thread] = []
 
@@ -438,9 +439,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         logger.info("FastAPI lifespan: shutdown phase")
         for consumer in tuple(_stream_consumers):
             consumer.stop()
+        deadline = time.monotonic() + _CONSUMER_SHUTDOWN_TIMEOUT_SECONDS
         for consumer_thread in tuple(_consumer_threads):
             if consumer_thread.is_alive():
-                await asyncio.to_thread(consumer_thread.join, _CONSUMER_SHUTDOWN_TIMEOUT_SECONDS)
+                await asyncio.to_thread(consumer_thread.join, max(0.0, deadline - time.monotonic()))
         _stream_consumers.clear()
         _consumer_threads.clear()
 
