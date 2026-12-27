@@ -386,7 +386,7 @@ contactPoints:
       - type: prometheus-alertmanager
         settings: {url: "http://alertmanager:9093"}
 policies:
-  - {receiver: am, group_interval: 1m, repeat_interval: 3m}
+  - {receiver: am, group_interval: 1m, repeat_interval: 28m}
 groups:
   - rules:
       - uid: log-rule
@@ -415,7 +415,7 @@ groups:
 GRAFANA_PROM = {
     "alerting": {"alertmanagers": [{"static_configs": [{"targets": ["alertmanager:9093"]}]}]}
 }
-GRAFANA_AM = {"global": {"resolve_timeout": "10m"}}
+GRAFANA_AM = {"global": {"resolve_timeout": "1h"}}
 
 
 def grafana_violations(mutate: Callable[[dict, dict, dict], object]) -> list[str]:
@@ -451,7 +451,12 @@ for name, needle, mutate in (
     (
         "re-sending slower than resolve_timeout is a violation",
         "resolve_timeout",
-        lambda doc, *_: doc["policies"][0].update(repeat_interval="9m"),
+        lambda doc, *_: doc["policies"][0].update(repeat_interval="59m"),
+    ),
+    (
+        "re-sending every few minutes is a violation",
+        "open connection",
+        lambda doc, *_: doc["policies"][0].update(repeat_interval="3m"),
     ),
     (
         "three numeric columns are a violation",
