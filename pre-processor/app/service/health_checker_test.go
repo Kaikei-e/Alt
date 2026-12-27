@@ -58,6 +58,16 @@ func newsCreatorStub(deepStatus int, deepBody string) http.HandlerFunc {
 	}
 }
 
+func TestHTTPClientWrapper_Get_UnusableURLIsAnError(t *testing.T) {
+	resp, err := (&HTTPClientWrapper{Client: http.DefaultClient}).Get(context.Background(), "http://[::1")
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+
+	require.Error(t, err)
+	assert.Nil(t, resp)
+}
+
 func testLoggerHealth() *slog.Logger {
 	return slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{
 		Level: slog.LevelError, // Only errors in tests
