@@ -101,7 +101,9 @@ tests:
               description: |
                 Rows are still being written into that service's notification_outbox
                 in the same transaction as the job completions, but nothing is
-                forwarding them to alt-data-hub.
+                forwarding them to alt-data-hub. A tick counts only when the relay
+                could read its outbox, so this is a stuck loop or a database it
+                cannot reach, not an empty outbox.
 
   # recap-worker's series is gone while pre-processor keeps ticking. absent()
   # over the bare metric name stays false as long as any relay is left.
@@ -123,7 +125,9 @@ tests:
               description: |
                 Rows are still being written into that service's notification_outbox
                 in the same transaction as the job completions, but nothing is
-                forwarding them to alt-data-hub.
+                forwarding them to alt-data-hub. A tick counts only when the relay
+                could read its outbox, so this is a stuck loop or a database it
+                cannot reach, not an empty outbox.
 
   # --- push_delivery_freshness -----------------------------------------------
 
