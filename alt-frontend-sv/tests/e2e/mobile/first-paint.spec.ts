@@ -61,7 +61,8 @@ for (const { screen, list, waiting } of [
 		});
 		let asked = 0;
 		await page.route(list, async (route) => {
-			asked += 1;
+			// The Gallery goes on to its second page by itself when the first is short.
+			if (!route.request().postDataJSON().cursor) asked += 1;
 			await route.continue();
 		});
 		let extraTrips = 0;

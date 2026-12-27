@@ -43,7 +43,7 @@ describe("the first list a screen shows", () => {
 	});
 
 	afterEach(() => {
-		window.firstRequest = undefined;
+		globalThis.firstRequest = undefined;
 		vi.unstubAllGlobals();
 		sinceOpened.mockReturnValue(opened);
 	});
