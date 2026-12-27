@@ -198,8 +198,7 @@ func (h *Handler) StreamChat(
 	if firstMsg == "" {
 		firstMsg = query
 	}
-	// The answer is finished and saved even if the reader leaves, so nothing
-	// below may use the request ctx except to notice that they left.
+	// The answer is finished and saved even if the reader leaves: below, ctx only tells that they left.
 	genCtx, finish, err := h.generations.start(ctx, userID)
 	if err != nil {
 		h.logger.Warn("augur stream chat refused", slog.String("error", err.Error()))
@@ -292,11 +291,7 @@ func (h *Handler) StreamChat(
 		lastCitations      []domain.AugurCitation
 		authoritativeSaved bool
 		fallbackSeen       bool
-		// clientStreamClosed marks that nothing further may be written to the
-		// wire: a terminal frame (fallback, error, clarification) was delivered,
-		// or the reader left. The loop keeps draining after it so the terminal
-		// Done event, the only carrier of the final answer and its fallback
-		// reason, still reaches persistence.
+		// clientStreamClosed stops writes to the wire, not the loop: the final answer arrives only with the Done event.
 		clientStreamClosed bool
 		sendErr            error
 		drainTimer         *time.Timer
@@ -314,8 +309,7 @@ func (h *Handler) StreamChat(
 		}
 	}
 
-	// Emit a leading meta event so the client can learn the persisted
-	// conversation id before any content deltas arrive.
+	// The client learns the persisted conversation id before any content arrives.
 	send(&augurv2.StreamChatResponse{
 		Kind: "meta",
 		Payload: &augurv2.StreamChatResponse_Meta{
