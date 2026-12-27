@@ -9,6 +9,7 @@ import type {
 } from "#lib/gen/alt/morning_letter/v2/morning_letter_pb.js";
 import { evaluateSurfaceStatus } from "#lib/utils/surface-status.js";
 import ArticleDeck from "./ArticleDeck.svelte";
+import LetterSources from "./LetterSources.svelte";
 import MorningLetterSectionCore from "./MorningLetterSectionCore.svelte";
 import { orderSections } from "./morning-letter-document";
 import SinceYesterdayBand from "./SinceYesterdayBand.svelte";
@@ -98,10 +99,11 @@ const previousRef = $derived(letter.body?.previousLetterRef);
 	<!-- Sections -->
 	{#each orderedSections as section, index (section.key)}
 		<div class="section-enter" style="--stagger: {index};">
-			<MorningLetterSectionCore {section} {sources} {sourcesLoading} />
+			<MorningLetterSectionCore {section} />
 		</div>
 	{/each}
 
+	<LetterSources {sources} {enrichments} loading={sourcesLoading} />
 	{#if sourcesError}
 		{@render loadError("Could not load sources.", onRetrySources)}
 	{/if}
