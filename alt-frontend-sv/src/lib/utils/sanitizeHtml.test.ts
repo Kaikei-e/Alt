@@ -308,6 +308,16 @@ describe("sanitizeHtml", () => {
 			expect(link?.classList.contains("external-link")).toBe(false);
 		});
 
+		it.each(["https://example.com", "https://example.com/記事/1#top"])(
+			"knows the article's own address when it is %s",
+			(base) => {
+				const body = bodyOf(note("fn1"), base);
+				expect(body.querySelector("a")?.getAttribute("href")).toBe(
+					"#user-content-fn1",
+				);
+			},
+		);
+
 		it("works without the article's URL", () => {
 			const body = bodyOf(note("fn1"));
 			expect(body.querySelector("a")?.getAttribute("href")).toBe(

@@ -1,5 +1,14 @@
 import DOMPurify from "dompurify";
-import { purify } from "./purify";
+import { purifyToFragment } from "./purify";
+
+/** What DOMPurify's SANITIZE_NAMED_PROPS puts before an id that lacks it. */
+const ID_PREFIX = "user-content-";
+
+/** The ids the extraction keeps: letters and digits of any language, and a little punctuation. */
+const ID_PATTERN = /^[\p{L}\p{N}_:.-]+$/u;
+
+const prefixed = (id: string) =>
+	id.startsWith(ID_PREFIX) ? id : `${ID_PREFIX}${id}`;
 
 const LINK_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
 
@@ -41,8 +50,8 @@ if (DOMPurify.isSupported) {
  * Preserves structural elements like headers, lists, code blocks, images, and links
  * while removing potentially dangerous content like scripts and event handlers.
  *
- * All links (<a> tags) are automatically modified to open in new tabs with
- * target="_blank" and rel="noopener noreferrer" for security.
+ * Links open in new tabs with target="_blank" and rel="noopener noreferrer" for
+ * security, except those to another place in the same text.
  *
  * @param html - Raw HTML string to sanitize
  * @param baseUrl - Where the HTML came from. Relative links resolve against it;
@@ -54,14 +63,68 @@ export function sanitizeHtml(html: string, baseUrl?: string | null): string {
 
 	linkBase = baseUrl || undefined;
 	try {
-		return purifyArticle(html);
+		const article = purifyArticle(html);
+		dropBrokenSpans(article);
+		connectInPageLinks(article);
+		const holder = document.createElement("div");
+		holder.append(article);
+		return holder.innerHTML;
 	} finally {
 		linkBase = undefined;
 	}
 }
 
-function purifyArticle(html: string): string {
-	return purify(html, {
+function dropBrokenSpans(article: DocumentFragment) {
+	for (const name of ["colspan", "rowspan"]) {
+		for (const cell of article.querySelectorAll(`[${name}]`)) {
+			if (!/^\d+$/.test(cell.getAttribute(name) ?? "")) {
+				cell.removeAttribute(name);
+			}
+		}
+	}
+}
+
+/** The id a link points at when it leads to a place on the article's own page. */
+function inPageTarget(link: Element): string | null {
+	const [address, fragment] = (link.getAttribute("href") ?? "").split("#", 2);
+	const isElsewhere =
+		address && !(linkBase && address === resolveLink("", linkBase));
+	if (!fragment || isElsewhere) return null;
+	try {
+		return prefixed(decodeURIComponent(fragment));
+	} catch {
+		return null;
+	}
+}
+
+/** Keeps the ids that links in the text lead to, and drops the rest. */
+function connectInPageLinks(article: DocumentFragment) {
+	const targets = new Map<string, Element>();
+	for (const element of article.querySelectorAll("[id]")) {
+		if (ID_PATTERN.test(element.id) && !targets.has(element.id)) {
+			targets.set(element.id, element);
+		} else {
+			element.removeAttribute("id");
+		}
+	}
+	const wanted = new Set<string>();
+	for (const link of article.querySelectorAll("a[href]")) {
+		const id = inPageTarget(link);
+		if (id === null || !targets.has(id)) continue;
+		wanted.add(id);
+		link.setAttribute("href", `#${encodeURIComponent(id)}`);
+		link.removeAttribute("target");
+		link.removeAttribute("rel");
+		link.classList.remove("external-link");
+		if (link.classList.length === 0) link.removeAttribute("class");
+	}
+	for (const [id, element] of targets) {
+		if (!wanted.has(id)) element.removeAttribute("id");
+	}
+}
+
+function purifyArticle(html: string): DocumentFragment {
+	return purifyToFragment(html, {
 		// Allowed tags - preserve rich content structure
 		// NOTE: img tags are intentionally excluded as Alt doesn't fetch images
 		// and img tags are a common XSS vector (onerror, onload events)
@@ -122,7 +185,20 @@ function purifyArticle(html: string): string {
 		// Allowed attributes - only essential ones (no src/alt since img is removed)
 		// target and rel are needed for opening links in new tabs safely
 		// start and value carry the numbers an ordered list continues from
-		ALLOWED_ATTR: ["href", "title", "class", "target", "rel", "start", "value"],
+		ALLOWED_ATTR: [
+			"href",
+			"title",
+			"class",
+			"target",
+			"rel",
+			"start",
+			"value",
+			"colspan",
+			"rowspan",
+			"id",
+		],
+		// Puts ID_PREFIX before every id, so that none can be one of the app's own
+		SANITIZE_NAMED_PROPS: true,
 		// Allow the hook to add target and rel attributes
 		ADD_ATTR: ["target", "rel"],
 		// Prevent data: URLs which can be used for XSS

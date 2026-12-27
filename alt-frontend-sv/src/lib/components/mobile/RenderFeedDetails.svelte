@@ -1,4 +1,5 @@
 <script lang="ts">
+import { on } from "svelte/events";
 import type {
 	FeedContentOnTheFlyResponse,
 	FetchArticleSummaryResponse,
@@ -47,6 +48,23 @@ const safeOnTheFlyContent = $derived(
 		? sanitizeHtml(feedDetails.content, articleUrl)
 		: "",
 );
+
+/** Follows a footnote without the history entry a browser would add, which would put the reader's Close one step off. */
+function followInPageLinks(body: HTMLElement) {
+	return on(body, "click", (event) => {
+		const link = (event.target as Element).closest<HTMLAnchorElement>(
+			'a[href^="#"]:not([target])',
+		);
+		if (!link) return;
+		event.preventDefault();
+		const id = decodeURIComponent(link.hash.slice(1));
+		const target = body.querySelector<HTMLElement>(`#${CSS.escape(id)}`);
+		if (!target) return;
+		target.scrollIntoView({ block: "center" });
+		target.tabIndex = -1;
+		target.focus({ preventScroll: true });
+	});
+}
 </script>
 
 {#if isLoading}
@@ -115,6 +133,7 @@ const safeOnTheFlyContent = $derived(
 		>
 			<div
 				class="article-content max-h-[50dvh] overflow-auto"
+				{@attach followInPageLinks}
 				style="color: #1a1a1a;"
 			>
 				{@html safeArticleContent}
@@ -123,7 +142,7 @@ const safeOnTheFlyContent = $derived(
 	</div>
 {:else if "content" in feedDetails && feedDetails.content}
 	<!-- FeedContentOnTheFlyResponse - Rich content display with sanitization -->
-	<div class="article-content break-words">
+	<div class="article-content break-words" {@attach followInPageLinks}>
 		{@html safeOnTheFlyContent}
 	</div>
 {:else}
