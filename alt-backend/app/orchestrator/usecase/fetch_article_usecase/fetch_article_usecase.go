@@ -109,6 +109,21 @@ func NewArticleUsecaseWithScrapingPolicy(
 	}
 }
 
+// NewPrefetchArticleUsecase is reader with another fetch class, for articles nobody has opened yet.
+func NewPrefetchArticleUsecase(reader ArticleUsecase, articleFetcher fetch_article_port.FetchArticlePort) ArticleUsecase {
+	base, ok := reader.(*ArticleUsecaseImpl)
+	if !ok {
+		panic(fmt.Sprintf("fetch_article_usecase: prefetch needs the reader's own usecase, got %T", reader))
+	}
+	return &ArticleUsecaseImpl{
+		articleFetcher:       articleFetcher,
+		robotsTxt:            base.robotsTxt,
+		repo:                 base.repo,
+		scrapingPolicyPort:   base.scrapingPolicyPort,
+		externalFetchTimeout: base.externalFetchTimeout,
+	}
+}
+
 func (u *ArticleUsecaseImpl) FetchCompliantArticle(ctx context.Context, targetURL *url.URL, userContext domain.UserContext) (content string, articleID string, ogImageURL string, err error) {
 	return u.FetchCompliantArticleWithRefresh(ctx, targetURL, userContext, false)
 }

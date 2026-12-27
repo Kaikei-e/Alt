@@ -194,10 +194,8 @@ func newArticleModule(infra *InfraModule, feed *FeedModule, summarizeQuota summa
 
 	var prefetchArticleUC fetch_article_usecase.ArticleUsecase
 	if prefetchWiring.Enabled {
-		prefetchArticleUC = fetch_article_usecase.NewArticleUsecaseWithScrapingPolicy(
-			fetch_article_gateway.NewPrefetchFetchArticleGateway(),
-			infra.RobotsTxtGateway, articleRepoGw, scrapingPolicyGw,
-		)
+		prefetchArticleUC = fetch_article_usecase.NewPrefetchArticleUsecase(
+			fetchArticleUC, fetch_article_gateway.NewPrefetchFetchArticleGateway())
 	}
 
 	// Batch article fetcher for efficient multi-URL fetching with domain-based rate limiting
