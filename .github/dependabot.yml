@@ -217,11 +217,31 @@ updates:
     open-pull-requests-limit: 3
     cooldown:
       default-days: 7
+      # The cooldown counts from the last push of a tag. Official images are
+      # rebuilt under the same tag every few days, so the newest PostgreSQL
+      # release never leaves the cooldown.
+      exclude:
+        - "postgres"
+    ignore:
+      # A PostgreSQL major needs a data migration. Dependabot offers only the
+      # newest tag it may pick, so an allowed major hides the minor release
+      # that carries the fixes.
+      - dependency-name: "postgres"
+        update-types: ["version-update:semver-major"]
     groups:
+      # Digest-only updates carry no version, so a group with update-types
+      # refuses them and each directory opens its own PR, which fills the PR
+      # limit. This group has no update-types on purpose.
+      distroless:
+        applies-to: version-updates
+        patterns:
+          - "distroless/*"
       docker:
         applies-to: version-updates
         patterns:
           - "*"
+        exclude-patterns:
+          - "distroless/*"
         update-types:
           - "minor"
           - "patch"
@@ -232,6 +252,17 @@ updates:
     open-pull-requests-limit: 3
     cooldown:
       default-days: 7
+      # The cooldown counts from the last push of a tag. Official images are
+      # rebuilt under the same tag every few days, so the newest PostgreSQL
+      # release never leaves the cooldown.
+      exclude:
+        - "postgres"
+    ignore:
+      # A PostgreSQL major needs a data migration. Dependabot offers only the
+      # newest tag it may pick, so an allowed major hides the minor release
+      # that carries the fixes.
+      - dependency-name: "postgres"
+        update-types: ["version-update:semver-major"]
     groups:
       docker-compose:
         applies-to: version-updates
