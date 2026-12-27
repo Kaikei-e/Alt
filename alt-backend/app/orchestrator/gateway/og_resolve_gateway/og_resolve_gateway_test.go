@@ -237,7 +237,9 @@ func TestFetchOgImage_CardsAskingTogetherShareOneRobotsRequest(t *testing.T) {
 	for i := range 4 {
 		cards.Go(func() {
 			image, refusal, err := gw.FetchOgImage(t.Context(), fmt.Sprintf("%s/posts/%d", srv.URL, i+1))
-			assert.NoError(t, err)
+			if err != nil {
+				t.Error(err)
+			}
 			assert.Empty(t, refusal)
 			assert.Equal(t, "https://cdn.example.com/x.png", image)
 		})

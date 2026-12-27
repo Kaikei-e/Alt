@@ -59,7 +59,9 @@ func TestHostRateLimiter_KeepsTheIntervalWithoutTheStore(t *testing.T) {
 		var wg sync.WaitGroup
 		for range 4 {
 			wg.Go(func() {
-				assert.NoError(t, limiter.WaitForHost(t.Context(), exampleURL))
+				if err := limiter.WaitForHost(t.Context(), exampleURL); err != nil {
+					t.Error(err)
+				}
 				mu.Lock()
 				turns = append(turns, time.Now())
 				mu.Unlock()
