@@ -1,11 +1,6 @@
 const HOLD_MS = 500;
 
-/**
- * Drops presses for a moment after a row has left the list.
- *
- * The row below slides under the finger, so the second half of a double press
- * would act on an article the reader never chose.
- */
+/** Drops presses for a moment after a row left the list, because the row below slides under the finger of a double press. */
 export function createPressHold() {
 	let heldUntil = 0;
 	return {

@@ -15,11 +15,7 @@ function hasCsrfToken(data: unknown): data is { csrf_token: string } {
 	);
 }
 
-/**
- * alt-backend refuses a REST write unless it carries a CSRF token alt-backend
- * issued itself; the browser's token comes from auth-hub and does not pass.
- * It keeps issued tokens in memory, so ask again for every write.
- */
+/** alt-backend accepts a REST write only with a CSRF token it issued itself, not auth-hub's, and keeps them in memory: ask again for every write. */
 export async function issueBackendCsrfToken(
 	backendUrl: string,
 	backendToken: string | null | undefined,

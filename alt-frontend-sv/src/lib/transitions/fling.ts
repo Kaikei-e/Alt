@@ -8,10 +8,7 @@ export function slidBy(x: number): string {
 	return `transform: translate3d(${x}px, 0, 0); opacity: ${opacity}`;
 }
 
-/**
- * Lets a flicked card fly off after the next one has taken its place, so the
- * reader never waits for the picture to finish.
- */
+/** Lets a flicked card fly off after the next one has taken its place, so the reader never waits for the picture to finish. */
 export function createFling() {
 	let from = 0;
 	let to = 0;

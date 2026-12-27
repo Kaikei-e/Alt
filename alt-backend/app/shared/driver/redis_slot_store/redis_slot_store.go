@@ -39,8 +39,7 @@ const (
 	// dialTimeout / opTimeout keep a wedged or overloaded Redis from turning
 	// into a fetch that hangs. A slot decision is worth a few milliseconds, not
 	// a stalled scheduler tick — past these, the caller degrades to its local
-	// interval and says so. A reader waits two seconds at most for the whole
-	// decision, so nothing here is retried either.
+	// interval and says so. Nothing is retried either: a reader waits two seconds at most for the whole decision.
 	dialTimeout = 300 * time.Millisecond
 	opTimeout   = 300 * time.Millisecond
 )

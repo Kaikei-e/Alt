@@ -11,8 +11,7 @@ import (
 	"alt/utils/security"
 )
 
-// mapRegistrationFailure returns the answer for a failure the reader can act on,
-// and nil for one of our own.
+// mapRegistrationFailure returns the answer for a failure the reader can act on, and nil for one of our own.
 func mapRegistrationFailure(err error) *connect.Error {
 	var gate *domain.RateLimitedError
 	if errors.As(err, &gate) {

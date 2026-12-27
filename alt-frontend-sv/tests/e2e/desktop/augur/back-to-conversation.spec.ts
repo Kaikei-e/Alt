@@ -7,11 +7,7 @@ const GET_CONVERSATION_PATH =
 const QUESTION = "What changed in AI chips today?";
 const ANSWER = "Inference chips got cheaper.";
 
-/**
- * The address bar used to change without the history entry behind it, so coming
- * back from a source opened `/augur?q=…` again: the thread was gone and the
- * question was sent, and stored, a second time.
- */
+// Coming back from a source used to open `/augur?q=…` again: the thread was gone, and the question was sent and stored a second time.
 test("coming back from a source shows the conversation without asking again", async ({
 	page,
 }) => {

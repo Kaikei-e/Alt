@@ -18,10 +18,7 @@ async function leaveIfClosed() {
 	history.back();
 }
 
-/**
- * Gives an open panel a history entry of its own, so that the phone's back
- * closes the panel and not the screen under it.
- */
+/** Gives an open panel a history entry of its own, so that the phone's back closes the panel and not the screen under it. */
 export function closeOnBack(isOpen: () => boolean, close: () => void) {
 	const isPanelOpen = $derived(isOpen());
 

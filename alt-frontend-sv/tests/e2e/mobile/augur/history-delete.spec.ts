@@ -11,8 +11,7 @@ async function middleOf(locator: Locator): Promise<{ x: number; y: number }> {
 	return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
-// The confirmation opens over the list, so for some row a double tap lands on
-// its "Delete" button.
+// The confirmation opens over the list, so for some row a double tap lands on its "Delete" button.
 test("a double tap on a row under the confirmation deletes nothing", async ({
 	page,
 }) => {

@@ -1,13 +1,9 @@
 // Package article_repository_gateway satisfies
-// fetch_article_usecase.ArticleRepository from the two alt-data-hub gateways
-// that between them cover its five methods.
+// fetch_article_usecase.ArticleRepository from the two alt-data-hub gateways that cover its five methods.
 //
 // What remains is a composite, not a migration scaffold. The usecase asks one
 // question — "what do I need to know about an article?" — and the answer comes
-// from two capability gateways that are grouped by table rather than by
-// caller. Collapsing them into one gateway would put the og:image reads and
-// the article archive behind a single type whose only organising principle is
-// that one usecase happens to want both of them.
+// from two capability gateways, because they are grouped by table rather than by caller.
 //
 // The tests name which gateway answers which method, so a later batch that
 // re-points one cannot do it silently.

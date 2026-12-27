@@ -265,8 +265,7 @@ func (f *DefaultRSSFeedFetcher) FetchRSSFeed(ctx context.Context, link string) (
 	return f.fetchOnce(ctx, link)
 }
 
-// fetchOnce asks the site a single time: the caller holds one turn of the host's
-// rate limiter, and a retry here would be a second request inside that turn.
+// fetchOnce asks the site a single time: the caller holds one turn of the host's rate limiter, and a retry would be a second request in it.
 func (f *DefaultRSSFeedFetcher) fetchOnce(ctx context.Context, link string) (*gofeed.Feed, error) {
 	fp := gofeed.NewParser()
 	fp.Client = f.httpClient

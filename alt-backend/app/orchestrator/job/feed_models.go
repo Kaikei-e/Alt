@@ -13,8 +13,7 @@ import (
 	"alt/utils/logger"
 )
 
-// registerCollectedItems saves each feed in its own request, because alt-data-hub refuses a
-// request as a whole. It returns every failure, so the job still counts as failed.
+// registerCollectedItems saves each feed in its own request, because alt-data-hub refuses a request as a whole, and returns every failure.
 func registerCollectedItems(ctx context.Context, r FeedCollectorStore, feedItems []*domain.FeedItem) error {
 	var failures []error
 	for _, feed := range groupByFeedLink(buildFeedModels(ctx, feedItems)) {

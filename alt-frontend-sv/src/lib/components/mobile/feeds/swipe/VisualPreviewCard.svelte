@@ -33,8 +33,7 @@ const {
 	isLcp = false,
 }: Props = $props();
 
-// A card that is flying off reads the next card's feed through its props.
-// svelte-ignore state_referenced_locally
+// svelte-ignore state_referenced_locally (a card that is flying off reads the next card's feed through its props)
 const cardId = feed.id;
 
 let thumbnailArea = $state<HTMLElement | null>(null);

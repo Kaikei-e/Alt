@@ -127,8 +127,7 @@ const (
 	FeedSiteMisconfigured
 )
 
-// FeedRegistrationError carries a reason the reader can act on. Message is shown
-// to them as it is; Cause is for the log only.
+// FeedRegistrationError carries a reason the reader can act on: Message is shown to them as it is, Cause is for the log only.
 type FeedRegistrationError struct {
 	Reason  FeedRejection
 	Message string

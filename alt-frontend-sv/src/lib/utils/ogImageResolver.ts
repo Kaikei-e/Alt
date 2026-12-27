@@ -4,9 +4,7 @@
  * Cards enter the viewport and request resolution independently as singletons.
  * Instead of an all-or-nothing batch await barrier where a slow publisher
  * scrape or politeness wait freezes all cards in the batch, requests are
- * dispatched independently, two to a site and eight in all. The server asks one
- * site one page at a time, so a third request to the same site would only hold a
- * slot that another site's card could use.
+ * dispatched independently, two to a site and eight in all, because the server asks one site one page at a time.
  *
  * What is *not* remembered is an answer that says "not yet". Two different
  * things say it. One is a failure to ask at all: `ResolveOgImages` fetches the
@@ -190,18 +188,13 @@ export function createOgImageResolver(
 		const release = await queue.acquireHost(site);
 		try {
 			const outcome = outcomeFor(feedId, await options.send([feedId]));
-			// Only the server's settled answers are remembered.
-			// `unavailable` is a bar that will lift, so recording it
-			// would turn a five-second wait into a permanent blank.
+			// `unavailable` is a bar that will lift: recording it would turn a five-second wait into a permanent blank.
 			if (outcome.status !== "unavailable") {
 				settled.set(feedId, outcome);
 			}
 			return outcome;
 		} catch (err) {
-			// A transport failure is ours, not the origin's answer. Only a
-			// classification that says "this will answer the same way
-			// forever" is remembered; anything else leaves the feed
-			// unsettled so the caller's ladder may ask again.
+			// A transport failure is ours, so only one that will answer the same way forever is remembered; the caller's ladder may ask again.
 			const outcome = classifyFailure(err);
 			if (outcome.status === "absent") {
 				settled.set(feedId, outcome);

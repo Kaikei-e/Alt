@@ -41,8 +41,8 @@ import (
 // stopped being possible in ADR-000954 Wave 3 — cmd/backend has no pool, and
 // this handler's repository is now two alt-data-hub gateways behind one
 // interface — and it stopped being desirable at the same time. What these
-// subtests are about is the *handler's* branching: robots disallow means 403,
-// allowed means 200 with the extracted text. None of that is a claim about SQL, and asserting it through
+// subtests are about is the *handler's* branching: robots disallow means 403, allowed means 200 with the
+// extracted text. None of that is a claim about SQL, and asserting it through
 // query regexes made the test fail whenever a column moved.
 //
 // The queries themselves are covered where they belong: the driver tests in

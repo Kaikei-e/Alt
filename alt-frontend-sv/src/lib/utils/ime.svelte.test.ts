@@ -1,8 +1,4 @@
-/**
- * The Enter that confirms a Japanese conversion is not the Enter that sends.
- * Chrome and Firefox mark it `isComposing`. Safari has ended the composition by
- * then and only leaves the legacy key code 229.
- */
+// The Enter that confirms a Japanese conversion must not send. Safari does not mark it `isComposing`, only with the legacy key code 229.
 import { flushSync } from "svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";

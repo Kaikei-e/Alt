@@ -100,8 +100,7 @@ func (g *ValidateAndFetchRSSGateway) ValidateAndFetch(ctx context.Context, link 
 			return nil, ctx.Err()
 		}
 
-		// The breaker is shared by every site, so it only counts sites that did not
-		// answer: a 404 or a page that is not a feed says nothing about the next one.
+		// Every site shares the breaker, so only a site that did not answer counts: a 404 or a page that is not a feed says nothing about the next one.
 		var result *domain.ParsedFeed
 		var fetchErr error
 		breakerErr := g.circuitBreaker.Execute(ctx, func() error {
@@ -150,12 +149,7 @@ func (g *ValidateAndFetchRSSGateway) fetch(ctx context.Context, link string) (*d
 		return nil, errors.New("URL must include a scheme (http or https)")
 	}
 
-	// Rule 2: throttle the external fetch per host, shared with the
-	// harvester's feed collector. Skipped for FEED_ALLOWED_HOSTS hosts —
-	// operator-trusted internal/test sources are not third-party publishers
-	// the politeness interval protects, the same escape hatch the SSRF guard
-	// and CheckRedirect already honor. Also nil under the WithFetcher test
-	// constructor (mock fetcher, no real external call).
+	// Rule 2: throttle per host, shared with the harvester's collector. FEED_ALLOWED_HOSTS are the operator's own sources, not third-party publishers.
 	if g.rateLimiter != nil && !security.IsFeedHostAllowed(parsedURL.Hostname()) {
 		if waitErr := g.rateLimiter.WaitForHost(ctx, link); waitErr != nil {
 			return nil, g.hostTurnError(link, waitErr)

@@ -35,8 +35,7 @@ let conversation = $state<AugurStoredConversation | null>(null);
 let isReady = $state(untrack(() => conversationId === ""));
 let errorMessage = $state("");
 let chatNumber = $state(0);
-// The conversation on screen, "" for one the server has not named yet. Plain,
-// because the effect below also writes it.
+// The conversation on screen, "" for one the server has not named yet. Plain, because the effect below also writes it.
 let shownId = "";
 
 // The stored title is the first user turn verbatim, marker and all.
@@ -102,20 +101,14 @@ function showInUrl(id: string) {
 		}
 	}
 	const qs = params.toString();
-	// Not shallow: the history entry would still open `/augur?q=…`, and coming
-	// back to it would ask the question again.
+	// Not shallow: the history entry would still open `/augur?q=…`, and coming back to it would ask the question again.
 	void goto(qs ? `/augur/${id}?${qs}` : `/augur/${id}`, {
 		replace: true,
 		reset: false,
 	});
 }
 
-// `augur-page` pins `overflow: hidden` on <html> so the phone shell — which is
-// `position: fixed` — does not scroll the document behind itself. That is a
-// property of the viewport, not of the mount, so it has to follow the viewport:
-// `onMount` added it once and only dropped it on unmount, which left the class
-// stuck on after a rotation into landscape (a desktop layout that could not
-// scroll) and never applied it when a desktop session was rotated onto a phone.
+// `augur-page` keeps the document from scrolling behind the fixed phone shell. It follows the viewport, or it would stay on after a rotation.
 $effect(() => {
 	if (isDesktop()) return;
 
@@ -133,14 +126,7 @@ $effect(() => {
 	</title>
 </svelte:head>
 
-<!--
-	One chat, mounted once. It used to be `{#if isDesktop()}` over two separately
-	written chats, so every rotation destroyed the thread and re-asked the
-	question still sitting in `?q=`. The phone's full-bleed shell is a width, so
-	it is a media query here rather than a second component. New and stored
-	conversations share this route for the same reason: moving to the URL of the
-	conversation just started leaves the streaming chat alone.
--->
+<!-- One chat, mounted once: a rotation or the URL of the conversation just started must not destroy the thread and ask `?q=` again. -->
 {#if errorMessage}
 	<div class="status">
 		<p class="status-error" role="alert">{errorMessage}</p>

@@ -56,8 +56,7 @@ func parseMainContent(cleanedHTML string) (readability.Article, error) {
 	return prose, nil
 }
 
-// rejoinSplitArticle re-reads a page whose article element wraps every few paragraphs in boxes of their own:
-// go-readability takes one box and leaves the rest.
+// rejoinSplitArticle re-reads a page whose article wraps every few paragraphs in their own box: go-readability takes one box and leaves the rest.
 func rejoinSplitArticle(cleanedHTML string, picked readability.Article) (readability.Article, error) {
 	doc, err := goquery.NewDocumentFromReader(strings.NewReader(cleanedHTML))
 	if err != nil {

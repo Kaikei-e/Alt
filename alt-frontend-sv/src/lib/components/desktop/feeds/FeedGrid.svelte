@@ -83,8 +83,7 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 	const more = createLoadMore(latest);
 	const presses = createPressHold();
 
-	// The server's order is the list's order: newest first on the wire, last read
-	// first on the morgue desk, last clipped first in the clippings file.
+	// The server's order is the list's order: newest first on the wire, last read and last clipped first on the other two.
 	const visibleFeeds = $derived(
 		feeds.filter((feed) => {
 			if (removedUrls.has(feed.normalizedUrl)) return false;
@@ -283,8 +282,7 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 
 	/**
 	 * Refresh the feed list from scratch.
-	 * Used for Safari connection recovery after prolonged background, and
-	 * whenever the filters ask a different question.
+	 * Used after a long time in the background (Safari drops the connection) and when the filters change.
 	 */
 	function refresh(): void {
 		seedFeeds = [];
@@ -339,8 +337,7 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 			// other when the wire gained a row between requests. `appendUniqueFeeds`
 			// also matches on `normalizedUrl`, because the SSR read and the client
 			// read are two separate queries and the same article can come back
-			// under two different row ids. Page one leads, so a row that arrived
-			// between the two reads is on top.
+			// under two different row ids. Page one leads, so a row that arrived between the two reads is on top.
 			feeds = appendUniqueFeeds(
 				appendUniqueFeeds([], result.data ?? []),
 				seedFeeds,
@@ -469,11 +466,7 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 		<div
 			use:infiniteScroll={{
 				callback: loadMore,
-				// `isLoading` is in the guard because a server-rendered first
-				// screen is on the page *before* the first request answers, and on
-				// a phone that screen is short enough that the sentinel is already
-				// in view. Without it the sentinel fired straight away and page one
-				// was requested twice.
+				// `isLoading`: a server-rendered first screen can be so short that the sentinel is in view, and page one would be requested twice.
 				disabled: isLoading || more.loading || !hasNextPage || autoRefillStopped,
 				threshold: 0.1,
 				rootMargin: "0px 0px 200px 0px",

@@ -1,13 +1,6 @@
 import type { IsCurrent, LatestRequest } from "./latest-request.js";
 
-/**
- * The pages after the first.
- *
- * A failure is kept apart from the rows and the cursor, so the list stays as it
- * was. `failed` also stops the list from asking again on its own: whatever
- * watches the bottom of the list has to stay quiet until `run` is called by the
- * reader's Retry.
- */
+/** The pages after the first. A failure leaves the rows and the cursor alone, and `failed` keeps the list from asking until the reader's Retry. */
 export function createLoadMore(latest: LatestRequest) {
 	let loading = $state(false);
 	let failed = $state(false);

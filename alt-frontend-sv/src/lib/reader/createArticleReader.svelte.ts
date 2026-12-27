@@ -617,8 +617,7 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 		}
 	});
 
-	// The summary renders at the top of the article, out of sight of a reader who
-	// asked for it further down.
+	// The summary renders at the top of the article, out of sight of a reader who asked for it further down.
 	$effect(() => {
 		const el = summaryBlockEl;
 		if (!isAwaitingSummary || !el) return;

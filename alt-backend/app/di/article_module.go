@@ -157,8 +157,7 @@ func newArticleModule(infra *InfraModule, feed *FeedModule, summarizeQuota summa
 
 	// ArticleRepository is served entirely by alt-data-hub since ADR-000954
 	// Wave 3 batch 2: the article read and write (§2.B / §2.C) joined
-	// article_heads (§2.D). See article_repository_gateway for why the
-	// gateways stay separate.
+	// article_heads (§2.D). See article_repository_gateway for why the gateways stay separate.
 	articleRepoGw := article_repository_gateway.New(infra.ArticleStoreGateway, infra.OgImageGateway)
 	fetchArticleUC := fetch_article_usecase.NewArticleUsecaseWithScrapingPolicy(
 		fetchArticleGw, infra.RobotsTxtGateway, articleRepoGw, scrapingPolicyGw,

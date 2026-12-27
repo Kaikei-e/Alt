@@ -8,8 +8,7 @@ import {
 import { getReadingTransport } from "#lib/connect/reading-transport.js";
 import { uuidv7 } from "#lib/utils/uuidv7.js";
 
-// The list lags a few seconds behind writes, so what this tab just saved or
-// removed is laid over what the server returns.
+// The list lags a few seconds behind writes, so what this tab just saved or removed is laid over what the server returns.
 const LOCAL_OVERLAY_TTL_MS = 15_000;
 // After a removal the next row moves up under the pointer.
 const DOUBLE_PRESS_MS = 500;
@@ -21,10 +20,7 @@ export interface TakeawayInput {
 	note: string;
 }
 
-/**
- * One article's takeaways. The reader keeps one component across articles, so a
- * late answer has to land here and not in whatever is on the screen.
- */
+/** One article's takeaways, kept apart so that a late answer lands here and not in the article now on the screen. */
 export class ArticleTakeaways {
 	items = $state<ArticleAnnotationItem[]>([]);
 	hasLoadFailed = $state(false);
@@ -58,8 +54,7 @@ export class ArticleTakeaways {
 
 	async save(input: TakeawayInput): Promise<boolean> {
 		const content = JSON.stringify([input.stance, input.excerpt, input.note]);
-		// A lost answer may hide a write that succeeded; the server folds a retry
-		// under the same id into it.
+		// A lost answer may hide a write that succeeded; the server folds a retry under the same id into it.
 		if (this.#unsent?.content !== content) {
 			this.#unsent = { content, clientEventId: uuidv7() };
 		}

@@ -13,8 +13,7 @@ import (
 // has not elapsed since the last fetch of this domain.
 //
 // This is a *transient* refusal and must stay distinguishable from a permanent
-// one. A bare (false, nil) reads identically to a robots.txt disallow, which
-// the reader is told not to retry.
+// one. A bare (false, nil) reads like a robots.txt disallow, which the reader is told not to retry.
 var ErrCrawlDelayNotElapsed = errors.New("crawl delay has not elapsed")
 
 // CrawlDelayError carries how long the caller must wait, so the refusal can be

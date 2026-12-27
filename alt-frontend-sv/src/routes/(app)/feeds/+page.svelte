@@ -301,8 +301,7 @@ const WIRE_LIST_CLASS =
 		/>
 	{:else}
 		<!--
-			The phone gets the source exclusion only: read/unread is a desk
-			control, and the phone arrives on the unread wire already.
+			The phone gets the source exclusion only: it arrives on the unread wire already.
 			Both write the same `filters.excludedFeedLinkIds` the grid reads, so
 			an exclusion set on one side is still set after a rotation — it used to
 			be two separate arrays that never met.

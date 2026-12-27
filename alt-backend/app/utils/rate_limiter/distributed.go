@@ -83,8 +83,7 @@ func (e *SlotBusyError) Error() string {
 
 func (e *SlotBusyError) Unwrap() error { return context.DeadlineExceeded }
 
-// hostTurn is when a host may be contacted again, as far as this process knows.
-// It is what holds the interval while the arbiter cannot answer.
+// hostTurn is when a host may be contacted again as far as this process knows; it holds the interval while the arbiter cannot answer.
 type hostTurn struct {
 	next time.Time
 	// unshared marks a turn taken while the arbiter was away, so it has no slot for it.
@@ -162,9 +161,7 @@ func (h *HostRateLimiter) slotKey(host string) string {
 	return h.coord.Namespace + ":" + host
 }
 
-// waitForSlot blocks until this process owns the shared slot for host or, with
-// the arbiter unreachable, until the host's turn comes round in this process.
-// A turn that cannot come before the context ends is a SlotBusyError at once.
+// waitForSlot blocks until this process owns the host's shared slot or its local turn. A turn after the context's end is a SlotBusyError at once.
 func (h *HostRateLimiter) waitForSlot(ctx context.Context, host string) error {
 	if h.coord.Store == nil {
 		return nil
@@ -220,10 +217,7 @@ func (h *HostRateLimiter) waitForNextTurn(ctx context.Context, host string) erro
 
 	// A slot widened by another process after a 429 is asked about once per interval.
 	wait := min(left, h.slotTTL(host))
-	// Jitter keeps two processes that started blocked on the same host
-	// from retrying in lockstep forever. crypto/rand failure skips the
-	// extra jitter rather than crashing the limiter — the computed wait
-	// still holds.
+	// Jitter keeps two processes blocked on the same host from retrying in lockstep; without randomness the computed wait still holds.
 	extra, jitterErr := randutil.JitterInt64(int64(wait / 8))
 	if jitterErr != nil {
 		h.log().WarnContext(ctx, "host_rate_limiter.jitter_unavailable",

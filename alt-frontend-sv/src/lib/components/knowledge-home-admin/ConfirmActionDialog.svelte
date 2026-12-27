@@ -29,8 +29,7 @@ let {
 	onCancel,
 }: Props = $props();
 
-// Browsers count two clicks within 500 ms as one double click, and its second
-// half can land here when the dialog opens under the pointer.
+// Browsers count two clicks within 500 ms as a double click, whose second half can land here when the dialog opens under the pointer.
 const DOUBLE_CLICK_MS = 500;
 let armed = $state(false);
 

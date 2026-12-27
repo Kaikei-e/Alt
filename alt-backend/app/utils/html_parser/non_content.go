@@ -21,8 +21,7 @@ var (
 	articleNames = strings.NewReplacer("elementor-widget", "", "so-panel widget", "", "widget_", "", "commentary", "")
 )
 
-// removeNonContentElements removes what surrounds an article: scripts, embeds, navigation, comments, share bars and sidebars.
-// A name alone cannot tell a sidebar from a page that has one, so an element that frames the article always stays.
+// removeNonContentElements removes scripts, embeds, navigation, comments, share bars and sidebars, but never an element that frames the article.
 func removeNonContentElements(doc *goquery.Document) {
 	doc.Find("head, script, style, noscript, title, nav, [role='navigation']").Remove()
 	doc.Find("iframe, embed, object, video, audio, canvas, svg, .skip-link").Remove()
@@ -52,9 +51,7 @@ func removeNonContentElements(doc *goquery.Document) {
 	removeAround(root, func(n *html.Node) bool { return hasName(n, peripheralNames) })
 }
 
-// removeAround removes the elements that match, except what frames the article: it holds the page's main part,
-// or more than four fifths of the prose. An aside, a footer or anything outside an existing main part frames nothing,
-// however short the article beside it is.
+// removeAround removes the elements that match, except what frames the article: it holds the page's main part, or over four fifths of the prose.
 func removeAround(root *html.Node, match func(*html.Node) bool) {
 	prose := make(map[*html.Node]int)
 	total := measureProse(root, prose)

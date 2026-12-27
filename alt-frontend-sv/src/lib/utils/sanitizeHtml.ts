@@ -21,8 +21,7 @@ function resolveLink(href: string, base: string): string | null {
 	}
 }
 
-// DOMPurify hooks are global and synchronous, so the hook below reads the
-// current call's base from here.
+// DOMPurify hooks are global and synchronous, so the hook below reads the current call's base from here.
 let linkBase: string | undefined;
 
 // Add hook to force target="_blank", rel="noopener noreferrer nofollow ugc",
@@ -50,12 +49,10 @@ if (DOMPurify.isSupported) {
  * Preserves structural elements like headers, lists, code blocks, images, and links
  * while removing potentially dangerous content like scripts and event handlers.
  *
- * Links open in new tabs with target="_blank" and rel="noopener noreferrer" for
- * security, except those to another place in the same text.
+ * Links open in new tabs with target="_blank" and rel="noopener noreferrer", except those to another place in the same text.
  *
  * @param html - Raw HTML string to sanitize
- * @param baseUrl - Where the HTML came from. Relative links resolve against it;
- *   without it they are left as they are.
+ * @param baseUrl - Where the HTML came from. Relative links resolve against it; without it they are left as they are.
  * @returns Sanitized HTML string safe for rendering with {@html}
  */
 export function sanitizeHtml(html: string, baseUrl?: string | null): string {

@@ -6,8 +6,7 @@ import (
 	"strings"
 )
 
-// itemNoiseParams are the parameters that never tell two feed items apart. They stay out of
-// trackingParams because a feed source may select its content with them (`hl` does).
+// itemNoiseParams never tell two feed items apart. They are not trackingParams: a feed source may select its content with them (`hl` does).
 var itemNoiseParams = map[string]bool{
 	"at_medium":   true,
 	"at_campaign": true,
@@ -23,8 +22,8 @@ var itemNoiseParams = map[string]bool{
 //
 // Example:
 //
-//	input:  "https://example.com/article/?utm_source=rss&p=12#section"
-//	output: "https://example.com/article?p=12"
+//	input:  "https://example.com/article?utm_source=rss&q=test#section"
+//	output: "https://example.com/article?q=test"
 func NormalizeURL(rawURL string) (string, error) {
 	parsedURL, err := url.Parse(rawURL)
 	if err != nil {

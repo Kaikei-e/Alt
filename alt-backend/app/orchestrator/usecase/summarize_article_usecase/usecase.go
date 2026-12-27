@@ -117,8 +117,7 @@ func (u *Usecase) EnsureSummary(ctx context.Context, articleID, userID, title st
 // (a missing article is not an error — the caller validates content
 // afterwards). With only a feedURL it reuses the stored article, or persists
 // the caller-provided content, or fetches the page from the web and persists
-// that. A fetched page without an article is not persisted and comes back with
-// neither ID nor content.
+// that. A fetched page without an article is not persisted and comes back with neither ID nor content.
 func (u *Usecase) ResolveStreamArticle(ctx context.Context, articleID, feedURL, title, content string) (resolvedID, resolvedTitle, resolvedContent string, err error) {
 	if u.repo == nil {
 		return "", "", "", fmt.Errorf("article repository not available")
@@ -272,8 +271,7 @@ func (u *Usecase) SummaryStatus(ctx context.Context, jobID string) (*preprocesso
 }
 
 // fetchAndExtract fetches urlStr via the SSRF-safe article fetch port and
-// extracts its title and readable text. The text is empty when the page has
-// no article.
+// extracts its title and readable text, which is empty when the page has no article.
 func (u *Usecase) fetchAndExtract(ctx context.Context, urlStr string) (content string, title string, err error) {
 	contentPtr, err := u.fetcher.FetchArticleContents(ctx, urlStr)
 	if err != nil {

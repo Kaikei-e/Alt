@@ -55,8 +55,7 @@ func TestFetchFeedLinkIDByURL_ErrNoRowsReturnsNilNil(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-// Registration stores StripTrackingParams(url), and rows older than that rule kept what the
-// reader typed, so a lookup has to accept both spellings of the same source.
+// Registration stores StripTrackingParams(url), but rows older than that rule kept what the reader typed.
 func TestFetchFeedLinkIDByURL_MatchesTheStoredSpelling(t *testing.T) {
 	wantID := uuid.NewString()
 	otherID := uuid.NewString()

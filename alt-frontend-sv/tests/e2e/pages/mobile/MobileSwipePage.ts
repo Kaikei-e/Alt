@@ -100,9 +100,7 @@ export class MobileSwipePage extends BasePage {
 	 * Measure the card a gesture is about to act on.
 	 *
 	 * The active card is wrapped in `{#key activeFeed.id}`, so dismissing one
-	 * mounts its replacement. boundingBox() does not wait for it, so a gesture
-	 * issued after a dismissal has to. Without this, a loaded CI runner fails as
-	 * "Swipe card not found" rather than on the assertion the test is making.
+	 * mounts its replacement. boundingBox() does not wait for it, so a gesture after a dismissal has to, or a loaded runner reports "Swipe card not found".
 	 */
 	private async cardBox(): Promise<{
 		x: number;

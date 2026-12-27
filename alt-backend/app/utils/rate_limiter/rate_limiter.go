@@ -82,8 +82,7 @@ func NewHostRateLimiter(interval time.Duration, burst ...int) *HostRateLimiter {
 //     rather than one per caller;
 //  2. the shared slot, when coordination is configured.
 //
-// Step 2 degrades (with a loud warning) to one request per interval in this
-// process if the arbiter is unreachable. Step 1 alone would let a burst through.
+// Without the arbiter, step 2 degrades (with a loud warning) to one request per interval, because step 1 alone lets a burst through.
 func (h *HostRateLimiter) WaitForHost(ctx context.Context, urlStr string) error {
 	parsedURL, err := url.Parse(urlStr)
 	if err != nil {

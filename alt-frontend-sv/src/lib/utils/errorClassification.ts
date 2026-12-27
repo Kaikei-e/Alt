@@ -31,10 +31,7 @@ export function summaryErrorMessage(err: unknown): string {
 		: "Could not summarize this article.";
 }
 
-/**
- * The sentence the server wrote, without the `[code]` connect-es puts in front.
- * alt-backend writes these for readers, with an Error ID to quote.
- */
+/** The sentence alt-backend wrote for the reader, with its Error ID, without the `[code]` connect-es puts in front. */
 export function serverMessage(err: unknown): string {
 	return ConnectError.from(err).rawMessage;
 }

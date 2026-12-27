@@ -1,8 +1,4 @@
-/**
- * Deleting a conversation cannot be undone: the server removes the row. A
- * second tap on the same spot used to land on the row that had just moved up,
- * so tapping "delete" twice removed two conversations.
- */
+// Deleting a conversation cannot be undone, and a second tap used to land on the row that had just moved up.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";

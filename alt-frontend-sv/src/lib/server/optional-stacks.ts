@@ -12,8 +12,7 @@ const STACKS = Object.keys(PEERS) as OptionalStack[];
 const LOOKUP_LIMIT_MS = 500;
 const PROBE_INTERVAL_MS = 10_000;
 
-// Never forgotten: Docker cannot resolve a stopped container either, and an
-// outage must not read as a stack that was never added.
+// Never forgotten: Docker cannot resolve a stopped container either, and an outage must not read as a stack that was never added.
 const seen = new Set<OptionalStack>();
 let probe: Promise<void> | undefined;
 let probedAt = 0;

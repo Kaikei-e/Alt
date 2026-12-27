@@ -7,12 +7,7 @@ import { expect, test } from "../fixtures/pomFixtures";
 import { gotoMobileRoute } from "../helpers/navigation";
 import { fulfillJson } from "../utils/mockHelpers";
 
-/**
- * A long list, left for another screen and returned to with the browser's back.
- *
- * SvelteKit puts the scroll position back while the page is still one screen
- * tall, so every list here used to come back at the top with page one only.
- */
+// SvelteKit restores the scroll position while the page is still one screen tall, so a long list used to come back at the top with page one only.
 const PAGE = 20;
 const TOTAL = 60;
 

@@ -109,8 +109,7 @@ func NewArticleUsecaseWithScrapingPolicy(
 	}
 }
 
-// NewPrefetchArticleUsecase is reader with another fetch class, for articles nobody has opened yet.
-// They share the fetches in flight: a reader who opens an article being warmed waits for that fetch.
+// NewPrefetchArticleUsecase is reader with another fetch class, for articles nobody has opened yet. Both share the fetches in flight.
 func NewPrefetchArticleUsecase(reader ArticleUsecase, articleFetcher fetch_article_port.FetchArticlePort) ArticleUsecase {
 	base, ok := reader.(*ArticleUsecaseImpl)
 	if !ok {
@@ -160,10 +159,7 @@ func (u *ArticleUsecaseImpl) FetchCompliantArticleWithRefresh(ctx context.Contex
 		logger.Logger.InfoContext(ctx, "Force refresh: skipping DB cache", "url", urlStr)
 	}
 
-	// 2-6. Ask the site's rules, fetch and extract — deduplicated via singleflight.
-	// Concurrent requests for the same URL share a single in-flight fetch. The rules
-	// are asked inside it because a granted check reserves the crawl-delay window,
-	// which would refuse a caller who only wants to share this fetch.
+	// 2-6. One fetch in flight per URL. The site's rules are asked inside it: a granted check reserves the crawl-delay window and would refuse a sharer.
 	// Use separate singleflight key for force refresh to avoid sharing with normal fetches.
 	sfKey := urlStr
 	if forceRefresh {
@@ -263,8 +259,7 @@ func (u *ArticleUsecaseImpl) FetchCompliantArticleWithRefresh(ctx context.Contex
 	return result.content, newID, result.ogImageURL, nil
 }
 
-// checkSiteRules asks robots.txt about this one article. Its answer is not kept:
-// a refusal covers a path, not the site, and lasts as long as the rule does.
+// checkSiteRules asks robots.txt about this one article. Its answer is not kept: a refusal covers a path and lasts as long as the rule does.
 func (u *ArticleUsecaseImpl) checkSiteRules(ctx context.Context, targetURL *url.URL) error {
 	urlStr := targetURL.String()
 

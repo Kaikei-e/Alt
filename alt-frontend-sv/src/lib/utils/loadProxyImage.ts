@@ -2,9 +2,8 @@
  * Status-aware loader for OG image proxy URLs.
  *
  * Fetches the proxied image through the per-host queue so it can read the HTTP
- * status: a transient rate-limit (429) is retried with backoff, while any other
- * refusal resolves to `absent` immediately. That includes 5xx: the proxy also
- * answers 502 when the origin says 403 or 404, and asking again rarely helps. This is what stops a transient failure from pinning the card to
+ * status: a rate-limit (429) is retried with backoff, any other refusal, also the 5xx the proxy gives for a 403 or 404, resolves to `absent`
+ * immediately. This is what stops a transient failure from pinning the card to
  * the fallback gradient — the bug behind the mark-as-read regression.
  *
  * Probing with fetch() rather than a bare <img src> is what gives us the

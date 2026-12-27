@@ -4,14 +4,7 @@ import { afterNavigate, snapshot } from "$app/navigation";
 /** Feeds are collected hourly, so a list this old has missed one round at most. */
 const FRESH_MS = 30 * 60 * 1000;
 
-/**
- * Gives a screen its state back when the reader returns to it from another one
- * with back or forward.
- *
- * SvelteKit also hands a snapshot back when an article opened over the screen
- * is closed, and after a reload. The first would undo what the reader did in
- * the article, and the second is a request for something new.
- */
+/** Gives a screen its state back on back or forward from another screen, but not when an article closes over it or after a reload. */
 export function rememberOnBack<T>(
 	id: string,
 	capture: () => T,
