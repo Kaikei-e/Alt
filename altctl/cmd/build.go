@@ -85,15 +85,8 @@ func runBuild(cmd *cobra.Command, args []string) error {
 		}
 	}
 
-	// Collect compose files
-	var files []string
-	for _, s := range stacks {
-		if s.ComposeFile != "" {
-			files = append(files, s.ComposeFile)
-		}
-	}
-
-	if len(files) == 0 {
+	inv := buildStackInvocation(stacks)
+	if len(inv.Services) == 0 {
 		printer.Warning("No compose files to build")
 		return nil
 	}
@@ -112,19 +105,16 @@ func runBuild(cmd *cobra.Command, args []string) error {
 	progress, _ := cmd.Flags().GetString("progress")
 
 	// Create compose client
-	client := compose.NewClient(
-		getProjectRoot(),
-		getComposeDir(),
-		logger,
-		dryRun,
-	)
+	client := newComposeClient()
 
 	// Build services
 	ctx, cancel := context.WithTimeout(cmd.Context(), 30*time.Minute)
 	defer cancel()
 
 	err = client.Build(ctx, compose.BuildOptions{
-		Files:    files,
+		Files:    inv.Files,
+		Services: inv.Services,
+		Profiles: inv.Profiles,
 		NoCache:  noCache,
 		Pull:     pull,
 		Parallel: parallel,
