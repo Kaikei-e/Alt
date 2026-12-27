@@ -305,6 +305,9 @@ message StreamTranslateResponse {
   optional string full_translation = 5;
   // Target language ISO-639-1 code of the translation
   string target_language = 6;
+  // Whether the article was too long and only its first part was translated.
+  // Set on the final response.
+  bool is_truncated = 7;
 }
 
 // =============================================================================

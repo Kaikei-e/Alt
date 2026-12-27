@@ -159,6 +159,32 @@ func TestStreamTranslate_ForwardsHeartbeatsBetweenChunks(t *testing.T) {
 	})
 }
 
+func TestStreamTranslate_ReportsThatOnlyTheFirstPartWasTranslated(t *testing.T) {
+	text := timedEvent{time.Second, `data: "first part"` + "\n\n"}
+	cases := map[string]struct {
+		events []timedEvent
+		want   bool
+	}{
+		"marked by the upstream": {[]timedEvent{text, {0, "event: truncated\ndata: \"\"\n\n"}}, true},
+		"whole article":          {[]timedEvent{text}, false},
+		"the word in the text":   {[]timedEvent{text, {0, `data: "event: truncated"` + "\n\n"}}, false},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				run := runTranslate(t, t.Context(), false, tc.events...)
+
+				require.NotNil(t, run.final(), "stream ended with %s", run.streamError)
+				assert.Equal(t, tc.want, run.final().GetIsTruncated())
+				assert.True(t, strings.HasPrefix(run.final().GetFullTranslation(), "first part"))
+				if tc.want {
+					assert.Equal(t, "first part", run.final().GetFullTranslation())
+				}
+			})
+		})
+	}
+}
+
 func TestStreamTranslate_StopsTheUpstreamWhenTheReaderLeaves(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
