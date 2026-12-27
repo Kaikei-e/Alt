@@ -245,6 +245,37 @@ describe("createReadTodayQueueStore", () => {
 		expect(store.items).toHaveLength(1);
 	});
 
+	it("does not put the reply to a queued article over a list loaded after it was sent", async () => {
+		let reply: (result: QueueArticleResult) => void = () => {};
+		const store = createReadTodayQueueStore({
+			now: () => QUEUED_AT,
+			getQueue: vi.fn(async () => ({
+				items: [makeQueueItem("queued-elsewhere")],
+				cap: 5,
+				readCountSince: 0,
+			})),
+			queueItem: () => new Promise((resolve) => (reply = resolve)),
+			unqueueItem: vi.fn(),
+		});
+
+		const queued = store.queue({
+			articleId: "art-1",
+			surface: ReadingSurface.GALLERY,
+		});
+		await store.refresh();
+		reply({
+			outcome: QueueArticleOutcome.QUEUED,
+			items: [makeQueueItem("removed-elsewhere"), makeQueueItem("art-1")],
+			cap: 7,
+		});
+		await queued;
+
+		expect(store.items.map((item) => item.articleId)).toEqual([
+			"queued-elsewhere",
+			"art-1",
+		]);
+	});
+
 	it("handles QUEUE_FULL without adding the item", async () => {
 		const fullItems = Array.from({ length: 7 }, (_, i) =>
 			makeQueueItem(`art-${i}`),
