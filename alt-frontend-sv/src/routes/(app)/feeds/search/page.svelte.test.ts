@@ -41,7 +41,11 @@ vi.mock("$app/state", () => ({
 }));
 
 const { gotoMock } = vi.hoisted(() => ({ gotoMock: vi.fn() }));
-vi.mock("$app/navigation", () => ({ goto: gotoMock }));
+vi.mock("$app/navigation", () => ({
+	afterNavigate: vi.fn(),
+	goto: gotoMock,
+	snapshot: vi.fn(),
+}));
 
 import Page from "./+page.svelte";
 

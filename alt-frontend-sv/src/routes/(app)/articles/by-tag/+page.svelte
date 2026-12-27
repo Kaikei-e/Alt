@@ -9,6 +9,7 @@ import {
 } from "#lib/connect/index.js";
 import { createLatestRequest } from "#lib/lists/latest-request.js";
 import { createLoadMore } from "#lib/lists/load-more.svelte.js";
+import { rememberList } from "#lib/lists/remember-list.js";
 import { isDesktop } from "#lib/stores/viewport.svelte.js";
 import { browser } from "$app/env";
 import { page } from "$app/state";
@@ -74,6 +75,30 @@ $effect(() => {
 	loadedTag = tagName;
 	void untrack(() => loadFirstPage(tagName));
 });
+
+rememberList(
+	"tag-articles",
+	() =>
+		isLoading || articles.length === 0
+			? null
+			: {
+					articles: $state.snapshot(articles),
+					nextCursor,
+					hasMore,
+					tag: loadedTag,
+				},
+	(saved) => {
+		if (saved.tag !== tagName) return;
+		latest.next();
+		more.reset();
+		isLoading = false;
+		error = null;
+		articles = saved.articles;
+		nextCursor = saved.nextCursor;
+		hasMore = saved.hasMore;
+		loadedTag = saved.tag;
+	},
+);
 </script>
 
 <svelte:head>

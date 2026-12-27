@@ -14,6 +14,7 @@ import FeedCard from "#lib/components/mobile/FeedCard.svelte";
 import MobileFeedExcludeFilter from "#lib/components/mobile/feeds/MobileFeedExcludeFilter.svelte";
 import type { ConnectFeedSource } from "#lib/connect/feeds.js";
 import { MARK_AS_READ_FAILED_MESSAGE } from "#lib/feeds/mark-as-read-feedback.js";
+import { rememberOnBack } from "#lib/lists/remember-list.js";
 import { renderFeedToReaderItem } from "#lib/reader/mappers.js";
 import {
 	closeReaderOverlay,
@@ -62,6 +63,13 @@ let filters = $state({
 	unreadOnly: arrivedOnPhone,
 	excludedFeedLinkIds: [] as string[],
 });
+rememberOnBack(
+	"feed-filters",
+	() => $state.snapshot(filters),
+	(saved) => {
+		filters = saved;
+	},
+);
 let feedGridApi = $state<FeedGridApi | null>(null);
 let feedSources = $state<ConnectFeedSource[]>([]);
 let isProcessingMarkAsRead = $state(false);

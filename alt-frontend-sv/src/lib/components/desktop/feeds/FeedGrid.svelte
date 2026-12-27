@@ -10,6 +10,7 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 	import { createLatestRequest } from "#lib/lists/latest-request.js";
 	import { createLoadMore } from "#lib/lists/load-more.svelte.js";
 	import { createPressHold } from "#lib/lists/press-hold.js";
+	import { rememberList } from "#lib/lists/remember-list.js";
 	import { readTodayQueue } from "#lib/reading/read-today-queue.svelte.js";
 	import type { RenderFeed } from "#lib/schema/feed.js";
 	import type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
@@ -398,6 +399,33 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 		loadedFilterKey = filterKey;
 		untrack(refresh);
 	});
+
+	rememberList(
+		"feed-grid",
+		() =>
+			isLoading || feeds.length === 0
+				? null
+				: {
+						feeds: $state.snapshot(feeds),
+						removed: [...removedUrls],
+						nextCursor,
+						hasNextPage,
+						filterKey: loadedFilterKey,
+					},
+		(saved) => {
+			// Page one is on its way by now, and would replace what is put back.
+			latest.next();
+			more.reset();
+			isLoading = false;
+			error = null;
+			feeds = saved.feeds;
+			removedUrls = new Set(saved.removed);
+			nextCursor = saved.nextCursor;
+			hasNextPage = saved.hasNextPage;
+			loadedFilterKey = saved.filterKey;
+			initialLoadDone = true;
+		},
+	);
 
 	$effect(() => {
 		if (excludeQueued && !readTodayQueue.hasLoaded && !readTodayQueue.isLoading) {

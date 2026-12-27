@@ -63,10 +63,10 @@ onMount(() => {
 					setQuery(next.query ?? "");
 				}}
 				onSearch={(words) => {
-					session.latest.next();
 					session.more.reset();
 					session.searched = words;
 					onSearch(words);
+					return session.latest.next();
 				}}
 				setFeedResults={(newResults) => {
 					session.results = newResults;

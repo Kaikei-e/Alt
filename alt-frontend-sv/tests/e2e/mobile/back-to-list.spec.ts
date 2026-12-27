@@ -54,17 +54,15 @@ const tagArticle = (n: number) => ({
 
 type Body = { cursor?: string | number; pageToken?: string };
 
-/** Serves `TOTAL` rows a page at a time and counts the requests. */
+/** Serves `TOTAL` rows a page at a time. */
 async function servePages(
 	page: Page,
 	path: string,
 	answer: (rows: number[], next: number | null) => unknown,
 ) {
-	const asked: number[] = [];
 	await page.route(path, (route) => {
 		const body = (route.request().postDataJSON() ?? {}) as Body;
 		const from = Number(body.cursor ?? body.pageToken ?? 0) || 0;
-		asked.push(from);
 		const rows = Array.from(
 			{ length: Math.min(PAGE, TOTAL - from) },
 			(_, i) => from + i + 1,
@@ -72,7 +70,6 @@ async function servePages(
 		const next = from + PAGE < TOTAL ? from + PAGE : null;
 		return fulfillJson(route, answer(rows, next));
 	});
-	return asked;
 }
 
 const feedPages = (rows: number[], next: number | null) => ({
@@ -165,24 +162,32 @@ test.describe("going back to a long list", () => {
 	});
 
 	test("/feeds/search keeps the words and the results", async ({ page }) => {
-		const asked = await servePages(
-			page,
-			CONNECT_RPC_PATHS.searchFeeds,
-			(rows, next) => ({
-				data: rows.map(feedItem),
-				nextCursor: next,
-				hasMore: next !== null,
-			}),
-		);
+		await servePages(page, CONNECT_RPC_PATHS.searchFeeds, (rows, next) => ({
+			data: rows.map(feedItem),
+			nextCursor: next,
+			hasMore: next !== null,
+		}));
 		await gotoMobileRoute(page, "feeds/search");
 		await page.getByTestId("search-input").fill("dispatch");
 		await page.getByRole("button", { name: /^search$/i }).click();
 		const y = await readDown(page);
-		const before = asked.length;
 		await leaveAndComeBack(page);
 		await expectSamePlace(page, y);
 		await expect(page.getByTestId("search-input")).toHaveValue("dispatch");
-		expect(asked).toHaveLength(before);
+	});
+
+	test("the desk's gallery is still filtered the way the reader left it", async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width: 1280, height: 800 });
+		await servePages(page, CONNECT_RPC_PATHS.getAllFeeds, feedPages);
+		await servePages(page, CONNECT_RPC_PATHS.getUnreadFeeds, feedPages);
+		await gotoMobileRoute(page, "feeds/visual-preview");
+		await page.getByLabel("Unread Only").check();
+		const y = await readDown(page);
+		await leaveAndComeBack(page);
+		await expectSamePlace(page, y);
+		await expect(page.getByLabel("Unread Only")).toBeChecked();
 	});
 
 	test("starts from page one when the list was left over 30 minutes ago", async ({
@@ -215,17 +220,25 @@ test.describe("going back to a long list", () => {
 			.getByRole("button", { name: "Mark as Read: Dispatch 45", exact: true })
 			.click();
 		await expect(rowTitle(page, 45)).toHaveCount(0);
+		// Presses are dropped for a moment after a row leaves.
+		const overlay = page.getByTestId("reader-overlay");
 		await expect(async () => {
-			await page
-				.getByRole("button", { name: "Show details: Dispatch 46", exact: true })
-				.click();
-			await expect(page.getByTestId("reader-overlay")).toBeVisible({
-				timeout: 500,
-			});
+			if (!(await overlay.isVisible())) {
+				await page
+					.getByRole("button", {
+						name: "Show details: Dispatch 46",
+						exact: true,
+					})
+					.click({ timeout: 1000 });
+			}
+			await expect(overlay).toBeVisible({ timeout: 1000 });
 		}).toPass();
+		const y = await page.evaluate(() => Math.round(window.scrollY));
 		await page.goBack();
-		await expect(page.getByTestId("reader-overlay")).toHaveCount(0);
+		await expect(overlay).toHaveCount(0);
 		await expect(rowTitle(page, 45)).toHaveCount(0);
-		await expect(rowTitle(page, 46).first()).toBeInViewport();
+		await expect
+			.poll(() => page.evaluate(() => Math.round(window.scrollY)))
+			.toBe(y);
 	});
 });

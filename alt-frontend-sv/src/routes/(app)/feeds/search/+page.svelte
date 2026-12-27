@@ -9,6 +9,7 @@ import { appendUniqueById } from "#lib/domain/feed/dedupe.js";
 import LoadFailed from "#lib/lists/LoadFailed.svelte";
 import { createLatestRequest } from "#lib/lists/latest-request.js";
 import { createLoadMore } from "#lib/lists/load-more.svelte.js";
+import { rememberList } from "#lib/lists/remember-list.js";
 import { renderFeedToReaderItem } from "#lib/reader/mappers.js";
 import { openReaderOverlay } from "#lib/reader/reader-overlay.svelte.js";
 import { ReadingSurface } from "#lib/reading/instrumentation.js";
@@ -164,6 +165,37 @@ async function loadMore() {
 		hasMore = result.has_more ?? false;
 	});
 }
+
+rememberList(
+	"feed-search",
+	() =>
+		feeds.length === 0 && mobileSearch.results.length === 0
+			? null
+			: $state.snapshot({
+					query: searchQuery,
+					desk: { searched: lastSearchedQuery, feeds, cursor, hasMore },
+					phone: {
+						searched: mobileSearch.searched,
+						results: mobileSearch.results,
+						cursor: mobileSearch.cursor,
+						hasMore: mobileSearch.hasMore,
+						searchTime: mobileSearch.searchTime,
+					},
+				}),
+	({ query, desk, phone }) => {
+		latest.next();
+		mobileSearch.latest.next();
+		isLoading = false;
+		mobileSearch.isLoading = false;
+		initialLoadDone = true;
+		searchQuery = query;
+		lastSearchedQuery = desk.searched;
+		feeds = desk.feeds;
+		cursor = desk.cursor;
+		hasMore = desk.hasMore;
+		Object.assign(mobileSearch, phone);
+	},
+);
 
 function handleKeyDown(event: KeyboardEvent) {
 	if (event.key === "Enter") {

@@ -28,7 +28,9 @@ const mockReplaceState = vi.fn(
 
 vi.mock("$app/navigation", () => ({
 	goto: vi.fn(),
+	afterNavigate: vi.fn(),
 	beforeNavigate: vi.fn(),
+	snapshot: vi.fn(),
 	pushState: (url: string | URL, state: { reader?: ReaderOverlayRouteState }) =>
 		mockPushState(url, state),
 	replaceState: (
