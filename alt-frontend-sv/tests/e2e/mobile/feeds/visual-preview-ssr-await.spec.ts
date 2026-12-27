@@ -7,7 +7,7 @@ import { expect, test } from "../../fixtures/pomFixtures";
 import { gotoMobileRoute } from "../../helpers/navigation";
 import { fulfillJson } from "../../utils/mockHelpers";
 
-const SUBSCRIPTIONS_EMPTY = { subscriptions: [] };
+const SUBSCRIPTIONS_EMPTY = { sources: [] };
 
 /**
  * Phase 5 regression: visual-preview SSR no longer streams the articleData

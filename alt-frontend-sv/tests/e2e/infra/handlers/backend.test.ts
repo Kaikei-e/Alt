@@ -413,7 +413,7 @@ describe("E2E mock backend server", () => {
 
 			const savedAnn = await postRpc("SaveArticleAnnotation", {
 				articleId,
-				stance: "ANNOTATION_STANCE_TAKEAWAY",
+				stance: "ANNOTATION_STANCE_INSIGHT",
 				note: "Key takeaway from test",
 			});
 			expect(savedAnn.status).toBe(200);

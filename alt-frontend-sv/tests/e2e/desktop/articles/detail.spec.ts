@@ -9,7 +9,7 @@ test.describe("Desktop Article Detail", () => {
 		await page.route(FETCH_CONTENT, (route) =>
 			fulfillJson(route, {
 				content: "<p>This is the article body content.</p>",
-				article_id: "art-123",
+				articleId: "art-123",
 			}),
 		);
 		await page.route("**/api/client/articles/content**", (route) =>
@@ -37,7 +37,7 @@ test.describe("Desktop Article Detail", () => {
 		await page.route(FETCH_CONTENT, (route) =>
 			fulfillJson(route, {
 				content: "<p>Content here.</p>",
-				article_id: "art-456",
+				articleId: "art-456",
 			}),
 		);
 		await page.route("**/api/client/articles/content**", (route) =>
@@ -63,7 +63,7 @@ test.describe("Desktop Article Detail", () => {
 		await page.route(FETCH_CONTENT, (route) =>
 			fulfillJson(route, {
 				content: `${"<p>Article body paragraph one. ".repeat(30)}</p>`,
-				article_id: "art-rail",
+				articleId: "art-rail",
 			}),
 		);
 		await page.route("**/api/client/articles/content**", (route) =>
@@ -109,7 +109,7 @@ test.describe("Desktop Article Detail", () => {
 		await page.route(FETCH_CONTENT, (route) =>
 			fulfillJson(route, {
 				content: longBody,
-				article_id: "art-measure",
+				articleId: "art-measure",
 			}),
 		);
 		await page.route("**/api/client/articles/content**", (route) =>
@@ -146,7 +146,7 @@ test.describe("Desktop Article Detail", () => {
 		await page.route(FETCH_CONTENT, (route) =>
 			fulfillJson(route, {
 				content: "<p>Mobile body.</p>",
-				article_id: "art-mobile",
+				articleId: "art-mobile",
 			}),
 		);
 		await page.route("**/api/client/articles/content**", (route) =>

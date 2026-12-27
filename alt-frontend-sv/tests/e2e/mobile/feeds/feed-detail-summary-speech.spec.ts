@@ -142,7 +142,7 @@ test.describe("Feed Detail Modal — AI summary speech playback", () => {
 		);
 		await page.route(
 			"**/api/v2/alt.feeds.v2.FeedService/ListSubscriptions",
-			(route) => fulfillJson(route, { subscriptions: [] }),
+			(route) => fulfillJson(route, { sources: [] }),
 		);
 		await page.route(CONNECT_RPC_PATHS.fetchArticleContent, (route) =>
 			fulfillJson(route, {

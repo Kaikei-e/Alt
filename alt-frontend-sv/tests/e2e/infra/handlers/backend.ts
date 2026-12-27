@@ -972,7 +972,7 @@ export function createBackendServer(): http.Server {
 				stance:
 					typeof body.stance === "string"
 						? body.stance
-						: "ANNOTATION_STANCE_TAKEAWAY",
+						: "ANNOTATION_STANCE_INSIGHT",
 				excerpt: typeof body.excerpt === "string" ? body.excerpt : "",
 				note: typeof body.note === "string" ? body.note : "",
 				createdAt:

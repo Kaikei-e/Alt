@@ -59,7 +59,7 @@ async function routeGallery(page: Page) {
 		fulfillJson(route, CONNECT_READ_FEEDS_EMPTY_RESPONSE),
 	);
 	await page.route(LIST_SUBSCRIPTIONS, (route) =>
-		fulfillJson(route, { subscriptions: [] }),
+		fulfillJson(route, { sources: [] }),
 	);
 	await page.route(BATCH_PREFETCH_IMAGES, (route) =>
 		fulfillJson(route, { results: [] }),
