@@ -170,6 +170,7 @@ paths = [
   "src/lib/connect/augur.ts",
 ]
 specs = [
+  "tests/e2e/desktop/augur/back-to-conversation.spec.ts",
   "tests/e2e/desktop/augur/chat.spec.ts",
   "tests/e2e/desktop/augur/citation-link.spec.ts",
   "tests/e2e/desktop/augur/citation-no-uuid-exposure.spec.ts",
