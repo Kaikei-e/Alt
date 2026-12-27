@@ -34,6 +34,7 @@ describe("ConversationList", () => {
 				onOpen: vi.fn(),
 				onDelete: vi.fn(),
 				onLoadMore: vi.fn(),
+				onRetry: vi.fn(),
 				onStartNew: vi.fn(),
 			},
 		});
@@ -56,6 +57,7 @@ describe("ConversationList", () => {
 				onOpen: vi.fn(),
 				onDelete: vi.fn(),
 				onLoadMore: vi.fn(),
+				onRetry: vi.fn(),
 				onStartNew: vi.fn(),
 			},
 		});
@@ -90,6 +92,7 @@ describe("ConversationList", () => {
 				onOpen,
 				onDelete,
 				onLoadMore: vi.fn(),
+				onRetry: vi.fn(),
 				onStartNew: vi.fn(),
 			},
 		});
@@ -113,6 +116,7 @@ describe("ConversationList", () => {
 				onOpen,
 				onDelete,
 				onLoadMore: vi.fn(),
+				onRetry: vi.fn(),
 				onStartNew: vi.fn(),
 			},
 		});

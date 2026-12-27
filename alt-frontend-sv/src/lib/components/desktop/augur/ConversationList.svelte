@@ -12,6 +12,7 @@ type Props = {
 	onOpen: (id: string) => void;
 	onDelete: (id: string) => Promise<void> | void;
 	onLoadMore: () => Promise<void> | void;
+	onRetry: () => Promise<void> | void;
 	onStartNew: () => void;
 };
 
@@ -23,6 +24,7 @@ let {
 	onOpen,
 	onDelete,
 	onLoadMore,
+	onRetry,
 	onStartNew,
 }: Props = $props();
 
@@ -89,7 +91,13 @@ async function confirmDelete() {
     <p class="error-message" role="alert">{errorMessage}</p>
   {/if}
 
-  {#if conversations.length === 0 && !isLoading}
+  {#if conversations.length === 0 && errorMessage}
+    <div class="load-more-wrap">
+      <button type="button" class="load-more" onclick={() => onRetry()}>
+        Retry
+      </button>
+    </div>
+  {:else if conversations.length === 0 && !isLoading}
     <div class="empty-state">
       <span class="empty-ornament" aria-hidden="true">◆</span>
       <p class="empty-heading">No conversations yet</p>
