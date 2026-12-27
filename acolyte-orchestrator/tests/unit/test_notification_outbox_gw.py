@@ -14,6 +14,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from structlog.testing import capture_logs
 
 from acolyte.domain.notification import MAX_ATTEMPTS
 from acolyte.gateway.postgres_notification_outbox_gw import PostgresNotificationOutboxGateway
@@ -26,8 +27,9 @@ SAMPLE_BACKLOG_AGE_SECONDS = 123.5
 
 
 class _FakeCursor:
-    def __init__(self, rows: Sequence[Sequence[Any]] | None) -> None:
+    def __init__(self, rows: Sequence[Sequence[Any]] | None, rowcount: int) -> None:
         self._rows = rows
+        self.rowcount = rowcount
 
     async def fetchone(self) -> Sequence[Any] | None:
         if not self._rows:
@@ -39,15 +41,16 @@ class _FakeCursor:
 
 
 class _FakeConnection:
-    def __init__(self, results: list[Sequence[Sequence[Any]] | None]) -> None:
+    def __init__(self, results: list[Sequence[Sequence[Any]] | None], *, updated_rows: int = 1) -> None:
         self._results = list(results)
+        self._updated_rows = updated_rows
         self.executed: list[tuple[str, list[Any] | None]] = []
         self.open_transactions = 0
 
     async def execute(self, query: str, params: list[Any] | None = None) -> _FakeCursor:
         self.executed.append((query, params))
         result = self._results.pop(0) if self._results else None
-        return _FakeCursor(result)
+        return _FakeCursor(result, self._updated_rows)
 
     def transaction(self) -> AbstractAsyncContextManager[None]:
         return self._tx()
@@ -146,12 +149,12 @@ async def test_mark_forwarded_is_terminal_and_stamps_when() -> None:
     conn = _FakeConnection([None])
     notification_id = uuid4()
 
-    await _gw(conn).mark_forwarded(notification_id)
+    assert await _gw(conn).mark_forwarded(notification_id, attempts=1)
 
     query, params = conn.executed[0]
     assert "state = 'forwarded'" in query
     assert "forwarded_at = clock_timestamp()" in query
-    assert params == [notification_id]
+    assert params == [notification_id, 1]
 
 
 @pytest.mark.asyncio
@@ -170,7 +173,7 @@ async def test_a_retryable_failure_goes_back_to_pending_with_a_jittered_delay() 
     # attempt 0 (first failure) → full jitter over [0, base=10s]
     assert 0.0 <= delay <= INITIAL_BACKOFF_MAX_SECONDS
     assert params[1] == "connection refused"
-    assert params[2] == notification_id
+    assert params[2:] == [notification_id, 1]
 
 
 @pytest.mark.asyncio
@@ -183,7 +186,24 @@ async def test_an_exhausted_row_is_declared_dead_instead_of_retried_forever() ->
     query, params = conn.executed[0]
     assert "state = 'dead'" in query
     assert "make_interval" not in query
-    assert params == ["410 gone", notification_id]
+    assert params == ["410 gone", notification_id, MAX_ATTEMPTS]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("write", ["forwarded", "rescheduled", "dead"])
+async def test_no_write_lands_on_a_row_another_relay_holds(write: str) -> None:
+    conn = _FakeConnection([None], updated_rows=0)
+    gw = _gw(conn)
+
+    with capture_logs() as logs:
+        if write == "forwarded":
+            held = await gw.mark_forwarded(uuid4(), attempts=1)
+        else:
+            held = await gw.mark_failed(uuid4(), attempts=MAX_ATTEMPTS if write == "dead" else 1, error="late")
+
+    assert held is False
+    assert conn.executed[0][0].endswith("WHERE id = %s AND state = 'forwarding' AND attempts = %s")
+    assert logs == [], "a row that was not buried must not be reported dead"
 
 
 @pytest.mark.asyncio

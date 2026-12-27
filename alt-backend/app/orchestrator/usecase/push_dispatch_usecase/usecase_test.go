@@ -25,6 +25,8 @@ type fakeDeliveries struct {
 	batch      []domain.PushDelivery
 	claimErr   error
 	releaseErr error
+	// lost names the rows another dispatcher has claimed since.
+	lost map[string]bool
 
 	sent         []string
 	dead         []recordedFinal
@@ -44,35 +46,44 @@ func (f *fakeDeliveries) BacklogAge(_ context.Context) (time.Duration, int64, in
 	return 0, 0, 0, nil
 }
 
-func (f *fakeDeliveries) MarkSent(ctx context.Context, id string, _ int) error {
+func (f *fakeDeliveries) MarkSent(ctx context.Context, delivery domain.PushDelivery, _ int) error {
 	f.ctxErrs = append(f.ctxErrs, ctx.Err())
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	f.sent = append(f.sent, id)
+	if f.lost[delivery.ID] {
+		return domain.ErrLeaseLost
+	}
+	f.sent = append(f.sent, delivery.ID)
 	return nil
 }
 
-func (f *fakeDeliveries) MarkDead(ctx context.Context, id string, status int, reason string) error {
+func (f *fakeDeliveries) MarkDead(ctx context.Context, delivery domain.PushDelivery, status int, reason string) error {
 	f.ctxErrs = append(f.ctxErrs, ctx.Err())
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	f.dead = append(f.dead, recordedFinal{deliveryID: id, statusCode: status, reason: reason})
+	if f.lost[delivery.ID] {
+		return domain.ErrLeaseLost
+	}
+	f.dead = append(f.dead, recordedFinal{deliveryID: delivery.ID, statusCode: status, reason: reason})
 	return nil
 }
 
-func (f *fakeDeliveries) Release(ctx context.Context, id string, retryAfter time.Duration, status int, reason string) error {
+func (f *fakeDeliveries) Release(ctx context.Context, delivery domain.PushDelivery, retryAfter time.Duration, status int, reason string) error {
 	f.releaseCalls++
 	f.ctxErrs = append(f.ctxErrs, ctx.Err())
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if f.lost[delivery.ID] {
+		return domain.ErrLeaseLost
+	}
 	if f.releaseErr != nil {
 		return f.releaseErr
 	}
 	f.released = append(f.released, recordedFinal{
-		deliveryID: id, statusCode: status, reason: reason, retryAfter: retryAfter,
+		deliveryID: delivery.ID, statusCode: status, reason: reason, retryAfter: retryAfter,
 	})
 	return nil
 }

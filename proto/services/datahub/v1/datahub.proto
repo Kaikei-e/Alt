@@ -645,6 +645,9 @@ message OutboxEvent {
   bytes payload = 3;
   OutboxEventStatus status = 4;
   google.protobuf.Timestamp created_at = 5;
+  // When this claim runs out. It also names the claim: every claim moves it, so
+  // the caller hands it back when it closes the row.
+  google.protobuf.Timestamp lease_expires_at = 6;
 }
 
 message ClaimOutboxBatchRequest {
@@ -663,12 +666,22 @@ message MarkOutboxProcessedRequest {
   // to ReleaseOutboxEvent and PROCESSING belongs to ClaimOutboxBatch.
   OutboxEventStatus status = 2;
   string error_message = 3;
+  // OutboxEvent.lease_expires_at of the claimed row, unchanged. If another
+  // worker has claimed the row since, nothing is written and the answer is
+  // FailedPrecondition. Unset means the caller did not say; the row is then
+  // only checked for being PROCESSING.
+  google.protobuf.Timestamp lease_expires_at = 4;
 }
 
 message MarkOutboxProcessedResponse {}
 
 message ReleaseOutboxEventRequest {
   string id = 1;
+  // OutboxEvent.lease_expires_at of the claimed row, unchanged. If another
+  // worker has claimed the row since, nothing is written and the answer is
+  // FailedPrecondition. Unset means the caller did not say; the row is then
+  // only checked for being PROCESSING.
+  google.protobuf.Timestamp lease_expires_at = 2;
 }
 
 message ReleaseOutboxEventResponse {}
@@ -2396,6 +2409,11 @@ message MarkNotificationSentRequest {
   // The push service's HTTP status. Recorded even on success: a 201 and a 200
   // from different push services are the forensic record of which one took it.
   int32 status_code = 2;
+  // PushDelivery.attempts of the claimed row, which names the claim. If another
+  // dispatcher has claimed the row since, nothing is written and the answer is
+  // FailedPrecondition. 0 means the caller did not say; the row is then only
+  // checked for being SENDING.
+  int32 attempt = 3;
 }
 
 message MarkNotificationSentResponse {}
@@ -2409,6 +2427,11 @@ message ReleaseNotificationRequest {
   // Why the attempt did not complete. Recorded on the row, not only in the
   // dispatcher's log.
   string error_message = 3;
+  // PushDelivery.attempts of the claimed row, which names the claim. If another
+  // dispatcher has claimed the row since, nothing is written and the answer is
+  // FailedPrecondition. 0 means the caller did not say; the row is then only
+  // checked for being SENDING.
+  int32 attempt = 4;
 }
 
 message ReleaseNotificationResponse {}
@@ -2419,6 +2442,11 @@ message MarkNotificationDeadRequest {
   // reached a response — a dial failure, a timeout, a context cancellation.
   int32 status_code = 2;
   string error_message = 3;
+  // PushDelivery.attempts of the claimed row, which names the claim. If another
+  // dispatcher has claimed the row since, nothing is written and the answer is
+  // FailedPrecondition. 0 means the caller did not say; the row is then only
+  // checked for being SENDING.
+  int32 attempt = 4;
 }
 
 message MarkNotificationDeadResponse {}

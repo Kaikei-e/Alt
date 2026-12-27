@@ -28,7 +28,8 @@ const (
 		UPDATE outbox_events
 		SET status = 'PROCESSING',
 		    next_attempt_at = clock_timestamp() + make_interval(secs => $2::double precision)
-		WHERE id = $1`
+		WHERE id = $1
+		RETURNING next_attempt_at`
 
 	modelStatusWrite = `
 		UPDATE outbox_events
@@ -36,7 +37,9 @@ const (
 		    processed_at = $2,
 		    error_message = $3,
 		    next_attempt_at = CASE WHEN $1 = 'PENDING' THEN clock_timestamp() ELSE next_attempt_at END
-		WHERE id = $4`
+		WHERE id = $4
+		  AND status = 'PROCESSING'
+		  AND ($5::timestamptz IS NULL OR next_attempt_at = $5::timestamptz)`
 
 	modelInsert = `INSERT INTO outbox_events (event_type, payload) VALUES ($1, $2)`
 )
@@ -58,9 +61,10 @@ func TestModelConformance_Claim(t *testing.T) {
 		WillReturnRows(pgxmock.NewRows([]string{"id", "event_type", "payload", "status", "created_at"}).
 			AddRow(older, "ARTICLE_UPSERT", []byte(`{}`), "PROCESSING", time.Unix(1, 0)).
 			AddRow(newer, "ARTICLE_UPSERT", []byte(`{}`), "PENDING", time.Unix(2, 0)))
+	lease := time.Unix(1000, 0)
 	for _, id := range []uuid.UUID{older, newer} {
-		mock.ExpectExec(modelLease).WithArgs(id.String(), (15 * time.Minute).Seconds()).
-			WillReturnResult(pgxmock.NewResult("UPDATE", 1))
+		mock.ExpectQuery(modelLease).WithArgs(id.String(), (15 * time.Minute).Seconds()).
+			WillReturnRows(pgxmock.NewRows([]string{"next_attempt_at"}).AddRow(lease))
 	}
 	mock.ExpectCommit()
 
@@ -68,16 +72,18 @@ func TestModelConformance_Claim(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, events, 2)
 	require.Equal(t, older.String(), events[0].ID)
+	require.Equal(t, lease, events[0].LeaseExpiresAt)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-// WriteStatus in the model: a release makes the row due at once.
+// WriteStatus in the model: only a PROCESSING row is written, and a release makes it due at once.
 func TestModelConformance_StatusWrite(t *testing.T) {
 	mock := newExactMock(t)
-	mock.ExpectExec(modelStatusWrite).WithArgs("PENDING", nil, (*string)(nil), "row").
+	lease := time.Unix(1000, 0)
+	mock.ExpectExec(modelStatusWrite).WithArgs("PENDING", nil, (*string)(nil), "row", &lease).
 		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
 
-	require.NoError(t, (&OutboxRepository{pool: mock}).UpdateOutboxEventStatus(context.Background(), "row", "PENDING", nil))
+	require.NoError(t, (&OutboxRepository{pool: mock}).UpdateOutboxEventStatus(context.Background(), "row", lease, "PENDING", nil))
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 

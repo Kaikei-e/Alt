@@ -50,8 +50,11 @@ def _pending(*, attempts: int = 1) -> PendingNotification:
 
 
 class _FakeOutbox:
-    def __init__(self, batches: Sequence[Sequence[PendingNotification]], *, oldest_age: float = 0.0) -> None:
+    def __init__(
+        self, batches: Sequence[Sequence[PendingNotification]], *, oldest_age: float = 0.0, holds_lease: bool = True
+    ) -> None:
         self._batches = [list(b) for b in batches]
+        self._holds_lease = holds_lease
         self._oldest_age = oldest_age
         self.events: list[tuple[str, object]] = []
 
@@ -59,11 +62,13 @@ class _FakeOutbox:
         self.events.append(("claim", (worker_id, limit)))
         return self._batches.pop(0) if self._batches else []
 
-    async def mark_forwarded(self, notification_id: UUID) -> None:
-        self.events.append(("forwarded", notification_id))
+    async def mark_forwarded(self, notification_id: UUID, attempts: int) -> bool:
+        self.events.append(("forwarded", (notification_id, attempts)))
+        return self._holds_lease
 
-    async def mark_failed(self, notification_id: UUID, attempts: int, error: str) -> None:
+    async def mark_failed(self, notification_id: UUID, attempts: int, error: str) -> bool:
         self.events.append(("failed", (notification_id, attempts, error)))
+        return self._holds_lease
 
     async def oldest_pending_age_seconds(self) -> float:
         self.events.append(("age", None))
@@ -106,7 +111,7 @@ async def test_forwards_each_claimed_row_then_marks_it() -> None:
     assert forwarder.forwarded == [row]
     kinds = [name for name, _ in outbox.events]
     assert kinds.index("claim") < kinds.index("forwarded")
-    assert ("forwarded", row.notification_id) in outbox.events
+    assert ("forwarded", (row.notification_id, row.attempts)) in outbox.events
 
 
 @pytest.mark.asyncio
@@ -158,8 +163,23 @@ async def test_one_bad_row_does_not_strand_the_rest_of_the_batch() -> None:
     forwarded = await relay.tick()
 
     assert forwarded == 1
-    assert ("forwarded", second.notification_id) in outbox.events
+    assert ("forwarded", (second.notification_id, second.attempts)) in outbox.events
     assert any(name == "failed" for name, _ in outbox.events)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fail_with", [None, RuntimeError("data-hub unavailable")])
+async def test_a_row_another_relay_took_over_is_warned_about_and_not_counted(fail_with: Exception | None) -> None:
+    outbox = _FakeOutbox([[_pending(), _pending()]], holds_lease=False)
+    forwarder = _FakeForwarder(fail_with=fail_with)
+
+    with capture_logs() as logs:
+        forwarded = await _relay(outbox, forwarder).tick()
+
+    assert forwarded == 0
+    lost = [entry["log_level"] for entry in logs if entry["event"] == "notification_lease_lost"]
+    assert lost == ["warning"] * len(forwarder.forwarded)
+    assert len(lost) > 1, "the rest of the batch still goes out"
 
 
 @pytest.mark.asyncio

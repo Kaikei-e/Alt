@@ -52,11 +52,15 @@ func (m *stubJobRepoCompletion) DequeueJobs(_ context.Context, limit int) ([]*do
 
 func (m *stubJobRepoCompletion) RecoverStuckJobs(_ context.Context) (int64, error) { return 0, nil }
 
-func (m *stubJobRepoCompletion) UpdateJobStatus(_ context.Context, jobID string, status domain.SummarizeJobStatus, summary string, errorMsg string) error {
+func (m *stubJobRepoCompletion) HoldsLease(context.Context, *domain.SummarizeJob) (bool, error) {
+	return true, nil
+}
+
+func (m *stubJobRepoCompletion) UpdateJobStatus(_ context.Context, job *domain.SummarizeJob, status domain.SummarizeJobStatus, summary string, errorMsg string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.updates = append(m.updates, statusUpdateCall{
-		jobID:    jobID,
+		jobID:    job.JobID.String(),
 		status:   status,
 		summary:  summary,
 		errorMsg: errorMsg,
@@ -64,14 +68,14 @@ func (m *stubJobRepoCompletion) UpdateJobStatus(_ context.Context, jobID string,
 	return nil
 }
 
-func (m *stubJobRepoCompletion) CompleteJobWithNotification(_ context.Context, jobID, summary, userID, articleID string) error {
+func (m *stubJobRepoCompletion) CompleteJobWithNotification(_ context.Context, job *domain.SummarizeJob, summary, userID string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.completions = append(m.completions, completionCall{
-		jobID:     jobID,
+		jobID:     job.JobID.String(),
 		summary:   summary,
 		userID:    userID,
-		articleID: articleID,
+		articleID: job.ArticleID,
 	})
 	return nil
 }

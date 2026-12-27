@@ -355,11 +355,45 @@ func (r *summarizeJobRepository) GetJob(ctx context.Context, jobID string) (*dom
 	return &job, nil
 }
 
-// UpdateJobStatus updates the status of a summarization job.
-func (r *summarizeJobRepository) UpdateJobStatus(ctx context.Context, jobID string, status domain.SummarizeJobStatus, summary string, errorMessage string) error {
-	if jobID == "" {
-		r.logger.ErrorContext(ctx, "job ID cannot be empty")
+// requireLease rejects a job that did not come from DequeueJobs: only started_at proves who holds the row.
+func requireLease(job *domain.SummarizeJob) error {
+	if job == nil || job.JobID == uuid.Nil {
 		return fmt.Errorf("job ID cannot be empty")
+	}
+	if job.StartedAt == nil {
+		return fmt.Errorf("job %s was not dequeued: started_at is empty", job.JobID)
+	}
+	return nil
+}
+
+const holdsJobLeaseQuery = `
+		SELECT EXISTS (
+			SELECT 1 FROM summarize_job_queue
+			WHERE job_id = $1 AND status = 'running' AND started_at = $2
+		)
+	`
+
+// HoldsLease reports whether the caller still owns a job it dequeued.
+func (r *summarizeJobRepository) HoldsLease(ctx context.Context, job *domain.SummarizeJob) (bool, error) {
+	if err := requireLease(job); err != nil {
+		return false, err
+	}
+	if r.db == nil {
+		return false, fmt.Errorf("database connection is nil")
+	}
+
+	var held bool
+	if err := r.db.QueryRow(ctx, holdsJobLeaseQuery, job.JobID.String(), *job.StartedAt).Scan(&held); err != nil {
+		return false, fmt.Errorf("check summarization job lease: %w", err)
+	}
+	return held, nil
+}
+
+// UpdateJobStatus matches started_at because every dequeue changes it: an old one means another worker has the job.
+func (r *summarizeJobRepository) UpdateJobStatus(ctx context.Context, job *domain.SummarizeJob, status domain.SummarizeJobStatus, summary string, errorMessage string) error {
+	if err := requireLease(job); err != nil {
+		r.logger.ErrorContext(ctx, "cannot update summarization job status", "error", err)
+		return err
 	}
 
 	if r.db == nil {
@@ -367,6 +401,7 @@ func (r *summarizeJobRepository) UpdateJobStatus(ctx context.Context, jobID stri
 		return fmt.Errorf("database connection is nil")
 	}
 
+	jobID := job.JobID.String()
 	r.logger.InfoContext(ctx, "updating summarization job status", "job_id", jobID, "status", status)
 
 	now := time.Now()
@@ -378,19 +413,12 @@ func (r *summarizeJobRepository) UpdateJobStatus(ctx context.Context, jobID stri
 		query = `
 			UPDATE summarize_job_queue
 			SET status = $1, started_at = NULL
-			WHERE job_id = $2 AND status = 'running'
+			WHERE job_id = $2 AND status = 'running' AND started_at = $3
 		`
-		args = []interface{}{string(status), jobID}
-	case domain.SummarizeJobStatusRunning:
-		query = `
-			UPDATE summarize_job_queue
-			SET status = $1, started_at = $2
-			WHERE job_id = $3
-		`
-		args = []interface{}{string(status), now, jobID}
+		args = []interface{}{string(status), jobID, *job.StartedAt}
 	case domain.SummarizeJobStatusCompleted:
 		query = completeJobQuery
-		args = []interface{}{summary, now, errorMessage, jobID}
+		args = []interface{}{summary, now, errorMessage, jobID, *job.StartedAt}
 	case domain.SummarizeJobStatusFailed:
 		// When a job fails:
 		// - If retry_count + 1 >= max_retries: move to failed (retry-exhausted
@@ -414,23 +442,18 @@ func (r *summarizeJobRepository) UpdateJobStatus(ctx context.Context, jobID stri
 					ELSE completed_at
 				END,
 				retry_count = retry_count + 1
-			WHERE job_id = $3
+			WHERE job_id = $3 AND status = 'running' AND started_at = $4
 		`
-		args = []interface{}{errorMessage, now, jobID}
+		args = []interface{}{errorMessage, now, jobID, *job.StartedAt}
 	case domain.SummarizeJobStatusDeadLetter:
 		query = `
 			UPDATE summarize_job_queue
 			SET status = $1, error_message = $2, completed_at = $3
-			WHERE job_id = $4
+			WHERE job_id = $4 AND status = 'running' AND started_at = $5
 		`
-		args = []interface{}{string(status), errorMessage, now, jobID}
+		args = []interface{}{string(status), errorMessage, now, jobID, *job.StartedAt}
 	default:
-		query = `
-			UPDATE summarize_job_queue
-			SET status = $1
-			WHERE job_id = $2
-		`
-		args = []interface{}{string(status), jobID}
+		return fmt.Errorf("status %q does not end a summarization job's lease", status)
 	}
 
 	result, err := r.db.Exec(ctx, query, args...)
@@ -440,8 +463,7 @@ func (r *summarizeJobRepository) UpdateJobStatus(ctx context.Context, jobID stri
 	}
 
 	if result.RowsAffected() == 0 {
-		r.logger.WarnContext(ctx, "no rows affected when updating job status", "job_id", jobID)
-		return fmt.Errorf("summarization job not found")
+		return fmt.Errorf("summarization job %s: %w", jobID, domain.ErrLeaseLost)
 	}
 
 	r.logger.InfoContext(ctx, "summarization job status updated successfully",
@@ -458,7 +480,7 @@ func (r *summarizeJobRepository) UpdateJobStatus(ctx context.Context, jobID stri
 const completeJobQuery = `
 		UPDATE summarize_job_queue
 		SET status = 'completed', summary = $1, completed_at = $2, error_message = $3
-		WHERE job_id = $4
+		WHERE job_id = $4 AND status = 'running' AND started_at = $5
 	`
 
 // enqueueNotificationQuery inserts the outbox row that a relay later forwards
@@ -508,14 +530,14 @@ func summaryReadyPayload(articleID string) ([]byte, error) {
 // commits. Splitting the two — completing here and calling alt-data-hub
 // separately — would be a dual write, and every failure of the second half
 // would silently lose a user-visible notification.
-func (r *summarizeJobRepository) CompleteJobWithNotification(ctx context.Context, jobID, summary, userID, articleID string) error {
-	if jobID == "" {
-		return fmt.Errorf("job ID cannot be empty")
+func (r *summarizeJobRepository) CompleteJobWithNotification(ctx context.Context, job *domain.SummarizeJob, summary, userID string) error {
+	if err := requireLease(job); err != nil {
+		return err
 	}
 	if userID == "" {
 		return fmt.Errorf("user ID cannot be empty: a notification with no recipient cannot be enqueued")
 	}
-	if articleID == "" {
+	if job.ArticleID == "" {
 		return fmt.Errorf("article ID cannot be empty: the notification has no navigate target")
 	}
 	if r.db == nil {
@@ -523,7 +545,8 @@ func (r *summarizeJobRepository) CompleteJobWithNotification(ctx context.Context
 		return fmt.Errorf("database connection is nil")
 	}
 
-	payload, err := summaryReadyPayload(articleID)
+	jobID := job.JobID.String()
+	payload, err := summaryReadyPayload(job.ArticleID)
 	if err != nil {
 		return err
 	}
@@ -539,14 +562,13 @@ func (r *summarizeJobRepository) CompleteJobWithNotification(ctx context.Context
 		_ = tx.Rollback(ctx)
 	}()
 
-	result, err := tx.Exec(ctx, completeJobQuery, summary, completedAt, "", jobID)
+	result, err := tx.Exec(ctx, completeJobQuery, summary, completedAt, "", jobID, *job.StartedAt)
 	if err != nil {
 		r.logger.ErrorContext(ctx, "failed to complete summarization job", "error", err, "job_id", jobID)
 		return fmt.Errorf("failed to complete summarization job: %w", err)
 	}
 	if result.RowsAffected() == 0 {
-		r.logger.WarnContext(ctx, "no rows affected when completing job", "job_id", jobID)
-		return fmt.Errorf("summarization job not found")
+		return fmt.Errorf("summarization job %s: %w", jobID, domain.ErrLeaseLost)
 	}
 
 	// occurred_at is completedAt, not a second clock read: the notification
@@ -570,7 +592,7 @@ func (r *summarizeJobRepository) CompleteJobWithNotification(ctx context.Context
 
 	r.logger.InfoContext(ctx, "summarization job completed and notification enqueued",
 		"job_id", jobID,
-		"article_id", articleID,
+		"article_id", job.ArticleID,
 		"dedupe_key", summaryReadyDedupeKey(jobID))
 	return nil
 }
@@ -731,7 +753,7 @@ func (r *summarizeJobRepository) DequeueJobs(ctx context.Context, limit int) ([]
 	return jobs, nil
 }
 
-// RecoverStuckJobs resets jobs stuck in 'running' status for more than 10 minutes back to 'pending'.
+// RecoverStuckJobs returns running jobs whose lease has expired to 'pending'.
 func (r *summarizeJobRepository) RecoverStuckJobs(ctx context.Context) (int64, error) {
 	if r.db == nil {
 		r.logger.ErrorContext(ctx, "database connection is nil")
@@ -742,10 +764,10 @@ func (r *summarizeJobRepository) RecoverStuckJobs(ctx context.Context) (int64, e
 		UPDATE summarize_job_queue
 		SET status = 'pending', started_at = NULL
 		WHERE status = 'running'
-		  AND started_at < NOW() - interval '10 minutes'
+		  AND started_at < NOW() - make_interval(secs => $1)
 	`
 
-	result, err := r.db.Exec(ctx, query)
+	result, err := r.db.Exec(ctx, query, domain.SummarizeJobLease.Seconds())
 	if err != nil {
 		r.logger.ErrorContext(ctx, "failed to recover stuck jobs", "error", err)
 		return 0, fmt.Errorf("failed to recover stuck jobs: %w", err)

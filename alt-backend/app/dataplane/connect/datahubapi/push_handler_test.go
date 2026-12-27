@@ -94,15 +94,15 @@ func (f *fakePushDeliveryPort) ClaimBatch(_ context.Context, _ string, _ int, _ 
 	return f.claimedBatch, f.claimErr
 }
 
-func (f *fakePushDeliveryPort) MarkSent(_ context.Context, _ string, _ int) error {
+func (f *fakePushDeliveryPort) MarkSent(_ context.Context, _ string, _, _ int) error {
 	return f.markSentErr
 }
 
-func (f *fakePushDeliveryPort) Release(_ context.Context, _ string, _ time.Time, _ string) error {
+func (f *fakePushDeliveryPort) Release(_ context.Context, _ string, _ int, _ time.Time, _ string) error {
 	return f.releaseErr
 }
 
-func (f *fakePushDeliveryPort) MarkDead(_ context.Context, _ string, _ int, _ string) error {
+func (f *fakePushDeliveryPort) MarkDead(_ context.Context, _ string, _, _ int, _ string) error {
 	return f.markDeadErr
 }
 

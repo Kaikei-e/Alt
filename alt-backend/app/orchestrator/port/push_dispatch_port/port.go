@@ -48,12 +48,13 @@ type DeliveryPort interface {
 	// next_attempt_at itself, so a row abandoned by a crashed dispatcher is
 	// re-claimed by the same query rather than by a separate sweeper.
 	ClaimBatch(ctx context.Context, limit int) ([]domain.PushDelivery, error)
-	MarkSent(ctx context.Context, deliveryID string, statusCode int) error
+	// MarkSent, MarkDead and Release return domain.ErrLeaseLost when another dispatcher has claimed the row since.
+	MarkSent(ctx context.Context, delivery domain.PushDelivery, statusCode int) error
 	// MarkDead ends the row's life. reason is kept short and free of the
 	// endpoint, which is a capability URL.
-	MarkDead(ctx context.Context, deliveryID string, statusCode int, reason string) error
+	MarkDead(ctx context.Context, delivery domain.PushDelivery, statusCode int, reason string) error
 	// Release returns a row to the queue with a new attempt time.
-	Release(ctx context.Context, deliveryID string, retryAfter time.Duration, statusCode int, reason string) error
+	Release(ctx context.Context, delivery domain.PushDelivery, retryAfter time.Duration, statusCode int, reason string) error
 	// BacklogAge reports how old the oldest undelivered row is, how many are
 	// waiting, and how many devices are registered to receive them.
 	//

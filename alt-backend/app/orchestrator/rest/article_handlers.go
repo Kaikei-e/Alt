@@ -262,6 +262,9 @@ func handleFetchArticleTags(container *di.ApplicationComponents) echo.HandlerFun
 			c.Response().Header().Set("Retry-After", strconv.Itoa(max(1, int(math.Ceil(budgetErr.RetryAfter.Seconds())))))
 			return c.JSON(http.StatusTooManyRequests, map[string]string{"error": "rate limit exceeded"})
 		}
+		if errors.Is(err, domain.ErrArticleNotFound) {
+			return c.JSON(http.StatusNotFound, map[string]string{"error": "article not found"})
+		}
 		if err != nil {
 			return resterr.HandleError(c, err, "fetch_article_tags")
 		}

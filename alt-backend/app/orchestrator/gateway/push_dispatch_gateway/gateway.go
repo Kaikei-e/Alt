@@ -47,20 +47,20 @@ func (g *DeliveryGateway) ClaimBatch(ctx context.Context, limit int) ([]domain.P
 	return g.inner.ClaimBatch(ctx, g.lockedBy, limit, claimLease)
 }
 
-func (g *DeliveryGateway) MarkSent(ctx context.Context, deliveryID string, statusCode int) error {
-	return g.inner.MarkSent(ctx, deliveryID, statusCode)
+func (g *DeliveryGateway) MarkSent(ctx context.Context, delivery domain.PushDelivery, statusCode int) error {
+	return g.inner.MarkSent(ctx, delivery.ID, delivery.Attempts, statusCode)
 }
 
-func (g *DeliveryGateway) MarkDead(ctx context.Context, deliveryID string, statusCode int, reason string) error {
-	return g.inner.MarkDead(ctx, deliveryID, statusCode, reason)
+func (g *DeliveryGateway) MarkDead(ctx context.Context, delivery domain.PushDelivery, statusCode int, reason string) error {
+	return g.inner.MarkDead(ctx, delivery.ID, delivery.Attempts, statusCode, reason)
 }
 
-func (g *DeliveryGateway) Release(ctx context.Context, deliveryID string, retryAfter time.Duration, statusCode int, reason string) error {
+func (g *DeliveryGateway) Release(ctx context.Context, delivery domain.PushDelivery, retryAfter time.Duration, statusCode int, reason string) error {
 	// The reason carries the status because the data plane's Release takes only
 	// a message; losing the code would make "why is this row still retrying"
 	// unanswerable from the row alone.
 	message := fmt.Sprintf("%s (status %d)", reason, statusCode)
-	return g.inner.Release(ctx, deliveryID, g.nowFn().Add(retryAfter), message)
+	return g.inner.Release(ctx, delivery.ID, delivery.Attempts, g.nowFn().Add(retryAfter), message)
 }
 
 func (g *DeliveryGateway) BacklogAge(ctx context.Context) (time.Duration, int64, int64, error) {

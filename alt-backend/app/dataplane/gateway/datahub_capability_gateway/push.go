@@ -82,9 +82,9 @@ func (g *PushSubscriptionGateway) ListForUser(ctx context.Context, userID string
 type pushDeliveryDriver interface {
 	EnqueueNotification(ctx context.Context, in domain.NotificationEnqueue) (int, int, error)
 	ClaimPushDeliveryBatch(ctx context.Context, lockedBy string, limit int, lease time.Duration) ([]domain.PushDelivery, error)
-	MarkPushDeliverySent(ctx context.Context, id string, statusCode int) error
-	ReleasePushDelivery(ctx context.Context, id string, nextAttemptAt time.Time, errorMessage string) error
-	MarkPushDeliveryDead(ctx context.Context, id string, statusCode int, errorMessage string) error
+	MarkPushDeliverySent(ctx context.Context, id string, attempt, statusCode int) error
+	ReleasePushDelivery(ctx context.Context, id string, attempt int, nextAttemptAt time.Time, errorMessage string) error
+	MarkPushDeliveryDead(ctx context.Context, id string, attempt, statusCode int, errorMessage string) error
 	PushDeliveryBacklogAge(ctx context.Context) (time.Duration, int64, int64, error)
 }
 
@@ -113,23 +113,23 @@ func (g *PushDeliveryGateway) ClaimBatch(ctx context.Context, lockedBy string, l
 	return deliveries, nil
 }
 
-func (g *PushDeliveryGateway) MarkSent(ctx context.Context, id string, statusCode int) error {
-	if err := g.db.MarkPushDeliverySent(ctx, id, statusCode); err != nil {
-		return fmt.Errorf("mark push delivery %s sent: %w", id, err)
+func (g *PushDeliveryGateway) MarkSent(ctx context.Context, id string, attempt, statusCode int) error {
+	if err := g.db.MarkPushDeliverySent(ctx, id, attempt, statusCode); err != nil {
+		return fmt.Errorf("mark push delivery %s sent: %w", id, leaseError(err))
 	}
 	return nil
 }
 
-func (g *PushDeliveryGateway) Release(ctx context.Context, id string, nextAttemptAt time.Time, errorMessage string) error {
-	if err := g.db.ReleasePushDelivery(ctx, id, nextAttemptAt, errorMessage); err != nil {
-		return fmt.Errorf("release push delivery %s: %w", id, err)
+func (g *PushDeliveryGateway) Release(ctx context.Context, id string, attempt int, nextAttemptAt time.Time, errorMessage string) error {
+	if err := g.db.ReleasePushDelivery(ctx, id, attempt, nextAttemptAt, errorMessage); err != nil {
+		return fmt.Errorf("release push delivery %s: %w", id, leaseError(err))
 	}
 	return nil
 }
 
-func (g *PushDeliveryGateway) MarkDead(ctx context.Context, id string, statusCode int, errorMessage string) error {
-	if err := g.db.MarkPushDeliveryDead(ctx, id, statusCode, errorMessage); err != nil {
-		return fmt.Errorf("mark push delivery %s dead: %w", id, err)
+func (g *PushDeliveryGateway) MarkDead(ctx context.Context, id string, attempt, statusCode int, errorMessage string) error {
+	if err := g.db.MarkPushDeliveryDead(ctx, id, attempt, statusCode, errorMessage); err != nil {
+		return fmt.Errorf("mark push delivery %s dead: %w", id, leaseError(err))
 	}
 	return nil
 }

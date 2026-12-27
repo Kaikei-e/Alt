@@ -40,7 +40,7 @@ class RelayNotificationsUsecase:
         self._batch_size = batch_size
 
     async def tick(self) -> int:
-        """Drain one batch. Returns how many rows were forwarded."""
+        """Drain one batch. Returns how many rows this relay forwarded and closed."""
         batch = await self._outbox.claim_batch(self._worker_id, self._batch_size)
         forwarded = 0
         for notification in batch:
@@ -54,10 +54,17 @@ class RelayNotificationsUsecase:
                     attempts=notification.attempts,
                     error=str(exc),
                 )
-                await self._outbox.mark_failed(notification.notification_id, notification.attempts, str(exc))
+                held = await self._outbox.mark_failed(notification.notification_id, notification.attempts, str(exc))
             else:
-                await self._outbox.mark_forwarded(notification.notification_id)
-                forwarded += 1
+                held = await self._outbox.mark_forwarded(notification.notification_id, notification.attempts)
+                forwarded += held
+            if not held:
+                logger.warning(
+                    "notification_lease_lost",
+                    notification_id=str(notification.notification_id),
+                    dedupe_key=notification.dedupe_key,
+                    attempts=notification.attempts,
+                )
 
         oldest_pending_age = await self._outbox.oldest_pending_age_seconds()
         # This log line is the whole observability surface of the relay: this

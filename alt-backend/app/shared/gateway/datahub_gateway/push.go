@@ -209,40 +209,44 @@ func (g *PushDeliveryGateway) ClaimBatch(ctx context.Context, lockedBy string, l
 
 // MarkSent records delivery. statusCode is the push service's, kept even on
 // success as the forensic record of which service accepted it.
-func (g *PushDeliveryGateway) MarkSent(ctx context.Context, id string, statusCode int) error {
+// It returns domain.ErrLeaseLost, as Release and MarkDead do, unless attempt is still the row's current claim.
+func (g *PushDeliveryGateway) MarkSent(ctx context.Context, id string, attempt, statusCode int) error {
 	_, err := g.client.MarkNotificationSent(ctx, connect.NewRequest(&datahubv1.MarkNotificationSentRequest{
 		Id:         id,
 		StatusCode: safeconv.Int32(statusCode),
+		Attempt:    safeconv.Int32(attempt),
 	}))
 	if err != nil {
-		return fmt.Errorf("mark push delivery %s sent: %w", id, err)
+		return fmt.Errorf("mark push delivery %s sent: %w", id, leaseError(err))
 	}
 	return nil
 }
 
 // Release returns a claimed row to PENDING with the caller's backoff.
-func (g *PushDeliveryGateway) Release(ctx context.Context, id string, nextAttemptAt time.Time, errorMessage string) error {
+func (g *PushDeliveryGateway) Release(ctx context.Context, id string, attempt int, nextAttemptAt time.Time, errorMessage string) error {
 	_, err := g.client.ReleaseNotification(ctx, connect.NewRequest(&datahubv1.ReleaseNotificationRequest{
 		Id:            id,
 		NextAttemptAt: timeToProto(nextAttemptAt),
 		ErrorMessage:  errorMessage,
+		Attempt:       safeconv.Int32(attempt),
 	}))
 	if err != nil {
-		return fmt.Errorf("release push delivery %s: %w", id, err)
+		return fmt.Errorf("release push delivery %s: %w", id, leaseError(err))
 	}
 	return nil
 }
 
 // MarkDead ends delivery for a failure that will not improve. statusCode is 0
 // when the attempt never reached a response.
-func (g *PushDeliveryGateway) MarkDead(ctx context.Context, id string, statusCode int, errorMessage string) error {
+func (g *PushDeliveryGateway) MarkDead(ctx context.Context, id string, attempt, statusCode int, errorMessage string) error {
 	_, err := g.client.MarkNotificationDead(ctx, connect.NewRequest(&datahubv1.MarkNotificationDeadRequest{
 		Id:           id,
 		StatusCode:   safeconv.Int32(statusCode),
 		ErrorMessage: errorMessage,
+		Attempt:      safeconv.Int32(attempt),
 	}))
 	if err != nil {
-		return fmt.Errorf("mark push delivery %s dead: %w", id, err)
+		return fmt.Errorf("mark push delivery %s dead: %w", id, leaseError(err))
 	}
 	return nil
 }

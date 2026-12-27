@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
@@ -133,12 +134,8 @@ func (r *NotificationRelay) forward(ctx context.Context, row domain.Notification
 
 	err := r.forwarder.EnqueueNotification(ctx, row, row.OccurredAt.Add(notificationTTL))
 	if err == nil {
-		if markErr := r.outbox.MarkForwarded(ctx, row.ID); markErr != nil {
-			// The row stays claimed and its lease will expire, so the next
-			// relay re-forwards it. dedupe_key makes that harmless.
-			r.logger.ErrorContext(ctx, "forwarded notification but failed to mark it",
-				"error", markErr, "outbox_id", row.ID, "dedupe_key", row.DedupeKey)
-		}
+		// If this fails the next relay forwards the row again; dedupe_key makes that harmless.
+		r.logMarkFailure(ctx, row, "forwarded notification but failed to mark it", r.outbox.MarkForwarded(ctx, row))
 		return
 	}
 
@@ -146,19 +143,25 @@ func (r *NotificationRelay) forward(ctx context.Context, row domain.Notification
 		reason := fmt.Sprintf("gave up after %d attempts: %v", row.Attempts, err)
 		r.logger.ErrorContext(ctx, "notification exhausted its retries, moving to dead",
 			"error", err, "outbox_id", row.ID, "dedupe_key", row.DedupeKey, "attempts", row.Attempts)
-		if markErr := r.outbox.MarkDead(ctx, row.ID, reason); markErr != nil {
-			r.logger.ErrorContext(ctx, "failed to mark notification dead",
-				"error", markErr, "outbox_id", row.ID)
-		}
+		r.logMarkFailure(ctx, row, "failed to mark notification dead", r.outbox.MarkDead(ctx, row, reason))
 		return
 	}
 
 	retryIn := r.jitter(notificationBackoffBound(row.Attempts))
 	r.logger.WarnContext(ctx, "failed to forward notification, scheduling retry",
 		"error", err, "outbox_id", row.ID, "attempts", row.Attempts, "retry_in", retryIn)
-	if markErr := r.outbox.MarkAttemptFailed(ctx, row.ID, retryIn, err.Error()); markErr != nil {
-		r.logger.ErrorContext(ctx, "failed to record notification retry",
-			"error", markErr, "outbox_id", row.ID)
+	r.logMarkFailure(ctx, row, "failed to record notification retry", r.outbox.MarkAttemptFailed(ctx, row, retryIn, err.Error()))
+}
+
+// logMarkFailure only warns about a row another relay took over: that relay decides its outcome.
+func (r *NotificationRelay) logMarkFailure(ctx context.Context, row domain.NotificationOutboxRow, msg string, err error) {
+	if errors.Is(err, domain.ErrLeaseLost) {
+		r.logger.WarnContext(ctx, "notification lease lost, leaving the row to its new holder",
+			"outbox_id", row.ID, "dedupe_key", row.DedupeKey, "attempts", row.Attempts)
+		return
+	}
+	if err != nil {
+		r.logger.ErrorContext(ctx, msg, "error", err, "outbox_id", row.ID, "dedupe_key", row.DedupeKey)
 	}
 }
 

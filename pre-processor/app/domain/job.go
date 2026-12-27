@@ -17,6 +17,9 @@ const (
 	SummarizeJobStatusDeadLetter SummarizeJobStatus = "dead_letter"
 )
 
+// SummarizeJobLease has to outlast the article read, a model call of NEWS_CREATOR_TIMEOUT and the summary save.
+const SummarizeJobLease = 15 * time.Minute
+
 type SummarizeOrigin string
 
 const (

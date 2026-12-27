@@ -31,6 +31,8 @@ type tagFixture struct {
 	stored      map[string]bool
 	generations atomic.Int32
 	failTagger  bool
+	noTags      bool
+	noArticle   bool
 }
 
 func (f *tagFixture) FetchArticleTags(_ context.Context, id string) ([]*domain.FeedTag, error) {
@@ -49,6 +51,9 @@ func (f *tagFixture) UpsertArticleTags(context.Context, string, string, []domain
 }
 
 func (f *tagFixture) FetchArticleByID(_ context.Context, id string) (*domain.ArticleContent, error) {
+	if f.noArticle {
+		return nil, nil
+	}
 	return &domain.ArticleContent{ID: id, Title: "t", Content: "c", FeedID: uuid.NewString()}, nil
 }
 
@@ -58,6 +63,9 @@ func (f *tagFixture) GenerateTagsForArticle(context.Context, mqhub_connect.Gener
 	f.generations.Add(1)
 	if f.failTagger {
 		return nil, fmt.Errorf("mq-hub unavailable")
+	}
+	if f.noTags {
+		return &mqhub_connect.GenerateTagsResponse{Success: true}, nil
 	}
 	return &mqhub_connect.GenerateTagsResponse{
 		Success: true,
@@ -204,6 +212,71 @@ func TestArticleTagGeneration_SlotIsReleasedAfterGeneratorFailure(t *testing.T) 
 
 	for i := 0; i < 5; i++ {
 		rec := postUnary(t, mux, token, articlesv2connect.ArticleServiceFetchArticleTagsProcedure, articleBody())
-		assert.Equal(t, http.StatusOK, rec.Code, "call %d: a failed generation must free the single slot", i)
+		assert.NotEqual(t, http.StatusTooManyRequests, rec.Code, "call %d: a failed generation must free the single slot", i)
 	}
+	assert.Equal(t, int32(10), fx.generations.Load(), "every call reaches the generator, twice")
+}
+
+func TestArticleTagGeneration_StreamTellsAFailureFromAnArticleWithoutTags(t *testing.T) {
+	for name, tc := range map[string]struct {
+		fx          *tagFixture
+		wantEvent   string
+		wantMessage string
+	}{
+		"the generator is down": {
+			fx:          &tagFixture{failTagger: true},
+			wantEvent:   "EVENT_TYPE_ERROR",
+			wantMessage: "Tag generation failed. Please try again.",
+		},
+		"the article cannot be found": {
+			fx:          &tagFixture{noArticle: true},
+			wantEvent:   "EVENT_TYPE_ERROR",
+			wantMessage: "Article not found",
+		},
+		"the generator found no tags": {
+			fx:          &tagFixture{noTags: true},
+			wantEvent:   "EVENT_TYPE_COMPLETED",
+			wantMessage: "No tags generated",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mux := newTagWiredMux(t, tc.fx, 10, 1)
+
+			rec := postStream(t, mux, issueTestBackendToken(t), articlesv2connect.ArticleServiceStreamArticleTagsProcedure, articleBody())
+
+			body := rec.Body.String()
+			assert.Contains(t, body, tc.wantEvent)
+			assert.Contains(t, body, tc.wantMessage)
+			assert.NotContains(t, body, "mq-hub unavailable", "the cause stays in the log")
+			assert.NotContains(t, body, `"error":{`, "the stream itself ends normally")
+		})
+	}
+}
+
+func TestArticleTagGeneration_FetchTellsAFailureFromAnArticleWithoutTags(t *testing.T) {
+	for name, tc := range map[string]struct {
+		fx       *tagFixture
+		wantCode int
+	}{
+		"the generator is down":       {fx: &tagFixture{failTagger: true}, wantCode: http.StatusInternalServerError},
+		"the article cannot be found": {fx: &tagFixture{noArticle: true}, wantCode: http.StatusNotFound},
+		"the generator found no tags": {fx: &tagFixture{noTags: true}, wantCode: http.StatusOK},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mux := newTagWiredMux(t, tc.fx, 10, 1)
+
+			rec := postUnary(t, mux, issueTestBackendToken(t), articlesv2connect.ArticleServiceFetchArticleTagsProcedure, articleBody())
+
+			assert.Equal(t, tc.wantCode, rec.Code)
+			assert.NotContains(t, rec.Body.String(), "mq-hub unavailable", "the cause stays in the log")
+		})
+	}
+}
+
+func TestArticleTagGeneration_AFailureDoesNotFailTheRandomFeed(t *testing.T) {
+	mux := newTagWiredMux(t, &tagFixture{failTagger: true}, 10, 1)
+
+	rec := postUnary(t, mux, issueTestBackendToken(t), articlesv2connect.ArticleServiceFetchRandomFeedProcedure, `{}`)
+
+	assert.Equal(t, http.StatusOK, rec.Code)
 }

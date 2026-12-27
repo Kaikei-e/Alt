@@ -108,11 +108,13 @@ func (s *stubDeliveryPort) ClaimBatch(_ context.Context, _ int) ([]domain.PushDe
 	return s.batch, s.claimErr
 }
 
-func (s *stubDeliveryPort) MarkSent(_ context.Context, _ string, _ int) error { return nil }
-func (s *stubDeliveryPort) MarkDead(_ context.Context, _ string, _ int, _ string) error {
+func (s *stubDeliveryPort) MarkSent(_ context.Context, _ domain.PushDelivery, _ int) error {
 	return nil
 }
-func (s *stubDeliveryPort) Release(_ context.Context, _ string, _ time.Duration, _ int, _ string) error {
+func (s *stubDeliveryPort) MarkDead(_ context.Context, _ domain.PushDelivery, _ int, _ string) error {
+	return nil
+}
+func (s *stubDeliveryPort) Release(_ context.Context, _ domain.PushDelivery, _ time.Duration, _ int, _ string) error {
 	return nil
 }
 

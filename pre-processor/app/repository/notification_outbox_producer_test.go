@@ -6,6 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"pre-processor/domain"
+
+	"github.com/google/uuid"
 	"github.com/pashagolub/pgxmock/v6"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -19,6 +22,11 @@ const (
 )
 
 var producerCompletedAt = time.Date(2026, 8, 8, 9, 30, 0, 0, time.UTC)
+
+func producerJob() *domain.SummarizeJob {
+	startedAt := producerCompletedAt.Add(-time.Minute)
+	return &domain.SummarizeJob{JobID: uuid.MustParse(producerJobID), ArticleID: producerArticleID, StartedAt: &startedAt}
+}
 
 // newFixedClockJobRepo returns a repository whose completion timestamp is
 // fixed, so a test can assert that occurred_at on the outbox row is the job's
@@ -42,7 +50,7 @@ func TestCompleteJobWithNotification_OneTransaction(t *testing.T) {
 
 		mock.ExpectBegin()
 		mock.ExpectExec(`UPDATE summarize_job_queue`).
-			WithArgs(producerSummary, producerCompletedAt, "", producerJobID).
+			WithArgs(producerSummary, producerCompletedAt, "", producerJobID, producerCompletedAt.Add(-time.Minute)).
 			WillReturnResult(pgxmock.NewResult("UPDATE", 1))
 		mock.ExpectExec(`INSERT INTO notification_outbox`).
 			WithArgs(
@@ -56,7 +64,7 @@ func TestCompleteJobWithNotification_OneTransaction(t *testing.T) {
 		mock.ExpectCommit()
 
 		err := repo.CompleteJobWithNotification(context.Background(),
-			producerJobID, producerSummary, producerUserID, producerArticleID)
+			producerJob(), producerSummary, producerUserID)
 
 		require.NoError(t, err)
 		require.NoError(t, mock.ExpectationsWereMet())
@@ -67,7 +75,7 @@ func TestCompleteJobWithNotification_OneTransaction(t *testing.T) {
 
 		mock.ExpectBegin()
 		mock.ExpectExec(`UPDATE summarize_job_queue`).
-			WithArgs(pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg()).
+			WithArgs(pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg()).
 			WillReturnResult(pgxmock.NewResult("UPDATE", 1))
 		mock.ExpectExec(`INSERT INTO notification_outbox`).
 			WithArgs(pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg()).
@@ -75,26 +83,26 @@ func TestCompleteJobWithNotification_OneTransaction(t *testing.T) {
 		mock.ExpectRollback()
 
 		err := repo.CompleteJobWithNotification(context.Background(),
-			producerJobID, producerSummary, producerUserID, producerArticleID)
+			producerJob(), producerSummary, producerUserID)
 
 		require.Error(t, err)
 		require.NoError(t, mock.ExpectationsWereMet(),
 			"the completion UPDATE must be rolled back, not committed, when the outbox insert fails")
 	})
 
-	t.Run("rolls back when the job row does not exist", func(t *testing.T) {
+	t.Run("rolls back when another worker holds the job", func(t *testing.T) {
 		repo, mock := newFixedClockJobRepo(t, producerCompletedAt)
 
 		mock.ExpectBegin()
 		mock.ExpectExec(`UPDATE summarize_job_queue`).
-			WithArgs(pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg()).
+			WithArgs(pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg()).
 			WillReturnResult(pgxmock.NewResult("UPDATE", 0))
 		mock.ExpectRollback()
 
 		err := repo.CompleteJobWithNotification(context.Background(),
-			producerJobID, producerSummary, producerUserID, producerArticleID)
+			producerJob(), producerSummary, producerUserID)
 
-		require.Error(t, err)
+		require.ErrorIs(t, err, domain.ErrLeaseLost)
 		require.NoError(t, mock.ExpectationsWereMet(),
 			"no outbox row may be enqueued for a job that was never completed")
 	})
@@ -123,23 +131,27 @@ func TestSummaryReadyPayload_CarriesNoContent(t *testing.T) {
 }
 
 func TestCompleteJobWithNotification_RejectsIncompleteInput(t *testing.T) {
+	noArticle := producerJob()
+	noArticle.ArticleID = ""
+	notDequeued := producerJob()
+	notDequeued.StartedAt = nil
+
 	cases := []struct {
-		name      string
-		jobID     string
-		userID    string
-		articleID string
+		name   string
+		job    *domain.SummarizeJob
+		userID string
 	}{
-		{name: "empty job id", jobID: "", userID: producerUserID, articleID: producerArticleID},
-		{name: "empty user id", jobID: producerJobID, userID: "", articleID: producerArticleID},
-		{name: "empty article id", jobID: producerJobID, userID: producerUserID, articleID: ""},
+		{name: "empty job id", job: &domain.SummarizeJob{ArticleID: producerArticleID}, userID: producerUserID},
+		{name: "job that was never dequeued", job: notDequeued, userID: producerUserID},
+		{name: "empty user id", job: producerJob(), userID: ""},
+		{name: "empty article id", job: noArticle, userID: producerUserID},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			repo, mock := newFixedClockJobRepo(t, producerCompletedAt)
 
-			err := repo.CompleteJobWithNotification(context.Background(),
-				tc.jobID, producerSummary, tc.userID, tc.articleID)
+			err := repo.CompleteJobWithNotification(context.Background(), tc.job, producerSummary, tc.userID)
 
 			require.Error(t, err)
 			require.NoError(t, mock.ExpectationsWereMet())

@@ -11,13 +11,17 @@ if TYPE_CHECKING:
 
 
 class NotificationOutboxPort(Protocol):
-    """The acolyte-db side of the relay: claim, finalise, observe."""
+    """The acolyte-db side of the relay: claim, finalise, observe.
+
+    ``attempts`` is the count the claim returned. The mark methods return False,
+    and write nothing, when another relay has taken the row over since.
+    """
 
     async def claim_batch(self, worker_id: str, limit: int) -> list[PendingNotification]: ...
 
-    async def mark_forwarded(self, notification_id: UUID) -> None: ...
+    async def mark_forwarded(self, notification_id: UUID, attempts: int) -> bool: ...
 
-    async def mark_failed(self, notification_id: UUID, attempts: int, error: str) -> None: ...
+    async def mark_failed(self, notification_id: UUID, attempts: int, error: str) -> bool: ...
 
     async def oldest_pending_age_seconds(self) -> float: ...
 
