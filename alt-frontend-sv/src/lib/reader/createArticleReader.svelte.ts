@@ -85,6 +85,7 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 	let queueRefreshAttempted = false;
 	const togglingQueueIds = new SvelteSet<string>();
 	const queueErrors = new SvelteMap<string, string>();
+	let isDestroyed = false;
 	let summaryBlockEl = $state<HTMLElement | null>(null);
 	let isAwaitingSummary = $state(false);
 	let isSummaryOffScreen = $state(false);
@@ -263,6 +264,7 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 	}
 
 	function destroy() {
+		isDestroyed = true;
 		const hadReadingSession = Boolean(activeReadingCleanup);
 		activeReadingCleanup?.();
 		activeReadingCleanup = undefined;
@@ -531,12 +533,22 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 		togglingQueueIds.add(id);
 		queueErrors.delete(id);
 		const currentlyQueued = isQueued;
+		const title = articleTitle;
+		const reportFailure = (message: string) => {
+			if (isDestroyed) {
+				readTodayQueue.setPendingNotice(
+					title ? `${title}: ${message}` : message,
+				);
+			} else {
+				queueErrors.set(id, message);
+			}
+		};
 		try {
 			if (currentlyQueued) {
 				await readTodayQueue.unqueue(id);
 			} else {
 				if (readTodayQueue.remainingSlots <= 0) {
-					queueErrors.set(id, queueFullMessage(readTodayQueue.cap));
+					reportFailure(queueFullMessage(readTodayQueue.cap));
 					return;
 				}
 				const result = await readTodayQueue.queue({
@@ -548,14 +560,13 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 				});
 				if (result.outcome === QueueArticleOutcome.QUEUE_FULL) {
 					const cap = result.cap > 0 ? result.cap : readTodayQueue.cap;
-					queueErrors.set(id, queueFullMessage(cap));
+					reportFailure(queueFullMessage(cap));
 				} else if (!isQueueSuccessOutcome(result.outcome)) {
-					queueErrors.set(id, "Could not add to Read today.");
+					reportFailure("Could not add to Read today.");
 				}
 			}
 		} catch {
-			queueErrors.set(
-				id,
+			reportFailure(
 				currentlyQueued
 					? "Could not remove from Read today."
 					: "Could not add to Read today.",
