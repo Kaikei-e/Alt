@@ -373,22 +373,23 @@ func TestHandleFetchArticlesByTag_RoundTripKeepsSubSecondPrecision(t *testing.T)
 
 type stubArticleTagsPort struct {
 	called bool
+	err    error
 }
 
 func (s *stubArticleTagsPort) FetchArticleTags(_ context.Context, _ string) ([]*domain.FeedTag, error) {
 	s.called = true
-	return nil, fmt.Errorf("unexpected store call")
+	return nil, s.err
 }
 
-func TestHandleFetchArticleTags_RejectsMalformedUUID(t *testing.T) {
+func requestArticleTags(t *testing.T, port *stubArticleTagsPort, articleID string) *httptest.ResponseRecorder {
+	t.Helper()
 	logger.InitLogger()
 
-	port := &stubArticleTagsPort{}
 	handler := handleFetchArticleTags(&di.ApplicationComponents{
 		FetchArticleTagsUsecase: fetch_article_tags_usecase.NewFetchArticleTagsUsecase(port),
 	})
 
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/articles/not-a-uuid/tags", nil)
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/articles/"+articleID+"/tags", nil)
 	loginAt := time.Date(2026, 3, 1, 10, 0, 0, 0, time.UTC)
 	req = req.WithContext(domain.SetUserContext(req.Context(), &domain.UserContext{
 		UserID:    uuid.New(),
@@ -401,10 +402,37 @@ func TestHandleFetchArticleTags_RejectsMalformedUUID(t *testing.T) {
 	}))
 	rec := httptest.NewRecorder()
 	c := echo.New().NewContext(req, rec)
-	c.SetPathValues(echo.PathValues{{Name: "id", Value: "not-a-uuid"}})
+	c.SetPathValues(echo.PathValues{{Name: "id", Value: articleID}})
 
-	err := handler(c)
-	require.NoError(t, err)
+	require.NoError(t, handler(c))
+	return rec
+}
+
+func TestHandleFetchArticleTags_RejectsMalformedUUID(t *testing.T) {
+	port := &stubArticleTagsPort{}
+
+	rec := requestArticleTags(t, port, "not-a-uuid")
+
 	assert.Equal(t, http.StatusBadRequest, rec.Code)
 	assert.False(t, port.called)
+}
+
+func TestHandleFetchArticleTags_OnlyASuccessIsCached(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err       error
+		wantCode  int
+		wantCache string
+	}{
+		"no tags":              {wantCode: http.StatusOK, wantCache: "private, max-age=60"},
+		"the article is gone":  {err: fmt.Errorf("generate tags: %w", domain.ErrArticleNotFound), wantCode: http.StatusNotFound},
+		"the generator failed": {err: fmt.Errorf("mq-hub unavailable"), wantCode: http.StatusInternalServerError},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec := requestArticleTags(t, &stubArticleTagsPort{err: tc.err}, uuid.NewString())
+
+			assert.Equal(t, tc.wantCode, rec.Code)
+			assert.Equal(t, tc.wantCache, rec.Header().Get("Cache-Control"))
+			assert.NotContains(t, rec.Body.String(), "mq-hub unavailable")
+		})
+	}
 }
