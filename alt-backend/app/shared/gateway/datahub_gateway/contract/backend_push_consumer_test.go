@@ -488,6 +488,9 @@ func TestMarkNotificationSentContract(t *testing.T) {
 				"id": deliveryID,
 				// int32 is a JSON number, unlike leaseSeconds above.
 				"statusCode": 201,
+				// Names the claim this outcome belongs to. Without it a
+				// dispatcher whose lease ran out closes the next holder's row.
+				"attempt": 2,
 			},
 		}).
 		WithCompleteResponse(consumer.Response{
@@ -522,6 +525,7 @@ func TestReleaseNotificationContract(t *testing.T) {
 				"id":            deliveryID,
 				"nextAttemptAt": "2026-08-01T09:45:00Z",
 				"errorMessage":  "push service refused: 503",
+				"attempt":       2,
 			},
 		}).
 		WithCompleteResponse(consumer.Response{
@@ -551,6 +555,7 @@ func TestMarkNotificationDeadContract(t *testing.T) {
 				"id":           deliveryID,
 				"statusCode":   413,
 				"errorMessage": "payload too large",
+				"attempt":      2,
 			},
 		}).
 		WithCompleteResponse(consumer.Response{

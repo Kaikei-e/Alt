@@ -80,6 +80,10 @@ func jsonHeaders() matchers.MapMatcher {
 // §2.A Outbox
 // ---------------------------------------------------------------------------
 
+// claimedLease carries microseconds because the provider matches it against the
+// column exactly: a consumer that rounded it could never close its own claim.
+const claimedLease = "2026-07-31T00:15:00.123456Z"
+
 // TestClaimOutboxBatchContract pins the capability the whole outbox worker
 // rests on. The response events are already PROCESSING: the claim and the
 // status change happen in one provider-side transaction, so a consumer must
@@ -150,6 +154,9 @@ func TestMarkOutboxProcessedContract(t *testing.T) {
 				// The enum name, not its number: protojson emits names, and a
 				// consumer that sent 3 would be silently rejected.
 				"status": "OUTBOX_EVENT_STATUS_PROCESSED",
+				// Names the claim this outcome belongs to. Without it a worker
+				// whose lease ran out overwrites the next holder's row.
+				"leaseExpiresAt": claimedLease,
 			},
 		}).
 		WithCompleteResponse(consumer.Response{
@@ -181,7 +188,8 @@ func TestMarkOutboxFailedCarriesErrorMessageContract(t *testing.T) {
 				"status": "OUTBOX_EVENT_STATUS_FAILED",
 				// The reason is the only forensic record of why delivery gave
 				// up; it must reach the row, not just the harvester's log.
-				"errorMessage": "rag upsert refused: 503",
+				"errorMessage":   "rag upsert refused: 503",
+				"leaseExpiresAt": claimedLease,
 			},
 		}).
 		WithCompleteResponse(consumer.Response{
@@ -211,7 +219,10 @@ func TestReleaseOutboxEventContract(t *testing.T) {
 			Method:  "POST",
 			Path:    matchers.String("/services.datahub.v1.DataHubService/ReleaseOutboxEvent"),
 			Headers: jsonHeaders(),
-			Body:    map[string]interface{}{"id": "8f14e45f-ceea-467a-9d0c-1a2b3c4d5e6f"},
+			Body: map[string]interface{}{
+				"id":             "8f14e45f-ceea-467a-9d0c-1a2b3c4d5e6f",
+				"leaseExpiresAt": claimedLease,
+			},
 		}).
 		WithCompleteResponse(consumer.Response{
 			Status:  200,
