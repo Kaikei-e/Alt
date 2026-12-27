@@ -74,7 +74,8 @@ class TagExtractionConfig(BaseModel):
     )
     extract_compound_words: bool = True
     use_frequency_boost: bool = True
-    use_onnx_runtime: bool = True
+    # KeyBERT does not accept OnnxEmbeddingModel: it silently downloads an unpinned model instead.
+    use_onnx_runtime: bool = False
     onnx_model_path: str | None = None
     onnx_tokenizer_name: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
     onnx_pooling: str = "cls"
