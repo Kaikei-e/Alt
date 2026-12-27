@@ -135,6 +135,7 @@ waitHybridChatStream:
 				errStream = nil
 				continue
 			}
+			drainLLMStream(chunkStream, errStream)
 			reason := fmt.Sprintf("llm stream failed: %v", streamErr)
 			u.emitFallback(ctx, events, out, FallbackCodeLLMStreamFailed, reason, strings.TrimSpace(answerBuilder.String()))
 			return out
