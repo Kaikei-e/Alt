@@ -9,7 +9,12 @@ vi.mock("./core", () => ({
 	getClientCSRFToken: () => getClientCSRFToken(),
 }));
 
-import { triggerTopicCardsJob } from "./dashboard";
+import {
+	getJobProgress,
+	getRecapJobs,
+	triggerRecapJob,
+	triggerTopicCardsJob,
+} from "./dashboard";
 
 describe("triggerTopicCardsJob", () => {
 	beforeEach(() => {
@@ -65,6 +70,37 @@ describe("triggerTopicCardsJob", () => {
 
 		await expect(triggerTopicCardsJob(mockFetch)).rejects.toMatchObject({
 			status: 503,
+		});
+	});
+});
+
+describe("why a dashboard request failed", () => {
+	it.each([
+		["the job progress", getJobProgress],
+		["the job list", getRecapJobs],
+	])("names the status for %s", async (_name, load) => {
+		await expect(
+			load(async () => new Response("", { status: 502 })),
+		).rejects.toThrow(/502/);
+	});
+
+	it.each([
+		["the recap", triggerRecapJob],
+		["the topic cards", triggerTopicCardsJob],
+	])("starts %s and shows a reason, never a page", async (_name, trigger) => {
+		await expect(
+			trigger(async () =>
+				Response.json({ error: "Backend API error: 409" }, { status: 409 }),
+			),
+		).rejects.toMatchObject({ message: "Backend API error: 409", status: 409 });
+
+		await expect(
+			trigger(
+				async () => new Response("<html>Bad Gateway</html>", { status: 502 }),
+			),
+		).rejects.toMatchObject({
+			message: "Failed to trigger job: 502",
+			status: 502,
 		});
 	});
 });

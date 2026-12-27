@@ -84,6 +84,9 @@ describe("Recap page", () => {
 			await expect
 				.element(page.getByText("Error loading recap"))
 				.toBeInTheDocument();
+			await expect
+				.element(page.getByText("upstream", { exact: true }))
+				.toBeInTheDocument();
 			expect(
 				page.getByText("No recap data available yet").elements(),
 			).toHaveLength(0);
