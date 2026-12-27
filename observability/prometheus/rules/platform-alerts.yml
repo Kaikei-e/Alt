@@ -1,0 +1,152 @@
+# Prometheus alerting rules for the parts every service stands on: the edge
+# proxy, the containers themselves and the host disk.
+#
+# Metric sources, all scraped today:
+#   up, plecto_requests_total             job "plecto-proxy"
+#   container_*                           job "cadvisor", container labels
+#                                         limited by docker/readonly-proxy
+#   alt_host:filesystem_utilization:ratio rules/admin-monitor-recordings.yml
+#
+# Not covered: a container that keeps running while its healthcheck fails.
+# Nothing exports container health (ADR-001220).
+
+groups:
+  - name: edge_availability
+    interval: 30s
+    rules:
+      - alert: EdgeProxyDown
+        expr: up{job="plecto-proxy"} == 0 or absent(up{job="plecto-proxy"})
+        for: 3m
+        labels:
+          severity: page
+          stack: edge
+        annotations:
+          summary: "plecto-proxy is down; no reader request can reach Alt"
+          description: |
+            Every page and API call enters through this proxy. The journey
+            SLOs count at the BFF behind it, so they stay green when no
+            request arrives.
+            Check: docker compose -f compose/compose.yaml -p alt logs plecto-proxy
+
+      - alert: EdgeServerErrors
+        expr: |
+          sum by (route) (
+            increase(plecto_requests_total{job="plecto-proxy",status_class="5xx",route!="/v1/images/proxy/"}[10m])
+          ) >= 5
+        labels:
+          severity: warning
+          stack: edge
+        annotations:
+          summary: "The edge answered {{ printf \"%.0f\" $value }} requests on {{ $labels.route }} with 5xx in 10m"
+          description: |
+            Readers are seeing errors on this route. Image proxying is
+            excluded: its 5xx copies the failure of a third-party host.
+
+  - name: container_availability
+    interval: 30s
+    rules:
+      # The jobs that PkiEnrollmentOpsDown, RecapSubworkerDown and
+      # AlertmanagerDown leave out.
+      - alert: AppMetricsPortDown
+        expr: >-
+          up{job=~"alt-butterfly-facade|cadvisor|knowledge-sovereign|mq-hub|news-creator|pre-processor|rag-orchestrator|recap-worker"} == 0
+        for: 5m
+        labels:
+          severity: warning
+          stack: platform
+        annotations:
+          summary: "{{ $labels.job }} does not answer on {{ $labels.instance }}"
+          description: |
+            The process may be alive (its PKI ops port is a separate
+            listener), but the port that serves its work does not answer.
+            Check: docker compose -f compose/compose.yaml -p alt logs {{ $labels.service }}
+
+      # container_start_time_seconds is the creation time and survives a
+      # restart, so restarts are counted as resets of the cumulative CPU
+      # counter. A deploy creates a new container id, hence a new series and no
+      # reset. docker/readonly-proxy withholds RestartCount; if it ever lets it
+      # through, cAdvisor puts it in a label, every restart starts a new series
+      # and this rule goes blind.
+      - alert: ContainerRestartLooping
+        expr: |
+          sum by (name) (
+            resets(container_cpu_usage_seconds_total{job="cadvisor",cpu="total",container_label_com_docker_compose_project="alt",container_label_com_docker_compose_container_number!=""}[1h])
+          ) >= 3
+        labels:
+          severity: warning
+          stack: platform
+        annotations:
+          summary: "{{ $labels.name }} keeps restarting ({{ $value }} times in the last hour)"
+          description: |
+            The container starts and dies again, so a scrape between two
+            crashes still finds it up.
+            Check: docker logs --tail 200 {{ $labels.name }}
+
+      # The last clause keeps a stopped cAdvisor from reading as every service
+      # stopping; CadvisorContainerNamesMissing reports that one.
+      - alert: ContainerMissing
+        expr: |
+          count by (container_label_com_docker_compose_service) (
+            container_last_seen{job="cadvisor",container_label_com_docker_compose_project="alt",container_label_com_docker_compose_container_number!=""} offset 1h
+          )
+          unless
+          count by (container_label_com_docker_compose_service) (
+            container_last_seen{job="cadvisor",container_label_com_docker_compose_project="alt",container_label_com_docker_compose_container_number!=""}
+          )
+          and on()
+          (count(container_last_seen{job="cadvisor",container_label_com_docker_compose_project="alt",container_label_com_docker_compose_container_number!=""}) > 0)
+        for: 10m
+        labels:
+          severity: warning
+          stack: platform
+        annotations:
+          summary: "{{ $labels.container_label_com_docker_compose_service }} has no running container"
+          description: |
+            The compose service was running an hour ago and is not now.
+            Databases, caches and Kratos expose no scrape target, so this
+            is the only rule that sees them stop.
+            Check: docker compose -f compose/compose.yaml -p alt ps -a {{ $labels.container_label_com_docker_compose_service }}
+
+  # The ratio counts the filesystem's reserved blocks (about 5 %) as free, so
+  # 0.949 is a full disk.
+  - name: host_disk
+    interval: 1m
+    rules:
+      - alert: HostDiskFilling
+        expr: alt_host:filesystem_utilization:ratio > 0.85
+        for: 10m
+        labels:
+          severity: warning
+          stack: host
+        annotations:
+          summary: "Host disk is {{ $value | humanizePercentage }} used"
+          description: |
+            The ratio counts the filesystem's reserved blocks as free, so
+            writes start failing at about 95%, not at 100%.
+            What to delete: scripts/README-docker-cleanup.md
+
+      - alert: HostDiskFullWithinADay
+        expr: predict_linear(alt_host:filesystem_utilization:ratio[6h], 86400) > 0.949
+        for: 1h
+        labels:
+          severity: warning
+          stack: host
+        annotations:
+          summary: "Host disk is on course to fill within a day"
+          description: |
+            At the rate of the last 6 hours the filesystem reaches the
+            level at which writes fail within 24 hours.
+            What to delete: scripts/README-docker-cleanup.md
+
+      - alert: HostDiskAlmostFull
+        expr: alt_host:filesystem_utilization:ratio > 0.90
+        for: 5m
+        labels:
+          severity: page
+          stack: host
+        annotations:
+          summary: "Host disk is {{ $value | humanizePercentage }} used; writes fail at about 95%"
+          description: |
+            Postgres, ClickHouse and Redis stop accepting writes when this
+            filesystem is full, and every service on the host shares it.
+            What to delete: scripts/README-docker-cleanup.md
