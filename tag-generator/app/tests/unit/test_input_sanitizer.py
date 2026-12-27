@@ -473,3 +473,28 @@ class TestInputSanitizerHTMLReadability:
         assert result.sanitized_input is not None
         assert "alert('xss')" not in result.sanitized_input.content
         assert "Safe intro" in result.sanitized_input.content
+
+    @pytest.mark.parametrize(
+        ("html_content", "separate", "joined"),
+        [
+            ("<div><p><span>Example News</span><span>11/18(水)</span></p></div>", "News 11/18", "News11/18"),
+            ("<p>Written by a reporter.</p><p>Follow the desk.</p>", "reporter. Follow", "reporter.Follow"),
+            ("<p>First line<br>second line</p>", "line second", "linesecond"),
+        ],
+    )
+    def test_text_of_neighbouring_elements_is_not_joined(
+        self, sanitizer: InputSanitizer, html_content: str, separate: str, joined: str
+    ) -> None:
+        """A tokenizer cannot split words that only markup kept apart."""
+        result = sanitizer.sanitize(title="配送", content=html_content)
+
+        assert result.sanitized_input is not None
+        assert separate in result.sanitized_input.content
+        assert joined not in result.sanitized_input.content
+
+    def test_markup_inside_a_word_does_not_split_it(self, sanitizer: InputSanitizer) -> None:
+        """Emphasis on part of a compound must leave the compound whole."""
+        result = sanitizer.sanitize(title="配送", content="<p>倉庫の<b>自動</b>点検と<em>Type</em>Scriptを使う。</p>")
+
+        assert result.sanitized_input is not None
+        assert "自動点検とTypeScript" in result.sanitized_input.content
