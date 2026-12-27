@@ -307,7 +307,7 @@ func TestParseRobotsTxt(t *testing.T) {
 Disallow: /secret/
 Crawl-delay: 5
 
-User-agent: Alt-RSS
+User-agent: Alt-RSS-Reader
 Disallow: /api/
 Crawl-delay: 15
 `
@@ -315,6 +315,27 @@ Crawl-delay: 15
 	assert.Equal(t, 15, res.CrawlDelay)
 	assert.Contains(t, res.DisallowPaths, "/secret/")
 	assert.Contains(t, res.DisallowPaths, "/api/")
+}
+
+func TestParseRobotsTxt_FollowsOnlyTheRulesWrittenForUs(t *testing.T) {
+	tests := []struct {
+		name string
+		ours bool
+	}{
+		{"*", true},
+		{"Alt-RSS-Reader", true},
+		{"alt-article-fetcher/1.0", true},
+		{"AltBot", true},
+		{"BaltimoreBot", false},
+		{"SaltyCrawler", false},
+		{"RSSingBot", false},
+		{"Example-RSS", false},
+	}
+	for _, tt := range tests {
+		res := parseRobotsTxt("User-agent: " + tt.name + "\nDisallow: /\nCrawl-delay: 30\n")
+		assert.Equal(t, tt.ours, len(res.DisallowPaths) == 1, tt.name)
+		assert.Equal(t, tt.ours, res.CrawlDelay == 30, tt.name)
+	}
 }
 
 func TestEvaluateRobotsAccess(t *testing.T) {
