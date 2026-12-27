@@ -1,3 +1,4 @@
+import { Code, ConnectError } from "@connectrpc/connect";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
@@ -22,8 +23,11 @@ vi.mock("#lib/api/client/index.js", async (importOriginal) => {
 });
 
 import {
+	deleteFeedLinkClient,
 	getFeedInflowStatsClient,
+	listFeedLinksClient,
 	listSubscriptionsClient,
+	registerRssFeedClient,
 	setSubscriptionDailyCapClient,
 	subscribeClient,
 	unsubscribeClient,
@@ -334,4 +338,63 @@ describe("/settings/feeds page when subscriptions cannot be loaded", () => {
 			).toHaveLength(0);
 		},
 	);
+});
+
+describe("/settings/feeds page tells the reader what happened", () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		vi.mocked(listSubscriptionsClient).mockResolvedValue([]);
+		vi.mocked(listFeedLinksClient).mockResolvedValue(FEED_LINKS);
+		vi.mocked(getFeedInflowStatsClient).mockResolvedValue({
+			windowDays: 30,
+			stats: [],
+		});
+	});
+
+	it("shows why a feed was refused without the protocol's code", async () => {
+		vi.mocked(registerRssFeedClient).mockRejectedValue(
+			new ConnectError("No feed was found at this URL (404).", Code.NotFound),
+		);
+
+		await page.viewport(1280, 800);
+		await render(Page, { data: { feedLinks: FEED_LINKS } });
+		await page
+			.getByPlaceholder("https://example.com/feed.xml")
+			.fill("https://example.com/releases.atom");
+		await page.getByRole("button", { name: "Add Feed" }).click();
+
+		const alert = page.getByRole("alert");
+		await expect
+			.element(alert)
+			.toHaveTextContent("No feed was found at this URL (404).");
+		await expect.element(alert).not.toHaveTextContent("[not_found]");
+		expect(registerRssFeedClient).toHaveBeenCalledWith(
+			"https://example.com/releases.atom",
+		);
+	});
+
+	it.each([
+		["desktop", 1280],
+		["mobile", 390],
+	])("calls removing a feed unsubscribing on %s", async (_name, width) => {
+		vi.mocked(deleteFeedLinkClient).mockResolvedValue();
+
+		await page.viewport(width, 800);
+		await render(Page, { data: { feedLinks: FEED_LINKS } });
+		await page.getByRole("button", { name: "Unsubscribe from feed" }).click();
+
+		await expect
+			.element(page.getByText("The source stays in this list"))
+			.toBeInTheDocument();
+		expect(page.getByText(/cannot be undone/).elements()).toHaveLength(0);
+
+		await page.getByRole("button", { name: "Unsubscribe", exact: true }).click();
+
+		await expect
+			.element(
+				page.getByText("Unsubscribed. You can subscribe again from this list."),
+			)
+			.toBeInTheDocument();
+		expect(deleteFeedLinkClient).toHaveBeenCalledWith(FEED_LINKS[0].id);
+	});
 });
