@@ -109,33 +109,33 @@ pact-broker-cli can-i-deploy \
 `compose/backup.yaml` の Restic スケジュールに `pact_db_data` volume と
 `pact-db` の論理 dump (`pg_dump -U pact pact`) を追加済 (ADR-000736)。
 
-- 毎時: `pg_dump` (`scripts/backup/backup-all.sh --pg-only`)
+- 毎時: `pg_dump` を Restic へ直接流す (`scripts/backup/backup-all.sh --pg-only`)。タグは `pg-pact-db`。平文の dump ファイルはホストに作られない
 - 日次 03:00: Restic で dump + volume を Restic repo に commit + prune
 - 日次 05:00: オフサイト同期 (`sync-offsite.sh`)
-- 週次: `restore-verify.sh` が per-DB 復元を dry-run
+- `restore-verify.sh` が DB ごとに使い捨ての PostgreSQL へ復元して確かめる。ホストで動かす台本で、定期実行は自分で登録する ([[backup-restore]] の Restore Verification)
 
 ### 手動復旧手順 (四半期 1 回は訓練で実行する)
 
+`pact_db_data` のボリュームは消さない。復元は 1 つの取引で行われ、途中で失敗すれば
+DB は元のまま残る。`pact-db` も止めない (復元先として使う)。
+
 ```bash
-# 1. pact-broker と pact-db を停止
-docker compose -f compose/compose.yaml -p alt stop pact-broker pact-db
+# 1. 戻せる dump があることを確かめる。1 件も出なければ、ここで止める
+docker exec alt-backup restic snapshots --tag pg-pact-db
 
-# 2. 最新 dump を特定
-ls -lt backups/postgres/pact-db-*.dump | head -1
-DUMP=backups/postgres/pact-db-YYYYMMDD_HHMMSS.dump
+# 2. DB を使う側だけを止める
+docker compose -f compose/compose.yaml -p alt stop pact-broker
 
-# 3. volume を wipe + db 再起動
-docker volume rm alt_pact_db_data
-docker compose -f compose/compose.yaml -p alt up -d pact-db
-# pg_isready になるまで待つ
+# 3. [[backup-restore]] の Scenario 1 にある restore_db を、このシェルで定義してから戻す。
+#    最後にスナップショットの ID を足すと、最新より前の dump を選べる
+restore_db pact-db pact pact pact_db_password && echo restored
 
-# 4. restore
-docker exec -i alt-pact-db-1 pg_restore -U pact -d pact --clean --if-exists < "$DUMP"
-
-# 5. broker 起動 + 動作確認
-docker compose -f compose/compose.yaml -p alt up -d pact-broker
+# 4. broker 起動 + 動作確認
+docker compose -f compose/compose.yaml -p alt start pact-broker
 ./scripts/pact-check.sh --broker
 ```
+
+`pact-db` が起動しないほど壊れているときは、[[backup-restore]] の Scenario 3 に従う。
 
 ## 5. 新しい consumer を broker に登録する
 

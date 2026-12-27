@@ -16,7 +16,7 @@ Related: [[000421]], [[000429]], [[knowledge-home-projection-recovery]]
 
 > **Warning: `altctl home reproject start` returns `ErrNoReprojectExecutor` for every `--mode`.**
 > `alt-backend/app/orchestrator/usecase/knowledge_reproject_usecase` requires an executor to be wired (`WithExecutor`) before `StartReproject` can advance runs. ADR-000421 assigned that job to a scheduler in alt-backend, and ADR-000944 removed the job when moving projectors to `knowledge-sovereign` without naming a replacement (`alt-backend/app/di/knowledge_module.go`). The endpoint returns `FailedPrecondition` with `no reproject executor is wired: a run would stay pending forever` (`ErrNoReprojectExecutor`) before validating `--mode`. `altctl home backfill trigger` is in the same state (`ErrNoBackfillExecutor`).
-> **For Knowledge Home projection rebuilds, use [[knowledge-home-projection-recovery]]** (the knowledge-sovereign admin rebuild endpoint or direct-SQL fallback). The procedure below is preserved for when an executor is wired.
+> **Do not work around this by rebuilding the projection.** A rehearsal on a copy of the event log lost four fifths of the summaries and tags; [[knowledge-home-projection-recovery]] has the numbers and the conditions for trying again. The procedure below is preserved for when an executor is wired.
 
 ## When to Reproject
 

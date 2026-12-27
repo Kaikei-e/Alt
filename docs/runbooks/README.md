@@ -77,7 +77,7 @@ tags:
 ### 4. Projection / イベントログ運用 (3)
 | ランブック | 型 | 一言 |
 |---|---|---|
-| [[knowledge-home-projection-recovery]] | incident | event log 健全・read model 破損時の projection リセット (knowledge-sovereign-db 対象) |
+| [[knowledge-home-projection-recovery]] | incident | event log 健全・read model 破損時の調べ方 (knowledge-sovereign-db 対象)。**作り直しは要約とタグを失うため禁止** |
 | [[knowledge-home-reproject-operations]] | operation | `altctl home reproject` (dry_run → compare → swap → rollback; 現在未配線、詳細は同ランブック) |
 | [[knowledge-trail-reproject]] | operation | Knowledge Trail read models (`knowledge_trail_footprints` 等) の再射影 (Loop projections drop 後) |
 
@@ -98,7 +98,7 @@ tags:
 | [[stream-dlq-triage]] | incident | Redis Streams DLQ (`alt:events:*:dlq`) 滞留・増加・観測欠落 (`StreamDLQ*`) の調査・手動対処（[[001087]]） |
 | [[backup-restore]] | operation + incident | 3-2-1 バックアップ、restore 4 シナリオ、DR 訓練 |
 | [[connect-rpc-streaming-checklist]] | checklist | 新規 streaming service の 5 軸チェック + 月次 audit |
-| [[knowledge-home-gameday-checklist]] | checklist | chaos 訓練 5 シナリオの台本 (knowledge-sovereign-db 対象) |
+| [[knowledge-home-gameday-checklist]] | checklist | chaos 訓練 5 シナリオの台本 (knowledge-sovereign-db 対象。シナリオ 4・5 は実行不可) |
 | [[compose-bind-mount-policy]] | operation | file bind 禁止 / `configs:` / `create_host_path: false`（[[000979]]） |
 | [[health-deep-contract]] | checklist | `/health/deep` pass\|warn\|fail。compose probe は cheap liveness のまま（[[000980]]） |
 | [[synthetic-monitoring]] | checklist | エッジ旅程の provider-agnostic spec。activation は ops gate（[[000980]]） |
