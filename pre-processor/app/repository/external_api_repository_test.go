@@ -6,6 +6,7 @@ package repository
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -170,6 +171,47 @@ func TestExternalAPIRepository_SummarizeArticle(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestExternalAPIRepository_SummarizeRequestsCarryThePublishedDate(t *testing.T) {
+	body := strings.Repeat("The council approved the plan. ", 10)
+	jst := time.FixedZone("JST", 9*60*60)
+
+	for name, tc := range map[string]struct {
+		publishedAt time.Time
+		want        any
+	}{
+		"known date is sent in UTC": {publishedAt: time.Date(2026, 3, 25, 18, 30, 0, 0, jst), want: "2026-03-25T09:30:00Z"},
+		"unknown date is left out":  {want: nil},
+	} {
+		article := &domain.Article{ID: "art-1", Content: body, PublishedAt: tc.publishedAt}
+		sends := map[string]func(ExternalAPIRepository) error{
+			"blocking": func(repo ExternalAPIRepository) error {
+				_, err := repo.SummarizeArticle(t.Context(), article, "low")
+				return err
+			},
+			"streaming": func(repo ExternalAPIRepository) error {
+				stream, err := repo.StreamSummarizeArticle(t.Context(), article, "high")
+				if err != nil {
+					return err
+				}
+				return stream.Close()
+			},
+		}
+		for path, send := range sends {
+			t.Run(name+"/"+path, func(t *testing.T) {
+				var sent map[string]any
+				repo := NewExternalAPIRepository(testConfig(), testLoggerExternalAPI(), testHTTPClient())
+				setRepoTransport(repo, newHandlerTransport(func(w http.ResponseWriter, r *http.Request) {
+					assert.NoError(t, json.NewDecoder(r.Body).Decode(&sent))
+					_, _ = w.Write([]byte(`{"success":true,"article_id":"art-1","summary":"要約である。"}`))
+				}, 0))
+
+				require.NoError(t, send(repo))
+				assert.Equal(t, tc.want, sent["published_at"])
+			})
+		}
 	}
 }
 

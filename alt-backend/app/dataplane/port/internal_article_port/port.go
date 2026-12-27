@@ -60,6 +60,8 @@ type ArticleContent struct {
 	Content string
 	URL     string
 	UserID  string
+	// PublishedAt is decided by domain.SourcePublishedAt; nil means unknown.
+	PublishedAt *time.Time
 }
 
 // CheckArticleExistsPort checks if an article exists by URL and feed.

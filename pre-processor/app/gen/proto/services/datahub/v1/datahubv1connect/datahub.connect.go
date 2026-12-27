@@ -132,6 +132,9 @@ const (
 	// DataHubServiceListRecapArticlesProcedure is the fully-qualified name of the DataHubService's
 	// ListRecapArticles RPC.
 	DataHubServiceListRecapArticlesProcedure = "/services.datahub.v1.DataHubService/ListRecapArticles"
+	// DataHubServiceListFeedsInWindowProcedure is the fully-qualified name of the DataHubService's
+	// ListFeedsInWindow RPC.
+	DataHubServiceListFeedsInWindowProcedure = "/services.datahub.v1.DataHubService/ListFeedsInWindow"
 	// DataHubServiceGetSystemUserProcedure is the fully-qualified name of the DataHubService's
 	// GetSystemUser RPC.
 	DataHubServiceGetSystemUserProcedure = "/services.datahub.v1.DataHubService/GetSystemUser"
@@ -165,6 +168,15 @@ const (
 	// DataHubServicePurgeExpiredArticleHeadsProcedure is the fully-qualified name of the
 	// DataHubService's PurgeExpiredArticleHeads RPC.
 	DataHubServicePurgeExpiredArticleHeadsProcedure = "/services.datahub.v1.DataHubService/PurgeExpiredArticleHeads"
+	// DataHubServiceGetFeedOgImageTargetsProcedure is the fully-qualified name of the DataHubService's
+	// GetFeedOgImageTargets RPC.
+	DataHubServiceGetFeedOgImageTargetsProcedure = "/services.datahub.v1.DataHubService/GetFeedOgImageTargets"
+	// DataHubServiceSaveFeedOgImageProcedure is the fully-qualified name of the DataHubService's
+	// SaveFeedOgImage RPC.
+	DataHubServiceSaveFeedOgImageProcedure = "/services.datahub.v1.DataHubService/SaveFeedOgImage"
+	// DataHubServicePurgeExpiredFeedOgImagesProcedure is the fully-qualified name of the
+	// DataHubService's PurgeExpiredFeedOgImages RPC.
+	DataHubServicePurgeExpiredFeedOgImagesProcedure = "/services.datahub.v1.DataHubService/PurgeExpiredFeedOgImages"
 	// DataHubServiceGetImageProxyCacheProcedure is the fully-qualified name of the DataHubService's
 	// GetImageProxyCache RPC.
 	DataHubServiceGetImageProxyCacheProcedure = "/services.datahub.v1.DataHubService/GetImageProxyCache"
@@ -342,6 +354,15 @@ const (
 	// DataHubServiceUnsubscribeProcedure is the fully-qualified name of the DataHubService's
 	// Unsubscribe RPC.
 	DataHubServiceUnsubscribeProcedure = "/services.datahub.v1.DataHubService/Unsubscribe"
+	// DataHubServiceSetSubscriptionDailyCapProcedure is the fully-qualified name of the
+	// DataHubService's SetSubscriptionDailyCap RPC.
+	DataHubServiceSetSubscriptionDailyCapProcedure = "/services.datahub.v1.DataHubService/SetSubscriptionDailyCap"
+	// DataHubServiceGetFeedInflowByUserProcedure is the fully-qualified name of the DataHubService's
+	// GetFeedInflowByUser RPC.
+	DataHubServiceGetFeedInflowByUserProcedure = "/services.datahub.v1.DataHubService/GetFeedInflowByUser"
+	// DataHubServiceBatchGetFeedLinkIDsByArticleIDsProcedure is the fully-qualified name of the
+	// DataHubService's BatchGetFeedLinkIDsByArticleIDs RPC.
+	DataHubServiceBatchGetFeedLinkIDsByArticleIDsProcedure = "/services.datahub.v1.DataHubService/BatchGetFeedLinkIDsByArticleIDs"
 	// DataHubServiceAddFavoriteFeedProcedure is the fully-qualified name of the DataHubService's
 	// AddFavoriteFeed RPC.
 	DataHubServiceAddFavoriteFeedProcedure = "/services.datahub.v1.DataHubService/AddFavoriteFeed"
@@ -556,6 +577,9 @@ type DataHubServiceClient interface {
 	// Service-to-service only; auth is established at the mTLS transport layer.
 	// Origin: services.backend.v1.BackendInternalService/ListRecapArticles
 	ListRecapArticles(context.Context, *connect.Request[v1.ListRecapArticlesRequest]) (*connect.Response[v1.ListRecapArticlesResponse], error)
+	// ListFeedsInWindow returns paginated RSS feed items created within a time window.
+	// Service-to-service only; auth is established at the mTLS transport layer.
+	ListFeedsInWindow(context.Context, *connect.Request[v1.ListFeedsInWindowRequest]) (*connect.Response[v1.ListFeedsInWindowResponse], error)
 	// GetSystemUser returns the first Kratos identity id.
 	// Origin: GET /v1/internal/system-user (REST). Called by pre-processor.
 	GetSystemUser(context.Context, *connect.Request[v1.GetSystemUserRequest]) (*connect.Response[v1.GetSystemUserResponse], error)
@@ -588,12 +612,25 @@ type DataHubServiceClient interface {
 	GetArticleHead(context.Context, *connect.Request[v1.GetArticleHeadRequest]) (*connect.Response[v1.GetArticleHeadResponse], error)
 	// BatchGetOgImageURLs resolves og:image URLs for many articles at once.
 	BatchGetOgImageURLs(context.Context, *connect.Request[v1.BatchGetOgImageURLsRequest]) (*connect.Response[v1.BatchGetOgImageURLsResponse], error)
-	// ListFeedsMissingOgImage returns the og-image-backfill work list.
+	// ListFeedsMissingOgImage served the batch og-image-backfill job, which has
+	// been removed in favour of resolving on demand. No caller remains; deleting
+	// it is a follow-up once main carries the new breaking-change baseline.
+	//
+	// Deprecated: do not use.
 	ListFeedsMissingOgImage(context.Context, *connect.Request[v1.ListFeedsMissingOgImageRequest]) (*connect.Response[v1.ListFeedsMissingOgImageResponse], error)
 	// ListUnwarmedOgImageURLs returns feed og:image URLs with no live cache entry.
 	ListUnwarmedOgImageURLs(context.Context, *connect.Request[v1.ListUnwarmedOgImageURLsRequest]) (*connect.Response[v1.ListUnwarmedOgImageURLsResponse], error)
 	// PurgeExpiredArticleHeads enforces the article_heads retention window.
 	PurgeExpiredArticleHeads(context.Context, *connect.Request[v1.PurgeExpiredArticleHeadsRequest]) (*connect.Response[v1.PurgeExpiredArticleHeadsResponse], error)
+	// GetFeedOgImageTargets returns, for feeds a reader has brought into view,
+	// the page to fetch and whether an earlier attempt already settled the
+	// question.
+	GetFeedOgImageTargets(context.Context, *connect.Request[v1.GetFeedOgImageTargetsRequest]) (*connect.Response[v1.GetFeedOgImageTargetsResponse], error)
+	// SaveFeedOgImage records one resolution outcome — a URL, or the refusal
+	// that must stop the origin being asked again.
+	SaveFeedOgImage(context.Context, *connect.Request[v1.SaveFeedOgImageRequest]) (*connect.Response[v1.SaveFeedOgImageResponse], error)
+	// PurgeExpiredFeedOgImages enforces the feed_og_images retention window.
+	PurgeExpiredFeedOgImages(context.Context, *connect.Request[v1.PurgeExpiredFeedOgImagesRequest]) (*connect.Response[v1.PurgeExpiredFeedOgImagesResponse], error)
 	// GetImageProxyCache returns a live cache entry, or nothing.
 	GetImageProxyCache(context.Context, *connect.Request[v1.GetImageProxyCacheRequest]) (*connect.Response[v1.GetImageProxyCacheResponse], error)
 	// PutImageProxyCache upserts a cache entry by url_hash.
@@ -833,6 +870,12 @@ type DataHubServiceClient interface {
 	Subscribe(context.Context, *connect.Request[v1.SubscribeRequest]) (*connect.Response[v1.SubscribeResponse], error)
 	// Unsubscribe stops following a feed link. Idempotent.
 	Unsubscribe(context.Context, *connect.Request[v1.UnsubscribeRequest]) (*connect.Response[v1.UnsubscribeResponse], error)
+	// SetSubscriptionDailyCap sets or clears the daily unread cap on a user's subscription.
+	SetSubscriptionDailyCap(context.Context, *connect.Request[v1.SetSubscriptionDailyCapRequest]) (*connect.Response[v1.SetSubscriptionDailyCapResponse], error)
+	// GetFeedInflowByUser returns stored feed item counts per subscribed feed in a window.
+	GetFeedInflowByUser(context.Context, *connect.Request[v1.GetFeedInflowByUserRequest]) (*connect.Response[v1.GetFeedInflowByUserResponse], error)
+	// BatchGetFeedLinkIDsByArticleIDs maps article ids belonging to a user to their feed_link_id.
+	BatchGetFeedLinkIDsByArticleIDs(context.Context, *connect.Request[v1.BatchGetFeedLinkIDsByArticleIDsRequest]) (*connect.Response[v1.BatchGetFeedLinkIDsByArticleIDsResponse], error)
 	// AddFavoriteFeed stars the feed at a URL for one user.
 	//
 	// Unlike the two read-status writes above, this keeps its SELECT: the
@@ -1196,6 +1239,12 @@ func NewDataHubServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(dataHubServiceMethods.ByName("ListRecapArticles")),
 			connect.WithClientOptions(opts...),
 		),
+		listFeedsInWindow: connect.NewClient[v1.ListFeedsInWindowRequest, v1.ListFeedsInWindowResponse](
+			httpClient,
+			baseURL+DataHubServiceListFeedsInWindowProcedure,
+			connect.WithSchema(dataHubServiceMethods.ByName("ListFeedsInWindow")),
+			connect.WithClientOptions(opts...),
+		),
 		getSystemUser: connect.NewClient[v1.GetSystemUserRequest, v1.GetSystemUserResponse](
 			httpClient,
 			baseURL+DataHubServiceGetSystemUserProcedure,
@@ -1260,6 +1309,24 @@ func NewDataHubServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			httpClient,
 			baseURL+DataHubServicePurgeExpiredArticleHeadsProcedure,
 			connect.WithSchema(dataHubServiceMethods.ByName("PurgeExpiredArticleHeads")),
+			connect.WithClientOptions(opts...),
+		),
+		getFeedOgImageTargets: connect.NewClient[v1.GetFeedOgImageTargetsRequest, v1.GetFeedOgImageTargetsResponse](
+			httpClient,
+			baseURL+DataHubServiceGetFeedOgImageTargetsProcedure,
+			connect.WithSchema(dataHubServiceMethods.ByName("GetFeedOgImageTargets")),
+			connect.WithClientOptions(opts...),
+		),
+		saveFeedOgImage: connect.NewClient[v1.SaveFeedOgImageRequest, v1.SaveFeedOgImageResponse](
+			httpClient,
+			baseURL+DataHubServiceSaveFeedOgImageProcedure,
+			connect.WithSchema(dataHubServiceMethods.ByName("SaveFeedOgImage")),
+			connect.WithClientOptions(opts...),
+		),
+		purgeExpiredFeedOgImages: connect.NewClient[v1.PurgeExpiredFeedOgImagesRequest, v1.PurgeExpiredFeedOgImagesResponse](
+			httpClient,
+			baseURL+DataHubServicePurgeExpiredFeedOgImagesProcedure,
+			connect.WithSchema(dataHubServiceMethods.ByName("PurgeExpiredFeedOgImages")),
 			connect.WithClientOptions(opts...),
 		),
 		getImageProxyCache: connect.NewClient[v1.GetImageProxyCacheRequest, v1.GetImageProxyCacheResponse](
@@ -1616,6 +1683,24 @@ func NewDataHubServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(dataHubServiceMethods.ByName("Unsubscribe")),
 			connect.WithClientOptions(opts...),
 		),
+		setSubscriptionDailyCap: connect.NewClient[v1.SetSubscriptionDailyCapRequest, v1.SetSubscriptionDailyCapResponse](
+			httpClient,
+			baseURL+DataHubServiceSetSubscriptionDailyCapProcedure,
+			connect.WithSchema(dataHubServiceMethods.ByName("SetSubscriptionDailyCap")),
+			connect.WithClientOptions(opts...),
+		),
+		getFeedInflowByUser: connect.NewClient[v1.GetFeedInflowByUserRequest, v1.GetFeedInflowByUserResponse](
+			httpClient,
+			baseURL+DataHubServiceGetFeedInflowByUserProcedure,
+			connect.WithSchema(dataHubServiceMethods.ByName("GetFeedInflowByUser")),
+			connect.WithClientOptions(opts...),
+		),
+		batchGetFeedLinkIDsByArticleIDs: connect.NewClient[v1.BatchGetFeedLinkIDsByArticleIDsRequest, v1.BatchGetFeedLinkIDsByArticleIDsResponse](
+			httpClient,
+			baseURL+DataHubServiceBatchGetFeedLinkIDsByArticleIDsProcedure,
+			connect.WithSchema(dataHubServiceMethods.ByName("BatchGetFeedLinkIDsByArticleIDs")),
+			connect.WithClientOptions(opts...),
+		),
 		addFavoriteFeed: connect.NewClient[v1.AddFavoriteFeedRequest, v1.AddFavoriteFeedResponse](
 			httpClient,
 			baseURL+DataHubServiceAddFavoriteFeedProcedure,
@@ -1855,6 +1940,7 @@ type dataHubServiceClient struct {
 	fetchTagCloud                     *connect.Client[v1.FetchTagCloudRequest, v1.FetchTagCloudResponse]
 	fetchArticlesByTag                *connect.Client[v1.FetchArticlesByTagRequest, v1.FetchArticlesByTagResponse]
 	listRecapArticles                 *connect.Client[v1.ListRecapArticlesRequest, v1.ListRecapArticlesResponse]
+	listFeedsInWindow                 *connect.Client[v1.ListFeedsInWindowRequest, v1.ListFeedsInWindowResponse]
 	getSystemUser                     *connect.Client[v1.GetSystemUserRequest, v1.GetSystemUserResponse]
 	listRecentArticles                *connect.Client[v1.ListRecentArticlesRequest, v1.ListRecentArticlesResponse]
 	claimOutboxBatch                  *connect.Client[v1.ClaimOutboxBatchRequest, v1.ClaimOutboxBatchResponse]
@@ -1866,6 +1952,9 @@ type dataHubServiceClient struct {
 	listFeedsMissingOgImage           *connect.Client[v1.ListFeedsMissingOgImageRequest, v1.ListFeedsMissingOgImageResponse]
 	listUnwarmedOgImageURLs           *connect.Client[v1.ListUnwarmedOgImageURLsRequest, v1.ListUnwarmedOgImageURLsResponse]
 	purgeExpiredArticleHeads          *connect.Client[v1.PurgeExpiredArticleHeadsRequest, v1.PurgeExpiredArticleHeadsResponse]
+	getFeedOgImageTargets             *connect.Client[v1.GetFeedOgImageTargetsRequest, v1.GetFeedOgImageTargetsResponse]
+	saveFeedOgImage                   *connect.Client[v1.SaveFeedOgImageRequest, v1.SaveFeedOgImageResponse]
+	purgeExpiredFeedOgImages          *connect.Client[v1.PurgeExpiredFeedOgImagesRequest, v1.PurgeExpiredFeedOgImagesResponse]
 	getImageProxyCache                *connect.Client[v1.GetImageProxyCacheRequest, v1.GetImageProxyCacheResponse]
 	putImageProxyCache                *connect.Client[v1.PutImageProxyCacheRequest, v1.PutImageProxyCacheResponse]
 	evictExpiredImageProxyCache       *connect.Client[v1.EvictExpiredImageProxyCacheRequest, v1.EvictExpiredImageProxyCacheResponse]
@@ -1925,6 +2014,9 @@ type dataHubServiceClient struct {
 	listSubscriptions                 *connect.Client[v1.ListSubscriptionsRequest, v1.ListSubscriptionsResponse]
 	subscribe                         *connect.Client[v1.SubscribeRequest, v1.SubscribeResponse]
 	unsubscribe                       *connect.Client[v1.UnsubscribeRequest, v1.UnsubscribeResponse]
+	setSubscriptionDailyCap           *connect.Client[v1.SetSubscriptionDailyCapRequest, v1.SetSubscriptionDailyCapResponse]
+	getFeedInflowByUser               *connect.Client[v1.GetFeedInflowByUserRequest, v1.GetFeedInflowByUserResponse]
+	batchGetFeedLinkIDsByArticleIDs   *connect.Client[v1.BatchGetFeedLinkIDsByArticleIDsRequest, v1.BatchGetFeedLinkIDsByArticleIDsResponse]
 	addFavoriteFeed                   *connect.Client[v1.AddFavoriteFeedRequest, v1.AddFavoriteFeedResponse]
 	removeFavoriteFeed                *connect.Client[v1.RemoveFavoriteFeedRequest, v1.RemoveFavoriteFeedResponse]
 	getArticleTags                    *connect.Client[v1.GetArticleTagsRequest, v1.GetArticleTagsResponse]
@@ -2082,6 +2174,11 @@ func (c *dataHubServiceClient) ListRecapArticles(ctx context.Context, req *conne
 	return c.listRecapArticles.CallUnary(ctx, req)
 }
 
+// ListFeedsInWindow calls services.datahub.v1.DataHubService.ListFeedsInWindow.
+func (c *dataHubServiceClient) ListFeedsInWindow(ctx context.Context, req *connect.Request[v1.ListFeedsInWindowRequest]) (*connect.Response[v1.ListFeedsInWindowResponse], error) {
+	return c.listFeedsInWindow.CallUnary(ctx, req)
+}
+
 // GetSystemUser calls services.datahub.v1.DataHubService.GetSystemUser.
 func (c *dataHubServiceClient) GetSystemUser(ctx context.Context, req *connect.Request[v1.GetSystemUserRequest]) (*connect.Response[v1.GetSystemUserResponse], error) {
 	return c.getSystemUser.CallUnary(ctx, req)
@@ -2123,6 +2220,8 @@ func (c *dataHubServiceClient) BatchGetOgImageURLs(ctx context.Context, req *con
 }
 
 // ListFeedsMissingOgImage calls services.datahub.v1.DataHubService.ListFeedsMissingOgImage.
+//
+// Deprecated: do not use.
 func (c *dataHubServiceClient) ListFeedsMissingOgImage(ctx context.Context, req *connect.Request[v1.ListFeedsMissingOgImageRequest]) (*connect.Response[v1.ListFeedsMissingOgImageResponse], error) {
 	return c.listFeedsMissingOgImage.CallUnary(ctx, req)
 }
@@ -2135,6 +2234,21 @@ func (c *dataHubServiceClient) ListUnwarmedOgImageURLs(ctx context.Context, req 
 // PurgeExpiredArticleHeads calls services.datahub.v1.DataHubService.PurgeExpiredArticleHeads.
 func (c *dataHubServiceClient) PurgeExpiredArticleHeads(ctx context.Context, req *connect.Request[v1.PurgeExpiredArticleHeadsRequest]) (*connect.Response[v1.PurgeExpiredArticleHeadsResponse], error) {
 	return c.purgeExpiredArticleHeads.CallUnary(ctx, req)
+}
+
+// GetFeedOgImageTargets calls services.datahub.v1.DataHubService.GetFeedOgImageTargets.
+func (c *dataHubServiceClient) GetFeedOgImageTargets(ctx context.Context, req *connect.Request[v1.GetFeedOgImageTargetsRequest]) (*connect.Response[v1.GetFeedOgImageTargetsResponse], error) {
+	return c.getFeedOgImageTargets.CallUnary(ctx, req)
+}
+
+// SaveFeedOgImage calls services.datahub.v1.DataHubService.SaveFeedOgImage.
+func (c *dataHubServiceClient) SaveFeedOgImage(ctx context.Context, req *connect.Request[v1.SaveFeedOgImageRequest]) (*connect.Response[v1.SaveFeedOgImageResponse], error) {
+	return c.saveFeedOgImage.CallUnary(ctx, req)
+}
+
+// PurgeExpiredFeedOgImages calls services.datahub.v1.DataHubService.PurgeExpiredFeedOgImages.
+func (c *dataHubServiceClient) PurgeExpiredFeedOgImages(ctx context.Context, req *connect.Request[v1.PurgeExpiredFeedOgImagesRequest]) (*connect.Response[v1.PurgeExpiredFeedOgImagesResponse], error) {
+	return c.purgeExpiredFeedOgImages.CallUnary(ctx, req)
 }
 
 // GetImageProxyCache calls services.datahub.v1.DataHubService.GetImageProxyCache.
@@ -2437,6 +2551,22 @@ func (c *dataHubServiceClient) Unsubscribe(ctx context.Context, req *connect.Req
 	return c.unsubscribe.CallUnary(ctx, req)
 }
 
+// SetSubscriptionDailyCap calls services.datahub.v1.DataHubService.SetSubscriptionDailyCap.
+func (c *dataHubServiceClient) SetSubscriptionDailyCap(ctx context.Context, req *connect.Request[v1.SetSubscriptionDailyCapRequest]) (*connect.Response[v1.SetSubscriptionDailyCapResponse], error) {
+	return c.setSubscriptionDailyCap.CallUnary(ctx, req)
+}
+
+// GetFeedInflowByUser calls services.datahub.v1.DataHubService.GetFeedInflowByUser.
+func (c *dataHubServiceClient) GetFeedInflowByUser(ctx context.Context, req *connect.Request[v1.GetFeedInflowByUserRequest]) (*connect.Response[v1.GetFeedInflowByUserResponse], error) {
+	return c.getFeedInflowByUser.CallUnary(ctx, req)
+}
+
+// BatchGetFeedLinkIDsByArticleIDs calls
+// services.datahub.v1.DataHubService.BatchGetFeedLinkIDsByArticleIDs.
+func (c *dataHubServiceClient) BatchGetFeedLinkIDsByArticleIDs(ctx context.Context, req *connect.Request[v1.BatchGetFeedLinkIDsByArticleIDsRequest]) (*connect.Response[v1.BatchGetFeedLinkIDsByArticleIDsResponse], error) {
+	return c.batchGetFeedLinkIDsByArticleIDs.CallUnary(ctx, req)
+}
+
 // AddFavoriteFeed calls services.datahub.v1.DataHubService.AddFavoriteFeed.
 func (c *dataHubServiceClient) AddFavoriteFeed(ctx context.Context, req *connect.Request[v1.AddFavoriteFeedRequest]) (*connect.Response[v1.AddFavoriteFeedResponse], error) {
 	return c.addFavoriteFeed.CallUnary(ctx, req)
@@ -2723,6 +2853,9 @@ type DataHubServiceHandler interface {
 	// Service-to-service only; auth is established at the mTLS transport layer.
 	// Origin: services.backend.v1.BackendInternalService/ListRecapArticles
 	ListRecapArticles(context.Context, *connect.Request[v1.ListRecapArticlesRequest]) (*connect.Response[v1.ListRecapArticlesResponse], error)
+	// ListFeedsInWindow returns paginated RSS feed items created within a time window.
+	// Service-to-service only; auth is established at the mTLS transport layer.
+	ListFeedsInWindow(context.Context, *connect.Request[v1.ListFeedsInWindowRequest]) (*connect.Response[v1.ListFeedsInWindowResponse], error)
 	// GetSystemUser returns the first Kratos identity id.
 	// Origin: GET /v1/internal/system-user (REST). Called by pre-processor.
 	GetSystemUser(context.Context, *connect.Request[v1.GetSystemUserRequest]) (*connect.Response[v1.GetSystemUserResponse], error)
@@ -2755,12 +2888,25 @@ type DataHubServiceHandler interface {
 	GetArticleHead(context.Context, *connect.Request[v1.GetArticleHeadRequest]) (*connect.Response[v1.GetArticleHeadResponse], error)
 	// BatchGetOgImageURLs resolves og:image URLs for many articles at once.
 	BatchGetOgImageURLs(context.Context, *connect.Request[v1.BatchGetOgImageURLsRequest]) (*connect.Response[v1.BatchGetOgImageURLsResponse], error)
-	// ListFeedsMissingOgImage returns the og-image-backfill work list.
+	// ListFeedsMissingOgImage served the batch og-image-backfill job, which has
+	// been removed in favour of resolving on demand. No caller remains; deleting
+	// it is a follow-up once main carries the new breaking-change baseline.
+	//
+	// Deprecated: do not use.
 	ListFeedsMissingOgImage(context.Context, *connect.Request[v1.ListFeedsMissingOgImageRequest]) (*connect.Response[v1.ListFeedsMissingOgImageResponse], error)
 	// ListUnwarmedOgImageURLs returns feed og:image URLs with no live cache entry.
 	ListUnwarmedOgImageURLs(context.Context, *connect.Request[v1.ListUnwarmedOgImageURLsRequest]) (*connect.Response[v1.ListUnwarmedOgImageURLsResponse], error)
 	// PurgeExpiredArticleHeads enforces the article_heads retention window.
 	PurgeExpiredArticleHeads(context.Context, *connect.Request[v1.PurgeExpiredArticleHeadsRequest]) (*connect.Response[v1.PurgeExpiredArticleHeadsResponse], error)
+	// GetFeedOgImageTargets returns, for feeds a reader has brought into view,
+	// the page to fetch and whether an earlier attempt already settled the
+	// question.
+	GetFeedOgImageTargets(context.Context, *connect.Request[v1.GetFeedOgImageTargetsRequest]) (*connect.Response[v1.GetFeedOgImageTargetsResponse], error)
+	// SaveFeedOgImage records one resolution outcome — a URL, or the refusal
+	// that must stop the origin being asked again.
+	SaveFeedOgImage(context.Context, *connect.Request[v1.SaveFeedOgImageRequest]) (*connect.Response[v1.SaveFeedOgImageResponse], error)
+	// PurgeExpiredFeedOgImages enforces the feed_og_images retention window.
+	PurgeExpiredFeedOgImages(context.Context, *connect.Request[v1.PurgeExpiredFeedOgImagesRequest]) (*connect.Response[v1.PurgeExpiredFeedOgImagesResponse], error)
 	// GetImageProxyCache returns a live cache entry, or nothing.
 	GetImageProxyCache(context.Context, *connect.Request[v1.GetImageProxyCacheRequest]) (*connect.Response[v1.GetImageProxyCacheResponse], error)
 	// PutImageProxyCache upserts a cache entry by url_hash.
@@ -3000,6 +3146,12 @@ type DataHubServiceHandler interface {
 	Subscribe(context.Context, *connect.Request[v1.SubscribeRequest]) (*connect.Response[v1.SubscribeResponse], error)
 	// Unsubscribe stops following a feed link. Idempotent.
 	Unsubscribe(context.Context, *connect.Request[v1.UnsubscribeRequest]) (*connect.Response[v1.UnsubscribeResponse], error)
+	// SetSubscriptionDailyCap sets or clears the daily unread cap on a user's subscription.
+	SetSubscriptionDailyCap(context.Context, *connect.Request[v1.SetSubscriptionDailyCapRequest]) (*connect.Response[v1.SetSubscriptionDailyCapResponse], error)
+	// GetFeedInflowByUser returns stored feed item counts per subscribed feed in a window.
+	GetFeedInflowByUser(context.Context, *connect.Request[v1.GetFeedInflowByUserRequest]) (*connect.Response[v1.GetFeedInflowByUserResponse], error)
+	// BatchGetFeedLinkIDsByArticleIDs maps article ids belonging to a user to their feed_link_id.
+	BatchGetFeedLinkIDsByArticleIDs(context.Context, *connect.Request[v1.BatchGetFeedLinkIDsByArticleIDsRequest]) (*connect.Response[v1.BatchGetFeedLinkIDsByArticleIDsResponse], error)
 	// AddFavoriteFeed stars the feed at a URL for one user.
 	//
 	// Unlike the two read-status writes above, this keeps its SELECT: the
@@ -3359,6 +3511,12 @@ func NewDataHubServiceHandler(svc DataHubServiceHandler, opts ...connect.Handler
 		connect.WithSchema(dataHubServiceMethods.ByName("ListRecapArticles")),
 		connect.WithHandlerOptions(opts...),
 	)
+	dataHubServiceListFeedsInWindowHandler := connect.NewUnaryHandler(
+		DataHubServiceListFeedsInWindowProcedure,
+		svc.ListFeedsInWindow,
+		connect.WithSchema(dataHubServiceMethods.ByName("ListFeedsInWindow")),
+		connect.WithHandlerOptions(opts...),
+	)
 	dataHubServiceGetSystemUserHandler := connect.NewUnaryHandler(
 		DataHubServiceGetSystemUserProcedure,
 		svc.GetSystemUser,
@@ -3423,6 +3581,24 @@ func NewDataHubServiceHandler(svc DataHubServiceHandler, opts ...connect.Handler
 		DataHubServicePurgeExpiredArticleHeadsProcedure,
 		svc.PurgeExpiredArticleHeads,
 		connect.WithSchema(dataHubServiceMethods.ByName("PurgeExpiredArticleHeads")),
+		connect.WithHandlerOptions(opts...),
+	)
+	dataHubServiceGetFeedOgImageTargetsHandler := connect.NewUnaryHandler(
+		DataHubServiceGetFeedOgImageTargetsProcedure,
+		svc.GetFeedOgImageTargets,
+		connect.WithSchema(dataHubServiceMethods.ByName("GetFeedOgImageTargets")),
+		connect.WithHandlerOptions(opts...),
+	)
+	dataHubServiceSaveFeedOgImageHandler := connect.NewUnaryHandler(
+		DataHubServiceSaveFeedOgImageProcedure,
+		svc.SaveFeedOgImage,
+		connect.WithSchema(dataHubServiceMethods.ByName("SaveFeedOgImage")),
+		connect.WithHandlerOptions(opts...),
+	)
+	dataHubServicePurgeExpiredFeedOgImagesHandler := connect.NewUnaryHandler(
+		DataHubServicePurgeExpiredFeedOgImagesProcedure,
+		svc.PurgeExpiredFeedOgImages,
+		connect.WithSchema(dataHubServiceMethods.ByName("PurgeExpiredFeedOgImages")),
 		connect.WithHandlerOptions(opts...),
 	)
 	dataHubServiceGetImageProxyCacheHandler := connect.NewUnaryHandler(
@@ -3779,6 +3955,24 @@ func NewDataHubServiceHandler(svc DataHubServiceHandler, opts ...connect.Handler
 		connect.WithSchema(dataHubServiceMethods.ByName("Unsubscribe")),
 		connect.WithHandlerOptions(opts...),
 	)
+	dataHubServiceSetSubscriptionDailyCapHandler := connect.NewUnaryHandler(
+		DataHubServiceSetSubscriptionDailyCapProcedure,
+		svc.SetSubscriptionDailyCap,
+		connect.WithSchema(dataHubServiceMethods.ByName("SetSubscriptionDailyCap")),
+		connect.WithHandlerOptions(opts...),
+	)
+	dataHubServiceGetFeedInflowByUserHandler := connect.NewUnaryHandler(
+		DataHubServiceGetFeedInflowByUserProcedure,
+		svc.GetFeedInflowByUser,
+		connect.WithSchema(dataHubServiceMethods.ByName("GetFeedInflowByUser")),
+		connect.WithHandlerOptions(opts...),
+	)
+	dataHubServiceBatchGetFeedLinkIDsByArticleIDsHandler := connect.NewUnaryHandler(
+		DataHubServiceBatchGetFeedLinkIDsByArticleIDsProcedure,
+		svc.BatchGetFeedLinkIDsByArticleIDs,
+		connect.WithSchema(dataHubServiceMethods.ByName("BatchGetFeedLinkIDsByArticleIDs")),
+		connect.WithHandlerOptions(opts...),
+	)
 	dataHubServiceAddFavoriteFeedHandler := connect.NewUnaryHandler(
 		DataHubServiceAddFavoriteFeedProcedure,
 		svc.AddFavoriteFeed,
@@ -4039,6 +4233,8 @@ func NewDataHubServiceHandler(svc DataHubServiceHandler, opts ...connect.Handler
 			dataHubServiceFetchArticlesByTagHandler.ServeHTTP(w, r)
 		case DataHubServiceListRecapArticlesProcedure:
 			dataHubServiceListRecapArticlesHandler.ServeHTTP(w, r)
+		case DataHubServiceListFeedsInWindowProcedure:
+			dataHubServiceListFeedsInWindowHandler.ServeHTTP(w, r)
 		case DataHubServiceGetSystemUserProcedure:
 			dataHubServiceGetSystemUserHandler.ServeHTTP(w, r)
 		case DataHubServiceListRecentArticlesProcedure:
@@ -4061,6 +4257,12 @@ func NewDataHubServiceHandler(svc DataHubServiceHandler, opts ...connect.Handler
 			dataHubServiceListUnwarmedOgImageURLsHandler.ServeHTTP(w, r)
 		case DataHubServicePurgeExpiredArticleHeadsProcedure:
 			dataHubServicePurgeExpiredArticleHeadsHandler.ServeHTTP(w, r)
+		case DataHubServiceGetFeedOgImageTargetsProcedure:
+			dataHubServiceGetFeedOgImageTargetsHandler.ServeHTTP(w, r)
+		case DataHubServiceSaveFeedOgImageProcedure:
+			dataHubServiceSaveFeedOgImageHandler.ServeHTTP(w, r)
+		case DataHubServicePurgeExpiredFeedOgImagesProcedure:
+			dataHubServicePurgeExpiredFeedOgImagesHandler.ServeHTTP(w, r)
 		case DataHubServiceGetImageProxyCacheProcedure:
 			dataHubServiceGetImageProxyCacheHandler.ServeHTTP(w, r)
 		case DataHubServicePutImageProxyCacheProcedure:
@@ -4179,6 +4381,12 @@ func NewDataHubServiceHandler(svc DataHubServiceHandler, opts ...connect.Handler
 			dataHubServiceSubscribeHandler.ServeHTTP(w, r)
 		case DataHubServiceUnsubscribeProcedure:
 			dataHubServiceUnsubscribeHandler.ServeHTTP(w, r)
+		case DataHubServiceSetSubscriptionDailyCapProcedure:
+			dataHubServiceSetSubscriptionDailyCapHandler.ServeHTTP(w, r)
+		case DataHubServiceGetFeedInflowByUserProcedure:
+			dataHubServiceGetFeedInflowByUserHandler.ServeHTTP(w, r)
+		case DataHubServiceBatchGetFeedLinkIDsByArticleIDsProcedure:
+			dataHubServiceBatchGetFeedLinkIDsByArticleIDsHandler.ServeHTTP(w, r)
 		case DataHubServiceAddFavoriteFeedProcedure:
 			dataHubServiceAddFavoriteFeedHandler.ServeHTTP(w, r)
 		case DataHubServiceRemoveFavoriteFeedProcedure:
@@ -4354,6 +4562,10 @@ func (UnimplementedDataHubServiceHandler) ListRecapArticles(context.Context, *co
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("services.datahub.v1.DataHubService.ListRecapArticles is not implemented"))
 }
 
+func (UnimplementedDataHubServiceHandler) ListFeedsInWindow(context.Context, *connect.Request[v1.ListFeedsInWindowRequest]) (*connect.Response[v1.ListFeedsInWindowResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("services.datahub.v1.DataHubService.ListFeedsInWindow is not implemented"))
+}
+
 func (UnimplementedDataHubServiceHandler) GetSystemUser(context.Context, *connect.Request[v1.GetSystemUserRequest]) (*connect.Response[v1.GetSystemUserResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("services.datahub.v1.DataHubService.GetSystemUser is not implemented"))
 }
@@ -4396,6 +4608,18 @@ func (UnimplementedDataHubServiceHandler) ListUnwarmedOgImageURLs(context.Contex
 
 func (UnimplementedDataHubServiceHandler) PurgeExpiredArticleHeads(context.Context, *connect.Request[v1.PurgeExpiredArticleHeadsRequest]) (*connect.Response[v1.PurgeExpiredArticleHeadsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("services.datahub.v1.DataHubService.PurgeExpiredArticleHeads is not implemented"))
+}
+
+func (UnimplementedDataHubServiceHandler) GetFeedOgImageTargets(context.Context, *connect.Request[v1.GetFeedOgImageTargetsRequest]) (*connect.Response[v1.GetFeedOgImageTargetsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("services.datahub.v1.DataHubService.GetFeedOgImageTargets is not implemented"))
+}
+
+func (UnimplementedDataHubServiceHandler) SaveFeedOgImage(context.Context, *connect.Request[v1.SaveFeedOgImageRequest]) (*connect.Response[v1.SaveFeedOgImageResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("services.datahub.v1.DataHubService.SaveFeedOgImage is not implemented"))
+}
+
+func (UnimplementedDataHubServiceHandler) PurgeExpiredFeedOgImages(context.Context, *connect.Request[v1.PurgeExpiredFeedOgImagesRequest]) (*connect.Response[v1.PurgeExpiredFeedOgImagesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("services.datahub.v1.DataHubService.PurgeExpiredFeedOgImages is not implemented"))
 }
 
 func (UnimplementedDataHubServiceHandler) GetImageProxyCache(context.Context, *connect.Request[v1.GetImageProxyCacheRequest]) (*connect.Response[v1.GetImageProxyCacheResponse], error) {
@@ -4632,6 +4856,18 @@ func (UnimplementedDataHubServiceHandler) Subscribe(context.Context, *connect.Re
 
 func (UnimplementedDataHubServiceHandler) Unsubscribe(context.Context, *connect.Request[v1.UnsubscribeRequest]) (*connect.Response[v1.UnsubscribeResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("services.datahub.v1.DataHubService.Unsubscribe is not implemented"))
+}
+
+func (UnimplementedDataHubServiceHandler) SetSubscriptionDailyCap(context.Context, *connect.Request[v1.SetSubscriptionDailyCapRequest]) (*connect.Response[v1.SetSubscriptionDailyCapResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("services.datahub.v1.DataHubService.SetSubscriptionDailyCap is not implemented"))
+}
+
+func (UnimplementedDataHubServiceHandler) GetFeedInflowByUser(context.Context, *connect.Request[v1.GetFeedInflowByUserRequest]) (*connect.Response[v1.GetFeedInflowByUserResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("services.datahub.v1.DataHubService.GetFeedInflowByUser is not implemented"))
+}
+
+func (UnimplementedDataHubServiceHandler) BatchGetFeedLinkIDsByArticleIDs(context.Context, *connect.Request[v1.BatchGetFeedLinkIDsByArticleIDsRequest]) (*connect.Response[v1.BatchGetFeedLinkIDsByArticleIDsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("services.datahub.v1.DataHubService.BatchGetFeedLinkIDsByArticleIDs is not implemented"))
 }
 
 func (UnimplementedDataHubServiceHandler) AddFavoriteFeed(context.Context, *connect.Request[v1.AddFavoriteFeedRequest]) (*connect.Response[v1.AddFavoriteFeedResponse], error) {

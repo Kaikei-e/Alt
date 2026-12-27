@@ -14,9 +14,8 @@
 // failure until the legacy namespace is retired — the pact is what makes it
 // fail now instead.
 //
-// Five of the twelve RPCs pre-processor calls get a full interaction, one per
-// driver file. The remaining seven are
-// covered by TestDataHubProcedurePathsAreNamespaced, which pins every
+// Six of the twelve RPCs pre-processor calls get a full interaction. The
+// remaining six are covered by TestDataHubProcedurePathsAreNamespaced, which pins every
 // procedure constant the generated client routes on; pinning all twelve as
 // pact interactions would oblige alt-data-hub to keep answering example bodies
 // that add nothing over the path assertion.
@@ -27,6 +26,7 @@ import (
 	"fmt"
 	"net/http"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 	"github.com/pact-foundation/pact-go/v2/consumer"
@@ -360,7 +360,54 @@ func TestDataHubSaveArticleSummarySkipVersioningContract(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// TestDataHubProcedurePathsAreNamespaced covers the seven RPCs that do not get
+// TestDataHubGetArticleContentContract pins the read every summary starts from,
+// including the date the source published the article.
+func TestDataHubGetArticleContentContract(t *testing.T) {
+	mockProvider := newDataHubPact(t)
+
+	err := mockProvider.
+		AddInteraction().
+		Given("an article exists with id art-001").
+		UponReceiving("a GetArticleContent request for an article with a known published date").
+		WithCompleteRequest(consumer.Request{
+			Method: "POST",
+			Path:   matchers.String(dataHubProcedure("GetArticleContent")),
+			Headers: matchers.MapMatcher{
+				"Content-Type": matchers.String("application/json"),
+			},
+			Body: matchers.MapMatcher{
+				"articleId": matchers.String("art-001"),
+			},
+		}).
+		WithCompleteResponse(consumer.Response{
+			Status: 200,
+			Headers: matchers.MapMatcher{
+				"Content-Type": matchers.String("application/json"),
+			},
+			Body: matchers.MapMatcher{
+				"articleId":   matchers.Like("art-001"),
+				"title":       matchers.Like("Rust Memory Safety"),
+				"content":     matchers.Like("An article about memory safety in Rust."),
+				"url":         matchers.Like("https://example.com/rust-memory-safety"),
+				"userId":      matchers.Like("user-001"),
+				"publishedAt": matchers.Regex("2026-03-25T09:30:00Z", `^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$`),
+			},
+		}).
+		ExecuteTest(t, func(config consumer.MockServerConfig) error {
+			client := backend_api.NewClientWithService(newDataHubClient(config))
+			article, err := repository.NewArticleRepository(client, nil).FindByID(context.Background(), "art-001")
+			if err != nil {
+				return err
+			}
+			assert.Equal(t, "user-001", article.UserID)
+			assert.True(t, time.Date(2026, 3, 25, 9, 30, 0, 0, time.UTC).Equal(article.PublishedAt),
+				"PublishedAt = %s", article.PublishedAt)
+			return nil
+		})
+	require.NoError(t, err)
+}
+
+// TestDataHubProcedurePathsAreNamespaced covers the six RPCs that do not get
 // their own interaction above. The pacts pin what alt-data-hub must answer;
 // this pins what pre-processor is allowed to ask for, so a stub regenerated
 // against a retired namespace fails here rather than at the first production

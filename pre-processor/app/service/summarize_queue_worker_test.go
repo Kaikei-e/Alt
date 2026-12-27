@@ -94,21 +94,26 @@ func (m *stubArticleRepoForWorker) FindByID(_ context.Context, _ string) (*domai
 	m.findCalls++
 	m.mu.Unlock()
 	return &domain.Article{
-		ID:      "article-1",
-		UserID:  "user-1",
-		Title:   "Test Article",
-		Content: "Test content for summarization",
+		ID:          "article-1",
+		UserID:      "user-1",
+		Title:       "Test Article",
+		Content:     "Test content for summarization",
+		PublishedAt: workerArticlePublishedAt,
 	}, nil
 }
+
+var workerArticlePublishedAt = time.Date(2026, 3, 25, 9, 30, 0, 0, time.UTC)
 
 // stubAPIRepoForWorker tracks calls to SummarizeArticle.
 type stubAPIRepoForWorker struct {
 	repository.ExternalAPIRepository
 	summarizeCalls int
+	summarized     *domain.Article
 }
 
-func (m *stubAPIRepoForWorker) SummarizeArticle(_ context.Context, _ *domain.Article, _ string) (*domain.SummarizedContent, error) {
+func (m *stubAPIRepoForWorker) SummarizeArticle(_ context.Context, article *domain.Article, _ string) (*domain.SummarizedContent, error) {
 	m.summarizeCalls++
+	m.summarized = article
 	return &domain.SummarizedContent{SummaryJapanese: "テスト要約"}, nil
 }
 
@@ -320,6 +325,19 @@ func TestSummarizeQueueWorker_ProcessQueue_ServiceOverloaded(t *testing.T) {
 			assert.Equal(t, domain.SummarizeJobStatusPending, jobRepo.updateCalls[2].status)
 		}
 	})
+}
+
+func TestSummarizeQueueWorker_ProcessQueue_SendsThePublishedDate(t *testing.T) {
+	jobRepo := &stubJobRepoTracking{jobs: []*domain.SummarizeJob{
+		{JobID: uuid.New(), ArticleID: "article-1", Origin: domain.SummarizeOriginSystem, MaxRetries: 3},
+	}}
+	apiRepo := &stubAPIRepoForWorker{}
+	worker := NewSummarizeQueueWorker(jobRepo, &stubArticleRepoForWorker{}, apiRepo, &stubSummaryRepoForWorker{}, testLogger())
+
+	require.NoError(t, worker.ProcessQueue(context.Background(), noRefill))
+
+	require.NotNil(t, apiRepo.summarized)
+	assert.Equal(t, workerArticlePublishedAt, apiRepo.summarized.PublishedAt)
 }
 
 func TestSummarizeQueueWorker_ProcessQueue_ContentTooShort(t *testing.T) {

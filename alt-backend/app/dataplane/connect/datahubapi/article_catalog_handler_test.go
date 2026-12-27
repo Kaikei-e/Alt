@@ -390,6 +390,47 @@ func TestGetArticleContent_Success(t *testing.T) {
 	}
 }
 
+func TestGetArticleContent_CarriesTheSourcePublishedDate(t *testing.T) {
+	publishedAt := time.Date(2026, 1, 15, 6, 0, 0, 0, time.UTC)
+
+	for _, tt := range []struct {
+		name        string
+		publishedAt *time.Time
+	}{
+		{name: "known date", publishedAt: &publishedAt},
+		{name: "unknown date stays unset"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			mockContent := mocks.NewMockGetArticleContentPort(gomock.NewController(t))
+			h := NewHandler(nil, nil, nil, nil, nil, &fakeSystemUser{}, &fakeRecentArticles{}, nil,
+				WithArticleIngestionPorts(nil, nil, nil, mockContent, nil, nil))
+			mockContent.EXPECT().
+				GetArticleContent(gomock.Any(), "article-1").
+				Return(&internal_article_port.ArticleContent{ID: "article-1", PublishedAt: tt.publishedAt}, nil)
+
+			resp, err := h.GetArticleContent(context.Background(),
+				connect.NewRequest(&datahubv1.GetArticleContentRequest{ArticleId: "article-1"}))
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+
+			got := resp.Msg.GetPublishedAt()
+			if tt.publishedAt == nil {
+				if got != nil {
+					t.Fatalf("published_at = %v, want unset", got.AsTime())
+				}
+				return
+			}
+			if got == nil {
+				t.Fatal("published_at is unset, want the source date")
+			}
+			if !got.AsTime().Equal(*tt.publishedAt) {
+				t.Errorf("published_at = %v, want %v", got.AsTime(), *tt.publishedAt)
+			}
+		})
+	}
+}
+
 func TestGetArticleContent_NotFound(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	mockContent := mocks.NewMockGetArticleContentPort(ctrl)
