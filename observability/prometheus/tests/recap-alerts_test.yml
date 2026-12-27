@@ -159,6 +159,43 @@ tests:
         alertname: RecapSurfaceStale
         exp_alerts: []
 
+  # MorningLetterStale: regenerated every 30m, so three hours is six missed runs.
+  - interval: 5m
+    input_series:
+      - series: 'recap_surface_last_success_timestamp_seconds{job="recap-worker",service="recap-worker",instance="recap-worker:9005",surface="morning_letter"}'
+        values: '0x60'
+    alert_rule_test:
+      - eval_time: 2h55m
+        alertname: MorningLetterStale
+        exp_alerts: []
+      - eval_time: 3h20m
+        alertname: MorningLetterStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: recap-worker
+              stack: recap
+              job: recap-worker
+              instance: recap-worker:9005
+              surface: morning_letter
+            exp_annotations:
+              summary: "Morning Letter has not been regenerated for 3h 20m 0s"
+              description: |
+                It is regenerated every 30m, so readers are being shown an old letter.
+                Check: docker compose -f compose/compose.yaml -p alt logs recap-worker
+                Runbook: docs/runbooks/3days-recap-artefact-recovery.md
+              runbook_url: "docs/runbooks/3days-recap-artefact-recovery.md"
+
+  # MorningLetterStale: every other run fails, so the letter is an hour old at worst.
+  - interval: 5m
+    input_series:
+      - series: 'recap_surface_last_success_timestamp_seconds{job="recap-worker",service="recap-worker",instance="recap-worker:9005",surface="morning_letter"}'
+        values: '0x11 3600x11 7200x11 10800x11 14400x11 18000x11'
+    alert_rule_test:
+      - eval_time: 5h55m
+        alertname: MorningLetterStale
+        exp_alerts: []
+
   # RecapSurfaceStale: retired evening_pulse series does not fire even when stale.
   - interval: 1m
     input_series:
