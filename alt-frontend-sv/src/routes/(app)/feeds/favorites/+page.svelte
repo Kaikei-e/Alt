@@ -5,12 +5,16 @@ import { removeFavoriteFeedClient } from "#lib/api/client/index.js";
 import DesktopFeedCard from "#lib/components/desktop/feeds/DesktopFeedCard.svelte";
 import FeedGrid from "#lib/components/desktop/feeds/FeedGrid.svelte";
 import type { FeedGridApi } from "#lib/components/desktop/feeds/feed-grid-types.js";
+import Toast from "#lib/components/knowledge-home/Toast.svelte";
 import ClippingsEntry from "#lib/components/mobile/ClippingsEntry.svelte";
 import { renderFeedToReaderItem } from "#lib/reader/mappers.js";
 import { openReaderOverlay } from "#lib/reader/reader-overlay.svelte.js";
 import { ReadingSurface } from "#lib/reading/instrumentation.js";
 import type { RenderFeed } from "#lib/schema/feed.js";
+import { useToastStore } from "#lib/stores/toast.svelte.js";
 import { isDesktop } from "#lib/stores/viewport.svelte.js";
+
+const toast = useToastStore();
 
 const dateStr = new Date().toLocaleDateString("en-US", {
 	weekday: "long",
@@ -66,6 +70,7 @@ async function handleRemoveFavorite(feedUrl: string) {
 	} catch (err) {
 		console.error("Failed to remove favorite:", err);
 		feedGridApi.restoreFeedByUrl(feedUrl);
+		toast.push("Couldn't remove. The clipping is still here.", "error", 4000);
 	}
 }
 
@@ -86,6 +91,8 @@ const CLIPPINGS_LIST_CLASS =
 <svelte:head>
 	<title>The Clippings File - Alt</title>
 </svelte:head>
+
+<Toast items={toast.items} onDismiss={toast.remove} />
 
 <!--
 	One header, one list.

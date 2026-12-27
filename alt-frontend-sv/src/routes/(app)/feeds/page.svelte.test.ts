@@ -171,7 +171,7 @@ describe("Feeds page continuity across a rotation", () => {
 	it("dates a card on the phone, though the list never names an author", async () => {
 		const { author: _author, ...anonymous } = FIRST;
 		vi.mocked(getFeedsWithCursorClient).mockResolvedValue({
-			data: [{ ...anonymous, created_at: "2026-11-18T03:00:00Z" }],
+			data: [{ ...anonymous, created_at: "2026-11-18T12:00:00Z" }],
 			next_cursor: undefined,
 			has_more: false,
 		} as unknown as Awaited<ReturnType<typeof getFeedsWithCursorClient>>);
@@ -180,7 +180,7 @@ describe("Feeds page continuity across a rotation", () => {
 
 		await expect
 			.element(page.getByTestId("feed-card-container"))
-			.toHaveTextContent(/Nov 1[78], 2026/);
+			.toMatchTextContent("Nov 18, 2026");
 	});
 
 	it("announces a mark-as-read to a screen reader", async () => {

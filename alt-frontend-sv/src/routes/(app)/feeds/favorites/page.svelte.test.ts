@@ -257,7 +257,7 @@ describe("Clippings File continuity across a rotation", () => {
 
 		await expect
 			.element(page.getByRole("alert"))
-			.toHaveTextContent("Couldn't remove. The clipping is still here.");
+			.toMatchTextContent("Couldn't remove. The clipping is still here.");
 		expect(cardCount()).toBe(MANY.length);
 	});
 

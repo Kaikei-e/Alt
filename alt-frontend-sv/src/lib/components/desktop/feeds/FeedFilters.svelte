@@ -4,31 +4,26 @@ import FeedSourceExcludeFilter from "./FeedSourceExcludeFilter.svelte";
 
 interface Props {
 	unreadOnly?: boolean;
-	sortBy?: string;
 	excludedFeedLinkIds?: string[];
 	feedSources?: ConnectFeedSource[];
 	onFilterChange: (filters: {
 		unreadOnly: boolean;
-		sortBy: string;
 		excludedFeedLinkIds: string[];
 	}) => void;
 }
 
 let {
 	unreadOnly = false,
-	sortBy = "date_desc",
 	excludedFeedLinkIds = [],
 	feedSources = [],
 	onFilterChange,
 }: Props = $props();
 
 let localUnreadOnly = $state(false);
-let localSortBy = $state("date_desc");
 let localExcludedFeedLinkIds = $state<string[]>([]);
 
 $effect.pre(() => {
 	localUnreadOnly = unreadOnly;
-	localSortBy = sortBy;
 	localExcludedFeedLinkIds = excludedFeedLinkIds ?? [];
 });
 
@@ -37,17 +32,6 @@ function handleUnreadChange(event: Event) {
 	localUnreadOnly = target.checked;
 	onFilterChange({
 		unreadOnly: localUnreadOnly,
-		sortBy: localSortBy,
-		excludedFeedLinkIds: localExcludedFeedLinkIds,
-	});
-}
-
-function handleSortChange(event: Event) {
-	const target = event.target as HTMLSelectElement;
-	localSortBy = target.value;
-	onFilterChange({
-		unreadOnly: localUnreadOnly,
-		sortBy: localSortBy,
 		excludedFeedLinkIds: localExcludedFeedLinkIds,
 	});
 }
@@ -56,7 +40,6 @@ function handleExclude(feedLinkIds: string[]) {
 	localExcludedFeedLinkIds = feedLinkIds;
 	onFilterChange({
 		unreadOnly: localUnreadOnly,
-		sortBy: localSortBy,
 		excludedFeedLinkIds: localExcludedFeedLinkIds,
 	});
 }
@@ -65,7 +48,6 @@ function handleClearExclusion() {
 	localExcludedFeedLinkIds = [];
 	onFilterChange({
 		unreadOnly: localUnreadOnly,
-		sortBy: localSortBy,
 		excludedFeedLinkIds: [],
 	});
 }
@@ -92,24 +74,6 @@ function handleClearExclusion() {
 			onExclude={handleExclude}
 			onClearExclusion={handleClearExclusion}
 		/>
-	</div>
-
-	<div class="filter-group">
-		<!-- The visible control carries no text of its own, so the name has to
-		     come from aria-label — without it axe reports a critical
-		     `select-name` violation and a screen reader announces only the
-		     current value. -->
-		<select
-			value={localSortBy}
-			onchange={handleSortChange}
-			class="filter-select"
-			aria-label="Sort feeds"
-		>
-			<option value="date_desc">Date (Newest)</option>
-			<option value="date_asc">Date (Oldest)</option>
-			<option value="title_asc">Title (A-Z)</option>
-			<option value="title_desc">Title (Z-A)</option>
-		</select>
 	</div>
 </div>
 
@@ -149,22 +113,5 @@ function handleClearExclusion() {
 		height: 1rem;
 		background: var(--surface-border);
 		flex-shrink: 0;
-	}
-
-	.filter-select {
-		width: 160px;
-		height: 2rem;
-		padding: 0 0.5rem;
-		border: 1px solid var(--surface-border);
-		background: transparent;
-		font-family: var(--font-body);
-		font-size: 0.8rem;
-		color: var(--alt-charcoal);
-		cursor: pointer;
-	}
-
-	.filter-select:focus {
-		border-color: var(--alt-charcoal);
-		outline: none;
 	}
 </style>

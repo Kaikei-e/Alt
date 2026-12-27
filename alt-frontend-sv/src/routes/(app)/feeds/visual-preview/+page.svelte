@@ -36,7 +36,6 @@ const toast = useToastStore();
 
 let filters = $state({
 	unreadOnly: false,
-	sortBy: "date_desc",
 	excludedFeedLinkIds: [] as string[],
 });
 let feedGridApi = $state<FeedGridApi | null>(null);
@@ -118,7 +117,6 @@ function handleSelectFeed(feed: RenderFeed, index: number, _total: number) {
 
 function handleFilterChange(newFilters: {
 	unreadOnly: boolean;
-	sortBy: string;
 	excludedFeedLinkIds: string[];
 }) {
 	filters = newFilters;
@@ -198,7 +196,6 @@ function handleFeedGridReady(api: FeedGridApi) {
 
 	<FeedFilters
 		unreadOnly={filters.unreadOnly}
-		sortBy={filters.sortBy}
 		excludedFeedLinkIds={filters.excludedFeedLinkIds}
 		{feedSources}
 		onFilterChange={handleFilterChange}
@@ -213,7 +210,6 @@ function handleFeedGridReady(api: FeedGridApi) {
 <FeedGrid
 	onSelectFeed={handleSelectFeed}
 	unreadOnly={filters.unreadOnly}
-	sortBy={filters.sortBy}
 	excludedFeedLinkIds={filters.excludedFeedLinkIds}
 	excludeQueued={filters.unreadOnly}
 	onReady={handleFeedGridReady}

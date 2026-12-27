@@ -9,7 +9,7 @@ import {
 	resolveTakeawayQuestion,
 } from "#lib/connect/reading.js";
 import { getReadingTransport } from "#lib/connect/reading-transport.js";
-import { holdPresses } from "#lib/lists/hold-presses.js";
+import { createPressHold } from "#lib/lists/press-hold.js";
 import { openReaderOverlay } from "#lib/reader/reader-overlay.svelte.js";
 import type { ReaderArticleItem } from "#lib/reader/types.js";
 import {
@@ -28,6 +28,8 @@ import TakeawayEntry from "#lib/reading/TakeawayEntry.svelte";
 import { sourceTitleOf } from "#lib/reading/themes-format.js";
 import { dropDraft, keepDraft } from "#lib/stores/draft.svelte.js";
 import { page } from "$app/state";
+
+const presses = createPressHold();
 
 let removeError = $state<string | null>(null);
 let queueNotice = $state<string | null>(null);
@@ -149,6 +151,7 @@ async function removeRevisitRow(annotationId: string) {
 	revisitSeq++;
 	const index = revisitItems.findIndex((i) => i.annotationId === annotationId);
 	revisitItems = revisitItems.filter((i) => i.annotationId !== annotationId);
+	presses.start();
 	await tick();
 	const titles = revisitListEl?.querySelectorAll<HTMLElement>(
 		"[data-takeaway-open]",
@@ -226,6 +229,7 @@ function revisitAugurHref(item: RevisitTakeawayView): string {
 
 async function handleRemove(item: ReadTodayQueueItem) {
 	removeError = null;
+	presses.start();
 	try {
 		await readTodayQueue.unqueue(item.articleId);
 		liveMessage = `Removed ${item.title}`;
@@ -244,10 +248,7 @@ async function handleRemove(item: ReadTodayQueueItem) {
 	{liveMessage}
 </div>
 
-<div
-	class="today-page"
-	use:holdPresses={readTodayQueue.items.length + revisitItems.length}
->
+<div class="today-page" onclickcapture={presses.drop}>
 	<header class="today-header">
 		<span class="today-date">{dateStr}</span>
 		<h1 class="today-title">Today</h1>

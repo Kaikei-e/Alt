@@ -60,7 +60,6 @@ const arrivedOnPhone = isMobile();
 
 let filters = $state({
 	unreadOnly: arrivedOnPhone,
-	sortBy: "date_desc",
 	excludedFeedLinkIds: [] as string[],
 });
 let feedGridApi = $state<FeedGridApi | null>(null);
@@ -156,7 +155,6 @@ function handleSelectFeed(feed: RenderFeed, index: number, _total: number) {
 
 function handleFilterChange(newFilters: {
 	unreadOnly: boolean;
-	sortBy: string;
 	excludedFeedLinkIds: string[];
 }) {
 	filters = newFilters;
@@ -292,15 +290,14 @@ const WIRE_LIST_CLASS =
 	{#if isDesktop()}
 		<FeedFilters
 			unreadOnly={filters.unreadOnly}
-			sortBy={filters.sortBy}
 			excludedFeedLinkIds={filters.excludedFeedLinkIds}
 			{feedSources}
 			onFilterChange={handleFilterChange}
 		/>
 	{:else}
 		<!--
-			The phone gets the source exclusion only: sort order and read/unread
-			are desk controls, and the phone arrives on the unread wire already.
+			The phone gets the source exclusion only: read/unread is a desk
+			control, and the phone arrives on the unread wire already.
 			Both write the same `filters.excludedFeedLinkIds` the grid reads, so
 			an exclusion set on one side is still set after a rotation — it used to
 			be two separate arrays that never met.
@@ -319,7 +316,6 @@ const WIRE_LIST_CLASS =
 		<FeedGrid
 			onSelectFeed={handleSelectFeed}
 			unreadOnly={filters.unreadOnly}
-			sortBy={filters.sortBy}
 			excludedFeedLinkIds={filters.excludedFeedLinkIds}
 			excludeQueued={filters.unreadOnly}
 			onReady={handleFeedGridReady}

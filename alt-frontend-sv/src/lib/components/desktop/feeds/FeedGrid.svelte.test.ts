@@ -429,7 +429,7 @@ describe("FeedGrid when a page does not arrive", () => {
 
 		await expect
 			.element(page.getByRole("alert"))
-			.toHaveTextContent("Could not load more.");
+			.toMatchTextContent("Could not load more.");
 		expect(titlesOnScreen()).toEqual(["Dispatch 1", "Dispatch 2"]);
 		await settle(500);
 		expect(fetchFn).toHaveBeenCalledTimes(2);
