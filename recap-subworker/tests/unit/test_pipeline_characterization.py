@@ -119,8 +119,10 @@ def test_pipeline_run_other_genre_calls_subcluster_other_and_truncates_partial()
 
 @pytest.mark.parametrize(("tokens_budget", "over"), [(256, True), (6000, False)])
 def test_pipeline_run_reports_documents_the_token_budget_cut(
-    tokens_budget: int, over: bool
+    monkeypatch: pytest.MonkeyPatch, tokens_budget: int, over: bool
 ) -> None:
+    # A logger another test already used keeps the processors of that test.
+    monkeypatch.setattr("recap_subworker.services.pipeline._LOGGER", structlog.get_logger())
     pipeline = EvidencePipeline(
         settings=Settings(model_id="fake"), embedder=_FakeEmbedder(), process_pool=None
     )
