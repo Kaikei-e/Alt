@@ -34,10 +34,11 @@ const (
 	DropOlderThanHeld   = "older_than_held"
 	DropHeldTimeUnknown = "held_time_unknown"
 	DropSaveTimeMissing = "save_time_missing"
+	DropNothingToSearch = "no_searchable_text"
 )
 
 func DropReasons() []string {
-	return []string{DropOlderThanHeld, DropHeldTimeUnknown, DropSaveTimeMissing}
+	return []string{DropOlderThanHeld, DropHeldTimeUnknown, DropSaveTimeMissing, DropNothingToSearch}
 }
 
 // DroppedTextRecorder is called by Upsert itself, so that no caller can lose a text without a trace.
@@ -122,6 +123,7 @@ const (
 	moveHeldTime
 	takeArriving
 	dropArriving
+	dropUnsearchable
 )
 
 func (a *arrivingText) sameTextAs(held *domain.RagDocumentVersion) bool {
@@ -225,11 +227,17 @@ func (u *indexArticleUsecase) Upsert(ctx context.Context, articleID, userID, tit
 		settled = next != takeArriving || entry != nil
 	}
 
-	if next == dropArriving {
-		u.dropped.RecordDroppedText(ctx, articleID, text.dropReason(held), text.savedAt, held.TextTime())
-		return UpsertDropped, nil
+	var reason string
+	switch next {
+	case dropArriving:
+		reason = text.dropReason(held)
+	case dropUnsearchable:
+		reason = DropNothingToSearch
+	default:
+		return UpsertIndexed, nil
 	}
-	return UpsertIndexed, nil
+	u.dropped.RecordDroppedText(ctx, articleID, reason, text.savedAt, held.TextTime())
+	return UpsertDropped, nil
 }
 
 type indexEntry struct {
@@ -312,6 +320,17 @@ func (u *indexArticleUsecase) write(ctx context.Context, text *arrivingText, ent
 				return fmt.Errorf("failed to move the save time: %w", err)
 			}
 		case next == takeArriving && entry != nil:
+			// A text without chunks would take an article out of the search that can be found today.
+			if held != nil && len(entry.chunks) == 0 {
+				searchable, err := u.chunkRepo.GetChunksByVersionID(ctx, held.ID)
+				if err != nil {
+					return fmt.Errorf("failed to fetch held chunks: %w", err)
+				}
+				if len(searchable) > 0 {
+					next = dropUnsearchable
+					return nil
+				}
+			}
 			return u.replace(ctx, doc, held, text, entry)
 		}
 		return nil
