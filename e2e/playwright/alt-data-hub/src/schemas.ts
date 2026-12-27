@@ -174,7 +174,7 @@ const recentArticleSchema = z
 	.object({
 		id: uuidSchema,
 		url: z.string().min(1),
-		publishedAt: timestampSchema,
+		publishedAt: timestampSchema.optional(),
 		feedId: uuidSchema,
 		title: z.string().optional(),
 		tags: z.array(z.string()).optional(),

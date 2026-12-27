@@ -10,7 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// FetchRecentArticles retrieves articles published within the specified time window
+// FetchRecentArticles retrieves articles saved within the specified time window
 // This is used by rag-orchestrator for temporal topics feature
 // Note: This is a system-level query that doesn't filter by user
 // When limit=0, all articles within the time window are returned (no LIMIT clause)
@@ -38,7 +38,8 @@ func (r *ArticleRepository) FetchRecentArticles(ctx context.Context, since time.
 				a.title,
 				a.url,
 				a.content,
-				a.created_at as published_at,
+				a.published_at,
+				(SELECT f.pub_date FROM feeds f WHERE f.id = a.feed_id) as pub_date,
 				a.created_at,
 				COALESCE(ARRAY_AGG(ft.tag_name) FILTER (WHERE ft.tag_name IS NOT NULL), '{}') as tags
 			FROM articles a
@@ -58,7 +59,8 @@ func (r *ArticleRepository) FetchRecentArticles(ctx context.Context, since time.
 				a.title,
 				a.url,
 				a.content,
-				a.created_at as published_at,
+				a.published_at,
+				(SELECT f.pub_date FROM feeds f WHERE f.id = a.feed_id) as pub_date,
 				a.created_at,
 				COALESCE(ARRAY_AGG(ft.tag_name) FILTER (WHERE ft.tag_name IS NOT NULL), '{}') as tags
 			FROM articles a
@@ -82,6 +84,7 @@ func (r *ArticleRepository) FetchRecentArticles(ctx context.Context, since time.
 	for rows.Next() {
 		var article domain.Article
 		var tags []string
+		var onArticle, onFeedItem *time.Time
 
 		err := rows.Scan(
 			&article.ID,
@@ -89,7 +92,8 @@ func (r *ArticleRepository) FetchRecentArticles(ctx context.Context, since time.
 			&article.Title,
 			&article.URL,
 			&article.Content,
-			&article.PublishedAt,
+			&onArticle,
+			&onFeedItem,
 			&article.CreatedAt,
 			&tags,
 		)
@@ -102,6 +106,9 @@ func (r *ArticleRepository) FetchRecentArticles(ctx context.Context, since time.
 			return nil, errors.New("error scanning recent articles")
 		}
 
+		if at := domain.SourcePublishedAt(onArticle, onFeedItem, article.CreatedAt); at != nil {
+			article.PublishedAt = *at
+		}
 		article.Tags = tags
 		article.UpdatedAt = article.CreatedAt
 		articles = append(articles, &article)
