@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/labstack/echo/v5"
@@ -682,6 +683,65 @@ func TestDOSProtectionMiddleware_CircuitBreakerDoesNotBlockOtherClients(t *testi
 	err = handler(e.NewContext(otherClientReq, otherClientRec))
 	require.NoError(t, err)
 	assert.Equal(t, http.StatusOK, otherClientRec.Code)
+}
+
+func dosProtectedStatus(t *testing.T, cfg DOSProtectionConfig, answer *int) func() int {
+	t.Helper()
+	ctx, stop := context.WithCancel(context.Background())
+	t.Cleanup(stop)
+	handler := DOSProtectionMiddleware(ctx, cfg)(func(c *echo.Context) error {
+		if *answer != http.StatusOK {
+			return echo.NewHTTPError(*answer, "failed")
+		}
+		return c.NoContent(http.StatusOK)
+	})
+	e := echo.New()
+	return func() int {
+		req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/v1/feeds", nil)
+		req.RemoteAddr = "192.168.1.1:12345"
+		rec := httptest.NewRecorder()
+		if err := handler(e.NewContext(req, rec)); err != nil {
+			return echo.StatusCode(err)
+		}
+		return rec.Code
+	}
+}
+
+func TestDOSProtectionMiddleware_BlockLastsForTheBlockDuration(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		answer := http.StatusOK
+		request := dosProtectedStatus(t, DOSProtectionConfig{
+			Enabled: true, RateLimit: 1, BurstLimit: 1, WindowSize: time.Second, BlockDuration: 10 * time.Minute,
+		}, &answer)
+
+		require.Equal(t, http.StatusOK, request())
+		require.Equal(t, http.StatusTooManyRequests, request())
+
+		time.Sleep(9 * time.Minute)
+		assert.Equal(t, http.StatusTooManyRequests, request(), "the refilled rate budget must not end the block early")
+
+		time.Sleep(time.Minute)
+		assert.Equal(t, http.StatusOK, request(), "the block must end")
+	})
+}
+
+func TestDOSProtectionMiddleware_OpenCircuitSurvivesTheIdleSweep(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		answer := http.StatusInternalServerError
+		request := dosProtectedStatus(t, DOSProtectionConfig{
+			Enabled: true, RateLimit: 100, BurstLimit: 100, WindowSize: time.Second, BlockDuration: time.Minute,
+			CircuitBreaker: CircuitBreakerConfig{Enabled: true, FailureThreshold: 1, TimeoutDuration: time.Second, RecoveryTimeout: 20 * time.Minute},
+		}, &answer)
+
+		require.Equal(t, http.StatusInternalServerError, request())
+		answer = http.StatusOK
+
+		time.Sleep(12 * time.Minute)
+		assert.Equal(t, http.StatusServiceUnavailable, request(), "a client seen minutes ago must keep its open circuit")
+
+		time.Sleep(9 * time.Minute)
+		assert.Equal(t, http.StatusOK, request(), "the circuit must close again after the recovery timeout")
+	})
 }
 
 // H-004: Circuit breaker state transitions must be race-free under concurrent
