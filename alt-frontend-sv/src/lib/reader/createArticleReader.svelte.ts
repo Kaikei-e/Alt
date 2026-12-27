@@ -1,4 +1,4 @@
-import { untrack } from "svelte";
+import { tick, untrack } from "svelte";
 import {
 	getArticleSourceURLClient,
 	getFeedContentOnTheFlyClient,
@@ -31,6 +31,10 @@ import { articlePrefetcher } from "#lib/utils/articlePrefetcher.js";
 import { articleContentErrorMessage } from "#lib/utils/errorClassification.js";
 import { safeArticleHref } from "#lib/utils/safeHref.js";
 
+interface ReaderScrollContainer extends ElementScrollTarget {
+	scrollTop: number;
+}
+
 export interface CreateArticleReaderOptions {
 	getArticleId: () => string | null | undefined;
 	getUrl: () => string | null | undefined;
@@ -38,7 +42,7 @@ export interface CreateArticleReaderOptions {
 	getInitialSummary?: () => string | null | undefined;
 	getSurface: () => ReadingSurface;
 	getAutoSummarize?: () => boolean;
-	getScrollContainer?: () => ElementScrollTarget | null | undefined;
+	getScrollContainer?: () => ReaderScrollContainer | null | undefined;
 	getUsePrefetchCache?: () => boolean;
 	onArticleIdResolved?: (articleId: string, url: string) => void;
 	getOnArticlesRead?: () => ((articleIds: string[]) => void) | undefined;
@@ -74,6 +78,10 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 	let queueRefreshAttempted = false;
 	let isTogglingQueue = $state(false);
 	let queueError = $state<string | null>(null);
+	let summaryBlockEl = $state<HTMLElement | null>(null);
+	let isAwaitingSummary = $state(false);
+	let isSummaryOffScreen = $state(false);
+	const readingPosition = { original: 0, translation: 0 };
 
 	const summarizer = useSummarize();
 	const translator = useTranslate();
@@ -234,6 +242,9 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 		foregroundRetrySpent = false;
 		openedEmittedFor = null;
 		queueError = null;
+		isAwaitingSummary = false;
+		readingPosition.original = 0;
+		readingPosition.translation = 0;
 	}
 
 	function destroy() {
@@ -423,10 +434,11 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 
 	function handleTranslate() {
 		if (translator.buttonState === "success") {
-			translator.toggleView();
+			toggleTranslationView();
 			return;
 		}
 		if (!articleUrl) return;
+		rememberReadingPosition();
 		translator.translate(
 			articleUrl,
 			fetchedArticleId ?? suppliedArticleId ?? undefined,
@@ -447,13 +459,32 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 		);
 	}
 
-	function toggleTranslationView() {
+	function scrollTarget() {
+		return options.getScrollContainer
+			? options.getScrollContainer()
+			: document.scrollingElement;
+	}
+
+	const shownView = () =>
+		translator.showTranslation ? "translation" : "original";
+
+	function rememberReadingPosition() {
+		readingPosition[shownView()] = scrollTarget()?.scrollTop ?? 0;
+	}
+
+	async function toggleTranslationView() {
+		rememberReadingPosition();
 		translator.toggleView();
+		const position = readingPosition[shownView()];
+		await tick();
+		const target = scrollTarget();
+		if (target) target.scrollTop = position;
 	}
 
 	function handleSummarize() {
 		if (!articleUrl) return;
 		speech.stop();
+		isAwaitingSummary = true;
 		summarizer.summarize(
 			articleUrl,
 			fetchedArticleId ?? suppliedArticleId ?? undefined,
@@ -556,6 +587,27 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 			handleSummarize();
 		}
 	});
+
+	// The summary renders at the top of the article, out of sight of a reader who
+	// asked for it further down.
+	$effect(() => {
+		const el = summaryBlockEl;
+		if (!isAwaitingSummary || !el) return;
+		const observer = new IntersectionObserver((entries) => {
+			const isSeen = entries.at(-1)?.isIntersecting ?? false;
+			isSummaryOffScreen = !isSeen;
+			if (isSeen) isAwaitingSummary = false;
+		});
+		observer.observe(el);
+		return () => {
+			observer.disconnect();
+			isSummaryOffScreen = false;
+		};
+	});
+
+	function showSummary() {
+		summaryBlockEl?.scrollIntoView({ block: "start" });
+	}
 
 	// Attach reading-session instrumentation once the body and sentinel are mounted.
 	$effect(() => {
@@ -676,6 +728,15 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 		get queueError() {
 			return queueError;
 		},
+		get isSummaryOffScreen() {
+			return isSummaryOffScreen;
+		},
+		get summaryBlockEl() {
+			return summaryBlockEl;
+		},
+		set summaryBlockEl(el: HTMLElement | null) {
+			summaryBlockEl = el;
+		},
 		get speechStatusText() {
 			return speechStatusText;
 		},
@@ -696,6 +757,7 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 		handleRetranslate,
 		toggleTranslationView,
 		handleSummarize,
+		showSummary,
 		toggleSpeech,
 		toggleReadToday,
 		endActiveSession,

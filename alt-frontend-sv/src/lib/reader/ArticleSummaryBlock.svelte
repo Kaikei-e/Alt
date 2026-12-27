@@ -10,7 +10,12 @@ const { reader }: Props = $props();
 </script>
 
 {#if reader.summarizer.summary}
-	<section class="ai-summary" data-testid="ai-summary" aria-label="AI summary">
+	<section
+		class="ai-summary"
+		data-testid="ai-summary"
+		aria-label="AI summary"
+		bind:this={reader.summaryBlockEl}
+	>
 		<p class="ai-summary__kicker">
 			<Sparkles class="h-[0.75rem] w-[0.75rem]" />
 			<span>AI SUMMARY</span>
@@ -50,7 +55,11 @@ const { reader }: Props = $props();
 		{/if}
 	</section>
 {:else if reader.summarizer.summaryError}
-	<section class="ai-summary ai-summary--error" role="alert">
+	<section
+		class="ai-summary ai-summary--error"
+		role="alert"
+		bind:this={reader.summaryBlockEl}
+	>
 		<p class="ai-summary__kicker">SUMMARIZE ERROR</p>
 		<div class="ai-summary__body">{reader.summarizer.summaryError}</div>
 	</section>
@@ -65,6 +74,8 @@ const { reader }: Props = $props();
 		background: var(--surface-2, #f5f4f1);
 		border: 1px solid var(--surface-border, #c8c8c8);
 		border-left: 3px solid var(--alt-primary, #2f4f4f);
+		/* Clears the standalone page's sticky action bar. */
+		scroll-margin-top: 5rem;
 	}
 
 	.ai-summary--error {

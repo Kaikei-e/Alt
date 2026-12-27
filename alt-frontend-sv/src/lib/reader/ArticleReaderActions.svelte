@@ -149,7 +149,63 @@ const { reader }: Props = $props();
 	{/if}
 </div>
 
+{#if reader.queueError}
+	<p class="notice notice--error" role="alert" data-testid="reader-queue-error">
+		{reader.queueError}
+	</p>
+{/if}
+
+{#if reader.isSummaryOffScreen}
+	{@const hasFailed = Boolean(reader.summarizer.summaryError)}
+	<p
+		class="notice"
+		class:notice--error={hasFailed}
+		role={hasFailed ? undefined : "status"}
+		data-testid="reader-summary-notice"
+	>
+		<span>
+			{hasFailed ? "Could not summarize this article." : "Summary added."}
+		</span>
+		<button type="button" class="notice-action" onclick={reader.showSummary}>
+			{hasFailed ? "Show details" : "Show summary"}
+		</button>
+	</p>
+{/if}
+
 <style>
+	/* A row of its own under the wrapping action bar. */
+	.notice {
+		flex-basis: 100%;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		column-gap: 0.75rem;
+		margin: 0;
+		padding: 0.25rem 0.75rem;
+		font-family: var(--font-body);
+		font-size: 0.82rem;
+		background: var(--surface-2, #f5f4f1);
+		border-left: 3px solid var(--alt-primary, #2f4f4f);
+	}
+
+	.notice--error {
+		color: var(--alt-error, #8c1d1d);
+		border-left-color: var(--alt-error, #8c1d1d);
+	}
+
+	.notice-action {
+		min-height: 44px;
+		padding: 0;
+		border: none;
+		background: transparent;
+		font: inherit;
+		font-weight: 600;
+		color: var(--alt-primary, #2f4f4f);
+		text-decoration: underline;
+		text-underline-offset: 0.2em;
+		cursor: pointer;
+	}
+
 	:global(.reader-actions-cluster) {
 		display: flex;
 		flex-wrap: wrap;
