@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+	forgetReloadAttempts,
 	isBuildScript,
 	missingBuildScriptResponse,
 } from "./missing-build-script";
@@ -11,6 +12,8 @@ async function load(options: {
 	started?: boolean;
 	attempts?: string;
 	missing?: number;
+	/** How the browser got to this page, on a device that refuses to store anything. */
+	unstored?: "navigate" | "reload";
 }) {
 	const store = new Map<string, string>();
 	if (options.attempts) store.set(KEY, options.attempts);
@@ -21,6 +24,7 @@ async function load(options: {
 		"document",
 		"sessionStorage",
 		"location",
+		"performance",
 		await missingBuildScriptResponse().text(),
 	);
 	const outcomes = await Promise.all(
@@ -37,9 +41,13 @@ async function load(options: {
 					},
 					{
 						getItem: (key: string) => store.get(key) ?? null,
-						setItem: (key: string, value: string) => store.set(key, value),
+						setItem: (key: string, value: string) => {
+							if (options.unstored) throw new Error("QuotaExceededError");
+							store.set(key, value);
+						},
 					},
 					{ reload },
+					{ getEntriesByType: () => [{ type: options.unstored }] },
 				).then(
 					() => "loaded",
 					(error: Error) => error.message,
@@ -108,6 +116,24 @@ describe("missingBuildScriptResponse", () => {
 		},
 	);
 
+	it("starts over once on a device that cannot store the count", async () => {
+		const first = await load({ unstored: "navigate" });
+		expect(first.reload).toHaveBeenCalledTimes(1);
+
+		const second = await load({ unstored: "reload" });
+		expect(second.reload).not.toHaveBeenCalled();
+		expect(second.outcomes).toEqual([
+			expect.stringMatching(/Failed to load module script/),
+		]);
+	});
+
+	it("starts counting again from a value that is not a number", async () => {
+		const { reload, attempts } = await load({ attempts: "corrupted" });
+
+		expect(reload).toHaveBeenCalledTimes(1);
+		expect(attempts).toBe("1");
+	});
+
 	it("gives up after three attempts", async () => {
 		const { outcomes, reload } = await load({ attempts: "3" });
 
@@ -115,5 +141,18 @@ describe("missingBuildScriptResponse", () => {
 		expect(outcomes).toEqual([
 			expect.stringMatching(/Failed to load module script/),
 		]);
+	});
+});
+
+describe("forgetReloadAttempts", () => {
+	it("starts the app on a device that refuses to store anything", () => {
+		vi.stubGlobal("sessionStorage", {
+			removeItem: () => {
+				throw new DOMException("The operation is insecure.", "SecurityError");
+			},
+		});
+
+		expect(forgetReloadAttempts).not.toThrow();
+		vi.unstubAllGlobals();
 	});
 });
