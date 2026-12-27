@@ -101,13 +101,13 @@ async def _exercise_claim_and_finalise(
         # not pick the same rows up while the first is still forwarding.
         assert await gw.claim_batch("relay-2", 10) == []
 
-        await gw.mark_forwarded(first)
+        assert await gw.mark_forwarded(first, attempts=1)
         state, _, _, last_error, forwarded_at, _ = await _state_of(conn, first)
         assert state == "forwarded"
         assert last_error is None
         assert forwarded_at is not None
 
-        await gw.mark_failed(second, attempts=1, error="connection refused")
+        assert await gw.mark_failed(second, attempts=1, error="connection refused")
         state, attempts, _, last_error, _, deferred = await _state_of(conn, second)
         assert (state, attempts, last_error) == ("pending", 1, "connection refused")
         # Retry is scheduled, but full jitter may draw ~0s, so only the
@@ -116,7 +116,11 @@ async def _exercise_claim_and_finalise(
         # A backlog exists (one pending row, business time 90s old).
         assert await gw.oldest_pending_age_seconds() >= BACKLOG_AGE_SECONDS
 
-        await gw.mark_failed(second, attempts=8, error="410 gone")
+        await conn.execute(
+            "UPDATE notification_outbox SET attempts = 7, next_attempt_at = clock_timestamp() WHERE id = %s", [second]
+        )
+        (last_try,) = await gw.claim_batch("relay-1", 10)
+        assert await gw.mark_failed(second, attempts=last_try.attempts, error="410 gone")
         state, _, _, last_error, _, _ = await _state_of(conn, second)
         assert (state, last_error) == ("dead", "410 gone")
 
@@ -196,14 +200,15 @@ async def test_a_relay_whose_lease_expired_cannot_overwrite_the_new_holder(
             (holder,) = await gw.claim_batch("relay-b", 10)
             assert holder.notification_id == row_id
             if new_holder_done:
-                await gw.mark_forwarded(holder.notification_id)
+                assert await gw.mark_forwarded(holder.notification_id, holder.attempts)
             before = await _snapshot(conn, row_id)
 
             if late_write == "forwarded":
-                await gw.mark_forwarded(late.notification_id)
+                held = await gw.mark_forwarded(late.notification_id, late.attempts)
             else:
-                await gw.mark_failed(late.notification_id, late.attempts, "timed out")
+                held = await gw.mark_failed(late.notification_id, late.attempts, "timed out")
 
+            assert held is False
             assert await _snapshot(conn, row_id) == before
             raise _RollbackError
 
@@ -215,10 +220,10 @@ async def test_a_relay_whose_lease_expired_cannot_overwrite_the_new_holder(
 class _Forwarder:
     def __init__(self, on_forward: Callable[[], Awaitable[None]]) -> None:
         self._on_forward = on_forward
-        self.calls = 0
+        self.seen: list[PendingNotification] = []
 
-    async def forward(self, _notification: PendingNotification) -> None:
-        self.calls += 1
+    async def forward(self, notification: PendingNotification) -> None:
+        self.seen.append(notification)
         await self._on_forward()
 
 
@@ -247,7 +252,7 @@ async def test_a_late_relay_does_not_cause_a_second_notification() -> None:
             await conn.execute("UPDATE notification_outbox SET next_attempt_at = clock_timestamp()")
             await holder_relay.tick()
 
-            assert holder.calls == 1
+            assert len(holder.seen) == 1
             assert (await _state_of(conn, row_id))[0] == "forwarded"
             assert [e["log_level"] for e in logs if e["event"] == "notification_lease_lost"] == ["warning"]
             raise _RollbackError

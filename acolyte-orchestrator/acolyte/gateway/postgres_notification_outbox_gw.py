@@ -7,7 +7,7 @@ RPC never runs with a row lock or a pooled connection held.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, LiteralString
 
 import structlog
 
@@ -91,36 +91,52 @@ class PostgresNotificationOutboxGateway:
             for r in rows
         ]
 
-    async def mark_forwarded(self, notification_id: UUID) -> None:
-        async with self._pool.connection() as conn:
-            await conn.execute(
-                "UPDATE notification_outbox SET state = 'forwarded', "
-                "forwarded_at = clock_timestamp(), last_error = NULL WHERE id = %s",
-                [notification_id],
-            )
+    async def mark_forwarded(self, notification_id: UUID, attempts: int) -> bool:
+        return await self._end_lease(
+            "UPDATE notification_outbox SET state = 'forwarded', forwarded_at = clock_timestamp(), last_error = NULL ",
+            [],
+            notification_id,
+            attempts,
+        )
 
-    async def mark_failed(self, notification_id: UUID, attempts: int, error: str) -> None:
+    async def mark_failed(self, notification_id: UUID, attempts: int, error: str) -> bool:
         """Reschedule with full jitter, or declare the row dead once exhausted."""
         reason = error[:_MAX_ERROR_CHARS]
-        params: list[Any]
-        if is_exhausted(attempts):
-            query = "UPDATE notification_outbox SET state = 'dead', last_error = %s WHERE id = %s"
-            params = [reason, notification_id]
+        if not is_exhausted(attempts):
+            return await self._end_lease(
+                "UPDATE notification_outbox SET state = 'pending', "
+                "next_attempt_at = clock_timestamp() + make_interval(secs => %s), last_error = %s ",
+                [backoff_delay_seconds(attempts - 1), reason],
+                notification_id,
+                attempts,
+            )
+        held = await self._end_lease(
+            "UPDATE notification_outbox SET state = 'dead', last_error = %s ",
+            [reason],
+            notification_id,
+            attempts,
+        )
+        if held:
             logger.error(
                 "notification_outbox_row_dead",
                 notification_id=str(notification_id),
                 attempts=attempts,
                 last_error=reason,
             )
-        else:
-            query = (
-                "UPDATE notification_outbox SET state = 'pending', "
-                "next_attempt_at = clock_timestamp() + make_interval(secs => %s), "
-                "last_error = %s WHERE id = %s"
-            )
-            params = [backoff_delay_seconds(attempts - 1), reason, notification_id]
+        return held
+
+    async def _end_lease(self, update: LiteralString, params: list[Any], notification_id: UUID, attempts: int) -> bool:
+        """Write only while the caller still holds the row.
+
+        The claim advances ``attempts``, so the count a relay was handed names
+        its own hold: once another relay claims the row, it matches nothing.
+        """
         async with self._pool.connection() as conn:
-            await conn.execute(query, params)
+            cur = await conn.execute(
+                update + "WHERE id = %s AND state = 'forwarding' AND attempts = %s",
+                [*params, notification_id, attempts],
+            )
+        return cur.rowcount == 1
 
     async def oldest_pending_age_seconds(self) -> float:
         """Backlog age measured from business time, so the gauge answers "how
