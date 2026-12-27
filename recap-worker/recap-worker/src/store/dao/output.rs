@@ -1217,4 +1217,138 @@ mod tests {
         })
         .await
     }
+
+    /// A completed job with one split genre (`tech`: an outdated run, then a run
+    /// with two clusters) and one genre too small to cluster (`travel`).
+    async fn insert_completed_recap(pool: &sqlx::PgPool) -> anyhow::Result<Uuid> {
+        use sqlx::Executor;
+
+        for migration in [
+            include_str!(
+                "../../../../../recap-migration-atlas/migrations/20251212000000_add_job_state_tracking.sql"
+            ),
+            include_str!(
+                "../../../../../recap-migration-atlas/migrations/20260203000000_add_window_days_to_recap_jobs.sql"
+            ),
+            include_str!(
+                "../../../../../recap-migration-atlas/migrations/20260311000000_add_tags_to_recap_outputs.sql"
+            ),
+        ] {
+            pool.execute(migration).await?;
+        }
+
+        let job_id = Uuid::new_v4();
+        sqlx::query(
+            r"INSERT INTO recap_jobs (job_id, kicked_at, status, window_days)
+              VALUES ($1, '2026-12-01T00:00:00Z', 'completed', 3)",
+        )
+        .bind(job_id)
+        .execute(pool)
+        .await?;
+        for genre in ["tech", "travel"] {
+            sqlx::query(
+                r"INSERT INTO recap_outputs
+                  (job_id, genre, response_id, title_ja, summary_ja, bullets_ja, body_json)
+                  VALUES ($1, $2, 'r', 't', 's', '[]', '{}')",
+            )
+            .bind(job_id)
+            .bind(genre)
+            .execute(pool)
+            .await?;
+        }
+        for (genre, started_at, clusters) in [
+            (
+                "tech",
+                "2026-12-01T00:10:00Z",
+                vec![serde_json::json!(["outdated"])],
+            ),
+            (
+                "tech",
+                "2026-12-01T00:20:00Z",
+                vec![
+                    serde_json::json!(["compiler", "linker"]),
+                    serde_json::json!(["battery", "compiler", "charger"]),
+                ],
+            ),
+            ("travel", "2026-12-01T00:20:00Z", vec![]),
+        ] {
+            let run_id: i64 = sqlx::query_scalar(
+                r"INSERT INTO recap_subworker_runs
+                  (job_id, genre, status, started_at, request_payload)
+                  VALUES ($1, $2, 'succeeded', $3::timestamptz, '{}') RETURNING id",
+            )
+            .bind(job_id)
+            .bind(genre)
+            .bind(DateTime::parse_from_rfc3339(started_at)?)
+            .fetch_one(pool)
+            .await?;
+            for (cluster_id, top_terms) in (0i32..).zip(clusters) {
+                sqlx::query(
+                    r"INSERT INTO recap_subworker_clusters (run_id, cluster_id, size, top_terms, stats)
+                      VALUES ($1, $2, 3, $3, '{}')",
+                )
+                .bind(run_id)
+                .bind(cluster_id)
+                .bind(top_terms)
+                .execute(pool)
+                .await?;
+            }
+        }
+        Ok(job_id)
+    }
+
+    #[tokio::test]
+    async fn indexable_genres_carry_the_terms_of_every_cluster() -> anyhow::Result<()> {
+        with_isolated_output_schema(|pool| async move {
+            insert_completed_recap(&pool).await?;
+            let since = DateTime::parse_from_rfc3339("2026-12-01T00:00:00Z")?.with_timezone(&Utc);
+
+            for since in [None, Some(since)] {
+                let indexed: Vec<(String, Vec<String>)> =
+                    RecapDao::fetch_indexable_genres(&pool, since, 100)
+                        .await?
+                        .into_iter()
+                        .map(|hit| (hit.genre, hit.top_terms))
+                        .collect();
+                assert_eq!(
+                    indexed,
+                    [
+                        (
+                            "tech".to_string(),
+                            ["compiler", "battery", "linker", "charger"]
+                                .map(String::from)
+                                .to_vec()
+                        ),
+                        ("travel".to_string(), vec![]),
+                    ]
+                );
+            }
+
+            let later = since + chrono::Duration::seconds(1);
+            let newer = RecapDao::fetch_indexable_genres(&pool, Some(later), 100).await?;
+            assert!(newer.is_empty());
+            Ok(())
+        })
+        .await
+    }
+
+    #[tokio::test]
+    async fn term_search_returns_the_terms_of_every_cluster() -> anyhow::Result<()> {
+        with_isolated_output_schema(|pool| async move {
+            insert_completed_recap(&pool).await?;
+
+            let hits = RecapDao::search_recaps_by_term(&pool, "charg", 10).await?;
+            assert_eq!(hits.len(), 1);
+            assert_eq!(hits[0].genre, "tech");
+            assert_eq!(
+                hits[0].top_terms,
+                ["compiler", "battery", "linker", "charger"]
+            );
+
+            let none = RecapDao::search_recaps_by_term(&pool, "harbor", 10).await?;
+            assert!(none.is_empty());
+            Ok(())
+        })
+        .await
+    }
 }

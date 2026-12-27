@@ -1056,6 +1056,50 @@ mod tests {
         }
     }
 
+    #[test]
+    fn genre_stats_count_each_article_once_and_keep_the_heaviest_terms() {
+        let evidence = |article_id: &str| crate::store::models::ClusterEvidence {
+            article_id: article_id.to_string(),
+            title: String::new(),
+            source_url: format!("https://news.example.com/{article_id}"),
+            published_at: chrono::DateTime::UNIX_EPOCH,
+            lang: None,
+        };
+        let cluster = |cluster_id, terms: [&str; 5], articles: &[&str]| ClusterWithEvidence {
+            cluster_id,
+            top_terms: Some(terms.map(String::from).to_vec()),
+            evidence: articles.iter().map(|id| evidence(id)).collect(),
+        };
+        let clusters = [
+            cluster(
+                0,
+                ["reactor", "turbine", "zinc", "alloy", "bolt"],
+                &["a", "b"],
+            ),
+            cluster(
+                1,
+                ["orbit", "reactor", "apogee", "cable", "dock"],
+                &["b", "c"],
+            ),
+            cluster(
+                2,
+                ["valve", "pump", "yard", "crane", "arch"],
+                &["a", "b", "c"],
+            ),
+        ];
+
+        let stats = collect_genre_cluster_stats(&clusters);
+
+        assert_eq!(stats.total_article_count, 3);
+        assert_eq!(
+            stats.top_terms,
+            [
+                "reactor", "orbit", "valve", "turbine", "pump", "zinc", "apogee", "yard", "alloy",
+                "cable"
+            ]
+        );
+    }
+
     struct MockRecapReadDao {
         job: Option<crate::store::models::RecapJob>,
         genres: Vec<crate::store::models::GenreWithSummary>,
