@@ -13,6 +13,7 @@ describe("MobileAcolyteDetail", () => {
 		loading: false,
 		error: null,
 		generating: false,
+		rerunningKey: null,
 		pendingUpdate: false,
 		runStatus: null,
 		confirmingDelete: false,

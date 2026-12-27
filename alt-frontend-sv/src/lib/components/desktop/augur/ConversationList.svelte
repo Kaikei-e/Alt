@@ -276,7 +276,7 @@ async function confirmDelete() {
 
   .empty-ornament {
     font-size: 1.1rem;
-    color: var(--accent-primary, var(--text-muted));
+    color: var(--alt-primary);
     margin-bottom: 0.25rem;
   }
 
@@ -323,7 +323,7 @@ async function confirmDelete() {
   .item:has(.item-main:hover),
   .item:has(.item-main:focus-visible) {
     background: var(--surface-hover);
-    border-left-color: var(--accent-primary);
+    border-left-color: var(--alt-primary);
   }
 
   .item-main {
@@ -342,7 +342,7 @@ async function confirmDelete() {
   }
 
   .item-main:focus-visible {
-    outline: 2px solid var(--accent-primary);
+    outline: 2px solid var(--alt-primary);
     outline-offset: 2px;
   }
 

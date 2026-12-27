@@ -80,6 +80,11 @@ export interface AcolyteCitation {
 	quote: string;
 	offset_start: number;
 	offset_end: number;
+	// Absent from reports written before the orchestrator stored them.
+	short_id?: string;
+	title?: string;
+	url?: string;
+	published_at?: string;
 }
 
 export interface AcolyteSection {

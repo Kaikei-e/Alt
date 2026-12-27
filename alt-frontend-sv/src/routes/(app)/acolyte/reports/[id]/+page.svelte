@@ -1,5 +1,11 @@
 <script lang="ts">
 import { onDestroy, onMount } from "svelte";
+import {
+	citationArticleHref,
+	citationDate,
+	citationMarker,
+	parseCitations,
+} from "#lib/components/acolyte/acolyteCitations.js";
 import RunStatusPill from "#lib/components/acolyte/RunStatusPill.svelte";
 import {
 	type RunStatus as BackendRunStatus,
@@ -7,7 +13,6 @@ import {
 } from "#lib/components/acolyte/runStatusPill.js";
 import MobileAcolyteDetail from "#lib/components/mobile/acolyte/MobileAcolyteDetail.svelte";
 import {
-	type AcolyteCitation,
 	type AcolyteReport,
 	type AcolyteRun,
 	type AcolyteSection,
@@ -24,6 +29,7 @@ import {
 import { resolveResumeIntent } from "#lib/connect/acolyteAutostartParams.js";
 import { isMobile } from "#lib/stores/viewport.svelte.js";
 import { parseMarkdown } from "#lib/utils/simpleMarkdown.js";
+import { sanitizeHrefUrl } from "#lib/utils/urlSafety.js";
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
 
@@ -39,15 +45,6 @@ const TERMINAL_STATUSES: ReadonlySet<TerminalStatus> = new Set([
 
 function isTerminalStatus(status: string): status is TerminalStatus {
 	return (TERMINAL_STATUSES as ReadonlySet<string>).has(status);
-}
-
-function parseCitations(citationsJson: string): AcolyteCitation[] {
-	try {
-		const parsed = JSON.parse(citationsJson || "[]");
-		return Array.isArray(parsed) ? parsed : [];
-	} catch {
-		return [];
-	}
 }
 
 function formatScopeLabel(key: string): string {
@@ -79,6 +76,7 @@ let pollTimer: ReturnType<typeof setInterval> | null = null;
 
 let confirmingDelete = $state(false);
 let deleting = $state(false);
+let rerunningKey = $state<string | null>(null);
 
 const isGenerating = $derived(
 	runStatus === "pending" || runStatus === "running",
@@ -182,12 +180,16 @@ async function handleGenerate() {
 }
 
 async function handleRerun(key: string) {
-	if (!report) return;
+	if (!report || rerunningKey) return;
+	rerunningKey = key;
+	error = null;
 	try {
 		await rerunSection(report.reportId, key);
 		await loadReport();
 	} catch (e) {
 		error = e instanceof Error ? e.message : "Rerun failed";
+	} finally {
+		rerunningKey = null;
 	}
 }
 
@@ -225,8 +227,7 @@ async function confirmDelete() {
 		deleting = false;
 		confirmingDelete = false;
 		if (isFailedPrecondition(e)) {
-			error =
-				"Generation in progress — wait for it to finish or cancel before deleting.";
+			error = "Generation in progress — wait for it to finish before deleting.";
 		} else {
 			error = e instanceof Error ? e.message : "Failed to delete report";
 		}
@@ -280,6 +281,7 @@ onDestroy(stopPolling);
 	{loading}
 	{error}
 	generating={isGenerating}
+	{rerunningKey}
 	{pendingUpdate}
 	runStatus={runStatus as BackendRunStatus | null}
 	{confirmingDelete}
@@ -428,8 +430,13 @@ onDestroy(stopPolling);
 							<article class="section-article" style="--delay: 0">
 								<div class="section-topbar">
 									<h2>{sec.sectionKey.replace(/_/g, " ")}</h2>
-									<button class="btn-rerun" onclick={() => handleRerun(sec.sectionKey)}>
-										&#8635; Rerun
+									<button
+										class="btn-rerun"
+										onclick={() => handleRerun(sec.sectionKey)}
+										disabled={isGenerating || rerunningKey !== null}
+										aria-busy={rerunningKey === sec.sectionKey}
+									>
+										&#8635; {rerunningKey === sec.sectionKey ? "Rerunning\u2026" : "Rerun"}
 									</button>
 								</div>
 								<div class="section-prose">
@@ -444,10 +451,23 @@ onDestroy(stopPolling);
 										<h4 class="sources-heading">Sources</h4>
 										<ol class="sources-list">
 											{#each citations as cite, i (i)}
+												{@const articleHref = citationArticleHref(cite)}
+												{@const originalHref = sanitizeHrefUrl(cite.url)}
+												{@const published = citationDate(cite)}
 												<li class="source-item">
 													<div class="source-ref-row">
-														<span class="source-id">[{cite.claim_id}]</span>
-														<span class="source-ref">{cite.source_type}:{cite.source_id}</span>
+														<span class="source-id">[{citationMarker(cite)}]</span>
+														{#if articleHref}
+															<a class="source-link" href={articleHref}>{cite.title || "Open article"}</a>
+														{:else}
+															<span class="source-ref">{cite.title || `${cite.source_type}:${cite.source_id}`}</span>
+														{/if}
+														{#if published}
+															<span class="source-date">{published}</span>
+														{/if}
+														{#if originalHref}
+															<a class="source-original" href={originalHref} target="_blank" rel="noopener noreferrer">Original</a>
+														{/if}
 													</div>
 													{#if cite.quote}
 														<span class="source-quote">&ldquo;{cite.quote}&rdquo;</span>
@@ -698,7 +718,8 @@ onDestroy(stopPolling);
 		border: 1px solid var(--surface-border, #c8c8c8); background: none;
 		color: var(--alt-slate, #666); cursor: pointer; transition: border-color 0.15s, color 0.15s;
 	}
-	.btn-rerun:hover { border-color: var(--alt-charcoal, #1a1a1a); color: var(--alt-charcoal, #1a1a1a); }
+	.btn-rerun:hover:not(:disabled) { border-color: var(--alt-charcoal, #1a1a1a); color: var(--alt-charcoal, #1a1a1a); }
+	.btn-rerun:disabled { opacity: 0.4; cursor: not-allowed; }
 
 	.section-prose {
 		font-family: var(--font-body, "Source Sans 3", sans-serif);
@@ -776,6 +797,13 @@ onDestroy(stopPolling);
 		font-size: 0.65rem; color: var(--alt-ash, #999);
 		min-width: 0; overflow-wrap: anywhere; word-break: break-word;
 	}
+	.source-link, .source-original { text-decoration: underline; text-underline-offset: 2px; }
+	.source-link {
+		font-size: 0.8rem; font-weight: 600; color: var(--alt-charcoal, #1a1a1a);
+		min-width: 0; overflow-wrap: anywhere;
+	}
+	.source-original { color: var(--alt-slate, #666); }
+	.source-date { font-size: 0.65rem; color: var(--alt-ash, #999); }
 	.source-quote {
 		display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3;
 		-webkit-box-orient: vertical;

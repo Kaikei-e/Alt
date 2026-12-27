@@ -284,7 +284,7 @@ function isParentActive(children?: { href: string }[]): boolean {
 								"w-full flex items-center justify-between px-3 py-2 text-sm font-medium transition-colors duration-200",
 								"hover:bg-[var(--surface-hover)]",
 								isParentActive(item.children)
-									? "text-[var(--accent-primary)]"
+									? "text-[var(--alt-primary)]"
 									: "text-[var(--text-primary)]",
 							)}
 						>
@@ -312,7 +312,7 @@ function isParentActive(children?: { href: string }[]): boolean {
 											class={cn(
 												"flex items-center gap-2 px-3 py-2 text-sm transition-colors duration-200",
 												isActive(child.href)
-													? "bg-[var(--surface-hover)] text-[var(--accent-primary)] font-medium"
+													? "bg-[var(--surface-hover)] text-[var(--alt-primary)] font-medium"
 													: "text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]",
 											)}
 										>
@@ -346,7 +346,7 @@ function isParentActive(children?: { href: string }[]): boolean {
 							class={cn(
 								"flex items-center gap-2 px-3 py-2 text-sm font-medium transition-colors duration-200",
 								isActive(item.href)
-									? "bg-[var(--surface-hover)] text-[var(--accent-primary)]"
+									? "bg-[var(--surface-hover)] text-[var(--alt-primary)]"
 									: "text-[var(--text-primary)] hover:bg-[var(--surface-hover)]",
 							)}
 						>
