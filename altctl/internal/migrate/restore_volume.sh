@@ -2,7 +2,8 @@
 # Replaces the contents of a volume with those of a tar.gz archive. The
 # archive is extracted next to the current data, which is only renamed aside
 # once extraction succeeded, so a bad archive or a failure during the swap
-# leaves the current data in place. Runs in a busybox container.
+# leaves the current data in place. The top directory keeps its owner and mode:
+# busybox tar ignores the ones in the archive. Runs in a busybox container.
 #
 # Usage: restore_volume.sh <volume directory> <archive>
 set -u
@@ -34,15 +35,10 @@ move_entries() {
 	done
 }
 
-copy_owner_and_mode() {
-	chown "$(stat -c %u:%g "$1")" "$2" && chmod "$(stat -c %a "$1")" "$2"
-}
-
 # Returns the volume to its state before the swap, wherever the swap stopped.
 undo_swap() {
 	if [ -d "$old" ]; then
-		mkdir -p "$new" && move_entries "$root" "$new" &&
-			copy_owner_and_mode "$old" "$root" && mv "$old" "$partial" || return 1
+		mkdir -p "$new" && move_entries "$root" "$new" && mv "$old" "$partial" || return 1
 	fi
 	if [ -d "$partial" ]; then
 		move_entries "$partial" "$root" && rmdir "$partial" || return 1
@@ -51,10 +47,8 @@ undo_swap() {
 }
 
 swap() {
-	mkdir "$partial" && move_entries "$root" "$partial" &&
-		copy_owner_and_mode "$root" "$partial" && mv "$partial" "$old" &&
-		copy_owner_and_mode "$new" "$root" && move_entries "$new" "$root" &&
-		mv "$old" "$trash"
+	mkdir "$partial" && move_entries "$root" "$partial" && mv "$partial" "$old" &&
+		move_entries "$new" "$root" && mv "$old" "$trash"
 }
 
 stuck="could not put the previous data back; it is in ${old##*/}* inside the volume"

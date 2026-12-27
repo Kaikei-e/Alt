@@ -45,7 +45,7 @@ for a in "$@"; do
 	args+=("${a//\/backup/$backup}")
 done
 export PATH="$FAKE_TOOLS:$PATH"
-exec "${args[@]}"
+exec ${FAKE_SHELL:-} "${args[@]}"
 `
 
 // failingMvScript fails or kills the calling shell on the FAKE_MV_AT-th call.
@@ -59,6 +59,20 @@ if [ "$n" = "$FAKE_MV_AT" ]; then
 fi
 exec "$REAL_MV" "$@"
 `
+
+// withEachToolset runs a test with the host's tools and with those of busybox,
+// which is what the container has.
+func withEachToolset(t *testing.T, test func(t *testing.T)) {
+	t.Helper()
+	t.Run("host", test)
+	t.Run("busybox", func(t *testing.T) {
+		if _, err := exec.LookPath("busybox"); err != nil {
+			t.Skip("busybox not installed")
+		}
+		t.Setenv("FAKE_SHELL", "busybox")
+		test(t)
+	})
+}
 
 var restoreSpec = VolumeSpec{Name: "meili_data", BackupType: BackupTypeTar}
 
@@ -204,9 +218,16 @@ func backupData() map[string]string {
 }
 
 func TestVolumeRestore_ReplacesContents(t *testing.T) {
+	withEachToolset(t, replacesContents)
+}
+
+func replacesContents(t *testing.T) {
 	s := newRestoreSandbox(t, currentData())
 	require.NoError(t, os.Symlink("nowhere", filepath.Join(s.volume, "dangling")))
 	s.writeArchive(t, gzipped(t, tarOf(t, 0o750, backupData())))
+
+	// #nosec G302 -- a mode that neither the archive nor a new directory has
+	require.NoError(t, os.Chmod(s.volume, 0o711))
 
 	require.NoError(t, s.restore())
 
@@ -214,10 +235,14 @@ func TestVolumeRestore_ReplacesContents(t *testing.T) {
 	s.requireNoWorkFiles(t)
 	info, err := os.Stat(s.volume)
 	require.NoError(t, err)
-	require.Equal(t, os.FileMode(0o750), info.Mode().Perm(), "the volume root takes the mode recorded in the backup")
+	require.Equal(t, os.FileMode(0o711), info.Mode().Perm(), "a service that is not root must still be able to use its volume")
 }
 
 func TestVolumeRestore_BadArchiveKeepsCurrentData(t *testing.T) {
+	withEachToolset(t, badArchiveKeepsCurrentData)
+}
+
+func badArchiveKeepsCurrentData(t *testing.T) {
 	big := map[string]string{"first": "extracted before the damage", "second": strings.Repeat("x", 4096)}
 	whole := gzipped(t, tarOf(t, 0o750, big))
 	flipped := bytes.Clone(whole)
@@ -251,6 +276,10 @@ func TestVolumeRestore_BadArchiveKeepsCurrentData(t *testing.T) {
 }
 
 func TestVolumeRestore_EmptyBackupOfEmptyVolumeSucceeds(t *testing.T) {
+	withEachToolset(t, emptyBackupOfEmptyVolumeSucceeds)
+}
+
+func emptyBackupOfEmptyVolumeSucceeds(t *testing.T) {
 	s := newRestoreSandbox(t, nil)
 	s.writeArchive(t, gzipped(t, tarOf(t, 0o755, nil)))
 
