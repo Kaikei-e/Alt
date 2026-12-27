@@ -9,6 +9,7 @@ import {
 	resolveTakeawayQuestion,
 } from "#lib/connect/reading.js";
 import { getReadingTransport } from "#lib/connect/reading-transport.js";
+import { holdPresses } from "#lib/lists/hold-presses.js";
 import { openReaderOverlay } from "#lib/reader/reader-overlay.svelte.js";
 import type { ReaderArticleItem } from "#lib/reader/types.js";
 import {
@@ -243,7 +244,10 @@ async function handleRemove(item: ReadTodayQueueItem) {
 	{liveMessage}
 </div>
 
-<div class="today-page">
+<div
+	class="today-page"
+	use:holdPresses={readTodayQueue.items.length + revisitItems.length}
+>
 	<header class="today-header">
 		<span class="today-date">{dateStr}</span>
 		<h1 class="today-title">Today</h1>

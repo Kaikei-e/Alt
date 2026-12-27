@@ -220,6 +220,7 @@ export function createReadTodayQueueStore(deps: ReadTodayQueueStoreDeps = {}) {
 
 		try {
 			await sendUnqueue(targetId);
+			serverItems = serverItems.filter((item) => item.articleId !== targetId);
 		} catch (err) {
 			localRemoves.delete(targetId);
 			if (previousRemove !== undefined && previousRemove > now()) {

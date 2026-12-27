@@ -795,6 +795,7 @@ describe("/today page", () => {
 			"Second takeaway article",
 		);
 
+		await settle(500);
 		await section
 			.getByRole("button", {
 				name: 'Hide "Second takeaway article" from revisit',
