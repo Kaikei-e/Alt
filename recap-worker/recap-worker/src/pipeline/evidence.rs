@@ -834,16 +834,13 @@ mod tests {
     }
 
     fn articles_in(evidence: &EvidenceBundle, genre: &str) -> Vec<String> {
-        evidence
-            .get_corpus(genre)
-            .map(|corpus| {
-                corpus
-                    .articles
-                    .iter()
-                    .map(|article| article.article_id.clone())
-                    .collect()
-            })
-            .unwrap_or_default()
+        evidence.get_corpus(genre).map_or_default(|corpus| {
+            corpus
+                .articles
+                .iter()
+                .map(|article| article.article_id.clone())
+                .collect()
+        })
     }
 
     #[test]
