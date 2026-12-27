@@ -116,6 +116,7 @@ func TestRegisterNotifierJobs_ExportsZeroMetricsAtStartup(t *testing.T) {
 	assert.Equal(t, map[string]float64{
 		"result=dead,status_code=401": 0,
 		"result=dead,status_code=403": 0,
+		"result=sent,status_code=201": 0,
 	}, sendSamples)
 
 	deadMF := gatherMetricByName(t, reg, "push_delivery_dead_total")

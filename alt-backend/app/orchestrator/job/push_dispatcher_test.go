@@ -5,12 +5,15 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel"
 
 	"alt/di"
 	"alt/domain"
@@ -164,6 +167,45 @@ func TestRegisterNotifierJobs_ExecutesPassAndPublishesBacklogAge(t *testing.T) {
 	err := scheduler.jobs[0].Fn(context.Background())
 	require.NoError(t, err)
 	assert.Equal(t, int32(1), deliveries.backlogCalls.Load())
+}
+
+func TestRegisterNotifierJobs_ARefusedClaimDoesNotCountAsATick(t *testing.T) {
+	prevProvider := otel.GetMeterProvider()
+	prevLastTick := pushLastTickGauge
+	t.Cleanup(func() {
+		otel.SetMeterProvider(prevProvider)
+		dispatchMeterOnce = sync.Once{}
+		pushLastTickGauge = prevLastTick
+	})
+	mp, reg := newTestPromMeterProvider(t)
+	otel.SetMeterProvider(mp)
+	dispatchMeterOnce = sync.Once{}
+
+	deliveries := &stubDeliveryPort{}
+	scheduler := NewJobScheduler()
+	RegisterNotifierJobs(scheduler, &di.NotifierComponents{
+		Dispatch: push_dispatch_usecase.New(deliveries, stubSubscriptionPort{}, stubSenderPort{}),
+	})
+	pass := scheduler.jobs[0].Fn
+	lastTick := func() float64 {
+		return gatherMetricByName(t, reg, "push_dispatcher_last_tick_timestamp_seconds").GetMetric()[0].GetGauge().GetValue()
+	}
+
+	synctest.Test(t, func(t *testing.T) {
+		require.NoError(t, pass(t.Context()), "an empty queue is a healthy pass")
+		healthy := float64(time.Now().Unix())
+		require.InDelta(t, healthy, lastTick(), 0)
+
+		time.Sleep(10 * time.Minute)
+		deliveries.claimErr = errors.New("alt-data-hub: permission denied")
+		require.Error(t, pass(t.Context()))
+		assert.InDelta(t, healthy, lastTick(), 0, "a dispatcher that is refused every pass must look stalled")
+
+		time.Sleep(time.Minute)
+		deliveries.claimErr = nil
+		require.NoError(t, pass(t.Context()))
+		assert.InDelta(t, healthy+11*60, lastTick(), 0)
+	})
 }
 
 func TestPublishBacklogAge_LogsWarnOnErrorWithoutPanicking(t *testing.T) {
