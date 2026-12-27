@@ -222,7 +222,7 @@ func TestHandleFetchArticle_Compliance(t *testing.T) {
 				// We need to return valid HTML for text extraction
 				return &http.Response{
 					StatusCode: 200,
-					Body:       io.NopCloser(strings.NewReader("<html><head><title>Title</title></head><body><h1>Title</h1><p>Content</p></body></html>")),
+					Body:       io.NopCloser(strings.NewReader("<html><head><title>Title</title></head><body><h1>Title</h1><p>Content of an article that is long enough to be read as one, because a page with less than a hundred characters has no article.</p></body></html>")),
 					Header:     make(http.Header),
 				}, nil
 			}
