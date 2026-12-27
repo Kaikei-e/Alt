@@ -831,5 +831,103 @@ check(
     ),
 )
 
+sys.stdout.write("fresh clone: .env.example on top of the compose defaults\n")
+
+VARIABLE = re.compile(r"\$\{([A-Za-z_]\w*)(?:(:?)-([^{}]*))?\}")
+URL_HOST = re.compile(r"[a-z]+://(?:[^@/\s]*@)?([A-Za-z0-9_.-]+)")
+
+# Read only when the gate variable is non-empty.
+GATED_URLS = {"MEILI_EMBEDDER_URL": "MEILI_HYBRID_EMBEDDER"}
+
+# Peers quickstart does not start, and why the services it does start survive that.
+OPTIONAL_PEERS = {
+    "acolyte-orchestrator": "the BFF answers report requests with an error",
+    "prometheus": "only the admin monitor panel reads it",
+    "rag-orchestrator": "Augur is absent; the README tells how to register earlier articles",
+    "rask-log-aggregator": "telemetry export is best effort",
+    "recap-worker": "recap reads and the recap index poll fail on their own",
+    "tts-speaker": "the BFF answers read-aloud requests with an error",
+}
+
+
+def dotenv(path: pathlib.Path) -> dict[str, str]:
+    lines = (line.strip() for line in path.read_text(encoding="utf-8").splitlines())
+    pairs = (line.partition("=") for line in lines if line and not line.startswith("#"))
+    return {key: value for key, _, value in pairs}
+
+
+def render(value: str, env: dict[str, str]) -> str:
+    def substitute(m: re.Match[str]) -> str:
+        name, colon, default = m.groups()
+        current = env.get(name)
+        if default is not None and (current is None or (colon and not current)):
+            return default
+        return current or ""
+
+    while (rendered := VARIABLE.sub(substitute, value)) != value:
+        value = rendered
+    return value
+
+
+def quickstart_services() -> dict[str, dict]:
+    script = (ROOT / "quickstart.sh").read_text(encoding="utf-8")
+    pending = [
+        name
+        for names in re.findall(r"^  run_cmd \./bin/altctl up (.+)$", script, flags=re.MULTILINE)
+        for name in names.split()
+    ]
+    declared = load_yaml(ROOT / ".altctl.yaml")["stacks"]
+    stacks: set[str] = set()
+    while pending:
+        name = pending.pop()
+        if name not in stacks:
+            stacks.add(name)
+            pending += declared[name].get("depends_on") or []
+    found: dict[str, dict] = {}
+    for name in sorted(stacks):
+        found.update(load_yaml(ROOT / "compose" / f"{name}.yaml").get("services") or {})
+    return found
+
+
+def reachable_names(svcs: dict[str, dict]) -> set[str]:
+    names = {"localhost", "127.0.0.1"}
+    for name, svc in svcs.items():
+        names |= {name, str(svc.get("container_name", name))}
+        networks = svc.get("networks")
+        for net in networks.values() if isinstance(networks, dict) else ():
+            names |= set((net or {}).get("aliases") or [])
+    return names
+
+
+def unanswered_hosts(svcs: dict[str, dict], env: dict[str, str]) -> set[str]:
+    known = reachable_names(svcs)
+    missing: set[str] = set()
+    for svc in svcs.values():
+        rendered = {key: render(value, env) for key, value in env_map(svc).items()}
+        for key, value in rendered.items():
+            if key in GATED_URLS and not rendered.get(GATED_URLS[key]):
+                continue
+            missing |= set(URL_HOST.findall(value)) - known
+    return missing
+
+
+fresh_env = dotenv(ROOT / ".env.example")
+quickstart = quickstart_services()
+check(
+    "quickstart services depend on no peer outside their stacks beyond the documented optional ones",
+    lambda: unanswered_hosts(quickstart, fresh_env) == set(OPTIONAL_PEERS),
+)
+check(
+    "a fresh clone indexes articles without the embedder only the rag stack runs",
+    lambda: (
+        render(env_map(search_indexer)["MEILI_HYBRID_EMBEDDER"], fresh_env) == ""
+        and "embedding-proxy" not in quickstart
+    ),
+)
+check(
+    "hybrid search stays on where the operator .env does not mention it",
+    lambda: render(env_map(search_indexer)["MEILI_HYBRID_EMBEDDER"], {}) == "bge-m3",
+)
+
 sys.stdout.write(f"\n{RESULTS.passed} passed, {RESULTS.failed} failed\n")
 sys.exit(1 if RESULTS.failed else 0)

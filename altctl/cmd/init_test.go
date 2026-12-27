@@ -46,6 +46,10 @@ func setupInitTest(t *testing.T) string {
 		require.NoError(t, initCmd.Flags().Set("open-registration", "false"))
 		f.Changed = false
 	}
+	if f := initCmd.Flags().Lookup("sync-env"); f != nil {
+		require.NoError(t, initCmd.Flags().Set("sync-env", "false"))
+		f.Changed = false
+	}
 	require.NoError(t, rootCmd.PersistentFlags().Set("project-dir", ""))
 	t.Cleanup(func() {
 		_ = rootCmd.PersistentFlags().Set("project-dir", "")
@@ -373,6 +377,44 @@ func TestInit_ReportsReplacedSearchKey(t *testing.T) {
 
 	require.Contains(t, run(), "Replaced secrets/meili_search_key.txt")
 	require.NotContains(t, run(), "Replaced secrets/meili_search_key.txt")
+}
+
+func TestInit_SyncEnv_AppendsOnlyMissingKeysAndNamesThem(t *testing.T) {
+	tmpDir := setupInitTest(t)
+	dryRun = false
+	_ = installPassingInitSeams(t)
+
+	example := "# comment\nPOSTGRES_DB=alt\nPOSTGRES_USER=alt_user\nMEILI_HYBRID_EMBEDDER=\nRECAP_CARDS_JOB=disabled\n"
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, ".env.example"), []byte(example), fsperm.SecretFile))
+	existing := "POSTGRES_DB=mine\n#MEILI_HYBRID_EMBEDDER=bge-m3\nRECAP_CARDS_JOB=\n"
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, ".env"), []byte(existing), fsperm.SecretFile))
+
+	rootCmd.SetArgs([]string{"init", "--project-dir", tmpDir, "--skip-secrets", "--sync-env"})
+	var err error
+	out := captureStdout(t, func() {
+		err = rootCmd.Execute()
+	})
+	require.NoError(t, err)
+
+	require.Equal(t, existing+"POSTGRES_USER=alt_user\nMEILI_HYBRID_EMBEDDER=\n", string(readFileIn(t, tmpDir, ".env")))
+	require.Contains(t, out, "POSTGRES_USER, MEILI_HYBRID_EMBEDDER")
+	require.NotContains(t, out, "alt_user")
+}
+
+func TestInit_WithoutSyncEnv_LeavesMissingKeysAlone(t *testing.T) {
+	tmpDir := setupInitTest(t)
+	dryRun = false
+	_ = installPassingInitSeams(t)
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, ".env"), []byte("POSTGRES_DB=mine\n"), fsperm.SecretFile))
+
+	rootCmd.SetArgs([]string{"init", "--project-dir", tmpDir, "--skip-secrets"})
+	var err error
+	captureStdout(t, func() {
+		err = rootCmd.Execute()
+	})
+	require.NoError(t, err)
+
+	require.Equal(t, "POSTGRES_DB=mine\n", string(readFileIn(t, tmpDir, ".env")))
 }
 
 func installInitPortCheckSeams(t *testing.T, tcpContent, tcp6Content string, owned []portcheck.Listener) {

@@ -150,6 +150,7 @@ if qs_exists:
         fake_docker.chmod(0o755)
         isolated_env = os.environ.copy()
         isolated_env["PATH"] = f"{tmp}:{os.environ.get('PATH', '')}"
+        isolated_env["MEILI_HYBRID_EMBEDDER"] = ""
 
         res_vulkan = subprocess.run(
             ["/bin/bash", "quickstart.sh", "--dry-run", "--gpu", "vulkan"],
@@ -187,8 +188,24 @@ if qs_exists:
             not sentinel.exists(),
         )
         check(
-            "--dry-run --gpu cuda passes --gpu cuda --open-registration to altctl init",
-            "altctl init --gpu cuda --open-registration" in dry_cuda_out,
+            "--dry-run --gpu cuda passes --gpu cuda --open-registration --sync-env to altctl init",
+            "altctl init --gpu cuda --open-registration --sync-env" in dry_cuda_out,
+        )
+
+        isolated_env["MEILI_HYBRID_EMBEDDER"] = "bge-m3"
+        res_hybrid = subprocess.run(
+            ["/bin/bash", "quickstart.sh", "--dry-run", "--gpu", "cuda"],
+            cwd=str(ROOT),
+            env=isolated_env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        check(
+            "with hybrid search configured, quickstart leaves search-indexer and its embedder alone",
+            res_hybrid.returncode == 0
+            and "stop search-indexer" not in res_hybrid.stdout
+            and re.search(r"' sh bge-m3$", res_hybrid.stdout, flags=re.MULTILINE) is not None,
         )
 else:
     for _ in range(5):
@@ -210,6 +227,7 @@ ordered_markers = [
     ("mq", "./bin/altctl up mq"),
     ("group", "XGROUP CREATE alt:events:articles search-indexer-group 0 MKSTREAM"),
     ("db", "./bin/altctl up db"),
+    ("stop-search-indexer", "compose/compose.yaml stop search-indexer"),
     ("search-key", "./bin/altctl exec meilisearch -- sh -c "),
     ("seed-llamacpp", "scripts/seed-llamacpp-models.sh --project alt"),
     ("pull-news-creator", "pull news-creator"),
@@ -222,7 +240,7 @@ check(
     all(pos >= 0 for pos in positions),
 )
 check(
-    "step order is init -> pki -> bootstrap -> mq -> group -> db -> search key -> seeds -> up",
+    "step order: init, pki, bootstrap, mq, group, db, search-indexer stop, search key, seeds, up",
     all(positions[i] < positions[i + 1] for i in range(len(positions) - 1)),
 )
 
@@ -585,7 +603,10 @@ sys.stdout.write("Meilisearch search-key registration (scripts/quickstart-meilis
 class _MeiliStub:
     """Loopback HTTP stub that records requests and replays canned answers."""
 
-    def __init__(self, answers: dict[tuple[str, str], tuple[int, dict]]) -> None:
+    def __init__(
+        self, answers: dict[tuple[str, str], tuple[int, dict]], hybrid_embedder: str = "bge-m3"
+    ) -> None:
+        self.hybrid_embedder = hybrid_embedder
         self.requests: list[tuple[str, str, str, dict | None]] = []
         stub = self
 
@@ -622,8 +643,9 @@ class _MeiliStub:
             key_file = pathlib.Path(tmpdir) / "master"
             key_file.write_text(MEILI_MASTER_KEY + "\n", encoding="utf-8")
             done = subprocess.run(
-                ["/bin/sh", str(MEILI_SCRIPT)],
+                ["/bin/sh", str(MEILI_SCRIPT), self.hybrid_embedder],
                 env={
+                    "MEILI_POLL_SECS": "0",
                     "PATH": os.environ.get("PATH", ""),
                     "MEILI_URL": self.url,
                     "MEILI_MASTER_KEY_FILE": str(key_file),
@@ -664,6 +686,58 @@ check("a key registered by an earlier run is accepted", rc == 0 and len(rerun.re
 refused = _MeiliStub({("POST", "/keys"): (403, {"code": "invalid_api_key"})})
 rc, out = refused.run()
 check("a refused registration fails loudly", rc != 0 and "invalid_api_key" in out)
+
+EMBEDDERS = "/indexes/articles/settings/embedders"
+KEY_OK = {("POST", "/keys"): (201, {"key": "returned-key-value"})}
+
+fresh = _MeiliStub({**KEY_OK, ("GET", EMBEDDERS): (404, {"code": "index_not_found"})}, "")
+rc, _ = fresh.run()
+check(
+    "a new Meilisearch without an articles index needs no embedder cleanup",
+    rc == 0 and [r[0] for r in fresh.requests] == ["POST", "GET"],
+)
+
+clean = _MeiliStub({**KEY_OK, ("GET", EMBEDDERS): (200, {})}, "")
+rc, _ = clean.run()
+check(
+    "an articles index without an embedder is left alone",
+    rc == 0 and [r[0] for r in clean.requests] == ["POST", "GET"],
+)
+
+leftover_answers = {
+    **KEY_OK,
+    ("GET", EMBEDDERS): (200, {"bge-m3": {"source": "rest"}}),
+    ("POST", "/tasks/cancel?indexUids=articles&statuses=enqueued,processing"): (
+        200,
+        {"taskUid": 7, "status": "enqueued"},
+    ),
+    ("DELETE", EMBEDDERS): (202, {"taskUid": 8, "status": "enqueued"}),
+}
+leftover = _MeiliStub(
+    {**leftover_answers, ("GET", "/tasks/8"): (200, {"uid": 8, "status": "succeeded"})}, ""
+)
+rc, _ = leftover.run()
+check(
+    "an embedder nothing serves is removed and the removal is awaited",
+    rc == 0
+    and [r[:2] for r in leftover.requests][-2:] == [("DELETE", EMBEDDERS), ("GET", "/tasks/8")],
+)
+
+stuck = _MeiliStub(
+    {**leftover_answers, ("GET", "/tasks/8"): (200, {"uid": 8, "status": "failed"})}, ""
+)
+rc, _ = stuck.run()
+check(
+    "a failed embedder removal fails loudly",
+    rc != 0 and ("GET", "/tasks/8") in [r[:2] for r in stuck.requests],
+)
+
+configured = _MeiliStub(leftover_answers, "bge-m3")
+rc, _ = configured.run()
+check(
+    "a configured embedder is never touched",
+    rc == 0 and [r[0] for r in configured.requests] == ["POST"],
+)
 
 sys.stdout.write(f"\n{safe_log.PASS} passed, {safe_log.FAIL} failed\n")
 sys.exit(1 if safe_log.FAIL else 0)
