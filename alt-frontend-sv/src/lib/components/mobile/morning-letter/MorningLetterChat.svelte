@@ -142,7 +142,7 @@ async function handleSend() {
 
 		currentAbortController = streamMorningLetterChat(
 			transport,
-			{ messages: chatHistory, withinHours },
+			{ messages: chatHistory, withinHours, targetDate },
 			(text) => {
 				bufferedContent += text;
 				const now = Date.now();
