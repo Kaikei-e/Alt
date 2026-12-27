@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -172,7 +173,8 @@ func expandQuery(ctx context.Context, query string, history []domain.Message, qu
 // maxExpandedQueries caps the number of expanded queries to limit embedding + vector search cost.
 const maxExpandedQueries = 8
 
-// minQueryRuneLen is the minimum rune length for a useful search query.
+// minQueryRuneLen is the rune length from which a search query is useful
+// whatever it says. isShortWord decides on the two-character ones.
 const minQueryRuneLen = 3
 
 // maxQueryRuneLen is the maximum rune length before a query is considered prompt leakage.
@@ -211,7 +213,7 @@ func filterTagQueries(tags []string, originalQuery string) []string {
 		if isPureDigits(q) || isDateOnly(q) {
 			continue
 		}
-		if ascii && len(q) <= maxShortASCIITagLen {
+		if ascii && len(q) <= maxShortASCIITagLen && !containsLatinWord(originalQuery, q) {
 			continue
 		}
 		key := strings.ToLower(q)
@@ -225,6 +227,34 @@ func filterTagQueries(tags []string, originalQuery string) []string {
 		}
 	}
 	return filtered
+}
+
+var latinWordPattern = regexp.MustCompile(`[\p{Latin}0-9][\p{Latin}0-9+#]*(?:[.'’\-][\p{Latin}0-9+#]+)*`)
+
+// LatinWords returns the Latin words and product names in a text, as written.
+// Japanese puts no space around them ("Dockerの構築"), so they end where the
+// script changes. A bare number is not a word.
+func LatinWords(s string) []string {
+	return slices.DeleteFunc(latinWordPattern.FindAllString(s, -1), isPureDigits)
+}
+
+func containsLatinWord(text, word string) bool {
+	return slices.ContainsFunc(LatinWords(text), func(w string) bool { return strings.EqualFold(w, word) })
+}
+
+// isShortWord reports whether a two-character query is a word: two kanji or
+// katakana (円安), or a Latin one the question itself uses (AI, Go, 5G) as
+// opposed to a stray "OK" from the model.
+func isShortWord(q, question string) bool {
+	if utf8.RuneCountInString(q) != 2 {
+		return false
+	}
+	for _, r := range q {
+		if !unicode.In(r, unicode.Han, unicode.Katakana) {
+			return containsLatinWord(question, q)
+		}
+	}
+	return true
 }
 
 func isPureDigits(s string) bool {
@@ -248,7 +278,7 @@ func isASCII(s string) bool {
 // filterExpandedQueries removes useless queries and caps the result count.
 // Filters applied in order: markdown scaffolding, romanized Japanese, instruction
 // leaks, length, dedup.
-func filterExpandedQueries(queries []string, _ string) []string {
+func filterExpandedQueries(queries []string, question string) []string {
 	if len(queries) == 0 {
 		return []string{}
 	}
@@ -261,7 +291,7 @@ func filterExpandedQueries(queries []string, _ string) []string {
 		}
 		// Length filter
 		runeLen := len([]rune(q))
-		if runeLen < minQueryRuneLen || runeLen > maxQueryRuneLen {
+		if runeLen > maxQueryRuneLen || (runeLen < minQueryRuneLen && !isShortWord(q, question)) {
 			continue
 		}
 		if isGarbagePattern(q) {
@@ -478,9 +508,13 @@ func isGarbagePattern(q string) bool {
 	return false
 }
 
+// romajiPattern matches a word made of Japanese syllables only.
+var romajiPattern = regexp.MustCompile(`^(?:(?:k?ky?|s?sh?|t?t|tsu?|t?ch|ny?|hy?|my?|ry?|gy?|by?|p?py?|z|j|d|f|w|y)?[aeiou]|n|[kstp]$)+$`)
+
 // isRomanizedJapanese detects romanized Japanese strings like "Sei-sai naiyō Rosia Amerika".
 // Uses two signals: (1) macron diacritics (ō, ū, ā) typical of romaji long vowels,
-// (2) multiple hyphenated words typical of syllable-split romanization.
+// (2) multiple hyphenated words, all of them made of Japanese syllables: English
+// technical queries hyphenate too ("real-time cross-origin").
 func isRomanizedJapanese(q string) bool {
 	if q == "" {
 		return false
@@ -502,14 +536,16 @@ func isRomanizedJapanese(q string) bool {
 	if hasMacron {
 		return true
 	}
-	// Multiple hyphenated words (e.g., "sei-sai", "Roshi-a") without CJK → romanized
-	words := strings.Fields(q)
 	hyphenatedWords := 0
-	for _, w := range words {
+	for _, w := range strings.Fields(strings.ToLower(q)) {
 		w = strings.Trim(w, "-")
-		if strings.Contains(w, "-") {
-			hyphenatedWords++
+		if !strings.Contains(w, "-") {
+			continue
 		}
+		if !romajiPattern.MatchString(strings.ReplaceAll(w, "-", "")) {
+			return false
+		}
+		hyphenatedWords++
 	}
 	return hyphenatedWords >= 2
 }
