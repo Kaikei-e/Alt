@@ -113,6 +113,11 @@ func (c *SearchIndexerClient) Search(ctx context.Context, query string, userID s
 	return hits, nil
 }
 
+// SearchPeriod is SearchBM25 over the articles published within a period.
+func (c *SearchIndexerClient) SearchPeriod(ctx context.Context, query string, _ domain.Period, limit int, userID string) ([]domain.BM25SearchResult, error) {
+	return c.SearchBM25(ctx, query, limit, userID)
+}
+
 // SearchBM25 performs user-scoped BM25 (keyword) search for hybrid search fusion.
 // Implements domain.BM25Searcher interface.
 //

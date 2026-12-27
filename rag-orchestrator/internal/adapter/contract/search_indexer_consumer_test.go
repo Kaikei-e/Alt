@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"rag-orchestrator/internal/adapter/rag_http"
+	"rag-orchestrator/internal/domain"
 	"rag-orchestrator/internal/domain/authcontext"
 
 	"github.com/pact-foundation/pact-go/v2/consumer"
@@ -148,6 +149,61 @@ func TestSearchIndexerSearchBM25Contract(t *testing.T) {
 			}
 			assert.NotEmpty(t, results)
 			assert.NotEmpty(t, results[0].ArticleID)
+			return nil
+		})
+	require.NoError(t, err)
+}
+
+// TestSearchIndexerSearchPeriodContract pins the publication window a question
+// about a period sends. search-indexer reads both ends as inclusive.
+func TestSearchIndexerSearchPeriodContract(t *testing.T) {
+	mockProvider := newSearchIndexerPact(t)
+
+	err := mockProvider.
+		AddInteraction().
+		Given("search has indexed articles").
+		UponReceiving("a /v1/search request limited to a period from rag-orchestrator").
+		WithCompleteRequest(consumer.Request{
+			Method: "GET",
+			Path:   matchers.String("/v1/search"),
+			Query: matchers.MapMatcher{
+				"q":                matchers.Like("multi agent systems"),
+				"limit":            matchers.Like("10"),
+				"user_id":          matchers.Like("00000000-0000-0000-0000-000000000001"),
+				"published_after":  matchers.Like("2026-12-06T15:00:00Z"),
+				"published_before": matchers.Like("2026-12-13T14:59:59Z"),
+			},
+			Headers: searchIndexerUserJWTHeader(),
+		}).
+		WithCompleteResponse(consumer.Response{
+			Status: 200,
+			Headers: matchers.MapMatcher{
+				"Content-Type": matchers.String("application/json"),
+			},
+			Body: matchers.MapMatcher{
+				"query": matchers.Like("multi agent systems"),
+				"hits": matchers.EachLike(map[string]interface{}{
+					"id":      matchers.Like("article-42"),
+					"title":   matchers.Like("Multi-Agent Systems"),
+					"content": matchers.Like("Body..."),
+				}, 1),
+			},
+		}).
+		ExecuteTest(t, func(config consumer.MockServerConfig) error {
+			client := rag_http.NewSearchIndexerClient(
+				fmt.Sprintf("http://%s:%d", config.Host, config.Port),
+				&http.Client{Timeout: 5 * time.Second},
+			)
+			ctx := authcontext.WithJWT(context.Background(), searchIndexerUserJWT)
+			jst := time.FixedZone("JST", 9*60*60)
+			results, err := client.SearchPeriod(ctx, "multi agent systems", domain.Period{
+				From: time.Date(2026, 12, 7, 0, 0, 0, 0, jst),
+				To:   time.Date(2026, 12, 14, 0, 0, 0, 0, jst),
+			}, 10, "00000000-0000-0000-0000-000000000001")
+			if err != nil {
+				return fmt.Errorf("SearchPeriod failed: %w", err)
+			}
+			assert.NotEmpty(t, results)
 			return nil
 		})
 	require.NoError(t, err)

@@ -6,8 +6,10 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"testing"
+	"time"
 
 	rag_http "rag-orchestrator/internal/adapter/rag_http"
+	"rag-orchestrator/internal/domain"
 	"rag-orchestrator/internal/domain/authcontext"
 
 	"github.com/stretchr/testify/assert"
@@ -104,4 +106,25 @@ func TestSearchIndexerClient_MissingJWT_FailsBeforeSending(t *testing.T) {
 		assert.Contains(t, err.Error(), "user JWT is required")
 	})
 	assert.False(t, sent, "a request without the user JWT must never reach search-indexer")
+}
+
+func TestSearchIndexerClient_SearchPeriod_SendsBothEndsAsInclusiveInstants(t *testing.T) {
+	var got url.Values
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.URL.Query()
+		_, _ = w.Write([]byte(`{"query":"AI","hits":[{"id":"a1","title":"T"}]}`))
+	}))
+	defer srv.Close()
+
+	jst := time.FixedZone("JST", 9*60*60)
+	results, err := rag_http.NewSearchIndexerClient(srv.URL, srv.Client()).SearchPeriod(withUserJWT(), "AI",
+		domain.Period{From: time.Date(2026, 12, 7, 0, 0, 0, 0, jst), To: time.Date(2026, 12, 14, 0, 0, 0, 0, jst)},
+		25, "user-123")
+	require.NoError(t, err)
+
+	assert.Equal(t, []domain.BM25SearchResult{{ArticleID: "a1", Title: "T", Rank: 1}}, results)
+	assert.Equal(t, url.Values{
+		"q": {"AI"}, "limit": {"25"}, "user_id": {"user-123"},
+		"published_after": {"2026-12-06T15:00:00Z"}, "published_before": {"2026-12-13T14:59:59Z"},
+	}, got)
 }

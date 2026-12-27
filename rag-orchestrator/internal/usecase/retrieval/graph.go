@@ -19,6 +19,7 @@ type GraphInput struct {
 	ConversationHistory []domain.Message
 	SearchQueries       []string // Pre-filtered queries from query planner (bypass expand-query)
 	UserID              string   // Required acting user ID (UUID)
+	Period              *domain.Period
 }
 
 // GraphOutput defines the output of RetrievalGraph.Execute.
@@ -62,6 +63,7 @@ type GraphDeps struct {
 	Reranker       domain.Reranker       // Optional: cross-encoder reranking
 	BM25Searcher   domain.BM25Searcher   // Optional: BM25 search for hybrid fusion
 	HybridSearcher domain.HybridSearcher // Optional: in-DB hybrid search (replaces BM25Searcher)
+	PeriodSearcher domain.PeriodSearcher // Required by a GraphInput with a Period
 	ChunkRepo      domain.RagChunkRepository
 	Config         GraphConfig
 	Logger         *slog.Logger
@@ -81,6 +83,7 @@ type RetrievalGraph struct {
 	reranker       domain.Reranker
 	bm25Searcher   domain.BM25Searcher
 	hybridSearcher domain.HybridSearcher
+	periodSearcher domain.PeriodSearcher
 	chunkRepo      domain.RagChunkRepository
 	config         GraphConfig
 	logger         *slog.Logger
@@ -97,6 +100,7 @@ func NewRetrievalGraph(deps GraphDeps) *RetrievalGraph {
 		reranker:       deps.Reranker,
 		bm25Searcher:   deps.BM25Searcher,
 		hybridSearcher: deps.HybridSearcher,
+		periodSearcher: deps.PeriodSearcher,
 		chunkRepo:      deps.ChunkRepo,
 		config:         deps.Config,
 		logger:         deps.Logger,

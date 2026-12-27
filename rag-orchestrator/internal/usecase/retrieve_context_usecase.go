@@ -27,6 +27,7 @@ type RetrieveContextInput struct {
 	CandidateArticleIDs []string
 	ConversationHistory []domain.Message // Recent turns for query rewriting
 	SearchQueries       []string         // Pre-filtered queries from query planner (bypass expand-query)
+	Period              *domain.Period   // Publication time the question is limited to; nil means any
 }
 
 // RetrieveContextOutput defines the output for RetrieveContext.
@@ -88,6 +89,7 @@ type retrieveContextUsecase struct {
 	bm25Searcher   domain.BM25Searcher   // Optional: BM25 search for hybrid fusion
 	hybridSearcher domain.HybridSearcher // Optional: in-DB hybrid search (replaces bm25Searcher)
 	dates          domain.PublicationDates
+	periodSearcher domain.PeriodSearcher
 	config         RetrievalConfig
 	logger         *slog.Logger
 	graph          *retrieval.RetrievalGraph
@@ -124,6 +126,13 @@ func WithHybridSearcher(h domain.HybridSearcher) RetrieveContextOption {
 func WithContextPublicationDates(d domain.PublicationDates) RetrieveContextOption {
 	return func(u *retrieveContextUsecase) {
 		u.dates = d
+	}
+}
+
+// WithPeriodSearcher sets the search used for questions limited to a period.
+func WithPeriodSearcher(s domain.PeriodSearcher) RetrieveContextOption {
+	return func(u *retrieveContextUsecase) {
+		u.periodSearcher = s
 	}
 }
 
@@ -166,6 +175,7 @@ func NewRetrieveContextUsecase(
 		Reranker:       u.reranker,
 		BM25Searcher:   u.bm25Searcher,
 		HybridSearcher: u.hybridSearcher,
+		PeriodSearcher: u.periodSearcher,
 		ChunkRepo:      u.chunkRepo,
 		Config: retrieval.GraphConfig{
 			SearchLimit:                      u.config.SearchLimit,
@@ -201,6 +211,7 @@ func (u *retrieveContextUsecase) Execute(ctx context.Context, input RetrieveCont
 		ConversationHistory: input.ConversationHistory,
 		SearchQueries:       input.SearchQueries,
 		UserID:              trimmedUserID,
+		Period:              input.Period,
 	})
 	if err != nil {
 		return nil, err

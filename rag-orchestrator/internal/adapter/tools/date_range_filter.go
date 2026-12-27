@@ -8,13 +8,19 @@ import (
 	"rag-orchestrator/internal/domain"
 )
 
+// DateRangeSearcher is the search the date range tool runs on.
+type DateRangeSearcher interface {
+	domain.SearchClient
+	domain.PeriodSearcher
+}
+
 // DateRangeFilterTool filters articles by temporal keywords in the query.
 type DateRangeFilterTool struct {
-	client domain.SearchClient
+	client DateRangeSearcher
 }
 
 // NewDateRangeFilterTool creates a new date range filter tool.
-func NewDateRangeFilterTool(client domain.SearchClient) *DateRangeFilterTool {
+func NewDateRangeFilterTool(client DateRangeSearcher) *DateRangeFilterTool {
 	return &DateRangeFilterTool{client: client}
 }
 

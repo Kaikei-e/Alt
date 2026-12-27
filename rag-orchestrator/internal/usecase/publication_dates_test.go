@@ -120,3 +120,49 @@ func TestArticleScoped_DateIsThePublicationDateNotTheIndexDate(t *testing.T) {
 		})
 	}
 }
+
+type fixedPeriodSearcher []domain.BM25SearchResult
+
+func (f fixedPeriodSearcher) SearchPeriod(context.Context, string, domain.Period, int, string) ([]domain.BM25SearchResult, error) {
+	return f, nil
+}
+
+func TestRetrieveContext_DropsAContextKnownToBeOutsideThePeriod(t *testing.T) {
+	userID := uuid.New()
+	queryVec := []float32{0.1, 0.2, 0.3}
+	chunkRepo := new(MockRagChunkRepository)
+	encoder := new(MockVectorEncoder)
+	encoder.On("Encode", mock.Anything, mock.Anything).Return([][]float32{queryVec}, nil)
+	chunkRepo.On("Search", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return([]domain.SearchResult{}, nil)
+	chunkRepo.On("SearchWithinArticles", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		Return([]domain.SearchResult{}, nil)
+
+	uc := usecase.NewRetrieveContextUsecase(
+		chunkRepo, new(MockRagDocumentRepository), encoder, new(mockLLMClient), nil, nil,
+		usecase.DefaultRetrievalConfig(), testLogger(),
+		usecase.WithPeriodSearcher(fixedPeriodSearcher{
+			{ArticleID: "inside", Content: "a", Rank: 1},
+			{ArticleID: "stale-index-date", Content: "b", Rank: 2},
+			{ArticleID: "undated", Content: "c", Rank: 3},
+		}),
+		usecase.WithContextPublicationDates(fakePublicationDates{
+			"inside":           time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC),
+			"stale-index-date": time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC),
+		}),
+	)
+
+	out, err := uc.Execute(context.Background(), usecase.RetrieveContextInput{
+		Query: "先週のAIニュース", SearchQueries: []string{"AI news week"}, UserID: userID.String(),
+		Period: &domain.Period{
+			From: time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC),
+			To:   time.Date(2026, 12, 14, 0, 0, 0, 0, time.UTC),
+		},
+	})
+	require.NoError(t, err)
+
+	var ids []string
+	for _, c := range out.Contexts {
+		ids = append(ids, c.ArticleID)
+	}
+	assert.Equal(t, []string{"inside", "undated"}, ids)
+}
