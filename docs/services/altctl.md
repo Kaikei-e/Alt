@@ -138,6 +138,7 @@ $ altctl up core workers bff
 # Bootstrap
 altctl init                        # Prereq checks, Atlas checksums; creates missing .env/secrets, keeps existing ones
 altctl init --force                # Also overwrite .env and rotate random secrets (DB passwords, service tokens); operator-provided secrets are kept
+altctl init --sync-env             # Also append .env.example keys an existing .env does not set (quickstart.sh passes this)
 altctl seed dev                    # Load dev seed data (db/seeds/dev-comprehensive.sql)
 altctl seed e2e                    # Load E2E seed data (db/seeds/e2e-integration.sql)
 

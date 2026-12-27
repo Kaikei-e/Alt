@@ -5,9 +5,13 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/hmac"
+	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/pem"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +22,7 @@ import (
 
 	"github.com/alt-project/altctl/internal/fsperm"
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 )
 
 // repoBaseComposeFile resolves compose/base.yaml from this test file's own
@@ -113,6 +118,8 @@ func TestDefaultSecretSpecs_ContainsAllRequired(t *testing.T) {
 			want = SecretClassVAPIDPublicKey
 		case operatorProvided[name]:
 			want = SecretClassOperatorProvided
+		case name == meiliSearchKeyFile:
+			want = "meili-search-key"
 		case strings.HasPrefix(name, "pki-agent-") && strings.HasSuffix(name, "-jwk.txt"):
 			want = SecretClassPKIProvisioner
 		}
@@ -181,6 +188,9 @@ func TestDefaultSecretSpecs_ExactlyMatchesBaseYAML(t *testing.T) {
 	for _, n := range required {
 		requiredSet[n] = true
 	}
+	// doctor reports every missing base.yaml secret as an error, so one that a single optional stack needs stays out of it.
+	require.NotContains(t, requiredSet, deadmanPingURLFile)
+	requiredSet[deadmanPingURLFile] = true
 
 	specs, err := DefaultSecretSpecs()
 	if err != nil {
@@ -1397,4 +1407,155 @@ func TestFindPendingSecrets_IgnoresVAPIDKeyPair(t *testing.T) {
 	if len(pending.OperatorProvided) != 0 || len(pending.PKIProvisioner) != 0 {
 		t.Errorf("VAPID key pair reported as pending: %+v", pending)
 	}
+}
+
+const (
+	meiliMasterKeyFile = "meili_master_key.txt"
+	meiliSearchKeyFile = "meili_search_key.txt"
+)
+
+// registeredSearchKeyUID is the uid quickstart registers in Meilisearch.
+const registeredSearchKeyUID = "b7f1c3a2-5d64-4e0b-9a57-2c8e6d1f0a43"
+
+// registeredSearchKey is the value Meilisearch gives a key: HMAC-SHA256(master, uid).
+func registeredSearchKey(master string) string {
+	mac := hmac.New(sha256.New, []byte(master))
+	mac.Write([]byte(registeredSearchKeyUID))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+func TestQuickstartRegistersTheSearchKeyUIDInitDerivesFrom(t *testing.T) {
+	repoRoot := filepath.Dir(filepath.Dir(repoBaseComposeFile(t)))
+	script, err := fs.ReadFile(os.DirFS(repoRoot), "scripts/quickstart-meilisearch-inner.sh")
+	require.NoError(t, err)
+	require.Contains(t, string(script), "\nSEARCH_KEY_UID=\""+registeredSearchKeyUID+"\"\n")
+}
+
+func meiliSpecs(t *testing.T) []SecretSpec {
+	t.Helper()
+	specs, err := specsFromNames([]string{meiliSearchKeyFile, meiliMasterKeyFile})
+	require.NoError(t, err)
+	return specs
+}
+
+func writeSecretFixture(t *testing.T, dir, name, value string) {
+	t.Helper()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(value), fsperm.SecretFile))
+}
+
+func readSecretFixture(t *testing.T, dir, name string) string {
+	t.Helper()
+	data, err := fs.ReadFile(os.DirFS(dir), name)
+	require.NoError(t, err)
+	return string(data)
+}
+
+// A random search key matches no key Meilisearch knows, so it refused every article search with 403.
+func TestGenerateSecrets_SearchKeyMatchesTheKeyMeilisearchRegisters(t *testing.T) {
+	dir := t.TempDir()
+
+	_, err := GenerateSecrets(dir, meiliSpecs(t), false)
+	require.NoError(t, err)
+
+	master := readSecretFixture(t, dir, meiliMasterKeyFile)
+	require.Equal(t, registeredSearchKey(master), readSecretFixture(t, dir, meiliSearchKeyFile))
+}
+
+func TestGenerateSecrets_SearchKeyIgnoresTrailingNewlineInMasterKey(t *testing.T) {
+	dir := t.TempDir()
+	writeSecretFixture(t, dir, meiliMasterKeyFile, "operator-chosen-master-key\n")
+
+	_, err := GenerateSecrets(dir, meiliSpecs(t), false)
+	require.NoError(t, err)
+
+	require.Equal(t, registeredSearchKey("operator-chosen-master-key"), readSecretFixture(t, dir, meiliSearchKeyFile))
+}
+
+func TestGenerateSecrets_ReplacesUnusableRandomSearchKey(t *testing.T) {
+	dir := t.TempDir()
+	unusable, err := generateRandomSecret(32)
+	require.NoError(t, err)
+	writeSecretFixture(t, dir, meiliMasterKeyFile, "existing-master-key")
+	writeSecretFixture(t, dir, meiliSearchKeyFile, unusable)
+
+	_, err = GenerateSecrets(dir, meiliSpecs(t), false)
+	require.NoError(t, err)
+
+	require.Equal(t, "existing-master-key", readSecretFixture(t, dir, meiliMasterKeyFile))
+	require.Equal(t, registeredSearchKey("existing-master-key"), readSecretFixture(t, dir, meiliSearchKeyFile))
+}
+
+func TestGenerateSecrets_KeepsSearchKeyTheOperatorTookFromMeilisearch(t *testing.T) {
+	dir := t.TempDir()
+	fromMeilisearch := strings.Repeat("0a", 32)
+	writeSecretFixture(t, dir, meiliMasterKeyFile, "existing-master-key")
+	writeSecretFixture(t, dir, meiliSearchKeyFile, fromMeilisearch+"\n")
+
+	_, err := GenerateSecrets(dir, meiliSpecs(t), false)
+	require.NoError(t, err)
+
+	require.Equal(t, fromMeilisearch+"\n", readSecretFixture(t, dir, meiliSearchKeyFile))
+}
+
+func TestGenerateSecrets_ForceRotatesSearchKeyWithMasterKey(t *testing.T) {
+	dir := t.TempDir()
+	_, err := GenerateSecrets(dir, meiliSpecs(t), false)
+	require.NoError(t, err)
+	before := readSecretFixture(t, dir, meiliSearchKeyFile)
+
+	_, err = GenerateSecrets(dir, meiliSpecs(t), true)
+	require.NoError(t, err)
+
+	after := readSecretFixture(t, dir, meiliSearchKeyFile)
+	require.NotEqual(t, before, after)
+	require.Equal(t, registeredSearchKey(readSecretFixture(t, dir, meiliMasterKeyFile)), after)
+}
+
+// A secret declared only in a stack's own compose file was never created, so that stack could not start.
+func TestDefaultSecretSpecs_CoversEverySecretTheAggregateDeclares(t *testing.T) {
+	composeDir := os.DirFS(filepath.Dir(repoBaseComposeFile(t)))
+	data, err := fs.ReadFile(composeDir, "compose.yaml")
+	require.NoError(t, err)
+	var aggregate struct {
+		Include []string `yaml:"include"`
+	}
+	require.NoError(t, yaml.Unmarshal(data, &aggregate))
+	require.NotEmpty(t, aggregate.Include)
+
+	specs, err := DefaultSecretSpecs()
+	require.NoError(t, err)
+	provisioned := map[string]bool{}
+	for _, spec := range specs {
+		provisioned[spec.Filename] = true
+	}
+
+	for _, file := range aggregate.Include {
+		stackData, err := fs.ReadFile(composeDir, file)
+		require.NoError(t, err)
+		var stack struct {
+			Secrets map[string]secretFileEntry `yaml:"secrets"`
+		}
+		require.NoError(t, yaml.Unmarshal(stackData, &stack))
+		for name, entry := range stack.Secrets {
+			if !provisioned[filepath.Base(entry.File)] {
+				t.Errorf("%s declares secret %s, which altctl init neither creates nor reports", file, name)
+			}
+		}
+	}
+}
+
+// An empty heartbeat URL would let Alertmanager start with a watchdog that goes nowhere.
+func TestGenerateSecrets_ReportsMissingHeartbeatURLWithoutPlaceholder(t *testing.T) {
+	dir := t.TempDir()
+	specs, err := specsFromNames([]string{deadmanPingURLFile})
+	require.NoError(t, err)
+
+	result, err := GenerateSecrets(dir, specs, true)
+	require.NoError(t, err)
+	require.Empty(t, result.Created)
+	require.NoFileExists(t, filepath.Join(dir, deadmanPingURLFile))
+
+	pending, err := FindPendingSecrets(dir, specs)
+	require.NoError(t, err)
+	require.Len(t, pending.OperatorProvided, 1)
 }

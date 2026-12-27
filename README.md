@@ -79,7 +79,8 @@ Every screenshot is the real UI rendered with synthetic fixtures and composed in
 
 You need:
 
-- Docker with Compose v5.4 or newer
+- An x86-64 Linux machine (the log relay image is built for that architecture only)
+- Docker with Compose v5.6.1 or newer
 - A GPU: an NVIDIA GPU with the NVIDIA Container Toolkit (`--gpu cuda`) or a Vulkan-capable GPU with `/dev/dri` (`--gpu vulkan`)
 - On Linux hosts with AppArmor: load the `alt-docker-postgres` profile once before the first start with `sudo ./scripts/install-apparmor-profile.sh` (see [docs/runbooks/postgres-apparmor.md](docs/runbooks/postgres-apparmor.md))
 
@@ -90,15 +91,18 @@ git clone https://github.com/Kaikei-e/Alt.git && cd Alt
 
 The script is idempotent and safe to re-run after any failure. It:
 
-- Checks Docker, Compose (>= 5.4), GPU readiness and AppArmor confinement.
+- Checks Docker, Compose, GPU readiness and AppArmor confinement.
 - Builds `./bin/altctl` inside a container (no host Go toolchain or `sudo` needed).
-- Initializes `.env`, `secrets/` and `.alt-data/` via `./bin/altctl init --gpu <gpu> --open-registration` (enables local registration in `.env`; defaults stay closed).
+- Initializes `.env`, `secrets/` and `.alt-data/` via `./bin/altctl init --gpu <gpu> --open-registration --sync-env` (enables local registration in `.env`; defaults stay closed).
 - Starts the internal PKI (`step-ca`) and provisions per-service mTLS credentials.
 - Starts Redis Streams and creates the `search-indexer` consumer group.
-- Seeds the local LLM and reranker models into their Docker volumes.
+- Starts the databases and registers the search-only Meilisearch key.
+- Seeds the local LLM, embedding and reranker models into their Docker volumes.
 - Starts the `core`, `workers`, `bff` and `ai` stacks.
 
-Open <http://localhost/> and create an account. To check the stack from a terminal:
+Open <http://localhost/> and create an account, then add your first feed at <http://localhost/settings/feeds>. This setup only works at `http://localhost` on the same machine: from another device, sign-in needs HTTPS and matching `KRATOS_*` URLs in `.env`.
+
+To check the stack from a terminal:
 
 ```bash
 ./bin/altctl status
@@ -110,19 +114,41 @@ curl -fsS http://localhost:7700/health                               # Meilisear
 
 If port 8080 is already in use, `altctl init` selects another free port for `PLECTO_ADMIN_HOST_PORT` and writes it to `.env`.
 
-The quick start already runs `ai`. Add more capabilities one stack at a time with `./bin/altctl up <stack>`:
+The quick start already runs `ai`. Add more capabilities one stack at a time with `./bin/altctl up <stack>`. The menu leaves out Ask Augur, Acolyte and the recap pages until you add their stack:
 
 | Stack | Adds | GPU |
 | :--- | :--- | :--- |
-| `ai` | Article summaries: `pre-processor`, `news-creator` and a local llama-server runtime | Yes |
-| `rag` | Ask Augur: `rag-orchestrator`, pgvector, a local embedder and reranker | Yes |
-| `recap` | 3-Day Recap, Topic Cards, Morning Letter and Themes | Yes |
+| `ai` | Article summaries: `pre-processor`, `news-creator` and a local llama-server runtime | NVIDIA or Vulkan |
+| `rag` | Ask Augur: `rag-orchestrator`, pgvector, a local embedder and reranker | NVIDIA; the CPU after `--gpu vulkan` |
+| `recap` | Morning Letter; Topic Cards, Themes and 3-Day Recap [need extra preparation](#prepare-the-recap-stack) | No |
 | `acolyte` | Acolyte reports (uses the `ai` stack for generation) | No |
 | `logging` | Structured logs from every container into ClickHouse | No |
-| `observability` | Prometheus, Alertmanager, Grafana and cAdvisor | No |
-| `tts` | Japanese text-to-speech for listening to articles | Yes |
+| `observability` | Prometheus, Alertmanager, Grafana and cAdvisor. Needs `secrets/deadman_ping_url.txt` first: one line with the ping URL of an off-host heartbeat monitor | No |
+| `tts` | Japanese text-to-speech for listening to articles. Needs model and voice files first: see `irodori-models` and `irodori-voices` in [deploy/host-prereqs.yaml](deploy/host-prereqs.yaml) | NVIDIA only |
 
-`./bin/altctl list` shows every stack, `./bin/altctl down` stops them, and `./bin/altctl down --volumes` also deletes the data. The full CLI is described in [altctl/README.md](altctl/README.md).
+Ask Augur answers from articles saved while `rag` is running. To add the ones you saved earlier, run the backfill in [Repairing the index](docs/services/rag-orchestrator.md#repairing-the-index).
+
+Article search matches keywords until the `rag` stack runs. To add semantic matching, set `MEILI_HYBRID_EMBEDDER=bge-m3` in `.env` once `rag` is up, then run `./bin/altctl up workers`.
+
+### Prepare the recap stack
+
+`./bin/altctl up recap` starts with the values in `.env.example`, and the Morning Letter works from there. The other three features need preparation first:
+
+| Feature | What it needs |
+| :--- | :--- |
+| Topic Cards | The `ai` and `rag` stacks, `RECAP_CARDS_JOB=enabled` and your account id in `RECAP_CARDS_USER_ID` |
+| Themes | The `ai` and `rag` stacks, `RECAP_THEMES_ENABLED=true`, `RECAP_KNOWLEDGE_EMIT=true` and your account id in both `RECAP_KNOWLEDGE_OWNER_USER_ID` and `RECAP_KNOWLEDGE_OWNER_TENANT_ID` |
+| 3-Day Recap | Trained genre classifier files in `.alt-data/recap-subworker-data`. They are not part of this repository, and without them each 3-Day Recap run fails at the genre step |
+
+Set the values in `.env`, then run `./bin/altctl up recap` again. This prints the account ids:
+
+```bash
+./bin/altctl exec kratos-db -- psql -U kratos_user -d kratos -Atc "SELECT id, traits->>'email' FROM identities"
+```
+
+Prompt lengths are counted in characters until `secrets/hugging_face_token.txt` holds a token that may read [google/gemma-3-4b-it](https://huggingface.co/google/gemma-3-4b-it).
+
+`./bin/altctl list` shows every stack, `./bin/altctl down` stops them, and `./bin/altctl down --volumes` also deletes the data. After `--volumes`, run `./quickstart.sh` again instead of `altctl up`: the certificates and models are gone too. The full CLI is described in [altctl/README.md](altctl/README.md).
 
 ## How it works
 

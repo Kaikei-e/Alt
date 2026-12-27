@@ -1,4 +1,4 @@
-# Opt-in Vulkan Compose overlay switching news-creator-backend from CUDA to Vulkan llama-server (ADR-001070).
+# Opt-in Vulkan Compose overlay: news-creator-backend runs the Vulkan llama-server, everything else but tts drops its NVIDIA request.
 # Runs on any GPU with a Vulkan driver exposed through /dev/dri (AMD, Intel, including integrated GPUs).
 # Usage: docker compose -f compose/compose.yaml -f compose/compose.llamacpp-vulkan.yaml ...
 
@@ -21,3 +21,20 @@ services:
       # Same expression as news-creator's concurrency so slots and news-creator concurrency can never diverge.
       - LLAMA_PARALLEL=${OLLAMA_NUM_PARALLEL:-1}
       - LLAMA_MODEL_ALIAS=gemma4-e4b-12k
+
+  # Embeddings run on the CPU here, which leaves the GPU to llama-server.
+  knowledge-embedder-local:
+    runtime: runc
+    deploy:
+      resources:
+        reservations: !override {}
+
+  recap-subworker:
+    deploy:
+      resources:
+        reservations: !override {}
+
+  dashboard:
+    deploy:
+      resources:
+        reservations: !override {}

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -34,6 +33,9 @@ func TestDefaultDataDirs(t *testing.T) {
 		{Name: "clickhouse-backups", Owner: "101:101", Mode: "0700"},
 		{Name: "knowledge-sovereign-snapshots", Owner: "65532:65532", Mode: "0700"},
 		{Name: "tag-generator-onnx", Owner: "1000:1000", Mode: "0700"},
+		{Name: "rustbert-cache", Owner: "999:999", Mode: "0700"},
+		{Name: "recap-subworker-data", Owner: "999:999", Mode: "0700"},
+		{Name: "recap-subworker-artifacts", Owner: "999:999", Mode: "0700"},
 	}
 	require.Equal(t, want, dirs)
 }
@@ -48,6 +50,9 @@ func TestEnsureDataDirs_CreatesAllMissingInOneContainer(t *testing.T) {
 		"clickhouse-backups",
 		"knowledge-sovereign-snapshots",
 		"tag-generator-onnx",
+		"rustbert-cache",
+		"recap-subworker-data",
+		"recap-subworker-artifacts",
 	}, res.Created)
 	require.Empty(t, res.Skipped)
 
@@ -96,7 +101,13 @@ func TestEnsureDataDirs_SkipsExistingDirectories(t *testing.T) {
 	res, err := EnsureDataDirs(context.Background(), proj, DefaultDataDirs(), runner)
 	require.NoError(t, err)
 	require.Equal(t, []string{"clickhouse-backups"}, res.Skipped)
-	require.True(t, slices.Equal([]string{"knowledge-sovereign-snapshots", "tag-generator-onnx"}, res.Created))
+	require.Equal(t, []string{
+		"knowledge-sovereign-snapshots",
+		"tag-generator-onnx",
+		"rustbert-cache",
+		"recap-subworker-data",
+		"recap-subworker-artifacts",
+	}, res.Created)
 
 	require.Len(t, runner.calls, 1)
 	script := runner.calls[0].args[7]
@@ -117,7 +128,7 @@ func TestEnsureDataDirs_AllExist_SkipsDockerInvocation(t *testing.T) {
 	res, err := EnsureDataDirs(context.Background(), proj, DefaultDataDirs(), runner)
 	require.NoError(t, err)
 	require.Empty(t, res.Created)
-	require.Len(t, res.Skipped, 3)
+	require.Len(t, res.Skipped, len(DefaultDataDirs()))
 	require.Empty(t, runner.calls)
 }
 

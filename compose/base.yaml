@@ -184,6 +184,8 @@ secrets:
     file: ../secrets/rag_api_token.txt
   irodori_api_key:
     file: ../secrets/irodori_api_key.txt
+  dashboard_sse_token:
+    file: ../secrets/dashboard_sse_token.txt
 
 # In-repo static files. Compose `configs:` refuse a missing source at
 # `up` (unlike short-syntax file binds, which become empty directories —

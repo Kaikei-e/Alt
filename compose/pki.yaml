@@ -16,6 +16,12 @@ services:
     image: smallstep/step-ca:0.30.2
     restart: unless-stopped
     mem_limit: 128m
+    # The image prints the CA password to stdout while it creates the CA, so that run's stdout is dropped.
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - |
+        [ -f /home/step/config/ca.json ] || /bin/bash /entrypoint.sh true >/dev/null
+        exec /bin/bash /entrypoint.sh /usr/local/bin/step-ca --password-file /home/step/secrets/password /home/step/config/ca.json
     environment:
       DOCKER_STEPCA_INIT_NAME: alt-ca
       DOCKER_STEPCA_INIT_DNS_NAMES: step-ca,localhost

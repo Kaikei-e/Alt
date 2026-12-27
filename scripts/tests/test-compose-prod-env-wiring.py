@@ -15,7 +15,10 @@ from __future__ import annotations
 import importlib.util
 import pathlib
 import re
+import shlex
+import subprocess
 import sys
+import tempfile
 from collections.abc import Callable
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -646,6 +649,24 @@ check(
     ),
 )
 
+check(
+    "knowledge-embedder-local sits only on an internal network, so it cannot download its model itself",
+    lambda: (
+        list(services["knowledge-embedder-local"]["networks"]) == ["embedding-raw-network"]
+        and load_yaml(ROOT / "compose/rag.yaml")["networks"]["embedding-raw-network"]["internal"]
+    ),
+)
+check(
+    "scripts/seed-embedder-model.sh seeds the volume and the only model knowledge-embedder-local requires",
+    lambda: (
+        services["knowledge-embedder-local"]["volumes"]
+        == ["knowledge_embedder_local_models:/home/ollama-user/.ollama"]
+        and env_map(services["knowledge-embedder-local"])["EMBEDDING_MODELS"] == "bge-m3"
+        and "knowledge_embedder_local_models"
+        in (ROOT / "scripts/seed-embedder-model.sh").read_text(encoding="utf-8")
+    ),
+)
+
 sys.stdout.write("quickstart defaults, Vulkan overlay, and news-creator HF cache (ADR-001070)\n")
 check(
     "plecto-proxy admin port is loopback-bound and configurable via PLECTO_ADMIN_HOST_PORT",
@@ -724,6 +745,25 @@ if vulkan_overlay_path.is_file():
             and "deploy: !override {}" in vulkan_raw
             and "environment: !override" in vulkan_raw
         ),
+    )
+
+    def keeps_nvidia(name: str) -> bool:
+        """Whether the merged service still asks Docker for an NVIDIA runtime or device."""
+        layer = (vulkan_overlay.get("services") or {}).get(name, {})
+        reservations = ((services[name].get("deploy") or {}).get("resources") or {}).get(
+            "reservations"
+        ) or {}
+        reserved = any(d.get("driver") == "nvidia" for d in reservations.get("devices") or [])
+        dropped = layer.get("deploy") == {} or (
+            "reservations: !override {}" in vulkan_raw
+            and ((layer.get("deploy") or {}).get("resources") or {}).get("reservations") == {}
+        )
+        runtime = layer.get("runtime", services[name].get("runtime"))
+        return runtime == "nvidia" or (reserved and not dropped)
+
+    check(
+        "under the Vulkan overlay only the text-to-speech stack still needs NVIDIA",
+        lambda: [name for name in services if keeps_nvidia(name)] == ["irodori-tts"],
     )
 
 altctl_cfg = load_yaml(ROOT / ".altctl.yaml")
@@ -829,6 +869,282 @@ check(
         and "MQHUB_ENABLED" not in rules.retired_keys()
         and "MQHUB_CONNECT_URL" not in rules.retired_keys()
     ),
+)
+
+sys.stdout.write("fresh clone: .env.example on top of the compose defaults\n")
+
+VARIABLE = re.compile(r"\$\{([A-Za-z_]\w*)(?:(:?)-([^{}]*))?\}")
+URL_HOST = re.compile(r"[a-z]+://(?:[^@/\s]*@)?([A-Za-z0-9_.-]+)")
+
+# Read only when the gate variable is non-empty.
+GATED_URLS = {"MEILI_EMBEDDER_URL": "MEILI_HYBRID_EMBEDDER"}
+
+# Peers quickstart does not start, and why the services it does start survive that.
+OPTIONAL_PEERS = {
+    "acolyte-orchestrator": "the BFF answers report requests with an error",
+    "prometheus": "only the admin monitor panel reads it",
+    "rag-orchestrator": "Augur is absent; the README tells how to register earlier articles",
+    "rask-log-aggregator": "telemetry export is best effort",
+    "recap-worker": "recap reads and the recap index poll fail on their own",
+    "tts-speaker": "the BFF answers read-aloud requests with an error",
+}
+
+
+def dotenv(path: pathlib.Path) -> dict[str, str]:
+    lines = (line.strip() for line in path.read_text(encoding="utf-8").splitlines())
+    pairs = (line.partition("=") for line in lines if line and not line.startswith("#"))
+    return {key: value for key, _, value in pairs}
+
+
+def render(value: str, env: dict[str, str]) -> str:
+    def substitute(m: re.Match[str]) -> str:
+        name, colon, default = m.groups()
+        current = env.get(name)
+        if default is not None and (current is None or (colon and not current)):
+            return default
+        return current or ""
+
+    while (rendered := VARIABLE.sub(substitute, value)) != value:
+        value = rendered
+    return value
+
+
+def quickstart_services() -> dict[str, dict]:
+    script = (ROOT / "quickstart.sh").read_text(encoding="utf-8")
+    pending = [
+        name
+        for names in re.findall(r"^  run_cmd \./bin/altctl up (.+)$", script, flags=re.MULTILINE)
+        for name in names.split()
+    ]
+    declared = load_yaml(ROOT / ".altctl.yaml")["stacks"]
+    stacks: set[str] = set()
+    while pending:
+        name = pending.pop()
+        if name not in stacks:
+            stacks.add(name)
+            pending += declared[name].get("depends_on") or []
+    found: dict[str, dict] = {}
+    for name in sorted(stacks):
+        found.update(load_yaml(ROOT / "compose" / f"{name}.yaml").get("services") or {})
+    return found
+
+
+def reachable_names(svcs: dict[str, dict]) -> set[str]:
+    names = {"localhost", "127.0.0.1"}
+    for name, svc in svcs.items():
+        names |= {name, str(svc.get("container_name", name))}
+        networks = svc.get("networks")
+        for net in networks.values() if isinstance(networks, dict) else ():
+            names |= set((net or {}).get("aliases") or [])
+    return names
+
+
+def unanswered_hosts(svcs: dict[str, dict], env: dict[str, str]) -> set[str]:
+    known = reachable_names(svcs)
+    missing: set[str] = set()
+    for svc in svcs.values():
+        rendered = {key: render(value, env) for key, value in env_map(svc).items()}
+        for key, value in rendered.items():
+            if key in GATED_URLS and not rendered.get(GATED_URLS[key]):
+                continue
+            missing |= set(URL_HOST.findall(value)) - known
+    return missing
+
+
+fresh_env = dotenv(ROOT / ".env.example")
+quickstart = quickstart_services()
+check(
+    "quickstart services depend on no peer outside their stacks beyond the documented optional ones",
+    lambda: unanswered_hosts(quickstart, fresh_env) == set(OPTIONAL_PEERS),
+)
+check(
+    "a fresh clone indexes articles without the embedder only the rag stack runs",
+    lambda: (
+        render(env_map(search_indexer)["MEILI_HYBRID_EMBEDDER"], fresh_env) == ""
+        and "embedding-proxy" not in quickstart
+    ),
+)
+check(
+    "hybrid search stays on where the operator .env does not mention it",
+    lambda: render(env_map(search_indexer)["MEILI_HYBRID_EMBEDDER"], {}) == "bge-m3",
+)
+
+frontend_env = env_map(services["alt-frontend-sv"])
+check(
+    "a fresh clone tells the frontend to hide features whose stack was never added",
+    lambda: (
+        render(frontend_env["OPTIONAL_STACKS"], fresh_env) == "detect"
+        and {"acolyte-orchestrator", "rag-orchestrator", "recap-worker"}.isdisjoint(quickstart)
+    ),
+)
+check(
+    "every feature stays in the menu where the operator .env does not mention it",
+    lambda: render(frontend_env["OPTIONAL_STACKS"], {}) == "all",
+)
+
+sys.stdout.write("fresh clone: the recap stack\n")
+
+# These two stacks need artefacts the operator installs first (backup-restore runbook, README stack table).
+OPERATOR_INSTALLED_BINDS = {"backup.yaml", "tts.yaml"}
+INIT_DATA_DIR = re.compile(r'\{Name: "([^"]+)", Owner: "([^"]+)", Mode: "([^"]+)"\}')
+
+recap_worker = services["recap-worker"]
+recap_subworker = services["recap-subworker"]
+
+
+def recap_worker_accepts(env: dict[str, str]) -> bool:
+    """The two startup rejections in recap-worker/src/config.rs."""
+    seen = {key: render(value, env) for key, value in env_map(recap_worker).items()}
+    cards_ok = seen["RECAP_CARDS_JOB"] == "disabled" or seen["RECAP_CARDS_USER_ID"] != ""
+    themes_ok = seen["RECAP_THEMES_ENABLED"] == "false" or seen["RECAP_KNOWLEDGE_EMIT"] == "true"
+    return cards_ok and themes_ok
+
+
+def guarded_binds() -> list[tuple[str, str, str]]:
+    """(compose file, service, source) for every bind Compose refuses to create."""
+    return [
+        (path.name, name, volume["source"])
+        for path in production_compose_files()
+        for name, svc in (load_yaml(path).get("services") or {}).items()
+        for volume in svc.get("volumes") or []
+        if isinstance(volume, dict) and (volume.get("bind") or {}).get("create_host_path") is False
+    ]
+
+
+def dirs_init_must_create() -> dict[str, tuple[str, str]]:
+    """{.alt-data name: (owner, mode)} that .env.example points host-prereqs entries at."""
+    entries = load_yaml(MANIFEST)["host_paths"]
+    defaults = {source for _, _, source in guarded_binds()}
+    wanted: dict[str, tuple[str, str]] = {}
+    for entry in entries:
+        for source in defaults:
+            if entry["env"] and "${" + str(entry["env"]) + ":" in source:
+                target = pathlib.PurePosixPath(render(source, fresh_env))
+                if target.parent.name == ".alt-data":
+                    wanted[target.name] = (entry["owner"], entry["mode"])
+    return wanted
+
+
+check(
+    "recap-worker accepts the .env.example job switches",
+    lambda: recap_worker_accepts(fresh_env),
+)
+check(
+    "recap-worker still refuses cards without a user id",
+    lambda: not recap_worker_accepts({**fresh_env, "RECAP_CARDS_JOB": "enabled"}),
+)
+check(
+    "cards and themes stay on where the operator .env does not mention them",
+    lambda: (
+        render(env_map(recap_worker)["RECAP_CARDS_JOB"], {}) == "enabled"
+        and render(env_map(recap_worker)["RECAP_THEMES_ENABLED"], {}) == "true"
+    ),
+)
+check(
+    "recap-worker starts without a Hugging Face token on a fresh clone only",
+    lambda: (
+        render(env_map(recap_worker)["TOKEN_COUNTER_ALLOW_DUMMY_FALLBACK"], fresh_env) == "true"
+        and render(env_map(recap_worker)["TOKEN_COUNTER_ALLOW_DUMMY_FALLBACK"], {}) == "false"
+    ),
+)
+check(
+    "recap-subworker reports the embedding model Topic Cards and Themes require",
+    lambda: (
+        render(env_map(recap_subworker)["RECAP_SUBWORKER_MODEL_BACKEND"], fresh_env)
+        == "ollama-remote"
+        and render(env_map(recap_subworker)["RECAP_SUBWORKER_OLLAMA_EMBED_MODEL"], fresh_env)
+        == "bge-m3"
+    ),
+)
+check(
+    "every bind Compose refuses to create points inside a fresh clone",
+    lambda: (
+        [
+            bind
+            for bind in guarded_binds()
+            if bind[0] not in OPERATOR_INSTALLED_BINDS
+            and not render(bind[2], fresh_env).startswith(("../", "/var/run/docker.sock"))
+        ]
+        == []
+    ),
+)
+check(
+    "altctl init creates exactly those directories with the owner and mode the images need",
+    lambda: (
+        dirs_init_must_create()
+        == {
+            name: (owner, mode)
+            for name, owner, mode in INIT_DATA_DIR.findall(
+                (ROOT / "altctl/internal/setup/datadir.go").read_text(encoding="utf-8")
+            )
+        }
+    ),
+)
+
+sys.stdout.write("step-ca keeps the CA password out of its log\n")
+
+STEP_CA_CMD = (
+    "/usr/local/bin/step-ca --password-file /home/step/secrets/password /home/step/config/ca.json"
+)
+# Stands in for the image's /entrypoint.sh, which prints the password when it creates the CA.
+FAKE_STEP_CA_ENTRYPOINT = """
+echo "entrypoint $*" >> "$ROOT/calls"
+if [ ! -f "$ROOT/home/step/config/ca.json" ]; then
+  [ -z "$INIT_FAILS" ] || exit 3
+  echo "Your CA administrative password is: hunter2"
+  touch "$ROOT/home/step/config/ca.json"
+fi
+[ "$1" = true ] || echo "serving $*"
+"""
+
+
+def start_step_ca(*, existing_ca: bool, init_fails: bool = False) -> tuple[int, str, list[str]]:
+    """Runs what Compose starts, with the image's entrypoint script replaced; (rc, stdout, calls)."""
+    svc = services["step-ca"]
+    argv = [*(svc.get("entrypoint") or ["/bin/bash", "/entrypoint.sh"])]
+    argv += svc.get("command") or STEP_CA_CMD.split()
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp)
+        (root / "home/step/config").mkdir(parents=True)
+        (root / "entrypoint.sh").write_text(FAKE_STEP_CA_ENTRYPOINT, encoding="utf-8")
+        if existing_ca:
+            (root / "home/step/config/ca.json").touch()
+        local = [
+            arg.replace("/entrypoint.sh", f"{root}/entrypoint.sh").replace(
+                "[ -f /home/step", f"[ -f {root}/home/step"
+            )
+            for arg in argv
+        ]
+        env = {"PATH": "/usr/bin:/bin", "ROOT": tmp, "INIT_FAILS": "1" if init_fails else ""}
+        done = subprocess.run(
+            ["/bin/bash"],
+            input=shlex.join(local),
+            capture_output=True,
+            text=True,
+            check=False,
+            env=env,
+        )
+        calls = (root / "calls").read_text(encoding="utf-8").splitlines()
+        return done.returncode, done.stdout, calls
+
+
+check(
+    "the first start creates the CA and serves without printing the password",
+    lambda: (
+        start_step_ca(existing_ca=False)
+        == (0, f"serving {STEP_CA_CMD}\n", ["entrypoint true", f"entrypoint {STEP_CA_CMD}"])
+    ),
+)
+check(
+    "an existing CA starts with the image's own command and no extra step",
+    lambda: (
+        start_step_ca(existing_ca=True)
+        == (0, f"serving {STEP_CA_CMD}\n", [f"entrypoint {STEP_CA_CMD}"])
+    ),
+)
+check(
+    "a failed CA creation stops the container instead of serving",
+    lambda: start_step_ca(existing_ca=False, init_fails=True)[0::2] == (3, ["entrypoint true"]),
 )
 
 sys.stdout.write(f"\n{RESULTS.passed} passed, {RESULTS.failed} failed\n")

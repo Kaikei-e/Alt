@@ -2,7 +2,7 @@
 """Contract tests for the ADR-001070 §1 quickstart entry point.
 
 Tests CLI parsing, dry-run step order and side-effect isolation, golang image
-digest pinning against repo Dockerfiles, Compose >= 5.4.0 semver checks,
+digest pinning against repo Dockerfiles, Compose version checks,
 .gitignore entries, and README Quick start content without calling Docker.
 
 Run:
@@ -12,13 +12,17 @@ Run:
 from __future__ import annotations
 
 import asyncio
+import http.server
+import json
 import os
 import pathlib
 import re
+import shlex
 import stat
 import subprocess
 import sys
 import tempfile
+import threading
 
 import safe_log
 from safe_log import check
@@ -37,6 +41,8 @@ README = ROOT / "README.md"
 GITIGNORE = ROOT / ".gitignore"
 REF_DOCKERFILE = ROOT / "alt-backend" / "Dockerfile.backend"
 APPARMOR_SCRIPT = ROOT / "scripts" / "install-apparmor-profile.sh"
+MEILI_SCRIPT = ROOT / "scripts" / "quickstart-meilisearch-inner.sh"
+MEILI_MASTER_KEY = "stub-master-key-for-tests"
 
 
 def extract_readme_quickstart(text: str) -> str:
@@ -145,6 +151,7 @@ if qs_exists:
         fake_docker.chmod(0o755)
         isolated_env = os.environ.copy()
         isolated_env["PATH"] = f"{tmp}:{os.environ.get('PATH', '')}"
+        isolated_env["MEILI_HYBRID_EMBEDDER"] = ""
 
         res_vulkan = subprocess.run(
             ["/bin/bash", "quickstart.sh", "--dry-run", "--gpu", "vulkan"],
@@ -182,8 +189,24 @@ if qs_exists:
             not sentinel.exists(),
         )
         check(
-            "--dry-run --gpu cuda passes --gpu cuda --open-registration to altctl init",
-            "altctl init --gpu cuda --open-registration" in dry_cuda_out,
+            "--dry-run --gpu cuda passes --gpu cuda --open-registration --sync-env to altctl init",
+            "altctl init --gpu cuda --open-registration --sync-env" in dry_cuda_out,
+        )
+
+        isolated_env["MEILI_HYBRID_EMBEDDER"] = "bge-m3"
+        res_hybrid = subprocess.run(
+            ["/bin/bash", "quickstart.sh", "--dry-run", "--gpu", "cuda"],
+            cwd=str(ROOT),
+            env=isolated_env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        check(
+            "with hybrid search configured, quickstart leaves search-indexer and its embedder alone",
+            res_hybrid.returncode == 0
+            and "stop search-indexer" not in res_hybrid.stdout
+            and re.search(r"' sh bge-m3$", res_hybrid.stdout, flags=re.MULTILINE) is not None,
         )
 else:
     for _ in range(5):
@@ -204,7 +227,11 @@ ordered_markers = [
     ("bootstrap", "pki-agent/scripts/bootstrap-pki-provisioner.sh"),
     ("mq", "./bin/altctl up mq"),
     ("group", "XGROUP CREATE alt:events:articles search-indexer-group 0 MKSTREAM"),
+    ("db", "./bin/altctl up db"),
+    ("stop-search-indexer", "compose/compose.yaml stop search-indexer"),
+    ("search-key", "./bin/altctl exec meilisearch -- sh -c "),
     ("seed-llamacpp", "scripts/seed-llamacpp-models.sh --project alt"),
+    ("seed-embedder", "scripts/seed-embedder-model.sh --project alt"),
     ("pull-news-creator", "pull news-creator"),
     ("seed-reranker", "scripts/seed-reranker-model.sh --project alt --image"),
     ("up", "./bin/altctl up core workers bff ai"),
@@ -215,7 +242,7 @@ check(
     all(pos >= 0 for pos in positions),
 )
 check(
-    "step order is init -> pki -> bootstrap -> mq -> group -> seeds -> up",
+    "step order: init, pki, bootstrap, mq, group, db, search-indexer stop, search key, seeds, up",
     all(positions[i] < positions[i + 1] for i in range(len(positions) - 1)),
 )
 
@@ -270,12 +297,16 @@ semver_fn = extract_shell_function(qs_text, "compose_version_ok")
 check("compose_version_ok helper is defined in quickstart.sh", bool(semver_fn))
 if semver_fn:
     for version, expected_ok in (
-        ("5.4.0", True),
-        ("v5.4.0", True),
+        ("5.6.1", True),
         ("v5.6.1", True),
+        ("5.6.10", True),
+        ("5.7.0", True),
         ("6.0.0", True),
-        ("5.4.0-desktop.1", True),
-        ("5.3.9", False),
+        ("5.6.1-desktop.1", True),
+        ("5.6.0", False),
+        ("5.6", False),
+        ("5.5.0", False),
+        ("v5.4.0", False),
         ("v2.29.2", False),
         ("4.99.0", False),
         ("", False),
@@ -292,7 +323,7 @@ if semver_fn:
             (probe.returncode == 0) == expected_ok,
         )
 else:
-    for _ in range(9):
+    for _ in range(13):
         check("compose_version_ok check skipped", False)
 
 sys.stdout.write("gitignore and README Quick start contract\n")
@@ -302,6 +333,10 @@ check(".gitignore ignores /bin/", "/bin/" in gitignore_lines)
 check(".gitignore ignores /.alt-data/", "/.alt-data/" in gitignore_lines)
 
 readme_qs = extract_readme_quickstart(README.read_text(encoding="utf-8"))
+CI_COMPOSE_VERSION = re.search(
+    r"COMPOSE_VERSION:-(v[0-9.]+)}",
+    (ROOT / "scripts/ci-install-compose.sh").read_text(encoding="utf-8"),
+)
 check("README has Quick start section", bool(readme_qs))
 check(
     "README Quick start invokes ./quickstart.sh --gpu vulkan and mentions --gpu cuda",
@@ -312,8 +347,23 @@ check(
     "Go 1.27" not in readme_qs,
 )
 check(
-    "README Quick start lists Compose >= 5.4 and AppArmor installer",
-    "5.4" in readme_qs and "sudo ./scripts/install-apparmor-profile.sh" in readme_qs,
+    "README and quickstart.sh ask for the Compose version CI installs, and README names the AppArmor installer",
+    CI_COMPOSE_VERSION is not None
+    and f"Compose {CI_COMPOSE_VERSION[1]} or newer" in readme_qs
+    and f"readonly MIN_COMPOSE_VERSION={CI_COMPOSE_VERSION[1].removeprefix('v')}\n" in qs_text
+    and "5.4" not in readme_qs
+    and "sudo ./scripts/install-apparmor-profile.sh" in readme_qs,
+)
+check(
+    "README Quick start says where it works and how to come back from down --volumes",
+    all(
+        phrase in " ".join(readme_qs.split())
+        for phrase in (
+            "x86-64 Linux",
+            "only works at `http://localhost` on the same machine",
+            "run `./quickstart.sh` again",
+        )
+    ),
 )
 check(
     "README verify commands use ${PLECTO_ADMIN_HOST_PORT:-8080}",
@@ -395,6 +445,9 @@ def _setup_pull_stubs(
     stub_llama = scripts_dir / "seed-llamacpp-models.sh"
     stub_llama.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
     stub_llama.chmod(0o755)
+    stub_embedder = scripts_dir / "seed-embedder-model.sh"
+    stub_embedder.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    stub_embedder.chmod(0o755)
 
     stub_reranker = scripts_dir / "seed-reranker-model.sh"
     stub_reranker.write_text(
@@ -571,6 +624,150 @@ if qs_exists:
 else:
     for _ in range(5):
         check("ready summary check skipped (quickstart.sh missing)", False)
+
+sys.stdout.write("Meilisearch search-key registration (scripts/quickstart-meilisearch-inner.sh)\n")
+
+
+class _MeiliStub:
+    """Loopback HTTP stub that records requests and replays canned answers."""
+
+    def __init__(
+        self, answers: dict[tuple[str, str], tuple[int, dict]], hybrid_embedder: str = "bge-m3"
+    ) -> None:
+        self.hybrid_embedder = hybrid_embedder
+        self.requests: list[tuple[str, str, str, dict | None]] = []
+        stub = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def _serve(self) -> None:
+                length = int(self.headers.get("Content-Length") or 0)
+                raw = self.rfile.read(length)
+                stub.requests.append(
+                    (
+                        self.command,
+                        self.path,
+                        self.headers.get("Authorization", ""),
+                        json.loads(raw) if raw else None,
+                    )
+                )
+                status, body = answers.get((self.command, self.path), (404, {"code": "not_found"}))
+                payload = json.dumps(body, separators=(",", ":")).encode()
+                self.send_response(status)
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+            def do_GET(self) -> None:
+                self._serve()
+
+            def do_POST(self) -> None:
+                self._serve()
+
+            def do_DELETE(self) -> None:
+                self._serve()
+
+            def log_message(self, *_args: object) -> None:
+                pass
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+
+    def run(self) -> tuple[int, str]:
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            key_file = pathlib.Path(tmpdir) / "master"
+            key_file.write_text(MEILI_MASTER_KEY + "\n", encoding="utf-8")
+            env = {
+                "PATH": os.environ.get("PATH", ""),
+                "MEILI_POLL_SECS": "0",
+                "MEILI_URL": self.url,
+                "MEILI_MASTER_KEY_FILE": str(key_file),
+            }
+            command = shlex.join(["/bin/sh", str(MEILI_SCRIPT), self.hybrid_embedder])
+            rc, stdout, stderr = asyncio.run(_exec_bash_script(command, ROOT, env))
+        self.server.shutdown()
+        self.server.server_close()
+        return rc, stdout + stderr
+
+
+created = _MeiliStub({("POST", "/keys"): (201, {"key": "returned-key-value"})})
+rc, out = created.run()
+key_posts = [r for r in created.requests if r[:2] == ("POST", "/keys")]
+check("registering the search key succeeds", rc == 0 and len(key_posts) == 1)
+check(
+    "the registered key can only search",
+    bool(key_posts)
+    and key_posts[0][3] is not None
+    and key_posts[0][3].get("actions") == ["search"]
+    and key_posts[0][3].get("expiresAt", "") is None,
+)
+check(
+    "the master key authenticates the call and no key value is printed",
+    bool(key_posts)
+    and key_posts[0][2] == f"Bearer {MEILI_MASTER_KEY}"
+    and MEILI_MASTER_KEY not in out
+    and "returned-key-value" not in out,
+)
+
+rerun = _MeiliStub({("POST", "/keys"): (409, {"code": "api_key_already_exists"})})
+rc, _ = rerun.run()
+check("a key registered by an earlier run is accepted", rc == 0 and len(rerun.requests) >= 1)
+
+refused = _MeiliStub({("POST", "/keys"): (403, {"code": "invalid_api_key"})})
+rc, out = refused.run()
+check("a refused registration fails loudly", rc != 0 and "invalid_api_key" in out)
+
+EMBEDDERS = "/indexes/articles/settings/embedders"
+KEY_OK = {("POST", "/keys"): (201, {"key": "returned-key-value"})}
+
+fresh = _MeiliStub({**KEY_OK, ("GET", EMBEDDERS): (404, {"code": "index_not_found"})}, "")
+rc, _ = fresh.run()
+check(
+    "a new Meilisearch without an articles index needs no embedder cleanup",
+    rc == 0 and [r[0] for r in fresh.requests] == ["POST", "GET"],
+)
+
+clean = _MeiliStub({**KEY_OK, ("GET", EMBEDDERS): (200, {})}, "")
+rc, _ = clean.run()
+check(
+    "an articles index without an embedder is left alone",
+    rc == 0 and [r[0] for r in clean.requests] == ["POST", "GET"],
+)
+
+leftover_answers = {
+    **KEY_OK,
+    ("GET", EMBEDDERS): (200, {"bge-m3": {"source": "rest"}}),
+    ("POST", "/tasks/cancel?indexUids=articles&statuses=enqueued,processing"): (
+        200,
+        {"taskUid": 7, "status": "enqueued"},
+    ),
+    ("DELETE", EMBEDDERS): (202, {"taskUid": 8, "status": "enqueued"}),
+}
+leftover = _MeiliStub(
+    {**leftover_answers, ("GET", "/tasks/8"): (200, {"uid": 8, "status": "succeeded"})}, ""
+)
+rc, _ = leftover.run()
+check(
+    "an embedder nothing serves is removed and the removal is awaited",
+    rc == 0
+    and [r[:2] for r in leftover.requests][-2:] == [("DELETE", EMBEDDERS), ("GET", "/tasks/8")],
+)
+
+stuck = _MeiliStub(
+    {**leftover_answers, ("GET", "/tasks/8"): (200, {"uid": 8, "status": "failed"})}, ""
+)
+rc, _ = stuck.run()
+check(
+    "a failed embedder removal fails loudly",
+    rc != 0 and ("GET", "/tasks/8") in [r[:2] for r in stuck.requests],
+)
+
+configured = _MeiliStub(leftover_answers, "bge-m3")
+rc, _ = configured.run()
+check(
+    "a configured embedder is never touched",
+    rc == 0 and [r[0] for r in configured.requests] == ["POST"],
+)
 
 sys.stdout.write(f"\n{safe_log.PASS} passed, {safe_log.FAIL} failed\n")
 sys.exit(1 if safe_log.FAIL else 0)

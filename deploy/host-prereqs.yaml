@@ -282,7 +282,7 @@ host_paths:
     provision: Provided by udev.
 
   - id: rustbert-cache
-    env: null
+    env: RECAP_RUSTBERT_CACHE_HOST_PATH
     path: /opt/rustbert-cache
     kind: dir
     owner: "999:999"

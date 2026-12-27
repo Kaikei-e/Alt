@@ -77,7 +77,7 @@ mTLS `:9443`（`MTLS_PORT`）と ops `:9110`（`OPS_LISTEN`）を持つが、ど
 | news-creator | Python 3.14 (FastAPI, priority-queue proxy) | 11434 | ai.yaml | `/health`（`/health/deep` が Ollama を叩く） | なし |
 | news-creator-backend | Ollama（`news-creator/Dockerfile.backend`） | 11435 | ai.yaml | `/api/tags` | NVIDIA |
 | rerank-local | Python 3.14 (`rerank-server/`) | 8082 → 8080 | rag.yaml | `/health` | CPU |
-| knowledge-embedder-local | Ollama（`knowledge-embedder/`） | 11437 → 11434 | rag.yaml | `/api/tags` | NVIDIA |
+| knowledge-embedder-local | Ollama（`knowledge-embedder/`） | 11437 → 11434 | rag.yaml | `/api/tags` | NVIDIA（Vulkan の上書きでは CPU） |
 | knowledge-augur | Ollama 0.32.14 | 11435 → 11434 | compose.augur.yaml | `/api/tags` | AMD / Vulkan（`/dev/kfd`, `/dev/dri`） |
 | knowledge-embedder | Ollama 0.32.14 | 11436 → 11434 | compose.augur.yaml | - | AMD / Vulkan |
 | irodori-tts | Python 3.10 / CUDA（`irodori-tts/Dockerfile`、Irodori-TTS-Server） | 127.0.0.1:8088 | tts.yaml（profile `tts`） | `/health`（`runtime.loaded` を見る） | NVIDIA |

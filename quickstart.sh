@@ -8,12 +8,11 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$REPO_ROOT"
 
-readonly TOTAL_STEPS=8
+readonly TOTAL_STEPS=9
 readonly PROJECT="alt"
 readonly ALPINE_IMAGE="alpine:3.21"
 readonly GOLANG_IMAGE="golang:1.27.5-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1"
-readonly MIN_COMPOSE_MAJOR=5
-readonly MIN_COMPOSE_MINOR=4
+readonly MIN_COMPOSE_VERSION=5.6.1
 
 GPU=""
 DRY_RUN=0
@@ -92,22 +91,11 @@ run_cmd_with_retry() {
 }
 
 compose_version_ok() {
-  local raw="$1"
-  local min_major="${MIN_COMPOSE_MAJOR:-5}"
-  local min_minor="${MIN_COMPOSE_MINOR:-4}"
-  local clean major minor
-  clean="${raw#Docker Compose version }"
+  local clean="${1#Docker Compose version }"
   clean="${clean#v}"
   clean="${clean%%[-+]*}"
-  if [[ ! "$clean" =~ ^([0-9]+)\.([0-9]+)(\.[0-9]+)?$ ]]; then
-    return 1
-  fi
-  major="${BASH_REMATCH[1]}"
-  minor="${BASH_REMATCH[2]}"
-  if (( 10#$major > min_major )) || { (( 10#$major == min_major )) && (( 10#$minor >= min_minor )); }; then
-    return 0
-  fi
-  return 1
+  [[ "$clean" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || return 1
+  printf '%s\n' "${MIN_COMPOSE_VERSION:-5.6.1}" "$clean" | sort -V -C
 }
 
 altctl_needs_build() {
@@ -206,7 +194,7 @@ preflight() {
   local compose_ver
   compose_ver="$(docker compose version --short 2>/dev/null || true)"
   if [[ -z "$compose_ver" ]] || ! compose_version_ok "$compose_ver"; then
-    echo "Error: Docker Compose >= 5.4.0 is required (ADR-000979); found: ${compose_ver:-none}." >&2
+    echo "Error: Docker Compose >= ${MIN_COMPOSE_VERSION} is required; found: ${compose_ver:-none}." >&2
     exit 1
   fi
 
@@ -263,8 +251,22 @@ provision_streams_group() {
   run_cmd ./bin/altctl exec redis-streams -- sh -c "$cmd"
 }
 
+prepare_meilisearch() {
+  local hybrid_embedder="${MEILI_HYBRID_EMBEDDER:-}"
+  if [[ -z "${MEILI_HYBRID_EMBEDDER+set}" && -r .env ]]; then
+    hybrid_embedder="$(sed -n 's/^MEILI_HYBRID_EMBEDDER=//p' .env | tail -n 1)"
+  fi
+  if [[ -z "$hybrid_embedder" ]]; then
+    # A container from an earlier run would declare its embedder again on restart.
+    run_cmd docker compose --env-file .env -f compose/compose.yaml stop search-indexer
+  fi
+  run_cmd ./bin/altctl exec meilisearch -- \
+    sh -c "$(<scripts/quickstart-meilisearch-inner.sh)" sh "$hybrid_embedder"
+}
+
 seed_models() {
   run_cmd bash scripts/seed-llamacpp-models.sh --project "$PROJECT"
+  run_cmd bash scripts/seed-embedder-model.sh --project "$PROJECT"
   run_cmd_with_retry docker compose --env-file .env -f compose/compose.yaml pull news-creator
 
   local news_creator_image
@@ -326,14 +328,14 @@ EOF
 main() {
   parse_args "$@"
 
-  step 1 "Preflight checks (Docker, Compose >= 5.4.0, GPU=${GPU}, AppArmor)"
+  step 1 "Preflight checks (Docker, Compose >= ${MIN_COMPOSE_VERSION}, GPU=${GPU}, AppArmor)"
   preflight
 
   step 2 "Build ./bin/altctl in container (${GOLANG_IMAGE})"
   build_altctl
 
-  step 3 "Initialize .env, secrets/, and .alt-data/ (--gpu ${GPU}, --open-registration)"
-  run_cmd ./bin/altctl init --gpu "$GPU" --open-registration
+  step 3 "Initialize .env, secrets/, and .alt-data/ (--gpu ${GPU}, --open-registration, --sync-env)"
+  run_cmd ./bin/altctl init --gpu "$GPU" --open-registration --sync-env
 
   step 4 "Start internal PKI and bootstrap per-service provisioners"
   run_cmd ./bin/altctl up pki
@@ -343,13 +345,17 @@ main() {
   run_cmd ./bin/altctl up mq
   provision_streams_group
 
-  step 6 "Seed llama.cpp and reranker model volumes"
+  step 6 "Start databases and register the Meilisearch search key"
+  run_cmd ./bin/altctl up db
+  prepare_meilisearch
+
+  step 7 "Seed llama.cpp, embedding and reranker model volumes"
   seed_models
 
-  step 7 "Start core, workers, bff, and ai stacks"
+  step 8 "Start core, workers, bff, and ai stacks"
   run_cmd ./bin/altctl up core workers bff ai
 
-  step 8 "Ready"
+  step 9 "Ready"
   print_ready_summary
 }
 

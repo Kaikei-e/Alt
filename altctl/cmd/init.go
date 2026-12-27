@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -46,6 +47,7 @@ func init() {
 	initCmd.Flags().Bool("force", false, "overwrite .env and regenerate random secrets (operator-provided secrets are kept)")
 	initCmd.Flags().Bool("skip-secrets", false, "skip secret file generation")
 	initCmd.Flags().String("gpu", "", "inference GPU backend to record in .env (cuda or vulkan)")
+	initCmd.Flags().Bool("sync-env", false, "append .env.example keys that an existing .env does not set (for local quickstart)")
 	initCmd.Flags().Bool("open-registration", false, "enable Kratos self-service registration with immediate session in .env (for local quickstart)")
 }
 
@@ -61,6 +63,7 @@ func runInit(cmd *cobra.Command, args []string) error {
 	skipSecrets, _ := cmd.Flags().GetBool("skip-secrets")
 	gpu, _ := cmd.Flags().GetString("gpu")
 	openRegistration, _ := cmd.Flags().GetBool("open-registration")
+	syncEnv, _ := cmd.Flags().GetBool("sync-env")
 
 	if gpu != "" {
 		if err := setup.ValidateGPU(gpu); err != nil {
@@ -102,6 +105,9 @@ func runInit(cmd *cobra.Command, args []string) error {
 	printer.Header("Environment File")
 	if dryRun {
 		printer.Info("[dry-run] Would copy .env.example → .env")
+		if syncEnv {
+			printer.Info("[dry-run] Would append .env.example keys missing from an existing .env")
+		}
 		if gpu != "" {
 			printer.Info("[dry-run] Would set %s=%s in .env", setup.InferenceGPUEnvKey, gpu)
 		}
@@ -123,6 +129,20 @@ func runInit(cmd *cobra.Command, args []string) error {
 			printer.Success("Created .env from .env.example")
 		} else {
 			printer.Info("Skipped .env (already exists, use --force to overwrite)")
+		}
+		if syncEnv {
+			added, err := setup.SyncEnvFile(root)
+			if err != nil {
+				return &output.CLIError{
+					Summary:    "failed to add missing keys to .env",
+					Detail:     err.Error(),
+					Suggestion: "Check permissions on .env in project root",
+					ExitCode:   output.ExitConfigError,
+				}
+			}
+			if len(added) > 0 {
+				printer.Success("Added %d missing keys to .env with their .env.example values: %s", len(added), strings.Join(added, ", "))
+			}
 		}
 		if gpu != "" {
 			if err := setup.SetEnvKey(root, setup.InferenceGPUEnvKey, gpu); err != nil {
@@ -183,6 +203,7 @@ func runInit(cmd *cobra.Command, args []string) error {
 			printer.Info("[dry-run] Would generate %d random secret files in secrets/", counts[setup.SecretClassRandom])
 			printer.Info("[dry-run] Would generate %d Ed25519 key files in secrets/", counts[setup.SecretClassEd25519SigningKey]+counts[setup.SecretClassEd25519VerifyKey])
 			printer.Info("[dry-run] Would generate %d VAPID key files in secrets/", counts[setup.SecretClassVAPIDPrivateKey]+counts[setup.SecretClassVAPIDPublicKey])
+			printer.Info("[dry-run] Would derive %d Meilisearch search key in secrets/", counts[setup.SecretClassMeiliSearchKey])
 			printer.Info("[dry-run] Would create %d operator-provided placeholder files", counts[setup.SecretClassOperatorProvided])
 			printer.Info("[dry-run] Would leave %d step-ca provisioner secrets to %s", counts[setup.SecretClassPKIProvisioner], setup.PKIBootstrapScript)
 		} else {
@@ -201,6 +222,9 @@ func runInit(cmd *cobra.Command, args []string) error {
 			}
 			if len(result.Skipped) > 0 {
 				printer.Info("Skipped %d existing files (--force regenerates random secrets only)", len(result.Skipped))
+			}
+			for _, name := range result.Replaced {
+				printer.Warning("Replaced secrets/%s: Meilisearch refused the old value; run ./quickstart.sh again so running services pick up the new one", name)
 			}
 		}
 		fmt.Println()
@@ -280,7 +304,8 @@ func runInit(cmd *cobra.Command, args []string) error {
 			spec.Class == setup.SecretClassEd25519SigningKey ||
 			spec.Class == setup.SecretClassEd25519VerifyKey ||
 			spec.Class == setup.SecretClassVAPIDPrivateKey ||
-			spec.Class == setup.SecretClassVAPIDPublicKey {
+			spec.Class == setup.SecretClassVAPIDPublicKey ||
+			spec.Class == setup.SecretClassMeiliSearchKey {
 			path := filepath.Join(secretsDir, spec.Filename)
 			if _, err := os.Stat(path); err != nil {
 				printer.Error("Missing: secrets/%s", spec.Filename)
@@ -300,6 +325,7 @@ func runInit(cmd *cobra.Command, args []string) error {
 	}
 
 	pendingActions := 0
+	needsCertificates := false
 	if !dryRun {
 		printer.Success("All generated files present")
 		pending, err := setup.FindPendingSecrets(secretsDir, specs)
@@ -311,6 +337,7 @@ func runInit(cmd *cobra.Command, args []string) error {
 			}
 		}
 		pendingActions = reportPendingSecrets(printer, pending)
+		needsCertificates = len(pending.PKIProvisioner) > 0
 	} else {
 		printer.Info("[dry-run] Validation skipped")
 	}
@@ -324,6 +351,10 @@ func runInit(cmd *cobra.Command, args []string) error {
 	}
 	fmt.Println()
 	printer.Info("Next steps:")
+	if needsCertificates {
+		printer.Info("  ./quickstart.sh --gpu <cuda|vulkan>   # Issue certificates, fetch models and start Alt")
+		return nil
+	}
 	printer.Info("  altctl up          # Start default stacks (db, auth, core, workers)")
 	printer.Info("  altctl up --all    # Start all stacks")
 	printer.Info("  altctl status      # Check service status")
@@ -335,7 +366,11 @@ func runInit(cmd *cobra.Command, args []string) error {
 // returns how many secret files are pending.
 func reportPendingSecrets(printer *output.Printer, pending setup.PendingSecrets) int {
 	for _, spec := range pending.OperatorProvided {
-		printer.Warning("Operator-provided: secrets/%s is empty — fill it in: %s", spec.Filename, spec.Description)
+		state := "is empty — fill it in"
+		if spec.Class == setup.SecretClassOperatorFile {
+			state = "is missing — create it"
+		}
+		printer.Warning("Operator-provided: secrets/%s %s: %s", spec.Filename, state, spec.Description)
 	}
 	if len(pending.PKIProvisioner) > 0 {
 		printer.Warning("%d step-ca provisioner secret(s) missing; altctl never generates these, the password must match a registered provisioner:", len(pending.PKIProvisioner))
