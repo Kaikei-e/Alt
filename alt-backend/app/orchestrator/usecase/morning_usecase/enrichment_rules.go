@@ -3,10 +3,14 @@ package morning_usecase
 import (
 	"fmt"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"alt/domain"
+	"alt/utils/html_parser"
+	"alt/utils/textutil"
 
 	"github.com/google/uuid"
 )
@@ -157,25 +161,26 @@ func buildChatHref(articleID, title string) string {
 	return "/augur?" + v.Encode()
 }
 
+// blockTags separate words on screen but carry no space of their own in HTML.
+var blockTags = regexp.MustCompile(`(?i)<(?:br|/?(?:p|div|li|h[1-6]|blockquote|section|article|figure|figcaption|pre|td|th|tr|dt|dd))\b`)
+
 // buildExcerpt prefers the stored summary; falls back to the first
-// sentences of content. Trims to summaryExcerptChars.
+// sentences of content. Trims to summaryExcerptChars characters.
 func buildExcerpt(a *domain.Article) string {
 	src := strings.TrimSpace(a.Summary)
 	if src == "" {
-		src = strings.TrimSpace(a.Content)
+		src = html_parser.StripTags(blockTags.ReplaceAllString(a.Content, " $0"))
 	}
-	if src == "" {
-		return ""
+	src = strings.TrimSpace(collapseWhitespace(src))
+	excerpt := textutil.TruncateValidUTF8(src, summaryExcerptChars)
+	if utf8.RuneCountInString(src) <= summaryExcerptChars {
+		return excerpt
 	}
-	src = collapseWhitespace(src)
-	if len(src) <= summaryExcerptChars {
-		return src
+	words := strings.TrimSuffix(excerpt, "…")
+	if i := strings.LastIndex(words, " "); i > len(words)/2 {
+		words = words[:i]
 	}
-	truncated := src[:summaryExcerptChars]
-	if i := strings.LastIndex(truncated, " "); i > summaryExcerptChars/2 {
-		truncated = truncated[:i]
-	}
-	return truncated + "…"
+	return words + "…"
 }
 
 // collapseWhitespace replaces runs of whitespace with a single space so
