@@ -940,7 +940,7 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 		expect(railRect.width).toBeGreaterThanOrEqual(380);
 
 		// Verify exact vertical action ordering: Read today -> Re-fetch -> Translate -> Summarize -> Open original
-		const actionCluster = rail.element().querySelector(".actions-cluster");
+		const actionCluster = rail.element().querySelector(".reader-actions-cluster");
 		expect(actionCluster).not.toBeNull();
 		const orderedTestIds = Array.from(actionCluster?.children ?? []).map(
 			(el) =>
@@ -1000,7 +1000,7 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 
 		const mobileBar = document.querySelector<HTMLElement>("header.overlay-bar");
 		expect(mobileBar).not.toBeNull();
-		const mobileCluster = mobileBar?.querySelector(".actions-cluster");
+		const mobileCluster = mobileBar?.querySelector(".reader-actions-cluster");
 		expect(mobileCluster).not.toBeNull();
 		const mobileOrderedIds = Array.from(mobileCluster?.children ?? []).map(
 			(el) =>

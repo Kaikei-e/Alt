@@ -143,10 +143,10 @@ async function handleMarkAsRead() {
 			aria-label="Close reader"
 			data-testid="reader-overlay-close"
 			onclick={closeReaderOverlay}
-			class="action-btn action-btn--back"
+			class="reader-action-btn reader-action-btn--back"
 		>
 			<ArrowLeft class="h-4 w-4" />
-			<span class="action-label">Back</span>
+			<span class="reader-action-label">Back</span>
 		</Button>
 
 		{#if items.length > 1}
@@ -158,10 +158,10 @@ async function handleMarkAsRead() {
 					data-testid="reader-prev-button"
 					onclick={handlePrevious}
 					disabled={!hasPrevious}
-					class="action-btn"
+					class="reader-action-btn"
 				>
 					<ChevronLeft class="h-4 w-4" />
-					<span class="action-label">Prev</span>
+					<span class="reader-action-label">Prev</span>
 				</Button>
 				<Button
 					variant="outline"
@@ -170,10 +170,10 @@ async function handleMarkAsRead() {
 					data-testid="reader-next-button"
 					onclick={handleNext}
 					disabled={!hasNext}
-					class="action-btn"
+					class="reader-action-btn"
 				>
 					<ChevronRight class="h-4 w-4" />
-					<span class="action-label">Next</span>
+					<span class="reader-action-label">Next</span>
 				</Button>
 			</div>
 		{/if}
@@ -186,10 +186,10 @@ async function handleMarkAsRead() {
 				data-testid="reader-mark-read-button"
 				onclick={() => void handleMarkAsRead()}
 				disabled={session.isMarkingAsRead?.() ?? false}
-				class="action-btn"
+				class="reader-action-btn"
 			>
 				<Check class="h-4 w-4" />
-				<span class="action-label">Mark as Read</span>
+				<span class="reader-action-label">Mark as Read</span>
 			</Button>
 		{/if}
 

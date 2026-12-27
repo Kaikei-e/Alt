@@ -54,10 +54,10 @@ beforeNavigate(({ shallow }) => {
 			size="icon"
 			aria-label="Back to Today"
 			onclick={() => goto("/today")}
-			class="action-btn action-btn--back"
+			class="reader-action-btn reader-action-btn--back"
 		>
 			<ArrowLeft class="h-4 w-4" />
-			<span class="action-label">Back</span>
+			<span class="reader-action-label">Back</span>
 		</Button>
 
 		{#if !hasRail}
