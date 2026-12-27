@@ -125,6 +125,8 @@ jobs:
         working-directory: ${{ github.workspace }}/${{ inputs.working-directory }}
         env:
           CGO_ENABLED: "1"
+          # The certificate tests start their own disposable step-ca container.
+          PKI_NATIVE_LIVE_CA: "1"
         run: |
           go test -race -count=1 ./...
 
