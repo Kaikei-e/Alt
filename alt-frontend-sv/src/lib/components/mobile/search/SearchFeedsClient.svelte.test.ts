@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
+import { searchFeedsClient } from "#lib/api/client/index.js";
 import SearchFeedsClient from "./SearchFeedsClient.svelte";
 import { createMobileSearchSession } from "./search-session";
 
@@ -32,6 +33,13 @@ vi.mock("#lib/utils/transformFeedSearchResult.js", () => ({
 vi.mock("$app/env", () => ({
 	browser: true,
 }));
+
+const NOTHING = {
+	results: [],
+	error: null,
+	next_cursor: null,
+	has_more: false,
+};
 
 /**
  * The query and the rest of the session now belong to the route — they used to
@@ -73,5 +81,54 @@ describe("SearchFeedsClient Alt-Paper compliance", () => {
 		await expect
 			.element(page.getByText(/Try searching for topics/))
 			.toBeInTheDocument();
+	});
+});
+
+describe("SearchFeedsClient when a search fails", () => {
+	const noResults = page.getByText("No results found");
+	const failure = page.getByText("Please try again.");
+
+	async function searchFor(answer: ReturnType<typeof searchFeedsClient>) {
+		vi.mocked(searchFeedsClient).mockReturnValueOnce(answer);
+		const session = $state(createMobileSearchSession());
+		const { rerender } = await render(SearchFeedsClient, {
+			props: { ...props(), query: "kernel", session },
+		});
+		await page.getByRole("button", { name: "SEARCH" }).click();
+		return { rerender, session };
+	}
+
+	it("says so and does not say that nothing was found", async () => {
+		await searchFor(
+			Promise.resolve({ ...NOTHING, error: "Please try again." }),
+		);
+
+		await expect.element(failure).toBeInTheDocument();
+		await expect.element(noResults).not.toBeInTheDocument();
+		await expect
+			.element(page.getByRole("alert"))
+			.toMatchTextContent("Please try again.");
+	});
+
+	it("still does not say it once other words are typed", async () => {
+		const { rerender, session } = await searchFor(
+			Promise.resolve({ ...NOTHING, error: "Please try again." }),
+		);
+		await expect.element(failure).toBeInTheDocument();
+
+		await page.getByRole("textbox", { name: /search query/i }).fill("kernels");
+		await rerender({ ...props(), query: "kernels", session });
+		await expect.element(noResults).not.toBeInTheDocument();
+	});
+
+	it("says that nothing was found when the next search finds nothing", async () => {
+		await searchFor(
+			Promise.resolve({ ...NOTHING, error: "Please try again." }),
+		);
+		await expect.element(failure).toBeInTheDocument();
+
+		await page.getByRole("button", { name: "SEARCH" }).click();
+		await expect.element(noResults).toBeInTheDocument();
+		await expect.element(failure).not.toBeInTheDocument();
 	});
 });

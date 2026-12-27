@@ -1,3 +1,4 @@
+import { Code, ConnectError } from "@connectrpc/connect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("#lib/connect/index.js", () => ({
@@ -5,7 +6,10 @@ vi.mock("#lib/connect/index.js", () => ({
 	streamSummarizeWithAbortAdapter: vi.fn(),
 }));
 
-vi.mock("#lib/utils/errorClassification.js", () => ({
+vi.mock("#lib/utils/errorClassification.js", async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import("#lib/utils/errorClassification.js")
+	>()),
 	isTransientError: vi.fn(() => false),
 }));
 
@@ -171,8 +175,32 @@ describe("useSummarize", () => {
 			onError(new Error("API Error"));
 
 			expect(s.isSummarizing).toBe(false);
-			expect(s.summaryError).toBe("API Error");
+			expect(s.summaryError).toBe("Could not summarize this article.");
 			expect(s.buttonState).toBe("error");
+		});
+
+		it.each([
+			[
+				new ConnectError(
+					"content cannot be empty for summarization",
+					Code.InvalidArgument,
+				),
+				"This article has no text to summarize.",
+			],
+			[
+				new ConnectError("circuit breaker is open", Code.Unavailable),
+				"The summary is temporarily unavailable. Please try again shortly.",
+			],
+			[
+				new ConnectError("model exploded", Code.Internal),
+				"Could not summarize this article.",
+			],
+		])("tells the reader about %s in plain words", (error, shown) => {
+			const s = useSummarize();
+			s.summarize("https://example.com/feed");
+			captureAdapterCallbacks().onError(error);
+
+			expect(s.summaryError).toBe(shown);
 		});
 
 		it("ignores AbortError", () => {
@@ -245,7 +273,7 @@ describe("useSummarize", () => {
 			vi.advanceTimersByTime(500);
 
 			expect(streamSummarizeWithAbortAdapter).toHaveBeenCalledTimes(2);
-			expect(s.summaryError).toBe("503 Service Unavailable");
+			expect(s.buttonState).toBe("error");
 
 			vi.useRealTimers();
 		});

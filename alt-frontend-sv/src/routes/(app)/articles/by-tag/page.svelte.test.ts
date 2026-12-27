@@ -1,3 +1,4 @@
+import { Code, ConnectError } from "@connectrpc/connect";
 import { SvelteURL } from "svelte/reactivity";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
@@ -251,14 +252,16 @@ describe("/articles/by-tag page", () => {
 		it(`asks again for the first page on Retry, at ${viewport.width}px`, async () => {
 			fetchArticlesByTagMock
 				.mockReset()
-				.mockRejectedValueOnce(new Error("The line dropped"))
+				.mockRejectedValueOnce(
+					new ConnectError("The line dropped", Code.Unavailable),
+				)
 				.mockResolvedValueOnce(answer("First page"));
 			await page.viewport(viewport.width, viewport.height);
 			await render(Page);
 
 			await expect
-				.element(page.getByRole("alert"))
-				.toMatchTextContent("The line dropped");
+				.element(page.getByText("The line dropped", { exact: true }))
+				.toBeVisible();
 			await page.getByRole("button", { name: "Retry" }).click();
 			await expect.element(page.getByText("First page")).toBeVisible();
 		});

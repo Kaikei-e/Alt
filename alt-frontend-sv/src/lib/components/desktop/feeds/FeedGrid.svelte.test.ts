@@ -1,3 +1,4 @@
+import { Code, ConnectError } from "@connectrpc/connect";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
@@ -449,6 +450,24 @@ describe("FeedGrid when a page does not arrive", () => {
 			"Dispatch 3",
 		]);
 		expect(page.getByRole("alert").query()).toBeNull();
+	});
+
+	it("shows the server's sentence without the code in front", async () => {
+		const fetchFn = vi
+			.fn()
+			.mockRejectedValue(
+				new ConnectError(
+					"Please try again. (Error ID: abc123)",
+					Code.Unavailable,
+				),
+			);
+		await render(FeedGrid, { props: { fetchFn, onSelectFeed: vi.fn() } });
+
+		await expect
+			.element(
+				page.getByText("Please try again. (Error ID: abc123)", { exact: true }),
+			)
+			.toBeInTheDocument();
 	});
 
 	it("keeps server-rendered rows when page one fails, and loads page one on Retry", async () => {

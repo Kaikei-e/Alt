@@ -1,3 +1,4 @@
+import { Code, ConnectError } from "@connectrpc/connect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConnectFeedItem } from "#lib/connect/feeds.js";
 
@@ -84,6 +85,21 @@ describe("client feed URL sanitization", () => {
 
 		expect(result.results[0]?.link).toBe("");
 		expect(result.results[1]?.link).toBe("https://example.com/search-hit");
+	});
+});
+
+describe("a search that fails", () => {
+	it("passes on the server's sentence without the code in front", async () => {
+		searchFeedsMock.mockRejectedValue(
+			new ConnectError(
+				"Please try again. (Error ID: abc123)",
+				Code.Unavailable,
+			),
+		);
+
+		const result = await searchFeedsClient("security");
+
+		expect(result.error).toBe("Please try again. (Error ID: abc123)");
 	});
 });
 

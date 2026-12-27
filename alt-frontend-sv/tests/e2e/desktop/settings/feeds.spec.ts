@@ -6,6 +6,7 @@ import {
 	RSS_FEED_REGISTER_RESPONSE,
 } from "../../fixtures/mockData";
 import { expect, test } from "../../fixtures/pomFixtures";
+import { textContrast } from "../../helpers/a11y";
 import { gotoDesktopRoute } from "../../helpers/navigation";
 import { fulfillJson } from "../../utils/mockHelpers";
 
@@ -294,5 +295,14 @@ test.describe("desktop settings feeds - manage feed links", () => {
 		await expect
 			.poll(() => requestCount, { timeout: 5000 })
 			.toBeGreaterThanOrEqual(1);
+	});
+
+	test("the add button can be read against its own colour", async ({
+		page,
+	}) => {
+		await gotoDesktopRoute(page, "settings/feeds");
+		const add = page.getByRole("button", { name: "Add Feed" });
+		await expect(add).toBeVisible();
+		expect(await textContrast(add)).toBeGreaterThanOrEqual(4.5);
 	});
 });
