@@ -498,6 +498,39 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 		expect(getComputedStyle(toggleBtn.element()).borderBottomWidth).toBe("2px");
 	});
 
+	it("moves between articles on a bare arrow key but leaves modified arrows alone", async () => {
+		mockGetFeedContent.mockResolvedValue({ content: "<p>Keys test.</p>" });
+		await render(ArticleReaderOverlay);
+		openReaderOverlay({
+			surface: ReadingSurface.GALLERY,
+			items: [1, 2, 3].map((n) => ({
+				url: `https://example.com/keys-${n}`,
+				title: `Keys ${n}`,
+			})),
+			currentIndex: 1,
+		});
+		const heading = testPage.getByRole("heading", { level: 1 });
+		await expect.element(heading).toHaveTextContent("Keys 2");
+
+		const press = (key: string, modifier: KeyboardEventInit = {}) => {
+			const event = new KeyboardEvent("keydown", {
+				key,
+				...modifier,
+				cancelable: true,
+			});
+			window.dispatchEvent(event);
+			return event.defaultPrevented;
+		};
+		expect(press("ArrowRight", { shiftKey: true })).toBe(false);
+		expect(press("ArrowLeft", { altKey: true })).toBe(false);
+		expect(press("ArrowLeft", { metaKey: true })).toBe(false);
+		expect(press("ArrowRight", { ctrlKey: true })).toBe(false);
+		await expect.element(heading).toHaveTextContent("Keys 2");
+
+		expect(press("ArrowRight")).toBe(true);
+		await expect.element(heading).toHaveTextContent("Keys 3");
+	});
+
 	it("shows full-queue error without calling queueArticle when remainingSlots is 0", async () => {
 		const targetId = "01938e82-7c00-7a7b-9b10-000000000555";
 		vi.mocked(getReadTodayQueue).mockResolvedValue({
