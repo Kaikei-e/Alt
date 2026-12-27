@@ -177,4 +177,29 @@ describe("stripHtmlToText", () => {
 			),
 		).toBe("Use <b>\u2026 It\u2019s fine");
 	});
+
+	it.each([
+		['\u2026kishou">Heavy rain tonight', "\u2026 Heavy rain tonight"],
+		["\u2026span>Heavy rain tonight", "\u2026 Heavy rain tonight"],
+		["\u2026/p><p>Heavy rain tonight</p>", "\u2026 Heavy rain tonight"],
+		['\u2026alt="A map" /> Heavy rain tonight', "\u2026 Heavy rain tonight"],
+		[
+			'Heavy rain tonight <a href="https://example.com/a\u2026',
+			"Heavy rain tonight \u2026",
+		],
+		["Heavy rain tonight <img src\u2026", "Heavy rain tonight \u2026"],
+		["Heavy rain tonight </stro\u2026", "Heavy rain tonight \u2026"],
+		["Heavy rain tonight <\u2026", "Heavy rain tonight \u2026"],
+	])("drops the piece of a tag the search cut through: %s", (cut, text) => {
+		expect(stripHtmlToText(cut)).toBe(text);
+	});
+
+	it.each([
+		"\u2026with 5 > 3 the first wins",
+		'\u2026they said "no" and 5 > 3',
+		"\u2026when x < 3 the loop ends",
+		"\u2026when a <b and the loop goes on",
+	])("keeps a comparison: %s", (text) => {
+		expect(stripHtmlToText(text)).toBe(text);
+	});
 });

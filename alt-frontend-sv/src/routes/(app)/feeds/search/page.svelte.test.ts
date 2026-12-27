@@ -17,6 +17,7 @@ import { render } from "vitest-browser-svelte";
 import { searchFeedsClient } from "#lib/api/client/feeds.js";
 import { openReaderOverlay } from "#lib/reader/reader-overlay.svelte.js";
 import { ReadingSurface } from "#lib/reading/reading-events.js";
+import { assertDefined } from "#lib/test-utils/assert.js";
 
 // Only the leaf module is mocked: `#lib/api/client/index.js` re-exports from it, so
 // mocking both would give the two import paths two different spies and the
@@ -38,6 +39,9 @@ const { mockPageState } = vi.hoisted(() => ({
 vi.mock("$app/state", () => ({
 	page: mockPageState,
 }));
+
+const { gotoMock } = vi.hoisted(() => ({ gotoMock: vi.fn() }));
+vi.mock("$app/navigation", () => ({ goto: gotoMock }));
 
 import Page from "./+page.svelte";
 
@@ -179,4 +183,131 @@ describe("/feeds/search?q= initial search request count", () => {
 		await expect.element(page.getByText(HIT.title)).toBeInTheDocument();
 		expect(vi.mocked(searchFeedsClient)).toHaveBeenCalledTimes(1);
 	});
+});
+
+describe("/feeds/search next pages", () => {
+	const DESK = { width: 1280, height: 800 };
+	type Answer = Awaited<ReturnType<typeof searchFeedsClient>>;
+
+	const answer = (title: string, next: number | null = null): Answer => ({
+		results: [
+			{
+				...HIT,
+				title,
+				article_id: title,
+				link: `https://example.com/${title}`,
+			},
+		],
+		error: null,
+		next_cursor: next,
+		has_more: next !== null,
+	});
+	const failure: Answer = {
+		results: [],
+		error: "The line dropped",
+		next_cursor: null,
+		has_more: false,
+	};
+	const box = () =>
+		page.elementLocator(assertDefined(document.querySelector("input")));
+
+	beforeEach(() => {
+		mockPageState.url = new URL("http://localhost/feeds/search?q=runes");
+		gotoMock.mockReset();
+		vi.mocked(searchFeedsClient).mockReset();
+	});
+
+	for (const viewport of [PORTRAIT, DESK]) {
+		it(`asks once when the next page fails and again on Retry, at ${viewport.width}px`, async () => {
+			vi.mocked(searchFeedsClient)
+				.mockResolvedValueOnce(answer("First", 20))
+				.mockResolvedValue(failure);
+			await page.viewport(viewport.width, viewport.height);
+			await render(Page);
+
+			await expect
+				.element(page.getByRole("alert"))
+				.toMatchTextContent("Could not load more.");
+			await settle(1000);
+			expect(searchFeedsClient).toHaveBeenCalledTimes(2);
+			await expect.element(page.getByText("First")).toBeVisible();
+			await expect
+				.element(page.getByText(/No more results/))
+				.not.toBeInTheDocument();
+
+			vi.mocked(searchFeedsClient).mockResolvedValue(answer("Second"));
+			await page.getByRole("button", { name: "Retry" }).click();
+			await expect.element(page.getByText("Second")).toBeVisible();
+			expect(vi.mocked(searchFeedsClient).mock.calls.at(-1)).toEqual([
+				"runes",
+				20,
+				20,
+			]);
+		});
+
+		it(`pages through the words searched, not the words being typed, at ${viewport.width}px`, async () => {
+			const second = Promise.withResolvers<Answer>();
+			vi.mocked(searchFeedsClient)
+				.mockResolvedValueOnce(answer("First", 20))
+				.mockReturnValueOnce(second.promise)
+				.mockResolvedValueOnce(answer("Third"));
+			await page.viewport(viewport.width, viewport.height);
+			await render(Page);
+			await expect
+				.poll(() => vi.mocked(searchFeedsClient).mock.calls.length)
+				.toBe(2);
+
+			await box().fill("signals");
+			second.resolve(answer("Second", 40));
+			await expect.element(page.getByText("Third")).toBeVisible();
+
+			expect(
+				vi.mocked(searchFeedsClient).mock.calls.map(([words]) => words),
+			).toEqual(["runes", "runes", "runes"]);
+		});
+
+		it(`drops a page of the search before, at ${viewport.width}px`, async () => {
+			const late = Promise.withResolvers<Answer>();
+			vi.mocked(searchFeedsClient)
+				.mockResolvedValueOnce(answer("First", 20))
+				.mockReturnValueOnce(late.promise)
+				.mockResolvedValueOnce(answer("About signals"));
+			await page.viewport(viewport.width, viewport.height);
+			await render(Page);
+			await expect
+				.poll(() => vi.mocked(searchFeedsClient).mock.calls.length)
+				.toBe(2);
+
+			await box().fill("signals");
+			await page.getByRole("button", { name: "SEARCH" }).click();
+			await expect.element(page.getByText("About signals")).toBeVisible();
+			late.resolve(answer("Late runes"));
+			await settle();
+
+			await expect.element(page.getByText("About signals")).toBeVisible();
+			await expect
+				.element(page.getByText("Late runes"))
+				.not.toBeInTheDocument();
+		});
+
+		it(`puts the words of a new search in the address, at ${viewport.width}px`, async () => {
+			vi.mocked(searchFeedsClient).mockResolvedValue(answer("First"));
+			await page.viewport(viewport.width, viewport.height);
+			await render(Page);
+			await expect.element(page.getByText("First")).toBeVisible();
+			expect(gotoMock).not.toHaveBeenCalled();
+
+			await box().fill("signals? runes");
+			await page.getByRole("button", { name: "SEARCH" }).click();
+
+			await expect
+				.poll(() => gotoMock.mock.calls)
+				.toEqual([
+					[
+						"/feeds/search?q=signals%3F%20runes",
+						{ replace: true, reset: false },
+					],
+				]);
+		});
+	}
 });
