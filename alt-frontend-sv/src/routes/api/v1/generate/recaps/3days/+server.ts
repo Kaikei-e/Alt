@@ -1,5 +1,6 @@
 import type { RequestHandler } from "@sveltejs/kit";
 import { getBackendToken, verifyCsrfToken } from "#lib/api.js";
+import { issueBackendCsrfToken } from "#lib/server/backend-csrf.js";
 import { getUserRole } from "#lib/server/user-role.js";
 import { BACKEND_CONNECT_URL, BACKEND_REST_URL } from "$app/env/private";
 
@@ -39,6 +40,7 @@ export const POST: RequestHandler = async ({ request, cookies, locals }) => {
 		const headers: HeadersInit = {
 			"Content-Type": "application/json",
 			"X-Alt-Backend-Token": token,
+			"X-CSRF-Token": await issueBackendCsrfToken(BACKEND_URL, token),
 		};
 
 		const response = await fetch(

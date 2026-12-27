@@ -1,5 +1,6 @@
 import type { RequestHandler } from "@sveltejs/kit";
 import { getBackendToken, verifyCsrfToken } from "#lib/server/auth.js";
+import { issueBackendCsrfToken } from "#lib/server/backend-csrf.js";
 import { BACKEND_CONNECT_URL, BACKEND_REST_URL } from "$app/env/private";
 
 const BACKEND_URL =
@@ -30,7 +31,9 @@ export const POST: RequestHandler = async ({ request, cookies, locals }) => {
 		const backendFormData = new FormData();
 		backendFormData.append("file", file);
 
-		const headers: HeadersInit = {};
+		const headers: HeadersInit = {
+			"X-CSRF-Token": await issueBackendCsrfToken(BACKEND_URL, token),
+		};
 		if (token) {
 			headers["X-Alt-Backend-Token"] = token;
 		}

@@ -15,6 +15,10 @@ vi.mock("#lib/server/auth.js", async (importOriginal) => {
 	return { ...actual, getBackendToken };
 });
 
+vi.mock("#lib/server/backend-csrf.js", () => ({
+	issueBackendCsrfToken: async () => "backend-csrf",
+}));
+
 import { POST } from "./+server";
 
 describe("POST /api/v1/rss-feed-link/import/opml", () => {
