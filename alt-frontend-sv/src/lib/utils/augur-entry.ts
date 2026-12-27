@@ -93,7 +93,8 @@ export function parseAugurUserMessage(message: string): AugurUserMessageView {
 	};
 }
 
-const ARTICLE_ID_MARKER = /\s*\[articleId:[^\]]*\]/gi;
+// The title keeps 80 characters, so it can end inside the marker.
+const ARTICLE_ID_MARKER = /\s*\[articleId:[^\]]*(?:\]|$)/gi;
 const ENVELOPE_PREFIX = /^(?:Regarding the article:|Context:)\s*/;
 
 /**
