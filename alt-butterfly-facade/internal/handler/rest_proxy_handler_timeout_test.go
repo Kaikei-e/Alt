@@ -61,6 +61,6 @@ func TestRESTProxyHandler_AppliesRequestTimeout(t *testing.T) {
 		t.Fatal("ServeHTTP never returned: requestTimeout is stored but not applied, so a silent backend pins the handler goroutine indefinitely")
 	}
 
-	assert.Equal(t, http.StatusBadGateway, rec.Code,
-		"an upstream that blows the request deadline must surface as 502, not as a hung goroutine")
+	assert.Equal(t, http.StatusGatewayTimeout, rec.Code,
+		"an upstream that blows the request deadline must surface as 504, not as a hung goroutine")
 }
