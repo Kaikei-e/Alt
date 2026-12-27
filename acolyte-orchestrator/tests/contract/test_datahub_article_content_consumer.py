@@ -80,3 +80,4 @@ async def test_get_article_content_by_id(pact_server: str) -> None:
     assert content.article_id == ARTICLE_ID
     assert content.title
     assert content.body
+    assert content.url == "https://example.com/post"
