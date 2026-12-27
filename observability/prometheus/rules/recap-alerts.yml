@@ -51,8 +51,7 @@ groups:
       # WARNING: a daily recap surface has not produced a fresh success in over 36h.
       #
       # 36h is one 24h daily batch cycle plus a 12h margin for slow or retried runs.
-      # Morning Letter is excluded because it regenerates every 30m and has its own
-      # degradation signals.
+      # Morning Letter regenerates every 30m, so MorningLetterStale watches it instead.
       - alert: RecapSurfaceStale
         expr: time() - recap_surface_last_success_timestamp_seconds{surface=~"three_day_recap|topic_cards"} > 36 * 3600
         for: 15m
@@ -66,6 +65,24 @@ groups:
             recap_surface_last_success_timestamp_seconds{surface="{{ $labels.surface }}"}
             is {{ $value | humanizeDuration }} old (>36h threshold, one daily cycle plus margin).
             Daily generation for {{ $labels.surface }} is overdue and users may see stale output.
+            Check: docker compose -f compose/compose.yaml -p alt logs recap-worker
+            Runbook: docs/runbooks/3days-recap-artefact-recovery.md
+          runbook_url: "docs/runbooks/3days-recap-artefact-recovery.md"
+
+      # WARNING: Morning Letter is six runs old.
+      #
+      # A single failed run is normal: over 14 days the letter was at most 58m old.
+      - alert: MorningLetterStale
+        expr: time() - recap_surface_last_success_timestamp_seconds{surface="morning_letter"} > 3 * 3600
+        for: 10m
+        labels:
+          severity: warning
+          service: recap-worker
+          stack: recap
+        annotations:
+          summary: "Morning Letter has not been regenerated for {{ $value | humanizeDuration }}"
+          description: |
+            It is regenerated every 30m, so readers are being shown an old letter.
             Check: docker compose -f compose/compose.yaml -p alt logs recap-worker
             Runbook: docs/runbooks/3days-recap-artefact-recovery.md
           runbook_url: "docs/runbooks/3days-recap-artefact-recovery.md"
