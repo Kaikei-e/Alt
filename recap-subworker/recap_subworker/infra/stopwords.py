@@ -166,6 +166,44 @@ _WEB_TECH_STOPWORDS: set[str] = {
     "kwargs",
 }
 
+# Japanese nouns that carry grammar or describe the page rather than the story
+_JAPANESE_STOPWORDS: set[str] = {
+    "いくつ",
+    "うち",
+    "こと",
+    "たち",
+    "ため",
+    "ところ",
+    "とき",
+    "なか",
+    "なし",
+    "はず",
+    "ほう",
+    "ほか",
+    "もと",
+    "もの",
+    "よう",
+    "わけ",
+    "一覧",
+    "一緒",
+    "内容",
+    "写真",
+    "場合",
+    "必要",
+    "情報",
+    "続き",
+    "自分",
+    "画像",
+    "発表",
+    "確認",
+    "複数",
+    "記事",
+    "記者",
+    "詳細",
+    "説明",
+    "関連",
+}
+
 _STOPWORD_FILE_ENV = "RECAP_SUBWORKER_STOPWORDS_FILE"
 _STOPWORD_EXTRA_ENV = "RECAP_SUBWORKER_STOPWORDS_EXTRA"
 
@@ -201,6 +239,7 @@ def get_stopwords() -> set[str]:
     - scikit-learn's ENGLISH_STOP_WORDS (179 words)
     - NLTK's English stopwords (if available, ~179 words with some overlap)
     - News domain-specific stopwords
+    - Japanese function nouns and page furniture
     - Operator-provided extensions via environment variables
     """
 
@@ -220,6 +259,8 @@ def get_stopwords() -> set[str]:
 
     # Add web and programming stopwords
     stopwords.update(_WEB_TECH_STOPWORDS)
+
+    stopwords.update(_JAPANESE_STOPWORDS)
 
     # Add operator-provided extensions
     stopwords.update(_iterate_extra_terms())
