@@ -115,6 +115,7 @@ specs = [
   "tests/e2e/desktop/articles/detail.spec.ts",
   "tests/e2e/desktop/articles/detail-toolbar.spec.ts",
   "tests/e2e/mobile/articles/masthead-title.spec.ts",
+  "tests/e2e/mobile/articles/reader-controls.spec.ts",
 ]
 
 [[rules]]

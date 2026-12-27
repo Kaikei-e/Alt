@@ -249,6 +249,12 @@ const { reader }: Props = $props();
 	}
 
 	@media (max-width: 639px) {
+		/* Three buttons beside Back before the cluster takes a row of its own. */
+		:global(.reader-actions-cluster) {
+			flex: 1 1 108px;
+			justify-content: flex-end;
+		}
+
 		:global(.reader-action-btn),
 		.action-link {
 			width: 36px;
