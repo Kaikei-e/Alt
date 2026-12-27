@@ -141,6 +141,7 @@ paths = [
   "src/lib/connect/acolyteAutostart.ts",
 ]
 specs = [
+  "tests/e2e/mobile/back-closes-panel.spec.ts",
   "tests/e2e/desktop/acolyte/new-autostart.spec.ts",
   "tests/e2e/desktop/acolyte/resume-on-mount.spec.ts",
 ]
@@ -303,6 +304,7 @@ paths = [
   "src/lib/schema/opml.ts",
 ]
 specs = [
+  "tests/e2e/mobile/back-closes-panel.spec.ts",
   "tests/e2e/desktop/settings/feeds.spec.ts",
   "tests/e2e/mobile/feeds/manage.spec.ts",
   "tests/e2e/mobile/settings/feeds-inflow.spec.ts",
