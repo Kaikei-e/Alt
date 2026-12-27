@@ -105,3 +105,45 @@ where
         writeln!(writer, "{serialized}")
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Clone, Default)]
+    struct Captured(Arc<Mutex<Vec<u8>>>);
+
+    impl Write for Captured {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().expect("buffer lock").write(buf)
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// The log forwarder reads the text of a tracing line from `fields.message`.
+    #[test]
+    fn the_message_sits_among_the_fields() {
+        let captured = Captured::default();
+        let writer = captured.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .event_format(Adr98JsonFormat)
+            .with_writer(move || writer.clone())
+            .finish();
+
+        tracing::subscriber::with_default(subscriber, || {
+            tracing::warn!(job_id = "j-1", "stage finished late");
+        });
+
+        let line = captured.0.lock().expect("buffer lock").clone();
+        let line: serde_json::Value = serde_json::from_slice(&line).expect("one JSON line");
+        assert_eq!(line["fields"]["message"], "stage finished late");
+        assert_eq!(line["fields"]["alt.job.id"], "j-1");
+        assert_eq!(line["level"], "WARN");
+        assert_eq!(line.get("message"), None);
+    }
+}
