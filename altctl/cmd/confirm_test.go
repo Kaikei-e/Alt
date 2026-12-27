@@ -3,14 +3,17 @@ package cmd
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/require"
 
+	"github.com/alt-project/altctl/internal/compose"
 	"github.com/alt-project/altctl/internal/fsperm"
 	"github.com/alt-project/altctl/internal/output"
 	"github.com/alt-project/altctl/internal/setup"
@@ -46,6 +49,7 @@ func runDownCommand(t *testing.T, volumes string, volumesErr error, args ...stri
 		return nil, nil
 	}
 
+	rootCmd.SetErr(nil) // other tests leave a buffer here
 	rootCmd.SetArgs(append([]string{"down"}, args...))
 	out = captureStdout(t, func() { err = rootCmd.Execute() })
 	_, tookDown = fake.findArgv(" down")
@@ -81,7 +85,7 @@ func TestDownVolumes_UnreadableVolumeListDeletesNothing(t *testing.T) {
 	_, tookDown, _, err := runDownCommand(t, "", errors.New("daemon does not answer"), "--volumes")
 
 	require.False(t, tookDown)
-	require.ErrorContains(t, err, "daemon does not answer")
+	requireExitCode(t, err, output.ExitComposeError)
 }
 
 func TestDown_AsksOnlyWhenVolumesWouldBeDeleted(t *testing.T) {
@@ -100,6 +104,88 @@ func TestDown_AsksOnlyWhenVolumesWouldBeDeleted(t *testing.T) {
 			require.True(t, tookDown)
 		})
 	}
+}
+
+func TestDownVolumes_YesGoesAheadAndPointsAtQuickstart(t *testing.T) {
+	for _, args := range [][]string{{"--volumes", "--yes"}, {"--volumes", "--yes", "--quiet"}} {
+		_, tookDown, out, err := runDownCommand(t, volumeListing, nil, args...)
+
+		require.NoError(t, err)
+		require.True(t, tookDown)
+		requireNamed(t, out, projectVolumes, otherVolumes)
+		require.Equal(t, len(args) == 2, strings.Contains(out, "./quickstart.sh"), out)
+	}
+}
+
+func TestDownVolumes_ListsTheProjectThatComposeActsOn(t *testing.T) {
+	fake := installFakeComposeClient(t)
+	fake.runWithOutputFn = func(context.Context, string, []string) ([]byte, error) {
+		return []byte(volumeListing), nil
+	}
+	t.Setenv("COMPOSE_PROJECT_NAME", "alternative")
+
+	names, err := newComposeClient().ProjectVolumes(t.Context(), compose.ProjectName())
+
+	require.NoError(t, err)
+	require.Equal(t, []string{"alternative_data"}, names)
+}
+
+// answerOnTerminal makes the commands believe that input is typed by a person.
+func answerOnTerminal(t *testing.T, input string) {
+	t.Helper()
+	original := stdinIsTerminal
+	stdinIsTerminal = func() bool { return true }
+	rootCmd.SetIn(strings.NewReader(input))
+	t.Cleanup(func() {
+		stdinIsTerminal = original
+		rootCmd.SetIn(nil)
+	})
+}
+
+func TestTerminal_OnlyTheWordYesGoesAhead(t *testing.T) {
+	for _, tc := range []struct {
+		input     string
+		goesAhead bool
+	}{
+		{"yes\n", true},
+		{"y\n", false},
+		{"no\n", false},
+		{"\n", false},
+		{"", false},
+	} {
+		t.Run(strings.TrimSpace(tc.input), func(t *testing.T) {
+			answerOnTerminal(t, tc.input)
+
+			_, tookDown, out, downErr := runDownCommand(t, volumeListing, nil, "--volumes")
+			require.Equal(t, tc.goesAhead, tookDown)
+			requireNamed(t, out, projectVolumes, otherVolumes)
+
+			answerOnTerminal(t, tc.input)
+			root, secret, _, initErr := runInitCommand(t, "--force")
+			require.Equal(t, tc.goesAhead, oldEnv != string(readFileIn(t, root, ".env")))
+			require.Equal(t, tc.goesAhead, oldSecret != string(readFileIn(t, root, secret)))
+
+			if tc.goesAhead {
+				require.NoError(t, errors.Join(downErr, initErr))
+			} else {
+				requireExitCode(t, downErr, output.ExitGeneral)
+				requireExitCode(t, initErr, output.ExitGeneral)
+			}
+		})
+	}
+}
+
+func TestTerminal_InterruptWhileAskingAborts(t *testing.T) {
+	answerOnTerminal(t, "")
+	unanswered, _ := io.Pipe()
+	ctx, interrupt := context.WithCancel(t.Context())
+	interrupt()
+	command := new(cobra.Command)
+	command.SetContext(ctx)
+	command.SetIn(unanswered)
+	command.SetErr(io.Discard)
+
+	requireExitCode(t, confirmLoss(command, "This deletes:", projectVolumes), output.ExitGeneral)
 }
 
 const (
@@ -126,6 +212,7 @@ func runInitCommand(t *testing.T, args ...string) (root, secret, out string, err
 	require.NoError(t, os.WriteFile(filepath.Join(root, ".env"), []byte(oldEnv), fsperm.SecretFile))
 	require.NoError(t, os.WriteFile(filepath.Join(root, secret), []byte(oldSecret), fsperm.SecretFile))
 
+	rootCmd.SetErr(nil)
 	rootCmd.SetArgs(append([]string{"init", "--project-dir", root}, args...))
 	out = captureStdout(t, func() { err = rootCmd.Execute() })
 	return root, secret, out, err
@@ -157,4 +244,13 @@ func TestInitForce_SkipSecretsListsOnlyTheEnvFile(t *testing.T) {
 
 	requireExitCode(t, err, output.ExitUsageError)
 	requireNamed(t, out, []string{".env"}, []string{secret})
+}
+
+func TestInitForce_YesOverwrites(t *testing.T) {
+	root, secret, out, err := runInitCommand(t, "--force", "--yes")
+
+	require.NoError(t, err)
+	require.NotEqual(t, oldEnv, string(readFileIn(t, root, ".env")))
+	require.NotEqual(t, oldSecret, string(readFileIn(t, root, secret)))
+	requireNamed(t, out, []string{".env", secret}, nil)
 }

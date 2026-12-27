@@ -42,12 +42,17 @@ func NewExecutor(workDir string, logger *slog.Logger, dryRun bool) *DefaultExecu
 		stdin:   os.Stdin,
 	}
 
-	// Set default project name to "alt" if not set
-	if os.Getenv("COMPOSE_PROJECT_NAME") == "" {
-		e.SetEnv("COMPOSE_PROJECT_NAME", "alt")
-	}
+	e.SetEnv("COMPOSE_PROJECT_NAME", ProjectName())
 
 	return e
+}
+
+// ProjectName is the compose project that the commands of an Executor act on.
+func ProjectName() string {
+	if name := os.Getenv("COMPOSE_PROJECT_NAME"); name != "" {
+		return name
+	}
+	return "alt"
 }
 
 func (e *DefaultExecutor) newCommand(ctx context.Context, cmd string, args []string) *exec.Cmd {

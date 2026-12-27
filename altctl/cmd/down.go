@@ -25,7 +25,8 @@ include: graph by design, so stop them explicitly, e.g. 'altctl down dev').
 Examples:
   altctl down                  # Stop all running stacks
   altctl down recap            # Stop only recap stack
-  altctl down --volumes        # Stop and remove volumes
+  altctl down --volumes        # Stop and delete all data, after asking
+  altctl down --volumes --yes  # The same from a script
   altctl down db --with-deps   # Stop db and stacks that depend on it`,
 	Args:              cobra.ArbitraryArgs,
 	ValidArgsFunction: completeStackNames,
@@ -35,7 +36,8 @@ Examples:
 func init() {
 	rootCmd.AddCommand(downCmd)
 
-	downCmd.Flags().Bool("volumes", false, "remove named volumes")
+	downCmd.Flags().Bool("volumes", false, "delete the project's volumes and all data in them; asks first")
+	addYesFlag(downCmd)
 	downCmd.Flags().Bool("remove-orphans", false, "remove orphan containers (full teardown only -- no effect when stopping specific stacks)")
 	downCmd.Flags().Bool("with-deps", false, "also stop stacks that depend on the specified stacks")
 	downCmd.Flags().Duration("timeout", 30*time.Second, "timeout for container shutdown")
@@ -56,9 +58,28 @@ func runDown(cmd *cobra.Command, args []string) error {
 	client := newComposeClient()
 
 	if len(args) == 0 {
+		if volumes && !dryRun {
+			if err := confirmVolumeLoss(cmd, client); err != nil {
+				return err
+			}
+		}
 		return runFullDown(cmd, printer, client, volumes, removeOrphans, timeout)
 	}
 	return runScopedDown(cmd, printer, registry, client, args, withDeps, volumes, removeOrphans, timeout)
+}
+
+func confirmVolumeLoss(cmd *cobra.Command, client *compose.Client) error {
+	project := compose.ProjectName()
+	names, err := client.ProjectVolumes(cmd.Context(), project)
+	if err != nil {
+		return &output.CLIError{
+			Summary:    "cannot tell which volumes would be deleted; nothing was changed",
+			Detail:     err.Error(),
+			Suggestion: "Ensure the Docker daemon is running",
+			ExitCode:   output.ExitComposeError,
+		}
+	}
+	return confirmLoss(cmd, fmt.Sprintf("This deletes the volumes of project %q and all data in them:", project), names)
 }
 
 // runFullDown handles bare `altctl down` (no stack args): the full,
@@ -94,6 +115,7 @@ func runFullDown(cmd *cobra.Command, printer *output.Printer, client *compose.Cl
 
 	if volumes {
 		printer.Success("Stacks stopped and volumes removed")
+		printer.Info("To start again, run ./quickstart.sh. 'altctl up' alone is not enough: the certificate authority is gone too, and quickstart sets up a new one.")
 	} else {
 		printer.Success("Stacks stopped successfully")
 	}
