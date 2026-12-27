@@ -96,6 +96,8 @@ services:
       - knowledge-sovereign-db-data:/data/knowledge-sovereign-db-data:ro
       - pre_processor_db_data:/data/pre_processor_db_data:ro
       - acolyte_db_data:/data/acolyte_db_data:ro
+      # The internal CA: its keys, their password and its database
+      - step_ca_data:/data/step_ca_data:ro
       # Backup scripts
       - ../scripts/backup:/scripts:ro
     networks:
