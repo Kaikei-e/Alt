@@ -1,3 +1,4 @@
+import { SvelteURL } from "svelte/reactivity";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
@@ -213,5 +214,74 @@ describe("/articles/by-tag page", () => {
 		expect(ctx?.surface).toBe(ReadingSurface.OTHER);
 		expect(ctx?.currentIndex).toBe(0);
 		expect(ctx?.items).toHaveLength(ARTICLES.length);
+	});
+
+	const answer = (title: string, nextCursor: string | null = null) => ({
+		articles: [
+			{ ...assertDefined(ARTICLES[0]), id: `art-${title}`, title },
+		] satisfies TagTrailArticle[],
+		nextCursor,
+		hasMore: nextCursor !== null,
+	});
+
+	for (const viewport of [PORTRAIT, { width: 1280, height: 800 }]) {
+		it(`keeps the articles on screen when the next page fails, at ${viewport.width}px`, async () => {
+			fetchArticlesByTagMock
+				.mockReset()
+				.mockResolvedValueOnce(answer("First page", "cursor-2"))
+				.mockRejectedValueOnce(new Error("The line dropped"))
+				.mockResolvedValueOnce(answer("Second page"));
+			await page.viewport(viewport.width, viewport.height);
+			await render(Page);
+
+			await page.getByRole("button", { name: "Load more" }).click();
+
+			await expect
+				.element(page.getByRole("alert"))
+				.toMatchTextContent("Could not load more.");
+			await expect.element(page.getByText("First page")).toBeVisible();
+
+			await page.getByRole("button", { name: "Retry" }).click();
+			await expect.element(page.getByText("Second page")).toBeVisible();
+			await expect.element(page.getByText("First page")).toBeVisible();
+			expect(fetchArticlesByTagMock.mock.calls[2]?.[3]).toBe("cursor-2");
+			await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+		});
+
+		it(`asks again for the first page on Retry, at ${viewport.width}px`, async () => {
+			fetchArticlesByTagMock
+				.mockReset()
+				.mockRejectedValueOnce(new Error("The line dropped"))
+				.mockResolvedValueOnce(answer("First page"));
+			await page.viewport(viewport.width, viewport.height);
+			await render(Page);
+
+			await expect
+				.element(page.getByRole("alert"))
+				.toMatchTextContent("The line dropped");
+			await page.getByRole("button", { name: "Retry" }).click();
+			await expect.element(page.getByText("First page")).toBeVisible();
+		});
+	}
+
+	it("drops an answer about the tag the reader has left", async () => {
+		const url = new SvelteURL("http://localhost/articles/by-tag?tag=slow");
+		pageState.url = url;
+		const slow = Promise.withResolvers<ReturnType<typeof answer>>();
+		fetchArticlesByTagMock
+			.mockReset()
+			.mockReturnValueOnce(slow.promise)
+			.mockResolvedValueOnce(answer("About quick"));
+		await page.viewport(PORTRAIT.width, PORTRAIT.height);
+		await render(Page);
+		await expect.poll(() => fetchArticlesByTagMock.mock.calls.length).toBe(1);
+
+		url.searchParams.set("tag", "quick");
+		await expect.element(page.getByText("About quick")).toBeVisible();
+
+		slow.resolve(answer("About slow"));
+		await settle();
+		await expect.element(page.getByText("About quick")).toBeVisible();
+		await expect.element(page.getByText("About slow")).not.toBeInTheDocument();
 	});
 });

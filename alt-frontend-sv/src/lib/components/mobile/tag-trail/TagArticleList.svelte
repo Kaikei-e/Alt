@@ -103,7 +103,7 @@ function handleOpenArticle(index: number) {
 						{/each}
 					</div>
 				{:else if failedArticleTags.has(article.id)}
-					<p class="tags-error">
+					<p class="tags-error" role="alert">
 						Failed to load tags.
 						<button
 							type="button"
@@ -132,7 +132,7 @@ function handleOpenArticle(index: number) {
 		{/if}
 
 		{#if !isLoading && error}
-			<div class="error-stripe mt-3">
+			<div class="error-stripe mt-3" role="alert">
 				<p class="error-text">{error}</p>
 				{#if onRetry}
 					<button
@@ -339,6 +339,7 @@ function handleOpenArticle(index: number) {
 	}
 
 	.error-link {
+		min-height: 44px;
 		font-family: var(--font-body, "Source Sans 3", sans-serif);
 		font-size: 0.7rem;
 		color: var(--alt-primary, #2f4f4f);

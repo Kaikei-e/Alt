@@ -11,10 +11,18 @@ interface Props {
 	/** The query text, owned by the route so both viewports share one. */
 	query: string;
 	setQuery: (query: string) => void;
+	/** Called with the words each time a search is sent. */
+	onSearch: (words: string) => void;
 	/** The rest of the search session, owned by the route for the same reason. */
 	session: MobileSearchSession;
 }
-const { initialQuery = "", query, setQuery, session }: Props = $props();
+const {
+	initialQuery = "",
+	query,
+	setQuery,
+	onSearch,
+	session,
+}: Props = $props();
 
 /**
  * True only the first time this search is drawn.
@@ -54,6 +62,12 @@ onMount(() => {
 				setSearchQuery={(next) => {
 					setQuery(next.query ?? "");
 				}}
+				onSearch={(words) => {
+					session.more.reset();
+					session.searched = words;
+					onSearch(words);
+					return session.latest.next();
+				}}
 				setFeedResults={(newResults) => {
 					session.results = newResults;
 				}}
@@ -76,10 +90,11 @@ onMount(() => {
 		<SearchResults
 			results={session.results}
 			isLoading={session.isLoading}
-			searchQuery={query}
+			searchQuery={session.searched}
 			searchTime={session.searchTime}
 			cursor={session.cursor}
 			hasMore={session.hasMore}
+			more={session.more}
 			setResults={(newResults) => {
 				session.results = newResults;
 			}}
@@ -88,9 +103,6 @@ onMount(() => {
 			}}
 			setHasMore={(newHasMore) => {
 				session.hasMore = newHasMore;
-			}}
-			setIsLoading={(loading) => {
-				session.isLoading = loading;
 			}}
 		/>
 

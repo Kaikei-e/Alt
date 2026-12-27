@@ -1,4 +1,5 @@
 <script lang="ts">
+import { untrack } from "svelte";
 import DesktopTagArticlesScreen from "#lib/components/desktop/articles/DesktopTagArticlesScreen.svelte";
 import MobileTagArticlesScreen from "#lib/components/mobile/articles/MobileTagArticlesScreen.svelte";
 import {
@@ -6,71 +7,98 @@ import {
 	fetchArticlesByTag,
 	type TagTrailArticle,
 } from "#lib/connect/index.js";
+import { createLatestRequest } from "#lib/lists/latest-request.js";
+import { createLoadMore } from "#lib/lists/load-more.svelte.js";
+import { rememberList } from "#lib/lists/remember-list.js";
 import { isDesktop } from "#lib/stores/viewport.svelte.js";
 import { browser } from "$app/env";
 import { page } from "$app/state";
 
 const tagName = $derived(page.url.searchParams.get("tag") ?? "");
 
+const latest = createLatestRequest();
+const more = createLoadMore(latest);
+
 let articles = $state<TagTrailArticle[]>([]);
 let isLoading = $state(true);
 let error = $state<string | null>(null);
 let nextCursor = $state<string | null>(null);
 let hasMore = $state(false);
-let isLoadingMore = $state(false);
 let loadedTag = $state<string | null>(null);
 
-async function loadArticles(tag: string, cursor?: string) {
-	if (!browser) return;
-	try {
-		const transport = createClientTransport();
-		const result = await fetchArticlesByTag(
-			transport,
-			tag,
-			undefined,
-			cursor ?? undefined,
-			20,
-		);
-		if (cursor) {
-			articles = [...articles, ...result.articles];
-		} else {
-			articles = result.articles;
-		}
-		nextCursor = result.nextCursor;
-		hasMore = result.hasMore;
-	} catch (e) {
-		error = e instanceof Error ? e.message : "Failed to load articles";
-	}
+function fetchPage(tag: string, cursor?: string) {
+	return fetchArticlesByTag(
+		createClientTransport(),
+		tag,
+		undefined,
+		cursor,
+		20,
+	);
 }
 
-async function loadMore() {
-	if (!nextCursor || isLoadingMore || !tagName) return;
-	isLoadingMore = true;
-	await loadArticles(tagName, nextCursor);
-	isLoadingMore = false;
-}
-
-$effect(() => {
-	const currentTag = tagName;
-	if (!currentTag) {
-		loadedTag = null;
-		articles = [];
-		isLoading = false;
-		error = null;
-		nextCursor = null;
-		hasMore = false;
-		return;
-	}
-	if (currentTag === loadedTag) return;
-	loadedTag = currentTag;
+async function loadFirstPage(tag: string) {
+	const isCurrent = latest.next();
+	more.reset();
+	articles = [];
 	isLoading = true;
 	error = null;
 	nextCursor = null;
 	hasMore = false;
-	void loadArticles(currentTag).finally(() => {
-		isLoading = false;
+	try {
+		const result = await fetchPage(tag);
+		if (!isCurrent()) return;
+		articles = result.articles;
+		nextCursor = result.nextCursor;
+		hasMore = result.hasMore;
+	} catch (e) {
+		if (!isCurrent()) return;
+		error = e instanceof Error ? e.message : "Failed to load articles";
+	} finally {
+		if (isCurrent()) isLoading = false;
+	}
+}
+
+function loadMore() {
+	const cursor = nextCursor;
+	if (!cursor) return;
+	return more.run(async (isCurrent) => {
+		const result = await fetchPage(tagName, cursor);
+		if (!isCurrent()) return;
+		articles = [...articles, ...result.articles];
+		nextCursor = result.nextCursor;
+		hasMore = result.hasMore;
 	});
+}
+
+$effect(() => {
+	if (!browser || !tagName || tagName === loadedTag) return;
+	loadedTag = tagName;
+	void untrack(() => loadFirstPage(tagName));
 });
+
+rememberList(
+	"tag-articles",
+	() =>
+		isLoading || articles.length === 0
+			? null
+			: {
+					articles: $state.snapshot(articles),
+					nextCursor,
+					hasMore,
+					tag: loadedTag,
+				},
+	(saved) => {
+		if (saved.tag !== tagName) return;
+		latest.next();
+		more.reset();
+		isLoading = false;
+		error = null;
+		articles = saved.articles;
+		nextCursor = saved.nextCursor;
+		hasMore = saved.hasMore;
+		loadedTag = saved.tag;
+	},
+);
 </script>
 
 <svelte:head>
@@ -88,8 +116,10 @@ $effect(() => {
 		{isLoading}
 		{error}
 		{hasMore}
-		{isLoadingMore}
+		isLoadingMore={more.loading}
+		moreFailed={more.failed}
 		onLoadMore={loadMore}
+		onRetry={() => void loadFirstPage(tagName)}
 	/>
 {:else}
 	<MobileTagArticlesScreen
@@ -98,7 +128,9 @@ $effect(() => {
 		{isLoading}
 		{error}
 		{hasMore}
-		{isLoadingMore}
+		isLoadingMore={more.loading}
+		moreFailed={more.failed}
 		onLoadMore={loadMore}
+		onRetry={() => void loadFirstPage(tagName)}
 	/>
 {/if}

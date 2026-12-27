@@ -6,17 +6,21 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 	import type { Snippet } from "svelte";
 	import { getFeedsWithCursorClient, getAllFeedsWithCursorClient } from "#lib/api/client/feeds.js";
 	import { appendUniqueFeeds } from "#lib/domain/feed/dedupe.js";
+	import LoadFailed from "#lib/lists/LoadFailed.svelte";
+	import { createLatestRequest } from "#lib/lists/latest-request.js";
+	import { createLoadMore } from "#lib/lists/load-more.svelte.js";
+	import { createPressHold } from "#lib/lists/press-hold.js";
+	import { rememberList } from "#lib/lists/remember-list.js";
 	import { readTodayQueue } from "#lib/reading/read-today-queue.svelte.js";
 	import type { RenderFeed } from "#lib/schema/feed.js";
 	import type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 	import DesktopFeedCard from "./DesktopFeedCard.svelte";
-	import { onDestroy, onMount } from "svelte";
+	import { onDestroy, onMount, untrack } from "svelte";
 	import { infiniteScroll } from "#lib/actions/infinite-scroll.js";
 
 	interface Props {
 		onSelectFeed: (feed: RenderFeed, index: number, totalCount: number) => void;
 		unreadOnly?: boolean;
-		sortBy?: string;
 		excludedFeedLinkIds?: string[];
 		onReady?: (api: FeedGridApi) => void;
 		fetchFn?: (cursor?: string, limit?: number) => Promise<import("#lib/api.js").CursorResponse<RenderFeed>>;
@@ -43,7 +47,7 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 		excludeQueued?: boolean;
 	}
 
-	let { onSelectFeed, unreadOnly = false, sortBy = "date_desc", excludedFeedLinkIds = [], onReady, fetchFn, cardRenderer, gridClass = "grid grid-cols-2 md:grid-cols-3 lg:grid-cols-3 gap-4", gridTestId, emptyText = "No dispatches on the wire", loadingText = "Retrieving dispatches", initialFeeds = [], emptyContent, loadingContent, excludeQueued = false }: Props = $props();
+	let { onSelectFeed, unreadOnly = false, excludedFeedLinkIds = [], onReady, fetchFn, cardRenderer, gridClass = "grid grid-cols-2 md:grid-cols-3 lg:grid-cols-3 gap-4", gridTestId, emptyText = "No dispatches on the wire", loadingText = "Retrieving dispatches", initialFeeds = [], emptyContent, loadingContent, excludeQueued = false }: Props = $props();
 
 	// Track initial load completion to only animate first batch
 	let initialLoadDone = $state(false);
@@ -74,51 +78,25 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 	// Track removed feed URLs for optimistic updates
 	let removedUrls = $state<Set<string>>(new Set());
 
-	// Non-reactive generation counter bumped on every filter/query reset so
-	// late-arriving responses from an earlier query (e.g. initial GetAllFeeds
-	// or an in-flight replacement fetch) cannot overwrite the active list.
-	let requestGeneration = 0;
+	const latest = createLatestRequest();
+	const more = createLoadMore(latest);
+	const presses = createPressHold();
 
-	// Sort feeds client-side
-	function sortFeeds(items: RenderFeed[], sort: string): RenderFeed[] {
-		const sorted = [...items];
-		switch (sort) {
-			case "date_asc":
-				sorted.sort((a, b) => (a.created_at ?? "").localeCompare(b.created_at ?? ""));
-				break;
-			case "title_asc":
-				sorted.sort((a, b) => (a.title ?? "").localeCompare(b.title ?? "", undefined, { sensitivity: "base" }));
-				break;
-			case "title_desc":
-				sorted.sort((a, b) => (b.title ?? "").localeCompare(a.title ?? "", undefined, { sensitivity: "base" }));
-				break;
-			case "date_desc":
-			default:
-				// Server default order is date_desc — no re-sort needed for fresh data,
-				// but we sort explicitly to handle mixed pages correctly
-				sorted.sort((a, b) => (b.created_at ?? "").localeCompare(a.created_at ?? ""));
-				break;
-		}
-		return sorted;
-	}
-
-	// Filter out removed feeds (and read/queued items when requested), then apply sort
+	// The server's order is the list's order: newest first on the wire, last read
+	// first on the morgue desk, last clipped first in the clippings file.
 	const visibleFeeds = $derived(
-		sortFeeds(
-			feeds.filter((feed) => {
-				if (removedUrls.has(feed.normalizedUrl)) return false;
-				if (unreadOnly && feed.isRead) return false;
-				if (
-					excludeQueued &&
-					(readTodayQueue.isQueued(feed.articleId) ||
-						readTodayQueue.isQueued(feed.normalizedUrl || feed.link))
-				) {
-					return false;
-				}
-				return true;
-			}),
-			sortBy,
-		),
+		feeds.filter((feed) => {
+			if (removedUrls.has(feed.normalizedUrl)) return false;
+			if (unreadOnly && feed.isRead) return false;
+			if (
+				excludeQueued &&
+				(readTodayQueue.isQueued(feed.articleId) ||
+					readTodayQueue.isQueued(feed.normalizedUrl || feed.link))
+			) {
+				return false;
+			}
+			return true;
+		}),
 	);
 
 	/**
@@ -156,6 +134,23 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 		return getAllFeedsWithCursorClient(cursor, limit, excludedFeedLinkIds.length > 0 ? excludedFeedLinkIds : undefined);
 	}
 
+	type FeedPage = Awaited<ReturnType<typeof fetchFeedsApi>>;
+
+	async function fetchPage(cursor?: string, limit?: number): Promise<FeedPage> {
+		try {
+			return await fetchFeedsApi(cursor, limit);
+		} catch (err) {
+			if (isNotFound(err)) return { data: [], next_cursor: null, has_more: false };
+			throw err;
+		}
+	}
+
+	function followCursor(result: FeedPage): void {
+		nextCursor = nextCursorOf(result);
+		hasNextPage = hasMorePages(result);
+		if ((result.data ?? []).length === 0) autoRefillStopped = true;
+	}
+
 	/**
 	 * Synchronously removes a feed by URL and returns navigation info.
 	 * This is the key fix for the race condition - no async operations here.
@@ -175,12 +170,13 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 
 		const wasLastItem = currentIndex === visibleFeeds.length - 1;
 
-		// Calculate the remaining visible feeds in the active sorted/filtered order
+		// Calculate the remaining visible feeds in the order on screen
 		// before mutating removedUrls so nextFeedUrl matches what the reader sees.
 		const newVisibleFeeds = visibleFeeds.filter((f) => f.normalizedUrl !== url);
 
 		// Synchronously update removed URLs
 		removedUrls = new Set(removedUrls).add(url);
+		presses.start();
 
 		const totalCount = newVisibleFeeds.length;
 
@@ -230,29 +226,19 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 	 * Separated from removeFeedByUrl to avoid race conditions.
 	 */
 	function fetchReplacementFeed(): void {
-		if (!hasNextPage || !nextCursor || isFetchingNextPage) return;
+		if (!hasNextPage || !nextCursor) return;
 
-		const generation = requestGeneration;
-		isFetchingNextPage = true;
-		// Fire-and-forget: don't await, let it complete in the background
-		fetchFeedsApi(nextCursor, 1)
-			.then((result) => {
-				if (generation !== requestGeneration) return;
-				if (result.data?.length > 0) {
-					feeds = appendUniqueFeeds(feeds, result.data);
-					nextCursor = nextCursorOf(result);
-					hasNextPage = hasMorePages(result);
-				}
-			})
-			.catch((err) => {
-				if (generation !== requestGeneration) return;
+		void more.run(async (isCurrent) => {
+			try {
+				const result = await fetchPage(nextCursor, 1);
+				if (!isCurrent()) return;
+				feeds = appendUniqueFeeds(feeds, result.data ?? []);
+				followCursor(result);
+			} catch (err) {
+				// The reader asked for a card to go, not for this one to come.
 				console.error("Failed to fetch replacement feed:", err);
-			})
-			.finally(() => {
-				if (generation === requestGeneration) {
-					isFetchingNextPage = false;
-				}
-			});
+			}
+		});
 	}
 
 	function markFeedReadByArticleIds(articleIds: string[]): void {
@@ -296,25 +282,17 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 
 	/**
 	 * Refresh the feed list from scratch.
-	 * Used for Safari connection recovery after prolonged background.
+	 * Used for Safari connection recovery after prolonged background, and
+	 * whenever the filters ask a different question.
 	 */
 	function refresh(): void {
-		const generation = ++requestGeneration;
 		seedFeeds = [];
 		feeds = [];
 		nextCursor = undefined;
 		hasNextPage = true;
 		autoRefillStopped = false;
 		removedUrls = new Set();
-		error = null;
-		isLoading = true;
-		isFetchingNextPage = false;
-
-		loadFeeds(undefined, generation).finally(() => {
-			if (generation === requestGeneration) {
-				isLoading = false;
-			}
-		});
+		void loadFirstPage();
 	}
 
 	// Track if onReady has been called
@@ -337,21 +315,20 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 		});
 	});
 	let isLoading = $state(true);
-	let isFetchingNextPage = $state(false);
+	/** Page one did not arrive. A later page that did not is `more.failed`. */
 	let error = $state<Error | null>(null);
 	let nextCursor = $state<string | undefined>(undefined);
 	let hasNextPage = $state(true);
 	let autoRefillStopped = $state(false);
 
-	async function loadFeeds(cursor?: string, generation = requestGeneration) {
+	async function loadFirstPage() {
+		const isCurrent = latest.next();
+		more.reset();
+		isLoading = true;
+		error = null;
 		try {
-			const result = await fetchFeedsApi(cursor, PAGE_SIZE);
-			if (generation !== requestGeneration) return;
-			const incomingRows = result.data ?? [];
-			if (incomingRows.length === 0) {
-				autoRefillStopped = true;
-			}
-
+			const result = await fetchPage();
+			if (!isCurrent()) return;
 			// Always merged rather than concatenated, on the first page as well as
 			// on later ones. The keyed `{#each}` below cannot hold two siblings
 			// under the same key — a duplicate is a hard runtime error, not a
@@ -361,40 +338,29 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 			// other when the wire gained a row between requests. `appendUniqueFeeds`
 			// also matches on `normalizedUrl`, because the SSR read and the client
 			// read are two separate queries and the same article can come back
-			// under two different row ids.
-			feeds = appendUniqueFeeds(cursor ? feeds : [...seedFeeds], incomingRows);
-
-			nextCursor = nextCursorOf(result);
-			hasNextPage = hasMorePages(result);
+			// under two different row ids. Page one leads, so a row that arrived
+			// between the two reads is on top.
+			feeds = appendUniqueFeeds(
+				appendUniqueFeeds([], result.data ?? []),
+				seedFeeds,
+			);
+			followCursor(result);
 		} catch (err) {
-			if (generation !== requestGeneration) return;
-			if (isNotFound(err)) {
-				if (!cursor) feeds = [...seedFeeds];
-				nextCursor = undefined;
-				hasNextPage = false;
-				error = null;
-				return;
-			}
-			error = err as Error;
+			if (isCurrent()) error = err as Error;
+		} finally {
+			if (isCurrent()) isLoading = false;
 		}
 	}
 
 	async function loadMore() {
-		if (isFetchingNextPage || !hasNextPage) return;
-
-		const generation = requestGeneration;
-		isFetchingNextPage = true;
-		try {
-			await loadFeeds(nextCursor, generation);
-		} finally {
-			if (generation === requestGeneration) {
-				isFetchingNextPage = false;
-			}
-		}
+		if (!hasNextPage) return;
+		await more.run(async (isCurrent) => {
+			const result = await fetchPage(nextCursor);
+			if (!isCurrent()) return;
+			feeds = appendUniqueFeeds(feeds, result.data ?? []);
+			followCursor(result);
+		});
 	}
-
-	/** The error stripe's way out. Same reset `refresh()` performs. */
-	let isRetrying = $state(false);
 
 	/**
 	 * Announced to screen readers when a retry lands. A retry replaces the error
@@ -420,72 +386,46 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 	});
 
 	async function retry() {
-		if (isRetrying) return;
-		isRetrying = true;
-		const generation = ++requestGeneration;
-		try {
-			error = null;
-			isLoading = true;
-			isFetchingNextPage = false;
-			seedFeeds = [];
-			feeds = [];
-			nextCursor = undefined;
-			hasNextPage = true;
-			autoRefillStopped = false;
-			await loadFeeds(undefined, generation);
-			if (generation === requestGeneration && !error) {
-				announce("The list was reloaded.");
-			}
-		} finally {
-			if (generation === requestGeneration) {
-				isLoading = false;
-			}
-			isRetrying = false;
-		}
+		await loadFirstPage();
+		if (!error) announce("The list was reloaded.");
 	}
 
-	// Track filter key to detect changes
-	let prevFilterKey = $state("");
+	const filterKey = $derived(`${unreadOnly}:${excludedFeedLinkIds.join(",")}`);
+	// svelte-ignore state_referenced_locally
+	let loadedFilterKey = filterKey;
 
-	// Reset and reload when filters change
 	$effect(() => {
-		const filterKey = `${unreadOnly}:${sortBy}:${excludedFeedLinkIds.join(',')}`;
-
-		// Skip the initial run (handled by onMount)
-		if (prevFilterKey === "") {
-			prevFilterKey = filterKey;
-			return;
-		}
-
-		// Only reload from server if unreadOnly or excludedFeedLinkId changed (different data source)
-		// Sort changes are handled client-side via the derived visibleFeeds
-		if (filterKey !== prevFilterKey) {
-			const parts = prevFilterKey.split(":");
-			const unreadOnlyChanged = parts[0] !== String(unreadOnly);
-			const excludeChanged = (parts[2] ?? '') !== excludedFeedLinkIds.join(',');
-			prevFilterKey = filterKey;
-
-			if (unreadOnlyChanged || excludeChanged) {
-				// Reset state and reload
-				const generation = ++requestGeneration;
-				seedFeeds = [];
-				feeds = [];
-				nextCursor = undefined;
-				hasNextPage = true;
-				autoRefillStopped = false;
-				removedUrls = new Set();
-				error = null;
-				isLoading = true;
-				isFetchingNextPage = false;
-
-				loadFeeds(undefined, generation).finally(() => {
-					if (generation === requestGeneration) {
-						isLoading = false;
-					}
-				});
-			}
-		}
+		if (filterKey === loadedFilterKey) return;
+		loadedFilterKey = filterKey;
+		untrack(refresh);
 	});
+
+	rememberList(
+		"feed-grid",
+		() =>
+			isLoading || feeds.length === 0
+				? null
+				: {
+						feeds: $state.snapshot(feeds),
+						removed: [...removedUrls],
+						nextCursor,
+						hasNextPage,
+						filterKey: loadedFilterKey,
+					},
+		(saved) => {
+			// Page one is on its way by now, and would replace what is put back.
+			latest.next();
+			more.reset();
+			isLoading = false;
+			error = null;
+			feeds = saved.feeds;
+			removedUrls = new Set(saved.removed);
+			nextCursor = saved.nextCursor;
+			hasNextPage = saved.hasNextPage;
+			loadedFilterKey = saved.filterKey;
+			initialLoadDone = true;
+		},
+	);
 
 	$effect(() => {
 		if (excludeQueued && !readTodayQueue.hasLoaded && !readTodayQueue.isLoading) {
@@ -498,7 +438,8 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 	$effect(() => {
 		if (
 			isLoading ||
-			isFetchingNextPage ||
+			more.loading ||
+			more.failed ||
 			error ||
 			!hasNextPage ||
 			autoRefillStopped
@@ -510,58 +451,51 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 		}
 	});
 
-	// Initial data load
 	onMount(async () => {
-		const generation = requestGeneration;
-		try {
-			isLoading = true;
-			await loadFeeds(undefined, generation);
-		} catch (err) {
-			if (generation === requestGeneration) {
-				error = err as Error;
-			}
-		} finally {
-			if (generation === requestGeneration) {
-				isLoading = false;
-			}
-			// Mark initial load done so subsequent infinite scroll items appear instantly
-			setTimeout(() => { initialLoadDone = true; }, 600);
-		}
+		await loadFirstPage();
+		// Mark initial load done so subsequent infinite scroll items appear instantly
+		setTimeout(() => { initialLoadDone = true; }, 600);
 	});
 
 </script>
 
-{#snippet loadMoreSentinel()}
-	<div
-		use:infiniteScroll={{
-			callback: loadMore,
-			// `isLoading` is in the guard because a server-rendered first
-			// screen is on the page *before* the first request answers, and on
-			// a phone that screen is short enough that the sentinel is already
-			// in view. Without it the sentinel fired straight away and page one
-			// was requested twice.
-			disabled: isLoading || isFetchingNextPage || !hasNextPage || autoRefillStopped,
-			threshold: 0.1,
-			rootMargin: "0px 0px 200px 0px",
-		}}
-		class="load-more"
-		role="status"
-		aria-live="polite"
-	>
-		{#if isFetchingNextPage}
-			<div class="loading-state">
-				<span class="loading-pulse"></span>
-				<span class="loading-text">Loading more&hellip;</span>
-			</div>
-		{:else if hasNextPage}
-			<p class="scroll-hint">Scroll for more</p>
-		{:else}
-			<p class="scroll-hint">End of wire</p>
-		{/if}
-	</div>
+{#snippet restOfList()}
+	{#if error}
+		<LoadFailed message={error.message} onRetry={() => void retry()} />
+	{:else if more.failed}
+		<LoadFailed onRetry={() => void loadMore()} />
+	{:else}
+		<div
+			use:infiniteScroll={{
+				callback: loadMore,
+				// `isLoading` is in the guard because a server-rendered first
+				// screen is on the page *before* the first request answers, and on
+				// a phone that screen is short enough that the sentinel is already
+				// in view. Without it the sentinel fired straight away and page one
+				// was requested twice.
+				disabled: isLoading || more.loading || !hasNextPage || autoRefillStopped,
+				threshold: 0.1,
+				rootMargin: "0px 0px 200px 0px",
+			}}
+			class="load-more"
+			role="status"
+			aria-live="polite"
+		>
+			{#if more.loading}
+				<div class="loading-state">
+					<span class="loading-pulse"></span>
+					<span class="loading-text">Loading more&hellip;</span>
+				</div>
+			{:else if hasNextPage}
+				<p class="scroll-hint">Scroll for more</p>
+			{:else}
+				<p class="scroll-hint">End of wire</p>
+			{/if}
+		</div>
+	{/if}
 {/snippet}
 
-<div class="wire-container">
+<div class="wire-container" onclickcapture={presses.drop}>
 	<div class="sr-only" role="status" aria-live="polite" aria-atomic="true">{statusMessage}</div>
 
 	<!--
@@ -579,21 +513,18 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 				<span class="loading-text">{loadingText}&hellip;</span>
 			</div>
 		{/if}
-	{:else if error}
-		<div class="error-state" role="alert">
-			<p class="error-message">{error.message}</p>
-			<button type="button" class="retry-btn" onclick={() => void retry()} disabled={isRetrying}>
-				{isRetrying ? "Retrying\u2026" : "Retry"}
-			</button>
-		</div>
 	{:else if visibleFeeds.length === 0}
-		{#if emptyContent}
-			{@render emptyContent()}
+		{#if error || more.failed}
+			{@render restOfList()}
 		{:else}
-			<p class="empty-state">{emptyText}</p>
-		{/if}
-		{#if hasNextPage}
-			{@render loadMoreSentinel()}
+			{#if emptyContent}
+				{@render emptyContent()}
+			{:else}
+				<p class="empty-state">{emptyText}</p>
+			{/if}
+			{#if hasNextPage}
+				{@render restOfList()}
+			{/if}
 		{/if}
 	{:else}
 		<div class={gridClass} data-testid={gridTestId}>
@@ -608,7 +539,7 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 			{/each}
 		</div>
 
-		{@render loadMoreSentinel()}
+		{@render restOfList()}
 	{/if}
 </div>
 
@@ -656,45 +587,6 @@ export type { FeedGridApi, RemoveFeedResult } from "./feed-grid-types";
 		font-size: 0.85rem;
 		font-style: italic;
 		color: var(--alt-ash);
-	}
-
-	.error-state {
-		font-family: var(--font-body);
-		font-size: 0.85rem;
-		color: var(--alt-terracotta);
-		padding: 1rem 0;
-		border-left: 3px solid var(--alt-terracotta);
-		padding-left: 0.75rem;
-	}
-
-	.error-message {
-		margin: 0;
-	}
-
-	.retry-btn {
-		margin-top: 0.75rem;
-		font-family: var(--font-body);
-		font-size: 0.75rem;
-		font-weight: 600;
-		letter-spacing: 0.04em;
-		text-transform: uppercase;
-		color: var(--alt-charcoal);
-		background: transparent;
-		border: 1.5px solid var(--alt-charcoal);
-		padding: 0.4rem 1rem;
-		min-height: 44px;
-		cursor: pointer;
-		transition: background 0.15s, color 0.15s;
-	}
-
-	.retry-btn:active {
-		background: var(--alt-charcoal);
-		color: var(--surface-bg);
-	}
-
-	.retry-btn:disabled {
-		opacity: 0.4;
-		cursor: not-allowed;
 	}
 
 	.empty-state {

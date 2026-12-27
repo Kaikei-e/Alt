@@ -2,6 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import {
+	createLoadingStore,
+	LOADING_STORE_KEY,
+} from "#lib/stores/loading.svelte.js";
+import {
 	buildMockDegradedRecapCardsResponse,
 	buildMockEmptyRecapCardsResponse,
 	buildMockRecapCardsResponse,
@@ -234,5 +238,22 @@ describe("Topic Cards Page (+page.svelte)", () => {
 		await expect
 			.element(page.getByText("分散データベースの自動修復機能検証"))
 			.toBeInTheDocument();
+	});
+
+	it("takes the loading cover away when the phone is turned upright meanwhile", async () => {
+		const answer =
+			Promise.withResolvers<ReturnType<typeof buildMockRecapCardsResponse>>();
+		mockGetTopicCards.mockReturnValueOnce(answer.promise);
+		const store = createLoadingStore();
+		await page.viewport(851, 393);
+		await render(TopicCardsPage, {
+			context: new Map([[LOADING_STORE_KEY, store]]),
+		});
+		await expect.poll(() => store.isDesktopLoading).toBe(true);
+
+		await page.viewport(393, 851);
+		answer.resolve(buildMockRecapCardsResponse());
+		await expect.element(page.getByTestId("recap-cards-list")).toBeVisible();
+		expect(store.isDesktopLoading).toBe(false);
 	});
 });

@@ -16,6 +16,7 @@ vi.mock("#lib/api/client/index.js", () => ({
 const baseProps = (): {
 	searchQuery: SearchQuery;
 	setSearchQuery: (query: SearchQuery) => void;
+	onSearch: (words: string) => () => boolean;
 	setFeedResults: (results: SearchFeedItem[]) => void;
 	setCursor: (cursor: string | null) => void;
 	setHasMore: (hasMore: boolean) => void;
@@ -24,6 +25,7 @@ const baseProps = (): {
 } => ({
 	searchQuery: { query: "" },
 	setSearchQuery: vi.fn(),
+	onSearch: () => () => true,
 	setFeedResults: vi.fn(),
 	setCursor: vi.fn(),
 	setHasMore: vi.fn(),

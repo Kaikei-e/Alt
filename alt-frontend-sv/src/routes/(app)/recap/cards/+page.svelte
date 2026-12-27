@@ -58,13 +58,13 @@ const hasStatusBanner = $derived(
 );
 
 async function fetchCards() {
+	// The width can change before the answer, so remember what was covered.
+	const isCovered = isDesktop();
 	try {
 		isLoading = true;
 		error = null;
 
-		if (isDesktop()) {
-			loadingStore.startLoading();
-		}
+		if (isCovered) loadingStore.startLoading();
 
 		const transport = createClientTransport();
 		recapCardsData = await getTopicCards(transport);
@@ -79,9 +79,7 @@ async function fetchCards() {
 		recapCardsData = null;
 	} finally {
 		isLoading = false;
-		if (isDesktop()) {
-			loadingStore.stopLoading();
-		}
+		if (isCovered) loadingStore.stopLoading();
 	}
 }
 

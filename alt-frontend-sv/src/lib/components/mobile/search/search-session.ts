@@ -1,3 +1,8 @@
+import {
+	createLatestRequest,
+	type LatestRequest,
+} from "#lib/lists/latest-request.js";
+import { createLoadMore, type LoadMore } from "#lib/lists/load-more.svelte.js";
 import type { SearchFeedItem } from "#lib/schema/search.js";
 
 /**
@@ -18,6 +23,8 @@ import type { SearchFeedItem } from "#lib/schema/search.js";
  * drawing.
  */
 export interface MobileSearchSession {
+	/** The words `results` answer. The box may already hold other ones. */
+	searched: string;
 	results: SearchFeedItem[];
 	isLoading: boolean;
 	searchTime: number | undefined;
@@ -31,15 +38,21 @@ export interface MobileSearchSession {
 	 * scroll position on every rotation.
 	 */
 	visited: boolean;
+	latest: LatestRequest;
+	more: LoadMore;
 }
 
 export function createMobileSearchSession(): MobileSearchSession {
+	const latest = createLatestRequest();
 	return {
+		searched: "",
 		results: [],
 		isLoading: false,
 		searchTime: undefined,
 		cursor: null,
 		hasMore: false,
 		visited: false,
+		latest,
+		more: createLoadMore(latest),
 	};
 }

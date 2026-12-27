@@ -14,6 +14,7 @@ import Toast from "#lib/components/knowledge-home/Toast.svelte";
 import MobileGalleryTile from "#lib/components/mobile/feeds/gallery/MobileGalleryTile.svelte";
 import type { ConnectFeedSource } from "#lib/connect/feeds.js";
 import { MARK_AS_READ_FAILED_MESSAGE } from "#lib/feeds/mark-as-read-feedback.js";
+import { rememberOnBack } from "#lib/lists/remember-list.js";
 import { renderFeedToReaderItem } from "#lib/reader/mappers.js";
 import {
 	openReaderOverlay,
@@ -35,9 +36,15 @@ const toast = useToastStore();
 
 let filters = $state({
 	unreadOnly: false,
-	sortBy: "date_desc",
 	excludedFeedLinkIds: [] as string[],
 });
+rememberOnBack(
+	"feed-filters",
+	() => $state.snapshot(filters),
+	(saved) => {
+		filters = saved;
+	},
+);
 let feedGridApi = $state<FeedGridApi | null>(null);
 let feedSources = $state<ConnectFeedSource[]>([]);
 let isProcessingMarkAsRead = $state(false);
@@ -117,7 +124,6 @@ function handleSelectFeed(feed: RenderFeed, index: number, _total: number) {
 
 function handleFilterChange(newFilters: {
 	unreadOnly: boolean;
-	sortBy: string;
 	excludedFeedLinkIds: string[];
 }) {
 	filters = newFilters;
@@ -169,7 +175,7 @@ function handleMarkAsRead(feedUrl: string) {
 }
 
 const GALLERY_GRID_CLASS =
-	"grid grid-cols-2 gap-2 px-2 md:px-0 md:gap-5 lg:grid-cols-3 xl:grid-cols-4";
+	"grid grid-cols-2 gap-2 md:gap-5 lg:grid-cols-3 xl:grid-cols-4";
 
 function handleFeedGridReady(api: FeedGridApi) {
 	feedGridApi = api;
@@ -195,7 +201,6 @@ function handleFeedGridReady(api: FeedGridApi) {
 
 	<FeedFilters
 		unreadOnly={filters.unreadOnly}
-		sortBy={filters.sortBy}
 		excludedFeedLinkIds={filters.excludedFeedLinkIds}
 		{feedSources}
 		onFilterChange={handleFilterChange}
@@ -207,24 +212,25 @@ function handleFeedGridReady(api: FeedGridApi) {
 	</header>
 {/if}
 
-<FeedGrid
-	onSelectFeed={handleSelectFeed}
-	unreadOnly={filters.unreadOnly}
-	sortBy={filters.sortBy}
-	excludedFeedLinkIds={filters.excludedFeedLinkIds}
-	excludeQueued={filters.unreadOnly}
-	onReady={handleFeedGridReady}
-	gridClass={GALLERY_GRID_CLASS}
-	gridTestId="gallery-grid"
->
-	{#snippet cardRenderer({ feed, isRead, onSelect }: { feed: RenderFeed; index: number; isRead: boolean; onSelect: (feed: RenderFeed) => void })}
-		{#if isDesktop()}
-			<VisualFeedCard {feed} {isRead} {onSelect} />
-		{:else}
-			<MobileGalleryTile {feed} {isRead} {onSelect} />
-		{/if}
-	{/snippet}
-</FeedGrid>
+<div class="gallery-body">
+	<FeedGrid
+		onSelectFeed={handleSelectFeed}
+		unreadOnly={filters.unreadOnly}
+		excludedFeedLinkIds={filters.excludedFeedLinkIds}
+		excludeQueued={filters.unreadOnly}
+		onReady={handleFeedGridReady}
+		gridClass={GALLERY_GRID_CLASS}
+		gridTestId="gallery-grid"
+	>
+		{#snippet cardRenderer({ feed, isRead, onSelect }: { feed: RenderFeed; index: number; isRead: boolean; onSelect: (feed: RenderFeed) => void })}
+			{#if isDesktop()}
+				<VisualFeedCard {feed} {isRead} {onSelect} />
+			{:else}
+				<MobileGalleryTile {feed} {isRead} {onSelect} />
+			{/if}
+		{/snippet}
+	</FeedGrid>
+</div>
 
 <style>
 	.sr-only {
@@ -236,6 +242,16 @@ function handleFeedGridReady(api: FeedGridApi) {
 	}
 	.gallery-header {
 		padding: 0.75rem 1rem 1rem;
+	}
+
+	.gallery-body {
+		padding: 0 0.5rem;
+	}
+
+	@media (width >= 48rem) {
+		.gallery-body {
+			padding: 0;
+		}
 	}
 
 	.gallery-title {

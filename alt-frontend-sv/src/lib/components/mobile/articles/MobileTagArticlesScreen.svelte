@@ -6,6 +6,7 @@ import {
 	fetchArticlesByTag,
 	type TagTrailArticle,
 } from "#lib/connect/index.js";
+import LoadFailed from "#lib/lists/LoadFailed.svelte";
 import { tagTrailArticleToReaderItem } from "#lib/reader/mappers.js";
 import { openReaderOverlay } from "#lib/reader/reader-overlay.svelte.js";
 import { ReadingSurface } from "#lib/reading/instrumentation.js";
@@ -19,7 +20,10 @@ interface Props {
 	error?: string | null;
 	hasMore?: boolean;
 	isLoadingMore?: boolean;
+	moreFailed: boolean;
 	onLoadMore?: () => Promise<void> | void;
+	/** Asks for the first page again. */
+	onRetry: () => void;
 }
 
 const {
@@ -29,7 +33,9 @@ const {
 	error: externalError,
 	hasMore: externalHasMore,
 	isLoadingMore: externalIsLoadingMore,
+	moreFailed,
 	onLoadMore,
+	onRetry,
 }: Props = $props();
 
 let internalArticles = $state<TagTrailArticle[]>([]);
@@ -127,9 +133,7 @@ function handleOpenArticle(index: number) {
 				<Loader2 size={24} class="animate-spin" style="color: var(--alt-primary);" />
 			</div>
 		{:else if error}
-			<div class="text-center py-8">
-				<p class="text-sm" style="color: var(--text-secondary);">{error}</p>
-			</div>
+			<LoadFailed message={error} {onRetry} />
 		{:else if articles.length === 0}
 			<div class="text-center py-8" data-testid="empty-state">
 				<p class="text-sm" style="color: var(--text-secondary);">No articles found with this tag.</p>
@@ -180,7 +184,9 @@ function handleOpenArticle(index: number) {
 				{/each}
 			</div>
 
-			{#if hasMore}
+			{#if moreFailed}
+				<LoadFailed onRetry={loadMore} />
+			{:else if hasMore}
 				<button
 					type="button"
 					class="w-full py-3 text-sm font-medium rounded-xl mt-4 min-h-[44px] transition-all active:scale-95"

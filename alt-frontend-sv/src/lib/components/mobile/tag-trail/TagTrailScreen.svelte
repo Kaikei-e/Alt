@@ -472,7 +472,7 @@ function handleBack() {
 			<!-- Random feed view -->
 			<div class="flex-1 overflow-y-auto py-4">
 				{#if refreshError}
-					<div class="error-stripe mx-4 mb-3">
+					<div class="error-stripe mx-4 mb-3" role="alert">
 						<p class="error-text">{refreshError}</p>
 						<button
 							type="button"
@@ -665,6 +665,7 @@ function handleBack() {
 	}
 
 	.error-link {
+		min-height: 44px;
 		font-family: var(--font-body, "Source Sans 3", sans-serif);
 		font-size: 0.7rem;
 		color: var(--alt-primary, #2f4f4f);

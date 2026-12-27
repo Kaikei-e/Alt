@@ -28,7 +28,9 @@ const mockReplaceState = vi.fn(
 
 vi.mock("$app/navigation", () => ({
 	goto: vi.fn(),
+	afterNavigate: vi.fn(),
 	beforeNavigate: vi.fn(),
+	snapshot: vi.fn(),
 	pushState: (url: string | URL, state: { reader?: ReaderOverlayRouteState }) =>
 		mockPushState(url, state),
 	replaceState: (
@@ -432,9 +434,8 @@ describe("Visual Preview page continuity across a rotation", () => {
 			expect(getComputedStyle(headerEl).paddingRight).toBe("16px");
 		}
 
-		const gridEl = page.getByTestId("gallery-grid").element();
-		expect(gridEl.className).toContain("px-2");
-		expect(gridEl.className).toContain("md:px-0");
+		const tile = page.getByTestId("gallery-grid").element().firstElementChild;
+		expect(tile?.getBoundingClientRect().left).toBe(8);
 
 		await page.viewport(1024, 800);
 		await settle(250);
@@ -442,6 +443,16 @@ describe("Visual Preview page continuity across a rotation", () => {
 		await expect
 			.element(page.getByRole("heading", { level: 1, name: "Visual Preview" }))
 			.toBeInTheDocument();
+	});
+
+	it("lines a failed page up with the tiles, clear of the screen's edge", async () => {
+		await page.viewport(PORTRAIT.width, PORTRAIT.height);
+		vi.mocked(getAllFeedsWithCursorClient).mockRejectedValue(new Error("down"));
+		await render(Page);
+
+		const failure = page.getByRole("alert");
+		await expect.element(failure).toBeInTheDocument();
+		expect(failure.element().getBoundingClientRect().left).toBe(8);
 	});
 
 	it("removes a prefetched card with no initial articleId under Unread Only when Next + close flushes readArticleIds", async () => {

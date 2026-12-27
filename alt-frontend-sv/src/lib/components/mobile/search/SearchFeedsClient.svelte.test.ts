@@ -41,6 +41,7 @@ vi.mock("$app/env", () => ({
 const props = () => ({
 	query: "",
 	setQuery: () => {},
+	onSearch: () => {},
 	session: createMobileSearchSession(),
 });
 

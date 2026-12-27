@@ -142,4 +142,22 @@ describe("today's unread count", () => {
 			new Date(`${reader.since}:00:00Z`),
 		);
 	});
+
+	it("carries the publication date of a search hit", async () => {
+		searchFeedsMock.mockResolvedValue({
+			data: [
+				{
+					...makeFeedItem("https://example.com/dated"),
+					published: "8 days ago",
+					createdAt: "2026-12-19T00:00:00Z",
+				},
+			],
+			nextCursor: null,
+			hasMore: false,
+		});
+
+		const [hit] = (await searchFeedsClient("dated")).results;
+
+		expect(hit?.created_at).toBe("2026-12-19T00:00:00Z");
+	});
 });

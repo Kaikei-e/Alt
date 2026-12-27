@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
+import { createLatestRequest } from "#lib/lists/latest-request.js";
+import { createLoadMore } from "#lib/lists/load-more.svelte.js";
 import { openReaderOverlay } from "#lib/reader/reader-overlay.svelte.js";
 import { ReadingSurface } from "#lib/reading/reading-events.js";
 import type { SearchFeedItem } from "#lib/schema/search.js";
@@ -85,9 +87,7 @@ function createReactiveProps(initialResults: SearchFeedItem[]) {
 			setHasMore: (next: boolean) => {
 				state.hasMore = next;
 			},
-			setIsLoading: (next: boolean) => {
-				state.isLoading = next;
-			},
+			more: createLoadMore(createLatestRequest()),
 		},
 	};
 }
@@ -101,8 +101,8 @@ const baseProps = () => ({
 	hasMore: false,
 	setResults: vi.fn(),
 	setCursor: vi.fn(),
+	more: createLoadMore(createLatestRequest()),
 	setHasMore: vi.fn(),
-	setIsLoading: vi.fn(),
 });
 
 describe("SearchResults Alt-Paper compliance", () => {

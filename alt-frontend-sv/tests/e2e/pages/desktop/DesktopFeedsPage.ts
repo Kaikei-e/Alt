@@ -17,7 +17,6 @@ export class DesktopFeedsPage extends BasePage {
 
 	// Filters
 	readonly unreadOnlyCheckbox: Locator;
-	readonly sortByDropdown: Locator;
 
 	// Feed detail modal
 	readonly feedDetailModal: Locator;
@@ -52,11 +51,10 @@ export class DesktopFeedsPage extends BasePage {
 		// single grey line "No dispatches on the wire" the desk grid used to show
 		// with no way forward.
 		this.emptyState = page.getByRole("region", { name: /empty feed state/i });
-		this.errorMessage = page.locator(".error-state");
+		this.errorMessage = page.locator(".load-failed");
 
 		// Filters (role-based locators)
 		this.unreadOnlyCheckbox = page.getByRole("checkbox", { name: /unread/i });
-		this.sortByDropdown = page.getByRole("combobox");
 
 		// Reader overlay
 		this.feedDetailModal = page.getByTestId("reader-overlay");

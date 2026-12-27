@@ -1,5 +1,6 @@
 <script lang="ts">
 import { onMount, tick } from "svelte";
+import Toast from "#lib/components/knowledge-home/Toast.svelte";
 import {
 	AnnotationStance,
 	hideTakeawayFromRevisit,
@@ -9,6 +10,7 @@ import {
 	resolveTakeawayQuestion,
 } from "#lib/connect/reading.js";
 import { getReadingTransport } from "#lib/connect/reading-transport.js";
+import { createPressHold } from "#lib/lists/press-hold.js";
 import { openReaderOverlay } from "#lib/reader/reader-overlay.svelte.js";
 import type { ReaderArticleItem } from "#lib/reader/types.js";
 import {
@@ -26,9 +28,12 @@ import { ReadingSurface } from "#lib/reading/reading-events.js";
 import TakeawayEntry from "#lib/reading/TakeawayEntry.svelte";
 import { sourceTitleOf } from "#lib/reading/themes-format.js";
 import { dropDraft, keepDraft } from "#lib/stores/draft.svelte.js";
+import { useToastStore } from "#lib/stores/toast.svelte.js";
 import { page } from "$app/state";
 
-let removeError = $state<string | null>(null);
+const presses = createPressHold();
+
+const toast = useToastStore();
 let queueNotice = $state<string | null>(null);
 let liveMessage = $state("");
 let revisitItems = $state<RevisitTakeawayView[]>([]);
@@ -81,7 +86,6 @@ const dateStr = new Date().toLocaleDateString("en-US", {
 });
 
 function loadQueue() {
-	removeError = null;
 	void readTodayQueue.refresh().catch(() => {
 		// Error state is exposed via readTodayQueue.error
 	});
@@ -148,6 +152,7 @@ async function removeRevisitRow(annotationId: string) {
 	revisitSeq++;
 	const index = revisitItems.findIndex((i) => i.annotationId === annotationId);
 	revisitItems = revisitItems.filter((i) => i.annotationId !== annotationId);
+	presses.start();
 	await tick();
 	const titles = revisitListEl?.querySelectorAll<HTMLElement>(
 		"[data-takeaway-open]",
@@ -224,13 +229,12 @@ function revisitAugurHref(item: RevisitTakeawayView): string {
 }
 
 async function handleRemove(item: ReadTodayQueueItem) {
-	removeError = null;
+	presses.start();
 	try {
 		await readTodayQueue.unqueue(item.articleId);
 		liveMessage = `Removed ${item.title}`;
 	} catch {
-		removeError = "Could not remove article. Please try again.";
-		liveMessage = removeError;
+		toast.push("Could not remove article. Please try again.", "error", 4000);
 	}
 }
 </script>
@@ -243,7 +247,9 @@ async function handleRemove(item: ReadTodayQueueItem) {
 	{liveMessage}
 </div>
 
-<div class="today-page">
+<Toast items={toast.items} onDismiss={toast.remove} />
+
+<div class="today-page" onclickcapture={presses.drop}>
 	<header class="today-header">
 		<span class="today-date">{dateStr}</span>
 		<h1 class="today-title">Today</h1>
@@ -261,12 +267,6 @@ async function handleRemove(item: ReadTodayQueueItem) {
 		{#if queueNotice}
 			<p class="inline-notice" role="status" data-testid="today-queue-notice">
 				{queueNotice}
-			</p>
-		{/if}
-
-		{#if removeError}
-			<p class="inline-error" role="alert" data-testid="today-remove-error">
-				{removeError}
 			</p>
 		{/if}
 
