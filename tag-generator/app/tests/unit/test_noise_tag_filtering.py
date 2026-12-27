@@ -373,6 +373,7 @@ class TestInputNormalisationBeforeExtraction:
         assert "https://docs.example.org/guide" in passed_text
 
 
+@pytest.mark.usefixtures("minimal_sklearn_vectorizer")
 class TestEnglishNoiseFilteringEndToEnd:
     """Verify English primary and fallback paths reject noise classes while keeping topics."""
 
@@ -390,7 +391,7 @@ class TestEnglishNoiseFilteringEndToEnd:
             patch("tag_extractor.extract.detect", return_value="en"),
         ):
             extractor = TagExtractor(
-                config=TagExtractionConfig(top_keywords=10),
+                config=TagExtractionConfig(top_keywords=20),
                 model_manager=manager,
             )
             outcome = extractor.extract_tags_with_metrics(SYNTHETIC_ENGLISH_TITLE, SYNTHETIC_ENGLISH_CONTENT)
@@ -563,7 +564,8 @@ class TestEnglishNoiseFilteringEndToEnd:
         tags, _ = extract_keywords_english(
             (
                 "Intel intelligence Space SpaceX graph GraphQL cloud Cloudflare India Indiana "
-                "market marketing stream streaming bank banking host hosting fund funding cod coding car cares"
+                "market marketing stream streaming bank banking host hosting fund funding cod coding car cares "
+                "model models patch patches box boxes"
             ),
             mock_kb,
             TagExtractionConfig(top_keywords=35),

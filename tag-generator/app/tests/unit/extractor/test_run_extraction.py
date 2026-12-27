@@ -37,6 +37,20 @@ def extractor() -> TagExtractor:
     return ext
 
 
+@pytest.fixture
+def sklearn_stub(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stand in for scikit-learn, which only the ml dependency group installs."""
+    if "sklearn" not in sys.modules:
+        mock_sklearn = MagicMock()
+        monkeypatch.setitem(sys.modules, "sklearn", mock_sklearn)
+        monkeypatch.setitem(sys.modules, "sklearn.feature_extraction", mock_sklearn.feature_extraction)
+        monkeypatch.setitem(
+            sys.modules,
+            "sklearn.feature_extraction.text",
+            mock_sklearn.feature_extraction.text,
+        )
+
+
 class TestRunExtractionFallbackThreshold:
     """Tests for _run_extraction min_primary_tags threshold."""
 
@@ -148,6 +162,7 @@ class TestRunExtractionFallbackThreshold:
                 "Machine learning and artificial intelligence are transforming software engineering.",
             )
 
+    @pytest.mark.usefixtures("sklearn_stub")
     def test_extract_tags_with_metrics_propagates_unexpected_runtime_error(self) -> None:
         """Runtime faults in KeyBERT.extract_keywords (English) must propagate rather than fall back or return []."""
         config = TagExtractionConfig(use_onnx_runtime=False)
@@ -171,20 +186,9 @@ class TestRunExtractionFallbackThreshold:
                 "Machine learning and artificial intelligence are transforming software engineering.",
             )
 
-    def test_extract_tags_with_metrics_propagates_japanese_keybert_runtime_error(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    @pytest.mark.usefixtures("sklearn_stub")
+    def test_extract_tags_with_metrics_propagates_japanese_keybert_runtime_error(self) -> None:
         """Runtime faults in KeyBERT.extract_keywords (Japanese) must propagate rather than fall back to frequency."""
-        if "sklearn" not in sys.modules:
-            mock_sklearn = MagicMock()
-            monkeypatch.setitem(sys.modules, "sklearn", mock_sklearn)
-            monkeypatch.setitem(sys.modules, "sklearn.feature_extraction", mock_sklearn.feature_extraction)
-            monkeypatch.setitem(
-                sys.modules,
-                "sklearn.feature_extraction.text",
-                mock_sklearn.feature_extraction.text,
-            )
-
         config = TagExtractionConfig(use_onnx_runtime=False, use_japanese_semantic=True)
         mock_keybert = MagicMock()
         mock_keybert.extract_keywords.side_effect = RuntimeError("ONNX session failed")
