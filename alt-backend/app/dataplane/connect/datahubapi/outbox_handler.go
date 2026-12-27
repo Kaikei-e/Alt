@@ -31,11 +31,12 @@ func (h *Handler) ClaimOutboxBatch(ctx context.Context, req *connect.Request[dat
 	out := make([]*datahubv1.OutboxEvent, 0, len(events))
 	for _, e := range events {
 		out = append(out, &datahubv1.OutboxEvent{
-			Id:        e.ID,
-			EventType: e.EventType,
-			Payload:   e.Payload,
-			Status:    outboxStatusToProto(e.Status),
-			CreatedAt: timestampOrNil(e.CreatedAt),
+			Id:             e.ID,
+			EventType:      e.EventType,
+			Payload:        e.Payload,
+			Status:         outboxStatusToProto(e.Status),
+			CreatedAt:      timestampOrNil(e.CreatedAt),
+			LeaseExpiresAt: timestampOrNil(e.LeaseExpiresAt),
 		})
 	}
 	return connect.NewResponse(&datahubv1.ClaimOutboxBatchResponse{Events: out}), nil
@@ -50,8 +51,13 @@ func (h *Handler) ClaimOutboxBatch(ctx context.Context, req *connect.Request[dat
 func (h *Handler) MarkOutboxProcessed(ctx context.Context, req *connect.Request[datahubv1.MarkOutboxProcessedRequest]) (*connect.Response[datahubv1.MarkOutboxProcessedResponse], error) {
 	status := outboxStatusFromProto(req.Msg.GetStatus())
 
-	err := h.outboxUsecase.MarkProcessed(ctx, req.Msg.GetId(), status, req.Msg.GetErrorMessage())
+	lease := timeOrZero(req.Msg.GetLeaseExpiresAt())
+	h.warnUnnamedLease(ctx, "MarkOutboxProcessed", req.Msg.GetId(), lease.IsZero())
+
+	err := h.outboxUsecase.MarkProcessed(ctx, req.Msg.GetId(), lease, status, req.Msg.GetErrorMessage())
 	switch {
+	case errors.Is(err, domain.ErrLeaseLost):
+		return nil, connect.NewError(connect.CodeFailedPrecondition, domain.ErrLeaseLost)
 	case errors.Is(err, outbox_usecase.ErrNotTerminalStatus), errors.Is(err, outbox_usecase.ErrMissingID):
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	case err != nil:
@@ -64,8 +70,13 @@ func (h *Handler) MarkOutboxProcessed(ctx context.Context, req *connect.Request[
 
 // ReleaseOutboxEvent returns a claimed-but-unattempted event to PENDING.
 func (h *Handler) ReleaseOutboxEvent(ctx context.Context, req *connect.Request[datahubv1.ReleaseOutboxEventRequest]) (*connect.Response[datahubv1.ReleaseOutboxEventResponse], error) {
-	err := h.outboxUsecase.Release(ctx, req.Msg.GetId())
+	lease := timeOrZero(req.Msg.GetLeaseExpiresAt())
+	h.warnUnnamedLease(ctx, "ReleaseOutboxEvent", req.Msg.GetId(), lease.IsZero())
+
+	err := h.outboxUsecase.Release(ctx, req.Msg.GetId(), lease)
 	switch {
+	case errors.Is(err, domain.ErrLeaseLost):
+		return nil, connect.NewError(connect.CodeFailedPrecondition, domain.ErrLeaseLost)
 	case errors.Is(err, outbox_usecase.ErrMissingID):
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	case err != nil:
@@ -74,6 +85,15 @@ func (h *Handler) ReleaseOutboxEvent(ctx context.Context, req *connect.Request[d
 	}
 
 	return connect.NewResponse(&datahubv1.ReleaseOutboxEventResponse{}), nil
+}
+
+// warnUnnamedLease reports a caller that did not say which claim it is closing.
+// Its write is held to the row's state only, so while such callers exist one
+// whose lease ran out can still close the row under the next holder.
+func (h *Handler) warnUnnamedLease(ctx context.Context, procedure, id string, unnamed bool) {
+	if unnamed {
+		h.logger.WarnContext(ctx, "queue row closed without naming its claim", "procedure", procedure, "id", id)
+	}
 }
 
 // PruneOutboxEvents deletes PROCESSED rows past the caller's retention window.

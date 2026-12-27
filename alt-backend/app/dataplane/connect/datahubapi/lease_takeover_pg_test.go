@@ -47,6 +47,7 @@ func serveQueues(t *testing.T, pool *pgxpool.Pool) (datahubv1connect.DataHubServ
 	h := newTestHandler(func(h *Handler) {
 		h.outboxUsecase = outbox_usecase.NewOutboxUsecase(datahub_capability_gateway.NewOutboxGateway(db))
 		h.pushDeliveries = push_delivery_usecase.NewPushDeliveryUsecase(datahub_capability_gateway.NewPushDeliveryGateway(db))
+		h.logger = slog.Default()
 	})
 	mux := http.NewServeMux()
 	mux.Handle(datahubv1connect.NewDataHubServiceHandler(h))
@@ -108,6 +109,13 @@ func expireLease(t *testing.T, pool *pgxpool.Pool, table string) {
 	t.Helper()
 	_, err := pool.Exec(context.Background(), "UPDATE "+table+" SET next_attempt_at = clock_timestamp()")
 	require.NoError(t, err)
+}
+
+// requireNamedClaims fails when a worker of this build closed a row without
+// saying which claim it was closing, which would leave only the state to guard it.
+func requireNamedClaims(t *testing.T, logs *lockedBuffer) {
+	t.Helper()
+	require.Zero(t, countLogs(t, logs, "WARN", "queue row closed without naming its claim"))
 }
 
 type ragStub struct {
@@ -187,6 +195,54 @@ func TestLeaseTakeover_ALateOutboxWorkerDoesNotReopenADeliveredArticle(t *testin
 			require.Equal(t, 1, countLogs(t, logs, "WARN", "outbox lease lost, leaving the event to its new holder"))
 			require.Equal(t, 1, countLogs(t, logs, "INFO", "Successfully processed outbox event"),
 				"only the worker whose write landed reports success")
+			requireNamedClaims(t, logs)
+		})
+	}
+}
+
+func TestLeaseTakeover_ALateOutboxWorkerDoesNotDisturbTheOneStillWorking(t *testing.T) {
+	for name, lateOutcome := range map[string]error{
+		"the late upsert timed out":    fmt.Errorf("%w: timed out", rag_integration_port.ErrRagUpsertTransient),
+		"the late upsert was rejected": errors.New("RAG UpsertIndex returned status 400"),
+		"the late upsert went through": nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			pool := pgtest.NewDB(t)
+			logs := captureLogs(t)
+			client, _ := serveQueues(t, pool)
+			eventID := enqueueArticle(t, pool)
+
+			holderWorking, lateDone, holderDone := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+			holderRAG := &ragStub{}
+			holderRAG.onUpsert = func() error {
+				if holderRAG.upserts == 1 {
+					close(holderWorking)
+					<-lateDone
+				}
+				return nil
+			}
+			holder := job.OutboxWorkerJob(datahub_gateway.NewOutboxGateway(client), holderRAG, knowledgeStub{})
+			lateRAG := &ragStub{onUpsert: func() error {
+				expireLease(t, pool, "outbox_events")
+				go func() { holderDone <- holder(context.Background()) }()
+				<-holderWorking
+				return lateOutcome
+			}}
+			late := job.OutboxWorkerJob(datahub_gateway.NewOutboxGateway(client), lateRAG, knowledgeStub{})
+
+			lateErr := late(context.Background())
+			statusWhileHolderWorks := outboxStatus(t, pool, eventID)
+			close(lateDone)
+			require.NoError(t, <-holderDone)
+			require.NoError(t, lateErr)
+			expireLease(t, pool, "outbox_events")
+			require.NoError(t, holder(context.Background()))
+
+			require.Equal(t, "PROCESSING", statusWhileHolderWorks, "the row is still the new holder's")
+			require.Equal(t, "PROCESSED", outboxStatus(t, pool, eventID))
+			require.Equal(t, 1, holderRAG.upserts, "a delivered article must not be delivered again")
+			require.Equal(t, 1, countLogs(t, logs, "WARN", "outbox lease lost, leaving the event to its new holder"))
+			requireNamedClaims(t, logs)
 		})
 	}
 }
@@ -272,4 +328,5 @@ func TestLeaseTakeover_ALateDispatcherDoesNotCauseASecondPush(t *testing.T) {
 	require.NoError(t, pool.QueryRow(ctx, `SELECT state FROM push_deliveries`).Scan(&state))
 	require.Equal(t, string(domain.NotificationSent), state)
 	require.Equal(t, 1, countLogs(t, logs, "WARN", "push_delivery_lease_lost"))
+	requireNamedClaims(t, logs)
 }

@@ -500,7 +500,7 @@ func TestMarkNotificationSentContract(t *testing.T) {
 		}).
 		ExecuteTest(t, func(config consumer.MockServerConfig) error {
 			gw := datahub_gateway.NewPushDeliveryGateway(newDataHubServiceClient(config))
-			return gw.MarkSent(context.Background(), deliveryID, 201)
+			return gw.MarkSent(context.Background(), deliveryID, 2, 201)
 		})
 	require.NoError(t, err)
 }
@@ -535,7 +535,7 @@ func TestReleaseNotificationContract(t *testing.T) {
 		}).
 		ExecuteTest(t, func(config consumer.MockServerConfig) error {
 			gw := datahub_gateway.NewPushDeliveryGateway(newDataHubServiceClient(config))
-			return gw.Release(context.Background(), deliveryID, nextAttempt, "push service refused: 503")
+			return gw.Release(context.Background(), deliveryID, 2, nextAttempt, "push service refused: 503")
 		})
 	require.NoError(t, err)
 }
@@ -565,7 +565,7 @@ func TestMarkNotificationDeadContract(t *testing.T) {
 		}).
 		ExecuteTest(t, func(config consumer.MockServerConfig) error {
 			gw := datahub_gateway.NewPushDeliveryGateway(newDataHubServiceClient(config))
-			return gw.MarkDead(context.Background(), deliveryID, 413, "payload too large")
+			return gw.MarkDead(context.Background(), deliveryID, 2, 413, "payload too large")
 		})
 	require.NoError(t, err)
 }

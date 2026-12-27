@@ -99,11 +99,12 @@ func outboxEventFromProto(e *datahubv1.OutboxEvent) domain.OutboxEvent {
 		return domain.OutboxEvent{}
 	}
 	return domain.OutboxEvent{
-		ID:        e.GetId(),
-		EventType: e.GetEventType(),
-		Payload:   e.GetPayload(),
-		Status:    outboxStatusFromProto(e.GetStatus()),
-		CreatedAt: timeFromProto(e.GetCreatedAt()),
+		ID:             e.GetId(),
+		EventType:      e.GetEventType(),
+		Payload:        e.GetPayload(),
+		Status:         outboxStatusFromProto(e.GetStatus()),
+		CreatedAt:      timeFromProto(e.GetCreatedAt()),
+		LeaseExpiresAt: timeFromProto(e.GetLeaseExpiresAt()),
 	}
 }
 

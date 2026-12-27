@@ -65,19 +65,23 @@ func (g *OutboxGateway) ClaimBatch(ctx context.Context, limit int) ([]domain.Out
 // The status is checked here rather than only on the provider so a caller that
 // passes PENDING gets an error naming Release instead of a Connect
 // InvalidArgument from three layers away.
-func (g *OutboxGateway) MarkProcessed(ctx context.Context, id string, status domain.OutboxEventStatus, errorMessage string) error {
+//
+// It returns domain.ErrLeaseLost, as Release does, when another worker has
+// claimed the event since.
+func (g *OutboxGateway) MarkProcessed(ctx context.Context, event domain.OutboxEvent, status domain.OutboxEventStatus, errorMessage string) error {
 	if !status.IsTerminal() {
 		return fmt.Errorf("mark outbox event %s processed: status %q is not terminal "+
-			"(use Release to return a claimed event to PENDING)", id, status)
+			"(use Release to return a claimed event to PENDING)", event.ID, status)
 	}
 
 	_, err := g.client.MarkOutboxProcessed(ctx, connect.NewRequest(&datahubv1.MarkOutboxProcessedRequest{
-		Id:           id,
-		Status:       outboxStatusToProto(status),
-		ErrorMessage: errorMessage,
+		Id:             event.ID,
+		Status:         outboxStatusToProto(status),
+		ErrorMessage:   errorMessage,
+		LeaseExpiresAt: timeToProto(event.LeaseExpiresAt),
 	}))
 	if err != nil {
-		return fmt.Errorf("mark outbox event %s as %s: %w", id, status, err)
+		return fmt.Errorf("mark outbox event %s as %s: %w", event.ID, status, leaseError(err))
 	}
 	return nil
 }
@@ -87,14 +91,24 @@ func (g *OutboxGateway) MarkProcessed(ctx context.Context, id string, status dom
 // Callers reach this on a context detached from the cancelled one. The row is
 // only reachable through this call: the claim query reads PENDING only, so a
 // PROCESSING row nobody releases is never fetched again by anyone.
-func (g *OutboxGateway) Release(ctx context.Context, id string) error {
+func (g *OutboxGateway) Release(ctx context.Context, event domain.OutboxEvent) error {
 	_, err := g.client.ReleaseOutboxEvent(ctx, connect.NewRequest(&datahubv1.ReleaseOutboxEventRequest{
-		Id: id,
+		Id:             event.ID,
+		LeaseExpiresAt: timeToProto(event.LeaseExpiresAt),
 	}))
 	if err != nil {
-		return fmt.Errorf("release outbox event %s to PENDING: %w", id, err)
+		return fmt.Errorf("release outbox event %s to PENDING: %w", event.ID, leaseError(err))
 	}
 	return nil
+}
+
+// leaseError names the one refusal a queue's worker handles differently from a
+// failure: the row is another worker's now, so there is nothing left to retry.
+func leaseError(err error) error {
+	if connect.CodeOf(err) == connect.CodeFailedPrecondition {
+		return domain.ErrLeaseLost
+	}
+	return err
 }
 
 // Prune deletes PROCESSED events older than the retention window and returns

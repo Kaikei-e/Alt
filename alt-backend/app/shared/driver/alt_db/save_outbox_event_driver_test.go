@@ -30,9 +30,9 @@ func TestFetchAndLockPendingOutboxEvents_ReclaimsExpiredLeases(t *testing.T) {
 		WithArgs(10).
 		WillReturnRows(pgxmock.NewRows([]string{"id", "event_type", "payload", "status", "created_at"}).
 			AddRow(eventID, "ARTICLE_UPSERT", []byte(`{"article_id":"a"}`), "PROCESSING", time.Unix(1700000000, 0)))
-	mock.ExpectExec(`(?s)UPDATE outbox_events.*status = 'PROCESSING'.*next_attempt_at = clock_timestamp\(\) \+ make_interval`).
+	mock.ExpectQuery(`(?s)UPDATE outbox_events.*status = 'PROCESSING'.*next_attempt_at = clock_timestamp\(\) \+ make_interval`).
 		WithArgs(eventID.String(), pgxmock.AnyArg()).
-		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
+		WillReturnRows(pgxmock.NewRows([]string{"next_attempt_at"}).AddRow(time.Unix(1700000900, 0)))
 	mock.ExpectCommit()
 
 	events, err := repo.FetchAndLockPendingOutboxEvents(context.Background(), 10)
@@ -53,11 +53,12 @@ func TestUpdateOutboxEventStatus_ReleaseClearsTheLease(t *testing.T) {
 
 	repo := &OutboxRepository{pool: mock}
 	id := "8f14e45f-ceea-467a-9d0c-1a2b3c4d5e6f"
+	lease := time.Unix(1700000900, 0)
 
 	mock.ExpectExec(`(?s)UPDATE outbox_events.*next_attempt_at = CASE WHEN \$1 = 'PENDING' THEN clock_timestamp\(\)`).
-		WithArgs("PENDING", nil, (*string)(nil), id).
+		WithArgs("PENDING", nil, (*string)(nil), id, &lease).
 		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
 
-	require.NoError(t, repo.UpdateOutboxEventStatus(context.Background(), id, "PENDING", nil))
+	require.NoError(t, repo.UpdateOutboxEventStatus(context.Background(), id, lease, "PENDING", nil))
 	require.NoError(t, mock.ExpectationsWereMet())
 }

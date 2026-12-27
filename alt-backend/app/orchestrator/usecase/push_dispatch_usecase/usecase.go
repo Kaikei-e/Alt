@@ -12,6 +12,7 @@ package push_dispatch_usecase
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -135,9 +136,11 @@ func (u *Usecase) DispatchBatch(ctx context.Context, limit int) (Stats, error) {
 	for i, delivery := range batch {
 		if ctx.Err() != nil {
 			for _, unattempted := range batch[i:] {
-				if err := u.release(ctx, unattempted.ID, 0, 0, "pass context canceled"); err != nil {
-					slog.ErrorContext(ctx, "push_delivery_release_failed",
-						"delivery_id", unattempted.ID, "error", err)
+				if err := u.release(ctx, unattempted, 0, 0, "pass context canceled"); errors.Is(err, domain.ErrLeaseLost) {
+					logUnwritten(ctx, "push_delivery_release_failed", unattempted, err)
+					continue
+				} else if err != nil {
+					logUnwritten(ctx, "push_delivery_release_failed", unattempted, err)
 					break
 				}
 				stats.Released++
@@ -179,8 +182,9 @@ func (u *Usecase) settle(ctx context.Context, delivery domain.PushDelivery, stat
 		// programming error rather than bad input. Refusing to send is the
 		// right call: a push with no displayable content costs the site its
 		// notification permission on Safari.
-		u.finalize(ctx, delivery, 0, "payload render failed")
-		stats.Dead++
+		if u.finalize(ctx, delivery, 0, "payload render failed") {
+			stats.Dead++
+		}
 		return
 	}
 
@@ -205,24 +209,25 @@ func (u *Usecase) settle(ctx context.Context, delivery domain.PushDelivery, stat
 			slog.ErrorContext(ctx, "push_subscription_delete_failed",
 				"delivery_id", delivery.ID, "error", err)
 		}
-		u.finalize(ctx, delivery, outcome.StatusCode, "subscription gone")
-		stats.Gone++
-		stats.record(outcome.StatusCode, "gone")
+		if u.finalize(ctx, delivery, outcome.StatusCode, "subscription gone") {
+			stats.Gone++
+			stats.record(outcome.StatusCode, "gone")
+		}
 
 	case outcome.Retryable:
 		if sendErr != nil && ctx.Err() != nil {
-			if err := u.release(ctx, delivery.ID, 0, outcome.StatusCode, "pass context canceled"); err != nil {
-				slog.ErrorContext(ctx, "push_delivery_release_failed",
-					"delivery_id", delivery.ID, "error", err)
+			if err := u.release(ctx, delivery, 0, outcome.StatusCode, "pass context canceled"); err != nil {
+				logUnwritten(ctx, "push_delivery_release_failed", delivery, err)
 				return
 			}
 			stats.Released++
 			return
 		}
 		if delivery.Attempts >= maxAttempts {
-			u.finalize(ctx, delivery, outcome.StatusCode, "retry budget exhausted")
-			stats.Dead++
-			stats.record(outcome.StatusCode, "dead")
+			if u.finalize(ctx, delivery, outcome.StatusCode, "retry budget exhausted") {
+				stats.Dead++
+				stats.record(outcome.StatusCode, "dead")
+			}
 			return
 		}
 
@@ -237,9 +242,8 @@ func (u *Usecase) settle(ctx context.Context, delivery domain.PushDelivery, stat
 		if sendErr != nil {
 			reason = "transport failure"
 		}
-		if err := u.release(ctx, delivery.ID, wait, outcome.StatusCode, reason); err != nil {
-			slog.ErrorContext(ctx, "push_delivery_release_failed",
-				"delivery_id", delivery.ID, "error", err)
+		if err := u.release(ctx, delivery, wait, outcome.StatusCode, reason); err != nil {
+			logUnwritten(ctx, "push_delivery_release_failed", delivery, err)
 			return
 		}
 		stats.Released++
@@ -248,14 +252,14 @@ func (u *Usecase) settle(ctx context.Context, delivery domain.PushDelivery, stat
 	case sendErr != nil:
 		// Not classified as retryable and not a status we recognise: treat it
 		// as terminal rather than looping on something we cannot characterise.
-		u.finalize(ctx, delivery, outcome.StatusCode, rejectionReason(outcome))
-		stats.Dead++
-		stats.record(outcome.StatusCode, "dead")
+		if u.finalize(ctx, delivery, outcome.StatusCode, rejectionReason(outcome)) {
+			stats.Dead++
+			stats.record(outcome.StatusCode, "dead")
+		}
 
 	case outcome.StatusCode >= 200 && outcome.StatusCode < 300:
-		if err := u.markSent(ctx, delivery.ID, outcome.StatusCode); err != nil {
-			slog.ErrorContext(ctx, "push_delivery_mark_sent_failed",
-				"delivery_id", delivery.ID, "error", err)
+		if err := u.markSent(ctx, delivery, outcome.StatusCode); err != nil {
+			logUnwritten(ctx, "push_delivery_mark_sent_failed", delivery, err)
 			return
 		}
 		stats.Sent++
@@ -266,9 +270,10 @@ func (u *Usecase) settle(ctx context.Context, delivery domain.PushDelivery, stat
 		// reproduces it exactly. The 401/403 alert is what gets a human here;
 		// the subscription is deliberately left alone, because a malformed
 		// request of ours is no evidence about the user's device.
-		u.finalize(ctx, delivery, outcome.StatusCode, rejectionReason(outcome))
-		stats.Dead++
-		stats.record(outcome.StatusCode, "dead")
+		if u.finalize(ctx, delivery, outcome.StatusCode, rejectionReason(outcome)) {
+			stats.Dead++
+			stats.record(outcome.StatusCode, "dead")
+		}
 	}
 }
 
@@ -305,16 +310,27 @@ func (s *Stats) record(statusCode int, result string) {
 	s.Attempts = append(s.Attempts, Attempt{StatusCode: statusCode, Result: result})
 }
 
-func (u *Usecase) markSent(ctx context.Context, deliveryID string, status int) error {
-	detachedCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), statusUpdateTimeout)
-	defer cancel()
-	return u.deliveries.MarkSent(detachedCtx, deliveryID, status)
+// logUnwritten reports an outcome that did not reach the row. A lost lease is
+// not a failure: another dispatcher has the row and records its own outcome.
+func logUnwritten(ctx context.Context, failure string, delivery domain.PushDelivery, err error, attrs ...any) {
+	if errors.Is(err, domain.ErrLeaseLost) {
+		slog.WarnContext(ctx, "push_delivery_lease_lost",
+			"delivery_id", delivery.ID, "attempt", delivery.Attempts)
+		return
+	}
+	slog.ErrorContext(ctx, failure, append([]any{"delivery_id", delivery.ID, "error", err}, attrs...)...)
 }
 
-func (u *Usecase) release(ctx context.Context, deliveryID string, wait time.Duration, status int, reason string) error {
+func (u *Usecase) markSent(ctx context.Context, delivery domain.PushDelivery, status int) error {
 	detachedCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), statusUpdateTimeout)
 	defer cancel()
-	return u.deliveries.Release(detachedCtx, deliveryID, wait, status, reason)
+	return u.deliveries.MarkSent(detachedCtx, delivery, status)
+}
+
+func (u *Usecase) release(ctx context.Context, delivery domain.PushDelivery, wait time.Duration, status int, reason string) error {
+	detachedCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), statusUpdateTimeout)
+	defer cancel()
+	return u.deliveries.Release(detachedCtx, delivery, wait, status, reason)
 }
 
 func (u *Usecase) deleteSubscription(ctx context.Context, userID, endpoint string) error {
@@ -323,14 +339,16 @@ func (u *Usecase) deleteSubscription(ctx context.Context, userID, endpoint strin
 	return u.subscriptions.DeleteByEndpoint(detachedCtx, userID, endpoint)
 }
 
-func (u *Usecase) finalize(ctx context.Context, delivery domain.PushDelivery, status int, reason string) {
+// finalize reports whether the row was still this dispatcher's to end.
+func (u *Usecase) finalize(ctx context.Context, delivery domain.PushDelivery, status int, reason string) bool {
 	detachedCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), statusUpdateTimeout)
 	defer cancel()
-	if err := u.deliveries.MarkDead(detachedCtx, delivery.ID, status, reason); err != nil {
+	err := u.deliveries.MarkDead(detachedCtx, delivery, status, reason)
+	if err != nil {
 		// The row keeps its lease and will be re-claimed, which is the safe
 		// direction: a duplicate notification is survivable, a row stuck in
 		// 'sending' forever is what makes the backlog-age alert lie.
-		slog.ErrorContext(ctx, "push_delivery_finalize_failed",
-			"delivery_id", delivery.ID, "reason", reason, "error", err)
+		logUnwritten(ctx, "push_delivery_finalize_failed", delivery, err, "reason", reason)
 	}
+	return !errors.Is(err, domain.ErrLeaseLost)
 }

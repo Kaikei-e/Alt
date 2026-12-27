@@ -2,11 +2,16 @@ package alt_db
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/google/uuid"
 )
+
+// ErrLeaseLost means a claimed row was not written because its lease ran out
+// and another worker claimed it.
+var ErrLeaseLost = errors.New("lease lost to another worker")
 
 const insertOutboxQuery = `
 	INSERT INTO outbox_events (event_type, payload)
@@ -20,6 +25,8 @@ type OutboxEvent struct {
 	Payload   []byte    `json:"payload"`
 	Status    string    `json:"status"`
 	CreatedAt time.Time `json:"created_at"`
+	// LeaseExpiresAt is next_attempt_at as this claim wrote it.
+	LeaseExpiresAt time.Time `json:"lease_expires_at"`
 }
 
 // outboxClaimLease is how long a claim owns a row before another worker may
@@ -51,12 +58,13 @@ const claimOutboxBatchQuery = `
 `
 
 // takeOutboxLeaseQuery marks a selected row claimed and pushes its lease
-// horizon out by the lease window.
+// horizon out by the lease window. The horizon it returns names the claim.
 const takeOutboxLeaseQuery = `
 	UPDATE outbox_events
 	SET status = 'PROCESSING',
 	    next_attempt_at = clock_timestamp() + make_interval(secs => $2::double precision)
 	WHERE id = $1
+	RETURNING next_attempt_at
 `
 
 // FetchAndLockPendingOutboxEvents retrieves due events within a transaction,
@@ -91,8 +99,9 @@ func (r *OutboxRepository) FetchAndLockPendingOutboxEvents(ctx context.Context, 
 	}
 
 	// Atomically mark all selected events as PROCESSING within the same transaction
-	for _, e := range events {
-		if _, err := tx.Exec(ctx, takeOutboxLeaseQuery, e.ID, outboxClaimLease.Seconds()); err != nil {
+	for i := range events {
+		e := &events[i]
+		if err := tx.QueryRow(ctx, takeOutboxLeaseQuery, e.ID, outboxClaimLease.Seconds()).Scan(&e.LeaseExpiresAt); err != nil {
 			return nil, fmt.Errorf("failed to mark event %s as PROCESSING: %w", e.ID, err)
 		}
 	}
@@ -104,8 +113,17 @@ func (r *OutboxRepository) FetchAndLockPendingOutboxEvents(ctx context.Context, 
 	return events, nil
 }
 
-// UpdateOutboxEventStatus updates the status of an outbox event.
-func (r *OutboxRepository) UpdateOutboxEventStatus(ctx context.Context, id string, status string, errorMessage *string) error {
+// UpdateOutboxEventStatus ends the claim that leaseExpiresAt names, and returns
+// ErrLeaseLost when another worker holds the row or has closed it.
+//
+// A zero leaseExpiresAt comes from a harvester built before claims were named.
+// It can only be held to the row still being PROCESSING.
+func (r *OutboxRepository) UpdateOutboxEventStatus(ctx context.Context, id string, leaseExpiresAt time.Time, status string, errorMessage *string) error {
+	var lease *time.Time
+	if !leaseExpiresAt.IsZero() {
+		lease = &leaseExpiresAt
+	}
+
 	var processedAt interface{}
 	if status == "PROCESSED" || status == "FAILED" {
 		processedAt = time.Now()
@@ -121,10 +139,16 @@ func (r *OutboxRepository) UpdateOutboxEventStatus(ctx context.Context, id strin
 		    error_message = $3,
 		    next_attempt_at = CASE WHEN $1 = 'PENDING' THEN clock_timestamp() ELSE next_attempt_at END
 		WHERE id = $4
+		  AND status = 'PROCESSING'
+		  AND ($5::timestamptz IS NULL OR next_attempt_at = $5::timestamptz)
 	`
 
-	if _, err := r.pool.Exec(ctx, query, status, processedAt, errorMessage, id); err != nil {
+	tag, err := r.pool.Exec(ctx, query, status, processedAt, errorMessage, id, lease)
+	if err != nil {
 		return fmt.Errorf("failed to update outbox event status: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrLeaseLost
 	}
 
 	return nil

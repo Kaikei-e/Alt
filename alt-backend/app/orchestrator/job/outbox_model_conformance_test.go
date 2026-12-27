@@ -70,12 +70,12 @@ func (s *scriptedTick) writeStatus(ctx context.Context, id string, status domain
 	return nil
 }
 
-func (s *scriptedTick) MarkProcessed(ctx context.Context, id string, status domain.OutboxEventStatus, _ string) error {
-	return s.writeStatus(ctx, id, status)
+func (s *scriptedTick) MarkProcessed(ctx context.Context, event domain.OutboxEvent, status domain.OutboxEventStatus, _ string) error {
+	return s.writeStatus(ctx, event.ID, status)
 }
 
-func (s *scriptedTick) Release(ctx context.Context, id string) error {
-	return s.writeStatus(ctx, id, domain.OutboxPending)
+func (s *scriptedTick) Release(ctx context.Context, event domain.OutboxEvent) error {
+	return s.writeStatus(ctx, event.ID, domain.OutboxPending)
 }
 
 func (s *scriptedTick) UpsertIndexWithResponse(ctx context.Context, body rag_gateway.UpsertIndexJSONRequestBody, _ ...rag_gateway.RequestEditorFn) (*rag_gateway.UpsertIndexResponse, error) {
@@ -182,12 +182,12 @@ func (r *refusingRow) ClaimBatch(context.Context, int) ([]domain.OutboxEvent, er
 	return []domain.OutboxEvent{r.row}, nil
 }
 
-func (r *refusingRow) MarkProcessed(_ context.Context, _ string, status domain.OutboxEventStatus, _ string) error {
+func (r *refusingRow) MarkProcessed(_ context.Context, _ domain.OutboxEvent, status domain.OutboxEventStatus, _ string) error {
 	r.statuses = append(r.statuses, status)
 	return nil
 }
 
-func (r *refusingRow) Release(context.Context, string) error {
+func (r *refusingRow) Release(context.Context, domain.OutboxEvent) error {
 	r.statuses = append(r.statuses, domain.OutboxPending)
 	return nil
 }

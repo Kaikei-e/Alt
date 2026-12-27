@@ -1,6 +1,13 @@
 package domain
 
-import "time"
+import (
+	"errors"
+	"time"
+)
+
+// ErrLeaseLost means the row was not written because its lease ran out and
+// another worker claimed it. The outcome is that worker's to record.
+var ErrLeaseLost = errors.New("lease lost to another worker")
 
 // OutboxEventStatus is an outbox_events row's position in its state machine.
 //
@@ -42,4 +49,7 @@ type OutboxEvent struct {
 	Payload   []byte
 	Status    OutboxEventStatus
 	CreatedAt time.Time
+	// LeaseExpiresAt names this claim: every claim moves it, so it no longer
+	// matches the row once another worker has taken it.
+	LeaseExpiresAt time.Time
 }

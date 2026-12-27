@@ -36,12 +36,12 @@ func (s *stubOutboxPort) ClaimBatch(_ context.Context, limit int) ([]domain.Outb
 	return s.claimed, s.claimErr
 }
 
-func (s *stubOutboxPort) MarkProcessed(_ context.Context, id string, status domain.OutboxEventStatus, message string) error {
+func (s *stubOutboxPort) MarkProcessed(_ context.Context, id string, _ time.Time, status domain.OutboxEventStatus, message string) error {
 	s.markCalls = append(s.markCalls, markCall{id: id, status: status, message: message})
 	return s.markErr
 }
 
-func (s *stubOutboxPort) Release(_ context.Context, id string) error {
+func (s *stubOutboxPort) Release(_ context.Context, id string, _ time.Time) error {
 	s.releaseIDs = append(s.releaseIDs, id)
 	return s.releaseErr
 }
@@ -124,7 +124,7 @@ func TestMarkProcessedRejectsNonTerminalStatus(t *testing.T) {
 			port := &stubOutboxPort{}
 			uc := NewOutboxUsecase(port)
 
-			err := uc.MarkProcessed(context.Background(), "e1", tt.status, "")
+			err := uc.MarkProcessed(context.Background(), "e1", time.Time{}, tt.status, "")
 			require.Error(t, err)
 			require.ErrorIs(t, err, ErrNotTerminalStatus)
 			assert.Empty(t, port.markCalls, "the write must not reach the database")
@@ -147,7 +147,7 @@ func TestMarkProcessedAcceptsTerminalStatuses(t *testing.T) {
 			port := &stubOutboxPort{}
 			uc := NewOutboxUsecase(port)
 
-			require.NoError(t, uc.MarkProcessed(context.Background(), "e1", tt.status, tt.message))
+			require.NoError(t, uc.MarkProcessed(context.Background(), "e1", time.Time{}, tt.status, tt.message))
 			require.Len(t, port.markCalls, 1)
 			assert.Equal(t, tt.status, port.markCalls[0].status)
 			assert.Equal(t, tt.message, port.markCalls[0].message)
@@ -159,7 +159,7 @@ func TestMarkProcessedRequiresID(t *testing.T) {
 	port := &stubOutboxPort{}
 	uc := NewOutboxUsecase(port)
 
-	err := uc.MarkProcessed(context.Background(), "", domain.OutboxProcessed, "")
+	err := uc.MarkProcessed(context.Background(), "", time.Time{}, domain.OutboxProcessed, "")
 	require.Error(t, err)
 	assert.Empty(t, port.markCalls)
 }
@@ -168,7 +168,7 @@ func TestReleaseReturnsEventToPending(t *testing.T) {
 	port := &stubOutboxPort{}
 	uc := NewOutboxUsecase(port)
 
-	require.NoError(t, uc.Release(context.Background(), "e1"))
+	require.NoError(t, uc.Release(context.Background(), "e1", time.Time{}))
 	assert.Equal(t, []string{"e1"}, port.releaseIDs)
 }
 
@@ -176,7 +176,7 @@ func TestReleaseRequiresID(t *testing.T) {
 	port := &stubOutboxPort{}
 	uc := NewOutboxUsecase(port)
 
-	require.Error(t, uc.Release(context.Background(), ""))
+	require.Error(t, uc.Release(context.Background(), "", time.Time{}))
 	assert.Empty(t, port.releaseIDs)
 }
 

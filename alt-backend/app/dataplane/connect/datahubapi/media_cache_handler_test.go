@@ -37,12 +37,12 @@ func (f *fakeOutboxPort) ClaimBatch(_ context.Context, limit int) ([]domain.Outb
 	return f.claimed, nil
 }
 
-func (f *fakeOutboxPort) MarkProcessed(_ context.Context, _ string, status domain.OutboxEventStatus, _ string) error {
+func (f *fakeOutboxPort) MarkProcessed(_ context.Context, _ string, _ time.Time, status domain.OutboxEventStatus, _ string) error {
 	f.marks = append(f.marks, status)
 	return nil
 }
 
-func (f *fakeOutboxPort) Release(_ context.Context, id string) error {
+func (f *fakeOutboxPort) Release(_ context.Context, id string, _ time.Time) error {
 	f.released = append(f.released, id)
 	return nil
 }

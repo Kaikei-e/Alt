@@ -61,12 +61,16 @@ type PushDeliveryPort interface {
 	// next_attempt_at forward by lease, in one statement.
 	ClaimBatch(ctx context.Context, lockedBy string, limit int, lease time.Duration) ([]domain.PushDelivery, error)
 	// MarkSent is terminal and stamps finalized_at.
-	MarkSent(ctx context.Context, id string, statusCode int) error
+	//
+	// attempt names the claim: it is the attempt count ClaimBatch returned.
+	// When another dispatcher has claimed the row since, this, Release and
+	// MarkDead write nothing and return domain.ErrLeaseLost.
+	MarkSent(ctx context.Context, id string, attempt, statusCode int) error
 	// Release returns a claimed row to PENDING at the caller's next attempt
 	// time.
-	Release(ctx context.Context, id string, nextAttemptAt time.Time, errorMessage string) error
+	Release(ctx context.Context, id string, attempt int, nextAttemptAt time.Time, errorMessage string) error
 	// MarkDead is terminal for a failure that will not improve.
-	MarkDead(ctx context.Context, id string, statusCode int, errorMessage string) error
+	MarkDead(ctx context.Context, id string, attempt, statusCode int, errorMessage string) error
 	// BacklogAge reports how stale the queue is, how deep it is, and how many
 	// devices are registered to receive anything, for the dispatcher's gauges.
 	// It counts rows in `sending` as well as `pending`: a row orphaned by a

@@ -17,9 +17,13 @@ type OutboxPort interface {
 	// marks them PROCESSING in the same transaction.
 	ClaimBatch(ctx context.Context, limit int) ([]domain.OutboxEvent, error)
 	// MarkProcessed records a terminal status and stamps processed_at.
-	MarkProcessed(ctx context.Context, id string, status domain.OutboxEventStatus, errorMessage string) error
+	//
+	// leaseExpiresAt names the claim, as ClaimBatch returned it. When another
+	// worker has claimed the row since, this and Release write nothing and
+	// return domain.ErrLeaseLost.
+	MarkProcessed(ctx context.Context, id string, leaseExpiresAt time.Time, status domain.OutboxEventStatus, errorMessage string) error
 	// Release returns a claimed row to PENDING.
-	Release(ctx context.Context, id string) error
+	Release(ctx context.Context, id string, leaseExpiresAt time.Time) error
 	// Prune deletes PROCESSED rows older than the window and reports how many.
 	Prune(ctx context.Context, olderThan time.Duration) (int64, error)
 }

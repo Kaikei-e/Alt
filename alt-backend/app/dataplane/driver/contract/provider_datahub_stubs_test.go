@@ -35,8 +35,9 @@ func mountMediaProcedures(mux *http.ServeMux) {
 				"payload":   "eyJhcnRpY2xlX2lkIjoiYTEifQ==",
 				// Already claimed. A stub that answered PENDING here would
 				// verify a provider that had lost the point of the capability.
-				"status":    "OUTBOX_EVENT_STATUS_PROCESSING",
-				"createdAt": "2026-07-31T00:00:00Z",
+				"status":         "OUTBOX_EVENT_STATUS_PROCESSING",
+				"createdAt":      "2026-07-31T00:00:00Z",
+				"leaseExpiresAt": "2026-07-31T00:15:00.123456Z",
 			},
 		},
 	}))

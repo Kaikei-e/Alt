@@ -302,8 +302,11 @@ func (h *Handler) ClaimNotificationBatch(ctx context.Context, req *connect.Reque
 }
 
 func (h *Handler) MarkNotificationSent(ctx context.Context, req *connect.Request[datahubv1.MarkNotificationSentRequest]) (*connect.Response[datahubv1.MarkNotificationSentResponse], error) {
-	err := h.pushDeliveries.MarkSent(ctx, req.Msg.GetId(), int(req.Msg.GetStatusCode()))
+	h.warnUnnamedLease(ctx, "MarkNotificationSent", req.Msg.GetId(), req.Msg.GetAttempt() == 0)
+	err := h.pushDeliveries.MarkSent(ctx, req.Msg.GetId(), int(req.Msg.GetAttempt()), int(req.Msg.GetStatusCode()))
 	switch {
+	case errors.Is(err, domain.ErrLeaseLost):
+		return nil, connect.NewError(connect.CodeFailedPrecondition, domain.ErrLeaseLost)
 	case errors.Is(err, push_delivery_usecase.ErrMissingID):
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	case err != nil:
@@ -314,9 +317,12 @@ func (h *Handler) MarkNotificationSent(ctx context.Context, req *connect.Request
 }
 
 func (h *Handler) ReleaseNotification(ctx context.Context, req *connect.Request[datahubv1.ReleaseNotificationRequest]) (*connect.Response[datahubv1.ReleaseNotificationResponse], error) {
-	err := h.pushDeliveries.Release(ctx, req.Msg.GetId(),
+	h.warnUnnamedLease(ctx, "ReleaseNotification", req.Msg.GetId(), req.Msg.GetAttempt() == 0)
+	err := h.pushDeliveries.Release(ctx, req.Msg.GetId(), int(req.Msg.GetAttempt()),
 		timeOrZero(req.Msg.GetNextAttemptAt()), req.Msg.GetErrorMessage())
 	switch {
+	case errors.Is(err, domain.ErrLeaseLost):
+		return nil, connect.NewError(connect.CodeFailedPrecondition, domain.ErrLeaseLost)
 	case errors.Is(err, push_delivery_usecase.ErrMissingID), errors.Is(err, push_delivery_usecase.ErrMissingNextAttempt):
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	case err != nil:
@@ -327,9 +333,12 @@ func (h *Handler) ReleaseNotification(ctx context.Context, req *connect.Request[
 }
 
 func (h *Handler) MarkNotificationDead(ctx context.Context, req *connect.Request[datahubv1.MarkNotificationDeadRequest]) (*connect.Response[datahubv1.MarkNotificationDeadResponse], error) {
-	err := h.pushDeliveries.MarkDead(ctx, req.Msg.GetId(),
+	h.warnUnnamedLease(ctx, "MarkNotificationDead", req.Msg.GetId(), req.Msg.GetAttempt() == 0)
+	err := h.pushDeliveries.MarkDead(ctx, req.Msg.GetId(), int(req.Msg.GetAttempt()),
 		int(req.Msg.GetStatusCode()), req.Msg.GetErrorMessage())
 	switch {
+	case errors.Is(err, domain.ErrLeaseLost):
+		return nil, connect.NewError(connect.CodeFailedPrecondition, domain.ErrLeaseLost)
 	case errors.Is(err, push_delivery_usecase.ErrMissingID):
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	case err != nil:

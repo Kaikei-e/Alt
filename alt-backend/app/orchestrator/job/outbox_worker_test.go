@@ -230,17 +230,17 @@ func (m *mockOutboxRepo) ClaimBatch(_ context.Context, _ int) ([]domain.OutboxEv
 	return m.events, nil
 }
 
-func (m *mockOutboxRepo) MarkProcessed(_ context.Context, id string, status domain.OutboxEventStatus, _ string) error {
+func (m *mockOutboxRepo) MarkProcessed(_ context.Context, event domain.OutboxEvent, status domain.OutboxEventStatus, _ string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.statusUpdates = append(m.statusUpdates, outboxStatusUpdate{id: id, status: string(status)})
+	m.statusUpdates = append(m.statusUpdates, outboxStatusUpdate{id: event.ID, status: string(status)})
 	return nil
 }
 
-func (m *mockOutboxRepo) Release(_ context.Context, id string) error {
+func (m *mockOutboxRepo) Release(_ context.Context, event domain.OutboxEvent) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.statusUpdates = append(m.statusUpdates, outboxStatusUpdate{id: id, status: string(domain.OutboxPending)})
+	m.statusUpdates = append(m.statusUpdates, outboxStatusUpdate{id: event.ID, status: string(domain.OutboxPending)})
 	return nil
 }
 
@@ -610,7 +610,7 @@ type releaseFailingOutboxRepo struct {
 	*mockOutboxRepo
 }
 
-func (r *releaseFailingOutboxRepo) Release(_ context.Context, _ string) error {
+func (r *releaseFailingOutboxRepo) Release(_ context.Context, _ domain.OutboxEvent) error {
 	return fmt.Errorf("release rpc: connection refused")
 }
 

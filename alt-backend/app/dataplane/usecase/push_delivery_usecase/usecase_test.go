@@ -28,9 +28,9 @@ func (s *stubPort) Enqueue(_ context.Context, in domain.NotificationEnqueue) (in
 func (s *stubPort) ClaimBatch(context.Context, string, int, time.Duration) ([]domain.PushDelivery, error) {
 	return nil, nil
 }
-func (s *stubPort) MarkSent(context.Context, string, int) error              { return nil }
-func (s *stubPort) Release(context.Context, string, time.Time, string) error { return nil }
-func (s *stubPort) MarkDead(context.Context, string, int, string) error      { return nil }
+func (s *stubPort) MarkSent(context.Context, string, int, int) error              { return nil }
+func (s *stubPort) Release(context.Context, string, int, time.Time, string) error { return nil }
+func (s *stubPort) MarkDead(context.Context, string, int, int, string) error      { return nil }
 func (s *stubPort) BacklogAge(context.Context) (time.Duration, int64, int64, error) {
 	return 0, 0, 0, nil
 }

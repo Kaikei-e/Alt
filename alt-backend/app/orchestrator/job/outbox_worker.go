@@ -32,8 +32,9 @@ import (
 //     this file no longer imports the database driver at all.
 type outboxRepository interface {
 	ClaimBatch(ctx context.Context, limit int) ([]domain.OutboxEvent, error)
-	MarkProcessed(ctx context.Context, id string, status domain.OutboxEventStatus, errorMessage string) error
-	Release(ctx context.Context, id string) error
+	// Both return domain.ErrLeaseLost when another worker has claimed the event since.
+	MarkProcessed(ctx context.Context, event domain.OutboxEvent, status domain.OutboxEventStatus, errorMessage string) error
+	Release(ctx context.Context, event domain.OutboxEvent) error
 }
 
 // statusUpdateTimeout bounds a detached status-write: it must survive the
@@ -110,16 +111,14 @@ func processOutboxEvents(ctx context.Context, repo outboxRepository, ragIntegrat
 				if errors.Is(err, errMissingUserID) {
 					logger.Logger.ErrorContext(ctx, "ARTICLE_UPSERT outbox event missing owner user_id",
 						"event_id", event.ID, "article_id", upsertInput.ArticleID)
-					markProcessed(ctx, repo, event.ID, domain.OutboxFailed, "missing owner user_id")
-					outboxFailedCounter.Add(ctx, 1, metric.WithAttributes(attribute.String("reason", "missing_user_id")))
+					failEvent(ctx, repo, event, "missing owner user_id", "missing_user_id")
 					continue
 				}
 				// A malformed payload will never unmarshal differently on
 				// retry — this is genuinely terminal, unlike the RAG call
 				// below.
 				logger.Logger.ErrorContext(ctx, "Failed to unmarshal outbox event payload", "event_id", event.ID, "error", err)
-				markProcessed(ctx, repo, event.ID, domain.OutboxFailed, err.Error())
-				outboxFailedCounter.Add(ctx, 1, metric.WithAttributes(attribute.String("reason", "unmarshal_error")))
+				failEvent(ctx, repo, event, err.Error(), "unmarshal_error")
 				continue
 			}
 
@@ -138,7 +137,7 @@ func processOutboxEvents(ctx context.Context, repo outboxRepository, ragIntegrat
 					"event_id", event.ID)
 			} else {
 				if err := ragIntegration.UpsertArticle(ctx, upsertInput); err != nil {
-					handleUpsertFailure(ctx, repo, retries, event.ID, err)
+					handleUpsertFailure(ctx, repo, retries, event, err)
 					// Knowledge Home must not wait on RAG success (ADR-000578):
 					// still attempt ArticleCreated. Emit failure on this branch
 					// cannot reopen a terminally FAILED row — orphan repair
@@ -161,21 +160,21 @@ func processOutboxEvents(ctx context.Context, repo outboxRepository, ragIntegrat
 			// via SummaryVersionCreated with blank title/url and Trail
 			// fell back to article:<uuid>.
 			if err := emitArticleCreatedEvent(ctx, knowledgeEventPort, event.Payload); err != nil {
-				handleArticleCreatedFailure(ctx, repo, retries, event.ID, err)
+				handleArticleCreatedFailure(ctx, repo, retries, event, err)
 				continue
 			}
 
 			retries.clear(event.ID)
-			logger.Logger.InfoContext(ctx, "Successfully processed outbox event", "event_id", event.ID)
-			markProcessed(ctx, repo, event.ID, domain.OutboxProcessed, "")
-			outboxProcessedCounter.Add(ctx, 1)
+			if markProcessed(ctx, repo, event, domain.OutboxProcessed, "") {
+				logger.Logger.InfoContext(ctx, "Successfully processed outbox event", "event_id", event.ID)
+				outboxProcessedCounter.Add(ctx, 1)
+			}
 		} else {
 			// An event type this worker was never taught to handle will
 			// never become one it handles by retrying — terminal, same as
 			// the unmarshal case above.
 			logger.Logger.WarnContext(ctx, "Unknown event type", "event_type", event.EventType, "event_id", event.ID)
-			markProcessed(ctx, repo, event.ID, domain.OutboxFailed, "Unknown event type")
-			outboxFailedCounter.Add(ctx, 1, metric.WithAttributes(attribute.String("reason", "unknown_event_type")))
+			failEvent(ctx, repo, event, "Unknown event type", "unknown_event_type")
 		}
 	}
 	return nil
@@ -191,37 +190,27 @@ func processOutboxEvents(ctx context.Context, repo outboxRepository, ragIntegrat
 // status: 500", zero PROCESSED for six days). A 4xx, or any other
 // RagIntegrationPort implementation returning a plain error, keeps the
 // pre-fix terminal behavior: retrying a permanent rejection cannot succeed.
-func handleUpsertFailure(ctx context.Context, repo outboxRepository, retries *outboxRetryTracker, eventID string, err error) {
+func handleUpsertFailure(ctx context.Context, repo outboxRepository, retries *outboxRetryTracker, event domain.OutboxEvent, err error) {
+	eventID := event.ID
 	if errors.Is(err, rag_integration_port.ErrRagUpsertTransient) {
 		attempt := retries.recordFailure(eventID)
 		if !isRetryBudgetExhausted(attempt, maxOutboxUpsertAttempts) {
 			logger.Logger.WarnContext(ctx, "Transient RAG upsert failure, releasing outbox event for retry",
 				"event_id", eventID, "attempt", attempt, "max_attempts", maxOutboxUpsertAttempts, "error", err)
-			if releaseForRetry(ctx, repo, eventID) {
-				outboxRetriedCounter.Add(ctx, 1)
-			} else {
-				// The Release RPC itself failed: the row is still
-				// PROCESSING, not PENDING. Counting it as "retried" would
-				// claim the next tick will pick it back up when nothing
-				// guarantees that — it is a zombie row until an operator
-				// notices this counter and re-queues it by hand.
-				outboxReleaseFailedCounter.Add(ctx, 1)
-			}
+			releaseForRetry(ctx, repo, event)
 			return
 		}
 
 		logger.Logger.ErrorContext(ctx, "RAG upsert exhausted retries, marking outbox event FAILED",
 			"event_id", eventID, "attempts", attempt, "error", err)
 		retries.clear(eventID)
-		markProcessed(ctx, repo, eventID, domain.OutboxFailed, err.Error())
-		outboxFailedCounter.Add(ctx, 1, metric.WithAttributes(attribute.String("reason", "retries_exhausted")))
+		failEvent(ctx, repo, event, err.Error(), "retries_exhausted")
 		return
 	}
 
 	logger.Logger.ErrorContext(ctx, "Failed to upsert article to RAG from outbox", "event_id", eventID, "error", err)
 	retries.clear(eventID)
-	markProcessed(ctx, repo, eventID, domain.OutboxFailed, err.Error())
-	outboxFailedCounter.Add(ctx, 1, metric.WithAttributes(attribute.String("reason", "non_retryable_error")))
+	failEvent(ctx, repo, event, err.Error(), "non_retryable_error")
 }
 
 // handleArticleCreatedFailure decides whether a row whose RAG upsert
@@ -236,40 +225,55 @@ func handleUpsertFailure(ctx context.Context, repo outboxRepository, retries *ou
 // The claim is oldest-first LIMIT 10, so an unbounded release is not "this row
 // waits" but "this row occupies a tenth of every tick and every newer article
 // waits behind it", for as long as knowledge-sovereign is down.
-func handleArticleCreatedFailure(ctx context.Context, repo outboxRepository, retries *outboxRetryTracker, eventID string, err error) {
+func handleArticleCreatedFailure(ctx context.Context, repo outboxRepository, retries *outboxRetryTracker, event domain.OutboxEvent, err error) {
+	eventID := event.ID
 	attempt := retries.recordFailure(eventID)
 	if !isRetryBudgetExhausted(attempt, maxOutboxUpsertAttempts) {
 		logger.Logger.WarnContext(ctx, "ArticleCreated emit failed after RAG success; releasing outbox event for retry",
 			"event_id", eventID, "attempt", attempt, "max_attempts", maxOutboxUpsertAttempts, "error", err)
-		if releaseForRetry(ctx, repo, eventID) {
-			outboxRetriedCounter.Add(ctx, 1)
-		} else {
-			outboxReleaseFailedCounter.Add(ctx, 1)
-		}
+		releaseForRetry(ctx, repo, event)
 		return
 	}
 
 	logger.Logger.ErrorContext(ctx, "ArticleCreated emit exhausted retries, marking outbox event FAILED",
 		"event_id", eventID, "attempts", attempt, "error", err)
 	retries.clear(eventID)
-	markProcessed(ctx, repo, eventID, domain.OutboxFailed, err.Error())
-	outboxFailedCounter.Add(ctx, 1, metric.WithAttributes(attribute.String("reason", "article_created_retries_exhausted")))
+	failEvent(ctx, repo, event, err.Error(), "article_created_retries_exhausted")
 }
 
 // releaseForRetry returns a transiently-failed event to PENDING on a context
 // detached from the caller's job context, for the same reason markProcessed
 // detaches: the write is an RPC to alt-data-hub, and a canceled job timeout
-// must not abort the release itself. The bool return tells the caller
-// whether the release actually happened, so a failed RPC isn't counted the
-// same as a real retry (see outboxReleaseFailedCounter).
-func releaseForRetry(ctx context.Context, repo outboxRepository, id string) bool {
+// must not abort the release itself.
+func releaseForRetry(ctx context.Context, repo outboxRepository, event domain.OutboxEvent) {
 	detachedCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), statusUpdateTimeout)
 	defer cancel()
-	if err := repo.Release(detachedCtx, id); err != nil {
-		logger.Logger.ErrorContext(ctx, "Failed to release outbox event for retry", "event_id", id, "error", err)
-		return false
+	err := repo.Release(detachedCtx, event)
+	switch {
+	case err == nil:
+		outboxRetriedCounter.Add(ctx, 1)
+	case errors.Is(err, domain.ErrLeaseLost):
+		warnLeaseLost(ctx, event)
+	default:
+		// The row is still PROCESSING, not PENDING, so it is not a retry the
+		// next tick will pick up.
+		logger.Logger.ErrorContext(ctx, "Failed to release outbox event for retry", "event_id", event.ID, "error", err)
+		outboxReleaseFailedCounter.Add(ctx, 1)
 	}
-	return true
+}
+
+// failEvent ends the event as FAILED and counts it under reason.
+func failEvent(ctx context.Context, repo outboxRepository, event domain.OutboxEvent, errMsg, reason string) {
+	if markProcessed(ctx, repo, event, domain.OutboxFailed, errMsg) {
+		outboxFailedCounter.Add(ctx, 1, metric.WithAttributes(attribute.String("reason", reason)))
+	}
+}
+
+// warnLeaseLost reports an outcome that was not recorded because another worker
+// has the event. There is nothing to retry: that worker records its own.
+func warnLeaseLost(ctx context.Context, event domain.OutboxEvent) {
+	logger.Logger.WarnContext(ctx, "outbox lease lost, leaving the event to its new holder",
+		"event_id", event.ID, "lease_expired_at", event.LeaseExpiresAt)
 }
 
 // emitArticleCreatedEvent appends a Knowledge Home ArticleCreated event to sovereign-db.
@@ -342,12 +346,18 @@ func emitArticleCreatedEvent(ctx context.Context, port knowledge_event_port.Appe
 // alt-data-hub, so a cancelled context aborts it at the transport before the
 // provider ever sees it. ctx is still used for logging so a cancellation shows
 // up in the right trace/log context.
-func markProcessed(ctx context.Context, repo outboxRepository, id string, status domain.OutboxEventStatus, errMsg string) {
+//
+// It reports whether the status was written.
+func markProcessed(ctx context.Context, repo outboxRepository, event domain.OutboxEvent, status domain.OutboxEventStatus, errMsg string) bool {
 	detachedCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), statusUpdateTimeout)
 	defer cancel()
-	if err := repo.MarkProcessed(detachedCtx, id, status, errMsg); err != nil {
-		logger.Logger.ErrorContext(ctx, "Failed to update outbox event status", "event_id", id, "status", status, "error", err)
+	err := repo.MarkProcessed(detachedCtx, event, status, errMsg)
+	if errors.Is(err, domain.ErrLeaseLost) {
+		warnLeaseLost(ctx, event)
+	} else if err != nil {
+		logger.Logger.ErrorContext(ctx, "Failed to update outbox event status", "event_id", event.ID, "status", status, "error", err)
 	}
+	return err == nil
 }
 
 // resetClaimedEventsToPending releases events that were claimed (locked to
@@ -358,7 +368,9 @@ func markProcessed(ctx context.Context, repo outboxRepository, id string, status
 func resetClaimedEventsToPending(ctx context.Context, repo outboxRepository, events []domain.OutboxEvent) {
 	for _, event := range events {
 		detachedCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), statusUpdateTimeout)
-		if err := repo.Release(detachedCtx, event.ID); err != nil {
+		if err := repo.Release(detachedCtx, event); errors.Is(err, domain.ErrLeaseLost) {
+			warnLeaseLost(ctx, event)
+		} else if err != nil {
 			logger.Logger.ErrorContext(ctx, "Failed to release claimed outbox event", "event_id", event.ID, "error", err)
 		}
 		cancel()
