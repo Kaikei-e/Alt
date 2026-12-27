@@ -194,7 +194,7 @@ func main() {
 	// 11. Start Connect-RPC Server. In mtls mode the listener terminates TLS
 	// (RequireAndVerifyClientCert) and PeerIdentityMiddleware gates every RPC;
 	// in disabled mode it keeps the historical plaintext h2c behaviour.
-	var connectHandler http.Handler
+	var connectHandler *connectserver.Server
 	if cfg.PeerIdentity.Mode == config.PeerIdentityMTLS {
 		connectHandler = connectserver.CreateMTLSConnectServer(peerMW, app.ArticleClient, app.AnswerUsecase, app.RetrieveUsecase, app.ConversationUsecase, app.EventEmitter, app.LetterFetcher, log)
 	} else {
@@ -249,6 +249,9 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
+	if err := connectHandler.Shutdown(ctx); err != nil {
+		log.Error("answers still running at shutdown", "error", err)
+	}
 	if err := opsServer.Shutdown(ctx); err != nil {
 		log.Error("pki ops listener shutdown error", "error", err)
 	}

@@ -9,9 +9,12 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	augurv2 "alt/gen/proto/alt/augur/v2"
 	"alt/gen/proto/alt/augur/v2/augurv2connect"
 
 	"rag-orchestrator/internal/middleware"
+
+	"connectrpc.com/connect"
 )
 
 func tlsStateWithCN(cn string) *tls.ConnectionState {
@@ -74,4 +77,24 @@ func TestCreateMTLSConnectServer_NilMiddlewarePanics(t *testing.T) {
 		}
 	}()
 	CreateMTLSConnectServer(nil, nil, nil, nil, nil, nil, nil, slog.Default())
+}
+
+func TestServerShutdown_RefusesNewQuestions(t *testing.T) {
+	server := CreateConnectServer(nil, nil, nil, nil, nil, nil, slog.New(slog.DiscardHandler))
+	listener := httptest.NewServer(server)
+	defer listener.Close()
+
+	if err := server.Shutdown(t.Context()); err != nil {
+		t.Fatalf("shutdown with nothing running: %v", err)
+	}
+
+	req := connect.NewRequest(&augurv2.StreamChatRequest{Messages: []*augurv2.ChatMessage{{Role: "user", Content: "question"}}})
+	req.Header().Set("X-Alt-User-Id", "b3b8f4a0-0000-4000-8000-000000000000")
+	stream, err := augurv2connect.NewAugurServiceClient(listener.Client(), listener.URL).StreamChat(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stream.Receive() || connect.CodeOf(stream.Err()) != connect.CodeUnavailable {
+		t.Fatalf("got %v, want unavailable", stream.Err())
+	}
 }

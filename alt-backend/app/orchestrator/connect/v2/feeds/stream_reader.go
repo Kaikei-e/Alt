@@ -13,42 +13,33 @@ import (
 	feedsv2 "alt/gen/proto/alt/feeds/v2"
 )
 
-// streamPreProcessorSummarize calls the pre-processor streaming API with disconnect cancellation.
+const summaryDeadline = 10 * time.Minute
+
+// summaryReader is the person waiting for a summary. Once a send fails they are gone, and the work goes on without them.
+type summaryReader struct {
+	stream *connect.ServerStream[feedsv2.StreamSummarizeResponse]
+	gone   bool
+}
+
+func (r *summaryReader) send(articleID, chunk string) {
+	if r.gone {
+		return
+	}
+	r.gone = r.stream.Send(&feedsv2.StreamSummarizeResponse{Chunk: chunk, ArticleId: articleID}) != nil
+}
+
+// streamPreProcessorSummarize calls the pre-processor streaming API. The stream ends with ctx.
 func (h *Handler) streamPreProcessorSummarize(ctx context.Context, content, articleID, title string) (io.ReadCloser, error) {
 	if articleID == "" {
 		return nil, fmt.Errorf("article_id is required")
 	}
 
-	// Create an independent context for the streaming request.
-	// This prevents client disconnection (e.g., butterfly-facade timeout) from cancelling
-	// the pre-processor stream mid-generation. Use 10-minute timeout for long articles.
-	streamCtx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-
-	// Monitor client context in a separate goroutine.
-	// When client disconnects, cancel the pre-processor request to free GPU resources.
-	go func() {
-		select {
-		case <-ctx.Done():
-			h.logger.InfoContext(ctx, "client disconnected, cancelling pre-processor stream",
-				"article_id", articleID,
-				"reason", ctx.Err())
-			cancel()
-		case <-streamCtx.Done():
-		}
-	}()
+	streamCtx, cancel := context.WithCancel(ctx)
 
 	stream, err := h.deps.PreProcessorClient.StreamSummarize(streamCtx, content, articleID, title)
 	if err != nil {
 		cancel()
-		if ctx.Err() != nil {
-			return nil, fmt.Errorf("client disconnected during stream setup: %w", ctx.Err())
-		}
 		return nil, err
-	}
-	if ctx.Err() != nil {
-		cancel()
-		_ = stream.Close()
-		return nil, fmt.Errorf("client disconnected during stream setup: %w", ctx.Err())
 	}
 
 	h.logger.InfoContext(ctx, "pre-processor Connect-RPC stream obtained", "article_id", articleID)
@@ -70,10 +61,10 @@ func (s *streamReaderWithCancel) Close() error {
 	return s.ReadCloser.Close()
 }
 
-// streamAndCapture streams data from pre-processor to Connect stream and captures the full summary.
+// streamAndCapture passes the pre-processor stream on to the reader and captures the full summary.
 func (h *Handler) streamAndCapture(
 	ctx context.Context,
-	stream *connect.ServerStream[feedsv2.StreamSummarizeResponse],
+	reader *summaryReader,
 	preProcessorStream io.Reader,
 	articleID string,
 ) (string, error) {
@@ -114,15 +105,7 @@ func (h *Handler) streamAndCapture(
 				if dataContent != "" {
 					summaryBuf.WriteString(dataContent)
 
-					if sendErr := stream.Send(&feedsv2.StreamSummarizeResponse{
-						Chunk:     dataContent,
-						IsFinal:   false,
-						ArticleId: articleID,
-						IsCached:  false,
-					}); sendErr != nil {
-						h.logger.ErrorContext(ctx, "failed to send chunk", "error", sendErr, "article_id", articleID)
-						return "", sendErr
-					}
+					reader.send(articleID, dataContent)
 				}
 			}
 		}
@@ -137,12 +120,7 @@ func (h *Handler) streamAndCapture(
 					}
 					if dataContent != "" {
 						summaryBuf.WriteString(dataContent)
-						_ = stream.Send(&feedsv2.StreamSummarizeResponse{
-							Chunk:     dataContent,
-							IsFinal:   false,
-							ArticleId: articleID,
-							IsCached:  false,
-						})
+						reader.send(articleID, dataContent)
 					}
 				}
 				h.logger.InfoContext(ctx, "stream completed", "article_id", articleID, "bytes_written", bytesWritten)
@@ -159,7 +137,7 @@ func (h *Handler) streamAndCapture(
 // streamAndCaptureWithHeartbeat wraps streamAndCapture with heartbeat support before first token.
 func (h *Handler) streamAndCaptureWithHeartbeat(
 	ctx context.Context,
-	stream *connect.ServerStream[feedsv2.StreamSummarizeResponse],
+	reader *summaryReader,
 	preProcessorStream io.Reader,
 	articleID string,
 ) (string, error) {
@@ -185,12 +163,7 @@ func (h *Handler) streamAndCaptureWithHeartbeat(
 		case first = <-firstRead:
 			waiting = false
 		case <-heartbeatTicker.C:
-			if sendErr := stream.Send(&feedsv2.StreamSummarizeResponse{
-				Chunk: "", IsFinal: false, ArticleId: articleID,
-			}); sendErr != nil {
-				return "", sendErr
-			}
-			h.logger.DebugContext(ctx, "sent heartbeat while waiting for first chunk", "article_id", articleID)
+			reader.send(articleID, "")
 		case <-ctx.Done():
 			return "", ctx.Err()
 		}
@@ -215,5 +188,5 @@ func (h *Handler) streamAndCaptureWithHeartbeat(
 		combinedReader = strings.NewReader(string(first.buf[:first.n]))
 	}
 
-	return h.streamAndCapture(ctx, stream, combinedReader, articleID)
+	return h.streamAndCapture(ctx, reader, combinedReader, articleID)
 }

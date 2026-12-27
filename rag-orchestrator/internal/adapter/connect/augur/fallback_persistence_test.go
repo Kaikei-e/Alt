@@ -28,13 +28,13 @@ import (
 )
 
 type fallbackStreamHarness struct {
-	events    chan usecase.StreamEvent
-	streamCtx chan context.Context
-	conv      *domain.AugurConversation
-	mocks     *MockAugurConversationUsecase
-	client    augurv2connect.AugurServiceClient
-	userID    uuid.UUID
-	stop      func()
+	events     chan usecase.StreamEvent
+	requestCtx chan context.Context
+	conv       *domain.AugurConversation
+	mocks      *MockAugurConversationUsecase
+	client     augurv2connect.AugurServiceClient
+	userID     uuid.UUID
+	stop       func()
 }
 
 func newFallbackStreamHarness(t *testing.T) *fallbackStreamHarness {
@@ -54,30 +54,31 @@ func newFallbackStreamHarness(t *testing.T) *fallbackStreamHarness {
 	}
 
 	events := make(chan usecase.StreamEvent, 8)
-	streamCtx := make(chan context.Context, 1)
+	requestCtx := make(chan context.Context, 1)
 	mockConv.On("EnsureConversation", mock.Anything, userID, uuid.Nil, mock.AnythingOfType("string")).Return(conv, nil)
 	mockConv.On("AppendUserTurn", mock.Anything, conv.ID, mock.AnythingOfType("string")).Return(nil)
-	mockAnswer.On("Stream", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
-		select {
-		case streamCtx <- args.Get(0).(context.Context):
-		default:
-		}
-	}).Return((<-chan usecase.StreamEvent)(events))
+	mockAnswer.On("Stream", mock.Anything, mock.Anything).Return((<-chan usecase.StreamEvent)(events))
 
 	handler := augur.NewHandler(mockAnswer, mockRetrieve, mockConv, nil, logger)
 	mux := http.NewServeMux()
 	path, connectHandler := augurv2connect.NewAugurServiceHandler(handler)
-	mux.Handle(path, connectHandler)
+	mux.Handle(path, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case requestCtx <- r.Context():
+		default:
+		}
+		connectHandler.ServeHTTP(w, r)
+	}))
 	server := httptest.NewServer(mux)
 
 	return &fallbackStreamHarness{
-		events:    events,
-		streamCtx: streamCtx,
-		conv:      conv,
-		mocks:     mockConv,
-		client:    augurv2connect.NewAugurServiceClient(server.Client(), server.URL),
-		userID:    userID,
-		stop:      server.Close,
+		events:     events,
+		requestCtx: requestCtx,
+		conv:       conv,
+		mocks:      mockConv,
+		client:     augurv2connect.NewAugurServiceClient(server.Client(), server.URL),
+		userID:     userID,
+		stop:       server.Close,
 	}
 }
 
@@ -362,9 +363,9 @@ func TestStreamChat_ClientCancelOnFallback_PersistsFallbackTurnAndNotNormalTurn(
 
 	var srvCtx context.Context
 	select {
-	case srvCtx = <-h.streamCtx:
+	case srvCtx = <-h.requestCtx:
 	case <-time.After(3 * time.Second):
-		t.Fatal("handler never invoked AnswerWithRAGUsecase.Stream")
+		t.Fatal("the request never reached the server")
 	}
 
 	h.events <- usecase.StreamEvent{Kind: usecase.StreamEventKindDelta, Payload: "途中まで書いた回答"}

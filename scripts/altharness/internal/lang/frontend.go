@@ -23,7 +23,7 @@ import (
 // RunFrontend is scripts/lint/frontend.sh. The Bun pin comes from the project
 // Dockerfile. A missing matching binary is installed into
 // $XDG_CACHE_HOME/alt-lint/bun/<version>/bun (HOME/.cache when XDG_CACHE_HOME
-// is unset), which is .../bun/1.3.12/bun for the current frontend pin.
+// is unset), which is .../bun/1.4.5/bun for the current frontend pin.
 // The biome canary runs before format, lint, and check.
 func RunFrontend(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	ctx, stdout, stderr, code := prepare(ctx, stdout, stderr)

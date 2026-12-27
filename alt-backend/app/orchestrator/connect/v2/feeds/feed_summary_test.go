@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"connectrpc.com/connect"
 	"github.com/stretchr/testify/assert"
@@ -158,10 +159,10 @@ func (i *streamSummarizeTestInterceptor) WrapStreamingHandler(next connect.Strea
 	}
 }
 
-func TestStreamSummarize_EarlyReturnClosesUpstreamAndCancelsStreamCtx(t *testing.T) {
+func TestStreamSummarize_AbandonedSummaryEndsAtItsDeadline(t *testing.T) {
 	logger.InitLogger()
 
-	t.Run("heartbeat Send error before upstream delivers stream closes stream and cancels streamCtx", func(t *testing.T) {
+	t.Run("reader gone and upstream silent: the handler returns, closes the late stream and cancels streamCtx", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			upstreamStarted := make(chan struct{})
 			releaseUpstream := make(chan struct{})
@@ -223,6 +224,7 @@ func TestStreamSummarize_EarlyReturnClosesUpstreamAndCancelsStreamCtx(t *testing
 			httpReq.Header.Set("Content-Type", "application/connect+json")
 			rec := httptest.NewRecorder()
 
+			start := time.Now()
 			handlerDone := make(chan struct{})
 			go func() {
 				defer close(handlerDone)
@@ -232,9 +234,9 @@ func TestStreamSummarize_EarlyReturnClosesUpstreamAndCancelsStreamCtx(t *testing
 			// Wait for the background goroutine to start the upstream request.
 			<-upstreamStarted
 
-			// Advance virtual time inside the bubble so the 15s heartbeat ticker fires
-			// and StreamSummarize returns early due to the second Send failing.
+			// Virtual time runs past the 15s heartbeat, whose Send fails, to the deadline.
 			<-handlerDone
+			assert.Equal(t, 10*time.Minute, time.Since(start))
 
 			// Now the fake upstream delivers its stream after the handler already returned.
 			close(releaseUpstream)
@@ -242,7 +244,7 @@ func TestStreamSummarize_EarlyReturnClosesUpstreamAndCancelsStreamCtx(t *testing
 
 			require.NotNil(t, capturedStreamCtx)
 			assert.True(t, upstreamBody.closed.Load(), "expected upstream stream Close to be called when delivered after handler returned")
-			assert.Error(t, capturedStreamCtx.Err(), "expected 10-minute streamCtx to be cancelled when handler returned early")
+			assert.Error(t, capturedStreamCtx.Err(), "expected 10-minute streamCtx to be cancelled when the handler returned")
 		})
 	})
 }

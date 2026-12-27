@@ -95,8 +95,10 @@ func (h *Handler) StreamSummarize(
 		return sendErr
 	}
 
-	ctx, cancel := context.WithCancel(ctx)
+	// From here the summary is finished and saved even if the reader leaves.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), summaryDeadline)
 	defer cancel()
+	reader := &summaryReader{stream: stream}
 
 	type ppStreamResult struct {
 		stream io.ReadCloser
@@ -137,13 +139,7 @@ waitLoop:
 			preProcessorStream = result.stream
 			break waitLoop
 		case <-heartbeatTicker.C:
-			if sendErr := stream.Send(&feedsv2.StreamSummarizeResponse{
-				Chunk: "", IsFinal: false, ArticleId: resolvedArticleID,
-			}); sendErr != nil {
-				heartbeatTicker.Stop()
-				return sendErr
-			}
-			h.logger.DebugContext(ctx, "sent heartbeat while waiting for pre-processor", "article_id", resolvedArticleID)
+			reader.send(resolvedArticleID, "")
 		case <-ctx.Done():
 			heartbeatTicker.Stop()
 			return ctx.Err()
@@ -157,9 +153,13 @@ waitLoop:
 		}
 	}()
 
-	fullSummary, err := h.streamAndCaptureWithHeartbeat(ctx, stream, preProcessorStream, resolvedArticleID)
+	fullSummary, err := h.streamAndCaptureWithHeartbeat(ctx, reader, preProcessorStream, resolvedArticleID)
 	if err != nil {
 		return errorhandler.HandleUpstreamError(ctx, h.logger, err, "StreamSummarize.Streaming")
+	}
+
+	if reader.gone {
+		h.logger.InfoContext(ctx, "reader left before the summary was finished", "article_id", resolvedArticleID)
 	}
 
 	if fullSummary != "" && resolvedArticleID != "" {

@@ -179,6 +179,8 @@ services:
       # now the only thing standing between a POST under /api/ and this
       # container's 512m — state the cap here rather than leave it implied.
       - BODY_SIZE_LIMIT=32M
+      # adapter-node waits 30s for open streams by default, past the 10s Docker allows before it kills the container.
+      - SHUTDOWN_TIMEOUT=5
       - KRATOS_INTERNAL_URL=${KRATOS_INTERNAL_URL:-http://kratos:4433}
       - KRATOS_PUBLIC_URL=${KRATOS_PUBLIC_URL:-http://localhost/ory}
       - BACKEND_CONNECT_URL=${BACKEND_CONNECT_URL:-http://alt-butterfly-facade:9250}

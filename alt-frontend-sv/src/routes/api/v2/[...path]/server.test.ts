@@ -125,3 +125,18 @@ describe("procedures on an already-public service", () => {
 		expect(globalThis.fetch).toHaveBeenCalledTimes(1);
 	});
 });
+
+// No limit of its own is safe only because the reader leaving, or the edge giving up, still ends the request.
+describe("waiting for a slow backend", () => {
+	it("sets no time limit of its own and ends with the caller", async () => {
+		const fetchMock = vi.fn<typeof fetch>(async () => new Response("{}"));
+		vi.stubGlobal("fetch", fetchMock);
+		const event = makeEvent("alt.tts.v1.TTSService/SynthesizeStream");
+
+		await fallback(event);
+
+		const init = fetchMock.mock.calls[0]?.[1];
+		expect(init).toMatchObject({ timeout: false });
+		expect(init?.signal).toBe(event.request.signal);
+	});
+});
