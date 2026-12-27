@@ -219,6 +219,32 @@ describe("sovereign admin client BFF routing", () => {
 		}
 	});
 
+	it("puts a time limit on every call", async () => {
+		const fetchMock = mockGets();
+		const { fetchSovereignAdminSnapshot } = await import("./sovereign-admin");
+		await fetchSovereignAdminSnapshot(TEST_BACKEND_TOKEN);
+
+		const postMock = vi.fn(async (url: string, _init?: RequestInit) =>
+			jsonResponse(
+				url.endsWith("/snapshots/create")
+					? SNAPSHOT_LATEST
+					: RETENTION_RUN_BODY,
+			),
+		);
+		vi.stubGlobal("fetch", postMock);
+		const { createSovereignSnapshot, runSovereignRetention } = await import(
+			"./sovereign-admin"
+		);
+		await createSovereignSnapshot(TEST_BACKEND_TOKEN);
+		await runSovereignRetention(true, TEST_BACKEND_TOKEN);
+
+		const limits = [...fetchMock.mock.calls, ...postMock.mock.calls].map(
+			(call) => (call as [string, RequestInit?])[1]?.signal,
+		);
+		expect(limits).toHaveLength(7);
+		for (const limit of limits) expect(limit).toBeInstanceOf(AbortSignal);
+	});
+
 	it("rejects when the BFF returns 401", async () => {
 		vi.stubGlobal(
 			"fetch",

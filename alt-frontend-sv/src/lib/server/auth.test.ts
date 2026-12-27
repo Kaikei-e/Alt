@@ -4,8 +4,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("$app/env/private", () => ({
 	AUTH_HUB_INTERNAL_URL: "http://auth-hub:8888",
 }));
+vi.mock("#lib/server/ory.js", () => ({ ory: {} }));
 
-import { getCSRFToken, issueCsrfCookie, verifyCsrfToken } from "./auth";
+import {
+	getBackendToken,
+	getCSRFToken,
+	issueCsrfCookie,
+	verifyCsrfToken,
+} from "./auth";
+import { invalidateSessionCache } from "./auth-middleware";
 
 describe("getCSRFToken", () => {
 	beforeEach(() => {
@@ -170,5 +177,25 @@ describe("issueCsrfCookie", () => {
 		issueCsrfCookie(cookies, "round-trip-token");
 
 		expect(verifyCsrfToken(cookies, "round-trip-token")).toBe(true);
+	});
+});
+
+describe("replies from auth-hub that nobody reads", () => {
+	it.each([
+		["the token", 200, () => getBackendToken("ory_kratos_session=abc")],
+		["a refused token", 401, () => getBackendToken("ory_kratos_session=abc")],
+		["a refused CSRF token", 429, () => getCSRFToken("ory_kratos_session=abc")],
+		["a logout", 200, () => invalidateSessionCache("ory_kratos_session=abc")],
+	])("releases the connection of %s", async (_name, status, call) => {
+		vi.spyOn(console, "warn").mockImplementation(() => {});
+		const cancel = vi.fn();
+		vi.stubGlobal("fetch", async () => {
+			const body = new ReadableStream({ cancel });
+			return new Response(body, { status });
+		});
+
+		await call();
+
+		expect(cancel).toHaveBeenCalledTimes(1);
 	});
 });

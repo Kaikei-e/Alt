@@ -39,6 +39,18 @@ describe("GET /api/v1/rss-feed-link/export/opml", () => {
 		expect(consoleError).toHaveBeenCalled();
 	});
 
+	it("puts a time limit on the backend call and keeps the list out of shared caches", async () => {
+		const fetchMock = vi.fn(
+			async (_url: string, _init?: RequestInit) => new Response("<opml/>"),
+		);
+		vi.stubGlobal("fetch", fetchMock);
+
+		const res = await GET(makeRequestEvent());
+
+		expect(res.headers.get("cache-control")).toBe("private, no-store");
+		expect(fetchMock.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
+	});
+
 	it("does not leak upstream error body on non-OK responses", async () => {
 		vi.stubGlobal(
 			"fetch",
