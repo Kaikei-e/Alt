@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# The Atlas migration runners cannot roll back. `rollback` must say so and
-# fail, never report success for a schema it did not touch.
+# The migration runners cannot roll back: `rollback` must fail, not report success.
 
 set -euo pipefail
 

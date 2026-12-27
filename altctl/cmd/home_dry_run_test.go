@@ -12,8 +12,7 @@ import (
 
 const dryRunTestUUID = "550e8400-e29b-41d4-a716-446655440000"
 
-// homeWriteCommands is every `altctl home` command that changes state on the
-// server, with the text its --dry-run preview must contain.
+// homeWriteCommands is every `altctl home` command that writes, with the text its preview must contain.
 var homeWriteCommands = []struct {
 	name    string
 	urlFlag string
@@ -32,8 +31,7 @@ var homeWriteCommands = []struct {
 	{"retention run live", "--sovereign-url", []string{"retention", "run", "--live"}, []string{"/admin/retention/run", `"dry_run":false`}},
 }
 
-// startCountingServer answers every request with an empty JSON object and
-// records what arrived.
+// startCountingServer records what arrives and answers with an empty JSON object.
 func startCountingServer(t *testing.T) (string, *[]string) {
 	t.Helper()
 	var requests []string

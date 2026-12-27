@@ -19,8 +19,7 @@ import (
 	"github.com/alt-project/altctl/internal/setup"
 )
 
-// volumeListing is what docker prints for a host that runs project alt next
-// to others: name, tab, project label.
+// volumeListing is a host that runs project alt next to others: name, tab, project label.
 const volumeListing = "alt_db_data_17\talt\n" +
 	"alt_step_ca_data\talt\n" +
 	"alt_restored_by_hand\t\n" +
@@ -33,8 +32,7 @@ var (
 	otherVolumes   = []string{"alternative_data", "unrelated"}
 )
 
-// runDownCommand executes altctl against a fake docker whose volume list is
-// given, and reports whether the project was taken down.
+// runDownCommand runs altctl against a fake docker that lists the given volumes.
 func runDownCommand(t *testing.T, volumes string, volumesErr error, args ...string) (fake *fakeComposeExecutor, tookDown bool, out string, err error) {
 	t.Helper()
 	setupDownTest(t)
@@ -193,8 +191,7 @@ const (
 	oldSecret = "in-use"
 )
 
-// runInitCommand executes altctl init in a project that is already set up and
-// returns its root and one of its random secrets.
+// runInitCommand runs altctl init in a project that is already set up; secret is one of its random secrets.
 func runInitCommand(t *testing.T, args ...string) (root, secret, out string, err error) {
 	t.Helper()
 	root = setupInitTest(t)

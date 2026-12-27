@@ -380,9 +380,7 @@ func (c *Client) ProjectPublishedPorts(ctx context.Context, project string) ([]b
 	return c.executor.RunWithOutput(ctx, "docker", args)
 }
 
-// ProjectVolumes returns the names of the volumes that belong to the compose
-// project, by label or by name: a volume created by hand has no label, but
-// compose uses it, and removes it, all the same.
+// ProjectVolumes also matches by name: compose uses and removes a volume that was created by hand, without a label.
 func (c *Client) ProjectVolumes(ctx context.Context, project string) ([]string, error) {
 	out, err := c.executor.RunWithOutput(ctx, "docker", []string{
 		"volume", "ls", "--format", `{{.Name}}{{"\t"}}{{.Label "com.docker.compose.project"}}`,

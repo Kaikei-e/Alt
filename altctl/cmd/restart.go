@@ -90,9 +90,7 @@ func runRestart(cmd *cobra.Command, args []string) error {
 
 	build, _ := cmd.Flags().GetBool("build")
 
-	// Phase 1: Pull and optional Build, while the services still run, so that a
-	// registry or build failure stops nothing. No kill deadline (Ctrl-C still
-	// cancels); --timeout bounds only the Ready-wait.
+	// Phase 1: Pull and Build while the services still run, so that a failure stops nothing.
 	printer.Header("Pulling Images")
 	if err := pullImagesWithRetry(cmd.Context(), printer, client, compose.PullOptions{
 		Files:           files,
@@ -149,7 +147,7 @@ func runRestart(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	// Phase 3: Up, with no kill deadline either.
+	// Phase 3: Up. --timeout bounds only the Ready-wait, never the pull, build or up.
 	printer.Header("Starting Stacks")
 	for _, s := range stacks {
 		printer.Info("  • %s: %s", printer.Bold(s.Name), s.Description)

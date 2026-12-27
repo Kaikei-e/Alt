@@ -370,8 +370,7 @@ func missingFilesError(missing int) *output.CLIError {
 	}
 }
 
-// filesInitForceOverwrites lists the files, relative to root, that exist and
-// that `init --force` writes anew.
+// filesInitForceOverwrites lists the existing files, relative to root, that `init --force` writes anew.
 func filesInitForceOverwrites(root string, skipSecrets bool) ([]string, error) {
 	candidates := []string{".env"}
 	if !skipSecrets {

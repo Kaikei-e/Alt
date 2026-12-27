@@ -1,24 +1,15 @@
 #!/bin/sh
-# Replaces the contents of a volume with those of a tar.gz archive. The
-# archive is extracted next to the current data, which is only renamed aside
-# once extraction succeeded, so a bad archive or a failure during the swap
-# leaves the current data in place. The top directory keeps its owner and mode:
-# busybox tar ignores the ones in the archive. Runs in a busybox container.
-#
-# Usage: restore_volume.sh <volume directory> <archive>
+# Replaces a volume's contents with a tar.gz archive's, or leaves them as they were. Runs in busybox.
 set -u
 
-root=$1
-archive=$2
+root=$1    # the volume's directory
+archive=$2 # the tar.gz file
 
-# The directory that exists tells how far a swap got:
-#   partial  current data is being moved aside; the volume holds only old entries
-#   old      all of it is aside; anything else in the volume came from the archive
-#   trash    the new data is complete
-new=$root/.altctl-restore-new
-partial=$root/.altctl-restore-old.partial
-old=$root/.altctl-restore-old
-trash=$root/.altctl-restore-trash
+# Which of these directories exists tells the next restore how far a swap got.
+new=$root/.altctl-restore-new             # the extracted archive
+partial=$root/.altctl-restore-old.partial # current data is moving in here; the volume holds only old entries
+old=$root/.altctl-restore-old             # all of it is in here; the rest of the volume came from the archive
+trash=$root/.altctl-restore-trash         # the same, once the new data is complete
 
 fail() {
 	echo "$*" >&2
@@ -46,6 +37,7 @@ undo_swap() {
 	rm -rf "$new"
 }
 
+# $root keeps its owner and mode: busybox tar does not apply the archived ones to $new.
 swap() {
 	mkdir "$partial" && move_entries "$root" "$partial" && mv "$partial" "$old" &&
 		move_entries "$new" "$root" && mv "$old" "$trash"

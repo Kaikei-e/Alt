@@ -171,8 +171,7 @@ func TestExcludedDBVolumes_StillReferencedByCompose(t *testing.T) {
 	}
 }
 
-// composeServiceVolumes returns the named volumes each compose service mounts,
-// leaving out backup.yaml: it mounts volumes to copy them, not to use them.
+// composeServiceVolumes leaves out backup.yaml, which mounts volumes to copy them, not to use them.
 func composeServiceVolumes(t *testing.T) map[string]bool {
 	t.Helper()
 	dir := repoComposeDir(t)

@@ -127,9 +127,7 @@ func addSovereignFlags(cmd *cobra.Command) {
 	cmd.Flags().String("sovereign-url", "http://localhost:9511", "knowledge-sovereign metrics API URL")
 }
 
-// previewWrite reports whether --dry-run is set, after printing the request
-// the command would have sent. Every home command that writes must return
-// without calling the server when this is true.
+// previewWrite prints the request under --dry-run; a command that writes must then return without sending it.
 func previewWrite(cmd *cobra.Command, urlFlag, operation string, body any) bool {
 	if !dryRun {
 		return false

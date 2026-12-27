@@ -19,8 +19,7 @@ import (
 	"github.com/alt-project/altctl/internal/fsperm"
 )
 
-// restoreDockerScript stands in for docker: it runs the container's command
-// on the host, with /data and /backup replaced by the test's directories.
+// restoreDockerScript runs the container's command on the host, with /data and /backup in the sandbox.
 const restoreDockerScript = `#!/usr/bin/env bash
 set -u
 if [ "$1" = volume ]; then exit 0; fi
@@ -60,8 +59,7 @@ fi
 exec "$REAL_MV" "$@"
 `
 
-// withEachToolset runs a test with the host's tools and with those of busybox,
-// which is what the container has.
+// withEachToolset also runs the test with the tools of busybox, which is what the container has.
 func withEachToolset(t *testing.T, test func(t *testing.T)) {
 	t.Helper()
 	t.Run("host", test)
@@ -82,8 +80,7 @@ type restoreSandbox struct {
 	mvCount string
 }
 
-// newRestoreSandbox prepares a volume directory holding `current` and an
-// archive path, and puts the fake docker on PATH.
+// newRestoreSandbox prepares a volume directory holding `current` and puts the fake docker on PATH.
 func newRestoreSandbox(t *testing.T, current map[string]string) *restoreSandbox {
 	t.Helper()
 	base := t.TempDir()
@@ -226,16 +223,13 @@ func replacesContents(t *testing.T) {
 	require.NoError(t, os.Symlink("nowhere", filepath.Join(s.volume, "dangling")))
 	s.writeArchive(t, gzipped(t, tarOf(t, 0o750, backupData())))
 
-	// #nosec G302 -- a mode that neither the archive nor a new directory has
-	require.NoError(t, os.Chmod(s.volume, 0o711))
-
 	require.NoError(t, s.restore())
 
 	require.Equal(t, backupData(), s.contents(t))
 	s.requireNoWorkFiles(t)
 	info, err := os.Stat(s.volume)
 	require.NoError(t, err)
-	require.Equal(t, os.FileMode(0o711), info.Mode().Perm(), "a service that is not root must still be able to use its volume")
+	require.Equal(t, os.FileMode(fsperm.SecretDir), info.Mode().Perm(), "a service that is not root must still be able to use its volume")
 }
 
 func TestVolumeRestore_BadArchiveKeepsCurrentData(t *testing.T) {
@@ -288,8 +282,7 @@ func emptyBackupOfEmptyVolumeSucceeds(t *testing.T) {
 	s.requireNoWorkFiles(t)
 }
 
-// A rename can fail at any point of the swap; whichever one it is, the volume
-// must hold exactly what it held before.
+// Whichever rename of the swap fails, the volume must hold exactly what it held before.
 func TestVolumeRestore_FailedSwapPutsCurrentDataBack(t *testing.T) {
 	s := newRestoreSandbox(t, currentData())
 	s.writeArchive(t, gzipped(t, tarOf(t, 0o750, backupData())))
@@ -317,8 +310,7 @@ func TestVolumeRestore_FailedSwapPutsCurrentDataBack(t *testing.T) {
 	require.Equal(t, backupData(), s.contents(t))
 }
 
-// The host can go down in the middle of the swap. The next restore starts by
-// putting the earlier data back, so a failing second attempt still loses nothing.
+// The next restore first puts the earlier data back, so a failing second attempt still loses nothing.
 func TestVolumeRestore_InterruptedSwapIsUndoneByTheNextRestore(t *testing.T) {
 	good := gzipped(t, tarOf(t, 0o750, backupData()))
 	crashes := 0

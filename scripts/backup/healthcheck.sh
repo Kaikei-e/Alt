@@ -1,8 +1,5 @@
 #!/bin/bash
-#
-# Container healthcheck: is the schedule still producing backups?
-# Healthy while the newest restic snapshot, as recorded by backup-metrics.sh,
-# is at most MAX_AGE old. A container younger than that has not had its chance.
+# Healthy while the newest restic snapshot, or the container itself, is at most MAX_AGE old.
 
 set -euo pipefail
 
@@ -11,8 +8,7 @@ PROC_DIR="${PROC_DIR:-/proc}"
 # The schedule dumps every hour; this leaves room for a long daily run.
 MAX_AGE=$((3 * 3600))
 
-# Field 22 of stat is the start time in ticks since boot, 100 per second. The
-# command name before it may contain spaces, so count from its closing bracket.
+# Field 22 is the start time in 1/100 s since boot; the command name before it may contain spaces.
 stat="$(<"$PROC_DIR/1/stat")"
 read -ra fields <<< "${stat##*) }"
 read -r uptime _ < "$PROC_DIR/uptime"

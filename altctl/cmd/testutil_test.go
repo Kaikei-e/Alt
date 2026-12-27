@@ -178,8 +178,7 @@ func installFakeComposeClient(t *testing.T) *fakeComposeExecutor {
 	return fake
 }
 
-// resetFlags puts the flags of the command that args name back to their
-// defaults afterwards: cobra keeps parsed values between executions.
+// resetFlags undoes the flags in args after the test: cobra keeps parsed values between executions.
 func resetFlags(t *testing.T, args []string) {
 	t.Helper()
 	command, _, err := rootCmd.Find(args)

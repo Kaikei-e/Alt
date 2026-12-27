@@ -112,9 +112,7 @@ func (v *VolumeBackuper) Backup(ctx context.Context, spec VolumeSpec, outputPath
 	return nil
 }
 
-// Restore replaces the contents of a Docker volume with a tar.gz backup. When
-// it returns an error the volume still holds what it held before; see
-// restore_volume.sh.
+// Restore replaces the contents of a Docker volume with a tar.gz backup, or leaves them as they were on error.
 func (v *VolumeBackuper) Restore(ctx context.Context, spec VolumeSpec, inputPath string) error {
 	if spec.BackupType != BackupTypeTar {
 		return fmt.Errorf("volume %s is not a tar-based volume", spec.Name)

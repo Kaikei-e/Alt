@@ -68,8 +68,7 @@ func TestBuild_NoDeps(t *testing.T) {
 	}
 }
 
-// Per-stack files refer to services of other files, so docker compose rejects
-// a combination of them. dev.yaml and load-test.yaml are outside the aggregate.
+// docker compose rejects per-stack files that refer to services of files left out.
 func TestBuild_UsesTheAggregateFileAndNamesTheServices(t *testing.T) {
 	for _, tc := range []struct {
 		stack string

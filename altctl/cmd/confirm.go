@@ -19,9 +19,7 @@ func addYesFlag(cmd *cobra.Command) {
 	cmd.Flags().BoolP("yes", "y", false, "do not ask before losing data (needed when stdin is not a terminal)")
 }
 
-// confirmLoss names the items that are about to be lost for good and returns
-// nil only when the user agreed, by --yes or by typing "yes" on a terminal.
-// The names go to stderr even with --quiet.
+// confirmLoss names what is about to be lost, even with --quiet, and returns nil only on --yes or a typed "yes".
 func confirmLoss(cmd *cobra.Command, warning string, items []string) error {
 	if len(items) == 0 {
 		return nil
