@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"connectrpc.com/connect/v2"
@@ -53,7 +54,8 @@ type AuthInterceptor struct {
 // The verify key is mandatory: a missing key is indistinguishable from a
 // missing wiring/config step (vs. "auth intentionally disabled"), so this
 // fails closed at startup instead of constructing an interceptor that would
-// silently reject every request.
+// silently reject every request. The issuer and the audience are mandatory too:
+// an empty one would accept a token that names no issuer or audience.
 func NewAuthInterceptor(logger *slog.Logger, key ed25519.PublicKey, issuer, audience string) *AuthInterceptor {
 	if len(key) != ed25519.PublicKeySize {
 		if logger != nil {
@@ -61,12 +63,26 @@ func NewAuthInterceptor(logger *slog.Logger, key ed25519.PublicKey, issuer, audi
 		}
 		panic("alt-butterfly-facade: JWT backend token verify key is missing or not Ed25519; refusing to start auth interceptor (fail-closed)")
 	}
+	if strings.TrimSpace(issuer) == "" || strings.TrimSpace(audience) == "" {
+		panic("alt-butterfly-facade: BACKEND_TOKEN_ISSUER and BACKEND_TOKEN_AUDIENCE must not be blank; refusing to start auth interceptor (fail-closed)")
+	}
 	return &AuthInterceptor{
 		logger:   logger,
 		key:      key,
 		issuer:   issuer,
 		audience: audience,
 	}
+}
+
+func parseClaimID(name, value string) (uuid.UUID, error) {
+	id, err := uuid.Parse(value)
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("invalid %s in token: %w", name, err)
+	}
+	if id == uuid.Nil {
+		return uuid.Nil, fmt.Errorf("invalid %s in token: nil UUID", name)
+	}
+	return id, nil
 }
 
 // ValidateToken validates the JWT token and returns user context.
@@ -122,18 +138,16 @@ func (a *AuthInterceptor) ValidateToken(tokenStr string) (*domain.UserContext, e
 	}
 
 	// Parse user ID
-	userID, err := uuid.Parse(claims.Subject)
-	if err != nil || userID == uuid.Nil {
-		return nil, fmt.Errorf("invalid user ID in token: %w", err)
+	userID, err := parseClaimID("user ID", claims.Subject)
+	if err != nil {
+		return nil, err
 	}
 
 	tenantID := userID
 	if claims.TenantID != "" {
-		parsedTenantID, err := uuid.Parse(claims.TenantID)
-		if err != nil || parsedTenantID == uuid.Nil {
-			return nil, fmt.Errorf("invalid tenant ID in token: %w", err)
+		if tenantID, err = parseClaimID("tenant ID", claims.TenantID); err != nil {
+			return nil, err
 		}
-		tenantID = parsedTenantID
 	}
 
 	// Get expiration and issued-at times
