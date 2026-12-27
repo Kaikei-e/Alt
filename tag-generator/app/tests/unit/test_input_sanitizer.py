@@ -438,7 +438,7 @@ class TestInputSanitizerHTMLReadability:
 
     def test_slash_in_an_opening_code_tag_does_not_leak_the_code(self, sanitizer: InputSanitizer) -> None:
         """HTML ignores the slash in <code/>, so the block runs to </code>."""
-        prose = "<p>Real prose about storage engines and how they keep pages on disk.</p>" * 5
+        prose = "<p>Real prose about storage engines and how they keep pages on disk.</p>" * 3
         html = f"<html><body><article>{prose}<code/>leaked_identifier = 42</code>{prose}</article></body></html>"
 
         result = sanitizer.sanitize("Storage engines", html, "https://example.com/a")
