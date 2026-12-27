@@ -199,6 +199,27 @@ describe("createReadTodayQueueStore", () => {
 		expect(store.isQueued("art-1")).toBe(true);
 	});
 
+	it("keeps a removed article out when another one is removed after the overlay has expired", async () => {
+		let nowMs = 2_000_000;
+		const store = createReadTodayQueueStore({
+			now: () => nowMs,
+			getQueue: vi.fn(async () => ({
+				items: ["art-1", "art-2", "art-3"].map((id) => makeQueueItem(id)),
+				cap: 7,
+				readCountSince: 0,
+			})),
+			queueItem: vi.fn(),
+			unqueueItem: vi.fn(async () => {}),
+		});
+
+		await store.refresh();
+		await store.unqueue("art-1");
+		nowMs += 16_000;
+		await store.unqueue("art-2");
+
+		expect(store.items.map((i) => i.articleId)).toEqual(["art-3"]);
+	});
+
 	it("rolls back optimistic removal if unqueue fails", async () => {
 		const store = createReadTodayQueueStore({
 			getQueue: vi.fn(async () => ({

@@ -697,6 +697,83 @@ describe("/today page", () => {
 		expect(live?.textContent?.trim()).toBe("Hidden from revisit");
 	});
 
+	/** Two presses on one spot of the screen, 120 ms apart, whatever is under it by then. */
+	async function pressTwice(button: Element) {
+		const box = button.getBoundingClientRect();
+		const press = () =>
+			document
+				.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
+				?.dispatchEvent(
+					new MouseEvent("click", { bubbles: true, cancelable: true }),
+				);
+		press();
+		await settle();
+		press();
+		await settle();
+	}
+
+	function queueOf(count: number) {
+		return {
+			items: Array.from({ length: count }, (_, i) => ({
+				articleId: `art-${i + 1}`,
+				title: `Queued story ${i + 1}`,
+				url: `https://news.example.com/${i + 1}`,
+				sourceName: "News Daily",
+				imageUrl: "",
+				queuedAt: new Date(),
+				expiresAt: new Date(Date.now() + 10 * 3600_000),
+			})),
+			cap: 7,
+			readCountSince: 0,
+		};
+	}
+
+	it("removes one article when Remove is pressed twice", async () => {
+		vi.mocked(getReadTodayQueue).mockResolvedValue(queueOf(3));
+		await render(Page);
+		await settle();
+
+		await pressTwice(
+			page
+				.getByRole("button", { name: "Remove Queued story 1", exact: true })
+				.element(),
+		);
+
+		expect(
+			vi.mocked(unqueueArticle).mock.calls.map(([, input]) => input.articleId),
+		).toEqual(["art-1"]);
+
+		await settle(500);
+		await page
+			.getByRole("button", { name: "Remove Queued story 2", exact: true })
+			.click();
+		expect(unqueueArticle).toHaveBeenCalledTimes(2);
+	});
+
+	it("hides one takeaway when Hide is pressed twice", async () => {
+		mockRevisit(
+			[1, 2, 3].map((n) =>
+				revisitFixture({
+					annotationId: `note-${n}`,
+					articleTitle: `Story ${n}`,
+				}),
+			),
+		);
+		vi.mocked(hideTakeawayFromRevisit).mockResolvedValue(undefined);
+		await render(Page);
+		await settle();
+
+		await pressTwice(
+			page
+				.getByRole("button", { name: 'Hide "Story 1" from revisit' })
+				.element(),
+		);
+
+		expect(
+			vi.mocked(hideTakeawayFromRevisit).mock.calls.map(([, id]) => id),
+		).toEqual(["note-1"]);
+	});
+
 	it("moves focus to the next row's title after Hide, and to the heading when none is left", async () => {
 		mockRevisit([
 			revisitFixture(),
