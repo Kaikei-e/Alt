@@ -220,10 +220,19 @@ impl RecapDao {
     ) -> Result<Vec<GenreWithSummary>> {
         let rows = sqlx::query(
             r"
-            SELECT genre AS genre_name, summary_ja, title_ja, bullets_ja
-            FROM recap_outputs
-            WHERE job_id = $1
-            ORDER BY genre
+            WITH assigned AS (
+                SELECT refine_decision->>'final_genre' AS genre, COUNT(*) AS article_count
+                FROM recap_genre_learning_results
+                WHERE job_id = $1
+                GROUP BY 1
+            )
+            SELECT ro.genre AS genre_name, ro.summary_ja, ro.title_ja, ro.bullets_ja,
+                   COALESCE(a.article_count, 0) AS article_count
+            FROM recap_outputs ro
+            LEFT JOIN assigned a
+                ON a.genre = regexp_replace(ro.genre, '_[0-9]{3}$', '')
+            WHERE ro.job_id = $1
+            ORDER BY ro.genre
             ",
         )
         .bind(job_id)
@@ -238,7 +247,7 @@ impl RecapDao {
                 summary_ja: row.try_get("summary_ja").ok(),
                 title_ja: row.try_get("title_ja").ok(),
                 bullets_ja: row.try_get("bullets_ja").ok(),
-                article_count: 0,
+                article_count: row.try_get("article_count")?,
             });
         }
 

@@ -15,7 +15,6 @@ use crate::store::dao::{JobStatus, RecapDao};
 use crate::store::models::{GenreWithSummary, MorningLetter, MorningLetterSource};
 use crate::util::retry::RetryConfig;
 use anyhow::{Context, Result};
-use std::collections::HashMap;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -374,7 +373,7 @@ fn build_overnight_groups(
 ) -> (Vec<(Uuid, Uuid, bool)>, Vec<MorningLetterGroupInput>) {
     // Build groups and collect article metadata for Morning Letter generation
     let mut groups = Vec::new();
-    let mut group_articles: HashMap<Uuid, Vec<RepresentativeSentence>> = HashMap::new();
+    let mut overnight_groups = Vec::new();
 
     for article in articles {
         let group_id = Uuid::new_v4();
@@ -388,7 +387,10 @@ fn build_overnight_groups(
                 article_id: Some(article.id.clone()),
                 is_centroid: true,
             };
-            group_articles.entry(group_id).or_default().push(repr);
+            overnight_groups.push(MorningLetterGroupInput {
+                group_id,
+                articles: vec![repr],
+            });
             for dup_id_str in &article.duplicates {
                 if let Ok(dup_id) = Uuid::parse_str(dup_id_str) {
                     groups.push((group_id, dup_id, false));
@@ -399,10 +401,6 @@ fn build_overnight_groups(
         }
     }
 
-    let overnight_groups: Vec<MorningLetterGroupInput> = group_articles
-        .into_iter()
-        .map(|(group_id, articles)| MorningLetterGroupInput { group_id, articles })
-        .collect();
     (groups, cap_overnight_groups_for_prompt(overnight_groups))
 }
 
@@ -435,8 +433,10 @@ fn build_recap_inputs(
     // news-creator requires each recap to have at least
     // one bullet (Pydantic `min_length=1`). Drop empties
     // so 422 validation errors never reach the LLM path.
-    genres
-        .iter()
+    let mut by_weight: Vec<_> = genres.iter().collect();
+    by_weight.sort_by_key(|g| std::cmp::Reverse(g.article_count));
+    by_weight
+        .into_iter()
         .filter_map(|g| {
             let (title, bullets) = extract_title_and_bullets_from_genre(g);
             if bullets.is_empty() {
@@ -650,15 +650,17 @@ fn build_through_line(
 }
 
 /// Pick up to `max` display labels from the Morning Letter sections,
-/// skipping generic titles that add no editorial value.
+/// skipping the fixed sections and generic titles that add no editorial value.
 fn editorial_labels_for(
     sections: &[crate::clients::news_creator::models::MorningLetterResponseSection],
     max: usize,
 ) -> Vec<&str> {
-    const GENERIC: [&str; 6] = [
+    const FIXED_SECTIONS: [&str; 2] = ["top3", "what_changed"];
+    const GENERIC: [&str; 7] = [
         "need to know",
         "today's headlines",
         "top stories",
+        "top 3 stories",
         "what changed",
         "overview",
         "summary",
@@ -666,7 +668,7 @@ fn editorial_labels_for(
     let mut picked = Vec::with_capacity(max);
     for s in sections {
         let t = s.title.trim();
-        if t.is_empty() {
+        if t.is_empty() || FIXED_SECTIONS.contains(&s.key.as_str()) {
             continue;
         }
         if GENERIC.iter().any(|g| g.eq_ignore_ascii_case(t)) {
