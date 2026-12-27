@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -21,14 +22,15 @@ var questionPeriodPattern = regexp.MustCompile(
 		`|(since\s+)?(?:\b(today|yesterday)\b|^(Today|Yesterday)\b|\b((?i:this|last)\s+(?:week|month))\b)` +
 		`|\b(?i:past|last)\s+([0-9]{1,3})\s+(day|week|month)s?\b`)
 
+// unlimitedIntents need articles from outside the period a question mentions.
+var unlimitedIntents = []IntentType{
+	IntentCausalExplanation, IntentComparison, IntentFactCheck, IntentArticleScoped,
+}
+
 // questionPeriod returns the span of publication time a question asks about,
 // or nil when it names none, or more than one.
-//
-// Causes, comparisons and fact checks are never limited: their answers need
-// articles from outside the period the question mentions.
 func questionPeriod(question string, intent IntentType, now time.Time) *domain.Period {
-	switch intent {
-	case IntentCausalExplanation, IntentComparison, IntentFactCheck, IntentArticleScoped:
+	if slices.Contains(unlimitedIntents, intent) {
 		return nil
 	}
 	matches := questionPeriodPattern.FindAllStringSubmatch(question, -1)
