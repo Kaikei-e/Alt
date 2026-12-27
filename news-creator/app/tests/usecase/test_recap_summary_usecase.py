@@ -3227,7 +3227,7 @@ async def test_thin_evidence_allows_single_bullet() -> None:
 
 @pytest.mark.asyncio
 async def test_short_bullets_trigger_quality_retry() -> None:
-    """Bullets averaging under MIN_AVG_BULLET_LENGTH should trigger retry."""
+    """Stubs written from plenty of material should trigger a retry."""
     min_avg_bullet_length = 300
     config = _create_mock_config()
     config.recap_summary_num_predict = 4000
@@ -3309,12 +3309,12 @@ async def test_short_bullets_trigger_quality_retry() -> None:
                 cluster_id=0,
                 representative_sentences=[
                     RepresentativeSentence(
-                        text="Google released new AI model with faster inference.",
+                        text="The town reported another change to its services. " * 40,
                         source_url="https://a.com/1",
                         article_id="a1",
                     ),
                     RepresentativeSentence(
-                        text="Japan published new AI guidelines.",
+                        text="The library explained how the new hours work. " * 40,
                         source_url="https://a.com/2",
                         article_id="a2",
                     ),
@@ -3337,6 +3337,56 @@ async def test_short_bullets_trigger_quality_retry() -> None:
     assert avg_len >= min_avg_bullet_length, (
         f"Average bullet length {avg_len:.0f} < {min_avg_bullet_length} after retry"
     )
+
+
+@pytest.mark.asyncio
+async def test_short_bullets_from_little_material_are_accepted() -> None:
+    """Asking again cannot add facts the material does not have."""
+    config = _create_mock_config()
+    config.recap_min_avg_bullet_length = 300
+    bullet = "架空の学校は、来年度から新しい授業を始めると発表した。授業は地域の施設を使って週に一度行う。"
+    llm_provider = AsyncMock()
+    llm_provider.chat_generate.return_value = {
+        "message": {
+            "content": json.dumps(
+                {
+                    "title": "架空の学校の新しい授業",
+                    "bullets": [f"{bullet}[1]"],
+                    "language": "ja",
+                }
+            )
+        },
+        "model": "test-model",
+    }
+    request = _three_day_request(
+        "education",
+        "架空の学校は、来年度から新しい授業を始めると発表した。",
+        "授業は地域の施設を使って週に一度行う予定である。",
+    )
+
+    response = await RecapSummaryUsecase(
+        config=config, llm_provider=llm_provider
+    ).generate_summary(request)
+
+    assert llm_provider.chat_generate.await_count == 1
+    assert response.metadata.is_degraded is False
+
+
+def test_3days_prompt_lets_the_material_set_the_length_and_content() -> None:
+    usecase = RecapSummaryUsecase(config=_create_mock_config(), llm_provider=Mock())
+
+    prompt = usecase._build_prompt(
+        _three_day_request("education", "架空の学校が授業を始める。"), max_bullets=4
+    )
+
+    for demand in ("400", "4〜8文", "短い1〜2文の bullet は禁止", "4要素"):
+        assert demand not in prompt
+    assert "長さは材料に合わせる" in prompt
+    assert "理由・影響・今後の予定は、入力に書かれているときだけ書く" in prompt
+    assert "入力に無い数値は作らない" in prompt
+    # The example must not offer real names a summary could copy.
+    for name in ("Microsoft", "Azure", "AWS", "Google", "日本政府"):
+        assert name not in prompt
 
 
 @pytest.mark.asyncio
