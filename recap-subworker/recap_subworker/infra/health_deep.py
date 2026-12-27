@@ -8,7 +8,10 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
+import structlog
 from prometheus_client import REGISTRY, Gauge
+
+logger = structlog.get_logger(__name__)
 
 Status = Literal["pass", "warn", "fail"]
 Reason = Literal["timeout", "unavailable", "not_ready"]
@@ -180,7 +183,8 @@ class DeepHealthRunner:
             if not fut.done():
                 fut.set_exception(asyncio.CancelledError())
             raise
-        except RuntimeError as exc:
+        except Exception as exc:
+            logger.exception("Deep health check failed")
             async with self._lock:
                 self._inflight = None
             if not fut.done():
