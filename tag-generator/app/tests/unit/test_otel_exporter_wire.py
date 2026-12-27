@@ -19,6 +19,7 @@ import gzip
 import os
 import subprocess
 import sys
+import textwrap
 import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -392,3 +393,59 @@ def test_disabled_returns_noop_without_token_file(monkeypatch: pytest.MonkeyPatc
     shutdown = init_otel_provider(OTelConfig())
     assert callable(shutdown)
     shutdown()
+
+
+def _run_logging_service_in_subprocess(token_file: Path, endpoint: str, *, timeout: float) -> float:
+    """Log one line through the service's own logging setup; return how long the telemetry shutdown took."""
+    code = """
+        import time
+        import opentelemetry.trace as trace_api
+        import structlog
+        from tag_generator.infra.logging_config import setup_logging
+        from tag_generator.infra.otel import init_otel_provider
+
+        shutdown = init_otel_provider()
+        setup_logging(enable_otel=True)
+        with trace_api.get_tracer("wire-client").start_as_current_span("batch"):
+            structlog.get_logger("tag_generator").info("batch finished")
+        started = time.monotonic()
+        shutdown()
+        with open("elapsed", "w") as f:
+            f.write(str(time.monotonic() - started))
+    """
+    subprocess.run(  # noqa: S603 - fixed argv built in this test
+        [sys.executable, "-c", textwrap.dedent(code)],
+        env=os.environ
+        | {
+            "PYTHONPATH": os.pathsep.join(sys.path),
+            "OTEL_ENABLED": "true",
+            "RASK_INGEST_TOKEN_FILE": str(token_file),
+            "OTEL_EXPORTER_OTLP_ENDPOINT": endpoint,
+        },
+        cwd=token_file.parent,
+        capture_output=True,
+        timeout=timeout,
+        check=True,
+    )
+    return float((token_file.parent / "elapsed").read_text())
+
+
+def test_one_log_line_reaches_the_collector_once(rask_token_file: Path, otlp_server: _WireHTTPServer) -> None:
+    _run_logging_service_in_subprocess(rask_token_file, f"http://127.0.0.1:{otlp_server.server_port}", timeout=60)
+
+    bodies = [
+        body
+        for request in otlp_server.requests
+        if request["path"] == "/v1/logs"
+        for body in _decode_logs(request["body"], request["content_encoding"])
+    ]
+    assert len([body for body in bodies if "batch finished" in body]) == 1
+
+
+def test_shutdown_ends_soon_when_the_collector_is_absent(rask_token_file: Path) -> None:
+    """The container is killed 10 s after SIGTERM, and other clean-up needs part of that."""
+    limit_seconds = 4
+
+    elapsed = _run_logging_service_in_subprocess(rask_token_file, "http://127.0.0.1:1", timeout=30)
+
+    assert elapsed < limit_seconds
