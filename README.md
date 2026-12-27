@@ -114,7 +114,7 @@ curl -fsS http://localhost:7700/health                               # Meilisear
 
 If port 8080 is already in use, `altctl init` selects another free port for `PLECTO_ADMIN_HOST_PORT` and writes it to `.env`.
 
-The quick start already runs `ai`. Add more capabilities one stack at a time with `./bin/altctl up <stack>`:
+The quick start already runs `ai`. Add more capabilities one stack at a time with `./bin/altctl up <stack>`. The menu lists Ask Augur, Recap, Themes and Acolyte only after you add their stack:
 
 | Stack | Adds | GPU |
 | :--- | :--- | :--- |

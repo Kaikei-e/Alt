@@ -173,6 +173,7 @@ services:
     environment:
       - PORT=4173
       - ORIGIN=${ORIGIN:-http://localhost}
+      - OPTIONAL_STACKS=${OPTIONAL_STACKS:-all}
       # The nginx cutover took `client_max_body_size 32m` with it, and that
       # directive was the authoritative limit precisely because this value was
       # Infinity. plecto's manifest declares no body limit, so adapter-node is
