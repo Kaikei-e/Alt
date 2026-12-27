@@ -20,6 +20,8 @@ declare global {
 		}
 		interface PageState {
 			reader?: import("#lib/reader/types.js").ReaderOverlayRouteState;
+			/** The panels open on this history entry, the last opened at the end. */
+			panels?: string[];
 		}
 		// interface Platform {}
 	}

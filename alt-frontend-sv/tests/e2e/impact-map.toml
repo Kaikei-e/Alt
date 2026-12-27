@@ -119,6 +119,22 @@ specs = [
 ]
 
 [[rules]]
+name = "panels-close-on-back"
+paths = [
+  "src/lib/panels",
+  "src/lib/components/ui/dialog/dialog.svelte",
+  "src/lib/components/ui/sheet/sheet.svelte",
+]
+specs = [
+  "tests/e2e/mobile/back-closes-panel.spec.ts",
+  "tests/e2e/desktop/admin/knowledge-home.spec.ts",
+  "tests/e2e/desktop/feeds/tag-verse.spec.ts",
+  "tests/e2e/desktop/settings/feeds.spec.ts",
+  "tests/e2e/mobile/feeds/swipe.spec.ts",
+  "tests/e2e/mobile/recap/job-status.spec.ts",
+]
+
+[[rules]]
 name = "articles-by-tag"
 routes = [
   "src/routes/(app)/articles/by-tag",

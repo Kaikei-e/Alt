@@ -24,6 +24,7 @@ import type {
 	ConnectFeedSource,
 	FeedInflowStatItem,
 } from "#lib/connect/feeds.js";
+import { closeOnBack } from "#lib/panels/close-on-back.svelte.js";
 import type { FeedLink } from "#lib/schema/feedLink.js";
 import { feedUrlSchema } from "#lib/schema/validation/feedUrlSchema.js";
 import { isDesktop } from "#lib/stores/viewport.svelte.js";
@@ -66,6 +67,17 @@ let inflowError = $state<string | null>(null);
 
 // Mobile-only state
 let showAddForm = $state(false);
+
+closeOnBack(
+	() => showAddForm,
+	() => {
+		showAddForm = false;
+	},
+);
+closeOnBack(
+	() => isDeleteDialogOpen && !isDesktop(),
+	() => handleDialogOpenChange(false),
+);
 
 onMount(() => {
 	void loadSubscriptions();

@@ -9,7 +9,9 @@ vi.mock("$app/navigation", () => ({
 
 vi.mock("$app/state", async () => {
 	const { SvelteURL } = await import("svelte/reactivity");
-	return { page: { url: new SvelteURL("http://localhost/recap") } };
+	return {
+		page: { url: new SvelteURL("http://localhost/recap"), state: {} },
+	};
 });
 
 vi.mock("#lib/connect/index.js", { spy: true });

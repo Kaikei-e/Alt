@@ -4,6 +4,8 @@ import { render } from "vitest-browser-svelte";
 import type { ConnectFeedSource } from "#lib/connect/index.js";
 import LensModal from "./LensModal.svelte";
 
+vi.mock("$app/navigation", () => ({ goto: vi.fn() }));
+
 const sources: ConnectFeedSource[] = [
 	{
 		id: "source-1",

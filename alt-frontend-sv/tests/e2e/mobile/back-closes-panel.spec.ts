@@ -19,7 +19,7 @@ const TYPED_URL = "https://example.com/half-typed.xml";
 interface Panel {
 	name: string;
 	route: string;
-	prepare?: (page: Page) => Promise<void>;
+	prepare?: (page: Page) => Promise<unknown>;
 	open: (page: Page) => Promise<void>;
 	panel: (page: Page) => Locator;
 	/** Closes it with its own control. */
@@ -27,7 +27,10 @@ interface Panel {
 }
 
 const dialogClose = (page: Page) =>
-	page.getByRole("dialog").getByRole("button", { name: /^close/i }).last();
+	page
+		.getByRole("dialog")
+		.getByRole("button", { name: /^close/i })
+		.last();
 
 async function prepareFeedSettings(page: Page) {
 	await page.route(CONNECT_RSS_PATHS.listRSSFeedLinks, (route) =>
@@ -103,7 +106,8 @@ const PANELS: Panel[] = [
 		name: "the add-feed form",
 		route: "settings/feeds",
 		prepare: prepareFeedSettings,
-		open: (page) => page.getByRole("button", { name: "Add a new feed" }).click(),
+		open: (page) =>
+			page.getByRole("button", { name: "Add a new feed" }).click(),
 		panel: (page) => page.getByPlaceholder("https://example.com/feed.xml"),
 		close: (page) => page.getByRole("button", { name: "Cancel" }).click(),
 	},
@@ -200,7 +204,7 @@ test.describe("back with a panel open", () => {
 		await expect(page).toHaveURL(/\/today$/);
 	});
 
-	test("keeps the place on the page and what was typed", async ({ page }) => {
+	test("keeps what was typed", async ({ page }) => {
 		const form = panelNamed("the add-feed form");
 		await arrive(page, form);
 		await form.open(page);
@@ -209,20 +213,24 @@ test.describe("back with a panel open", () => {
 		await expect(form.panel(page)).toBeHidden();
 		await form.open(page);
 		await expect(form.panel(page)).toHaveValue(TYPED_URL);
+	});
 
-		const inflow = page.getByRole("heading", { name: "Inflow, last 30 days" });
-		await inflow.scrollIntoViewIfNeeded();
-		await page.evaluate(() => window.scrollBy(0, 200));
-		const y = await page.evaluate(() => Math.round(window.scrollY));
+	test("keeps the place on the page", async ({ page }) => {
+		await page.setViewportSize({ width: 390, height: 420 });
+		const details = panelNamed("the job details");
+		await arrive(page, details);
+		const scrollY = () => page.evaluate(() => Math.round(window.scrollY));
+		await page
+			.getByTestId("mobile-job-card")
+			.first()
+			.evaluate((card) => card.scrollIntoView({ block: "center" }));
+		const y = await scrollY();
 		expect(y).toBeGreaterThan(0);
-		const opml = panelNamed("the OPML import result");
-		await opml.open(page);
-		await expect(opml.panel(page)).toBeVisible();
+		await details.open(page);
+		await expect(details.panel(page)).toBeVisible();
 		await page.goBack();
-		await expect(opml.panel(page)).toBeHidden();
-		await expect
-			.poll(() => page.evaluate(() => Math.round(window.scrollY)))
-			.toBe(y);
+		await expect(details.panel(page)).toBeHidden();
+		expect(await scrollY()).toBe(y);
 	});
 
 	test("closes two panels one at a time, last opened first", async ({
@@ -241,6 +249,31 @@ test.describe("back with a panel open", () => {
 		await expect(form.panel(page)).toHaveValue(TYPED_URL);
 		await page.goBack();
 		await expect(form.panel(page)).toBeHidden();
+		await page.goBack();
+		await expect(page).toHaveURL(/\/today$/);
+	});
+
+	test("keeps the delete confirmation when the phone is turned", async ({
+		page,
+	}) => {
+		const confirm = panelNamed("the delete confirmation");
+		await arrive(page, confirm);
+		await confirm.open(page);
+		await expect(confirm.panel(page)).toBeVisible();
+		const turned = page.getByRole("dialog", { name: "Delete Feed Link?" });
+		for (let i = 0; i < 2; i++) {
+			await page.setViewportSize({ width: 851, height: 393 });
+			await expect(turned).toBeVisible();
+			await page.setViewportSize({ width: 393, height: 727 });
+			await expect(turned).toBeHidden();
+			await expect(confirm.panel(page)).toBeVisible();
+		}
+		await page.setViewportSize({ width: 851, height: 393 });
+		await expect(turned).toBeVisible();
+
+		await page.goBack();
+		await expect(turned).toBeHidden();
+		await expect(page).toHaveURL(/\/settings\/feeds$/);
 		await page.goBack();
 		await expect(page).toHaveURL(/\/today$/);
 	});

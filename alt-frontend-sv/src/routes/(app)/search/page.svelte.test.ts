@@ -15,6 +15,7 @@ const { pageState } = vi.hoisted(() => {
 			set url(next: URL) {
 				value.url = next;
 			},
+			state: {},
 		},
 	};
 });
