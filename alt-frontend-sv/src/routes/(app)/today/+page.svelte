@@ -1,5 +1,6 @@
 <script lang="ts">
 import { onMount, tick } from "svelte";
+import Toast from "#lib/components/knowledge-home/Toast.svelte";
 import {
 	AnnotationStance,
 	hideTakeawayFromRevisit,
@@ -27,11 +28,12 @@ import { ReadingSurface } from "#lib/reading/reading-events.js";
 import TakeawayEntry from "#lib/reading/TakeawayEntry.svelte";
 import { sourceTitleOf } from "#lib/reading/themes-format.js";
 import { dropDraft, keepDraft } from "#lib/stores/draft.svelte.js";
+import { useToastStore } from "#lib/stores/toast.svelte.js";
 import { page } from "$app/state";
 
 const presses = createPressHold();
 
-let removeError = $state<string | null>(null);
+const toast = useToastStore();
 let queueNotice = $state<string | null>(null);
 let liveMessage = $state("");
 let revisitItems = $state<RevisitTakeawayView[]>([]);
@@ -84,7 +86,6 @@ const dateStr = new Date().toLocaleDateString("en-US", {
 });
 
 function loadQueue() {
-	removeError = null;
 	void readTodayQueue.refresh().catch(() => {
 		// Error state is exposed via readTodayQueue.error
 	});
@@ -228,14 +229,12 @@ function revisitAugurHref(item: RevisitTakeawayView): string {
 }
 
 async function handleRemove(item: ReadTodayQueueItem) {
-	removeError = null;
 	presses.start();
 	try {
 		await readTodayQueue.unqueue(item.articleId);
 		liveMessage = `Removed ${item.title}`;
 	} catch {
-		removeError = "Could not remove article. Please try again.";
-		liveMessage = removeError;
+		toast.push("Could not remove article. Please try again.", "error", 4000);
 	}
 }
 </script>
@@ -247,6 +246,8 @@ async function handleRemove(item: ReadTodayQueueItem) {
 <div class="sr-only" aria-live="polite" aria-atomic="true">
 	{liveMessage}
 </div>
+
+<Toast items={toast.items} onDismiss={toast.remove} />
 
 <div class="today-page" onclickcapture={presses.drop}>
 	<header class="today-header">
@@ -266,12 +267,6 @@ async function handleRemove(item: ReadTodayQueueItem) {
 		{#if queueNotice}
 			<p class="inline-notice" role="status" data-testid="today-queue-notice">
 				{queueNotice}
-			</p>
-		{/if}
-
-		{#if removeError}
-			<p class="inline-error" role="alert" data-testid="today-remove-error">
-				{removeError}
 			</p>
 		{/if}
 
