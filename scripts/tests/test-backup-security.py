@@ -553,8 +553,8 @@ class TestRestoreVerifyScript(unittest.TestCase):
             res, log = run_restore_verify(self.script_path, tmpdir, ["--skip-cleanup"])
             assert res.returncode == 0, f"{res.stdout}\n{res.stderr}"
             assert "postgres:17-alpine" not in log, log
-            assert "postgres:18.6-alpine" in log, log
-            assert "postgres:18.6-bookworm" not in log, log
+            assert "postgres:18.7-alpine" in log, log
+            assert "postgres:18.7-bookworm" not in log, log
             assert "alt-recap-db" in log, log
             assert "shared_preload_libraries=pg_cron" in log, log
             assert "cron.database_name=verify_db" in log, log
