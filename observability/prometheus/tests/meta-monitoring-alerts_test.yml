@@ -175,6 +175,50 @@ tests:
         alertname: AlertmanagerNotificationsFailing
         exp_alerts: []
 
+  # The channel is dead and only one ticket is open. Alertmanager retries a
+  # rejected ticket every 30 minutes, so failures are half an hour apart.
+  - interval: 1m
+    input_series:
+      - series: 'alertmanager_notifications_total{job="alertmanager",instance="alertmanager:9093",integration="pushover"}'
+        values: '0x60 1x29 2x29 3x60'
+      - series: 'alertmanager_notifications_failed_total{job="alertmanager",instance="alertmanager:9093",integration="pushover",reason="clientError"}'
+        values: '0x60 1x29 2x29 3x60'
+    alert_rule_test:
+      - eval_time: 80m
+        alertname: AlertmanagerNotificationsFailing
+        exp_alerts: []
+      - eval_time: 100m
+        alertname: AlertmanagerNotificationsFailing
+        exp_alerts:
+          - exp_labels:
+              severity: page
+              stack: monitoring
+              integration: pushover
+            exp_annotations:
+              summary: "Alertmanager pushover delivery failing (100%)"
+              description: |
+                Notifications are being attempted and rejected. Alt sends few
+                enough of them that any sustained ratio here means the channel is
+                down rather than degraded — an expired Pushover token, an
+                exhausted quota, or the host having no egress.
+                Check: docker compose -f compose/observability.yaml -p alt logs alertmanager
+                then the credential files behind /run/secrets in that container.
+
+  # The heartbeat goes out every minute and two of sixty time out.
+  - interval: 1m
+    input_series:
+      - series: 'alertmanager_notifications_total{job="alertmanager",instance="alertmanager:9093",integration="webhook"}'
+        values: '0+1x120'
+      - series: 'alertmanager_notifications_failed_total{job="alertmanager",instance="alertmanager:9093",integration="webhook",reason="contextDeadlineExceeded"}'
+        values: '0x60 1x5 2x60'
+    alert_rule_test:
+      - eval_time: 65m
+        alertname: AlertmanagerNotificationsFailing
+        exp_alerts: []
+      - eval_time: 80m
+        alertname: AlertmanagerNotificationsFailing
+        exp_alerts: []
+
   # Idle: no notifications sent at all. The ratio is 0/0 and must stay quiet —
   # this is the case that decides whether the meta-monitor is trustworthy on a
   # night when nothing happens.
