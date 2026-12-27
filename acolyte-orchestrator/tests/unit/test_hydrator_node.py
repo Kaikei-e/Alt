@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 import pytest
 from structlog.testing import capture_logs
 
+from acolyte.domain.source_map import SourceMap
 from acolyte.port.article_content import ArticleContent
 from acolyte.usecase.graph.nodes.hydrator_node import HydratorNode
 from tests.fake_article_content import FakeArticleContent
@@ -69,6 +70,33 @@ async def test_recaps_are_not_fetched() -> None:
     )
 
     assert list(result["hydrated_evidence"]) == ["art-1"]
+
+
+@pytest.mark.asyncio
+async def test_article_links_are_recorded_under_the_short_ids_already_given() -> None:
+    sources = SourceMap()
+    for article_id in ("art-1", "art-2", "art-3"):
+        sources.register(article_id, f"Title {article_id}", published_at="2026-11-03T00:00:00Z")
+    content = FakeArticleContent(
+        {"art-1": "Body.", "art-3": "Body."},
+        failing={"art-2"},
+        urls={"art-1": "https://example.com/1", "art-3": "https://example.com/3"},
+    )
+    evidence = [_article("art-3"), _article("art-2"), _article("art-1")]
+
+    result = await _node(content)(
+        {"user_id": USER_ID, "curated_by_section": {"s": evidence}, "source_map": sources.to_dict()}
+    )
+
+    entries = SourceMap.from_dict(result["source_map"]).all_entries()
+    assert [(e.short_id, e.source_id, e.url) for e in entries] == [
+        ("S1", "art-1", "https://example.com/1"),
+        ("S2", "art-2", ""),
+        ("S3", "art-3", "https://example.com/3"),
+    ]
+    assert {(e.title, e.published_at) for e in entries if e.source_id == "art-1"} == {
+        ("Title art-1", "2026-11-03T00:00:00Z")
+    }
 
 
 @pytest.mark.asyncio

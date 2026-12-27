@@ -13,6 +13,7 @@ import structlog
 from acolyte.config.settings import Settings
 from acolyte.domain.claim import ClaimPlannerOutput
 from acolyte.domain.claim_assignment import assign_claim_evidence
+from acolyte.domain.claim_fidelity import claim_or_quotes
 from acolyte.domain.claim_synthesis import derive_source_claim_ids, group_analysis_claims, select_summary_claims
 from acolyte.domain.prompt_safety import escape_xml_delimiters, neutralize_evidence_line
 from acolyte.domain.report_subject import derive_subject
@@ -41,6 +42,7 @@ make the same point into one claim, and cite every source that supports it.
 - Use each fact in exactly one claim: do not use the same quote (fact) in more than one claim.
   The same article may support different claims with different facts.
 - Give a claim up to {max_quotes} supporting quotes, each copied verbatim from the facts above.
+- Keep every name, place, number and date of those quotes in the claim text, and add none that they lack.
 {contract_instructions}
 Wrap your response in <section_plan> tags:
 <section_plan>
@@ -148,9 +150,11 @@ def _format_analysis_claims(claims: list[dict]) -> str:
     lines = []
     for i, claim in enumerate(claims, 1):
         claim_ref = f"[{claim['claim_id']}] " if claim.get("claim_id") else ""
-        line = f"{i}. {claim_ref}[{claim.get('claim_type', 'factual')}] {escape_xml_delimiters(str(claim.get('claim', '')))}"
+        text = str(claim.get("claim", ""))
+        line = f"{i}. {claim_ref}[{claim.get('claim_type', 'factual')}] {escape_xml_delimiters(text)}"
         for q in claim.get("supporting_quotes", []):
-            line += f'\n   Quote: "{escape_xml_delimiters(str(q))}"'
+            if str(q) not in text:
+                line += f'\n   Quote: "{escape_xml_delimiters(str(q))}"'
         eids = claim.get("evidence_ids", [])
         if eids:
             line += f"\n   Evidence: {', '.join(eids)}"
@@ -197,12 +201,13 @@ def _rank_facts_for_synthesis(facts: list[dict]) -> list[dict]:
 def _fact_to_synthesis_claim(fact: dict, *, claim_id: str = "") -> dict:
     """Convert an extracted fact into a synthesis claim dict."""
     quote = fact.get("quote", fact.get("verbatim_quote", ""))
+    quotes = [quote] if quote else []
     return {
         "claim_id": claim_id,
-        "claim": fact.get("claim", quote),
+        "claim": claim_or_quotes(fact.get("claim", quote), quotes),
         "claim_type": "synthesis",
         "evidence_ids": [fact["source_id"]] if fact.get("source_id") else [],
-        "supporting_quotes": [quote] if quote else [],
+        "supporting_quotes": quotes,
         "numeric_facts": fact.get("numeric_facts", []),
         "novelty_against": [],
         "must_cite": True,
@@ -392,11 +397,18 @@ class SectionPlannerNode:
                 for cd in claim_dicts:
                     cd["source_claim_ids"] = derive_source_claim_ids(cd, analysis_claims)
             else:
+                planned_texts = {cd["claim"] for cd in claim_dicts}
                 claim_dicts = assign_claim_evidence(
                     claim_dicts,
                     section_facts,
                     max_quotes=self._settings.claim_max_quotes,
                     min_overlap=self._settings.claim_fact_min_overlap,
+                )
+                logger.info(
+                    "section_claims_restored",
+                    section_key=key,
+                    claims=len(claim_dicts),
+                    restored=sum(cd["claim"] not in planned_texts for cd in claim_dicts),
                 )
             for i, cd in enumerate(claim_dicts, 1):
                 cd["claim_id"] = f"{key}-{i}"

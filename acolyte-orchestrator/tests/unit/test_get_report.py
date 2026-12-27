@@ -130,9 +130,25 @@ async def test_get_nonexistent_report() -> None:
     assert result_sections == []
 
 
+_CITATION_WITHOUT_SOURCE_DETAILS = {
+    "claim_id": "analysis-1",
+    "source_id": "art-1",
+    "source_type": "article",
+    "quote": "AI grew 20%",
+}
+_CITATION_WITH_SOURCE_DETAILS = {
+    **_CITATION_WITHOUT_SOURCE_DETAILS,
+    "short_id": "S1",
+    "title": "Title",
+    "url": "https://example.com/1",
+    "published_at": "2026-11-03T21:00:00Z",
+}
+
+
 @pytest.mark.asyncio
-async def test_handler_returns_stored_citations() -> None:
-    """GetReport handler should serialize SectionVersion.citations, not hardcoded '[]'."""
+@pytest.mark.parametrize("citation", [_CITATION_WITHOUT_SOURCE_DETAILS, _CITATION_WITH_SOURCE_DETAILS])
+async def test_handler_returns_stored_citations(citation: dict) -> None:
+    """Reports stored before citations carried a link are returned as they are, next to newer ones."""
     repo = FakeReportRepo()
     rid = uuid4()
     report = Report(
@@ -148,15 +164,12 @@ async def test_handler_returns_stored_citations() -> None:
     repo.sections[rid] = [
         ReportSection(report_id=rid, section_key="analysis", current_version=1, display_order=0),
     ]
-    citations = [
-        {"claim_id": "analysis-1", "source_id": "art-1", "source_type": "article", "quote": "AI grew 20%"},
-    ]
     repo.section_versions[(rid, "analysis", 1)] = SectionVersion(
         report_id=rid,
         section_key="analysis",
         version_no=1,
         body="Section body text",
-        citations=citations,
+        citations=[citation],
         created_at=datetime.now(UTC),
     )
 
@@ -167,10 +180,7 @@ async def test_handler_returns_stored_citations() -> None:
 
     # Citations should be the actual stored data, not "[]"
     sec = response.sections[0]
-    parsed = json.loads(sec.citations_json)
-    assert len(parsed) == 1
-    assert parsed[0]["claim_id"] == "analysis-1"
-    assert parsed[0]["source_id"] == "art-1"
+    assert json.loads(sec.citations_json) == [citation]
 
 
 @pytest.mark.asyncio

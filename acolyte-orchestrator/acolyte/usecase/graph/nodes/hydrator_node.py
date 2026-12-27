@@ -1,7 +1,8 @@
 """Hydrator node — reads full article text from alt-data-hub for curated evidence.
 
 Only hydrates article-type evidence (not recaps).
-Outputs hydrated_evidence: dict[article_id, body_text]. An article whose text
+Outputs hydrated_evidence: dict[article_id, body_text], and records each article's
+URL in the source map, which search results cannot fill. An article whose text
 cannot be read is removed from the evidence rather than replaced by its search
 snippet.
 """
@@ -16,6 +17,7 @@ import structlog
 
 from acolyte.domain.article_text import html_to_text, truncate_at_sentence
 from acolyte.domain.prompt_safety import escape_xml_delimiters
+from acolyte.domain.source_map import SourceMap
 from acolyte.port.article_content import ArticleContentError
 
 if TYPE_CHECKING:
@@ -58,6 +60,7 @@ class HydratorNode:
             raise TypeError(msg)
 
         semaphore = asyncio.Semaphore(self._concurrency)
+        urls: dict[str, str] = {}
 
         async def fetch(article_id: str) -> tuple[str, str | None]:
             async with semaphore:
@@ -83,6 +86,7 @@ class HydratorNode:
                     original_chars=len(full_text),
                     kept_chars=len(text),
                 )
+            urls[article_id] = content.url
             return article_id, escape_xml_delimiters(text)
 
         results = await asyncio.gather(*(fetch(aid) for aid in article_ids))
@@ -97,6 +101,11 @@ class HydratorNode:
 
         dropped = set(article_ids) - set(hydrated)
         result: dict = {"hydrated_evidence": hydrated}
+        if source_map_data := state.get("source_map"):
+            source_map = SourceMap.from_dict(source_map_data)
+            for article_id, url in urls.items():
+                source_map.set_url(article_id, url)
+            result["source_map"] = source_map.to_dict()
         if dropped:
             result["curated"] = _without(curated, dropped)
             if curated_by_section:

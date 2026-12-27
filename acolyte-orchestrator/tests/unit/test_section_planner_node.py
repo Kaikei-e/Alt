@@ -73,8 +73,8 @@ class FakeLLMPerSection:
 async def test_planner_produces_claim_plans() -> None:
     """Facts present → section gets claims."""
     claims = [
-        _make_claim("AI market grew 20%", "statistical", ["art-1"], ["expanded by 20%"], ["20%"]),
-        _make_claim("NVIDIA dominates", "factual", ["art-1"], ["controls 80%"]),
+        _make_claim("AI market grew 20%", "statistical", ["art-1"], ["AI market expanded by 20%"], ["20%"]),
+        _make_claim("NVIDIA dominates", "factual", ["art-1"], ["NVIDIA controls the market"]),
     ]
     llm = FakeLLM(_make_planner_response(claims))
     node = SectionPlannerNode(llm)
@@ -89,7 +89,7 @@ async def test_planner_produces_claim_plans() -> None:
                 "claim": "NVIDIA dominates",
                 "source_id": "art-1",
                 "source_title": "AI Market Report",
-                "verbatim_quote": "controls 80%",
+                "verbatim_quote": "NVIDIA controls the market",
                 "confidence": 0.9,
                 "data_type": "quote",
             },
@@ -97,7 +97,7 @@ async def test_planner_produces_claim_plans() -> None:
                 "claim": "AI market grew 20%",
                 "source_id": "art-1",
                 "source_title": "AI Market Report",
-                "verbatim_quote": "expanded by 20%",
+                "verbatim_quote": "AI market expanded by 20%",
                 "confidence": 0.9,
                 "data_type": "statistic",
             },
@@ -452,7 +452,9 @@ async def test_conclusion_planner_receives_analysis_claims_not_facts() -> None:
                 return LLMResponse(
                     text=_make_planner_response(
                         [
-                            _make_claim("AI adoption is accelerating", "factual", ["art-1"], ["grew by 40%"]),
+                            _make_claim(
+                                "AI adoption is accelerating", "factual", ["art-1"], ["AI adoption grew quickly"]
+                            ),
                         ]
                     ),
                     model="fake",
@@ -480,7 +482,7 @@ async def test_conclusion_planner_receives_analysis_claims_not_facts() -> None:
                 "claim": "Raw fact from extractor",
                 "source_id": "art-1",
                 "source_title": "Test",
-                "verbatim_quote": "grew by 40%",
+                "verbatim_quote": "AI adoption grew quickly",
                 "confidence": 0.9,
                 "data_type": "quote",
             },
