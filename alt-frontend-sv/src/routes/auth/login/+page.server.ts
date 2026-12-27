@@ -56,9 +56,6 @@ export const load: PageServerLoad = async ({ url, locals, request }) => {
 
 		// 無限ループを防ぐため、エラーページにリダイレクト
 		// ユーザーはエラーページから再度ログインを試みることができる
-		const errorMessage = encodeURIComponent(
-			"ログインフローが無効または期限切れです。再度ログインしてください。",
-		);
-		throw redirect(303, `/error?error=${errorMessage}`);
+		throw redirect(303, "/error?reason=expired");
 	}
 };

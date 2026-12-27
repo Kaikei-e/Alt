@@ -57,9 +57,6 @@ export const load: PageServerLoad = async ({ url, locals, request }) => {
 		// フローが無効または期限切れの場合は、エラーページにリダイレクトしてループを防ぐ
 		console.error("Failed to fetch registration flow:", error);
 
-		const errorMessage = encodeURIComponent(
-			"登録フローが無効または期限切れです。再度登録してください。",
-		);
-		throw redirect(303, `${basePath}/error?error=${errorMessage}`);
+		throw redirect(303, `${basePath}/error?reason=expired`);
 	}
 };
