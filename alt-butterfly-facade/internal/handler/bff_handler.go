@@ -389,8 +389,7 @@ func (h *BFFHandler) handleWithDedup(w http.ResponseWriter, r *http.Request, use
 	// leader's cancellation and its deadline; re-impose a server-side deadline
 	// (defaultTimeout) so the shared call still cannot run unbounded, and so the
 	// budget does not depend on whichever caller happened to be the leader nor
-	// on its Connect-Timeout-Ms header. The deadline is created inside the
-	// flight because the leader may leave before the shared call ends.
+	// on its Connect-Timeout-Ms header.
 	result, err := h.deduplicator.Do(r.Context(), dedupKey, func() (*DedupResult, error) {
 		upstreamCtx, cancelUpstream := context.WithTimeout(
 			context.WithoutCancel(r.Context()),
