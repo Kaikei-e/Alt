@@ -147,71 +147,82 @@ impl NotificationOutboxDao {
     }
 
     /// Record a forward the provider accepted.
-    pub(crate) async fn mark_forwarded(pool: &PgPool, id: Uuid) -> Result<()> {
-        sqlx::query(
+    ///
+    /// This and the other two closing writes return whether they landed. The
+    /// claim advances `attempts`, so the count in `row` names this caller's own
+    /// hold: once another relay claims the row, it matches nothing.
+    pub(crate) async fn mark_forwarded(pool: &PgPool, row: &ClaimedNotification) -> Result<bool> {
+        let done = sqlx::query(
             r"
             UPDATE notification_outbox
             SET state = 'forwarded',
                 forwarded_at = clock_timestamp(),
                 locked_by = NULL,
                 last_error = NULL
-            WHERE id = $1
+            WHERE id = $1 AND state = 'forwarding' AND attempts = $2
             ",
         )
-        .bind(id)
+        .bind(row.id)
+        .bind(row.attempts)
         .execute(pool)
         .await
         .map_err(|e| RecapError::Db(format!("failed to mark notification forwarded: {e}")))?;
 
-        Ok(())
+        Ok(done.rows_affected() == 1)
     }
 
     /// Return a claimed row to `pending` with the caller's backoff.
     pub(crate) async fn reschedule(
         pool: &PgPool,
-        id: Uuid,
+        row: &ClaimedNotification,
         last_error: &str,
         delay_seconds: f64,
-    ) -> Result<()> {
-        sqlx::query(
+    ) -> Result<bool> {
+        let done = sqlx::query(
             r"
             UPDATE notification_outbox
             SET state = 'pending',
                 locked_by = NULL,
-                last_error = $2,
+                last_error = $3,
                 next_attempt_at = clock_timestamp()
-                                  + make_interval(secs => $3::double precision)
-            WHERE id = $1
+                                  + make_interval(secs => $4::double precision)
+            WHERE id = $1 AND state = 'forwarding' AND attempts = $2
             ",
         )
-        .bind(id)
+        .bind(row.id)
+        .bind(row.attempts)
         .bind(last_error)
         .bind(delay_seconds)
         .execute(pool)
         .await
         .map_err(|e| RecapError::Db(format!("failed to reschedule notification: {e}")))?;
 
-        Ok(())
+        Ok(done.rows_affected() == 1)
     }
 
     /// End forwarding for a row that has spent its attempts.
-    pub(crate) async fn mark_dead(pool: &PgPool, id: Uuid, last_error: &str) -> Result<()> {
-        sqlx::query(
+    pub(crate) async fn mark_dead(
+        pool: &PgPool,
+        row: &ClaimedNotification,
+        last_error: &str,
+    ) -> Result<bool> {
+        let done = sqlx::query(
             r"
             UPDATE notification_outbox
             SET state = 'dead',
                 locked_by = NULL,
-                last_error = $2
-            WHERE id = $1
+                last_error = $3
+            WHERE id = $1 AND state = 'forwarding' AND attempts = $2
             ",
         )
-        .bind(id)
+        .bind(row.id)
+        .bind(row.attempts)
         .bind(last_error)
         .execute(pool)
         .await
         .map_err(|e| RecapError::Db(format!("failed to mark notification dead: {e}")))?;
 
-        Ok(())
+        Ok(done.rows_affected() == 1)
     }
 
     /// Age of the oldest row still waiting to be forwarded, in seconds.

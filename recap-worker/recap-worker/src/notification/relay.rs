@@ -168,7 +168,7 @@ impl NotificationRelay {
 
     /// Claim one batch, forward it, and publish the relay gauges.
     ///
-    /// Returns how many rows the provider accepted.
+    /// Returns how many rows this relay forwarded and closed.
     pub(crate) async fn tick(&self) -> Result<usize> {
         let result = self.forward_one_batch().await;
         self.publish_gauges().await;
@@ -233,12 +233,16 @@ impl NotificationRelay {
     }
 
     async fn mark_reclaimed_exhausted(&self, row: &ClaimedNotification) -> Result<bool> {
-        NotificationOutboxDao::mark_dead(
+        let held = NotificationOutboxDao::mark_dead(
             &self.pool,
-            row.id,
+            row,
             "attempts exhausted before a successful forward",
         )
         .await?;
+        if !held {
+            warn_lease_lost(row);
+            return Ok(false);
+        }
         warn!(
             notification_id = %row.id,
             dedupe_key = %row.dedupe_key,
@@ -254,7 +258,10 @@ impl NotificationRelay {
         delivery_count: i32,
         superseded_count: i32,
     ) -> Result<bool> {
-        NotificationOutboxDao::mark_forwarded(&self.pool, row.id).await?;
+        if !NotificationOutboxDao::mark_forwarded(&self.pool, row).await? {
+            warn_lease_lost(row);
+            return Ok(false);
+        }
         info!(
             notification_id = %row.id,
             dedupe_key = %row.dedupe_key,
@@ -272,7 +279,10 @@ impl NotificationRelay {
     ) -> Result<bool> {
         let last_error = format!("{err:#}");
         if row.attempts >= self.config.max_attempts {
-            NotificationOutboxDao::mark_dead(&self.pool, row.id, &last_error).await?;
+            if !NotificationOutboxDao::mark_dead(&self.pool, row, &last_error).await? {
+                warn_lease_lost(row);
+                return Ok(false);
+            }
             error!(
                 notification_id = %row.id,
                 dedupe_key = %row.dedupe_key,
@@ -282,7 +292,10 @@ impl NotificationRelay {
             );
         } else {
             let delay = self.config.backoff_delay_seconds(row.attempts);
-            NotificationOutboxDao::reschedule(&self.pool, row.id, &last_error, delay).await?;
+            if !NotificationOutboxDao::reschedule(&self.pool, row, &last_error, delay).await? {
+                warn_lease_lost(row);
+                return Ok(false);
+            }
             warn!(
                 notification_id = %row.id,
                 dedupe_key = %row.dedupe_key,
@@ -308,6 +321,17 @@ impl NotificationRelay {
             .notification_outbox_last_tick_timestamp
             .set(unix_time_seconds());
     }
+}
+
+/// Another relay took the row over. Its outcome is that relay's to record, and
+/// the rest of this batch goes on.
+fn warn_lease_lost(row: &ClaimedNotification) {
+    warn!(
+        notification_id = %row.id,
+        dedupe_key = %row.dedupe_key,
+        attempts = row.attempts,
+        "notification lease lost; leaving the row to its new holder"
+    );
 }
 
 /// Observability time, not a business fact: this is "when did the loop last
@@ -649,18 +673,19 @@ mod tests {
                 let holder = claim_one(&pool, "relay-b").await?;
                 assert_eq!((late.id, holder.id), (id, id));
                 if new_holder_done {
-                    NotificationOutboxDao::mark_forwarded(&pool, holder.id).await?;
+                    assert!(NotificationOutboxDao::mark_forwarded(&pool, &holder).await?);
                 }
                 let before = snapshot(&pool, id).await?;
 
-                match late_write {
-                    "forwarded" => NotificationOutboxDao::mark_forwarded(&pool, late.id).await?,
+                let held = match late_write {
+                    "forwarded" => NotificationOutboxDao::mark_forwarded(&pool, &late).await?,
                     "rescheduled" => {
-                        NotificationOutboxDao::reschedule(&pool, late.id, "timed out", 0.0).await?;
+                        NotificationOutboxDao::reschedule(&pool, &late, "timed out", 0.0).await?
                     }
-                    _ => NotificationOutboxDao::mark_dead(&pool, late.id, "timed out").await?,
-                }
+                    _ => NotificationOutboxDao::mark_dead(&pool, &late, "timed out").await?,
+                };
 
+                assert!(!held, "{late_write}, new holder done: {new_holder_done}");
                 assert_eq!(
                     snapshot(&pool, id).await?,
                     before,
