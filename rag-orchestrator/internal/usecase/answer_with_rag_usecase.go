@@ -1811,6 +1811,9 @@ func (u *answerWithRAGUsecase) buildPromptWithQueryPlanner(
 	}
 	if len(input.CandidateArticleIDs) > 0 {
 		retrieveInput.CandidateArticleIDs = input.CandidateArticleIDs
+	} else {
+		plannerIntent.Period = questionPeriod(parsedIntent.UserQuestion, result.intentType, time.Now())
+		retrieveInput.Period = plannerIntent.Period
 	}
 	// A strategy that ignores intent.ArticleID (every non-article-scoped one)
 	// still has to see the article as a candidate, or the scope exists only in

@@ -219,6 +219,9 @@ func (u *retrieveContextUsecase) Execute(ctx context.Context, input RetrieveCont
 
 	contexts := convertContextItems(out.Contexts)
 	dates := lookUpPublicationDates(ctx, u.dates, contextArticleIDs(contexts), u.logger)
+	if input.Period != nil {
+		contexts = withoutKnownOutsiders(contexts, dates, *input.Period, u.logger)
+	}
 	for i := range contexts {
 		contexts[i].PublishedAt = datelineOf(dates, contexts[i].ArticleID)
 	}

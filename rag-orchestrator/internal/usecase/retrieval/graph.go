@@ -154,6 +154,11 @@ func (g *RetrievalGraph) Execute(ctx context.Context, input GraphInput) (*GraphO
 		slog.Int("expanded_queries", len(sc.ExpandedQueries)),
 		slog.Int64("duration_ms", stage1Duration.Milliseconds()))
 
+	if input.Period != nil && len(sc.CandidateArticleIDs) == 0 &&
+		scopeToPeriod(ctx, sc, g.periodSearcher, *input.Period, g.config.BM25Limit, g.logger) {
+		return &GraphOutput{ExpandedQueries: sc.ExpandedQueries}, nil
+	}
+
 	// Stage 2: BM25 search + original vector search + expanded embedding (parallel)
 	if err := EmbedAndSearch(ctx, sc, g.encoder, g.bm25Searcher, g.hybridSearcher, g.chunkRepo,
 		g.config.HybridSearchEnabled, g.config.BM25Limit, g.logger); err != nil {

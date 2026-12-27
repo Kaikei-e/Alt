@@ -251,6 +251,8 @@ func NewApplicationComponents(cfg *config.Config, pool *pgxpool.Pool, log *slog.
 	publicationDates := altdb.NewDataHubPublicationDatesClient(dataHubClient, log)
 	opts = append(opts, usecase.WithContextPublicationDates(publicationDates))
 	log.Info("publication_dates_enabled", slog.String("source", "alt-data-hub"))
+	opts = append(opts, usecase.WithPeriodSearcher(searchClient))
+	log.Info("period_search_enabled", slog.String("source", "search-indexer"))
 
 	// Retrieve usecase
 	retrieveUsecase := usecase.NewRetrieveContextUsecase(
