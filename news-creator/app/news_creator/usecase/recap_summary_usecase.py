@@ -1269,6 +1269,15 @@ class RecapSummaryUsecase:
             {"role": "user", "content": repair_body},
         ]
 
+    @staticmethod
+    def _material_length(request: RecapSummaryRequest) -> int:
+        sentences = request.genre_highlights or [
+            sentence
+            for cluster in request.clusters
+            for sentence in cluster.representative_sentences
+        ]
+        return sum(len(sentence.text) for sentence in sentences)
+
     def _check_bullet_length_gate(
         self,
         request: RecapSummaryRequest,
@@ -1276,9 +1285,13 @@ class RecapSummaryUsecase:
         attempt: int,
         max_retries: int,
     ) -> RuntimeError | None:
-        min_avg = self._config_int("recap_min_avg_bullet_length", 150)
-        if not bullets or min_avg <= 0:
+        if not bullets:
             return None
+        # A quarter of the material is as much as a retry can reasonably ask for.
+        min_avg = min(
+            self._config_int("recap_min_avg_bullet_length", 150),
+            self._material_length(request) // (4 * len(bullets)),
+        )
         avg_bullet_len = sum(len(b) for b in bullets) / len(bullets)
         if avg_bullet_len < min_avg and attempt < max_retries:
             logger.warning(
