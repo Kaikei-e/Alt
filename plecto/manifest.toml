@@ -62,6 +62,7 @@ path = "/health/alive"
 # client-supplied x-alt-* / x-internal-* headers before any upstream sees them. The
 # manifest has no global chain (a non-empty [chain] is rejected), so each route lists it;
 # plecto/tests/route_filters.rs fails when one does not.
+# The pinned artifact is what runs, not src/; `plecto/filter-artifact.sh check` fails when it does not strip them.
 #
 # Every route below repeats the same five baseline security headers, the ones
 # nginx applied via `include conf.d/snippets/security-headers.conf` plus
