@@ -786,6 +786,26 @@ func TestNewPolicyAuthInterceptor_PanicsWhenUserTokenRequiredWithoutVerifier(t *
 	})
 }
 
+func TestPolicyAuthInterceptor_WithoutPolicyRejectsEveryCall(t *testing.T) {
+	for name, policy := range map[string]*config.AuthPolicy{
+		"no policy":    nil,
+		"empty policy": {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			reached := false
+			call := NewPolicyAuthInterceptor(policy, nil, true).WrapUnary(func(context.Context, connect.AnyRequest) (connect.AnyResponse, error) {
+				reached = true
+				return nil, nil
+			})
+
+			_, err := call(context.Background(), connect.NewRequest(&sovereignv1.ListKnowledgeEventsRequest{}))
+
+			assert.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
+			assert.False(t, reached)
+		})
+	}
+}
+
 func TestPolicyAuth_ReadingThemesAndRecapSourcesAccess(t *testing.T) {
 	const (
 		jwtIssuer   = "auth-hub"
