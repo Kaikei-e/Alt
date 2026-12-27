@@ -44,6 +44,16 @@ describe("NAV_TABS", () => {
 });
 
 describe("MOBILE_MENU_SECTIONS", () => {
+	it.each(["/feeds/tag-verse", "/dashboard"])(
+		"says that %s, which sends a phone to Today, is for the desktop",
+		(href) => {
+			const item = MOBILE_MENU_SECTIONS.flatMap((s) => s.items).find(
+				(i) => i.href === href,
+			);
+			expect(item?.badge).toBe("Desktop");
+		},
+	);
+
 	it("exposes non-empty sections", () => {
 		expect(MOBILE_MENU_SECTIONS.length).toBeGreaterThan(0);
 		for (const section of MOBILE_MENU_SECTIONS) {
