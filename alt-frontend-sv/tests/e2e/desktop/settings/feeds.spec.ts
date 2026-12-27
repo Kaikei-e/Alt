@@ -195,7 +195,9 @@ test.describe("desktop settings feeds - manage feed links", () => {
 		// Dialog should appear
 		await expect(page.getByText("Unsubscribe from this feed?")).toBeVisible();
 		await expect(page.getByRole("button", { name: "Cancel" })).toBeVisible();
-		await expect(page.getByRole("button", { name: "Unsubscribe", exact: true })).toBeVisible();
+		await expect(
+			page.getByRole("button", { name: "Unsubscribe", exact: true }),
+		).toBeVisible();
 	});
 
 	test("cancels unsubscribing", async ({ page }) => {
@@ -217,7 +219,9 @@ test.describe("desktop settings feeds - manage feed links", () => {
 		await page.getByRole("button", { name: "Cancel" }).click();
 
 		// Dialog should close
-		await expect(page.getByText("Unsubscribe from this feed?")).not.toBeVisible();
+		await expect(
+			page.getByText("Unsubscribe from this feed?"),
+		).not.toBeVisible();
 
 		// Feed should still be visible
 		await expect(page.getByText("https://example.com/feed.xml")).toBeVisible();
@@ -241,10 +245,14 @@ test.describe("desktop settings feeds - manage feed links", () => {
 		await deleteButtons.first().click();
 
 		// Confirm delete
-		await page.getByRole("button", { name: "Unsubscribe", exact: true }).click();
+		await page
+			.getByRole("button", { name: "Unsubscribe", exact: true })
+			.click();
 
 		// Should show success message
-		await expect(page.getByText("Unsubscribed. You can subscribe again from this list.")).toBeVisible();
+		await expect(
+			page.getByText("Unsubscribed. You can subscribe again from this list."),
+		).toBeVisible();
 	});
 
 	test("displays health status badges after refresh", async ({ page }) => {

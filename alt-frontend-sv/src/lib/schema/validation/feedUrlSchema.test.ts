@@ -38,11 +38,11 @@ describe("feedUrlSchema", () => {
 		expect(result.success).toBe(true);
 	});
 
-	it.each([
-		"javascript:alert(1)//feed.xml",
-		"file:///etc/feed.xml",
-	])("still refuses %s", (url) => {
-		const result = v.safeParse(feedUrlSchema, { feed_url: url });
-		expect(result.success).toBe(false);
-	});
+	it.each(["javascript:alert(1)//feed.xml", "file:///etc/feed.xml"])(
+		"still refuses %s",
+		(url) => {
+			const result = v.safeParse(feedUrlSchema, { feed_url: url });
+			expect(result.success).toBe(false);
+		},
+	);
 });

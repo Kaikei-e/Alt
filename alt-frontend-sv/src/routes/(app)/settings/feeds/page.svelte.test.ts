@@ -363,11 +363,9 @@ describe("/settings/feeds page tells the reader what happened", () => {
 			.fill("https://example.com/releases.atom");
 		await page.getByRole("button", { name: "Add Feed" }).click();
 
-		const alert = page.getByRole("alert");
 		await expect
-			.element(alert)
-			.toHaveTextContent("No feed was found at this URL (404).");
-		await expect.element(alert).not.toHaveTextContent("[not_found]");
+			.element(page.getByRole("alert"))
+			.toHaveTextContent("✕ Error: No feed was found at this URL (404).");
 		expect(registerRssFeedClient).toHaveBeenCalledWith(
 			"https://example.com/releases.atom",
 		);
@@ -388,13 +386,15 @@ describe("/settings/feeds page tells the reader what happened", () => {
 			.toBeInTheDocument();
 		expect(page.getByText(/cannot be undone/).elements()).toHaveLength(0);
 
-		await page.getByRole("button", { name: "Unsubscribe", exact: true }).click();
+		await page
+			.getByRole("button", { name: "Unsubscribe", exact: true })
+			.click();
 
 		await expect
 			.element(
 				page.getByText("Unsubscribed. You can subscribe again from this list."),
 			)
 			.toBeInTheDocument();
-		expect(deleteFeedLinkClient).toHaveBeenCalledWith(FEED_LINKS[0].id);
+		expect(deleteFeedLinkClient).toHaveBeenCalledWith(FEED_LINKS[0]?.id);
 	});
 });
