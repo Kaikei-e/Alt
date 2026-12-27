@@ -259,4 +259,126 @@ describe("sanitizeHtml", () => {
 			expect(result).toMatch(/class="external-link"[^>]*>About</);
 		});
 	});
+
+	it("keeps how many columns and rows a cell spans", () => {
+		const result = sanitizeHtml(
+			'<table><tr><th colspan="2">Season</th><td rowspan="3">Total</td></tr></table>',
+		);
+		expect(result).toContain('<th colspan="2">');
+		expect(result).toContain('<td rowspan="3">');
+	});
+
+	it.each(["x", "2x", "-1", "1e3", "2;color:red", "", "&quot;onclick=&quot;x"])(
+		"drops a span of %j",
+		(span) => {
+			const result = sanitizeHtml(
+				`<table><tr><td colspan="${span}" rowspan="${span}">Cell</td></tr></table>`,
+			);
+			expect(result).toContain("<td>Cell</td>");
+		},
+	);
+
+	describe("with a footnote", () => {
+		const BASE = "https://example.com/posts/1?ref=feed";
+		const bodyOf = (html: string, base?: string) => {
+			const holder = document.createElement("div");
+			holder.innerHTML = sanitizeHtml(html, base);
+			return holder;
+		};
+		const note = (id: string, href = `#${id}`) =>
+			`<p>Text<sup><a href="${href}">1</a></sup></p><ol><li id="${id}">Note</li></ol>`;
+
+		it.each([
+			["written as a fragment", "fn1", "#fn1"],
+			["written with the article's URL", "fn1", BASE.concat("#fn1")],
+			["with a colon", "fn:1", "#fn:1"],
+			["in Japanese", "注1", "#注1"],
+			["in Japanese, encoded", "注1", "#%E6%B3%A81"],
+			["prefixed by its own site", "user-content-fn1", "#user-content-fn1"],
+		])("points a link %s at the note in the text", (_, id, href) => {
+			const body = bodyOf(note(id, href), BASE);
+			const link = body.querySelector("a");
+			const target = body.querySelector("li")?.id;
+
+			expect(target).toBe(`user-content-${id.replace("user-content-", "")}`);
+			expect(decodeURIComponent(link?.getAttribute("href") ?? "")).toBe(
+				`#${target}`,
+			);
+			expect(link?.hasAttribute("target")).toBe(false);
+			expect(link?.classList.contains("external-link")).toBe(false);
+		});
+
+		it("works without the article's URL", () => {
+			const body = bodyOf(note("fn1"));
+			expect(body.querySelector("a")?.getAttribute("href")).toBe(
+				"#user-content-fn1",
+			);
+		});
+
+		it("opens the original when the note is not in the text", () => {
+			const link = bodyOf('<p><a href="#fn1">1</a></p>', BASE).querySelector(
+				"a",
+			);
+			expect(link?.getAttribute("href")).toBe(BASE.concat("#fn1"));
+			expect(link?.getAttribute("target")).toBe("_blank");
+		});
+
+		it("leaves a link to the same fragment of another page alone", () => {
+			const other = "https://example.com/posts/2#fn1";
+			const body = bodyOf(
+				`<p><a href="${other}">2</a></p><p id="fn1">Note</p>`,
+				BASE,
+			);
+			expect(body.querySelector("a")?.getAttribute("href")).toBe(other);
+			expect(body.querySelector("[id]")).toBeNull();
+		});
+
+		it("drops an id that no link in the text points at", () => {
+			const body = bodyOf(
+				`${note("fn1")}<p id="app">One</p><p id="cookie">Two</p>`,
+				BASE,
+			);
+			expect([...body.querySelectorAll("[id]")].map((el) => el.id)).toEqual([
+				"user-content-fn1",
+			]);
+		});
+
+		it.each(["splash", "location", "cookie", "getElementById", "__proto__"])(
+			"never lets the id %s through as it is",
+			(id) => {
+				const body = bodyOf(note(id), BASE);
+				expect(body.querySelector(`[id="${id}"]`)).toBeNull();
+			},
+		);
+
+		it("keeps only the first of two elements with one id", () => {
+			const body = bodyOf(`${note("fn1")}<p id="fn1">Copy</p>`, BASE);
+			expect(
+				[...body.querySelectorAll("[id]")].map((el) => el.textContent),
+			).toEqual(["Note"]);
+		});
+
+		it("lets nothing dangerous in beside the new attributes", () => {
+			const body = bodyOf(
+				`<table><tr><td colspan="2" onclick="x()" style="position:fixed" name="fn1">Cell</td></tr></table>
+				<p><a href="#fn1" onclick="x()" style="color:red">1</a><a href="javascript:x()#fn1">2</a></p>
+				<p id="fn1" onfocus="x()" tabindex="0" autofocus style="position:fixed">Note</p>
+				<p id="&quot;><img src=x onerror=x()>">Broken</p><a href="#&quot;><img src=x onerror=x()>">3</a>`,
+				BASE,
+			);
+			const names = new Set(
+				[...body.querySelectorAll("*")].flatMap((el) => el.getAttributeNames()),
+			);
+			expect([...names].sort()).toEqual([
+				"class",
+				"colspan",
+				"href",
+				"id",
+				"rel",
+				"target",
+			]);
+			expect(body.querySelector("img")).toBeNull();
+			expect(body.innerHTML).not.toContain("javascript:");
+		});
+	});
 });
