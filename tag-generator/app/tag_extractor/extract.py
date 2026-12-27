@@ -6,7 +6,7 @@ Dispatches to language-specific extractors after sanitization and language detec
 import time
 import unicodedata
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -379,9 +379,9 @@ class TagExtractor:
         self._load_stopwords()
         return extract_keywords_japanese(text, self._ja_tagger, self._keybert, self._ja_stopwords, self.config)
 
-    def _make_japanese_analyzer(self) -> Callable[[str], list[str]]:
+    def _make_japanese_analyzer(self, latin_terms: Sequence[str]) -> Callable[[str], list[str]]:
         """Create a custom analyzer for CountVectorizer that uses Fugashi."""
-        return make_japanese_analyzer(self._ja_tagger)
+        return make_japanese_analyzer(self._ja_tagger, latin_terms)
 
     def _score_japanese_candidates_with_keybert(
         self, text: str, candidates: list[str], freq_counter: Counter[str]

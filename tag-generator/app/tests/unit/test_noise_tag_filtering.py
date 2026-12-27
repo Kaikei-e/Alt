@@ -699,7 +699,9 @@ class TestJapaneseNoiseFilteringEndToEnd:
 
         sanitized = InputSanitizer().sanitize(SYNTHETIC_JAPANESE_TITLE, SYNTHETIC_JAPANESE_CONTENT).sanitized_input
         assert sanitized is not None
-        analyzer_vocab = set(make_japanese_analyzer(real_tagger)(f"{sanitized.title}\n{sanitized.content}"))
+        analyzer_vocab = set(
+            make_japanese_analyzer(real_tagger, ["Android"])(f"{sanitized.title}\n{sanitized.content}")
+        )
 
         tag_set = set(outcome.tags)
         forbidden_semantic_noise = NOISE_JAPANESE_TAGS | {
@@ -724,7 +726,7 @@ class TestJapaneseNoiseFilteringEndToEnd:
 
     def test_make_japanese_analyzer_excludes_numerals_counters_and_temporal_nouns(self) -> None:
         real_tagger = FugashiTagger()
-        analyzer = make_japanese_analyzer(real_tagger)
+        analyzer = make_japanese_analyzer(real_tagger, ["Android"])
         tokens = set(
             analyzer(
                 "2026年10月10日午前10時、同日午前に10件と0件を確認し、今後も一部でAndroidとセキュリティを検証する。"
@@ -770,7 +772,7 @@ class TestJapaneseNoiseFilteringEndToEnd:
                 ),
             )
 
-        analyzer_vocab = set(make_japanese_analyzer(real_tagger)(text))
+        analyzer_vocab = set(make_japanese_analyzer(real_tagger, ["Android"])(text))
         tag_set = set(tags)
         assert not (tag_set & {"午前", "2026", "10", "件", "同日", "年", "時", "開発", "検証", "https", "実施", "確認"})
         assert tag_set <= analyzer_vocab
@@ -862,19 +864,21 @@ class TestJapaneseNoiseFilteringEndToEnd:
         assert not hasattr(japanese_extractor_module, "NOUN_POS_TAGS")
 
 
-class _TitleSimilarityKeyBERT(_CandidateGeneratingKeyBERT):
+class _TitleSimilarityKeyBERT:
     """Scores every reachable term by whether the title mentions it, never by its count.
 
     Without a vectorizer only phrases come back: overlapping n-grams of the title
     crowd the single words out of a real KeyBERT result.
     """
 
-    def extract_keywords(self, docs: str | list[str], *, top_n: int = 10, **kwargs: Any) -> list[tuple[str, float]]:
-        text = docs if isinstance(docs, str) else docs[0]
-        title = text.split("\n", 1)[0].lower()
-        reachable = [term for term, _ in super().extract_keywords(docs, top_n=10_000, **kwargs)]
-        if kwargs.get("vectorizer") is None:
-            reachable = [term for term in reachable if " " in term]
+    def extract_keywords(
+        self, docs: str, *, top_n: int = 10, vectorizer: object | None = None, **_: object
+    ) -> list[tuple[str, float]]:
+        title = docs.split("\n", 1)[0].lower()
+        ranked = _CandidateGeneratingKeyBERT().extract_keywords(
+            docs, keyphrase_ngram_range=(1, 3), top_n=10_000, vectorizer=vectorizer
+        )
+        reachable = [term for term, _ in ranked if vectorizer is not None or " " in term]
         scored = [(term, 0.7 if term.lower() in title else 0.2) for term in reachable]
         return sorted(scored, key=lambda item: -item[1])[:top_n]
 
@@ -896,10 +900,11 @@ class _LatinSplittingTagger:
         return tokens
 
 
-_BUSY_NOUNS = (
-    "担当 予算 会議 資料 契約 顧客 倉庫 工場 部品 品質 検査 計画 配送 在庫 発注 請求 納品 保守 点検 修理 "
-    "訓練 教材 名簿 座席 照明 空調 清掃 警備 受付 案内 展示 広告 印刷 翻訳 編集 撮影 録音"
-).split()
+_BUSY_NOUNS = re.findall(
+    "..",
+    "担当予算会議資料契約顧客倉庫工場部品品質検査計画配送在庫発注請求納品保守点検修理"
+    "訓練教材名簿座席照明空調清掃警備受付案内展示広告印刷翻訳編集撮影録音",
+)
 
 
 def _extract_japanese(title: str, content: str) -> TagExtractionOutcome:
