@@ -94,6 +94,22 @@ describe("src/env.ts schema validation", () => {
 		});
 	});
 
+	describe("OPTIONAL_STACKS", () => {
+		const schema = variables.OPTIONAL_STACKS.schema["~standard"];
+
+		it("takes every stack as part of the installation unless told to look", () => {
+			expect(schema.validate(undefined)).toEqual({ value: "all" });
+			expect(schema.validate("")).toEqual({ value: "all" });
+			expect(schema.validate("all")).toEqual({ value: "all" });
+			expect(schema.validate("detect")).toEqual({ value: "detect" });
+		});
+
+		it("refuses any other value", () => {
+			const issues = assertIssues(schema.validate("rag,recap"));
+			expect(issues[0]?.message).toMatch(/OPTIONAL_STACKS/);
+		});
+	});
+
 	describe("other variables", () => {
 		it("retains input ?? '' fallback for optional variables", () => {
 			const schema = variables.BACKEND_CONNECT_URL.schema["~standard"];
