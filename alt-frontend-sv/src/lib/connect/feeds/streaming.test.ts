@@ -29,6 +29,7 @@ import {
 	streamFeedStats,
 	streamSummarize,
 	streamSummarizeWithAbort,
+	streamTranslateWithAbort,
 } from "./streaming";
 
 async function* makeAsyncStream<T>(items: T[]): AsyncGenerator<T> {
@@ -42,6 +43,7 @@ describe("connect/feeds/streaming", () => {
 	let mockClient: {
 		streamFeedStats: ReturnType<typeof vi.fn>;
 		streamSummarize: ReturnType<typeof vi.fn>;
+		streamTranslate: ReturnType<typeof vi.fn>;
 	};
 
 	beforeEach(() => {
@@ -50,12 +52,42 @@ describe("connect/feeds/streaming", () => {
 		mockClient = {
 			streamFeedStats: vi.fn(),
 			streamSummarize: vi.fn(),
+			streamTranslate: vi.fn(),
 		};
 		createFeedClientMock.mockReturnValue(mockClient);
 	});
 
 	afterEach(() => {
 		vi.useRealTimers();
+	});
+
+	describe("streamTranslateWithAbort", () => {
+		it.each([true, false])(
+			"reports whether only the first part was translated: %s",
+			async (isTruncated) => {
+				const message = { chunk: "", isFinal: false, articleId: "art-1" };
+				mockClient.streamTranslate.mockReturnValue(
+					makeAsyncStream([
+						{ ...message, chunk: "訳文", isTruncated: false },
+						{ ...message, isTruncated: false },
+						{ ...message, isFinal: true, fullTranslation: "訳文", isTruncated },
+					]),
+				);
+				const onComplete = vi.fn();
+
+				streamTranslateWithAbort(
+					mockTransport,
+					{ articleId: "art-1" },
+					vi.fn(),
+					onComplete,
+				);
+
+				await vi.waitFor(() => expect(onComplete).toHaveBeenCalledOnce());
+				expect(onComplete).toHaveBeenCalledWith(
+					expect.objectContaining({ translation: "訳文", isTruncated }),
+				);
+			},
+		);
 	});
 
 	describe("streamFeedStats", () => {
