@@ -14,6 +14,11 @@ on:
         required: false
         type: string
         default: ""
+      features:
+        required: false
+        type: string
+        default: ""
+        description: "Cargo features of the production image, comma-separated"
 
 jobs:
   ci:
@@ -102,6 +107,7 @@ jobs:
       - name: Run unit tests
         working-directory: ${{ inputs.working-directory }}
         run: |
-          cargo test --all --verbose -- --nocapture
+          cargo test --all --verbose ${FEATURES:+--features "$FEATURES"} -- --nocapture
         env:
+          FEATURES: ${{ inputs.features }}
           RUST_BACKTRACE: full

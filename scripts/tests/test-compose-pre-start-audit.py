@@ -303,12 +303,19 @@ def _down(project: str, compose_file: pathlib.Path) -> None:
         _compose(project, compose_file, "down", "-v", "--remove-orphans", timeout=30)
 
 
+def _skip_live(reason: str) -> None:
+    if os.environ.get("CI"):
+        check(f"CI runs the live pre_start fixtures ({reason})", False)
+    else:
+        sys.stdout.write(f"  SKIP  {reason}; not running live pre_start\n")
+
+
 sys.stdout.write("live isolated pre_start fixtures\n")
 alpine = _which_alpine()
 if not _compose_supports_pre_start():
-    sys.stdout.write("  SKIP  host Compose is below 5.4.0; not running live pre_start\n")
+    _skip_live("host Compose is below 5.4.0")
 elif alpine is None:
-    sys.stdout.write("  SKIP  no local alpine image; not pulling\n")
+    _skip_live("no local alpine image")
 else:
     marker = f"pre-start-ran-{int(time.time())}"
     with tempfile.TemporaryDirectory(
@@ -426,9 +433,9 @@ services:
 
 sys.stdout.write("live isolated Wave 4 cert-volume pre_start\n")
 if not _compose_supports_pre_start():
-    sys.stdout.write("  SKIP  host Compose is below 5.4.0; not running live pre_start\n")
+    _skip_live("host Compose is below 5.4.0")
 elif alpine is None:
-    sys.stdout.write("  SKIP  no local alpine image; not pulling\n")
+    _skip_live("no local alpine image")
 else:
     with tempfile.TemporaryDirectory(
         prefix="alt-wave4-pki-prestart-", ignore_cleanup_errors=True

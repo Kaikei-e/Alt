@@ -90,6 +90,7 @@ jobs:
             echo "gocache=${gocache}"
             echo "gomodcache=${gomodcache}"
             echo "workdir-slug=${workdir_slug}"
+            echo "week=$(date -u +%G-W%V)"
           } >> "$GITHUB_OUTPUT"
           go env
           echo "GOCACHE=${gocache}"
@@ -99,7 +100,7 @@ jobs:
           ls -la "$GITHUB_WORKSPACE/$WORKING_DIRECTORY" || true
 
       # Split GOMODCACHE (exact go.sum/go.mod hash, shared with integration jobs)
-      # from -race GOCACHE (rolling prefix so incremental .go edits stay warm).
+      # from -race GOCACHE (saved once a week, and restored by prefix across weeks).
       - name: Restore Go module cache
         id: cache-go-mod
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
@@ -114,7 +115,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: ${{ steps.go-env.outputs.gocache }}
-          key: go-build-race-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ steps.go-env.outputs.workdir-slug }}-${{ github.sha }}
+          key: go-build-race-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ steps.go-env.outputs.workdir-slug }}-${{ hashFiles(format('{0}/go.sum', inputs.working-directory), format('{0}/go.mod', inputs.working-directory)) }}-${{ steps.go-env.outputs.week }}
           restore-keys: |
             go-build-race-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ steps.go-env.outputs.workdir-slug }}-
 
@@ -125,6 +126,8 @@ jobs:
         working-directory: ${{ github.workspace }}/${{ inputs.working-directory }}
         env:
           CGO_ENABLED: "1"
+          # The certificate tests start their own disposable step-ca container.
+          PKI_NATIVE_LIVE_CA: "1"
         run: |
           go test -race -count=1 ./...
 
@@ -140,4 +143,4 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: ${{ steps.go-env.outputs.gocache }}
-          key: go-build-race-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ steps.go-env.outputs.workdir-slug }}-${{ github.sha }}
+          key: go-build-race-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ steps.go-env.outputs.workdir-slug }}-${{ hashFiles(format('{0}/go.sum', inputs.working-directory), format('{0}/go.mod', inputs.working-directory)) }}-${{ steps.go-env.outputs.week }}

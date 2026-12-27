@@ -39,6 +39,7 @@ var (
 	lintStepIfRE   = regexp.MustCompile(`(?i)\bjob-type\s*==\s*['"]lint['"]`)
 	swallowOKLine  = regexp.MustCompile(`^#\s*swallow-ok:(.*)$`)
 	swallowOKSame  = regexp.MustCompile(`(?:^|\s)#\s*swallow-ok:(.*)$`)
+	perRunValueRE  = regexp.MustCompile(`\.sha\b|\bgithub\.run_`)
 )
 
 var forbiddenTriggers = map[string]struct{}{
@@ -136,6 +137,7 @@ func checkWorkflowDocDetailsIn(path string, doc any, repoRoot string) ([]string,
 	var errors []string
 	bad := 0
 	names := triggerNames(m)
+	_, isReusable := names["workflow_call"]
 	var used []string
 	for name := range names {
 		if _, forbid := forbiddenTriggers[name]; forbid {
@@ -264,6 +266,9 @@ func checkWorkflowDocDetailsIn(path string, doc any, repoRoot string) ([]string,
 						errors = append(errors, fmt.Sprintf("::error file=%s::job %s uses %s, which is not pinned to a commit SHA (or @sha256 digest for docker://). Tags and branches are mutable supply-chain inputs.", path, pyReprString(jobName), pyReprString(uses)))
 						bad++
 					}
+					stepErrors := checkSharedNames(path, jobName, uses, envMap(mustGet(step, "with")), isReusable)
+					errors = append(errors, stepErrors...)
+					bad += len(stepErrors)
 					if forbiddenLintUses(step) {
 						errors = append(errors, fmt.Sprintf("::error file=%s::job %s uses lint action/image %s; invoke ./scripts/lint/run.sh instead so CI and local development run the same command.", path, pyReprString(jobName), pyReprString(uses)))
 						bad++
@@ -306,6 +311,18 @@ func checkWorkflowDocDetailsIn(path string, doc any, repoRoot string) ([]string,
 	errors = append(errors, lintErrors...)
 	bad += lintBad
 	return errors, bad
+}
+
+// checkSharedNames finds SARIF categories that callers share and cache keys that no run shares.
+func checkSharedNames(path, jobName, uses string, with map[string]string, isReusable bool) []string {
+	var errors []string
+	if strings.HasPrefix(uses, "github/codeql-action/upload-sarif@") && isReusable && !strings.Contains(with["category"], "inputs.") {
+		errors = append(errors, fmt.Sprintf("::error file=%s::job %s uploads SARIF from a reusable workflow with category %s; put the module from `inputs` in it, or the results of one caller replace those of another (ADR-001233).", path, pyReprString(jobName), pyReprString(with["category"])))
+	}
+	if strings.HasPrefix(uses, "actions/cache") && perRunValueRE.MatchString(with["key"]) {
+		errors = append(errors, fmt.Sprintf("::error file=%s::job %s has the cache key %s, which is new for every commit or run, so the cache grows with every push; end it with a hash of the inputs and a period (ADR-001233).", path, pyReprString(jobName), pyReprString(with["key"])))
+	}
+	return errors
 }
 
 func isExemptDirectLint(wfPath, tool string) bool {

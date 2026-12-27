@@ -146,6 +146,7 @@ on:
       - 'scripts/tests/test-group7-logging-perf-security.py'
       - 'scripts/tests/test-ops-script-secret-hygiene.py'
       - 'scripts/tests/test-otlp-export-wiring.py'
+      - 'scripts/tests/test-pact-broker-cleanup.py'
       - 'scripts/tests/test-wave3e-security.py'
       - 'tag-generator/Dockerfile.tag-generator'
       - 'tag-generator/app/main.py'
@@ -292,6 +293,7 @@ on:
       - 'scripts/tests/test-group7-logging-perf-security.py'
       - 'scripts/tests/test-ops-script-secret-hygiene.py'
       - 'scripts/tests/test-otlp-export-wiring.py'
+      - 'scripts/tests/test-pact-broker-cleanup.py'
       - 'scripts/tests/test-wave3e-security.py'
       - 'tag-generator/Dockerfile.tag-generator'
       - 'tag-generator/app/main.py'
@@ -371,6 +373,9 @@ jobs:
           test -x "$HOME/.local/bin/lkal"
           test -x "$HOME/.local/bin/kisage"
           test -x "$HOME/.docker/cli-plugins/docker-compose"
+
+      - name: Pull the image of the live pre_start fixtures
+        run: docker pull --quiet alpine:3.21
 
       - name: Run compose static checks
         env:

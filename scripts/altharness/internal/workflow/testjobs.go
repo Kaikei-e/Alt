@@ -39,6 +39,7 @@ var (
 type testCommand struct {
 	dir   string
 	words []string
+	env   []string
 }
 
 // RunTestJobs fails when no workflow and no lint target runs a tracked test file.
@@ -84,7 +85,7 @@ func checkTestJobs(ctx context.Context, root string) (testJobsReport, error) {
 	if err := tree.readLintTargets(); err != nil {
 		return report, err
 	}
-	explained, err := tree.readLedger()
+	explained, variables, err := tree.readLedger()
 	if err != nil {
 		return report, err
 	}
@@ -119,6 +120,22 @@ func checkTestJobs(ctx context.Context, root string) (testJobsReport, error) {
 			report.errors = append(report.errors, fmt.Sprintf("::error file=%s::the entry for %s matches no test file that lacks a job; remove it", testJobsLedger, prefix))
 		}
 	}
+
+	unset := map[string]bool{}
+	skips, err := tree.checkSkips(variables, unset)
+	if err != nil {
+		return report, err
+	}
+	features, err := tree.checkFeatures()
+	if err != nil {
+		return report, err
+	}
+	report.errors = slices.Concat(report.errors, skips, features)
+	for _, name := range slices.Sorted(maps.Keys(variables)) {
+		if !unset[name] {
+			report.errors = append(report.errors, fmt.Sprintf("::error file=%s::the entry for %s matches no test that every job skips; remove it", testJobsLedger, name))
+		}
+	}
 	return report, nil
 }
 
@@ -149,6 +166,8 @@ type testTree struct {
 	commands []testCommand
 	// lintLines holds the string literals of each source line of the lint targets.
 	lintLines [][]string
+	// workflowEnv holds the variables that each workflow file sets.
+	workflowEnv map[string][]string
 }
 
 func (t *testTree) read(rel string) (string, error) {
@@ -164,6 +183,8 @@ func (t *testTree) readWorkflows() error {
 	if len(files) == 0 {
 		return fmt.Errorf("no workflow files found; refusing to pass vacuously")
 	}
+	docs := make([]ymap, 0, len(files))
+	t.workflowEnv = map[string][]string{}
 	for _, rel := range files {
 		text, err := t.read(rel)
 		if err != nil {
@@ -174,29 +195,35 @@ func (t *testTree) readWorkflows() error {
 			return fmt.Errorf("%s: %w", rel, err)
 		}
 		m, _ := doc.(ymap)
-		jobs, _ := asMap(mustGet(m, "jobs"))
-		for _, raw := range jobs.v {
-			if job, ok := raw.(ymap); ok && !isDisabled(job) {
-				t.readJob(job)
+		docs = append(docs, m)
+		t.workflowEnv[path.Base(rel)] = envOfWorkflow(m)
+	}
+	for _, doc := range docs {
+		for _, job := range enabledJobs(doc) {
+			if err := t.readJob(job, envNames(doc)); err != nil {
+				return err
 			}
 		}
 	}
 	return nil
 }
 
-func (t *testTree) readJob(job ymap) {
+func (t *testTree) readJob(job ymap, env []string) error {
 	if uses := reusableRE.FindStringSubmatch(pyStr(mustGet(job, "uses"))); uses != nil {
 		with := envMap(mustGet(job, "with"))
 		if with["job-type"] == "lint" {
-			return
+			return nil
 		}
 		command := with["test-command"]
 		if command == "" {
 			command = map[string]string{"go": "go test ./...", "python": "pytest", "rust": "cargo test", "deno": "deno test"}[uses[1]]
 		}
-		t.add(with["working-directory"], command)
-		return
+		if with["features"] != "" {
+			command += " --features " + with["features"]
+		}
+		return t.add(with["working-directory"], command, t.workflowEnv[path.Base(uses[0])])
 	}
+	env = slices.Concat(env, envNames(job))
 	defaults, _ := asMap(mustGet(job, "defaults"))
 	defaultRun, _ := asMap(mustGet(defaults, "run"))
 	steps, _ := asSeq(mustGet(job, "steps"))
@@ -215,9 +242,12 @@ func (t *testTree) readJob(job ymap) {
 			if dir != nil {
 				where = expandMatrix(pyStr(dir), leg)
 			}
-			t.add(where, expandMatrix(run, leg))
+			if err := t.add(where, expandMatrix(run, leg), slices.Concat(env, envNames(step))); err != nil {
+				return err
+			}
 		}
 	}
+	return nil
 }
 
 func matrixLegs(job ymap) []map[string]string {
@@ -241,8 +271,9 @@ func expandMatrix(s string, leg map[string]string) string {
 }
 
 // add records the commands of a script, each with the directory that `cd` left it in.
-func (t *testTree) add(dir, script string) {
+func (t *testTree) add(dir, script string, env []string) error {
 	dirs := []string{path.Clean(dir)}
+	env = slices.Concat(env, assigned(script))
 	loops := map[string][]string{}
 	for _, seg := range extractShellSegments(script) {
 		words := stripShellPrefixes(seg)
@@ -263,10 +294,15 @@ func (t *testTree) add(dir, script string) {
 			}
 		case len(words) > 0:
 			for _, d := range dirs {
-				t.commands = append(t.commands, testCommand{dir: d, words: words})
+				wrapper, err := t.wrapperEnv(d, words[0])
+				if err != nil {
+					return err
+				}
+				t.commands = append(t.commands, testCommand{dir: d, words: words, env: slices.Concat(env, wrapper)})
 			}
 		}
 	}
+	return nil
 }
 
 // readLintTargets reads the string literals of the lint targets and the scripts they name.
@@ -316,28 +352,39 @@ func (t *testTree) readLintTargets() error {
 	return nil
 }
 
-func (t *testTree) readLedger() (map[string]string, error) {
+func (t *testTree) readLedger() (tests, variables map[string]string, err error) {
 	text, err := t.read(testJobsLedger)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var doc struct {
 		Tests []struct {
 			Path   string `toml:"path"`
 			Reason string `toml:"reason"`
 		} `toml:"tests"`
+		Variables []struct {
+			Name   string `toml:"name"`
+			Reason string `toml:"reason"`
+		} `toml:"variables"`
 	}
 	if err := tomlx.Unmarshal([]byte(text), &doc); err != nil {
-		return nil, fmt.Errorf("%s: %w", testJobsLedger, err)
+		return nil, nil, fmt.Errorf("%s: %w", testJobsLedger, err)
 	}
-	entries := map[string]string{}
+	tests, variables = map[string]string{}, map[string]string{}
 	for _, e := range doc.Tests {
-		if len(strings.TrimSpace(e.Reason)) < 20 {
-			return nil, fmt.Errorf("%s: %q needs a reason of at least 20 characters", testJobsLedger, e.Path)
-		}
-		entries[e.Path] = e.Reason
+		tests[e.Path] = e.Reason
 	}
-	return entries, nil
+	for _, e := range doc.Variables {
+		variables[e.Name] = e.Reason
+	}
+	for _, entries := range []map[string]string{tests, variables} {
+		for key, reason := range entries {
+			if len(strings.TrimSpace(reason)) < 20 {
+				return nil, nil, fmt.Errorf("%s: %q needs a reason of at least 20 characters", testJobsLedger, key)
+			}
+		}
+	}
+	return tests, variables, nil
 }
 
 func (t *testTree) runs(kind, f string) (bool, error) {
@@ -345,27 +392,33 @@ func (t *testTree) runs(kind, f string) (bool, error) {
 		return true, nil
 	}
 	for _, c := range t.commands {
-		var ok bool
-		var err error
-		switch kind {
-		case "go":
-			ok, err = t.goTestRuns(c, f)
-		case "python":
-			ok, err = t.pytestRuns(c, f)
-		case "deno":
-			args, isDeno := after(c.words, "deno", "test")
-			ok = isDeno && inPaths(c.dir, args, f, nil)
-		case "rust":
-			args, isCargo := after(c.words, "cargo", "test")
-			crate := path.Dir(path.Dir(f))
-			ok = isCargo && c.dir == crate && t.tracked[path.Join(crate, "Cargo.toml")] && !slices.Contains(args, "--lib")
-			if i := slices.Index(args, "--test"); i >= 0 && i+1 < len(args) {
-				ok = ok && args[i+1] == strings.TrimSuffix(path.Base(f), ".rs")
-			}
-		}
-		if ok || err != nil {
+		if ok, err := t.commandRuns(c, kind, f); ok || err != nil {
 			return ok, err
 		}
+	}
+	return false, nil
+}
+
+func (t *testTree) commandRuns(c testCommand, kind, f string) (bool, error) {
+	switch kind {
+	case "go":
+		return t.goTestRuns(c, f)
+	case "python":
+		return t.pytestRuns(c, f)
+	case "deno":
+		args, isDeno := after(c.words, "deno", "test")
+		return isDeno && inPaths(c.dir, args, f, nil), nil
+	case "rust":
+		args, isCargo := after(c.words, "cargo", "test")
+		crate := path.Dir(path.Dir(f))
+		ok := isCargo && c.dir == crate && t.tracked[path.Join(crate, "Cargo.toml")] && !slices.Contains(args, "--lib")
+		if i := slices.Index(args, "--test"); i >= 0 && i+1 < len(args) {
+			ok = ok && args[i+1] == strings.TrimSuffix(path.Base(f), ".rs")
+		}
+		return ok, nil
+	case "rust-unit":
+		_, isCargo := after(c.words, "cargo", "test")
+		return isCargo && c.dir == t.nearest(path.Dir(f), "Cargo.toml"), nil
 	}
 	return false, nil
 }

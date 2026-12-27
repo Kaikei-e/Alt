@@ -133,6 +133,7 @@ jobs:
           {
             echo "gocache=$(go env GOCACHE)"
             echo "gomodcache=$(go env GOMODCACHE)"
+            echo "week=$(date -u +%G-W%V)"
           } >> "$GITHUB_OUTPUT"
 
       - name: Restore Go module cache
@@ -148,7 +149,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: ${{ steps.go-env.outputs.gocache }}
-          key: go-build-race-integration-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-alt-backend-app-${{ github.sha }}
+          key: go-build-race-integration-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-alt-backend-app-${{ hashFiles('alt-backend/app/go.sum', 'alt-backend/app/go.mod') }}-${{ steps.go-env.outputs.week }}
           restore-keys: |
             go-build-race-integration-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-alt-backend-app-
             go-build-race-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-alt-backend-app-
@@ -173,7 +174,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: ${{ steps.go-env.outputs.gocache }}
-          key: go-build-race-integration-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-alt-backend-app-${{ github.sha }}
+          key: go-build-race-integration-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-alt-backend-app-${{ hashFiles('alt-backend/app/go.sum', 'alt-backend/app/go.mod') }}-${{ steps.go-env.outputs.week }}
 
   # M-001: govulncheck と gosec を SARIF として GitHub Code Scanning に
   # アップロードして PR 時点で依存 CVE / コードの脆弱性を検出する。

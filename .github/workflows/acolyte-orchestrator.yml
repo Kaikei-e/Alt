@@ -7,6 +7,8 @@ on:
     branches: [main, develop]
     paths:
       - "acolyte-orchestrator/**"
+      - "acolyte-migration-atlas/**"
+      - "compose/acolyte.yaml"
       - "compose/news-creator-ollama-stub/**"
       - "e2e/fixtures/acolyte-orchestrator/**"
       - "scripts/lint/python.sh"
@@ -21,6 +23,8 @@ on:
     branches: [main, develop]
     paths:
       - "acolyte-orchestrator/**"
+      - "acolyte-migration-atlas/**"
+      - "compose/acolyte.yaml"
       - "compose/news-creator-ollama-stub/**"
       - "e2e/fixtures/acolyte-orchestrator/**"
       - "scripts/lint/python.sh"
@@ -50,13 +54,15 @@ jobs:
       # slice in process: it loads the answers the LLM stub gives and the
       # seeded corpus from their own directories, so a change to either is
       # checked against the real graph. The test fails at collection - it does
-      # not skip - when they are absent.
+      # not skip - when they are absent. with-acolyte-db.sh reads the migrations
+      # and compose/acolyte.yaml; cone mode checks out the files of compose/ too.
       sparse-checkout: |
         acolyte-orchestrator
+        acolyte-migration-atlas
         compose/news-creator-ollama-stub
         e2e/fixtures/acolyte-orchestrator
       coverage-flags: "acolyte-orchestrator"
       job-type: "all"
-      test-command: "pytest -v --no-cov"
+      test-command: "scripts/with-acolyte-db.sh pytest -v --no-cov"
     permissions:
       contents: read

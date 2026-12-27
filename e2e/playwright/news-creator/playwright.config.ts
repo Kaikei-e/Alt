@@ -1,5 +1,7 @@
 import { defineApiSuite } from "../_shared/config.js";
 
+const LOW_PRIORITY = /(generate|morning-letter|recap-card|recap-summary|summarize)\.spec\.ts$/;
+
 /**
  * news-creator API E2E — FastAPI LLM proxy on :11434.
  *
@@ -51,18 +53,13 @@ export default defineApiSuite({
 	 * The set of high-priority acquirers is larger than it looks, so count it
 	 * rather than guessing: `chat_generate` defaults to `priority: "high"`
 	 * (ollama_gateway.py:969), which covers chat.spec.ts, the NDJSON half of
-	 * streaming.spec.ts, plan-query and the recap path; and
+	 * streaming.spec.ts and plan-query; and
 	 * `OllamaGateway.generate` sets `is_high_priority = stream or priority ==
 	 * "high"` (ollama_gateway.py:257), so streaming.spec.ts's SSE test acquires
 	 * high despite sending `priority: "low"`. Only the non-streaming
 	 * summarize/recap work is preemptable.
 	 *
-	 * That is what `retries` + `retryStrategy: "isolated"` in
-	 * `_shared/config.ts` exist for — the retry runs alone, where no other
-	 * worker can preempt it. If it ever becomes noisy rather than rare,
-	 * `PW_WORKERS=1` is the escape hatch. queue-drain.spec.ts does not rely on
-	 * either: it sends `priority: "high"` so its three requests cannot be
-	 * preemption candidates at all (see the comment there).
+	 * So the `low-priority` project below starts after every high-priority caller has finished.
 	 */
 	workers: 4,
 
@@ -83,7 +80,7 @@ export default defineApiSuite({
 	projects: [
 		{
 			name: "api",
-			testIgnore: /queue-drain\.spec\.ts$/,
+			testIgnore: [/queue-drain\.spec\.ts$/, LOW_PRIORITY],
 		},
 		/**
 		 * The drain spec observes the semaphore's *global* counters — queue
@@ -102,6 +99,11 @@ export default defineApiSuite({
 			name: "shared-state",
 			testMatch: /queue-drain\.spec\.ts$/,
 			workers: 1,
+		},
+		{
+			name: "low-priority",
+			testMatch: LOW_PRIORITY,
+			dependencies: ["api", "shared-state"],
 		},
 	],
 });
