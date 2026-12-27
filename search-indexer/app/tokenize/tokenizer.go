@@ -63,6 +63,20 @@ func isAllDigits(s string) bool {
 	return true
 }
 
+func isKatakana(r rune) bool {
+	return unicode.Is(unicode.Katakana, r) || r == 'ー'
+}
+
+func startsWithKatakana(s string) bool {
+	r, _ := utf8.DecodeRuneInString(s)
+	return isKatakana(r)
+}
+
+func endsInKatakana(s string) bool {
+	r, _ := utf8.DecodeLastRuneInString(s)
+	return isKatakana(r)
+}
+
 func isMeaningfulNounSubcategory(sub string) bool {
 	switch sub {
 	case "一般", "固有名詞", "サ変接続", "形容動詞語幹":
@@ -86,7 +100,11 @@ func tokenizeJapaneseCompoundNouns(t *tokenizer.Tokenizer, text string) []string
 		return nil
 	}
 
-	meaningful := make([]string, 0, len(tokens))
+	type word struct {
+		surface    string
+		meaningful bool
+	}
+	words := make([]word, 0, len(tokens))
 	for _, tok := range tokens {
 		pos := tok.POS()
 		if len(pos) == 0 || pos[0] != "名詞" {
@@ -94,16 +112,22 @@ func tokenizeJapaneseCompoundNouns(t *tokenizer.Tokenizer, text string) []string
 			// etc. means this tag is a clause/phrase rather than a compound noun.
 			return nil
 		}
-		if len(pos) >= 2 && !isMeaningfulNounSubcategory(pos[1]) {
-			// Skip numbers (数), suffixes (接尾), pronouns (代名詞), dependent nouns (非自立).
+		// The dictionary cuts loanwords it does not know into unrelated nouns (プロキシ → プロ, キシ).
+		if n := len(words); n > 0 && endsInKatakana(words[n-1].surface) && startsWithKatakana(tok.Surface) {
+			words[n-1] = word{surface: words[n-1].surface + tok.Surface, meaningful: true}
 			continue
 		}
-		surface := tok.Surface
-		if surface == text || utf8.RuneCountInString(surface) < 2 || isAllDigits(surface) {
+		// Skip numbers (数), suffixes (接尾), pronouns (代名詞), dependent nouns (非自立).
+		words = append(words, word{surface: tok.Surface, meaningful: len(pos) < 2 || isMeaningfulNounSubcategory(pos[1])})
+	}
+
+	meaningful := make([]string, 0, len(words))
+	for _, w := range words {
+		if !w.meaningful || w.surface == text || utf8.RuneCountInString(w.surface) < 2 || isAllDigits(w.surface) {
 			continue
 		}
-		if !slices.Contains(meaningful, surface) {
-			meaningful = append(meaningful, surface)
+		if !slices.Contains(meaningful, w.surface) {
+			meaningful = append(meaningful, w.surface)
 		}
 	}
 
