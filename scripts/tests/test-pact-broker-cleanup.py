@@ -42,17 +42,17 @@ class PactBrokerCleanupTest(unittest.TestCase):
         )
 
     def test_the_broker_knows_every_key(self) -> None:
-        self.assertEqual(unknown_keys(self.selectors), set())
+        assert unknown_keys(self.selectors) == set()
 
     def test_no_selector_keeps_every_version(self) -> None:
-        self.assertNotIn({}, self.selectors)
+        assert {} not in self.selectors
 
     def test_what_a_deploy_needs_is_kept(self) -> None:
         for selector in ({"branch": "main"}, {"deployed": True}, {"released": True}):
-            self.assertIn(selector, self.selectors)
+            assert selector in self.selectors
 
     def test_a_misspelled_key_is_reported(self) -> None:
-        self.assertEqual(unknown_keys([{"branch": "main"}, {"max_days": 30}]), {"max_days"})
+        assert unknown_keys([{"branch": "main"}, {"max_days": 30}]) == {"max_days"}
 
 
 if __name__ == "__main__":
