@@ -150,7 +150,7 @@ export function parseMarkdown(text: string): string {
 				inList = false;
 				listType = null;
 			}
-			html += `<h3 class="text-md font-semibold mt-2 mb-1">${parseInline(line.slice(4))}</h3>`;
+			html += `<h3 class="text-base font-semibold mt-2 mb-1">${parseInline(line.slice(4))}</h3>`;
 			continue;
 		}
 

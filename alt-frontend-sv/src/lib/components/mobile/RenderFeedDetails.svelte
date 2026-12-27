@@ -239,6 +239,17 @@ function followInPageLinks(body: HTMLElement) {
 
 	/* NOTE: img styles removed - images are stripped for security (XSS via onerror/onload) */
 
+	:global(.article-content figure) {
+		margin: 1.5em 0;
+	}
+
+	:global(.article-content figcaption) {
+		margin-top: 0.5em;
+		font-size: 0.85em;
+		line-height: 1.5;
+		color: var(--text-secondary);
+	}
+
 	:global(.article-content blockquote) {
 		border-left: 3px solid var(--alt-primary, #2f4f4f);
 		padding: 0.75em 1em;
