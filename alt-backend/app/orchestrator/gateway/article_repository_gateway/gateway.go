@@ -1,20 +1,13 @@
 // Package article_repository_gateway satisfies
-// fetch_article_usecase.ArticleRepository from the three alt-data-hub gateways
-// that between them cover its seven methods.
-//
-// That interface bundles four capability groups in the catalog: article reads
-// (§2.C), the archive write (§2.B), article_heads (§2.D) and declined domains
-// (§2.L). Batch 1 moved the last two and this package existed to let the
-// usecase keep one interface while half of it was still a direct database
-// call. Batch 2 moved the rest, so the seam is closed: every method now
-// crosses the RPC boundary and there is no local source left.
+// fetch_article_usecase.ArticleRepository from the two alt-data-hub gateways
+// that between them cover its five methods.
 //
 // What remains is a composite, not a migration scaffold. The usecase asks one
 // question — "what do I need to know about an article?" — and the answer comes
-// from three capability gateways that are grouped by table rather than by
-// caller. Collapsing them into one gateway would put the og:image reads, the
-// declined-domain writes and the article archive behind a single type whose
-// only organising principle is that one usecase happens to want all of them.
+// from two capability gateways that are grouped by table rather than by
+// caller. Collapsing them into one gateway would put the og:image reads and
+// the article archive behind a single type whose only organising principle is
+// that one usecase happens to want both of them.
 //
 // The tests name which gateway answers which method, so a later batch that
 // re-points one cannot do it silently.
@@ -41,34 +34,25 @@ type ogImageStore interface {
 	FetchOgImageURLByArticleID(ctx context.Context, articleID string) (string, error)
 }
 
-// declinedDomainStore is catalog §2.L (W3-L6 / W3-L7).
-type declinedDomainStore interface {
-	SaveDeclinedDomain(ctx context.Context, userID, domainName string) error
-	IsDomainDeclined(ctx context.Context, userID, domainName string) (bool, error)
-}
-
 // Gateway implements fetch_article_usecase.ArticleRepository.
 type Gateway struct {
-	article  articleStore
-	ogImage  ogImageStore
-	declined declinedDomainStore
+	article articleStore
+	ogImage ogImageStore
 }
 
 // New panics on a nil collaborator.
 //
 // The usecase holds one interface value, so a nil source would not be visible
-// until whichever of the seven methods it backs was called — on a user request
+// until whichever of the five methods it backs was called — on a user request
 // for an article, not at boot (CLAUDE.md rule 8).
-func New(article articleStore, ogImage ogImageStore, declined declinedDomainStore) *Gateway {
+func New(article articleStore, ogImage ogImageStore) *Gateway {
 	switch {
 	case article == nil:
 		panic("article_repository_gateway: article store is required — articles moved to alt-data-hub in ADR-000954 Wave 3")
 	case ogImage == nil:
 		panic("article_repository_gateway: og image store is required — article_heads moved to alt-data-hub in ADR-000954 Wave 3")
-	case declined == nil:
-		panic("article_repository_gateway: declined domain store is required — declined_domains moved to alt-data-hub in ADR-000954 Wave 3")
 	}
-	return &Gateway{article: article, ogImage: ogImage, declined: declined}
+	return &Gateway{article: article, ogImage: ogImage}
 }
 
 func (g *Gateway) FetchArticleByURL(ctx context.Context, articleURL string) (*domain.ArticleContent, error) {
@@ -89,12 +73,4 @@ func (g *Gateway) FetchArticleHeadByArticleID(ctx context.Context, articleID str
 
 func (g *Gateway) FetchOgImageURLByArticleID(ctx context.Context, articleID string) (string, error) {
 	return g.ogImage.FetchOgImageURLByArticleID(ctx, articleID)
-}
-
-func (g *Gateway) SaveDeclinedDomain(ctx context.Context, userID, domainName string) error {
-	return g.declined.SaveDeclinedDomain(ctx, userID, domainName)
-}
-
-func (g *Gateway) IsDomainDeclined(ctx context.Context, userID, domainName string) (bool, error) {
-	return g.declined.IsDomainDeclined(ctx, userID, domainName)
 }

@@ -50,59 +50,36 @@ func (s *stubOgImage) FetchOgImageURLByArticleID(_ context.Context, articleID st
 	return s.ogURL, nil
 }
 
-type stubDeclined struct {
-	declined   bool
-	savedUser  string
-	savedHost  string
-	askedUser  string
-	askedHost  string
-	declineErr error
-}
-
-func (s *stubDeclined) SaveDeclinedDomain(_ context.Context, userID, domainName string) error {
-	s.savedUser, s.savedHost = userID, domainName
-	return s.declineErr
-}
-
-func (s *stubDeclined) IsDomainDeclined(_ context.Context, userID, domainName string) (bool, error) {
-	s.askedUser, s.askedHost = userID, domainName
-	return s.declined, nil
-}
-
-func newTestGateway() (*Gateway, *stubArticle, *stubOgImage, *stubDeclined) {
+func newTestGateway() (*Gateway, *stubArticle, *stubOgImage) {
 	article := &stubArticle{}
 	og := &stubOgImage{}
-	declined := &stubDeclined{}
-	return New(article, og, declined), article, og, declined
+	return New(article, og), article, og
 }
 
 // TestNewRequiresEveryCollaborator: this gateway satisfies one interface out of
-// three sources, and a nil one would fail on whichever of the seven methods
+// two sources, and a nil one would fail on whichever of the five methods
 // happened to be called first — during a user request, not at boot.
 func TestNewRequiresEveryCollaborator(t *testing.T) {
 	article := &stubArticle{}
 	og := &stubOgImage{}
-	declined := &stubDeclined{}
 
 	tests := []struct {
-		name     string
-		article  articleStore
-		ogImage  ogImageStore
-		declined declinedDomainStore
+		name    string
+		article articleStore
+		ogImage ogImageStore
 	}{
-		{name: "no article store", ogImage: og, declined: declined},
-		{name: "no og image store", article: article, declined: declined},
-		{name: "no declined domain store", article: article, ogImage: og},
+		{name: "no article store", ogImage: og},
+		{name: "no og image store", article: article},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Panics(t, func() { New(tt.article, tt.ogImage, tt.declined) })
+			assert.Panics(t, func() { New(tt.article, tt.ogImage) })
 		})
 	}
 }
 
-// TestRoutingByCapabilityGroup is the attribution table for all seven methods.
+// TestRoutingByCapabilityGroup is the attribution table for all five methods.
 //
 // Batch 1 used this file to pin which half had moved and which was still a
 // direct database call. That distinction is gone — every method here crosses
@@ -112,7 +89,7 @@ func TestRoutingByCapabilityGroup(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("§2.B / §2.C article store", func(t *testing.T) {
-		gw, article, og, declined := newTestGateway()
+		gw, article, og := newTestGateway()
 
 		_, err := gw.FetchArticleByURL(ctx, "https://example.com/post")
 		require.NoError(t, err)
@@ -124,11 +101,10 @@ func TestRoutingByCapabilityGroup(t *testing.T) {
 		assert.Equal(t, "https://example.com/post", article.savedURL)
 
 		assert.Empty(t, og.askedHead)
-		assert.Empty(t, declined.askedHost)
 	})
 
 	t.Run("§2.D article_heads (with §2.B's SaveArticleHead)", func(t *testing.T) {
-		gw, article, og, declined := newTestGateway()
+		gw, article, og := newTestGateway()
 		og.head = &domain.ArticleHead{ArticleID: "a1", OgImageURL: "https://cdn.example/og.png"}
 		og.ogURL = "https://cdn.example/og.png"
 
@@ -146,24 +122,6 @@ func TestRoutingByCapabilityGroup(t *testing.T) {
 		assert.Equal(t, "a2", og.askedOg)
 
 		assert.Empty(t, article.fetchedURL)
-		assert.Empty(t, declined.askedHost)
-	})
-
-	t.Run("§2.L declined domains", func(t *testing.T) {
-		gw, article, og, declined := newTestGateway()
-		declined.declined = true
-
-		got, err := gw.IsDomainDeclined(ctx, "u1", "paywalled.example")
-		require.NoError(t, err)
-		assert.True(t, got)
-		assert.Equal(t, "u1", declined.askedUser)
-		assert.Equal(t, "paywalled.example", declined.askedHost)
-
-		require.NoError(t, gw.SaveDeclinedDomain(ctx, "u1", "paywalled.example"))
-		assert.Equal(t, "paywalled.example", declined.savedHost)
-
-		assert.Empty(t, article.fetchedURL)
-		assert.Empty(t, og.askedHead)
 	})
 }
 
@@ -172,7 +130,7 @@ func TestRoutingByCapabilityGroup(t *testing.T) {
 func TestPropagatesDataHubErrors(t *testing.T) {
 	sentinel := errors.New("data-hub unreachable")
 	og := &stubOgImage{headErr: sentinel}
-	gw := New(&stubArticle{}, og, &stubDeclined{})
+	gw := New(&stubArticle{}, og)
 
 	head, err := gw.FetchArticleHeadByArticleID(context.Background(), "a1")
 	require.Error(t, err)

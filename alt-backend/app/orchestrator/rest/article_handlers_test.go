@@ -35,40 +35,27 @@ import (
 // stubArticleRepository stands in for the repository fetch_article_usecase
 // depends on.
 //
-// It used to be *alt_db.AltDBRepository over a pgxmock pool, and these three
+// It used to be *alt_db.AltDBRepository over a pgxmock pool, and these
 // subtests were written as SQL expectations: an empty rows set for the article
-// lookup, a boolean row for declined_domains, an INSERT for the save. That
+// lookup, an INSERT for the save. That
 // stopped being possible in ADR-000954 Wave 3 — cmd/backend has no pool, and
-// this handler's repository is now three alt-data-hub gateways behind one
+// this handler's repository is now two alt-data-hub gateways behind one
 // interface — and it stopped being desirable at the same time. What these
-// subtests are about is the *handler's* branching: declined means 403, robots
-// disallow means "record the decline and 403", allowed means 200 with the
-// extracted text. None of that is a claim about SQL, and asserting it through
+// subtests are about is the *handler's* branching: robots disallow means 403,
+// allowed means 200 with the extracted text. None of that is a claim about SQL, and asserting it through
 // query regexes made the test fail whenever a column moved.
 //
 // The queries themselves are covered where they belong: the driver tests in
 // shared/driver/alt_db, and the CDC pacts in
 // shared/gateway/datahub_gateway/contract for the wire shape between them.
 type stubArticleRepository struct {
-	existing *domain.ArticleContent
-	declined bool
-
-	declinedSaved  []string
+	existing       *domain.ArticleContent
 	savedArticleID string
 	saveArticleErr error
 }
 
 func (s *stubArticleRepository) FetchArticleByURL(_ context.Context, _ string) (*domain.ArticleContent, error) {
 	return s.existing, nil
-}
-
-func (s *stubArticleRepository) IsDomainDeclined(_ context.Context, _, _ string) (bool, error) {
-	return s.declined, nil
-}
-
-func (s *stubArticleRepository) SaveDeclinedDomain(_ context.Context, _, domainStr string) error {
-	s.declinedSaved = append(s.declinedSaved, domainStr)
-	return nil
 }
 
 func (s *stubArticleRepository) SaveArticle(_ context.Context, _, _, _ string) (string, error) {
@@ -127,7 +114,6 @@ func TestHandleFetchArticle_Compliance(t *testing.T) {
 
 	userID := uuid.New()
 	targetURLStr := "https://example.com/article"
-	domainStr := "example.com"
 
 	// Helper to create context with user
 	createContext := func() (*echo.Context, *httptest.ResponseRecorder) {
@@ -151,32 +137,10 @@ func TestHandleFetchArticle_Compliance(t *testing.T) {
 		return nil, fmt.Errorf("unexpected call to %s", req.URL.String())
 	}
 
-	t.Run("Already Declined", func(t *testing.T) {
-		c, rec := createContext()
-
-		// No stored article, and the domain has already declined us.
-		repo.existing = nil
-		repo.declined = true
-		repo.declinedSaved = nil
-
-		handler := handleFetchArticle(container)
-		err := handler(c)
-
-		// Assertions
-		require.NoError(t, err) // Handler returns error via c.JSON usually, or nil if handled
-		assert.Equal(t, http.StatusForbidden, rec.Code)
-		assert.Contains(t, rec.Body.String(), "The request was declined")
-		// A domain already on the list is not written again — the check short
-		// circuits before robots.txt is ever fetched.
-		assert.Empty(t, repo.declinedSaved)
-	})
-
 	t.Run("Robots.txt Disallowed", func(t *testing.T) {
 		c, rec := createContext()
 
 		repo.existing = nil
-		repo.declined = false
-		repo.declinedSaved = nil
 
 		// Mock HTTP: robots.txt Disallow: /article
 		mockTransport.RoundTripFunc = func(req *http.Request) (*http.Response, error) {
@@ -196,17 +160,12 @@ func TestHandleFetchArticle_Compliance(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, http.StatusForbidden, rec.Code)
 		assert.Contains(t, rec.Body.String(), "The request was declined")
-		// The refusal is recorded, so the next reader does not re-fetch
-		// robots.txt to be told the same thing.
-		assert.Equal(t, []string{domainStr}, repo.declinedSaved)
 	})
 
 	t.Run("Allowed and Fetched", func(t *testing.T) {
 		c, rec := createContext()
 
 		repo.existing = nil
-		repo.declined = false
-		repo.declinedSaved = nil
 
 		// Mock HTTP: robots.txt Allowed
 		mockTransport.RoundTripFunc = func(req *http.Request) (*http.Response, error) {
@@ -241,7 +200,6 @@ func TestHandleFetchArticle_Compliance(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, http.StatusOK, rec.Code)
 		assert.Contains(t, rec.Body.String(), "Content") // Extracted text
-		assert.Empty(t, repo.declinedSaved, "an allowed fetch must not record a decline")
 	})
 }
 
