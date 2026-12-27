@@ -34,6 +34,7 @@ pub(crate) struct AltBackendTag {
 pub(crate) struct AltBackendArticle {
     pub(crate) article_id: String,
     pub(crate) title: Option<String>,
+    #[serde(default)]
     pub(crate) fulltext: String,
     pub(crate) published_at: Option<DateTime<Utc>>,
     pub(crate) source_url: Option<String>,
@@ -47,9 +48,11 @@ pub(crate) struct AltBackendArticle {
 #[serde(rename_all = "camelCase")]
 pub struct AltBackendFeed {
     pub id: String,
+    #[serde(default)]
     pub title: String,
     #[serde(default)]
     pub description: Option<String>,
+    #[serde(default)]
     pub website_url: String,
     #[serde(default)]
     pub pub_date: Option<DateTime<Utc>>,
