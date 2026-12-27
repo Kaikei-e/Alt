@@ -624,6 +624,17 @@ const recapBackfillMaxStalls = 10
 // (not a const) only so tests can shrink it.
 var recapBackfillStallPause = 500 * time.Millisecond
 
+// safeExecuteRecap mirrors safeExecuteBackfill for both phases of the recap loop.
+func safeExecuteRecap(ctx context.Context, execute func(context.Context, string, int) (*usecase.RecapIndexResult, error), since string) (result *usecase.RecapIndexResult, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			logPanic(ctx, "recap indexing panic", r)
+			err = fmt.Errorf("recovered panic in recap indexing: %v", r)
+		}
+	}()
+	return execute(ctx, since, config.RecapIndexBatchSize)
+}
+
 // runRecapIndexLoop runs dual-phase indexing for recap genres.
 // Phase 1: Backfill all existing recap genres.
 // Phase 2: Incremental polling for new recap genres.
@@ -648,7 +659,7 @@ func runRecapIndexLoop(ctx context.Context, indexRecapsUsecase *usecase.IndexRec
 		}
 
 		start := time.Now()
-		result, err := indexRecapsUsecase.ExecuteBackfill(ctx, lastSince, config.RecapIndexBatchSize)
+		result, err := safeExecuteRecap(ctx, indexRecapsUsecase.ExecuteBackfill, lastSince)
 		if err != nil {
 			recordError(ctx, "recap_backfill")
 			delay := bo.NextBackOff()
@@ -718,7 +729,7 @@ func runRecapIndexLoop(ctx context.Context, indexRecapsUsecase *usecase.IndexRec
 		}
 
 		start := time.Now()
-		result, err := indexRecapsUsecase.ExecuteIncremental(ctx, lastSince, config.RecapIndexBatchSize)
+		result, err := safeExecuteRecap(ctx, indexRecapsUsecase.ExecuteIncremental, lastSince)
 		if err != nil {
 			recordError(ctx, "recap_incremental")
 			delay := bo.NextBackOff()
