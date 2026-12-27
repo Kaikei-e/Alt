@@ -1458,7 +1458,7 @@ func TestJudgeSystemPrompt_JudgesOnlyWhatTheArticleStates(t *testing.T) {
 		"Judge only against what the Article states",
 		"A short Article needs only a short Summary",
 		"Never lower the score because the Article itself lacks",
-		"that the Article does not contain is a factual error",
+		"that the Article does not support is a factual error",
 		"<score>X</score>",
 		"integer score from 1 to 10",
 	} {
