@@ -23,13 +23,16 @@ export function extractDomain(url: string): string {
 	}
 }
 
+/** `co.uk`, `or.jp`, `com.au`: names a country hands out, not a publisher's own. */
+const COUNTRY_SUFFIX = /\.(?:co|or|ne|ac|go|com|org|net|gov|edu)\.[a-z]{2}$/;
+
 /** Extract effective (registerable) domain, stripping subdomains like feeds., rss., www. */
 export function getEffectiveDomain(url: string): string {
 	try {
 		const hostname = new URL(url).hostname;
 		const parts = hostname.split(".");
 		if (parts.length <= 2) return hostname;
-		return parts.slice(-2).join(".");
+		return parts.slice(COUNTRY_SUFFIX.test(hostname) ? -3 : -2).join(".");
 	} catch {
 		return url;
 	}
