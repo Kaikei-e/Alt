@@ -20,8 +20,9 @@ function dismissDeletedNotice() {
 }
 
 async function loadReports() {
+	loading = true;
+	error = null;
 	try {
-		loading = true;
 		const result = await listReports(undefined, 50);
 		reports = result.reports ?? [];
 	} catch (e) {
@@ -65,6 +66,7 @@ onMount(() => {
 	{reports}
 	{loading}
 	{error}
+	onRetry={() => void loadReports()}
 />
 {:else}
 <div class="aco-index" class:revealed>
@@ -81,7 +83,9 @@ onMount(() => {
 
 	<!-- Toolbar -->
 	<nav class="aco-toolbar">
-		<span class="toolbar-count">{reports.length} report{reports.length !== 1 ? "s" : ""}</span>
+		<span class="toolbar-count">
+			{#if !error}{reports.length} report{reports.length !== 1 ? "s" : ""}{/if}
+		</span>
 		<a href="/acolyte/new" class="toolbar-new">
 			<span class="toolbar-new-icon">+</span>
 			New Report
@@ -98,10 +102,13 @@ onMount(() => {
 	{/if}
 
 	{#if error}
-		<div class="aco-error">{error}</div>
-	{/if}
-
-	{#if loading}
+		<div class="aco-error" role="alert">
+			<p>{error}</p>
+			<button type="button" class="error-retry" onclick={() => void loadReports()}>
+				Retry
+			</button>
+		</div>
+	{:else if loading}
 		<div class="aco-loading">
 			<div class="loading-pulse"></div>
 			<span>Retrieving reports&hellip;</span>
@@ -315,6 +322,11 @@ onMount(() => {
 	}
 	.empty-ornament {
 		font-size: 1.5rem; color: var(--surface-border, #c8c8c8); margin-bottom: 0.75rem;
+	}
+	.error-retry {
+		min-height: 44px; margin-top: 0.5rem; padding: 0.4rem 0.9rem;
+		border: 1.5px solid currentColor;
+		font-size: 0.8rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase;
 	}
 	.empty-cta {
 		display: inline-block; margin-top: 1rem;

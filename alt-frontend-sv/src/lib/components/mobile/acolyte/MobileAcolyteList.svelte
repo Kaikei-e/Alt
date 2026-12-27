@@ -7,9 +7,10 @@ interface Props {
 	reports: AcolyteReportSummary[];
 	loading: boolean;
 	error: string | null;
+	onRetry: () => void;
 }
 
-const { reports, loading, error }: Props = $props();
+const { reports, loading, error, onRetry }: Props = $props();
 
 const dateStr = new Date().toLocaleDateString("en-US", {
 	weekday: "long",
@@ -46,7 +47,7 @@ const dateStr = new Date().toLocaleDateString("en-US", {
 	<!-- Toolbar -->
 	<nav class="flex items-center justify-between max-w-[720px] mx-auto px-4 py-2 border-b border-[var(--surface-border,#c8c8c8)]">
 		<span class="font-[var(--font-body)] text-[0.75rem] uppercase tracking-wider text-[var(--alt-ash,#999)]">
-			{reports.length} report{reports.length !== 1 ? "s" : ""}
+			{#if !error}{reports.length} report{reports.length !== 1 ? "s" : ""}{/if}
 		</span>
 		<a
 			href="/acolyte/new"
@@ -58,12 +59,17 @@ const dateStr = new Date().toLocaleDateString("en-US", {
 	</nav>
 
 	{#if error}
-		<div class="max-w-[720px] mx-auto mt-3 mx-4 px-4 py-2 font-[var(--font-body)] text-[0.85rem] text-[var(--alt-terracotta,#b85450)] border-l-[3px] border-l-[var(--alt-terracotta,#b85450)]" style="background: #fef2f2;">
-			{error}
+		<div class="max-w-[720px] mx-auto mt-3 mx-4 px-4 py-2 font-[var(--font-body)] text-[0.85rem] text-[var(--alt-terracotta,#b85450)] border-l-[3px] border-l-[var(--alt-terracotta,#b85450)]" style="background: #fef2f2;" role="alert">
+			<p>{error}</p>
+			<button
+				type="button"
+				class="mt-2 min-h-[44px] px-3 py-2 border-[1.5px] border-current text-[0.8rem] font-semibold uppercase tracking-wide"
+				onclick={onRetry}
+			>
+				Retry
+			</button>
 		</div>
-	{/if}
-
-	{#if loading}
+	{:else if loading}
 		<div class="flex items-center justify-center gap-3 py-12 text-[var(--alt-ash,#999)] font-[var(--font-body)] text-[0.85rem]">
 			<div class="w-2 h-2 rounded-full animate-pulse" style="background: var(--alt-ash, #999);"></div>
 			<span>Retrieving reports&hellip;</span>
