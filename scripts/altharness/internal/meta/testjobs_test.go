@@ -269,8 +269,7 @@ jobs:
 ` + with
 }
 
-// gatedFixture adds tests that skip, or do not compile, without something the job provides.
-// The check reads this file too, so no message here is whole on one line.
+// gatedFixture adds tests that skip without the job's help; the check reads this file too, so their messages are split.
 func gatedFixture() map[string]string {
 	files := coveredFixture()
 	maps.Copy(files, map[string]string{

@@ -4,6 +4,8 @@
 name = "acolyte-orchestrator"
 paths = [
   ".github/workflows/acolyte-orchestrator.yml",
+  "acolyte-migration-atlas/**",
+  "compose/acolyte.yaml",
   "compose/news-creator-ollama-stub/**",
   "e2e/fixtures/acolyte-orchestrator/**",
 ]

@@ -5,12 +5,7 @@ Skipped unless ``ACOLYTE_TEST_DB_DSN`` points at a database with the
 acolyte-migration-atlas schema applied (``notification_outbox`` included).
 Run it against a disposable instance, never acolyte-db itself:
 
-    docker run --rm -d --name acolyte-test-db -p 15439:5432 \
-      -e POSTGRES_PASSWORD=test -e POSTGRES_DB=acolyte postgres:18-alpine
-    cat acolyte-migration-atlas/migrations/*.sql | \
-      docker exec -i acolyte-test-db psql -U postgres -d acolyte
-    ACOLYTE_TEST_DB_DSN=postgresql://postgres:test@127.0.0.1:15439/acolyte \
-      uv run pytest tests/integration -q --no-cov
+    scripts/with-acolyte-db.sh uv run pytest tests/integration -q --no-cov
 
 Everything the test writes happens inside one transaction that is always rolled
 back, so a run leaves no rows behind even when it fails.
