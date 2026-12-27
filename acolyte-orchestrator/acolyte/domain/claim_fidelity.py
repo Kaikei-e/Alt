@@ -26,15 +26,19 @@ _KANJI_NAME = re.compile(
 )
 _KANJI_REFERENCE_STEMS = frozenset("同各両数当本全他諸外")
 _KANJI_COMMON_NOUNS = frozenset(
-    "政府 首都 都市 地区 会社 支社 与党 野党 個人 法人 大人 商社 報道 鉄道 水道 国会議員".split()
-)
+    {
+        "政府", "首都", "都市", "地区", "会社", "支社", "与党", "野党", "個人", "法人", "大人", "商社", "報道", "鉄道", "水道", "国会議員",
+    }
+)  # fmt: skip
 _SENTENCE_OPENERS = frozenset(
-    (
-        "a after although an and as at because but by for from he her his how however if in instead it its many "
-        "meanwhile more most my on one our she since some that the their then there these they this those though to "
-        "under we what when where while who why with you"
-    ).split()
-)
+    {
+        "a", "after", "although", "an", "and", "as", "at", "because", "but", "by", "for", "from", "he", "her",
+        "his", "how", "however", "if", "in", "instead", "it", "its", "many", "meanwhile", "more", "most", "my",
+        "on", "one", "our", "she", "since", "some", "that", "the", "their", "then", "there", "these", "they",
+        "this", "those", "though", "to", "under", "we", "what", "when", "where", "while", "who", "why", "with",
+        "you",
+    }
+)  # fmt: skip
 
 
 def _normalize(text: str) -> str:

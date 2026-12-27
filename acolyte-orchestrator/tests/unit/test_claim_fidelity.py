@@ -32,7 +32,9 @@ def _planned_text(claim: str, quotes: list[str]) -> str:
         pytest.param("この事故で30人が負傷した。", "この事故で多くの負傷者が出た。", id="number-lost"),
         pytest.param("この事故で30人が負傷した。", "この事故で300人が負傷した。", id="number-changed"),
         pytest.param(
-            "Example Corp recalled 12,000 cars in Exampleville.", "An automaker recalled 12,000 cars.", id="english-lost"
+            "Example Corp recalled 12,000 cars in Exampleville.",
+            "An automaker recalled 12,000 cars.",
+            id="english-lost",
         ),
         pytest.param("The U.S. delayed the vote.", "The government delayed the vote.", id="initialism-lost"),
         pytest.param("Officials met on Monday.", "US officials met on Monday.", id="country-added"),
@@ -57,7 +59,9 @@ def test_claim_that_drifted_from_its_quote_becomes_the_quote(quote: str, claim: 
         pytest.param("売上は３０％増えた。", "売上が30%増加した。", id="full-width-number"),
         pytest.param("The U.S. and the EU signed the pact.", "US and EU sign a pact", id="initialism"),
         pytest.param(
-            "政府は同市の要請を受けて、都市の支援を決めた。", "要請に応じた支援が決まった。", id="common-nouns-are-not-names"
+            "政府は同市の要請を受けて、都市の支援を決めた。",
+            "要請に応じた支援が決まった。",
+            id="common-nouns-are-not-names",
         ),
         pytest.param("However, the vote was delayed.", "The vote was delayed.", id="sentence-opener-is-not-a-name"),
     ],
@@ -69,7 +73,9 @@ def test_claim_that_keeps_every_name_and_number_is_left_alone(quote: str, claim:
 def test_claim_over_two_quotes_must_keep_the_names_of_both() -> None:
     quotes = ["サンプル県は休校を決めた。", "モデル県は授業を続ける。"]
 
-    assert _planned_text("サンプル県は休校、モデル県は授業継続と判断が分かれた。", quotes).startswith("サンプル県は休校、")
+    assert _planned_text("サンプル県は休校、モデル県は授業継続と判断が分かれた。", quotes).startswith(
+        "サンプル県は休校、"
+    )
     assert _planned_text("サンプル県などで対応が分かれた。", quotes) == " ".join(quotes)
 
 

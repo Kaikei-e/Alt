@@ -452,7 +452,9 @@ async def test_conclusion_planner_receives_analysis_claims_not_facts() -> None:
                 return LLMResponse(
                     text=_make_planner_response(
                         [
-                            _make_claim("AI adoption is accelerating", "factual", ["art-1"], ["AI adoption grew quickly"]),
+                            _make_claim(
+                                "AI adoption is accelerating", "factual", ["art-1"], ["AI adoption grew quickly"]
+                            ),
                         ]
                     ),
                     model="fake",
