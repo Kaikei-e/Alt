@@ -7,6 +7,7 @@ on:
     branches: [main, develop]
     paths:
       - "pre-processor/**"
+      - "pre-processor-migration-atlas/migrations/**"
       - ".github/workflows/pre-processor-quality.yml"
       - ".github/workflows/reusable-test-go.yaml"
       - ".github/workflows/reusable-go-quality-gates.yaml"
@@ -21,6 +22,7 @@ on:
     branches: [main, develop]
     paths:
       - "pre-processor/**"
+      - "pre-processor-migration-atlas/migrations/**"
       - ".github/workflows/pre-processor-quality.yml"
       - ".github/workflows/reusable-test-go.yaml"
       - ".github/workflows/reusable-go-quality-gates.yaml"
@@ -47,6 +49,53 @@ jobs:
       upload-coverage: true
     permissions:
       contents: read
+
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+        env:
+          POSTGRES_PASSWORD: throwaway
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    steps:
+      - name: Checkout (sparse)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+          sparse-checkout: |
+            pre-processor
+            pre-processor-migration-atlas
+          sparse-checkout-cone-mode: true
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: "pre-processor/app/go.mod"
+          check-latest: true
+          cache-dependency-path: "pre-processor/app/go.sum"
+
+      - name: Integration tests (real PostgreSQL + migration history)
+        working-directory: pre-processor/app
+        env:
+          CGO_ENABLED: "1"
+          PRE_PROCESSOR_TEST_DATABASE_URL: postgres://postgres:throwaway@localhost:5432/postgres?sslmode=disable
+        # -p 1: both packages empty the same two tables.
+        run: |
+          for migration in ../../pre-processor-migration-atlas/migrations/*.sql; do
+            psql "$PRE_PROCESSOR_TEST_DATABASE_URL" --quiet --set ON_ERROR_STOP=1 --file "$migration"
+          done
+          go test -p 1 -race -count=1 -tags integration ./repository/... ./service/...
 
   quality-gates:
     uses: ./.github/workflows/reusable-go-quality-gates.yaml
