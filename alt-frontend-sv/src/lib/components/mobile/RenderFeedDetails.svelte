@@ -167,6 +167,14 @@ function followInPageLinks(body: HTMLElement) {
 		line-height: 1.7;
 	}
 
+	/* Lays out a long article as it is scrolled, not all at once. Not in a list, whose marker lines up with the first line of its text. */
+	:global(.article-content :is(p, pre, table):not(li *)) {
+		content-visibility: auto;
+		contain-intrinsic-size: auto 90px;
+		/* Room for the focus ring of a link at the edge of its paragraph. */
+		overflow-clip-margin: 6px;
+	}
+
 	:global(.article-content h1),
 	:global(.article-content h2),
 	:global(.article-content h3),
