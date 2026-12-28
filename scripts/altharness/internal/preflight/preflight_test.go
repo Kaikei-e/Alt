@@ -905,6 +905,148 @@ func Test15SessionStartPrintsSummaryAndClearsSessionReceipts(t *testing.T) {
 	}
 }
 
+func (f *preflightFixture) makeSessionStartPayloadWithSource(sessionID string, source *string) string {
+	if sessionID == "" {
+		sessionID = "sess-1"
+	}
+	payload := map[string]any{
+		"session_id":      sessionID,
+		"cwd":             f.repo,
+		"hook_event_name": "SessionStart",
+	}
+	if source != nil {
+		payload["source"] = *source
+	}
+	raw, _ := json.Marshal(payload)
+	return string(raw)
+}
+
+func Test15bSessionStartCompactKeepsAdrReadReceiptsAndClearsEditReceipts(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.draftProposedADR("000005", "Compact test ADR", []string{"alt-backend"})
+
+	const sess = "sess-compact"
+	mainEdit := f.makePretoolPayload(filepath.Join(f.repo, "alt-backend/app/x.go"), sess, "", "")
+	workerEdit := f.makePretoolPayload(filepath.Join(f.repo, "alt-backend/app/y.go"), sess, "worker-1", "")
+	if res := f.run([]string{"--hook"}, runOpts{stdin: mainEdit}); res.code != 0 {
+		t.Fatalf("main first=%+v", res)
+	}
+	if res := f.run([]string{"--hook"}, runOpts{stdin: workerEdit}); res.code != 0 {
+		t.Fatalf("worker first=%+v", res)
+	}
+
+	mainReceipt := filepath.Join(f.stateDir, sess, "main", "adr-read.receipt")
+	workerReceipt := filepath.Join(f.stateDir, sess, "worker-1", "adr-read.receipt")
+	emptyAgent := filepath.Join(f.stateDir, sess, "worker-empty", "some-edit-receipt")
+	strayFile := filepath.Join(f.stateDir, sess, "stray.tmp")
+	symlinkTarget := filepath.Join(t.TempDir(), "outside-receipt")
+	symlinkReceipt := filepath.Join(f.stateDir, sess, "worker-symlink", "adr-read.receipt")
+	dirReceipt := filepath.Join(f.stateDir, sess, "worker-dir", "adr-read.receipt")
+	dirReceiptChild := filepath.Join(dirReceipt, "child")
+	sessionTargetDir := t.TempDir()
+	sessionTargetFile := filepath.Join(sessionTargetDir, "keep.txt")
+	const symlinkSess = "sess-symlink"
+	symlinkSessPath := filepath.Join(f.stateDir, symlinkSess)
+	const fileSess = "sess-file"
+	fileSessPath := filepath.Join(f.stateDir, fileSess)
+	mustWriteFile(t, mainReceipt, "held\n")
+	mustWriteFile(t, workerReceipt, "held\n")
+	mustWriteFile(t, emptyAgent, "old\n")
+	mustWriteFile(t, strayFile, "old\n")
+	mustWriteFile(t, symlinkTarget, "keep\n")
+	if err := os.MkdirAll(filepath.Dir(symlinkReceipt), fsperm.Dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(symlinkTarget, symlinkReceipt); err != nil {
+		t.Fatal(err)
+	}
+	mustWriteFile(t, dirReceiptChild, "not-a-regular-receipt\n")
+	mustWriteFile(t, sessionTargetFile, "intact\n")
+	if err := os.Symlink(sessionTargetDir, symlinkSessPath); err != nil {
+		t.Fatal(err)
+	}
+	mustWriteFile(t, fileSessPath, "not-a-dir\n")
+
+	compact := f.run([]string{"--hook"}, runOpts{stdin: f.makeSessionStartPayloadWithSource(sess, strPtr("compact"))})
+	if compact.code != 0 || !strings.HasPrefix(compact.stdout, "adr_preflight_enabled") {
+		t.Fatalf("compact=%+v", compact)
+	}
+	compactSymlink := f.run([]string{"--hook"}, runOpts{stdin: f.makeSessionStartPayloadWithSource(symlinkSess, strPtr("compact"))})
+	if compactSymlink.code != 0 || !strings.HasPrefix(compactSymlink.stdout, "adr_preflight_enabled") {
+		t.Fatalf("compactSymlink=%+v", compactSymlink)
+	}
+	compactFile := f.run([]string{"--hook"}, runOpts{stdin: f.makeSessionStartPayloadWithSource(fileSess, strPtr("compact"))})
+	if compactFile.code != 0 || !strings.HasPrefix(compactFile.stdout, "adr_preflight_enabled") {
+		t.Fatalf("compactFile=%+v", compactFile)
+	}
+
+	emptyAgentDir := filepath.Dir(emptyAgent)
+	for _, kept := range []string{mainReceipt, workerReceipt, emptyAgentDir, symlinkTarget, sessionTargetFile} {
+		if _, err := os.Stat(kept); err != nil {
+			t.Fatalf("expected %s to survive compact: %v", kept, err)
+		}
+	}
+	for _, removed := range []string{emptyAgent, strayFile, symlinkReceipt, dirReceipt, symlinkSessPath, fileSessPath} {
+		if _, err := os.Lstat(removed); !os.IsNotExist(err) {
+			t.Fatalf("expected %s to be removed on compact, lstat err=%v", removed, err)
+		}
+	}
+
+	callsBefore := len(f.docdagInvocations())
+	if res := f.run([]string{"--hook"}, runOpts{stdin: mainEdit}); res.code != 0 {
+		t.Fatalf("main revalidate=%+v", res)
+	}
+	callsAfterMain := len(f.docdagInvocations())
+	if callsAfterMain <= callsBefore {
+		t.Fatalf("expected main edit receipt cleared (docdag validate re-run): %d -> %d", callsBefore, callsAfterMain)
+	}
+	if res := f.run([]string{"--hook"}, runOpts{stdin: workerEdit}); res.code != 0 {
+		t.Fatalf("worker revalidate=%+v", res)
+	}
+	callsAfterWorker := len(f.docdagInvocations())
+	if callsAfterWorker <= callsAfterMain {
+		t.Fatalf("expected worker edit receipt cleared (docdag validate re-run): %d -> %d", callsAfterMain, callsAfterWorker)
+	}
+}
+
+func Test15cSessionStartNonCompactClearsAdrReadReceipts(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name   string
+		source *string
+	}{
+		{"startup", strPtr("startup")},
+		{"resume", strPtr("resume")},
+		{"clear", strPtr("clear")},
+		{"fork", strPtr("fork")},
+		{"missing source", nil},
+		{"unknown source", strPtr("something-else")},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			sess := "sess-" + sanitiseToken(tc.name, "case")
+			mainReceipt := filepath.Join(f.stateDir, sess, "main", "adr-read.receipt")
+			workerReceipt := filepath.Join(f.stateDir, sess, "worker-1", "adr-read.receipt")
+			mustWriteFile(t, mainReceipt, "held\n")
+			mustWriteFile(t, workerReceipt, "held\n")
+
+			res := f.run([]string{"--hook"}, runOpts{stdin: f.makeSessionStartPayloadWithSource(sess, tc.source)})
+			if res.code != 0 {
+				t.Fatalf("res=%+v", res)
+			}
+			for _, p := range []string{mainReceipt, workerReceipt} {
+				if _, err := os.Stat(p); !os.IsNotExist(err) {
+					t.Fatalf("source=%v expected %s removed, stat err=%v", tc.source, p, err)
+				}
+			}
+		})
+	}
+}
+
 func Test16SessionStartWhenValidateFailsExits0AndWarnsBlocked(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -1827,7 +1969,7 @@ func Test46SessionStartEmitsCompactADRFirstContract(t *testing.T) {
 		t.Fatalf("res=%+v", res)
 	}
 	want := fmt.Sprintf(
-		"adr_preflight_enabled: %s. ADR-first gate active: production edits require a valid new/updated docs/ADR/NNNNNN.md (status: proposed before code -> accepted after tests pass; tests and docs/ exempt). Check binding ADRs via docdag context <id> (or --section Consequences), draft via docdag new \"<title>\" --dry-run --format json + docs/ADR/template.md, then implement.\n",
+		"adr_preflight_enabled: %s. ADR-first gate active: production edits require a valid new/updated docs/ADR/NNNNNN.md (status: proposed before code -> accepted after tests pass; tests and docs/ exempt). Check binding ADRs via docdag context <id> (or --section Consequences), search ADR text via ./scripts/altharness/alt-harness adr-search '<pattern>', draft via docdag new \"<title>\" --dry-run --format json + docs/ADR/template.md, then implement.\n",
 		validateSummary,
 	)
 	if res.stdout != want {

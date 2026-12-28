@@ -441,7 +441,9 @@ func TestAgyHookLifecycle(t *testing.T) {
 	agyRunChangedLintFn = func(_ context.Context, _ string) (int, string) { return 0, "" }
 
 	// 1. session-start combines adr_preflight + selfcheck into injectSteps.
+	var capturedSSPayload map[string]any
 	agyRunPreflightFn = func(_ context.Context, _ string, payload map[string]any) (string, string, int) {
+		capturedSSPayload = payload
 		if payload["session_id"] != "conv-123" || payload["hook_event_name"] != "SessionStart" {
 			t.Errorf("unexpected preflight session payload: %+v", payload)
 		}
@@ -455,6 +457,9 @@ func TestAgyHookLifecycle(t *testing.T) {
 	if rc != 0 {
 		t.Fatalf("session-start rc=%d", rc)
 	}
+	if _, hasSource := capturedSSPayload["source"]; hasSource {
+		t.Fatalf("session-start without source must not set source key: %+v", capturedSSPayload)
+	}
 	var ss map[string]any
 	if err := json.Unmarshal(stdout.Bytes(), &ss); err != nil {
 		t.Fatalf("session-start invalid json: %v (%s)", err, stdout.String())
@@ -463,6 +468,28 @@ func TestAgyHookLifecycle(t *testing.T) {
 	msg := steps[0].(map[string]any)["systemMessage"].(map[string]any)["systemMessage"].(string)
 	if !strings.Contains(msg, "adr_preflight_enabled") || !strings.Contains(msg, "agent_harness_selfcheck: OK") {
 		t.Fatalf("unexpected session-start message: %q", msg)
+	}
+
+	// session-start forwards non-empty string source (e.g. "compact") to preflight.
+	capturedSSPayload = nil
+	stdout.Reset()
+	rc = RunAgyHook(ctx, []string{"session-start"}, strings.NewReader(`{"conversationId":"conv-123","hookEventName":"SessionStart","source":"compact","cwd":"`+repo+`"}`), &stdout, &stderr)
+	if rc != 0 {
+		t.Fatalf("session-start compact rc=%d", rc)
+	}
+	if got := capturedSSPayload["source"]; got != "compact" {
+		t.Fatalf("session-start compact source=%v want %q (payload=%+v)", got, "compact", capturedSSPayload)
+	}
+
+	// session-start omits empty string source.
+	capturedSSPayload = nil
+	stdout.Reset()
+	rc = RunAgyHook(ctx, []string{"session-start"}, strings.NewReader(`{"conversationId":"conv-123","hookEventName":"SessionStart","source":"","cwd":"`+repo+`"}`), &stdout, &stderr)
+	if rc != 0 {
+		t.Fatalf("session-start empty source rc=%d", rc)
+	}
+	if _, hasSource := capturedSSPayload["source"]; hasSource {
+		t.Fatalf("session-start with empty source must not set source key: %+v", capturedSSPayload)
 	}
 
 	// 2. pre-shell: push block, ops ask/deny, EXEC-01 + IsDaemon, malformed fail-closed, benign allow.
