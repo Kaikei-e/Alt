@@ -20,7 +20,7 @@ allowed-tools:
   - 1 回のパッチにテストと本番ファイルが混在する場合は本番ファイル側で ADR が必須となる。
 - **無条件リトライ不可・`--skip` なし**: 有効な ADR が存在しない限り `PreToolUse` は受領証を一切書き込まず exit `2` でブロックし続ける。同一編集をそのままリトライしても通過しない。`--skip` 等の迂回 CLI も存在しない。
 - **自動解除と再ロック**: 作業ツリーに未コミットの有効な `docs/ADR/NNNNNN.md`（削除以外の非空通常ファイル）、または非デフォルトブランチ（`HEAD` が `main`/`master` 以外）の `<base>...HEAD` 差分に `AMCR` の `docs/ADR/NNNNNN.md` が存在し、かつ `docdag validate` が通過すれば、受領証を記録して即通過する（二重保留なし）。`main`/`master` の既コミット済み ADR は対象外である。また、ADR が削除・破損された場合はフィンガープリント変化により受領証が失効し即座に再ロックされる。
-- **SessionStart**: `SessionStart`（startup / resume / clear / compact）は当該セッションの受領証を消去し、`docdag validate` を実行して `adr_preflight_enabled`（または `adr_preflight_disabled`）と ADR 先行契約を 1 段落出力して exit `0` で終了する。
+- **SessionStart**: `SessionStart`（startup / resume / clear / fork 等）は当該セッションの受領証を消去し、`docdag validate` を実行して `adr_preflight_enabled`（または `adr_preflight_disabled`）と ADR 先行契約を 1 段落出力して exit `0` で終了する。例外として `source` が `compact` のときは、サブエージェント間で共有される `session_id` の `adr-read.receipt` を全エージェント分残し、それ以外の受領証（編集前ゲート）だけを消去する。
 
 ## 2. フック出力の意味と対処手順
 

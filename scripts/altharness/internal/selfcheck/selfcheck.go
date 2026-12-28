@@ -66,6 +66,7 @@ var validAltHarnessSubcommands = map[string]struct{}{
 	"comment-check":     {},
 	"gate":              {},
 	"preflight":         {},
+	"adr-search":        {},
 	"pytest-rand":       {},
 	"verify-claims":     {},
 	"verify-diff":       {},

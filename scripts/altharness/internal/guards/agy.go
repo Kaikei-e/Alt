@@ -154,6 +154,9 @@ func runAgySessionStart(ctx context.Context, stdin io.Reader, stdout io.Writer) 
 		"session_id":      sessionID,
 		"cwd":             cwd,
 	}
+	if source, ok := payload["source"].(string); ok && strings.TrimSpace(source) != "" {
+		preflightPayload["source"] = strings.TrimSpace(source)
+	}
 	if out, _, _ := agyRunPreflightFn(ctx, repo, preflightPayload); strings.TrimSpace(out) != "" {
 		msgs = append(msgs, strings.TrimSpace(out))
 	}

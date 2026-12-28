@@ -80,8 +80,8 @@ docdag validate         # status / stub / cycle（supersedes+depends-on の和�
 # 影響サービスから現行契約（binding ADR）を引く（インライン・ブロックリスト両表記を解釈、id<TAB>title<TAB>path、新しい順）
 ./scripts/altharness/alt-harness preflight --service <name>
 
-# キーワードで全文検索するときだけテキスト検索を使う
-grep -rl "<keyword>" docs/ADR/ | sort | tail -10
+# キーワードで ADR 本文を検索するとき（先頭行に全件数が出る。-l で一覧だけ、-i で大文字小文字を無視）
+./scripts/altharness/alt-harness adr-search '<keyword>'
 ```
 
 サービス名での探索に `grep` は使わない（`alt-harness preflight --service <name>` が `docdag` の binding 集合を読み、`affected_services` のインライン表記とブロックリスト表記の両方を解釈する）。

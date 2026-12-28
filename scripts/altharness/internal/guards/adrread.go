@@ -16,6 +16,8 @@ import (
 )
 
 const (
+	// AdrReadReceiptFile is kept across SessionStart compaction by preflight.
+	AdrReadReceiptFile  = "adr-read.receipt"
 	adrReadBlockedRC    = 2
 	adrReadMaxRecursion = 32
 )
@@ -273,7 +275,7 @@ func adrReadReceiptPath(sessionID, agentID string) string {
 		agentRaw = "main"
 	}
 	agentTok := adrReadSanitiseToken(agentRaw, "main")
-	return filepath.Join(adrReadStateDir(), sessTok, agentTok, "adr-read.receipt")
+	return filepath.Join(adrReadStateDir(), sessTok, agentTok, AdrReadReceiptFile)
 }
 
 func formatAdrReadGuidance(hit adrReadHit) string {
@@ -286,6 +288,8 @@ func formatAdrReadGuidance(hit adrReadHit) string {
 			fmt.Sprintf("  docdag context %s --section Consequences", primary),
 			fmt.Sprintf("  docdag resolve %s --fields id,title,status", primary),
 			"  docdag query --binding --where affected_services=contains:<svc> --fields id,title,status",
+			"  ./scripts/altharness/alt-harness adr-search '<pattern>'  # search ADR text with a complete count (-l: headers only, -i: ignore case)",
+			"  Read tool for the full text of one ADR; Edit tool for changing your own draft.",
 			"This hold happens only once per session; re-run the same command to proceed if raw text outside docdag is needed.",
 		}, "\n")
 	}
@@ -297,6 +301,8 @@ func formatAdrReadGuidance(hit adrReadHit) string {
 		"  docdag context <id>",
 		"  docdag context <id> --section Consequences",
 		"  docdag resolve <id> --fields id,title,status",
+		"  ./scripts/altharness/alt-harness adr-search '<pattern>'  # search ADR text with a complete count (-l: headers only, -i: ignore case)",
+		"  Read tool for the full text of one ADR; Edit tool for changing your own draft.",
 		"This hold happens only once per session; re-run the same command to proceed if raw text outside docdag is needed.",
 	}, "\n")
 }
