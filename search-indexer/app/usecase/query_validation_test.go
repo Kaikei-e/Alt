@@ -83,6 +83,10 @@ func (m *mockSearchEngine) RegisterSynonyms(ctx context.Context, synonyms map[st
 	return m.err
 }
 
+func (m *mockSearchEngine) ListUntaggedDocumentIDs(ctx context.Context, offset, limit int) ([]string, error) {
+	return nil, nil
+}
+
 func (m *mockSearchEngine) PruneTaskHistory(ctx context.Context, olderThan time.Duration) error {
 	return m.err
 }

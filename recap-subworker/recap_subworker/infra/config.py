@@ -821,31 +821,6 @@ class Settings(BaseSettings):
         ge=1,
         description="Log a warning when more than this many background runs are queued",
     )
-    gunicorn_workers: int | None = Field(
-        default=None,
-        ge=1,
-        description="Override for gunicorn worker processes; defaults to 2*CPU+1 when unset",
-    )
-    gunicorn_max_requests: int = Field(
-        10000,
-        ge=50,
-        description="Number of requests a worker serves before recycling",
-    )
-    gunicorn_max_requests_jitter: int = Field(
-        50,
-        ge=0,
-        description="Jitter added to max_requests to stagger worker recycling",
-    )
-    gunicorn_worker_timeout: int = Field(
-        120,
-        ge=30,
-        description="Seconds before gunicorn kills an unresponsive worker",
-    )
-    gunicorn_graceful_timeout: int = Field(
-        30,
-        ge=5,
-        description="Grace period for gracefully shutting down workers",
-    )
     random_seed: int = Field(42, description="Random seed for stochastic components")
     otel_exporter_otlp_endpoint: str | None = Field(
         default=None,

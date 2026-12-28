@@ -92,7 +92,7 @@ rust_allow = 30
 python_noqa = 34
 
 [targets.recap-subworker]
-python_noqa = 246
+python_noqa = 240
 
 [targets."recap-worker/recap-worker"]
 rust_allow = 358
@@ -108,7 +108,7 @@ go_nolint = 1
 go_nosec = 22
 
 [targets."tag-generator/app"]
-python_noqa = 103
+python_noqa = 102
 python_nosec = 8
 
 [targets.tts-speaker]

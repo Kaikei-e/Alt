@@ -4,6 +4,7 @@ import (
 	"alt/dataplane/port/internal_article_port"
 	"alt/dataplane/port/internal_feed_port"
 	"alt/dataplane/port/internal_tag_port"
+	"alt/domain"
 	"alt/shared/driver/alt_db"
 )
 
@@ -16,7 +17,7 @@ func toPortArticle(da *alt_db.InternalArticleWithTags) *internal_article_port.Ar
 		CreatedAt:   da.CreatedAt,
 		UserID:      da.UserID,
 		Language:    da.Language,
-		PublishedAt: da.PublishedAt,
+		PublishedAt: domain.SourcePublishedAt(da.PublishedAt, da.FeedPubDate, da.CreatedAt),
 	}
 }
 

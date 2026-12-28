@@ -38,17 +38,17 @@ func TestSaveArticleForUser_UpsertsAndEnqueuesInOneTransaction(t *testing.T) {
 		WillReturnError(pgx.ErrNoRows)
 	mock.ExpectBegin()
 	mock.ExpectQuery(regexp.QuoteMeta(upsertArticleQuery)).
-		WithArgs("Title", content, "https://example.com/a", userID, nil).
+		WithArgs("Title", content, "https://example.com/a", userID, nil, "en").
 		WillReturnRows(pgxmock.NewRows([]string{"id", "created"}).AddRow(articleID, true))
 	mock.ExpectExec(regexp.QuoteMeta(insertOutboxQuery)).
 		WithArgs("ARTICLE_UPSERT", pgxmock.AnyArg()).
 		WillReturnResult(pgxmock.NewResult("INSERT", 1))
 	mock.ExpectCommit()
 
-	gotID, created, err := repo.SaveArticleForUser(context.Background(), "https://example.com/a", "Title", content, userID)
+	saved, err := repo.SaveArticleForUser(context.Background(), "https://example.com/a", "Title", content, userID)
 	require.NoError(t, err)
-	assert.Equal(t, articleID.String(), gotID)
-	assert.True(t, created, "xmax = 0 means this call inserted the row")
+	assert.Equal(t, articleID.String(), saved.ID)
+	assert.True(t, saved.Created, "xmax = 0 means this call inserted the row")
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -62,7 +62,7 @@ func TestSaveArticleForUser_RejectsZeroUser(t *testing.T) {
 
 	repo := &ArticleRepository{pool: mock}
 
-	_, _, err = repo.SaveArticleForUser(context.Background(), "https://example.com/a", "Title", strings.Repeat("x", 120), uuid.Nil)
+	_, err = repo.SaveArticleForUser(context.Background(), "https://example.com/a", "Title", strings.Repeat("x", 120), uuid.Nil)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "user id")
 	require.NoError(t, mock.ExpectationsWereMet())
@@ -93,7 +93,7 @@ func TestSaveArticle_DelegatesToForUser(t *testing.T) {
 		WillReturnError(pgx.ErrNoRows)
 	mock.ExpectBegin()
 	mock.ExpectQuery(regexp.QuoteMeta(upsertArticleQuery)).
-		WithArgs("Title", content, "https://example.com/a", userID, nil).
+		WithArgs("Title", content, "https://example.com/a", userID, nil, "en").
 		WillReturnRows(pgxmock.NewRows([]string{"id", "created"}).AddRow(articleID, false))
 	mock.ExpectExec(regexp.QuoteMeta(insertOutboxQuery)).
 		WithArgs("ARTICLE_UPSERT", pgxmock.AnyArg()).

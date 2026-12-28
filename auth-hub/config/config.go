@@ -99,9 +99,10 @@ func Load() (*Config, error) {
 			return nil, fmt.Errorf("invalid CACHE_TTL format: %w", err)
 		}
 		if duration > MaxCacheTTL {
-			slog.Warn("clamping cache_ttl to jwt_issuer_ttl to prevent expired token serving",
-				"configured_cache_ttl", duration,
-				"clamped_cache_ttl", MaxCacheTTL,
+			slog.Warn("clamping cache_ttl to max_cache_ttl to limit stale session window",
+				"configured_cache_ttl", duration.String(),
+				"max_cache_ttl", MaxCacheTTL.String(),
+				"effective_cache_ttl", MaxCacheTTL.String(),
 			)
 			duration = MaxCacheTTL
 		}
@@ -164,6 +165,11 @@ func Load() (*Config, error) {
 			return nil, fmt.Errorf("invalid BACKEND_TOKEN_TTL format: %w", err)
 		}
 		if duration > MaxBackendTokenTTL {
+			slog.Warn("clamping backend_token_ttl to max_backend_token_ttl",
+				"configured_backend_token_ttl", duration.String(),
+				"max_backend_token_ttl", MaxBackendTokenTTL.String(),
+				"effective_backend_token_ttl", MaxBackendTokenTTL.String(),
+			)
 			duration = MaxBackendTokenTTL
 		}
 		config.BackendTokenTTL = duration

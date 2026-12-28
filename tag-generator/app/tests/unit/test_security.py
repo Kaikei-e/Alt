@@ -167,9 +167,9 @@ class TestEventPayloadValidation:
 class TestBatchSizeHardLimit:
     """Tests for batch size hard limits in config."""
 
-    def test_batch_limit_max_1000(self) -> None:
-        over_limit: int = 1001
-        with pytest.raises(ValidationError, match="less than or equal to 1000"):
+    def test_batch_limit_max_is_the_page_the_server_returns(self) -> None:
+        over_limit: int = 501
+        with pytest.raises(ValidationError, match="less than or equal to 500"):
             BatchConfig(batch_limit=over_limit)
 
     def test_batch_limit_within_bounds(self) -> None:

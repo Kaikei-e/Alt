@@ -175,7 +175,7 @@ PostgreSQL 直接アクセスは [[ADR-000397]] で撤去され、さらに本�
 | `CONSUMER_CLAIM_IDLE_TIME_MS` | 30000 | アイドル時間 (ms) |
 
 **Events:**
-- `ArticleCreated`: 新規記事作成時にタグ生成トリガー
+- `ArticleCreated`: 新規記事作成時にタグ生成トリガー。`feed_id` はイベントの値を使う (空だとタグを保存できない)
 - `alt:events:articles` ストリームを購読
 
 ## Endpoints & Behavior
@@ -277,7 +277,6 @@ else:
 | `CUDA_VISIBLE_DEVICES` | "" | GPU 無効化 (CPU 使用) |
 | `OMP_NUM_THREADS` | 4 | OpenMP スレッド数制限 (CPU 爆発防止) |
 | `MKL_NUM_THREADS` | 4 | MKL スレッド数制限 |
-| `TORCH_NUM_THREADS` | 4 | PyTorch スレッド数制限 |
 | `TOKENIZERS_PARALLELISM` | false | HuggingFace Tokenizers 並列化無効 (fork 安全性) |
 
 ### Logging & Observability

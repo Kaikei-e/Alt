@@ -89,13 +89,13 @@ func TestModelConformance_Save(t *testing.T) {
 	mock.ExpectQuery(`SELECT id FROM feeds WHERE website_url = $1`).
 		WithArgs("https://example.com/a").WillReturnError(pgx.ErrNoRows)
 	mock.ExpectBegin()
-	mock.ExpectQuery(upsertArticleQuery).WithArgs("t", text, "https://example.com/a", user, nil).
+	mock.ExpectQuery(upsertArticleQuery).WithArgs("t", text, "https://example.com/a", user, nil, "en").
 		WillReturnRows(pgxmock.NewRows([]string{"id", "created"}).AddRow(uuid.New(), false))
 	mock.ExpectExec(modelInsert).WithArgs("ARTICLE_UPSERT", pgxmock.AnyArg()).
 		WillReturnResult(pgxmock.NewResult("INSERT", 1))
 	mock.ExpectCommit()
 
-	_, _, err := (&ArticleRepository{pool: mock}).SaveArticleForUser(context.Background(), "https://example.com/a", "t", text, user)
+	_, err := (&ArticleRepository{pool: mock}).SaveArticleForUser(context.Background(), "https://example.com/a", "t", text, user)
 	require.NoError(t, err)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
@@ -129,14 +129,14 @@ func TestModelConformance_SavedAt(t *testing.T) {
 		mock.ExpectQuery(`SELECT id FROM feeds WHERE website_url = $1`).
 			WithArgs("https://example.com/a").WillReturnError(pgx.ErrNoRows)
 		mock.ExpectBegin()
-		mock.ExpectQuery(upsertArticleQuery).WithArgs("t", text, "https://example.com/a", user, nil).
+		mock.ExpectQuery(upsertArticleQuery).WithArgs("t", text, "https://example.com/a", user, nil, "en").
 			WillDelayFor(lockWait).
 			WillReturnRows(pgxmock.NewRows([]string{"id", "created"}).AddRow(uuid.New(), false))
 		mock.ExpectExec(modelInsert).WithArgs("ARTICLE_UPSERT", saved).
 			WillReturnResult(pgxmock.NewResult("INSERT", 1))
 		mock.ExpectCommit()
 
-		_, _, err := (&ArticleRepository{pool: mock}).SaveArticleForUser(context.Background(), "https://example.com/a", "t", text, user)
+		_, err := (&ArticleRepository{pool: mock}).SaveArticleForUser(context.Background(), "https://example.com/a", "t", text, user)
 		require.NoError(t, err)
 		savedAt := saved.got[len(saved.got)-1]
 		require.GreaterOrEqual(t, savedAt.Sub(previous), lockWait)

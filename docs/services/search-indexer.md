@@ -79,6 +79,7 @@ flowchart LR
 **Phase 2 - Incremental:**
 - 新規記事のポーリングと削除済み記事の同期
 - `ExecuteIncremental(ctx, incrementalMark, lastCreatedAt, lastID, lastDeletedAt, batchSize)` で処理
+- 続けて `IndexLateTags(ctx, batchSize)` が、索引で `tags` が空の文書を最大 200 件見直し、DB でタグが付いていたものだけを入れ直す ([[001124]])
 - 新記事/削除なしの場合は `INDEX_INTERVAL` (デフォルト 5m) スリープ
 
 **共通リトライ:**
@@ -158,7 +159,6 @@ payload が際限なく肥大化して蓄積したこと。恒久対策として
 | `MEILISEARCH_API_KEY` | - | 管理 API キーを直接渡す場合 (`_FILE` が未設定のときのフォールバック、Docker Secrets 未使用の環境向け) |
 | `MEILISEARCH_SEARCH_API_KEY_FILE` | - | 検索専用 API キーファイル (未設定時は管理キーを流用) |
 | `MEILISEARCH_SEARCH_API_KEY` | - | 検索専用 API キーを直接渡す場合 (`_FILE` が未設定のときのフォールバック) |
-| `MEILI_MASTER_KEY_FILE` | - | Meilisearch マスターキーファイル |
 | `MEILI_HYBRID_EMBEDDER` | - | ハイブリッド検索の embedder 名。空でハイブリッド無効 (BM25 のみ) |
 | `MEILI_HYBRID_SEMANTIC_RATIO` | 0.5 | ハイブリッド検索のセマンティック比率 |
 | `MEILI_EMBEDDER_MODEL` | `bge-m3` | 宣言する embedder のモデル名 |
@@ -198,7 +198,7 @@ payload が際限なく肥大化して蓄積したこと。恒久対策として
 | `CONSUMER_STREAM_KEY` | `alt:events:articles` | Redis Stream キー |
 | `CONSUMER_BATCH_SIZE` | 10 | メッセージ読み取りバッチサイズ |
 | `CONSUMER_DLQ_STREAM` | `alt:events:articles:dlq` | 配信上限超過メッセージの送り先ストリーム |
-| `CONSUMER_MAX_DELIVERIES` | 5 | この回数を超えて再配信されたメッセージを DLQ へ送る (0 で DLQ 無効) |
+| `CONSUMER_MAX_DELIVERIES` | 4320 (60 秒 × 4,320 回 = 72 時間) | この回数を超えて再配信されたメッセージを DLQ へ送る (0 で DLQ 無効)。壊れたメッセージは 5 回で送る ([[001132]]) |
 | `CONSUMER_REAPER_INTERVAL` | 60s | XAUTOCLAIM による PEL 回収ループの実行間隔 |
 | `CONSUMER_DLQ_MAX_LEN` | 10000 | DLQ ストリームの `XADD MAXLEN ~` 上限 |
 
@@ -213,6 +213,8 @@ Redis Streams コンシューマーの契約 (`consumer/redis_consumer.go`, `con
   `XADD` (`dlq_reason`, `dlq_delivery_count` 等を付与) してから元ストリームを `XACK` する。DLQ への
   書き込みと ACK は独立して再試行され、DLQ 書き込み済みだが ACK が失敗したメッセージは
   重複コピーせず ACK だけを再試行する
+- ハンドラが `ErrMalformedEvent` を返したメッセージ (payload が読めない、`article_id` が空) だけを
+  壊れたメッセージとして 5 回で DLQ へ送る。それ以外の失敗は下流の停止とみなし、上限まで試し続ける
 
 ### OpenTelemetry
 
@@ -279,10 +281,10 @@ curl "http://localhost:9300/v1/search?q=test&user_id=tenant-1"
 
 | Metric | Type | Description | Attributes |
 |--------|------|-------------|------------|
-| `search_indexer_indexed_total` | Counter | インデックスされた記事の総数 | `phase` (backfill/incremental) |
+| `search_indexer_indexed_total` | Counter | インデックスされた記事の総数 | `phase` (backfill/incremental/late_tags) |
 | `search_indexer_deleted_total` | Counter | インデックスから削除された記事の総数 | `phase` (backfill/incremental) |
-| `search_indexer_errors_total` | Counter | エラーの総数 | `operation` (backfill/incremental/search) |
-| `search_indexer_batch_duration_seconds` | Histogram | バッチ処理所要時間 (秒) | `phase` (backfill/incremental) |
+| `search_indexer_errors_total` | Counter | エラーの総数 | `operation` (backfill/incremental/late_tags/search) |
+| `search_indexer_batch_duration_seconds` | Histogram | バッチ処理所要時間 (秒) | `phase` (backfill/incremental/late_tags) |
 | `search_indexer_search_duration_seconds` | Histogram | 検索リクエスト所要時間 (秒) | - |
 
 ### OTel Traces

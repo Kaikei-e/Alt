@@ -114,7 +114,7 @@ func registerImageJobs(scheduler *JobScheduler, container *di.HarvesterComponent
 		Name:     "ogp-image-warmer",
 		Interval: 1 * time.Hour,
 		Timeout:  20 * time.Minute,
-		Fn:       OgpImageWarmerJob(container.OgImageGateway, container.ImageProxyUsecase),
+		Fn:       OgpImageWarmerJob(container.OgImageGateway, container.ImageProxyUsecase, container.ImageWarmHolds),
 	})
 }
 

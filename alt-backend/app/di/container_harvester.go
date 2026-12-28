@@ -76,6 +76,8 @@ type HarvesterComponents struct {
 	// starts: NewHarvesterComponents refuses to build otherwise, because two
 	// of the eight jobs exist only to run the image pipeline.
 	ImageProxyUsecase *image_proxy_usecase.ImageProxyUsecase
+	// ImageWarmHolds bars ogp-image-warmer from asking a failed image's origin again too soon.
+	ImageWarmHolds *rate_limiter.Holds
 
 	// Read model shared with the RAG tool surface. The harvester holds it for
 	// completeness of the article read path; it does not run the tag-cloud
@@ -144,7 +146,7 @@ func NewHarvesterComponents(cfg *config.Config) *HarvesterComponents {
 	hostRateLimiter := rateLimiterCoordinator.Limiter(
 		rate_limiter.NamespaceExternalAPI, rateLimitInterval, cfg.RateLimit.ExternalAPIBurst)
 	httpClient := utils.NewHTTPClientFactory().CreateHTTPClient()
-	robotsTxtGw := robots_txt_gateway.NewRobotsTxtGateway(httpClient)
+	robotsTxtGw := robots_txt_gateway.NewRobotsTxtGateway(hostRateLimiter, httpClient)
 
 	// daily-scraping-policy. The robots.txt fetch stays here (external HTTP,
 	// ADR-000954 D4); only the recorded result crosses to alt-data-hub.
@@ -201,6 +203,7 @@ func NewHarvesterComponents(cfg *config.Config) *HarvesterComponents {
 		FetchArticleGateway:    fetchArticleGw,
 		HostRateLimiter:        hostRateLimiter,
 		ImageProxyUsecase:      imageProxyUC,
+		ImageWarmHolds:         rateLimiterCoordinator.Holds(rate_limiter.NamespaceImageWarm),
 		FetchTagCloudUsecase:   fetchTagCloudUC,
 		RagIntegration:         ragAdapter,
 		SovereignClient:        sovereignCli,

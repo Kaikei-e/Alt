@@ -44,7 +44,11 @@ type App struct {
 // It blocks until ctx is cancelled, then performs graceful shutdown.
 func Run(ctx context.Context) error {
 	// ── OpenTelemetry ──
-	otelCfg := appOtel.ConfigFromEnv()
+	otelCfg, err := appOtel.ConfigFromEnv()
+	if err != nil {
+		slog.Error("Failed to parse OpenTelemetry configuration", "error", err)
+		return fmt.Errorf("failed to parse OpenTelemetry configuration: %w", err)
+	}
 	otelShutdown, err := appOtel.InitProvider(ctx, otelCfg)
 	if err != nil {
 		slog.Error("Failed to initialize OpenTelemetry", "error", err)
@@ -450,9 +454,20 @@ func safeExecuteIncremental(ctx context.Context, uc *usecase.IndexArticlesUsecas
 	return uc.ExecuteIncremental(ctx, incrementalMark, lastCreatedAt, lastID, lastDeletedAt, batchSize)
 }
 
+// safeIndexLateTags mirrors safeExecuteBackfill for the late-tag pass.
+func safeIndexLateTags(ctx context.Context, uc *usecase.IndexArticlesUsecase, batchSize int) (indexed int, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			logPanic(ctx, "late tags panic", r)
+			err = fmt.Errorf("recovered panic in late tag indexing: %v", r)
+		}
+	}()
+	return uc.IndexLateTags(ctx, batchSize)
+}
+
 // runIndexLoop runs the dual-phase indexing loop using clean architecture.
 // Phase 1 (Backfill): Index all existing articles from latest to oldest.
-// Phase 2 (Incremental): Poll for new articles and sync deletions.
+// Phase 2 (Incremental): Poll for new articles, sync deletions, index late tags.
 //
 // Per-batch panics inside either phase are recovered close to the source by
 // safeExecuteBackfill/safeExecuteIncremental and folded into the existing
@@ -576,6 +591,17 @@ func runIndexLoop(ctx context.Context, indexUsecase *usecase.IndexArticlesUsecas
 
 		if result.IndexedCount == 0 && result.DeletedCount == 0 {
 			logger.Logger.Info("no new articles or deletions")
+		}
+
+		start = time.Now()
+		lateTagged, err := safeIndexLateTags(ctx, indexUsecase, config.IndexBatchSize)
+		if err != nil {
+			recordError(ctx, "late_tags")
+			logger.Logger.Error("late tag indexing error, retrying next cycle", "err", err)
+		}
+		recordBatch(ctx, "late_tags", lateTagged, 0, time.Since(start))
+		if lateTagged > 0 {
+			logger.Logger.Info("late tags indexed", "count", lateTagged)
 		}
 
 		select {

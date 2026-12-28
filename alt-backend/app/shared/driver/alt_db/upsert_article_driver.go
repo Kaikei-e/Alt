@@ -1,7 +1,9 @@
 package alt_db
 
 import (
+	"alt/utils/html_parser"
 	"alt/utils/logger"
+	"alt/utils/textutil"
 	"context"
 	"fmt"
 	"strings"
@@ -26,7 +28,10 @@ func (r *ArticleRepository) UpsertArticleWithTx(ctx context.Context, tx pgx.Tx, 
 	cleanContent := strings.TrimSpace(content)
 	cleanURL := strings.TrimSpace(url)
 
-	if err := tx.QueryRow(ctx, upsertArticleQuery, cleanTitle, cleanContent, cleanURL, userID, feedIDValue).Scan(&articleID, &created); err != nil {
+	// The names in the markup are Latin letters and would make a Japanese article look English.
+	language := textutil.DetectLanguage(cleanTitle + "\n" + html_parser.StripTags(cleanContent))
+
+	if err := tx.QueryRow(ctx, upsertArticleQuery, cleanTitle, cleanContent, cleanURL, userID, feedIDValue, language).Scan(&articleID, &created); err != nil {
 		err = fmt.Errorf("upsert article content: %w", err)
 		logger.SafeErrorContext(ctx, "failed to save article", "url", cleanURL, "error", err)
 		return uuid.Nil, false, err

@@ -24,6 +24,11 @@ type StreamLengthReader interface {
 	StreamLength(ctx context.Context, stream domain.StreamKey) (int64, error)
 }
 
+// StreamInfoReader reads stream metadata outside the publish/consume StreamPort contract.
+type StreamInfoReader interface {
+	GetStreamInfo(ctx context.Context, stream domain.StreamKey) (*domain.StreamInfo, error)
+}
+
 // ReplyStreamSweeper bounds the lifetime of temporary request-reply streams
 // (usecase.ReplyStreamPrefix + correlationID).
 //

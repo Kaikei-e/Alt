@@ -716,7 +716,7 @@ docker compose -f compose/compose.yaml -p alt exec kratos \
 | backend_token_verify_key | alt-backend, alt-butterfly-facade, acolyte-orchestrator, knowledge-sovereign |
 | k6_api_token | k6 |
 | auth_hub_internal_secret | auth-hub, alt-data-hub |
-| csrf_secret | auth-hub, alt-backend |
+| csrf_secret | auth-hub |
 | image_proxy_secret | alt-backend, alt-harvester |
 | vapid_public_key | alt-backend |
 | vapid_private_key | alt-notifier |

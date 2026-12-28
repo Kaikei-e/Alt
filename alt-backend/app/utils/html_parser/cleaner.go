@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"strings"
 
-	"codeberg.org/readeck/go-readability/v2"
 	"github.com/PuerkitoBio/goquery"
 )
 
@@ -145,7 +144,7 @@ func removeEventHandlers(doc *goquery.Document) {
 // extractWithReadability uses go-readability to extract the main article content.
 // Returns the extracted text, or empty string if extraction fails.
 func extractWithReadability(html string) string {
-	article, err := readability.FromReader(strings.NewReader(html), nil)
+	article, err := parseMainContent(html)
 	if err != nil {
 		return ""
 	}

@@ -17,10 +17,6 @@ func TestListUntaggedArticles_ExcludesNullFeedID(t *testing.T) {
 
 	repo := &InternalRepository{pool: mock}
 
-	// Count query should exclude NULL feed_id articles
-	mock.ExpectQuery("SELECT COUNT").
-		WillReturnRows(pgxmock.NewRows([]string{"count"}).AddRow(int32(1)))
-
 	// Only articles with non-NULL feed_id should be returned
 	feedID1 := "feed-uuid-1"
 	now := time.Now().Truncate(time.Microsecond)
@@ -54,9 +50,6 @@ func TestListUntaggedArticles_KeysetPagination_FirstPage(t *testing.T) {
 
 	repo := &InternalRepository{pool: mock}
 
-	mock.ExpectQuery("SELECT COUNT").
-		WillReturnRows(pgxmock.NewRows([]string{"count"}).AddRow(int32(3)))
-
 	feedID := "feed-1"
 	t1 := time.Date(2026, 3, 18, 12, 0, 0, 0, time.UTC)
 	t2 := time.Date(2026, 3, 17, 12, 0, 0, 0, time.UTC)
@@ -68,6 +61,10 @@ func TestListUntaggedArticles_KeysetPagination_FirstPage(t *testing.T) {
 	mock.ExpectQuery("SELECT a.id").
 		WithArgs(2).
 		WillReturnRows(rows)
+
+	// A full page says nothing about what lies behind it
+	mock.ExpectQuery("SELECT COUNT").
+		WillReturnRows(pgxmock.NewRows([]string{"count"}).AddRow(int32(3)))
 
 	articles, nextCreatedAt, nextID, count, err := repo.ListUntaggedArticles(context.Background(), nil, "", 2)
 	require.NoError(t, err)
@@ -120,9 +117,6 @@ func TestListUntaggedArticles_AllWithFeedIDs(t *testing.T) {
 
 	repo := &InternalRepository{pool: mock}
 
-	mock.ExpectQuery("SELECT COUNT").
-		WillReturnRows(pgxmock.NewRows([]string{"count"}).AddRow(int32(1)))
-
 	feedID1 := "feed-uuid-1"
 	now := time.Now().Truncate(time.Microsecond)
 	rows := pgxmock.NewRows([]string{"id", "title", "content", "user_id", "feed_id", "created_at"}).
@@ -148,9 +142,6 @@ func TestListUntaggedArticles_Empty(t *testing.T) {
 	defer mock.Close()
 
 	repo := &InternalRepository{pool: mock}
-
-	mock.ExpectQuery("SELECT COUNT").
-		WillReturnRows(pgxmock.NewRows([]string{"count"}).AddRow(int32(0)))
 
 	mock.ExpectQuery("SELECT a.id").
 		WithArgs(10).

@@ -181,11 +181,9 @@ services:
       - BODY_SIZE_LIMIT=32M
       - KRATOS_INTERNAL_URL=${KRATOS_INTERNAL_URL:-http://kratos:4433}
       - KRATOS_PUBLIC_URL=${KRATOS_PUBLIC_URL:-http://localhost/ory}
-      - PUBLIC_API_BASE_URL=${PUBLIC_API_BASE_URL:-http://localhost:9000}
       - BACKEND_CONNECT_URL=${BACKEND_CONNECT_URL:-http://alt-butterfly-facade:9250}
       - AUTH_HUB_INTERNAL_URL=${AUTH_HUB_INTERNAL_URL:-https://auth-hub:8443}
       - NODE_EXTRA_CA_CERTS=/trust/ca-bundle.pem
-      - PUBLIC_USE_CONNECT_STREAMING=${PUBLIC_USE_CONNECT_STREAMING:-false}
     volumes:
       - pki_trust_bundle:/trust:ro
     ports:
@@ -340,7 +338,6 @@ services:
       # the recall rail's article fallback — onto alt-data-hub, and cmd/backend
       # no longer links the driver at all. Adding these variables back would
       # configure nothing: there is no code in this image that reads them.
-      - CSRF_SECRET_FILE=/run/secrets/csrf_secret
       - BACKEND_TOKEN_VERIFY_KEY_FILE=/run/secrets/backend_token_verify_key
       - TRUSTED_PROXY_CIDRS=${TRUSTED_PROXY_CIDRS:?set TRUSTED_PROXY_CIDRS in .env (comma-separated CIDRs of the hops that forward to this service)}
       - BACKEND_TOKEN_ISSUER=auth-hub
@@ -430,7 +427,6 @@ services:
       # into a container that cannot open a connection is only an extra copy
       # of a secret to leak.
       - backend_token_verify_key
-      - csrf_secret
       - image_proxy_secret
       # Public half only. This process serves the key to browsers and sends no
       # pushes, so the signing key stays out of it — see alt-notifier below.
@@ -914,10 +910,7 @@ services:
       DB_PORT: "5432"
       DB_USER: ${POSTGRES_USER}
       DB_NAME: ${POSTGRES_DB}
-      MIGRATE_MAX_RETRIES: "12"
-      MIGRATE_RETRY_INTERVAL: "5"
       MIGRATE_BASELINE_VERSION: ${MIGRATE_BASELINE_VERSION:-}
-      ATLAS_ENV: ${ATLAS_ENV:-kubernetes}
       ATLAS_REVISIONS_SCHEMA: "public"
     secrets:
       - postgres_password

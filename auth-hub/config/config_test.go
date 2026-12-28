@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
@@ -8,6 +9,7 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/pem"
+	"log/slog"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -967,14 +969,23 @@ func TestConfig_BoundedSessionCacheAndJWT(t *testing.T) {
 	t.Setenv("TRUSTED_PROXY_CIDRS", "172.18.0.0/16")
 
 	t.Run("Load caps CACHE_TTL to 60s", func(t *testing.T) {
+		var buf bytes.Buffer
+		prev := slog.Default()
+		slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
+		t.Cleanup(func() { slog.SetDefault(prev) })
+
 		t.Setenv("CSRF_SECRET", "this-is-a-valid-csrf-secret-that-is-at-least-32-chars")
 		t.Setenv("BACKEND_TOKEN_SIGNING_KEY_FILE", keyFile)
 		t.Setenv("INTERNAL_AUTH_SECRET", "this-is-a-distinct-internal-auth-secret-32-chars")
-		t.Setenv("CACHE_TTL", "10m")
+		t.Setenv("CACHE_TTL", "5m")
 
 		cfg, err := Load()
 		require.NoError(t, err)
 		assert.Equal(t, 60*time.Second, cfg.CacheTTL, "CACHE_TTL must be capped to <= 60s")
+		logOut := buf.String()
+		assert.Contains(t, logOut, "max_cache_ttl")
+		assert.Contains(t, logOut, "1m0s")
+		assert.NotContains(t, logOut, "jwt_issuer_ttl")
 	})
 
 	t.Run("default CacheTTL is 60s", func(t *testing.T) {
@@ -989,6 +1000,11 @@ func TestConfig_BoundedSessionCacheAndJWT(t *testing.T) {
 	})
 
 	t.Run("Load caps BACKEND_TOKEN_TTL to 5m", func(t *testing.T) {
+		var buf bytes.Buffer
+		prev := slog.Default()
+		slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
+		t.Cleanup(func() { slog.SetDefault(prev) })
+
 		t.Setenv("CSRF_SECRET", "this-is-a-valid-csrf-secret-that-is-at-least-32-chars")
 		t.Setenv("BACKEND_TOKEN_SIGNING_KEY_FILE", keyFile)
 		t.Setenv("INTERNAL_AUTH_SECRET", "this-is-a-distinct-internal-auth-secret-32-chars")
@@ -997,6 +1013,9 @@ func TestConfig_BoundedSessionCacheAndJWT(t *testing.T) {
 		cfg, err := Load()
 		require.NoError(t, err)
 		assert.Equal(t, 5*time.Minute, cfg.BackendTokenTTL, "BACKEND_TOKEN_TTL must be capped to <= 5m")
+		logOut := buf.String()
+		assert.Contains(t, logOut, "max_backend_token_ttl")
+		assert.Contains(t, logOut, "5m0s")
 	})
 
 	t.Run("default BackendTokenTTL is 5m", func(t *testing.T) {

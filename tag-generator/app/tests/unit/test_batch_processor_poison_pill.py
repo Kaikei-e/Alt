@@ -260,6 +260,7 @@ class TestForwardHeadOfLineBlocking:
         """When all first-page articles are poison-pilled, forward processing
         must paginate to next pages to find processable articles."""
         h = _Harness(max_retries=1)
+        h.processor.config.batch_limit = 2
         h.processor.backfill_completed = True
 
         poison1 = {**_make_article("poison-1"), "created_at": "2026-03-22T10:00:00Z"}
@@ -273,7 +274,7 @@ class TestForwardHeadOfLineBlocking:
         # Setup: forward cursor
         h.cursor_manager.get_forward_cursor_position.return_value = ("2026-03-23T00:00:00Z", "start")
 
-        # First page (fetch_new_articles): returns the 2 poisons
+        # First page (fetch_new_articles): full, and returns the 2 poisons
         h.article_fetcher.fetch_new_articles.return_value = [poison1, poison2]
 
         # Second page (fetch_articles with cursor): returns the good article
@@ -341,7 +342,6 @@ class TestExtractionExceptionHandling:
         h.cursor_manager.forward_cursor_created_at = None
         h.cursor_manager.forward_cursor_id = None
         h.cursor_manager.get_initial_cursor_position.return_value = ("2026-03-23T00:00:00Z", "init")
-        h.article_fetcher.count_untagged_articles.return_value = 1
 
         poison = {**_make_article("poison-err"), "created_at": "2026-03-22T10:00:00Z"}
         h.tag_extractor.extract_tags_with_metrics.side_effect = RuntimeError("deterministic article crash")

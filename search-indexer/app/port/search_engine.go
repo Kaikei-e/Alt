@@ -12,6 +12,8 @@ type SearchEngine interface {
 	SearchByUserID(ctx context.Context, query string, userID string, limit int) ([]domain.SearchDocument, error)
 	SearchByUserIDWithPagination(ctx context.Context, query string, userID string, offset, limit int64) ([]domain.SearchDocument, int64, error)
 	SearchByUserIDWithDateFilter(ctx context.Context, query string, userID string, publishedAfter, publishedBefore *time.Time, limit int) ([]domain.SearchDocument, error)
+	// ListUntaggedDocumentIDs pages through the indexed documents whose tags are empty.
+	ListUntaggedDocumentIDs(ctx context.Context, offset, limit int) ([]string, error)
 	EnsureIndex(ctx context.Context) error
 	RegisterSynonyms(ctx context.Context, synonyms map[string][]string) error
 	// PruneTaskHistory deletes finished Meilisearch tasks older than

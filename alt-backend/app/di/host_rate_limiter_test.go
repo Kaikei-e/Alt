@@ -108,3 +108,30 @@ func TestNewHostRateLimiterCoordinator_PasswordReachesTheArbiter(t *testing.T) {
 func TestHostRateLimiterNamespacesAreDistinct(t *testing.T) {
 	assert.NotEqual(t, rate_limiter.NamespaceExternalAPI, rate_limiter.NamespaceImageProxy)
 }
+
+// The harvester restarts on every deploy; its holds must not restart with it.
+func TestHostRateLimiterCoordinator_HoldsOutliveTheProcessThatSetThem(t *testing.T) {
+	mr := miniredis.RunT(t)
+	before := NewHostRateLimiterCoordinator("alt-harvester", "redis://"+mr.Addr()+"/0", "")
+	t.Cleanup(func() { _ = before.Close() })
+	require.NoError(t, before.Holds(rate_limiter.NamespaceImageWarm).Hold(t.Context(), "a", time.Hour))
+
+	after := NewHostRateLimiterCoordinator("alt-harvester", "redis://"+mr.Addr()+"/0", "")
+	t.Cleanup(func() { _ = after.Close() })
+	held, err := after.Holds(rate_limiter.NamespaceImageWarm).Held(t.Context(), "a")
+	require.NoError(t, err)
+	assert.True(t, held)
+}
+
+func TestHostRateLimiterCoordinator_HoldsWorkInLocalMode(t *testing.T) {
+	holds := NewHostRateLimiterCoordinator("alt-harvester", "", "").Holds(rate_limiter.NamespaceImageWarm)
+	require.NoError(t, holds.Hold(t.Context(), "a", time.Hour))
+
+	held, err := holds.Held(t.Context(), "a")
+	require.NoError(t, err)
+	assert.True(t, held)
+
+	held, err = holds.Held(t.Context(), "b")
+	require.NoError(t, err)
+	assert.False(t, held)
+}

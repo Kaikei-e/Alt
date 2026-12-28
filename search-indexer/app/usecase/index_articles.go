@@ -46,6 +46,9 @@ type IndexArticlesUsecase struct {
 	synonymsMu    sync.Mutex
 	synonyms      map[string][]string
 	synonymsDirty bool
+
+	// lateTagsOffset is IndexLateTags' resume point; only the index loop goroutine touches it.
+	lateTagsOffset int
 }
 
 type IndexResult struct {
@@ -299,6 +302,64 @@ type articleFetchOutcome struct {
 	err     error
 }
 
+// fetchArticles reads the articles in parallel, one outcome per ID in order.
+func (u *IndexArticlesUsecase) fetchArticles(ctx context.Context, articleIDs []string) []articleFetchOutcome {
+	outcomes := make([]articleFetchOutcome, len(articleIDs))
+	sem := make(chan struct{}, BatchFetchConcurrency)
+	var wg sync.WaitGroup
+	for i, id := range articleIDs {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(idx int, articleID string) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			article, err := u.articleRepo.GetArticleByID(ctx, articleID)
+			outcomes[idx] = articleFetchOutcome{article: article, err: err}
+		}(i, id)
+	}
+	wg.Wait()
+	return outcomes
+}
+
+// IndexLateTags covers articles tagged after indexing, which the created_at cursor never revisits (ADR-001124).
+func (u *IndexArticlesUsecase) IndexLateTags(ctx context.Context, batchSize int) (int, error) {
+	ids, err := u.searchEngine.ListUntaggedDocumentIDs(ctx, u.lateTagsOffset, batchSize)
+	if err != nil {
+		return 0, err
+	}
+
+	var docs []domain.SearchDocument
+	var failures []BatchArticleFailure
+	for i, outcome := range u.fetchArticles(ctx, ids) {
+		switch {
+		case errors.Is(outcome.err, domain.ErrArticleNotFound):
+		case outcome.err != nil:
+			failures = append(failures, BatchArticleFailure{ArticleID: ids[i], Err: outcome.err})
+		case len(outcome.article.Tags()) > 0:
+			docs = append(docs, domain.NewSearchDocument(outcome.article))
+		}
+	}
+
+	if len(docs) > 0 {
+		if err := u.searchEngine.IndexDocuments(ctx, docs); err != nil {
+			return 0, err
+		}
+		u.registerBatchSynonyms(ctx, docs)
+	}
+
+	if len(ids) < batchSize {
+		u.lateTagsOffset = 0
+	} else {
+		// Rewritten documents drop out of the list, so the rest shift down.
+		u.lateTagsOffset += len(ids) - len(docs)
+	}
+
+	if len(failures) > 0 {
+		return len(docs), &BatchIndexError{Failures: failures, Total: len(ids)}
+	}
+	return len(docs), nil
+}
+
 // ExecuteBatchArticles indexes multiple articles by their IDs in a single
 // batch, partitioning them by outcome instead of collapsing the batch on the
 // first problem. Each article ID reaches this call from its own Redis Stream
@@ -318,21 +379,7 @@ func (u *IndexArticlesUsecase) ExecuteBatchArticles(ctx context.Context, article
 		return result, nil
 	}
 
-	outcomes := make([]articleFetchOutcome, len(articleIDs))
-	workers := min(len(articleIDs), BatchFetchConcurrency)
-	sem := make(chan struct{}, workers)
-	var wg sync.WaitGroup
-	for i, id := range articleIDs {
-		wg.Add(1)
-		sem <- struct{}{}
-		go func(idx int, articleID string) {
-			defer wg.Done()
-			defer func() { <-sem }()
-			article, err := u.articleRepo.GetArticleByID(ctx, articleID)
-			outcomes[idx] = articleFetchOutcome{article: article, err: err}
-		}(i, id)
-	}
-	wg.Wait()
+	outcomes := u.fetchArticles(ctx, articleIDs)
 
 	docs := make([]domain.SearchDocument, 0, len(articleIDs))
 	fetched := make([]string, 0, len(articleIDs))

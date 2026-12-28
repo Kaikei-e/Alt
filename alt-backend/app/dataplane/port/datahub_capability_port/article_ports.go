@@ -17,9 +17,8 @@ import (
 // and would let a caller commit an article nobody is ever told about.
 type ArticleWritePort interface {
 	// Archive upserts by (url, user_id) and appends the ARTICLE_UPSERT outbox
-	// row in the same transaction. The bool reports whether the row was newly
-	// inserted.
-	Archive(ctx context.Context, url, title, content string, userID uuid.UUID) (articleID string, created bool, err error)
+	// row in the same transaction.
+	Archive(ctx context.Context, url, title, content string, userID uuid.UUID) (domain.SavedArticle, error)
 }
 
 // ArticleReadPort is what alt-backend's article-serving surfaces read

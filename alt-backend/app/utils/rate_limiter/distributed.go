@@ -56,9 +56,12 @@ const (
 	NamespaceImageProxy = "image_proxy"
 )
 
+// RetryAfterUnknown is the retryAfter of a slot with no known end; zero means it is free by now.
+const RetryAfterUnknown time.Duration = -1
+
 const (
 	// slotRetryFloor keeps a retry loop from spinning when the arbiter reports
-	// a sub-millisecond remainder (or clock skew makes it look negative).
+	// a slot that has lapsed or is about to.
 	slotRetryFloor = 20 * time.Millisecond
 	// degradedLogInterval throttles the degradation warning. The warning has
 	// to be loud, but one line per fetch would bury the rest of the log during
@@ -78,7 +81,7 @@ const (
 //
 // AcquireSlot returns acquired=true when the caller now owns the slot. When it
 // returns false, retryAfter is how long the current owner's slot still has to
-// run (zero if the store could not say). An error means the store could not be
+// run (RetryAfterUnknown if it cannot say). An error means the store could not be
 // reached — callers degrade to their local interval rather than failing the
 // request, because a Redis outage must not stop the product from fetching.
 //
@@ -169,11 +172,8 @@ func (h *HostRateLimiter) waitForSlot(ctx context.Context, host string) error {
 		}
 
 		wait := retryAfter
-		if wait <= 0 || wait > ttl {
-			// Either the arbiter could not say (key expired between the SET
-			// and the PTTL) or it reported something longer than a full slot,
-			// which can only be skew. A full interval is the safe answer in
-			// both directions.
+		if wait < 0 || wait > ttl {
+			// Unknown, or widened by another process after a 429: ask again once per interval.
 			wait = ttl
 		}
 		if wait < slotRetryFloor {

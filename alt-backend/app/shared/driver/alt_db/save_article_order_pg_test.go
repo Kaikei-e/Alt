@@ -25,7 +25,7 @@ func TestSaveArticleForUserPG_SaveTimeFollowsCommitOrder(t *testing.T) {
 			const url = "https://example.com/overlapping"
 			user := uuid.New()
 			if saveAgain {
-				_, _, err := repo.SaveArticleForUser(ctx, url, "t", strings.Repeat("0", 120), user)
+				_, err := repo.SaveArticleForUser(ctx, url, "t", strings.Repeat("0", 120), user)
 				require.NoError(t, err)
 			}
 
@@ -37,7 +37,7 @@ func TestSaveArticleForUserPG_SaveTimeFollowsCommitOrder(t *testing.T) {
 
 			saved := make(chan error, 1)
 			go func() {
-				_, _, err := repo.SaveArticleForUser(ctx, url, "t", strings.Repeat("2", 120), user)
+				_, err := repo.SaveArticleForUser(ctx, url, "t", strings.Repeat("2", 120), user)
 				saved <- err
 			}()
 			require.Eventually(t, func() bool {

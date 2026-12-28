@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -22,6 +23,16 @@ func checkContentEncoding(contentEncoding string) error {
 		return nil
 	}
 	return fmt.Errorf("unhandled response Content-Encoding %q: body is still compressed and cannot be decoded safely", enc)
+}
+
+// statusCause marks the client errors the origin will repeat for this URL.
+func statusCause(code int) error {
+	switch {
+	case code == http.StatusRequestTimeout, code == http.StatusTooEarly, code == http.StatusTooManyRequests:
+	case code >= 400 && code < 500:
+		return fmt.Errorf("status code: %d: %w", code, domain.ErrImageUnusable)
+	}
+	return fmt.Errorf("status code: %d", code)
 }
 
 // validateImageHeaders checks that contentType is an image and Content-Length does not exceed maxSize.

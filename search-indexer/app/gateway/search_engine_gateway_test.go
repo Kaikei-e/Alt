@@ -5,6 +5,7 @@ import (
 	"errors"
 	"search-indexer/domain"
 	"search-indexer/driver"
+	"slices"
 	"testing"
 	"time"
 )
@@ -18,6 +19,8 @@ type mockSearchDriver struct {
 	ensureErr         error
 	synonymsErr       error
 	pruneErr          error
+	untaggedIDs       []string
+	untaggedErr       error
 	gotPruneOlderThan time.Duration
 
 	// Recorded by SearchByUserIDWithDateFilter so tests can catch a
@@ -95,6 +98,10 @@ func (m *mockSearchDriver) RegisterSynonyms(ctx context.Context, synonyms map[st
 		return m.synonymsErr
 	}
 	return nil
+}
+
+func (m *mockSearchDriver) ListUntaggedDocumentIDs(ctx context.Context, offset, limit int) ([]string, error) {
+	return m.untaggedIDs, m.untaggedErr
 }
 
 func (m *mockSearchDriver) PruneTaskHistory(ctx context.Context, olderThan time.Duration) error {
@@ -403,6 +410,20 @@ func TestSearchEngineGateway_PruneTaskHistory(t *testing.T) {
 				t.Errorf("driver received olderThan = %v, want 72h", mockDriver.gotPruneOlderThan)
 			}
 		})
+	}
+}
+
+func TestSearchEngineGateway_ListUntaggedDocumentIDs(t *testing.T) {
+	gw := NewSearchEngineGateway(&mockSearchDriver{untaggedIDs: []string{"a", "b"}})
+	got, err := gw.ListUntaggedDocumentIDs(context.Background(), 0, 10)
+	if err != nil || !slices.Equal(got, []string{"a", "b"}) {
+		t.Errorf("ListUntaggedDocumentIDs() = %v, %v, want [a b], nil", got, err)
+	}
+
+	gw = NewSearchEngineGateway(&mockSearchDriver{untaggedErr: errors.New("meilisearch unreachable")})
+	_, err = gw.ListUntaggedDocumentIDs(context.Background(), 0, 10)
+	if _, ok := errors.AsType[*domain.SearchEngineError](err); !ok {
+		t.Errorf("ListUntaggedDocumentIDs() error = %T, want *domain.SearchEngineError", err)
 	}
 }
 

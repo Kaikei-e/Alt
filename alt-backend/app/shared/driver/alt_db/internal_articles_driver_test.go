@@ -16,14 +16,17 @@ import (
 func TestGetArticleWithTagsByID_PublishedAt(t *testing.T) {
 	createdAt := time.Date(2026, 3, 26, 0, 0, 0, 0, time.UTC)
 	publishedAt := time.Date(2026, 3, 20, 9, 30, 0, 0, time.UTC)
+	feedPubDate := time.Date(2026, 3, 19, 6, 0, 0, 0, time.UTC)
 
 	tests := []struct {
-		name    string
-		column  *time.Time
-		wantNil bool
+		name       string
+		column     *time.Time
+		feedColumn *time.Time
+		wantNil    bool
 	}{
 		{name: "published_at present", column: &publishedAt},
 		{name: "published_at is NULL", column: nil, wantNil: true},
+		{name: "published_at is NULL and the feed item has a date", feedColumn: &feedPubDate, wantNil: true},
 	}
 
 	for _, tt := range tests {
@@ -37,8 +40,8 @@ func TestGetArticleWithTagsByID_PublishedAt(t *testing.T) {
 			mock.ExpectQuery("SELECT").
 				WithArgs("a1").
 				WillReturnRows(pgxmock.NewRows([]string{
-					"id", "title", "content", "created_at", "published_at", "user_id", "language", "tag_names",
-				}).AddRow("a1", "Test", "Body", createdAt, tt.column, "u1", "en", []string{"go"}))
+					"id", "title", "content", "created_at", "published_at", "pub_date", "user_id", "language", "tag_names",
+				}).AddRow("a1", "Test", "Body", createdAt, tt.column, tt.feedColumn, "u1", "en", []string{"go"}))
 
 			article, err := repo.GetArticleWithTagsByID(context.Background(), "a1")
 			require.NoError(t, err)
@@ -51,6 +54,7 @@ func TestGetArticleWithTagsByID_PublishedAt(t *testing.T) {
 				require.NotNil(t, article.PublishedAt)
 				assert.Equal(t, publishedAt, *article.PublishedAt)
 			}
+			assert.Equal(t, tt.feedColumn, article.FeedPubDate)
 
 			require.NoError(t, mock.ExpectationsWereMet())
 		})

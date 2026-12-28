@@ -12,9 +12,11 @@ tags:
 
 # Redis Streams デッドレターキュー (DLQ) 滞留・増加・観測欠落のトリアージ
 
-`alt:events:articles:dlq` または `alt:events:tags:dlq` にポイズンメッセージが滞留・増加したとき、あるいは `mq-hub` の DLQ 長メトリクス自体が欠落したときの調査・対処手順。関連: [[001087]], [[000083]], [[000326]], [[observability-config-reload]]
+`alt:events:articles:dlq` または `alt:events:tags:dlq` にポイズンメッセージが滞留・増加したとき、あるいは `mq-hub` の DLQ 長メトリクス自体が欠落したときの調査・対処手順。関連: [[001087]], [[001132]], [[001133]], [[000083]], [[000326]], [[observability-config-reload]]
 
-> **前提**: `alt:events:*:dlq` を読む自動 consumer は存在しない。各 consumer（`pre-processor` / `search-indexer` / `tag-generator`）は `XAUTOCLAIM` による再配信回数が上限（`MaxDeliveries`）を超えたエントリを DLQ へ `XADD` し、元ストリームを `XACK` する。放置すると `MAXLEN` 上限で古いエントリから黙って切り捨てられる。
+> **前提**: `alt:events:*:dlq` を読む自動 consumer は存在しない。各 consumer（`pre-processor` / `search-indexer` / `tag-generator`）は `XAUTOCLAIM` による再配信回数が上限（`MaxDeliveries`）を超えたエントリを DLQ へ `XADD` し、元ストリームを `XACK` する。DLQ を放置すると `MAXLEN` 上限で古いエントリから黙って切り捨てられる。
+>
+> `pre-processor` と `search-indexer` は、壊れたメッセージを 5 回で、下流の失敗を 72 時間ぶん試してから移す。下流が止まっている間のイベントは DLQ ではなく未処理のまま残る。
 
 ## TL;DR
 
@@ -49,6 +51,8 @@ docker compose -f compose/compose.yaml -p alt exec -T redis-streams \
 |---|---|---|
 | `StreamDLQMessagesPresent` | `mqhub_dlq_stream_length{job="mq-hub"} > 0` (`5m`) | `alt:events:articles:dlq` または `alt:events:tags:dlq` に 1 件以上ポイズンメッセージが残存している |
 | `StreamDLQGrowing` | `delta(mqhub_dlq_stream_length{job="mq-hub"}[15m]) >= 5` (`5m`) | 15 分間で 5 件以上のペースで継続的に DLQ が増えている（下流障害・スキーマ不整合の進行中） |
+| `StreamConsumerGroupStuck` | `mqhub_consumer_group_pending{job="mq-hub"} > 0` (`1h`) | ある consumer group の未処理が 1 時間 0 に戻らない（下流の停止が続いている。イベントはまだ失われていない） |
+| `ArticleEventsNotPublished` | 直近 6 時間に outbox から出た保存があるのに、`mqhub_stream_last_publish_timestamp_seconds{stream="alt:events:articles"}` が 6 時間以上前 (`1h`) | 記事は保存されているがイベントが出ていない。要約・タグ・検索索引は 5 分おきの巡回だけで進み、始まりが遅れる |
 | `StreamDLQMetricsAbsent` | `up{job="mq-hub"} == 1` なのに 2 系列のいずれかが欠落 (`15m`) | `mq-hub` は稼働中だが DLQ 観測ループの未配線・停止・Redis 読み取り失敗で盲点化している |
 
 ---
@@ -116,7 +120,8 @@ docker compose -f compose/compose.yaml -p alt exec -T redis-streams \
 件数・詳細フィールドから以下を判別する:
 - **`dlq_reason=max_deliveries_exceeded`** (Go: `pre-processor` / `search-indexer`):
   - `event_type` と `payload.article_id` を控え、該当 consumer のエラーログと突合する。
-  - 典型原因: 下流サービス（`alt-backend` / `alt-data-hub` / `news-creator` / Meilisearch）のタイムアウト・mTLS 拒否・一時的な 5xx、または破損ペイロード。
+  - `dlq_delivery_count` が 6 なら壊れたメッセージ（payload が読めない、`article_id` が空、`origin` が不正）。producer 側を直す。
+  - 数千回（既定で `pre-processor` 8,641、`search-indexer` 4,321）なら、下流の失敗が 72 時間続いた。止まっていたサービスを直してから再同期する（4.1）。
 - **`original_message_id` / `delivery_count`** (Python: `tag-generator`):
   - `alt:events:tags:dlq` なら `tag-generator` の `tag-generator-tags-group` によるモデル推論エラー・ペイロード不備・reply 書き込み失敗を確認する。
 
@@ -124,9 +129,38 @@ docker compose -f compose/compose.yaml -p alt exec -T redis-streams \
 
 - **下流障害・ネットワーク・認証エラー（`StreamDLQGrowing` 進行中）**:
   - 障害中の下流サービス（Meilisearch / `news-creator` / `alt-data-hub` 等）を先に復旧させる。
-  - 下流が復旧すれば新規メッセージの DLQ 流入は止まり、`StreamDLQGrowing` は自然解消する。
+  - 下流が復旧すれば新規メッセージの DLQ 流入は止まり、`StreamDLQGrowing` は自然解消する。`pre-processor` と `search-indexer` の未処理イベントは、復旧後に自動で処理される。
 - **スキーマ不整合・コードバグ**:
   - 原因 consumer のハンドラまたは producer 側ペイロードを修正し、CI 経由でロールアウトする。
+
+### ケース C: `StreamConsumerGroupStuck` が発火した
+
+イベントは元のストリームに残っており、下流が戻れば次の引き取り（30〜60 秒後）で処理される。DLQ へ移るのは失敗が 72 時間続いた後なので、それまでに下流を直す。
+
+1. アラートの `group` ラベルのサービスのログで、失敗の理由を確認する:
+   ```bash
+   docker compose -f compose/compose.yaml -p alt logs --since 10m pre-processor search-indexer tag-generator \
+     | grep -E 'failed to process event|batch indexing failed|error' | tail -n 50
+   ```
+2. 失敗している下流（`alt-data-hub` / Meilisearch / `pre-processor-db` など）を復旧させる。イベントの再投入は要らない。
+3. 復旧後、`mqhub_consumer_group_pending` が 0 に戻ることを確認する。1〜数件だけが残る場合は、特定の記事を下流が拒んでいる。その `article_id` をログで特定して調べる。
+
+### ケース D: `ArticleEventsNotPublished` が発火した
+
+記事は失われていない。巡回が処理を続けているので、急いで止めるものはない。
+
+1. `alt-data-hub` が発行を試みて失敗していないかを見る:
+   ```bash
+   curl -s http://127.0.0.1:9090/api/v1/query \
+     --data-urlencode 'query=increase(alt_datahub_article_publish_failed_total[6h])'
+   docker compose -f compose/compose.yaml -p alt logs --since 6h alt-data-hub \
+     | grep -E 'event_publisher|mqhub|failed to publish' | tail -n 50
+   ```
+2. ログの内容で分ける:
+   - `datahub.event_publisher_disabled`: `MQHUB_ENABLED` が false になっている。意図した停止でなければ戻す。
+   - `failed to publish saved article`: mq-hub に届いていない。mq-hub の稼働と、`MTLS_ALLOWED_PEERS` に `alt-data-hub` があることを確認する。
+   - どちらもない: 保存が `ArchiveArticle` を通らなくなった疑いがある。記事を保存する経路の変更を調べる。
+3. 直したら記事を 1 本開き、`mqhub_stream_last_publish_timestamp_seconds{stream="alt:events:articles"}` が今の時刻に進むことを確認する。取りこぼした記事の再投入は要らない。
 
 ---
 

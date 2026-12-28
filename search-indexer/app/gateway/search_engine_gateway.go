@@ -15,6 +15,7 @@ type SearchDriver interface {
 	SearchByUserID(ctx context.Context, query string, userID string, limit int) ([]driver.SearchDocumentDriver, error)
 	SearchByUserIDWithPagination(ctx context.Context, query string, userID string, offset, limit int64) ([]driver.SearchDocumentDriver, int64, error)
 	SearchByUserIDWithDateFilter(ctx context.Context, query string, userID string, publishedAfter, publishedBefore *time.Time, limit int) ([]driver.SearchDocumentDriver, error)
+	ListUntaggedDocumentIDs(ctx context.Context, offset, limit int) ([]string, error)
 	EnsureIndex(ctx context.Context) error
 	RegisterSynonyms(ctx context.Context, synonyms map[string][]string) error
 	PruneTaskHistory(ctx context.Context, olderThan time.Duration) error
@@ -73,6 +74,17 @@ func (g *SearchEngineGateway) DeleteDocuments(ctx context.Context, ids []string)
 	}
 
 	return nil
+}
+
+func (g *SearchEngineGateway) ListUntaggedDocumentIDs(ctx context.Context, offset, limit int) ([]string, error) {
+	ids, err := g.driver.ListUntaggedDocumentIDs(ctx, offset, limit)
+	if err != nil {
+		return nil, &domain.SearchEngineError{
+			Op:  "ListUntaggedDocumentIDs",
+			Err: err,
+		}
+	}
+	return ids, nil
 }
 
 func (g *SearchEngineGateway) SearchByUserID(ctx context.Context, query string, userID string, limit int) ([]domain.SearchDocument, error) {

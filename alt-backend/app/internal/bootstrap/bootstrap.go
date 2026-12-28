@@ -89,7 +89,11 @@ func MustBoot(ctx context.Context, opts Options) *Runtime {
 		os.Exit(1)
 	}
 
-	otelCfg := altotel.ConfigFromEnv()
+	otelCfg, err := altotel.ConfigFromEnv()
+	if err != nil {
+		bootLog.Error("failed to parse OpenTelemetry configuration", "error", err, "service", opts.ServiceName)
+		os.Exit(1)
+	}
 	serviceName, err := resolveServiceName(os.Getenv("OTEL_SERVICE_NAME"), opts.ServiceName)
 	if err != nil {
 		bootLog.Error("otel_service_name_mismatch", "error", err,
