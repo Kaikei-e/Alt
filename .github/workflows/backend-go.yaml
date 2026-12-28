@@ -25,6 +25,7 @@ on:
       # creates, and the fixture is what supplies them.
       - 'migrations-atlas/**'
       - 'e2e/fixtures/alt-backend/db-init/**'
+      - 'docker/postgres/**'
       - '.github/workflows/backend-go.yaml'
       - '.github/workflows/reusable-test-go.yaml'
       - '.github/workflows/reusable-go-quality-gates.yaml'
@@ -43,6 +44,7 @@ on:
       - 'compose/**'
       - 'migrations-atlas/**'
       - 'e2e/fixtures/alt-backend/db-init/**'
+      - 'docker/postgres/**'
       - '.github/workflows/backend-go.yaml'
       - '.github/workflows/reusable-test-go.yaml'
       - '.github/workflows/reusable-go-quality-gates.yaml'
@@ -110,10 +112,13 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 1
-          # migrations-atlas and the db-init fixture are read by the harness
-          # at run time, not vendored into it, so both have to be on disk.
+          # The migrations, the db-init fixture and the configuration alt-db is
+          # deployed with (compose/db.yaml, docker/postgres) are read by the
+          # harness at run time, not vendored into it, so all have to be on disk.
           sparse-checkout: |
             alt-backend
+            compose
+            docker/postgres
             migrations-atlas
             e2e/fixtures
           sparse-checkout-cone-mode: true

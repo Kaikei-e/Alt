@@ -451,6 +451,7 @@ targets = ["tts-speaker"]
 [[rules]]
 name = "alt-backend-app-and-compose"
 paths = [
+  "docker/postgres/**",
   "e2e/fixtures/alt-backend/db-init/**",
   "observability/prometheus/**",
 ]
