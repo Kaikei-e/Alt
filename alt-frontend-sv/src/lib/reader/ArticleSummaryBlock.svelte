@@ -55,14 +55,25 @@ const { reader }: Props = $props();
 		{/if}
 	</section>
 {:else if reader.summarizer.summaryError}
-	<section
-		class="ai-summary ai-summary--error"
-		role="alert"
-		bind:this={reader.summaryBlockEl}
-	>
-		<p class="ai-summary__kicker">SUMMARIZE ERROR</p>
-		<div class="ai-summary__body">{reader.summarizer.summaryError}</div>
-	</section>
+	{#if reader.summarizer.summaryUnavailable}
+		<section
+			class="ai-summary ai-summary--muted"
+			role="status"
+			data-testid="summary-reading-only"
+			bind:this={reader.summaryBlockEl}
+		>
+			<div class="ai-summary__body">{reader.summarizer.summaryError}</div>
+		</section>
+	{:else}
+		<section
+			class="ai-summary ai-summary--error"
+			role="alert"
+			bind:this={reader.summaryBlockEl}
+		>
+			<p class="ai-summary__kicker">SUMMARIZE ERROR</p>
+			<div class="ai-summary__body">{reader.summarizer.summaryError}</div>
+		</section>
+	{/if}
 {/if}
 
 <style>
@@ -76,6 +87,11 @@ const { reader }: Props = $props();
 		border-left: 3px solid var(--alt-primary, #2f4f4f);
 		/* Clears the standalone page's sticky action bar. */
 		scroll-margin-top: 5rem;
+	}
+
+	.ai-summary--muted {
+		border-left-color: var(--surface-border, #c8c8c8);
+		color: var(--alt-slate, #666666);
 	}
 
 	.ai-summary--error {

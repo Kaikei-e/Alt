@@ -123,6 +123,7 @@ interface RetryLedgerEntry {
 export class ArticlePrefetcher {
 	private contentCache = new Map<string, string | "loading">();
 	private articleIdCache = new Map<string, string>();
+	private summaryUnavailableCache = new Map<string, boolean>();
 	/**
 	 * feed URL -> the *signed* og:image proxy path, or null for "nothing to
 	 * render".
@@ -633,6 +634,11 @@ export class ArticlePrefetcher {
 				this.articleIdCache.set(cacheKey, response.article_id);
 				this.onArticleIdCached?.(cacheKey, response.article_id);
 			}
+			if (response.summary_unavailable) {
+				this.summaryUnavailableCache.set(cacheKey, true);
+			} else {
+				this.summaryUnavailableCache.delete(cacheKey);
+			}
 
 			this.evictOldEntries();
 			return response.content || null;
@@ -836,6 +842,11 @@ export class ArticlePrefetcher {
 		return this.articleIdCache.get(feedUrl) ?? null;
 	}
 
+	/** Whether the cached article response forbids AI summarization. */
+	public getCachedSummaryUnavailable(feedUrl: string): boolean {
+		return this.summaryUnavailableCache.get(feedUrl) ?? false;
+	}
+
 	/**
 	 * The signed og:image proxy path for a feed URL, or null when there is
 	 * none. See `ogImageCache`: this is never a publisher URL.
@@ -896,6 +907,7 @@ export class ArticlePrefetcher {
 			// The article id belongs to the body it was extracted from; leaving
 			// it behind grew articleIdCache without bound.
 			this.articleIdCache.delete(key);
+			this.summaryUnavailableCache.delete(key);
 		}
 	}
 
