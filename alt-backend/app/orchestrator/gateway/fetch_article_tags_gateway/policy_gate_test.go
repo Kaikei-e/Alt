@@ -22,6 +22,14 @@ func (s *stubDomainPolicy) GetByDomain(_ context.Context, domainName string) (*d
 	return s.sd, s.err
 }
 
+type rawArticleReader struct {
+	article *domain.ArticleContent
+}
+
+func (r rawArticleReader) FetchArticleByID(_ context.Context, _ string) (*domain.ArticleContent, error) {
+	return r.article, nil
+}
+
 func autoAIAllowedDomain() *domain.ScrapingDomain {
 	status := 200
 	now := time.Now()
@@ -97,25 +105,58 @@ func TestFetchArticleTags_PolicyGate(t *testing.T) {
 		})
 	}
 
-	t.Run("lookup failure logs WARN, skips tagger, returns empty tags without error", func(t *testing.T) {
+	t.Run("lookup failure logs WARN, skips tagger, returns wrapped error", func(t *testing.T) {
 		db := &stubDB{fetchArticle: article}
 		tagger := successfulTagger()
 		quota := &countingQuota{budget: 1}
-		gw := NewFetchArticleTagsGateway(db, db, tagger, DefaultConfig(), quota, &stubDomainPolicy{err: errors.New("lookup down")})
+		lookupErr := errors.New("lookup down")
+		policy := &stubDomainPolicy{err: lookupErr}
+		gw := NewFetchArticleTagsGateway(db, db, tagger, DefaultConfig(), quota, policy)
 
 		var tags []*domain.FeedTag
 		var err error
 		out := captureLoggerOutput(t, func() {
 			tags, err = gw.FetchArticleTags(t.Context(), "article-1")
 		})
-		if err != nil {
-			t.Fatalf("expected nil error, got %v", err)
+		if !errors.Is(err, lookupErr) {
+			t.Fatalf("expected wrapped lookup error, got %v", err)
 		}
 		if len(tags) != 0 || tagger.callCount != 0 || quota.acquires != 0 {
 			t.Fatalf("expected no generation on lookup error, got tags=%d calls=%d quota=%d", len(tags), tagger.callCount, quota.acquires)
 		}
-		if !strings.Contains(out, `"level":"WARN"`) {
-			t.Fatalf("expected WARN log on policy lookup failure, got %s", out)
+		if !strings.Contains(out, `"level":"WARN"`) || !strings.Contains(out, "example.com") || !strings.Contains(out, "article-1") {
+			t.Fatalf("expected WARN log with host and article ID, got %s", out)
+		}
+		policy.err = nil
+		policy.sd = autoAIAllowedDomain()
+		retryTags, retryErr := gw.FetchArticleTags(t.Context(), "article-1")
+		if retryErr != nil || len(retryTags) != 1 {
+			t.Fatalf("expected retry after lookup failure to succeed, got tags=%d err=%v", len(retryTags), retryErr)
+		}
+	})
+
+	t.Run("unusable article URL skips tagger and returns empty tags without error", func(t *testing.T) {
+		for _, rawURL := range []string{"", " ", "://bad", "/relative/path"} {
+			db := &stubDB{}
+			reader := rawArticleReader{article: &domain.ArticleContent{
+				ID:      "article-1",
+				Title:   "Title",
+				Content: "Body",
+				URL:     rawURL,
+				FeedID:  "feed-1",
+			}}
+			tagger := successfulTagger()
+			quota := &countingQuota{budget: 1}
+			policy := &stubDomainPolicy{err: errors.New("must not be called")}
+			gw := NewFetchArticleTagsGateway(db, reader, tagger, DefaultConfig(), quota, policy)
+
+			tags, err := gw.FetchArticleTags(t.Context(), "article-1")
+			if err != nil {
+				t.Fatalf("url %q: expected nil error, got %v", rawURL, err)
+			}
+			if len(tags) != 0 || tagger.callCount != 0 || quota.acquires != 0 || policy.got != "" {
+				t.Fatalf("url %q: unexpected result tags=%d calls=%d quota=%d policy=%q", rawURL, len(tags), tagger.callCount, quota.acquires, policy.got)
+			}
 		}
 	})
 

@@ -2,6 +2,7 @@ package preprocessor_test
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"testing"
 
@@ -129,5 +130,82 @@ func TestHandler_QueueSummarize_ValidationAndOriginMapping(t *testing.T) {
 
 			ctrl.Finish()
 		}
+	})
+
+	t.Run("hands in-flight job to reader while keeping skipped response", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+
+		mockAPIRepo := mocks.NewMockExternalAPIRepository(ctrl)
+		mockSummaryRepo := mocks.NewMockSummaryRepository(ctrl)
+		mockArticleRepo := mocks.NewMockArticleRepository(ctrl)
+		mockJobRepo := mocks.NewMockSummarizeJobRepository(ctrl)
+
+		mockSummaryRepo.EXPECT().Exists(gomock.Any(), canonical).Return(false, nil)
+		mockJobRepo.EXPECT().HasRecentSuccessfulJob(gomock.Any(), canonical, gomock.Any()).Return(false, nil)
+		mockJobRepo.EXPECT().HasInFlightJob(gomock.Any(), canonical, gomock.Any()).Return(true, nil)
+		mockJobRepo.EXPECT().CreateJob(gomock.Any(), canonical, domain.SummarizeOriginUser).Return("", nil)
+
+		h := preprocessor.NewHandler(mockAPIRepo, mockSummaryRepo, mockArticleRepo, mockJobRepo, logger)
+
+		resp, err := h.QueueSummarize(context.Background(), connect.NewRequest(&preprocessorv2.QueueSummarizeRequest{
+			ArticleId: canonical,
+			Origin:    preprocessorv2.SummarizeOrigin_SUMMARIZE_ORIGIN_USER,
+		}))
+
+		require.NoError(t, err)
+		assert.Empty(t, resp.Msg.GetJobId())
+		assert.Equal(t, "skipped", resp.Msg.GetStatus())
+	})
+
+	t.Run("leaves in-flight job alone for system origin", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+
+		mockAPIRepo := mocks.NewMockExternalAPIRepository(ctrl)
+		mockSummaryRepo := mocks.NewMockSummaryRepository(ctrl)
+		mockArticleRepo := mocks.NewMockArticleRepository(ctrl)
+		mockJobRepo := mocks.NewMockSummarizeJobRepository(ctrl)
+
+		mockSummaryRepo.EXPECT().Exists(gomock.Any(), canonical).Return(false, nil)
+		mockJobRepo.EXPECT().HasRecentSuccessfulJob(gomock.Any(), canonical, gomock.Any()).Return(false, nil)
+		mockJobRepo.EXPECT().HasInFlightJob(gomock.Any(), canonical, gomock.Any()).Return(true, nil)
+
+		h := preprocessor.NewHandler(mockAPIRepo, mockSummaryRepo, mockArticleRepo, mockJobRepo, logger)
+
+		resp, err := h.QueueSummarize(context.Background(), connect.NewRequest(&preprocessorv2.QueueSummarizeRequest{
+			ArticleId: canonical,
+			Origin:    preprocessorv2.SummarizeOrigin_SUMMARIZE_ORIGIN_SYSTEM,
+		}))
+
+		require.NoError(t, err)
+		assert.Empty(t, resp.Msg.GetJobId())
+		assert.Equal(t, "skipped", resp.Msg.GetStatus())
+	})
+
+	t.Run("returns Internal when handing in-flight job to reader fails", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+
+		mockAPIRepo := mocks.NewMockExternalAPIRepository(ctrl)
+		mockSummaryRepo := mocks.NewMockSummaryRepository(ctrl)
+		mockArticleRepo := mocks.NewMockArticleRepository(ctrl)
+		mockJobRepo := mocks.NewMockSummarizeJobRepository(ctrl)
+
+		mockSummaryRepo.EXPECT().Exists(gomock.Any(), canonical).Return(false, nil)
+		mockJobRepo.EXPECT().HasRecentSuccessfulJob(gomock.Any(), canonical, gomock.Any()).Return(false, nil)
+		mockJobRepo.EXPECT().HasInFlightJob(gomock.Any(), canonical, gomock.Any()).Return(true, nil)
+		mockJobRepo.EXPECT().CreateJob(gomock.Any(), canonical, domain.SummarizeOriginUser).Return("", errors.New("db down"))
+
+		h := preprocessor.NewHandler(mockAPIRepo, mockSummaryRepo, mockArticleRepo, mockJobRepo, logger)
+
+		resp, err := h.QueueSummarize(context.Background(), connect.NewRequest(&preprocessorv2.QueueSummarizeRequest{
+			ArticleId: canonical,
+			Origin:    preprocessorv2.SummarizeOrigin_SUMMARIZE_ORIGIN_USER,
+		}))
+
+		require.Error(t, err)
+		assert.Nil(t, resp)
+		assert.Equal(t, connect.CodeInternal, connect.CodeOf(err))
 	})
 }

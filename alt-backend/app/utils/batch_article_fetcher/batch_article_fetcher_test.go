@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -316,10 +317,13 @@ func TestBatchArticleFetcher_RefusedItemDoesNotFailBatch(t *testing.T) {
 	}
 	fetcher := NewBatchArticleFetcherWithFactory(nil, client, policy, factory)
 
-	results := fetcher.FetchMultiple(t.Context(), []string{
-		"https://93.184.216.34/1",
-		"https://blocked.example.com/1",
-		"https://slow.example.com/1",
+	var results map[string]*FetchResult
+	synctest.Test(t, func(t *testing.T) {
+		results = fetcher.FetchMultiple(t.Context(), []string{
+			"https://93.184.216.34/1",
+			"https://blocked.example.com/1",
+			"https://slow.example.com/1",
+		})
 	})
 
 	if results["https://93.184.216.34/1"].Error != nil {
@@ -345,4 +349,148 @@ func TestNewBatchArticleFetcher_PanicsWithoutPolicy(t *testing.T) {
 		}
 	}()
 	NewBatchArticleFetcher(nil, nil, nil)
+}
+
+func TestBatchArticleFetcher_CrawlDelayWaitsAndRetries(t *testing.T) {
+	logger.InitLogger()
+	html := `<html><head><title>OK</title></head><body><p>` + strings.Repeat("content ", 20) + `</p></body></html>`
+
+	newFetcher := func(policy scraping_policy_port.ScrapingPolicyPort, onReq func(*http.Request)) *BatchArticleFetcher {
+		client := &http.Client{
+			Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+				if onReq != nil {
+					onReq(r)
+				}
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Body:       io.NopCloser(strings.NewReader(html)),
+					Header:     make(http.Header),
+					Request:    r,
+				}, nil
+			}),
+		}
+		validator := security.NewSSRFValidator()
+		validator.SetTestingMode(true)
+		factory := func() *fetch_article_gateway.FetchArticleGateway {
+			return fetch_article_gateway.NewFetchArticleGatewayWithDeps(nil, client, validator)
+		}
+		return NewBatchArticleFetcherWithFactory(nil, client, policy, factory)
+	}
+
+	t.Run("three URLs of one site with crawl delay are all fetched in order", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			const delay = 5 * time.Second
+			var mu sync.Mutex
+			var nextAllowed time.Time
+			var requested []string
+			policy := stubBatchPolicy{fn: func(_ string) (bool, error) {
+				mu.Lock()
+				defer mu.Unlock()
+				now := time.Now()
+				if now.Before(nextAllowed) {
+					return false, &scraping_policy_port.CrawlDelayError{
+						Domain:     "93.184.216.34",
+						RetryAfter: nextAllowed.Sub(now),
+					}
+				}
+				nextAllowed = now.Add(delay)
+				return true, nil
+			}}
+			fetcher := newFetcher(policy, func(r *http.Request) {
+				mu.Lock()
+				requested = append(requested, r.URL.String())
+				mu.Unlock()
+			})
+			urls := []string{
+				"https://93.184.216.34/1",
+				"https://93.184.216.34/2",
+				"https://93.184.216.34/3",
+			}
+
+			start := time.Now()
+			results := fetcher.FetchMultiple(t.Context(), urls)
+			elapsed := time.Since(start)
+
+			for _, u := range urls {
+				if results[u] == nil || results[u].Error != nil {
+					t.Fatalf("url %s failed: %+v", u, results[u])
+				}
+			}
+			if len(requested) != 3 || requested[0] != urls[0] || requested[1] != urls[1] || requested[2] != urls[2] {
+				t.Fatalf("requested = %v, want %v", requested, urls)
+			}
+			if elapsed < 2*delay {
+				t.Fatalf("elapsed = %v, want >= %v", elapsed, 2*delay)
+			}
+		})
+	})
+
+	t.Run("short deadline returns RateLimitedError without waiting", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			var fetched bool
+			policy := stubBatchPolicy{fn: func(_ string) (bool, error) {
+				return false, &scraping_policy_port.CrawlDelayError{
+					Domain:     "93.184.216.34",
+					RetryAfter: 5 * time.Second,
+				}
+			}}
+			fetcher := newFetcher(policy, func(_ *http.Request) {
+				fetched = true
+			})
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+			defer cancel()
+
+			start := time.Now()
+			results := fetcher.FetchMultiple(ctx, []string{"https://93.184.216.34/1"})
+			elapsed := time.Since(start)
+
+			var rateErr *domain.RateLimitedError
+			if !errors.As(results["https://93.184.216.34/1"].Error, &rateErr) {
+				t.Fatalf("expected RateLimitedError, got %v", results["https://93.184.216.34/1"].Error)
+			}
+			if rateErr.RetryAfter != 5*time.Second {
+				t.Fatalf("RetryAfter = %v, want 5s", rateErr.RetryAfter)
+			}
+			if fetched {
+				t.Fatal("URL must not be fetched when deadline is shorter than RetryAfter")
+			}
+			if elapsed != 0 {
+				t.Fatalf("elapsed = %v, want 0", elapsed)
+			}
+		})
+	})
+
+	t.Run("cancelled context stops the wait", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			var fetched bool
+			policy := stubBatchPolicy{fn: func(_ string) (bool, error) {
+				return false, &scraping_policy_port.CrawlDelayError{
+					Domain:     "93.184.216.34",
+					RetryAfter: 5 * time.Second,
+				}
+			}}
+			fetcher := newFetcher(policy, func(_ *http.Request) {
+				fetched = true
+			})
+			ctx, cancel := context.WithCancel(t.Context())
+			go func() {
+				time.Sleep(time.Second)
+				cancel()
+			}()
+
+			start := time.Now()
+			results := fetcher.FetchMultiple(ctx, []string{"https://93.184.216.34/1"})
+			elapsed := time.Since(start)
+
+			if !errors.Is(results["https://93.184.216.34/1"].Error, context.Canceled) {
+				t.Fatalf("expected context.Canceled, got %v", results["https://93.184.216.34/1"].Error)
+			}
+			if fetched {
+				t.Fatal("URL must not be fetched after cancellation")
+			}
+			if elapsed != time.Second {
+				t.Fatalf("elapsed = %v, want 1s", elapsed)
+			}
+		})
+	})
 }

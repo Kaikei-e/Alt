@@ -632,7 +632,7 @@ func TestListFeedLinkDomains_DriverIncludeRecentContent(t *testing.T) {
 		}, got)
 	})
 
-	t.Run("true adds recent http and https article and feed hosts deduplicated", func(t *testing.T) {
+	t.Run("true adds non-deleted article and recent feed http and https hosts deduplicated", func(t *testing.T) {
 		mock, err := pgxmock.NewPool()
 		require.NoError(t, err)
 		defer mock.Close()
@@ -641,7 +641,7 @@ func TestListFeedLinkDomains_DriverIncludeRecentContent(t *testing.T) {
 			WillReturnRows(pgxmock.NewRows([]string{"url"}).AddRow("http://shared.example.com/rss"))
 		mock.ExpectQuery(`SELECT DISTINCT og_image_url FROM article_heads`).
 			WillReturnRows(pgxmock.NewRows([]string{"og_image_url"}))
-		mock.ExpectQuery(`SELECT DISTINCT url FROM articles WHERE url IS NOT NULL AND url != '' AND deleted_at IS NULL AND created_at >= NOW\(\) - INTERVAL '30 days'`).
+		mock.ExpectQuery(`SELECT DISTINCT url FROM articles WHERE url IS NOT NULL AND url != '' AND deleted_at IS NULL$`).
 			WillReturnRows(pgxmock.NewRows([]string{"url"}).
 				AddRow("https://SHARED.example.com/article").
 				AddRow("https://article.example.com/1").
