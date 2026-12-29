@@ -79,7 +79,7 @@ func FuseResults(
 			case useHybridSearcher:
 				results, err = hybridSearcher.HybridSearch(gctx, qv, queryText, sc.SearchLimit, sc.UserUUID)
 			case hasCandidateArticles:
-				results, err = chunkRepo.SearchWithinArticles(gctx, qv, sc.CandidateArticleIDs, sc.SearchLimit, sc.UserUUID)
+				results, err = chunkRepo.SearchWithinArticles(gctx, qv, sc.CandidateArticleIDs, sc.SearchLimit, sc.UserUUID, sc.OpenedArticleID)
 			default:
 				results, err = chunkRepo.Search(gctx, qv, sc.SearchLimit, sc.UserUUID)
 			}

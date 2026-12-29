@@ -66,6 +66,9 @@ type ApplicationComponents struct {
 	// before it silently rots retrieval. main starts and stops it.
 	CoverageSampler *metrics.CoverageSampler
 
+	// AIMaterialSyncer periodically refreshes rag_documents.ai_material from alt-data-hub.
+	AIMaterialSyncer *usecase.AIMaterialSyncer
+
 	// EventEmitter publishes augur.conversation_linked.v1 into
 	// knowledge-sovereign so Knowledge Loop's Surface Planner v2 resolver
 	// picks up the link. Defaults to NoopKnowledgeEventEmitter unless the
@@ -83,6 +86,7 @@ func NewApplicationComponents(cfg *config.Config, pool *pgxpool.Pool, log *slog.
 	augurConvRepo := repository.NewAugurConversationRepository(pool)
 	candidateSimilarityRepo := repository.NewCandidateSimilarityRepository(pool)
 	versionChunkRanker := repository.NewVersionChunkRankerRepository(pool)
+	aiMaterialRepo := repository.NewAIMaterialRepository(pool)
 	txManager := repository.NewPostgresTransactionManager(pool)
 
 	// Preflight mTLS cert loading so any cert/key/CA misconfiguration surfaces
@@ -105,14 +109,16 @@ func NewApplicationComponents(cfg *config.Config, pool *pgxpool.Pool, log *slog.
 		slog.String("url", cfg.Embedder.URL),
 		slog.String("model", cfg.Embedder.Model),
 		slog.Int("expected_dimension", domain.EmbeddingDimension))
-	searchClient, err := newSearchIndexerClient(cfg.Search)
+	rawSearchClient, err := newSearchIndexerClient(cfg.Search)
 	if err != nil {
 		log.Error("search_indexer_mtls_client_init_failed", slog.String("error", err.Error()))
 		panic(fmt.Errorf("search-indexer mTLS client: %w", err))
 	}
+	searchClient := usecase.NewAIMaterialSearchClient(rawSearchClient, aiMaterialRepo)
 	log.Info("search_indexer_client_configured",
 		slog.String("url", cfg.Search.IndexerURL),
 		slog.Int("timeout_seconds", cfg.Search.Timeout))
+	log.Info("ai_material_search_filter_enabled")
 	queryExpander := rag_augur.NewQueryExpanderClient(cfg.QueryExpansion.URL, cfg.QueryExpansion.Timeout, log, queryExpanderHTTP)
 
 	var generator ragLLMClient
@@ -240,6 +246,8 @@ func NewApplicationComponents(cfg *config.Config, pool *pgxpool.Pool, log *slog.
 		slog.Int("timeout_seconds", cfg.DataHub.Timeout))
 
 	publicationDates := altdb.NewDataHubPublicationDatesClient(dataHubClient, log)
+	aiMaterialHostsClient := altdb.NewDataHubAIMaterialHostsClient(dataHubClient, log)
+	aiMaterialSyncer := usecase.NewAIMaterialSyncer(aiMaterialHostsClient, aiMaterialRepo, 5*time.Minute, log)
 	opts = append(opts, usecase.WithContextPublicationDates(publicationDates))
 	log.Info("publication_dates_enabled", slog.String("source", "alt-data-hub"))
 	opts = append(opts, usecase.WithPeriodSearcher(searchClient))
@@ -484,6 +492,7 @@ func NewApplicationComponents(cfg *config.Config, pool *pgxpool.Pool, log *slog.
 		CandidateSimilarityUsecase: candidateSimilarityUsecase,
 		EventEmitter:               eventEmitter,
 		CoverageSampler:            coverageSampler,
+		AIMaterialSyncer:           aiMaterialSyncer,
 		Worker:                     jobWorker,
 		EmbedderFactory:            embedderFactory,
 		IndexUsecaseFactory:        indexUsecaseFactory,

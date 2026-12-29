@@ -153,6 +153,9 @@ func main() {
 	app.CoverageSampler.Start(ctx)
 	defer app.CoverageSampler.Stop()
 
+	app.AIMaterialSyncer.Start(ctx)
+	defer app.AIMaterialSyncer.Stop()
+
 	// 7-9. Initialize Echo REST server, middlewares, handlers, and health checks
 	apiAuthMW := peermw.NewAPIAuthMiddleware(cfg.APIAuth.Token, cfg.APIAuth.Enabled, log)
 	e := newRESTEcho(app, cfg, peerMW, apiAuthMW, dbPool, log)

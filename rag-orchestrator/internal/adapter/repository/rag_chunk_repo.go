@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"rag-orchestrator/internal/domain"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -175,6 +176,7 @@ func (r *ragChunkRepository) Search(ctx context.Context, queryVector []float32, 
 				SELECT 1 FROM rag_documents d
 				WHERE d.current_version_id = c.version_id
 				  AND d.user_id = $4
+				  AND d.ai_material
 			)
 			  AND c.embedding IS NOT NULL
 			ORDER BY c.embedding <=> $1
@@ -193,6 +195,7 @@ func (r *ragChunkRepository) Search(ctx context.Context, queryVector []float32, 
 		JOIN rag_documents d ON v.document_id = d.id
 		WHERE d.current_version_id = v.id
 		  AND d.user_id = $4
+		  AND d.ai_material
 		ORDER BY cand.distance + 0 ASC
 		LIMIT $3
 	`
@@ -242,7 +245,7 @@ func (r *ragChunkRepository) Search(ctx context.Context, queryVector []float32, 
 // Rows with a NULL embedding are excluded by WHERE c.embedding IS NOT NULL so
 // a NULL distance never reaches rows.Scan into float32.
 // No caller reads SearchResult.Chunk.Embedding, so the column is dropped.
-func (r *ragChunkRepository) SearchWithinArticles(ctx context.Context, queryVector []float32, articleIDs []string, limit int, userID uuid.UUID) ([]domain.SearchResult, error) {
+func (r *ragChunkRepository) SearchWithinArticles(ctx context.Context, queryVector []float32, articleIDs []string, limit int, userID uuid.UUID, openedArticleID string) ([]domain.SearchResult, error) {
 	if userID == uuid.Nil {
 		return nil, fmt.Errorf("ragChunkRepository.SearchWithinArticles: user_id is required")
 	}
@@ -264,12 +267,13 @@ func (r *ragChunkRepository) SearchWithinArticles(ctx context.Context, queryVect
 		WHERE d.article_id = ANY($2)
 		  AND d.current_version_id = v.id
 		  AND d.user_id = $4
+		  AND (d.ai_material OR d.article_id = $5)
 		  AND c.embedding IS NOT NULL
 		ORDER BY distance ASC
 		LIMIT $3
 	`
 
-	rows, err := r.getExecutor(ctx).Query(ctx, query, pgvector.NewVector(queryVector), articleIDs, limit, userID)
+	rows, err := r.getExecutor(ctx).Query(ctx, query, pgvector.NewVector(queryVector), articleIDs, limit, userID, strings.TrimSpace(openedArticleID))
 	if err != nil {
 		return nil, fmt.Errorf("failed to search within articles: %w", err)
 	}

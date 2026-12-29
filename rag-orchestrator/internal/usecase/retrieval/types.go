@@ -14,6 +14,7 @@ type StageContext struct {
 	UserID              string
 	UserUUID            uuid.UUID
 	CandidateArticleIDs []string
+	OpenedArticleID     string
 	ConversationHistory []domain.Message // Recent turns for multi-turn query rewriting
 	PlannerQueries      []string         // Pre-filtered queries from query planner (skip expand-query when set)
 

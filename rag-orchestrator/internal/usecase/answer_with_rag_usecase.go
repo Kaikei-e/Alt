@@ -1275,6 +1275,7 @@ func (u *answerWithRAGUsecase) buildPrompt(ctx context.Context, input AnswerWith
 			slog.String("reason", err.Error()))
 		constrainedInput := retrieveInput
 		constrainedInput.CandidateArticleIDs = []string{intent.ArticleID}
+		constrainedInput.OpenedArticleID = intent.ArticleID
 		retrieved, err = u.generalStrategy.Retrieve(ctx, constrainedInput, intent)
 		result.strategyUsed = "article_constrained_fallback"
 
@@ -1497,6 +1498,7 @@ func (u *answerWithRAGUsecase) retrieveArticleScopedFallback(
 
 	constrained := retrieveInput
 	constrained.CandidateArticleIDs = []string{intent.ArticleID}
+	constrained.OpenedArticleID = intent.ArticleID
 	retrieved, err := u.generalStrategy.Retrieve(ctx, constrained, intent)
 	result.strategyUsed = "article_constrained_fallback"
 	if err == nil && retrieved != nil && len(retrieved.Contexts) > 0 {
@@ -1508,6 +1510,7 @@ func (u *answerWithRAGUsecase) retrieveArticleScopedFallback(
 		slog.String("reason", "article_constrained_returned_empty"))
 	unrestricted := retrieveInput
 	unrestricted.CandidateArticleIDs = nil
+	unrestricted.OpenedArticleID = ""
 	retrieved, err = u.generalStrategy.Retrieve(ctx, unrestricted, intent)
 	result.strategyUsed = "unrestricted_general_fallback"
 	return retrieved, err
@@ -1819,6 +1822,7 @@ func (u *answerWithRAGUsecase) buildPromptWithQueryPlanner(
 	// the debug label.
 	if parsedIntent.IntentType == IntentArticleScoped && parsedIntent.ArticleID != "" {
 		retrieveInput.CandidateArticleIDs = appendUnique(retrieveInput.CandidateArticleIDs, parsedIntent.ArticleID)
+		retrieveInput.OpenedArticleID = parsedIntent.ArticleID
 	}
 
 	// Retrieve with the planner's policy

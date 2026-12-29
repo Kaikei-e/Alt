@@ -16,6 +16,7 @@ import (
 type GraphInput struct {
 	Query               string
 	CandidateArticleIDs []string
+	OpenedArticleID     string
 	ConversationHistory []domain.Message
 	SearchQueries       []string // Pre-filtered queries from query planner (bypass expand-query)
 	UserID              string   // Required acting user ID (UUID)
@@ -135,6 +136,7 @@ func (g *RetrievalGraph) Execute(ctx context.Context, input GraphInput) (*GraphO
 		UserID:              strings.TrimSpace(input.UserID),
 		UserUUID:            userUUID,
 		CandidateArticleIDs: input.CandidateArticleIDs,
+		OpenedArticleID:     input.OpenedArticleID,
 		ConversationHistory: input.ConversationHistory,
 		PlannerQueries:      input.SearchQueries,
 		SearchLimit:         g.config.SearchLimit,

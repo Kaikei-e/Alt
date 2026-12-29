@@ -117,7 +117,7 @@ func EmbedAndSearch(
 						slog.Int64("duration_ms", time.Since(hybridStart).Milliseconds()))
 				}
 			case hasCandidateArticles:
-				results, err = chunkRepo.SearchWithinArticles(gctx, sc.OriginalEmbedding, sc.CandidateArticleIDs, sc.SearchLimit, sc.UserUUID)
+				results, err = chunkRepo.SearchWithinArticles(gctx, sc.OriginalEmbedding, sc.CandidateArticleIDs, sc.SearchLimit, sc.UserUUID, sc.OpenedArticleID)
 			default:
 				results, err = chunkRepo.Search(gctx, sc.OriginalEmbedding, sc.SearchLimit, sc.UserUUID)
 			}

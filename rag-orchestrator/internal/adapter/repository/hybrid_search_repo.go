@@ -244,6 +244,7 @@ func buildHybridSearchQuery(tsConfig string, rrfK int) string {
 				SELECT 1 FROM rag_documents d
 				WHERE d.current_version_id = c.version_id
 				  AND d.user_id = $5
+				  AND d.ai_material
 			)
 			  AND c.embedding IS NOT NULL
 			ORDER BY c.embedding <=> $1
@@ -260,6 +261,7 @@ func buildHybridSearchQuery(tsConfig string, rrfK int) string {
 				SELECT 1 FROM rag_documents d
 				WHERE d.current_version_id = c.version_id
 				  AND d.user_id = $5
+				  AND d.ai_material
 			)
 			  AND c.tsv @@ plainto_tsquery('%s', $2)
 			ORDER BY rank
@@ -289,6 +291,7 @@ func buildHybridSearchQuery(tsConfig string, rrfK int) string {
 		JOIN rag_documents d ON v.document_id = d.id
 		WHERE d.current_version_id = v.id
 		  AND d.user_id = $5
+		  AND d.ai_material
 		ORDER BY r.score DESC
 	`, tsConfig, tsConfig, rrfK)
 }

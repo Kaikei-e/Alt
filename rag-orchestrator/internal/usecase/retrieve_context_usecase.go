@@ -25,6 +25,7 @@ type RetrieveContextInput struct {
 	Query               string
 	UserID              string // Required acting user ID (UUID)
 	CandidateArticleIDs []string
+	OpenedArticleID     string
 	ConversationHistory []domain.Message // Recent turns for query rewriting
 	SearchQueries       []string         // Pre-filtered queries from query planner (bypass expand-query)
 	Period              *domain.Period   // Publication time the question is limited to; nil means any
@@ -208,6 +209,7 @@ func (u *retrieveContextUsecase) Execute(ctx context.Context, input RetrieveCont
 	out, err := u.graph.Execute(ctx, retrieval.GraphInput{
 		Query:               input.Query,
 		CandidateArticleIDs: input.CandidateArticleIDs,
+		OpenedArticleID:     input.OpenedArticleID,
 		ConversationHistory: input.ConversationHistory,
 		SearchQueries:       input.SearchQueries,
 		UserID:              trimmedUserID,
