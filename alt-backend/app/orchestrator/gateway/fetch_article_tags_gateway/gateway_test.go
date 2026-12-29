@@ -53,7 +53,7 @@ func withDefaultTestURL(a *domain.ArticleContent) *domain.ArticleContent {
 }
 
 func newTestTagsGateway(db tagStore, article articleReader, tagger tagGenerator, config Config, quota article_tags_quota_port.ArticleTagsQuotaPort) *FetchArticleTagsGateway {
-	return NewFetchArticleTagsGatewayWithPolicy(db, article, tagger, config, quota, &stubDomainPolicy{sd: autoAIAllowedDomain()})
+	return NewFetchArticleTagsGateway(db, article, tagger, config, quota, &stubDomainPolicy{sd: autoAIAllowedDomain()})
 }
 
 func (s *stubDB) FetchArticleByID(_ context.Context, _ string) (*domain.ArticleContent, error) {

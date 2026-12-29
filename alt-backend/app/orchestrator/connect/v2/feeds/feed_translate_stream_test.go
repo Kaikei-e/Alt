@@ -91,7 +91,7 @@ func runTranslate(t *testing.T, ctx context.Context, hang bool, events ...timedE
 	}}
 	handler := NewHandler(FeedHandlerDeps{
 		ArticleStore:       store,
-		ResolveArticle:     resolve_article_usecase.New(store, &stubExtractor{}),
+		ResolveArticle:     resolve_article_usecase.New(store, &stubExtractor{}, stubAllowFetchPolicy{}, stubAllowSourceUse{}),
 		PreProcessorClient: preprocessor_connect.NewConnectPreProcessorClientWithHTTPClient("https://pre-processor:9443", upstream),
 	}, &config.Config{}, slog.Default())
 	userCtx, err := domain.GetUserFromContext(createAuthContext())

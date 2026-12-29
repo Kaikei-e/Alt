@@ -14,10 +14,12 @@ func addDomainFromURL(domainMap map[string]domain.FeedLinkDomain, rawURL string,
 	if err != nil {
 		return false
 	}
+	// Normalize domain to lowercase
 	domainHost := strings.ToLower(parsedURL.Hostname())
 	if domainHost == "" {
 		return false
 	}
+	// Determine scheme (default to https if not specified)
 	scheme := strings.ToLower(parsedURL.Scheme)
 	if httpOnly {
 		if scheme != "http" && scheme != "https" {
@@ -26,6 +28,7 @@ func addDomainFromURL(domainMap map[string]domain.FeedLinkDomain, rawURL string,
 	} else if scheme == "" {
 		scheme = "https"
 	}
+	// Use domain as key to ensure uniqueness (prefer https if same domain appears with different schemes).
 	if existing, exists := domainMap[domainHost]; exists {
 		if scheme == "https" && existing.Scheme != "https" {
 			domainMap[domainHost] = domain.FeedLinkDomain{Domain: domainHost, Scheme: scheme}
@@ -36,6 +39,8 @@ func addDomainFromURL(domainMap map[string]domain.FeedLinkDomain, rawURL string,
 	return true
 }
 
+// ListFeedLinkDomains extracts unique domains from feed_links table
+// Groups by domain and scheme, extracting hostname from URLs
 func (r *FeedRepository) ListFeedLinkDomains(ctx context.Context, includeRecentContent bool) ([]domain.FeedLinkDomain, error) {
 	rows, err := r.pool.Query(ctx, "SELECT DISTINCT url FROM feed_links WHERE url IS NOT NULL AND url != ''")
 	if err != nil {
@@ -44,13 +49,13 @@ func (r *FeedRepository) ListFeedLinkDomains(ctx context.Context, includeRecentC
 	}
 	defer rows.Close()
 
-	domainMap := make(map[string]domain.FeedLinkDomain)
+	domainMap := make(map[string]domain.FeedLinkDomain) // key: domain, value: FeedLinkDomain
 
 	for rows.Next() {
 		var feedURL string
 		if err := rows.Scan(&feedURL); err != nil {
 			logger.SafeErrorContext(ctx, "Error scanning feed link URL", "error", err)
-			continue
+			continue // Skip invalid rows
 		}
 		addDomainFromURL(domainMap, feedURL, false)
 	}
@@ -60,9 +65,12 @@ func (r *FeedRepository) ListFeedLinkDomains(ctx context.Context, includeRecentC
 		return nil, errors.New("error iterating feed link URLs")
 	}
 
+	// Also collect domains from article_heads.og_image_url
+	// OGP image domains often differ from feed subscription domains
 	ogRows, err := r.pool.Query(ctx, "SELECT DISTINCT og_image_url FROM article_heads WHERE og_image_url IS NOT NULL AND og_image_url != ''")
 	if err != nil {
 		logger.SafeErrorContext(ctx, "Error fetching OGP image URLs", "error", err)
+		// Non-fatal: continue with feed_links domains only
 	} else {
 		defer ogRows.Close()
 		for ogRows.Next() {
@@ -75,6 +83,7 @@ func (r *FeedRepository) ListFeedLinkDomains(ctx context.Context, includeRecentC
 		}
 		if err := ogRows.Err(); err != nil {
 			logger.SafeErrorContext(ctx, "OGP row iteration error", "error", err)
+			// Non-fatal: continue with what we have
 		}
 	}
 
@@ -91,6 +100,7 @@ func (r *FeedRepository) ListFeedLinkDomains(ctx context.Context, includeRecentC
 		}
 	}
 
+	// Convert map to slice
 	domains := make([]domain.FeedLinkDomain, 0, len(domainMap))
 	for _, d := range domainMap {
 		domains = append(domains, d)

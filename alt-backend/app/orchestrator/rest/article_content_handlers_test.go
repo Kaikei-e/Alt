@@ -53,7 +53,6 @@ func TestHandleFetchArticle_RateLimitedReturns429WithRetryAfter(t *testing.T) {
 
 	uc := fetch_article_usecase.NewArticleUsecaseWithScrapingPolicy(
 		&stubRESTArticleFetcher{},
-		nil,
 		&stubArticleRepository{},
 		stubRESTPolicy{err: &scraping_policy_port.CrawlDelayError{Domain: "example.com", RetryAfter: 7 * time.Second}},
 		stubAlwaysAvailableSourceUse{},

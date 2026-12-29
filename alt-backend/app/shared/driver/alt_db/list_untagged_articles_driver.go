@@ -18,7 +18,10 @@ type InternalUntaggedArticle struct {
 	CreatedAt time.Time
 }
 
-// ListUntaggedArticles returns untagged articles from allowedHosts; total is reported on the first page only.
+// ListUntaggedArticles returns articles that have no entries in article_tags,
+// using backward keyset pagination (created_at DESC, id DESC).
+// Articles with NULL feed_id are excluded since they cannot receive tags.
+// The total is reported on the first page only.
 func (r *InternalRepository) ListUntaggedArticles(ctx context.Context, lastCreatedAt *time.Time, lastID string, limit int, allowedHosts []string) ([]InternalUntaggedArticle, *time.Time, string, int32, error) {
 	var query string
 	var args []any

@@ -28,7 +28,7 @@ type fakeRecapArticlesUsecase struct {
 	returnPage *domain.RecapArticlesPage
 }
 
-func (f *fakeRecapArticlesUsecase) ExecuteForAIMaterial(_ context.Context, input recap_articles_usecase.Input, _ []string) (*domain.RecapArticlesPage, error) {
+func (f *fakeRecapArticlesUsecase) Execute(_ context.Context, input recap_articles_usecase.Input, _ []string) (*domain.RecapArticlesPage, error) {
 	f.lastCall.page = input.Page
 	f.lastCall.pageSize = input.PageSize
 	f.lastCall.from = input.From
@@ -61,7 +61,7 @@ func TestListRecapArticles_SuccessMapsDomainToProto(t *testing.T) {
 	}
 
 	h, _, _, _, _, _ := setupHandler(t)
-	WithRecapArticlesForAIMaterialUsecase(uc)(h)
+	WithRecapArticlesUsecase(uc)(h)
 	WithSourceUse(&fakeSourceUseUsecase{hosts: []string{"example.com"}})(h)
 
 	pageReq := int32(2)
@@ -107,7 +107,7 @@ func TestListRecapArticles_SuccessMapsDomainToProto(t *testing.T) {
 func TestListRecapArticles_InvalidFromMissing(t *testing.T) {
 	uc := &fakeRecapArticlesUsecase{}
 	h, _, _, _, _, _ := setupHandler(t)
-	WithRecapArticlesForAIMaterialUsecase(uc)(h)
+	WithRecapArticlesUsecase(uc)(h)
 	WithSourceUse(&fakeSourceUseUsecase{hosts: []string{"example.com"}})(h)
 
 	req := connect.NewRequest(&datahubv1.ListRecapArticlesRequest{To: "2026-04-15T00:00:00Z"})
@@ -125,7 +125,7 @@ func TestListRecapArticles_InvalidFromMissing(t *testing.T) {
 func TestListRecapArticles_InvalidFromNotRFC3339(t *testing.T) {
 	uc := &fakeRecapArticlesUsecase{}
 	h, _, _, _, _, _ := setupHandler(t)
-	WithRecapArticlesForAIMaterialUsecase(uc)(h)
+	WithRecapArticlesUsecase(uc)(h)
 	WithSourceUse(&fakeSourceUseUsecase{hosts: []string{"example.com"}})(h)
 
 	req := connect.NewRequest(&datahubv1.ListRecapArticlesRequest{From: "yesterday", To: "2026-04-15T00:00:00Z"})
@@ -143,7 +143,7 @@ func TestListRecapArticles_InvalidFromNotRFC3339(t *testing.T) {
 func TestListRecapArticles_UsecaseErrorMapsToInvalidArgument(t *testing.T) {
 	uc := &fakeRecapArticlesUsecase{err: errors.New("page_size must be <= 2000")}
 	h, _, _, _, _, _ := setupHandler(t)
-	WithRecapArticlesForAIMaterialUsecase(uc)(h)
+	WithRecapArticlesUsecase(uc)(h)
 	WithSourceUse(&fakeSourceUseUsecase{hosts: []string{"example.com"}})(h)
 
 	req := connect.NewRequest(&datahubv1.ListRecapArticlesRequest{
@@ -193,7 +193,7 @@ type fakeFeedsInWindowUsecase struct {
 	returnPage *domain.FeedsInWindowPage
 }
 
-func (f *fakeFeedsInWindowUsecase) ExecuteForAIMaterial(_ context.Context, input feeds_in_window_usecase.Input, _ []string) (*domain.FeedsInWindowPage, error) {
+func (f *fakeFeedsInWindowUsecase) Execute(_ context.Context, input feeds_in_window_usecase.Input, _ []string) (*domain.FeedsInWindowPage, error) {
 	f.lastCall.page = input.Page
 	f.lastCall.pageSize = input.PageSize
 	f.lastCall.from = input.From
@@ -236,7 +236,7 @@ func TestListFeedsInWindow_SuccessMapsDomainToProto(t *testing.T) {
 	}
 
 	h, _, _, _, _, _ := setupHandler(t)
-	WithFeedsInWindowForAIMaterialUsecase(uc)(h)
+	WithFeedsInWindowUsecase(uc)(h)
 	WithSourceUse(&fakeSourceUseUsecase{hosts: []string{"example.com"}})(h)
 
 	pageReq := int32(1)
@@ -311,7 +311,7 @@ func TestListFeedsInWindow_SuccessMapsDomainToProto(t *testing.T) {
 func TestListFeedsInWindow_InvalidFromMissing(t *testing.T) {
 	uc := &fakeFeedsInWindowUsecase{}
 	h, _, _, _, _, _ := setupHandler(t)
-	WithFeedsInWindowForAIMaterialUsecase(uc)(h)
+	WithFeedsInWindowUsecase(uc)(h)
 	WithSourceUse(&fakeSourceUseUsecase{hosts: []string{"example.com"}})(h)
 
 	req := connect.NewRequest(&datahubv1.ListFeedsInWindowRequest{To: "2026-03-26T00:00:00Z"})
@@ -329,7 +329,7 @@ func TestListFeedsInWindow_InvalidFromMissing(t *testing.T) {
 func TestListFeedsInWindow_InvalidFromNotRFC3339(t *testing.T) {
 	uc := &fakeFeedsInWindowUsecase{}
 	h, _, _, _, _, _ := setupHandler(t)
-	WithFeedsInWindowForAIMaterialUsecase(uc)(h)
+	WithFeedsInWindowUsecase(uc)(h)
 	WithSourceUse(&fakeSourceUseUsecase{hosts: []string{"example.com"}})(h)
 
 	req := connect.NewRequest(&datahubv1.ListFeedsInWindowRequest{From: "not-a-date", To: "2026-03-26T00:00:00Z"})
@@ -347,7 +347,7 @@ func TestListFeedsInWindow_InvalidFromNotRFC3339(t *testing.T) {
 func TestListFeedsInWindow_InvalidToMissing(t *testing.T) {
 	uc := &fakeFeedsInWindowUsecase{}
 	h, _, _, _, _, _ := setupHandler(t)
-	WithFeedsInWindowForAIMaterialUsecase(uc)(h)
+	WithFeedsInWindowUsecase(uc)(h)
 	WithSourceUse(&fakeSourceUseUsecase{hosts: []string{"example.com"}})(h)
 
 	req := connect.NewRequest(&datahubv1.ListFeedsInWindowRequest{From: "2026-03-19T00:00:00Z"})
@@ -365,7 +365,7 @@ func TestListFeedsInWindow_InvalidToMissing(t *testing.T) {
 func TestListFeedsInWindow_InvalidToNotRFC3339(t *testing.T) {
 	uc := &fakeFeedsInWindowUsecase{}
 	h, _, _, _, _, _ := setupHandler(t)
-	WithFeedsInWindowForAIMaterialUsecase(uc)(h)
+	WithFeedsInWindowUsecase(uc)(h)
 	WithSourceUse(&fakeSourceUseUsecase{hosts: []string{"example.com"}})(h)
 
 	req := connect.NewRequest(&datahubv1.ListFeedsInWindowRequest{From: "2026-03-19T00:00:00Z", To: "not-a-date"})
@@ -383,7 +383,7 @@ func TestListFeedsInWindow_InvalidToNotRFC3339(t *testing.T) {
 func TestListFeedsInWindow_InvalidPage(t *testing.T) {
 	uc := &fakeFeedsInWindowUsecase{}
 	h, _, _, _, _, _ := setupHandler(t)
-	WithFeedsInWindowForAIMaterialUsecase(uc)(h)
+	WithFeedsInWindowUsecase(uc)(h)
 	WithSourceUse(&fakeSourceUseUsecase{hosts: []string{"example.com"}})(h)
 
 	pageReq := int32(0)
@@ -406,7 +406,7 @@ func TestListFeedsInWindow_InvalidPage(t *testing.T) {
 func TestListFeedsInWindow_UsecaseErrorMapsToInvalidArgument(t *testing.T) {
 	uc := &fakeFeedsInWindowUsecase{err: errors.New("from must be before to")}
 	h, _, _, _, _, _ := setupHandler(t)
-	WithFeedsInWindowForAIMaterialUsecase(uc)(h)
+	WithFeedsInWindowUsecase(uc)(h)
 	WithSourceUse(&fakeSourceUseUsecase{hosts: []string{"example.com"}})(h)
 
 	req := connect.NewRequest(&datahubv1.ListFeedsInWindowRequest{

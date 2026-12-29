@@ -16,7 +16,9 @@ type InternalUnsummarizedArticle struct {
 	UserID    string
 }
 
-// ListUnsummarizedArticles returns unsummarized articles from allowedHosts, newest first; MATERIALIZED keeps LIMIT and the host filter away from the anti join.
+// ListUnsummarizedArticles returns articles that have no entries in article_summaries,
+// using backward keyset pagination (created_at DESC, id DESC).
+// MATERIALIZED keeps LIMIT away from the anti join: beside it, the planner probes one article at a time until the page fills.
 func (r *InternalRepository) ListUnsummarizedArticles(ctx context.Context, lastCreatedAt *time.Time, lastID string, limit int, allowedHosts []string) ([]InternalUnsummarizedArticle, *time.Time, string, error) {
 	var query string
 	var args []any
@@ -90,7 +92,7 @@ func (r *InternalRepository) ListUnsummarizedArticles(ctx context.Context, lastC
 	return articles, finalCreatedAt, finalID, nil
 }
 
-// HasUnsummarizedArticles checks if there are any unsummarized articles from allowedHosts.
+// HasUnsummarizedArticles checks if there are any articles without summaries.
 func (r *InternalRepository) HasUnsummarizedArticles(ctx context.Context, allowedHosts []string) (bool, error) {
 	query := `
 		WITH unsummarized AS MATERIALIZED (

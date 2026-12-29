@@ -80,7 +80,7 @@ func (stubAllowSourceUse) IsSummaryUnavailable(_ context.Context, _ string) (boo
 
 func newResolveArticleHandler(store *stubArticleStore) *Handler {
 	logger.InitLogger()
-	uc := resolve_article_usecase.NewWithPolicies(store, &stubExtractor{}, stubAllowFetchPolicy{}, stubAllowSourceUse{})
+	uc := resolve_article_usecase.New(store, &stubExtractor{}, stubAllowFetchPolicy{}, stubAllowSourceUse{})
 	return NewHandler(FeedHandlerDeps{
 		ArticleStore:   store,
 		ResolveArticle: uc,
@@ -204,7 +204,7 @@ func TestStream_FetchedPage(t *testing.T) {
 		store := &stubArticleStore{savedID: "saved-id"}
 		handler := NewHandler(FeedHandlerDeps{
 			ArticleStore:       store,
-			ResolveArticle:     resolve_article_usecase.NewWithPolicies(store, page, stubAllowFetchPolicy{}, stubAllowSourceUse{}),
+			ResolveArticle:     resolve_article_usecase.New(store, page, stubAllowFetchPolicy{}, stubAllowSourceUse{}),
 			PreProcessorClient: preprocessor_connect.NewConnectPreProcessorClientWithHTTPClient(model.URL, model.Client()),
 		}, &config.Config{}, slog.Default())
 		userCtx, err := domain.GetUserFromContext(createAuthContext())

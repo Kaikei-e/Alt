@@ -157,23 +157,26 @@ func TestListRecentArticles(t *testing.T) {
 	feedID := uuid.MustParse("22222222-2222-2222-2222-222222222222")
 	published := time.Date(2026, 7, 30, 9, 0, 0, 0, time.UTC)
 
-	newFake := func() *fakeRecentForAIWithOut {
-		return &fakeRecentForAIWithOut{articles: []*domain.Article{{
-			ID:          articleID,
-			FeedID:      feedID,
-			Title:       "Recent",
-			URL:         "https://example.test/recent",
-			PublishedAt: published,
-			Tags:        []string{"go"},
-		}}}
+	newFake := func() *fakeRecentArticles {
+		return &fakeRecentArticles{out: &fetch_recent_articles_usecase.FetchRecentArticlesOutput{
+			Articles: []*domain.Article{{
+				ID:          articleID,
+				FeedID:      feedID,
+				Title:       "Recent",
+				URL:         "https://example.test/recent",
+				PublishedAt: published,
+				Tags:        []string{"go"},
+			}},
+			Since: published.Add(-24 * time.Hour),
+			Until: published,
+			Count: 1,
+		}}
 	}
 
-	t.Run("maps the gateway output onto the response", func(t *testing.T) {
+	t.Run("maps the usecase output onto the response", func(t *testing.T) {
 		fake := newFake()
-		h := newTestHandler(
-			WithRecentArticlesForAIMaterialPort(fake),
-			WithSourceUse(&fakeSourceUseUsecase{hosts: []string{"example.test"}}),
-		)
+		h := NewHandler(nil, nil, nil, nil, nil, &fakeSystemUser{}, fake, testLogger(),
+			WithSourceUse(&fakeSourceUseUsecase{hosts: []string{"example.test"}}))
 
 		resp, err := h.ListRecentArticles(context.Background(), connect.NewRequest(&datahubv1.ListRecentArticlesRequest{}))
 		require.NoError(t, err)
@@ -188,22 +191,24 @@ func TestListRecentArticles(t *testing.T) {
 		assert.Equal(t, int32(1), resp.Msg.GetCount())
 		assert.NotEmpty(t, resp.Msg.GetSince())
 		assert.NotEmpty(t, resp.Msg.GetUntil())
-		assert.Equal(t, []string{"example.test"}, fake.gotHosts)
+		assert.Equal(t, []string{"example.test"}, fake.gotInput.AllowedHosts)
 	})
 
 	t.Run("leaves an unknown publication date empty", func(t *testing.T) {
 		fake := newFake()
-		fake.articles[0].PublishedAt = time.Time{}
-		h := newTestHandler(
-			WithRecentArticlesForAIMaterialPort(fake),
-			WithSourceUse(&fakeSourceUseUsecase{hosts: []string{"example.test"}}),
-		)
+		fake.out.Articles[0].PublishedAt = time.Time{}
+		h := NewHandler(nil, nil, nil, nil, nil, &fakeSystemUser{}, fake, testLogger(),
+			WithSourceUse(&fakeSourceUseUsecase{hosts: []string{"example.test"}}))
 
 		resp, err := h.ListRecentArticles(context.Background(), connect.NewRequest(&datahubv1.ListRecentArticlesRequest{}))
 		require.NoError(t, err)
 		assert.Empty(t, resp.Msg.GetArticles()[0].GetPublishedAt())
 	})
 
+	// The REST route these replace defaults within_hours to 24 and limit to
+	// 100, and treats limit=0 as "no count limit". proto3 cannot tell an unset
+	// int32 from a zero one, which is why both fields are optional; this is
+	// the test that the distinction survives.
 	t.Run("applies the REST defaults and preserves an explicit zero limit", func(t *testing.T) {
 		tests := []struct {
 			name      string
@@ -229,29 +234,17 @@ func TestListRecentArticles(t *testing.T) {
 				wantLimit: 5,
 				wantHours: 72,
 			},
-			{
-				name:      "upper bounds are clamped",
-				req:       &datahubv1.ListRecentArticlesRequest{WithinHours: proto.Int32(999), Limit: proto.Int32(999)},
-				wantLimit: 500,
-				wantHours: 168,
-			},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				fake := newFake()
-				h := newTestHandler(
-					WithRecentArticlesForAIMaterialPort(fake),
-					WithSourceUse(&fakeSourceUseUsecase{hosts: []string{"example.test"}}),
-				)
+				h := NewHandler(nil, nil, nil, nil, nil, &fakeSystemUser{}, fake, testLogger(),
+					WithSourceUse(&fakeSourceUseUsecase{hosts: []string{"example.test"}}))
 
-				resp, err := h.ListRecentArticles(context.Background(), connect.NewRequest(tt.req))
+				_, err := h.ListRecentArticles(context.Background(), connect.NewRequest(tt.req))
 				require.NoError(t, err)
-				assert.Equal(t, tt.wantLimit, fake.gotLimit)
-				since, err := time.Parse(time.RFC3339, resp.Msg.GetSince())
-				require.NoError(t, err)
-				until, err := time.Parse(time.RFC3339, resp.Msg.GetUntil())
-				require.NoError(t, err)
-				assert.Equal(t, time.Duration(tt.wantHours)*time.Hour, until.Sub(since))
+				assert.Equal(t, tt.wantLimit, fake.gotInput.Limit)
+				assert.Equal(t, tt.wantHours, fake.gotInput.WithinHours)
 			})
 		}
 	})
@@ -267,10 +260,8 @@ func TestListRecentArticles(t *testing.T) {
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
-				h := newTestHandler(
-					WithRecentArticlesForAIMaterialPort(newFake()),
-					WithSourceUse(&fakeSourceUseUsecase{hosts: []string{"example.test"}}),
-				)
+				h := NewHandler(nil, nil, nil, nil, nil, &fakeSystemUser{}, newFake(), testLogger(),
+					WithSourceUse(&fakeSourceUseUsecase{hosts: []string{"example.test"}}))
 
 				_, err := h.ListRecentArticles(context.Background(), connect.NewRequest(tt.req))
 				require.Error(t, err)
@@ -278,16 +269,4 @@ func TestListRecentArticles(t *testing.T) {
 			})
 		}
 	})
-}
-
-type fakeRecentForAIWithOut struct {
-	articles []*domain.Article
-	gotLimit int
-	gotHosts []string
-}
-
-func (f *fakeRecentForAIWithOut) FetchRecentArticlesForAIMaterial(_ context.Context, _ time.Time, limit int, hosts []string) ([]*domain.Article, error) {
-	f.gotLimit = limit
-	f.gotHosts = hosts
-	return f.articles, nil
 }

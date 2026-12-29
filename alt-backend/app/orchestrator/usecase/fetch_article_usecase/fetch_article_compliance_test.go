@@ -18,12 +18,11 @@ func TestFetchCompliantArticle_ScrapingPolicyDenied(t *testing.T) {
 	defer ctrl.Finish()
 
 	mockArticleFetcher := mocks.NewMockFetchArticlePort(ctrl)
-	mockRobotsTxt := mocks.NewMockRobotsTxtPolicyPort(ctrl)
 	mockRepo := mocks.NewMockArticleRepository(ctrl)
 	mockScrapingPolicy := mocks.NewMockScrapingPolicyPort(ctrl)
 
 	usecase := NewArticleUsecaseWithScrapingPolicy(
-		mockArticleFetcher, mockRobotsTxt, mockRepo, mockScrapingPolicy, allowSourceUse{},
+		mockArticleFetcher, mockRepo, mockScrapingPolicy, allowSourceUse{},
 	)
 
 	articleURLStr := "https://example.com/article"
@@ -50,12 +49,11 @@ func TestFetchCompliantArticle_CrawlDelayIsTransient(t *testing.T) {
 	defer ctrl.Finish()
 
 	mockArticleFetcher := mocks.NewMockFetchArticlePort(ctrl)
-	mockRobotsTxt := mocks.NewMockRobotsTxtPolicyPort(ctrl)
 	mockRepo := mocks.NewMockArticleRepository(ctrl)
 	mockScrapingPolicy := mocks.NewMockScrapingPolicyPort(ctrl)
 
 	usecase := NewArticleUsecaseWithScrapingPolicy(
-		mockArticleFetcher, mockRobotsTxt, mockRepo, mockScrapingPolicy, allowSourceUse{},
+		mockArticleFetcher, mockRepo, mockScrapingPolicy, allowSourceUse{},
 	)
 
 	articleURLStr := "https://example.com/article"
@@ -92,12 +90,11 @@ func TestFetchCompliantArticle_ScrapingPolicyAllowed(t *testing.T) {
 	ctrl := gomock.NewController(t)
 
 	mockArticleFetcher := mocks.NewMockFetchArticlePort(ctrl)
-	mockRobotsTxt := mocks.NewMockRobotsTxtPolicyPort(ctrl)
 	mockRepo := mocks.NewMockArticleRepository(ctrl)
 	mockScrapingPolicy := mocks.NewMockScrapingPolicyPort(ctrl)
 
 	usecase := NewArticleUsecaseWithScrapingPolicy(
-		mockArticleFetcher, mockRobotsTxt, mockRepo, mockScrapingPolicy, allowSourceUse{},
+		mockArticleFetcher, mockRepo, mockScrapingPolicy, allowSourceUse{},
 	)
 
 	articleURLStr := "https://example.com/article"
@@ -127,50 +124,16 @@ func TestFetchCompliantArticle_ScrapingPolicyAllowed(t *testing.T) {
 	ctrl.Finish()
 }
 
-func TestFetchCompliantArticle_ScrapingPolicyNil_FallbackToRobotsTxt(t *testing.T) {
-	ctrl := gomock.NewController(t)
-
-	mockArticleFetcher := mocks.NewMockFetchArticlePort(ctrl)
-	mockRobotsTxt := mocks.NewMockRobotsTxtPolicyPort(ctrl)
-	mockRepo := mocks.NewMockArticleRepository(ctrl)
-
-	usecase := NewArticleUsecase(mockArticleFetcher, mockRobotsTxt, mockRepo)
-
-	articleURLStr := "https://example.com/article"
-	articleURL, _ := url.Parse(articleURLStr)
-	userID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
-	userContext := domain.UserContext{UserID: userID}
-	rawHTML := "<html><body><p>Article content needs to be very long. We are adding more text to satisfy the 100 char limit. This is a very interesting article about testing Go code.</p></body></html>"
-	expectedContentHTML := "<div><p>Article content needs to be very long. We are adding more text to satisfy the 100 char limit. This is a very interesting article about testing Go code.</p></div>"
-	articleID := "article-789"
-
-	mockRepo.EXPECT().FetchArticleByURL(gomock.Any(), articleURLStr).Return(nil, nil)
-	mockRobotsTxt.EXPECT().IsPathAllowed(gomock.Any(), gomock.Any(), gomock.Any()).Return(true, nil)
-	mockArticleFetcher.EXPECT().FetchArticleContents(gomock.Any(), articleURLStr).Return(&rawHTML, nil)
-	mockRepo.EXPECT().SaveArticle(gomock.Any(), articleURLStr, gomock.Any(), expectedContentHTML).Return(articleID, nil)
-
-	content, retID, _, err := usecase.FetchCompliantArticle(context.Background(), articleURL, userContext)
-
-	if err != nil {
-		t.Errorf("Unexpected error: %v", err)
-	}
-	if content != expectedContentHTML {
-		t.Errorf("Expected content %s, got %s", expectedContentHTML, content)
-	}
-	if retID != articleID {
-		t.Errorf("Expected article ID %s, got %s", articleID, retID)
-	}
-	ctrl.Finish()
-}
-
 func TestFetchArticleUsecase_FetchCompliantArticle_DefersRAGToOutbox(t *testing.T) {
 	ctrl := gomock.NewController(t)
 
 	mockArticleFetcher := mocks.NewMockFetchArticlePort(ctrl)
-	mockRobotsTxt := mocks.NewMockRobotsTxtPolicyPort(ctrl)
 	mockRepo := mocks.NewMockArticleRepository(ctrl)
+	mockScrapingPolicy := mocks.NewMockScrapingPolicyPort(ctrl)
 
-	usecase := NewArticleUsecase(mockArticleFetcher, mockRobotsTxt, mockRepo)
+	usecase := NewArticleUsecaseWithScrapingPolicy(
+		mockArticleFetcher, mockRepo, mockScrapingPolicy, allowSourceUse{},
+	)
 
 	articleURLStr := "https://example.com/article"
 	articleURL, _ := url.Parse(articleURLStr)
@@ -181,7 +144,7 @@ func TestFetchArticleUsecase_FetchCompliantArticle_DefersRAGToOutbox(t *testing.
 	articleID := "article-123"
 
 	mockRepo.EXPECT().FetchArticleByURL(gomock.Any(), articleURLStr).Return(nil, nil)
-	mockRobotsTxt.EXPECT().IsPathAllowed(gomock.Any(), gomock.Any(), gomock.Any()).Return(true, nil)
+	mockScrapingPolicy.EXPECT().CanFetchArticle(gomock.Any(), articleURLStr).Return(true, nil)
 	mockArticleFetcher.EXPECT().FetchArticleContents(gomock.Any(), articleURLStr).Return(&rawHTML, nil)
 	mockRepo.EXPECT().SaveArticle(gomock.Any(), articleURLStr, gomock.Any(), expectedContentHTML).Return(articleID, nil)
 
@@ -204,10 +167,12 @@ func TestFetchCompliantArticle_DoesNotCallRAGDirectly(t *testing.T) {
 	ctrl := gomock.NewController(t)
 
 	mockArticleFetcher := mocks.NewMockFetchArticlePort(ctrl)
-	mockRobotsTxt := mocks.NewMockRobotsTxtPolicyPort(ctrl)
 	mockRepo := mocks.NewMockArticleRepository(ctrl)
+	mockScrapingPolicy := mocks.NewMockScrapingPolicyPort(ctrl)
 
-	usecase := NewArticleUsecase(mockArticleFetcher, mockRobotsTxt, mockRepo)
+	usecase := NewArticleUsecaseWithScrapingPolicy(
+		mockArticleFetcher, mockRepo, mockScrapingPolicy, allowSourceUse{},
+	)
 
 	articleURLStr := "https://example.com/article"
 	articleURL, _ := url.Parse(articleURLStr)
@@ -217,7 +182,7 @@ func TestFetchCompliantArticle_DoesNotCallRAGDirectly(t *testing.T) {
 	articleID := "article-async"
 
 	mockRepo.EXPECT().FetchArticleByURL(gomock.Any(), articleURLStr).Return(nil, nil)
-	mockRobotsTxt.EXPECT().IsPathAllowed(gomock.Any(), gomock.Any(), gomock.Any()).Return(true, nil)
+	mockScrapingPolicy.EXPECT().CanFetchArticle(gomock.Any(), articleURLStr).Return(true, nil)
 	mockArticleFetcher.EXPECT().FetchArticleContents(gomock.Any(), articleURLStr).Return(&rawHTML, nil)
 	mockRepo.EXPECT().SaveArticle(gomock.Any(), articleURLStr, gomock.Any(), gomock.Any()).Return(articleID, nil)
 

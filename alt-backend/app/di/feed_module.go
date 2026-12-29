@@ -191,7 +191,7 @@ func newFeedModule(infra *InfraModule, sub *SubscriptionModule, logger *slog.Log
 
 	// Article resolver for user-requested summarization stream
 	articleContentExtractorGw := article_content_extractor_gateway.New(logger)
-	resolveArticleUC := resolve_article_usecase.NewWithPolicies(infra.ArticleStoreGateway, articleContentExtractorGw, scrapingPolicyGw, sourceUseUC)
+	resolveArticleUC := resolve_article_usecase.New(infra.ArticleStoreGateway, articleContentExtractorGw, scrapingPolicyGw, sourceUseUC)
 
 	return &FeedModule{
 		FetchSingleFeedUsecase:              fetchSingleFeedUC,

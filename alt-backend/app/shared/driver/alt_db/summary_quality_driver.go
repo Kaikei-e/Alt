@@ -43,7 +43,7 @@ func (r *SummaryRepository) CheckArticleSummaryExists(ctx context.Context, artic
 	return true, summaryID, nil
 }
 
-// FindArticlesWithSummaries returns summarized articles from allowedHosts for quality checking.
+// FindArticlesWithSummaries returns articles with summaries for quality checking.
 func (r *SummaryRepository) FindArticlesWithSummaries(ctx context.Context, lastCreatedAt *time.Time, lastID string, limit int, allowedHosts []string) ([]ArticleWithSummaryResult, *time.Time, string, error) {
 	var query string
 	var args []interface{}

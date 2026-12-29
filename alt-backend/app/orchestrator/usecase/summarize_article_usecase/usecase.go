@@ -41,6 +41,7 @@ type ArticleRepository interface {
 // existing bandaid behavior; not fixed here (tracked separately).
 const summarizeDelay = 100 * time.Millisecond
 
+// Usecase resolves articles by URL and generates/queues their AI summaries.
 type Usecase struct {
 	repo           ArticleRepository
 	preprocessor   preprocessor_summarize_port.PreProcessorSummarizePort
@@ -49,6 +50,9 @@ type Usecase struct {
 	sourceUse      source_use_port.SourceUsePort
 }
 
+// NewUsecase creates a Usecase. repo may be nil to simulate a database
+// outage in tests; preprocessor and fetcher are expected to always be wired
+// by the composition root.
 func NewUsecase(
 	repo ArticleRepository,
 	preprocessor preprocessor_summarize_port.PreProcessorSummarizePort,

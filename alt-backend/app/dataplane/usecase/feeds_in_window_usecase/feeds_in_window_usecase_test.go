@@ -15,10 +15,12 @@ type fakeFeedsInWindowPort struct {
 	page      *domain.FeedsInWindowPage
 	err       error
 	lastQuery domain.FeedsInWindowQuery
+	gotHosts  []string
 }
 
-func (f *fakeFeedsInWindowPort) FetchFeedsInWindow(_ context.Context, query domain.FeedsInWindowQuery) (*domain.FeedsInWindowPage, error) {
+func (f *fakeFeedsInWindowPort) FetchFeedsInWindow(_ context.Context, query domain.FeedsInWindowQuery, allowedHosts []string) (*domain.FeedsInWindowPage, error) {
 	f.lastQuery = query
+	f.gotHosts = allowedHosts
 	if f.err != nil {
 		return nil, f.err
 	}
@@ -78,7 +80,7 @@ func TestFeedsInWindowUsecase_Execute_Success(t *testing.T) {
 		PageSize: 500,
 	}
 
-	result, err := usecase.Execute(context.Background(), input)
+	result, err := usecase.Execute(context.Background(), input, nil)
 	require.NoError(t, err)
 	assert.Equal(t, 2064, result.Total)
 	assert.Equal(t, 1, result.Page)
@@ -106,7 +108,7 @@ func TestFeedsInWindowUsecase_Execute_Defaults(t *testing.T) {
 		PageSize: 0, // default to 500
 	}
 
-	result, err := usecase.Execute(context.Background(), input)
+	result, err := usecase.Execute(context.Background(), input, nil)
 	require.NoError(t, err)
 	assert.Equal(t, 1, result.Page)
 	assert.Equal(t, 500, result.PageSize)
@@ -156,7 +158,7 @@ func TestFeedsInWindowUsecase_Execute_Clamping(t *testing.T) {
 				To:       to,
 				Page:     1,
 				PageSize: tt.inputPageSize,
-			})
+			}, nil)
 			require.NoError(t, err)
 			assert.Equal(t, tt.expectedPageSize, repo.lastQuery.PageSize)
 		})
@@ -228,7 +230,7 @@ func TestFeedsInWindowUsecase_Execute_HasMoreSemantics(t *testing.T) {
 				To:       to,
 				Page:     tt.page,
 				PageSize: tt.pageSize,
-			})
+			}, nil)
 			require.NoError(t, err)
 			assert.Equal(t, tt.expectedHasMore, res.HasMore)
 		})
@@ -298,7 +300,7 @@ func TestFeedsInWindowUsecase_Execute_ValidationErrors(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			res, err := usecase.Execute(context.Background(), tt.input)
+			res, err := usecase.Execute(context.Background(), tt.input, nil)
 			require.Error(t, err)
 			assert.Nil(t, res)
 			assert.Contains(t, err.Error(), tt.errContains)
@@ -315,31 +317,21 @@ func TestFeedsInWindowUsecase_Execute_PropagatesRepoError(t *testing.T) {
 	from := time.Now().Add(-24 * time.Hour)
 	to := time.Now()
 
-	res, err := usecase.Execute(context.Background(), Input{From: from, To: to, Page: 1, PageSize: 500})
+	res, err := usecase.Execute(context.Background(), Input{From: from, To: to, Page: 1, PageSize: 500}, nil)
 	require.Error(t, err)
 	require.ErrorIs(t, err, repoErr)
 	assert.Nil(t, res)
 }
 
-type fakeFeedsInWindowForAIMaterialPort struct {
-	gotHosts []string
-	page     *domain.FeedsInWindowPage
-}
-
-func (f *fakeFeedsInWindowForAIMaterialPort) FetchFeedsInWindowForAIMaterial(_ context.Context, _ domain.FeedsInWindowQuery, allowedHosts []string) (*domain.FeedsInWindowPage, error) {
-	f.gotHosts = allowedHosts
-	return f.page, nil
-}
-
-func TestFeedsInWindowUsecase_ExecuteForAIMaterial_PassesAllowedHosts(t *testing.T) {
-	repo := &fakeFeedsInWindowForAIMaterialPort{page: &domain.FeedsInWindowPage{Total: 10, Page: 1, PageSize: 5}}
-	uc := NewFeedsInWindowForAIMaterialUsecase(repo, Config{DefaultPageSize: 500, MaxPageSize: 1000, MaxRangeDays: 7})
+func TestFeedsInWindowUsecase_Execute_PassesAllowedHosts(t *testing.T) {
+	repo := &fakeFeedsInWindowPort{page: &domain.FeedsInWindowPage{Total: 10, Page: 1, PageSize: 5}}
+	uc := NewFeedsInWindowUsecase(repo, Config{DefaultPageSize: 500, MaxPageSize: 1000, MaxRangeDays: 7})
 
 	from := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
 	to := from.Add(24 * time.Hour)
 	hosts := []string{"alpha.example.com"}
 
-	res, err := uc.ExecuteForAIMaterial(context.Background(), Input{From: from, To: to, Page: 1, PageSize: 5}, hosts)
+	res, err := uc.Execute(context.Background(), Input{From: from, To: to, Page: 1, PageSize: 5}, hosts)
 	require.NoError(t, err)
 	assert.True(t, res.HasMore)
 	assert.Equal(t, hosts, repo.gotHosts)

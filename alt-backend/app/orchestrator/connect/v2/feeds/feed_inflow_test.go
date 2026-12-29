@@ -114,7 +114,7 @@ func TestSetSubscriptionDailyCap(t *testing.T) {
 	t.Run("requires authentication", func(t *testing.T) {
 		h := NewHandler(FeedHandlerDeps{
 			SetSubscriptionDailyCap: subscription_usecase.NewSetSubscriptionDailyCapUsecase(newSubPort()),
-			ResolveArticle:          resolve_article_usecase.New(nil, nil),
+			ResolveArticle:          resolve_article_usecase.New(nil, nil, stubAllowFetchPolicy{}, stubAllowSourceUse{}),
 		}, &config.Config{}, slog.Default())
 
 		_, err := h.SetSubscriptionDailyCap(context.Background(), connect.NewRequest(&feedsv2.SetSubscriptionDailyCapRequest{
@@ -127,7 +127,7 @@ func TestSetSubscriptionDailyCap(t *testing.T) {
 	t.Run("rejects invalid feed_link_id and non-positive daily_cap", func(t *testing.T) {
 		h := NewHandler(FeedHandlerDeps{
 			SetSubscriptionDailyCap: subscription_usecase.NewSetSubscriptionDailyCapUsecase(newSubPort()),
-			ResolveArticle:          resolve_article_usecase.New(nil, nil),
+			ResolveArticle:          resolve_article_usecase.New(nil, nil, stubAllowFetchPolicy{}, stubAllowSourceUse{}),
 		}, &config.Config{}, slog.Default())
 		ctx := authCtxForUser(ownerID)
 
@@ -153,7 +153,7 @@ func TestSetSubscriptionDailyCap(t *testing.T) {
 		subPort := newSubPort()
 		h := NewHandler(FeedHandlerDeps{
 			SetSubscriptionDailyCap: subscription_usecase.NewSetSubscriptionDailyCapUsecase(subPort),
-			ResolveArticle:          resolve_article_usecase.New(nil, nil),
+			ResolveArticle:          resolve_article_usecase.New(nil, nil, stubAllowFetchPolicy{}, stubAllowSourceUse{}),
 		}, &config.Config{}, slog.Default())
 		ctx := authCtxForUser(ownerID)
 
@@ -181,7 +181,7 @@ func TestSetSubscriptionDailyCap(t *testing.T) {
 		subPort := newSubPort()
 		h := NewHandler(FeedHandlerDeps{
 			SetSubscriptionDailyCap: subscription_usecase.NewSetSubscriptionDailyCapUsecase(subPort),
-			ResolveArticle:          resolve_article_usecase.New(nil, nil),
+			ResolveArticle:          resolve_article_usecase.New(nil, nil, stubAllowFetchPolicy{}, stubAllowSourceUse{}),
 		}, &config.Config{}, slog.Default())
 		ctx := authCtxForUser(ownerID)
 
@@ -197,7 +197,7 @@ func TestSetSubscriptionDailyCap(t *testing.T) {
 
 	t.Run("panics when usecase is unwired", func(t *testing.T) {
 		h := NewHandler(FeedHandlerDeps{
-			ResolveArticle: resolve_article_usecase.New(nil, nil),
+			ResolveArticle: resolve_article_usecase.New(nil, nil, stubAllowFetchPolicy{}, stubAllowSourceUse{}),
 		}, &config.Config{}, slog.Default())
 
 		assert.Panics(t, func() {
@@ -218,7 +218,7 @@ func TestGetFeedInflowStats(t *testing.T) {
 	t.Run("requires authentication", func(t *testing.T) {
 		h := NewHandler(FeedHandlerDeps{
 			FeedInflowStats: feed_inflow_stats_usecase.NewFeedInflowStatsUsecase(&stubFeedInflowReadPort{}, &stubReadingSourcesWindowPort{}),
-			ResolveArticle:  resolve_article_usecase.New(nil, nil),
+			ResolveArticle:  resolve_article_usecase.New(nil, nil, stubAllowFetchPolicy{}, stubAllowSourceUse{}),
 		}, &config.Config{}, slog.Default())
 
 		_, err := h.GetFeedInflowStats(context.Background(), connect.NewRequest(&feedsv2.GetFeedInflowStatsRequest{}))
@@ -245,7 +245,7 @@ func TestGetFeedInflowStats(t *testing.T) {
 		}
 		h := NewHandler(FeedHandlerDeps{
 			FeedInflowStats: feed_inflow_stats_usecase.NewFeedInflowStatsUsecase(inflowPort, readingPort),
-			ResolveArticle:  resolve_article_usecase.New(nil, nil),
+			ResolveArticle:  resolve_article_usecase.New(nil, nil, stubAllowFetchPolicy{}, stubAllowSourceUse{}),
 		}, &config.Config{}, slog.Default())
 
 		resp, err := h.GetFeedInflowStats(authCtxForUser(userID), connect.NewRequest(&feedsv2.GetFeedInflowStatsRequest{}))
@@ -268,7 +268,7 @@ func TestGetFeedInflowStats(t *testing.T) {
 				&stubFeedInflowReadPort{},
 				&stubReadingSourcesWindowPort{err: errors.New("sovereign down")},
 			),
-			ResolveArticle: resolve_article_usecase.New(nil, nil),
+			ResolveArticle: resolve_article_usecase.New(nil, nil, stubAllowFetchPolicy{}, stubAllowSourceUse{}),
 		}, &config.Config{}, slog.Default())
 
 		_, err := h.GetFeedInflowStats(authCtxForUser(userID), connect.NewRequest(&feedsv2.GetFeedInflowStatsRequest{}))
@@ -278,7 +278,7 @@ func TestGetFeedInflowStats(t *testing.T) {
 
 	t.Run("panics when usecase is unwired", func(t *testing.T) {
 		h := NewHandler(FeedHandlerDeps{
-			ResolveArticle: resolve_article_usecase.New(nil, nil),
+			ResolveArticle: resolve_article_usecase.New(nil, nil, stubAllowFetchPolicy{}, stubAllowSourceUse{}),
 		}, &config.Config{}, slog.Default())
 
 		assert.Panics(t, func() {
@@ -340,7 +340,7 @@ func TestGetUnreadFeeds_DailyCapMultiPagePagination(t *testing.T) {
 
 	h := NewHandler(FeedHandlerDeps{
 		CachedFeedList: cached_feed_list_usecase.NewCachedFeedListUsecase(nil, port, nil),
-		ResolveArticle: resolve_article_usecase.New(nil, nil),
+		ResolveArticle: resolve_article_usecase.New(nil, nil, stubAllowFetchPolicy{}, stubAllowSourceUse{}),
 	}, &config.Config{}, slog.Default())
 	ctx := createAuthContext()
 

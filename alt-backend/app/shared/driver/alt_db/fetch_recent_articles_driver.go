@@ -5,6 +5,7 @@ import (
 	"alt/utils/logger"
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -14,36 +15,21 @@ import (
 // This is used by rag-orchestrator for temporal topics feature
 // Note: This is a system-level query that doesn't filter by user
 // When limit=0, all articles within the time window are returned (no LIMIT clause)
-// FetchRecentArticlesForAIMaterial retrieves recent articles restricted to allowedHosts.
-func (r *ArticleRepository) FetchRecentArticlesForAIMaterial(ctx context.Context, since time.Time, limit int, allowedHosts []string) ([]*domain.Article, error) {
-	return r.fetchRecentArticles(ctx, since, limit, true, allowedHosts)
-}
-
-func (r *ArticleRepository) FetchRecentArticles(ctx context.Context, since time.Time, limit int) ([]*domain.Article, error) {
-	return r.fetchRecentArticles(ctx, since, limit, false, nil)
-}
-
-func (r *ArticleRepository) fetchRecentArticles(ctx context.Context, since time.Time, limit int, filterHosts bool, allowedHosts []string) ([]*domain.Article, error) {
+func (r *ArticleRepository) FetchRecentArticles(ctx context.Context, since time.Time, limit int, allowedHosts []string) ([]*domain.Article, error) {
 	if r == nil || r.pool == nil {
 		return nil, errors.New("database connection not available")
 	}
 
+	// limit <= 0 means no limit (time constraint only)
+	// limit > 500 is capped at 500
 	if limit > 500 {
 		limit = 500
 	}
 
-	hostClause := ""
-	args := []any{since}
-	nextParam := 2
-	if filterHosts {
-		hostClause = "\n\t\t\t  AND " + aiMaterialHostMatchSQL("a.url", nextParam)
-		args = append(args, nonNilTextArray(allowedHosts))
-		nextParam++
-	}
-
+	args := []any{since, nonNilTextArray(allowedHosts)}
 	limitClause := ""
 	if limit > 0 {
-		limitClause = "\n\t\t\tLIMIT $" + string(rune('0'+nextParam))
+		limitClause = fmt.Sprintf("\n\t\t\tLIMIT $%d", len(args)+1)
 		args = append(args, limit)
 	}
 
@@ -61,7 +47,8 @@ func (r *ArticleRepository) fetchRecentArticles(ctx context.Context, since time.
 			FROM articles a
 			LEFT JOIN article_tags at ON a.id = at.article_id
 			LEFT JOIN feed_tags ft ON at.feed_tag_id = ft.id
-			WHERE a.created_at >= $1 AND a.deleted_at IS NULL` + hostClause + `
+			WHERE a.created_at >= $1 AND a.deleted_at IS NULL
+			  AND ` + aiMaterialHostMatchSQL("a.url", 2) + `
 			GROUP BY a.id
 			ORDER BY a.created_at DESC, a.id DESC` + limitClause
 

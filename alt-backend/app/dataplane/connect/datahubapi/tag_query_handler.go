@@ -189,7 +189,7 @@ func (h *Handler) GetTagArticleCounts(ctx context.Context, req *connect.Request[
 }
 
 func (h *Handler) ListUntaggedArticles(ctx context.Context, req *connect.Request[datahubv1.ListUntaggedArticlesRequest]) (*connect.Response[datahubv1.ListUntaggedArticlesResponse], error) {
-	if h.listUntaggedForAI == nil {
+	if h.listUntaggedArticles == nil {
 		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("not yet implemented"))
 	}
 
@@ -206,7 +206,7 @@ func (h *Handler) ListUntaggedArticles(ctx context.Context, req *connect.Request
 		lastCreatedAt = &t
 	}
 
-	articles, nextCreatedAt, nextID, totalCount, err := h.listUntaggedForAI.ListUntaggedArticlesForAIMaterial(ctx, lastCreatedAt, req.Msg.GetLastId(), limit, hosts)
+	articles, nextCreatedAt, nextID, totalCount, err := h.listUntaggedArticles.ListUntaggedArticles(ctx, lastCreatedAt, req.Msg.GetLastId(), limit, hosts)
 	if err != nil {
 		h.logger.Error("ListUntaggedArticles failed", "error", err)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("failed to list untagged articles"))
@@ -331,7 +331,7 @@ func (h *Handler) FetchTagCloud(ctx context.Context, req *connect.Request[datahu
 
 // FetchArticlesByTag returns articles matching a tag name.
 func (h *Handler) FetchArticlesByTag(ctx context.Context, req *connect.Request[datahubv1.FetchArticlesByTagRequest]) (*connect.Response[datahubv1.FetchArticlesByTagResponse], error) {
-	if h.fetchArticlesByTagForAI == nil {
+	if h.fetchArticlesByTagPort == nil {
 		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("FetchArticlesByTag not configured"))
 	}
 
@@ -357,7 +357,7 @@ func (h *Handler) FetchArticlesByTag(ctx context.Context, req *connect.Request[d
 		limit = 100
 	}
 
-	articles, err := h.fetchArticlesByTagForAI.FetchArticlesByTagNameForAIMaterial(ctx, tagName, &userID, nil, limit, hosts)
+	articles, err := h.fetchArticlesByTagPort.FetchArticlesByTagName(ctx, tagName, &userID, nil, limit, hosts)
 	if err != nil {
 		h.logger.Error("FetchArticlesByTag failed", "error", err, "tag", tagName)
 		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("fetch articles by tag: %w", err))

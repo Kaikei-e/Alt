@@ -47,6 +47,8 @@ type Result struct {
 	Summary   string
 }
 
+// Usecase resolves up to 50 feed URLs to persisted articles (fetching from
+// the web when needed) and returns each one's AI summary.
 type Usecase struct {
 	repo       ArticleRepository
 	fetcher    ArticleBatchFetcher
@@ -55,6 +57,8 @@ type Usecase struct {
 	sourceUse  source_use_port.SourceUsePort
 }
 
+// NewUsecase creates a Usecase. Every summary that has to be generated is
+// charged to quota.
 func NewUsecase(
 	repo ArticleRepository,
 	fetcher ArticleBatchFetcher,

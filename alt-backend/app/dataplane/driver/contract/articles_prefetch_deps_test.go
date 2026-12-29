@@ -34,6 +34,10 @@ func (pactPrefetchUsecase) FetchCompliantArticleWithRefresh(_ context.Context, _
 	return "warmed", "art-001", "", nil
 }
 
+func (pactPrefetchUsecase) IsSummaryUnavailable(_ context.Context, _ *url.URL) bool {
+	return false
+}
+
 var _ fetch_article_usecase.ArticleUsecase = pactPrefetchUsecase{}
 
 // pactHostSlots grants every turn. Refusing here would exercise the shed path

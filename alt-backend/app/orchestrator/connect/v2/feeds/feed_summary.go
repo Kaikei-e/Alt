@@ -18,7 +18,6 @@ import (
 	"alt/connect/v2/middleware"
 	"alt/domain"
 	"alt/orchestrator/port/source_use_port"
-	"alt/orchestrator/usecase/resolve_article_usecase"
 	"alt/orchestrator/usecase/summarize_article_usecase"
 )
 
@@ -56,11 +55,7 @@ func (h *Handler) StreamSummarize(
 		title = req.Msg.GetTitle()
 	}
 
-	summaryResolver, ok := h.deps.ResolveArticle.(resolve_article_usecase.SummaryArticleResolver)
-	if !ok {
-		panic("feeds handler: ResolveArticle must implement SummaryArticleResolver")
-	}
-	resolvedArticleID, resolvedTitle, resolvedContent, err := summaryResolver.ResolveArticleForSummary(ctx, feedURL, articleID, content, title)
+	resolvedArticleID, resolvedTitle, resolvedContent, err := h.deps.ResolveArticle.ResolveArticleForSummary(ctx, feedURL, articleID, content, title)
 	if err != nil {
 		if mappedErr := mapSummaryResolveError(err); mappedErr != nil {
 			return mappedErr

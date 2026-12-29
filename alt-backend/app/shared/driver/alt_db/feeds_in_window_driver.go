@@ -46,7 +46,7 @@ SELECT
 FROM windowed w
 ORDER BY w.created_at DESC, w.id DESC`
 
-// FetchFeedsInWindow retrieves RSS feeds from allowedHosts created within a time window.
+// FetchFeedsInWindow retrieves RSS feeds created within a time window with deterministic ordering.
 func (r *FeedRepository) FetchFeedsInWindow(ctx context.Context, query domain.FeedsInWindowQuery, allowedHosts []string) (*domain.FeedsInWindowPage, error) {
 	if r == nil || r.pool == nil {
 		return nil, errors.New("database connection not available")

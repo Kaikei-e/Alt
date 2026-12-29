@@ -73,7 +73,7 @@ func resolveTestHandler(uc *og_image_resolve_usecase.Usecase) *Handler {
 	return NewHandler(
 		FeedHandlerDeps{
 			ResolveOgImages: uc,
-			ResolveArticle:  resolve_article_usecase.New(nil, nil),
+			ResolveArticle:  resolve_article_usecase.New(nil, nil, stubAllowFetchPolicy{}, stubAllowSourceUse{}),
 		},
 		&config.Config{},
 		slog.Default(),
@@ -178,7 +178,7 @@ func TestResolveOgImages_EmptyRequest(t *testing.T) {
 // reads as "every card is blank forever".
 func TestResolveOgImages_UnwiredResolverIsUnimplemented(t *testing.T) {
 	h := NewHandler(FeedHandlerDeps{
-		ResolveArticle: resolve_article_usecase.New(nil, nil),
+		ResolveArticle: resolve_article_usecase.New(nil, nil, stubAllowFetchPolicy{}, stubAllowSourceUse{}),
 	}, &config.Config{}, slog.Default())
 
 	_, err := h.ResolveOgImages(authedContext(), connect.NewRequest(&feedsv2.ResolveOgImagesRequest{

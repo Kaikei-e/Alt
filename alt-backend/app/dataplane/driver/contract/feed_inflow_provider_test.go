@@ -64,12 +64,18 @@ func (pactFeedInflowStub) ListReadingSourcesInWindow(context.Context, uuid.UUID,
 	}, nil
 }
 
+func (pactFeedInflowStub) CanFetchArticle(context.Context, string) (bool, error) { return true, nil }
+func (pactFeedInflowStub) CheckRequestedSummary(context.Context, string) error   { return nil }
+func (pactFeedInflowStub) IsSummaryUnavailable(context.Context, string) (bool, error) {
+	return false, nil
+}
+
 func mountFeedServiceInflowProcedures(mux *http.ServeMux) {
 	stub := pactFeedInflowStub{}
 	handler := feeds.NewHandler(feeds.FeedHandlerDeps{
 		SetSubscriptionDailyCap: subscription_usecase.NewSetSubscriptionDailyCapUsecase(stub),
 		FeedInflowStats:         feed_inflow_stats_usecase.NewFeedInflowStatsUsecase(stub, stub),
-		ResolveArticle:          resolve_article_usecase.New(nil, nil),
+		ResolveArticle:          resolve_article_usecase.New(nil, nil, stub, stub),
 	}, &config.Config{}, slog.Default())
 
 	_, connectHandler := feedsv2connect.NewFeedServiceHandler(handler)

@@ -30,10 +30,10 @@ func TestListUntaggedArticles_Success(t *testing.T) {
 		{ID: "a1", Title: "Title 1", Content: "Content 1", UserID: "u1", FeedID: &feedID, CreatedAt: now},
 		{ID: "a2", Title: "Title 2", Content: "Content 2", UserID: "u1", FeedID: &feedID, CreatedAt: now.Add(-time.Hour)},
 	}
-	fakeList := &stubListUntaggedForAI{articles: expected, nextAt: &now, nextID: "a2", total: 5}
+	fakeList := &stubListUntagged{articles: expected, nextAt: &now, nextID: "a2", total: 5}
 
 	h := NewHandler(nil, nil, nil, nil, nil, &fakeSystemUser{}, &fakeRecentArticles{}, nil,
-		WithListUntaggedForAIMaterial(fakeList),
+		WithTagCatalogPorts(nil, nil, fakeList),
 		WithSourceUse(&fakeSourceUseUsecase{hosts: []string{"example.com"}}))
 
 	req := connect.NewRequest(&datahubv1.ListUntaggedArticlesRequest{Limit: 200})
@@ -62,9 +62,9 @@ func TestListUntaggedArticles_Success(t *testing.T) {
 }
 
 func TestListUntaggedArticles_WithCursor(t *testing.T) {
-	fakeList := &stubListUntaggedForAI{}
+	fakeList := &stubListUntagged{}
 	h := NewHandler(nil, nil, nil, nil, nil, &fakeSystemUser{}, &fakeRecentArticles{}, nil,
-		WithListUntaggedForAIMaterial(fakeList),
+		WithTagCatalogPorts(nil, nil, fakeList),
 		WithSourceUse(&fakeSourceUseUsecase{hosts: []string{"example.com"}}))
 
 	cursorTime := time.Date(2026, 3, 17, 12, 0, 0, 0, time.UTC)
@@ -87,7 +87,7 @@ func TestListUntaggedArticles_WithCursor(t *testing.T) {
 	}
 }
 
-type stubListUntaggedForAI struct {
+type stubListUntagged struct {
 	articles  []internal_tag_port.UntaggedArticle
 	nextAt    *time.Time
 	nextID    string
@@ -96,7 +96,7 @@ type stubListUntaggedForAI struct {
 	gotLimit  int
 }
 
-func (s *stubListUntaggedForAI) ListUntaggedArticlesForAIMaterial(_ context.Context, _ *time.Time, lastID string, limit int, _ []string) ([]internal_tag_port.UntaggedArticle, *time.Time, string, int32, error) {
+func (s *stubListUntagged) ListUntaggedArticles(_ context.Context, _ *time.Time, lastID string, limit int, _ []string) ([]internal_tag_port.UntaggedArticle, *time.Time, string, int32, error) {
 	s.gotLastID = lastID
 	s.gotLimit = limit
 	return s.articles, s.nextAt, s.nextID, s.total, nil
@@ -654,7 +654,7 @@ type fakeFetchArticlesByTagPort struct {
 	sawHosts   []string
 }
 
-func (f *fakeFetchArticlesByTagPort) FetchArticlesByTagNameForAIMaterial(_ context.Context, tagName string, userID *uuid.UUID, _ *time.Time, limit int, hosts []string) ([]*domain.TagTrailArticle, error) {
+func (f *fakeFetchArticlesByTagPort) FetchArticlesByTagName(_ context.Context, tagName string, userID *uuid.UUID, _ *time.Time, limit int, hosts []string) ([]*domain.TagTrailArticle, error) {
 	f.sawTagName = tagName
 	f.sawLimit = limit
 	f.sawUser = userID
@@ -673,7 +673,7 @@ func TestFetchArticlesByTag_ScopesByUserAndRejectsInvalidUserID(t *testing.T) {
 		}},
 	}
 	h := NewHandler(nil, nil, nil, nil, nil, &fakeSystemUser{}, &fakeRecentArticles{}, slog.Default(),
-		WithFetchArticlesByTagForAIMaterialPort(fake),
+		WithRAGToolPorts(nil, fake),
 		WithSourceUse(&fakeSourceUseUsecase{hosts: []string{"example.com"}}))
 
 	resp, err := h.FetchArticlesByTag(context.Background(), connect.NewRequest(&datahubv1.FetchArticlesByTagRequest{
@@ -693,7 +693,7 @@ func TestFetchArticlesByTag_ScopesByUserAndRejectsInvalidUserID(t *testing.T) {
 	for _, badUserID := range []string{"", "not-a-uuid", uuid.Nil.String()} {
 		port := &fakeFetchArticlesByTagPort{}
 		handler := NewHandler(nil, nil, nil, nil, nil, &fakeSystemUser{}, &fakeRecentArticles{}, slog.Default(),
-			WithFetchArticlesByTagForAIMaterialPort(port),
+			WithRAGToolPorts(nil, port),
 			WithSourceUse(&fakeSourceUseUsecase{hosts: []string{"example.com"}}))
 		_, err := handler.FetchArticlesByTag(context.Background(), connect.NewRequest(&datahubv1.FetchArticlesByTagRequest{
 			TagName: "ai",

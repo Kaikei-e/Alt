@@ -151,6 +151,13 @@ func (fakeFeedInflowTestPorts) BatchGetFeedLinkIDsByArticleIDs(context.Context, 
 func (fakeFeedInflowTestPorts) ListReadingSourcesInWindow(context.Context, uuid.UUID, time.Time, time.Time) ([]domain.ReadingSourceEntry, error) {
 	return nil, nil
 }
+func (fakeFeedInflowTestPorts) CanFetchArticle(context.Context, string) (bool, error) {
+	return true, nil
+}
+func (fakeFeedInflowTestPorts) CheckRequestedSummary(context.Context, string) error { return nil }
+func (fakeFeedInflowTestPorts) IsSummaryUnavailable(context.Context, string) (bool, error) {
+	return false, nil
+}
 
 func testDeps() (*di.ApplicationComponents, *config.Config, *slog.Logger) {
 	pushGateway := datahub_gateway.NewPushSubscriptionGateway(
@@ -202,7 +209,7 @@ func testDeps() (*di.ApplicationComponents, *config.Config, *slog.Logger) {
 
 	return &di.ApplicationComponents{
 			Infra:                          &di.InfraModule{PushSubscriptionGateway: pushGateway},
-			ResolveArticleUsecase:          resolve_article_usecase.New(nil, nil), // satisfies the feeds handler fail-loud wiring check
+			ResolveArticleUsecase:          resolve_article_usecase.New(nil, nil, fakeFeedInflowTestPorts{}, fakeFeedInflowTestPorts{}), // satisfies the feeds handler fail-loud wiring check
 			RecordReadingEventsUsecase:     readingUsecase,
 			QueueArticleUsecase:            queueUsecase,
 			UnqueueArticleUsecase:          unqueueUsecase,

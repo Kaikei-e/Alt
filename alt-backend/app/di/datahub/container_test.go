@@ -45,7 +45,7 @@ func TestDataHubComponents_OmitsWhatItsBinaryDoesNotBuild(t *testing.T) {
 		"RecapArticlesUsecase", "FeedsInWindowUsecase",
 		"FetchRecentArticlesUsecase", "CreateSummaryVersionUsecase",
 		"CreateTagSetVersionUsecase", "SovereignClient",
-		"FetchTagCloudUsecase", "FetchArticlesByTagUsecase",
+		"FetchTagCloudUsecase", "FetchArticlesByTagGateway",
 		// Asserted positively rather than left
 		// implicit: these two are what alt-backend gave up its pool for, so a
 		// root that stopped building them would take the Tag Trail and the

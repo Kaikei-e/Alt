@@ -76,6 +76,12 @@ func (s *stubArticleRepository) FetchOgImageURLByArticleID(_ context.Context, _ 
 }
 
 // MockRoundTripper for intercepting HTTP requests
+type policyFunc func(ctx context.Context, rawURL string) (bool, error)
+
+func (f policyFunc) CanFetchArticle(ctx context.Context, rawURL string) (bool, error) {
+	return f(ctx, rawURL)
+}
+
 type MockRoundTripper struct {
 	RoundTripFunc func(req *http.Request) (*http.Response, error)
 }
@@ -101,8 +107,14 @@ func TestHandleFetchArticle_Compliance(t *testing.T) {
 	fetchGw := fetch_article_gateway.NewFetchArticleGatewayWithDeps(nil, mockHttpClient, ssrfValidator)
 
 	// Create real Usecase composed of mocks/stubs
-	// Note: NewArticleUsecase expects (FetchArticlePort, RobotsTxtPort, ArticleRepository)
-	articleUsecase := fetch_article_usecase.NewArticleUsecase(fetchGw, gw, repo)
+	policy := policyFunc(func(ctx context.Context, rawURL string) (bool, error) {
+		parsed, err := url.Parse(rawURL)
+		if err != nil {
+			return false, err
+		}
+		return gw.IsPathAllowed(ctx, parsed, "Alt-RSS-Reader/1.0 (+https://alt.example.com)")
+	})
+	articleUsecase := fetch_article_usecase.NewArticleUsecaseWithScrapingPolicy(fetchGw, repo, policy, stubAlwaysAvailableSourceUse{})
 
 	// Partial container with only needed components. There is no repository
 	// field to populate any more: the handler reaches its data through the

@@ -80,7 +80,7 @@ func TestGetUnreadFeeds_CursorTieKeepsEveryRow(t *testing.T) {
 
 	h := NewHandler(FeedHandlerDeps{
 		CachedFeedList: cached_feed_list_usecase.NewCachedFeedListUsecase(nil, port, nil),
-		ResolveArticle: resolve_article_usecase.New(nil, nil),
+		ResolveArticle: resolve_article_usecase.New(nil, nil, stubAllowFetchPolicy{}, stubAllowSourceUse{}),
 	}, &config.Config{}, slog.Default())
 	ctx := createAuthContext()
 
@@ -112,7 +112,7 @@ func TestGetAllFeeds_CursorTieKeepsEveryRow(t *testing.T) {
 
 	h := NewHandler(FeedHandlerDeps{
 		CachedFeedList: cached_feed_list_usecase.NewCachedFeedListUsecase(nil, nil, port),
-		ResolveArticle: resolve_article_usecase.New(nil, nil),
+		ResolveArticle: resolve_article_usecase.New(nil, nil, stubAllowFetchPolicy{}, stubAllowSourceUse{}),
 	}, &config.Config{}, slog.Default())
 	ctx := createAuthContext()
 
@@ -145,7 +145,7 @@ func TestFeedCursorParsing(t *testing.T) {
 
 	h := NewHandler(FeedHandlerDeps{
 		CachedFeedList: cached_feed_list_usecase.NewCachedFeedListUsecase(nil, unreadPort, allPort),
-		ResolveArticle: resolve_article_usecase.New(nil, nil),
+		ResolveArticle: resolve_article_usecase.New(nil, nil, stubAllowFetchPolicy{}, stubAllowSourceUse{}),
 	}, &config.Config{}, slog.Default())
 	ctx := createAuthContext()
 

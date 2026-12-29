@@ -353,7 +353,7 @@ type fetchTagCloudPort interface {
 
 // fetchArticlesByTagPort is the port interface for fetching articles by tag name.
 type fetchArticlesByTagPort interface {
-	ExecuteByTagName(ctx context.Context, tagName string, cursor *time.Time, limit int) ([]*domain.TagTrailArticle, error)
+	FetchArticlesByTagName(ctx context.Context, tagName string, userID *uuid.UUID, cursor *time.Time, limit int, allowedHosts []string) ([]*domain.TagTrailArticle, error)
 }
 
 // WithRAGToolPorts configures ports for RAG tool RPCs (ADR-000617).
@@ -370,7 +370,7 @@ func WithRAGToolPorts(
 // recapArticlesUsecase is the minimal interface for paginated article window
 // fetch. The concrete usecase lives at alt/usecase/recap_articles_usecase.
 type recapArticlesUsecase interface {
-	Execute(ctx context.Context, input recap_articles_usecase.Input) (*domain.RecapArticlesPage, error)
+	Execute(ctx context.Context, input recap_articles_usecase.Input, allowedHosts []string) (*domain.RecapArticlesPage, error)
 }
 
 // WithRecapArticlesUsecase wires the recap-worker's paginated article window
@@ -384,7 +384,7 @@ func WithRecapArticlesUsecase(uc recapArticlesUsecase) HandlerOption {
 // feedsInWindowUsecase is the minimal interface for paginated feed window
 // fetch. The concrete usecase lives at alt/dataplane/usecase/feeds_in_window_usecase.
 type feedsInWindowUsecase interface {
-	Execute(ctx context.Context, input feeds_in_window_usecase.Input) (*domain.FeedsInWindowPage, error)
+	Execute(ctx context.Context, input feeds_in_window_usecase.Input, allowedHosts []string) (*domain.FeedsInWindowPage, error)
 }
 
 // WithFeedsInWindowUsecase wires the recap-worker's paginated feed window
@@ -405,67 +405,5 @@ func WithSourceUse(uc SourceUseUsecase) HandlerOption {
 	}
 	return func(h *Handler) {
 		h.sourceUse = uc
-	}
-}
-
-type recapArticlesForAIMaterialUsecase interface {
-	ExecuteForAIMaterial(ctx context.Context, input recap_articles_usecase.Input, allowedHosts []string) (*domain.RecapArticlesPage, error)
-}
-
-type feedsInWindowForAIMaterialUsecase interface {
-	ExecuteForAIMaterial(ctx context.Context, input feeds_in_window_usecase.Input, allowedHosts []string) (*domain.FeedsInWindowPage, error)
-}
-
-type recentArticlesForAIMaterialPort interface {
-	FetchRecentArticlesForAIMaterial(ctx context.Context, since time.Time, limit int, allowedHosts []string) ([]*domain.Article, error)
-}
-
-type fetchArticlesByTagForAIMaterialPort interface {
-	FetchArticlesByTagNameForAIMaterial(ctx context.Context, tagName string, userID *uuid.UUID, cursor *time.Time, limit int, allowedHosts []string) ([]*domain.TagTrailArticle, error)
-}
-
-func WithSummarizationForAIMaterialPorts(
-	listUnsummarized internal_article_port.ListUnsummarizedArticlesForAIMaterialPort,
-	hasUnsummarized internal_article_port.HasUnsummarizedArticlesForAIMaterialPort,
-) HandlerOption {
-	return func(h *Handler) {
-		h.listUnsummarizedForAI = listUnsummarized
-		h.hasUnsummarizedForAI = hasUnsummarized
-	}
-}
-
-func WithFindArticlesWithSummariesForAIMaterial(p internal_article_port.FindArticlesWithSummariesForAIMaterialPort) HandlerOption {
-	return func(h *Handler) {
-		h.findSummariesForAI = p
-	}
-}
-
-func WithListUntaggedForAIMaterial(p internal_tag_port.ListUntaggedArticlesForAIMaterialPort) HandlerOption {
-	return func(h *Handler) {
-		h.listUntaggedForAI = p
-	}
-}
-
-func WithRecapArticlesForAIMaterialUsecase(uc recapArticlesForAIMaterialUsecase) HandlerOption {
-	return func(h *Handler) {
-		h.recapArticlesForAI = uc
-	}
-}
-
-func WithFeedsInWindowForAIMaterialUsecase(uc feedsInWindowForAIMaterialUsecase) HandlerOption {
-	return func(h *Handler) {
-		h.feedsInWindowForAI = uc
-	}
-}
-
-func WithRecentArticlesForAIMaterialPort(p recentArticlesForAIMaterialPort) HandlerOption {
-	return func(h *Handler) {
-		h.recentArticlesForAI = p
-	}
-}
-
-func WithFetchArticlesByTagForAIMaterialPort(p fetchArticlesByTagForAIMaterialPort) HandlerOption {
-	return func(h *Handler) {
-		h.fetchArticlesByTagForAI = p
 	}
 }

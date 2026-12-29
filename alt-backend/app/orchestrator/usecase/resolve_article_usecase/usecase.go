@@ -22,12 +22,10 @@ type ArticleRepository interface {
 // ResolveArticleUsecase orchestrates article resolution via cache, fallback, or extractor.
 type ResolveArticleUsecase interface {
 	ResolveArticle(ctx context.Context, feedURL, articleID, content, title string) (string, string, string, error)
-}
-
-type SummaryArticleResolver interface {
 	ResolveArticleForSummary(ctx context.Context, feedURL, articleID, content, title string) (string, string, string, error)
 }
 
+// Usecase implements ResolveArticleUsecase.
 type Usecase struct {
 	repo           ArticleRepository
 	extractor      article_content_extractor_port.ArticleContentExtractorPort
@@ -35,14 +33,8 @@ type Usecase struct {
 	sourceUse      source_use_port.SourceUsePort
 }
 
-func New(repo ArticleRepository, extractor article_content_extractor_port.ArticleContentExtractorPort) *Usecase {
-	return &Usecase{
-		repo:      repo,
-		extractor: extractor,
-	}
-}
-
-func NewWithPolicies(
+// New creates a new ResolveArticleUsecase instance.
+func New(
 	repo ArticleRepository,
 	extractor article_content_extractor_port.ArticleContentExtractorPort,
 	scrapingPolicy scraping_policy_port.ScrapingPolicyPort,
@@ -62,6 +54,8 @@ func NewWithPolicies(
 	}
 }
 
+// ResolveArticle resolves article ID and content using DB cache, request fallback, or URL scraping.
+// A scraped page without an article is not saved and comes back with neither ID nor content.
 func (u *Usecase) ResolveArticle(ctx context.Context, feedURL, articleID, content, title string) (string, string, string, error) {
 	return u.resolve(ctx, feedURL, articleID, content, title, false)
 }
@@ -80,7 +74,7 @@ func (u *Usecase) resolve(ctx context.Context, feedURL, articleID, content, titl
 			return "", "", "", domain.ErrArticleNotFound
 		}
 		if checkSummary {
-			if err := u.checkSummaryAllowed(ctx, article.URL); err != nil {
+			if err := u.sourceUse.CheckRequestedSummary(ctx, article.URL); err != nil {
 				return "", "", "", err
 			}
 		}
@@ -113,7 +107,7 @@ func (u *Usecase) resolve(ctx context.Context, feedURL, articleID, content, titl
 		if existingArticle != nil && existingArticle.URL != "" {
 			targetURL = existingArticle.URL
 		}
-		if err := u.checkSummaryAllowed(ctx, targetURL); err != nil {
+		if err := u.sourceUse.CheckRequestedSummary(ctx, targetURL); err != nil {
 			return "", "", "", err
 		}
 	}
@@ -145,9 +139,6 @@ func (u *Usecase) resolve(ctx context.Context, feedURL, articleID, content, titl
 	if err != nil {
 		return "", "", "", fmt.Errorf("invalid article URL: %w", err)
 	}
-	if u.scrapingPolicy == nil {
-		panic("resolve_article_usecase: scraping policy port is required")
-	}
 	if err := fetch_article_usecase.CheckCanFetch(ctx, u.scrapingPolicy, parsedURL); err != nil {
 		return "", "", "", err
 	}
@@ -170,11 +161,4 @@ func (u *Usecase) resolve(ctx context.Context, feedURL, articleID, content, titl
 	}
 
 	return newArticleID, title, fetchedContent, nil
-}
-
-func (u *Usecase) checkSummaryAllowed(ctx context.Context, rawURL string) error {
-	if u.sourceUse == nil {
-		panic("resolve_article_usecase: source use port is required")
-	}
-	return u.sourceUse.CheckRequestedSummary(ctx, rawURL)
 }

@@ -79,39 +79,31 @@ type Handler struct {
 	upsertArticleTags        internal_tag_port.UpsertArticleTagsPort
 	batchUpsertArticleTags   internal_tag_port.BatchUpsertArticleTagsPort
 	listUntaggedArticles     internal_tag_port.ListUntaggedArticlesPort
-	listUntaggedForAI        internal_tag_port.ListUntaggedArticlesForAIMaterialPort
 	batchGetTagsByArticleIDs internal_tag_port.BatchGetTagsByArticleIDsPort
 
 	// Quality checker ports
 	deleteArticleSummary      internal_article_port.DeleteArticleSummaryPort
 	checkArticleSummaryExists internal_article_port.CheckArticleSummaryExistsPort
 	findArticlesWithSummaries internal_article_port.FindArticlesWithSummariesPort
-	findSummariesForAI        internal_article_port.FindArticlesWithSummariesForAIMaterialPort
 
 	// Summarization (pre-processor polling)
-	listUnsummarized      internal_article_port.ListUnsummarizedArticlesPort
-	hasUnsummarized       internal_article_port.HasUnsummarizedArticlesPort
-	listUnsummarizedForAI internal_article_port.ListUnsummarizedArticlesForAIMaterialPort
-	hasUnsummarizedForAI  internal_article_port.HasUnsummarizedArticlesForAIMaterialPort
+	listUnsummarized internal_article_port.ListUnsummarizedArticlesPort
+	hasUnsummarized  internal_article_port.HasUnsummarizedArticlesPort
 
 	// Backfill (pre-processor split-DB)
 	getEmptyFeedID internal_feed_port.GetEmptyFeedIDPort
 
 	// RAG Tool Operations (ADR-000617)
-	fetchTagCloudPort       fetchTagCloudPort
-	fetchArticlesByTagPort  fetchArticlesByTagPort
-	fetchArticlesByTagForAI fetchArticlesByTagForAIMaterialPort
+	fetchTagCloudPort      fetchTagCloudPort
+	fetchArticlesByTagPort fetchArticlesByTagPort
 
 	// Recap article window (recap-worker paginated fetch).
 	recapArticlesUsecase recapArticlesUsecase
 	feedsInWindowUsecase feedsInWindowUsecase
-	recapArticlesForAI   recapArticlesForAIMaterialUsecase
-	feedsInWindowForAI   feedsInWindowForAIMaterialUsecase
 
 	// Absorbed REST routes (ADR-000954 D6). Required — see NewHandler.
-	systemUser          SystemUserPort
-	recentArticles      RecentArticlesUsecase
-	recentArticlesForAI recentArticlesForAIMaterialPort
+	systemUser     SystemUserPort
+	recentArticles RecentArticlesUsecase
 
 	// Event publishing. The mq-hub publisher is switchable — it carries
 	// notifications, and it says so itself through IsEnabled — but switchable

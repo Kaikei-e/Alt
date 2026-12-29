@@ -84,7 +84,7 @@ func newTagRouteServer(t *testing.T, fx *restTagFixture, budget, inFlight int) (
 
 	gcfg := fetch_article_tags_gateway.DefaultConfig()
 	gcfg.RetryBackoff = time.Millisecond
-	gw := fetch_article_tags_gateway.NewFetchArticleTagsGatewayWithPolicy(fx, fx, fx, gcfg, limiter, fx)
+	gw := fetch_article_tags_gateway.NewFetchArticleTagsGateway(fx, fx, fx, gcfg, limiter, fx)
 
 	container := &di.ApplicationComponents{
 		UserQuotaLimiter:        limiter,

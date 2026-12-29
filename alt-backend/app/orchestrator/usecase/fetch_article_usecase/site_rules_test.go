@@ -83,12 +83,12 @@ func TestArticleUsecase_IsSummaryUnavailable(t *testing.T) {
 	policy := policyFunc(func(string) (bool, error) { return true, nil })
 
 	t.Run("returns true when policy says unavailable", func(t *testing.T) {
-		uc := NewArticleUsecaseWithScrapingPolicy(nil, nil, emptyRepo{}, policy, stubSourceUse{unavailable: true}).(*ArticleUsecaseImpl)
+		uc := NewArticleUsecaseWithScrapingPolicy(nil, emptyRepo{}, policy, stubSourceUse{unavailable: true}).(*ArticleUsecaseImpl)
 		assert.True(t, uc.IsSummaryUnavailable(t.Context(), target))
 	})
 
 	t.Run("returns false when lookup fails so reading continues", func(t *testing.T) {
-		uc := NewArticleUsecaseWithScrapingPolicy(nil, nil, emptyRepo{}, policy, stubSourceUse{unavailable: true, err: errors.New("boom")}).(*ArticleUsecaseImpl)
+		uc := NewArticleUsecaseWithScrapingPolicy(nil, emptyRepo{}, policy, stubSourceUse{unavailable: true, err: errors.New("boom")}).(*ArticleUsecaseImpl)
 		assert.False(t, uc.IsSummaryUnavailable(t.Context(), target))
 	})
 }

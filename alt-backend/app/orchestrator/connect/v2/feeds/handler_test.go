@@ -75,7 +75,7 @@ func createTestHandler() *Handler {
 		TotalCount:            totalArticlesUsecase,
 		UnsummarizedCount:     unsummarizedUsecase,
 		ArticlesReadingStatus: articlesReadingStatusUsecase,
-		ResolveArticle:        resolve_article_usecase.New(nil, nil),
+		ResolveArticle:        resolve_article_usecase.New(nil, nil, stubAllowFetchPolicy{}, stubAllowSourceUse{}),
 	}
 
 	cfg := &config.Config{

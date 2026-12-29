@@ -196,7 +196,7 @@ func TestStreamSummarize_AbandonedSummaryEndsAtItsDeadline(t *testing.T) {
 			ppClient := preprocessor_connect.NewConnectPreProcessorClientWithHTTPClient("https://pre-processor:9443", fakeClient)
 			handler := NewHandler(FeedHandlerDeps{
 				ArticleStore:       store,
-				ResolveArticle:     resolve_article_usecase.NewWithPolicies(store, &stubExtractor{}, stubAllowFetchPolicy{}, stubAllowSourceUse{}),
+				ResolveArticle:     resolve_article_usecase.New(store, &stubExtractor{}, stubAllowFetchPolicy{}, stubAllowSourceUse{}),
 				PreProcessorClient: ppClient,
 			}, &config.Config{}, slog.Default())
 

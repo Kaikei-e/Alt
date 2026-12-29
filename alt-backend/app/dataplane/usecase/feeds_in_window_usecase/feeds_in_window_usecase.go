@@ -26,57 +26,26 @@ type Input struct {
 
 // FeedsInWindowUsecase validates feeds in window queries before delegating to storage.
 type FeedsInWindowUsecase struct {
-	repo   feeds_in_window_port.FeedsInWindowPort
-	aiRepo feeds_in_window_port.FeedsInWindowForAIMaterialPort
-	cfg    Config
+	repo feeds_in_window_port.FeedsInWindowPort
+	cfg  Config
 }
 
 // NewFeedsInWindowUsecase builds a new usecase instance.
 func NewFeedsInWindowUsecase(repo feeds_in_window_port.FeedsInWindowPort, cfg Config) *FeedsInWindowUsecase {
+	if repo == nil {
+		panic("feeds_in_window_usecase: FeedsInWindowPort is required")
+	}
 	return &FeedsInWindowUsecase{repo: repo, cfg: cfg}
 }
 
-func NewFeedsInWindowForAIMaterialUsecase(repo feeds_in_window_port.FeedsInWindowForAIMaterialPort, cfg Config) *FeedsInWindowUsecase {
-	if repo == nil {
-		panic("feeds_in_window_usecase: FeedsInWindowForAIMaterialPort is required")
-	}
-	return &FeedsInWindowUsecase{aiRepo: repo, cfg: cfg}
-}
-
-// ExecuteForAIMaterial returns paginated RSS feed items restricted to allowedHosts.
-func (u *FeedsInWindowUsecase) ExecuteForAIMaterial(ctx context.Context, input Input, allowedHosts []string) (*domain.FeedsInWindowPage, error) {
-	if u.aiRepo == nil {
-		panic("feeds_in_window_usecase: aiRepo is nil — construct with NewFeedsInWindowForAIMaterialUsecase")
-	}
-	query, err := u.buildQuery(input)
-	if err != nil {
-		return nil, err
-	}
-	res, err := u.aiRepo.FetchFeedsInWindowForAIMaterial(ctx, query, allowedHosts)
-	if err != nil {
-		return nil, err
-	}
-	if res == nil {
-		return &domain.FeedsInWindowPage{
-			Page:     query.Page,
-			PageSize: query.PageSize,
-		}, nil
-	}
-	res.HasMore = res.Page*res.PageSize < res.Total
-	return res, nil
-}
-
-// Execute returns paginated RSS feed items for the requested time window.
-func (u *FeedsInWindowUsecase) Execute(ctx context.Context, input Input) (*domain.FeedsInWindowPage, error) {
-	if u.repo == nil {
-		panic("feeds_in_window_usecase: repo is nil")
-	}
+// Execute returns paginated RSS feed items for the requested time window restricted to allowedHosts.
+func (u *FeedsInWindowUsecase) Execute(ctx context.Context, input Input, allowedHosts []string) (*domain.FeedsInWindowPage, error) {
 	query, err := u.buildQuery(input)
 	if err != nil {
 		return nil, err
 	}
 
-	res, err := u.repo.FetchFeedsInWindow(ctx, query)
+	res, err := u.repo.FetchFeedsInWindow(ctx, query, allowedHosts)
 	if err != nil {
 		return nil, err
 	}

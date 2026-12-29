@@ -61,9 +61,9 @@ func TestRecapArticlesUsecase_Execute_Success(t *testing.T) {
 	}
 
 	page := sampleArticlePage()
-	repo.EXPECT().FetchRecapArticles(gomock.Any(), expectedQuery).Return(page, nil)
+	repo.EXPECT().FetchRecapArticles(gomock.Any(), expectedQuery, []string{"example.com"}).Return(page, nil)
 
-	result, err := usecase.Execute(context.Background(), input)
+	result, err := usecase.Execute(context.Background(), input, []string{"example.com"})
 	require.NoError(t, err)
 	assert.Equal(t, page, result)
 }
@@ -95,9 +95,9 @@ func TestRecapArticlesUsecase_Execute_DefaultsAndValidation(t *testing.T) {
 	}
 
 	page := sampleArticlePage()
-	repo.EXPECT().FetchRecapArticles(gomock.Any(), expectedQuery).Return(page, nil)
+	repo.EXPECT().FetchRecapArticles(gomock.Any(), expectedQuery, []string(nil)).Return(page, nil)
 
-	result, err := usecase.Execute(context.Background(), input)
+	result, err := usecase.Execute(context.Background(), input, nil)
 	require.NoError(t, err)
 	assert.Equal(t, page, result)
 }
@@ -161,7 +161,7 @@ func TestRecapArticlesUsecase_Execute_ValidationErrors(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result, err := usecase.Execute(context.Background(), tt.input)
+			result, err := usecase.Execute(context.Background(), tt.input, nil)
 			require.Error(t, err)
 			assert.Nil(t, result)
 		})
@@ -181,33 +181,26 @@ func TestRecapArticlesUsecase_Execute_PropagatesRepoError(t *testing.T) {
 	input := Input{From: from, To: to, Page: 1, PageSize: 100}
 
 	repoErr := errors.New("db down")
-	repo.EXPECT().FetchRecapArticles(gomock.Any(), gomock.Any()).Return(nil, repoErr)
+	repo.EXPECT().FetchRecapArticles(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil, repoErr)
 
-	result, err := usecase.Execute(context.Background(), input)
+	result, err := usecase.Execute(context.Background(), input, nil)
 	require.ErrorIs(t, err, repoErr)
 	assert.Nil(t, result)
 }
 
-type fakeRecapArticlesForAIMaterialPort struct {
-	gotHosts []string
-	page     *domain.RecapArticlesPage
-}
+func TestRecapArticlesUsecase_Execute_PassesAllowedHosts(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
 
-func (f *fakeRecapArticlesForAIMaterialPort) FetchRecapArticlesForAIMaterial(_ context.Context, _ domain.RecapArticlesQuery, allowedHosts []string) (*domain.RecapArticlesPage, error) {
-	f.gotHosts = allowedHosts
-	return f.page, nil
-}
-
-func TestRecapArticlesUsecase_ExecuteForAIMaterial_PassesAllowedHosts(t *testing.T) {
-	repo := &fakeRecapArticlesForAIMaterialPort{page: &domain.RecapArticlesPage{Page: 1, PageSize: 100}}
-	uc := NewRecapArticlesForAIMaterialUsecase(repo, Config{DefaultPageSize: 100, MaxPageSize: 200, MaxRangeDays: 7})
+	repo := mocks.NewMockRecapArticlesPort(ctrl)
+	uc := NewRecapArticlesUsecase(repo, Config{DefaultPageSize: 100, MaxPageSize: 200, MaxRangeDays: 7})
 
 	from := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
 	to := from.Add(24 * time.Hour)
 	hosts := []string{"alpha.example.com"}
+	repo.EXPECT().FetchRecapArticles(gomock.Any(), gomock.Any(), hosts).Return(&domain.RecapArticlesPage{Page: 1, PageSize: 100}, nil)
 
-	res, err := uc.ExecuteForAIMaterial(context.Background(), Input{From: from, To: to}, hosts)
+	res, err := uc.Execute(context.Background(), Input{From: from, To: to}, hosts)
 	require.NoError(t, err)
 	assert.NotNil(t, res)
-	assert.Equal(t, hosts, repo.gotHosts)
 }

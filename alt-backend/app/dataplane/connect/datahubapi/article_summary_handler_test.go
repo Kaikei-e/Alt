@@ -153,10 +153,10 @@ func TestListUnsummarizedArticles_Success(t *testing.T) {
 		{ID: "a1", Title: "Title 1", Content: "Content 1", URL: "http://example.com/1", CreatedAt: now, UserID: "u1"},
 		{ID: "a2", Title: "Title 2", Content: "Content 2", URL: "http://example.com/2", CreatedAt: now.Add(-time.Hour), UserID: "u1"},
 	}
-	fakeList := &stubListUnsummarizedForAI{articles: expected, nextAt: &now, nextID: "a2"}
+	fakeList := &stubListUnsummarized{articles: expected, nextAt: &now, nextID: "a2"}
 
 	h := NewHandler(nil, nil, nil, nil, nil, &fakeSystemUser{}, &fakeRecentArticles{}, nil,
-		WithSummarizationForAIMaterialPorts(fakeList, nil),
+		WithSummarizationPorts(fakeList, nil),
 		WithSourceUse(&fakeSourceUseUsecase{hosts: []string{"example.com"}}))
 
 	req := connect.NewRequest(&datahubv1.ListUnsummarizedArticlesRequest{Limit: 200})
@@ -182,9 +182,9 @@ func TestListUnsummarizedArticles_Success(t *testing.T) {
 }
 
 func TestListUnsummarizedArticles_WithCursor(t *testing.T) {
-	fakeList := &stubListUnsummarizedForAI{}
+	fakeList := &stubListUnsummarized{}
 	h := NewHandler(nil, nil, nil, nil, nil, &fakeSystemUser{}, &fakeRecentArticles{}, nil,
-		WithSummarizationForAIMaterialPorts(fakeList, nil),
+		WithSummarizationPorts(fakeList, nil),
 		WithSourceUse(&fakeSourceUseUsecase{hosts: []string{"example.com"}}))
 
 	cursorTime := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -208,9 +208,9 @@ func TestListUnsummarizedArticles_WithCursor(t *testing.T) {
 }
 
 func TestListUnsummarizedArticles_Error(t *testing.T) {
-	fakeList := &stubListUnsummarizedForAI{err: errors.New("db error")}
+	fakeList := &stubListUnsummarized{err: errors.New("db error")}
 	h := NewHandler(nil, nil, nil, nil, nil, &fakeSystemUser{}, &fakeRecentArticles{}, nil,
-		WithSummarizationForAIMaterialPorts(fakeList, nil),
+		WithSummarizationPorts(fakeList, nil),
 		WithSourceUse(&fakeSourceUseUsecase{hosts: []string{"example.com"}}))
 
 	req := connect.NewRequest(&datahubv1.ListUnsummarizedArticlesRequest{Limit: 200})
@@ -237,9 +237,9 @@ func TestListUnsummarizedArticles_Unimplemented(t *testing.T) {
 }
 
 func TestHasUnsummarizedArticles_True(t *testing.T) {
-	fakeHas := &stubHasUnsummarizedForAI{has: true}
+	fakeHas := &stubHasUnsummarized{has: true}
 	h := NewHandler(nil, nil, nil, nil, nil, &fakeSystemUser{}, &fakeRecentArticles{}, nil,
-		WithSummarizationForAIMaterialPorts(nil, fakeHas),
+		WithSummarizationPorts(nil, fakeHas),
 		WithSourceUse(&fakeSourceUseUsecase{hosts: []string{"example.com"}}))
 
 	req := connect.NewRequest(&datahubv1.HasUnsummarizedArticlesRequest{})
@@ -253,9 +253,9 @@ func TestHasUnsummarizedArticles_True(t *testing.T) {
 }
 
 func TestHasUnsummarizedArticles_False(t *testing.T) {
-	fakeHas := &stubHasUnsummarizedForAI{has: false}
+	fakeHas := &stubHasUnsummarized{has: false}
 	h := NewHandler(nil, nil, nil, nil, nil, &fakeSystemUser{}, &fakeRecentArticles{}, nil,
-		WithSummarizationForAIMaterialPorts(nil, fakeHas),
+		WithSummarizationPorts(nil, fakeHas),
 		WithSourceUse(&fakeSourceUseUsecase{hosts: []string{"example.com"}}))
 
 	req := connect.NewRequest(&datahubv1.HasUnsummarizedArticlesRequest{})
@@ -269,9 +269,9 @@ func TestHasUnsummarizedArticles_False(t *testing.T) {
 }
 
 func TestHasUnsummarizedArticles_Error(t *testing.T) {
-	fakeHas := &stubHasUnsummarizedForAI{err: errors.New("db error")}
+	fakeHas := &stubHasUnsummarized{err: errors.New("db error")}
 	h := NewHandler(nil, nil, nil, nil, nil, &fakeSystemUser{}, &fakeRecentArticles{}, nil,
-		WithSummarizationForAIMaterialPorts(nil, fakeHas),
+		WithSummarizationPorts(nil, fakeHas),
 		WithSourceUse(&fakeSourceUseUsecase{hosts: []string{"example.com"}}))
 
 	req := connect.NewRequest(&datahubv1.HasUnsummarizedArticlesRequest{})
@@ -297,7 +297,7 @@ func TestHasUnsummarizedArticles_Unimplemented(t *testing.T) {
 	}
 }
 
-type stubListUnsummarizedForAI struct {
+type stubListUnsummarized struct {
 	articles  []*internal_article_port.UnsummarizedArticle
 	nextAt    *time.Time
 	nextID    string
@@ -306,18 +306,18 @@ type stubListUnsummarizedForAI struct {
 	gotLimit  int
 }
 
-func (s *stubListUnsummarizedForAI) ListUnsummarizedArticlesForAIMaterial(_ context.Context, _ *time.Time, lastID string, limit int, _ []string) ([]*internal_article_port.UnsummarizedArticle, *time.Time, string, error) {
+func (s *stubListUnsummarized) ListUnsummarizedArticles(_ context.Context, _ *time.Time, lastID string, limit int, _ []string) ([]*internal_article_port.UnsummarizedArticle, *time.Time, string, error) {
 	s.gotLastID = lastID
 	s.gotLimit = limit
 	return s.articles, s.nextAt, s.nextID, s.err
 }
 
-type stubHasUnsummarizedForAI struct {
+type stubHasUnsummarized struct {
 	has bool
 	err error
 }
 
-func (s *stubHasUnsummarizedForAI) HasUnsummarizedArticlesForAIMaterial(_ context.Context, _ []string) (bool, error) {
+func (s *stubHasUnsummarized) HasUnsummarizedArticles(_ context.Context, _ []string) (bool, error) {
 	return s.has, s.err
 }
 

@@ -24,7 +24,7 @@ func (h *Handler) ListRecapArticles(
 	ctx context.Context,
 	req *connect.Request[datahubv1.ListRecapArticlesRequest],
 ) (*connect.Response[datahubv1.ListRecapArticlesResponse], error) {
-	if h.recapArticlesForAI == nil {
+	if h.recapArticlesUsecase == nil {
 		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ListRecapArticles not configured"))
 	}
 
@@ -71,7 +71,7 @@ func (h *Handler) ListRecapArticles(
 		input.PageSize = int(msg.GetPageSize())
 	}
 
-	page, err := h.recapArticlesForAI.ExecuteForAIMaterial(ctx, input, hosts)
+	page, err := h.recapArticlesUsecase.Execute(ctx, input, hosts)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
@@ -121,7 +121,7 @@ func (h *Handler) ListFeedsInWindow(
 	ctx context.Context,
 	req *connect.Request[datahubv1.ListFeedsInWindowRequest],
 ) (*connect.Response[datahubv1.ListFeedsInWindowResponse], error) {
-	if h.feedsInWindowForAI == nil {
+	if h.feedsInWindowUsecase == nil {
 		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ListFeedsInWindow not configured"))
 	}
 
@@ -162,7 +162,7 @@ func (h *Handler) ListFeedsInWindow(
 		input.PageSize = int(msg.GetPageSize())
 	}
 
-	page, err := h.feedsInWindowForAI.ExecuteForAIMaterial(ctx, input, hosts)
+	page, err := h.feedsInWindowUsecase.Execute(ctx, input, hosts)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}

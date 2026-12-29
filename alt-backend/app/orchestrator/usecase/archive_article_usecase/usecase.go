@@ -19,12 +19,14 @@ type ArchiveArticleInput struct {
 	Title string
 }
 
+// ArchiveArticleUsecase coordinates fetching article content and storing it for later retrieval.
 type ArchiveArticleUsecase struct {
 	fetcher        fetch_article_port.FetchArticlePort
 	saver          archive_article_port.ArchiveArticlePort
 	scrapingPolicy scraping_policy_port.ScrapingPolicyPort
 }
 
+// NewArchiveArticleUsecase wires dependencies for archiving articles.
 func NewArchiveArticleUsecase(
 	fetcher fetch_article_port.FetchArticlePort,
 	saver archive_article_port.ArchiveArticlePort,

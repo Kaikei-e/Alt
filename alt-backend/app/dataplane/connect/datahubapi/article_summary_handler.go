@@ -183,7 +183,7 @@ func (h *Handler) CheckArticleSummaryExists(ctx context.Context, req *connect.Re
 }
 
 func (h *Handler) FindArticlesWithSummaries(ctx context.Context, req *connect.Request[datahubv1.FindArticlesWithSummariesRequest]) (*connect.Response[datahubv1.FindArticlesWithSummariesResponse], error) {
-	if h.findSummariesForAI == nil {
+	if h.findArticlesWithSummaries == nil {
 		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("not yet implemented"))
 	}
 
@@ -200,7 +200,7 @@ func (h *Handler) FindArticlesWithSummaries(ctx context.Context, req *connect.Re
 		lastCreatedAt = &t
 	}
 
-	articles, nextCreatedAt, nextID, err := h.findSummariesForAI.FindArticlesWithSummariesForAIMaterial(ctx, lastCreatedAt, req.Msg.GetLastId(), limit, hosts)
+	articles, nextCreatedAt, nextID, err := h.findArticlesWithSummaries.FindArticlesWithSummaries(ctx, lastCreatedAt, req.Msg.GetLastId(), limit, hosts)
 	if err != nil {
 		h.logger.Error("FindArticlesWithSummaries failed", "error", err)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("failed to find articles with summaries"))
@@ -232,7 +232,7 @@ func (h *Handler) FindArticlesWithSummaries(ctx context.Context, req *connect.Re
 // ── Summarization operations (pre-processor polling) ──
 
 func (h *Handler) ListUnsummarizedArticles(ctx context.Context, req *connect.Request[datahubv1.ListUnsummarizedArticlesRequest]) (*connect.Response[datahubv1.ListUnsummarizedArticlesResponse], error) {
-	if h.listUnsummarizedForAI == nil {
+	if h.listUnsummarized == nil {
 		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("not yet implemented"))
 	}
 
@@ -249,7 +249,7 @@ func (h *Handler) ListUnsummarizedArticles(ctx context.Context, req *connect.Req
 		lastCreatedAt = &t
 	}
 
-	articles, nextCreatedAt, nextID, err := h.listUnsummarizedForAI.ListUnsummarizedArticlesForAIMaterial(ctx, lastCreatedAt, req.Msg.GetLastId(), limit, hosts)
+	articles, nextCreatedAt, nextID, err := h.listUnsummarized.ListUnsummarizedArticles(ctx, lastCreatedAt, req.Msg.GetLastId(), limit, hosts)
 	if err != nil {
 		h.logger.Error("ListUnsummarizedArticles failed", "error", err)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("failed to list unsummarized articles"))
@@ -279,7 +279,7 @@ func (h *Handler) ListUnsummarizedArticles(ctx context.Context, req *connect.Req
 }
 
 func (h *Handler) HasUnsummarizedArticles(ctx context.Context, _ *connect.Request[datahubv1.HasUnsummarizedArticlesRequest]) (*connect.Response[datahubv1.HasUnsummarizedArticlesResponse], error) {
-	if h.hasUnsummarizedForAI == nil {
+	if h.hasUnsummarized == nil {
 		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("not yet implemented"))
 	}
 
@@ -288,7 +288,7 @@ func (h *Handler) HasUnsummarizedArticles(ctx context.Context, _ *connect.Reques
 		return nil, err
 	}
 
-	has, err := h.hasUnsummarizedForAI.HasUnsummarizedArticlesForAIMaterial(ctx, hosts)
+	has, err := h.hasUnsummarized.HasUnsummarizedArticles(ctx, hosts)
 	if err != nil {
 		h.logger.Error("HasUnsummarizedArticles failed", "error", err)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("failed to check unsummarized articles"))

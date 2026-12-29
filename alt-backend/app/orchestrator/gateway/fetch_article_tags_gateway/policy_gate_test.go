@@ -49,7 +49,7 @@ func TestFetchArticleTags_PolicyGate(t *testing.T) {
 		tagger := successfulTagger()
 		policy := &stubDomainPolicy{sd: autoAIAllowedDomain()}
 		quota := &countingQuota{budget: 1}
-		gw := NewFetchArticleTagsGatewayWithPolicy(db, db, tagger, DefaultConfig(), quota, policy)
+		gw := NewFetchArticleTagsGateway(db, db, tagger, DefaultConfig(), quota, policy)
 
 		tags, err := gw.FetchArticleTags(t.Context(), "article-1")
 		if err != nil {
@@ -82,7 +82,7 @@ func TestFetchArticleTags_PolicyGate(t *testing.T) {
 			db := &stubDB{fetchArticle: article}
 			tagger := successfulTagger()
 			quota := &countingQuota{budget: 1}
-			gw := NewFetchArticleTagsGatewayWithPolicy(db, db, tagger, DefaultConfig(), quota, &stubDomainPolicy{sd: sd})
+			gw := NewFetchArticleTagsGateway(db, db, tagger, DefaultConfig(), quota, &stubDomainPolicy{sd: sd})
 
 			tags, err := gw.FetchArticleTags(t.Context(), "article-1")
 			if err != nil {
@@ -101,7 +101,7 @@ func TestFetchArticleTags_PolicyGate(t *testing.T) {
 		db := &stubDB{fetchArticle: article}
 		tagger := successfulTagger()
 		quota := &countingQuota{budget: 1}
-		gw := NewFetchArticleTagsGatewayWithPolicy(db, db, tagger, DefaultConfig(), quota, &stubDomainPolicy{err: errors.New("lookup down")})
+		gw := NewFetchArticleTagsGateway(db, db, tagger, DefaultConfig(), quota, &stubDomainPolicy{err: errors.New("lookup down")})
 
 		var tags []*domain.FeedTag
 		var err error
@@ -124,7 +124,7 @@ func TestFetchArticleTags_PolicyGate(t *testing.T) {
 		db := &stubDB{fetchTagsResult: stored, fetchArticle: article}
 		tagger := &stubTagger{enabled: true, responses: []*mqhub_connect.GenerateTagsResponse{{Success: true}}}
 		policy := &stubDomainPolicy{err: errors.New("must not be called")}
-		gw := NewFetchArticleTagsGatewayWithPolicy(db, db, tagger, DefaultConfig(), &countingQuota{}, policy)
+		gw := NewFetchArticleTagsGateway(db, db, tagger, DefaultConfig(), &countingQuota{}, policy)
 
 		tags, err := gw.FetchArticleTags(t.Context(), "article-1")
 		if err != nil {
@@ -141,6 +141,6 @@ func TestFetchArticleTags_PolicyGate(t *testing.T) {
 				t.Fatal("expected panic when domain policy reader is nil")
 			}
 		}()
-		NewFetchArticleTagsGatewayWithPolicy(&stubDB{}, &stubDB{}, &stubTagger{}, DefaultConfig(), allowAllQuota{}, nil)
+		NewFetchArticleTagsGateway(&stubDB{}, &stubDB{}, &stubTagger{}, DefaultConfig(), allowAllQuota{}, nil)
 	})
 }

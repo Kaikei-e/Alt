@@ -14,6 +14,7 @@ import (
 	"alt/domain"
 	datahubv1 "alt/gen/proto/services/datahub/v1"
 	"alt/middleware"
+	"alt/orchestrator/usecase/fetch_recent_articles_usecase"
 
 	"connectrpc.com/connect"
 	"github.com/google/uuid"
@@ -37,92 +38,92 @@ func (f *fakeGetArticleContentPort) GetArticleContent(context.Context, string) (
 	return f.content, f.err
 }
 
-type fakeListUnsummarizedForAI struct {
+type fakeListUnsummarized struct {
 	gotHosts []string
 	called   bool
 }
 
-func (f *fakeListUnsummarizedForAI) ListUnsummarizedArticlesForAIMaterial(_ context.Context, _ *time.Time, _ string, _ int, hosts []string) ([]*internal_article_port.UnsummarizedArticle, *time.Time, string, error) {
+func (f *fakeListUnsummarized) ListUnsummarizedArticles(_ context.Context, _ *time.Time, _ string, _ int, hosts []string) ([]*internal_article_port.UnsummarizedArticle, *time.Time, string, error) {
 	f.called = true
 	f.gotHosts = hosts
 	return nil, nil, "", nil
 }
 
-type fakeHasUnsummarizedForAI struct {
+type fakeHasUnsummarized struct {
 	gotHosts []string
 	called   bool
 }
 
-func (f *fakeHasUnsummarizedForAI) HasUnsummarizedArticlesForAIMaterial(_ context.Context, hosts []string) (bool, error) {
+func (f *fakeHasUnsummarized) HasUnsummarizedArticles(_ context.Context, hosts []string) (bool, error) {
 	f.called = true
 	f.gotHosts = hosts
 	return false, nil
 }
 
-type fakeFindSummariesForAI struct {
+type fakeFindSummaries struct {
 	gotHosts []string
 	called   bool
 }
 
-func (f *fakeFindSummariesForAI) FindArticlesWithSummariesForAIMaterial(_ context.Context, _ *time.Time, _ string, _ int, hosts []string) ([]*internal_article_port.ArticleWithSummaryResult, *time.Time, string, error) {
+func (f *fakeFindSummaries) FindArticlesWithSummaries(_ context.Context, _ *time.Time, _ string, _ int, hosts []string) ([]*internal_article_port.ArticleWithSummaryResult, *time.Time, string, error) {
 	f.called = true
 	f.gotHosts = hosts
 	return nil, nil, "", nil
 }
 
-type fakeListUntaggedForAI struct {
+type fakeListUntagged struct {
 	gotHosts []string
 	called   bool
 }
 
-func (f *fakeListUntaggedForAI) ListUntaggedArticlesForAIMaterial(_ context.Context, _ *time.Time, _ string, _ int, hosts []string) ([]internal_tag_port.UntaggedArticle, *time.Time, string, int32, error) {
+func (f *fakeListUntagged) ListUntaggedArticles(_ context.Context, _ *time.Time, _ string, _ int, hosts []string) ([]internal_tag_port.UntaggedArticle, *time.Time, string, int32, error) {
 	f.called = true
 	f.gotHosts = hosts
 	return nil, nil, "", 0, nil
 }
 
-type fakeRecapForAI struct {
+type fakeRecap struct {
 	gotHosts []string
 	called   bool
 }
 
-func (f *fakeRecapForAI) ExecuteForAIMaterial(_ context.Context, input recap_articles_usecase.Input, hosts []string) (*domain.RecapArticlesPage, error) {
+func (f *fakeRecap) Execute(_ context.Context, input recap_articles_usecase.Input, hosts []string) (*domain.RecapArticlesPage, error) {
 	f.called = true
 	f.gotHosts = hosts
 	return &domain.RecapArticlesPage{Page: input.Page, PageSize: input.PageSize}, nil
 }
 
-type fakeFeedsInWindowForAI struct {
+type fakeFeedsInWindow struct {
 	gotHosts []string
 	called   bool
 }
 
-func (f *fakeFeedsInWindowForAI) ExecuteForAIMaterial(_ context.Context, input feeds_in_window_usecase.Input, hosts []string) (*domain.FeedsInWindowPage, error) {
+func (f *fakeFeedsInWindow) Execute(_ context.Context, input feeds_in_window_usecase.Input, hosts []string) (*domain.FeedsInWindowPage, error) {
 	f.called = true
 	f.gotHosts = hosts
 	return &domain.FeedsInWindowPage{Page: input.Page, PageSize: input.PageSize}, nil
 }
 
-type fakeRecentForAI struct {
+type fakeRecentRecording struct {
 	gotHosts []string
 	gotLimit int
 	called   bool
 }
 
-func (f *fakeRecentForAI) FetchRecentArticlesForAIMaterial(_ context.Context, _ time.Time, limit int, hosts []string) ([]*domain.Article, error) {
+func (f *fakeRecentRecording) Execute(_ context.Context, in fetch_recent_articles_usecase.FetchRecentArticlesInput) (*fetch_recent_articles_usecase.FetchRecentArticlesOutput, error) {
 	f.called = true
-	f.gotLimit = limit
-	f.gotHosts = hosts
-	return nil, nil
+	f.gotLimit = in.Limit
+	f.gotHosts = in.AllowedHosts
+	return &fetch_recent_articles_usecase.FetchRecentArticlesOutput{}, nil
 }
 
-type fakeFetchByTagForAI struct {
+type fakeFetchByTag struct {
 	gotHosts []string
 	gotUser  *uuid.UUID
 	called   bool
 }
 
-func (f *fakeFetchByTagForAI) FetchArticlesByTagNameForAIMaterial(_ context.Context, _ string, userID *uuid.UUID, _ *time.Time, _ int, hosts []string) ([]*domain.TagTrailArticle, error) {
+func (f *fakeFetchByTag) FetchArticlesByTagName(_ context.Context, _ string, userID *uuid.UUID, _ *time.Time, _ int, hosts []string) ([]*domain.TagTrailArticle, error) {
 	f.called = true
 	f.gotUser = userID
 	f.gotHosts = hosts
@@ -130,7 +131,7 @@ func (f *fakeFetchByTagForAI) FetchArticlesByTagNameForAIMaterial(_ context.Cont
 }
 
 func newFilterTestHandler(opts ...HandlerOption) *Handler {
-	return NewHandler(nil, nil, nil, nil, nil, &fakeSystemUser{}, &fakeRecentArticles{}, slog.New(slog.DiscardHandler), opts...)
+	return NewHandler(nil, nil, nil, nil, nil, &fakeSystemUser{}, &fakeRecentArticles{out: &fetch_recent_articles_usecase.FetchRecentArticlesOutput{}}, slog.New(slog.DiscardHandler), opts...)
 }
 
 func TestExtractArticleHost(t *testing.T) {
@@ -157,74 +158,74 @@ func TestListProcedures_PassHostsAndFailClosedOnError(t *testing.T) {
 	userID := "11111111-1111-4111-8111-111111111111"
 
 	t.Run("ListUnsummarizedArticles", func(t *testing.T) {
-		p := &fakeListUnsummarizedForAI{}
-		h := newFilterTestHandler(WithSummarizationForAIMaterialPorts(p, nil), WithSourceUse(&fakeSourceUseUsecase{hosts: hosts}))
+		p := &fakeListUnsummarized{}
+		h := newFilterTestHandler(WithSummarizationPorts(p, nil), WithSourceUse(&fakeSourceUseUsecase{hosts: hosts}))
 		_, err := h.ListUnsummarizedArticles(t.Context(), connect.NewRequest(&datahubv1.ListUnsummarizedArticlesRequest{Limit: 10}))
 		require.NoError(t, err)
 		assert.True(t, p.called)
 		assert.Equal(t, hosts, p.gotHosts)
 
-		p2 := &fakeListUnsummarizedForAI{}
-		h2 := newFilterTestHandler(WithSummarizationForAIMaterialPorts(p2, nil), WithSourceUse(&fakeSourceUseUsecase{err: hostErr}))
+		p2 := &fakeListUnsummarized{}
+		h2 := newFilterTestHandler(WithSummarizationPorts(p2, nil), WithSourceUse(&fakeSourceUseUsecase{err: hostErr}))
 		_, err = h2.ListUnsummarizedArticles(t.Context(), connect.NewRequest(&datahubv1.ListUnsummarizedArticlesRequest{Limit: 10}))
 		assert.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
 		assert.False(t, p2.called)
 	})
 
 	t.Run("HasUnsummarizedArticles", func(t *testing.T) {
-		p := &fakeHasUnsummarizedForAI{}
-		h := newFilterTestHandler(WithSummarizationForAIMaterialPorts(nil, p), WithSourceUse(&fakeSourceUseUsecase{hosts: []string{}}))
+		p := &fakeHasUnsummarized{}
+		h := newFilterTestHandler(WithSummarizationPorts(nil, p), WithSourceUse(&fakeSourceUseUsecase{hosts: []string{}}))
 		_, err := h.HasUnsummarizedArticles(t.Context(), connect.NewRequest(&datahubv1.HasUnsummarizedArticlesRequest{}))
 		require.NoError(t, err)
 		assert.True(t, p.called)
 		assert.Empty(t, p.gotHosts)
 
-		p2 := &fakeHasUnsummarizedForAI{}
-		h2 := newFilterTestHandler(WithSummarizationForAIMaterialPorts(nil, p2), WithSourceUse(&fakeSourceUseUsecase{err: hostErr}))
+		p2 := &fakeHasUnsummarized{}
+		h2 := newFilterTestHandler(WithSummarizationPorts(nil, p2), WithSourceUse(&fakeSourceUseUsecase{err: hostErr}))
 		_, err = h2.HasUnsummarizedArticles(t.Context(), connect.NewRequest(&datahubv1.HasUnsummarizedArticlesRequest{}))
 		assert.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
 		assert.False(t, p2.called)
 	})
 
 	t.Run("ListUntaggedArticles", func(t *testing.T) {
-		p := &fakeListUntaggedForAI{}
-		h := newFilterTestHandler(WithListUntaggedForAIMaterial(p), WithSourceUse(&fakeSourceUseUsecase{hosts: hosts}))
+		p := &fakeListUntagged{}
+		h := newFilterTestHandler(WithTagCatalogPorts(nil, nil, p), WithSourceUse(&fakeSourceUseUsecase{hosts: hosts}))
 		_, err := h.ListUntaggedArticles(t.Context(), connect.NewRequest(&datahubv1.ListUntaggedArticlesRequest{Limit: 10}))
 		require.NoError(t, err)
 		assert.Equal(t, hosts, p.gotHosts)
 
-		p2 := &fakeListUntaggedForAI{}
-		h2 := newFilterTestHandler(WithListUntaggedForAIMaterial(p2), WithSourceUse(&fakeSourceUseUsecase{err: hostErr}))
+		p2 := &fakeListUntagged{}
+		h2 := newFilterTestHandler(WithTagCatalogPorts(nil, nil, p2), WithSourceUse(&fakeSourceUseUsecase{err: hostErr}))
 		_, err = h2.ListUntaggedArticles(t.Context(), connect.NewRequest(&datahubv1.ListUntaggedArticlesRequest{Limit: 10}))
 		assert.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
 		assert.False(t, p2.called)
 	})
 
 	t.Run("FindArticlesWithSummaries", func(t *testing.T) {
-		p := &fakeFindSummariesForAI{}
-		h := newFilterTestHandler(WithFindArticlesWithSummariesForAIMaterial(p), WithSourceUse(&fakeSourceUseUsecase{hosts: hosts}))
+		p := &fakeFindSummaries{}
+		h := newFilterTestHandler(WithSummaryQualityPorts(nil, nil, p), WithSourceUse(&fakeSourceUseUsecase{hosts: hosts}))
 		_, err := h.FindArticlesWithSummaries(t.Context(), connect.NewRequest(&datahubv1.FindArticlesWithSummariesRequest{Limit: 10}))
 		require.NoError(t, err)
 		assert.Equal(t, hosts, p.gotHosts)
 
-		p2 := &fakeFindSummariesForAI{}
-		h2 := newFilterTestHandler(WithFindArticlesWithSummariesForAIMaterial(p2), WithSourceUse(&fakeSourceUseUsecase{err: hostErr}))
+		p2 := &fakeFindSummaries{}
+		h2 := newFilterTestHandler(WithSummaryQualityPorts(nil, nil, p2), WithSourceUse(&fakeSourceUseUsecase{err: hostErr}))
 		_, err = h2.FindArticlesWithSummaries(t.Context(), connect.NewRequest(&datahubv1.FindArticlesWithSummariesRequest{Limit: 10}))
 		assert.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
 		assert.False(t, p2.called)
 	})
 
 	t.Run("ListRecapArticles", func(t *testing.T) {
-		p := &fakeRecapForAI{}
-		h := newFilterTestHandler(WithRecapArticlesForAIMaterialUsecase(p), WithSourceUse(&fakeSourceUseUsecase{hosts: hosts}))
+		p := &fakeRecap{}
+		h := newFilterTestHandler(WithRecapArticlesUsecase(p), WithSourceUse(&fakeSourceUseUsecase{hosts: hosts}))
 		_, err := h.ListRecapArticles(t.Context(), connect.NewRequest(&datahubv1.ListRecapArticlesRequest{
 			From: "2026-06-01T00:00:00Z", To: "2026-06-02T00:00:00Z",
 		}))
 		require.NoError(t, err)
 		assert.Equal(t, hosts, p.gotHosts)
 
-		p2 := &fakeRecapForAI{}
-		h2 := newFilterTestHandler(WithRecapArticlesForAIMaterialUsecase(p2), WithSourceUse(&fakeSourceUseUsecase{err: hostErr}))
+		p2 := &fakeRecap{}
+		h2 := newFilterTestHandler(WithRecapArticlesUsecase(p2), WithSourceUse(&fakeSourceUseUsecase{err: hostErr}))
 		_, err = h2.ListRecapArticles(t.Context(), connect.NewRequest(&datahubv1.ListRecapArticlesRequest{
 			From: "2026-06-01T00:00:00Z", To: "2026-06-02T00:00:00Z",
 		}))
@@ -233,16 +234,16 @@ func TestListProcedures_PassHostsAndFailClosedOnError(t *testing.T) {
 	})
 
 	t.Run("ListFeedsInWindow", func(t *testing.T) {
-		p := &fakeFeedsInWindowForAI{}
-		h := newFilterTestHandler(WithFeedsInWindowForAIMaterialUsecase(p), WithSourceUse(&fakeSourceUseUsecase{hosts: hosts}))
+		p := &fakeFeedsInWindow{}
+		h := newFilterTestHandler(WithFeedsInWindowUsecase(p), WithSourceUse(&fakeSourceUseUsecase{hosts: hosts}))
 		_, err := h.ListFeedsInWindow(t.Context(), connect.NewRequest(&datahubv1.ListFeedsInWindowRequest{
 			From: "2026-06-01T00:00:00Z", To: "2026-06-02T00:00:00Z",
 		}))
 		require.NoError(t, err)
 		assert.Equal(t, hosts, p.gotHosts)
 
-		p2 := &fakeFeedsInWindowForAI{}
-		h2 := newFilterTestHandler(WithFeedsInWindowForAIMaterialUsecase(p2), WithSourceUse(&fakeSourceUseUsecase{err: hostErr}))
+		p2 := &fakeFeedsInWindow{}
+		h2 := newFilterTestHandler(WithFeedsInWindowUsecase(p2), WithSourceUse(&fakeSourceUseUsecase{err: hostErr}))
 		_, err = h2.ListFeedsInWindow(t.Context(), connect.NewRequest(&datahubv1.ListFeedsInWindowRequest{
 			From: "2026-06-01T00:00:00Z", To: "2026-06-02T00:00:00Z",
 		}))
@@ -251,23 +252,23 @@ func TestListProcedures_PassHostsAndFailClosedOnError(t *testing.T) {
 	})
 
 	t.Run("ListRecentArticles", func(t *testing.T) {
-		p := &fakeRecentForAI{}
-		h := newFilterTestHandler(WithRecentArticlesForAIMaterialPort(p), WithSourceUse(&fakeSourceUseUsecase{hosts: hosts}))
+		p := &fakeRecentRecording{}
+		h := NewHandler(nil, nil, nil, nil, nil, &fakeSystemUser{}, p, slog.New(slog.DiscardHandler), WithSourceUse(&fakeSourceUseUsecase{hosts: hosts}))
 		_, err := h.ListRecentArticles(t.Context(), connect.NewRequest(&datahubv1.ListRecentArticlesRequest{}))
 		require.NoError(t, err)
 		assert.Equal(t, hosts, p.gotHosts)
 		assert.Equal(t, defaultRecentLimit, p.gotLimit)
 
-		p2 := &fakeRecentForAI{}
-		h2 := newFilterTestHandler(WithRecentArticlesForAIMaterialPort(p2), WithSourceUse(&fakeSourceUseUsecase{err: hostErr}))
+		p2 := &fakeRecentRecording{}
+		h2 := NewHandler(nil, nil, nil, nil, nil, &fakeSystemUser{}, p2, slog.New(slog.DiscardHandler), WithSourceUse(&fakeSourceUseUsecase{err: hostErr}))
 		_, err = h2.ListRecentArticles(t.Context(), connect.NewRequest(&datahubv1.ListRecentArticlesRequest{}))
 		assert.Equal(t, connect.CodeUnavailable, connect.CodeOf(err))
 		assert.False(t, p2.called)
 	})
 
 	t.Run("FetchArticlesByTag", func(t *testing.T) {
-		p := &fakeFetchByTagForAI{}
-		h := newFilterTestHandler(WithFetchArticlesByTagForAIMaterialPort(p), WithSourceUse(&fakeSourceUseUsecase{hosts: hosts}))
+		p := &fakeFetchByTag{}
+		h := newFilterTestHandler(WithRAGToolPorts(nil, p), WithSourceUse(&fakeSourceUseUsecase{hosts: hosts}))
 		_, err := h.FetchArticlesByTag(t.Context(), connect.NewRequest(&datahubv1.FetchArticlesByTagRequest{
 			TagName: "ai", Limit: 10, UserId: userID,
 		}))
@@ -276,8 +277,8 @@ func TestListProcedures_PassHostsAndFailClosedOnError(t *testing.T) {
 		require.NotNil(t, p.gotUser)
 		assert.Equal(t, uuid.MustParse(userID), *p.gotUser)
 
-		p2 := &fakeFetchByTagForAI{}
-		h2 := newFilterTestHandler(WithFetchArticlesByTagForAIMaterialPort(p2), WithSourceUse(&fakeSourceUseUsecase{err: hostErr}))
+		p2 := &fakeFetchByTag{}
+		h2 := newFilterTestHandler(WithRAGToolPorts(nil, p2), WithSourceUse(&fakeSourceUseUsecase{err: hostErr}))
 		_, err = h2.FetchArticlesByTag(t.Context(), connect.NewRequest(&datahubv1.FetchArticlesByTagRequest{
 			TagName: "ai", Limit: 10, UserId: userID,
 		}))

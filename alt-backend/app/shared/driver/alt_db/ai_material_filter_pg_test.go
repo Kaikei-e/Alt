@@ -112,15 +112,15 @@ func TestAIMaterialHostFilterPG_MatchesNormalizedHostsAndExcludesOthers(t *testi
 	require.Len(t, feedsPage.Feeds, 1)
 	assert.Equal(t, feedAccepted.String(), feedsPage.Feeds[0].ID)
 
-	recent, err := articleRepo.FetchRecentArticlesForAIMaterial(ctx, baseTime.Add(-time.Hour), 50, allowed)
+	recent, err := articleRepo.FetchRecentArticles(ctx, baseTime.Add(-time.Hour), 50, allowed)
 	require.NoError(t, err)
 	assert.Len(t, recent, 2)
 
-	tagged, err := tagRepo.FetchArticlesByTagNameForAIMaterial(ctx, "news", &userID, nil, 50, allowed)
+	tagged, err := tagRepo.FetchArticlesByTagName(ctx, "news", &userID, nil, 50, allowed)
 	require.NoError(t, err)
 	assert.Len(t, tagged, 2)
 
-	emptyTagged, err := tagRepo.FetchArticlesByTagNameForAIMaterial(ctx, "news", &userID, nil, 50, []string{})
+	emptyTagged, err := tagRepo.FetchArticlesByTagName(ctx, "news", &userID, nil, 50, []string{})
 	require.NoError(t, err)
 	assert.Empty(t, emptyTagged)
 }

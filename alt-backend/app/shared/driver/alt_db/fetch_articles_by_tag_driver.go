@@ -72,12 +72,6 @@ const fetchArticlesByTagNamePaginatedWithUserQuery = `
 	ORDER BY a.created_at DESC, a.id DESC
 `
 
-// FetchArticlesByTag retrieves articles associated with a specific tag for the Tag Trail feature.
-// Uses cursor-based pagination (by created_at) for efficient traversal.
-func (r *TagRepository) FetchArticlesByTag(ctx context.Context, tagID string, cursor *time.Time, limit int) ([]*domain.TagTrailArticle, error) {
-	return r.FetchArticlesByTagForUser(ctx, tagID, userIDFromContext(ctx), cursor, limit)
-}
-
 // FetchArticlesByTagForUser retrieves articles associated with a specific tag owned by userID.
 func (r *TagRepository) FetchArticlesByTagForUser(ctx context.Context, tagID string, userID *uuid.UUID, cursor *time.Time, limit int) ([]*domain.TagTrailArticle, error) {
 	if r.pool == nil {
@@ -125,14 +119,7 @@ func (r *TagRepository) FetchArticlesByTagForUser(ctx context.Context, tagID str
 	return articles, nil
 }
 
-// FetchArticlesByTagName retrieves articles associated with a specific tag name across all feeds.
-// This allows searching for articles by tag name rather than a specific feed_tag_id,
-// enabling cross-feed tag discovery for the Tag Trail feature.
-func (r *TagRepository) FetchArticlesByTagName(ctx context.Context, tagName string, cursor *time.Time, limit int) ([]*domain.TagTrailArticle, error) {
-	return r.FetchArticlesByTagNameForUser(ctx, tagName, userIDFromContext(ctx), cursor, limit)
-}
-
-var fetchArticlesByTagNameFirstPageForAIMaterialQuery = `
+var fetchArticlesByTagNameFirstPageQuery = `
 	WITH tagged AS MATERIALIZED (
 		SELECT DISTINCT a.id, a.created_at
 		FROM feed_tags ft
@@ -148,7 +135,7 @@ var fetchArticlesByTagNameFirstPageForAIMaterialQuery = `
 	ORDER BY a.created_at DESC, a.id DESC
 `
 
-var fetchArticlesByTagNamePaginatedForAIMaterialQuery = `
+var fetchArticlesByTagNamePaginatedQuery = `
 	WITH tagged AS MATERIALIZED (
 		SELECT DISTINCT a.id, a.created_at
 		FROM feed_tags ft
@@ -165,8 +152,8 @@ var fetchArticlesByTagNamePaginatedForAIMaterialQuery = `
 	ORDER BY a.created_at DESC, a.id DESC
 `
 
-// FetchArticlesByTagNameForAIMaterial retrieves tagged articles from allowedHosts owned by userID.
-func (r *TagRepository) FetchArticlesByTagNameForAIMaterial(ctx context.Context, tagName string, userID *uuid.UUID, cursor *time.Time, limit int, allowedHosts []string) ([]*domain.TagTrailArticle, error) {
+// FetchArticlesByTagName retrieves tagged articles from allowedHosts owned by userID.
+func (r *TagRepository) FetchArticlesByTagName(ctx context.Context, tagName string, userID *uuid.UUID, cursor *time.Time, limit int, allowedHosts []string) ([]*domain.TagTrailArticle, error) {
 	if r.pool == nil {
 		return nil, errors.New("database connection not available")
 	}
@@ -178,16 +165,16 @@ func (r *TagRepository) FetchArticlesByTagNameForAIMaterial(ctx context.Context,
 	var query string
 	var args []interface{}
 	if cursor == nil {
-		query = fetchArticlesByTagNameFirstPageForAIMaterialQuery
+		query = fetchArticlesByTagNameFirstPageQuery
 		args = []interface{}{tagName, *userID, limit, hosts}
 	} else {
-		query = fetchArticlesByTagNamePaginatedForAIMaterialQuery
+		query = fetchArticlesByTagNamePaginatedQuery
 		args = []interface{}{tagName, *userID, cursor, limit, hosts}
 	}
 
 	rows, err := r.pool.Query(ctx, query, args...)
 	if err != nil {
-		logger.Logger.ErrorContext(ctx, "error fetching articles by tag name for ai material", "error", err, "tagName", tagName)
+		logger.Logger.ErrorContext(ctx, "error fetching articles by tag name", "error", err, "tagName", tagName)
 		return nil, errors.New("error fetching articles by tag name")
 	}
 	defer rows.Close()

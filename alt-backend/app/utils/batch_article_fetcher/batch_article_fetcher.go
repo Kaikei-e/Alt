@@ -25,6 +25,7 @@ type FetchResult struct {
 // This allows dependency injection for testing
 type GatewayFactory func() *fetch_article_gateway.FetchArticleGateway
 
+// BatchArticleFetcher handles batch fetching of articles with domain-based rate limiting
 type BatchArticleFetcher struct {
 	rateLimiter    *rate_limiter.HostRateLimiter
 	httpClient     *http.Client
@@ -32,6 +33,7 @@ type BatchArticleFetcher struct {
 	gatewayFactory GatewayFactory
 }
 
+// NewBatchArticleFetcher creates a new BatchArticleFetcher
 func NewBatchArticleFetcher(
 	rateLimiter *rate_limiter.HostRateLimiter,
 	httpClient *http.Client,
@@ -42,6 +44,8 @@ func NewBatchArticleFetcher(
 	})
 }
 
+// NewBatchArticleFetcherWithFactory creates a new BatchArticleFetcher with a custom gateway factory
+// This is useful for testing with custom SSRF validators
 func NewBatchArticleFetcherWithFactory(
 	rateLimiter *rate_limiter.HostRateLimiter,
 	httpClient *http.Client,
@@ -125,6 +129,7 @@ func (b *BatchArticleFetcher) processDomainGroup(ctx context.Context, domain str
 			mu.Unlock()
 			continue
 		}
+		// Fetch article content (HTML)
 		htmlContent, err := gateway.FetchArticleContents(ctx, urlStr)
 
 		// Extract title and text from HTML (matching fetchArticleContent behavior)

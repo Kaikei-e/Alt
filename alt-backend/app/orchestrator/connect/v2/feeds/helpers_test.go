@@ -131,7 +131,7 @@ func TestGetUnreadFeeds_CursorRoundTripKeepsSubSecondPrecision(t *testing.T) {
 
 	handler := NewHandler(FeedHandlerDeps{
 		CachedFeedList: cached_feed_list_usecase.NewCachedFeedListUsecase(nil, port, nil),
-		ResolveArticle: resolve_article_usecase.New(nil, nil),
+		ResolveArticle: resolve_article_usecase.New(nil, nil, stubAllowFetchPolicy{}, stubAllowSourceUse{}),
 	}, &config.Config{}, slog.Default())
 	ctx := createAuthContext()
 
@@ -227,7 +227,7 @@ func TestGetReadFeeds_CursorUsesReadAtAndReturnsPage2(t *testing.T) {
 	gw := fetch_feed_gateway.NewFetchFeedsGateway(store)
 	handler := NewHandler(FeedHandlerDeps{
 		FetchReadFeedsCursor: fetch_feed_usecase.NewFetchReadFeedsListCursorUsecase(gw),
-		ResolveArticle:       resolve_article_usecase.New(nil, nil),
+		ResolveArticle:       resolve_article_usecase.New(nil, nil, stubAllowFetchPolicy{}, stubAllowSourceUse{}),
 	}, &config.Config{}, slog.Default())
 	ctx := createAuthContext()
 
@@ -277,7 +277,7 @@ func TestGetFavoriteFeeds_CursorUsesFavoriteCreatedAtAndReturnsPage2(t *testing.
 	gw := fetch_feed_gateway.NewFetchFeedsGateway(store)
 	handler := NewHandler(FeedHandlerDeps{
 		FetchFavoriteFeedsCursor: fetch_feed_usecase.NewFetchFavoriteFeedsListCursorUsecase(gw),
-		ResolveArticle:           resolve_article_usecase.New(nil, nil),
+		ResolveArticle:           resolve_article_usecase.New(nil, nil, stubAllowFetchPolicy{}, stubAllowSourceUse{}),
 	}, &config.Config{}, slog.Default())
 	ctx := createAuthContext()
 
@@ -339,7 +339,7 @@ func TestGetReadAndFavoriteFeeds_MissingCursorAtReturnsError(t *testing.T) {
 	handler := NewHandler(FeedHandlerDeps{
 		FetchReadFeedsCursor:     fetch_feed_usecase.NewFetchReadFeedsListCursorUsecase(portStub),
 		FetchFavoriteFeedsCursor: fetch_feed_usecase.NewFetchFavoriteFeedsListCursorUsecase(portStub),
-		ResolveArticle:           resolve_article_usecase.New(nil, nil),
+		ResolveArticle:           resolve_article_usecase.New(nil, nil, stubAllowFetchPolicy{}, stubAllowSourceUse{}),
 	}, &config.Config{}, slog.Default())
 	ctx := createAuthContext()
 
@@ -358,7 +358,7 @@ func TestGetFeedTags_NormalizesUUID(t *testing.T) {
 	store := &fakeFeedTagStore{}
 	handler := NewHandler(FeedHandlerDeps{
 		FeedTagStore:   store,
-		ResolveArticle: resolve_article_usecase.New(nil, nil),
+		ResolveArticle: resolve_article_usecase.New(nil, nil, stubAllowFetchPolicy{}, stubAllowSourceUse{}),
 	}, &config.Config{}, slog.Default())
 	ctx := createAuthContext()
 
@@ -376,7 +376,7 @@ func TestGetFeedTags_RejectsMalformedUUID(t *testing.T) {
 	store := &fakeFeedTagStore{}
 	handler := NewHandler(FeedHandlerDeps{
 		FeedTagStore:   store,
-		ResolveArticle: resolve_article_usecase.New(nil, nil),
+		ResolveArticle: resolve_article_usecase.New(nil, nil, stubAllowFetchPolicy{}, stubAllowSourceUse{}),
 	}, &config.Config{}, slog.Default())
 	ctx := createAuthContext()
 
@@ -404,7 +404,7 @@ func TestGetFeedTags_CursorRoundTripKeepsSubSecondPrecision(t *testing.T) {
 
 	handler := NewHandler(FeedHandlerDeps{
 		FeedTagStore:   store,
-		ResolveArticle: resolve_article_usecase.New(nil, nil),
+		ResolveArticle: resolve_article_usecase.New(nil, nil, stubAllowFetchPolicy{}, stubAllowSourceUse{}),
 	}, &config.Config{}, slog.Default())
 	ctx := createAuthContext()
 	feedID := uuid.MustParse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa").String()

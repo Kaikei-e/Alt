@@ -31,7 +31,7 @@ ORDER BY a.created_at DESC, a.id DESC
 OFFSET $3
 LIMIT $4`
 
-// FetchRecapArticles retrieves recap-ready articles from allowedHosts with deterministic ordering.
+// FetchRecapArticles retrieves recap-ready articles with deterministic ordering.
 func (r *RecapRepository) FetchRecapArticles(ctx context.Context, query domain.RecapArticlesQuery, allowedHosts []string) (*domain.RecapArticlesPage, error) {
 	if r == nil || r.pool == nil {
 		return nil, errors.New("database connection not available")

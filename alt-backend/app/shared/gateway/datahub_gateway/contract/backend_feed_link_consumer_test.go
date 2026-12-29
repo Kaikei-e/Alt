@@ -278,7 +278,7 @@ func TestListFeedLinkDomainsContract(t *testing.T) {
 		}).
 		ExecuteTest(t, func(config consumer.MockServerConfig) error {
 			gw := datahub_gateway.NewFeedLinkGateway(newDataHubServiceClient(config))
-			domains, err := gw.ListFeedLinkDomains(context.Background())
+			domains, err := gw.ListFeedLinkDomains(context.Background(), false)
 			if err != nil {
 				return fmt.Errorf("ListFeedLinkDomains failed: %w", err)
 			}

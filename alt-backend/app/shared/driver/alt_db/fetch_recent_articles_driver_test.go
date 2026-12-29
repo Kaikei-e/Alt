@@ -32,6 +32,7 @@ func TestAltDBRepository_FetchRecentArticles_Success(t *testing.T) {
 	ctx := context.Background()
 	since := time.Now().Add(-24 * time.Hour)
 	limit := 10
+	hosts := []string{"example.com"}
 
 	articleID := uuid.New()
 	feedID := uuid.New()
@@ -47,10 +48,10 @@ func TestAltDBRepository_FetchRecentArticles_Success(t *testing.T) {
 	)
 
 	mock.ExpectQuery("SELECT").
-		WithArgs(pgxmock.AnyArg(), limit).
+		WithArgs(pgxmock.AnyArg(), hosts, limit).
 		WillReturnRows(articleRows)
 
-	articles, err := repo.FetchRecentArticles(ctx, since, limit)
+	articles, err := repo.FetchRecentArticles(ctx, since, limit, hosts)
 	require.NoError(t, err)
 	assert.Len(t, articles, 1)
 	assert.Equal(t, articleID, articles[0].ID)
@@ -75,6 +76,7 @@ func TestAltDBRepository_FetchRecentArticles_MultipleArticles(t *testing.T) {
 	ctx := context.Background()
 	since := time.Now().Add(-24 * time.Hour)
 	limit := 10
+	hosts := []string{"example.com"}
 
 	article1ID := uuid.New()
 	article2ID := uuid.New()
@@ -89,10 +91,10 @@ func TestAltDBRepository_FetchRecentArticles_MultipleArticles(t *testing.T) {
 		AddRow(article2ID, feedID, "Article 2", "https://example.com/2", "Content 2", nil, nil, time2, []string{})
 
 	mock.ExpectQuery("SELECT").
-		WithArgs(pgxmock.AnyArg(), limit).
+		WithArgs(pgxmock.AnyArg(), hosts, limit).
 		WillReturnRows(articleRows)
 
-	articles, err := repo.FetchRecentArticles(ctx, since, limit)
+	articles, err := repo.FetchRecentArticles(ctx, since, limit, hosts)
 	require.NoError(t, err)
 	assert.Len(t, articles, 2)
 	assert.Equal(t, "Article 1", articles[0].Title)
@@ -112,16 +114,17 @@ func TestAltDBRepository_FetchRecentArticles_EmptyResult(t *testing.T) {
 	ctx := context.Background()
 	since := time.Now().Add(-24 * time.Hour)
 	limit := 10
+	hosts := []string{"example.com"}
 
 	articleRows := pgxmock.NewRows([]string{
 		"id", "feed_id", "title", "url", "content", "published_at", "pub_date", "created_at", "tags",
 	})
 
 	mock.ExpectQuery("SELECT").
-		WithArgs(pgxmock.AnyArg(), limit).
+		WithArgs(pgxmock.AnyArg(), hosts, limit).
 		WillReturnRows(articleRows)
 
-	articles, err := repo.FetchRecentArticles(ctx, since, limit)
+	articles, err := repo.FetchRecentArticles(ctx, since, limit, hosts)
 	require.NoError(t, err)
 	assert.Empty(t, articles)
 
@@ -134,7 +137,7 @@ func TestAltDBRepository_FetchRecentArticles_NilRepository(t *testing.T) {
 	limit := 10
 
 	var repo *ArticleRepository
-	_, err := repo.FetchRecentArticles(ctx, since, limit)
+	_, err := repo.FetchRecentArticles(ctx, since, limit, nil)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "database connection not available")
 }
@@ -145,7 +148,7 @@ func TestAltDBRepository_FetchRecentArticles_NilPool(t *testing.T) {
 	limit := 10
 
 	repo := &ArticleRepository{}
-	_, err := repo.FetchRecentArticles(ctx, since, limit)
+	_, err := repo.FetchRecentArticles(ctx, since, limit, nil)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "database connection not available")
 }
@@ -158,34 +161,34 @@ func TestAltDBRepository_FetchRecentArticles_LimitBounds(t *testing.T) {
 	repo := &ArticleRepository{pool: mock}
 	ctx := context.Background()
 	since := time.Now().Add(-24 * time.Hour)
+	hosts := []string{"example.com"}
 
 	t.Run("negative limit fetches all articles (no limit)", func(t *testing.T) {
 		articleRows := pgxmock.NewRows([]string{
 			"id", "feed_id", "title", "url", "content", "published_at", "pub_date", "created_at", "tags",
 		})
 
-		// When limit <= 0, no LIMIT clause is applied (only time constraint)
+		// When limit <= 0, no LIMIT clause is applied (only time constraint and host filter)
 		mock.ExpectQuery("SELECT").
-			WithArgs(pgxmock.AnyArg()).
+			WithArgs(pgxmock.AnyArg(), hosts).
 			WillReturnRows(articleRows)
 
-		_, err := repo.FetchRecentArticles(ctx, since, -1)
+		_, err := repo.FetchRecentArticles(ctx, since, -1, hosts)
 		require.NoError(t, err)
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
 	t.Run("zero limit means no limit - only time constraint", func(t *testing.T) {
-
 		articleRows := pgxmock.NewRows([]string{
 			"id", "feed_id", "title", "url", "content", "published_at", "pub_date", "created_at", "tags",
 		})
 
-		// When limit=0, query should only have 'since' parameter (no LIMIT clause)
+		// When limit=0, query should only have 'since' and host filter parameters (no LIMIT clause)
 		mock.ExpectQuery("SELECT").
-			WithArgs(pgxmock.AnyArg()).
+			WithArgs(pgxmock.AnyArg(), hosts).
 			WillReturnRows(articleRows)
 
-		_, err := repo.FetchRecentArticles(ctx, since, 0)
+		_, err := repo.FetchRecentArticles(ctx, since, 0, hosts)
 		require.NoError(t, err)
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
@@ -196,10 +199,10 @@ func TestAltDBRepository_FetchRecentArticles_LimitBounds(t *testing.T) {
 		})
 
 		mock.ExpectQuery("SELECT").
-			WithArgs(pgxmock.AnyArg(), 50).
+			WithArgs(pgxmock.AnyArg(), hosts, 50).
 			WillReturnRows(articleRows)
 
-		_, err := repo.FetchRecentArticles(ctx, since, 50)
+		_, err := repo.FetchRecentArticles(ctx, since, 50, hosts)
 		require.NoError(t, err)
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
@@ -215,19 +218,20 @@ func TestAltDBRepository_FetchRecentArticles_QueryError(t *testing.T) {
 	ctx := context.Background()
 	since := time.Now().Add(-24 * time.Hour)
 	limit := 10
+	hosts := []string{"example.com"}
 
 	mock.ExpectQuery("SELECT").
-		WithArgs(pgxmock.AnyArg(), limit).
+		WithArgs(pgxmock.AnyArg(), hosts, limit).
 		WillReturnError(pgx.ErrNoRows)
 
-	_, err = repo.FetchRecentArticles(ctx, since, limit)
+	_, err = repo.FetchRecentArticles(ctx, since, limit, hosts)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "error fetching recent articles")
 
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-func TestArticleRepository_FetchRecentArticlesForAIMaterial_FiltersByAllowedHosts(t *testing.T) {
+func TestArticleRepository_FetchRecentArticles_FiltersByAllowedHosts(t *testing.T) {
 	mock, err := pgxmock.NewPool()
 	require.NoError(t, err)
 	defer mock.Close()
@@ -245,7 +249,7 @@ func TestArticleRepository_FetchRecentArticlesForAIMaterial_FiltersByAllowedHost
 			WithArgs(since, hosts).
 			WillReturnRows(pgxmock.NewRows(cols).AddRow(articleID, feedID, "T", "https://alpha.example.com/1", "C", nil, nil, since, []string{}))
 
-		got, err := repo.FetchRecentArticlesForAIMaterial(ctx, since, 0, hosts)
+		got, err := repo.FetchRecentArticles(ctx, since, 0, hosts)
 		require.NoError(t, err)
 		require.Len(t, got, 1)
 		assert.NoError(t, mock.ExpectationsWereMet())
@@ -256,7 +260,7 @@ func TestArticleRepository_FetchRecentArticlesForAIMaterial_FiltersByAllowedHost
 			WithArgs(since, hosts, 50).
 			WillReturnRows(pgxmock.NewRows(cols).AddRow(articleID, feedID, "T", "https://alpha.example.com/1", "C", nil, nil, since, []string{}))
 
-		got, err := repo.FetchRecentArticlesForAIMaterial(ctx, since, 50, hosts)
+		got, err := repo.FetchRecentArticles(ctx, since, 50, hosts)
 		require.NoError(t, err)
 		require.Len(t, got, 1)
 		assert.NoError(t, mock.ExpectationsWereMet())
@@ -267,7 +271,7 @@ func TestArticleRepository_FetchRecentArticlesForAIMaterial_FiltersByAllowedHost
 			WithArgs(since, []string{}).
 			WillReturnRows(pgxmock.NewRows(cols))
 
-		got, err := repo.FetchRecentArticlesForAIMaterial(ctx, since, 0, nil)
+		got, err := repo.FetchRecentArticles(ctx, since, 0, nil)
 		require.NoError(t, err)
 		assert.Empty(t, got)
 		assert.NoError(t, mock.ExpectationsWereMet())

@@ -66,6 +66,7 @@ func DefaultConfig() Config {
 	}
 }
 
+// FetchArticleTagsGateway implements the port for fetching article tags.
 type FetchArticleTagsGateway struct {
 	db      tagStore
 	article articleReader
@@ -76,6 +77,11 @@ type FetchArticleTagsGateway struct {
 	sfGroup singleflight.Group // deduplicates concurrent on-the-fly generation for the same articleID
 }
 
+// NewFetchArticleTagsGatewayWithMQHub creates a new gateway with mq-hub client for on-the-fly tag generation.
+//
+// It panics on a nil article reader: the on-the-fly generation path reads the
+// article body through it, and a nil there would surface as a panic on the
+// first article with no tags rather than at boot (CLAUDE.md rule 8).
 func NewFetchArticleTagsGatewayWithMQHub(
 	tags tagStore,
 	article articleReader,
@@ -90,10 +96,13 @@ func NewFetchArticleTagsGatewayWithMQHub(
 	case article == nil:
 		panic("fetch_article_tags_gateway: an article reader is required — the article body read moved to alt-data-hub in ADR-000954 Wave 3")
 	}
-	return NewFetchArticleTagsGatewayWithPolicy(tags, article, mqhubClient, config, quota, domains)
+	return NewFetchArticleTagsGateway(tags, article, mqhubClient, config, quota, domains)
 }
 
-func NewFetchArticleTagsGatewayWithPolicy(
+// NewFetchArticleTagsGateway builds the gateway over any tag generator. Every
+// on-the-fly generation is charged to quota, so a nil quota panics: it would
+// leave generation unbounded without saying so.
+func NewFetchArticleTagsGateway(
 	db tagStore,
 	article articleReader,
 	tagger tagGenerator,
@@ -112,20 +121,6 @@ func NewFetchArticleTagsGatewayWithPolicy(
 		article: article,
 		tagger:  tagger,
 		domains: domains,
-		config:  config,
-		quota:   quota,
-	}
-}
-
-// NewFetchArticleTagsGateway is kept for out-of-scope legacy test wiring; generation panics if domains is nil.
-func NewFetchArticleTagsGateway(db tagStore, article articleReader, tagger tagGenerator, config Config, quota article_tags_quota_port.ArticleTagsQuotaPort) *FetchArticleTagsGateway {
-	if quota == nil {
-		panic("fetch_article_tags_gateway: a tag generation quota port is required")
-	}
-	return &FetchArticleTagsGateway{
-		db:      db,
-		article: article,
-		tagger:  tagger,
 		config:  config,
 		quota:   quota,
 	}
@@ -256,6 +251,7 @@ func singleflightKey(ctx context.Context, articleID string) string {
 }
 
 func (g *FetchArticleTagsGateway) readArticleForTagging(ctx context.Context, articleID string) (*domain.ArticleContent, error) {
+	// 3. Fetch article content for tag generation
 	article, err := g.article.FetchArticleByID(ctx, articleID)
 	if err != nil {
 		logger.Logger.WarnContext(ctx, "failed to fetch article for on-the-fly tag generation",
@@ -271,9 +267,6 @@ func (g *FetchArticleTagsGateway) readArticleForTagging(ctx context.Context, art
 }
 
 func (g *FetchArticleTagsGateway) allowsAutomaticAI(ctx context.Context, articleID, rawURL string) bool {
-	if g.domains == nil {
-		panic("fetch_article_tags_gateway: domain policy reader is required")
-	}
 	parsedURL, err := url.Parse(strings.TrimSpace(rawURL))
 	if err != nil || strings.TrimSpace(parsedURL.Hostname()) == "" {
 		logger.Logger.WarnContext(ctx, "skipping on-the-fly tag generation: invalid article URL",
@@ -295,6 +288,7 @@ func (g *FetchArticleTagsGateway) allowsAutomaticAI(ctx context.Context, article
 	return true
 }
 
+// generateAndPersistTags fetches article content, generates tags via mq-hub, and persists them.
 func (g *FetchArticleTagsGateway) generateAndPersistTags(ctx context.Context, articleID string, article *domain.ArticleContent) ([]*domain.FeedTag, error) {
 	// 4. Generate tags via mq-hub with retry
 	resp, err := g.generateTagsWithRetry(ctx, articleID, article)

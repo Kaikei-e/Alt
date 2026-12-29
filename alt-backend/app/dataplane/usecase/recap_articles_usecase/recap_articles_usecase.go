@@ -29,45 +29,25 @@ type Input struct {
 
 // RecapArticlesUsecase validates recap article queries before delegating to storage.
 type RecapArticlesUsecase struct {
-	repo   recap_articles_port.RecapArticlesPort
-	aiRepo recap_articles_port.RecapArticlesForAIMaterialPort
-	cfg    Config
+	repo recap_articles_port.RecapArticlesPort
+	cfg  Config
 }
 
 // NewRecapArticlesUsecase builds a new usecase instance.
 func NewRecapArticlesUsecase(repo recap_articles_port.RecapArticlesPort, cfg Config) *RecapArticlesUsecase {
+	if repo == nil {
+		panic("recap_articles_usecase: RecapArticlesPort is required")
+	}
 	return &RecapArticlesUsecase{repo: repo, cfg: cfg}
 }
 
-func NewRecapArticlesForAIMaterialUsecase(repo recap_articles_port.RecapArticlesForAIMaterialPort, cfg Config) *RecapArticlesUsecase {
-	if repo == nil {
-		panic("recap_articles_usecase: RecapArticlesForAIMaterialPort is required")
-	}
-	return &RecapArticlesUsecase{aiRepo: repo, cfg: cfg}
-}
-
-// ExecuteForAIMaterial returns paginated recap articles restricted to allowedHosts.
-func (u *RecapArticlesUsecase) ExecuteForAIMaterial(ctx context.Context, input Input, allowedHosts []string) (*domain.RecapArticlesPage, error) {
-	if u.aiRepo == nil {
-		panic("recap_articles_usecase: aiRepo is nil — construct with NewRecapArticlesForAIMaterialUsecase")
-	}
+// Execute returns paginated recap articles for the requested range restricted to allowedHosts.
+func (u *RecapArticlesUsecase) Execute(ctx context.Context, input Input, allowedHosts []string) (*domain.RecapArticlesPage, error) {
 	query, err := u.buildQuery(input)
 	if err != nil {
 		return nil, err
 	}
-	return u.aiRepo.FetchRecapArticlesForAIMaterial(ctx, query, allowedHosts)
-}
-
-// Execute returns paginated recap articles for the requested range.
-func (u *RecapArticlesUsecase) Execute(ctx context.Context, input Input) (*domain.RecapArticlesPage, error) {
-	if u.repo == nil {
-		panic("recap_articles_usecase: repo is nil")
-	}
-	query, err := u.buildQuery(input)
-	if err != nil {
-		return nil, err
-	}
-	return u.repo.FetchRecapArticles(ctx, query)
+	return u.repo.FetchRecapArticles(ctx, query, allowedHosts)
 }
 
 func (u *RecapArticlesUsecase) buildQuery(input Input) (domain.RecapArticlesQuery, error) {

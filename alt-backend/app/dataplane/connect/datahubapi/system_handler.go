@@ -7,6 +7,7 @@ import (
 	"time"
 
 	datahubv1 "alt/gen/proto/services/datahub/v1"
+	"alt/orchestrator/usecase/fetch_recent_articles_usecase"
 	"alt/utils/safeconv"
 
 	"connectrpc.com/connect"
@@ -35,19 +36,12 @@ func (h *Handler) GetSystemUser(ctx context.Context, _ *connect.Request[datahubv
 // silently: a caller that sends nonsense should hear about it during the wave
 // where it is switching protocols, not receive a quietly different window.
 func (h *Handler) ListRecentArticles(ctx context.Context, req *connect.Request[datahubv1.ListRecentArticlesRequest]) (*connect.Response[datahubv1.ListRecentArticlesResponse], error) {
-	if h.recentArticlesForAI == nil {
-		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ListRecentArticles not configured"))
-	}
-
 	withinHours := defaultRecentWithinHours
 	if v := req.Msg.WithinHours; v != nil {
 		if *v <= 0 {
 			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("within_hours must be positive"))
 		}
 		withinHours = int(*v)
-	}
-	if withinHours > 168 {
-		withinHours = 168
 	}
 
 	limit := defaultRecentLimit
@@ -57,26 +51,24 @@ func (h *Handler) ListRecentArticles(ctx context.Context, req *connect.Request[d
 		}
 		limit = int(*v)
 	}
-	if limit > 500 {
-		limit = 500
-	}
 
 	hosts, err := h.loadAIMaterialHosts(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	until := time.Now()
-	since := until.Add(-time.Duration(withinHours) * time.Hour)
-
-	articles, err := h.recentArticlesForAI.FetchRecentArticlesForAIMaterial(ctx, since, limit, hosts)
+	out, err := h.recentArticles.Execute(ctx, fetch_recent_articles_usecase.FetchRecentArticlesInput{
+		WithinHours:  withinHours,
+		Limit:        limit,
+		AllowedHosts: hosts,
+	})
 	if err != nil {
 		h.logger.ErrorContext(ctx, "ListRecentArticles failed", "error", err)
 		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("fetch recent articles: %w", err))
 	}
 
-	items := make([]*datahubv1.RecentArticleItem, len(articles))
-	for i, a := range articles {
+	items := make([]*datahubv1.RecentArticleItem, len(out.Articles))
+	for i, a := range out.Articles {
 		publishedAt := ""
 		if !a.PublishedAt.IsZero() {
 			publishedAt = a.PublishedAt.Format(time.RFC3339)
@@ -93,8 +85,8 @@ func (h *Handler) ListRecentArticles(ctx context.Context, req *connect.Request[d
 
 	return connect.NewResponse(&datahubv1.ListRecentArticlesResponse{
 		Articles: items,
-		Since:    since.Format(time.RFC3339),
-		Until:    until.Format(time.RFC3339),
-		Count:    safeconv.Int32(len(articles)),
+		Since:    out.Since.Format(time.RFC3339),
+		Until:    out.Until.Format(time.RFC3339),
+		Count:    safeconv.Int32(out.Count),
 	}), nil
 }

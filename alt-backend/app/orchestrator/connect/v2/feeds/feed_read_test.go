@@ -113,7 +113,7 @@ func TestHandler_MarkAsRead_FeedNotFound_Returns404(t *testing.T) {
 
 	deps := FeedHandlerDeps{
 		ArticlesReadingStatus: articlesReadingStatusUsecase,
-		ResolveArticle:        resolve_article_usecase.New(nil, nil),
+		ResolveArticle:        resolve_article_usecase.New(nil, nil, stubAllowFetchPolicy{}, stubAllowSourceUse{}),
 	}
 
 	cfg := &config.Config{
@@ -147,7 +147,7 @@ func TestHandler_MarkAsRead_DatabaseError_Returns500(t *testing.T) {
 
 	deps := FeedHandlerDeps{
 		ArticlesReadingStatus: articlesReadingStatusUsecase,
-		ResolveArticle:        resolve_article_usecase.New(nil, nil),
+		ResolveArticle:        resolve_article_usecase.New(nil, nil, stubAllowFetchPolicy{}, stubAllowSourceUse{}),
 	}
 
 	cfg := &config.Config{

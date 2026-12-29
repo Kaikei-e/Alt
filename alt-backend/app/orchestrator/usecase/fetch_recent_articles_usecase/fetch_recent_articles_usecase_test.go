@@ -84,10 +84,11 @@ func TestFetchRecentArticlesUsecase_Execute(t *testing.T) {
 		articles := []*domain.Article{
 			{ID: uuid.New(), Title: "Article 1"},
 		}
-		mockPort.EXPECT().FetchRecentArticles(ctx, gomock.Any(), 100).Return(articles, nil)
+		hosts := []string{"alpha.example.com"}
+		mockPort.EXPECT().FetchRecentArticles(ctx, gomock.Any(), 100, hosts).Return(articles, nil)
 
 		uc := NewFetchRecentArticlesUsecase(mockPort)
-		out, err := uc.Execute(ctx, FetchRecentArticlesInput{WithinHours: 24, Limit: 100})
+		out, err := uc.Execute(ctx, FetchRecentArticlesInput{WithinHours: 24, Limit: 100, AllowedHosts: hosts})
 
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
@@ -102,7 +103,7 @@ func TestFetchRecentArticlesUsecase_Execute(t *testing.T) {
 
 	t.Run("returns error when gateway fails", func(t *testing.T) {
 		mockPort := mocks.NewMockFetchRecentArticlesPort(ctrl)
-		mockPort.EXPECT().FetchRecentArticles(ctx, gomock.Any(), 100).Return(nil, errors.New("db error"))
+		mockPort.EXPECT().FetchRecentArticles(ctx, gomock.Any(), 100, []string(nil)).Return(nil, errors.New("db error"))
 
 		uc := NewFetchRecentArticlesUsecase(mockPort)
 		out, err := uc.Execute(ctx, FetchRecentArticlesInput{WithinHours: 24, Limit: 100})
