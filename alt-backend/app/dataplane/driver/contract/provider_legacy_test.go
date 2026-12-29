@@ -134,6 +134,9 @@ func TestVerifyAltButterflyFacadeContract(t *testing.T) {
 		}
 	}
 
+	// The SSRF check would otherwise resolve the pact's example.com through this machine's DNS.
+	t.Setenv("FEED_ALLOWED_HOSTS", "example.com")
+
 	port := startStubServer(t)
 
 	verifyRequest := provider.VerifyRequest{
