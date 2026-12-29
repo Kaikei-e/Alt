@@ -205,6 +205,7 @@ func mountMediaProcedures(mux *http.ServeMux) {
 		"scheme":              "https",
 		"allowFetchBody":      true,
 		"forceRespectRobots":  true,
+		"aiUse":               "follow_site",
 		"robotsCrawlDelaySec": 5,
 		"robotsDisallowPaths": []string{"/private"},
 		"createdAt":           "2026-07-31T00:00:00Z",

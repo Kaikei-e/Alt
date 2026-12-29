@@ -307,6 +307,7 @@ func TestGetScrapingDomainByDomainContract(t *testing.T) {
 					"scheme":              matchers.Like("https"),
 					"allowFetchBody":      matchers.Like(true),
 					"forceRespectRobots":  matchers.Like(true),
+					"aiUse":               matchers.Regex("off", "^(follow_site|on_request|off)$"),
 					"robotsCrawlDelaySec": matchers.Like(5),
 					"robotsDisallowPaths": matchers.EachLike("/private", 1),
 				}),
@@ -320,6 +321,8 @@ func TestGetScrapingDomainByDomainContract(t *testing.T) {
 			}
 			require.NotNil(t, sd)
 			assert.True(t, sd.AllowFetchBody)
+			assert.Equal(t, domain.AIUseOff, sd.AIUse)
+			assert.False(t, sd.AcceptsRequestedSummary())
 			require.NotNil(t, sd.RobotsCrawlDelaySec)
 			assert.Equal(t, 5, *sd.RobotsCrawlDelaySec)
 			assert.Equal(t, []string{"/private"}, sd.RobotsDisallowPaths)
@@ -358,6 +361,40 @@ func TestGetScrapingDomainByDomainUnknownContract(t *testing.T) {
 			}
 			assert.Nil(t, sd)
 			return nil
+		})
+	require.NoError(t, err)
+}
+
+// TestUpdateScrapingDomainPolicyAIUseContract pins the operator's switch: ai_use travels alone, so the other policy fields keep their values.
+func TestUpdateScrapingDomainPolicyAIUseContract(t *testing.T) {
+	mockProvider := newDataHubPact(t, consumerBackend)
+
+	err := mockProvider.
+		AddInteraction().
+		Given("alt-data-hub has a scraping domain").
+		UponReceiving("an UpdateScrapingDomainPolicy request from alt-backend setting ai_use").
+		WithCompleteRequest(consumer.Request{
+			Method:  "POST",
+			Path:    matchers.String("/services.datahub.v1.DataHubService/UpdateScrapingDomainPolicy"),
+			Headers: jsonHeaders(),
+			Body: map[string]interface{}{
+				"id":     "2b1c3d4e-5f60-4711-8899-aabbccddeeff",
+				"update": map[string]interface{}{"aiUse": "off"},
+			},
+		}).
+		WithCompleteResponse(consumer.Response{
+			Status:  200,
+			Headers: jsonHeaders(),
+			Body:    matchers.MapMatcher{},
+		}).
+		ExecuteTest(t, func(config consumer.MockServerConfig) error {
+			gw := datahub_gateway.NewScrapingDomainGateway(newDataHubServiceClient(config))
+			id, err := parseTestUUID("2b1c3d4e-5f60-4711-8899-aabbccddeeff")
+			if err != nil {
+				return err
+			}
+			off := domain.AIUseOff
+			return gw.UpdatePolicy(context.Background(), id, &domain.ScrapingPolicyUpdate{AIUse: &off})
 		})
 	require.NoError(t, err)
 }

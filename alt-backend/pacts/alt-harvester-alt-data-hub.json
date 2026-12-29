@@ -920,6 +920,7 @@
       "request": {
         "body": {
           "scrapingDomain": {
+            "aiUse": "follow_site",
             "allowFetchBody": true,
             "domain": "example.com",
             "id": "00000000-0000-0000-0000-000000000000",
@@ -935,6 +936,14 @@
         "matchingRules": {
           "body": {
             "$.scrapingDomain": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.scrapingDomain.aiUse": {
               "combine": "AND",
               "matchers": [
                 {
@@ -992,6 +1001,7 @@
       "response": {
         "body": {
           "scrapingDomain": {
+            "aiUse": "follow_site",
             "allowFetchBody": true,
             "createdAt": "2026-07-31T00:00:00Z",
             "domain": "example.com",
@@ -1009,6 +1019,14 @@
         "matchingRules": {
           "body": {
             "$.scrapingDomain": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.scrapingDomain.aiUse": {
               "combine": "AND",
               "matchers": [
                 {
