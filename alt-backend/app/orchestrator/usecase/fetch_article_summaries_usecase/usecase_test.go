@@ -2,6 +2,7 @@ package fetch_article_summaries_usecase
 
 import (
 	"alt/domain"
+	"alt/orchestrator/port/source_use_port"
 	"alt/orchestrator/port/summarize_quota_port"
 	"alt/utils/batch_article_fetcher"
 	"context"
@@ -45,9 +46,11 @@ func (f *fakeRepo) SaveArticle(_ context.Context, url, title, _ string) (string,
 
 type fakeBatchFetcher struct {
 	results map[string]*batch_article_fetcher.FetchResult
+	fetched []string
 }
 
 func (f *fakeBatchFetcher) FetchMultiple(_ context.Context, urls []string) map[string]*batch_article_fetcher.FetchResult {
+	f.fetched = append(f.fetched, urls...)
 	out := make(map[string]*batch_article_fetcher.FetchResult, len(urls))
 	for _, u := range urls {
 		if r, ok := f.results[u]; ok {
@@ -96,7 +99,7 @@ func TestExecute_ExistingArticleGetsSummarized(t *testing.T) {
 		"https://example.com/a": {ID: "id-a", Title: "Article A"},
 	}}
 	summarizer := &fakeSummarizer{summaries: map[string]string{"id-a": "summary a"}}
-	uc := NewUsecase(repo, &fakeBatchFetcher{}, summarizer, &fakeQuota{budget: 1000})
+	uc := NewUsecase(repo, &fakeBatchFetcher{}, summarizer, &fakeQuota{budget: 1000}, stubSourceUse{})
 
 	results := uc.Execute(context.Background(), "user-1", []string{"https://example.com/a"})
 
@@ -114,7 +117,7 @@ func TestExecute_MissingArticleIsFetchedAndSaved(t *testing.T) {
 		"https://example.com/b": {Content: "body", Title: "Article B"},
 	}}
 	summarizer := &fakeSummarizer{summaries: map[string]string{"id-b": "summary b"}}
-	uc := NewUsecase(repo, fetcher, summarizer, &fakeQuota{budget: 1000})
+	uc := NewUsecase(repo, fetcher, summarizer, &fakeQuota{budget: 1000}, stubSourceUse{})
 
 	results := uc.Execute(context.Background(), "user-1", []string{"https://example.com/b"})
 
@@ -124,7 +127,7 @@ func TestExecute_MissingArticleIsFetchedAndSaved(t *testing.T) {
 
 func TestExecute_SkipsURLsThatFailToResolve(t *testing.T) {
 	repo := &fakeRepo{byURLErr: map[string]error{"https://example.com/broken": errors.New("db down")}}
-	uc := NewUsecase(repo, &fakeBatchFetcher{}, &fakeSummarizer{}, &fakeQuota{budget: 1000})
+	uc := NewUsecase(repo, &fakeBatchFetcher{}, &fakeSummarizer{}, &fakeQuota{budget: 1000}, stubSourceUse{})
 
 	results := uc.Execute(context.Background(), "user-1", []string{"https://example.com/broken"})
 
@@ -136,7 +139,7 @@ func TestExecute_SkipsURLsWhereFetchFails(t *testing.T) {
 	fetcher := &fakeBatchFetcher{results: map[string]*batch_article_fetcher.FetchResult{
 		"https://example.com/fail": {Error: errors.New("fetch failed")},
 	}}
-	uc := NewUsecase(repo, fetcher, &fakeSummarizer{}, &fakeQuota{budget: 1000})
+	uc := NewUsecase(repo, fetcher, &fakeSummarizer{}, &fakeQuota{budget: 1000}, stubSourceUse{})
 
 	results := uc.Execute(context.Background(), "user-1", []string{"https://example.com/fail"})
 
@@ -148,7 +151,7 @@ func TestExecute_SkipsURLsWhereSummarizeFails(t *testing.T) {
 		"https://example.com/a": {ID: "id-a", Title: "Article A"},
 	}}
 	summarizer := &fakeSummarizer{errs: map[string]error{"id-a": errors.New("llm down")}}
-	uc := NewUsecase(repo, &fakeBatchFetcher{}, summarizer, &fakeQuota{budget: 1000})
+	uc := NewUsecase(repo, &fakeBatchFetcher{}, summarizer, &fakeQuota{budget: 1000}, stubSourceUse{})
 
 	results := uc.Execute(context.Background(), "user-1", []string{"https://example.com/a"})
 
@@ -160,7 +163,7 @@ func TestExecute_CleansMarkdownFromSummary(t *testing.T) {
 		"https://example.com/a": {ID: "id-a", Title: "Article A"},
 	}}
 	summarizer := &fakeSummarizer{summaries: map[string]string{"id-a": "```summary with code block```"}}
-	uc := NewUsecase(repo, &fakeBatchFetcher{}, summarizer, &fakeQuota{budget: 1000})
+	uc := NewUsecase(repo, &fakeBatchFetcher{}, summarizer, &fakeQuota{budget: 1000}, stubSourceUse{})
 
 	results := uc.Execute(context.Background(), "user-1", []string{"https://example.com/a"})
 
@@ -179,11 +182,26 @@ func manyArticles(n int, prefix string) (*fakeRepo, []string) {
 	return repo, urls
 }
 
+type stubSourceUse struct {
+	checkFn func(rawURL string) error
+}
+
+func (s stubSourceUse) CheckRequestedSummary(_ context.Context, rawURL string) error {
+	if s.checkFn != nil {
+		return s.checkFn(rawURL)
+	}
+	return nil
+}
+
+func (s stubSourceUse) IsSummaryUnavailable(_ context.Context, _ string) (bool, error) {
+	return false, nil
+}
+
 func TestExecute_UncachedItemsBeyondBudgetAreSkippedWithoutGeneration(t *testing.T) {
 	repo, urls := manyArticles(50, "u")
 	summarizer := &fakeSummarizer{}
 	quota := &fakeQuota{budget: 10}
-	uc := NewUsecase(repo, &fakeBatchFetcher{}, summarizer, quota)
+	uc := NewUsecase(repo, &fakeBatchFetcher{}, summarizer, quota, stubSourceUse{})
 
 	results := uc.Execute(context.Background(), "user-1", urls)
 
@@ -203,7 +221,7 @@ func TestExecute_CachedItemsAreReturnedAndNeverCharged(t *testing.T) {
 	}
 	summarizer := &fakeSummarizer{cached: cached}
 	quota := &fakeQuota{budget: 0}
-	uc := NewUsecase(repo, &fakeBatchFetcher{}, summarizer, quota)
+	uc := NewUsecase(repo, &fakeBatchFetcher{}, summarizer, quota, stubSourceUse{})
 
 	results := uc.Execute(context.Background(), "user-1", urls)
 
@@ -216,7 +234,7 @@ func TestExecute_CachedItemsAfterExhaustionAreStillReturned(t *testing.T) {
 	repo, urls := manyArticles(6, "m")
 	summarizer := &fakeSummarizer{cached: map[string]string{"m-4": "cached four", "m-5": "cached five"}}
 	quota := &fakeQuota{budget: 1}
-	uc := NewUsecase(repo, &fakeBatchFetcher{}, summarizer, quota)
+	uc := NewUsecase(repo, &fakeBatchFetcher{}, summarizer, quota, stubSourceUse{})
 
 	results := uc.Execute(context.Background(), "user-1", urls)
 
@@ -229,5 +247,42 @@ func TestExecute_CachedItemsAfterExhaustionAreStillReturned(t *testing.T) {
 }
 
 func TestNewUsecase_PanicsWithoutQuotaPort(t *testing.T) {
-	assert.Panics(t, func() { NewUsecase(&fakeRepo{}, &fakeBatchFetcher{}, &fakeSummarizer{}, nil) })
+	assert.Panics(t, func() { NewUsecase(&fakeRepo{}, &fakeBatchFetcher{}, &fakeSummarizer{}, nil, stubSourceUse{}) })
+	assert.Panics(t, func() { NewUsecase(&fakeRepo{}, &fakeBatchFetcher{}, &fakeSummarizer{}, &fakeQuota{budget: 1}, nil) })
+}
+
+func TestExecute_RefusesReadingOnlyAndLookupFailureWithoutFetchingOrCharging(t *testing.T) {
+	repo := &fakeRepo{byURL: map[string]*domain.ArticleContent{
+		"https://allowed.example.com/1":  {ID: "a1", URL: "https://allowed.example.com/1", Title: "Allowed"},
+		"https://readonly.example.com/1": {ID: "r1", URL: "https://readonly.example.com/1", Title: "Readonly"},
+	}}
+	fetcher := &fakeBatchFetcher{results: map[string]*batch_article_fetcher.FetchResult{
+		"https://missing-allowed.example.com/1": {Title: "MA", Content: "body"},
+	}}
+	summarizer := &fakeSummarizer{}
+	quota := &fakeQuota{budget: 10}
+	sourceUse := stubSourceUse{checkFn: func(rawURL string) error {
+		switch rawURL {
+		case "https://readonly.example.com/1", "https://missing-readonly.example.com/1":
+			return source_use_port.ErrReadingOnly
+		case "https://err.example.com/1":
+			return &source_use_port.PolicyUnavailableError{Host: "err.example.com", Cause: errors.New("boom")}
+		default:
+			return nil
+		}
+	}}
+	uc := NewUsecase(repo, fetcher, summarizer, quota, sourceUse)
+
+	results := uc.Execute(context.Background(), "user-1", []string{
+		"https://allowed.example.com/1",
+		"https://readonly.example.com/1",
+		"https://missing-readonly.example.com/1",
+		"https://err.example.com/1",
+		"https://missing-allowed.example.com/1",
+	})
+
+	assert.Len(t, results, 2)
+	assert.Equal(t, []string{"https://missing-allowed.example.com/1"}, fetcher.fetched)
+	assert.Equal(t, 2, quota.charges)
+	assert.Equal(t, 2, summarizer.ensureCalls)
 }

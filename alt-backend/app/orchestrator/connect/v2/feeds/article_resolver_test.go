@@ -65,9 +65,22 @@ func (s *stubArticleStore) SaveArticleSummary(_ context.Context, articleID, _, _
 	return s.err
 }
 
+type stubAllowFetchPolicy struct{}
+
+func (stubAllowFetchPolicy) CanFetchArticle(_ context.Context, _ string) (bool, error) {
+	return true, nil
+}
+
+type stubAllowSourceUse struct{}
+
+func (stubAllowSourceUse) CheckRequestedSummary(_ context.Context, _ string) error { return nil }
+func (stubAllowSourceUse) IsSummaryUnavailable(_ context.Context, _ string) (bool, error) {
+	return false, nil
+}
+
 func newResolveArticleHandler(store *stubArticleStore) *Handler {
 	logger.InitLogger()
-	uc := resolve_article_usecase.New(store, &stubExtractor{})
+	uc := resolve_article_usecase.NewWithPolicies(store, &stubExtractor{}, stubAllowFetchPolicy{}, stubAllowSourceUse{})
 	return NewHandler(FeedHandlerDeps{
 		ArticleStore:   store,
 		ResolveArticle: uc,
@@ -191,7 +204,7 @@ func TestStream_FetchedPage(t *testing.T) {
 		store := &stubArticleStore{savedID: "saved-id"}
 		handler := NewHandler(FeedHandlerDeps{
 			ArticleStore:       store,
-			ResolveArticle:     resolve_article_usecase.New(store, page),
+			ResolveArticle:     resolve_article_usecase.NewWithPolicies(store, page, stubAllowFetchPolicy{}, stubAllowSourceUse{}),
 			PreProcessorClient: preprocessor_connect.NewConnectPreProcessorClientWithHTTPClient(model.URL, model.Client()),
 		}, &config.Config{}, slog.Default())
 		userCtx, err := domain.GetUserFromContext(createAuthContext())

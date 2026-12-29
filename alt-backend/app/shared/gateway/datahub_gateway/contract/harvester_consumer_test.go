@@ -470,6 +470,43 @@ func TestSaveScrapingDomainContract(t *testing.T) {
 	require.NoError(t, err)
 }
 
+// TestListFeedLinkDomainsIncludeRecentContentContract pins the daily policy job's opt-in to recent article and feed hosts.
+func TestListFeedLinkDomainsIncludeRecentContentContract(t *testing.T) {
+	mockProvider := newDataHubPact(t, consumerHarvester)
+
+	err := mockProvider.
+		AddInteraction().
+		Given("alt-data-hub has feed links and recent content").
+		UponReceiving("a ListFeedLinkDomains request from alt-harvester including recent content").
+		WithCompleteRequest(consumer.Request{
+			Method:  "POST",
+			Path:    matchers.String("/services.datahub.v1.DataHubService/ListFeedLinkDomains"),
+			Headers: jsonHeaders(),
+			Body:    map[string]interface{}{"includeRecentContent": true},
+		}).
+		WithCompleteResponse(consumer.Response{
+			Status:  200,
+			Headers: jsonHeaders(),
+			Body: matchers.MapMatcher{
+				"domains": matchers.EachLike(map[string]interface{}{
+					"domain": matchers.Like("example.com"),
+					"scheme": matchers.Like("https"),
+				}, 1),
+			},
+		}).
+		ExecuteTest(t, func(config consumer.MockServerConfig) error {
+			gw := datahub_gateway.NewFeedLinkGateway(newDataHubServiceClient(config))
+			domains, err := gw.ListFeedLinkDomains(context.Background(), true)
+			if err != nil {
+				return fmt.Errorf("ListFeedLinkDomains failed: %w", err)
+			}
+			require.Len(t, domains, 1)
+			assert.Equal(t, "example.com", domains[0].Domain)
+			return nil
+		})
+	require.NoError(t, err)
+}
+
 func TestListScrapingDomainsContract(t *testing.T) {
 	mockProvider := newDataHubPact(t, consumerHarvester)
 

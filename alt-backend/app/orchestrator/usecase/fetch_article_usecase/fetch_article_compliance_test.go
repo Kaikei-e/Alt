@@ -23,7 +23,7 @@ func TestFetchCompliantArticle_ScrapingPolicyDenied(t *testing.T) {
 	mockScrapingPolicy := mocks.NewMockScrapingPolicyPort(ctrl)
 
 	usecase := NewArticleUsecaseWithScrapingPolicy(
-		mockArticleFetcher, mockRobotsTxt, mockRepo, mockScrapingPolicy,
+		mockArticleFetcher, mockRobotsTxt, mockRepo, mockScrapingPolicy, allowSourceUse{},
 	)
 
 	articleURLStr := "https://example.com/article"
@@ -55,7 +55,7 @@ func TestFetchCompliantArticle_CrawlDelayIsTransient(t *testing.T) {
 	mockScrapingPolicy := mocks.NewMockScrapingPolicyPort(ctrl)
 
 	usecase := NewArticleUsecaseWithScrapingPolicy(
-		mockArticleFetcher, mockRobotsTxt, mockRepo, mockScrapingPolicy,
+		mockArticleFetcher, mockRobotsTxt, mockRepo, mockScrapingPolicy, allowSourceUse{},
 	)
 
 	articleURLStr := "https://example.com/article"
@@ -97,7 +97,7 @@ func TestFetchCompliantArticle_ScrapingPolicyAllowed(t *testing.T) {
 	mockScrapingPolicy := mocks.NewMockScrapingPolicyPort(ctrl)
 
 	usecase := NewArticleUsecaseWithScrapingPolicy(
-		mockArticleFetcher, mockRobotsTxt, mockRepo, mockScrapingPolicy,
+		mockArticleFetcher, mockRobotsTxt, mockRepo, mockScrapingPolicy, allowSourceUse{},
 	)
 
 	articleURLStr := "https://example.com/article"

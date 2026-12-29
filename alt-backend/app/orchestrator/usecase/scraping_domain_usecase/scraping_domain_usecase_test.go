@@ -511,17 +511,27 @@ func TestScrapingDomainUsecase_EnsureDomainsFromFeedLinks_NoRepository(t *testin
 	assert.Contains(t, err.Error(), "feedLinkDomainPort not available")
 }
 
+type recordingFeedLinkDomainPort struct {
+	domains       []domain.FeedLinkDomain
+	includeRecent []bool
+}
+
+func (r *recordingFeedLinkDomainPort) ListFeedLinkDomains(_ context.Context, includeRecentContent bool) ([]domain.FeedLinkDomain, error) {
+	r.includeRecent = append(r.includeRecent, includeRecentContent)
+	return r.domains, nil
+}
+
 func TestScrapingDomainUsecase_EnsureDomainsFromFeedLinks_SetsDefaultAIUse(t *testing.T) {
 	logger.InitLogger()
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
 
 	mockDomainPort := mocks.NewMockScrapingDomainPort(ctrl)
-	mockFeedLinkPort := mocks.NewMockFeedLinkDomainPort(ctrl)
-	uc := NewScrapingDomainUsecaseWithFeedLinkDomain(mockDomainPort, nil, mockFeedLinkPort)
+	feedLinkPort := &recordingFeedLinkDomainPort{
+		domains: []domain.FeedLinkDomain{{Domain: "example.com", Scheme: "https"}},
+	}
+	uc := NewScrapingDomainUsecaseWithFeedLinkDomain(mockDomainPort, nil, feedLinkPort)
 
-	mockFeedLinkPort.EXPECT().ListFeedLinkDomains(gomock.Any()).
-		Return([]domain.FeedLinkDomain{{Domain: "example.com", Scheme: "https"}}, nil)
 	mockDomainPort.EXPECT().GetByDomain(gomock.Any(), "example.com").Return(nil, nil)
 	var saved *domain.ScrapingDomain
 	mockDomainPort.EXPECT().Save(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, sd *domain.ScrapingDomain) error {
@@ -532,6 +542,7 @@ func TestScrapingDomainUsecase_EnsureDomainsFromFeedLinks_SetsDefaultAIUse(t *te
 	require.NoError(t, uc.EnsureDomainsFromFeedLinks(t.Context()))
 	require.NotNil(t, saved)
 	assert.Equal(t, domain.AIUseFollowSite, saved.AIUse)
+	assert.Equal(t, []bool{true}, feedLinkPort.includeRecent)
 }
 
 // Helper function

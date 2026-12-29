@@ -153,6 +153,67 @@
       }
     },
     {
+      "description": "a ListFeedLinkDomains request from alt-harvester including recent content",
+      "providerStates": [
+        {
+          "name": "alt-data-hub has feed links and recent content"
+        }
+      ],
+      "request": {
+        "body": {
+          "includeRecentContent": true
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "method": "POST",
+        "path": "/services.datahub.v1.DataHubService/ListFeedLinkDomains"
+      },
+      "response": {
+        "body": {
+          "domains": [
+            {
+              "domain": "example.com",
+              "scheme": "https"
+            }
+          ]
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "matchingRules": {
+          "body": {
+            "$.domains": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type",
+                  "min": 1
+                }
+              ]
+            },
+            "$.domains[*].domain": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.domains[*].scheme": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      }
+    },
+    {
       "description": "a ListFeedsMissingOgImage request from alt-harvester",
       "providerStates": [
         {

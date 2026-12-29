@@ -23,6 +23,7 @@ import (
 	feedsv2 "alt/gen/proto/alt/feeds/v2"
 	"alt/gen/proto/alt/feeds/v2/feedsv2connect"
 	"alt/orchestrator/driver/preprocessor_connect"
+	"alt/orchestrator/port/source_use_port"
 	"alt/orchestrator/usecase/resolve_article_usecase"
 	"alt/utils/logger"
 )
@@ -195,7 +196,7 @@ func TestStreamSummarize_AbandonedSummaryEndsAtItsDeadline(t *testing.T) {
 			ppClient := preprocessor_connect.NewConnectPreProcessorClientWithHTTPClient("https://pre-processor:9443", fakeClient)
 			handler := NewHandler(FeedHandlerDeps{
 				ArticleStore:       store,
-				ResolveArticle:     resolve_article_usecase.New(store, &stubExtractor{}),
+				ResolveArticle:     resolve_article_usecase.NewWithPolicies(store, &stubExtractor{}, stubAllowFetchPolicy{}, stubAllowSourceUse{}),
 				PreProcessorClient: ppClient,
 			}, &config.Config{}, slog.Default())
 
@@ -277,4 +278,76 @@ func TestStreamSummarize_UnownedArticleIDReturnsNotFoundEvenWithContent(t *testi
 	assert.Equal(t, connect.CodeNotFound, connectErrWithoutContent.Code())
 	assert.Equal(t, connectErrWithoutContent.Message(), connectErrWithContent.Message())
 	assert.Empty(t, store.savedSummaryID)
+}
+
+type stubErrResolver struct{ err error }
+
+func (s stubErrResolver) ResolveArticle(_ context.Context, _, _, _, _ string) (string, string, string, error) {
+	return "", "", "", s.err
+}
+
+func (s stubErrResolver) ResolveArticleForSummary(_ context.Context, _, _, _, _ string) (string, string, string, error) {
+	return "", "", "", s.err
+}
+
+func TestStreamSummarize_MapsRefusalAndPolicyErrors(t *testing.T) {
+	logger.InitLogger()
+	feedURL := "https://readonly.example.com/a"
+	tests := []struct {
+		name        string
+		err         error
+		wantCode    connect.Code
+		wantRefusal string
+		wantMsg     string
+		wantRetry   string
+	}{
+		{
+			name:        "reading-only refusal",
+			err:         source_use_port.ErrReadingOnly,
+			wantCode:    connect.CodePermissionDenied,
+			wantRefusal: source_use_port.RefusalReadOnly,
+			wantMsg:     source_use_port.ReadingOnlyMsg,
+		},
+		{
+			name:     "policy lookup unavailable",
+			err:      &source_use_port.PolicyUnavailableError{Host: "readonly.example.com", Cause: errors.New("db down")},
+			wantCode: connect.CodeUnavailable,
+		},
+		{
+			name:      "crawl delay",
+			err:       &domain.RateLimitedError{Message: "wait", RetryAfter: 6 * time.Second},
+			wantCode:  connect.CodeResourceExhausted,
+			wantRetry: "6",
+		},
+		{
+			name:     "compliance refusal",
+			err:      &domain.ComplianceError{Code: http.StatusForbidden, Message: "declined"},
+			wantCode: connect.CodePermissionDenied,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			handler := NewHandler(FeedHandlerDeps{
+				ResolveArticle: stubErrResolver{err: tc.err},
+			}, &config.Config{}, slog.Default())
+
+			err := handler.StreamSummarize(createAuthContext(), connect.NewRequest(&feedsv2.StreamSummarizeRequest{
+				FeedUrl: &feedURL,
+			}), nil)
+			require.Error(t, err)
+			var connectErr *connect.Error
+			require.ErrorAs(t, err, &connectErr)
+			assert.Equal(t, tc.wantCode, connectErr.Code())
+			if tc.wantRefusal != "" {
+				assert.Equal(t, tc.wantRefusal, connectErr.Meta().Get(source_use_port.RefusalHeader))
+			}
+			if tc.wantMsg != "" {
+				assert.Equal(t, tc.wantMsg, connectErr.Message())
+			}
+			if tc.wantRetry != "" {
+				assert.Equal(t, tc.wantRetry, connectErr.Meta().Get("Retry-After"))
+			}
+		})
+	}
 }

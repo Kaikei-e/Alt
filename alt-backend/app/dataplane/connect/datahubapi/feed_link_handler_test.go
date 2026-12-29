@@ -33,12 +33,13 @@ import (
 // ---------------------------------------------------------------------------
 
 type fakeFeedLinkPort struct {
-	alreadyExisted bool
-	links          []*domain.FeedLink
-	withHealth     []*domain.FeedLinkWithHealth
-	resolvedID     *string
-	err            error
-	gotURL         string
+	alreadyExisted   bool
+	links            []*domain.FeedLink
+	withHealth       []*domain.FeedLinkWithHealth
+	resolvedID       *string
+	err              error
+	gotURL           string
+	gotIncludeRecent bool
 }
 
 func (f *fakeFeedLinkPort) Register(_ context.Context, url string) (bool, error) {
@@ -65,7 +66,8 @@ func (f *fakeFeedLinkPort) ResolveIDByURL(_ context.Context, feedURL string) (*s
 	return f.resolvedID, f.err
 }
 
-func (f *fakeFeedLinkPort) ListDomains(context.Context) ([]domain.FeedLinkDomain, error) {
+func (f *fakeFeedLinkPort) ListDomains(_ context.Context, includeRecentContent bool) ([]domain.FeedLinkDomain, error) {
+	f.gotIncludeRecent = includeRecentContent
 	return nil, f.err
 }
 
@@ -590,3 +592,78 @@ func TestListFeedsCursor_UserBFeedListingNeverCarriesUserAArticleID(t *testing.T
 }
 
 func strPtr(s string) *string { return &s }
+
+func TestListFeedLinkDomains_ForwardsIncludeRecentContent(t *testing.T) {
+	for _, include := range []bool{false, true} {
+		h, f := newFeedHandler(feedFakes{})
+		_, err := h.ListFeedLinkDomains(t.Context(), connect.NewRequest(&datahubv1.ListFeedLinkDomainsRequest{
+			IncludeRecentContent: include,
+		}))
+		require.NoError(t, err)
+		assert.Equal(t, include, f.feedLink.gotIncludeRecent)
+	}
+}
+
+func TestListFeedLinkDomains_DriverIncludeRecentContent(t *testing.T) {
+	logger.Logger = slog.New(slog.DiscardHandler)
+
+	t.Run("false queries only feed_links and article_heads", func(t *testing.T) {
+		mock, err := pgxmock.NewPool()
+		require.NoError(t, err)
+		defer mock.Close()
+
+		mock.ExpectQuery(`SELECT DISTINCT url FROM feed_links`).
+			WillReturnRows(pgxmock.NewRows([]string{"url"}).AddRow("http://feed.example.com/rss"))
+		mock.ExpectQuery(`SELECT DISTINCT og_image_url FROM article_heads`).
+			WillReturnRows(pgxmock.NewRows([]string{"og_image_url"}).AddRow("https://cdn.example.com/og.png"))
+
+		repo := alt_db.NewAltDBRepository(mock)
+		domains, err := repo.ListFeedLinkDomains(t.Context(), false)
+		require.NoError(t, err)
+		require.NoError(t, mock.ExpectationsWereMet())
+
+		got := make(map[string]string, len(domains))
+		for _, d := range domains {
+			got[d.Domain] = d.Scheme
+		}
+		assert.Equal(t, map[string]string{
+			"feed.example.com": "http",
+			"cdn.example.com":  "https",
+		}, got)
+	})
+
+	t.Run("true adds recent http and https article and feed hosts deduplicated", func(t *testing.T) {
+		mock, err := pgxmock.NewPool()
+		require.NoError(t, err)
+		defer mock.Close()
+
+		mock.ExpectQuery(`SELECT DISTINCT url FROM feed_links`).
+			WillReturnRows(pgxmock.NewRows([]string{"url"}).AddRow("http://shared.example.com/rss"))
+		mock.ExpectQuery(`SELECT DISTINCT og_image_url FROM article_heads`).
+			WillReturnRows(pgxmock.NewRows([]string{"og_image_url"}))
+		mock.ExpectQuery(`SELECT DISTINCT url FROM articles WHERE url IS NOT NULL AND url != '' AND deleted_at IS NULL AND created_at >= NOW\(\) - INTERVAL '30 days'`).
+			WillReturnRows(pgxmock.NewRows([]string{"url"}).
+				AddRow("https://SHARED.example.com/article").
+				AddRow("https://article.example.com/1").
+				AddRow("ftp://ignored.example.com/file"))
+		mock.ExpectQuery(`SELECT DISTINCT website_url FROM feeds WHERE website_url IS NOT NULL AND website_url != '' AND \(pub_date >= NOW\(\) - INTERVAL '30 days' OR created_at >= NOW\(\) - INTERVAL '30 days'\)`).
+			WillReturnRows(pgxmock.NewRows([]string{"website_url"}).
+				AddRow("http://item.example.com/post").
+				AddRow("mailto:user@ignored.example.org"))
+
+		repo := alt_db.NewAltDBRepository(mock)
+		domains, err := repo.ListFeedLinkDomains(t.Context(), true)
+		require.NoError(t, err)
+		require.NoError(t, mock.ExpectationsWereMet())
+
+		got := make(map[string]string, len(domains))
+		for _, d := range domains {
+			got[d.Domain] = d.Scheme
+		}
+		assert.Equal(t, map[string]string{
+			"shared.example.com":  "https",
+			"article.example.com": "https",
+			"item.example.com":    "http",
+		}, got)
+	})
+}

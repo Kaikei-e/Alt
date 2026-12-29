@@ -115,7 +115,7 @@ func summaryServer(t *testing.T, pp gatedPreProcessor) (feedsv2connect.FeedServi
 	}}}
 	handler := NewHandler(FeedHandlerDeps{
 		ArticleStore:         ledger,
-		ResolveArticle:       resolve_article_usecase.New(ledger, &stubExtractor{}),
+		ResolveArticle:       resolve_article_usecase.NewWithPolicies(ledger, &stubExtractor{}, stubAllowFetchPolicy{}, stubAllowSourceUse{}),
 		PreProcessorClient:   preprocessor_connect.NewConnectPreProcessorClientWithHTTPClient(ppServer.URL, ppServer.Client()),
 		CreateSummaryVersion: create_summary_version_usecase.NewCreateSummaryVersionUsecase(ledger, ledger, ledger),
 	}, &config.Config{}, quiet)
