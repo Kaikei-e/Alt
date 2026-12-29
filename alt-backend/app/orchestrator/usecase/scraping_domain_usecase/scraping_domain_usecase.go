@@ -211,6 +211,7 @@ func (u *ScrapingDomainUsecase) EnsureDomainsFromFeedLinks(ctx context.Context) 
 			AllowMLTraining:     true,
 			AllowCacheDays:      7,
 			ForceRespectRobots:  true,
+			AIUse:               domain.AIUseFollowSite,
 			RobotsDisallowPaths: []string{},
 			CreatedAt:           time.Now(),
 			UpdatedAt:           time.Now(),

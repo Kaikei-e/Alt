@@ -35,6 +35,7 @@ import (
 	"alt/dataplane/usecase/outbox_usecase"
 	"alt/dataplane/usecase/push_delivery_usecase"
 	"alt/dataplane/usecase/recap_articles_usecase"
+	"alt/dataplane/usecase/source_use_usecase"
 	"alt/di"
 	"alt/orchestrator/usecase/fetch_recent_articles_usecase"
 	"alt/shared/driver/alt_db"
@@ -165,6 +166,8 @@ type DataHubComponents struct {
 	// statement whose invariants are already in the SQL.
 	PushSubscriptionGateway datahub_capability_port.PushSubscriptionPort
 	PushDeliveryUsecase     *push_delivery_usecase.PushDeliveryUsecase
+
+	SourceUseUsecase *source_use_usecase.SourceUseUsecase
 }
 
 // NewDataHubComponents is cmd/datahub's composition root.
@@ -334,6 +337,8 @@ func NewDataHubComponents(pool *pgxpool.Pool, cfg *config.Config, mtlsClient *ht
 		"groups", "push_subscriptions,push_deliveries",
 		"procedures", 10)
 
+	sourceUseUC := source_use_usecase.NewSourceUseUsecase(scrapingPolicyGw)
+
 	return &DataHubComponents{
 		Config:                      cfg,
 		AltDBRepository:             altDB,
@@ -378,6 +383,7 @@ func NewDataHubComponents(pool *pgxpool.Pool, cfg *config.Config, mtlsClient *ht
 
 		PushSubscriptionGateway: pushSubscriptionGw,
 		PushDeliveryUsecase:     pushDeliveryUC,
+		SourceUseUsecase:        sourceUseUC,
 	}
 }
 

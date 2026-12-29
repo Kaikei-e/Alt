@@ -24,6 +24,7 @@ type ScrapingDomainResponse struct {
 	AllowMLTraining     bool     `json:"allow_ml_training"`
 	AllowCacheDays      int      `json:"allow_cache_days"`
 	ForceRespectRobots  bool     `json:"force_respect_robots"`
+	AIUse               string   `json:"ai_use"`
 	RobotsTxtURL        *string  `json:"robots_txt_url,omitempty"`
 	RobotsTxtContent    *string  `json:"robots_txt_content,omitempty"`
 	RobotsTxtFetchedAt  *string  `json:"robots_txt_fetched_at,omitempty"`
@@ -36,10 +37,11 @@ type ScrapingDomainResponse struct {
 
 // UpdateScrapingDomainRequest represents the request structure for updating scraping domain policy
 type UpdateScrapingDomainRequest struct {
-	AllowFetchBody     *bool `json:"allow_fetch_body,omitempty"`
-	AllowMLTraining    *bool `json:"allow_ml_training,omitempty"`
-	AllowCacheDays     *int  `json:"allow_cache_days,omitempty"`
-	ForceRespectRobots *bool `json:"force_respect_robots,omitempty"`
+	AllowFetchBody     *bool   `json:"allow_fetch_body,omitempty"`
+	AllowMLTraining    *bool   `json:"allow_ml_training,omitempty"`
+	AllowCacheDays     *int    `json:"allow_cache_days,omitempty"`
+	ForceRespectRobots *bool   `json:"force_respect_robots,omitempty"`
+	AIUse              *string `json:"ai_use,omitempty"`
 }
 
 // registerScrapingDomainRoutes registers the scraping domain management routes.
@@ -131,6 +133,13 @@ func handleUpdateScrapingDomainPolicy(container *di.ApplicationComponents) echo.
 			AllowCacheDays:     req.AllowCacheDays,
 			ForceRespectRobots: req.ForceRespectRobots,
 		}
+		if req.AIUse != nil {
+			parsed, err := domain.ParseAIUse(*req.AIUse)
+			if err != nil {
+				return resterr.HandleValidationError(c, "Invalid ai_use", "ai_use", *req.AIUse)
+			}
+			update.AIUse = &parsed
+		}
 
 		if err := container.ScrapingDomainUsecase.UpdateScrapingDomainPolicy(ctx, id, update); err != nil {
 			return resterr.HandleError(c, fmt.Errorf("failed to update scraping domain policy: %w", err), "update_scraping_domain_policy")
@@ -169,6 +178,7 @@ func toScrapingDomainResponse(d *domain.ScrapingDomain) ScrapingDomainResponse {
 		AllowMLTraining:     d.AllowMLTraining,
 		AllowCacheDays:      d.AllowCacheDays,
 		ForceRespectRobots:  d.ForceRespectRobots,
+		AIUse:               string(d.AIUse),
 		RobotsDisallowPaths: d.RobotsDisallowPaths,
 		CreatedAt:           d.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
 		UpdatedAt:           d.UpdatedAt.Format("2006-01-02T15:04:05Z07:00"),

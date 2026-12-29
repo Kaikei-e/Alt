@@ -392,3 +392,16 @@ func WithFeedsInWindowUsecase(uc feedsInWindowUsecase) HandlerOption {
 		h.feedsInWindowUsecase = uc
 	}
 }
+
+type SourceUseUsecase interface {
+	AIMaterialHosts(ctx context.Context) ([]string, error)
+}
+
+func WithSourceUse(uc SourceUseUsecase) HandlerOption {
+	if uc == nil {
+		panic("datahubapi: SourceUseUsecase is required")
+	}
+	return func(h *Handler) {
+		h.sourceUse = uc
+	}
+}
