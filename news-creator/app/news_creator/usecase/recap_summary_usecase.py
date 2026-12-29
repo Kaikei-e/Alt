@@ -1465,11 +1465,12 @@ class RecapSummaryUsecase:
                     last_error = parsed_rep_err
                     continue
 
-                # Asking once for a missing [n] is worth a call; losing the summary is not.
                 quality_issues = self._validate_summary_quality(
                     request,
                     summary_payload,
-                    require_citations=bool(sources) and remaining_repair_attempts > 0,
+                    has_sources=bool(sources),
+                    can_ask_again=remaining_repair_attempts > 0
+                    and attempt < max_retries,
                 )
                 if quality_issues:
                     logger.warning(
@@ -2021,7 +2022,8 @@ class RecapSummaryUsecase:
         request: RecapSummaryRequest,
         payload: dict[str, Any],
         *,
-        require_citations: bool = False,
+        has_sources: bool,
+        can_ask_again: bool,
     ) -> list[str]:
         is_3days = (
             request.window_days is not None
@@ -2042,7 +2044,8 @@ class RecapSummaryUsecase:
         if not title:
             issues.append("title must be a non-empty Japanese string")
 
-        min_bullets = 1 if is_thin_evidence else 2
+        # A missing [n] or thin text is worth another call, never the whole summary.
+        min_bullets = 2 if can_ask_again and not is_thin_evidence else 1
         if len(bullets) < min_bullets:
             issues.append(
                 f"bullets must contain at least {min_bullets} non-empty items"
@@ -2065,17 +2068,21 @@ class RecapSummaryUsecase:
         if title and title_ja_ratio < min_ja_ratio:
             issues.append(f"title Japanese text ratio must be >= {min_ja_ratio:.2f}")
 
-        if require_citations and any(
-            not REFERENCE_MARKER_RE.search(str(bullet)) for bullet in bullets
+        if (
+            can_ask_again
+            and has_sources
+            and any(not REFERENCE_MARKER_RE.search(str(bullet)) for bullet in bullets)
         ):
             issues.append(
                 "every 3days bullet must cite at least one [n] from the input"
             )
 
-        if any(
-            len(str(bullet).strip()) < _MIN_THREE_DAYS_BULLET_CHARS
-            for bullet in bullets
-        ):
+        min_bullet_chars = (
+            _MIN_THREE_DAYS_BULLET_CHARS
+            if can_ask_again
+            else _MIN_FALLBACK_SENTENCE_LEN
+        )
+        if any(len(str(bullet).strip()) < min_bullet_chars for bullet in bullets):
             issues.append(
                 "3days recap bullets must be substantive, not ultra-short stubs"
             )
