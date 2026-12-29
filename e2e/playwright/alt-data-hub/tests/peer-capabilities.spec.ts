@@ -26,6 +26,7 @@ const DENIED_FOR_ALT_BACKEND = [
 	"ListArticlesWithTagsForward",
 	"ListDeletedArticles",
 	"ListRecentArticles",
+	"ListAIMaterialHosts",
 	"GetSystemUser",
 	"ListFeedURLs",
 	"ListUntaggedArticles",

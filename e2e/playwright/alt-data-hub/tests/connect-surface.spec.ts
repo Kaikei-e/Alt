@@ -102,6 +102,8 @@ const CAPABILITY_GROUPS: ReadonlyArray<{
 	// ADR-000954 D6: absorbed /v1/internal REST route.
 	{ group: "D6 recentArticles (was GET /v1/internal/articles/recent)", procedure: "ListRecentArticles", peer: "rag-orchestrator" },
 
+	{ group: "WithSourceUse", procedure: "ListAIMaterialHosts", peer: "rag-orchestrator" },
+
 	// Wave 3 batch 1 — outbox, article heads, image cache, scraping policy.
 	{ group: "WithWave3Capabilities(outbox)", procedure: "ClaimOutboxBatch", peer: "alt-harvester" },
 	{ group: "WithWave3Capabilities(ogImage)", procedure: "GetArticleHead", peer: "alt-backend" },
