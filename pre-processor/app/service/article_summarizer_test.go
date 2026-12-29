@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"log/slog"
@@ -340,4 +341,34 @@ func TestArticleSummarizerService_SavePlaceholder_SkipsVersioning(t *testing.T) 
 				"placeholder summary must skip SummaryVersionCreated emission")
 		})
 	}
+}
+
+func TestArticleSummarizerService_SummarizeArticles_SkipsReadingOnly(t *testing.T) {
+	var logBuf bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	apiRepo := &trackingAPIRepo{}
+	summaryRepo := &capturingSummaryRepo{}
+	svc := NewArticleSummarizerService(
+		&stubArticleRepo{articles: []*domain.Article{
+			{ID: "art-ro-batch", Content: "Body content.", UserID: "user-1", Title: "Reading Only", ReadingOnly: true},
+			{ID: "art-normal-batch", Content: "Body content.", UserID: "user-1", Title: "Normal"},
+		}},
+		summaryRepo,
+		apiRepo,
+		logger,
+	)
+
+	res, err := svc.SummarizeArticles(context.Background(), 10)
+	require.NoError(t, err)
+	assert.Equal(t, 2, res.ProcessedCount)
+	assert.Equal(t, 1, res.SuccessCount)
+	assert.Equal(t, 0, res.ErrorCount)
+	assert.Equal(t, 1, apiRepo.callCount)
+	require.Len(t, summaryRepo.created, 1)
+	assert.Equal(t, "art-normal-batch", summaryRepo.created[0].ArticleID)
+
+	logs := logBuf.String()
+	assert.Contains(t, logs, "level=INFO")
+	assert.Contains(t, logs, "article_id=art-ro-batch")
+	assert.Contains(t, logs, "reason=reading_only")
 }

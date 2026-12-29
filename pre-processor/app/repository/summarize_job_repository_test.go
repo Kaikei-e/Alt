@@ -102,6 +102,40 @@ func TestSummarizeJobRepository_CreateJob(t *testing.T) {
 	})
 }
 
+func TestSummarizeJobRepository_CreateJob_ReaderTakesOverWaitingSystemJob(t *testing.T) {
+	expectDuplicate := func(mock pgxmock.PgxPoolIface, origin domain.SummarizeOrigin) {
+		mock.ExpectBegin()
+		mock.ExpectExec(`SELECT pg_advisory_xact_lock`).WithArgs("article-1").WillReturnResult(pgxmock.NewResult("SELECT", 1))
+		mock.ExpectQuery(`INSERT INTO summarize_job_queue`).WithArgs("article-1", string(origin)).WillReturnError(pgx.ErrNoRows)
+	}
+
+	t.Run("user request marks the waiting job as asked by the reader", func(t *testing.T) {
+		repo, mock := newMockJobRepo(t)
+		expectDuplicate(mock, domain.SummarizeOriginUser)
+		mock.ExpectExec(`UPDATE summarize_job_queue\s+SET origin = 'user'\s+WHERE article_id = \$1\s+AND status = 'pending'\s+AND origin = 'system'`).
+			WithArgs("article-1").
+			WillReturnResult(pgxmock.NewResult("UPDATE", 1))
+		mock.ExpectCommit()
+
+		jobID, err := repo.CreateJob(context.Background(), "article-1", domain.SummarizeOriginUser)
+
+		require.NoError(t, err)
+		assert.Empty(t, jobID)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("system request leaves the waiting job alone", func(t *testing.T) {
+		repo, mock := newMockJobRepo(t)
+		expectDuplicate(mock, domain.SummarizeOriginSystem)
+		mock.ExpectCommit()
+
+		_, err := repo.CreateJob(context.Background(), "article-1", domain.SummarizeOriginSystem)
+
+		require.NoError(t, err)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+}
+
 func TestSummarizeJobRepository_HasRecentSuccessfulJob(t *testing.T) {
 	t.Run("should handle nil database gracefully", func(t *testing.T) {
 		repo := NewSummarizeJobRepository(nil, testSummarizeJobLogger())

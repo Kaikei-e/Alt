@@ -1966,3 +1966,352 @@ func TestEnqueueUnsummarizedBatch_TerminalPlaceholders(t *testing.T) {
 		assert.Contains(t, logs, "terminal_placeholders=1")
 	})
 }
+
+type stubArticleRepoReadingOnly struct {
+	repository.ArticleRepository
+	mu      sync.Mutex
+	article *domain.Article
+	calls   int
+}
+
+func (m *stubArticleRepoReadingOnly) FindByID(_ context.Context, _ string) (*domain.Article, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.calls++
+	if m.article == nil {
+		return nil, nil
+	}
+	copyArticle := *m.article
+	return &copyArticle, nil
+}
+
+type stubJobRepoReadingOnly struct {
+	repository.SummarizeJobRepository
+	mu            sync.Mutex
+	rows          []*domain.SummarizeJob
+	updates       []statusUpdateCall
+	notifications []completionCall
+}
+
+func (m *stubJobRepoReadingOnly) HoldsLease(context.Context, *domain.SummarizeJob) (bool, error) {
+	return true, nil
+}
+
+func (m *stubJobRepoReadingOnly) CreateJob(_ context.Context, articleID string, origin domain.SummarizeOrigin) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, r := range m.rows {
+		if r.ArticleID == articleID && (r.Status == domain.SummarizeJobStatusPending || r.Status == domain.SummarizeJobStatusRunning) {
+			return "", nil
+		}
+	}
+	jobID := uuid.New()
+	now := time.Now()
+	m.rows = append(m.rows, &domain.SummarizeJob{
+		ID:         len(m.rows) + 1,
+		JobID:      jobID,
+		ArticleID:  articleID,
+		Status:     domain.SummarizeJobStatusPending,
+		Origin:     origin,
+		MaxRetries: 3,
+		CreatedAt:  now,
+		StartedAt:  &now,
+	})
+	return jobID.String(), nil
+}
+
+func (m *stubJobRepoReadingOnly) HasRecentSuccessfulJob(_ context.Context, articleID string, since time.Time) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, r := range m.rows {
+		if r.ArticleID == articleID && r.Status == domain.SummarizeJobStatusCompleted &&
+			r.CompletedAt != nil && !r.CompletedAt.Before(since) &&
+			r.Summary != nil && *r.Summary != "" {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (m *stubJobRepoReadingOnly) HasInFlightJob(_ context.Context, articleID string, since time.Time) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, r := range m.rows {
+		ts := r.CreatedAt
+		if r.StartedAt != nil {
+			ts = *r.StartedAt
+		}
+		if r.ArticleID == articleID && (r.Status == domain.SummarizeJobStatusPending || r.Status == domain.SummarizeJobStatusRunning) && !ts.Before(since) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (m *stubJobRepoReadingOnly) HasDeadLetterJob(_ context.Context, articleID string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := len(m.rows) - 1; i >= 0; i-- {
+		if m.rows[i].ArticleID == articleID {
+			return m.rows[i].Status == domain.SummarizeJobStatusDeadLetter, nil
+		}
+	}
+	return false, nil
+}
+
+func (m *stubJobRepoReadingOnly) HasRecentFailedJob(_ context.Context, articleID string, since time.Time) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, r := range m.rows {
+		if r.ArticleID == articleID && r.Status == domain.SummarizeJobStatusFailed && r.CompletedAt != nil && !r.CompletedAt.Before(since) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (m *stubJobRepoReadingOnly) CountInvalidatedCompletedJobs(_ context.Context, articleID string) (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	count := 0
+	for _, r := range m.rows {
+		if r.ArticleID == articleID && r.Status == domain.SummarizeJobStatusCompleted && r.Summary == nil {
+			count++
+		}
+	}
+	return count, nil
+}
+
+func (m *stubJobRepoReadingOnly) UpdateJobStatus(_ context.Context, job *domain.SummarizeJob, status domain.SummarizeJobStatus, summary, errorMsg string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.updates = append(m.updates, statusUpdateCall{
+		jobID:    job.JobID.String(),
+		status:   status,
+		summary:  summary,
+		errorMsg: errorMsg,
+	})
+	now := time.Now()
+	for _, r := range m.rows {
+		if r.JobID == job.JobID {
+			r.Status = status
+			s := summary
+			r.Summary = &s
+			e := errorMsg
+			r.ErrorMessage = &e
+			r.CompletedAt = &now
+		}
+	}
+	return nil
+}
+
+func (m *stubJobRepoReadingOnly) CompleteJobWithNotification(_ context.Context, job *domain.SummarizeJob, summary, userID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.notifications = append(m.notifications, completionCall{
+		jobID:     job.JobID.String(),
+		summary:   summary,
+		userID:    userID,
+		articleID: job.ArticleID,
+	})
+	now := time.Now()
+	for _, r := range m.rows {
+		if r.JobID == job.JobID {
+			r.Status = domain.SummarizeJobStatusCompleted
+			s := summary
+			r.Summary = &s
+			r.CompletedAt = &now
+		}
+	}
+	return nil
+}
+
+func TestSummarizeQueueWorker_ProcessJob_ReadingOnly(t *testing.T) {
+	t.Run("system job skips reading_only article without model call or failure", func(t *testing.T) {
+		var logBuf bytes.Buffer
+		logger := slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelInfo}))
+		started := time.Now()
+		job := &domain.SummarizeJob{
+			JobID:      uuid.New(),
+			ArticleID:  "art-ro-sys",
+			Origin:     domain.SummarizeOriginSystem,
+			MaxRetries: 3,
+			StartedAt:  &started,
+		}
+		articleRepo := &stubArticleRepoReadingOnly{article: &domain.Article{
+			ID:          "art-ro-sys",
+			UserID:      "user-1",
+			Title:       "Reading Only",
+			Content:     "Body content for test.",
+			URL:         "https://example.com/reading-only",
+			ReadingOnly: true,
+		}}
+		apiRepo := &stubAPIRepoForWorker{}
+		summaryRepo := &stubSummaryRepoTracking{}
+		jobRepo := &stubJobRepoReadingOnly{rows: []*domain.SummarizeJob{job}}
+
+		worker := NewSummarizeQueueWorker(jobRepo, articleRepo, apiRepo, summaryRepo, logger)
+		err := worker.processJob(context.Background(), job)
+
+		require.NoError(t, err)
+		assert.Equal(t, 1, articleRepo.calls)
+		assert.Equal(t, 0, apiRepo.summarizeCalls)
+		assert.Equal(t, 0, summaryRepo.createCalls)
+		assert.Empty(t, jobRepo.notifications)
+		require.Len(t, jobRepo.updates, 1)
+		assert.Equal(t, domain.SummarizeJobStatusCompleted, jobRepo.updates[0].status)
+		assert.Empty(t, jobRepo.updates[0].summary)
+		assert.Equal(t, "skipped: reading_only", jobRepo.updates[0].errorMsg)
+
+		logs := logBuf.String()
+		assert.Contains(t, logs, "level=INFO")
+		assert.Contains(t, logs, "article_id=art-ro-sys")
+		assert.Contains(t, logs, "reason=reading_only")
+	})
+
+	t.Run("system retry skips reading_only article without retry or dead letter", func(t *testing.T) {
+		var logBuf bytes.Buffer
+		logger := slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelInfo}))
+		started := time.Now()
+		job := &domain.SummarizeJob{
+			JobID:      uuid.New(),
+			ArticleID:  "art-ro-retry",
+			Origin:     domain.SummarizeOriginSystem,
+			RetryCount: 1,
+			MaxRetries: 3,
+			StartedAt:  &started,
+		}
+		articleRepo := &stubArticleRepoReadingOnly{article: &domain.Article{
+			ID:          "art-ro-retry",
+			UserID:      "user-1",
+			Title:       "Reading Only Retry",
+			Content:     "Body content for test.",
+			ReadingOnly: true,
+		}}
+		apiRepo := &stubAPIRepoForWorker{}
+		summaryRepo := &stubSummaryRepoTracking{}
+		jobRepo := &stubJobRepoReadingOnly{rows: []*domain.SummarizeJob{job}}
+
+		worker := NewSummarizeQueueWorker(jobRepo, articleRepo, apiRepo, summaryRepo, logger)
+		err := worker.processJob(context.Background(), job)
+
+		require.NoError(t, err)
+		assert.Equal(t, 0, apiRepo.summarizeCalls)
+		assert.Equal(t, 0, summaryRepo.createCalls)
+		require.Len(t, jobRepo.updates, 1)
+		assert.Equal(t, domain.SummarizeJobStatusCompleted, jobRepo.updates[0].status)
+		assert.Equal(t, "skipped: reading_only", jobRepo.updates[0].errorMsg)
+	})
+
+	t.Run("system job skips reading_only article even when content is empty", func(t *testing.T) {
+		logger := slog.New(slog.NewTextHandler(&bytes.Buffer{}, &slog.HandlerOptions{Level: slog.LevelInfo}))
+		started := time.Now()
+		job := &domain.SummarizeJob{
+			JobID:      uuid.New(),
+			ArticleID:  "art-ro-empty",
+			Origin:     domain.SummarizeOriginSystem,
+			MaxRetries: 3,
+			StartedAt:  &started,
+		}
+		articleRepo := &stubArticleRepoReadingOnly{article: &domain.Article{
+			ID:          "art-ro-empty",
+			UserID:      "user-1",
+			ReadingOnly: true,
+		}}
+		apiRepo := &stubAPIRepoForWorker{}
+		summaryRepo := &stubSummaryRepoTracking{}
+		jobRepo := &stubJobRepoReadingOnly{rows: []*domain.SummarizeJob{job}}
+
+		worker := NewSummarizeQueueWorker(jobRepo, articleRepo, apiRepo, summaryRepo, logger)
+		err := worker.processJob(context.Background(), job)
+
+		require.NoError(t, err)
+		assert.Equal(t, 0, apiRepo.summarizeCalls)
+		require.Len(t, jobRepo.updates, 1)
+		assert.Equal(t, domain.SummarizeJobStatusCompleted, jobRepo.updates[0].status)
+		assert.Equal(t, "skipped: reading_only", jobRepo.updates[0].errorMsg)
+	})
+
+	t.Run("user job runs normally on reading_only article", func(t *testing.T) {
+		logger := slog.New(slog.NewTextHandler(&bytes.Buffer{}, &slog.HandlerOptions{Level: slog.LevelInfo}))
+		started := time.Now()
+		job := &domain.SummarizeJob{
+			JobID:      uuid.New(),
+			ArticleID:  "art-ro-user",
+			Origin:     domain.SummarizeOriginUser,
+			MaxRetries: 3,
+			StartedAt:  &started,
+		}
+		articleRepo := &stubArticleRepoReadingOnly{article: &domain.Article{
+			ID:          "art-ro-user",
+			UserID:      "user-1",
+			Title:       "Reading Only User Request",
+			Content:     "Body content for test.",
+			ReadingOnly: true,
+		}}
+		apiRepo := &stubAPIRepoForWorker{}
+		summaryRepo := &stubSummaryRepoTracking{}
+		jobRepo := &stubJobRepoReadingOnly{rows: []*domain.SummarizeJob{job}}
+
+		worker := NewSummarizeQueueWorker(jobRepo, articleRepo, apiRepo, summaryRepo, logger)
+		err := worker.processJob(context.Background(), job)
+
+		require.NoError(t, err)
+		assert.Equal(t, 1, apiRepo.summarizeCalls)
+		assert.Equal(t, 1, summaryRepo.createCalls)
+		require.NotNil(t, summaryRepo.lastSummary)
+		assert.Equal(t, "art-ro-user", summaryRepo.lastSummary.ArticleID)
+		require.Len(t, jobRepo.notifications, 1)
+		assert.Equal(t, "user-1", jobRepo.notifications[0].userID)
+		assert.Empty(t, jobRepo.updates)
+	})
+
+	t.Run("later user job is allowed and runs after system job skipped reading_only", func(t *testing.T) {
+		logger := slog.New(slog.NewTextHandler(&bytes.Buffer{}, &slog.HandlerOptions{Level: slog.LevelInfo}))
+		const articleID = "art-ro-later-user"
+		articleRepo := &stubArticleRepoReadingOnly{article: &domain.Article{
+			ID:          articleID,
+			UserID:      "user-1",
+			Title:       "Flag Flipped Before Run",
+			Content:     "Body content for test.",
+			ReadingOnly: false,
+		}}
+		apiRepo := &stubAPIRepoForWorker{}
+		summaryRepo := &stubSummaryRepoTracking{}
+		jobRepo := &stubJobRepoReadingOnly{}
+		worker := NewSummarizeQueueWorker(jobRepo, articleRepo, apiRepo, summaryRepo, logger)
+
+		shouldQueue, reason, err := ShouldQueueSummarizeJob(context.Background(), articleID, summaryRepo, jobRepo, logger)
+		require.NoError(t, err)
+		require.True(t, shouldQueue, "reason=%s", reason)
+		sysJobID, err := jobRepo.CreateJob(context.Background(), articleID, domain.SummarizeOriginSystem)
+		require.NoError(t, err)
+		require.NotEmpty(t, sysJobID)
+
+		// Flip reading_only after queueing to verify the check runs at execution time.
+		articleRepo.article.ReadingOnly = true
+		require.NoError(t, worker.processJob(context.Background(), jobRepo.rows[0]))
+		assert.Equal(t, 0, apiRepo.summarizeCalls)
+		assert.Equal(t, 0, summaryRepo.createCalls)
+		assert.Equal(t, domain.SummarizeJobStatusCompleted, jobRepo.rows[0].Status)
+		require.NotNil(t, jobRepo.rows[0].Summary)
+		assert.Empty(t, *jobRepo.rows[0].Summary)
+
+		shouldQueue, reason, err = ShouldQueueSummarizeJob(context.Background(), articleID, summaryRepo, jobRepo, logger)
+		require.NoError(t, err)
+		require.True(t, shouldQueue, "skipped system job must not block user job, got reason=%s", reason)
+		userJobID, err := jobRepo.CreateJob(context.Background(), articleID, domain.SummarizeOriginUser)
+		require.NoError(t, err)
+		require.NotEmpty(t, userJobID)
+		assert.NotEqual(t, sysJobID, userJobID)
+
+		require.NoError(t, worker.processJob(context.Background(), jobRepo.rows[1]))
+		assert.Equal(t, 1, apiRepo.summarizeCalls)
+		assert.Equal(t, 1, summaryRepo.createCalls)
+		require.Len(t, jobRepo.notifications, 1)
+		assert.Equal(t, userJobID, jobRepo.notifications[0].jobID)
+		count, err := jobRepo.CountInvalidatedCompletedJobs(context.Background(), articleID)
+		require.NoError(t, err)
+		assert.Equal(t, 0, count)
+	})
+}

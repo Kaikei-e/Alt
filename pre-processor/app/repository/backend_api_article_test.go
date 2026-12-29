@@ -19,11 +19,12 @@ import (
 type mockDataHubClient struct {
 	datahubv1connect.UnimplementedDataHubServiceHandler
 
-	getFeedIDFunc        func(ctx context.Context, req *connect.Request[datahubv1.GetFeedIDRequest]) (*connect.Response[datahubv1.GetFeedIDResponse], error)
-	createArticleFunc    func(ctx context.Context, req *connect.Request[datahubv1.CreateArticleRequest]) (*connect.Response[datahubv1.CreateArticleResponse], error)
-	listUnsummarizedFunc func(ctx context.Context, req *connect.Request[datahubv1.ListUnsummarizedArticlesRequest]) (*connect.Response[datahubv1.ListUnsummarizedArticlesResponse], error)
-	hasUnsummarizedFunc  func(ctx context.Context, req *connect.Request[datahubv1.HasUnsummarizedArticlesRequest]) (*connect.Response[datahubv1.HasUnsummarizedArticlesResponse], error)
-	getEmptyFeedIDFunc   func(ctx context.Context, req *connect.Request[datahubv1.GetEmptyFeedIDRequest]) (*connect.Response[datahubv1.GetEmptyFeedIDResponse], error)
+	getFeedIDFunc         func(ctx context.Context, req *connect.Request[datahubv1.GetFeedIDRequest]) (*connect.Response[datahubv1.GetFeedIDResponse], error)
+	createArticleFunc     func(ctx context.Context, req *connect.Request[datahubv1.CreateArticleRequest]) (*connect.Response[datahubv1.CreateArticleResponse], error)
+	listUnsummarizedFunc  func(ctx context.Context, req *connect.Request[datahubv1.ListUnsummarizedArticlesRequest]) (*connect.Response[datahubv1.ListUnsummarizedArticlesResponse], error)
+	hasUnsummarizedFunc   func(ctx context.Context, req *connect.Request[datahubv1.HasUnsummarizedArticlesRequest]) (*connect.Response[datahubv1.HasUnsummarizedArticlesResponse], error)
+	getEmptyFeedIDFunc    func(ctx context.Context, req *connect.Request[datahubv1.GetEmptyFeedIDRequest]) (*connect.Response[datahubv1.GetEmptyFeedIDResponse], error)
+	getArticleContentFunc func(ctx context.Context, req *connect.Request[datahubv1.GetArticleContentRequest]) (*connect.Response[datahubv1.GetArticleContentResponse], error)
 }
 
 func (m *mockDataHubClient) GetFeedID(ctx context.Context, req *connect.Request[datahubv1.GetFeedIDRequest]) (*connect.Response[datahubv1.GetFeedIDResponse], error) {
@@ -59,6 +60,13 @@ func (m *mockDataHubClient) GetEmptyFeedID(ctx context.Context, req *connect.Req
 		return m.getEmptyFeedIDFunc(ctx, req)
 	}
 	return connect.NewResponse(&datahubv1.GetEmptyFeedIDResponse{}), nil
+}
+
+func (m *mockDataHubClient) GetArticleContent(ctx context.Context, req *connect.Request[datahubv1.GetArticleContentRequest]) (*connect.Response[datahubv1.GetArticleContentResponse], error) {
+	if m.getArticleContentFunc != nil {
+		return m.getArticleContentFunc(ctx, req)
+	}
+	return connect.NewResponse(&datahubv1.GetArticleContentResponse{}), nil
 }
 
 func newTestRepo(mock *mockDataHubClient) *articleRepository {
@@ -485,5 +493,56 @@ func TestGetEmptyFeedID_Error(t *testing.T) {
 	_, err := repo.getEmptyFeedID(context.Background(), "http://example.com/feed.xml")
 	if err == nil {
 		t.Fatal("expected error, got nil")
+	}
+}
+
+func TestFindByID_ReadingOnly(t *testing.T) {
+	cases := []struct {
+		name string
+		resp *datahubv1.GetArticleContentResponse
+		want bool
+	}{
+		{
+			name: "true when server sets reading_only",
+			resp: &datahubv1.GetArticleContentResponse{
+				ArticleId:   "art-ro-1",
+				Title:       "Reading Only Article",
+				Content:     "Article body",
+				Url:         "https://example.com/reading-only",
+				UserId:      "user-1",
+				ReadingOnly: true,
+			},
+			want: true,
+		},
+		{
+			name: "false when reading_only is absent",
+			resp: &datahubv1.GetArticleContentResponse{
+				ArticleId: "art-ro-2",
+				Title:     "Normal Article",
+				Content:   "Article body",
+				Url:       "https://example.com/normal",
+				UserId:    "user-1",
+			},
+			want: false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			mock := &mockDataHubClient{
+				getArticleContentFunc: func(_ context.Context, req *connect.Request[datahubv1.GetArticleContentRequest]) (*connect.Response[datahubv1.GetArticleContentResponse], error) {
+					return connect.NewResponse(tc.resp), nil
+				},
+			}
+			repo := newTestRepo(mock)
+
+			article, err := repo.FindByID(context.Background(), tc.resp.GetArticleId())
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if article.ReadingOnly != tc.want {
+				t.Errorf("ReadingOnly = %v, want %v", article.ReadingOnly, tc.want)
+			}
+		})
 	}
 }

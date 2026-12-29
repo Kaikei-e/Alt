@@ -100,6 +100,100 @@
       }
     },
     {
+      "description": "a GetArticleContent request for a reading-only article",
+      "providerStates": [
+        {
+          "name": "an article whose source is for reading only exists"
+        }
+      ],
+      "request": {
+        "body": {
+          "articleId": "art-001"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "method": "POST",
+        "path": "/services.datahub.v1.DataHubService/GetArticleContent"
+      },
+      "response": {
+        "body": {
+          "articleId": "art-001",
+          "content": "An article from a reading-only source.",
+          "publishedAt": "2026-03-25T09:30:00Z",
+          "readingOnly": true,
+          "title": "Reading Only Article",
+          "url": "https://example.com/reading-only",
+          "userId": "user-001"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "matchingRules": {
+          "body": {
+            "$.articleId": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.content": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.publishedAt": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$"
+                }
+              ]
+            },
+            "$.readingOnly": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "equality"
+                }
+              ]
+            },
+            "$.title": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.url": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.userId": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      }
+    },
+    {
       "description": "a GetArticleContent request for an article with a known published date",
       "providerStates": [
         {
