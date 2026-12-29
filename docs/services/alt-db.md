@@ -127,6 +127,7 @@ erDiagram
         text domain UK
         boolean allow_fetch_body
         boolean allow_ml_training
+        text ai_use
         int robots_crawl_delay_sec
     }
 
@@ -305,6 +306,7 @@ Domain-level scraping policy and robots.txt cache.
 | allow_ml_training | BOOLEAN | NOT NULL, DEFAULT TRUE | Allow ML usage |
 | allow_cache_days | INTEGER | NOT NULL, DEFAULT 7 | Cache retention days |
 | force_respect_robots | BOOLEAN | NOT NULL, DEFAULT TRUE | Respect robots.txt |
+| ai_use | TEXT | NOT NULL, DEFAULT 'follow_site', CHECK | How AI features may use the source: `follow_site`, `on_request` or `off` |
 | robots_txt_url | TEXT | | robots.txt URL |
 | robots_txt_content | TEXT | | Cached robots.txt |
 | robots_txt_fetched_at | TIMESTAMPTZ | | Last fetch time |

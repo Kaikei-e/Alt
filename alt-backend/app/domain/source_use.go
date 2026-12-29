@@ -2,6 +2,7 @@ package domain
 
 import (
 	"fmt"
+	"net/http"
 	"strings"
 )
 
@@ -45,16 +46,11 @@ func (d *ScrapingDomain) AcceptsAutomaticAI() bool {
 
 	status := *d.RobotsTxtLastStatus
 	switch {
-	case status >= 400 && status < 500:
+	// Only a missing file means the site states no rules. After any other failure the stored text may be an error page.
+	case status == http.StatusNotFound || status == http.StatusGone:
 		return true
-	case (status >= 200 && status < 300) || (status >= 500 && status < 600):
-		if d.RobotsTxtFetchedAt == nil {
-			return false
-		}
-		if d.RobotsTxtContent == nil {
-			return true
-		}
-		return !robotsBlocksAutomaticAI(*d.RobotsTxtContent)
+	case status >= 200 && status < 300 && d.RobotsTxtFetchedAt != nil:
+		return d.RobotsTxtContent == nil || !robotsBlocksAutomaticAI(*d.RobotsTxtContent)
 	default:
 		return false
 	}

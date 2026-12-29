@@ -113,9 +113,9 @@ _Split note added: July 31, 2026_
 - Both are registered by `RegisterAugurRoutes` (`orchestrator/rest/augur_handler.go`), called from `orchestrator/rest/routes.go`.
 
 ### Dashboards & Admin
-- `/v1/admin/scraping-domains` (list / get / `PATCH` update / refresh-robots) requires both `RequireAuth` and `RequireAdmin` via `orchestrator/rest/scraping_domain_handlers.go`. Responses include flags like `AllowFetchBody`, `AllowMLTraining`, `ForceRespectRobots`, cached robots.txt metadata, and crawl-delay hints.
+- `/v1/admin/scraping-domains` (list / get / `PATCH` update / refresh-robots) requires both `RequireAuth` and `RequireAdmin` via `orchestrator/rest/scraping_domain_handlers.go`. Responses include flags like `AllowFetchBody`, `AllowMLTraining`, `ForceRespectRobots`, cached robots.txt metadata, and crawl-delay hints. `ai_use` sets how AI features may use a source: `follow_site` (default, follow what the site publishes), `on_request` (no automatic use, the reader can still ask for a summary) or `off` (neither). A change reaches automatic features within about 10 minutes ([[001282]]).
 - `/v1/dashboard/*` (metrics, overview, logs, jobs, recap_jobs) also requires `RequireAuth` + `RequireAdmin`, proxying to `recap-worker` via `orchestrator/rest/dashboard_handlers.go`.
-- The daily scraping policy job (see Background Jobs) ensures the `scraping_domains` table contains every domain referenced by `feed_links` and refreshes robots.txt for each entry every 24 hours.
+- The daily scraping policy job (see Background Jobs) ensures the `scraping_domains` table contains every domain referenced by `feed_links` and by the articles and feed items of the last 30 days, and refreshes robots.txt for each entry every 24 hours.
 
 ### SSE & Stats
 - The REST `/v1/sse/feeds/stats` endpoint specifically has been removed — it is not the only SSE REST route left (see Augur (RAG) REST above for `/sse/v1/rag/answer`). The same feed/article counters (feed amount, unsummarized count, total article count) are now served as a Connect-RPC server stream, `FeedService.StreamFeedStats` on port 9101, alongside `GetFeedStats` / `GetDetailedFeedStats` / `GetUnreadCount` as unary calls. `SERVER_SSE_INTERVAL` still paces the stream tick.
@@ -157,7 +157,7 @@ The old `BackendInternalService` (`services.backend.v1.BackendInternalService`, 
 All scheduled jobs run inside **`cmd/harvester`** (and one inside `cmd/notifier`), not `cmd/backend`. They share a generic `orchestrator/job.JobScheduler` / `Job{}` (`orchestrator/job/scheduler.go`) instead of one runner type per job; the active set is wired in `RegisterHarvesterJobs` (`orchestrator/job/registry.go`):
 
 - **hourly-feed-collector** (1h) — `CollectFeedsJob` (`orchestrator/job/job_runner.go`) fetches the RSS feed-link list through `container.FeedCollectorGateway` (alt-data-hub, not a local DB query), spins a host-aware rate limiter, and calls `CollectMultipleFeeds` (`orchestrator/job/feed_collector.go`) to validate, rate-limit, and parse feeds before persisting them back through the same gateway.
-- **daily-scraping-policy** (24h) — `ScrapingPolicyJob` (`orchestrator/job/daily_scraping_policy_job.go`) ensures `scraping_domains` contains every domain referenced by `feed_links` and refreshes robots.txt for each entry.
+- **daily-scraping-policy** (24h) — `ScrapingPolicyJob` (`orchestrator/job/daily_scraping_policy_job.go`) ensures `scraping_domains` contains every domain referenced by `feed_links` and by the articles and feed items of the last 30 days, and refreshes robots.txt for each entry.
 - **outbox-worker** (ticks every 5s, 5min timeout) — `OutboxWorkerJob` (`orchestrator/job/outbox_worker.go`) claims `outbox_events` rows and upserts `ARTICLE_UPSERT` payloads to the RAG Orchestrator, reporting outcomes back through `SovereignClient`.
 - **og-image-retention** (6h) — `OgImageRetentionJob` purges expired OG image cache entries.
 - **outbox-prune** (24h) — `OutboxPruneJob` deletes processed `outbox_events` rows.
