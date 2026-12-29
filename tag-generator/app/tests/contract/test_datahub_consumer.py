@@ -78,8 +78,12 @@ def _new_pact() -> Pact:
     return Pact("tag-generator", "alt-data-hub")
 
 
-class _UncompressedDataHubClient(DataHubServiceClientSync):
-    """The real generated client with request gzip turned off.
+class _PactDataHubClient(DataHubServiceClientSync):
+    """The real generated client speaking uncompressed JSON.
+
+    Production speaks the binary format, which the pact mock server cannot
+    match field by field; pre-processor pins JSON in its pact client for the
+    same reason.
 
     connect-python defaults ``send_compression`` to gzip, which is right in
     production — alt-data-hub is connect-go and decompresses it — but the pact
@@ -93,6 +97,7 @@ class _UncompressedDataHubClient(DataHubServiceClientSync):
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:  # noqa: ANN401 - forwards constructor arguments to generated client base class
         kwargs.setdefault("send_compression", None)
+        kwargs.setdefault("proto_json", True)
         super().__init__(*args, **kwargs)
 
 
@@ -114,7 +119,7 @@ def _drivers(base_url: str) -> tuple[ArticleFetcherPort, TagInserterPort]:
         patch.object(
             connect_client_factory,
             "DataHubServiceClientSync",
-            _UncompressedDataHubClient,
+            _PactDataHubClient,
         ),
     ):
         return connect_client_factory.create_article_fetcher_and_inserter()

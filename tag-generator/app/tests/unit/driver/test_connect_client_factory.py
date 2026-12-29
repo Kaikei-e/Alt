@@ -2,9 +2,15 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
+import ssl
 import subprocess
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
@@ -17,7 +23,16 @@ from tag_generator.driver.connect_client_factory import (
     create_backend_client,
 )
 from tag_generator.driver.connect_tag_inserter import ConnectTagInserter
+from tag_generator.gen.proto.services.datahub.v1 import datahub_pb2
 from tag_generator.gen.proto.services.datahub.v1.datahub_connect import DataHubServiceClientSync
+
+
+def _run_openssl(*args: str) -> None:
+    openssl = shutil.which("openssl")
+    if openssl is None:
+        msg = "openssl executable not found"
+        raise FileNotFoundError(msg)
+    subprocess.run([openssl, *args], check=True, capture_output=True)  # noqa: S603 - fixed argv built in this test
 
 
 def _write_test_pki(dir_path: Path, cn: str) -> tuple[Path, Path, Path]:
@@ -30,13 +45,7 @@ def _write_test_pki(dir_path: Path, cn: str) -> tuple[Path, Path, Path]:
     key_path = dir_path / f"{cn}-key.pem"
     ca_path = dir_path / "ca.pem"
 
-    openssl = shutil.which("openssl")
-    if openssl is None:
-        msg = "openssl executable not found"
-        raise FileNotFoundError(msg)
-
-    cmd = [
-        openssl,
+    _run_openssl(
         "req",
         "-x509",
         "-newkey",
@@ -50,8 +59,7 @@ def _write_test_pki(dir_path: Path, cn: str) -> tuple[Path, Path, Path]:
         "-nodes",
         "-subj",
         f"/CN={cn}",
-    ]
-    subprocess.run(cmd, check=True, capture_output=True)  # noqa: S603 - fixed argv built in this test
+    )
     # For tests, reuse the same cert as CA bundle — the reloading client
     # doesn't validate chain semantics, only that all three files are
     # readable and produce a valid SyncHTTPTransport.
@@ -331,3 +339,99 @@ class TestBackendAPIMTLSURLOnly:
         assert isinstance(client, DataHubServiceClientSync)
         assert mock_cls.call_args.args[0] == "http://stub-backend"
         assert headers == {}
+
+
+# Field 2047, length-delimited, one byte: a field no generated client knows.
+_UNKNOWN_FIELD = b"\xfa\x7f\x01x"
+
+
+class _NewerDataHub(BaseHTTPRequestHandler):
+    """Answers GetArticleContent in the caller's format, with a field the caller was not generated with."""
+
+    def do_POST(self) -> None:
+        self.rfile.read(int(self.headers.get("Content-Length", "0")))
+        content_type = self.headers.get("Content-Type", "")
+        if content_type == "application/proto":
+            article = datahub_pb2.GetArticleContentResponse(article_id="art-1", title="Title", content="Body")
+            payload = article.SerializeToString() + _UNKNOWN_FIELD
+        else:
+            payload = json.dumps(
+                {"articleId": "art-1", "title": "Title", "content": "Body", "addedLater": "x"}
+            ).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def log_request(self, code: int | str = "-", size: int | str = "-") -> None:
+        return
+
+
+@contextmanager
+def _newer_data_hub(tls: ssl.SSLContext | None = None) -> Iterator[int]:
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _NewerDataHub)
+    if tls is not None:
+        server.socket = tls.wrap_socket(server.socket, server_side=True)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield server.server_address[1]
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+
+
+def _write_loopback_pki(dir_path: Path) -> tuple[Path, Path, Path]:
+    """A CA and one localhost certificate it signed, used by both ends of the connection."""
+    ca, ca_key = dir_path / "ca.pem", dir_path / "ca-key.pem"
+    cert, key = dir_path / "cert.pem", dir_path / "key.pem"
+    new_cert = ("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1")
+    _run_openssl(*new_cert, "-keyout", str(ca_key), "-out", str(ca), "-subj", "/CN=test-ca")
+    _run_openssl(
+        *new_cert,
+        *("-keyout", str(key), "-out", str(cert), "-subj", "/CN=tag-generator"),
+        *("-CA", str(ca), "-CAkey", str(ca_key)),
+        *("-addext", "subjectAltName=DNS:localhost", "-addext", "basicConstraints=critical,CA:FALSE"),
+    )
+    return cert, key, ca
+
+
+class TestAnswerFromNewerDataHub:
+    """alt-data-hub may add response fields before this service is rebuilt; the article must still be read."""
+
+    def _fetch(self, env: dict[str, str]) -> dict[str, object] | None:
+        with patch.dict(os.environ, env, clear=True):
+            created = create_backend_client()
+        assert created is not None
+        client, headers = created
+        return ConnectArticleFetcher(client, headers).fetch_article_by_id(None, "art-1")
+
+    def test_article_is_read_over_plaintext(self) -> None:
+        with _newer_data_hub() as port:
+            article = self._fetch({"BACKEND_API_MTLS_URL": f"http://127.0.0.1:{port}"})
+
+        assert article is not None
+        assert (article["id"], article["title"], article["content"]) == ("art-1", "Title", "Body")
+
+    def test_article_is_read_over_mtls(self, tmp_path: Path) -> None:
+        cert, key, ca = _write_loopback_pki(tmp_path)
+        tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        tls.load_cert_chain(cert, key)
+        tls.load_verify_locations(ca)
+        tls.verify_mode = ssl.CERT_REQUIRED
+
+        with _newer_data_hub(tls) as port:
+            article = self._fetch(
+                {
+                    "MTLS_ENFORCE": "true",
+                    "BACKEND_API_MTLS_URL": f"https://localhost:{port}",
+                    "MTLS_CERT_FILE": str(cert),
+                    "MTLS_KEY_FILE": str(key),
+                    "MTLS_CA_FILE": str(ca),
+                }
+            )
+
+        assert article is not None
+        assert (article["id"], article["title"], article["content"]) == ("art-1", "Title", "Body")
