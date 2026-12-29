@@ -7,6 +7,7 @@ import (
 	"time"
 
 	datahubv1 "alt/gen/proto/services/datahub/v1"
+	"alt/middleware"
 
 	"connectrpc.com/connect"
 	"github.com/google/uuid"
@@ -147,6 +148,11 @@ func (h *Handler) GetArticleContent(ctx context.Context, req *connect.Request[da
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("article_id is required"))
 	}
 
+	hosts, err := h.loadAIMaterialHosts(ctx)
+	if err != nil {
+		return nil, err
+	}
+
 	content, err := h.getArticleContent.GetArticleContent(ctx, req.Msg.GetArticleId())
 	if err != nil {
 		h.logger.Error("GetArticleContent failed", "error", err)
@@ -156,12 +162,18 @@ func (h *Handler) GetArticleContent(ctx context.Context, req *connect.Request[da
 		return nil, connect.NewError(connect.CodeNotFound, errors.New("article not found"))
 	}
 
+	accepted := isAIMaterialHost(content.URL, allowedHostSet(hosts))
+	if !accepted && peerHidesNonAIMaterial(req.Header().Get(middleware.PeerIdentityHeader)) {
+		return nil, connect.NewError(connect.CodeNotFound, errors.New("article not found"))
+	}
+
 	resp := &datahubv1.GetArticleContentResponse{
-		ArticleId: content.ID,
-		Title:     content.Title,
-		Content:   content.Content,
-		Url:       content.URL,
-		UserId:    content.UserID,
+		ArticleId:   content.ID,
+		Title:       content.Title,
+		Content:     content.Content,
+		Url:         content.URL,
+		UserId:      content.UserID,
+		ReadingOnly: !accepted,
 	}
 	if content.PublishedAt != nil {
 		resp.PublishedAt = timestamppb.New(*content.PublishedAt)
@@ -276,10 +288,23 @@ func (h *Handler) GetArticleContentByID(ctx context.Context, req *connect.Reques
 		return nil, err
 	}
 
+	hideNonAI := peerHidesNonAIMaterial(req.Header().Get(middleware.PeerIdentityHeader))
+	var allowed map[string]struct{}
+	if hideNonAI {
+		hosts, err := h.loadAIMaterialHosts(ctx)
+		if err != nil {
+			return nil, err
+		}
+		allowed = allowedHostSet(hosts)
+	}
+
 	article, err := h.articleRead.GetContentByID(ctx, req.Msg.GetArticleId(), &userID)
 	if err != nil {
 		h.logger.ErrorContext(ctx, "GetArticleContentByID failed", "error", err, "article_id", req.Msg.GetArticleId())
 		return nil, connect.NewError(connect.CodeInternal, errors.New("failed to get article content"))
+	}
+	if hideNonAI && (article == nil || !isAIMaterialHost(article.URL, allowed)) {
+		return connect.NewResponse(&datahubv1.GetArticleContentByIDResponse{}), nil
 	}
 
 	return connect.NewResponse(&datahubv1.GetArticleContentByIDResponse{
@@ -347,6 +372,16 @@ func (h *Handler) BatchGetArticlesByIDs(ctx context.Context, req *connect.Reques
 		ids = append(ids, id)
 	}
 
+	hideNonAI := peerHidesNonAIMaterial(req.Header().Get(middleware.PeerIdentityHeader))
+	var allowed map[string]struct{}
+	if hideNonAI {
+		hosts, err := h.loadAIMaterialHosts(ctx)
+		if err != nil {
+			return nil, err
+		}
+		allowed = allowedHostSet(hosts)
+	}
+
 	articles, err := h.articleRead.BatchGetByIDs(ctx, ids)
 	if err != nil {
 		h.logger.ErrorContext(ctx, "BatchGetArticlesByIDs failed", "error", err, "count", len(ids))
@@ -355,6 +390,9 @@ func (h *Handler) BatchGetArticlesByIDs(ctx context.Context, req *connect.Reques
 
 	out := make([]*datahubv1.UserArticle, 0, len(articles))
 	for _, a := range articles {
+		if hideNonAI && (a == nil || !isAIMaterialHost(a.URL, allowed)) {
+			continue
+		}
 		out = append(out, userArticleToProto(a))
 	}
 	return connect.NewResponse(&datahubv1.BatchGetArticlesByIDsResponse{Articles: out}), nil

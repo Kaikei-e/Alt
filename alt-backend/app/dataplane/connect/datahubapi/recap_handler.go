@@ -24,7 +24,7 @@ func (h *Handler) ListRecapArticles(
 	ctx context.Context,
 	req *connect.Request[datahubv1.ListRecapArticlesRequest],
 ) (*connect.Response[datahubv1.ListRecapArticlesResponse], error) {
-	if h.recapArticlesUsecase == nil {
+	if h.recapArticlesForAI == nil {
 		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ListRecapArticles not configured"))
 	}
 
@@ -43,6 +43,11 @@ func (h *Handler) ListRecapArticles(
 	to, err := time.Parse(time.RFC3339, msg.GetTo())
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("to must be RFC3339: %w", err))
+	}
+
+	hosts, err := h.loadAIMaterialHosts(ctx)
+	if err != nil {
+		return nil, err
 	}
 
 	var langHint *string
@@ -66,7 +71,7 @@ func (h *Handler) ListRecapArticles(
 		input.PageSize = int(msg.GetPageSize())
 	}
 
-	page, err := h.recapArticlesUsecase.Execute(ctx, input)
+	page, err := h.recapArticlesForAI.ExecuteForAIMaterial(ctx, input, hosts)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
@@ -116,7 +121,7 @@ func (h *Handler) ListFeedsInWindow(
 	ctx context.Context,
 	req *connect.Request[datahubv1.ListFeedsInWindowRequest],
 ) (*connect.Response[datahubv1.ListFeedsInWindowResponse], error) {
-	if h.feedsInWindowUsecase == nil {
+	if h.feedsInWindowForAI == nil {
 		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ListFeedsInWindow not configured"))
 	}
 
@@ -141,6 +146,11 @@ func (h *Handler) ListFeedsInWindow(
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("page must be >= 1"))
 	}
 
+	hosts, err := h.loadAIMaterialHosts(ctx)
+	if err != nil {
+		return nil, err
+	}
+
 	input := feeds_in_window_usecase.Input{
 		From: from.UTC(),
 		To:   to.UTC(),
@@ -152,7 +162,7 @@ func (h *Handler) ListFeedsInWindow(
 		input.PageSize = int(msg.GetPageSize())
 	}
 
-	page, err := h.feedsInWindowUsecase.Execute(ctx, input)
+	page, err := h.feedsInWindowForAI.ExecuteForAIMaterial(ctx, input, hosts)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}

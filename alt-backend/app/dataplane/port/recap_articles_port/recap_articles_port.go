@@ -11,3 +11,7 @@ import (
 type RecapArticlesPort interface {
 	FetchRecapArticles(ctx context.Context, query domain.RecapArticlesQuery) (*domain.RecapArticlesPage, error)
 }
+
+type RecapArticlesForAIMaterialPort interface {
+	FetchRecapArticlesForAIMaterial(ctx context.Context, query domain.RecapArticlesQuery, allowedHosts []string) (*domain.RecapArticlesPage, error)
+}

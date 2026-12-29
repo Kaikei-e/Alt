@@ -18,24 +18,25 @@ type InternalUntaggedArticle struct {
 	CreatedAt time.Time
 }
 
-// ListUntaggedArticles returns articles that have no entries in article_tags,
-// using backward keyset pagination (created_at DESC, id DESC).
-// Articles with NULL feed_id are excluded since they cannot receive tags.
-// The total is reported on the first page only.
-func (r *InternalRepository) ListUntaggedArticles(ctx context.Context, lastCreatedAt *time.Time, lastID string, limit int) ([]InternalUntaggedArticle, *time.Time, string, int32, error) {
+// ListUntaggedArticles returns untagged articles from allowedHosts; total is reported on the first page only.
+func (r *InternalRepository) ListUntaggedArticles(ctx context.Context, lastCreatedAt *time.Time, lastID string, limit int, allowedHosts []string) ([]InternalUntaggedArticle, *time.Time, string, int32, error) {
 	var query string
 	var args []any
 	firstPage := lastCreatedAt == nil || lastCreatedAt.IsZero()
+	hosts := nonNilTextArray(allowedHosts)
 
 	if firstPage {
 		query = `
-			WITH page_ids AS (
+			WITH untagged AS MATERIALIZED (
 				SELECT a.id, a.created_at
 				FROM articles a
 				WHERE NOT EXISTS (SELECT 1 FROM article_tags at WHERE at.article_id = a.id)
 				  AND a.feed_id IS NOT NULL
 				  AND a.deleted_at IS NULL
-				ORDER BY a.created_at DESC, a.id DESC
+			), page_ids AS (
+				SELECT id, created_at FROM untagged
+				WHERE ` + aiMaterialArticleMatchSQL("untagged.id", 2) + `
+				ORDER BY created_at DESC, id DESC
 				LIMIT $1
 			)
 			SELECT a.id, a.title, a.content, a.user_id, a.feed_id::text, a.created_at
@@ -43,17 +44,20 @@ func (r *InternalRepository) ListUntaggedArticles(ctx context.Context, lastCreat
 			JOIN articles a ON a.id = p.id
 			ORDER BY p.created_at DESC, p.id DESC
 		`
-		args = []any{limit}
+		args = []any{limit, hosts}
 	} else {
 		query = `
-			WITH page_ids AS (
+			WITH untagged AS MATERIALIZED (
 				SELECT a.id, a.created_at
 				FROM articles a
 				WHERE NOT EXISTS (SELECT 1 FROM article_tags at WHERE at.article_id = a.id)
 				  AND a.feed_id IS NOT NULL
 				  AND a.deleted_at IS NULL
 				  AND (a.created_at, a.id) < ($1, $2)
-				ORDER BY a.created_at DESC, a.id DESC
+			), page_ids AS (
+				SELECT id, created_at FROM untagged
+				WHERE ` + aiMaterialArticleMatchSQL("untagged.id", 4) + `
+				ORDER BY created_at DESC, id DESC
 				LIMIT $3
 			)
 			SELECT a.id, a.title, a.content, a.user_id, a.feed_id::text, a.created_at
@@ -61,7 +65,7 @@ func (r *InternalRepository) ListUntaggedArticles(ctx context.Context, lastCreat
 			JOIN articles a ON a.id = p.id
 			ORDER BY p.created_at DESC, p.id DESC
 		`
-		args = []any{*lastCreatedAt, lastID, limit}
+		args = []any{*lastCreatedAt, lastID, limit, hosts}
 	}
 
 	rows, err := r.pool.Query(ctx, query, args...)
@@ -95,14 +99,16 @@ func (r *InternalRepository) ListUntaggedArticles(ctx context.Context, lastCreat
 	totalCount := safeconv.Int32(len(articles))
 	if len(articles) >= limit {
 		err := r.pool.QueryRow(ctx, `
-			SELECT COUNT(*)
-			FROM articles a
-			WHERE NOT EXISTS (
-				SELECT 1 FROM article_tags at WHERE at.article_id = a.id
+			WITH untagged AS MATERIALIZED (
+				SELECT a.id
+				FROM articles a
+				WHERE NOT EXISTS (SELECT 1 FROM article_tags at WHERE at.article_id = a.id)
+				  AND a.feed_id IS NOT NULL
+				  AND a.deleted_at IS NULL
 			)
-			AND a.feed_id IS NOT NULL
-			AND a.deleted_at IS NULL
-		`).Scan(&totalCount)
+			SELECT COUNT(*) FROM untagged
+			WHERE `+aiMaterialArticleMatchSQL("untagged.id", 1)+`
+		`, hosts).Scan(&totalCount)
 		if err != nil {
 			return nil, nil, "", 0, fmt.Errorf("count untagged: %w", err)
 		}

@@ -43,30 +43,33 @@ func (r *SummaryRepository) CheckArticleSummaryExists(ctx context.Context, artic
 	return true, summaryID, nil
 }
 
-// FindArticlesWithSummaries returns articles with summaries for quality checking.
-func (r *SummaryRepository) FindArticlesWithSummaries(ctx context.Context, lastCreatedAt *time.Time, lastID string, limit int) ([]ArticleWithSummaryResult, *time.Time, string, error) {
+// FindArticlesWithSummaries returns summarized articles from allowedHosts for quality checking.
+func (r *SummaryRepository) FindArticlesWithSummaries(ctx context.Context, lastCreatedAt *time.Time, lastID string, limit int, allowedHosts []string) ([]ArticleWithSummaryResult, *time.Time, string, error) {
 	var query string
 	var args []interface{}
+	hosts := nonNilTextArray(allowedHosts)
 
 	if lastCreatedAt == nil || lastCreatedAt.IsZero() {
 		query = `
 			SELECT a_s.article_id, a.content, a.url, a_s.id, a_s.summary_japanese, a_s.created_at
 			FROM   article_summaries a_s
 			JOIN   articles a ON a_s.article_id = a.id
+			WHERE  ` + aiMaterialHostMatchSQL("a.url", 2) + `
 			ORDER  BY a_s.created_at DESC, a_s.id DESC
 			LIMIT  $1
 		`
-		args = []interface{}{limit}
+		args = []interface{}{limit, hosts}
 	} else {
 		query = `
 			SELECT a_s.article_id, a.content, a.url, a_s.id, a_s.summary_japanese, a_s.created_at
 			FROM   article_summaries a_s
 			JOIN   articles a ON a_s.article_id = a.id
 			WHERE  (a_s.created_at, a_s.id) < ($1, $2)
+			AND    ` + aiMaterialHostMatchSQL("a.url", 4) + `
 			ORDER  BY a_s.created_at DESC, a_s.id DESC
 			LIMIT  $3
 		`
-		args = []interface{}{*lastCreatedAt, lastID, limit}
+		args = []interface{}{*lastCreatedAt, lastID, limit, hosts}
 	}
 
 	rows, err := r.pool.Query(ctx, query, args...)

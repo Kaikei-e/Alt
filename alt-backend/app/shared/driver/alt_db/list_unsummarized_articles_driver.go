@@ -16,12 +16,11 @@ type InternalUnsummarizedArticle struct {
 	UserID    string
 }
 
-// ListUnsummarizedArticles returns articles that have no entries in article_summaries,
-// using backward keyset pagination (created_at DESC, id DESC).
-// MATERIALIZED keeps LIMIT away from the anti join: beside it, the planner probes one article at a time until the page fills.
-func (r *InternalRepository) ListUnsummarizedArticles(ctx context.Context, lastCreatedAt *time.Time, lastID string, limit int) ([]InternalUnsummarizedArticle, *time.Time, string, error) {
+// ListUnsummarizedArticles returns unsummarized articles from allowedHosts, newest first; MATERIALIZED keeps LIMIT and the host filter away from the anti join.
+func (r *InternalRepository) ListUnsummarizedArticles(ctx context.Context, lastCreatedAt *time.Time, lastID string, limit int, allowedHosts []string) ([]InternalUnsummarizedArticle, *time.Time, string, error) {
 	var query string
 	var args []any
+	hosts := nonNilTextArray(allowedHosts)
 
 	if lastCreatedAt == nil || lastCreatedAt.IsZero() {
 		query = `
@@ -32,6 +31,7 @@ func (r *InternalRepository) ListUnsummarizedArticles(ctx context.Context, lastC
 				  AND a.deleted_at IS NULL
 			), page_ids AS (
 				SELECT id, created_at FROM unsummarized
+				WHERE ` + aiMaterialArticleMatchSQL("unsummarized.id", 2) + `
 				ORDER BY created_at DESC, id DESC
 				LIMIT $1
 			)
@@ -40,7 +40,7 @@ func (r *InternalRepository) ListUnsummarizedArticles(ctx context.Context, lastC
 			JOIN articles a ON a.id = p.id
 			ORDER BY p.created_at DESC, p.id DESC
 		`
-		args = []any{limit}
+		args = []any{limit, hosts}
 	} else {
 		query = `
 			WITH unsummarized AS MATERIALIZED (
@@ -51,6 +51,7 @@ func (r *InternalRepository) ListUnsummarizedArticles(ctx context.Context, lastC
 				  AND (a.created_at, a.id) < ($1, $2)
 			), page_ids AS (
 				SELECT id, created_at FROM unsummarized
+				WHERE ` + aiMaterialArticleMatchSQL("unsummarized.id", 4) + `
 				ORDER BY created_at DESC, id DESC
 				LIMIT $3
 			)
@@ -59,7 +60,7 @@ func (r *InternalRepository) ListUnsummarizedArticles(ctx context.Context, lastC
 			JOIN articles a ON a.id = p.id
 			ORDER BY p.created_at DESC, p.id DESC
 		`
-		args = []any{*lastCreatedAt, lastID, limit}
+		args = []any{*lastCreatedAt, lastID, limit, hosts}
 	}
 
 	rows, err := r.pool.Query(ctx, query, args...)
@@ -89,18 +90,22 @@ func (r *InternalRepository) ListUnsummarizedArticles(ctx context.Context, lastC
 	return articles, finalCreatedAt, finalID, nil
 }
 
-// HasUnsummarizedArticles checks if there are any articles without summaries.
-func (r *InternalRepository) HasUnsummarizedArticles(ctx context.Context) (bool, error) {
+// HasUnsummarizedArticles checks if there are any unsummarized articles from allowedHosts.
+func (r *InternalRepository) HasUnsummarizedArticles(ctx context.Context, allowedHosts []string) (bool, error) {
 	query := `
-		SELECT EXISTS (
-			SELECT 1
+		WITH unsummarized AS MATERIALIZED (
+			SELECT a.id
 			FROM articles a
 			WHERE NOT EXISTS (SELECT 1 FROM article_summaries s WHERE s.article_id = a.id)
 			  AND a.deleted_at IS NULL
 		)
+		SELECT EXISTS (
+			SELECT 1 FROM unsummarized
+			WHERE ` + aiMaterialArticleMatchSQL("unsummarized.id", 1) + `
+		)
 	`
 	var exists bool
-	err := r.pool.QueryRow(ctx, query).Scan(&exists)
+	err := r.pool.QueryRow(ctx, query, nonNilTextArray(allowedHosts)).Scan(&exists)
 	if err != nil {
 		return false, fmt.Errorf("has unsummarized articles: %w", err)
 	}

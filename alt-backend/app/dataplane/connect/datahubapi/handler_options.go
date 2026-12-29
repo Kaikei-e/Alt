@@ -16,6 +16,8 @@ import (
 	"alt/shared/port/event_publisher_port"
 	"alt/shared/port/knowledge_event_port"
 	"alt/shared/usecase/create_summary_version_usecase"
+
+	"github.com/google/uuid"
 )
 
 // HandlerOption configures optional ports on the Handler.
@@ -403,5 +405,67 @@ func WithSourceUse(uc SourceUseUsecase) HandlerOption {
 	}
 	return func(h *Handler) {
 		h.sourceUse = uc
+	}
+}
+
+type recapArticlesForAIMaterialUsecase interface {
+	ExecuteForAIMaterial(ctx context.Context, input recap_articles_usecase.Input, allowedHosts []string) (*domain.RecapArticlesPage, error)
+}
+
+type feedsInWindowForAIMaterialUsecase interface {
+	ExecuteForAIMaterial(ctx context.Context, input feeds_in_window_usecase.Input, allowedHosts []string) (*domain.FeedsInWindowPage, error)
+}
+
+type recentArticlesForAIMaterialPort interface {
+	FetchRecentArticlesForAIMaterial(ctx context.Context, since time.Time, limit int, allowedHosts []string) ([]*domain.Article, error)
+}
+
+type fetchArticlesByTagForAIMaterialPort interface {
+	FetchArticlesByTagNameForAIMaterial(ctx context.Context, tagName string, userID *uuid.UUID, cursor *time.Time, limit int, allowedHosts []string) ([]*domain.TagTrailArticle, error)
+}
+
+func WithSummarizationForAIMaterialPorts(
+	listUnsummarized internal_article_port.ListUnsummarizedArticlesForAIMaterialPort,
+	hasUnsummarized internal_article_port.HasUnsummarizedArticlesForAIMaterialPort,
+) HandlerOption {
+	return func(h *Handler) {
+		h.listUnsummarizedForAI = listUnsummarized
+		h.hasUnsummarizedForAI = hasUnsummarized
+	}
+}
+
+func WithFindArticlesWithSummariesForAIMaterial(p internal_article_port.FindArticlesWithSummariesForAIMaterialPort) HandlerOption {
+	return func(h *Handler) {
+		h.findSummariesForAI = p
+	}
+}
+
+func WithListUntaggedForAIMaterial(p internal_tag_port.ListUntaggedArticlesForAIMaterialPort) HandlerOption {
+	return func(h *Handler) {
+		h.listUntaggedForAI = p
+	}
+}
+
+func WithRecapArticlesForAIMaterialUsecase(uc recapArticlesForAIMaterialUsecase) HandlerOption {
+	return func(h *Handler) {
+		h.recapArticlesForAI = uc
+	}
+}
+
+func WithFeedsInWindowForAIMaterialUsecase(uc feedsInWindowForAIMaterialUsecase) HandlerOption {
+	return func(h *Handler) {
+		h.feedsInWindowForAI = uc
+	}
+}
+
+func WithRecentArticlesForAIMaterialPort(p recentArticlesForAIMaterialPort) HandlerOption {
+	return func(h *Handler) {
+		h.recentArticlesForAI = p
+	}
+}
+
+func WithFetchArticlesByTagForAIMaterialPort(p fetchArticlesByTagForAIMaterialPort) HandlerOption {
+	return func(h *Handler) {
+		h.fetchArticlesByTagForAI = p
 	}
 }

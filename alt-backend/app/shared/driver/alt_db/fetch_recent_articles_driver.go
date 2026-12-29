@@ -14,65 +14,58 @@ import (
 // This is used by rag-orchestrator for temporal topics feature
 // Note: This is a system-level query that doesn't filter by user
 // When limit=0, all articles within the time window are returned (no LIMIT clause)
+// FetchRecentArticlesForAIMaterial retrieves recent articles restricted to allowedHosts.
+func (r *ArticleRepository) FetchRecentArticlesForAIMaterial(ctx context.Context, since time.Time, limit int, allowedHosts []string) ([]*domain.Article, error) {
+	return r.fetchRecentArticles(ctx, since, limit, true, allowedHosts)
+}
+
 func (r *ArticleRepository) FetchRecentArticles(ctx context.Context, since time.Time, limit int) ([]*domain.Article, error) {
+	return r.fetchRecentArticles(ctx, since, limit, false, nil)
+}
+
+func (r *ArticleRepository) fetchRecentArticles(ctx context.Context, since time.Time, limit int, filterHosts bool, allowedHosts []string) ([]*domain.Article, error) {
 	if r == nil || r.pool == nil {
 		return nil, errors.New("database connection not available")
 	}
 
-	// limit <= 0 means no limit (time constraint only)
-	// limit > 500 is capped at 500
 	if limit > 500 {
 		limit = 500
 	}
 
-	var query string
-	var rows pgx.Rows
-	var err error
-
-	if limit <= 0 {
-		// No limit - return all articles within time window
-		query = `
-			SELECT
-				a.id,
-				a.feed_id,
-				a.title,
-				a.url,
-				a.content,
-				a.published_at,
-				(SELECT f.pub_date FROM feeds f WHERE f.id = a.feed_id) as pub_date,
-				a.created_at,
-				COALESCE(ARRAY_AGG(ft.tag_name) FILTER (WHERE ft.tag_name IS NOT NULL), '{}') as tags
-			FROM articles a
-			LEFT JOIN article_tags at ON a.id = at.article_id
-			LEFT JOIN feed_tags ft ON at.feed_tag_id = ft.id
-			WHERE a.created_at >= $1 AND a.deleted_at IS NULL
-			GROUP BY a.id
-			ORDER BY a.created_at DESC, a.id DESC
-		`
-		rows, err = r.pool.Query(ctx, query, since)
-	} else {
-		// Apply limit
-		query = `
-			SELECT
-				a.id,
-				a.feed_id,
-				a.title,
-				a.url,
-				a.content,
-				a.published_at,
-				(SELECT f.pub_date FROM feeds f WHERE f.id = a.feed_id) as pub_date,
-				a.created_at,
-				COALESCE(ARRAY_AGG(ft.tag_name) FILTER (WHERE ft.tag_name IS NOT NULL), '{}') as tags
-			FROM articles a
-			LEFT JOIN article_tags at ON a.id = at.article_id
-			LEFT JOIN feed_tags ft ON at.feed_tag_id = ft.id
-			WHERE a.created_at >= $1 AND a.deleted_at IS NULL
-			GROUP BY a.id
-			ORDER BY a.created_at DESC, a.id DESC
-			LIMIT $2
-		`
-		rows, err = r.pool.Query(ctx, query, since, limit)
+	hostClause := ""
+	args := []any{since}
+	nextParam := 2
+	if filterHosts {
+		hostClause = "\n\t\t\t  AND " + aiMaterialHostMatchSQL("a.url", nextParam)
+		args = append(args, nonNilTextArray(allowedHosts))
+		nextParam++
 	}
+
+	limitClause := ""
+	if limit > 0 {
+		limitClause = "\n\t\t\tLIMIT $" + string(rune('0'+nextParam))
+		args = append(args, limit)
+	}
+
+	query := `
+			SELECT
+				a.id,
+				a.feed_id,
+				a.title,
+				a.url,
+				a.content,
+				a.published_at,
+				(SELECT f.pub_date FROM feeds f WHERE f.id = a.feed_id) as pub_date,
+				a.created_at,
+				COALESCE(ARRAY_AGG(ft.tag_name) FILTER (WHERE ft.tag_name IS NOT NULL), '{}') as tags
+			FROM articles a
+			LEFT JOIN article_tags at ON a.id = at.article_id
+			LEFT JOIN feed_tags ft ON at.feed_tag_id = ft.id
+			WHERE a.created_at >= $1 AND a.deleted_at IS NULL` + hostClause + `
+			GROUP BY a.id
+			ORDER BY a.created_at DESC, a.id DESC` + limitClause
+
+	rows, err := r.pool.Query(ctx, query, args...)
 
 	if err != nil {
 		logger.Logger.ErrorContext(ctx, "error fetching recent articles", "error", err, "since", since, "limit", limit)

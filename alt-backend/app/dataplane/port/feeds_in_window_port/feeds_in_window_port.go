@@ -9,3 +9,7 @@ import (
 type FeedsInWindowPort interface {
 	FetchFeedsInWindow(ctx context.Context, query domain.FeedsInWindowQuery) (*domain.FeedsInWindowPage, error)
 }
+
+type FeedsInWindowForAIMaterialPort interface {
+	FetchFeedsInWindowForAIMaterial(ctx context.Context, query domain.FeedsInWindowQuery, allowedHosts []string) (*domain.FeedsInWindowPage, error)
+}

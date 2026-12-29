@@ -141,6 +141,10 @@ type FindArticlesWithSummariesPort interface {
 	FindArticlesWithSummaries(ctx context.Context, lastCreatedAt *time.Time, lastID string, limit int) ([]*ArticleWithSummaryResult, *time.Time, string, error)
 }
 
+type FindArticlesWithSummariesForAIMaterialPort interface {
+	FindArticlesWithSummariesForAIMaterial(ctx context.Context, lastCreatedAt *time.Time, lastID string, limit int, allowedHosts []string) ([]*ArticleWithSummaryResult, *time.Time, string, error)
+}
+
 // ── Summarization operations (for pre-processor polling) ──
 
 // UnsummarizedArticle represents an article without a summary.
@@ -158,7 +162,15 @@ type ListUnsummarizedArticlesPort interface {
 	ListUnsummarizedArticles(ctx context.Context, lastCreatedAt *time.Time, lastID string, limit int) ([]*UnsummarizedArticle, *time.Time, string, error)
 }
 
+type ListUnsummarizedArticlesForAIMaterialPort interface {
+	ListUnsummarizedArticlesForAIMaterial(ctx context.Context, lastCreatedAt *time.Time, lastID string, limit int, allowedHosts []string) ([]*UnsummarizedArticle, *time.Time, string, error)
+}
+
 // HasUnsummarizedArticlesPort checks if any articles lack summaries.
 type HasUnsummarizedArticlesPort interface {
 	HasUnsummarizedArticles(ctx context.Context) (bool, error)
+}
+
+type HasUnsummarizedArticlesForAIMaterialPort interface {
+	HasUnsummarizedArticlesForAIMaterial(ctx context.Context, allowedHosts []string) (bool, error)
 }

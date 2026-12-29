@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"alt/domain"
@@ -188,8 +189,13 @@ func (h *Handler) GetTagArticleCounts(ctx context.Context, req *connect.Request[
 }
 
 func (h *Handler) ListUntaggedArticles(ctx context.Context, req *connect.Request[datahubv1.ListUntaggedArticlesRequest]) (*connect.Response[datahubv1.ListUntaggedArticlesResponse], error) {
-	if h.listUntaggedArticles == nil {
+	if h.listUntaggedForAI == nil {
 		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("not yet implemented"))
+	}
+
+	hosts, err := h.loadAIMaterialHosts(ctx)
+	if err != nil {
+		return nil, err
 	}
 
 	limit := clampLimit(int(req.Msg.GetLimit()))
@@ -200,7 +206,7 @@ func (h *Handler) ListUntaggedArticles(ctx context.Context, req *connect.Request
 		lastCreatedAt = &t
 	}
 
-	articles, nextCreatedAt, nextID, totalCount, err := h.listUntaggedArticles.ListUntaggedArticles(ctx, lastCreatedAt, req.Msg.GetLastId(), limit)
+	articles, nextCreatedAt, nextID, totalCount, err := h.listUntaggedForAI.ListUntaggedArticlesForAIMaterial(ctx, lastCreatedAt, req.Msg.GetLastId(), limit, hosts)
 	if err != nil {
 		h.logger.Error("ListUntaggedArticles failed", "error", err)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("failed to list untagged articles"))
@@ -325,23 +331,23 @@ func (h *Handler) FetchTagCloud(ctx context.Context, req *connect.Request[datahu
 
 // FetchArticlesByTag returns articles matching a tag name.
 func (h *Handler) FetchArticlesByTag(ctx context.Context, req *connect.Request[datahubv1.FetchArticlesByTagRequest]) (*connect.Response[datahubv1.FetchArticlesByTagResponse], error) {
-	if h.fetchArticlesByTagPort == nil {
+	if h.fetchArticlesByTagForAI == nil {
 		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("FetchArticlesByTag not configured"))
 	}
 
 	tagName := req.Msg.GetTagName()
-	if tagName == "" {
+	if strings.TrimSpace(tagName) == "" {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("tag_name is required"))
 	}
 	userID, err := requiredUserID(req.Msg.GetUserId())
 	if err != nil {
 		return nil, err
 	}
-	ctx = domain.SetUserContext(ctx, &domain.UserContext{
-		UserID:    userID,
-		Email:     "datahub@internal",
-		ExpiresAt: time.Now().Add(time.Hour),
-	})
+
+	hosts, err := h.loadAIMaterialHosts(ctx)
+	if err != nil {
+		return nil, err
+	}
 
 	limit := int(req.Msg.GetLimit())
 	if limit <= 0 {
@@ -351,7 +357,7 @@ func (h *Handler) FetchArticlesByTag(ctx context.Context, req *connect.Request[d
 		limit = 100
 	}
 
-	articles, err := h.fetchArticlesByTagPort.ExecuteByTagName(ctx, tagName, nil, limit)
+	articles, err := h.fetchArticlesByTagForAI.FetchArticlesByTagNameForAIMaterial(ctx, tagName, &userID, nil, limit, hosts)
 	if err != nil {
 		h.logger.Error("FetchArticlesByTag failed", "error", err, "tag", tagName)
 		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("fetch articles by tag: %w", err))

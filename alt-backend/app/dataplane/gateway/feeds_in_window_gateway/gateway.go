@@ -7,8 +7,8 @@ import (
 	"context"
 )
 
-// Ensure the gateway satisfies the port interface.
-var _ feeds_in_window_port.FeedsInWindowPort = (*Gateway)(nil)
+// Ensure the gateway satisfies the filtered port interface.
+var _ feeds_in_window_port.FeedsInWindowForAIMaterialPort = (*Gateway)(nil)
 
 // Gateway adapts the feeds in window port to the Alt DB repository.
 type Gateway struct {
@@ -20,7 +20,7 @@ func NewGateway(repo *alt_db.AltDBRepository) *Gateway {
 	return &Gateway{repo: repo}
 }
 
-// FetchFeedsInWindow delegates to the underlying repository.
-func (g *Gateway) FetchFeedsInWindow(ctx context.Context, query domain.FeedsInWindowQuery) (*domain.FeedsInWindowPage, error) {
-	return g.repo.FetchFeedsInWindow(ctx, query)
+// FetchFeedsInWindowForAIMaterial delegates to the underlying repository with host filtering.
+func (g *Gateway) FetchFeedsInWindowForAIMaterial(ctx context.Context, query domain.FeedsInWindowQuery, allowedHosts []string) (*domain.FeedsInWindowPage, error) {
+	return g.repo.FetchFeedsInWindow(ctx, query, allowedHosts)
 }

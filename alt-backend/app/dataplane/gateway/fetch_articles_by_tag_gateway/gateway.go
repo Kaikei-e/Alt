@@ -14,6 +14,8 @@ import (
 	"alt/shared/driver/alt_db"
 	"context"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // FetchArticlesByTagGateway implements the port for fetching articles by tag.
@@ -31,6 +33,11 @@ func NewFetchArticlesByTagGateway(altDB *alt_db.AltDBRepository) *FetchArticlesB
 // FetchArticlesByTag retrieves articles associated with a specific tag.
 func (g *FetchArticlesByTagGateway) FetchArticlesByTag(ctx context.Context, tagID string, cursor *time.Time, limit int) ([]*domain.TagTrailArticle, error) {
 	return g.altDB.FetchArticlesByTag(ctx, tagID, cursor, limit)
+}
+
+// FetchArticlesByTagNameForAIMaterial retrieves tagged articles restricted to allowedHosts.
+func (g *FetchArticlesByTagGateway) FetchArticlesByTagNameForAIMaterial(ctx context.Context, tagName string, userID *uuid.UUID, cursor *time.Time, limit int, allowedHosts []string) ([]*domain.TagTrailArticle, error) {
+	return g.altDB.FetchArticlesByTagNameForAIMaterial(ctx, tagName, userID, cursor, limit, allowedHosts)
 }
 
 // FetchArticlesByTagName retrieves articles associated with a specific tag name across all feeds.

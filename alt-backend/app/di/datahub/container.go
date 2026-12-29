@@ -87,11 +87,13 @@ type DataHubComponents struct {
 	// RAG tool reads
 	FetchTagCloudUsecase      *fetch_tag_cloud_usecase.FetchTagCloudUsecase
 	FetchArticlesByTagUsecase *fetch_articles_by_tag_usecase.FetchArticlesByTagUsecase
+	FetchArticlesByTagGateway *fetch_articles_by_tag_gateway.FetchArticlesByTagGateway
 
 	// Recap / recent article reads
 	RecapArticlesUsecase       *recap_articles_usecase.RecapArticlesUsecase
 	FeedsInWindowUsecase       *feeds_in_window_usecase.FeedsInWindowUsecase
 	FetchRecentArticlesUsecase *fetch_recent_articles_usecase.FetchRecentArticlesUsecase
+	FetchRecentArticlesGateway *fetch_recent_articles_gateway.FetchRecentArticlesGateway
 
 	// Media and cache capabilities (catalog §2.A / §2.D / §2.E / §2.L / §2.O).
 	//
@@ -241,13 +243,13 @@ func NewDataHubComponents(pool *pgxpool.Pool, cfg *config.Config, mtlsClient *ht
 
 	// Recap reads.
 	recapArticlesGw := recap_articles_gateway.NewGateway(altDB)
-	recapArticlesUC := recap_articles_usecase.NewRecapArticlesUsecase(recapArticlesGw, recap_articles_usecase.Config{
+	recapArticlesUC := recap_articles_usecase.NewRecapArticlesForAIMaterialUsecase(recapArticlesGw, recap_articles_usecase.Config{
 		DefaultPageSize: cfg.Recap.DefaultPageSize,
 		MaxPageSize:     cfg.Recap.MaxPageSize,
 		MaxRangeDays:    cfg.Recap.MaxRangeDays,
 	})
 	feedsInWindowGw := feeds_in_window_gateway.NewGateway(altDB)
-	feedsInWindowUC := feeds_in_window_usecase.NewFeedsInWindowUsecase(feedsInWindowGw, feeds_in_window_usecase.Config{
+	feedsInWindowUC := feeds_in_window_usecase.NewFeedsInWindowForAIMaterialUsecase(feedsInWindowGw, feeds_in_window_usecase.Config{
 		DefaultPageSize: cfg.Recap.DefaultPageSize,
 		MaxPageSize:     cfg.Recap.MaxPageSize,
 		MaxRangeDays:    cfg.Recap.MaxRangeDays,
@@ -353,9 +355,11 @@ func NewDataHubComponents(pool *pgxpool.Pool, cfg *config.Config, mtlsClient *ht
 		CreateTagSetVersionUsecase:  createTagSetVersionUC,
 		FetchTagCloudUsecase:        fetchTagCloudUC,
 		FetchArticlesByTagUsecase:   fetchArticlesByTagUC,
+		FetchArticlesByTagGateway:   fetchArticlesByTagGw,
 		RecapArticlesUsecase:        recapArticlesUC,
 		FeedsInWindowUsecase:        feedsInWindowUC,
 		FetchRecentArticlesUsecase:  fetchRecentArticlesUC,
+		FetchRecentArticlesGateway:  fetchRecentArticlesGw,
 
 		OutboxUsecase:          outboxUC,
 		OgImageGateway:         ogImageGw,

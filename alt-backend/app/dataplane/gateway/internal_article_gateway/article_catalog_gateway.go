@@ -135,9 +135,9 @@ func (g *ArticleCatalogGateway) CheckArticleSummaryExists(ctx context.Context, a
 	return exists, summaryID, nil
 }
 
-// FindArticlesWithSummaries implements FindArticlesWithSummariesPort.
-func (g *ArticleCatalogGateway) FindArticlesWithSummaries(ctx context.Context, lastCreatedAt *time.Time, lastID string, limit int) ([]*internal_article_port.ArticleWithSummaryResult, *time.Time, string, error) {
-	driverResults, nextCreatedAt, nextID, err := g.repo.FindArticlesWithSummaries(ctx, lastCreatedAt, lastID, limit)
+// FindArticlesWithSummariesForAIMaterial implements FindArticlesWithSummariesForAIMaterialPort.
+func (g *ArticleCatalogGateway) FindArticlesWithSummariesForAIMaterial(ctx context.Context, lastCreatedAt *time.Time, lastID string, limit int, allowedHosts []string) ([]*internal_article_port.ArticleWithSummaryResult, *time.Time, string, error) {
+	driverResults, nextCreatedAt, nextID, err := g.repo.FindArticlesWithSummaries(ctx, lastCreatedAt, lastID, limit, allowedHosts)
 	if err != nil {
 		return nil, nil, "", fmt.Errorf("FindArticlesWithSummaries: %w", err)
 	}
@@ -147,9 +147,9 @@ func (g *ArticleCatalogGateway) FindArticlesWithSummaries(ctx context.Context, l
 
 // ── Summarization operations ──
 
-// ListUnsummarizedArticles implements ListUnsummarizedArticlesPort.
-func (g *ArticleCatalogGateway) ListUnsummarizedArticles(ctx context.Context, lastCreatedAt *time.Time, lastID string, limit int) ([]*internal_article_port.UnsummarizedArticle, *time.Time, string, error) {
-	driverArticles, nextCreatedAt, nextID, err := g.repo.ListUnsummarizedArticles(ctx, lastCreatedAt, lastID, limit)
+// ListUnsummarizedArticlesForAIMaterial implements ListUnsummarizedArticlesForAIMaterialPort.
+func (g *ArticleCatalogGateway) ListUnsummarizedArticlesForAIMaterial(ctx context.Context, lastCreatedAt *time.Time, lastID string, limit int, allowedHosts []string) ([]*internal_article_port.UnsummarizedArticle, *time.Time, string, error) {
+	driverArticles, nextCreatedAt, nextID, err := g.repo.ListUnsummarizedArticles(ctx, lastCreatedAt, lastID, limit, allowedHosts)
 	if err != nil {
 		return nil, nil, "", fmt.Errorf("ListUnsummarizedArticles: %w", err)
 	}
@@ -157,9 +157,9 @@ func (g *ArticleCatalogGateway) ListUnsummarizedArticles(ctx context.Context, la
 	return toPortUnsummarizedArticles(driverArticles), nextCreatedAt, nextID, nil
 }
 
-// HasUnsummarizedArticles implements HasUnsummarizedArticlesPort.
-func (g *ArticleCatalogGateway) HasUnsummarizedArticles(ctx context.Context) (bool, error) {
-	has, err := g.repo.HasUnsummarizedArticles(ctx)
+// HasUnsummarizedArticlesForAIMaterial implements HasUnsummarizedArticlesForAIMaterialPort.
+func (g *ArticleCatalogGateway) HasUnsummarizedArticlesForAIMaterial(ctx context.Context, allowedHosts []string) (bool, error) {
+	has, err := g.repo.HasUnsummarizedArticles(ctx, allowedHosts)
 	if err != nil {
 		return false, fmt.Errorf("HasUnsummarizedArticles: %w", err)
 	}

@@ -71,6 +71,10 @@ func SetupConnectHandlers(mux *http.ServeMux, container *datahubdi.DataHubCompon
 		panic("datahub: DataHubComponents.CreateTagSetVersionUsecase is nil — DataHubService tag writes have no version producer")
 	case container.SourceUseUsecase == nil:
 		panic("datahub: DataHubComponents.SourceUseUsecase is nil — DataHubService.ListAIMaterialHosts has no usecase behind it")
+	case container.FetchRecentArticlesGateway == nil:
+		panic("datahub: DataHubComponents.FetchRecentArticlesGateway is nil — DataHubService.ListRecentArticles has no filtered gateway behind it")
+	case container.FetchArticlesByTagGateway == nil:
+		panic("datahub: DataHubComponents.FetchArticlesByTagGateway is nil — DataHubService.FetchArticlesByTag has no filtered gateway behind it")
 	}
 
 	articleGw := container.ArticleCatalogGateway
@@ -82,17 +86,21 @@ func SetupConnectHandlers(mux *http.ServeMux, container *datahubdi.DataHubCompon
 		container.FetchRecentArticlesUsecase,
 		logger,
 		datahubapi.WithArticleIngestionPorts(articleGw, articleGw, articleGw, articleGw, feedGw, feedGw),
-		datahubapi.WithTagCatalogPorts(tagGw, tagGw, tagGw),
+		datahubapi.WithTagCatalogPorts(tagGw, tagGw, nil),
+		datahubapi.WithListUntaggedForAIMaterial(tagGw),
 		datahubapi.WithBatchGetTagsPort(tagGw),
-		datahubapi.WithSummaryQualityPorts(articleGw, articleGw, articleGw),
-		datahubapi.WithSummarizationPorts(articleGw, articleGw),
+		datahubapi.WithSummaryQualityPorts(articleGw, articleGw, nil),
+		datahubapi.WithFindArticlesWithSummariesForAIMaterial(articleGw),
+		datahubapi.WithSummarizationForAIMaterialPorts(articleGw, articleGw),
 		datahubapi.WithBackfillPorts(feedGw),
 		datahubapi.WithEventPublisher(container.EventPublisher),
 		datahubapi.WithKnowledgeVersionUsecases(container.CreateSummaryVersionUsecase, container.CreateTagSetVersionUsecase),
 		datahubapi.WithKnowledgeEventPort(container.SovereignClient),
 		datahubapi.WithRAGToolPorts(container.FetchTagCloudUsecase, container.FetchArticlesByTagUsecase),
-		datahubapi.WithRecapArticlesUsecase(container.RecapArticlesUsecase),
-		datahubapi.WithFeedsInWindowUsecase(container.FeedsInWindowUsecase),
+		datahubapi.WithFetchArticlesByTagForAIMaterialPort(container.FetchArticlesByTagGateway),
+		datahubapi.WithRecentArticlesForAIMaterialPort(container.FetchRecentArticlesGateway),
+		datahubapi.WithRecapArticlesForAIMaterialUsecase(container.RecapArticlesUsecase),
+		datahubapi.WithFeedsInWindowForAIMaterialUsecase(container.FeedsInWindowUsecase),
 		// Media and cache capabilities. Unlike the optional options above, every
 		// argument here is required and WithMediaCapabilities panics on a nil
 		// one: these are the only route alt-backend and alt-harvester have to
