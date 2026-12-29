@@ -3372,6 +3372,83 @@ async def test_short_bullets_from_little_material_are_accepted() -> None:
     assert response.metadata.is_degraded is False
 
 
+_SCHOOL_SENTENCES = (
+    "架空の学校は、来年度から新しい授業を始めると発表した。",
+    "授業は地域の施設を使って週に一度行う予定である。",
+    "対象は市内に住む中学生で、費用はかからない。",
+    "申し込みは春から学校の窓口で受け付ける。",
+    "定員は三十人で、超えた場合は抽選になる。",
+)
+_LONG_BULLET = (
+    "架空の学校は、来年度から新しい授業を始めると発表した。"
+    "授業は地域の施設を使って週に一度行う予定である。[1]"
+)
+_SHORT_BULLET = "架空の学校が来年度から新しい授業を始める。[1]"
+
+
+def _school_reply(*bullets: str) -> dict[str, object]:
+    summary = {
+        "title": "架空の学校の新しい授業",
+        "bullets": list(bullets),
+        "language": "ja",
+    }
+    return {
+        "message": {"content": json.dumps(summary)},
+        "model": "test-model",
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "replies",
+    [
+        pytest.param([_school_reply(_LONG_BULLET)] * 3, id="one-bullet"),
+        pytest.param(
+            [_school_reply(_SHORT_BULLET, _SHORT_BULLET)] * 3, id="short-bullets"
+        ),
+        pytest.param(
+            [
+                _school_reply(_LONG_BULLET, _LONG_BULLET),
+                _school_reply(_LONG_BULLET, _LONG_BULLET),
+                _school_reply(_LONG_BULLET),
+            ],
+            id="one-bullet-on-the-last-attempt",
+        ),
+    ],
+)
+async def test_short_summary_is_kept_when_asking_again_did_not_help(
+    replies: list[dict[str, object]],
+) -> None:
+    config = _create_mock_config()
+    config.recap_summary_repair_attempts = 2
+    config.recap_min_avg_bullet_length = 300
+    llm_provider = AsyncMock()
+    llm_provider.chat_generate.side_effect = replies
+    request = _three_day_request("education", *_SCHOOL_SENTENCES * 4)
+
+    response = await RecapSummaryUsecase(
+        config=config, llm_provider=llm_provider
+    ).generate_summary(request)
+
+    assert llm_provider.chat_generate.await_count == len(replies)
+    assert response.metadata.is_degraded is False
+    assert response.summary.title == "架空の学校の新しい授業"
+
+
+@pytest.mark.asyncio
+async def test_stub_bullets_are_never_kept() -> None:
+    config = _create_mock_config()
+    config.recap_summary_repair_attempts = 2
+    llm_provider = AsyncMock()
+    llm_provider.chat_generate.return_value = _school_reply("新しい授業 [1]")
+
+    response = await RecapSummaryUsecase(
+        config=config, llm_provider=llm_provider
+    ).generate_summary(_three_day_request("education", *_SCHOOL_SENTENCES))
+
+    assert response.metadata.is_degraded is True
+
+
 def test_3days_prompt_lets_the_material_set_the_length_and_content() -> None:
     usecase = RecapSummaryUsecase(config=_create_mock_config(), llm_provider=Mock())
 
