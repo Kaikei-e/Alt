@@ -29,6 +29,8 @@ export interface GlobalArticleHitData {
 	link: string;
 	tags: string[];
 	matchedFields: string[];
+	/** RFC3339. Undefined when the index has no date. */
+	publishedAt?: string;
 }
 
 /** A single recap search result */
@@ -103,6 +105,7 @@ function convertArticleHit(proto: ProtoGlobalArticleHit): GlobalArticleHitData {
 		link: proto.link,
 		tags: [...proto.tags],
 		matchedFields: [...proto.matchedFields],
+		publishedAt: proto.publishedAt || undefined,
 	};
 }
 

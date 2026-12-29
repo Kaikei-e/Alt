@@ -27,9 +27,22 @@ describe("feedUrlSchema", () => {
 		expect(result.success).toBe(false);
 	});
 
-	it("should fail for URL not looking like a feed", () => {
-		const notFeedUrl = "https://example.com/some/random/page";
-		const result = v.safeParse(feedUrlSchema, { feed_url: notFeedUrl });
-		expect(result.success).toBe(false);
+	it.each([
+		"https://example.com/project/releases.atom",
+		"https://example.com/?feed=rss2",
+		"https://example.com/feed.json",
+		"https://example.com/newest?points=100",
+		"https://example.com/some/random/page",
+	])("leaves it to the server to find out whether %s is a feed", (url) => {
+		const result = v.safeParse(feedUrlSchema, { feed_url: url });
+		expect(result.success).toBe(true);
 	});
+
+	it.each(["javascript:alert(1)//feed.xml", "file:///etc/feed.xml"])(
+		"still refuses %s",
+		(url) => {
+			const result = v.safeParse(feedUrlSchema, { feed_url: url });
+			expect(result.success).toBe(false);
+		},
+	);
 });

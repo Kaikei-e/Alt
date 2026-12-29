@@ -2,6 +2,10 @@ import type { Locator, Page } from "@playwright/test";
 import { expect } from "@playwright/test";
 import { BasePage } from "../BasePage";
 
+/** The card a finger would touch. A flicked card stays in the page, inert, while it flies off. */
+export const frontCard = (page: Page): Locator =>
+	page.locator('[data-testid="visual-preview-card"]:not([inert])');
+
 /**
  * Page Object for Mobile Swipe Feed Page
  *
@@ -24,9 +28,9 @@ export class MobileSwipePage extends BasePage {
 		super(page);
 
 		// Main elements
-		this.swipeCard = page.getByTestId("visual-preview-card");
+		this.swipeCard = frontCard(page);
 		this.actionFooter = page.getByTestId("swipe-actions");
-		this.scrollArea = page.getByTestId("unified-scroll-area");
+		this.scrollArea = this.swipeCard.getByTestId("unified-scroll-area");
 
 		// Buttons
 		this.passButton = page.getByTestId("swipe-pass-button");
@@ -96,11 +100,7 @@ export class MobileSwipePage extends BasePage {
 	 * Measure the card a gesture is about to act on.
 	 *
 	 * The active card is wrapped in `{#key activeFeed.id}`, so dismissing one
-	 * destroys it and mounts its replacement. boundingBox() does not wait
-	 * through that gap — it reports null for a card that is between mounts —
-	 * so a gesture issued after a dismissal has to wait for the replacement
-	 * first. Without this, a loaded CI runner fails as "Swipe card not found"
-	 * rather than on the assertion the test is actually making.
+	 * mounts its replacement. boundingBox() does not wait for it, so a gesture after a dismissal has to, or a loaded runner reports "Swipe card not found".
 	 */
 	private async cardBox(): Promise<{
 		x: number;

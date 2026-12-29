@@ -4,6 +4,7 @@ import { onDestroy } from "svelte";
 import { Spring } from "svelte/motion";
 import { type SwipeDirection, swipe } from "#lib/actions/swipe.js";
 import type { RenderFeed } from "#lib/schema/feed.js";
+import { createFling, slidBy } from "#lib/transitions/fling.js";
 import { articlePrefetcher } from "#lib/utils/articlePrefetcher.js";
 import { formatCompactDate } from "#lib/utils/feed.js";
 import {
@@ -15,28 +16,25 @@ import { createProxyImage } from "#lib/utils/proxyImage.svelte.js";
 interface Props {
 	feed: RenderFeed;
 	statusMessage?: string | null;
-	onDismiss: (
-		direction: number,
-		cardId?: string,
-	) => Promise<boolean | undefined> | boolean | undefined;
-	onDismissingChange?: (dismissing: boolean, cardId: string) => void;
+	/** Answers false when the card has to stay. */
+	onDismiss: (direction: number, cardId: string) => boolean;
 	onOpenArticle?: () => void;
 	thumbnailProxyUrl: string | null;
 	isBusy?: boolean;
 	isLcp?: boolean;
-	canQueue?: boolean;
 }
 
 const {
 	feed,
 	onDismiss,
-	onDismissingChange,
 	onOpenArticle,
 	thumbnailProxyUrl,
 	isBusy = false,
 	isLcp = false,
-	canQueue = true,
 }: Props = $props();
+
+// svelte-ignore state_referenced_locally (a card that is flying off reads the next card's feed through its props)
+const cardId = feed.id;
 
 let thumbnailArea = $state<HTMLElement | null>(null);
 let isGone = false;
@@ -56,21 +54,21 @@ async function resolveThumbnail(): Promise<OgImageOutcome> {
 	if (url) return { status: "resolved", url };
 	// Once this card is gone, `feed` is the feed of the card that replaced it.
 	if (isGone) return { status: "unavailable", retryAfterMs: null };
-	return ogImageResolver().resolve(feed.feedId ?? "");
+	return ogImageResolver().resolve(feed.feedId ?? "", feed.link);
 }
 
 const SWIPE_THRESHOLD = 60;
 const HORIZONTAL_DRAG_GUARD_PX = 10;
 const DRAG_LABEL_THRESHOLD_PX = 16;
 let x = new Spring(0, { stiffness: 0.18, damping: 0.85 });
-let hasSwiped = $state(false);
+const fling = createFling();
 let isDragging = $state(false);
 let dragDeltaX = $state(0);
 let movedHorizontally = false;
 let swipeElement: HTMLDivElement | null = $state(null);
 
 const dragDirection = $derived.by<"left" | "right" | null>(() => {
-	if (!isDragging || hasSwiped) return null;
+	if (!isDragging) return null;
 	if (dragDeltaX <= -DRAG_LABEL_THRESHOLD_PX) return "left";
 	if (dragDeltaX >= DRAG_LABEL_THRESHOLD_PX) return "right";
 	return null;
@@ -82,15 +80,7 @@ const dragLabel = $derived.by(() => {
 	return null;
 });
 
-const cardStyle = $derived.by(() => {
-	const translate = x.current;
-	const opacity = Math.max(0.4, 1 - Math.abs(translate) / 500);
-
-	return [
-		`transform: translate3d(${translate}px, 0, 0)`,
-		`opacity: ${opacity}`,
-	].join("; ");
-});
+const cardStyle = $derived(slidBy(x.current));
 
 const hasDescription = $derived(Boolean(feed.description));
 const publishedLabel = $derived(
@@ -101,8 +91,7 @@ $effect(() => {
 	if (!swipeElement) return;
 
 	const swipeHandler = (event: Event) => {
-		if (hasSwiped) return;
-		void handleSwipe(event as CustomEvent<{ direction: SwipeDirection }>);
+		handleSwipe(event as CustomEvent<{ direction: SwipeDirection }>);
 	};
 
 	const swipeMoveHandler = (event: Event) => {
@@ -142,49 +131,19 @@ $effect(() => {
 	};
 });
 
-async function handleSwipe(event: CustomEvent<{ direction: SwipeDirection }>) {
+function handleSwipe(event: CustomEvent<{ direction: SwipeDirection }>) {
 	const dir = event.detail.direction;
 	if (dir !== "left" && dir !== "right") return;
 
-	const swipedCardId = feed.id;
-	const dirNum = dir === "left" ? -1 : 1;
-	isDragging = false;
-	dragDeltaX = 0;
-
-	if (dirNum === 1 && !canQueue) {
-		onDismissingChange?.(true, swipedCardId);
-		try {
-			await x.set(0);
-			await onDismiss(1, swipedCardId);
-		} finally {
-			onDismissingChange?.(false, swipedCardId);
-		}
-		return;
-	}
-
-	hasSwiped = true;
-	onDismissingChange?.(true, swipedCardId);
-
-	try {
-		const width = swipeElement?.clientWidth ?? window.innerWidth;
-		const target = dir === "left" ? -width : width;
-
-		await x.set(target, { preserveMomentum: 120 });
-		const accepted = await onDismiss(dirNum, swipedCardId);
-
-		if (accepted === false) {
-			await x.set(0);
-		} else {
-			await x.set(0, { instant: true });
-		}
-	} finally {
-		hasSwiped = false;
-		onDismissingChange?.(false, swipedCardId);
-	}
+	// A flick can be over before its first move is reported, and still ends in a click.
+	movedHorizontally = true;
+	const width = swipeElement?.clientWidth ?? window.innerWidth;
+	fling.aim(x.current, dir === "left" ? -width : width);
+	if (!onDismiss(dir === "left" ? -1 : 1, cardId)) fling.aim(0, 0);
 }
 
 function handleCardClick(event: MouseEvent) {
-	if (hasSwiped || movedHorizontally) return;
+	if (movedHorizontally) return;
 	const target = event.target as HTMLElement | null;
 	if (target?.closest("a, button")) return;
 	onOpenArticle?.();
@@ -196,6 +155,7 @@ function handleCardClick(event: MouseEvent) {
   bind:this={swipeElement}
   class="swipe-card"
   use:swipe={{ threshold: SWIPE_THRESHOLD, restraint: 120, allowedTime: 500 }}
+  out:fling.leave
   aria-busy={isBusy}
   data-testid="visual-preview-card"
   onclick={handleCardClick}

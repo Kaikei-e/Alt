@@ -498,6 +498,39 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 		expect(getComputedStyle(toggleBtn.element()).borderBottomWidth).toBe("2px");
 	});
 
+	it("moves between articles on a bare arrow key but leaves modified arrows alone", async () => {
+		mockGetFeedContent.mockResolvedValue({ content: "<p>Keys test.</p>" });
+		await render(ArticleReaderOverlay);
+		openReaderOverlay({
+			surface: ReadingSurface.GALLERY,
+			items: [1, 2, 3].map((n) => ({
+				url: `https://example.com/keys-${n}`,
+				title: `Keys ${n}`,
+			})),
+			currentIndex: 1,
+		});
+		const heading = testPage.getByRole("heading", { level: 1 });
+		await expect.element(heading).toHaveTextContent("Keys 2");
+
+		const press = (key: string, modifier: KeyboardEventInit = {}) => {
+			const event = new KeyboardEvent("keydown", {
+				key,
+				...modifier,
+				cancelable: true,
+			});
+			window.dispatchEvent(event);
+			return event.defaultPrevented;
+		};
+		expect(press("ArrowRight", { shiftKey: true })).toBe(false);
+		expect(press("ArrowLeft", { altKey: true })).toBe(false);
+		expect(press("ArrowLeft", { metaKey: true })).toBe(false);
+		expect(press("ArrowRight", { ctrlKey: true })).toBe(false);
+		await expect.element(heading).toHaveTextContent("Keys 2");
+
+		expect(press("ArrowRight")).toBe(true);
+		await expect.element(heading).toHaveTextContent("Keys 3");
+	});
+
 	it("shows full-queue error without calling queueArticle when remainingSlots is 0", async () => {
 		const targetId = "01938e82-7c00-7a7b-9b10-000000000555";
 		vi.mocked(getReadTodayQueue).mockResolvedValue({
@@ -551,6 +584,75 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 			)
 			.toBeInTheDocument();
 		await expect.element(toggleBtn).toHaveAttribute("aria-pressed", "false");
+	});
+
+	it("shows a late Read today failure on the article it was for, and on no other", async () => {
+		const ids = [1, 2].map((n) => `01938e82-7c00-7a7b-9b10-00000000070${n}`);
+		mockGetFeedContent.mockImplementation(async (url: string) => ({
+			content: `<p>Body of ${url}</p>`,
+			article_id: ids[Number(url.slice(-1)) - 1],
+		}));
+		const answer = Promise.withResolvers<never>();
+		vi.mocked(queueArticle).mockReturnValueOnce(answer.promise);
+		await render(ArticleReaderOverlay);
+		openReaderOverlay({
+			surface: ReadingSurface.GALLERY,
+			items: ids.map((articleId, i) => ({
+				articleId,
+				url: `https://example.com/late-${i + 1}`,
+				title: `Late ${i + 1}`,
+			})),
+			currentIndex: 0,
+		});
+		const toggle = testPage.getByTestId("read-today-toggle-button");
+		await toggle.click();
+		await testPage.getByTestId("reader-next-button").click();
+		await expect
+			.element(testPage.getByRole("heading", { level: 1 }))
+			.toHaveTextContent("Late 2");
+		await expect.element(toggle).toBeEnabled();
+
+		answer.reject(new Error("down"));
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		const error = testPage.getByTestId("reader-queue-error");
+		await expect.element(error).not.toBeInTheDocument();
+
+		await testPage.getByTestId("reader-prev-button").click();
+		await expect
+			.element(error)
+			.toHaveTextContent("Could not add to Read today.");
+	});
+
+	it("hands a Read today failure on when the reader closed before it came", async () => {
+		const id = "01938e82-7c00-7a7b-9b10-000000000711";
+		mockGetFeedContent.mockResolvedValue({
+			content: "<p>Closing body.</p>",
+			article_id: id,
+		});
+		const answer = Promise.withResolvers<never>();
+		vi.mocked(queueArticle).mockReturnValueOnce(answer.promise);
+		await render(ArticleReaderOverlay);
+		openReaderOverlay({
+			surface: ReadingSurface.GALLERY,
+			items: [
+				{ articleId: id, url: "https://example.com/c", title: "Closed early" },
+			],
+			currentIndex: 0,
+		});
+		await testPage.getByTestId("read-today-toggle-button").click();
+		currentPageState = {};
+		await expect
+			.element(testPage.getByTestId("reader-overlay"))
+			.not.toBeInTheDocument();
+		expect(readTodayQueue.pendingNotice).toBeNull();
+
+		answer.reject(new Error("down"));
+
+		await vi.waitFor(() =>
+			expect(readTodayQueue.pendingNotice).toBe(
+				"Closed early: Could not add to Read today.",
+			),
+		);
 	});
 
 	it("treats UNSPECIFIED outcome from queueArticle as a failure in reader toggle", async () => {
@@ -626,6 +728,28 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 
 		currentPageState = {};
 		await unmount();
+	});
+
+	it.each([
+		["Japanese text", `<p>${"記事の本文、です。".repeat(400)}</p>`, "6 min"],
+		["English text", `<p>${"word ".repeat(1200)}</p>`, "5 min"],
+		[
+			"mixed text",
+			`<p>${"漢字とかな".repeat(200)} ${"word ".repeat(480)}</p>`,
+			"4 min",
+		],
+	])("estimates the reading time of %s", async (_name, content, minutes) => {
+		await testPage.viewport(1440, 900);
+		mockGetFeedContent.mockResolvedValue({ content, article_id: "art-time" });
+		await render(ArticleReaderOverlay);
+		openReaderOverlay({
+			surface: ReadingSurface.GALLERY,
+			items: [{ url: "https://example.com/time", title: "Time" }],
+			currentIndex: 0,
+		});
+		await expect
+			.element(testPage.getByTestId("article-rail"))
+			.toMatchTextContent(minutes);
 	});
 
 	it("triggers prefetch for the next 2 articles when opened on a list", async () => {
@@ -877,6 +1001,7 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 				},
 			],
 			0,
+			"https://example.com/cached-next",
 		);
 
 		expect(onArticleIdResolved).toHaveBeenCalledWith(
@@ -940,7 +1065,9 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 		expect(railRect.width).toBeGreaterThanOrEqual(380);
 
 		// Verify exact vertical action ordering: Read today -> Re-fetch -> Translate -> Summarize -> Open original
-		const actionCluster = rail.element().querySelector(".actions-cluster");
+		const actionCluster = rail
+			.element()
+			.querySelector(".reader-actions-cluster");
 		expect(actionCluster).not.toBeNull();
 		const orderedTestIds = Array.from(actionCluster?.children ?? []).map(
 			(el) =>
@@ -1000,7 +1127,7 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 
 		const mobileBar = document.querySelector<HTMLElement>("header.overlay-bar");
 		expect(mobileBar).not.toBeNull();
-		const mobileCluster = mobileBar?.querySelector(".actions-cluster");
+		const mobileCluster = mobileBar?.querySelector(".reader-actions-cluster");
 		expect(mobileCluster).not.toBeNull();
 		const mobileOrderedIds = Array.from(mobileCluster?.children ?? []).map(
 			(el) =>
@@ -1036,5 +1163,154 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 
 		currentPageState = {};
 		await unmount();
+	});
+
+	describe("in the middle of a long article", () => {
+		const ID = "01938e82-7c00-7a7b-9b10-000000000901";
+
+		async function openMidArticle(scrollTop = 2000): Promise<HTMLElement> {
+			await testPage.viewport(390, 800);
+			mockGetFeedContent.mockResolvedValue({
+				content: "<p>A long paragraph.</p>".repeat(150),
+				article_id: ID,
+			});
+			await render(ArticleReaderOverlay);
+			openReaderOverlay({
+				surface: ReadingSurface.GALLERY,
+				items: [
+					{ articleId: ID, url: "https://example.com/long", title: "Long" },
+				],
+				currentIndex: 0,
+			});
+			await expect
+				.element(testPage.getByTestId("article-content-surface"))
+				.toBeInTheDocument();
+			const scroller = testPage
+				.getByTestId("reader-overlay-body")
+				.element() as HTMLElement;
+			scroller.scrollTop = scrollTop;
+			await vi.waitFor(() => expect(scroller.scrollTop).toBe(scrollTop));
+			return scroller;
+		}
+
+		const isOnScreen = (el: Element) => {
+			const { top, bottom, left, right } = el.getBoundingClientRect();
+			return el.contains(
+				document.elementFromPoint((left + right) / 2, (top + bottom) / 2),
+			);
+		};
+
+		const streamsSummary = (
+			finish: (calls: {
+				update: (chunk: string) => void;
+				complete: (result: unknown) => void;
+				fail: (error: Error) => void;
+			}) => void,
+		) =>
+			mockStreamSummarize.mockImplementationOnce(
+				(
+					_transport: unknown,
+					_options: unknown,
+					update: (chunk: string) => void,
+					_rendererOptions: unknown,
+					complete: (result: unknown) => void,
+					fail: (error: Error) => void,
+				) => {
+					finish({ update, complete, fail });
+					return new AbortController();
+				},
+			);
+
+		it("shows a failed Read today add where the reader is", async () => {
+			vi.mocked(queueArticle).mockRejectedValueOnce(new Error("down"));
+			await openMidArticle();
+
+			await testPage.getByTestId("read-today-toggle-button").click();
+
+			const error = testPage.getByText("Could not add to Read today.");
+			await expect.element(error).toBeInTheDocument();
+			expect(isOnScreen(error.element())).toBe(true);
+		});
+
+		it("offers the way to a summary that landed off screen", async () => {
+			streamsSummary(({ update, complete }) => {
+				update("A short summary.");
+				complete({});
+			});
+			await openMidArticle();
+
+			await testPage.getByTestId("summarize-button").click();
+
+			const goThere = testPage.getByRole("button", { name: "Show summary" });
+			await expect.element(goThere).toBeInTheDocument();
+			expect(isOnScreen(goThere.element())).toBe(true);
+
+			await goThere.click();
+			await vi.waitFor(() =>
+				expect(
+					isOnScreen(testPage.getByText("A short summary.").element()),
+				).toBe(true),
+			);
+			await expect.element(goThere).not.toBeInTheDocument();
+		});
+
+		it("says a summary failed when its error landed off screen", async () => {
+			streamsSummary(({ fail }) => fail(new Error("Model refused")));
+			await openMidArticle();
+
+			await testPage.getByTestId("summarize-button").click();
+
+			const notice = testPage.getByTestId("reader-summary-notice");
+			await expect
+				.element(notice)
+				.toMatchTextContent("Could not summarize this article.");
+			expect(isOnScreen(notice.element())).toBe(true);
+		});
+
+		it("adds no pointer to a summary that is already on screen", async () => {
+			streamsSummary(({ update, complete }) => {
+				update("A short summary.");
+				complete({});
+			});
+			const scroller = await openMidArticle(0);
+
+			await testPage.getByTestId("summarize-button").click();
+			await expect
+				.element(testPage.getByText("A short summary."))
+				.toBeVisible();
+			await new Promise((resolve) => setTimeout(resolve, 100));
+			scroller.scrollTop = 2000;
+			await new Promise((resolve) => setTimeout(resolve, 100));
+
+			expect(
+				testPage.getByRole("button", { name: "Show summary" }).query(),
+			).toBeNull();
+		});
+
+		it("returns to the same place in the original after reading the translation", async () => {
+			mockStreamTranslate.mockImplementationOnce(
+				(
+					_transport: unknown,
+					_options: unknown,
+					update: (chunk: string) => void,
+					_rendererOptions: unknown,
+					complete: (result: unknown) => void,
+				) => {
+					update("Translated paragraph.");
+					complete({ targetLanguage: "ja" });
+					return new AbortController();
+				},
+			);
+			const scroller = await openMidArticle();
+
+			await testPage.getByTestId("translate-button").click();
+			await expect
+				.element(testPage.getByTestId("article-translation-body"))
+				.toBeInTheDocument();
+			expect(scroller.scrollTop).toBeLessThan(500);
+
+			await testPage.getByTestId("translation-show-original").click();
+			await vi.waitFor(() => expect(scroller.scrollTop).toBe(2000));
+		});
 	});
 });

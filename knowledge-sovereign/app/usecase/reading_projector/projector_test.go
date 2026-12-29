@@ -227,10 +227,10 @@ func (r *fakeReadingRepo) UpsertReadingQueueItem(_ context.Context, item soverei
 	return nil
 }
 
-func (r *fakeReadingRepo) RemoveReadingQueueItem(_ context.Context, userID, articleID uuid.UUID, removedAt time.Time, reason string, eventSeq int64) error {
+func (r *fakeReadingRepo) RemoveReadingQueueItem(_ context.Context, userID, articleID uuid.UUID, removedAt time.Time, reason string, eventSeq int64, queuedBy *time.Time) error {
 	k := queueKey{userID: userID, articleID: articleID}
 	cur, ok := r.queue[k]
-	if !ok || cur.removedAt != nil || cur.item.LastEventSeq > eventSeq {
+	if !ok || cur.removedAt != nil || cur.item.LastEventSeq > eventSeq || (queuedBy != nil && cur.item.QueuedAt.After(*queuedBy)) {
 		return nil
 	}
 	t := removedAt
@@ -384,14 +384,14 @@ func TestReadingProjector_FoldsSessionQueuedUnqueuedAndLegacyOpen(t *testing.T) 
 		// 3. Skimmed session (does NOT count as read -> no reading_source, stays in queue if queued)
 		readingEvt(t, 3, eventSessionEnded, t0.Add(2*time.Minute), tenantID, userID, "article:"+artSkimmed.String(), map[string]any{
 			"article_id":        artSkimmed.String(),
-			"active_dwell_ms":   2000,
+			"active_dwell_ms":   11_000,
 			"body_length_chars": 1500,
 			"reached_end":       true,
 		}),
-		// 4. Qualifying session on artRead -> inserts reading_source v1 and removes from queue
+		// 4. Qualifying session on artRead -> inserts reading_source and removes from queue
 		readingEvt(t, 4, eventSessionEnded, t0.Add(3*time.Minute), tenantID, userID, "article:"+artRead.String(), map[string]any{
 			"article_id":        artRead.String(),
-			"active_dwell_ms":   6000,
+			"active_dwell_ms":   12_000,
 			"body_length_chars": 1500,
 			"reached_end":       true,
 		}),
@@ -421,7 +421,7 @@ func TestReadingProjector_FoldsSessionQueuedUnqueuedAndLegacyOpen(t *testing.T) 
 	// artRead counted as read (version 1) and left the queue
 	srcRead, ok := repo.sources[queueKey{userID: userID, articleID: artRead}]
 	require.True(t, ok)
-	assert.Equal(t, ReadRuleVersionV1, srcRead.ReadRuleVersion)
+	assert.Equal(t, ReadRuleVersionV2, srcRead.ReadRuleVersion)
 	assert.Equal(t, t0.Add(3*time.Minute), srcRead.FirstReadAt)
 
 	qRead := repo.queue[queueKey{userID: userID, articleID: artRead}]
@@ -589,10 +589,10 @@ func TestReadingProjector_ReadingSourceMergeOrderIndependent(t *testing.T) {
 			"item_key": "article:" + articleID.String(),
 		})
 	}
-	v1Evt := func(seq int64, articleID uuid.UUID, occurredAt time.Time) sovereign_db.KnowledgeEvent {
+	sessionEvt := func(seq int64, articleID uuid.UUID, occurredAt time.Time) sovereign_db.KnowledgeEvent {
 		return readingEvt(t, seq, eventSessionEnded, occurredAt, tenantID, userID, "article:"+articleID.String(), map[string]any{
 			"article_id":        articleID.String(),
-			"active_dwell_ms":   6000,
+			"active_dwell_ms":   12_000,
 			"body_length_chars": 1500,
 			"reached_end":       true,
 		})
@@ -605,48 +605,48 @@ func TestReadingProjector_ReadingSourceMergeOrderIndependent(t *testing.T) {
 		wantVersion int
 	}{
 		{
-			name: "legacy then v1",
+			name: "legacy then session",
 			buildEvents: func(articleID uuid.UUID) []sovereign_db.KnowledgeEvent {
 				return []sovereign_db.KnowledgeEvent{
 					legacyEvt(1, articleID, tOld),
-					v1Evt(2, articleID, tEarly),
+					sessionEvt(2, articleID, tEarly),
 				}
 			},
 			wantTime:    tEarly,
-			wantVersion: ReadRuleVersionV1,
+			wantVersion: ReadRuleVersionV2,
 		},
 		{
-			name: "v1 then legacy (replay order reversed)",
+			name: "session then legacy (replay order reversed)",
 			buildEvents: func(articleID uuid.UUID) []sovereign_db.KnowledgeEvent {
 				return []sovereign_db.KnowledgeEvent{
-					v1Evt(1, articleID, tEarly),
+					sessionEvt(1, articleID, tEarly),
 					legacyEvt(2, articleID, tOld),
 				}
 			},
 			wantTime:    tEarly,
-			wantVersion: ReadRuleVersionV1,
+			wantVersion: ReadRuleVersionV2,
 		},
 		{
-			name: "v1 twice earlier then later",
+			name: "session twice earlier then later",
 			buildEvents: func(articleID uuid.UUID) []sovereign_db.KnowledgeEvent {
 				return []sovereign_db.KnowledgeEvent{
-					v1Evt(1, articleID, tEarly),
-					v1Evt(2, articleID, tLate),
+					sessionEvt(1, articleID, tEarly),
+					sessionEvt(2, articleID, tLate),
 				}
 			},
 			wantTime:    tEarly,
-			wantVersion: ReadRuleVersionV1,
+			wantVersion: ReadRuleVersionV2,
 		},
 		{
-			name: "v1 twice later then earlier",
+			name: "session twice later then earlier",
 			buildEvents: func(articleID uuid.UUID) []sovereign_db.KnowledgeEvent {
 				return []sovereign_db.KnowledgeEvent{
-					v1Evt(1, articleID, tLate),
-					v1Evt(2, articleID, tEarly),
+					sessionEvt(1, articleID, tLate),
+					sessionEvt(2, articleID, tEarly),
 				}
 			},
 			wantTime:    tEarly,
-			wantVersion: ReadRuleVersionV1,
+			wantVersion: ReadRuleVersionV2,
 		},
 	}
 

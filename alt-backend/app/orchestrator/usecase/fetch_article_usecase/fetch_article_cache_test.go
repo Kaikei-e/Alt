@@ -31,8 +31,7 @@ func TestFetchCompliantArticle_SingleflightDeduplicates(t *testing.T) {
 	articleID := "article-sf"
 
 	mockRepo.EXPECT().FetchArticleByURL(gomock.Any(), articleURLStr).Return(nil, nil).Times(2)
-	mockRepo.EXPECT().IsDomainDeclined(gomock.Any(), gomock.Any(), gomock.Any()).Return(false, nil).Times(2)
-	mockRobotsTxt.EXPECT().IsPathAllowed(gomock.Any(), gomock.Any(), gomock.Any()).Return(true, nil).Times(2)
+	mockRobotsTxt.EXPECT().IsPathAllowed(gomock.Any(), gomock.Any(), gomock.Any()).Return(true, nil).Times(1)
 
 	fetchStarted := make(chan struct{})
 	mockArticleFetcher.EXPECT().FetchArticleContents(gomock.Any(), articleURLStr).DoAndReturn(
@@ -91,7 +90,6 @@ func TestFetchCompliantArticleWithRefresh_ForceRefreshSkipsDBCache(t *testing.T)
 	rawHTML := "<html><body><p>Article content needs to be very long. We are adding more text to satisfy the 100 char limit. This is a refreshed article about testing Go code.</p></body></html>"
 	articleID := "article-refresh"
 
-	mockRepo.EXPECT().IsDomainDeclined(gomock.Any(), gomock.Any(), gomock.Any()).Return(false, nil)
 	mockRobotsTxt.EXPECT().IsPathAllowed(gomock.Any(), gomock.Any(), gomock.Any()).Return(true, nil)
 	mockArticleFetcher.EXPECT().FetchArticleContents(gomock.Any(), articleURLStr).Return(&rawHTML, nil)
 	mockRepo.EXPECT().SaveArticle(gomock.Any(), articleURLStr, gomock.Any(), gomock.Any()).Return(articleID, nil)
@@ -170,7 +168,6 @@ func TestFetchCompliantArticle_ShortCachedContent_FetchesFromWeb(t *testing.T) {
 	webArticleID := "web-fetched-article-id"
 
 	mockRepo.EXPECT().FetchArticleByURL(gomock.Any(), articleURLStr).Return(shortCached, nil)
-	mockRepo.EXPECT().IsDomainDeclined(gomock.Any(), gomock.Any(), gomock.Any()).Return(false, nil)
 	mockRobotsTxt.EXPECT().IsPathAllowed(gomock.Any(), gomock.Any(), gomock.Any()).Return(true, nil)
 	mockArticleFetcher.EXPECT().FetchArticleContents(gomock.Any(), articleURLStr).Return(&rawHTML, nil)
 	mockRepo.EXPECT().SaveArticle(gomock.Any(), articleURLStr, gomock.Any(), expectedContentHTML).Return(webArticleID, nil)
@@ -244,7 +241,6 @@ func TestFetchCompliantArticle_WebFetchTimeout(t *testing.T) {
 	userContext := domain.UserContext{UserID: userID}
 
 	mockRepo.EXPECT().FetchArticleByURL(gomock.Any(), articleURLStr).Return(nil, nil)
-	mockRepo.EXPECT().IsDomainDeclined(gomock.Any(), gomock.Any(), gomock.Any()).Return(false, nil)
 	mockRobotsTxt.EXPECT().IsPathAllowed(gomock.Any(), gomock.Any(), gomock.Any()).Return(true, nil)
 
 	mockArticleFetcher.EXPECT().FetchArticleContents(gomock.Any(), articleURLStr).DoAndReturn(
@@ -293,7 +289,6 @@ func TestFetchCompliantArticle_HitsCacheBelowOldTier1Threshold(t *testing.T) {
 	mockRepo.EXPECT().FetchOgImageURLByArticleID(gomock.Any(), cachedID).Return("https://og.example.com/img.png", nil)
 
 	mockArticleFetcher.EXPECT().FetchArticleContents(gomock.Any(), gomock.Any()).Times(0)
-	mockRepo.EXPECT().IsDomainDeclined(gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
 
 	content, retID, ogImage, err := usecase.FetchCompliantArticle(context.Background(), articleURL, userContext)
 	if err != nil {
@@ -328,7 +323,6 @@ func TestFetchCompliantArticle_RefetchesWhenCachedContentIsTooShort(t *testing.T
 		ID:      "article-too-short",
 		Content: strings.Repeat("a", 50),
 	}, nil)
-	mockRepo.EXPECT().IsDomainDeclined(gomock.Any(), gomock.Any(), gomock.Any()).Return(false, nil)
 	mockRobotsTxt.EXPECT().IsPathAllowed(gomock.Any(), gomock.Any(), gomock.Any()).Return(true, nil)
 
 	rawHTML := "<html><body><p>" + strings.Repeat("Article body ", 30) + "</p></body></html>"
@@ -383,26 +377,24 @@ func TestFetchCompliantArticle_SingleflightUserScopeAndCancelIsolation(t *testin
 		mockRepo := mocks.NewMockArticleRepository(ctrl)
 		usecase := NewArticleUsecase(mockArticleFetcher, mockRobotsTxt, mockRepo)
 
-		mockRepo.EXPECT().FetchArticleByURL(gomock.Any(), articleURLStr).Return(nil, nil).Times(2)
-		mockRepo.EXPECT().IsDomainDeclined(gomock.Any(), gomock.Any(), gomock.Any()).Return(false, nil).Times(2)
-
 		fetchEntered := make(chan struct{})
-		userBAtPolicy := make(chan struct{})
+		userBArrived := make(chan struct{})
 
-		mockRobotsTxt.EXPECT().IsPathAllowed(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
-			func(ctx context.Context, _ *url.URL, _ string) (bool, error) {
+		mockRobotsTxt.EXPECT().IsPathAllowed(gomock.Any(), gomock.Any(), gomock.Any()).Return(true, nil).Times(1)
+		mockRepo.EXPECT().FetchArticleByURL(gomock.Any(), articleURLStr).DoAndReturn(
+			func(ctx context.Context, _ string) (*domain.ArticleContent, error) {
 				u, err := domain.GetUserFromContext(ctx)
 				if err == nil && u.UserID == userBID {
-					close(userBAtPolicy)
+					close(userBArrived)
 				}
-				return true, nil
+				return nil, nil
 			},
 		).Times(2)
 
 		mockArticleFetcher.EXPECT().FetchArticleContents(gomock.Any(), articleURLStr).DoAndReturn(
 			func(_ context.Context, _ string) (*string, error) {
 				close(fetchEntered)
-				<-userBAtPolicy
+				<-userBArrived
 				time.Sleep(20 * time.Millisecond)
 				return &rawHTML, nil
 			},
@@ -495,20 +487,18 @@ func TestFetchCompliantArticle_SingleflightUserScopeAndCancelIsolation(t *testin
 		mockRepo := mocks.NewMockArticleRepository(ctrl)
 		usecase := NewArticleUsecase(mockArticleFetcher, mockRobotsTxt, mockRepo)
 
-		mockRepo.EXPECT().FetchArticleByURL(gomock.Any(), articleURLStr).Return(nil, nil).Times(2)
-		mockRepo.EXPECT().IsDomainDeclined(gomock.Any(), gomock.Any(), gomock.Any()).Return(false, nil).Times(2)
-
 		fetchEntered := make(chan struct{})
-		userBAtPolicy := make(chan struct{})
+		userBArrived := make(chan struct{})
 		releaseFetch := make(chan struct{})
 
-		mockRobotsTxt.EXPECT().IsPathAllowed(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
-			func(ctx context.Context, _ *url.URL, _ string) (bool, error) {
+		mockRobotsTxt.EXPECT().IsPathAllowed(gomock.Any(), gomock.Any(), gomock.Any()).Return(true, nil).Times(1)
+		mockRepo.EXPECT().FetchArticleByURL(gomock.Any(), articleURLStr).DoAndReturn(
+			func(ctx context.Context, _ string) (*domain.ArticleContent, error) {
 				u, err := domain.GetUserFromContext(ctx)
 				if err == nil && u.UserID == userBID {
-					close(userBAtPolicy)
+					close(userBArrived)
 				}
-				return true, nil
+				return nil, nil
 			},
 		).Times(2)
 
@@ -573,7 +563,7 @@ func TestFetchCompliantArticle_SingleflightUserScopeAndCancelIsolation(t *testin
 			_, idB, _, errB = usecase.FetchCompliantArticle(ctxB, articleURL, *userCtxB)
 		}()
 
-		<-userBAtPolicy
+		<-userBArrived
 		time.Sleep(20 * time.Millisecond)
 		cancelA()
 		time.Sleep(10 * time.Millisecond)
@@ -597,4 +587,38 @@ func TestFetchCompliantArticle_SingleflightUserScopeAndCancelIsolation(t *testin
 			t.Errorf("SaveArticle calls for cancelled user A = %d, want 0", savedByUser[userAID])
 		}
 	})
+}
+
+func TestFetchCompliantArticle_SavesNothingWhenThePageHasNoArticle(t *testing.T) {
+	page := `<html><head><meta property="og:image" content="https://example.com/og.png"></head><body><nav><ul>` +
+		strings.Repeat(`<li><a href="/topics">A menu entry of the site that is not an article</a></li>`, 20) +
+		`</ul></nav><p>Page not found.</p></body></html>`
+
+	for name, forceRefresh := range map[string]bool{"first read": false, "refresh of a stored article": true} {
+		t.Run(name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			fetcher := mocks.NewMockFetchArticlePort(ctrl)
+			robots := mocks.NewMockRobotsTxtPolicyPort(ctrl)
+			repo := mocks.NewMockArticleRepository(ctrl)
+			articleURL, _ := url.Parse("https://example.com/gone")
+			user := domain.UserContext{UserID: uuid.MustParse("00000000-0000-0000-0000-000000000001")}
+
+			repo.EXPECT().FetchArticleByURL(gomock.Any(), gomock.Any()).Return(nil, nil).AnyTimes()
+			robots.EXPECT().IsPathAllowed(gomock.Any(), gomock.Any(), gomock.Any()).Return(true, nil)
+			fetcher.EXPECT().FetchArticleContents(gomock.Any(), articleURL.String()).Return(&page, nil)
+			repo.EXPECT().SaveArticle(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
+
+			content, articleID, ogImage, err := NewArticleUsecase(fetcher, robots, repo).
+				FetchCompliantArticleWithRefresh(context.Background(), articleURL, user, forceRefresh)
+			if err != nil {
+				t.Fatalf("an empty page is an answer, not a failure: %v", err)
+			}
+			if content != "" || articleID != "" {
+				t.Errorf("want no content and no article, got id %q and %q", articleID, content)
+			}
+			if ogImage != "https://example.com/og.png" {
+				t.Errorf("want the page's image kept, got %q", ogImage)
+			}
+		})
+	}
 }

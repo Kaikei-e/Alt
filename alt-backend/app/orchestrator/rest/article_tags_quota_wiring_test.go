@@ -136,6 +136,6 @@ func TestArticleTagsRoute_SlotIsReleasedAfterGeneratorFailure(t *testing.T) {
 	e, token := newTagRouteServer(t, fx, 10, 1)
 
 	for i := 0; i < 5; i++ {
-		assert.Equal(t, http.StatusOK, getTags(t, e, token, uuid.NewString()).Code, "call %d", i)
+		assert.Equal(t, http.StatusInternalServerError, getTags(t, e, token, uuid.NewString()).Code, "call %d", i)
 	}
 }

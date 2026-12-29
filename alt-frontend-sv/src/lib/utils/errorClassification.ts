@@ -20,6 +20,22 @@ export function articleContentErrorMessage(err: unknown): string {
 		: "Source content unavailable.";
 }
 
+/** User-facing message for a failed summary. The server's own is dropped, as above. */
+export function summaryErrorMessage(err: unknown): string {
+	const { code } = ConnectError.from(err);
+	if (code === Code.InvalidArgument) {
+		return "This article has no text to summarize.";
+	}
+	return TRANSIENT_CODES.has(code)
+		? "The summary is temporarily unavailable. Please try again shortly."
+		: "Could not summarize this article.";
+}
+
+/** The sentence alt-backend wrote for the reader, with its Error ID, without the `[code]` connect-es puts in front. */
+export function serverMessage(err: unknown): string {
+	return ConnectError.from(err).rawMessage;
+}
+
 /**
  * Header naming how far a failure reaches. alt-backend stamps it on errors it
  * has attributed to a third-party publisher; the BFF stamps it on the one

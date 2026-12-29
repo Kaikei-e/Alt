@@ -83,7 +83,7 @@ func clampClaimLimit(limit int) int {
 }
 
 // MarkProcessed records a terminal outcome for a claimed event.
-func (u *OutboxUsecase) MarkProcessed(ctx context.Context, id string, status domain.OutboxEventStatus, errorMessage string) error {
+func (u *OutboxUsecase) MarkProcessed(ctx context.Context, id string, leaseExpiresAt time.Time, status domain.OutboxEventStatus, errorMessage string) error {
 	if id == "" {
 		return ErrMissingID
 	}
@@ -92,18 +92,18 @@ func (u *OutboxUsecase) MarkProcessed(ctx context.Context, id string, status dom
 			ErrNotTerminalStatus, status)
 	}
 
-	if err := u.port.MarkProcessed(ctx, id, status, errorMessage); err != nil {
+	if err := u.port.MarkProcessed(ctx, id, leaseExpiresAt, status, errorMessage); err != nil {
 		return fmt.Errorf("mark outbox event %s as %s: %w", id, status, err)
 	}
 	return nil
 }
 
 // Release returns a claimed-but-unattempted event to PENDING.
-func (u *OutboxUsecase) Release(ctx context.Context, id string) error {
+func (u *OutboxUsecase) Release(ctx context.Context, id string, leaseExpiresAt time.Time) error {
 	if id == "" {
 		return ErrMissingID
 	}
-	if err := u.port.Release(ctx, id); err != nil {
+	if err := u.port.Release(ctx, id, leaseExpiresAt); err != nil {
 		return fmt.Errorf("release outbox event %s: %w", id, err)
 	}
 	return nil

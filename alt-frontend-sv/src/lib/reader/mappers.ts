@@ -5,16 +5,18 @@ import type { SearchFeedItem } from "#lib/schema/search.js";
 import { formatPublishedDate } from "#lib/utils/feed.js";
 import type { ReaderArticleItem } from "./types.js";
 
+const arrivalTime = (feed: { created_at?: string; published?: string }) =>
+	formatPublishedDate(feed.created_at || feed.published) ||
+	feed.published ||
+	null;
+
 export function renderFeedToReaderItem(feed: RenderFeed): ReaderArticleItem {
 	return {
 		articleId: feed.articleId ?? null,
 		url: feed.normalizedUrl || feed.link,
 		title: feed.title ?? null,
 		author: feed.author ?? null,
-		publishedAt:
-			formatPublishedDate(feed.created_at || feed.published) ||
-			feed.published ||
-			null,
+		publishedAt: arrivalTime(feed),
 		tagsLabel: feed.mergedTagsLabel || null,
 		fallbackDescription: feed.description || null,
 		excerpt: feed.excerpt || null,
@@ -29,7 +31,7 @@ export function searchFeedItemToReaderItem(
 		url: item.link,
 		title: item.title ?? null,
 		author: item.author?.name || item.authors?.[0]?.name || null,
-		publishedAt: item.published ?? null,
+		publishedAt: arrivalTime(item),
 		tagsLabel: item.tags?.join(" · ") || null,
 		fallbackDescription: item.description || null,
 		excerpt: item.description || null,

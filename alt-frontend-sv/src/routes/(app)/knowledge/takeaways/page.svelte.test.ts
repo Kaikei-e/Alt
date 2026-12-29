@@ -7,7 +7,9 @@ let currentPageState = $state<{ reader?: ReaderOverlayRouteState }>({});
 
 vi.mock("$app/navigation", () => ({
 	goto: vi.fn(),
+	afterNavigate: vi.fn(),
 	beforeNavigate: vi.fn(),
+	snapshot: vi.fn(),
 	pushState: (
 		_url: string | URL,
 		state: { reader?: ReaderOverlayRouteState },

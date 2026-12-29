@@ -93,3 +93,43 @@ describe("Desktop /acolyte/+page.svelte", () => {
 		expect(container.querySelector(".deleted-banner")).toBeNull();
 	});
 });
+
+describe("/acolyte when the reports cannot be read", () => {
+	for (const width of [1280, 393]) {
+		it(`says so instead of claiming there are none, and can retry, at ${width}px`, async () => {
+			await page.viewport(width, 800);
+			pageState.url = new URL("http://localhost/acolyte");
+			listReportsMock
+				.mockReset()
+				.mockRejectedValueOnce(new Error("Bad Gateway"))
+				.mockResolvedValue({ reports: MOCK_REPORT_SUMMARIES });
+			await render(Page);
+
+			await expect
+				.element(page.getByRole("alert").getByText("Bad Gateway"))
+				.toBeVisible();
+			expect(
+				page
+					.getByText(/No reports have been composed yet|0 reports/)
+					.elements(),
+			).toHaveLength(0);
+
+			await page.getByRole("button", { name: "Retry" }).click();
+			await expect
+				.element(page.getByText("AI Semiconductor Supply Chain Analysis"))
+				.toBeVisible();
+			expect(page.getByRole("alert").elements()).toHaveLength(0);
+		});
+	}
+
+	it("still says there are none when the list is empty", async () => {
+		await page.viewport(1280, 800);
+		listReportsMock.mockReset().mockResolvedValue({ reports: [] });
+		await render(Page);
+
+		await expect
+			.element(page.getByText("No reports have been composed yet."))
+			.toBeVisible();
+		expect(page.getByRole("alert").elements()).toHaveLength(0);
+	});
+});

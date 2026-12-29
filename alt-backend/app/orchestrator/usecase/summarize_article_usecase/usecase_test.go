@@ -100,7 +100,7 @@ func TestEnsureArticle_ReturnsExisting(t *testing.T) {
 }
 
 func TestEnsureArticle_FetchesAndSavesWhenMissing(t *testing.T) {
-	html := "<html><head><title>New</title></head><body><p>Some article text long enough</p></body></html>"
+	html := "<html><head><title>New</title></head><body><p>The town library closes next week while the old building is repaired, and a smaller branch lends books until it opens again.</p></body></html>"
 	repo := &fakeArticleRepository{savedID: "new-id"}
 	fetcher := &fakeFetcher{content: &html}
 	uc := NewUsecase(repo, &fakePreProcessor{}, fetcher)
@@ -343,7 +343,7 @@ func TestResolveStreamArticle_SavesProvidedContentWithDefaultTitle(t *testing.T)
 }
 
 func TestResolveStreamArticle_FetchesAndSavesWhenNoContent(t *testing.T) {
-	html := "<html><head><title>Fetched</title></head><body><p>Fetched article text long enough</p></body></html>"
+	html := "<html><head><title>Fetched</title></head><body><p>The town library closes next week while the old building is repaired, and a smaller branch lends books until it opens again.</p></body></html>"
 	repo := &fakeArticleRepository{savedID: "new-id"}
 	uc := NewUsecase(repo, &fakePreProcessor{}, &fakeFetcher{content: &html})
 
@@ -352,7 +352,36 @@ func TestResolveStreamArticle_FetchesAndSavesWhenNoContent(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "new-id", id)
 	assert.Equal(t, "Fetched", title)
-	assert.NotEmpty(t, content)
+	assert.Contains(t, content, "The town library closes next week")
+	assert.Len(t, repo.savedArticle, 3)
+}
+
+const pageWithoutArticle = `<html><head><title>Gone</title><script>var consent = 1;</script></head><body><nav><a href="/">Home</a></nav><p>Not found.</p></body></html>`
+
+func TestResolveStreamArticle_HasNoContentWhenThePageHasNoArticle(t *testing.T) {
+	html := pageWithoutArticle
+	repo := &fakeArticleRepository{savedID: "new-id"}
+	uc := NewUsecase(repo, &fakePreProcessor{}, &fakeFetcher{content: &html})
+
+	id, title, content, err := uc.ResolveStreamArticle(context.Background(), "", "https://example.com/gone", "", "")
+
+	require.NoError(t, err)
+	assert.Empty(t, content)
+	assert.Empty(t, id)
+	assert.Equal(t, "Gone", title)
+	assert.Nil(t, repo.savedArticle, "a page without an article must not be saved as one")
+}
+
+func TestEnsureArticle_FailsWhenThePageHasNoArticle(t *testing.T) {
+	html := pageWithoutArticle
+	repo := &fakeArticleRepository{savedID: "new-id"}
+	uc := NewUsecase(repo, &fakePreProcessor{}, &fakeFetcher{content: &html})
+
+	id, _, _, err := uc.EnsureArticle(context.Background(), "https://example.com/gone")
+
+	require.ErrorContains(t, err, "article content is empty")
+	assert.Empty(t, id)
+	assert.Nil(t, repo.savedArticle, "a page without an article must not be saved as one")
 }
 
 func TestResolveStreamArticle_NilRepository(t *testing.T) {

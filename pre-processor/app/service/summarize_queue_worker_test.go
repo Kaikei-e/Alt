@@ -66,7 +66,11 @@ func (m *stubJobRepo) DequeueJobs(_ context.Context, _ int) ([]*domain.Summarize
 	return jobs, nil
 }
 
-func (m *stubJobRepo) UpdateJobStatus(_ context.Context, _ string, _ domain.SummarizeJobStatus, _ string, _ string) error {
+func (m *stubJobRepo) HoldsLease(context.Context, *domain.SummarizeJob) (bool, error) {
+	return true, nil
+}
+
+func (m *stubJobRepo) UpdateJobStatus(_ context.Context, _ *domain.SummarizeJob, _ domain.SummarizeJobStatus, _ string, _ string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.updateCalls++
@@ -220,11 +224,15 @@ func (m *stubJobRepoTracking) DequeueJobs(_ context.Context, limit int) ([]*doma
 	return out, nil
 }
 
-func (m *stubJobRepoTracking) UpdateJobStatus(ctx context.Context, jobID string, status domain.SummarizeJobStatus, summary string, errorMsg string) error {
+func (m *stubJobRepoTracking) HoldsLease(context.Context, *domain.SummarizeJob) (bool, error) {
+	return true, nil
+}
+
+func (m *stubJobRepoTracking) UpdateJobStatus(ctx context.Context, job *domain.SummarizeJob, status domain.SummarizeJobStatus, summary string, errorMsg string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.updateCalls = append(m.updateCalls, updateJobStatusCall{
-		jobID:    jobID,
+		jobID:    job.JobID.String(),
 		status:   status,
 		summary:  summary,
 		errorMsg: errorMsg,
@@ -236,11 +244,11 @@ func (m *stubJobRepoTracking) UpdateJobStatus(ctx context.Context, jobID string,
 // CompleteJobWithNotification records the same completion fact as
 // UpdateJobStatus does, since from this stub's point of view both are "the job
 // was marked completed" — only the transactional guarantee differs.
-func (m *stubJobRepoTracking) CompleteJobWithNotification(_ context.Context, jobID, summary, _, _ string) error {
+func (m *stubJobRepoTracking) CompleteJobWithNotification(_ context.Context, job *domain.SummarizeJob, summary, _ string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.updateCalls = append(m.updateCalls, updateJobStatusCall{
-		jobID:   jobID,
+		jobID:   job.JobID.String(),
 		status:  domain.SummarizeJobStatusCompleted,
 		summary: summary,
 	})
@@ -576,7 +584,11 @@ func (m *stubJobRepoWithRecovery) DequeueJobs(_ context.Context, _ int) ([]*doma
 	return m.jobs, nil
 }
 
-func (m *stubJobRepoWithRecovery) UpdateJobStatus(_ context.Context, _ string, _ domain.SummarizeJobStatus, _ string, _ string) error {
+func (m *stubJobRepoWithRecovery) HoldsLease(context.Context, *domain.SummarizeJob) (bool, error) {
+	return true, nil
+}
+
+func (m *stubJobRepoWithRecovery) UpdateJobStatus(_ context.Context, _ *domain.SummarizeJob, _ domain.SummarizeJobStatus, _ string, _ string) error {
 	return nil
 }
 
@@ -866,7 +878,11 @@ func (m *stubJobRepoWithEnqueue) CreateJob(_ context.Context, articleID string, 
 	return uuid.New().String(), nil
 }
 
-func (m *stubJobRepoWithEnqueue) UpdateJobStatus(_ context.Context, _ string, _ domain.SummarizeJobStatus, _ string, _ string) error {
+func (m *stubJobRepoWithEnqueue) HoldsLease(context.Context, *domain.SummarizeJob) (bool, error) {
+	return true, nil
+}
+
+func (m *stubJobRepoWithEnqueue) UpdateJobStatus(_ context.Context, _ *domain.SummarizeJob, _ domain.SummarizeJobStatus, _ string, _ string) error {
 	return nil
 }
 

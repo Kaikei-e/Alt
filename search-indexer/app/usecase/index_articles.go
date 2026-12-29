@@ -1,6 +1,7 @@
 package usecase
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ikawaha/kagome/v2/tokenizer"
 )
@@ -450,35 +452,36 @@ func (u *IndexArticlesUsecase) registerBatchSynonyms(ctx context.Context, docs [
 
 	u.synonymsMu.Lock()
 	defer u.synonymsMu.Unlock()
-	if u.synonyms == nil {
-		u.synonyms = make(map[string][]string, min(len(batch), MaxSynonymsEntries))
+	merged := maps.Clone(u.synonyms)
+	if merged == nil {
+		merged = make(map[string][]string, len(batch))
 	}
-	changed := false
 	for k, v := range batch {
-		if len(v) == 0 {
-			continue
-		}
-		if len(v) > MaxSynonymsPerTerm {
-			v = v[:MaxSynonymsPerTerm]
-		}
-		if existing, ok := u.synonyms[k]; ok {
-			if !slices.Equal(existing, v) {
-				u.synonyms[k] = v
-				changed = true
-			}
-			continue
-		}
-		if len(u.synonyms) >= MaxSynonymsEntries {
-			continue
-		}
-		u.synonyms[k] = v
-		changed = true
+		merged[k] = v[:min(len(v), MaxSynonymsPerTerm)]
 	}
-	if !changed {
+	capSynonyms(merged)
+	if maps.EqualFunc(merged, u.synonyms, slices.Equal) {
 		slog.DebugContext(ctx, "batch introduces no new or changed synonym entries", "batch_size", len(batch))
 		return
 	}
+	u.synonyms = merged
 	u.synonymsDirty = true
+}
+
+// capSynonyms ranks by the headword alone, so what survives never depends on the order articles arrive in.
+func capSynonyms(synonyms map[string][]string) {
+	if len(synonyms) <= MaxSynonymsEntries {
+		return
+	}
+	headwords := slices.SortedFunc(maps.Keys(synonyms), func(a, b string) int {
+		return cmp.Or(
+			cmp.Compare(utf8.RuneCountInString(a), utf8.RuneCountInString(b)),
+			cmp.Compare(a, b),
+		)
+	})
+	for _, k := range headwords[MaxSynonymsEntries:] {
+		delete(synonyms, k)
+	}
 }
 
 // ResetSynonyms clears the in-memory synonyms map and PUTs an empty dictionary

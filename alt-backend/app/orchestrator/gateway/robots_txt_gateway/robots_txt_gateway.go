@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -162,6 +163,16 @@ type parseResult struct {
 	DisallowPaths []string
 }
 
+// ownProductTokens are the names Alt sends in its User-Agent headers.
+var ownProductTokens = []string{"alt-article-fetcher", "alt-rss-reader", "altbot"}
+
+// addressesUs reports whether a User-agent line speaks to everybody or to Alt.
+func addressesUs(agent string) bool {
+	agent, _, _ = strings.Cut(strings.ToLower(strings.TrimSpace(agent)), " ")
+	token, _, _ := strings.Cut(agent, "/")
+	return token == "*" || slices.Contains(ownProductTokens, token)
+}
+
 // parseRobotsTxt parses robots.txt content and extracts relevant information.
 func parseRobotsTxt(content string) *parseResult {
 	result := &parseResult{
@@ -170,7 +181,6 @@ func parseRobotsTxt(content string) *parseResult {
 	}
 
 	lines := strings.Split(content, "\n")
-	var currentUserAgent string
 	var inUserAgentBlock bool
 	var maxCrawlDelay int
 
@@ -184,11 +194,7 @@ func parseRobotsTxt(content string) *parseResult {
 		if strings.HasPrefix(strings.ToLower(line), "user-agent:") {
 			parts := strings.SplitN(line, ":", 2)
 			if len(parts) == 2 {
-				currentUserAgent = strings.TrimSpace(parts[1])
-				// Match wildcard or our user agent
-				inUserAgentBlock = currentUserAgent == "*" ||
-					strings.Contains(strings.ToLower(currentUserAgent), "alt") ||
-					strings.Contains(strings.ToLower(currentUserAgent), "rss")
+				inUserAgentBlock = addressesUs(parts[1])
 			} else {
 				inUserAgentBlock = false
 			}

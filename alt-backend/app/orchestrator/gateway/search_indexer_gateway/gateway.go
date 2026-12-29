@@ -2,6 +2,7 @@ package search_indexer_gateway
 
 import (
 	"context"
+	"time"
 
 	"alt/domain"
 	"alt/orchestrator/driver/search_indexer_connect"
@@ -62,11 +63,14 @@ func (g *SearchIndexerGateway) SearchRecapsByQuery(ctx context.Context, query st
 func mapArticleHitsToDomain(hits []search_indexer_connect.ArticleHit) []domain.SearchIndexerArticleHit {
 	domainHits := make([]domain.SearchIndexerArticleHit, len(hits))
 	for i, hit := range hits {
+		// An empty date does not parse and stays zero, which is how the domain marks an unknown date.
+		publishedAt, _ := time.Parse(time.RFC3339, hit.PublishedAt)
 		domainHits[i] = domain.SearchIndexerArticleHit{
-			ID:      hit.ID,
-			Title:   hit.Title,
-			Content: hit.Content,
-			Tags:    hit.Tags,
+			ID:          hit.ID,
+			Title:       hit.Title,
+			Content:     hit.Content,
+			Tags:        hit.Tags,
+			PublishedAt: publishedAt,
 		}
 	}
 	return domainHits

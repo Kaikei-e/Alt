@@ -297,6 +297,31 @@ describe("morning_letter read service client", () => {
 			);
 			expect(onComplete).not.toHaveBeenCalled();
 		});
+
+		it("does not report a connection dropped after the fallback", async () => {
+			mockChatClient.streamChat.mockReturnValue(
+				(async function* () {
+					yield { payload: { case: "fallbackCode", value: "no letters" } };
+					throw new Error("network connection lost");
+				})(),
+			);
+
+			const onFallback = vi.fn();
+			const onError = vi.fn();
+			streamMorningLetterChat(
+				mockTransport,
+				{ messages: [{ role: "user", content: "News?" }] },
+				undefined,
+				undefined,
+				undefined,
+				onFallback,
+				onError,
+			);
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
+			expect(onFallback).toHaveBeenCalledTimes(1);
+			expect(onError).not.toHaveBeenCalled();
+		});
 	});
 
 	// =========================================================================

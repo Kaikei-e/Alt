@@ -212,6 +212,7 @@ describe("Swipe visual preview page first card", () => {
 			.toHaveAttribute("src", ROW_IMAGE);
 		expect(resolveOgImage).toHaveBeenCalledExactlyOnceWith(
 			"row-image-resolved",
+			"https://example.com/image-resolved",
 		);
 	});
 
@@ -279,5 +280,29 @@ describe("Swipe visual preview page first card", () => {
 		await expect
 			.poll(() => getText.mock.calls.map(([url]) => url))
 			.toEqual(["https://example.com/wide-screen"]);
+	});
+
+	it("keeps the pile, the place in it and the undo when the phone is turned on its side and back", async () => {
+		await openPage(
+			makeFeed("turned-1", ROW_IMAGE),
+			makeFeed("turned-2", ROW_IMAGE, "Second Card"),
+			makeFeed("turned-3", ROW_IMAGE, "Third Card"),
+		);
+		await page.getByTestId("swipe-pass-button").click();
+		const second = page.getByRole("heading", { name: "Second Card" });
+		await expect.element(second).toBeVisible();
+
+		await page.viewport(851, 393);
+		await settle();
+		await expect.element(second).toBeVisible();
+		await expect.element(page.getByTestId("dispatch-undo")).toBeEnabled();
+
+		await page.viewport(393, 851);
+		await settle();
+		await expect.element(second).toBeVisible();
+		await page.getByTestId("dispatch-undo").click();
+		await expect
+			.element(page.getByRole("heading", { name: "First Card" }))
+			.toBeVisible();
 	});
 });

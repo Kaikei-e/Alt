@@ -28,6 +28,7 @@ import (
 
 	"pre-processor/config"
 	"pre-processor/consumer"
+	"pre-processor/domain"
 	"pre-processor/metrics"
 	"pre-processor/service"
 )
@@ -882,4 +883,18 @@ func TestBuildDependencies_FailsBeforeDBInitOnInvalidArticleSyncConfig(t *testin
 			assert.Contains(t, err.Error(), tc.errContains)
 		})
 	}
+}
+
+func TestSummarizeJobLease_OutlastsTheSlowestJob(t *testing.T) {
+	t.Setenv("MTLS_ENFORCE", "false")
+	t.Setenv("NEWS_CREATOR_TIMEOUT", "")
+	cfg, err := config.LoadConfig()
+	require.NoError(t, err)
+	dataHub, err := buildBackendHTTPClient(slog.New(slog.DiscardHandler))
+	require.NoError(t, err)
+
+	slowest := dataHub.Timeout + cfg.NewsCreator.Timeout + dataHub.Timeout
+
+	assert.Greater(t, domain.SummarizeJobLease, slowest,
+		"a job that reads, summarizes and saves within its own limits must still hold its lease")
 }

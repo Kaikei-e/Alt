@@ -2,6 +2,7 @@ package datahub_capability_gateway
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -16,7 +17,7 @@ import (
 // outboxDriver is the slice of alt_db the outbox capabilities use.
 type outboxDriver interface {
 	FetchAndLockPendingOutboxEvents(ctx context.Context, limit int) ([]alt_db.OutboxEvent, error)
-	UpdateOutboxEventStatus(ctx context.Context, id string, status string, errorMessage *string) error
+	UpdateOutboxEventStatus(ctx context.Context, id string, leaseExpiresAt time.Time, status string, errorMessage *string) error
 	PruneOutboxEvents(ctx context.Context, olderThan time.Duration) (int64, error)
 }
 
@@ -38,17 +39,17 @@ func (g *OutboxGateway) ClaimBatch(ctx context.Context, limit int) ([]domain.Out
 	return outboxEventsFromDriver(rows), nil
 }
 
-func (g *OutboxGateway) MarkProcessed(ctx context.Context, id string, status domain.OutboxEventStatus, errorMessage string) error {
+func (g *OutboxGateway) MarkProcessed(ctx context.Context, id string, leaseExpiresAt time.Time, status domain.OutboxEventStatus, errorMessage string) error {
 	errPtr := outboxErrorPtr(errorMessage)
-	if err := g.db.UpdateOutboxEventStatus(ctx, id, string(status), errPtr); err != nil {
-		return fmt.Errorf("mark outbox event %s as %s: %w", id, status, err)
+	if err := g.db.UpdateOutboxEventStatus(ctx, id, leaseExpiresAt, string(status), errPtr); err != nil {
+		return fmt.Errorf("mark outbox event %s as %s: %w", id, status, leaseError(err))
 	}
 	return nil
 }
 
-func (g *OutboxGateway) Release(ctx context.Context, id string) error {
-	if err := g.db.UpdateOutboxEventStatus(ctx, id, string(domain.OutboxPending), nil); err != nil {
-		return fmt.Errorf("release outbox event %s: %w", id, err)
+func (g *OutboxGateway) Release(ctx context.Context, id string, leaseExpiresAt time.Time) error {
+	if err := g.db.UpdateOutboxEventStatus(ctx, id, leaseExpiresAt, string(domain.OutboxPending), nil); err != nil {
+		return fmt.Errorf("release outbox event %s: %w", id, leaseError(err))
 	}
 	return nil
 }
@@ -59,6 +60,13 @@ func (g *OutboxGateway) Prune(ctx context.Context, olderThan time.Duration) (int
 		return 0, fmt.Errorf("prune outbox events: %w", err)
 	}
 	return pruned, nil
+}
+
+func leaseError(err error) error {
+	if errors.Is(err, alt_db.ErrLeaseLost) {
+		return domain.ErrLeaseLost
+	}
+	return err
 }
 
 func outboxEventsFromDriver(rows []alt_db.OutboxEvent) []domain.OutboxEvent {
@@ -72,8 +80,9 @@ func outboxEventsFromDriver(rows []alt_db.OutboxEvent) []domain.OutboxEvent {
 			// rows are PROCESSING by the time the transaction commits, and
 			// that is what the caller must see: a response saying PENDING
 			// would describe a row nobody else can take.
-			Status:    domain.OutboxProcessing,
-			CreatedAt: r.CreatedAt,
+			Status:         domain.OutboxProcessing,
+			CreatedAt:      r.CreatedAt,
+			LeaseExpiresAt: r.LeaseExpiresAt,
 		})
 	}
 	return events

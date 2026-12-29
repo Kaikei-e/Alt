@@ -27,8 +27,6 @@ type ArticleUsecase interface {
 // ArticleRepository defines the data access interface needed by this usecase
 type ArticleRepository interface {
 	FetchArticleByURL(ctx context.Context, articleURL string) (*domain.ArticleContent, error)
-	IsDomainDeclined(ctx context.Context, userID, domain string) (bool, error)
-	SaveDeclinedDomain(ctx context.Context, userID, domain string) error
 	SaveArticle(ctx context.Context, url, title, content string) (string, error)
 	SaveArticleHead(ctx context.Context, articleID, headHTML, ogImageURL string) error
 	FetchArticleHeadByArticleID(ctx context.Context, articleID string) (*domain.ArticleHead, error)
@@ -74,7 +72,7 @@ type ArticleUsecaseImpl struct {
 	robotsTxt            robots_txt_port.RobotsTxtPolicyPort
 	repo                 ArticleRepository
 	scrapingPolicyPort   scraping_policy_port.ScrapingPolicyPort // optional, nil = fallback to robotsTxt
-	fetchGroup           singleflight.Group                      // deduplicates concurrent fetches for the same URL
+	fetchGroup           *singleflight.Group                     // deduplicates concurrent fetches for the same URL
 	externalFetchTimeout time.Duration                           // zero = defaultExternalFetchTimeout
 }
 
@@ -87,6 +85,7 @@ func NewArticleUsecase(
 		articleFetcher:       articleFetcher,
 		robotsTxt:            robotsTxt,
 		repo:                 repo,
+		fetchGroup:           &singleflight.Group{},
 		externalFetchTimeout: defaultExternalFetchTimeout,
 	}
 }
@@ -104,8 +103,25 @@ func NewArticleUsecaseWithScrapingPolicy(
 		articleFetcher:       articleFetcher,
 		robotsTxt:            robotsTxt,
 		repo:                 repo,
+		fetchGroup:           &singleflight.Group{},
 		scrapingPolicyPort:   scrapingPolicyPort,
 		externalFetchTimeout: defaultExternalFetchTimeout,
+	}
+}
+
+// NewPrefetchArticleUsecase is reader with another fetch class, for articles nobody has opened yet. Both share the fetches in flight.
+func NewPrefetchArticleUsecase(reader ArticleUsecase, articleFetcher fetch_article_port.FetchArticlePort) ArticleUsecase {
+	base, ok := reader.(*ArticleUsecaseImpl)
+	if !ok {
+		panic(fmt.Sprintf("fetch_article_usecase: prefetch needs the reader's own usecase, got %T", reader))
+	}
+	return &ArticleUsecaseImpl{
+		articleFetcher:       articleFetcher,
+		robotsTxt:            base.robotsTxt,
+		repo:                 base.repo,
+		scrapingPolicyPort:   base.scrapingPolicyPort,
+		fetchGroup:           base.fetchGroup,
+		externalFetchTimeout: base.externalFetchTimeout,
 	}
 }
 
@@ -115,7 +131,6 @@ func (u *ArticleUsecaseImpl) FetchCompliantArticle(ctx context.Context, targetUR
 
 func (u *ArticleUsecaseImpl) FetchCompliantArticleWithRefresh(ctx context.Context, targetURL *url.URL, userContext domain.UserContext, forceRefresh bool) (content string, articleID string, ogImageURL string, err error) {
 	urlStr := targetURL.String()
-	domainStr := targetURL.Hostname()
 
 	// 1. Check if article already exists in DB (skip when force refresh)
 	if !forceRefresh {
@@ -144,68 +159,7 @@ func (u *ArticleUsecaseImpl) FetchCompliantArticleWithRefresh(ctx context.Contex
 		logger.Logger.InfoContext(ctx, "Force refresh: skipping DB cache", "url", urlStr)
 	}
 
-	// 2. Check if the domain is in the declined_domains table for this user
-	isDeclined, err := u.repo.IsDomainDeclined(ctx, userContext.UserID.String(), domainStr)
-	if err != nil {
-		logger.Logger.ErrorContext(ctx, "Failed to check if domain is declined", "error", err, "domain", domainStr, "user_id", userContext.UserID)
-		return "", "", "", fmt.Errorf("failed to check declined status: %w", err)
-	}
-
-	if isDeclined {
-		logger.Logger.InfoContext(ctx, "Domain is in declined list for user", "domain", domainStr, "user_id", userContext.UserID)
-		return "", "", "", &domain.ComplianceError{Code: http.StatusForbidden, Message: "The request was declined. Please visit the site."}
-	}
-
-	// 3. Robots.txt Compliance Check
-	// Use ScrapingPolicyPort (cached) if available, otherwise fall back to direct robots.txt fetch
-	var isAllowed bool
-	if u.scrapingPolicyPort != nil {
-		allowed, policyErr := u.scrapingPolicyPort.CanFetchArticle(ctx, urlStr)
-		switch {
-		case errors.Is(policyErr, scraping_policy_port.ErrCrawlDelayNotElapsed):
-			// Transient. Returning here — rather than falling into the
-			// !isAllowed branch below — is what keeps the domain out of
-			// declined_domains, which has no expiry and would 403 this
-			// publisher for this user permanently.
-			retryAfter := defaultCrawlDelayRetryAfter
-			var crawlErr *scraping_policy_port.CrawlDelayError
-			if errors.As(policyErr, &crawlErr) && crawlErr.RetryAfter > 0 {
-				retryAfter = crawlErr.RetryAfter
-			}
-			logger.Logger.InfoContext(ctx, "Crawl delay not elapsed, asking the client to retry",
-				"url", urlStr, "domain", domainStr, "retry_after", retryAfter)
-			return "", "", "", &domain.RateLimitedError{
-				Message:    "This site asks us to wait between requests. Please try again shortly.",
-				RetryAfter: retryAfter,
-			}
-		case policyErr != nil:
-			logger.Logger.WarnContext(ctx, "ScrapingPolicy check failed, defaulting to ALLOWED", "error", policyErr, "url", urlStr)
-			isAllowed = true
-		default:
-			isAllowed = allowed
-		}
-	} else {
-		// Fallback: direct robots.txt HTTP fetch (no cache)
-		userAgent := "Alt-RSS-Reader/1.0 (+https://alt.example.com)"
-		allowed, robotsErr := u.robotsTxt.IsPathAllowed(ctx, targetURL, userAgent)
-		if robotsErr != nil {
-			logger.Logger.WarnContext(ctx, "Failed to check robots.txt, defaulting to ALLOWED", "error", robotsErr, "url", urlStr)
-			isAllowed = true
-		} else {
-			isAllowed = allowed
-		}
-	}
-
-	if !isAllowed {
-		logger.Logger.InfoContext(ctx, "Access denied by scraping policy", "url", urlStr)
-		if err := u.repo.SaveDeclinedDomain(ctx, userContext.UserID.String(), domainStr); err != nil {
-			logger.Logger.ErrorContext(ctx, "Failed to save declined domain", "error", err, "domain", domainStr)
-		}
-		return "", "", "", &domain.ComplianceError{Code: http.StatusForbidden, Message: "The request was declined. Please visit the site."}
-	}
-
-	// 4-6. Fetch from Web and extract HTML — deduplicated via singleflight
-	// Concurrent requests for the same URL share a single in-flight fetch.
+	// 2-6. One fetch in flight per URL. The site's rules are asked inside it: a granted check reserves the crawl-delay window and would refuse a sharer.
 	// Use separate singleflight key for force refresh to avoid sharing with normal fetches.
 	sfKey := urlStr
 	if forceRefresh {
@@ -220,6 +174,9 @@ func (u *ArticleUsecaseImpl) FetchCompliantArticleWithRefresh(ctx context.Contex
 	ch := u.fetchGroup.DoChan(sfKey, func() (interface{}, error) {
 		fetchCtx, fetchCancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 		defer fetchCancel()
+		if err := u.checkSiteRules(fetchCtx, targetURL); err != nil {
+			return nil, err
+		}
 		contentPtr, fetchErr := u.articleFetcher.FetchArticleContents(fetchCtx, urlStr)
 		if fetchErr != nil {
 			// Neither a publisher that never answered nor our own host slot
@@ -252,9 +209,8 @@ func (u *ArticleUsecaseImpl) FetchCompliantArticleWithRefresh(ctx context.Contex
 		contentStr := html_parser.ExtractArticleHTML(htmlContent)
 
 		if contentStr == "" {
-			logger.Logger.WarnContext(fetchCtx, "failed to extract article HTML from content, falling back to sanitized HTML",
+			logger.Logger.WarnContext(fetchCtx, "no article body found in the page, nothing to save",
 				"url", urlStr, "html_size_bytes", len(htmlContent))
-			contentStr = html_parser.SanitizeHTML(htmlContent)
 		}
 
 		return &fetchResult{
@@ -278,6 +234,9 @@ func (u *ArticleUsecaseImpl) FetchCompliantArticleWithRefresh(ctx context.Contex
 		return "", "", "", err
 	}
 	result := res.Val.(*fetchResult)
+	if result.content == "" {
+		return "", "", result.ogImageURL, nil
+	}
 
 	// 7. Save to Database per caller so each user gets their own article row and outbox event.
 	newID, saveErr := u.repo.SaveArticle(ctx, urlStr, result.title, result.content)
@@ -298,4 +257,50 @@ func (u *ArticleUsecaseImpl) FetchCompliantArticleWithRefresh(ctx context.Contex
 	}
 
 	return result.content, newID, result.ogImageURL, nil
+}
+
+// checkSiteRules asks robots.txt about this one article. Its answer is not kept: a refusal covers a path and lasts as long as the rule does.
+func (u *ArticleUsecaseImpl) checkSiteRules(ctx context.Context, targetURL *url.URL) error {
+	urlStr := targetURL.String()
+
+	// Use ScrapingPolicyPort (cached) if available, otherwise fall back to direct robots.txt fetch
+	var isAllowed bool
+	if u.scrapingPolicyPort != nil {
+		allowed, policyErr := u.scrapingPolicyPort.CanFetchArticle(ctx, urlStr)
+		switch {
+		case errors.Is(policyErr, scraping_policy_port.ErrCrawlDelayNotElapsed):
+			retryAfter := defaultCrawlDelayRetryAfter
+			var crawlErr *scraping_policy_port.CrawlDelayError
+			if errors.As(policyErr, &crawlErr) && crawlErr.RetryAfter > 0 {
+				retryAfter = crawlErr.RetryAfter
+			}
+			logger.Logger.InfoContext(ctx, "Crawl delay not elapsed, asking the client to retry",
+				"url", urlStr, "domain", targetURL.Hostname(), "retry_after", retryAfter)
+			return &domain.RateLimitedError{
+				Message:    "This site asks us to wait between requests. Please try again shortly.",
+				RetryAfter: retryAfter,
+			}
+		case policyErr != nil:
+			logger.Logger.WarnContext(ctx, "ScrapingPolicy check failed, defaulting to ALLOWED", "error", policyErr, "url", urlStr)
+			isAllowed = true
+		default:
+			isAllowed = allowed
+		}
+	} else {
+		// Fallback: direct robots.txt HTTP fetch (no cache)
+		userAgent := "Alt-RSS-Reader/1.0 (+https://alt.example.com)"
+		allowed, robotsErr := u.robotsTxt.IsPathAllowed(ctx, targetURL, userAgent)
+		if robotsErr != nil {
+			logger.Logger.WarnContext(ctx, "Failed to check robots.txt, defaulting to ALLOWED", "error", robotsErr, "url", urlStr)
+			isAllowed = true
+		} else {
+			isAllowed = allowed
+		}
+	}
+
+	if !isAllowed {
+		logger.Logger.InfoContext(ctx, "Access denied by scraping policy", "url", urlStr)
+		return &domain.ComplianceError{Code: http.StatusForbidden, Message: "The request was declined. Please visit the site."}
+	}
+	return nil
 }

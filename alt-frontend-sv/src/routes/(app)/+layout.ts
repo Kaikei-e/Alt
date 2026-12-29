@@ -1,3 +1,2 @@
-// Disable SSR for responsive pages to avoid hydration issues with
-// TanStack Query and MediaQuery (same strategy as desktop layout)
+// These pages lay themselves out by the width of the screen, which the server does not know, so they render in the browser only.
 export const ssr = false;

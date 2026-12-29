@@ -25,6 +25,7 @@ import {
 	Sparkles,
 	Tag,
 } from "@lucide/svelte";
+import { absentFeatureAt, type OptionalStack } from "./optional-stacks";
 
 export interface NavTab {
 	label: string;
@@ -103,7 +104,12 @@ export const MOBILE_MENU_SECTIONS: MobileMenuSection[] = [
 			},
 			{ label: "Acolyte Reports", href: "/acolyte", icon: ScrollText },
 			{ label: "Statistics", href: "/stats", icon: BarChart3 },
-			{ label: "Daily Pulse", href: "/dashboard", icon: Sparkles },
+			{
+				label: "Daily Pulse",
+				href: "/dashboard",
+				icon: Sparkles,
+				badge: "Desktop",
+			},
 		],
 	},
 	{
@@ -134,10 +140,15 @@ export const MOBILE_MENU_SECTIONS: MobileMenuSection[] = [
 
 export function getVisibleMobileMenuSections(
 	isAdmin: boolean,
+	absentStacks: OptionalStack[] = [],
 ): MobileMenuSection[] {
 	return MOBILE_MENU_SECTIONS.map((section) => ({
 		...section,
-		items: section.items.filter((item) => !item.requiresAdmin || isAdmin),
+		items: section.items.filter(
+			(item) =>
+				(!item.requiresAdmin || isAdmin) &&
+				!absentFeatureAt(item.href, absentStacks),
+		),
 	})).filter((section) => section.items.length > 0);
 }
 

@@ -22,54 +22,69 @@ export interface UseAugurHistoryOptions {
 }
 
 export function useAugurHistory(options: UseAugurHistoryOptions = {}) {
-	let conversations = $state<AugurConversationSummary[]>(
+	let loaded = $state<AugurConversationSummary[]>(
 		options.initialConversations ?? [],
+	);
+	// Kept after the server confirms: a page requested earlier can still carry the row.
+	let removedIds = $state<string[]>([]);
+	const conversations = $derived(
+		loaded.filter((c) => !removedIds.includes(c.id)),
 	);
 	let nextPageToken = $state<string>(options.initialNextPageToken ?? "");
 	let isLoading = $state(false);
 	let errorMessage = $state<string>("");
+	let requestSeq = 0;
 
 	async function refresh() {
+		const seq = ++requestSeq;
 		isLoading = true;
 		errorMessage = "";
 		try {
 			const result = await listAugurConversations(createClientTransport(), {
 				pageSize: options.pageSize ?? 20,
 			});
-			conversations = result.conversations;
+			if (seq !== requestSeq) return;
+			loaded = result.conversations;
 			nextPageToken = result.nextPageToken;
 		} catch (err) {
+			if (seq !== requestSeq) return;
 			errorMessage = err instanceof Error ? err.message : "Failed to load";
 		} finally {
-			isLoading = false;
+			if (seq === requestSeq) isLoading = false;
 		}
 	}
 
 	async function loadMore() {
 		if (!nextPageToken || isLoading) return;
+		const seq = ++requestSeq;
 		isLoading = true;
+		errorMessage = "";
 		try {
 			const result = await listAugurConversations(createClientTransport(), {
 				pageSize: options.pageSize ?? 20,
 				pageToken: nextPageToken,
 			});
-			conversations = [...conversations, ...result.conversations];
+			if (seq !== requestSeq) return;
+			const known = new Set(loaded.map((c) => c.id));
+			loaded = [
+				...loaded,
+				...result.conversations.filter((c) => !known.has(c.id)),
+			];
 			nextPageToken = result.nextPageToken;
 		} catch (err) {
+			if (seq !== requestSeq) return;
 			errorMessage = err instanceof Error ? err.message : "Failed to load";
 		} finally {
-			isLoading = false;
+			if (seq === requestSeq) isLoading = false;
 		}
 	}
 
 	async function remove(id: string) {
-		// optimistic remove; restore on failure
-		const snapshot = conversations;
-		conversations = conversations.filter((c) => c.id !== id);
+		removedIds = [...removedIds, id];
 		try {
 			await deleteAugurConversation(createClientTransport(), id);
 		} catch (err) {
-			conversations = snapshot;
+			removedIds = removedIds.filter((removed) => removed !== id);
 			errorMessage = err instanceof Error ? err.message : "Failed to delete";
 			throw err;
 		}

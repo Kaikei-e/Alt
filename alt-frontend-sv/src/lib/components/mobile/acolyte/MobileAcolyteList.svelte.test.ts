@@ -12,6 +12,7 @@ describe("MobileAcolyteList", () => {
 				reports: MOCK_REPORT_SUMMARIES,
 				loading: false,
 				error: null,
+				onRetry: () => {},
 			},
 		});
 
@@ -24,6 +25,7 @@ describe("MobileAcolyteList", () => {
 				reports: MOCK_REPORT_SUMMARIES,
 				loading: false,
 				error: null,
+				onRetry: () => {},
 			},
 		});
 
@@ -36,6 +38,7 @@ describe("MobileAcolyteList", () => {
 				reports: MOCK_REPORT_SUMMARIES,
 				loading: false,
 				error: null,
+				onRetry: () => {},
 			},
 		});
 
@@ -59,6 +62,7 @@ describe("MobileAcolyteList", () => {
 				reports: MOCK_REPORT_SUMMARIES,
 				loading: false,
 				error: null,
+				onRetry: () => {},
 			},
 		});
 
@@ -73,6 +77,7 @@ describe("MobileAcolyteList", () => {
 				reports: [],
 				loading: true,
 				error: null,
+				onRetry: () => {},
 			},
 		});
 
@@ -87,6 +92,7 @@ describe("MobileAcolyteList", () => {
 				reports: [],
 				loading: false,
 				error: null,
+				onRetry: () => {},
 			},
 		});
 
@@ -101,6 +107,7 @@ describe("MobileAcolyteList", () => {
 				reports: [],
 				loading: false,
 				error: "Network failure",
+				onRetry: () => {},
 			},
 		});
 
@@ -113,6 +120,7 @@ describe("MobileAcolyteList", () => {
 				reports: [assertDefined(MOCK_REPORT_SUMMARIES[0])],
 				loading: false,
 				error: null,
+				onRetry: () => {},
 			},
 		});
 

@@ -80,7 +80,7 @@ func (r *RegisterFeedsUsecase) Execute(ctx context.Context, link string) error {
 	parsedFeed, err := r.validateAndFetchPort.ValidateAndFetch(ctx, link)
 	if err != nil {
 		logger.Logger.ErrorContext(ctx, "Failed to validate and fetch RSS feed", "error", err)
-		return errors.New("failed to register RSS feed link")
+		return fmt.Errorf("failed to register RSS feed link: %w", err)
 	}
 
 	// Validate rel="self" URL before persisting. If validation fails, fall back to
@@ -113,6 +113,10 @@ func (r *RegisterFeedsUsecase) Execute(ctx context.Context, link string) error {
 		if err != nil {
 			logger.Logger.ErrorContext(ctx, "Failed to resolve feed link ID", "feed_link", parsedFeed.FeedLink, "error", err)
 			return fmt.Errorf("failed to resolve feed link id: %w", err)
+		}
+		if feedLinkID == nil {
+			logger.Logger.ErrorContext(ctx, "Registered feed link cannot be found", "feed_link", parsedFeed.FeedLink)
+			return errors.New("registered feed link cannot be found")
 		}
 	}
 

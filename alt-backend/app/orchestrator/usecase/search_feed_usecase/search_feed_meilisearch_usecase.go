@@ -14,10 +14,12 @@ func convertHitsToFeedItems(hits []domain.SearchArticleHit, urlMap map[string]st
 	feedItems := make([]*domain.FeedItem, len(hits))
 	for i, hit := range hits {
 		feedItems[i] = &domain.FeedItem{
-			Title:       hit.Title,
-			Description: hit.Content,
-			Link:        urlMap[hit.ID],
-			ArticleID:   hit.ID,
+			Title:           hit.Title,
+			Description:     hit.Content,
+			Link:            urlMap[hit.ID],
+			ArticleID:       hit.ID,
+			PublishedParsed: hit.PublishedAt,
+			Tags:            hit.Tags,
 		}
 	}
 	return feedItems

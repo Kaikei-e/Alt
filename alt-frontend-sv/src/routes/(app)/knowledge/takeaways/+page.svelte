@@ -2,6 +2,7 @@
 import { onMount } from "svelte";
 import { listTakeaways, type TakeawayView } from "#lib/connect/reading.js";
 import { getReadingTransport } from "#lib/connect/reading-transport.js";
+import { rememberList } from "#lib/lists/remember-list.js";
 import { openReaderOverlay } from "#lib/reader/reader-overlay.svelte.js";
 import { groupTakeawaysByMonth } from "#lib/reading/curation-helpers.js";
 import { sourceLabelOf } from "#lib/reading/read-today-format.js";
@@ -85,6 +86,21 @@ function openArticle(item: TakeawayView) {
 onMount(() => {
 	void loadFirstPage();
 });
+
+rememberList(
+	"takeaways",
+	() =>
+		items.length === 0
+			? null
+			: { items: $state.snapshot(items), nextPageToken },
+	(saved) => {
+		requestSeq++;
+		isLoading = false;
+		loadError = false;
+		items = saved.items;
+		nextPageToken = saved.nextPageToken;
+	},
+);
 </script>
 
 <svelte:head>

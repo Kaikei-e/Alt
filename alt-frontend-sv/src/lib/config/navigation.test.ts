@@ -44,6 +44,16 @@ describe("NAV_TABS", () => {
 });
 
 describe("MOBILE_MENU_SECTIONS", () => {
+	it.each(["/feeds/tag-verse", "/dashboard"])(
+		"says that %s, which sends a phone to Today, is for the desktop",
+		(href) => {
+			const item = MOBILE_MENU_SECTIONS.flatMap((s) => s.items).find(
+				(i) => i.href === href,
+			);
+			expect(item?.badge).toBe("Desktop");
+		},
+	);
+
 	it("exposes non-empty sections", () => {
 		expect(MOBILE_MENU_SECTIONS.length).toBeGreaterThan(0);
 		for (const section of MOBILE_MENU_SECTIONS) {
@@ -125,5 +135,25 @@ describe("getVisibleMobileMenuSections", () => {
 		for (const section of nonAdmin) {
 			expect(section.items.length).toBeGreaterThan(0);
 		}
+	});
+
+	it("leaves out the screens of stacks that are not set up, and nothing else", () => {
+		const shown = (absent: ("acolyte" | "rag" | "recap")[]) =>
+			getVisibleMobileMenuSections(true, absent).flatMap((s) =>
+				s.items.map((i) => i.href),
+			);
+		const hidden = (absent: ("acolyte" | "rag" | "recap")[]) =>
+			shown([]).filter((href) => !shown(absent).includes(href));
+
+		expect(hidden(["rag"])).toEqual(["/augur", "/augur/history"]);
+		expect(hidden(["recap"])).toEqual([
+			"/recap",
+			"/recap/morning-letter",
+			"/recap/job-status",
+		]);
+		expect(hidden(["acolyte"])).toEqual(["/acolyte"]);
+		expect(
+			getVisibleMobileMenuSections(true, ["recap"]).map((s) => s.title),
+		).not.toContain("Recap");
 	});
 });

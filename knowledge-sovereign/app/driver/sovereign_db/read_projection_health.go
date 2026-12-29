@@ -23,6 +23,7 @@ import (
 // contributes no row (CROSS JOIN, not LEFT JOIN) and stays omitted from the
 // result, so the caller's never-seen sentinel path is unchanged. Ages stay
 // exact at any age; there is no lookback window to clamp them to.
+// The type match is a range sorted by event_type first because, given an equality, the planner may walk an occurred_at index and filter every other type.
 const knowledgeEventLastOccurrenceAgesQuery = `
 SELECT t.event_type,
        EXTRACT(EPOCH FROM (now() - latest.occurred_at))::float8 AS age_seconds
@@ -30,8 +31,8 @@ FROM unnest($1::text[]) AS t(event_type)
 CROSS JOIN LATERAL (
   SELECT ke.occurred_at
   FROM knowledge_events ke
-  WHERE ke.event_type = t.event_type
-  ORDER BY ke.occurred_at DESC
+  WHERE ke.event_type >= t.event_type AND ke.event_type <= t.event_type
+  ORDER BY ke.event_type, ke.occurred_at DESC
   LIMIT 1
 ) AS latest`
 

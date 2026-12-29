@@ -477,9 +477,9 @@ func TestRecordReadingEventsUsecase_OpenedAndQualifyingSessionsMarkReadAndReturn
 			Payload: domain.SessionEndedInput{
 				ArticleID:       artSkimmed,
 				Surface:         domain.ReadingSurfaceGallery,
-				ActiveDwellMs:   4999,
+				ActiveDwellMs:   8000,
 				MaxScrollRatio:  1.0,
-				BodyLengthChars: 500,
+				BodyLengthChars: 3000,
 				ReachedEnd:      true,
 			},
 		},

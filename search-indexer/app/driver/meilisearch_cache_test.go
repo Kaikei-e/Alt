@@ -96,6 +96,7 @@ func TestNormalizeCacheKeyQuery_Idempotent_AndLowercasesLatin(t *testing.T) {
 		{"  Rust   Lang  ", "rust lang"},
 		{"日本語", "日本語"}, // CJK unchanged
 		{"Tokyo日本", "tokyo日本"},
+		{"ＵＡＥ　日本", "uae 日本"},
 	}
 	for _, c := range cases {
 		got := normalizeCacheKeyQuery(c.in)

@@ -2,6 +2,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 
+const { pageState } = vi.hoisted(() => ({
+	pageState: { data: {} as { absentStacks?: string[] } },
+}));
+vi.mock("$app/state", () => ({ page: pageState }));
+vi.mock("$app/navigation", () => ({ goto: vi.fn(), refreshAll: vi.fn() }));
+
 vi.mock("#lib/connect/reading-transport.js", async (importOriginal) => ({
 	...(await importOriginal<
 		typeof import("#lib/connect/reading-transport.js")
@@ -30,6 +36,7 @@ async function settle(ms = 80) {
 describe("/knowledge Themes list page", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		pageState.data = {};
 	});
 
 	it("renders loading state initially", async () => {
@@ -180,5 +187,14 @@ describe("/knowledge Themes list page", () => {
 		await expect
 			.element(page.getByRole("link", { name: /Recovered Theme/i }))
 			.toBeInTheDocument();
+	});
+
+	it("does not promise themes from reading when the stack that builds them is absent", async () => {
+		pageState.data = { absentStacks: ["recap"] };
+		vi.mocked(listThemes).mockResolvedValueOnce([]);
+		await render(Page);
+
+		await expect.element(page.getByText("./bin/altctl up recap")).toBeVisible();
+		expect(page.getByTestId("themes-empty").elements()).toHaveLength(0);
 	});
 });

@@ -181,7 +181,8 @@ export function streamAugurChat(
 	// Track accumulated text for complete result
 	let accumulatedText = "";
 	let latestCitations: AugurCitation[] = [];
-	let completeCalled = false;
+	// Set by whichever of complete, fallback and error is reported first.
+	let ended = false;
 
 	// Start streaming in background
 	void (async () => {
@@ -227,8 +228,8 @@ export function streamAugurChat(
 					if (onDelta) {
 						onDelta(question);
 					}
-					if (onComplete && !completeCalled) {
-						completeCalled = true;
+					if (onComplete && !ended) {
+						ended = true;
 						onComplete({
 							answer: accumulatedText,
 							citations: latestCitations,
@@ -280,8 +281,8 @@ export function streamAugurChat(
 							const related = mapProtoCitations(payload.value.relatedCitations);
 							// Use final answer from done payload if available
 							const finalAnswer = payload.value.answer || accumulatedText;
-							if (onComplete && !completeCalled) {
-								completeCalled = true;
+							if (onComplete && !ended) {
+								ended = true;
 								onComplete({
 									answer: finalAnswer,
 									citations: citations.length > 0 ? citations : latestCitations,
@@ -297,14 +298,16 @@ export function streamAugurChat(
 					// empty notice from stranding the caller with no callback at all,
 					// leaving the UI spinning on a request that already finished.
 					case "fallbackCode":
-						if (onFallback) {
-							onFallback(payload.value ?? "");
+						if (!ended) {
+							ended = true;
+							onFallback?.(payload.value ?? "");
 						}
 						break;
 
 					case "errorMessage":
-						if (onError) {
-							onError(
+						if (!ended) {
+							ended = true;
+							onError?.(
 								new Error(
 									payload.value || "Augur stream failed without a message",
 								),
@@ -322,9 +325,9 @@ export function streamAugurChat(
 				!abortController.signal.aborted &&
 				onComplete &&
 				accumulatedText &&
-				!completeCalled
+				!ended
 			) {
-				completeCalled = true;
+				ended = true;
 				onComplete({
 					answer: accumulatedText,
 					citations: latestCitations,
@@ -335,6 +338,7 @@ export function streamAugurChat(
 			// Only report error if not aborted
 			if (
 				!abortController.signal.aborted &&
+				!ended &&
 				onError &&
 				error instanceof Error
 			) {
@@ -371,7 +375,7 @@ export async function streamAugurChatAsync(
 			onThinking,
 			undefined, // onMeta
 			(result) => resolve(result), // onComplete
-			undefined, // onFallback
+			(code) => reject(new Error(`Augur gave no answer: ${code}`)), // onFallback
 			(error) => reject(error), // onError
 		);
 	});

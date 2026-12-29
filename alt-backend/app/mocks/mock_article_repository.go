@@ -115,21 +115,6 @@ func (mr *MockArticleRepositoryMockRecorder) FetchArticleByURL(ctx, articleURL a
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FetchArticleByURL", reflect.TypeOf((*MockArticleRepository)(nil).FetchArticleByURL), ctx, articleURL)
 }
 
-// IsDomainDeclined mocks base method.
-func (m *MockArticleRepository) IsDomainDeclined(ctx context.Context, userID, arg2 string) (bool, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "IsDomainDeclined", ctx, userID, arg2)
-	ret0, _ := ret[0].(bool)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// IsDomainDeclined indicates an expected call of IsDomainDeclined.
-func (mr *MockArticleRepositoryMockRecorder) IsDomainDeclined(ctx, userID, arg2 any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "IsDomainDeclined", reflect.TypeOf((*MockArticleRepository)(nil).IsDomainDeclined), ctx, userID, arg2)
-}
-
 // SaveArticle mocks base method.
 func (m *MockArticleRepository) SaveArticle(ctx context.Context, arg1, title, content string) (string, error) {
 	m.ctrl.T.Helper()
@@ -187,18 +172,4 @@ func (m *MockArticleRepository) FetchOgImageURLByArticleID(ctx context.Context, 
 func (mr *MockArticleRepositoryMockRecorder) FetchOgImageURLByArticleID(ctx, articleID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FetchOgImageURLByArticleID", reflect.TypeOf((*MockArticleRepository)(nil).FetchOgImageURLByArticleID), ctx, articleID)
-}
-
-// SaveDeclinedDomain mocks base method.
-func (m *MockArticleRepository) SaveDeclinedDomain(ctx context.Context, userID, arg2 string) error {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "SaveDeclinedDomain", ctx, userID, arg2)
-	ret0, _ := ret[0].(error)
-	return ret0
-}
-
-// SaveDeclinedDomain indicates an expected call of SaveDeclinedDomain.
-func (mr *MockArticleRepositoryMockRecorder) SaveDeclinedDomain(ctx, userID, arg2 any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SaveDeclinedDomain", reflect.TypeOf((*MockArticleRepository)(nil).SaveDeclinedDomain), ctx, userID, arg2)
 }

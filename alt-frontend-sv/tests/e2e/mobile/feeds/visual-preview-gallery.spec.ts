@@ -112,13 +112,16 @@ test.describe("mobile feeds — visual preview gallery", () => {
 			}));
 		expect(headerPadding).toEqual({ left: "16px", right: "16px" });
 
-		const gridPadding = await page
-			.getByTestId("gallery-grid")
-			.evaluate((el) => ({
-				left: getComputedStyle(el).paddingLeft,
-				right: getComputedStyle(el).paddingRight,
-			}));
-		expect(gridPadding).toEqual({ left: "8px", right: "8px" });
+		const tileInset = await page.getByTestId("gallery-grid").evaluate((el) => {
+			const tiles = [...el.children].map((t) => t.getBoundingClientRect());
+			return {
+				left: Math.min(...tiles.map((t) => t.left)),
+				right:
+					document.documentElement.clientWidth -
+					Math.max(...tiles.map((t) => t.right)),
+			};
+		});
+		expect(tileInset).toEqual({ left: 8, right: 8 });
 	});
 
 	test("opens reader overlay at /articles/<id>, Back restores list scroll, and reload renders standalone page", async ({

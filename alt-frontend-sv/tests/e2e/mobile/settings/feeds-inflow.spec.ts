@@ -1,5 +1,6 @@
 import { CONNECT_FEED_INFLOW_PATHS } from "../../fixtures/mockData";
 import { expect, test } from "../../fixtures/pomFixtures";
+import { textContrast } from "../../helpers/a11y";
 import { gotoMobileRoute } from "../../helpers/navigation";
 import { fulfillJson } from "../../utils/mockHelpers";
 
@@ -154,5 +155,19 @@ test.describe("mobile settings/feeds — feed inflow and daily caps", () => {
 		const sortBox = await page.getByTestId("inflow-sort-select").boundingBox();
 		expect(sortBox).not.toBeNull();
 		expect(sortBox?.height).toBeGreaterThanOrEqual(44);
+	});
+
+	test("the add buttons can be read against their own colour", async ({
+		page,
+	}) => {
+		await gotoMobileRoute(page, "settings/feeds");
+		const open = page.getByRole("button", { name: "Add a new feed" });
+		await expect(open).toBeVisible();
+		expect.soft(await textContrast(open)).toBeGreaterThanOrEqual(4.5);
+
+		await open.tap();
+		const add = page.getByRole("button", { name: "Add feed", exact: true });
+		await expect(add).toBeVisible();
+		expect(await textContrast(add)).toBeGreaterThanOrEqual(4.5);
 	});
 });

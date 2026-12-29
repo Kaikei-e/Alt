@@ -1,4 +1,5 @@
 <script lang="ts">
+import { ConnectError } from "@connectrpc/connect";
 import { ArrowLeft, Home, Plus, RefreshCw, Trash2 } from "@lucide/svelte";
 import { onMount, untrack } from "svelte";
 import * as v from "valibot";
@@ -24,6 +25,7 @@ import type {
 	ConnectFeedSource,
 	FeedInflowStatItem,
 } from "#lib/connect/feeds.js";
+import { closeOnBack } from "#lib/panels/close-on-back.svelte.js";
 import type { FeedLink } from "#lib/schema/feedLink.js";
 import { feedUrlSchema } from "#lib/schema/validation/feedUrlSchema.js";
 import { isDesktop } from "#lib/stores/viewport.svelte.js";
@@ -66,6 +68,17 @@ let inflowError = $state<string | null>(null);
 
 // Mobile-only state
 let showAddForm = $state(false);
+
+closeOnBack(
+	() => showAddForm,
+	() => {
+		showAddForm = false;
+	},
+);
+closeOnBack(
+	() => isDeleteDialogOpen && !isDesktop(),
+	() => handleDialogOpenChange(false),
+);
 
 onMount(() => {
 	void loadSubscriptions();
@@ -208,15 +221,21 @@ async function handleToggleSubscription(linkId: string) {
 		if (isLoadingSubscriptions) void loadSubscriptions();
 		void loadInflowStats();
 	} catch (err) {
-		const message =
-			err instanceof Error ? err.message : "Failed to update subscription.";
-		actionMessage = { type: "error", text: message };
+		actionMessage = {
+			type: "error",
+			text: reasonOf(err, "Failed to update subscription."),
+		};
 		await loadSubscriptions();
 	} finally {
 		const next = new Set(togglingIds);
 		next.delete(linkId);
 		togglingIds = next;
 	}
+}
+
+// ConnectError.message starts with the protocol's code; rawMessage is the sentence alone.
+function reasonOf(err: unknown, fallback: string): string {
+	return err instanceof Error ? ConnectError.from(err).rawMessage : fallback;
 }
 
 async function handleSubmit(event: Event) {
@@ -243,11 +262,10 @@ async function handleSubmit(event: Event) {
 			loadInflowStats(),
 		]);
 	} catch (err) {
-		let message = "Failed to register feed.";
-		if (err instanceof Error) {
-			message = err.message;
-		}
-		actionMessage = { type: "error", text: message };
+		actionMessage = {
+			type: "error",
+			text: reasonOf(err, "Failed to register feed."),
+		};
 	} finally {
 		isSubmitting = false;
 	}
@@ -264,18 +282,20 @@ async function handleDeleteConfirmed() {
 	isDeleting = true;
 	try {
 		await deleteFeedLinkClient(selectedLink.id);
-		actionMessage = { type: "success", text: "Feed link deleted." };
+		actionMessage = {
+			type: "success",
+			text: "Unsubscribed. You can subscribe again from this list.",
+		};
 		await Promise.all([
 			loadFeedLinks(),
 			loadSubscriptions(),
 			loadInflowStats(),
 		]);
 	} catch (err) {
-		let message = "Failed to delete feed link.";
-		if (err instanceof Error) {
-			message = err.message;
-		}
-		actionMessage = { type: "error", text: message };
+		actionMessage = {
+			type: "error",
+			text: reasonOf(err, "Failed to unsubscribe."),
+		};
 	} finally {
 		isDeleting = false;
 		isDeleteDialogOpen = false;
@@ -407,7 +427,7 @@ function handleBackToHome() {
 						class="w-full rounded-none shadow-none font-semibold text-sm"
 						style="
 							background: var(--alt-primary);
-							color: black;
+							color: white;
 						"
 						disabled={isSubmitting}
 					>
@@ -546,7 +566,7 @@ function handleBackToHome() {
 									size="icon"
 									class="h-8 w-8 rounded-none shadow-none"
 									style="color: var(--alt-error);"
-									aria-label="Delete feed link"
+									aria-label="Unsubscribe from feed"
 									onclick={() => handleDeleteRequested(link)}
 								>
 									<Trash2 class="h-4 w-4" />
@@ -588,14 +608,14 @@ function handleBackToHome() {
 			<Dialog.Overlay />
 			<Dialog.Content class="max-w-md">
 				<Dialog.Header>
-					<Dialog.Title>Delete Feed Link?</Dialog.Title>
+					<Dialog.Title>Unsubscribe from this feed?</Dialog.Title>
 					<Dialog.Description>
 						{#if selectedLink}
 							<span class="block mt-2 font-medium break-all" style="color: var(--text-primary);">
 								{selectedLink.url}
 							</span>
 							<span class="block mt-2">
-								Deleting this feed link will remove it from the registry and stop Alt from checking it. This action cannot be undone.
+								Its articles will no longer appear in your feeds. The source stays in this list, and you can subscribe again at any time.
 							</span>
 						{/if}
 					</Dialog.Description>
@@ -620,10 +640,10 @@ function handleBackToHome() {
 								<span
 									class="animate-spin h-4 w-4 border-2 border-current border-t-transparent rounded-full"
 								></span>
-								Deleting...
+								Unsubscribing...
 							</span>
 						{:else}
-							Delete
+							Unsubscribe
 						{/if}
 					</Button>
 				</Dialog.Footer>
@@ -726,7 +746,7 @@ function handleBackToHome() {
 							class="w-full rounded-none shadow-none min-h-[48px] font-semibold text-base transition-colors"
 							style="
 								background: var(--alt-primary);
-								color: black;
+								color: white;
 							"
 							onclick={() => (showAddForm = true)}
 						>
@@ -789,7 +809,7 @@ function handleBackToHome() {
 										class="w-full rounded-none shadow-none min-h-[44px] font-semibold text-sm transition-colors"
 										style="
 											background: var(--alt-primary);
-											color: black;
+											color: white;
 										"
 										disabled={isSubmitting}
 									>
@@ -913,7 +933,7 @@ function handleBackToHome() {
 												variant="ghost"
 												size="icon"
 												class="h-9 w-9 rounded-none shadow-none text-[var(--alt-error)]"
-												aria-label="Delete feed link"
+												aria-label="Unsubscribe from feed"
 												onclick={() => handleDeleteRequested(link)}
 											>
 												<Trash2 class="h-4 w-4" />
@@ -957,13 +977,13 @@ function handleBackToHome() {
 					"
 				>
 					<h2 class="text-base font-semibold" style="color: var(--text-primary);">
-						Delete feed link?
+						Unsubscribe from this feed?
 					</h2>
 					<p class="text-sm" style="color: var(--text-primary);">
 						<strong>{selectedLink.url}</strong>
 						<br />
-						Deleting this feed link will remove it from the registry and stop Alt from
-						checking it. This action cannot be undone.
+						Its articles will no longer appear in your feeds. The source stays in this list,
+						and you can subscribe again at any time.
 					</p>
 					<div class="flex justify-end gap-3 pt-2">
 						<Button
@@ -982,9 +1002,9 @@ function handleBackToHome() {
 							disabled={isDeleting}
 						>
 							{#if isDeleting}
-								Deleting...
+								Unsubscribing...
 							{:else}
-								Delete
+								Unsubscribe
 							{/if}
 						</Button>
 					</div>

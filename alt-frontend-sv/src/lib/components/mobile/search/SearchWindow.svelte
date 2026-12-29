@@ -2,13 +2,18 @@
 import { onMount } from "svelte";
 import * as v from "valibot";
 import { searchFeedsClient } from "#lib/api/client/index.js";
+import type { IsCurrent } from "#lib/lists/latest-request.js";
 import type { SearchFeedItem, SearchQuery } from "#lib/schema/search.js";
+import { isImeKey } from "#lib/utils/ime.js";
 import { transformFeedSearchResult } from "#lib/utils/transformFeedSearchResult.js";
 
 interface Props {
 	searchQuery: SearchQuery;
 	autoSearch?: boolean;
 	setSearchQuery: (query: SearchQuery) => void;
+	/** Called with the words each time a search is sent. */
+	onSearch: (words: string) => IsCurrent;
+	setError: (message: string) => void;
 	setFeedResults: (results: SearchFeedItem[]) => void;
 	setCursor: (cursor: string | null) => void;
 	setHasMore: (hasMore: boolean) => void;
@@ -21,6 +26,8 @@ const {
 	searchQuery,
 	autoSearch = false,
 	setSearchQuery,
+	onSearch,
+	setError,
 	setFeedResults,
 	setCursor,
 	setHasMore,
@@ -35,9 +42,7 @@ onMount(() => {
 	}
 });
 
-let error = $state<string | null>(null);
 let validationError = $state<string | null>(null);
-let abortController: AbortController | null = $state(null);
 
 const searchQuerySchema = v.object({
 	query: v.pipe(
@@ -71,42 +76,29 @@ function validateQuery(queryText: string): string | null {
 const handleSearch = async () => {
 	if (isLoading) return;
 
-	if (abortController) {
-		abortController.abort();
-	}
-
-	abortController = new AbortController();
-
 	const startTime = Date.now();
 	setIsLoading(true);
-	error = null;
 	validationError = null;
 
+	setFeedResults([]);
+	setCursor(null);
+	setHasMore(false);
+
+	const validationResult = validateQuery(searchQuery.query || "");
+	if (validationResult) {
+		validationError = validationResult;
+		setIsLoading(false);
+		return;
+	}
+
+	const validatedQuery = searchQuery.query.trim();
+	const isCurrent = onSearch(validatedQuery);
 	try {
-		setFeedResults([]);
-		setCursor(null);
-		setHasMore(false);
-
-		const validationResult = validateQuery(searchQuery.query || "");
-
-		if (validationResult) {
-			validationError = validationResult;
-			setIsLoading(false);
-			return;
-		}
-
-		const validatedQuery = searchQuery.query.trim();
-
 		const searchResult = await searchFeedsClient(validatedQuery);
-
-		if (abortController?.signal.aborted) {
-			setIsLoading(false);
-			return;
-		}
+		if (!isCurrent()) return;
 
 		if (searchResult.error) {
-			error = searchResult.error;
-			setIsLoading(false);
+			setError(searchResult.error);
 			return;
 		}
 
@@ -126,17 +118,11 @@ const handleSearch = async () => {
 		const searchTime = Date.now() - startTime;
 		setSearchTime?.(searchTime);
 	} catch (err) {
-		if (abortController?.signal.aborted) {
-			setIsLoading(false);
-			return;
-		}
+		if (!isCurrent()) return;
 		console.error("Search error:", err);
-		error =
-			err instanceof Error ? err.message : "Search failed. Please try again.";
+		setError("Search failed. Please try again.");
 	} finally {
-		if (!abortController?.signal.aborted) {
-			setIsLoading(false);
-		}
+		if (isCurrent()) setIsLoading(false);
 	}
 };
 
@@ -151,7 +137,7 @@ const handleFormSubmit = (e: Event) => {
 };
 
 const handleKeyPress = (e: KeyboardEvent) => {
-	if (e.key === "Enter") {
+	if (e.key === "Enter" && !isImeKey(e)) {
 		e.preventDefault();
 		const validationResult = validateQuery(searchQuery.query || "");
 
@@ -168,8 +154,6 @@ const handleInputChange = (e: Event) => {
 	const target = e.target as HTMLInputElement;
 	const newQuery = target.value;
 	setSearchQuery({ query: newQuery });
-
-	if (error) error = null;
 
 	if (newQuery.trim().length >= 2) {
 		validationError = null;
@@ -216,10 +200,6 @@ const handleInputChange = (e: Event) => {
 
 			{#if validationError}
 				<div class="error-stripe">{validationError}</div>
-			{/if}
-
-			{#if error}
-				<div class="error-stripe">{error}</div>
 			{/if}
 		</div>
 	</form>

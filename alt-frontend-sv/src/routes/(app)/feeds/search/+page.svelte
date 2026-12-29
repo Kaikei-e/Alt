@@ -6,6 +6,10 @@ import DesktopFeedCard from "#lib/components/desktop/feeds/DesktopFeedCard.svelt
 import SearchFeedsClient from "#lib/components/mobile/search/SearchFeedsClient.svelte";
 import { createMobileSearchSession } from "#lib/components/mobile/search/search-session.js";
 import { appendUniqueById } from "#lib/domain/feed/dedupe.js";
+import LoadFailed from "#lib/lists/LoadFailed.svelte";
+import { createLatestRequest } from "#lib/lists/latest-request.js";
+import { createLoadMore } from "#lib/lists/load-more.svelte.js";
+import { rememberList } from "#lib/lists/remember-list.js";
 import { renderFeedToReaderItem } from "#lib/reader/mappers.js";
 import { openReaderOverlay } from "#lib/reader/reader-overlay.svelte.js";
 import { ReadingSurface } from "#lib/reading/instrumentation.js";
@@ -15,7 +19,10 @@ import {
 	stripHtmlToText,
 	toRenderFeed,
 } from "#lib/schema/feed.js";
+import type { FeedSearchResult } from "#lib/schema/search.js";
 import { isDesktop } from "#lib/stores/viewport.svelte.js";
+import { isImeKey } from "#lib/utils/ime.js";
+import { goto } from "$app/navigation";
 import { page } from "$app/state";
 
 const initialQuery = page.url.searchParams.get("q")?.trim() ?? "";
@@ -29,7 +36,8 @@ let error = $state<Error | null>(null);
 
 let cursor = $state<number | null>(null);
 let hasMore = $state(false);
-let isLoadingMore = $state(false);
+const latest = createLatestRequest();
+const more = createLoadMore(latest);
 
 let revealed = $state(false);
 let initialLoadDone = $state(false);
@@ -76,51 +84,50 @@ $effect(() => {
 	if (initialQuery) void untrack(handleSearch);
 });
 
+const toCards = (answer: FeedSearchResult): RenderFeed[] =>
+	answer.results.map((item) =>
+		toRenderFeed(sanitizeFeed(item, stripHtmlToText), item.tags),
+	);
+
+/** A reload searches for the same words again. */
+function putInAddress(words: string) {
+	if (page.url.searchParams.get("q") === words) return;
+	void goto(`/feeds/search?q=${encodeURIComponent(words)}`, {
+		replace: true,
+		reset: false,
+	});
+}
+
 async function handleSearch() {
-	if (!searchQuery.trim()) {
-		feeds = [];
-		error = null;
-		lastSearchedQuery = "";
-		cursor = null;
-		hasMore = false;
-		return;
-	}
+	const isCurrent = latest.next();
+	more.reset();
+	feeds = [];
+	error = null;
+	cursor = null;
+	hasMore = false;
+	lastSearchedQuery = searchQuery.trim();
+	isLoading = lastSearchedQuery !== "";
+	if (!isLoading) return;
 
+	putInAddress(lastSearchedQuery);
+	initialLoadDone = false;
 	try {
-		isLoading = true;
-		error = null;
-		initialLoadDone = false;
-		lastSearchedQuery = searchQuery.trim();
-		const result = await searchFeedsClient(searchQuery.trim(), undefined, 20);
-
+		const result = await searchFeedsClient(lastSearchedQuery, undefined, 20);
+		if (!isCurrent()) return;
 		if (result.error) {
 			error = new Error(result.error);
-			feeds = [];
-			cursor = null;
-			hasMore = false;
-			isLoading = false;
 			return;
 		}
-
-		const rawResults = result.results ?? [];
-		const mapped = rawResults.map((item) =>
-			toRenderFeed(sanitizeFeed(item, stripHtmlToText), item.tags),
-		);
 		// Dedupe the initial page too: Meilisearch hybrid scoring rarely but
 		// occasionally returns the same id twice within a single response (the
 		// fusion step can collide on adjacent scores). appendUniqueById against
 		// an empty list collapses any intra-page duplicates without altering
 		// the first-occurrence order.
-		feeds = appendUniqueById([], mapped);
+		feeds = appendUniqueById([], toCards(result));
 		cursor = result.next_cursor ?? null;
 		hasMore = result.has_more ?? false;
-	} catch (err) {
-		error = err as Error;
-		feeds = [];
-		cursor = null;
-		hasMore = false;
 	} finally {
-		isLoading = false;
+		if (isCurrent()) isLoading = false;
 		// Mark initial load done after animation completes so infinite scroll items render instantly
 		setTimeout(() => {
 			initialLoadDone = true;
@@ -131,49 +138,68 @@ async function handleSearch() {
 const MAX_SEARCH_RESULTS = 200;
 
 async function loadMore() {
-	if (isLoadingMore || !hasMore) return;
+	if (!hasMore) return;
 	if (feeds.length >= MAX_SEARCH_RESULTS) {
 		hasMore = false;
 		return;
 	}
-	isLoadingMore = true;
-	try {
+	await more.run(async (isCurrent) => {
 		const result = await searchFeedsClient(
 			lastSearchedQuery,
 			cursor ?? undefined,
 			20,
 		);
-		if (result.error) {
-			hasMore = false;
-			return;
-		}
-		const newFeeds = (result.results ?? []).map((item) =>
-			toRenderFeed(sanitizeFeed(item, stripHtmlToText), item.tags),
-		);
-		if (newFeeds.length === 0) {
-			hasMore = false;
-			return;
-		}
+		if (result.error) throw new Error(result.error);
+		if (!isCurrent()) return;
 		// Dedupe by id before concat: Meilisearch hybrid pagination can return
 		// the same article on adjacent pages (BM25 + vector score fusion is
 		// not stable across offset boundaries), and the keyed each block on
 		// (feed.id) crashes on duplicates. If after dedupe the merged list did
 		// not grow, the backend is replaying the same page — stop the loop.
 		const beforeLen = feeds.length;
-		feeds = appendUniqueById(feeds, newFeeds);
+		feeds = appendUniqueById(feeds, toCards(result));
 		if (feeds.length === beforeLen) {
 			hasMore = false;
 			return;
 		}
 		cursor = result.next_cursor ?? null;
 		hasMore = result.has_more ?? false;
-	} finally {
-		isLoadingMore = false;
-	}
+	});
 }
 
+rememberList(
+	"feed-search",
+	() =>
+		feeds.length === 0 && mobileSearch.results.length === 0
+			? null
+			: $state.snapshot({
+					query: searchQuery,
+					desk: { searched: lastSearchedQuery, feeds, cursor, hasMore },
+					phone: {
+						searched: mobileSearch.searched,
+						results: mobileSearch.results,
+						cursor: mobileSearch.cursor,
+						hasMore: mobileSearch.hasMore,
+						searchTime: mobileSearch.searchTime,
+					},
+				}),
+	({ query, desk, phone }) => {
+		latest.next();
+		mobileSearch.latest.next();
+		isLoading = false;
+		mobileSearch.isLoading = false;
+		initialLoadDone = true;
+		searchQuery = query;
+		lastSearchedQuery = desk.searched;
+		feeds = desk.feeds;
+		cursor = desk.cursor;
+		hasMore = desk.hasMore;
+		Object.assign(mobileSearch, phone);
+	},
+);
+
 function handleKeyDown(event: KeyboardEvent) {
-	if (event.key === "Enter") {
+	if (event.key === "Enter" && !isImeKey(event)) {
 		event.preventDefault();
 		void handleSearch();
 	}
@@ -258,7 +284,7 @@ function handleSelectFeed(_feed: RenderFeed, index: number) {
 					{/each}
 				</div>
 
-				{#if isLoadingMore}
+				{#if more.loading}
 					<div class="archive-loading" style="padding: 1.5rem 0;">
 						<span class="loading-pulse"></span>
 						<span class="archive-loading-text">Loading more...</span>
@@ -269,9 +295,11 @@ function handleSelectFeed(_feed: RenderFeed, index: number) {
 					<p class="archive-end">No more results</p>
 				{/if}
 
-				{#if hasMore}
+				{#if more.failed}
+					<LoadFailed onRetry={() => void loadMore()} />
+				{:else if hasMore}
 					<div
-						use:infiniteScroll={{ callback: loadMore, disabled: isLoadingMore }}
+						use:infiniteScroll={{ callback: loadMore, disabled: more.loading }}
 						aria-hidden="true"
 						style="height: 50px; min-height: 50px; width: 100%;"
 					></div>
@@ -284,6 +312,7 @@ function handleSelectFeed(_feed: RenderFeed, index: number) {
 		{initialQuery}
 		query={searchQuery}
 		setQuery={(q: string) => (searchQuery = q)}
+		onSearch={putInAddress}
 		session={mobileSearch}
 	/>
 {/if}

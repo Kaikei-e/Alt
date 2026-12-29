@@ -19,7 +19,7 @@ interface Props {
 const { reader }: Props = $props();
 </script>
 
-<div class="actions-cluster">
+<div class="reader-actions-cluster">
 	<Button
 		data-testid="read-today-toggle-button"
 		aria-label={reader.isQueued ? "In Read today" : "Read today"}
@@ -29,15 +29,15 @@ const { reader }: Props = $props();
 		variant={reader.isQueued ? "default" : "outline"}
 		size="icon"
 		class={reader.isQueued
-			? "action-btn action-btn--primary"
-			: "action-btn"}
+			? "reader-action-btn reader-action-btn--primary"
+			: "reader-action-btn"}
 	>
 		{#if reader.isQueued}
 			<BookmarkCheck class="h-4 w-4" />
-			<span class="action-label">In Read today</span>
+			<span class="reader-action-label">In Read today</span>
 		{:else}
 			<Bookmark class="h-4 w-4" />
-			<span class="action-label">Read today</span>
+			<span class="reader-action-label">Read today</span>
 		{/if}
 	</Button>
 
@@ -49,21 +49,21 @@ const { reader }: Props = $props();
 		variant={reader.fetchButtonState === "error" ? "destructive" : "outline"}
 		size="icon"
 		class={reader.fetchButtonState === "error"
-			? "action-btn action-btn--error"
-			: "action-btn"}
+			? "reader-action-btn reader-action-btn--error"
+			: "reader-action-btn"}
 	>
 		{#if reader.fetchButtonState === "loading"}
 			<Loader2 class="h-4 w-4 animate-spin" />
-			<span class="action-label">Fetching...</span>
+			<span class="reader-action-label">Fetching...</span>
 		{:else if reader.fetchButtonState === "error"}
 			<RefreshCw class="h-4 w-4" />
-			<span class="action-label">Try again</span>
+			<span class="reader-action-label">Try again</span>
 		{:else if reader.fetchButtonState === "success"}
 			<RefreshCw class="h-4 w-4" />
-			<span class="action-label">Re-fetch</span>
+			<span class="reader-action-label">Re-fetch</span>
 		{:else}
 			<Download class="h-4 w-4" />
-			<span class="action-label">Fetch</span>
+			<span class="reader-action-label">Fetch</span>
 		{/if}
 	</Button>
 
@@ -83,26 +83,26 @@ const { reader }: Props = $props();
 				: "outline"}
 		size="icon"
 		class={reader.translator.buttonState === "error"
-			? "action-btn action-btn--error"
+			? "reader-action-btn reader-action-btn--error"
 			: reader.translator.showTranslation
-				? "action-btn action-btn--primary"
-				: "action-btn"}
+				? "reader-action-btn reader-action-btn--primary"
+				: "reader-action-btn"}
 	>
 		{#if reader.translator.buttonState === "loading"}
 			<Loader2 class="h-4 w-4 animate-spin" />
-			<span class="action-label">Translating...</span>
+			<span class="reader-action-label">Translating...</span>
 		{:else if reader.translator.buttonState === "error"}
 			<RefreshCw class="h-4 w-4" />
-			<span class="action-label">Try again</span>
+			<span class="reader-action-label">Try again</span>
 		{:else if reader.translator.buttonState === "success" && reader.translator.showTranslation}
 			<Languages class="h-4 w-4" />
-			<span class="action-label">Show original</span>
+			<span class="reader-action-label">Show original</span>
 		{:else if reader.translator.buttonState === "success"}
 			<Languages class="h-4 w-4" />
-			<span class="action-label">Show translation</span>
+			<span class="reader-action-label">Show translation</span>
 		{:else}
 			<Languages class="h-4 w-4" />
-			<span class="action-label">Translate</span>
+			<span class="reader-action-label">Translate</span>
 		{/if}
 	</Button>
 
@@ -117,21 +117,21 @@ const { reader }: Props = $props();
 		variant={reader.summarizer.buttonState === "error" ? "destructive" : "default"}
 		size="icon"
 		class={reader.summarizer.buttonState === "error"
-			? "action-btn action-btn--error"
-			: "action-btn action-btn--primary"}
+			? "reader-action-btn reader-action-btn--error"
+			: "reader-action-btn reader-action-btn--primary"}
 	>
 		{#if reader.summarizer.buttonState === "loading"}
 			<Loader2 class="h-4 w-4 animate-spin" />
-			<span class="action-label">Summarizing...</span>
+			<span class="reader-action-label">Summarizing...</span>
 		{:else if reader.summarizer.buttonState === "error"}
 			<RefreshCw class="h-4 w-4" />
-			<span class="action-label">Try again</span>
+			<span class="reader-action-label">Try again</span>
 		{:else if reader.summarizer.buttonState === "success"}
 			<RefreshCw class="h-4 w-4" />
-			<span class="action-label">Re-summarize</span>
+			<span class="reader-action-label">Re-summarize</span>
 		{:else}
 			<Sparkles class="h-4 w-4" />
-			<span class="action-label">Summarize</span>
+			<span class="reader-action-label">Summarize</span>
 		{/if}
 	</Button>
 
@@ -144,25 +144,82 @@ const { reader }: Props = $props();
 			class="action-link"
 		>
 			<ExternalLink class="h-4 w-4" />
-			<span class="action-label">Open original</span>
+			<span class="reader-action-label">Open original</span>
 		</a>
 	{/if}
 </div>
 
+{#if reader.queueError}
+	<p class="notice notice--error" role="alert" data-testid="reader-queue-error">
+		{reader.queueError}
+	</p>
+{/if}
+
+{#if reader.isSummaryOffScreen}
+	{@const hasFailed = Boolean(reader.summarizer.summaryError)}
+	<p
+		class="notice"
+		class:notice--error={hasFailed}
+		role={hasFailed ? undefined : "status"}
+		data-testid="reader-summary-notice"
+	>
+		<span>
+			{hasFailed ? "Could not summarize this article." : "Summary added."}
+		</span>
+		<button type="button" class="notice-action" onclick={reader.showSummary}>
+			{hasFailed ? "Show details" : "Show summary"}
+		</button>
+	</p>
+{/if}
+
 <style>
-	:global(.actions-cluster) {
+	/* A row of its own under the wrapping action bar. */
+	.notice {
+		flex-basis: 100%;
 		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		column-gap: 0.75rem;
+		margin: 0;
+		padding: 0.25rem 0.75rem;
+		font-family: var(--font-body);
+		font-size: 0.82rem;
+		background: var(--surface-2, #f5f4f1);
+		border-left: 3px solid var(--alt-primary, #2f4f4f);
+	}
+
+	.notice--error {
+		color: var(--alt-error, #8c1d1d);
+		border-left-color: var(--alt-error, #8c1d1d);
+	}
+
+	.notice-action {
+		min-height: 44px;
+		padding: 0;
+		border: none;
+		background: transparent;
+		font: inherit;
+		font-weight: 600;
+		color: var(--alt-primary, #2f4f4f);
+		text-decoration: underline;
+		text-underline-offset: 0.2em;
+		cursor: pointer;
+	}
+
+	:global(.reader-actions-cluster) {
+		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		gap: 0;
 		margin-left: auto;
 		min-width: 0;
 	}
 
-	:global(.action-label) {
+	:global(.reader-action-label) {
 		display: none;
 	}
 
-	:global(.action-btn) {
+	:global(.reader-action-btn) {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
@@ -185,14 +242,20 @@ const { reader }: Props = $props();
 		background: var(--surface-hover, #f3f1ed);
 	}
 
-	:global(.action-btn):focus-visible,
+	:global(.reader-action-btn):focus-visible,
 	.action-link:focus-visible {
 		outline: 2px solid var(--alt-primary, #2f4f4f);
 		outline-offset: -2px;
 	}
 
 	@media (max-width: 639px) {
-		:global(.action-btn),
+		/* Three buttons beside Back before the cluster takes a row of its own. */
+		:global(.reader-actions-cluster) {
+			flex: 1 1 108px;
+			justify-content: flex-end;
+		}
+
+		:global(.reader-action-btn),
 		.action-link {
 			width: 36px;
 			height: 44px;
@@ -203,54 +266,54 @@ const { reader }: Props = $props();
 			color: var(--alt-charcoal, #1a1a1a);
 		}
 
-		:global(.action-btn):hover:not(:disabled),
+		:global(.reader-action-btn):hover:not(:disabled),
 		.action-link:hover {
 			background: transparent;
 			color: var(--alt-charcoal, #1a1a1a);
 			box-shadow: none;
 		}
 
-		:global(.action-btn):active:not(:disabled),
+		:global(.reader-action-btn):active:not(:disabled),
 		.action-link:active {
 			background: var(--surface-hover, #f3f1ed);
 			color: var(--alt-charcoal, #1a1a1a);
 		}
 
-		:global(.action-btn[data-testid="read-today-toggle-button"][aria-pressed="true"]),
-		:global(.action-btn[data-testid="translate-button"][aria-pressed="true"]) {
+		:global(.reader-action-btn[data-testid="read-today-toggle-button"][aria-pressed="true"]),
+		:global(.reader-action-btn[data-testid="translate-button"][aria-pressed="true"]) {
 			color: var(--alt-primary, #2f4f4f);
 			border-bottom: 2px solid var(--alt-primary, #2f4f4f);
 		}
 
-		:global(.action-btn[data-testid="read-today-toggle-button"][aria-pressed="true"]):hover:not(:disabled),
-		:global(.action-btn[data-testid="read-today-toggle-button"][aria-pressed="true"]):active:not(:disabled),
-		:global(.action-btn[data-testid="translate-button"][aria-pressed="true"]):hover:not(:disabled),
-		:global(.action-btn[data-testid="translate-button"][aria-pressed="true"]):active:not(:disabled) {
+		:global(.reader-action-btn[data-testid="read-today-toggle-button"][aria-pressed="true"]):hover:not(:disabled),
+		:global(.reader-action-btn[data-testid="read-today-toggle-button"][aria-pressed="true"]):active:not(:disabled),
+		:global(.reader-action-btn[data-testid="translate-button"][aria-pressed="true"]):hover:not(:disabled),
+		:global(.reader-action-btn[data-testid="translate-button"][aria-pressed="true"]):active:not(:disabled) {
 			color: var(--alt-primary, #2f4f4f);
 		}
 
-		:global(.action-btn.action-btn--error),
-		:global(.action-btn.action-btn--error):hover:not(:disabled),
-		:global(.action-btn.action-btn--error):active:not(:disabled) {
+		:global(.reader-action-btn.reader-action-btn--error),
+		:global(.reader-action-btn.reader-action-btn--error):hover:not(:disabled),
+		:global(.reader-action-btn.reader-action-btn--error):active:not(:disabled) {
 			color: var(--alt-error, #8c1d1d);
 		}
 
-		:global(.action-btn):disabled {
+		:global(.reader-action-btn):disabled {
 			color: var(--alt-ash, #999999);
 			opacity: 1;
 		}
 	}
 
 	@media (min-width: 640px) {
-		:global(.actions-cluster) {
+		:global(.reader-actions-cluster) {
 			gap: 0.25rem;
 		}
 
-		:global(.action-label) {
+		:global(.reader-action-label) {
 			display: inline;
 		}
 
-		:global(.action-btn) {
+		:global(.reader-action-btn) {
 			width: auto;
 			height: auto;
 			gap: 0.4rem;

@@ -72,7 +72,7 @@ func TestShouldQueueSummarizeJob(t *testing.T) {
 		mockJobRepo.EXPECT().HasRecentSuccessfulJob(gomock.Any(), "article-inflight", gomock.Any()).Return(false, nil)
 		mockJobRepo.EXPECT().HasInFlightJob(gomock.Any(), "article-inflight", gomock.Any()).DoAndReturn(
 			func(_ context.Context, _ string, since time.Time) (bool, error) {
-				require.WithinDuration(t, time.Now().Add(-10*time.Minute), since, 2*time.Second)
+				require.WithinDuration(t, time.Now().Add(-15*time.Minute), since, 2*time.Second)
 				return true, nil
 			},
 		)

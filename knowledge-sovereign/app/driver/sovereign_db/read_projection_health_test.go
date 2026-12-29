@@ -88,7 +88,7 @@ func TestGetKnowledgeEventLastOccurrenceAges_EmptyRequestSkipsTheDatabase(t *tes
 // Home/Trail read path needs.
 //
 // The cheap shape is one ordered index descent per watched type: an aggregate-
-// free `ORDER BY occurred_at DESC LIMIT 1` that idx_knowledge_events_type_occurred
+// free `ORDER BY event_type, occurred_at DESC LIMIT 1` that idx_knowledge_events_type_occurred
 // satisfies with a MergeAppend of per-partition index scans, each stopped after
 // its first row.
 func TestGetKnowledgeEventLastOccurrenceAges_DoesNotAggregateWholeEventLog(t *testing.T) {
@@ -100,7 +100,7 @@ func TestGetKnowledgeEventLastOccurrenceAges_DoesNotAggregateWholeEventLog(t *te
 	assert.NotContains(t, upper, "MAX(",
 		"a per-type max() aggregate reads every row of that type; use ORDER BY ... LIMIT 1 so an index can stop at the first")
 
-	assert.Contains(t, q, "ORDER BY ke.occurred_at DESC",
+	assert.Contains(t, q, "ORDER BY ke.event_type, ke.occurred_at DESC",
 		"the per-type probe must be ordered so the index supplies the newest row first")
 	assert.Contains(t, q, "LIMIT 1",
 		"the per-type probe must stop after the newest row")

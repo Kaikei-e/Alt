@@ -311,7 +311,11 @@ targets = ["plecto"]
 
 [[rules]]
 name = "pre-processor-app"
-paths = [".github/workflows/pre-processor-quality.yml", "pre-processor/**"]
+paths = [
+  ".github/workflows/pre-processor-quality.yml",
+  "pre-processor-migration-atlas/migrations/**",
+  "pre-processor/**",
+]
 targets = ["pre-processor/app"]
 
 [[rules]]

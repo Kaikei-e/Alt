@@ -35,9 +35,9 @@ test.describe("Desktop Article Detail — toolbar layout", () => {
 		// `display` cannot be asserted directly because flex-item children are
 		// "blockified" by the spec, so a span inside inline-flex reports "block"
 		// even when CSS sets `display: inline`.
-		await expect(summarizeBtn.locator(".action-label")).toBeVisible();
+		await expect(summarizeBtn.locator(".reader-action-label")).toBeVisible();
 		await expect(
-			page.getByTestId("fetch-button").locator(".action-label"),
+			page.getByTestId("fetch-button").locator(".reader-action-label"),
 		).toBeVisible();
 	});
 

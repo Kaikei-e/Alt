@@ -50,6 +50,7 @@ let curations = $state<ThemeCurationItem[]>([]);
 let sourceAnnotations = $state<ArticleAnnotationItem[]>([]);
 let loadState = $state<LoadState>("loading");
 let curationError = $state<string | null>(null);
+let readerItemsFailed = $state(false);
 let showDismissed = $state(false);
 
 let showAddComposer = $state(false);
@@ -124,6 +125,7 @@ async function loadThemePage(id: string, version: number | undefined) {
 	curations = [];
 	sourceAnnotations = [];
 	curationError = null;
+	readerItemsFailed = false;
 	showDismissed = false;
 	showAddComposer = false;
 	resolvingQuestionHash = null;
@@ -145,22 +147,7 @@ async function loadThemePage(id: string, version: number | undefined) {
 			);
 		}
 
-		const sourceIds = data.sources.map((s) => s.articleId).filter(Boolean);
-		const [loadedCurations, loadedAnnotations] = await Promise.all([
-			Promise.resolve(listThemeCurations(transport, data.themeId, 100)).catch(
-				() => [] as ThemeCurationItem[],
-			),
-			sourceIds.length > 0
-				? Promise.resolve(
-						listArticleAnnotations(transport, sourceIds, 50),
-					).catch(() => [] as ArticleAnnotationItem[])
-				: Promise.resolve([] as ArticleAnnotationItem[]),
-		]);
-		if (seq !== requestSeq) return;
-		curations = Array.isArray(loadedCurations) ? loadedCurations : [];
-		sourceAnnotations = Array.isArray(loadedAnnotations)
-			? loadedAnnotations
-			: [];
+		await loadReaderItems(data);
 	} catch (err) {
 		if (seq !== requestSeq) return;
 		if (err instanceof ConnectError && err.code === Code.NotFound) {
@@ -169,6 +156,33 @@ async function loadThemePage(id: string, version: number | undefined) {
 			loadState = "error";
 		}
 	}
+}
+
+async function loadReaderItems(data: ThemePageData) {
+	const seq = requestSeq;
+	readerItemsFailed = false;
+	const transport = getReadingTransport();
+	const sourceIds = data.sources.map((s) => s.articleId).filter(Boolean);
+	const [loadedCurations, loadedAnnotations] = await Promise.allSettled([
+		listThemeCurations(transport, data.themeId, 100),
+		sourceIds.length > 0
+			? listArticleAnnotations(transport, sourceIds, 50)
+			: [],
+	]);
+	if (seq !== requestSeq) return;
+	if (loadedCurations.status === "fulfilled") {
+		curations = loadedCurations.value;
+	}
+	if (loadedAnnotations.status === "fulfilled") {
+		sourceAnnotations = loadedAnnotations.value;
+	}
+	readerItemsFailed =
+		loadedCurations.status === "rejected" ||
+		loadedAnnotations.status === "rejected";
+}
+
+function failCuration(target: string, message: string) {
+	if (target === themeId) curationError = message;
 }
 
 $effect(() => {
@@ -197,6 +211,7 @@ async function handleTogglePin(
 	if (!theme) return;
 	const key = `kp:${hash}`;
 	if (isPending(key)) return;
+	const target = themeId;
 	setPending(key, true);
 	curationError = null;
 	try {
@@ -214,10 +229,10 @@ async function handleTogglePin(
 				targetHash: hash,
 				targetText: clampMicroText(text),
 			});
-			curations = [saved, ...curations];
+			if (target === themeId) curations = [saved, ...curations];
 		}
 	} catch {
-		curationError = "Could not update pinned key point.";
+		failCuration(target, "Could not update pinned key point.");
 	} finally {
 		setPending(key, false);
 	}
@@ -231,6 +246,7 @@ async function handleDismissKeyPoint(
 	if (!theme) return;
 	const key = `kp:${hash}`;
 	if (isPending(key)) return;
+	const target = themeId;
 	setPending(key, true);
 	curationError = null;
 	try {
@@ -248,9 +264,9 @@ async function handleDismissKeyPoint(
 			targetHash: hash,
 			targetText: clampMicroText(text),
 		});
-		curations = [saved, ...curations];
+		if (target === themeId) curations = [saved, ...curations];
 	} catch {
-		curationError = "Could not dismiss key point.";
+		failCuration(target, "Could not dismiss key point.");
 	} finally {
 		setPending(key, false);
 	}
@@ -261,6 +277,7 @@ async function handleRemoveCurations(
 	pendingKey: string,
 ) {
 	if (curationIds.length === 0 || isPending(pendingKey)) return;
+	const target = themeId;
 	setPending(pendingKey, true);
 	curationError = null;
 	try {
@@ -271,7 +288,7 @@ async function handleRemoveCurations(
 		);
 		curations = curations.filter((c) => !idSet.has(c.curationId));
 	} catch {
-		curationError = "Could not update theme curation.";
+		failCuration(target, "Could not update theme curation.");
 	} finally {
 		setPending(pendingKey, false);
 	}
@@ -314,7 +331,7 @@ async function handleAddCuration() {
 		addText = "";
 		showAddComposer = false;
 	} catch {
-		curationError = "Could not save item to this theme.";
+		failCuration(target, "Could not save item to this theme.");
 	} finally {
 		isSubmittingAdd = false;
 	}
@@ -336,7 +353,7 @@ async function handleResolveQuestion(text: string, hash: string) {
 		closeResolve(hash);
 		if (target === themeId) curations = [saved, ...curations];
 	} catch {
-		curationError = "Could not resolve open question.";
+		failCuration(target, "Could not resolve open question.");
 	} finally {
 		isSubmittingResolve = false;
 	}
@@ -492,6 +509,19 @@ async function handleResolveQuestion(text: string, hash: string) {
 			<p class="curation-error" role="alert" data-testid="theme-curation-error">
 				{curationError}
 			</p>
+		{/if}
+
+		{#if readerItemsFailed}
+			<div class="curation-error" role="alert" data-testid="theme-reader-items-error">
+				Could not load your pins, questions and notes for this theme.
+				<button
+					type="button"
+					class="quiet-btn"
+					onclick={() => theme && void loadReaderItems(theme)}
+				>
+					Retry
+				</button>
+			</div>
 		{/if}
 
 		{#if theme.keyPoints.length > 0}

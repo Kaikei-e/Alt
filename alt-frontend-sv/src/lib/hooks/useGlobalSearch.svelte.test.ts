@@ -306,4 +306,83 @@ describe("useGlobalSearch", () => {
 
 		cleanup();
 	});
+
+	const answerFor = (title: string) => ({
+		query: title,
+		articleSection: {
+			hits: [
+				{
+					id: title,
+					title,
+					snippet: "",
+					link: "",
+					tags: [],
+					matchedFields: [],
+				},
+			],
+			estimatedTotal: 1n,
+			hasMore: false,
+		},
+		recapSection: { hits: [], estimatedTotal: 0n, hasMore: false },
+		tagSection: { hits: [], total: 0n },
+		degradedSections: [],
+		searchedAt: "2026-04-05T10:00:00Z",
+	});
+
+	it("keeps the latest search on screen when an older answer arrives last", async () => {
+		const older = Promise.withResolvers<ReturnType<typeof answerFor>>();
+		const newer = Promise.withResolvers<ReturnType<typeof answerFor>>();
+		mockSearchFn
+			.mockReturnValueOnce(older.promise)
+			.mockReturnValueOnce(newer.promise);
+		const { search, cleanup } = createHook();
+
+		const first = search.search("older");
+		const second = search.search("newer");
+		older.resolve(answerFor("Older"));
+		await first;
+		expect(search.loading).toBe(true);
+		expect(search.result).toBeNull();
+
+		newer.resolve(answerFor("Newer"));
+		await second;
+		expect(search.result?.articleSection?.hits[0]?.title).toBe("Newer");
+		expect(search.loading).toBe(false);
+
+		cleanup();
+	});
+
+	it("keeps the latest answer when an older search fails after it", async () => {
+		const older = Promise.withResolvers<ReturnType<typeof answerFor>>();
+		mockSearchFn
+			.mockReturnValueOnce(older.promise)
+			.mockResolvedValueOnce(answerFor("Newer"));
+		const { search, cleanup } = createHook();
+
+		const first = search.search("older");
+		await search.search("newer");
+		older.reject(new Error("The line dropped"));
+		await first;
+
+		expect(search.error).toBeNull();
+		expect(search.result?.articleSection?.hits[0]?.title).toBe("Newer");
+
+		cleanup();
+	});
+
+	it("stays empty when the answer arrives after the reader cleared the search", async () => {
+		const late = Promise.withResolvers<ReturnType<typeof answerFor>>();
+		mockSearchFn.mockReturnValueOnce(late.promise);
+		const { search, cleanup } = createHook();
+
+		const searching = search.search("late");
+		search.clear();
+		late.resolve(answerFor("Late"));
+		await searching;
+
+		expect(search.result).toBeNull();
+		expect(search.loading).toBe(false);
+
+		cleanup();
+	});
 });

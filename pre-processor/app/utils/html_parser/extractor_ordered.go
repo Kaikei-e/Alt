@@ -24,12 +24,7 @@ func ExtractArticleTextOrdered(raw string) ArticleText {
 
 	doc, err := goquery.NewDocumentFromReader(strings.NewReader(trimmed))
 	if err == nil {
-		doc.Find("head, script, style, noscript, title, aside, nav, header, footer").Remove()
-		doc.Find("iframe, embed, object, video, audio, canvas").Remove()
-		doc.Find("[class*='social'], [class*='share'], [class*='twitter'], [class*='facebook'], [class*='instagram'], [class*='linkedin']").Remove()
-		doc.Find("[id*='social'], [id*='share'], [id*='twitter'], [id*='facebook']").Remove()
-		doc.Find("[class*='comment'], [id*='comment'], [class*='discussion'], [id*='discussion']").Remove()
-		doc.Find("meta, link[rel='stylesheet'], link[rel='preload'], link[rel='prefetch'], link[rel='dns-prefetch']").Remove()
+		removeNonContentElements(doc)
 
 		if cleanedHTML, htmlErr := doc.Html(); htmlErr == nil && cleanedHTML != "" {
 			trimmed = cleanedHTML

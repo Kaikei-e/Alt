@@ -60,7 +60,6 @@ type InfraModule struct {
 	OgImageGateway         *datahub_gateway.OgImageGateway
 	ImageProxyCacheGateway *datahub_gateway.ImageProxyCacheGateway
 	ScrapingDomainGateway  *datahub_gateway.ScrapingDomainGateway
-	DeclinedDomainGateway  *datahub_gateway.DeclinedDomainGateway
 
 	// Batch 2. Four gateways rather than one because they are grouped by the
 	// question they answer — archive an article, page a timeline, hydrate ids,
@@ -190,7 +189,6 @@ func newInfraModule(cfg *config.Config) (*InfraModule, error) {
 		OgImageGateway:         datahub_gateway.NewOgImageGateway(dataHubClient),
 		ImageProxyCacheGateway: datahub_gateway.NewImageProxyCacheGateway(dataHubClient),
 		ScrapingDomainGateway:  datahub_gateway.NewScrapingDomainGateway(dataHubClient),
-		DeclinedDomainGateway:  datahub_gateway.NewDeclinedDomainGateway(dataHubClient),
 
 		ArticleStoreGateway:      datahub_gateway.NewArticleStoreGateway(dataHubClient),
 		ArticleCursorGateway:     datahub_gateway.NewArticleCursorGateway(dataHubClient),

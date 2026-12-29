@@ -171,7 +171,7 @@ jobs:
         #
         # -p 1: packages of one `go test` share a testcontainers session, and
         # two starting together race to create its reaper container.
-        run: go test -p 1 -race -count=1 -tags integration ./shared/driver/alt_db/... ./dataplane/gateway/internal_article_gateway/... ./test_utils/pgtest/...
+        run: go test -p 1 -race -count=1 -tags integration ./shared/driver/alt_db/... ./dataplane/gateway/internal_article_gateway/... ./dataplane/connect/datahubapi/... ./test_utils/pgtest/...
 
       - name: Save Go race build cache
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache-go-build-race.outputs.cache-hit != 'true'

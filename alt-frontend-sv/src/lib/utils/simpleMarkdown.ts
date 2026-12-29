@@ -5,7 +5,7 @@
  * - Headers (# h1, ## h2, ### h3)
  * - Bold (**text**)
  * - Italic (*text*)
- * - Unordered Lists (- item)
+ * - Unordered Lists (- item, * item)
  * - Ordered Lists (1. item)
  * - Code Blocks (```)
  * - Inline Code (`)
@@ -155,7 +155,7 @@ export function parseMarkdown(text: string): string {
 		}
 
 		// Lists
-		const isUnordered = trimmed.startsWith("- ");
+		const isUnordered = trimmed.startsWith("- ") || trimmed.startsWith("* ");
 		const isOrdered = /^\d+\.\s/.test(trimmed);
 
 		if (isUnordered || isOrdered) {

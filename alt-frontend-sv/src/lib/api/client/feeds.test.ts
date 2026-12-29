@@ -1,3 +1,4 @@
+import { Code, ConnectError } from "@connectrpc/connect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConnectFeedItem } from "#lib/connect/feeds.js";
 
@@ -85,6 +86,38 @@ describe("client feed URL sanitization", () => {
 		expect(result.results[0]?.link).toBe("");
 		expect(result.results[1]?.link).toBe("https://example.com/search-hit");
 	});
+
+	it("carries the tags of a search hit", async () => {
+		searchFeedsMock.mockResolvedValue({
+			data: [
+				{
+					...makeFeedItem("https://example.com/tagged"),
+					tags: ["go", "search"],
+				},
+			],
+			nextCursor: null,
+			hasMore: false,
+		});
+
+		const [hit] = (await searchFeedsClient("tagged")).results;
+
+		expect(hit?.tags).toEqual(["go", "search"]);
+	});
+});
+
+describe("a search that fails", () => {
+	it("passes on the server's sentence without the code in front", async () => {
+		searchFeedsMock.mockRejectedValue(
+			new ConnectError(
+				"Please try again. (Error ID: abc123)",
+				Code.Unavailable,
+			),
+		);
+
+		const result = await searchFeedsClient("security");
+
+		expect(result.error).toBe("Please try again. (Error ID: abc123)");
+	});
 });
 
 describe("feed list text", () => {
@@ -141,5 +174,23 @@ describe("today's unread count", () => {
 			expect.anything(),
 			new Date(`${reader.since}:00:00Z`),
 		);
+	});
+
+	it("carries the publication date of a search hit", async () => {
+		searchFeedsMock.mockResolvedValue({
+			data: [
+				{
+					...makeFeedItem("https://example.com/dated"),
+					published: "8 days ago",
+					createdAt: "2026-12-19T00:00:00Z",
+				},
+			],
+			nextCursor: null,
+			hasMore: false,
+		});
+
+		const [hit] = (await searchFeedsClient("dated")).results;
+
+		expect(hit?.created_at).toBe("2026-12-19T00:00:00Z");
 	});
 });

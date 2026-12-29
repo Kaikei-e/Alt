@@ -188,25 +188,25 @@ func clampLease(lease time.Duration) time.Duration {
 }
 
 // MarkSent records delivery for a claimed row.
-func (u *PushDeliveryUsecase) MarkSent(ctx context.Context, id string, statusCode int) error {
+func (u *PushDeliveryUsecase) MarkSent(ctx context.Context, id string, attempt, statusCode int) error {
 	if id == "" {
 		return ErrMissingID
 	}
-	if err := u.port.MarkSent(ctx, id, statusCode); err != nil {
+	if err := u.port.MarkSent(ctx, id, attempt, statusCode); err != nil {
 		return fmt.Errorf("mark push delivery %s sent: %w", id, err)
 	}
 	return nil
 }
 
 // Release returns a claimed row to PENDING at the caller's next attempt time.
-func (u *PushDeliveryUsecase) Release(ctx context.Context, id string, nextAttemptAt time.Time, errorMessage string) error {
+func (u *PushDeliveryUsecase) Release(ctx context.Context, id string, attempt int, nextAttemptAt time.Time, errorMessage string) error {
 	if id == "" {
 		return ErrMissingID
 	}
 	if nextAttemptAt.IsZero() {
 		return ErrMissingNextAttempt
 	}
-	if err := u.port.Release(ctx, id, nextAttemptAt, errorMessage); err != nil {
+	if err := u.port.Release(ctx, id, attempt, nextAttemptAt, errorMessage); err != nil {
 		return fmt.Errorf("release push delivery %s: %w", id, err)
 	}
 	return nil
@@ -231,11 +231,11 @@ func (u *PushDeliveryUsecase) BacklogAge(ctx context.Context) (time.Duration, in
 }
 
 // MarkDead ends delivery for a failure that will not improve.
-func (u *PushDeliveryUsecase) MarkDead(ctx context.Context, id string, statusCode int, errorMessage string) error {
+func (u *PushDeliveryUsecase) MarkDead(ctx context.Context, id string, attempt, statusCode int, errorMessage string) error {
 	if id == "" {
 		return ErrMissingID
 	}
-	if err := u.port.MarkDead(ctx, id, statusCode, errorMessage); err != nil {
+	if err := u.port.MarkDead(ctx, id, attempt, statusCode, errorMessage); err != nil {
 		return fmt.Errorf("mark push delivery %s dead: %w", id, err)
 	}
 	return nil

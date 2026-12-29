@@ -112,6 +112,17 @@ describe("feed-source-filter", () => {
 			);
 		});
 
+		it.each([
+			["https://feeds.example.co.uk/rss.xml", "example.co.uk"],
+			["https://example.co.jp/feed", "example.co.jp"],
+			["https://www3.example.or.jp/rss/news.xml", "example.or.jp"],
+			["https://news.example.com.au/rss", "example.com.au"],
+			["https://blog.example.jp/feed", "example.jp"],
+			["https://co.jp/feed", "co.jp"],
+		])("keeps the name of the publisher under a country: %s", (url, domain) => {
+			expect(getEffectiveDomain(url)).toBe(domain);
+		});
+
 		it("returns input for invalid URLs", () => {
 			expect(getEffectiveDomain("not-a-url")).toBe("not-a-url");
 		});

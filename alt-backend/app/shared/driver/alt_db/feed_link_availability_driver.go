@@ -28,14 +28,20 @@ const incrementFeedLinkFailuresQuery = `
 			last_failure_reason = $2
 		RETURNING feed_link_id, is_active, consecutive_failures, last_failure_at, last_failure_reason`
 
-const resetFeedLinkFailuresQuery = `
+const (
+	resetFeedLinkFailuresQuery = `
 		INSERT INTO feed_link_availability (feed_link_id, is_active, consecutive_failures)
-		SELECT id, true, 0 FROM feed_links WHERE url = $1
+		SELECT id, true, 0 FROM feed_links WHERE url = $1` + resetFeedLinkFailuresOnConflict
+	resetFeedLinkFailuresByIDQuery = `
+		INSERT INTO feed_link_availability (feed_link_id, is_active, consecutive_failures)
+		VALUES ($1, true, 0)` + resetFeedLinkFailuresOnConflict
+	resetFeedLinkFailuresOnConflict = `
 		ON CONFLICT (feed_link_id) DO UPDATE SET
 			is_active = true,
 			consecutive_failures = 0,
 			last_failure_at = NULL,
 			last_failure_reason = NULL`
+)
 
 // disableFeedLinkQuery matches with IN rather than = because feed_links has no
 // unique constraint on url and duplicate rows exist in production data.
@@ -147,8 +153,22 @@ func scanFeedLinkAvailability(row rowScanner) (*domain.FeedLinkAvailability, err
 // It uses UPSERT to create the availability row if it doesn't exist yet
 // (e.g., feeds registered after the initial migration).
 func (r *FeedRepository) ResetFeedLinkFailures(ctx context.Context, feedURL string) error {
-	_, err := r.pool.Exec(ctx, resetFeedLinkFailuresQuery, feedURL)
+	result, err := r.pool.Exec(ctx, resetFeedLinkFailuresQuery, feedURL)
 	if err != nil {
+		return fmt.Errorf("reset feed link failures: %w", err)
+	}
+	if result.RowsAffected() > 0 {
+		return nil
+	}
+
+	id, err := r.FetchFeedLinkIDByURL(ctx, feedURL)
+	if err != nil {
+		return fmt.Errorf("reset feed link failures: %w", err)
+	}
+	if id == nil {
+		return errors.New("reset feed link failures: no feed link has this URL")
+	}
+	if _, err := r.pool.Exec(ctx, resetFeedLinkFailuresByIDQuery, *id); err != nil {
 		return fmt.Errorf("reset feed link failures: %w", err)
 	}
 	return nil

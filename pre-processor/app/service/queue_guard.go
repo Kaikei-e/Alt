@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"time"
 
+	"pre-processor/domain"
 	"pre-processor/repository"
 )
 
@@ -13,7 +14,7 @@ const (
 	// inFlightJobWindow bounds how long a pending/running row is treated as
 	// in-flight. Beyond this, RecoverStuckJobs is expected to have reset the
 	// row, so the guard should no longer block re-enqueue.
-	inFlightJobWindow = 10 * time.Minute
+	inFlightJobWindow = domain.SummarizeJobLease
 	// failedJobCooldownWindow bounds how long a retry-exhausted job (status
 	// 'failed') blocks re-enqueue. UpdateJobStatus writes 'failed' for ANY
 	// error once retries are exhausted, including transient infrastructure

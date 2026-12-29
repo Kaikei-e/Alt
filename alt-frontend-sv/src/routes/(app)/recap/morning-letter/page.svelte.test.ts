@@ -14,6 +14,7 @@ const { pageState } = vi.hoisted(() => {
 			letter: MorningLetterDocument | null;
 			requestedDate: string | null;
 			error: string | null;
+			absentStacks?: string[];
 		};
 	} = {
 		url: new URL("http://localhost/recap/morning-letter"),
@@ -178,4 +179,25 @@ describe("Morning Letter page freshness and wording", () => {
 				"The AI draft had empty or placeholder sections, so this letter shows extracted excerpts instead.",
 			);
 	});
+
+	for (const width of [1280, 393]) {
+		it(`offers questions about the letter only where they can be answered, at ${width}px`, async () => {
+			await page.viewport(width, 800);
+			currentLetterState.letter = makeLetter();
+			currentLetterState.letterLoading = false;
+			currentLetterState.error = null;
+			const data = { letter: null, requestedDate: null, error: null };
+			const chat = () =>
+				document.querySelector(".letter-input-area, .disclosure-toggle");
+
+			pageState.data = data;
+			const first = await render(Page);
+			expect(chat()).not.toBeNull();
+			await first.unmount();
+
+			pageState.data = { ...data, absentStacks: ["rag"] };
+			await render(Page);
+			expect(chat()).toBeNull();
+		});
+	}
 });

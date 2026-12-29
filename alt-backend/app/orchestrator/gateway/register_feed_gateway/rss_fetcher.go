@@ -1,12 +1,12 @@
 package register_feed_gateway
 
 import (
-	"alt/utils/constants"
 	"alt/utils/logger"
 	"alt/utils/proxy"
 	"alt/utils/security"
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -21,6 +21,9 @@ import (
 // zero MaxByteSize as "no limit", and the transport transparently decompresses
 // gzip, so without a ceiling a few KB on the wire can expand into GBs resident.
 const maxFeedBodyBytes = 10 * 1024 * 1024
+
+// ErrTooManyRedirects is returned when a feed URL never settles on a page.
+var ErrTooManyRedirects = errors.New("stopped after 10 redirects")
 
 // ProxyConfig holds proxy configuration.
 type ProxyConfig struct {
@@ -122,7 +125,7 @@ func newDefaultRSSFeedFetcher(allowLoopbackDial bool) *DefaultRSSFeedFetcher {
 		Transport: roundTripper,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= 10 {
-				return fmt.Errorf("stopped after 10 redirects")
+				return ErrTooManyRedirects
 			}
 			if security.IsFeedHostAllowed(req.URL.Hostname()) {
 				return nil
@@ -232,7 +235,7 @@ func (f *DefaultRSSFeedFetcher) isLoopbackDialHost(ctx context.Context, host str
 func (f *DefaultRSSFeedFetcher) FetchRSSFeed(ctx context.Context, link string) (*gofeed.Feed, error) {
 	if f.proxyStrategy == nil {
 		logger.SafeWarnContext(ctx, "Proxy strategy not initialized, using direct connection")
-		return f.fetchRSSFeedWithRetry(ctx, link)
+		return f.fetchOnce(ctx, link)
 	}
 
 	logger.SafeInfoContext(ctx, "DEBUG: Proxy strategy configuration check",
@@ -253,17 +256,17 @@ func (f *DefaultRSSFeedFetcher) FetchRSSFeed(ctx context.Context, link string) (
 			"proxy_url", proxyURL,
 			"expected_upstream", expectedUpstream)
 
-		return f.fetchRSSFeedWithRetry(ctx, proxyURL)
+		return f.fetchOnce(ctx, proxyURL)
 	}
 
 	logger.SafeInfoContext(ctx, "Using direct RSS feed connection (no proxy configured)",
 		"original_url", link)
 
-	return f.fetchRSSFeedWithRetry(ctx, link)
+	return f.fetchOnce(ctx, link)
 }
 
-// fetchRSSFeedWithRetry performs RSS feed fetching with exponential backoff retry
-func (f *DefaultRSSFeedFetcher) fetchRSSFeedWithRetry(ctx context.Context, link string) (*gofeed.Feed, error) {
+// fetchOnce asks the site a single time: the caller holds one turn of the host's rate limiter, and a retry would be a second request in it.
+func (f *DefaultRSSFeedFetcher) fetchOnce(ctx context.Context, link string) (*gofeed.Feed, error) {
 	fp := gofeed.NewParser()
 	fp.Client = f.httpClient
 	fp.MaxByteSize = maxFeedBodyBytes
@@ -272,46 +275,5 @@ func (f *DefaultRSSFeedFetcher) fetchRSSFeedWithRetry(ctx context.Context, link 
 	feedCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 
-	var lastErr error
-	for attempt := 0; attempt < constants.DefaultMaxRetries; attempt++ {
-		if attempt > 0 {
-			delay := calculateBackoff(attempt, constants.DefaultInitialDelay, constants.DefaultMaxDelay)
-
-			logger.SafeInfoContext(feedCtx, "Retrying RSS feed fetch",
-				"url", link,
-				"attempt", attempt+1,
-				"delay_seconds", delay.Seconds())
-
-			select {
-			case <-time.After(delay):
-			case <-feedCtx.Done():
-				return nil, feedCtx.Err()
-			}
-		}
-
-		feed, err := fp.ParseURLWithContext(link, feedCtx)
-		if err == nil {
-			if attempt > 0 {
-				logger.SafeInfoContext(feedCtx, "RSS feed fetch succeeded after retry",
-					"url", link,
-					"attempts", attempt+1)
-			}
-			return feed, nil
-		}
-
-		lastErr = err
-		if !isRetryableError(err) {
-			logger.SafeWarnContext(feedCtx, "Non-retryable error, not retrying",
-				"url", link,
-				"error", err.Error())
-			break
-		}
-
-		logger.SafeWarnContext(feedCtx, "RSS feed fetch failed, will retry",
-			"url", link,
-			"attempt", attempt+1,
-			"error", err.Error())
-	}
-
-	return nil, lastErr
+	return fp.ParseURLWithContext(link, feedCtx)
 }

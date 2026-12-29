@@ -309,4 +309,57 @@ describe("ArticleConnections", () => {
 		await settle();
 		expect(listArticleConnections).toHaveBeenCalledTimes(1);
 	});
+
+	describe("when the reader moves on before a judgment is saved", () => {
+		const NEXT_ORIGIN = "01938e82-7c00-7a7b-9b10-100000000021";
+		const connected = page.getByRole("button", {
+			name: "Connected",
+			exact: true,
+		});
+
+		async function judgeThenMoveOn() {
+			vi.mocked(listArticleConnections).mockImplementation(
+				async (_t, origin) => [
+					connection(TARGET_1, {
+						title: origin === ORIGIN ? "Related A" : "Related B",
+					}),
+				],
+			);
+			const answer = Promise.withResolvers<void>();
+			vi.mocked(judgeArticleConnection).mockReturnValueOnce(answer.promise);
+			const view = await render(ArticleConnections, {
+				props: { articleId: ORIGIN },
+			});
+			await expect.element(page.getByText("Related A")).toBeInTheDocument();
+			await connected.click();
+			await view.rerender({ articleId: NEXT_ORIGIN });
+			await expect.element(page.getByText("Related B")).toBeInTheDocument();
+			return answer;
+		}
+
+		it("does not show the failure on the next article", async () => {
+			const answer = await judgeThenMoveOn();
+			answer.reject(new Error("down"));
+			await settle();
+			await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+		});
+
+		it("does not mark the same target as judged for the next article", async () => {
+			const answer = await judgeThenMoveOn();
+			answer.resolve();
+			await settle();
+			await expect.element(connected).toHaveAttribute("aria-pressed", "false");
+		});
+
+		it("takes a judgment on the next article without waiting", async () => {
+			await judgeThenMoveOn();
+			vi.mocked(judgeArticleConnection).mockResolvedValueOnce(undefined);
+			await connected.click();
+			await expect.element(connected).toHaveAttribute("aria-pressed", "true");
+			expect(judgeArticleConnection).toHaveBeenLastCalledWith(
+				"mock-transport",
+				expect.objectContaining({ originArticleId: NEXT_ORIGIN }),
+			);
+		});
+	});
 });

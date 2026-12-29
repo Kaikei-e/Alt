@@ -39,5 +39,6 @@ async function handleLoadMore() {
 	onOpen={handleOpen}
 	onDelete={handleDelete}
 	onLoadMore={handleLoadMore}
+	onRetry={history.refresh}
 	onStartNew={handleStartNew}
 />

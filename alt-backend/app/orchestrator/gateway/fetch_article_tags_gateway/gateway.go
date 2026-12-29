@@ -7,6 +7,7 @@ import (
 	"alt/utils/logger"
 	"context"
 	"errors"
+	"fmt"
 	"runtime/debug"
 	"time"
 
@@ -144,6 +145,7 @@ func (g *FetchArticleTagsGateway) generationTimeout() time.Duration {
 // and persists them to the database. Each generation costs one quota token and
 // holds one in-flight slot until it ends; a refused generation returns the
 // quota error. Stored tags are never charged.
+// A failed generation returns its error: an empty result never means that making tags failed.
 func (g *FetchArticleTagsGateway) FetchArticleTags(ctx context.Context, articleID string) ([]*domain.FeedTag, error) {
 	// 1. Try to fetch existing tags from DB
 	tags, err := g.db.FetchArticleTags(ctx, articleID)
@@ -228,12 +230,12 @@ func (g *FetchArticleTagsGateway) generateAndPersistTags(ctx context.Context, ar
 	if err != nil {
 		logger.Logger.WarnContext(ctx, "failed to fetch article for on-the-fly tag generation",
 			"articleID", articleID, "error", err)
-		return []*domain.FeedTag{}, nil
+		return nil, fmt.Errorf("read article for tag generation: %w", err)
 	}
 	if article == nil {
 		logger.Logger.WarnContext(ctx, "article not found for on-the-fly tag generation",
 			"articleID", articleID)
-		return []*domain.FeedTag{}, nil
+		return nil, fmt.Errorf("generate tags for %s: %w", articleID, domain.ErrArticleNotFound)
 	}
 
 	// 4. Generate tags via mq-hub with retry
@@ -241,13 +243,13 @@ func (g *FetchArticleTagsGateway) generateAndPersistTags(ctx context.Context, ar
 	if err != nil {
 		logger.Logger.WarnContext(ctx, "failed to generate tags on-the-fly after retries",
 			"articleID", articleID, "error", err)
-		return []*domain.FeedTag{}, nil
+		return nil, fmt.Errorf("generate tags for %s: %w", articleID, err)
 	}
 
 	if !resp.Success {
 		logger.Logger.WarnContext(ctx, "on-the-fly tag generation was unsuccessful",
 			"articleID", articleID, "error", resp.ErrorMessage)
-		return []*domain.FeedTag{}, nil
+		return nil, fmt.Errorf("generate tags for %s: %s", articleID, resp.ErrorMessage)
 	}
 
 	// 5. Convert generated tags to domain tags

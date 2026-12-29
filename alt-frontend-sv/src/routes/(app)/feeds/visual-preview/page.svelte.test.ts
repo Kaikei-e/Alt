@@ -28,7 +28,9 @@ const mockReplaceState = vi.fn(
 
 vi.mock("$app/navigation", () => ({
 	goto: vi.fn(),
+	afterNavigate: vi.fn(),
 	beforeNavigate: vi.fn(),
+	snapshot: vi.fn(),
 	pushState: (url: string | URL, state: { reader?: ReaderOverlayRouteState }) =>
 		mockPushState(url, state),
 	replaceState: (
@@ -432,9 +434,8 @@ describe("Visual Preview page continuity across a rotation", () => {
 			expect(getComputedStyle(headerEl).paddingRight).toBe("16px");
 		}
 
-		const gridEl = page.getByTestId("gallery-grid").element();
-		expect(gridEl.className).toContain("px-2");
-		expect(gridEl.className).toContain("md:px-0");
+		const tile = page.getByTestId("gallery-grid").element().firstElementChild;
+		expect(tile?.getBoundingClientRect().left).toBe(8);
 
 		await page.viewport(1024, 800);
 		await settle(250);
@@ -442,6 +443,16 @@ describe("Visual Preview page continuity across a rotation", () => {
 		await expect
 			.element(page.getByRole("heading", { level: 1, name: "Visual Preview" }))
 			.toBeInTheDocument();
+	});
+
+	it("lines a failed page up with the tiles, clear of the screen's edge", async () => {
+		await page.viewport(PORTRAIT.width, PORTRAIT.height);
+		vi.mocked(getAllFeedsWithCursorClient).mockRejectedValue(new Error("down"));
+		await render(Page);
+
+		const failure = page.getByRole("alert");
+		await expect.element(failure).toBeInTheDocument();
+		expect(failure.element().getBoundingClientRect().left).toBe(8);
 	});
 
 	it("removes a prefetched card with no initial articleId under Unread Only when Next + close flushes readArticleIds", async () => {
@@ -601,5 +612,123 @@ describe("Visual Preview page continuity across a rotation", () => {
 		await settle(250);
 
 		expect(cardLabels()).toEqual(["Open Fresh Unread"]);
+	});
+
+	describe("marking an article read from the reader", () => {
+		const feed = (n: number) => FEEDS[n - 1] as RenderFeed;
+		const markButton = page.getByTestId("reader-mark-read-button");
+		const nextButton = page.getByTestId("reader-next-button");
+		const previousButton = page.getByTestId("reader-prev-button");
+		const pause = (ms: number) =>
+			new Promise((resolve) => setTimeout(resolve, ms));
+
+		async function openArticle(n: number) {
+			await page.viewport(PORTRAIT.width, PORTRAIT.height);
+			await render(Page);
+			await render(ArticleReaderOverlay);
+			await settle(400);
+			await page
+				.getByRole("button", { name: openLabel(feed(n)), exact: true })
+				.click();
+			await expectOpen(n);
+		}
+
+		async function expectOpen(n: number) {
+			await expect
+				.element(page.getByRole("dialog"))
+				.toHaveAttribute("aria-label", feed(n).title);
+		}
+
+		function holdNextRead() {
+			let release: () => void = () => {};
+			vi.mocked(updateFeedReadStatusClient).mockImplementationOnce(
+				() =>
+					new Promise((resolve) => {
+						release = () => resolve(undefined as never);
+					}),
+			);
+			return () => release();
+		}
+
+		const readUrls = () =>
+			vi.mocked(updateFeedReadStatusClient).mock.calls.map(([url]) => url);
+
+		it("stays on the article the reader moved to while the read was being saved", async () => {
+			const finishRead = holdNextRead();
+			await openArticle(1);
+
+			await markButton.click();
+			await nextButton.click();
+			await nextButton.click();
+			await expectOpen(3);
+			finishRead();
+			await settle();
+
+			await expectOpen(3);
+			await previousButton.click();
+			await expectOpen(2);
+			await expect.element(previousButton).toBeDisabled();
+		});
+
+		it("stays open when the last article's read is saved after moving back", async () => {
+			const finishRead = holdNextRead();
+			await openArticle(6);
+
+			await markButton.click();
+			await previousButton.click();
+			await expectOpen(5);
+			finishRead();
+			await settle();
+
+			await expectOpen(5);
+			await expect.element(nextButton).toBeDisabled();
+		});
+
+		it("offers no next article once the list has none left", async () => {
+			await openArticle(5);
+
+			await markButton.click();
+
+			await expectOpen(6);
+			await expect.element(nextButton).toBeDisabled();
+		});
+
+		it("does not read the next article on a double press", async () => {
+			await openArticle(1);
+
+			await markButton.click();
+			await expectOpen(2);
+			await pause(150);
+			await markButton.click();
+			await settle();
+
+			expect(readUrls()).toEqual([feed(1).normalizedUrl]);
+			await expectOpen(2);
+		});
+
+		it("reads each article when presses follow at an ordinary pace", async () => {
+			await openArticle(1);
+
+			for (const n of [1, 2, 3]) {
+				await expectOpen(n);
+				await markButton.click();
+				await pause(600);
+			}
+
+			expect(readUrls()).toEqual([1, 2, 3].map((n) => feed(n).normalizedUrl));
+			await expectOpen(4);
+		});
+
+		it("takes a press at once after the reader moves on by hand", async () => {
+			await openArticle(1);
+
+			await markButton.click();
+			await expectOpen(2);
+			await nextButton.click();
+			await markButton.click();
+
+			await expectOpen(4);
+			expect(readUrls()).toEqual([1, 3].map((n) => feed(n).normalizedUrl));
+		});
 	});
 });

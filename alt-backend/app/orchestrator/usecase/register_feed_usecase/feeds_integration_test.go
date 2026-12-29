@@ -107,7 +107,7 @@ func TestRegisterFeedsUsecase_Execute_IntegrationFlow(t *testing.T) {
 				if err == nil {
 					t.Error("Expected error for failed validate+fetch")
 				}
-				if err.Error() != "failed to register RSS feed link" {
+				if err.Error() != "failed to register RSS feed link: network timeout" {
 					t.Errorf("Expected specific error message, got: %s", err.Error())
 				}
 			},

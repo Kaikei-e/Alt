@@ -107,13 +107,13 @@ func (c *searchCache) put(k cacheKey, e cacheEntry) {
 
 // normalizeCacheKeyQuery folds Unicode and case so trivially equivalent
 // queries hit the same cache entry. The driver already receives queries that
-// have passed the usecase-layer sanitizer (NFC + zero-width strip + whitespace
+// have passed the usecase-layer sanitizer (NFKC + zero-width strip + whitespace
 // fold), but this function is idempotent so it is safe to apply twice.
 //
 // strings.ToLower is intentional: Latin "UAE" / "uae" share a key. CJK and
 // other non-cased scripts are unaffected by ToLower per Unicode spec.
 func normalizeCacheKeyQuery(q string) string {
-	q = norm.NFC.String(q)
+	q = norm.NFKC.String(q)
 	q = strings.TrimSpace(q)
 	// collapse internal runs of whitespace into single spaces
 	if strings.ContainsAny(q, " \t\n") {

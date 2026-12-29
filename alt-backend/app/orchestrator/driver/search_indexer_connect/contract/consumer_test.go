@@ -80,10 +80,11 @@ func TestSearchIndexerSearchArticlesContract(t *testing.T) {
 			},
 			Body: matchers.MapMatcher{
 				"hits": matchers.EachLike(map[string]interface{}{
-					"id":      matchers.Like("article-1"),
-					"title":   matchers.Like("An LLM primer"),
-					"content": matchers.Like("body"),
-					"tags":    matchers.EachLike("ai", 1),
+					"id":          matchers.Like("article-1"),
+					"title":       matchers.Like("An LLM primer"),
+					"content":     matchers.Like("body"),
+					"tags":        matchers.EachLike("ai", 1),
+					"publishedAt": matchers.Regex("2026-04-18T09:00:00Z", `^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$`),
 				}, 1),
 				"estimatedTotalHits": matchers.Like("1"),
 			},
@@ -96,6 +97,7 @@ func TestSearchIndexerSearchArticlesContract(t *testing.T) {
 			}
 			assert.NotEmpty(t, hits)
 			assert.NotEmpty(t, hits[0].ID)
+			assert.Equal(t, "2026-04-18T09:00:00Z", hits[0].PublishedAt)
 			return nil
 		})
 	require.NoError(t, err)

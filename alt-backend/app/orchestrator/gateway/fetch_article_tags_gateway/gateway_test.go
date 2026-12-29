@@ -310,7 +310,7 @@ func TestFetchArticleTags_EmptyFeedID_SkipsUpsert(t *testing.T) {
 	}
 }
 
-func TestFetchArticleTags_AllRetriesFail_ReturnsEmpty(t *testing.T) {
+func TestFetchArticleTags_AllRetriesFail_ReturnsTheFailure(t *testing.T) {
 	article := &domain.ArticleContent{
 		ID:     "article-1",
 		Title:  "Test",
@@ -331,19 +331,74 @@ func TestFetchArticleTags_AllRetriesFail_ReturnsEmpty(t *testing.T) {
 	cfg.RetryBackoff = time.Millisecond
 	gw := NewFetchArticleTagsGateway(db, db, tagger, cfg, allowAllQuota{})
 
-	tags, err := gw.FetchArticleTags(context.Background(), "article-1")
-	if err != nil {
-		t.Fatalf("unexpected error (should be fail-open): %v", err)
-	}
-
-	// Should return empty (fail-open)
-	if len(tags) != 0 {
-		t.Errorf("expected 0 tags, got %d", len(tags))
+	_, err := gw.FetchArticleTags(context.Background(), "article-1")
+	if err == nil || !strings.Contains(err.Error(), "fail-2") {
+		t.Errorf("expected the last attempt's failure, got %v", err)
 	}
 
 	// Should have exhausted retries
 	if tagger.callCount != 2 {
 		t.Errorf("expected 2 attempts, got %d", tagger.callCount)
+	}
+}
+
+func TestFetchArticleTags_FailureIsNotAnArticleWithoutTags(t *testing.T) {
+	article := &domain.ArticleContent{ID: "article-1", Title: "Test", FeedID: "feed-1"}
+	readFailed := errors.New("article store unavailable")
+
+	for name, tc := range map[string]struct {
+		db      *stubDB
+		tagger  *stubTagger
+		wantErr error
+		wantMsg string
+	}{
+		"the article cannot be read": {
+			db:      &stubDB{fetchArticleErr: readFailed},
+			tagger:  successfulTagger(),
+			wantErr: readFailed,
+		},
+		"the article does not exist": {
+			db:      &stubDB{},
+			tagger:  successfulTagger(),
+			wantErr: domain.ErrArticleNotFound,
+		},
+		"the generator reports a failure": {
+			db: &stubDB{fetchArticle: article},
+			tagger: &stubTagger{enabled: true, responses: []*mqhub_connect.GenerateTagsResponse{
+				{Success: false, ErrorMessage: "model not loaded"},
+			}},
+			wantMsg: "model not loaded",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			gw := NewFetchArticleTagsGateway(tc.db, tc.db, tc.tagger, DefaultConfig(), allowAllQuota{})
+
+			tags, err := gw.FetchArticleTags(context.Background(), "article-1")
+
+			if err == nil {
+				t.Fatalf("a failure came back as %d tags and no error", len(tags))
+			}
+			if tc.wantErr != nil && !errors.Is(err, tc.wantErr) {
+				t.Errorf("err = %v, want %v", err, tc.wantErr)
+			}
+			if !strings.Contains(err.Error(), tc.wantMsg) {
+				t.Errorf("err = %v, want it to carry %q", err, tc.wantMsg)
+			}
+		})
+	}
+}
+
+func TestFetchArticleTags_NoCandidatesIsAnEmptySuccess(t *testing.T) {
+	db := &stubDB{fetchArticle: &domain.ArticleContent{ID: "article-1", FeedID: "feed-1"}}
+	tagger := &stubTagger{enabled: true, responses: []*mqhub_connect.GenerateTagsResponse{{Success: true}}}
+	gw := NewFetchArticleTagsGateway(db, db, tagger, DefaultConfig(), allowAllQuota{})
+
+	tags, err := gw.FetchArticleTags(context.Background(), "article-1")
+	if err != nil {
+		t.Fatalf("an article the generator found no tags for is not a failure: %v", err)
+	}
+	if len(tags) != 0 {
+		t.Errorf("expected 0 tags, got %d", len(tags))
 	}
 }
 
@@ -537,8 +592,8 @@ func TestFetchArticleTags_ConcurrentCrossUser_DoesNotShareSingleflightResult(t *
 	if errA != nil {
 		t.Fatalf("userA error: %v", errA)
 	}
-	if errB != nil {
-		t.Fatalf("userB error: %v", errB)
+	if !errors.Is(errB, domain.ErrArticleNotFound) {
+		t.Fatalf("userB error = %v, want %v for userA's article", errB, domain.ErrArticleNotFound)
 	}
 	if len(tagsA) != 1 || tagsA[0].TagName != "owner-secret-tag" {
 		t.Fatalf("expected userA to receive generated tag, got %+v", tagsA)

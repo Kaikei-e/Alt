@@ -1,4 +1,5 @@
-import { untrack } from "svelte";
+import { tick, untrack } from "svelte";
+import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import {
 	getArticleSourceURLClient,
 	getFeedContentOnTheFlyClient,
@@ -31,6 +32,10 @@ import { articlePrefetcher } from "#lib/utils/articlePrefetcher.js";
 import { articleContentErrorMessage } from "#lib/utils/errorClassification.js";
 import { safeArticleHref } from "#lib/utils/safeHref.js";
 
+interface ReaderScrollContainer extends ElementScrollTarget {
+	scrollTop: number;
+}
+
 export interface CreateArticleReaderOptions {
 	getArticleId: () => string | null | undefined;
 	getUrl: () => string | null | undefined;
@@ -38,11 +43,17 @@ export interface CreateArticleReaderOptions {
 	getInitialSummary?: () => string | null | undefined;
 	getSurface: () => ReadingSurface;
 	getAutoSummarize?: () => boolean;
-	getScrollContainer?: () => ElementScrollTarget | null | undefined;
+	getScrollContainer?: () => ReaderScrollContainer | null | undefined;
 	getUsePrefetchCache?: () => boolean;
 	onArticleIdResolved?: (articleId: string, url: string) => void;
 	getOnArticlesRead?: () => ((articleIds: string[]) => void) | undefined;
 }
+
+const JAPANESE_CHARACTER =
+	/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]/gu;
+
+const queueFullMessage = (cap: number) =>
+	`Read today is full (${cap}). Read or remove one first.`;
 
 export function createArticleReader(options: CreateArticleReaderOptions) {
 	const suppliedArticleId = $derived(options.getArticleId()?.trim() || null);
@@ -72,8 +83,13 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 	let contentToken = 0;
 	let openedEmittedFor: string | null = null;
 	let queueRefreshAttempted = false;
-	let isTogglingQueue = $state(false);
-	let queueError = $state<string | null>(null);
+	const togglingQueueIds = new SvelteSet<string>();
+	const queueErrors = new SvelteMap<string, string>();
+	let isDestroyed = false;
+	let summaryBlockEl = $state<HTMLElement | null>(null);
+	let isAwaitingSummary = $state(false);
+	let isSummaryOffScreen = $state(false);
+	const readingPosition = { original: 0, translation: 0 };
 
 	const summarizer = useSummarize();
 	const translator = useTranslate();
@@ -92,6 +108,12 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 	const isQueued = $derived(
 		readTodayQueue.isQueued(effectiveArticleId) ||
 			readTodayQueue.isQueued(articleUrl),
+	);
+	const isTogglingQueue = $derived(
+		effectiveArticleId !== null && togglingQueueIds.has(effectiveArticleId),
+	);
+	const queueError = $derived(
+		effectiveArticleId ? (queueErrors.get(effectiveArticleId) ?? null) : null,
 	);
 	const canToggleQueue = $derived(
 		Boolean(effectiveArticleId) && !isTogglingQueue,
@@ -139,12 +161,15 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 
 	const readingTimeMinutes = $derived.by<number | null>(() => {
 		if (!articleContent) return null;
-		const words = articleContent
-			.replace(/<[^>]+>/g, " ")
-			.trim()
+		const text = articleContent.replace(/<[^>]+>/g, " ");
+		// Japanese puts no spaces between words, so it is counted by character.
+		const characters = text.match(JAPANESE_CHARACTER)?.length ?? 0;
+		const words = text
+			.replace(JAPANESE_CHARACTER, " ")
 			.split(/\s+/)
-			.filter(Boolean).length;
-		return words > 0 ? Math.max(1, Math.round(words / 240)) : null;
+			.filter((token) => /[\p{L}\p{N}]/u.test(token)).length;
+		if (characters + words === 0) return null;
+		return Math.max(1, Math.round(characters / 500 + words / 240));
 	});
 
 	const canPlaySpeech = $derived(
@@ -233,10 +258,13 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 		contentPhase = "idle";
 		foregroundRetrySpent = false;
 		openedEmittedFor = null;
-		queueError = null;
+		isAwaitingSummary = false;
+		readingPosition.original = 0;
+		readingPosition.translation = 0;
 	}
 
 	function destroy() {
+		isDestroyed = true;
 		const hadReadingSession = Boolean(activeReadingCleanup);
 		activeReadingCleanup?.();
 		activeReadingCleanup = undefined;
@@ -423,10 +451,11 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 
 	function handleTranslate() {
 		if (translator.buttonState === "success") {
-			translator.toggleView();
+			void toggleTranslationView();
 			return;
 		}
 		if (!articleUrl) return;
+		rememberReadingPosition();
 		translator.translate(
 			articleUrl,
 			fetchedArticleId ?? suppliedArticleId ?? undefined,
@@ -447,13 +476,32 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 		);
 	}
 
-	function toggleTranslationView() {
+	function scrollTarget() {
+		return options.getScrollContainer
+			? options.getScrollContainer()
+			: document.scrollingElement;
+	}
+
+	const shownView = () =>
+		translator.showTranslation ? "translation" : "original";
+
+	function rememberReadingPosition() {
+		readingPosition[shownView()] = scrollTarget()?.scrollTop ?? 0;
+	}
+
+	async function toggleTranslationView() {
+		rememberReadingPosition();
 		translator.toggleView();
+		const position = readingPosition[shownView()];
+		await tick();
+		const target = scrollTarget();
+		if (target) target.scrollTop = position;
 	}
 
 	function handleSummarize() {
 		if (!articleUrl) return;
 		speech.stop();
+		isAwaitingSummary = true;
 		summarizer.summarize(
 			articleUrl,
 			fetchedArticleId ?? suppliedArticleId ?? undefined,
@@ -482,15 +530,25 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 	async function toggleReadToday() {
 		const id = effectiveArticleId;
 		if (!id || isTogglingQueue) return;
-		isTogglingQueue = true;
-		queueError = null;
+		togglingQueueIds.add(id);
+		queueErrors.delete(id);
 		const currentlyQueued = isQueued;
+		const title = articleTitle;
+		const reportFailure = (message: string) => {
+			if (isDestroyed) {
+				readTodayQueue.setPendingNotice(
+					title ? `${title}: ${message}` : message,
+				);
+			} else {
+				queueErrors.set(id, message);
+			}
+		};
 		try {
 			if (currentlyQueued) {
 				await readTodayQueue.unqueue(id);
 			} else {
 				if (readTodayQueue.remainingSlots <= 0) {
-					queueError = `Read today is full (${readTodayQueue.cap}). Read or remove one first.`;
+					reportFailure(queueFullMessage(readTodayQueue.cap));
 					return;
 				}
 				const result = await readTodayQueue.queue({
@@ -502,17 +560,19 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 				});
 				if (result.outcome === QueueArticleOutcome.QUEUE_FULL) {
 					const cap = result.cap > 0 ? result.cap : readTodayQueue.cap;
-					queueError = `Read today is full (${cap}). Read or remove one first.`;
+					reportFailure(queueFullMessage(cap));
 				} else if (!isQueueSuccessOutcome(result.outcome)) {
-					queueError = "Could not add to Read today.";
+					reportFailure("Could not add to Read today.");
 				}
 			}
 		} catch {
-			queueError = currentlyQueued
-				? "Could not remove from Read today."
-				: "Could not add to Read today.";
+			reportFailure(
+				currentlyQueued
+					? "Could not remove from Read today."
+					: "Could not add to Read today.",
+			);
 		} finally {
-			isTogglingQueue = false;
+			togglingQueueIds.delete(id);
 		}
 	}
 
@@ -556,6 +616,26 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 			handleSummarize();
 		}
 	});
+
+	// The summary renders at the top of the article, out of sight of a reader who asked for it further down.
+	$effect(() => {
+		const el = summaryBlockEl;
+		if (!isAwaitingSummary || !el) return;
+		const observer = new IntersectionObserver((entries) => {
+			const isSeen = entries.at(-1)?.isIntersecting ?? false;
+			isSummaryOffScreen = !isSeen;
+			if (isSeen) isAwaitingSummary = false;
+		});
+		observer.observe(el);
+		return () => {
+			observer.disconnect();
+			isSummaryOffScreen = false;
+		};
+	});
+
+	function showSummary() {
+		summaryBlockEl?.scrollIntoView({ block: "start" });
+	}
 
 	// Attach reading-session instrumentation once the body and sentinel are mounted.
 	$effect(() => {
@@ -676,6 +756,15 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 		get queueError() {
 			return queueError;
 		},
+		get isSummaryOffScreen() {
+			return isSummaryOffScreen;
+		},
+		get summaryBlockEl() {
+			return summaryBlockEl;
+		},
+		set summaryBlockEl(el: HTMLElement | null) {
+			summaryBlockEl = el;
+		},
 		get speechStatusText() {
 			return speechStatusText;
 		},
@@ -696,6 +785,7 @@ export function createArticleReader(options: CreateArticleReaderOptions) {
 		handleRetranslate,
 		toggleTranslationView,
 		handleSummarize,
+		showSummary,
 		toggleSpeech,
 		toggleReadToday,
 		endActiveSession,

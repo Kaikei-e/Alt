@@ -112,3 +112,32 @@ type ExternalHTTPError struct {
 func (e *ExternalHTTPError) Error() string {
 	return fmt.Sprintf("unexpected status code %d for %q", e.StatusCode, e.URL)
 }
+
+// FeedRejection is why a URL could not be registered as a feed.
+type FeedRejection int
+
+const (
+	FeedURLRefused FeedRejection = iota
+	FeedNotRecognized
+	FeedNotFound
+	FeedAccessRefused
+	FeedSiteRateLimited
+	FeedSiteFailed
+	FeedSiteUnreachable
+	FeedSiteMisconfigured
+)
+
+// FeedRegistrationError carries a reason the reader can act on: Message is shown to them as it is, Cause is for the log only.
+type FeedRegistrationError struct {
+	Reason  FeedRejection
+	Message string
+	Cause   error
+}
+
+func (e *FeedRegistrationError) Error() string {
+	return fmt.Sprintf("%s: %v", e.Message, e.Cause)
+}
+
+func (e *FeedRegistrationError) Unwrap() error {
+	return e.Cause
+}

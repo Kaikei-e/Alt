@@ -46,11 +46,18 @@ const kickerLabel: Record<ToastItem["kind"], string> = {
 		position: fixed;
 		bottom: 1.25rem;
 		right: 1.25rem;
-		z-index: 50;
+		/* Above the article overlay, which is 50. */
+		z-index: 60;
 		display: flex;
 		flex-direction: column;
 		gap: 0.625rem;
 		max-width: min(22rem, calc(100vw - 2.5rem));
+	}
+
+	@media (width < 48rem) {
+		.toast-stack {
+			bottom: calc(2.75rem + env(safe-area-inset-bottom, 0px) + 0.75rem);
+		}
 	}
 
 	.toast {

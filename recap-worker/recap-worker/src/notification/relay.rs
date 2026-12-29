@@ -168,7 +168,7 @@ impl NotificationRelay {
 
     /// Claim one batch, forward it, and publish the relay gauges.
     ///
-    /// Returns how many rows the provider accepted.
+    /// Returns how many rows this relay forwarded and closed.
     pub(crate) async fn tick(&self) -> Result<usize> {
         let result = self.forward_one_batch().await;
         self.publish_backlog_age().await;
@@ -238,12 +238,16 @@ impl NotificationRelay {
     }
 
     async fn mark_reclaimed_exhausted(&self, row: &ClaimedNotification) -> Result<bool> {
-        NotificationOutboxDao::mark_dead(
+        let held = NotificationOutboxDao::mark_dead(
             &self.pool,
-            row.id,
+            row,
             "attempts exhausted before a successful forward",
         )
         .await?;
+        if !held {
+            warn_lease_lost(row);
+            return Ok(false);
+        }
         warn!(
             notification_id = %row.id,
             dedupe_key = %row.dedupe_key,
@@ -259,7 +263,10 @@ impl NotificationRelay {
         delivery_count: i32,
         superseded_count: i32,
     ) -> Result<bool> {
-        NotificationOutboxDao::mark_forwarded(&self.pool, row.id).await?;
+        if !NotificationOutboxDao::mark_forwarded(&self.pool, row).await? {
+            warn_lease_lost(row);
+            return Ok(false);
+        }
         info!(
             notification_id = %row.id,
             dedupe_key = %row.dedupe_key,
@@ -277,7 +284,10 @@ impl NotificationRelay {
     ) -> Result<bool> {
         let last_error = format!("{err:#}");
         if row.attempts >= self.config.max_attempts {
-            NotificationOutboxDao::mark_dead(&self.pool, row.id, &last_error).await?;
+            if !NotificationOutboxDao::mark_dead(&self.pool, row, &last_error).await? {
+                warn_lease_lost(row);
+                return Ok(false);
+            }
             error!(
                 notification_id = %row.id,
                 dedupe_key = %row.dedupe_key,
@@ -287,7 +297,10 @@ impl NotificationRelay {
             );
         } else {
             let delay = self.config.backoff_delay_seconds(row.attempts);
-            NotificationOutboxDao::reschedule(&self.pool, row.id, &last_error, delay).await?;
+            if !NotificationOutboxDao::reschedule(&self.pool, row, &last_error, delay).await? {
+                warn_lease_lost(row);
+                return Ok(false);
+            }
             warn!(
                 notification_id = %row.id,
                 dedupe_key = %row.dedupe_key,
@@ -309,6 +322,16 @@ impl NotificationRelay {
             ),
         }
     }
+}
+
+/// Another relay took the row over, and records its own outcome.
+fn warn_lease_lost(row: &ClaimedNotification) {
+    warn!(
+        notification_id = %row.id,
+        dedupe_key = %row.dedupe_key,
+        attempts = row.attempts,
+        "notification lease lost; leaving the row to its new holder"
+    );
 }
 
 /// Observability time, not a business fact: this is "when did the loop last
@@ -612,6 +635,127 @@ mod tests {
         let (state, attempts, _) = state_of(&pool, id).await?;
         assert_eq!(state, "dead");
         assert_eq!(attempts, RelayConfig::default().max_attempts);
+        Ok(())
+    }
+
+    async fn expire_leases(pool: &PgPool) -> anyhow::Result<()> {
+        pool.execute("UPDATE notification_outbox SET next_attempt_at = clock_timestamp()")
+            .await?;
+        Ok(())
+    }
+
+    async fn claim_one(pool: &PgPool, locked_by: &str) -> anyhow::Result<ClaimedNotification> {
+        let mut rows = NotificationOutboxDao::claim_batch(pool, locked_by, 1, 60.0).await?;
+        rows.pop()
+            .ok_or_else(|| anyhow::anyhow!("{locked_by} claimed nothing"))
+    }
+
+    async fn snapshot(pool: &PgPool, id: Uuid) -> anyhow::Result<serde_json::Value> {
+        Ok(
+            sqlx::query_scalar("SELECT to_jsonb(o) FROM notification_outbox o WHERE id = $1")
+                .bind(id)
+                .fetch_one(pool)
+                .await?,
+        )
+    }
+
+    #[tokio::test]
+    async fn no_write_of_an_expired_lease_reaches_the_new_holders_row() -> anyhow::Result<()> {
+        let Some(pool) = scratch_pool(2).await else {
+            return Ok(());
+        };
+        for late_write in ["forwarded", "rescheduled", "dead"] {
+            for new_holder_done in [false, true] {
+                setup_outbox(&pool).await?;
+                let id = insert_pending(&pool, "recap:taken-over", 0).await?;
+                let late = claim_one(&pool, "relay-a").await?;
+                expire_leases(&pool).await?;
+                let holder = claim_one(&pool, "relay-b").await?;
+                assert_eq!((late.id, holder.id), (id, id));
+                if new_holder_done {
+                    assert!(NotificationOutboxDao::mark_forwarded(&pool, &holder).await?);
+                }
+                let before = snapshot(&pool, id).await?;
+
+                let held = match late_write {
+                    "forwarded" => NotificationOutboxDao::mark_forwarded(&pool, &late).await?,
+                    "rescheduled" => {
+                        NotificationOutboxDao::reschedule(&pool, &late, "timed out", 0.0).await?
+                    }
+                    _ => NotificationOutboxDao::mark_dead(&pool, &late, "timed out").await?,
+                };
+
+                assert!(!held, "{late_write}, new holder done: {new_holder_done}");
+                assert_eq!(
+                    snapshot(&pool, id).await?,
+                    before,
+                    "{late_write}, new holder done: {new_holder_done}"
+                );
+            }
+        }
+        Ok(())
+    }
+
+    /// Relay A learns that its own call failed only after relay B has forwarded the row.
+    #[tokio::test]
+    async fn late_failure_does_not_send_a_forwarded_notification_again() -> anyhow::Result<()> {
+        use tracing::instrument::WithSubscriber;
+
+        let Some(pool) = scratch_pool(4).await else {
+            return Ok(());
+        };
+        setup_outbox(&pool).await?;
+        let id = insert_pending(&pool, "recap:late-failure", 0).await?;
+
+        let slow = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path(RPC_PATH))
+            .respond_with(ResponseTemplate::new(503).set_delay(Duration::from_millis(800)))
+            .mount(&slow)
+            .await;
+        let healthy = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path(RPC_PATH))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(serde_json::json!({"deliveryCount": 1})),
+            )
+            .mount(&healthy)
+            .await;
+
+        let buf = LogBufWriter::default();
+        let writer = buf.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::WARN)
+            .with_ansi(false)
+            .with_writer(move || writer.clone())
+            .finish();
+        let late = relay(pool.clone(), &slow.uri(), test_metrics());
+        let late = tokio::spawn(async move { late.tick().await }.with_subscriber(subscriber));
+        while state_of(&pool, id).await?.0 != "forwarding" {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+
+        expire_leases(&pool).await?;
+        let holder = relay(pool.clone(), &healthy.uri(), test_metrics());
+        assert_eq!(holder.tick().await?, 1);
+        assert_eq!(late.await??, 0);
+        expire_leases(&pool).await?;
+        assert_eq!(
+            holder.tick().await?,
+            0,
+            "a forwarded row must stay forwarded"
+        );
+
+        assert_eq!(state_of(&pool, id).await?.0, "forwarded");
+        let sent = healthy.received_requests().await.unwrap_or_default();
+        assert_eq!(sent.len(), 1);
+        let logs = String::from_utf8(
+            buf.0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone(),
+        )?;
+        assert!(logs.contains("notification lease lost"), "{logs}");
         Ok(())
     }
 

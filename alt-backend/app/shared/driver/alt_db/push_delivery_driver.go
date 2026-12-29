@@ -180,16 +180,24 @@ func (r *PushRepository) ClaimPushDeliveryBatch(ctx context.Context, lockedBy st
 	return deliveries, nil
 }
 
+// endPushLease closes one claim. Its statements pin the attempt too, because a re-claimed row is 'sending' as well; 0 comes from a dispatcher that names none.
+func (r *PushRepository) endPushLease(ctx context.Context, query string, args ...any) error {
+	tag, err := r.pool.Exec(ctx, query, args...)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrLeaseLost
+	}
+	return nil
+}
+
 // MarkPushDeliverySent finalises a claimed row as delivered.
-//
-// The WHERE pins state = 'sending' so a row whose lease expired and was
-// re-claimed by another dispatcher is not finalised by the loser of that race:
-// the late writer affects no row rather than overwriting the winner's outcome.
-func (r *PushRepository) MarkPushDeliverySent(ctx context.Context, id string, statusCode int) error {
-	_, err := r.pool.Exec(ctx, `
+func (r *PushRepository) MarkPushDeliverySent(ctx context.Context, id string, attempt, statusCode int) error {
+	err := r.endPushLease(ctx, `
 		UPDATE push_deliveries
-		SET state = 'sent', last_status = $2, last_error = NULL, finalized_at = clock_timestamp()
-		WHERE id = $1 AND state = 'sending'`, id, nullableInt(statusCode))
+		SET state = 'sent', last_status = $3, last_error = NULL, finalized_at = clock_timestamp()
+		WHERE id = $1 AND state = 'sending' AND ($2::int = 0 OR attempts = $2::int)`, id, attempt, nullableInt(statusCode))
 	if err != nil {
 		return fmt.Errorf("mark push delivery %s sent: %w", id, err)
 	}
@@ -198,11 +206,11 @@ func (r *PushRepository) MarkPushDeliverySent(ctx context.Context, id string, st
 
 // ReleasePushDelivery returns a claimed row to PENDING at the caller's next
 // attempt time.
-func (r *PushRepository) ReleasePushDelivery(ctx context.Context, id string, nextAttemptAt time.Time, errorMessage string) error {
-	_, err := r.pool.Exec(ctx, `
+func (r *PushRepository) ReleasePushDelivery(ctx context.Context, id string, attempt int, nextAttemptAt time.Time, errorMessage string) error {
+	err := r.endPushLease(ctx, `
 		UPDATE push_deliveries
-		SET state = 'pending', next_attempt_at = $2, last_error = $3, locked_by = NULL
-		WHERE id = $1 AND state = 'sending'`, id, nextAttemptAt, nullableText(errorMessage))
+		SET state = 'pending', next_attempt_at = $3, last_error = $4, locked_by = NULL
+		WHERE id = $1 AND state = 'sending' AND ($2::int = 0 OR attempts = $2::int)`, id, attempt, nextAttemptAt, nullableText(errorMessage))
 	if err != nil {
 		return fmt.Errorf("release push delivery %s: %w", id, err)
 	}
@@ -210,11 +218,11 @@ func (r *PushRepository) ReleasePushDelivery(ctx context.Context, id string, nex
 }
 
 // MarkPushDeliveryDead finalises a claimed row as undeliverable.
-func (r *PushRepository) MarkPushDeliveryDead(ctx context.Context, id string, statusCode int, errorMessage string) error {
-	_, err := r.pool.Exec(ctx, `
+func (r *PushRepository) MarkPushDeliveryDead(ctx context.Context, id string, attempt, statusCode int, errorMessage string) error {
+	err := r.endPushLease(ctx, `
 		UPDATE push_deliveries
-		SET state = 'dead', last_status = $2, last_error = $3, finalized_at = clock_timestamp()
-		WHERE id = $1 AND state = 'sending'`, id, nullableInt(statusCode), nullableText(errorMessage))
+		SET state = 'dead', last_status = $3, last_error = $4, finalized_at = clock_timestamp()
+		WHERE id = $1 AND state = 'sending' AND ($2::int = 0 OR attempts = $2::int)`, id, attempt, nullableInt(statusCode), nullableText(errorMessage))
 	if err != nil {
 		return fmt.Errorf("mark push delivery %s dead: %w", id, err)
 	}

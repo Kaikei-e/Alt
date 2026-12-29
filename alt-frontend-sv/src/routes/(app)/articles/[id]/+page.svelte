@@ -29,7 +29,7 @@ const reader = createArticleReader({
 	getUsePrefetchCache: () => false,
 });
 
-const railQuery = new MediaQuery("(min-width: 1024px)", false);
+const railQuery = new MediaQuery("(min-width: 64rem)", false);
 const hasRail = $derived(railQuery.current);
 
 onMount(() => {
@@ -54,10 +54,10 @@ beforeNavigate(({ shallow }) => {
 			size="icon"
 			aria-label="Back to Today"
 			onclick={() => goto("/today")}
-			class="action-btn action-btn--back"
+			class="reader-action-btn reader-action-btn--back"
 		>
 			<ArrowLeft class="h-4 w-4" />
-			<span class="action-label">Back</span>
+			<span class="reader-action-label">Back</span>
 		</Button>
 
 		{#if !hasRail}
@@ -108,6 +108,7 @@ beforeNavigate(({ shallow }) => {
 		top: 0;
 		z-index: 20;
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		gap: 0.5rem;
 		min-height: 56px;
@@ -144,7 +145,7 @@ beforeNavigate(({ shallow }) => {
 	}
 
 	/* Editorial rail — desktop progressive enhancement over ADR-000715 */
-	@media (min-width: 1024px) {
+	@media (min-width: 64rem) {
 		.article-page {
 			max-width: min(100%, 96rem);
 			padding: 0 2rem 3rem;

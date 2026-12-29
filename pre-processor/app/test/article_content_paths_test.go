@@ -90,6 +90,7 @@ func (p contentPathDeps) processQueue(t *testing.T) {
 		p.jobs.EXPECT().DequeueJobs(gomock.Any(), gomock.Any()).Return([]*domain.SummarizeJob{job}, nil),
 		p.jobs.EXPECT().DequeueJobs(gomock.Any(), gomock.Any()).Return(nil, nil).AnyTimes(),
 	)
+	p.jobs.EXPECT().HoldsLease(gomock.Any(), job).Return(true, nil).AnyTimes()
 	p.jobs.EXPECT().UpdateJobStatus(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
 		Return(nil).AnyTimes()
 	worker := service.NewSummarizeQueueWorker(p.jobs, p.articles, p.api, p.saved, p.logger)

@@ -2,6 +2,8 @@
 import { onDestroy } from "svelte";
 import { infiniteScroll } from "#lib/actions/infinite-scroll.js";
 import { searchFeedsClient } from "#lib/api/client/index.js";
+import LoadFailed from "#lib/lists/LoadFailed.svelte";
+import type { LoadMore } from "#lib/lists/load-more.svelte.js";
 import { searchFeedItemToReaderItem } from "#lib/reader/mappers.js";
 import { openReaderOverlay } from "#lib/reader/reader-overlay.svelte.js";
 import { ReadingSurface } from "#lib/reading/instrumentation.js";
@@ -12,27 +14,31 @@ import SearchResultItem from "./SearchResultItem.svelte";
 interface Props {
 	results: SearchFeedItem[];
 	isLoading: boolean;
+	/** Why the search failed. */
+	error?: string | null;
+	/** The words the results answer, not the ones being typed. */
 	searchQuery: string;
 	searchTime?: number;
 	cursor: string | null;
 	hasMore: boolean;
+	more: LoadMore;
 	setResults: (results: SearchFeedItem[]) => void;
 	setCursor: (cursor: string | null) => void;
 	setHasMore: (hasMore: boolean) => void;
-	setIsLoading: (loading: boolean) => void;
 }
 
 const {
 	results,
 	isLoading,
+	error = null,
 	searchQuery,
 	searchTime,
 	cursor,
 	hasMore,
+	more,
 	setResults,
 	setCursor,
 	setHasMore,
-	setIsLoading,
 }: Props = $props();
 
 // Track initial load so infinite scroll additions render instantly
@@ -62,73 +68,36 @@ $effect(() => {
 	prevResultsLen = len;
 });
 
-const loadMore = async () => {
-	if (isLoading) return;
-	if (!hasMore) return;
+function loadMore() {
+	if (isLoading || !hasMore) return;
+	return more.run(async (isCurrent) => {
+		const page = await searchFeedsClient(
+			searchQuery,
+			cursor ? Number.parseInt(cursor, 10) : undefined,
+			20,
+		);
+		if (page.error) throw new Error(page.error);
+		if (!isCurrent()) return;
 
-	const currentCursor = cursor;
-	setIsLoading(true);
-
-	try {
-		const cursorOffset = currentCursor
-			? parseInt(currentCursor, 10)
-			: undefined;
-		if (cursorOffset !== undefined && Number.isNaN(cursorOffset)) {
-			console.error("Invalid cursor value:", currentCursor);
-			setIsLoading(false);
-			return;
+		const seenArticleIds = new Set(
+			results
+				.map((item) => item.article_id)
+				.filter((id): id is string => Boolean(id)),
+		);
+		const uniqueNewResults = transformFeedSearchResult(page).filter((item) => {
+			if (!item.article_id) return true;
+			if (seenArticleIds.has(item.article_id)) return false;
+			seenArticleIds.add(item.article_id);
+			return true;
+		});
+		if (uniqueNewResults.length > 0) {
+			setResults([...results, ...uniqueNewResults]);
 		}
-
-		const searchResult = await searchFeedsClient(searchQuery, cursorOffset, 20);
-
-		if (searchResult.error) {
-			console.error("Error loading more results:", searchResult.error);
-			setIsLoading(false);
-			return;
-		}
-
-		const newResults = transformFeedSearchResult(searchResult);
-
-		if (newResults.length === 0) {
-			setHasMore(searchResult.next_cursor !== null);
-			if (
-				searchResult.next_cursor !== null &&
-				searchResult.next_cursor !== undefined
-			) {
-				setCursor(String(searchResult.next_cursor));
-			} else {
-				setHasMore(false);
-				setCursor(null);
-			}
-		} else {
-			const seenArticleIds = new Set(
-				results
-					.map((item) => item.article_id)
-					.filter((id): id is string => Boolean(id)),
-			);
-			const uniqueNewResults = newResults.filter((item) => {
-				if (!item.article_id) return true;
-				if (seenArticleIds.has(item.article_id)) return false;
-				seenArticleIds.add(item.article_id);
-				return true;
-			});
-			if (uniqueNewResults.length > 0) {
-				setResults([...results, ...uniqueNewResults]);
-			}
-			const nextCursor =
-				searchResult.next_cursor !== null &&
-				searchResult.next_cursor !== undefined
-					? String(searchResult.next_cursor)
-					: null;
-			setCursor(nextCursor);
-			setHasMore(nextCursor !== null);
-		}
-	} catch (error) {
-		console.error("Error loading more results:", error);
-	} finally {
-		setIsLoading(false);
-	}
-};
+		const nextCursor = page.next_cursor ?? null;
+		setCursor(nextCursor === null ? null : String(nextCursor));
+		setHasMore(nextCursor !== null);
+	});
+}
 
 function handleSelectResult(result: SearchFeedItem) {
 	const readable = results.filter((item) => Boolean(item.link));
@@ -141,7 +110,7 @@ function handleSelectResult(result: SearchFeedItem) {
 }
 </script>
 
-{#if !searchQuery.trim()}
+{#if !searchQuery}
 	<!-- No query state -->
 {:else if isLoading && results.length === 0}
 	<div class="archive-loading-container">
@@ -150,14 +119,14 @@ function handleSelectResult(result: SearchFeedItem) {
 			<span class="archive-loading-text">Searching feeds...</span>
 		</div>
 	</div>
+{:else if error}
+	<div class="error-stripe" role="alert">{error}</div>
 {:else if results.length === 0}
 	<div class="archive-empty">
 		<p class="archive-empty-label">No results found</p>
-		{#if searchQuery}
-			<p class="archive-empty-hint">
-				No feeds match "{searchQuery}". Try different keywords.
-			</p>
-		{/if}
+		<p class="archive-empty-hint">
+			No feeds match "{searchQuery}". Try different keywords.
+		</p>
 	</div>
 {:else}
 	<div class="flex flex-col gap-4">
@@ -178,7 +147,7 @@ function handleSelectResult(result: SearchFeedItem) {
 			{/each}
 		</ul>
 
-		{#if isLoading}
+		{#if more.loading}
 			<div class="archive-loading">
 				<span class="loading-pulse"></span>
 				<span class="archive-loading-text">Loading more...</span>
@@ -189,11 +158,13 @@ function handleSelectResult(result: SearchFeedItem) {
 			<p class="archive-end">No more results to load</p>
 		{/if}
 
-		{#if hasMore}
+		{#if more.failed}
+			<LoadFailed onRetry={() => void loadMore()} />
+		{:else if hasMore}
 			<div
 				use:infiniteScroll={{
 					callback: loadMore,
-					disabled: isLoading,
+					disabled: isLoading || more.loading,
 					rootMargin: "0px 0px 200px 0px",
 					threshold: 0.1,
 				}}
@@ -201,23 +172,30 @@ function handleSelectResult(result: SearchFeedItem) {
 				style="height: 50px; min-height: 50px; width: 100%;"
 				data-testid="infinite-scroll-sentinel"
 			></div>
-		{/if}
-
-		{#if hasMore && !isLoading}
-			<div class="flex justify-center">
-				<button
-					type="button"
-					onclick={loadMore}
-					class="archive-btn-mobile"
-				>
-					LOAD MORE RESULTS
-				</button>
-			</div>
+			{#if !more.loading}
+				<div class="flex justify-center">
+					<button
+						type="button"
+						onclick={loadMore}
+						class="archive-btn-mobile"
+					>
+						LOAD MORE RESULTS
+					</button>
+				</div>
+			{/if}
 		{/if}
 	</div>
 {/if}
 
 <style>
+	.error-stripe {
+		padding: 0.5rem 0.75rem;
+		border-left: 3px solid var(--alt-terracotta);
+		font-family: var(--font-body);
+		font-size: 0.8rem;
+		color: var(--alt-terracotta);
+	}
+
 	.archive-stats-row {
 		display: flex;
 		justify-content: space-between;

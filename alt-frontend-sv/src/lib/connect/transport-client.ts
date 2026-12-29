@@ -118,6 +118,26 @@ function withTransportInit(init: RequestInit | undefined): RequestInit {
 	return next;
 }
 
+/** Past this age the first list is old news, and no call may get it as an answer. */
+const FIRST_REQUEST_FRESH_MS = 15_000;
+
+/** The answer to this very request, if app.html already asked for it. */
+function takeFirstRequest(
+	input: RequestInfo | URL,
+	init: RequestInit | undefined,
+): Promise<Response> | undefined {
+	const first = globalThis.firstRequest;
+	if (
+		first?.url !== input ||
+		performance.now() > FIRST_REQUEST_FRESH_MS ||
+		new TextDecoder().decode(init?.body as Uint8Array) !== first.body
+	) {
+		return undefined;
+	}
+	globalThis.firstRequest = undefined;
+	return first.response;
+}
+
 /**
  * Cached client transport (singleton pattern for TTFT optimization).
  * Reusing the transport avoids HTTP connection setup overhead on each request.
@@ -141,7 +161,8 @@ export function createClientTransport(): Transport {
 	cachedTransport = createConnectTransport({
 		baseUrl: resolve(`api/v2`),
 		// Credentials are handled by the proxy
-		fetch: (input, init) => fetch(input, withTransportInit(init)),
+		fetch: (input, init) =>
+			takeFirstRequest(input, init) ?? fetch(input, withTransportInit(init)),
 	});
 
 	return cachedTransport;

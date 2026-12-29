@@ -31,6 +31,7 @@ $effect(() => {
 	const seq = ++loadSeq;
 	connections = [];
 	judgeError = null;
+	pendingTarget = null;
 	if (!id) return;
 
 	void Promise.resolve(listArticleConnections(getReadingTransport(), id))
@@ -62,22 +63,25 @@ async function judge(
 	item: ArticleConnectionItem,
 	judgment: ConnectionJudgment,
 ) {
-	if (!validArticleId || pendingTarget || item.judgment === judgment) return;
+	const originArticleId = validArticleId;
+	if (!originArticleId || pendingTarget || item.judgment === judgment) return;
 	pendingTarget = item.targetArticleId;
 	judgeError = null;
 	try {
 		await judgeArticleConnection(getReadingTransport(), {
-			originArticleId: validArticleId,
+			originArticleId,
 			targetArticleId: item.targetArticleId,
 			judgment,
 		});
+		if (originArticleId !== validArticleId) return;
 		connections = connections.map((c) =>
 			c.targetArticleId === item.targetArticleId ? { ...c, judgment } : c,
 		);
 	} catch {
+		if (originArticleId !== validArticleId) return;
 		judgeError = "Could not save your answer.";
 	} finally {
-		pendingTarget = null;
+		if (originArticleId === validArticleId) pendingTarget = null;
 	}
 }
 </script>

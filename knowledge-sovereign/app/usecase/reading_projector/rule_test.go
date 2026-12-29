@@ -2,7 +2,7 @@ package reading_projector
 
 import "testing"
 
-func TestEvaluateReadRuleV1(t *testing.T) {
+func TestEvaluateReadRuleV2(t *testing.T) {
 	tests := []struct {
 		name            string
 		reachedEnd      bool
@@ -67,19 +67,47 @@ func TestEvaluateReadRuleV1(t *testing.T) {
 			want:            false,
 		},
 		{
-			name:            "reached end with 5000ms counts even on long body",
+			name:            "reached end of a long body after 5000ms is not read",
 			reachedEnd:      true,
 			activeDwellMs:   5000,
 			bodyLengthChars: 10000,
+			want:            false,
+		},
+		{
+			name:            "reached end just below 7.5ms per char is not read",
+			reachedEnd:      true,
+			activeDwellMs:   74999,
+			bodyLengthChars: 10000,
+			want:            false,
+		},
+		{
+			name:            "reached end at 7.5ms per char counts as read",
+			reachedEnd:      true,
+			activeDwellMs:   75000,
+			bodyLengthChars: 10000,
+			want:            true,
+		},
+		{
+			name:            "same dwell without reaching the end is not read",
+			reachedEnd:      false,
+			activeDwellMs:   75000,
+			bodyLengthChars: 10000,
+			want:            false,
+		},
+		{
+			name:            "short body at the end keeps the 5000ms floor",
+			reachedEnd:      true,
+			activeDwellMs:   5000,
+			bodyLengthChars: 600,
 			want:            true,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := EvaluateReadRuleV1(tt.reachedEnd, tt.activeDwellMs, tt.bodyLengthChars)
+			got := EvaluateReadRuleV2(tt.reachedEnd, tt.activeDwellMs, tt.bodyLengthChars)
 			if got != tt.want {
-				t.Errorf("EvaluateReadRuleV1(%v, %d, %d) = %v, want %v",
+				t.Errorf("EvaluateReadRuleV2(%v, %d, %d) = %v, want %v",
 					tt.reachedEnd, tt.activeDwellMs, tt.bodyLengthChars, got, tt.want)
 			}
 		})

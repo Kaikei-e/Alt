@@ -9,8 +9,10 @@ import {
 	searchEverything,
 } from "#lib/connect/global_search.js";
 import { createClientTransport } from "#lib/connect/index.js";
+import { createLatestRequest } from "#lib/lists/latest-request.js";
 
 export function useGlobalSearch() {
+	const latest = createLatestRequest();
 	let query = $state("");
 	let loading = $state(false);
 	let error = $state<Error | null>(null);
@@ -29,22 +31,26 @@ export function useGlobalSearch() {
 		const trimmed = q.trim();
 		if (!trimmed) return;
 
+		const isCurrent = latest.next();
 		try {
 			query = trimmed;
 			loading = true;
 			error = null;
 			const transport = createClientTransport();
 			const searchResult = await searchEverything(transport, trimmed, options);
+			if (!isCurrent()) return;
 			result = searchResult;
 		} catch (err) {
+			if (!isCurrent()) return;
 			error = err instanceof Error ? err : new Error("Unknown error");
 			result = null;
 		} finally {
-			loading = false;
+			if (isCurrent()) loading = false;
 		}
 	};
 
 	const clear = () => {
+		latest.next();
 		query = "";
 		result = null;
 		error = null;

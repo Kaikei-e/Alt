@@ -1,7 +1,7 @@
 <script lang="ts">
 import { Code, ConnectError } from "@connectrpc/connect";
 import { ArrowLeft, BookOpen, Search } from "@lucide/svelte";
-import { onMount } from "svelte";
+import { untrack } from "svelte";
 // Desktop components
 import PageHeader from "#lib/components/desktop/layout/PageHeader.svelte";
 import RecapDetail from "#lib/components/desktop/recap/RecapDetail.svelte";
@@ -22,14 +22,15 @@ import {
 	type RecapSearchResultItem,
 	searchRecaps,
 } from "#lib/connect/index.js";
+import { createLatestRequest } from "#lib/lists/latest-request.js";
 import type { RecapGenre, RecapSummary } from "#lib/schema/recap.js";
 import { getLoadingStore } from "#lib/stores/loading.svelte.js";
 import { isDesktop } from "#lib/stores/viewport.svelte.js";
-import { browser } from "$app/env";
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
 
 const loadingStore = getLoadingStore();
+const latest = createLatestRequest();
 
 let selectedGenre = $state<RecapGenre | null>(null);
 let recapData = $state<RecapSummary | null>(null);
@@ -39,30 +40,27 @@ let isRetrying = $state(false);
 
 let genres = $derived(recapData?.genres ?? []);
 
-// Search mode state
+// The address says what is searched for. `searchQuery` is what the box holds.
+const searchedWords = $derived(page.url.searchParams.get("q")?.trim() ?? "");
+const isSearchMode = $derived(searchedWords !== "");
 let searchQuery = $state<string>("");
 let searchResults = $state<RecapSearchResultItem[]>([]);
 let isSearching = $state(false);
 let searchError = $state<Error | null>(null);
-let isSearchMode = $derived(searchQuery.length > 0);
-
-function getQueryFromUrl(): string {
-	return page.url.searchParams.get("q") ?? "";
-}
 
 async function executeSearch(query: string) {
-	if (!query.trim()) return;
+	const isCurrent = latest.next();
+	isSearching = true;
+	searchError = null;
+	searchResults = [];
 	try {
-		isSearching = true;
-		searchError = null;
-		searchResults = [];
-
-		const transport = createClientTransport();
-		searchResults = await searchRecaps(transport, query, 50);
+		const found = await searchRecaps(createClientTransport(), query, 50);
+		if (isCurrent()) searchResults = found;
 	} catch (err) {
+		if (!isCurrent()) return;
 		searchError = err instanceof Error ? err : new Error("Unknown error");
 	} finally {
-		isSearching = false;
+		if (isCurrent()) isSearching = false;
 	}
 }
 
@@ -70,10 +68,13 @@ function handleSearchSubmit(e: Event) {
 	e.preventDefault();
 	const trimmed = searchQuery.trim();
 	if (!trimmed) return;
+	if (trimmed === searchedWords) {
+		void executeSearch(trimmed);
+		return;
+	}
 	const url = new URL(page.url.href);
 	url.searchParams.set("q", trimmed);
-	goto(url.toString(), { replace: true });
-	void executeSearch(trimmed);
+	void goto(url.toString(), { replace: true, reset: false });
 }
 
 let selectedSearchRecap = $state<RecapModalData | null>(null);
@@ -85,13 +86,9 @@ function openSearchResultModal(item: RecapSearchResultItem) {
 }
 
 function clearSearch() {
-	searchQuery = "";
-	searchResults = [];
-	searchError = null;
 	const url = new URL(page.url.href);
 	url.searchParams.delete("q");
-	goto(url.toString(), { replace: true });
-	void fetchRecap();
+	void goto(url.toString(), { replace: true });
 }
 
 function formatSearchDate(dateStr: string): string {
@@ -103,18 +100,20 @@ function formatSearchDate(dateStr: string): string {
 }
 
 async function fetchRecap() {
+	const isCurrent = latest.next();
+	// The width can change before the answer, so remember what was covered.
+	const isCovered = isDesktop();
 	try {
 		isLoading = true;
 		error = null;
 		recapData = null;
 		selectedGenre = null;
 
-		if (isDesktop()) {
-			loadingStore.startLoading();
-		}
+		if (isCovered) loadingStore.startLoading();
 
-		const transport = createClientTransport();
-		recapData = await getThreeDayRecap(transport);
+		const recap = await getThreeDayRecap(createClientTransport());
+		if (!isCurrent()) return;
+		recapData = recap;
 
 		// Desktop: auto-select genre from URL param or first genre
 		if (isDesktop() && recapData?.genres && recapData.genres.length > 0) {
@@ -129,6 +128,7 @@ async function fetchRecap() {
 			}
 		}
 	} catch (err) {
+		if (!isCurrent()) return;
 		// NOT_FOUND means no recap job completed yet
 		if (err instanceof ConnectError && err.code === Code.NotFound) {
 			recapData = null;
@@ -138,10 +138,8 @@ async function fetchRecap() {
 		error = err instanceof Error ? err : new Error("Unknown error");
 		recapData = null;
 	} finally {
-		isLoading = false;
-		if (isDesktop()) {
-			loadingStore.stopLoading();
-		}
+		if (isCurrent()) isLoading = false;
+		if (isCovered) loadingStore.stopLoading();
 	}
 }
 
@@ -173,21 +171,17 @@ function formatArticleCount(count: number): string {
 	return count.toLocaleString("ja-JP");
 }
 
-onMount(() => {
-	if (browser) {
-		const q = getQueryFromUrl();
-		if (q) {
-			searchQuery = q;
-			void executeSearch(q);
-		} else {
-			void fetchRecap();
-		}
-	}
+$effect(() => {
+	const words = searchedWords;
+	untrack(() => {
+		searchQuery = words;
+		void (words ? executeSearch(words) : fetchRecap());
+	});
 });
 </script>
 
 <svelte:head>
-	<title>{isSearchMode ? `Search: ${searchQuery}` : "3-Day Recap"} - Alt</title>
+	<title>{isSearchMode ? `Search: ${searchedWords}` : "3-Day Recap"} - Alt</title>
 </svelte:head>
 
 {#snippet loadError(message: string)}
@@ -220,15 +214,14 @@ onMount(() => {
 	</div>
 {/snippet}
 
-{#if isDesktop()}
-	{#if isSearchMode}
-		<!-- Search mode -->
+{#if isSearchMode}
+	<div class="p-4 md:p-0">
 		<PageHeader title="Recap Search" description="Search across all recap genres">
 			{#snippet actions()}
 				<button
 					type="button"
 					onclick={clearSearch}
-					class="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm text-[var(--interactive-text)] hover:text-[var(--interactive-text-hover)] transition-colors"
+					class="inline-flex min-h-[44px] items-center gap-1.5 px-3 py-1.5 text-sm text-[var(--interactive-text)] hover:text-[var(--interactive-text-hover)] transition-colors"
 				>
 					<ArrowLeft class="h-4 w-4" />
 					Back to latest
@@ -314,50 +307,49 @@ onMount(() => {
 		{/if}
 
 		<RecapPreviewModal data={selectedSearchRecap} open={recapModalOpen} onOpenChange={(v) => { recapModalOpen = v; }} />
+	</div>
+{:else if isDesktop()}
+	<PageHeader title="Recap" description="News summary by genre">
+		{#snippet actions()}
+			<a
+				href="/recap/cards"
+				class="px-3 py-1.5 text-sm font-medium rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] border border-[var(--border-color)] transition-colors mr-2"
+			>Topic cards</a>
+		{/snippet}
+	</PageHeader>
+
+	{#if recapData}
+		<div class="flex items-center gap-2 text-sm text-[var(--text-secondary)] mb-4 -mt-2">
+			<span class="font-medium">3-day window</span>
+			<span class="text-[var(--text-muted)]">·</span>
+			<span>Generated: {formatExecutedAt(recapData.executedAt)}</span>
+			<span class="text-[var(--text-muted)]">·</span>
+			<span>{formatArticleCount(recapData.totalArticles)} articles</span>
+		</div>
+		<SurfaceStatusBanner surfaceStatus={recapData.surfaceStatus} />
+	{/if}
+
+	{#if isLoading}
+		<!-- Loading state handled by SystemLoader via loadingStore -->
+	{:else if error}
+		{@render loadError(error.message)}
+	{:else if genres.length === 0}
+		<div class="text-center py-12">
+			<p class="text-[var(--text-secondary)] text-sm">No recap data available</p>
+		</div>
 	{:else}
-		<!-- Normal recap view -->
-		<PageHeader title="Recap" description="News summary by genre">
-			{#snippet actions()}
-				<a
-					href="/recap/cards"
-					class="px-3 py-1.5 text-sm font-medium rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-hover)] border border-[var(--border-color)] transition-colors mr-2"
-				>Topic cards</a>
-			{/snippet}
-		</PageHeader>
-
-		{#if recapData}
-			<div class="flex items-center gap-2 text-sm text-[var(--text-secondary)] mb-4 -mt-2">
-				<span class="font-medium">3-day window</span>
-				<span class="text-[var(--text-muted)]">·</span>
-				<span>Generated: {formatExecutedAt(recapData.executedAt)}</span>
-				<span class="text-[var(--text-muted)]">·</span>
-				<span>{formatArticleCount(recapData.totalArticles)} articles</span>
+		<div class="grid grid-cols-3 gap-6 h-[calc(100dvh-12rem)]">
+			<div class="col-span-1 h-full overflow-y-auto">
+				<RecapGenreList
+					genres={genres}
+					selectedGenre={selectedGenre}
+					onSelectGenre={handleSelectGenre}
+				/>
 			</div>
-			<SurfaceStatusBanner surfaceStatus={recapData.surfaceStatus} />
-		{/if}
-
-		{#if isLoading}
-			<!-- Loading state handled by SystemLoader via loadingStore -->
-		{:else if error}
-			{@render loadError(error.message)}
-		{:else if genres.length === 0}
-			<div class="text-center py-12">
-				<p class="text-[var(--text-secondary)] text-sm">No recap data available</p>
+			<div class="col-span-2 h-full overflow-y-auto">
+				<RecapDetail genre={selectedGenre} />
 			</div>
-		{:else}
-			<div class="grid grid-cols-3 gap-6 h-[calc(100dvh-12rem)]">
-				<div class="col-span-1 h-full overflow-y-auto">
-					<RecapGenreList
-						genres={genres}
-						selectedGenre={selectedGenre}
-						onSelectGenre={handleSelectGenre}
-					/>
-				</div>
-				<div class="col-span-2 h-full overflow-y-auto">
-					<RecapDetail genre={selectedGenre} />
-				</div>
-			</div>
-		{/if}
+		</div>
 	{/if}
 {:else}
 	<!-- Mobile -->

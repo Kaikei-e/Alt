@@ -47,6 +47,8 @@ const dateDisplay = $derived(
 	}),
 );
 
+const canAsk = $derived(!page.data.absentStacks?.includes("rag"));
+
 let revealed = $state(false);
 
 onMount(() => {
@@ -130,9 +132,11 @@ function handlePreviousLetterSelected(targetDate: string) {
 			</div>
 
 			<!-- Follow-up Chat (1/3) -->
-			<aside class="flex-1 min-h-[40dvh] max-w-md">
-				<DesktopChat {withinHours} {targetDate} />
-			</aside>
+			{#if canAsk}
+				<aside class="flex-1 min-h-[40dvh] max-w-md">
+					<DesktopChat {withinHours} {targetDate} />
+				</aside>
+			{/if}
 		</div>
 	{:else}
 		<!-- Mobile: header + document + chat disclosure -->
@@ -173,7 +177,9 @@ function handlePreviousLetterSelected(targetDate: string) {
 			</div>
 
 			<!-- Follow-up Chat (disclosure) -->
-			<MobileChat {withinHours} {targetDate} />
+			{#if canAsk}
+				<MobileChat {withinHours} {targetDate} />
+			{/if}
 		</div>
 	{/if}
 </div>

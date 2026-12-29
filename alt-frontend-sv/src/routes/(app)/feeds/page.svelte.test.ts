@@ -23,7 +23,6 @@ import {
 } from "#lib/api/client/feeds.js";
 import { getReadTodayQueue } from "#lib/connect/reading.js";
 import {
-	closeReaderOverlay,
 	openReaderOverlay,
 	replaceReaderOverlayItems,
 } from "#lib/reader/reader-overlay.svelte.js";
@@ -39,7 +38,6 @@ vi.mock("#lib/connect/transport-client.js", { spy: true });
 vi.mock("#lib/reader/reader-overlay.svelte.js", () => ({
 	openReaderOverlay: vi.fn(),
 	replaceReaderOverlayItems: vi.fn(),
-	closeReaderOverlay: vi.fn(),
 	updateReaderOverlayArticleId: vi.fn(),
 	navigateReaderOverlay: vi.fn(),
 	getReaderOverlaySession: vi.fn(),
@@ -110,7 +108,6 @@ describe("Feeds page continuity across a rotation", () => {
 
 		vi.mocked(openReaderOverlay).mockReset();
 		vi.mocked(replaceReaderOverlayItems).mockReset();
-		vi.mocked(closeReaderOverlay).mockReset();
 	});
 
 	it("keeps an article the reader marked read off the wire after a rotation", async () => {
@@ -140,6 +137,47 @@ describe("Feeds page continuity across a rotation", () => {
 		await settle(400);
 		expect(cardTitles()).not.toContain(FIRST.title);
 		expect(cardTitles()).toHaveLength(afterRead);
+	});
+
+	it("marks one article read when the card's button is pressed twice", async () => {
+		await page.viewport(PORTRAIT.width, PORTRAIT.height);
+		await renderPage();
+		await settle(400);
+
+		const box = page
+			.getByRole("button", {
+				name: `Mark as Read: ${FIRST.title}`,
+				exact: true,
+			})
+			.element()
+			.getBoundingClientRect();
+		for (const pause of [120, 0]) {
+			document
+				.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
+				?.dispatchEvent(
+					new MouseEvent("click", { bubbles: true, cancelable: true }),
+				);
+			await settle(pause);
+		}
+
+		expect(vi.mocked(updateFeedReadStatusClient).mock.calls).toEqual([
+			[FIRST.normalizedUrl],
+		]);
+	});
+
+	it("dates a card on the phone, though the list never names an author", async () => {
+		const { author: _author, ...anonymous } = FIRST;
+		vi.mocked(getFeedsWithCursorClient).mockResolvedValue({
+			data: [{ ...anonymous, created_at: "2026-11-18T12:00:00Z" }],
+			next_cursor: undefined,
+			has_more: false,
+		} as unknown as Awaited<ReturnType<typeof getFeedsWithCursorClient>>);
+		await page.viewport(PORTRAIT.width, PORTRAIT.height);
+		await renderPage();
+
+		await expect
+			.element(page.getByTestId("feed-card-container"))
+			.toMatchTextContent("Nov 18, 2026");
 	});
 
 	it("announces a mark-as-read to a screen reader", async () => {
@@ -277,6 +315,7 @@ describe("Feeds page continuity across a rotation", () => {
 				expect.objectContaining({ url: WIRE[1]?.normalizedUrl }),
 			]),
 			0,
+			FIRST.normalizedUrl,
 		);
 		expect(document.querySelector('[role="dialog"]')).toBeNull();
 	});

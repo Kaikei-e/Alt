@@ -278,4 +278,81 @@ describe("streamAugurChat terminal events", () => {
 			relatedCitations: [],
 		});
 	});
+
+	for (const [name, terminal] of [
+		["fallback", { case: "fallbackCode", value: "insufficient_context" }],
+		["error", { case: "errorMessage", value: "The model is not answering" }],
+	] as const) {
+		it(`does not complete with the partial answer after a ${name}`, async () => {
+			emits([
+				{ kind: "delta", payload: { case: "delta", value: "Half of an" } },
+				{ kind: name, payload: terminal },
+			]);
+
+			const onComplete = vi.fn();
+			const onFallback = vi.fn();
+			const onError = vi.fn();
+			streamAugurChat(
+				transport,
+				options,
+				undefined,
+				undefined,
+				undefined,
+				onComplete,
+				onFallback,
+				onError,
+			);
+			await settle();
+
+			expect(onFallback.mock.calls.length + onError.mock.calls.length).toBe(1);
+			expect(onComplete).not.toHaveBeenCalled();
+		});
+	}
+
+	it("does not report a connection dropped after the fallback", async () => {
+		streamChat.mockImplementation(async function* () {
+			yield {
+				kind: "fallback",
+				payload: { case: "fallbackCode", value: "insufficient_context" },
+			};
+			throw new Error("network connection lost");
+		});
+
+		const onFallback = vi.fn();
+		const onError = vi.fn();
+		streamAugurChat(
+			transport,
+			options,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			onFallback,
+			onError,
+		);
+		await settle();
+
+		expect(onFallback).toHaveBeenCalledTimes(1);
+		expect(onError).not.toHaveBeenCalled();
+	});
+
+	it("still completes a stream that ends without any terminal event", async () => {
+		emits([{ kind: "delta", payload: { case: "delta", value: "All of it." } }]);
+
+		const onComplete = vi.fn();
+		streamAugurChat(
+			transport,
+			options,
+			undefined,
+			undefined,
+			undefined,
+			onComplete,
+		);
+		await settle();
+
+		expect(onComplete).toHaveBeenCalledTimes(1);
+		expect(onComplete.mock.calls[0]?.[0]).toMatchObject({
+			answer: "All of it.",
+		});
+	});
 });

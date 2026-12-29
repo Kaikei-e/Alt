@@ -65,6 +65,6 @@ export class MobileManagePage extends BasePage {
 	 * Get delete buttons for feed links.
 	 */
 	getDeleteButtons(): Locator {
-		return this.page.getByLabel("Delete feed link");
+		return this.page.getByLabel("Unsubscribe from feed");
 	}
 }

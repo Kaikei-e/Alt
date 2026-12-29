@@ -408,3 +408,20 @@ func TestRegisterFeedGateway_RegisterFeedLink_StripsTrackingParams(t *testing.T)
 		})
 	}
 }
+
+func TestRegisterFeedsGateway_KeepsAFeedWhoseItemsArePartlyUnusable(t *testing.T) {
+	logger.InitLogger()
+	store := &feedWriteStoreStub{}
+
+	_, err := NewRegisterFeedsGateway(store).RegisterFeeds(t.Context(), []*domain.FeedItem{
+		{Title: "no link"},
+		{Title: "undated\x00", Description: "broken \xff byte", Link: "https://example.com/?p=1"},
+	})
+
+	require.NoError(t, err)
+	require.Len(t, store.gotFeeds, 1, "an item without a URL must not reach a store that refuses the whole request over it")
+	assert.Equal(t, "https://example.com/?p=1", store.gotFeeds[0].WebsiteURL)
+	assert.Equal(t, "undated", store.gotFeeds[0].Title)
+	assert.Equal(t, "broken  byte", store.gotFeeds[0].Description)
+	assert.WithinDuration(t, time.Now(), store.gotFeeds[0].PubDate, time.Minute)
+}

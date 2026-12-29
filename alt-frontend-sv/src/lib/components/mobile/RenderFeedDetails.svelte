@@ -1,4 +1,5 @@
 <script lang="ts">
+import { on } from "svelte/events";
 import type {
 	FeedContentOnTheFlyResponse,
 	FetchArticleSummaryResponse,
@@ -17,9 +18,16 @@ interface Props {
 		| null;
 	isLoading?: boolean;
 	error?: string | null;
+	/** The article's own URL, which its relative links are written against. */
+	articleUrl?: string | null;
 }
 
-const { feedDetails, isLoading = false, error = null }: Props = $props();
+const {
+	feedDetails,
+	isLoading = false,
+	error = null,
+	articleUrl = null,
+}: Props = $props();
 
 // The two "nothing to show" branches below are the same condition every other
 // surface calls "the body is not there": route them through the one formatter
@@ -31,15 +39,32 @@ const safeArticleContent = $derived(
 	feedDetails &&
 		"matched_articles" in feedDetails &&
 		feedDetails.matched_articles?.[0]?.content
-		? sanitizeHtml(feedDetails.matched_articles[0].content)
+		? sanitizeHtml(feedDetails.matched_articles[0].content, articleUrl)
 		: "",
 );
 
 const safeOnTheFlyContent = $derived(
 	feedDetails && "content" in feedDetails && feedDetails.content
-		? sanitizeHtml(feedDetails.content)
+		? sanitizeHtml(feedDetails.content, articleUrl)
 		: "",
 );
+
+/** Follows a footnote without the history entry a browser would add, which would put the reader's Close one step off. */
+function followInPageLinks(body: HTMLElement) {
+	return on(body, "click", (event) => {
+		const link = (event.target as Element).closest<HTMLAnchorElement>(
+			'a[href^="#"]:not([target])',
+		);
+		if (!link) return;
+		event.preventDefault();
+		const id = decodeURIComponent(link.hash.slice(1));
+		const target = body.querySelector<HTMLElement>(`#${CSS.escape(id)}`);
+		if (!target) return;
+		target.scrollIntoView({ block: "center" });
+		target.tabIndex = -1;
+		target.focus({ preventScroll: true });
+	});
+}
 </script>
 
 {#if isLoading}
@@ -108,6 +133,7 @@ const safeOnTheFlyContent = $derived(
 		>
 			<div
 				class="article-content max-h-[50dvh] overflow-auto"
+				{@attach followInPageLinks}
 				style="color: #1a1a1a;"
 			>
 				{@html safeArticleContent}
@@ -116,7 +142,7 @@ const safeOnTheFlyContent = $derived(
 	</div>
 {:else if "content" in feedDetails && feedDetails.content}
 	<!-- FeedContentOnTheFlyResponse - Rich content display with sanitization -->
-	<div class="article-content break-words">
+	<div class="article-content break-words" {@attach followInPageLinks}>
 		{@html safeOnTheFlyContent}
 	</div>
 {:else}
@@ -139,6 +165,14 @@ const safeOnTheFlyContent = $derived(
 	:global(.article-content p) {
 		margin: 0 0 1em;
 		line-height: 1.7;
+	}
+
+	/* Lays out a long article as it is scrolled, not all at once. Not in a list, whose marker lines up with the first line of its text. */
+	:global(.article-content :is(p, pre, table):not(li *)) {
+		content-visibility: auto;
+		contain-intrinsic-size: auto 90px;
+		/* Room for the focus ring of a link at the edge of its paragraph. */
+		overflow-clip-margin: 6px;
 	}
 
 	:global(.article-content h1),
@@ -184,6 +218,7 @@ const safeOnTheFlyContent = $derived(
 	:global(.article-content ul),
 	:global(.article-content ol) {
 		margin: 0 0 1em 1.4em;
+		list-style: revert;
 	}
 
 	:global(.article-content li) {
@@ -240,17 +275,30 @@ const safeOnTheFlyContent = $derived(
 		color: inherit;
 	}
 
+	:global(.article-content hr) {
+		margin: 2em 0;
+		border-color: var(--surface-border, #c8c8c8);
+	}
+
+	/* A block box, so a wide table scrolls inside itself. */
 	:global(.article-content table) {
+		display: block;
+		width: max-content;
+		max-width: 100%;
+		overflow-x: auto;
 		border-collapse: collapse;
-		width: 100%;
 		margin: 1em 0;
 		font-size: 0.9em;
 	}
 
 	:global(.article-content th),
 	:global(.article-content td) {
+		min-width: 7em;
+		max-width: 20em;
 		border: 1px solid var(--surface-border, #c8c8c8);
 		padding: 0.5em 0.75em;
+		word-break: normal;
+		overflow-wrap: break-word;
 		text-align: left;
 		color: var(--alt-charcoal, #1a1a1a);
 	}

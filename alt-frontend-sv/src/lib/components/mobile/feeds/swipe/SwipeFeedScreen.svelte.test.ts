@@ -1,8 +1,10 @@
+import { tick } from "svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import type { ReaderOverlayRouteState } from "#lib/reader/types.js";
 import type { RenderFeed } from "#lib/schema/feed.js";
+import { assertDefined } from "#lib/test-utils/assert.js";
 
 let currentPageState = $state<{ reader?: ReaderOverlayRouteState }>({});
 let currentPageURL = $state(
@@ -151,6 +153,57 @@ function makeFeed(overrides: Partial<RenderFeed> = {}): RenderFeed {
 
 async function settle(ms = 200) {
 	await new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+let lastPressAt = 0;
+
+/** A second press within 500 ms of the first is dropped, so a test that means two presses waits. */
+async function press(button: "pass" | "queue") {
+	await settle(Math.max(0, lastPressAt + 520 - performance.now()));
+	await page.getByTestId(`swipe-${button}-button`).click();
+	lastPressAt = performance.now();
+}
+
+const frontTitle = () =>
+	document
+		.querySelector(
+			'[data-testid="visual-preview-card"]:not([inert]) .card-title',
+		)
+		?.textContent?.trim();
+
+/** Puts a finger on whatever is under the middle of the pile, drags it sideways and lifts it. */
+async function flick(direction: "left" | "right") {
+	const pile = assertDefined(document.querySelector(".card-container"));
+	const box = pile.getBoundingClientRect();
+	const clientX = box.x + box.width / 2;
+	const clientY = box.y + box.height / 2;
+	const touched = assertDefined(document.elementFromPoint(clientX, clientY));
+	const send = (type: string, x: number) =>
+		touched.dispatchEvent(
+			new PointerEvent(type, {
+				bubbles: true,
+				pointerId: 7,
+				clientX: x,
+				clientY,
+			}),
+		);
+	const end = clientX + (direction === "left" ? -120 : 120);
+	send("pointerdown", clientX);
+	send("pointermove", end);
+	send("pointerup", end);
+	await tick();
+}
+
+function makeFeeds(count: number): RenderFeed[] {
+	return Array.from({ length: count }, (_, i) =>
+		makeFeed({
+			id: `feed-${i + 1}`,
+			articleId: `art-${i + 1}`,
+			title: `Card ${i + 1}`,
+			link: `https://example.com/dispatch-${i + 1}`,
+			normalizedUrl: `https://example.com/dispatch-${i + 1}`,
+		}),
+	);
 }
 
 describe("SwipeFeedScreen", () => {
@@ -374,7 +427,7 @@ describe("SwipeFeedScreen", () => {
 		await expect.element(queueBtn).not.toHaveAttribute("aria-disabled", "true");
 
 		// Tap Read today on Card One (held in pending slot, not sent yet)
-		await queueBtn.click();
+		await press("queue");
 		await expect
 			.element(page.getByRole("heading", { name: "Card Two" }))
 			.toBeVisible();
@@ -394,8 +447,8 @@ describe("SwipeFeedScreen", () => {
 			.toHaveTextContent("№ 0");
 
 		// Tap Read today on Card One, then Pass on Card Two -> flushes Card One as queue (no mark read)
-		await queueBtn.click();
-		await passBtn.click();
+		await press("queue");
+		await press("pass");
 		await expect
 			.element(page.getByRole("heading", { name: "Card Three" }))
 			.toBeVisible();
@@ -411,7 +464,7 @@ describe("SwipeFeedScreen", () => {
 		expect(updateFeedReadStatusClientMock).not.toHaveBeenCalled();
 
 		// Pass Card Three (last card) -> flushes Card Two as pass and Card Three as pass
-		await passBtn.click();
+		await press("pass");
 		await vi.waitFor(() =>
 			expect(updateFeedReadStatusClientMock).toHaveBeenCalledTimes(2),
 		);
@@ -626,7 +679,7 @@ describe("SwipeFeedScreen", () => {
 		expect(queueArticle).not.toHaveBeenCalled();
 
 		// Passing Card Two flushes Card One: proves the swipe-left (pass) won, not the ignored Read today button
-		await page.getByTestId("swipe-pass-button").click();
+		await press("pass");
 		await vi.waitFor(() =>
 			expect(updateFeedReadStatusClientMock).toHaveBeenCalledWith(
 				"https://example.com/dispatch-1",
@@ -635,61 +688,158 @@ describe("SwipeFeedScreen", () => {
 		expect(queueArticle).not.toHaveBeenCalled();
 	});
 
-	it("ignores a delayed swipe onDismiss when the swiped card is no longer active", async () => {
-		const artOneId = "01938e82-7c00-7a7b-9b10-000000000401";
-		const artTwoId = "01938e82-7c00-7a7b-9b10-000000000402";
-		await render(SwipeFeedScreen, {
-			props: {
-				initialFeeds: [
-					makeFeed({ id: "feed-1", articleId: artOneId, title: "Card One" }),
-					makeFeed({
-						id: "feed-2",
-						articleId: artTwoId,
-						title: "Card Two",
-						link: "https://example.com/dispatch-2",
-						normalizedUrl: "https://example.com/dispatch-2",
-					}),
-				],
-				initialNextCursor: null,
-				mode: "visual-preview",
-			},
+	describe("flicking the pile", () => {
+		const passed = () =>
+			updateFeedReadStatusClientMock.mock.calls.map(([url]) => url);
+		const queued = () =>
+			vi.mocked(queueArticle).mock.calls.map(([, input]) => input.articleId);
+		const counter = () =>
+			page.getByTestId("dispatch-counter").element().textContent?.trim();
+
+		async function renderPile(count: number) {
+			await render(SwipeFeedScreen, {
+				props: { initialFeeds: makeFeeds(count), initialNextCursor: null },
+			});
+			await settle(200);
+		}
+
+		it("shows the next card as soon as the finger lifts, not when the last one has flown off", async () => {
+			await renderPile(3);
+
+			await flick("left");
+
+			expect(frontTitle()).toBe("Card 2");
+			expect(counter()).toBe("№ 1");
 		});
-		await settle(200);
 
-		const card = page.getByTestId("visual-preview-card").element();
-		card.dispatchEvent(
-			new CustomEvent("swipe", { detail: { direction: "left" } }),
-		);
+		it("gives every flick of a fast run to the card under the finger and sends each article once", async () => {
+			await renderPile(5);
 
-		// Card One disappears from the remaining deck mid-animation (e.g. queued elsewhere), making Card Two active
-		vi.mocked(queueArticle).mockResolvedValueOnce({
-			outcome: QueueArticleOutcome.QUEUED,
-			items: [
-				{
-					articleId: artOneId,
-					title: "Card One",
-					url: "https://example.com/dispatch-1",
-					sourceName: "Alice",
+			await flick("left");
+			await flick("left");
+			await flick("left");
+			await flick("left");
+
+			expect(frontTitle()).toBe("Card 5");
+			expect(counter()).toBe("№ 4");
+			await settle(600);
+			expect(frontTitle()).toBe("Card 5");
+			expect(passed()).toEqual([
+				"https://example.com/dispatch-1",
+				"https://example.com/dispatch-2",
+				"https://example.com/dispatch-3",
+			]);
+			expect(queueArticle).not.toHaveBeenCalled();
+		});
+
+		it("keeps a card for Read today when the next one is passed right after it", async () => {
+			await renderPile(4);
+
+			await flick("right");
+			await flick("left");
+			await flick("left");
+
+			expect(frontTitle()).toBe("Card 4");
+			await vi.waitFor(() =>
+				expect(passed()).toEqual(["https://example.com/dispatch-2"]),
+			);
+			expect(queued()).toEqual(["art-1"]);
+		});
+
+		it("keeps the flying card's own text and lets nothing more act through it", async () => {
+			await renderPile(3);
+			const first = page.getByTestId("visual-preview-card").element();
+
+			await flick("left");
+
+			expect(first.isConnected).toBe(true);
+			expect(first.querySelector(".card-title")?.textContent?.trim()).toBe(
+				"Card 1",
+			);
+			first.dispatchEvent(
+				new CustomEvent("swipe", { detail: { direction: "left" } }),
+			);
+			await settle(400);
+			expect(first.isConnected).toBe(false);
+			expect(frontTitle()).toBe("Card 2");
+			expect(counter()).toBe("№ 1");
+		});
+
+		it("brings back the card that was just flicked, whole, and lets it go the other way", async () => {
+			await renderPile(3);
+
+			await flick("left");
+			await page.getByTestId("dispatch-undo").click();
+			await settle(300);
+
+			expect(frontTitle()).toBe("Card 1");
+			expect(counter()).toBe("№ 0");
+			const card = page.getByTestId("visual-preview-card").element();
+			const pile = assertDefined(document.querySelector(".card-container"));
+			expect(getComputedStyle(card).opacity).toBe("1");
+			expect(card.getBoundingClientRect().x).toBeCloseTo(
+				pile.getBoundingClientRect().x + 8,
+				0,
+			);
+
+			await flick("right");
+			await flick("left");
+			await flick("left");
+			await settle(300);
+			expect(queued()).toEqual(["art-1"]);
+			expect(passed()).toEqual([
+				"https://example.com/dispatch-2",
+				"https://example.com/dispatch-3",
+			]);
+		});
+
+		it("lets the card fall back when Read today is full", async () => {
+			vi.mocked(getReadTodayQueue).mockResolvedValue({
+				items: Array.from({ length: 7 }, (_, i) => ({
+					articleId: `queued-${i}`,
+					title: `Queued ${i}`,
+					url: `https://example.com/queued-${i}`,
+					sourceName: "Source",
 					imageUrl: "",
 					queuedAt: new Date(),
 					expiresAt: new Date(Date.now() + 3600_000),
-				},
-			],
-			cap: 7,
+				})),
+				cap: 7,
+				readCountSince: 0,
+			});
+			await renderPile(2);
+
+			await flick("right");
+
+			await expect
+				.element(page.getByTestId("swipe-notice"))
+				.toHaveTextContent("Read today is full (7). Read or remove one first.");
+			expect(frontTitle()).toBe("Card 1");
+			expect(counter()).toBe("№ 0");
 		});
-		await readTodayQueue.queue({
-			articleId: artOneId,
-			surface: 2,
+	});
+
+	it("does not pass the next article on the second half of a double press", async () => {
+		await render(SwipeFeedScreen, {
+			props: { initialFeeds: makeFeeds(4), initialNextCursor: null },
 		});
+		await settle(200);
+		const pass = page
+			.getByTestId("swipe-pass-button")
+			.element() as HTMLButtonElement;
+
+		pass.click();
+		await settle(120);
+		pass.click();
+		await settle(50);
+
+		expect(frontTitle()).toBe("Card 2");
+		expect(updateFeedReadStatusClientMock).not.toHaveBeenCalled();
 
 		await settle(500);
-		// Card Two must still be active and dispatch counter must remain 0
-		await expect
-			.element(page.getByRole("heading", { name: "Card Two" }))
-			.toBeVisible();
-		await expect
-			.element(page.getByTestId("dispatch-counter"))
-			.toHaveTextContent("№ 0");
+		pass.click();
+		await tick();
+		expect(frontTitle()).toBe("Card 3");
 	});
 
 	it("resolves missing articleId immediately when a right swipe is accepted before commit time", async () => {
@@ -724,7 +874,7 @@ describe("SwipeFeedScreen", () => {
 		});
 		await settle(200);
 
-		await page.getByTestId("swipe-queue-button").click();
+		await press("queue");
 
 		// Article ID resolution starts immediately upon acceptance, before the next card is dismissed
 		await vi.waitFor(() =>
@@ -732,7 +882,7 @@ describe("SwipeFeedScreen", () => {
 		);
 		expect(queueArticle).not.toHaveBeenCalled();
 
-		await page.getByTestId("swipe-pass-button").click();
+		await press("pass");
 		await vi.waitFor(() => expect(queueArticle).toHaveBeenCalledTimes(1));
 		expect(queueArticle).toHaveBeenCalledWith(expect.anything(), {
 			articleId: "01938e82-7c00-7a7b-9b10-000000000701",
@@ -776,7 +926,7 @@ describe("SwipeFeedScreen", () => {
 			await settle(200);
 
 			// Pending pass flushed on visibilitychange -> hidden with keepalive
-			await page.getByTestId("swipe-pass-button").click();
+			await press("pass");
 			expect(updateFeedReadStatusClientMock).not.toHaveBeenCalled();
 
 			document.dispatchEvent(new Event("visibilitychange"));
@@ -788,7 +938,7 @@ describe("SwipeFeedScreen", () => {
 			);
 
 			// Pending queue flushed on visibilitychange -> hidden
-			await page.getByTestId("swipe-queue-button").click();
+			await press("queue");
 			expect(queueArticle).not.toHaveBeenCalled();
 
 			document.dispatchEvent(new Event("visibilitychange"));
@@ -835,8 +985,8 @@ describe("SwipeFeedScreen", () => {
 		await settle(200);
 
 		// First test UNSPECIFIED while mounted -> restores card and shows notice
-		await page.getByTestId("swipe-queue-button").click();
-		await page.getByTestId("swipe-pass-button").click();
+		await press("queue");
+		await press("pass");
 
 		await vi.waitFor(() =>
 			expect(page.getByTestId("swipe-notice")).toBeVisible(),
@@ -847,7 +997,7 @@ describe("SwipeFeedScreen", () => {
 
 		// Now queue and unmount immediately before commit rejects -> sets readTodayQueue.pendingNotice
 		vi.mocked(queueArticle).mockRejectedValueOnce(new Error("network down"));
-		await page.getByTestId("swipe-queue-button").click();
+		await press("queue");
 		await unmount();
 
 		await vi.waitFor(() =>
@@ -977,7 +1127,7 @@ describe("SwipeFeedScreen", () => {
 			);
 			await settle(150);
 
-			await page.getByTestId("swipe-pass-button").click();
+			await press("pass");
 
 			await expect.element(page.getByText("Error loading feeds")).toBeVisible();
 			const retryBtn = page.getByRole("button", { name: "Retry" });
@@ -1195,14 +1345,14 @@ describe("SwipeFeedScreen", () => {
 			await settle(150);
 
 			// Pass Card One (buffered as pending; readCount -> 1)
-			await page.getByTestId("swipe-pass-button").click();
+			await press("pass");
 			await expect
 				.element(page.getByTestId("dispatch-counter"))
 				.toHaveTextContent("№ 1");
 			expect(updateFeedReadStatusClientMock).not.toHaveBeenCalled();
 
 			// Pass Card Two (flushes Card One -> server rejects; readCount -> 2 before failure)
-			await page.getByTestId("swipe-pass-button").click();
+			await press("pass");
 			await vi.waitFor(() =>
 				expect(updateFeedReadStatusClientMock).toHaveBeenCalledWith(
 					"https://example.com/dispatch-1",
@@ -1266,8 +1416,8 @@ describe("SwipeFeedScreen", () => {
 		});
 		await settle(150);
 
-		await page.getByTestId("swipe-pass-button").click();
-		await page.getByTestId("swipe-pass-button").click();
+		await press("pass");
+		await press("pass");
 		await vi.waitFor(() =>
 			expect(updateFeedReadStatusClientMock).toHaveBeenCalledWith(
 				"https://example.com/dispatch-1",
@@ -1308,7 +1458,7 @@ describe("SwipeFeedScreen", () => {
 			await settle(150);
 
 			// First failure returns the card with the existing notice
-			await page.getByTestId("swipe-pass-button").click();
+			await press("pass");
 			await vi.waitFor(() =>
 				expect(updateFeedReadStatusClientMock).toHaveBeenCalledTimes(1),
 			);
@@ -1326,7 +1476,7 @@ describe("SwipeFeedScreen", () => {
 			expect(returnedHeading).toBe("Stuck Card");
 
 			// Second failure lets the reader move on and keeps the card passed for this session
-			await page.getByTestId("swipe-pass-button").click();
+			await press("pass");
 			await vi.waitFor(() =>
 				expect(updateFeedReadStatusClientMock).toHaveBeenCalledTimes(2),
 			);
@@ -1385,7 +1535,7 @@ describe("SwipeFeedScreen", () => {
 			});
 			await settle(150);
 
-			await page.getByTestId("swipe-pass-button").click();
+			await press("pass");
 			await vi.waitFor(() =>
 				expect(updateFeedReadStatusClientMock).toHaveBeenCalledTimes(1),
 			);
@@ -1397,7 +1547,7 @@ describe("SwipeFeedScreen", () => {
 					?.textContent?.trim(),
 			).toBe('Could not mark "Retry Card" as read.');
 
-			await page.getByTestId("swipe-pass-button").click();
+			await press("pass");
 			await vi.waitFor(() =>
 				expect(updateFeedReadStatusClientMock).toHaveBeenCalledTimes(2),
 			);
@@ -1452,7 +1602,7 @@ describe("SwipeFeedScreen", () => {
 			);
 
 			// Pass fails once -> Original Card returns to the deck and leaves dismissedLinks / readFeeds
-			await page.getByTestId("swipe-pass-button").click();
+			await press("pass");
 			await vi.waitFor(() =>
 				expect(updateFeedReadStatusClientMock).toHaveBeenCalledTimes(1),
 			);
@@ -1482,7 +1632,7 @@ describe("SwipeFeedScreen", () => {
 			await settle(200);
 
 			// Passing Original Card must reveal Fresh Card, not Original Card a second time
-			await page.getByTestId("swipe-pass-button").click();
+			await press("pass");
 			await settle(150);
 
 			const nextTitle =
@@ -1533,7 +1683,7 @@ describe("SwipeFeedScreen", () => {
 		);
 		await settle(150);
 
-		await page.getByTestId("swipe-pass-button").click();
+		await press("pass");
 		await settle(150);
 
 		await expect

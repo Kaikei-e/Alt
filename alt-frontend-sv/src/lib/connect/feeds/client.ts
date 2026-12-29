@@ -32,6 +32,8 @@ export interface ConnectFeedItem {
 	ogImageUrl?: string;
 	/** HMAC-signed proxy URL for the OGP image (pre-warmed cache). */
 	ogImageProxyUrl?: string;
+	/** Article tags. Only search results carry them. */
+	tags?: string[];
 	/**
 	 * feeds.id — the only identifier `ResolveOgImages` matches.
 	 *
@@ -85,6 +87,7 @@ export function convertProtoFeed(proto: {
 	ogImageUrl?: string;
 	ogImageProxyUrl?: string;
 	feedId?: string;
+	tags?: string[];
 }): ConnectFeedItem {
 	return {
 		id: proto.id,
@@ -99,6 +102,7 @@ export function convertProtoFeed(proto: {
 		isRead: proto.isRead,
 		ogImageUrl: proto.ogImageUrl || undefined,
 		ogImageProxyUrl: proto.ogImageProxyUrl || undefined,
+		tags: proto.tags,
 	};
 }
 

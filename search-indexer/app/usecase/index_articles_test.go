@@ -9,6 +9,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/ikawaha/kagome/v2/tokenizer"
 )
 
 // Mock implementations for testing
@@ -787,37 +789,115 @@ func TestResetSynonyms_ClearsAndRegistersEmptyMap(t *testing.T) {
 	}
 }
 
-// TestRegisterBatchSynonyms_CapsEntries verifies that u.synonyms never grows
-// beyond MaxSynonymsEntries and does not mark dirty once full.
-func TestRegisterBatchSynonyms_CapsEntries(t *testing.T) {
-	now := time.Now()
+// compoundTags builds two-noun Japanese tags, each of which yields one synonym entry.
+func compoundTags() []string {
+	nouns := []string{
+		"機械", "学習", "情報", "技術", "社会", "経済", "政治", "文化", "教育", "研究",
+		"開発", "設計", "管理", "運用", "監視", "分析", "計画", "戦略", "組織", "企業",
+		"市場", "産業", "農業", "漁業", "工業", "商業", "金融", "保険", "医療", "福祉",
+		"環境", "資源", "交通", "鉄道", "航空", "宇宙", "海洋", "気象", "地震", "防災",
+		"災害", "警察", "消防", "法律", "裁判", "選挙", "議会", "外交", "防衛", "音楽",
+	}
+	tags := make([]string, 0, len(nouns)*len(nouns))
+	for _, a := range nouns {
+		for _, b := range nouns {
+			if a != b {
+				tags = append(tags, a+b)
+			}
+		}
+	}
+	return tags
+}
+
+// synonymsAfterIndexing indexes the tags in batches of 300 and returns the dictionary Meilisearch receives.
+func synonymsAfterIndexing(t *testing.T, tok *tokenizer.Tokenizer, tags []string) map[string][]string {
+	t.Helper()
+	engine := &mockSearchEngineForIndexing{}
+	u := NewIndexArticlesUsecase(&mockArticleRepo{}, engine, tok)
+	for batch := range slices.Chunk(tags, 300) {
+		doc := domain.SearchDocument{ID: batch[0], Title: "T", Tags: batch}
+		if _, err := u.IndexDocumentsDirectly(context.Background(), []domain.SearchDocument{doc}); err != nil {
+			t.Fatalf("IndexDocumentsDirectly: %v", err)
+		}
+	}
+	if err := u.FlushSynonyms(context.Background()); err != nil {
+		t.Fatalf("FlushSynonyms: %v", err)
+	}
+	return engine.lastSynonymsArg
+}
+
+func TestSynonymsCap_KeepsTheSameEntriesWhateverTheArrivalOrder(t *testing.T) {
+	tok, err := tokenize.InitTokenizer()
+	if err != nil {
+		t.Fatalf("InitTokenizer: %v", err)
+	}
+	tags := compoundTags()
+	want := synonymsAfterIndexing(t, tok, tags)
+	if len(want) != MaxSynonymsEntries {
+		t.Fatalf("dictionary has %d entries, want the cap of %d", len(want), MaxSynonymsEntries)
+	}
+
+	reversed := slices.Clone(tags)
+	slices.Reverse(reversed)
+	redelivered := append(slices.Clone(tags), tags[:400]...)
+	for name, order := range map[string][]string{"same order": tags, "reversed": reversed, "redelivered": redelivered} {
+		got := synonymsAfterIndexing(t, tok, order)
+		if len(got) != MaxSynonymsEntries {
+			t.Errorf("%s: dictionary has %d entries, want %d", name, len(got), MaxSynonymsEntries)
+		}
+		differing := 0
+		for k := range got {
+			if _, ok := want[k]; !ok {
+				differing++
+			}
+		}
+		if differing > 0 {
+			t.Errorf("%s: %d of %d kept entries differ from the first run", name, differing, len(got))
+		}
+	}
+}
+
+func TestSynonymsCap_ShorterTagReplacesALongerOne(t *testing.T) {
 	tok, err := tokenize.InitTokenizer()
 	if err != nil {
 		t.Fatalf("InitTokenizer: %v", err)
 	}
 	engine := &mockSearchEngineForIndexing{}
 	u := NewIndexArticlesUsecase(&mockArticleRepo{}, engine, tok)
-
-	// Pre-fill u.synonyms to MaxSynonymsEntries
-	u.synonyms = make(map[string][]string, MaxSynonymsEntries)
-	for i := range MaxSynonymsEntries {
-		u.synonyms[fmt.Sprintf("既存複合語%d", i)] = []string{"既存", "複合語"}
+	index := func(tags ...string) {
+		t.Helper()
+		if _, err := u.IndexDocumentsDirectly(context.Background(), []domain.SearchDocument{{ID: tags[0], Tags: tags}}); err != nil {
+			t.Fatalf("IndexDocumentsDirectly: %v", err)
+		}
+		if err := u.FlushSynonyms(context.Background()); err != nil {
+			t.Fatalf("FlushSynonyms: %v", err)
+		}
 	}
 
-	// Indexing a new article with a new compound noun tag must not exceed MaxSynonymsEntries
-	a, _ := domain.NewArticle("1", "T1", "C1", []string{"機械学習"}, now, "u")
-	doc := domain.NewSearchDocument(a)
-	if _, err := u.IndexDocumentsDirectly(context.Background(), []domain.SearchDocument{doc}); err != nil {
-		t.Fatalf("IndexDocumentsDirectly: %v", err)
+	var long []string
+	for _, tag := range compoundTags() {
+		long = append(long, tag+"会議")
 	}
-	if len(u.synonyms) != MaxSynonymsEntries {
-		t.Fatalf("len(u.synonyms) = %d, want capped at %d", len(u.synonyms), MaxSynonymsEntries)
+	index(long...)
+	if got := len(engine.lastSynonymsArg); got != MaxSynonymsEntries {
+		t.Fatalf("dictionary has %d entries, want the cap of %d", got, MaxSynonymsEntries)
 	}
-	if err := u.FlushSynonyms(context.Background()); err != nil {
-		t.Fatalf("FlushSynonyms: %v", err)
+	puts := engine.synonymsCallCount
+
+	index("自然言語処理技術")
+	if engine.synonymsCallCount != puts {
+		t.Errorf("a tag that ranks below the cap triggered a PUT")
 	}
-	if engine.synonymsCallCount != 0 {
-		t.Fatalf("RegisterSynonyms call count = %d, want 0 when cap is already reached", engine.synonymsCallCount)
+
+	index("機械翻訳")
+	if engine.synonymsCallCount != puts+1 {
+		t.Errorf("PUT count = %d, want %d after a shorter tag arrived", engine.synonymsCallCount, puts+1)
+	}
+	if _, ok := engine.lastSynonymsArg["機械翻訳"]; !ok {
+		t.Error("the shorter tag is missing from the dictionary")
+	}
+	if got := len(engine.lastSynonymsArg); got != MaxSynonymsEntries {
+		t.Errorf("dictionary has %d entries, want %d", got, MaxSynonymsEntries)
 	}
 }
 

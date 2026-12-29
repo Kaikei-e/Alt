@@ -2,10 +2,12 @@ package alt_db
 
 import (
 	"alt/domain"
+	"alt/utils"
 	"alt/utils/logger"
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -39,18 +41,51 @@ func (r *FeedRepository) FetchFeedLinks(ctx context.Context) ([]*domain.FeedLink
 	return links, nil
 }
 
-// FetchFeedLinkIDByURL returns the feed_link ID for a given URL, or nil if not found.
+const feedLinkSpellingsQuery = `
+		SELECT id, url FROM feed_links
+		WHERE rtrim(split_part(split_part(url, '#', 1), '?', 1), '/') = $1
+		ORDER BY url`
+
+// FetchFeedLinkIDByURL returns the feed_link ID for a URL, or nil. The exact URL wins over the spelling registration would store.
 func (r *FeedRepository) FetchFeedLinkIDByURL(ctx context.Context, feedURL string) (*string, error) {
 	var id string
 	err := r.pool.QueryRow(ctx, "SELECT id FROM feed_links WHERE url = $1", feedURL).Scan(&id)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, nil
+			return r.fetchFeedLinkIDBySpelling(ctx, feedURL)
 		}
 		logger.SafeErrorContext(ctx, "Error fetching feed link ID by URL", "error", err, "url", feedURL)
 		return nil, fmt.Errorf("fetch feed link id by url: %w", err)
 	}
 	return &id, nil
+}
+
+func (r *FeedRepository) fetchFeedLinkIDBySpelling(ctx context.Context, feedURL string) (*string, error) {
+	want, _ := utils.StripTrackingParams(feedURL)
+	if want == "" { // registration cannot parse it either, so it was never stored
+		return nil, nil
+	}
+	path, _, _ := strings.Cut(want, "?")
+
+	rows, err := r.pool.Query(ctx, feedLinkSpellingsQuery, strings.TrimRight(path, "/"))
+	if err != nil {
+		return nil, fmt.Errorf("fetch feed link spellings: %w", err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var id, stored string
+		if err := rows.Scan(&id, &stored); err != nil {
+			return nil, fmt.Errorf("scan feed link spelling: %w", err)
+		}
+		if spelling, err := utils.StripTrackingParams(stored); err == nil && spelling == want {
+			return &id, nil
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate feed link spellings: %w", err)
+	}
+	return nil, nil
 }
 
 func (r *FeedRepository) FetchFeedLinksWithAvailability(ctx context.Context) ([]*domain.FeedLinkWithHealth, error) {

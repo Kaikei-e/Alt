@@ -4,6 +4,8 @@ import { render } from "vitest-browser-svelte";
 import RecapPreviewModal from "./RecapPreviewModal.svelte";
 import type { RecapModalData } from "./types";
 
+vi.mock("$app/navigation", () => ({ goto: vi.fn() }));
+
 const fullData: RecapModalData = {
 	genre: "Technology",
 	summary: "AI advances including LLM breakthroughs",

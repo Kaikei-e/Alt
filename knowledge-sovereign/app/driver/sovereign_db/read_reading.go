@@ -94,12 +94,14 @@ WHERE reading_queue_items.last_event_seq <= EXCLUDED.last_event_seq`
 
 // RemoveReadingQueueItem marks an active queue entry removed when the article is
 // explicitly unqueued or becomes read.
+// Entries queued after queuedBy stay; nil removes the entry whenever it was queued.
 func (r *Repository) RemoveReadingQueueItem(
 	ctx context.Context,
 	userID, articleID uuid.UUID,
 	removedAt time.Time,
 	reason string,
 	eventSeq int64,
+	queuedBy *time.Time,
 ) error {
 	const q = `
 UPDATE reading_queue_items
@@ -109,8 +111,9 @@ SET removed_at     = $3,
 WHERE user_id = $1
   AND article_id = $2
   AND removed_at IS NULL
-  AND last_event_seq <= $5`
-	if _, err := r.pool.Exec(ctx, q, userID, articleID, removedAt, reason, eventSeq); err != nil {
+  AND last_event_seq <= $5
+  AND ($6::timestamptz IS NULL OR queued_at <= $6)`
+	if _, err := r.pool.Exec(ctx, q, userID, articleID, removedAt, reason, eventSeq, queuedBy); err != nil {
 		return fmt.Errorf("RemoveReadingQueueItem: %w", err)
 	}
 	return nil

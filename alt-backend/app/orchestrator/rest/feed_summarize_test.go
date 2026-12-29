@@ -126,6 +126,7 @@ func TestHandleSummarizeFeed(t *testing.T) {
 type stubStreamArticleRepo struct {
 	byID            *domain.ArticleContent
 	savedID         string
+	savedURLs       []string
 	savedSummaryIDs []string
 }
 
@@ -137,7 +138,8 @@ func (s *stubStreamArticleRepo) FetchArticleByID(_ context.Context, _ string) (*
 	return s.byID, nil
 }
 
-func (s *stubStreamArticleRepo) SaveArticle(_ context.Context, _, _, _ string) (string, error) {
+func (s *stubStreamArticleRepo) SaveArticle(_ context.Context, url, _, _ string) (string, error) {
+	s.savedURLs = append(s.savedURLs, url)
 	return s.savedID, nil
 }
 
@@ -266,4 +268,71 @@ func TestHandleSummarizeFeedStream_ArticleIDScope(t *testing.T) {
 		assert.True(t, rec.Flushed, "SSE stream through Echo ServeHTTP must flush ResponseRecorder")
 		assert.Contains(t, rec.Body.String(), "data: streamed summary")
 	})
+}
+
+type stubPageFetcher string
+
+func (s stubPageFetcher) FetchArticleContents(_ context.Context, _ string) (*string, error) {
+	page := string(s)
+	return &page, nil
+}
+
+func TestSummarizeRoutes_FetchedPage(t *testing.T) {
+	logger.InitLogger()
+	cfg := &config.Config{}
+	const (
+		feedURL = "https://example.com/fetched"
+		savedID = "44444444-4444-4444-8444-444444444444"
+		gone    = stubPageFetcher(`<html><head><title>Gone</title><script>var consent = 1;</script></head><body><nav><a href="/">Home</a></nav><p>Not found.</p></body></html>`)
+		article = stubPageFetcher(`<html><head><title>Library</title></head><body><p>The town library closes next week while the old building is repaired, and a smaller branch lends books until it opens again.</p></body></html>`)
+	)
+
+	routes := map[string]struct {
+		handler        func(*di.ApplicationComponents, *config.Config) echo.HandlerFunc
+		refused        int
+		accepted       int
+		savedSummaries []string
+	}{
+		"stream": {summarization.RestHandleSummarizeFeedStream, http.StatusBadRequest, http.StatusOK, []string{savedID}},
+		"sync":   {summarization.RestHandleSummarizeFeed, http.StatusInternalServerError, http.StatusOK, []string{savedID}},
+		"queue":  {summarization.RestHandleSummarizeFeedQueue, http.StatusInternalServerError, http.StatusAccepted, nil},
+	}
+
+	for name, route := range routes {
+		run := func(t *testing.T, page stubPageFetcher) (*httptest.ResponseRecorder, *stubStreamArticleRepo, int) {
+			t.Helper()
+			repo := &stubStreamArticleRepo{savedID: savedID}
+			model := &stubQuotaPreProcessor{}
+			e := echo.New()
+			e.POST("/summarize", route.handler(&di.ApplicationComponents{
+				SummarizeArticleUsecase: summarize_article_usecase.NewUsecase(repo, model, page),
+			}, cfg))
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/summarize", strings.NewReader(`{"feed_url":"`+feedURL+`"}`))
+			req = req.WithContext(domain.SetUserContext(t.Context(), &domain.UserContext{
+				UserID: uuid.New(), Email: "test@example.com", Role: domain.UserRoleUser, TenantID: uuid.New(),
+				SessionID: "test-session", LoginAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour),
+			}))
+			req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+			rec := httptest.NewRecorder()
+			e.ServeHTTP(rec, req)
+			return rec, repo, model.summarizeCalls + model.streamCalls + model.queueCalls
+		}
+
+		t.Run(name+" refuses a page without an article", func(t *testing.T) {
+			rec, repo, modelCalls := run(t, gone)
+
+			assert.Equal(t, route.refused, rec.Code, rec.Body.String())
+			assert.Zero(t, modelCalls, "nothing may be summarized or queued without an article")
+			assert.Empty(t, repo.savedURLs)
+			assert.Empty(t, repo.savedSummaryIDs)
+		})
+		t.Run(name+" reads a page with an article", func(t *testing.T) {
+			rec, repo, modelCalls := run(t, article)
+
+			assert.Equal(t, route.accepted, rec.Code, rec.Body.String())
+			assert.Equal(t, 1, modelCalls)
+			assert.Equal(t, []string{feedURL}, repo.savedURLs)
+			assert.Equal(t, route.savedSummaries, repo.savedSummaryIDs)
+		})
+	}
 }

@@ -3,35 +3,30 @@ package register_feed_gateway
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 
 	"github.com/mmcdole/gofeed"
 )
 
-// Test retry behavior of DefaultRSSFeedFetcher (still defined in this package)
-func TestDefaultRSSFeedFetcher_RetryableErrors(t *testing.T) {
-	tests := []struct {
-		name     string
-		err      error
-		expected bool
-	}{
-		{"timeout is retryable", errors.New("context deadline exceeded: timeout"), true},
-		{"connection refused is retryable", errors.New("dial tcp: connection refused"), true},
-		{"no such host is retryable", errors.New("dial tcp: lookup foo: no such host"), true},
-		{"502 is retryable", errors.New("http error: 502 Bad Gateway"), true},
-		{"503 is retryable", errors.New("http error: 503 Service Unavailable"), true},
-		{"504 is retryable", errors.New("http error: 504 Gateway Timeout"), true},
-		{"404 is not retryable", errors.New("http error: 404 Not Found"), false},
-		{"parse error is not retryable", errors.New("failed to detect feed type"), false},
-	}
+// A retry is another request to the same host, and only the first one holds the host's turn.
+func TestDefaultRSSFeedFetcher_AsksTheSiteOnce(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer server.Close()
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result := isRetryableError(tt.err)
-			if result != tt.expected {
-				t.Errorf("isRetryableError(%q) = %v, want %v", tt.err, result, tt.expected)
-			}
-		})
+	_, err := newDefaultRSSFeedFetcher(true).FetchRSSFeed(t.Context(), server.URL+"/rss")
+
+	if err == nil {
+		t.Fatal("expected the 503 to be reported")
+	}
+	if got := requests.Load(); got != 1 {
+		t.Errorf("the site was asked %d times, want 1", got)
 	}
 }
 

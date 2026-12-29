@@ -80,6 +80,16 @@ func jsonHeaders() matchers.MapMatcher {
 // §2.A Outbox
 // ---------------------------------------------------------------------------
 
+// claimedLease carries microseconds: a consumer that rounded it could never close its own claim.
+const claimedLease = "2026-07-31T00:15:00.123456Z"
+
+func claimedOutboxEvent() domain.OutboxEvent {
+	return domain.OutboxEvent{
+		ID:             "8f14e45f-ceea-467a-9d0c-1a2b3c4d5e6f",
+		LeaseExpiresAt: time.Date(2026, 7, 31, 0, 15, 0, 123456000, time.UTC),
+	}
+}
+
 // TestClaimOutboxBatchContract pins the capability the whole outbox worker
 // rests on. The response events are already PROCESSING: the claim and the
 // status change happen in one provider-side transaction, so a consumer must
@@ -111,8 +121,9 @@ func TestClaimOutboxBatchContract(t *testing.T) {
 					// Claimed, therefore PROCESSING. Matched exactly rather
 					// than Like(): the whole point of the capability is that
 					// the caller cannot observe these rows as PENDING.
-					"status":    matchers.String("OUTBOX_EVENT_STATUS_PROCESSING"),
-					"createdAt": matchers.Like("2026-07-31T00:00:00Z"),
+					"status":         matchers.String("OUTBOX_EVENT_STATUS_PROCESSING"),
+					"createdAt":      matchers.Like("2026-07-31T00:00:00Z"),
+					"leaseExpiresAt": matchers.Like(claimedLease),
 				}, 1),
 			},
 		}).
@@ -129,6 +140,7 @@ func TestClaimOutboxBatchContract(t *testing.T) {
 			assert.JSONEq(t, `{"article_id":"a1"}`, string(events[0].Payload),
 				"the base64 payload must survive the wire as the bytes the producer wrote")
 			assert.False(t, events[0].CreatedAt.IsZero())
+			assert.Equal(t, claimedLease, events[0].LeaseExpiresAt.Format(time.RFC3339Nano))
 			return nil
 		})
 	require.NoError(t, err)
@@ -150,6 +162,8 @@ func TestMarkOutboxProcessedContract(t *testing.T) {
 				// The enum name, not its number: protojson emits names, and a
 				// consumer that sent 3 would be silently rejected.
 				"status": "OUTBOX_EVENT_STATUS_PROCESSED",
+				// Without it a worker whose lease ran out overwrites the next holder's row.
+				"leaseExpiresAt": claimedLease,
 			},
 		}).
 		WithCompleteResponse(consumer.Response{
@@ -160,7 +174,7 @@ func TestMarkOutboxProcessedContract(t *testing.T) {
 		ExecuteTest(t, func(config consumer.MockServerConfig) error {
 			gw := datahub_gateway.NewOutboxGateway(newDataHubServiceClient(config))
 			return gw.MarkProcessed(context.Background(),
-				"8f14e45f-ceea-467a-9d0c-1a2b3c4d5e6f", domain.OutboxProcessed, "")
+				claimedOutboxEvent(), domain.OutboxProcessed, "")
 		})
 	require.NoError(t, err)
 }
@@ -181,7 +195,8 @@ func TestMarkOutboxFailedCarriesErrorMessageContract(t *testing.T) {
 				"status": "OUTBOX_EVENT_STATUS_FAILED",
 				// The reason is the only forensic record of why delivery gave
 				// up; it must reach the row, not just the harvester's log.
-				"errorMessage": "rag upsert refused: 503",
+				"errorMessage":   "rag upsert refused: 503",
+				"leaseExpiresAt": claimedLease,
 			},
 		}).
 		WithCompleteResponse(consumer.Response{
@@ -192,7 +207,7 @@ func TestMarkOutboxFailedCarriesErrorMessageContract(t *testing.T) {
 		ExecuteTest(t, func(config consumer.MockServerConfig) error {
 			gw := datahub_gateway.NewOutboxGateway(newDataHubServiceClient(config))
 			return gw.MarkProcessed(context.Background(),
-				"8f14e45f-ceea-467a-9d0c-1a2b3c4d5e6f", domain.OutboxFailed, "rag upsert refused: 503")
+				claimedOutboxEvent(), domain.OutboxFailed, "rag upsert refused: 503")
 		})
 	require.NoError(t, err)
 }
@@ -211,7 +226,10 @@ func TestReleaseOutboxEventContract(t *testing.T) {
 			Method:  "POST",
 			Path:    matchers.String("/services.datahub.v1.DataHubService/ReleaseOutboxEvent"),
 			Headers: jsonHeaders(),
-			Body:    map[string]interface{}{"id": "8f14e45f-ceea-467a-9d0c-1a2b3c4d5e6f"},
+			Body: map[string]interface{}{
+				"id":             "8f14e45f-ceea-467a-9d0c-1a2b3c4d5e6f",
+				"leaseExpiresAt": claimedLease,
+			},
 		}).
 		WithCompleteResponse(consumer.Response{
 			Status:  200,
@@ -220,7 +238,7 @@ func TestReleaseOutboxEventContract(t *testing.T) {
 		}).
 		ExecuteTest(t, func(config consumer.MockServerConfig) error {
 			gw := datahub_gateway.NewOutboxGateway(newDataHubServiceClient(config))
-			return gw.Release(context.Background(), "8f14e45f-ceea-467a-9d0c-1a2b3c4d5e6f")
+			return gw.Release(context.Background(), claimedOutboxEvent())
 		})
 	require.NoError(t, err)
 }

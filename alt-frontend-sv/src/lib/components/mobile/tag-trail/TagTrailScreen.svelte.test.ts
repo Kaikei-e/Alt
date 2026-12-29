@@ -156,6 +156,63 @@ describe("TagTrailScreen article loading", () => {
 		expect(fetchArticlesByTagMock).toHaveBeenCalledTimes(2);
 	});
 
+	it.each([
+		{
+			failure: "the articles",
+			fail: async () => {
+				fetchArticlesByTagMock.mockRejectedValueOnce(new Error("RPC failure"));
+				await page.getByRole("button", { name: "TagA" }).click();
+			},
+			says: "Failed to load articles.",
+		},
+		{
+			failure: "the tags of an article",
+			fail: async () => {
+				fetchArticlesByTagMock.mockResolvedValueOnce({
+					articles: [ARTICLE_A],
+					nextCursor: null,
+					hasMore: false,
+				});
+				streamArticleTagsMock.mockImplementation(((
+					_transport: unknown,
+					_articleId: string,
+					_onEvent: unknown,
+					onError: (error: Error) => void,
+				) => {
+					onError(new Error("RPC failure"));
+					return new AbortController();
+				}) as unknown as () => AbortController);
+				await page.getByRole("button", { name: "TagA" }).click();
+			},
+			says: "Failed to load tags.",
+		},
+		{
+			failure: "another feed",
+			fail: async () => {
+				fetchRandomFeedMock.mockRejectedValueOnce(new Error("RPC failure"));
+				await page
+					.getByRole("button", { name: /shuffle|refresh|another/i })
+					.click();
+			},
+			says: "Failed to load",
+		},
+	])(
+		"announces a failure to load $failure, with a Try again a thumb can hit",
+		async ({ fail, says }) => {
+			await page.viewport(393, 851);
+			await render(TagTrailScreen, { props: { initialFeed: INITIAL_FEED } });
+			await fail();
+
+			const alert = page.getByRole("alert");
+			await expect.element(alert).toMatchTextContent(says);
+			const { height } = alert
+				.getByRole("button", { name: "Try again" })
+				.element()
+				.getBoundingClientRect();
+			expect(height).toBeGreaterThanOrEqual(44);
+		},
+	);
+
 	it("shows an error and retries the same cursor when loading more articles fails", async () => {
 		fetchArticlesByTagMock
 			.mockResolvedValueOnce({

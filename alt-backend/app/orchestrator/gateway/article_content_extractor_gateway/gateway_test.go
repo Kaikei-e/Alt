@@ -140,7 +140,7 @@ func TestExtractArticleContent_Limit2MB(t *testing.T) {
 	assert.LessOrEqual(t, len(content), 2*1024*1024)
 }
 
-func TestExtractArticleContent_RawHTMLFallback(t *testing.T) {
+func TestExtractArticleContent_ReturnsNoContentWhenThePageHasNoArticle(t *testing.T) {
 	rawHTML := `<html><head><title>No Paragraphs</title></head><body><div>Just plain div without text parser finding article body</div></body></html>`
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -159,7 +159,7 @@ func TestExtractArticleContent_RawHTMLFallback(t *testing.T) {
 	content, title, err := gw.ExtractArticleContent(context.Background(), server.URL)
 	require.NoError(t, err)
 	assert.Equal(t, "No Paragraphs", title)
-	assert.Contains(t, content, "Just plain div")
+	assert.Empty(t, content)
 }
 
 func TestExtractArticleContent_UsesParsedURL(t *testing.T) {

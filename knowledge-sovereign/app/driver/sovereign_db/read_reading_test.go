@@ -285,7 +285,7 @@ func TestUpsertReadingQueueItem_MergeSemantics(t *testing.T) {
 				execFunc: func(_ context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
 					normalized := strings.Join(strings.Fields(sql), " ")
 					if strings.Contains(normalized, "UPDATE reading_queue_items") {
-						require.Len(t, args, 5)
+						require.Len(t, args, 6)
 						removedAt := args[2].(time.Time)
 						reason := args[3].(string)
 						seq := args[4].(int64)
@@ -336,7 +336,7 @@ func TestUpsertReadingQueueItem_MergeSemantics(t *testing.T) {
 					require.NoError(t, repo.UpsertReadingQueueItem(context.Background(), *act.upsert))
 				}
 				if act.remove != nil {
-					require.NoError(t, repo.RemoveReadingQueueItem(context.Background(), userID, articleID, act.remove.at, act.remove.reason, act.remove.seq))
+					require.NoError(t, repo.RemoveReadingQueueItem(context.Background(), userID, articleID, act.remove.at, act.remove.reason, act.remove.seq, nil))
 				}
 			}
 
@@ -362,13 +362,15 @@ func TestRemoveReadingQueueItem_SQLAndArgs(t *testing.T) {
 	articleID := uuid.New()
 	removedAt := time.Date(2026, 11, 18, 10, 0, 0, 0, time.UTC)
 
-	err := repo.RemoveReadingQueueItem(context.Background(), userID, articleID, removedAt, "read", 55)
+	startedAt := removedAt.Add(-time.Minute)
+
+	err := repo.RemoveReadingQueueItem(context.Background(), userID, articleID, removedAt, "read", 55, &startedAt)
 	require.NoError(t, err)
 	require.Len(t, mock.execCalls, 1)
 	assert.Contains(t, mock.execCalls[0].SQL, "UPDATE reading_queue_items")
 	assert.Contains(t, mock.execCalls[0].SQL, "AND removed_at IS NULL")
 	assert.Contains(t, mock.execCalls[0].SQL, "AND last_event_seq <= $5")
-	assert.Equal(t, []any{userID, articleID, removedAt, "read", int64(55)}, mock.execCalls[0].Args)
+	assert.Equal(t, []any{userID, articleID, removedAt, "read", int64(55), &startedAt}, mock.execCalls[0].Args)
 }
 
 func TestGetActiveReadingQueue_FiltersRemovedAndExpiresAsOf(t *testing.T) {

@@ -98,6 +98,11 @@ func (h *ProjectionRebuildHandler) handleRebuild(w http.ResponseWriter, r *http.
 	}
 
 	result, err := h.repo.RebuildProjection(ctx, target)
+	if errors.Is(err, sovereign_db.ErrRebuildLosesSummaries) {
+		slog.WarnContext(ctx, "projection.rebuild.refused", "target", target.Name(), "error", err)
+		http.Error(w, `{"error":"rebuild refused: `+sovereign_db.ErrRebuildLosesSummaries.Error()+`"}`, http.StatusConflict)
+		return
+	}
 	if err != nil {
 		slog.ErrorContext(ctx, "projection.rebuild.failed", "target", target.Name(), "error", err)
 		http.Error(w, `{"error":"projection rebuild failed"}`, http.StatusInternalServerError)

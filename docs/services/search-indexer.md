@@ -66,6 +66,11 @@ flowchart LR
 - 不足時は `400 Bad Request`
 - フィルター: `user_id = "<value>"` (エスケープ処理済み)
 - レスポンス: `application/json` - id, title, content, tags, score, language, published_at
+- 検索語は NFKC でそろえてから検索する。全角の英数字と全角の空白は半角と同じ結果になる ([[001218]])
+
+### Connect-RPC `SearchArticles`
+- `SearchHit` は id, title, content, tags, published_at (RFC3339。公開日が分からなければ空) を返す ([[001217]])
+- 著者は索引にも DB にも無いので返さない
 
 ### Indexing Loop (Dual-Phase)
 
@@ -90,6 +95,9 @@ flowchart LR
 recap-worker のジャンルを `recaps` インデックスへポーリングインデックスする (デフォルト間隔
 `RECAP_INDEX_INTERVAL=5m`、バッチサイズ `RECAP_INDEX_BATCH_SIZE=200`)。recap インデックスの
 `EnsureIndex` が失敗しても記事インデックスは継続する (non-fatal)。
+
+どちらの巡回も、1 回の処理で起きた panic を失敗として扱い、同じ位置から再試行する。停止の後始末は
+SIGINT と SIGTERM のどちらでも始まる ([[001219]])。
 
 ## Data Access Mode ([[000954]])
 
@@ -122,6 +130,12 @@ producer 側 (alt-data-hub) は段階4 (payload から `content`/`tags` を削�
 |-------|-------------|------------|------------|-------|
 | `articles` | `id` | `title`, `content`, `tags` | `tags`, `user_id`, `published_at`, `language` | Ranking rules は Meilisearch デフォルト (words/typo/proximity/attribute/sort/exactness)。`LocalizedAttributes` で `jpn`/`eng` を `title`/`content`/`tags` に適用 (未設定だと CJK が既定トークナイザーで分割され日本語 BM25 が 0 件になる) |
 | `recaps` | `id` | `tags`, `top_terms`, `summary`, `genre` | `genre`, `window_days` | Sortable: `executed_at`。`RECAP_WORKER_URL` 設定時のみ作成 |
+
+`articles` の `content` は、本文がタグで始まるときだけ HTML とみなし、タグを除いた文字を入れる
+(`gateway/plain_text.go`)。それ以外の本文は変えない ([[001218]])。
+
+synonyms はタグから自動で作る。カタカナの並びの途中では語を分けない。辞書は 2,000 件までで、超えたら
+短い見出しから順に、同じ長さなら文字コードの順に残す。記事の届く順には左右されない ([[001216]])。
 
 `MEILI_SEARCH_CUTOFF_MS=0` は「上限なし」を意味し、`EnsureIndex` は search cutoff の更新自体を
 スキップして Meilisearch のデフォルトのままにする。

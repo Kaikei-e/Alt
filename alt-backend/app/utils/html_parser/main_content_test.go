@@ -245,6 +245,44 @@ func TestExtract_AcceptsSecondPassWhenPlainTextDoesNotShrink(t *testing.T) {
 	}
 }
 
+// splitPage wraps every block of the article in boxes of its own, so no box holds more than a few paragraphs.
+func splitPage() string {
+	box := func(inner string) string { return `<div><div><div class="box">` + inner + `</div></div></div>` }
+	var b strings.Builder
+	for i, n := range []int{2, 4, 1, 2} {
+		topic := string(rune('甲' + i))
+		b.WriteString(box(`<h2>` + topic + `の小見出し</h2>`))
+		b.WriteString(box(paragraphs("区切り"+strings.Repeat("ア", i+1), n, 3)))
+	}
+	return `<html><head><title>図書館の本館 来春から改修</title></head><body><main><article>` +
+		box(`<h1>図書館の本館 来春から改修</h1>`) + b.String() +
+		box(`<h2>関連の話題</h2><ul><li><a href="/t/1">図書館の話題</a></li><li><a href="/t/2">町の話題</a></li></ul>`) +
+		box(`<ul>`+linkedCards(otherStories)+`</ul>`) +
+		`</article></main></body></html>`
+}
+
+func TestExtract_JoinsAnArticleSplitIntoBoxes(t *testing.T) {
+	for kind, extract := range extractors {
+		t.Run(kind, func(t *testing.T) {
+			got := extract(splitPage())
+
+			for i, n := range []int{2, 4, 1, 2} {
+				for j := range n {
+					want := fmt.Sprintf("区切り%sの第%d段落の3文目", strings.Repeat("ア", i+1), j+1)
+					if strings.Count(got, want) != 1 {
+						t.Errorf("want %q once, got: %q", want, got)
+					}
+				}
+			}
+			for _, unwanted := range append([]string{"関連の話題", "町の話題"}, otherStories...) {
+				if strings.Contains(got, unwanted) {
+					t.Errorf("kept %q, got: %q", unwanted, got)
+				}
+			}
+		})
+	}
+}
+
 func BenchmarkParseMainContent_2MB(b *testing.B) {
 	var sb strings.Builder
 	sb.WriteString(`<html><body><main><div><p>`)

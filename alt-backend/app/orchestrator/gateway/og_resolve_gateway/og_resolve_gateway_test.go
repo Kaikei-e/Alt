@@ -2,12 +2,15 @@ package og_resolve_gateway
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"alt/domain"
 
@@ -206,6 +209,48 @@ func TestFetchOgImage_RobotsFetchedOncePerHost(t *testing.T) {
 	}
 
 	assert.Equal(t, 1, robotsRequests)
+}
+
+// A grid of one publisher's cards asks at the same time, before any answer is cached.
+func TestFetchOgImage_CardsAskingTogetherShareOneRobotsRequest(t *testing.T) {
+	var robotsRequests atomic.Int32
+	asked := make(chan struct{})
+	answer := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/robots.txt" {
+			if robotsRequests.Add(1) == 1 {
+				close(asked)
+			}
+			<-answer
+			_, _ = w.Write([]byte("User-agent: *\nDisallow: /admin/\n"))
+			return
+		}
+		_, _ = w.Write([]byte(`<html><head><meta property="og:image" content="https://cdn.example.com/x.png"></head></html>`))
+	}))
+	defer srv.Close()
+	gw := newTestGateway(srv.Client())
+
+	firstCard, scrollAway := context.WithCancel(t.Context())
+	var cards sync.WaitGroup
+	cards.Go(func() { _, _, _ = gw.FetchOgImage(firstCard, srv.URL+"/posts/0") })
+	<-asked
+	for i := range 4 {
+		cards.Go(func() {
+			image, refusal, err := gw.FetchOgImage(t.Context(), fmt.Sprintf("%s/posts/%d", srv.URL, i+1))
+			if err != nil {
+				t.Error(err)
+			}
+			assert.Empty(t, refusal)
+			assert.Equal(t, "https://cdn.example.com/x.png", image)
+		})
+	}
+	time.Sleep(100 * time.Millisecond)
+	scrollAway()
+	time.Sleep(50 * time.Millisecond)
+	close(answer)
+	cards.Wait()
+
+	assert.Equal(t, int32(1), robotsRequests.Load())
 }
 
 // passthroughValidator stands in for the SSRF gate. The real validator

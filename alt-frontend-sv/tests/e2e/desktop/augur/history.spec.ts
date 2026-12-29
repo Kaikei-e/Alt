@@ -87,13 +87,40 @@ test.describe("Desktop Augur History & Conversation Detail", () => {
 			name: "Delete conversation",
 		});
 		await expect(deleteButtons).toHaveCount(2);
-		await deleteButtons.first().click();
+		// The second click of an impatient double click must not reach the next row.
+		await deleteButtons.first().dblclick();
+		const dialog = page.getByRole("dialog");
+		await expect(dialog).toContainText("What changed in Rust 2024?");
+		expect(deletedId).toBeNull();
+		await dialog.getByRole("button", { name: "Delete" }).click();
 
 		await expect.poll(() => deletedId, { timeout: 10000 }).toBe("conv-101");
 		await expect(
 			page.getByText("What changed in Rust 2024?"),
 		).not.toBeVisible();
 		await expect(page.getByText("Summarize today's AI papers")).toBeVisible();
+	});
+
+	test("marks the current screen in the sidebar and the focused conversation in the list", async ({
+		page,
+	}) => {
+		await page.route(LIST_CONVERSATIONS_PATH, (route) =>
+			fulfillJson(route, {
+				conversations: MOCK_CONVERSATIONS,
+				nextPageToken: "",
+			}),
+		);
+		await page.goto("./augur/history");
+
+		const current = page.locator("nav a[aria-current='page']");
+		await expect(current).toHaveCSS("color", "rgb(47, 79, 79)");
+
+		const row = page.getByRole("button", { name: /What changed in Rust/ });
+		await row.focus();
+		await page.keyboard.press("Tab");
+		await page.keyboard.press("Shift+Tab");
+		await expect(row).toBeFocused();
+		await expect(row).toHaveCSS("outline-style", "solid");
 	});
 
 	test("navigates from history to /augur/[id] and renders stored messages via GetConversation", async ({

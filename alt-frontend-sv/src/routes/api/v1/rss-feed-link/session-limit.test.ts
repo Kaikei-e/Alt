@@ -41,6 +41,9 @@ describe("managing feed links while auth-hub limits this session", () => {
 			if (String(input).startsWith("http://auth-hub.test")) {
 				return new Response("", { status: 429 });
 			}
+			if (String(input).endsWith("/v1/csrf-token")) {
+				return Response.json({ csrf_token: "backend-csrf" });
+			}
 			backendTokens.push(new Headers(init?.headers).get("X-Alt-Backend-Token"));
 			return Response.json([]);
 		});

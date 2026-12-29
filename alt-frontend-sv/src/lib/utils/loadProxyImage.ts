@@ -2,8 +2,7 @@
  * Status-aware loader for OG image proxy URLs.
  *
  * Fetches the proxied image through the per-host queue so it can read the HTTP
- * status: a transient rate-limit (429) or upstream blip (502/503/504) is retried
- * with backoff, while a permanent rejection (403/400/404) resolves to `absent`
+ * status: a rate-limit (429) is retried with backoff, any other refusal, also the 5xx the proxy gives for a 403 or 404, resolves to `absent`
  * immediately. This is what stops a transient failure from pinning the card to
  * the fallback gradient — the bug behind the mark-as-read regression.
  *
@@ -30,7 +29,7 @@ export interface LoadProxyImageDeps {
 	random?: () => number;
 }
 
-const RETRYABLE_STATUS = new Set([408, 425, 429, 500, 502, 503, 504]);
+const RETRYABLE_STATUS = new Set([408, 425, 429]);
 const BACKOFFS_MS = [1500, 3000]; // 2 retries
 const JITTER_MS = 400;
 
@@ -60,7 +59,7 @@ export async function loadProxyImage(
 				await res.blob();
 				return { status: "loaded" };
 			}
-			// Permanent rejection (403 / 400 / 404 / ...) — no retry.
+			// Refused (4xx) or out of reach (5xx) — no retry.
 			if (!RETRYABLE_STATUS.has(res.status)) return { status: "absent" };
 			// Retryable status: fall through to backoff.
 		} catch {

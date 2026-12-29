@@ -2,6 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
 import type { AugurConversationSummary } from "#lib/connect/index.js";
+
+vi.mock("$app/navigation", () => ({ goto: vi.fn() }));
+vi.mock("$app/state", () => ({ page: { data: {}, state: {} } }));
+
 import ConversationList from "./ConversationList.svelte";
 
 const sampleConversations: AugurConversationSummary[] = [
@@ -34,6 +38,7 @@ describe("ConversationList", () => {
 				onOpen: vi.fn(),
 				onDelete: vi.fn(),
 				onLoadMore: vi.fn(),
+				onRetry: vi.fn(),
 				onStartNew: vi.fn(),
 			},
 		});
@@ -56,6 +61,7 @@ describe("ConversationList", () => {
 				onOpen: vi.fn(),
 				onDelete: vi.fn(),
 				onLoadMore: vi.fn(),
+				onRetry: vi.fn(),
 				onStartNew: vi.fn(),
 			},
 		});
@@ -90,6 +96,7 @@ describe("ConversationList", () => {
 				onOpen,
 				onDelete,
 				onLoadMore: vi.fn(),
+				onRetry: vi.fn(),
 				onStartNew: vi.fn(),
 			},
 		});
@@ -100,7 +107,7 @@ describe("ConversationList", () => {
 		expect(onDelete).not.toHaveBeenCalled();
 	});
 
-	it("calls onDelete(id) with stopPropagation when delete button is clicked without triggering onOpen", async () => {
+	it("calls onDelete(id) once the deletion is confirmed, without triggering onOpen", async () => {
 		const onOpen = vi.fn();
 		const onDelete = vi.fn();
 
@@ -113,6 +120,7 @@ describe("ConversationList", () => {
 				onOpen,
 				onDelete,
 				onLoadMore: vi.fn(),
+				onRetry: vi.fn(),
 				onStartNew: vi.fn(),
 			},
 		});
@@ -121,6 +129,12 @@ describe("ConversationList", () => {
 			name: "Delete conversation",
 		});
 		await deleteBtn.click();
+		expect(onDelete).not.toHaveBeenCalled();
+
+		await page
+			.getByRole("dialog")
+			.getByRole("button", { name: "Delete" })
+			.click();
 
 		expect(onDelete).toHaveBeenCalledWith("conv-1");
 		expect(onOpen).not.toHaveBeenCalled();

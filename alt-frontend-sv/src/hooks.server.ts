@@ -1,5 +1,9 @@
 import { error as httpError, redirect } from "@sveltejs/kit";
-import type { Handle, HandleServerError } from "@sveltejs/kit/hooks";
+import type {
+	Handle,
+	HandleServerError,
+	ServerInit,
+} from "@sveltejs/kit/hooks";
 import {
 	isBuildScript,
 	missingBuildScriptResponse,
@@ -7,6 +11,7 @@ import {
 import { classifySafari, extractChunkHash } from "#lib/safari-error-utils.js";
 import { validateSession } from "#lib/server/auth-middleware.js";
 import { classifyOryError } from "#lib/server/error-classifier.js";
+import { logOptionalStacks } from "#lib/server/optional-stacks.js";
 import { resolveResponsiveRedirect } from "#lib/server/redirect-resolver.js";
 import {
 	buildApiErrorResponse,
@@ -25,6 +30,8 @@ import {
 const resolveOptions = {
 	filterSerializedResponseHeaders: (name: string) => name === "content-type",
 };
+
+export const init: ServerInit = logOptionalStacks;
 
 export const handle: Handle = async ({ event, resolve: resolveEvent }) => {
 	const { url } = event;

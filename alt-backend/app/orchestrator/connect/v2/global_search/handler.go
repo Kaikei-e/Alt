@@ -90,6 +90,10 @@ func toArticleSection(s *domain.ArticleSearchSection) *searchv2.ArticleSection {
 		if matched == nil {
 			matched = []string{}
 		}
+		publishedAt := ""
+		if !h.PublishedAt.IsZero() {
+			publishedAt = h.PublishedAt.UTC().Format(time.RFC3339)
+		}
 		hits[i] = &searchv2.GlobalArticleHit{
 			Id:            h.ID,
 			Title:         h.Title,
@@ -97,6 +101,7 @@ func toArticleSection(s *domain.ArticleSearchSection) *searchv2.ArticleSection {
 			Link:          h.Link,
 			Tags:          tags,
 			MatchedFields: matched,
+			PublishedAt:   publishedAt,
 		}
 	}
 	return &searchv2.ArticleSection{

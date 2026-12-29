@@ -45,11 +45,88 @@ func TestFetchFeedLinkIDByURL_ErrNoRowsReturnsNilNil(t *testing.T) {
 	mock.ExpectQuery(regexp.QuoteMeta("SELECT id FROM feed_links WHERE url = $1")).
 		WithArgs(feedURL).
 		WillReturnError(pgx.ErrNoRows)
+	mock.ExpectQuery("SELECT id, url FROM feed_links").
+		WithArgs(feedURL).
+		WillReturnRows(pgxmock.NewRows([]string{"id", "url"}))
 
 	gotID, err := repo.FetchFeedLinkIDByURL(context.Background(), feedURL)
 	require.NoError(t, err)
 	assert.Nil(t, gotID)
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+// Registration stores StripTrackingParams(url), but rows older than that rule kept what the reader typed.
+func TestFetchFeedLinkIDByURL_MatchesTheStoredSpelling(t *testing.T) {
+	wantID := uuid.NewString()
+	otherID := uuid.NewString()
+
+	tests := []struct {
+		name   string
+		asked  string
+		path   string
+		stored [][2]string
+		want   *string
+	}{
+		{
+			name:   "trailing slash dropped when stored",
+			asked:  "https://example.com/feed/",
+			path:   "https://example.com/feed",
+			stored: [][2]string{{wantID, "https://example.com/feed"}},
+			want:   &wantID,
+		},
+		{
+			name:   "trailing slash kept by an older row",
+			asked:  "https://example.com/feed",
+			path:   "https://example.com/feed",
+			stored: [][2]string{{wantID, "https://example.com/feed/"}},
+			want:   &wantID,
+		},
+		{
+			name:   "tracking parameters dropped when stored",
+			asked:  "https://example.com/feed?utm_source=x",
+			path:   "https://example.com/feed",
+			stored: [][2]string{{wantID, "https://example.com/feed"}},
+			want:   &wantID,
+		},
+		{
+			name:  "a content parameter picks its own source",
+			asked: "https://example.com/feed?hl=ja&gl=JP&utm_medium=x",
+			path:  "https://example.com/feed",
+			stored: [][2]string{
+				{otherID, "https://example.com/feed"},
+				{wantID, "https://example.com/feed?gl=JP&hl=ja"},
+			},
+			want: &wantID,
+		},
+		{
+			name:   "a different content parameter is a different source",
+			asked:  "https://example.com/feed?tag=go",
+			path:   "https://example.com/feed",
+			stored: [][2]string{{otherID, "https://example.com/feed?tag=rust"}},
+			want:   nil,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mock, err := pgxmock.NewPool()
+			require.NoError(t, err)
+			defer mock.Close()
+
+			mock.ExpectQuery(regexp.QuoteMeta("SELECT id FROM feed_links WHERE url = $1")).
+				WithArgs(tt.asked).
+				WillReturnError(pgx.ErrNoRows)
+			rows := pgxmock.NewRows([]string{"id", "url"})
+			for _, row := range tt.stored {
+				rows.AddRow(row[0], row[1])
+			}
+			mock.ExpectQuery("SELECT id, url FROM feed_links").WithArgs(tt.path).WillReturnRows(rows)
+
+			got, err := (&FeedRepository{pool: mock}).FetchFeedLinkIDByURL(context.Background(), tt.asked)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
 }
 
 func TestFetchFeedLinkIDByURL_QueryErrorPropagated(t *testing.T) {

@@ -28,10 +28,32 @@ let {
 	onConfirm,
 	onCancel,
 }: Props = $props();
+
+// Browsers count two clicks within 500 ms as a double click, whose second half can land here when the dialog opens under the pointer.
+const DOUBLE_CLICK_MS = 500;
+let armed = $state(false);
+
+$effect(() => {
+	if (!open) return;
+	const timer = setTimeout(() => {
+		armed = true;
+	}, DOUBLE_CLICK_MS);
+	return () => {
+		clearTimeout(timer);
+		armed = false;
+	};
+});
 </script>
 
-<Dialog bind:open>
-	<DialogContent data-testid="confirm-action-dialog">
+<Dialog
+	bind:open={() => open, (next) => {
+		if (!next) onCancel();
+	}}
+>
+	<DialogContent
+		data-testid="confirm-action-dialog"
+		interactOutsideBehavior="ignore"
+	>
 		<DialogHeader>
 			<DialogTitle>{title}</DialogTitle>
 			<DialogDescription>{description}</DialogDescription>
@@ -42,6 +64,7 @@ let {
 				variant={variant === "danger" ? "destructive" : "default"}
 				size="sm"
 				data-testid="confirm-action-confirm"
+				disabled={!armed}
 				onclick={onConfirm}
 			>
 				{confirmLabel}
