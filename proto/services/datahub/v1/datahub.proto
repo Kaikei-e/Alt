@@ -1494,7 +1494,7 @@ message ResolveFeedLinkIDByURLResponse {
 }
 
 message ListFeedLinkDomainsRequest {
-  // Also return the hosts of articles and feed items from the last 30 days.
+  // Also return the hosts of all saved articles and of feed items from the last 30 days.
   bool include_recent_content = 1;
 }
 

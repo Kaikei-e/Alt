@@ -10592,7 +10592,7 @@ func (x *ResolveFeedLinkIDByURLResponse) GetFeedLinkId() string {
 
 type ListFeedLinkDomainsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Also return the hosts of articles and feed items from the last 30 days.
+	// Also return the hosts of all saved articles and of feed items from the last 30 days.
 	IncludeRecentContent bool `protobuf:"varint,1,opt,name=include_recent_content,json=includeRecentContent,proto3" json:"include_recent_content,omitempty"`
 	unknownFields        protoimpl.UnknownFields
 	sizeCache            protoimpl.SizeCache
