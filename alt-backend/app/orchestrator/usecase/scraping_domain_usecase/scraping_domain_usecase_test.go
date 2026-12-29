@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
@@ -548,4 +549,40 @@ func TestScrapingDomainUsecase_EnsureDomainsFromFeedLinks_SetsDefaultAIUse(t *te
 // Helper function
 func boolPtr(b bool) *bool {
 	return &b
+}
+
+func TestRefreshAllRobotsTxt_ReadsTheOldestFirst(t *testing.T) {
+	logger.InitLogger()
+	ctrl := gomock.NewController(t)
+	domainPort := mocks.NewMockScrapingDomainPort(ctrl)
+	robotsPort := mocks.NewMockRobotsTxtFetcherPort(ctrl)
+
+	now := time.Now()
+	older := now.Add(-48 * time.Hour)
+	site := func(name string, fetchedAt *time.Time) *domain.ScrapingDomain {
+		return &domain.ScrapingDomain{ID: uuid.New(), Domain: name, Scheme: "https", RobotsTxtFetchedAt: fetchedAt}
+	}
+	sites := []*domain.ScrapingDomain{site("a.example", &now), site("b.example", &older), site("c.example", nil)}
+	byID := map[uuid.UUID]*domain.ScrapingDomain{}
+	for _, s := range sites {
+		byID[s.ID] = s
+	}
+	domainPort.EXPECT().List(gomock.Any(), 0, 50).Return(sites, nil)
+	domainPort.EXPECT().GetByID(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, id uuid.UUID) (*domain.ScrapingDomain, error) {
+		return byID[id], nil
+	}).Times(3)
+	domainPort.EXPECT().Save(gomock.Any(), gomock.Any()).Return(nil).Times(3)
+
+	var order []string
+	robotsPort.EXPECT().FetchRobotsTxt(gomock.Any(), gomock.Any(), "https").DoAndReturn(func(_ context.Context, host, _ string) (*domain.RobotsTxt, error) {
+		order = append(order, host)
+		return &domain.RobotsTxt{StatusCode: 200}, nil
+	}).Times(3)
+
+	if err := NewScrapingDomainUsecaseWithRobotsTxt(domainPort, robotsPort).RefreshAllRobotsTxt(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"c.example", "b.example", "a.example"}; !slices.Equal(order, want) {
+		t.Fatalf("read order = %v, want %v", order, want)
+	}
 }

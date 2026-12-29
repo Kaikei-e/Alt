@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -284,6 +285,56 @@ func TestScrapingDomain_AcceptsAutomaticAI(t *testing.T) {
 			want: true,
 		},
 		{
+			name: "everyone turned away and no search or answer AI named",
+			domain: &ScrapingDomain{
+				AIUse:               AIUseFollowSite,
+				RobotsTxtLastStatus: intPtr(200),
+				RobotsTxtFetchedAt:  timePtr(now),
+				RobotsTxtContent:    strPtr("User-agent: *\nDisallow: /\n\nUser-agent: GPTBot\nDisallow: /"),
+			},
+			want: false,
+		},
+		{
+			name: "everyone turned away except from some paths",
+			domain: &ScrapingDomain{
+				AIUse:               AIUseFollowSite,
+				RobotsTxtLastStatus: intPtr(200),
+				RobotsTxtFetchedAt:  timePtr(now),
+				RobotsTxtContent:    strPtr("User-agent: *\nDisallow: /\nAllow: /images/"),
+			},
+			want: false,
+		},
+		{
+			name: "everyone turned away and let back in",
+			domain: &ScrapingDomain{
+				AIUse:               AIUseFollowSite,
+				RobotsTxtLastStatus: intPtr(200),
+				RobotsTxtFetchedAt:  timePtr(now),
+				RobotsTxtContent:    strPtr("User-agent: *\nDisallow: /\nAllow: /"),
+			},
+			want: true,
+		},
+		{
+			name: "named AI welcome even if another one falls under the wildcard",
+			domain: &ScrapingDomain{
+				AIUse:               AIUseFollowSite,
+				RobotsTxtLastStatus: intPtr(200),
+				RobotsTxtFetchedAt:  timePtr(now),
+				RobotsTxtContent:    strPtr("User-agent: *\nDisallow: /\n\nUser-agent: ChatGPT-User\nUser-agent: Claude-User\nAllow: /\n"),
+			},
+			want: true,
+		},
+		{
+			name: "named AI turned away while everyone else is welcome",
+			domain: &ScrapingDomain{
+				AIUse:               AIUseFollowSite,
+				RobotsTxtLastStatus: intPtr(200),
+				RobotsTxtFetchedAt:  timePtr(now),
+				RobotsTxtContent:    strPtr("User-agent: *\nAllow: /\n\nUser-agent: Claude-User\nDisallow: /\n"),
+			},
+			want: false,
+		},
+		{
 			name: "ChatGPT-User disallowed",
 			domain: &ScrapingDomain{
 				AIUse:               AIUseFollowSite,
@@ -531,5 +582,17 @@ func TestScrapingDomain_AcceptsAutomaticAI(t *testing.T) {
 				t.Fatalf("AcceptsAutomaticAI() = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestRobotsBlocksAutomaticAI_RepeatedLinesStayCheap(t *testing.T) {
+	content := strings.Repeat("User-agent: Claude-User\n", 10_000) + strings.Repeat("Disallow: /\n", 20_000)
+
+	start := time.Now()
+	if !robotsBlocksAutomaticAI(content) {
+		t.Fatal("want the site to turn AI away")
+	}
+	if took := time.Since(start); took > 100*time.Millisecond {
+		t.Fatalf("reading repeated lines took %s", took)
 	}
 }
