@@ -91,6 +91,13 @@ func (s *articleSummarizerService) SummarizeArticles(ctx context.Context, batchS
 			continue
 		}
 
+		if article.ReadingOnly {
+			s.logger.InfoContext(ctx, "skipping article summarization",
+				"article_id", article.ID,
+				"reason", "reading_only")
+			continue
+		}
+
 		// Generate summary using external API with LOW priority (batch operation)
 		summarizedContent, err := s.apiRepo.SummarizeArticle(ctx, article, "low")
 		if err != nil {
