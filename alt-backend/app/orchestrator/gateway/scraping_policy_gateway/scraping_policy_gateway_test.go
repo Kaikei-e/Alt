@@ -150,7 +150,8 @@ func TestScrapingPolicyGateway_CanFetchArticle_DefaultPolicy(t *testing.T) {
 	mockRepo.On("Save", mock.Anything, mock.MatchedBy(func(sd *domain.ScrapingDomain) bool {
 		return sd.Domain == "example.com" &&
 			sd.AllowFetchBody == true &&
-			sd.ForceRespectRobots == true
+			sd.ForceRespectRobots == true &&
+			sd.AIUse == domain.AIUseFollowSite
 	})).Return(nil)
 
 	gateway := &ScrapingPolicyGateway{

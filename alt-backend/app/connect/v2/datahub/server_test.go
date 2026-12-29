@@ -14,6 +14,7 @@ import (
 	"alt/dataplane/usecase/create_tag_set_version_usecase"
 	"alt/dataplane/usecase/outbox_usecase"
 	"alt/dataplane/usecase/push_delivery_usecase"
+	"alt/dataplane/usecase/source_use_usecase"
 	datahubdi "alt/di/datahub"
 	"alt/orchestrator/usecase/fetch_recent_articles_usecase"
 	"alt/shared/driver/sovereign_client"
@@ -90,6 +91,8 @@ func components() *datahubdi.DataHubComponents {
 		PushSubscriptionGateway: datahub_capability_gateway.NewPushSubscriptionGateway(nil),
 		PushDeliveryUsecase: push_delivery_usecase.NewPushDeliveryUsecase(
 			datahub_capability_gateway.NewPushDeliveryGateway(nil)),
+		SourceUseUsecase: source_use_usecase.NewSourceUseUsecase(
+			datahub_capability_gateway.NewScrapingPolicyGateway(nil)),
 	}
 }
 
@@ -102,6 +105,12 @@ func withoutSovereignClient() *datahubdi.DataHubComponents {
 func withoutCreateTagSetVersionUsecase() *datahubdi.DataHubComponents {
 	c := components()
 	c.CreateTagSetVersionUsecase = nil
+	return c
+}
+
+func withoutSourceUseUsecase() *datahubdi.DataHubComponents {
+	c := components()
+	c.SourceUseUsecase = nil
 	return c
 }
 
@@ -177,6 +186,10 @@ func TestSetupConnectHandlers_RefusesToMountWithoutTheAbsorbedRESTCapabilities(t
 		{
 			name:      "no create tag set version usecase",
 			container: withoutCreateTagSetVersionUsecase(),
+		},
+		{
+			name:      "no source use usecase",
+			container: withoutSourceUseUsecase(),
 		},
 	}
 

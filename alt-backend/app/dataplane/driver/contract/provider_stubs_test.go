@@ -412,6 +412,10 @@ func startStubServer(t *testing.T) int {
 		"count": 1,
 	}))
 
+	dataHubProcedure(mux, "ListAIMaterialHosts", jsonPost(map[string]interface{}{
+		"hosts": []string{"example.com"},
+	}))
+
 	// ---- alt-butterfly-facade proxy targets (Connect-RPC, JSON wire format) ----
 	// BFF unit-tests its proxy by speaking Connect-RPC directly to alt-backend.
 	// Only the 404 path is covered by the consumer pact.

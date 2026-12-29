@@ -511,6 +511,29 @@ func TestScrapingDomainUsecase_EnsureDomainsFromFeedLinks_NoRepository(t *testin
 	assert.Contains(t, err.Error(), "feedLinkDomainPort not available")
 }
 
+func TestScrapingDomainUsecase_EnsureDomainsFromFeedLinks_SetsDefaultAIUse(t *testing.T) {
+	logger.InitLogger()
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	mockDomainPort := mocks.NewMockScrapingDomainPort(ctrl)
+	mockFeedLinkPort := mocks.NewMockFeedLinkDomainPort(ctrl)
+	uc := NewScrapingDomainUsecaseWithFeedLinkDomain(mockDomainPort, nil, mockFeedLinkPort)
+
+	mockFeedLinkPort.EXPECT().ListFeedLinkDomains(gomock.Any()).
+		Return([]domain.FeedLinkDomain{{Domain: "example.com", Scheme: "https"}}, nil)
+	mockDomainPort.EXPECT().GetByDomain(gomock.Any(), "example.com").Return(nil, nil)
+	var saved *domain.ScrapingDomain
+	mockDomainPort.EXPECT().Save(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, sd *domain.ScrapingDomain) error {
+		saved = sd
+		return nil
+	})
+
+	require.NoError(t, uc.EnsureDomainsFromFeedLinks(t.Context()))
+	require.NotNil(t, saved)
+	assert.Equal(t, domain.AIUseFollowSite, saved.AIUse)
+}
+
 // Helper function
 func boolPtr(b bool) *bool {
 	return &b

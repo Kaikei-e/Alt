@@ -477,6 +477,7 @@ func TestRequirePeerProcedure_ExactPeerAllowlist(t *testing.T) {
 			allowed: []string{
 				"FetchArticlesByTag",
 				"FetchTagCloud",
+				"ListAIMaterialHosts",
 				"ListRecentArticles",
 			},
 			denied: []string{"SaveArticleSummary", "ClaimNotificationBatch"},

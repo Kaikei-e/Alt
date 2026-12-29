@@ -652,6 +652,67 @@ func TestUpdateScrapingDomainPolicyRejectsMalformedID(t *testing.T) {
 	assert.Nil(t, f.scraping.update)
 }
 
+func TestScrapingDomainAIUseConversionAndValidation(t *testing.T) {
+	t.Run("SaveScrapingDomain defaults empty ai_use to follow_site", func(t *testing.T) {
+		h, _ := newMediaHandler(mediaFakes{})
+		resp, err := h.SaveScrapingDomain(context.Background(),
+			connect.NewRequest(&datahubv1.SaveScrapingDomainRequest{
+				ScrapingDomain: &datahubv1.ScrapingDomain{Domain: "example.com", Scheme: "https"},
+			}))
+		require.NoError(t, err)
+		assert.Equal(t, "follow_site", resp.Msg.GetScrapingDomain().GetAiUse())
+	})
+
+	t.Run("SaveScrapingDomain rejects unknown ai_use", func(t *testing.T) {
+		h, _ := newMediaHandler(mediaFakes{})
+		_, err := h.SaveScrapingDomain(context.Background(),
+			connect.NewRequest(&datahubv1.SaveScrapingDomainRequest{
+				ScrapingDomain: &datahubv1.ScrapingDomain{Domain: "example.com", Scheme: "https", AiUse: "bogus"},
+			}))
+		require.Error(t, err)
+		assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+	})
+
+	t.Run("UpdateScrapingDomainPolicy forwards valid ai_use", func(t *testing.T) {
+		h, f := newMediaHandler(mediaFakes{})
+		val := "off"
+		_, err := h.UpdateScrapingDomainPolicy(context.Background(),
+			connect.NewRequest(&datahubv1.UpdateScrapingDomainPolicyRequest{
+				Id:     "2b1c3d4e-5f60-4711-8899-aabbccddeeff",
+				Update: &datahubv1.ScrapingPolicyUpdate{AiUse: &val},
+			}))
+		require.NoError(t, err)
+		require.NotNil(t, f.scraping.update)
+		require.NotNil(t, f.scraping.update.AIUse)
+		assert.Equal(t, domain.AIUseOff, *f.scraping.update.AIUse)
+	})
+
+	t.Run("UpdateScrapingDomainPolicy rejects invalid ai_use", func(t *testing.T) {
+		for _, bad := range []string{"", "bogus"} {
+			h, f := newMediaHandler(mediaFakes{})
+			val := bad
+			_, err := h.UpdateScrapingDomainPolicy(context.Background(),
+				connect.NewRequest(&datahubv1.UpdateScrapingDomainPolicyRequest{
+					Id:     "2b1c3d4e-5f60-4711-8899-aabbccddeeff",
+					Update: &datahubv1.ScrapingPolicyUpdate{AiUse: &val},
+				}))
+			require.Error(t, err)
+			assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+			assert.Nil(t, f.scraping.update)
+		}
+	})
+
+	t.Run("GetScrapingDomainByDomain emits ai_use", func(t *testing.T) {
+		h, _ := newMediaHandler(mediaFakes{scraping: &fakeScrapingPort{
+			byDomain: &domain.ScrapingDomain{Domain: "example.com", AIUse: domain.AIUseOnRequest},
+		}})
+		resp, err := h.GetScrapingDomainByDomain(context.Background(),
+			connect.NewRequest(&datahubv1.GetScrapingDomainByDomainRequest{Domain: "example.com"}))
+		require.NoError(t, err)
+		assert.Equal(t, "on_request", resp.Msg.GetScrapingDomain().GetAiUse())
+	})
+}
+
 func TestDeclinedDomainProceduresRequireBothArguments(t *testing.T) {
 	h, _ := newMediaHandler(mediaFakes{})
 	ctx := context.Background()

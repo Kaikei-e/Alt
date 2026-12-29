@@ -232,3 +232,32 @@ func TestScrapingPolicyUpdateToProto_AllowCacheDaysClampsOnOverflow(t *testing.T
 	require.NotNil(t, got.AllowCacheDays)
 	assert.Equal(t, int32(7), got.GetAllowCacheDays())
 }
+
+func TestScrapingDomainAIUseConversion(t *testing.T) {
+	sd, err := scrapingDomainFromProto(&datahubv1.ScrapingDomain{Domain: "example.com"})
+	require.NoError(t, err)
+	assert.Equal(t, domain.AIUseFollowSite, sd.AIUse)
+
+	for _, val := range []domain.AIUse{domain.AIUseFollowSite, domain.AIUseOnRequest, domain.AIUseOff} {
+		msg := scrapingDomainToProto(&domain.ScrapingDomain{Domain: "example.com", AIUse: val})
+		assert.Equal(t, string(val), msg.GetAiUse())
+
+		roundTrip, err := scrapingDomainFromProto(msg)
+		require.NoError(t, err)
+		assert.Equal(t, val, roundTrip.AIUse)
+	}
+
+	emptyMsg := scrapingDomainToProto(&domain.ScrapingDomain{Domain: "example.com"})
+	assert.Equal(t, string(domain.AIUseFollowSite), emptyMsg.GetAiUse())
+
+	_, err = scrapingDomainFromProto(&datahubv1.ScrapingDomain{Domain: "example.com", AiUse: "bogus"})
+	require.Error(t, err)
+
+	aiUse := domain.AIUseOnRequest
+	uMsg := scrapingPolicyUpdateToProto(&domain.ScrapingPolicyUpdate{AIUse: &aiUse})
+	require.NotNil(t, uMsg.AiUse)
+	assert.Equal(t, "on_request", uMsg.GetAiUse())
+
+	uNil := scrapingPolicyUpdateToProto(&domain.ScrapingPolicyUpdate{})
+	assert.Nil(t, uNil.AiUse)
+}
