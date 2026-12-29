@@ -211,7 +211,11 @@ func (g *FetchArticleTagsGateway) FetchArticleTags(ctx context.Context, articleI
 		if readErr != nil {
 			return nil, readErr
 		}
-		if !g.allowsAutomaticAI(sfCtx, articleID, article.URL) {
+		allowed, allowErr := g.allowsAutomaticAI(sfCtx, articleID, article.URL)
+		if allowErr != nil {
+			return nil, allowErr
+		}
+		if !allowed {
 			return []*domain.FeedTag{}, nil
 		}
 
@@ -266,26 +270,28 @@ func (g *FetchArticleTagsGateway) readArticleForTagging(ctx context.Context, art
 	return article, nil
 }
 
-func (g *FetchArticleTagsGateway) allowsAutomaticAI(ctx context.Context, articleID, rawURL string) bool {
-	parsedURL, err := url.Parse(strings.TrimSpace(rawURL))
-	if err != nil || strings.TrimSpace(parsedURL.Hostname()) == "" {
+func (g *FetchArticleTagsGateway) allowsAutomaticAI(ctx context.Context, articleID, rawURL string) (bool, error) {
+	var host string
+	if parsedURL, err := url.Parse(strings.TrimSpace(rawURL)); err == nil {
+		host = strings.ToLower(strings.TrimSpace(parsedURL.Hostname()))
+	}
+	if host == "" {
 		logger.Logger.WarnContext(ctx, "skipping on-the-fly tag generation: invalid article URL",
 			"articleID", articleID, "url", rawURL)
-		return false
+		return false, nil
 	}
-	host := strings.ToLower(parsedURL.Hostname())
 	sd, err := g.domains.GetByDomain(ctx, host)
 	if err != nil {
 		logger.Logger.WarnContext(ctx, "source policy lookup failed, skipping on-the-fly tag generation",
 			"articleID", articleID, "domain", host, "error", err)
-		return false
+		return false, fmt.Errorf("lookup source policy for %s: %w", host, err)
 	}
 	if !sd.AcceptsAutomaticAI() {
 		logger.Logger.DebugContext(ctx, "skipping on-the-fly tag generation: source policy does not accept automatic AI",
 			"articleID", articleID, "domain", host)
-		return false
+		return false, nil
 	}
-	return true
+	return true, nil
 }
 
 // generateAndPersistTags fetches article content, generates tags via mq-hub, and persists them.

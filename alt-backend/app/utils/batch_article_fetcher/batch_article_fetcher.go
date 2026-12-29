@@ -1,17 +1,22 @@
 package batch_article_fetcher
 
 import (
+	"alt/domain"
 	"alt/orchestrator/gateway/fetch_article_gateway"
 	"alt/orchestrator/port/scraping_policy_port"
 	"alt/orchestrator/usecase/fetch_article_usecase"
 	"alt/utils/html_parser"
 	"alt/utils/rate_limiter"
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"sync"
+	"time"
 )
+
+const maxCrawlDelayWaits = 3
 
 // FetchResult represents the result of fetching a single article
 type FetchResult struct {
@@ -123,7 +128,7 @@ func (b *BatchArticleFetcher) processDomainGroup(ctx context.Context, domain str
 			mu.Unlock()
 			continue
 		}
-		if policyErr := fetch_article_usecase.CheckCanFetch(ctx, b.scrapingPolicy, parsedURL); policyErr != nil {
+		if policyErr := b.checkCanFetchWithWait(ctx, parsedURL); policyErr != nil {
 			mu.Lock()
 			results[urlStr] = &FetchResult{Error: policyErr}
 			mu.Unlock()
@@ -159,5 +164,32 @@ func (b *BatchArticleFetcher) processDomainGroup(ctx context.Context, domain str
 			Error:   err,
 		}
 		mu.Unlock()
+	}
+}
+
+func (b *BatchArticleFetcher) checkCanFetchWithWait(ctx context.Context, parsedURL *url.URL) error {
+	for waits := 0; ; waits++ {
+		policyErr := fetch_article_usecase.CheckCanFetch(ctx, b.scrapingPolicy, parsedURL)
+		if policyErr == nil {
+			return nil
+		}
+		var rateErr *domain.RateLimitedError
+		if !errors.As(policyErr, &rateErr) || waits >= maxCrawlDelayWaits {
+			return policyErr
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		wait := rateErr.RetryAfter
+		if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) < wait {
+			return policyErr
+		}
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
 	}
 }

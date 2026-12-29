@@ -39,8 +39,7 @@ func addDomainFromURL(domainMap map[string]domain.FeedLinkDomain, rawURL string,
 	return true
 }
 
-// ListFeedLinkDomains extracts unique domains from feed_links table
-// Groups by domain and scheme, extracting hostname from URLs
+// ListFeedLinkDomains extracts unique domains from feed_links, article_heads, and optionally all non-deleted articles and recent feeds.
 func (r *FeedRepository) ListFeedLinkDomains(ctx context.Context, includeRecentContent bool) ([]domain.FeedLinkDomain, error) {
 	rows, err := r.pool.Query(ctx, "SELECT DISTINCT url FROM feed_links WHERE url IS NOT NULL AND url != ''")
 	if err != nil {
@@ -89,7 +88,7 @@ func (r *FeedRepository) ListFeedLinkDomains(ctx context.Context, includeRecentC
 
 	if includeRecentContent {
 		if err := r.collectRecentURLs(ctx, domainMap,
-			"SELECT DISTINCT url FROM articles WHERE url IS NOT NULL AND url != '' AND deleted_at IS NULL AND created_at >= NOW() - INTERVAL '30 days'",
+			"SELECT DISTINCT url FROM articles WHERE url IS NOT NULL AND url != '' AND deleted_at IS NULL",
 			"article"); err != nil {
 			return nil, err
 		}

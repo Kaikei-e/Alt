@@ -325,6 +325,13 @@ func (h *Handler) QueueSummarize(
 		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("failed to queue summarization job"))
 	}
 	if !shouldQueue {
+		if origin == domain.SummarizeOriginUser && reason == "in_flight" {
+			// Hand a waiting system job to the reader before answering.
+			if _, err := h.jobRepo.CreateJob(ctx, articleID, origin); err != nil {
+				h.logger.ErrorContext(ctx, "failed to queue summarization job", "error", err, "article_id", articleID)
+				return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("failed to queue summarization job"))
+			}
+		}
 		h.logger.InfoContext(ctx, "skipping summarization job creation", "article_id", articleID, "reason", reason)
 		return connect.NewResponse(&preprocessorv2.QueueSummarizeResponse{
 			JobId:   "",
