@@ -188,6 +188,9 @@ func TestRunAdrReadFirstHoldReceiptGuidanceAndIsolation(t *testing.T) {
 		"docdag context 000979 --section Consequences",
 		"docdag query --binding --where affected_services=contains:<svc> --fields id,title,status",
 		"docdag resolve 000979 --fields id,title,status",
+		"./scripts/altharness/alt-harness adr-search '<pattern>'  # search ADR text with a complete count (-l: headers only, -i: ignore case)",
+		"Read tool",
+		"Edit tool",
 		"once per session",
 	} {
 		if !strings.Contains(msg, want) {
@@ -222,6 +225,9 @@ func TestRunAdrReadFirstHoldReceiptGuidanceAndIsolation(t *testing.T) {
 		"docdag context <id>",
 		"docdag context <id> --section Consequences",
 		"docdag resolve <id> --fields id,title,status",
+		"./scripts/altharness/alt-harness adr-search '<pattern>'  # search ADR text with a complete count (-l: headers only, -i: ignore case)",
+		"Read tool",
+		"Edit tool",
 		"once per session",
 	} {
 		if !strings.Contains(globMsg, want) {

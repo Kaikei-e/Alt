@@ -16,7 +16,7 @@ Alt の ADR は **2 段階ライフサイクル（Phase 1 実装前ドラフト 
 - [ ] 1. 現行契約確認: 変更スコープの binding ADR を `docdag context <id> --depth 2 --budget 1500` で確認する。既存 binding ADR と矛盾・置換する場合は **ここで作業を止め、ユーザ承認を得る**
 - [ ] 2. 採番: `docdag new "<ADR タイトル>" --dry-run --format json` で空き番号とパスを取得
 - [ ] 3. ドラフト執筆: `docs/ADR/template.md` の見出し順に従い、`status: proposed` / `## Status\n\nProposed` で `docs/ADR/NNNNNN.md` を作成。**`depends-on` または `supersedes` に記載する各 ID は、題名や他者（人間・エージェント）の要約だけで選ばず、辺を追加する前に必ず 1 本ずつ `docdag context <id>`（必要に応じて `--section Consequences` 等）で `Decision` を読むこと**。読んだ結果、依存先の決定と新 ADR の間に緊張関係があれば `## Context` または `## Decision` に明記する（既存 ADR 置換予定時は本文に `[[000NNN]]` を明記し、frontmatter の `supersedes:` はまだ省略する — §2.2 参照）
-- [ ] 4. 検証: `docdag validate --touching docs/ADR/NNNNNN.md`（findings が 0 になるまで修正して再検証）
+- [ ] 4. 検証: `docdag validate --touching docs/ADR/NNNNNN.md`（findings が 0 になるまで修正して再検証。下書きの修正には Edit ツール、読み直しには Read ツールを使い、`sed` / `grep` / `cat` は使わない）
 - [ ] 5. 実装へ進む: 検証済みの `docs/ADR/NNNNNN.md` が作業ツリーに存在すれば `alt-harness preflight` ゲートは自動通過する
 
 #### Phase 2: `--finalize`（実装・テスト green 後の確定昇格）

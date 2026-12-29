@@ -76,7 +76,7 @@ All module and repository static checks run through a single entry point (identi
 - **What**: Typed directed graph validator, rule linter, and query CLI (`docdag`, configured in `docdag.yaml`) enforcing DAG invariants and section structure across `docs/ADR/`.
 - **Use when / Commands**:
   - Starting any production code change (feature, bug fix, refactor): across Claude Code (`.claude/settings.json`), `agy-cli` (`.agents/hooks.json`), and Codex (`.codex/hooks.json`), `alt-harness preflight` blocks production edits until `docdag validate` passes AND a valid new/updated `docs/ADR/NNNNNN.md` exists (`docs/**`, `docdag.yaml`, and test files are exempt; no blind retry or `--skip`); without hooks, run `./scripts/altharness/alt-harness preflight <paths>` before editing.
-  - Exploring ADR context, prerequisites, or blast radius before planning or reviewing (query the graph instead of grepping `docs/ADR/`): `docdag context <id> --depth 2 --budget 1500`, `docdag query --binding --fields id,title,status,path`, `docdag query <id>`, `docdag query <id> --ancestors`, `docdag resolve <id>`.
+  - Exploring ADR context, prerequisites, or blast radius before planning or reviewing (query the graph instead of grepping `docs/ADR/`): `docdag context <id> --depth 2 --budget 1500`, `docdag query --binding --fields id,title,status,path`, `docdag query <id>`, `docdag query <id> --ancestors`, `docdag resolve <id>`, and `./scripts/altharness/alt-harness adr-search '<pattern>'` for text search across ADR bodies.
   - 2-phase ADR lifecycle (`alt-adr-writer`): before production edits, allocate the next 6-digit ID via `docdag new "<title>" --dry-run --format json`, draft `docs/ADR/NNNNNN.md` from `docs/ADR/template.md` with `status: proposed`, and validate with `docdag validate --touching docs/ADR/NNNNNN.md`; after tests pass, promote to `status: accepted` (for approved supersessions, omit `supersedes:` in the `proposed` draft and add `supersedes:` + old ADR `status: superseded` together at `accepted`).
   - Modifying `docs/ADR/**` or `docdag.yaml`: settled ADRs are append-only (`--immutable-since origin/main`); only frontmatter `status: superseded` may be updated on a superseded ADR.
 - **Verify**: `docdag validate && docdag lint --strict` (and `docdag validate --immutable-since origin/main` before finishing any `docs/ADR/` or `docdag.yaml` change).
@@ -101,7 +101,7 @@ All module and repository static checks run through a single entry point (identi
 ## Planning
 
 Obsidian vault (`docs/`) — ADRs (see `docs/ADR/`), plans, runbooks, reviews. Run `/plan-context-loader`
-before designing; it loads the canonical contracts and searches `docs/ADR/` directly.
+before designing; it loads the canonical contracts and queries `docs/ADR/` via `docdag` and `alt-harness adr-search`.
 
 ## Immutable Data Model Invariants
 

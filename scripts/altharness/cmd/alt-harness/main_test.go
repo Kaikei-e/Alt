@@ -1,10 +1,13 @@
 package main
 
 import (
+	"alt/scripts/altharness/internal/fsperm"
 	"alt/scripts/altharness/internal/guards"
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -43,7 +46,7 @@ func TestHelpListsAllSubcommands(t *testing.T) {
 		"guard-exec", "guard-scope", "guard-ops", "guard-protected", "guard-event-time", "guard-adr-read",
 		"harness-run", "agy-hook", "lint-changed", "comment-check", "preflight", "pytest-rand",
 		"verify-claims", "verify-diff", "verify-golden", "verify-live", "frontend-e2e", "flaky-hunt",
-		"loop-review", "loop-eval", "loop-correct", "affected", "gate",
+		"loop-review", "loop-eval", "loop-correct", "affected", "adr-search", "gate",
 	}
 	help := out.String()
 	for _, cmd := range want {
@@ -82,6 +85,7 @@ func TestWiredSubcommandsHelpAndErrors(t *testing.T) {
 		{"lint-changed help", []string{"lint-changed", "--help"}, 0, "lint-changed", ""},
 		{"comment-check help", []string{"comment-check", "--help"}, 0, "comment-check", ""},
 		{"affected help", []string{"affected", "--help"}, 0, "affected", ""},
+		{"adr-search help", []string{"adr-search", "--help"}, 0, "adr-search", ""},
 		{"lang missing", []string{"lang"}, 2, "", "usage: alt-harness lang"},
 		{"lang unknown", []string{"lang", "bogus"}, 2, "", "unknown language runner"},
 		{"gate bad arity", []string{"gate"}, 2, "", "usage: alt-harness gate"},
@@ -122,5 +126,96 @@ func TestResolveRepoRootFromSubdir(t *testing.T) {
 	}
 	if filepath.Clean(got) != wantRoot {
 		t.Fatalf("resolveRepoRoot()=%q, want %q", got, wantRoot)
+	}
+}
+
+func TestAdrReadReceiptSurvivesCompactAndClearsOnStartup(t *testing.T) {
+	tmp := t.TempDir()
+	stateDir := filepath.Join(tmp, "state")
+	repo := filepath.Join(tmp, "repo")
+	binDir := filepath.Join(tmp, "bin")
+	for _, d := range []string{stateDir, repo, binDir} {
+		if err := os.MkdirAll(d, fsperm.Dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, gargs := range [][]string{
+		{"init", "-q", "-b", "main"},
+		{"config", "user.name", "Test"},
+		{"config", "user.email", "test@example.com"},
+		{"config", "commit.gpgsign", "false"},
+	} {
+		cmd := exec.Command("git", gargs...)
+		cmd.Dir = repo
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", gargs, err, out)
+		}
+	}
+	stubDocdag := filepath.Join(binDir, "docdag")
+	if err := fsperm.WriteExecutable(stubDocdag, []byte("#!/bin/sh\necho 'OK: 0 docs, 0 typed edges, no cycles'\n")); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("ALT_ADR_PREFLIGHT_STATE_DIR", stateDir)
+	t.Setenv("ALT_ADR_PREFLIGHT", "")
+	t.Setenv("CLAUDE_PROJECT_DIR", repo)
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	makeBash := func(agentID string) string {
+		p := map[string]any{
+			"hook_event_name": "PreToolUse",
+			"tool_name":       "Bash",
+			"cwd":             repo,
+			"session_id":      "sess-e2e",
+			"tool_input":      map[string]any{"command": "cat docs/ADR/000979.md"},
+		}
+		if agentID != "" {
+			p["agent_id"] = agentID
+		}
+		raw, _ := json.Marshal(p)
+		return string(raw)
+	}
+	makeStart := func(source string) string {
+		raw, _ := json.Marshal(map[string]any{
+			"hook_event_name": "SessionStart",
+			"cwd":             repo,
+			"session_id":      "sess-e2e",
+			"source":          source,
+		})
+		return string(raw)
+	}
+
+	runCmd := func(cmdArgs []string, stdin string) int {
+		var out, errb bytes.Buffer
+		return run(context.Background(), cmdArgs, strings.NewReader(stdin), &out, &errb)
+	}
+
+	if rc := runCmd([]string{"guard-adr-read"}, makeBash("agent-a")); rc != 2 {
+		t.Fatalf("agent-a initial hold rc=%d want 2", rc)
+	}
+	if rc := runCmd([]string{"guard-adr-read"}, makeBash("agent-b")); rc != 2 {
+		t.Fatalf("agent-b initial hold rc=%d want 2", rc)
+	}
+
+	if rc := runCmd([]string{"preflight", "--hook"}, makeStart("compact")); rc != 0 {
+		t.Fatalf("compact SessionStart rc=%d want 0", rc)
+	}
+
+	if rc := runCmd([]string{"guard-adr-read"}, makeBash("agent-a")); rc != 0 {
+		t.Fatalf("agent-a after compact rc=%d want 0", rc)
+	}
+	if rc := runCmd([]string{"guard-adr-read"}, makeBash("agent-b")); rc != 0 {
+		t.Fatalf("agent-b after compact rc=%d want 0", rc)
+	}
+
+	if rc := runCmd([]string{"preflight", "--hook"}, makeStart("startup")); rc != 0 {
+		t.Fatalf("startup SessionStart rc=%d want 0", rc)
+	}
+
+	if rc := runCmd([]string{"guard-adr-read"}, makeBash("agent-a")); rc != 2 {
+		t.Fatalf("agent-a after startup rc=%d want 2", rc)
+	}
+	if rc := runCmd([]string{"guard-adr-read"}, makeBash("agent-b")); rc != 2 {
+		t.Fatalf("agent-b after startup rc=%d want 2", rc)
 	}
 }

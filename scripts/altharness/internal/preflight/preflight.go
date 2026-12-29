@@ -4,6 +4,7 @@ package preflight
 
 import (
 	"alt/scripts/altharness/internal/fsperm"
+	"alt/scripts/altharness/internal/guards"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -1012,9 +1013,44 @@ func (r *runner) writeReceipt(sessionID, agentID, root, scope, fp string) error 
 	return os.WriteFile(path, []byte(fp+"\n"), fsperm.File)
 }
 
-func (r *runner) cleanupSessionState(sessionID string) {
+func (r *runner) cleanupSessionState(sessionID string, preserveAdrRead bool) {
 	target := filepath.Join(r.getStateDir(), sanitiseToken(sessionID, "default"))
-	_ = os.RemoveAll(target)
+	if !preserveAdrRead {
+		_ = os.RemoveAll(target)
+		return
+	}
+	// Never follow a symlinked session dir; remove only that entry itself.
+	info, err := os.Lstat(target)
+	if err != nil {
+		return
+	}
+	if !info.IsDir() {
+		_ = os.Remove(target)
+		return
+	}
+	// Subagents share session_id, so compaction keeps every agent's ADR-read receipt.
+	entries, err := os.ReadDir(target)
+	if err != nil {
+		return
+	}
+	for _, ent := range entries {
+		agentDir := filepath.Join(target, ent.Name())
+		if !ent.IsDir() {
+			_ = os.RemoveAll(agentDir)
+			continue
+		}
+		subEntries, err := os.ReadDir(agentDir)
+		if err != nil {
+			continue
+		}
+		// Leave agent directories in place so concurrent writers do not race with RemoveAll.
+		for _, sub := range subEntries {
+			if sub.Type().IsRegular() && sub.Name() == guards.AdrReadReceiptFile {
+				continue
+			}
+			_ = os.RemoveAll(filepath.Join(agentDir, sub.Name()))
+		}
+	}
 }
 
 func formatValidateBlocked(root string, vres validateResult) string {
@@ -1245,7 +1281,8 @@ func (r *runner) handleSessionStart(payload map[string]any) int {
 	if sessionID == "" {
 		sessionID = "default"
 	}
-	r.cleanupSessionState(sessionID)
+	source, _ := payload["source"].(string)
+	r.cleanupSessionState(sessionID, source == "compact")
 
 	id, err := r.getScriptGitIdentity()
 	if err != nil {
@@ -1274,7 +1311,7 @@ func (r *runner) handleSessionStart(payload map[string]any) int {
 	}
 
 	fmt.Fprintf(r.stdout,
-		"adr_preflight_enabled: %s. ADR-first gate active: production edits require a valid new/updated docs/ADR/NNNNNN.md (status: proposed before code -> accepted after tests pass; tests and docs/ exempt). Check binding ADRs via docdag context <id> (or --section Consequences), draft via docdag new \"<title>\" --dry-run --format json + docs/ADR/template.md, then implement.\n",
+		"adr_preflight_enabled: %s. ADR-first gate active: production edits require a valid new/updated docs/ADR/NNNNNN.md (status: proposed before code -> accepted after tests pass; tests and docs/ exempt). Check binding ADRs via docdag context <id> (or --section Consequences), search ADR text via ./scripts/altharness/alt-harness adr-search '<pattern>', draft via docdag new \"<title>\" --dry-run --format json + docs/ADR/template.md, then implement.\n",
 		vres.summaryLine,
 	)
 	return 0
