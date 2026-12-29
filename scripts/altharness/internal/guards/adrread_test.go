@@ -169,6 +169,7 @@ func TestRunAdrReadFirstHoldReceiptGuidanceAndIsolation(t *testing.T) {
 	stateDir := t.TempDir()
 	t.Setenv("ALT_ADR_PREFLIGHT_STATE_DIR", stateDir)
 	t.Setenv("ALT_ADR_PREFLIGHT", "")
+	t.Setenv("CLAUDE_PROJECT_DIR", "")
 
 	ctx := context.Background()
 
@@ -188,8 +189,8 @@ func TestRunAdrReadFirstHoldReceiptGuidanceAndIsolation(t *testing.T) {
 		"docdag context 000979 --section Consequences",
 		"docdag query --binding --where affected_services=contains:<svc> --fields id,title,status",
 		"docdag resolve 000979 --fields id,title,status",
-		"./scripts/altharness/alt-harness adr-search '<pattern>'  # search ADR text with a complete count (-l: headers only, -i: ignore case)",
-		"Read tool",
+		"  ./scripts/altharness/alt-harness adr-show 000979  # full text, with status and successors (-n: line numbers)",
+		"  ./scripts/altharness/alt-harness adr-search '<pattern>'  # search ADR text with a complete count (-l: headers only, -i: ignore case)",
 		"Edit tool",
 		"once per session",
 	} {
@@ -225,8 +226,8 @@ func TestRunAdrReadFirstHoldReceiptGuidanceAndIsolation(t *testing.T) {
 		"docdag context <id>",
 		"docdag context <id> --section Consequences",
 		"docdag resolve <id> --fields id,title,status",
-		"./scripts/altharness/alt-harness adr-search '<pattern>'  # search ADR text with a complete count (-l: headers only, -i: ignore case)",
-		"Read tool",
+		"  ./scripts/altharness/alt-harness adr-show <id>  # full text of one or more ADRs, with status and successors (-n: line numbers)",
+		"  ./scripts/altharness/alt-harness adr-search '<pattern>'  # search ADR text with a complete count (-l: headers only, -i: ignore case)",
 		"Edit tool",
 		"once per session",
 	} {
@@ -355,5 +356,47 @@ func TestRunAdrReadFailClosedInputsAndStateDir(t *testing.T) {
 	payload := adrReadBashPayload(t, "cat docs/ADR/000979.md", "/repo", "sess-ioerr", "")
 	if rc := RunAdrRead(ctx, nil, strings.NewReader(payload), &stdout, &stderr); rc != 2 || !strings.Contains(stderr.String(), "BLOCKED:") {
 		t.Fatalf("unwritable state dir: rc=%d stderr=%q", rc, stderr.String())
+	}
+}
+
+func TestAdrReadGuidanceNamesEveryDetectedADR(t *testing.T) {
+	t.Setenv("ALT_ADR_PREFLIGHT_STATE_DIR", t.TempDir())
+	t.Setenv("ALT_ADR_PREFLIGHT", "")
+	t.Setenv("CLAUDE_PROJECT_DIR", "")
+
+	payload := adrReadBashPayload(t, "cat docs/ADR/000979.md; sed -n 1,200p docs/ADR/001035.md", "/repo", "sess-many", "")
+	var stderr bytes.Buffer
+	if rc := RunAdrRead(context.Background(), nil, strings.NewReader(payload), nil, &stderr); rc != 2 {
+		t.Fatalf("rc=%d want 2", rc)
+	}
+	if want := "alt-harness adr-show 000979 001035  #"; !strings.Contains(stderr.String(), want) {
+		t.Fatalf("guidance missing %q:\n%s", want, stderr.String())
+	}
+}
+
+func TestAdrReadGuidanceUsesTheSessionCheckoutPath(t *testing.T) {
+	t.Setenv("ALT_ADR_PREFLIGHT_STATE_DIR", t.TempDir())
+	t.Setenv("ALT_ADR_PREFLIGHT", "")
+
+	// The command may run in a worktree whose own alt-harness predates these subcommands.
+	for _, tc := range []struct{ projectDir, cmd, want string }{
+		{"/srv/checkout", "cat docs/ADR/000979.md", "/srv/checkout/scripts/altharness/alt-harness"},
+		{"/srv/checkout", "grep -rl foo docs/ADR", "/srv/checkout/scripts/altharness/alt-harness"},
+		{"/srv/my checkout", "cat docs/ADR/000979.md", "'/srv/my checkout/scripts/altharness/alt-harness'"},
+	} {
+		t.Setenv("CLAUDE_PROJECT_DIR", tc.projectDir)
+		payload := adrReadBashPayload(t, tc.cmd, tc.projectDir+"/.claude/worktrees/old", "sess-"+tc.projectDir+tc.cmd, "")
+		var stderr bytes.Buffer
+		if rc := RunAdrRead(context.Background(), nil, strings.NewReader(payload), nil, &stderr); rc != 2 {
+			t.Fatalf("%+v: rc=%d want 2", tc, rc)
+		}
+		for _, sub := range []string{" adr-show ", " adr-search "} {
+			if !strings.Contains(stderr.String(), "  "+tc.want+sub) {
+				t.Errorf("guidance missing %q:\n%s", tc.want+sub, stderr.String())
+			}
+		}
+		if strings.Contains(stderr.String(), "./scripts/altharness") {
+			t.Errorf("relative path left in guidance:\n%s", stderr.String())
+		}
 	}
 }

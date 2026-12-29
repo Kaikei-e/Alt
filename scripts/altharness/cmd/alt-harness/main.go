@@ -159,6 +159,8 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		return affected.Run(ctx, args[1:], stdout, stderr)
 	case "adr-search":
 		return adrsearch.Run(ctx, args[1:], stdout, stderr)
+	case "adr-show":
+		return adrsearch.RunShow(ctx, args[1:], stdout, stderr)
 	case "gate":
 		if len(args) != 2 {
 			fmt.Fprintln(stderr, "usage: alt-harness gate <repo|harness|both>")
@@ -185,7 +187,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		}
 		return code
 	case "help", "-h", "--help":
-		_, _ = fmt.Fprintln(stdout, "alt-harness commands: lint lang layers host-final link-naming sync-go pki pyver workflow hygiene ratchet suppressions suppression-diff generated screener packet corpus selfcheck canary entrypoint-canary postmortem migration-gate adr-gate guard-exec guard-scope guard-ops guard-protected guard-event-time guard-adr-read harness-run agy-hook lint-changed comment-check preflight pytest-rand verify-claims verify-diff verify-golden verify-live frontend-e2e flaky-hunt loop-review loop-eval loop-correct affected adr-search gate")
+		_, _ = fmt.Fprintln(stdout, "alt-harness commands: lint lang layers host-final link-naming sync-go pki pyver workflow hygiene ratchet suppressions suppression-diff generated screener packet corpus selfcheck canary entrypoint-canary postmortem migration-gate adr-gate guard-exec guard-scope guard-ops guard-protected guard-event-time guard-adr-read harness-run agy-hook lint-changed comment-check preflight pytest-rand verify-claims verify-diff verify-golden verify-live frontend-e2e flaky-hunt loop-review loop-eval loop-correct affected adr-search adr-show gate")
 		return 0
 	default:
 		fmt.Fprintf(stderr, "unknown command %q\n", args[0])

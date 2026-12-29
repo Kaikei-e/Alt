@@ -1311,7 +1311,7 @@ func (r *runner) handleSessionStart(payload map[string]any) int {
 	}
 
 	fmt.Fprintf(r.stdout,
-		"adr_preflight_enabled: %s. ADR-first gate active: production edits require a valid new/updated docs/ADR/NNNNNN.md (status: proposed before code -> accepted after tests pass; tests and docs/ exempt). Check binding ADRs via docdag context <id> (or --section Consequences), search ADR text via ./scripts/altharness/alt-harness adr-search '<pattern>', draft via docdag new \"<title>\" --dry-run --format json + docs/ADR/template.md, then implement.\n",
+		"adr_preflight_enabled: %s. ADR-first gate active: production edits require a valid new/updated docs/ADR/NNNNNN.md (status: proposed before code -> accepted after tests pass; tests and docs/ exempt). Check binding ADRs via docdag context <id> (or --section Consequences), search ADR text via ./scripts/altharness/alt-harness adr-search '<pattern>', read full ADR text via ./scripts/altharness/alt-harness adr-show <id>, draft via docdag new \"<title>\" --dry-run --format json + docs/ADR/template.md, then implement.\n",
 		vres.summaryLine,
 	)
 	return 0

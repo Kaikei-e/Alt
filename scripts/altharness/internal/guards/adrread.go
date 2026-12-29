@@ -278,18 +278,35 @@ func adrReadReceiptPath(sessionID, agentID string) string {
 	return filepath.Join(adrReadStateDir(), sessTok, agentTok, AdrReadReceiptFile)
 }
 
+// The held command may run in a worktree whose own alt-harness predates adr-search or adr-show.
+func adrReadHarness() string {
+	const rel = "scripts/altharness/alt-harness"
+	dir := os.Getenv("CLAUDE_PROJECT_DIR")
+	if dir == "" {
+		return "./" + rel
+	}
+	p := filepath.Join(dir, rel)
+	if strings.ContainsAny(p, " \t'\"$`\\") {
+		return "'" + strings.ReplaceAll(p, "'", `'\''`) + "'"
+	}
+	return p
+}
+
 func formatAdrReadGuidance(hit adrReadHit) string {
+	harness := adrReadHarness()
+	search := fmt.Sprintf("  %s adr-search '<pattern>'  # search ADR text with a complete count (-l: headers only, -i: ignore case)", harness)
 	if len(hit.IDs) > 0 {
 		primary := hit.IDs[0]
 		return strings.Join([]string{
 			fmt.Sprintf("ADR READ GUARD (one-time per session): prefer `docdag` over direct shell reads of `docs/ADR/` (detected: %s).", strings.Join(hit.IDs, ", ")),
 			"Try instead:",
+			fmt.Sprintf("  %s adr-show %s  # full text, with status and successors (-n: line numbers)", harness, strings.Join(hit.IDs, " ")),
 			fmt.Sprintf("  docdag context %s", primary),
 			fmt.Sprintf("  docdag context %s --section Consequences", primary),
 			fmt.Sprintf("  docdag resolve %s --fields id,title,status", primary),
 			"  docdag query --binding --where affected_services=contains:<svc> --fields id,title,status",
-			"  ./scripts/altharness/alt-harness adr-search '<pattern>'  # search ADR text with a complete count (-l: headers only, -i: ignore case)",
-			"  Read tool for the full text of one ADR; Edit tool for changing your own draft.",
+			search,
+			"  Edit tool for changing your own draft.",
 			"This hold happens only once per session; re-run the same command to proceed if raw text outside docdag is needed.",
 		}, "\n")
 	}
@@ -301,8 +318,9 @@ func formatAdrReadGuidance(hit adrReadHit) string {
 		"  docdag context <id>",
 		"  docdag context <id> --section Consequences",
 		"  docdag resolve <id> --fields id,title,status",
-		"  ./scripts/altharness/alt-harness adr-search '<pattern>'  # search ADR text with a complete count (-l: headers only, -i: ignore case)",
-		"  Read tool for the full text of one ADR; Edit tool for changing your own draft.",
+		fmt.Sprintf("  %s adr-show <id>  # full text of one or more ADRs, with status and successors (-n: line numbers)", harness),
+		search,
+		"  Edit tool for changing your own draft.",
 		"This hold happens only once per session; re-run the same command to proceed if raw text outside docdag is needed.",
 	}, "\n")
 }
