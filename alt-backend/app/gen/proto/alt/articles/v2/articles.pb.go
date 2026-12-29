@@ -150,8 +150,10 @@ type FetchArticleContentResponse struct {
 	OgImageUrl string `protobuf:"bytes,4,opt,name=og_image_url,json=ogImageUrl,proto3" json:"og_image_url,omitempty"`
 	// HMAC-signed proxy URL for the OGP image (empty if image proxy disabled or no OGP image)
 	OgImageProxyUrl string `protobuf:"bytes,5,opt,name=og_image_proxy_url,json=ogImageProxyUrl,proto3" json:"og_image_proxy_url,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// The reader cannot request an AI summary of this article; negative form keeps older servers meaning available.
+	SummaryUnavailable bool `protobuf:"varint,6,opt,name=summary_unavailable,json=summaryUnavailable,proto3" json:"summary_unavailable,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *FetchArticleContentResponse) Reset() {
@@ -217,6 +219,13 @@ func (x *FetchArticleContentResponse) GetOgImageProxyUrl() string {
 		return x.OgImageProxyUrl
 	}
 	return ""
+}
+
+func (x *FetchArticleContentResponse) GetSummaryUnavailable() bool {
+	if x != nil {
+		return x.SummaryUnavailable
+	}
+	return false
 }
 
 // ArchiveArticleRequest is the request for archiving an article
@@ -2069,7 +2078,7 @@ const file_alt_articles_v2_articles_proto_rawDesc = "" +
 	"\x1aFetchArticleContentRequest\x12\x10\n" +
 	"\x03url\x18\x01 \x01(\tR\x03url\x12(\n" +
 	"\rforce_refresh\x18\x02 \x01(\bH\x00R\fforceRefresh\x88\x01\x01B\x10\n" +
-	"\x0e_force_refresh\"\xb7\x01\n" +
+	"\x0e_force_refresh\"\xe8\x01\n" +
 	"\x1bFetchArticleContentResponse\x12\x10\n" +
 	"\x03url\x18\x01 \x01(\tR\x03url\x12\x18\n" +
 	"\acontent\x18\x02 \x01(\tR\acontent\x12\x1d\n" +
@@ -2077,7 +2086,8 @@ const file_alt_articles_v2_articles_proto_rawDesc = "" +
 	"article_id\x18\x03 \x01(\tR\tarticleId\x12 \n" +
 	"\fog_image_url\x18\x04 \x01(\tR\n" +
 	"ogImageUrl\x12+\n" +
-	"\x12og_image_proxy_url\x18\x05 \x01(\tR\x0fogImageProxyUrl\"W\n" +
+	"\x12og_image_proxy_url\x18\x05 \x01(\tR\x0fogImageProxyUrl\x12/\n" +
+	"\x13summary_unavailable\x18\x06 \x01(\bR\x12summaryUnavailable\"W\n" +
 	"\x15ArchiveArticleRequest\x12\x19\n" +
 	"\bfeed_url\x18\x01 \x01(\tR\afeedUrl\x12\x19\n" +
 	"\x05title\x18\x02 \x01(\tH\x00R\x05title\x88\x01\x01B\b\n" +

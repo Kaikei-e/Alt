@@ -30,6 +30,8 @@ message FetchArticleContentResponse {
   string og_image_url = 4;
   // HMAC-signed proxy URL for the OGP image (empty if image proxy disabled or no OGP image)
   string og_image_proxy_url = 5;
+  // The reader cannot request an AI summary of this article; negative form keeps older servers meaning available.
+  bool summary_unavailable = 6;
 }
 
 // =============================================================================
