@@ -1,5 +1,5 @@
-import { test, expect, stubURL } from "../src/fixtures.js";
-import { expectJsonStatus, expectStatus, expectStatusIn } from "../../_shared/http.js";
+import { test, expect, expectStubFetchRefused, stubURL } from "../src/fixtures.js";
+import { expectJsonStatus, expectStatus } from "../../_shared/http.js";
 import { ZERO_UUID } from "../src/env.js";
 import {
 	articleTagsSchema,
@@ -22,10 +22,7 @@ import {
  * stub.invalid, but the outbound fetch is guarded a second time by the SSRF
  * checker, which rejects it: stub.invalid resolves to a Docker-internal
  * address and the guard reports DNS_REBINDING_BLOCKED. Retries then hit the
- * per-host rate limiter and fail the same way. Their bands exclude 2xx (a
- * success would mean the guard or the stub host changed and the content
- * assertions should come back) and 4xx (which would mean the URL param or
- * allowlist regressed).
+ * per-host rate limiter, which answers 429. `expectStubFetchRefused` pins both; if a fetch succeeds, assert its content.
  */
 
 test.describe("GET /v1/articles/fetch/cursor", () => {
@@ -53,7 +50,7 @@ test.describe("GET /v1/articles/fetch/content", () => {
 		const response = await rest.get(
 			`/v1/articles/fetch/content?url=${encodeURIComponent(url)}`,
 		);
-		await expectStatusIn(response, [500, 503, 504]);
+		await expectStubFetchRefused(response);
 	});
 
 	test("rejects a missing url parameter", async ({ rest }) => {
@@ -139,7 +136,7 @@ test.describe("POST /v1/articles/archive", () => {
 		// ArchiveArticleRequest requires `feed_url`, not `article_id`/`archived`;
 		// `title` is optional. Archiving fetches the body before saving, so it
 		// hits the same guard as /fetch/content and cannot reach its 200 here.
-		// 4xx stays excluded so a regression back to the wrong request shape
+		// 400 stays excluded so a regression back to the wrong request shape
 		// (which only ever reached the 400 branch) fails the run.
 		const response = await rest.post("/v1/articles/archive", {
 			headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
@@ -148,7 +145,7 @@ test.describe("POST /v1/articles/archive", () => {
 				title: "playwright-e2e archive test",
 			},
 		});
-		await expectStatusIn(response, [500, 503, 504]);
+		await expectStubFetchRefused(response);
 	});
 
 	test("rejects the legacy article_id request shape", async ({ rest, csrf }) => {
