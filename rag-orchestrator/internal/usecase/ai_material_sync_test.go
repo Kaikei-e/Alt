@@ -62,19 +62,41 @@ func (f *fakeAIMaterialSyncRepo) SyncAIMaterialHosts(_ context.Context, hosts []
 	return f.changed, nil
 }
 
+type fakeAIMaterialSyncObserver struct {
+	mu           sync.Mutex
+	hostCounts   []int
+	successTimes []time.Time
+}
+
+func (f *fakeAIMaterialSyncObserver) RecordHostsReceived(count int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.hostCounts = append(f.hostCounts, count)
+}
+
+func (f *fakeAIMaterialSyncObserver) RecordSyncSuccess(at time.Time) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.successTimes = append(f.successTimes, at)
+}
+
 func TestNewAIMaterialSyncer_PanicsOnNilDeps(t *testing.T) {
 	client := &fakeAIMaterialHostsClient{}
 	repo := &fakeAIMaterialSyncRepo{}
+	observer := &fakeAIMaterialSyncObserver{}
 	logger := slog.New(slog.DiscardHandler)
 
 	assert.Panics(t, func() {
-		usecase.NewAIMaterialSyncer(nil, repo, time.Minute, logger)
+		usecase.NewAIMaterialSyncer(nil, repo, time.Minute, observer, logger)
 	})
 	assert.Panics(t, func() {
-		usecase.NewAIMaterialSyncer(client, nil, time.Minute, logger)
+		usecase.NewAIMaterialSyncer(client, nil, time.Minute, observer, logger)
 	})
 	assert.Panics(t, func() {
-		usecase.NewAIMaterialSyncer(client, repo, time.Minute, nil)
+		usecase.NewAIMaterialSyncer(client, repo, time.Minute, nil, logger)
+	})
+	assert.Panics(t, func() {
+		usecase.NewAIMaterialSyncer(client, repo, time.Minute, observer, nil)
 	})
 }
 
@@ -85,13 +107,20 @@ func TestAIMaterialSyncer_SyncOnce_UpdatesAndLogsInfo(t *testing.T) {
 		hosts: []string{"Example.COM", " news.example.org ", "example.com", ""},
 	}
 	repo := &fakeAIMaterialSyncRepo{changed: 3}
+	observer := &fakeAIMaterialSyncObserver{}
 
-	syncer := usecase.NewAIMaterialSyncer(client, repo, 5*time.Minute, logger)
+	before := time.Now()
+	syncer := usecase.NewAIMaterialSyncer(client, repo, 5*time.Minute, observer, logger)
 	err := syncer.SyncOnce(context.Background())
+	after := time.Now()
 
 	require.NoError(t, err)
 	assert.Equal(t, 1, repo.calls)
 	assert.Equal(t, []string{"example.com", "news.example.org"}, repo.last)
+	assert.Equal(t, []int{2}, observer.hostCounts)
+	require.Len(t, observer.successTimes, 1)
+	assert.False(t, observer.successTimes[0].Before(before))
+	assert.False(t, observer.successTimes[0].After(after))
 	assert.Contains(t, buf.String(), `"level":"INFO"`)
 	assert.Contains(t, buf.String(), `"host_count":2`)
 	assert.Contains(t, buf.String(), `"changed_rows":3`)
@@ -102,12 +131,15 @@ func TestAIMaterialSyncer_SyncOnce_EmptyListKeepsValuesAndLogsWarn(t *testing.T)
 	logger := slog.New(slog.NewJSONHandler(&buf, nil))
 	client := &fakeAIMaterialHostsClient{hosts: []string{"", "   "}}
 	repo := &fakeAIMaterialSyncRepo{changed: 99}
+	observer := &fakeAIMaterialSyncObserver{}
 
-	syncer := usecase.NewAIMaterialSyncer(client, repo, 5*time.Minute, logger)
+	syncer := usecase.NewAIMaterialSyncer(client, repo, 5*time.Minute, observer, logger)
 	err := syncer.SyncOnce(context.Background())
 
 	require.NoError(t, err)
 	assert.Equal(t, 0, repo.calls)
+	assert.Equal(t, []int{0}, observer.hostCounts)
+	assert.Empty(t, observer.successTimes)
 	assert.Contains(t, buf.String(), `"level":"WARN"`)
 }
 
@@ -117,12 +149,15 @@ func TestAIMaterialSyncer_SyncOnce_RPCErrorKeepsValuesAndLogsWarn(t *testing.T) 
 	wantErr := errors.New("rpc down")
 	client := &fakeAIMaterialHostsClient{err: wantErr}
 	repo := &fakeAIMaterialSyncRepo{changed: 99}
+	observer := &fakeAIMaterialSyncObserver{}
 
-	syncer := usecase.NewAIMaterialSyncer(client, repo, 5*time.Minute, logger)
+	syncer := usecase.NewAIMaterialSyncer(client, repo, 5*time.Minute, observer, logger)
 	err := syncer.SyncOnce(context.Background())
 
 	require.ErrorIs(t, err, wantErr)
 	assert.Equal(t, 0, repo.calls)
+	assert.Empty(t, observer.hostCounts)
+	assert.Empty(t, observer.successTimes)
 	assert.Contains(t, buf.String(), `"level":"WARN"`)
 }
 
@@ -131,20 +166,24 @@ func TestAIMaterialSyncer_SyncOnce_RepoErrorPropagates(t *testing.T) {
 	wantErr := errors.New("db write failed")
 	client := &fakeAIMaterialHostsClient{hosts: []string{"example.com"}}
 	repo := &fakeAIMaterialSyncRepo{err: wantErr}
+	observer := &fakeAIMaterialSyncObserver{}
 
-	syncer := usecase.NewAIMaterialSyncer(client, repo, 5*time.Minute, logger)
+	syncer := usecase.NewAIMaterialSyncer(client, repo, 5*time.Minute, observer, logger)
 	err := syncer.SyncOnce(context.Background())
 
 	require.ErrorIs(t, err, wantErr)
+	assert.Equal(t, []int{1}, observer.hostCounts)
+	assert.Empty(t, observer.successTimes)
 }
 
 func TestAIMaterialSyncer_StartRunsImmediatelyAndStopsCleanly(t *testing.T) {
 	ch := make(chan struct{}, 2)
 	client := &fakeAIMaterialHostsClient{hosts: []string{"example.com"}, ch: ch}
 	repo := &fakeAIMaterialSyncRepo{changed: 1}
+	observer := &fakeAIMaterialSyncObserver{}
 	logger := slog.New(slog.DiscardHandler)
 
-	syncer := usecase.NewAIMaterialSyncer(client, repo, time.Hour, logger)
+	syncer := usecase.NewAIMaterialSyncer(client, repo, time.Hour, observer, logger)
 	syncer.Start(context.Background())
 
 	select {
@@ -172,7 +211,8 @@ func TestAIMaterialSyncer_RetriesSoonAfterAFailure(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		client := &fakeAIMaterialHostsClient{err: errors.New("unavailable")}
 		repo := &fakeAIMaterialSyncRepo{changed: 1}
-		syncer := usecase.NewAIMaterialSyncer(client, repo, time.Hour, slog.New(slog.DiscardHandler))
+		observer := &fakeAIMaterialSyncObserver{}
+		syncer := usecase.NewAIMaterialSyncer(client, repo, time.Hour, observer, slog.New(slog.DiscardHandler))
 		syncer.Start(t.Context())
 		defer syncer.Stop()
 
@@ -188,5 +228,9 @@ func TestAIMaterialSyncer_RetriesSoonAfterAFailure(t *testing.T) {
 		repo.mu.Lock()
 		defer repo.mu.Unlock()
 		assert.Equal(t, 1, repo.calls)
+		observer.mu.Lock()
+		defer observer.mu.Unlock()
+		assert.Equal(t, []int{1}, observer.hostCounts)
+		assert.Len(t, observer.successTimes, 1)
 	})
 }

@@ -176,3 +176,70 @@ func TestCoverageSampler_OmitsMissingOwnerWarnWhenAllOwned(t *testing.T) {
 func TestCoverageSampler_DocumentCoverageQueryCountsNullOwnerWithFilter(t *testing.T) {
 	assert.Contains(t, documentCoverageQuery, "COUNT(*) FILTER (WHERE d.user_id IS NULL)")
 }
+
+func TestCoverageSampler_DocumentCoverageQueryCountsAIMaterialWithFilter(t *testing.T) {
+	assert.Contains(t, documentCoverageQuery, "COUNT(*) FILTER (WHERE d.ai_material)")
+}
+
+func TestCoverageSampler_SplitsDocumentsByAIMaterialAndAlwaysExportsBothLabels(t *testing.T) {
+	cases := []struct {
+		name      string
+		rows      []coverageRow
+		wantTrue  float64
+		wantFalse float64
+		wantLog   string
+	}{
+		{
+			name: "mixed rows across version pairs",
+			rows: []coverageRow{
+				{chunkerVersion: "v10", embedderVersion: "bge-m3/1024", documents: 100, aiMaterial: 70},
+				{chunkerVersion: "v9", embedderVersion: "embeddinggemma", documents: 20, aiMaterial: 5},
+			},
+			wantTrue:  75,
+			wantFalse: 45,
+			wantLog:   `"documents_ai_material":75`,
+		},
+		{
+			name: "all false still exports true as zero",
+			rows: []coverageRow{
+				{chunkerVersion: "v10", embedderVersion: "bge-m3/1024", documents: 50, aiMaterial: 0},
+			},
+			wantTrue:  0,
+			wantFalse: 50,
+			wantLog:   `"documents_ai_material":0`,
+		},
+		{
+			name: "all true still exports false as zero",
+			rows: []coverageRow{
+				{chunkerVersion: "v10", embedderVersion: "bge-m3/1024", documents: 42, aiMaterial: 42},
+			},
+			wantTrue:  42,
+			wantFalse: 0,
+			wantLog:   `"documents_ai_material":42`,
+		},
+		{
+			name:      "empty corpus exports both labels as zero",
+			rows:      nil,
+			wantTrue:  0,
+			wantFalse: 0,
+			wantLog:   `"documents_ai_material":0`,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			documentCoverage.Reset()
+			documentAIMaterialCoverage.Reset()
+			var buf bytes.Buffer
+			s := NewCoverageSampler(nil, time.Minute, "v10", "bge-m3/1024",
+				slog.New(slog.NewJSONHandler(&buf, nil)))
+
+			s.publish(tc.rows)
+
+			assert.Equal(t, 2, testutil.CollectAndCount(documentAIMaterialCoverage))
+			assert.InDelta(t, tc.wantTrue, testutil.ToFloat64(documentAIMaterialCoverage.WithLabelValues("true")), 1e-9)
+			assert.InDelta(t, tc.wantFalse, testutil.ToFloat64(documentAIMaterialCoverage.WithLabelValues("false")), 1e-9)
+			assert.Contains(t, buf.String(), tc.wantLog)
+		})
+	}
+}
