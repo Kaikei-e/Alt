@@ -106,6 +106,7 @@ export function buildConnectArticleContent(
 		url: "https://example.com/article",
 		content: "<p>Mocked article content for E2E testing.</p>",
 		articleId: "article-123",
+		summaryUnavailable: false,
 		...overrides,
 	};
 }

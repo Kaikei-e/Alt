@@ -156,6 +156,7 @@ export interface ConnectArticleContent {
 	url: string;
 	content: string;
 	articleId: string;
+	summaryUnavailable?: boolean;
 }
 
 // =============================================================================

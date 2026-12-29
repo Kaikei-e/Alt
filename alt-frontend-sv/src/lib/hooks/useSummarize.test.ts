@@ -277,6 +277,52 @@ describe("useSummarize", () => {
 
 			vi.useRealTimers();
 		});
+
+		it("locks into reading-only state on refusal without retrying", () => {
+			vi.mocked(isTransientError).mockReturnValue(true);
+			vi.useFakeTimers();
+
+			const s = useSummarize();
+			s.summarize("https://example.com/feed", "art-1", "Title");
+
+			captureAdapterCallbacks().onError(
+				new ConnectError(
+					"reading only",
+					Code.PermissionDenied,
+					new Headers({ "X-Alt-Refusal": "reading-only" }),
+				),
+			);
+			vi.advanceTimersByTime(1000);
+
+			expect(streamSummarizeWithAbortAdapter).toHaveBeenCalledTimes(1);
+			expect(s.summaryUnavailable).toBe(true);
+			expect(s.summaryError).toBe("This source is for reading only.");
+			expect(s.buttonState).toBe("idle");
+			expect(s.isSummarizing).toBe(false);
+
+			s.summarize("https://example.com/feed", "art-1", "Title", true);
+			expect(streamSummarizeWithAbortAdapter).toHaveBeenCalledTimes(1);
+
+			s.reset();
+			expect(s.summaryUnavailable).toBe(false);
+			expect(s.summaryError).toBeNull();
+
+			vi.useRealTimers();
+			vi.mocked(isTransientError).mockReturnValue(false);
+		});
+
+		it("keeps generic error state for non-refusal PermissionDenied", () => {
+			const s = useSummarize();
+			s.summarize("https://example.com/feed");
+
+			captureAdapterCallbacks().onError(
+				new ConnectError("forbidden", Code.PermissionDenied),
+			);
+
+			expect(s.summaryUnavailable).toBe(false);
+			expect(s.summaryError).toBe("Could not summarize this article.");
+			expect(s.buttonState).toBe("error");
+		});
 	});
 
 	describe("abort()", () => {

@@ -1313,4 +1313,164 @@ describe("ArticleReaderOverlay + shallow routing", () => {
 			await vi.waitFor(() => expect(scroller.scrollTop).toBe(2000));
 		});
 	});
+
+	describe("reading-only summary restriction", () => {
+		it("disables Summarize with an accessible note and keeps other actions usable when summary_unavailable is true", async () => {
+			await testPage.viewport(390, 844);
+			mockGetFeedContent.mockResolvedValue({
+				content: "<p>Reading only body.</p>",
+				article_id: "art-ro-1",
+				summary_unavailable: true,
+			});
+
+			openReaderOverlay({
+				surface: ReadingSurface.GALLERY,
+				items: [
+					{
+						articleId: "art-ro-1",
+						url: "https://example.com/reading-only",
+						title: "Reading Only Article",
+					},
+				],
+				currentIndex: 0,
+			});
+
+			const { unmount } = await render(ArticleReaderOverlay);
+
+			await expect
+				.element(testPage.getByText("Reading only body."))
+				.toBeInTheDocument();
+
+			const summarizeBtn = testPage.getByTestId("summarize-button");
+			await expect.element(summarizeBtn).toBeVisible();
+			await expect.element(summarizeBtn).toBeDisabled();
+
+			const note = testPage.getByTestId("summarize-unavailable-note");
+			await expect.element(note).toBeVisible();
+			await expect
+				.element(note)
+				.toHaveTextContent("This source is for reading only.");
+			const describedBy = summarizeBtn
+				.element()
+				.getAttribute("aria-describedby");
+			expect(describedBy).toBeTruthy();
+			expect(note.element().id).toBe(describedBy);
+
+			await expect
+				.element(testPage.getByTestId("translate-button"))
+				.toBeEnabled();
+			await expect
+				.element(testPage.getByRole("link", { name: /open original/i }))
+				.toBeVisible();
+			expect(mockStreamSummarize).not.toHaveBeenCalled();
+
+			currentPageState = {};
+			await unmount();
+		});
+
+		it("shows the reading-only note from a cached prefetcher response without refetching", async () => {
+			await testPage.viewport(1440, 900);
+			mockGetFeedContent.mockResolvedValueOnce({
+				content: "<p>Prefetched reading only body.</p>",
+				article_id: "art-ro-cache",
+				og_image_url: "",
+				og_image_proxy_url: "",
+				summary_unavailable: true,
+			});
+			await articlePrefetcher.ensureContent("https://example.com/ro-cached");
+			mockGetFeedContent.mockClear();
+
+			openReaderOverlay({
+				surface: ReadingSurface.SWIPE,
+				items: [
+					{
+						articleId: "art-ro-cache",
+						url: "https://example.com/ro-cached",
+						title: "Cached Reading Only",
+					},
+				],
+				currentIndex: 0,
+			});
+
+			const { unmount } = await render(ArticleReaderOverlay);
+
+			await expect
+				.element(testPage.getByText("Prefetched reading only body."))
+				.toBeInTheDocument();
+			const rail = testPage.getByTestId("article-rail");
+			await expect.element(rail.getByTestId("summarize-button")).toBeDisabled();
+			await expect
+				.element(rail.getByTestId("summarize-unavailable-note"))
+				.toHaveTextContent("This source is for reading only.");
+			expect(mockGetFeedContent).not.toHaveBeenCalled();
+			expect(mockStreamSummarize).not.toHaveBeenCalled();
+
+			currentPageState = {};
+			await unmount();
+		});
+
+		it("disables Summarize with no retry when StreamSummarize returns a reading-only refusal", async () => {
+			const { Code, ConnectError } = await import("@connectrpc/connect");
+			await testPage.viewport(390, 844);
+			mockGetFeedContent.mockResolvedValue({
+				content: "<p>Body before refusal.</p>",
+				article_id: "art-ro-refuse",
+				summary_unavailable: false,
+			});
+			mockStreamSummarize.mockImplementationOnce(
+				(
+					_transport: unknown,
+					_options: unknown,
+					_update: unknown,
+					_rendererOptions: unknown,
+					_complete: unknown,
+					fail: (error: Error) => void,
+				) => {
+					fail(
+						new ConnectError(
+							"reading only",
+							Code.PermissionDenied,
+							new Headers({ "X-Alt-Refusal": "reading-only" }),
+						),
+					);
+					return new AbortController();
+				},
+			);
+
+			openReaderOverlay({
+				surface: ReadingSurface.GALLERY,
+				items: [
+					{
+						articleId: "art-ro-refuse",
+						url: "https://example.com/ro-refuse",
+						title: "Refused Article",
+					},
+				],
+				currentIndex: 0,
+			});
+
+			const { unmount } = await render(ArticleReaderOverlay);
+			await expect
+				.element(testPage.getByText("Body before refusal."))
+				.toBeInTheDocument();
+
+			const summarizeBtn = testPage.getByTestId("summarize-button");
+			await summarizeBtn.click();
+
+			await expect.element(summarizeBtn).toBeDisabled();
+			await expect
+				.element(summarizeBtn)
+				.not.toHaveAccessibleName("Retry summarize");
+			await expect
+				.element(testPage.getByTestId("summarize-unavailable-note"))
+				.toHaveTextContent("This source is for reading only.");
+			expect(
+				testPage.getByText("Could not summarize this article.").query(),
+			).toBeNull();
+			expect(mockStreamSummarize).toHaveBeenCalledTimes(1);
+
+			currentPageState = {};
+			await unmount();
+		});
+	});
 });

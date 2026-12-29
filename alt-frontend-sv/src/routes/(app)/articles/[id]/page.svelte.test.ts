@@ -118,10 +118,12 @@ vi.mock("#lib/hooks/useSummarySpeech.svelte.js", () => ({
 }));
 
 const mockSummarizerReset = vi.fn();
+const mockSummarize = vi.fn();
 let summarizerOverride: Partial<{
 	summary: string | null;
 	isSummarizing: boolean;
 	summaryError: string | null;
+	summaryUnavailable: boolean;
 	buttonState: "idle" | "loading" | "error" | "success";
 }> = {};
 vi.mock("#lib/hooks/useSummarize.svelte.js", () => ({
@@ -129,8 +131,9 @@ vi.mock("#lib/hooks/useSummarize.svelte.js", () => ({
 		summary: null,
 		isSummarizing: false,
 		summaryError: null,
+		summaryUnavailable: false,
 		buttonState: "idle" as const,
-		summarize: vi.fn(),
+		summarize: mockSummarize,
 		abort: vi.fn(),
 		reset: mockSummarizerReset,
 		...summarizerOverride,
@@ -829,5 +832,30 @@ describe("Article page reading session recording", () => {
 			articleId: READ_PAGE_ID,
 			surface: ReadingSurface.ARTICLE_PAGE,
 		});
+	});
+
+	it("skips auto-summarize when summary_unavailable is true", async () => {
+		currentPageURL = new URL(
+			"http://localhost/articles/ro-auto?url=https%3A%2F%2Fexample.com%2Fro-auto&title=RO&summarize=true",
+		);
+		currentArticleId = "ro-auto";
+		mockGetFeedContent.mockResolvedValueOnce({
+			content: "<p>Reading only auto-summarize body.</p>",
+			article_id: "ro-auto",
+			summary_unavailable: true,
+		});
+
+		await renderPage();
+
+		await expect
+			.element(testPage.getByText("Reading only auto-summarize body."))
+			.toBeInTheDocument();
+		await expect
+			.element(testPage.getByTestId("summarize-button"))
+			.toBeDisabled();
+		await expect
+			.element(testPage.getByTestId("summarize-unavailable-note"))
+			.toHaveTextContent("This source is for reading only.");
+		expect(mockSummarize).not.toHaveBeenCalled();
 	});
 });

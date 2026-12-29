@@ -135,6 +135,43 @@ describe("fetchArticleContent", () => {
 
 		expect(calls[0]?.header.get("x-alt-fetch-priority")).toBeNull();
 	});
+
+	it("returns summaryUnavailable from the response", async () => {
+		const transport = createRouterTransport(({ service }) => {
+			service(ArticleService, {
+				fetchArticleContent: () => ({
+					url: "https://example.com/post",
+					content: "<p>Body</p>",
+					articleId: "art-1",
+					summaryUnavailable: true,
+				}),
+			});
+		});
+
+		const result = await fetchArticleContent(
+			transport,
+			"https://example.com/post",
+		);
+		expect(result.summaryUnavailable).toBe(true);
+	});
+
+	it("defaults summaryUnavailable to false when absent", async () => {
+		const transport = createRouterTransport(({ service }) => {
+			service(ArticleService, {
+				fetchArticleContent: () => ({
+					url: "https://example.com/post",
+					content: "<p>Body</p>",
+					articleId: "art-1",
+				}),
+			});
+		});
+
+		const result = await fetchArticleContent(
+			transport,
+			"https://example.com/post",
+		);
+		expect(result.summaryUnavailable).toBe(false);
+	});
 });
 
 describe("fetchRandomFeed", () => {

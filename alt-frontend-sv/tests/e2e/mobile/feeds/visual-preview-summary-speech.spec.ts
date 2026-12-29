@@ -356,4 +356,54 @@ test.describe("Visual Preview — AI summary speech playback", () => {
 		await expect(statusText).toHaveText("Playing");
 		await expect(speechBtn).toHaveText(/Stop/i);
 	});
+
+	test("disables Summarize with a reading-only note when summaryUnavailable is true", async ({
+		page,
+	}) => {
+		let summarizeRequests = 0;
+		await page.route(CONNECT_RPC_PATHS.fetchArticleContent, (route) =>
+			fulfillJson(route, {
+				url: "https://example.com/speech-test",
+				content: "<p>Article body for reading-only source.</p>",
+				articleId: "art-ro-1",
+				summaryUnavailable: true,
+			}),
+		);
+		await page.route(CONNECT_RPC_PATHS.streamSummarize, (route) => {
+			summarizeRequests += 1;
+			return route.abort();
+		});
+
+		await gotoMobileRoute(page, "/feeds/swipe/visual-preview");
+
+		const card = page.getByTestId("visual-preview-card").first();
+		await expect(card).toBeVisible({ timeout: 15000 });
+		await card.getByTestId("unified-scroll-area").click();
+
+		const overlay = page.getByTestId("reader-overlay");
+		await expect(overlay).toBeVisible();
+		await expect(
+			overlay.getByText("Article body for reading-only source."),
+		).toBeVisible({ timeout: 15000 });
+
+		const summarizeBtn = overlay.getByTestId("summarize-button");
+		await expect(summarizeBtn).toBeVisible();
+		await expect(summarizeBtn).toBeDisabled();
+
+		const note = overlay.getByTestId("summarize-unavailable-note");
+		await expect(note).toBeVisible();
+		await expect(note).toHaveText("This source is for reading only.");
+		const noteId = await note.getAttribute("id");
+		expect(noteId).toBeTruthy();
+		await expect(summarizeBtn).toHaveAttribute(
+			"aria-describedby",
+			noteId ?? "",
+		);
+
+		await expect(overlay.getByTestId("translate-button")).toBeEnabled();
+		await expect(
+			overlay.getByRole("link", { name: /open original/i }),
+		).toBeVisible();
+		expect(summarizeRequests).toBe(0);
+	});
 });
