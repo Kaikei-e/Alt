@@ -167,6 +167,46 @@ func TestScrapingDomain_AcceptsAutomaticAI(t *testing.T) {
 			want: true,
 		},
 		{
+			name: "400 means the rules were not read: bad request",
+			domain: &ScrapingDomain{
+				AIUse:               AIUseFollowSite,
+				RobotsTxtLastStatus: intPtr(400),
+				RobotsTxtFetchedAt:  &now,
+				RobotsTxtContent:    strPtr("<html>Forbidden</html>"),
+			},
+			want: false,
+		},
+		{
+			name: "401 means the rules were not read: needs a login",
+			domain: &ScrapingDomain{
+				AIUse:               AIUseFollowSite,
+				RobotsTxtLastStatus: intPtr(401),
+				RobotsTxtFetchedAt:  &now,
+				RobotsTxtContent:    strPtr("<html>Forbidden</html>"),
+			},
+			want: false,
+		},
+		{
+			name: "403 means the rules were not read: refused",
+			domain: &ScrapingDomain{
+				AIUse:               AIUseFollowSite,
+				RobotsTxtLastStatus: intPtr(403),
+				RobotsTxtFetchedAt:  &now,
+				RobotsTxtContent:    strPtr("<html>Forbidden</html>"),
+			},
+			want: false,
+		},
+		{
+			name: "429 means the rules were not read: too many requests",
+			domain: &ScrapingDomain{
+				AIUse:               AIUseFollowSite,
+				RobotsTxtLastStatus: intPtr(429),
+				RobotsTxtFetchedAt:  &now,
+				RobotsTxtContent:    strPtr("<html>Forbidden</html>"),
+			},
+			want: false,
+		},
+		{
 			name: "503 with stored rules that turn away not accepted",
 			domain: &ScrapingDomain{
 				AIUse:               AIUseFollowSite,
@@ -177,14 +217,14 @@ func TestScrapingDomain_AcceptsAutomaticAI(t *testing.T) {
 			want: false,
 		},
 		{
-			name: "503 with stored rules that allow accepted",
+			name: "503 with stored text that turns nobody away not accepted",
 			domain: &ScrapingDomain{
 				AIUse:               AIUseFollowSite,
 				RobotsTxtLastStatus: intPtr(503),
 				RobotsTxtFetchedAt:  timePtr(now),
 				RobotsTxtContent:    strPtr("User-agent: GPTBot\nDisallow: /"),
 			},
-			want: true,
+			want: false,
 		},
 		{
 			name: "503 with nothing stored not accepted",
