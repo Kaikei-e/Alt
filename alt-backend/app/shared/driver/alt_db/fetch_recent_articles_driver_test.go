@@ -226,3 +226,50 @@ func TestAltDBRepository_FetchRecentArticles_QueryError(t *testing.T) {
 
 	require.NoError(t, mock.ExpectationsWereMet())
 }
+
+func TestArticleRepository_FetchRecentArticlesForAIMaterial_FiltersByAllowedHosts(t *testing.T) {
+	mock, err := pgxmock.NewPool()
+	require.NoError(t, err)
+	defer mock.Close()
+
+	repo := &ArticleRepository{pool: mock}
+	ctx := context.Background()
+	since := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	hosts := []string{"alpha.example.com"}
+	articleID := uuid.New()
+	feedID := uuid.New()
+	cols := []string{"id", "feed_id", "title", "url", "content", "published_at", "pub_date", "created_at", "tags"}
+
+	t.Run("no limit includes host filter at $2", func(t *testing.T) {
+		mock.ExpectQuery(`substring\(lower\(a\.url\) from '.*'\) = ANY\(\$2::text\[\]\)`).
+			WithArgs(since, hosts).
+			WillReturnRows(pgxmock.NewRows(cols).AddRow(articleID, feedID, "T", "https://alpha.example.com/1", "C", nil, nil, since, []string{}))
+
+		got, err := repo.FetchRecentArticlesForAIMaterial(ctx, since, 0, hosts)
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("positive limit includes host filter at $2 and limit at $3", func(t *testing.T) {
+		mock.ExpectQuery(`substring\(lower\(a\.url\) from '.*'\) = ANY\(\$2::text\[\]\).*LIMIT \$3`).
+			WithArgs(since, hosts, 50).
+			WillReturnRows(pgxmock.NewRows(cols).AddRow(articleID, feedID, "T", "https://alpha.example.com/1", "C", nil, nil, since, []string{}))
+
+		got, err := repo.FetchRecentArticlesForAIMaterial(ctx, since, 50, hosts)
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("nil host list passes empty non-nil slice", func(t *testing.T) {
+		mock.ExpectQuery(`substring\(lower\(a\.url\) from '.*'\) = ANY\(\$2::text\[\]\)`).
+			WithArgs(since, []string{}).
+			WillReturnRows(pgxmock.NewRows(cols))
+
+		got, err := repo.FetchRecentArticlesForAIMaterial(ctx, since, 0, nil)
+		require.NoError(t, err)
+		assert.Empty(t, got)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+}

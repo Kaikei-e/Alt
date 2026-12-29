@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -45,15 +46,22 @@ func searchIndexerStates() models.StateHandlers {
 	)
 }
 
+var articleContentReadingOnly atomic.Bool
+
 func preProcessorStates() models.StateHandlers {
-	return noopStates(
+	return withStates(noopStates(
 		"a feed exists with id feed-001",
 		"a feed is registered for the requested url",
 		"a Kratos identity exists",
 		"registered feeds exist",
 		"unsummarized articles exist",
 		"an article exists with id art-001",
-	)
+	), models.StateHandlers{
+		"an article whose source is for reading only exists": func(setUp bool, _ models.ProviderState) (models.ProviderStateResponse, error) {
+			articleContentReadingOnly.Store(setUp)
+			return nil, nil
+		},
+	})
 }
 
 func tagGeneratorStates() models.StateHandlers {

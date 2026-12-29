@@ -148,21 +148,16 @@ func TestSaveArticleSummary_MissingUserID(t *testing.T) {
 // ── Summarization RPC tests ──
 
 func TestListUnsummarizedArticles_Success(t *testing.T) {
-	ctrl := gomock.NewController(t)
-	mockList := mocks.NewMockListUnsummarizedArticlesPort(ctrl)
-
-	h := NewHandler(nil, nil, nil, nil, nil, &fakeSystemUser{}, &fakeRecentArticles{}, nil,
-		WithSummarizationPorts(mockList, nil))
-
 	now := time.Now()
 	expected := []*internal_article_port.UnsummarizedArticle{
 		{ID: "a1", Title: "Title 1", Content: "Content 1", URL: "http://example.com/1", CreatedAt: now, UserID: "u1"},
 		{ID: "a2", Title: "Title 2", Content: "Content 2", URL: "http://example.com/2", CreatedAt: now.Add(-time.Hour), UserID: "u1"},
 	}
+	fakeList := &stubListUnsummarizedForAI{articles: expected, nextAt: &now, nextID: "a2"}
 
-	mockList.EXPECT().
-		ListUnsummarizedArticles(gomock.Any(), (*time.Time)(nil), "", 200).
-		Return(expected, &now, "a2", nil)
+	h := NewHandler(nil, nil, nil, nil, nil, &fakeSystemUser{}, &fakeRecentArticles{}, nil,
+		WithSummarizationForAIMaterialPorts(fakeList, nil),
+		WithSourceUse(&fakeSourceUseUsecase{hosts: []string{"example.com"}}))
 
 	req := connect.NewRequest(&datahubv1.ListUnsummarizedArticlesRequest{Limit: 200})
 	resp, err := h.ListUnsummarizedArticles(context.Background(), req)
@@ -187,17 +182,12 @@ func TestListUnsummarizedArticles_Success(t *testing.T) {
 }
 
 func TestListUnsummarizedArticles_WithCursor(t *testing.T) {
-	ctrl := gomock.NewController(t)
-	mockList := mocks.NewMockListUnsummarizedArticlesPort(ctrl)
-
+	fakeList := &stubListUnsummarizedForAI{}
 	h := NewHandler(nil, nil, nil, nil, nil, &fakeSystemUser{}, &fakeRecentArticles{}, nil,
-		WithSummarizationPorts(mockList, nil))
+		WithSummarizationForAIMaterialPorts(fakeList, nil),
+		WithSourceUse(&fakeSourceUseUsecase{hosts: []string{"example.com"}}))
 
 	cursorTime := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
-
-	mockList.EXPECT().
-		ListUnsummarizedArticles(gomock.Any(), gomock.Any(), "prev-id", 100).
-		Return([]*internal_article_port.UnsummarizedArticle{}, (*time.Time)(nil), "", nil)
 
 	req := connect.NewRequest(&datahubv1.ListUnsummarizedArticlesRequest{
 		LastCreatedAt: timestamppb.New(cursorTime),
@@ -212,18 +202,16 @@ func TestListUnsummarizedArticles_WithCursor(t *testing.T) {
 	if len(resp.Msg.GetArticles()) != 0 {
 		t.Fatalf("expected 0 articles, got %d", len(resp.Msg.GetArticles()))
 	}
+	if fakeList.gotLastID != "prev-id" || fakeList.gotLimit != 100 {
+		t.Fatalf("unexpected cursor/limit: %q %d", fakeList.gotLastID, fakeList.gotLimit)
+	}
 }
 
 func TestListUnsummarizedArticles_Error(t *testing.T) {
-	ctrl := gomock.NewController(t)
-	mockList := mocks.NewMockListUnsummarizedArticlesPort(ctrl)
-
+	fakeList := &stubListUnsummarizedForAI{err: errors.New("db error")}
 	h := NewHandler(nil, nil, nil, nil, nil, &fakeSystemUser{}, &fakeRecentArticles{}, nil,
-		WithSummarizationPorts(mockList, nil))
-
-	mockList.EXPECT().
-		ListUnsummarizedArticles(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
-		Return(nil, nil, "", errors.New("db error"))
+		WithSummarizationForAIMaterialPorts(fakeList, nil),
+		WithSourceUse(&fakeSourceUseUsecase{hosts: []string{"example.com"}}))
 
 	req := connect.NewRequest(&datahubv1.ListUnsummarizedArticlesRequest{Limit: 200})
 	_, err := h.ListUnsummarizedArticles(context.Background(), req)
@@ -249,15 +237,10 @@ func TestListUnsummarizedArticles_Unimplemented(t *testing.T) {
 }
 
 func TestHasUnsummarizedArticles_True(t *testing.T) {
-	ctrl := gomock.NewController(t)
-	mockHas := mocks.NewMockHasUnsummarizedArticlesPort(ctrl)
-
+	fakeHas := &stubHasUnsummarizedForAI{has: true}
 	h := NewHandler(nil, nil, nil, nil, nil, &fakeSystemUser{}, &fakeRecentArticles{}, nil,
-		WithSummarizationPorts(nil, mockHas))
-
-	mockHas.EXPECT().
-		HasUnsummarizedArticles(gomock.Any()).
-		Return(true, nil)
+		WithSummarizationForAIMaterialPorts(nil, fakeHas),
+		WithSourceUse(&fakeSourceUseUsecase{hosts: []string{"example.com"}}))
 
 	req := connect.NewRequest(&datahubv1.HasUnsummarizedArticlesRequest{})
 	resp, err := h.HasUnsummarizedArticles(context.Background(), req)
@@ -270,15 +253,10 @@ func TestHasUnsummarizedArticles_True(t *testing.T) {
 }
 
 func TestHasUnsummarizedArticles_False(t *testing.T) {
-	ctrl := gomock.NewController(t)
-	mockHas := mocks.NewMockHasUnsummarizedArticlesPort(ctrl)
-
+	fakeHas := &stubHasUnsummarizedForAI{has: false}
 	h := NewHandler(nil, nil, nil, nil, nil, &fakeSystemUser{}, &fakeRecentArticles{}, nil,
-		WithSummarizationPorts(nil, mockHas))
-
-	mockHas.EXPECT().
-		HasUnsummarizedArticles(gomock.Any()).
-		Return(false, nil)
+		WithSummarizationForAIMaterialPorts(nil, fakeHas),
+		WithSourceUse(&fakeSourceUseUsecase{hosts: []string{"example.com"}}))
 
 	req := connect.NewRequest(&datahubv1.HasUnsummarizedArticlesRequest{})
 	resp, err := h.HasUnsummarizedArticles(context.Background(), req)
@@ -291,15 +269,10 @@ func TestHasUnsummarizedArticles_False(t *testing.T) {
 }
 
 func TestHasUnsummarizedArticles_Error(t *testing.T) {
-	ctrl := gomock.NewController(t)
-	mockHas := mocks.NewMockHasUnsummarizedArticlesPort(ctrl)
-
+	fakeHas := &stubHasUnsummarizedForAI{err: errors.New("db error")}
 	h := NewHandler(nil, nil, nil, nil, nil, &fakeSystemUser{}, &fakeRecentArticles{}, nil,
-		WithSummarizationPorts(nil, mockHas))
-
-	mockHas.EXPECT().
-		HasUnsummarizedArticles(gomock.Any()).
-		Return(false, errors.New("db error"))
+		WithSummarizationForAIMaterialPorts(nil, fakeHas),
+		WithSourceUse(&fakeSourceUseUsecase{hosts: []string{"example.com"}}))
 
 	req := connect.NewRequest(&datahubv1.HasUnsummarizedArticlesRequest{})
 	_, err := h.HasUnsummarizedArticles(context.Background(), req)
@@ -322,6 +295,30 @@ func TestHasUnsummarizedArticles_Unimplemented(t *testing.T) {
 	if connect.CodeOf(err) != connect.CodeUnimplemented {
 		t.Errorf("expected CodeUnimplemented, got %v", connect.CodeOf(err))
 	}
+}
+
+type stubListUnsummarizedForAI struct {
+	articles  []*internal_article_port.UnsummarizedArticle
+	nextAt    *time.Time
+	nextID    string
+	err       error
+	gotLastID string
+	gotLimit  int
+}
+
+func (s *stubListUnsummarizedForAI) ListUnsummarizedArticlesForAIMaterial(_ context.Context, _ *time.Time, lastID string, limit int, _ []string) ([]*internal_article_port.UnsummarizedArticle, *time.Time, string, error) {
+	s.gotLastID = lastID
+	s.gotLimit = limit
+	return s.articles, s.nextAt, s.nextID, s.err
+}
+
+type stubHasUnsummarizedForAI struct {
+	has bool
+	err error
+}
+
+func (s *stubHasUnsummarizedForAI) HasUnsummarizedArticlesForAIMaterial(_ context.Context, _ []string) (bool, error) {
+	return s.has, s.err
 }
 
 func TestSaveArticleSummary_PlaceholderSkipsVersioning(t *testing.T) {

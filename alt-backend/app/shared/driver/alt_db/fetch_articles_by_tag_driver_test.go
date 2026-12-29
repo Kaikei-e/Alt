@@ -227,3 +227,52 @@ func TestFetchArticlesByTagName_RejectsMissingUser(t *testing.T) {
 
 	require.NoError(t, mock.ExpectationsWereMet())
 }
+
+func TestFetchArticlesByTagNameForAIMaterial_FiltersByAllowedHosts(t *testing.T) {
+	logger.InitLogger()
+	mock, err := pgxmock.NewPool()
+	require.NoError(t, err)
+	defer mock.Close()
+
+	repo := &TagRepository{pool: mock}
+	userID := uuid.MustParse("11111111-1111-4111-8111-111111111111")
+	now := time.Date(2026, 7, 31, 9, 0, 0, 0, time.UTC)
+	cursor := time.Date(2026, 7, 31, 12, 0, 0, 0, time.UTC)
+	hosts := []string{"alpha.example.com"}
+	cols := []string{"id", "title", "url", "created_at", "feed_id", "feed_title"}
+
+	t.Run("first page filters by allowed hosts", func(t *testing.T) {
+		mock.ExpectQuery(regexp.QuoteMeta(fetchArticlesByTagNameFirstPageForAIMaterialQuery)).
+			WithArgs("golang", userID, 20, hosts).
+			WillReturnRows(pgxmock.NewRows(cols).AddRow("a1", "Title 1", "https://alpha.example.com/1", now, "f1", "Feed 1"))
+
+		got, err := repo.FetchArticlesByTagNameForAIMaterial(context.Background(), "golang", &userID, nil, 20, hosts)
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		assert.Contains(t, fetchArticlesByTagNameFirstPageForAIMaterialQuery, aiMaterialHostMatchSQL("a.url", 4))
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("paginated filters by allowed hosts", func(t *testing.T) {
+		mock.ExpectQuery(regexp.QuoteMeta(fetchArticlesByTagNamePaginatedForAIMaterialQuery)).
+			WithArgs("golang", userID, &cursor, 20, hosts).
+			WillReturnRows(pgxmock.NewRows(cols))
+
+		got, err := repo.FetchArticlesByTagNameForAIMaterial(context.Background(), "golang", &userID, &cursor, 20, hosts)
+		require.NoError(t, err)
+		assert.Empty(t, got)
+		assert.Contains(t, fetchArticlesByTagNamePaginatedForAIMaterialQuery, aiMaterialHostMatchSQL("a.url", 5))
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("nil host list passes empty non-nil slice", func(t *testing.T) {
+		mock.ExpectQuery(regexp.QuoteMeta(fetchArticlesByTagNameFirstPageForAIMaterialQuery)).
+			WithArgs("golang", userID, 20, []string{}).
+			WillReturnRows(pgxmock.NewRows(cols))
+
+		got, err := repo.FetchArticlesByTagNameForAIMaterial(context.Background(), "golang", &userID, nil, 20, nil)
+		require.NoError(t, err)
+		assert.Empty(t, got)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+}

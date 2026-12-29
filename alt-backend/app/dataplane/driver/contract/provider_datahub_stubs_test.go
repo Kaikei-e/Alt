@@ -339,6 +339,7 @@ func mountArticleProcedures(mux *http.ServeMux) {
 		pactSystemUser{}, pactRecentArticles{},
 		slog.Default(),
 		datahubapi.WithArticleCapabilities(pactArticleWritePort{}, pactArticleStore, pactKnowledgeBackfillPort{}),
+		datahubapi.WithSourceUse(pactSourceUse{hosts: []string{"example.com"}}),
 	)
 	dataHubProcedure(mux, "BatchGetArticlesByIDs", connect.NewUnaryHandler(
 		"/services.datahub.v1.DataHubService/BatchGetArticlesByIDs",

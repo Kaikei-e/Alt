@@ -89,7 +89,7 @@ func TestListUnsummarizedArticlesPG_EmptyBacklogDoesNotCostALookupPerArticle(t *
 	for name, cursor := range map[string]*time.Time{"first page": nil, "next page": &afterEveryArticle} {
 		t.Run(name, func(t *testing.T) {
 			before := blocksTouched(t, pool)
-			got, _, _, err := repo.ListUnsummarizedArticles(t.Context(), cursor, uuid.Max.String(), 40)
+			got, _, _, err := repo.ListUnsummarizedArticles(t.Context(), cursor, uuid.Max.String(), 40, []string{"example.com"})
 			require.NoError(t, err)
 			require.Empty(t, got)
 			require.Less(t, blocksTouched(t, pool)-before, int64(articles))
@@ -106,7 +106,7 @@ func TestBacklogPagesPG_ReturnEveryArticleOnceNewestFirst(t *testing.T) {
 	repo := &InternalRepository{pool: pool}
 
 	unsummarized := func(at *time.Time, id string) ([]string, *time.Time, string, error) {
-		rows, nextAt, nextID, err := repo.ListUnsummarizedArticles(t.Context(), at, id, limit)
+		rows, nextAt, nextID, err := repo.ListUnsummarizedArticles(t.Context(), at, id, limit, []string{"example.com"})
 		ids := make([]string, 0, len(rows))
 		for _, a := range rows {
 			ids = append(ids, a.ID)
@@ -114,7 +114,7 @@ func TestBacklogPagesPG_ReturnEveryArticleOnceNewestFirst(t *testing.T) {
 		return ids, nextAt, nextID, err
 	}
 	untagged := func(at *time.Time, id string) ([]string, *time.Time, string, error) {
-		rows, nextAt, nextID, _, err := repo.ListUntaggedArticles(t.Context(), at, id, limit)
+		rows, nextAt, nextID, _, err := repo.ListUntaggedArticles(t.Context(), at, id, limit, []string{"example.com"})
 		ids := make([]string, 0, len(rows))
 		for _, a := range rows {
 			ids = append(ids, a.ID)
@@ -146,7 +146,7 @@ func TestListUntaggedArticlesPG_TotalCountIsTheWholeBacklogAtAnyLimit(t *testing
 
 	for _, limit := range []int{1, want - 1, want, want + 1, 500} {
 		t.Run(fmt.Sprintf("limit %d", limit), func(t *testing.T) {
-			_, _, _, total, err := repo.ListUntaggedArticles(t.Context(), nil, "", limit)
+			_, _, _, total, err := repo.ListUntaggedArticles(t.Context(), nil, "", limit, []string{"example.com"})
 			require.NoError(t, err)
 			require.EqualValues(t, want, total)
 		})

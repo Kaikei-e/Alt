@@ -187,3 +187,27 @@ func TestRecapArticlesUsecase_Execute_PropagatesRepoError(t *testing.T) {
 	require.ErrorIs(t, err, repoErr)
 	assert.Nil(t, result)
 }
+
+type fakeRecapArticlesForAIMaterialPort struct {
+	gotHosts []string
+	page     *domain.RecapArticlesPage
+}
+
+func (f *fakeRecapArticlesForAIMaterialPort) FetchRecapArticlesForAIMaterial(_ context.Context, _ domain.RecapArticlesQuery, allowedHosts []string) (*domain.RecapArticlesPage, error) {
+	f.gotHosts = allowedHosts
+	return f.page, nil
+}
+
+func TestRecapArticlesUsecase_ExecuteForAIMaterial_PassesAllowedHosts(t *testing.T) {
+	repo := &fakeRecapArticlesForAIMaterialPort{page: &domain.RecapArticlesPage{Page: 1, PageSize: 100}}
+	uc := NewRecapArticlesForAIMaterialUsecase(repo, Config{DefaultPageSize: 100, MaxPageSize: 200, MaxRangeDays: 7})
+
+	from := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	to := from.Add(24 * time.Hour)
+	hosts := []string{"alpha.example.com"}
+
+	res, err := uc.ExecuteForAIMaterial(context.Background(), Input{From: from, To: to}, hosts)
+	require.NoError(t, err)
+	assert.NotNil(t, res)
+	assert.Equal(t, hosts, repo.gotHosts)
+}

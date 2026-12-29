@@ -11,6 +11,8 @@ import (
 	"alt/config"
 	"alt/dataplane/driver/kratos_client"
 	"alt/dataplane/gateway/datahub_capability_gateway"
+	"alt/dataplane/gateway/fetch_articles_by_tag_gateway"
+	"alt/dataplane/gateway/fetch_recent_articles_gateway"
 	"alt/dataplane/usecase/create_tag_set_version_usecase"
 	"alt/dataplane/usecase/outbox_usecase"
 	"alt/dataplane/usecase/push_delivery_usecase"
@@ -40,6 +42,8 @@ func components() *datahubdi.DataHubComponents {
 	return &datahubdi.DataHubComponents{
 		KratosClient:               kratos_client.NewKratosClient("https://auth-hub.internal", "", &http.Client{}),
 		FetchRecentArticlesUsecase: fetch_recent_articles_usecase.NewFetchRecentArticlesUsecase(nil),
+		FetchRecentArticlesGateway: fetch_recent_articles_gateway.NewFetchRecentArticlesGateway(nil),
+		FetchArticlesByTagGateway:  fetch_articles_by_tag_gateway.NewFetchArticlesByTagGateway(nil),
 
 		// Required for the same reason and by the same rule: CreateArticle is
 		// a Knowledge Home ArticleCreated producer, and a data hub that writes
@@ -165,6 +169,8 @@ func TestSetupConnectHandlers_RefusesToMountWithoutTheAbsorbedRESTCapabilities(t
 			name: "no kratos client",
 			container: &datahubdi.DataHubComponents{
 				FetchRecentArticlesUsecase: fetch_recent_articles_usecase.NewFetchRecentArticlesUsecase(nil),
+				FetchRecentArticlesGateway: fetch_recent_articles_gateway.NewFetchRecentArticlesGateway(nil),
+				FetchArticlesByTagGateway:  fetch_articles_by_tag_gateway.NewFetchArticlesByTagGateway(nil),
 			},
 		},
 		{

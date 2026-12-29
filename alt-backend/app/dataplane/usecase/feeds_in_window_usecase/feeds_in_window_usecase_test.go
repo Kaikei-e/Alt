@@ -320,3 +320,27 @@ func TestFeedsInWindowUsecase_Execute_PropagatesRepoError(t *testing.T) {
 	require.ErrorIs(t, err, repoErr)
 	assert.Nil(t, res)
 }
+
+type fakeFeedsInWindowForAIMaterialPort struct {
+	gotHosts []string
+	page     *domain.FeedsInWindowPage
+}
+
+func (f *fakeFeedsInWindowForAIMaterialPort) FetchFeedsInWindowForAIMaterial(_ context.Context, _ domain.FeedsInWindowQuery, allowedHosts []string) (*domain.FeedsInWindowPage, error) {
+	f.gotHosts = allowedHosts
+	return f.page, nil
+}
+
+func TestFeedsInWindowUsecase_ExecuteForAIMaterial_PassesAllowedHosts(t *testing.T) {
+	repo := &fakeFeedsInWindowForAIMaterialPort{page: &domain.FeedsInWindowPage{Total: 10, Page: 1, PageSize: 5}}
+	uc := NewFeedsInWindowForAIMaterialUsecase(repo, Config{DefaultPageSize: 500, MaxPageSize: 1000, MaxRangeDays: 7})
+
+	from := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	to := from.Add(24 * time.Hour)
+	hosts := []string{"alpha.example.com"}
+
+	res, err := uc.ExecuteForAIMaterial(context.Background(), Input{From: from, To: to, Page: 1, PageSize: 5}, hosts)
+	require.NoError(t, err)
+	assert.True(t, res.HasMore)
+	assert.Equal(t, hosts, repo.gotHosts)
+}
