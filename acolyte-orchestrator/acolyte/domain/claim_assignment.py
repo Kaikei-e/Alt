@@ -7,6 +7,8 @@ article may still support several claims with different facts.
 
 from __future__ import annotations
 
+from acolyte.domain.claim_fidelity import claim_or_quotes
+
 
 def _fact_quote(fact: dict) -> str:
     return str(fact.get("quote", fact.get("verbatim_quote", ""))).strip()
@@ -100,7 +102,8 @@ def assign_claim_evidence(claims: list[dict], facts: list[dict], *, max_quotes: 
 
     A claim keeps up to ``max_quotes`` facts, spread across its sources; facts it
     names but does not keep stay available to later claims. Evidence ids, quote
-    source ids and numeric facts are rebuilt from the kept facts. A claim that
+    source ids and numeric facts are rebuilt from the kept facts, and so is the
+    claim text when its names or numbers differ from the kept quotes. A claim that
     named evidence or quotes but keeps no fact is dropped; one that named neither
     is left as is.
     """
@@ -122,11 +125,13 @@ def assign_claim_evidence(claims: list[dict], facts: list[dict], *, max_quotes: 
         sources = [str(facts[i].get("source_id", "")) for i in kept]
         with_quote = [(i, s) for i, s in zip(kept, sources, strict=True) if _fact_quote(facts[i])]
         kept_text = " ".join(_fact_quote(facts[i]) for i in kept)
+        kept_quotes = [_fact_quote(facts[i]) for i, _ in with_quote]
         result.append(
             {
                 **claim,
+                "claim": claim_or_quotes(str(claim.get("claim", "")), kept_quotes),
                 "evidence_ids": list(dict.fromkeys(sources)),
-                "supporting_quotes": [_fact_quote(facts[i]) for i, _ in with_quote],
+                "supporting_quotes": kept_quotes,
                 "quote_source_ids": [s for _, s in with_quote],
                 "numeric_facts": [n for n in claim.get("numeric_facts", []) if n in kept_text],
             }

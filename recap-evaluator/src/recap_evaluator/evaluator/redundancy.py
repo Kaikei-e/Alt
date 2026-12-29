@@ -10,7 +10,7 @@ _MIN_BULLETS_FOR_PAIRWISE = 2
 _JAPANESE_RE = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff]")
 
 
-def _detect_lang(bullets: list[str]) -> Literal["en", "ja"]:
+def detect_lang(bullets: list[str]) -> Literal["en", "ja"]:
     return "ja" if any(_JAPANESE_RE.search(b) for b in bullets) else "en"
 
 
@@ -27,7 +27,7 @@ class RedundancyEvaluator:
         if len(non_empty) < _MIN_BULLETS_FOR_PAIRWISE:
             return 0.0
 
-        resolved_lang = lang if lang is not None else _detect_lang(non_empty)
+        resolved_lang = lang if lang is not None else detect_lang(non_empty)
         scores: list[float] = []
         for a, b in combinations(non_empty, 2):
             result = self._rouge.compute_rouge(a, b, lang=resolved_lang)

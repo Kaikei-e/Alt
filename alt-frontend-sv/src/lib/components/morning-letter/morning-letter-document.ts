@@ -3,7 +3,7 @@
  * No Svelte imports — testable with vitest server project.
  *
  * Uses structural typing compatible with generated proto types
- * (MorningLetterSection, MorningLetterSourceProto, Timestamp).
+ * (MorningLetterSection, Timestamp).
  */
 
 interface Section {
@@ -12,15 +12,6 @@ interface Section {
 	bullets: string[];
 	genre?: string;
 	// Allow additional proto fields via index signature
-	[key: string]: unknown;
-}
-
-interface Source {
-	letterId: string;
-	sectionKey: string;
-	articleId: string;
-	sourceType: number;
-	position: number;
 	[key: string]: unknown;
 }
 
@@ -125,13 +116,6 @@ export function getSectionDisplayTitle(
 		return mapped || derived || section.key;
 	}
 	return trimmedTitle;
-}
-
-export function getSourcesForSection(
-	sources: Source[],
-	sectionKey: string,
-): Source[] {
-	return sources.filter((s) => s.sectionKey === sectionKey);
 }
 
 export function deriveWithinHours(targetDate: string | undefined): number {

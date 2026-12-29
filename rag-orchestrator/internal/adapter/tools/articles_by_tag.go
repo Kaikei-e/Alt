@@ -50,9 +50,10 @@ func (t *ArticlesByTagTool) Execute(ctx context.Context, params map[string]strin
 
 	if len(articles) == 0 {
 		return &domain.ToolResult{
-			ToolName: t.Name(),
-			Data:     "no articles found for tag: " + tagName,
-			Success:  true,
+			ToolName:     t.Name(),
+			Data:         "no articles found for tag: " + tagName,
+			Success:      true,
+			NothingFound: true,
 		}, nil
 	}
 

@@ -273,7 +273,27 @@ async def test_rerun_analysis_uses_the_paragraph_writer_and_persists_citations_a
     assert "- [S2] Title 2 — Pub 2 (https://example.com/2)" in body
     citations = repo.bumped_citations[0]
     assert citations is not None
-    assert [c["source_id"] for c in citations] == ["uuid-1", "uuid-2"]
+    assert [(c["source_id"], c["short_id"], c["title"], c["url"]) for c in citations] == [
+        ("uuid-1", "S1", "Title 1", "https://example.com/1"),
+        ("uuid-2", "S2", "Title 2", "https://example.com/2"),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_rerun_from_a_run_that_recorded_no_links_still_names_the_articles() -> None:
+    repo, rid = _make_repo_with_report()
+    state = make_run_state()
+    for entry in state["source_map"]["entries"].values():
+        del entry["url"], entry["published_at"]
+
+    await _usecase(repo, ScriptedLLM(), FakeRunState({RUN_ID: state})).execute(rid, "analysis", user_id=TEST_USER_ID)
+
+    citations = repo.bumped_citations[0]
+    assert citations is not None
+    assert [(c["source_id"], c["short_id"], c["url"], c["published_at"]) for c in citations] == [
+        ("uuid-1", "S1", "", ""),
+        ("uuid-2", "S2", "", ""),
+    ]
 
 
 @pytest.mark.asyncio

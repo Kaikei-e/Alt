@@ -195,7 +195,7 @@ class TestGenerateSummaryStream:
         assert "cannot reach 1000" not in sent_prompt
 
     @pytest.mark.asyncio
-    async def test_normal_article_uses_unchanged_prompt_bytes(self) -> None:
+    async def test_normal_article_uses_the_full_prompt(self) -> None:
         async def _stream() -> AsyncIterator[LLMGenerateResponse]:
             yield LLMGenerateResponse(
                 response="通常要約です。",
@@ -216,13 +216,6 @@ class TestGenerateSummaryStream:
         ]
 
         sent_prompt = llm_provider.generate.call_args.args[0]
-        date_line = next(
-            line
-            for line in sent_prompt.splitlines()
-            if line.startswith("Current Date: ")
+        assert sent_prompt == SUMMARY_PROMPT_TEMPLATE.format(
+            content=content, published_line=""
         )
-        current_date = date_line.removeprefix("Current Date: ")
-        expected = SUMMARY_PROMPT_TEMPLATE.format(
-            content=content, current_date=current_date
-        )
-        assert sent_prompt == expected

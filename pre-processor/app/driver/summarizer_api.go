@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"pre-processor/config"
@@ -47,6 +48,8 @@ type SummarizeRequest struct {
 	Content   html_parser.ArticleText `json:"content"`
 	Stream    bool                    `json:"stream"`
 	Priority  string                  `json:"priority,omitempty"`
+	// PublishedAt is left out when the source gave no date.
+	PublishedAt time.Time `json:"published_at,omitzero"`
 }
 
 // SummarizeResponse represents the response from news-creator /api/v1/summarize endpoint
@@ -63,9 +66,10 @@ type SummarizeResponse struct {
 // ArticlePayload contains the article data needed for summarization.
 // Content is the article as stored, HTML or text; the clients below extract the text.
 type ArticlePayload struct {
-	ID      string
-	Title   string
-	Content string
+	ID          string
+	Title       string
+	Content     string
+	PublishedAt time.Time
 }
 
 // Driver sentinel errors for summarizer API interactions.
@@ -211,9 +215,10 @@ func ArticleSummarizerAPIClient(ctx context.Context, article ArticlePayload, cfg
 	// Prepare request payload for /api/v1/summarize endpoint
 	// Use extracted content, not original
 	payload := SummarizeRequest{
-		ArticleID: article.ID,
-		Content:   extractedContent,
-		Priority:  priority,
+		ArticleID:   article.ID,
+		Content:     extractedContent,
+		Priority:    priority,
+		PublishedAt: article.PublishedAt.UTC(),
 	}
 
 	jsonData, err := json.Marshal(payload)
@@ -330,10 +335,11 @@ func StreamArticleSummarizerAPIClient(ctx context.Context, article ArticlePayloa
 	}
 
 	payload := SummarizeRequest{
-		ArticleID: article.ID,
-		Content:   extractedContent,
-		Stream:    true,
-		Priority:  priority,
+		ArticleID:   article.ID,
+		Content:     extractedContent,
+		Stream:      true,
+		Priority:    priority,
+		PublishedAt: article.PublishedAt.UTC(),
 	}
 
 	jsonData, err := json.Marshal(payload)

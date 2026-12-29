@@ -203,6 +203,16 @@ func TestListRecentArticles(t *testing.T) {
 		assert.Truef(t, proto.Equal(want, resp.Msg), "want %v got %v", want, resp.Msg)
 	})
 
+	t.Run("leaves an unknown publication date empty", func(t *testing.T) {
+		fake := newFake()
+		fake.out.Articles[0].PublishedAt = time.Time{}
+		h := newTestHandler(withRecentArticles(fake))
+
+		resp, err := h.ListRecentArticles(context.Background(), connect.NewRequest(&datahubv1.ListRecentArticlesRequest{}))
+		require.NoError(t, err)
+		assert.Empty(t, resp.Msg.GetArticles()[0].GetPublishedAt())
+	})
+
 	// The REST route these replace defaults within_hours to 24 and limit to
 	// 100, and treats limit=0 as "no count limit". proto3 cannot tell an unset
 	// int32 from a zero one, which is why both fields are optional; this is

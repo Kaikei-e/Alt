@@ -434,3 +434,59 @@ func TestSelectContexts_DynamicAllocation(t *testing.T) {
 		})
 	}
 }
+
+// articleHits returns count chunks per article, all of the first article's ranked above the second's, and so on.
+func articleHits(count int, articles ...string) []domain.SearchResult {
+	var hits []domain.SearchResult
+	for _, article := range articles {
+		for i := range count {
+			hits = append(hits, domain.SearchResult{
+				Chunk:     domain.RagChunk{ID: uuid.New(), Content: fmt.Sprintf("%s-%d", article, i)},
+				ArticleID: article,
+				Title:     article,
+				Score:     1 - float32(len(hits))/1000,
+			})
+		}
+	}
+	return hits
+}
+
+func contentsOf(contexts []retrieval.ContextItem) []string {
+	contents := make([]string, len(contexts))
+	for i, c := range contexts {
+		contents[i] = c.ChunkText
+	}
+	return contents
+}
+
+func TestAllocate_ChunksOfOtherArticlesComeBeforeAThirdChunkOfOne(t *testing.T) {
+	for _, reranked := range []bool{true, false} {
+		contexts := retrieval.Allocate(&retrieval.StageContext{
+			QuotaOriginal: 3,
+			QuotaExpanded: 3,
+			RerankApplied: reranked,
+			HitsOriginal:  articleHits(6, "long", "second"),
+			HitsExpanded: []retrieval.ContextItem{
+				{ChunkID: uuid.New(), ChunkText: "third-0", ArticleID: "third", Score: 0.5},
+			},
+		}, retrieval.AllocateConfig{DynamicLanguageAllocationEnabled: true}, discardLogger())
+
+		assert.ElementsMatch(t, []string{"long-0", "long-1", "second-0", "second-1", "third-0", "long-2"},
+			contentsOf(contexts), "reranked=%v", reranked)
+	}
+}
+
+func TestAllocate_OneArticleLosesNoChunk(t *testing.T) {
+	for _, reranked := range []bool{true, false} {
+		contexts := retrieval.Allocate(&retrieval.StageContext{
+			QuotaOriginal: 5,
+			QuotaExpanded: 5,
+			RerankApplied: reranked,
+			HitsOriginal:  articleHits(12, "only"),
+		}, retrieval.AllocateConfig{DynamicLanguageAllocationEnabled: true}, discardLogger())
+
+		assert.Equal(t, []string{
+			"only-0", "only-1", "only-2", "only-3", "only-4", "only-5", "only-6", "only-7", "only-8", "only-9",
+		}, contentsOf(contexts), "reranked=%v", reranked)
+	}
+}

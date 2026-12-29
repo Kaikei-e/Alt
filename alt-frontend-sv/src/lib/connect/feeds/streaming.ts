@@ -455,6 +455,8 @@ export interface StreamTranslateResult {
 	translation: string;
 	wasCached: boolean;
 	targetLanguage: string;
+	/** Only the first part of the article was translated */
+	isTruncated: boolean;
 }
 
 interface TranslateAccumulator {
@@ -462,6 +464,7 @@ interface TranslateAccumulator {
 	fullTranslation: string;
 	wasCached: boolean;
 	targetLanguage: string;
+	isTruncated: boolean;
 }
 
 function processTranslateStreamResponse(
@@ -484,6 +487,7 @@ function processTranslateStreamResponse(
 	if (response.isFinal && response.fullTranslation) {
 		acc.fullTranslation = response.fullTranslation;
 	}
+	acc.isTruncated = response.isTruncated;
 }
 
 function toTranslateChunk(
@@ -532,6 +536,7 @@ export function streamTranslateWithAbort(
 			fullTranslation: "",
 			wasCached: false,
 			targetLanguage: options.targetLanguage ?? "ja",
+			isTruncated: false,
 		};
 
 		try {
@@ -557,6 +562,7 @@ export function streamTranslateWithAbort(
 				translation: acc.fullTranslation,
 				wasCached: acc.wasCached,
 				targetLanguage: acc.targetLanguage,
+				isTruncated: acc.isTruncated,
 			});
 		} catch (error) {
 			if (abortController.signal.aborted) {

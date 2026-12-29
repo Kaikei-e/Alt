@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	defaultMaxStale = 24 * time.Hour
+	defaultMaxStale = 7 * 24 * time.Hour
 	computeTimeout  = 30 * time.Second
 )
 
@@ -148,6 +148,12 @@ func (u *FetchTagCloudUsecase) computeCoalesced(ctx context.Context, limit int, 
 		// does not abort coalesced cold callers or background revalidation.
 		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), computeTimeout)
 		defer cancel()
+		if state == cacheStateMiss {
+			// Another flight may have filled the cache since this caller looked.
+			if items, edges, _, _ := u.getCached(limit); items != nil {
+				return computedTagCloud{items: items, edges: edges}, nil
+			}
+		}
 		return u.compute(cctx, limit, forceRefresh, state)
 	})
 	if err != nil {

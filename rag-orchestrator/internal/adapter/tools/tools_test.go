@@ -3,6 +3,7 @@ package tools_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"rag-orchestrator/internal/adapter/tools"
 	"rag-orchestrator/internal/domain"
@@ -18,6 +19,13 @@ type mockSearchClient struct {
 	err        error
 	lastUserID string
 	called     bool
+	period     *domain.Period
+}
+
+func (m *mockSearchClient) SearchPeriod(_ context.Context, _ string, period domain.Period, _ int, userID string) ([]domain.BM25SearchResult, error) {
+	m.period = &period
+	m.lastUserID = userID
+	return []domain.BM25SearchResult{{ArticleID: "2", Title: "In the period", Content: "Body"}}, m.err
 }
 
 func (m *mockSearchClient) Search(_ context.Context, _, userID string) ([]domain.SearchHit, error) {
@@ -112,6 +120,23 @@ func TestDateRangeFilterTool_Execute(t *testing.T) {
 	assert.True(t, result.Success)
 }
 
+func TestDateRangeFilterTool_Execute_SearchesOnlyThePeriod(t *testing.T) {
+	client := &mockSearchClient{hits: []domain.SearchHit{{ID: "1", Title: "Any time", Content: "Body"}}}
+	ctx := domain.WithUserID(context.Background(), "authenticated-user")
+
+	result, err := tools.NewDateRangeFilterTool(client).Execute(ctx, map[string]string{
+		"query":          "先週のAIニュース",
+		"published_from": "2026-12-07T00:00:00+09:00",
+		"published_to":   "2026-12-14T00:00:00+09:00",
+	})
+	require.NoError(t, err)
+	assert.Contains(t, result.Data, "In the period")
+	assert.NotContains(t, result.Data, "Any time")
+	require.NotNil(t, client.period)
+	assert.Equal(t, 7*24*time.Hour, client.period.To.Sub(client.period.From))
+	assert.Equal(t, "authenticated-user", client.lastUserID)
+}
+
 func TestDateRangeFilterTool_Execute_PrefersContextUserIDOverParams(t *testing.T) {
 	client := &mockSearchClient{
 		hits: []domain.SearchHit{{ID: "1", Title: "Recent news", Content: "Today's article"}},
@@ -178,4 +203,23 @@ func TestRelatedArticlesTool_Execute_RejectsParamsOnlyUserID(t *testing.T) {
 		assert.False(t, result.Success)
 	}
 	assert.False(t, client.called)
+}
+
+func TestSearchTools_SayWhenNothingWasFound(t *testing.T) {
+	ctx := domain.WithUserID(context.Background(), "authenticated-user")
+	found := []domain.SearchHit{{ID: "1", Title: "T", Content: "Body"}}
+
+	for name, build := range map[string]func(*mockSearchClient) domain.Tool{
+		"tag_search":        func(c *mockSearchClient) domain.Tool { return tools.NewTagSearchTool(c) },
+		"date_range_filter": func(c *mockSearchClient) domain.Tool { return tools.NewDateRangeFilterTool(c) },
+		"related_articles":  func(c *mockSearchClient) domain.Tool { return tools.NewRelatedArticlesTool(c) },
+	} {
+		empty, err := build(&mockSearchClient{}).Execute(ctx, map[string]string{"query": "AI"})
+		require.NoError(t, err, name)
+		assert.True(t, empty.NothingFound, name)
+
+		some, err := build(&mockSearchClient{hits: found}).Execute(ctx, map[string]string{"query": "AI"})
+		require.NoError(t, err, name)
+		assert.False(t, some.NothingFound, name)
+	}
 }

@@ -42,6 +42,28 @@ impl SurfaceDaoOps {
         .context("failed to decode latest 3-day recap run")
     }
 
+    /// Genres of a job that failed and still have no output.
+    pub async fn get_failed_genres(pool: &PgPool, job_id: Uuid) -> Result<Vec<String>> {
+        sqlx::query_scalar(
+            r"
+            SELECT DISTINCT f.payload->>'genre' AS genre
+            FROM recap_failed_tasks f
+            WHERE f.job_id = $1
+              AND f.payload->>'genre' IS NOT NULL
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM recap_outputs o
+                  WHERE o.job_id = f.job_id AND o.genre = f.payload->>'genre'
+              )
+            ORDER BY genre
+            ",
+        )
+        .bind(job_id)
+        .fetch_all(pool)
+        .await
+        .context("failed to fetch failed genres")
+    }
+
     pub async fn get_latest_morning_run(pool: &PgPool) -> Result<Option<SurfaceRunRecord>> {
         let row = sqlx::query(
             r"
@@ -308,6 +330,51 @@ mod tests {
             .expect("3-day recap run should be returned");
         assert_eq!(latest.job_id, three_day_job_id);
 
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn failed_genres_leave_out_the_ones_written_later() -> Result<()> {
+        let Ok(database_url) = std::env::var("DATABASE_URL") else {
+            return Ok(());
+        };
+
+        let pool = PgPoolOptions::new()
+            .max_connections(1)
+            .connect(&database_url)
+            .await?;
+        for ddl in [
+            r"CREATE TEMP TABLE recap_failed_tasks (
+                job_id UUID, stage TEXT, payload JSONB, error TEXT)",
+            r"CREATE TEMP TABLE recap_outputs (job_id UUID, genre TEXT)",
+        ] {
+            sqlx::query(ddl).execute(&pool).await?;
+        }
+
+        let job_id = Uuid::new_v4();
+        for (job, payload) in [
+            (job_id, serde_json::json!({ "genre": "law_crime" })),
+            (job_id, serde_json::json!({ "genre": "education" })),
+            (job_id, serde_json::json!({ "genre": "education" })),
+            (job_id, serde_json::json!({ "genre": "ai_data" })),
+            (job_id, serde_json::Value::Null),
+            (Uuid::new_v4(), serde_json::json!({ "genre": "sports" })),
+        ] {
+            sqlx::query("INSERT INTO recap_failed_tasks VALUES ($1, 'dispatch_summary', $2, 'x')")
+                .bind(job)
+                .bind(payload)
+                .execute(&pool)
+                .await?;
+        }
+        sqlx::query("INSERT INTO recap_outputs VALUES ($1, 'ai_data')")
+            .bind(job_id)
+            .execute(&pool)
+            .await?;
+
+        assert_eq!(
+            SurfaceDaoOps::get_failed_genres(&pool, job_id).await?,
+            ["education", "law_crime"]
+        );
         Ok(())
     }
 

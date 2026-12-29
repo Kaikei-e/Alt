@@ -224,6 +224,9 @@ message GetArticleContentResponse {
   string content = 3;
   string url = 4;
   string user_id = 5;
+  // When the source published the article, decided by the same rule as
+  // ArticleWithTags.published_at. Unset means the date is unknown.
+  google.protobuf.Timestamp published_at = 6;
 }
 
 // =============================================================================

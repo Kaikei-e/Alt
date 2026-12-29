@@ -15,7 +15,6 @@ use crate::store::dao::{JobStatus, RecapDao};
 use crate::store::models::{GenreWithSummary, MorningLetter, MorningLetterSource};
 use crate::util::retry::RetryConfig;
 use anyhow::{Context, Result};
-use std::collections::HashMap;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -374,7 +373,7 @@ fn build_overnight_groups(
 ) -> (Vec<(Uuid, Uuid, bool)>, Vec<MorningLetterGroupInput>) {
     // Build groups and collect article metadata for Morning Letter generation
     let mut groups = Vec::new();
-    let mut group_articles: HashMap<Uuid, Vec<RepresentativeSentence>> = HashMap::new();
+    let mut overnight_groups = Vec::new();
 
     for article in articles {
         let group_id = Uuid::new_v4();
@@ -388,7 +387,10 @@ fn build_overnight_groups(
                 article_id: Some(article.id.clone()),
                 is_centroid: true,
             };
-            group_articles.entry(group_id).or_default().push(repr);
+            overnight_groups.push(MorningLetterGroupInput {
+                group_id,
+                articles: vec![repr],
+            });
             for dup_id_str in &article.duplicates {
                 if let Ok(dup_id) = Uuid::parse_str(dup_id_str) {
                     groups.push((group_id, dup_id, false));
@@ -399,10 +401,6 @@ fn build_overnight_groups(
         }
     }
 
-    let overnight_groups: Vec<MorningLetterGroupInput> = group_articles
-        .into_iter()
-        .map(|(group_id, articles)| MorningLetterGroupInput { group_id, articles })
-        .collect();
     (groups, cap_overnight_groups_for_prompt(overnight_groups))
 }
 
@@ -435,8 +433,10 @@ fn build_recap_inputs(
     // news-creator requires each recap to have at least
     // one bullet (Pydantic `min_length=1`). Drop empties
     // so 422 validation errors never reach the LLM path.
-    genres
-        .iter()
+    let mut by_weight: Vec<_> = genres.iter().collect();
+    by_weight.sort_by_key(|g| std::cmp::Reverse(g.article_count));
+    by_weight
+        .into_iter()
         .filter_map(|g| {
             let (title, bullets) = extract_title_and_bullets_from_genre(g);
             if bullets.is_empty() {
@@ -650,15 +650,17 @@ fn build_through_line(
 }
 
 /// Pick up to `max` display labels from the Morning Letter sections,
-/// skipping generic titles that add no editorial value.
+/// skipping the fixed sections and generic titles that add no editorial value.
 fn editorial_labels_for(
     sections: &[crate::clients::news_creator::models::MorningLetterResponseSection],
     max: usize,
 ) -> Vec<&str> {
-    const GENERIC: [&str; 6] = [
+    const FIXED_SECTIONS: [&str; 2] = ["top3", "what_changed"];
+    const GENERIC: [&str; 7] = [
         "need to know",
         "today's headlines",
         "top stories",
+        "top 3 stories",
         "what changed",
         "overview",
         "summary",
@@ -666,7 +668,7 @@ fn editorial_labels_for(
     let mut picked = Vec::with_capacity(max);
     for s in sections {
         let t = s.title.trim();
-        if t.is_empty() {
+        if t.is_empty() || FIXED_SECTIONS.contains(&s.key.as_str()) {
             continue;
         }
         if GENERIC.iter().any(|g| g.eq_ignore_ascii_case(t)) {
@@ -990,6 +992,28 @@ mod tests {
     }
 
     #[test]
+    fn the_headline_names_topics_and_not_fixed_sections() {
+        let section = |key: &str, title: &str| {
+            serde_json::from_value::<
+                crate::clients::news_creator::models::MorningLetterResponseSection,
+            >(serde_json::json!({ "key": key, "title": title, "bullets": ["b"] }))
+            .expect("section should deserialize")
+        };
+        let sections = [
+            section("top3", "Top 3 Stories"),
+            section("what_changed", "What Moved Overnight"),
+            section("by_genre:law_crime", "Top 3 Stories"),
+            section("by_genre:education", "Education Updates"),
+            section("by_genre:film_tv", "Film & TV Updates"),
+        ];
+
+        assert_eq!(
+            super::editorial_labels_for(&sections, 2),
+            ["Education Updates", "Film & TV Updates"]
+        );
+    }
+
+    #[test]
     fn through_line_quiet_day() {
         let line = super::build_through_line(&[], &[], 0);
         assert!(
@@ -1087,6 +1111,7 @@ mod tests {
     fn genre(name: &str) -> GenreWithSummary {
         GenreWithSummary {
             genre_name: name.to_string(),
+            article_count: 1,
             summary_ja: None,
             title_ja: None,
             bullets_ja: None,
@@ -1216,6 +1241,75 @@ mod tests {
         }];
         let capped = cap_recap_inputs_for_prompt(inputs);
         assert!(capped.is_empty());
+    }
+
+    #[test]
+    fn topics_with_the_most_articles_survive_the_genre_cap() {
+        let genres: Vec<GenreWithSummary> = [
+            ("ai_data", 2),
+            ("cybersecurity", 1),
+            ("education", 1),
+            ("film_tv", 5),
+            ("games_esports", 1),
+            ("health_medicine", 1),
+            ("internet_platforms", 1),
+            ("law_crime", 1),
+            ("software_dev", 9),
+            ("space_astronomy", 3),
+        ]
+        .into_iter()
+        .map(|(name, article_count)| GenreWithSummary {
+            bullets_ja: Some(serde_json::json!(["新しい計画が発表された"])),
+            article_count,
+            ..genre(name)
+        })
+        .collect();
+
+        let kept: Vec<String> = cap_recap_inputs_for_prompt(super::build_recap_inputs(&genres, 3))
+            .into_iter()
+            .map(|input| input.genre)
+            .collect();
+
+        assert_eq!(
+            kept,
+            [
+                "software_dev",
+                "film_tv",
+                "space_astronomy",
+                "ai_data",
+                "cybersecurity",
+                "education",
+                "games_esports",
+                "health_medicine",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_busy_night_keeps_the_newest_articles_in_order() {
+        let articles: Vec<crate::pipeline::dedup::DeduplicatedArticle> = (0..60)
+            .map(|i| crate::pipeline::dedup::DeduplicatedArticle {
+                id: Uuid::new_v4().to_string(),
+                title: Some(format!("headline {i}")),
+                sentences: vec![],
+                sentence_hashes: vec![],
+                language: "ja".to_string(),
+                published_at: None,
+                source_url: None,
+                tags: vec![],
+                duplicates: vec![],
+            })
+            .collect();
+
+        let (groups, overnight) = super::build_overnight_groups(&articles);
+
+        assert_eq!(groups.len(), 60);
+        let kept: Vec<&str> = overnight
+            .iter()
+            .map(|group| group.articles[0].text.as_str())
+            .collect();
+        let newest: Vec<String> = (0..40).map(|i| format!("headline {i}")).collect();
+        assert_eq!(kept, newest);
     }
 
     #[test]
@@ -1459,6 +1553,7 @@ mod tests {
     fn sample_valid_genres() -> Vec<GenreWithSummary> {
         vec![GenreWithSummary {
             genre_name: "ai_data".to_string(),
+            article_count: 1,
             summary_ja: None,
             title_ja: Some("AI動向".to_string()),
             bullets_ja: Some(serde_json::json!(["新しいモデルが公開された"])),

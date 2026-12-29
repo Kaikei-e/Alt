@@ -48,6 +48,27 @@ class _ToolCallBuffer:
     arguments_parts: list[str] = field(default_factory=list)
 
 
+def _to_openai_message(message: dict[str, Any]) -> dict[str, Any]:
+    """Give earlier tool calls the type and JSON arguments llama-server requires."""
+    if not message.get("tool_calls"):
+        return message
+    return {
+        **message,
+        "tool_calls": [
+            {
+                "type": "function",
+                "function": {
+                    "name": call["function"]["name"],
+                    "arguments": json.dumps(
+                        call["function"].get("arguments") or {}, ensure_ascii=False
+                    ),
+                },
+            }
+            for call in message["tool_calls"]
+        ],
+    }
+
+
 def _build_chat_payload(
     payload: dict[str, Any],
     config: NewsCreatorConfig,
@@ -57,7 +78,7 @@ def _build_chat_payload(
     """Translate an Ollama /api/chat payload to llama-server /v1/chat/completions."""
     body: dict[str, Any] = {
         "model": payload.get("model") or config.model_name,
-        "messages": payload["messages"],
+        "messages": [_to_openai_message(m) for m in payload["messages"]],
         "stream": stream,
     }
     if stream:

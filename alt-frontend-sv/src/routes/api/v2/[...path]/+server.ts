@@ -167,6 +167,8 @@ export const fallback: RequestHandler = async ({ request, params, locals }) => {
 			// @ts-expect-error - duplex is needed for streaming request bodies
 			duplex: "half",
 			signal: request.signal,
+			// Bun drops an upstream that is silent for 5 to 6 minutes; the BFF and the edge own the limits here.
+			timeout: false,
 		});
 
 		// Create response headers, preserving content-type for Connect-RPC

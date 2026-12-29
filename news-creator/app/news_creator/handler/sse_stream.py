@@ -19,6 +19,8 @@ from typing import Any
 from fastapi import Request
 from fastapi.responses import StreamingResponse
 
+from news_creator.domain.models import StreamSignal
+
 logger = logging.getLogger(__name__)
 
 _DEFAULT_HEARTBEAT_INTERVAL_SECONDS = 10.0
@@ -116,7 +118,8 @@ async def _forward_stream_chunks(
                         },
                     )
                 ctx.last_data_time_ref[0] = asyncio.get_running_loop().time()
-                await data_queue.put(("data", chunk))
+                item_type = "signal" if isinstance(chunk, StreamSignal) else "data"
+                await data_queue.put((item_type, chunk))
     except Exception as e:
         logger.exception(
             "Error in stream task",
@@ -144,6 +147,9 @@ def _format_sse_item(item: tuple[str, str], stream_id: str) -> str | None:
             },
         )
         return f"data: {json.dumps(content)}\n\n"
+    if item_type == "signal":
+        # Readers that do not know the event see an empty piece of text.
+        return f'event: {content}\ndata: ""\n\n'
     if item_type == "error":
         logger.debug(
             "Yielding SSE error event",

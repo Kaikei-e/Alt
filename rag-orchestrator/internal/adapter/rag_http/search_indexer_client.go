@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"rag-orchestrator/internal/domain"
 	"rag-orchestrator/internal/domain/authcontext"
@@ -113,11 +114,24 @@ func (c *SearchIndexerClient) Search(ctx context.Context, query string, userID s
 	return hits, nil
 }
 
+// SearchPeriod is SearchBM25 over the articles published within a period.
+func (c *SearchIndexerClient) SearchPeriod(ctx context.Context, query string, period domain.Period, limit int, userID string) ([]domain.BM25SearchResult, error) {
+	return c.searchBM25(ctx, query, limit, userID, url.Values{
+		"published_after": {period.From.UTC().Format(time.RFC3339)},
+		// search-indexer includes this end, and compares whole seconds.
+		"published_before": {period.To.UTC().Add(-time.Second).Format(time.RFC3339)},
+	})
+}
+
 // SearchBM25 performs user-scoped BM25 (keyword) search for hybrid search fusion.
 // Implements domain.BM25Searcher interface.
 //
 // user_id and the caller's user JWT are required, as for Search.
 func (c *SearchIndexerClient) SearchBM25(ctx context.Context, query string, limit int, userID string) ([]domain.BM25SearchResult, error) {
+	return c.searchBM25(ctx, query, limit, userID, url.Values{})
+}
+
+func (c *SearchIndexerClient) searchBM25(ctx context.Context, query string, limit int, userID string, q url.Values) ([]domain.BM25SearchResult, error) {
 	token, err := requireUserScope(ctx, userID)
 	if err != nil {
 		return nil, err
@@ -128,7 +142,6 @@ func (c *SearchIndexerClient) SearchBM25(ctx context.Context, query string, limi
 		return nil, fmt.Errorf("invalid base url: %w", err)
 	}
 
-	q := u.Query()
 	q.Set("q", query)
 	q.Set("limit", fmt.Sprintf("%d", limit))
 	q.Set("user_id", strings.TrimSpace(userID))

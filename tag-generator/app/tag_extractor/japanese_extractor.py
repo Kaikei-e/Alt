@@ -7,6 +7,7 @@ from collections.abc import Callable, Sequence
 import structlog
 
 from .config import JapaneseTaggerLike, JapaneseTokenLike, KeyBERTLike, TagExtractionConfig
+from .keybert_vectorizer import make_keybert_vectorizer
 from .tag_validator import is_valid_japanese_tag as _shared_is_valid_japanese_tag
 
 logger = structlog.get_logger(__name__)
@@ -263,16 +264,20 @@ def extract_compound_japanese_words(
     return unique_compounds
 
 
-def make_japanese_analyzer(ja_tagger: JapaneseTaggerLike | None) -> Callable[[str], list[str]]:
+def make_japanese_analyzer(
+    ja_tagger: JapaneseTaggerLike | None, latin_terms: Sequence[str]
+) -> Callable[[str], list[str]]:
     """Create a custom analyzer for CountVectorizer that uses Fugashi.
 
     The default token_pattern in CountVectorizer uses word boundaries (\\b)
     which don't work for Japanese text (no spaces between words). This
     function returns a callable that uses Fugashi to properly tokenize
-    Japanese text, extracting nouns and English words.
+    Japanese text, extracting nouns.
 
     Args:
         ja_tagger: Fugashi tagger instance
+        latin_terms: Latin-script terms to emit whole; Fugashi splits names such
+            as "TypeScript", so its own Latin tokens are ignored
 
     Returns:
         A callable that takes a string and returns a list of tokens.
@@ -284,17 +289,9 @@ def make_japanese_analyzer(ja_tagger: JapaneseTaggerLike | None) -> Callable[[st
             # Fallback to simple split if tagger not available
             return text.split()
 
-        tokens = []
-        for word in tagger(text):
-            # Exclude single-token numerals, counters, and temporal/adverbial nouns
-            # (数詞, 助動詞語幹, 副詞可能, 助数詞可能) from the KeyBERT vectorizer vocabulary.
-            if is_japanese_noun(word):
-                if is_topical_japanese_noun(word):
-                    tokens.append(word.surface)
-            # Also preserve English words (ASCII alphabetic)
-            elif word.surface.isascii() and word.surface.isalpha():
-                tokens.append(word.surface)
-        return tokens
+        # Topical excludes numerals, counters and temporal/adverbial nouns (数詞, 助動詞語幹, 副詞可能, 助数詞可能).
+        nouns = [word.surface for word in tagger(text) if is_topical_japanese_noun(word)]
+        return [*latin_terms, *(noun for noun in nouns if not noun.isascii())]
 
     return analyzer
 
@@ -332,17 +329,8 @@ def score_japanese_candidates_with_keybert(  # noqa: PLR0913, PLR0917 - language
     if keybert is None:
         raise _KeyBERTNotInitializedError
 
-    # CRITICAL FIX (ADR-176, Phase 2): Use custom CountVectorizer with:
-    # 1. lowercase=False - Preserve case to match uppercase candidates (GitHub, AWS, etc.)
-    # 2. analyzer=make_japanese_analyzer() - Use Fugashi for Japanese tokenization
-    #    (the default token_pattern uses word boundaries \b which don't work for Japanese)
-    from sklearn.feature_extraction.text import (  # noqa: PLC0415 - optional ml dependency loaded lazily
-        CountVectorizer,
-    )
-
-    vectorizer = CountVectorizer(
-        analyzer=make_japanese_analyzer(ja_tagger),
-        lowercase=False,  # Preserve case to match uppercase candidates
+    vectorizer = make_keybert_vectorizer(
+        make_japanese_analyzer(ja_tagger, [term for term in candidates if term.isascii()])
     )
 
     keywords = keybert.extract_keywords(
@@ -420,6 +408,13 @@ def score_candidates_by_frequency(
     return result, tag_confidences
 
 
+def _count_occurrences(text: str, term: str) -> int:
+    """Count a term in the text; a Latin edge must not continue into a longer Latin word."""
+    before = r"(?<![A-Za-z0-9])" if term[0].isascii() else ""
+    after = r"(?![A-Za-z0-9])" if term[-1].isascii() else ""
+    return len(re.findall(f"{before}{re.escape(term)}{after}", text))
+
+
 def _build_japanese_candidates(
     text: str,
     ja_tagger: JapaneseTaggerLike,
@@ -427,7 +422,7 @@ def _build_japanese_candidates(
     config: TagExtractionConfig,
 ) -> tuple[list[str], Counter[str]]:
     compounds = extract_compound_japanese_words(text, ja_tagger, config)
-    term_freq = Counter(compounds)
+    term_freq = Counter({term: _count_occurrences(text, term) for term in compounds})
     single_nouns = [
         word.surface
         for word in ja_tagger(text)
@@ -441,8 +436,10 @@ def _build_japanese_candidates(
     for term, freq in term_freq.items():
         combined_freq[term] = freq * 2
     for term, freq in single_freq.items():
-        if term not in combined_freq:
-            combined_freq[term] = freq
+        # Zero for a piece Fugashi cut out of a longer name ("Type" in "TypeScript").
+        count = _count_occurrences(text, term) if term.isascii() else freq
+        if count and term not in combined_freq:
+            combined_freq[term] = count
 
     candidates = [
         term

@@ -11,7 +11,7 @@ Following Python 3.14 best practices:
 from __future__ import annotations
 
 import logging
-from datetime import datetime
+from datetime import date
 from typing import Protocol
 
 from news_creator.domain.prompt_boundary import SYSTEM_BOUNDARY_INSTRUCTION
@@ -19,6 +19,7 @@ from news_creator.domain.prompts import (
     CHUNK_SUMMARY_PROMPT_TEMPLATE,
     RECAP_CLUSTER_SUMMARY_PROMPT,
     SUMMARY_PROMPT_TEMPLATE,
+    format_published_line,
 )
 
 logger = logging.getLogger(__name__)
@@ -37,7 +38,6 @@ class SummaryPromptBuilder:
 
     Responsibilities:
     - Format SUMMARY_PROMPT_TEMPLATE with content and date
-    - Handle default date formatting
 
     This class extracts prompt building from SummarizeUsecase.
     """
@@ -45,23 +45,19 @@ class SummaryPromptBuilder:
     def build(
         self,
         content: str,
-        current_date: str | None = None,
+        published_on: date | None = None,
     ) -> str:
         """Build a summary prompt.
 
         Args:
             content: Article content to summarize
-            current_date: Optional date string (defaults to today)
+            published_on: Day the article was published, when known
 
         Returns:
             Formatted prompt string
         """
-        if current_date is None:
-            current_date = datetime.now().astimezone().strftime("%Y年%m月%d日")
-
         return SUMMARY_PROMPT_TEMPLATE.format(
-            current_date=current_date,
-            content=content,
+            published_line=format_published_line(published_on), content=content
         )
 
 

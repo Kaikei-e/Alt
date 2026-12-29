@@ -309,32 +309,23 @@ func checkKeywordCoverage(answer, query string) bool {
 	// The full query format is: "Regarding the article: TITLE [articleId: UUID]\n\nQuestion:\nUSER_QUESTION"
 	effectiveQuery := extractUserQuestion(query)
 
-	// Japanese/CJK text doesn't use spaces between words, so strings.Fields
-	// treats the entire sentence as one "word". Word-based coverage is meaningless.
-	// Skip for CJK-dominant queries.
+	// The keywords of a Japanese sentence are long compounds an answer rightly rephrases, so their coverage says little.
 	if isCJKDominant(effectiveQuery) {
 		return true
 	}
 
+	keywords := extractQueryKeywords(effectiveQuery)
+	if len(keywords) == 0 {
+		return true
+	}
 	lowerAnswer := strings.ToLower(answer)
-	words := strings.Fields(strings.ToLower(effectiveQuery))
-
-	significant := 0
 	covered := 0
-	for _, w := range words {
-		if utf8.RuneCountInString(w) < 3 {
-			continue
-		}
-		significant++
-		if strings.Contains(lowerAnswer, w) {
+	for _, kw := range keywords {
+		if containsKeyword(lowerAnswer, kw) {
 			covered++
 		}
 	}
-
-	if significant == 0 {
-		return true
-	}
-	return float64(covered)/float64(significant) >= 0.5
+	return float64(covered)/float64(len(keywords)) >= 0.5
 }
 
 // isCJKDominant returns true when more than 30% of runes are CJK characters.

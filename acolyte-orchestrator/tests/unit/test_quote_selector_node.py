@@ -7,6 +7,7 @@ import json
 import pytest
 from structlog.testing import capture_logs
 
+from acolyte.domain.article_text import html_to_text
 from acolyte.port.llm_provider import LLMResponse
 from acolyte.usecase.graph.nodes.quote_selector_node import QuoteSelectorNode
 from acolyte.usecase.graph.state import ReportGenerationState
@@ -533,3 +534,63 @@ async def test_article_without_a_surviving_quote_is_dropped_from_evidence() -> N
     assert [i["id"] for i in result["curated"]] == ["art-good"]
     dropped = [e for e in logs if e["event"] == "evidence_dropped_no_quote"]
     assert [e["article_id"] for e in dropped] == ["art-bad"]
+
+
+_CUT_OFF_LEAD = "Example国の議会は26日、港の使用料を引き上げる法案を審議し、反対する議員が議場を離れる中で採決に進み…"
+_CUT_OFF_ARTICLE = (
+    f"<p>12月26日 18時10分</p><p>{_CUT_OFF_LEAD}</p><h2>ほかの記事</h2><ul>"
+    '<li><a href="/a">Example国 議会選挙の投票が27日に始まる 港の町でも準備が進む</a></li>'
+    '<li><a href="/b">Example国の空港 26日に再開し、最初の便が議会のある首都へ出発した</a></li></ul>'
+)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("query", ["Example国 議会 港の使用料", "unrelated topic"])
+async def test_cut_off_article_is_quoted_from_its_lead_not_from_the_related_list(query: str) -> None:
+    node = QuoteSelectorNode(FakeLLM(""), policy=TEST_QUOTE_POLICY)
+    state = _base_state(
+        curated={"analysis": [{"id": "art-1", "title": "Example国の議会"}]},
+        hydrated={"art-1": html_to_text(_CUT_OFF_ARTICLE)},
+        outline=[{"key": "analysis", "search_queries": [query]}],
+    )
+
+    result = await node(state)
+
+    assert [q["text"] for q in result["selected_quotes"]] == [_CUT_OFF_LEAD]
+
+
+@pytest.mark.asyncio
+async def test_only_the_first_cut_off_sentence_is_quoted() -> None:
+    later = "続いてExample国の議会は、来年度の港の予算についても審議を始め、委員会に送る手続きを取り…"
+    node = QuoteSelectorNode(FakeLLM(""), policy=TEST_QUOTE_POLICY)
+    state = _base_state(
+        curated={"analysis": [{"id": "art-1", "title": "Example国の議会"}]},
+        hydrated={"art-1": f"{_CUT_OFF_LEAD}\n{later}"},
+        outline=[{"key": "analysis", "search_queries": ["Example国 議会 港"]}],
+    )
+
+    result = await node(state)
+
+    assert [q["text"] for q in result["selected_quotes"]] == [_CUT_OFF_LEAD]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "lead",
+    [
+        "…反対する議員が議場を離れる中でExample国の議会は26日、港の使用料を引き上げる法案の採決に進み…",
+        '<img src="https://example.com/a.png" alt="Example国の議会は26日、港の使用料を引き上げる法案を審議…',
+        "Example国の議会は26日に…",
+    ],
+)
+async def test_a_lead_that_breaks_another_rule_is_still_not_quoted(lead: str) -> None:
+    node = QuoteSelectorNode(FakeLLM(""), policy=TEST_QUOTE_POLICY)
+    state = _base_state(
+        curated={"analysis": [{"id": "art-1", "title": "Example国の議会"}]},
+        hydrated={"art-1": lead},
+        outline=[{"key": "analysis", "search_queries": ["Example国 議会 港"]}],
+    )
+
+    result = await node(state)
+
+    assert result["selected_quotes"] == []

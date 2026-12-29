@@ -145,7 +145,7 @@ func TestFilterExpandedQueries(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := filterExpandedQueries(tt.queries)
+			result := filterExpandedQueries(tt.queries, "")
 			assert.Equal(t, tt.expected, result)
 		})
 	}
@@ -161,7 +161,7 @@ func TestFilterExpandedQueries_AllIdentical_DeduplicatesToOneThenRejectsIfOnlyLe
 		"Japanese queries and English queries must be translated to each other.",
 		"Japanese queries and English queries must be translated to each other.",
 	}
-	result := filterExpandedQueries(queries)
+	result := filterExpandedQueries(queries, "")
 	assert.Empty(t, result, "All-identical instruction echoes should be completely filtered")
 }
 
@@ -172,7 +172,7 @@ func TestFilterExpandedQueries_InstructionEcho_Filtered(t *testing.T) {
 		"サプライチェーン 混乱 原因",
 		"global supply chain disruption causes",
 	}
-	result := filterExpandedQueries(queries)
+	result := filterExpandedQueries(queries, "")
 	assert.Equal(t, []string{"サプライチェーン 混乱 原因", "global supply chain disruption causes"}, result)
 }
 
@@ -183,20 +183,20 @@ func TestFilterExpandedQueries_DuplicateRemoval_PreservesOrder(t *testing.T) {
 		"global supply chain disruption causes",
 		"Global Supply Chain Disruption", // case-insensitive dup
 	}
-	result := filterExpandedQueries(queries)
+	result := filterExpandedQueries(queries, "")
 	assert.Equal(t, []string{"global supply chain disruption", "global supply chain disruption causes"}, result)
 }
 
 func TestFilterExpandedQueries_TooShort_Filtered(t *testing.T) {
 	queries := []string{"ab", "global supply chain disruption", "x", "OK"}
-	result := filterExpandedQueries(queries)
+	result := filterExpandedQueries(queries, "")
 	assert.Equal(t, []string{"global supply chain disruption"}, result)
 }
 
 func TestFilterExpandedQueries_TooLong_Filtered(t *testing.T) {
 	longQuery := strings.Repeat("a", 201)
 	queries := []string{longQuery, "global supply chain disruption"}
-	result := filterExpandedQueries(queries)
+	result := filterExpandedQueries(queries, "")
 	assert.Equal(t, []string{"global supply chain disruption"}, result)
 }
 
@@ -206,7 +206,7 @@ func TestFilterExpandedQueries_XMLTagLeak_Filtered(t *testing.T) {
 		"<input>イランの石油危機はなぜ起きた？</input>",
 		"global supply chain disruption causes",
 	}
-	result := filterExpandedQueries(queries)
+	result := filterExpandedQueries(queries, "")
 	assert.Equal(t, []string{"global supply chain disruption causes"}, result)
 }
 
@@ -216,7 +216,7 @@ func TestFilterExpandedQueries_DateOnly_Filtered(t *testing.T) {
 		"2026/03/15",
 		"global supply chain disruption causes",
 	}
-	result := filterExpandedQueries(queries)
+	result := filterExpandedQueries(queries, "")
 	assert.Equal(t, []string{"global supply chain disruption causes"}, result)
 }
 
@@ -319,7 +319,7 @@ func TestFilterExpandedQueries_ConversationMessageLeak_Filtered(t *testing.T) {
 		"global supply chain disruption causes",
 		"サプライチェーン 混乱 原因",
 	}
-	result := filterExpandedQueries(queries)
+	result := filterExpandedQueries(queries, "")
 	assert.Equal(t, []string{"global supply chain disruption causes", "サプライチェーン 混乱 原因"}, result)
 }
 
@@ -329,7 +329,7 @@ func TestFilterExpandedQueries_AssistantPrefix_Filtered(t *testing.T) {
 		"assistant:Hello! I'm Augur.",
 		"global supply chain disruption",
 	}
-	result := filterExpandedQueries(queries)
+	result := filterExpandedQueries(queries, "")
 	assert.Equal(t, []string{"global supply chain disruption"}, result)
 }
 
@@ -338,7 +338,7 @@ func TestFilterExpandedQueries_GarbagePattern_Filtered(t *testing.T) {
 		":):):):):):):):):):):):):):):):):):):):):):):):):):):):):):):",
 		"latest AI technology trends",
 	}
-	result := filterExpandedQueries(queries)
+	result := filterExpandedQueries(queries, "")
 	assert.Equal(t, []string{"latest AI technology trends"}, result)
 }
 
@@ -379,7 +379,7 @@ func TestFilterExpandedQueries_MarkdownHeaders_Stripped(t *testing.T) {
 		"サプライチェーン 混乱 原因",
 		"global supply chain disruption causes",
 	}
-	result := filterExpandedQueries(queries)
+	result := filterExpandedQueries(queries, "")
 	assert.Equal(t, []string{"サプライチェーン 混乱 原因", "global supply chain disruption causes"}, result)
 }
 
@@ -390,7 +390,7 @@ func TestFilterExpandedQueries_BoldLabelMetaProse_Dropped(t *testing.T) {
 		"**Query Generation Strategy:** Focus on the core topic, covering synonyms and related concepts.",
 		"global supply chain disruption causes",
 	}
-	result := filterExpandedQueries(queries)
+	result := filterExpandedQueries(queries, "")
 	assert.Equal(t, []string{"global supply chain disruption causes"}, result)
 }
 
@@ -399,7 +399,7 @@ func TestFilterExpandedQueries_BoldGeneratedQueryLabel_Extracted(t *testing.T) {
 		"**Generated Query:** Snowflakeウェアハウス コスト削減 方法",
 		"**Query:** global supply chain disruption causes",
 	}
-	result := filterExpandedQueries(queries)
+	result := filterExpandedQueries(queries, "")
 	assert.Equal(t, []string{"Snowflakeウェアハウス コスト削減 方法", "global supply chain disruption causes"}, result)
 }
 
@@ -416,7 +416,7 @@ func TestFilterExpandedQueries_RealWorldPollutedOutput_ExtractsOnlyRealQueries(t
 		"### English (3)",
 		"Snowflake compute cost reduction strategies",
 	}
-	result := filterExpandedQueries(queries)
+	result := filterExpandedQueries(queries, "")
 	assert.Equal(t, []string{
 		"Snowflakeウェアハウス コスト削減 方法",
 		"Snowflake compute cost reduction strategies",
@@ -432,7 +432,7 @@ func TestFilterExpandedQueries_WellFormedPlainList_PassesThroughUnchanged(t *tes
 		"artificial intelligence research trends",
 		"AI技術 2026年の動向",
 	}
-	result := filterExpandedQueries(queries)
+	result := filterExpandedQueries(queries, "")
 	assert.Equal(t, queries, result)
 }
 
@@ -540,4 +540,35 @@ func TestFilterTagQueries_ASCIILengthUpTo40_NonASCIICappedAt20(t *testing.T) {
 		"Distributed Consensus Protocol Benchmark",
 		"次世代フラッグシップスマートフォンの技術",
 	}, got, "pure-ASCII tags up to 40 runes must be allowed while non-ASCII tags stay capped at 20 runes")
+}
+
+func TestFilterExpandedQueries_KeepsShortWordsOfTheQuestion(t *testing.T) {
+	got := filterExpandedQueries([]string{"AI", "Go", "5G", "OK", "円安", "税"}, "AIとGoの求人、5Gの基地局は？")
+	assert.Equal(t, []string{"AI", "Go", "5G", "円安"}, got)
+
+	assert.Empty(t, filterExpandedQueries([]string{"AI"}, "Maintain the chair"), "a part of a longer word is not the word")
+}
+
+func TestFilterTagQueries_KeepsShortTagsOfTheQuestion(t *testing.T) {
+	got := filterTagQueries([]string{"GB", "ai", "LLM", "Pro", "Go"}, "AIとLLMの違いをGoで試す")
+	assert.Equal(t, []string{"ai", "LLM", "Go"}, got)
+}
+
+func TestIsRomanizedJapanese_EnglishCompoundsAreEnglish(t *testing.T) {
+	for _, query := range []string{
+		"real-time cross-origin latency",
+		"end-to-end zero-trust architecture",
+		"peer-to-peer open-source database",
+		"GPT-4o-mini fine-tuning",
+		"state-of-the-art retrieval-augmented generation",
+	} {
+		assert.False(t, isRomanizedJapanese(query), query)
+	}
+	for _, query := range []string{
+		"sei-sai nai-you Amerika",
+		"Nip-pon kei-zai no gen-jou",
+		"gak-kou kyou-iku",
+	} {
+		assert.True(t, isRomanizedJapanese(query), query)
+	}
 }

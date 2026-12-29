@@ -267,6 +267,8 @@ export interface StreamTranslateAdapterResult {
 	articleId: string;
 	wasCached: boolean;
 	targetLanguage: string;
+	/** Only the first part of the article was translated */
+	isTruncated: boolean;
 }
 
 function createTranslateChunkProcessor(
@@ -356,6 +358,7 @@ export function streamTranslateWithAbortAdapter(
 					articleId: result.articleId,
 					wasCached: result.wasCached,
 					targetLanguage: result.targetLanguage,
+					isTruncated: result.isTruncated,
 				});
 			}
 		},

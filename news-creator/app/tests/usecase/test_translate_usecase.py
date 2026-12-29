@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from news_creator.config.config import NewsCreatorConfig
-from news_creator.domain.models import LLMGenerateResponse
+from news_creator.domain.models import LLMGenerateResponse, StreamSignal
 from news_creator.gateway.redis_cache_gateway import NullCacheGateway
 from news_creator.usecase.translate_usecase import (
     TranslateUsecase,
@@ -318,6 +318,29 @@ class TestTranslateUsecaseStreaming:
         assert "".join(chunks) == "段落1の翻訳。\n\n段落2の翻訳。"
         assert llm_provider.generate.call_count == expected_chunk_calls
         assert cache.set_calls[0][1] == "段落1の翻訳。\n\n段落2の翻訳。"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("content_length", "is_marked"), [(60_000, False), (60_001, True)]
+    )
+    async def test_marks_a_translation_that_covers_only_the_first_part(
+        self, content_length: int, *, is_marked: bool
+    ) -> None:
+        llm = AsyncMock()
+        llm.generate = AsyncMock(
+            side_effect=lambda *_args, **_kwargs: _make_stream([("x", True)])
+        )
+        cache = _InMemoryCache()
+        usecase = TranslateUsecase(_make_config(), llm, cache, chunk_max_chars=30_000)
+        content = "a" * content_length
+
+        fresh = [item async for item in usecase.translate_stream("art-1", content)]
+        cached = [item async for item in usecase.translate_stream("art-1", content)]
+
+        expected_tail = [StreamSignal.TRUNCATED] if is_marked else []
+        assert fresh == ["x", "\n\n", "x", *expected_tail]
+        assert cached == ["x\n\nx", *expected_tail]
+        assert list(cache.store.values()) == ["x\n\nx"]
 
     @pytest.mark.asyncio
     async def test_rejects_short_content_and_invalid_language(self) -> None:

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"log/slog"
+	"regexp"
 	"testing"
 
 	"github.com/google/uuid"
@@ -31,7 +32,7 @@ func TestAltDBRepository_FetchRandomFeed(t *testing.T) {
 		expectedDescription := "Test feed description"
 		expectedLink := "https://example.com"
 
-		mock.ExpectQuery("SELECT f.id, f.title, f.description, f.website_url FROM feeds f WHERE EXISTS").
+		mock.ExpectQuery(regexp.QuoteMeta(fetchRandomFeedQuery)).
 			WillReturnRows(pgxmock.NewRows([]string{"id", "title", "description", "website_url"}).
 				AddRow(feedID, expectedTitle, expectedDescription, expectedLink))
 
@@ -54,7 +55,7 @@ func TestAltDBRepository_FetchRandomFeed(t *testing.T) {
 		repo := &FeedRepository{pool: mock}
 		ctx := context.Background()
 
-		mock.ExpectQuery("SELECT f.id, f.title, f.description, f.website_url FROM feeds f WHERE EXISTS").
+		mock.ExpectQuery(regexp.QuoteMeta(fetchRandomFeedQuery)).
 			WillReturnRows(pgxmock.NewRows([]string{"id", "title", "description", "website_url"}))
 
 		feed, err := repo.FetchRandomFeed(ctx)
@@ -76,7 +77,7 @@ func TestAltDBRepository_FetchRandomFeed(t *testing.T) {
 		expectedTitle := "Test Feed"
 		expectedLink := "https://example.com"
 
-		mock.ExpectQuery("SELECT f.id, f.title, f.description, f.website_url FROM feeds f WHERE EXISTS").
+		mock.ExpectQuery(regexp.QuoteMeta(fetchRandomFeedQuery)).
 			WillReturnRows(pgxmock.NewRows([]string{"id", "title", "description", "website_url"}).
 				AddRow(feedID, expectedTitle, nil, expectedLink))
 

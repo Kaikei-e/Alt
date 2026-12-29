@@ -4,6 +4,63 @@
   },
   "interactions": [
     {
+      "description": "a streaming translate request for an article that is too long",
+      "providerStates": [
+        {
+          "name": "the article is longer than one translation can cover"
+        }
+      ],
+      "request": {
+        "body": {
+          "article_id": "article-tr-002",
+          "content": "This is an English article to translate into Japanese.",
+          "priority": "high",
+          "stream": true,
+          "target_language": "ja"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "matchingRules": {
+          "body": {
+            "$.article_id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.content": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.stream": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "equality"
+                }
+              ]
+            }
+          }
+        },
+        "method": "POST",
+        "path": "/api/v1/translate"
+      },
+      "response": {
+        "body": "data: \"First part.\"\n\nevent: truncated\ndata: \"\"\n\n",
+        "headers": {
+          "Content-Type": "text/event-stream;charset=utf-8"
+        },
+        "status": 200
+      }
+    },
+    {
       "description": "a summarize request for a normal article",
       "providerStates": [
         {
@@ -53,6 +110,113 @@
       "response": {
         "body": {
           "article_id": "article-001",
+          "model": "gemma4-e4b-q4km",
+          "success": true,
+          "summary": "これはテスト記事の要約です。"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "matchingRules": {
+          "body": {
+            "$.article_id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.model": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.success": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.summary": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      }
+    },
+    {
+      "description": "a summarize request for an article with a known published date",
+      "providerStates": [
+        {
+          "name": "the LLM model is loaded and ready"
+        }
+      ],
+      "request": {
+        "body": {
+          "article_id": "article-dated",
+          "content": "The city council approved a new library on Wednesday. Construction will start in June and the building will open to the public two years later.",
+          "priority": "low",
+          "published_at": "2026-03-25T09:30:00Z",
+          "stream": false
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "matchingRules": {
+          "body": {
+            "$.article_id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.content": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.published_at": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$"
+                }
+              ]
+            },
+            "$.stream": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "method": "POST",
+        "path": "/api/v1/summarize"
+      },
+      "response": {
+        "body": {
+          "article_id": "article-dated",
           "model": "gemma4-e4b-q4km",
           "success": true,
           "summary": "これはテスト記事の要約です。"
@@ -275,16 +439,124 @@
         },
         "status": 200
       }
+    },
+    {
+      "description": "a translate request for an English article",
+      "providerStates": [
+        {
+          "name": "the LLM model is loaded and ready"
+        }
+      ],
+      "request": {
+        "body": {
+          "article_id": "article-tr-001",
+          "content": "This is an English article to translate into Japanese.",
+          "priority": "high",
+          "stream": false,
+          "target_language": "ja"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "matchingRules": {
+          "body": {
+            "$.article_id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.content": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.stream": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "method": "POST",
+        "path": "/api/v1/translate"
+      },
+      "response": {
+        "body": {
+          "article_id": "article-tr-001",
+          "is_cached": false,
+          "model": "gemma4-e4b-12k",
+          "success": true,
+          "target_language": "ja",
+          "translation": "これは日本語へ翻訳された英語記事です。"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "matchingRules": {
+          "body": {
+            "$.article_id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.is_cached": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.model": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.success": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.translation": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      }
     }
   ],
   "metadata": {
     "pact-go": {
-      "version": "2.5.1"
+      "version": "2.9.1"
     },
     "pactRust": {
-      "ffi": "0.4.28",
-      "mockserver": "1.2.16",
-      "models": "1.3.5"
+      "ffi": "0.5.12",
+      "mockserver": "2.2.6",
+      "models": "1.3.16"
     },
     "pactSpecification": {
       "version": "3.0.0"

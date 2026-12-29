@@ -46,7 +46,7 @@ func TestGateway_StreamChat_PropagatesIdentityHeaders(t *testing.T) {
 
 	_, _ = gw.StreamChat(ctx, []*morningletterv2.ChatMessage{
 		{Role: "user", Content: "hello"},
-	}, 24)
+	}, 24, "")
 
 	assert.Equal(t, "jwt-proof-token", receivedToken)
 	assert.Equal(t, testUID.String(), receivedUser)

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"rag-orchestrator/internal/fsperm"
+	"rag-orchestrator/internal/usecase"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -41,7 +42,7 @@ func TestRunner_FailedArticleIsRetriedOnNextRun(t *testing.T) {
 	cursorPath := filepath.Join(t.TempDir(), "cursor.json")
 
 	first := newTestRunner(t, cursorPath, srv.URL, rows)
-	require.NoError(t, first.Run(context.Background()))
+	require.ErrorContains(t, first.Run(context.Background()), "1 article")
 	require.Equal(t, int64(1), atomic.LoadInt64(&first.stats.Failed))
 	require.ElementsMatch(t, []string{"a3", "a1"}, orch.indexedIDs())
 
@@ -99,7 +100,7 @@ func TestRunner_CursorStopsBeforeFailedArticle(t *testing.T) {
 
 			cursorPath := filepath.Join(t.TempDir(), "cursor.json")
 			runner := newTestRunner(t, cursorPath, srv.URL, rows)
-			require.NoError(t, runner.Run(context.Background()))
+			require.ErrorContains(t, runner.Run(context.Background()), "1 article")
 
 			cursor, err := runner.GetCursor()
 			require.NoError(t, err)
@@ -132,7 +133,7 @@ func TestRunner_DateRange_FailedArticleIsRetriedOnNextRun(t *testing.T) {
 	first := newTestRunner(t, cursorPath, srv.URL, rows)
 	first.cfg.FromDate = day1
 	first.cfg.ToDate = day2
-	require.NoError(t, first.Run(context.Background()))
+	require.ErrorContains(t, first.Run(context.Background()), "1 article")
 	require.Equal(t, int64(1), atomic.LoadInt64(&first.stats.Failed))
 
 	cursor, err := first.GetCursor()
@@ -374,6 +375,9 @@ func beforeKey(a Article, createdAt time.Time, id string) bool {
 // testAsOf is the time the fake database answers a query with.
 var testAsOf = time.Date(2026, 3, 2, 12, 0, 0, 123456000, time.UTC)
 
+// unreadableID makes the fake table hand out a row that cannot be scanned.
+const unreadableID = "unreadable"
+
 type fakeArticleRows struct {
 	rows     []Article
 	next     int
@@ -403,6 +407,9 @@ func (r *fakeArticleRows) Next(dest []driver.Value) error {
 	dest[3] = a.URL
 	dest[4] = a.UserID
 	dest[5] = a.CreatedAt
+	if a.ID == unreadableID {
+		dest[5] = "not a time"
+	}
 	if r.withAsOf {
 		dest[6] = testAsOf
 	}
@@ -431,7 +438,7 @@ func TestRunner_AttachesAuthorizationBearerToken(t *testing.T) {
 	// 1. Without APIToken -> 401 failure
 	runnerNoAuth := newTestRunner(t, cursorPath, srv.URL, rows)
 	err := runnerNoAuth.Run(context.Background())
-	require.NoError(t, err) // Run handles per-article errors by recording failure
+	require.ErrorContains(t, err, "1 article")
 	assert.Equal(t, int64(1), atomic.LoadInt64(&runnerNoAuth.stats.Failed))
 
 	// 2. With APIToken -> 200 OK
@@ -551,7 +558,7 @@ func TestRunner_ConflictDistinguishesOwnerConflictFromDuplicateKey(t *testing.T)
 	_, err = runner.sendArticle(context.Background(), rows[1])
 	require.Error(t, err, "owner_conflict 409 must return an error")
 
-	require.NoError(t, runner.Run(context.Background()))
+	require.ErrorContains(t, runner.Run(context.Background()), "1 article")
 	for len(decodeErrCh) > 0 {
 		require.NoError(t, <-decodeErrCh)
 	}
@@ -564,4 +571,69 @@ func TestRunner_ConflictDistinguishesOwnerConflictFromDuplicateKey(t *testing.T)
 	require.NoError(t, err)
 	assert.Equal(t, "a3", cursor.LastID,
 		"cursor must be held in front of owner-conflicted article a2")
+}
+
+func TestRunner_UnreadableRowIsAFailureTheCursorStaysInFrontOf(t *testing.T) {
+	base := time.Date(2026, 3, 2, 9, 0, 0, 0, time.UTC)
+	rows := []Article{
+		testArticle("a4", base.Add(3*time.Hour)),
+		testArticle(unreadableID, base.Add(2*time.Hour)),
+		testArticle("a2", base.Add(1*time.Hour)),
+		testArticle("a1", base),
+	}
+	for _, batchSize := range []int{1, 2, 10} {
+		t.Run(fmt.Sprintf("batch of %d", batchSize), func(t *testing.T) {
+			orch := newFakeOrchestrator()
+			srv := httptest.NewServer(orch)
+			defer srv.Close()
+			runner := newTestRunner(t, filepath.Join(t.TempDir(), "cursor.json"), srv.URL, rows)
+			runner.cfg.BatchSize = batchSize
+
+			require.ErrorContains(t, runner.Run(context.Background()), "1 article")
+
+			assert.Equal(t, int64(1), atomic.LoadInt64(&runner.stats.Failed))
+			assert.ElementsMatch(t, []string{"a4", "a2", "a1"}, orch.indexedIDs(), "one bad row must not stop the rest")
+			cursor, err := runner.GetCursor()
+			require.NoError(t, err)
+			assert.Equal(t, "a4", cursor.LastID)
+		})
+	}
+}
+
+type slowIndexer struct {
+	started  chan struct{}
+	finished atomic.Bool
+}
+
+func (u *slowIndexer) Upsert(ctx context.Context, _, _, _, _, _ string, _ *time.Time) (usecase.UpsertOutcome, error) {
+	close(u.started)
+	<-ctx.Done()
+	time.Sleep(20 * time.Millisecond)
+	u.finished.Store(true)
+	return "", ctx.Err()
+}
+
+func (u *slowIndexer) Delete(context.Context, string) error { return nil }
+
+func (u *slowIndexer) BackfillOwners(context.Context, []usecase.OwnerBackfillItem) (usecase.OwnerBackfillResult, error) {
+	return usecase.OwnerBackfillResult{}, nil
+}
+
+func TestRunner_InterruptWaitsForTheIndexingUnderWay(t *testing.T) {
+	ctx, interrupt := context.WithCancel(context.Background())
+	defer interrupt()
+	now := time.Now()
+	indexer := &slowIndexer{started: make(chan struct{})}
+	runner := newTestRunner(t, filepath.Join(t.TempDir(), "cursor.json"), "", []Article{testArticle("a2", now), testArticle("a1", now)})
+	runner.cfg.Direct = true
+	runner.cfg.DirectIndexer = NewDirectIndexer(indexer, 2, slog.New(slog.DiscardHandler))
+	// The second article waits for the limiter while the first is indexed.
+	runner.limiter = rate.NewLimiter(rate.Every(time.Hour), 1)
+	go func() {
+		<-indexer.started
+		interrupt()
+	}()
+
+	require.ErrorIs(t, runner.Run(ctx), context.Canceled)
+	assert.True(t, indexer.finished.Load(), "the caller closes the database once Run returns")
 }

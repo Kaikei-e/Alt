@@ -62,6 +62,7 @@ path = "/health/alive"
 # client-supplied x-alt-* / x-internal-* headers before any upstream sees them. The
 # manifest has no global chain (a non-empty [chain] is rejected), so each route lists it;
 # plecto/tests/route_filters.rs fails when one does not.
+# The pinned artifact is what runs, not src/; `plecto/filter-artifact.sh check` fails when it does not strip them.
 #
 # Every route below repeats the same five baseline security headers, the ones
 # nginx applied via `include conf.d/snippets/security-headers.conf` plus
@@ -269,6 +270,37 @@ upstream = "alt-frontend-sv"
 path_prefix = "/api/v2/alt.admin_monitor.v1."
 [route.headers]
 set = { x-frame-options = "SAMEORIGIN", x-content-type-options = "nosniff", referrer-policy = "strict-origin-when-cross-origin", permissions-policy = "geolocation=(), camera=(), microphone=()", strict-transport-security = "max-age=31536000; includeSubDomains" }
+
+# 7b. RPCs slow to send a first byte: just above their budgets in tests/route_timeouts.rs, not the 30 s default.
+[[route]]
+filters = ["stale-chunk-heal"]
+upstream = "alt-frontend-sv"
+[route.match]
+path_prefix = "/api/v2/alt.tts.v1.TTSService/SynthesizeStream"
+[route.headers]
+set = { x-frame-options = "SAMEORIGIN", x-content-type-options = "nosniff", referrer-policy = "strict-origin-when-cross-origin", permissions-policy = "geolocation=(), camera=(), microphone=()", strict-transport-security = "max-age=31536000; includeSubDomains" }
+[route.timeouts]
+request_timeout_ms = 2410000
+
+[[route]]
+filters = ["stale-chunk-heal"]
+upstream = "alt-frontend-sv"
+[route.match]
+path_prefix = "/api/v2/alt.acolyte.v1.AcolyteService/RerunSection"
+[route.headers]
+set = { x-frame-options = "SAMEORIGIN", x-content-type-options = "nosniff", referrer-policy = "strict-origin-when-cross-origin", permissions-policy = "geolocation=(), camera=(), microphone=()", strict-transport-security = "max-age=31536000; includeSubDomains" }
+[route.timeouts]
+request_timeout_ms = 2410000
+
+[[route]]
+filters = ["stale-chunk-heal"]
+upstream = "alt-frontend-sv"
+[route.match]
+path_prefix = "/api/v2/alt.articles.v2.ArticleService/StreamArticleTags"
+[route.headers]
+set = { x-frame-options = "SAMEORIGIN", x-content-type-options = "nosniff", referrer-policy = "strict-origin-when-cross-origin", permissions-policy = "geolocation=(), camera=(), microphone=()", strict-transport-security = "max-age=31536000; includeSubDomains" }
+[route.timeouts]
+request_timeout_ms = 270000
 
 # 8. SvelteKit API catch-all (non-streaming Connect-RPC / REST).
 [[route]]

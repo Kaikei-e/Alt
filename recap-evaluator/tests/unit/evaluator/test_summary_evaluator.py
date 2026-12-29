@@ -711,6 +711,41 @@ class TestSummaryEvaluatorEvidenceSelection:
         assert len(rouge_sources) == 1
         assert len(faith_sources) == 1
 
+    async def test_faithfulness_skips_summaries_with_a_source_in_another_language(self) -> None:
+        japanese = _make_evidence_article("a-1", "図書館の記事", "図書館は開館時間を延ばす。")
+        english = _make_evidence_article("a-2", "Library", "The library extends its hours.")
+        outputs = [
+            {"genre": genre, "summary_ja": "図書館が開館時間を延ばす。", "body_json": {}}
+            for genre in ("japanese", "mixed", "english")
+        ]
+
+        metrics, prompts, rouge_sources, faith_sources, _ = await _run_evaluator_with_evidence(
+            outputs=outputs,
+            evidence_by_genre={
+                "japanese": [japanese],
+                "mixed": [japanese, english],
+                "english": [english],
+            },
+        )
+
+        assert faith_sources == [["Title: 図書館の記事\n図書館は開館時間を延ばす。"]]
+        assert metrics.faithfulness_score == pytest.approx(0.9)
+        assert metrics.faithfulness_excluded_count == len(["mixed", "english"])
+        assert metrics.to_dict()["faithfulness_excluded_count"] == len(["mixed", "english"])
+        assert len(prompts) == len(rouge_sources) == metrics.sample_count == len(outputs)
+
+    async def test_faithfulness_is_unmeasured_when_every_summary_is_skipped(self) -> None:
+        metrics, _, _, faith_sources, _ = await _run_evaluator_with_evidence(
+            outputs=[{"genre": "ai", "summary_ja": "図書館が時間を延ばす。", "body_json": {}}],
+            evidence_by_genre={
+                "ai": [_make_evidence_article("a-1", "Library", "The library extends its hours.")]
+            },
+        )
+
+        assert faith_sources == []
+        assert metrics.faithfulness_excluded_count == 1
+        assert metrics.alert_level != AlertLevel.OK
+
     async def test_no_outputs_at_all_is_warn_not_ok(self) -> None:
         metrics, prompts, rouge_sources, faith_sources, _ = await _run_evaluator_with_evidence(
             outputs=[],
@@ -795,8 +830,12 @@ class TestSummaryEvaluatorEvidenceSelection:
         evidence_by_genre = {
             "mixed": [
                 {"article_id": "b-1", "title": "", "fulltext_html": "<p> </p>"},
-                {"article_id": "u-1", "title": "Title Only", "fulltext_html": ""},
-                {"article_id": "u-2", "title": "", "fulltext_html": "<p>BODY_ONLY_MARKER</p>"},
+                {"article_id": "u-1", "title": "Title Only の見出し", "fulltext_html": ""},
+                {
+                    "article_id": "u-2",
+                    "title": "",
+                    "fulltext_html": "<p>BODY_ONLY_MARKER の本文</p>",
+                },
             ]
         }
 

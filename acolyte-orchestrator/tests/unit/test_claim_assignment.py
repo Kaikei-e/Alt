@@ -17,9 +17,9 @@ KEPT_AFTER_CAP = 18
 
 def _facts() -> list[dict]:
     return [
-        {"source_id": "a1", "quote": "Quote about alpha"},
-        {"source_id": "b2", "quote": "Quote about beta"},
-        {"source_id": "c3", "verbatim_quote": "Quote about gamma"},
+        {"source_id": "a1", "quote": "quote about alpha"},
+        {"source_id": "b2", "quote": "quote about beta"},
+        {"source_id": "c3", "verbatim_quote": "quote about gamma"},
     ]
 
 
@@ -37,16 +37,16 @@ def _claim(text: str, eids: list[str], quotes: list[str], **extra: object) -> di
 
 
 def test_resolve_quote_facts_returns_fact_indexes() -> None:
-    result = resolve_quote_facts(["Quote about alpha", "about gamma", "unknown text"], _facts(), ["a1", "c3"])
+    result = resolve_quote_facts(["quote about alpha", "about gamma", "unknown text"], _facts(), ["a1", "c3"])
     assert result == [0, 2, None]
 
 
 def test_resolve_quote_facts_ignores_facts_outside_named_sources() -> None:
-    assert resolve_quote_facts(["Quote about beta"], _facts(), ["a1", "c3"]) == [None]
+    assert resolve_quote_facts(["quote about beta"], _facts(), ["a1", "c3"]) == [None]
 
 
 def test_resolve_quote_facts_searches_all_facts_without_named_sources() -> None:
-    assert resolve_quote_facts(["Quote about beta"], _facts(), []) == [1]
+    assert resolve_quote_facts(["quote about beta"], _facts(), []) == [1]
 
 
 def test_resolve_quote_facts_prefers_unowned_duplicate_quotes() -> None:
@@ -73,9 +73,9 @@ def test_same_article_can_support_different_claims_with_different_facts() -> Non
 
 def test_a_fact_belongs_to_the_earliest_claim_and_a_claim_without_facts_is_dropped() -> None:
     claims = [
-        _claim("first", ["a1", "b2"], ["Quote about alpha", "Quote about beta"]),
-        _claim("duplicate", ["a1"], ["Quote about alpha"]),
-        _claim("second", ["b2", "c3"], ["Quote about beta", "Quote about gamma"]),
+        _claim("first", ["a1", "b2"], ["quote about alpha", "quote about beta"]),
+        _claim("duplicate", ["a1"], ["quote about alpha"]),
+        _claim("second", ["b2", "c3"], ["quote about beta", "quote about gamma"]),
     ]
 
     result = assign_claim_evidence(claims, _facts(), max_quotes=MAX_QUOTES, min_overlap=MIN_OVERLAP)
@@ -133,7 +133,7 @@ def test_cap_is_spread_across_sources() -> None:
 def test_unknown_evidence_id_is_discarded_and_claim_without_facts_dropped() -> None:
     claims = [
         _claim("copied from example", ["src_1"], ["no such quote"]),
-        _claim("real", ["src_1", "a1"], ["Quote about alpha"]),
+        _claim("real", ["src_1", "a1"], ["quote about alpha"]),
     ]
 
     result = assign_claim_evidence(claims, _facts(), max_quotes=MAX_QUOTES, min_overlap=MIN_OVERLAP)
@@ -144,7 +144,7 @@ def test_unknown_evidence_id_is_discarded_and_claim_without_facts_dropped() -> N
 
 def test_claim_naming_quotes_but_no_ids_gets_ids_from_the_resolved_facts() -> None:
     result = assign_claim_evidence(
-        [_claim("q only", [], ["Quote about beta"])], _facts(), max_quotes=MAX_QUOTES, min_overlap=MIN_OVERLAP
+        [_claim("q only", [], ["quote about beta"])], _facts(), max_quotes=MAX_QUOTES, min_overlap=MIN_OVERLAP
     )
 
     assert result[0]["evidence_ids"] == ["b2"]

@@ -97,6 +97,26 @@ def render_sources_footer(body: str, source_map: SourceMap) -> str:
 _render_sources_footer = render_sources_footer
 
 
+def describe_citation_sources(citations: list[SectionCitationDict], source_map: SourceMap) -> list[SectionCitationDict]:
+    """Add the marker, title, link and publication time of its source to each citation."""
+    described: list[SectionCitationDict] = []
+    for citation in citations:
+        entry = source_map.resolve(source_map.short_id_for(citation.get("source_id", "")) or "")
+        if entry is None:
+            described.append(citation)
+            continue
+        described.append(
+            {
+                **citation,
+                "short_id": entry.short_id,
+                "title": entry.title,
+                "url": entry.url if _is_safe_http_url(entry.url) else "",
+                "published_at": entry.published_at or "",
+            }
+        )
+    return described
+
+
 def resolve_notification_user_id(
     state: ReportGenerationState,
     report: object | None = None,
@@ -167,6 +187,7 @@ class FinalizerNode:
             sm = SourceMap.from_dict(source_map_data)
             for key in list(sections.keys()):
                 sections[key] = render_sources_footer(sections[key], sm)
+            section_citations = {key: describe_citation_sources(c, sm) for key, c in section_citations.items()}
 
         # Bodies first, version pointer last. bump_version stamps current_version
         # plus the change_items that claim "these sections were regenerated at

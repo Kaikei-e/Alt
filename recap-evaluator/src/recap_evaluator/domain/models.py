@@ -176,6 +176,7 @@ class SummaryMetrics:
     sample_count: int = 0
     success_count: int = 0
     unmeasured_output_count: int = 0
+    faithfulness_excluded_count: int = 0
     alert_level: AlertLevel = AlertLevel.OK
 
     def to_dict(self) -> dict[str, Any]:
@@ -202,6 +203,8 @@ class SummaryMetrics:
         }
         if self.unmeasured_output_count > 0:
             d["unmeasured_output_count"] = self.unmeasured_output_count
+        if self.faithfulness_excluded_count > 0:
+            d["faithfulness_excluded_count"] = self.faithfulness_excluded_count
         return d
 
 

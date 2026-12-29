@@ -125,8 +125,9 @@ func (h *Handler) StreamSummarize(
 	h.logger.InfoContext(ctx, "processing streaming summarization request", "article_id", articleID, "content_length", len(resolved.Content))
 
 	article := &domain.Article{
-		ID:      articleID,
-		Content: resolved.Content,
+		ID:          articleID,
+		Content:     resolved.Content,
+		PublishedAt: resolved.PublishedAt,
 	}
 
 	// Call streaming service with HIGH priority for UI-triggered requests

@@ -17,7 +17,7 @@ from recap_evaluator.evaluator.faithfulness import FaithfulnessEvaluator
 from recap_evaluator.evaluator.fallback_rate import FallbackRateEvaluator
 from recap_evaluator.evaluator.json_repair_rate import JsonRepairRateEvaluator
 from recap_evaluator.evaluator.readability import ReadabilityEvaluator
-from recap_evaluator.evaluator.redundancy import RedundancyEvaluator
+from recap_evaluator.evaluator.redundancy import RedundancyEvaluator, detect_lang
 from recap_evaluator.evaluator.rouge import ROUGEEvaluator
 from recap_evaluator.evaluator.source_grounding import SourceGroundingEvaluator
 from recap_evaluator.port.database_port import DatabasePort
@@ -121,6 +121,11 @@ def _strip_html(raw: str) -> str:
     extractor.close()
     lines = (_INLINE_SPACE_RE.sub(" ", line).strip() for line in extractor.text().split("\n"))
     return "\n".join(line for line in lines if line)
+
+
+def _shares_language(source: str, summary: str) -> bool:
+    lang = detect_lang([summary])
+    return all(detect_lang([article]) == lang for article in source.split(_ARTICLE_SEPARATOR))
 
 
 def _pack_source_articles(
@@ -274,6 +279,7 @@ class SummaryEvaluator:
             "Multi-dimensional batch evaluation completed",
             sample_count=metrics.sample_count,
             unmeasured_output_count=metrics.unmeasured_output_count,
+            faithfulness_excluded_count=metrics.faithfulness_excluded_count,
             overall_quality_score=metrics.overall_quality_score,
             # The composite is only comparable between runs when the same
             # axes fed it, and SummaryMetrics has nowhere to carry that, so
@@ -319,19 +325,24 @@ class SummaryEvaluator:
             )
         )
 
-        # Faithfulness (CPU-bound, thread pool)
-        source_sentences = [self._split_to_sentences(s) for s in sources]
-        tasks.append(
-            (
-                "faithfulness",
-                asyncio.ensure_future(
-                    loop.run_in_executor(
-                        self._executor,
-                        lambda: self._run_faithfulness_sync(summaries, source_sentences),
-                    )
-                ),
+        # Faithfulness (CPU-bound, thread pool); the NLI model misjudges translations.
+        comparable = [item for item in eval_items if _shares_language(*item)]
+        metrics.faithfulness_excluded_count = len(eval_items) - len(comparable)
+        if comparable:
+            tasks.append(
+                (
+                    "faithfulness",
+                    asyncio.ensure_future(
+                        loop.run_in_executor(
+                            self._executor,
+                            lambda: self._run_faithfulness_sync(
+                                [summary for _, summary in comparable],
+                                [self._split_to_sentences(source) for source, _ in comparable],
+                            ),
+                        )
+                    ),
+                )
             )
-        )
 
         results = await asyncio.gather(
             *[task[1] for task in tasks],

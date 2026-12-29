@@ -109,17 +109,11 @@ func (r *NotificationRelay) Interval() time.Duration { return relayInterval }
 
 // Tick claims one batch and forwards it.
 //
-// Both gauges are published before any early return: a tick that failed still
-// happened, and the freshness gauge is only useful if it says so.
+// A failed tick publishes no gauges: the stall alert fires once the last-tick time grows old.
 func (r *NotificationRelay) Tick(ctx context.Context) error {
-	defer r.publishGauges(ctx)
-
 	claimed, err := r.outbox.ClaimBatch(ctx, r.name, relayBatchSize, relayLease)
 	if err != nil {
 		return fmt.Errorf("claim notification batch: %w", err)
-	}
-	if len(claimed) == 0 {
-		return nil
 	}
 
 	// The claim transaction is committed by the time ClaimBatch returns, so
@@ -128,6 +122,7 @@ func (r *NotificationRelay) Tick(ctx context.Context) error {
 		r.forward(ctx, row)
 	}
 
+	r.publishGauges(ctx)
 	return nil
 }
 
@@ -167,15 +162,12 @@ func (r *NotificationRelay) forward(ctx context.Context, row domain.Notification
 	}
 }
 
-// publishGauges writes both series on every tick, including a backlog age of
-// 0. A gauge that stops being written keeps reporting its last value, which is
-// exactly how a wedged relay goes on looking healthy.
+// publishGauges writes both series, or neither when the age cannot be read: unknown is not 0.
 func (r *NotificationRelay) publishGauges(ctx context.Context) {
 	age, err := r.outbox.OldestPendingAge(ctx)
 	if err != nil {
 		r.logger.ErrorContext(ctx, "failed to read notification outbox backlog age", "error", err)
-		// The tick is still recorded below; only the backlog number is unknown.
-		age = 0
+		return
 	}
 	r.metrics.ObserveTick(age, r.clock())
 }

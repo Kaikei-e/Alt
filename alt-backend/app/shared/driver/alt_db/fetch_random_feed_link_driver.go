@@ -43,23 +43,25 @@ func (r *FeedRepository) FetchRandomFeedLink(ctx context.Context) (*domain.FeedL
 	return &domain.FeedLink{ID: id, URL: url}, nil
 }
 
+// Feed ids are random UUIDs, so the first tagged feed at or after a random id is a random feed.
+const fetchRandomFeedQuery = `
+	SELECT f.id, f.title, f.description, f.website_url
+	FROM feeds f
+	WHERE f.id = COALESCE(
+		(SELECT feed_id FROM feed_tags WHERE feed_id >= (SELECT gen_random_uuid()) ORDER BY feed_id LIMIT 1),
+		(SELECT feed_id FROM feed_tags ORDER BY feed_id LIMIT 1)
+	)
+`
+
 // FetchRandomFeed retrieves a random feed that has at least one tagged article.
-// JOINs with articles and article_tags to guarantee tags exist for the feed.
+// Only feeds that carry tags are drawn, so Tag Trail always has somewhere to go.
 // Returns the feed with title, description, and link for Tag Trail feature.
 func (r *FeedRepository) FetchRandomFeed(ctx context.Context) (*domain.Feed, error) {
 	if r.pool == nil {
 		return nil, errors.New("database connection not available")
 	}
 
-	query := `
-		SELECT f.id, f.title, f.description, f.website_url
-		FROM feeds f
-		WHERE EXISTS (SELECT 1 FROM feed_tags ft WHERE ft.feed_id = f.id)
-		ORDER BY RANDOM()
-		LIMIT 1
-	`
-
-	row := r.pool.QueryRow(ctx, query)
+	row := r.pool.QueryRow(ctx, fetchRandomFeedQuery)
 
 	var id uuid.UUID
 	var title string

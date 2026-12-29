@@ -222,6 +222,29 @@ func NewApplicationComponents(cfg *config.Config, pool *pgxpool.Pool, log *slog.
 		}
 	}
 
+	// The one client for alt-data-hub, the only route to alt_db. Failing to build it is fatal, or every request would fail instead of the start.
+	dataHubHTTP, err := httpclient.NewPeerMTLSClient(httpclient.PeerMTLSConfig{
+		CertFile:   cfg.DataHub.CertFile,
+		KeyFile:    cfg.DataHub.KeyFile,
+		CAFile:     cfg.DataHub.CAFile,
+		ServerName: cfg.DataHub.ServerName,
+	}, time.Duration(cfg.DataHub.Timeout)*time.Second)
+	if err != nil {
+		log.Error("datahub_mtls_client_init_failed", slog.String("error", err.Error()))
+		panic(fmt.Errorf("alt-data-hub mTLS client: %w", err))
+	}
+	dataHubClient := altdb.NewDataHubServiceClient(dataHubHTTP, cfg.DataHub.MTLSURL)
+	log.Info("datahub_client_enabled",
+		slog.String("url", cfg.DataHub.MTLSURL),
+		slog.String("server_name", cfg.DataHub.ServerName),
+		slog.Int("timeout_seconds", cfg.DataHub.Timeout))
+
+	publicationDates := altdb.NewDataHubPublicationDatesClient(dataHubClient, log)
+	opts = append(opts, usecase.WithContextPublicationDates(publicationDates))
+	log.Info("publication_dates_enabled", slog.String("source", "alt-data-hub"))
+	opts = append(opts, usecase.WithPeriodSearcher(searchClient))
+	log.Info("period_search_enabled", slog.String("source", "search-indexer"))
+
 	// Retrieve usecase
 	retrieveUsecase := usecase.NewRetrieveContextUsecase(
 		chunkRepo, docRepo, embedder, generator, searchClient, queryExpander,
@@ -232,6 +255,7 @@ func NewApplicationComponents(cfg *config.Config, pool *pgxpool.Pool, log *slog.
 	promptBuilder := usecase.NewXMLPromptBuilder("Answer in Japanese.")
 	articleScopedStrategy := usecase.NewArticleScopedStrategyWithRanker(
 		docRepo, chunkRepo, log, queryExpander, embedder, versionChunkRanker,
+		usecase.WithArticlePublicationDates(publicationDates),
 	)
 	log.Info("article_scoped_vector_ranking_enabled",
 		slog.String("embedder_model", cfg.Embedder.Model))
@@ -249,32 +273,6 @@ func NewApplicationComponents(cfg *config.Config, pool *pgxpool.Pool, log *slog.
 	}
 	// Tool dispatcher (Agentic RAG: subintent-driven tool selection + synthesis tools)
 	relatedArticlesTool := tools.NewRelatedArticlesTool(searchClient)
-
-	// Connect-RPC client for alt-data-hub — the single owner of alt_db
-	// (ADR-000954 D3) and the only route this service has to it. Every
-	// alt_db-backed adapter below shares this one client: they all speak
-	// services.datahub.v1.DataHubService to the same mTLS listener.
-	//
-	// Failing to build the transport is fatal by design. The predecessor of
-	// this call dialled http://alt-backend:9102 in plaintext, and that
-	// surface no longer exists — carrying on without a client would mean
-	// every tag-cloud and morning-letter request erroring at request time
-	// instead of the container refusing to start (CLAUDE.md rules 8/9).
-	dataHubHTTP, err := httpclient.NewPeerMTLSClient(httpclient.PeerMTLSConfig{
-		CertFile:   cfg.DataHub.CertFile,
-		KeyFile:    cfg.DataHub.KeyFile,
-		CAFile:     cfg.DataHub.CAFile,
-		ServerName: cfg.DataHub.ServerName,
-	}, time.Duration(cfg.DataHub.Timeout)*time.Second)
-	if err != nil {
-		log.Error("datahub_mtls_client_init_failed", slog.String("error", err.Error()))
-		panic(fmt.Errorf("alt-data-hub mTLS client: %w", err))
-	}
-	dataHubClient := altdb.NewDataHubServiceClient(dataHubHTTP, cfg.DataHub.MTLSURL)
-	log.Info("datahub_client_enabled",
-		slog.String("url", cfg.DataHub.MTLSURL),
-		slog.String("server_name", cfg.DataHub.ServerName),
-		slog.Int("timeout_seconds", cfg.DataHub.Timeout))
 
 	tagCloudClient := altdb.NewDataHubTagCloudClient(dataHubClient, log)
 	articlesByTagClient := altdb.NewDataHubArticlesByTagClient(dataHubClient, log)
@@ -350,6 +348,7 @@ func NewApplicationComponents(cfg *config.Config, pool *pgxpool.Pool, log *slog.
 	answerOpts = append(answerOpts,
 		usecase.WithNeighborSearcher(neighborSearcher),
 		usecase.WithNeighborEncoder(embedder),
+		usecase.WithRelatedPublicationDates(publicationDates),
 	)
 	log.Info("neighbor_searcher_enabled",
 		slog.String("bm25_source", cfg.Hybrid.BM25Source),

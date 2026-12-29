@@ -1,8 +1,15 @@
 package usecase
 
 import (
+	"slices"
 	"strings"
+	"unicode/utf8"
+
+	"rag-orchestrator/internal/usecase/retrieval"
 )
+
+// maxWholeWordLen is the longest Latin keyword that only matches whole words.
+const maxWholeWordLen = 3
 
 // QualityVerdict classifies the quality of retrieved context.
 type QualityVerdict string
@@ -213,27 +220,31 @@ func hasTopicIncoherence(contexts []ContextItem) bool {
 	return totalPairs > 0 && sharedPairs == 0
 }
 
-// titlesShareWord checks if two titles share at least one significant word (>= 3 chars).
+// titlesShareWord checks if two titles share a significant word; a Japanese one also counts inside a longer compound (半導体, 半導体株).
 func titlesShareWord(a, b string) bool {
-	wordsA := extractSignificantWords(a)
-	wordsB := extractSignificantWords(b)
-	for w := range wordsA {
-		if wordsB[w] {
-			return true
-		}
-	}
-	return false
+	wordsB := extractQueryKeywords(b)
+	return slices.ContainsFunc(extractQueryKeywords(a), func(x string) bool {
+		return slices.ContainsFunc(wordsB, func(y string) bool {
+			return x == y || containsCJK(x) && containsCJK(y) && (strings.Contains(x, y) || strings.Contains(y, x))
+		})
+	})
 }
 
-// extractSignificantWords returns lowercase words with 3+ runes from a title.
-func extractSignificantWords(title string) map[string]bool {
-	words := make(map[string]bool)
-	for _, w := range strings.Fields(strings.ToLower(title)) {
-		if len([]rune(w)) >= 3 {
-			words[w] = true
-		}
+func containsAnyKeyword(text string, keywords []string) bool {
+	lower := strings.ToLower(text)
+	return slices.ContainsFunc(keywords, func(kw string) bool { return containsKeyword(lower, kw) })
+}
+
+// containsKeyword looks for a keyword in a lowercase text. A short Latin one has to be a word of its own, or "ai" is in "said".
+func containsKeyword(lowerText, keyword string) bool {
+	if utf8.RuneCountInString(keyword) > maxWholeWordLen || containsCJK(keyword) {
+		return strings.Contains(lowerText, keyword)
 	}
-	return words
+	return slices.ContainsFunc(retrieval.LatinWords(lowerText), func(word string) bool {
+		return slices.ContainsFunc(strings.Split(word, "-"), func(part string) bool {
+			return strings.TrimSuffix(part, "s") == strings.TrimSuffix(keyword, "s")
+		})
+	})
 }
 
 // hasHighScoreVariance detects the "one strong hit + noise" pattern.
@@ -250,8 +261,6 @@ func hasHighScoreVariance(scores []float32) bool {
 // hasQueryContextMismatch checks whether retrieved contexts are relevant to the query.
 // Examines both Title and ChunkText (not title only) to avoid false positives.
 // Returns true if NONE of the top contexts contain any significant query keyword.
-// For CJK queries, extracts CJK substrings of 2+ runes.
-// For Latin queries, extracts words of 3+ runes.
 func hasQueryContextMismatch(query string, contexts []ContextItem) bool {
 	if query == "" || len(contexts) == 0 {
 		return false
@@ -263,20 +272,14 @@ func hasQueryContextMismatch(query string, contexts []ContextItem) bool {
 	}
 
 	// Check if ANY context matches ANY keyword (in title or chunk text)
-	for _, ctx := range contexts {
-		combined := strings.ToLower(ctx.Title + " " + ctx.ChunkText)
-		for _, kw := range keywords {
-			if strings.Contains(combined, kw) {
-				return false // found a match
-			}
-		}
-	}
-	return true // no context matched any keyword
+	return !slices.ContainsFunc(contexts, func(ctx ContextItem) bool {
+		return containsAnyKeyword(ctx.Title+" "+ctx.ChunkText, keywords)
+	})
 }
 
-// extractQueryKeywords extracts significant keywords from a query.
+// extractQueryKeywords extracts the significant words of a question or a title.
 // For CJK: splits at hiragana boundaries, extracts katakana/kanji segments of 2+ runes.
-// For Latin: extracts words of 3+ runes (excluding stop words).
+// For Latin: extracts lowercased words of 2+ runes (excluding stop words).
 func extractQueryKeywords(query string) []string {
 	var keywords []string
 
@@ -297,11 +300,9 @@ func extractQueryKeywords(query string) []string {
 		keywords = append(keywords, string(segBuf))
 	}
 
-	// Extract Latin words (3+ runes, excluding stop words)
-	for _, w := range strings.Fields(strings.ToLower(query)) {
-		w = strings.Trim(w, "?？!！.,;:()（）「」")
-		if len([]rune(w)) >= 3 && !isStopWord(w) && !containsCJK(w) {
-			keywords = append(keywords, w)
+	for _, w := range retrieval.LatinWords(query) {
+		if utf8.RuneCountInString(w) >= 2 && !isStopWord(w) {
+			keywords = append(keywords, strings.ToLower(w))
 		}
 	}
 
@@ -311,7 +312,7 @@ func extractQueryKeywords(query string) []string {
 // isKeywordCJKRune returns true for katakana and kanji (content characters),
 // but false for hiragana (grammatical particles used as word boundaries).
 func isKeywordCJKRune(r rune) bool {
-	return (r >= 0x30A0 && r <= 0x30FF) || // Katakana
+	return r == '々' || (r >= 0x30A0 && r <= 0x30FF) || // Katakana
 		(r >= 0x4E00 && r <= 0x9FFF) || // CJK Unified Ideographs
 		(r >= 0x3400 && r <= 0x4DBF) // CJK Extension A
 }
@@ -338,8 +339,16 @@ var stopWords = map[string]bool{
 	"not": true, "but": true, "with": true, "this": true, "that": true,
 	"from": true, "they": true, "what": true, "why": true, "how": true,
 	"who": true, "which": true, "when": true, "where": true,
+	"am": true, "an": true, "as": true, "at": true, "be": true, "by": true,
+	"do": true, "if": true, "in": true, "is": true, "it": true, "me": true,
+	"my": true, "no": true, "of": true, "on": true, "or": true, "so": true,
+	"to": true, "up": true, "us": true, "we": true,
 }
 
+// isStopWord takes the word as written: "IT" and "US" are not "it" and "us".
 func isStopWord(w string) bool {
-	return stopWords[w]
+	if len(w) == 2 && w == strings.ToUpper(w) {
+		return false
+	}
+	return stopWords[strings.ToLower(w)]
 }

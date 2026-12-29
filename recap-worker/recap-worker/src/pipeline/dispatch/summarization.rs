@@ -35,6 +35,9 @@ const BATCH_SUMMARY_CHUNK_RETRY: RetryConfig = RetryConfig::new(3, 500, 5_000);
 /// upstream stalling the whole job on an oversized hint.
 const MAX_DEFERRED_ROUND_WAIT: Duration = Duration::from_mins(2);
 
+/// How often to ask a news-creator that stopped answering whether it is back.
+const NEWS_CREATOR_POLL_INTERVAL: Duration = Duration::from_secs(2);
+
 /// A batch-summary chunk that failed its most recent attempt and is queued
 /// for a later deferred round.
 struct DeferredChunk {
@@ -42,6 +45,12 @@ struct DeferredChunk {
     chunk: Vec<SummaryRequest>,
     attempts: usize,
     retry_after: Option<Duration>,
+    /// The attempt ended without an HTTP response.
+    unanswered: bool,
+}
+
+fn is_unanswered(error: &RecapError) -> bool {
+    !matches!(error, RecapError::SummaryHttpStatus { .. })
 }
 
 /// How long to wait before the next deferred round: the larger of the
@@ -54,6 +63,20 @@ fn deferred_round_wait(round: usize, retry_after: Option<Duration>) -> Duration 
     backoff
         .max(retry_after.unwrap_or_default())
         .min(MAX_DEFERRED_ROUND_WAIT)
+}
+
+async fn wait_until_news_creator_answers(client: &NewsCreatorClient, job_id: Uuid) {
+    let answered = async {
+        while client.health_check().await.is_err() {
+            tokio::time::sleep(NEWS_CREATOR_POLL_INTERVAL).await;
+        }
+    };
+    if tokio::time::timeout(MAX_DEFERRED_ROUND_WAIT, answered)
+        .await
+        .is_err()
+    {
+        warn!(job_id = %job_id, "news-creator did not come back before the deferred round");
+    }
 }
 
 /// Logs a chunk's genres as permanently degraded. The caller
@@ -113,6 +136,9 @@ async fn run_batch_summary_chunks(
             "waiting before deferred batch summary retry round"
         );
         tokio::time::sleep(wait).await;
+        if deferred.iter().any(|c| c.unanswered) {
+            wait_until_news_creator_answers(news_creator_client, job_id).await;
+        }
 
         let round_size = deferred.len();
         let (still_pending, failures_this_round) =
@@ -173,6 +199,7 @@ async fn run_first_pass_chunks(
                     chunk,
                     attempts: 1,
                     retry_after: e.retry_after(),
+                    unanswered: is_unanswered(&e),
                 });
             }
         }
@@ -202,6 +229,7 @@ async fn run_deferred_retry_round(
                 failures_this_round += 1;
                 task.attempts += 1;
                 task.retry_after = e.retry_after();
+                task.unanswered = is_unanswered(&e);
                 if BATCH_SUMMARY_CHUNK_RETRY.can_retry(task.attempts) {
                     still_pending.push(task);
                 } else {
@@ -1083,6 +1111,44 @@ mod tests {
             "first pass (4) + one deferred round (4) = 8; the overload circuit must stop \
              before a second deferred round, well short of the 12 a 3-attempt-per-chunk hammer would send"
         );
+    }
+
+    /// A deploy replaces news-creator mid-batch: that is a wait, not an overload.
+    #[tokio::test]
+    async fn run_batch_summary_chunks_waits_for_a_restarting_news_creator() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("port is free");
+        let address = listener.local_addr().expect("listener has an address");
+        drop(listener);
+
+        let restart = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            let listener = std::net::TcpListener::bind(address).expect("port is still free");
+            let server = MockServer::builder().listener(listener).start().await;
+            Mock::given(method("GET"))
+                .and(path("/health"))
+                .respond_with(ResponseTemplate::new(200))
+                .mount(&server)
+                .await;
+            for genre in ["g1", "g2"] {
+                Mock::given(method("POST"))
+                    .and(path("/v1/summary/generate/batch"))
+                    .and(body_string_contains(format!("\"genre\":\"{genre}\"")))
+                    .respond_with(ResponseTemplate::new(200).set_body_json(success_body(genre)))
+                    .mount(&server)
+                    .await;
+            }
+            server
+        });
+
+        let client = NewsCreatorClient::new_for_test(format!("http://{address}"));
+        let chunks = vec![vec![single_request("g1")], vec![single_request("g2")]];
+        let (responses, errors) = run_batch_summary_chunks(&client, Uuid::new_v4(), chunks).await;
+
+        assert!(errors.is_empty());
+        let mut genres: Vec<&str> = responses.iter().map(|r| r.genre.as_str()).collect();
+        genres.sort_unstable();
+        assert_eq!(genres, ["g1", "g2"]);
+        restart.await.expect("replacement server starts");
     }
 
     /// Companion: a single struggling chunk is not "widespread failure" — it

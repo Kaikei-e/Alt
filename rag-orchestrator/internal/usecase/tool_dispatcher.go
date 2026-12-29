@@ -92,11 +92,11 @@ func toolParamsForName(name string) map[string]any {
 // Dispatch selects and executes tools based on intent and query.
 // Returns tool results. Errors are logged but do not block the flow.
 func (d *ToolDispatcher) Dispatch(ctx context.Context, intent QueryIntent, query string) []*domain.ToolResult {
-	return d.executeTools(ctx, d.selectTools(intent), query)
+	return d.executeTools(ctx, d.selectTools(intent), query, intent.Period)
 }
 
 // executeTools runs the named tools sequentially, respecting ctx cancellation.
-func (d *ToolDispatcher) executeTools(ctx context.Context, toolNames []string, query string) []*domain.ToolResult {
+func (d *ToolDispatcher) executeTools(ctx context.Context, toolNames []string, query string, period *domain.Period) []*domain.ToolResult {
 	if len(toolNames) == 0 {
 		return nil
 	}
@@ -114,6 +114,10 @@ func (d *ToolDispatcher) executeTools(ctx context.Context, toolNames []string, q
 		args := defaultToolArgs(name, query)
 		if uid := domain.UserIDFromContext(ctx); uid != "" {
 			args["user_id"] = uid
+		}
+		if name == "date_range_filter" && period != nil {
+			args["published_from"] = period.From.Format(time.RFC3339)
+			args["published_to"] = period.To.Format(time.RFC3339)
 		}
 		toolCtx, cancel := context.WithTimeout(ctx, toolTimeout)
 		result, err := tool.Execute(toolCtx, args)

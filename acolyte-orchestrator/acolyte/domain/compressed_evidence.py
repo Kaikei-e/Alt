@@ -79,7 +79,9 @@ def split_sentences(text: str) -> list[tuple[str, int]]:
 
 
 def _quotable_sentences(body: str, policy: QuoteCandidatePolicy) -> list[tuple[str, int]]:
-    return [(text, offset) for text, offset in split_sentences(body) if is_quotable(text, policy)]
+    sentences = split_sentences(body)
+    lead_offset = next((offset for text, offset in sentences if len(text) > policy.preamble_max_chars), None)
+    return [(text, offset) for text, offset in sentences if is_quotable(text, policy, is_lead=offset == lead_offset)]
 
 
 def _cjk_bigrams(text: str) -> set[tuple[str, str]]:

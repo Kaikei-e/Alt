@@ -362,11 +362,12 @@ func startStubServer(t *testing.T) int {
 	}))
 
 	dataHubProcedure(mux, "GetArticleContent", jsonPost(map[string]interface{}{
-		"articleId": "art-001",
-		"title":     "Rust Memory Safety",
-		"content":   "An article about memory safety in Rust.",
-		"url":       "https://example.com/rust-memory-safety",
-		"userId":    "user-001",
+		"articleId":   "art-001",
+		"title":       "Rust Memory Safety",
+		"content":     "An article about memory safety in Rust.",
+		"url":         "https://example.com/rust-memory-safety",
+		"userId":      "user-001",
+		"publishedAt": "2026-03-25T09:30:00Z",
 	}))
 
 	dataHubProcedure(mux, "UpsertArticleTags", jsonPost(map[string]interface{}{

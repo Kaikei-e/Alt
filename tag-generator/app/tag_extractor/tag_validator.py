@@ -8,9 +8,11 @@ quality filtering of Japanese tags.
 Key functions:
 - is_valid_japanese_tag: Validate a tag for quality
 - clean_noun_phrase: Remove trailing particles/verbs from noun phrases
+- canonical_tag: Reduce a tag to the one spelling it is stored under
 """
 
 import re
+import unicodedata
 
 # Default tag length bounds (characters)
 DEFAULT_MIN_TAG_LENGTH = 2
@@ -114,6 +116,12 @@ def is_valid_english_tag(
         word in active_stopwords or NUMBER_ONLY_PATTERN.fullmatch(word) or URL_HTML_FRAGMENTS_PATTERN.fullmatch(word)
         for word in words
     )
+
+
+def canonical_tag(tag: str) -> str:
+    """Return the spelling a tag is stored under: NFKC, and lowercase when it is ASCII only."""
+    normalized = unicodedata.normalize("NFKC", tag)
+    return normalized.lower() if normalized.isascii() else normalized
 
 
 def clean_noun_phrase(phrase: str) -> str:

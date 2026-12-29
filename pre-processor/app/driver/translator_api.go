@@ -43,14 +43,6 @@ func prepareTranslateContent(ctx context.Context, article ArticlePayload, logger
 			"min_required", minTranslateContentRunes)
 		return "", ErrContentTooShort
 	}
-	if runeCount > maxContentRunes {
-		logger.InfoContext(ctx, "skipping translation: content too long after extraction",
-			"article_id", article.ID,
-			"original_length", originalLength,
-			"extracted_length_chars", runeCount,
-			"max_allowed", maxContentRunes)
-		return "", ErrContentTooLong
-	}
 
 	return extractedContent, nil
 }

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -75,6 +76,29 @@ func TestStreamArticleTranslatorAPIClient_Success(t *testing.T) {
 	}
 	if string(body) != "data: \"翻訳テスト\"\n\n" {
 		t.Fatalf("unexpected SSE body: %q", string(body))
+	}
+}
+
+func TestStreamArticleTranslatorAPIClient_LeavesTheLengthLimitToNewsCreator(t *testing.T) {
+	utils.NewsCreatorRateLimiter().SetInterval(0)
+	content := strings.Repeat("A sentence. ", 10_000)
+	var captured TranslateRequest
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&captured)
+	}))
+	defer server.Close()
+	cfg := &config.Config{NewsCreator: config.NewsCreatorConfig{Host: server.URL}}
+
+	stream, err := StreamArticleTranslatorAPIClient(context.Background(),
+		ArticlePayload{ID: "art-long", Content: "<p>" + content + "</p>"},
+		"ja", false, cfg, slog.New(slog.DiscardHandler), "high", server.Client())
+	if err != nil {
+		t.Fatalf("a long article must reach news-creator, which translates its first part: %v", err)
+	}
+	defer func() { _ = stream.Close() }()
+
+	if got, want := len(captured.Content), len(strings.TrimSpace(content)); got != want {
+		t.Fatalf("forwarded %d characters, want %d", got, want)
 	}
 }
 

@@ -7,7 +7,7 @@ Following Python 3.14 best practices:
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date
 
 from news_creator.domain.prompt_boundary import (
     DEFAULT_DELIMITER_TAG,
@@ -48,35 +48,19 @@ class TestSummaryPromptBuilder:
         assert "Test article content" in prompt
         assert "<|turn>user" in prompt  # Gemma 4 chat template
 
-    def test_includes_current_date(self) -> None:
-        """Should include current date in prompt."""
+    def test_places_the_published_date_after_static_instructions(self) -> None:
+        """The date must not split the instruction prefix the model caches."""
         builder = SummaryPromptBuilder()
-        prompt = builder.build(content="Content")
+        first = builder.build(content="Article A", published_on=date(2026, 10, 16))
+        second = builder.build(content="Article B", published_on=date(2026, 10, 17))
 
-        # Should contain a date
-        datetime.now().astimezone().strftime("%Y年%m月%d日")
-        # Note: The format might vary, but there should be a date
-        assert any(c.isdigit() for c in prompt)  # Contains numbers (date)
+        shared = first[: first.index("Published: 2026-10-16")]
+        assert second.startswith(f"{shared}Published: 2026-10-17\n")
+        assert "ARTICLE TO SUMMARIZE:" in shared
 
-    def test_uses_custom_date_when_provided(self) -> None:
-        """Should use custom date when provided."""
-        builder = SummaryPromptBuilder()
-        custom_date = "2026年4月1日"
-        prompt = builder.build(content="Content", current_date=custom_date)
-
-        assert custom_date in prompt
-
-    def test_places_current_date_after_static_instructions_for_kv_cache(self) -> None:
-        """Different dates must share the entire static instruction prefix up to ARTICLE TO SUMMARIZE."""
-        builder = SummaryPromptBuilder()
-        prompt_day1 = builder.build(content="Article A", current_date="2026年10月16日")
-        prompt_day2 = builder.build(content="Article B", current_date="2026年10月17日")
-
-        marker = "ARTICLE TO SUMMARIZE:"
-        prefix1 = prompt_day1[: prompt_day1.index(marker) + len(marker)]
-        prefix2 = prompt_day2[: prompt_day2.index(marker) + len(marker)]
-        assert prefix1 == prefix2
-        assert prompt_day1.index("Current Date:") > prompt_day1.index(marker)
+    def test_leaves_out_an_unknown_date(self) -> None:
+        """An article without a date gets no date line."""
+        assert "Published: " not in SummaryPromptBuilder().build(content="Content")
 
 
 class TestChunkPromptBuilder:
@@ -162,7 +146,7 @@ class TestPromptBuilderBoundarySnapshots:
     def test_summary_prompt_includes_boundary_and_instruction(self) -> None:
         article = "This is a benign news article about renewable energy."
         prompt = SummaryPromptBuilder().build(
-            content=article, current_date="2026年4月1日"
+            content=article, published_on=date(2026, 4, 1)
         )
 
         assert _boundary_block(article) in prompt
@@ -213,7 +197,7 @@ class TestUntrustedContentNeutralization:
     ) -> None:
         """Article body must not contribute turn markers to the built prompt."""
         prompt = SummaryPromptBuilder().build(
-            content=forged_turn_article, current_date="2026年7月31日"
+            content=forged_turn_article, published_on=date(2026, 7, 31)
         )
 
         # Only the template's own turn markers may remain.
@@ -255,11 +239,11 @@ class TestUntrustedContentNeutralization:
         """
         expected = str.format(
             SUMMARY_PROMPT_TEMPLATE,
-            current_date="2026年7月31日",
+            published_line="Published: 2026-07-31\n",
             content=_boundary_block(benign_article.strip()),
         )
         prompt = SummaryPromptBuilder().build(
-            content=benign_article, current_date="2026年7月31日"
+            content=benign_article, published_on=date(2026, 7, 31)
         )
 
         assert prompt == expected

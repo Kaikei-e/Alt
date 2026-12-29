@@ -208,7 +208,7 @@ impl RecapDao {
         }
     }
 
-    /// Fetch the highest-revision Morning Letter for the specified date.
+    /// Fetch the newest Morning Letter of a date, preferring written editions to extracts.
     pub(crate) async fn get_morning_letter_by_date(
         pool: &PgPool,
         date: NaiveDate,
@@ -221,7 +221,8 @@ impl RecapDao {
                 result_jsonb, model, generation_metadata_jsonb, created_at
             FROM morning_letters
             WHERE target_date = $1
-            ORDER BY generation_revision DESC
+            ORDER BY (model IS DISTINCT FROM 'extractive-fallback') DESC,
+                     generation_revision DESC
             LIMIT 1
             ",
         )
@@ -267,8 +268,7 @@ impl RecapDao {
         Ok(sources)
     }
 
-    /// Fetch the highest revision of the newest Morning Letter before `before`
-    /// in the same edition timezone, or `None` when none exists.
+    /// Fetch the edition readers saw on the newest date before `before` in the timezone.
     pub(crate) async fn get_previous_morning_letter(
         pool: &PgPool,
         edition_timezone: &str,
@@ -282,7 +282,9 @@ impl RecapDao {
                 result_jsonb, model, generation_metadata_jsonb, created_at
             FROM morning_letters
             WHERE edition_timezone = $1 AND target_date < $2
-            ORDER BY target_date DESC, generation_revision DESC
+            ORDER BY target_date DESC,
+                     (model IS DISTINCT FROM 'extractive-fallback') DESC,
+                     generation_revision DESC
             LIMIT 1
             ",
         )
@@ -298,7 +300,7 @@ impl RecapDao {
         }
     }
 
-    /// Fetch the highest revision of the newest Morning Letter.
+    /// Fetch the newest date's Morning Letter, preferring a written edition.
     pub(crate) async fn get_latest_morning_letter(pool: &PgPool) -> Result<Option<MorningLetter>> {
         let row = sqlx::query(
             r"
@@ -307,7 +309,9 @@ impl RecapDao {
                 is_degraded, schema_version, generation_revision,
                 result_jsonb, model, generation_metadata_jsonb, created_at
             FROM morning_letters
-            ORDER BY target_date DESC, generation_revision DESC
+            ORDER BY target_date DESC,
+                     (model IS DISTINCT FROM 'extractive-fallback') DESC,
+                     generation_revision DESC
             LIMIT 1
             ",
         )

@@ -1,6 +1,7 @@
 """Unit tests for CursorManager pagination and cursor poisoning protection."""
 
 from datetime import UTC, datetime, timedelta
+from unittest.mock import patch
 
 from tag_generator.cursor_manager import CursorManager
 
@@ -28,21 +29,25 @@ class TestCursorManagerInitialPosition:
         future_time = (datetime.now(UTC) + timedelta(hours=2)).isoformat()
         manager.update_cursor_position(future_time, "art-future")
 
-        created_at, article_id = manager.get_initial_cursor_position()
+        with patch("tag_generator.cursor_manager.logger") as log:
+            created_at, article_id = manager.get_initial_cursor_position()
 
         assert article_id == _FALLBACK_SENTINEL_ID
         assert created_at != future_time
+        assert log.warning.call_args_list[0].args == ("cursor_poisoning_detected",)
 
-    def test_rejects_cursor_more_than_365_days_old_as_poisoned(self) -> None:
-        """Cursor older than 365 days is treated as poisoned and falls back to current time."""
+    def test_restarts_from_newest_after_the_backfill_reached_old_articles(self) -> None:
+        """A cursor older than 365 days is where a finished backfill ends, not a fault to warn about."""
         manager = CursorManager()
         old_time = (datetime.now(UTC) - timedelta(days=366)).isoformat()
         manager.update_cursor_position(old_time, "art-ancient")
 
-        created_at, article_id = manager.get_initial_cursor_position()
+        with patch("tag_generator.cursor_manager.logger") as log:
+            created_at, article_id = manager.get_initial_cursor_position()
 
         assert article_id == _FALLBACK_SENTINEL_ID
         assert created_at != old_time
+        log.warning.assert_not_called()
 
     def test_preserves_valid_cursor_with_z_suffix(self) -> None:
         """Valid recent ISO timestamp ending with 'Z' is preserved as-is."""

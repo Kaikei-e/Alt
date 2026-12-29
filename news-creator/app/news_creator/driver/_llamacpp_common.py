@@ -19,6 +19,7 @@ _PASSTHROUGH_OPTION_KEYS = (
     "temperature",
     "top_p",
     "top_k",
+    "min_p",
     "repeat_penalty",
     "stop",
     "seed",

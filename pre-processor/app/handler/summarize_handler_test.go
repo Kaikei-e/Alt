@@ -12,6 +12,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"pre-processor/domain"
 	"pre-processor/handler"
@@ -696,20 +697,25 @@ func TestSummarizeHandler_HandleStreamSummarize_FlushesSSE(t *testing.T) {
 
 	const articleID = "stream-sse-test-1"
 	const ssePayload = "data: chunk1\n\ndata: chunk2\n\n"
+	publishedAt := time.Date(2026, 3, 25, 9, 30, 0, 0, time.UTC)
 
 	mockArticleRepo.EXPECT().
 		FindByID(gomock.Any(), articleID).
 		Return(&domain.Article{
-			ID:      articleID,
-			UserID:  "user-1",
-			Content: "Article content for SSE streaming",
-			Title:   "Stream Title",
+			ID:          articleID,
+			UserID:      "user-1",
+			Content:     "Article content for SSE streaming",
+			Title:       "Stream Title",
+			PublishedAt: publishedAt,
 		}, nil).
 		Times(1)
 
 	mockAPIRepo.EXPECT().
 		StreamSummarizeArticle(gomock.Any(), gomock.Any(), "high").
-		Return(io.NopCloser(strings.NewReader(ssePayload)), nil).
+		DoAndReturn(func(_ context.Context, article *domain.Article, _ string) (io.ReadCloser, error) {
+			assert.Equal(t, publishedAt, article.PublishedAt)
+			return io.NopCloser(strings.NewReader(ssePayload)), nil
+		}).
 		Times(1)
 
 	h := handler.NewSummarizeHandler(mockAPIRepo, mockSummaryRepo, mockArticleRepo, nil, testLoggerSummarize())

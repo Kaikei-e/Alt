@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { page } from "vitest/browser";
 import { render } from "vitest-browser-svelte";
-import type {
-	MorningLetterSection,
-	MorningLetterSourceProto,
-} from "#lib/gen/alt/morning_letter/v2/morning_letter_pb.js";
+import type { MorningLetterSection } from "#lib/gen/alt/morning_letter/v2/morning_letter_pb.js";
 import MorningLetterSectionCore from "./MorningLetterSectionCore.svelte";
 
 function makeSection(
@@ -35,34 +31,11 @@ function makeSection(
 	};
 }
 
-function makeSources(): MorningLetterSourceProto[] {
-	return [
-		{
-			$typeName: "alt.morning_letter.v2.MorningLetterSourceProto",
-			letterId: "letter-1",
-			sectionKey: "top3",
-			articleId: "art-1",
-			sourceType: 1,
-			position: 0,
-		},
-		{
-			$typeName: "alt.morning_letter.v2.MorningLetterSourceProto",
-			letterId: "letter-1",
-			sectionKey: "top3",
-			articleId: "art-2",
-			sourceType: 2,
-			position: 1,
-		},
-	];
-}
-
 describe("MorningLetterSectionCore", () => {
 	it("renders WhySurfacedBadge when whyReasons length matches bullets 1:1 and omits when mismatched", async () => {
 		const { container, unmount } = await render(MorningLetterSectionCore, {
 			props: {
 				section: makeSection(),
-				sources: [],
-				sourcesLoading: false,
 			},
 		});
 
@@ -84,8 +57,6 @@ describe("MorningLetterSectionCore", () => {
 							},
 						],
 					}),
-					sources: [],
-					sourcesLoading: false,
 				},
 			},
 		);
@@ -95,14 +66,12 @@ describe("MorningLetterSectionCore", () => {
 		).toHaveLength(0);
 	});
 
-	it("renders section narrative and recap vs overnight source badges", async () => {
+	it("renders section narrative", async () => {
 		const { container } = await render(MorningLetterSectionCore, {
 			props: {
 				section: makeSection({
 					narrative: "Editorial synthesis of the morning wire.",
 				}),
-				sources: makeSources(),
-				sourcesLoading: false,
 			},
 		});
 
@@ -113,12 +82,5 @@ describe("MorningLetterSectionCore", () => {
 		expect(narrative?.textContent?.trim()).toBe(
 			"Editorial synthesis of the morning wire.",
 		);
-
-		await expect
-			.element(page.getByText("recap", { exact: true }))
-			.toBeInTheDocument();
-		await expect
-			.element(page.getByText("overnight", { exact: true }))
-			.toBeInTheDocument();
 	});
 });

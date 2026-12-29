@@ -44,6 +44,7 @@ from ..port.embedder import EmbedderPort
 from .clusterer import Clusterer, ClusterResult
 
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?。！？])\s+")
+_FINISHED_SENTENCE_RE = re.compile(r"""(?:[。!?]|(?<!\.)\.)[\s」』)\]】”’"']*$""")
 _LOGGER = structlog.get_logger(__name__)
 _MIN_DOCUMENTS_PER_GENRE = 3
 _SMALL_CORPUS_SENTENCE_THRESHOLD = 10
@@ -184,7 +185,6 @@ def normalize_text(text: str, enable_sudachi: bool = False) -> str:
     normalized = _PUNCT_REPEAT_PATTERN.sub(r"\1", normalized)
 
     # Step 4: Whitespace normalization (collapse multiple spaces/newlines to single space)
-    # Preserve paragraph boundaries by keeping single newlines, but collapse multiple
     normalized = re.sub(r"\s+", " ", normalized)
 
     # Step 5: Optional Sudachi preprocessing (for dedup/internal representation only)
@@ -525,20 +525,14 @@ class EvidencePipeline:
         return sentences
 
     def _split_paragraph(self, paragraph: str) -> list[str]:
-        # Apply text normalization before sentence splitting
-        normalized = normalize_text(
-            paragraph, enable_sudachi=self.settings.enable_sudachi_preprocessing
-        )
-        stripped = normalized.strip()
-        if not stripped:
-            return []
-        if "\n" in stripped:
-            sentences = [part.strip() for part in stripped.splitlines() if part.strip()]
-        else:
-            sentences = [
-                part.strip() for part in _SENTENCE_SPLIT_RE.split(stripped) if part.strip()
-            ]
-        return sentences or [stripped]
+        # Split into lines first: normalization would glue headings to sentences.
+        by_line = [part for line in paragraph.splitlines() for part in self._split_text(line)]
+        finished = [part for part in by_line if _FINISHED_SENTENCE_RE.search(part)]
+        return finished or self._split_text(paragraph)
+
+    def _split_text(self, text: str) -> list[str]:
+        normalized = normalize_text(text, enable_sudachi=self.settings.enable_sudachi_preprocessing)
+        return [part.strip() for part in _SENTENCE_SPLIT_RE.split(normalized) if part.strip()]
 
     def _estimate_tokens(self, sentence: str) -> int:
         return max(1, math.ceil(len(sentence) / 4))

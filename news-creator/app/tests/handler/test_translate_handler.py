@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 import news_creator.handler.translate_handler as mod
 from news_creator.domain.errors import PreemptedException, QueueFullError
-from news_creator.domain.models import TranslationMetadata
+from news_creator.domain.models import StreamSignal, TranslationMetadata
 from news_creator.usecase.translate_usecase import TranslateUsecase
 
 
@@ -95,6 +95,30 @@ def test_translate_streams_sse_chunks() -> None:
         "こんにちは" in response.text
         or "\\u3053\\u3093\\u306b\\u3061\\u306f" in response.text
     )
+
+
+def test_translate_stream_reports_a_partial_translation_outside_the_text() -> None:
+    mock_usecase = _make_mock_usecase()
+
+    async def _partial_stream(*_args: object, **_kwargs: object) -> AsyncIterator[str]:
+        yield "truncated"
+        yield StreamSignal.TRUNCATED
+
+    mock_usecase.translate_stream = _partial_stream
+    client = _make_client(mock_usecase)
+
+    response = client.post(
+        "/api/v1/translate",
+        json={
+            "article_id": "art-123",
+            "content": "This is a test English article body.",
+            "target_language": "ja",
+            "stream": True,
+        },
+    )
+
+    assert response.status_code == HTTPStatus.OK
+    assert response.text == 'data: "truncated"\n\nevent: truncated\ndata: ""\n\n'
 
 
 def test_translate_returns_429_when_queue_full() -> None:

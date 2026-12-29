@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
 from functools import lru_cache
 from typing import TYPE_CHECKING
 
 import numpy as np
 import structlog
 from sklearn.feature_extraction.text import TfidfVectorizer
+from sudachipy import dictionary, tokenizer
 
 from .stopwords import get_stopwords
 
@@ -17,14 +17,6 @@ if TYPE_CHECKING:
     from spacy.language import Language
 
 logger = structlog.get_logger(__name__)
-
-try:
-    from nltk.tokenize import RegexpTokenizer
-
-    NLTK_AVAILABLE = True
-except ImportError:
-    NLTK_AVAILABLE = False
-    RegexpTokenizer = None
 
 try:
     import spacy
@@ -37,6 +29,11 @@ except ImportError, Exception:  # noqa: BLE001 - spacy 3.x uses pydantic.v1 whic
     spacy = None
 
 _TOKEN_SPLIT_RE = re.compile(r"[^\w']+")
+_JAPANESE = "\u3040-\u30ff\u3400-\u9fff\u3005"
+_JAPANESE_RE = re.compile(f"[{_JAPANESE}]")
+# Runs of Japanese text, or runs of any other word characters.
+_WORD_RUN_RE = re.compile(rf"[{_JAPANESE}]+|[^\W{_JAPANESE}]+")
+_TOPICAL_COMMON_NOUNS = {"一般", "サ変可能", "形状詞可能"}
 _ALLOWED_SHORT_TOKENS = {"ai", "vr", "uk", "us", "eu", "ux"}
 _SHORT_TOKEN_MAX_LEN = 2
 # Pattern to detect alphanumeric mixed strings (digits and letters together)
@@ -48,13 +45,31 @@ def _tokenize_feature(term: str) -> list[str]:
 
 
 @lru_cache(maxsize=1)
-def _get_nltk_tokenizer() -> Callable[[str], list[str]] | None:
-    """Get NLTK RegexpTokenizer for extracting alphabetic tokens only."""
-    if not NLTK_AVAILABLE or RegexpTokenizer is None:
-        return None
-    # Pattern: word boundaries with alphabetic characters only (no digits)
-    tokenizer = RegexpTokenizer(r"\b[a-zA-Z]+\b")
-    return tokenizer.tokenize
+def _get_sudachi_dictionary() -> dictionary.Dictionary:
+    return dictionary.Dictionary()
+
+
+def _is_topical_noun(part_of_speech: tuple[str, ...]) -> bool:
+    kind, subkind, usage = part_of_speech[:3]
+    return kind == "名詞" and (
+        subkind == "固有名詞" or (subkind == "普通名詞" and usage in _TOPICAL_COMMON_NOUNS)
+    )
+
+
+def _tokenize(text: str) -> list[str]:
+    """Return the Japanese nouns and the purely alphabetic English words of a text."""
+    sudachi = _get_sudachi_dictionary().create()
+    tokens: list[str] = []
+    for run in _WORD_RUN_RE.findall(text):
+        if _JAPANESE_RE.match(run):
+            tokens.extend(
+                morpheme.surface()
+                for morpheme in sudachi.tokenize(run, tokenizer.Tokenizer.SplitMode.C)
+                if _is_topical_noun(morpheme.part_of_speech())
+            )
+        elif run.isascii() and run.isalpha():
+            tokens.append(run)
+    return tokens
 
 
 @lru_cache(maxsize=1)
@@ -123,6 +138,9 @@ def _is_informative(term: str, stopwords: set[str]) -> bool:
     if not stripped or stripped.isdigit() or _has_alphanumeric_mixed(stripped):
         return False
 
+    if _JAPANESE_RE.search(stripped):
+        return " " not in stripped and len(stripped) > 1 and stripped not in stopwords
+
     # Stage 3: spaCy validation (high-precision check) - only when necessary
     if not _is_simple_alpha_phrase(stripped) and not _passes_spacy_check(stripped):
         return False
@@ -146,7 +164,7 @@ def extract_topics(
     """Return top terms per cluster using c-TF-IDF.
 
     Uses hybrid NLP filtering approach:
-    1. NLTK RegexpTokenizer for fast pre-filtering (alphabetic tokens only)
+    1. Sudachi nouns for Japanese text, alphabetic tokens only for the rest
     2. spaCy validation for high-precision alphanumeric detection
     3. Regex fallback for comprehensive coverage
     """
@@ -155,17 +173,13 @@ def extract_topics(
         return []
     stopword_set = get_stopwords()
 
-    # Stage 1: Use NLTK RegexpTokenizer for fast filtering
-    nltk_tokenizer = _get_nltk_tokenizer()
-    custom_tokenizer = nltk_tokenizer if nltk_tokenizer else None
-
     vectorizer = TfidfVectorizer(
         ngram_range=(1, 2),
         min_df=1,
         max_df=1.0 if len(corpus_by_cluster) == 1 else 0.95,
         lowercase=True,
         stop_words=sorted(stopword_set),
-        tokenizer=custom_tokenizer,
+        tokenizer=_tokenize,
     )
     matrix = vectorizer.fit_transform(corpus_by_cluster)
     dense = matrix.toarray()

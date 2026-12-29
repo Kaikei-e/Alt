@@ -524,9 +524,9 @@ func TestFetchTagCloudUsecase_StaleWhileRevalidate(t *testing.T) {
 			t.Fatalf("initial Execute: %v", err)
 		}
 
-		// Advance past maxStale (24h)
+		// Advance past maxStale
 		nowMu.Lock()
-		currentTime = currentTime.Add(24*time.Hour + time.Minute)
+		currentTime = currentTime.Add(defaultMaxStale + time.Minute)
 		nowMu.Unlock()
 
 		got, _, err := usecase.Execute(ctx, 300)
@@ -622,6 +622,26 @@ func TestFetchTagCloudUsecase_StaleWhileRevalidate(t *testing.T) {
 			if results[i][0].ArticleCount == 999 || results[i][0] == results[0][0] {
 				t.Fatalf("caller %d shares mutable item pointer with caller 0", i)
 			}
+		}
+	})
+
+	t.Run("a caller that missed the cache just before it was filled does not fetch again", func(t *testing.T) {
+		port := &mockFetchTagCloudPort{
+			fetchFn: func(context.Context, int) ([]*domain.TagCloudItem, error) {
+				return []*domain.TagCloudItem{{TagName: "AI", ArticleCount: 100}}, nil
+			},
+		}
+		usecase := NewFetchTagCloudUsecase(port, 30*time.Minute)
+		if _, _, err := usecase.Execute(ctx, 300); err != nil {
+			t.Fatal(err)
+		}
+
+		items, _, err := usecase.computeCoalesced(ctx, 300, false, cacheStateMiss)
+		if err != nil || len(items) != 1 {
+			t.Fatalf("want the cached item, got %+v (err %v)", items, err)
+		}
+		if got := port.callCount.Load(); got != 1 {
+			t.Fatalf("want 1 FetchTagCloud call, got %d", got)
 		}
 	})
 

@@ -1,6 +1,7 @@
 package altdb
 
 import (
+	"bytes"
 	"context"
 	"log/slog"
 	"testing"
@@ -131,4 +132,19 @@ func TestDataHubArticleClient_GetRecentArticles_MapsItems(t *testing.T) {
 		"an unparseable published_at must stay zero, never be replaced with wall-clock time")
 	assert.Equal(t, "00000000-0000-0000-0000-000000000000", articles[1].FeedID.String(),
 		"an unparseable feed_id falls back to the nil UUID")
+}
+
+func TestDataHubArticleClient_GetRecentArticles_UnknownDateIsNotAnError(t *testing.T) {
+	stub := &stubDataHubClient{response: &datahubv1.ListRecentArticlesResponse{
+		Articles: []*datahubv1.RecentArticleItem{{Id: "6f1a2f7e-1f1e-4c2a-9a3e-5b6c7d8e9f01", Title: "Undated"}},
+		Count:    1,
+	}}
+	var logs bytes.Buffer
+	client := NewDataHubArticleClient(stub, slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn})))
+
+	articles, err := client.GetRecentArticles(context.Background(), 24, 0)
+	require.NoError(t, err)
+	require.Len(t, articles, 1)
+	assert.True(t, articles[0].PublishedAt.IsZero())
+	assert.Empty(t, logs.String())
 }

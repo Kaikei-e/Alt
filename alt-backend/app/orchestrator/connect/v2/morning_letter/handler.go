@@ -77,7 +77,7 @@ func (h *Handler) StreamChat(
 		slog.Int("message_count", len(req.Msg.GetMessages())),
 		slog.Int("within_hours", int(withinHours)))
 
-	upstreamStream, err := h.streamChat.StreamChat(ctx, req.Msg.GetMessages(), withinHours)
+	upstreamStream, err := h.streamChat.StreamChat(ctx, req.Msg.GetMessages(), withinHours, req.Msg.GetTargetDate())
 	if err != nil {
 		return errorhandler.HandleUpstreamError(ctx, h.logger, err, "StreamChat.ConnectUpstream")
 	}

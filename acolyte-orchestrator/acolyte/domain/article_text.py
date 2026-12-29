@@ -20,16 +20,21 @@ _SKIPPED_TAGS = frozenset({"script", "style", "noscript", "template"})
 _INLINE_SPACE = re.compile(r"[ \t\r\f\v 　]+")
 _REAL_TAG = re.compile(r"<[A-Za-z]")
 _ENCODED_TAG = re.compile(r"&lt;[A-Za-z]")
+_WORD_CHAR = re.compile(r"\w")
 
 
 class _TextExtractor(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self._parts: list[str] = []
+        self._linked_parts: set[int] = set()
+        self._link_start: int | None = None
         self._skip_depth = 0
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if tag in _SKIPPED_TAGS:
+        if tag == "a":
+            self._link_start = len(self._parts) if any(name == "href" for name, _ in attrs) else None
+        elif tag in _SKIPPED_TAGS:
             self._skip_depth += 1
         elif tag in _BLOCK_TAGS:
             self._parts.append("\n")
@@ -37,7 +42,11 @@ class _TextExtractor(HTMLParser):
             self._parts.append(" ")
 
     def handle_endtag(self, tag: str) -> None:
-        if tag in _SKIPPED_TAGS:
+        if tag == "a":
+            if self._link_start is not None:
+                self._linked_parts.update(range(self._link_start, len(self._parts)))
+            self._link_start = None
+        elif tag in _SKIPPED_TAGS:
             self._skip_depth = max(0, self._skip_depth - 1)
         elif tag in _BLOCK_TAGS:
             self._parts.append("\n")
@@ -49,7 +58,12 @@ class _TextExtractor(HTMLParser):
             self._parts.append(data)
 
     def text(self) -> str:
-        return "".join(self._parts)
+        """Join the parts, leaving out lines whose every word belongs to a link (related articles, ads)."""
+        outside_links = "".join(
+            "\n" * part.count("\n") if index in self._linked_parts else part for index, part in enumerate(self._parts)
+        )
+        lines = zip("".join(self._parts).split("\n"), outside_links.split("\n"), strict=True)
+        return "\n".join(line for line, own in lines if line == own or _WORD_CHAR.search(own))
 
 
 def _convert(html: str) -> str:

@@ -56,6 +56,8 @@ export interface MorningLetterStreamOptions {
 	messages: MorningLetterChatMessage[];
 	/** Time window in hours to filter articles (default: 24, max: 168) */
 	withinHours?: number;
+	/** Civil date (YYYY-MM-DD) of the edition being read; omit for the latest */
+	targetDate?: string;
 }
 
 /**
@@ -131,6 +133,7 @@ export function streamMorningLetterChat(
 						content: m.content,
 					})),
 					withinHours: options.withinHours ?? 24,
+					targetDate: options.targetDate,
 				},
 				{ signal: abortController.signal },
 			);

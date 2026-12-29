@@ -188,6 +188,52 @@ async def test_clean_paragraph_persists_with_sn_and_sources_footer() -> None:
     assert "- [S2] GPU Price Trends — ChipReport (https://chip.example/gpu)" in footer
 
 
+async def _persisted_citations(sources: SourceMap, citations: list[dict]) -> list[dict] | None:
+    repo = InMemoryReportRepo()
+    state: dict = {
+        "report_id": str(repo.report_id),
+        "outline": [{"key": "analysis"}],
+        "brief": {"topic": "X"},
+        "sections": {"analysis": "Claim [S1] stands."},
+        "best_sections": {},
+        "section_citations": {"analysis": citations},
+        "source_map": sources.to_dict(),
+    }
+    await FinalizerNode(cast(ReportRepositoryPort, repo))(cast(ReportGenerationState, state))
+    return repo.saved_citations["analysis"]
+
+
+@pytest.mark.asyncio
+async def test_persisted_citation_names_and_links_its_source() -> None:
+    sources = SourceMap()
+    sources.register("uuid-alpha", "Title A", url="https://a.example/post", published_at="2026-11-03T21:00:00Z")
+    citation = {"claim_id": "analysis-1", "source_id": "uuid-alpha", "source_type": "article", "quote": "q"}
+
+    assert await _persisted_citations(sources, [citation]) == [
+        {
+            **citation,
+            "short_id": "S1",
+            "title": "Title A",
+            "url": "https://a.example/post",
+            "published_at": "2026-11-03T21:00:00Z",
+        }
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("url", ["", "javascript:alert(1)", "data:text/html,x"])
+async def test_persisted_citation_has_no_link_when_the_source_has_no_web_address(url: str) -> None:
+    sources = SourceMap()
+    sources.register("uuid-alpha", "Title A", url=url)
+
+    persisted = await _persisted_citations(sources, [{"source_id": "uuid-alpha"}, {"source_id": "gone"}])
+
+    assert persisted == [
+        {"source_id": "uuid-alpha", "short_id": "S1", "title": "Title A", "url": "", "published_at": ""},
+        {"source_id": "gone"},
+    ]
+
+
 @pytest.mark.asyncio
 async def test_finalizer_never_expands_sn_into_inline_titles() -> None:
     """Regression guard: [S1] markers must never be replaced by [title] inline."""

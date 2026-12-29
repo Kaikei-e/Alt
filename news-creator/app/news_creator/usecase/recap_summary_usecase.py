@@ -8,6 +8,7 @@ import re
 import textwrap
 import time
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -51,6 +52,7 @@ from news_creator.utils.repetition_detector import (
 
 logger = logging.getLogger(__name__)
 
+_JST = timezone(timedelta(hours=9))
 _THREE_DAYS_WINDOW_DAYS = 3
 _LOOKS_JAPANESE_RATIO_THRESHOLD = 0.15
 _ABNORMAL_PROMPT_PREVIEW_MIN_CHARS = 1000
@@ -94,12 +96,14 @@ else:
 # rebuilds with extractive intermediate summaries).
 _PREEMPT_RETRY_ATTEMPTS = 3
 
-# ADR-890 followup: production article_id is always a UUID. When the LLM fills
-# `article_id` with a domain string ("dev.to"), recap-worker cannot resolve it,
-# so the sanitizer null-outs non-UUID values and the downstream URL-fallback path
-# takes over. Pattern accepts UUID v1/v3/v4/v5/v7 (any variant, case insensitive).
-UUID_SHAPE_RE = re.compile(
-    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+_UUID = r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
+_ARTICLE_ID_RE = re.compile(_UUID)
+_NUMBER_CITATION_RE = re.compile(
+    r"[\[［【]\s*(\d{1,3}(?:\s*[,、，]\s*\d{1,3})*)\s*[\]］】]"
+)
+_ARTICLE_ID_CITATION_RE = re.compile(
+    rf"[\[［【(（]\s*((?:article_id\s*[:：]\s*)?{_UUID}"
+    rf"(?:\s*[,、，]\s*(?:article_id\s*[:：]\s*)?{_UUID})*)\s*[\]］】)）]"
 )
 
 REFERENCE_MARKER_RE = re.compile(r"\[(\d+)\]")
@@ -116,6 +120,101 @@ def _is_safe_url_scheme(url: str) -> bool:
         return urlparse(url.strip()).scheme.lower() in ("http", "https")
     except ValueError:
         return False
+
+
+def _day_in_japan(published_at: str | None) -> str | None:
+    try:
+        published = datetime.fromisoformat(published_at or "")
+    except ValueError:
+        return None
+    if published.tzinfo is None:
+        published = published.replace(tzinfo=UTC)
+    day = published.astimezone(_JST)
+    return f"{day.year}年{day.month}月{day.day}日"
+
+
+class _SourceList:
+    """Numbers the articles of a request, so the model cites [n] and code adds the links."""
+
+    def __init__(self, clusters: list[RecapClusterInput]) -> None:
+        self._articles: list[RepresentativeSentence] = []
+        self._numbers: dict[str, int] = {}
+        for cluster in clusters:
+            for sentence in cluster.representative_sentences:
+                if (
+                    sentence.source_url
+                    and _is_safe_url_scheme(sentence.source_url)
+                    and self.number_of(sentence) is None
+                ):
+                    self._articles.append(sentence)
+                    for key in (sentence.article_id, sentence.source_url):
+                        if key:
+                            self._numbers.setdefault(key.lower(), len(self._articles))
+
+    def __len__(self) -> int:
+        return len(self._articles)
+
+    def number_of(self, sentence: RepresentativeSentence) -> int | None:
+        key = sentence.article_id or sentence.source_url
+        return self._numbers.get(key.lower()) if key else None
+
+    def article(self, number: int) -> RepresentativeSentence:
+        return self._articles[number - 1]
+
+    def normalize_citations(self, text: str) -> str:
+        """Rewrite each citation as [n] and drop those that name no article."""
+
+        def markers(numbers: list[int | None]) -> str:
+            known = [n for n in numbers if n is not None and 1 <= n <= len(self)]
+            return "".join(f"[{n}]" for n in dict.fromkeys(known))
+
+        def from_numbers(match: re.Match[str]) -> str:
+            return markers([int(n) for n in re.findall(r"\d+", match.group(1))])
+
+        def from_ids(match: re.Match[str]) -> str:
+            ids = _ARTICLE_ID_RE.findall(match.group(1))
+            return markers([self._numbers.get(i.lower()) for i in ids])
+
+        text = _NUMBER_CITATION_RE.sub(from_numbers, text)
+        text = _ARTICLE_ID_CITATION_RE.sub(from_ids, text)
+        text = _ARTICLE_ID_RE.sub("", text)
+        return re.sub(r"[ \t]{2,}", " ", text).strip(" \t\n,、")
+
+    def link(self, bullets: list[str]) -> tuple[list[str], list[dict[str, Any]]]:
+        """Renumber the cited articles from 1 and return the references they point to."""
+        order: dict[int, int] = {}
+
+        def renumber(match: re.Match[str]) -> str:
+            return f"[{order.setdefault(int(match.group(1)), len(order) + 1)}]"
+
+        linked: list[str] = []
+        for bullet in bullets:
+            text = self.normalize_citations(bullet)
+            if len(self) == 1 and not REFERENCE_MARKER_RE.search(text):
+                text = f"{text} [1]"
+            linked.append(REFERENCE_MARKER_RE.sub(renumber, text))
+
+        references = []
+        for number, ref_id in order.items():
+            article = self.article(number)
+            url = article.source_url or ""
+            references.append(
+                {
+                    "id": ref_id,
+                    "url": url,
+                    "domain": urlparse(url).netloc or url,
+                    "article_id": article.article_id,
+                }
+            )
+        return linked, references
+
+
+def _model_summary_schema() -> dict[str, Any]:
+    """The summary shape asked of the model; references are built by code."""
+    schema = RecapSummary.model_json_schema()
+    del schema["properties"]["references"]
+    schema.pop("$defs", None)
+    return schema
 
 
 GEMMA_RECAP_SYSTEM_PROMPT = PromptBuilderFactory.system().build(
@@ -314,7 +413,7 @@ class RecapSummaryUsecase:
 
         # Single-shot summarization for smaller inputs
         response = await self._generate_single_shot_summary(
-            request, max_bullets, temperature_override
+            request, max_bullets, temperature_override, _SourceList(request.clusters)
         )
         if not response.metadata.is_degraded:
             await self._cache_response(cache_key, response)
@@ -495,7 +594,10 @@ class RecapSummaryUsecase:
             window_days=task.request.window_days,
         )
         chunk_prompt = self._build_prompt(
-            chunk_request, max_bullets=4, intermediate=True
+            chunk_request,
+            max_bullets=4,
+            intermediate=True,
+            sources=_SourceList(task.request.clusters),
         )
 
         try:
@@ -526,8 +628,10 @@ class RecapSummaryUsecase:
             # If highlights are provided, they will be used instead
             return 0
 
+        sources = _SourceList(request.clusters)
         return sum(
-            len(self._format_cluster_block(cluster)) + 2 for cluster in request.clusters
+            len(self._format_cluster_block(cluster, sources)) + 2
+            for cluster in request.clusters
         )
 
     async def _generate_hierarchical_summary(
@@ -994,7 +1098,10 @@ class RecapSummaryUsecase:
 
         # Use single-shot path for final reduce
         return await self._generate_single_shot_summary(
-            reduce_request, max_bullets, temperature_override
+            reduce_request,
+            max_bullets,
+            temperature_override,
+            _SourceList(request.clusters),
         )
 
     def _split_clusters_into_chunks(self, clusters: list) -> list[list]:
@@ -1011,8 +1118,10 @@ class RecapSummaryUsecase:
         overlap_ratio = getattr(self.config, "hierarchical_chunk_overlap_ratio", 0.15)
 
         # Calculate cluster lengths
+        sources = _SourceList(clusters)
         cluster_lengths = [
-            len(self._format_cluster_block(cluster)) + 2 for cluster in clusters
+            len(self._format_cluster_block(cluster, sources)) + 2
+            for cluster in clusters
         ]
 
         chunks: list[list] = []
@@ -1056,12 +1165,13 @@ class RecapSummaryUsecase:
         )  # At least one chunk per cluster if needed
 
     def _build_chat_messages(
-        self, request: RecapSummaryRequest, max_bullets: int, intermediate: bool = False
+        self,
+        request: RecapSummaryRequest,
+        max_bullets: int,
+        sources: _SourceList | None = None,
     ) -> list[dict[str, str]]:
         """Build chat messages for /api/chat (no manual turn tokens)."""
-        prompt_body, _ = self._render_prompt_body(
-            request, max_bullets, intermediate=intermediate
-        )
+        prompt_body, _ = self._render_prompt_body(request, max_bullets, sources=sources)
         return [
             {"role": "system", "content": GEMMA_RECAP_SYSTEM_PROMPT},
             {"role": "user", "content": prompt_body},
@@ -1145,17 +1255,28 @@ class RecapSummaryUsecase:
         max_bullets: int,
         raw_response: str,
         issues: list[str],
+        sources: _SourceList,
     ) -> list[dict[str, str]]:
         repair_body = self._build_repair_prompt_body(
             request,
             max_bullets,
             raw_response,
             issues,
+            sources,
         )
         return [
             {"role": "system", "content": GEMMA_RECAP_SYSTEM_PROMPT},
             {"role": "user", "content": repair_body},
         ]
+
+    @staticmethod
+    def _material_length(request: RecapSummaryRequest) -> int:
+        sentences = request.genre_highlights or [
+            sentence
+            for cluster in request.clusters
+            for sentence in cluster.representative_sentences
+        ]
+        return sum(len(sentence.text) for sentence in sentences)
 
     def _check_bullet_length_gate(
         self,
@@ -1164,9 +1285,13 @@ class RecapSummaryUsecase:
         attempt: int,
         max_retries: int,
     ) -> RuntimeError | None:
-        min_avg = self._config_int("recap_min_avg_bullet_length", 150)
-        if not bullets or min_avg <= 0:
+        if not bullets:
             return None
+        # A quarter of the material is as much as a retry can reasonably ask for.
+        min_avg = min(
+            self._config_int("recap_min_avg_bullet_length", 150),
+            self._material_length(request) // (4 * len(bullets)),
+        )
         avg_bullet_len = sum(len(b) for b in bullets) / len(bullets)
         if avg_bullet_len < min_avg and attempt < max_retries:
             logger.warning(
@@ -1214,14 +1339,17 @@ class RecapSummaryUsecase:
         )
 
     def _single_shot_fallback_response(
-        self, request: RecapSummaryRequest, last_error: RuntimeError | None
+        self,
+        request: RecapSummaryRequest,
+        last_error: RuntimeError | None,
+        sources: _SourceList,
     ) -> RecapSummaryResponse:
         if request.genre_highlights:
             logger.warning(
                 "Falling back to genre highlights due to LLM failure",
                 extra={"job_id": str(request.job_id), "genre": request.genre},
             )
-            return self._create_fallback_response(request)
+            return self._create_fallback_response(request, sources)
 
         if request.clusters:
             logger.warning(
@@ -1277,9 +1405,10 @@ class RecapSummaryUsecase:
         request: RecapSummaryRequest,
         max_bullets: int,
         temperature_override: float | None,
+        sources: _SourceList,
     ) -> RecapSummaryResponse:
         """Generate summary using single-shot approach via /api/chat with thinking."""
-        active_messages = self._build_chat_messages(request, max_bullets)
+        active_messages = self._build_chat_messages(request, max_bullets, sources)
         is_3days = self._is_3days_request(request)
 
         base_temperature = (
@@ -1293,7 +1422,7 @@ class RecapSummaryUsecase:
         )
         last_error: RuntimeError | None = None
         json_validation_error_count = 0
-        json_schema = RecapSummary.model_json_schema()
+        json_schema = _model_summary_schema()
 
         for attempt in range(max_retries + 1):
             current_temp, current_repeat_penalty = self._compute_attempt_sampling(
@@ -1319,6 +1448,7 @@ class RecapSummaryUsecase:
                 summary_payload, parse_errors = self._parse_summary_json(
                     llm_response.response,
                     max_bullets,
+                    sources,
                     strict_contract=is_3days,
                 )
                 json_validation_error_count += parse_errors
@@ -1335,8 +1465,11 @@ class RecapSummaryUsecase:
                     last_error = parsed_rep_err
                     continue
 
+                # Asking once for a missing [n] is worth a call; losing the summary is not.
                 quality_issues = self._validate_summary_quality(
-                    request, summary_payload
+                    request,
+                    summary_payload,
+                    require_citations=bool(sources) and remaining_repair_attempts > 0,
                 )
                 if quality_issues:
                     logger.warning(
@@ -1357,6 +1490,7 @@ class RecapSummaryUsecase:
                             max_bullets,
                             llm_response.response,
                             quality_issues,
+                            sources,
                         )
                         continue
                     break
@@ -1390,29 +1524,35 @@ class RecapSummaryUsecase:
                             max_bullets,
                             llm_response.response,
                             validation_issues,
+                            sources,
                         )
                         continue
                 if attempt < max_retries:
                     continue
                 break
 
-        return self._single_shot_fallback_response(request, last_error)
+        return self._single_shot_fallback_response(request, last_error, sources)
 
     def _create_fallback_response(
-        self, request: RecapSummaryRequest
+        self, request: RecapSummaryRequest, sources: _SourceList
     ) -> RecapSummaryResponse:
         """Create a response from genre highlights when LLM generation fails."""
-        highlights = request.genre_highlights or []
-        candidates = [
-            {
-                "text": highlight.text,
-                "source_url": highlight.source_url,
-                "article_id": highlight.article_id,
-                "topic_label": request.genre.replace("_", " "),
-            }
-            for highlight in highlights
-            if _FINISHED_SENTENCE_RE.search(highlight.text)
-        ]
+        candidates: list[dict[str, Any]] = []
+        for highlight in request.genre_highlights or []:
+            cited = REFERENCE_MARKER_RE.findall(
+                sources.normalize_citations(highlight.text)
+            )
+            article = sources.article(int(cited[0])) if cited else highlight
+            text = REFERENCE_MARKER_RE.sub("", highlight.text).strip()
+            if _FINISHED_SENTENCE_RE.search(text):
+                candidates.append(
+                    {
+                        "text": text,
+                        "source_url": article.source_url,
+                        "article_id": article.article_id,
+                        "topic_label": request.genre.replace("_", " "),
+                    }
+                )
         return self._create_degraded_response(
             request,
             candidates,
@@ -1615,29 +1755,22 @@ class RecapSummaryUsecase:
             return url
 
     @staticmethod
-    def _format_cluster_block(cluster: RecapClusterInput) -> str:
+    def _format_cluster_block(cluster: RecapClusterInput, sources: _SourceList) -> str:
         top_terms = ", ".join(cluster.top_terms or []) or "未提示"
         sentence_lines: list[str] = []
         for sentence in cluster.representative_sentences:
-            prefix = "- [Main Point] " if sentence.is_centroid else "- "
-            parts: list[str] = [f"{prefix}{sentence.text}"]
-            if sentence.published_at:
-                parts.append(f"  (公開日: {sentence.published_at})")
-            if sentence.source_url:
-                # ADR-890 followup: 以前は domain だけを露出していたため LLM が
-                # `url`/`article_id` をドメイン文字列で埋め、reconciler が
-                # grounded=0 になる事故が発生した。full URL と UUID 形式の
-                # article_id を sentence 行に出して LLM が verbatim echo できる
-                # ようにする。LLM の UUID 直引き信頼性は低いため最終的には
-                # recap-worker reconciler 側で UUID 検証 + URL fallback が走る。
-                parts.append(f"  (source_url: {sentence.source_url})")
-            if sentence.article_id:
-                parts.append(f"  (article_id: {sentence.article_id})")
-            sentence_lines.append(" ".join(parts))
+            number = sources.number_of(sentence)
+            citation = f"[{number}] " if number is not None else ""
+            main_point = "[Main Point] " if sentence.is_centroid else ""
+            # A footnote mark in the article would read as one of our numbers.
+            text = REFERENCE_MARKER_RE.sub("", sentence.text)
+            published = _day_in_japan(sentence.published_at)
+            dated = f" (公開日: {published})" if published else ""
+            sentence_lines.append(f"- {citation}{main_point}{text}{dated}")
         sentences = "\n".join(sentence_lines)
         return textwrap.dedent(
             f"""
-            ### Cluster {cluster.cluster_id}
+            ### Cluster
             Top Terms: {top_terms}
             Representative Sentences:
             {sentences}
@@ -1649,7 +1782,9 @@ class RecapSummaryUsecase:
         request: RecapSummaryRequest,
         max_bullets: int,
         intermediate: bool = False,
+        sources: _SourceList | None = None,
     ) -> tuple[str, str]:
+        sources = sources or _SourceList(request.clusters)
         max_cluster_section_length = self._max_cluster_section_length(request)
 
         max_clusters = (
@@ -1661,7 +1796,7 @@ class RecapSummaryUsecase:
         cluster_section_length = 0
 
         for cluster in request.clusters[:max_clusters]:
-            cluster_block = self._format_cluster_block(cluster)
+            cluster_block = self._format_cluster_block(cluster, sources)
 
             # Check if adding this cluster would exceed the limit
             estimated_length = (
@@ -1717,7 +1852,7 @@ class RecapSummaryUsecase:
 
         render_kwargs: dict[str, Any] = {
             "job_id": str(request.job_id),
-            "genre": request.genre,
+            "genre": self._genre_to_japanese(request.genre),
             "max_bullets": max_bullets,
             "intermediate": intermediate,
         }
@@ -1725,7 +1860,11 @@ class RecapSummaryUsecase:
         if request.genre_highlights:
             sanitized_highlights = []
             for highlight in request.genre_highlights:
-                hl_report = wrap_untrusted_content_with_report(highlight.text)
+                number = sources.number_of(highlight)
+                citation = f"[{number}] " if number is not None else ""
+                hl_report = wrap_untrusted_content_with_report(
+                    f"{citation}{highlight.text}"
+                )
                 if (
                     hl_report.control_tokens_removed
                     or hl_report.hidden_characters_removed
@@ -1773,12 +1912,17 @@ class RecapSummaryUsecase:
         return prompt_body, cluster_section
 
     def _build_prompt(
-        self, request: RecapSummaryRequest, max_bullets: int, intermediate: bool = False
+        self,
+        request: RecapSummaryRequest,
+        max_bullets: int,
+        intermediate: bool = False,
+        sources: _SourceList | None = None,
     ) -> str:
         prompt_body, cluster_section = self._render_prompt_body(
             request,
             max_bullets,
             intermediate=intermediate,
+            sources=sources,
         )
         prompt = self._wrap_gemma_prompt(prompt_body)
         prompt_length = len(prompt)
@@ -1854,11 +1998,14 @@ class RecapSummaryUsecase:
         max_bullets: int,
         invalid_response: str,
         issues: list[str],
+        sources: _SourceList,
     ) -> str:
         """Build repair prompt body (without turn tokens, for /api/chat)."""
         issue_lines = "\n".join(f"- {issue}" for issue in issues)
         truncated_response = invalid_response[:3000]
-        base_prompt_body, _ = self._render_prompt_body(request, max_bullets)
+        base_prompt_body, _ = self._render_prompt_body(
+            request, max_bullets, sources=sources
+        )
         return (
             f"{base_prompt_body}\n\n"
             "### 修正タスク\n"
@@ -1873,6 +2020,8 @@ class RecapSummaryUsecase:
         self,
         request: RecapSummaryRequest,
         payload: dict[str, Any],
+        *,
+        require_citations: bool = False,
     ) -> list[str]:
         is_3days = (
             request.window_days is not None
@@ -1916,17 +2065,12 @@ class RecapSummaryUsecase:
         if title and title_ja_ratio < min_ja_ratio:
             issues.append(f"title Japanese text ratio must be >= {min_ja_ratio:.2f}")
 
-        references = payload.get("references") or []
-        reference_ids = {
-            ref.get("id")
-            for ref in references
-            if isinstance(ref, dict) and isinstance(ref.get("id"), int)
-        }
-        cited_ids = self._extract_cited_reference_ids(bullets)
-        if any(not REFERENCE_MARKER_RE.search(str(bullet)) for bullet in bullets):
-            issues.append("every 3days bullet must cite at least one [n] reference")
-        if cited_ids and not cited_ids.issubset(reference_ids):
-            issues.append("every cited [n] marker in bullets must exist in references")
+        if require_citations and any(
+            not REFERENCE_MARKER_RE.search(str(bullet)) for bullet in bullets
+        ):
+            issues.append(
+                "every 3days bullet must cite at least one [n] from the input"
+            )
 
         if any(
             len(str(bullet).strip()) < _MIN_THREE_DAYS_BULLET_CHARS
@@ -1981,16 +2125,6 @@ class RecapSummaryUsecase:
             return 1.0
         return japanese_chars / relevant_chars
 
-    def _extract_cited_reference_ids(self, bullets: list[str]) -> set[int]:
-        cited_ids: set[int] = set()
-        for bullet in bullets:
-            for match in REFERENCE_MARKER_RE.findall(bullet):
-                try:
-                    cited_ids.add(int(match))
-                except ValueError:
-                    continue
-        return cited_ids
-
     def _resolve_max_bullets(self, request: RecapSummaryRequest) -> int:
         if request.options and request.options.max_bullets is not None:
             return request.options.max_bullets
@@ -2005,6 +2139,7 @@ class RecapSummaryUsecase:
         self,
         content: str,
         max_bullets: int,
+        sources: _SourceList,
         *,
         strict_contract: bool = False,
     ) -> tuple[dict[str, Any], int]:
@@ -2048,6 +2183,7 @@ class RecapSummaryUsecase:
         return self._sanitize_summary_payload(
             parsed,
             max_bullets,
+            sources,
             strict_contract=strict_contract,
         ), parse_errors
 
@@ -2078,6 +2214,12 @@ class RecapSummaryUsecase:
             raise RuntimeError(msg)  # noqa: TRY004 - contract raises RuntimeError for malformed JSON shape
 
         payload = self._sanitize_intermediate_payload(parsed)
+        sources = _SourceList(request.clusters)
+        payload["bullets"] = [
+            text
+            for bullet in payload["bullets"]
+            if (text := sources.normalize_citations(bullet))
+        ]
         if not payload.get("language") and not self._is_3days_request(request):
             payload["language"] = "ja"
         issues = self._validate_intermediate_summary_quality(request, payload)
@@ -2137,69 +2279,11 @@ class RecapSummaryUsecase:
             bullets = [title]
         return bullets
 
-    @staticmethod
-    def _sanitize_single_reference(
-        ref: object, seen_ids: set[int]
-    ) -> dict[str, Any] | None:
-        if not isinstance(ref, dict):
-            return None
-        ref_id = ref.get("id")
-        if not isinstance(ref_id, int) or ref_id < 1 or ref_id in seen_ids:
-            return None
-        url = ref.get("url", "")
-        domain = ref.get("domain", "")
-        if not url or not domain:
-            if not (url and not domain):
-                return None
-            try:
-                parsed = urlparse(url if "://" in url else f"https://{url}")
-                domain = parsed.netloc or parsed.path.split("/")[0] or url
-            except ValueError:
-                domain = url
-        # ADR-890 followup: a bare-domain url like "dev.to" (no scheme,
-        # no path) cannot be disambiguated to a specific article by the
-        # recap-worker reconciler, so drop the entire reference.
-        if "://" not in url and "/" not in url:
-            return None
-        if not _is_safe_url_scheme(url):
-            return None
-        raw_article_id = ref.get("article_id")
-        article_id = (
-            raw_article_id
-            if isinstance(raw_article_id, str) and UUID_SHAPE_RE.match(raw_article_id)
-            else None
-        )
-        ref_entry: dict[str, Any] = {
-            "id": ref_id,
-            "url": url,
-            "domain": domain,
-            "article_id": article_id,
-        }
-        if "source_url" in ref:
-            raw_source_url = ref.get("source_url")
-            if isinstance(raw_source_url, str) and _is_safe_url_scheme(raw_source_url):
-                ref_entry["source_url"] = raw_source_url
-        seen_ids.add(ref_id)
-        return ref_entry
-
-    @classmethod
-    def _sanitize_summary_references(
-        cls, raw_references: object
-    ) -> list[dict[str, Any]] | None:
-        if not isinstance(raw_references, list):
-            return None
-        validated_refs: list[dict[str, Any]] = []
-        seen_ids: set[int] = set()
-        for ref in raw_references:
-            entry = cls._sanitize_single_reference(ref, seen_ids)
-            if entry is not None:
-                validated_refs.append(entry)
-        return validated_refs or None
-
     def _sanitize_summary_payload(
         self,
         payload: dict[str, Any],
         max_bullets: int,
+        sources: _SourceList,
         *,
         strict_contract: bool = False,
     ) -> dict[str, Any]:
@@ -2218,15 +2302,9 @@ class RecapSummaryUsecase:
         elif not isinstance(language, str) or not language.strip():
             language = "ja"
 
-        references = self._sanitize_summary_references(payload.get("references"))
-
-        final_bullets = []
-        for idx, bullet in enumerate(bullets):
-            trimmed = sanitize_output_markdown(bullet)[:1000]
-            if references and not REFERENCE_MARKER_RE.search(trimmed):
-                ref_id = references[idx % len(references)]["id"]
-                trimmed = f"{trimmed} [{ref_id}]"
-            final_bullets.append(trimmed)
+        final_bullets, references = sources.link(
+            [sanitize_output_markdown(bullet)[:1000] for bullet in bullets]
+        )
 
         sanitized: dict[str, Any] = {
             "title": title,

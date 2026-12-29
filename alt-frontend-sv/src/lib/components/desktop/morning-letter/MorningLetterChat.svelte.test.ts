@@ -57,6 +57,17 @@ describe("Desktop MorningLetterChat and the text that was not sent", () => {
 		streamMorningLetterChat.mockClear();
 	});
 
+	it("sends the date of the edition on screen with the question", async () => {
+		await render(MorningLetterChat, { targetDate: "2026-04-07" });
+		await box().fill(QUESTION);
+		await page.getByRole("button", { name: "Send" }).click();
+
+		await expect.poll(() => streamMorningLetterChat.mock.calls.length).toBe(1);
+		expect(streamMorningLetterChat.mock.calls[0]?.[1]).toMatchObject({
+			targetDate: "2026-04-07",
+		});
+	});
+
 	it("gives the question back after a failed send and when the page opens again", async () => {
 		const first = await render(MorningLetterChat);
 		await box().fill(QUESTION);

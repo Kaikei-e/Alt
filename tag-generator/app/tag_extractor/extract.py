@@ -6,7 +6,7 @@ Dispatches to language-specific extractors after sanitization and language detec
 import time
 import unicodedata
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -65,6 +65,7 @@ from .japanese_extractor import (
     score_japanese_candidates_with_keybert,
 )
 from .model_manager import ModelManager, get_model_manager
+from .tag_validator import canonical_tag
 from .tag_validator import is_valid_japanese_tag as _shared_is_valid_japanese_tag
 
 logger = structlog.get_logger(__name__)
@@ -180,7 +181,12 @@ class TagExtractor:
 
         lang = self._detect_language(raw_text)
         logger.debug("Detected language", lang=lang)
-        tags, tag_confidences = self._run_extraction(raw_text, lang)
+        extracted, raw_confidences = self._run_extraction(raw_text, lang)
+        tag_confidences: dict[str, float] = {}
+        for tag in extracted:
+            name = canonical_tag(tag)
+            tag_confidences[name] = max(raw_confidences[tag], tag_confidences.get(name, 0.0))
+        tags = list(tag_confidences)
         inference_ms = (time.perf_counter() - start_time) * 1000
 
         confidence = self._compute_confidence(tags, sanitized_length)
@@ -379,9 +385,9 @@ class TagExtractor:
         self._load_stopwords()
         return extract_keywords_japanese(text, self._ja_tagger, self._keybert, self._ja_stopwords, self.config)
 
-    def _make_japanese_analyzer(self) -> Callable[[str], list[str]]:
+    def _make_japanese_analyzer(self, latin_terms: Sequence[str]) -> Callable[[str], list[str]]:
         """Create a custom analyzer for CountVectorizer that uses Fugashi."""
-        return make_japanese_analyzer(self._ja_tagger)
+        return make_japanese_analyzer(self._ja_tagger, latin_terms)
 
     def _score_japanese_candidates_with_keybert(
         self, text: str, candidates: list[str], freq_counter: Counter[str]

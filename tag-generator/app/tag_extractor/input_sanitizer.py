@@ -21,6 +21,8 @@ INLINE_URL_PATTERN = re.compile(
     r"(?:https?://|(?<![A-Za-z0-9])www\.)[\x21\x23-\x26\x28-\x3b\x3d\x3f-\x7e]+",
     re.IGNORECASE,
 )
+# Where dropping the tags would join words: before a line break, or between two elements.
+_ELEMENT_GAP_PATTERN = re.compile(r"(?=<br\b)|(?<=>)(?=<[a-z])", re.IGNORECASE)
 DANGEROUS_ELEMENT_PATTERN = re.compile(
     r"<(script|style|iframe|object)\b[^>]*>.*?(?:</\1\s*>|$)",
     re.IGNORECASE | re.DOTALL,
@@ -318,7 +320,7 @@ class InputSanitizer:
             # Step 1.5: Extract readable text from HTML content before sanitization
             # Skip when allow_html is True — caller wants tags preserved
             if not self.config.allow_html and self._looks_like_html(content):
-                content = self._extract_readable_text(content)
+                content = self._extract_readable_text(_ELEMENT_GAP_PATTERN.sub(" ", content))
 
             # Step 2: Sanitize content
             sanitized_title = self._sanitize_text(title)

@@ -7,7 +7,6 @@ import (
 	"math"
 	"sort"
 	"strings"
-	"time"
 	"unicode"
 
 	"rag-orchestrator/internal/domain"
@@ -23,7 +22,18 @@ type articleScopedStrategy struct {
 	encoder              domain.VectorEncoder
 	ranker               port.VersionChunkRanker
 	vectorRankingEnabled bool
+	dates                domain.PublicationDates
 	logger               *slog.Logger
+}
+
+// ArticleScopedOption configures the article-scoped strategy.
+type ArticleScopedOption func(*articleScopedStrategy)
+
+// WithArticlePublicationDates sets the source of the date the article's contexts carry.
+func WithArticlePublicationDates(d domain.PublicationDates) ArticleScopedOption {
+	return func(s *articleScopedStrategy) {
+		s.dates = d
+	}
 }
 
 // NewArticleScopedStrategy creates a strategy that retrieves all chunks for a specific article.
@@ -57,6 +67,7 @@ func NewArticleScopedStrategyWithRanker(
 	queryExpander domain.QueryExpander,
 	encoder domain.VectorEncoder,
 	ranker port.VersionChunkRanker,
+	opts ...ArticleScopedOption,
 ) RetrievalStrategy {
 	if encoder == nil {
 		panic("NewArticleScopedStrategyWithRanker: encoder must not be nil")
@@ -64,7 +75,7 @@ func NewArticleScopedStrategyWithRanker(
 	if ranker == nil {
 		panic("NewArticleScopedStrategyWithRanker: ranker must not be nil")
 	}
-	return &articleScopedStrategy{
+	s := &articleScopedStrategy{
 		docRepo:              docRepo,
 		chunkRepo:            chunkRepo,
 		queryExpander:        queryExpander,
@@ -73,6 +84,10 @@ func NewArticleScopedStrategyWithRanker(
 		vectorRankingEnabled: true,
 		logger:               logger,
 	}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
 }
 
 func (s *articleScopedStrategy) Name() string { return "article_scoped" }
@@ -105,13 +120,16 @@ func (s *articleScopedStrategy) Retrieve(ctx context.Context, input RetrieveCont
 		return nil, ErrArticleNotIndexed
 	}
 
+	publishedAt := datelineOf(
+		lookUpPublicationDates(ctx, s.dates, []string{intent.ArticleID}, s.logger), intent.ArticleID)
+
 	rankTexts := articleRankingTexts(input, intent)
 	fallbackFromVector := false
 	if s.vectorRankingEnabled {
 		if s.encoder == nil || s.ranker == nil {
 			panic("articleScopedStrategy: vector ranking enabled without encoder or ranker")
 		}
-		if contexts, ok := s.rankChunksByVector(ctx, *doc.CurrentVersionID, version, intent.ArticleID, rankTexts); ok {
+		if contexts, ok := s.rankChunksByVector(ctx, *doc.CurrentVersionID, version, intent.ArticleID, publishedAt, rankTexts); ok {
 			s.logger.Info("article_scoped_retrieval",
 				slog.String("article_id", intent.ArticleID),
 				slog.Int("chunks", len(contexts)),
@@ -144,7 +162,7 @@ func (s *articleScopedStrategy) Retrieve(ctx context.Context, input RetrieveCont
 			ChunkText:    chunk.Content,
 			URL:          version.URL,
 			Title:        version.Title,
-			PublishedAt:  version.CreatedAt.UTC().Format(time.RFC3339),
+			PublishedAt:  publishedAt,
 			// A uniform placeholder, not a measurement: the caller already
 			// chose this article, so nothing ranked these chunks. ScoreKind
 			// says so rather than letting 1.0 pass for a relevance score.
@@ -207,6 +225,7 @@ func (s *articleScopedStrategy) rankChunksByVector(
 	versionID uuid.UUID,
 	version *domain.RagDocumentVersion,
 	articleID string,
+	publishedAt string,
 	texts []string,
 ) ([]ContextItem, bool) {
 	if len(texts) == 0 {
@@ -292,7 +311,6 @@ func (s *articleScopedStrategy) rankChunksByVector(
 		return merged[i].Chunk.Ordinal < merged[j].Chunk.Ordinal
 	})
 
-	publishedAt := version.CreatedAt.UTC().Format(time.RFC3339)
 	contexts := make([]ContextItem, len(merged))
 	for i, rc := range merged {
 		contexts[i] = ContextItem{

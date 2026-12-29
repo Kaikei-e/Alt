@@ -79,7 +79,7 @@ _PROMPT_MARKUP_RE = re.compile(
     r'<quote(?: source="S\d+")?(?: lang="[a-z-]+")?>'
     r"|</?(?:claim|quote|subject|source_claims|prior_claims|accepted_claims|supporting_quotes"
     r"|evidence_ids|target_length|delta_feedback)>"
-    r'|source="S\d+"'
+    r'|source="S\d+"|published="\d'
     r"|以下の分析ポイント|分析ポイント\d+件|分析ポイント(?:に基づ|について|を踏まえ|に従|は以下)|\bsupporting_quotes\b"
 )
 # Instruction wording of the 原文 rule, rejected only inside an annotation.
@@ -103,6 +103,7 @@ PARAGRAPH_WRITER_PROMPT = """あなたはプロのレポートライターです
 - 引用が複数ある場合は、共通点・相違点・時系列のいずれかで関係づけて述べること
 {citation_rule}
 {cross_lingual_rule}
+- 引用の「今日」「今週」「this week」などの相対的な日付は、quote の published（記事の公開日）を基準に実際の日付へ直すこと。直せない場合は書かないこと
 - 新事実を追加しないこと
 - numeric_facts がある場合は必ず本文に含めること
 <target_length>{target_length}</target_length>"""
@@ -121,6 +122,7 @@ CONCLUSION_PARAGRAPH_PROMPT = """あなたはプロのレポートライター�
 - claim がある場合は、その論点に沿って知見を統合すること
 - 知見の文を再掲せず、知見同士の関係（因果・対比・共通点）から書き出すこと
 - 提言は、知見が根拠とともに述べている場合に限って書くこと
+- 「今日」「今週」「現在」などの相対的な日付は書かないこと
 - 新事実を追加しないこと
 {citation_rule}
 <target_length>{target_length}</target_length>"""
@@ -137,6 +139,7 @@ ES_PROMPT = """あなたはプロのレポートライターです。以下の�
 - 最も重要な知見から順に、知見の要点だけを述べること
 - 数値データがある場合は必ず含めること
 - 原文の引用と提言は書かない
+- 「今日」「今週」「現在」などの相対的な日付は書かないこと
 - 新事実を追加しないこと
 {citation_rule}"""
 
@@ -192,13 +195,13 @@ def _short_id(source_id: str, source_map: SourceMap | None) -> str:
     return (source_map.short_id_for(source_id) if source_map else None) or source_id
 
 
-def _format_supporting_quotes(claim: PlannedClaimDict, source_map: SourceMap | None) -> str:
-    """Render quotes as ``<quote source="Sn" lang="xx">`` elements.
+def _format_supporting_quotes(claim: PlannedClaimDict, source_map: SourceMap | None, *, utc_offset_hours: int) -> str:
+    """Render quotes as ``<quote source="Sn" lang="xx" published="YYYY-MM-DD">`` elements.
 
     Quotes are lifted verbatim out of third-party article bodies, so each one
     is neutralised before it enters the ``<supporting_quotes>`` wrapper. The
-    source and language travel as attributes so the model has no bracketed tag
-    to copy into the paragraph body.
+    source, language and publication day travel as attributes so the model has
+    no bracketed tag to copy into the paragraph body.
     """
     quotes = claim.get("supporting_quotes", [])
     if not quotes:
@@ -210,6 +213,8 @@ def _format_supporting_quotes(claim: PlannedClaimDict, source_map: SourceMap | N
         attrs = f' source="{short}"' if short else ""
         if entry and entry.language and entry.language != "und":
             attrs += f' lang="{entry.language}"'
+        if entry and (published := entry.published_day(utc_offset_hours)):
+            attrs += f' published="{published}"'
         lines.append(f"<quote{attrs}>{neutralize_evidence_text(quote)}</quote>")
     return "\n".join(lines)
 
@@ -420,7 +425,9 @@ class WriterNode:
         else:
             prompt = PARAGRAPH_WRITER_PROMPT.format(
                 claim=neutralize_evidence_text(claim.get("claim", "")),
-                supporting_quotes=_format_supporting_quotes(claim, source_map),
+                supporting_quotes=_format_supporting_quotes(
+                    claim, source_map, utc_offset_hours=self._settings.time_window_utc_offset_hours
+                ),
                 evidence_ids=", ".join(eids),
                 prior_claims_block=_format_prior_claims(prior_claims or []),
                 cross_lingual_rule=_CROSS_LINGUAL_RULE.format(

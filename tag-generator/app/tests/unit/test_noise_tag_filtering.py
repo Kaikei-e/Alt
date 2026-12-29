@@ -7,6 +7,7 @@ import re
 import sys
 from collections import Counter
 from collections.abc import Callable
+from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import MagicMock, patch
 
@@ -22,7 +23,7 @@ from tag_extractor.english_extractor import (
     extract_keywords_english,
     tokenize_english,
 )
-from tag_extractor.extract import TagExtractor
+from tag_extractor.extract import TagExtractionOutcome, TagExtractor
 from tag_extractor.input_sanitizer import InputSanitizer, SanitizationConfig
 from tag_extractor.japanese_extractor import (
     extract_compound_japanese_words,
@@ -372,6 +373,7 @@ class TestInputNormalisationBeforeExtraction:
         assert "https://docs.example.org/guide" in passed_text
 
 
+@pytest.mark.usefixtures("minimal_sklearn_vectorizer")
 class TestEnglishNoiseFilteringEndToEnd:
     """Verify English primary and fallback paths reject noise classes while keeping topics."""
 
@@ -389,7 +391,7 @@ class TestEnglishNoiseFilteringEndToEnd:
             patch("tag_extractor.extract.detect", return_value="en"),
         ):
             extractor = TagExtractor(
-                config=TagExtractionConfig(top_keywords=10),
+                config=TagExtractionConfig(top_keywords=20),
                 model_manager=manager,
             )
             outcome = extractor.extract_tags_with_metrics(SYNTHETIC_ENGLISH_TITLE, SYNTHETIC_ENGLISH_CONTENT)
@@ -562,7 +564,8 @@ class TestEnglishNoiseFilteringEndToEnd:
         tags, _ = extract_keywords_english(
             (
                 "Intel intelligence Space SpaceX graph GraphQL cloud Cloudflare India Indiana "
-                "market marketing stream streaming bank banking host hosting fund funding cod coding car cares"
+                "market marketing stream streaming bank banking host hosting fund funding cod coding car cares "
+                "model models patch patches box boxes"
             ),
             mock_kb,
             TagExtractionConfig(top_keywords=35),
@@ -698,7 +701,9 @@ class TestJapaneseNoiseFilteringEndToEnd:
 
         sanitized = InputSanitizer().sanitize(SYNTHETIC_JAPANESE_TITLE, SYNTHETIC_JAPANESE_CONTENT).sanitized_input
         assert sanitized is not None
-        analyzer_vocab = set(make_japanese_analyzer(real_tagger)(f"{sanitized.title}\n{sanitized.content}"))
+        analyzer_vocab = set(
+            make_japanese_analyzer(real_tagger, ["android"])(f"{sanitized.title}\n{sanitized.content}")
+        )
 
         tag_set = set(outcome.tags)
         forbidden_semantic_noise = NOISE_JAPANESE_TAGS | {
@@ -717,13 +722,13 @@ class TestJapaneseNoiseFilteringEndToEnd:
         assert not leaked, f"Semantic Japanese path leaked noise/stopwords: {leaked} (tags={outcome.tags})"
         assert tag_set <= analyzer_vocab, f"Semantic path emitted token outside unigram analyzer: {outcome.tags}"
         assert all(len(list(real_tagger(tag))) == 1 for tag in outcome.tags)
-        assert {"セキュリティ", "データベース", "Android"} <= tag_set, (
+        assert {"セキュリティ", "データベース", "android"} <= tag_set, (
             f"Expected unigram topical tags missing from semantic Japanese output: {outcome.tags}"
         )
 
     def test_make_japanese_analyzer_excludes_numerals_counters_and_temporal_nouns(self) -> None:
         real_tagger = FugashiTagger()
-        analyzer = make_japanese_analyzer(real_tagger)
+        analyzer = make_japanese_analyzer(real_tagger, ["Android"])
         tokens = set(
             analyzer(
                 "2026年10月10日午前10時、同日午前に10件と0件を確認し、今後も一部でAndroidとセキュリティを検証する。"
@@ -769,7 +774,7 @@ class TestJapaneseNoiseFilteringEndToEnd:
                 ),
             )
 
-        analyzer_vocab = set(make_japanese_analyzer(real_tagger)(text))
+        analyzer_vocab = set(make_japanese_analyzer(real_tagger, ["Android"])(text))
         tag_set = set(tags)
         assert not (tag_set & {"午前", "2026", "10", "件", "同日", "年", "時", "開発", "検証", "https", "実施", "確認"})
         assert tag_set <= analyzer_vocab
@@ -859,6 +864,183 @@ class TestJapaneseNoiseFilteringEndToEnd:
         assert is_topical_japanese_noun(token, allowed_pos_tags={"固有名詞"}) is False
         assert is_topical_japanese_noun(token, allowed_pos_tags={"名詞"}) is True
         assert not hasattr(japanese_extractor_module, "NOUN_POS_TAGS")
+
+
+class _TitleSimilarityKeyBERT:
+    """Scores every reachable term by whether the title mentions it, never by its count.
+
+    Without a vectorizer only phrases come back: overlapping n-grams of the title
+    crowd the single words out of a real KeyBERT result.
+    """
+
+    def extract_keywords(
+        self, docs: str, *, top_n: int = 10, vectorizer: object | None = None, **_: object
+    ) -> list[tuple[str, float]]:
+        title = docs.split("\n", 1)[0].lower()
+        ranked = _CandidateGeneratingKeyBERT().extract_keywords(
+            docs, keyphrase_ngram_range=(1, 3), top_n=10_000, vectorizer=vectorizer
+        )
+        reachable = [term for term, _ in ranked if vectorizer is not None or " " in term]
+        scored = [(term, 0.7 if term.lower() in title else 0.2) for term in reachable]
+        return sorted(scored, key=lambda item: -item[1])[:top_n]
+
+
+class _LatinSplittingTagger:
+    """Splits camel-case names the way the full UniDic of the released image does."""
+
+    def __init__(self) -> None:
+        self._tagger = FugashiTagger()
+
+    def __call__(self, text: str) -> list[Any]:
+        tokens: list[Any] = []
+        for token in self._tagger(text):
+            parts = re.findall(r"[A-Z][a-z]+|[A-Z]+(?![a-z])", token.surface) if token.surface.isascii() else []
+            if len(parts) > 1 and "".join(parts) == token.surface:
+                tokens.extend(SimpleNamespace(surface=part, feature=token.feature) for part in parts)
+            else:
+                tokens.append(token)
+        return tokens
+
+
+_BUSY_NOUNS = re.findall(
+    "..",
+    "担当予算会議資料契約顧客倉庫工場部品品質検査計画配送在庫発注請求納品保守点検修理"
+    "訓練教材名簿座席照明空調清掃警備受付案内展示広告印刷翻訳編集撮影録音",
+)
+
+
+def _extract_japanese(title: str, content: str) -> TagExtractionOutcome:
+    manager = ModelManager()
+    with (
+        patch.object(
+            manager, "get_models", return_value=(MagicMock(), _TitleSimilarityKeyBERT(), _LatinSplittingTagger())
+        ),
+        patch("nltk.corpus.stopwords.words", return_value=_NLTK_REALISTIC_ENGLISH_STOPWORDS),
+        patch("tag_extractor.extract.detect", return_value="ja"),
+    ):
+        return TagExtractor(model_manager=manager).extract_tags_with_metrics(title, content)
+
+
+@pytest.mark.usefixtures("minimal_sklearn_vectorizer")
+class TestProductNamesInJapaneseArticles:
+    """A product an article is about must become a tag without letting the noise classes back in."""
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "Cloudflare",
+            "GitHub",
+            "Claude",
+            "AWS",
+            "Docker",
+            "Kubernetes",
+            "Terraform",
+            "React",
+            "Python",
+            "Rust",
+            "MCP",
+            "Codex",
+            "TypeScript",
+            "OpenAI",
+        ],
+    )
+    def test_product_in_title_and_body_is_tagged(self, name: str) -> None:
+        busy = "".join(f"{noun}を見直し、{noun}を決め、{noun}を伝える。" for noun in _BUSY_NOUNS)
+        outcome = _extract_japanese(
+            f"{name}で配送を見直す",
+            f"2026年10月10日午前10時に{name}を導入した。{busy}{name}は速い。{name}は安い。翌日午前に{name}を10件試した。",
+        )
+
+        assert name.lower() in {tag.lower() for tag in outcome.tags}
+        assert not set(outcome.tags) & NOISE_JAPANESE_TAGS
+        assert not {tag for tag in outcome.tags if tag in {"Type", "Script", "Open"}}
+
+    def test_name_inside_a_longer_name_is_not_counted_as_that_name(self) -> None:
+        busy = "".join(f"{noun}を見直し、{noun}を決め、{noun}を伝える。" for noun in _BUSY_NOUNS)
+        outcome = _extract_japanese(
+            "JavaScriptで配送を見直す",
+            f"{busy}JavaScriptは速い。JavaScriptは安い。JavaScriptを使う。JavaScriptを試す。Javaには触れない。",
+        )
+
+        lowered = {tag.lower() for tag in outcome.tags}
+        assert "javascript" in lowered
+        assert "java" not in lowered
+
+
+def _extract_english(title: str, content: str) -> TagExtractionOutcome:
+    manager = ModelManager()
+    with (
+        patch.object(manager, "get_models", return_value=(MagicMock(), _TitleSimilarityKeyBERT(), MagicMock())),
+        patch("nltk.corpus.stopwords.words", return_value=_NLTK_REALISTIC_ENGLISH_STOPWORDS),
+        patch("nltk.word_tokenize", side_effect=wordpunct_tokenize),
+        patch("tag_extractor.extract.detect", return_value="en"),
+    ):
+        return TagExtractor(model_manager=manager).extract_tags_with_metrics(title, content)
+
+
+@pytest.mark.usefixtures("minimal_sklearn_vectorizer")
+class TestNamesAndRankingInEnglishArticles:
+    """The model, not the word count alone, decides which English terms become tags."""
+
+    def test_name_repeated_in_prose_becomes_one_tag(self) -> None:
+        outcome = _extract_english(
+            "Moving delivery to Cloudflare Workers",
+            "Last spring we moved delivery to Cloudflare Workers and kept the old proxy. "
+            "Every request now reaches Cloudflare Workers first, while the proxy waits. "
+            "Our colleague, Jane Example, wrote the proxy and still watches the delivery graphs.",
+        )
+
+        assert "cloudflare workers" in outcome.tags
+        assert not {"cloudflare", "workers"} & set(outcome.tags)
+        assert "jane example" not in outcome.tags
+        assert {"delivery", "proxy"} <= set(outcome.tags)
+
+    def test_frequent_but_unrelated_word_ranks_below_the_topic(self) -> None:
+        outcome = _extract_english(
+            "Upgrading Kubernetes without downtime",
+            "On Monday morning we started. By Tuesday morning the first nodes ran the new release. "
+            "Wednesday morning brought a failed probe, and Thursday morning brought the fix. "
+            "Another morning went to kubernetes certificates, and one more morning to kubernetes storage.",
+        )
+
+        assert outcome.tag_confidences["kubernetes"] > outcome.tag_confidences["morning"]
+        assert outcome.tags.index("kubernetes") < outcome.tags.index("morning")
+
+
+@pytest.mark.usefixtures("minimal_sklearn_vectorizer")
+class TestOneSpellingPerTag:
+    """New tags share one spelling, whichever language path produced them."""
+
+    def test_japanese_and_english_articles_give_a_product_the_same_tag(self) -> None:
+        japanese = _extract_japanese(
+            "GitHubとDockerの使い方", "GitHubで配送を見直す。GitHubとDockerを使う。dockerの倉庫を点検する。"
+        )
+        english = _extract_english(
+            "Using GitHub with Docker", "We keep GitHub and Docker side by side. GitHub hosts the Docker files."
+        )
+
+        assert {"github", "docker"} <= set(japanese.tags) & set(english.tags)
+        assert len(japanese.tags) == len({tag.lower() for tag in japanese.tags}) == japanese.tag_count
+        assert set(japanese.tag_confidences) == set(japanese.tags)
+
+    def test_full_width_letters_join_the_plain_spelling(self) -> None:
+        outcome = _extract_japanese("ＡＩで配送を見直す", "ＡＩを使う。ＡＩの点検を続ける。AIの倉庫を決める。")
+
+        assert "ai" in outcome.tags
+        assert not {"ＡＩ", "AI"} & set(outcome.tags)
+
+    def test_japanese_compound_keeps_its_capitals(self) -> None:
+        manager = ModelManager()
+        with (
+            patch.object(manager, "get_models", return_value=(MagicMock(), MagicMock(), FugashiTagger())),
+            patch("nltk.corpus.stopwords.words", return_value=_NLTK_REALISTIC_ENGLISH_STOPWORDS),
+            patch("tag_extractor.extract.detect", return_value="ja"),
+        ):
+            outcome = TagExtractor(
+                config=TagExtractionConfig(use_japanese_semantic=False), model_manager=manager
+            ).extract_tags_with_metrics("生成AIの展示", "生成AIを展示する。生成AIの受付を決める。")
+
+        assert "生成AI" in outcome.tags
 
 
 class TestStopwordLoadingFailFast:

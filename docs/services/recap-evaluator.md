@@ -140,6 +140,7 @@ Ollama の `/api/generate` エンドポイントを使用して LLM ベースの
 |--------|-------------|
 | faithfulness_score | 忠実性スコア (0-1, 高いほど良い) |
 | hallucination_rate | 幻覚率 (0-1, 低いほど良い) |
+| faithfulness_excluded_count | 出典に要約と違う言語の記事があり、採点から外した要約の数 (0 のときは保存しない)。残りが 0 本なら Faithfulness は未計測の軸として扱う（[[001203]]） |
 
 NLI モデル `tasksource/ModernBERT-base-nli` を使用。要約文を文単位に分割し、元記事との含意関係を max-pooling 戦略で判定。
 

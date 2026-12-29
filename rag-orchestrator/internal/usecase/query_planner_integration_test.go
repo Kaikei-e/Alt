@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"rag-orchestrator/internal/domain"
 	"rag-orchestrator/internal/usecase"
@@ -410,4 +411,111 @@ func TestExecute_WithQueryPlanner_TemporalIntentDispatchesDateRangeFilterTool(t 
 	assert.False(t, output.Fallback)
 	assert.Contains(t, output.Debug.ToolsUsed, "date_range_filter",
 		"planner-classified temporal intent must reach ToolDispatcher so date_range_filter is selected")
+}
+
+type argsTool struct {
+	name string
+	args map[string]string
+}
+
+func (t *argsTool) Name() string        { return t.name }
+func (t *argsTool) Description() string { return "records its arguments" }
+func (t *argsTool) Execute(_ context.Context, args map[string]string) (*domain.ToolResult, error) {
+	t.args = args
+	return &domain.ToolResult{Data: "ok", Success: true}, nil
+}
+
+func TestExecute_WithQueryPlanner_PeriodOfTheQuestionReachesRetrievalAndTheDateTool(t *testing.T) {
+	mockRetrieve := new(mockRetrieveContextUsecase)
+	mockLLM := new(mockLLMClient)
+	mockQP := new(mockQueryPlannerPort)
+	// The planner rewrites the period away; the user's own words must decide.
+	mockQP.On("PlanQuery", mock.Anything, mock.Anything).Return(&domain.QueryPlan{
+		ResolvedQuery: "AIニュースの動向", SearchQueries: []string{"AI ニュース"},
+		Intent: "temporal", RetrievalPolicy: "global_only", AnswerFormat: "summary",
+	}, nil)
+	var got usecase.RetrieveContextInput
+	mockRetrieve.On("Execute", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+		got = args.Get(1).(usecase.RetrieveContextInput)
+	}).Return(&usecase.RetrieveContextOutput{Contexts: []usecase.ContextItem{
+		{ChunkID: uuid.New(), ChunkText: "先週の発表。", Title: "AI News", Score: 0.9},
+	}}, nil)
+	mockLLM.On("Chat", mock.Anything, mock.Anything, mock.Anything).Return(&domain.LLMResponse{
+		Text: `{"answer":"先週は新しいモデルが発表されました。[1]","citations":[{"chunk_id":"1","reason":"r"}],"fallback":false,"reason":""}`,
+		Done: true,
+	}, nil)
+	dateTool := &argsTool{name: "date_range_filter"}
+
+	uc := usecase.NewAnswerWithRAGUsecase(
+		mockRetrieve, usecase.NewXMLPromptBuilder(), mockLLM, usecase.NewOutputValidator(10),
+		7, 512, 6000, "v1", "ja", slog.New(slog.DiscardHandler),
+		testPromptBudgetOpt(),
+		usecase.WithQueryPlanner(mockQP),
+		usecase.WithToolDispatcher(usecase.NewToolDispatcher(map[string]domain.Tool{"date_range_filter": dateTool}, nil)),
+	)
+	_, err := uc.Execute(context.Background(), usecase.AnswerWithRAGInput{Query: "先週のAIニュースは？", UserID: testPlannerUserID})
+	require.NoError(t, err)
+
+	require.NotNil(t, got.Period, "the retrieval must know the period")
+	assert.Equal(t, 7*24*time.Hour, got.Period.To.Sub(got.Period.From))
+	assert.Equal(t, got.Period.From.Format(time.RFC3339), dateTool.args["published_from"])
+	assert.Equal(t, got.Period.To.Format(time.RFC3339), dateTool.args["published_to"])
+}
+
+func TestExecute_WithQueryPlanner_NoMaterialNeverReachesTheModel(t *testing.T) {
+	for name, tc := range map[string]struct {
+		policy string
+		intent string
+		tool   *domain.ToolResult
+		answer bool
+	}{
+		"no_retrieval":                      {policy: "no_retrieval", intent: "general"},
+		"tool_only, no tool for the intent": {policy: "tool_only", intent: "general"},
+		"tool_only, the tool found nothing": {
+			policy: "tool_only", intent: "temporal",
+			tool: &domain.ToolResult{Data: "no recent results", Success: true, NothingFound: true},
+		},
+		"tool_only, the tool found an article": {
+			policy: "tool_only", intent: "temporal",
+			tool:   &domain.ToolResult{Data: "- New model: released", Success: true},
+			answer: true,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mockRetrieve := new(mockRetrieveContextUsecase)
+			mockLLM := new(mockLLMClient)
+			mockQP := new(mockQueryPlannerPort)
+			mockQP.On("PlanQuery", mock.Anything, mock.Anything).Return(&domain.QueryPlan{
+				ResolvedQuery: "AIニュースの動向", SearchQueries: []string{"AI ニュース"},
+				Intent: tc.intent, RetrievalPolicy: tc.policy, AnswerFormat: "summary",
+			}, nil)
+			mockLLM.On("Chat", mock.Anything, mock.Anything, mock.Anything).Return(&domain.LLMResponse{
+				Text: `{"answer":"新しいモデルが発表されました。","citations":[],"fallback":false,"reason":""}`,
+				Done: true,
+			}, nil)
+			available := map[string]domain.Tool{}
+			if tc.tool != nil {
+				available["date_range_filter"] = &stubTool{name: "date_range_filter", result: tc.tool}
+			}
+
+			uc := usecase.NewAnswerWithRAGUsecase(
+				mockRetrieve, usecase.NewXMLPromptBuilder(), mockLLM, usecase.NewOutputValidator(10),
+				7, 512, 6000, "v1", "ja", slog.New(slog.DiscardHandler),
+				testPromptBudgetOpt(),
+				usecase.WithQueryPlanner(mockQP),
+				usecase.WithToolDispatcher(usecase.NewToolDispatcher(available, slog.New(slog.DiscardHandler))),
+			)
+			output, err := uc.Execute(context.Background(), usecase.AnswerWithRAGInput{Query: "AIニュースの動向は？", UserID: testPlannerUserID})
+			require.NoError(t, err)
+
+			if tc.answer {
+				assert.False(t, output.Fallback, output.Reason)
+				mockLLM.AssertCalled(t, "Chat", mock.Anything, mock.Anything, mock.Anything)
+				return
+			}
+			assert.True(t, output.Fallback, "an answer with no material behind it: %s", output.Answer)
+			assert.Contains(t, output.Reason, "no context returned")
+			mockLLM.AssertNotCalled(t, "Chat", mock.Anything, mock.Anything, mock.Anything)
+		})
+	}
 }

@@ -274,7 +274,7 @@ class TestPrepareRawPrompt:
         [
             pytest.param(
                 SUMMARY_PROMPT_TEMPLATE.format(
-                    current_date="2026-10-11", content="Sample article"
+                    published_line="Published: 2026-10-11\n", content="Sample article"
                 ),
                 id="summary_prompt_template",
             ),

@@ -13,6 +13,12 @@ class QueueFullError(Exception):
     pass
 
 
+class SummaryRefusedError(RuntimeError):
+    """Raised when the model declined to summarize instead of summarizing."""
+
+    pass
+
+
 class CardGenerationInvariantError(RuntimeError):
     """Raised when an internal invariant in card generation is violated."""
 

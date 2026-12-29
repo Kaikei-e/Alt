@@ -1,6 +1,7 @@
 package connect
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 
@@ -19,6 +20,17 @@ type ServerConfig struct {
 	Port string
 }
 
+// Server is the Connect-RPC handler chain together with the answers it keeps running after their reader has left.
+type Server struct {
+	http.Handler
+	augur *augur.Handler
+}
+
+// Shutdown ends those answers. http.Server.Shutdown does not wait for them, because their streams are already closed.
+func (s *Server) Shutdown(ctx context.Context) error {
+	return s.augur.Shutdown(ctx)
+}
+
 // SetupConnectHandlers registers all Connect-RPC handlers on the given mux.
 // eventEmitter publishes augur.conversation_linked.v1 into knowledge-sovereign;
 // pass usecase.NoopKnowledgeEventEmitter{} when emit is intentionally
@@ -33,7 +45,7 @@ func SetupConnectHandlers(
 	eventEmitter usecase.KnowledgeEventEmitter,
 	letterFetcher domain.MorningLetterFetcher,
 	logger *slog.Logger,
-) {
+) *augur.Handler {
 	// Register MorningLetterService
 	morningLetterHandler := morning_letter.NewHandler(
 		articleClient,
@@ -56,9 +68,10 @@ func SetupConnectHandlers(
 	augurPath, augurHTTPHandler := augurv2connect.NewAugurServiceHandler(augurHandler)
 	mux.Handle(augurPath, augurHTTPHandler)
 	logger.Info("Registered Connect-RPC AugurService", slog.String("path", augurPath))
+	return augurHandler
 }
 
-func newConnectMux(
+func newServer(
 	articleClient domain.ArticleClient,
 	answerUsecase usecase.AnswerWithRAGUsecase,
 	retrieveUsecase usecase.RetrieveContextUsecase,
@@ -66,7 +79,7 @@ func newConnectMux(
 	eventEmitter usecase.KnowledgeEventEmitter,
 	letterFetcher domain.MorningLetterFetcher,
 	logger *slog.Logger,
-) *http.ServeMux {
+) *Server {
 	mux := http.NewServeMux()
 
 	// Health check for Connect-RPC server
@@ -76,8 +89,8 @@ func newConnectMux(
 		_, _ = w.Write([]byte(`{"status":"healthy","service":"connect-rpc"}`))
 	})
 
-	SetupConnectHandlers(mux, articleClient, answerUsecase, retrieveUsecase, conversationUsecase, eventEmitter, letterFetcher, logger)
-	return mux
+	augurHandler := SetupConnectHandlers(mux, articleClient, answerUsecase, retrieveUsecase, conversationUsecase, eventEmitter, letterFetcher, logger)
+	return &Server{Handler: mux, augur: augurHandler}
 }
 
 // CreateConnectServer creates the plaintext Connect-RPC handler chain.
@@ -92,8 +105,8 @@ func CreateConnectServer(
 	eventEmitter usecase.KnowledgeEventEmitter,
 	letterFetcher domain.MorningLetterFetcher,
 	logger *slog.Logger,
-) http.Handler {
-	return newConnectMux(articleClient, answerUsecase, retrieveUsecase, conversationUsecase, eventEmitter, letterFetcher, logger)
+) *Server {
+	return newServer(articleClient, answerUsecase, retrieveUsecase, conversationUsecase, eventEmitter, letterFetcher, logger)
 }
 
 // CreateMTLSConnectServer creates the Connect-RPC handler chain for an
@@ -112,10 +125,11 @@ func CreateMTLSConnectServer(
 	eventEmitter usecase.KnowledgeEventEmitter,
 	letterFetcher domain.MorningLetterFetcher,
 	logger *slog.Logger,
-) http.Handler {
+) *Server {
 	if peerMW == nil {
 		panic("connect: CreateMTLSConnectServer called without peer-identity middleware")
 	}
-	mux := newConnectMux(articleClient, answerUsecase, retrieveUsecase, conversationUsecase, eventEmitter, letterFetcher, logger)
-	return peerMW.Require(mux)
+	server := newServer(articleClient, answerUsecase, retrieveUsecase, conversationUsecase, eventEmitter, letterFetcher, logger)
+	server.Handler = peerMW.Require(server.Handler)
+	return server
 }

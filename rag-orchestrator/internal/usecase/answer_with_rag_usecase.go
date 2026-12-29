@@ -60,6 +60,8 @@ type answerWithRAGUsecase struct {
 	// neighborLimit caps how many related citations the FE may render. Default
 	// 3 matches the rail's compact pencil-margin design.
 	neighborLimit int
+	// dates supplies the publication dates the related citations carry.
+	dates domain.PublicationDates
 }
 
 // NewAnswerWithRAGUsecase wires together the components needed to generate a RAG answer.
@@ -133,6 +135,7 @@ func NewAnswerWithRAGUsecase(
 		neighborSearcher:     cfg.neighborSearcher,
 		neighborEncoder:      cfg.neighborEncoder,
 		neighborLimit:        neighborLimit,
+		dates:                cfg.dates,
 	}
 }
 
@@ -158,6 +161,7 @@ type answerUsecaseConfig struct {
 	neighborSearcher     domain.HybridSearcher
 	neighborEncoder      domain.VectorEncoder
 	neighborLimit        int
+	dates                domain.PublicationDates
 }
 
 // WithCacheConfig sets the cache size and TTL.
@@ -271,6 +275,13 @@ func WithNeighborEncoder(e domain.VectorEncoder) AnswerUsecaseOption {
 func WithNeighborLimit(limit int) AnswerUsecaseOption {
 	return func(cfg *answerUsecaseConfig) {
 		cfg.neighborLimit = limit
+	}
+}
+
+// WithRelatedPublicationDates sets the source of the dates the related citations carry.
+func WithRelatedPublicationDates(d domain.PublicationDates) AnswerUsecaseOption {
+	return func(cfg *answerUsecaseConfig) {
+		cfg.dates = d
 	}
 }
 
@@ -1015,6 +1026,12 @@ func (u *answerWithRAGUsecase) buildRelatedCitations(
 		return nil
 	}
 
+	hitIDs := make([]string, len(hits))
+	for i, h := range hits {
+		hitIDs[i] = h.ArticleID
+	}
+	dates := lookUpPublicationDates(ctx, u.dates, hitIDs, u.logger)
+
 	related := make([]Citation, 0, len(hits))
 	for _, h := range hits {
 		related = append(related, Citation{
@@ -1025,7 +1042,7 @@ func (u *answerWithRAGUsecase) buildRelatedCitations(
 			Score:           h.Score,
 			DocumentVersion: h.DocumentVersion,
 			ArticleID:       h.ArticleID,
-			PublishedAt:     h.Chunk.CreatedAt.Format(time.RFC3339),
+			PublishedAt:     datelineOf(dates, h.ArticleID),
 		})
 	}
 	return related
@@ -1793,6 +1810,9 @@ func (u *answerWithRAGUsecase) buildPromptWithQueryPlanner(
 	}
 	if len(input.CandidateArticleIDs) > 0 {
 		retrieveInput.CandidateArticleIDs = input.CandidateArticleIDs
+	} else {
+		plannerIntent.Period = questionPeriod(parsedIntent.UserQuestion, result.intentType, time.Now())
+		retrieveInput.Period = plannerIntent.Period
 	}
 	// A strategy that ignores intent.ArticleID (every non-article-scoped one)
 	// still has to see the article as a candidate, or the scope exists only in
@@ -1852,9 +1872,14 @@ func (u *answerWithRAGUsecase) buildPromptWithQueryPlanner(
 	if u.toolDispatcher != nil {
 		toolResults := u.toolDispatcher.Dispatch(ctx, plannerIntent, qPlan.ResolvedQuery)
 		for _, tr := range toolResults {
-			supplementary = append(supplementary, tr.Data)
 			result.toolsUsed = append(result.toolsUsed, tr.ToolName)
+			if !tr.NothingFound {
+				supplementary = append(supplementary, tr.Data)
+			}
 		}
+	}
+	if len(contexts) == 0 && len(supplementary) == 0 {
+		return result, ErrNoContextRetrieved
 	}
 
 	locale := strings.TrimSpace(input.Locale)

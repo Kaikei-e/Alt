@@ -5,7 +5,6 @@ import {
 	formatEditionDateline,
 	formatLetterDate,
 	getSectionDisplayTitle,
-	getSourcesForSection,
 	orderSections,
 } from "./morning-letter-document";
 
@@ -173,49 +172,6 @@ describe("getSectionDisplayTitle", () => {
 		expect(getSectionDisplayTitle(section)).toBe(
 			"AI regulation debate heats up",
 		);
-	});
-});
-
-describe("getSourcesForSection", () => {
-	const sources = [
-		{
-			letterId: "l1",
-			sectionKey: "top3",
-			articleId: "a1",
-			sourceType: 1,
-			position: 0,
-		},
-		{
-			letterId: "l1",
-			sectionKey: "top3",
-			articleId: "a2",
-			sourceType: 1,
-			position: 1,
-		},
-		{
-			letterId: "l1",
-			sectionKey: "what_changed",
-			articleId: "a3",
-			sourceType: 2,
-			position: 0,
-		},
-	];
-
-	it("filters sources by section key", () => {
-		const result = getSourcesForSection(sources, "top3");
-
-		expect(result).toHaveLength(2);
-		const firstSource = result[0];
-		if (!firstSource) throw new Error("expected source");
-		expect(firstSource.articleId).toBe("a1");
-	});
-
-	it("returns empty array for unmatched section", () => {
-		expect(getSourcesForSection(sources, "by_genre:ai")).toEqual([]);
-	});
-
-	it("handles empty sources", () => {
-		expect(getSourcesForSection([], "top3")).toEqual([]);
 	});
 });
 

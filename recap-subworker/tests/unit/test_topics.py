@@ -264,3 +264,41 @@ def test_extract_topics_handles_single_corpus() -> None:
         term in {"artificial", "intelligence", "product", "launch", "roadmap", "research"}
         for term in result[0]
     )
+
+
+def test_extract_topics_returns_japanese_nouns() -> None:
+    corpus = [
+        "図書館は開館時間を延ばすと発表した。図書館の利用者は延長を歓迎した。",
+        "渡し船の航路が変わる。新しい航路は渡し船の会社が決めた。",
+    ]
+
+    library, ferry = topics.extract_topics(corpus, top_n=3, bm25_weighting=True)
+
+    assert library[0] == "図書館"
+    assert "航路" in ferry
+    # Pairs would skip the words between the nouns, so only single nouns are terms.
+    assert not any(" " in term for term in library + ferry)
+
+
+def test_extract_topics_skips_japanese_function_nouns() -> None:
+    corpus = [
+        "こと、もの、ため、これ、今日、三つ、記事。",
+        "橋の工事のこと。橋の工事のため。",
+    ]
+
+    empty, bridge = topics.extract_topics(corpus, top_n=5, bm25_weighting=True)
+
+    assert empty == []
+    assert bridge == ["工事"]
+
+
+def test_extract_topics_reads_english_words_next_to_japanese() -> None:
+    corpus = [
+        "Rustで書いた圧縮ツール。Rustの圧縮は速い。",
+        "Weather radar upgrade reaches the harbor.",
+    ]
+
+    compression, radar = topics.extract_topics(corpus, top_n=5, bm25_weighting=True)
+
+    assert {"rust", "圧縮"} <= set(compression)
+    assert "radar" in radar

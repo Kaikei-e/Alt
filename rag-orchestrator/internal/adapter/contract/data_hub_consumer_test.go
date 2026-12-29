@@ -18,7 +18,7 @@
 // What this pins:
 //
 //   - POST /services.datahub.v1.DataHubService/{ListRecentArticles,
-//     FetchTagCloud,FetchArticlesByTag} — the Connect-RPC unary path shape,
+//     FetchTagCloud,FetchArticlesByTag,GetArticleByID} — the Connect-RPC unary path shape,
 //     i.e. the package name ADR-000955 settled on is the one on the wire, and
 //     not the legacy services.backend.v1 one. The paths are written out as
 //     literals rather than taken from datahubv1connect's generated constants
@@ -49,6 +49,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"rag-orchestrator/internal/adapter/altdb"
 	"rag-orchestrator/internal/domain"
@@ -246,6 +247,48 @@ func TestDataHubFetchArticlesByTagContract(t *testing.T) {
 			assert.Equal(t, "article-1", articles[0].ID)
 			assert.Equal(t, "Multi-Agent Systems", articles[0].Title)
 			assert.Equal(t, "https://example.com/mas", articles[0].URL)
+			return nil
+		})
+	require.NoError(t, err)
+}
+
+// TestDataHubPublicationDatesContract pins Augur's citation dates to GetArticleByID, whose publishedAt is the source publication date (ADR-001137).
+func TestDataHubPublicationDatesContract(t *testing.T) {
+	mockProvider := newDataHubPact(t)
+
+	err := mockProvider.
+		AddInteraction().
+		Given("an article with a source publication timestamp exists").
+		UponReceiving("a GetArticleByID request from rag-orchestrator").
+		WithCompleteRequest(consumer.Request{
+			Method: "POST",
+			Path:   matchers.String("/services.datahub.v1.DataHubService/GetArticleByID"),
+			Headers: matchers.MapMatcher{
+				"Content-Type": matchers.String("application/json"),
+			},
+			Body: matchers.MapMatcher{
+				"articleId": matchers.Like("art-001"),
+			},
+		}).
+		WithCompleteResponse(consumer.Response{
+			Status: 200,
+			Headers: matchers.MapMatcher{
+				"Content-Type": matchers.String("application/json"),
+			},
+			Body: matchers.MapMatcher{
+				"article": matchers.Like(map[string]interface{}{
+					"id":          matchers.Like("art-001"),
+					"publishedAt": matchers.Like("2026-03-20T09:30:00Z"),
+				}),
+			},
+		}).
+		ExecuteTest(t, func(config consumer.MockServerConfig) error {
+			client := altdb.NewDataHubPublicationDatesClient(newDataHubServiceClient(config), testContractLogger())
+
+			dates := client.PublicationDates(context.Background(), []string{"art-001"})
+			assert.Equal(t, map[string]time.Time{
+				"art-001": time.Date(2026, 3, 20, 9, 30, 0, 0, time.UTC),
+			}, dates)
 			return nil
 		})
 	require.NoError(t, err)

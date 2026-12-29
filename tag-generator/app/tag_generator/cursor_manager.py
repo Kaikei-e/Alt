@@ -28,7 +28,7 @@ class CursorManager:
     def get_initial_cursor_position(self) -> tuple[str, str]:
         """Get initial cursor position for pagination, starting from newest articles."""
         if self.last_processed_created_at and self.last_processed_id:
-            # Check for cursor poisoning (timestamp in the future or too old)
+            # Check for cursor poisoning (timestamp in the future)
             try:
                 # Handle timezone-aware and timezone-naive timestamps
                 cursor_str = self.last_processed_created_at
@@ -44,23 +44,19 @@ class CursorManager:
                 current_time = datetime.now(UTC)
                 time_diff = cursor_time - current_time
 
-                # Check for various cursor poisoning scenarios
-                cursor_is_poisoned = False
-                reason = ""
-
-                if time_diff.total_seconds() > _FUTURE_CURSOR_MAX_SECONDS:  # More than 1 hour in future
-                    cursor_is_poisoned = True
-                    reason = f"cursor {time_diff.total_seconds() / _FUTURE_CURSOR_MAX_SECONDS:.1f} hours in future"
-                # Note: Backfill mode may process articles older than 30 days, so use 365 days threshold
-                elif (
-                    time_diff.total_seconds() < -_SECONDS_PER_DAY * _BACKFILL_CURSOR_MAX_DAYS
-                ):  # More than 365 days old
-                    cursor_is_poisoned = True
-                    reason = f"cursor {abs(time_diff.total_seconds()) / _SECONDS_PER_DAY:.1f} days old"
-
-                if cursor_is_poisoned:
-                    logger.warning("cursor_poisoning_detected", reason=reason)
+                if time_diff.total_seconds() > _FUTURE_CURSOR_MAX_SECONDS:
+                    logger.warning(
+                        "cursor_poisoning_detected",
+                        reason=f"cursor {time_diff.total_seconds() / _FUTURE_CURSOR_MAX_SECONDS:.1f} hours in future",
+                    )
                     logger.warning("switching_to_newest_article_start_mode")
+                    return self._get_fallback_cursor_position()
+                # Old articles that never get a tag keep the backlog from emptying, so every full pass ends here.
+                if time_diff.total_seconds() < -_SECONDS_PER_DAY * _BACKFILL_CURSOR_MAX_DAYS:
+                    logger.info(
+                        "backfill_pass_finished",
+                        oldest_age_days=round(-time_diff.total_seconds() / _SECONDS_PER_DAY, 1),
+                    )
                     return self._get_fallback_cursor_position()
                 # Continue from where we left off
                 last_created_at = self.last_processed_created_at

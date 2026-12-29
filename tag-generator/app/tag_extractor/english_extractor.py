@@ -2,19 +2,21 @@
 
 import re
 from collections import Counter
-from typing import cast
 
 import nltk
 import structlog
 
 from .config import KeyBERTLike, TagExtractionConfig
+from .keybert_vectorizer import make_keybert_vectorizer
 from .tag_validator import is_valid_english_tag
 
 logger = structlog.get_logger(__name__)
 
 _SHORT_WORD_LENGTH = 2
 _MIN_PLURAL_BASE_LENGTH = 3
-_MIN_PHRASE_WORDS = 2
+_MIN_NAME_OCCURRENCES = 2
+_SEMANTIC_WEIGHT = 0.6
+_FREQUENCY_WEIGHT = 0.4
 
 
 class _KeyBERTNotInitializedError(RuntimeError):
@@ -354,22 +356,17 @@ ENGLISH_STOP_WORDS: frozenset[str] = frozenset(
 _ENGLISH_TOKEN_PATTERN = re.compile(r"[A-Za-z0-9]+(?:[+#._/-][A-Za-z0-9+#]+)*|[A-Za-z][A-Za-z0-9]*(?:\+\+|#)")
 
 
-def _is_allowed_short_english_term(word: str, source_text: str) -> bool:
-    """Allow 2-character single words only when they contain a digit or appear all-caps in source text."""
-    if len(word) != _SHORT_WORD_LENGTH:
-        return True
-    if any(ch.isdigit() for ch in word):
-        return True
-    pattern = rf"(?<![A-Za-z0-9]){re.escape(word.upper())}(?![A-Za-z0-9])"
-    return bool(re.search(pattern, source_text))
+_NAME_WORD = r"[A-Z][A-Za-z0-9+#-]*(?:\.[A-Za-z0-9]+)*"
+# Two or three capitalised words inside a sentence; at its start a capital proves nothing.
+_PROPER_NAME_PATTERN = re.compile(rf"(?<=[a-z,;:]\s)({_NAME_WORD}(?:\s{_NAME_WORD}){{1,2}})(?![A-Za-z0-9])")
 
 
 def _is_duplicate_english_keyword(candidate: str, existing: str) -> bool:
-    """Check phrase-token or plural duplication without merging distinct prefix or gerund entities."""
+    """Check sub-phrase or plural duplication without merging distinct prefix or gerund entities."""
     if candidate == existing:
         return True
     shorter, longer = (candidate, existing) if len(candidate) <= len(existing) else (existing, candidate)
-    if " " in longer:
+    if " " in shorter:
         shorter_words = shorter.split()
         longer_words = longer.split()
         width = len(shorter_words)
@@ -383,6 +380,28 @@ def _is_duplicate_english_keyword(candidate: str, existing: str) -> bool:
     return False
 
 
+def _count_proper_names(text: str, stopwords: set[str]) -> Counter[str]:
+    names: Counter[str] = Counter()
+    for match in dict.fromkeys(_PROPER_NAME_PATTERN.findall(text)):
+        name = " ".join(match.split()).lower()
+        count = len(re.findall(rf"(?<![A-Za-z0-9]){re.escape(name)}(?![A-Za-z0-9])", text, re.IGNORECASE))
+        if count >= _MIN_NAME_OCCURRENCES and is_valid_english_tag(name, stopwords=stopwords, min_length=3):
+            names[name] = count
+    return names
+
+
+def _build_english_candidates(text: str, en_stopwords: set[str], config: TagExtractionConfig) -> Counter[str]:
+    """Count the most frequent words and proper names, dropping words seen only inside a name."""
+    names = _count_proper_names(text, set(ENGLISH_STOP_WORDS) | {w.lower() for w in en_stopwords})
+    inside_names: Counter[str] = Counter()
+    for name, count in names.items():
+        for word in name.split():
+            inside_names[word] += count
+    words = Counter(tokenize_english(text, en_stopwords, config))
+    standalone = Counter({word: count for word, count in words.items() if count > inside_names[word]})
+    return Counter(dict((standalone + names).most_common(config.top_keywords * 3)))
+
+
 def extract_keywords_english(
     text: str,
     keybert: KeyBERTLike | None,
@@ -390,6 +409,9 @@ def extract_keywords_english(
     en_stopwords: set[str],
 ) -> tuple[list[str], dict[str, float]]:
     """Extract keywords specifically for English text using KeyBERT.
+
+    KeyBERT only ranks candidates picked here: left to form its own n-grams it
+    returns overlapping lowercase phrases and hardly any single word.
 
     Args:
         text: Input English text
@@ -403,88 +425,28 @@ def extract_keywords_english(
     if keybert is None:
         raise _KeyBERTNotInitializedError
 
-    active_stopwords = set(ENGLISH_STOP_WORDS) | {w.lower() for w in en_stopwords}
-    stop_words_arg = sorted(active_stopwords)
+    candidates = _build_english_candidates(text, en_stopwords, config)
+    if not candidates:
+        return [], {}
 
-    # Single call covering both single words and phrases (1-3 ngrams)
-    all_raw = keybert.extract_keywords(
-        text,
-        keyphrase_ngram_range=(1, 3),
-        stop_words=stop_words_arg,
-        top_n=config.top_keywords * 3,
-        use_mmr=True,
-        diversity=0.4,
-    )
+    max_freq = max(candidates.values())
+    scored = [
+        (term, _SEMANTIC_WEIGHT * similarity + _FREQUENCY_WEIGHT * candidates[term] / max_freq)
+        for term, similarity in keybert.extract_keywords(
+            text, top_n=len(candidates), vectorizer=make_keybert_vectorizer(lambda _text: list(candidates))
+        )
+        if term in candidates and similarity >= config.min_score_threshold
+    ]
 
-    # Separate into phrases and single words, then merge
-    all_keywords = []
-    seen_words: set[str] = set()
-    min_single_length = max(_SHORT_WORD_LENGTH, config.min_token_length)
-    proper_nouns = {
-        match.group(1).lower()
-        for match in re.finditer(r"(?<=[a-z,;:]\s)([A-Z][A-Za-z0-9+#._-]{1,})(?![A-Za-z0-9])", text)
-    }
-
-    # Process phrases first to identify important compound terms
-    for phrase_tuple in cast(list[tuple[str, float]], all_raw):
-        phrase = phrase_tuple[0].strip().lower()
-        score = phrase_tuple[1]
-        words = phrase.split()
-        # Only keep phrases with high scores or specific patterns
-        if (
-            len(words) >= _MIN_PHRASE_WORDS
-            and score >= config.min_score_threshold * 1.5
-            and any(w[0].isupper() for w in phrase_tuple[0].strip().split() if w)
-            and is_valid_english_tag(phrase, stopwords=active_stopwords, min_length=3)
-        ):
-            all_keywords.append((phrase, score))
-            # Mark individual words as seen to avoid duplication
-            seen_words.update(w for w in words if w not in active_stopwords)
-
-    # Then add important single words not already in phrases
-    for word_tuple in cast(list[tuple[str, float]], all_raw):
-        word = word_tuple[0].strip().lower()
-        score = word_tuple[1]
-        words = word.split()
-        if (
-            len(words) == 1
-            and score >= config.min_score_threshold
-            and word not in seen_words
-            and is_valid_english_tag(word, stopwords=active_stopwords, min_length=min_single_length)
-            and _is_allowed_short_english_term(word, text)
-        ):
-            adjusted_score = min(1.0, score + 0.05) if word in proper_nouns else score
-            all_keywords.append((word, adjusted_score))
-            seen_words.add(word)
-
-    # Sort by score and filter
-    all_keywords.sort(key=lambda x: x[1], reverse=True)
-
-    # Final filtering and cleaning
-    result: list[str] = []
     tag_confidences: dict[str, float] = {}
-    seen_final: set[str] = set()
+    for term, score in sorted(scored, key=lambda item: item[1], reverse=True):
+        if any(_is_duplicate_english_keyword(term, kept) for kept in tag_confidences):
+            continue
+        tag_confidences[term] = round(score, 3)
+        if len(tag_confidences) >= config.top_keywords:
+            break
 
-    for keyword, score in all_keywords:
-        # Clean and check for duplicates
-        keyword_clean = keyword.strip()
-        keyword_lower = keyword_clean.lower()
-
-        # Skip if we've seen this or a very similar variant
-        if keyword_lower not in seen_final:
-            is_duplicate = any(_is_duplicate_english_keyword(keyword_lower, seen) for seen in seen_final)
-
-            if not is_duplicate:
-                result.append(keyword_clean)
-                # Normalize score to 0.0-1.0 range and store
-                normalized_score = min(max(score, 0.0), 1.0)
-                tag_confidences[keyword_clean] = round(normalized_score, 3)
-                seen_final.add(keyword_lower)
-
-                if len(result) >= config.top_keywords:
-                    break
-
-    return result, tag_confidences
+    return list(tag_confidences), tag_confidences
 
 
 def tokenize_english(
