@@ -81,7 +81,6 @@ class _ReloadingBackendClient:
         http_client = SyncClient(transport=transport)
         return DataHubServiceClientSync(
             self._base_url,
-            proto_json=True,
             timeout_ms=self._timeout_ms,
             http_client=http_client,
         )
@@ -185,7 +184,6 @@ def create_backend_client() -> tuple[DataHubServiceClientSync, dict[str, str]] |
         http_client = SyncClient(transport=transport)
         client = DataHubServiceClientSync(
             base_url.rstrip("/"),
-            proto_json=True,
             timeout_ms=30_000,
             http_client=http_client,
         )
