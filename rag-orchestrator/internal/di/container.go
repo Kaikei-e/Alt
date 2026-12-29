@@ -247,7 +247,8 @@ func NewApplicationComponents(cfg *config.Config, pool *pgxpool.Pool, log *slog.
 
 	publicationDates := altdb.NewDataHubPublicationDatesClient(dataHubClient, log)
 	aiMaterialHostsClient := altdb.NewDataHubAIMaterialHostsClient(dataHubClient, log)
-	aiMaterialSyncer := usecase.NewAIMaterialSyncer(aiMaterialHostsClient, aiMaterialRepo, 5*time.Minute, log)
+	aiMaterialMetrics := metrics.NewAIMaterialSyncMetrics()
+	aiMaterialSyncer := usecase.NewAIMaterialSyncer(aiMaterialHostsClient, aiMaterialRepo, 5*time.Minute, aiMaterialMetrics, log)
 	opts = append(opts, usecase.WithContextPublicationDates(publicationDates))
 	log.Info("publication_dates_enabled", slog.String("source", "alt-data-hub"))
 	opts = append(opts, usecase.WithPeriodSearcher(searchClient))

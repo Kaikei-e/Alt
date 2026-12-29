@@ -16,11 +16,18 @@ const (
 	aiMaterialSyncRetryDelay      = 15 * time.Second
 )
 
+// AIMaterialSyncObserver records the outcome of each AI-material host sync.
+type AIMaterialSyncObserver interface {
+	RecordHostsReceived(count int)
+	RecordSyncSuccess(at time.Time)
+}
+
 // AIMaterialSyncer periodically mirrors allowed hosts from alt-data-hub into rag_documents.ai_material.
 type AIMaterialSyncer struct {
 	client   domain.AIMaterialHostsClient
 	repo     domain.AIMaterialSyncRepository
 	interval time.Duration
+	observer AIMaterialSyncObserver
 	logger   *slog.Logger
 
 	mu      sync.Mutex
@@ -34,6 +41,7 @@ func NewAIMaterialSyncer(
 	client domain.AIMaterialHostsClient,
 	repo domain.AIMaterialSyncRepository,
 	interval time.Duration,
+	observer AIMaterialSyncObserver,
 	logger *slog.Logger,
 ) *AIMaterialSyncer {
 	if client == nil {
@@ -41,6 +49,9 @@ func NewAIMaterialSyncer(
 	}
 	if repo == nil {
 		panic("NewAIMaterialSyncer: repo must not be nil")
+	}
+	if observer == nil {
+		panic("NewAIMaterialSyncer: observer must not be nil")
 	}
 	if logger == nil {
 		panic("NewAIMaterialSyncer: logger must not be nil")
@@ -52,6 +63,7 @@ func NewAIMaterialSyncer(
 		client:   client,
 		repo:     repo,
 		interval: interval,
+		observer: observer,
 		logger:   logger,
 	}
 }
@@ -78,6 +90,7 @@ func (s *AIMaterialSyncer) SyncOnce(ctx context.Context) error {
 	}
 
 	normalized := normalizeSyncHosts(hosts)
+	s.observer.RecordHostsReceived(len(normalized))
 	if len(normalized) == 0 {
 		s.logger.Warn("ai_material_hosts_sync_skipped",
 			slog.String("reason", "empty_host_list"))
@@ -92,6 +105,7 @@ func (s *AIMaterialSyncer) SyncOnce(ctx context.Context) error {
 		return err
 	}
 
+	s.observer.RecordSyncSuccess(time.Now())
 	s.logger.Info("ai_material_hosts_synced",
 		slog.Int("host_count", len(normalized)),
 		slog.Int64("changed_rows", changed))
