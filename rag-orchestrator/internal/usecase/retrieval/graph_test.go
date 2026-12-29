@@ -103,8 +103,8 @@ func (m *mockChunkRepo) Search(ctx context.Context, queryVector []float32, limit
 	return args.Get(0).([]domain.SearchResult), args.Error(1)
 }
 
-func (m *mockChunkRepo) SearchWithinArticles(ctx context.Context, queryVector []float32, articleIDs []string, limit int, userID uuid.UUID) ([]domain.SearchResult, error) {
-	args := m.Called(ctx, queryVector, articleIDs, limit, userID)
+func (m *mockChunkRepo) SearchWithinArticles(ctx context.Context, queryVector []float32, articleIDs []string, limit int, userID uuid.UUID, openedArticleID string) ([]domain.SearchResult, error) {
+	args := m.Called(ctx, queryVector, articleIDs, limit, userID, openedArticleID)
 	if args.Get(0) == nil {
 		return nil, args.Error(1)
 	}
@@ -641,7 +641,7 @@ func TestRetrievalGraph_Execute_WithCandidateArticleIDs(t *testing.T) {
 	expander.On("ExpandQuery", mock.Anything, "scoped query", 1, 3).Return([]string{}, nil)
 	search.On("Search", mock.Anything, "scoped query", testUUID.String()).Return([]domain.SearchHit{}, nil)
 	encoder.On("Encode", mock.Anything, mock.Anything).Return([][]float32{queryVec}, nil)
-	chunkRepo.On("SearchWithinArticles", mock.Anything, queryVec, articleIDs, 50, testUUID).Return([]domain.SearchResult{
+	chunkRepo.On("SearchWithinArticles", mock.Anything, queryVec, articleIDs, 50, testUUID, "").Return([]domain.SearchResult{
 		{
 			Chunk:           domain.RagChunk{ID: uuid.New(), Content: "scoped content", CreatedAt: time.Now()},
 			Score:           0.92,
@@ -677,5 +677,5 @@ func TestRetrievalGraph_Execute_WithCandidateArticleIDs(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotNil(t, result)
 	assert.NotEmpty(t, result.Contexts)
-	chunkRepo.AssertCalled(t, "SearchWithinArticles", mock.Anything, queryVec, articleIDs, 50, testUUID)
+	chunkRepo.AssertCalled(t, "SearchWithinArticles", mock.Anything, queryVec, articleIDs, 50, testUUID, "")
 }

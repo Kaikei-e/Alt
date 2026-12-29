@@ -203,7 +203,7 @@ func TestEmbedAndSearch_BM25ParallelSkippedUnderCandidateScope(t *testing.T) {
 	}
 
 	repo := new(MockRagChunkRepository)
-	repo.On("SearchWithinArticles", mock.Anything, queryVec, sc.CandidateArticleIDs, 50, testUUID).
+	repo.On("SearchWithinArticles", mock.Anything, queryVec, sc.CandidateArticleIDs, 50, testUUID, "").
 		Return([]domain.SearchResult{{Chunk: domain.RagChunk{Content: "scoped"}, ArticleID: "art-1", Score: 0.7, ScoreKind: domain.ScoreKindVector}}, nil)
 
 	err := retrieval.EmbedAndSearch(context.Background(), sc, new(MockVectorEncoder), searcher, nil,

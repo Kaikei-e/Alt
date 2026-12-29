@@ -47,7 +47,7 @@ func periodGraph(searcher *fakePeriodSearcher) (*retrieval.RetrievalGraph, *mock
 	chunkRepo.On("Search", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return([]domain.SearchResult{
 		{Chunk: domain.RagChunk{ID: uuid.New(), Content: "old"}, ArticleID: "outside", Score: 0.99},
 	}, nil)
-	chunkRepo.On("SearchWithinArticles", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return([]domain.SearchResult{
+	chunkRepo.On("SearchWithinArticles", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return([]domain.SearchResult{
 		{Chunk: domain.RagChunk{ID: uuid.New(), Content: "inside chunk"}, ArticleID: "inside-1", Score: 0.7},
 	}, nil)
 	bm25 := new(mockBM25Searcher)
@@ -90,7 +90,7 @@ func TestRetrievalGraph_PeriodLimitsBothSearches(t *testing.T) {
 	assert.ElementsMatch(t, []string{"先週のAIニュース", "AI news week"}, searcher.queries)
 	assert.Equal(t, []domain.Period{testPeriod, testPeriod}, searcher.periods)
 	chunkRepo.AssertCalled(t, "SearchWithinArticles", mock.Anything, mock.Anything,
-		[]string{"inside-1", "inside-2"}, 50, uuid.MustParse(periodTestUser))
+		[]string{"inside-1", "inside-2"}, 50, uuid.MustParse(periodTestUser), "")
 	chunkRepo.AssertNotCalled(t, "Search", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 }
 

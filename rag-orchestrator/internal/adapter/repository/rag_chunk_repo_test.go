@@ -308,6 +308,7 @@ func TestSearch_CandidatePoolFiltersByOwnerWithinCandidateLimit(t *testing.T) {
 	assert.Contains(t, candidatesCTE, "FROM rag_documents d")
 	assert.Contains(t, candidatesCTE, "d.current_version_id = c.version_id")
 	assert.Contains(t, candidatesCTE, "d.user_id = $4")
+	assert.Contains(t, candidatesCTE, "d.ai_material")
 	assert.Contains(t, candidatesCTE, "ORDER BY c.embedding <=> $1")
 	assert.Contains(t, candidatesCTE, "LIMIT $2")
 	assert.Less(t, strings.Index(candidatesCTE, "EXISTS"), strings.Index(candidatesCTE, "d.user_id = $4"))
@@ -320,6 +321,7 @@ func TestSearch_CandidatePoolFiltersByOwnerWithinCandidateLimit(t *testing.T) {
 	assert.Contains(t, outerSelect, "JOIN rag_documents d ON v.document_id = d.id")
 	assert.Contains(t, outerSelect, "d.current_version_id = v.id")
 	assert.Contains(t, outerSelect, "d.user_id = $4")
+	assert.Contains(t, outerSelect, "d.ai_material")
 	assert.Contains(t, outerSelect, "ORDER BY cand.distance + 0 ASC")
 
 	require.Len(t, tx.args, 1)
@@ -361,7 +363,7 @@ func TestSearchWithinArticles_TagsScoresAsVector(t *testing.T) {
 
 	ctx := InjectTx(context.Background(), &fakeTxQueryOnly{rows: &enrichedChunkRow{id: uuid.New(), versionID: uuid.New()}})
 
-	results, err := repo.SearchWithinArticles(ctx, []float32{0.1, 0.2}, []string{"article-1"}, 5, chunkRepoTestUserID)
+	results, err := repo.SearchWithinArticles(ctx, []float32{0.1, 0.2}, []string{"article-1"}, 5, chunkRepoTestUserID, "")
 	require.NoError(t, err)
 	require.Len(t, results, 1)
 	assert.Equal(t, domain.ScoreKindVector, results[0].ScoreKind)
@@ -385,7 +387,7 @@ func TestSearchWithinArticles_NullEmbedding_DoesNotPanic(t *testing.T) {
 	var results []domain.SearchResult
 	var err error
 	require.NotPanics(t, func() {
-		results, err = repo.SearchWithinArticles(ctx, []float32{0.1, 0.2}, []string{"article-1"}, 5, chunkRepoTestUserID)
+		results, err = repo.SearchWithinArticles(ctx, []float32{0.1, 0.2}, []string{"article-1"}, 5, chunkRepoTestUserID, "")
 	}, "SearchWithinArticles must not panic when a chunk's embedding is SQL NULL")
 
 	require.NoError(t, err)
@@ -533,7 +535,7 @@ func TestSearchWithinArticles_ExcludesNullEmbeddingChunks(t *testing.T) {
 	tx := &recordingTx{rows: &enrichedChunkRow{id: uuid.New(), versionID: uuid.New(), nullEmbedding: true}}
 	ctx := InjectTx(context.Background(), tx)
 
-	results, err := repo.SearchWithinArticles(ctx, []float32{0.1, 0.2}, []string{"article-1"}, 5, chunkRepoTestUserID)
+	results, err := repo.SearchWithinArticles(ctx, []float32{0.1, 0.2}, []string{"article-1"}, 5, chunkRepoTestUserID, "")
 	require.NoError(t, err)
 	assert.Empty(t, results)
 
@@ -541,4 +543,18 @@ func TestSearchWithinArticles_ExcludesNullEmbeddingChunks(t *testing.T) {
 	q := tx.queries[0]
 	assert.Contains(t, q, "c.embedding IS NOT NULL")
 	assert.Less(t, strings.Index(q, "c.embedding IS NOT NULL"), strings.Index(q, "ORDER BY distance ASC"))
+}
+
+func TestSearchWithinArticles_FiltersAIMaterialOrOpenedArticle(t *testing.T) {
+	repo := NewRagChunkRepository(nil)
+	tx := &recordingTx{rows: &enrichedChunkRow{id: uuid.New(), versionID: uuid.New()}}
+	ctx := InjectTx(context.Background(), tx)
+
+	_, err := repo.SearchWithinArticles(ctx, []float32{0.1, 0.2}, []string{"article-1", "article-2"}, 5, chunkRepoTestUserID, "article-2")
+	require.NoError(t, err)
+	require.Len(t, tx.queries, 1)
+	assert.Contains(t, tx.queries[0], "AND (d.ai_material OR d.article_id = $5)")
+	require.Len(t, tx.args, 1)
+	require.Len(t, tx.args[0], 5)
+	assert.Equal(t, "article-2", tx.args[0][4])
 }

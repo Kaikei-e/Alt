@@ -111,8 +111,8 @@ func (m *MockRagChunkRepository) Search(ctx context.Context, queryVector []float
 	return args.Get(0).([]domain.SearchResult), args.Error(1)
 }
 
-func (m *MockRagChunkRepository) SearchWithinArticles(ctx context.Context, queryVector []float32, articleIDs []string, limit int, userID uuid.UUID) ([]domain.SearchResult, error) {
-	args := m.Called(ctx, queryVector, articleIDs, limit, userID)
+func (m *MockRagChunkRepository) SearchWithinArticles(ctx context.Context, queryVector []float32, articleIDs []string, limit int, userID uuid.UUID, openedArticleID string) ([]domain.SearchResult, error) {
+	args := m.Called(ctx, queryVector, articleIDs, limit, userID, openedArticleID)
 	if args.Get(0) == nil {
 		return nil, args.Error(1)
 	}
