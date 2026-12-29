@@ -82,6 +82,8 @@ docdag validate         # status / stub / cycle（supersedes+depends-on の和�
 
 # キーワードで ADR 本文を検索するとき（先頭行に全件数が出る。-l で一覧だけ、-i で大文字小文字を無視）
 ./scripts/altharness/alt-harness adr-search '<keyword>'
+# 番号の分かっている ADR の全文を、状態と後継つきで読むとき（複数可）
+./scripts/altharness/alt-harness adr-show 000929
 ```
 
 サービス名での探索に `grep` は使わない（`alt-harness preflight --service <name>` が `docdag` の binding 集合を読み、`affected_services` のインライン表記とブロックリスト表記の両方を解釈する）。

@@ -1,4 +1,4 @@
-// Package adrsearch implements `alt-harness adr-search` over DocDag ADR bodies.
+// Package adrsearch implements `alt-harness adr-search` and `adr-show` over DocDag ADR bodies.
 package adrsearch
 
 import (
@@ -56,10 +56,81 @@ type lineMatch struct {
 }
 
 type adrMatch struct {
-	node    graphNode
-	current []string
-	pending []string
-	lines   []lineMatch
+	node  graphNode
+	lines []lineMatch
+}
+
+// corpus is the ADR graph of the checkout that contains the working directory.
+type corpus struct {
+	root               string
+	nodes              []graphNode
+	nodesByID          map[string]graphNode
+	bindingIDs         map[string]bool
+	supersedesByTarget map[string][]string
+}
+
+func loadCorpus(ctx context.Context) (corpus, error) {
+	cwd, err := os.Getwd()
+	if err != nil {
+		return corpus{}, fmt.Errorf("cannot determine working directory: %w", err)
+	}
+	root, err := resolveGitRoot(ctx, cwd)
+	if err != nil {
+		return corpus{}, err
+	}
+	graph, err := loadGraph(ctx, root)
+	if err != nil {
+		return corpus{}, err
+	}
+	bindingIDs, err := loadBindingIDs(ctx, root)
+	if err != nil {
+		return corpus{}, err
+	}
+
+	nodesByID := make(map[string]graphNode, len(graph.Nodes))
+	for _, node := range graph.Nodes {
+		nodesByID[node.ID] = node
+	}
+	var missingBinding []string
+	for id := range bindingIDs {
+		if _, ok := nodesByID[id]; !ok {
+			missingBinding = append(missingBinding, id)
+		}
+	}
+	if len(missingBinding) > 0 {
+		sort.Strings(missingBinding)
+		return corpus{}, fmt.Errorf("binding ADR %s missing from docdag export", strings.Join(missingBinding, ", "))
+	}
+	return corpus{
+		root:               root,
+		nodes:              graph.Nodes,
+		nodesByID:          nodesByID,
+		bindingIDs:         bindingIDs,
+		supersedesByTarget: buildSupersedesIndex(graph.Links),
+	}, nil
+}
+
+func (c corpus) path(node graphNode) string {
+	p := filepath.FromSlash(node.Path)
+	if filepath.IsAbs(p) {
+		return p
+	}
+	return filepath.Join(c.root, p)
+}
+
+func (c corpus) header(node graphNode) string {
+	header := fmt.Sprintf("%s [%s] %s", node.ID, node.Status, node.Title)
+	if len(c.supersedesByTarget[node.ID]) == 0 {
+		return header
+	}
+	current, pending := resolveSuccessors(node.ID, c.supersedesByTarget, c.nodesByID, c.bindingIDs)
+	if len(current) > 0 {
+		header += " -> current: " + strings.Join(current, ", ")
+	}
+	if len(pending) > 0 {
+		header += " -> pending: " + strings.Join(pending, ", ")
+	}
+	return header
 }
 
 // Run executes `alt-harness adr-search` using the process working directory and environment.
@@ -99,57 +170,20 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stderr, escapedPipeNote)
 	}
 
-	cwd, err := os.Getwd()
-	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "alt-harness adr-search: cannot determine working directory: %v\n", err)
-		return 2
-	}
-	root, err := resolveGitRoot(ctx, cwd)
+	c, err := loadCorpus(ctx)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "alt-harness adr-search: %v\n", err)
 		return 2
 	}
-
-	graph, err := loadGraph(ctx, root)
-	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "alt-harness adr-search: %v\n", err)
-		return 2
-	}
-	bindingIDs, err := loadBindingIDs(ctx, root)
-	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "alt-harness adr-search: %v\n", err)
-		return 2
-	}
-
-	nodesByID := make(map[string]graphNode, len(graph.Nodes))
-	for _, node := range graph.Nodes {
-		nodesByID[node.ID] = node
-	}
-	var missingBinding []string
-	for id := range bindingIDs {
-		if _, ok := nodesByID[id]; !ok {
-			missingBinding = append(missingBinding, id)
-		}
-	}
-	if len(missingBinding) > 0 {
-		sort.Strings(missingBinding)
-		_, _ = fmt.Fprintf(stderr, "alt-harness adr-search: binding ADR %s missing from docdag export\n", strings.Join(missingBinding, ", "))
-		return 2
-	}
-	supersedesByTarget := buildSupersedesIndex(graph.Links)
 
 	var matches []adrMatch
 	searched := 0
 	bindingMatches := 0
-	for _, node := range graph.Nodes {
-		if opts.bindingOnly && !bindingIDs[node.ID] {
+	for _, node := range c.nodes {
+		if opts.bindingOnly && !c.bindingIDs[node.ID] {
 			continue
 		}
-		adrPath := filepath.FromSlash(node.Path)
-		if !filepath.IsAbs(adrPath) {
-			adrPath = filepath.Join(root, adrPath)
-		}
-		lineMatches, err := scanADRFile(adrPath, re, opts.listOnly)
+		lineMatches, err := scanADRFile(c.path(node), re, opts.listOnly)
 		if err != nil {
 			_, _ = fmt.Fprintf(stderr, "alt-harness adr-search: cannot read %s: %v\n", node.Path, err)
 			return 2
@@ -158,19 +192,10 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		if len(lineMatches) == 0 {
 			continue
 		}
-		if bindingIDs[node.ID] {
+		if c.bindingIDs[node.ID] {
 			bindingMatches++
 		}
-		var current, pending []string
-		if len(supersedesByTarget[node.ID]) > 0 {
-			current, pending = resolveSuccessors(node.ID, supersedesByTarget, nodesByID, bindingIDs)
-		}
-		matches = append(matches, adrMatch{
-			node:    node,
-			current: current,
-			pending: pending,
-			lines:   lineMatches,
-		})
+		matches = append(matches, adrMatch{node: node, lines: lineMatches})
 	}
 
 	if searched == 0 {
@@ -202,14 +227,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	_, _ = fmt.Fprintln(stdout, summary)
 
 	for _, m := range matches {
-		header := fmt.Sprintf("%s [%s] %s", m.node.ID, m.node.Status, m.node.Title)
-		if len(m.current) > 0 {
-			header += " -> current: " + strings.Join(m.current, ", ")
-		}
-		if len(m.pending) > 0 {
-			header += " -> pending: " + strings.Join(m.pending, ", ")
-		}
-		_, _ = fmt.Fprintln(stdout, header)
+		_, _ = fmt.Fprintln(stdout, c.header(m.node))
 		if opts.listOnly {
 			continue
 		}

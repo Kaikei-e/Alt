@@ -45,7 +45,7 @@
 ## 検索ガイドライン
 - **まず `wiki/HOME.md` を見る** — 結晶化された navigation layer。ADR / runbook / plan の入口
 - vault内のノート検索にはObsidian MCPツールを優先して使うこと
-- ADR 本文のキーワード検索には `./scripts/altharness/alt-harness adr-search` を使い、タグやリンク関係の探索にはMCPを使うこと
+- ADR 本文のキーワード検索には `./scripts/altharness/alt-harness adr-search`、番号の分かっている ADR の全文には `./scripts/altharness/alt-harness adr-show <id>` を使い、タグやリンク関係の探索にはMCPを使うこと
 - vault外のファイル（ソースコード等）には直接ファイルアクセスを使うこと
 
 
