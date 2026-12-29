@@ -13,7 +13,6 @@ import (
 	"alt/orchestrator/gateway/fetch_article_tags_gateway"
 	"alt/orchestrator/gateway/latest_article_gateway"
 	"alt/orchestrator/gateway/preprocessor_summarize_gateway"
-	"alt/orchestrator/gateway/scraping_policy_gateway"
 	"alt/orchestrator/port/article_tags_quota_port"
 	"alt/orchestrator/port/summarize_quota_port"
 	"alt/orchestrator/usecase/archive_article_usecase"
@@ -149,18 +148,17 @@ func newArticleModule(infra *InfraModule, feed *FeedModule, summarizeQuota summa
 	logInteractiveSlotWait(slotWait)
 	fetchArticleGw := fetch_article_gateway.NewInteractiveFetchArticleGateway(
 		infra.RateLimiter, infra.HTTPClient, slotWait)
+	scrapingPolicyGw := feed.ScrapingPolicyGateway
+	sourceUse := feed.SourceUse
 	archiveArticleGw := archive_article_gateway.NewArchiveArticleGateway(infra.ArticleStoreGateway)
-	archiveArticleUC := archive_article_usecase.NewArchiveArticleUsecase(fetchArticleGw, archiveArticleGw)
-
-	// Wire ScrapingPolicyGateway into ArticleUsecase (uses cached robots.txt from scraping_domains)
-	scrapingPolicyGw := scraping_policy_gateway.NewScrapingPolicyGateway(feed.ScrapingDomainGateway)
+	archiveArticleUC := archive_article_usecase.NewArchiveArticleUsecase(fetchArticleGw, archiveArticleGw, scrapingPolicyGw)
 
 	// ArticleRepository is served entirely by alt-data-hub since ADR-000954
 	// Wave 3 batch 2: the article read and write (§2.B / §2.C) joined
 	// article_heads (§2.D). See article_repository_gateway for why the gateways stay separate.
 	articleRepoGw := article_repository_gateway.New(infra.ArticleStoreGateway, infra.OgImageGateway)
 	fetchArticleUC := fetch_article_usecase.NewArticleUsecaseWithScrapingPolicy(
-		fetchArticleGw, infra.RobotsTxtGateway, articleRepoGw, scrapingPolicyGw,
+		fetchArticleGw, infra.RobotsTxtGateway, articleRepoGw, scrapingPolicyGw, sourceUse,
 	)
 
 	// The third fetch class: article-content prefetch. Same repository, robots
@@ -197,7 +195,7 @@ func newArticleModule(infra *InfraModule, feed *FeedModule, summarizeQuota summa
 	}
 
 	// Batch article fetcher for efficient multi-URL fetching with domain-based rate limiting
-	batchFetcher := batch_article_fetcher.NewBatchArticleFetcher(infra.RateLimiter, infra.HTTPClient)
+	batchFetcher := batch_article_fetcher.NewBatchArticleFetcher(infra.RateLimiter, infra.HTTPClient, scrapingPolicyGw)
 
 	// Fetch articles with cursor (catalog §2.C W3-C4 / W3-C5). The read-through
 	// cache stays here: a TTL is flow orchestration, which ADR-000954 D4 keeps
@@ -231,7 +229,7 @@ func newArticleModule(infra *InfraModule, feed *FeedModule, summarizeQuota summa
 	// article body all arrive over the same connection (catalog §2.J / W2-13).
 	fetchArticleTagsConfig := fetch_article_tags_gateway.DefaultConfig()
 	fetchArticleTagsGw := fetch_article_tags_gateway.NewFetchArticleTagsGatewayWithMQHub(
-		infra.TagGateway, infra.ArticleStoreGateway, infra.MQHubClient, fetchArticleTagsConfig, tagQuota,
+		infra.TagGateway, infra.ArticleStoreGateway, infra.MQHubClient, fetchArticleTagsConfig, tagQuota, feed.ScrapingDomainGateway,
 	)
 	fetchArticleTagsUC := fetch_article_tags_usecase.NewFetchArticleTagsUsecase(fetchArticleTagsGw)
 
@@ -273,8 +271,8 @@ func newArticleModule(infra *InfraModule, feed *FeedModule, summarizeQuota summa
 		ArticleStoreGateway: infra.ArticleStoreGateway,
 		FeedGateway:         infra.FeedGateway,
 	}
-	summarizeArticleUC := summarize_article_usecase.NewUsecase(summarizeRepo, preprocessorSummarizeGw, fetchArticleGw)
-	fetchArticleSummariesUC := fetch_article_summaries_usecase.NewUsecase(summarizeRepo, batchFetcher, summarizeArticleUC, summarizeQuota)
+	summarizeArticleUC := summarize_article_usecase.NewUsecase(summarizeRepo, preprocessorSummarizeGw, fetchArticleGw, scrapingPolicyGw, sourceUse)
+	fetchArticleSummariesUC := fetch_article_summaries_usecase.NewUsecase(summarizeRepo, batchFetcher, summarizeArticleUC, summarizeQuota, sourceUse)
 
 	return &ArticleModule{
 		ArticleUsecase:             fetchArticleUC,

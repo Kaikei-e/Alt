@@ -147,8 +147,8 @@ func (h *Handler) ResolveFeedLinkIDByURL(ctx context.Context, req *connect.Reque
 	return connect.NewResponse(&datahubv1.ResolveFeedLinkIDByURLResponse{FeedLinkId: id}), nil
 }
 
-func (h *Handler) ListFeedLinkDomains(ctx context.Context, _ *connect.Request[datahubv1.ListFeedLinkDomainsRequest]) (*connect.Response[datahubv1.ListFeedLinkDomainsResponse], error) {
-	domains, err := h.feedLink.ListDomains(ctx)
+func (h *Handler) ListFeedLinkDomains(ctx context.Context, req *connect.Request[datahubv1.ListFeedLinkDomainsRequest]) (*connect.Response[datahubv1.ListFeedLinkDomainsResponse], error) {
+	domains, err := h.feedLink.ListDomains(ctx, req.Msg.GetIncludeRecentContent())
 	if err != nil {
 		h.logger.ErrorContext(ctx, "ListFeedLinkDomains failed", "error", err)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("failed to list feed link domains"))

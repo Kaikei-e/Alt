@@ -2,9 +2,12 @@ package summarization
 
 import (
 	stderrors "errors"
+	"math"
 	"net/http"
+	"strconv"
 
 	"alt/domain"
+	"alt/orchestrator/port/source_use_port"
 	"alt/utils/errors"
 	"alt/utils/logger"
 
@@ -20,8 +23,60 @@ func respondWithSummary(c *echo.Context, summary, articleID, feedURL string) err
 	})
 }
 
+func isKnownPolicyError(err error) bool {
+	if stderrors.Is(err, source_use_port.ErrReadingOnly) || stderrors.Is(err, source_use_port.ErrPolicyUnavailable) {
+		return true
+	}
+	var rateErr *domain.RateLimitedError
+	var complianceErr *domain.ComplianceError
+	return stderrors.As(err, &rateErr) || stderrors.As(err, &complianceErr)
+}
+
 func handleError(c *echo.Context, err error, operation string) error {
 	ctx := c.Request().Context()
+	if stderrors.Is(err, source_use_port.ErrReadingOnly) {
+		c.Response().Header().Set(source_use_port.RefusalHeader, source_use_port.RefusalReadOnly)
+		logger.Logger.InfoContext(ctx, "summarization refused for reading-only source", "operation", operation, "path", c.Request().URL.Path)
+		return c.JSON(http.StatusForbidden, map[string]interface{}{
+			"error": map[string]interface{}{
+				"code":    "READING_ONLY",
+				"message": source_use_port.ReadingOnlyMsg,
+			},
+		})
+	}
+	if stderrors.Is(err, source_use_port.ErrPolicyUnavailable) {
+		logger.Logger.ErrorContext(ctx, "source policy lookup failed for summarization", "error", err, "operation", operation, "path", c.Request().URL.Path)
+		return c.JSON(http.StatusServiceUnavailable, map[string]interface{}{
+			"error": map[string]interface{}{
+				"code":    "POLICY_UNAVAILABLE",
+				"message": "source policy lookup unavailable",
+			},
+		})
+	}
+	var rateErr *domain.RateLimitedError
+	if stderrors.As(err, &rateErr) {
+		if rateErr.RetryAfter > 0 {
+			c.Response().Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(rateErr.RetryAfter.Seconds()))))
+		}
+		logger.Logger.InfoContext(ctx, "fetch rate limited during summarization", "operation", operation, "path", c.Request().URL.Path)
+		return c.JSON(http.StatusTooManyRequests, map[string]interface{}{
+			"error": map[string]interface{}{
+				"code":    "RATE_LIMIT_ERROR",
+				"message": rateErr.Message,
+			},
+		})
+	}
+	var complianceErr *domain.ComplianceError
+	if stderrors.As(err, &complianceErr) {
+		logger.Logger.InfoContext(ctx, "fetch declined by scraping policy during summarization", "operation", operation, "path", c.Request().URL.Path)
+		return c.JSON(complianceErr.Code, map[string]interface{}{
+			"error": map[string]interface{}{
+				"code":    "COMPLIANCE_ERROR",
+				"message": complianceErr.Message,
+			},
+		})
+	}
+
 	var enrichedErr *errors.AppContextError
 
 	var appContextErr *errors.AppContextError

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
+	"strconv"
 	"time"
 
 	"connectrpc.com/connect"
@@ -15,6 +17,8 @@ import (
 	"alt/connect/errorhandler"
 	"alt/connect/v2/middleware"
 	"alt/domain"
+	"alt/orchestrator/port/source_use_port"
+	"alt/orchestrator/usecase/resolve_article_usecase"
 	"alt/orchestrator/usecase/summarize_article_usecase"
 )
 
@@ -52,10 +56,14 @@ func (h *Handler) StreamSummarize(
 		title = req.Msg.GetTitle()
 	}
 
-	resolvedArticleID, resolvedTitle, resolvedContent, err := h.resolveArticle(ctx, feedURL, articleID, content, title)
+	summaryResolver, ok := h.deps.ResolveArticle.(resolve_article_usecase.SummaryArticleResolver)
+	if !ok {
+		panic("feeds handler: ResolveArticle must implement SummaryArticleResolver")
+	}
+	resolvedArticleID, resolvedTitle, resolvedContent, err := summaryResolver.ResolveArticleForSummary(ctx, feedURL, articleID, content, title)
 	if err != nil {
-		if errors.Is(err, domain.ErrArticleNotFound) {
-			return connect.NewError(connect.CodeNotFound, errors.New("article not found"))
+		if mappedErr := mapSummaryResolveError(err); mappedErr != nil {
+			return mappedErr
 		}
 		return errorhandler.HandleUpstreamError(ctx, h.logger, err, "StreamSummarize.ResolveArticle")
 	}
@@ -192,4 +200,36 @@ waitLoop:
 		IsCached:    false,
 		FullSummary: &fullSummary,
 	})
+}
+
+func mapSummaryResolveError(err error) *connect.Error {
+	if errors.Is(err, domain.ErrArticleNotFound) {
+		return connect.NewError(connect.CodeNotFound, errors.New("article not found"))
+	}
+	if errors.Is(err, source_use_port.ErrReadingOnly) {
+		cErr := connect.NewError(connect.CodePermissionDenied, errors.New(source_use_port.ReadingOnlyMsg))
+		cErr.Meta().Set(source_use_port.RefusalHeader, source_use_port.RefusalReadOnly)
+		return cErr
+	}
+	if errors.Is(err, source_use_port.ErrPolicyUnavailable) {
+		return connect.NewError(connect.CodeUnavailable, errors.New("source policy lookup unavailable"))
+	}
+	return mapFetchPolicyConnectError(err)
+}
+
+func mapFetchPolicyConnectError(err error) *connect.Error {
+	// Checked before ComplianceError so a crawl-delay wait stays retryable.
+	var rateErr *domain.RateLimitedError
+	if errors.As(err, &rateErr) {
+		cErr := connect.NewError(connect.CodeResourceExhausted, fmt.Errorf("%s", rateErr.Message))
+		if rateErr.RetryAfter > 0 {
+			cErr.Meta().Set("Retry-After", strconv.Itoa(int(math.Ceil(rateErr.RetryAfter.Seconds()))))
+		}
+		return cErr
+	}
+	var complianceErr *domain.ComplianceError
+	if errors.As(err, &complianceErr) {
+		return connect.NewError(connect.CodePermissionDenied, fmt.Errorf("%s", complianceErr.Message))
+	}
+	return nil
 }

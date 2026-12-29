@@ -178,7 +178,7 @@ func (u *ScrapingDomainUsecase) EnsureDomainsFromFeedLinks(ctx context.Context) 
 	}
 
 	// Get unique domains from feed_links
-	feedLinkDomains, err := u.feedLinkDomainPort.ListFeedLinkDomains(ctx)
+	feedLinkDomains, err := u.feedLinkDomainPort.ListFeedLinkDomains(ctx, true)
 	if err != nil {
 		return fmt.Errorf("failed to list feed link domains: %w", err)
 	}

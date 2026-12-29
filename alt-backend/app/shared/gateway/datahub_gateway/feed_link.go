@@ -174,8 +174,10 @@ func (g *FeedLinkGateway) DeleteFeedLink(ctx context.Context, id uuid.UUID) erro
 	return nil
 }
 
-func (g *FeedLinkGateway) ListFeedLinkDomains(ctx context.Context) ([]domain.FeedLinkDomain, error) {
-	resp, err := g.client.ListFeedLinkDomains(ctx, connect.NewRequest(&datahubv1.ListFeedLinkDomainsRequest{}))
+func (g *FeedLinkGateway) ListFeedLinkDomains(ctx context.Context, includeRecentContent bool) ([]domain.FeedLinkDomain, error) {
+	resp, err := g.client.ListFeedLinkDomains(ctx, connect.NewRequest(&datahubv1.ListFeedLinkDomainsRequest{
+		IncludeRecentContent: includeRecentContent,
+	}))
 	if err != nil {
 		return nil, fmt.Errorf("list feed link domains: %w", err)
 	}

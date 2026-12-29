@@ -11,8 +11,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/labstack/echo/v5"
@@ -44,6 +46,9 @@ func handleArchiveArticle(container *di.ApplicationComponents) echo.HandlerFunc 
 		}
 
 		if err := container.ArchiveArticleUsecase.Execute(c.Request().Context(), input); err != nil {
+			if handled, respErr := writeFetchPolicyError(c, err); handled {
+				return respErr
+			}
 			return resterr.HandleError(c, fmt.Errorf("archive article failed for %q: %w", articleURL.String(), err), "archive_article")
 		}
 
@@ -70,11 +75,9 @@ func handleFetchArticle(container *di.ApplicationComponents) echo.HandlerFunc {
 		// Call the usecase
 		content, articleID, _, err := container.ArticleUsecase.FetchCompliantArticle(ctx, parsedURL, *user)
 		if err != nil {
-			var complianceErr *domain.ComplianceError
-			if errors.As(err, &complianceErr) {
-				return c.JSON(complianceErr.Code, map[string]string{"error": complianceErr.Message})
+			if handled, respErr := writeFetchPolicyError(c, err); handled {
+				return respErr
 			}
-
 			if errors.Is(err, context.DeadlineExceeded) {
 				return c.JSON(http.StatusGatewayTimeout, map[string]string{"error": "Request timeout"})
 			}
@@ -84,6 +87,22 @@ func handleFetchArticle(container *di.ApplicationComponents) echo.HandlerFunc {
 
 		return returnArticleResponse(c, parsedURL, content, articleID)
 	}
+}
+
+func writeFetchPolicyError(c *echo.Context, err error) (bool, error) {
+	// Checked before ComplianceError so a crawl-delay wait returns 429, not 403.
+	var rateErr *domain.RateLimitedError
+	if errors.As(err, &rateErr) {
+		if rateErr.RetryAfter > 0 {
+			c.Response().Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(rateErr.RetryAfter.Seconds()))))
+		}
+		return true, c.JSON(http.StatusTooManyRequests, map[string]string{"error": rateErr.Message})
+	}
+	var complianceErr *domain.ComplianceError
+	if errors.As(err, &complianceErr) {
+		return true, c.JSON(complianceErr.Code, map[string]string{"error": complianceErr.Message})
+	}
+	return false, nil
 }
 
 func validateFetchRequest(c *echo.Context, targetURL string) (*url.URL, error) {

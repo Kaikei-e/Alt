@@ -36,7 +36,11 @@ import (
 
 	"alt/orchestrator/gateway/article_content_extractor_gateway"
 	"alt/orchestrator/gateway/feed_link_domain_gateway"
+	"alt/orchestrator/gateway/scraping_policy_gateway"
+	"alt/orchestrator/port/scraping_policy_port"
+	"alt/orchestrator/port/source_use_port"
 	"alt/orchestrator/usecase/resolve_article_usecase"
+	"alt/orchestrator/usecase/source_use_usecase"
 	"alt/utils/security"
 	"log/slog"
 )
@@ -77,6 +81,8 @@ type FeedModule struct {
 	FetchFeedsListGateway        *fetch_feed_gateway.FetchFeedsGateway
 	SearchFeedMeilisearchGateway *feed_search_gateway.SearchFeedMeilisearchGateway
 	ScrapingDomainGateway        scraping_domain_port.ScrapingDomainPort
+	ScrapingPolicyGateway        scraping_policy_port.ScrapingPolicyPort
+	SourceUse                    source_use_port.SourceUsePort
 }
 
 func newFeedModule(infra *InfraModule, sub *SubscriptionModule, logger *slog.Logger) *FeedModule {
@@ -178,12 +184,14 @@ func newFeedModule(infra *InfraModule, sub *SubscriptionModule, logger *slog.Log
 	// ADR-000954 Wave 3 (catalog §2.L); the robots.txt fetch behind
 	// infra.RobotsTxtGateway is external HTTP and stays here (D4).
 	scrapingDomainGw := infra.ScrapingDomainGateway
+	scrapingPolicyGw := scraping_policy_gateway.NewScrapingPolicyGateway(scrapingDomainGw)
+	sourceUseUC := source_use_usecase.NewUsecase(scrapingDomainGw)
 	feedLinkDomainGw := feed_link_domain_gateway.NewFeedLinkDomainGateway(feedLinkGw)
 	scrapingDomainUC := scraping_domain_usecase.NewScrapingDomainUsecaseWithFeedLinkDomain(scrapingDomainGw, infra.RobotsTxtGateway, feedLinkDomainGw)
 
 	// Article resolver for user-requested summarization stream
 	articleContentExtractorGw := article_content_extractor_gateway.New(logger)
-	resolveArticleUC := resolve_article_usecase.New(infra.ArticleStoreGateway, articleContentExtractorGw)
+	resolveArticleUC := resolve_article_usecase.NewWithPolicies(infra.ArticleStoreGateway, articleContentExtractorGw, scrapingPolicyGw, sourceUseUC)
 
 	return &FeedModule{
 		FetchSingleFeedUsecase:              fetchSingleFeedUC,
@@ -218,5 +226,7 @@ func newFeedModule(infra *InfraModule, sub *SubscriptionModule, logger *slog.Log
 		FetchFeedsListGateway:        fetchFeedsListGw,
 		SearchFeedMeilisearchGateway: searchFeedMeilisearchGw,
 		ScrapingDomainGateway:        scrapingDomainGw,
+		ScrapingPolicyGateway:        scrapingPolicyGw,
+		SourceUse:                    sourceUseUC,
 	}
 }

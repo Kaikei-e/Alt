@@ -2,6 +2,8 @@ package batch_article_fetcher
 
 import (
 	"alt/orchestrator/gateway/fetch_article_gateway"
+	"alt/orchestrator/port/scraping_policy_port"
+	"alt/orchestrator/usecase/fetch_article_usecase"
 	"alt/utils/html_parser"
 	"alt/utils/rate_limiter"
 	"context"
@@ -23,30 +25,36 @@ type FetchResult struct {
 // This allows dependency injection for testing
 type GatewayFactory func() *fetch_article_gateway.FetchArticleGateway
 
-// BatchArticleFetcher handles batch fetching of articles with domain-based rate limiting
 type BatchArticleFetcher struct {
 	rateLimiter    *rate_limiter.HostRateLimiter
 	httpClient     *http.Client
+	scrapingPolicy scraping_policy_port.ScrapingPolicyPort
 	gatewayFactory GatewayFactory
 }
 
-// NewBatchArticleFetcher creates a new BatchArticleFetcher
-func NewBatchArticleFetcher(rateLimiter *rate_limiter.HostRateLimiter, httpClient *http.Client) *BatchArticleFetcher {
-	return &BatchArticleFetcher{
-		rateLimiter: rateLimiter,
-		httpClient:  httpClient,
-		gatewayFactory: func() *fetch_article_gateway.FetchArticleGateway {
-			return fetch_article_gateway.NewFetchArticleGateway(rateLimiter, httpClient)
-		},
-	}
+func NewBatchArticleFetcher(
+	rateLimiter *rate_limiter.HostRateLimiter,
+	httpClient *http.Client,
+	scrapingPolicy scraping_policy_port.ScrapingPolicyPort,
+) *BatchArticleFetcher {
+	return NewBatchArticleFetcherWithFactory(rateLimiter, httpClient, scrapingPolicy, func() *fetch_article_gateway.FetchArticleGateway {
+		return fetch_article_gateway.NewFetchArticleGateway(rateLimiter, httpClient)
+	})
 }
 
-// NewBatchArticleFetcherWithFactory creates a new BatchArticleFetcher with a custom gateway factory
-// This is useful for testing with custom SSRF validators
-func NewBatchArticleFetcherWithFactory(rateLimiter *rate_limiter.HostRateLimiter, httpClient *http.Client, factory GatewayFactory) *BatchArticleFetcher {
+func NewBatchArticleFetcherWithFactory(
+	rateLimiter *rate_limiter.HostRateLimiter,
+	httpClient *http.Client,
+	scrapingPolicy scraping_policy_port.ScrapingPolicyPort,
+	factory GatewayFactory,
+) *BatchArticleFetcher {
+	if scrapingPolicy == nil {
+		panic("batch_article_fetcher: scraping policy port is required")
+	}
 	return &BatchArticleFetcher{
 		rateLimiter:    rateLimiter,
 		httpClient:     httpClient,
+		scrapingPolicy: scrapingPolicy,
 		gatewayFactory: factory,
 	}
 }
@@ -104,7 +112,19 @@ func (b *BatchArticleFetcher) processDomainGroup(ctx context.Context, domain str
 	gateway := b.gatewayFactory()
 
 	for _, urlStr := range urls {
-		// Fetch article content (HTML)
+		parsedURL, parseErr := url.Parse(urlStr)
+		if parseErr != nil {
+			mu.Lock()
+			results[urlStr] = &FetchResult{Error: fmt.Errorf("invalid article URL: %w", parseErr)}
+			mu.Unlock()
+			continue
+		}
+		if policyErr := fetch_article_usecase.CheckCanFetch(ctx, b.scrapingPolicy, parsedURL); policyErr != nil {
+			mu.Lock()
+			results[urlStr] = &FetchResult{Error: policyErr}
+			mu.Unlock()
+			continue
+		}
 		htmlContent, err := gateway.FetchArticleContents(ctx, urlStr)
 
 		// Extract title and text from HTML (matching fetchArticleContent behavior)

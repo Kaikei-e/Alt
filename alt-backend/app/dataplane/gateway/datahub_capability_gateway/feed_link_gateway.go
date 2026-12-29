@@ -20,7 +20,7 @@ type feedLinkDriver interface {
 	FetchFeedLinks(ctx context.Context) ([]*domain.FeedLink, error)
 	FetchFeedLinksWithAvailability(ctx context.Context) ([]*domain.FeedLinkWithHealth, error)
 	DeleteFeedLink(ctx context.Context, id uuid.UUID) error
-	ListFeedLinkDomains(ctx context.Context) ([]domain.FeedLinkDomain, error)
+	ListFeedLinkDomains(ctx context.Context, includeRecentContent bool) ([]domain.FeedLinkDomain, error)
 	FetchRSSFeedURLs(ctx context.Context) ([]domain.FeedLink, error)
 	FetchFeedLinksForExport(ctx context.Context) ([]*domain.FeedLinkForExport, error)
 }
@@ -112,8 +112,8 @@ func (g *FeedLinkGateway) ResolveIDByURL(ctx context.Context, feedURL string) (*
 	return id, nil
 }
 
-func (g *FeedLinkGateway) ListDomains(ctx context.Context) ([]domain.FeedLinkDomain, error) {
-	domains, err := g.db.ListFeedLinkDomains(ctx)
+func (g *FeedLinkGateway) ListDomains(ctx context.Context, includeRecentContent bool) ([]domain.FeedLinkDomain, error) {
+	domains, err := g.db.ListFeedLinkDomains(ctx, includeRecentContent)
 	if err != nil {
 		return nil, fmt.Errorf("list feed link domains: %w", err)
 	}

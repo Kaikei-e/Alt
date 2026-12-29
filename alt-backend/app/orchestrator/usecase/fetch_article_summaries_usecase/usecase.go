@@ -7,6 +7,7 @@ package fetch_article_summaries_usecase
 
 import (
 	"alt/domain"
+	"alt/orchestrator/port/source_use_port"
 	"alt/orchestrator/port/summarize_quota_port"
 	"alt/utils/batch_article_fetcher"
 	"alt/utils/logger"
@@ -46,22 +47,28 @@ type Result struct {
 	Summary   string
 }
 
-// Usecase resolves up to 50 feed URLs to persisted articles (fetching from
-// the web when needed) and returns each one's AI summary.
 type Usecase struct {
 	repo       ArticleRepository
 	fetcher    ArticleBatchFetcher
 	summarizer ArticleSummarizer
 	quota      summarize_quota_port.SummarizeQuotaPort
+	sourceUse  source_use_port.SourceUsePort
 }
 
-// NewUsecase creates a Usecase. Every summary that has to be generated is
-// charged to quota.
-func NewUsecase(repo ArticleRepository, fetcher ArticleBatchFetcher, summarizer ArticleSummarizer, quota summarize_quota_port.SummarizeQuotaPort) *Usecase {
+func NewUsecase(
+	repo ArticleRepository,
+	fetcher ArticleBatchFetcher,
+	summarizer ArticleSummarizer,
+	quota summarize_quota_port.SummarizeQuotaPort,
+	sourceUse source_use_port.SourceUsePort,
+) *Usecase {
 	if quota == nil {
 		panic("fetch_article_summaries_usecase: summarize quota port is not wired")
 	}
-	return &Usecase{repo: repo, fetcher: fetcher, summarizer: summarizer, quota: quota}
+	if sourceUse == nil {
+		panic("fetch_article_summaries_usecase: source use port is not wired")
+	}
+	return &Usecase{repo: repo, fetcher: fetcher, summarizer: summarizer, quota: quota, sourceUse: sourceUse}
 }
 
 type articleInfo struct {
@@ -141,7 +148,16 @@ func (u *Usecase) resolveArticles(ctx context.Context, feedURLs []string) map[st
 
 	urlsToFetch := make([]string, 0)
 	for _, feedURL := range feedURLs {
-		if a, ok := existing[feedURL]; ok && a != nil {
+		a := existing[feedURL]
+		targetURL := feedURL
+		if a != nil && a.URL != "" {
+			targetURL = a.URL
+		}
+		if policyErr := u.sourceUse.CheckRequestedSummary(ctx, targetURL); policyErr != nil {
+			articles[feedURL] = &articleInfo{err: policyErr}
+			continue
+		}
+		if a != nil {
 			articles[feedURL] = &articleInfo{id: a.ID, title: a.Title, exists: true}
 			continue
 		}

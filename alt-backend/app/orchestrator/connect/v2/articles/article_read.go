@@ -11,6 +11,7 @@ import (
 	"alt/connect/errorhandler"
 	articlesv2 "alt/gen/proto/alt/articles/v2"
 	"alt/orchestrator/usecase/archive_article_usecase"
+	"alt/orchestrator/usecase/fetch_article_usecase"
 	"alt/orchestrator/usecase/get_article_source_url_usecase"
 	"alt/utils/security"
 )
@@ -55,25 +56,18 @@ func (h *Handler) FetchArticleContent(
 		return nil, errorhandler.HandleUpstreamError(ctx, h.logger, err, "FetchArticleContent")
 	}
 
-	// Content is already sanitized by usecase (ExtractArticleHTML)
+	checker, ok := h.deps.Article.(fetch_article_usecase.SummaryAvailabilityChecker)
+	if !ok {
+		panic("articles handler: Article usecase must implement SummaryAvailabilityChecker")
+	}
+
 	resp := &articlesv2.FetchArticleContentResponse{
-		Url:        parsedURL.String(),
-		Content:    content,
-		ArticleId:  articleID,
-		OgImageUrl: ogImageURL,
-		// Signed here, with the same signer the feeds handler mints with
-		// (see feeds.enrichWithProxyURLs). Without it this RPC's only image
-		// field was the publisher's own URL, so every consumer that wanted a
-		// thumbnail put a third-party host into an <img src> — an unproxied
-		// cross-origin request that skips the rate limiting, SSRF validation,
-		// domain allow-list and re-encoding /v1/images/proxy applies.
-		//
-		// Empty when the image proxy is switched off, which is an explicit
-		// operator decision announced at startup by di/image_module.go's
-		// image_proxy_disabled log, not an unwired dependency: with no secret
-		// there is nothing to sign with. Clients must render no thumbnail
-		// rather than fall back to OgImageUrl.
-		OgImageProxyUrl: h.signedOgImageURL(ogImageURL),
+		Url:                parsedURL.String(),
+		Content:            content,
+		ArticleId:          articleID,
+		OgImageUrl:         ogImageURL,
+		OgImageProxyUrl:    h.signedOgImageURL(ogImageURL),
+		SummaryUnavailable: checker.IsSummaryUnavailable(ctx, parsedURL),
 	}
 
 	return connect.NewResponse(resp), nil
@@ -120,6 +114,9 @@ func (h *Handler) ArchiveArticle(
 	}
 
 	if err := h.deps.ArchiveArticle.Execute(ctx, input); err != nil {
+		if mappedErr := mapExternalFetchError(err); mappedErr != nil {
+			return nil, mappedErr
+		}
 		return nil, errorhandler.HandleUpstreamError(ctx, h.logger, err, "ArchiveArticle")
 	}
 

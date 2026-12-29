@@ -12,7 +12,7 @@ import (
 
 // DomainLister is the interface for listing feed link domains.
 type DomainLister interface {
-	ListFeedLinkDomains(ctx context.Context) ([]domain.FeedLinkDomain, error)
+	ListFeedLinkDomains(ctx context.Context, includeRecentContent bool) ([]domain.FeedLinkDomain, error)
 }
 
 // majorCDNDomains is the static list of well-known CDN/image hosting domains.
@@ -97,7 +97,7 @@ func (g *DynamicDomainGateway) getSubscriptionDomains(ctx context.Context) (map[
 		return g.cachedDomains, nil
 	}
 
-	feedDomains, err := g.lister.ListFeedLinkDomains(ctx)
+	feedDomains, err := g.lister.ListFeedLinkDomains(ctx, false)
 	if err != nil {
 		// If we have stale cache, use it
 		if g.cachedDomains != nil {
