@@ -3,6 +3,7 @@ package domain
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 )
 
@@ -56,6 +57,8 @@ func (d *ScrapingDomain) AcceptsAutomaticAI() bool {
 	}
 }
 
+const anyAgent = "*"
+
 type aiTokenRules struct {
 	disallowAll bool
 	allowRoot   bool
@@ -95,7 +98,8 @@ func robotsBlocksAutomaticAI(content string) bool {
 				seenRule = false
 			}
 			token := normalizeProductToken(value)
-			if _, tracked := searchAndAnswerAITokens[token]; tracked {
+			_, tracked := searchAndAnswerAITokens[token]
+			if (tracked || token == anyAgent) && !slices.Contains(currentAgents, token) {
 				currentAgents = append(currentAgents, token)
 				if _, exists := rules[token]; !exists {
 					rules[token] = &aiTokenRules{}
@@ -118,12 +122,21 @@ func robotsBlocksAutomaticAI(content string) bool {
 		}
 	}
 
+	// A site that names any of these agents has said what it wants, so its default group decides only when it names none.
+	if everyone, ok := rules[anyAgent]; ok && len(rules) == 1 {
+		return everyone.turnsAway()
+	}
+	delete(rules, anyAgent)
 	for _, r := range rules {
-		if r.disallowAll && !r.allowRoot {
+		if r.turnsAway() {
 			return true
 		}
 	}
 	return false
+}
+
+func (r *aiTokenRules) turnsAway() bool {
+	return r.disallowAll && !r.allowRoot
 }
 
 func normalizeProductToken(raw string) string {
